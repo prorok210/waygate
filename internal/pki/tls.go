@@ -1,0 +1,186 @@
+package pki
+
+import (
+	"crypto/ecdsa"
+	"crypto/tls"
+	"crypto/x509"
+	"encoding/pem"
+	"fmt"
+	"slices"
+	"strings"
+)
+
+// ServerTLSConfig builds a strict TLS 1.3 mTLS server configuration requiring
+// client certificates signed by caCertPEM whose identity (CN/SAN) matches
+// allowedClientCN (defaulting to "waygated" when empty).
+func ServerTLSConfig(caCertPEM, serverCertPEM, serverKeyPEM []byte, allowedClientCN string) (*tls.Config, error) {
+	if allowedClientCN == "" {
+		allowedClientCN = DefaultClientCN
+	} else if err := validateName(allowedClientCN); err != nil {
+		return nil, fmt.Errorf("%w: invalid allowedClientCN: %v", ErrInvalidConfig, err)
+	}
+
+	caPool, err := parseCAPool(caCertPEM)
+	if err != nil {
+		return nil, err
+	}
+	serverCert, err := parseTLSKeyPair(serverCertPEM, serverKeyPEM)
+	if err != nil {
+		return nil, err
+	}
+
+	expectedCN := allowedClientCN
+	return &tls.Config{
+		MinVersion:   tls.VersionTLS13,
+		Certificates: []tls.Certificate{serverCert},
+		ClientCAs:    caPool,
+		ClientAuth:   tls.RequireAndVerifyClientCert,
+		VerifyConnection: func(cs tls.ConnectionState) error {
+			if cs.Version < tls.VersionTLS13 {
+				return fmt.Errorf("%w: TLS version 0x%04x below TLS 1.3", ErrUnauthorizedPeer, cs.Version)
+			}
+			if len(cs.VerifiedChains) == 0 || len(cs.VerifiedChains[0]) == 0 {
+				return fmt.Errorf("%w: missing verified client certificate chain", ErrUnauthorizedPeer)
+			}
+			leaf := cs.VerifiedChains[0][0]
+			if !verifyClientIdentity(leaf, expectedCN) {
+				return fmt.Errorf("%w: client identity does not match allowed CN", ErrUnauthorizedPeer)
+			}
+			return nil
+		},
+	}, nil
+}
+
+// ClientTLSConfig builds a strict TLS 1.3 mTLS client configuration that verifies
+// the remote agent server certificate against caCertPEM and presents the client cert.
+func ClientTLSConfig(caCertPEM, clientCertPEM, clientKeyPEM []byte, serverName string) (*tls.Config, error) {
+	if serverName != "" {
+		if err := validateName(serverName); err != nil {
+			return nil, fmt.Errorf("%w: invalid serverName: %v", ErrInvalidConfig, err)
+		}
+	}
+
+	caPool, err := parseCAPool(caCertPEM)
+	if err != nil {
+		return nil, err
+	}
+	clientCert, err := parseTLSKeyPair(clientCertPEM, clientKeyPEM)
+	if err != nil {
+		return nil, err
+	}
+
+	return &tls.Config{
+		MinVersion:         tls.VersionTLS13,
+		RootCAs:            caPool,
+		Certificates:       []tls.Certificate{clientCert},
+		ServerName:         serverName,
+		InsecureSkipVerify: false,
+	}, nil
+}
+
+// ServerTLSConfigFromFiles loads CA and server cert/key PEM files safely from disk
+// (refusing symlinks and private key permissions > 0600) and builds a ServerTLSConfig.
+func ServerTLSConfigFromFiles(caCertPath, serverCertPath, serverKeyPath, allowedClientCN string) (*tls.Config, error) {
+	caPEM, err := LoadCertPEM(caCertPath)
+	if err != nil {
+		return nil, fmt.Errorf("pki: load CA cert: %w", err)
+	}
+	certPEM, err := LoadCertPEM(serverCertPath)
+	if err != nil {
+		return nil, fmt.Errorf("pki: load server cert: %w", err)
+	}
+	keyPEM, err := LoadKeyPEM(serverKeyPath)
+	if err != nil {
+		return nil, fmt.Errorf("pki: load server key: %w", err)
+	}
+	return ServerTLSConfig(caPEM, certPEM, keyPEM, allowedClientCN)
+}
+
+// ClientTLSConfigFromFiles loads CA and client cert/key PEM files safely from disk
+// (refusing symlinks and private key permissions > 0600) and builds a ClientTLSConfig.
+func ClientTLSConfigFromFiles(caCertPath, clientCertPath, clientKeyPath, serverName string) (*tls.Config, error) {
+	caPEM, err := LoadCertPEM(caCertPath)
+	if err != nil {
+		return nil, fmt.Errorf("pki: load CA cert: %w", err)
+	}
+	certPEM, err := LoadCertPEM(clientCertPath)
+	if err != nil {
+		return nil, fmt.Errorf("pki: load client cert: %w", err)
+	}
+	keyPEM, err := LoadKeyPEM(clientKeyPath)
+	if err != nil {
+		return nil, fmt.Errorf("pki: load client key: %w", err)
+	}
+	return ClientTLSConfig(caPEM, certPEM, keyPEM, serverName)
+}
+
+func parseCAPool(caCertPEM []byte) (*x509.CertPool, error) {
+	pool := x509.NewCertPool()
+	rest := caCertPEM
+	count := 0
+	for len(strings.TrimSpace(string(rest))) > 0 {
+		var block *pem.Block
+		block, rest = pem.Decode(rest)
+		if block == nil || block.Type != "CERTIFICATE" {
+			return nil, fmt.Errorf("%w: invalid CA PEM block", ErrInvalidPEM)
+		}
+		cert, err := x509.ParseCertificate(block.Bytes)
+		if err != nil {
+			return nil, fmt.Errorf("%w: invalid CA certificate", ErrInvalidPEM)
+		}
+		if !cert.IsCA {
+			return nil, fmt.Errorf("%w: certificate in CA bundle is not a CA", ErrInvalidConfig)
+		}
+		pool.AddCert(cert)
+		count++
+	}
+	if count == 0 {
+		return nil, fmt.Errorf("%w: empty CA bundle", ErrInvalidPEM)
+	}
+	return pool, nil
+}
+
+func parseTLSKeyPair(certPEM, keyPEM []byte) (tls.Certificate, error) {
+	if len(certPEM) == 0 || len(keyPEM) == 0 {
+		return tls.Certificate{}, fmt.Errorf("%w: empty certificate or key PEM", ErrInvalidPEM)
+	}
+	cert, err := tls.X509KeyPair(certPEM, keyPEM)
+	if err != nil {
+		return tls.Certificate{}, fmt.Errorf("%w: invalid certificate/key pair", ErrInvalidPEM)
+	}
+	if len(cert.Certificate) == 0 {
+		return tls.Certificate{}, fmt.Errorf("%w: empty certificate chain", ErrInvalidPEM)
+	}
+	if cert.Leaf == nil {
+		leaf, err := x509.ParseCertificate(cert.Certificate[0])
+		if err != nil {
+			return tls.Certificate{}, fmt.Errorf("%w: failed to parse leaf certificate", ErrInvalidPEM)
+		}
+		cert.Leaf = leaf
+	}
+	if _, ok := cert.PrivateKey.(*ecdsa.PrivateKey); !ok {
+		return tls.Certificate{}, fmt.Errorf("%w: private key must be ECDSA", ErrInvalidPEM)
+	}
+	return cert, nil
+}
+
+func verifyClientIdentity(leaf *x509.Certificate, allowedCN string) bool {
+	if leaf == nil || allowedCN == "" {
+		return false
+	}
+	if !slices.Contains(leaf.ExtKeyUsage, x509.ExtKeyUsageClientAuth) {
+		return false
+	}
+	// If DNS SANs are present, allowedCN must be listed and any non-empty CN must agree
+	// (preventing mixed CN/SAN spoofing). If no DNS SANs are present, CN must match exactly.
+	if len(leaf.DNSNames) > 0 {
+		if !slices.Contains(leaf.DNSNames, allowedCN) {
+			return false
+		}
+		if leaf.Subject.CommonName != "" && leaf.Subject.CommonName != allowedCN {
+			return false
+		}
+		return true
+	}
+	return leaf.Subject.CommonName == allowedCN
+}
