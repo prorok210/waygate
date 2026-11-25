@@ -1,0 +1,312 @@
+package ipmgmt
+
+import (
+	"bytes"
+	"context"
+	"crypto/tls"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"strings"
+	"time"
+)
+
+const (
+	// ProviderKindManual is the universal manual IP mode for any VPS hoster.
+	ProviderKindManual = "manual"
+	// ProviderKindHetzner is the Hetzner Cloud REST API v1 provider.
+	ProviderKindHetzner = "hetzner"
+	// ProviderKindCloudflare is the Cloudflare API v4 DNS provider.
+	ProviderKindCloudflare = "cloudflare"
+	// ProviderKindSprintbox is the cp.sprintbox.ru REST API provider.
+	ProviderKindSprintbox = "sprintbox"
+
+	// DefaultHTTPTimeout bounds external provider API requests.
+	DefaultHTTPTimeout = 15 * time.Second
+	// MaxAPIResponseBytes bounds HTTP response bodies read from provider APIs (1 MiB).
+	MaxAPIResponseBytes int64 = 1 << 20
+)
+
+// Capabilities advertises which automated operations a Provider supports.
+type Capabilities struct {
+	CanAllocateIP    bool `json:"can_allocate_ip"`
+	CanManageDNS     bool `json:"can_manage_dns"`
+	RequiresManualIP bool `json:"requires_manual_ip"`
+}
+
+// Provider is the unified interface implemented by all IP and DNS providers.
+type Provider interface {
+	Kind() string
+	ValidateConfig(cfg map[string]string) error
+	Capabilities() Capabilities
+}
+
+// AllocateRequest describes a cloud IP allocation request.
+type AllocateRequest struct {
+	Family     string            `json:"family"`               // "ipv4" | "ipv6"
+	Name       string            `json:"name,omitempty"`       // optional resource label
+	ServerID   string            `json:"server_id,omitempty"`  // target server/VDS ID
+	Datacenter string            `json:"datacenter,omitempty"` // datacenter / location
+	IPType     string            `json:"ip_type,omitempty"`    // provider-specific subtype (e.g. "primary" | "floating")
+	Labels     map[string]string `json:"labels,omitempty"`
+}
+
+// AllocatedIP describes an IP resource returned by a cloud IPProvider.
+type AllocatedIP struct {
+	ID       string `json:"id"`
+	IP       string `json:"ip"`
+	Family   string `json:"family"`
+	IPType   string `json:"ip_type,omitempty"`
+	Assigned bool   `json:"assigned"`
+	ServerID string `json:"server_id,omitempty"`
+}
+
+// AssignRequest attaches an allocated IP to a server/VDS.
+type AssignRequest struct {
+	IPID     string `json:"ip_id"`
+	IP       string `json:"ip,omitempty"`
+	IPType   string `json:"ip_type,omitempty"`
+	ServerID string `json:"server_id"`
+}
+
+// IPProvider is implemented by cloud providers capable of allocating, assigning,
+// and releasing public IPv4/IPv6 addresses.
+type IPProvider interface {
+	Provider
+	AllocateIP(ctx context.Context, req AllocateRequest) (*AllocatedIP, error)
+	AssignIP(ctx context.Context, req AssignRequest) error
+	ReleaseIP(ctx context.Context, ipID string) error
+}
+
+// DNSRecord represents a single A or AAAA DNS record mutation.
+type DNSRecord struct {
+	Type    string `json:"type"`              // "A" | "AAAA"
+	Name    string `json:"name"`              // FQDN
+	Content string `json:"content,omitempty"` // IP address; omitted when Delete is true
+	TTL     int    `json:"ttl,omitempty"`     // 1 = auto in Cloudflare
+	Proxied *bool  `json:"proxied,omitempty"`
+	Delete  bool   `json:"delete,omitempty"` // removes the record (used to roll back created records)
+}
+
+// DNSUpdateRequest updates or creates DNS A/AAAA records in a zone.
+type DNSUpdateRequest struct {
+	ZoneID  string      `json:"zone_id,omitempty"` // overrides provider default zone_id when non-empty
+	Records []DNSRecord `json:"records"`
+}
+
+// DNSRecordChange captures both the previous and new DNS record state so
+// rollback can restore the exact prior DNS configuration.
+type DNSRecordChange struct {
+	ZoneID          string `json:"zone_id"`
+	RecordID        string `json:"record_id"`
+	Type            string `json:"type"`
+	Name            string `json:"name"`
+	Created         bool   `json:"created"`
+	Deleted         bool   `json:"deleted,omitempty"`
+	PreviousContent string `json:"previous_content"`
+	PreviousTTL     int    `json:"previous_ttl"`
+	PreviousProxied bool   `json:"previous_proxied"`
+	NewContent      string `json:"new_content"`
+	NewTTL          int    `json:"new_ttl"`
+	NewProxied      bool   `json:"new_proxied"`
+}
+
+// DNSProvider is implemented by DNS providers capable of updating A/AAAA records
+// while returning exact prior values for fail-closed rollback.
+type DNSProvider interface {
+	Provider
+	// UpdateRecords applies all requested DNS mutations. On partial failure,
+	// implementations return the slice of already-applied changes alongside the
+	// error so callers can persist rollback state before aborting.
+	UpdateRecords(ctx context.Context, req DNSUpdateRequest) ([]DNSRecordChange, error)
+}
+
+// providerOptions collects functional options passed to NewProvider.
+type providerOptions struct {
+	baseURL            string
+	httpClient         *http.Client
+	timeout            time.Duration
+	maxResponseBytes   int64
+	sprintboxEndpoints *SprintboxEndpoints
+}
+
+// ProviderOption customizes provider construction (e.g. BaseURL/HTTP client for tests).
+type ProviderOption func(*providerOptions)
+
+// WithBaseURL overrides the provider's default API base URL.
+// Plain http:// is accepted strictly for loopback hosts (e.g. httptest.Server).
+func WithBaseURL(baseURL string) ProviderOption {
+	return func(o *providerOptions) {
+		o.baseURL = baseURL
+	}
+}
+
+// WithHTTPClient supplies a custom http.Client (e.g. from httptest.NewTLSServer).
+// Redirects are still disabled on the cloned client so Authorization headers
+// are never forwarded across hosts.
+func WithHTTPClient(client *http.Client) ProviderOption {
+	return func(o *providerOptions) {
+		o.httpClient = client
+	}
+}
+
+// WithTimeout sets the per-request HTTP timeout for external provider calls.
+func WithTimeout(timeout time.Duration) ProviderOption {
+	return func(o *providerOptions) {
+		o.timeout = timeout
+	}
+}
+
+// WithMaxResponseBytes caps the maximum HTTP response body size read from a provider.
+func WithMaxResponseBytes(limit int64) ProviderOption {
+	return func(o *providerOptions) {
+		o.maxResponseBytes = limit
+	}
+}
+
+// WithSprintboxEndpoints overrides the REST API path templates used by the Sprintbox adapter.
+func WithSprintboxEndpoints(endpoints SprintboxEndpoints) ProviderOption {
+	return func(o *providerOptions) {
+		ep := endpoints
+		o.sprintboxEndpoints = &ep
+	}
+}
+
+// NewProvider instantiates and validates a provider by kind ("manual",
+// "hetzner", "cloudflare", or "sprintbox").
+func NewProvider(kind string, cfg map[string]string, opts ...ProviderOption) (Provider, error) {
+	var o providerOptions
+	for _, opt := range opts {
+		if opt != nil {
+			opt(&o)
+		}
+	}
+
+	switch strings.ToLower(strings.TrimSpace(kind)) {
+	case ProviderKindManual:
+		return newManualProvider(cfg)
+	case ProviderKindHetzner:
+		return newHetznerProvider(cfg, o)
+	case ProviderKindCloudflare:
+		return newCloudflareProvider(cfg, o)
+	case ProviderKindSprintbox:
+		return newSprintboxProvider(cfg, o)
+	default:
+		return nil, fmt.Errorf("%w: unsupported provider kind %q", ErrInvalidConfig, kind)
+	}
+}
+
+// apiClient wraps net/http with strict timeouts, TLS >= 1.2, disabled redirects,
+// bounded response reads, and guaranteed secret scrubbing in errors.
+type apiClient struct {
+	baseURL    string
+	httpClient *http.Client
+	maxBytes   int64
+	authHeader string
+	authValue  string
+	secrets    []string
+}
+
+func newAPIClient(baseURL, authHeader, authValue string, secrets []string, opts providerOptions) (*apiClient, error) {
+	timeout := opts.timeout
+	if timeout <= 0 {
+		timeout = DefaultHTTPTimeout
+	}
+	maxBytes := opts.maxResponseBytes
+	if maxBytes <= 0 {
+		maxBytes = MaxAPIResponseBytes
+	}
+
+	var client *http.Client
+	if opts.httpClient != nil {
+		// Clone caller's client so we never mutate shared state and always block redirects.
+		cloned := *opts.httpClient
+		if opts.timeout > 0 {
+			cloned.Timeout = opts.timeout
+		} else if cloned.Timeout <= 0 {
+			cloned.Timeout = timeout
+		}
+		cloned.CheckRedirect = refuseRedirect
+		client = &cloned
+	} else {
+		transport := &http.Transport{
+			Proxy: http.ProxyFromEnvironment,
+			DialContext: (&net.Dialer{
+				Timeout:   5 * time.Second,
+				KeepAlive: 30 * time.Second,
+			}).DialContext,
+			ForceAttemptHTTP2:     true,
+			MaxIdleConns:          10,
+			IdleConnTimeout:       30 * time.Second,
+			TLSHandshakeTimeout:   5 * time.Second,
+			ResponseHeaderTimeout: 10 * time.Second,
+			ExpectContinueTimeout: 1 * time.Second,
+			TLSClientConfig: &tls.Config{
+				MinVersion: tls.VersionTLS12,
+			},
+		}
+		client = &http.Client{
+			Timeout:       timeout,
+			Transport:     transport,
+			CheckRedirect: refuseRedirect,
+		}
+	}
+
+	return &apiClient{
+		baseURL:    strings.TrimRight(baseURL, "/"),
+		httpClient: client,
+		maxBytes:   maxBytes,
+		authHeader: authHeader,
+		authValue:  authValue,
+		secrets:    secrets,
+	}, nil
+}
+
+func refuseRedirect(_ *http.Request, _ []*http.Request) error {
+	return http.ErrUseLastResponse
+}
+
+func (c *apiClient) doJSON(ctx context.Context, method, path string, reqBody any) (int, []byte, error) {
+	var bodyReader io.Reader
+	if reqBody != nil {
+		payload, err := json.Marshal(reqBody)
+		if err != nil {
+			return 0, nil, fmt.Errorf("marshal request: %w", err)
+		}
+		bodyReader = bytes.NewReader(payload)
+	}
+
+	fullURL := c.baseURL + path
+	req, err := http.NewRequestWithContext(ctx, method, fullURL, bodyReader)
+	if err != nil {
+		return 0, nil, fmt.Errorf("build request: %w", sanitizeError(err, c.secrets...))
+	}
+	req.Header.Set("Accept", "application/json")
+	if reqBody != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	if c.authHeader != "" && c.authValue != "" {
+		req.Header.Set(c.authHeader, c.authValue)
+	}
+
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return 0, nil, fmt.Errorf("provider HTTP request failed: %w", sanitizeError(err, c.secrets...))
+	}
+	defer resp.Body.Close()
+
+	limited := io.LimitReader(resp.Body, c.maxBytes+1)
+	raw, err := io.ReadAll(limited)
+	if err != nil {
+		return resp.StatusCode, nil, fmt.Errorf("read provider response: %w", sanitizeError(err, c.secrets...))
+	}
+	if int64(len(raw)) > c.maxBytes {
+		return resp.StatusCode, nil, fmt.Errorf("provider response exceeds %d byte limit", c.maxBytes)
+	}
+	if resp.StatusCode >= 300 && resp.StatusCode < 400 {
+		return resp.StatusCode, nil, fmt.Errorf("provider returned unexpected redirect HTTP %d", resp.StatusCode)
+	}
+	return resp.StatusCode, raw, nil
+}

@@ -1,0 +1,1224 @@
+package ipmgmt
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+)
+
+// RotationState represents the lifecycle state of an IP rotation workflow.
+type RotationState string
+
+const (
+	StatePlanned     RotationState = "planned"
+	StateGated       RotationState = "gated"
+	StateCuttingOver RotationState = "cutting_over"
+	StateVerifying   RotationState = "verifying"
+	StateCompleted   RotationState = "completed"
+	StateRollingBack RotationState = "rolling_back"
+	StateRolledBack  RotationState = "rolled_back"
+	StateFailed      RotationState = "failed"
+)
+
+var (
+	// ErrInvalidTransition is returned when a rotation action is invalid for the current state.
+	ErrInvalidTransition = errors.New("invalid rotation state transition")
+	// ErrRotationBusy is returned when another operation is already executing for the rotation.
+	ErrRotationBusy = errors.New("rotation operation already in progress")
+	// ErrGateFailed is returned when one or more pre-cutover gate checks fail.
+	ErrGateFailed = errors.New("rotation gate failed")
+	// ErrVerifyFailed is returned when post-cutover health probes fail.
+	ErrVerifyFailed = errors.New("rotation verification failed")
+)
+
+// Rotation mirrors the SQLite ip_rotations table schema.
+type Rotation struct {
+	ID           int64         `json:"id"`
+	NodeID       int64         `json:"node_id"`
+	ProviderID   *int64        `json:"provider_id,omitempty"`
+	State        RotationState `json:"state"`
+	OldIPv4      string        `json:"old_ipv4"`
+	NewIPv4      string        `json:"new_ipv4"`
+	OldIPv6      string        `json:"old_ipv6"`
+	NewIPv6      string        `json:"new_ipv6"`
+	PlanJSON     string        `json:"plan_json"`
+	RollbackJSON string        `json:"rollback_json"`
+	Error        string        `json:"error"`
+	CreatedAt    time.Time     `json:"created_at"`
+	UpdatedAt    time.Time     `json:"updated_at"`
+}
+
+// NodeRecord provides the node fields needed by RotationManager.
+type NodeRecord struct {
+	ID         int64
+	Name       string
+	Role       string
+	PublicIPv4 string
+	PublicIPv6 string
+	RealitySNI string
+	Enabled    bool
+}
+
+// RotationStore persists IP rotation records (backed by ip_rotations in waygated).
+type RotationStore interface {
+	CreateRotation(ctx context.Context, rot *Rotation) (int64, error)
+	GetRotation(ctx context.Context, id int64) (*Rotation, error)
+	UpdateRotation(ctx context.Context, rot *Rotation) error
+}
+
+// NodeUpdater reads and updates node public IPv4/IPv6 addresses in the control plane store.
+type NodeUpdater interface {
+	GetNode(ctx context.Context, nodeID int64) (*NodeRecord, error)
+	UpdateNodeIPs(ctx context.Context, nodeID int64, ipv4, ipv6 string) error
+}
+
+// ClusterReconciler rebuilds and pushes Xray configurations across the cluster.
+type ClusterReconciler interface {
+	ReconcileCluster(ctx context.Context) error
+}
+
+// AuditRecorder persists sanitized audit entries for mutating operations.
+type AuditRecorder interface {
+	RecordAudit(ctx context.Context, actor, action, targetKind, targetID string, meta map[string]any) error
+}
+
+// ProviderResolver loads a configured Provider instance by provider ID.
+type ProviderResolver interface {
+	ResolveProvider(ctx context.Context, providerID int64) (Provider, error)
+}
+
+// DNSPlanRecord specifies a single DNS A or AAAA record to update during cutover.
+type DNSPlanRecord struct {
+	ZoneID  string `json:"zone_id,omitempty"`
+	Name    string `json:"name"`   // FQDN
+	Family  string `json:"family"` // "ipv4" (A) | "ipv6" (AAAA)
+	TTL     int    `json:"ttl,omitempty"`
+	Proxied *bool  `json:"proxied,omitempty"`
+}
+
+// PlanRequest specifies the operator inputs for planning an IP rotation.
+type PlanRequest struct {
+	NodeID        int64
+	ProviderID    *int64 // nil defaults to manual mode
+	DNSProviderID *int64 // optional Cloudflare/DNS provider ID
+	NewIPv4       string // explicit new IPv4 (manual or pre-allocated)
+	NewIPv6       string // explicit new IPv6 (manual or pre-allocated)
+	AllocateIPv4  bool   // allocate new IPv4 via IPProvider during Cutover
+	AllocateIPv6  bool   // allocate new IPv6 via IPProvider during Cutover
+	ServerID      string // optional server/VDS override for cloud IPProvider
+	Datacenter    string // optional datacenter/home_location for cloud IPProvider
+	IPType        string // optional subtype (e.g. Hetzner "primary" | "floating")
+	DNSRecords    []DNSPlanRecord
+	ProbePort     int    // defaults to DefaultProbePort (443)
+	ProbeSNI      string // defaults to node.RealitySNI
+	SkipGateProbe bool   // skip pre-cutover reachability probe if new IP isn't bound yet
+	AutoRollback  bool   // automatically invoke Rollback if Verify fails
+}
+
+// RotationPlan is serialized into ip_rotations.plan_json and tracks crash-resumable
+// cutover checkpoints.
+type RotationPlan struct {
+	NodeID            int64           `json:"node_id"`
+	NodeName          string          `json:"node_name"`
+	ProviderKind      string          `json:"provider_kind"`
+	DNSProviderID     *int64          `json:"dns_provider_id,omitempty"`
+	DNSRecords        []DNSPlanRecord `json:"dns_records,omitempty"`
+	AllocateIPv4      bool            `json:"allocate_ipv4,omitempty"`
+	AllocateIPv6      bool            `json:"allocate_ipv6,omitempty"`
+	ServerID          string          `json:"server_id,omitempty"`
+	Datacenter        string          `json:"datacenter,omitempty"`
+	IPType            string          `json:"ip_type,omitempty"`
+	ProbePort         int             `json:"probe_port"`
+	ProbeSNI          string          `json:"probe_sni,omitempty"`
+	SkipGateProbe     bool            `json:"skip_gate_probe,omitempty"`
+	AutoRollback      bool            `json:"auto_rollback,omitempty"`
+	Steps             []string        `json:"steps"`
+	IPv4AllocatedID   string          `json:"ipv4_allocated_id,omitempty"`
+	IPv4Assigned      bool            `json:"ipv4_assigned,omitempty"`
+	IPv6AllocatedID   string          `json:"ipv6_allocated_id,omitempty"`
+	IPv6Assigned      bool            `json:"ipv6_assigned,omitempty"`
+	DNSUpdatedKeys    map[string]bool `json:"dns_updated_keys,omitempty"`
+	DNSUpdated        bool            `json:"dns_updated,omitempty"`
+	NodeUpdated       bool            `json:"node_updated,omitempty"`
+	ClusterReconciled bool            `json:"cluster_reconciled,omitempty"`
+}
+
+// RollbackPlan is serialized into ip_rotations.rollback_json and stores all
+// prior node/DNS state and rollback checkpoints for crash-resumable recovery.
+type RollbackPlan struct {
+	NodeID               int64             `json:"node_id"`
+	OldIPv4              string            `json:"old_ipv4"`
+	OldIPv6              string            `json:"old_ipv6"`
+	DNSProviderID        *int64            `json:"dns_provider_id,omitempty"`
+	DNSChanges           []DNSRecordChange `json:"dns_changes,omitempty"`
+	AllocatedIPv4ID      string            `json:"allocated_ipv4_id,omitempty"`
+	AllocatedIPv6ID      string            `json:"allocated_ipv6_id,omitempty"`
+	NodeRestored         bool              `json:"node_restored,omitempty"`
+	DNSRestoredKeys      map[string]bool   `json:"dns_restored_keys,omitempty"`
+	DNSRestored          bool              `json:"dns_restored,omitempty"`
+	ClusterReconciled    bool              `json:"cluster_reconciled,omitempty"`
+	ReleasedIPIDs        map[string]bool   `json:"released_ip_ids,omitempty"`
+	AllocatedIPsReleased bool              `json:"allocated_ips_released,omitempty"`
+}
+
+// GateCheck reports the result of a single pre-cutover check.
+type GateCheck struct {
+	Name   string `json:"name"`
+	OK     bool   `json:"ok"`
+	Detail string `json:"detail"`
+}
+
+// GateResult summarizes all pre-cutover gate checks.
+type GateResult struct {
+	Rotation *Rotation   `json:"rotation"`
+	Passed   bool        `json:"passed"`
+	Checks   []GateCheck `json:"checks"`
+}
+
+// VerifyResult summarizes post-cutover verification probes.
+type VerifyResult struct {
+	Rotation   *Rotation     `json:"rotation"`
+	OK         bool          `json:"ok"`
+	Checks     []CheckResult `json:"checks"`
+	RolledBack bool          `json:"rolled_back,omitempty"`
+}
+
+// RotationManagerConfig holds the dependencies of RotationManager.
+type RotationManagerConfig struct {
+	Store      RotationStore
+	Nodes      NodeUpdater
+	Reconciler ClusterReconciler
+	Prober     Prober
+	Providers  ProviderResolver
+	Audit      AuditRecorder
+	Now        func() time.Time
+}
+
+// RotationManager orchestrates the resumable, fail-closed IP rotation workflow:
+// planned -> gated -> cutting_over -> verifying -> completed (or rolling_back -> rolled_back / failed).
+type RotationManager struct {
+	store      RotationStore
+	nodes      NodeUpdater
+	reconciler ClusterReconciler
+	prober     Prober
+	providers  ProviderResolver
+	audit      AuditRecorder
+	now        func() time.Time
+
+	mu       sync.Mutex
+	inFlight map[int64]bool
+}
+
+// NewRotationManager creates a RotationManager with fail-closed dependency checks.
+func NewRotationManager(cfg RotationManagerConfig) (*RotationManager, error) {
+	if cfg.Store == nil {
+		return nil, fmt.Errorf("%w: RotationStore is required", ErrInvalidConfig)
+	}
+	if cfg.Nodes == nil {
+		return nil, fmt.Errorf("%w: NodeUpdater is required", ErrInvalidConfig)
+	}
+	if cfg.Reconciler == nil {
+		return nil, fmt.Errorf("%w: ClusterReconciler is required", ErrInvalidConfig)
+	}
+	if cfg.Prober == nil {
+		return nil, fmt.Errorf("%w: Prober is required", ErrInvalidConfig)
+	}
+	nowFn := cfg.Now
+	if nowFn == nil {
+		nowFn = func() time.Time { return time.Now().UTC() }
+	}
+	return &RotationManager{
+		store:      cfg.Store,
+		nodes:      cfg.Nodes,
+		reconciler: cfg.Reconciler,
+		prober:     cfg.Prober,
+		providers:  cfg.Providers,
+		audit:      cfg.Audit,
+		now:        nowFn,
+		inFlight:   make(map[int64]bool),
+	}, nil
+}
+
+func (m *RotationManager) acquireRotation(rotationID int64) (func(), error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.inFlight[rotationID] {
+		return nil, fmt.Errorf("%w: rotation %d", ErrRotationBusy, rotationID)
+	}
+	m.inFlight[rotationID] = true
+	return func() {
+		m.mu.Lock()
+		delete(m.inFlight, rotationID)
+		m.mu.Unlock()
+	}, nil
+}
+
+func (m *RotationManager) resolveIPProvider(ctx context.Context, providerID *int64) (Provider, error) {
+	if providerID == nil {
+		return newManualProvider(nil)
+	}
+	if m.providers == nil {
+		return nil, fmt.Errorf("%w: ProviderResolver is required when provider_id is set", ErrInvalidConfig)
+	}
+	return m.providers.ResolveProvider(ctx, *providerID)
+}
+
+func (m *RotationManager) resolveDNSProvider(ctx context.Context, providerID *int64) (DNSProvider, error) {
+	if providerID == nil {
+		return nil, fmt.Errorf("%w: dns_provider_id is required for DNS updates", ErrInvalidConfig)
+	}
+	if m.providers == nil {
+		return nil, fmt.Errorf("%w: ProviderResolver is required for DNS updates", ErrInvalidConfig)
+	}
+	prov, err := m.providers.ResolveProvider(ctx, *providerID)
+	if err != nil {
+		return nil, err
+	}
+	dnsProv, ok := prov.(DNSProvider)
+	if !ok || !prov.Capabilities().CanManageDNS {
+		return nil, fmt.Errorf("%w: provider %q does not support DNS management", ErrInvalidConfig, prov.Kind())
+	}
+	return dnsProv, nil
+}
+
+func (m *RotationManager) recordAudit(ctx context.Context, actor, action string, rotationID int64, meta map[string]any) {
+	if m.audit == nil {
+		return
+	}
+	_ = m.audit.RecordAudit(ctx, actor, action, "ip_rotation", strconv.FormatInt(rotationID, 10), meta)
+}
+
+// Plan validates node, target IPs/provider capabilities, DNS records, builds
+// structured RotationPlan and RollbackPlan, and persists the rotation in planned state.
+func (m *RotationManager) Plan(ctx context.Context, actor string, req PlanRequest) (*Rotation, error) {
+	actor = strings.TrimSpace(actor)
+	if actor == "" {
+		return nil, fmt.Errorf("%w: actor is required", ErrInvalidConfig)
+	}
+	if req.NodeID <= 0 {
+		return nil, fmt.Errorf("%w: node_id must be > 0", ErrInvalidConfig)
+	}
+
+	node, err := m.nodes.GetNode(ctx, req.NodeID)
+	if err != nil {
+		return nil, fmt.Errorf("load node %d: %w", req.NodeID, err)
+	}
+	if node == nil {
+		return nil, fmt.Errorf("%w: node %d", ErrNotFound, req.NodeID)
+	}
+
+	prov, err := m.resolveIPProvider(ctx, req.ProviderID)
+	if err != nil {
+		return nil, fmt.Errorf("resolve ip provider: %w", err)
+	}
+	caps := prov.Capabilities()
+	if req.ProviderID != nil && !caps.CanAllocateIP && !caps.RequiresManualIP {
+		return nil, fmt.Errorf("%w: provider %q cannot manage IP addresses", ErrInvalidConfig, prov.Kind())
+	}
+
+	newIPv4 := strings.TrimSpace(req.NewIPv4)
+	newIPv6 := strings.TrimSpace(req.NewIPv6)
+
+	if newIPv4 != "" && req.AllocateIPv4 {
+		return nil, fmt.Errorf("%w: cannot specify both new_ipv4 and allocate_ipv4", ErrInvalidConfig)
+	}
+	if newIPv6 != "" && req.AllocateIPv6 {
+		return nil, fmt.Errorf("%w: cannot specify both new_ipv6 and allocate_ipv6", ErrInvalidConfig)
+	}
+	if newIPv4 == "" && newIPv6 == "" && !req.AllocateIPv4 && !req.AllocateIPv6 {
+		return nil, fmt.Errorf("%w: rotation must change at least one of IPv4 or IPv6", ErrInvalidConfig)
+	}
+
+	if req.AllocateIPv4 || req.AllocateIPv6 {
+		if _, ok := prov.(IPProvider); !ok || !caps.CanAllocateIP {
+			return nil, fmt.Errorf("%w: provider %q cannot allocate IPs automatically", ErrInvalidConfig, prov.Kind())
+		}
+	}
+	if caps.RequiresManualIP && newIPv4 == "" && newIPv6 == "" {
+		return nil, fmt.Errorf("%w: manual provider requires explicit new_ipv4 and/or new_ipv6", ErrInvalidConfig)
+	}
+
+	if newIPv4 != "" {
+		addr, err := ValidatePublicIPFamily(newIPv4, FamilyIPv4)
+		if err != nil {
+			return nil, fmt.Errorf("new_ipv4: %w", err)
+		}
+		newIPv4 = addr.String()
+	}
+	if newIPv6 != "" {
+		addr, err := ValidatePublicIPFamily(newIPv6, FamilyIPv6)
+		if err != nil {
+			return nil, fmt.Errorf("new_ipv6: %w", err)
+		}
+		newIPv6 = addr.String()
+	}
+
+	// Reject no-op manual rotations where every provided IP matches the current IP.
+	if !req.AllocateIPv4 && !req.AllocateIPv6 {
+		v4Same := newIPv4 == "" || newIPv4 == strings.TrimSpace(node.PublicIPv4)
+		v6Same := newIPv6 == "" || newIPv6 == strings.TrimSpace(node.PublicIPv6)
+		if v4Same && v6Same {
+			return nil, fmt.Errorf("%w: target IPs are identical to current node IPs", ErrInvalidConfig)
+		}
+	}
+
+	if len(req.DNSRecords) > 0 {
+		if _, err := m.resolveDNSProvider(ctx, req.DNSProviderID); err != nil {
+			return nil, fmt.Errorf("resolve dns provider: %w", err)
+		}
+	}
+	normDNS := make([]DNSPlanRecord, 0, len(req.DNSRecords))
+	seenDNS := make(map[string]struct{}, len(req.DNSRecords))
+	for _, dr := range req.DNSRecords {
+		fqdn, err := ValidateFQDN(dr.Name)
+		if err != nil {
+			return nil, fmt.Errorf("dns record name: %w", err)
+		}
+		if err := ValidateFamily(dr.Family); err != nil {
+			return nil, fmt.Errorf("dns record %s: %w", fqdn, err)
+		}
+		if dr.Family == FamilyIPv4 && newIPv4 == "" && !req.AllocateIPv4 {
+			return nil, fmt.Errorf("%w: DNS A record %s requires new_ipv4 or allocate_ipv4", ErrInvalidConfig, fqdn)
+		}
+		if dr.Family == FamilyIPv6 && newIPv6 == "" && !req.AllocateIPv6 {
+			return nil, fmt.Errorf("%w: DNS AAAA record %s requires new_ipv6 or allocate_ipv6", ErrInvalidConfig, fqdn)
+		}
+		if dr.ZoneID != "" {
+			if _, err := validateSafePathID(dr.ZoneID, "zone_id"); err != nil {
+				return nil, err
+			}
+		}
+		if dr.TTL != 0 && dr.TTL != 1 && (dr.TTL < 60 || dr.TTL > 86400) {
+			return nil, fmt.Errorf("%w: invalid DNS TTL %d", ErrInvalidConfig, dr.TTL)
+		}
+		recType := "A"
+		if dr.Family == FamilyIPv6 {
+			recType = "AAAA"
+		}
+		key := dnsRecordKey(dr.ZoneID, recType, fqdn)
+		if _, dup := seenDNS[key]; dup {
+			return nil, fmt.Errorf("%w: duplicate DNS record %s %s", ErrInvalidConfig, recType, fqdn)
+		}
+		seenDNS[key] = struct{}{}
+		copyRec := dr
+		copyRec.Name = fqdn
+		normDNS = append(normDNS, copyRec)
+	}
+
+	probePort := req.ProbePort
+	if probePort == 0 {
+		probePort = DefaultProbePort
+	}
+	if err := ValidatePort(probePort); err != nil {
+		return nil, err
+	}
+
+	probeSNI := strings.TrimSpace(req.ProbeSNI)
+	if probeSNI == "" {
+		probeSNI = strings.TrimSpace(node.RealitySNI)
+	}
+	if probeSNI != "" {
+		normSNI, err := ValidateFQDN(probeSNI)
+		if err != nil {
+			return nil, fmt.Errorf("probe_sni: %w", err)
+		}
+		probeSNI = normSNI
+	}
+
+	steps := buildPlannedSteps(prov.Kind(), req.AllocateIPv4, req.AllocateIPv6, len(normDNS) > 0, newIPv4, newIPv6)
+
+	plan := RotationPlan{
+		NodeID:        node.ID,
+		NodeName:      node.Name,
+		ProviderKind:  prov.Kind(),
+		DNSProviderID: copyInt64Ptr(req.DNSProviderID),
+		DNSRecords:    normDNS,
+		AllocateIPv4:  req.AllocateIPv4,
+		AllocateIPv6:  req.AllocateIPv6,
+		ServerID:      strings.TrimSpace(req.ServerID),
+		Datacenter:    strings.TrimSpace(req.Datacenter),
+		IPType:        strings.TrimSpace(req.IPType),
+		ProbePort:     probePort,
+		ProbeSNI:      probeSNI,
+		SkipGateProbe: req.SkipGateProbe,
+		AutoRollback:  req.AutoRollback,
+		Steps:         steps,
+	}
+	rollback := RollbackPlan{
+		NodeID:        node.ID,
+		OldIPv4:       strings.TrimSpace(node.PublicIPv4),
+		OldIPv6:       strings.TrimSpace(node.PublicIPv6),
+		DNSProviderID: copyInt64Ptr(req.DNSProviderID),
+	}
+
+	planBytes, err := json.Marshal(plan)
+	if err != nil {
+		return nil, fmt.Errorf("marshal plan_json: %w", err)
+	}
+	rollbackBytes, err := json.Marshal(rollback)
+	if err != nil {
+		return nil, fmt.Errorf("marshal rollback_json: %w", err)
+	}
+
+	now := m.now().UTC()
+	rot := &Rotation{
+		NodeID:       node.ID,
+		ProviderID:   copyInt64Ptr(req.ProviderID),
+		State:        StatePlanned,
+		OldIPv4:      rollback.OldIPv4,
+		NewIPv4:      newIPv4,
+		OldIPv6:      rollback.OldIPv6,
+		NewIPv6:      newIPv6,
+		PlanJSON:     string(planBytes),
+		RollbackJSON: string(rollbackBytes),
+		CreatedAt:    now,
+		UpdatedAt:    now,
+	}
+
+	id, err := m.store.CreateRotation(ctx, rot)
+	if err != nil {
+		return nil, fmt.Errorf("create rotation: %w", err)
+	}
+	rot.ID = id
+
+	m.recordAudit(ctx, actor, "ip_rotation.plan", rot.ID, map[string]any{
+		"node_id":       rot.NodeID,
+		"provider_kind": plan.ProviderKind,
+		"old_ipv4":      rot.OldIPv4,
+		"new_ipv4":      rot.NewIPv4,
+		"old_ipv6":      rot.OldIPv6,
+		"new_ipv6":      rot.NewIPv6,
+		"dns_records":   len(normDNS),
+	})
+	return cloneRotation(rot), nil
+}
+
+// Gate executes pre-cutover validation checks (IP validity, node drift check,
+// provider readiness, and reachability probe when target IP is already known).
+// On success it transitions planned -> gated; on failure it remains in planned
+// state with rot.Error populated.
+func (m *RotationManager) Gate(ctx context.Context, actor string, rotationID int64) (*GateResult, error) {
+	actor = strings.TrimSpace(actor)
+	if actor == "" {
+		return nil, fmt.Errorf("%w: actor is required", ErrInvalidConfig)
+	}
+	release, err := m.acquireRotation(rotationID)
+	if err != nil {
+		return nil, err
+	}
+	defer release()
+
+	rot, err := m.store.GetRotation(ctx, rotationID)
+	if err != nil {
+		return nil, fmt.Errorf("load rotation %d: %w", rotationID, err)
+	}
+	if rot.State != StatePlanned {
+		return nil, fmt.Errorf("%w: Gate requires state %q, got %q", ErrInvalidTransition, StatePlanned, rot.State)
+	}
+
+	var plan RotationPlan
+	if err := decodeStrictJSON([]byte(rot.PlanJSON), &plan); err != nil {
+		return nil, fmt.Errorf("decode plan_json: %w", err)
+	}
+
+	var checks []GateCheck
+	allOK := true
+	addCheck := func(name string, ok bool, detail string) {
+		checks = append(checks, GateCheck{Name: name, OK: ok, Detail: detail})
+		if !ok {
+			allOK = false
+		}
+	}
+
+	// 1. Node existence and drift check.
+	node, err := m.nodes.GetNode(ctx, rot.NodeID)
+	if err != nil || node == nil {
+		addCheck("node_present", false, fmt.Sprintf("unable to load node %d", rot.NodeID))
+	} else if strings.TrimSpace(node.PublicIPv4) != rot.OldIPv4 || strings.TrimSpace(node.PublicIPv6) != rot.OldIPv6 {
+		addCheck("node_drift", false, "node public IPs changed since rotation was planned")
+	} else {
+		addCheck("node_drift", true, "node public IPs match planned baseline")
+	}
+
+	// 2. Target IP family and public-range validation.
+	if rot.NewIPv4 != "" {
+		if _, err := ValidatePublicIPFamily(rot.NewIPv4, FamilyIPv4); err != nil {
+			addCheck("validate_ipv4", false, err.Error())
+		} else {
+			addCheck("validate_ipv4", true, rot.NewIPv4+" is a valid public IPv4")
+		}
+	}
+	if rot.NewIPv6 != "" {
+		if _, err := ValidatePublicIPFamily(rot.NewIPv6, FamilyIPv6); err != nil {
+			addCheck("validate_ipv6", false, err.Error())
+		} else {
+			addCheck("validate_ipv6", true, rot.NewIPv6+" is a valid public IPv6")
+		}
+	}
+
+	// 3. Provider readiness check.
+	prov, err := m.resolveIPProvider(ctx, rot.ProviderID)
+	if err != nil {
+		addCheck("ip_provider_ready", false, sanitizeString(err.Error()))
+	} else if (plan.AllocateIPv4 || plan.AllocateIPv6) && (!prov.Capabilities().CanAllocateIP) {
+		addCheck("ip_provider_ready", false, fmt.Sprintf("provider %q cannot allocate IPs", prov.Kind()))
+	} else {
+		addCheck("ip_provider_ready", true, fmt.Sprintf("provider %q ready", prov.Kind()))
+	}
+
+	if len(plan.DNSRecords) > 0 {
+		dnsProv, err := m.resolveDNSProvider(ctx, plan.DNSProviderID)
+		if err != nil {
+			addCheck("dns_provider_ready", false, sanitizeString(err.Error()))
+		} else {
+			addCheck("dns_provider_ready", true, fmt.Sprintf("dns provider %q ready", dnsProv.Kind()))
+		}
+	}
+
+	// 4. Pre-cutover reachability probe for already-known target IPs (unless skipped).
+	if !plan.SkipGateProbe {
+		if rot.NewIPv4 != "" {
+			res := m.prober.Probe(ctx, ProbeTarget{
+				NodeID:   rot.NodeID,
+				NodeName: plan.NodeName,
+				IP:       rot.NewIPv4,
+				Family:   FamilyIPv4,
+				Port:     plan.ProbePort,
+				SNI:      plan.ProbeSNI,
+			})
+			addCheck("probe_new_ipv4", res.OK, res.Detail)
+		}
+		if rot.NewIPv6 != "" {
+			res := m.prober.Probe(ctx, ProbeTarget{
+				NodeID:   rot.NodeID,
+				NodeName: plan.NodeName,
+				IP:       rot.NewIPv6,
+				Family:   FamilyIPv6,
+				Port:     plan.ProbePort,
+				SNI:      plan.ProbeSNI,
+			})
+			addCheck("probe_new_ipv6", res.OK, res.Detail)
+		}
+	}
+
+	rot.UpdatedAt = m.now().UTC()
+	if !allOK {
+		rot.Error = summarizeFailedGateChecks(checks)
+		if err := m.store.UpdateRotation(ctx, rot); err != nil {
+			return &GateResult{Rotation: cloneRotation(rot), Passed: false, Checks: checks}, fmt.Errorf("persist gate failure: %w", err)
+		}
+		m.recordAudit(ctx, actor, "ip_rotation.gate_failed", rot.ID, map[string]any{
+			"node_id": rot.NodeID,
+			"error":   rot.Error,
+		})
+		return &GateResult{Rotation: cloneRotation(rot), Passed: false, Checks: checks}, fmt.Errorf("%w: %s", ErrGateFailed, rot.Error)
+	}
+
+	rot.State = StateGated
+	rot.Error = ""
+	if err := m.store.UpdateRotation(ctx, rot); err != nil {
+		return nil, fmt.Errorf("persist gated state: %w", err)
+	}
+	m.recordAudit(ctx, actor, "ip_rotation.gate", rot.ID, map[string]any{
+		"node_id": rot.NodeID,
+		"state":   rot.State,
+	})
+	return &GateResult{Rotation: cloneRotation(rot), Passed: true, Checks: checks}, nil
+}
+
+// Cutover executes or resumes the IP cutover from gated or interrupted cutting_over state.
+// Every side-effecting step checkpoints plan_json and rollback_json before proceeding,
+// and prior DNS records are captured in rollback_json BEFORE mutating the node.
+func (m *RotationManager) Cutover(ctx context.Context, actor string, rotationID int64) (*Rotation, error) {
+	actor = strings.TrimSpace(actor)
+	if actor == "" {
+		return nil, fmt.Errorf("%w: actor is required", ErrInvalidConfig)
+	}
+	release, err := m.acquireRotation(rotationID)
+	if err != nil {
+		return nil, err
+	}
+	defer release()
+
+	rot, err := m.store.GetRotation(ctx, rotationID)
+	if err != nil {
+		return nil, fmt.Errorf("load rotation %d: %w", rotationID, err)
+	}
+	if rot.State != StateGated && rot.State != StateCuttingOver {
+		return nil, fmt.Errorf("%w: Cutover requires state %q or %q, got %q", ErrInvalidTransition, StateGated, StateCuttingOver, rot.State)
+	}
+
+	var plan RotationPlan
+	if err := decodeStrictJSON([]byte(rot.PlanJSON), &plan); err != nil {
+		return nil, fmt.Errorf("decode plan_json: %w", err)
+	}
+	var rollback RollbackPlan
+	if err := decodeStrictJSON([]byte(rot.RollbackJSON), &rollback); err != nil {
+		return nil, fmt.Errorf("decode rollback_json: %w", err)
+	}
+
+	persistCheckpoint := func(errMsg string) error {
+		planBytes, err := json.Marshal(plan)
+		if err != nil {
+			return fmt.Errorf("marshal plan_json: %w", err)
+		}
+		rollbackBytes, err := json.Marshal(rollback)
+		if err != nil {
+			return fmt.Errorf("marshal rollback_json: %w", err)
+		}
+		rot.PlanJSON = string(planBytes)
+		rot.RollbackJSON = string(rollbackBytes)
+		rot.Error = errMsg
+		rot.UpdatedAt = m.now().UTC()
+		return m.store.UpdateRotation(ctx, rot)
+	}
+
+	// Transition to cutting_over and persist before any external mutation.
+	if rot.State != StateCuttingOver || rot.Error != "" {
+		rot.State = StateCuttingOver
+		if err := persistCheckpoint(""); err != nil {
+			return nil, fmt.Errorf("enter cutting_over: %w", err)
+		}
+	}
+
+	// Step 1: Allocate and assign cloud IP(s) if planned.
+	if plan.AllocateIPv4 || plan.AllocateIPv6 {
+		prov, err := m.resolveIPProvider(ctx, rot.ProviderID)
+		if err != nil {
+			_ = persistCheckpoint(sanitizeString(err.Error()))
+			return cloneRotation(rot), fmt.Errorf("cutover resolve provider: %w", err)
+		}
+		ipProv, ok := prov.(IPProvider)
+		if !ok {
+			msg := fmt.Sprintf("provider %q does not implement IPProvider", prov.Kind())
+			_ = persistCheckpoint(msg)
+			return cloneRotation(rot), errors.New(msg)
+		}
+
+		if plan.AllocateIPv4 {
+			if plan.IPv4AllocatedID == "" {
+				alloc, err := ipProv.AllocateIP(ctx, AllocateRequest{
+					Family:     FamilyIPv4,
+					Name:       fmt.Sprintf("waygate-%s-v4", plan.NodeName),
+					ServerID:   plan.ServerID,
+					Datacenter: plan.Datacenter,
+					IPType:     plan.IPType,
+				})
+				if err != nil {
+					_ = persistCheckpoint(sanitizeString(err.Error()))
+					return cloneRotation(rot), fmt.Errorf("cutover allocate ipv4: %w", err)
+				}
+				if _, err := ValidatePublicIPFamily(alloc.IP, FamilyIPv4); err != nil {
+					_ = persistCheckpoint(err.Error())
+					return cloneRotation(rot), fmt.Errorf("cutover allocated ipv4 invalid: %w", err)
+				}
+				rot.NewIPv4 = alloc.IP
+				plan.IPv4AllocatedID = alloc.ID
+				plan.IPv4Assigned = alloc.Assigned
+				rollback.AllocatedIPv4ID = formatRollbackIPID(prov.Kind(), alloc.ID, alloc.IPType)
+				if err := persistCheckpoint(""); err != nil {
+					return cloneRotation(rot), fmt.Errorf("persist ipv4 allocation checkpoint: %w", err)
+				}
+			}
+			if !plan.IPv4Assigned {
+				if err := ipProv.AssignIP(ctx, AssignRequest{
+					IPID:     plan.IPv4AllocatedID,
+					IP:       rot.NewIPv4,
+					IPType:   plan.IPType,
+					ServerID: plan.ServerID,
+				}); err != nil {
+					_ = persistCheckpoint(sanitizeString(err.Error()))
+					return cloneRotation(rot), fmt.Errorf("cutover assign ipv4: %w", err)
+				}
+				plan.IPv4Assigned = true
+				if err := persistCheckpoint(""); err != nil {
+					return cloneRotation(rot), fmt.Errorf("persist ipv4 assignment checkpoint: %w", err)
+				}
+			}
+		}
+
+		if plan.AllocateIPv6 {
+			if plan.IPv6AllocatedID == "" {
+				alloc, err := ipProv.AllocateIP(ctx, AllocateRequest{
+					Family:     FamilyIPv6,
+					Name:       fmt.Sprintf("waygate-%s-v6", plan.NodeName),
+					ServerID:   plan.ServerID,
+					Datacenter: plan.Datacenter,
+					IPType:     plan.IPType,
+				})
+				if err != nil {
+					_ = persistCheckpoint(sanitizeString(err.Error()))
+					return cloneRotation(rot), fmt.Errorf("cutover allocate ipv6: %w", err)
+				}
+				if _, err := ValidatePublicIPFamily(alloc.IP, FamilyIPv6); err != nil {
+					_ = persistCheckpoint(err.Error())
+					return cloneRotation(rot), fmt.Errorf("cutover allocated ipv6 invalid: %w", err)
+				}
+				rot.NewIPv6 = alloc.IP
+				plan.IPv6AllocatedID = alloc.ID
+				plan.IPv6Assigned = alloc.Assigned
+				rollback.AllocatedIPv6ID = formatRollbackIPID(prov.Kind(), alloc.ID, alloc.IPType)
+				if err := persistCheckpoint(""); err != nil {
+					return cloneRotation(rot), fmt.Errorf("persist ipv6 allocation checkpoint: %w", err)
+				}
+			}
+			if !plan.IPv6Assigned {
+				if err := ipProv.AssignIP(ctx, AssignRequest{
+					IPID:     plan.IPv6AllocatedID,
+					IP:       rot.NewIPv6,
+					IPType:   plan.IPType,
+					ServerID: plan.ServerID,
+				}); err != nil {
+					_ = persistCheckpoint(sanitizeString(err.Error()))
+					return cloneRotation(rot), fmt.Errorf("cutover assign ipv6: %w", err)
+				}
+				plan.IPv6Assigned = true
+				if err := persistCheckpoint(""); err != nil {
+					return cloneRotation(rot), fmt.Errorf("persist ipv6 assignment checkpoint: %w", err)
+				}
+			}
+		}
+	}
+
+	// Step 2: Update DNS records and persist prior DNS state in rollback_json BEFORE mutating node.
+	if len(plan.DNSRecords) > 0 && !plan.DNSUpdated {
+		dnsProv, err := m.resolveDNSProvider(ctx, plan.DNSProviderID)
+		if err != nil {
+			_ = persistCheckpoint(sanitizeString(err.Error()))
+			return cloneRotation(rot), fmt.Errorf("cutover resolve dns provider: %w", err)
+		}
+		if plan.DNSUpdatedKeys == nil {
+			plan.DNSUpdatedKeys = make(map[string]bool)
+		}
+
+		for _, dr := range plan.DNSRecords {
+			recType := "A"
+			targetIP := rot.NewIPv4
+			if dr.Family == FamilyIPv6 {
+				recType = "AAAA"
+				targetIP = rot.NewIPv6
+			}
+			key := dnsRecordKey(dr.ZoneID, recType, dr.Name)
+			if plan.DNSUpdatedKeys[key] {
+				continue
+			}
+
+			changes, err := dnsProv.UpdateRecords(ctx, DNSUpdateRequest{
+				ZoneID: dr.ZoneID,
+				Records: []DNSRecord{
+					{
+						Type:    recType,
+						Name:    dr.Name,
+						Content: targetIP,
+						TTL:     dr.TTL,
+						Proxied: dr.Proxied,
+					},
+				},
+			})
+			if len(changes) > 0 {
+				rollback.DNSChanges = append(rollback.DNSChanges, changes...)
+			}
+			if err != nil {
+				// Always persist any applied DNS rollback info immediately.
+				_ = persistCheckpoint(sanitizeString(err.Error()))
+				return cloneRotation(rot), fmt.Errorf("cutover update dns %s %s: %w", recType, dr.Name, err)
+			}
+			plan.DNSUpdatedKeys[key] = true
+			if err := persistCheckpoint(""); err != nil {
+				return cloneRotation(rot), fmt.Errorf("persist dns rollback checkpoint: %w", err)
+			}
+		}
+
+		plan.DNSUpdated = true
+		if err := persistCheckpoint(""); err != nil {
+			return cloneRotation(rot), fmt.Errorf("persist dns completion checkpoint: %w", err)
+		}
+	}
+
+	// Step 3: Update node IPs in control plane store.
+	if !plan.NodeUpdated {
+		targetIPv4 := rot.OldIPv4
+		if rot.NewIPv4 != "" {
+			targetIPv4 = rot.NewIPv4
+		}
+		targetIPv6 := rot.OldIPv6
+		if rot.NewIPv6 != "" {
+			targetIPv6 = rot.NewIPv6
+		}
+		if err := m.nodes.UpdateNodeIPs(ctx, rot.NodeID, targetIPv4, targetIPv6); err != nil {
+			_ = persistCheckpoint(sanitizeString(err.Error()))
+			return cloneRotation(rot), fmt.Errorf("cutover update node ips: %w", err)
+		}
+		plan.NodeUpdated = true
+		if err := persistCheckpoint(""); err != nil {
+			return cloneRotation(rot), fmt.Errorf("persist node update checkpoint: %w", err)
+		}
+	}
+
+	// Step 4: Reconcile cluster Xray configs.
+	if !plan.ClusterReconciled {
+		if err := m.reconciler.ReconcileCluster(ctx); err != nil {
+			_ = persistCheckpoint(sanitizeString(err.Error()))
+			return cloneRotation(rot), fmt.Errorf("cutover reconcile cluster: %w", err)
+		}
+		plan.ClusterReconciled = true
+	}
+
+	rot.State = StateVerifying
+	if err := persistCheckpoint(""); err != nil {
+		return cloneRotation(rot), fmt.Errorf("persist verifying state: %w", err)
+	}
+
+	m.recordAudit(ctx, actor, "ip_rotation.cutover", rot.ID, map[string]any{
+		"node_id":  rot.NodeID,
+		"new_ipv4": rot.NewIPv4,
+		"new_ipv6": rot.NewIPv6,
+		"state":    rot.State,
+	})
+	return cloneRotation(rot), nil
+}
+
+// Verify probes the rotated IP(s) via Prober.
+// If all probes pass, transitions verifying -> completed.
+// If any probe fails, records error and transitions to failed (and triggers
+// automatic Rollback when plan.AutoRollback is enabled).
+func (m *RotationManager) Verify(ctx context.Context, actor string, rotationID int64) (*VerifyResult, error) {
+	actor = strings.TrimSpace(actor)
+	if actor == "" {
+		return nil, fmt.Errorf("%w: actor is required", ErrInvalidConfig)
+	}
+	release, err := m.acquireRotation(rotationID)
+	if err != nil {
+		return nil, err
+	}
+
+	rot, err := m.store.GetRotation(ctx, rotationID)
+	if err != nil {
+		release()
+		return nil, fmt.Errorf("load rotation %d: %w", rotationID, err)
+	}
+	if rot.State != StateVerifying {
+		release()
+		return nil, fmt.Errorf("%w: Verify requires state %q, got %q", ErrInvalidTransition, StateVerifying, rot.State)
+	}
+
+	var plan RotationPlan
+	if err := decodeStrictJSON([]byte(rot.PlanJSON), &plan); err != nil {
+		release()
+		return nil, fmt.Errorf("decode plan_json: %w", err)
+	}
+
+	var results []CheckResult
+	allOK := true
+	var failDetails []string
+
+	probeOne := func(ip, family string) {
+		res := m.prober.Probe(ctx, ProbeTarget{
+			NodeID:   rot.NodeID,
+			NodeName: plan.NodeName,
+			IP:       ip,
+			Family:   family,
+			Port:     plan.ProbePort,
+			SNI:      plan.ProbeSNI,
+		})
+		results = append(results, res)
+		if !res.OK {
+			allOK = false
+			failDetails = append(failDetails, fmt.Sprintf("%s (%s): %s", ip, family, res.Detail))
+		}
+	}
+	if rot.NewIPv4 != "" {
+		probeOne(rot.NewIPv4, FamilyIPv4)
+	}
+	if rot.NewIPv6 != "" {
+		probeOne(rot.NewIPv6, FamilyIPv6)
+	}
+	if len(results) == 0 {
+		release()
+		return nil, fmt.Errorf("%w: no target IPs recorded for verification", ErrVerifyFailed)
+	}
+
+	rot.UpdatedAt = m.now().UTC()
+	if allOK {
+		rot.State = StateCompleted
+		rot.Error = ""
+		if err := m.store.UpdateRotation(ctx, rot); err != nil {
+			release()
+			return nil, fmt.Errorf("persist completed state: %w", err)
+		}
+		release()
+		m.recordAudit(ctx, actor, "ip_rotation.completed", rot.ID, map[string]any{
+			"node_id":  rot.NodeID,
+			"new_ipv4": rot.NewIPv4,
+			"new_ipv6": rot.NewIPv6,
+		})
+		return &VerifyResult{Rotation: cloneRotation(rot), OK: true, Checks: results}, nil
+	}
+
+	verifyErrMsg := strings.Join(failDetails, "; ")
+	rot.State = StateFailed
+	rot.Error = verifyErrMsg
+	if err := m.store.UpdateRotation(ctx, rot); err != nil {
+		release()
+		return &VerifyResult{Rotation: cloneRotation(rot), OK: false, Checks: results}, fmt.Errorf("persist failed state: %w", err)
+	}
+	m.recordAudit(ctx, actor, "ip_rotation.verify_failed", rot.ID, map[string]any{
+		"node_id":       rot.NodeID,
+		"error":         verifyErrMsg,
+		"auto_rollback": plan.AutoRollback,
+	})
+	release()
+
+	if plan.AutoRollback {
+		rolledRot, rbErr := m.Rollback(ctx, actor, rotationID)
+		if rbErr != nil {
+			return &VerifyResult{
+				Rotation:   rolledRot,
+				OK:         false,
+				Checks:     results,
+				RolledBack: false,
+			}, fmt.Errorf("%w: %s (auto-rollback failed: %v)", ErrVerifyFailed, verifyErrMsg, rbErr)
+		}
+		return &VerifyResult{
+			Rotation:   rolledRot,
+			OK:         false,
+			Checks:     results,
+			RolledBack: true,
+		}, fmt.Errorf("%w: %s (auto-rolled back)", ErrVerifyFailed, verifyErrMsg)
+	}
+
+	return &VerifyResult{Rotation: cloneRotation(rot), OK: false, Checks: results}, fmt.Errorf("%w: %s", ErrVerifyFailed, verifyErrMsg)
+}
+
+// Rollback reverts an interrupted or failed rotation back to its prior node IPs
+// and prior DNS records stored in rollback_json, reconciles the cluster, and
+// transitions to rolled_back. Resumable from cutting_over, verifying, failed,
+// or rolling_back.
+func (m *RotationManager) Rollback(ctx context.Context, actor string, rotationID int64) (*Rotation, error) {
+	actor = strings.TrimSpace(actor)
+	if actor == "" {
+		return nil, fmt.Errorf("%w: actor is required", ErrInvalidConfig)
+	}
+	release, err := m.acquireRotation(rotationID)
+	if err != nil {
+		return nil, err
+	}
+	defer release()
+
+	rot, err := m.store.GetRotation(ctx, rotationID)
+	if err != nil {
+		return nil, fmt.Errorf("load rotation %d: %w", rotationID, err)
+	}
+	switch rot.State {
+	case StateCuttingOver, StateVerifying, StateFailed, StateRollingBack:
+		// Allowed rollback source states.
+	default:
+		return nil, fmt.Errorf("%w: Rollback not allowed from state %q", ErrInvalidTransition, rot.State)
+	}
+
+	var rollback RollbackPlan
+	if err := decodeStrictJSON([]byte(rot.RollbackJSON), &rollback); err != nil {
+		return nil, fmt.Errorf("decode rollback_json: %w", err)
+	}
+
+	persistCheckpoint := func(errMsg string) error {
+		rollbackBytes, err := json.Marshal(rollback)
+		if err != nil {
+			return fmt.Errorf("marshal rollback_json: %w", err)
+		}
+		rot.RollbackJSON = string(rollbackBytes)
+		rot.Error = errMsg
+		rot.UpdatedAt = m.now().UTC()
+		return m.store.UpdateRotation(ctx, rot)
+	}
+
+	if rot.State != StateRollingBack || rot.Error != "" {
+		rot.State = StateRollingBack
+		if err := persistCheckpoint(""); err != nil {
+			return nil, fmt.Errorf("enter rolling_back: %w", err)
+		}
+	}
+
+	// Step 1: Restore prior node IPs.
+	if !rollback.NodeRestored {
+		if err := m.nodes.UpdateNodeIPs(ctx, rot.NodeID, rollback.OldIPv4, rollback.OldIPv6); err != nil {
+			_ = persistCheckpoint(sanitizeString(err.Error()))
+			return cloneRotation(rot), fmt.Errorf("rollback restore node ips: %w", err)
+		}
+		rollback.NodeRestored = true
+		if err := persistCheckpoint(""); err != nil {
+			return cloneRotation(rot), fmt.Errorf("persist node restore checkpoint: %w", err)
+		}
+	}
+
+	// Step 2: Restore prior DNS records captured in rollback_json.
+	if len(rollback.DNSChanges) > 0 && !rollback.DNSRestored {
+		dnsProv, err := m.resolveDNSProvider(ctx, rollback.DNSProviderID)
+		if err != nil {
+			_ = persistCheckpoint(sanitizeString(err.Error()))
+			return cloneRotation(rot), fmt.Errorf("rollback resolve dns provider: %w", err)
+		}
+		if rollback.DNSRestoredKeys == nil {
+			rollback.DNSRestoredKeys = make(map[string]bool)
+		}
+
+		// Iterate in reverse order to cleanly unwind mutations.
+		for i := len(rollback.DNSChanges) - 1; i >= 0; i-- {
+			ch := rollback.DNSChanges[i]
+			key := dnsRecordKey(ch.ZoneID, ch.Type, ch.Name)
+			if rollback.DNSRestoredKeys[key] {
+				continue
+			}
+
+			var rec DNSRecord
+			if ch.Created {
+				rec = DNSRecord{
+					Type:   ch.Type,
+					Name:   ch.Name,
+					Delete: true,
+				}
+			} else {
+				prevProxied := ch.PreviousProxied
+				rec = DNSRecord{
+					Type:    ch.Type,
+					Name:    ch.Name,
+					Content: ch.PreviousContent,
+					TTL:     ch.PreviousTTL,
+					Proxied: &prevProxied,
+				}
+			}
+			if _, err := dnsProv.UpdateRecords(ctx, DNSUpdateRequest{
+				ZoneID:  ch.ZoneID,
+				Records: []DNSRecord{rec},
+			}); err != nil {
+				_ = persistCheckpoint(sanitizeString(err.Error()))
+				return cloneRotation(rot), fmt.Errorf("rollback restore dns %s %s: %w", ch.Type, ch.Name, err)
+			}
+			rollback.DNSRestoredKeys[key] = true
+			if err := persistCheckpoint(""); err != nil {
+				return cloneRotation(rot), fmt.Errorf("persist dns restore checkpoint: %w", err)
+			}
+		}
+
+		rollback.DNSRestored = true
+		if err := persistCheckpoint(""); err != nil {
+			return cloneRotation(rot), fmt.Errorf("persist dns restore completion checkpoint: %w", err)
+		}
+	}
+
+	// Step 3: Re-run cluster reconciler so Xray configs reflect restored node IPs.
+	if !rollback.ClusterReconciled {
+		if err := m.reconciler.ReconcileCluster(ctx); err != nil {
+			_ = persistCheckpoint(sanitizeString(err.Error()))
+			return cloneRotation(rot), fmt.Errorf("rollback reconcile cluster: %w", err)
+		}
+		rollback.ClusterReconciled = true
+		if err := persistCheckpoint(""); err != nil {
+			return cloneRotation(rot), fmt.Errorf("persist rollback reconcile checkpoint: %w", err)
+		}
+	}
+
+	// Step 4: Release any cloud IPs newly allocated during this rotation.
+	if (rollback.AllocatedIPv4ID != "" || rollback.AllocatedIPv6ID != "") && !rollback.AllocatedIPsReleased {
+		prov, err := m.resolveIPProvider(ctx, rot.ProviderID)
+		if err != nil {
+			_ = persistCheckpoint(sanitizeString(err.Error()))
+			return cloneRotation(rot), fmt.Errorf("rollback resolve ip provider: %w", err)
+		}
+		if ipProv, ok := prov.(IPProvider); ok {
+			if rollback.ReleasedIPIDs == nil {
+				rollback.ReleasedIPIDs = make(map[string]bool)
+			}
+			for _, allocID := range []string{rollback.AllocatedIPv4ID, rollback.AllocatedIPv6ID} {
+				if allocID == "" || rollback.ReleasedIPIDs[allocID] {
+					continue
+				}
+				if err := ipProv.ReleaseIP(ctx, allocID); err != nil && !errors.Is(err, ErrNotFound) {
+					_ = persistCheckpoint(sanitizeString(err.Error()))
+					return cloneRotation(rot), fmt.Errorf("rollback release ip %s: %w", allocID, err)
+				}
+				rollback.ReleasedIPIDs[allocID] = true
+				if err := persistCheckpoint(""); err != nil {
+					return cloneRotation(rot), fmt.Errorf("persist release ip checkpoint: %w", err)
+				}
+			}
+		}
+		rollback.AllocatedIPsReleased = true
+	}
+
+	rot.State = StateRolledBack
+	if err := persistCheckpoint(""); err != nil {
+		return cloneRotation(rot), fmt.Errorf("persist rolled_back state: %w", err)
+	}
+
+	m.recordAudit(ctx, actor, "ip_rotation.rolled_back", rot.ID, map[string]any{
+		"node_id":  rot.NodeID,
+		"old_ipv4": rollback.OldIPv4,
+		"old_ipv6": rollback.OldIPv6,
+		"state":    rot.State,
+	})
+	return cloneRotation(rot), nil
+}
+
+func buildPlannedSteps(providerKind string, allocV4, allocV6, hasDNS bool, newV4, newV6 string) []string {
+	var steps []string
+	steps = append(steps, "validate target IPs and provider readiness")
+	if allocV4 {
+		steps = append(steps, fmt.Sprintf("allocate and assign new IPv4 via %s", providerKind))
+	}
+	if allocV6 {
+		steps = append(steps, fmt.Sprintf("allocate and assign new IPv6 via %s", providerKind))
+	}
+	if hasDNS {
+		steps = append(steps, "update DNS records and snapshot prior records for rollback")
+	}
+	if newV4 != "" || allocV4 || newV6 != "" || allocV6 {
+		steps = append(steps, "update node public IP addresses in control plane store")
+	}
+	steps = append(steps, "reconcile cluster Xray configurations")
+	steps = append(steps, "verify reachability of new IP(s) via TCP/TLS probe")
+	return steps
+}
+
+func summarizeFailedGateChecks(checks []GateCheck) string {
+	var failed []string
+	for _, c := range checks {
+		if !c.OK {
+			failed = append(failed, fmt.Sprintf("%s: %s", c.Name, c.Detail))
+		}
+	}
+	return strings.Join(failed, "; ")
+}
+
+func formatRollbackIPID(providerKind, ipID, ipType string) string {
+	if providerKind == ProviderKindHetzner && ipType != "" && !strings.Contains(ipID, ":") {
+		return ipType + ":" + ipID
+	}
+	return ipID
+}
+
+func dnsRecordKey(zoneID, recType, name string) string {
+	return zoneID + "|" + recType + "|" + name
+}
+
+func copyInt64Ptr(p *int64) *int64 {
+	if p == nil {
+		return nil
+	}
+	v := *p
+	return &v
+}
+
+func cloneRotation(r *Rotation) *Rotation {
+	if r == nil {
+		return nil
+	}
+	cp := *r
+	cp.ProviderID = copyInt64Ptr(r.ProviderID)
+	return &cp
+}
