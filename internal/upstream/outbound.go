@@ -1,0 +1,345 @@
+package upstream
+
+import (
+	"encoding/json"
+	"fmt"
+	"net"
+	"strconv"
+)
+
+// Typed Xray-core outbound structs guarantee deterministic JSON field ordering
+// and prevent any nested proxySettings / dialerProxy fields from being emitted.
+
+type xrayOutbound struct {
+	Tag            string              `json:"tag"`
+	Protocol       string              `json:"protocol"`
+	Settings       any                 `json:"settings"`
+	StreamSettings *xrayStreamSettings `json:"streamSettings,omitempty"`
+}
+
+type xrayStreamSettings struct {
+	Network         string               `json:"network"`
+	Security        string               `json:"security"`
+	TLSSettings     *xrayTLSSettings     `json:"tlsSettings,omitempty"`
+	RealitySettings *xrayRealitySettings `json:"realitySettings,omitempty"`
+	XHTTPSettings   *xrayXHTTPSettings   `json:"xhttpSettings,omitempty"`
+	WSSettings      *xrayWSSettings      `json:"wsSettings,omitempty"`
+	GRPCSettings    *xrayGRPCSettings    `json:"grpcSettings,omitempty"`
+}
+
+type xrayTLSSettings struct {
+	ServerName  string   `json:"serverName,omitempty"`
+	Fingerprint string   `json:"fingerprint,omitempty"`
+	ALPN        []string `json:"alpn,omitempty"`
+}
+
+type xrayRealitySettings struct {
+	ServerName  string `json:"serverName"`
+	Fingerprint string `json:"fingerprint"`
+	PublicKey   string `json:"publicKey"`
+	ShortID     string `json:"shortId,omitempty"`
+	SpiderX     string `json:"spiderX,omitempty"`
+}
+
+type xrayXHTTPSettings struct {
+	Path string `json:"path,omitempty"`
+	Host string `json:"host,omitempty"`
+	Mode string `json:"mode,omitempty"`
+}
+
+type xrayWSSettings struct {
+	Path string `json:"path,omitempty"`
+	Host string `json:"host,omitempty"`
+}
+
+type xrayGRPCSettings struct {
+	ServiceName string `json:"serviceName,omitempty"`
+	Authority   string `json:"authority,omitempty"`
+	MultiMode   bool   `json:"multiMode,omitempty"`
+}
+
+type xrayVLESSSettings struct {
+	Vnext []xrayVLESSVnext `json:"vnext"`
+}
+
+type xrayVLESSVnext struct {
+	Address string          `json:"address"`
+	Port    int             `json:"port"`
+	Users   []xrayVLESSUser `json:"users"`
+}
+
+type xrayVLESSUser struct {
+	ID         string `json:"id"`
+	Encryption string `json:"encryption"`
+	Flow       string `json:"flow,omitempty"`
+}
+
+type xrayVMessSettings struct {
+	Vnext []xrayVMessVnext `json:"vnext"`
+}
+
+type xrayVMessVnext struct {
+	Address string          `json:"address"`
+	Port    int             `json:"port"`
+	Users   []xrayVMessUser `json:"users"`
+}
+
+type xrayVMessUser struct {
+	ID       string `json:"id"`
+	AlterID  int    `json:"alterId"`
+	Security string `json:"security"`
+}
+
+type xrayTrojanSettings struct {
+	Servers []xrayTrojanServer `json:"servers"`
+}
+
+type xrayTrojanServer struct {
+	Address  string `json:"address"`
+	Port     int    `json:"port"`
+	Password string `json:"password"`
+}
+
+type xraySSSettings struct {
+	Servers []xraySSServer `json:"servers"`
+}
+
+type xraySSServer struct {
+	Address  string `json:"address"`
+	Port     int    `json:"port"`
+	Method   string `json:"method"`
+	Password string `json:"password"`
+}
+
+type xrayProxySettings struct {
+	Servers []xrayProxyServer `json:"servers"`
+}
+
+type xrayProxyServer struct {
+	Address string          `json:"address"`
+	Port    int             `json:"port"`
+	Users   []xrayProxyUser `json:"users,omitempty"`
+}
+
+type xrayProxyUser struct {
+	User string `json:"user"`
+	Pass string `json:"pass"`
+}
+
+type xrayWireGuardSettings struct {
+	SecretKey string              `json:"secretKey"`
+	Address   []string            `json:"address"`
+	Peers     []xrayWireGuardPeer `json:"peers"`
+	MTU       int                 `json:"mtu"`
+	Reserved  []int               `json:"reserved,omitempty"`
+}
+
+type xrayWireGuardPeer struct {
+	PublicKey    string   `json:"publicKey"`
+	PreSharedKey string   `json:"preSharedKey,omitempty"`
+	AllowedIPs   []string `json:"allowedIPs"`
+	Endpoint     string   `json:"endpoint"`
+	KeepAlive    int      `json:"keepAlive,omitempty"`
+}
+
+// BuildXrayOutbound generates deterministic Xray-core outbound JSON with the
+// exact specified tag (for example, "egress-1").
+func (p *ParsedUpstream) BuildXrayOutbound(tag string) (json.RawMessage, error) {
+	if p == nil {
+		return nil, fmt.Errorf("%w: nil parsed upstream", ErrInvalidConfig)
+	}
+	if err := validateTag(tag); err != nil {
+		return nil, err
+	}
+
+	spec := p.spec
+	if spec == nil {
+		if p.NormalizedConfig == "" {
+			return nil, fmt.Errorf("%w: missing normalized upstream config", ErrInvalidConfig)
+		}
+		reparsed, err := ParseNormalized(p.NormalizedConfig, ValidateOptions{})
+		if err != nil {
+			return nil, err
+		}
+		spec = reparsed.spec
+	}
+
+	var out xrayOutbound
+	out.Tag = tag
+	out.Protocol = spec.Protocol
+
+	switch spec.Protocol {
+	case ProtocolVLESS:
+		out.Settings = xrayVLESSSettings{
+			Vnext: []xrayVLESSVnext{
+				{
+					Address: spec.Host,
+					Port:    spec.Port,
+					Users: []xrayVLESSUser{
+						{
+							ID:         spec.VLESS.UUID,
+							Encryption: "none",
+							Flow:       spec.VLESS.Flow,
+						},
+					},
+				},
+			},
+		}
+		out.StreamSettings = buildStreamSettings(spec.VLESS.Stream)
+
+	case ProtocolVMess:
+		out.Settings = xrayVMessSettings{
+			Vnext: []xrayVMessVnext{
+				{
+					Address: spec.Host,
+					Port:    spec.Port,
+					Users: []xrayVMessUser{
+						{
+							ID:       spec.VMess.UUID,
+							AlterID:  spec.VMess.AlterID,
+							Security: spec.VMess.Security,
+						},
+					},
+				},
+			},
+		}
+		out.StreamSettings = buildStreamSettings(spec.VMess.Stream)
+
+	case ProtocolTrojan:
+		out.Settings = xrayTrojanSettings{
+			Servers: []xrayTrojanServer{
+				{
+					Address:  spec.Host,
+					Port:     spec.Port,
+					Password: spec.Trojan.Password,
+				},
+			},
+		}
+		out.StreamSettings = buildStreamSettings(spec.Trojan.Stream)
+
+	case ProtocolShadowsocks:
+		out.Settings = xraySSSettings{
+			Servers: []xraySSServer{
+				{
+					Address:  spec.Host,
+					Port:     spec.Port,
+					Method:   spec.SS.Method,
+					Password: spec.SS.Password,
+				},
+			},
+		}
+
+	case ProtocolSOCKS:
+		srv := xrayProxyServer{
+			Address: spec.Host,
+			Port:    spec.Port,
+		}
+		if spec.SOCKS.Username != "" {
+			srv.Users = []xrayProxyUser{
+				{
+					User: spec.SOCKS.Username,
+					Pass: spec.SOCKS.Password,
+				},
+			}
+		}
+		out.Settings = xrayProxySettings{Servers: []xrayProxyServer{srv}}
+
+	case ProtocolHTTP:
+		srv := xrayProxyServer{
+			Address: spec.Host,
+			Port:    spec.Port,
+		}
+		if spec.HTTP.Username != "" {
+			srv.Users = []xrayProxyUser{
+				{
+					User: spec.HTTP.Username,
+					Pass: spec.HTTP.Password,
+				},
+			}
+		}
+		out.Settings = xrayProxySettings{Servers: []xrayProxyServer{srv}}
+		if spec.HTTP.TLS {
+			st := streamSpec{Network: "tcp", Security: "tls"}
+			if spec.HTTP.Stream != nil {
+				st = *spec.HTTP.Stream
+			}
+			out.StreamSettings = buildStreamSettings(st)
+		}
+
+	case ProtocolWireGuard:
+		wg := spec.WireGuard
+		out.Settings = xrayWireGuardSettings{
+			SecretKey: wg.PrivateKey,
+			Address:   append([]string(nil), wg.Addresses...),
+			Peers: []xrayWireGuardPeer{
+				{
+					PublicKey:    wg.PublicKey,
+					PreSharedKey: wg.PresharedKey,
+					AllowedIPs:   append([]string(nil), wg.AllowedIPs...),
+					Endpoint:     net.JoinHostPort(spec.Host, strconv.Itoa(spec.Port)),
+					KeepAlive:    wg.KeepAlive,
+				},
+			},
+			MTU:      wg.MTU,
+			Reserved: append([]int(nil), wg.Reserved...),
+		}
+
+	default:
+		return nil, fmt.Errorf("%w: unsupported outbound protocol", ErrUnsupportedProtocol)
+	}
+
+	raw, err := json.Marshal(out)
+	if err != nil {
+		return nil, fmt.Errorf("%w: failed to serialize outbound JSON", ErrInvalidConfig)
+	}
+	return json.RawMessage(raw), nil
+}
+
+func buildStreamSettings(st streamSpec) *xrayStreamSettings {
+	xs := &xrayStreamSettings{
+		Network:  st.Network,
+		Security: st.Security,
+	}
+
+	switch st.Security {
+	case "tls":
+		tlsCfg := &xrayTLSSettings{
+			ServerName:  st.SNI,
+			Fingerprint: st.Fingerprint,
+		}
+		if len(st.ALPN) > 0 {
+			tlsCfg.ALPN = append([]string(nil), st.ALPN...)
+		}
+		xs.TLSSettings = tlsCfg
+	case "reality":
+		xs.RealitySettings = &xrayRealitySettings{
+			ServerName:  st.SNI,
+			Fingerprint: st.Fingerprint,
+			PublicKey:   st.PublicKey,
+			ShortID:     st.ShortID,
+			SpiderX:     st.SpiderX,
+		}
+	}
+
+	switch st.Network {
+	case "xhttp":
+		xs.XHTTPSettings = &xrayXHTTPSettings{
+			Path: st.Path,
+			Host: st.Host,
+			Mode: st.Mode,
+		}
+	case "ws":
+		xs.WSSettings = &xrayWSSettings{
+			Path: st.Path,
+			Host: st.Host,
+		}
+	case "grpc":
+		xs.GRPCSettings = &xrayGRPCSettings{
+			ServiceName: st.ServiceName,
+			Authority:   st.Authority,
+			MultiMode:   st.Mode == "multi",
+		}
+	}
+
+	return xs
+}
