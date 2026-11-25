@@ -455,11 +455,52 @@ func TestConfigSafetyRejections(t *testing.T) {
 		t.Fatalf("expected error when exit cover_tls_port == direct_port with exit_sni_mux")
 	}
 
-	// Reject upstream outbound with nested proxySettings.
+	// Reject upstream outbound with nested proxySettings or dialerProxy chains (case-insensitive).
+	chainPayloads := []struct {
+		name string
+		raw  string
+	}{
+		{"top-level proxySettings", `{"protocol":"socks","proxySettings":{"tag":"other"}}`},
+		{"streamSettings sockopt dialerProxy", `{"protocol":"vless","streamSettings":{"network":"tcp","sockopt":{"dialerProxy":"other"}}}`},
+		{"mixed-case nested DialerProxy", `{"protocol":"vless","streamSettings":{"sockopt":{"DialerProxy":"chain"}}}`},
+		{"array-nested proxySettings", `{"protocol":"socks","settings":{"servers":[{"ProxySettings":{"tag":"hop"}}]}}`},
+	}
+	for _, tc := range chainPayloads {
+		state = sampleCluster(t)
+		state.Slots[1].UpstreamOutbound = json.RawMessage(tc.raw)
+		if _, err := BuildExitConfig(state, "exit-1"); err == nil {
+			t.Fatalf("expected error for upstream outbound (%s)", tc.name)
+		}
+	}
+
+	// Verify empty UserEntry.Status fails closed: zero inbound clients on relay and exit.
 	state = sampleCluster(t)
-	state.Slots[1].UpstreamOutbound = json.RawMessage(`{"protocol":"socks","proxySettings":{"tag":"other"}}`)
-	if _, err := BuildExitConfig(state, "exit-1"); err == nil {
-		t.Fatalf("expected error for upstream outbound containing proxySettings")
+	state.Users = []UserEntry{
+		{Username: "unset-status", VLESSUUID: genUUID(t), Status: "", AssignedSlot: 0, AllowDirect: true},
+	}
+	relayCfg, err := BuildRelayConfig(state, "relay-1")
+	if err != nil {
+		t.Fatalf("BuildRelayConfig(empty user status): %v", err)
+	}
+	for _, inb := range relayCfg.Inbounds {
+		if inb.Tag == "slot-0-v4" || inb.Tag == "slot-0-v6" {
+			clients := inb.Settings.(VLESSInboundSettings).Clients
+			if len(clients) != 0 {
+				t.Fatalf("inbound %q has %d clients for empty status user, want 0", inb.Tag, len(clients))
+			}
+		}
+	}
+	exitCfg, err := BuildExitConfig(state, "exit-1")
+	if err != nil {
+		t.Fatalf("BuildExitConfig(empty user status): %v", err)
+	}
+	for _, inb := range exitCfg.Inbounds {
+		if inb.Tag == "direct-v4" || inb.Tag == "direct-v6" {
+			clients := inb.Settings.(VLESSInboundSettings).Clients
+			if len(clients) != 0 {
+				t.Fatalf("inbound %q has %d clients for empty status user, want 0", inb.Tag, len(clients))
+			}
+		}
 	}
 
 	// Reject relay without any enabled exit node.
@@ -560,8 +601,8 @@ func TestBuildSubscriptionEndpointsNamingBlackholeAndSNIMux(t *testing.T) {
 		t.Fatalf("blackhole slot user received endpoints: %+v, want empty", bhEps)
 	}
 
-	// Inactive user (disabled/expired/limited) gets zero endpoints.
-	for _, st := range []string{UserStatusDisabled, UserStatusExpired, UserStatusLimited} {
+	// Inactive or unset-status user ("", disabled, expired, limited) gets zero endpoints.
+	for _, st := range []string{"", UserStatusDisabled, UserStatusExpired, UserStatusLimited} {
 		u := activeUser
 		u.Status = st
 		if got := BuildSubscriptionEndpoints(singleNodes, slots, u); len(got) != 0 {

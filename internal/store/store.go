@@ -205,8 +205,8 @@ func (s *Store) Backup(ctx context.Context, destPath string) error {
 	defer func() {
 		_ = os.RemoveAll(stageDir)
 	}()
-	if err := os.Chmod(stageDir, dirMode); err != nil {
-		return fmt.Errorf("store: chmod backup staging dir: %w", err)
+	if err := chmodDirNoFollow(stageDir, dirMode); err != nil {
+		return err
 	}
 
 	tmpPath := filepath.Join(stageDir, "snapshot.db")

@@ -112,13 +112,16 @@ func ensureSecureParentDir(dir string) error {
 						return fmt.Errorf("store: create directory: %w", mkErr)
 					}
 				} else {
-					if chErr := os.Chmod(cur, dirMode); chErr != nil {
-						return fmt.Errorf("store: chmod directory: %w", chErr)
+					if chErr := chmodDirNoFollow(cur, dirMode); chErr != nil {
+						return chErr
 					}
 				}
 				fi, err = os.Lstat(cur)
 				if err != nil {
 					return fmt.Errorf("store: verify directory: %w", err)
+				}
+				if fi.Mode().Perm()&^dirMode != 0 {
+					return fmt.Errorf("store: created directory permissions %04o exceed %04o", fi.Mode().Perm(), dirMode)
 				}
 			} else {
 				return fmt.Errorf("store: stat directory: %w", err)
@@ -218,6 +221,32 @@ func hardenExistingRegularFile(path string, syncFile bool) error {
 		if err := f.Sync(); err != nil {
 			return fmt.Errorf("store: sync file: %w", err)
 		}
+	}
+	return nil
+}
+
+// chmodDirNoFollow sets directory permissions via an O_NOFOLLOW file descriptor
+// so chmod can never follow a symlink race.
+func chmodDirNoFollow(path string, mode fs.FileMode) error {
+	fd, err := syscall.Open(path, syscall.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_CLOEXEC, 0)
+	if err != nil {
+		if errors.Is(err, syscall.ELOOP) {
+			return ErrSymlinkRejected
+		}
+		return fmt.Errorf("store: open directory for chmod: %w", err)
+	}
+	f := os.NewFile(uintptr(fd), path)
+	defer f.Close()
+
+	fi, err := f.Stat()
+	if err != nil {
+		return fmt.Errorf("store: stat directory fd: %w", err)
+	}
+	if !fi.IsDir() {
+		return errors.New("store: target path is not a directory")
+	}
+	if err := f.Chmod(mode); err != nil {
+		return fmt.Errorf("store: chmod directory fd: %w", err)
 	}
 	return nil
 }

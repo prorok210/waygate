@@ -36,7 +36,7 @@ func BuildSubscriptionEndpointsWithOptions(
 	user UserEntry,
 	opts SubscriptionOptions,
 ) []SubscriptionEndpoint {
-	if user.Status != "" && user.Status != UserStatusActive {
+	if user.Status != UserStatusActive {
 		return nil
 	}
 

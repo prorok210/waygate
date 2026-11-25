@@ -718,7 +718,7 @@ func filterAndSortActiveUsers(users []UserEntry) ([]UserEntry, error) {
 	seenUUIDs := make(map[string]struct{}, len(users))
 	seenNames := make(map[string]struct{}, len(users))
 	for _, u := range users {
-		if u.Status != "" && u.Status != UserStatusActive {
+		if u.Status != UserStatusActive {
 			continue
 		}
 		if strings.TrimSpace(u.Username) == "" || strings.TrimSpace(u.VLESSUUID) == "" {
@@ -908,13 +908,34 @@ func canonicalizeUpstreamOutbound(tag string, raw json.RawMessage) (json.RawMess
 	}
 	// Enforce deterministic slot egress tag regardless of input tag.
 	obj["tag"] = tag
-	// Reject nested proxy chains fail-closed.
-	if _, hasProxy := obj["proxySettings"]; hasProxy {
-		return nil, errors.New("upstream outbound must not contain proxySettings")
+	// Reject nested proxy chains fail-closed anywhere in the outbound JSON tree.
+	if err := rejectNestedProxyChains(obj); err != nil {
+		return nil, err
 	}
 	out, err := json.Marshal(obj)
 	if err != nil {
 		return nil, fmt.Errorf("canonicalize upstream outbound: %w", err)
 	}
 	return out, nil
+}
+
+func rejectNestedProxyChains(v any) error {
+	switch cur := v.(type) {
+	case map[string]any:
+		for k, val := range cur {
+			if strings.EqualFold(k, "proxySettings") || strings.EqualFold(k, "dialerProxy") {
+				return fmt.Errorf("upstream outbound must not contain forbidden proxy chain field %q", k)
+			}
+			if err := rejectNestedProxyChains(val); err != nil {
+				return err
+			}
+		}
+	case []any:
+		for _, elem := range cur {
+			if err := rejectNestedProxyChains(elem); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
