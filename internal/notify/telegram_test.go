@@ -1,0 +1,796 @@
+package notify
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/prorok210/waygate/internal/metrics"
+)
+
+const testBotToken = "test-bot-token-not-real"
+
+type fakeStatusProvider struct {
+	mu          sync.Mutex
+	statusCalls int
+	nodesCalls  int
+	alertsCalls int
+	cluster     ClusterStatus
+	clusterErr  error
+	nodes       []NodeSummary
+	nodesErr    error
+	alerts      []metrics.AlertEvent
+	alertsErr   error
+}
+
+func (f *fakeStatusProvider) ClusterStatus(context.Context) (ClusterStatus, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.statusCalls++
+	return f.cluster, f.clusterErr
+}
+
+func (f *fakeStatusProvider) NodesSummary(context.Context) ([]NodeSummary, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.nodesCalls++
+	return f.nodes, f.nodesErr
+}
+
+func (f *fakeStatusProvider) ActiveAlerts(context.Context) ([]metrics.AlertEvent, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.alertsCalls++
+	return f.alerts, f.alertsErr
+}
+
+func (f *fakeStatusProvider) totalCalls() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.statusCalls + f.nodesCalls + f.alertsCalls
+}
+
+type sentMessageRecord struct {
+	ChatID                int64  `json:"chat_id"`
+	Text                  string `json:"text"`
+	ParseMode             string `json:"parse_mode"`
+	DisableWebPagePreview bool   `json:"disable_web_page_preview"`
+}
+
+func TestTelegramConfigValidation(t *testing.T) {
+	t.Parallel()
+
+	badCases := []struct {
+		name string
+		cfg  TelegramConfig
+	}{
+		{"empty_token", TelegramConfig{}},
+		{"token_with_slash", TelegramConfig{Token: "bad/token"}},
+		{"token_with_space", TelegramConfig{Token: "bad token"}},
+		{"token_with_query", TelegramConfig{Token: "bad?token"}},
+		{"non_loopback_http", TelegramConfig{Token: testBotToken, BaseURL: "http://api.example.com"}},
+		{"userinfo_in_url", TelegramConfig{Token: testBotToken, BaseURL: "https://user:pass@api.example.com"}},
+		{"query_in_url", TelegramConfig{Token: testBotToken, BaseURL: "https://api.example.com?a=1"}},
+		{"bad_scheme", TelegramConfig{Token: testBotToken, BaseURL: "file:///etc/passwd"}},
+		{"negative_http_timeout", TelegramConfig{Token: testBotToken, HTTPTimeout: -time.Second}},
+		{"poll_timeout_too_short", TelegramConfig{Token: testBotToken, PollTimeout: 500 * time.Millisecond}},
+		{"poll_timeout_too_long", TelegramConfig{Token: testBotToken, PollTimeout: 61 * time.Second}},
+		{"negative_backoff", TelegramConfig{Token: testBotToken, ErrorBackoff: -time.Second}},
+	}
+
+	for _, tc := range badCases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			if _, err := NewTelegramBot(tc.cfg, nil); err == nil {
+				t.Fatalf("NewTelegramBot(%s) expected error, got nil", tc.name)
+			}
+		})
+	}
+
+	// Valid defaults and loopback HTTP for tests.
+	if _, err := NewTelegramBot(TelegramConfig{Token: testBotToken}, nil); err != nil {
+		t.Fatalf("default config rejected: %v", err)
+	}
+	if _, err := NewTelegramBot(TelegramConfig{Token: testBotToken, BaseURL: "http://127.0.0.1:8080"}, nil); err != nil {
+		t.Fatalf("loopback http config rejected: %v", err)
+	}
+}
+
+func TestSendAlertFormattingEscapingAndInt64Timestamps(t *testing.T) {
+	t.Parallel()
+
+	var (
+		mu   sync.Mutex
+		sent []sentMessageRecord
+	)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/bot"+testBotToken+"/sendMessage" {
+			t.Errorf("unexpected path: %s", r.URL.Path)
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		var rec sentMessageRecord
+		if err := json.NewDecoder(r.Body).Decode(&rec); err != nil {
+			t.Errorf("decode sendMessage body: %v", err)
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		mu.Lock()
+		sent = append(sent, rec)
+		mu.Unlock()
+
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"ok":true,"result":{"message_id":3000000001,"date":2500000000,"chat":{"id":-1001987654321}}}`))
+	}))
+	defer srv.Close()
+
+	// Include a negative 64-bit supergroup chat ID and a standard chat ID, unsorted with duplicate.
+	bot, err := NewTelegramBot(TelegramConfig{
+		Token:          testBotToken,
+		BaseURL:        srv.URL,
+		AllowedChatIDs: []int64{424242, -1001987654321, 424242},
+		HTTPTimeout:    2 * time.Second,
+	}, nil)
+	if err != nil {
+		t.Fatalf("NewTelegramBot error: %v", err)
+	}
+	defer bot.CloseIdleConnections()
+
+	nodeID := int64(7)
+	// Timestamp > 2^31-1 (Year 2049) to prove int64 timestamp handling.
+	firedAt := time.Unix(2500000000, 0).UTC()
+	resolvedAt := time.Unix(2500000300, 0).UTC()
+
+	firingEvent := metrics.AlertEvent{
+		ID:       1,
+		RuleID:   10,
+		RuleName: `CPU <script>alert("xss")</script> & 'quote'`,
+		NodeID:   &nodeID,
+		NodeName: "exit-1 <prod>",
+		State:    metrics.AlertStateFiring,
+		Severity: metrics.SeverityCritical,
+		Value:    96.42,
+		Message:  `cpu_pct > 90 on 192.0.2.10 & <bad>`,
+		FiredAt:  firedAt,
+	}
+
+	if err := bot.SendAlert(context.Background(), firingEvent); err != nil {
+		t.Fatalf("SendAlert firing error: %v", err)
+	}
+
+	resolvedEvent := firingEvent
+	resolvedEvent.State = metrics.AlertStateResolved
+	resolvedEvent.Value = 41.25
+	resolvedEvent.Message = "recovered cleanly"
+	resolvedEvent.ResolvedAt = &resolvedAt
+
+	if err := bot.SendAlert(context.Background(), resolvedEvent); err != nil {
+		t.Fatalf("SendAlert resolved error: %v", err)
+	}
+
+	mu.Lock()
+	defer mu.Unlock()
+	if len(sent) != 4 {
+		t.Fatalf("expected 4 sent messages (2 chats * 2 events), got %d", len(sent))
+	}
+	// Sorted deterministic order: -1001987654321 first, then 424242.
+	if sent[0].ChatID != -1001987654321 || sent[1].ChatID != 424242 {
+		t.Fatalf("unexpected chat ordering: %d, %d", sent[0].ChatID, sent[1].ChatID)
+	}
+	for _, rec := range sent {
+		if rec.ParseMode != "HTML" || !rec.DisableWebPagePreview {
+			t.Fatalf("unexpected telegram send options: %+v", rec)
+		}
+		if len([]rune(rec.Text)) > maxTelegramMessageRunes {
+			t.Fatalf("message exceeded 4096 runes: %d", len([]rune(rec.Text)))
+		}
+	}
+
+	firingText := sent[0].Text
+	if !strings.Contains(firingText, "[FIRING]") || !strings.Contains(firingText, "2049-03-22T04:26:40Z") {
+		t.Fatalf("firing message missing expected header or int64 timestamp: %s", firingText)
+	}
+	if strings.Contains(firingText, "<script>") || strings.Contains(firingText, "<prod>") || strings.Contains(firingText, "<bad>") {
+		t.Fatalf("HTML injection not escaped: %s", firingText)
+	}
+	if !strings.Contains(firingText, "&lt;script&gt;") || !strings.Contains(firingText, "&amp;") {
+		t.Fatalf("expected HTML entities in firing message: %s", firingText)
+	}
+
+	resolvedText := sent[2].Text
+	if !strings.Contains(resolvedText, "[RESOLVED]") ||
+		!strings.Contains(resolvedText, "2049-03-22T04:26:40Z") ||
+		!strings.Contains(resolvedText, "2049-03-22T04:31:40Z") {
+		t.Fatalf("resolved message missing expected timestamps: %s", resolvedText)
+	}
+
+	// Adversarial oversized entity-dense alert must still fit <= 4096 runes.
+	huge := FormatAlert(metrics.AlertEvent{
+		RuleName: strings.Repeat(`"`, 1000),
+		NodeName: strings.Repeat(`<`, 1000),
+		Message:  strings.Repeat(`&`, 5000),
+		State:    metrics.AlertStateFiring,
+		Severity: metrics.SeverityWarning,
+		FiredAt:  firedAt,
+	})
+	if len([]rune(huge)) > maxTelegramMessageRunes {
+		t.Fatalf("huge escaped alert exceeded 4096 runes: %d", len([]rune(huge)))
+	}
+
+	// Empty AllowedChatIDs fails closed.
+	emptyBot, err := NewTelegramBot(TelegramConfig{Token: testBotToken, BaseURL: srv.URL}, nil)
+	if err != nil {
+		t.Fatalf("empty allowlist bot init error: %v", err)
+	}
+	if err := emptyBot.SendAlert(context.Background(), firingEvent); !errors.Is(err, ErrNoAllowedChats) {
+		t.Fatalf("expected ErrNoAllowedChats, got %v", err)
+	}
+}
+
+func TestHandleUpdateCommandsAuthorizationAndReadOnly(t *testing.T) {
+	t.Parallel()
+
+	var (
+		mu   sync.Mutex
+		sent []sentMessageRecord
+	)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var rec sentMessageRecord
+		if err := json.NewDecoder(r.Body).Decode(&rec); err != nil {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		mu.Lock()
+		sent = append(sent, rec)
+		mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"ok":true,"result":{"message_id":1,"date":2500000000,"chat":{"id":1001}}}`))
+	}))
+	defer srv.Close()
+
+	nodeID := int64(2)
+	provider := &fakeStatusProvider{
+		cluster: ClusterStatus{
+			TotalNodes:   2,
+			OnlineNodes:  2,
+			XrayUpNodes:  1,
+			ActiveUsers:  15,
+			ActiveAlerts: 1,
+			CheckedAt:    2500000000,
+		},
+		nodes: []NodeSummary{
+			{
+				NodeID: 1, Name: "exit-1 <main>", Role: "exit",
+				Reachable: true, XrayUp: true, TransitOK: true, IPHealthy: true,
+				CPUPct: 22.5, MemUsedPct: 45.0, DiskUsedPct: 31.2, ActiveUsers: 10,
+				LastSeenUnix: 2500000000,
+			},
+			{
+				NodeID: 2, Name: "relay-1", Role: "relay",
+				Reachable: true, XrayUp: false, TransitOK: true, IPHealthy: true,
+				CPUPct: 12.0, MemUsedPct: 30.0, DiskUsedPct: 20.0, ActiveUsers: 5,
+				LastSeenUnix: 2500000000,
+			},
+		},
+		alerts: []metrics.AlertEvent{
+			{
+				ID: 9, RuleID: 3, RuleName: "Xray Down", NodeID: &nodeID, NodeName: "relay-1",
+				State: metrics.AlertStateFiring, Severity: metrics.SeverityCritical,
+				Value: 1, Message: "xray process stopped on 198.51.100.2",
+				FiredAt: time.Unix(2500000000, 0).UTC(),
+			},
+		},
+	}
+
+	const allowedChat int64 = -1001987654321
+	const unauthorizedChat int64 = 999888777
+
+	bot, err := NewTelegramBot(TelegramConfig{
+		Token:          testBotToken,
+		BaseURL:        srv.URL,
+		BotUsername:    "waygate_test_bot",
+		AllowedChatIDs: []int64{allowedChat},
+		HTTPTimeout:    2 * time.Second,
+	}, provider)
+	if err != nil {
+		t.Fatalf("NewTelegramBot error: %v", err)
+	}
+	defer bot.CloseIdleConnections()
+
+	ctx := context.Background()
+
+	// 1. Unauthorized chat MUST be silently ignored: 0 messages sent, 0 provider calls.
+	for _, cmd := range []string{"/start", "/help", "/status", "/nodes", "/alerts"} {
+		err := bot.HandleUpdate(ctx, Update{
+			UpdateID: 1,
+			Message: &Message{
+				MessageID: 1,
+				Date:      2500000000,
+				Chat:      Chat{ID: unauthorizedChat},
+				Text:      cmd,
+			},
+		})
+		if err != nil {
+			t.Fatalf("unauthorized %s returned error: %v", cmd, err)
+		}
+	}
+	if provider.totalCalls() != 0 {
+		t.Fatalf("StatusProvider was called %d times for unauthorized chat", provider.totalCalls())
+	}
+	mu.Lock()
+	if len(sent) != 0 {
+		t.Fatalf("unauthorized chat received %d replies, want 0", len(sent))
+	}
+	mu.Unlock()
+
+	// Direct SendMessage to unauthorized chat also fails closed.
+	if err := bot.SendMessage(ctx, unauthorizedChat, "nope"); err == nil {
+		t.Fatal("SendMessage to unauthorized chat must fail closed")
+	}
+
+	// 2. Non-command text, bot messages, and commands for @other_bot are silently ignored.
+	ignoredUpdates := []Update{
+		{UpdateID: 2, Message: nil},
+		{UpdateID: 3, Message: &Message{Chat: Chat{ID: allowedChat}, Text: "plain chat message"}},
+		{UpdateID: 4, Message: &Message{Chat: Chat{ID: allowedChat}, From: &User{ID: 5, IsBot: true}, Text: "/status"}},
+		{UpdateID: 5, Message: &Message{Chat: Chat{ID: allowedChat}, Text: "/status@other_bot"}},
+	}
+	for _, upd := range ignoredUpdates {
+		if err := bot.HandleUpdate(ctx, upd); err != nil {
+			t.Fatalf("ignored update %d returned error: %v", upd.UpdateID, err)
+		}
+	}
+	mu.Lock()
+	if len(sent) != 0 {
+		t.Fatalf("ignored updates produced %d messages, want 0", len(sent))
+	}
+	mu.Unlock()
+
+	// 3. All 5 read-only commands + @botname suffix + unknown/mutating command rejection.
+	cmdTests := []struct {
+		text     string
+		contains []string
+	}{
+		{"/start", []string{"Waygate Monitoring Bot", "/status", "/nodes", "/alerts"}},
+		{"/help@waygate_test_bot", []string{"Available Read-Only Commands", "/status"}},
+		{"/status@WAYGATE_TEST_BOT", []string{"Cluster Status", "2/2", "1/2", "Active users: <code>15</code>", "2049-03-22T04:26:40Z"}},
+		{"/nodes", []string{"exit-1 &lt;main&gt;", "[<b>UP</b>]", "relay-1", "[<b>DEGRADED</b>]", "Xray: <code>fail</code>"}},
+		{"/alerts@waygate_test_bot", []string{"Active Alerts (1)", "Xray Down", "relay-1", "198.51.100.2"}},
+		{"/restart exit-1", []string{"Unknown command", "read-only"}},
+	}
+
+	for i, tc := range cmdTests {
+		err := bot.HandleUpdate(ctx, Update{
+			UpdateID: int64(10 + i),
+			Message: &Message{
+				MessageID: int64(10 + i),
+				Date:      2500000000,
+				Chat:      Chat{ID: allowedChat},
+				Text:      tc.text,
+			},
+		})
+		if err != nil {
+			t.Fatalf("HandleUpdate(%q) error: %v", tc.text, err)
+		}
+	}
+
+	mu.Lock()
+	if len(sent) != len(cmdTests) {
+		mu.Unlock()
+		t.Fatalf("got %d replies, want %d", len(sent), len(cmdTests))
+	}
+	for i, tc := range cmdTests {
+		got := sent[i].Text
+		for _, want := range tc.contains {
+			if !strings.Contains(got, want) {
+				t.Errorf("command %q reply %q missing %q", tc.text, got, want)
+			}
+		}
+	}
+	mu.Unlock()
+
+	// 4. Provider error must NOT leak internal error details into Telegram chat.
+	provider.mu.Lock()
+	provider.clusterErr = errors.New("sqlite internal secret path /var/lib/waygate/waygate.db")
+	provider.mu.Unlock()
+
+	err = bot.HandleUpdate(ctx, Update{
+		UpdateID: 99,
+		Message:  &Message{Chat: Chat{ID: allowedChat}, Text: "/status"},
+	})
+	if err == nil {
+		t.Fatal("expected provider error to be returned to caller")
+	}
+	mu.Lock()
+	lastReply := sent[len(sent)-1].Text
+	mu.Unlock()
+	if strings.Contains(lastReply, "sqlite") || strings.Contains(lastReply, "waygate.db") {
+		t.Fatalf("internal provider error leaked to chat: %s", lastReply)
+	}
+}
+
+func TestRunLongPollingInt64AndCleanShutdown(t *testing.T) {
+	t.Parallel()
+
+	var (
+		mu          sync.Mutex
+		pollOffsets []int64
+		sent        []sentMessageRecord
+		pollCount   atomic.Int32
+	)
+	const allowedChat int64 = -1001987654321
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/bot" + testBotToken + "/getUpdates":
+			var req getUpdatesRequest
+			_ = json.NewDecoder(r.Body).Decode(&req)
+			mu.Lock()
+			pollOffsets = append(pollOffsets, req.Offset)
+			mu.Unlock()
+
+			n := pollCount.Add(1)
+			w.Header().Set("Content-Type", "application/json")
+			if n == 1 {
+				// Return transient 500 to verify backoff + OnError recovery.
+				w.WriteHeader(http.StatusInternalServerError)
+				_, _ = w.Write([]byte(`{"ok":false,"error_code":500,"description":"transient failure"}`))
+				return
+			}
+			if n == 2 {
+				// Return 2 updates with >2^31 int64 Date & UpdateID: one unauthorized, one authorized.
+				_, _ = w.Write([]byte(`{
+					"ok": true,
+					"result": [
+						{
+							"update_id": 5000000001,
+							"message": {
+								"message_id": 3000000001,
+								"date": 2500000000,
+								"chat": {"id": 123456789},
+								"text": "/status"
+							}
+						},
+						{
+							"update_id": 5000000002,
+							"message": {
+								"message_id": 3000000002,
+								"date": 2500000010,
+								"chat": {"id": -1001987654321},
+								"text": "/help"
+							}
+						}
+					]
+				}`))
+				return
+			}
+			// Subsequent polls: return empty slice and wait briefly for cancellation.
+			select {
+			case <-r.Context().Done():
+			case <-time.After(20 * time.Millisecond):
+				_, _ = w.Write([]byte(`{"ok":true,"result":[]}`))
+			}
+		case "/bot" + testBotToken + "/sendMessage":
+			var rec sentMessageRecord
+			_ = json.NewDecoder(r.Body).Decode(&rec)
+			mu.Lock()
+			sent = append(sent, rec)
+			mu.Unlock()
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"ok":true,"result":{"message_id":1,"date":2500000011,"chat":{"id":-1001987654321}}}`))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+
+	var (
+		errMu    sync.Mutex
+		bgErrors []error
+	)
+	bot, err := NewTelegramBot(TelegramConfig{
+		Token:          testBotToken,
+		BaseURL:        srv.URL,
+		AllowedChatIDs: []int64{allowedChat},
+		HTTPTimeout:    2 * time.Second,
+		PollTimeout:    1 * time.Second,
+		ErrorBackoff:   10 * time.Millisecond,
+		OnError: func(e error) {
+			errMu.Lock()
+			bgErrors = append(bgErrors, e)
+			errMu.Unlock()
+		},
+	}, nil)
+	if err != nil {
+		t.Fatalf("NewTelegramBot error: %v", err)
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() {
+		done <- bot.Run(ctx)
+	}()
+
+	deadline := time.Now().Add(3 * time.Second)
+	for pollCount.Load() < 3 && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	cancel()
+
+	select {
+	case runErr := <-done:
+		if runErr != nil {
+			t.Fatalf("Run returned error on cancel: %v", runErr)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("Run did not exit promptly on cancel")
+	}
+
+	mu.Lock()
+	defer mu.Unlock()
+	if len(sent) != 1 || sent[0].ChatID != allowedChat || !strings.Contains(sent[0].Text, "Available Read-Only Commands") {
+		t.Fatalf("unexpected sent messages during Run: %+v", sent)
+	}
+	if len(pollOffsets) < 3 || pollOffsets[2] != 5000000003 {
+		t.Fatalf("expected offset to advance to 5000000003 (int64), got offsets %v", pollOffsets)
+	}
+	errMu.Lock()
+	defer errMu.Unlock()
+	if len(bgErrors) == 0 {
+		t.Fatal("expected transient 500 error to be reported via OnError")
+	}
+	for _, e := range bgErrors {
+		if strings.Contains(e.Error(), testBotToken) {
+			t.Fatalf("token leaked in background error: %v", e)
+		}
+	}
+}
+
+func TestBotTokenNeverLeaked(t *testing.T) {
+	t.Parallel()
+
+	assertNoToken := func(t *testing.T, label string, err error) {
+		t.Helper()
+		if err == nil {
+			t.Fatalf("%s: expected error, got nil", label)
+		}
+		if strings.Contains(err.Error(), testBotToken) {
+			t.Fatalf("%s: token leaked in err.Error(): %q", label, err.Error())
+		}
+		if strings.Contains(fmt.Sprintf("%+v", err), testBotToken) {
+			t.Fatalf("%s: token leaked in %%+v: %+v", label, err)
+		}
+		var urlErr *url.Error
+		if errors.As(err, &urlErr) {
+			t.Fatalf("%s: raw *url.Error leaked via errors.As: %+v", label, urlErr)
+		}
+	}
+
+	// 1. Struct String / GoString / slog formatting.
+	cfg := TelegramConfig{
+		Token:          testBotToken,
+		BaseURL:        "https://api.example.com",
+		AllowedChatIDs: []int64{100},
+	}
+	bot, err := NewTelegramBot(cfg, nil)
+	if err != nil {
+		t.Fatalf("NewTelegramBot error: %v", err)
+	}
+	var logBuf bytes.Buffer
+	logger := slog.New(slog.NewTextHandler(&logBuf, nil))
+	logger.Info("bot_state", "bot", bot, "cfg", cfg)
+
+	formatted := []string{
+		fmt.Sprintf("%s", cfg),
+		fmt.Sprintf("%v", cfg),
+		fmt.Sprintf("%#v", cfg),
+		fmt.Sprintf("%s", bot),
+		fmt.Sprintf("%v", bot),
+		fmt.Sprintf("%#v", bot),
+		logBuf.String(),
+	}
+	for i, s := range formatted {
+		if strings.Contains(s, testBotToken) {
+			t.Fatalf("formatted[%d] leaked token: %s", i, s)
+		}
+	}
+
+	// 2. Connection refused (closed httptest server).
+	closedSrv := httptest.NewServer(http.NotFoundHandler())
+	closedURL := closedSrv.URL
+	closedSrv.Close()
+
+	closedBot, err := NewTelegramBot(TelegramConfig{
+		Token:          testBotToken,
+		BaseURL:        closedURL,
+		AllowedChatIDs: []int64{100},
+		HTTPTimeout:    2 * time.Second,
+	}, nil)
+	if err != nil {
+		t.Fatalf("closedBot init: %v", err)
+	}
+	defer closedBot.CloseIdleConnections()
+	assertNoToken(t, "connection_refused", closedBot.SendMessage(context.Background(), 100, "ping"))
+
+	// 3. HTTP timeout error.
+	slowSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-r.Context().Done():
+		case <-time.After(500 * time.Millisecond):
+		}
+	}))
+	defer slowSrv.Close()
+
+	slowBot, err := NewTelegramBot(TelegramConfig{
+		Token:          testBotToken,
+		BaseURL:        slowSrv.URL,
+		AllowedChatIDs: []int64{100},
+		HTTPTimeout:    50 * time.Millisecond,
+	}, nil)
+	if err != nil {
+		t.Fatalf("slowBot init: %v", err)
+	}
+	defer slowBot.CloseIdleConnections()
+	assertNoToken(t, "http_timeout", slowBot.SendMessage(context.Background(), 100, "ping"))
+
+	// 4. Redirect rejected and token scrubbed.
+	redirSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "https://example.com/leak", http.StatusFound)
+	}))
+	defer redirSrv.Close()
+
+	redirBot, err := NewTelegramBot(TelegramConfig{
+		Token:          testBotToken,
+		BaseURL:        redirSrv.URL,
+		AllowedChatIDs: []int64{100},
+		HTTPTimeout:    2 * time.Second,
+	}, nil)
+	if err != nil {
+		t.Fatalf("redirBot init: %v", err)
+	}
+	defer redirBot.CloseIdleConnections()
+	assertNoToken(t, "redirect", redirBot.SendMessage(context.Background(), 100, "ping"))
+
+	// 5. API error response echoing token in description.
+	echoSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusUnauthorized)
+		_, _ = fmt.Fprintf(w, `{"ok":false,"error_code":401,"description":"invalid token /bot%s/sendMessage (%s)"}`, testBotToken, testBotToken)
+	}))
+	defer echoSrv.Close()
+
+	echoBot, err := NewTelegramBot(TelegramConfig{
+		Token:          testBotToken,
+		BaseURL:        echoSrv.URL,
+		AllowedChatIDs: []int64{100},
+		HTTPTimeout:    2 * time.Second,
+	}, nil)
+	if err != nil {
+		t.Fatalf("echoBot init: %v", err)
+	}
+	defer echoBot.CloseIdleConnections()
+	assertNoToken(t, "api_echo_401", echoBot.SendMessage(context.Background(), 100, "ping"))
+
+	// 6. Oversized response body fails closed.
+	bigSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write(bytes.Repeat([]byte("a"), maxSendResponseBytes+128))
+	}))
+	defer bigSrv.Close()
+
+	bigBot, err := NewTelegramBot(TelegramConfig{
+		Token:          testBotToken,
+		BaseURL:        bigSrv.URL,
+		AllowedChatIDs: []int64{100},
+		HTTPTimeout:    2 * time.Second,
+	}, nil)
+	if err != nil {
+		t.Fatalf("bigBot init: %v", err)
+	}
+	defer bigBot.CloseIdleConnections()
+	assertNoToken(t, "oversized_body", bigBot.SendMessage(context.Background(), 100, "ping"))
+}
+
+func TestGetUpdatesInt64PrecisionAndLongListTruncation(t *testing.T) {
+	t.Parallel()
+
+	// Values beyond both int32 (>2^31-1) and float64 exact integer range (>2^53).
+	const (
+		wantUpdateID  int64 = 9007199254740993 // 2^53 + 1
+		wantMessageID int64 = 3000000005
+		wantDateUnix  int64 = 2500000007 // Year 2049 (> 2^31-1)
+		wantChatID    int64 = -1001987654321
+	)
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = fmt.Fprintf(w, `{
+			"ok": true,
+			"result": [{
+				"update_id": %d,
+				"message": {
+					"message_id": %d,
+					"date": %d,
+					"chat": {"id": %d, "type": "supergroup"},
+					"text": "/status"
+				}
+			}]
+		}`, wantUpdateID, wantMessageID, wantDateUnix, wantChatID)
+	}))
+	defer srv.Close()
+
+	bot, err := NewTelegramBot(TelegramConfig{
+		Token:          testBotToken,
+		BaseURL:        srv.URL,
+		AllowedChatIDs: []int64{wantChatID},
+		HTTPTimeout:    2 * time.Second,
+		PollTimeout:    1 * time.Second,
+	}, nil)
+	if err != nil {
+		t.Fatalf("NewTelegramBot error: %v", err)
+	}
+	defer bot.CloseIdleConnections()
+
+	updates, err := bot.GetUpdates(context.Background(), 0)
+	if err != nil {
+		t.Fatalf("GetUpdates error: %v", err)
+	}
+	if len(updates) != 1 || updates[0].Message == nil {
+		t.Fatalf("unexpected updates: %+v", updates)
+	}
+	u := updates[0]
+	if u.UpdateID != wantUpdateID || u.Message.MessageID != wantMessageID ||
+		u.Message.Date != wantDateUnix || u.Message.Chat.ID != wantChatID {
+		t.Fatalf("int64 precision mismatch: got (upd=%d msg=%d date=%d chat=%d), want (%d %d %d %d)",
+			u.UpdateID, u.Message.MessageID, u.Message.Date, u.Message.Chat.ID,
+			wantUpdateID, wantMessageID, wantDateUnix, wantChatID)
+	}
+
+	// Empty and oversized /nodes and /alerts formatting stay valid and <= 4096 runes.
+	if got := formatNodes(nil); !strings.Contains(got, "No nodes configured.") {
+		t.Fatalf("unexpected empty nodes output: %s", got)
+	}
+	if got := formatAlerts(nil); !strings.Contains(got, "No active alerts.") {
+		t.Fatalf("unexpected empty alerts output: %s", got)
+	}
+
+	manyNodes := make([]NodeSummary, 80)
+	for i := range manyNodes {
+		manyNodes[i] = NodeSummary{
+			NodeID: int64(i + 1), Name: fmt.Sprintf("relay-%02d", i+1), Role: "relay",
+			Reachable: true, XrayUp: true, TransitOK: true, IPHealthy: true,
+			LastSeenUnix: wantDateUnix,
+		}
+	}
+	nodesOut := formatNodes(manyNodes)
+	if len([]rune(nodesOut)) > maxTelegramMessageRunes || !strings.Contains(nodesOut, "more node(s)") {
+		t.Fatalf("nodes truncation failed: runes=%d", len([]rune(nodesOut)))
+	}
+
+	manyAlerts := make([]metrics.AlertEvent, 80)
+	for i := range manyAlerts {
+		nid := int64(i + 1)
+		manyAlerts[i] = metrics.AlertEvent{
+			ID: int64(i + 1), RuleID: 1, RuleName: "High CPU", NodeID: &nid,
+			NodeName: fmt.Sprintf("relay-%02d", i+1), State: metrics.AlertStateFiring,
+			Severity: metrics.SeverityCritical, Value: 95.0,
+			Message: "cpu threshold exceeded on 203.0.113.10",
+			FiredAt: time.Unix(wantDateUnix, 0).UTC(),
+		}
+	}
+	alertsOut := formatAlerts(manyAlerts)
+	if len([]rune(alertsOut)) > maxTelegramMessageRunes || !strings.Contains(alertsOut, "more alert(s)") {
+		t.Fatalf("alerts truncation failed: runes=%d", len([]rune(alertsOut)))
+	}
+}

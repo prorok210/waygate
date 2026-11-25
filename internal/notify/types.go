@@ -1,0 +1,119 @@
+package notify
+
+import (
+	"context"
+	"fmt"
+	"log/slog"
+	"time"
+
+	"github.com/prorok210/waygate/internal/metrics"
+)
+
+// Update models an incoming Telegram Bot API update.
+type Update struct {
+	UpdateID int64    `json:"update_id"`
+	Message  *Message `json:"message,omitempty"`
+}
+
+// Message models a Telegram message with full 64-bit IDs and Unix timestamps.
+type Message struct {
+	MessageID int64  `json:"message_id"`
+	Date      int64  `json:"date"`
+	Chat      Chat   `json:"chat"`
+	From      *User  `json:"from,omitempty"`
+	Text      string `json:"text,omitempty"`
+}
+
+// Chat models a Telegram chat with 64-bit chat ID (including negative supergroup IDs).
+type Chat struct {
+	ID       int64  `json:"id"`
+	Type     string `json:"type,omitempty"`
+	Username string `json:"username,omitempty"`
+	Title    string `json:"title,omitempty"`
+}
+
+// User models a Telegram sender account.
+type User struct {
+	ID        int64  `json:"id"`
+	IsBot     bool   `json:"is_bot,omitempty"`
+	FirstName string `json:"first_name,omitempty"`
+	Username  string `json:"username,omitempty"`
+}
+
+// ClusterStatus summarizes cluster-wide health for the read-only /status command.
+type ClusterStatus struct {
+	TotalNodes   int   `json:"total_nodes"`
+	OnlineNodes  int   `json:"online_nodes"`
+	XrayUpNodes  int   `json:"xray_up_nodes"`
+	ActiveUsers  int   `json:"active_users"`
+	ActiveAlerts int   `json:"active_alerts"`
+	CheckedAt    int64 `json:"checked_at"`
+}
+
+// NodeSummary summarizes a single node for the read-only /nodes command.
+type NodeSummary struct {
+	NodeID       int64   `json:"node_id"`
+	Name         string  `json:"name"`
+	Role         string  `json:"role"`
+	Reachable    bool    `json:"reachable"`
+	XrayUp       bool    `json:"xray_up"`
+	TransitOK    bool    `json:"transit_ok"`
+	IPHealthy    bool    `json:"ip_healthy"`
+	CPUPct       float64 `json:"cpu_pct"`
+	MemUsedPct   float64 `json:"mem_used_pct"`
+	DiskUsedPct  float64 `json:"disk_used_pct"`
+	ActiveUsers  int     `json:"active_users"`
+	LastSeenUnix int64   `json:"last_seen_unix"`
+}
+
+// StatusProvider supplies read-only operational views to Telegram commands.
+type StatusProvider interface {
+	ClusterStatus(ctx context.Context) (ClusterStatus, error)
+	NodesSummary(ctx context.Context) ([]NodeSummary, error)
+	ActiveAlerts(ctx context.Context) ([]metrics.AlertEvent, error)
+}
+
+// TelegramConfig configures a TelegramBot client and long-polling handler.
+type TelegramConfig struct {
+	// Token is the Telegram Bot API secret token (never logged or included in errors).
+	Token string
+	// BaseURL overrides the Telegram Bot API endpoint (default https://api.telegram.org).
+	// Plain HTTP is only permitted for loopback addresses (tests).
+	BaseURL string
+	// BotUsername optionally constrains @botname command matching in group chats.
+	BotUsername string
+	// AllowedChatIDs is the fail-closed allowlist of chat IDs permitted to receive alerts
+	// and execute read-only commands.
+	AllowedChatIDs []int64
+	// HTTPTimeout bounds standard Bot API requests such as sendMessage (default 10s).
+	HTTPTimeout time.Duration
+	// PollTimeout sets the Telegram long-polling server wait duration (default 25s).
+	PollTimeout time.Duration
+	// ErrorBackoff sets the delay before retrying getUpdates after an error (default 2s).
+	ErrorBackoff time.Duration
+	// OnError receives sanitized background errors during Run.
+	OnError func(error)
+}
+
+// String redacts Token so formatting TelegramConfig never leaks secrets.
+func (c TelegramConfig) String() string {
+	return fmt.Sprintf(
+		"TelegramConfig{BaseURL:%q, BotUsername:%q, AllowedChatCount:%d, Token:[REDACTED]}",
+		c.BaseURL, c.BotUsername, len(c.AllowedChatIDs),
+	)
+}
+
+// GoString redacts Token for %#v formatting.
+func (c TelegramConfig) GoString() string {
+	return c.String()
+}
+
+// LogValue redacts Token when logged via log/slog.
+func (c TelegramConfig) LogValue() slog.Value {
+	return slog.GroupValue(
+		slog.String("base_url", c.BaseURL),
+		slog.String("bot_username", c.BotUsername),
+		slog.Int("allowed_chats", len(c.AllowedChatIDs)),
+		slog.String("token", "[REDACTED]"),
+	)
+}
