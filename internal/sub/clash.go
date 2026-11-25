@@ -1,0 +1,234 @@
+package sub
+
+import (
+	"fmt"
+	"strconv"
+	"strings"
+	"time"
+	"unicode/utf8"
+)
+
+const (
+	clashSelectorName = "Waygate"
+	clashURLTestName  = "Auto"
+	clashDirectName   = "DIRECT"
+	clashRejectName   = "REJECT"
+	clashProbeURL     = "https://www.gstatic.com/generate_204"
+)
+
+// RenderClash renders a valid, deterministically encoded Clash / Mihomo YAML
+// configuration for an active profile.
+func RenderClash(p *Profile) (string, error) {
+	return RenderClashAt(p, time.Now())
+}
+
+// RenderClashAt renders a Clash / Mihomo YAML configuration evaluated at time now.
+func RenderClashAt(p *Profile, now time.Time) (string, error) {
+	eps, err := normalizeProfileEndpoints(p, now)
+	if err != nil {
+		return "", err
+	}
+
+	reserved := map[string]struct{}{
+		clashSelectorName: {},
+		clashURLTestName:  {},
+		clashDirectName:   {},
+		clashRejectName:   {},
+	}
+	names := deduplicateTags(eps, reserved)
+
+	var y yamlBuilder
+	y.kvInt(0, "mixed-port", 7890)
+	y.kvBool(0, "allow-lan", false)
+	y.kvStr(0, "mode", "rule")
+	y.kvStr(0, "log-level", "warning")
+
+	y.section(0, "dns")
+	y.kvBool(1, "enable", true)
+	y.kvStr(1, "enhanced-mode", "fake-ip")
+	y.section(1, "nameserver")
+	y.seqStr(2, "https://1.1.1.1/dns-query")
+	y.seqStr(2, "https://8.8.8.8/dns-query")
+
+	if len(eps) == 0 {
+		y.kvEmptySeq(0, "proxies")
+	} else {
+		y.section(0, "proxies")
+		for i, ep := range eps {
+			y.seqMapFirstStr(1, "name", names[i])
+			y.kvStr(2, "type", "vless")
+			y.kvStr(2, "server", ep.host)
+			y.kvInt(2, "port", ep.port)
+			y.kvStr(2, "uuid", p.VLESSUUID)
+			y.kvStr(2, "network", "xhttp")
+			y.kvBool(2, "tls", true)
+			y.kvBool(2, "udp", true)
+			y.kvStr(2, "servername", ep.sni)
+			y.kvStr(2, "client-fingerprint", ep.fingerprint)
+			y.section(2, "reality-opts")
+			y.kvStr(3, "public-key", ep.publicKey)
+			y.kvStr(3, "short-id", ep.shortID)
+			y.section(2, "xhttp-opts")
+			y.kvStr(3, "path", ep.xhttpPath)
+			y.kvStr(3, "mode", ep.xhttpMode)
+			if ep.sni != "" {
+				y.kvStr(3, "host", ep.sni)
+			}
+		}
+	}
+
+	y.section(0, "proxy-groups")
+	y.seqMapFirstStr(1, "name", clashSelectorName)
+	y.kvStr(2, "type", "select")
+	y.section(2, "proxies")
+	if len(names) > 0 {
+		y.seqStr(3, clashURLTestName)
+		for _, name := range names {
+			y.seqStr(3, name)
+		}
+	}
+	y.seqStr(3, clashDirectName)
+
+	if len(names) > 0 {
+		y.seqMapFirstStr(1, "name", clashURLTestName)
+		y.kvStr(2, "type", "url-test")
+		y.kvStr(2, "url", clashProbeURL)
+		y.kvInt(2, "interval", 300)
+		y.kvInt(2, "tolerance", 50)
+		y.section(2, "proxies")
+		for _, name := range names {
+			y.seqStr(3, name)
+		}
+	}
+
+	y.section(0, "rules")
+	y.seqStr(1, "GEOIP,PRIVATE,DIRECT,no-resolve")
+	y.seqStr(1, "MATCH,"+clashSelectorName)
+
+	return y.String(), nil
+}
+
+type yamlBuilder struct {
+	b strings.Builder
+}
+
+func (y *yamlBuilder) indent(level int) {
+	for i := 0; i < level; i++ {
+		y.b.WriteString("  ")
+	}
+}
+
+func (y *yamlBuilder) section(level int, key string) {
+	y.indent(level)
+	y.b.WriteString(key)
+	y.b.WriteString(":\n")
+}
+
+func (y *yamlBuilder) kvStr(level int, key, val string) {
+	y.indent(level)
+	y.b.WriteString(key)
+	y.b.WriteString(": ")
+	y.b.WriteString(yamlQuote(val))
+	y.b.WriteByte('\n')
+}
+
+func (y *yamlBuilder) kvInt(level int, key string, val int) {
+	y.indent(level)
+	y.b.WriteString(key)
+	y.b.WriteString(": ")
+	y.b.WriteString(strconv.Itoa(val))
+	y.b.WriteByte('\n')
+}
+
+func (y *yamlBuilder) kvBool(level int, key string, val bool) {
+	y.indent(level)
+	y.b.WriteString(key)
+	y.b.WriteString(": ")
+	if val {
+		y.b.WriteString("true\n")
+	} else {
+		y.b.WriteString("false\n")
+	}
+}
+
+func (y *yamlBuilder) kvEmptySeq(level int, key string) {
+	y.indent(level)
+	y.b.WriteString(key)
+	y.b.WriteString(": []\n")
+}
+
+func (y *yamlBuilder) seqStr(level int, val string) {
+	y.indent(level)
+	y.b.WriteString("- ")
+	y.b.WriteString(yamlQuote(val))
+	y.b.WriteByte('\n')
+}
+
+func (y *yamlBuilder) seqMapFirstStr(level int, key, val string) {
+	y.indent(level)
+	y.b.WriteString("- ")
+	y.b.WriteString(key)
+	y.b.WriteString(": ")
+	y.b.WriteString(yamlQuote(val))
+	y.b.WriteByte('\n')
+}
+
+func (y *yamlBuilder) String() string {
+	return y.b.String()
+}
+
+// yamlQuote encodes s as a YAML 1.2 double-quoted scalar, escaping quotes,
+// backslashes, control characters, and Unicode line separators so arbitrary
+// strings can never inject YAML structure or change scalar types.
+func yamlQuote(s string) string {
+	var b strings.Builder
+	b.Grow(len(s) + 2)
+	b.WriteByte('"')
+	for i := 0; i < len(s); {
+		r, size := utf8.DecodeRuneInString(s[i:])
+		if r == utf8.RuneError && size == 1 {
+			fmt.Fprintf(&b, `\x%02x`, s[i])
+			i++
+			continue
+		}
+		i += size
+		switch r {
+		case '\\':
+			b.WriteString(`\\`)
+		case '"':
+			b.WriteString(`\"`)
+		case '\x00':
+			b.WriteString(`\0`)
+		case '\a':
+			b.WriteString(`\a`)
+		case '\b':
+			b.WriteString(`\b`)
+		case '\t':
+			b.WriteString(`\t`)
+		case '\n':
+			b.WriteString(`\n`)
+		case '\v':
+			b.WriteString(`\v`)
+		case '\f':
+			b.WriteString(`\f`)
+		case '\r':
+			b.WriteString(`\r`)
+		case 0x1b:
+			b.WriteString(`\e`)
+		case 0x85:
+			b.WriteString(`\N`)
+		case 0x2028:
+			b.WriteString(`\L`)
+		case 0x2029:
+			b.WriteString(`\P`)
+		default:
+			if r < 0x20 || r == 0x7f || (r >= 0x80 && r <= 0x9f) {
+				fmt.Fprintf(&b, `\x%02x`, r)
+			} else {
+				b.WriteRune(r)
+			}
+		}
+	}
+	b.WriteByte('"')
+	return b.String()
+}
