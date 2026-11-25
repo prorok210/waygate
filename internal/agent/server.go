@@ -1,0 +1,430 @@
+package agent
+
+import (
+	"context"
+	"crypto/tls"
+	"errors"
+	"fmt"
+	"io"
+	"log"
+	"net"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/prorok210/waygate/internal/proto"
+	"github.com/prorok210/waygate/internal/version"
+)
+
+const (
+	defaultReadHeaderTimeout = 5 * time.Second
+	defaultReadTimeout       = 15 * time.Second
+	defaultWriteTimeout      = 30 * time.Second
+	defaultIdleTimeout       = 60 * time.Second
+	defaultShutdownTimeout   = 10 * time.Second
+	defaultMaxHeaderBytes    = 1 << 16 // 64 KiB
+)
+
+var (
+	// ErrInvalidServerConfig indicates invalid mTLS, role, listen address, or dependency config.
+	ErrInvalidServerConfig = errors.New("agent: invalid server configuration")
+)
+
+// ServerConfig configures the waygate-agent mTLS HTTP/JSON server.
+type ServerConfig struct {
+	ListenAddr   string
+	Role         string
+	AgentVersion string
+	TLSConfig    *tls.Config
+	XrayManager  *XrayManager
+	GRPCClient   GRPCClient
+	UserSyncer   *UserSyncer
+	SysMetrics   *SysMetricsCollector
+	Prober       *Prober
+	Clock        func() time.Time
+	MaxBodyBytes int64
+	ErrorLog     *log.Logger
+}
+
+// Server serves the /agent/v1/* mTLS HTTPS API for waygated.
+type Server struct {
+	listenAddr   string
+	role         string
+	agentVersion string
+	tlsConfig    *tls.Config
+	xray         *XrayManager
+	grpcClient   GRPCClient
+	syncer       *UserSyncer
+	sysMetrics   *SysMetricsCollector
+	prober       *Prober
+	clock        func() time.Time
+	startedAt    time.Time
+	maxBodyBytes int64
+	errorLog     *log.Logger
+	handler      http.Handler
+}
+
+// NewServer validates cfg fail-closed and initializes the mTLS agent server.
+func NewServer(cfg ServerConfig) (*Server, error) {
+	listenAddr := strings.TrimSpace(cfg.ListenAddr)
+	if listenAddr == "" {
+		listenAddr = DefaultListenAddr
+	}
+	if err := ValidateListenAddr(listenAddr); err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrInvalidServerConfig, err)
+	}
+
+	role := strings.ToLower(strings.TrimSpace(cfg.Role))
+	if role == "" {
+		role = "exit"
+	}
+	if role != "exit" && role != "relay" {
+		return nil, fmt.Errorf("%w: role must be exit or relay", ErrInvalidServerConfig)
+	}
+
+	if err := validateServerTLSConfig(cfg.TLSConfig); err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrInvalidServerConfig, err)
+	}
+	if cfg.XrayManager == nil {
+		return nil, fmt.Errorf("%w: XrayManager is required", ErrInvalidServerConfig)
+	}
+
+	syncer := cfg.UserSyncer
+	if syncer == nil && cfg.GRPCClient != nil {
+		var err error
+		syncer, err = NewUserSyncer(cfg.GRPCClient)
+		if err != nil {
+			return nil, fmt.Errorf("%w: %v", ErrInvalidServerConfig, err)
+		}
+		if initUsers := cfg.XrayManager.InitialUsers(); len(initUsers) > 0 {
+			syncer.ResetFromConfig(initUsers)
+		}
+	}
+	if syncer != nil {
+		cfg.XrayManager.SetOnConfigApplied(syncer.ResetFromConfig)
+	}
+
+	sysMetrics := cfg.SysMetrics
+	if sysMetrics == nil {
+		sysMetrics = NewSysMetricsCollector(SysMetricsConfig{})
+	}
+
+	prober := cfg.Prober
+	if prober == nil {
+		var err error
+		prober, err = NewProber(ProberConfig{})
+		if err != nil {
+			return nil, fmt.Errorf("%w: %v", ErrInvalidServerConfig, err)
+		}
+	}
+
+	agentVer := strings.TrimSpace(cfg.AgentVersion)
+	if agentVer == "" {
+		agentVer = version.Version
+	}
+
+	clock := cfg.Clock
+	if clock == nil {
+		clock = time.Now
+	}
+
+	maxBody := cfg.MaxBodyBytes
+	if maxBody <= 0 {
+		maxBody = proto.DefaultMaxBodyBytes
+	}
+
+	errLog := cfg.ErrorLog
+	if errLog == nil {
+		errLog = log.New(io.Discard, "", 0)
+	}
+
+	s := &Server{
+		listenAddr:   listenAddr,
+		role:         role,
+		agentVersion: agentVer,
+		tlsConfig:    cfg.TLSConfig.Clone(),
+		xray:         cfg.XrayManager,
+		grpcClient:   cfg.GRPCClient,
+		syncer:       syncer,
+		sysMetrics:   sysMetrics,
+		prober:       prober,
+		clock:        clock,
+		startedAt:    clock(),
+		maxBodyBytes: maxBody,
+		errorLog:     errLog,
+	}
+	s.handler = s.buildHandler()
+	return s, nil
+}
+
+// ListenAddr returns the validated configured listen address.
+func (s *Server) ListenAddr() string {
+	return s.listenAddr
+}
+
+// Handler returns the HTTP handler serving all /agent/v1/* routes.
+func (s *Server) Handler() http.Handler {
+	return s.handler
+}
+
+// ListenAndServe binds the validated listen address and serves mTLS HTTPS until ctx is canceled.
+func (s *Server) ListenAndServe(ctx context.Context) error {
+	if err := ValidateListenAddr(s.listenAddr); err != nil {
+		return err
+	}
+	ln, err := net.Listen("tcp", s.listenAddr)
+	if err != nil {
+		return fmt.Errorf("agent: listen %s: %w", s.listenAddr, err)
+	}
+	return s.Serve(ctx, ln)
+}
+
+// Serve validates the bound listener address, wraps it in TLS 1.3 mTLS, and serves
+// until ctx is canceled or the server fails.
+func (s *Server) Serve(ctx context.Context, ln net.Listener) error {
+	if ln == nil {
+		return fmt.Errorf("%w: listener is nil", ErrInvalidServerConfig)
+	}
+	if err := ValidateListenAddr(ln.Addr().String()); err != nil {
+		_ = ln.Close()
+		return err
+	}
+
+	tlsLn := tls.NewListener(ln, s.tlsConfig.Clone())
+	httpSrv := s.newHTTPServer()
+
+	serveErrCh := make(chan error, 1)
+	go func() {
+		err := httpSrv.Serve(tlsLn)
+		if errors.Is(err, http.ErrServerClosed) {
+			serveErrCh <- nil
+			return
+		}
+		serveErrCh <- err
+	}()
+
+	select {
+	case err := <-serveErrCh:
+		return err
+	case <-ctx.Done():
+		shutCtx, cancel := context.WithTimeout(context.Background(), defaultShutdownTimeout)
+		defer cancel()
+		shutErr := httpSrv.Shutdown(shutCtx)
+		serveErr := <-serveErrCh
+		if shutErr != nil {
+			return shutErr
+		}
+		return serveErr
+	}
+}
+
+func (s *Server) newHTTPServer() *http.Server {
+	return &http.Server{
+		Addr:              s.listenAddr,
+		Handler:           s.handler,
+		TLSConfig:         s.tlsConfig.Clone(),
+		ReadHeaderTimeout: defaultReadHeaderTimeout,
+		ReadTimeout:       defaultReadTimeout,
+		WriteTimeout:      defaultWriteTimeout,
+		IdleTimeout:       defaultIdleTimeout,
+		MaxHeaderBytes:    defaultMaxHeaderBytes,
+		ErrorLog:          s.errorLog,
+	}
+}
+
+func (s *Server) buildHandler() http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		defer func() {
+			if rec := recover(); rec != nil {
+				proto.WriteError(w, http.StatusInternalServerError, "internal_error", "internal server error")
+			}
+		}()
+
+		switch r.URL.Path {
+		case proto.PathHealth:
+			if r.Method != http.MethodGet {
+				writeMethodNotAllowed(w, http.MethodGet)
+				return
+			}
+			s.handleHealth(w, r)
+		case proto.PathMetrics:
+			if r.Method != http.MethodGet {
+				writeMethodNotAllowed(w, http.MethodGet)
+				return
+			}
+			s.handleMetrics(w, r)
+		case proto.PathXrayConfig:
+			if r.Method != http.MethodPut {
+				writeMethodNotAllowed(w, http.MethodPut)
+				return
+			}
+			s.handleApplyConfig(w, r)
+		case proto.PathXrayUsersSync:
+			if r.Method != http.MethodPost {
+				writeMethodNotAllowed(w, http.MethodPost)
+				return
+			}
+			s.handleSyncUsers(w, r)
+		case proto.PathProbeUpstream:
+			if r.Method != http.MethodPost {
+				writeMethodNotAllowed(w, http.MethodPost)
+				return
+			}
+			s.handleProbeUpstream(w, r)
+		case proto.PathXrayRestart:
+			if r.Method != http.MethodPost {
+				writeMethodNotAllowed(w, http.MethodPost)
+				return
+			}
+			s.handleRestartXray(w, r)
+		default:
+			proto.WriteError(w, http.StatusNotFound, "not_found", "endpoint not found")
+		}
+	})
+}
+
+func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
+	status := s.xray.Status(r.Context())
+	uptime := int64(s.clock().Sub(s.startedAt).Seconds())
+	if uptime < 0 {
+		uptime = 0
+	}
+	proto.WriteJSON(w, http.StatusOK, proto.HealthResponse{
+		AgentVersion:   s.agentVersion,
+		XrayVersion:    status.XrayVersion,
+		XrayRunning:    status.XrayRunning,
+		ConfigHash:     status.ConfigHash,
+		UptimeSec:      uptime,
+		ActiveInbounds: status.ActiveInbounds,
+		Role:           s.role,
+	})
+}
+
+func (s *Server) handleMetrics(w http.ResponseWriter, r *http.Request) {
+	sys, err := s.sysMetrics.Collect()
+	if err != nil {
+		proto.WriteError(w, http.StatusInternalServerError, "metrics_error", "failed to collect host metrics")
+		return
+	}
+
+	traffic := []proto.UserTrafficDelta{}
+	if s.grpcClient != nil {
+		if deltas, terr := s.grpcClient.QueryUserTraffic(r.Context(), true); terr == nil && deltas != nil {
+			traffic = deltas
+		}
+	}
+
+	proto.WriteJSON(w, http.StatusOK, proto.MetricsResponse{
+		Timestamp:   s.clock().UTC().Unix(),
+		System:      sys,
+		UserTraffic: traffic,
+	})
+}
+
+func (s *Server) handleApplyConfig(w http.ResponseWriter, r *http.Request) {
+	var req proto.ApplyConfigRequest
+	if err := proto.DecodeStrict(r.Body, &req, s.maxBodyBytes); err != nil {
+		writeDecodeError(w, err)
+		return
+	}
+
+	resp, err := s.xray.ApplyConfig(r.Context(), req)
+	if err != nil {
+		switch {
+		case errors.Is(err, ErrInvalidXrayConfig):
+			proto.WriteError(w, http.StatusBadRequest, "invalid_config", SanitizeError(err))
+		case errors.Is(err, ErrSymlink):
+			proto.WriteError(w, http.StatusInternalServerError, "fs_error", "refusing to follow symlink")
+		default:
+			proto.WriteError(w, http.StatusInternalServerError, "apply_error", "failed to apply xray configuration")
+		}
+		return
+	}
+	proto.WriteJSON(w, http.StatusOK, resp)
+}
+
+func (s *Server) handleSyncUsers(w http.ResponseWriter, r *http.Request) {
+	if s.syncer == nil {
+		proto.WriteError(w, http.StatusServiceUnavailable, "grpc_unavailable", "xray user sync is not configured")
+		return
+	}
+
+	var req proto.SyncUsersRequest
+	if err := proto.DecodeStrict(r.Body, &req, s.maxBodyBytes); err != nil {
+		writeDecodeError(w, err)
+		return
+	}
+
+	resp, err := s.syncer.Sync(r.Context(), req)
+	if err != nil {
+		switch {
+		case errors.Is(err, ErrProtectedInbound):
+			proto.WriteError(w, http.StatusBadRequest, "protected_inbound", SanitizeError(err))
+		case errors.Is(err, ErrInvalidSyncRequest):
+			proto.WriteError(w, http.StatusBadRequest, "invalid_request", SanitizeError(err))
+		default:
+			proto.WriteError(w, http.StatusInternalServerError, "sync_error", "failed to sync xray users")
+		}
+		return
+	}
+	proto.WriteJSON(w, http.StatusOK, resp)
+}
+
+func (s *Server) handleProbeUpstream(w http.ResponseWriter, r *http.Request) {
+	var req proto.ProbeUpstreamRequest
+	if err := proto.DecodeStrict(r.Body, &req, s.maxBodyBytes); err != nil {
+		writeDecodeError(w, err)
+		return
+	}
+
+	resp, err := s.prober.Probe(r.Context(), req)
+	if err != nil {
+		if errors.Is(err, ErrInvalidProbeRequest) {
+			proto.WriteError(w, http.StatusBadRequest, "invalid_request", SanitizeError(err))
+			return
+		}
+		proto.WriteError(w, http.StatusInternalServerError, "probe_error", "failed to execute upstream probe")
+		return
+	}
+	proto.WriteJSON(w, http.StatusOK, resp)
+}
+
+func (s *Server) handleRestartXray(w http.ResponseWriter, r *http.Request) {
+	if r.Body != nil {
+		_, _ = io.Copy(io.Discard, io.LimitReader(r.Body, 1024))
+	}
+	resp := s.xray.Restart(r.Context())
+	proto.WriteJSON(w, http.StatusOK, resp)
+}
+
+func writeMethodNotAllowed(w http.ResponseWriter, allow string) {
+	w.Header().Set("Allow", allow)
+	proto.WriteError(w, http.StatusMethodNotAllowed, "method_not_allowed", "method not allowed")
+}
+
+func writeDecodeError(w http.ResponseWriter, err error) {
+	if errors.Is(err, proto.ErrBodyTooLarge) {
+		proto.WriteError(w, http.StatusRequestEntityTooLarge, "payload_too_large", "request body exceeds size limit")
+		return
+	}
+	proto.WriteError(w, http.StatusBadRequest, "bad_request", SanitizeError(err))
+}
+
+func validateServerTLSConfig(cfg *tls.Config) error {
+	if cfg == nil {
+		return errors.New("TLS configuration is required")
+	}
+	if cfg.MinVersion < tls.VersionTLS13 {
+		return errors.New("TLS MinVersion must be TLS 1.3")
+	}
+	if cfg.ClientAuth != tls.RequireAndVerifyClientCert {
+		return errors.New("TLS ClientAuth must be RequireAndVerifyClientCert")
+	}
+	if cfg.ClientCAs == nil {
+		return errors.New("TLS ClientCAs pool is required")
+	}
+	if len(cfg.Certificates) == 0 && cfg.GetCertificate == nil {
+		return errors.New("TLS server certificate is required")
+	}
+	return nil
+}
