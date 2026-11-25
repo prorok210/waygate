@@ -1,0 +1,225 @@
+package sub
+
+import (
+	"encoding/base64"
+	"fmt"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+)
+
+// Format identifies a supported subscription output format.
+type Format string
+
+const (
+	FormatVLESS   Format = "vless"
+	FormatSingBox Format = "singbox"
+	FormatClash   Format = "clash"
+	FormatHTML    Format = "html"
+)
+
+// ParseFormat strictly validates an explicit format query value.
+func ParseFormat(raw string) (Format, error) {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case string(FormatVLESS):
+		return FormatVLESS, nil
+	case string(FormatSingBox):
+		return FormatSingBox, nil
+	case string(FormatClash):
+		return FormatClash, nil
+	case string(FormatHTML):
+		return FormatHTML, nil
+	default:
+		return "", ErrInvalidFormat
+	}
+}
+
+// ResolveFormat determines the subscription format for an HTTP request.
+// Explicit ?format=... takes priority; an invalid or repeated ?format parameter
+// fails closed with ErrInvalidFormat.
+func ResolveFormat(r *http.Request) (Format, error) {
+	if r != nil && r.URL != nil && r.URL.RawQuery != "" {
+		q, err := url.ParseQuery(r.URL.RawQuery)
+		if err != nil {
+			return "", ErrInvalidFormat
+		}
+		if vals, ok := q["format"]; ok {
+			if len(vals) != 1 {
+				return "", ErrInvalidFormat
+			}
+			return ParseFormat(vals[0])
+		}
+	}
+	var ua, accept string
+	if r != nil {
+		ua = r.Header.Get("User-Agent")
+		accept = r.Header.Get("Accept")
+	}
+	return DetectFormat(ua, accept), nil
+}
+
+// DetectFormat auto-detects the subscription format from User-Agent and Accept headers.
+func DetectFormat(userAgent, accept string) Format {
+	uaLower := strings.ToLower(userAgent)
+
+	if isSingBoxUA(uaLower) {
+		return FormatSingBox
+	}
+	if isClashUA(uaLower) {
+		return FormatClash
+	}
+	if acceptContainsHTML(accept) && !isVPNClientUA(uaLower) {
+		return FormatHTML
+	}
+	return FormatVLESS
+}
+
+func isSingBoxUA(uaLower string) bool {
+	if strings.Contains(uaLower, "sing-box") {
+		return true
+	}
+	return containsToken(uaLower, "sfa") || containsToken(uaLower, "sfi")
+}
+
+func isClashUA(uaLower string) bool {
+	for _, marker := range []string{"clash", "mihomo", "stash", "flclash"} {
+		if strings.Contains(uaLower, marker) {
+			return true
+		}
+	}
+	return containsToken(uaLower, "meta")
+}
+
+func isVPNClientUA(uaLower string) bool {
+	if isSingBoxUA(uaLower) || isClashUA(uaLower) {
+		return true
+	}
+	vpnMarkers := []string{
+		"happ",
+		"v2rayng",
+		"v2rayn",
+		"v2raytun",
+		"v2ray",
+		"hiddify",
+		"streisand",
+		"shadowrocket",
+		"v2box",
+		"foxray",
+		"karing",
+		"nekobox",
+		"nekoray",
+		"xray",
+		"surge",
+		"quantumult",
+		"loon",
+		"passwall",
+		"matsuri",
+		"exclave",
+	}
+	for _, m := range vpnMarkers {
+		if strings.Contains(uaLower, m) {
+			return true
+		}
+	}
+	return false
+}
+
+// containsToken reports whether needle appears in s bounded by non-alphanumeric
+// characters (or string start/end), avoiding false positives inside longer words.
+func containsToken(s, needle string) bool {
+	if needle == "" || len(s) < len(needle) {
+		return false
+	}
+	start := 0
+	for {
+		idx := strings.Index(s[start:], needle)
+		if idx < 0 {
+			return false
+		}
+		pos := start + idx
+		end := pos + len(needle)
+		leftOK := pos == 0 || !isASCIILetterOrDigit(s[pos-1])
+		rightOK := end == len(s) || !isASCIILetterOrDigit(s[end])
+		if leftOK && rightOK {
+			return true
+		}
+		start = pos + 1
+	}
+}
+
+func isASCIILetterOrDigit(b byte) bool {
+	return (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9')
+}
+
+func acceptContainsHTML(accept string) bool {
+	for _, part := range strings.Split(accept, ",") {
+		part = strings.TrimSpace(part)
+		if part == "" {
+			continue
+		}
+		media := part
+		params := ""
+		if semi := strings.IndexByte(part, ';'); semi >= 0 {
+			media = strings.TrimSpace(part[:semi])
+			params = part[semi+1:]
+		}
+		if !strings.EqualFold(media, "text/html") {
+			continue
+		}
+		if !hasZeroQuality(params) {
+			return true
+		}
+	}
+	return false
+}
+
+func hasZeroQuality(params string) bool {
+	for _, p := range strings.Split(params, ";") {
+		p = strings.TrimSpace(p)
+		if len(p) < 2 || (p[0] != 'q' && p[0] != 'Q') {
+			continue
+		}
+		rest := strings.TrimSpace(p[1:])
+		if !strings.HasPrefix(rest, "=") {
+			continue
+		}
+		val, err := strconv.ParseFloat(strings.TrimSpace(rest[1:]), 64)
+		if err == nil && val <= 0 {
+			return true
+		}
+	}
+	return false
+}
+
+// SubscriptionUserinfo formats the Subscription-Userinfo header value.
+func SubscriptionUserinfo(p *Profile) string {
+	var used, total, expire int64
+	if p != nil {
+		if p.TrafficUsedBytes > 0 {
+			used = p.TrafficUsedBytes
+		}
+		if p.TrafficLimitBytes > 0 {
+			total = p.TrafficLimitBytes
+		}
+		if p.ExpireAt != nil && !p.ExpireAt.IsZero() && p.ExpireAt.Unix() > 0 {
+			expire = p.ExpireAt.Unix()
+		}
+	}
+	return fmt.Sprintf("upload=0; download=%d; total=%d; expire=%d", used, total, expire)
+}
+
+// ProfileTitleHeader formats the base64-encoded Profile-Title header value.
+func ProfileTitleHeader(p *Profile) string {
+	title := effectiveProfileTitle(p)
+	return "base64:" + base64.StdEncoding.EncodeToString([]byte(title))
+}
+
+func setSubscriptionHeaders(h http.Header, p *Profile) {
+	h.Set("Subscription-Userinfo", SubscriptionUserinfo(p))
+	h.Set("Profile-Title", ProfileTitleHeader(p))
+	h.Set("Profile-Update-Interval", strconv.Itoa(effectiveUpdateIntervalHours(p)))
+	h.Set("Cache-Control", "no-store")
+	h.Set("X-Content-Type-Options", "nosniff")
+	h.Set("Referrer-Policy", "no-referrer")
+}

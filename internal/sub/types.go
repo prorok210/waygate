@@ -1,0 +1,410 @@
+package sub
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/netip"
+	"strings"
+	"time"
+)
+
+// UserStatus represents the subscription status of a user.
+type UserStatus string
+
+const (
+	StatusActive   UserStatus = "active"
+	StatusDisabled UserStatus = "disabled"
+	StatusExpired  UserStatus = "expired"
+	StatusLimited  UserStatus = "limited"
+)
+
+const (
+	defaultProfileTitle        = "Waygate"
+	defaultUpdateIntervalHours = 12
+	defaultEndpointPort        = 443
+	defaultFingerprint         = "chrome"
+	defaultXHTTPPath           = "/xhttp"
+	defaultXHTTPMode           = "stream-one"
+	defaultXPaddingBytes       = "100-1000"
+)
+
+// Sentinel errors returned by the subscription package.
+var (
+	ErrNotFound        = errors.New("subscription not found")
+	ErrProfileInactive = errors.New("subscription profile inactive")
+	ErrInvalidPrefix   = errors.New("invalid subscription prefix")
+	ErrInvalidFormat   = errors.New("invalid subscription format")
+	ErrInvalidProfile  = errors.New("invalid subscription profile")
+)
+
+// Profile holds all subscription metadata and proxy endpoints for a user.
+type Profile struct {
+	Username            string
+	VLESSUUID           string
+	SubToken            string
+	Status              UserStatus
+	TrafficLimitBytes   int64
+	TrafficUsedBytes    int64
+	ExpireAt            *time.Time
+	ProfileTitle        string
+	UpdateIntervalHours int
+	SubscriptionURL     string
+	Endpoints           []Endpoint
+}
+
+// Endpoint describes a single published VLESS + XHTTP + REALITY proxy node.
+type Endpoint struct {
+	Label         string
+	Role          string
+	Host          string
+	Port          int
+	SNI           string
+	PublicKey     string
+	ShortID       string
+	Fingerprint   string
+	XHTTPPath     string
+	XHTTPMode     string
+	XPaddingBytes string
+	Slot          int
+	Family        string
+}
+
+// Provider fetches subscription profiles by subscription token.
+type Provider interface {
+	GetProfileByToken(ctx context.Context, subToken string) (*Profile, error)
+}
+
+// EffectiveStatus evaluates the effective enforcement status of a profile at time now.
+// Unknown or empty statuses fail closed to StatusDisabled.
+func EffectiveStatus(p *Profile, now time.Time) UserStatus {
+	if p == nil {
+		return StatusDisabled
+	}
+	switch p.Status {
+	case StatusDisabled:
+		return StatusDisabled
+	case StatusExpired:
+		return StatusExpired
+	case StatusLimited:
+		return StatusLimited
+	case StatusActive:
+		// Continue to check time and traffic limits.
+	default:
+		return StatusDisabled
+	}
+
+	if p.ExpireAt != nil && !p.ExpireAt.IsZero() && !p.ExpireAt.After(now) {
+		return StatusExpired
+	}
+	if p.TrafficLimitBytes > 0 && p.TrafficUsedBytes >= p.TrafficLimitBytes {
+		return StatusLimited
+	}
+	return StatusActive
+}
+
+// IsActive reports whether the profile is allowed to receive active proxy endpoints at time now.
+func IsActive(p *Profile, now time.Time) bool {
+	return EffectiveStatus(p, now) == StatusActive
+}
+
+func effectiveProfileTitle(p *Profile) string {
+	if p == nil {
+		return defaultProfileTitle
+	}
+	title := strings.TrimSpace(p.ProfileTitle)
+	if title == "" {
+		return defaultProfileTitle
+	}
+	return title
+}
+
+func effectiveUpdateIntervalHours(p *Profile) int {
+	if p == nil || p.UpdateIntervalHours <= 0 {
+		return defaultUpdateIntervalHours
+	}
+	return p.UpdateIntervalHours
+}
+
+type normalizedEndpoint struct {
+	label         string
+	role          string
+	host          string
+	isIPv6        bool
+	port          int
+	sni           string
+	publicKey     string
+	shortID       string
+	fingerprint   string
+	xhttpPath     string
+	xhttpMode     string
+	xPaddingBytes string
+	slot          int
+	family        string
+}
+
+func normalizeProfileEndpoints(p *Profile, now time.Time) ([]normalizedEndpoint, error) {
+	if p == nil {
+		return nil, ErrInvalidProfile
+	}
+	if !IsActive(p, now) {
+		return nil, ErrProfileInactive
+	}
+	if len(p.Endpoints) == 0 {
+		return nil, nil
+	}
+	if !isValidUUID(p.VLESSUUID) {
+		return nil, fmt.Errorf("%w: invalid vless uuid", ErrInvalidProfile)
+	}
+
+	out := make([]normalizedEndpoint, 0, len(p.Endpoints))
+	for i, ep := range p.Endpoints {
+		ne, err := normalizeEndpoint(ep, i)
+		if err != nil {
+			return nil, fmt.Errorf("%w: endpoint %d: %v", ErrInvalidProfile, i, err)
+		}
+		out = append(out, ne)
+	}
+	return out, nil
+}
+
+func normalizeEndpoint(ep Endpoint, idx int) (normalizedEndpoint, error) {
+	host, isIPv6, err := parseCleanHost(ep.Host)
+	if err != nil {
+		return normalizedEndpoint{}, err
+	}
+
+	port := ep.Port
+	if port == 0 {
+		port = defaultEndpointPort
+	}
+	if port < 1 || port > 65535 {
+		return normalizedEndpoint{}, fmt.Errorf("invalid port %d", port)
+	}
+
+	if err := validateNoControl(ep.SNI, "sni"); err != nil {
+		return normalizedEndpoint{}, err
+	}
+	if strings.ContainsAny(ep.SNI, " \t") {
+		return normalizedEndpoint{}, errors.New("sni contains whitespace")
+	}
+	if err := validateNoControl(ep.PublicKey, "public_key"); err != nil {
+		return normalizedEndpoint{}, err
+	}
+	if strings.ContainsAny(ep.PublicKey, " \t") {
+		return normalizedEndpoint{}, errors.New("public_key contains whitespace")
+	}
+	if err := validateNoControl(ep.ShortID, "short_id"); err != nil {
+		return normalizedEndpoint{}, err
+	}
+	if strings.ContainsAny(ep.ShortID, " \t") {
+		return normalizedEndpoint{}, errors.New("short_id contains whitespace")
+	}
+
+	fp := ep.Fingerprint
+	if fp == "" {
+		fp = defaultFingerprint
+	}
+	if err := validateNoControl(fp, "fingerprint"); err != nil {
+		return normalizedEndpoint{}, err
+	}
+	if strings.ContainsAny(fp, " \t") {
+		return normalizedEndpoint{}, errors.New("fingerprint contains whitespace")
+	}
+
+	xhttpPath := ep.XHTTPPath
+	if xhttpPath == "" {
+		xhttpPath = defaultXHTTPPath
+	}
+	if err := validateNoControl(xhttpPath, "xhttp_path"); err != nil {
+		return normalizedEndpoint{}, err
+	}
+	if !strings.HasPrefix(xhttpPath, "/") {
+		xhttpPath = "/" + xhttpPath
+	}
+
+	xhttpMode := ep.XHTTPMode
+	if xhttpMode == "" {
+		xhttpMode = defaultXHTTPMode
+	}
+	if err := validateNoControl(xhttpMode, "xhttp_mode"); err != nil {
+		return normalizedEndpoint{}, err
+	}
+	if strings.ContainsAny(xhttpMode, " \t") {
+		return normalizedEndpoint{}, errors.New("xhttp_mode contains whitespace")
+	}
+
+	xPadding := ep.XPaddingBytes
+	if xPadding == "" {
+		xPadding = defaultXPaddingBytes
+	}
+	if err := validateNoControl(xPadding, "x_padding_bytes"); err != nil {
+		return normalizedEndpoint{}, err
+	}
+
+	label := strings.TrimSpace(ep.Label)
+	if label == "" {
+		label = fallbackEndpointLabel(ep.Role, idx)
+	}
+
+	return normalizedEndpoint{
+		label:         label,
+		role:          ep.Role,
+		host:          host,
+		isIPv6:        isIPv6,
+		port:          port,
+		sni:           ep.SNI,
+		publicKey:     ep.PublicKey,
+		shortID:       ep.ShortID,
+		fingerprint:   fp,
+		xhttpPath:     xhttpPath,
+		xhttpMode:     xhttpMode,
+		xPaddingBytes: xPadding,
+		slot:          ep.Slot,
+		family:        ep.Family,
+	}, nil
+}
+
+func fallbackEndpointLabel(role string, idx int) string {
+	switch strings.ToLower(strings.TrimSpace(role)) {
+	case "relay":
+		return fmt.Sprintf("Relay %d", idx+1)
+	case "exit":
+		return fmt.Sprintf("Exit %d", idx+1)
+	default:
+		return fmt.Sprintf("Node %d", idx+1)
+	}
+}
+
+func parseCleanHost(raw string) (string, bool, error) {
+	if raw == "" {
+		return "", false, errors.New("empty host")
+	}
+	if err := validateNoControl(raw, "host"); err != nil {
+		return "", false, err
+	}
+	if strings.ContainsAny(raw, " \t/?#@\\") {
+		return "", false, errors.New("invalid host characters")
+	}
+
+	if strings.HasPrefix(raw, "[") || strings.HasSuffix(raw, "]") {
+		if !strings.HasPrefix(raw, "[") || !strings.HasSuffix(raw, "]") {
+			return "", false, errors.New("malformed bracketed host")
+		}
+		inner := raw[1 : len(raw)-1]
+		addr, err := netip.ParseAddr(inner)
+		if err != nil || !addr.Is6() || addr.Zone() != "" {
+			return "", false, errors.New("invalid bracketed ipv6 host")
+		}
+		return addr.String(), true, nil
+	}
+
+	if addr, err := netip.ParseAddr(raw); err == nil {
+		if addr.Zone() != "" {
+			return "", false, errors.New("ip host must not include zone")
+		}
+		return addr.String(), addr.Is6(), nil
+	}
+
+	if !isValidHostname(raw) {
+		return "", false, errors.New("invalid hostname")
+	}
+	return raw, false, nil
+}
+
+func isValidHostname(s string) bool {
+	if len(s) == 0 || len(s) > 253 {
+		return false
+	}
+	if strings.HasPrefix(s, ".") || strings.HasSuffix(s, ".") {
+		return false
+	}
+	labels := strings.Split(s, ".")
+	for _, lbl := range labels {
+		if len(lbl) == 0 || len(lbl) > 63 {
+			return false
+		}
+		if lbl[0] == '-' || lbl[len(lbl)-1] == '-' {
+			return false
+		}
+		for i := 0; i < len(lbl); i++ {
+			c := lbl[i]
+			isAlphaNum := (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')
+			if !isAlphaNum && c != '-' {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+func isValidUUID(s string) bool {
+	if len(s) != 36 {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if i == 8 || i == 13 || i == 18 || i == 23 {
+			if c != '-' {
+				return false
+			}
+			continue
+		}
+		isHex := (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')
+		if !isHex {
+			return false
+		}
+	}
+	return true
+}
+
+func validateNoControl(s, field string) error {
+	for i := 0; i < len(s); i++ {
+		if s[i] < 0x20 || s[i] == 0x7f {
+			return fmt.Errorf("%s contains control character", field)
+		}
+	}
+	return nil
+}
+
+// deduplicateTags returns deterministic unique proxy names avoiding collisions
+// with each other and with reserved group/system tags.
+func deduplicateTags(eps []normalizedEndpoint, reserved map[string]struct{}) []string {
+	used := make(map[string]struct{}, len(eps)+len(reserved))
+	for k := range reserved {
+		used[k] = struct{}{}
+	}
+
+	// Count duplicate base labels so dual-stack nodes can use family suffixes when helpful.
+	counts := make(map[string]int, len(eps))
+	for _, ep := range eps {
+		counts[ep.label]++
+	}
+
+	tags := make([]string, len(eps))
+	for i, ep := range eps {
+		candidate := ep.label
+		if counts[ep.label] > 1 && ep.family != "" {
+			fam := strings.ToUpper(strings.TrimSpace(ep.family))
+			if fam == "IPV4" {
+				fam = "IPv4"
+			} else if fam == "IPV6" {
+				fam = "IPv6"
+			}
+			candidate = ep.label + " (" + fam + ")"
+		}
+		if _, exists := used[candidate]; exists {
+			base := candidate
+			for n := 2; ; n++ {
+				try := fmt.Sprintf("%s #%d", base, n)
+				if _, taken := used[try]; !taken {
+					candidate = try
+					break
+				}
+			}
+		}
+		used[candidate] = struct{}{}
+		tags[i] = candidate
+	}
+	return tags
+}
