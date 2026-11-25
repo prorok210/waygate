@@ -1,0 +1,379 @@
+// Package ipmgmt provides IPv4/IPv6 health monitoring, cloud/DNS provider
+// adapters, and a resumable fail-closed IP rotation state machine.
+package ipmgmt
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/netip"
+	"net/url"
+	"strings"
+)
+
+const (
+	// FamilyIPv4 identifies an IPv4 address family.
+	FamilyIPv4 = "ipv4"
+	// FamilyIPv6 identifies an IPv6 address family.
+	FamilyIPv6 = "ipv6"
+
+	// DefaultProbePort is the default TCP/TLS port used for IP health probes.
+	DefaultProbePort = 443
+)
+
+var (
+	// ErrInvalidIP indicates an address failed syntactic or public-range validation.
+	ErrInvalidIP = errors.New("invalid or forbidden IP address")
+	// ErrInvalidConfig indicates provider or monitor configuration failed validation.
+	ErrInvalidConfig = errors.New("invalid configuration")
+	// ErrNotFound indicates a requested resource was not found.
+	ErrNotFound = errors.New("resource not found")
+)
+
+var forbiddenPrefixes = []netip.Prefix{
+	// IPv4 non-public / special-use ranges (RFC 5737 doc ranges intentionally allowed).
+	netip.MustParsePrefix("0.0.0.0/8"),      // "This host" / unspecified network (RFC 1122)
+	netip.MustParsePrefix("10.0.0.0/8"),     // RFC 1918
+	netip.MustParsePrefix("100.64.0.0/10"),  // CGNAT / Shared Address Space (RFC 6598)
+	netip.MustParsePrefix("127.0.0.0/8"),    // Loopback
+	netip.MustParsePrefix("169.254.0.0/16"), // Link-local
+	netip.MustParsePrefix("172.16.0.0/12"),  // RFC 1918
+	netip.MustParsePrefix("192.0.0.0/24"),   // IETF Protocol Assignments (RFC 6890)
+	netip.MustParsePrefix("192.88.99.0/24"), // Deprecated 6to4 Relay Anycast (RFC 7526)
+	netip.MustParsePrefix("192.168.0.0/16"), // RFC 1918
+	netip.MustParsePrefix("198.18.0.0/15"),  // Benchmarking (RFC 2544)
+	netip.MustParsePrefix("224.0.0.0/4"),    // Multicast
+	netip.MustParsePrefix("240.0.0.0/4"),    // Reserved + limited broadcast 255.255.255.255/32
+
+	// IPv6 non-public / special-use ranges (RFC 3849 2001:db8::/32 intentionally allowed).
+	netip.MustParsePrefix("::/96"),          // Deprecated IPv4-compatible IPv6 & :: / ::1
+	netip.MustParsePrefix("::ffff:0:0/96"),  // IPv4-mapped IPv6
+	netip.MustParsePrefix("64:ff9b::/96"),   // NAT64 well-known prefix (RFC 6052)
+	netip.MustParsePrefix("64:ff9b:1::/48"), // NAT64 local-use prefix (RFC 8215)
+	netip.MustParsePrefix("100::/64"),       // Discard-only (RFC 6666)
+	netip.MustParsePrefix("fc00::/7"),       // ULA (RFC 4193)
+	netip.MustParsePrefix("fe80::/10"),      // Link-local
+	netip.MustParsePrefix("fec0::/10"),      // Deprecated site-local
+	netip.MustParsePrefix("ff00::/8"),       // Multicast
+}
+
+// ValidatePublicIP parses and validates an IPv4 or IPv6 address fail-closed.
+// It rejects RFC 1918, loopback, ULA, link-local, CGNAT, NAT64, multicast,
+// unspecified, reserved, zoned, and IPv4-mapped IPv6 addresses, while allowing
+// valid global unicast addresses as well as RFC 5737 and RFC 3849 test ranges.
+func ValidatePublicIP(raw string) (netip.Addr, string, error) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return netip.Addr{}, "", fmt.Errorf("%w: empty address", ErrInvalidIP)
+	}
+	addr, err := netip.ParseAddr(trimmed)
+	if err != nil {
+		return netip.Addr{}, "", fmt.Errorf("%w: parse failed", ErrInvalidIP)
+	}
+	if addr.Zone() != "" {
+		return netip.Addr{}, "", fmt.Errorf("%w: zoned address rejected", ErrInvalidIP)
+	}
+	if addr.Is4In6() {
+		return netip.Addr{}, "", fmt.Errorf("%w: IPv4-mapped IPv6 address rejected", ErrInvalidIP)
+	}
+	if addr.IsUnspecified() || addr.IsLoopback() || addr.IsPrivate() ||
+		addr.IsLinkLocalUnicast() || addr.IsLinkLocalMulticast() ||
+		addr.IsMulticast() || addr.IsInterfaceLocalMulticast() {
+		return netip.Addr{}, "", fmt.Errorf("%w: address %s is in a forbidden range", ErrInvalidIP, addr.String())
+	}
+	for _, prefix := range forbiddenPrefixes {
+		if prefix.Contains(addr) {
+			return netip.Addr{}, "", fmt.Errorf("%w: address %s is in reserved range %s", ErrInvalidIP, addr.String(), prefix.String())
+		}
+	}
+	if !addr.IsGlobalUnicast() {
+		return netip.Addr{}, "", fmt.Errorf("%w: address %s is not global unicast", ErrInvalidIP, addr.String())
+	}
+	if addr.Is4() {
+		return addr, FamilyIPv4, nil
+	}
+	return addr, FamilyIPv6, nil
+}
+
+// ValidatePublicIPFamily validates that raw is a valid public IP belonging to
+// expectedFamily ("ipv4" or "ipv6").
+func ValidatePublicIPFamily(raw, expectedFamily string) (netip.Addr, error) {
+	if expectedFamily != FamilyIPv4 && expectedFamily != FamilyIPv6 {
+		return netip.Addr{}, fmt.Errorf("%w: unsupported address family %q", ErrInvalidIP, expectedFamily)
+	}
+	addr, family, err := ValidatePublicIP(raw)
+	if err != nil {
+		return netip.Addr{}, err
+	}
+	if family != expectedFamily {
+		return netip.Addr{}, fmt.Errorf("%w: expected %s, got %s", ErrInvalidIP, expectedFamily, family)
+	}
+	return addr, nil
+}
+
+// ValidateFamily returns an error unless family is "ipv4" or "ipv6".
+func ValidateFamily(family string) error {
+	if family != FamilyIPv4 && family != FamilyIPv6 {
+		return fmt.Errorf("%w: unsupported address family %q", ErrInvalidConfig, family)
+	}
+	return nil
+}
+
+// ValidatePort validates a TCP/UDP port number (1..65535).
+func ValidatePort(port int) error {
+	if port < 1 || port > 65535 {
+		return fmt.Errorf("%w: port %d out of range [1..65535]", ErrInvalidConfig, port)
+	}
+	return nil
+}
+
+// ValidateFQDN validates and normalizes a DNS hostname (lowercase, no trailing dot).
+// It rejects empty names, raw IP addresses, localhost, .local, .internal, and invalid labels.
+func ValidateFQDN(raw string) (string, error) {
+	name := strings.ToLower(strings.TrimSpace(raw))
+	name = strings.TrimSuffix(name, ".")
+	if name == "" || len(name) > 253 {
+		return "", fmt.Errorf("%w: invalid FQDN length", ErrInvalidConfig)
+	}
+	if _, err := netip.ParseAddr(name); err == nil {
+		return "", fmt.Errorf("%w: FQDN must not be a raw IP address", ErrInvalidConfig)
+	}
+	if name == "localhost" ||
+		strings.HasSuffix(name, ".localhost") ||
+		strings.HasSuffix(name, ".local") ||
+		strings.HasSuffix(name, ".internal") {
+		return "", fmt.Errorf("%w: forbidden local/internal hostname %q", ErrInvalidConfig, name)
+	}
+	labels := strings.Split(name, ".")
+	if len(labels) < 2 {
+		return "", fmt.Errorf("%w: FQDN must contain at least two labels", ErrInvalidConfig)
+	}
+	for _, label := range labels {
+		if len(label) == 0 || len(label) > 63 {
+			return "", fmt.Errorf("%w: invalid DNS label length in %q", ErrInvalidConfig, name)
+		}
+		if label[0] == '-' || label[len(label)-1] == '-' {
+			return "", fmt.Errorf("%w: DNS label must not start or end with hyphen", ErrInvalidConfig)
+		}
+		for i := 0; i < len(label); i++ {
+			c := label[i]
+			if !((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-') {
+				return "", fmt.Errorf("%w: invalid character in DNS name", ErrInvalidConfig)
+			}
+		}
+	}
+	return name, nil
+}
+
+// ValidateBaseURL validates a provider API base URL.
+// When allowLoopbackHTTP is true, plain http:// is permitted strictly for
+// loopback hosts (127.0.0.1, ::1, localhost) to support local httptest servers.
+// Remote endpoints always require https:// to protect API credentials in transit.
+func ValidateBaseURL(raw string, allowLoopbackHTTP bool) (string, error) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return "", fmt.Errorf("%w: empty base_url", ErrInvalidConfig)
+	}
+	u, err := url.Parse(trimmed)
+	if err != nil {
+		return "", fmt.Errorf("%w: invalid base_url", ErrInvalidConfig)
+	}
+	if u.User != nil {
+		return "", fmt.Errorf("%w: base_url must not contain userinfo", ErrInvalidConfig)
+	}
+	if u.RawQuery != "" || u.Fragment != "" {
+		return "", fmt.Errorf("%w: base_url must not contain query or fragment", ErrInvalidConfig)
+	}
+	host := u.Hostname()
+	if host == "" {
+		return "", fmt.Errorf("%w: base_url missing host", ErrInvalidConfig)
+	}
+	switch strings.ToLower(u.Scheme) {
+	case "https":
+		// Always allowed.
+	case "http":
+		if !allowLoopbackHTTP || !isLoopbackHost(host) {
+			return "", fmt.Errorf("%w: base_url must use https", ErrInvalidConfig)
+		}
+	default:
+		return "", fmt.Errorf("%w: unsupported base_url scheme %q", ErrInvalidConfig, u.Scheme)
+	}
+	return strings.TrimRight(u.String(), "/"), nil
+}
+
+func isLoopbackHost(host string) bool {
+	if strings.EqualFold(host, "localhost") {
+		return true
+	}
+	addr, err := netip.ParseAddr(host)
+	if err != nil {
+		return false
+	}
+	return addr.IsLoopback()
+}
+
+// validateToken checks that a secret API token is non-empty and free of
+// control characters or whitespace that could cause header injection.
+func validateToken(raw, field string) (string, error) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return "", fmt.Errorf("%w: %s is required", ErrInvalidConfig, field)
+	}
+	for i := 0; i < len(trimmed); i++ {
+		c := trimmed[i]
+		if c <= 0x20 || c == 0x7f {
+			return "", fmt.Errorf("%w: %s contains forbidden whitespace or control characters", ErrInvalidConfig, field)
+		}
+	}
+	return trimmed, nil
+}
+
+// validateSafePathID checks that an API resource ID placed in a URL path segment
+// contains only safe characters ([A-Za-z0-9_-]) and cannot inject path segments.
+func validateSafePathID(raw, field string) (string, error) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" || len(trimmed) > 128 {
+		return "", fmt.Errorf("%w: invalid %s", ErrInvalidConfig, field)
+	}
+	for i := 0; i < len(trimmed); i++ {
+		c := trimmed[i]
+		ok := (c >= 'a' && c <= 'z') ||
+			(c >= 'A' && c <= 'Z') ||
+			(c >= '0' && c <= '9') ||
+			c == '-' || c == '_'
+		if !ok {
+			return "", fmt.Errorf("%w: %s contains disallowed character", ErrInvalidConfig, field)
+		}
+	}
+	return trimmed, nil
+}
+
+// validateNumericID checks that an API resource ID is a positive base-10 integer.
+func validateNumericID(raw, field string) (int64, error) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" || len(trimmed) > 19 {
+		return 0, fmt.Errorf("%w: invalid numeric %s", ErrInvalidConfig, field)
+	}
+	var val int64
+	for i := 0; i < len(trimmed); i++ {
+		c := trimmed[i]
+		if c < '0' || c > '9' {
+			return 0, fmt.Errorf("%w: %s must be a positive integer", ErrInvalidConfig, field)
+		}
+		digit := int64(c - '0')
+		if val > (1<<63-1-digit)/10 {
+			return 0, fmt.Errorf("%w: %s overflows int64", ErrInvalidConfig, field)
+		}
+		val = val*10 + digit
+	}
+	if val <= 0 {
+		return 0, fmt.Errorf("%w: %s must be > 0", ErrInvalidConfig, field)
+	}
+	return val, nil
+}
+
+// validateAllowedConfigKeys fails closed if cfg contains unexpected keys.
+func validateAllowedConfigKeys(cfg map[string]string, allowed map[string]struct{}) error {
+	for k := range cfg {
+		if _, ok := allowed[k]; !ok {
+			return fmt.Errorf("%w: unknown config key %q", ErrInvalidConfig, k)
+		}
+	}
+	return nil
+}
+
+// sanitizeString replaces any sensitive secrets (and URL credentials) with [REDACTED].
+func sanitizeString(s string, secrets ...string) string {
+	out := s
+	for _, secret := range secrets {
+		if secret == "" {
+			continue
+		}
+		out = strings.ReplaceAll(out, secret, "[REDACTED]")
+		escaped := url.QueryEscape(secret)
+		if escaped != secret {
+			out = strings.ReplaceAll(out, escaped, "[REDACTED]")
+		}
+	}
+	out = strings.ReplaceAll(out, "\r", " ")
+	out = strings.ReplaceAll(out, "\n", " ")
+	return strings.TrimSpace(out)
+}
+
+// sanitizeError scrubs secret values from an error while preserving sentinel
+// errors when err is nil.
+func sanitizeError(err error, secrets ...string) error {
+	if err == nil {
+		return nil
+	}
+	msg := sanitizeString(err.Error(), secrets...)
+	if msg == "" {
+		msg = "sanitized error"
+	}
+	return errors.New(msg)
+}
+
+// decodeStrictJSON decodes a single JSON object into dst with DisallowUnknownFields
+// and rejects trailing tokens. Used for internal persisted state (plan_json, rollback_json).
+func decodeStrictJSON(data []byte, dst any) error {
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(dst); err != nil {
+		return fmt.Errorf("strict JSON decode: %w", err)
+	}
+	if err := dec.Decode(&struct{}{}); err != io.EOF {
+		return errors.New("strict JSON decode: unexpected trailing data")
+	}
+	return nil
+}
+
+// decodeExternalJSON decodes a bounded third-party API JSON payload into dst,
+// rejecting trailing garbage while tolerating additive fields from upstream APIs.
+func decodeExternalJSON(data []byte, dst any) error {
+	dec := json.NewDecoder(bytes.NewReader(data))
+	if err := dec.Decode(dst); err != nil {
+		return fmt.Errorf("JSON decode: %w", err)
+	}
+	if err := dec.Decode(&struct{}{}); err != io.EOF {
+		return errors.New("JSON decode: unexpected trailing data")
+	}
+	return nil
+}
+
+// normalizeProviderIP parses a provider-returned IP or CIDR (such as Hetzner's
+// IPv6 /64 allocation string) and validates it as a public IP of expectedFamily.
+func normalizeProviderIP(raw, expectedFamily string) (string, error) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return "", fmt.Errorf("%w: empty IP from provider", ErrInvalidIP)
+	}
+	if strings.Contains(trimmed, "/") {
+		prefix, err := netip.ParsePrefix(trimmed)
+		if err != nil {
+			return "", fmt.Errorf("%w: invalid CIDR from provider", ErrInvalidIP)
+		}
+		addr := prefix.Addr()
+		if addr.Is6() && prefix.Bits() <= 64 {
+			// For routed IPv6 /64 allocations (e.g. "2001:db8::/64"), pick ::1 host address.
+			b := addr.As16()
+			if b[15] == 0 {
+				b[15] = 1
+				addr = netip.AddrFrom16(b)
+			}
+		}
+		trimmed = addr.String()
+	}
+	addr, err := ValidatePublicIPFamily(trimmed, expectedFamily)
+	if err != nil {
+		return "", err
+	}
+	return addr.String(), nil
+}
+
+// joinIPPort formats host:port with IPv6 bracketing.
+func joinIPPort(ip string, port int) string {
+	return net.JoinHostPort(ip, fmt.Sprintf("%d", port))
+}
