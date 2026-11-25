@@ -1,0 +1,300 @@
+package metrics
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"math"
+	"strings"
+	"time"
+)
+
+// Supported alert metrics evaluated by AlertEngine.
+const (
+	MetricCPUPct      = "cpu_pct"
+	MetricMemUsedPct  = "mem_used_pct"
+	MetricNetRxBps    = "net_rx_bps"
+	MetricNetTxBps    = "net_tx_bps"
+	MetricDiskUsedPct = "disk_used_pct"
+	MetricLoad1       = "load1"
+	MetricNodeDown    = "node_down"
+	MetricXrayDown    = "xray_down"
+	MetricTransitDown = "transit_down"
+	MetricIPUnhealthy = "ip_unhealthy"
+)
+
+// Supported comparison operators for AlertRule.
+const (
+	OpGT  = ">"
+	OpGTE = ">="
+	OpLT  = "<"
+	OpLTE = "<="
+	OpEQ  = "=="
+)
+
+// Supported alert severities.
+const (
+	SeverityInfo     = "info"
+	SeverityWarning  = "warning"
+	SeverityCritical = "critical"
+)
+
+// Supported alert event states.
+const (
+	AlertStateFiring   = "firing"
+	AlertStateResolved = "resolved"
+)
+
+// TimeseriesRange identifies a supported chart lookback window.
+type TimeseriesRange string
+
+const (
+	Range1h  TimeseriesRange = "1h"
+	Range6h  TimeseriesRange = "6h"
+	Range24h TimeseriesRange = "24h"
+	Range7d  TimeseriesRange = "7d"
+)
+
+// NodeTarget describes a cluster node eligible for metrics polling.
+type NodeTarget struct {
+	ID      int64  `json:"id"`
+	Name    string `json:"name"`
+	Role    string `json:"role"`
+	Enabled bool   `json:"enabled"`
+}
+
+// TrafficDelta represents incremental per-user Xray traffic counters collected since the last poll.
+type TrafficDelta struct {
+	Username      string `json:"username"`
+	UploadBytes   int64  `json:"upload_bytes"`
+	DownloadBytes int64  `json:"download_bytes"`
+}
+
+// NodeSnapshot is the point-in-time health, resource, and traffic snapshot of a single node.
+type NodeSnapshot struct {
+	NodeID        int64          `json:"node_id"`
+	NodeName      string         `json:"node_name"`
+	Timestamp     int64          `json:"timestamp"`
+	Reachable     bool           `json:"reachable"`
+	XrayUp        bool           `json:"xray_up"`
+	TransitOK     bool           `json:"transit_ok"`
+	IPHealthy     bool           `json:"ip_healthy"`
+	ActiveUsers   int            `json:"active_users"`
+	CPUPct        float64        `json:"cpu_pct"`
+	MemUsedBytes  uint64         `json:"mem_used_bytes"`
+	MemTotalBytes uint64         `json:"mem_total_bytes"`
+	NetRxBps      uint64         `json:"net_rx_bps"`
+	NetTxBps      uint64         `json:"net_tx_bps"`
+	DiskUsedPct   float64        `json:"disk_used_pct"`
+	Load1         float64        `json:"load1"`
+	UserTraffic   []TrafficDelta `json:"user_traffic,omitempty"`
+	Error         string         `json:"error,omitempty"`
+}
+
+// MemUsedPct returns memory utilization in the [0, 100] percent range.
+func (s NodeSnapshot) MemUsedPct() float64 {
+	return memUsedPct(s.MemUsedBytes, s.MemTotalBytes)
+}
+
+// ToSample converts a NodeSnapshot into a persistent Sample matching metric_samples.
+func (s NodeSnapshot) ToSample() Sample {
+	activeUsers := s.ActiveUsers
+	if activeUsers < 0 {
+		activeUsers = 0
+	}
+	return Sample{
+		NodeID:        s.NodeID,
+		Timestamp:     s.Timestamp,
+		CPUPct:        finiteOrZero(s.CPUPct),
+		MemUsedBytes:  s.MemUsedBytes,
+		MemTotalBytes: s.MemTotalBytes,
+		NetRxBps:      s.NetRxBps,
+		NetTxBps:      s.NetTxBps,
+		DiskUsedPct:   finiteOrZero(s.DiskUsedPct),
+		Load1:         finiteOrZero(s.Load1),
+		XrayUp:        s.XrayUp,
+		ActiveUsers:   activeUsers,
+	}
+}
+
+// Sample maps cleanly to the metric_samples SQLite table.
+type Sample struct {
+	ID            int64   `json:"id,omitempty"`
+	NodeID        int64   `json:"node_id"`
+	Timestamp     int64   `json:"ts"`
+	CPUPct        float64 `json:"cpu_pct"`
+	MemUsedBytes  uint64  `json:"mem_used_bytes"`
+	MemTotalBytes uint64  `json:"mem_total_bytes"`
+	NetRxBps      uint64  `json:"net_rx_bps"`
+	NetTxBps      uint64  `json:"net_tx_bps"`
+	DiskUsedPct   float64 `json:"disk_used_pct"`
+	Load1         float64 `json:"load1"`
+	XrayUp        bool    `json:"xray_up"`
+	ActiveUsers   int     `json:"active_users"`
+}
+
+// AggregatedPoint represents a downsampled time bucket of metrics for UI charts.
+type AggregatedPoint struct {
+	Timestamp     int64   `json:"ts"`
+	SampleCount   int     `json:"sample_count"`
+	CPUPct        float64 `json:"cpu_pct"`
+	MemUsedBytes  uint64  `json:"mem_used_bytes"`
+	MemTotalBytes uint64  `json:"mem_total_bytes"`
+	MemUsedPct    float64 `json:"mem_used_pct"`
+	NetRxBps      uint64  `json:"net_rx_bps"`
+	NetTxBps      uint64  `json:"net_tx_bps"`
+	DiskUsedPct   float64 `json:"disk_used_pct"`
+	Load1         float64 `json:"load1"`
+	XrayUpRatio   float64 `json:"xray_up_ratio"`
+	ActiveUsers   int     `json:"active_users"`
+}
+
+// AlertRule defines a threshold-based alert condition persisted in alert_rules.
+type AlertRule struct {
+	ID          int64      `json:"id"`
+	Name        string     `json:"name"`
+	Metric      string     `json:"metric"`
+	Operator    string     `json:"operator"`
+	Threshold   float64    `json:"threshold"`
+	DurationSec int        `json:"duration_sec"`
+	Severity    string     `json:"severity"`
+	Enabled     bool       `json:"enabled"`
+	MutedUntil  *time.Time `json:"muted_until,omitempty"`
+}
+
+// IsMuted reports whether notifications for this rule are muted at now.
+func (r AlertRule) IsMuted(now time.Time) bool {
+	if r.MutedUntil == nil {
+		return false
+	}
+	return now.Before(*r.MutedUntil)
+}
+
+// Validate checks AlertRule fields fail-closed.
+func (r AlertRule) Validate() error {
+	if strings.TrimSpace(r.Name) == "" {
+		return errors.New("alert rule name must not be empty")
+	}
+	if !IsValidMetric(r.Metric) {
+		return fmt.Errorf("unsupported alert metric %q", r.Metric)
+	}
+	if !IsValidOperator(r.Operator) {
+		return fmt.Errorf("unsupported alert operator %q", r.Operator)
+	}
+	if math.IsNaN(r.Threshold) || math.IsInf(r.Threshold, 0) {
+		return errors.New("alert rule threshold must be finite")
+	}
+	if r.DurationSec < 0 {
+		return errors.New("alert rule duration_sec must be non-negative")
+	}
+	if !IsValidSeverity(r.Severity) {
+		return fmt.Errorf("unsupported alert severity %q", r.Severity)
+	}
+	return nil
+}
+
+// AlertEvent represents a firing or resolved alert occurrence persisted in alert_events.
+type AlertEvent struct {
+	ID         int64      `json:"id"`
+	RuleID     int64      `json:"rule_id"`
+	RuleName   string     `json:"rule_name"`
+	NodeID     *int64     `json:"node_id,omitempty"`
+	NodeName   string     `json:"node_name"`
+	State      string     `json:"state"`
+	Severity   string     `json:"severity"`
+	Value      float64    `json:"value"`
+	Message    string     `json:"message"`
+	FiredAt    time.Time  `json:"fired_at"`
+	ResolvedAt *time.Time `json:"resolved_at,omitempty"`
+}
+
+// SnapshotFetcher lists managed nodes and retrieves point-in-time node snapshots.
+type SnapshotFetcher interface {
+	ListNodes(ctx context.Context) ([]NodeTarget, error)
+	FetchSnapshot(ctx context.Context, node NodeTarget) (NodeSnapshot, error)
+}
+
+// SampleStore persists and queries time-series metric samples.
+type SampleStore interface {
+	InsertSample(ctx context.Context, sample Sample) error
+	ListSamples(ctx context.Context, nodeID int64, fromTS, toTS int64) ([]Sample, error)
+	DeleteSamplesBefore(ctx context.Context, cutoffTS int64) (int64, error)
+}
+
+// AlertStore persists alert rules and alert event lifecycles.
+type AlertStore interface {
+	ListAlertRules(ctx context.Context) ([]AlertRule, error)
+	ListActiveAlertEvents(ctx context.Context) ([]AlertEvent, error)
+	CreateAlertEvent(ctx context.Context, event AlertEvent) (int64, error)
+	ResolveAlertEvent(ctx context.Context, eventID int64, resolvedAt time.Time, value float64, message string) error
+}
+
+// TrafficHandler consumes incremental per-user traffic counters from node snapshots.
+type TrafficHandler interface {
+	ApplyTrafficDeltas(ctx context.Context, nodeID int64, ts int64, deltas []TrafficDelta) error
+}
+
+// Notifier delivers alert state transitions (firing / resolved) to external channels.
+type Notifier interface {
+	SendAlert(ctx context.Context, event AlertEvent) error
+}
+
+// IsValidMetric reports whether metric is one of the supported alert metrics.
+func IsValidMetric(metric string) bool {
+	switch metric {
+	case MetricCPUPct,
+		MetricMemUsedPct,
+		MetricNetRxBps,
+		MetricNetTxBps,
+		MetricDiskUsedPct,
+		MetricLoad1,
+		MetricNodeDown,
+		MetricXrayDown,
+		MetricTransitDown,
+		MetricIPUnhealthy:
+		return true
+	default:
+		return false
+	}
+}
+
+// IsValidOperator reports whether op is one of the supported comparison operators.
+func IsValidOperator(op string) bool {
+	switch op {
+	case OpGT, OpGTE, OpLT, OpLTE, OpEQ:
+		return true
+	default:
+		return false
+	}
+}
+
+// IsValidSeverity reports whether severity is a supported alert severity level.
+func IsValidSeverity(severity string) bool {
+	switch severity {
+	case SeverityInfo, SeverityWarning, SeverityCritical:
+		return true
+	default:
+		return false
+	}
+}
+
+func memUsedPct(used, total uint64) float64 {
+	if total == 0 {
+		return 0
+	}
+	pct := (float64(used) / float64(total)) * 100.0
+	if math.IsNaN(pct) || math.IsInf(pct, 0) || pct < 0 {
+		return 0
+	}
+	if pct > 100 {
+		return 100
+	}
+	return pct
+}
+
+func finiteOrZero(v float64) float64 {
+	if math.IsNaN(v) || math.IsInf(v, 0) {
+		return 0
+	}
+	return v
+}
