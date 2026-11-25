@@ -363,13 +363,22 @@ func TestProberValidationAndURLGuard(t *testing.T) {
 		}
 	}
 
-	// Disallowed probe URLs (SSRF/private/loopback/non-HTTP).
+	// Disallowed probe URLs (SSRF/private/loopback/non-canonical IPv4/reserved/non-HTTP).
 	badURLs := []string{
 		"ftp://example.com/ip",
 		"file:///etc/passwd",
 		"http://user:pass@example.com/ip",
 		"http://127.0.0.1/ip",
+		"http://127.1/ip",
+		"http://0177.0.0.1/ip",
+		"http://0x7f.0.0.1/ip",
+		"http://0x7f.0x0.0x0.0x1/ip",
 		"http://[::1]/ip",
+		"http://[::127.0.0.1]/ip",
+		"http://[fec0::1]/ip",
+		"http://192.0.0.1/ip",
+		"http://192.88.99.1/ip",
+		"http://198.18.0.1/ip",
 		"http://10.250.0.1/ip",
 		"http://172.28.240.2/ip",
 		"http://[fd00:db8::1]/ip",
@@ -381,6 +390,10 @@ func TestProberValidationAndURLGuard(t *testing.T) {
 		"http://host.local/ip",
 		"http://metadata.internal/ip",
 		"http://intranet/ip",
+		"http://-bad.example.com/ip",
+		"http://bad-.example.com/ip",
+		"http://a..example.com/ip",
+		"http://example.0x1/ip",
 	}
 	for _, u := range badURLs {
 		if _, err := ValidateProbeURL(u, false); !errors.Is(err, ErrInvalidProbeURL) {

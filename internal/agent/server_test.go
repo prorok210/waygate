@@ -156,6 +156,18 @@ func TestServerMTLSAllEndpointsAndSecurity(t *testing.T) {
 		t.Fatalf("expected ErrInvalidListenAddr for public IP, got %v", err)
 	}
 
+	// Reject TLSConfig missing client identity verification hook (CN/SAN pinning).
+	unpinnedTLS := bundle.serverTLS.Clone()
+	unpinnedTLS.VerifyConnection = nil
+	unpinnedTLS.VerifyPeerCertificate = nil
+	if _, err := NewServer(ServerConfig{
+		ListenAddr:  "127.0.0.1:9223",
+		TLSConfig:   unpinnedTLS,
+		XrayManager: xrayMgr,
+	}); !errors.Is(err, ErrInvalidServerConfig) {
+		t.Fatalf("expected ErrInvalidServerConfig when VerifyConnection and VerifyPeerCertificate are nil, got %v", err)
+	}
+
 	// Prepare fixture /proc metrics + mock gRPC + isolated SOCKS5 prober.
 	procDir := t.TempDir()
 	writeProcFixtures(

@@ -30,12 +30,17 @@ var (
 )
 
 var (
-	cgnatPrefix     = netip.MustParsePrefix("100.64.0.0/10")
-	zeroNetPrefix   = netip.MustParsePrefix("0.0.0.0/8")
-	reservedV4      = netip.MustParsePrefix("240.0.0.0/4")
-	nat64WellKnown  = netip.MustParsePrefix("64:ff9b::/96")
-	nat64LocalUse   = netip.MustParsePrefix("64:ff9b:1::/48")
-	discardV6Prefix = netip.MustParsePrefix("100::/64")
+	cgnatPrefix      = netip.MustParsePrefix("100.64.0.0/10")
+	zeroNetPrefix    = netip.MustParsePrefix("0.0.0.0/8")
+	ietfProtoV4      = netip.MustParsePrefix("192.0.0.0/24")
+	sixToFourRelayV4 = netip.MustParsePrefix("192.88.99.0/24")
+	benchmarkV4      = netip.MustParsePrefix("198.18.0.0/15")
+	reservedV4       = netip.MustParsePrefix("240.0.0.0/4")
+	ipv4CompatV6     = netip.MustParsePrefix("::/96")
+	siteLocalV6      = netip.MustParsePrefix("fec0::/10")
+	nat64WellKnown   = netip.MustParsePrefix("64:ff9b::/96")
+	nat64LocalUse    = netip.MustParsePrefix("64:ff9b:1::/48")
+	discardV6Prefix  = netip.MustParsePrefix("100::/64")
 )
 
 // ValidateListenAddr enforces fail-closed listener binding: only literal loopback
@@ -145,19 +150,69 @@ func ValidateProbeURL(rawURL string, allowPrivate bool) (*url.URL, error) {
 	}
 
 	lowerHost := strings.TrimSuffix(strings.ToLower(host), ".")
-	if lowerHost == "" ||
-		lowerHost == "localhost" ||
+	if err := validatePublicFQDN(lowerHost); err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrInvalidProbeURL, err)
+	}
+	return u, nil
+}
+
+func validatePublicFQDN(lowerHost string) error {
+	if lowerHost == "" || len(lowerHost) > 253 {
+		return errors.New("invalid probe hostname length")
+	}
+	if lowerHost == "localhost" ||
 		lowerHost == "ip6-localhost" ||
 		lowerHost == "ip6-loopback" ||
 		strings.HasSuffix(lowerHost, ".localhost") ||
 		strings.HasSuffix(lowerHost, ".local") ||
 		strings.HasSuffix(lowerHost, ".localdomain") ||
 		strings.HasSuffix(lowerHost, ".internal") ||
-		strings.HasSuffix(lowerHost, ".arpa") ||
-		!strings.Contains(lowerHost, ".") {
-		return nil, fmt.Errorf("%w: local or single-label hostnames are forbidden", ErrInvalidProbeURL)
+		strings.HasSuffix(lowerHost, ".arpa") {
+		return errors.New("local or reserved hostnames are forbidden")
 	}
-	return u, nil
+
+	labels := strings.Split(lowerHost, ".")
+	if len(labels) < 2 {
+		return errors.New("single-label hostnames are forbidden")
+	}
+
+	allNumeric := true
+	for _, lbl := range labels {
+		if len(lbl) == 0 || len(lbl) > 63 {
+			return errors.New("invalid RFC 1123 hostname label length")
+		}
+		if lbl[0] == '-' || lbl[len(lbl)-1] == '-' {
+			return errors.New("hostname label must not start or end with '-'")
+		}
+		for i := 0; i < len(lbl); i++ {
+			c := lbl[i]
+			if !((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-') {
+				return errors.New("hostname label contains invalid characters")
+			}
+		}
+		if _, err := strconv.ParseUint(lbl, 0, 64); err != nil {
+			allNumeric = false
+		}
+	}
+	if allNumeric {
+		return errors.New("numeric IP-like hostnames are forbidden")
+	}
+
+	tld := labels[len(labels)-1]
+	if _, err := strconv.ParseUint(tld, 0, 64); err == nil {
+		return errors.New("numeric TLD labels are forbidden")
+	}
+	hasLetter := false
+	for i := 0; i < len(tld); i++ {
+		if tld[i] >= 'a' && tld[i] <= 'z' {
+			hasLetter = true
+			break
+		}
+	}
+	if !hasLetter {
+		return errors.New("final TLD label must contain an ASCII letter")
+	}
+	return nil
 }
 
 func isAllowedPublicProbeIP(ip netip.Addr) bool {
@@ -175,7 +230,12 @@ func isAllowedPublicProbeIP(ip netip.Addr) bool {
 	}
 	if cgnatPrefix.Contains(ip) ||
 		zeroNetPrefix.Contains(ip) ||
+		ietfProtoV4.Contains(ip) ||
+		sixToFourRelayV4.Contains(ip) ||
+		benchmarkV4.Contains(ip) ||
 		reservedV4.Contains(ip) ||
+		ipv4CompatV6.Contains(ip) ||
+		siteLocalV6.Contains(ip) ||
 		nat64WellKnown.Contains(ip) ||
 		nat64LocalUse.Contains(ip) ||
 		discardV6Prefix.Contains(ip) {

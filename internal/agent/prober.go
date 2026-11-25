@@ -256,6 +256,10 @@ func (p *Prober) Probe(ctx context.Context, req proto.ProbeUpstreamRequest) (pro
 		}, nil
 	}
 
+	var reqTLSConfig *tls.Config
+	if p.httpTLSConfig != nil {
+		reqTLSConfig = p.httpTLSConfig.Clone()
+	}
 	transport := &http.Transport{
 		Proxy: nil,
 		DialContext: func(dctx context.Context, network, addr string) (net.Conn, error) {
@@ -264,7 +268,7 @@ func (p *Prober) Probe(ctx context.Context, req proto.ProbeUpstreamRequest) (pro
 			}
 			return dialSOCKS5(dctx, socksAddr, addr)
 		},
-		TLSClientConfig:       p.httpTLSConfig,
+		TLSClientConfig:       reqTLSConfig,
 		DisableKeepAlives:     true,
 		TLSHandshakeTimeout:   timeout,
 		ResponseHeaderTimeout: timeout,

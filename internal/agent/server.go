@@ -423,6 +423,9 @@ func validateServerTLSConfig(cfg *tls.Config) error {
 	if cfg.ClientCAs == nil {
 		return errors.New("TLS ClientCAs pool is required")
 	}
+	if cfg.VerifyConnection == nil && cfg.VerifyPeerCertificate == nil {
+		return errors.New("TLS client identity verification hook (VerifyConnection or VerifyPeerCertificate) is required")
+	}
 	if len(cfg.Certificates) == 0 && cfg.GetCertificate == nil {
 		return errors.New("TLS server certificate is required")
 	}
