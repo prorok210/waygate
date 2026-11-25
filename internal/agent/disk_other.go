@@ -1,0 +1,9 @@
+//go:build !unix
+
+package agent
+
+import "errors"
+
+func statDiskDefault(string) (uint64, uint64, error) {
+	return 0, 0, errors.New("disk statistics unsupported on this platform")
+}

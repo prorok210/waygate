@@ -1,0 +1,367 @@
+package agent
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/prorok210/waygate/internal/proto"
+)
+
+type mockXrayRunner struct {
+	mu           sync.Mutex
+	testErr      error
+	restartErrs  []error
+	runningSeq   []bool
+	running      bool
+	version      string
+	testCalls    int
+	restartCalls int
+	lastTestPath string
+}
+
+func (m *mockXrayRunner) TestConfig(_ context.Context, configPath string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.testCalls++
+	m.lastTestPath = configPath
+	return m.testErr
+}
+
+func (m *mockXrayRunner) Restart(_ context.Context) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.restartCalls++
+	if len(m.restartErrs) > 0 {
+		err := m.restartErrs[0]
+		m.restartErrs = m.restartErrs[1:]
+		return err
+	}
+	return nil
+}
+
+func (m *mockXrayRunner) IsRunning(_ context.Context) (bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if len(m.runningSeq) > 0 {
+		v := m.runningSeq[0]
+		m.runningSeq = m.runningSeq[1:]
+		return v, nil
+	}
+	return m.running, nil
+}
+
+func (m *mockXrayRunner) Version(_ context.Context) (string, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.version, nil
+}
+
+func sampleConfigV1() []byte {
+	return []byte(`{"inbounds":[{"tag":"direct-v4","protocol":"vless","settings":{"clients":[{"id":"00000000-0000-4000-8000-000000000001","email":"alice@example.com"}]}},{"tag":"transit-v4","protocol":"vless","settings":{"clients":[{"id":"00000000-0000-4000-8000-000000000099","email":"egress-0"}]}}],"outbounds":[{"tag":"egress-0","protocol":"freedom"}]}`)
+}
+
+func sampleConfigV2() []byte {
+	return []byte(`{"inbounds":[{"tag":"direct-v4","protocol":"vless","settings":{"clients":[{"id":"00000000-0000-4000-8000-000000000002","email":"bob@example.com"}]}},{"tag":"direct-v6","protocol":"vless","settings":{"clients":[]}}],"outbounds":[{"tag":"egress-0","protocol":"freedom"}]}`)
+}
+
+func TestXrayManagerApplyValidateAndRollback(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "xray-state")
+	cfgPath := filepath.Join(dir, "config.json")
+	lastGoodPath := filepath.Join(dir, "last-good.json")
+
+	runner := &mockXrayRunner{
+		running: true,
+		version: "25.1.1",
+	}
+
+	var appliedUsers map[string][]proto.XrayUser
+	mgr, err := NewXrayManager(XrayManagerConfig{
+		ConfigPath:          cfgPath,
+		LastGoodPath:        lastGoodPath,
+		Runner:              runner,
+		HealthCheckAttempts: 2,
+		HealthCheckInterval: time.Millisecond,
+		OnConfigApplied: func(inbounds map[string][]proto.XrayUser) {
+			appliedUsers = inbounds
+		},
+	})
+	if err != nil {
+		t.Fatalf("NewXrayManager: %v", err)
+	}
+
+	// Verify state directory was created with mode 0700.
+	dirInfo, err := os.Stat(dir)
+	if err != nil {
+		t.Fatalf("stat dir: %v", err)
+	}
+	if perm := dirInfo.Mode().Perm(); perm != 0o700 {
+		t.Fatalf("dir mode = %04o, want 0700", perm)
+	}
+
+	ctx := context.Background()
+	cfg1 := sampleConfigV1()
+	hash1 := sha256Hex(cfg1)
+
+	// 1. Successful initial apply.
+	resp, err := mgr.ApplyConfig(ctx, proto.ApplyConfigRequest{
+		ConfigJSON:   json.RawMessage(cfg1),
+		ExpectedHash: hash1,
+	})
+	if err != nil {
+		t.Fatalf("ApplyConfig v1: %v", err)
+	}
+	if !resp.Applied || resp.RolledBack || resp.ConfigHash != hash1 || resp.XrayVersion != "25.1.1" {
+		t.Fatalf("unexpected apply v1 resp: %+v", resp)
+	}
+
+	// Verify 0600 permissions on config.json and last-good.json.
+	for _, p := range []string{cfgPath, lastGoodPath} {
+		fi, err := os.Stat(p)
+		if err != nil {
+			t.Fatalf("stat %s: %v", p, err)
+		}
+		if fi.Mode().Perm() != 0o600 {
+			t.Fatalf("%s mode = %04o, want 0600", p, fi.Mode().Perm())
+		}
+	}
+
+	// Verify OnConfigApplied captured non-transit users only.
+	if len(appliedUsers["direct-v4"]) != 1 || appliedUsers["direct-v4"][0].Email != "alice@example.com" {
+		t.Fatalf("unexpected appliedUsers: %+v", appliedUsers)
+	}
+	if _, hasTransit := appliedUsers["transit-v4"]; hasTransit {
+		t.Fatalf("transit-v4 should not be tracked for live sync")
+	}
+
+	st := mgr.Status(ctx)
+	if st.ConfigHash != hash1 || !st.XrayRunning || len(st.ActiveInbounds) != 2 {
+		t.Fatalf("unexpected status after v1: %+v", st)
+	}
+
+	// 2. Hash mismatch & invalid JSON fail closed before running xray -test.
+	cfg2 := sampleConfigV2()
+	hash2 := sha256Hex(cfg2)
+	prevTestCalls := runner.testCalls
+
+	if _, err := mgr.ApplyConfig(ctx, proto.ApplyConfigRequest{
+		ConfigJSON:   json.RawMessage(cfg2),
+		ExpectedHash: strings.Repeat("0", 64),
+	}); !errors.Is(err, ErrInvalidXrayConfig) {
+		t.Fatalf("expected ErrInvalidXrayConfig on hash mismatch, got %v", err)
+	}
+	if _, err := mgr.ApplyConfig(ctx, proto.ApplyConfigRequest{
+		ConfigJSON:   json.RawMessage(`["not-an-object"]`),
+		ExpectedHash: sha256Hex([]byte(`["not-an-object"]`)),
+	}); !errors.Is(err, ErrInvalidXrayConfig) {
+		t.Fatalf("expected ErrInvalidXrayConfig on JSON array, got %v", err)
+	}
+	if runner.testCalls != prevTestCalls {
+		t.Fatalf("TestConfig must not run on invalid input")
+	}
+
+	// 3. xray -test failure must leave active config untouched and clean temp file.
+	runner.testErr = errors.New("bad outbound syntax")
+	resp, err = mgr.ApplyConfig(ctx, proto.ApplyConfigRequest{
+		ConfigJSON:   json.RawMessage(cfg2),
+		ExpectedHash: hash2,
+	})
+	if err != nil {
+		t.Fatalf("ApplyConfig test-fail unexpected err: %v", err)
+	}
+	if resp.Applied || resp.RolledBack || resp.ConfigHash != hash1 {
+		t.Fatalf("unexpected resp on test failure: %+v", resp)
+	}
+	if _, statErr := os.Stat(runner.lastTestPath); !errors.Is(statErr, os.ErrNotExist) {
+		t.Fatalf("temp config file was not cleaned up: %s", runner.lastTestPath)
+	}
+	onDisk, err := os.ReadFile(cfgPath)
+	if err != nil || string(onDisk) != string(cfg1) {
+		t.Fatalf("active config changed despite TestConfig failure")
+	}
+	runner.testErr = nil
+
+	// 4. Post-swap Restart failure must auto-rollback to last-good.json and restart cleanly.
+	runner.restartErrs = []error{errors.New("systemd unit failed"), nil}
+	resp, err = mgr.ApplyConfig(ctx, proto.ApplyConfigRequest{
+		ConfigJSON:   json.RawMessage(cfg2),
+		ExpectedHash: hash2,
+	})
+	if err != nil {
+		t.Fatalf("ApplyConfig restart-fail unexpected err: %v", err)
+	}
+	if resp.Applied || !resp.RolledBack || resp.ConfigHash != hash1 {
+		t.Fatalf("expected RolledBack=true with hash1, got %+v", resp)
+	}
+	onDisk, err = os.ReadFile(cfgPath)
+	if err != nil || string(onDisk) != string(cfg1) {
+		t.Fatalf("active config was not restored to last-good.json after restart failure")
+	}
+	if len(appliedUsers["direct-v4"]) != 1 || appliedUsers["direct-v4"][0].Email != "alice@example.com" {
+		t.Fatalf("OnConfigApplied did not restore v1 users on rollback: %+v", appliedUsers)
+	}
+
+	// 5. Post-swap IsRunning failure must auto-rollback to last-good.json.
+	// HealthCheckAttempts=2: first 2 checks return false (apply fails), 3rd returns true (rollback healthy).
+	runner.runningSeq = []bool{false, false, true}
+	resp, err = mgr.ApplyConfig(ctx, proto.ApplyConfigRequest{
+		ConfigJSON:   json.RawMessage(cfg2),
+		ExpectedHash: hash2,
+	})
+	if err != nil {
+		t.Fatalf("ApplyConfig health-fail unexpected err: %v", err)
+	}
+	if resp.Applied || !resp.RolledBack || resp.ConfigHash != hash1 {
+		t.Fatalf("expected RolledBack=true after health failure, got %+v", resp)
+	}
+	onDisk, err = os.ReadFile(cfgPath)
+	if err != nil || string(onDisk) != string(cfg1) {
+		t.Fatalf("active config was not restored after health failure")
+	}
+
+	// 6. Successful v2 apply updates both config.json and last-good.json.
+	runner.runningSeq = nil
+	runner.running = true
+	resp, err = mgr.ApplyConfig(ctx, proto.ApplyConfigRequest{
+		ConfigJSON:   json.RawMessage(cfg2),
+		ExpectedHash: hash2,
+	})
+	if err != nil {
+		t.Fatalf("ApplyConfig v2: %v", err)
+	}
+	if !resp.Applied || resp.RolledBack || resp.ConfigHash != hash2 {
+		t.Fatalf("unexpected v2 apply resp: %+v", resp)
+	}
+	lastGoodOnDisk, err := os.ReadFile(lastGoodPath)
+	if err != nil || string(lastGoodOnDisk) != string(cfg2) {
+		t.Fatalf("last-good.json was not updated on successful apply")
+	}
+
+	// 7. Rollback failure when last-good.json is missing returns Applied=false, RolledBack=false.
+	freshDir := filepath.Join(t.TempDir(), "fresh-state")
+	freshRunner := &mockXrayRunner{
+		running:     false,
+		restartErrs: []error{errors.New("initial start failed")},
+		version:     "25.1.1",
+	}
+	freshMgr, err := NewXrayManager(XrayManagerConfig{
+		ConfigPath:          filepath.Join(freshDir, "config.json"),
+		Runner:              freshRunner,
+		HealthCheckAttempts: 1,
+		HealthCheckInterval: time.Millisecond,
+	})
+	if err != nil {
+		t.Fatalf("NewXrayManager fresh: %v", err)
+	}
+	noRbResp, err := freshMgr.ApplyConfig(ctx, proto.ApplyConfigRequest{
+		ConfigJSON:   json.RawMessage(cfg1),
+		ExpectedHash: hash1,
+	})
+	if err != nil {
+		t.Fatalf("ApplyConfig fresh unexpected err: %v", err)
+	}
+	if noRbResp.Applied || noRbResp.RolledBack || !strings.Contains(noRbResp.Error, "rollback failed") {
+		t.Fatalf("expected Applied=false RolledBack=false on missing last-good, got %+v", noRbResp)
+	}
+}
+
+func TestXrayManagerSymlinkRejection(t *testing.T) {
+	base := t.TempDir()
+	realTarget := filepath.Join(base, "real.json")
+	if err := os.WriteFile(realTarget, sampleConfigV1(), 0o600); err != nil {
+		t.Fatalf("write real target: %v", err)
+	}
+
+	runner := &mockXrayRunner{running: true, version: "25.1.1"}
+
+	// Symlink at configPath rejected at init.
+	symConfig := filepath.Join(base, "config-link.json")
+	if err := os.Symlink(realTarget, symConfig); err != nil {
+		t.Fatalf("symlink config: %v", err)
+	}
+	if _, err := NewXrayManager(XrayManagerConfig{
+		ConfigPath: symConfig,
+		Runner:     runner,
+	}); !errors.Is(err, ErrSymlink) {
+		t.Fatalf("expected ErrSymlink for symlink configPath, got %v", err)
+	}
+
+	// Symlink in parent dir rejected.
+	realDir := filepath.Join(base, "real-dir")
+	if err := os.Mkdir(realDir, 0o700); err != nil {
+		t.Fatalf("mkdir: %v", err)
+	}
+	symDir := filepath.Join(base, "sym-dir")
+	if err := os.Symlink(realDir, symDir); err != nil {
+		t.Fatalf("symlink dir: %v", err)
+	}
+	if _, err := NewXrayManager(XrayManagerConfig{
+		ConfigPath: filepath.Join(symDir, "config.json"),
+		Runner:     runner,
+	}); !errors.Is(err, ErrSymlink) {
+		t.Fatalf("expected ErrSymlink for symlink parent dir, got %v", err)
+	}
+
+	// Symlink planted after init before ApplyConfig is rejected.
+	safeDir := filepath.Join(base, "safe-dir")
+	cfgPath := filepath.Join(safeDir, "config.json")
+	mgr, err := NewXrayManager(XrayManagerConfig{
+		ConfigPath: cfgPath,
+		Runner:     runner,
+	})
+	if err != nil {
+		t.Fatalf("NewXrayManager safe: %v", err)
+	}
+	if err := os.Symlink(realTarget, cfgPath); err != nil {
+		t.Fatalf("plant symlink: %v", err)
+	}
+	cfg1 := sampleConfigV1()
+	if _, err := mgr.ApplyConfig(context.Background(), proto.ApplyConfigRequest{
+		ConfigJSON:   json.RawMessage(cfg1),
+		ExpectedHash: sha256Hex(cfg1),
+	}); !errors.Is(err, ErrSymlink) {
+		t.Fatalf("expected ErrSymlink on planted symlink, got %v", err)
+	}
+}
+
+func TestXrayManagerRestartAndExecRunnerValidation(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "state")
+	runner := &mockXrayRunner{running: true, version: "25.2.0"}
+	mgr, err := NewXrayManager(XrayManagerConfig{
+		ConfigPath:          filepath.Join(dir, "config.json"),
+		Runner:              runner,
+		HealthCheckAttempts: 1,
+		HealthCheckInterval: time.Millisecond,
+	})
+	if err != nil {
+		t.Fatalf("NewXrayManager: %v", err)
+	}
+
+	okResp := mgr.Restart(context.Background())
+	if !okResp.Restarted || okResp.XrayVersion != "25.2.0" || okResp.Error != "" {
+		t.Fatalf("unexpected restart ok resp: %+v", okResp)
+	}
+
+	runner.restartErrs = []error{errors.New("restart failure")}
+	failResp := mgr.Restart(context.Background())
+	if failResp.Restarted || failResp.Error == "" {
+		t.Fatalf("expected restart failure response, got %+v", failResp)
+	}
+
+	// ExecXrayRunner config validation rejects injection-like service names.
+	if _, err := NewExecXrayRunner(ExecXrayRunnerConfig{ServiceName: "-bad"}); !errors.Is(err, ErrInvalidRunnerConfig) {
+		t.Fatalf("expected ErrInvalidRunnerConfig for dash-prefixed service, got %v", err)
+	}
+	if _, err := NewExecXrayRunner(ExecXrayRunnerConfig{ServiceName: "xray;id"}); !errors.Is(err, ErrInvalidRunnerConfig) {
+		t.Fatalf("expected ErrInvalidRunnerConfig for shell metachar service, got %v", err)
+	}
+	if got := parseXrayVersionOutput("Xray 25.1.1 (Xray, Penetrates Everything.)\nsecond line"); got != "25.1.1" {
+		t.Fatalf("parseXrayVersionOutput = %q, want 25.1.1", got)
+	}
+}
