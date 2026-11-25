@@ -1,0 +1,257 @@
+package auth
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"net/http"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/prorok210/waygate/internal/crypto"
+)
+
+const (
+	// Cookie and header names frozen by the Waygate security contract.
+	SessionCookieName = "waygate_session"
+	CSRFCookieName    = "waygate_csrf"
+	CSRFHeaderName    = "X-Waygate-CSRF"
+
+	// Token sizes and default lifetimes.
+	SessionTokenBytes    = 32
+	CSRFTokenBytes       = 32
+	ChallengeTokenBytes  = 32
+	DefaultSessionTTL    = 24 * time.Hour
+	DefaultChallengeTTL  = 5 * time.Minute
+	maxPendingChallenges = 1024
+	maxChallengeAttempts = 5
+)
+
+var (
+	// ErrUnauthenticated indicates missing, invalid, or expired authentication state.
+	ErrUnauthenticated = errors.New("auth: authentication required")
+	// ErrInvalidChallenge indicates a missing, expired, or already-consumed TOTP login challenge.
+	ErrInvalidChallenge = errors.New("auth: invalid or expired login challenge")
+)
+
+// HashToken computes the hex-encoded SHA-256 hash of a raw bearer/session/challenge token.
+// Only this digest is persisted in SQLite sessions.token_hash or in-memory challenge maps.
+func HashToken(token string) string {
+	sum := sha256.Sum256([]byte(token))
+	return hex.EncodeToString(sum[:])
+}
+
+// IsSecureRequest reports whether the incoming request arrived over HTTPS directly
+// or via a reverse proxy advertising X-Forwarded-Proto: https.
+func IsSecureRequest(r *http.Request) bool {
+	if r == nil {
+		return false
+	}
+	if r.TLS != nil {
+		return true
+	}
+	xfp := r.Header.Get("X-Forwarded-Proto")
+	if xfp == "" {
+		return false
+	}
+	if idx := strings.IndexByte(xfp, ','); idx >= 0 {
+		xfp = xfp[:idx]
+	}
+	return strings.EqualFold(strings.TrimSpace(xfp), "https")
+}
+
+// SetSessionCookies writes the HttpOnly session cookie and readable CSRF cookie.
+func SetSessionCookies(w http.ResponseWriter, r *http.Request, sessionToken, csrfToken string, expiresAt time.Time, now time.Time) {
+	secure := IsSecureRequest(r)
+	maxAge := int(expiresAt.Sub(now).Seconds())
+	if maxAge < 0 {
+		maxAge = 0
+	}
+
+	http.SetCookie(w, &http.Cookie{
+		Name:     SessionCookieName,
+		Value:    sessionToken,
+		Path:     "/",
+		Expires:  expiresAt.UTC(),
+		MaxAge:   maxAge,
+		HttpOnly: true,
+		Secure:   secure,
+		SameSite: http.SameSiteStrictMode,
+	})
+	SetCSRFCookie(w, r, csrfToken, expiresAt, now)
+}
+
+// SetCSRFCookie writes the non-HttpOnly SameSite=Strict CSRF cookie.
+func SetCSRFCookie(w http.ResponseWriter, r *http.Request, csrfToken string, expiresAt time.Time, now time.Time) {
+	secure := IsSecureRequest(r)
+	maxAge := int(expiresAt.Sub(now).Seconds())
+	if maxAge < 0 {
+		maxAge = 0
+	}
+	http.SetCookie(w, &http.Cookie{
+		Name:     CSRFCookieName,
+		Value:    csrfToken,
+		Path:     "/",
+		Expires:  expiresAt.UTC(),
+		MaxAge:   maxAge,
+		HttpOnly: false,
+		Secure:   secure,
+		SameSite: http.SameSiteStrictMode,
+	})
+}
+
+// ClearSessionCookies expires both session and CSRF cookies immediately.
+func ClearSessionCookies(w http.ResponseWriter, r *http.Request) {
+	secure := IsSecureRequest(r)
+	epoch := time.Unix(0, 0).UTC()
+
+	http.SetCookie(w, &http.Cookie{
+		Name:     SessionCookieName,
+		Value:    "",
+		Path:     "/",
+		Expires:  epoch,
+		MaxAge:   -1,
+		HttpOnly: true,
+		Secure:   secure,
+		SameSite: http.SameSiteStrictMode,
+	})
+	http.SetCookie(w, &http.Cookie{
+		Name:     CSRFCookieName,
+		Value:    "",
+		Path:     "/",
+		Expires:  epoch,
+		MaxAge:   -1,
+		HttpOnly: false,
+		Secure:   secure,
+		SameSite: http.SameSiteStrictMode,
+	})
+}
+
+type pendingChallenge struct {
+	adminID   int64
+	expiresAt time.Time
+	createdAt time.Time
+	attempts  int
+	inFlight  bool
+}
+
+// challengeStore manages bounded, short-lived, single-use TOTP login challenges keyed by SHA-256 hash.
+type challengeStore struct {
+	mu         sync.Mutex
+	ttl        time.Duration
+	maxEntries int
+	entries    map[string]*pendingChallenge
+}
+
+func newChallengeStore(ttl time.Duration, maxEntries int) *challengeStore {
+	if ttl <= 0 {
+		ttl = DefaultChallengeTTL
+	}
+	if maxEntries <= 0 {
+		maxEntries = maxPendingChallenges
+	}
+	return &challengeStore{
+		ttl:        ttl,
+		maxEntries: maxEntries,
+		entries:    make(map[string]*pendingChallenge),
+	}
+}
+
+func (c *challengeStore) issue(adminID int64, now time.Time) (string, error) {
+	token, err := crypto.RandomToken(ChallengeTokenBytes)
+	if err != nil {
+		return "", err
+	}
+	hash := HashToken(token)
+
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	c.pruneExpiredLocked(now)
+	if len(c.entries) >= c.maxEntries {
+		c.evictOldestLocked()
+	}
+	c.entries[hash] = &pendingChallenge{
+		adminID:   adminID,
+		expiresAt: now.Add(c.ttl),
+		createdAt: now,
+	}
+	return token, nil
+}
+
+// acquire reserves a valid, unexpired challenge for exclusive verification so
+// concurrent requests with the same challenge token cannot both redeem it.
+func (c *challengeStore) acquire(token string, now time.Time) (tokenHash string, adminID int64, err error) {
+	if strings.TrimSpace(token) == "" {
+		return "", 0, ErrInvalidChallenge
+	}
+	hash := HashToken(token)
+
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	entry, ok := c.entries[hash]
+	if !ok {
+		return "", 0, ErrInvalidChallenge
+	}
+	if !now.Before(entry.expiresAt) {
+		delete(c.entries, hash)
+		return "", 0, ErrInvalidChallenge
+	}
+	if entry.inFlight {
+		return "", 0, ErrInvalidChallenge
+	}
+	entry.inFlight = true
+	return hash, entry.adminID, nil
+}
+
+// consume permanently removes a redeemed challenge (enforcing single-use).
+func (c *challengeStore) consume(tokenHash string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	delete(c.entries, tokenHash)
+}
+
+// releaseAfterFailure releases an in-flight lock after a bad TOTP code and
+// permanently invalidates the challenge once maxChallengeAttempts is reached.
+func (c *challengeStore) releaseAfterFailure(tokenHash string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	entry, ok := c.entries[tokenHash]
+	if !ok {
+		return
+	}
+	entry.inFlight = false
+	entry.attempts++
+	if entry.attempts >= maxChallengeAttempts {
+		delete(c.entries, tokenHash)
+	}
+}
+
+func (c *challengeStore) pruneExpiredLocked(now time.Time) {
+	for k, e := range c.entries {
+		if !e.inFlight && !now.Before(e.expiresAt) {
+			delete(c.entries, k)
+		}
+	}
+}
+
+func (c *challengeStore) evictOldestLocked() {
+	var oldestKey string
+	var oldestTime time.Time
+	first := true
+	for k, e := range c.entries {
+		if e.inFlight {
+			continue
+		}
+		if first || e.createdAt.Before(oldestTime) {
+			oldestKey = k
+			oldestTime = e.createdAt
+			first = false
+		}
+	}
+	if !first {
+		delete(c.entries, oldestKey)
+	}
+}

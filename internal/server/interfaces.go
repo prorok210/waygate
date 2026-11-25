@@ -1,0 +1,107 @@
+package server
+
+import (
+	"context"
+	"io/fs"
+	"strings"
+	"time"
+
+	"github.com/prorok210/waygate/internal/auth"
+	"github.com/prorok210/waygate/internal/store"
+	"github.com/prorok210/waygate/internal/sub"
+	"github.com/prorok210/waygate/internal/upstream"
+)
+
+// NodeController abstracts runtime agent sync, restart, and cluster reconciliation
+// wired in Layer 2 (waygated). When nil, agent-dependent node actions fail closed with 503.
+type NodeController interface {
+	SyncNode(ctx context.Context, nodeID int64) (configHash string, err error)
+	RestartNode(ctx context.Context, nodeID int64) (xrayVersion string, err error)
+	ReconcileCluster(ctx context.Context) error
+}
+
+// UpstreamService abstracts upstream lifecycle operations (create, delete, probe, apply, rollback).
+// When nil, DB CRUD (create/delete/list) works out of the box while agent-dependent
+// actions (probe, apply, rollback) fail closed with 503.
+type UpstreamService interface {
+	CreateUpstream(ctx context.Context, actor string, slot int, name, rawInput string) (*store.Upstream, error)
+	DeleteUpstream(ctx context.Context, actor string, slot int, upstreamID int64) error
+	ProbeUpstream(ctx context.Context, slot int, upstreamID int64, probeURL string) (upstream.ProbeResult, error)
+	ApplyUpstream(ctx context.Context, actor string, slot int, upstreamID int64, opts upstream.ApplyOptions) (*store.EgressSlot, error)
+	SetSlotMode(ctx context.Context, actor string, slot int, mode string) (*store.EgressSlot, error)
+	RollbackSlot(ctx context.Context, actor string, slot int) (*store.EgressSlot, error)
+}
+
+// PlanRotationRequest carries parameters for POST /api/v1/ip/rotations/plan.
+type PlanRotationRequest struct {
+	NodeID     int64  `json:"node_id"`
+	ProviderID *int64 `json:"provider_id,omitempty"`
+	NewIPv4    string `json:"new_ipv4,omitempty"`
+	NewIPv6    string `json:"new_ipv6,omitempty"`
+	Domain     string `json:"domain,omitempty"`
+}
+
+// IPService abstracts on-demand IP health probes and resumable IP rotation state transitions.
+// When nil, read/provider endpoints work out of the box while live probe/rotation mutations fail closed with 503.
+type IPService interface {
+	RunChecks(ctx context.Context, nodeID int64) ([]store.IPCheck, error)
+	PlanRotation(ctx context.Context, actor string, req PlanRotationRequest) (*store.IPRotation, error)
+	GateRotation(ctx context.Context, actor string, rotationID int64) (*store.IPRotation, error)
+	CutoverRotation(ctx context.Context, actor string, rotationID int64) (*store.IPRotation, error)
+	VerifyRotation(ctx context.Context, actor string, rotationID int64) (*store.IPRotation, error)
+	RollbackRotation(ctx context.Context, actor string, rotationID int64) (*store.IPRotation, error)
+}
+
+// SubPreviewer builds canonical subscription URLs and SVG QR codes for user previews.
+type SubPreviewer interface {
+	BuildSubURL(subToken string) string
+	RenderQRSVG(subURL string) (string, error)
+}
+
+// DefaultSubPreviewer builds subscription URLs from baseURL/prefix and renders
+// ISO/IEC 18004 QR SVGs via internal/sub.RenderQRSVG.
+type DefaultSubPreviewer struct {
+	BaseURL string
+	Prefix  string
+}
+
+// BuildSubURL constructs the canonical subscription link for subToken.
+func (p DefaultSubPreviewer) BuildSubURL(subToken string) string {
+	prefix := strings.Trim(strings.TrimSpace(p.Prefix), "/")
+	if prefix == "" {
+		prefix = "sub"
+	}
+	base := strings.TrimRight(strings.TrimSpace(p.BaseURL), "/")
+	if base == "" {
+		return "/" + prefix + "/" + subToken
+	}
+	return base + "/" + prefix + "/" + subToken
+}
+
+// RenderQRSVG renders an inline SVG QR code for subURL.
+func (p DefaultSubPreviewer) RenderQRSVG(subURL string) (string, error) {
+	return sub.RenderQRSVG(subURL)
+}
+
+// Config configures the Admin/UI HTTP Server.
+type Config struct {
+	Store            *store.Store
+	Auth             *auth.Manager
+	Cipher           auth.Cipher
+	RateLimiter      *auth.RateLimiter
+	TrustProxyClient bool
+
+	Nodes        NodeController
+	Upstreams    UpstreamService
+	IP           IPService
+	SubPreviewer SubPreviewer
+
+	SubBaseURL string
+	SubPrefix  string
+
+	// WebFS overrides web.DistFS() (primarily for tests or custom asset wiring).
+	WebFS       fs.FS
+	WebEmbedded *bool
+
+	Now func() time.Time
+}
