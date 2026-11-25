@@ -235,12 +235,47 @@ func validateEndpointTemplate(tmpl, field string) error {
 	if !strings.HasPrefix(tmpl, "/") {
 		return fmt.Errorf("%w: %s must start with '/'", ErrInvalidConfig, field)
 	}
-	if strings.Contains(tmpl, "..") || strings.Contains(tmpl, "://") || strings.ContainsAny(tmpl, "?# \t\r\n") {
+	if strings.Contains(tmpl, "..") ||
+		strings.Contains(tmpl, "//") ||
+		strings.Contains(tmpl, "%") ||
+		strings.Contains(tmpl, "\\") {
 		return fmt.Errorf("%w: %s contains disallowed path sequence", ErrInvalidConfig, field)
 	}
-	for i := 0; i < len(tmpl); i++ {
-		if tmpl[i] < 0x20 || tmpl[i] == 0x7f {
-			return fmt.Errorf("%w: %s contains control character", ErrInvalidConfig, field)
+
+	const (
+		phServerID = "{server_id}"
+		phIPID     = "{ip_id}"
+	)
+	for i := 0; i < len(tmpl); {
+		switch tmpl[i] {
+		case '{':
+			if strings.HasPrefix(tmpl[i:], phServerID) {
+				i += len(phServerID)
+				continue
+			}
+			if strings.HasPrefix(tmpl[i:], phIPID) {
+				i += len(phIPID)
+				continue
+			}
+			return fmt.Errorf("%w: %s contains unsupported placeholder", ErrInvalidConfig, field)
+		case '}':
+			return fmt.Errorf("%w: %s contains unmatched '}'", ErrInvalidConfig, field)
+		default:
+			c := tmpl[i]
+			allowed := (c >= 'a' && c <= 'z') ||
+				(c >= 'A' && c <= 'Z') ||
+				(c >= '0' && c <= '9') ||
+				c == '/' || c == '.' || c == '_' || c == '-'
+			if !allowed {
+				return fmt.Errorf("%w: %s contains disallowed character %q", ErrInvalidConfig, field, c)
+			}
+			i++
+		}
+	}
+
+	for _, seg := range strings.Split(tmpl[1:], "/") {
+		if seg == "." || seg == ".." {
+			return fmt.Errorf("%w: %s contains dot path segment", ErrInvalidConfig, field)
 		}
 	}
 	return nil

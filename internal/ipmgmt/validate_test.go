@@ -151,23 +151,66 @@ func TestValidateFQDN(t *testing.T) {
 func TestValidateBaseURL(t *testing.T) {
 	t.Parallel()
 
-	if got, err := ValidateBaseURL("https://api.example.com/v1/", false); err != nil || got != "https://api.example.com/v1" {
-		t.Fatalf("ValidateBaseURL https = (%q, %v)", got, err)
+	// Valid public FQDN and RFC 5737 / RFC 3849 HTTPS base URLs.
+	validPublic := []struct {
+		raw  string
+		want string
+	}{
+		{"https://api.example.com/v1/", "https://api.example.com/v1"},
+		{"https://198.51.100.10:8443/api/v1", "https://198.51.100.10:8443/api/v1"},
+		{"https://[2001:db8::10]/v1/", "https://[2001:db8::10]/v1"},
 	}
-	if _, err := ValidateBaseURL("http://api.example.com/v1", true); err == nil {
-		t.Fatal("expected remote http base_url to be rejected even when allowLoopbackHTTP=true")
+	for _, tc := range validPublic {
+		got, err := ValidateBaseURL(tc.raw, false)
+		if err != nil || got != tc.want {
+			t.Fatalf("ValidateBaseURL(%q, false) = (%q, %v), want (%q, nil)", tc.raw, got, err, tc.want)
+		}
 	}
-	if _, err := ValidateBaseURL("http://127.0.0.1:8080", false); err == nil {
-		t.Fatal("expected loopback http base_url to be rejected when allowLoopbackHTTP=false")
+
+	// Loopback http/https permitted only when allowLoopbackHTTP is true (e.g. httptest via WithBaseURL).
+	for _, raw := range []string{
+		"http://127.0.0.1:8080/",
+		"https://127.0.0.1:8443/",
+		"http://[::1]:8080",
+	} {
+		if _, err := ValidateBaseURL(raw, false); err == nil {
+			t.Errorf("ValidateBaseURL(%q, false) succeeded, expected SSRF rejection", raw)
+		}
+		if _, err := ValidateBaseURL(raw, true); err != nil {
+			t.Errorf("ValidateBaseURL(%q, true) unexpected error: %v", raw, err)
+		}
 	}
-	if got, err := ValidateBaseURL("http://127.0.0.1:8080/", true); err != nil || got != "http://127.0.0.1:8080" {
-		t.Fatalf("expected loopback http base_url accepted when allowLoopbackHTTP=true, got (%q, %v)", got, err)
+
+	// SSRF, non-HTTPS, path traversal, and malformed base URLs must always be rejected.
+	rejected := []struct {
+		raw               string
+		allowLoopbackHTTP bool
+	}{
+		{"http://api.example.com/v1", true},
+		{"ftp://api.example.com/v1", true},
+		{"https://127.0.0.1/v1", false},
+		{"https://[::1]/v1", false},
+		{"https://localhost/v1", false},
+		{"https://10.250.0.1/v1", false},
+		{"https://10.250.0.1/v1", true},
+		{"https://172.28.240.1/v1", false},
+		{"https://169.254.169.254/latest/meta-data", false},
+		{"https://169.254.169.254/latest/meta-data", true},
+		{"https://fd00:db8::1/v1", false},
+		{"https://[fd00:db8::1]/v1", false},
+		{"https://admin.internal/v1", false},
+		{"https://box.local/v1", false},
+		{"https://user:pass@api.example.com/v1", false},
+		{"https://api.example.com/v1?x=1", false},
+		{"https://api.example.com/v1#frag", false},
+		{"https://api.example.com/v1/../admin", false},
+		{"http://127.0.0.1:8080/v1/../admin", true},
+		{"https://api.example.com/%2e%2e/admin", false},
 	}
-	if _, err := ValidateBaseURL("https://user:pass@api.example.com/v1", false); err == nil {
-		t.Fatal("expected userinfo in base_url to be rejected")
-	}
-	if _, err := ValidateBaseURL("https://api.example.com/v1?x=1", false); err == nil {
-		t.Fatal("expected query in base_url to be rejected")
+	for _, tc := range rejected {
+		if _, err := ValidateBaseURL(tc.raw, tc.allowLoopbackHTTP); err == nil {
+			t.Errorf("ValidateBaseURL(%q, %v) succeeded, expected fail-closed rejection", tc.raw, tc.allowLoopbackHTTP)
+		}
 	}
 }
 

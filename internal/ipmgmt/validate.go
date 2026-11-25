@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/netip"
 	"net/url"
+	"strconv"
 	"strings"
 )
 
@@ -168,10 +169,13 @@ func ValidateFQDN(raw string) (string, error) {
 	return name, nil
 }
 
-// ValidateBaseURL validates a provider API base URL.
-// When allowLoopbackHTTP is true, plain http:// is permitted strictly for
-// loopback hosts (127.0.0.1, ::1, localhost) to support local httptest servers.
-// Remote endpoints always require https:// to protect API credentials in transit.
+// ValidateBaseURL validates a provider API base URL fail-closed against SSRF
+// and credential exfiltration.
+// Unless allowLoopbackHTTP is true and the host is a loopback address (to
+// support local httptest servers via WithBaseURL), the URL must use https://
+// and its host must be either a valid public IP (ValidatePublicIP) or a valid
+// public FQDN (ValidateFQDN). Path traversal (".."), userinfo, query, and
+// fragment components are always rejected.
 func ValidateBaseURL(raw string, allowLoopbackHTTP bool) (string, error) {
 	trimmed := strings.TrimSpace(raw)
 	if trimmed == "" {
@@ -187,19 +191,39 @@ func ValidateBaseURL(raw string, allowLoopbackHTTP bool) (string, error) {
 	if u.RawQuery != "" || u.Fragment != "" {
 		return "", fmt.Errorf("%w: base_url must not contain query or fragment", ErrInvalidConfig)
 	}
+	if strings.Contains(u.Path, "..") || strings.Contains(u.EscapedPath(), "..") || strings.Contains(strings.ToLower(u.RawPath), "%2e") {
+		return "", fmt.Errorf("%w: base_url path must not contain traversal segments", ErrInvalidConfig)
+	}
 	host := u.Hostname()
 	if host == "" {
 		return "", fmt.Errorf("%w: base_url missing host", ErrInvalidConfig)
 	}
-	switch strings.ToLower(u.Scheme) {
-	case "https":
-		// Always allowed.
-	case "http":
-		if !allowLoopbackHTTP || !isLoopbackHost(host) {
-			return "", fmt.Errorf("%w: base_url must use https", ErrInvalidConfig)
+	if portStr := u.Port(); portStr != "" {
+		portNum, convErr := strconv.Atoi(portStr)
+		if convErr != nil || ValidatePort(portNum) != nil {
+			return "", fmt.Errorf("%w: invalid base_url port %q", ErrInvalidConfig, portStr)
 		}
-	default:
-		return "", fmt.Errorf("%w: unsupported base_url scheme %q", ErrInvalidConfig, u.Scheme)
+	}
+
+	scheme := strings.ToLower(u.Scheme)
+	if allowLoopbackHTTP && isLoopbackHost(host) {
+		if scheme != "http" && scheme != "https" {
+			return "", fmt.Errorf("%w: unsupported base_url scheme %q", ErrInvalidConfig, u.Scheme)
+		}
+		return strings.TrimRight(u.String(), "/"), nil
+	}
+
+	if scheme != "https" {
+		return "", fmt.Errorf("%w: base_url must use https", ErrInvalidConfig)
+	}
+	if _, err := netip.ParseAddr(host); err == nil {
+		if _, _, err := ValidatePublicIP(host); err != nil {
+			return "", fmt.Errorf("%w: base_url host rejected: %v", ErrInvalidConfig, err)
+		}
+	} else {
+		if _, err := ValidateFQDN(host); err != nil {
+			return "", fmt.Errorf("%w: base_url host rejected: %v", ErrInvalidConfig, err)
+		}
 	}
 	return strings.TrimRight(u.String(), "/"), nil
 }
