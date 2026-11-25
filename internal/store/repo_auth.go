@@ -1,0 +1,324 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"fmt"
+	"time"
+)
+
+// CreateAdmin inserts a new admin record.
+func (s *Store) CreateAdmin(ctx context.Context, a *Admin) error {
+	if a == nil || a.Username == "" || a.PasswordHash == "" {
+		return fmt.Errorf("%w: admin username and password_hash are required", ErrInvalidInput)
+	}
+	now := nowUTC()
+	if a.CreatedAt.IsZero() {
+		a.CreatedAt = now
+	}
+	if a.UpdatedAt.IsZero() {
+		a.UpdatedAt = a.CreatedAt
+	}
+	if a.RecoveryHashesJSON == "" {
+		a.RecoveryHashesJSON = "[]"
+	}
+
+	res, err := s.db.ExecContext(ctx, `
+		INSERT INTO admins(
+			username, password_hash, totp_secret_enc, totp_enabled,
+			recovery_hashes_json, created_at, updated_at
+		) VALUES(?, ?, ?, ?, ?, ?, ?)`,
+		a.Username,
+		a.PasswordHash,
+		a.TOTPSecretEnc,
+		boolToInt(a.TOTPEnabled),
+		a.RecoveryHashesJSON,
+		formatTime(a.CreatedAt),
+		formatTime(a.UpdatedAt),
+	)
+	if err != nil {
+		return mapDBError("store: create admin", err)
+	}
+	id, err := res.LastInsertId()
+	if err != nil {
+		return fmt.Errorf("store: create admin last insert id: %w", err)
+	}
+	a.ID = id
+	return nil
+}
+
+func scanAdmin(scanner interface{ Scan(...any) error }) (*Admin, error) {
+	var (
+		a          Admin
+		totpInt    int
+		createdRaw string
+		updatedRaw string
+	)
+	if err := scanner.Scan(
+		&a.ID, &a.Username, &a.PasswordHash, &a.TOTPSecretEnc, &totpInt,
+		&a.RecoveryHashesJSON, &createdRaw, &updatedRaw,
+	); err != nil {
+		return nil, err
+	}
+	var err error
+	a.TOTPEnabled = intToBool(totpInt)
+	if a.CreatedAt, err = parseTime(createdRaw); err != nil {
+		return nil, err
+	}
+	if a.UpdatedAt, err = parseTime(updatedRaw); err != nil {
+		return nil, err
+	}
+	return &a, nil
+}
+
+// GetAdminByID fetches an admin by primary key.
+func (s *Store) GetAdminByID(ctx context.Context, id int64) (*Admin, error) {
+	row := s.db.QueryRowContext(ctx, `
+		SELECT id, username, password_hash, totp_secret_enc, totp_enabled,
+		       recovery_hashes_json, created_at, updated_at
+		FROM admins WHERE id = ?`, id)
+	a, err := scanAdmin(row)
+	if err != nil {
+		return nil, mapDBError("store: get admin by id", err)
+	}
+	return a, nil
+}
+
+// GetAdminByUsername fetches an admin by unique username.
+func (s *Store) GetAdminByUsername(ctx context.Context, username string) (*Admin, error) {
+	row := s.db.QueryRowContext(ctx, `
+		SELECT id, username, password_hash, totp_secret_enc, totp_enabled,
+		       recovery_hashes_json, created_at, updated_at
+		FROM admins WHERE username = ?`, username)
+	a, err := scanAdmin(row)
+	if err != nil {
+		return nil, mapDBError("store: get admin by username", err)
+	}
+	return a, nil
+}
+
+// ListAdmins returns all admins ordered by ID ascending.
+func (s *Store) ListAdmins(ctx context.Context) ([]Admin, error) {
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT id, username, password_hash, totp_secret_enc, totp_enabled,
+		       recovery_hashes_json, created_at, updated_at
+		FROM admins ORDER BY id ASC`)
+	if err != nil {
+		return nil, mapDBError("store: list admins", err)
+	}
+	defer rows.Close()
+
+	var out []Admin
+	for rows.Next() {
+		a, err := scanAdmin(rows)
+		if err != nil {
+			return nil, fmt.Errorf("store: scan admin: %w", err)
+		}
+		out = append(out, *a)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("store: iterate admins: %w", err)
+	}
+	return out, nil
+}
+
+// UpdateAdminPassword updates an admin's password hash and updated_at timestamp.
+func (s *Store) UpdateAdminPassword(ctx context.Context, id int64, passwordHash string) error {
+	if passwordHash == "" {
+		return fmt.Errorf("%w: password_hash must not be empty", ErrInvalidInput)
+	}
+	res, err := s.db.ExecContext(ctx, `
+		UPDATE admins SET password_hash = ?, updated_at = ? WHERE id = ?`,
+		passwordHash, formatTime(nowUTC()), id)
+	if err != nil {
+		return mapDBError("store: update admin password", err)
+	}
+	return requireAffected(res)
+}
+
+// UpdateAdminTOTP updates an admin's encrypted TOTP secret, enabled flag, and recovery code hashes.
+func (s *Store) UpdateAdminTOTP(ctx context.Context, id int64, secretEnc string, enabled bool, recoveryHashesJSON string) error {
+	if recoveryHashesJSON == "" {
+		recoveryHashesJSON = "[]"
+	}
+	res, err := s.db.ExecContext(ctx, `
+		UPDATE admins
+		SET totp_secret_enc = ?, totp_enabled = ?, recovery_hashes_json = ?, updated_at = ?
+		WHERE id = ?`,
+		secretEnc, boolToInt(enabled), recoveryHashesJSON, formatTime(nowUTC()), id)
+	if err != nil {
+		return mapDBError("store: update admin totp", err)
+	}
+	return requireAffected(res)
+}
+
+// DeleteAdmin deletes an admin by ID (cascading to sessions).
+func (s *Store) DeleteAdmin(ctx context.Context, id int64) error {
+	res, err := s.db.ExecContext(ctx, `DELETE FROM admins WHERE id = ?`, id)
+	if err != nil {
+		return mapDBError("store: delete admin", err)
+	}
+	return requireAffected(res)
+}
+
+// CreateSession inserts a new admin session.
+func (s *Store) CreateSession(ctx context.Context, sess *Session) error {
+	if sess == nil || sess.AdminID <= 0 || sess.TokenHash == "" || sess.CSRFToken == "" {
+		return fmt.Errorf("%w: session admin_id, token_hash, and csrf_token are required", ErrInvalidInput)
+	}
+	now := nowUTC()
+	if sess.CreatedAt.IsZero() {
+		sess.CreatedAt = now
+	}
+	if sess.LastSeenAt.IsZero() {
+		sess.LastSeenAt = sess.CreatedAt
+	}
+	if sess.ExpiresAt.IsZero() {
+		return fmt.Errorf("%w: session expires_at is required", ErrInvalidInput)
+	}
+
+	res, err := s.db.ExecContext(ctx, `
+		INSERT INTO sessions(
+			admin_id, token_hash, csrf_token, expires_at, last_seen_at, created_at
+		) VALUES(?, ?, ?, ?, ?, ?)`,
+		sess.AdminID,
+		sess.TokenHash,
+		sess.CSRFToken,
+		formatTime(sess.ExpiresAt),
+		formatTime(sess.LastSeenAt),
+		formatTime(sess.CreatedAt),
+	)
+	if err != nil {
+		return mapDBError("store: create session", err)
+	}
+	id, err := res.LastInsertId()
+	if err != nil {
+		return fmt.Errorf("store: create session last insert id: %w", err)
+	}
+	sess.ID = id
+	return nil
+}
+
+func scanSession(scanner interface{ Scan(...any) error }) (*Session, error) {
+	var (
+		sess       Session
+		expiresRaw string
+		seenRaw    string
+		createdRaw string
+	)
+	if err := scanner.Scan(
+		&sess.ID, &sess.AdminID, &sess.TokenHash, &sess.CSRFToken,
+		&expiresRaw, &seenRaw, &createdRaw,
+	); err != nil {
+		return nil, err
+	}
+	var err error
+	if sess.ExpiresAt, err = parseTime(expiresRaw); err != nil {
+		return nil, err
+	}
+	if sess.LastSeenAt, err = parseTime(seenRaw); err != nil {
+		return nil, err
+	}
+	if sess.CreatedAt, err = parseTime(createdRaw); err != nil {
+		return nil, err
+	}
+	return &sess, nil
+}
+
+// GetSessionByTokenHash fetches a session by its SHA-256 token hash.
+func (s *Store) GetSessionByTokenHash(ctx context.Context, tokenHash string) (*Session, error) {
+	row := s.db.QueryRowContext(ctx, `
+		SELECT id, admin_id, token_hash, csrf_token, expires_at, last_seen_at, created_at
+		FROM sessions WHERE token_hash = ?`, tokenHash)
+	sess, err := scanSession(row)
+	if err != nil {
+		return nil, mapDBError("store: get session by token hash", err)
+	}
+	return sess, nil
+}
+
+// ListSessionsByAdminID returns all sessions for an admin ordered by created_at DESC.
+func (s *Store) ListSessionsByAdminID(ctx context.Context, adminID int64) ([]Session, error) {
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT id, admin_id, token_hash, csrf_token, expires_at, last_seen_at, created_at
+		FROM sessions WHERE admin_id = ? ORDER BY created_at DESC, id DESC`, adminID)
+	if err != nil {
+		return nil, mapDBError("store: list sessions", err)
+	}
+	defer rows.Close()
+
+	var out []Session
+	for rows.Next() {
+		sess, err := scanSession(rows)
+		if err != nil {
+			return nil, fmt.Errorf("store: scan session: %w", err)
+		}
+		out = append(out, *sess)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("store: iterate sessions: %w", err)
+	}
+	return out, nil
+}
+
+// TouchSession updates last_seen_at for a session.
+func (s *Store) TouchSession(ctx context.Context, id int64, seenAt time.Time) error {
+	if seenAt.IsZero() {
+		seenAt = nowUTC()
+	}
+	res, err := s.db.ExecContext(ctx, `UPDATE sessions SET last_seen_at = ? WHERE id = ?`, formatTime(seenAt), id)
+	if err != nil {
+		return mapDBError("store: touch session", err)
+	}
+	return requireAffected(res)
+}
+
+// DeleteSessionByID removes a single session by ID.
+func (s *Store) DeleteSessionByID(ctx context.Context, id int64) error {
+	res, err := s.db.ExecContext(ctx, `DELETE FROM sessions WHERE id = ?`, id)
+	if err != nil {
+		return mapDBError("store: delete session", err)
+	}
+	return requireAffected(res)
+}
+
+// DeleteSessionByTokenHash removes a session matching tokenHash.
+func (s *Store) DeleteSessionByTokenHash(ctx context.Context, tokenHash string) error {
+	res, err := s.db.ExecContext(ctx, `DELETE FROM sessions WHERE token_hash = ?`, tokenHash)
+	if err != nil {
+		return mapDBError("store: delete session by token hash", err)
+	}
+	return requireAffected(res)
+}
+
+// DeleteSessionsByAdminID removes all sessions belonging to an admin.
+func (s *Store) DeleteSessionsByAdminID(ctx context.Context, adminID int64) (int64, error) {
+	res, err := s.db.ExecContext(ctx, `DELETE FROM sessions WHERE admin_id = ?`, adminID)
+	if err != nil {
+		return 0, mapDBError("store: delete admin sessions", err)
+	}
+	return res.RowsAffected()
+}
+
+// DeleteExpiredSessions prunes all sessions with expires_at <= now and returns the deleted count.
+func (s *Store) DeleteExpiredSessions(ctx context.Context, now time.Time) (int64, error) {
+	if now.IsZero() {
+		now = nowUTC()
+	}
+	res, err := s.db.ExecContext(ctx, `DELETE FROM sessions WHERE expires_at <= ?`, formatTime(now))
+	if err != nil {
+		return 0, mapDBError("store: delete expired sessions", err)
+	}
+	return res.RowsAffected()
+}
+
+func requireAffected(res sql.Result) error {
+	n, err := res.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("store: rows affected: %w", err)
+	}
+	if n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}

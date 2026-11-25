@@ -1,0 +1,263 @@
+package xray
+
+import "encoding/json"
+
+const (
+	RoleRelay = "relay"
+	RoleExit  = "exit"
+
+	RealityModeSelfSteal = "self_steal"
+	RealityModeExternal  = "external"
+
+	SlotModeDirect    = "direct"
+	SlotModeUpstream  = "upstream"
+	SlotModeBlackhole = "blackhole"
+
+	UserStatusActive   = "active"
+	UserStatusDisabled = "disabled"
+	UserStatusExpired  = "expired"
+	UserStatusLimited  = "limited"
+
+	DefaultPublicPort     = 443
+	DefaultDirectPort     = 8443
+	DefaultTransitPort    = 8444
+	DefaultAPIPort        = 10085
+	DefaultXHTTPPath      = "/xhttp"
+	DefaultXHTTPMode      = "stream-one"
+	DefaultXPaddingBytes  = "100-1000"
+	DefaultFingerprint    = "chrome"
+	DefaultRelayLabelBase = "Relay"
+	DefaultExitLabelBase  = "Exit"
+)
+
+// NodeConfig holds the domain configuration of a cluster node (relay or exit)
+// required to build Xray configurations and subscription endpoints.
+// RealityPrivateKey is expected to be decrypted in memory by the caller and is
+// never included in error messages or logs.
+type NodeConfig struct {
+	ID                int64
+	Name              string
+	Role              string // "relay" | "exit"
+	PublicIPv4        string
+	PublicIPv6        string
+	RealityMode       string // "self_steal" (default) | "external"
+	RealitySNI        string
+	RealityDest       string
+	CoverTLSPort      int
+	ExitSNIMux        bool
+	DirectPort        int
+	TransitPort       int
+	RelaySlotPorts    map[int]int
+	RealityPrivateKey string
+	RealityPublicKey  string
+	RealityShortID    string
+	HostLabelBase     string
+	Enabled           bool
+}
+
+// UserEntry describes a VPN client for Xray inbound generation and subscriptions.
+type UserEntry struct {
+	Username     string
+	VLESSUUID    string
+	Status       string // "active" | "disabled" | "expired" | "limited"
+	AssignedSlot int
+	AllowDirect  bool
+}
+
+// EgressSlot describes an exit egress slot (0 is the primary direct slot, 1..N are optional slots).
+type EgressSlot struct {
+	Slot             int
+	Mode             string // "direct" | "upstream" | "blackhole"
+	TransitUUID      string
+	Label            string
+	UpstreamOutbound json.RawMessage
+}
+
+// ClusterState aggregates all cluster inputs needed to deterministically render
+// any node's Xray configuration.
+type ClusterState struct {
+	Nodes         []NodeConfig
+	Users         []UserEntry
+	Slots         []EgressSlot
+	APIPort       int
+	XHTTPPath     string
+	XHTTPMode     string
+	XPaddingBytes string
+	Fingerprint   string
+}
+
+// SubscriptionEndpoint represents a single public proxy endpoint published in user subscriptions.
+type SubscriptionEndpoint struct {
+	Label         string `json:"label"`
+	NodeName      string `json:"node_name"`
+	Role          string `json:"role"`
+	Host          string `json:"host"`
+	Port          int    `json:"port"`
+	SNI           string `json:"sni"`
+	PublicKey     string `json:"public_key"`
+	ShortID       string `json:"short_id"`
+	Fingerprint   string `json:"fingerprint"`
+	XHTTPPath     string `json:"xhttp_path"`
+	XHTTPMode     string `json:"xhttp_mode"`
+	XPaddingBytes string `json:"x_padding_bytes"`
+	Slot          int    `json:"slot"`
+	Family        string `json:"family"` // "ipv4" | "ipv6"
+}
+
+// InboundUser describes a single VLESS client entry for live Xray gRPC HandlerService sync.
+type InboundUser struct {
+	UUID  string `json:"uuid"`
+	Email string `json:"email"`
+	Flow  string `json:"flow,omitempty"`
+}
+
+// InboundUserList maps a client inbound tag to its expected live users.
+// Transit inbounds (transit-v4, transit-v6) are strictly excluded from user sync.
+type InboundUserList struct {
+	Tag   string        `json:"tag"`
+	Users []InboundUser `json:"users"`
+}
+
+// Config is the top-level Xray JSON configuration structure.
+type Config struct {
+	Log       LogConfig         `json:"log"`
+	API       APIConfig         `json:"api"`
+	Stats     struct{}          `json:"stats"`
+	Policy    PolicyConfig      `json:"policy"`
+	Inbounds  []InboundConfig   `json:"inbounds"`
+	Outbounds []json.RawMessage `json:"outbounds"`
+	Routing   RoutingConfig     `json:"routing"`
+}
+
+// LogConfig controls Xray logging verbosity.
+type LogConfig struct {
+	LogLevel string `json:"loglevel"`
+}
+
+// APIConfig configures Xray's built-in gRPC API services.
+type APIConfig struct {
+	Tag      string   `json:"tag"`
+	Services []string `json:"services"`
+}
+
+// PolicyConfig configures per-user and system traffic accounting in Xray.
+type PolicyConfig struct {
+	Levels map[string]LevelPolicy `json:"levels"`
+	System SystemPolicy           `json:"system"`
+}
+
+// LevelPolicy enables uplink/downlink statistics per user level.
+type LevelPolicy struct {
+	StatsUserUplink   bool `json:"statsUserUplink"`
+	StatsUserDownlink bool `json:"statsUserDownlink"`
+}
+
+// SystemPolicy enables inbound/outbound statistics in Xray.
+type SystemPolicy struct {
+	StatsInboundUplink    bool `json:"statsInboundUplink"`
+	StatsInboundDownlink  bool `json:"statsInboundDownlink"`
+	StatsOutboundUplink   bool `json:"statsOutboundUplink"`
+	StatsOutboundDownlink bool `json:"statsOutboundDownlink"`
+}
+
+// InboundConfig represents a single Xray inbound listener.
+type InboundConfig struct {
+	Tag            string          `json:"tag"`
+	Listen         string          `json:"listen"`
+	Port           int             `json:"port"`
+	Protocol       string          `json:"protocol"`
+	Settings       any             `json:"settings"`
+	StreamSettings *StreamSettings `json:"streamSettings,omitempty"`
+	Sniffing       *SniffingConfig `json:"sniffing,omitempty"`
+}
+
+// DokodemoSettings configures the loopback gRPC API inbound.
+type DokodemoSettings struct {
+	Address string `json:"address"`
+}
+
+// VLESSInboundSettings configures a VLESS inbound listener.
+type VLESSInboundSettings struct {
+	Clients    []VLESSClient `json:"clients"`
+	Decryption string        `json:"decryption"`
+}
+
+// VLESSClient represents a single VLESS user in an inbound.
+type VLESSClient struct {
+	ID    string `json:"id"`
+	Email string `json:"email"`
+	Level int    `json:"level"`
+}
+
+// StreamSettings configures XHTTP + REALITY transport and socket options.
+type StreamSettings struct {
+	Network         string                 `json:"network"`
+	Security        string                 `json:"security"`
+	RealitySettings *RealityServerSettings `json:"realitySettings,omitempty"`
+	XHTTPSettings   *XHTTPSettings         `json:"xhttpSettings,omitempty"`
+	Sockopt         *SockoptSettings       `json:"sockopt,omitempty"`
+}
+
+// OutboundStreamSettings configures client-side XHTTP + REALITY for relay->exit transit.
+type OutboundStreamSettings struct {
+	Network         string                 `json:"network"`
+	Security        string                 `json:"security"`
+	RealitySettings *RealityClientSettings `json:"realitySettings,omitempty"`
+	XHTTPSettings   *XHTTPSettings         `json:"xhttpSettings,omitempty"`
+}
+
+// RealityServerSettings configures inbound REALITY parameters.
+type RealityServerSettings struct {
+	Show        bool     `json:"show"`
+	Dest        string   `json:"dest"`
+	Xver        int      `json:"xver"`
+	ServerNames []string `json:"serverNames"`
+	PrivateKey  string   `json:"privateKey"`
+	ShortIds    []string `json:"shortIds"`
+}
+
+// RealityClientSettings configures outbound REALITY parameters for relay->exit transit.
+type RealityClientSettings struct {
+	Show        bool   `json:"show"`
+	Fingerprint string `json:"fingerprint"`
+	ServerName  string `json:"serverName"`
+	PublicKey   string `json:"publicKey"`
+	ShortId     string `json:"shortId"`
+	SpiderX     string `json:"spiderX"`
+}
+
+// XHTTPSettings configures Xray's XHTTP transport matching vpn-stack.
+type XHTTPSettings struct {
+	Mode          string `json:"mode"`
+	Path          string `json:"path"`
+	XPaddingBytes string `json:"xPaddingBytes"`
+}
+
+// SockoptSettings configures low-level socket flags such as v6only and PROXY protocol.
+type SockoptSettings struct {
+	V6Only              bool `json:"v6only,omitempty"`
+	AcceptProxyProtocol bool `json:"acceptProxyProtocol,omitempty"`
+}
+
+// SniffingConfig enables protocol sniffing for BitTorrent/private-IP blocking.
+type SniffingConfig struct {
+	Enabled      bool     `json:"enabled"`
+	DestOverride []string `json:"destOverride"`
+}
+
+// RoutingConfig defines Xray's fail-closed routing table.
+type RoutingConfig struct {
+	DomainStrategy string        `json:"domainStrategy"`
+	Rules          []RoutingRule `json:"rules"`
+}
+
+// RoutingRule represents one field rule in Xray routing.
+type RoutingRule struct {
+	Type        string   `json:"type"`
+	InboundTag  []string `json:"inboundTag,omitempty"`
+	User        []string `json:"user,omitempty"`
+	IP          []string `json:"ip,omitempty"`
+	Protocol    []string `json:"protocol,omitempty"`
+	Network     string   `json:"network,omitempty"`
+	OutboundTag string   `json:"outboundTag"`
+}

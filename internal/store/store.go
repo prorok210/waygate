@@ -1,0 +1,333 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	_ "modernc.org/sqlite"
+)
+
+const (
+	// timeFormat stores UTC timestamps with fixed-width nanoseconds so SQLite
+	// string comparisons and ORDER BY match chronological order exactly.
+	timeFormat = "2006-01-02T15:04:05.000000000Z"
+)
+
+var (
+	// ErrNotFound is returned when a queried record does not exist.
+	ErrNotFound = errors.New("store: not found")
+	// ErrConflict is returned when an insert or update violates a UNIQUE constraint.
+	ErrConflict = errors.New("store: conflict")
+	// ErrInvalidInput is returned when a caller supplies an invalid argument.
+	ErrInvalidInput = errors.New("store: invalid input")
+)
+
+// Store wraps an embedded SQLite database configured with WAL mode, foreign keys,
+// and versioned schema migrations.
+type Store struct {
+	db     *sql.DB
+	dbPath string
+	memory bool
+}
+
+// Open initializes a SQLite store at dbPath (or ":memory:" for in-memory tests),
+// enforces 0700 parent directories and 0600 file permissions while rejecting symlinks,
+// configures required PRAGMAs, and applies all pending schema migrations.
+func Open(dbPath string) (*Store, error) {
+	if strings.TrimSpace(dbPath) == "" {
+		return nil, fmt.Errorf("%w: db path must not be empty", ErrInvalidInput)
+	}
+	if strings.ContainsRune(dbPath, '\x00') {
+		return nil, fmt.Errorf("%w: db path contains NUL byte", ErrInvalidInput)
+	}
+
+	isMemory := dbPath == ":memory:"
+	var dsn string
+	var cleanPath string
+
+	if isMemory {
+		dsn = ":memory:"
+		cleanPath = ":memory:"
+	} else {
+		absPath, err := filepath.Abs(dbPath)
+		if err != nil {
+			return nil, fmt.Errorf("store: resolve db path: %w", err)
+		}
+		cleanPath = filepath.Clean(absPath)
+
+		parentDir := filepath.Dir(cleanPath)
+		if err := ensureSecureParentDir(parentDir); err != nil {
+			return nil, err
+		}
+		// Reject symlinks on the SQLite file and its WAL/SHM sidecar paths before opening.
+		for _, p := range []string{cleanPath, cleanPath + "-wal", cleanPath + "-shm"} {
+			if err := rejectIfSymlinkOrNonRegular(p); err != nil {
+				return nil, err
+			}
+		}
+		if err := ensureSecureFile(cleanPath); err != nil {
+			return nil, err
+		}
+		dsn = cleanPath
+	}
+
+	db, err := sql.Open("sqlite", dsn)
+	if err != nil {
+		return nil, fmt.Errorf("store: open sqlite: %w", err)
+	}
+
+	// Single connection guarantees consistent PRAGMA state (foreign_keys, busy_timeout),
+	// prevents SQLITE_BUSY write contention, and shares :memory: cleanly across goroutines.
+	db.SetMaxOpenConns(1)
+	db.SetMaxIdleConns(1)
+
+	s := &Store{
+		db:     db,
+		dbPath: cleanPath,
+		memory: isMemory,
+	}
+
+	if err := s.configurePragmas(); err != nil {
+		_ = db.Close()
+		return nil, err
+	}
+	if err := s.migrate(); err != nil {
+		_ = db.Close()
+		return nil, err
+	}
+
+	if !isMemory {
+		// Ensure DB and WAL/SHM sidecar files created by SQLite have 0600 permissions.
+		for _, p := range []string{cleanPath, cleanPath + "-wal", cleanPath + "-shm"} {
+			if err := hardenExistingRegularFile(p, false); err != nil {
+				_ = db.Close()
+				return nil, err
+			}
+		}
+	}
+
+	return s, nil
+}
+
+func (s *Store) configurePragmas() error {
+	pragmas := []string{
+		"PRAGMA journal_mode=WAL;",
+		"PRAGMA foreign_keys=ON;",
+		"PRAGMA busy_timeout=5000;",
+		"PRAGMA synchronous=NORMAL;",
+	}
+	for _, stmt := range pragmas {
+		if _, err := s.db.Exec(stmt); err != nil {
+			return fmt.Errorf("store: apply pragma %q: %w", stmt, err)
+		}
+	}
+
+	var fk int
+	if err := s.db.QueryRow("PRAGMA foreign_keys;").Scan(&fk); err != nil {
+		return fmt.Errorf("store: verify foreign_keys pragma: %w", err)
+	}
+	if fk != 1 {
+		return errors.New("store: foreign_keys pragma failed to enable")
+	}
+
+	if !s.memory {
+		var mode string
+		if err := s.db.QueryRow("PRAGMA journal_mode;").Scan(&mode); err != nil {
+			return fmt.Errorf("store: verify journal_mode pragma: %w", err)
+		}
+		if !strings.EqualFold(mode, "wal") {
+			return fmt.Errorf("store: expected journal_mode=wal, got %q", mode)
+		}
+	}
+	return nil
+}
+
+// Close closes the underlying SQLite database.
+func (s *Store) Close() error {
+	if s == nil || s.db == nil {
+		return nil
+	}
+	return s.db.Close()
+}
+
+// Ping verifies database connectivity.
+func (s *Store) Ping(ctx context.Context) error {
+	if s == nil || s.db == nil {
+		return errors.New("store: database is closed")
+	}
+	return s.db.PingContext(ctx)
+}
+
+// Backup writes a consistent snapshot of the SQLite database to destPath using
+// VACUUM INTO a temporary file in the destination directory (0700), refuses symlinks,
+// sets mode 0600, fsyncs, and atomically renames it into place.
+func (s *Store) Backup(ctx context.Context, destPath string) error {
+	if s == nil || s.db == nil {
+		return errors.New("store: database is closed")
+	}
+	if strings.TrimSpace(destPath) == "" || destPath == ":memory:" {
+		return fmt.Errorf("%w: backup destination must be a file path", ErrInvalidInput)
+	}
+	if strings.ContainsRune(destPath, '\x00') {
+		return fmt.Errorf("%w: backup path contains NUL byte", ErrInvalidInput)
+	}
+
+	absDest, err := filepath.Abs(destPath)
+	if err != nil {
+		return fmt.Errorf("store: resolve backup path: %w", err)
+	}
+	cleanDest := filepath.Clean(absDest)
+	if !s.memory && cleanDest == s.dbPath {
+		return fmt.Errorf("%w: backup destination must differ from live db path", ErrInvalidInput)
+	}
+
+	destDir := filepath.Dir(cleanDest)
+	if err := ensureSecureParentDir(destDir); err != nil {
+		return err
+	}
+	if err := checkNoSymlinkAncestors(cleanDest); err != nil {
+		return err
+	}
+	if err := rejectIfSymlinkOrNonRegular(cleanDest); err != nil {
+		return err
+	}
+
+	stageDir, err := os.MkdirTemp(destDir, ".waygate-backup-*")
+	if err != nil {
+		return fmt.Errorf("store: create backup staging dir: %w", err)
+	}
+	defer func() {
+		_ = os.RemoveAll(stageDir)
+	}()
+	if err := chmodDirNoFollow(stageDir, dirMode); err != nil {
+		return err
+	}
+
+	tmpPath := filepath.Join(stageDir, "snapshot.db")
+	if _, err := s.db.ExecContext(ctx, "VACUUM INTO ?", tmpPath); err != nil {
+		return fmt.Errorf("store: vacuum into backup: %w", err)
+	}
+
+	if err := hardenExistingRegularFile(tmpPath, true); err != nil {
+		return err
+	}
+	// Re-check destination immediately before atomic rename.
+	if err := checkNoSymlinkAncestors(cleanDest); err != nil {
+		return err
+	}
+	if err := rejectIfSymlinkOrNonRegular(cleanDest); err != nil {
+		return err
+	}
+	if err := os.Rename(tmpPath, cleanDest); err != nil {
+		return fmt.Errorf("store: atomic rename backup: %w", err)
+	}
+
+	_ = syncDir(destDir)
+	return nil
+}
+
+func nowUTC() time.Time {
+	return time.Now().UTC()
+}
+
+func formatTime(t time.Time) string {
+	return t.UTC().Format(timeFormat)
+}
+
+func formatNullTime(t *time.Time) sql.NullString {
+	if t == nil {
+		return sql.NullString{}
+	}
+	return sql.NullString{String: formatTime(*t), Valid: true}
+}
+
+func parseTime(raw string) (time.Time, error) {
+	if raw == "" {
+		return time.Time{}, nil
+	}
+	if t, err := time.Parse(time.RFC3339Nano, raw); err == nil {
+		return t.UTC(), nil
+	}
+	t, err := time.Parse(time.RFC3339, raw)
+	if err != nil {
+		return time.Time{}, fmt.Errorf("store: parse timestamp: %w", err)
+	}
+	return t.UTC(), nil
+}
+
+func parseNullTime(ns sql.NullString) (*time.Time, error) {
+	if !ns.Valid || ns.String == "" {
+		return nil, nil
+	}
+	t, err := parseTime(ns.String)
+	if err != nil {
+		return nil, err
+	}
+	return &t, nil
+}
+
+func boolToInt(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
+}
+
+func intToBool(v int) bool {
+	return v != 0
+}
+
+func nullInt64(v *int64) sql.NullInt64 {
+	if v == nil {
+		return sql.NullInt64{}
+	}
+	return sql.NullInt64{Int64: *v, Valid: true}
+}
+
+func ptrInt64(v sql.NullInt64) *int64 {
+	if !v.Valid {
+		return nil
+	}
+	out := v.Int64
+	return &out
+}
+
+func nullBoolToInt(v *bool) sql.NullInt64 {
+	if v == nil {
+		return sql.NullInt64{}
+	}
+	return sql.NullInt64{Int64: int64(boolToInt(*v)), Valid: true}
+}
+
+func ptrBoolFromNullInt(v sql.NullInt64) *bool {
+	if !v.Valid {
+		return nil
+	}
+	out := v.Int64 != 0
+	return &out
+}
+
+// mapDBError converts SQLite driver errors into stable sentinel errors without
+// leaking sensitive column values.
+func mapDBError(op string, err error) error {
+	if err == nil {
+		return nil
+	}
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrNotFound
+	}
+	msg := err.Error()
+	if strings.Contains(msg, "UNIQUE constraint failed") {
+		return fmt.Errorf("%s: %w", op, ErrConflict)
+	}
+	if strings.Contains(msg, "CHECK constraint failed") || strings.Contains(msg, "FOREIGN KEY constraint failed") || strings.Contains(msg, "NOT NULL constraint failed") {
+		return fmt.Errorf("%s: %w", op, ErrInvalidInput)
+	}
+	return fmt.Errorf("%s: %w", op, err)
+}
