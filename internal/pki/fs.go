@@ -1,0 +1,408 @@
+package pki
+
+import (
+	"crypto/ecdsa"
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+)
+
+const (
+	dirMode     os.FileMode = 0o700
+	fileMode    os.FileMode = 0o600
+	maxPEMBytes int64       = 1 << 20 // 1 MiB upper bound on PEM files
+)
+
+// EnsureDir creates dir (and any missing parents) with mode 0700 while refusing
+// to traverse any symlink component along the path.
+func EnsureDir(dir string) error {
+	if strings.TrimSpace(dir) == "" || strings.ContainsRune(dir, 0) {
+		return fmt.Errorf("%w: invalid directory path", ErrInvalidConfig)
+	}
+	return ensureDirNoSymlink(filepath.Clean(dir))
+}
+
+// WriteSecretFile atomically writes data to path with mode 0600 inside a 0700
+// directory, strictly refusing symlinks on parent directories or target path.
+func WriteSecretFile(path string, data []byte) error {
+	clean, err := validateFilePath(path)
+	if err != nil {
+		return err
+	}
+	if err := checkNoSymlinkPath(clean, true); err != nil {
+		return err
+	}
+
+	dir := filepath.Dir(clean)
+	if err := ensureDirNoSymlink(dir); err != nil {
+		return err
+	}
+
+	// Refuse overwriting an existing symlink or directory.
+	if info, lerr := os.Lstat(clean); lerr == nil {
+		if info.Mode()&os.ModeSymlink != 0 {
+			return fmt.Errorf("%w: %s", ErrSymlink, filepath.Base(clean))
+		}
+		if !info.Mode().IsRegular() {
+			return fmt.Errorf("%w: target path is not a regular file", ErrInvalidConfig)
+		}
+	} else if !errors.Is(lerr, os.ErrNotExist) {
+		return lerr
+	}
+
+	tmpPath, err := writeTempFile(dir, filepath.Base(clean), data)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if tmpPath != "" {
+			_ = os.Remove(tmpPath)
+		}
+	}()
+
+	// Re-check target immediately before rename to narrow any TOCTOU window.
+	if info, lerr := os.Lstat(clean); lerr == nil {
+		if info.Mode()&os.ModeSymlink != 0 {
+			return fmt.Errorf("%w: %s", ErrSymlink, filepath.Base(clean))
+		}
+		if !info.Mode().IsRegular() {
+			return fmt.Errorf("%w: target path is not a regular file", ErrInvalidConfig)
+		}
+	} else if !errors.Is(lerr, os.ErrNotExist) {
+		return lerr
+	}
+
+	if err := os.Rename(tmpPath, clean); err != nil {
+		return fmt.Errorf("pki: atomic rename failed: %w", err)
+	}
+	tmpPath = ""
+	syncDirBestEffort(dir)
+	return nil
+}
+
+// SaveCA atomically writes the CA certificate and private key with mode 0600.
+func SaveCA(certPath, keyPath string, ca *CA) error {
+	if err := validateCA(ca); err != nil {
+		return err
+	}
+	if len(ca.CertPEM) == 0 || len(ca.KeyPEM) == 0 {
+		return fmt.Errorf("%w: CA PEM buffers are empty", ErrInvalidConfig)
+	}
+	if err := WriteSecretFile(keyPath, ca.KeyPEM); err != nil {
+		return fmt.Errorf("pki: write CA key: %w", err)
+	}
+	if err := WriteSecretFile(certPath, ca.CertPEM); err != nil {
+		return fmt.Errorf("pki: write CA cert: %w", err)
+	}
+	return nil
+}
+
+// SaveCertKey atomically writes a certificate and private key pair with mode 0600.
+func SaveCertKey(certPath, keyPath string, ck *CertKey) error {
+	if ck == nil || len(ck.CertPEM) == 0 || len(ck.KeyPEM) == 0 {
+		return fmt.Errorf("%w: empty certificate/key bundle", ErrInvalidConfig)
+	}
+	if err := WriteSecretFile(keyPath, ck.KeyPEM); err != nil {
+		return fmt.Errorf("pki: write private key: %w", err)
+	}
+	if err := WriteSecretFile(certPath, ck.CertPEM); err != nil {
+		return fmt.Errorf("pki: write certificate: %w", err)
+	}
+	return nil
+}
+
+// LoadCertPEM reads a certificate PEM file from disk while refusing symlinks on
+// any parent directory or target path.
+func LoadCertPEM(path string) ([]byte, error) {
+	return readFileNoSymlink(path, false)
+}
+
+// LoadKeyPEM reads a private key PEM file from disk while refusing symlinks on
+// any parent directory or target path and rejecting permissions looser than 0600.
+func LoadKeyPEM(path string) ([]byte, error) {
+	return readFileNoSymlink(path, true)
+}
+
+// LoadCA safely loads and validates an ECDSA P-256 CA from certPath and keyPath.
+func LoadCA(certPath, keyPath string) (*CA, error) {
+	certPEM, err := LoadCertPEM(certPath)
+	if err != nil {
+		return nil, fmt.Errorf("pki: load CA cert: %w", err)
+	}
+	keyPEM, err := LoadKeyPEM(keyPath)
+	if err != nil {
+		return nil, fmt.Errorf("pki: load CA key: %w", err)
+	}
+	cert, err := parseSingleCertificatePEM(certPEM)
+	if err != nil {
+		return nil, err
+	}
+	key, err := parseECDSAPrivateKeyPEM(keyPEM)
+	if err != nil {
+		return nil, err
+	}
+	ca := &CA{
+		CertPEM: certPEM,
+		KeyPEM:  keyPEM,
+		Cert:    cert,
+		Key:     key,
+	}
+	if err := validateCA(ca); err != nil {
+		return nil, err
+	}
+	return ca, nil
+}
+
+// LoadCertKey safely loads and validates a leaf certificate and matching ECDSA P-256 private key.
+func LoadCertKey(certPath, keyPath string) (*CertKey, error) {
+	certPEM, err := LoadCertPEM(certPath)
+	if err != nil {
+		return nil, fmt.Errorf("pki: load cert: %w", err)
+	}
+	keyPEM, err := LoadKeyPEM(keyPath)
+	if err != nil {
+		return nil, fmt.Errorf("pki: load key: %w", err)
+	}
+	cert, err := parseSingleCertificatePEM(certPEM)
+	if err != nil {
+		return nil, err
+	}
+	key, err := parseECDSAPrivateKeyPEM(keyPEM)
+	if err != nil {
+		return nil, err
+	}
+	pub, ok := cert.PublicKey.(*ecdsa.PublicKey)
+	if !ok || !pub.Equal(&key.PublicKey) {
+		return nil, fmt.Errorf("%w: certificate and private key do not match", ErrInvalidConfig)
+	}
+	return &CertKey{
+		CertPEM: certPEM,
+		KeyPEM:  keyPEM,
+		Cert:    cert,
+		Key:     key,
+	}, nil
+}
+
+func readFileNoSymlink(path string, requirePrivateMode bool) ([]byte, error) {
+	clean, err := validateFilePath(path)
+	if err != nil {
+		return nil, err
+	}
+	if err := checkNoSymlinkPath(clean, false); err != nil {
+		return nil, err
+	}
+
+	f, err := os.OpenFile(clean, os.O_RDONLY|openNoFollow, 0)
+	if err != nil {
+		if isSymlinkOpenErr(err) {
+			return nil, fmt.Errorf("%w: %s", ErrSymlink, filepath.Base(clean))
+		}
+		return nil, err
+	}
+	defer f.Close()
+
+	fi, err := f.Stat()
+	if err != nil {
+		return nil, err
+	}
+	if fi.Mode()&os.ModeSymlink != 0 {
+		return nil, fmt.Errorf("%w: %s", ErrSymlink, filepath.Base(clean))
+	}
+	if !fi.Mode().IsRegular() {
+		return nil, fmt.Errorf("%w: path is not a regular file", ErrInvalidConfig)
+	}
+	if requirePrivateMode && fi.Mode().Perm()&^fileMode != 0 {
+		return nil, fmt.Errorf("%w: mode %04o exceeds 0600", ErrInsecurePermissions, fi.Mode().Perm())
+	}
+
+	lr := &io.LimitedReader{R: f, N: maxPEMBytes + 1}
+	data, err := io.ReadAll(lr)
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(data)) > maxPEMBytes {
+		return nil, fmt.Errorf("%w: PEM file exceeds %d bytes", ErrInvalidPEM, maxPEMBytes)
+	}
+	return data, nil
+}
+
+func writeTempFile(dir, base string, data []byte) (string, error) {
+	var randBuf [12]byte
+	if _, err := io.ReadFull(rand.Reader, randBuf[:]); err != nil {
+		return "", fmt.Errorf("pki: temp name entropy failed: %w", err)
+	}
+	tmpPath := filepath.Join(dir, "."+base+".tmp-"+hex.EncodeToString(randBuf[:]))
+
+	f, err := os.OpenFile(tmpPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL|openNoFollow, fileMode)
+	if err != nil {
+		return "", err
+	}
+	ok := false
+	defer func() {
+		if !ok {
+			_ = f.Close()
+			_ = os.Remove(tmpPath)
+		}
+	}()
+
+	if err := f.Chmod(fileMode); err != nil {
+		return "", err
+	}
+	if _, err := f.Write(data); err != nil {
+		return "", err
+	}
+	if err := f.Sync(); err != nil {
+		return "", err
+	}
+	if err := f.Close(); err != nil {
+		return "", err
+	}
+	ok = true
+	return tmpPath, nil
+}
+
+func validateFilePath(path string) (string, error) {
+	if strings.TrimSpace(path) == "" || strings.ContainsRune(path, 0) {
+		return "", fmt.Errorf("%w: invalid file path", ErrInvalidConfig)
+	}
+	clean := filepath.Clean(path)
+	base := filepath.Base(clean)
+	if base == "" || base == "." || base == ".." || base == string(filepath.Separator) {
+		return "", fmt.Errorf("%w: invalid file path", ErrInvalidConfig)
+	}
+	return clean, nil
+}
+
+func checkNoSymlinkPath(clean string, allowMissing bool) error {
+	components, cur := splitPathComponents(clean)
+	for _, part := range components {
+		if cur == "" {
+			cur = part
+		} else {
+			cur = filepath.Join(cur, part)
+		}
+		info, err := os.Lstat(cur)
+		if err != nil {
+			if errors.Is(err, os.ErrNotExist) {
+				if allowMissing {
+					return nil
+				}
+				return err
+			}
+			return err
+		}
+		if info.Mode()&os.ModeSymlink != 0 {
+			if isAllowedDarwinSystemSymlink(cur) {
+				continue
+			}
+			return fmt.Errorf("%w: %s", ErrSymlink, filepath.Base(cur))
+		}
+	}
+	return nil
+}
+
+func ensureDirNoSymlink(dir string) error {
+	components, cur := splitPathComponents(dir)
+	for _, part := range components {
+		if cur == "" {
+			cur = part
+		} else {
+			cur = filepath.Join(cur, part)
+		}
+		info, err := os.Lstat(cur)
+		if err != nil {
+			if !errors.Is(err, os.ErrNotExist) {
+				return err
+			}
+			if mkErr := os.Mkdir(cur, dirMode); mkErr != nil {
+				if !errors.Is(mkErr, os.ErrExist) {
+					return mkErr
+				}
+				info, err = os.Lstat(cur)
+				if err != nil {
+					return err
+				}
+			} else {
+				info, err = os.Lstat(cur)
+				if err != nil {
+					return err
+				}
+				if info.Mode()&os.ModeSymlink != 0 {
+					return fmt.Errorf("%w: %s", ErrSymlink, filepath.Base(cur))
+				}
+				if !info.IsDir() || info.Mode().Perm()&^dirMode != 0 {
+					return fmt.Errorf("%w: created directory has unexpected mode %04o", ErrInsecurePermissions, info.Mode().Perm())
+				}
+				continue
+			}
+		}
+		if info.Mode()&os.ModeSymlink != 0 {
+			if isAllowedDarwinSystemSymlink(cur) {
+				continue
+			}
+			return fmt.Errorf("%w: %s", ErrSymlink, filepath.Base(cur))
+		}
+		if !info.IsDir() {
+			return fmt.Errorf("%w: parent component is not a directory", ErrInvalidConfig)
+		}
+	}
+	return nil
+}
+
+func splitPathComponents(clean string) ([]string, string) {
+	vol := filepath.VolumeName(clean)
+	rest := clean[len(vol):]
+	prefix := vol
+	if strings.HasPrefix(rest, string(filepath.Separator)) {
+		prefix += string(filepath.Separator)
+		rest = strings.TrimPrefix(rest, string(filepath.Separator))
+	}
+	if rest == "" || rest == "." {
+		return nil, prefix
+	}
+	parts := strings.Split(rest, string(filepath.Separator))
+	out := make([]string, 0, len(parts))
+	for _, p := range parts {
+		if p != "" && p != "." {
+			out = append(out, p)
+		}
+	}
+	return out, prefix
+}
+
+func isAllowedDarwinSystemSymlink(p string) bool {
+	if runtime.GOOS != "darwin" {
+		return false
+	}
+	var expected string
+	switch p {
+	case "/var":
+		expected = "private/var"
+	case "/tmp":
+		expected = "private/tmp"
+	case "/etc":
+		expected = "private/etc"
+	default:
+		return false
+	}
+	target, err := os.Readlink(p)
+	if err != nil {
+		return false
+	}
+	return target == expected
+}
+
+func syncDirBestEffort(dir string) {
+	d, err := os.OpenFile(dir, os.O_RDONLY|openNoFollow, 0)
+	if err != nil {
+		return
+	}
+	_ = d.Sync()
+	_ = d.Close()
+}

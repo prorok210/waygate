@@ -1,0 +1,320 @@
+package proto
+
+import (
+	"bytes"
+	"context"
+	"crypto/tls"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/url"
+	"strings"
+	"time"
+)
+
+const (
+	// DefaultClientTimeout is used when NewAgentClient receives a non-positive timeout.
+	DefaultClientTimeout = 15 * time.Second
+
+	// MaxProbeTimeoutSec caps on-demand upstream probe timeouts per docs/ARCHITECTURE.md.
+	MaxProbeTimeoutSec = 10
+)
+
+var (
+	// ErrInvalidClientConfig indicates invalid baseURL or insecure TLS configuration.
+	ErrInvalidClientConfig = errors.New("proto: invalid agent client configuration")
+
+	// ErrInvalidRequest indicates a malformed or incomplete request payload.
+	ErrInvalidRequest = errors.New("proto: invalid request")
+)
+
+// APIError represents a sanitized non-2xx response returned by waygate-agent.
+type APIError struct {
+	StatusCode int
+	Code       string
+	Message    string
+}
+
+func (e *APIError) Error() string {
+	if e == nil {
+		return "proto: agent API error"
+	}
+	if e.Code != "" && e.Message != "" {
+		return fmt.Sprintf("proto: agent returned HTTP %d (%s): %s", e.StatusCode, e.Code, e.Message)
+	}
+	if e.Message != "" {
+		return fmt.Sprintf("proto: agent returned HTTP %d: %s", e.StatusCode, e.Message)
+	}
+	return fmt.Sprintf("proto: agent returned HTTP %d", e.StatusCode)
+}
+
+// AgentClient communicates with a waygate-agent instance strictly over mTLS HTTPS.
+type AgentClient struct {
+	baseURL          string
+	httpClient       *http.Client
+	transport        *http.Transport
+	maxResponseBytes int64
+}
+
+// NewAgentClient constructs a fail-closed mTLS client for a single waygate-agent.
+// It requires an https:// baseURL and a non-nil tls.Config with TLS 1.3 and
+// certificate verification enabled.
+func NewAgentClient(baseURL string, tlsCfg *tls.Config, timeout time.Duration) (*AgentClient, error) {
+	if tlsCfg == nil {
+		return nil, fmt.Errorf("%w: TLS configuration is required", ErrInvalidClientConfig)
+	}
+	if tlsCfg.InsecureSkipVerify {
+		return nil, fmt.Errorf("%w: InsecureSkipVerify is forbidden", ErrInvalidClientConfig)
+	}
+	clonedTLS := tlsCfg.Clone()
+	if clonedTLS.MinVersion == 0 {
+		clonedTLS.MinVersion = tls.VersionTLS13
+	} else if clonedTLS.MinVersion < tls.VersionTLS13 {
+		return nil, fmt.Errorf("%w: TLS MinVersion must be at least TLS 1.3", ErrInvalidClientConfig)
+	}
+
+	parsed, err := url.Parse(strings.TrimSpace(baseURL))
+	if err != nil {
+		return nil, fmt.Errorf("%w: invalid base URL", ErrInvalidClientConfig)
+	}
+	if parsed.Scheme != "https" {
+		return nil, fmt.Errorf("%w: base URL scheme must be https", ErrInvalidClientConfig)
+	}
+	if parsed.Host == "" {
+		return nil, fmt.Errorf("%w: base URL host is required", ErrInvalidClientConfig)
+	}
+	if parsed.User != nil {
+		return nil, fmt.Errorf("%w: credentials in base URL are forbidden", ErrInvalidClientConfig)
+	}
+	if parsed.RawQuery != "" || parsed.Fragment != "" {
+		return nil, fmt.Errorf("%w: query or fragment in base URL is forbidden", ErrInvalidClientConfig)
+	}
+
+	if timeout <= 0 {
+		timeout = DefaultClientTimeout
+	}
+	dialTimeout := min(timeout, 5*time.Second)
+
+	transport := &http.Transport{
+		Proxy: nil, // Never route wg0/loopback mTLS agent RPC through environment proxies.
+		DialContext: (&net.Dialer{
+			Timeout:   dialTimeout,
+			KeepAlive: 30 * time.Second,
+		}).DialContext,
+		TLSClientConfig:       clonedTLS,
+		TLSHandshakeTimeout:   dialTimeout,
+		ResponseHeaderTimeout: timeout,
+		IdleConnTimeout:       60 * time.Second,
+		MaxIdleConns:          16,
+		MaxIdleConnsPerHost:   4,
+		ForceAttemptHTTP2:     true,
+	}
+
+	httpClient := &http.Client{
+		Transport: transport,
+		Timeout:   timeout,
+		CheckRedirect: func(*http.Request, []*http.Request) error {
+			return errors.New("redirects are not allowed for agent API")
+		},
+	}
+
+	normalizedBase := strings.TrimRight(parsed.String(), "/")
+	return &AgentClient{
+		baseURL:          normalizedBase,
+		httpClient:       httpClient,
+		transport:        transport,
+		maxResponseBytes: DefaultMaxBodyBytes,
+	}, nil
+}
+
+// CloseIdleConnections closes any idle keep-alive connections held by the client transport.
+func (c *AgentClient) CloseIdleConnections() {
+	if c != nil && c.transport != nil {
+		c.transport.CloseIdleConnections()
+	}
+}
+
+// Health calls GET /agent/v1/health.
+func (c *AgentClient) Health(ctx context.Context) (*HealthResponse, error) {
+	var resp HealthResponse
+	if err := c.doJSON(ctx, http.MethodGet, PathHealth, nil, &resp); err != nil {
+		return nil, err
+	}
+	return &resp, nil
+}
+
+// Metrics calls GET /agent/v1/metrics.
+func (c *AgentClient) Metrics(ctx context.Context) (*MetricsResponse, error) {
+	var resp MetricsResponse
+	if err := c.doJSON(ctx, http.MethodGet, PathMetrics, nil, &resp); err != nil {
+		return nil, err
+	}
+	return &resp, nil
+}
+
+// ApplyConfig calls PUT /agent/v1/xray/config.
+func (c *AgentClient) ApplyConfig(ctx context.Context, req *ApplyConfigRequest) (*ApplyConfigResponse, error) {
+	if req == nil || len(bytes.TrimSpace(req.ConfigJSON)) == 0 || !json.Valid(req.ConfigJSON) {
+		return nil, fmt.Errorf("%w: valid config_json is required", ErrInvalidRequest)
+	}
+	var resp ApplyConfigResponse
+	if err := c.doJSON(ctx, http.MethodPut, PathXrayConfig, req, &resp); err != nil {
+		return nil, err
+	}
+	return &resp, nil
+}
+
+// SyncUsers calls POST /agent/v1/xray/users/sync.
+func (c *AgentClient) SyncUsers(ctx context.Context, req *SyncUsersRequest) (*SyncUsersResponse, error) {
+	if req == nil {
+		return nil, fmt.Errorf("%w: sync users request is required", ErrInvalidRequest)
+	}
+	var resp SyncUsersResponse
+	if err := c.doJSON(ctx, http.MethodPost, PathXrayUsersSync, req, &resp); err != nil {
+		return nil, err
+	}
+	return &resp, nil
+}
+
+// ProbeUpstream calls POST /agent/v1/probe/upstream.
+func (c *AgentClient) ProbeUpstream(ctx context.Context, req *ProbeUpstreamRequest) (*ProbeUpstreamResponse, error) {
+	if req == nil || len(bytes.TrimSpace(req.OutboundJSON)) == 0 || !json.Valid(req.OutboundJSON) {
+		return nil, fmt.Errorf("%w: valid outbound_json is required", ErrInvalidRequest)
+	}
+	if req.TimeoutSec < 0 || req.TimeoutSec > MaxProbeTimeoutSec {
+		return nil, fmt.Errorf("%w: timeout_sec must be between 0 and %d", ErrInvalidRequest, MaxProbeTimeoutSec)
+	}
+	var resp ProbeUpstreamResponse
+	if err := c.doJSON(ctx, http.MethodPost, PathProbeUpstream, req, &resp); err != nil {
+		return nil, err
+	}
+	return &resp, nil
+}
+
+// RestartXray calls POST /agent/v1/xray/restart.
+func (c *AgentClient) RestartXray(ctx context.Context) (*RestartResponse, error) {
+	var resp RestartResponse
+	if err := c.doJSON(ctx, http.MethodPost, PathXrayRestart, nil, &resp); err != nil {
+		return nil, err
+	}
+	return &resp, nil
+}
+
+func (c *AgentClient) doJSON(ctx context.Context, method, path string, reqBody, dst any) error {
+	if c == nil || c.httpClient == nil {
+		return ErrInvalidClientConfig
+	}
+	if ctx == nil {
+		return fmt.Errorf("%w: context is required", ErrInvalidRequest)
+	}
+
+	var bodyReader io.Reader
+	if reqBody != nil {
+		encoded, err := json.Marshal(reqBody)
+		if err != nil {
+			return fmt.Errorf("%w: failed to encode request", ErrInvalidRequest)
+		}
+		bodyReader = bytes.NewReader(encoded)
+	}
+
+	httpReq, err := http.NewRequestWithContext(ctx, method, c.baseURL+path, bodyReader)
+	if err != nil {
+		return fmt.Errorf("proto: build request %s %s failed", method, path)
+	}
+	httpReq.Header.Set("Accept", "application/json")
+	if reqBody != nil {
+		httpReq.Header.Set("Content-Type", "application/json; charset=utf-8")
+	}
+
+	resp, err := c.httpClient.Do(httpReq)
+	if err != nil {
+		return sanitizeTransportError(method, path, err)
+	}
+	defer func() {
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, maxErrorBodyBytes))
+		_ = resp.Body.Close()
+	}()
+
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return parseSanitizedAPIError(resp.StatusCode, resp.Body)
+	}
+
+	if err := DecodeStrict(resp.Body, dst, c.maxResponseBytes); err != nil {
+		return fmt.Errorf("proto: decode %s %s response: %w", method, path, err)
+	}
+	return nil
+}
+
+func parseSanitizedAPIError(statusCode int, body io.Reader) error {
+	var env ErrorResponse
+	if err := DecodeStrict(body, &env, maxErrorBodyBytes); err == nil && (env.Code != "" || env.Error != "") {
+		return &APIError{
+			StatusCode: statusCode,
+			Code:       sanitizeText(env.Code, 64),
+			Message:    sanitizeText(env.Error, 256),
+		}
+	}
+	// Never echo raw non-JSON or unrecognized response bodies into errors.
+	return &APIError{
+		StatusCode: statusCode,
+		Code:       "http_error",
+		Message:    http.StatusText(statusCode),
+	}
+}
+
+func sanitizeTransportError(method, path string, err error) error {
+	if errors.Is(err, context.Canceled) {
+		return fmt.Errorf("proto: agent request %s %s: %w", method, path, context.Canceled)
+	}
+	if errors.Is(err, context.DeadlineExceeded) {
+		return fmt.Errorf("proto: agent request %s %s: %w", method, path, context.DeadlineExceeded)
+	}
+	var urlErr *url.Error
+	if errors.As(err, &urlErr) && urlErr.Err != nil {
+		if urlErr.Timeout() {
+			return fmt.Errorf("proto: agent request %s %s timed out", method, path)
+		}
+		return fmt.Errorf("proto: agent request %s %s failed: %s", method, path, sanitizeText(urlErr.Err.Error(), 180))
+	}
+	return fmt.Errorf("proto: agent request %s %s failed: %s", method, path, sanitizeText(err.Error(), 180))
+}
+
+// sanitizeText removes control characters, collapses whitespace, truncates long
+// strings, and redacts any text containing PEM block markers or bearer tokens.
+func sanitizeText(s string, maxLen int) string {
+	if s == "" {
+		return ""
+	}
+	upper := strings.ToUpper(s)
+	if strings.Contains(upper, "-----BEGIN ") || strings.Contains(upper, "PRIVATE KEY") || strings.Contains(upper, "BEARER ") {
+		return "[redacted]"
+	}
+	var b strings.Builder
+	b.Grow(min(len(s), maxLen))
+	prevSpace := false
+	for _, r := range s {
+		if r < 0x20 || r == 0x7f {
+			if !prevSpace {
+				b.WriteByte(' ')
+				prevSpace = true
+			}
+			continue
+		}
+		if r == ' ' {
+			if prevSpace {
+				continue
+			}
+			prevSpace = true
+		} else {
+			prevSpace = false
+		}
+		if b.Len() >= maxLen {
+			break
+		}
+		b.WriteRune(r)
+	}
+	return strings.TrimSpace(b.String())
+}
