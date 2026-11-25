@@ -102,7 +102,7 @@ func TestQR_FullISO18004RoundTripDecodeAndVerification(t *testing.T) {
 		data    []byte
 		wantVer int
 	}{
-		{"v1_short", []byte("https://e.co"), 1},
+		{"v1_short", []byte("example.com"), 1},
 		{"v1_max_14", bytes.Repeat([]byte("a"), 14), 1},
 		{"v2_min_15", bytes.Repeat([]byte("b"), 15), 2},
 		{"v2_max_26", bytes.Repeat([]byte("c"), 26), 2},
