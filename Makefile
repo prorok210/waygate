@@ -1,0 +1,71 @@
+.PHONY: help web-install web-build web-check test build build-linux gitleaks check hooks clean
+
+GO ?= go
+NPM ?= npm
+GOARCH ?= amd64
+VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
+COMMIT ?= $(shell git rev-parse --short=12 HEAD 2>/dev/null || echo none)
+BUILD_DATE ?= $(shell date -u +%Y-%m-%dT%H:%M:%SZ)
+PKG_VERSION := github.com/prorok210/waygate/internal/version
+LDFLAGS := -s -w -X $(PKG_VERSION).Version=$(VERSION) -X $(PKG_VERSION).Commit=$(COMMIT) -X $(PKG_VERSION).BuildDate=$(BUILD_DATE)
+
+help: ## Show available targets
+	@awk 'BEGIN {FS = ":.*##"} /^[a-zA-Z0-9_-]+:.*##/ {printf "  %-14s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
+
+web-install: ## Install frontend dependencies from package-lock.json
+	$(NPM) --prefix web ci
+
+web-build: ## Build production TypeScript SPA into web/dist
+	@if [ ! -d web/node_modules ]; then $(NPM) --prefix web ci; fi
+	$(NPM) --prefix web run build
+
+web-check: ## Run TypeScript typecheck, unit tests, and production bundle build
+	@if [ ! -d web/node_modules ]; then $(NPM) --prefix web ci; fi
+	$(NPM) --prefix web run typecheck
+	$(NPM) --prefix web run test
+	$(NPM) --prefix web run build
+
+test: ## Run gofmt check, go vet, and go test -race (plus embedweb when web/dist exists)
+	@unformatted="$$(gofmt -l cmd internal web)"; \
+	if [ -n "$$unformatted" ]; then \
+		echo "Unformatted Go files:"; \
+		echo "$$unformatted"; \
+		exit 1; \
+	fi
+	$(GO) vet ./...
+	$(GO) test -race ./...
+	@if [ -f web/dist/index.html ]; then \
+		$(GO) vet -tags embedweb ./...; \
+		$(GO) test -tags embedweb -race ./...; \
+	fi
+
+build: web-build ## Build local waygated (with embedded SPA) and waygate-agent binaries
+	@mkdir -p bin
+	$(GO) build -trimpath -tags embedweb -ldflags "$(LDFLAGS)" -o bin/waygated ./cmd/waygated
+	$(GO) build -trimpath -ldflags "$(LDFLAGS)" -o bin/waygate-agent ./cmd/waygate-agent
+
+build-linux: web-build ## Cross-compile static Linux binaries (GOARCH=amd64|arm64) and dist/SHA256SUMS
+	@mkdir -p dist
+	CGO_ENABLED=0 GOOS=linux GOARCH=$(GOARCH) $(GO) build -trimpath -tags embedweb -ldflags "$(LDFLAGS)" -o dist/waygated-linux-$(GOARCH) ./cmd/waygated
+	CGO_ENABLED=0 GOOS=linux GOARCH=$(GOARCH) $(GO) build -trimpath -ldflags "$(LDFLAGS)" -o dist/waygate-agent-linux-$(GOARCH) ./cmd/waygate-agent
+	@cd dist && if command -v sha256sum >/dev/null 2>&1; then \
+		sha256sum waygate*-linux-* > SHA256SUMS.tmp; \
+	else \
+		shasum -a 256 waygate*-linux-* > SHA256SUMS.tmp; \
+	fi && mv SHA256SUMS.tmp SHA256SUMS
+
+gitleaks: ## Scan full git history for secrets
+	@command -v gitleaks >/dev/null 2>&1 || { echo "gitleaks is required in PATH" >&2; exit 1; }
+	gitleaks git --log-opts=--all --redact --no-banner .
+
+check: web-check test gitleaks ## Run the full local verification gate
+
+hooks: ## Install local pre-commit hook (blocks direct commits to main + runs gitleaks)
+	@hook_path="$$(git rev-parse --git-path hooks/pre-commit)"; \
+	mkdir -p "$$(dirname "$$hook_path")"; \
+	cp scripts/pre-commit.sh "$$hook_path"; \
+	chmod +x "$$hook_path"; \
+	echo "Installed pre-commit hook at $$hook_path"
+
+clean: ## Remove generated binaries and build outputs
+	rm -rf bin dist web/dist

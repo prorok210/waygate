@@ -1,0 +1,28 @@
+# Build outputs
+/bin/
+/dist/
+/web/dist/
+/web/node_modules/
+
+# Go coverage and local artifacts
+*.out
+coverage.html
+
+# Local runtime state & secrets (never commit)
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.key
+*.pem
+*.crt
+*.p12
+.env
+.env.*
+
+# Editor & OS noise
+.DS_Store
+*.swp
+*.swo
+.idea/
+.vscode/

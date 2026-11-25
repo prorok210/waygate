@@ -1,0 +1,79 @@
+:root {
+  color-scheme: light dark;
+  --bg: #0f1419;
+  --surface: #171f27;
+  --border: #283442;
+  --text: #e6edf3;
+  --muted: #93a1b1;
+  --accent: #3fb950;
+}
+
+@media (prefers-color-scheme: light) {
+  :root {
+    --bg: #f6f8fa;
+    --surface: #ffffff;
+    --border: #d0d7de;
+    --text: #1f2328;
+    --muted: #59636e;
+    --accent: #1a7f37;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  background: var(--bg);
+  color: var(--text);
+  line-height: 1.5;
+}
+
+.wg-shell {
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+}
+
+.wg-card {
+  width: 100%;
+  max-width: 560px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 28px;
+}
+
+.wg-badge {
+  display: inline-block;
+  padding: 2px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--accent);
+  border: 1px solid var(--accent);
+  margin-bottom: 12px;
+}
+
+.wg-card h1 {
+  margin: 0 0 8px;
+  font-size: 24px;
+}
+
+.wg-card p {
+  margin: 0 0 16px;
+  color: var(--muted);
+}
+
+.wg-list {
+  margin: 0;
+  padding-left: 18px;
+  color: var(--text);
+}
+
+.wg-list li {
+  margin-bottom: 6px;
+}
