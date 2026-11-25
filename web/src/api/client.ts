@@ -1,0 +1,501 @@
+import type {
+  AlertEventDTO,
+  AlertRuleDTO,
+  AlertRuleInput,
+  AuditFilterParams,
+  AuditLogDTO,
+  ErrorEnvelope,
+  HealthResponse,
+  IPCheckDTO,
+  IPRotationDTO,
+  IPRotationPlanInput,
+  ListEnvelope,
+  LoginResponse,
+  MeResponse,
+  MetricsSummaryDTO,
+  MetricsTimeseriesDTO,
+  NodeCreateInput,
+  NodeDTO,
+  NodePatchInput,
+  NodeRestartResponse,
+  NodeSyncResponse,
+  OkResponse,
+  ProbeResultDTO,
+  ProviderCreateInput,
+  ProviderDTO,
+  SlotApplyInput,
+  SlotDTO,
+  TOTPDisableResponse,
+  TOTPEnableResponse,
+  TOTPSetupResponse,
+  TimeseriesRange,
+  UpstreamCreateInput,
+  UpstreamDTO,
+  UserCreateInput,
+  UserDTO,
+  UserPatchInput,
+  UserSubscriptionDTO
+} from "./types";
+
+export class ApiError extends Error {
+  readonly status: number;
+  readonly code: string;
+
+  constructor(status: number, code: string, message: string) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+    this.code = code;
+  }
+}
+
+export interface ApiClientOptions {
+  baseUrl?: string;
+  fetchImpl?: typeof fetch;
+  onUnauthorized?: () => void;
+}
+
+const UNSAFE_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
+const CSRF_COOKIE_NAME = "waygate_csrf";
+const CSRF_HEADER_NAME = "X-Waygate-CSRF";
+
+export function readCookie(name: string, cookieSource?: string): string | null {
+  const raw =
+    cookieSource ??
+    (typeof document !== "undefined" ? document.cookie : "");
+  if (!raw) {
+    return null;
+  }
+  const pairs = raw.split(";");
+  for (const pair of pairs) {
+    const idx = pair.indexOf("=");
+    if (idx <= 0) {
+      continue;
+    }
+    const key = pair.slice(0, idx).trim();
+    if (key === name) {
+      const value = pair.slice(idx + 1).trim();
+      try {
+        return decodeURIComponent(value);
+      } catch {
+        return value;
+      }
+    }
+  }
+  return null;
+}
+
+function buildQuery(params: Record<string, string | number | undefined | null>): string {
+  const qs = new URLSearchParams();
+  for (const [k, v] of Object.entries(params)) {
+    if (v !== undefined && v !== null && v !== "") {
+      qs.set(k, String(v));
+    }
+  }
+  const encoded = qs.toString();
+  return encoded ? `?${encoded}` : "";
+}
+
+export class WaygateApiClient {
+  private readonly baseUrl: string;
+  private readonly fetchImpl: typeof fetch;
+  private onUnauthorized?: () => void;
+  private csrfToken: string | null = null;
+
+  constructor(options: ApiClientOptions = {}) {
+    this.baseUrl = (options.baseUrl ?? "").replace(/\/$/, "");
+    this.fetchImpl = options.fetchImpl ?? ((...args) => globalThis.fetch(...args));
+    this.onUnauthorized = options.onUnauthorized;
+  }
+
+  setUnauthorizedHandler(handler?: () => void): void {
+    this.onUnauthorized = handler;
+  }
+
+  setCsrfToken(token: string | null): void {
+    this.csrfToken = token && token.trim() ? token.trim() : null;
+  }
+
+  getCsrfToken(): string | null {
+    return this.csrfToken ?? readCookie(CSRF_COOKIE_NAME);
+  }
+
+  private async request<T>(
+    method: string,
+    path: string,
+    body?: unknown,
+    opts?: { skipAuthRedirect?: boolean }
+  ): Promise<T> {
+    const upperMethod = method.toUpperCase();
+    const headers: Record<string, string> = {
+      Accept: "application/json"
+    };
+
+    if (body !== undefined) {
+      headers["Content-Type"] = "application/json";
+    }
+
+    if (UNSAFE_METHODS.has(upperMethod)) {
+      const csrf = this.getCsrfToken();
+      if (csrf) {
+        headers[CSRF_HEADER_NAME] = csrf;
+      }
+    }
+
+    const response = await this.fetchImpl(`${this.baseUrl}${path}`, {
+      method: upperMethod,
+      credentials: "same-origin",
+      headers,
+      body: body !== undefined ? JSON.stringify(body) : undefined
+    });
+
+    if (response.status === 204) {
+      return undefined as T;
+    }
+
+    const contentType = response.headers.get("content-type") ?? "";
+    const isJson = contentType.includes("application/json");
+    let payload: unknown = null;
+    if (isJson) {
+      try {
+        payload = await response.json();
+      } catch {
+        payload = null;
+      }
+    } else {
+      const text = await response.text();
+      payload = text ? { error: text } : null;
+    }
+
+    if (!response.ok) {
+      const env = (payload ?? {}) as Partial<ErrorEnvelope>;
+      const code =
+        typeof env.code === "string" && env.code
+          ? env.code
+          : `http_${response.status}`;
+      const message =
+        typeof env.error === "string" && env.error
+          ? env.error
+          : `HTTP ${response.status}`;
+
+      if (response.status === 401 && !opts?.skipAuthRedirect) {
+        this.csrfToken = null;
+        this.onUnauthorized?.();
+      }
+      throw new ApiError(response.status, code, message);
+    }
+
+    return payload as T;
+  }
+
+  // Health & Auth
+  health(): Promise<HealthResponse> {
+    return this.request<HealthResponse>("GET", "/api/v1/health", undefined, {
+      skipAuthRedirect: true
+    });
+  }
+
+  async me(): Promise<MeResponse> {
+    const data = await this.request<MeResponse>("GET", "/api/v1/auth/me", undefined, {
+      skipAuthRedirect: true
+    });
+    if (data.csrf_token) {
+      this.setCsrfToken(data.csrf_token);
+    }
+    return data;
+  }
+
+  async login(username: string, password: string): Promise<LoginResponse> {
+    const data = await this.request<LoginResponse>(
+      "POST",
+      "/api/v1/auth/login",
+      { username, password },
+      { skipAuthRedirect: true }
+    );
+    if (data.csrf_token) {
+      this.setCsrfToken(data.csrf_token);
+    }
+    return data;
+  }
+
+  async verifyTotp(challengeToken: string, code: string): Promise<LoginResponse> {
+    const data = await this.request<LoginResponse>(
+      "POST",
+      "/api/v1/auth/totp",
+      { challenge_token: challengeToken, code },
+      { skipAuthRedirect: true }
+    );
+    if (data.csrf_token) {
+      this.setCsrfToken(data.csrf_token);
+    }
+    return data;
+  }
+
+  async logout(): Promise<OkResponse> {
+    try {
+      return await this.request<OkResponse>("POST", "/api/v1/auth/logout", {});
+    } finally {
+      this.csrfToken = null;
+    }
+  }
+
+  totpSetup(): Promise<TOTPSetupResponse> {
+    return this.request<TOTPSetupResponse>("POST", "/api/v1/auth/totp/setup", {});
+  }
+
+  totpEnable(code: string): Promise<TOTPEnableResponse> {
+    return this.request<TOTPEnableResponse>("POST", "/api/v1/auth/totp/enable", {
+      code
+    });
+  }
+
+  totpDisable(password: string, code: string): Promise<TOTPDisableResponse> {
+    return this.request<TOTPDisableResponse>("POST", "/api/v1/auth/totp/disable", {
+      password,
+      code
+    });
+  }
+
+  // Metrics & Alerts
+  getMetricsSummary(): Promise<MetricsSummaryDTO> {
+    return this.request<MetricsSummaryDTO>("GET", "/api/v1/metrics/summary");
+  }
+
+  getMetricsTimeseries(
+    nodeId: number,
+    range: TimeseriesRange
+  ): Promise<MetricsTimeseriesDTO> {
+    return this.request<MetricsTimeseriesDTO>(
+      "GET",
+      `/api/v1/metrics/timeseries${buildQuery({ node_id: nodeId, range })}`
+    );
+  }
+
+  listAlertRules(): Promise<ListEnvelope<AlertRuleDTO>> {
+    return this.request<ListEnvelope<AlertRuleDTO>>("GET", "/api/v1/alerts/rules");
+  }
+
+  createAlertRule(input: AlertRuleInput): Promise<AlertRuleDTO> {
+    return this.request<AlertRuleDTO>("POST", "/api/v1/alerts/rules", input);
+  }
+
+  updateAlertRule(id: number, input: Partial<AlertRuleInput>): Promise<AlertRuleDTO> {
+    return this.request<AlertRuleDTO>("PATCH", `/api/v1/alerts/rules/${id}`, input);
+  }
+
+  deleteAlertRule(id: number): Promise<OkResponse> {
+    return this.request<OkResponse>("DELETE", `/api/v1/alerts/rules/${id}`);
+  }
+
+  listAlertEvents(params?: {
+    state?: string;
+    limit?: number;
+  }): Promise<ListEnvelope<AlertEventDTO>> {
+    return this.request<ListEnvelope<AlertEventDTO>>(
+      "GET",
+      `/api/v1/alerts/events${buildQuery({
+        state: params?.state,
+        limit: params?.limit
+      })}`
+    );
+  }
+
+  // Users & Subscriptions
+  listUsers(params?: {
+    status?: string;
+    slot?: number;
+  }): Promise<ListEnvelope<UserDTO>> {
+    return this.request<ListEnvelope<UserDTO>>(
+      "GET",
+      `/api/v1/users${buildQuery({
+        status: params?.status,
+        slot: params?.slot
+      })}`
+    );
+  }
+
+  createUser(input: UserCreateInput): Promise<UserDTO> {
+    return this.request<UserDTO>("POST", "/api/v1/users", input);
+  }
+
+  updateUser(id: number, input: UserPatchInput): Promise<UserDTO> {
+    return this.request<UserDTO>("PATCH", `/api/v1/users/${id}`, input);
+  }
+
+  rotateUserToken(id: number): Promise<UserDTO> {
+    return this.request<UserDTO>("POST", `/api/v1/users/${id}/rotate-token`, {});
+  }
+
+  deleteUser(id: number): Promise<OkResponse> {
+    return this.request<OkResponse>("DELETE", `/api/v1/users/${id}`);
+  }
+
+  getUserSubscription(id: number): Promise<UserSubscriptionDTO> {
+    return this.request<UserSubscriptionDTO>(
+      "GET",
+      `/api/v1/users/${id}/subscription`
+    );
+  }
+
+  // Slots & Upstreams
+  listSlots(): Promise<ListEnvelope<SlotDTO>> {
+    return this.request<ListEnvelope<SlotDTO>>("GET", "/api/v1/slots");
+  }
+
+  createUpstream(slot: number, input: UpstreamCreateInput): Promise<UpstreamDTO> {
+    return this.request<UpstreamDTO>(
+      "POST",
+      `/api/v1/slots/${slot}/upstreams`,
+      input
+    );
+  }
+
+  deleteUpstream(slot: number, upstreamId: number): Promise<OkResponse> {
+    return this.request<OkResponse>(
+      "DELETE",
+      `/api/v1/slots/${slot}/upstreams/${upstreamId}`
+    );
+  }
+
+  probeUpstream(
+    slot: number,
+    upstreamId: number,
+    probeUrl?: string
+  ): Promise<ProbeResultDTO> {
+    return this.request<ProbeResultDTO>(
+      "POST",
+      `/api/v1/slots/${slot}/upstreams/${upstreamId}/probe`,
+      probeUrl ? { probe_url: probeUrl } : {}
+    );
+  }
+
+  applySlot(slot: number, input: SlotApplyInput): Promise<SlotDTO> {
+    return this.request<SlotDTO>("POST", `/api/v1/slots/${slot}/apply`, input);
+  }
+
+  rollbackSlot(slot: number): Promise<SlotDTO> {
+    return this.request<SlotDTO>("POST", `/api/v1/slots/${slot}/rollback`, {});
+  }
+
+  // Nodes & Audit
+  listNodes(): Promise<ListEnvelope<NodeDTO>> {
+    return this.request<ListEnvelope<NodeDTO>>("GET", "/api/v1/nodes");
+  }
+
+  createNode(input: NodeCreateInput): Promise<NodeDTO> {
+    return this.request<NodeDTO>("POST", "/api/v1/nodes", input);
+  }
+
+  updateNode(id: number, input: NodePatchInput): Promise<NodeDTO> {
+    return this.request<NodeDTO>("PATCH", `/api/v1/nodes/${id}`, input);
+  }
+
+  deleteNode(id: number): Promise<OkResponse> {
+    return this.request<OkResponse>("DELETE", `/api/v1/nodes/${id}`);
+  }
+
+  syncNode(id: number): Promise<NodeSyncResponse> {
+    return this.request<NodeSyncResponse>("POST", `/api/v1/nodes/${id}/sync`, {});
+  }
+
+  restartNode(id: number): Promise<NodeRestartResponse> {
+    return this.request<NodeRestartResponse>(
+      "POST",
+      `/api/v1/nodes/${id}/restart`,
+      {}
+    );
+  }
+
+  listAudit(params?: AuditFilterParams): Promise<ListEnvelope<AuditLogDTO>> {
+    return this.request<ListEnvelope<AuditLogDTO>>(
+      "GET",
+      `/api/v1/audit${buildQuery({
+        actor: params?.actor,
+        action: params?.action,
+        target_kind: params?.target_kind,
+        limit: params?.limit,
+        offset: params?.offset
+      })}`
+    );
+  }
+
+  // IP Health, Providers, Rotations
+  listIpChecks(params?: {
+    node_id?: number;
+    limit?: number;
+  }): Promise<ListEnvelope<IPCheckDTO>> {
+    return this.request<ListEnvelope<IPCheckDTO>>(
+      "GET",
+      `/api/v1/ip/checks${buildQuery({
+        node_id: params?.node_id,
+        limit: params?.limit
+      })}`
+    );
+  }
+
+  runIpChecks(nodeId?: number): Promise<ListEnvelope<IPCheckDTO>> {
+    return this.request<ListEnvelope<IPCheckDTO>>(
+      "POST",
+      "/api/v1/ip/checks/run",
+      nodeId !== undefined ? { node_id: nodeId } : {}
+    );
+  }
+
+  listProviders(): Promise<ListEnvelope<ProviderDTO>> {
+    return this.request<ListEnvelope<ProviderDTO>>("GET", "/api/v1/providers");
+  }
+
+  createProvider(input: ProviderCreateInput): Promise<ProviderDTO> {
+    return this.request<ProviderDTO>("POST", "/api/v1/providers", input);
+  }
+
+  deleteProvider(id: number): Promise<OkResponse> {
+    return this.request<OkResponse>("DELETE", `/api/v1/providers/${id}`);
+  }
+
+  listIpRotations(): Promise<ListEnvelope<IPRotationDTO>> {
+    return this.request<ListEnvelope<IPRotationDTO>>("GET", "/api/v1/ip/rotations");
+  }
+
+  planIpRotation(input: IPRotationPlanInput): Promise<IPRotationDTO> {
+    return this.request<IPRotationDTO>(
+      "POST",
+      "/api/v1/ip/rotations/plan",
+      input
+    );
+  }
+
+  gateIpRotation(id: number): Promise<IPRotationDTO> {
+    return this.request<IPRotationDTO>(
+      "POST",
+      `/api/v1/ip/rotations/${id}/gate`,
+      {}
+    );
+  }
+
+  cutoverIpRotation(id: number): Promise<IPRotationDTO> {
+    return this.request<IPRotationDTO>(
+      "POST",
+      `/api/v1/ip/rotations/${id}/cutover`,
+      {}
+    );
+  }
+
+  verifyIpRotation(id: number): Promise<IPRotationDTO> {
+    return this.request<IPRotationDTO>(
+      "POST",
+      `/api/v1/ip/rotations/${id}/verify`,
+      {}
+    );
+  }
+
+  rollbackIpRotation(id: number): Promise<IPRotationDTO> {
+    return this.request<IPRotationDTO>(
+      "POST",
+      `/api/v1/ip/rotations/${id}/rollback`,
+      {}
+    );
+  }
+}
+
+export const defaultApiClient = new WaygateApiClient();
