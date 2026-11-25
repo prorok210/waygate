@@ -15,6 +15,7 @@ interface NodesAuditPageProps {
   api: WaygateApiClient;
   initialNodes?: NodeDTO[];
   initialAudit?: AuditLogDTO[];
+  initialEditingNode?: NodeDTO | null;
 }
 
 interface NodeFormState {
@@ -63,10 +64,35 @@ function emptyNodeForm(): NodeFormState {
   };
 }
 
+function nodeToFormState(node: NodeDTO): NodeFormState {
+  return {
+    id: node.id,
+    name: node.name,
+    role: node.role,
+    agent_addr: node.agent_addr,
+    public_ipv4: node.public_ipv4,
+    public_ipv6: node.public_ipv6,
+    reality_mode: node.reality_mode,
+    reality_sni: node.reality_sni,
+    reality_dest: node.reality_dest,
+    cover_tls_port: String(node.cover_tls_port),
+    exit_sni_mux: node.exit_sni_mux,
+    direct_port: String(node.direct_port),
+    transit_port: String(node.transit_port),
+    relay_slot_ports: JSON.stringify(node.relay_slot_ports ?? {}),
+    reality_private_key: "",
+    reality_public_key: node.reality_public_key,
+    reality_short_id: node.reality_short_id,
+    host_label_base: node.host_label_base,
+    enabled: node.enabled
+  };
+}
+
 export function NodesAuditPage({
   api,
   initialNodes,
-  initialAudit
+  initialAudit,
+  initialEditingNode = null
 }: NodesAuditPageProps) {
   const [nodes, setNodes] = useState<NodeDTO[]>(initialNodes ?? []);
   const [audit, setAudit] = useState<AuditLogDTO[]>(initialAudit ?? []);
@@ -78,8 +104,10 @@ export function NodesAuditPage({
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
-  const [modalOpen, setModalOpen] = useState(false);
-  const [nodeForm, setNodeForm] = useState<NodeFormState>(emptyNodeForm());
+  const [modalOpen, setModalOpen] = useState(initialEditingNode !== null);
+  const [nodeForm, setNodeForm] = useState<NodeFormState>(
+    initialEditingNode ? nodeToFormState(initialEditingNode) : emptyNodeForm()
+  );
 
   const loadAll = useCallback(async () => {
     setLoading(true);
@@ -115,27 +143,7 @@ export function NodesAuditPage({
   }
 
   function openEditNode(node: NodeDTO) {
-    setNodeForm({
-      id: node.id,
-      name: node.name,
-      role: node.role,
-      agent_addr: node.agent_addr,
-      public_ipv4: node.public_ipv4,
-      public_ipv6: node.public_ipv6,
-      reality_mode: node.reality_mode,
-      reality_sni: node.reality_sni,
-      reality_dest: node.reality_dest,
-      cover_tls_port: String(node.cover_tls_port),
-      exit_sni_mux: node.exit_sni_mux,
-      direct_port: String(node.direct_port),
-      transit_port: String(node.transit_port),
-      relay_slot_ports: JSON.stringify(node.relay_slot_ports ?? {}),
-      reality_private_key: "",
-      reality_public_key: node.reality_public_key,
-      reality_short_id: node.reality_short_id,
-      host_label_base: node.host_label_base,
-      enabled: node.enabled
-    });
+    setNodeForm(nodeToFormState(node));
     setModalOpen(true);
   }
 
@@ -592,19 +600,19 @@ export function NodesAuditPage({
             </div>
           </div>
 
-          {nodeForm.reality_mode === "external" ? (
-            <div className="wg-field">
-              <label htmlFor="wg-node-dest">REALITY External Dest (host:port)</label>
-              <input
-                id="wg-node-dest"
-                className="wg-input wg-mono"
-                value={nodeForm.reality_dest}
-                onChange={(e) => setNodeForm({ ...nodeForm, reality_dest: e.target.value })}
-                placeholder="example.com:443"
-              />
-            </div>
-          ) : (
-            <div className="wg-form-row">
+          <div className="wg-form-row">
+            {nodeForm.reality_mode === "external" ? (
+              <div className="wg-field">
+                <label htmlFor="wg-node-dest">REALITY External Dest (host:port)</label>
+                <input
+                  id="wg-node-dest"
+                  className="wg-input wg-mono"
+                  value={nodeForm.reality_dest}
+                  onChange={(e) => setNodeForm({ ...nodeForm, reality_dest: e.target.value })}
+                  placeholder="example.com:443"
+                />
+              </div>
+            ) : (
               <div className="wg-field">
                 <label htmlFor="wg-node-cover">Cover TLS Port</label>
                 <input
@@ -617,20 +625,20 @@ export function NodesAuditPage({
                   }
                 />
               </div>
-              <div className="wg-field">
-                <label htmlFor="wg-node-label">Базовое имя в подписке</label>
-                <input
-                  id="wg-node-label"
-                  className="wg-input"
-                  value={nodeForm.host_label_base}
-                  onChange={(e) =>
-                    setNodeForm({ ...nodeForm, host_label_base: e.target.value })
-                  }
-                  placeholder="Relay или Exit"
-                />
-              </div>
+            )}
+            <div className="wg-field">
+              <label htmlFor="wg-node-label">Базовое имя в подписке</label>
+              <input
+                id="wg-node-label"
+                className="wg-input"
+                value={nodeForm.host_label_base}
+                onChange={(e) =>
+                  setNodeForm({ ...nodeForm, host_label_base: e.target.value })
+                }
+                placeholder="Relay или Exit"
+              />
             </div>
-          )}
+          </div>
 
           <div className="wg-form-row">
             <div className="wg-field">

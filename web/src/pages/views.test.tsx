@@ -421,6 +421,18 @@ describe("NodesAuditPage", () => {
     expect(html).toContain("Синхронизировать");
     expect(html).toContain("Перезапустить Xray");
     expect(html).toContain("node.sync");
+
+    const externalEditHtml = renderToStaticMarkup(
+      <NodesAuditPage
+        api={stubApi}
+        initialNodes={SAMPLE_NODES}
+        initialAudit={audit}
+        initialEditingNode={SAMPLE_NODES[1]}
+      />
+    );
+    expect(externalEditHtml).toContain("wg-node-dest");
+    expect(externalEditHtml).toContain("wg-node-label");
+    expect(externalEditHtml).toContain('value="Exit"');
   });
 });
 

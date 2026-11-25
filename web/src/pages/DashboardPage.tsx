@@ -155,10 +155,18 @@ export function DashboardPage({
   }, [initialSummary, loadDashboard]);
 
   useEffect(() => {
-    if (selectedNodeId !== null && (!initialTimeseries || timeseries?.node_id !== selectedNodeId || timeseries?.range !== range)) {
-      void loadSeries(selectedNodeId, range);
+    if (selectedNodeId === null) {
+      return;
     }
-  }, [selectedNodeId, range, initialTimeseries, loadSeries, timeseries?.node_id, timeseries?.range]);
+    if (
+      initialTimeseries &&
+      initialTimeseries.node_id === selectedNodeId &&
+      initialTimeseries.range === range
+    ) {
+      return;
+    }
+    void loadSeries(selectedNodeId, range);
+  }, [selectedNodeId, range, initialTimeseries, loadSeries]);
 
   function openCreateRule() {
     setRuleForm(emptyRuleForm());
