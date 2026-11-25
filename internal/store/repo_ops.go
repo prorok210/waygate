@@ -1,0 +1,869 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"fmt"
+	"strings"
+	"time"
+)
+
+// InsertMetricSample persists a single node metric snapshot.
+func (s *Store) InsertMetricSample(ctx context.Context, m *MetricSample) error {
+	if m == nil || m.NodeID <= 0 || m.TS <= 0 {
+		return fmt.Errorf("%w: metric sample node_id and ts > 0 are required", ErrInvalidInput)
+	}
+	res, err := s.db.ExecContext(ctx, `
+		INSERT INTO metric_samples(
+			node_id, ts, cpu_pct, mem_used_bytes, mem_total_bytes,
+			net_rx_bps, net_tx_bps, disk_used_pct, load1, xray_up, active_users
+		) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		m.NodeID, m.TS, m.CPUPct, m.MemUsedBytes, m.MemTotalBytes,
+		m.NetRxBps, m.NetTxBps, m.DiskUsedPct, m.Load1, boolToInt(m.XrayUp), m.ActiveUsers,
+	)
+	if err != nil {
+		return mapDBError("store: insert metric sample", err)
+	}
+	id, err := res.LastInsertId()
+	if err != nil {
+		return fmt.Errorf("store: insert metric sample last insert id: %w", err)
+	}
+	m.ID = id
+	return nil
+}
+
+// ListMetricSamples fetches raw metric samples for a node within [fromTS, toTS] ordered by ts ASC.
+func (s *Store) ListMetricSamples(ctx context.Context, nodeID int64, fromTS, toTS int64) ([]MetricSample, error) {
+	if toTS < fromTS {
+		return nil, fmt.Errorf("%w: toTS must be >= fromTS", ErrInvalidInput)
+	}
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT id, node_id, ts, cpu_pct, mem_used_bytes, mem_total_bytes,
+		       net_rx_bps, net_tx_bps, disk_used_pct, load1, xray_up, active_users
+		FROM metric_samples
+		WHERE node_id = ? AND ts >= ? AND ts <= ?
+		ORDER BY ts ASC, id ASC`,
+		nodeID, fromTS, toTS)
+	if err != nil {
+		return nil, mapDBError("store: list metric samples", err)
+	}
+	defer rows.Close()
+
+	var out []MetricSample
+	for rows.Next() {
+		var (
+			m         MetricSample
+			xrayUpInt int
+		)
+		if err := rows.Scan(
+			&m.ID, &m.NodeID, &m.TS, &m.CPUPct, &m.MemUsedBytes, &m.MemTotalBytes,
+			&m.NetRxBps, &m.NetTxBps, &m.DiskUsedPct, &m.Load1, &xrayUpInt, &m.ActiveUsers,
+		); err != nil {
+			return nil, fmt.Errorf("store: scan metric sample: %w", err)
+		}
+		m.XrayUp = intToBool(xrayUpInt)
+		out = append(out, m)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("store: iterate metric samples: %w", err)
+	}
+	return out, nil
+}
+
+// QueryAggregatedMetrics downsamples metric_samples for a node over [fromTS, toTS]
+// into fixed-size buckets of bucketSec seconds.
+func (s *Store) QueryAggregatedMetrics(ctx context.Context, nodeID int64, fromTS, toTS, bucketSec int64) ([]AggregatedMetricBucket, error) {
+	if bucketSec <= 0 {
+		return nil, fmt.Errorf("%w: bucketSec must be > 0", ErrInvalidInput)
+	}
+	if toTS < fromTS {
+		return nil, fmt.Errorf("%w: toTS must be >= fromTS", ErrInvalidInput)
+	}
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT
+			node_id,
+			(ts / ?) * ? AS bucket_ts,
+			COUNT(*) AS sample_count,
+			AVG(cpu_pct) AS avg_cpu_pct,
+			MAX(cpu_pct) AS max_cpu_pct,
+			CAST(ROUND(AVG(mem_used_bytes)) AS INTEGER) AS avg_mem_used_bytes,
+			MAX(mem_total_bytes) AS max_mem_total_bytes,
+			CAST(ROUND(AVG(net_rx_bps)) AS INTEGER) AS avg_net_rx_bps,
+			CAST(ROUND(AVG(net_tx_bps)) AS INTEGER) AS avg_net_tx_bps,
+			AVG(disk_used_pct) AS avg_disk_used_pct,
+			AVG(load1) AS avg_load1,
+			AVG(xray_up) AS xray_up_ratio,
+			MAX(active_users) AS max_active_users
+		FROM metric_samples
+		WHERE node_id = ? AND ts >= ? AND ts <= ?
+		GROUP BY node_id, bucket_ts
+		ORDER BY bucket_ts ASC`,
+		bucketSec, bucketSec, nodeID, fromTS, toTS)
+	if err != nil {
+		return nil, mapDBError("store: query aggregated metrics", err)
+	}
+	defer rows.Close()
+
+	var out []AggregatedMetricBucket
+	for rows.Next() {
+		var b AggregatedMetricBucket
+		if err := rows.Scan(
+			&b.NodeID, &b.BucketTS, &b.SampleCount,
+			&b.AvgCPUPct, &b.MaxCPUPct,
+			&b.AvgMemUsedBytes, &b.MaxMemTotalBytes,
+			&b.AvgNetRxBps, &b.AvgNetTxBps,
+			&b.AvgDiskUsedPct, &b.AvgLoad1,
+			&b.XrayUpRatio, &b.MaxActiveUsers,
+		); err != nil {
+			return nil, fmt.Errorf("store: scan aggregated metric bucket: %w", err)
+		}
+		out = append(out, b)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("store: iterate aggregated metrics: %w", err)
+	}
+	return out, nil
+}
+
+// PruneMetricSamples deletes samples with ts < beforeTS and returns the number removed.
+func (s *Store) PruneMetricSamples(ctx context.Context, beforeTS int64) (int64, error) {
+	res, err := s.db.ExecContext(ctx, `DELETE FROM metric_samples WHERE ts < ?`, beforeTS)
+	if err != nil {
+		return 0, mapDBError("store: prune metric samples", err)
+	}
+	return res.RowsAffected()
+}
+
+// CreateAlertRule inserts a new alert rule.
+func (s *Store) CreateAlertRule(ctx context.Context, r *AlertRule) error {
+	if r == nil || r.Name == "" || r.Metric == "" || r.Operator == "" {
+		return fmt.Errorf("%w: alert rule name, metric, and operator are required", ErrInvalidInput)
+	}
+	if r.Severity == "" {
+		r.Severity = "warning"
+	}
+
+	res, err := s.db.ExecContext(ctx, `
+		INSERT INTO alert_rules(
+			name, metric, operator, threshold, duration_sec, severity, enabled, muted_until
+		) VALUES(?, ?, ?, ?, ?, ?, ?, ?)`,
+		r.Name, r.Metric, r.Operator, r.Threshold, r.DurationSec,
+		r.Severity, boolToInt(r.Enabled), formatNullTime(r.MutedUntil),
+	)
+	if err != nil {
+		return mapDBError("store: create alert rule", err)
+	}
+	id, err := res.LastInsertId()
+	if err != nil {
+		return fmt.Errorf("store: create alert rule last insert id: %w", err)
+	}
+	r.ID = id
+	return nil
+}
+
+func scanAlertRule(scanner interface{ Scan(...any) error }) (*AlertRule, error) {
+	var (
+		r          AlertRule
+		enabledInt int
+		mutedNS    sql.NullString
+	)
+	if err := scanner.Scan(
+		&r.ID, &r.Name, &r.Metric, &r.Operator, &r.Threshold,
+		&r.DurationSec, &r.Severity, &enabledInt, &mutedNS,
+	); err != nil {
+		return nil, err
+	}
+	var err error
+	r.Enabled = intToBool(enabledInt)
+	if r.MutedUntil, err = parseNullTime(mutedNS); err != nil {
+		return nil, err
+	}
+	return &r, nil
+}
+
+// GetAlertRuleByID fetches an alert rule by ID.
+func (s *Store) GetAlertRuleByID(ctx context.Context, id int64) (*AlertRule, error) {
+	row := s.db.QueryRowContext(ctx, `
+		SELECT id, name, metric, operator, threshold, duration_sec, severity, enabled, muted_until
+		FROM alert_rules WHERE id = ?`, id)
+	r, err := scanAlertRule(row)
+	if err != nil {
+		return nil, mapDBError("store: get alert rule by id", err)
+	}
+	return r, nil
+}
+
+// GetAlertRuleByName fetches an alert rule by unique name.
+func (s *Store) GetAlertRuleByName(ctx context.Context, name string) (*AlertRule, error) {
+	row := s.db.QueryRowContext(ctx, `
+		SELECT id, name, metric, operator, threshold, duration_sec, severity, enabled, muted_until
+		FROM alert_rules WHERE name = ?`, name)
+	r, err := scanAlertRule(row)
+	if err != nil {
+		return nil, mapDBError("store: get alert rule by name", err)
+	}
+	return r, nil
+}
+
+// ListAlertRules returns all alert rules (optionally only enabled ones) ordered by id ASC.
+func (s *Store) ListAlertRules(ctx context.Context, enabledOnly bool) ([]AlertRule, error) {
+	query := `SELECT id, name, metric, operator, threshold, duration_sec, severity, enabled, muted_until FROM alert_rules`
+	if enabledOnly {
+		query += ` WHERE enabled = 1`
+	}
+	query += ` ORDER BY id ASC`
+
+	rows, err := s.db.QueryContext(ctx, query)
+	if err != nil {
+		return nil, mapDBError("store: list alert rules", err)
+	}
+	defer rows.Close()
+
+	var out []AlertRule
+	for rows.Next() {
+		r, err := scanAlertRule(rows)
+		if err != nil {
+			return nil, fmt.Errorf("store: scan alert rule: %w", err)
+		}
+		out = append(out, *r)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("store: iterate alert rules: %w", err)
+	}
+	return out, nil
+}
+
+// UpdateAlertRule updates an existing alert rule.
+func (s *Store) UpdateAlertRule(ctx context.Context, r *AlertRule) error {
+	if r == nil || r.ID <= 0 {
+		return fmt.Errorf("%w: alert rule id is required", ErrInvalidInput)
+	}
+	res, err := s.db.ExecContext(ctx, `
+		UPDATE alert_rules SET
+			name = ?, metric = ?, operator = ?, threshold = ?,
+			duration_sec = ?, severity = ?, enabled = ?, muted_until = ?
+		WHERE id = ?`,
+		r.Name, r.Metric, r.Operator, r.Threshold,
+		r.DurationSec, r.Severity, boolToInt(r.Enabled), formatNullTime(r.MutedUntil), r.ID,
+	)
+	if err != nil {
+		return mapDBError("store: update alert rule", err)
+	}
+	return requireAffected(res)
+}
+
+// SetAlertRuleMute sets or clears muted_until on an alert rule.
+func (s *Store) SetAlertRuleMute(ctx context.Context, id int64, mutedUntil *time.Time) error {
+	res, err := s.db.ExecContext(ctx, `UPDATE alert_rules SET muted_until = ? WHERE id = ?`, formatNullTime(mutedUntil), id)
+	if err != nil {
+		return mapDBError("store: mute alert rule", err)
+	}
+	return requireAffected(res)
+}
+
+// DeleteAlertRule deletes an alert rule by ID (cascading to alert_events).
+func (s *Store) DeleteAlertRule(ctx context.Context, id int64) error {
+	res, err := s.db.ExecContext(ctx, `DELETE FROM alert_rules WHERE id = ?`, id)
+	if err != nil {
+		return mapDBError("store: delete alert rule", err)
+	}
+	return requireAffected(res)
+}
+
+// CreateAlertEvent inserts a new alert event.
+func (s *Store) CreateAlertEvent(ctx context.Context, e *AlertEvent) error {
+	if e == nil || e.RuleID <= 0 || e.State == "" {
+		return fmt.Errorf("%w: alert event rule_id and state are required", ErrInvalidInput)
+	}
+	if e.FiredAt.IsZero() {
+		e.FiredAt = nowUTC()
+	}
+
+	res, err := s.db.ExecContext(ctx, `
+		INSERT INTO alert_events(rule_id, node_id, state, value, message, fired_at, resolved_at)
+		VALUES(?, ?, ?, ?, ?, ?, ?)`,
+		e.RuleID, nullInt64(e.NodeID), e.State, e.Value, e.Message,
+		formatTime(e.FiredAt), formatNullTime(e.ResolvedAt),
+	)
+	if err != nil {
+		return mapDBError("store: create alert event", err)
+	}
+	id, err := res.LastInsertId()
+	if err != nil {
+		return fmt.Errorf("store: create alert event last insert id: %w", err)
+	}
+	e.ID = id
+	return nil
+}
+
+func scanAlertEvent(scanner interface{ Scan(...any) error }) (*AlertEvent, error) {
+	var (
+		e          AlertEvent
+		nodeID     sql.NullInt64
+		firedRaw   string
+		resolvedNS sql.NullString
+	)
+	if err := scanner.Scan(
+		&e.ID, &e.RuleID, &nodeID, &e.State, &e.Value, &e.Message, &firedRaw, &resolvedNS,
+	); err != nil {
+		return nil, err
+	}
+	var err error
+	e.NodeID = ptrInt64(nodeID)
+	if e.FiredAt, err = parseTime(firedRaw); err != nil {
+		return nil, err
+	}
+	if e.ResolvedAt, err = parseNullTime(resolvedNS); err != nil {
+		return nil, err
+	}
+	return &e, nil
+}
+
+// GetAlertEventByID fetches an alert event by ID.
+func (s *Store) GetAlertEventByID(ctx context.Context, id int64) (*AlertEvent, error) {
+	row := s.db.QueryRowContext(ctx, `
+		SELECT id, rule_id, node_id, state, value, message, fired_at, resolved_at
+		FROM alert_events WHERE id = ?`, id)
+	e, err := scanAlertEvent(row)
+	if err != nil {
+		return nil, mapDBError("store: get alert event by id", err)
+	}
+	return e, nil
+}
+
+// GetFiringAlertEvent returns the active firing event for (ruleID, nodeID), if any.
+func (s *Store) GetFiringAlertEvent(ctx context.Context, ruleID int64, nodeID *int64) (*AlertEvent, error) {
+	var row *sql.Row
+	if nodeID == nil {
+		row = s.db.QueryRowContext(ctx, `
+			SELECT id, rule_id, node_id, state, value, message, fired_at, resolved_at
+			FROM alert_events
+			WHERE rule_id = ? AND node_id IS NULL AND state = 'firing'
+			ORDER BY fired_at DESC, id DESC LIMIT 1`, ruleID)
+	} else {
+		row = s.db.QueryRowContext(ctx, `
+			SELECT id, rule_id, node_id, state, value, message, fired_at, resolved_at
+			FROM alert_events
+			WHERE rule_id = ? AND node_id = ? AND state = 'firing'
+			ORDER BY fired_at DESC, id DESC LIMIT 1`, ruleID, *nodeID)
+	}
+	e, err := scanAlertEvent(row)
+	if err != nil {
+		return nil, mapDBError("store: get firing alert event", err)
+	}
+	return e, nil
+}
+
+// ListAlertEvents lists alert events optionally filtered by state ("firing" | "resolved").
+func (s *Store) ListAlertEvents(ctx context.Context, state string, limit int) ([]AlertEvent, error) {
+	if limit <= 0 {
+		limit = 100
+	}
+	query := `SELECT id, rule_id, node_id, state, value, message, fired_at, resolved_at FROM alert_events`
+	var args []any
+	if state != "" {
+		query += ` WHERE state = ?`
+		args = append(args, state)
+	}
+	query += ` ORDER BY fired_at DESC, id DESC LIMIT ?`
+	args = append(args, limit)
+
+	rows, err := s.db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, mapDBError("store: list alert events", err)
+	}
+	defer rows.Close()
+
+	var out []AlertEvent
+	for rows.Next() {
+		e, err := scanAlertEvent(rows)
+		if err != nil {
+			return nil, fmt.Errorf("store: scan alert event: %w", err)
+		}
+		out = append(out, *e)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("store: iterate alert events: %w", err)
+	}
+	return out, nil
+}
+
+// ResolveAlertEvent marks an alert event as resolved.
+func (s *Store) ResolveAlertEvent(ctx context.Context, id int64, resolvedAt time.Time) error {
+	if resolvedAt.IsZero() {
+		resolvedAt = nowUTC()
+	}
+	res, err := s.db.ExecContext(ctx, `
+		UPDATE alert_events SET state = 'resolved', resolved_at = ? WHERE id = ?`,
+		formatTime(resolvedAt), id)
+	if err != nil {
+		return mapDBError("store: resolve alert event", err)
+	}
+	return requireAffected(res)
+}
+
+// InsertIPCheck records a node IP probe result.
+func (s *Store) InsertIPCheck(ctx context.Context, c *IPCheck) error {
+	if c == nil || c.NodeID <= 0 || c.IP == "" || c.Family == "" || c.Port <= 0 {
+		return fmt.Errorf("%w: ip check node_id, ip, family, and port are required", ErrInvalidInput)
+	}
+	if c.CheckedAt.IsZero() {
+		c.CheckedAt = nowUTC()
+	}
+
+	res, err := s.db.ExecContext(ctx, `
+		INSERT INTO ip_checks(node_id, ip, family, port, ok, rtt_ms, detail, checked_at)
+		VALUES(?, ?, ?, ?, ?, ?, ?, ?)`,
+		c.NodeID, c.IP, c.Family, c.Port, boolToInt(c.OK),
+		c.RTTMs, c.Detail, formatTime(c.CheckedAt),
+	)
+	if err != nil {
+		return mapDBError("store: insert ip check", err)
+	}
+	id, err := res.LastInsertId()
+	if err != nil {
+		return fmt.Errorf("store: insert ip check last insert id: %w", err)
+	}
+	c.ID = id
+	return nil
+}
+
+func scanIPCheck(scanner interface{ Scan(...any) error }) (*IPCheck, error) {
+	var (
+		c          IPCheck
+		okInt      int
+		checkedRaw string
+	)
+	if err := scanner.Scan(
+		&c.ID, &c.NodeID, &c.IP, &c.Family, &c.Port, &okInt, &c.RTTMs, &c.Detail, &checkedRaw,
+	); err != nil {
+		return nil, err
+	}
+	var err error
+	c.OK = intToBool(okInt)
+	if c.CheckedAt, err = parseTime(checkedRaw); err != nil {
+		return nil, err
+	}
+	return &c, nil
+}
+
+// ListIPChecks returns recent IP checks for a node ordered by checked_at DESC.
+func (s *Store) ListIPChecks(ctx context.Context, nodeID int64, limit int) ([]IPCheck, error) {
+	if limit <= 0 {
+		limit = 100
+	}
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT id, node_id, ip, family, port, ok, rtt_ms, detail, checked_at
+		FROM ip_checks
+		WHERE node_id = ?
+		ORDER BY checked_at DESC, id DESC
+		LIMIT ?`, nodeID, limit)
+	if err != nil {
+		return nil, mapDBError("store: list ip checks", err)
+	}
+	defer rows.Close()
+
+	var out []IPCheck
+	for rows.Next() {
+		c, err := scanIPCheck(rows)
+		if err != nil {
+			return nil, fmt.Errorf("store: scan ip check: %w", err)
+		}
+		out = append(out, *c)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("store: iterate ip checks: %w", err)
+	}
+	return out, nil
+}
+
+// GetLatestIPChecks returns the single most recent check per (ip, family) for a node.
+func (s *Store) GetLatestIPChecks(ctx context.Context, nodeID int64) ([]IPCheck, error) {
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT id, node_id, ip, family, port, ok, rtt_ms, detail, checked_at
+		FROM (
+			SELECT id, node_id, ip, family, port, ok, rtt_ms, detail, checked_at,
+			       ROW_NUMBER() OVER (PARTITION BY ip, family ORDER BY checked_at DESC, id DESC) AS rn
+			FROM ip_checks
+			WHERE node_id = ?
+		)
+		WHERE rn = 1
+		ORDER BY family ASC, ip ASC`, nodeID)
+	if err != nil {
+		return nil, mapDBError("store: get latest ip checks", err)
+	}
+	defer rows.Close()
+
+	var out []IPCheck
+	for rows.Next() {
+		c, err := scanIPCheck(rows)
+		if err != nil {
+			return nil, fmt.Errorf("store: scan latest ip check: %w", err)
+		}
+		out = append(out, *c)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("store: iterate latest ip checks: %w", err)
+	}
+	return out, nil
+}
+
+// PruneIPChecks removes IP check records older than before.
+func (s *Store) PruneIPChecks(ctx context.Context, before time.Time) (int64, error) {
+	res, err := s.db.ExecContext(ctx, `DELETE FROM ip_checks WHERE checked_at < ?`, formatTime(before))
+	if err != nil {
+		return 0, mapDBError("store: prune ip checks", err)
+	}
+	return res.RowsAffected()
+}
+
+// CreateProvider inserts a new IP/DNS provider configuration.
+func (s *Store) CreateProvider(ctx context.Context, p *Provider) error {
+	if p == nil || p.Name == "" || p.Kind == "" {
+		return fmt.Errorf("%w: provider name and kind are required", ErrInvalidInput)
+	}
+	now := nowUTC()
+	if p.CreatedAt.IsZero() {
+		p.CreatedAt = now
+	}
+	if p.UpdatedAt.IsZero() {
+		p.UpdatedAt = p.CreatedAt
+	}
+
+	res, err := s.db.ExecContext(ctx, `
+		INSERT INTO providers(name, kind, config_enc, created_at, updated_at)
+		VALUES(?, ?, ?, ?, ?)`,
+		p.Name, p.Kind, p.ConfigEnc, formatTime(p.CreatedAt), formatTime(p.UpdatedAt),
+	)
+	if err != nil {
+		return mapDBError("store: create provider", err)
+	}
+	id, err := res.LastInsertId()
+	if err != nil {
+		return fmt.Errorf("store: create provider last insert id: %w", err)
+	}
+	p.ID = id
+	return nil
+}
+
+func scanProvider(scanner interface{ Scan(...any) error }) (*Provider, error) {
+	var (
+		p          Provider
+		createdRaw string
+		updatedRaw string
+	)
+	if err := scanner.Scan(&p.ID, &p.Name, &p.Kind, &p.ConfigEnc, &createdRaw, &updatedRaw); err != nil {
+		return nil, err
+	}
+	var err error
+	if p.CreatedAt, err = parseTime(createdRaw); err != nil {
+		return nil, err
+	}
+	if p.UpdatedAt, err = parseTime(updatedRaw); err != nil {
+		return nil, err
+	}
+	return &p, nil
+}
+
+// GetProviderByID fetches a provider by ID.
+func (s *Store) GetProviderByID(ctx context.Context, id int64) (*Provider, error) {
+	row := s.db.QueryRowContext(ctx, `
+		SELECT id, name, kind, config_enc, created_at, updated_at
+		FROM providers WHERE id = ?`, id)
+	p, err := scanProvider(row)
+	if err != nil {
+		return nil, mapDBError("store: get provider by id", err)
+	}
+	return p, nil
+}
+
+// GetProviderByName fetches a provider by unique name.
+func (s *Store) GetProviderByName(ctx context.Context, name string) (*Provider, error) {
+	row := s.db.QueryRowContext(ctx, `
+		SELECT id, name, kind, config_enc, created_at, updated_at
+		FROM providers WHERE name = ?`, name)
+	p, err := scanProvider(row)
+	if err != nil {
+		return nil, mapDBError("store: get provider by name", err)
+	}
+	return p, nil
+}
+
+// ListProviders returns all providers ordered by name ASC.
+func (s *Store) ListProviders(ctx context.Context) ([]Provider, error) {
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT id, name, kind, config_enc, created_at, updated_at
+		FROM providers ORDER BY name ASC, id ASC`)
+	if err != nil {
+		return nil, mapDBError("store: list providers", err)
+	}
+	defer rows.Close()
+
+	var out []Provider
+	for rows.Next() {
+		p, err := scanProvider(rows)
+		if err != nil {
+			return nil, fmt.Errorf("store: scan provider: %w", err)
+		}
+		out = append(out, *p)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("store: iterate providers: %w", err)
+	}
+	return out, nil
+}
+
+// UpdateProvider updates an existing provider's name, kind, and encrypted config.
+func (s *Store) UpdateProvider(ctx context.Context, p *Provider) error {
+	if p == nil || p.ID <= 0 {
+		return fmt.Errorf("%w: provider id is required", ErrInvalidInput)
+	}
+	p.UpdatedAt = nowUTC()
+	res, err := s.db.ExecContext(ctx, `
+		UPDATE providers SET name = ?, kind = ?, config_enc = ?, updated_at = ? WHERE id = ?`,
+		p.Name, p.Kind, p.ConfigEnc, formatTime(p.UpdatedAt), p.ID)
+	if err != nil {
+		return mapDBError("store: update provider", err)
+	}
+	return requireAffected(res)
+}
+
+// DeleteProvider deletes a provider by ID.
+func (s *Store) DeleteProvider(ctx context.Context, id int64) error {
+	res, err := s.db.ExecContext(ctx, `DELETE FROM providers WHERE id = ?`, id)
+	if err != nil {
+		return mapDBError("store: delete provider", err)
+	}
+	return requireAffected(res)
+}
+
+// CreateIPRotation inserts a new IP rotation state machine record.
+func (s *Store) CreateIPRotation(ctx context.Context, r *IPRotation) error {
+	if r == nil || r.NodeID <= 0 || r.State == "" {
+		return fmt.Errorf("%w: ip rotation node_id and state are required", ErrInvalidInput)
+	}
+	now := nowUTC()
+	if r.CreatedAt.IsZero() {
+		r.CreatedAt = now
+	}
+	if r.UpdatedAt.IsZero() {
+		r.UpdatedAt = r.CreatedAt
+	}
+	if r.PlanJSON == "" {
+		r.PlanJSON = "{}"
+	}
+	if r.RollbackJSON == "" {
+		r.RollbackJSON = "{}"
+	}
+
+	res, err := s.db.ExecContext(ctx, `
+		INSERT INTO ip_rotations(
+			node_id, provider_id, state, old_ipv4, new_ipv4, old_ipv6, new_ipv6,
+			plan_json, rollback_json, error, created_at, updated_at
+		) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		r.NodeID, nullInt64(r.ProviderID), r.State, r.OldIPv4, r.NewIPv4, r.OldIPv6, r.NewIPv6,
+		r.PlanJSON, r.RollbackJSON, r.Error, formatTime(r.CreatedAt), formatTime(r.UpdatedAt),
+	)
+	if err != nil {
+		return mapDBError("store: create ip rotation", err)
+	}
+	id, err := res.LastInsertId()
+	if err != nil {
+		return fmt.Errorf("store: create ip rotation last insert id: %w", err)
+	}
+	r.ID = id
+	return nil
+}
+
+func scanIPRotation(scanner interface{ Scan(...any) error }) (*IPRotation, error) {
+	var (
+		r          IPRotation
+		provID     sql.NullInt64
+		createdRaw string
+		updatedRaw string
+	)
+	if err := scanner.Scan(
+		&r.ID, &r.NodeID, &provID, &r.State, &r.OldIPv4, &r.NewIPv4, &r.OldIPv6, &r.NewIPv6,
+		&r.PlanJSON, &r.RollbackJSON, &r.Error, &createdRaw, &updatedRaw,
+	); err != nil {
+		return nil, err
+	}
+	var err error
+	r.ProviderID = ptrInt64(provID)
+	if r.CreatedAt, err = parseTime(createdRaw); err != nil {
+		return nil, err
+	}
+	if r.UpdatedAt, err = parseTime(updatedRaw); err != nil {
+		return nil, err
+	}
+	return &r, nil
+}
+
+// GetIPRotationByID fetches an IP rotation record by ID.
+func (s *Store) GetIPRotationByID(ctx context.Context, id int64) (*IPRotation, error) {
+	row := s.db.QueryRowContext(ctx, `
+		SELECT id, node_id, provider_id, state, old_ipv4, new_ipv4, old_ipv6, new_ipv6,
+		       plan_json, rollback_json, error, created_at, updated_at
+		FROM ip_rotations WHERE id = ?`, id)
+	r, err := scanIPRotation(row)
+	if err != nil {
+		return nil, mapDBError("store: get ip rotation by id", err)
+	}
+	return r, nil
+}
+
+// ListIPRotations returns IP rotations optionally filtered by nodeID, newest first.
+func (s *Store) ListIPRotations(ctx context.Context, nodeID *int64, limit int) ([]IPRotation, error) {
+	if limit <= 0 {
+		limit = 50
+	}
+	query := `
+		SELECT id, node_id, provider_id, state, old_ipv4, new_ipv4, old_ipv6, new_ipv6,
+		       plan_json, rollback_json, error, created_at, updated_at
+		FROM ip_rotations`
+	var args []any
+	if nodeID != nil {
+		query += ` WHERE node_id = ?`
+		args = append(args, *nodeID)
+	}
+	query += ` ORDER BY created_at DESC, id DESC LIMIT ?`
+	args = append(args, limit)
+
+	rows, err := s.db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, mapDBError("store: list ip rotations", err)
+	}
+	defer rows.Close()
+
+	var out []IPRotation
+	for rows.Next() {
+		r, err := scanIPRotation(rows)
+		if err != nil {
+			return nil, fmt.Errorf("store: scan ip rotation: %w", err)
+		}
+		out = append(out, *r)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("store: iterate ip rotations: %w", err)
+	}
+	return out, nil
+}
+
+// UpdateIPRotation persists state, IPs, plans, and error updates for an IP rotation.
+func (s *Store) UpdateIPRotation(ctx context.Context, r *IPRotation) error {
+	if r == nil || r.ID <= 0 {
+		return fmt.Errorf("%w: ip rotation id is required", ErrInvalidInput)
+	}
+	if r.PlanJSON == "" {
+		r.PlanJSON = "{}"
+	}
+	if r.RollbackJSON == "" {
+		r.RollbackJSON = "{}"
+	}
+	r.UpdatedAt = nowUTC()
+
+	res, err := s.db.ExecContext(ctx, `
+		UPDATE ip_rotations SET
+			provider_id = ?, state = ?, old_ipv4 = ?, new_ipv4 = ?, old_ipv6 = ?, new_ipv6 = ?,
+			plan_json = ?, rollback_json = ?, error = ?, updated_at = ?
+		WHERE id = ?`,
+		nullInt64(r.ProviderID), r.State, r.OldIPv4, r.NewIPv4, r.OldIPv6, r.NewIPv6,
+		r.PlanJSON, r.RollbackJSON, r.Error, formatTime(r.UpdatedAt), r.ID,
+	)
+	if err != nil {
+		return mapDBError("store: update ip rotation", err)
+	}
+	return requireAffected(res)
+}
+
+// AppendAuditLog inserts an immutable audit log entry.
+func (s *Store) AppendAuditLog(ctx context.Context, a *AuditLog) error {
+	if a == nil || a.Actor == "" || a.Action == "" {
+		return fmt.Errorf("%w: audit_log actor and action are required", ErrInvalidInput)
+	}
+	if a.CreatedAt.IsZero() {
+		a.CreatedAt = nowUTC()
+	}
+	if a.MetaJSON == "" {
+		a.MetaJSON = "{}"
+	}
+
+	res, err := s.db.ExecContext(ctx, `
+		INSERT INTO audit_log(actor, action, target_kind, target_id, meta_json, created_at)
+		VALUES(?, ?, ?, ?, ?, ?)`,
+		a.Actor, a.Action, a.TargetKind, a.TargetID, a.MetaJSON, formatTime(a.CreatedAt),
+	)
+	if err != nil {
+		return mapDBError("store: append audit log", err)
+	}
+	id, err := res.LastInsertId()
+	if err != nil {
+		return fmt.Errorf("store: append audit log last insert id: %w", err)
+	}
+	a.ID = id
+	return nil
+}
+
+// ListAuditLogs returns audit log entries matching optional filter, newest first.
+func (s *Store) ListAuditLogs(ctx context.Context, filter AuditLogFilter) ([]AuditLog, error) {
+	limit := filter.Limit
+	if limit <= 0 {
+		limit = 100
+	}
+	offset := filter.Offset
+	if offset < 0 {
+		offset = 0
+	}
+
+	var where []string
+	var args []any
+	if filter.Actor != "" {
+		where = append(where, "actor = ?")
+		args = append(args, filter.Actor)
+	}
+	if filter.Action != "" {
+		where = append(where, "action = ?")
+		args = append(args, filter.Action)
+	}
+	if filter.TargetKind != "" {
+		where = append(where, "target_kind = ?")
+		args = append(args, filter.TargetKind)
+	}
+	if filter.TargetID != "" {
+		where = append(where, "target_id = ?")
+		args = append(args, filter.TargetID)
+	}
+
+	query := `SELECT id, actor, action, target_kind, target_id, meta_json, created_at FROM audit_log`
+	if len(where) > 0 {
+		query += ` WHERE ` + strings.Join(where, " AND ")
+	}
+	query += ` ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?`
+	args = append(args, limit, offset)
+
+	rows, err := s.db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, mapDBError("store: list audit logs", err)
+	}
+	defer rows.Close()
+
+	var out []AuditLog
+	for rows.Next() {
+		var (
+			a          AuditLog
+			createdRaw string
+		)
+		if err := rows.Scan(&a.ID, &a.Actor, &a.Action, &a.TargetKind, &a.TargetID, &a.MetaJSON, &createdRaw); err != nil {
+			return nil, fmt.Errorf("store: scan audit log: %w", err)
+		}
+		var err error
+		if a.CreatedAt, err = parseTime(createdRaw); err != nil {
+			return nil, err
+		}
+		out = append(out, a)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("store: iterate audit logs: %w", err)
+	}
+	return out, nil
+}
