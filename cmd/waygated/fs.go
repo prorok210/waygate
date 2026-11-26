@@ -34,6 +34,7 @@ func readSecretFileNoSymlink(path string, maxBytes int64) ([]byte, error) {
 		return nil, err
 	}
 
+	//nolint:gosec // G304: path is validated by validateRegularFilePath and checkNoSymlinkComponents and opened with O_NOFOLLOW.
 	f, err := os.OpenFile(clean, os.O_RDONLY|openNoFollow, 0)
 	if err != nil {
 		if isSymlinkOpenErr(err) {
@@ -41,7 +42,7 @@ func readSecretFileNoSymlink(path string, maxBytes int64) ([]byte, error) {
 		}
 		return nil, err
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 
 	fi, err := f.Stat()
 	if err != nil {
@@ -163,11 +164,15 @@ func validateNodeFileName(raw string) (string, error) {
 		return "", errors.New("invalid node name")
 	}
 	for _, r := range name {
-		if !((r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '-' || r == '_' || r == '.') {
+		if !isValidNodeFileNameRune(r) {
 			return "", errors.New("node name may only contain letters, digits, '.', '-', and '_'")
 		}
 	}
 	return name, nil
+}
+
+func isValidNodeFileNameRune(r rune) bool {
+	return (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '-' || r == '_' || r == '.'
 }
 
 func hasControlChars(s string) bool {

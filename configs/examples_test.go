@@ -12,10 +12,12 @@ import (
 	"path"
 	"path/filepath"
 	"reflect"
-	"slices"
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/prorok210/waygate/internal/agent"
 	"github.com/prorok210/waygate/internal/config"
@@ -45,96 +47,43 @@ type agentExampleConfig struct {
 
 func TestWaygatedExampleConfig(t *testing.T) {
 	cfg, err := config.LoadWithEnv("waygated.example.json", nil)
-	if err != nil {
-		t.Fatalf("config.LoadWithEnv(waygated.example.json) failed: %v", err)
-	}
+	require.NoError(t, err, "config.LoadWithEnv(waygated.example.json)")
 
-	if cfg.DataDir != "/var/lib/waygate" {
-		t.Errorf("DataDir = %q, want /var/lib/waygate", cfg.DataDir)
-	}
-	if cfg.DBPath != filepath.Join("/var/lib/waygate", "waygate.db") {
-		t.Errorf("DBPath = %q, want derived /var/lib/waygate/waygate.db", cfg.DBPath)
-	}
-	if cfg.MasterKeyPath != filepath.Join("/var/lib/waygate", "master.key") {
-		t.Errorf("MasterKeyPath = %q, want derived /var/lib/waygate/master.key", cfg.MasterKeyPath)
-	}
-	if cfg.PKIDir != filepath.Join("/var/lib/waygate", "pki") {
-		t.Errorf("PKIDir = %q, want derived /var/lib/waygate/pki", cfg.PKIDir)
-	}
-	if cfg.AdminListen != "127.0.0.1:8090" {
-		t.Errorf("AdminListen = %q, want 127.0.0.1:8090", cfg.AdminListen)
-	}
-	if cfg.SubListen != "127.0.0.1:8091" {
-		t.Errorf("SubListen = %q, want 127.0.0.1:8091", cfg.SubListen)
-	}
-	if cfg.SubBaseURL != "https://sub.example.com" {
-		t.Errorf("SubBaseURL = %q, want https://sub.example.com", cfg.SubBaseURL)
-	}
-	if cfg.SubPrefix != "sub" {
-		t.Errorf("SubPrefix = %q, want sub", cfg.SubPrefix)
-	}
-	if cfg.ProfileTitle != "Waygate" {
-		t.Errorf("ProfileTitle = %q, want Waygate", cfg.ProfileTitle)
-	}
-	if cfg.ProfileUpdateHours != 12 {
-		t.Errorf("ProfileUpdateHours = %d, want 12", cfg.ProfileUpdateHours)
-	}
-	if cfg.MetricsIntervalSec != 15 {
-		t.Errorf("MetricsIntervalSec = %d, want 15", cfg.MetricsIntervalSec)
-	}
-	if cfg.MetricsRetentionDays != 14 {
-		t.Errorf("MetricsRetentionDays = %d, want 14", cfg.MetricsRetentionDays)
-	}
-	if cfg.IPCheckIntervalSec != 60 {
-		t.Errorf("IPCheckIntervalSec = %d, want 60", cfg.IPCheckIntervalSec)
-	}
-	if cfg.AgentTimeoutSec != 15 {
-		t.Errorf("AgentTimeoutSec = %d, want 15", cfg.AgentTimeoutSec)
-	}
-	if cfg.ProbeURL != "https://api.ipify.org" {
-		t.Errorf("ProbeURL = %q, want https://api.ipify.org", cfg.ProbeURL)
-	}
-	if cfg.SessionTTLHours != 24 {
-		t.Errorf("SessionTTLHours = %d, want 24", cfg.SessionTTLHours)
-	}
-	if cfg.SecureCookies != "auto" {
-		t.Errorf("SecureCookies = %q, want auto", cfg.SecureCookies)
-	}
-	if cfg.TrustProxyClient {
-		t.Errorf("TrustProxyClient = true, want false (safe default)")
-	}
-	if cfg.DefaultRelayLabel != "Relay" {
-		t.Errorf("DefaultRelayLabel = %q, want Relay", cfg.DefaultRelayLabel)
-	}
-	if cfg.DefaultExitLabel != "Exit" {
-		t.Errorf("DefaultExitLabel = %q, want Exit", cfg.DefaultExitLabel)
-	}
-	if cfg.Telegram.Enabled {
-		t.Errorf("Telegram.Enabled = true, want false")
-	}
-	if cfg.Telegram.BotTokenFile != "/etc/waygate/telegram.token" {
-		t.Errorf("Telegram.BotTokenFile = %q, want /etc/waygate/telegram.token", cfg.Telegram.BotTokenFile)
-	}
-	if len(cfg.Telegram.AllowedChatIDs) != 0 {
-		t.Errorf("Telegram.AllowedChatIDs = %v, want empty", cfg.Telegram.AllowedChatIDs)
-	}
-	if cfg.Telegram.APIBaseURL != "https://api.telegram.org" {
-		t.Errorf("Telegram.APIBaseURL = %q, want https://api.telegram.org", cfg.Telegram.APIBaseURL)
-	}
+	assert.Equal(t, "/var/lib/waygate", cfg.DataDir)
+	assert.Equal(t, filepath.Join("/var/lib/waygate", "waygate.db"), cfg.DBPath)
+	assert.Equal(t, filepath.Join("/var/lib/waygate", "master.key"), cfg.MasterKeyPath)
+	assert.Equal(t, filepath.Join("/var/lib/waygate", "pki"), cfg.PKIDir)
+	assert.Equal(t, "127.0.0.1:8090", cfg.AdminListen)
+	assert.Equal(t, "127.0.0.1:8091", cfg.SubListen)
+	assert.Equal(t, "https://sub.example.com", cfg.SubBaseURL)
+	assert.Equal(t, "sub", cfg.SubPrefix)
+	assert.Equal(t, "Waygate", cfg.ProfileTitle)
+	assert.Equal(t, 12, cfg.ProfileUpdateHours)
+	assert.Equal(t, 15, cfg.MetricsIntervalSec)
+	assert.Equal(t, 14, cfg.MetricsRetentionDays)
+	assert.Equal(t, 60, cfg.IPCheckIntervalSec)
+	assert.Equal(t, 15, cfg.AgentTimeoutSec)
+	assert.Equal(t, "https://api.ipify.org", cfg.ProbeURL)
+	assert.Equal(t, 24, cfg.SessionTTLHours)
+	assert.Equal(t, "auto", cfg.SecureCookies)
+	assert.False(t, cfg.TrustProxyClient, "TrustProxyClient safe default must be false")
+	assert.Equal(t, "Relay", cfg.DefaultRelayLabel)
+	assert.Equal(t, "Exit", cfg.DefaultExitLabel)
+	assert.False(t, cfg.Telegram.Enabled)
+	assert.Equal(t, "/etc/waygate/telegram.token", cfg.Telegram.BotTokenFile)
+	assert.Empty(t, cfg.Telegram.AllowedChatIDs)
+	assert.Equal(t, "https://api.telegram.org", cfg.Telegram.APIBaseURL)
 
 	// Ensure listeners stay strictly loopback by default (never public binds).
 	for name, addr := range map[string]string{
 		"admin_listen": cfg.AdminListen,
 		"sub_listen":   cfg.SubListen,
 	} {
-		host, _, err := net.SplitHostPort(addr)
-		if err != nil {
-			t.Fatalf("SplitHostPort(%s=%q): %v", name, addr, err)
-		}
-		ip, err := netip.ParseAddr(host)
-		if err != nil || !ip.IsLoopback() {
-			t.Errorf("%s host %q must be loopback in example config", name, host)
-		}
+		host, _, splitErr := net.SplitHostPort(addr)
+		require.NoError(t, splitErr, "SplitHostPort(%s=%q)", name, addr)
+		ip, parseErr := netip.ParseAddr(host)
+		require.NoError(t, parseErr, "%s host %q must be a valid IP", name, host)
+		assert.True(t, ip.IsLoopback(), "%s host %q must be loopback in example config", name, host)
 	}
 }
 
@@ -143,67 +92,42 @@ func TestWaygateAgentExampleConfig(t *testing.T) {
 	// so any field rename, addition, removal, or type change immediately catches drift.
 	astFields := parseStructFieldsFromSource(t, filepath.Join("..", "cmd", "waygate-agent", "main.go"), "AgentConfig")
 	mirrorFields := reflectStructFields(t, reflect.TypeOf(agentExampleConfig{}))
-	if !reflect.DeepEqual(astFields, mirrorFields) {
-		t.Fatalf("agentExampleConfig drifted from cmd/waygate-agent/main.go AgentConfig:\n  main.go: %+v\n  mirror:  %+v", astFields, mirrorFields)
-	}
+	require.Equal(t, astFields, mirrorFields, "agentExampleConfig drifted from cmd/waygate-agent/main.go AgentConfig")
 
 	// 2. Decode waygate-agent.example.json strictly (DisallowUnknownFields).
 	raw, err := os.ReadFile("waygate-agent.example.json")
-	if err != nil {
-		t.Fatalf("read waygate-agent.example.json: %v", err)
-	}
+	require.NoError(t, err, "read waygate-agent.example.json")
 
 	var cfg agentExampleConfig
-	if err := proto.DecodeStrict(bytes.NewReader(raw), &cfg, 256<<10); err != nil {
-		t.Fatalf("proto.DecodeStrict(waygate-agent.example.json) failed: %v", err)
-	}
+	require.NoError(t, proto.DecodeStrict(bytes.NewReader(raw), &cfg, 256<<10), "proto.DecodeStrict(waygate-agent.example.json)")
 
 	// 3. Verify every AgentConfig JSON key is explicitly documented in the example.
 	var rawMap map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &rawMap); err != nil {
-		t.Fatalf("json.Unmarshal raw map: %v", err)
-	}
+	require.NoError(t, json.Unmarshal(raw, &rawMap), "json.Unmarshal raw map")
 	for _, f := range astFields {
-		if _, ok := rawMap[f.JSONTag]; !ok {
-			t.Errorf("waygate-agent.example.json is missing AgentConfig field %q", f.JSONTag)
-		}
+		assert.Contains(t, rawMap, f.JSONTag, "waygate-agent.example.json missing AgentConfig field %q", f.JSONTag)
 	}
-	if len(rawMap) != len(astFields) {
-		t.Errorf("waygate-agent.example.json has %d keys, AgentConfig defines %d fields", len(rawMap), len(astFields))
-	}
+	assert.Len(t, rawMap, len(astFields), "waygate-agent.example.json key count must match AgentConfig")
 
 	// 4. Validate addresses, URL, runner tokens, and role fail-closed.
-	if err := agent.ValidateListenAddr(cfg.ListenAddr); err != nil {
-		t.Errorf("agent.ValidateListenAddr(%q) failed: %v", cfg.ListenAddr, err)
-	}
+	require.NoError(t, agent.ValidateListenAddr(cfg.ListenAddr), "agent.ValidateListenAddr(%q)", cfg.ListenAddr)
 	listenHost, _, err := net.SplitHostPort(cfg.ListenAddr)
-	if err != nil {
-		t.Fatalf("SplitHostPort(listen_addr=%q): %v", cfg.ListenAddr, err)
-	}
+	require.NoError(t, err, "SplitHostPort(listen_addr=%q)", cfg.ListenAddr)
 	listenIP, err := netip.ParseAddr(listenHost)
-	if err != nil || !listenIP.IsPrivate() {
-		t.Errorf("listen_addr host %q must be RFC 1918/ULA private overlay IP", listenHost)
-	}
+	require.NoError(t, err, "parse listen_addr host %q", listenHost)
+	assert.True(t, listenIP.IsPrivate(), "listen_addr host %q must be RFC 1918/ULA private overlay IP", listenHost)
 
-	if err := agent.ValidateLoopbackAddr(cfg.XrayGRPCAddr); err != nil {
-		t.Errorf("agent.ValidateLoopbackAddr(%q) failed: %v", cfg.XrayGRPCAddr, err)
-	}
-	if _, err := agent.ValidateProbeURL(cfg.ProbeDefaultURL, false); err != nil {
-		t.Errorf("agent.ValidateProbeURL(%q) failed: %v", cfg.ProbeDefaultURL, err)
-	}
-	if _, err := agent.NewExecXrayRunner(agent.ExecXrayRunnerConfig{
+	require.NoError(t, agent.ValidateLoopbackAddr(cfg.XrayGRPCAddr), "agent.ValidateLoopbackAddr(%q)", cfg.XrayGRPCAddr)
+	_, err = agent.ValidateProbeURL(cfg.ProbeDefaultURL, false)
+	require.NoError(t, err, "agent.ValidateProbeURL(%q)", cfg.ProbeDefaultURL)
+	_, err = agent.NewExecXrayRunner(agent.ExecXrayRunnerConfig{
 		XrayBin:     cfg.XrayBin,
 		ServiceName: cfg.XrayService,
-	}); err != nil {
-		t.Errorf("agent.NewExecXrayRunner failed: %v", err)
-	}
+	})
+	require.NoError(t, err, "agent.NewExecXrayRunner")
 
-	if cfg.Role != "exit" && cfg.Role != "relay" {
-		t.Errorf("Role = %q, want exit or relay", cfg.Role)
-	}
-	if !cfg.XrayGroupReadable {
-		t.Errorf("XrayGroupReadable = false, want true to match waygate-agent.service Group=xray separation")
-	}
+	assert.Contains(t, []string{"exit", "relay"}, cfg.Role, "Role must be exit or relay")
+	assert.True(t, cfg.XrayGroupReadable, "XrayGroupReadable must be true to match waygate-agent.service Group=xray separation")
 	for name, val := range map[string]string{
 		"ca_cert_path":        cfg.CACertPath,
 		"server_cert_path":    cfg.ServerCertPath,
@@ -214,26 +138,18 @@ func TestWaygateAgentExampleConfig(t *testing.T) {
 		"proc_root":           cfg.ProcRoot,
 		"disk_path":           cfg.DiskPath,
 	} {
-		if strings.TrimSpace(val) == "" {
-			t.Errorf("%s must be non-empty in waygate-agent.example.json", name)
-		}
+		assert.NotEmpty(t, strings.TrimSpace(val), "%s must be non-empty in waygate-agent.example.json", name)
 	}
 }
 
 func TestSystemdUnitTemplates(t *testing.T) {
 	waygatedCfg, err := config.LoadWithEnv("waygated.example.json", nil)
-	if err != nil {
-		t.Fatalf("load waygated.example.json: %v", err)
-	}
+	require.NoError(t, err, "load waygated.example.json")
 
 	agentRaw, err := os.ReadFile("waygate-agent.example.json")
-	if err != nil {
-		t.Fatalf("read waygate-agent.example.json: %v", err)
-	}
+	require.NoError(t, err, "read waygate-agent.example.json")
 	var agentCfg agentExampleConfig
-	if err := proto.DecodeStrict(bytes.NewReader(agentRaw), &agentCfg, 256<<10); err != nil {
-		t.Fatalf("decode waygate-agent.example.json: %v", err)
-	}
+	require.NoError(t, proto.DecodeStrict(bytes.NewReader(agentRaw), &agentCfg, 256<<10), "decode waygate-agent.example.json")
 
 	commonHardening := map[string]string{
 		"Type":                    "simple",
@@ -317,70 +233,40 @@ func TestSystemdUnitTemplates(t *testing.T) {
 			unit := parseSystemdUnit(t, tc.unitPath)
 
 			for _, sec := range []string{"Unit", "Service", "Install"} {
-				if _, ok := unit[sec]; !ok {
-					t.Fatalf("missing [%s] section", sec)
-				}
+				require.Contains(t, unit, sec, "missing [%s] section", sec)
 			}
 
-			if strings.TrimSpace(unit["Unit"]["Description"]) == "" {
-				t.Errorf("[Unit] Description must be non-empty")
-			}
-			if strings.TrimSpace(unit["Unit"]["Documentation"]) == "" {
-				t.Errorf("[Unit] Documentation must be non-empty")
-			}
-			if got := unit["Unit"]["After"]; got != "network-online.target" {
-				t.Errorf("[Unit] After = %q, want network-online.target", got)
-			}
-			if got := unit["Unit"]["Wants"]; got != "network-online.target" {
-				t.Errorf("[Unit] Wants = %q, want network-online.target", got)
-			}
-			if got := unit["Install"]["WantedBy"]; got != "multi-user.target" {
-				t.Errorf("[Install] WantedBy = %q, want multi-user.target", got)
-			}
+			assert.NotEmpty(t, strings.TrimSpace(unit["Unit"]["Description"]), "[Unit] Description must be non-empty")
+			assert.NotEmpty(t, strings.TrimSpace(unit["Unit"]["Documentation"]), "[Unit] Documentation must be non-empty")
+			assert.Equal(t, "network-online.target", unit["Unit"]["After"], "[Unit] After")
+			assert.Equal(t, "network-online.target", unit["Unit"]["Wants"], "[Unit] Wants")
+			assert.Equal(t, "multi-user.target", unit["Install"]["WantedBy"], "[Install] WantedBy")
 
 			svc := unit["Service"]
 			for k, want := range commonHardening {
-				got, ok := svc[k]
-				if !ok {
-					t.Errorf("[Service] missing mandatory directive %s", k)
-					continue
-				}
-				if got != want {
-					t.Errorf("[Service] %s = %q, want %q", k, got, want)
+				if assert.Contains(t, svc, k, "[Service] missing mandatory directive %s", k) {
+					assert.Equal(t, want, svc[k], "[Service] %s", k)
 				}
 			}
 
-			if got := svc["User"]; got != tc.wantUser || got == "root" || got == "0" {
-				t.Errorf("[Service] User = %q, want %q (non-root)", got, tc.wantUser)
-			}
-			if got := svc["Group"]; got != tc.wantGroup {
-				t.Errorf("[Service] Group = %q, want %q", got, tc.wantGroup)
-			}
-			if got := svc["ExecStart"]; got != tc.wantExecStart {
-				t.Errorf("[Service] ExecStart = %q, want %q", got, tc.wantExecStart)
-			}
-			if got := svc["MemoryMax"]; got != tc.wantMemoryMax {
-				t.Errorf("[Service] MemoryMax = %q, want %q", got, tc.wantMemoryMax)
-			}
+			gotUser := svc["User"]
+			assert.Equal(t, tc.wantUser, gotUser, "[Service] User")
+			assert.NotEqual(t, "root", gotUser, "[Service] User must not be root")
+			assert.NotEqual(t, "0", gotUser, "[Service] User must not be 0")
+			assert.Equal(t, tc.wantGroup, svc["Group"], "[Service] Group")
+			assert.Equal(t, tc.wantExecStart, svc["ExecStart"], "[Service] ExecStart")
+			assert.Equal(t, tc.wantMemoryMax, svc["MemoryMax"], "[Service] MemoryMax")
 
 			rwPaths := strings.Fields(svc["ReadWritePaths"])
-			if !slices.Equal(rwPaths, tc.wantRWPaths) {
-				t.Errorf("[Service] ReadWritePaths = %v, want %v", rwPaths, tc.wantRWPaths)
-			}
+			assert.Equal(t, tc.wantRWPaths, rwPaths, "[Service] ReadWritePaths")
 			roPaths := strings.Fields(svc["ReadOnlyPaths"])
-			if !slices.Equal(roPaths, tc.wantROPaths) {
-				t.Errorf("[Service] ReadOnlyPaths = %v, want %v", roPaths, tc.wantROPaths)
-			}
+			assert.Equal(t, tc.wantROPaths, roPaths, "[Service] ReadOnlyPaths")
 
 			for _, p := range tc.mustContainDirs {
-				if !pathCoveredByAny(p, rwPaths) {
-					t.Errorf("example config writable path %q is not covered by ReadWritePaths=%v", p, rwPaths)
-				}
+				assert.True(t, pathCoveredByAny(p, rwPaths), "example config writable path %q is not covered by ReadWritePaths=%v", p, rwPaths)
 			}
 			for _, p := range tc.mustContainRO {
-				if !pathCoveredByAny(p, roPaths) {
-					t.Errorf("example config read-only path %q is not covered by ReadOnlyPaths=%v", p, roPaths)
-				}
+				assert.True(t, pathCoveredByAny(p, roPaths), "example config read-only path %q is not covered by ReadOnlyPaths=%v", p, roPaths)
 			}
 		})
 	}
@@ -397,9 +283,7 @@ func parseStructFieldsFromSource(t *testing.T, srcPath, structName string) []str
 
 	fset := token.NewFileSet()
 	file, err := parser.ParseFile(fset, srcPath, nil, 0)
-	if err != nil {
-		t.Fatalf("parse %s: %v", srcPath, err)
-	}
+	require.NoError(t, err, "parse %s", srcPath)
 
 	var out []structFieldSpec
 	found := false
@@ -409,24 +293,16 @@ func parseStructFieldsFromSource(t *testing.T, srcPath, structName string) []str
 			return true
 		}
 		st, ok := ts.Type.(*ast.StructType)
-		if !ok {
-			t.Fatalf("%s.%s is not a struct", srcPath, structName)
-		}
+		require.True(t, ok, "%s.%s is not a struct", srcPath, structName)
 		found = true
 		for _, field := range st.Fields.List {
-			if len(field.Names) == 0 {
-				t.Fatalf("%s.%s has embedded field", srcPath, structName)
-			}
+			require.NotEmpty(t, field.Names, "%s.%s has embedded field", srcPath, structName)
 			typeIdent, ok := field.Type.(*ast.Ident)
-			if !ok {
-				t.Fatalf("%s.%s field %v has unsupported AST type %T", srcPath, structName, field.Names, field.Type)
-			}
+			require.True(t, ok, "%s.%s field %v has unsupported AST type %T", srcPath, structName, field.Names, field.Type)
 			var jsonName string
 			if field.Tag != nil {
-				unquoted, err := strconv.Unquote(field.Tag.Value)
-				if err != nil {
-					t.Fatalf("unquote struct tag %s: %v", field.Tag.Value, err)
-				}
+				unquoted, unquoteErr := strconv.Unquote(field.Tag.Value)
+				require.NoError(t, unquoteErr, "unquote struct tag %s", field.Tag.Value)
 				tag := reflect.StructTag(unquoted).Get("json")
 				jsonName = strings.Split(tag, ",")[0]
 			}
@@ -441,9 +317,7 @@ func parseStructFieldsFromSource(t *testing.T, srcPath, structName string) []str
 		return false
 	})
 
-	if !found {
-		t.Fatalf("struct %s not found in %s", structName, srcPath)
-	}
+	require.True(t, found, "struct %s not found in %s", structName, srcPath)
 	return out
 }
 
@@ -466,9 +340,7 @@ func parseSystemdUnit(t *testing.T, unitPath string) map[string]map[string]strin
 	t.Helper()
 
 	raw, err := os.ReadFile(unitPath)
-	if err != nil {
-		t.Fatalf("read %s: %v", unitPath, err)
-	}
+	require.NoError(t, err, "read %s", unitPath)
 
 	sections := make(map[string]map[string]string)
 	currentSection := ""
@@ -481,27 +353,17 @@ func parseSystemdUnit(t *testing.T, unitPath string) map[string]map[string]strin
 		}
 		if strings.HasPrefix(trimmed, "[") && strings.HasSuffix(trimmed, "]") {
 			sec := strings.TrimSpace(trimmed[1 : len(trimmed)-1])
-			if sec == "" {
-				t.Fatalf("%s:%d: empty section header", unitPath, lineNum)
-			}
-			if _, exists := sections[sec]; exists {
-				t.Fatalf("%s:%d: duplicate section [%s]", unitPath, lineNum, sec)
-			}
+			require.NotEmpty(t, sec, "%s:%d: empty section header", unitPath, lineNum)
+			require.NotContains(t, sections, sec, "%s:%d: duplicate section [%s]", unitPath, lineNum, sec)
 			sections[sec] = make(map[string]string)
 			currentSection = sec
 			continue
 		}
-		if currentSection == "" {
-			t.Fatalf("%s:%d: directive %q outside of section", unitPath, lineNum, trimmed)
-		}
+		require.NotEmpty(t, currentSection, "%s:%d: directive %q outside of section", unitPath, lineNum, trimmed)
 		k, v, ok := strings.Cut(trimmed, "=")
-		if !ok || strings.TrimSpace(k) == "" {
-			t.Fatalf("%s:%d: malformed directive %q", unitPath, lineNum, trimmed)
-		}
+		require.True(t, ok && strings.TrimSpace(k) != "", "%s:%d: malformed directive %q", unitPath, lineNum, trimmed)
 		key := strings.TrimSpace(k)
-		if _, dup := sections[currentSection][key]; dup {
-			t.Fatalf("%s:%d: duplicate directive %q in [%s]", unitPath, lineNum, key, currentSection)
-		}
+		require.NotContains(t, sections[currentSection], key, "%s:%d: duplicate directive %q in [%s]", unitPath, lineNum, key, currentSection)
 		sections[currentSection][key] = strings.TrimSpace(v)
 	}
 	return sections

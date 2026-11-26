@@ -2,6 +2,8 @@ module github.com/prorok210/waygate
 
 go 1.27.0
 
+ignore ./web/node_modules
+
 require (
 	github.com/getkin/kin-openapi v0.153.0
 	github.com/stretchr/testify v1.12.1

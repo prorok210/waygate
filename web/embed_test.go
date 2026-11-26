@@ -4,23 +4,17 @@ package web
 
 import (
 	"io/fs"
-	"strings"
 	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestEmbeddedDistContainsIndexHTML(t *testing.T) {
-	if !Embedded() {
-		t.Fatal("expected Embedded() == true with embedweb tag")
-	}
+	require.True(t, Embedded(), "expected Embedded() == true with embedweb tag")
 	sub, err := DistFS()
-	if err != nil {
-		t.Fatalf("DistFS() error: %v", err)
-	}
+	require.NoError(t, err, "DistFS()")
 	data, err := fs.ReadFile(sub, "index.html")
-	if err != nil {
-		t.Fatalf("read embedded index.html: %v", err)
-	}
-	if !strings.Contains(string(data), "waygate") {
-		t.Fatalf("embedded index.html does not reference waygate")
-	}
+	require.NoError(t, err, "read embedded index.html")
+	assert.Contains(t, string(data), "waygate", "embedded index.html must reference waygate")
 }

@@ -86,14 +86,6 @@ func (a *nodeControllerAdapter) EvictNodeClient(addr string) {
 	a.syncer.EvictNodeClient(addr)
 }
 
-// uninitializedPKIClientFactory fails closed on agent RPCs when PKI files have not
-// been generated yet, while allowing waygated serve to boot for initial onboarding.
-type uninitializedPKIClientFactory struct{}
-
-func (uninitializedPKIClientFactory) ClientForNode(_ store.Node) (clustersync.AgentClient, error) {
-	return nil, errPKINotInitialized
-}
-
 // reloadableAgentClientFactory wraps an optional MTLSClientFactory backed by
 // pki.ClientTLSReloader so SIGHUP hot-reload can atomically rotate credentials
 // or activate freshly initialized PKI without dropping active listeners.
@@ -574,55 +566,66 @@ func (p *telegramStatusProvider) NodesSummary(ctx context.Context) ([]notify.Nod
 	}
 	out := make([]notify.NodeSummary, 0, len(nodes))
 	for _, n := range nodes {
-		sample, hasSample := latestNodeMetricSample(ctx, p.store, n.ID)
-		ipHealthy := true
-		if checks, cErr := p.store.GetLatestIPChecks(ctx, n.ID); cErr == nil && len(checks) > 0 {
-			for _, c := range checks {
-				if !matchesNodeActiveIP(n, c) {
-					continue
-				}
-				if !c.OK {
-					ipHealthy = false
-					break
-				}
-			}
-		}
-
-		var memPct float64
-		if hasSample && sample.MemTotalBytes > 0 {
-			memPct = (float64(sample.MemUsedBytes) / float64(sample.MemTotalBytes)) * 100.0
-			if memPct < 0 {
-				memPct = 0
-			} else if memPct > 100 {
-				memPct = 100
-			}
-		}
-
-		var lastSeenUnix int64
-		if n.LastSeenAt != nil {
-			lastSeenUnix = n.LastSeenAt.UTC().Unix()
-		} else if hasSample {
-			lastSeenUnix = sample.TS
-		}
-
-		reachable := (n.LastSeenAt != nil || hasSample) && (n.LastError == "" || (hasSample && sample.XrayUp))
-		xrayUp := hasSample && sample.XrayUp
-		out = append(out, notify.NodeSummary{
-			NodeID:       n.ID,
-			Name:         n.Name,
-			Role:         n.Role,
-			Reachable:    reachable,
-			XrayUp:       xrayUp,
-			TransitOK:    reachable && xrayUp,
-			IPHealthy:    ipHealthy,
-			CPUPct:       sample.CPUPct,
-			MemUsedPct:   memPct,
-			DiskUsedPct:  sample.DiskUsedPct,
-			ActiveUsers:  sample.ActiveUsers,
-			LastSeenUnix: lastSeenUnix,
-		})
+		out = append(out, p.buildNodeSummary(ctx, n))
 	}
 	return out, nil
+}
+
+func (p *telegramStatusProvider) buildNodeSummary(ctx context.Context, n store.Node) notify.NodeSummary {
+	sample, hasSample := latestNodeMetricSample(ctx, p.store, n.ID)
+	reachable := (n.LastSeenAt != nil || hasSample) && (n.LastError == "" || (hasSample && sample.XrayUp))
+	xrayUp := hasSample && sample.XrayUp
+	return notify.NodeSummary{
+		NodeID:       n.ID,
+		Name:         n.Name,
+		Role:         n.Role,
+		Reachable:    reachable,
+		XrayUp:       xrayUp,
+		TransitOK:    reachable && xrayUp,
+		IPHealthy:    p.isNodeIPHealthy(ctx, n),
+		CPUPct:       sample.CPUPct,
+		MemUsedPct:   calcMemUsedPct(sample, hasSample),
+		DiskUsedPct:  sample.DiskUsedPct,
+		ActiveUsers:  sample.ActiveUsers,
+		LastSeenUnix: resolveNodeLastSeenUnix(n, sample, hasSample),
+	}
+}
+
+func (p *telegramStatusProvider) isNodeIPHealthy(ctx context.Context, n store.Node) bool {
+	checks, err := p.store.GetLatestIPChecks(ctx, n.ID)
+	if err != nil || len(checks) == 0 {
+		return true
+	}
+	for _, c := range checks {
+		if matchesNodeActiveIP(n, c) && !c.OK {
+			return false
+		}
+	}
+	return true
+}
+
+func calcMemUsedPct(sample store.MetricSample, hasSample bool) float64 {
+	if !hasSample || sample.MemTotalBytes <= 0 {
+		return 0
+	}
+	pct := (float64(sample.MemUsedBytes) / float64(sample.MemTotalBytes)) * 100.0
+	if pct < 0 {
+		return 0
+	}
+	if pct > 100 {
+		return 100
+	}
+	return pct
+}
+
+func resolveNodeLastSeenUnix(n store.Node, sample store.MetricSample, hasSample bool) int64 {
+	if n.LastSeenAt != nil {
+		return n.LastSeenAt.UTC().Unix()
+	}
+	if hasSample {
+		return sample.TS
+	}
+	return 0
 }
 
 func (p *telegramStatusProvider) ActiveAlerts(ctx context.Context) ([]metrics.AlertEvent, error) {
@@ -871,76 +874,99 @@ func (s *ipServiceAdapter) PlanRotation(ctx context.Context, actor string, req s
 		AllocateIPv6:  req.AllocateIPv6,
 	}
 
-	if req.ProviderID != nil {
-		prov, err := s.store.GetProviderByID(ctx, *req.ProviderID)
-		if err != nil {
-			if errors.Is(err, store.ErrNotFound) {
-				return nil, ipmgmt.ErrNotFound
-			}
-			return nil, err
-		}
-		switch prov.Kind {
-		case ipmgmt.ProviderKindCloudflare:
-			// Backwards-compatible shorthand when a Cloudflare provider is supplied in
-			// provider_id without explicit dns_provider_id or cloud IP allocation.
-			if planReq.DNSProviderID == nil && !planReq.AllocateIPv4 && !planReq.AllocateIPv6 {
-				planReq.DNSProviderID = cloneInt64Ptr(req.ProviderID)
-				planReq.ProviderID = nil
-			}
-		case ipmgmt.ProviderKindHetzner, ipmgmt.ProviderKindSprintbox:
-			if planReq.NewIPv4 == "" && planReq.NewIPv6 == "" && !planReq.AllocateIPv4 && !planReq.AllocateIPv6 {
-				node, err := s.store.GetNodeByID(ctx, req.NodeID)
-				if err != nil {
-					if errors.Is(err, store.ErrNotFound) {
-						return nil, ipmgmt.ErrNotFound
-					}
-					return nil, err
-				}
-				planReq.AllocateIPv4 = strings.TrimSpace(node.PublicIPv4) != ""
-				planReq.AllocateIPv6 = strings.TrimSpace(node.PublicIPv6) != ""
-				if !planReq.AllocateIPv4 && !planReq.AllocateIPv6 {
-					planReq.AllocateIPv4 = true
-				}
-			}
-		}
+	if err := s.applyPlanProviderDefaults(ctx, req, &planReq); err != nil {
+		return nil, err
 	}
-
-	domain := strings.TrimSpace(req.Domain)
-	if domain != "" {
-		if planReq.DNSProviderID == nil {
-			if providers, err := s.store.ListProviders(ctx); err == nil {
-				for _, p := range providers {
-					if p.Kind == ipmgmt.ProviderKindCloudflare {
-						id := p.ID
-						planReq.DNSProviderID = &id
-						break
-					}
-				}
-			}
-		}
-		if planReq.DNSProviderID != nil {
-			if planReq.NewIPv4 != "" || planReq.AllocateIPv4 {
-				planReq.DNSRecords = append(planReq.DNSRecords, ipmgmt.DNSPlanRecord{
-					Name:   domain,
-					Family: ipmgmt.FamilyIPv4,
-				})
-			}
-			if planReq.NewIPv6 != "" || planReq.AllocateIPv6 {
-				planReq.DNSRecords = append(planReq.DNSRecords, ipmgmt.DNSPlanRecord{
-					Name:   domain,
-					Family: ipmgmt.FamilyIPv6,
-				})
-			}
-		} else {
-			planReq.ProbeSNI = domain
-		}
-	}
+	s.applyPlanDomainSettings(ctx, strings.TrimSpace(req.Domain), &planReq)
 
 	rot, err := s.rotation.Plan(ctx, actor, planReq)
 	if err != nil {
 		return nil, err
 	}
 	return ipmgmtToStoreRotation(*rot), nil
+}
+
+func (s *ipServiceAdapter) applyPlanProviderDefaults(ctx context.Context, req server.PlanRotationRequest, planReq *ipmgmt.PlanRequest) error {
+	if req.ProviderID == nil {
+		return nil
+	}
+	prov, err := s.store.GetProviderByID(ctx, *req.ProviderID)
+	if err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			return ipmgmt.ErrNotFound
+		}
+		return err
+	}
+	switch prov.Kind {
+	case ipmgmt.ProviderKindCloudflare:
+		// Backwards-compatible shorthand when a Cloudflare provider is supplied in
+		// provider_id without explicit dns_provider_id or cloud IP allocation.
+		if planReq.DNSProviderID == nil && !planReq.AllocateIPv4 && !planReq.AllocateIPv6 {
+			planReq.DNSProviderID = cloneInt64Ptr(req.ProviderID)
+			planReq.ProviderID = nil
+		}
+	case ipmgmt.ProviderKindHetzner, ipmgmt.ProviderKindSprintbox:
+		return s.applyCloudAllocateDefaults(ctx, req.NodeID, planReq)
+	}
+	return nil
+}
+
+func (s *ipServiceAdapter) applyCloudAllocateDefaults(ctx context.Context, nodeID int64, planReq *ipmgmt.PlanRequest) error {
+	if planReq.NewIPv4 != "" || planReq.NewIPv6 != "" || planReq.AllocateIPv4 || planReq.AllocateIPv6 {
+		return nil
+	}
+	node, err := s.store.GetNodeByID(ctx, nodeID)
+	if err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			return ipmgmt.ErrNotFound
+		}
+		return err
+	}
+	planReq.AllocateIPv4 = strings.TrimSpace(node.PublicIPv4) != ""
+	planReq.AllocateIPv6 = strings.TrimSpace(node.PublicIPv6) != ""
+	if !planReq.AllocateIPv4 && !planReq.AllocateIPv6 {
+		planReq.AllocateIPv4 = true
+	}
+	return nil
+}
+
+func (s *ipServiceAdapter) applyPlanDomainSettings(ctx context.Context, domain string, planReq *ipmgmt.PlanRequest) {
+	if domain == "" {
+		return
+	}
+	if planReq.DNSProviderID == nil {
+		planReq.DNSProviderID = s.findCloudflareProviderID(ctx)
+	}
+	if planReq.DNSProviderID == nil {
+		planReq.ProbeSNI = domain
+		return
+	}
+	if planReq.NewIPv4 != "" || planReq.AllocateIPv4 {
+		planReq.DNSRecords = append(planReq.DNSRecords, ipmgmt.DNSPlanRecord{
+			Name:   domain,
+			Family: ipmgmt.FamilyIPv4,
+		})
+	}
+	if planReq.NewIPv6 != "" || planReq.AllocateIPv6 {
+		planReq.DNSRecords = append(planReq.DNSRecords, ipmgmt.DNSPlanRecord{
+			Name:   domain,
+			Family: ipmgmt.FamilyIPv6,
+		})
+	}
+}
+
+func (s *ipServiceAdapter) findCloudflareProviderID(ctx context.Context) *int64 {
+	providers, err := s.store.ListProviders(ctx)
+	if err != nil {
+		return nil
+	}
+	for _, p := range providers {
+		if p.Kind == ipmgmt.ProviderKindCloudflare {
+			id := p.ID
+			return &id
+		}
+	}
+	return nil
 }
 
 func (s *ipServiceAdapter) GateRotation(ctx context.Context, actor string, rotationID int64) (*store.IPRotation, error) {

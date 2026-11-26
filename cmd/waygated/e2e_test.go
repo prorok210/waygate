@@ -34,6 +34,9 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
 	"github.com/prorok210/waygate/internal/agent"
 	"github.com/prorok210/waygate/internal/auth"
 	"github.com/prorok210/waygate/internal/config"
@@ -258,7 +261,7 @@ func (l *e2eSOCKSProbeLauncher) Start(_ context.Context, configPath string, sock
 }
 
 func serveBridgeSOCKS5(c net.Conn, overrideTarget string) {
-	defer c.Close()
+	defer func() { _ = c.Close() }()
 
 	var hdr [2]byte
 	if _, err := io.ReadFull(c, hdr[:]); err != nil || hdr[0] != 0x05 {
@@ -310,7 +313,7 @@ func serveBridgeSOCKS5(c net.Conn, overrideTarget string) {
 		_, _ = c.Write([]byte{0x05, 0x05, 0x00, 0x01, 0, 0, 0, 0, 0, 0})
 		return
 	}
-	defer up.Close()
+	defer func() { _ = up.Close() }()
 
 	if _, err := c.Write([]byte{0x05, 0x00, 0x00, 0x01, 127, 0, 0, 1, 0, 0}); err != nil {
 		return
@@ -390,7 +393,10 @@ func newMockTelegramServer(t *testing.T, expectedToken string) *mockTelegramServ
 				var out []map[string]any
 				var keep []map[string]any
 				for _, u := range m.pendingUpd {
-					id := u["update_id"].(int64)
+					id, ok := u["update_id"].(int64)
+					if !ok {
+						continue
+					}
 					if id >= req.Offset {
 						out = append(out, u)
 					} else {
@@ -454,27 +460,24 @@ func (m *mockTelegramServer) SentMessages() []mockTelegramMessage {
 	return append([]mockTelegramMessage(nil), m.sent...)
 }
 
-func (m *mockTelegramServer) WaitForMessage(t *testing.T, timeout time.Duration, pred func(mockTelegramMessage) bool) mockTelegramMessage {
+func (m *mockTelegramServer) WaitForMessage(t *testing.T, timeout time.Duration, pred func(mockTelegramMessage) bool) {
 	t.Helper()
 	deadline := time.Now().Add(timeout)
 	for time.Now().Before(deadline) {
 		for _, msg := range m.SentMessages() {
 			if pred(msg) {
-				return msg
+				return
 			}
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
-	t.Fatalf("timed out waiting for Telegram message; received so far: %+v", m.SentMessages())
-	return mockTelegramMessage{}
+	require.FailNowf(t, "telegram timeout", "timed out waiting for Telegram message; received so far: %+v", m.SentMessages())
 }
 
 func writeProcFixture(t *testing.T, load1 string) string {
 	t.Helper()
 	root := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(root, "net"), 0o700); err != nil {
-		t.Fatalf("mkdir proc/net: %v", err)
-	}
+	require.NoError(t, os.MkdirAll(filepath.Join(root, "net"), 0o700), "mkdir proc/net")
 	files := map[string]string{
 		"stat":    "cpu  1200 100 300 8400 100 0 0 0\n",
 		"meminfo": "MemTotal:       4194304 kB\nMemFree:        1048576 kB\nMemAvailable:   2097152 kB\n",
@@ -483,9 +486,7 @@ func writeProcFixture(t *testing.T, load1 string) string {
 		"uptime":  "86400.50 172000.25\n",
 	}
 	for rel, content := range files {
-		if err := os.WriteFile(filepath.Join(root, rel), []byte(content), 0o600); err != nil {
-			t.Fatalf("write proc/%s: %v", rel, err)
-		}
+		require.NoError(t, os.WriteFile(filepath.Join(root, rel), []byte(content), 0o600), "write proc/%s", rel)
 	}
 	return root
 }
@@ -493,13 +494,10 @@ func writeProcFixture(t *testing.T, load1 string) string {
 func generateTestRealityKeyPair(t *testing.T) (privKey, pubKey, shortID string) {
 	t.Helper()
 	priv, err := ecdh.X25519().GenerateKey(rand.Reader)
-	if err != nil {
-		t.Fatalf("X25519 GenerateKey: %v", err)
-	}
+	require.NoError(t, err, "X25519 GenerateKey")
 	var sid [4]byte
-	if _, err := rand.Read(sid[:]); err != nil {
-		t.Fatalf("rand shortID: %v", err)
-	}
+	_, err = rand.Read(sid[:])
+	require.NoError(t, err, "rand shortID")
 	return base64.RawURLEncoding.EncodeToString(priv.Bytes()),
 		base64.RawURLEncoding.EncodeToString(priv.PublicKey().Bytes()),
 		hex.EncodeToString(sid[:])
@@ -549,9 +547,7 @@ func startE2EAgentWithOpts(
 	)
 	if opts.useReloader {
 		reloader, err = pki.NewServerTLSReloader(caCertPath, certPath, keyPath, pki.DefaultClientCN)
-		if err != nil {
-			t.Fatalf("agent(%s) NewServerTLSReloader: %v", role, err)
-		}
+		require.NoError(t, err, "agent(%s) NewServerTLSReloader", role)
 		tlsCfg = reloader.TLSConfig()
 		certExpiryFn = func() *float64 {
 			d := reloader.MinExpiryDays(time.Now().UTC())
@@ -559,9 +555,7 @@ func startE2EAgentWithOpts(
 		}
 	} else {
 		tlsCfg, err = pki.ServerTLSConfigFromFiles(caCertPath, certPath, keyPath, pki.DefaultClientCN)
-		if err != nil {
-			t.Fatalf("agent(%s) ServerTLSConfigFromFiles: %v", role, err)
-		}
+		require.NoError(t, err, "agent(%s) ServerTLSConfigFromFiles", role)
 	}
 	runner := &e2eXrayRunner{running: true, version: "25.3.6", instanceID: "inst-1"}
 	xrayDir := filepath.Join(t.TempDir(), "xray")
@@ -572,9 +566,7 @@ func startE2EAgentWithOpts(
 		HealthCheckAttempts: 1,
 		HealthCheckInterval: 5 * time.Millisecond,
 	})
-	if err != nil {
-		t.Fatalf("agent(%s) NewXrayManager: %v", role, err)
-	}
+	require.NoError(t, err, "agent(%s) NewXrayManager", role)
 	grpcMock := &e2eGRPCClient{}
 	sysMetrics := agent.NewSysMetricsCollector(agent.SysMetricsConfig{
 		ProcRoot: writeProcFixture(t, load1),
@@ -591,14 +583,10 @@ func startE2EAgentWithOpts(
 		TempBaseDir:     t.TempDir(),
 		LookupIP:        offlineTestResolver,
 	})
-	if err != nil {
-		t.Fatalf("agent(%s) NewProber: %v", role, err)
-	}
+	require.NoError(t, err, "agent(%s) NewProber", role)
 
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatalf("agent(%s) listen: %v", role, err)
-	}
+	require.NoError(t, err, "agent(%s) listen", role)
 	srv, err := agent.NewServer(agent.ServerConfig{
 		ListenAddr:    ln.Addr().String(),
 		Role:          role,
@@ -612,7 +600,7 @@ func startE2EAgentWithOpts(
 	})
 	if err != nil {
 		_ = ln.Close()
-		t.Fatalf("agent(%s) NewServer: %v", role, err)
+		require.NoError(t, err, "agent(%s) NewServer", role)
 	}
 
 	ctx, cancel := context.WithCancel(context.Background())
@@ -635,11 +623,9 @@ func startE2EAgentWithOpts(
 		cancel()
 		select {
 		case <-done:
-			if inst.serveErr != nil {
-				t.Errorf("agent(%s) serve error: %v", role, inst.serveErr)
-			}
+			assert.NoError(t, inst.serveErr, "agent(%s) serve error", role)
 		case <-time.After(5 * time.Second):
-			t.Errorf("agent(%s) did not shut down cleanly", role)
+			assert.Failf(t, "agent shutdown timeout", "agent(%s) did not shut down cleanly", role)
 		}
 	})
 	return inst
@@ -651,9 +637,7 @@ func startE2EAgentWithOpts(
 func startTLSProbeTarget(t *testing.T) ipmgmt.Prober {
 	t.Helper()
 	priv, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	if err != nil {
-		t.Fatalf("generate probe TLS key: %v", err)
-	}
+	require.NoError(t, err, "generate probe TLS key")
 	tmpl := &x509.Certificate{
 		SerialNumber:          big.NewInt(1),
 		Subject:               pkix.Name{CommonName: "probe-target"},
@@ -666,13 +650,9 @@ func startTLSProbeTarget(t *testing.T) ipmgmt.Prober {
 		BasicConstraintsValid: true,
 	}
 	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &priv.PublicKey, priv)
-	if err != nil {
-		t.Fatalf("create probe TLS cert: %v", err)
-	}
+	require.NoError(t, err, "create probe TLS cert")
 	cert, err := x509.ParseCertificate(der)
-	if err != nil {
-		t.Fatalf("parse probe TLS cert: %v", err)
-	}
+	require.NoError(t, err, "parse probe TLS cert")
 	pool := x509.NewCertPool()
 	pool.AddCert(cert)
 
@@ -698,10 +678,26 @@ func startTLSProbeTarget(t *testing.T) ipmgmt.Prober {
 			return (&net.Dialer{Timeout: 2 * time.Second}).DialContext(ctx, "tcp", localAddr)
 		},
 	})
-	if err != nil {
-		t.Fatalf("NewNetProber: %v", err)
-	}
+	require.NoError(t, err, "NewNetProber")
 	return prober
+}
+
+type testHTTPResp struct {
+	StatusCode int
+	Header     http.Header
+	Cookies    []*http.Cookie
+}
+
+func snapshotHTTPResp(t *testing.T, resp *http.Response, label string) (testHTTPResp, []byte) {
+	t.Helper()
+	raw, err := io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+	require.NoError(t, err, "read body %s", label)
+	return testHTTPResp{
+		StatusCode: resp.StatusCode,
+		Header:     resp.Header.Clone(),
+		Cookies:    resp.Cookies(),
+	}, raw
 }
 
 type apiClient struct {
@@ -715,9 +711,7 @@ type apiClient struct {
 func newAPIClient(t *testing.T, adminAddr string) *apiClient {
 	t.Helper()
 	jar, err := cookiejar.New(nil)
-	if err != nil {
-		t.Fatalf("cookiejar.New: %v", err)
-	}
+	require.NoError(t, err, "cookiejar.New")
 	return &apiClient{
 		t:       t,
 		baseURL: "http://" + adminAddr,
@@ -728,20 +722,16 @@ func newAPIClient(t *testing.T, adminAddr string) *apiClient {
 	}
 }
 
-func (c *apiClient) do(method, path string, body any, sendCSRF bool) (*http.Response, []byte) {
+func (c *apiClient) do(method, path string, body any, sendCSRF bool) (testHTTPResp, []byte) {
 	c.t.Helper()
 	var bodyReader io.Reader
 	if body != nil {
 		raw, err := json.Marshal(body)
-		if err != nil {
-			c.t.Fatalf("marshal %s %s: %v", method, path, err)
-		}
+		require.NoError(c.t, err, "marshal %s %s", method, path)
 		bodyReader = bytes.NewReader(raw)
 	}
 	req, err := http.NewRequest(method, c.baseURL+path, bodyReader)
-	if err != nil {
-		c.t.Fatalf("NewRequest %s %s: %v", method, path, err)
-	}
+	require.NoError(c.t, err, "NewRequest %s %s", method, path)
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
@@ -752,28 +742,20 @@ func (c *apiClient) do(method, path string, body any, sendCSRF bool) (*http.Resp
 		req.Header.Set(auth.CSRFHeaderName, c.csrfToken)
 	}
 	resp, err := c.http.Do(req)
-	if err != nil {
-		c.t.Fatalf("HTTP %s %s: %v", method, path, err)
-	}
-	for _, ck := range resp.Cookies() {
+	require.NoError(c.t, err, "HTTP %s %s", method, path)
+	snap, raw := snapshotHTTPResp(c.t, resp, method+" "+path)
+	for _, ck := range snap.Cookies {
 		if ck.Name == auth.CSRFCookieName && ck.Value != "" && ck.MaxAge >= 0 {
 			c.csrfToken = ck.Value
 		}
 	}
-	raw, err := io.ReadAll(resp.Body)
-	_ = resp.Body.Close()
-	if err != nil {
-		c.t.Fatalf("read body %s %s: %v", method, path, err)
-	}
-	return resp, raw
+	return snap, raw
 }
 
 func (c *apiClient) sessionCookieValue() string {
 	c.t.Helper()
 	u, err := url.Parse(c.baseURL + "/")
-	if err != nil {
-		c.t.Fatalf("parse baseURL: %v", err)
-	}
+	require.NoError(c.t, err, "parse baseURL")
 	for _, ck := range c.http.Jar.Cookies(u) {
 		if ck.Name == auth.SessionCookieName {
 			return ck.Value
@@ -785,13 +767,9 @@ func (c *apiClient) sessionCookieValue() string {
 func (c *apiClient) mustJSON(method, path string, body any, wantStatus int, dst any) []byte {
 	c.t.Helper()
 	resp, raw := c.do(method, path, body, true)
-	if resp.StatusCode != wantStatus {
-		c.t.Fatalf("%s %s status = %d, want %d; body=%s", method, path, resp.StatusCode, wantStatus, string(raw))
-	}
+	require.Equal(c.t, wantStatus, resp.StatusCode, "%s %s body=%s", method, path, string(raw))
 	if dst != nil {
-		if err := json.Unmarshal(raw, dst); err != nil {
-			c.t.Fatalf("decode %s %s: %v; body=%s", method, path, err, string(raw))
-		}
+		require.NoError(c.t, json.Unmarshal(raw, dst), "decode %s %s: body=%s", method, path, string(raw))
 	}
 	return raw
 }
@@ -808,9 +786,7 @@ func TestWaygatedEndToEndJourney(t *testing.T) {
 	// Dynamically generate bot token & admin passwords (never hardcoded secrets).
 	tgToken := "test-bot-token-" + strconv.FormatInt(time.Now().UnixNano(), 10)
 	tgTokenFile := filepath.Join(baseDir, "telegram.token")
-	if err := os.WriteFile(tgTokenFile, []byte(tgToken+"\n"), 0o600); err != nil {
-		t.Fatalf("write telegram token: %v", err)
-	}
+	require.NoError(t, os.WriteFile(tgTokenFile, []byte(tgToken+"\n"), 0o600), "write telegram token")
 	const allowedChatID int64 = 77001122
 	const deniedChatID int64 = 99001122
 	mockTG := newMockTelegramServer(t, tgToken)
@@ -842,31 +818,23 @@ func TestWaygatedEndToEndJourney(t *testing.T) {
 	// 1. CLI lifecycle: version, pki init, pki issue-node, admin init, reset-password
 	// =========================================================================
 	var out, errBuf bytes.Buffer
-	if code := run([]string{"version"}, nil, &out, &errBuf, noEnv); code != 0 {
-		t.Fatalf("CLI version failed (%d): %s", code, errBuf.String())
-	}
-	if !strings.Contains(out.String(), fmt.Sprintf("web_embedded=%t", web.Embedded())) {
-		t.Fatalf("CLI version missing web_embedded: %q", out.String())
-	}
+	require.Equal(t, 0, run([]string{"version"}, nil, &out, &errBuf, noEnv), "CLI version stderr=%s", errBuf.String())
+	assert.Contains(t, out.String(), fmt.Sprintf("web_embedded=%t", web.Embedded()))
 
 	out.Reset()
 	errBuf.Reset()
-	if code := run([]string{"pki", "init", "--config", cfgPath}, nil, &out, &errBuf, noEnv); code != 0 {
-		t.Fatalf("CLI pki init failed (%d): %s", code, errBuf.String())
-	}
+	require.Equal(t, 0, run([]string{"pki", "init", "--config", cfgPath}, nil, &out, &errBuf, noEnv), "CLI pki init stderr=%s", errBuf.String())
 	for _, nodeName := range []string{"exit-1", "relay-1"} {
 		out.Reset()
 		errBuf.Reset()
-		if code := run([]string{
+		require.Equal(t, 0, run([]string{
 			"pki", "issue-node",
 			"--config", cfgPath,
 			"--name", nodeName,
 			"--ip", "127.0.0.1,10.250.0.1",
 			"--dns", nodeName + ".example.com",
 			"--out-dir", nodeCertDir,
-		}, nil, &out, &errBuf, noEnv); code != 0 {
-			t.Fatalf("CLI pki issue-node %s failed (%d): %s", nodeName, code, errBuf.String())
-		}
+		}, nil, &out, &errBuf, noEnv), "CLI pki issue-node %s stderr=%s", nodeName, errBuf.String())
 	}
 
 	initialPwd := randomTestPassword(t)
@@ -874,20 +842,16 @@ func TestWaygatedEndToEndJourney(t *testing.T) {
 
 	out.Reset()
 	errBuf.Reset()
-	if code := run([]string{
+	require.Equal(t, 0, run([]string{
 		"admin", "init", "--config", cfgPath, "--username", "admin", "--password-stdin",
-	}, strings.NewReader(initialPwd+"\n"), &out, &errBuf, noEnv); code != 0 {
-		t.Fatalf("CLI admin init failed (%d): %s", code, errBuf.String())
-	}
+	}, strings.NewReader(initialPwd+"\n"), &out, &errBuf, noEnv), "CLI admin init stderr=%s", errBuf.String())
 
 	// Verify admin reset-password rotates password & revokes sessions before starting App.
 	out.Reset()
 	errBuf.Reset()
-	if code := run([]string{
+	require.Equal(t, 0, run([]string{
 		"admin", "reset-password", "--config", cfgPath, "--username", "admin", "--password-stdin",
-	}, strings.NewReader(finalPwd+"\n"), &out, &errBuf, noEnv); code != 0 {
-		t.Fatalf("CLI admin reset-password failed (%d): %s", code, errBuf.String())
-	}
+	}, strings.NewReader(finalPwd+"\n"), &out, &errBuf, noEnv), "CLI admin reset-password stderr=%s", errBuf.String())
 
 	// =========================================================================
 	// Start TWO real mTLS waygate-agent servers (exit-1 & relay-1) + real waygated App
@@ -911,17 +875,13 @@ func TestWaygatedEndToEndJourney(t *testing.T) {
 	)
 
 	cfg, err := config.LoadWithEnv(cfgPath, noEnv)
-	if err != nil {
-		t.Fatalf("config.LoadWithEnv: %v", err)
-	}
+	require.NoError(t, err, "config.LoadWithEnv")
 	adminLn, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatalf("listen admin: %v", err)
-	}
+	require.NoError(t, err, "listen admin")
 	subLn, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		_ = adminLn.Close()
-		t.Fatalf("listen sub: %v", err)
+		require.NoError(t, err, "listen sub")
 	}
 
 	// Controllable clock so TOTP enable -> subsequent login never collides on the same 30s replay step.
@@ -950,14 +910,12 @@ func TestWaygatedEndToEndJourney(t *testing.T) {
 		WithDriftReconcileInterval(time.Hour),
 		WithResolveIPs(offlineTestResolver),
 	)
-	if err != nil {
-		t.Fatalf("NewApp: %v", err)
-	}
+	require.NoError(t, err, "NewApp")
 
 	appCtx, appCancel := context.WithCancel(context.Background())
 	if err := app.Start(appCtx); err != nil {
 		appCancel()
-		t.Fatalf("App.Start: %v", err)
+		require.NoError(t, err, "App.Start")
 	}
 	appClosed := false
 	closeApp := func() {
@@ -968,9 +926,7 @@ func TestWaygatedEndToEndJourney(t *testing.T) {
 		appCancel()
 		shutCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
-		if err := app.Close(shutCtx); err != nil {
-			t.Errorf("App.Close: %v", err)
-		}
+		assert.NoError(t, app.Close(shutCtx), "App.Close")
 	}
 	t.Cleanup(closeApp)
 
@@ -984,78 +940,58 @@ func TestWaygatedEndToEndJourney(t *testing.T) {
 		"username": "admin",
 		"password": initialPwd,
 	}, false)
-	if oldLoginResp.StatusCode != http.StatusUnauthorized {
-		t.Fatalf("old password login status = %d, want 401", oldLoginResp.StatusCode)
-	}
+	require.Equal(t, http.StatusUnauthorized, oldLoginResp.StatusCode)
 
 	var loginRes server.LoginResponse
 	api.mustJSON(http.MethodPost, "/api/v1/auth/login", map[string]string{
 		"username": "admin",
 		"password": finalPwd,
 	}, http.StatusOK, &loginRes)
-	if !loginRes.Authenticated || loginRes.CSRFToken == "" {
-		t.Fatalf("unexpected login response: %+v", loginRes)
-	}
+	require.True(t, loginRes.Authenticated)
+	require.NotEmpty(t, loginRes.CSRFToken)
 	api.csrfToken = loginRes.CSRFToken
 
 	// CSRF enforcement: unsafe request WITHOUT X-Waygate-CSRF -> 403!
 	noCSRFResp, _ := api.do(http.MethodPost, "/api/v1/auth/totp/setup", map[string]any{}, false)
-	if noCSRFResp.StatusCode != http.StatusForbidden {
-		t.Fatalf("POST without CSRF status = %d, want 403", noCSRFResp.StatusCode)
-	}
+	require.Equal(t, http.StatusForbidden, noCSRFResp.StatusCode)
 
 	// TOTP setup & enable with valid CSRF token -> 200!
 	var totpSetup server.TOTPSetupResponse
 	api.mustJSON(http.MethodPost, "/api/v1/auth/totp/setup", map[string]any{}, http.StatusOK, &totpSetup)
-	if totpSetup.Secret == "" || !strings.HasPrefix(totpSetup.OTPAuthURI, "otpauth://totp/") {
-		t.Fatalf("unexpected TOTP setup response: %+v", totpSetup)
-	}
-	if !strings.Contains(totpSetup.QRSVG, "<svg") || !strings.Contains(totpSetup.QRSVG, "</svg>") {
-		t.Fatalf("expected non-empty inline SVG in TOTP setup qr_svg, got %q", totpSetup.QRSVG)
-	}
+	require.NotEmpty(t, totpSetup.Secret)
+	assert.True(t, strings.HasPrefix(totpSetup.OTPAuthURI, "otpauth://totp/"), "unexpected otpauth URI: %q", totpSetup.OTPAuthURI)
+	assert.Contains(t, totpSetup.QRSVG, "<svg")
+	assert.Contains(t, totpSetup.QRSVG, "</svg>")
 	enableCode, err := auth.GenerateTOTPCode(totpSetup.Secret, clockFn())
-	if err != nil {
-		t.Fatalf("GenerateTOTPCode(enable): %v", err)
-	}
+	require.NoError(t, err, "GenerateTOTPCode(enable)")
 	sessBeforeEnable := api.sessionCookieValue()
-	if sessBeforeEnable == "" {
-		t.Fatalf("expected active session cookie before TOTP enable")
-	}
+	require.NotEmpty(t, sessBeforeEnable, "expected active session cookie before TOTP enable")
+
 	var totpEnable server.TOTPEnableResponse
 	api.mustJSON(http.MethodPost, "/api/v1/auth/totp/enable", map[string]string{"code": enableCode}, http.StatusOK, &totpEnable)
-	if !totpEnable.TOTPEnabled || len(totpEnable.RecoveryCodes) != auth.RecoveryCodeCount || totpEnable.CSRFToken == "" {
-		t.Fatalf("unexpected TOTP enable response: %+v", totpEnable)
-	}
-	if totpEnable.CSRFToken == loginRes.CSRFToken {
-		t.Fatalf("expected TOTP enable to rotate csrf_token")
-	}
+	require.True(t, totpEnable.TOTPEnabled)
+	require.Len(t, totpEnable.RecoveryCodes, auth.RecoveryCodeCount)
+	require.NotEmpty(t, totpEnable.CSRFToken)
+	require.NotEqual(t, loginRes.CSRFToken, totpEnable.CSRFToken, "TOTP enable must rotate csrf_token")
 	sessAfterEnable := api.sessionCookieValue()
-	if sessAfterEnable == "" || sessAfterEnable == sessBeforeEnable {
-		t.Fatalf("expected TOTP enable to rotate session cookie")
-	}
+	require.NotEmpty(t, sessAfterEnable)
+	require.NotEqual(t, sessBeforeEnable, sessAfterEnable, "TOTP enable must rotate session cookie")
 	api.csrfToken = totpEnable.CSRFToken
 
 	// Old session cookie MUST be rejected with 401 after TOTP enable rotation.
 	staleReq, err := http.NewRequest(http.MethodGet, "http://"+app.AdminAddr()+"/api/v1/auth/me", nil)
-	if err != nil {
-		t.Fatalf("NewRequest stale /auth/me: %v", err)
-	}
+	require.NoError(t, err, "NewRequest stale /auth/me")
 	staleReq.AddCookie(&http.Cookie{Name: auth.SessionCookieName, Value: sessBeforeEnable})
 	staleResp, err := (&http.Client{Timeout: 5 * time.Second}).Do(staleReq)
-	if err != nil {
-		t.Fatalf("stale /auth/me request: %v", err)
-	}
+	require.NoError(t, err, "stale /auth/me request")
 	_ = staleResp.Body.Close()
-	if staleResp.StatusCode != http.StatusUnauthorized {
-		t.Fatalf("stale session after TOTP enable status = %d, want 401", staleResp.StatusCode)
-	}
+	require.Equal(t, http.StatusUnauthorized, staleResp.StatusCode)
 
 	// Rotated session + fresh CSRF token succeed on /auth/me and /auth/logout.
 	var meAfterEnable server.MeResponse
 	api.mustJSON(http.MethodGet, "/api/v1/auth/me", nil, http.StatusOK, &meAfterEnable)
-	if !meAfterEnable.Admin.TOTPEnabled || meAfterEnable.CSRFToken != totpEnable.CSRFToken {
-		t.Fatalf("unexpected /auth/me after TOTP enable: %+v", meAfterEnable)
-	}
+	assert.True(t, meAfterEnable.Admin.TOTPEnabled)
+	assert.Equal(t, totpEnable.CSRFToken, meAfterEnable.CSRFToken)
 
 	// Logout, advance clock by 35s to next TOTP window, and verify 2FA login challenge + verify flow!
 	api.mustJSON(http.MethodPost, "/api/v1/auth/logout", map[string]any{}, http.StatusOK, nil)
@@ -1067,22 +1003,21 @@ func TestWaygatedEndToEndJourney(t *testing.T) {
 		"username": "admin",
 		"password": finalPwd,
 	}, http.StatusOK, &challengeRes)
-	if challengeRes.Authenticated || !challengeRes.TOTPRequired || challengeRes.ChallengeToken == "" {
-		t.Fatalf("expected TOTP challenge response, got %+v", challengeRes)
-	}
+	require.False(t, challengeRes.Authenticated)
+	require.True(t, challengeRes.TOTPRequired)
+	require.NotEmpty(t, challengeRes.ChallengeToken)
 
 	loginCode, err := auth.GenerateTOTPCode(totpSetup.Secret, clockFn())
-	if err != nil {
-		t.Fatalf("GenerateTOTPCode(login): %v", err)
-	}
+	require.NoError(t, err, "GenerateTOTPCode(login)")
 	var totpDone server.LoginResponse
 	api.mustJSON(http.MethodPost, "/api/v1/auth/totp", map[string]string{
 		"challenge_token": challengeRes.ChallengeToken,
 		"code":            loginCode,
 	}, http.StatusOK, &totpDone)
-	if !totpDone.Authenticated || totpDone.CSRFToken == "" || totpDone.Admin == nil || !totpDone.Admin.TOTPEnabled {
-		t.Fatalf("unexpected TOTP completion response: %+v", totpDone)
-	}
+	require.True(t, totpDone.Authenticated)
+	require.NotEmpty(t, totpDone.CSRFToken)
+	require.NotNil(t, totpDone.Admin)
+	require.True(t, totpDone.Admin.TOTPEnabled)
 	api.csrfToken = totpDone.CSRFToken
 
 	// Audit log contains auth/TOTP events and NEVER leaks secrets.
@@ -1090,12 +1025,9 @@ func TestWaygatedEndToEndJourney(t *testing.T) {
 		Items []server.AuditDTO `json:"items"`
 	}
 	auditRaw := api.mustJSON(http.MethodGet, "/api/v1/audit?limit=50", nil, http.StatusOK, &auditList)
-	if len(auditList.Items) == 0 {
-		t.Fatalf("expected audit entries after login & TOTP")
-	}
-	if strings.Contains(string(auditRaw), finalPwd) || strings.Contains(string(auditRaw), totpSetup.Secret) {
-		t.Fatalf("audit log leaked password or TOTP secret")
-	}
+	require.NotEmpty(t, auditList.Items, "expected audit entries after login & TOTP")
+	assert.NotContains(t, string(auditRaw), finalPwd, "audit log leaked password")
+	assert.NotContains(t, string(auditRaw), totpSetup.Secret, "audit log leaked TOTP secret")
 
 	// =========================================================================
 	// 3. Create exit & relay nodes via Admin API -> sync & reconcile -> verify real mTLS agents
@@ -1145,21 +1077,16 @@ func TestWaygatedEndToEndJourney(t *testing.T) {
 	var exitSyncResp, relaySyncResp server.NodeSyncResponse
 	api.mustJSON(http.MethodPost, fmt.Sprintf("/api/v1/nodes/%d/sync", exitNode.ID), map[string]any{}, http.StatusOK, &exitSyncResp)
 	api.mustJSON(http.MethodPost, fmt.Sprintf("/api/v1/nodes/%d/sync", relayNode.ID), map[string]any{}, http.StatusOK, &relaySyncResp)
-	if !exitSyncResp.OK || len(exitSyncResp.ConfigHash) != 64 || !relaySyncResp.OK || len(relaySyncResp.ConfigHash) != 64 {
-		t.Fatalf("unexpected node sync responses: exit=%+v relay=%+v", exitSyncResp, relaySyncResp)
-	}
-	if err := app.Syncer().ReconcileCluster(appCtx); err != nil {
-		t.Fatalf("ReconcileCluster: %v", err)
-	}
+	require.True(t, exitSyncResp.OK)
+	require.Len(t, exitSyncResp.ConfigHash, 64)
+	require.True(t, relaySyncResp.OK)
+	require.Len(t, relaySyncResp.ConfigHash, 64)
+	require.NoError(t, app.Syncer().ReconcileCluster(appCtx), "ReconcileCluster")
 
 	// Verify BOTH mTLS agents received valid Xray configs: transit-v4/v6 on exit, slot-0 on relay.
 	var exitCfg, relayCfg xray.Config
-	if err := json.Unmarshal(exitAgent.runner.LastConfig(), &exitCfg); err != nil {
-		t.Fatalf("parse exit Xray config: %v", err)
-	}
-	if err := json.Unmarshal(relayAgent.runner.LastConfig(), &relayCfg); err != nil {
-		t.Fatalf("parse relay Xray config: %v", err)
-	}
+	require.NoError(t, json.Unmarshal(exitAgent.runner.LastConfig(), &exitCfg), "parse exit Xray config")
+	require.NoError(t, json.Unmarshal(relayAgent.runner.LastConfig(), &relayCfg), "parse relay Xray config")
 	assertHasInbound(t, exitCfg, "transit-v4")
 	assertHasInbound(t, exitCfg, "transit-v6")
 	assertHasInbound(t, exitCfg, "direct-v4")
@@ -1168,13 +1095,11 @@ func TestWaygatedEndToEndJourney(t *testing.T) {
 
 	// Verify last_config_hash persisted in SQLite.
 	storedExit, err := app.Store().GetNodeByID(appCtx, exitNode.ID)
-	if err != nil || storedExit.LastConfigHash != exitSyncResp.ConfigHash {
-		t.Fatalf("stored exit last_config_hash = %q, want %q (err=%v)", storedExit.LastConfigHash, exitSyncResp.ConfigHash, err)
-	}
+	require.NoError(t, err)
+	assert.Equal(t, exitSyncResp.ConfigHash, storedExit.LastConfigHash)
 	storedRelay, err := app.Store().GetNodeByID(appCtx, relayNode.ID)
-	if err != nil || storedRelay.LastConfigHash != relaySyncResp.ConfigHash {
-		t.Fatalf("stored relay last_config_hash = %q, want %q (err=%v)", storedRelay.LastConfigHash, relaySyncResp.ConfigHash, err)
-	}
+	require.NoError(t, err)
+	assert.Equal(t, relaySyncResp.ConfigHash, storedRelay.LastConfigHash)
 
 	// =========================================================================
 	// 4. Create user -> live sync to agents (WITHOUT /nodes/{id}/sync) -> fetch ALL 4 sub formats
@@ -1189,20 +1114,15 @@ func TestWaygatedEndToEndJourney(t *testing.T) {
 		"assigned_slot":       0,
 		"allow_direct":        true,
 	}, http.StatusCreated, &alice)
-	if alice.VLESSUUID == "" || alice.SubToken == "" {
-		t.Fatalf("unexpected user DTO: %+v", alice)
-	}
+	require.NotEmpty(t, alice.VLESSUUID)
+	require.NotEmpty(t, alice.SubToken)
 
 	// Verify live user sync pushed alice ONCE to BOTH agents automatically (via server -> nodeControllerAdapter.SyncUsersLive)
 	// without ever calling /nodes/{id}/sync or touching transit-* inbounds.
 	assertAgentGRPCAdded(t, exitAgent.grpc, "alice", "direct-v4")
 	assertAgentGRPCAdded(t, relayAgent.grpc, "alice", "slot-0-v4")
-	if got := exitAgent.grpc.CountCalls("add", "alice", "direct-v4"); got != 1 {
-		t.Fatalf("expected exactly 1 live AddUser on exit direct-v4 (no duplicate sync), got %d", got)
-	}
-	if got := relayAgent.grpc.CountCalls("add", "alice", "slot-0-v4"); got != 1 {
-		t.Fatalf("expected exactly 1 live AddUser on relay slot-0-v4 (no duplicate sync), got %d", got)
-	}
+	assert.Equal(t, 1, exitAgent.grpc.CountCalls("add", "alice", "direct-v4"), "expected exactly 1 live AddUser on exit direct-v4")
+	assert.Equal(t, 1, relayAgent.grpc.CountCalls("add", "alice", "slot-0-v4"), "expected exactly 1 live AddUser on relay slot-0-v4")
 	assertNoProtectedInboundTouched(t, exitAgent.grpc)
 	assertNoProtectedInboundTouched(t, relayAgent.grpc)
 
@@ -1210,20 +1130,16 @@ func TestWaygatedEndToEndJourney(t *testing.T) {
 		Items []server.AuditDTO `json:"items"`
 	}
 	api.mustJSON(http.MethodGet, "/api/v1/audit?action=user.create&limit=5", nil, http.StatusOK, &userCreateAudit)
-	if len(userCreateAudit.Items) == 0 {
-		t.Fatalf("expected user.create audit entry")
-	}
+	require.NotEmpty(t, userCreateAudit.Items, "expected user.create audit entry")
 	var createMeta map[string]any
-	if err := json.Unmarshal(userCreateAudit.Items[0].Meta, &createMeta); err != nil || createMeta["live_sync_ok"] != true {
-		t.Fatalf("expected user.create audit with live_sync_ok=true, got meta=%s (err=%v)", string(userCreateAudit.Items[0].Meta), err)
-	}
+	require.NoError(t, json.Unmarshal(userCreateAudit.Items[0].Meta, &createMeta))
+	assert.Equal(t, true, createMeta["live_sync_ok"])
 
 	// Admin subscription preview endpoint includes inline SVG QR.
 	var subPreview server.SubscriptionPreviewDTO
 	api.mustJSON(http.MethodGet, fmt.Sprintf("/api/v1/users/%d/subscription", alice.ID), nil, http.StatusOK, &subPreview)
-	if !strings.Contains(subPreview.QRSVG, "<svg") || !strings.Contains(subPreview.SubURL, "/"+subPrefix+"/"+alice.SubToken) {
-		t.Fatalf("unexpected subscription preview: %+v", subPreview)
-	}
+	assert.Contains(t, subPreview.QRSVG, "<svg")
+	assert.Contains(t, subPreview.SubURL, "/"+subPrefix+"/"+alice.SubToken)
 
 	// Fetch ALL 4 subscription formats from the physically isolated Subscription listener!
 	subBase := "http://" + app.SubAddr()
@@ -1232,52 +1148,38 @@ func TestWaygatedEndToEndJourney(t *testing.T) {
 
 	// 4a. VLESS base64
 	vlessResp, vlessBody := httpGet(t, subClient, subBase+subPath+"?format=vless")
-	if vlessResp.StatusCode != http.StatusOK {
-		t.Fatalf("sub vless status = %d, body=%s", vlessResp.StatusCode, string(vlessBody))
-	}
-	if vlessResp.Header.Get("Subscription-Userinfo") == "" || vlessResp.Header.Get("Cache-Control") != "no-store" {
-		t.Fatalf("missing required subscription headers: %v", vlessResp.Header)
-	}
+	require.Equal(t, http.StatusOK, vlessResp.StatusCode, "body=%s", string(vlessBody))
+	assert.NotEmpty(t, vlessResp.Header.Get("Subscription-Userinfo"))
+	assert.Equal(t, "no-store", vlessResp.Header.Get("Cache-Control"))
 	decodedVLESS, err := base64.StdEncoding.DecodeString(strings.TrimSpace(string(vlessBody)))
-	if err != nil {
-		t.Fatalf("base64 decode vless sub: %v", err)
-	}
-	if !strings.Contains(string(decodedVLESS), "vless://"+alice.VLESSUUID+"@") {
-		t.Fatalf("vless subscription missing alice UUID: %s", string(decodedVLESS))
-	}
+	require.NoError(t, err, "base64 decode vless sub")
+	assert.Contains(t, string(decodedVLESS), "vless://"+alice.VLESSUUID+"@")
 
 	// 4b. sing-box JSON
 	sbResp, sbBody := httpGet(t, subClient, subBase+subPath+"?format=singbox")
-	if sbResp.StatusCode != http.StatusOK {
-		t.Fatalf("sub singbox status = %d", sbResp.StatusCode)
-	}
+	require.Equal(t, http.StatusOK, sbResp.StatusCode)
 	var sbDoc map[string]any
-	if err := json.Unmarshal(sbBody, &sbDoc); err != nil || !strings.Contains(string(sbBody), alice.VLESSUUID) {
-		t.Fatalf("invalid sing-box JSON (err=%v)", err)
-	}
+	require.NoError(t, json.Unmarshal(sbBody, &sbDoc), "invalid sing-box JSON")
+	assert.Contains(t, string(sbBody), alice.VLESSUUID)
 
 	// 4c. Clash YAML
 	clashResp, clashBody := httpGet(t, subClient, subBase+subPath+"?format=clash")
-	if clashResp.StatusCode != http.StatusOK || !strings.Contains(string(clashBody), "proxies:") || !strings.Contains(string(clashBody), alice.VLESSUUID) {
-		t.Fatalf("invalid clash YAML (status=%d)", clashResp.StatusCode)
-	}
+	require.Equal(t, http.StatusOK, clashResp.StatusCode)
+	assert.Contains(t, string(clashBody), "proxies:")
+	assert.Contains(t, string(clashBody), alice.VLESSUUID)
 
 	// 4d. HTML with embedded SVG QR
 	htmlResp, htmlBody := httpGet(t, subClient, subBase+subPath+"?format=html")
-	if htmlResp.StatusCode != http.StatusOK || !strings.Contains(string(htmlBody), "<svg") || !strings.Contains(string(htmlBody), "alice") {
-		t.Fatalf("invalid HTML subscription (status=%d)", htmlResp.StatusCode)
-	}
+	require.Equal(t, http.StatusOK, htmlResp.StatusCode)
+	assert.Contains(t, string(htmlBody), "<svg")
+	assert.Contains(t, string(htmlBody), "alice")
 
 	// Subscription listener isolation: /healthz -> 200, admin routes -> 404!
 	hzResp, _ := httpGet(t, subClient, subBase+"/healthz")
-	if hzResp.StatusCode != http.StatusOK {
-		t.Fatalf("sub /healthz status = %d, want 200", hzResp.StatusCode)
-	}
+	require.Equal(t, http.StatusOK, hzResp.StatusCode)
 	for _, forbiddenPath := range []string{"/api/v1/health", "/api/v1/users"} {
 		resp404, _ := httpGet(t, subClient, subBase+forbiddenPath)
-		if resp404.StatusCode != http.StatusNotFound {
-			t.Fatalf("sub %s status = %d, want 404", forbiddenPath, resp404.StatusCode)
-		}
+		require.Equal(t, http.StatusNotFound, resp404.StatusCode, "sub %s", forbiddenPath)
 	}
 
 	// =========================================================================
@@ -1289,28 +1191,20 @@ func TestWaygatedEndToEndJourney(t *testing.T) {
 	api.mustJSON(http.MethodPatch, fmt.Sprintf("/api/v1/users/%d", alice.ID), map[string]any{
 		"status": "disabled",
 	}, http.StatusOK, &alice)
-	if alice.Status != "disabled" {
-		t.Fatalf("alice status = %q, want disabled", alice.Status)
-	}
+	require.Equal(t, "disabled", alice.Status)
 	assertAgentGRPCRemoved(t, exitAgent.grpc, "alice")
 	assertAgentGRPCRemoved(t, relayAgent.grpc, "alice")
 
 	for _, fmtName := range []string{"vless", "singbox", "clash"} {
 		resp, body := httpGet(t, subClient, subBase+subPath+"?format="+fmtName)
-		if resp.StatusCode != http.StatusForbidden {
-			t.Fatalf("disabled user format=%s status = %d, want 403", fmtName, resp.StatusCode)
-		}
-		if strings.Contains(string(body), alice.VLESSUUID) || strings.Contains(string(body), "vless://") {
-			t.Fatalf("disabled user format=%s leaked proxy endpoint", fmtName)
-		}
+		require.Equal(t, http.StatusForbidden, resp.StatusCode, "disabled user format=%s", fmtName)
+		assert.NotContains(t, string(body), alice.VLESSUUID, "disabled user format=%s leaked UUID", fmtName)
+		assert.NotContains(t, string(body), "vless://", "disabled user format=%s leaked vless URI", fmtName)
 	}
 	disHTMLResp, disHTMLBody := httpGet(t, subClient, subBase+subPath+"?format=html")
-	if disHTMLResp.StatusCode != http.StatusOK {
-		t.Fatalf("disabled user format=html status = %d, want 200", disHTMLResp.StatusCode)
-	}
-	if strings.Contains(string(disHTMLBody), "vless://") || !strings.Contains(strings.ToLower(string(disHTMLBody)), "disabled") {
-		t.Fatalf("disabled user HTML unexpected: %s", string(disHTMLBody))
-	}
+	require.Equal(t, http.StatusOK, disHTMLResp.StatusCode)
+	assert.NotContains(t, string(disHTMLBody), "vless://")
+	assert.Contains(t, strings.ToLower(string(disHTMLBody)), "disabled")
 
 	// Re-enable alice for metrics & traffic accounting check.
 	api.mustJSON(http.MethodPatch, fmt.Sprintf("/api/v1/users/%d", alice.ID), map[string]any{
@@ -1335,51 +1229,46 @@ func TestWaygatedEndToEndJourney(t *testing.T) {
 		"enabled":      true,
 	}, http.StatusCreated, &ruleDTO)
 
-	if _, err := app.Collector().CollectOnce(appCtx); err != nil {
-		t.Fatalf("Collector.CollectOnce: %v", err)
-	}
+	_, err = app.Collector().CollectOnce(appCtx)
+	require.NoError(t, err, "Collector.CollectOnce")
 
 	var summary server.MetricsSummaryResponse
 	api.mustJSON(http.MethodGet, "/api/v1/metrics/summary", nil, http.StatusOK, &summary)
-	if len(summary.Nodes) != 2 || summary.ActiveAlertsCount < 1 || summary.ActiveUsers != 1 {
-		t.Fatalf("unexpected metrics summary: %+v", summary)
-	}
+	require.Len(t, summary.Nodes, 2)
+	assert.GreaterOrEqual(t, summary.ActiveAlertsCount, 1)
+	assert.Equal(t, 1, summary.ActiveUsers)
 	foundExitMetrics := false
 	for _, n := range summary.Nodes {
 		if n.NodeID == exitNode.ID {
 			foundExitMetrics = true
-			if !n.XrayUp || n.Load1 < 2.0 || n.MemTotalBytes == 0 || n.DiskUsedPct < 39.0 {
-				t.Fatalf("unexpected exit node metrics: %+v", n)
-			}
+			assert.True(t, n.XrayUp)
+			assert.GreaterOrEqual(t, n.Load1, 2.0)
+			assert.NotZero(t, n.MemTotalBytes)
+			assert.GreaterOrEqual(t, n.DiskUsedPct, 39.0)
 		}
 	}
-	if !foundExitMetrics {
-		t.Fatalf("exit node missing from metrics summary")
-	}
+	require.True(t, foundExitMetrics, "exit node missing from metrics summary")
 
 	var tsResp server.MetricsTimeseriesResponse
 	api.mustJSON(http.MethodGet, fmt.Sprintf("/api/v1/metrics/timeseries?node_id=%d&range=1h", exitNode.ID), nil, http.StatusOK, &tsResp)
-	if len(tsResp.Points) == 0 {
-		t.Fatalf("expected non-empty timeseries points for exit node")
-	}
+	require.NotEmpty(t, tsResp.Points, "expected non-empty timeseries points for exit node")
 
 	// Verify user traffic delta persisted into traffic_used_bytes.
 	var usersList struct {
 		Items []server.UserDTO `json:"items"`
 	}
 	api.mustJSON(http.MethodGet, "/api/v1/users", nil, http.StatusOK, &usersList)
-	if len(usersList.Items) != 1 || usersList.Items[0].TrafficUsedBytes != 5_120_000 {
-		t.Fatalf("expected alice traffic_used_bytes=5120000, got %+v", usersList.Items)
-	}
+	require.Len(t, usersList.Items, 1)
+	assert.Equal(t, int64(5_120_000), usersList.Items[0].TrafficUsedBytes)
 
 	// Verify alert event firing & delivered to mock Telegram server.
 	var alertEvents struct {
 		Items []server.AlertEventDTO `json:"items"`
 	}
 	api.mustJSON(http.MethodGet, "/api/v1/alerts/events?state=firing", nil, http.StatusOK, &alertEvents)
-	if len(alertEvents.Items) == 0 || alertEvents.Items[0].State != "firing" || alertEvents.Items[0].RuleName != "High Load" {
-		t.Fatalf("unexpected firing alert events: %+v", alertEvents.Items)
-	}
+	require.NotEmpty(t, alertEvents.Items)
+	assert.Equal(t, "firing", alertEvents.Items[0].State)
+	assert.Equal(t, "High Load", alertEvents.Items[0].RuleName)
 
 	mockTG.WaitForMessage(t, 5*time.Second, func(m mockTelegramMessage) bool {
 		return m.ChatID == allowedChatID && strings.Contains(m.Text, "FIRING") && strings.Contains(m.Text, "High Load")
@@ -1401,9 +1290,7 @@ func TestWaygatedEndToEndJourney(t *testing.T) {
 		return m.ChatID == allowedChatID && strings.Contains(m.Text, "Active Alerts") && strings.Contains(m.Text, "High Load")
 	})
 	for _, msg := range mockTG.SentMessages() {
-		if msg.ChatID == deniedChatID {
-			t.Fatalf("unauthorized Telegram chat %d received reply: %q", deniedChatID, msg.Text)
-		}
+		assert.NotEqual(t, deniedChatID, msg.ChatID, "unauthorized Telegram chat received reply: %q", msg.Text)
 	}
 
 	// =========================================================================
@@ -1414,9 +1301,8 @@ func TestWaygatedEndToEndJourney(t *testing.T) {
 		"name":       "edge-socks",
 		"raw_config": "socks5://203.0.113.50:1080#edge-socks",
 	}, http.StatusCreated, &createdUp)
-	if createdUp.Protocol != "socks" || createdUp.Slot != 1 {
-		t.Fatalf("unexpected upstream DTO: %+v", createdUp)
-	}
+	assert.Equal(t, "socks", createdUp.Protocol)
+	assert.Equal(t, 1, createdUp.Slot)
 
 	var probeRes struct {
 		OK       bool   `json:"ok"`
@@ -1427,16 +1313,15 @@ func TestWaygatedEndToEndJourney(t *testing.T) {
 	api.mustJSON(http.MethodPost, fmt.Sprintf("/api/v1/slots/1/upstreams/%d/probe", createdUp.ID), map[string]string{
 		"probe_url": "http://198.51.100.99/ip",
 	}, http.StatusOK, &probeRes)
-	if !probeRes.OK || probeRes.EgressIP != "203.0.113.50" {
-		t.Fatalf("unexpected probe response: %+v", probeRes)
-	}
+	require.True(t, probeRes.OK)
+	assert.Equal(t, "203.0.113.50", probeRes.EgressIP)
+
 	exitAgent.launcher.mu.Lock()
 	probedCount := exitAgent.launcher.probeCount
 	lastProbeRaw := string(exitAgent.launcher.lastProbeConf)
 	exitAgent.launcher.mu.Unlock()
-	if probedCount == 0 || !strings.Contains(lastProbeRaw, "203.0.113.50") {
-		t.Fatalf("expected exit agent isolated prober to execute socks5 probe; count=%d", probedCount)
-	}
+	assert.Positive(t, probedCount)
+	assert.Contains(t, lastProbeRaw, "203.0.113.50")
 
 	// Apply upstream on slot 1 (with optional label) -> reconciles BOTH exit & relay agents.
 	var appliedSlot server.SlotDTO
@@ -1445,25 +1330,20 @@ func TestWaygatedEndToEndJourney(t *testing.T) {
 		"upstream_id": createdUp.ID,
 		"label":       "US Socks",
 	}, http.StatusOK, &appliedSlot)
-	if appliedSlot.Mode != "upstream" || appliedSlot.ActiveUpstreamID == nil || *appliedSlot.ActiveUpstreamID != createdUp.ID || appliedSlot.Label != "US Socks" {
-		t.Fatalf("unexpected applied slot: %+v", appliedSlot)
-	}
-	if !strings.Contains(string(exitAgent.runner.LastConfig()), `"egress-1"`) || !strings.Contains(string(exitAgent.runner.LastConfig()), `"203.0.113.50"`) {
-		t.Fatalf("exit config missing applied egress-1 upstream")
-	}
-	if !strings.Contains(string(relayAgent.runner.LastConfig()), `"slot-1-v4"`) {
-		t.Fatalf("relay config missing slot-1-v4 after slot 1 apply")
-	}
+	assert.Equal(t, "upstream", appliedSlot.Mode)
+	require.NotNil(t, appliedSlot.ActiveUpstreamID)
+	assert.Equal(t, createdUp.ID, *appliedSlot.ActiveUpstreamID)
+	assert.Equal(t, "US Socks", appliedSlot.Label)
+	assert.Contains(t, string(exitAgent.runner.LastConfig()), `"egress-1"`)
+	assert.Contains(t, string(exitAgent.runner.LastConfig()), `"203.0.113.50"`)
+	assert.Contains(t, string(relayAgent.runner.LastConfig()), `"slot-1-v4"`)
 
 	// Rollback slot 1 -> reverts to blackhole & reconciles BOTH agents.
 	var rolledSlot server.SlotDTO
 	api.mustJSON(http.MethodPost, "/api/v1/slots/1/rollback", map[string]any{}, http.StatusOK, &rolledSlot)
-	if rolledSlot.Mode != "blackhole" || rolledSlot.ActiveUpstreamID != nil {
-		t.Fatalf("unexpected rolled-back slot: %+v", rolledSlot)
-	}
-	if strings.Contains(string(relayAgent.runner.LastConfig()), `"slot-1-v4"`) {
-		t.Fatalf("relay config still contains slot-1-v4 after rollback")
-	}
+	assert.Equal(t, "blackhole", rolledSlot.Mode)
+	assert.Nil(t, rolledSlot.ActiveUpstreamID)
+	assert.NotContains(t, string(relayAgent.runner.LastConfig()), `"slot-1-v4"`)
 
 	// =========================================================================
 	// 8. IP checks + IP rotation wizard (plan -> gate -> cutover -> verify; second -> rollback)
@@ -1472,13 +1352,9 @@ func TestWaygatedEndToEndJourney(t *testing.T) {
 		Items []server.IPCheckDTO `json:"items"`
 	}
 	api.mustJSON(http.MethodPost, "/api/v1/ip/checks/run", map[string]any{}, http.StatusOK, &checksResp)
-	if len(checksResp.Items) < 4 {
-		t.Fatalf("expected >=4 IP checks across dual-stack exit+relay, got %d", len(checksResp.Items))
-	}
+	require.GreaterOrEqual(t, len(checksResp.Items), 4, "expected >=4 IP checks across dual-stack exit+relay")
 	for _, c := range checksResp.Items {
-		if !c.OK {
-			t.Fatalf("expected passing TLS IP check, got %+v", c)
-		}
+		assert.True(t, c.OK, "expected passing TLS IP check, got %+v", c)
 	}
 
 	// Rotation 1: plan -> gate -> cutover -> verify.
@@ -1487,27 +1363,19 @@ func TestWaygatedEndToEndJourney(t *testing.T) {
 		"node_id":  exitNode.ID,
 		"new_ipv4": "203.0.113.10",
 	}, http.StatusCreated, &rot1)
-	if rot1.State != "planned" || rot1.OldIPv4 != "198.51.100.10" || rot1.NewIPv4 != "203.0.113.10" {
-		t.Fatalf("unexpected planned rotation: %+v", rot1)
-	}
+	assert.Equal(t, "planned", rot1.State)
+	assert.Equal(t, "198.51.100.10", rot1.OldIPv4)
+	assert.Equal(t, "203.0.113.10", rot1.NewIPv4)
 
 	api.mustJSON(http.MethodPost, fmt.Sprintf("/api/v1/ip/rotations/%d/gate", rot1.ID), map[string]any{}, http.StatusOK, &rot1)
-	if rot1.State != "gated" {
-		t.Fatalf("expected gated state, got %+v", rot1)
-	}
+	assert.Equal(t, "gated", rot1.State)
 
 	api.mustJSON(http.MethodPost, fmt.Sprintf("/api/v1/ip/rotations/%d/cutover", rot1.ID), map[string]any{}, http.StatusOK, &rot1)
-	if rot1.State != "verifying" {
-		t.Fatalf("expected verifying state, got %+v", rot1)
-	}
+	assert.Equal(t, "verifying", rot1.State)
 
 	api.mustJSON(http.MethodPost, fmt.Sprintf("/api/v1/ip/rotations/%d/verify", rot1.ID), map[string]any{}, http.StatusOK, &rot1)
-	if rot1.State != "completed" {
-		t.Fatalf("expected completed state, got %+v", rot1)
-	}
-	if !strings.Contains(string(relayAgent.runner.LastConfig()), `"203.0.113.10"`) {
-		t.Fatalf("relay transit config was not updated to new exit IP 203.0.113.10")
-	}
+	assert.Equal(t, "completed", rot1.State)
+	assert.Contains(t, string(relayAgent.runner.LastConfig()), `"203.0.113.10"`)
 
 	// Rotation 2: plan -> gate -> cutover -> rollback restores 203.0.113.10!
 	var rot2 server.IPRotationDTO
@@ -1517,50 +1385,33 @@ func TestWaygatedEndToEndJourney(t *testing.T) {
 	}, http.StatusCreated, &rot2)
 	api.mustJSON(http.MethodPost, fmt.Sprintf("/api/v1/ip/rotations/%d/gate", rot2.ID), map[string]any{}, http.StatusOK, &rot2)
 	api.mustJSON(http.MethodPost, fmt.Sprintf("/api/v1/ip/rotations/%d/cutover", rot2.ID), map[string]any{}, http.StatusOK, &rot2)
-	if rot2.State != "verifying" {
-		t.Fatalf("rot2 cutover state = %q, want verifying", rot2.State)
-	}
+	assert.Equal(t, "verifying", rot2.State)
 	api.mustJSON(http.MethodPost, fmt.Sprintf("/api/v1/ip/rotations/%d/rollback", rot2.ID), map[string]any{}, http.StatusOK, &rot2)
-	if rot2.State != "rolled_back" {
-		t.Fatalf("rot2 rollback state = %q, want rolled_back", rot2.State)
-	}
+	assert.Equal(t, "rolled_back", rot2.State)
 
 	exitAfterRB, err := app.Store().GetNodeByID(appCtx, exitNode.ID)
-	if err != nil || exitAfterRB.PublicIPv4 != "203.0.113.10" {
-		t.Fatalf("exit IP after rollback = %q, want 203.0.113.10 (err=%v)", exitAfterRB.PublicIPv4, err)
-	}
-	if !strings.Contains(string(relayAgent.runner.LastConfig()), `"203.0.113.10"`) {
-		t.Fatalf("relay transit config not restored to 203.0.113.10 after IP rollback")
-	}
+	require.NoError(t, err)
+	assert.Equal(t, "203.0.113.10", exitAfterRB.PublicIPv4)
+	assert.Contains(t, string(relayAgent.runner.LastConfig()), `"203.0.113.10"`)
 
 	// =========================================================================
 	// 9. Embedded SPA check & JSON 404 guarantee on /api/v1/nonexistent
 	// =========================================================================
 	rootResp, rootBody := httpGet(t, api.http, "http://"+app.AdminAddr()+"/")
 	if web.Embedded() {
-		if rootResp.StatusCode != http.StatusOK || !strings.Contains(strings.ToLower(string(rootBody)), "<html") {
-			t.Fatalf("embedded SPA GET / status=%d body=%q", rootResp.StatusCode, string(rootBody))
-		}
-		if rootResp.Header.Get("Content-Security-Policy") == "" {
-			t.Fatalf("embedded SPA missing Content-Security-Policy header")
-		}
+		require.Equal(t, http.StatusOK, rootResp.StatusCode, "body=%q", string(rootBody))
+		assert.Contains(t, strings.ToLower(string(rootBody)), "<html")
+		assert.NotEmpty(t, rootResp.Header.Get("Content-Security-Policy"))
 	} else {
-		if rootResp.StatusCode != http.StatusServiceUnavailable {
-			t.Fatalf("non-embedded GET / status = %d, want 503", rootResp.StatusCode)
-		}
+		require.Equal(t, http.StatusServiceUnavailable, rootResp.StatusCode)
 	}
 
 	nfResp, nfBody := httpGet(t, api.http, "http://"+app.AdminAddr()+"/api/v1/nonexistent")
-	if nfResp.StatusCode != http.StatusNotFound {
-		t.Fatalf("GET /api/v1/nonexistent status = %d, want 404", nfResp.StatusCode)
-	}
-	if !strings.HasPrefix(nfResp.Header.Get("Content-Type"), "application/json") {
-		t.Fatalf("/api/v1/nonexistent Content-Type = %q, want application/json", nfResp.Header.Get("Content-Type"))
-	}
+	require.Equal(t, http.StatusNotFound, nfResp.StatusCode)
+	assert.True(t, strings.HasPrefix(nfResp.Header.Get("Content-Type"), "application/json"), "Content-Type=%q", nfResp.Header.Get("Content-Type"))
 	var errEnv map[string]string
-	if err := json.Unmarshal(nfBody, &errEnv); err != nil || errEnv["code"] != "not_found" {
-		t.Fatalf("unexpected /api/v1/nonexistent JSON: %s", string(nfBody))
-	}
+	require.NoError(t, json.Unmarshal(nfBody, &errEnv))
+	assert.Equal(t, "not_found", errEnv["code"])
 
 	// Verify clean shutdown with no hung goroutines.
 	api.http.CloseIdleConnections()
@@ -1570,12 +1421,8 @@ func TestWaygatedEndToEndJourney(t *testing.T) {
 	relayAgent.cancel()
 	<-exitAgent.done
 	<-relayAgent.done
-	if exitAgent.serveErr != nil {
-		t.Fatalf("exit agent serve error: %v", exitAgent.serveErr)
-	}
-	if relayAgent.serveErr != nil {
-		t.Fatalf("relay agent serve error: %v", relayAgent.serveErr)
-	}
+	require.NoError(t, exitAgent.serveErr, "exit agent serve error")
+	require.NoError(t, relayAgent.serveErr, "relay agent serve error")
 
 	// Allow HTTP transport idle-conn goroutines a brief moment to settle.
 	deadline := time.Now().Add(2 * time.Second)
@@ -1585,9 +1432,7 @@ func TestWaygatedEndToEndJourney(t *testing.T) {
 		}
 		time.Sleep(25 * time.Millisecond)
 	}
-	if cur := runtime.NumGoroutine(); cur > baselineGoroutines+12 {
-		t.Fatalf("potential goroutine leak after shutdown: baseline=%d current=%d", baselineGoroutines, cur)
-	}
+	assert.LessOrEqual(t, runtime.NumGoroutine(), baselineGoroutines+12, "potential goroutine leak after shutdown (baseline=%d)", baselineGoroutines)
 }
 
 func TestWaygatedTOTPSessionRotationAndSecureCookiesE2E(t *testing.T) {
@@ -1598,26 +1443,14 @@ func TestWaygatedTOTPSessionRotationAndSecureCookiesE2E(t *testing.T) {
 		"secure_cookies": "always",
 	})
 
-	adminPwd := randomTestPassword(t)
-	var out, errBuf bytes.Buffer
-	if code := run([]string{
-		"admin", "init", "--config", cfgPath, "--username", "admin", "--password-stdin",
-	}, strings.NewReader(adminPwd+"\n"), &out, &errBuf, noEnv); code != 0 {
-		t.Fatalf("admin init failed (%d): %s", code, errBuf.String())
-	}
-
 	cfg, err := config.LoadWithEnv(cfgPath, noEnv)
-	if err != nil {
-		t.Fatalf("config.LoadWithEnv: %v", err)
-	}
+	require.NoError(t, err, "config.LoadWithEnv")
 	adminLn, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatalf("listen admin: %v", err)
-	}
+	require.NoError(t, err, "listen admin")
 	subLn, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		_ = adminLn.Close()
-		t.Fatalf("listen sub: %v", err)
+		require.NoError(t, err, "listen sub")
 	}
 
 	var clockMu sync.Mutex
@@ -1641,21 +1474,19 @@ func TestWaygatedTOTPSessionRotationAndSecureCookiesE2E(t *testing.T) {
 		WithDriftReconcileInterval(time.Hour),
 		WithResolveIPs(offlineTestResolver),
 	)
-	if err != nil {
-		t.Fatalf("NewApp: %v", err)
-	}
+	require.NoError(t, err, "NewApp")
+	_, adminPwd := seedCachedTestAdmin(t, app.Store(), clockFn())
+
 	appCtx, appCancel := context.WithCancel(context.Background())
 	if err := app.Start(appCtx); err != nil {
 		appCancel()
-		t.Fatalf("App.Start: %v", err)
+		require.NoError(t, err, "App.Start")
 	}
 	t.Cleanup(func() {
 		appCancel()
 		shutCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
-		if err := app.Close(shutCtx); err != nil {
-			t.Errorf("App.Close: %v", err)
-		}
+		assert.NoError(t, app.Close(shutCtx), "App.Close")
 	})
 
 	// Raw HTTP client (without cookiejar) so we can inspect Secure cookies over loopback HTTP
@@ -1664,20 +1495,16 @@ func TestWaygatedTOTPSessionRotationAndSecureCookiesE2E(t *testing.T) {
 	t.Cleanup(rawClient.CloseIdleConnections)
 	adminBase := "http://" + app.AdminAddr()
 
-	doRaw := func(method, path string, body any, sessCookie, csrf string) (*http.Response, []byte) {
+	doRaw := func(method, path string, body any, sessCookie, csrf string) (testHTTPResp, []byte) {
 		t.Helper()
 		var reader io.Reader
 		if body != nil {
 			b, mErr := json.Marshal(body)
-			if mErr != nil {
-				t.Fatalf("marshal %s %s: %v", method, path, mErr)
-			}
+			require.NoError(t, mErr, "marshal %s %s", method, path)
 			reader = bytes.NewReader(b)
 		}
 		req, rErr := http.NewRequest(method, adminBase+path, reader)
-		if rErr != nil {
-			t.Fatalf("NewRequest %s %s: %v", method, path, rErr)
-		}
+		require.NoError(t, rErr, "NewRequest %s %s", method, path)
 		if body != nil {
 			req.Header.Set("Content-Type", "application/json")
 		}
@@ -1688,21 +1515,14 @@ func TestWaygatedTOTPSessionRotationAndSecureCookiesE2E(t *testing.T) {
 			req.Header.Set(auth.CSRFHeaderName, csrf)
 		}
 		resp, dErr := rawClient.Do(req)
-		if dErr != nil {
-			t.Fatalf("HTTP %s %s: %v", method, path, dErr)
-		}
-		raw, readErr := io.ReadAll(resp.Body)
-		_ = resp.Body.Close()
-		if readErr != nil {
-			t.Fatalf("read %s %s: %v", method, path, readErr)
-		}
-		return resp, raw
+		require.NoError(t, dErr, "HTTP %s %s", method, path)
+		return snapshotHTTPResp(t, resp, method+" "+path)
 	}
 
-	assertSessionAndCSRFCookiesSecure := func(resp *http.Response, step string) (sessVal, csrfVal string) {
+	assertSessionAndCSRFCookiesSecure := func(resp testHTTPResp, step string) (sessVal, csrfVal string) {
 		t.Helper()
 		var gotSess, gotCSRF *http.Cookie
-		for _, ck := range resp.Cookies() {
+		for _, ck := range resp.Cookies {
 			switch ck.Name {
 			case auth.SessionCookieName:
 				gotSess = ck
@@ -1710,15 +1530,14 @@ func TestWaygatedTOTPSessionRotationAndSecureCookiesE2E(t *testing.T) {
 				gotCSRF = ck
 			}
 		}
-		if gotSess == nil || gotCSRF == nil {
-			t.Fatalf("%s: expected both %s and %s cookies, got %v", step, auth.SessionCookieName, auth.CSRFCookieName, resp.Cookies())
-		}
-		if !gotSess.Secure || !gotSess.HttpOnly || gotSess.SameSite != http.SameSiteStrictMode {
-			t.Fatalf("%s: session cookie missing Secure/HttpOnly/SameSite=Strict: %+v", step, gotSess)
-		}
-		if !gotCSRF.Secure || gotCSRF.HttpOnly || gotCSRF.SameSite != http.SameSiteStrictMode {
-			t.Fatalf("%s: CSRF cookie missing Secure/non-HttpOnly/SameSite=Strict: %+v", step, gotCSRF)
-		}
+		require.NotNil(t, gotSess, "%s: missing %s cookie", step, auth.SessionCookieName)
+		require.NotNil(t, gotCSRF, "%s: missing %s cookie", step, auth.CSRFCookieName)
+		assert.True(t, gotSess.Secure, "%s: session cookie must be Secure", step)
+		assert.True(t, gotSess.HttpOnly, "%s: session cookie must be HttpOnly", step)
+		assert.Equal(t, http.SameSiteStrictMode, gotSess.SameSite, "%s: session cookie SameSite", step)
+		assert.True(t, gotCSRF.Secure, "%s: CSRF cookie must be Secure", step)
+		assert.False(t, gotCSRF.HttpOnly, "%s: CSRF cookie must not be HttpOnly", step)
+		assert.Equal(t, http.SameSiteStrictMode, gotCSRF.SameSite, "%s: CSRF cookie SameSite", step)
 		return gotSess.Value, gotCSRF.Value
 	}
 
@@ -1727,117 +1546,90 @@ func TestWaygatedTOTPSessionRotationAndSecureCookiesE2E(t *testing.T) {
 		"username": "admin",
 		"password": adminPwd,
 	}, "", "")
-	if loginResp.StatusCode != http.StatusOK {
-		t.Fatalf("login status = %d, body=%s", loginResp.StatusCode, string(loginRaw))
-	}
+	require.Equal(t, http.StatusOK, loginResp.StatusCode, "body=%s", string(loginRaw))
 	sess1, csrfCookie1 := assertSessionAndCSRFCookiesSecure(loginResp, "login")
 	var loginRes server.LoginResponse
-	if err := json.Unmarshal(loginRaw, &loginRes); err != nil || !loginRes.Authenticated || loginRes.CSRFToken != csrfCookie1 {
-		t.Fatalf("unexpected login response: %+v (err=%v)", loginRes, err)
-	}
+	require.NoError(t, json.Unmarshal(loginRaw, &loginRes))
+	require.True(t, loginRes.Authenticated)
+	assert.Equal(t, csrfCookie1, loginRes.CSRFToken)
 
 	// 2. TOTP setup & enable -> rotates session cookie + returns fresh csrf_token + Secure cookies.
 	setupResp, setupRaw := doRaw(http.MethodPost, "/api/v1/auth/totp/setup", map[string]any{}, sess1, loginRes.CSRFToken)
-	if setupResp.StatusCode != http.StatusOK {
-		t.Fatalf("totp setup status = %d, body=%s", setupResp.StatusCode, string(setupRaw))
-	}
+	require.Equal(t, http.StatusOK, setupResp.StatusCode, "body=%s", string(setupRaw))
 	var setupRes server.TOTPSetupResponse
-	if err := json.Unmarshal(setupRaw, &setupRes); err != nil || setupRes.Secret == "" {
-		t.Fatalf("decode totp setup: %v (%s)", err, string(setupRaw))
-	}
+	require.NoError(t, json.Unmarshal(setupRaw, &setupRes), "body=%s", string(setupRaw))
+	require.NotEmpty(t, setupRes.Secret)
 
 	enableCode, err := auth.GenerateTOTPCode(setupRes.Secret, clockFn())
-	if err != nil {
-		t.Fatalf("GenerateTOTPCode(enable): %v", err)
-	}
+	require.NoError(t, err, "GenerateTOTPCode(enable)")
 	enableResp, enableRaw := doRaw(http.MethodPost, "/api/v1/auth/totp/enable", map[string]string{
 		"code": enableCode,
 	}, sess1, loginRes.CSRFToken)
-	if enableResp.StatusCode != http.StatusOK {
-		t.Fatalf("totp enable status = %d, body=%s", enableResp.StatusCode, string(enableRaw))
-	}
+	require.Equal(t, http.StatusOK, enableResp.StatusCode, "body=%s", string(enableRaw))
 	sess2, csrfCookie2 := assertSessionAndCSRFCookiesSecure(enableResp, "totp/enable")
 	var enableRes server.TOTPEnableResponse
-	if err := json.Unmarshal(enableRaw, &enableRes); err != nil || !enableRes.TOTPEnabled || enableRes.CSRFToken != csrfCookie2 {
-		t.Fatalf("unexpected totp enable response: %+v (err=%v)", enableRes, err)
-	}
-	if sess2 == "" || sess2 == sess1 {
-		t.Fatalf("totp/enable did not rotate session cookie")
-	}
-	if enableRes.CSRFToken == "" || enableRes.CSRFToken == loginRes.CSRFToken {
-		t.Fatalf("totp/enable did not rotate csrf_token")
-	}
+	require.NoError(t, json.Unmarshal(enableRaw, &enableRes))
+	require.True(t, enableRes.TOTPEnabled)
+	assert.Equal(t, csrfCookie2, enableRes.CSRFToken)
+	require.NotEmpty(t, sess2)
+	require.NotEqual(t, sess1, sess2, "totp/enable must rotate session cookie")
+	require.NotEmpty(t, enableRes.CSRFToken)
+	require.NotEqual(t, loginRes.CSRFToken, enableRes.CSRFToken, "totp/enable must rotate csrf_token")
 
 	// Old session cookie MUST be rejected with 401; new session + old CSRF MUST be rejected with 403.
-	if resp, _ := doRaw(http.MethodGet, "/api/v1/auth/me", nil, sess1, ""); resp.StatusCode != http.StatusUnauthorized {
-		t.Fatalf("old session after totp/enable status = %d, want 401", resp.StatusCode)
-	}
-	if resp, _ := doRaw(http.MethodPost, "/api/v1/auth/logout", map[string]any{}, sess2, loginRes.CSRFToken); resp.StatusCode != http.StatusForbidden {
-		t.Fatalf("new session + old CSRF status = %d, want 403", resp.StatusCode)
-	}
+	oldMeResp, _ := doRaw(http.MethodGet, "/api/v1/auth/me", nil, sess1, "")
+	require.Equal(t, http.StatusUnauthorized, oldMeResp.StatusCode)
+	oldCSRFResp, _ := doRaw(http.MethodPost, "/api/v1/auth/logout", map[string]any{}, sess2, loginRes.CSRFToken)
+	require.Equal(t, http.StatusForbidden, oldCSRFResp.StatusCode)
 
 	// New session succeeds on /auth/me and refreshes Secure CSRF cookie.
 	meResp, meRaw := doRaw(http.MethodGet, "/api/v1/auth/me", nil, sess2, "")
-	if meResp.StatusCode != http.StatusOK {
-		t.Fatalf("new session /auth/me status = %d, body=%s", meResp.StatusCode, string(meRaw))
-	}
+	require.Equal(t, http.StatusOK, meResp.StatusCode, "body=%s", string(meRaw))
 	var meRes server.MeResponse
-	if err := json.Unmarshal(meRaw, &meRes); err != nil || !meRes.Admin.TOTPEnabled || meRes.CSRFToken != enableRes.CSRFToken {
-		t.Fatalf("unexpected /auth/me response: %+v (err=%v)", meRes, err)
-	}
+	require.NoError(t, json.Unmarshal(meRaw, &meRes))
+	assert.True(t, meRes.Admin.TOTPEnabled)
+	assert.Equal(t, enableRes.CSRFToken, meRes.CSRFToken)
 	foundSecureCSRF := false
-	for _, ck := range meResp.Cookies() {
+	for _, ck := range meResp.Cookies {
 		if ck.Name == auth.CSRFCookieName && ck.Secure {
 			foundSecureCSRF = true
 		}
 	}
-	if !foundSecureCSRF {
-		t.Fatalf("/auth/me did not emit Secure CSRF cookie under secure_cookies=always")
-	}
+	assert.True(t, foundSecureCSRF, "/auth/me must emit Secure CSRF cookie under secure_cookies=always")
 
 	// 3. Advance clock to next TOTP step -> TOTP disable rotates session cookie + returns fresh csrf_token.
 	advanceClock(35 * time.Second)
 	disableCode, err := auth.GenerateTOTPCode(setupRes.Secret, clockFn())
-	if err != nil {
-		t.Fatalf("GenerateTOTPCode(disable): %v", err)
-	}
+	require.NoError(t, err, "GenerateTOTPCode(disable)")
 	disableResp, disableRaw := doRaw(http.MethodPost, "/api/v1/auth/totp/disable", map[string]string{
 		"password": adminPwd,
 		"code":     disableCode,
 	}, sess2, enableRes.CSRFToken)
-	if disableResp.StatusCode != http.StatusOK {
-		t.Fatalf("totp disable status = %d, body=%s", disableResp.StatusCode, string(disableRaw))
-	}
+	require.Equal(t, http.StatusOK, disableResp.StatusCode, "body=%s", string(disableRaw))
 	sess3, csrfCookie3 := assertSessionAndCSRFCookiesSecure(disableResp, "totp/disable")
 	var disableRes server.TOTPDisableResponse
-	if err := json.Unmarshal(disableRaw, &disableRes); err != nil || disableRes.TOTPEnabled || disableRes.CSRFToken != csrfCookie3 {
-		t.Fatalf("unexpected totp disable response: %+v (err=%v)", disableRes, err)
-	}
-	if sess3 == "" || sess3 == sess2 || sess3 == sess1 {
-		t.Fatalf("totp/disable did not rotate session cookie")
-	}
-	if disableRes.CSRFToken == "" || disableRes.CSRFToken == enableRes.CSRFToken {
-		t.Fatalf("totp/disable did not rotate csrf_token")
-	}
+	require.NoError(t, json.Unmarshal(disableRaw, &disableRes))
+	assert.False(t, disableRes.TOTPEnabled)
+	assert.Equal(t, csrfCookie3, disableRes.CSRFToken)
+	require.NotEmpty(t, sess3)
+	require.NotEqual(t, sess2, sess3, "totp/disable must rotate session cookie")
+	require.NotEqual(t, sess1, sess3)
+	require.NotEmpty(t, disableRes.CSRFToken)
+	require.NotEqual(t, enableRes.CSRFToken, disableRes.CSRFToken, "totp/disable must rotate csrf_token")
 
 	// Session from before disable MUST be rejected with 401.
-	if resp, _ := doRaw(http.MethodGet, "/api/v1/auth/me", nil, sess2, ""); resp.StatusCode != http.StatusUnauthorized {
-		t.Fatalf("old session after totp/disable status = %d, want 401", resp.StatusCode)
-	}
+	staleDisableResp, _ := doRaw(http.MethodGet, "/api/v1/auth/me", nil, sess2, "")
+	require.Equal(t, http.StatusUnauthorized, staleDisableResp.StatusCode)
 
 	// New session + fresh CSRF token succeed on /auth/me and /auth/logout.
 	meResp2, meRaw2 := doRaw(http.MethodGet, "/api/v1/auth/me", nil, sess3, "")
-	if meResp2.StatusCode != http.StatusOK {
-		t.Fatalf("rotated session /auth/me after disable status = %d, body=%s", meResp2.StatusCode, string(meRaw2))
-	}
+	require.Equal(t, http.StatusOK, meResp2.StatusCode, "body=%s", string(meRaw2))
 	var meRes2 server.MeResponse
-	if err := json.Unmarshal(meRaw2, &meRes2); err != nil || meRes2.Admin.TOTPEnabled {
-		t.Fatalf("expected totp_enabled=false after disable, got %+v (err=%v)", meRes2, err)
-	}
+	require.NoError(t, json.Unmarshal(meRaw2, &meRes2))
+	assert.False(t, meRes2.Admin.TOTPEnabled)
+
 	logoutResp, logoutRaw := doRaw(http.MethodPost, "/api/v1/auth/logout", map[string]any{}, sess3, disableRes.CSRFToken)
-	if logoutResp.StatusCode != http.StatusOK {
-		t.Fatalf("logout with rotated session+CSRF status = %d, body=%s", logoutResp.StatusCode, string(logoutRaw))
-	}
+	require.Equal(t, http.StatusOK, logoutResp.StatusCode, "body=%s", string(logoutRaw))
 	assertSessionAndCSRFCookiesSecure(logoutResp, "logout")
 }
 
@@ -1950,31 +1742,18 @@ func TestWaygatedCloudDNSRotationAndZeroDeltaQuotasE2E(t *testing.T) {
 	})
 
 	var out, errBuf bytes.Buffer
-	if code := run([]string{"pki", "init", "--config", cfgPath}, nil, &out, &errBuf, noEnv); code != 0 {
-		t.Fatalf("pki init failed (%d): %s", code, errBuf.String())
-	}
+	require.Equal(t, 0, run([]string{"pki", "init", "--config", cfgPath}, nil, &out, &errBuf, noEnv), "pki init stderr=%s", errBuf.String())
 	for _, nodeName := range []string{"exit-1", "relay-1"} {
 		out.Reset()
 		errBuf.Reset()
-		if code := run([]string{
+		require.Equal(t, 0, run([]string{
 			"pki", "issue-node",
 			"--config", cfgPath,
 			"--name", nodeName,
 			"--ip", "127.0.0.1,10.250.0.1",
 			"--dns", nodeName + ".example.com",
 			"--out-dir", nodeCertDir,
-		}, nil, &out, &errBuf, noEnv); code != 0 {
-			t.Fatalf("pki issue-node %s failed (%d): %s", nodeName, code, errBuf.String())
-		}
-	}
-
-	adminPwd := randomTestPassword(t)
-	out.Reset()
-	errBuf.Reset()
-	if code := run([]string{
-		"admin", "init", "--config", cfgPath, "--username", "admin", "--password-stdin",
-	}, strings.NewReader(adminPwd+"\n"), &out, &errBuf, noEnv); code != 0 {
-		t.Fatalf("admin init failed (%d): %s", code, errBuf.String())
+		}, nil, &out, &errBuf, noEnv), "pki issue-node %s stderr=%s", nodeName, errBuf.String())
 	}
 
 	probeTargetSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -2002,17 +1781,13 @@ func TestWaygatedCloudDNSRotationAndZeroDeltaQuotasE2E(t *testing.T) {
 	)
 
 	cfg, err := config.LoadWithEnv(cfgPath, noEnv)
-	if err != nil {
-		t.Fatalf("config.LoadWithEnv: %v", err)
-	}
+	require.NoError(t, err, "config.LoadWithEnv")
 	adminLn, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatalf("listen admin: %v", err)
-	}
+	require.NoError(t, err, "listen admin")
 	subLn, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		_ = adminLn.Close()
-		t.Fatalf("listen sub: %v", err)
+		require.NoError(t, err, "listen sub")
 	}
 
 	// Anchor deterministic UTC day tomorrow at 12:00 UTC so it is always strictly after
@@ -2045,14 +1820,13 @@ func TestWaygatedCloudDNSRotationAndZeroDeltaQuotasE2E(t *testing.T) {
 		WithDriftReconcileInterval(time.Hour),
 		WithResolveIPs(offlineTestResolver),
 	)
-	if err != nil {
-		t.Fatalf("NewApp: %v", err)
-	}
+	require.NoError(t, err, "NewApp")
+	admin, _ := seedCachedTestAdmin(t, app.Store(), clockFn())
 
 	appCtx, appCancel := context.WithCancel(context.Background())
 	if err := app.Start(appCtx); err != nil {
 		appCancel()
-		t.Fatalf("App.Start: %v", err)
+		require.NoError(t, err, "App.Start")
 	}
 	appClosed := false
 	closeApp := func() {
@@ -2063,19 +1837,11 @@ func TestWaygatedCloudDNSRotationAndZeroDeltaQuotasE2E(t *testing.T) {
 		appCancel()
 		shutCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
-		if err := app.Close(shutCtx); err != nil {
-			t.Errorf("App.Close: %v", err)
-		}
+		assert.NoError(t, app.Close(shutCtx), "App.Close")
 	}
 	t.Cleanup(closeApp)
 
-	api := newAPIClient(t, app.AdminAddr())
-	var loginRes server.LoginResponse
-	api.mustJSON(http.MethodPost, "/api/v1/auth/login", map[string]string{
-		"username": "admin",
-		"password": adminPwd,
-	}, http.StatusOK, &loginRes)
-	api.csrfToken = loginRes.CSRFToken
+	api := seedFastAPISession(t, app, admin.ID, clockFn())
 
 	// Register dual-stack exit-1 & relay-1 nodes and sync initial Xray configs.
 	exitPriv, exitPub, exitSID := generateTestRealityKeyPair(t)
@@ -2118,9 +1884,7 @@ func TestWaygatedCloudDNSRotationAndZeroDeltaQuotasE2E(t *testing.T) {
 		"enabled":             true,
 	}, http.StatusCreated, &relayNode)
 
-	if err := app.Syncer().ReconcileCluster(appCtx); err != nil {
-		t.Fatalf("ReconcileCluster: %v", err)
-	}
+	require.NoError(t, app.Syncer().ReconcileCluster(appCtx), "ReconcileCluster")
 
 	// =========================================================================
 	// Part A: POST /api/v1/ip/rotations/plan with dns_provider_id (Cloudflare) + allocate_ipv4 (Hetzner)
@@ -2154,56 +1918,46 @@ func TestWaygatedCloudDNSRotationAndZeroDeltaQuotasE2E(t *testing.T) {
 		"allocate_ipv4":   true,
 		"domain":          "exit.example.com",
 	}, http.StatusCreated, &cloudRot)
-	if cloudRot.State != "planned" || cloudRot.ProviderID == nil || *cloudRot.ProviderID != hetznerProv.ID {
-		t.Fatalf("unexpected cloud rotation plan DTO: %+v", cloudRot)
-	}
+	assert.Equal(t, "planned", cloudRot.State)
+	require.NotNil(t, cloudRot.ProviderID)
+	assert.Equal(t, hetznerProv.ID, *cloudRot.ProviderID)
 
 	storedRot, err := app.Store().GetIPRotationByID(appCtx, cloudRot.ID)
-	if err != nil {
-		t.Fatalf("GetIPRotationByID: %v", err)
-	}
+	require.NoError(t, err, "GetIPRotationByID")
 	var parsedPlan ipmgmt.RotationPlan
-	if err := json.Unmarshal([]byte(storedRot.PlanJSON), &parsedPlan); err != nil {
-		t.Fatalf("unmarshal plan_json: %v", err)
-	}
-	if parsedPlan.ProviderKind != ipmgmt.ProviderKindHetzner ||
-		parsedPlan.DNSProviderID == nil || *parsedPlan.DNSProviderID != cfProv.ID ||
-		!parsedPlan.AllocateIPv4 || parsedPlan.AllocateIPv6 {
-		t.Fatalf("unexpected RotationPlan from cmd/waygated -> ipmgmt.Plan: %+v", parsedPlan)
-	}
-	if len(parsedPlan.DNSRecords) != 1 || parsedPlan.DNSRecords[0].Name != "exit.example.com" || parsedPlan.DNSRecords[0].Family != ipmgmt.FamilyIPv4 {
-		t.Fatalf("unexpected DNSRecords in RotationPlan: %+v", parsedPlan.DNSRecords)
-	}
+	require.NoError(t, json.Unmarshal([]byte(storedRot.PlanJSON), &parsedPlan), "unmarshal plan_json")
+	assert.Equal(t, ipmgmt.ProviderKindHetzner, parsedPlan.ProviderKind)
+	require.NotNil(t, parsedPlan.DNSProviderID)
+	assert.Equal(t, cfProv.ID, *parsedPlan.DNSProviderID)
+	assert.True(t, parsedPlan.AllocateIPv4)
+	assert.False(t, parsedPlan.AllocateIPv6)
+	require.Len(t, parsedPlan.DNSRecords, 1)
+	assert.Equal(t, "exit.example.com", parsedPlan.DNSRecords[0].Name)
+	assert.Equal(t, ipmgmt.FamilyIPv4, parsedPlan.DNSRecords[0].Family)
+
 	var parsedRollback ipmgmt.RollbackPlan
-	if err := json.Unmarshal([]byte(storedRot.RollbackJSON), &parsedRollback); err != nil {
-		t.Fatalf("unmarshal rollback_json: %v", err)
-	}
-	if parsedRollback.DNSProviderID == nil || *parsedRollback.DNSProviderID != cfProv.ID {
-		t.Fatalf("expected RollbackPlan.DNSProviderID=%d, got %+v", cfProv.ID, parsedRollback)
-	}
+	require.NoError(t, json.Unmarshal([]byte(storedRot.RollbackJSON), &parsedRollback), "unmarshal rollback_json")
+	require.NotNil(t, parsedRollback.DNSProviderID)
+	assert.Equal(t, cfProv.ID, *parsedRollback.DNSProviderID)
 
 	// Execute gate -> cutover -> rollback through real mock Hetzner + Cloudflare providers!
 	api.mustJSON(http.MethodPost, fmt.Sprintf("/api/v1/ip/rotations/%d/gate", cloudRot.ID), map[string]any{}, http.StatusOK, &cloudRot)
-	if cloudRot.State != "gated" {
-		t.Fatalf("cloud rotation gate state = %q, want gated", cloudRot.State)
-	}
+	assert.Equal(t, "gated", cloudRot.State)
 	api.mustJSON(http.MethodPost, fmt.Sprintf("/api/v1/ip/rotations/%d/cutover", cloudRot.ID), map[string]any{}, http.StatusOK, &cloudRot)
-	if cloudRot.State != "verifying" || cloudRot.NewIPv4 != "203.0.113.88" {
-		t.Fatalf("unexpected cloud rotation after cutover: %+v", cloudRot)
-	}
+	assert.Equal(t, "verifying", cloudRot.State)
+	assert.Equal(t, "203.0.113.88", cloudRot.NewIPv4)
 	api.mustJSON(http.MethodPost, fmt.Sprintf("/api/v1/ip/rotations/%d/rollback", cloudRot.ID), map[string]any{}, http.StatusOK, &cloudRot)
-	if cloudRot.State != "rolled_back" {
-		t.Fatalf("cloud rotation rollback state = %q, want rolled_back", cloudRot.State)
-	}
+	assert.Equal(t, "rolled_back", cloudRot.State)
 
 	cloudMu.Lock()
 	gotCFIP := cfDNSIP
 	gotCFUpdates := append([]string(nil), cfUpdates...)
 	gotReleased := releasedIPIDs[9001]
 	cloudMu.Unlock()
-	if gotCFIP != "198.51.100.10" || len(gotCFUpdates) < 2 || gotCFUpdates[0] != "203.0.113.88" || !gotReleased {
-		t.Fatalf("unexpected cloud/DNS rollback state: cfIP=%q updates=%v released=%t", gotCFIP, gotCFUpdates, gotReleased)
-	}
+	assert.Equal(t, "198.51.100.10", gotCFIP)
+	require.GreaterOrEqual(t, len(gotCFUpdates), 2)
+	assert.Equal(t, "203.0.113.88", gotCFUpdates[0])
+	assert.True(t, gotReleased)
 
 	// =========================================================================
 	// Part B: Scheduled daily quota reset & idle expiry on Collector.CollectOnce with 0 traffic deltas
@@ -2244,13 +1998,12 @@ func TestWaygatedCloudDNSRotationAndZeroDeltaQuotasE2E(t *testing.T) {
 	})
 	exitAgent.grpc.ResetCalls()
 	relayAgent.grpc.ResetCalls()
-	if _, err := app.Collector().CollectOnce(appCtx); err != nil {
-		t.Fatalf("CollectOnce(limit bob): %v", err)
-	}
+	_, err = app.Collector().CollectOnce(appCtx)
+	require.NoError(t, err, "CollectOnce(limit bob)")
 	bobStored, err := app.Store().GetUserByID(appCtx, bob.ID)
-	if err != nil || bobStored.Status != xray.UserStatusLimited || bobStored.TrafficUsedBytes != 12_000 {
-		t.Fatalf("expected bob limited with 12000 bytes, got %+v (err=%v)", bobStored, err)
-	}
+	require.NoError(t, err)
+	assert.Equal(t, xray.UserStatusLimited, bobStored.Status)
+	assert.Equal(t, int64(12_000), bobStored.TrafficUsedBytes)
 	assertAgentGRPCRemoved(t, exitAgent.grpc, "bob")
 	assertAgentGRPCRemoved(t, relayAgent.grpc, "bob")
 
@@ -2262,28 +2015,24 @@ func TestWaygatedCloudDNSRotationAndZeroDeltaQuotasE2E(t *testing.T) {
 
 	// Advance clock past carol's expire_at (same UTC day) -> CollectOnce expires idle carol with 0 deltas.
 	setClock(baseDay.Add(15 * time.Hour))
-	if _, err := app.Collector().CollectOnce(appCtx); err != nil {
-		t.Fatalf("CollectOnce(idle expire carol): %v", err)
-	}
+	_, err = app.Collector().CollectOnce(appCtx)
+	require.NoError(t, err, "CollectOnce(idle expire carol)")
 	carolStored, err := app.Store().GetUserByID(appCtx, carol.ID)
-	if err != nil || carolStored.Status != xray.UserStatusExpired {
-		t.Fatalf("expected carol expired with 0 traffic deltas, got %+v (err=%v)", carolStored, err)
-	}
+	require.NoError(t, err)
+	assert.Equal(t, xray.UserStatusExpired, carolStored.Status)
 	assertAgentGRPCRemoved(t, exitAgent.grpc, "carol")
 	assertAgentGRPCRemoved(t, relayAgent.grpc, "carol")
 
 	subClient := &http.Client{Timeout: 5 * time.Second}
 	t.Cleanup(subClient.CloseIdleConnections)
 	subBase := "http://" + app.SubAddr()
-	if resp, _ := httpGet(t, subClient, fmt.Sprintf("%s/%s/%s?format=vless", subBase, subPrefix, carol.SubToken)); resp.StatusCode != http.StatusForbidden {
-		t.Fatalf("expired carol sub status = %d, want 403", resp.StatusCode)
-	}
+	carolSubResp, _ := httpGet(t, subClient, fmt.Sprintf("%s/%s/%s?format=vless", subBase, subPrefix, carol.SubToken))
+	require.Equal(t, http.StatusForbidden, carolSubResp.StatusCode)
 
 	// Bob must remain limited on the same UTC day.
 	bobSameDay, err := app.Store().GetUserByID(appCtx, bob.ID)
-	if err != nil || bobSameDay.Status != xray.UserStatusLimited {
-		t.Fatalf("expected bob still limited on same UTC day, got %+v (err=%v)", bobSameDay, err)
-	}
+	require.NoError(t, err)
+	assert.Equal(t, xray.UserStatusLimited, bobSameDay.Status)
 
 	// Advance clock into the next UTC day -> CollectOnce resets bob's daily quota with 0 deltas
 	// and automatically re-activates bob on both mTLS agents!
@@ -2291,24 +2040,22 @@ func TestWaygatedCloudDNSRotationAndZeroDeltaQuotasE2E(t *testing.T) {
 	relayAgent.grpc.ResetCalls()
 	nextDay := baseDay.Add(25 * time.Hour)
 	setClock(nextDay)
-	if _, err := app.Collector().CollectOnce(appCtx); err != nil {
-		t.Fatalf("CollectOnce(daily reset bob): %v", err)
-	}
+	_, err = app.Collector().CollectOnce(appCtx)
+	require.NoError(t, err, "CollectOnce(daily reset bob)")
 	bobReset, err := app.Store().GetUserByID(appCtx, bob.ID)
-	if err != nil || bobReset.Status != xray.UserStatusActive || bobReset.TrafficUsedBytes != 0 || bobReset.LastResetAt == nil || !bobReset.LastResetAt.Equal(nextDay) {
-		t.Fatalf("expected bob reset to active with 0 traffic on next UTC day, got %+v (err=%v)", bobReset, err)
-	}
+	require.NoError(t, err)
+	assert.Equal(t, xray.UserStatusActive, bobReset.Status)
+	assert.Zero(t, bobReset.TrafficUsedBytes)
+	require.NotNil(t, bobReset.LastResetAt)
+	assert.True(t, bobReset.LastResetAt.Equal(nextDay))
 	assertAgentGRPCAdded(t, exitAgent.grpc, "bob", "direct-v4")
 	assertAgentGRPCAdded(t, relayAgent.grpc, "bob", "slot-0-v4")
 
 	bobSubResp, bobSubBody := httpGet(t, subClient, fmt.Sprintf("%s/%s/%s?format=vless", subBase, subPrefix, bob.SubToken))
-	if bobSubResp.StatusCode != http.StatusOK {
-		t.Fatalf("reactivated bob sub status = %d, want 200", bobSubResp.StatusCode)
-	}
+	require.Equal(t, http.StatusOK, bobSubResp.StatusCode)
 	decodedBobSub, err := base64.StdEncoding.DecodeString(strings.TrimSpace(string(bobSubBody)))
-	if err != nil || !strings.Contains(string(decodedBobSub), bob.VLESSUUID) {
-		t.Fatalf("reactivated bob sub missing VLESS UUID (err=%v)", err)
-	}
+	require.NoError(t, err, "decode reactivated bob sub")
+	assert.Contains(t, string(decodedBobSub), bob.VLESSUUID)
 
 	// Deleting active user bob automatically triggers live RemoveUser without calling /nodes/{id}/sync.
 	exitAgent.grpc.ResetCalls()
@@ -2333,9 +2080,7 @@ func TestWaygatedCloudDNSRotationAndZeroDeltaQuotasE2E(t *testing.T) {
 		}
 		time.Sleep(25 * time.Millisecond)
 	}
-	if cur := runtime.NumGoroutine(); cur > baselineGoroutines+12 {
-		t.Fatalf("potential goroutine leak after shutdown: baseline=%d current=%d", baselineGoroutines, cur)
-	}
+	assert.LessOrEqual(t, runtime.NumGoroutine(), baselineGoroutines+12, "potential goroutine leak after shutdown (baseline=%d)", baselineGoroutines)
 }
 
 func TestWaygatedWaveBHardeningE2E(t *testing.T) {
@@ -2367,31 +2112,18 @@ func TestWaygatedWaveBHardeningE2E(t *testing.T) {
 	})
 
 	var out, errBuf bytes.Buffer
-	if code := run([]string{"pki", "init", "--config", cfgPath}, nil, &out, &errBuf, noEnv); code != 0 {
-		t.Fatalf("pki init failed (%d): %s", code, errBuf.String())
-	}
+	require.Equal(t, 0, run([]string{"pki", "init", "--config", cfgPath}, nil, &out, &errBuf, noEnv), "pki init stderr=%s", errBuf.String())
 	for _, nodeName := range []string{"exit-1", "relay-1"} {
 		out.Reset()
 		errBuf.Reset()
-		if code := run([]string{
+		require.Equal(t, 0, run([]string{
 			"pki", "issue-node",
 			"--config", cfgPath,
 			"--name", nodeName,
 			"--ip", "127.0.0.1,10.250.0.1",
 			"--dns", nodeName + ".example.com",
 			"--out-dir", nodeCertDir,
-		}, nil, &out, &errBuf, noEnv); code != 0 {
-			t.Fatalf("pki issue-node %s failed (%d): %s", nodeName, code, errBuf.String())
-		}
-	}
-
-	adminPwd := randomTestPassword(t)
-	out.Reset()
-	errBuf.Reset()
-	if code := run([]string{
-		"admin", "init", "--config", cfgPath, "--username", "admin", "--password-stdin",
-	}, strings.NewReader(adminPwd+"\n"), &out, &errBuf, noEnv); code != 0 {
-		t.Fatalf("admin init failed (%d): %s", code, errBuf.String())
+		}, nil, &out, &errBuf, noEnv), "pki issue-node %s stderr=%s", nodeName, errBuf.String())
 	}
 
 	caCertPath := filepath.Join(pkiDir, "ca.crt")
@@ -2413,21 +2145,15 @@ func TestWaygatedWaveBHardeningE2E(t *testing.T) {
 	)
 
 	cfg, err := config.LoadWithEnv(cfgPath, noEnv)
-	if err != nil {
-		t.Fatalf("config.LoadWithEnv: %v", err)
-	}
-	if !cfg.TrustProxyClient {
-		t.Fatalf("expected cfg.TrustProxyClient=true")
-	}
+	require.NoError(t, err, "config.LoadWithEnv")
+	require.True(t, cfg.TrustProxyClient)
 
 	adminLn, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatalf("listen admin: %v", err)
-	}
+	require.NoError(t, err, "listen admin")
 	subLn, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		_ = adminLn.Close()
-		t.Fatalf("listen sub: %v", err)
+		require.NoError(t, err, "listen sub")
 	}
 
 	frozenNow := time.Date(2026, 6, 15, 12, 0, 0, 0, time.UTC)
@@ -2443,14 +2169,13 @@ func TestWaygatedWaveBHardeningE2E(t *testing.T) {
 		WithDriftReconcileInterval(time.Hour),
 		WithResolveIPs(offlineTestResolver),
 	)
-	if err != nil {
-		t.Fatalf("NewApp: %v", err)
-	}
+	require.NoError(t, err, "NewApp")
+	_, adminPwd := seedCachedTestAdmin(t, app.Store(), clockFn())
 
 	appCtx, appCancel := context.WithCancel(context.Background())
 	if err := app.Start(appCtx); err != nil {
 		appCancel()
-		t.Fatalf("App.Start: %v", err)
+		require.NoError(t, err, "App.Start")
 	}
 	appClosed := false
 	closeApp := func() {
@@ -2461,9 +2186,7 @@ func TestWaygatedWaveBHardeningE2E(t *testing.T) {
 		appCancel()
 		shutCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
-		if err := app.Close(shutCtx); err != nil {
-			t.Errorf("App.Close: %v", err)
-		}
+		assert.NoError(t, app.Close(shutCtx), "App.Close")
 	}
 	t.Cleanup(closeApp)
 
@@ -2475,20 +2198,16 @@ func TestWaygatedWaveBHardeningE2E(t *testing.T) {
 	t.Cleanup(rawClient.CloseIdleConnections)
 	adminBase := "http://" + app.AdminAddr()
 
-	doProxy := func(method, path string, body any, sessCookie, csrf, origin, xfp, xRealIP string) (*http.Response, []byte) {
+	doProxy := func(method, path string, body any, sessCookie, csrf, origin, xfp, xRealIP string) (testHTTPResp, []byte) {
 		t.Helper()
 		var reader io.Reader
 		if body != nil {
 			b, mErr := json.Marshal(body)
-			if mErr != nil {
-				t.Fatalf("marshal %s %s: %v", method, path, mErr)
-			}
+			require.NoError(t, mErr, "marshal %s %s", method, path)
 			reader = bytes.NewReader(b)
 		}
 		req, rErr := http.NewRequest(method, adminBase+path, reader)
-		if rErr != nil {
-			t.Fatalf("NewRequest %s %s: %v", method, path, rErr)
-		}
+		require.NoError(t, rErr, "NewRequest %s %s", method, path)
 		req.Host = "admin.example.com"
 		if body != nil {
 			req.Header.Set("Content-Type", "application/json")
@@ -2509,15 +2228,8 @@ func TestWaygatedWaveBHardeningE2E(t *testing.T) {
 			req.Header.Set(auth.CSRFHeaderName, csrf)
 		}
 		resp, dErr := rawClient.Do(req)
-		if dErr != nil {
-			t.Fatalf("HTTP %s %s: %v", method, path, dErr)
-		}
-		raw, readErr := io.ReadAll(resp.Body)
-		_ = resp.Body.Close()
-		if readErr != nil {
-			t.Fatalf("read %s %s: %v", method, path, readErr)
-		}
-		return resp, raw
+		require.NoError(t, dErr, "HTTP %s %s", method, path)
+		return snapshotHTTPResp(t, resp, method+" "+path)
 	}
 
 	// Cross-scheme Origin (http:// while X-Forwarded-Proto is https) MUST be blocked with 403!
@@ -2525,66 +2237,53 @@ func TestWaygatedWaveBHardeningE2E(t *testing.T) {
 		"username": "admin",
 		"password": adminPwd,
 	}, "", "", "http://admin.example.com", "https", "198.51.100.77")
-	if badOriginResp.StatusCode != http.StatusForbidden {
-		t.Fatalf("cross-scheme Origin under TrustProxyClient=true status = %d, want 403", badOriginResp.StatusCode)
-	}
+	require.Equal(t, http.StatusForbidden, badOriginResp.StatusCode)
 
 	// Valid HTTPS Origin + X-Forwarded-Proto: https + X-Real-IP behind loopback succeeds and marks cookies Secure!
 	loginResp, loginRaw := doProxy(http.MethodPost, "/api/v1/auth/login", map[string]string{
 		"username": "admin",
 		"password": adminPwd,
 	}, "", "", "https://admin.example.com", "https", "198.51.100.77")
-	if loginResp.StatusCode != http.StatusOK {
-		t.Fatalf("proxy login status = %d, want 200; body=%s", loginResp.StatusCode, string(loginRaw))
-	}
+	require.Equal(t, http.StatusOK, loginResp.StatusCode, "body=%s", string(loginRaw))
 	var sessCookieVal, csrfCookieVal string
-	for _, ck := range loginResp.Cookies() {
+	for _, ck := range loginResp.Cookies {
 		switch ck.Name {
 		case auth.SessionCookieName:
 			sessCookieVal = ck.Value
-			if !ck.Secure || !ck.HttpOnly || ck.SameSite != http.SameSiteStrictMode {
-				t.Fatalf("expected Secure/HttpOnly/SameSite=Strict session cookie behind HTTPS proxy, got %+v", ck)
-			}
+			assert.True(t, ck.Secure)
+			assert.True(t, ck.HttpOnly)
+			assert.Equal(t, http.SameSiteStrictMode, ck.SameSite)
 		case auth.CSRFCookieName:
 			csrfCookieVal = ck.Value
-			if !ck.Secure || ck.HttpOnly || ck.SameSite != http.SameSiteStrictMode {
-				t.Fatalf("expected Secure/SameSite=Strict CSRF cookie behind HTTPS proxy, got %+v", ck)
-			}
+			assert.True(t, ck.Secure)
+			assert.False(t, ck.HttpOnly)
+			assert.Equal(t, http.SameSiteStrictMode, ck.SameSite)
 		}
 	}
 	var loginRes server.LoginResponse
-	if err := json.Unmarshal(loginRaw, &loginRes); err != nil || !loginRes.Authenticated || sessCookieVal == "" || loginRes.CSRFToken != csrfCookieVal {
-		t.Fatalf("unexpected proxy login response: %+v (err=%v)", loginRes, err)
-	}
+	require.NoError(t, json.Unmarshal(loginRaw, &loginRes))
+	require.True(t, loginRes.Authenticated)
+	require.NotEmpty(t, sessCookieVal)
+	assert.Equal(t, csrfCookieVal, loginRes.CSRFToken)
 
 	// Authenticated POST /api/v1/auth/totp/setup behind HTTPS proxy succeeds & returns inline <svg in qr_svg!
 	totpResp, totpRaw := doProxy(http.MethodPost, "/api/v1/auth/totp/setup", map[string]any{},
 		sessCookieVal, loginRes.CSRFToken, "https://admin.example.com", "https", "198.51.100.77")
-	if totpResp.StatusCode != http.StatusOK {
-		t.Fatalf("totp setup behind proxy status = %d, want 200; body=%s", totpResp.StatusCode, string(totpRaw))
-	}
+	require.Equal(t, http.StatusOK, totpResp.StatusCode, "body=%s", string(totpRaw))
 	var totpSetup server.TOTPSetupResponse
-	if err := json.Unmarshal(totpRaw, &totpSetup); err != nil {
-		t.Fatalf("decode totp setup: %v; body=%s", err, string(totpRaw))
-	}
-	if totpSetup.Secret == "" || !strings.HasPrefix(totpSetup.OTPAuthURI, "otpauth://totp/") {
-		t.Fatalf("unexpected totp setup fields: %+v", totpSetup)
-	}
-	if !strings.Contains(totpSetup.QRSVG, "<svg") || !strings.Contains(totpSetup.QRSVG, "</svg>") {
-		t.Fatalf("expected non-empty inline <svg in totp setup qr_svg, got %q", totpSetup.QRSVG)
-	}
+	require.NoError(t, json.Unmarshal(totpRaw, &totpSetup), "body=%s", string(totpRaw))
+	require.NotEmpty(t, totpSetup.Secret)
+	assert.True(t, strings.HasPrefix(totpSetup.OTPAuthURI, "otpauth://totp/"))
+	assert.Contains(t, totpSetup.QRSVG, "<svg")
+	assert.Contains(t, totpSetup.QRSVG, "</svg>")
 
 	// Helper for subsequent authenticated API calls over loopback.
 	mustProxyJSON := func(method, path string, body any, wantStatus int, dst any) []byte {
 		t.Helper()
 		resp, raw := doProxy(method, path, body, sessCookieVal, loginRes.CSRFToken, "https://admin.example.com", "https", "198.51.100.77")
-		if resp.StatusCode != wantStatus {
-			t.Fatalf("%s %s status = %d, want %d; body=%s", method, path, resp.StatusCode, wantStatus, string(raw))
-		}
+		require.Equal(t, wantStatus, resp.StatusCode, "%s %s body=%s", method, path, string(raw))
 		if dst != nil {
-			if err := json.Unmarshal(raw, dst); err != nil {
-				t.Fatalf("decode %s %s: %v; body=%s", method, path, err, string(raw))
-			}
+			require.NoError(t, json.Unmarshal(raw, dst), "decode %s %s: body=%s", method, path, string(raw))
 		}
 		return raw
 	}
@@ -2608,9 +2307,7 @@ func TestWaygatedWaveBHardeningE2E(t *testing.T) {
 		"reality_public_key":  exitPub,
 		"reality_short_id":    exitSID,
 	}, sessCookieVal, loginRes.CSRFToken, "https://admin.example.com", "https", "198.51.100.77")
-	if rebindNodeResp.StatusCode != http.StatusBadRequest {
-		t.Fatalf("external REALITY node resolving to 127.0.0.1 status = %d, want 400", rebindNodeResp.StatusCode)
-	}
+	require.Equal(t, http.StatusBadRequest, rebindNodeResp.StatusCode)
 
 	var exitNode server.NodeDTO
 	mustProxyJSON(http.MethodPost, "/api/v1/nodes", map[string]any{
@@ -2655,9 +2352,7 @@ func TestWaygatedWaveBHardeningE2E(t *testing.T) {
 		"name":       "rebind-socks",
 		"raw_config": "socks5://rebind.example.com:1080#rebind-socks",
 	}, sessCookieVal, loginRes.CSRFToken, "https://admin.example.com", "https", "198.51.100.77")
-	if rebindUpResp.StatusCode != http.StatusBadRequest {
-		t.Fatalf("DNS-rebinding upstream status = %d, want 400; body=%s", rebindUpResp.StatusCode, string(rebindUpRaw))
-	}
+	require.Equal(t, http.StatusBadRequest, rebindUpResp.StatusCode, "body=%s", string(rebindUpRaw))
 
 	// Upstream resolving to public RFC 5737 IP via WithResolveIPs succeeds!
 	var publicUp server.UpstreamDTO
@@ -2676,15 +2371,11 @@ func TestWaygatedWaveBHardeningE2E(t *testing.T) {
 	mustProxyJSON(http.MethodPost, fmt.Sprintf("/api/v1/slots/1/upstreams/%d/probe", publicUp.ID), map[string]string{
 		"probe_url": "http://198.51.100.99/ip",
 	}, http.StatusOK, &probeRes)
-	if !probeRes.OK {
-		t.Fatalf("expected public-up probe OK, got %+v", probeRes)
-	}
+	require.True(t, probeRes.OK)
 
 	const cyrillicLabel = "КаналЕвропаРезервныйУзелТрафикаНомерОдин"
-	if utf8.RuneCountInString(cyrillicLabel) != 40 || len(cyrillicLabel) != 80 {
-		t.Fatalf("test fixture cyrillicLabel must be 40 runes / 80 bytes, got %d runes / %d bytes",
-			utf8.RuneCountInString(cyrillicLabel), len(cyrillicLabel))
-	}
+	require.Equal(t, 40, utf8.RuneCountInString(cyrillicLabel))
+	require.Len(t, cyrillicLabel, 80)
 
 	var appliedSlot server.SlotDTO
 	mustProxyJSON(http.MethodPost, "/api/v1/slots/1/apply", map[string]any{
@@ -2692,9 +2383,8 @@ func TestWaygatedWaveBHardeningE2E(t *testing.T) {
 		"upstream_id": publicUp.ID,
 		"label":       cyrillicLabel,
 	}, http.StatusOK, &appliedSlot)
-	if appliedSlot.Mode != "upstream" || appliedSlot.Label != cyrillicLabel {
-		t.Fatalf("applied slot = %+v, want mode=upstream label=%q", appliedSlot, cyrillicLabel)
-	}
+	assert.Equal(t, "upstream", appliedSlot.Mode)
+	assert.Equal(t, cyrillicLabel, appliedSlot.Label)
 
 	var slotsList struct {
 		Items []server.SlotDTO `json:"items"`
@@ -2706,9 +2396,7 @@ func TestWaygatedWaveBHardeningE2E(t *testing.T) {
 			foundCyrillic = true
 		}
 	}
-	if !foundCyrillic {
-		t.Fatalf("40-char Cyrillic slot label not persisted in GET /api/v1/slots: %+v", slotsList.Items)
-	}
+	assert.True(t, foundCyrillic, "40-char Cyrillic slot label not persisted in GET /api/v1/slots: %+v", slotsList.Items)
 
 	// =========================================================================
 	// 4. POST /api/v1/nodes/{id}/restart preserves active live users & NEVER resurrects
@@ -2732,9 +2420,7 @@ func TestWaygatedWaveBHardeningE2E(t *testing.T) {
 	}, http.StatusCreated, &willDelete)
 
 	// Write all 3 users to disk config.json on both agents via ReconcileCluster.
-	if err := app.Syncer().ReconcileCluster(appCtx); err != nil {
-		t.Fatalf("ReconcileCluster(seed users): %v", err)
-	}
+	require.NoError(t, app.Syncer().ReconcileCluster(appCtx), "ReconcileCluster(seed users)")
 
 	// Perform live-only mutations (disk config.json still has will-disable & will-delete and lacks live-only!).
 	var liveOnly server.UserDTO
@@ -2755,9 +2441,8 @@ func TestWaygatedWaveBHardeningE2E(t *testing.T) {
 	var exitRestart, relayRestart server.NodeRestartResponse
 	mustProxyJSON(http.MethodPost, fmt.Sprintf("/api/v1/nodes/%d/restart", exitNode.ID), map[string]any{}, http.StatusOK, &exitRestart)
 	mustProxyJSON(http.MethodPost, fmt.Sprintf("/api/v1/nodes/%d/restart", relayNode.ID), map[string]any{}, http.StatusOK, &relayRestart)
-	if !exitRestart.OK || !relayRestart.OK {
-		t.Fatalf("unexpected restart responses: exit=%+v relay=%+v", exitRestart, relayRestart)
-	}
+	assert.True(t, exitRestart.OK)
+	assert.True(t, relayRestart.OK)
 
 	// Both agents must immediately re-add live-only and remove disabled/deleted users from disk baseline!
 	assertAgentGRPCAdded(t, exitAgent.grpc, "live-only", "direct-v4")
@@ -2767,12 +2452,10 @@ func TestWaygatedWaveBHardeningE2E(t *testing.T) {
 	assertAgentGRPCRemoved(t, relayAgent.grpc, "will-disable")
 	assertAgentGRPCRemoved(t, relayAgent.grpc, "will-delete")
 	for _, g := range []*e2eGRPCClient{exitAgent.grpc, relayAgent.grpc} {
-		if g.CountCalls("add", "will-disable", "") > 0 || g.CountCalls("add", "will-delete", "") > 0 {
-			t.Fatalf("revoked user was illegally resurrected on restart: calls=%+v", g.Calls())
-		}
-		if g.CountCalls("remove", "stay-active", "") > 0 || g.CountCalls("remove", "live-only", "") > 0 {
-			t.Fatalf("active user was illegally removed on restart: calls=%+v", g.Calls())
-		}
+		assert.Zero(t, g.CountCalls("add", "will-disable", ""), "revoked user must not be resurrected")
+		assert.Zero(t, g.CountCalls("add", "will-delete", ""), "deleted user must not be resurrected")
+		assert.Zero(t, g.CountCalls("remove", "stay-active", ""), "active user must not be removed")
+		assert.Zero(t, g.CountCalls("remove", "live-only", ""), "live-only active user must not be removed")
 		assertNoProtectedInboundTouched(t, g)
 	}
 
@@ -2796,14 +2479,10 @@ func TestWaygatedWaveBHardeningE2E(t *testing.T) {
 	// App.ReconcileDriftOnce(ctx) must recover both nodes cleanly:
 	// - fresh restarted exitAgent2 receives full current config (stay-active + live-only, NO disabled/deleted)
 	// - crashed relayAgent is brought back running with converged config (NO disabled/deleted)
-	if err := app.ReconcileDriftOnce(appCtx); err != nil {
-		t.Fatalf("App.ReconcileDriftOnce: %v", err)
-	}
+	require.NoError(t, app.ReconcileDriftOnce(appCtx), "App.ReconcileDriftOnce")
 
 	relayRunning, _ := relayAgent.runner.IsRunning(appCtx)
-	if !relayRunning {
-		t.Fatalf("expected ReconcileDriftOnce to recover stopped Xray on relayAgent")
-	}
+	assert.True(t, relayRunning, "ReconcileDriftOnce must recover stopped Xray on relayAgent")
 	for _, tc := range []struct {
 		name string
 		raw  string
@@ -2811,12 +2490,10 @@ func TestWaygatedWaveBHardeningE2E(t *testing.T) {
 		{"exit-restarted", string(exitAgent2.runner.LastConfig())},
 		{"relay-crashed", string(relayAgent.runner.LastConfig())},
 	} {
-		if !strings.Contains(tc.raw, `"stay-active"`) || !strings.Contains(tc.raw, `"live-only"`) {
-			t.Fatalf("%s config after ReconcileDriftOnce missing active users", tc.name)
-		}
-		if strings.Contains(tc.raw, `"will-disable"`) || strings.Contains(tc.raw, `"will-delete"`) {
-			t.Fatalf("%s config after ReconcileDriftOnce resurrected revoked user", tc.name)
-		}
+		assert.Contains(t, tc.raw, `"stay-active"`, "%s missing stay-active", tc.name)
+		assert.Contains(t, tc.raw, `"live-only"`, "%s missing live-only", tc.name)
+		assert.NotContains(t, tc.raw, `"will-disable"`, "%s resurrected will-disable", tc.name)
+		assert.NotContains(t, tc.raw, `"will-delete"`, "%s resurrected will-delete", tc.name)
 	}
 
 	// =========================================================================
@@ -2836,14 +2513,9 @@ func TestWaygatedWaveBHardeningE2E(t *testing.T) {
 		"status": "disabled",
 	}, http.StatusOK, &liveOnly)
 
-	if err := app.ReconcileDriftOnce(appCtx); err != nil {
-		t.Fatalf("App.ReconcileDriftOnce (user-only drift): %v", err)
-	}
-	if exitAgent2.runner.RestartCount() != exitRestartsBeforeUserCRUD || relayAgent.runner.RestartCount() != relayRestartsBeforeUserCRUD {
-		t.Fatalf("user-only ReconcileDriftOnce must trigger 0 Xray restarts: exit=%d/%d relay=%d/%d",
-			exitAgent2.runner.RestartCount(), exitRestartsBeforeUserCRUD,
-			relayAgent.runner.RestartCount(), relayRestartsBeforeUserCRUD)
-	}
+	require.NoError(t, app.ReconcileDriftOnce(appCtx), "App.ReconcileDriftOnce (user-only drift)")
+	assert.Equal(t, exitRestartsBeforeUserCRUD, exitAgent2.runner.RestartCount(), "user-only ReconcileDriftOnce must trigger 0 exit restarts")
+	assert.Equal(t, relayRestartsBeforeUserCRUD, relayAgent.runner.RestartCount(), "user-only ReconcileDriftOnce must trigger 0 relay restarts")
 	for _, tc := range []struct {
 		name string
 		raw  string
@@ -2851,12 +2523,9 @@ func TestWaygatedWaveBHardeningE2E(t *testing.T) {
 		{"exit2-norestart", string(exitAgent2.runner.LastConfig())},
 		{"relay-norestart", string(relayAgent.runner.LastConfig())},
 	} {
-		if !strings.Contains(tc.raw, `"zero-restart-user"`) || !strings.Contains(tc.raw, `"stay-active"`) {
-			t.Fatalf("%s on-disk config missing active users after zero-restart drift persist", tc.name)
-		}
-		if strings.Contains(tc.raw, `"live-only"`) {
-			t.Fatalf("%s on-disk config still contains disabled user after zero-restart drift persist", tc.name)
-		}
+		assert.Contains(t, tc.raw, `"zero-restart-user"`, "%s missing zero-restart-user", tc.name)
+		assert.Contains(t, tc.raw, `"stay-active"`, "%s missing stay-active", tc.name)
+		assert.NotContains(t, tc.raw, `"live-only"`, "%s still contains disabled user", tc.name)
 	}
 
 	// =========================================================================
@@ -2870,16 +2539,12 @@ func TestWaygatedWaveBHardeningE2E(t *testing.T) {
 		Port:       99999, // invalid port fails immediately without network I/O
 		Enabled:    true,
 	})
-	if app.IPMonitor().ConsecutiveFailures(relayNode.ID, relayNode.PublicIPv4) == 0 {
-		t.Fatalf("expected non-zero consecutive failures seeded for relay IPv4 before PATCH")
-	}
+	require.Positive(t, app.IPMonitor().ConsecutiveFailures(relayNode.ID, relayNode.PublicIPv4))
 	oldRelayV4 := relayNode.PublicIPv4
 	mustProxyJSON(http.MethodPatch, fmt.Sprintf("/api/v1/nodes/%d", relayNode.ID), map[string]any{
 		"public_ipv4": "198.51.100.25",
 	}, http.StatusOK, &relayNode)
-	if got := app.IPMonitor().ConsecutiveFailures(relayNode.ID, oldRelayV4); got != 0 {
-		t.Fatalf("expected manual PATCH public_ipv4 to reset retired monitor target %s, got %d failures", oldRelayV4, got)
-	}
+	assert.Zero(t, app.IPMonitor().ConsecutiveFailures(relayNode.ID, oldRelayV4), "manual PATCH public_ipv4 must reset retired monitor target")
 
 	// =========================================================================
 	// 5. Subscription listener rate-limit (429) with TrustProxyClient=true
@@ -2888,52 +2553,33 @@ func TestWaygatedWaveBHardeningE2E(t *testing.T) {
 	t.Cleanup(subClient.CloseIdleConnections)
 	subURL := fmt.Sprintf("http://%s/%s/%s?format=vless", app.SubAddr(), subPrefix, stayActive.SubToken)
 
-	doSubWithIP := func(targetURL, clientIP string) (*http.Response, []byte) {
+	doSubWithIP := func(targetURL, clientIP string) (testHTTPResp, []byte) {
 		t.Helper()
 		req, rErr := http.NewRequest(http.MethodGet, targetURL, nil)
-		if rErr != nil {
-			t.Fatalf("NewRequest sub: %v", rErr)
-		}
+		require.NoError(t, rErr, "NewRequest sub")
 		if clientIP != "" {
 			req.Header.Set("X-Real-IP", clientIP)
 		}
 		resp, dErr := subClient.Do(req)
-		if dErr != nil {
-			t.Fatalf("GET %s: %v", targetURL, dErr)
-		}
-		b, readErr := io.ReadAll(resp.Body)
-		_ = resp.Body.Close()
-		if readErr != nil {
-			t.Fatalf("read sub body: %v", readErr)
-		}
-		return resp, b
+		require.NoError(t, dErr, "GET %s", targetURL)
+		return snapshotHTTPResp(t, resp, "GET "+targetURL)
 	}
 
-	for i := 0; i < sub.DefaultRateLimitBurst; i++ {
+	for i := range sub.DefaultRateLimitBurst {
 		resp, _ := doSubWithIP(subURL, "198.51.100.77")
-		if resp.StatusCode != http.StatusOK {
-			t.Fatalf("sub request %d/%d status = %d, want 200", i+1, sub.DefaultRateLimitBurst, resp.StatusCode)
-		}
+		require.Equal(t, http.StatusOK, resp.StatusCode, "sub request %d/%d", i+1, sub.DefaultRateLimitBurst)
 	}
 	rlResp, _ := doSubWithIP(subURL, "198.51.100.77")
-	if rlResp.StatusCode != http.StatusTooManyRequests {
-		t.Fatalf("sub request over burst status = %d, want 429", rlResp.StatusCode)
-	}
-	if strings.TrimSpace(rlResp.Header.Get("Retry-After")) == "" {
-		t.Fatalf("expected non-empty Retry-After header on 429 response")
-	}
+	require.Equal(t, http.StatusTooManyRequests, rlResp.StatusCode)
+	assert.NotEmpty(t, strings.TrimSpace(rlResp.Header.Get("Retry-After")))
 
 	// Different X-Real-IP behind loopback proxy gets its own bucket (proving TrustProxyClient wired to sub handler).
 	otherIPResp, _ := doSubWithIP(subURL, "198.51.100.78")
-	if otherIPResp.StatusCode != http.StatusOK {
-		t.Fatalf("different X-Real-IP sub status = %d, want 200", otherIPResp.StatusCode)
-	}
+	require.Equal(t, http.StatusOK, otherIPResp.StatusCode)
 
 	// /healthz remains exempt even for a rate-limited client IP.
 	hzResp, _ := doSubWithIP("http://"+app.SubAddr()+"/healthz", "198.51.100.77")
-	if hzResp.StatusCode != http.StatusOK {
-		t.Fatalf("sub /healthz for throttled IP status = %d, want 200", hzResp.StatusCode)
-	}
+	require.Equal(t, http.StatusOK, hzResp.StatusCode)
 
 	// Clean teardown & goroutine check.
 	rawClient.CloseIdleConnections()
@@ -2953,23 +2599,14 @@ func TestWaygatedWaveBHardeningE2E(t *testing.T) {
 		}
 		time.Sleep(25 * time.Millisecond)
 	}
-	if cur := runtime.NumGoroutine(); cur > baselineGoroutines+12 {
-		t.Fatalf("potential goroutine leak after shutdown: baseline=%d current=%d", baselineGoroutines, cur)
-	}
+	assert.LessOrEqual(t, runtime.NumGoroutine(), baselineGoroutines+12, "potential goroutine leak after shutdown (baseline=%d)", baselineGoroutines)
 }
 
-func httpGet(t *testing.T, client *http.Client, url string) (*http.Response, []byte) {
+func httpGet(t *testing.T, client *http.Client, targetURL string) (testHTTPResp, []byte) {
 	t.Helper()
-	resp, err := client.Get(url)
-	if err != nil {
-		t.Fatalf("GET %s: %v", url, err)
-	}
-	body, err := io.ReadAll(resp.Body)
-	_ = resp.Body.Close()
-	if err != nil {
-		t.Fatalf("read %s: %v", url, err)
-	}
-	return resp, body
+	resp, err := client.Get(targetURL)
+	require.NoError(t, err, "GET %s", targetURL)
+	return snapshotHTTPResp(t, resp, "GET "+targetURL)
 }
 
 func assertHasInbound(t *testing.T, cfg xray.Config, tag string) {
@@ -2979,7 +2616,7 @@ func assertHasInbound(t *testing.T, cfg xray.Config, tag string) {
 			return
 		}
 	}
-	t.Fatalf("expected Xray inbound %q not found in %+v", tag, cfg.Inbounds)
+	require.FailNowf(t, "missing inbound", "expected Xray inbound %q not found in %+v", tag, cfg.Inbounds)
 }
 
 func assertAgentGRPCAdded(t *testing.T, g *e2eGRPCClient, email, tag string) {
@@ -2989,7 +2626,7 @@ func assertAgentGRPCAdded(t *testing.T, g *e2eGRPCClient, email, tag string) {
 			return
 		}
 	}
-	t.Fatalf("expected gRPC AddUser(tag=%s, email=%s), got calls=%+v", tag, email, g.Calls())
+	require.FailNowf(t, "missing gRPC AddUser", "expected gRPC AddUser(tag=%s, email=%s), got calls=%+v", tag, email, g.Calls())
 }
 
 func assertAgentGRPCRemoved(t *testing.T, g *e2eGRPCClient, email string) {
@@ -2999,7 +2636,7 @@ func assertAgentGRPCRemoved(t *testing.T, g *e2eGRPCClient, email string) {
 			return
 		}
 	}
-	t.Fatalf("expected gRPC RemoveUser(email=%s), got calls=%+v", email, g.Calls())
+	require.FailNowf(t, "missing gRPC RemoveUser", "expected gRPC RemoveUser(email=%s), got calls=%+v", email, g.Calls())
 }
 
 func assertNoProtectedInboundTouched(t *testing.T, g *e2eGRPCClient) {
@@ -3007,7 +2644,7 @@ func assertNoProtectedInboundTouched(t *testing.T, g *e2eGRPCClient) {
 	for _, c := range g.Calls() {
 		lowerTag := strings.ToLower(c.tag)
 		if lowerTag == "api" || strings.HasPrefix(lowerTag, "transit") || strings.HasPrefix(strings.ToLower(c.email), "egress-") {
-			t.Fatalf("protected transit/api inbound was illegally modified by live sync: %+v", c)
+			require.FailNowf(t, "protected inbound modified", "protected transit/api inbound was illegally modified by live sync: %+v", c)
 		}
 	}
 }
@@ -3027,9 +2664,7 @@ type controllableTLS13Listener struct {
 func newControllableTLS13Listener(t *testing.T, sni string) *controllableTLS13Listener {
 	t.Helper()
 	priv, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	if err != nil {
-		t.Fatalf("generate transit TLS key: %v", err)
-	}
+	require.NoError(t, err, "generate transit TLS key")
 	tmpl := &x509.Certificate{
 		SerialNumber:          big.NewInt(1),
 		Subject:               pkix.Name{CommonName: sni},
@@ -3041,9 +2676,7 @@ func newControllableTLS13Listener(t *testing.T, sni string) *controllableTLS13Li
 		BasicConstraintsValid: true,
 	}
 	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &priv.PublicKey, priv)
-	if err != nil {
-		t.Fatalf("create transit TLS cert: %v", err)
-	}
+	require.NoError(t, err, "create transit TLS cert")
 	c := &controllableTLS13Listener{
 		t: t,
 		tlsCfg: &tls.Config{
@@ -3067,9 +2700,7 @@ func (c *controllableTLS13Listener) Start() {
 		return
 	}
 	rawLn, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		c.t.Fatalf("listen transit TLS: %v", err)
-	}
+	require.NoError(c.t, err, "listen transit TLS")
 	tlsLn := tls.NewListener(rawLn, c.tlsCfg.Clone())
 	done := make(chan struct{})
 	c.ln = tlsLn
@@ -3078,12 +2709,12 @@ func (c *controllableTLS13Listener) Start() {
 	go func() {
 		defer close(done)
 		for {
-			conn, err := tlsLn.Accept()
-			if err != nil {
+			conn, aErr := tlsLn.Accept()
+			if aErr != nil {
 				return
 			}
 			go func(cc net.Conn) {
-				defer cc.Close()
+				defer func() { _ = cc.Close() }()
 				if tc, ok := cc.(*tls.Conn); ok {
 					_ = tc.Handshake()
 				}
@@ -3137,9 +2768,7 @@ func startWaveCTestEnv(t *testing.T, enableTelegram bool, extraAppOpts ...AppOpt
 	subPrefix := "edge-sub-wavec"
 
 	var out, errBuf bytes.Buffer
-	if code := run([]string{"pki", "init", "--pki-dir", pkiDir}, nil, &out, &errBuf, noEnv); code != 0 {
-		t.Fatalf("pki init failed (%d): %s", code, errBuf.String())
-	}
+	require.Equal(t, 0, run([]string{"pki", "init", "--pki-dir", pkiDir}, nil, &out, &errBuf, noEnv), "pki init stderr=%s", errBuf.String())
 
 	probeSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/ip" {
@@ -3166,9 +2795,7 @@ func startWaveCTestEnv(t *testing.T, enableTelegram bool, extraAppOpts ...AppOpt
 	if enableTelegram {
 		tgToken := "test-wavec-token-" + strconv.FormatInt(time.Now().UnixNano(), 10)
 		tgTokenFile := filepath.Join(baseDir, "telegram.token")
-		if err := os.WriteFile(tgTokenFile, []byte(tgToken+"\n"), 0o600); err != nil {
-			t.Fatalf("write telegram token: %v", err)
-		}
+		require.NoError(t, os.WriteFile(tgTokenFile, []byte(tgToken+"\n"), 0o600), "write telegram token")
 		mockTG = newMockTelegramServer(t, tgToken)
 		cfgMap["telegram"] = map[string]any{
 			"enabled":          true,
@@ -3178,27 +2805,14 @@ func startWaveCTestEnv(t *testing.T, enableTelegram bool, extraAppOpts ...AppOpt
 	}
 
 	cfgPath := writeTestConfigFile(t, baseDir, cfgMap)
-	adminPwd := randomTestPassword(t)
-	out.Reset()
-	errBuf.Reset()
-	if code := run([]string{
-		"admin", "init", "--config", cfgPath, "--username", "admin", "--password-stdin",
-	}, strings.NewReader(adminPwd+"\n"), &out, &errBuf, noEnv); code != 0 {
-		t.Fatalf("admin init failed (%d): %s", code, errBuf.String())
-	}
-
 	cfg, err := config.LoadWithEnv(cfgPath, noEnv)
-	if err != nil {
-		t.Fatalf("config.LoadWithEnv: %v", err)
-	}
+	require.NoError(t, err, "config.LoadWithEnv")
 	adminLn, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatalf("listen admin: %v", err)
-	}
+	require.NoError(t, err, "listen admin")
 	subLn, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		_ = adminLn.Close()
-		t.Fatalf("listen sub: %v", err)
+		require.NoError(t, err, "listen sub")
 	}
 
 	opts := []AppOption{
@@ -3213,32 +2827,22 @@ func startWaveCTestEnv(t *testing.T, enableTelegram bool, extraAppOpts ...AppOpt
 	opts = append(opts, extraAppOpts...)
 
 	app, err := NewApp(cfg, opts...)
-	if err != nil {
-		t.Fatalf("NewApp: %v", err)
-	}
+	require.NoError(t, err, "NewApp")
+	now := time.Now().UTC()
+	admin, adminPwd := seedCachedTestAdmin(t, app.Store(), now)
 
 	appCtx, appCancel := context.WithCancel(context.Background())
 	if err := app.Start(appCtx); err != nil {
 		appCancel()
 		_ = app.Close(context.Background())
-		t.Fatalf("App.Start: %v", err)
+		require.NoError(t, err, "App.Start")
 	}
 	t.Cleanup(func() {
 		appCancel()
-		if err := app.Close(context.Background()); err != nil {
-			t.Errorf("App.Close: %v", err)
-		}
+		assert.NoError(t, app.Close(context.Background()), "App.Close")
 	})
 
-	api := newAPIClient(t, app.AdminAddr())
-	var loginRes server.LoginResponse
-	api.mustJSON(http.MethodPost, "/api/v1/auth/login", map[string]string{
-		"username": "admin",
-		"password": adminPwd,
-	}, http.StatusOK, &loginRes)
-	if !loginRes.Authenticated {
-		t.Fatalf("expected authenticated login, got %+v", loginRes)
-	}
+	api := seedFastAPISession(t, app, admin.ID, now)
 
 	return &waveCTestEnv{
 		app:        app,
@@ -3261,12 +2865,10 @@ func TestWaveCTransitProbeAndCertExpiryAlertsE2E(t *testing.T) {
 
 		var out, errBuf bytes.Buffer
 		for _, nodeName := range []string{"exit-1", "relay-1"} {
-			if code := run([]string{
+			require.Equal(t, 0, run([]string{
 				"pki", "issue-node", "--pki-dir", env.pkiDir, "--out-dir", env.nodeDir,
 				"--name", nodeName, "--ip", "127.0.0.1",
-			}, nil, &out, &errBuf, noEnv); code != 0 {
-				t.Fatalf("issue-node %s failed (%d): %s", nodeName, code, errBuf.String())
-			}
+			}, nil, &out, &errBuf, noEnv), "issue-node %s stderr=%s", nodeName, errBuf.String())
 		}
 
 		transitTLS := newControllableTLS13Listener(t, "exit.example.com")
@@ -3343,49 +2945,39 @@ func TestWaveCTransitProbeAndCertExpiryAlertsE2E(t *testing.T) {
 		}, http.StatusCreated, &transitRule)
 
 		// 1. Healthy transit listener: collector tick probes relay -> exit and fires NO transit_down alert.
-		if _, err := env.app.Collector().CollectOnce(env.appCtx); err != nil {
-			t.Fatalf("CollectOnce(healthy): %v", err)
-		}
-		if probeAttempts.Load() < 1 {
-			t.Fatalf("expected active transit probe to be invoked during CollectOnce")
-		}
+		_, err := env.app.Collector().CollectOnce(env.appCtx)
+		require.NoError(t, err, "CollectOnce(healthy)")
+		assert.GreaterOrEqual(t, probeAttempts.Load(), int32(1), "expected active transit probe during CollectOnce")
 		var firingList struct {
 			Items []server.AlertEventDTO `json:"items"`
 		}
 		env.api.mustJSON(http.MethodGet, "/api/v1/alerts/events?state=firing", nil, http.StatusOK, &firingList)
-		if len(firingList.Items) != 0 {
-			t.Fatalf("expected 0 firing alerts while transit listener is up, got %+v", firingList.Items)
-		}
+		assert.Empty(t, firingList.Items, "expected 0 firing alerts while transit listener is up")
 
 		// 2. Stop transit listener -> next tick fires transit_down AND sends Telegram alert!
 		transitTLS.Stop()
-		if _, err := env.app.Collector().CollectOnce(env.appCtx); err != nil {
-			t.Fatalf("CollectOnce(transit down): %v", err)
-		}
+		_, err = env.app.Collector().CollectOnce(env.appCtx)
+		require.NoError(t, err, "CollectOnce(transit down)")
 		env.api.mustJSON(http.MethodGet, "/api/v1/alerts/events?state=firing", nil, http.StatusOK, &firingList)
-		if len(firingList.Items) != 1 || firingList.Items[0].RuleID != transitRule.ID || firingList.Items[0].NodeName != "relay-1" {
-			t.Fatalf("expected firing transit_down alert on relay-1, got %+v", firingList.Items)
-		}
+		require.Len(t, firingList.Items, 1)
+		assert.Equal(t, transitRule.ID, firingList.Items[0].RuleID)
+		assert.Equal(t, "relay-1", firingList.Items[0].NodeName)
 		env.mockTG.WaitForMessage(t, 3*time.Second, func(m mockTelegramMessage) bool {
 			return m.ChatID == env.allowedTID && strings.Contains(m.Text, "Relay Transit Down") && strings.Contains(m.Text, "relay-1")
 		})
 
 		// 3. Restart transit listener -> next tick resolves transit_down AND sends Telegram recovery!
 		transitTLS.Start()
-		if _, err := env.app.Collector().CollectOnce(env.appCtx); err != nil {
-			t.Fatalf("CollectOnce(transit recovered): %v", err)
-		}
+		_, err = env.app.Collector().CollectOnce(env.appCtx)
+		require.NoError(t, err, "CollectOnce(transit recovered)")
 		env.api.mustJSON(http.MethodGet, "/api/v1/alerts/events?state=firing", nil, http.StatusOK, &firingList)
-		if len(firingList.Items) != 0 {
-			t.Fatalf("expected 0 firing alerts after transit recovery, got %+v", firingList.Items)
-		}
+		assert.Empty(t, firingList.Items, "expected 0 firing alerts after transit recovery")
 		var resolvedList struct {
 			Items []server.AlertEventDTO `json:"items"`
 		}
 		env.api.mustJSON(http.MethodGet, "/api/v1/alerts/events?state=resolved", nil, http.StatusOK, &resolvedList)
-		if len(resolvedList.Items) == 0 || resolvedList.Items[0].RuleID != transitRule.ID {
-			t.Fatalf("expected resolved transit_down alert event, got %+v", resolvedList.Items)
-		}
+		require.NotEmpty(t, resolvedList.Items)
+		assert.Equal(t, transitRule.ID, resolvedList.Items[0].RuleID)
 		env.mockTG.WaitForMessage(t, 3*time.Second, func(m mockTelegramMessage) bool {
 			return m.ChatID == env.allowedTID && strings.Contains(strings.ToLower(m.Text), "resolved") && strings.Contains(m.Text, "Relay Transit Down")
 		})
@@ -3396,16 +2988,14 @@ func TestWaveCTransitProbeAndCertExpiryAlertsE2E(t *testing.T) {
 
 		// Issue short-lived (~5 days) node cert using waygated pki rotate-node --days 5.
 		var out, errBuf bytes.Buffer
-		if code := run([]string{
+		require.Equal(t, 0, run([]string{
 			"pki", "rotate-node",
 			"--pki-dir", env.pkiDir,
 			"--out-dir", env.nodeDir,
 			"--name", "exit-cert",
 			"--ip", "127.0.0.1",
 			"--days", "5",
-		}, nil, &out, &errBuf, noEnv); code != 0 {
-			t.Fatalf("rotate-node 5d failed (%d): %s", code, errBuf.String())
-		}
+		}, nil, &out, &errBuf, noEnv), "rotate-node 5d stderr=%s", errBuf.String())
 
 		caCertPath := filepath.Join(env.pkiDir, "ca.crt")
 		exitAgent := startE2EAgentWithOpts(
@@ -3446,51 +3036,40 @@ func TestWaveCTransitProbeAndCertExpiryAlertsE2E(t *testing.T) {
 		}, http.StatusCreated, &certRule)
 
 		// 1. Short-lived cert (~5 days < 30) fires cert_expiry_days alert!
-		if _, err := env.app.Collector().CollectOnce(env.appCtx); err != nil {
-			t.Fatalf("CollectOnce(short-lived cert): %v", err)
-		}
+		_, err := env.app.Collector().CollectOnce(env.appCtx)
+		require.NoError(t, err, "CollectOnce(short-lived cert)")
 		var firingList struct {
 			Items []server.AlertEventDTO `json:"items"`
 		}
 		env.api.mustJSON(http.MethodGet, "/api/v1/alerts/events?state=firing", nil, http.StatusOK, &firingList)
-		if len(firingList.Items) != 1 || firingList.Items[0].RuleID != certRule.ID {
-			t.Fatalf("expected firing cert_expiry_days alert, got %+v", firingList.Items)
-		}
-		if firingList.Items[0].Value <= 0 || firingList.Items[0].Value >= 6 {
-			t.Fatalf("expected fired cert_expiry_days value ~5, got %.2f", firingList.Items[0].Value)
-		}
+		require.Len(t, firingList.Items, 1)
+		assert.Equal(t, certRule.ID, firingList.Items[0].RuleID)
+		assert.Positive(t, firingList.Items[0].Value)
+		assert.Less(t, firingList.Items[0].Value, 6.0)
 
 		// 2. Rotate node cert to 365 days (preserving existing 127.0.0.1 SAN) and hot-reload agent.
 		out.Reset()
 		errBuf.Reset()
-		if code := run([]string{
+		require.Equal(t, 0, run([]string{
 			"pki", "rotate-node",
 			"--pki-dir", env.pkiDir,
 			"--out-dir", env.nodeDir,
 			"--name", "exit-cert",
 			"--days", "365",
-		}, nil, &out, &errBuf, noEnv); code != 0 {
-			t.Fatalf("rotate-node 365d failed (%d): %s", code, errBuf.String())
-		}
-		if err := exitAgent.reloader.Reload(); err != nil {
-			t.Fatalf("agent reloader.Reload: %v", err)
-		}
+		}, nil, &out, &errBuf, noEnv), "rotate-node 365d stderr=%s", errBuf.String())
+		require.NoError(t, exitAgent.reloader.Reload(), "agent reloader.Reload")
 
 		// 3. Next collector tick observes ~365 days remaining and resolves the alert!
-		if _, err := env.app.Collector().CollectOnce(env.appCtx); err != nil {
-			t.Fatalf("CollectOnce(rotated cert): %v", err)
-		}
+		_, err = env.app.Collector().CollectOnce(env.appCtx)
+		require.NoError(t, err, "CollectOnce(rotated cert)")
 		env.api.mustJSON(http.MethodGet, "/api/v1/alerts/events?state=firing", nil, http.StatusOK, &firingList)
-		if len(firingList.Items) != 0 {
-			t.Fatalf("expected 0 firing alerts after cert rotation, got %+v", firingList.Items)
-		}
+		assert.Empty(t, firingList.Items, "expected 0 firing alerts after cert rotation")
 		var resolvedList struct {
 			Items []server.AlertEventDTO `json:"items"`
 		}
 		env.api.mustJSON(http.MethodGet, "/api/v1/alerts/events?state=resolved", nil, http.StatusOK, &resolvedList)
-		if len(resolvedList.Items) == 0 || resolvedList.Items[0].RuleID != certRule.ID {
-			t.Fatalf("expected resolved cert_expiry_days alert event, got %+v", resolvedList.Items)
-		}
+		require.NotEmpty(t, resolvedList.Items)
+		assert.Equal(t, certRule.ID, resolvedList.Items[0].RuleID)
 	})
 }
 
@@ -3501,30 +3080,22 @@ func TestWaveCAdminKeygenSessionsOpsE2E(t *testing.T) {
 	// #39: POST /api/v1/nodes/reality-keygen + secret-free audit log
 	// =========================================================================
 	kgResp, kgRaw := env.api.do(http.MethodPost, "/api/v1/nodes/reality-keygen", map[string]any{}, true)
-	if kgResp.StatusCode != http.StatusOK {
-		t.Fatalf("POST /api/v1/nodes/reality-keygen status = %d, want 200; body=%s", kgResp.StatusCode, string(kgRaw))
-	}
-	if !strings.Contains(strings.ToLower(kgResp.Header.Get("Cache-Control")), "no-store") {
-		t.Fatalf("expected Cache-Control: no-store on reality-keygen, got %q", kgResp.Header.Get("Cache-Control"))
-	}
+	require.Equal(t, http.StatusOK, kgResp.StatusCode, "body=%s", string(kgRaw))
+	assert.Contains(t, strings.ToLower(kgResp.Header.Get("Cache-Control")), "no-store")
 	var kp server.RealityKeypairDTO
-	if err := json.Unmarshal(kgRaw, &kp); err != nil {
-		t.Fatalf("decode reality-keygen response: %v", err)
-	}
-	if len(kp.PrivateKey) != 43 || len(kp.PublicKey) != 43 || len(kp.ShortID) != 16 {
-		t.Fatalf("invalid keypair dimensions: priv=%d pub=%d sid=%d", len(kp.PrivateKey), len(kp.PublicKey), len(kp.ShortID))
-	}
+	require.NoError(t, json.Unmarshal(kgRaw, &kp), "decode reality-keygen response")
+	assert.Len(t, kp.PrivateKey, 43)
+	assert.Len(t, kp.PublicKey, 43)
+	assert.Len(t, kp.ShortID, 16)
 	derivedPub, err := xray.DeriveRealityPublicKey(kp.PrivateKey)
-	if err != nil || derivedPub != kp.PublicKey {
-		t.Fatalf("DeriveRealityPublicKey mismatch: got (%q, %v), want %q", derivedPub, err, kp.PublicKey)
-	}
+	require.NoError(t, err, "DeriveRealityPublicKey")
+	assert.Equal(t, kp.PublicKey, derivedPub)
+
 	auditRaw := env.api.mustJSON(http.MethodGet, "/api/v1/audit?action=node.reality_keygen", nil, http.StatusOK, nil)
-	if !strings.Contains(string(auditRaw), kp.PublicKey) || !strings.Contains(string(auditRaw), kp.ShortID) {
-		t.Fatalf("audit log missing keygen public metadata: %s", string(auditRaw))
-	}
-	if strings.Contains(string(auditRaw), kp.PrivateKey) || strings.Contains(string(auditRaw), "private_key") {
-		t.Fatalf("audit log leaked private_key material: %s", string(auditRaw))
-	}
+	assert.Contains(t, string(auditRaw), kp.PublicKey)
+	assert.Contains(t, string(auditRaw), kp.ShortID)
+	assert.NotContains(t, string(auditRaw), kp.PrivateKey, "audit log leaked private key")
+	assert.NotContains(t, string(auditRaw), "private_key", "audit log leaked private_key label")
 
 	// =========================================================================
 	// #40: Admin sessions listing, revoke-others, and change-password
@@ -3550,12 +3121,10 @@ func TestWaveCAdminKeygenSessionsOpsE2E(t *testing.T) {
 		Items []auth.SessionInfo `json:"items"`
 	}
 	sessRaw := clientA.mustJSON(http.MethodGet, "/api/v1/auth/sessions", nil, http.StatusOK, &sessList)
-	if len(sessList.Items) != 2 {
-		t.Fatalf("expected 2 active sessions, got %d (%+v)", len(sessList.Items), sessList.Items)
-	}
+	require.Len(t, sessList.Items, 2)
 	for _, secret := range []string{"token_hash", "csrf_token", clientA.sessionCookieValue(), clientB.sessionCookieValue(), clientA.csrfToken, clientB.csrfToken} {
-		if secret != "" && strings.Contains(string(sessRaw), secret) {
-			t.Fatalf("GET /api/v1/auth/sessions leaked forbidden value %q", secret)
+		if secret != "" {
+			assert.NotContains(t, string(sessRaw), secret, "GET /api/v1/auth/sessions leaked forbidden value")
 		}
 	}
 	var sawDesktopCurrent, sawMobileOther bool
@@ -3567,22 +3136,17 @@ func TestWaveCAdminKeygenSessionsOpsE2E(t *testing.T) {
 			sawMobileOther = true
 		}
 	}
-	if !sawDesktopCurrent || !sawMobileOther {
-		t.Fatalf("unexpected sessions list: %+v", sessList.Items)
-	}
+	assert.True(t, sawDesktopCurrent, "expected current desktop session in %+v", sessList.Items)
+	assert.True(t, sawMobileOther, "expected other mobile session in %+v", sessList.Items)
 
 	var revRes server.RevokeOtherSessionsResponse
 	clientA.mustJSON(http.MethodPost, "/api/v1/auth/sessions/revoke-others", map[string]any{}, http.StatusOK, &revRes)
-	if revRes.Revoked != 1 {
-		t.Fatalf("revoke-others revoked = %d, want 1", revRes.Revoked)
-	}
-	if respB, _ := clientB.do(http.MethodGet, "/api/v1/auth/me", nil, false); respB.StatusCode != http.StatusUnauthorized {
-		t.Fatalf("revoked clientB GET /api/v1/auth/me status = %d, want 401", respB.StatusCode)
-	}
+	assert.Equal(t, int64(1), revRes.Revoked)
+	respB, _ := clientB.do(http.MethodGet, "/api/v1/auth/me", nil, false)
+	require.Equal(t, http.StatusUnauthorized, respB.StatusCode)
 	clientA.mustJSON(http.MethodGet, "/api/v1/auth/sessions", nil, http.StatusOK, &sessList)
-	if len(sessList.Items) != 1 || !sessList.Items[0].Current {
-		t.Fatalf("expected only current session after revoke-others, got %+v", sessList.Items)
-	}
+	require.Len(t, sessList.Items, 1)
+	assert.True(t, sessList.Items[0].Current)
 
 	// Change password rotates session + CSRF and invalidates old password.
 	oldSessCookie := clientA.sessionCookieValue()
@@ -3593,22 +3157,20 @@ func TestWaveCAdminKeygenSessionsOpsE2E(t *testing.T) {
 		"current_password": env.adminPwd,
 		"new_password":     newPwd,
 	}, http.StatusOK, &chPwdRes)
-	if !chPwdRes.OK || chPwdRes.CSRFToken == "" || chPwdRes.CSRFToken == oldCSRF {
-		t.Fatalf("expected rotated CSRF token on change-password: %+v", chPwdRes)
-	}
-	if clientA.sessionCookieValue() == "" || clientA.sessionCookieValue() == oldSessCookie {
-		t.Fatalf("expected rotated session cookie on change-password")
-	}
+	require.True(t, chPwdRes.OK)
+	require.NotEmpty(t, chPwdRes.CSRFToken)
+	require.NotEqual(t, oldCSRF, chPwdRes.CSRFToken)
+	require.NotEmpty(t, clientA.sessionCookieValue())
+	require.NotEqual(t, oldSessCookie, clientA.sessionCookieValue())
 	clientA.mustJSON(http.MethodGet, "/api/v1/auth/me", nil, http.StatusOK, nil)
 
 	// Old password must fail; new password must succeed.
 	checkClient := newAPIClient(t, env.app.AdminAddr())
-	if oldResp, _ := checkClient.do(http.MethodPost, "/api/v1/auth/login", map[string]string{
+	oldResp, _ := checkClient.do(http.MethodPost, "/api/v1/auth/login", map[string]string{
 		"username": "admin",
 		"password": env.adminPwd,
-	}, false); oldResp.StatusCode != http.StatusUnauthorized {
-		t.Fatalf("login with old password status = %d, want 401", oldResp.StatusCode)
-	}
+	}, false)
+	require.Equal(t, http.StatusUnauthorized, oldResp.StatusCode)
 	checkClient.mustJSON(http.MethodPost, "/api/v1/auth/login", map[string]string{
 		"username": "admin",
 		"password": newPwd,
@@ -3619,9 +3181,8 @@ func TestWaveCAdminKeygenSessionsOpsE2E(t *testing.T) {
 	// =========================================================================
 	var notifyRes server.NotifyTestResponse
 	clientA.mustJSON(http.MethodPost, "/api/v1/notify/test", map[string]any{}, http.StatusOK, &notifyRes)
-	if !notifyRes.OK || notifyRes.SentTo != 1 {
-		t.Fatalf("notify/test response = %+v, want {OK:true SentTo:1}", notifyRes)
-	}
+	assert.True(t, notifyRes.OK)
+	assert.Equal(t, 1, notifyRes.SentTo)
 	env.mockTG.WaitForMessage(t, 3*time.Second, func(m mockTelegramMessage) bool {
 		return m.ChatID == env.allowedTID && strings.Contains(m.Text, "Test notification")
 	})
@@ -3646,53 +3207,36 @@ func TestWaveCAdminKeygenSessionsOpsE2E(t *testing.T) {
 	}, http.StatusCreated, nil)
 
 	bkpResp, bkpBytes := clientA.do(http.MethodPost, "/api/v1/system/backup", map[string]any{}, true)
-	if bkpResp.StatusCode != http.StatusOK {
-		t.Fatalf("POST /api/v1/system/backup status = %d, want 200; body=%s", bkpResp.StatusCode, string(bkpBytes))
-	}
-	if !strings.Contains(bkpResp.Header.Get("Content-Type"), "application/octet-stream") {
-		t.Fatalf("unexpected backup Content-Type: %q", bkpResp.Header.Get("Content-Type"))
-	}
-	if !strings.Contains(strings.ToLower(bkpResp.Header.Get("Cache-Control")), "no-store") {
-		t.Fatalf("expected Cache-Control: no-store on backup response, got %q", bkpResp.Header.Get("Cache-Control"))
-	}
-	if len(bkpBytes) < 16 || !strings.HasPrefix(string(bkpBytes), "SQLite format 3\x00") {
-		t.Fatalf("downloaded backup does not start with SQLite header (len=%d)", len(bkpBytes))
-	}
+	require.Equal(t, http.StatusOK, bkpResp.StatusCode, "body=%s", string(bkpBytes))
+	assert.Contains(t, bkpResp.Header.Get("Content-Type"), "application/octet-stream")
+	assert.Contains(t, strings.ToLower(bkpResp.Header.Get("Cache-Control")), "no-store")
+	require.GreaterOrEqual(t, len(bkpBytes), 16)
+	assert.True(t, strings.HasPrefix(string(bkpBytes), "SQLite format 3\x00"), "downloaded backup missing SQLite header")
+
 	stagedBackupDir := filepath.Join(env.app.cfg.DataDir, "backups")
-	if bInfo, sErr := os.Lstat(stagedBackupDir); sErr != nil {
-		t.Fatalf("expected wired BackupDir %s to exist: %v", stagedBackupDir, sErr)
-	} else if bInfo.Mode().Perm() != 0o700 {
-		t.Fatalf("BackupDir mode = %04o, want 0700", bInfo.Mode().Perm())
-	}
-	if leftovers, rErr := os.ReadDir(stagedBackupDir); rErr != nil || len(leftovers) != 0 {
-		t.Fatalf("expected zero leftover staging files in %s, got %v (err=%v)", stagedBackupDir, leftovers, rErr)
-	}
+	bInfo, sErr := os.Lstat(stagedBackupDir)
+	require.NoError(t, sErr, "wired BackupDir %s must exist", stagedBackupDir)
+	assert.Equal(t, os.FileMode(0o700), bInfo.Mode().Perm())
+	leftovers, rErr := os.ReadDir(stagedBackupDir)
+	require.NoError(t, rErr)
+	assert.Empty(t, leftovers, "expected zero leftover staging files")
+
 	bkpDir := filepath.Join(t.TempDir(), "restored")
-	if err := os.MkdirAll(bkpDir, 0o700); err != nil {
-		t.Fatalf("mkdir bkpDir: %v", err)
-	}
+	require.NoError(t, os.MkdirAll(bkpDir, 0o700))
 	bkpFile := filepath.Join(bkpDir, "downloaded.db")
-	if err := os.WriteFile(bkpFile, bkpBytes, 0o600); err != nil {
-		t.Fatalf("write downloaded backup: %v", err)
-	}
+	require.NoError(t, os.WriteFile(bkpFile, bkpBytes, 0o600))
 	restored, err := store.Open(bkpFile)
-	if err != nil {
-		t.Fatalf("store.Open(downloaded backup): %v", err)
-	}
+	require.NoError(t, err, "store.Open(downloaded backup)")
 	defer func() { _ = restored.Close() }()
-	if _, err := restored.GetNodeByName(context.Background(), "backup-exit-1"); err != nil {
-		t.Fatalf("downloaded backup missing persisted node backup-exit-1: %v", err)
-	}
-	if _, err := restored.GetUserByUsername(context.Background(), "backup-bob"); err != nil {
-		t.Fatalf("downloaded backup missing persisted user backup-bob: %v", err)
-	}
+	_, err = restored.GetNodeByName(context.Background(), "backup-exit-1")
+	require.NoError(t, err, "downloaded backup missing persisted node backup-exit-1")
+	_, err = restored.GetUserByUsername(context.Background(), "backup-bob")
+	require.NoError(t, err, "downloaded backup missing persisted user backup-bob")
 
 	// Verify POST /api/v1/notify/test returns 503 cleanly when Telegram is disabled (no typed-nil interface!).
 	disabledEnv := startWaveCTestEnv(t, false)
 	disResp, disRaw := disabledEnv.api.do(http.MethodPost, "/api/v1/notify/test", map[string]any{}, true)
-	if disResp.StatusCode != http.StatusServiceUnavailable {
-		t.Fatalf("notify/test with Telegram disabled status = %d, want 503; body=%s", disResp.StatusCode, string(disRaw))
-	}
+	require.Equal(t, http.StatusServiceUnavailable, disResp.StatusCode, "body=%s", string(disRaw))
 }
 
 func TestWaveCVisionStandaloneAndMultiExitE2E(t *testing.T) {
@@ -3700,12 +3244,10 @@ func TestWaveCVisionStandaloneAndMultiExitE2E(t *testing.T) {
 		env := startWaveCTestEnv(t, false, WithStrictSingBoxTransport(true))
 
 		var out, errBuf bytes.Buffer
-		if code := run([]string{
+		require.Equal(t, 0, run([]string{
 			"pki", "issue-node", "--pki-dir", env.pkiDir, "--out-dir", env.nodeDir,
 			"--name", "exit-vision", "--ip", "127.0.0.1",
-		}, nil, &out, &errBuf, noEnv); code != 0 {
-			t.Fatalf("issue-node exit-vision failed (%d): %s", code, errBuf.String())
-		}
+		}, nil, &out, &errBuf, noEnv), "issue-node exit-vision stderr=%s", errBuf.String())
 		exitAgent := startE2EAgent(
 			t, "exit", filepath.Join(env.pkiDir, "ca.crt"),
 			filepath.Join(env.nodeDir, "exit-vision.crt"),
@@ -3731,9 +3273,7 @@ func TestWaveCVisionStandaloneAndMultiExitE2E(t *testing.T) {
 			"reality_short_id":    sid,
 			"enabled":             true,
 		}, http.StatusCreated, &exitNode)
-		if exitNode.ClientTransport != xray.ClientTransportVision {
-			t.Fatalf("node client_transport = %q, want vision", exitNode.ClientTransport)
-		}
+		assert.Equal(t, xray.ClientTransportVision, exitNode.ClientTransport)
 
 		var usr server.UserDTO
 		env.api.mustJSON(http.MethodPost, "/api/v1/users", map[string]any{
@@ -3746,34 +3286,25 @@ func TestWaveCVisionStandaloneAndMultiExitE2E(t *testing.T) {
 
 		// Verify generated Xray config uses tcp + xtls-rprx-vision on direct-v4 while transit-v4 stays xhttp.
 		var rendered xray.Config
-		if err := json.Unmarshal(exitAgent.runner.LastConfig(), &rendered); err != nil {
-			t.Fatalf("unmarshal vision exit xray config: %v", err)
-		}
+		require.NoError(t, json.Unmarshal(exitAgent.runner.LastConfig(), &rendered), "unmarshal vision exit xray config")
 		var checkedDirect, checkedTransit bool
 		for _, inb := range rendered.Inbounds {
 			if inb.Tag == "direct-v4" {
 				checkedDirect = true
-				if inb.StreamSettings == nil || inb.StreamSettings.Network != "tcp" {
-					t.Fatalf("direct-v4 network = %+v, want tcp for vision", inb.StreamSettings)
-				}
+				require.NotNil(t, inb.StreamSettings)
+				assert.Equal(t, "tcp", inb.StreamSettings.Network)
 				settingsRaw, mErr := json.Marshal(inb.Settings)
-				if mErr != nil {
-					t.Fatalf("marshal direct-v4 settings: %v", mErr)
-				}
-				if !strings.Contains(string(settingsRaw), `"flow":"xtls-rprx-vision"`) {
-					t.Fatalf("direct-v4 missing xtls-rprx-vision client flow: %s", string(settingsRaw))
-				}
+				require.NoError(t, mErr, "marshal direct-v4 settings")
+				assert.Contains(t, string(settingsRaw), `"flow":"xtls-rprx-vision"`)
 			}
 			if inb.Tag == "transit-v4" {
 				checkedTransit = true
-				if inb.StreamSettings == nil || inb.StreamSettings.Network != "xhttp" {
-					t.Fatalf("transit-v4 must remain xhttp, got %+v", inb.StreamSettings)
-				}
+				require.NotNil(t, inb.StreamSettings)
+				assert.Equal(t, "xhttp", inb.StreamSettings.Network)
 			}
 		}
-		if !checkedDirect || !checkedTransit {
-			t.Fatalf("expected both direct-v4 and transit-v4 inbounds in exit config")
-		}
+		assert.True(t, checkedDirect, "direct-v4 inbound missing in exit config")
+		assert.True(t, checkedTransit, "transit-v4 inbound missing in exit config")
 
 		subHTTP := &http.Client{Timeout: 5 * time.Second}
 		t.Cleanup(subHTTP.CloseIdleConnections)
@@ -3781,85 +3312,58 @@ func TestWaveCVisionStandaloneAndMultiExitE2E(t *testing.T) {
 
 		// 1. sing-box strict mode: 200 native sing-box 1.12+ JSON, flow=xtls-rprx-vision, ZERO warning header.
 		sbResp, sbBody := httpGet(t, subHTTP, subBase+"?format=singbox&strict=1")
-		if sbResp.StatusCode != http.StatusOK {
-			t.Fatalf("GET singbox&strict=1 status = %d, want 200; body=%s", sbResp.StatusCode, string(sbBody))
-		}
-		if warn := sbResp.Header.Get(sub.HeaderFormatWarning); warn != "" {
-			t.Fatalf("expected zero %s header for vision node, got %q", sub.HeaderFormatWarning, warn)
-		}
+		require.Equal(t, http.StatusOK, sbResp.StatusCode, "body=%s", string(sbBody))
+		assert.Empty(t, sbResp.Header.Get(sub.HeaderFormatWarning))
 		var sbDoc struct {
 			Outbounds []map[string]any `json:"outbounds"`
 		}
-		if err := json.Unmarshal(sbBody, &sbDoc); err != nil {
-			t.Fatalf("decode singbox json: %v; body=%s", err, string(sbBody))
-		}
+		require.NoError(t, json.Unmarshal(sbBody, &sbDoc), "body=%s", string(sbBody))
 		foundVisionOB := false
 		for _, ob := range sbDoc.Outbounds {
 			if ob["type"] == "vless" {
 				foundVisionOB = true
-				if ob["flow"] != "xtls-rprx-vision" {
-					t.Fatalf("singbox vless outbound flow = %v, want xtls-rprx-vision", ob["flow"])
-				}
-				if _, hasTransport := ob["transport"]; hasTransport {
-					t.Fatalf("singbox vision outbound must omit transport field, got %v", ob["transport"])
-				}
+				assert.Equal(t, "xtls-rprx-vision", ob["flow"])
+				assert.NotContains(t, ob, "transport")
 			}
 		}
-		if !foundVisionOB {
-			t.Fatalf("singbox config missing vless vision outbound: %s", string(sbBody))
-		}
+		assert.True(t, foundVisionOB, "singbox config missing vless vision outbound: %s", string(sbBody))
 
 		// Also verify User-Agent: sing-box/1.12.0 auto-detection returns native sing-box JSON without warning.
 		uaReq, err := http.NewRequest(http.MethodGet, subBase, nil)
-		if err != nil {
-			t.Fatalf("NewRequest singbox UA: %v", err)
-		}
+		require.NoError(t, err, "NewRequest singbox UA")
 		uaReq.Header.Set("User-Agent", "sing-box/1.12.0")
 		uaResp, err := subHTTP.Do(uaReq)
-		if err != nil {
-			t.Fatalf("GET with sing-box UA: %v", err)
-		}
-		uaBody, _ := io.ReadAll(uaResp.Body)
-		_ = uaResp.Body.Close()
-		if uaResp.StatusCode != http.StatusOK || uaResp.Header.Get(sub.HeaderFormatWarning) != "" || !strings.Contains(string(uaBody), `"xtls-rprx-vision"`) {
-			t.Fatalf("sing-box UA response unexpected: status=%d warn=%q body=%s", uaResp.StatusCode, uaResp.Header.Get(sub.HeaderFormatWarning), string(uaBody))
-		}
+		require.NoError(t, err, "GET with sing-box UA")
+		uaSnap, uaBody := snapshotHTTPResp(t, uaResp, "GET sing-box UA")
+		require.Equal(t, http.StatusOK, uaSnap.StatusCode)
+		assert.Empty(t, uaSnap.Header.Get(sub.HeaderFormatWarning))
+		assert.Contains(t, string(uaBody), `"xtls-rprx-vision"`)
 
 		// 2. VLESS subscription URI contains flow=xtls-rprx-vision and type=tcp.
 		vlessResp, vlessBody := httpGet(t, subHTTP, subBase+"?format=vless")
-		if vlessResp.StatusCode != http.StatusOK {
-			t.Fatalf("GET format=vless status = %d, want 200", vlessResp.StatusCode)
-		}
+		require.Equal(t, http.StatusOK, vlessResp.StatusCode)
 		decodedVLESS, err := base64.StdEncoding.DecodeString(strings.TrimSpace(string(vlessBody)))
-		if err != nil {
-			t.Fatalf("base64 decode vless sub: %v", err)
-		}
+		require.NoError(t, err, "base64 decode vless sub")
 		vlessText := string(decodedVLESS)
-		if !strings.Contains(vlessText, "flow=xtls-rprx-vision") || !strings.Contains(vlessText, "type=tcp") {
-			t.Fatalf("vless URI missing vision params (flow=xtls-rprx-vision & type=tcp): %s", vlessText)
-		}
+		assert.Contains(t, vlessText, "flow=xtls-rprx-vision")
+		assert.Contains(t, vlessText, "type=tcp")
 
 		// 3. Clash YAML contains network: "tcp" and flow: "xtls-rprx-vision".
 		clashResp, clashBody := httpGet(t, subHTTP, subBase+"?format=clash")
-		if clashResp.StatusCode != http.StatusOK {
-			t.Fatalf("GET format=clash status = %d, want 200", clashResp.StatusCode)
-		}
+		require.Equal(t, http.StatusOK, clashResp.StatusCode)
 		clashText := string(clashBody)
-		if !strings.Contains(clashText, `network: "tcp"`) || !strings.Contains(clashText, `flow: "xtls-rprx-vision"`) {
-			t.Fatalf("clash YAML missing vision tcp/flow fields:\n%s", clashText)
-		}
+		assert.Contains(t, clashText, `network: "tcp"`)
+		assert.Contains(t, clashText, `flow: "xtls-rprx-vision"`)
 	})
 
 	t.Run("standalone_exit_slot_routing", func(t *testing.T) {
 		env := startWaveCTestEnv(t, false)
 
 		var out, errBuf bytes.Buffer
-		if code := run([]string{
+		require.Equal(t, 0, run([]string{
 			"pki", "issue-node", "--pki-dir", env.pkiDir, "--out-dir", env.nodeDir,
 			"--name", "exit-solo", "--ip", "127.0.0.1",
-		}, nil, &out, &errBuf, noEnv); code != 0 {
-			t.Fatalf("issue-node exit-solo failed (%d): %s", code, errBuf.String())
-		}
+		}, nil, &out, &errBuf, noEnv), "issue-node exit-solo stderr=%s", errBuf.String())
 		exitAgent := startE2EAgent(
 			t, "exit", filepath.Join(env.pkiDir, "ca.crt"),
 			filepath.Join(env.nodeDir, "exit-solo.crt"),
@@ -3911,9 +3415,7 @@ func TestWaveCVisionStandaloneAndMultiExitE2E(t *testing.T) {
 		env.api.mustJSON(http.MethodPost, fmt.Sprintf("/api/v1/nodes/%d/sync", exitNode.ID), map[string]any{}, http.StatusOK, nil)
 
 		var exitCfg xray.Config
-		if err := json.Unmarshal(exitAgent.runner.LastConfig(), &exitCfg); err != nil {
-			t.Fatalf("unmarshal standalone exit config: %v", err)
-		}
+		require.NoError(t, json.Unmarshal(exitAgent.runner.LastConfig(), &exitCfg), "unmarshal standalone exit config")
 		foundEgress1Rule := false
 		egress1RuleIdx := -1
 		directDefaultIdx := -1
@@ -3939,27 +3441,19 @@ func TestWaveCVisionStandaloneAndMultiExitE2E(t *testing.T) {
 				directDefaultIdx = idx
 			}
 		}
-		if !foundEgress1Rule {
-			t.Fatalf("standalone exit config missing direct-v4/v6 routing rule for solo-alice -> egress-1: %+v", exitCfg.Routing.Rules)
-		}
-		if directDefaultIdx >= 0 && egress1RuleIdx > directDefaultIdx {
-			t.Fatalf("per-user slot 1 rule (idx=%d) must precede default direct->egress-0 rule (idx=%d)", egress1RuleIdx, directDefaultIdx)
+		require.True(t, foundEgress1Rule, "standalone exit config missing direct-v4/v6 routing rule for solo-alice -> egress-1: %+v", exitCfg.Routing.Rules)
+		if directDefaultIdx >= 0 {
+			assert.Less(t, egress1RuleIdx, directDefaultIdx, "per-user slot 1 rule must precede default direct->egress-0 rule")
 		}
 
 		// Verify subscription serves standalone direct exit endpoint for solo-alice.
 		subHTTP := &http.Client{Timeout: 5 * time.Second}
 		t.Cleanup(subHTTP.CloseIdleConnections)
 		subResp, subBody := httpGet(t, subHTTP, fmt.Sprintf("http://%s/%s/%s?format=vless", env.app.SubAddr(), env.subPrefix, soloUser.SubToken))
-		if subResp.StatusCode != http.StatusOK {
-			t.Fatalf("standalone exit subscription status = %d, want 200", subResp.StatusCode)
-		}
+		require.Equal(t, http.StatusOK, subResp.StatusCode)
 		decoded, err := base64.StdEncoding.DecodeString(strings.TrimSpace(string(subBody)))
-		if err != nil {
-			t.Fatalf("base64 decode standalone sub: %v", err)
-		}
-		if !strings.Contains(string(decoded), "198.51.100.60:443") {
-			t.Fatalf("standalone subscription missing direct exit endpoint 198.51.100.60:443: %s", string(decoded))
-		}
+		require.NoError(t, err, "base64 decode standalone sub")
+		assert.Contains(t, string(decoded), "198.51.100.60:443")
 	})
 
 	t.Run("multi_exit_per_relay_binding", func(t *testing.T) {
@@ -3967,12 +3461,10 @@ func TestWaveCVisionStandaloneAndMultiExitE2E(t *testing.T) {
 
 		var out, errBuf bytes.Buffer
 		for _, nodeName := range []string{"exit-1", "exit-2", "relay-bound"} {
-			if code := run([]string{
+			require.Equal(t, 0, run([]string{
 				"pki", "issue-node", "--pki-dir", env.pkiDir, "--out-dir", env.nodeDir,
 				"--name", nodeName, "--ip", "127.0.0.1",
-			}, nil, &out, &errBuf, noEnv); code != 0 {
-				t.Fatalf("issue-node %s failed (%d): %s", nodeName, code, errBuf.String())
-			}
+			}, nil, &out, &errBuf, noEnv), "issue-node %s stderr=%s", nodeName, errBuf.String())
 		}
 
 		caCertPath := filepath.Join(env.pkiDir, "ca.crt")
@@ -4045,20 +3537,19 @@ func TestWaveCVisionStandaloneAndMultiExitE2E(t *testing.T) {
 			"reality_short_id":    relaySID,
 			"enabled":             true,
 		}, http.StatusCreated, &relayNode)
-		if relayNode.TargetExitNodeID == nil || *relayNode.TargetExitNodeID != exit2Node.ID {
-			t.Fatalf("relay target_exit_node_id = %v, want %d", relayNode.TargetExitNodeID, exit2Node.ID)
-		}
+		require.NotNil(t, relayNode.TargetExitNodeID)
+		assert.Equal(t, exit2Node.ID, *relayNode.TargetExitNodeID)
 
 		env.api.mustJSON(http.MethodPost, fmt.Sprintf("/api/v1/nodes/%d/sync", exit1Node.ID), map[string]any{}, http.StatusOK, nil)
 		env.api.mustJSON(http.MethodPost, fmt.Sprintf("/api/v1/nodes/%d/sync", exit2Node.ID), map[string]any{}, http.StatusOK, nil)
 		env.api.mustJSON(http.MethodPost, fmt.Sprintf("/api/v1/nodes/%d/sync", relayNode.ID), map[string]any{}, http.StatusOK, nil)
 
 		relayCfgRaw := string(relayAgent.runner.LastConfig())
-		if !strings.Contains(relayCfgRaw, `"198.51.100.12"`) || !strings.Contains(relayCfgRaw, `"exit2.example.com"`) || !strings.Contains(relayCfgRaw, exit2Pub) {
-			t.Fatalf("relay-bound config did not target exit-2 (198.51.100.12 / exit2.example.com):\n%s", relayCfgRaw)
-		}
-		if strings.Contains(relayCfgRaw, `"198.51.100.11"`) || strings.Contains(relayCfgRaw, `"exit1.example.com"`) || strings.Contains(relayCfgRaw, exit1Pub) {
-			t.Fatalf("relay-bound config unexpectedly referenced exit-1 instead of bound exit-2:\n%s", relayCfgRaw)
-		}
+		assert.Contains(t, relayCfgRaw, `"198.51.100.12"`)
+		assert.Contains(t, relayCfgRaw, `"exit2.example.com"`)
+		assert.Contains(t, relayCfgRaw, exit2Pub)
+		assert.NotContains(t, relayCfgRaw, `"198.51.100.11"`)
+		assert.NotContains(t, relayCfgRaw, `"exit1.example.com"`)
+		assert.NotContains(t, relayCfgRaw, exit1Pub)
 	})
 }
