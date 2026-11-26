@@ -21,6 +21,10 @@ import (
 	"testing/fstest"
 	"time"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
+	"github.com/stretchr/testify/require"
+
 	"github.com/prorok210/waygate/internal/auth"
 	"github.com/prorok210/waygate/internal/crypto"
 	"github.com/prorok210/waygate/internal/ipmgmt"
@@ -30,12 +34,37 @@ import (
 	"github.com/prorok210/waygate/web"
 )
 
+var (
+	cachedTestAdminOnce sync.Once
+	cachedTestAdminPwd  string
+	cachedTestAdminHash string
+	cachedTestAdminErr  error
+)
+
+// getCachedTestAdminCreds computes a genuine 64 MiB Argon2id password hash once per
+// go test process so newTestEnv can seed SQLite without repeating Argon2id on every test.
+func getCachedTestAdminCreds(t *testing.T) (string, string) {
+	t.Helper()
+	cachedTestAdminOnce.Do(func() {
+		tok, err := crypto.RandomToken(18)
+		if err != nil {
+			cachedTestAdminErr = err
+			return
+		}
+		cachedTestAdminPwd = "Adm!" + tok
+		cachedTestAdminHash, cachedTestAdminErr = auth.HashPassword(cachedTestAdminPwd)
+	})
+	require.NoError(t, cachedTestAdminErr, "compute cached test admin Argon2id hash")
+	return cachedTestAdminPwd, cachedTestAdminHash
+}
+
 type testEnv struct {
 	srv      *Server
 	st       *store.Store
 	box      *crypto.Box
 	nowMu    sync.Mutex
 	now      time.Time
+	adminID  int64
 	adminPwd string
 }
 
@@ -43,9 +72,7 @@ func openTestStore(t *testing.T) *store.Store {
 	t.Helper()
 	dbPath := filepath.Join(t.TempDir(), "data", "test.db")
 	st, err := store.Open(dbPath)
-	if err != nil {
-		t.Fatalf("open store: %v", err)
-	}
+	require.NoError(t, err, "open store")
 	t.Cleanup(func() { _ = st.Close() })
 	return st
 }
@@ -56,13 +83,10 @@ func newTestEnv(t *testing.T, opts ...func(*Config)) *testEnv {
 	st := openTestStore(t)
 
 	key := make([]byte, crypto.KeySize)
-	if _, err := rand.Read(key); err != nil {
-		t.Fatalf("rand key: %v", err)
-	}
+	_, err := rand.Read(key)
+	require.NoError(t, err, "rand key")
 	box, err := crypto.NewBox(key)
-	if err != nil {
-		t.Fatalf("new box: %v", err)
-	}
+	require.NoError(t, err, "new box")
 
 	env := &testEnv{
 		st:  st,
@@ -93,19 +117,21 @@ func newTestEnv(t *testing.T, opts ...func(*Config)) *testEnv {
 	}
 
 	srv, err := New(cfg)
-	if err != nil {
-		t.Fatalf("server.New: %v", err)
-	}
+	require.NoError(t, err, "server.New")
 	env.srv = srv
 
-	tok, err := crypto.RandomToken(18)
-	if err != nil {
-		t.Fatalf("random pwd: %v", err)
+	adminPwd, adminHash := getCachedTestAdminCreds(t)
+	env.adminPwd = adminPwd
+	now := env.currentTime()
+	admin := &store.Admin{
+		Username:           "admin",
+		PasswordHash:       adminHash,
+		RecoveryHashesJSON: "[]",
+		CreatedAt:          now,
+		UpdatedAt:          now,
 	}
-	env.adminPwd = "Adm!" + tok
-	if _, err := srv.Auth().CreateAdmin(context.Background(), "admin", env.adminPwd); err != nil {
-		t.Fatalf("CreateAdmin: %v", err)
-	}
+	require.NoError(t, st.CreateAdmin(context.Background(), admin), "seed admin")
+	env.adminID = admin.ID
 	return env
 }
 
@@ -124,6 +150,40 @@ func (e *testEnv) currentTime() time.Time {
 type clientSession struct {
 	cookies []*http.Cookie
 	csrf    string
+}
+
+// fastLogin seeds a valid SQLite session row for the test admin, avoiding redundant
+// 64 MiB Argon2id password logins in non-auth CRUD endpoint tests while still exercising
+// real session lookup, Origin/Sec-Fetch-Site checks, and CSRF verification.
+func (e *testEnv) fastLogin(t *testing.T) *clientSession {
+	t.Helper()
+	return e.fastLoginWithUA(t, "")
+}
+
+func (e *testEnv) fastLoginWithUA(t *testing.T, userAgent string) *clientSession {
+	t.Helper()
+	sessToken, err := crypto.RandomToken(auth.SessionTokenBytes)
+	require.NoError(t, err, "generate session token")
+	csrfToken, err := crypto.RandomToken(auth.CSRFTokenBytes)
+	require.NoError(t, err, "generate csrf token")
+	now := e.currentTime()
+	sess := &store.Session{
+		AdminID:    e.adminID,
+		TokenHash:  auth.HashToken(sessToken),
+		CSRFToken:  csrfToken,
+		UserAgent:  auth.SanitizeUserAgent(userAgent),
+		ExpiresAt:  now.Add(auth.DefaultSessionTTL),
+		LastSeenAt: now,
+		CreatedAt:  now,
+	}
+	require.NoError(t, e.st.CreateSession(context.Background(), sess), "seed session")
+	return &clientSession{
+		cookies: []*http.Cookie{
+			{Name: auth.SessionCookieName, Value: sessToken, Path: "/"},
+			{Name: auth.CSRFCookieName, Value: csrfToken, Path: "/"},
+		},
+		csrf: csrfToken,
+	}
 }
 
 func (e *testEnv) login(t *testing.T) *clientSession {
@@ -205,9 +265,8 @@ func TestValidateAdminListenAddr(t *testing.T) {
 	t.Parallel()
 
 	def, err := NormalizeAdminListenAddr("")
-	if err != nil || def != DefaultAdminListenAddr {
-		t.Fatalf("NormalizeAdminListenAddr(\"\") = (%q, %v), want %q", def, err, DefaultAdminListenAddr)
-	}
+	require.NoError(t, err)
+	assert.Equal(t, DefaultAdminListenAddr, def)
 
 	valid := []string{
 		"127.0.0.1:8090",
@@ -219,9 +278,7 @@ func TestValidateAdminListenAddr(t *testing.T) {
 		"[fd00:db8::1]:8090",
 	}
 	for _, addr := range valid {
-		if err := ValidateAdminListenAddr(addr); err != nil {
-			t.Fatalf("expected %q valid, got %v", addr, err)
-		}
+		require.NoError(t, ValidateAdminListenAddr(addr), "expected %q valid", addr)
 	}
 
 	invalid := []string{
@@ -244,18 +301,15 @@ func TestValidateAdminListenAddr(t *testing.T) {
 		"127.0.0.1:70000",
 	}
 	for _, addr := range invalid {
-		if err := ValidateAdminListenAddr(addr); !errors.Is(err, ErrUnsafeListenAddr) {
-			t.Fatalf("expected ErrUnsafeListenAddr for %q, got %v", addr, err)
-		}
+		require.ErrorIs(t, ValidateAdminListenAddr(addr), ErrUnsafeListenAddr, "expected ErrUnsafeListenAddr for %q", addr)
 	}
 
-	if _, err := NewHTTPServer("0.0.0.0:8090", http.NotFoundHandler()); !errors.Is(err, ErrUnsafeListenAddr) {
-		t.Fatalf("NewHTTPServer should reject wildcard bind, got %v", err)
-	}
+	_, err = NewHTTPServer("0.0.0.0:8090", http.NotFoundHandler())
+	require.ErrorIs(t, err, ErrUnsafeListenAddr)
+
 	hs, err := NewHTTPServer("", http.NotFoundHandler())
-	if err != nil || hs.Addr != DefaultAdminListenAddr {
-		t.Fatalf("NewHTTPServer default failed: hs=%v err=%v", hs, err)
-	}
+	require.NoError(t, err)
+	assert.Equal(t, DefaultAdminListenAddr, hs.Addr)
 }
 
 func TestAuthTOTPCSRFRateLimitAndStrictJSON(t *testing.T) {
@@ -468,32 +522,13 @@ func TestAuthTOTPCSRFRateLimitAndStrictJSON(t *testing.T) {
 	assertNoSecretLeak(t, "audit log", auditRec.Body.String(), secrets...)
 }
 
-type mockNodeController struct {
-	syncHash    string
-	restartVer  string
-	syncCalls   int
-	restartCall int
-}
-
-func (m *mockNodeController) SyncNode(_ context.Context, _ int64) (string, error) {
-	m.syncCalls++
-	return m.syncHash, nil
-}
-func (m *mockNodeController) RestartNode(_ context.Context, _ int64) (string, error) {
-	m.restartCall++
-	return m.restartVer, nil
-}
-func (m *mockNodeController) ReconcileCluster(_ context.Context) error { return nil }
-
 func TestNodesUsersAndSubscriptionsAPI(t *testing.T) {
 	// First check nil NodeController fails closed with 503.
 	envNil := newTestEnv(t)
-	sessNil := envNil.login(t)
+	sessNil := envNil.fastLogin(t)
 
 	exitKP, err := xray.GenerateRealityKeypair()
-	if err != nil {
-		t.Fatalf("GenerateRealityKeypair exit: %v", err)
-	}
+	require.NoError(t, err, "GenerateRealityKeypair exit")
 	privKey := exitKP.PrivateKey
 	rec := envNil.doReq(http.MethodPost, "/api/v1/nodes", map[string]any{
 		"name":                "exit-1",
@@ -510,28 +545,20 @@ func TestNodesUsersAndSubscriptionsAPI(t *testing.T) {
 		"reality_short_id":    "a1b2c3d4",
 		"host_label_base":     "Exit",
 	}, sessNil)
-	if rec.Code != http.StatusCreated {
-		t.Fatalf("create node failed: %d %s", rec.Code, rec.Body.String())
-	}
+	require.Equal(t, http.StatusCreated, rec.Code, "create node failed: %s", rec.Body.String())
 	assertNoSecretLeak(t, "POST /nodes", rec.Body.String(), privKey)
 
 	var createdNode NodeDTO
-	if err := json.Unmarshal(rec.Body.Bytes(), &createdNode); err != nil {
-		t.Fatalf("decode node: %v", err)
-	}
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &createdNode))
 
 	// Sync & Restart with nil NodeController -> 503.
-	if r := envNil.doReq(http.MethodPost, "/api/v1/nodes/"+strconv.FormatInt(createdNode.ID, 10)+"/sync", nil, sessNil); r.Code != http.StatusServiceUnavailable {
-		t.Fatalf("expected 503 for nil NodeController sync, got %d", r.Code)
-	}
-	if r := envNil.doReq(http.MethodPost, "/api/v1/nodes/"+strconv.FormatInt(createdNode.ID, 10)+"/restart", nil, sessNil); r.Code != http.StatusServiceUnavailable {
-		t.Fatalf("expected 503 for nil NodeController restart, got %d", r.Code)
-	}
+	require.Equal(t, http.StatusServiceUnavailable, envNil.doReq(http.MethodPost, "/api/v1/nodes/"+strconv.FormatInt(createdNode.ID, 10)+"/sync", nil, sessNil).Code)
+	require.Equal(t, http.StatusServiceUnavailable, envNil.doReq(http.MethodPost, "/api/v1/nodes/"+strconv.FormatInt(createdNode.ID, 10)+"/restart", nil, sessNil).Code)
 
-	// Now test with mock NodeController wired.
-	nc := &mockNodeController{syncHash: "sha256:abc123", restartVer: "25.1.1"}
+	// Now test with generated MockNodeController wired.
+	nc := NewMockNodeController(t)
 	env := newTestEnv(t, func(cfg *Config) { cfg.Nodes = nc })
-	sess := env.login(t)
+	sess := env.fastLogin(t)
 
 	// Reject external reality_dest pointing to loopback or RFC 1918.
 	badNode := env.doReq(http.MethodPost, "/api/v1/nodes", map[string]any{
@@ -543,9 +570,7 @@ func TestNodesUsersAndSubscriptionsAPI(t *testing.T) {
 		"reality_sni":  "cdn.example.com",
 		"reality_dest": "127.0.0.1:443",
 	}, sess)
-	if badNode.Code != http.StatusBadRequest {
-		t.Fatalf("expected 400 for loopback external dest, got %d", badNode.Code)
-	}
+	require.Equal(t, http.StatusBadRequest, badNode.Code)
 
 	// Reject public IP in agent_addr, numeric IPv4 obfuscation, and non-public/reserved IPs in public_ipv4/v6.
 	for _, badPayload := range []map[string]any{
@@ -555,16 +580,13 @@ func TestNodesUsersAndSubscriptionsAPI(t *testing.T) {
 		{"name": "bad-6to4-ip", "role": "relay", "agent_addr": "10.250.0.2:9223", "public_ipv4": "192.88.99.1"},
 		{"name": "bad-sitelocal-v6", "role": "relay", "agent_addr": "10.250.0.2:9223", "public_ipv6": "fec0::1"},
 	} {
-		if r := env.doReq(http.MethodPost, "/api/v1/nodes", badPayload, sess); r.Code != http.StatusBadRequest {
-			t.Fatalf("expected 400 for invalid node payload %v, got %d", badPayload["name"], r.Code)
-		}
+		r := env.doReq(http.MethodPost, "/api/v1/nodes", badPayload, sess)
+		require.Equal(t, http.StatusBadRequest, r.Code, "expected 400 for invalid node payload %v", badPayload["name"])
 	}
 
 	// Create valid relay node with relay_slot_ports and reality_private_key.
 	relayKP, err := xray.GenerateRealityKeypair()
-	if err != nil {
-		t.Fatalf("GenerateRealityKeypair relay: %v", err)
-	}
+	require.NoError(t, err, "GenerateRealityKeypair relay")
 	rec = env.doReq(http.MethodPost, "/api/v1/nodes", map[string]any{
 		"name":                "relay-1",
 		"role":                "relay",
@@ -578,15 +600,11 @@ func TestNodesUsersAndSubscriptionsAPI(t *testing.T) {
 		"reality_public_key":  relayKP.PublicKey,
 		"reality_short_id":    "deadbeef",
 	}, sess)
-	if rec.Code != http.StatusCreated {
-		t.Fatalf("create relay node failed: %d %s", rec.Code, rec.Body.String())
-	}
+	require.Equal(t, http.StatusCreated, rec.Code, "create relay node failed: %s", rec.Body.String())
 	assertNoSecretLeak(t, "create relay", rec.Body.String(), relayKP.PrivateKey)
 	var relay NodeDTO
-	_ = json.Unmarshal(rec.Body.Bytes(), &relay)
-	if relay.RelaySlotPorts[1] != 4443 {
-		t.Fatalf("expected relay_slot_ports[1]=4443, got %+v", relay.RelaySlotPorts)
-	}
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &relay))
+	assert.Equal(t, 4443, relay.RelaySlotPorts[1])
 
 	// Create a disabled node too and verify ?enabled=true vs ?enabled=false filtering.
 	disRec := env.doReq(http.MethodPost, "/api/v1/nodes", map[string]any{
@@ -596,52 +614,45 @@ func TestNodesUsersAndSubscriptionsAPI(t *testing.T) {
 		"public_ipv4": "203.0.113.21",
 		"enabled":     false,
 	}, sess)
-	if disRec.Code != http.StatusCreated {
-		t.Fatalf("create disabled node failed: %d %s", disRec.Code, disRec.Body.String())
-	}
+	require.Equal(t, http.StatusCreated, disRec.Code, "create disabled node failed: %s", disRec.Body.String())
 
 	// List, Patch, Sync, Restart, Delete node.
 	listRec := env.doReq(http.MethodGet, "/api/v1/nodes?role=relay&enabled=true", nil, sess)
-	if listRec.Code != http.StatusOK {
-		t.Fatalf("list nodes failed: %d", listRec.Code)
-	}
+	require.Equal(t, http.StatusOK, listRec.Code)
 	assertNoSecretLeak(t, "list nodes", listRec.Body.String(), privKey)
 	var enabledNodes ListEnvelope[NodeDTO]
-	if err := json.Unmarshal(listRec.Body.Bytes(), &enabledNodes); err != nil || len(enabledNodes.Items) != 1 || enabledNodes.Items[0].Name != "relay-1" {
-		t.Fatalf("expected only enabled relay-1, got %s", listRec.Body.String())
-	}
+	require.NoError(t, json.Unmarshal(listRec.Body.Bytes(), &enabledNodes))
+	require.Len(t, enabledNodes.Items, 1)
+	assert.Equal(t, "relay-1", enabledNodes.Items[0].Name)
 
 	disabledListRec := env.doReq(http.MethodGet, "/api/v1/nodes?enabled=false", nil, sess)
-	if disabledListRec.Code != http.StatusOK {
-		t.Fatalf("list disabled nodes failed: %d", disabledListRec.Code)
-	}
+	require.Equal(t, http.StatusOK, disabledListRec.Code)
 	var disabledNodes ListEnvelope[NodeDTO]
-	if err := json.Unmarshal(disabledListRec.Body.Bytes(), &disabledNodes); err != nil || len(disabledNodes.Items) != 1 || disabledNodes.Items[0].Name != "relay-disabled" {
-		t.Fatalf("expected only disabled relay-disabled for ?enabled=false, got %s", disabledListRec.Body.String())
-	}
+	require.NoError(t, json.Unmarshal(disabledListRec.Body.Bytes(), &disabledNodes))
+	require.Len(t, disabledNodes.Items, 1)
+	assert.Equal(t, "relay-disabled", disabledNodes.Items[0].Name)
 
 	idStr := strconv.FormatInt(relay.ID, 10)
 	patchRec := env.doReq(http.MethodPatch, "/api/v1/nodes/"+idStr, map[string]any{
 		"host_label_base": "Relay EU",
 	}, sess)
-	if patchRec.Code != http.StatusOK || !strings.Contains(patchRec.Body.String(), "Relay EU") {
-		t.Fatalf("patch node failed: %d %s", patchRec.Code, patchRec.Body.String())
-	}
+	require.Equal(t, http.StatusOK, patchRec.Code, "patch node failed: %s", patchRec.Body.String())
+	assert.Contains(t, patchRec.Body.String(), "Relay EU")
 
+	nc.EXPECT().SyncNode(mock.Anything, relay.ID).Return("sha256:abc123", nil).Once()
 	syncRec := env.doReq(http.MethodPost, "/api/v1/nodes/"+idStr+"/sync", nil, sess)
-	if syncRec.Code != http.StatusOK || !strings.Contains(syncRec.Body.String(), "sha256:abc123") {
-		t.Fatalf("sync node failed: %d %s", syncRec.Code, syncRec.Body.String())
-	}
+	require.Equal(t, http.StatusOK, syncRec.Code, "sync node failed: %s", syncRec.Body.String())
+	assert.Contains(t, syncRec.Body.String(), "sha256:abc123")
+
+	nc.EXPECT().RestartNode(mock.Anything, relay.ID).Return("25.1.1", nil).Once()
 	restartRec := env.doReq(http.MethodPost, "/api/v1/nodes/"+idStr+"/restart", nil, sess)
-	if restartRec.Code != http.StatusOK || !strings.Contains(restartRec.Body.String(), "25.1.1") {
-		t.Fatalf("restart node failed: %d %s", restartRec.Code, restartRec.Body.String())
-	}
+	require.Equal(t, http.StatusOK, restartRec.Code, "restart node failed: %s", restartRec.Body.String())
+	assert.Contains(t, restartRec.Body.String(), "25.1.1")
 
 	// Reserved transit usernames (egress / egress-*) must be rejected on create and patch.
 	for _, reserved := range []string{"egress", "egress-0", "egress-1", "EGRESS-2"} {
-		if r := env.doReq(http.MethodPost, "/api/v1/users", map[string]any{"username": reserved}, sess); r.Code != http.StatusBadRequest {
-			t.Fatalf("expected 400 for reserved username %q on create, got %d", reserved, r.Code)
-		}
+		r := env.doReq(http.MethodPost, "/api/v1/users", map[string]any{"username": reserved}, sess)
+		require.Equal(t, http.StatusBadRequest, r.Code, "expected 400 for reserved username %q on create", reserved)
 	}
 
 	// Users CRUD + rotate-token + subscription preview + QR SVG.
@@ -655,204 +666,193 @@ func TestNodesUsersAndSubscriptionsAPI(t *testing.T) {
 		"allow_direct":           true,
 		"note":                   "VIP",
 	}, sess)
-	if uRec.Code != http.StatusCreated {
-		t.Fatalf("create user failed: %d %s", uRec.Code, uRec.Body.String())
-	}
+	require.Equal(t, http.StatusCreated, uRec.Code, "create user failed: %s", uRec.Body.String())
 	var user UserDTO
-	if err := json.Unmarshal(uRec.Body.Bytes(), &user); err != nil {
-		t.Fatalf("decode user: %v", err)
-	}
-	if user.VLESSUUID == "" || user.SubToken == "" || !strings.HasPrefix(user.SubURL, "https://sub.example.com/sub/") {
-		t.Fatalf("unexpected user DTO: %+v", user)
-	}
+	require.NoError(t, json.Unmarshal(uRec.Body.Bytes(), &user))
+	assert.NotEmpty(t, user.VLESSUUID)
+	assert.NotEmpty(t, user.SubToken)
+	assert.True(t, strings.HasPrefix(user.SubURL, "https://sub.example.com/sub/"))
 
 	// List users with filters.
 	ulRec := env.doReq(http.MethodGet, "/api/v1/users?status=active&slot=1", nil, sess)
-	if ulRec.Code != http.StatusOK || !strings.Contains(ulRec.Body.String(), `"alice"`) {
-		t.Fatalf("list users failed: %d %s", ulRec.Code, ulRec.Body.String())
-	}
+	require.Equal(t, http.StatusOK, ulRec.Code)
+	assert.Contains(t, ulRec.Body.String(), `"alice"`)
 
 	// Patch user rejects reserved transit usernames.
 	uidStr := strconv.FormatInt(user.ID, 10)
 	for _, reserved := range []string{"egress", "egress-0", "EGRESS-1"} {
-		if r := env.doReq(http.MethodPatch, "/api/v1/users/"+uidStr, map[string]any{"username": reserved}, sess); r.Code != http.StatusBadRequest {
-			t.Fatalf("expected 400 for reserved username %q on patch, got %d", reserved, r.Code)
-		}
+		r := env.doReq(http.MethodPatch, "/api/v1/users/"+uidStr, map[string]any{"username": reserved}, sess)
+		require.Equal(t, http.StatusBadRequest, r.Code, "expected 400 for reserved username %q on patch", reserved)
 	}
 
 	// Patch user: clear expire_at with explicit null + reset traffic.
-	_ = env.st.AddUserTraffic(context.Background(), user.ID, 5000)
+	require.NoError(t, env.st.AddUserTraffic(context.Background(), user.ID, 5000))
 	upRec := env.doReq(http.MethodPatch, "/api/v1/users/"+uidStr, map[string]any{
 		"expire_at":     nil,
 		"reset_traffic": true,
 		"status":        "disabled",
 	}, sess)
-	if upRec.Code != http.StatusOK {
-		t.Fatalf("patch user failed: %d %s", upRec.Code, upRec.Body.String())
-	}
+	require.Equal(t, http.StatusOK, upRec.Code, "patch user failed: %s", upRec.Body.String())
 	var patchedUser UserDTO
-	_ = json.Unmarshal(upRec.Body.Bytes(), &patchedUser)
-	if patchedUser.ExpireAt != nil || patchedUser.TrafficUsedBytes != 0 || patchedUser.Status != "disabled" {
-		t.Fatalf("unexpected patched user: %+v", patchedUser)
-	}
+	require.NoError(t, json.Unmarshal(upRec.Body.Bytes(), &patchedUser))
+	assert.Nil(t, patchedUser.ExpireAt)
+	assert.Equal(t, int64(0), patchedUser.TrafficUsedBytes)
+	assert.Equal(t, "disabled", patchedUser.Status)
 
 	// Rotate subscription token preserves VLESS UUID and updates sub_token & sub_url.
 	rotRec := env.doReq(http.MethodPost, "/api/v1/users/"+uidStr+"/rotate-token", nil, sess)
-	if rotRec.Code != http.StatusOK {
-		t.Fatalf("rotate-token failed: %d %s", rotRec.Code, rotRec.Body.String())
-	}
+	require.Equal(t, http.StatusOK, rotRec.Code, "rotate-token failed: %s", rotRec.Body.String())
 	var rotated UserDTO
-	_ = json.Unmarshal(rotRec.Body.Bytes(), &rotated)
-	if rotated.SubToken == user.SubToken || rotated.VLESSUUID != user.VLESSUUID {
-		t.Fatalf("rotate-token mismatch: old=%+v new=%+v", user, rotated)
-	}
+	require.NoError(t, json.Unmarshal(rotRec.Body.Bytes(), &rotated))
+	assert.NotEqual(t, user.SubToken, rotated.SubToken)
+	assert.Equal(t, user.VLESSUUID, rotated.VLESSUUID)
 
 	// Subscription preview returns sub_url, all 4 formats, and real <svg QR.
 	subRec := env.doReq(http.MethodGet, "/api/v1/users/"+uidStr+"/subscription", nil, sess)
-	if subRec.Code != http.StatusOK {
-		t.Fatalf("subscription preview failed: %d %s", subRec.Code, subRec.Body.String())
-	}
+	require.Equal(t, http.StatusOK, subRec.Code, "subscription preview failed: %s", subRec.Body.String())
 	var subPrev SubscriptionPreviewDTO
-	if err := json.Unmarshal(subRec.Body.Bytes(), &subPrev); err != nil {
-		t.Fatalf("decode subscription preview: %v", err)
-	}
-	if subPrev.SubURL != rotated.SubURL ||
-		!strings.HasSuffix(subPrev.Formats.VLESS, "?format=vless") ||
-		!strings.HasSuffix(subPrev.Formats.SingBox, "?format=singbox") ||
-		!strings.HasSuffix(subPrev.Formats.Clash, "?format=clash") ||
-		!strings.HasSuffix(subPrev.Formats.HTML, "?format=html") ||
-		!strings.HasPrefix(subPrev.QRSVG, "<svg") {
-		t.Fatalf("unexpected subscription preview: %+v", subPrev)
-	}
+	require.NoError(t, json.Unmarshal(subRec.Body.Bytes(), &subPrev))
+	assert.Equal(t, rotated.SubURL, subPrev.SubURL)
+	assert.True(t, strings.HasSuffix(subPrev.Formats.VLESS, "?format=vless"))
+	assert.True(t, strings.HasSuffix(subPrev.Formats.SingBox, "?format=singbox"))
+	assert.True(t, strings.HasSuffix(subPrev.Formats.Clash, "?format=clash"))
+	assert.True(t, strings.HasSuffix(subPrev.Formats.HTML, "?format=html"))
+	assert.True(t, strings.HasPrefix(subPrev.QRSVG, "<svg"))
 
 	// Delete user & node.
-	if r := env.doReq(http.MethodDelete, "/api/v1/users/"+uidStr, nil, sess); r.Code != http.StatusOK {
-		t.Fatalf("delete user failed: %d", r.Code)
-	}
-	if r := env.doReq(http.MethodDelete, "/api/v1/nodes/"+idStr, nil, sess); r.Code != http.StatusOK {
-		t.Fatalf("delete node failed: %d", r.Code)
-	}
+	require.Equal(t, http.StatusOK, env.doReq(http.MethodDelete, "/api/v1/users/"+uidStr, nil, sess).Code)
+	require.Equal(t, http.StatusOK, env.doReq(http.MethodDelete, "/api/v1/nodes/"+idStr, nil, sess).Code)
 
 	// Verify audit log never recorded node private key, VLESS UUID, or sub_token.
 	auditRec := env.doReq(http.MethodGet, "/api/v1/audit?limit=100", nil, sess)
 	assertNoSecretLeak(t, "cluster audit", auditRec.Body.String(), privKey, user.VLESSUUID, user.SubToken, rotated.SubToken)
 }
 
-type mockUpstreamSvc struct {
-	st *store.Store
+func setupStoreBackedMockUpstream(t *testing.T, st *store.Store) *MockUpstreamService {
+	t.Helper()
+	m := NewMockUpstreamService(t)
+	m.EXPECT().DeleteUpstream(mock.Anything, mock.Anything, mock.Anything, mock.Anything).
+		RunAndReturn(func(ctx context.Context, _ string, _ int, upstreamID int64) error {
+			return st.DeleteUpstream(ctx, upstreamID)
+		}).Maybe()
+	m.EXPECT().ProbeUpstream(mock.Anything, mock.Anything, mock.Anything, mock.Anything).
+		RunAndReturn(func(ctx context.Context, _ int, upstreamID int64, _ string) (upstream.ProbeResult, error) {
+			now := time.Now().UTC()
+			_ = st.UpdateUpstreamProbe(ctx, upstreamID, true, 42, "198.51.100.77", now, "")
+			return upstream.ProbeResult{OK: true, RTTMs: 42, EgressIP: "198.51.100.77", ProbedAt: now}, nil
+		}).Maybe()
+	m.EXPECT().ApplyUpstream(mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).
+		RunAndReturn(func(ctx context.Context, actor string, slot int, upstreamID int64, opts upstream.ApplyOptions) (*store.EgressSlot, error) {
+			es, err := st.GetEgressSlot(ctx, slot)
+			if err != nil {
+				return nil, err
+			}
+			es.Mode = upstream.SlotModeUpstream
+			es.ActiveUpstreamID = &upstreamID
+			if opts.Label != nil {
+				es.Label = strings.TrimSpace(*opts.Label)
+			}
+			if err := st.UpsertEgressSlot(ctx, es); err != nil {
+				return nil, err
+			}
+			_ = st.AppendUpstreamHistory(ctx, &store.UpstreamHistory{Slot: slot, UpstreamID: &upstreamID, Mode: es.Mode, AppliedBy: actor})
+			return es, nil
+		}).Maybe()
+	m.EXPECT().SetSlotModeWithOptions(mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).
+		RunAndReturn(func(ctx context.Context, actor string, slot int, mode string, opts upstream.SetModeOptions) (*store.EgressSlot, error) {
+			es, err := st.GetEgressSlot(ctx, slot)
+			if err != nil {
+				return nil, err
+			}
+			es.Mode = mode
+			es.ActiveUpstreamID = nil
+			if opts.Label != nil {
+				es.Label = strings.TrimSpace(*opts.Label)
+			}
+			if err := st.UpsertEgressSlot(ctx, es); err != nil {
+				return nil, err
+			}
+			_ = st.AppendUpstreamHistory(ctx, &store.UpstreamHistory{Slot: slot, Mode: mode, AppliedBy: actor})
+			return es, nil
+		}).Maybe()
+	m.EXPECT().RollbackSlot(mock.Anything, mock.Anything, mock.Anything).
+		RunAndReturn(func(ctx context.Context, actor string, slot int) (*store.EgressSlot, error) {
+			es, err := st.GetEgressSlot(ctx, slot)
+			if err != nil {
+				return nil, err
+			}
+			es.Mode = upstream.SlotModeBlackhole
+			es.ActiveUpstreamID = nil
+			if err := st.UpsertEgressSlot(ctx, es); err != nil {
+				return nil, err
+			}
+			_ = st.AppendUpstreamHistory(ctx, &store.UpstreamHistory{Slot: slot, Mode: es.Mode, AppliedBy: actor})
+			return es, nil
+		}).Maybe()
+	return m
 }
 
-func (m *mockUpstreamSvc) CreateUpstream(_ context.Context, _ string, _ int, _, _ string) (*store.Upstream, error) {
-	return nil, errors.New("unused in this test")
-}
-func (m *mockUpstreamSvc) DeleteUpstream(ctx context.Context, _ string, _ int, upstreamID int64) error {
-	return m.st.DeleteUpstream(ctx, upstreamID)
-}
-func (m *mockUpstreamSvc) ProbeUpstream(ctx context.Context, _ int, upstreamID int64, _ string) (upstream.ProbeResult, error) {
-	now := time.Now().UTC()
-	_ = m.st.UpdateUpstreamProbe(ctx, upstreamID, true, 42, "198.51.100.77", now, "")
-	return upstream.ProbeResult{OK: true, RTTMs: 42, EgressIP: "198.51.100.77", ProbedAt: now}, nil
-}
-func (m *mockUpstreamSvc) ApplyUpstream(ctx context.Context, actor string, slot int, upstreamID int64, opts upstream.ApplyOptions) (*store.EgressSlot, error) {
-	es, err := m.st.GetEgressSlot(ctx, slot)
-	if err != nil {
-		return nil, err
+func setupStoreBackedMockIP(t *testing.T, st *store.Store, capturePlan *PlanRotationRequest) *MockIPService {
+	t.Helper()
+	m := NewMockIPService(t)
+	m.EXPECT().RunChecks(mock.Anything, mock.Anything).
+		RunAndReturn(func(ctx context.Context, nodeID int64) ([]store.IPCheck, error) {
+			c := &store.IPCheck{
+				NodeID: nodeID,
+				IP:     "198.51.100.10",
+				Family: "ipv4",
+				Port:   443,
+				OK:     true,
+				RTTMs:  19,
+				Detail: "ok",
+			}
+			if err := st.InsertIPCheck(ctx, c); err != nil {
+				return nil, err
+			}
+			return []store.IPCheck{*c}, nil
+		}).Maybe()
+	m.EXPECT().PlanRotation(mock.Anything, mock.Anything, mock.Anything).
+		RunAndReturn(func(ctx context.Context, _ string, req PlanRotationRequest) (*store.IPRotation, error) {
+			if capturePlan != nil {
+				*capturePlan = req
+			}
+			rot := &store.IPRotation{
+				NodeID:       req.NodeID,
+				ProviderID:   req.ProviderID,
+				State:        "planned",
+				OldIPv4:      "198.51.100.10",
+				NewIPv4:      req.NewIPv4,
+				PlanJSON:     `{"steps":["gate","cutover","verify"]}`,
+				RollbackJSON: `{"restore_ipv4":"198.51.100.10"}`,
+			}
+			if err := st.CreateIPRotation(ctx, rot); err != nil {
+				return nil, err
+			}
+			return rot, nil
+		}).Maybe()
+	transition := func(nextState string) func(context.Context, string, int64) (*store.IPRotation, error) {
+		return func(ctx context.Context, _ string, id int64) (*store.IPRotation, error) {
+			rot, err := st.GetIPRotationByID(ctx, id)
+			if err != nil {
+				return nil, err
+			}
+			rot.State = nextState
+			if err := st.UpdateIPRotation(ctx, rot); err != nil {
+				return nil, err
+			}
+			return rot, nil
+		}
 	}
-	es.Mode = upstream.SlotModeUpstream
-	es.ActiveUpstreamID = &upstreamID
-	if opts.Label != nil {
-		es.Label = strings.TrimSpace(*opts.Label)
-	}
-	if err := m.st.UpsertEgressSlot(ctx, es); err != nil {
-		return nil, err
-	}
-	_ = m.st.AppendUpstreamHistory(ctx, &store.UpstreamHistory{Slot: slot, UpstreamID: &upstreamID, Mode: es.Mode, AppliedBy: actor})
-	return es, nil
-}
-func (m *mockUpstreamSvc) SetSlotMode(ctx context.Context, actor string, slot int, mode string) (*store.EgressSlot, error) {
-	return m.SetSlotModeWithOptions(ctx, actor, slot, mode, upstream.SetModeOptions{})
-}
-func (m *mockUpstreamSvc) SetSlotModeWithOptions(ctx context.Context, actor string, slot int, mode string, opts upstream.SetModeOptions) (*store.EgressSlot, error) {
-	es, err := m.st.GetEgressSlot(ctx, slot)
-	if err != nil {
-		return nil, err
-	}
-	es.Mode = mode
-	es.ActiveUpstreamID = nil
-	if opts.Label != nil {
-		es.Label = strings.TrimSpace(*opts.Label)
-	}
-	if err := m.st.UpsertEgressSlot(ctx, es); err != nil {
-		return nil, err
-	}
-	_ = m.st.AppendUpstreamHistory(ctx, &store.UpstreamHistory{Slot: slot, Mode: mode, AppliedBy: actor})
-	return es, nil
-}
-func (m *mockUpstreamSvc) RollbackSlot(ctx context.Context, actor string, slot int) (*store.EgressSlot, error) {
-	return m.SetSlotMode(ctx, actor, slot, upstream.SlotModeBlackhole)
-}
-
-type mockIPSvc struct {
-	st *store.Store
-}
-
-func (m *mockIPSvc) RunChecks(ctx context.Context, nodeID int64) ([]store.IPCheck, error) {
-	c := &store.IPCheck{
-		NodeID: nodeID,
-		IP:     "198.51.100.10",
-		Family: "ipv4",
-		Port:   443,
-		OK:     true,
-		RTTMs:  19,
-		Detail: "ok",
-	}
-	if err := m.st.InsertIPCheck(ctx, c); err != nil {
-		return nil, err
-	}
-	return []store.IPCheck{*c}, nil
-}
-func (m *mockIPSvc) PlanRotation(ctx context.Context, _ string, req PlanRotationRequest) (*store.IPRotation, error) {
-	rot := &store.IPRotation{
-		NodeID:       req.NodeID,
-		ProviderID:   req.ProviderID,
-		State:        "planned",
-		OldIPv4:      "198.51.100.10",
-		NewIPv4:      req.NewIPv4,
-		PlanJSON:     `{"steps":["gate","cutover","verify"]}`,
-		RollbackJSON: `{"restore_ipv4":"198.51.100.10"}`,
-	}
-	if err := m.st.CreateIPRotation(ctx, rot); err != nil {
-		return nil, err
-	}
-	return rot, nil
-}
-func (m *mockIPSvc) transition(ctx context.Context, id int64, nextState string) (*store.IPRotation, error) {
-	rot, err := m.st.GetIPRotationByID(ctx, id)
-	if err != nil {
-		return nil, err
-	}
-	rot.State = nextState
-	if err := m.st.UpdateIPRotation(ctx, rot); err != nil {
-		return nil, err
-	}
-	return rot, nil
-}
-func (m *mockIPSvc) GateRotation(ctx context.Context, _ string, id int64) (*store.IPRotation, error) {
-	return m.transition(ctx, id, "gated")
-}
-func (m *mockIPSvc) CutoverRotation(ctx context.Context, _ string, id int64) (*store.IPRotation, error) {
-	return m.transition(ctx, id, "verifying")
-}
-func (m *mockIPSvc) VerifyRotation(ctx context.Context, _ string, id int64) (*store.IPRotation, error) {
-	return m.transition(ctx, id, "completed")
-}
-func (m *mockIPSvc) RollbackRotation(ctx context.Context, _ string, id int64) (*store.IPRotation, error) {
-	return m.transition(ctx, id, "rolled_back")
+	m.EXPECT().GateRotation(mock.Anything, mock.Anything, mock.Anything).RunAndReturn(transition("gated")).Maybe()
+	m.EXPECT().CutoverRotation(mock.Anything, mock.Anything, mock.Anything).RunAndReturn(transition("verifying")).Maybe()
+	m.EXPECT().VerifyRotation(mock.Anything, mock.Anything, mock.Anything).RunAndReturn(transition("completed")).Maybe()
+	m.EXPECT().RollbackRotation(mock.Anything, mock.Anything, mock.Anything).RunAndReturn(transition("rolled_back")).Maybe()
+	return m
 }
 
 func TestMetricsAlertsSlotsUpstreamsAndIPManagementAPI(t *testing.T) {
 	env := newTestEnv(t)
-	sess := env.login(t)
+	sess := env.fastLogin(t)
 	ctx := context.Background()
 
 	// Seed a node and metric samples.
@@ -863,40 +863,33 @@ func TestMetricsAlertsSlotsUpstreamsAndIPManagementAPI(t *testing.T) {
 		PublicIPv4: "198.51.100.10",
 		Enabled:    true,
 	}
-	if err := env.st.CreateNode(ctx, node); err != nil {
-		t.Fatalf("CreateNode: %v", err)
-	}
+	require.NoError(t, env.st.CreateNode(ctx, node))
 	nowTS := env.currentTime().Unix()
-	_ = env.st.InsertMetricSample(ctx, &store.MetricSample{
+	require.NoError(t, env.st.InsertMetricSample(ctx, &store.MetricSample{
 		NodeID: node.ID, TS: nowTS - 120, CPUPct: 20, MemUsedBytes: 100, MemTotalBytes: 400,
 		NetRxBps: 1000, NetTxBps: 2000, DiskUsedPct: 40, Load1: 0.5, XrayUp: true, ActiveUsers: 3,
-	})
-	_ = env.st.InsertMetricSample(ctx, &store.MetricSample{
+	}))
+	require.NoError(t, env.st.InsertMetricSample(ctx, &store.MetricSample{
 		NodeID: node.ID, TS: nowTS - 30, CPUPct: 35, MemUsedBytes: 200, MemTotalBytes: 400,
 		NetRxBps: 3000, NetTxBps: 4000, DiskUsedPct: 42, Load1: 0.8, XrayUp: true, ActiveUsers: 4,
-	})
+	}))
 
 	// 1. Metrics summary + timeseries.
 	sumRec := env.doReq(http.MethodGet, "/api/v1/metrics/summary", nil, sess)
-	if sumRec.Code != http.StatusOK {
-		t.Fatalf("metrics/summary failed: %d %s", sumRec.Code, sumRec.Body.String())
-	}
+	require.Equal(t, http.StatusOK, sumRec.Code, "metrics/summary failed: %s", sumRec.Body.String())
 	var summary MetricsSummaryResponse
-	if err := json.Unmarshal(sumRec.Body.Bytes(), &summary); err != nil || len(summary.Nodes) != 1 || !summary.Nodes[0].XrayUp || summary.Nodes[0].CPUPct != 35 {
-		t.Fatalf("unexpected metrics summary: %s", sumRec.Body.String())
-	}
+	require.NoError(t, json.Unmarshal(sumRec.Body.Bytes(), &summary))
+	require.Len(t, summary.Nodes, 1)
+	assert.True(t, summary.Nodes[0].XrayUp)
+	assert.InDelta(t, 35.0, summary.Nodes[0].CPUPct, 1e-9)
 
 	tsRec := env.doReq(http.MethodGet, "/api/v1/metrics/timeseries?node_id="+strconv.FormatInt(node.ID, 10)+"&range=1h", nil, sess)
-	if tsRec.Code != http.StatusOK {
-		t.Fatalf("metrics/timeseries failed: %d %s", tsRec.Code, tsRec.Body.String())
-	}
+	require.Equal(t, http.StatusOK, tsRec.Code, "metrics/timeseries failed: %s", tsRec.Body.String())
 	var tsResp MetricsTimeseriesResponse
-	if err := json.Unmarshal(tsRec.Body.Bytes(), &tsResp); err != nil || len(tsResp.Points) != 2 || tsResp.Range != "1h" {
-		t.Fatalf("unexpected timeseries: %s", tsRec.Body.String())
-	}
-	if badRange := env.doReq(http.MethodGet, "/api/v1/metrics/timeseries?node_id="+strconv.FormatInt(node.ID, 10)+"&range=99d", nil, sess); badRange.Code != http.StatusBadRequest {
-		t.Fatalf("expected 400 for invalid range, got %d", badRange.Code)
-	}
+	require.NoError(t, json.Unmarshal(tsRec.Body.Bytes(), &tsResp))
+	assert.Len(t, tsResp.Points, 2)
+	assert.Equal(t, "1h", tsResp.Range)
+	require.Equal(t, http.StatusBadRequest, env.doReq(http.MethodGet, "/api/v1/metrics/timeseries?node_id="+strconv.FormatInt(node.ID, 10)+"&range=99d", nil, sess).Code)
 
 	// 2. Alert rules CRUD + alert events enrichment.
 	ruleRec := env.doReq(http.MethodPost, "/api/v1/alerts/rules", map[string]any{
@@ -907,107 +900,75 @@ func TestMetricsAlertsSlotsUpstreamsAndIPManagementAPI(t *testing.T) {
 		"duration_sec": 60,
 		"severity":     "critical",
 	}, sess)
-	if ruleRec.Code != http.StatusCreated {
-		t.Fatalf("create alert rule failed: %d %s", ruleRec.Code, ruleRec.Body.String())
-	}
+	require.Equal(t, http.StatusCreated, ruleRec.Code, "create alert rule failed: %s", ruleRec.Body.String())
 	var rule AlertRuleDTO
-	_ = json.Unmarshal(ruleRec.Body.Bytes(), &rule)
+	require.NoError(t, json.Unmarshal(ruleRec.Body.Bytes(), &rule))
 
 	ruleIDStr := strconv.FormatInt(rule.ID, 10)
 	muteAt := env.currentTime().Add(time.Hour).Format(time.RFC3339)
-	if r := env.doReq(http.MethodPatch, "/api/v1/alerts/rules/"+ruleIDStr, map[string]any{"muted_until": muteAt}, sess); r.Code != http.StatusOK {
-		t.Fatalf("mute alert rule failed: %d %s", r.Code, r.Body.String())
-	}
+	require.Equal(t, http.StatusOK, env.doReq(http.MethodPatch, "/api/v1/alerts/rules/"+ruleIDStr, map[string]any{"muted_until": muteAt}, sess).Code)
 	unmuteRec := env.doReq(http.MethodPatch, "/api/v1/alerts/rules/"+ruleIDStr, map[string]any{"muted_until": nil}, sess)
-	if unmuteRec.Code != http.StatusOK {
-		t.Fatalf("unmute alert rule failed: %d %s", unmuteRec.Code, unmuteRec.Body.String())
-	}
+	require.Equal(t, http.StatusOK, unmuteRec.Code, "unmute alert rule failed: %s", unmuteRec.Body.String())
 	var unmuted AlertRuleDTO
-	_ = json.Unmarshal(unmuteRec.Body.Bytes(), &unmuted)
-	if unmuted.MutedUntil != nil {
-		t.Fatalf("expected muted_until cleared, got %v", unmuted.MutedUntil)
-	}
+	require.NoError(t, json.Unmarshal(unmuteRec.Body.Bytes(), &unmuted))
+	assert.Nil(t, unmuted.MutedUntil)
 
-	_ = env.st.CreateAlertEvent(ctx, &store.AlertEvent{
+	require.NoError(t, env.st.CreateAlertEvent(ctx, &store.AlertEvent{
 		RuleID: rule.ID, NodeID: &node.ID, State: "firing", Value: 91.5, Message: "cpu high",
-	})
+	}))
 	evRec := env.doReq(http.MethodGet, "/api/v1/alerts/events?state=firing&limit=10", nil, sess)
-	if evRec.Code != http.StatusOK || !strings.Contains(evRec.Body.String(), `"High CPU"`) || !strings.Contains(evRec.Body.String(), `"exit-main"`) {
-		t.Fatalf("unexpected alert events: %d %s", evRec.Code, evRec.Body.String())
-	}
-	if r := env.doReq(http.MethodGet, "/api/v1/alerts/rules", nil, sess); r.Code != http.StatusOK {
-		t.Fatalf("list alert rules failed: %d", r.Code)
-	}
-	if r := env.doReq(http.MethodDelete, "/api/v1/alerts/rules/"+ruleIDStr, nil, sess); r.Code != http.StatusOK {
-		t.Fatalf("delete alert rule failed: %d", r.Code)
-	}
+	require.Equal(t, http.StatusOK, evRec.Code)
+	assert.Contains(t, evRec.Body.String(), `"High CPU"`)
+	assert.Contains(t, evRec.Body.String(), `"exit-main"`)
+	require.Equal(t, http.StatusOK, env.doReq(http.MethodGet, "/api/v1/alerts/rules", nil, sess).Code)
+	require.Equal(t, http.StatusOK, env.doReq(http.MethodDelete, "/api/v1/alerts/rules/"+ruleIDStr, nil, sess).Code)
 
 	// 3. Slots & Upstreams: default DB create works without UpstreamService; secret never leaked.
-	vlessSecretUUID, _ := generateUUIDv4()
+	vlessSecretUUID, err := generateUUIDv4()
+	require.NoError(t, err)
 	rawVLESS := "vless://" + vlessSecretUUID + "@203.0.113.55:443?type=tcp&security=tls&sni=up.example.com#Upstream-EU"
 	upRec := env.doReq(http.MethodPost, "/api/v1/slots/1/upstreams", map[string]any{
 		"name":       "EU-Proxy",
 		"raw_config": rawVLESS,
 	}, sess)
-	if upRec.Code != http.StatusCreated {
-		t.Fatalf("create upstream failed: %d %s", upRec.Code, upRec.Body.String())
-	}
+	require.Equal(t, http.StatusCreated, upRec.Code, "create upstream failed: %s", upRec.Body.String())
 	assertNoSecretLeak(t, "POST upstream", upRec.Body.String(), vlessSecretUUID, rawVLESS)
 	var createdUp UpstreamDTO
-	_ = json.Unmarshal(upRec.Body.Bytes(), &createdUp)
+	require.NoError(t, json.Unmarshal(upRec.Body.Bytes(), &createdUp))
 
 	// Reject slot 0 and private IP upstream.
-	if r := env.doReq(http.MethodPost, "/api/v1/slots/0/upstreams", map[string]any{"raw_config": rawVLESS}, sess); r.Code != http.StatusBadRequest {
-		t.Fatalf("expected 400 for slot 0, got %d", r.Code)
-	}
-	if r := env.doReq(http.MethodPost, "/api/v1/slots/1/upstreams", map[string]any{"raw_config": "socks5://127.0.0.1:1080"}, sess); r.Code != http.StatusBadRequest {
-		t.Fatalf("expected 400 for loopback upstream, got %d", r.Code)
-	}
+	require.Equal(t, http.StatusBadRequest, env.doReq(http.MethodPost, "/api/v1/slots/0/upstreams", map[string]any{"raw_config": rawVLESS}, sess).Code)
+	require.Equal(t, http.StatusBadRequest, env.doReq(http.MethodPost, "/api/v1/slots/1/upstreams", map[string]any{"raw_config": "socks5://127.0.0.1:1080"}, sess).Code)
 
 	// Probe/apply/rollback fail closed with 503 when UpstreamService is nil.
 	upIDStr := strconv.FormatInt(createdUp.ID, 10)
-	if r := env.doReq(http.MethodPost, "/api/v1/slots/1/upstreams/"+upIDStr+"/probe", nil, sess); r.Code != http.StatusServiceUnavailable {
-		t.Fatalf("expected 503 nil upstream probe, got %d", r.Code)
-	}
-	if r := env.doReq(http.MethodPost, "/api/v1/slots/1/apply", map[string]any{"upstream_id": createdUp.ID}, sess); r.Code != http.StatusServiceUnavailable {
-		t.Fatalf("expected 503 nil upstream apply, got %d", r.Code)
-	}
-	if r := env.doReq(http.MethodPost, "/api/v1/slots/1/rollback", nil, sess); r.Code != http.StatusServiceUnavailable {
-		t.Fatalf("expected 503 nil upstream rollback, got %d", r.Code)
-	}
+	require.Equal(t, http.StatusServiceUnavailable, env.doReq(http.MethodPost, "/api/v1/slots/1/upstreams/"+upIDStr+"/probe", nil, sess).Code)
+	require.Equal(t, http.StatusServiceUnavailable, env.doReq(http.MethodPost, "/api/v1/slots/1/apply", map[string]any{"upstream_id": createdUp.ID}, sess).Code)
+	require.Equal(t, http.StatusServiceUnavailable, env.doReq(http.MethodPost, "/api/v1/slots/1/rollback", nil, sess).Code)
 
-	// Wire mock UpstreamService and test probe -> apply -> conflict on deleting active -> rollback -> delete!
-	env.srv.upstreams = &mockUpstreamSvc{st: env.st}
+	// Wire generated MockUpstreamService and test probe -> apply -> conflict on deleting active -> rollback -> delete!
+	env.srv.upstreams = setupStoreBackedMockUpstream(t, env.st)
 	probeRec := env.doReq(http.MethodPost, "/api/v1/slots/1/upstreams/"+upIDStr+"/probe", nil, sess)
-	if probeRec.Code != http.StatusOK || !strings.Contains(probeRec.Body.String(), "198.51.100.77") {
-		t.Fatalf("probe upstream failed: %d %s", probeRec.Code, probeRec.Body.String())
-	}
+	require.Equal(t, http.StatusOK, probeRec.Code, "probe upstream failed: %s", probeRec.Body.String())
+	assert.Contains(t, probeRec.Body.String(), "198.51.100.77")
 	applyRec := env.doReq(http.MethodPost, "/api/v1/slots/1/apply", map[string]any{
 		"upstream_id": createdUp.ID,
 		"label":       "EU Exit",
 	}, sess)
-	if applyRec.Code != http.StatusOK || !strings.Contains(applyRec.Body.String(), `"EU Exit"`) {
-		t.Fatalf("apply upstream failed: %d %s", applyRec.Code, applyRec.Body.String())
-	}
+	require.Equal(t, http.StatusOK, applyRec.Code, "apply upstream failed: %s", applyRec.Body.String())
+	assert.Contains(t, applyRec.Body.String(), `"EU Exit"`)
 	// Cannot delete active upstream -> 409 Conflict.
-	if r := env.doReq(http.MethodDelete, "/api/v1/slots/1/upstreams/"+upIDStr, nil, sess); r.Code != http.StatusConflict {
-		t.Fatalf("expected 409 deleting active upstream, got %d", r.Code)
-	}
+	require.Equal(t, http.StatusConflict, env.doReq(http.MethodDelete, "/api/v1/slots/1/upstreams/"+upIDStr, nil, sess).Code)
 	// GET /api/v1/slots must never expose config_enc or secret UUID.
 	slotsRec := env.doReq(http.MethodGet, "/api/v1/slots", nil, sess)
-	if slotsRec.Code != http.StatusOK {
-		t.Fatalf("list slots failed: %d", slotsRec.Code)
-	}
+	require.Equal(t, http.StatusOK, slotsRec.Code)
 	assertNoSecretLeak(t, "GET /slots", slotsRec.Body.String(), vlessSecretUUID, rawVLESS)
 
 	// Rollback switches slot to blackhole, then deleting inactive upstream succeeds.
 	rbRec := env.doReq(http.MethodPost, "/api/v1/slots/1/rollback", nil, sess)
-	if rbRec.Code != http.StatusOK || !strings.Contains(rbRec.Body.String(), `"blackhole"`) {
-		t.Fatalf("rollback slot failed: %d %s", rbRec.Code, rbRec.Body.String())
-	}
-	if r := env.doReq(http.MethodDelete, "/api/v1/slots/1/upstreams/"+upIDStr, nil, sess); r.Code != http.StatusOK {
-		t.Fatalf("delete inactive upstream failed: %d %s", r.Code, r.Body.String())
-	}
+	require.Equal(t, http.StatusOK, rbRec.Code, "rollback slot failed: %s", rbRec.Body.String())
+	assert.Contains(t, rbRec.Body.String(), `"blackhole"`)
+	require.Equal(t, http.StatusOK, env.doReq(http.MethodDelete, "/api/v1/slots/1/upstreams/"+upIDStr, nil, sess).Code)
 
 	// 4. Providers: fail-closed ipmgmt validation rejects SSRF base_url, CR/LF token, traversal, and unknown keys.
 	badTokenSecret := "tok-secret\r\nX-Injected: 1"
@@ -1020,14 +981,13 @@ func TestMetricsAlertsSlotsUpstreamsAndIPManagementAPI(t *testing.T) {
 		{"name": "man-unknown", "kind": "manual", "config": map[string]string{"rogue_key": "127.0.0.1"}},
 	} {
 		r := env.doReq(http.MethodPost, "/api/v1/providers", badProv, sess)
-		if r.Code != http.StatusBadRequest {
-			t.Fatalf("expected 400 for invalid provider %v, got %d body=%s", badProv["name"], r.Code, r.Body.String())
-		}
+		require.Equal(t, http.StatusBadRequest, r.Code, "expected 400 for invalid provider %v: %s", badProv["name"], r.Body.String())
 		assertNoSecretLeak(t, "rejected provider error", r.Body.String(), badTokenSecret, "validtok123")
 	}
 
 	// Valid provider: secret values encrypted, ONLY configured_keys returned!
-	providerSecret, _ := crypto.RandomToken(24)
+	providerSecret, err := crypto.RandomToken(24)
+	require.NoError(t, err)
 	provRec := env.doReq(http.MethodPost, "/api/v1/providers", map[string]any{
 		"name": "cf-prod",
 		"kind": "cloudflare",
@@ -1036,37 +996,26 @@ func TestMetricsAlertsSlotsUpstreamsAndIPManagementAPI(t *testing.T) {
 			"zone_id":   "zone-example-001",
 		},
 	}, sess)
-	if provRec.Code != http.StatusCreated {
-		t.Fatalf("create provider failed: %d %s", provRec.Code, provRec.Body.String())
-	}
+	require.Equal(t, http.StatusCreated, provRec.Code, "create provider failed: %s", provRec.Body.String())
 	assertNoSecretLeak(t, "POST /providers", provRec.Body.String(), providerSecret, "zone-example-001")
 	var prov ProviderDTO
-	_ = json.Unmarshal(provRec.Body.Bytes(), &prov)
-	if len(prov.ConfiguredKeys) != 2 || prov.ConfiguredKeys[0] != "api_token" || prov.ConfiguredKeys[1] != "zone_id" {
-		t.Fatalf("unexpected configured_keys: %+v", prov.ConfiguredKeys)
-	}
+	require.NoError(t, json.Unmarshal(provRec.Body.Bytes(), &prov))
+	assert.Equal(t, []string{"api_token", "zone_id"}, prov.ConfiguredKeys)
 	provListRec := env.doReq(http.MethodGet, "/api/v1/providers", nil, sess)
-	if provListRec.Code != http.StatusOK {
-		t.Fatalf("list providers failed: %d", provListRec.Code)
-	}
+	require.Equal(t, http.StatusOK, provListRec.Code)
 	assertNoSecretLeak(t, "GET /providers", provListRec.Body.String(), providerSecret, "zone-example-001")
 
 	// 5. IP checks & rotations: 503 when IPService is nil, full flow when wired.
-	if r := env.doReq(http.MethodPost, "/api/v1/ip/checks/run", map[string]any{"node_id": node.ID}, sess); r.Code != http.StatusServiceUnavailable {
-		t.Fatalf("expected 503 nil IPService checks/run, got %d", r.Code)
-	}
-	if r := env.doReq(http.MethodPost, "/api/v1/ip/rotations/plan", map[string]any{"node_id": node.ID, "new_ipv4": "203.0.113.99"}, sess); r.Code != http.StatusServiceUnavailable {
-		t.Fatalf("expected 503 nil IPService rotations/plan, got %d", r.Code)
-	}
+	require.Equal(t, http.StatusServiceUnavailable, env.doReq(http.MethodPost, "/api/v1/ip/checks/run", map[string]any{"node_id": node.ID}, sess).Code)
+	require.Equal(t, http.StatusServiceUnavailable, env.doReq(http.MethodPost, "/api/v1/ip/rotations/plan", map[string]any{"node_id": node.ID, "new_ipv4": "203.0.113.99"}, sess).Code)
 
-	env.srv.ip = &mockIPSvc{st: env.st}
+	env.srv.ip = setupStoreBackedMockIP(t, env.st, nil)
 	runCheckRec := env.doReq(http.MethodPost, "/api/v1/ip/checks/run", map[string]any{"node_id": node.ID}, sess)
-	if runCheckRec.Code != http.StatusOK || !strings.Contains(runCheckRec.Body.String(), "198.51.100.10") {
-		t.Fatalf("ip/checks/run failed: %d %s", runCheckRec.Code, runCheckRec.Body.String())
-	}
-	if r := env.doReq(http.MethodGet, "/api/v1/ip/checks?limit=10", nil, sess); r.Code != http.StatusOK || !strings.Contains(r.Body.String(), `"exit-main"`) {
-		t.Fatalf("list ip/checks failed: %d %s", r.Code, r.Body.String())
-	}
+	require.Equal(t, http.StatusOK, runCheckRec.Code, "ip/checks/run failed: %s", runCheckRec.Body.String())
+	assert.Contains(t, runCheckRec.Body.String(), "198.51.100.10")
+	checksListRec := env.doReq(http.MethodGet, "/api/v1/ip/checks?limit=10", nil, sess)
+	require.Equal(t, http.StatusOK, checksListRec.Code)
+	assert.Contains(t, checksListRec.Body.String(), `"exit-main"`)
 
 	// Reject reserved IPs (fec0::1, 192.88.99.1) and invalid domains on rotation plan.
 	for _, badPlan := range []map[string]any{
@@ -1077,9 +1026,8 @@ func TestMetricsAlertsSlotsUpstreamsAndIPManagementAPI(t *testing.T) {
 		{"node_id": node.ID, "new_ipv4": "203.0.113.99", "domain": "node.internal"},
 		{"node_id": node.ID, "new_ipv4": "203.0.113.99", "domain": "bad host"},
 	} {
-		if r := env.doReq(http.MethodPost, "/api/v1/ip/rotations/plan", badPlan, sess); r.Code != http.StatusBadRequest {
-			t.Fatalf("expected 400 for invalid rotation plan %v, got %d body=%s", badPlan, r.Code, r.Body.String())
-		}
+		r := env.doReq(http.MethodPost, "/api/v1/ip/rotations/plan", badPlan, sess)
+		require.Equal(t, http.StatusBadRequest, r.Code, "expected 400 for invalid rotation plan %v: %s", badPlan, r.Body.String())
 	}
 
 	planRec := env.doReq(http.MethodPost, "/api/v1/ip/rotations/plan", map[string]any{
@@ -1088,11 +1036,9 @@ func TestMetricsAlertsSlotsUpstreamsAndIPManagementAPI(t *testing.T) {
 		"new_ipv4":    "203.0.113.99",
 		"domain":      "exit.example.com",
 	}, sess)
-	if planRec.Code != http.StatusCreated {
-		t.Fatalf("rotations/plan failed: %d %s", planRec.Code, planRec.Body.String())
-	}
+	require.Equal(t, http.StatusCreated, planRec.Code, "rotations/plan failed: %s", planRec.Body.String())
 	var rot IPRotationDTO
-	_ = json.Unmarshal(planRec.Body.Bytes(), &rot)
+	require.NoError(t, json.Unmarshal(planRec.Body.Bytes(), &rot))
 	rotIDStr := strconv.FormatInt(rot.ID, 10)
 	for _, step := range []struct {
 		action string
@@ -1104,59 +1050,27 @@ func TestMetricsAlertsSlotsUpstreamsAndIPManagementAPI(t *testing.T) {
 		{"rollback", "rolled_back"},
 	} {
 		r := env.doReq(http.MethodPost, "/api/v1/ip/rotations/"+rotIDStr+"/"+step.action, nil, sess)
-		if r.Code != http.StatusOK || !strings.Contains(r.Body.String(), `"`+step.state+`"`) {
-			t.Fatalf("rotation %s failed: %d %s", step.action, r.Code, r.Body.String())
-		}
+		require.Equal(t, http.StatusOK, r.Code, "rotation %s failed: %s", step.action, r.Body.String())
+		assert.Contains(t, r.Body.String(), `"`+step.state+`"`)
 	}
-	if r := env.doReq(http.MethodGet, "/api/v1/ip/rotations?node_id="+strconv.FormatInt(node.ID, 10), nil, sess); r.Code != http.StatusOK {
-		t.Fatalf("list rotations failed: %d", r.Code)
-	}
-	if r := env.doReq(http.MethodDelete, "/api/v1/providers/"+strconv.FormatInt(prov.ID, 10), nil, sess); r.Code != http.StatusOK {
-		t.Fatalf("delete provider failed: %d", r.Code)
-	}
+	require.Equal(t, http.StatusOK, env.doReq(http.MethodGet, "/api/v1/ip/rotations?node_id="+strconv.FormatInt(node.ID, 10), nil, sess).Code)
+	require.Equal(t, http.StatusOK, env.doReq(http.MethodDelete, "/api/v1/providers/"+strconv.FormatInt(prov.ID, 10), nil, sess).Code)
 
 	// Audit log filtering + strict secret check.
 	auditRec := env.doReq(http.MethodGet, "/api/v1/audit?actor=admin&limit=50&offset=0", nil, sess)
-	if auditRec.Code != http.StatusOK {
-		t.Fatalf("audit list failed: %d", auditRec.Code)
-	}
+	require.Equal(t, http.StatusOK, auditRec.Code)
 	assertNoSecretLeak(t, "ops audit", auditRec.Body.String(), vlessSecretUUID, rawVLESS, providerSecret, "zone-example-001")
-}
-
-type errIPSvc struct {
-	err error
-}
-
-func (e errIPSvc) RunChecks(_ context.Context, _ int64) ([]store.IPCheck, error) { return nil, e.err }
-func (e errIPSvc) PlanRotation(_ context.Context, _ string, _ PlanRotationRequest) (*store.IPRotation, error) {
-	return nil, e.err
-}
-func (e errIPSvc) GateRotation(_ context.Context, _ string, _ int64) (*store.IPRotation, error) {
-	return nil, e.err
-}
-func (e errIPSvc) CutoverRotation(_ context.Context, _ string, _ int64) (*store.IPRotation, error) {
-	return nil, e.err
-}
-func (e errIPSvc) VerifyRotation(_ context.Context, _ string, _ int64) (*store.IPRotation, error) {
-	return nil, e.err
-}
-func (e errIPSvc) RollbackRotation(_ context.Context, _ string, _ int64) (*store.IPRotation, error) {
-	return nil, e.err
 }
 
 func TestIPServiceErrorStatusMapping(t *testing.T) {
 	env := newTestEnv(t)
-	sess := env.login(t)
+	sess := env.fastLogin(t)
 	ctx := context.Background()
 
 	node := &store.Node{Name: "exit-err", Role: "exit", AgentAddr: "10.250.0.5:9223", PublicIPv4: "198.51.100.15", Enabled: true}
-	if err := env.st.CreateNode(ctx, node); err != nil {
-		t.Fatalf("CreateNode: %v", err)
-	}
+	require.NoError(t, env.st.CreateNode(ctx, node))
 	rot := &store.IPRotation{NodeID: node.ID, State: "planned", OldIPv4: "198.51.100.15", NewIPv4: "203.0.113.15"}
-	if err := env.st.CreateIPRotation(ctx, rot); err != nil {
-		t.Fatalf("CreateIPRotation: %v", err)
-	}
+	require.NoError(t, env.st.CreateIPRotation(ctx, rot))
 	rotPath := "/api/v1/ip/rotations/" + strconv.FormatInt(rot.ID, 10) + "/gate"
 
 	cases := []struct {
@@ -1175,15 +1089,14 @@ func TestIPServiceErrorStatusMapping(t *testing.T) {
 	}
 
 	for _, tc := range cases {
-		env.srv.ip = errIPSvc{err: tc.err}
+		mockIP := NewMockIPService(t)
+		mockIP.EXPECT().GateRotation(mock.Anything, "admin", rot.ID).Return(nil, tc.err).Once()
+		env.srv.ip = mockIP
 		rec := env.doReq(http.MethodPost, rotPath, nil, sess)
-		if rec.Code != tc.wantStatus {
-			t.Fatalf("%s: status=%d, want %d (body=%s)", tc.name, rec.Code, tc.wantStatus, rec.Body.String())
-		}
+		require.Equal(t, tc.wantStatus, rec.Code, "%s: body=%s", tc.name, rec.Body.String())
 		var errEnv ErrorEnvelope
-		if err := json.Unmarshal(rec.Body.Bytes(), &errEnv); err != nil || errEnv.Code != tc.wantCode {
-			t.Fatalf("%s: unexpected error envelope: %s", tc.name, rec.Body.String())
-		}
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &errEnv))
+		assert.Equal(t, tc.wantCode, errEnv.Code)
 	}
 }
 
@@ -1520,7 +1433,7 @@ func TestAuthEndpointsRequireJSONContentType(t *testing.T) {
 
 func TestValidateAgentAddrStrictLiteralIP(t *testing.T) {
 	env := newTestEnv(t)
-	sess := env.login(t)
+	sess := env.fastLogin(t)
 
 	validAddrs := []struct {
 		in   string
@@ -1539,14 +1452,10 @@ func TestValidateAgentAddrStrictLiteralIP(t *testing.T) {
 			"role":       "exit",
 			"agent_addr": tc.in,
 		}, sess)
-		if rec.Code != http.StatusCreated {
-			t.Fatalf("expected valid agent_addr %q accepted, got %d body=%s", tc.in, rec.Code, rec.Body.String())
-		}
+		require.Equal(t, http.StatusCreated, rec.Code, "expected valid agent_addr %q accepted: %s", tc.in, rec.Body.String())
 		var dto NodeDTO
-		_ = json.Unmarshal(rec.Body.Bytes(), &dto)
-		if dto.AgentAddr != tc.want {
-			t.Fatalf("canonical agent_addr for %q = %q, want %q", tc.in, dto.AgentAddr, tc.want)
-		}
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &dto))
+		assert.Equal(t, tc.want, dto.AgentAddr)
 	}
 
 	invalidAddrs := []string{
@@ -1579,48 +1488,28 @@ func TestValidateAgentAddrStrictLiteralIP(t *testing.T) {
 			"role":       "relay",
 			"agent_addr": bad,
 		}, sess)
-		if rec.Code != http.StatusBadRequest {
-			t.Fatalf("expected 400 for invalid agent_addr %q, got %d body=%s", bad, rec.Code, rec.Body.String())
-		}
+		require.Equal(t, http.StatusBadRequest, rec.Code, "expected 400 for invalid agent_addr %q: %s", bad, rec.Body.String())
 	}
-}
-
-type capturingIPSvc struct {
-	mockIPSvc
-	lastReq PlanRotationRequest
-}
-
-func (c *capturingIPSvc) PlanRotation(ctx context.Context, actor string, req PlanRotationRequest) (*store.IPRotation, error) {
-	c.lastReq = req
-	return c.mockIPSvc.PlanRotation(ctx, actor, req)
 }
 
 func TestIPRotationPlanExtendedFieldsAndNoDuplicateAudit(t *testing.T) {
 	env := newTestEnv(t)
-	sess := env.login(t)
+	sess := env.fastLogin(t)
 	ctx := context.Background()
 
 	node := &store.Node{Name: "exit-rot", Role: "exit", AgentAddr: "10.250.0.10:9223", PublicIPv4: "198.51.100.10", Enabled: true}
-	if err := env.st.CreateNode(ctx, node); err != nil {
-		t.Fatalf("CreateNode: %v", err)
-	}
+	require.NoError(t, env.st.CreateNode(ctx, node))
 
 	// Seed cloudflare, hetzner, and manual providers.
 	cfProv := &store.Provider{Name: "cf-dns", Kind: ipmgmt.ProviderKindCloudflare}
-	if err := env.st.CreateProvider(ctx, cfProv); err != nil {
-		t.Fatalf("CreateProvider cf: %v", err)
-	}
+	require.NoError(t, env.st.CreateProvider(ctx, cfProv))
 	hzProv := &store.Provider{Name: "hz-ip", Kind: ipmgmt.ProviderKindHetzner}
-	if err := env.st.CreateProvider(ctx, hzProv); err != nil {
-		t.Fatalf("CreateProvider hz: %v", err)
-	}
+	require.NoError(t, env.st.CreateProvider(ctx, hzProv))
 	manProv := &store.Provider{Name: "man-ip", Kind: ipmgmt.ProviderKindManual}
-	if err := env.st.CreateProvider(ctx, manProv); err != nil {
-		t.Fatalf("CreateProvider manual: %v", err)
-	}
+	require.NoError(t, env.st.CreateProvider(ctx, manProv))
 
-	capIP := &capturingIPSvc{mockIPSvc: mockIPSvc{st: env.st}}
-	env.srv.ip = capIP
+	var captured PlanRotationRequest
+	env.srv.ip = setupStoreBackedMockIP(t, env.st, &captured)
 
 	// Invalid plans fail closed.
 	badCases := []struct {
@@ -1643,9 +1532,7 @@ func TestIPRotationPlanExtendedFieldsAndNoDuplicateAudit(t *testing.T) {
 	}
 	for _, tc := range badCases {
 		r := env.doReq(http.MethodPost, "/api/v1/ip/rotations/plan", tc.payload, sess)
-		if r.Code != tc.wantStatus {
-			t.Fatalf("%s: status=%d, want %d (body=%s)", tc.name, r.Code, tc.wantStatus, r.Body.String())
-		}
+		require.Equal(t, tc.wantStatus, r.Code, "%s: body=%s", tc.name, r.Body.String())
 	}
 
 	// Valid plan with hetzner provider + cloudflare DNS provider + allocate_ipv4 & allocate_ipv6.
@@ -1657,37 +1544,30 @@ func TestIPRotationPlanExtendedFieldsAndNoDuplicateAudit(t *testing.T) {
 		"allocate_ipv6":   true,
 		"domain":          "exit.example.com",
 	}, sess)
-	if rec.Code != http.StatusCreated {
-		t.Fatalf("valid extended rotation plan failed: %d %s", rec.Code, rec.Body.String())
-	}
-	if capIP.lastReq.DNSProviderID == nil || *capIP.lastReq.DNSProviderID != cfProv.ID ||
-		!capIP.lastReq.AllocateIPv4 || !capIP.lastReq.AllocateIPv6 || capIP.lastReq.Domain != "exit.example.com" {
-		t.Fatalf("unexpected forwarded PlanRotationRequest: %+v", capIP.lastReq)
-	}
+	require.Equal(t, http.StatusCreated, rec.Code, "valid extended rotation plan failed: %s", rec.Body.String())
+	require.NotNil(t, captured.DNSProviderID)
+	assert.Equal(t, cfProv.ID, *captured.DNSProviderID)
+	assert.True(t, captured.AllocateIPv4)
+	assert.True(t, captured.AllocateIPv6)
+	assert.Equal(t, "exit.example.com", captured.Domain)
 
 	// Run gate -> cutover -> verify -> rollback and verify handlers_ops.go did NOT double-record ip.rotation.* audit rows.
 	var rot IPRotationDTO
-	_ = json.Unmarshal(rec.Body.Bytes(), &rot)
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &rot))
 	rotIDStr := strconv.FormatInt(rot.ID, 10)
 	for _, act := range []string{"gate", "cutover", "verify", "rollback"} {
 		r := env.doReq(http.MethodPost, "/api/v1/ip/rotations/"+rotIDStr+"/"+act, nil, sess)
-		if r.Code != http.StatusOK {
-			t.Fatalf("rotation %s failed: %d %s", act, r.Code, r.Body.String())
-		}
+		require.Equal(t, http.StatusOK, r.Code, "rotation %s failed: %s", act, r.Body.String())
 	}
 	logs, err := env.st.ListAuditLogs(ctx, store.AuditLogFilter{Limit: 100})
-	if err != nil {
-		t.Fatalf("ListAuditLogs: %v", err)
-	}
+	require.NoError(t, err)
 	for _, l := range logs {
-		if strings.HasPrefix(l.Action, "ip.rotation.") {
-			t.Fatalf("handlers_ops.go must delegate rotation audit to IPService, found duplicate entry %+v", l)
-		}
+		assert.False(t, strings.HasPrefix(l.Action, "ip.rotation."), "handlers_ops.go must delegate rotation audit to IPService, found duplicate entry %+v", l)
 	}
 }
 
 type mockLiveSyncNodeController struct {
-	mockNodeController
+	*MockNodeController
 	liveSyncCalls int
 	liveSyncErr   error
 }
@@ -1698,11 +1578,11 @@ func (m *mockLiveSyncNodeController) SyncUsersLive(_ context.Context) error {
 }
 
 func TestUserMutationsTriggerLiveUserSync(t *testing.T) {
-	nc := &mockLiveSyncNodeController{}
+	nc := &mockLiveSyncNodeController{MockNodeController: NewMockNodeController(t)}
 	env := newTestEnv(t, func(cfg *Config) {
 		cfg.Nodes = nc
 	})
-	sess := env.login(t)
+	sess := env.fastLogin(t)
 
 	// 1. Creating an active user triggers SyncUsersLive.
 	r := env.doReq(http.MethodPost, "/api/v1/users", map[string]any{
@@ -1711,11 +1591,10 @@ func TestUserMutationsTriggerLiveUserSync(t *testing.T) {
 		"assigned_slot": 0,
 		"allow_direct":  true,
 	}, sess)
-	if r.Code != http.StatusCreated || nc.liveSyncCalls != 1 {
-		t.Fatalf("create active user: status=%d calls=%d body=%s", r.Code, nc.liveSyncCalls, r.Body.String())
-	}
+	require.Equal(t, http.StatusCreated, r.Code)
+	assert.Equal(t, 1, nc.liveSyncCalls)
 	var alice UserDTO
-	_ = json.Unmarshal(r.Body.Bytes(), &alice)
+	require.NoError(t, json.Unmarshal(r.Body.Bytes(), &alice))
 	aliceID := strconv.FormatInt(alice.ID, 10)
 
 	// 2. Creating a disabled user does NOT trigger SyncUsersLive.
@@ -1723,64 +1602,52 @@ func TestUserMutationsTriggerLiveUserSync(t *testing.T) {
 		"username": "inactive-bob",
 		"status":   "disabled",
 	}, sess)
-	if r.Code != http.StatusCreated || nc.liveSyncCalls != 1 {
-		t.Fatalf("create disabled user should not sync: status=%d calls=%d", r.Code, nc.liveSyncCalls)
-	}
+	require.Equal(t, http.StatusCreated, r.Code)
+	assert.Equal(t, 1, nc.liveSyncCalls)
 	var bob UserDTO
-	_ = json.Unmarshal(r.Body.Bytes(), &bob)
+	require.NoError(t, json.Unmarshal(r.Body.Bytes(), &bob))
 	bobID := strconv.FormatInt(bob.ID, 10)
 
 	// 3. Patching note-only on active user does NOT trigger SyncUsersLive.
 	r = env.doReq(http.MethodPatch, "/api/v1/users/"+aliceID, map[string]any{"note": "updated note"}, sess)
-	if r.Code != http.StatusOK || nc.liveSyncCalls != 1 {
-		t.Fatalf("note-only patch should not sync: status=%d calls=%d", r.Code, nc.liveSyncCalls)
-	}
+	require.Equal(t, http.StatusOK, r.Code)
+	assert.Equal(t, 1, nc.liveSyncCalls)
 
 	// 4. Patching assigned_slot on active user triggers SyncUsersLive.
 	r = env.doReq(http.MethodPatch, "/api/v1/users/"+aliceID, map[string]any{"assigned_slot": 1}, sess)
-	if r.Code != http.StatusOK || nc.liveSyncCalls != 2 {
-		t.Fatalf("slot change on active user should sync: status=%d calls=%d", r.Code, nc.liveSyncCalls)
-	}
+	require.Equal(t, http.StatusOK, r.Code)
+	assert.Equal(t, 2, nc.liveSyncCalls)
 
 	// 5. Patching allow_direct on active user triggers SyncUsersLive.
 	r = env.doReq(http.MethodPatch, "/api/v1/users/"+aliceID, map[string]any{"allow_direct": false}, sess)
-	if r.Code != http.StatusOK || nc.liveSyncCalls != 3 {
-		t.Fatalf("allow_direct change on active user should sync: status=%d calls=%d", r.Code, nc.liveSyncCalls)
-	}
+	require.Equal(t, http.StatusOK, r.Code)
+	assert.Equal(t, 3, nc.liveSyncCalls)
 
 	// 6. Disabling active user triggers SyncUsersLive; deleting disabled bob does NOT.
 	r = env.doReq(http.MethodPatch, "/api/v1/users/"+aliceID, map[string]any{"status": "disabled"}, sess)
-	if r.Code != http.StatusOK || nc.liveSyncCalls != 4 {
-		t.Fatalf("disabling active user should sync: status=%d calls=%d", r.Code, nc.liveSyncCalls)
-	}
+	require.Equal(t, http.StatusOK, r.Code)
+	assert.Equal(t, 4, nc.liveSyncCalls)
 	r = env.doReq(http.MethodDelete, "/api/v1/users/"+bobID, nil, sess)
-	if r.Code != http.StatusOK || nc.liveSyncCalls != 4 {
-		t.Fatalf("deleting disabled user should not sync: status=%d calls=%d", r.Code, nc.liveSyncCalls)
-	}
+	require.Equal(t, http.StatusOK, r.Code)
+	assert.Equal(t, 4, nc.liveSyncCalls)
 
 	// 7. Re-activating alice with SyncUsersLive failing preserves DB write and surfaces warning header without leaking raw error.
 	nc.liveSyncErr = errors.New("dial tcp 10.250.0.1:9223: internal-secret-canary")
 	r = env.doReq(http.MethodPatch, "/api/v1/users/"+aliceID, map[string]any{"status": "active"}, sess)
-	if r.Code != http.StatusOK || nc.liveSyncCalls != 5 {
-		t.Fatalf("re-activating user when sync fails must preserve DB write: status=%d calls=%d", r.Code, nc.liveSyncCalls)
-	}
-	if r.Header().Get("X-Waygate-Sync-Warning") != "live user sync failed" {
-		t.Fatalf("expected X-Waygate-Sync-Warning header, got %q", r.Header().Get("X-Waygate-Sync-Warning"))
-	}
-	if strings.Contains(r.Body.String(), "internal-secret-canary") || strings.Contains(r.Header().Get("X-Waygate-Sync-Warning"), "internal-secret-canary") {
-		t.Fatal("raw sync error must not leak to HTTP response")
-	}
+	require.Equal(t, http.StatusOK, r.Code)
+	assert.Equal(t, 5, nc.liveSyncCalls)
+	assert.Equal(t, "live user sync failed", r.Header().Get("X-Waygate-Sync-Warning"))
+	assert.NotContains(t, r.Body.String(), "internal-secret-canary")
+	assert.NotContains(t, r.Header().Get("X-Waygate-Sync-Warning"), "internal-secret-canary")
 	storedAlice, err := env.st.GetUserByID(context.Background(), alice.ID)
-	if err != nil || storedAlice.Status != "active" {
-		t.Fatalf("expected DB write preserved as active, got %+v err=%v", storedAlice, err)
-	}
+	require.NoError(t, err)
+	assert.Equal(t, "active", storedAlice.Status)
 
 	// 8. Deleting active user triggers SyncUsersLive.
 	nc.liveSyncErr = nil
 	r = env.doReq(http.MethodDelete, "/api/v1/users/"+aliceID, nil, sess)
-	if r.Code != http.StatusOK || nc.liveSyncCalls != 6 {
-		t.Fatalf("deleting active user should sync: status=%d calls=%d", r.Code, nc.liveSyncCalls)
-	}
+	require.Equal(t, http.StatusOK, r.Code)
+	assert.Equal(t, 6, nc.liveSyncCalls)
 }
 
 type mockLatestMetricStore struct {
@@ -1813,13 +1680,11 @@ func (m *mockListerOnlyMetricStore) ListMetricSamples(_ context.Context, _ int64
 
 func TestMetricsSummaryUsesGetLatestMetricSampleFastPath(t *testing.T) {
 	env := newTestEnv(t)
-	sess := env.login(t)
+	sess := env.fastLogin(t)
 	ctx := context.Background()
 
 	node := &store.Node{Name: "exit-fast", Role: "exit", AgentAddr: "10.250.0.11:9223", PublicIPv4: "198.51.100.11", Enabled: true}
-	if err := env.st.CreateNode(ctx, node); err != nil {
-		t.Fatalf("CreateNode: %v", err)
-	}
+	require.NoError(t, env.st.CreateNode(ctx, node))
 
 	fastMock := &mockLatestMetricStore{
 		sample: &store.MetricSample{
@@ -1835,64 +1700,56 @@ func TestMetricsSummaryUsesGetLatestMetricSampleFastPath(t *testing.T) {
 	env.srv.latestMetricOverride = fastMock
 
 	rec := env.doReq(http.MethodGet, "/api/v1/metrics/summary", nil, sess)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("metrics/summary failed: %d %s", rec.Code, rec.Body.String())
-	}
-	if fastMock.getCalls != 1 || fastMock.listCalls != 0 {
-		t.Fatalf("expected O(1) GetLatestMetricSample called once and ListMetricSamples never called, got get=%d list=%d", fastMock.getCalls, fastMock.listCalls)
-	}
+	require.Equal(t, http.StatusOK, rec.Code, "metrics/summary failed: %s", rec.Body.String())
+	assert.Equal(t, 1, fastMock.getCalls)
+	assert.Equal(t, 0, fastMock.listCalls)
 	var summary MetricsSummaryResponse
-	if err := json.Unmarshal(rec.Body.Bytes(), &summary); err != nil || len(summary.Nodes) != 1 || summary.Nodes[0].CPUPct != 47.5 || summary.Nodes[0].ActiveUsers != 7 {
-		t.Fatalf("unexpected summary from fast path: %s", rec.Body.String())
-	}
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &summary))
+	require.Len(t, summary.Nodes, 1)
+	assert.InDelta(t, 47.5, summary.Nodes[0].CPUPct, 1e-9)
+	assert.Equal(t, 7, summary.Nodes[0].ActiveUsers)
 
 	// When GetLatestMetricSample returns ErrNotFound, it must NOT fall back to ListMetricSamples.
 	fastMock.sample = nil
 	fastMock.err = store.ErrNotFound
 	rec2 := env.doReq(http.MethodGet, "/api/v1/metrics/summary", nil, sess)
-	if rec2.Code != http.StatusOK || fastMock.listCalls != 0 {
-		t.Fatalf("ErrNotFound must not fall back to ListMetricSamples: status=%d listCalls=%d", rec2.Code, fastMock.listCalls)
-	}
+	require.Equal(t, http.StatusOK, rec2.Code)
+	assert.Equal(t, 0, fastMock.listCalls)
 
 	// Fallback path works when store implements only ListMetricSamples.
 	fallbackMock := &mockListerOnlyMetricStore{
 		listResult: []store.MetricSample{{NodeID: node.ID, CPUPct: 22.0, XrayUp: true}},
 	}
 	got, ok := fetchLatestMetricSample(ctx, fallbackMock, node.ID, env.currentTime())
-	if !ok || got.CPUPct != 22.0 || fallbackMock.listCalls != 1 {
-		t.Fatalf("fallback lister failed: ok=%v sample=%+v listCalls=%d", ok, got, fallbackMock.listCalls)
-	}
-}
-
-type brokenLabelUpstreamSvc struct {
-	mockUpstreamSvc
-}
-
-func (b *brokenLabelUpstreamSvc) SetSlotModeWithOptions(ctx context.Context, _ string, slot int, mode string, opts upstream.SetModeOptions) (*store.EgressSlot, error) {
-	// Attempt to persist a slot missing TransitUUID so UpsertEgressSlot fails with store.ErrInvalidInput.
-	label := ""
-	if opts.Label != nil {
-		label = strings.TrimSpace(*opts.Label)
-	}
-	es := &store.EgressSlot{Slot: slot, Mode: mode, TransitUUID: "", Label: label}
-	if err := b.st.UpsertEgressSlot(ctx, es); err != nil {
-		return nil, err
-	}
-	return es, nil
+	assert.True(t, ok)
+	assert.InDelta(t, 22.0, got.CPUPct, 1e-9)
+	assert.Equal(t, 1, fallbackMock.listCalls)
 }
 
 func TestSlotApplyLabelUpsertErrorIsSurfaced(t *testing.T) {
 	env := newTestEnv(t)
-	sess := env.login(t)
-	env.srv.upstreams = &brokenLabelUpstreamSvc{mockUpstreamSvc: mockUpstreamSvc{st: env.st}}
+	sess := env.fastLogin(t)
+
+	mockUp := NewMockUpstreamService(t)
+	mockUp.EXPECT().SetSlotModeWithOptions(mock.Anything, "admin", 2, "direct", mock.Anything).
+		RunAndReturn(func(ctx context.Context, _ string, slot int, mode string, opts upstream.SetModeOptions) (*store.EgressSlot, error) {
+			label := ""
+			if opts.Label != nil {
+				label = strings.TrimSpace(*opts.Label)
+			}
+			es := &store.EgressSlot{Slot: slot, Mode: mode, TransitUUID: "", Label: label}
+			if err := env.st.UpsertEgressSlot(ctx, es); err != nil {
+				return nil, err
+			}
+			return es, nil
+		}).Once()
+	env.srv.upstreams = mockUp
 
 	rec := env.doReq(http.MethodPost, "/api/v1/slots/2/apply", map[string]any{
 		"mode":  "direct",
 		"label": "Broken Label",
 	}, sess)
-	if rec.Code != http.StatusBadRequest {
-		t.Fatalf("expected 400 when UpsertEgressSlot fails for label persistence, got %d body=%s", rec.Code, rec.Body.String())
-	}
+	require.Equal(t, http.StatusBadRequest, rec.Code, "expected 400 when UpsertEgressSlot fails for label persistence: %s", rec.Body.String())
 }
 
 func TestWriteUpstreamErrorNoRawLeak(t *testing.T) {
@@ -1969,11 +1826,14 @@ func TestAuthBusyMapsTo503WithRetryAfter(t *testing.T) {
 	if err != nil {
 		t.Fatalf("auth.NewManager: %v", err)
 	}
-	tok, _ := crypto.RandomToken(18)
-	adminPwd := "Busy!" + tok
-	if _, err := authMgr.CreateAdmin(context.Background(), "admin", adminPwd); err != nil {
-		t.Fatalf("CreateAdmin: %v", err)
-	}
+	adminPwd, adminHash := getCachedTestAdminCreds(t)
+	require.NoError(t, st.CreateAdmin(context.Background(), &store.Admin{
+		Username:           "admin",
+		PasswordHash:       adminHash,
+		RecoveryHashesJSON: "[]",
+		CreatedAt:          now,
+		UpdatedAt:          now,
+	}))
 
 	srv, err := New(Config{
 		Store:  st,
@@ -2073,79 +1933,37 @@ func TestAuthBusyMapsTo503WithRetryAfter(t *testing.T) {
 	}
 }
 
-type failingQRSubPreviewer struct {
-	DefaultSubPreviewer
-}
-
-func (failingQRSubPreviewer) RenderQRSVG(string) (string, error) {
-	return "", errors.New("simulated qr render error")
-}
-
 func TestTOTPSetupIncludesQRSVGAndNilSafe(t *testing.T) {
 	// 1. Default subPreviewer renders inline <svg QR code in TOTPSetupResponse.
 	env := newTestEnv(t)
 	sess := env.login(t)
 	rec := env.doReq(http.MethodPost, "/api/v1/auth/totp/setup", nil, sess)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("totp/setup failed: %d %s", rec.Code, rec.Body.String())
-	}
+	require.Equal(t, http.StatusOK, rec.Code, "totp/setup failed: %s", rec.Body.String())
 	var resp TOTPSetupResponse
-	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
-		t.Fatalf("decode totp/setup: %v", err)
-	}
-	if resp.Secret == "" || !strings.HasPrefix(resp.OTPAuthURI, "otpauth://totp/") {
-		t.Fatalf("unexpected setup payload: %+v", resp)
-	}
-	if !strings.HasPrefix(resp.QRSVG, "<svg") || !strings.Contains(resp.QRSVG, "</svg>") {
-		t.Fatalf("expected inline SVG QR code in TOTPSetupResponse, got %q", resp.QRSVG)
-	}
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &resp))
+	assert.NotEmpty(t, resp.Secret)
+	assert.True(t, strings.HasPrefix(resp.OTPAuthURI, "otpauth://totp/"))
+	assert.True(t, strings.HasPrefix(resp.QRSVG, "<svg"))
+	assert.Contains(t, resp.QRSVG, "</svg>")
 
 	// 2. Nil subPreviewer is strictly non-fatal and omits qr_svg.
 	env.srv.subPreviewer = nil
 	recNil := env.doReq(http.MethodPost, "/api/v1/auth/totp/setup", nil, sess)
-	if recNil.Code != http.StatusOK {
-		t.Fatalf("totp/setup with nil subPreviewer failed: %d %s", recNil.Code, recNil.Body.String())
-	}
-	if strings.Contains(recNil.Body.String(), `"qr_svg"`) {
-		t.Fatalf("expected qr_svg omitted when subPreviewer is nil, got %s", recNil.Body.String())
-	}
+	require.Equal(t, http.StatusOK, recNil.Code, "totp/setup with nil subPreviewer failed: %s", recNil.Body.String())
+	assert.NotContains(t, recNil.Body.String(), `"qr_svg"`)
 
 	// 3. Failing QR renderer is also non-fatal and omits qr_svg.
-	env.srv.subPreviewer = failingQRSubPreviewer{}
+	mockSub := NewMockSubPreviewer(t)
+	mockSub.EXPECT().RenderQRSVG(mock.Anything).Return("", errors.New("simulated qr render error")).Once()
+	env.srv.subPreviewer = mockSub
 	recErr := env.doReq(http.MethodPost, "/api/v1/auth/totp/setup", nil, sess)
-	if recErr.Code != http.StatusOK || strings.Contains(recErr.Body.String(), `"qr_svg"`) {
-		t.Fatalf("expected non-fatal totp/setup when QR renderer errors, got %d %s", recErr.Code, recErr.Body.String())
-	}
-}
-
-type capturingUpstreamSvc struct {
-	mockUpstreamSvc
-	lastApplyOpts   upstream.ApplyOptions
-	lastSetModeOpts upstream.SetModeOptions
-	setModeOptCalls int
-	failErr         error
-}
-
-func (c *capturingUpstreamSvc) ApplyUpstream(ctx context.Context, actor string, slot int, upstreamID int64, opts upstream.ApplyOptions) (*store.EgressSlot, error) {
-	c.lastApplyOpts = opts
-	if c.failErr != nil {
-		return nil, c.failErr
-	}
-	return c.mockUpstreamSvc.ApplyUpstream(ctx, actor, slot, upstreamID, opts)
-}
-
-func (c *capturingUpstreamSvc) SetSlotModeWithOptions(ctx context.Context, actor string, slot int, mode string, opts upstream.SetModeOptions) (*store.EgressSlot, error) {
-	c.setModeOptCalls++
-	c.lastSetModeOpts = opts
-	if c.failErr != nil {
-		return nil, c.failErr
-	}
-	return c.mockUpstreamSvc.SetSlotModeWithOptions(ctx, actor, slot, mode, opts)
+	require.Equal(t, http.StatusOK, recErr.Code, "expected non-fatal totp/setup when QR renderer errors: %s", recErr.Body.String())
+	assert.NotContains(t, recErr.Body.String(), `"qr_svg"`)
 }
 
 func TestSlotApplyAtomicLabelAndCyrillicRuneValidation(t *testing.T) {
 	env := newTestEnv(t)
-	sess := env.login(t)
+	sess := env.fastLogin(t)
 	ctx := context.Background()
 
 	// Seed slot 1 and an upstream candidate.
@@ -2155,21 +1973,67 @@ func TestSlotApplyAtomicLabelAndCyrillicRuneValidation(t *testing.T) {
 		Protocol:  upstream.ProtocolSOCKS,
 		ConfigEnc: "v1:placeholder",
 	}
-	if err := env.st.CreateUpstream(ctx, u); err != nil {
-		t.Fatalf("CreateUpstream: %v", err)
-	}
-	tuuid, _ := generateUUIDv4()
-	if err := env.st.UpsertEgressSlot(ctx, &store.EgressSlot{
+	require.NoError(t, env.st.CreateUpstream(ctx, u))
+	tuuid, err := generateUUIDv4()
+	require.NoError(t, err)
+	require.NoError(t, env.st.UpsertEgressSlot(ctx, &store.EgressSlot{
 		Slot:        1,
 		Mode:        upstream.SlotModeBlackhole,
 		TransitUUID: tuuid,
 		Label:       "Initial",
-	}); err != nil {
-		t.Fatalf("UpsertEgressSlot: %v", err)
-	}
+	}))
 
-	capSvc := &capturingUpstreamSvc{mockUpstreamSvc: mockUpstreamSvc{st: env.st}}
-	env.srv.upstreams = capSvc
+	var (
+		lastApplyOpts   upstream.ApplyOptions
+		lastSetModeOpts upstream.SetModeOptions
+		setModeOptCalls int
+		failErr         error
+	)
+	mockUp := NewMockUpstreamService(t)
+	mockUp.EXPECT().ApplyUpstream(mock.Anything, "admin", 1, u.ID, mock.Anything).
+		RunAndReturn(func(callCtx context.Context, actor string, slot int, upstreamID int64, opts upstream.ApplyOptions) (*store.EgressSlot, error) {
+			lastApplyOpts = opts
+			if failErr != nil {
+				return nil, failErr
+			}
+			es, getErr := env.st.GetEgressSlot(callCtx, slot)
+			if getErr != nil {
+				return nil, getErr
+			}
+			es.Mode = upstream.SlotModeUpstream
+			es.ActiveUpstreamID = &upstreamID
+			if opts.Label != nil {
+				es.Label = strings.TrimSpace(*opts.Label)
+			}
+			if upErr := env.st.UpsertEgressSlot(callCtx, es); upErr != nil {
+				return nil, upErr
+			}
+			_ = env.st.AppendUpstreamHistory(callCtx, &store.UpstreamHistory{Slot: slot, UpstreamID: &upstreamID, Mode: es.Mode, AppliedBy: actor})
+			return es, nil
+		}).Once()
+	mockUp.EXPECT().SetSlotModeWithOptions(mock.Anything, "admin", 1, mock.Anything, mock.Anything).
+		RunAndReturn(func(callCtx context.Context, actor string, slot int, mode string, opts upstream.SetModeOptions) (*store.EgressSlot, error) {
+			setModeOptCalls++
+			lastSetModeOpts = opts
+			if failErr != nil {
+				return nil, failErr
+			}
+			es, getErr := env.st.GetEgressSlot(callCtx, slot)
+			if getErr != nil {
+				return nil, getErr
+			}
+			es.Mode = mode
+			es.ActiveUpstreamID = nil
+			if opts.Label != nil {
+				es.Label = strings.TrimSpace(*opts.Label)
+			}
+			if upErr := env.st.UpsertEgressSlot(callCtx, es); upErr != nil {
+				return nil, upErr
+			}
+			_ = env.st.AppendUpstreamHistory(callCtx, &store.UpstreamHistory{Slot: slot, Mode: mode, AppliedBy: actor})
+			return es, nil
+		}).Times(2)
+	env.srv.upstreams = mockUp
 
 	// 1. 64 Cyrillic runes (128 UTF-8 bytes) MUST succeed on upstream apply and pass Label inside ApplyOptions!
 	cyrillic64 := strings.Repeat("Б", 64)
@@ -2178,17 +2042,12 @@ func TestSlotApplyAtomicLabelAndCyrillicRuneValidation(t *testing.T) {
 		"upstream_id": u.ID,
 		"label":       cyrillic64,
 	}, sess)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("expected 64-rune Cyrillic label to succeed, got %d body=%s", rec.Code, rec.Body.String())
-	}
-	if capSvc.lastApplyOpts.Label == nil || *capSvc.lastApplyOpts.Label != cyrillic64 {
-		t.Fatalf("expected Label forwarded inside ApplyOptions, got %+v", capSvc.lastApplyOpts.Label)
-	}
+	require.Equal(t, http.StatusOK, rec.Code, "expected 64-rune Cyrillic label to succeed: %s", rec.Body.String())
+	require.NotNil(t, lastApplyOpts.Label)
+	assert.Equal(t, cyrillic64, *lastApplyOpts.Label)
 	var slotDTO SlotDTO
-	_ = json.Unmarshal(rec.Body.Bytes(), &slotDTO)
-	if slotDTO.Label != cyrillic64 {
-		t.Fatalf("expected persisted Cyrillic label, got %q", slotDTO.Label)
-	}
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &slotDTO))
+	assert.Equal(t, cyrillic64, slotDTO.Label)
 
 	// 2. 64 Cyrillic runes on mode="direct" MUST invoke SetSlotModeWithOptions with Label!
 	cyrillicMode := strings.Repeat("Я", 48)
@@ -2196,35 +2055,26 @@ func TestSlotApplyAtomicLabelAndCyrillicRuneValidation(t *testing.T) {
 		"mode":  "direct",
 		"label": cyrillicMode,
 	}, sess)
-	if recMode.Code != http.StatusOK {
-		t.Fatalf("expected mode=direct with 48 Cyrillic runes to succeed, got %d body=%s", recMode.Code, recMode.Body.String())
-	}
-	if capSvc.setModeOptCalls != 1 || capSvc.lastSetModeOpts.Label == nil || *capSvc.lastSetModeOpts.Label != cyrillicMode {
-		t.Fatalf("expected SetSlotModeWithOptions called with label, calls=%d opts=%+v", capSvc.setModeOptCalls, capSvc.lastSetModeOpts)
-	}
+	require.Equal(t, http.StatusOK, recMode.Code, "expected mode=direct with 48 Cyrillic runes to succeed: %s", recMode.Body.String())
+	assert.Equal(t, 1, setModeOptCalls)
+	require.NotNil(t, lastSetModeOpts.Label)
+	assert.Equal(t, cyrillicMode, *lastSetModeOpts.Label)
 
 	// 3. 65 Cyrillic runes and control characters MUST be rejected 400.
 	cyrillic65 := strings.Repeat("Б", 65)
-	if r := env.doReq(http.MethodPost, "/api/v1/slots/1/apply", map[string]any{"mode": "direct", "label": cyrillic65}, sess); r.Code != http.StatusBadRequest {
-		t.Fatalf("expected 400 for 65-rune label, got %d", r.Code)
-	}
-	if r := env.doReq(http.MethodPost, "/api/v1/slots/1/apply", map[string]any{"mode": "direct", "label": "bad\x00label"}, sess); r.Code != http.StatusBadRequest {
-		t.Fatalf("expected 400 for control-char label, got %d", r.Code)
-	}
+	require.Equal(t, http.StatusBadRequest, env.doReq(http.MethodPost, "/api/v1/slots/1/apply", map[string]any{"mode": "direct", "label": cyrillic65}, sess).Code)
+	require.Equal(t, http.StatusBadRequest, env.doReq(http.MethodPost, "/api/v1/slots/1/apply", map[string]any{"mode": "direct", "label": "bad\x00label"}, sess).Code)
 
 	// 4. Reconcile failure must NOT mutate slot label in SQLite (no unlocked post-hoc upsert!).
-	capSvc.failErr = upstream.ErrReconcileFailed
+	failErr = upstream.ErrReconcileFailed
 	rFail := env.doReq(http.MethodPost, "/api/v1/slots/1/apply", map[string]any{
 		"mode":  "blackhole",
 		"label": "ShouldNotPersist",
 	}, sess)
-	if rFail.Code != http.StatusBadGateway {
-		t.Fatalf("expected 502 on reconcile failure, got %d body=%s", rFail.Code, rFail.Body.String())
-	}
-	stored, _ := env.st.GetEgressSlot(ctx, 1)
-	if stored.Label != cyrillicMode {
-		t.Fatalf("failed apply must not overwrite stored slot label, got %q want %q", stored.Label, cyrillicMode)
-	}
+	require.Equal(t, http.StatusBadGateway, rFail.Code, "expected 502 on reconcile failure: %s", rFail.Body.String())
+	stored, err := env.st.GetEgressSlot(ctx, 1)
+	require.NoError(t, err)
+	assert.Equal(t, cyrillicMode, stored.Label)
 }
 
 func TestServerResolveIPsSSRFValidation(t *testing.T) {
@@ -2244,7 +2094,7 @@ func TestServerResolveIPsSSRFValidation(t *testing.T) {
 			return ips, nil
 		}
 	})
-	sess := env.login(t)
+	sess := env.fastLogin(t)
 
 	// Seed an exit node with cluster IP 198.51.100.10.
 	recExit := env.doReq(http.MethodPost, "/api/v1/nodes", map[string]any{
@@ -2253,9 +2103,7 @@ func TestServerResolveIPsSSRFValidation(t *testing.T) {
 		"agent_addr":  "10.250.0.1:9223",
 		"public_ipv4": "198.51.100.10",
 	}, sess)
-	if recExit.Code != http.StatusCreated {
-		t.Fatalf("create exit node failed: %d %s", recExit.Code, recExit.Body.String())
-	}
+	require.Equal(t, http.StatusCreated, recExit.Code, "create exit node failed: %s", recExit.Body.String())
 
 	// External REALITY destinations resolving to loopback, IMDS, private, cluster IP, or NXDOMAIN -> 400!
 	for _, badHost := range []string{"loopback.example.com", "imds.example.com", "private.example.com", "cluster.example.com", "missing.example.com"} {
@@ -2268,9 +2116,7 @@ func TestServerResolveIPsSSRFValidation(t *testing.T) {
 			"reality_sni":  badHost,
 			"reality_dest": badHost + ":443",
 		}, sess)
-		if r.Code != http.StatusBadRequest {
-			t.Fatalf("external reality_dest %s: expected 400, got %d body=%s", badHost, r.Code, r.Body.String())
-		}
+		require.Equal(t, http.StatusBadRequest, r.Code, "external reality_dest %s: %s", badHost, r.Body.String())
 	}
 
 	// External REALITY destination resolving to clean RFC 5737 public IP -> 201!
@@ -2283,33 +2129,27 @@ func TestServerResolveIPsSSRFValidation(t *testing.T) {
 		"reality_sni":  "public.example.com",
 		"reality_dest": "public.example.com:443",
 	}, sess)
-	if rGoodNode.Code != http.StatusCreated {
-		t.Fatalf("expected 201 for public external reality_dest, got %d body=%s", rGoodNode.Code, rGoodNode.Body.String())
-	}
+	require.Equal(t, http.StatusCreated, rGoodNode.Code, "expected 201 for public external reality_dest: %s", rGoodNode.Body.String())
 
 	// Upstream creation (fallback path when s.upstreams == nil) must invoke ResolveIPs fail-closed.
 	for _, badHost := range []string{"loopback.example.com", "imds.example.com", "private.example.com", "cluster.example.com", "missing.example.com"} {
 		r := env.doReq(http.MethodPost, "/api/v1/slots/1/upstreams", map[string]any{
 			"raw_config": "socks5://" + badHost + ":1080",
 		}, sess)
-		if r.Code != http.StatusBadRequest {
-			t.Fatalf("upstream %s: expected 400, got %d body=%s", badHost, r.Code, r.Body.String())
-		}
+		require.Equal(t, http.StatusBadRequest, r.Code, "upstream %s: %s", badHost, r.Body.String())
 	}
 	rGoodUp := env.doReq(http.MethodPost, "/api/v1/slots/1/upstreams", map[string]any{
 		"raw_config": "socks5://public.example.com:1080",
 	}, sess)
-	if rGoodUp.Code != http.StatusCreated {
-		t.Fatalf("expected 201 for public upstream hostname, got %d body=%s", rGoodUp.Code, rGoodUp.Body.String())
-	}
+	require.Equal(t, http.StatusCreated, rGoodUp.Code, "expected 201 for public upstream hostname: %s", rGoodUp.Body.String())
 }
 
 func TestPatchUserReevaluatesQuotaExpiryAndTriggersLiveSync(t *testing.T) {
-	nc := &mockLiveSyncNodeController{}
+	nc := &mockLiveSyncNodeController{MockNodeController: NewMockNodeController(t)}
 	env := newTestEnv(t, func(cfg *Config) {
 		cfg.Nodes = nc
 	})
-	sess := env.login(t)
+	sess := env.fastLogin(t)
 	ctx := context.Background()
 
 	// Create an active user (triggers sync #1).
@@ -2318,93 +2158,71 @@ func TestPatchUserReevaluatesQuotaExpiryAndTriggersLiveSync(t *testing.T) {
 		"status":              "active",
 		"traffic_limit_bytes": 1000,
 	}, sess)
-	if r.Code != http.StatusCreated || nc.liveSyncCalls != 1 {
-		t.Fatalf("create user: status=%d calls=%d", r.Code, nc.liveSyncCalls)
-	}
+	require.Equal(t, http.StatusCreated, r.Code)
+	assert.Equal(t, 1, nc.liveSyncCalls)
 	var user UserDTO
-	_ = json.Unmarshal(r.Body.Bytes(), &user)
+	require.NoError(t, json.Unmarshal(r.Body.Bytes(), &user))
 	uid := strconv.FormatInt(user.ID, 10)
 
 	// 1. Setting expire_at in the past immediately marks user expired and triggers live sync (#2).
 	past := env.currentTime().Add(-time.Hour).Format(time.RFC3339)
 	r = env.doReq(http.MethodPatch, "/api/v1/users/"+uid, map[string]any{"expire_at": past}, sess)
-	if r.Code != http.StatusOK || nc.liveSyncCalls != 2 {
-		t.Fatalf("past expire_at: status=%d calls=%d body=%s", r.Code, nc.liveSyncCalls, r.Body.String())
-	}
-	_ = json.Unmarshal(r.Body.Bytes(), &user)
-	if user.Status != "expired" {
-		t.Fatalf("expected status=expired, got %q", user.Status)
-	}
+	require.Equal(t, http.StatusOK, r.Code)
+	assert.Equal(t, 2, nc.liveSyncCalls)
+	require.NoError(t, json.Unmarshal(r.Body.Bytes(), &user))
+	assert.Equal(t, "expired", user.Status)
 
 	// 2. Clearing expire_at (null) restores expired user to active and triggers live sync (#3).
 	r = env.doReq(http.MethodPatch, "/api/v1/users/"+uid, map[string]any{"expire_at": nil}, sess)
-	if r.Code != http.StatusOK || nc.liveSyncCalls != 3 {
-		t.Fatalf("clear expire_at: status=%d calls=%d body=%s", r.Code, nc.liveSyncCalls, r.Body.String())
-	}
-	_ = json.Unmarshal(r.Body.Bytes(), &user)
-	if user.Status != "active" {
-		t.Fatalf("expected status=active after clearing expire_at, got %q", user.Status)
-	}
+	require.Equal(t, http.StatusOK, r.Code)
+	assert.Equal(t, 3, nc.liveSyncCalls)
+	require.NoError(t, json.Unmarshal(r.Body.Bytes(), &user))
+	assert.Equal(t, "active", user.Status)
 
 	// 3. Lowering traffic_limit_bytes <= traffic_used_bytes immediately marks user limited and triggers live sync (#4).
-	if err := env.st.AddUserTraffic(ctx, user.ID, 600); err != nil {
-		t.Fatalf("AddUserTraffic: %v", err)
-	}
+	require.NoError(t, env.st.AddUserTraffic(ctx, user.ID, 600))
 	r = env.doReq(http.MethodPatch, "/api/v1/users/"+uid, map[string]any{"traffic_limit_bytes": 500}, sess)
-	if r.Code != http.StatusOK || nc.liveSyncCalls != 4 {
-		t.Fatalf("lower limit: status=%d calls=%d body=%s", r.Code, nc.liveSyncCalls, r.Body.String())
-	}
-	_ = json.Unmarshal(r.Body.Bytes(), &user)
-	if user.Status != "limited" {
-		t.Fatalf("expected status=limited, got %q", user.Status)
-	}
+	require.Equal(t, http.StatusOK, r.Code)
+	assert.Equal(t, 4, nc.liveSyncCalls)
+	require.NoError(t, json.Unmarshal(r.Body.Bytes(), &user))
+	assert.Equal(t, "limited", user.Status)
 
 	// 4. Resetting traffic restores limited user to active and triggers live sync (#5).
 	r = env.doReq(http.MethodPatch, "/api/v1/users/"+uid, map[string]any{"reset_traffic": true}, sess)
-	if r.Code != http.StatusOK || nc.liveSyncCalls != 5 {
-		t.Fatalf("reset_traffic: status=%d calls=%d body=%s", r.Code, nc.liveSyncCalls, r.Body.String())
-	}
-	_ = json.Unmarshal(r.Body.Bytes(), &user)
-	if user.Status != "active" || user.TrafficUsedBytes != 0 {
-		t.Fatalf("expected active with 0 used after reset_traffic, got %+v", user)
-	}
+	require.Equal(t, http.StatusOK, r.Code)
+	assert.Equal(t, 5, nc.liveSyncCalls)
+	require.NoError(t, json.Unmarshal(r.Body.Bytes(), &user))
+	assert.Equal(t, "active", user.Status)
+	assert.Equal(t, int64(0), user.TrafficUsedBytes)
 
 	// 5. Lower limit again -> limited (#6), then raise limit above used -> active (#7).
-	_ = env.st.AddUserTraffic(ctx, user.ID, 600)
+	require.NoError(t, env.st.AddUserTraffic(ctx, user.ID, 600))
 	r = env.doReq(http.MethodPatch, "/api/v1/users/"+uid, map[string]any{"traffic_limit_bytes": 600}, sess)
-	if r.Code != http.StatusOK || nc.liveSyncCalls != 6 {
-		t.Fatalf("hit limit: status=%d calls=%d", r.Code, nc.liveSyncCalls)
-	}
+	require.Equal(t, http.StatusOK, r.Code)
+	assert.Equal(t, 6, nc.liveSyncCalls)
 	r = env.doReq(http.MethodPatch, "/api/v1/users/"+uid, map[string]any{"traffic_limit_bytes": 2000}, sess)
-	if r.Code != http.StatusOK || nc.liveSyncCalls != 7 {
-		t.Fatalf("raise limit: status=%d calls=%d", r.Code, nc.liveSyncCalls)
-	}
-	_ = json.Unmarshal(r.Body.Bytes(), &user)
-	if user.Status != "active" {
-		t.Fatalf("expected active after raising limit, got %q", user.Status)
-	}
+	require.Equal(t, http.StatusOK, r.Code)
+	assert.Equal(t, 7, nc.liveSyncCalls)
+	require.NoError(t, json.Unmarshal(r.Body.Bytes(), &user))
+	assert.Equal(t, "active", user.Status)
 
 	// 6. Manually disabled user must NEVER be auto-activated by expire_at/reset_traffic/limit patches!
 	r = env.doReq(http.MethodPatch, "/api/v1/users/"+uid, map[string]any{"status": "disabled"}, sess)
-	if r.Code != http.StatusOK || nc.liveSyncCalls != 8 {
-		t.Fatalf("disable user: status=%d calls=%d", r.Code, nc.liveSyncCalls)
-	}
+	require.Equal(t, http.StatusOK, r.Code)
+	assert.Equal(t, 8, nc.liveSyncCalls)
 	r = env.doReq(http.MethodPatch, "/api/v1/users/"+uid, map[string]any{
 		"expire_at":           nil,
 		"reset_traffic":       true,
 		"traffic_limit_bytes": 0,
 	}, sess)
-	if r.Code != http.StatusOK || nc.liveSyncCalls != 8 {
-		t.Fatalf("disabled user patch must stay disabled without live sync: status=%d calls=%d", r.Code, nc.liveSyncCalls)
-	}
-	_ = json.Unmarshal(r.Body.Bytes(), &user)
-	if user.Status != "disabled" {
-		t.Fatalf("expected disabled status preserved, got %q", user.Status)
-	}
+	require.Equal(t, http.StatusOK, r.Code)
+	assert.Equal(t, 8, nc.liveSyncCalls)
+	require.NoError(t, json.Unmarshal(r.Body.Bytes(), &user))
+	assert.Equal(t, "disabled", user.Status)
 }
 
 type mockEvictingNodeController struct {
-	mockNodeController
+	*MockNodeController
 	evicted []string
 }
 
@@ -2413,11 +2231,11 @@ func (m *mockEvictingNodeController) EvictNodeClient(addr string) {
 }
 
 func TestNodeUpdateAndDeleteEvictCachedClient(t *testing.T) {
-	nc := &mockEvictingNodeController{}
+	nc := &mockEvictingNodeController{MockNodeController: NewMockNodeController(t)}
 	env := newTestEnv(t, func(cfg *Config) {
 		cfg.Nodes = nc
 	})
-	sess := env.login(t)
+	sess := env.fastLogin(t)
 
 	rec := env.doReq(http.MethodPost, "/api/v1/nodes", map[string]any{
 		"name":        "relay-evict",
@@ -2425,59 +2243,37 @@ func TestNodeUpdateAndDeleteEvictCachedClient(t *testing.T) {
 		"agent_addr":  "10.250.0.10:9223",
 		"public_ipv4": "192.0.2.10",
 	}, sess)
-	if rec.Code != http.StatusCreated {
-		t.Fatalf("create node: %d %s", rec.Code, rec.Body.String())
-	}
+	require.Equal(t, http.StatusCreated, rec.Code, "create node: %s", rec.Body.String())
 	var node NodeDTO
-	_ = json.Unmarshal(rec.Body.Bytes(), &node)
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &node))
 	idStr := strconv.FormatInt(node.ID, 10)
 
 	// Patching non-address field while enabled does not evict.
-	if r := env.doReq(http.MethodPatch, "/api/v1/nodes/"+idStr, map[string]any{"host_label_base": "NewLabel"}, sess); r.Code != http.StatusOK {
-		t.Fatalf("patch label: %d", r.Code)
-	}
-	if len(nc.evicted) != 0 {
-		t.Fatalf("expected no eviction on label-only patch, got %v", nc.evicted)
-	}
+	require.Equal(t, http.StatusOK, env.doReq(http.MethodPatch, "/api/v1/nodes/"+idStr, map[string]any{"host_label_base": "NewLabel"}, sess).Code)
+	assert.Empty(t, nc.evicted)
 
 	// Changing agent_addr evicts the previous address.
-	if r := env.doReq(http.MethodPatch, "/api/v1/nodes/"+idStr, map[string]any{"agent_addr": "10.250.0.11:9223"}, sess); r.Code != http.StatusOK {
-		t.Fatalf("patch agent_addr: %d %s", r.Code, r.Body.String())
-	}
-	if len(nc.evicted) != 1 || nc.evicted[0] != "10.250.0.10:9223" {
-		t.Fatalf("expected old agent_addr evicted, got %v", nc.evicted)
-	}
+	require.Equal(t, http.StatusOK, env.doReq(http.MethodPatch, "/api/v1/nodes/"+idStr, map[string]any{"agent_addr": "10.250.0.11:9223"}, sess).Code)
+	assert.Equal(t, []string{"10.250.0.10:9223"}, nc.evicted)
 
 	// Disabling node evicts current address.
-	if r := env.doReq(http.MethodPatch, "/api/v1/nodes/"+idStr, map[string]any{"enabled": false}, sess); r.Code != http.StatusOK {
-		t.Fatalf("patch enabled=false: %d", r.Code)
-	}
-	if len(nc.evicted) != 2 || nc.evicted[1] != "10.250.0.11:9223" {
-		t.Fatalf("expected disabled node address evicted, got %v", nc.evicted)
-	}
+	require.Equal(t, http.StatusOK, env.doReq(http.MethodPatch, "/api/v1/nodes/"+idStr, map[string]any{"enabled": false}, sess).Code)
+	assert.Equal(t, []string{"10.250.0.10:9223", "10.250.0.11:9223"}, nc.evicted)
 
 	// Deleting node evicts its address.
-	if r := env.doReq(http.MethodDelete, "/api/v1/nodes/"+idStr, nil, sess); r.Code != http.StatusOK {
-		t.Fatalf("delete node: %d", r.Code)
-	}
-	if len(nc.evicted) != 3 || nc.evicted[2] != "10.250.0.11:9223" {
-		t.Fatalf("expected deleted node address evicted, got %v", nc.evicted)
-	}
+	require.Equal(t, http.StatusOK, env.doReq(http.MethodDelete, "/api/v1/nodes/"+idStr, nil, sess).Code)
+	assert.Equal(t, []string{"10.250.0.10:9223", "10.250.0.11:9223", "10.250.0.11:9223"}, nc.evicted)
 }
 
 func TestRouteIPChecksMultiNodeSortedAndFiltered(t *testing.T) {
 	env := newTestEnv(t)
-	sess := env.login(t)
+	sess := env.fastLogin(t)
 	ctx := context.Background()
 
 	n1 := &store.Node{Name: "exit-a", Role: "exit", AgentAddr: "10.250.0.1:9223", PublicIPv4: "198.51.100.1", Enabled: true}
 	n2 := &store.Node{Name: "relay-b", Role: "relay", AgentAddr: "10.250.0.2:9223", PublicIPv4: "192.0.2.2", Enabled: true}
-	if err := env.st.CreateNode(ctx, n1); err != nil {
-		t.Fatalf("CreateNode n1: %v", err)
-	}
-	if err := env.st.CreateNode(ctx, n2); err != nil {
-		t.Fatalf("CreateNode n2: %v", err)
-	}
+	require.NoError(t, env.st.CreateNode(ctx, n1))
+	require.NoError(t, env.st.CreateNode(ctx, n2))
 
 	t0 := env.currentTime()
 	seed := []*store.IPCheck{
@@ -2487,37 +2283,27 @@ func TestRouteIPChecksMultiNodeSortedAndFiltered(t *testing.T) {
 		{NodeID: n2.ID, IP: "192.0.2.2", Family: "ipv4", Port: 443, OK: true, RTTMs: 15, CheckedAt: t0.Add(-1 * time.Minute)},
 	}
 	for _, c := range seed {
-		if err := env.st.InsertIPCheck(ctx, c); err != nil {
-			t.Fatalf("InsertIPCheck: %v", err)
-		}
+		require.NoError(t, env.st.InsertIPCheck(ctx, c))
 	}
 
 	// Global query without node_id uses ListAllIPChecks and returns top 3 across all nodes newest-first.
 	allRec := env.doReq(http.MethodGet, "/api/v1/ip/checks?limit=3", nil, sess)
-	if allRec.Code != http.StatusOK {
-		t.Fatalf("GET /ip/checks failed: %d %s", allRec.Code, allRec.Body.String())
-	}
+	require.Equal(t, http.StatusOK, allRec.Code)
 	var allResp ListEnvelope[IPCheckDTO]
-	if err := json.Unmarshal(allRec.Body.Bytes(), &allResp); err != nil {
-		t.Fatalf("decode all ip checks: %v", err)
-	}
-	if len(allResp.Items) != 3 {
-		t.Fatalf("expected 3 ip checks, got %d", len(allResp.Items))
-	}
-	if allResp.Items[0].NodeName != "relay-b" || allResp.Items[1].NodeName != "exit-a" || allResp.Items[2].NodeName != "relay-b" {
-		t.Fatalf("unexpected ordering/enrichment: %+v", allResp.Items)
-	}
+	require.NoError(t, json.Unmarshal(allRec.Body.Bytes(), &allResp))
+	require.Len(t, allResp.Items, 3)
+	assert.Equal(t, "relay-b", allResp.Items[0].NodeName)
+	assert.Equal(t, "exit-a", allResp.Items[1].NodeName)
+	assert.Equal(t, "relay-b", allResp.Items[2].NodeName)
 
 	// Filtered query with node_id returns only that node's checks.
 	filtRec := env.doReq(http.MethodGet, "/api/v1/ip/checks?node_id="+strconv.FormatInt(n1.ID, 10)+"&limit=10", nil, sess)
-	if filtRec.Code != http.StatusOK {
-		t.Fatalf("GET /ip/checks?node_id failed: %d %s", filtRec.Code, filtRec.Body.String())
-	}
+	require.Equal(t, http.StatusOK, filtRec.Code)
 	var filtResp ListEnvelope[IPCheckDTO]
-	_ = json.Unmarshal(filtRec.Body.Bytes(), &filtResp)
-	if len(filtResp.Items) != 2 || filtResp.Items[0].NodeID != n1.ID || filtResp.Items[1].NodeID != n1.ID {
-		t.Fatalf("unexpected filtered checks: %+v", filtResp.Items)
-	}
+	require.NoError(t, json.Unmarshal(filtRec.Body.Bytes(), &filtResp))
+	require.Len(t, filtResp.Items, 2)
+	assert.Equal(t, n1.ID, filtResp.Items[0].NodeID)
+	assert.Equal(t, n1.ID, filtResp.Items[1].NodeID)
 }
 
 func TestNodePatchDisableAndDeleteResetMonitorTargets(t *testing.T) {
@@ -2531,7 +2317,7 @@ func TestNodePatchDisableAndDeleteResetMonitorTargets(t *testing.T) {
 			resets = append(resets, resetCall{nodeID: nodeID, ip: ip})
 		}
 	})
-	sess := env.login(t)
+	sess := env.fastLogin(t)
 
 	rec := env.doReq(http.MethodPost, "/api/v1/nodes", map[string]any{
 		"name":        "exit-mon",
@@ -2540,58 +2326,39 @@ func TestNodePatchDisableAndDeleteResetMonitorTargets(t *testing.T) {
 		"public_ipv4": "198.51.100.10",
 		"public_ipv6": "2001:db8::10",
 	}, sess)
-	if rec.Code != http.StatusCreated {
-		t.Fatalf("create node: %d %s", rec.Code, rec.Body.String())
-	}
+	require.Equal(t, http.StatusCreated, rec.Code)
 	var node NodeDTO
-	_ = json.Unmarshal(rec.Body.Bytes(), &node)
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &node))
 	idStr := strconv.FormatInt(node.ID, 10)
 
 	// 1. Non-IP patch while enabled must NOT reset monitor targets.
-	if r := env.doReq(http.MethodPatch, "/api/v1/nodes/"+idStr, map[string]any{"host_label_base": "Renamed"}, sess); r.Code != http.StatusOK {
-		t.Fatalf("patch label: %d %s", r.Code, r.Body.String())
-	}
-	if len(resets) != 0 {
-		t.Fatalf("expected no monitor reset on label-only patch, got %+v", resets)
-	}
+	require.Equal(t, http.StatusOK, env.doReq(http.MethodPatch, "/api/v1/nodes/"+idStr, map[string]any{"host_label_base": "Renamed"}, sess).Code)
+	assert.Empty(t, resets)
 
 	// 2. Changing public_ipv4 resets the retired IPv4 only.
-	if r := env.doReq(http.MethodPatch, "/api/v1/nodes/"+idStr, map[string]any{"public_ipv4": "198.51.100.20"}, sess); r.Code != http.StatusOK {
-		t.Fatalf("patch public_ipv4: %d %s", r.Code, r.Body.String())
-	}
-	if len(resets) != 1 || resets[0] != (resetCall{nodeID: node.ID, ip: "198.51.100.10"}) {
-		t.Fatalf("expected retired IPv4 reset, got %+v", resets)
-	}
+	require.Equal(t, http.StatusOK, env.doReq(http.MethodPatch, "/api/v1/nodes/"+idStr, map[string]any{"public_ipv4": "198.51.100.20"}, sess).Code)
+	assert.Equal(t, []resetCall{{nodeID: node.ID, ip: "198.51.100.10"}}, resets)
 
 	// 3. Changing public_ipv6 resets the retired IPv6 only.
-	if r := env.doReq(http.MethodPatch, "/api/v1/nodes/"+idStr, map[string]any{"public_ipv6": "2001:db8::20"}, sess); r.Code != http.StatusOK {
-		t.Fatalf("patch public_ipv6: %d %s", r.Code, r.Body.String())
-	}
-	if len(resets) != 2 || resets[1] != (resetCall{nodeID: node.ID, ip: "2001:db8::10"}) {
-		t.Fatalf("expected retired IPv6 reset, got %+v", resets)
-	}
+	require.Equal(t, http.StatusOK, env.doReq(http.MethodPatch, "/api/v1/nodes/"+idStr, map[string]any{"public_ipv6": "2001:db8::20"}, sess).Code)
+	assert.Equal(t, []resetCall{
+		{nodeID: node.ID, ip: "198.51.100.10"},
+		{nodeID: node.ID, ip: "2001:db8::10"},
+	}, resets)
 
 	// 4. Disabling node resets both active public IPs.
 	resets = nil
-	if r := env.doReq(http.MethodPatch, "/api/v1/nodes/"+idStr, map[string]any{"enabled": false}, sess); r.Code != http.StatusOK {
-		t.Fatalf("patch enabled=false: %d %s", r.Code, r.Body.String())
-	}
+	require.Equal(t, http.StatusOK, env.doReq(http.MethodPatch, "/api/v1/nodes/"+idStr, map[string]any{"enabled": false}, sess).Code)
 	wantDisable := []resetCall{
 		{nodeID: node.ID, ip: "198.51.100.20"},
 		{nodeID: node.ID, ip: "2001:db8::20"},
 	}
-	if len(resets) != len(wantDisable) || resets[0] != wantDisable[0] || resets[1] != wantDisable[1] {
-		t.Fatalf("expected both active IPs reset on disable, got %+v", resets)
-	}
+	assert.Equal(t, wantDisable, resets)
 
 	// 5. Deleting node resets both public IPs.
 	resets = nil
-	if r := env.doReq(http.MethodDelete, "/api/v1/nodes/"+idStr, nil, sess); r.Code != http.StatusOK {
-		t.Fatalf("delete node: %d %s", r.Code, r.Body.String())
-	}
-	if len(resets) != len(wantDisable) || resets[0] != wantDisable[0] || resets[1] != wantDisable[1] {
-		t.Fatalf("expected both IPs reset on delete, got %+v", resets)
-	}
+	require.Equal(t, http.StatusOK, env.doReq(http.MethodDelete, "/api/v1/nodes/"+idStr, nil, sess).Code)
+	assert.Equal(t, wantDisable, resets)
 }
 
 func (e *testEnv) doReqWithHeaders(method, path string, body any, sess *clientSession, extraHeaders map[string]string) *httptest.ResponseRecorder {
@@ -3140,7 +2907,7 @@ func TestAuthChangePasswordWithoutAndWithTOTP(t *testing.T) {
 
 func TestNodesRealityKeygenTransportAndTargetExit(t *testing.T) {
 	env := newTestEnv(t)
-	sess := env.login(t)
+	sess := env.fastLogin(t)
 
 	// 1. REALITY keygen endpoint checks.
 	if rec := env.doReq(http.MethodPost, "/api/v1/nodes/reality-keygen", map[string]any{}, nil); rec.Code != http.StatusUnauthorized {
@@ -3343,7 +3110,7 @@ func TestNodesRealityKeygenTransportAndTargetExit(t *testing.T) {
 
 func TestAlertRuleCertExpiryDaysMetric(t *testing.T) {
 	env := newTestEnv(t)
-	sess := env.login(t)
+	sess := env.fastLogin(t)
 
 	createRec := env.doReq(http.MethodPost, "/api/v1/alerts/rules", map[string]any{
 		"name":         "agent-cert-expiring",
@@ -3354,130 +3121,83 @@ func TestAlertRuleCertExpiryDaysMetric(t *testing.T) {
 		"severity":     "warning",
 		"enabled":      true,
 	}, sess)
-	if createRec.Code != http.StatusCreated {
-		t.Fatalf("POST /alerts/rules cert_expiry_days failed: %d %s", createRec.Code, createRec.Body.String())
-	}
+	require.Equal(t, http.StatusCreated, createRec.Code, "POST /alerts/rules cert_expiry_days failed: %s", createRec.Body.String())
 	var rule AlertRuleDTO
-	if err := json.Unmarshal(createRec.Body.Bytes(), &rule); err != nil {
-		t.Fatalf("decode alert rule: %v", err)
-	}
-	if rule.Metric != "cert_expiry_days" || rule.Threshold != 14 {
-		t.Fatalf("unexpected alert rule: %+v", rule)
-	}
+	require.NoError(t, json.Unmarshal(createRec.Body.Bytes(), &rule))
+	assert.Equal(t, "cert_expiry_days", rule.Metric)
+	assert.InDelta(t, 14.0, rule.Threshold, 1e-9)
 
 	patchRec := env.doReq(http.MethodPatch, "/api/v1/alerts/rules/"+strconv.FormatInt(rule.ID, 10), map[string]any{
 		"metric":    "cert_expiry_days",
 		"threshold": 7,
 		"severity":  "critical",
 	}, sess)
-	if patchRec.Code != http.StatusOK {
-		t.Fatalf("PATCH /alerts/rules cert_expiry_days failed: %d %s", patchRec.Code, patchRec.Body.String())
-	}
+	require.Equal(t, http.StatusOK, patchRec.Code, "PATCH /alerts/rules cert_expiry_days failed: %s", patchRec.Body.String())
 	var updated AlertRuleDTO
-	_ = json.Unmarshal(patchRec.Body.Bytes(), &updated)
-	if updated.Metric != "cert_expiry_days" || updated.Threshold != 7 || updated.Severity != "critical" {
-		t.Fatalf("unexpected updated alert rule: %+v", updated)
-	}
-}
-
-type fakeNotifyTester struct {
-	sent  int
-	err   error
-	calls int
-}
-
-func (f *fakeNotifyTester) SendTestNotification(_ context.Context) (int, error) {
-	f.calls++
-	return f.sent, f.err
+	require.NoError(t, json.Unmarshal(patchRec.Body.Bytes(), &updated))
+	assert.Equal(t, "cert_expiry_days", updated.Metric)
+	assert.InDelta(t, 7.0, updated.Threshold, 1e-9)
+	assert.Equal(t, "critical", updated.Severity)
 }
 
 func TestNotifyTestEndpoint(t *testing.T) {
 	// 1. Nil notifier -> 503 service_unavailable.
 	envNil := newTestEnv(t)
-	sessNil := envNil.login(t)
+	sessNil := envNil.fastLogin(t)
 
-	if rec := envNil.doReq(http.MethodPost, "/api/v1/notify/test", map[string]any{}, nil); rec.Code != http.StatusUnauthorized {
-		t.Fatalf("expected 401 unauthenticated, got %d", rec.Code)
-	}
-	if rec := envNil.doReq(http.MethodPost, "/api/v1/notify/test", map[string]any{}, &clientSession{cookies: sessNil.cookies}); rec.Code != http.StatusForbidden {
-		t.Fatalf("expected 403 missing CSRF, got %d", rec.Code)
-	}
-	if rec := envNil.doReq(http.MethodGet, "/api/v1/notify/test", nil, sessNil); rec.Code != http.StatusMethodNotAllowed {
-		t.Fatalf("expected 405 on GET, got %d", rec.Code)
-	}
-	if rec := envNil.doReq(http.MethodPost, "/api/v1/notify/test", map[string]any{"extra": 1}, sessNil); rec.Code != http.StatusBadRequest {
-		t.Fatalf("expected 400 on unknown field, got %d", rec.Code)
-	}
+	require.Equal(t, http.StatusUnauthorized, envNil.doReq(http.MethodPost, "/api/v1/notify/test", map[string]any{}, nil).Code)
+	require.Equal(t, http.StatusForbidden, envNil.doReq(http.MethodPost, "/api/v1/notify/test", map[string]any{}, &clientSession{cookies: sessNil.cookies}).Code)
+	require.Equal(t, http.StatusMethodNotAllowed, envNil.doReq(http.MethodGet, "/api/v1/notify/test", nil, sessNil).Code)
+	require.Equal(t, http.StatusBadRequest, envNil.doReq(http.MethodPost, "/api/v1/notify/test", map[string]any{"extra": 1}, sessNil).Code)
 	rec503 := envNil.doReq(http.MethodPost, "/api/v1/notify/test", nil, sessNil)
-	if rec503.Code != http.StatusServiceUnavailable {
-		t.Fatalf("expected 503 when notify is nil, got %d %s", rec503.Code, rec503.Body.String())
-	}
+	require.Equal(t, http.StatusServiceUnavailable, rec503.Code, "expected 503 when notify is nil: %s", rec503.Body.String())
 	var errEnv ErrorEnvelope
-	_ = json.Unmarshal(rec503.Body.Bytes(), &errEnv)
-	if errEnv.Code != "service_unavailable" {
-		t.Fatalf("expected service_unavailable code, got %+v", errEnv)
-	}
+	require.NoError(t, json.Unmarshal(rec503.Body.Bytes(), &errEnv))
+	assert.Equal(t, "service_unavailable", errEnv.Code)
 
 	// 2. Success and failure (without leaking sensitive tokens) + rate limit.
 	secretToken, err := crypto.RandomToken(16)
-	if err != nil {
-		t.Fatalf("random token: %v", err)
-	}
-	fake := &fakeNotifyTester{sent: 2}
+	require.NoError(t, err)
+	mockNotify := NewMockNotifyTester(t)
 	env := newTestEnv(t, func(cfg *Config) {
-		cfg.Notify = fake
+		cfg.Notify = mockNotify
 		cfg.RateLimiter = auth.NewRateLimiter(auth.RateLimiterConfig{
-			Limit:      3, // 1 login + 2 notify/test calls
+			Limit:      2, // 2 notify/test calls; 3rd hits 429
 			Window:     time.Minute,
 			MaxEntries: 64,
 			Now:        cfg.Now,
 		})
 	})
-	sess := env.login(t)
+	sess := env.fastLogin(t)
 
+	mockNotify.EXPECT().SendTestNotification(mock.Anything).Return(2, nil).Once()
 	recOK := env.doReq(http.MethodPost, "/api/v1/notify/test", map[string]any{}, sess)
-	if recOK.Code != http.StatusOK {
-		t.Fatalf("expected 200 on notify test, got %d %s", recOK.Code, recOK.Body.String())
-	}
+	require.Equal(t, http.StatusOK, recOK.Code, "expected 200 on notify test: %s", recOK.Body.String())
 	var okResp NotifyTestResponse
-	if err := json.Unmarshal(recOK.Body.Bytes(), &okResp); err != nil {
-		t.Fatalf("decode notify test response: %v", err)
-	}
-	if !okResp.OK || okResp.SentTo != 2 || fake.calls != 1 {
-		t.Fatalf("unexpected notify test response: %+v calls=%d", okResp, fake.calls)
-	}
+	require.NoError(t, json.Unmarshal(recOK.Body.Bytes(), &okResp))
+	assert.True(t, okResp.OK)
+	assert.Equal(t, 2, okResp.SentTo)
 
 	// Delivery failure returns 502 bad_gateway and never leaks raw error/token.
-	fake.sent = 0
-	fake.err = errors.New("telegram upstream error containing secret=" + secretToken)
+	mockNotify.EXPECT().SendTestNotification(mock.Anything).Return(0, errors.New("telegram upstream error containing secret="+secretToken)).Once()
 	rec502 := env.doReq(http.MethodPost, "/api/v1/notify/test", nil, sess)
-	if rec502.Code != http.StatusBadGateway {
-		t.Fatalf("expected 502 on notify delivery error, got %d %s", rec502.Code, rec502.Body.String())
-	}
-	if strings.Contains(rec502.Body.String(), secretToken) {
-		t.Fatalf("502 response leaked secret token!")
-	}
+	require.Equal(t, http.StatusBadGateway, rec502.Code, "expected 502 on notify delivery error: %s", rec502.Body.String())
+	assert.NotContains(t, rec502.Body.String(), secretToken)
 	errEnv = ErrorEnvelope{}
-	_ = json.Unmarshal(rec502.Body.Bytes(), &errEnv)
-	if errEnv.Code != "bad_gateway" {
-		t.Fatalf("expected bad_gateway code, got %+v", errEnv)
-	}
+	require.NoError(t, json.Unmarshal(rec502.Body.Bytes(), &errEnv))
+	assert.Equal(t, "bad_gateway", errEnv.Code)
 
 	// 3rd call hits rate limit -> 429.
 	rec429 := env.doReq(http.MethodPost, "/api/v1/notify/test", nil, sess)
-	if rec429.Code != http.StatusTooManyRequests || rec429.Header().Get("Retry-After") == "" {
-		t.Fatalf("expected 429 with Retry-After, got status=%d retry=%q", rec429.Code, rec429.Header().Get("Retry-After"))
-	}
+	require.Equal(t, http.StatusTooManyRequests, rec429.Code)
+	assert.NotEmpty(t, rec429.Header().Get("Retry-After"))
 
 	// Verify audit entries exist and never leak secretToken.
 	auditRec := env.doReq(http.MethodGet, "/api/v1/audit?limit=50", nil, sess)
 	auditBody := auditRec.Body.String()
-	if strings.Contains(auditBody, secretToken) {
-		t.Fatalf("audit log leaked secret token from notify error!")
-	}
-	if !strings.Contains(auditBody, `"notify.test"`) || !strings.Contains(auditBody, `"notify.test.failed"`) {
-		t.Fatalf("expected notify.test and notify.test.failed audit entries, got %s", auditBody)
-	}
+	assert.NotContains(t, auditBody, secretToken)
+	assert.Contains(t, auditBody, `"notify.test"`)
+	assert.Contains(t, auditBody, `"notify.test.failed"`)
 }
 
 func TestSystemBackupEndpoint(t *testing.T) {
@@ -3485,9 +3205,7 @@ func TestSystemBackupEndpoint(t *testing.T) {
 	dbDir := filepath.Join(t.TempDir(), "db")
 	dbPath := filepath.Join(dbDir, "waygate.db")
 	st, err := store.Open(dbPath)
-	if err != nil {
-		t.Fatalf("store.Open: %v", err)
-	}
+	require.NoError(t, err)
 	t.Cleanup(func() { _ = st.Close() })
 
 	backupBaseDir := filepath.Join(t.TempDir(), "backups")
@@ -3495,169 +3213,118 @@ func TestSystemBackupEndpoint(t *testing.T) {
 	nowFn := func() time.Time { return now }
 
 	key := make([]byte, crypto.KeySize)
-	if _, err := rand.Read(key); err != nil {
-		t.Fatalf("rand key: %v", err)
-	}
+	_, err = rand.Read(key)
+	require.NoError(t, err)
 	box, err := crypto.NewBox(key)
-	if err != nil {
-		t.Fatalf("NewBox: %v", err)
-	}
+	require.NoError(t, err)
 
 	srv, err := New(Config{
 		Store:     st,
 		Cipher:    box,
 		BackupDir: backupBaseDir,
 		RateLimiter: auth.NewRateLimiter(auth.RateLimiterConfig{
-			Limit:      3, // 1 login + 2 backup calls
+			Limit:      2, // 2 backup calls; 3rd hits 429
 			Window:     time.Minute,
 			MaxEntries: 64,
 			Now:        nowFn,
 		}),
 		Now: nowFn,
 	})
-	if err != nil {
-		t.Fatalf("server.New: %v", err)
+	require.NoError(t, err)
+	adminPwd, adminHash := getCachedTestAdminCreds(t)
+	admin := &store.Admin{
+		Username:           "admin",
+		PasswordHash:       adminHash,
+		RecoveryHashesJSON: "[]",
+		CreatedAt:          now,
+		UpdatedAt:          now,
 	}
-	tok, _ := crypto.RandomToken(18)
-	adminPwd := "Bkp!" + tok
-	if _, err := srv.Auth().CreateAdmin(context.Background(), "admin", adminPwd); err != nil {
-		t.Fatalf("CreateAdmin: %v", err)
-	}
-	env := &testEnv{srv: srv, st: st, box: box, now: now, adminPwd: adminPwd}
-	sess := env.login(t)
+	require.NoError(t, st.CreateAdmin(context.Background(), admin))
+	env := &testEnv{srv: srv, st: st, box: box, now: now, adminID: admin.ID, adminPwd: adminPwd}
+	sess := env.fastLogin(t)
 
 	// Security & protocol checks.
-	if rec := env.doReq(http.MethodPost, "/api/v1/system/backup", nil, nil); rec.Code != http.StatusUnauthorized {
-		t.Fatalf("expected 401 unauthenticated backup, got %d", rec.Code)
-	}
-	if rec := env.doReq(http.MethodPost, "/api/v1/system/backup", nil, &clientSession{cookies: sess.cookies}); rec.Code != http.StatusForbidden {
-		t.Fatalf("expected 403 backup without CSRF, got %d", rec.Code)
-	}
-	if rec := env.doReq(http.MethodGet, "/api/v1/system/backup", nil, sess); rec.Code != http.StatusMethodNotAllowed {
-		t.Fatalf("expected 405 on GET backup, got %d", rec.Code)
-	}
+	require.Equal(t, http.StatusUnauthorized, env.doReq(http.MethodPost, "/api/v1/system/backup", nil, nil).Code)
+	require.Equal(t, http.StatusForbidden, env.doReq(http.MethodPost, "/api/v1/system/backup", nil, &clientSession{cookies: sess.cookies}).Code)
+	require.Equal(t, http.StatusMethodNotAllowed, env.doReq(http.MethodGet, "/api/v1/system/backup", nil, sess).Code)
 
 	// Successful download with empty body and NO Content-Type (matching web/src/api/client.ts).
 	rec := env.doReqWithHeaders(http.MethodPost, "/api/v1/system/backup", nil, sess, map[string]string{
 		"Accept": "application/octet-stream, application/json",
 	})
-	if rec.Code != http.StatusOK {
-		t.Fatalf("POST /system/backup failed: %d %s", rec.Code, rec.Body.String())
-	}
-	if ct := rec.Header().Get("Content-Type"); ct != "application/octet-stream" {
-		t.Fatalf("expected Content-Type application/octet-stream, got %q", ct)
-	}
-	if cd := rec.Header().Get("Content-Disposition"); cd != `attachment; filename="waygate-backup.db"` {
-		t.Fatalf("unexpected Content-Disposition: %q", cd)
-	}
-	if cc := rec.Header().Get("Cache-Control"); cc != "no-store" {
-		t.Fatalf("expected Cache-Control: no-store, got %q", cc)
-	}
-	if xcto := rec.Header().Get("X-Content-Type-Options"); xcto != "nosniff" {
-		t.Fatalf("expected X-Content-Type-Options: nosniff, got %q", xcto)
-	}
+	require.Equal(t, http.StatusOK, rec.Code, "POST /system/backup failed: %s", rec.Body.String())
+	assert.Equal(t, "application/octet-stream", rec.Header().Get("Content-Type"))
+	assert.Equal(t, `attachment; filename="waygate-backup.db"`, rec.Header().Get("Content-Disposition"))
+	assert.Equal(t, "no-store", rec.Header().Get("Cache-Control"))
+	assert.Equal(t, "nosniff", rec.Header().Get("X-Content-Type-Options"))
 	bodyBytes := rec.Body.Bytes()
-	if cl := rec.Header().Get("Content-Length"); cl != strconv.Itoa(len(bodyBytes)) {
-		t.Fatalf("Content-Length %q != actual body length %d", cl, len(bodyBytes))
-	}
+	assert.Equal(t, strconv.Itoa(len(bodyBytes)), rec.Header().Get("Content-Length"))
 	const sqliteMagic = "SQLite format 3\x00"
-	if len(bodyBytes) < len(sqliteMagic) || string(bodyBytes[:len(sqliteMagic)]) != sqliteMagic {
-		t.Fatalf("backup payload does not start with SQLite magic header (len=%d)", len(bodyBytes))
-	}
+	require.True(t, bytes.HasPrefix(bodyBytes, []byte(sqliteMagic)), "backup payload does not start with SQLite magic header (len=%d)", len(bodyBytes))
 
 	// Verify downloaded snapshot opens cleanly as a valid SQLite Waygate DB with data intact.
 	verifyDir := filepath.Join(t.TempDir(), "verify")
-	if err := os.MkdirAll(verifyDir, 0o700); err != nil {
-		t.Fatalf("mkdir verifyDir: %v", err)
-	}
+	require.NoError(t, os.MkdirAll(verifyDir, 0o700))
 	verifyPath := filepath.Join(verifyDir, "restored.db")
-	if err := os.WriteFile(verifyPath, bodyBytes, 0o600); err != nil {
-		t.Fatalf("write restored.db: %v", err)
-	}
+	require.NoError(t, os.WriteFile(verifyPath, bodyBytes, 0o600))
 	restoredStore, err := store.Open(verifyPath)
-	if err != nil {
-		t.Fatalf("store.Open restored backup: %v", err)
-	}
+	require.NoError(t, err)
 	restoredAdmin, err := restoredStore.GetAdminByUsername(context.Background(), "admin")
 	_ = restoredStore.Close()
-	if err != nil || restoredAdmin.Username != "admin" {
-		t.Fatalf("expected admin record in backup snapshot, got admin=%+v err=%v", restoredAdmin, err)
-	}
+	require.NoError(t, err)
+	assert.Equal(t, "admin", restoredAdmin.Username)
 
 	// Verify temporary staging directory inside backupBaseDir was cleaned up.
 	entries, err := os.ReadDir(backupBaseDir)
-	if err != nil {
-		t.Fatalf("ReadDir backupBaseDir: %v", err)
-	}
-	if len(entries) != 0 {
-		t.Fatalf("expected backup staging dir cleaned up, found leftover entries: %v", entries)
-	}
+	require.NoError(t, err)
+	assert.Empty(t, entries)
 
 	// Verify audit entry was recorded with bytes.
 	auditRec := env.doReq(http.MethodGet, "/api/v1/audit?action=system.backup", nil, sess)
-	if auditRec.Code != http.StatusOK {
-		t.Fatalf("GET /audit system.backup failed: %d", auditRec.Code)
-	}
+	require.Equal(t, http.StatusOK, auditRec.Code)
 	var auditResp ListEnvelope[AuditDTO]
-	_ = json.Unmarshal(auditRec.Body.Bytes(), &auditResp)
-	if len(auditResp.Items) != 1 || !strings.Contains(string(auditResp.Items[0].Meta), strconv.Itoa(len(bodyBytes))) {
-		t.Fatalf("expected system.backup audit entry with bytes=%d, got %+v", len(bodyBytes), auditResp.Items)
-	}
+	require.NoError(t, json.Unmarshal(auditRec.Body.Bytes(), &auditResp))
+	require.Len(t, auditResp.Items, 1)
+	assert.Contains(t, string(auditResp.Items[0].Meta), strconv.Itoa(len(bodyBytes)))
 
 	// Second call with empty JSON object `{}` succeeds; third call hits rate limit (429).
-	if r2 := env.doReq(http.MethodPost, "/api/v1/system/backup", map[string]any{}, sess); r2.Code != http.StatusOK {
-		t.Fatalf("second backup call failed: %d %s", r2.Code, r2.Body.String())
-	}
+	require.Equal(t, http.StatusOK, env.doReq(http.MethodPost, "/api/v1/system/backup", map[string]any{}, sess).Code)
 	r3 := env.doReq(http.MethodPost, "/api/v1/system/backup", nil, sess)
-	if r3.Code != http.StatusTooManyRequests || r3.Header().Get("Retry-After") == "" {
-		t.Fatalf("expected 429 with Retry-After on backup rate limit, got status=%d retry=%q", r3.Code, r3.Header().Get("Retry-After"))
-	}
+	require.Equal(t, http.StatusTooManyRequests, r3.Code)
+	assert.NotEmpty(t, r3.Header().Get("Retry-After"))
 
 	// Default BackupDir ("") uses os.TempDir() cleanly as well.
 	envDefaultDir := newTestEnv(t)
-	sessDefault := envDefaultDir.login(t)
+	sessDefault := envDefaultDir.fastLogin(t)
 	recDef := envDefaultDir.doReq(http.MethodPost, "/api/v1/system/backup", nil, sessDefault)
-	if recDef.Code != http.StatusOK || !bytes.HasPrefix(recDef.Body.Bytes(), []byte(sqliteMagic)) {
-		t.Fatalf("default backup dir failed: status=%d len=%d", recDef.Code, recDef.Body.Len())
-	}
+	require.Equal(t, http.StatusOK, recDef.Code)
+	assert.True(t, bytes.HasPrefix(recDef.Body.Bytes(), []byte(sqliteMagic)))
 
 	// Symlink BackupDir must fail closed.
 	realTarget := filepath.Join(t.TempDir(), "real")
-	if err := os.MkdirAll(realTarget, 0o700); err != nil {
-		t.Fatalf("mkdir realTarget: %v", err)
-	}
+	require.NoError(t, os.MkdirAll(realTarget, 0o700))
 	symLinkDir := filepath.Join(t.TempDir(), "sym-backup")
-	if err := os.Symlink(realTarget, symLinkDir); err != nil {
-		t.Fatalf("symlink: %v", err)
-	}
+	require.NoError(t, os.Symlink(realTarget, symLinkDir))
 	envSym := newTestEnv(t, func(cfg *Config) {
 		cfg.BackupDir = symLinkDir
 	})
-	sessSym := envSym.login(t)
-	if recSym := envSym.doReq(http.MethodPost, "/api/v1/system/backup", nil, sessSym); recSym.Code != http.StatusInternalServerError {
-		t.Fatalf("expected 500 fail-closed for symlink BackupDir, got %d", recSym.Code)
-	}
+	sessSym := envSym.fastLogin(t)
+	require.Equal(t, http.StatusInternalServerError, envSym.doReq(http.MethodPost, "/api/v1/system/backup", nil, sessSym).Code)
 
 	// Loose-permission BackupDir (0755) must fail closed.
 	looseDir := filepath.Join(t.TempDir(), "loose-backup")
-	if err := os.MkdirAll(looseDir, 0o755); err != nil {
-		t.Fatalf("mkdir looseDir: %v", err)
-	}
-	if err := os.Chmod(looseDir, 0o755); err != nil {
-		t.Fatalf("chmod looseDir: %v", err)
-	}
+	require.NoError(t, os.MkdirAll(looseDir, 0o755))
+	require.NoError(t, os.Chmod(looseDir, 0o755))
 	envLoose := newTestEnv(t, func(cfg *Config) {
 		cfg.BackupDir = looseDir
 	})
-	sessLoose := envLoose.login(t)
-	if recLoose := envLoose.doReq(http.MethodPost, "/api/v1/system/backup", nil, sessLoose); recLoose.Code != http.StatusInternalServerError {
-		t.Fatalf("expected 500 fail-closed for loose-permission BackupDir, got %d", recLoose.Code)
-	}
+	sessLoose := envLoose.fastLogin(t)
+	require.Equal(t, http.StatusInternalServerError, envLoose.doReq(http.MethodPost, "/api/v1/system/backup", nil, sessLoose).Code)
 }
 
 func TestNodeDisabledExitPinningAndRealityKeyValidation(t *testing.T) {
 	env := newTestEnv(t)
-	sess := env.login(t)
+	sess := env.fastLogin(t)
 
 	// 1. Setup one enabled exit, one backup enabled exit, and one disabled exit.
 	createNode := func(payload map[string]any) NodeDTO {

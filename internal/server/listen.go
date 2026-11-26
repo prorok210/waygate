@@ -69,12 +69,15 @@ func ValidateAdminListenAddr(addr string) error {
 		return fmt.Errorf("%w: wildcard empty host is forbidden", ErrUnsafeListenAddr)
 	}
 	if err := validatePortString(portStr); err != nil {
-		return fmt.Errorf("%w: %v", ErrUnsafeListenAddr, err)
+		return fmt.Errorf("%w: %w", ErrUnsafeListenAddr, err)
 	}
 	if strings.ContainsRune(host, '%') {
 		return fmt.Errorf("%w: scoped IP zones are forbidden", ErrUnsafeListenAddr)
 	}
+	return validateAdminBindIP(host)
+}
 
+func validateAdminBindIP(host string) error {
 	ip, err := netip.ParseAddr(host)
 	if err != nil || !ip.IsValid() {
 		return fmt.Errorf("%w: bind host must be an explicit loopback or RFC1918/ULA IP literal", ErrUnsafeListenAddr)
@@ -83,7 +86,6 @@ func ValidateAdminListenAddr(addr string) error {
 	if unmapped.IsUnspecified() || unmapped.IsMulticast() || unmapped.IsLinkLocalUnicast() || unmapped.IsLinkLocalMulticast() {
 		return fmt.Errorf("%w: wildcard, multicast, or link-local bind address is forbidden", ErrUnsafeListenAddr)
 	}
-
 	for _, pfx := range allowedAdminPrefixes {
 		if pfx.Contains(unmapped) {
 			return nil

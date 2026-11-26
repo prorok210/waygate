@@ -203,7 +203,7 @@ func decodeStrictJSON(w http.ResponseWriter, r *http.Request, dst any, allowEmpt
 	dec := json.NewDecoder(bytes.NewReader(trimmed))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(dst); err != nil {
-		return fmt.Errorf("%w: %v", errInvalidJSON, err)
+		return fmt.Errorf("%w: %w", errInvalidJSON, err)
 	}
 	var trailing any
 	if err := dec.Decode(&trailing); err != io.EOF {
@@ -236,7 +236,7 @@ func parseSlotParam(raw string) (int, error) {
 	return slot, nil
 }
 
-func parseClampedLimit(raw string, def, max int) (int, error) {
+func parseClampedLimit(raw string, def, maxLimit int) (int, error) {
 	trimmed := strings.TrimSpace(raw)
 	if trimmed == "" {
 		return def, nil
@@ -245,8 +245,8 @@ func parseClampedLimit(raw string, def, max int) (int, error) {
 	if err != nil || n <= 0 {
 		return 0, errors.New("limit must be a positive integer")
 	}
-	if n > max {
-		return max, nil
+	if n > maxLimit {
+		return maxLimit, nil
 	}
 	return n, nil
 }

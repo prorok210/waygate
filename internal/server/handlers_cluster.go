@@ -143,6 +143,105 @@ func (s *Server) handleListNodes(w http.ResponseWriter, r *http.Request) {
 	writeList(w, items)
 }
 
+func defaultIntPtr(p *int, def int) int {
+	if p != nil {
+		return *p
+	}
+	return def
+}
+
+func defaultBoolPtr(p *bool, def bool) bool {
+	if p != nil {
+		return *p
+	}
+	return def
+}
+
+func defaultTrimmedString(raw, def string) string {
+	if s := strings.TrimSpace(raw); s != "" {
+		return s
+	}
+	return def
+}
+
+func cloneInt64Ptr(p *int64) *int64 {
+	if p == nil {
+		return nil
+	}
+	v := *p
+	return &v
+}
+
+func applyTrimmedString(dst, src *string) {
+	if src != nil {
+		*dst = strings.TrimSpace(*src)
+	}
+}
+
+func applyPtrValue[T any](dst, src *T) {
+	if src != nil {
+		*dst = *src
+	}
+}
+
+func buildNodeFromCreateRequest(req createNodeRequest) (*store.Node, error) {
+	portsJSON, err := encodeRelaySlotPorts(req.RelaySlotPorts)
+	if err != nil {
+		return nil, err
+	}
+	return &store.Node{
+		Name:               strings.TrimSpace(req.Name),
+		Role:               strings.TrimSpace(req.Role),
+		AgentAddr:          strings.TrimSpace(req.AgentAddr),
+		PublicIPv4:         strings.TrimSpace(req.PublicIPv4),
+		PublicIPv6:         strings.TrimSpace(req.PublicIPv6),
+		RealityMode:        defaultTrimmedString(req.RealityMode, xray.RealityModeSelfSteal),
+		RealitySNI:         strings.TrimSpace(req.RealitySNI),
+		RealityDest:        strings.TrimSpace(req.RealityDest),
+		CoverTLSPort:       defaultIntPtr(req.CoverTLSPort, 9443),
+		ExitSNIMux:         defaultBoolPtr(req.ExitSNIMux, false),
+		DirectPort:         defaultIntPtr(req.DirectPort, xray.DefaultDirectPort),
+		TransitPort:        defaultIntPtr(req.TransitPort, xray.DefaultTransitPort),
+		RelaySlotPortsJSON: portsJSON,
+		ClientTransport:    defaultTrimmedString(req.ClientTransport, xray.ClientTransportXHTTP),
+		TargetExitNodeID:   cloneInt64Ptr(req.TargetExitNodeID),
+		RealityPublicKey:   strings.TrimSpace(req.RealityPublicKey),
+		RealityShortID:     strings.TrimSpace(req.RealityShortID),
+		HostLabelBase:      strings.TrimSpace(req.HostLabelBase),
+		Enabled:            defaultBoolPtr(req.Enabled, true),
+	}, nil
+}
+
+func nodeAuditMeta(node *store.Node) map[string]any {
+	meta := map[string]any{
+		"name":             node.Name,
+		"role":             node.Role,
+		"reality_mode":     node.RealityMode,
+		"client_transport": node.ClientTransport,
+		"enabled":          node.Enabled,
+	}
+	if node.TargetExitNodeID != nil {
+		meta["target_exit_node_id"] = *node.TargetExitNodeID
+	}
+	return meta
+}
+
+func (s *Server) encryptRealityPrivateKey(w http.ResponseWriter, privKey string) (string, bool) {
+	if privKey == "" {
+		return "", true
+	}
+	if s.cipher == nil {
+		writeServiceUnavailable(w, "encryption key is not configured for private key storage")
+		return "", false
+	}
+	enc, err := s.cipher.EncryptString(privKey)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "internal_error", "failed to encrypt reality private key")
+		return "", false
+	}
+	return enc, true
+}
+
 func (s *Server) handleCreateNode(w http.ResponseWriter, r *http.Request, ac *auth.AuthContext) {
 	var req createNodeRequest
 	if err := decodeStrictJSON(w, r, &req, false); err != nil {
@@ -150,68 +249,11 @@ func (s *Server) handleCreateNode(w http.ResponseWriter, r *http.Request, ac *au
 		return
 	}
 
-	coverPort := 9443
-	if req.CoverTLSPort != nil {
-		coverPort = *req.CoverTLSPort
-	}
-	directPort := xray.DefaultDirectPort
-	if req.DirectPort != nil {
-		directPort = *req.DirectPort
-	}
-	transitPort := xray.DefaultTransitPort
-	if req.TransitPort != nil {
-		transitPort = *req.TransitPort
-	}
-	enabled := true
-	if req.Enabled != nil {
-		enabled = *req.Enabled
-	}
-	exitMux := false
-	if req.ExitSNIMux != nil {
-		exitMux = *req.ExitSNIMux
-	}
-	realityMode := strings.TrimSpace(req.RealityMode)
-	if realityMode == "" {
-		realityMode = xray.RealityModeSelfSteal
-	}
-	clientTransport := strings.TrimSpace(req.ClientTransport)
-	if clientTransport == "" {
-		clientTransport = xray.ClientTransportXHTTP
-	}
-	var targetExitNodeID *int64
-	if req.TargetExitNodeID != nil {
-		v := *req.TargetExitNodeID
-		targetExitNodeID = &v
-	}
-
-	portsJSON, err := encodeRelaySlotPorts(req.RelaySlotPorts)
+	node, err := buildNodeFromCreateRequest(req)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
 		return
 	}
-
-	node := &store.Node{
-		Name:               strings.TrimSpace(req.Name),
-		Role:               strings.TrimSpace(req.Role),
-		AgentAddr:          strings.TrimSpace(req.AgentAddr),
-		PublicIPv4:         strings.TrimSpace(req.PublicIPv4),
-		PublicIPv6:         strings.TrimSpace(req.PublicIPv6),
-		RealityMode:        realityMode,
-		RealitySNI:         strings.TrimSpace(req.RealitySNI),
-		RealityDest:        strings.TrimSpace(req.RealityDest),
-		CoverTLSPort:       coverPort,
-		ExitSNIMux:         exitMux,
-		DirectPort:         directPort,
-		TransitPort:        transitPort,
-		RelaySlotPortsJSON: portsJSON,
-		ClientTransport:    clientTransport,
-		TargetExitNodeID:   targetExitNodeID,
-		RealityPublicKey:   strings.TrimSpace(req.RealityPublicKey),
-		RealityShortID:     strings.TrimSpace(req.RealityShortID),
-		HostLabelBase:      strings.TrimSpace(req.HostLabelBase),
-		Enabled:            enabled,
-	}
-
 	if err := s.validateNodeModel(r.Context(), node); err != nil {
 		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
 		return
@@ -222,16 +264,9 @@ func (s *Server) handleCreateNode(w http.ResponseWriter, r *http.Request, ac *au
 		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
 		return
 	}
-	if privKey != "" {
-		if s.cipher == nil {
-			writeServiceUnavailable(w, "encryption key is not configured for private key storage")
-			return
-		}
-		enc, err := s.cipher.EncryptString(privKey)
-		if err != nil {
-			writeError(w, http.StatusInternalServerError, "internal_error", "failed to encrypt reality private key")
-			return
-		}
+	if enc, ok := s.encryptRealityPrivateKey(w, privKey); !ok {
+		return
+	} else if enc != "" {
 		node.RealityPrivateKeyEnc = enc
 	}
 
@@ -240,17 +275,7 @@ func (s *Server) handleCreateNode(w http.ResponseWriter, r *http.Request, ac *au
 		return
 	}
 
-	auditMeta := map[string]any{
-		"name":             node.Name,
-		"role":             node.Role,
-		"reality_mode":     node.RealityMode,
-		"client_transport": node.ClientTransport,
-		"enabled":          node.Enabled,
-	}
-	if node.TargetExitNodeID != nil {
-		auditMeta["target_exit_node_id"] = *node.TargetExitNodeID
-	}
-	_ = s.auth.Audit().Record(r.Context(), ac.Admin.Username, "node.create", "node", strconv.FormatInt(node.ID, 10), auditMeta)
+	_ = s.auth.Audit().Record(r.Context(), ac.Admin.Username, "node.create", "node", strconv.FormatInt(node.ID, 10), nodeAuditMeta(node))
 	writeJSON(w, http.StatusCreated, nodeToDTO(*node))
 }
 
@@ -303,152 +328,90 @@ func (s *Server) routeNodeByID(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func (s *Server) handlePatchNode(w http.ResponseWriter, r *http.Request, ac *auth.AuthContext, id int64) {
-	var req patchNodeRequest
-	if err := decodeStrictJSON(w, r, &req, false); err != nil {
-		handleDecodeError(w, err)
-		return
-	}
+func applyPatchNodeFields(node *store.Node, req patchNodeRequest) error {
+	applyTrimmedString(&node.Name, req.Name)
+	applyTrimmedString(&node.Role, req.Role)
+	applyTrimmedString(&node.AgentAddr, req.AgentAddr)
+	applyTrimmedString(&node.PublicIPv4, req.PublicIPv4)
+	applyTrimmedString(&node.PublicIPv6, req.PublicIPv6)
+	applyTrimmedString(&node.RealityMode, req.RealityMode)
+	applyTrimmedString(&node.RealitySNI, req.RealitySNI)
+	applyTrimmedString(&node.RealityDest, req.RealityDest)
+	applyTrimmedString(&node.RealityPublicKey, req.RealityPublicKey)
+	applyTrimmedString(&node.RealityShortID, req.RealityShortID)
+	applyTrimmedString(&node.HostLabelBase, req.HostLabelBase)
+	applyPtrValue(&node.CoverTLSPort, req.CoverTLSPort)
+	applyPtrValue(&node.ExitSNIMux, req.ExitSNIMux)
+	applyPtrValue(&node.DirectPort, req.DirectPort)
+	applyPtrValue(&node.TransitPort, req.TransitPort)
+	applyPtrValue(&node.Enabled, req.Enabled)
 
-	node, err := s.store.GetNodeByID(r.Context(), id)
-	if err != nil {
-		writeStoreError(w, err, "node not found", "")
-		return
-	}
-	prevRole := node.Role
-	prevAgentAddr := node.AgentAddr
-	prevIPv4 := canonicalMonitorIP(node.PublicIPv4)
-	prevIPv6 := canonicalMonitorIP(node.PublicIPv6)
-
-	if req.Name != nil {
-		node.Name = strings.TrimSpace(*req.Name)
-	}
-	if req.Role != nil {
-		node.Role = strings.TrimSpace(*req.Role)
-	}
-	if req.AgentAddr != nil {
-		node.AgentAddr = strings.TrimSpace(*req.AgentAddr)
-	}
-	if req.PublicIPv4 != nil {
-		node.PublicIPv4 = strings.TrimSpace(*req.PublicIPv4)
-	}
-	if req.PublicIPv6 != nil {
-		node.PublicIPv6 = strings.TrimSpace(*req.PublicIPv6)
-	}
-	if req.RealityMode != nil {
-		node.RealityMode = strings.TrimSpace(*req.RealityMode)
-	}
-	if req.RealitySNI != nil {
-		node.RealitySNI = strings.TrimSpace(*req.RealitySNI)
-	}
-	if req.RealityDest != nil {
-		node.RealityDest = strings.TrimSpace(*req.RealityDest)
-	}
-	if req.CoverTLSPort != nil {
-		node.CoverTLSPort = *req.CoverTLSPort
-	}
-	if req.ExitSNIMux != nil {
-		node.ExitSNIMux = *req.ExitSNIMux
-	}
-	if req.DirectPort != nil {
-		node.DirectPort = *req.DirectPort
-	}
-	if req.TransitPort != nil {
-		node.TransitPort = *req.TransitPort
-	}
 	if req.RelaySlotPorts != nil {
 		portsJSON, err := encodeRelaySlotPorts(req.RelaySlotPorts)
 		if err != nil {
-			writeError(w, http.StatusBadRequest, "bad_request", err.Error())
-			return
+			return err
 		}
 		node.RelaySlotPortsJSON = portsJSON
-	}
-	if req.RealityPublicKey != nil {
-		node.RealityPublicKey = strings.TrimSpace(*req.RealityPublicKey)
-	}
-	if req.RealityShortID != nil {
-		node.RealityShortID = strings.TrimSpace(*req.RealityShortID)
-	}
-	if req.HostLabelBase != nil {
-		node.HostLabelBase = strings.TrimSpace(*req.HostLabelBase)
 	}
 	if req.ClientTransport != nil {
 		ct := strings.TrimSpace(*req.ClientTransport)
 		if ct == "" {
-			writeError(w, http.StatusBadRequest, "bad_request", "client_transport must be 'xhttp' or 'vision'")
-			return
+			return errors.New("client_transport must be 'xhttp' or 'vision'")
 		}
 		node.ClientTransport = ct
 	}
 	if req.TargetExitNodeID.Set {
-		if req.TargetExitNodeID.Value == nil {
-			node.TargetExitNodeID = nil
-		} else {
-			v := *req.TargetExitNodeID.Value
-			node.TargetExitNodeID = &v
-		}
+		node.TargetExitNodeID = cloneInt64Ptr(req.TargetExitNodeID.Value)
 	}
-	if req.Enabled != nil {
-		node.Enabled = *req.Enabled
-	}
+	return nil
+}
 
-	if err := s.validateNodeModel(r.Context(), node); err != nil {
-		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
-		return
-	}
-
+func (s *Server) resolvePatchRealityKey(w http.ResponseWriter, node *store.Node, req patchNodeRequest) (string, bool) {
 	var privKey string
 	if req.RealityPrivateKey != nil {
 		var keyErr error
 		privKey, keyErr = validateAndApplyRealityPrivateKey(*req.RealityPrivateKey, req.RealityPublicKey != nil, node)
 		if keyErr != nil {
 			writeError(w, http.StatusBadRequest, "bad_request", keyErr.Error())
-			return
+			return "", false
 		}
 	}
-	if privKey == "" && req.RealityPublicKey != nil && node.RealityPublicKey != "" && node.RealityPrivateKeyEnc != "" && s.cipher != nil {
-		if storedPriv, decErr := s.cipher.DecryptString(node.RealityPrivateKeyEnc); decErr == nil {
-			if derivedPub, deriveErr := xray.DeriveRealityPublicKey(strings.TrimSpace(storedPriv)); deriveErr == nil && node.RealityPublicKey != derivedPub {
-				writeError(w, http.StatusBadRequest, "bad_request", "reality_public_key does not match reality_private_key")
-				return
-			}
-		}
+	if privKey != "" || req.RealityPublicKey == nil || node.RealityPublicKey == "" || node.RealityPrivateKeyEnc == "" || s.cipher == nil {
+		return privKey, true
 	}
+	storedPriv, decErr := s.cipher.DecryptString(node.RealityPrivateKeyEnc)
+	if decErr != nil {
+		return "", true
+	}
+	derivedPub, deriveErr := xray.DeriveRealityPublicKey(strings.TrimSpace(storedPriv))
+	if deriveErr == nil && node.RealityPublicKey != derivedPub {
+		writeError(w, http.StatusBadRequest, "bad_request", "reality_public_key does not match reality_private_key")
+		return "", false
+	}
+	return "", true
+}
 
-	if prevRole == xray.RoleExit && (!node.Enabled || node.Role != xray.RoleExit) {
-		pinning, listErr := s.findPinningEnabledRelays(r.Context(), node.ID)
-		if listErr != nil {
-			writeStoreError(w, listErr, "", "")
-			return
-		}
-		if len(pinning) > 0 {
-			action := "disable exit node"
-			if node.Role != xray.RoleExit {
-				action = "change exit node role"
-			}
-			writeError(w, http.StatusConflict, "conflict", fmt.Sprintf("cannot %s while enabled relay(s) pin it: %s", action, strings.Join(pinning, ", ")))
-			return
-		}
+func (s *Server) ensureExitUnpinned(w http.ResponseWriter, r *http.Request, prevRole string, node *store.Node) bool {
+	if prevRole != xray.RoleExit || (node.Enabled && node.Role == xray.RoleExit) {
+		return true
 	}
+	pinning, err := s.findPinningEnabledRelays(r.Context(), node.ID)
+	if err != nil {
+		writeStoreError(w, err, "", "")
+		return false
+	}
+	if len(pinning) == 0 {
+		return true
+	}
+	action := "disable exit node"
+	if node.Role != xray.RoleExit {
+		action = "change exit node role"
+	}
+	writeError(w, http.StatusConflict, "conflict", fmt.Sprintf("cannot %s while enabled relay(s) pin it: %s", action, strings.Join(pinning, ", ")))
+	return false
+}
 
-	if privKey != "" {
-		if s.cipher == nil {
-			writeServiceUnavailable(w, "encryption key is not configured for private key storage")
-			return
-		}
-		enc, err := s.cipher.EncryptString(privKey)
-		if err != nil {
-			writeError(w, http.StatusInternalServerError, "internal_error", "failed to encrypt reality private key")
-			return
-		}
-		node.RealityPrivateKeyEnc = enc
-	}
-
-	if err := s.store.UpdateNode(r.Context(), node); err != nil {
-		writeStoreError(w, err, "node not found", "node with this name already exists")
-		return
-	}
+func (s *Server) notifyNodePostUpdate(prevAgentAddr, prevIPv4, prevIPv6 string, node *store.Node) {
 	if prevAgentAddr != node.AgentAddr {
 		s.maybeEvictNodeClient(prevAgentAddr)
 	}
@@ -467,18 +430,54 @@ func (s *Server) handlePatchNode(w http.ResponseWriter, r *http.Request, ac *aut
 		s.maybeResetMonitorTarget(node.ID, curIPv4)
 		s.maybeResetMonitorTarget(node.ID, curIPv6)
 	}
+}
 
-	auditMeta := map[string]any{
-		"name":             node.Name,
-		"role":             node.Role,
-		"reality_mode":     node.RealityMode,
-		"client_transport": node.ClientTransport,
-		"enabled":          node.Enabled,
+func (s *Server) handlePatchNode(w http.ResponseWriter, r *http.Request, ac *auth.AuthContext, id int64) {
+	var req patchNodeRequest
+	if err := decodeStrictJSON(w, r, &req, false); err != nil {
+		handleDecodeError(w, err)
+		return
 	}
-	if node.TargetExitNodeID != nil {
-		auditMeta["target_exit_node_id"] = *node.TargetExitNodeID
+
+	node, err := s.store.GetNodeByID(r.Context(), id)
+	if err != nil {
+		writeStoreError(w, err, "node not found", "")
+		return
 	}
-	_ = s.auth.Audit().Record(r.Context(), ac.Admin.Username, "node.update", "node", strconv.FormatInt(node.ID, 10), auditMeta)
+	prevRole := node.Role
+	prevAgentAddr := node.AgentAddr
+	prevIPv4 := canonicalMonitorIP(node.PublicIPv4)
+	prevIPv6 := canonicalMonitorIP(node.PublicIPv6)
+
+	if err := applyPatchNodeFields(node, req); err != nil {
+		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
+		return
+	}
+	if err := s.validateNodeModel(r.Context(), node); err != nil {
+		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
+		return
+	}
+
+	privKey, ok := s.resolvePatchRealityKey(w, node, req)
+	if !ok {
+		return
+	}
+	if !s.ensureExitUnpinned(w, r, prevRole, node) {
+		return
+	}
+	if enc, ok := s.encryptRealityPrivateKey(w, privKey); !ok {
+		return
+	} else if enc != "" {
+		node.RealityPrivateKeyEnc = enc
+	}
+
+	if err := s.store.UpdateNode(r.Context(), node); err != nil {
+		writeStoreError(w, err, "node not found", "node with this name already exists")
+		return
+	}
+	s.notifyNodePostUpdate(prevAgentAddr, prevIPv4, prevIPv6, node)
+
+	_ = s.auth.Audit().Record(r.Context(), ac.Admin.Username, "node.update", "node", strconv.FormatInt(node.ID, 10), nodeAuditMeta(node))
 	writeJSON(w, http.StatusOK, nodeToDTO(*node))
 }
 
@@ -632,6 +631,41 @@ func (s *Server) handleListUsers(w http.ResponseWriter, r *http.Request) {
 	writeList(w, items)
 }
 
+func buildUserFromCreateRequest(req createUserRequest) (*store.User, error) {
+	username, err := validateVPNUsername(req.Username)
+	if err != nil {
+		return nil, err
+	}
+	status := defaultTrimmedString(req.Status, xray.UserStatusActive)
+	if !isValidUserStatus(status) {
+		return nil, errors.New("invalid user status")
+	}
+	strategy := defaultTrimmedString(req.TrafficResetStrategy, "none")
+	if !isValidTrafficResetStrategy(strategy) {
+		return nil, errors.New("invalid traffic_reset_strategy")
+	}
+	if req.TrafficLimitBytes < 0 {
+		return nil, errors.New("traffic_limit_bytes must be >= 0")
+	}
+	if req.AssignedSlot < 0 {
+		return nil, errors.New("assigned_slot must be >= 0")
+	}
+	if len(req.Note) > 512 || hasControlChars(req.Note) {
+		return nil, errors.New("invalid note")
+	}
+	return &store.User{
+		Username:             username,
+		Status:               status,
+		TrafficLimitBytes:    req.TrafficLimitBytes,
+		TrafficUsedBytes:     0,
+		TrafficResetStrategy: strategy,
+		ExpireAt:             req.ExpireAt.Value,
+		AssignedSlot:         req.AssignedSlot,
+		AllowDirect:          defaultBoolPtr(req.AllowDirect, true),
+		Note:                 strings.TrimSpace(req.Note),
+	}, nil
+}
+
 func (s *Server) handleCreateUser(w http.ResponseWriter, r *http.Request, ac *auth.AuthContext) {
 	var req createUserRequest
 	if err := decodeStrictJSON(w, r, &req, false); err != nil {
@@ -639,43 +673,10 @@ func (s *Server) handleCreateUser(w http.ResponseWriter, r *http.Request, ac *au
 		return
 	}
 
-	username, err := validateVPNUsername(req.Username)
+	user, err := buildUserFromCreateRequest(req)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
 		return
-	}
-	status := strings.TrimSpace(req.Status)
-	if status == "" {
-		status = xray.UserStatusActive
-	}
-	if !isValidUserStatus(status) {
-		writeError(w, http.StatusBadRequest, "bad_request", "invalid user status")
-		return
-	}
-	strategy := strings.TrimSpace(req.TrafficResetStrategy)
-	if strategy == "" {
-		strategy = "none"
-	}
-	if !isValidTrafficResetStrategy(strategy) {
-		writeError(w, http.StatusBadRequest, "bad_request", "invalid traffic_reset_strategy")
-		return
-	}
-	if req.TrafficLimitBytes < 0 {
-		writeError(w, http.StatusBadRequest, "bad_request", "traffic_limit_bytes must be >= 0")
-		return
-	}
-	if req.AssignedSlot < 0 {
-		writeError(w, http.StatusBadRequest, "bad_request", "assigned_slot must be >= 0")
-		return
-	}
-	if len(req.Note) > 512 || hasControlChars(req.Note) {
-		writeError(w, http.StatusBadRequest, "bad_request", "invalid note")
-		return
-	}
-
-	allowDirect := true
-	if req.AllowDirect != nil {
-		allowDirect = *req.AllowDirect
 	}
 
 	vlessUUID, err := generateUUIDv4()
@@ -688,20 +689,9 @@ func (s *Server) handleCreateUser(w http.ResponseWriter, r *http.Request, ac *au
 		writeError(w, http.StatusInternalServerError, "internal_error", "failed to generate sub_token")
 		return
 	}
+	user.VLESSUUID = vlessUUID
+	user.SubToken = subToken
 
-	user := &store.User{
-		Username:             username,
-		VLESSUUID:            vlessUUID,
-		SubToken:             subToken,
-		Status:               status,
-		TrafficLimitBytes:    req.TrafficLimitBytes,
-		TrafficUsedBytes:     0,
-		TrafficResetStrategy: strategy,
-		ExpireAt:             req.ExpireAt.Value,
-		AssignedSlot:         req.AssignedSlot,
-		AllowDirect:          allowDirect,
-		Note:                 strings.TrimSpace(req.Note),
-	}
 	if err := s.store.CreateUser(r.Context(), user); err != nil {
 		writeStoreError(w, err, "", "user with this username already exists")
 		return
@@ -740,6 +730,74 @@ func (s *Server) routeUserByID(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+func applyPatchUserIdentity(user *store.User, req patchUserRequest) error {
+	if req.Username != nil {
+		username, err := validateVPNUsername(*req.Username)
+		if err != nil {
+			return err
+		}
+		user.Username = username
+	}
+	if req.Status != nil {
+		st := strings.TrimSpace(*req.Status)
+		if !isValidUserStatus(st) {
+			return errors.New("invalid user status")
+		}
+		user.Status = st
+	}
+	if req.AssignedSlot != nil {
+		if *req.AssignedSlot < 0 {
+			return errors.New("assigned_slot must be >= 0")
+		}
+		user.AssignedSlot = *req.AssignedSlot
+	}
+	applyPtrValue(&user.AllowDirect, req.AllowDirect)
+	if req.Note != nil {
+		if len(*req.Note) > 512 || hasControlChars(*req.Note) {
+			return errors.New("invalid note")
+		}
+		user.Note = strings.TrimSpace(*req.Note)
+	}
+	return nil
+}
+
+func applyPatchUserQuota(user *store.User, req patchUserRequest, now time.Time) error {
+	if req.TrafficLimitBytes != nil {
+		if *req.TrafficLimitBytes < 0 {
+			return errors.New("traffic_limit_bytes must be >= 0")
+		}
+		user.TrafficLimitBytes = *req.TrafficLimitBytes
+	}
+	if req.TrafficResetStrategy != nil {
+		strategy := strings.TrimSpace(*req.TrafficResetStrategy)
+		if !isValidTrafficResetStrategy(strategy) {
+			return errors.New("invalid traffic_reset_strategy")
+		}
+		user.TrafficResetStrategy = strategy
+	}
+	if req.ExpireAt.Set {
+		user.ExpireAt = req.ExpireAt.Value
+	}
+	if req.ResetTraffic {
+		user.TrafficUsedBytes = 0
+		user.LastResetAt = &now
+	}
+	// Synchronously re-evaluate effective status when quota, expiry, or traffic reset
+	// changes on a non-disabled user so live Xray access reflects the update immediately.
+	quotaOrExpiryChanged := req.TrafficLimitBytes != nil || req.ExpireAt.Set || req.ResetTraffic
+	if quotaOrExpiryChanged && user.Status != xray.UserStatusDisabled {
+		user.Status = reevaluateUserQuotaStatus(user, now)
+	}
+	return nil
+}
+
+func userPatchAffectsLiveSync(prev store.User, cur *store.User) bool {
+	statusAffectsLive := prev.Status != cur.Status && (prev.Status == xray.UserStatusActive || cur.Status == xray.UserStatusActive)
+	activeConfigChanged := cur.Status == xray.UserStatusActive &&
+		(prev.AssignedSlot != cur.AssignedSlot || prev.VLESSUUID != cur.VLESSUUID || prev.AllowDirect != cur.AllowDirect || prev.Username != cur.Username)
+	return statusAffectsLive || activeConfigChanged
+}
+
 func (s *Server) handlePatchUser(w http.ResponseWriter, r *http.Request, ac *auth.AuthContext, id int64) {
 	var req patchUserRequest
 	if err := decodeStrictJSON(w, r, &req, false); err != nil {
@@ -752,77 +810,16 @@ func (s *Server) handlePatchUser(w http.ResponseWriter, r *http.Request, ac *aut
 		writeStoreError(w, err, "user not found", "")
 		return
 	}
+	prev := *user
 
-	prevUsername := user.Username
-	prevStatus := user.Status
-	prevSlot := user.AssignedSlot
-	prevUUID := user.VLESSUUID
-	prevAllowDirect := user.AllowDirect
-
-	if req.Username != nil {
-		username, err := validateVPNUsername(*req.Username)
-		if err != nil {
-			writeError(w, http.StatusBadRequest, "bad_request", err.Error())
-			return
-		}
-		user.Username = username
+	if err := applyPatchUserIdentity(user, req); err != nil {
+		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
+		return
 	}
-	if req.Status != nil {
-		st := strings.TrimSpace(*req.Status)
-		if !isValidUserStatus(st) {
-			writeError(w, http.StatusBadRequest, "bad_request", "invalid user status")
-			return
-		}
-		user.Status = st
+	if err := applyPatchUserQuota(user, req, s.now().UTC()); err != nil {
+		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
+		return
 	}
-	if req.TrafficLimitBytes != nil {
-		if *req.TrafficLimitBytes < 0 {
-			writeError(w, http.StatusBadRequest, "bad_request", "traffic_limit_bytes must be >= 0")
-			return
-		}
-		user.TrafficLimitBytes = *req.TrafficLimitBytes
-	}
-	if req.TrafficResetStrategy != nil {
-		strat := strings.TrimSpace(*req.TrafficResetStrategy)
-		if !isValidTrafficResetStrategy(strat) {
-			writeError(w, http.StatusBadRequest, "bad_request", "invalid traffic_reset_strategy")
-			return
-		}
-		user.TrafficResetStrategy = strat
-	}
-	if req.ExpireAt.Set {
-		user.ExpireAt = req.ExpireAt.Value
-	}
-	if req.AssignedSlot != nil {
-		if *req.AssignedSlot < 0 {
-			writeError(w, http.StatusBadRequest, "bad_request", "assigned_slot must be >= 0")
-			return
-		}
-		user.AssignedSlot = *req.AssignedSlot
-	}
-	if req.AllowDirect != nil {
-		user.AllowDirect = *req.AllowDirect
-	}
-	if req.Note != nil {
-		if len(*req.Note) > 512 || hasControlChars(*req.Note) {
-			writeError(w, http.StatusBadRequest, "bad_request", "invalid note")
-			return
-		}
-		user.Note = strings.TrimSpace(*req.Note)
-	}
-	if req.ResetTraffic {
-		now := s.now().UTC()
-		user.TrafficUsedBytes = 0
-		user.LastResetAt = &now
-	}
-
-	// Synchronously re-evaluate effective status when quota, expiry, or traffic reset
-	// changes on a non-disabled user so live Xray access reflects the update immediately.
-	quotaOrExpiryChanged := req.TrafficLimitBytes != nil || req.ExpireAt.Set || req.ResetTraffic
-	if quotaOrExpiryChanged && user.Status != xray.UserStatusDisabled {
-		user.Status = reevaluateUserQuotaStatus(user, s.now().UTC())
-	}
-
 	if err := s.store.UpdateUser(r.Context(), user); err != nil {
 		writeStoreError(w, err, "user not found", "user with this username already exists")
 		return
@@ -834,10 +831,7 @@ func (s *Server) handlePatchUser(w http.ResponseWriter, r *http.Request, ac *aut
 		"assigned_slot": user.AssignedSlot,
 		"reset_traffic": req.ResetTraffic,
 	}
-	statusAffectsLive := prevStatus != user.Status && (prevStatus == xray.UserStatusActive || user.Status == xray.UserStatusActive)
-	activeConfigChanged := user.Status == xray.UserStatusActive &&
-		(prevSlot != user.AssignedSlot || prevUUID != user.VLESSUUID || prevAllowDirect != user.AllowDirect || prevUsername != user.Username)
-	if statusAffectsLive || activeConfigChanged {
+	if userPatchAffectsLiveSync(prev, user) {
 		s.maybeSyncUsersLive(w, r, "user.update", user.ID, auditMeta)
 	}
 	_ = s.auth.Audit().Record(r.Context(), ac.Admin.Username, "user.update", "user", strconv.FormatInt(user.ID, 10), auditMeta)
@@ -1030,7 +1024,24 @@ func (s *Server) routeUserSubscription(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) validateNodeModel(ctx context.Context, n *store.Node) error {
-	if _, err := validateSafeName(n.Name, 1, 128, "name"); err != nil {
+	if err := validateNodeBasics(n); err != nil {
+		return err
+	}
+	if err := validateNodePublicIPs(n); err != nil {
+		return err
+	}
+	if err := s.validateNodeTargetExit(ctx, n); err != nil {
+		return err
+	}
+	return s.validateNodeReality(ctx, n)
+}
+
+func isValidOptionalPort(p int) bool {
+	return p >= 0 && p <= 65535
+}
+
+func validateNodeBasics(n *store.Node) error {
+	if _, err := validateSafeName(n.Name, 128, "name"); err != nil {
 		return err
 	}
 	if n.Role != xray.RoleExit && n.Role != xray.RoleRelay {
@@ -1041,6 +1052,21 @@ func (s *Server) validateNodeModel(ctx context.Context, n *store.Node) error {
 		return err
 	}
 	n.AgentAddr = canonAddr
+	if !isValidOptionalPort(n.CoverTLSPort) || !isValidOptionalPort(n.DirectPort) || !isValidOptionalPort(n.TransitPort) {
+		return errors.New("node ports must be within 0..65535")
+	}
+	if len(n.HostLabelBase) > 64 || hasControlChars(n.HostLabelBase) {
+		return errors.New("invalid host_label_base")
+	}
+	clientTransport, err := xray.NormalizeClientTransport(n.ClientTransport)
+	if err != nil {
+		return errors.New("client_transport must be 'xhttp' or 'vision'")
+	}
+	n.ClientTransport = clientTransport
+	return nil
+}
+
+func validateNodePublicIPs(n *store.Node) error {
 	if n.PublicIPv4 != "" {
 		ip, err := ipmgmt.ValidatePublicIPFamily(n.PublicIPv4, ipmgmt.FamilyIPv4)
 		if err != nil {
@@ -1055,6 +1081,40 @@ func (s *Server) validateNodeModel(ctx context.Context, n *store.Node) error {
 		}
 		n.PublicIPv6 = ip.String()
 	}
+	return nil
+}
+
+func (s *Server) validateNodeTargetExit(ctx context.Context, n *store.Node) error {
+	if n.TargetExitNodeID == nil {
+		return nil
+	}
+	if n.Role != xray.RoleRelay {
+		return errors.New("target_exit_node_id is only allowed for relay nodes")
+	}
+	targetID := *n.TargetExitNodeID
+	if targetID <= 0 {
+		return errors.New("target_exit_node_id must be a positive integer")
+	}
+	if n.ID > 0 && targetID == n.ID {
+		return errors.New("target_exit_node_id cannot reference the node itself")
+	}
+	targetNode, err := s.store.GetNodeByID(ctx, targetID)
+	if err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			return errors.New("target_exit_node_id references a non-existent node")
+		}
+		return errors.New("failed to verify target_exit_node_id")
+	}
+	if targetNode.Role != xray.RoleExit {
+		return errors.New("target_exit_node_id must reference an exit node")
+	}
+	if n.Enabled && !targetNode.Enabled {
+		return errors.New("target_exit_node_id references a disabled exit node")
+	}
+	return nil
+}
+
+func (s *Server) validateNodeReality(ctx context.Context, n *store.Node) error {
 	if n.RealityMode != xray.RealityModeSelfSteal && n.RealityMode != xray.RealityModeExternal {
 		return errors.New("reality_mode must be 'self_steal' or 'external'")
 	}
@@ -1063,56 +1123,21 @@ func (s *Server) validateNodeModel(ctx context.Context, n *store.Node) error {
 			return errors.New("invalid reality_sni")
 		}
 	}
-	if n.CoverTLSPort < 0 || n.CoverTLSPort > 65535 || n.DirectPort < 0 || n.DirectPort > 65535 || n.TransitPort < 0 || n.TransitPort > 65535 {
-		return errors.New("node ports must be within 0..65535")
-	}
 	if err := validateShortID(n.RealityShortID); err != nil {
 		return err
 	}
-	if len(n.HostLabelBase) > 64 || hasControlChars(n.HostLabelBase) {
-		return errors.New("invalid host_label_base")
+	if n.RealityMode != xray.RealityModeExternal {
+		return nil
 	}
-	clientTransport, err := xray.NormalizeClientTransport(n.ClientTransport)
+	if n.RealityDest == "" {
+		return errors.New("reality_dest is required when reality_mode is 'external'")
+	}
+	clusterIPs, err := s.collectClusterIPs(ctx, n)
 	if err != nil {
-		return errors.New("client_transport must be 'xhttp' or 'vision'")
+		return errors.New("failed to verify cluster IPs for external reality_dest")
 	}
-	n.ClientTransport = clientTransport
-	if n.TargetExitNodeID != nil {
-		if n.Role != xray.RoleRelay {
-			return errors.New("target_exit_node_id is only allowed for relay nodes")
-		}
-		targetID := *n.TargetExitNodeID
-		if targetID <= 0 {
-			return errors.New("target_exit_node_id must be a positive integer")
-		}
-		if n.ID > 0 && targetID == n.ID {
-			return errors.New("target_exit_node_id cannot reference the node itself")
-		}
-		targetNode, err := s.store.GetNodeByID(ctx, targetID)
-		if err != nil {
-			if errors.Is(err, store.ErrNotFound) {
-				return errors.New("target_exit_node_id references a non-existent node")
-			}
-			return errors.New("failed to verify target_exit_node_id")
-		}
-		if targetNode.Role != xray.RoleExit {
-			return errors.New("target_exit_node_id must reference an exit node")
-		}
-		if n.Enabled && !targetNode.Enabled {
-			return errors.New("target_exit_node_id references a disabled exit node")
-		}
-	}
-	if n.RealityMode == xray.RealityModeExternal {
-		if n.RealityDest == "" {
-			return errors.New("reality_dest is required when reality_mode is 'external'")
-		}
-		clusterIPs, err := s.collectClusterIPs(ctx, n)
-		if err != nil {
-			return errors.New("failed to verify cluster IPs for external reality_dest")
-		}
-		if err := xray.ValidateExternalDestWithResolver(ctx, n.RealityDest, clusterIPs, s.resolveIPs); err != nil {
-			return errors.New("invalid external reality_dest")
-		}
+	if err := xray.ValidateExternalDestWithResolver(ctx, n.RealityDest, clusterIPs, s.resolveIPs); err != nil {
+		return errors.New("invalid external reality_dest")
 	}
 	return nil
 }
@@ -1174,7 +1199,7 @@ func (s *Server) collectClusterIPs(ctx context.Context, extra *store.Node) ([]ne
 }
 
 func validateVPNUsername(raw string) (string, error) {
-	u, err := validateSafeName(raw, 1, 64, "username")
+	u, err := validateSafeName(raw, 64, "username")
 	if err != nil {
 		return "", err
 	}
@@ -1189,40 +1214,56 @@ func validateVPNUsername(raw string) (string, error) {
 // or RFC 1918 / ULA (fc00::/7) ip:port without scheme, zone, or path, matching
 // internal/sync and agent mTLS expectations.
 func validateAgentAddr(addr string) (string, error) {
+	host, portStr, err := validateAgentAddrSyntax(addr)
+	if err != nil {
+		return "", err
+	}
+	ip, err := validateAgentAddrIP(addr, host)
+	if err != nil {
+		return "", err
+	}
+	return net.JoinHostPort(ip.String(), portStr), nil
+}
+
+func validateAgentAddrSyntax(addr string) (string, string, error) {
 	if addr == "" || strings.TrimSpace(addr) != addr || strings.ContainsAny(addr, " \t\r\n/\\@?#%") || strings.Contains(addr, "://") {
-		return "", errors.New("agent_addr must be literal ip:port without scheme, zone, or path")
+		return "", "", errors.New("agent_addr must be literal ip:port without scheme, zone, or path")
 	}
 	for _, r := range addr {
 		if r < 0x20 || r == 0x7f {
-			return "", errors.New("agent_addr contains control characters")
+			return "", "", errors.New("agent_addr contains control characters")
 		}
 	}
 	host, portStr, err := net.SplitHostPort(addr)
 	if err != nil || host == "" {
-		return "", errors.New("agent_addr must be valid ip:port")
+		return "", "", errors.New("agent_addr must be valid ip:port")
 	}
 	if err := validatePortString(portStr); err != nil {
-		return "", errors.New("agent_addr has invalid port")
+		return "", "", errors.New("agent_addr has invalid port")
 	}
+	return host, portStr, nil
+}
+
+func validateAgentAddrIP(addr, host string) (netip.Addr, error) {
 	ip, err := netip.ParseAddr(host)
 	if err != nil || !ip.IsValid() {
-		return "", errors.New("agent_addr host must be a literal loopback or RFC 1918 / ULA IP")
+		return netip.Addr{}, errors.New("agent_addr host must be a literal loopback or RFC 1918 / ULA IP")
 	}
 	if ip.Zone() != "" || ip.Is4In6() {
-		return "", errors.New("agent_addr must use a canonical IPv4 or IPv6 literal without zone or IPv4-mapped form")
+		return netip.Addr{}, errors.New("agent_addr must use a canonical IPv4 or IPv6 literal without zone or IPv4-mapped form")
 	}
 	if ip.Is4() && strings.HasPrefix(addr, "[") {
-		return "", errors.New("agent_addr IPv4 literal must not be bracketed")
+		return netip.Addr{}, errors.New("agent_addr IPv4 literal must not be bracketed")
 	}
 	if ip.IsUnspecified() || ip.IsMulticast() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() {
-		return "", errors.New("agent_addr cannot be wildcard, link-local, or multicast IP")
+		return netip.Addr{}, errors.New("agent_addr cannot be wildcard, link-local, or multicast IP")
 	}
 	for _, pfx := range allowedAdminPrefixes {
 		if pfx.Contains(ip) {
-			return net.JoinHostPort(ip.String(), portStr), nil
+			return ip, nil
 		}
 	}
-	return "", errors.New("agent_addr IP must be loopback or RFC 1918 / ULA overlay address")
+	return netip.Addr{}, errors.New("agent_addr IP must be loopback or RFC 1918 / ULA overlay address")
 }
 
 func encodeRelaySlotPorts(ports map[int]int) (string, error) {
@@ -1244,6 +1285,10 @@ func encodeRelaySlotPorts(ports map[int]int) (string, error) {
 	return string(raw), nil
 }
 
+func isHexByte(c byte) bool {
+	return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')
+}
+
 func validateShortID(sid string) error {
 	if sid == "" {
 		return nil
@@ -1252,24 +1297,28 @@ func validateShortID(sid string) error {
 		return errors.New("reality_short_id must be even-length hex up to 16 characters")
 	}
 	for i := 0; i < len(sid); i++ {
-		c := sid[i]
-		if !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')) {
+		if !isHexByte(sid[i]) {
 			return errors.New("reality_short_id must be valid hex")
 		}
 	}
 	return nil
 }
 
-func validateSafeName(raw string, minLen, maxLen int, field string) (string, error) {
+func isSafeNameRune(r rune) bool {
+	return (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') ||
+		r == '_' || r == '-' || r == '.' || r == '@'
+}
+
+func validateSafeName(raw string, maxLen int, field string) (string, error) {
 	s := strings.TrimSpace(raw)
-	if len(s) < minLen || len(s) > maxLen {
-		return "", fmt.Errorf("%s length must be %d..%d", field, minLen, maxLen)
+	if len(s) < 1 || len(s) > maxLen {
+		return "", fmt.Errorf("%s length must be 1..%d", field, maxLen)
 	}
 	for _, r := range s {
 		if unicode.IsControl(r) || unicode.IsSpace(r) {
 			return "", fmt.Errorf("%s must not contain spaces or control characters", field)
 		}
-		if !((r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '_' || r == '-' || r == '.' || r == '@') {
+		if !isSafeNameRune(r) {
 			return "", fmt.Errorf("%s contains unsupported characters", field)
 		}
 	}
