@@ -53,12 +53,12 @@ func (p *ManualProvider) ValidateConfig(cfg map[string]string) error {
 	}
 	if ipv4 := strings.TrimSpace(cfg["ipv4"]); ipv4 != "" {
 		if _, err := ValidatePublicIPFamily(ipv4, FamilyIPv4); err != nil {
-			return fmt.Errorf("%w: ipv4: %v", ErrInvalidConfig, err)
+			return fmt.Errorf("%w: ipv4: %w", ErrInvalidConfig, err)
 		}
 	}
 	if ipv6 := strings.TrimSpace(cfg["ipv6"]); ipv6 != "" {
 		if _, err := ValidatePublicIPFamily(ipv6, FamilyIPv6); err != nil {
-			return fmt.Errorf("%w: ipv6: %v", ErrInvalidConfig, err)
+			return fmt.Errorf("%w: ipv6: %w", ErrInvalidConfig, err)
 		}
 	}
 	return nil

@@ -3,12 +3,13 @@ package ipmgmt
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"net/http"
 	"net/http/httptest"
-	"strings"
 	"sync"
 	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestSprintboxProvider_FullLifecycleAndCustomEndpoints(t *testing.T) {
@@ -36,9 +37,8 @@ func TestSprintboxProvider_FullLifecycleAndCustomEndpoints(t *testing.T) {
 		case r.Method == http.MethodPost && r.URL.Path == "/vds/vds-42/ips":
 			var body map[string]any
 			_ = json.NewDecoder(r.Body).Decode(&body)
-			if body["family"] != "ipv4" || body["server_id"] != "vds-42" {
-				t.Errorf("unexpected allocate payload: %+v", body)
-			}
+			assert.Equal(t, "ipv4", body["family"])
+			assert.Equal(t, "vds-42", body["server_id"])
 			w.WriteHeader(http.StatusCreated)
 			_, _ = w.Write([]byte(`{"ip":{"id":77,"ip":"198.51.100.77","family":"ipv4","attached":false}}`))
 		case r.Method == http.MethodPost && r.URL.Path == "/vds/vds-42/ips/77/attach":
@@ -67,43 +67,31 @@ func TestSprintboxProvider_FullLifecycleAndCustomEndpoints(t *testing.T) {
 		"api_token": testToken,
 		"vds_id":    "vds-42",
 	}, WithBaseURL(srv.URL))
-	if err != nil {
-		t.Fatalf("NewProvider(sprintbox): %v", err)
-	}
-	if prov.Kind() != ProviderKindSprintbox || !prov.Capabilities().CanAllocateIP || prov.Capabilities().CanManageDNS {
-		t.Fatalf("unexpected sprintbox capabilities: %+v", prov.Capabilities())
-	}
+	require.NoError(t, err)
+	assert.Equal(t, ProviderKindSprintbox, prov.Kind())
+	assert.True(t, prov.Capabilities().CanAllocateIP)
+	assert.False(t, prov.Capabilities().CanManageDNS)
 
-	sb := prov.(*SprintboxProvider)
-	if strings.Contains(sb.String(), testToken) {
-		t.Fatal("SprintboxProvider.String() leaked api_token")
-	}
+	sb, ok := prov.(*SprintboxProvider)
+	require.True(t, ok)
+	assert.NotContains(t, sb.String(), testToken)
 
 	listed, err := sb.ListIPs(context.Background(), "")
-	if err != nil || len(listed) != 1 || listed[0].IP != "192.0.2.10" || !listed[0].Attached {
-		t.Fatalf("ListIPs unexpected: (%+v, %v)", listed, err)
-	}
+	require.NoError(t, err)
+	require.Len(t, listed, 1)
+	assert.Equal(t, "192.0.2.10", listed[0].IP)
+	assert.True(t, listed[0].Attached)
 
 	alloc, err := sb.AllocateIP(context.Background(), AllocateRequest{Family: FamilyIPv4, Name: "relay-new"})
-	if err != nil {
-		t.Fatalf("AllocateIP: %v", err)
-	}
-	if alloc.ID != "77" || alloc.IP != "198.51.100.77" || alloc.Assigned {
-		t.Fatalf("unexpected Sprintbox allocation: %+v", alloc)
-	}
+	require.NoError(t, err)
+	assert.Equal(t, "77", alloc.ID)
+	assert.Equal(t, "198.51.100.77", alloc.IP)
+	assert.False(t, alloc.Assigned)
 
-	if err := sb.AssignIP(context.Background(), AssignRequest{IPID: alloc.ID}); err != nil {
-		t.Fatalf("AssignIP: %v", err)
-	}
-	if err := sb.DetachIP(context.Background(), "", alloc.ID); err != nil {
-		t.Fatalf("DetachIP: %v", err)
-	}
-	if err := sb.ReleaseIP(context.Background(), alloc.ID); err != nil {
-		t.Fatalf("ReleaseIP: %v", err)
-	}
-	if err := sb.ReleaseIP(context.Background(), "88"); err != nil {
-		t.Fatalf("ReleaseIP already_detached: %v", err)
-	}
+	require.NoError(t, sb.AssignIP(context.Background(), AssignRequest{IPID: alloc.ID}))
+	require.NoError(t, sb.DetachIP(context.Background(), "", alloc.ID))
+	require.NoError(t, sb.ReleaseIP(context.Background(), alloc.ID))
+	require.NoError(t, sb.ReleaseIP(context.Background(), "88"))
 
 	// Custom endpoint template override test.
 	customProv, err := NewProvider(ProviderKindSprintbox, map[string]string{
@@ -112,28 +100,23 @@ func TestSprintboxProvider_FullLifecycleAndCustomEndpoints(t *testing.T) {
 	}, WithBaseURL(srv.URL), WithSprintboxEndpoints(SprintboxEndpoints{
 		ListIPs: "/custom/servers/{server_id}/addresses",
 	}))
-	if err != nil {
-		t.Fatalf("NewProvider(sprintbox custom): %v", err)
-	}
-	customIPs, err := customProv.(*SprintboxProvider).ListIPs(context.Background(), "")
-	if err != nil || len(customIPs) != 1 || customIPs[0].IP != "2001:db8::9" || customIPs[0].Family != FamilyIPv6 {
-		t.Fatalf("custom endpoint ListIPs unexpected: (%+v, %v)", customIPs, err)
-	}
+	require.NoError(t, err)
+	customSB, ok := customProv.(*SprintboxProvider)
+	require.True(t, ok)
+	customIPs, err := customSB.ListIPs(context.Background(), "")
+	require.NoError(t, err)
+	require.Len(t, customIPs, 1)
+	assert.Equal(t, "2001:db8::9", customIPs[0].IP)
+	assert.Equal(t, FamilyIPv6, customIPs[0].Family)
 
 	// Token leak protection on 404/error body echoing token.
 	err = sb.ReleaseIP(context.Background(), "missing-ip")
-	if !errors.Is(err, ErrNotFound) {
-		t.Fatalf("expected ErrNotFound, got %v", err)
-	}
-	if strings.Contains(err.Error(), testToken) {
-		t.Fatalf("sprintbox error leaked API token: %q", err.Error())
-	}
+	require.ErrorIs(t, err, ErrNotFound)
+	assert.NotContains(t, err.Error(), testToken)
 
 	mu.Lock()
 	defer mu.Unlock()
-	if len(requests) < 7 {
-		t.Errorf("expected at least 7 requests recorded, got %v", requests)
-	}
+	assert.GreaterOrEqual(t, len(requests), 7)
 }
 
 func TestSprintboxProvider_ConfigValidation(t *testing.T) {
@@ -165,8 +148,7 @@ func TestSprintboxProvider_ConfigValidation(t *testing.T) {
 		{"api_token": "test-token-sprintbox", "server_id": "vds-1", "unknown_field": "x"},
 	}
 	for _, cfg := range badConfigs {
-		if _, err := NewProvider(ProviderKindSprintbox, cfg); err == nil {
-			t.Errorf("expected invalid sprintbox config %v to be rejected", cfg)
-		}
+		_, err := NewProvider(ProviderKindSprintbox, cfg)
+		require.Error(t, err, "expected invalid sprintbox config %v to be rejected", cfg)
 	}
 }

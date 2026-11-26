@@ -92,6 +92,12 @@ func (e *AlertEngine) Evaluate(ctx context.Context, snapshots []NodeSnapshot) ([
 	return transitions, errors.Join(errs...)
 }
 
+type evalAccumulator struct {
+	transitions   []AlertEvent
+	notifications []pendingNotification
+	errs          []error
+}
+
 func (e *AlertEngine) evaluateLocked(ctx context.Context, snapshots []NodeSnapshot) ([]AlertEvent, []pendingNotification, []error, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -105,15 +111,59 @@ func (e *AlertEngine) evaluateLocked(ctx context.Context, snapshots []NodeSnapsh
 		return nil, nil, nil, fmt.Errorf("list active alert events: %w", err)
 	}
 
+	rulesByID := indexRulesByID(rules)
+	presentNodes := indexPresentNodes(snapshots)
+	e.pruneStaleBreachesLocked(rulesByID, presentNodes)
+	activeByKey, activeByRule, orphanRuleEvents := indexActiveEvents(activeList, rulesByID)
+
+	now := e.now().UTC()
+	var acc evalAccumulator
+
+	// Auto-resolve any open firing events whose rule was deleted from storage.
+	e.resolveOrphanRuleEventsLocked(ctx, now, orphanRuleEvents, &acc)
+
+	for _, rule := range rules {
+		if err := ctx.Err(); err != nil {
+			acc.errs = append(acc.errs, err)
+			break
+		}
+		if !rule.Enabled {
+			e.resolveDisabledRuleLocked(ctx, now, rule, activeByRule[rule.ID], activeByKey, &acc)
+			delete(activeByRule, rule.ID)
+			continue
+		}
+
+		// Auto-resolve open firing events for nodes absent from current enabled targets
+		// (e.g. node disabled or deleted).
+		e.resolveAbsentNodeEventsLocked(ctx, now, rule, activeByRule[rule.ID], presentNodes, activeByKey, &acc)
+
+		if err := rule.Validate(); err != nil {
+			acc.errs = append(acc.errs, fmt.Errorf("rule %d (%s): %w", rule.ID, rule.Name, err))
+			continue
+		}
+		e.evaluateRuleSnapshotsLocked(ctx, now, rule, snapshots, activeByKey, &acc)
+	}
+
+	return acc.transitions, acc.notifications, acc.errs, nil
+}
+
+func indexRulesByID(rules []AlertRule) map[int64]AlertRule {
 	rulesByID := make(map[int64]AlertRule, len(rules))
 	for _, r := range rules {
 		rulesByID[r.ID] = r
 	}
+	return rulesByID
+}
+
+func indexPresentNodes(snapshots []NodeSnapshot) map[int64]struct{} {
 	presentNodes := make(map[int64]struct{}, len(snapshots))
 	for _, snap := range snapshots {
 		presentNodes[snap.NodeID] = struct{}{}
 	}
+	return presentNodes
+}
 
+func (e *AlertEngine) pruneStaleBreachesLocked(rulesByID map[int64]AlertRule, presentNodes map[int64]struct{}) {
 	// Prune stale breach windows for deleted/disabled rules and absent/disabled nodes.
 	for k := range e.breachSince {
 		rule, exists := rulesByID[k.ruleID]
@@ -125,7 +175,9 @@ func (e *AlertEngine) evaluateLocked(ctx context.Context, snapshots []NodeSnapsh
 			delete(e.breachSince, k)
 		}
 	}
+}
 
+func indexActiveEvents(activeList []AlertEvent, rulesByID map[int64]AlertRule) (map[alertKey]AlertEvent, map[int64][]AlertEvent, []AlertEvent) {
 	activeByKey := make(map[alertKey]AlertEvent, len(activeList))
 	activeByRule := make(map[int64][]AlertEvent)
 	var orphanRuleEvents []AlertEvent
@@ -147,274 +199,309 @@ func (e *AlertEngine) evaluateLocked(ctx context.Context, snapshots []NodeSnapsh
 			activeByKey[k] = ev
 		}
 	}
+	return activeByKey, activeByRule, orphanRuleEvents
+}
 
-	now := e.now().UTC()
-	var (
-		transitions   []AlertEvent
-		notifications []pendingNotification
-		errs          []error
-	)
-
-	// Auto-resolve any open firing events whose rule was deleted from storage.
-	if len(orphanRuleEvents) > 0 {
-		sort.Slice(orphanRuleEvents, func(i, j int) bool { return orphanRuleEvents[i].ID < orphanRuleEvents[j].ID })
-		for _, active := range orphanRuleEvents {
-			if err := ctx.Err(); err != nil {
-				errs = append(errs, err)
-				break
-			}
-			resolvedAt := now
-			resolvedMsg := formatDeletedRuleResolvedMessage(active)
-			if err := e.store.ResolveAlertEvent(ctx, active.ID, resolvedAt, active.Value, resolvedMsg); err != nil {
-				errs = append(errs, fmt.Errorf("resolve deleted rule alert event %d: %w", active.ID, err))
-				continue
-			}
-			var nodeIDCopy *int64
-			if active.NodeID != nil {
-				nid := *active.NodeID
-				nodeIDCopy = &nid
-			}
-			resolved := AlertEvent{
-				ID:         active.ID,
-				RuleID:     active.RuleID,
-				RuleName:   active.RuleName,
-				NodeID:     nodeIDCopy,
-				NodeName:   active.NodeName,
-				State:      AlertStateResolved,
-				Severity:   active.Severity,
-				Value:      active.Value,
-				Message:    resolvedMsg,
-				FiredAt:    active.FiredAt,
-				ResolvedAt: &resolvedAt,
-			}
-			transitions = append(transitions, resolved)
-			if e.notifier != nil {
-				notifications = append(notifications, pendingNotification{kind: "resolved", event: resolved})
-			}
-		}
+func (e *AlertEngine) resolveOrphanRuleEventsLocked(ctx context.Context, now time.Time, orphanRuleEvents []AlertEvent, acc *evalAccumulator) {
+	if len(orphanRuleEvents) == 0 {
+		return
 	}
-
-	for _, rule := range rules {
+	sort.Slice(orphanRuleEvents, func(i, j int) bool { return orphanRuleEvents[i].ID < orphanRuleEvents[j].ID })
+	for _, active := range orphanRuleEvents {
 		if err := ctx.Err(); err != nil {
-			errs = append(errs, err)
-			break
+			acc.errs = append(acc.errs, err)
+			return
 		}
-		if !rule.Enabled {
-			e.clearRuleBreachesLocked(rule.ID)
-			openEvents := activeByRule[rule.ID]
-			if len(openEvents) == 0 {
-				continue
-			}
-			sort.Slice(openEvents, func(i, j int) bool { return openEvents[i].ID < openEvents[j].ID })
-			for _, active := range openEvents {
-				if err := ctx.Err(); err != nil {
-					errs = append(errs, err)
-					break
-				}
-				resolvedAt := now
-				resolvedMsg := formatDisabledResolvedMessage(rule, active)
-				if err := e.store.ResolveAlertEvent(ctx, active.ID, resolvedAt, active.Value, resolvedMsg); err != nil {
-					errs = append(errs, fmt.Errorf("resolve disabled rule alert event %d: %w", active.ID, err))
-					continue
-				}
-				ruleName := rule.Name
-				if ruleName == "" {
-					ruleName = active.RuleName
-				}
-				severity := rule.Severity
-				if severity == "" {
-					severity = active.Severity
-				}
-				var nodeIDCopy *int64
-				if active.NodeID != nil {
-					nid := *active.NodeID
-					nodeIDCopy = &nid
-					delete(activeByKey, alertKey{ruleID: rule.ID, nodeID: nid})
-				}
-				resolved := AlertEvent{
-					ID:         active.ID,
-					RuleID:     rule.ID,
-					RuleName:   ruleName,
-					NodeID:     nodeIDCopy,
-					NodeName:   active.NodeName,
-					State:      AlertStateResolved,
-					Severity:   severity,
-					Value:      active.Value,
-					Message:    resolvedMsg,
-					FiredAt:    active.FiredAt,
-					ResolvedAt: &resolvedAt,
-				}
-				transitions = append(transitions, resolved)
-				if e.notifier != nil && !rule.IsMuted(now) {
-					notifications = append(notifications, pendingNotification{kind: "resolved", event: resolved})
-				}
-			}
-			delete(activeByRule, rule.ID)
+		resolvedAt := now
+		resolvedMsg := formatDeletedRuleResolvedMessage(active)
+		if err := e.store.ResolveAlertEvent(ctx, active.ID, resolvedAt, active.Value, resolvedMsg); err != nil {
+			acc.errs = append(acc.errs, fmt.Errorf("resolve deleted rule alert event %d: %w", active.ID, err))
 			continue
 		}
-
-		// Auto-resolve open firing events for nodes absent from current enabled targets
-		// (e.g. node disabled or deleted).
-		if openEvents := activeByRule[rule.ID]; len(openEvents) > 0 {
-			var absentEvents []AlertEvent
-			for _, active := range openEvents {
-				if active.NodeID == nil {
-					continue
-				}
-				if _, present := presentNodes[*active.NodeID]; !present {
-					absentEvents = append(absentEvents, active)
-				}
-			}
-			if len(absentEvents) > 0 {
-				sort.Slice(absentEvents, func(i, j int) bool { return absentEvents[i].ID < absentEvents[j].ID })
-				for _, active := range absentEvents {
-					if err := ctx.Err(); err != nil {
-						errs = append(errs, err)
-						break
-					}
-					nid := *active.NodeID
-					resolvedAt := now
-					resolvedMsg := formatAbsentNodeResolvedMessage(rule, active)
-					if err := e.store.ResolveAlertEvent(ctx, active.ID, resolvedAt, active.Value, resolvedMsg); err != nil {
-						errs = append(errs, fmt.Errorf("resolve absent node alert event %d: %w", active.ID, err))
-						continue
-					}
-					ruleName := rule.Name
-					if ruleName == "" {
-						ruleName = active.RuleName
-					}
-					severity := rule.Severity
-					if severity == "" {
-						severity = active.Severity
-					}
-					key := alertKey{ruleID: rule.ID, nodeID: nid}
-					delete(activeByKey, key)
-					delete(e.breachSince, key)
-					nodeIDCopy := nid
-					resolved := AlertEvent{
-						ID:         active.ID,
-						RuleID:     rule.ID,
-						RuleName:   ruleName,
-						NodeID:     &nodeIDCopy,
-						NodeName:   active.NodeName,
-						State:      AlertStateResolved,
-						Severity:   severity,
-						Value:      active.Value,
-						Message:    resolvedMsg,
-						FiredAt:    active.FiredAt,
-						ResolvedAt: &resolvedAt,
-					}
-					transitions = append(transitions, resolved)
-					if e.notifier != nil && !rule.IsMuted(now) {
-						notifications = append(notifications, pendingNotification{kind: "resolved", event: resolved})
-					}
-				}
-			}
-		}
-		if err := rule.Validate(); err != nil {
-			errs = append(errs, fmt.Errorf("rule %d (%s): %w", rule.ID, rule.Name, err))
-			continue
-		}
-
-		for _, snap := range snapshots {
-			if err := ctx.Err(); err != nil {
-				errs = append(errs, err)
-				break
-			}
-			val, ok := extractMetricValue(snap, rule.Metric)
-			if !ok || math.IsNaN(val) || math.IsInf(val, 0) {
-				continue
-			}
-
-			breached, err := compareMetric(val, rule.Operator, rule.Threshold)
-			if err != nil {
-				errs = append(errs, fmt.Errorf("rule %d (%s): %w", rule.ID, rule.Name, err))
-				continue
-			}
-
-			key := alertKey{ruleID: rule.ID, nodeID: snap.NodeID}
-			active, isFiring := activeByKey[key]
-
-			if breached {
-				if isFiring {
-					// Already firing: deduplicate and do not re-notify.
-					continue
-				}
-				start, tracking := e.breachSince[key]
-				if !tracking {
-					start = now
-					e.breachSince[key] = start
-				}
-				grace := time.Duration(rule.DurationSec) * time.Second
-				if now.Sub(start) < grace {
-					continue
-				}
-
-				nodeID := snap.NodeID
-				event := AlertEvent{
-					RuleID:   rule.ID,
-					RuleName: rule.Name,
-					NodeID:   &nodeID,
-					NodeName: snap.NodeName,
-					State:    AlertStateFiring,
-					Severity: rule.Severity,
-					Value:    val,
-					Message:  formatFiringMessage(rule, snap, val),
-					FiredAt:  now,
-				}
-				id, err := e.store.CreateAlertEvent(ctx, event)
-				if err != nil {
-					errs = append(errs, fmt.Errorf("create alert event for rule %d node %d: %w", rule.ID, snap.NodeID, err))
-					continue
-				}
-				event.ID = id
-				delete(e.breachSince, key)
-				activeByKey[key] = event
-				transitions = append(transitions, event)
-
-				if e.notifier != nil && !rule.IsMuted(now) {
-					notifications = append(notifications, pendingNotification{kind: "firing", event: event})
-				}
-				continue
-			}
-
-			// Condition is NOT breaching.
-			delete(e.breachSince, key)
-			if !isFiring {
-				continue
-			}
-
-			resolvedAt := now
-			resolvedMsg := formatResolvedMessage(rule, snap, val)
-			if err := e.store.ResolveAlertEvent(ctx, active.ID, resolvedAt, val, resolvedMsg); err != nil {
-				errs = append(errs, fmt.Errorf("resolve alert event %d: %w", active.ID, err))
-				continue
-			}
-
-			nodeID := snap.NodeID
-			resolved := AlertEvent{
-				ID:         active.ID,
-				RuleID:     rule.ID,
-				RuleName:   rule.Name,
-				NodeID:     &nodeID,
-				NodeName:   snap.NodeName,
-				State:      AlertStateResolved,
-				Severity:   rule.Severity,
-				Value:      val,
-				Message:    resolvedMsg,
-				FiredAt:    active.FiredAt,
-				ResolvedAt: &resolvedAt,
-			}
-			delete(activeByKey, key)
-			transitions = append(transitions, resolved)
-
-			if e.notifier != nil && !rule.IsMuted(now) {
-				notifications = append(notifications, pendingNotification{kind: "resolved", event: resolved})
-			}
+		resolved := buildResolvedEvent(active, active.RuleID, active.RuleName, active.Severity, active.NodeName, cloneInt64Ptr(active.NodeID), active.Value, resolvedMsg, resolvedAt)
+		acc.transitions = append(acc.transitions, resolved)
+		if e.notifier != nil {
+			acc.notifications = append(acc.notifications, pendingNotification{kind: "resolved", event: resolved})
 		}
 	}
+}
 
-	return transitions, notifications, errs, nil
+func (e *AlertEngine) resolveDisabledRuleLocked(
+	ctx context.Context,
+	now time.Time,
+	rule AlertRule,
+	openEvents []AlertEvent,
+	activeByKey map[alertKey]AlertEvent,
+	acc *evalAccumulator,
+) {
+	e.clearRuleBreachesLocked(rule.ID)
+	if len(openEvents) == 0 {
+		return
+	}
+	sort.Slice(openEvents, func(i, j int) bool { return openEvents[i].ID < openEvents[j].ID })
+	for _, active := range openEvents {
+		if err := ctx.Err(); err != nil {
+			acc.errs = append(acc.errs, err)
+			return
+		}
+		resolvedAt := now
+		resolvedMsg := formatDisabledResolvedMessage(rule, active)
+		if err := e.store.ResolveAlertEvent(ctx, active.ID, resolvedAt, active.Value, resolvedMsg); err != nil {
+			acc.errs = append(acc.errs, fmt.Errorf("resolve disabled rule alert event %d: %w", active.ID, err))
+			continue
+		}
+		nodeIDCopy := cloneInt64Ptr(active.NodeID)
+		if nodeIDCopy != nil {
+			delete(activeByKey, alertKey{ruleID: rule.ID, nodeID: *nodeIDCopy})
+		}
+		resolved := buildResolvedEvent(
+			active,
+			rule.ID,
+			nonEmpty(rule.Name, active.RuleName),
+			nonEmpty(rule.Severity, active.Severity),
+			active.NodeName,
+			nodeIDCopy,
+			active.Value,
+			resolvedMsg,
+			resolvedAt,
+		)
+		acc.transitions = append(acc.transitions, resolved)
+		if e.notifier != nil && !rule.IsMuted(now) {
+			acc.notifications = append(acc.notifications, pendingNotification{kind: "resolved", event: resolved})
+		}
+	}
+}
+
+func (e *AlertEngine) resolveAbsentNodeEventsLocked(
+	ctx context.Context,
+	now time.Time,
+	rule AlertRule,
+	openEvents []AlertEvent,
+	presentNodes map[int64]struct{},
+	activeByKey map[alertKey]AlertEvent,
+	acc *evalAccumulator,
+) {
+	absentEvents := collectAbsentNodeEvents(openEvents, presentNodes)
+	if len(absentEvents) == 0 {
+		return
+	}
+	sort.Slice(absentEvents, func(i, j int) bool { return absentEvents[i].ID < absentEvents[j].ID })
+	for _, active := range absentEvents {
+		if err := ctx.Err(); err != nil {
+			acc.errs = append(acc.errs, err)
+			return
+		}
+		nid := *active.NodeID
+		resolvedAt := now
+		resolvedMsg := formatAbsentNodeResolvedMessage(rule, active)
+		if err := e.store.ResolveAlertEvent(ctx, active.ID, resolvedAt, active.Value, resolvedMsg); err != nil {
+			acc.errs = append(acc.errs, fmt.Errorf("resolve absent node alert event %d: %w", active.ID, err))
+			continue
+		}
+		key := alertKey{ruleID: rule.ID, nodeID: nid}
+		delete(activeByKey, key)
+		delete(e.breachSince, key)
+		nodeIDCopy := nid
+		resolved := buildResolvedEvent(
+			active,
+			rule.ID,
+			nonEmpty(rule.Name, active.RuleName),
+			nonEmpty(rule.Severity, active.Severity),
+			active.NodeName,
+			&nodeIDCopy,
+			active.Value,
+			resolvedMsg,
+			resolvedAt,
+		)
+		acc.transitions = append(acc.transitions, resolved)
+		if e.notifier != nil && !rule.IsMuted(now) {
+			acc.notifications = append(acc.notifications, pendingNotification{kind: "resolved", event: resolved})
+		}
+	}
+}
+
+func collectAbsentNodeEvents(openEvents []AlertEvent, presentNodes map[int64]struct{}) []AlertEvent {
+	var absent []AlertEvent
+	for _, active := range openEvents {
+		if active.NodeID == nil {
+			continue
+		}
+		if _, present := presentNodes[*active.NodeID]; !present {
+			absent = append(absent, active)
+		}
+	}
+	return absent
+}
+
+func (e *AlertEngine) evaluateRuleSnapshotsLocked(
+	ctx context.Context,
+	now time.Time,
+	rule AlertRule,
+	snapshots []NodeSnapshot,
+	activeByKey map[alertKey]AlertEvent,
+	acc *evalAccumulator,
+) {
+	for _, snap := range snapshots {
+		if err := ctx.Err(); err != nil {
+			acc.errs = append(acc.errs, err)
+			return
+		}
+		e.evaluateRuleOnSnapshotLocked(ctx, now, rule, snap, activeByKey, acc)
+	}
+}
+
+func (e *AlertEngine) evaluateRuleOnSnapshotLocked(
+	ctx context.Context,
+	now time.Time,
+	rule AlertRule,
+	snap NodeSnapshot,
+	activeByKey map[alertKey]AlertEvent,
+	acc *evalAccumulator,
+) {
+	val, ok := extractMetricValue(snap, rule.Metric)
+	if !ok || math.IsNaN(val) || math.IsInf(val, 0) {
+		return
+	}
+
+	breached, err := compareMetric(val, rule.Operator, rule.Threshold)
+	if err != nil {
+		acc.errs = append(acc.errs, fmt.Errorf("rule %d (%s): %w", rule.ID, rule.Name, err))
+		return
+	}
+
+	key := alertKey{ruleID: rule.ID, nodeID: snap.NodeID}
+	active, isFiring := activeByKey[key]
+	if breached {
+		e.handleBreachLocked(ctx, now, rule, snap, val, key, isFiring, activeByKey, acc)
+		return
+	}
+	e.handleRecoveryLocked(ctx, now, rule, snap, val, key, active, isFiring, activeByKey, acc)
+}
+
+func (e *AlertEngine) handleBreachLocked(
+	ctx context.Context,
+	now time.Time,
+	rule AlertRule,
+	snap NodeSnapshot,
+	val float64,
+	key alertKey,
+	isFiring bool,
+	activeByKey map[alertKey]AlertEvent,
+	acc *evalAccumulator,
+) {
+	if isFiring {
+		// Already firing: deduplicate and do not re-notify.
+		return
+	}
+	start, tracking := e.breachSince[key]
+	if !tracking {
+		start = now
+		e.breachSince[key] = start
+	}
+	grace := time.Duration(rule.DurationSec) * time.Second
+	if now.Sub(start) < grace {
+		return
+	}
+
+	nodeID := snap.NodeID
+	event := AlertEvent{
+		RuleID:   rule.ID,
+		RuleName: rule.Name,
+		NodeID:   &nodeID,
+		NodeName: snap.NodeName,
+		State:    AlertStateFiring,
+		Severity: rule.Severity,
+		Value:    val,
+		Message:  formatFiringMessage(rule, snap, val),
+		FiredAt:  now,
+	}
+	id, err := e.store.CreateAlertEvent(ctx, event)
+	if err != nil {
+		acc.errs = append(acc.errs, fmt.Errorf("create alert event for rule %d node %d: %w", rule.ID, snap.NodeID, err))
+		return
+	}
+	event.ID = id
+	delete(e.breachSince, key)
+	activeByKey[key] = event
+	acc.transitions = append(acc.transitions, event)
+
+	if e.notifier != nil && !rule.IsMuted(now) {
+		acc.notifications = append(acc.notifications, pendingNotification{kind: "firing", event: event})
+	}
+}
+
+func (e *AlertEngine) handleRecoveryLocked(
+	ctx context.Context,
+	now time.Time,
+	rule AlertRule,
+	snap NodeSnapshot,
+	val float64,
+	key alertKey,
+	active AlertEvent,
+	isFiring bool,
+	activeByKey map[alertKey]AlertEvent,
+	acc *evalAccumulator,
+) {
+	delete(e.breachSince, key)
+	if !isFiring {
+		return
+	}
+
+	resolvedAt := now
+	resolvedMsg := formatResolvedMessage(rule, snap, val)
+	if err := e.store.ResolveAlertEvent(ctx, active.ID, resolvedAt, val, resolvedMsg); err != nil {
+		acc.errs = append(acc.errs, fmt.Errorf("resolve alert event %d: %w", active.ID, err))
+		return
+	}
+
+	nodeID := snap.NodeID
+	resolved := buildResolvedEvent(active, rule.ID, rule.Name, rule.Severity, snap.NodeName, &nodeID, val, resolvedMsg, resolvedAt)
+	delete(activeByKey, key)
+	acc.transitions = append(acc.transitions, resolved)
+
+	if e.notifier != nil && !rule.IsMuted(now) {
+		acc.notifications = append(acc.notifications, pendingNotification{kind: "resolved", event: resolved})
+	}
+}
+
+func buildResolvedEvent(
+	active AlertEvent,
+	ruleID int64,
+	ruleName, severity, nodeName string,
+	nodeID *int64,
+	value float64,
+	message string,
+	resolvedAt time.Time,
+) AlertEvent {
+	ts := resolvedAt
+	return AlertEvent{
+		ID:         active.ID,
+		RuleID:     ruleID,
+		RuleName:   ruleName,
+		NodeID:     nodeID,
+		NodeName:   nodeName,
+		State:      AlertStateResolved,
+		Severity:   severity,
+		Value:      value,
+		Message:    message,
+		FiredAt:    active.FiredAt,
+		ResolvedAt: &ts,
+	}
+}
+
+func cloneInt64Ptr(p *int64) *int64 {
+	if p == nil {
+		return nil
+	}
+	v := *p
+	return &v
+}
+
+func nonEmpty(primary, fallback string) string {
+	if primary != "" {
+		return primary
+	}
+	return fallback
 }
 
 func (e *AlertEngine) clearRuleBreachesLocked(ruleID int64) {

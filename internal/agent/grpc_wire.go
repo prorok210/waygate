@@ -3,6 +3,7 @@ package agent
 import (
 	"errors"
 	"fmt"
+	"math"
 	"slices"
 
 	"google.golang.org/grpc/mem"
@@ -157,6 +158,47 @@ func encodeVLESSAccount(acc xrayVLESSAccount) []byte {
 	return b
 }
 
+func consumeWireString(b []byte, typ protowire.Type, field string) (string, []byte, error) {
+	if typ != protowire.BytesType {
+		return "", nil, fmt.Errorf("%s unexpected wire type %d", field, typ)
+	}
+	v, m := protowire.ConsumeString(b)
+	if m < 0 {
+		return "", nil, protowire.ParseError(m)
+	}
+	return v, b[m:], nil
+}
+
+func consumeWireBytes(b []byte, typ protowire.Type, field string) ([]byte, []byte, error) {
+	if typ != protowire.BytesType {
+		return nil, nil, fmt.Errorf("%s unexpected wire type %d", field, typ)
+	}
+	v, m := protowire.ConsumeBytes(b)
+	if m < 0 {
+		return nil, nil, protowire.ParseError(m)
+	}
+	return v, b[m:], nil
+}
+
+func consumeWireVarint(b []byte, typ protowire.Type, field string) (uint64, []byte, error) {
+	if typ != protowire.VarintType {
+		return 0, nil, fmt.Errorf("%s unexpected wire type %d", field, typ)
+	}
+	v, m := protowire.ConsumeVarint(b)
+	if m < 0 {
+		return 0, nil, protowire.ParseError(m)
+	}
+	return v, b[m:], nil
+}
+
+func skipWireField(b []byte, num protowire.Number, typ protowire.Type) ([]byte, error) {
+	m := protowire.ConsumeFieldValue(num, typ, b)
+	if m < 0 {
+		return nil, protowire.ParseError(m)
+	}
+	return b[m:], nil
+}
+
 func decodeVLESSAccount(b []byte) (xrayVLESSAccount, error) {
 	var acc xrayVLESSAccount
 	for len(b) > 0 {
@@ -165,43 +207,19 @@ func decodeVLESSAccount(b []byte) (xrayVLESSAccount, error) {
 			return xrayVLESSAccount{}, protowire.ParseError(n)
 		}
 		b = b[n:]
+		var err error
 		switch num {
 		case 1:
-			if typ != protowire.BytesType {
-				return xrayVLESSAccount{}, fmt.Errorf("vless.Account.id unexpected wire type %d", typ)
-			}
-			v, m := protowire.ConsumeString(b)
-			if m < 0 {
-				return xrayVLESSAccount{}, protowire.ParseError(m)
-			}
-			acc.ID = v
-			b = b[m:]
+			acc.ID, b, err = consumeWireString(b, typ, "vless.Account.id")
 		case 2:
-			if typ != protowire.BytesType {
-				return xrayVLESSAccount{}, fmt.Errorf("vless.Account.flow unexpected wire type %d", typ)
-			}
-			v, m := protowire.ConsumeString(b)
-			if m < 0 {
-				return xrayVLESSAccount{}, protowire.ParseError(m)
-			}
-			acc.Flow = v
-			b = b[m:]
+			acc.Flow, b, err = consumeWireString(b, typ, "vless.Account.flow")
 		case 3:
-			if typ != protowire.BytesType {
-				return xrayVLESSAccount{}, fmt.Errorf("vless.Account.encryption unexpected wire type %d", typ)
-			}
-			v, m := protowire.ConsumeString(b)
-			if m < 0 {
-				return xrayVLESSAccount{}, protowire.ParseError(m)
-			}
-			acc.Encryption = v
-			b = b[m:]
+			acc.Encryption, b, err = consumeWireString(b, typ, "vless.Account.encryption")
 		default:
-			m := protowire.ConsumeFieldValue(num, typ, b)
-			if m < 0 {
-				return xrayVLESSAccount{}, protowire.ParseError(m)
-			}
-			b = b[m:]
+			b, err = skipWireField(b, num, typ)
+		}
+		if err != nil {
+			return xrayVLESSAccount{}, err
 		}
 	}
 	return acc, nil
@@ -233,47 +251,30 @@ func decodeProtocolUser(b []byte) (xrayUserProto, error) {
 			return xrayUserProto{}, protowire.ParseError(n)
 		}
 		b = b[n:]
+		var err error
 		switch num {
 		case 1:
-			if typ != protowire.VarintType {
-				return xrayUserProto{}, fmt.Errorf("protocol.User.level unexpected wire type %d", typ)
+			var v uint64
+			v, b, err = consumeWireVarint(b, typ, "protocol.User.level")
+			if err == nil {
+				if v > math.MaxUint32 {
+					return xrayUserProto{}, fmt.Errorf("protocol.User.level overflows uint32: %d", v)
+				}
+				u.Level = uint32(v)
 			}
-			v, m := protowire.ConsumeVarint(b)
-			if m < 0 {
-				return xrayUserProto{}, protowire.ParseError(m)
-			}
-			u.Level = uint32(v)
-			b = b[m:]
 		case 2:
-			if typ != protowire.BytesType {
-				return xrayUserProto{}, fmt.Errorf("protocol.User.email unexpected wire type %d", typ)
-			}
-			v, m := protowire.ConsumeString(b)
-			if m < 0 {
-				return xrayUserProto{}, protowire.ParseError(m)
-			}
-			u.Email = v
-			b = b[m:]
+			u.Email, b, err = consumeWireString(b, typ, "protocol.User.email")
 		case 3:
-			if typ != protowire.BytesType {
-				return xrayUserProto{}, fmt.Errorf("protocol.User.account unexpected wire type %d", typ)
+			var raw []byte
+			raw, b, err = consumeWireBytes(b, typ, "protocol.User.account")
+			if err == nil {
+				u.Account, err = decodeTypedMessage(raw)
 			}
-			raw, m := protowire.ConsumeBytes(b)
-			if m < 0 {
-				return xrayUserProto{}, protowire.ParseError(m)
-			}
-			tm, err := decodeTypedMessage(raw)
-			if err != nil {
-				return xrayUserProto{}, err
-			}
-			u.Account = tm
-			b = b[m:]
 		default:
-			m := protowire.ConsumeFieldValue(num, typ, b)
-			if m < 0 {
-				return xrayUserProto{}, protowire.ParseError(m)
-			}
-			b = b[m:]
+			b, err = skipWireField(b, num, typ)
+		}
+		if err != nil {
+			return xrayUserProto{}, err
 		}
 	}
 	return u, nil
@@ -514,6 +515,7 @@ func encodeQueryStatsResponse(stats []xrayStat) []byte {
 		}
 		if st.Value != 0 {
 			sb = protowire.AppendTag(sb, 2, protowire.VarintType)
+			//nolint:gosec // G115: protobuf int64 wire format encodes two's-complement bit pattern as uint64 varint
 			sb = protowire.AppendVarint(sb, uint64(st.Value))
 		}
 		b = protowire.AppendTag(b, 1, protowire.BytesType)
@@ -567,7 +569,7 @@ func decodeStat(b []byte) (xrayStat, error) {
 		switch num {
 		case 1:
 			if typ != protowire.BytesType {
-				return xrayStat{}, fmt.Errorf("Stat.name unexpected wire type %d", typ)
+				return xrayStat{}, fmt.Errorf("stat.name unexpected wire type %d", typ)
 			}
 			v, m := protowire.ConsumeString(b)
 			if m < 0 {
@@ -577,12 +579,13 @@ func decodeStat(b []byte) (xrayStat, error) {
 			b = b[m:]
 		case 2:
 			if typ != protowire.VarintType {
-				return xrayStat{}, fmt.Errorf("Stat.value unexpected wire type %d", typ)
+				return xrayStat{}, fmt.Errorf("stat.value unexpected wire type %d", typ)
 			}
 			v, m := protowire.ConsumeVarint(b)
 			if m < 0 {
 				return xrayStat{}, protowire.ParseError(m)
 			}
+			//nolint:gosec // G115: protobuf int64 wire format decodes two's-complement uint64 varint back to int64
 			st.Value = int64(v)
 			b = b[m:]
 		default:

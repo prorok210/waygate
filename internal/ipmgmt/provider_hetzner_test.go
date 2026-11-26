@@ -3,12 +3,14 @@ package ipmgmt
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestHetznerProvider_PrimaryIPFlow(t *testing.T) {
@@ -44,11 +46,13 @@ func TestHetznerProvider_PrimaryIPFlow(t *testing.T) {
 			w.WriteHeader(http.StatusCreated)
 			_, _ = w.Write([]byte(`{"primary_ip":{"id":101,"ip":"198.51.100.42","type":"ipv4","assignee_id":5001}}`))
 		case r.Method == http.MethodPost && r.URL.Path == "/primary_ips/102/actions/assign":
-			var body map[string]any
-			_ = json.NewDecoder(r.Body).Decode(&body)
-			if body["assignee_type"] != "server" || body["assignee_id"] != float64(5001) {
-				t.Errorf("unexpected assign payload: %+v", body)
+			var body struct {
+				AssigneeType string `json:"assignee_type"`
+				AssigneeID   int64  `json:"assignee_id"`
 			}
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			assert.Equal(t, "server", body.AssigneeType)
+			assert.Equal(t, int64(5001), body.AssigneeID)
 			w.WriteHeader(http.StatusCreated)
 			_, _ = w.Write([]byte(`{"action":{"id":1,"status":"running"}}`))
 		case r.Method == http.MethodPost && r.URL.Path == "/primary_ips/101/actions/unassign":
@@ -69,45 +73,38 @@ func TestHetznerProvider_PrimaryIPFlow(t *testing.T) {
 		"server_id":  "5001",
 		"datacenter": "fsn1-dc14",
 	}, WithBaseURL(srv.URL))
-	if err != nil {
-		t.Fatalf("NewProvider(hetzner): %v", err)
-	}
-	if prov.Kind() != ProviderKindHetzner || !prov.Capabilities().CanAllocateIP || prov.Capabilities().CanManageDNS {
-		t.Fatalf("unexpected hetzner metadata/capabilities: %+v", prov.Capabilities())
-	}
-	if strings.Contains(prov.(*HetznerProvider).String(), testToken) {
-		t.Fatal("HetznerProvider.String() leaked api_token")
-	}
+	require.NoError(t, err)
+	assert.Equal(t, ProviderKindHetzner, prov.Kind())
+	assert.True(t, prov.Capabilities().CanAllocateIP)
+	assert.False(t, prov.Capabilities().CanManageDNS)
 
-	ipProv := prov.(IPProvider)
+	hzProv, ok := prov.(*HetznerProvider)
+	require.True(t, ok)
+	assert.NotContains(t, hzProv.String(), testToken)
+
+	ipProv, ok := prov.(IPProvider)
+	require.True(t, ok)
 	allocV4, err := ipProv.AllocateIP(context.Background(), AllocateRequest{
 		Family: FamilyIPv4,
 		Name:   "waygate-relay-v4",
 	})
-	if err != nil {
-		t.Fatalf("AllocateIP ipv4: %v", err)
-	}
-	if allocV4.ID != "101" || allocV4.IP != "198.51.100.42" || !allocV4.Assigned || allocV4.ServerID != "5001" {
-		t.Fatalf("unexpected allocV4: %+v", allocV4)
-	}
+	require.NoError(t, err)
+	assert.Equal(t, "101", allocV4.ID)
+	assert.Equal(t, "198.51.100.42", allocV4.IP)
+	assert.True(t, allocV4.Assigned)
+	assert.Equal(t, "5001", allocV4.ServerID)
 
 	allocV6, err := ipProv.AllocateIP(context.Background(), AllocateRequest{
 		Family: FamilyIPv6,
 		Name:   "waygate-relay-v6",
 	})
-	if err != nil {
-		t.Fatalf("AllocateIP ipv6: %v", err)
-	}
-	if allocV6.ID != "102" || allocV6.IP != "2001:db8:1::1" || allocV6.Assigned {
-		t.Fatalf("unexpected allocV6: %+v", allocV6)
-	}
+	require.NoError(t, err)
+	assert.Equal(t, "102", allocV6.ID)
+	assert.Equal(t, "2001:db8:1::1", allocV6.IP)
+	assert.False(t, allocV6.Assigned)
 
-	if err := ipProv.AssignIP(context.Background(), AssignRequest{IPID: "102", ServerID: "5001"}); err != nil {
-		t.Fatalf("AssignIP: %v", err)
-	}
-	if err := ipProv.ReleaseIP(context.Background(), "101"); err != nil {
-		t.Fatalf("ReleaseIP: %v", err)
-	}
+	require.NoError(t, ipProv.AssignIP(context.Background(), AssignRequest{IPID: "102", ServerID: "5001"}))
+	require.NoError(t, ipProv.ReleaseIP(context.Background(), "101"))
 
 	mu.Lock()
 	defer mu.Unlock()
@@ -118,9 +115,7 @@ func TestHetznerProvider_PrimaryIPFlow(t *testing.T) {
 		"POST /primary_ips/101/actions/unassign",
 		"DELETE /primary_ips/101",
 	}
-	if strings.Join(requests, ",") != strings.Join(wantReqs, ",") {
-		t.Errorf("request sequence = %v, want %v", requests, wantReqs)
-	}
+	assert.Equal(t, wantReqs, requests)
 }
 
 func TestHetznerProvider_FloatingIPAndSecurityGuards(t *testing.T) {
@@ -160,75 +155,65 @@ func TestHetznerProvider_FloatingIPAndSecurityGuards(t *testing.T) {
 		"ip_type":       "floating",
 		"home_location": "fsn1",
 	}, WithBaseURL(srv.URL), WithMaxResponseBytes(4096))
-	if err != nil {
-		t.Fatalf("NewProvider(hetzner floating): %v", err)
-	}
-	ipProv := prov.(IPProvider)
+	require.NoError(t, err)
+	ipProv, ok := prov.(IPProvider)
+	require.True(t, ok)
 
 	alloc, err := ipProv.AllocateIP(context.Background(), AllocateRequest{Family: FamilyIPv4})
-	if err != nil {
-		t.Fatalf("AllocateIP floating: %v", err)
-	}
-	if alloc.ID != "202" || alloc.IP != "203.0.113.77" || alloc.IPType != HetznerIPTypeFloating {
-		t.Fatalf("unexpected floating allocation: %+v", alloc)
-	}
-	if err := ipProv.AssignIP(context.Background(), AssignRequest{IPID: "202", ServerID: "5002"}); err != nil {
-		t.Fatalf("AssignIP floating: %v", err)
-	}
-	if err := ipProv.ReleaseIP(context.Background(), "202"); err != nil {
-		t.Fatalf("ReleaseIP already-unassigned floating: %v", err)
-	}
+	require.NoError(t, err)
+	assert.Equal(t, "202", alloc.ID)
+	assert.Equal(t, "203.0.113.77", alloc.IP)
+	assert.Equal(t, HetznerIPTypeFloating, alloc.IPType)
+	require.NoError(t, ipProv.AssignIP(context.Background(), AssignRequest{IPID: "202", ServerID: "5002"}))
+	require.NoError(t, ipProv.ReleaseIP(context.Background(), "202"))
 
 	// Token leak protection test.
 	err = ipProv.ReleaseIP(context.Background(), "999")
-	if err == nil {
-		t.Fatal("expected error for HTTP 401")
-	}
-	if strings.Contains(err.Error(), testToken) {
-		t.Fatalf("error leaked API token: %q", err.Error())
-	}
-	if !strings.Contains(err.Error(), "[REDACTED]") {
-		t.Errorf("expected redacted marker in error, got %q", err.Error())
-	}
+	require.Error(t, err)
+	assert.NotContains(t, err.Error(), testToken)
+	assert.Contains(t, err.Error(), "[REDACTED]")
 
 	// Redirect refusal test.
 	err = ipProv.AssignIP(context.Background(), AssignRequest{IPID: "777", ServerID: "5002"})
-	if err == nil || !strings.Contains(err.Error(), "redirect") {
-		t.Fatalf("expected redirect refusal error, got %v", err)
-	}
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "redirect")
 
 	// Path injection rejected fail-closed.
-	if err := ipProv.ReleaseIP(context.Background(), "101/../other"); !errors.Is(err, ErrInvalidConfig) {
-		t.Fatalf("expected ErrInvalidConfig for injected ipID, got %v", err)
-	}
+	err = ipProv.ReleaseIP(context.Background(), "101/../other")
+	require.ErrorIs(t, err, ErrInvalidConfig)
 
 	// Reject provider response returning RFC 1918 IP.
-	badIPSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	badIPSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusCreated)
 		_, _ = w.Write([]byte(`{"primary_ip":{"id":301,"ip":"10.250.0.5","type":"ipv4"}}`))
 	}))
 	defer badIPSrv.Close()
-	badProv, _ := NewProvider(ProviderKindHetzner, map[string]string{
+	badProv, err := NewProvider(ProviderKindHetzner, map[string]string{
 		"api_token":  testToken,
 		"datacenter": "fsn1-dc14",
 	}, WithBaseURL(badIPSrv.URL))
-	if _, err := badProv.(IPProvider).AllocateIP(context.Background(), AllocateRequest{Family: FamilyIPv4}); !errors.Is(err, ErrInvalidIP) {
-		t.Fatalf("expected ErrInvalidIP for private IP in response, got %v", err)
-	}
+	require.NoError(t, err)
+	badIPProv, ok := badProv.(IPProvider)
+	require.True(t, ok)
+	_, err = badIPProv.AllocateIP(context.Background(), AllocateRequest{Family: FamilyIPv4})
+	require.ErrorIs(t, err, ErrInvalidIP)
 
 	// Oversized response rejected fail-closed.
-	bigSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	bigSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusCreated)
 		_, _ = w.Write([]byte(strings.Repeat("a", 5000)))
 	}))
 	defer bigSrv.Close()
-	bigProv, _ := NewProvider(ProviderKindHetzner, map[string]string{
+	bigProv, err := NewProvider(ProviderKindHetzner, map[string]string{
 		"api_token":  testToken,
 		"datacenter": "fsn1-dc14",
 	}, WithBaseURL(bigSrv.URL), WithMaxResponseBytes(1024))
-	if _, err := bigProv.(IPProvider).AllocateIP(context.Background(), AllocateRequest{Family: FamilyIPv4}); err == nil || !strings.Contains(err.Error(), "limit") {
-		t.Fatalf("expected response size limit error, got %v", err)
-	}
+	require.NoError(t, err)
+	bigIPProv, ok := bigProv.(IPProvider)
+	require.True(t, ok)
+	_, err = bigIPProv.AllocateIP(context.Background(), AllocateRequest{Family: FamilyIPv4})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "limit")
 
 	// Config validation failures.
 	for _, cfg := range []map[string]string{
@@ -239,8 +224,7 @@ func TestHetznerProvider_FloatingIPAndSecurityGuards(t *testing.T) {
 		{"api_token": testToken, "base_url": "http://api.hetzner.cloud/v1"},
 		{"api_token": testToken, "extra_key": "nope"},
 	} {
-		if _, err := NewProvider(ProviderKindHetzner, cfg); err == nil {
-			t.Errorf("expected invalid hetzner config %v to be rejected", cfg)
-		}
+		_, err := NewProvider(ProviderKindHetzner, cfg)
+		require.Error(t, err, "expected invalid hetzner config %v to be rejected", cfg)
 	}
 }

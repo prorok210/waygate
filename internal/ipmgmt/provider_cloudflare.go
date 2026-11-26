@@ -33,7 +33,7 @@ func newCloudflareProvider(cfg map[string]string, opts providerOptions) (*Cloudf
 		return nil, err
 	}
 
-	token, err := validateToken(cfg["api_token"], "api_token")
+	token, err := validateAPIToken(cfg["api_token"])
 	if err != nil {
 		return nil, err
 	}
@@ -56,12 +56,7 @@ func newCloudflareProvider(cfg map[string]string, opts providerOptions) (*Cloudf
 		}
 	}
 
-	client, err := newAPIClient(baseURL, "Authorization", "Bearer "+token, []string{token}, opts)
-	if err != nil {
-		return nil, err
-	}
-
-	p.client = client
+	p.client = newAPIClient(baseURL, "Bearer "+token, []string{token}, opts)
 	p.apiToken = token
 	p.zoneID = zoneID
 	p.baseURL = baseURL
@@ -87,7 +82,7 @@ func (p *CloudflareProvider) ValidateConfig(cfg map[string]string) error {
 	if err := validateAllowedConfigKeys(cfg, cloudflareAllowedKeys); err != nil {
 		return err
 	}
-	if _, err := validateToken(cfg["api_token"], "api_token"); err != nil {
+	if _, err := validateAPIToken(cfg["api_token"]); err != nil {
 		return err
 	}
 	if _, err := validateSafePathID(cfg["zone_id"], "zone_id"); err != nil {
@@ -253,6 +248,26 @@ func (p *CloudflareProvider) UpdateRecords(ctx context.Context, req DNSUpdateReq
 }
 
 func (p *CloudflareProvider) applyOneRecord(ctx context.Context, zoneID string, vr validatedDNSRecord) (DNSRecordChange, bool, error) {
+	matches, err := p.lookupRecords(ctx, zoneID, vr)
+	if err != nil {
+		return DNSRecordChange{}, false, err
+	}
+	if vr.del {
+		if len(matches) == 0 {
+			return DNSRecordChange{}, false, nil
+		}
+		change, err := p.deleteRecord(ctx, zoneID, vr, matches[0])
+		return change, err == nil, err
+	}
+	if len(matches) == 1 {
+		change, err := p.updateRecord(ctx, zoneID, vr, matches[0])
+		return change, err == nil, err
+	}
+	change, err := p.createRecord(ctx, zoneID, vr)
+	return change, err == nil, err
+}
+
+func (p *CloudflareProvider) lookupRecords(ctx context.Context, zoneID string, vr validatedDNSRecord) ([]cfDNSRecordPayload, error) {
 	listPath := fmt.Sprintf(
 		"/zones/%s/dns_records?type=%s&name=%s",
 		zoneID,
@@ -261,119 +276,110 @@ func (p *CloudflareProvider) applyOneRecord(ctx context.Context, zoneID string, 
 	)
 	status, body, err := p.client.doJSON(ctx, http.MethodGet, listPath, nil)
 	if err != nil {
-		return DNSRecordChange{}, false, err
+		return nil, err
 	}
 
 	var listResp cfListResponse
 	if err := decodeExternalJSON(body, &listResp); err != nil {
 		if status < 200 || status >= 300 {
-			return DNSRecordChange{}, false, p.formatErrors(status, nil)
+			return nil, p.formatErrors(status, nil)
 		}
-		return DNSRecordChange{}, false, fmt.Errorf("cloudflare decode list response: %w", sanitizeError(err, p.apiToken))
+		return nil, fmt.Errorf("cloudflare decode list response: %w", sanitizeError(err, p.apiToken))
 	}
 	if status < 200 || status >= 300 || !listResp.Success {
-		return DNSRecordChange{}, false, p.formatErrors(status, listResp.Errors)
+		return nil, p.formatErrors(status, listResp.Errors)
 	}
 	if len(listResp.Result) > 1 {
-		return DNSRecordChange{}, false, fmt.Errorf("cloudflare lookup %s %s returned %d records; refusing ambiguous mutation", vr.recType, vr.name, len(listResp.Result))
+		return nil, fmt.Errorf("cloudflare lookup %s %s returned %d records; refusing ambiguous mutation", vr.recType, vr.name, len(listResp.Result))
 	}
+	return listResp.Result, nil
+}
 
-	if vr.del {
-		if len(listResp.Result) == 0 {
-			return DNSRecordChange{}, false, nil
-		}
-		existing := listResp.Result[0]
-		recID, err := validateSafePathID(existing.ID, "record_id")
-		if err != nil {
-			return DNSRecordChange{}, false, err
-		}
-		delPath := fmt.Sprintf("/zones/%s/dns_records/%s", zoneID, recID)
-		delStatus, delBody, err := p.client.doJSON(ctx, http.MethodDelete, delPath, nil)
-		if err != nil {
-			return DNSRecordChange{}, false, err
-		}
-		var delResp cfDeleteResponse
-		if len(delBody) > 0 {
-			if decErr := decodeExternalJSON(delBody, &delResp); decErr != nil {
-				if delStatus < 200 || delStatus >= 300 {
-					return DNSRecordChange{}, false, p.formatErrors(delStatus, nil)
-				}
-				return DNSRecordChange{}, false, fmt.Errorf("cloudflare decode delete response: %w", sanitizeError(decErr, p.apiToken))
+func (p *CloudflareProvider) deleteRecord(ctx context.Context, zoneID string, vr validatedDNSRecord, existing cfDNSRecordPayload) (DNSRecordChange, error) {
+	recID, err := validateSafePathID(existing.ID, "record_id")
+	if err != nil {
+		return DNSRecordChange{}, err
+	}
+	delPath := fmt.Sprintf("/zones/%s/dns_records/%s", zoneID, recID)
+	delStatus, delBody, err := p.client.doJSON(ctx, http.MethodDelete, delPath, nil)
+	if err != nil {
+		return DNSRecordChange{}, err
+	}
+	var delResp cfDeleteResponse
+	if len(delBody) > 0 {
+		if decErr := decodeExternalJSON(delBody, &delResp); decErr != nil {
+			if delStatus < 200 || delStatus >= 300 {
+				return DNSRecordChange{}, p.formatErrors(delStatus, nil)
 			}
-		} else if delStatus >= 200 && delStatus < 300 {
-			delResp.Success = true
+			return DNSRecordChange{}, fmt.Errorf("cloudflare decode delete response: %w", sanitizeError(decErr, p.apiToken))
 		}
-		if delStatus < 200 || delStatus >= 300 || !delResp.Success {
-			return DNSRecordChange{}, false, p.formatErrors(delStatus, delResp.Errors)
-		}
-		return DNSRecordChange{
-			ZoneID:          zoneID,
-			RecordID:        recID,
-			Type:            vr.recType,
-			Name:            vr.name,
-			Deleted:         true,
-			PreviousContent: existing.Content,
-			PreviousTTL:     existing.TTL,
-			PreviousProxied: existing.Proxied,
-		}, true, nil
+	} else if delStatus >= 200 && delStatus < 300 {
+		delResp.Success = true
 	}
+	if delStatus < 200 || delStatus >= 300 || !delResp.Success {
+		return DNSRecordChange{}, p.formatErrors(delStatus, delResp.Errors)
+	}
+	return DNSRecordChange{
+		ZoneID:          zoneID,
+		RecordID:        recID,
+		Type:            vr.recType,
+		Name:            vr.name,
+		Deleted:         true,
+		PreviousContent: existing.Content,
+		PreviousTTL:     existing.TTL,
+		PreviousProxied: existing.Proxied,
+	}, nil
+}
 
-	if len(listResp.Result) == 1 {
-		existing := listResp.Result[0]
-		recID, err := validateSafePathID(existing.ID, "record_id")
-		if err != nil {
-			return DNSRecordChange{}, false, err
-		}
-		newTTL := vr.ttl
+func (p *CloudflareProvider) updateRecord(ctx context.Context, zoneID string, vr validatedDNSRecord, existing cfDNSRecordPayload) (DNSRecordChange, error) {
+	recID, err := validateSafePathID(existing.ID, "record_id")
+	if err != nil {
+		return DNSRecordChange{}, err
+	}
+	newTTL := vr.ttl
+	if newTTL == 0 {
+		newTTL = existing.TTL
 		if newTTL == 0 {
-			newTTL = existing.TTL
-			if newTTL == 0 {
-				newTTL = 1
-			}
+			newTTL = 1
 		}
-		newProxied := existing.Proxied
-		if vr.proxied != nil {
-			newProxied = *vr.proxied
-		}
-
-		payload := cfDNSRecordPayload{
-			Type:    vr.recType,
-			Name:    vr.name,
-			Content: vr.content,
-			TTL:     newTTL,
-			Proxied: newProxied,
-		}
-		putPath := fmt.Sprintf("/zones/%s/dns_records/%s", zoneID, recID)
-		putStatus, putBody, err := p.client.doJSON(ctx, http.MethodPut, putPath, payload)
-		if err != nil {
-			return DNSRecordChange{}, false, err
-		}
-		var putResp cfSingleResponse
-		if err := decodeExternalJSON(putBody, &putResp); err != nil {
-			if putStatus < 200 || putStatus >= 300 {
-				return DNSRecordChange{}, false, p.formatErrors(putStatus, nil)
-			}
-			return DNSRecordChange{}, false, fmt.Errorf("cloudflare decode update response: %w", sanitizeError(err, p.apiToken))
-		}
-		if putStatus < 200 || putStatus >= 300 || !putResp.Success || putResp.Result == nil || strings.TrimSpace(putResp.Result.ID) == "" || strings.TrimSpace(putResp.Result.Content) == "" {
-			return DNSRecordChange{}, false, p.formatErrors(putStatus, putResp.Errors)
-		}
-		return DNSRecordChange{
-			ZoneID:          zoneID,
-			RecordID:        putResp.Result.ID,
-			Type:            vr.recType,
-			Name:            vr.name,
-			Created:         false,
-			PreviousContent: existing.Content,
-			PreviousTTL:     existing.TTL,
-			PreviousProxied: existing.Proxied,
-			NewContent:      putResp.Result.Content,
-			NewTTL:          putResp.Result.TTL,
-			NewProxied:      putResp.Result.Proxied,
-		}, true, nil
+	}
+	newProxied := existing.Proxied
+	if vr.proxied != nil {
+		newProxied = *vr.proxied
 	}
 
-	// Create new record when none exists.
+	payload := cfDNSRecordPayload{
+		Type:    vr.recType,
+		Name:    vr.name,
+		Content: vr.content,
+		TTL:     newTTL,
+		Proxied: newProxied,
+	}
+	putPath := fmt.Sprintf("/zones/%s/dns_records/%s", zoneID, recID)
+	putStatus, putBody, err := p.client.doJSON(ctx, http.MethodPut, putPath, payload)
+	if err != nil {
+		return DNSRecordChange{}, err
+	}
+	res, err := p.decodeSingleRecordResponse("update", putStatus, putBody)
+	if err != nil {
+		return DNSRecordChange{}, err
+	}
+	return DNSRecordChange{
+		ZoneID:          zoneID,
+		RecordID:        res.ID,
+		Type:            vr.recType,
+		Name:            vr.name,
+		Created:         false,
+		PreviousContent: existing.Content,
+		PreviousTTL:     existing.TTL,
+		PreviousProxied: existing.Proxied,
+		NewContent:      res.Content,
+		NewTTL:          res.TTL,
+		NewProxied:      res.Proxied,
+	}, nil
+}
+
+func (p *CloudflareProvider) createRecord(ctx context.Context, zoneID string, vr validatedDNSRecord) (DNSRecordChange, error) {
 	newTTL := vr.ttl
 	if newTTL == 0 {
 		newTTL = 1
@@ -392,26 +398,35 @@ func (p *CloudflareProvider) applyOneRecord(ctx context.Context, zoneID string, 
 	postPath := fmt.Sprintf("/zones/%s/dns_records", zoneID)
 	postStatus, postBody, err := p.client.doJSON(ctx, http.MethodPost, postPath, payload)
 	if err != nil {
-		return DNSRecordChange{}, false, err
+		return DNSRecordChange{}, err
 	}
-	var postResp cfSingleResponse
-	if err := decodeExternalJSON(postBody, &postResp); err != nil {
-		if postStatus < 200 || postStatus >= 300 {
-			return DNSRecordChange{}, false, p.formatErrors(postStatus, nil)
-		}
-		return DNSRecordChange{}, false, fmt.Errorf("cloudflare decode create response: %w", sanitizeError(err, p.apiToken))
-	}
-	if postStatus < 200 || postStatus >= 300 || !postResp.Success || postResp.Result == nil || strings.TrimSpace(postResp.Result.ID) == "" || strings.TrimSpace(postResp.Result.Content) == "" {
-		return DNSRecordChange{}, false, p.formatErrors(postStatus, postResp.Errors)
+	res, err := p.decodeSingleRecordResponse("create", postStatus, postBody)
+	if err != nil {
+		return DNSRecordChange{}, err
 	}
 	return DNSRecordChange{
 		ZoneID:     zoneID,
-		RecordID:   postResp.Result.ID,
+		RecordID:   res.ID,
 		Type:       vr.recType,
 		Name:       vr.name,
 		Created:    true,
-		NewContent: postResp.Result.Content,
-		NewTTL:     postResp.Result.TTL,
-		NewProxied: postResp.Result.Proxied,
-	}, true, nil
+		NewContent: res.Content,
+		NewTTL:     res.TTL,
+		NewProxied: res.Proxied,
+	}, nil
+}
+
+func (p *CloudflareProvider) decodeSingleRecordResponse(action string, status int, body []byte) (*cfDNSRecordPayload, error) {
+	var resp cfSingleResponse
+	if err := decodeExternalJSON(body, &resp); err != nil {
+		if status < 200 || status >= 300 {
+			return nil, p.formatErrors(status, nil)
+		}
+		return nil, fmt.Errorf("cloudflare decode %s response: %w", action, sanitizeError(err, p.apiToken))
+	}
+	if status < 200 || status >= 300 || !resp.Success || resp.Result == nil ||
+		strings.TrimSpace(resp.Result.ID) == "" || strings.TrimSpace(resp.Result.Content) == "" {
+		return nil, p.formatErrors(status, resp.Errors)
+	}
+	return resp.Result, nil
 }

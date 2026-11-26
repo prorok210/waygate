@@ -169,141 +169,17 @@ func (p *ParsedUpstream) BuildXrayOutbound(tag string) (json.RawMessage, error) 
 		return nil, err
 	}
 
-	spec := p.spec
-	if spec == nil {
-		if p.NormalizedConfig == "" {
-			return nil, fmt.Errorf("%w: missing normalized upstream config", ErrInvalidConfig)
-		}
-		reparsed, err := ParseNormalized(p.NormalizedConfig, ValidateOptions{})
-		if err != nil {
-			return nil, err
-		}
-		spec = reparsed.spec
+	spec, err := p.resolveSpec()
+	if err != nil {
+		return nil, err
 	}
 
-	var out xrayOutbound
-	out.Tag = tag
-	out.Protocol = spec.Protocol
-
-	switch spec.Protocol {
-	case ProtocolVLESS:
-		out.Settings = xrayVLESSSettings{
-			Vnext: []xrayVLESSVnext{
-				{
-					Address: spec.Host,
-					Port:    spec.Port,
-					Users: []xrayVLESSUser{
-						{
-							ID:         spec.VLESS.UUID,
-							Encryption: "none",
-							Flow:       spec.VLESS.Flow,
-						},
-					},
-				},
-			},
-		}
-		out.StreamSettings = buildStreamSettings(spec.VLESS.Stream)
-
-	case ProtocolVMess:
-		out.Settings = xrayVMessSettings{
-			Vnext: []xrayVMessVnext{
-				{
-					Address: spec.Host,
-					Port:    spec.Port,
-					Users: []xrayVMessUser{
-						{
-							ID:       spec.VMess.UUID,
-							AlterID:  spec.VMess.AlterID,
-							Security: spec.VMess.Security,
-						},
-					},
-				},
-			},
-		}
-		out.StreamSettings = buildStreamSettings(spec.VMess.Stream)
-
-	case ProtocolTrojan:
-		out.Settings = xrayTrojanSettings{
-			Servers: []xrayTrojanServer{
-				{
-					Address:  spec.Host,
-					Port:     spec.Port,
-					Password: spec.Trojan.Password,
-				},
-			},
-		}
-		out.StreamSettings = buildStreamSettings(spec.Trojan.Stream)
-
-	case ProtocolShadowsocks:
-		out.Settings = xraySSSettings{
-			Servers: []xraySSServer{
-				{
-					Address:  spec.Host,
-					Port:     spec.Port,
-					Method:   spec.SS.Method,
-					Password: spec.SS.Password,
-				},
-			},
-		}
-
-	case ProtocolSOCKS:
-		srv := xrayProxyServer{
-			Address: spec.Host,
-			Port:    spec.Port,
-		}
-		if spec.SOCKS.Username != "" {
-			srv.Users = []xrayProxyUser{
-				{
-					User: spec.SOCKS.Username,
-					Pass: spec.SOCKS.Password,
-				},
-			}
-		}
-		out.Settings = xrayProxySettings{Servers: []xrayProxyServer{srv}}
-
-	case ProtocolHTTP:
-		srv := xrayProxyServer{
-			Address: spec.Host,
-			Port:    spec.Port,
-		}
-		if spec.HTTP.Username != "" {
-			srv.Users = []xrayProxyUser{
-				{
-					User: spec.HTTP.Username,
-					Pass: spec.HTTP.Password,
-				},
-			}
-		}
-		out.Settings = xrayProxySettings{Servers: []xrayProxyServer{srv}}
-		if spec.HTTP.TLS {
-			st := streamSpec{Network: "tcp", Security: "tls"}
-			if spec.HTTP.Stream != nil {
-				st = *spec.HTTP.Stream
-			}
-			out.StreamSettings = buildStreamSettings(st)
-		}
-
-	case ProtocolWireGuard:
-		wg := spec.WireGuard
-		out.Settings = xrayWireGuardSettings{
-			SecretKey: wg.PrivateKey,
-			Address:   append([]string(nil), wg.Addresses...),
-			Peers: []xrayWireGuardPeer{
-				{
-					PublicKey:    wg.PublicKey,
-					PreSharedKey: wg.PresharedKey,
-					AllowedIPs:   append([]string(nil), wg.AllowedIPs...),
-					Endpoint:     net.JoinHostPort(spec.Host, strconv.Itoa(spec.Port)),
-					KeepAlive:    wg.KeepAlive,
-				},
-			},
-			MTU:         wg.MTU,
-			Reserved:    append([]int(nil), wg.Reserved...),
-			NoKernelTun: true,
-		}
-
-	default:
-		return nil, fmt.Errorf("%w: unsupported outbound protocol", ErrUnsupportedProtocol)
+	out := xrayOutbound{
+		Tag:      tag,
+		Protocol: spec.Protocol,
+	}
+	if err := populateOutboundSettings(&out, spec); err != nil {
+		return nil, err
 	}
 
 	raw, err := json.Marshal(out)
@@ -311,6 +187,125 @@ func (p *ParsedUpstream) BuildXrayOutbound(tag string) (json.RawMessage, error) 
 		return nil, fmt.Errorf("%w: failed to serialize outbound JSON", ErrInvalidConfig)
 	}
 	return json.RawMessage(raw), nil
+}
+
+func (p *ParsedUpstream) resolveSpec() (*normalizedSpec, error) {
+	if p.spec != nil {
+		return p.spec, nil
+	}
+	if p.NormalizedConfig == "" {
+		return nil, fmt.Errorf("%w: missing normalized upstream config", ErrInvalidConfig)
+	}
+	reparsed, err := ParseNormalized(p.NormalizedConfig, ValidateOptions{})
+	if err != nil {
+		return nil, err
+	}
+	return reparsed.spec, nil
+}
+
+func populateOutboundSettings(out *xrayOutbound, spec *normalizedSpec) error {
+	switch spec.Protocol {
+	case ProtocolVLESS:
+		out.Settings = buildVLESSOutboundSettings(spec)
+		out.StreamSettings = buildStreamSettings(spec.VLESS.Stream)
+	case ProtocolVMess:
+		out.Settings = buildVMessOutboundSettings(spec)
+		out.StreamSettings = buildStreamSettings(spec.VMess.Stream)
+	case ProtocolTrojan:
+		out.Settings = xrayTrojanSettings{
+			Servers: []xrayTrojanServer{{
+				Address:  spec.Host,
+				Port:     spec.Port,
+				Password: spec.Trojan.Password,
+			}},
+		}
+		out.StreamSettings = buildStreamSettings(spec.Trojan.Stream)
+	case ProtocolShadowsocks:
+		out.Settings = xraySSSettings{
+			Servers: []xraySSServer{{
+				Address:  spec.Host,
+				Port:     spec.Port,
+				Method:   spec.SS.Method,
+				Password: spec.SS.Password,
+			}},
+		}
+	case ProtocolSOCKS:
+		out.Settings = buildProxyOutboundSettings(spec.Host, spec.Port, spec.SOCKS.Username, spec.SOCKS.Password)
+	case ProtocolHTTP:
+		out.Settings = buildProxyOutboundSettings(spec.Host, spec.Port, spec.HTTP.Username, spec.HTTP.Password)
+		if spec.HTTP.TLS {
+			st := streamSpec{Network: "tcp", Security: "tls"}
+			if spec.HTTP.Stream != nil {
+				st = *spec.HTTP.Stream
+			}
+			out.StreamSettings = buildStreamSettings(st)
+		}
+	case ProtocolWireGuard:
+		out.Settings = buildWireGuardOutboundSettings(spec)
+	default:
+		return fmt.Errorf("%w: unsupported outbound protocol", ErrUnsupportedProtocol)
+	}
+	return nil
+}
+
+func buildVLESSOutboundSettings(spec *normalizedSpec) xrayVLESSSettings {
+	return xrayVLESSSettings{
+		Vnext: []xrayVLESSVnext{{
+			Address: spec.Host,
+			Port:    spec.Port,
+			Users: []xrayVLESSUser{{
+				ID:         spec.VLESS.UUID,
+				Encryption: "none",
+				Flow:       spec.VLESS.Flow,
+			}},
+		}},
+	}
+}
+
+func buildVMessOutboundSettings(spec *normalizedSpec) xrayVMessSettings {
+	return xrayVMessSettings{
+		Vnext: []xrayVMessVnext{{
+			Address: spec.Host,
+			Port:    spec.Port,
+			Users: []xrayVMessUser{{
+				ID:       spec.VMess.UUID,
+				AlterID:  spec.VMess.AlterID,
+				Security: spec.VMess.Security,
+			}},
+		}},
+	}
+}
+
+func buildProxyOutboundSettings(host string, port int, username, password string) xrayProxySettings {
+	srv := xrayProxyServer{
+		Address: host,
+		Port:    port,
+	}
+	if username != "" {
+		srv.Users = []xrayProxyUser{{
+			User: username,
+			Pass: password,
+		}}
+	}
+	return xrayProxySettings{Servers: []xrayProxyServer{srv}}
+}
+
+func buildWireGuardOutboundSettings(spec *normalizedSpec) xrayWireGuardSettings {
+	wg := spec.WireGuard
+	return xrayWireGuardSettings{
+		SecretKey: wg.PrivateKey,
+		Address:   append([]string(nil), wg.Addresses...),
+		Peers: []xrayWireGuardPeer{{
+			PublicKey:    wg.PublicKey,
+			PreSharedKey: wg.PresharedKey,
+			AllowedIPs:   append([]string(nil), wg.AllowedIPs...),
+			Endpoint:     net.JoinHostPort(spec.Host, strconv.Itoa(spec.Port)),
+			KeepAlive:    wg.KeepAlive,
+		}},
+		MTU:         wg.MTU,
+		Reserved:    append([]int(nil), wg.Reserved...),
+		NoKernelTun: true,
+	}
 }
 
 func buildStreamSettings(st streamSpec) *xrayStreamSettings {

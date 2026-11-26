@@ -5,6 +5,10 @@ import (
 	"math"
 	"testing"
 	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
+	"github.com/stretchr/testify/require"
 )
 
 func float64Ptr(v float64) *float64 {
@@ -14,9 +18,7 @@ func float64Ptr(v float64) *float64 {
 func TestCertExpiryDaysAlertMetric(t *testing.T) {
 	t.Parallel()
 
-	if !IsValidMetric(MetricCertExpiryDays) {
-		t.Fatalf("IsValidMetric(%q) = false, want true", MetricCertExpiryDays)
-	}
+	require.True(t, IsValidMetric(MetricCertExpiryDays))
 
 	rule := AlertRule{
 		ID:          41,
@@ -28,17 +30,20 @@ func TestCertExpiryDaysAlertMetric(t *testing.T) {
 		Severity:    SeverityWarning,
 		Enabled:     true,
 	}
-	if err := rule.Validate(); err != nil {
-		t.Fatalf("rule.Validate() failed: %v", err)
-	}
+	require.NoError(t, rule.Validate())
 
 	now := time.Date(2026, 11, 26, 15, 0, 0, 0, time.UTC)
 	store := newMemAlertStore(rule)
-	notifier := &recordingNotifier{}
+	notifier := NewMockNotifier(t)
+	notifier.EXPECT().SendAlert(mock.Anything, mock.MatchedBy(func(ev AlertEvent) bool {
+		return ev.RuleID == 41 && ev.State == AlertStateFiring && ev.Value == 14.0
+	})).Return(nil).Once()
+	notifier.EXPECT().SendAlert(mock.Anything, mock.MatchedBy(func(ev AlertEvent) bool {
+		return ev.RuleID == 41 && ev.State == AlertStateResolved && ev.Value == 365.0
+	})).Return(nil).Once()
+
 	engine, err := NewAlertEngine(store, notifier, WithClock(func() time.Time { return now }))
-	if err != nil {
-		t.Fatalf("NewAlertEngine: %v", err)
-	}
+	require.NoError(t, err)
 
 	ctx := context.Background()
 
@@ -49,9 +54,8 @@ func TestCertExpiryDaysAlertMetric(t *testing.T) {
 		Reachable:      true,
 		CertExpiryDays: nil,
 	}})
-	if err != nil || len(trans) != 0 {
-		t.Fatalf("nil CertExpiryDays should be ignored, got (%+v, %v)", trans, err)
-	}
+	require.NoError(t, err)
+	assert.Empty(t, trans)
 
 	// 2. Non-finite CertExpiryDays (NaN/Inf) MUST also be skipped safely.
 	trans, err = engine.Evaluate(ctx, []NodeSnapshot{{
@@ -60,9 +64,8 @@ func TestCertExpiryDaysAlertMetric(t *testing.T) {
 		Reachable:      true,
 		CertExpiryDays: float64Ptr(math.NaN()),
 	}})
-	if err != nil || len(trans) != 0 {
-		t.Fatalf("NaN CertExpiryDays should be ignored, got (%+v, %v)", trans, err)
-	}
+	require.NoError(t, err)
+	assert.Empty(t, trans)
 
 	// 3. CertExpiryDays = 14.0 (< 30) MUST fire and notify once.
 	now = now.Add(time.Minute)
@@ -72,12 +75,10 @@ func TestCertExpiryDaysAlertMetric(t *testing.T) {
 		Reachable:      true,
 		CertExpiryDays: float64Ptr(14.0),
 	}})
-	if err != nil {
-		t.Fatalf("Evaluate(14.0): %v", err)
-	}
-	if len(trans) != 1 || trans[0].State != AlertStateFiring || trans[0].Value != 14.0 {
-		t.Fatalf("expected 1 firing event with value=14.0, got %+v", trans)
-	}
+	require.NoError(t, err)
+	require.Len(t, trans, 1)
+	assert.Equal(t, AlertStateFiring, trans[0].State)
+	assert.InDelta(t, 14.0, trans[0].Value, 1e-9)
 
 	// 4. Subsequent nil CertExpiryDays (temporary unknown) skips without falsely resolving.
 	now = now.Add(time.Minute)
@@ -87,9 +88,8 @@ func TestCertExpiryDaysAlertMetric(t *testing.T) {
 		Reachable:      true,
 		CertExpiryDays: nil,
 	}})
-	if err != nil || len(trans) != 0 {
-		t.Fatalf("nil CertExpiryDays while firing should skip without resolving, got (%+v, %v)", trans, err)
-	}
+	require.NoError(t, err)
+	assert.Empty(t, trans)
 
 	// 5. Renewed certificate (CertExpiryDays = 365.0) MUST resolve the alert.
 	now = now.Add(time.Minute)
@@ -99,15 +99,8 @@ func TestCertExpiryDaysAlertMetric(t *testing.T) {
 		Reachable:      true,
 		CertExpiryDays: float64Ptr(365.0),
 	}})
-	if err != nil {
-		t.Fatalf("Evaluate(365.0): %v", err)
-	}
-	if len(trans) != 1 || trans[0].State != AlertStateResolved || trans[0].Value != 365.0 {
-		t.Fatalf("expected 1 resolved event with value=365.0, got %+v", trans)
-	}
-
-	events := notifier.Events()
-	if len(events) != 2 || events[0].State != AlertStateFiring || events[1].State != AlertStateResolved {
-		t.Fatalf("expected [firing, resolved] notifications, got %+v", events)
-	}
+	require.NoError(t, err)
+	require.Len(t, trans, 1)
+	assert.Equal(t, AlertStateResolved, trans[0].State)
+	assert.InDelta(t, 365.0, trans[0].Value, 1e-9)
 }

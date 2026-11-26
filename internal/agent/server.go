@@ -76,46 +76,17 @@ type Server struct {
 
 // NewServer validates cfg fail-closed and initializes the mTLS agent server.
 func NewServer(cfg ServerConfig) (*Server, error) {
-	listenAddr := strings.TrimSpace(cfg.ListenAddr)
-	if listenAddr == "" {
-		listenAddr = DefaultListenAddr
+	listenAddr, role, err := validateServerBasics(cfg)
+	if err != nil {
+		return nil, err
 	}
-	if err := ValidateListenAddr(listenAddr); err != nil {
-		return nil, fmt.Errorf("%w: %w", ErrInvalidServerConfig, err)
+	syncer, err := initServerUserSyncer(cfg)
+	if err != nil {
+		return nil, err
 	}
-
-	role := strings.ToLower(strings.TrimSpace(cfg.Role))
-	if role == "" {
-		role = "exit"
-	}
-	if role != "exit" && role != "relay" {
-		return nil, fmt.Errorf("%w: role must be exit or relay", ErrInvalidServerConfig)
-	}
-
-	if err := validateServerTLSConfig(cfg.TLSConfig); err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrInvalidServerConfig, err)
-	}
-	if cfg.XrayManager == nil {
-		return nil, fmt.Errorf("%w: XrayManager is required", ErrInvalidServerConfig)
-	}
-
-	syncer := cfg.UserSyncer
-	if syncer == nil && cfg.GRPCClient != nil {
-		var err error
-		syncer, err = NewUserSyncer(
-			cfg.GRPCClient,
-			WithInstanceInspector(cfg.XrayManager, cfg.XrayManager.InitialUsers),
-		)
-		if err != nil {
-			return nil, fmt.Errorf("%w: %v", ErrInvalidServerConfig, err)
-		}
-		if initUsers := cfg.XrayManager.InitialUsers(); len(initUsers) > 0 {
-			syncer.ResetFromConfig(initUsers)
-		}
-	}
-	if syncer != nil {
-		syncer.SetInstanceInspector(cfg.XrayManager, cfg.XrayManager.InitialUsers)
-		cfg.XrayManager.SetOnConfigApplied(syncer.ResetFromConfig)
+	prober, err := initServerProber(cfg)
+	if err != nil {
+		return nil, err
 	}
 
 	trafficTracker := NewTrafficDeltaTracker()
@@ -127,31 +98,18 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 	if sysMetrics == nil {
 		sysMetrics = NewSysMetricsCollector(SysMetricsConfig{})
 	}
-
-	prober := cfg.Prober
-	if prober == nil {
-		var err error
-		prober, err = NewProber(ProberConfig{})
-		if err != nil {
-			return nil, fmt.Errorf("%w: %v", ErrInvalidServerConfig, err)
-		}
-	}
-
 	agentVer := strings.TrimSpace(cfg.AgentVersion)
 	if agentVer == "" {
 		agentVer = version.Version
 	}
-
 	clock := cfg.Clock
 	if clock == nil {
 		clock = time.Now
 	}
-
 	maxBody := cfg.MaxBodyBytes
 	if maxBody <= 0 {
 		maxBody = proto.DefaultMaxBodyBytes
 	}
-
 	errLog := cfg.ErrorLog
 	if errLog == nil {
 		errLog = log.New(io.Discard, "", 0)
@@ -179,6 +137,65 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 	return s, nil
 }
 
+func validateServerBasics(cfg ServerConfig) (string, string, error) {
+	listenAddr := strings.TrimSpace(cfg.ListenAddr)
+	if listenAddr == "" {
+		listenAddr = DefaultListenAddr
+	}
+	if err := ValidateListenAddr(listenAddr); err != nil {
+		return "", "", fmt.Errorf("%w: %w", ErrInvalidServerConfig, err)
+	}
+
+	role := strings.ToLower(strings.TrimSpace(cfg.Role))
+	if role == "" {
+		role = "exit"
+	}
+	if role != "exit" && role != "relay" {
+		return "", "", fmt.Errorf("%w: role must be exit or relay", ErrInvalidServerConfig)
+	}
+
+	if err := validateServerTLSConfig(cfg.TLSConfig); err != nil {
+		return "", "", fmt.Errorf("%w: %w", ErrInvalidServerConfig, err)
+	}
+	if cfg.XrayManager == nil {
+		return "", "", fmt.Errorf("%w: XrayManager is required", ErrInvalidServerConfig)
+	}
+	return listenAddr, role, nil
+}
+
+func initServerUserSyncer(cfg ServerConfig) (*UserSyncer, error) {
+	syncer := cfg.UserSyncer
+	if syncer == nil && cfg.GRPCClient != nil {
+		var err error
+		syncer, err = NewUserSyncer(
+			cfg.GRPCClient,
+			WithInstanceInspector(cfg.XrayManager, cfg.XrayManager.InitialUsers),
+		)
+		if err != nil {
+			return nil, fmt.Errorf("%w: %w", ErrInvalidServerConfig, err)
+		}
+		if initUsers := cfg.XrayManager.InitialUsers(); len(initUsers) > 0 {
+			syncer.ResetFromConfig(initUsers)
+		}
+	}
+	if syncer != nil {
+		syncer.SetInstanceInspector(cfg.XrayManager, cfg.XrayManager.InitialUsers)
+		cfg.XrayManager.SetOnConfigApplied(syncer.ResetFromConfig)
+	}
+	return syncer, nil
+}
+
+func initServerProber(cfg ServerConfig) (*Prober, error) {
+	if cfg.Prober != nil {
+		return cfg.Prober, nil
+	}
+	prober, err := NewProber(ProberConfig{})
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrInvalidServerConfig, err)
+	}
+	return prober, nil
+}
+
 // ListenAddr returns the validated configured listen address.
 func (s *Server) ListenAddr() string {
 	return s.listenAddr
@@ -194,7 +211,8 @@ func (s *Server) ListenAndServe(ctx context.Context) error {
 	if err := ValidateListenAddr(s.listenAddr); err != nil {
 		return err
 	}
-	ln, err := net.Listen("tcp", s.listenAddr)
+	var lc net.ListenConfig
+	ln, err := lc.Listen(ctx, "tcp", s.listenAddr)
 	if err != nil {
 		return fmt.Errorf("agent: listen %s: %w", s.listenAddr, err)
 	}
@@ -264,51 +282,31 @@ func (s *Server) buildHandler() http.Handler {
 
 		switch r.URL.Path {
 		case proto.PathHealth:
-			if r.Method != http.MethodGet {
-				writeMethodNotAllowed(w, http.MethodGet)
-				return
-			}
-			s.handleHealth(w, r)
+			dispatchMethod(w, r, http.MethodGet, s.handleHealth)
 		case proto.PathMetrics:
-			if r.Method != http.MethodGet {
-				writeMethodNotAllowed(w, http.MethodGet)
-				return
-			}
-			s.handleMetrics(w, r)
+			dispatchMethod(w, r, http.MethodGet, s.handleMetrics)
 		case proto.PathXrayConfig:
-			if r.Method != http.MethodPut {
-				writeMethodNotAllowed(w, http.MethodPut)
-				return
-			}
-			s.handleApplyConfig(w, r)
+			dispatchMethod(w, r, http.MethodPut, s.handleApplyConfig)
 		case proto.PathXrayUsersSync:
-			if r.Method != http.MethodPost {
-				writeMethodNotAllowed(w, http.MethodPost)
-				return
-			}
-			s.handleSyncUsers(w, r)
+			dispatchMethod(w, r, http.MethodPost, s.handleSyncUsers)
 		case proto.PathProbeUpstream:
-			if r.Method != http.MethodPost {
-				writeMethodNotAllowed(w, http.MethodPost)
-				return
-			}
-			s.handleProbeUpstream(w, r)
+			dispatchMethod(w, r, http.MethodPost, s.handleProbeUpstream)
 		case proto.PathProbeTransit:
-			if r.Method != http.MethodPost {
-				writeMethodNotAllowed(w, http.MethodPost)
-				return
-			}
-			s.handleProbeTransit(w, r)
+			dispatchMethod(w, r, http.MethodPost, s.handleProbeTransit)
 		case proto.PathXrayRestart:
-			if r.Method != http.MethodPost {
-				writeMethodNotAllowed(w, http.MethodPost)
-				return
-			}
-			s.handleRestartXray(w, r)
+			dispatchMethod(w, r, http.MethodPost, s.handleRestartXray)
 		default:
 			proto.WriteError(w, http.StatusNotFound, "not_found", "endpoint not found")
 		}
 	})
+}
+
+func dispatchMethod(w http.ResponseWriter, r *http.Request, allow string, h http.HandlerFunc) {
+	if r.Method != allow {
+		writeMethodNotAllowed(w, allow)
+		return
+	}
+	h(w, r)
 }
 
 func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
@@ -342,42 +340,20 @@ func (s *Server) handleMetrics(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if s.grpcClient == nil {
-		proto.WriteJSON(w, http.StatusOK, proto.MetricsResponse{
-			Timestamp:   s.clock().UTC().Unix(),
-			System:      sys,
-			UserTraffic: []proto.UserTrafficDelta{},
-		})
-		return
-	}
-
-	if s.xray != nil && !s.xray.Status(r.Context()).XrayRunning {
-		proto.WriteJSON(w, http.StatusOK, proto.MetricsResponse{
-			Timestamp:   s.clock().UTC().Unix(),
-			System:      sys,
-			UserTraffic: []proto.UserTrafficDelta{},
-		})
+	if s.grpcClient == nil || !s.isXrayRunning(r.Context()) {
+		s.writeEmptyTrafficMetrics(w, sys)
 		return
 	}
 
 	s.trafficPollMu.Lock()
 	defer s.trafficPollMu.Unlock()
 
-	if curID, ierr := s.xray.InstanceID(r.Context()); ierr == nil && curID != "" {
-		if s.lastMetricsInstance != "" && curID != s.lastMetricsInstance {
-			s.trafficTracker.Reset()
-		}
-		s.lastMetricsInstance = curID
-	}
+	s.syncMetricsInstanceLocked(r.Context())
 
 	totals, terr := s.grpcClient.QueryUserTraffic(r.Context(), false)
 	if terr != nil {
-		if s.xray != nil && !s.xray.Status(r.Context()).XrayRunning {
-			proto.WriteJSON(w, http.StatusOK, proto.MetricsResponse{
-				Timestamp:   s.clock().UTC().Unix(),
-				System:      sys,
-				UserTraffic: []proto.UserTrafficDelta{},
-			})
+		if !s.isXrayRunning(r.Context()) {
+			s.writeEmptyTrafficMetrics(w, sys)
 			return
 		}
 		s.errorLog.Printf("metrics: xray QueryUserTraffic failed: %s", SanitizeError(terr))
@@ -386,6 +362,33 @@ func (s *Server) handleMetrics(w http.ResponseWriter, r *http.Request) {
 	}
 
 	snap := s.trafficTracker.Prepare(totals)
+	s.writeCommittedMetrics(w, r, sys, snap)
+}
+
+func (s *Server) isXrayRunning(ctx context.Context) bool {
+	return s.xray == nil || s.xray.Status(ctx).XrayRunning
+}
+
+func (s *Server) writeEmptyTrafficMetrics(w http.ResponseWriter, sys proto.SystemMetrics) {
+	proto.WriteJSON(w, http.StatusOK, proto.MetricsResponse{
+		Timestamp:   s.clock().UTC().Unix(),
+		System:      sys,
+		UserTraffic: []proto.UserTrafficDelta{},
+	})
+}
+
+func (s *Server) syncMetricsInstanceLocked(ctx context.Context) {
+	curID, ierr := s.xray.InstanceID(ctx)
+	if ierr != nil || curID == "" {
+		return
+	}
+	if s.lastMetricsInstance != "" && curID != s.lastMetricsInstance {
+		s.trafficTracker.Reset()
+	}
+	s.lastMetricsInstance = curID
+}
+
+func (s *Server) writeCommittedMetrics(w http.ResponseWriter, r *http.Request, sys proto.SystemMetrics, snap TrafficDeltaSnapshot) {
 	buf, merr := json.Marshal(proto.MetricsResponse{
 		Timestamp:   s.clock().UTC().Unix(),
 		System:      sys,
@@ -400,14 +403,14 @@ func (s *Server) handleMetrics(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.WriteHeader(http.StatusOK)
-	payload := append(buf, '\n')
-	written, werr := w.Write(payload)
+	buf = append(buf, '\n')
+	written, werr := w.Write(buf)
 	if werr == nil {
 		if ferr := http.NewResponseController(w).Flush(); ferr != nil && !errors.Is(ferr, http.ErrNotSupported) {
 			werr = ferr
 		}
 	}
-	if werr == nil && written == len(payload) && r.Context().Err() == nil {
+	if werr == nil && written == len(buf) && r.Context().Err() == nil {
 		s.trafficTracker.Commit(snap)
 	}
 }

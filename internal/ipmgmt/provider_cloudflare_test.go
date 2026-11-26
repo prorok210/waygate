@@ -3,12 +3,14 @@ package ipmgmt
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestCloudflareProvider_UpdateCreateDeleteAndRollbackCapture(t *testing.T) {
@@ -103,17 +105,17 @@ func TestCloudflareProvider_UpdateCreateDeleteAndRollbackCapture(t *testing.T) {
 		"api_token": testToken,
 		"zone_id":   zoneID,
 	}, WithBaseURL(srv.URL))
-	if err != nil {
-		t.Fatalf("NewProvider(cloudflare): %v", err)
-	}
-	if prov.Kind() != ProviderKindCloudflare || !prov.Capabilities().CanManageDNS || prov.Capabilities().CanAllocateIP {
-		t.Fatalf("unexpected cloudflare capabilities: %+v", prov.Capabilities())
-	}
-	if strings.Contains(prov.(*CloudflareProvider).String(), testToken) {
-		t.Fatal("CloudflareProvider.String() leaked api_token")
-	}
+	require.NoError(t, err)
+	assert.Equal(t, ProviderKindCloudflare, prov.Kind())
+	assert.True(t, prov.Capabilities().CanManageDNS)
+	assert.False(t, prov.Capabilities().CanAllocateIP)
 
-	dnsProv := prov.(DNSProvider)
+	cfProv, ok := prov.(*CloudflareProvider)
+	require.True(t, ok)
+	assert.NotContains(t, cfProv.String(), testToken)
+
+	dnsProv, ok := prov.(DNSProvider)
+	require.True(t, ok)
 	proxiedFalse := false
 
 	// Update existing A record AND create new AAAA record in one call.
@@ -123,26 +125,26 @@ func TestCloudflareProvider_UpdateCreateDeleteAndRollbackCapture(t *testing.T) {
 			{Type: "AAAA", Name: "relay.example.com", Content: "2001:db8::20"},
 		},
 	})
-	if err != nil {
-		t.Fatalf("UpdateRecords: %v", err)
-	}
-	if len(changes) != 2 {
-		t.Fatalf("expected 2 changes, got %d: %+v", len(changes), changes)
-	}
+	require.NoError(t, err)
+	require.Len(t, changes, 2)
 
 	// Verify exact prior values captured on existing A record.
 	aChange := changes[0]
-	if aChange.Created || aChange.RecordID != "rec-a-1" ||
-		aChange.PreviousContent != "192.0.2.10" || aChange.PreviousTTL != 300 || !aChange.PreviousProxied ||
-		aChange.NewContent != "198.51.100.20" || aChange.NewTTL != 120 || aChange.NewProxied {
-		t.Fatalf("unexpected A record change snapshot: %+v", aChange)
-	}
+	assert.False(t, aChange.Created)
+	assert.Equal(t, "rec-a-1", aChange.RecordID)
+	assert.Equal(t, "192.0.2.10", aChange.PreviousContent)
+	assert.Equal(t, 300, aChange.PreviousTTL)
+	assert.True(t, aChange.PreviousProxied)
+	assert.Equal(t, "198.51.100.20", aChange.NewContent)
+	assert.Equal(t, 120, aChange.NewTTL)
+	assert.False(t, aChange.NewProxied)
 
 	// Verify created AAAA record snapshot.
 	aaaaChange := changes[1]
-	if !aaaaChange.Created || aaaaChange.RecordID != "rec-aaaa-2" || aaaaChange.NewContent != "2001:db8::20" || aaaaChange.NewTTL != 1 {
-		t.Fatalf("unexpected AAAA record change snapshot: %+v", aaaaChange)
-	}
+	assert.True(t, aaaaChange.Created)
+	assert.Equal(t, "rec-aaaa-2", aaaaChange.RecordID)
+	assert.Equal(t, "2001:db8::20", aaaaChange.NewContent)
+	assert.Equal(t, 1, aaaaChange.NewTTL)
 
 	// Now roll back using captured DNSRecordChange values!
 	prevProxied := aChange.PreviousProxied
@@ -152,19 +154,17 @@ func TestCloudflareProvider_UpdateCreateDeleteAndRollbackCapture(t *testing.T) {
 			{Type: "AAAA", Name: aaaaChange.Name, Delete: true},
 		},
 	})
-	if err != nil {
-		t.Fatalf("rollback UpdateRecords: %v", err)
-	}
+	require.NoError(t, err)
 
 	mu.Lock()
 	defer mu.Unlock()
-	restoredA, ok := records["A|relay.example.com"]
-	if !ok || restoredA.Content != "192.0.2.10" || restoredA.TTL != 300 || !restoredA.Proxied {
-		t.Fatalf("A record not restored to exact prior state: %+v", restoredA)
-	}
-	if _, exists := records["AAAA|relay.example.com"]; exists {
-		t.Fatal("newly created AAAA record was not deleted during rollback")
-	}
+	restoredA, existsA := records["A|relay.example.com"]
+	require.True(t, existsA)
+	assert.Equal(t, "192.0.2.10", restoredA.Content)
+	assert.Equal(t, 300, restoredA.TTL)
+	assert.True(t, restoredA.Proxied)
+	_, existsAAAA := records["AAAA|relay.example.com"]
+	assert.False(t, existsAAAA, "newly created AAAA record was not deleted during rollback")
 }
 
 func TestCloudflareProvider_FailClosedValidationAndNoTokenLeak(t *testing.T) {
@@ -173,7 +173,7 @@ func TestCloudflareProvider_FailClosedValidationAndNoTokenLeak(t *testing.T) {
 	const testToken = "test-token-cf"
 
 	apiCalls := 0
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		apiCalls++
 		w.WriteHeader(http.StatusForbidden)
 		_, _ = w.Write([]byte(`{"success":false,"errors":[{"code":9109,"message":"denied for ` + testToken + `"}]}`))
@@ -184,10 +184,9 @@ func TestCloudflareProvider_FailClosedValidationAndNoTokenLeak(t *testing.T) {
 		"api_token": testToken,
 		"zone_id":   "zone-example-02",
 	}, WithBaseURL(srv.URL))
-	if err != nil {
-		t.Fatalf("NewProvider: %v", err)
-	}
-	dnsProv := prov.(DNSProvider)
+	require.NoError(t, err)
+	dnsProv, ok := prov.(DNSProvider)
+	require.True(t, ok)
 
 	// Invalid 2nd record (private IP) must fail BEFORE any HTTP call is made!
 	_, err = dnsProv.UpdateRecords(context.Background(), DNSUpdateRequest{
@@ -196,12 +195,8 @@ func TestCloudflareProvider_FailClosedValidationAndNoTokenLeak(t *testing.T) {
 			{Type: "A", Name: "exit.example.com", Content: "10.250.0.1"},
 		},
 	})
-	if !errors.Is(err, ErrInvalidIP) {
-		t.Fatalf("expected ErrInvalidIP, got %v", err)
-	}
-	if apiCalls != 0 {
-		t.Fatalf("expected 0 API calls on pre-validation failure, got %d", apiCalls)
-	}
+	require.ErrorIs(t, err, ErrInvalidIP)
+	assert.Equal(t, 0, apiCalls, "expected 0 API calls on pre-validation failure")
 
 	// Token leak test on API error.
 	_, err = dnsProv.UpdateRecords(context.Background(), DNSUpdateRequest{
@@ -209,33 +204,30 @@ func TestCloudflareProvider_FailClosedValidationAndNoTokenLeak(t *testing.T) {
 			{Type: "A", Name: "relay.example.com", Content: "198.51.100.10"},
 		},
 	})
-	if err == nil {
-		t.Fatal("expected HTTP 403 error")
-	}
-	if strings.Contains(err.Error(), testToken) {
-		t.Fatalf("cloudflare error leaked API token: %q", err.Error())
-	}
-	if !strings.Contains(err.Error(), "[REDACTED]") {
-		t.Errorf("expected redacted marker in error, got %q", err.Error())
-	}
+	require.Error(t, err)
+	assert.NotContains(t, err.Error(), testToken)
+	assert.Contains(t, err.Error(), "[REDACTED]")
 
 	// Ambiguous multiple matching records rejected fail-closed.
-	dupSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	dupSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write([]byte(`{"success":true,"errors":[],"result":[
 			{"id":"r1","type":"A","name":"relay.example.com","content":"192.0.2.1","ttl":120,"proxied":false},
 			{"id":"r2","type":"A","name":"relay.example.com","content":"192.0.2.2","ttl":120,"proxied":false}
 		]}`))
 	}))
 	defer dupSrv.Close()
-	dupProv, _ := NewProvider(ProviderKindCloudflare, map[string]string{
+	dupProv, err := NewProvider(ProviderKindCloudflare, map[string]string{
 		"api_token": testToken,
 		"zone_id":   "zone-example-02",
 	}, WithBaseURL(dupSrv.URL))
-	if _, err := dupProv.(DNSProvider).UpdateRecords(context.Background(), DNSUpdateRequest{
+	require.NoError(t, err)
+	dupDNS, ok := dupProv.(DNSProvider)
+	require.True(t, ok)
+	_, err = dupDNS.UpdateRecords(context.Background(), DNSUpdateRequest{
 		Records: []DNSRecord{{Type: "A", Name: "relay.example.com", Content: "198.51.100.10"}},
-	}); err == nil || !strings.Contains(err.Error(), "ambiguous") {
-		t.Fatalf("expected ambiguous record rejection, got %v", err)
-	}
+	})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "ambiguous")
 
 	// Partial failure returns already-applied changes alongside the error so callers can roll back.
 	partialSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -250,20 +242,20 @@ func TestCloudflareProvider_FailClosedValidationAndNoTokenLeak(t *testing.T) {
 		}
 	}))
 	defer partialSrv.Close()
-	partialProv, _ := NewProvider(ProviderKindCloudflare, map[string]string{
+	partialProv, err := NewProvider(ProviderKindCloudflare, map[string]string{
 		"api_token": testToken,
 		"zone_id":   "zone-example-02",
 	}, WithBaseURL(partialSrv.URL))
-	partialChanges, err := partialProv.(DNSProvider).UpdateRecords(context.Background(), DNSUpdateRequest{
+	require.NoError(t, err)
+	partialDNS, ok := partialProv.(DNSProvider)
+	require.True(t, ok)
+	partialChanges, err := partialDNS.UpdateRecords(context.Background(), DNSUpdateRequest{
 		Records: []DNSRecord{
 			{Type: "A", Name: "relay.example.com", Content: "198.51.100.1"},
 			{Type: "AAAA", Name: "relay.example.com", Content: "2001:db8::1"},
 		},
 	})
-	if err == nil {
-		t.Fatal("expected partial failure error on second DNS record")
-	}
-	if len(partialChanges) != 1 || partialChanges[0].PreviousContent != "192.0.2.1" {
-		t.Fatalf("expected first applied DNS change returned for rollback, got %+v", partialChanges)
-	}
+	require.Error(t, err)
+	require.Len(t, partialChanges, 1)
+	assert.Equal(t, "192.0.2.1", partialChanges[0].PreviousContent)
 }

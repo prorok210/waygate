@@ -487,101 +487,129 @@ func (s *UserSyncer) Sync(ctx context.Context, req proto.SyncUsersRequest) (prot
 	s.reconcileInstanceLocked(ctx)
 
 	var resp proto.SyncUsersResponse
-
 	for _, inb := range req.Inbounds {
-		cur, ok := s.state[inb.Tag]
-		if !ok {
-			cur = make(map[string]proto.XrayUser)
-			s.state[inb.Tag] = cur
-		}
+		s.syncInboundLocked(ctx, inb, &resp)
+	}
+	return resp, nil
+}
 
-		desired := make(map[string]proto.XrayUser, len(inb.Users))
-		for _, u := range inb.Users {
-			desired[u.Email] = u
-		}
-
-		// 1. Remove users no longer in desired set (sorted for deterministic behavior).
-		toRemove := make([]string, 0)
-		for email := range cur {
-			if _, keep := desired[email]; !keep {
-				toRemove = append(toRemove, email)
-			}
-		}
-		sort.Strings(toRemove)
-		for _, email := range toRemove {
-			if err := s.client.RemoveUser(ctx, inb.Tag, email); err != nil {
-				if isUserNotFoundErr(err) {
-					delete(cur, email)
-					continue
-				}
-				resp.Errors = append(resp.Errors, SanitizeText(fmt.Sprintf("remove %s from %s: %v", email, inb.Tag, err), 160))
-				continue
-			}
-			delete(cur, email)
-			resp.Removed++
-		}
-
-		// 2. Add new users or rotate changed users (UUID/Flow changed -> Remove + Add).
-		desiredEmails := make([]string, 0, len(desired))
-		for email := range desired {
-			desiredEmails = append(desiredEmails, email)
-		}
-		sort.Strings(desiredEmails)
-
-		for _, email := range desiredEmails {
-			want := desired[email]
-			if existing, exists := cur[email]; exists {
-				if existing.UUID == want.UUID && existing.Flow == want.Flow {
-					resp.Unchanged++
-					continue
-				}
-				rmErr := s.client.RemoveUser(ctx, inb.Tag, email)
-				if rmErr != nil && !isUserNotFoundErr(rmErr) {
-					resp.Errors = append(resp.Errors, SanitizeText(fmt.Sprintf("rotate-remove %s on %s: %v", email, inb.Tag, rmErr), 160))
-					continue
-				}
-				delete(cur, email)
-				if rmErr == nil {
-					resp.Removed++
-				}
-				if addErr := s.client.AddUser(ctx, inb.Tag, want); addErr != nil {
-					resp.Errors = append(resp.Errors, SanitizeText(fmt.Sprintf("rotate-add %s on %s: %v", email, inb.Tag, addErr), 160))
-					continue
-				}
-				cur[email] = want
-				resp.Added++
-				continue
-			}
-
-			if err := s.client.AddUser(ctx, inb.Tag, want); err != nil {
-				if isUserAlreadyExistsErr(err) {
-					// Xray keys users by email alone; an untracked existing user may hold a
-					// stale/revoked UUID or Flow. Remove and re-add to guarantee exact convergence.
-					rmErr := s.client.RemoveUser(ctx, inb.Tag, email)
-					if rmErr != nil && !isUserNotFoundErr(rmErr) {
-						resp.Errors = append(resp.Errors, SanitizeText(fmt.Sprintf("reconcile-remove %s on %s: %v", email, inb.Tag, rmErr), 160))
-						continue
-					}
-					if retryErr := s.client.AddUser(ctx, inb.Tag, want); retryErr != nil {
-						resp.Errors = append(resp.Errors, SanitizeText(fmt.Sprintf("reconcile-add %s on %s: %v", email, inb.Tag, retryErr), 160))
-						continue
-					}
-					cur[email] = want
-					if rmErr == nil {
-						resp.Removed++
-					}
-					resp.Added++
-					continue
-				}
-				resp.Errors = append(resp.Errors, SanitizeText(fmt.Sprintf("add %s to %s: %v", email, inb.Tag, err), 160))
-				continue
-			}
-			cur[email] = want
-			resp.Added++
-		}
+func (s *UserSyncer) syncInboundLocked(ctx context.Context, inb proto.InboundUsers, resp *proto.SyncUsersResponse) {
+	cur, ok := s.state[inb.Tag]
+	if !ok {
+		cur = make(map[string]proto.XrayUser)
+		s.state[inb.Tag] = cur
 	}
 
-	return resp, nil
+	desired := make(map[string]proto.XrayUser, len(inb.Users))
+	for _, u := range inb.Users {
+		desired[u.Email] = u
+	}
+
+	s.removeStaleUsersLocked(ctx, inb.Tag, cur, desired, resp)
+	s.reconcileDesiredUsersLocked(ctx, inb.Tag, cur, desired, resp)
+}
+
+func (s *UserSyncer) removeStaleUsersLocked(ctx context.Context, tag string, cur, desired map[string]proto.XrayUser, resp *proto.SyncUsersResponse) {
+	toRemove := make([]string, 0)
+	for email := range cur {
+		if _, keep := desired[email]; !keep {
+			toRemove = append(toRemove, email)
+		}
+	}
+	sort.Strings(toRemove)
+
+	for _, email := range toRemove {
+		if err := s.client.RemoveUser(ctx, tag, email); err != nil {
+			if isUserNotFoundErr(err) {
+				delete(cur, email)
+				continue
+			}
+			resp.Errors = append(resp.Errors, SanitizeText(fmt.Sprintf("remove %s from %s: %v", email, tag, err), 160))
+			continue
+		}
+		delete(cur, email)
+		resp.Removed++
+	}
+}
+
+func (s *UserSyncer) reconcileDesiredUsersLocked(ctx context.Context, tag string, cur, desired map[string]proto.XrayUser, resp *proto.SyncUsersResponse) {
+	desiredEmails := make([]string, 0, len(desired))
+	for email := range desired {
+		desiredEmails = append(desiredEmails, email)
+	}
+	sort.Strings(desiredEmails)
+
+	for _, email := range desiredEmails {
+		want := desired[email]
+		if existing, exists := cur[email]; exists {
+			s.reconcileExistingUserLocked(ctx, tag, email, existing, want, cur, resp)
+			continue
+		}
+		s.addMissingUserLocked(ctx, tag, email, want, cur, resp)
+	}
+}
+
+func (s *UserSyncer) reconcileExistingUserLocked(
+	ctx context.Context,
+	tag, email string,
+	existing, want proto.XrayUser,
+	cur map[string]proto.XrayUser,
+	resp *proto.SyncUsersResponse,
+) {
+	if existing.UUID == want.UUID && existing.Flow == want.Flow {
+		resp.Unchanged++
+		return
+	}
+	rmErr := s.client.RemoveUser(ctx, tag, email)
+	if rmErr != nil && !isUserNotFoundErr(rmErr) {
+		resp.Errors = append(resp.Errors, SanitizeText(fmt.Sprintf("rotate-remove %s on %s: %v", email, tag, rmErr), 160))
+		return
+	}
+	delete(cur, email)
+	if rmErr == nil {
+		resp.Removed++
+	}
+	if addErr := s.client.AddUser(ctx, tag, want); addErr != nil {
+		resp.Errors = append(resp.Errors, SanitizeText(fmt.Sprintf("rotate-add %s on %s: %v", email, tag, addErr), 160))
+		return
+	}
+	cur[email] = want
+	resp.Added++
+}
+
+func (s *UserSyncer) addMissingUserLocked(
+	ctx context.Context,
+	tag, email string,
+	want proto.XrayUser,
+	cur map[string]proto.XrayUser,
+	resp *proto.SyncUsersResponse,
+) {
+	err := s.client.AddUser(ctx, tag, want)
+	if err == nil {
+		cur[email] = want
+		resp.Added++
+		return
+	}
+	if !isUserAlreadyExistsErr(err) {
+		resp.Errors = append(resp.Errors, SanitizeText(fmt.Sprintf("add %s to %s: %v", email, tag, err), 160))
+		return
+	}
+	// Xray keys users by email alone; an untracked existing user may hold a
+	// stale/revoked UUID or Flow. Remove and re-add to guarantee exact convergence.
+	rmErr := s.client.RemoveUser(ctx, tag, email)
+	if rmErr != nil && !isUserNotFoundErr(rmErr) {
+		resp.Errors = append(resp.Errors, SanitizeText(fmt.Sprintf("reconcile-remove %s on %s: %v", email, tag, rmErr), 160))
+		return
+	}
+	if retryErr := s.client.AddUser(ctx, tag, want); retryErr != nil {
+		resp.Errors = append(resp.Errors, SanitizeText(fmt.Sprintf("reconcile-add %s on %s: %v", email, tag, retryErr), 160))
+		return
+	}
+	cur[email] = want
+	if rmErr == nil {
+		resp.Removed++
+	}
+	resp.Added++
 }
 
 func grpcStatusCode(err error) (codes.Code, bool) {
@@ -640,7 +668,7 @@ func validateSyncRequest(req proto.SyncUsersRequest) error {
 	seenTags := make(map[string]struct{}, len(req.Inbounds))
 	for _, inb := range req.Inbounds {
 		if err := validateInboundTag(inb.Tag); err != nil {
-			return fmt.Errorf("%w: %v", ErrInvalidSyncRequest, err)
+			return fmt.Errorf("%w: %w", ErrInvalidSyncRequest, err)
 		}
 		if isProtectedInboundTag(inb.Tag) {
 			return fmt.Errorf("%w: inbound %q is protected", ErrProtectedInbound, SanitizeText(inb.Tag, 64))
@@ -653,7 +681,7 @@ func validateSyncRequest(req proto.SyncUsersRequest) error {
 		seenEmails := make(map[string]struct{}, len(inb.Users))
 		for _, u := range inb.Users {
 			if err := validateXrayUser(u); err != nil {
-				return fmt.Errorf("%w: inbound %q: %v", ErrInvalidSyncRequest, SanitizeText(inb.Tag, 64), err)
+				return fmt.Errorf("%w: inbound %q: %w", ErrInvalidSyncRequest, SanitizeText(inb.Tag, 64), err)
 			}
 			if isProtectedUserEmail(u.Email) {
 				return fmt.Errorf("%w: static transit user %q cannot be modified via live sync", ErrProtectedInbound, SanitizeText(u.Email, 64))
@@ -694,6 +722,10 @@ func validateXrayUser(u proto.XrayUser) error {
 	return nil
 }
 
+func isHexDigit(c byte) bool {
+	return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')
+}
+
 func isValidUUID(s string) bool {
 	if len(s) != 36 {
 		return false
@@ -706,7 +738,7 @@ func isValidUUID(s string) bool {
 				return false
 			}
 		default:
-			if !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')) {
+			if !isHexDigit(c) {
 				return false
 			}
 		}

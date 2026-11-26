@@ -277,59 +277,60 @@ func (b *TelegramBot) HandleUpdate(ctx context.Context, update Update) error {
 		return nil
 	}
 
-	var (
-		reply   string
-		loadErr error
-	)
-
-	switch cmd {
-	case "/start":
-		reply = formatStart()
-	case "/help":
-		reply = formatHelp()
-	case "/status":
-		if b.status == nil {
-			reply = "Cluster status is currently unavailable."
-		} else {
-			st, err := b.status.ClusterStatus(ctx)
-			if err != nil {
-				loadErr = sanitizeError("status", err, b.token)
-				reply = "Failed to load cluster status."
-			} else {
-				reply = formatStatus(st)
-			}
-		}
-	case "/nodes":
-		if b.status == nil {
-			reply = "Node status is currently unavailable."
-		} else {
-			nodes, err := b.status.NodesSummary(ctx)
-			if err != nil {
-				loadErr = sanitizeError("nodes", err, b.token)
-				reply = "Failed to load nodes summary."
-			} else {
-				reply = formatNodes(nodes)
-			}
-		}
-	case "/alerts":
-		if b.status == nil {
-			reply = "Alerts status is currently unavailable."
-		} else {
-			alerts, err := b.status.ActiveAlerts(ctx)
-			if err != nil {
-				loadErr = sanitizeError("alerts", err, b.token)
-				reply = "Failed to load active alerts."
-			} else {
-				reply = formatAlerts(alerts)
-			}
-		}
-	default:
-		// Zero mutating commands: reject unknown commands with read-only guidance.
-		reply = formatUnknownCommand()
-	}
-
+	reply, loadErr := b.dispatchCommand(ctx, cmd)
 	sendErr := b.SendMessage(ctx, msg.Chat.ID, reply)
 	return errors.Join(loadErr, sendErr)
+}
+
+func (b *TelegramBot) dispatchCommand(ctx context.Context, cmd string) (string, error) {
+	switch cmd {
+	case "/start":
+		return formatStart(), nil
+	case "/help":
+		return formatHelp(), nil
+	case "/status":
+		return b.handleStatusCommand(ctx)
+	case "/nodes":
+		return b.handleNodesCommand(ctx)
+	case "/alerts":
+		return b.handleAlertsCommand(ctx)
+	default:
+		// Zero mutating commands: reject unknown commands with read-only guidance.
+		return formatUnknownCommand(), nil
+	}
+}
+
+func (b *TelegramBot) handleStatusCommand(ctx context.Context) (string, error) {
+	if b.status == nil {
+		return "Cluster status is currently unavailable.", nil
+	}
+	st, err := b.status.ClusterStatus(ctx)
+	if err != nil {
+		return "Failed to load cluster status.", sanitizeError("status", err, b.token)
+	}
+	return formatStatus(st), nil
+}
+
+func (b *TelegramBot) handleNodesCommand(ctx context.Context) (string, error) {
+	if b.status == nil {
+		return "Node status is currently unavailable.", nil
+	}
+	nodes, err := b.status.NodesSummary(ctx)
+	if err != nil {
+		return "Failed to load nodes summary.", sanitizeError("nodes", err, b.token)
+	}
+	return formatNodes(nodes), nil
+}
+
+func (b *TelegramBot) handleAlertsCommand(ctx context.Context) (string, error) {
+	if b.status == nil {
+		return "Alerts status is currently unavailable.", nil
+	}
+	alerts, err := b.status.ActiveAlerts(ctx)
+	if err != nil {
+		return "Failed to load active alerts.", sanitizeError("alerts", err, b.token)
+	}
+	return formatAlerts(alerts), nil
 }
 
 // CloseIdleConnections releases idle HTTP connections held by internal transports.
@@ -345,7 +346,7 @@ func (b *TelegramBot) CloseIdleConnections() {
 	}
 }
 
-// Run starts the long-polling loop until ctx is cancelled, returning nil on clean shutdown.
+// Run starts the long-polling loop until ctx is canceled, returning nil on clean shutdown.
 func (b *TelegramBot) Run(ctx context.Context) error {
 	defer b.CloseIdleConnections()
 	var offset int64
@@ -500,60 +501,72 @@ func newSafeDialContext(allowLoopback bool, lookup lookupNetIPFunc) func(ctx con
 		if err != nil {
 			return nil, errors.New("malformed dial target")
 		}
-		if _, err := parseStrictPort(portStr); err != nil {
+		if err := validateStrictPort(portStr); err != nil {
 			return nil, errors.New("invalid dial port")
 		}
-
 		if ip, parseErr := netip.ParseAddr(host); parseErr == nil {
-			if ip.Zone() != "" {
-				return nil, errors.New("zoned dial IP is forbidden")
-			}
-			if allowLoopback && ip.IsLoopback() {
-				return dialer.DialContext(ctx, network, net.JoinHostPort(ip.String(), portStr))
-			}
-			if !isAllowedPublicIP(ip) {
-				return nil, errors.New("dial target IP is private, loopback, or reserved")
-			}
-			return dialer.DialContext(ctx, network, net.JoinHostPort(ip.String(), portStr))
+			return dialLiteralIP(ctx, dialer, network, portStr, ip, allowLoopback)
 		}
-
-		ipNet := "ip"
-		switch network {
-		case "tcp4", "udp4", "ip4":
-			ipNet = "ip4"
-		case "tcp6", "udp6", "ip6":
-			ipNet = "ip6"
-		}
-
+		ipNet := ipNetworkForDial(network)
 		if allowLoopback && strings.EqualFold(host, "localhost") {
-			ips, err := lookup(ctx, ipNet, host)
-			if err != nil || len(ips) == 0 {
-				return nil, errors.New("loopback DNS resolution failed")
-			}
-			for _, ip := range ips {
-				if !ip.IsValid() || ip.Zone() != "" || !ip.IsLoopback() {
-					return nil, errors.New("localhost resolved to non-loopback address")
-				}
-			}
-			return dialValidatedIPs(ctx, dialer, network, portStr, ips)
+			return dialLoopbackHost(ctx, dialer, lookup, network, ipNet, host, portStr)
 		}
-
-		lowerHost := strings.TrimSuffix(strings.ToLower(host), ".")
-		if err := validatePublicFQDN(lowerHost); err != nil {
-			return nil, fmt.Errorf("dial target host rejected: %w", err)
-		}
-		ips, err := lookup(ctx, ipNet, host)
-		if err != nil || len(ips) == 0 {
-			return nil, errors.New("DNS resolution failed")
-		}
-		// Verify EVERY resolved IP passes public-IP validation BEFORE dialing any IP.
-		for _, ip := range ips {
-			if !isAllowedPublicIP(ip) {
-				return nil, errors.New("resolved IP is private, loopback, or reserved")
-			}
-		}
-		return dialValidatedIPs(ctx, dialer, network, portStr, ips)
+		return dialPublicFQDN(ctx, dialer, lookup, network, ipNet, host, portStr)
 	}
+}
+
+func ipNetworkForDial(network string) string {
+	switch network {
+	case "tcp4", "udp4", "ip4":
+		return "ip4"
+	case "tcp6", "udp6", "ip6":
+		return "ip6"
+	default:
+		return "ip"
+	}
+}
+
+func dialLiteralIP(ctx context.Context, dialer *net.Dialer, network, portStr string, ip netip.Addr, allowLoopback bool) (net.Conn, error) {
+	if ip.Zone() != "" {
+		return nil, errors.New("zoned dial IP is forbidden")
+	}
+	if !allowLoopback || !ip.IsLoopback() {
+		if !isAllowedPublicIP(ip) {
+			return nil, errors.New("dial target IP is private, loopback, or reserved")
+		}
+	}
+	return dialer.DialContext(ctx, network, net.JoinHostPort(ip.String(), portStr))
+}
+
+func dialLoopbackHost(ctx context.Context, dialer *net.Dialer, lookup lookupNetIPFunc, network, ipNet, host, portStr string) (net.Conn, error) {
+	ips, err := lookup(ctx, ipNet, host)
+	if err != nil || len(ips) == 0 {
+		return nil, errors.New("loopback DNS resolution failed")
+	}
+	for _, ip := range ips {
+		if !ip.IsValid() || ip.Zone() != "" || !ip.IsLoopback() {
+			return nil, errors.New("localhost resolved to non-loopback address")
+		}
+	}
+	return dialValidatedIPs(ctx, dialer, network, portStr, ips)
+}
+
+func dialPublicFQDN(ctx context.Context, dialer *net.Dialer, lookup lookupNetIPFunc, network, ipNet, host, portStr string) (net.Conn, error) {
+	lowerHost := strings.TrimSuffix(strings.ToLower(host), ".")
+	if err := validatePublicFQDN(lowerHost); err != nil {
+		return nil, fmt.Errorf("dial target host rejected: %w", err)
+	}
+	ips, err := lookup(ctx, ipNet, host)
+	if err != nil || len(ips) == 0 {
+		return nil, errors.New("DNS resolution failed")
+	}
+	// Verify EVERY resolved IP passes public-IP validation BEFORE dialing any IP.
+	for _, ip := range ips {
+		if !isAllowedPublicIP(ip) {
+			return nil, errors.New("resolved IP is private, loopback, or reserved")
+		}
+	}
+	return dialValidatedIPs(ctx, dialer, network, portStr, ips)
 }
 
 func dialValidatedIPs(ctx context.Context, dialer *net.Dialer, network, portStr string, ips []netip.Addr) (net.Conn, error) {

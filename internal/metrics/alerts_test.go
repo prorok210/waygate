@@ -2,9 +2,14 @@ package metrics
 
 import (
 	"context"
+	"errors"
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
+	"github.com/stretchr/testify/require"
 )
 
 type memAlertStore struct {
@@ -117,9 +122,7 @@ func TestAlertEngineDurationGraceDedupAndRecovery(t *testing.T) {
 	})
 	notifier := &recordingNotifier{}
 	engine, err := NewAlertEngine(store, notifier, WithClock(func() time.Time { return now }))
-	if err != nil {
-		t.Fatalf("NewAlertEngine error: %v", err)
-	}
+	require.NoError(t, err)
 
 	ctx := context.Background()
 	highSnap := []NodeSnapshot{{NodeID: 1, NodeName: "exit-1", Reachable: true, XrayUp: true, TransitOK: true, IPHealthy: true, CPUPct: 92.5}}
@@ -127,89 +130,73 @@ func TestAlertEngineDurationGraceDedupAndRecovery(t *testing.T) {
 
 	// t=0: starts grace timer, must NOT fire yet.
 	trans, err := engine.Evaluate(ctx, highSnap)
-	if err != nil || len(trans) != 0 {
-		t.Fatalf("t=0 transitions=(%v, %v), want empty", trans, err)
-	}
+	require.NoError(t, err)
+	assert.Empty(t, trans)
 
 	// t=30s: still below 60s grace.
 	now = now.Add(30 * time.Second)
 	trans, err = engine.Evaluate(ctx, highSnap)
-	if err != nil || len(trans) != 0 {
-		t.Fatalf("t=30s transitions=(%v, %v), want empty", trans, err)
-	}
+	require.NoError(t, err)
+	assert.Empty(t, trans)
 
 	// t=40s: brief recovery resets grace window!
 	now = now.Add(10 * time.Second)
 	trans, err = engine.Evaluate(ctx, normalSnap)
-	if err != nil || len(trans) != 0 {
-		t.Fatalf("t=40s recovery reset transitions=(%v, %v), want empty", trans, err)
-	}
+	require.NoError(t, err)
+	assert.Empty(t, trans)
 
 	// t=50s: breach restarts from t=50s.
 	now = now.Add(10 * time.Second)
-	if trans, err = engine.Evaluate(ctx, highSnap); err != nil || len(trans) != 0 {
-		t.Fatalf("t=50s transitions=(%v, %v), want empty", trans, err)
-	}
+	trans, err = engine.Evaluate(ctx, highSnap)
+	require.NoError(t, err)
+	assert.Empty(t, trans)
 
 	// t=109s (59s continuous): still must NOT fire.
 	now = now.Add(59 * time.Second)
-	if trans, err = engine.Evaluate(ctx, highSnap); err != nil || len(trans) != 0 {
-		t.Fatalf("t=109s (59s elapsed) transitions=(%v, %v), want empty", trans, err)
-	}
+	trans, err = engine.Evaluate(ctx, highSnap)
+	require.NoError(t, err)
+	assert.Empty(t, trans)
 
 	// t=110s (exact 60s continuous): MUST fire once and notify once.
 	now = now.Add(1 * time.Second)
 	firedAt := now
 	trans, err = engine.Evaluate(ctx, highSnap)
-	if err != nil {
-		t.Fatalf("t=110s error: %v", err)
-	}
-	if len(trans) != 1 || trans[0].State != AlertStateFiring || trans[0].RuleID != 10 {
-		t.Fatalf("t=110s transitions = %+v, want 1 firing event", trans)
-	}
-	if len(notifier.Events()) != 1 || notifier.Events()[0].State != AlertStateFiring {
-		t.Fatalf("expected 1 firing notification, got %+v", notifier.Events())
-	}
+	require.NoError(t, err)
+	require.Len(t, trans, 1)
+	assert.Equal(t, AlertStateFiring, trans[0].State)
+	assert.Equal(t, int64(10), trans[0].RuleID)
+	require.Len(t, notifier.Events(), 1)
+	assert.Equal(t, AlertStateFiring, notifier.Events()[0].State)
 
 	// t=140s & t=170s: still breaching -> deduplicated, zero additional events or notifications.
 	now = now.Add(30 * time.Second)
-	if trans, err = engine.Evaluate(ctx, highSnap); err != nil || len(trans) != 0 {
-		t.Fatalf("t=140s expected dedup (0 transitions), got (%+v, %v)", trans, err)
-	}
-	if len(notifier.Events()) != 1 {
-		t.Fatalf("expected still 1 notification after dedup, got %d", len(notifier.Events()))
-	}
+	trans, err = engine.Evaluate(ctx, highSnap)
+	require.NoError(t, err)
+	assert.Empty(t, trans)
+	assert.Len(t, notifier.Events(), 1)
 
 	// Simulate process restart: a fresh AlertEngine sharing the same AlertStore must ALSO deduplicate.
 	restarted, err := NewAlertEngine(store, notifier, WithClock(func() time.Time { return now }))
-	if err != nil {
-		t.Fatalf("restarted NewAlertEngine error: %v", err)
-	}
+	require.NoError(t, err)
 	now = now.Add(30 * time.Second)
-	if trans, err = restarted.Evaluate(ctx, highSnap); err != nil || len(trans) != 0 {
-		t.Fatalf("post-restart dedup failed: (%+v, %v)", trans, err)
-	}
-	if len(notifier.Events()) != 1 {
-		t.Fatalf("post-restart dedup emitted duplicate notification: %+v", notifier.Events())
-	}
+	trans, err = restarted.Evaluate(ctx, highSnap)
+	require.NoError(t, err)
+	assert.Empty(t, trans)
+	assert.Len(t, notifier.Events(), 1)
 
 	// t=200s: condition clears -> MUST transition to resolved and send resolved notification.
 	now = now.Add(30 * time.Second)
 	resolvedAt := now
 	trans, err = restarted.Evaluate(ctx, normalSnap)
-	if err != nil {
-		t.Fatalf("resolve evaluate error: %v", err)
-	}
-	if len(trans) != 1 || trans[0].State != AlertStateResolved {
-		t.Fatalf("expected 1 resolved transition, got %+v", trans)
-	}
-	if !trans[0].FiredAt.Equal(firedAt) || trans[0].ResolvedAt == nil || !trans[0].ResolvedAt.Equal(resolvedAt) {
-		t.Fatalf("resolved timestamps mismatch: fired=%v resolved=%v", trans[0].FiredAt, trans[0].ResolvedAt)
-	}
+	require.NoError(t, err)
+	require.Len(t, trans, 1)
+	assert.Equal(t, AlertStateResolved, trans[0].State)
+	assert.True(t, trans[0].FiredAt.Equal(firedAt))
+	require.NotNil(t, trans[0].ResolvedAt)
+	assert.True(t, trans[0].ResolvedAt.Equal(resolvedAt))
 	notified := notifier.Events()
-	if len(notified) != 2 || notified[1].State != AlertStateResolved {
-		t.Fatalf("expected 2nd notification to be resolved, got %+v", notified)
-	}
+	require.Len(t, notified, 2)
+	assert.Equal(t, AlertStateResolved, notified[1].State)
 }
 
 func TestAlertEngineMuteSuppression(t *testing.T) {
@@ -228,11 +215,13 @@ func TestAlertEngineMuteSuppression(t *testing.T) {
 		Enabled:     true,
 		MutedUntil:  &mutedUntil,
 	})
-	notifier := &recordingNotifier{}
+	notifier := NewMockNotifier(t)
+	notifier.EXPECT().SendAlert(mock.Anything, mock.MatchedBy(func(ev AlertEvent) bool {
+		return ev.RuleID == 1 && ev.State == AlertStateFiring
+	})).Return(nil).Once()
+
 	engine, err := NewAlertEngine(store, notifier, WithClock(func() time.Time { return now }))
-	if err != nil {
-		t.Fatalf("NewAlertEngine error: %v", err)
-	}
+	require.NoError(t, err)
 
 	ctx := context.Background()
 	high := []NodeSnapshot{{NodeID: 2, NodeName: "relay-1", Reachable: true, DiskUsedPct: 95}}
@@ -240,32 +229,24 @@ func TestAlertEngineMuteSuppression(t *testing.T) {
 
 	// While now < MutedUntil: event persisted, notification suppressed.
 	trans, err := engine.Evaluate(ctx, high)
-	if err != nil || len(trans) != 1 || trans[0].State != AlertStateFiring {
-		t.Fatalf("expected persisted firing event while muted, got (%+v, %v)", trans, err)
-	}
-	if len(notifier.Events()) != 0 {
-		t.Fatalf("expected 0 notifications while muted, got %+v", notifier.Events())
-	}
+	require.NoError(t, err)
+	require.Len(t, trans, 1)
+	assert.Equal(t, AlertStateFiring, trans[0].State)
+	notifier.AssertNotCalled(t, "SendAlert", mock.Anything, mock.Anything)
 
 	// Recovery still muted -> resolved in store, notification suppressed.
 	now = now.Add(5 * time.Minute)
 	trans, err = engine.Evaluate(ctx, okSnap)
-	if err != nil || len(trans) != 1 || trans[0].State != AlertStateResolved {
-		t.Fatalf("expected resolved event while muted, got (%+v, %v)", trans, err)
-	}
-	if len(notifier.Events()) != 0 {
-		t.Fatalf("expected 0 notifications on muted recovery, got %+v", notifier.Events())
-	}
+	require.NoError(t, err)
+	require.Len(t, trans, 1)
+	assert.Equal(t, AlertStateResolved, trans[0].State)
+	notifier.AssertNotCalled(t, "SendAlert", mock.Anything, mock.Anything)
 
 	// Once now == MutedUntil (not < MutedUntil), notifications resume.
 	now = mutedUntil
 	trans, err = engine.Evaluate(ctx, high)
-	if err != nil || len(trans) != 1 {
-		t.Fatalf("expected firing event after mute expired, got (%+v, %v)", trans, err)
-	}
-	if len(notifier.Events()) != 1 || notifier.Events()[0].State != AlertStateFiring {
-		t.Fatalf("expected 1 firing notification after mute expiry, got %+v", notifier.Events())
-	}
+	require.NoError(t, err)
+	require.Len(t, trans, 1)
 }
 
 func TestAlertEngineAllMetricsAndOperators(t *testing.T) {
@@ -346,27 +327,31 @@ func TestAlertEngineAllMetricsAndOperators(t *testing.T) {
 				Severity:    SeverityCritical,
 				Enabled:     true,
 			})
-			notifier := &recordingNotifier{}
+			notifier := NewMockNotifier(t)
+			notifier.EXPECT().SendAlert(mock.Anything, mock.MatchedBy(func(ev AlertEvent) bool {
+				return ev.State == AlertStateFiring
+			})).Return(nil).Once()
+			notifier.EXPECT().SendAlert(mock.Anything, mock.MatchedBy(func(ev AlertEvent) bool {
+				return ev.State == AlertStateResolved
+			})).Return(nil).Once()
+
 			engine, err := NewAlertEngine(store, notifier, WithClock(func() time.Time { return now }))
-			if err != nil {
-				t.Fatalf("NewAlertEngine error: %v", err)
-			}
+			require.NoError(t, err)
 
 			// Healthy snapshot must not fire.
 			trans, err := engine.Evaluate(context.Background(), []NodeSnapshot{tc.healthy})
-			if err != nil || len(trans) != 0 {
-				t.Fatalf("healthy snapshot triggered (%+v, %v)", trans, err)
-			}
+			require.NoError(t, err)
+			assert.Empty(t, trans)
 			// Breaching snapshot must fire.
 			trans, err = engine.Evaluate(context.Background(), []NodeSnapshot{tc.breach})
-			if err != nil || len(trans) != 1 || trans[0].State != AlertStateFiring {
-				t.Fatalf("breach snapshot did not fire: (%+v, %v)", trans, err)
-			}
+			require.NoError(t, err)
+			require.Len(t, trans, 1)
+			assert.Equal(t, AlertStateFiring, trans[0].State)
 			// Returning to healthy must resolve.
 			trans, err = engine.Evaluate(context.Background(), []NodeSnapshot{tc.healthy})
-			if err != nil || len(trans) != 1 || trans[0].State != AlertStateResolved {
-				t.Fatalf("recovery snapshot did not resolve: (%+v, %v)", trans, err)
-			}
+			require.NoError(t, err)
+			require.Len(t, trans, 1)
+			assert.Equal(t, AlertStateResolved, trans[0].State)
 		})
 	}
 }
@@ -374,9 +359,8 @@ func TestAlertEngineAllMetricsAndOperators(t *testing.T) {
 func TestAlertEngineValidationAndDisabledRules(t *testing.T) {
 	t.Parallel()
 
-	if _, err := NewAlertEngine(nil, nil); err == nil {
-		t.Fatal("expected error for nil AlertStore")
-	}
+	_, err := NewAlertEngine(nil, nil)
+	require.Error(t, err)
 
 	now := time.Date(2026, 11, 25, 15, 0, 0, 0, time.UTC)
 	store := newMemAlertStore(
@@ -385,17 +369,66 @@ func TestAlertEngineValidationAndDisabledRules(t *testing.T) {
 		AlertRule{ID: 3, Name: "ValidCPU", Metric: MetricCPUPct, Operator: OpGT, Threshold: 50, Severity: SeverityWarning, Enabled: true},
 	)
 	engine, err := NewAlertEngine(store, nil, WithClock(func() time.Time { return now }))
-	if err != nil {
-		t.Fatalf("NewAlertEngine error: %v", err)
-	}
+	require.NoError(t, err)
 
 	trans, evalErr := engine.Evaluate(context.Background(), []NodeSnapshot{{NodeID: 1, NodeName: "exit-1", Reachable: true, CPUPct: 90}})
-	if evalErr == nil {
-		t.Fatal("expected validation error for invalid operator rule")
+	require.Error(t, evalErr)
+	require.Len(t, trans, 1)
+	assert.Equal(t, int64(3), trans[0].RuleID)
+}
+
+func TestAlertEngineStoreAndNotifierErrorsWithMocks(t *testing.T) {
+	t.Parallel()
+
+	now := time.Date(2026, 11, 26, 14, 0, 0, 0, time.UTC)
+	rule := AlertRule{
+		ID:          5,
+		Name:        "High CPU",
+		Metric:      MetricCPUPct,
+		Operator:    OpGT,
+		Threshold:   80,
+		DurationSec: 0,
+		Severity:    SeverityCritical,
+		Enabled:     true,
 	}
-	if len(trans) != 1 || trans[0].RuleID != 3 {
-		t.Fatalf("expected valid rule 3 to still fire despite invalid rule 2, got %+v", trans)
-	}
+
+	t.Run("list_rules_fatal_error", func(t *testing.T) {
+		t.Parallel()
+		store := NewMockAlertStore(t)
+		listErr := errors.New("db locked")
+		store.EXPECT().ListAlertRules(mock.Anything).Return(nil, listErr).Once()
+
+		engine, err := NewAlertEngine(store, nil, WithClock(func() time.Time { return now }))
+		require.NoError(t, err)
+
+		trans, err := engine.Evaluate(context.Background(), []NodeSnapshot{{NodeID: 1, CPUPct: 95}})
+		require.ErrorIs(t, err, listErr)
+		assert.Nil(t, trans)
+	})
+
+	t.Run("notifier_error_preserves_transition", func(t *testing.T) {
+		t.Parallel()
+		store := NewMockAlertStore(t)
+		notifier := NewMockNotifier(t)
+		notifyErr := errors.New("telegram timeout")
+
+		store.EXPECT().ListAlertRules(mock.Anything).Return([]AlertRule{rule}, nil).Once()
+		store.EXPECT().ListActiveAlertEvents(mock.Anything).Return(nil, nil).Once()
+		store.EXPECT().CreateAlertEvent(mock.Anything, mock.MatchedBy(func(ev AlertEvent) bool {
+			return ev.RuleID == 5 && ev.State == AlertStateFiring && ev.NodeID != nil && *ev.NodeID == 1
+		})).Return(int64(42), nil).Once()
+		notifier.EXPECT().SendAlert(mock.Anything, mock.MatchedBy(func(ev AlertEvent) bool {
+			return ev.ID == 42 && ev.State == AlertStateFiring
+		})).Return(notifyErr).Once()
+
+		engine, err := NewAlertEngine(store, notifier, WithClock(func() time.Time { return now }))
+		require.NoError(t, err)
+
+		trans, err := engine.Evaluate(context.Background(), []NodeSnapshot{{NodeID: 1, NodeName: "exit-1", Reachable: true, CPUPct: 95}})
+		require.ErrorIs(t, err, notifyErr)
+		require.Len(t, trans, 1)
+		assert.Equal(t, int64(42), trans[0].ID)
+	})
 }
 
 func TestAlertEngineConcurrentRaceSafety(t *testing.T) {
@@ -407,9 +440,7 @@ func TestAlertEngineConcurrentRaceSafety(t *testing.T) {
 	})
 	notifier := &recordingNotifier{}
 	engine, err := NewAlertEngine(store, notifier)
-	if err != nil {
-		t.Fatalf("NewAlertEngine error: %v", err)
-	}
+	require.NoError(t, err)
 
 	var wg sync.WaitGroup
 	for i := 0; i < 8; i++ {
@@ -423,12 +454,8 @@ func TestAlertEngineConcurrentRaceSafety(t *testing.T) {
 	wg.Wait()
 
 	// Serialization inside Evaluate must prevent duplicate firing events for the same (rule, node).
-	if got := len(store.AllEvents()); got != 1 {
-		t.Fatalf("concurrent evaluations created %d events, want exactly 1", got)
-	}
-	if got := len(notifier.Events()); got != 1 {
-		t.Fatalf("concurrent evaluations sent %d notifications, want exactly 1", got)
-	}
+	assert.Len(t, store.AllEvents(), 1)
+	assert.Len(t, notifier.Events(), 1)
 }
 
 func TestAlertEngineDisabledRuleResolvesOpenFiringEvents(t *testing.T) {
@@ -448,9 +475,7 @@ func TestAlertEngineDisabledRuleResolvesOpenFiringEvents(t *testing.T) {
 	store := newMemAlertStore(rule)
 	notifier := &recordingNotifier{}
 	engine, err := NewAlertEngine(store, notifier, WithClock(func() time.Time { return now }))
-	if err != nil {
-		t.Fatalf("NewAlertEngine: %v", err)
-	}
+	require.NoError(t, err)
 
 	ctx := context.Background()
 	snaps := []NodeSnapshot{
@@ -458,13 +483,12 @@ func TestAlertEngineDisabledRuleResolvesOpenFiringEvents(t *testing.T) {
 		{NodeID: 2, NodeName: "relay-1", Reachable: true, CPUPct: 91},
 	}
 	trans, err := engine.Evaluate(ctx, snaps)
-	if err != nil || len(trans) != 2 {
-		t.Fatalf("initial firing evaluate = (%+v, %v), want 2 firing transitions", trans, err)
-	}
-	active, _ := store.ListActiveAlertEvents(ctx)
-	if len(active) != 2 {
-		t.Fatalf("expected 2 active firing events before disabling rule, got %d", len(active))
-	}
+	require.NoError(t, err)
+	require.Len(t, trans, 2)
+
+	active, err := store.ListActiveAlertEvents(ctx)
+	require.NoError(t, err)
+	require.Len(t, active, 2)
 
 	// Disable the rule and evaluate (even with empty snapshots) -> both firing events MUST auto-resolve!
 	rule.Enabled = false
@@ -473,25 +497,18 @@ func TestAlertEngineDisabledRuleResolvesOpenFiringEvents(t *testing.T) {
 	resolvedAt := now
 
 	trans, err = engine.Evaluate(ctx, nil)
-	if err != nil {
-		t.Fatalf("evaluate after disabling rule failed: %v", err)
-	}
-	if len(trans) != 2 {
-		t.Fatalf("expected 2 resolved transitions after disabling rule, got %+v", trans)
-	}
+	require.NoError(t, err)
+	require.Len(t, trans, 2)
 	for _, ev := range trans {
-		if ev.State != AlertStateResolved || ev.ResolvedAt == nil || !ev.ResolvedAt.Equal(resolvedAt) {
-			t.Fatalf("unexpected resolved event after rule disable: %+v", ev)
-		}
+		assert.Equal(t, AlertStateResolved, ev.State)
+		require.NotNil(t, ev.ResolvedAt)
+		assert.True(t, ev.ResolvedAt.Equal(resolvedAt))
 	}
-	activeAfter, _ := store.ListActiveAlertEvents(ctx)
-	if len(activeAfter) != 0 {
-		t.Fatalf("expected 0 active firing events after disabling rule, got %+v", activeAfter)
-	}
+	activeAfter, err := store.ListActiveAlertEvents(ctx)
+	require.NoError(t, err)
+	assert.Empty(t, activeAfter)
 	// Notifications: 2 firing + 2 resolved.
-	if got := len(notifier.Events()); got != 4 {
-		t.Fatalf("expected 4 notifications (2 firing + 2 resolved), got %d", got)
-	}
+	assert.Len(t, notifier.Events(), 4)
 }
 
 type blockingNotifier struct {
@@ -525,9 +542,7 @@ func TestAlertEngineReleasesMutexBeforeSendingNotifications(t *testing.T) {
 		release: make(chan struct{}),
 	}
 	engine, err := NewAlertEngine(store, notifier, WithClock(func() time.Time { return now }))
-	if err != nil {
-		t.Fatalf("NewAlertEngine: %v", err)
-	}
+	require.NoError(t, err)
 
 	ctx := context.Background()
 	firstDone := make(chan error, 1)
@@ -539,7 +554,7 @@ func TestAlertEngineReleasesMutexBeforeSendingNotifications(t *testing.T) {
 	select {
 	case <-notifier.entered:
 	case <-time.After(2 * time.Second):
-		t.Fatal("timed out waiting for SendAlert to start")
+		require.FailNow(t, "timed out waiting for SendAlert to start")
 	}
 
 	// While SendAlert is blocked, a second concurrent Evaluate MUST acquire e.mu and complete immediately!
@@ -551,18 +566,14 @@ func TestAlertEngineReleasesMutexBeforeSendingNotifications(t *testing.T) {
 
 	select {
 	case err := <-secondDone:
-		if err != nil {
-			t.Fatalf("concurrent Evaluate failed: %v", err)
-		}
+		require.NoError(t, err)
 	case <-time.After(2 * time.Second):
 		close(notifier.release)
-		t.Fatal("deadlock: AlertEngine.Evaluate held mutex across notifier.SendAlert")
+		require.FailNow(t, "deadlock: AlertEngine.Evaluate held mutex across notifier.SendAlert")
 	}
 
 	close(notifier.release)
-	if err := <-firstDone; err != nil {
-		t.Fatalf("first Evaluate failed: %v", err)
-	}
+	require.NoError(t, <-firstDone)
 }
 
 func TestAlertEngineAutoResolvesAbsentNodesAndPrunesBreachSince(t *testing.T) {
@@ -592,9 +603,7 @@ func TestAlertEngineAutoResolvesAbsentNodesAndPrunesBreachSince(t *testing.T) {
 	store := newMemAlertStore(ruleImmediate, ruleGrace)
 	notifier := &recordingNotifier{}
 	engine, err := NewAlertEngine(store, notifier, WithClock(func() time.Time { return now }))
-	if err != nil {
-		t.Fatalf("NewAlertEngine: %v", err)
-	}
+	require.NoError(t, err)
 
 	ctx := context.Background()
 	// Both nodes are enabled: both trigger ruleImmediate (fires immediately) and start grace window on ruleGrace.
@@ -603,15 +612,13 @@ func TestAlertEngineAutoResolvesAbsentNodesAndPrunesBreachSince(t *testing.T) {
 		{NodeID: 2, NodeName: "relay-1", Reachable: false, CPUPct: 92},
 	}
 	trans, err := engine.Evaluate(ctx, snapsBoth)
-	if err != nil || len(trans) != 2 {
-		t.Fatalf("initial Evaluate = (%+v, %v), want 2 firing events", trans, err)
-	}
+	require.NoError(t, err)
+	require.Len(t, trans, 2)
+
 	engine.mu.Lock()
 	initialBreachCount := len(engine.breachSince)
 	engine.mu.Unlock()
-	if initialBreachCount != 2 {
-		t.Fatalf("expected 2 breachSince entries before disabling node 2, got %d", initialBreachCount)
-	}
+	require.Equal(t, 2, initialBreachCount)
 
 	// Disable/remove node 2: next Evaluate only receives node 1.
 	now = now.Add(30 * time.Second)
@@ -620,23 +627,26 @@ func TestAlertEngineAutoResolvesAbsentNodesAndPrunesBreachSince(t *testing.T) {
 		{NodeID: 1, NodeName: "exit-1", Reachable: false, CPUPct: 95},
 	}
 	trans, err = engine.Evaluate(ctx, snapsOnlyNode1)
-	if err != nil {
-		t.Fatalf("Evaluate after disabling node 2: %v", err)
-	}
-	if len(trans) != 1 || trans[0].State != AlertStateResolved || trans[0].NodeID == nil || *trans[0].NodeID != 2 || trans[0].ResolvedAt == nil || !trans[0].ResolvedAt.Equal(resolvedAt) {
-		t.Fatalf("expected 1 auto-resolved transition for disabled node 2, got %+v", trans)
-	}
-	active, _ := store.ListActiveAlertEvents(ctx)
-	if len(active) != 1 || active[0].NodeID == nil || *active[0].NodeID != 1 {
-		t.Fatalf("expected only node 1 still firing, got %+v", active)
-	}
+	require.NoError(t, err)
+	require.Len(t, trans, 1)
+	assert.Equal(t, AlertStateResolved, trans[0].State)
+	require.NotNil(t, trans[0].NodeID)
+	assert.Equal(t, int64(2), *trans[0].NodeID)
+	require.NotNil(t, trans[0].ResolvedAt)
+	assert.True(t, trans[0].ResolvedAt.Equal(resolvedAt))
+
+	active, err := store.ListActiveAlertEvents(ctx)
+	require.NoError(t, err)
+	require.Len(t, active, 1)
+	require.NotNil(t, active[0].NodeID)
+	assert.Equal(t, int64(1), *active[0].NodeID)
+
 	engine.mu.Lock()
 	_, hasStaleNode2 := engine.breachSince[alertKey{ruleID: 2, nodeID: 2}]
 	_, hasNode1 := engine.breachSince[alertKey{ruleID: 2, nodeID: 1}]
 	engine.mu.Unlock()
-	if hasStaleNode2 || !hasNode1 {
-		t.Fatalf("expected breachSince for absent node 2 pruned and node 1 preserved (node2=%v node1=%v)", hasStaleNode2, hasNode1)
-	}
+	assert.False(t, hasStaleNode2, "breachSince for absent node 2 must be pruned")
+	assert.True(t, hasNode1, "breachSince for present node 1 must be preserved")
 
 	// Re-enable node 2 90s later: because its stale breachSince was pruned, ruleGrace (60s) must NOT fire immediately!
 	now = now.Add(90 * time.Second)
@@ -644,9 +654,8 @@ func TestAlertEngineAutoResolvesAbsentNodesAndPrunesBreachSince(t *testing.T) {
 		{NodeID: 1, NodeName: "exit-1", Reachable: false, CPUPct: 50},
 		{NodeID: 2, NodeName: "relay-1", Reachable: true, CPUPct: 95},
 	})
-	if err != nil || len(trans) != 0 {
-		t.Fatalf("re-enabled node 2 should start fresh grace window (0 transitions), got (%+v, %v)", trans, err)
-	}
+	require.NoError(t, err)
+	assert.Empty(t, trans)
 
 	// Delete ruleGrace and ruleImmediate from store: breachSince for deleted ruleGrace must be pruned
 	// and node 1's firing event on deleted ruleImmediate must auto-resolve.
@@ -656,18 +665,15 @@ func TestAlertEngineAutoResolvesAbsentNodesAndPrunesBreachSince(t *testing.T) {
 		{NodeID: 1, NodeName: "exit-1", Reachable: false, CPUPct: 50},
 		{NodeID: 2, NodeName: "relay-1", Reachable: true, CPUPct: 95},
 	})
-	if err != nil {
-		t.Fatalf("Evaluate after deleting rules: %v", err)
-	}
-	if len(trans) != 1 || trans[0].State != AlertStateResolved || trans[0].RuleID != 1 {
-		t.Fatalf("expected firing event for deleted rule 1 to resolve, got %+v", trans)
-	}
+	require.NoError(t, err)
+	require.Len(t, trans, 1)
+	assert.Equal(t, AlertStateResolved, trans[0].State)
+	assert.Equal(t, int64(1), trans[0].RuleID)
+
 	engine.mu.Lock()
 	remainingBreaches := len(engine.breachSince)
 	engine.mu.Unlock()
-	if remainingBreaches != 0 {
-		t.Fatalf("expected all breachSince entries pruned after rule deletion, got %d", remainingBreaches)
-	}
+	assert.Equal(t, 0, remainingBreaches)
 }
 
 func TestCollectorAutoResolvesAlertWhenNodeDisabled(t *testing.T) {
@@ -694,33 +700,29 @@ func TestCollectorAutoResolvesAlertWhenNodeDisabled(t *testing.T) {
 	})
 	notifier := &recordingNotifier{}
 	alerts, err := NewAlertEngine(alertStore, notifier, WithClock(func() time.Time { return now }))
-	if err != nil {
-		t.Fatalf("NewAlertEngine: %v", err)
-	}
+	require.NoError(t, err)
 	col, err := NewCollector(CollectorConfig{Clock: func() time.Time { return now }}, fetcher, samples, nil, alerts)
-	if err != nil {
-		t.Fatalf("NewCollector: %v", err)
-	}
+	require.NoError(t, err)
 
 	// Cycle 1: node 2 fails fetch -> firing alert opens.
 	_, _ = col.CollectOnce(context.Background())
-	active, _ := alertStore.ListActiveAlertEvents(context.Background())
-	if len(active) != 1 || active[0].NodeID == nil || *active[0].NodeID != 2 {
-		t.Fatalf("expected 1 firing alert for node 2, got %+v", active)
-	}
+	active, err := alertStore.ListActiveAlertEvents(context.Background())
+	require.NoError(t, err)
+	require.Len(t, active, 1)
+	require.NotNil(t, active[0].NodeID)
+	assert.Equal(t, int64(2), *active[0].NodeID)
 
 	// Cycle 2: admin disables node 2 -> CollectOnce excludes node 2 from enabled snapshots -> alert auto-resolves!
 	fetcher.nodes[1].Enabled = false
 	now = now.Add(time.Minute)
-	if _, err := col.CollectOnce(context.Background()); err != nil {
-		t.Fatalf("CollectOnce after disabling node 2: %v", err)
-	}
-	active, _ = alertStore.ListActiveAlertEvents(context.Background())
-	if len(active) != 0 {
-		t.Fatalf("expected 0 active firing alerts after disabling node 2, got %+v", active)
-	}
+	_, err = col.CollectOnce(context.Background())
+	require.NoError(t, err)
+	active, err = alertStore.ListActiveAlertEvents(context.Background())
+	require.NoError(t, err)
+	assert.Empty(t, active)
+
 	events := notifier.Events()
-	if len(events) != 2 || events[0].State != AlertStateFiring || events[1].State != AlertStateResolved {
-		t.Fatalf("expected [firing, resolved] notifications, got %+v", events)
-	}
+	require.Len(t, events, 2)
+	assert.Equal(t, AlertStateFiring, events[0].State)
+	assert.Equal(t, AlertStateResolved, events[1].State)
 }

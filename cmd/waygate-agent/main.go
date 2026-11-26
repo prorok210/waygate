@@ -64,79 +64,33 @@ func main() {
 
 func run(args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
-		fmt.Fprintln(stderr, "usage: waygate-agent <version|serve>")
+		_, _ = fmt.Fprintln(stderr, "usage: waygate-agent <version|serve>")
 		return 2
 	}
 
 	switch args[0] {
 	case "version", "--version", "-v":
-		fmt.Fprintln(stdout, version.String("waygate-agent"))
+		_, _ = fmt.Fprintln(stdout, version.String("waygate-agent"))
 		return 0
 	case "serve":
 		ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 		defer stop()
 		if err := runServe(ctx, args[1:], os.Getenv, stderr); err != nil {
-			fmt.Fprintf(stderr, "waygate-agent: %s\n", agent.SanitizeError(err))
+			_, _ = fmt.Fprintf(stderr, "waygate-agent: %s\n", agent.SanitizeError(err))
 			return 1
 		}
 		return 0
 	default:
-		fmt.Fprintln(stderr, "usage: waygate-agent <version|serve>")
+		_, _ = fmt.Fprintln(stderr, "usage: waygate-agent <version|serve>")
 		return 2
 	}
 }
 
 func parseServeConfig(args []string, getenv func(string) string, stderr io.Writer) (AgentConfig, error) {
-	fs := flag.NewFlagSet("serve", flag.ContinueOnError)
-	fs.SetOutput(stderr)
-
-	var (
-		configPath        string
-		listenAddr        string
-		role              string
-		caCertPath        string
-		serverCertPath    string
-		serverKeyPath     string
-		allowedClientCN   string
-		xrayConfigPath    string
-		xrayLastGoodPath  string
-		xrayGroupReadable bool
-		xrayBin           string
-		xrayService       string
-		xrayGRPCAddr      string
-		procRoot          string
-		diskPath          string
-		probeDefaultURL   string
-	)
-
-	fs.StringVar(&configPath, "config", "", "Path to JSON config file")
-	fs.StringVar(&listenAddr, "listen", "", "mTLS listen address (loopback or wg0 private IP)")
-	fs.StringVar(&role, "role", "", "Node role (exit or relay)")
-	fs.StringVar(&caCertPath, "ca-cert", "", "Path to internal CA certificate PEM")
-	fs.StringVar(&serverCertPath, "cert", "", "Path to agent server certificate PEM")
-	fs.StringVar(&serverKeyPath, "key", "", "Path to agent server private key PEM (0600)")
-	fs.StringVar(&allowedClientCN, "allowed-client-cn", "", "Expected mTLS client CN/SAN (default: waygated)")
-	fs.StringVar(&xrayConfigPath, "xray-config", "", "Path to active Xray config JSON")
-	fs.StringVar(&xrayLastGoodPath, "xray-last-good", "", "Path to last-good Xray config snapshot")
-	fs.BoolVar(&xrayGroupReadable, "xray-group-readable", false, "Allow group-readable 0750/0640 permissions for Xray config paths (root:xray privilege separation)")
-	fs.StringVar(&xrayBin, "xray-bin", "", "Path to xray binary")
-	fs.StringVar(&xrayService, "xray-service", "", "Systemd service name for xray")
-	fs.StringVar(&xrayGRPCAddr, "xray-grpc-addr", "", "Loopback Xray gRPC API address")
-	fs.StringVar(&procRoot, "proc-root", "", "Host /proc mount path")
-	fs.StringVar(&diskPath, "disk-path", "", "Filesystem path for disk usage reporting")
-	fs.StringVar(&probeDefaultURL, "probe-default-url", "", "Default HTTP(S) target URL for upstream probes")
-
-	if err := fs.Parse(args); err != nil {
+	flagCfg, configPath, setFlags, err := parseServeFlags(args, stderr)
+	if err != nil {
 		return AgentConfig{}, err
 	}
-	if fs.NArg() > 0 {
-		return AgentConfig{}, fmt.Errorf("unexpected positional arguments: %v", fs.Args())
-	}
-
-	setFlags := make(map[string]bool)
-	fs.Visit(func(f *flag.Flag) {
-		setFlags[f.Name] = true
-	})
 
 	cfg := defaultConfig()
 
@@ -154,84 +108,123 @@ func parseServeConfig(args []string, getenv func(string) string, stderr io.Write
 	}
 
 	// 2. Environment variables override config file values.
-	applyEnv := func(envKey string, dst *string) {
-		if v := strings.TrimSpace(getenv(envKey)); v != "" {
-			*dst = v
-		}
+	if err := applyServeEnv(&cfg, getenv); err != nil {
+		return AgentConfig{}, err
 	}
-	applyEnv("WAYGATE_AGENT_LISTEN_ADDR", &cfg.ListenAddr)
-	applyEnv("WAYGATE_AGENT_ROLE", &cfg.Role)
-	applyEnv("WAYGATE_AGENT_CA_CERT", &cfg.CACertPath)
-	applyEnv("WAYGATE_AGENT_CERT", &cfg.ServerCertPath)
-	applyEnv("WAYGATE_AGENT_KEY", &cfg.ServerKeyPath)
-	applyEnv("WAYGATE_AGENT_ALLOWED_CLIENT_CN", &cfg.AllowedClientCN)
-	applyEnv("WAYGATE_AGENT_XRAY_CONFIG", &cfg.XrayConfigPath)
-	applyEnv("WAYGATE_AGENT_XRAY_LAST_GOOD", &cfg.XrayLastGoodPath)
-	if v := strings.TrimSpace(getenv("WAYGATE_AGENT_XRAY_GROUP_READABLE")); v != "" {
-		parsed, err := strconv.ParseBool(v)
-		if err != nil {
-			return AgentConfig{}, errors.New("WAYGATE_AGENT_XRAY_GROUP_READABLE must be a valid boolean")
-		}
-		cfg.XrayGroupReadable = parsed
-	}
-	applyEnv("WAYGATE_AGENT_XRAY_BIN", &cfg.XrayBin)
-	applyEnv("WAYGATE_AGENT_XRAY_SERVICE", &cfg.XrayService)
-	applyEnv("WAYGATE_AGENT_XRAY_GRPC_ADDR", &cfg.XrayGRPCAddr)
-	applyEnv("WAYGATE_AGENT_PROC_ROOT", &cfg.ProcRoot)
-	applyEnv("WAYGATE_AGENT_DISK_PATH", &cfg.DiskPath)
-	applyEnv("WAYGATE_AGENT_PROBE_DEFAULT_URL", &cfg.ProbeDefaultURL)
 
 	// 3. Explicit CLI flags take highest precedence.
-	if setFlags["listen"] {
-		cfg.ListenAddr = listenAddr
-	}
-	if setFlags["role"] {
-		cfg.Role = role
-	}
-	if setFlags["ca-cert"] {
-		cfg.CACertPath = caCertPath
-	}
-	if setFlags["cert"] {
-		cfg.ServerCertPath = serverCertPath
-	}
-	if setFlags["key"] {
-		cfg.ServerKeyPath = serverKeyPath
-	}
-	if setFlags["allowed-client-cn"] {
-		cfg.AllowedClientCN = allowedClientCN
-	}
-	if setFlags["xray-config"] {
-		cfg.XrayConfigPath = xrayConfigPath
-	}
-	if setFlags["xray-last-good"] {
-		cfg.XrayLastGoodPath = xrayLastGoodPath
-	}
-	if setFlags["xray-group-readable"] {
-		cfg.XrayGroupReadable = xrayGroupReadable
-	}
-	if setFlags["xray-bin"] {
-		cfg.XrayBin = xrayBin
-	}
-	if setFlags["xray-service"] {
-		cfg.XrayService = xrayService
-	}
-	if setFlags["xray-grpc-addr"] {
-		cfg.XrayGRPCAddr = xrayGRPCAddr
-	}
-	if setFlags["proc-root"] {
-		cfg.ProcRoot = procRoot
-	}
-	if setFlags["disk-path"] {
-		cfg.DiskPath = diskPath
-	}
-	if setFlags["probe-default-url"] {
-		cfg.ProbeDefaultURL = probeDefaultURL
-	}
+	applyServeFlags(&cfg, flagCfg, setFlags)
 
 	if err := validateAgentConfig(cfg); err != nil {
 		return AgentConfig{}, err
 	}
 	return cfg, nil
+}
+
+func parseServeFlags(args []string, stderr io.Writer) (AgentConfig, string, map[string]bool, error) {
+	fs := flag.NewFlagSet("serve", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+
+	var (
+		configPath string
+		vals       AgentConfig
+	)
+
+	fs.StringVar(&configPath, "config", "", "Path to JSON config file")
+	fs.StringVar(&vals.ListenAddr, "listen", "", "mTLS listen address (loopback or wg0 private IP)")
+	fs.StringVar(&vals.Role, "role", "", "Node role (exit or relay)")
+	fs.StringVar(&vals.CACertPath, "ca-cert", "", "Path to internal CA certificate PEM")
+	fs.StringVar(&vals.ServerCertPath, "cert", "", "Path to agent server certificate PEM")
+	fs.StringVar(&vals.ServerKeyPath, "key", "", "Path to agent server private key PEM (0600)")
+	fs.StringVar(&vals.AllowedClientCN, "allowed-client-cn", "", "Expected mTLS client CN/SAN (default: waygated)")
+	fs.StringVar(&vals.XrayConfigPath, "xray-config", "", "Path to active Xray config JSON")
+	fs.StringVar(&vals.XrayLastGoodPath, "xray-last-good", "", "Path to last-good Xray config snapshot")
+	fs.BoolVar(&vals.XrayGroupReadable, "xray-group-readable", false, "Allow group-readable 0750/0640 permissions for Xray config paths (root:xray privilege separation)")
+	fs.StringVar(&vals.XrayBin, "xray-bin", "", "Path to xray binary")
+	fs.StringVar(&vals.XrayService, "xray-service", "", "Systemd service name for xray")
+	fs.StringVar(&vals.XrayGRPCAddr, "xray-grpc-addr", "", "Loopback Xray gRPC API address")
+	fs.StringVar(&vals.ProcRoot, "proc-root", "", "Host /proc mount path")
+	fs.StringVar(&vals.DiskPath, "disk-path", "", "Filesystem path for disk usage reporting")
+	fs.StringVar(&vals.ProbeDefaultURL, "probe-default-url", "", "Default HTTP(S) target URL for upstream probes")
+
+	if err := fs.Parse(args); err != nil {
+		return AgentConfig{}, "", nil, err
+	}
+	if fs.NArg() > 0 {
+		return AgentConfig{}, "", nil, fmt.Errorf("unexpected positional arguments: %v", fs.Args())
+	}
+
+	setFlags := make(map[string]bool)
+	fs.Visit(func(f *flag.Flag) {
+		setFlags[f.Name] = true
+	})
+	return vals, configPath, setFlags, nil
+}
+
+func applyServeEnv(cfg *AgentConfig, getenv func(string) string) error {
+	envMappings := []struct {
+		key string
+		dst *string
+	}{
+		{"WAYGATE_AGENT_LISTEN_ADDR", &cfg.ListenAddr},
+		{"WAYGATE_AGENT_ROLE", &cfg.Role},
+		{"WAYGATE_AGENT_CA_CERT", &cfg.CACertPath},
+		{"WAYGATE_AGENT_CERT", &cfg.ServerCertPath},
+		{"WAYGATE_AGENT_KEY", &cfg.ServerKeyPath},
+		{"WAYGATE_AGENT_ALLOWED_CLIENT_CN", &cfg.AllowedClientCN},
+		{"WAYGATE_AGENT_XRAY_CONFIG", &cfg.XrayConfigPath},
+		{"WAYGATE_AGENT_XRAY_LAST_GOOD", &cfg.XrayLastGoodPath},
+		{"WAYGATE_AGENT_XRAY_BIN", &cfg.XrayBin},
+		{"WAYGATE_AGENT_XRAY_SERVICE", &cfg.XrayService},
+		{"WAYGATE_AGENT_XRAY_GRPC_ADDR", &cfg.XrayGRPCAddr},
+		{"WAYGATE_AGENT_PROC_ROOT", &cfg.ProcRoot},
+		{"WAYGATE_AGENT_DISK_PATH", &cfg.DiskPath},
+		{"WAYGATE_AGENT_PROBE_DEFAULT_URL", &cfg.ProbeDefaultURL},
+	}
+	for _, m := range envMappings {
+		if v := strings.TrimSpace(getenv(m.key)); v != "" {
+			*m.dst = v
+		}
+	}
+	if v := strings.TrimSpace(getenv("WAYGATE_AGENT_XRAY_GROUP_READABLE")); v != "" {
+		parsed, err := strconv.ParseBool(v)
+		if err != nil {
+			return errors.New("WAYGATE_AGENT_XRAY_GROUP_READABLE must be a valid boolean")
+		}
+		cfg.XrayGroupReadable = parsed
+	}
+	return nil
+}
+
+func applyServeFlags(cfg *AgentConfig, vals AgentConfig, setFlags map[string]bool) {
+	flagMappings := []struct {
+		name string
+		dst  *string
+		val  string
+	}{
+		{"listen", &cfg.ListenAddr, vals.ListenAddr},
+		{"role", &cfg.Role, vals.Role},
+		{"ca-cert", &cfg.CACertPath, vals.CACertPath},
+		{"cert", &cfg.ServerCertPath, vals.ServerCertPath},
+		{"key", &cfg.ServerKeyPath, vals.ServerKeyPath},
+		{"allowed-client-cn", &cfg.AllowedClientCN, vals.AllowedClientCN},
+		{"xray-config", &cfg.XrayConfigPath, vals.XrayConfigPath},
+		{"xray-last-good", &cfg.XrayLastGoodPath, vals.XrayLastGoodPath},
+		{"xray-bin", &cfg.XrayBin, vals.XrayBin},
+		{"xray-service", &cfg.XrayService, vals.XrayService},
+		{"xray-grpc-addr", &cfg.XrayGRPCAddr, vals.XrayGRPCAddr},
+		{"proc-root", &cfg.ProcRoot, vals.ProcRoot},
+		{"disk-path", &cfg.DiskPath, vals.DiskPath},
+		{"probe-default-url", &cfg.ProbeDefaultURL, vals.ProbeDefaultURL},
+	}
+	for _, m := range flagMappings {
+		if setFlags[m.name] {
+			*m.dst = m.val
+		}
+	}
+	if setFlags["xray-group-readable"] {
+		cfg.XrayGroupReadable = vals.XrayGroupReadable
+	}
 }
 
 func loadConfigFile(path string, dst *AgentConfig) error {
@@ -248,50 +241,32 @@ func loadConfigFile(path string, dst *AgentConfig) error {
 }
 
 func mergeConfig(dst *AgentConfig, src AgentConfig) {
-	if src.ListenAddr != "" {
-		dst.ListenAddr = src.ListenAddr
+	fields := []struct {
+		dst *string
+		src string
+	}{
+		{&dst.ListenAddr, src.ListenAddr},
+		{&dst.Role, src.Role},
+		{&dst.CACertPath, src.CACertPath},
+		{&dst.ServerCertPath, src.ServerCertPath},
+		{&dst.ServerKeyPath, src.ServerKeyPath},
+		{&dst.AllowedClientCN, src.AllowedClientCN},
+		{&dst.XrayConfigPath, src.XrayConfigPath},
+		{&dst.XrayLastGoodPath, src.XrayLastGoodPath},
+		{&dst.XrayBin, src.XrayBin},
+		{&dst.XrayService, src.XrayService},
+		{&dst.XrayGRPCAddr, src.XrayGRPCAddr},
+		{&dst.ProcRoot, src.ProcRoot},
+		{&dst.DiskPath, src.DiskPath},
+		{&dst.ProbeDefaultURL, src.ProbeDefaultURL},
 	}
-	if src.Role != "" {
-		dst.Role = src.Role
-	}
-	if src.CACertPath != "" {
-		dst.CACertPath = src.CACertPath
-	}
-	if src.ServerCertPath != "" {
-		dst.ServerCertPath = src.ServerCertPath
-	}
-	if src.ServerKeyPath != "" {
-		dst.ServerKeyPath = src.ServerKeyPath
-	}
-	if src.AllowedClientCN != "" {
-		dst.AllowedClientCN = src.AllowedClientCN
-	}
-	if src.XrayConfigPath != "" {
-		dst.XrayConfigPath = src.XrayConfigPath
-	}
-	if src.XrayLastGoodPath != "" {
-		dst.XrayLastGoodPath = src.XrayLastGoodPath
+	for _, f := range fields {
+		if f.src != "" {
+			*f.dst = f.src
+		}
 	}
 	if src.XrayGroupReadable {
 		dst.XrayGroupReadable = true
-	}
-	if src.XrayBin != "" {
-		dst.XrayBin = src.XrayBin
-	}
-	if src.XrayService != "" {
-		dst.XrayService = src.XrayService
-	}
-	if src.XrayGRPCAddr != "" {
-		dst.XrayGRPCAddr = src.XrayGRPCAddr
-	}
-	if src.ProcRoot != "" {
-		dst.ProcRoot = src.ProcRoot
-	}
-	if src.DiskPath != "" {
-		dst.DiskPath = src.DiskPath
-	}
-	if src.ProbeDefaultURL != "" {
-		dst.ProbeDefaultURL = src.ProbeDefaultURL
 	}
 }
 

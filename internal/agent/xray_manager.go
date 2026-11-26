@@ -84,13 +84,13 @@ func NewExecXrayRunner(cfg ExecXrayRunnerConfig) (*ExecXrayRunner, error) {
 	}
 
 	if err := validateExecutableToken(cfg.XrayBin); err != nil {
-		return nil, fmt.Errorf("%w: xray binary: %v", ErrInvalidRunnerConfig, err)
+		return nil, fmt.Errorf("%w: xray binary: %w", ErrInvalidRunnerConfig, err)
 	}
 	if err := validateExecutableToken(cfg.SystemctlBin); err != nil {
-		return nil, fmt.Errorf("%w: systemctl binary: %v", ErrInvalidRunnerConfig, err)
+		return nil, fmt.Errorf("%w: systemctl binary: %w", ErrInvalidRunnerConfig, err)
 	}
 	if err := validateServiceName(cfg.ServiceName); err != nil {
-		return nil, fmt.Errorf("%w: service name: %v", ErrInvalidRunnerConfig, err)
+		return nil, fmt.Errorf("%w: service name: %w", ErrInvalidRunnerConfig, err)
 	}
 
 	return &ExecXrayRunner{
@@ -201,6 +201,7 @@ func (r *ExecXrayRunner) runBounded(ctx context.Context, bin string, args ...str
 	runCtx, cancel := context.WithTimeout(ctx, r.commandTimeout)
 	defer cancel()
 
+	//nolint:gosec // G204: bin and args are validated against strict executable, service-name, and symlink-checked path rules
 	cmd := exec.CommandContext(runCtx, bin, args...)
 	var out limitedBuffer
 	out.limit = maxExecOutputBytes
@@ -308,9 +309,27 @@ func NewXrayManager(cfg XrayManagerConfig) (*XrayManager, error) {
 	if cfg.Runner == nil {
 		return nil, fmt.Errorf("%w: runner is required", ErrInvalidRunnerConfig)
 	}
+	cleanConfigPath, cleanLastGoodPath, err := resolveXrayManagerPaths(cfg)
+	if err != nil {
+		return nil, err
+	}
+
+	maxDirPerm, maxFilePerm := resolveXrayPerms(cfg.AllowGroupRead)
+	if err := ensureXrayManagerDirs(cleanConfigPath, cleanLastGoodPath, maxDirPerm); err != nil {
+		return nil, err
+	}
+
+	m := newXrayManagerInstance(cfg, cleanConfigPath, cleanLastGoodPath, maxDirPerm, maxFilePerm)
+	if err := m.loadPreexistingConfig(); err != nil {
+		return nil, err
+	}
+	return m, nil
+}
+
+func resolveXrayManagerPaths(cfg XrayManagerConfig) (string, string, error) {
 	cleanConfigPath, err := validateFilePath(cfg.ConfigPath)
 	if err != nil {
-		return nil, fmt.Errorf("agent: config path: %w", err)
+		return "", "", fmt.Errorf("agent: config path: %w", err)
 	}
 	lastGoodPath := cfg.LastGoodPath
 	if strings.TrimSpace(lastGoodPath) == "" {
@@ -318,32 +337,39 @@ func NewXrayManager(cfg XrayManagerConfig) (*XrayManager, error) {
 	}
 	cleanLastGoodPath, err := validateFilePath(lastGoodPath)
 	if err != nil {
-		return nil, fmt.Errorf("agent: last-good path: %w", err)
+		return "", "", fmt.Errorf("agent: last-good path: %w", err)
 	}
 	if cleanConfigPath == cleanLastGoodPath {
-		return nil, fmt.Errorf("%w: config_path and last_good_path must differ", ErrInvalidPath)
+		return "", "", fmt.Errorf("%w: config_path and last_good_path must differ", ErrInvalidPath)
 	}
+	return cleanConfigPath, cleanLastGoodPath, nil
+}
 
-	maxDirPerm := dirMode
-	maxFilePerm := fileMode
-	if cfg.AllowGroupRead {
-		maxDirPerm = groupReadDirMode
-		maxFilePerm = groupReadFileMode
+func resolveXrayPerms(allowGroupRead bool) (os.FileMode, os.FileMode) {
+	if allowGroupRead {
+		return groupReadDirMode, groupReadFileMode
 	}
+	return dirMode, fileMode
+}
 
+func ensureXrayManagerDirs(cleanConfigPath, cleanLastGoodPath string, maxDirPerm os.FileMode) error {
 	if err := checkNoSymlinkPath(cleanConfigPath, true); err != nil {
-		return nil, err
+		return err
 	}
 	if err := checkNoSymlinkPath(cleanLastGoodPath, true); err != nil {
-		return nil, err
+		return err
 	}
 	if err := ensureDirNoSymlinkWithMaxPerm(filepath.Dir(cleanConfigPath), maxDirPerm); err != nil {
-		return nil, err
+		return err
 	}
-	if err := ensureDirNoSymlinkWithMaxPerm(filepath.Dir(cleanLastGoodPath), maxDirPerm); err != nil {
-		return nil, err
-	}
+	return ensureDirNoSymlinkWithMaxPerm(filepath.Dir(cleanLastGoodPath), maxDirPerm)
+}
 
+func newXrayManagerInstance(
+	cfg XrayManagerConfig,
+	cleanConfigPath, cleanLastGoodPath string,
+	maxDirPerm, maxFilePerm os.FileMode,
+) *XrayManager {
 	attempts := cfg.HealthCheckAttempts
 	if attempts <= 0 {
 		attempts = defaultHealthCheckAttempts
@@ -356,8 +382,7 @@ func NewXrayManager(cfg XrayManagerConfig) (*XrayManager, error) {
 	if rollbackTimeout <= 0 {
 		rollbackTimeout = defaultRollbackTimeout
 	}
-
-	m := &XrayManager{
+	return &XrayManager{
 		configPath:          cleanConfigPath,
 		lastGoodPath:        cleanLastGoodPath,
 		dirPerm:             maxDirPerm,
@@ -368,24 +393,27 @@ func NewXrayManager(cfg XrayManagerConfig) (*XrayManager, error) {
 		rollbackTimeout:     rollbackTimeout,
 		onConfigApplied:     cfg.OnConfigApplied,
 	}
+}
 
-	if data, err := readFileNoSymlinkWithMaxPerm(cleanConfigPath, proto.DefaultMaxBodyBytes, m.filePerm); err == nil {
-		if inbounds, usersByTag, perr := parseXrayConfigMetadata(data); perr == nil {
-			m.activeHash = sha256Hex(data)
-			m.activeInbounds = inbounds
-			m.notifyConfigApplied(usersByTag)
-			// Seed last-good.json if absent so the first apply always has a rollback baseline.
-			if _, lerr := os.Lstat(cleanLastGoodPath); errors.Is(lerr, os.ErrNotExist) {
-				if werr := writeFileAtomicWithMode(cleanLastGoodPath, data, m.dirPerm, m.filePerm); werr != nil {
-					return nil, werr
-				}
-			}
+func (m *XrayManager) loadPreexistingConfig() error {
+	data, err := readFileNoSymlinkWithMaxPerm(m.configPath, proto.DefaultMaxBodyBytes, m.filePerm)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil
 		}
-	} else if !errors.Is(err, os.ErrNotExist) {
-		return nil, err
+		return err
 	}
-
-	return m, nil
+	inbounds, usersByTag, perr := parseXrayConfigMetadata(data)
+	if perr == nil {
+		m.activeHash = sha256Hex(data)
+		m.activeInbounds = inbounds
+		m.notifyConfigApplied(usersByTag)
+		// Seed last-good.json if absent so the first apply always has a rollback baseline.
+		if _, lerr := os.Lstat(m.lastGoodPath); errors.Is(lerr, os.ErrNotExist) {
+			return writeFileAtomicWithMode(m.lastGoodPath, data, m.dirPerm, m.filePerm)
+		}
+	}
+	return nil
 }
 
 // SetOnConfigApplied registers a callback invoked whenever active config state changes
@@ -486,25 +514,9 @@ func (m *XrayManager) Status(ctx context.Context) XrayStatus {
 // Runtime failures (xray -test rejection, restart/health failure, rollback outcome) return
 // a structured proto.ApplyConfigResponse and a nil error.
 func (m *XrayManager) ApplyConfig(ctx context.Context, req proto.ApplyConfigRequest) (proto.ApplyConfigResponse, error) {
-	rawConfig := []byte(req.ConfigJSON)
-	if len(bytes.TrimSpace(rawConfig)) == 0 {
-		return proto.ApplyConfigResponse{}, fmt.Errorf("%w: config_json is required", ErrInvalidXrayConfig)
-	}
-	if int64(len(rawConfig)) > proto.DefaultMaxBodyBytes {
-		return proto.ApplyConfigResponse{}, fmt.Errorf("%w: config_json exceeds size limit", ErrInvalidXrayConfig)
-	}
-	newInbounds, newUsersByTag, err := parseXrayConfigMetadata(rawConfig)
+	rawConfig, actualHash, newInbounds, newUsersByTag, err := validateApplyConfigRequest(req)
 	if err != nil {
-		return proto.ApplyConfigResponse{}, fmt.Errorf("%w: %v", ErrInvalidXrayConfig, err)
-	}
-
-	expectedHash, err := normalizeSHA256Hex(req.ExpectedHash)
-	if err != nil {
-		return proto.ApplyConfigResponse{}, fmt.Errorf("%w: %v", ErrInvalidXrayConfig, err)
-	}
-	actualHash := sha256Hex(rawConfig)
-	if subtle.ConstantTimeCompare([]byte(expectedHash), []byte(actualHash)) != 1 {
-		return proto.ApplyConfigResponse{}, fmt.Errorf("%w: expected_hash does not match SHA-256 of config_json", ErrInvalidXrayConfig)
+		return proto.ApplyConfigResponse{}, err
 	}
 
 	m.applyMu.Lock()
@@ -520,20 +532,8 @@ func (m *XrayManager) ApplyConfig(ctx context.Context, req proto.ApplyConfigRequ
 	prevHash, prevInbounds := m.snapshotState()
 
 	if req.NoRestart {
-		running, rerr := m.runner.IsRunning(ctx)
-		if rerr != nil || !running {
-			ver, _ := m.runner.Version(ctx)
-			msg := "no_restart apply refused: xray is not running"
-			if rerr != nil {
-				msg = SanitizeText(msg+": "+SanitizeError(rerr), 200)
-			}
-			return proto.ApplyConfigResponse{
-				Applied:     false,
-				ConfigHash:  prevHash,
-				XrayVersion: ver,
-				RolledBack:  false,
-				Error:       msg,
-			}, nil
+		if resp, failed := m.checkNoRestartRunning(ctx, prevHash); failed {
+			return resp, nil
 		}
 	}
 
@@ -559,15 +559,8 @@ func (m *XrayManager) ApplyConfig(ctx context.Context, req proto.ApplyConfigRequ
 		}, nil
 	}
 
-	// Ensure last-good.json exists before first swap if an active config is already on disk.
-	if _, lerr := os.Lstat(m.lastGoodPath); errors.Is(lerr, os.ErrNotExist) {
-		if existing, rerr := readFileNoSymlinkWithMaxPerm(m.configPath, proto.DefaultMaxBodyBytes, m.filePerm); rerr == nil {
-			if werr := writeFileAtomicWithMode(m.lastGoodPath, existing, m.dirPerm, m.filePerm); werr != nil {
-				return proto.ApplyConfigResponse{}, werr
-			}
-		} else if !errors.Is(rerr, os.ErrNotExist) {
-			return proto.ApplyConfigResponse{}, rerr
-		}
+	if err := m.seedLastGoodIfMissing(); err != nil {
+		return proto.ApplyConfigResponse{}, err
 	}
 
 	// Step 2: atomically swap candidate into active config path.
@@ -578,55 +571,122 @@ func (m *XrayManager) ApplyConfig(ctx context.Context, req proto.ApplyConfigRequ
 
 	// Step 3: reload/restart Xray and verify running health unless NoRestart was requested.
 	if !req.NoRestart {
-		applyErr := m.runner.Restart(ctx)
-		if applyErr == nil {
-			applyErr = m.verifyRunning(ctx)
-		}
-		if applyErr != nil {
-			rolledBack, rbHash, rbErr := m.rollback(ctx, prevHash, prevInbounds)
-			verCtx, verCancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
-			ver, _ := m.runner.Version(verCtx)
-			verCancel()
-			msg := "apply failed: " + SanitizeError(applyErr)
-			if rbErr != nil {
-				msg = SanitizeText(msg+"; rollback failed: "+SanitizeError(rbErr), 200)
-			}
-			return proto.ApplyConfigResponse{
-				Applied:     false,
-				ConfigHash:  rbHash,
-				XrayVersion: ver,
-				RolledBack:  rolledBack,
-				Error:       msg,
-			}, nil
+		if resp, failed := m.restartAndVerifyOrRollback(ctx, prevHash, prevInbounds); failed {
+			return resp, nil
 		}
 	}
 
 	// Step 4: persist new last-good.json and update tracked state.
-	if err := writeFileAtomicWithMode(m.lastGoodPath, rawConfig, m.dirPerm, m.filePerm); err != nil {
-		// Active config has already been swapped; update tracked metadata and report sanitized warning.
-		m.setState(actualHash, newInbounds)
-		if !req.NoRestart {
-			m.notifyConfigApplied(newUsersByTag)
-		}
-		ver, _ := m.runner.Version(ctx)
-		return proto.ApplyConfigResponse{
-			Applied:     true,
-			ConfigHash:  actualHash,
-			XrayVersion: ver,
-			Error:       "applied config but failed to update last-good snapshot",
-		}, nil
+	return m.finalizeAppliedConfig(ctx, rawConfig, actualHash, newInbounds, newUsersByTag, req.NoRestart), nil
+}
+
+func validateApplyConfigRequest(req proto.ApplyConfigRequest) ([]byte, string, []string, map[string][]proto.XrayUser, error) {
+	rawConfig := []byte(req.ConfigJSON)
+	if len(bytes.TrimSpace(rawConfig)) == 0 {
+		return nil, "", nil, nil, fmt.Errorf("%w: config_json is required", ErrInvalidXrayConfig)
+	}
+	if int64(len(rawConfig)) > proto.DefaultMaxBodyBytes {
+		return nil, "", nil, nil, fmt.Errorf("%w: config_json exceeds size limit", ErrInvalidXrayConfig)
+	}
+	newInbounds, newUsersByTag, err := parseXrayConfigMetadata(rawConfig)
+	if err != nil {
+		return nil, "", nil, nil, fmt.Errorf("%w: %w", ErrInvalidXrayConfig, err)
 	}
 
+	expectedHash, err := normalizeSHA256Hex(req.ExpectedHash)
+	if err != nil {
+		return nil, "", nil, nil, fmt.Errorf("%w: %w", ErrInvalidXrayConfig, err)
+	}
+	actualHash := sha256Hex(rawConfig)
+	if subtle.ConstantTimeCompare([]byte(expectedHash), []byte(actualHash)) != 1 {
+		return nil, "", nil, nil, fmt.Errorf("%w: expected_hash does not match SHA-256 of config_json", ErrInvalidXrayConfig)
+	}
+	return rawConfig, actualHash, newInbounds, newUsersByTag, nil
+}
+
+func (m *XrayManager) checkNoRestartRunning(ctx context.Context, prevHash string) (proto.ApplyConfigResponse, bool) {
+	running, rerr := m.runner.IsRunning(ctx)
+	if rerr == nil && running {
+		return proto.ApplyConfigResponse{}, false
+	}
+	ver, _ := m.runner.Version(ctx)
+	msg := "no_restart apply refused: xray is not running"
+	if rerr != nil {
+		msg = SanitizeText(msg+": "+SanitizeError(rerr), 200)
+	}
+	return proto.ApplyConfigResponse{
+		Applied:     false,
+		ConfigHash:  prevHash,
+		XrayVersion: ver,
+		RolledBack:  false,
+		Error:       msg,
+	}, true
+}
+
+func (m *XrayManager) seedLastGoodIfMissing() error {
+	if _, lerr := os.Lstat(m.lastGoodPath); !errors.Is(lerr, os.ErrNotExist) {
+		return nil
+	}
+	existing, rerr := readFileNoSymlinkWithMaxPerm(m.configPath, proto.DefaultMaxBodyBytes, m.filePerm)
+	if rerr != nil {
+		if errors.Is(rerr, os.ErrNotExist) {
+			return nil
+		}
+		return rerr
+	}
+	return writeFileAtomicWithMode(m.lastGoodPath, existing, m.dirPerm, m.filePerm)
+}
+
+func (m *XrayManager) restartAndVerifyOrRollback(ctx context.Context, prevHash string, prevInbounds []string) (proto.ApplyConfigResponse, bool) {
+	applyErr := m.runner.Restart(ctx)
+	if applyErr == nil {
+		applyErr = m.verifyRunning(ctx)
+	}
+	if applyErr == nil {
+		return proto.ApplyConfigResponse{}, false
+	}
+
+	rolledBack, rbHash, rbErr := m.rollback(ctx, prevHash, prevInbounds)
+	verCtx, verCancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
+	ver, _ := m.runner.Version(verCtx)
+	verCancel()
+	msg := "apply failed: " + SanitizeError(applyErr)
+	if rbErr != nil {
+		msg = SanitizeText(msg+"; rollback failed: "+SanitizeError(rbErr), 200)
+	}
+	return proto.ApplyConfigResponse{
+		Applied:     false,
+		ConfigHash:  rbHash,
+		XrayVersion: ver,
+		RolledBack:  rolledBack,
+		Error:       msg,
+	}, true
+}
+
+func (m *XrayManager) finalizeAppliedConfig(
+	ctx context.Context,
+	rawConfig []byte,
+	actualHash string,
+	newInbounds []string,
+	newUsersByTag map[string][]proto.XrayUser,
+	noRestart bool,
+) proto.ApplyConfigResponse {
+	err := writeFileAtomicWithMode(m.lastGoodPath, rawConfig, m.dirPerm, m.filePerm)
 	m.setState(actualHash, newInbounds)
-	if !req.NoRestart {
+	if !noRestart {
 		m.notifyConfigApplied(newUsersByTag)
 	}
 	ver, _ := m.runner.Version(ctx)
-	return proto.ApplyConfigResponse{
+	resp := proto.ApplyConfigResponse{
 		Applied:     true,
 		ConfigHash:  actualHash,
 		XrayVersion: ver,
-	}, nil
+	}
+	if err != nil {
+		// Active config has already been swapped; report sanitized warning.
+		resp.Error = "applied config but failed to update last-good snapshot"
+	}
+	return resp
 }
 
 // Restart performs a serialized restart of Xray, verifies that it comes back healthy,

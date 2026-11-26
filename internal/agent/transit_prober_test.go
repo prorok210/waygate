@@ -17,6 +17,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
 	"github.com/prorok210/waygate/internal/pki"
 	"github.com/prorok210/waygate/internal/proto"
 )
@@ -24,22 +27,16 @@ import (
 func startTestTLSServer(t *testing.T, minVer, maxVer uint16) (string, *atomic.Value) {
 	t.Helper()
 	ca, err := pki.InitCA()
-	if err != nil {
-		t.Fatalf("InitCA: %v", err)
-	}
+	require.NoError(t, err)
 	leaf, err := pki.IssueNodeCert(
 		ca,
 		"transit-exit",
 		[]netip.Addr{netip.MustParseAddr("127.0.0.1")},
 		[]string{"transit.example.com"},
 	)
-	if err != nil {
-		t.Fatalf("IssueNodeCert: %v", err)
-	}
+	require.NoError(t, err)
 	tlsCert, err := tls.X509KeyPair(leaf.CertPEM, leaf.KeyPEM)
-	if err != nil {
-		t.Fatalf("X509KeyPair: %v", err)
-	}
+	require.NoError(t, err)
 
 	var seenSNI atomic.Value
 	cfg := &tls.Config{
@@ -53,21 +50,21 @@ func startTestTLSServer(t *testing.T, minVer, maxVer uint16) (string, *atomic.Va
 	}
 
 	ln, err := tls.Listen("tcp", "127.0.0.1:0", cfg)
-	if err != nil {
-		t.Fatalf("tls.Listen: %v", err)
-	}
+	require.NoError(t, err)
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
 		for {
-			conn, err := ln.Accept()
-			if err != nil {
+			conn, acceptErr := ln.Accept()
+			if acceptErr != nil {
 				return
 			}
 			go func(c net.Conn) {
-				defer c.Close()
+				defer func() { _ = c.Close() }()
 				_ = c.SetDeadline(time.Now().Add(2 * time.Second))
-				_ = c.(*tls.Conn).Handshake()
+				if tc, ok := c.(*tls.Conn); ok {
+					_ = tc.Handshake()
+				}
 			}(conn)
 		}
 	}()
@@ -85,7 +82,7 @@ func TestActiveTransitProberSuccessFailureAndValidation(t *testing.T) {
 	// Injectable DialContext routing RFC 5737 test-net targets to local test TLS listeners.
 	prober := NewTransitProber(TransitProberConfig{
 		DefaultTimeout: 2 * time.Second,
-		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
+		DialContext: func(ctx context.Context, _, addr string) (net.Conn, error) {
 			switch addr {
 			case "198.51.100.20:443":
 				return (&net.Dialer{}).DialContext(ctx, "tcp", tls13Addr)
@@ -108,15 +105,12 @@ func TestActiveTransitProberSuccessFailureAndValidation(t *testing.T) {
 		SNI:        "Transit.Example.COM",
 		TimeoutSec: 3,
 	})
-	if err != nil {
-		t.Fatalf("ProbeTransit valid IPv4: %v", err)
-	}
-	if !resp.OK || resp.Error != "" || resp.RTTMs < 0 {
-		t.Fatalf("unexpected success response: %+v", resp)
-	}
-	if gotSNI, _ := seenSNI.Load().(string); gotSNI != "transit.example.com" {
-		t.Fatalf("server observed SNI %q, want transit.example.com", gotSNI)
-	}
+	require.NoError(t, err)
+	assert.True(t, resp.OK)
+	assert.Empty(t, resp.Error)
+	assert.GreaterOrEqual(t, resp.RTTMs, int64(0))
+	gotSNI, _ := seenSNI.Load().(string)
+	assert.Equal(t, "transit.example.com", gotSNI)
 
 	// 2. Successful IPv6 RFC 3849 TLS 1.3 handshake probe with TimeoutSec clamped (> 10 -> 10).
 	respV6, err := prober.ProbeTransit(ctx, proto.ProbeTransitRequest{
@@ -125,12 +119,8 @@ func TestActiveTransitProberSuccessFailureAndValidation(t *testing.T) {
 		SNI:        "transit.example.com",
 		TimeoutSec: 99,
 	})
-	if err != nil {
-		t.Fatalf("ProbeTransit valid IPv6: %v", err)
-	}
-	if !respV6.OK {
-		t.Fatalf("expected IPv6 probe OK, got %+v", respV6)
-	}
+	require.NoError(t, err)
+	assert.True(t, respV6.OK)
 
 	// 3. TLS 1.2-only server fails TLS 1.3 handshake -> OK=false with nil Go error.
 	respTLS12, err := prober.ProbeTransit(ctx, proto.ProbeTransitRequest{
@@ -138,12 +128,9 @@ func TestActiveTransitProberSuccessFailureAndValidation(t *testing.T) {
 		Port:     443,
 		SNI:      "transit.example.com",
 	})
-	if err != nil {
-		t.Fatalf("expected nil Go error on TLS handshake failure, got %v", err)
-	}
-	if respTLS12.OK || respTLS12.Error == "" {
-		t.Fatalf("expected OK=false with error for TLS 1.2 server, got %+v", respTLS12)
-	}
+	require.NoError(t, err)
+	assert.False(t, respTLS12.OK)
+	assert.NotEmpty(t, respTLS12.Error)
 
 	// 4. TCP dial error -> OK=false with nil Go error.
 	respDialFail, err := prober.ProbeTransit(ctx, proto.ProbeTransitRequest{
@@ -151,12 +138,9 @@ func TestActiveTransitProberSuccessFailureAndValidation(t *testing.T) {
 		Port:     443,
 		SNI:      "transit.example.com",
 	})
-	if err != nil {
-		t.Fatalf("expected nil Go error on dial failure, got %v", err)
-	}
-	if respDialFail.OK || !strings.Contains(respDialFail.Error, "connection refused") {
-		t.Fatalf("unexpected dial failure response: %+v", respDialFail)
-	}
+	require.NoError(t, err)
+	assert.False(t, respDialFail.OK)
+	assert.Contains(t, respDialFail.Error, "connection refused")
 
 	// 5. SSRF and invalid input rejection (fail-closed with ErrInvalidTransitProbeRequest).
 	blockedIPs := []string{
@@ -185,24 +169,22 @@ func TestActiveTransitProberSuccessFailureAndValidation(t *testing.T) {
 		"ff02::1",
 	}
 	for _, badIP := range blockedIPs {
-		if _, err := prober.ProbeTransit(ctx, proto.ProbeTransitRequest{
+		_, err := prober.ProbeTransit(ctx, proto.ProbeTransitRequest{
 			TargetIP: badIP,
 			Port:     443,
 			SNI:      "transit.example.com",
-		}); !errors.Is(err, ErrInvalidTransitProbeRequest) {
-			t.Fatalf("TargetIP %q expected ErrInvalidTransitProbeRequest, got %v", badIP, err)
-		}
+		})
+		require.ErrorIs(t, err, ErrInvalidTransitProbeRequest, "TargetIP %q", badIP)
 	}
 
 	// Invalid ports.
 	for _, badPort := range []int{-1, 0, 65536} {
-		if _, err := prober.ProbeTransit(ctx, proto.ProbeTransitRequest{
+		_, err := prober.ProbeTransit(ctx, proto.ProbeTransitRequest{
 			TargetIP: "198.51.100.20",
 			Port:     badPort,
 			SNI:      "transit.example.com",
-		}); !errors.Is(err, ErrInvalidTransitProbeRequest) {
-			t.Fatalf("Port %d expected ErrInvalidTransitProbeRequest, got %v", badPort, err)
-		}
+		})
+		require.ErrorIs(t, err, ErrInvalidTransitProbeRequest, "Port %d", badPort)
 	}
 
 	// Invalid SNIs.
@@ -218,30 +200,27 @@ func TestActiveTransitProberSuccessFailureAndValidation(t *testing.T) {
 		"bad-.example.com",
 		strings.Repeat("a", 254),
 	} {
-		if _, err := prober.ProbeTransit(ctx, proto.ProbeTransitRequest{
+		_, err := prober.ProbeTransit(ctx, proto.ProbeTransitRequest{
 			TargetIP: "198.51.100.20",
 			Port:     443,
 			SNI:      badSNI,
-		}); !errors.Is(err, ErrInvalidTransitProbeRequest) {
-			t.Fatalf("SNI %q expected ErrInvalidTransitProbeRequest, got %v", badSNI, err)
-		}
+		})
+		require.ErrorIs(t, err, ErrInvalidTransitProbeRequest, "SNI %q", badSNI)
 	}
 
 	// 6. AllowPrivateForTest permits loopback dialing for local integration tests.
 	host, portStr, err := net.SplitHostPort(tls13Addr)
-	if err != nil {
-		t.Fatalf("SplitHostPort: %v", err)
-	}
-	port, _ := strconv.Atoi(portStr)
+	require.NoError(t, err)
+	port, err := strconv.Atoi(portStr)
+	require.NoError(t, err)
 	privProber := NewTransitProber(TransitProberConfig{AllowPrivateForTest: true})
 	privResp, err := privProber.ProbeTransit(ctx, proto.ProbeTransitRequest{
 		TargetIP: host,
 		Port:     port,
 		SNI:      "transit.example.com",
 	})
-	if err != nil || !privResp.OK {
-		t.Fatalf("AllowPrivateForTest loopback probe failed: (%+v, %v)", privResp, err)
-	}
+	require.NoError(t, err)
+	assert.True(t, privResp.OK)
 }
 
 func TestServerProbeTransitAndHealthCertExpiry(t *testing.T) {
@@ -253,9 +232,7 @@ func TestServerProbeTransitAndHealthCertExpiry(t *testing.T) {
 		HealthCheckAttempts: 1,
 		HealthCheckInterval: time.Millisecond,
 	})
-	if err != nil {
-		t.Fatalf("NewXrayManager: %v", err)
-	}
+	require.NoError(t, err)
 
 	// 1. Server with TransitProber == nil returns HTTP 503 on POST /agent/v1/probe/transit.
 	srvNoTransit, err := NewServer(ServerConfig{
@@ -264,21 +241,17 @@ func TestServerProbeTransitAndHealthCertExpiry(t *testing.T) {
 		TLSConfig:   bundle.serverTLS,
 		XrayManager: xrayMgr,
 	})
-	if err != nil {
-		t.Fatalf("NewServer(nil transit): %v", err)
-	}
+	require.NoError(t, err)
 	reqBody := `{"target_ip":"198.51.100.20","port":443,"sni":"transit.example.com"}`
 	rec503 := httptest.NewRecorder()
 	srvNoTransit.Handler().ServeHTTP(rec503, httptest.NewRequest(http.MethodPost, proto.PathProbeTransit, strings.NewReader(reqBody)))
-	if rec503.Code != http.StatusServiceUnavailable {
-		t.Fatalf("nil TransitProber status = %d, want 503", rec503.Code)
-	}
+	assert.Equal(t, http.StatusServiceUnavailable, rec503.Code)
 
 	// 2. Server with TransitProber + CertExpiryFn returns 200 on valid probe, 400 on SSRF/bad JSON, 405 on GET,
 	//    and includes cert_expiry_days on GET /agent/v1/health.
 	tls13Addr, _ := startTestTLSServer(t, tls.VersionTLS13, tls.VersionTLS13)
 	transitProber := NewTransitProber(TransitProberConfig{
-		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
+		DialContext: func(ctx context.Context, _, addr string) (net.Conn, error) {
 			if addr == "198.51.100.20:443" {
 				return (&net.Dialer{}).DialContext(ctx, "tcp", tls13Addr)
 			}
@@ -297,66 +270,48 @@ func TestServerProbeTransitAndHealthCertExpiry(t *testing.T) {
 			return &v
 		},
 	})
-	if err != nil {
-		t.Fatalf("NewServer: %v", err)
-	}
+	require.NoError(t, err)
 
 	// GET /agent/v1/health includes cert_expiry_days.
 	recHealth := httptest.NewRecorder()
 	srv.Handler().ServeHTTP(recHealth, httptest.NewRequest(http.MethodGet, proto.PathHealth, nil))
-	if recHealth.Code != http.StatusOK {
-		t.Fatalf("health status = %d, want 200", recHealth.Code)
-	}
+	require.Equal(t, http.StatusOK, recHealth.Code)
 	var healthResp proto.HealthResponse
-	if err := proto.DecodeStrict(recHealth.Body, &healthResp, 4096); err != nil {
-		t.Fatalf("decode health: %v", err)
-	}
-	if healthResp.CertExpiryDays == nil || *healthResp.CertExpiryDays != 42.25 {
-		t.Fatalf("CertExpiryDays = %v, want 42.25", healthResp.CertExpiryDays)
-	}
+	require.NoError(t, proto.DecodeStrict(recHealth.Body, &healthResp, 4096))
+	require.NotNil(t, healthResp.CertExpiryDays)
+	assert.InDelta(t, 42.25, *healthResp.CertExpiryDays, 1e-9)
 
 	// POST /agent/v1/probe/transit succeeds with 200.
 	recOK := httptest.NewRecorder()
 	srv.Handler().ServeHTTP(recOK, httptest.NewRequest(http.MethodPost, proto.PathProbeTransit, strings.NewReader(reqBody)))
-	if recOK.Code != http.StatusOK {
-		t.Fatalf("probe transit status = %d, want 200 (body=%s)", recOK.Code, recOK.Body.String())
-	}
+	require.Equal(t, http.StatusOK, recOK.Code, "body=%s", recOK.Body.String())
 	var probeResp proto.ProbeTransitResponse
-	if err := proto.DecodeStrict(recOK.Body, &probeResp, 4096); err != nil {
-		t.Fatalf("decode probe transit: %v", err)
-	}
-	if !probeResp.OK {
-		t.Fatalf("expected OK=true, got %+v", probeResp)
-	}
+	require.NoError(t, proto.DecodeStrict(recOK.Body, &probeResp, 4096))
+	assert.True(t, probeResp.OK)
 
 	// SSRF target returns HTTP 400.
-	ssrfBody, _ := json.Marshal(proto.ProbeTransitRequest{TargetIP: "127.0.0.1", Port: 443, SNI: "transit.example.com"})
+	ssrfBody, err := json.Marshal(proto.ProbeTransitRequest{TargetIP: "127.0.0.1", Port: 443, SNI: "transit.example.com"})
+	require.NoError(t, err)
 	recSSRF := httptest.NewRecorder()
 	srv.Handler().ServeHTTP(recSSRF, httptest.NewRequest(http.MethodPost, proto.PathProbeTransit, bytes.NewReader(ssrfBody)))
-	if recSSRF.Code != http.StatusBadRequest {
-		t.Fatalf("SSRF target status = %d, want 400", recSSRF.Code)
-	}
+	assert.Equal(t, http.StatusBadRequest, recSSRF.Code)
 
 	// Unknown JSON field returns HTTP 400.
 	recUnknown := httptest.NewRecorder()
 	srv.Handler().ServeHTTP(recUnknown, httptest.NewRequest(http.MethodPost, proto.PathProbeTransit, strings.NewReader(`{"target_ip":"198.51.100.20","port":443,"sni":"transit.example.com","evil":true}`)))
-	if recUnknown.Code != http.StatusBadRequest {
-		t.Fatalf("unknown field status = %d, want 400", recUnknown.Code)
-	}
+	assert.Equal(t, http.StatusBadRequest, recUnknown.Code)
 
 	// GET returns HTTP 405.
 	rec405 := httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rec405, httptest.NewRequest(http.MethodGet, proto.PathProbeTransit, nil))
-	if rec405.Code != http.StatusMethodNotAllowed {
-		t.Fatalf("GET probe transit status = %d, want 405", rec405.Code)
-	}
+	assert.Equal(t, http.StatusMethodNotAllowed, rec405.Code)
 }
 
 func TestActiveTransitProber_TimeoutSecNotTruncatedByDefaultDialer(t *testing.T) {
 	// 1. Default dialer must leave Timeout at 0 so probeCtx governs the entire dial+TLS timeout (up to 10s).
-	if d := defaultTransitDialer(); d == nil || d.Timeout != 0 {
-		t.Fatalf("defaultTransitDialer().Timeout = %v, want 0", d.Timeout)
-	}
+	d := defaultTransitDialer()
+	require.NotNil(t, d)
+	assert.Zero(t, d.Timeout)
 
 	// 2. Request with TimeoutSec > 5 must propagate the full requested deadline (not capped at 5s),
 	//    and values > 10 are clamped to 10s.
@@ -380,12 +335,10 @@ func TestActiveTransitProber_TimeoutSecNotTruncatedByDefaultDialer(t *testing.T)
 		SNI:        "transit.example.com",
 		TimeoutSec: 8,
 	})
-	if err != nil || resp8.OK {
-		t.Fatalf("unexpected probe(8s) result: (%+v, %v)", resp8, err)
-	}
-	if observedRem <= 6*time.Second || observedRem > 8*time.Second+100*time.Millisecond {
-		t.Fatalf("TimeoutSec=8 remaining deadline = %v, want in (6s, 8s]", observedRem)
-	}
+	require.NoError(t, err)
+	assert.False(t, resp8.OK)
+	assert.Greater(t, observedRem, 6*time.Second)
+	assert.LessOrEqual(t, observedRem, 8*time.Second+100*time.Millisecond)
 
 	resp99, err := prober.ProbeTransit(context.Background(), proto.ProbeTransitRequest{
 		TargetIP:   "198.51.100.20",
@@ -393,41 +346,31 @@ func TestActiveTransitProber_TimeoutSecNotTruncatedByDefaultDialer(t *testing.T)
 		SNI:        "transit.example.com",
 		TimeoutSec: 99,
 	})
-	if err != nil || resp99.OK {
-		t.Fatalf("unexpected probe(99s) result: (%+v, %v)", resp99, err)
-	}
-	if observedRem <= 8*time.Second || observedRem > 10*time.Second+100*time.Millisecond {
-		t.Fatalf("TimeoutSec=99 clamped remaining deadline = %v, want in (8s, 10s]", observedRem)
-	}
+	require.NoError(t, err)
+	assert.False(t, resp99.OK)
+	assert.Greater(t, observedRem, 8*time.Second)
+	assert.LessOrEqual(t, observedRem, 10*time.Second+100*time.Millisecond)
 
 	// 3. With DialContext == nil and a short DefaultTimeout (100ms), a probe requesting
 	//    TimeoutSec=2 against a local TLS 1.3 listener delaying handshake by 250ms must succeed.
 	ca, err := pki.InitCA()
-	if err != nil {
-		t.Fatalf("InitCA: %v", err)
-	}
+	require.NoError(t, err)
 	leaf, err := pki.IssueNodeCert(ca, "slow-exit", []netip.Addr{netip.MustParseAddr("127.0.0.1")}, []string{"transit.example.com"})
-	if err != nil {
-		t.Fatalf("IssueNodeCert: %v", err)
-	}
+	require.NoError(t, err)
 	tlsCert, err := tls.X509KeyPair(leaf.CertPEM, leaf.KeyPEM)
-	if err != nil {
-		t.Fatalf("X509KeyPair: %v", err)
-	}
+	require.NoError(t, err)
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatalf("net.Listen: %v", err)
-	}
+	require.NoError(t, err)
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
 		for {
-			rawConn, err := ln.Accept()
-			if err != nil {
+			rawConn, acceptErr := ln.Accept()
+			if acceptErr != nil {
 				return
 			}
 			go func(c net.Conn) {
-				defer c.Close()
+				defer func() { _ = c.Close() }()
 				time.Sleep(250 * time.Millisecond)
 				tc := tls.Server(c, &tls.Config{
 					Certificates: []tls.Certificate{tlsCert},
@@ -444,10 +387,9 @@ func TestActiveTransitProber_TimeoutSecNotTruncatedByDefaultDialer(t *testing.T)
 	})
 
 	host, portStr, err := net.SplitHostPort(ln.Addr().String())
-	if err != nil {
-		t.Fatalf("SplitHostPort: %v", err)
-	}
-	port, _ := strconv.Atoi(portStr)
+	require.NoError(t, err)
+	port, err := strconv.Atoi(portStr)
+	require.NoError(t, err)
 
 	defaultDialProber := NewTransitProber(TransitProberConfig{
 		AllowPrivateForTest: true,
@@ -459,7 +401,6 @@ func TestActiveTransitProber_TimeoutSecNotTruncatedByDefaultDialer(t *testing.T)
 		SNI:        "transit.example.com",
 		TimeoutSec: 2,
 	})
-	if err != nil || !slowResp.OK {
-		t.Fatalf("expected TimeoutSec=2 probe to outlive 100ms DefaultTimeout, got (%+v, %v)", slowResp, err)
-	}
+	require.NoError(t, err)
+	assert.True(t, slowResp.OK)
 }

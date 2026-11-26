@@ -2,19 +2,21 @@ package metrics
 
 import (
 	"context"
-	"errors"
 	"runtime"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
+	"github.com/stretchr/testify/require"
 )
 
 type memSampleStore struct {
 	mu           sync.Mutex
 	samples      []Sample
 	prunedBefore []int64
-	listFn       func(ctx context.Context, nodeID, fromTS, toTS int64) ([]Sample, error)
 }
 
 func (s *memSampleStore) InsertSample(_ context.Context, sample Sample) error {
@@ -24,10 +26,7 @@ func (s *memSampleStore) InsertSample(_ context.Context, sample Sample) error {
 	return nil
 }
 
-func (s *memSampleStore) ListSamples(ctx context.Context, nodeID, fromTS, toTS int64) ([]Sample, error) {
-	if s.listFn != nil {
-		return s.listFn(ctx, nodeID, fromTS, toTS)
-	}
+func (s *memSampleStore) ListSamples(_ context.Context, nodeID, fromTS, toTS int64) ([]Sample, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var out []Sample
@@ -121,45 +120,35 @@ func (r *recordingTraffic) ApplyTrafficDeltas(ctx context.Context, nodeID int64,
 func TestNewCollectorConfigValidation(t *testing.T) {
 	t.Parallel()
 
-	fetcher := &fakeFetcher{}
-	store := &memSampleStore{}
+	fetcher := NewMockSnapshotFetcher(t)
+	store := NewMockSampleStore(t)
 
-	if _, err := NewCollector(CollectorConfig{}, nil, store, nil, nil); err == nil {
-		t.Fatal("expected error for nil fetcher")
-	}
-	if _, err := NewCollector(CollectorConfig{}, fetcher, nil, nil, nil); err == nil {
-		t.Fatal("expected error for nil sample store")
-	}
-	if _, err := NewCollector(CollectorConfig{PollInterval: 4 * time.Second}, fetcher, store, nil, nil); err == nil {
-		t.Fatal("expected error for poll interval < 5s")
-	}
-	if _, err := NewCollector(CollectorConfig{PollInterval: 301 * time.Second}, fetcher, store, nil, nil); err == nil {
-		t.Fatal("expected error for poll interval > 300s")
-	}
-	if _, err := NewCollector(CollectorConfig{PollInterval: 15 * time.Second, NodeTimeout: 20 * time.Second}, fetcher, store, nil, nil); err == nil {
-		t.Fatal("expected error when NodeTimeout > PollInterval")
-	}
-	if _, err := NewCollector(CollectorConfig{Retention: -time.Hour}, fetcher, store, nil, nil); err == nil {
-		t.Fatal("expected error for negative retention")
-	}
+	_, err := NewCollector(CollectorConfig{}, nil, store, nil, nil)
+	require.Error(t, err)
+	_, err = NewCollector(CollectorConfig{}, fetcher, nil, nil, nil)
+	require.Error(t, err)
+	_, err = NewCollector(CollectorConfig{PollInterval: 4 * time.Second}, fetcher, store, nil, nil)
+	require.Error(t, err)
+	_, err = NewCollector(CollectorConfig{PollInterval: 301 * time.Second}, fetcher, store, nil, nil)
+	require.Error(t, err)
+	_, err = NewCollector(CollectorConfig{PollInterval: 15 * time.Second, NodeTimeout: 20 * time.Second}, fetcher, store, nil, nil)
+	require.Error(t, err)
+	_, err = NewCollector(CollectorConfig{Retention: -time.Hour}, fetcher, store, nil, nil)
+	require.Error(t, err)
 
 	// Defaults must work cleanly.
 	c, err := NewCollector(CollectorConfig{}, fetcher, store, nil, nil)
-	if err != nil {
-		t.Fatalf("default NewCollector error: %v", err)
-	}
-	if c.cfg.PollInterval != DefaultPollInterval || c.cfg.Retention != DefaultRetention {
-		t.Fatalf("unexpected defaults: %+v", c.cfg)
-	}
+	require.NoError(t, err)
+	assert.Equal(t, DefaultPollInterval, c.cfg.PollInterval)
+	assert.Equal(t, DefaultRetention, c.cfg.Retention)
+
 	// Aligned 5s..300s poll interval boundaries must be accepted.
 	for _, iv := range []time.Duration{5 * time.Second, 15 * time.Second, 30 * time.Second, 60 * time.Second, 300 * time.Second} {
-		if _, err := NewCollector(CollectorConfig{PollInterval: iv}, fetcher, store, nil, nil); err != nil {
-			t.Fatalf("%s poll interval rejected: %v", iv, err)
-		}
+		_, err := NewCollector(CollectorConfig{PollInterval: iv}, fetcher, store, nil, nil)
+		require.NoError(t, err, "%s poll interval", iv)
 	}
-	if _, err := NewCollector(CollectorConfig{PollInterval: 300 * time.Second, NodeTimeout: 60 * time.Second}, fetcher, store, nil, nil); err != nil {
-		t.Fatalf("300s poll / 60s timeout rejected: %v", err)
-	}
+	_, err = NewCollector(CollectorConfig{PollInterval: 300 * time.Second, NodeTimeout: 60 * time.Second}, fetcher, store, nil, nil)
+	require.NoError(t, err)
 }
 
 func TestCollectorCollectOnceConcurrencyTimeoutAndPipeline(t *testing.T) {
@@ -219,9 +208,7 @@ func TestCollectorCollectOnceConcurrencyTimeoutAndPipeline(t *testing.T) {
 	})
 	notifier := &recordingNotifier{}
 	alerts, err := NewAlertEngine(alertStore, notifier, WithClock(func() time.Time { return now }))
-	if err != nil {
-		t.Fatalf("NewAlertEngine error: %v", err)
-	}
+	require.NoError(t, err)
 
 	col, err := NewCollector(
 		CollectorConfig{
@@ -232,51 +219,37 @@ func TestCollectorCollectOnceConcurrencyTimeoutAndPipeline(t *testing.T) {
 		},
 		fetcher, samples, traffic, alerts,
 	)
-	if err != nil {
-		t.Fatalf("NewCollector error: %v", err)
-	}
+	require.NoError(t, err)
 
 	snaps, collectErr := col.CollectOnce(context.Background())
-	if collectErr == nil {
-		t.Fatal("expected error from timed-out node 3")
-	}
-	if !errors.Is(collectErr, context.DeadlineExceeded) {
-		t.Fatalf("expected deadline exceeded in joined error, got %v", collectErr)
-	}
+	require.ErrorIs(t, collectErr, context.DeadlineExceeded)
 	// Disabled node 4 must be skipped -> exactly 3 snapshots in deterministic order.
-	if len(snaps) != 3 {
-		t.Fatalf("got %d snapshots, want 3", len(snaps))
-	}
-	if snaps[0].NodeID != 1 || snaps[1].NodeID != 2 || snaps[2].NodeID != 3 {
-		t.Fatalf("snapshot order mismatch: %+v", snaps)
-	}
-	if !snaps[0].Reachable || !snaps[1].Reachable || snaps[2].Reachable {
-		t.Fatalf("reachability mismatch: %+v", snaps)
-	}
-	if maxObserved.Load() > 2 {
-		t.Fatalf("concurrency exceeded MaxConcurrency=2: observed %d", maxObserved.Load())
-	}
+	require.Len(t, snaps, 3)
+	assert.Equal(t, int64(1), snaps[0].NodeID)
+	assert.Equal(t, int64(2), snaps[1].NodeID)
+	assert.Equal(t, int64(3), snaps[2].NodeID)
+	assert.True(t, snaps[0].Reachable)
+	assert.True(t, snaps[1].Reachable)
+	assert.False(t, snaps[2].Reachable)
+	assert.LessOrEqual(t, maxObserved.Load(), int32(2), "concurrency exceeded MaxConcurrency=2")
 
 	// All 3 enabled nodes persisted as samples.
-	if got := len(samples.Samples()); got != 3 {
-		t.Fatalf("persisted samples = %d, want 3", got)
-	}
+	assert.Len(t, samples.Samples(), 3)
 	// Traffic handler invoked ONCE per poll cycle with aggregated deltas from reachable nodes 1 & 2 only.
-	if traffic.calls != 1 || len(traffic.history) != 1 {
-		t.Fatalf("expected ApplyTrafficDeltas called once per cycle, got calls=%d", traffic.calls)
-	}
+	require.Equal(t, 1, traffic.calls)
+	require.Len(t, traffic.history, 1)
 	call := traffic.history[0]
-	if call.nodeID != 0 || call.ts != now.Unix() {
-		t.Fatalf("unexpected aggregated traffic call metadata: nodeID=%d ts=%d want (0, %d)", call.nodeID, call.ts, now.Unix())
-	}
-	if len(call.deltas) != 1 || call.deltas[0].Username != "alice" || call.deltas[0].UploadBytes != 200 || call.deltas[0].DownloadBytes != 1000 {
-		t.Fatalf("unexpected aggregated traffic deltas: %+v", call.deltas)
-	}
+	assert.Equal(t, int64(0), call.nodeID)
+	assert.Equal(t, now.Unix(), call.ts)
+	require.Len(t, call.deltas, 1)
+	assert.Equal(t, TrafficDelta{Username: "alice", UploadBytes: 200, DownloadBytes: 1000}, call.deltas[0])
+
 	// Node Down alert fired specifically for node 3.
 	notified := notifier.Events()
-	if len(notified) != 1 || notified[0].NodeID == nil || *notified[0].NodeID != 3 || notified[0].State != AlertStateFiring {
-		t.Fatalf("expected firing node_down alert for node 3, got %+v", notified)
-	}
+	require.Len(t, notified, 1)
+	require.NotNil(t, notified[0].NodeID)
+	assert.Equal(t, int64(3), *notified[0].NodeID)
+	assert.Equal(t, AlertStateFiring, notified[0].State)
 }
 
 func TestCollectorCollectOnceRunsTrafficHandlerOnZeroDeltas(t *testing.T) {
@@ -286,55 +259,51 @@ func TestCollectorCollectOnceRunsTrafficHandlerOnZeroDeltas(t *testing.T) {
 
 	t.Run("reachable_nodes_with_zero_traffic", func(t *testing.T) {
 		t.Parallel()
-		fetcher := &fakeFetcher{
-			nodes: []NodeTarget{
-				{ID: 1, Name: "exit-1", Role: "exit", Enabled: true},
-				{ID: 2, Name: "relay-1", Role: "relay", Enabled: true},
-			},
-			fetchFn: func(_ context.Context, node NodeTarget) (NodeSnapshot, error) {
-				return NodeSnapshot{
-					NodeID:    node.ID,
-					NodeName:  node.Name,
-					Timestamp: now.Unix(),
-					Reachable: true,
-					XrayUp:    true,
-					TransitOK: true,
-					IPHealthy: true,
-				}, nil
-			},
+		fetcher := NewMockSnapshotFetcher(t)
+		samples := NewMockSampleStore(t)
+		traffic := NewMockTrafficHandler(t)
+
+		nodes := []NodeTarget{
+			{ID: 1, Name: "exit-1", Role: "exit", Enabled: true},
+			{ID: 2, Name: "relay-1", Role: "relay", Enabled: true},
 		}
-		samples := &memSampleStore{}
-		traffic := &recordingTraffic{}
+		fetcher.EXPECT().ListNodes(mock.Anything).Return(nodes, nil).Once()
+		for _, n := range nodes {
+			node := n
+			fetcher.EXPECT().FetchSnapshot(mock.Anything, node).Return(NodeSnapshot{
+				NodeID:    node.ID,
+				NodeName:  node.Name,
+				Timestamp: now.Unix(),
+				Reachable: true,
+				XrayUp:    true,
+				TransitOK: true,
+				IPHealthy: true,
+			}, nil).Once()
+			samples.EXPECT().InsertSample(mock.Anything, mock.MatchedBy(func(s Sample) bool {
+				return s.NodeID == node.ID && s.Timestamp == now.Unix()
+			})).Return(nil).Once()
+		}
+		traffic.EXPECT().ApplyTrafficDeltas(mock.Anything, int64(0), now.Unix(), []TrafficDelta{}).Return(nil).Once()
+
 		col, err := NewCollector(CollectorConfig{Clock: func() time.Time { return now }}, fetcher, samples, traffic, nil)
-		if err != nil {
-			t.Fatalf("NewCollector: %v", err)
-		}
-		if _, err := col.CollectOnce(context.Background()); err != nil {
-			t.Fatalf("CollectOnce: %v", err)
-		}
-		if traffic.calls != 1 {
-			t.Fatalf("expected ApplyTrafficDeltas invoked once even with 0 traffic deltas, got %d", traffic.calls)
-		}
-		if len(traffic.history[0].deltas) != 0 || traffic.history[0].ts != now.Unix() {
-			t.Fatalf("unexpected empty-delta call: %+v", traffic.history[0])
-		}
+		require.NoError(t, err)
+		_, err = col.CollectOnce(context.Background())
+		require.NoError(t, err)
 	})
 
 	t.Run("no_enabled_nodes_still_runs_quota_reconciliation", func(t *testing.T) {
 		t.Parallel()
-		fetcher := &fakeFetcher{nodes: nil}
-		samples := &memSampleStore{}
-		traffic := &recordingTraffic{}
+		fetcher := NewMockSnapshotFetcher(t)
+		samples := NewMockSampleStore(t)
+		traffic := NewMockTrafficHandler(t)
+
+		fetcher.EXPECT().ListNodes(mock.Anything).Return(nil, nil).Once()
+		traffic.EXPECT().ApplyTrafficDeltas(mock.Anything, int64(0), now.Unix(), []TrafficDelta{}).Return(nil).Once()
+
 		col, err := NewCollector(CollectorConfig{Clock: func() time.Time { return now }}, fetcher, samples, traffic, nil)
-		if err != nil {
-			t.Fatalf("NewCollector: %v", err)
-		}
-		if _, err := col.CollectOnce(context.Background()); err != nil {
-			t.Fatalf("CollectOnce: %v", err)
-		}
-		if traffic.calls != 1 || len(traffic.history[0].deltas) != 0 {
-			t.Fatalf("expected 1 empty-delta call even with 0 enabled nodes, got calls=%d history=%+v", traffic.calls, traffic.history)
-		}
+		require.NoError(t, err)
+		_, err = col.CollectOnce(context.Background())
+		require.NoError(t, err)
 	})
 }
 
@@ -356,8 +325,8 @@ func TestCollectorPruneRetentionAndRunShutdown(t *testing.T) {
 
 	samples := &memSampleStore{}
 	// Insert an old sample (15 days old) and a recent sample (1 day old).
-	_ = samples.InsertSample(context.Background(), Sample{NodeID: 1, Timestamp: now.Add(-15 * 24 * time.Hour).Unix()})
-	_ = samples.InsertSample(context.Background(), Sample{NodeID: 1, Timestamp: now.Add(-24 * time.Hour).Unix()})
+	require.NoError(t, samples.InsertSample(context.Background(), Sample{NodeID: 1, Timestamp: now.Add(-15 * 24 * time.Hour).Unix()}))
+	require.NoError(t, samples.InsertSample(context.Background(), Sample{NodeID: 1, Timestamp: now.Add(-24 * time.Hour).Unix()}))
 
 	var polls atomic.Int32
 	fetcher := &fakeFetcher{
@@ -384,21 +353,13 @@ func TestCollectorPruneRetentionAndRunShutdown(t *testing.T) {
 		},
 		fetcher, samples, nil, nil,
 	)
-	if err != nil {
-		t.Fatalf("NewCollector error: %v", err)
-	}
+	require.NoError(t, err)
 
 	// Deterministic PruneRetention check before Run.
 	deleted, err := col.PruneRetention(context.Background(), now)
-	if err != nil {
-		t.Fatalf("PruneRetention error: %v", err)
-	}
-	if deleted != 1 {
-		t.Fatalf("PruneRetention deleted = %d, want 1", deleted)
-	}
-	if got := len(samples.Samples()); got != 1 {
-		t.Fatalf("remaining samples = %d, want 1", got)
-	}
+	require.NoError(t, err)
+	assert.Equal(t, int64(1), deleted)
+	assert.Len(t, samples.Samples(), 1)
 
 	beforeGoroutines := runtime.NumGoroutine()
 	ctx, cancel := context.WithCancel(context.Background())
@@ -412,9 +373,7 @@ func TestCollectorPruneRetentionAndRunShutdown(t *testing.T) {
 	for polls.Load() < 1 && time.Now().Before(deadline) {
 		time.Sleep(5 * time.Millisecond)
 	}
-	if polls.Load() < 1 {
-		t.Fatal("initial poll did not run")
-	}
+	require.GreaterOrEqual(t, polls.Load(), int32(1), "initial poll did not run")
 
 	// Trigger a second tick after advancing clock by 2 hours to also trigger periodic retention prune.
 	advance(2 * time.Hour)
@@ -424,36 +383,28 @@ func TestCollectorPruneRetentionAndRunShutdown(t *testing.T) {
 	for polls.Load() < 2 && time.Now().Before(deadline) {
 		time.Sleep(5 * time.Millisecond)
 	}
-	if polls.Load() < 2 {
-		t.Fatal("second poll did not run")
-	}
+	require.GreaterOrEqual(t, polls.Load(), int32(2), "second poll did not run")
 
 	cancel()
 	select {
 	case err := <-done:
-		if err != nil {
-			t.Fatalf("Run returned unexpected error: %v", err)
-		}
+		require.NoError(t, err)
 	case <-time.After(2 * time.Second):
-		t.Fatal("Run did not stop on context cancel")
+		require.FailNow(t, "Run did not stop on context cancel")
 	}
 
 	select {
 	case <-stopped:
 	default:
-		t.Fatal("ticker stop function was not invoked")
+		require.FailNow(t, "ticker stop function was not invoked")
 	}
 
 	// At least 3 prune calls: explicit test call + initial Run cycle + post-2h tick.
-	if got := len(samples.PrunedCutoffs()); got < 3 {
-		t.Fatalf("expected >= 3 prune cutoffs, got %d", got)
-	}
+	assert.GreaterOrEqual(t, len(samples.PrunedCutoffs()), 3)
 
 	// Allow runtime scheduler to settle and confirm no leaked worker goroutines.
 	time.Sleep(20 * time.Millisecond)
-	if after := runtime.NumGoroutine(); after > beforeGoroutines+2 {
-		t.Fatalf("possible goroutine leak: before=%d after=%d", beforeGoroutines, after)
-	}
+	assert.LessOrEqual(t, runtime.NumGoroutine(), beforeGoroutines+2, "possible goroutine leak")
 }
 
 func TestCollectorCollectOnceFlushesPartialTrafficOnShutdownCancel(t *testing.T) {
@@ -516,25 +467,15 @@ func TestCollectorCollectOnceFlushesPartialTrafficOnShutdownCancel(t *testing.T)
 		},
 		fetcher, samples, traffic, nil,
 	)
-	if err != nil {
-		t.Fatalf("NewCollector: %v", err)
-	}
+	require.NoError(t, err)
 
 	_, collectErr := col.CollectOnce(ctx)
-	if !errors.Is(collectErr, context.Canceled) {
-		t.Fatalf("expected context.Canceled in CollectOnce error, got %v", collectErr)
-	}
-	if traffic.calls != 1 || len(traffic.history) != 1 {
-		t.Fatalf("expected already-fetched traffic to be flushed once on shutdown, got calls=%d", traffic.calls)
-	}
-	got := traffic.history[0].deltas
-	if len(got) != 1 || got[0].Username != "alice" || got[0].UploadBytes != 1000 || got[0].DownloadBytes != 2500 {
-		t.Fatalf("unexpected flushed traffic deltas: %+v", got)
-	}
-	if flushCtxErr != nil {
-		t.Fatalf("shutdown traffic flush received cancelled context: %v", flushCtxErr)
-	}
-	if !flushHasDeadline || !flushDeadlineBounds {
-		t.Fatalf("expected bounded cleanup deadline on shutdown traffic flush (has=%v bounded=%v)", flushHasDeadline, flushDeadlineBounds)
-	}
+	require.ErrorIs(t, collectErr, context.Canceled)
+	require.Equal(t, 1, traffic.calls)
+	require.Len(t, traffic.history, 1)
+	require.Len(t, traffic.history[0].deltas, 1)
+	assert.Equal(t, TrafficDelta{Username: "alice", UploadBytes: 1000, DownloadBytes: 2500}, traffic.history[0].deltas[0])
+	require.NoError(t, flushCtxErr, "shutdown traffic flush received canceled context")
+	assert.True(t, flushHasDeadline, "expected bounded cleanup deadline on shutdown traffic flush")
+	assert.True(t, flushDeadlineBounds, "expected bounded cleanup deadline within timeout")
 }

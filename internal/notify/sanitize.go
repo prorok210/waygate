@@ -69,30 +69,9 @@ func validateBotToken(token string) error {
 // valid public IP or public RFC 1123 FQDN (rejecting loopback, private, metadata,
 // reserved IP ranges, non-canonical numeric IPv4 obfuscations, and internal suffixes).
 func validateBaseURL(raw string, allowLoopbackHTTP bool) (string, bool, error) {
-	if raw == "" || strings.TrimSpace(raw) != raw || hasControlChars(raw) || len(raw) > 2048 {
-		return "", false, errors.New("invalid telegram base URL")
-	}
-	u, err := url.Parse(raw)
+	u, host, err := parseBaseURLShape(raw)
 	if err != nil {
-		return "", false, errors.New("invalid telegram base URL")
-	}
-	if u.User != nil {
-		return "", false, errors.New("telegram base URL must not contain userinfo")
-	}
-	if u.RawQuery != "" || u.Fragment != "" {
-		return "", false, errors.New("telegram base URL must not contain query or fragment")
-	}
-	if hasPathTraversal(u.Path) || hasPathTraversal(u.EscapedPath()) || hasPathTraversal(u.RawPath) {
-		return "", false, errors.New("telegram base URL path must not contain traversal segments")
-	}
-	host := u.Hostname()
-	if host == "" {
-		return "", false, errors.New("telegram base URL must include a host")
-	}
-	if portStr := u.Port(); portStr != "" {
-		if _, err := parseStrictPort(portStr); err != nil {
-			return "", false, errors.New("telegram base URL port must be 1..65535")
-		}
+		return "", false, err
 	}
 
 	scheme := strings.ToLower(u.Scheme)
@@ -103,29 +82,62 @@ func validateBaseURL(raw string, allowLoopbackHTTP bool) (string, bool, error) {
 		return strings.TrimRight(u.String(), "/"), true, nil
 	}
 
-	if scheme != "https" {
-		if scheme == "http" {
-			return "", false, errors.New("telegram base URL requires https (loopback http requires AllowLoopbackHTTP)")
-		}
-		return "", false, fmt.Errorf("unsupported telegram base URL scheme %q", u.Scheme)
+	if err := validateBaseURLSchemeAndHost(u.Scheme, scheme, host); err != nil {
+		return "", false, err
 	}
+	return strings.TrimRight(u.String(), "/"), false, nil
+}
 
+func parseBaseURLShape(raw string) (*url.URL, string, error) {
+	if raw == "" || strings.TrimSpace(raw) != raw || hasControlChars(raw) || len(raw) > 2048 {
+		return nil, "", errors.New("invalid telegram base URL")
+	}
+	u, err := url.Parse(raw)
+	if err != nil {
+		return nil, "", errors.New("invalid telegram base URL")
+	}
+	if u.User != nil {
+		return nil, "", errors.New("telegram base URL must not contain userinfo")
+	}
+	if u.RawQuery != "" || u.Fragment != "" {
+		return nil, "", errors.New("telegram base URL must not contain query or fragment")
+	}
+	if hasPathTraversal(u.Path) || hasPathTraversal(u.EscapedPath()) || hasPathTraversal(u.RawPath) {
+		return nil, "", errors.New("telegram base URL path must not contain traversal segments")
+	}
+	host := u.Hostname()
+	if host == "" {
+		return nil, "", errors.New("telegram base URL must include a host")
+	}
+	if portStr := u.Port(); portStr != "" {
+		if err := validateStrictPort(portStr); err != nil {
+			return nil, "", errors.New("telegram base URL port must be 1..65535")
+		}
+	}
+	return u, host, nil
+}
+
+func validateBaseURLSchemeAndHost(origScheme, lowerScheme, host string) error {
+	if lowerScheme != "https" {
+		if lowerScheme == "http" {
+			return errors.New("telegram base URL requires https (loopback http requires AllowLoopbackHTTP)")
+		}
+		return fmt.Errorf("unsupported telegram base URL scheme %q", origScheme)
+	}
 	if addr, parseErr := netip.ParseAddr(host); parseErr == nil {
 		if !isAllowedPublicIP(addr) {
-			return "", false, errors.New("telegram base URL target IP is private, loopback, or reserved")
+			return errors.New("telegram base URL target IP is private, loopback, or reserved")
 		}
-	} else {
-		if strings.ContainsAny(host, ":%[]") {
-			return "", false, errors.New("malformed telegram base URL host")
-		}
-		lowerHost := strings.TrimSuffix(strings.ToLower(host), ".")
-		if err := validatePublicFQDN(lowerHost); err != nil {
-			return "", false, fmt.Errorf("telegram base URL host rejected: %w", err)
-		}
+		return nil
 	}
-
-	cleaned := strings.TrimRight(u.String(), "/")
-	return cleaned, false, nil
+	if strings.ContainsAny(host, ":%[]") {
+		return errors.New("malformed telegram base URL host")
+	}
+	lowerHost := strings.TrimSuffix(strings.ToLower(host), ".")
+	if err := validatePublicFQDN(lowerHost); err != nil {
+		return fmt.Errorf("telegram base URL host rejected: %w", err)
+	}
+	return nil
 }
 
 func isAllowedPublicIP(ip netip.Addr) bool {
@@ -153,15 +165,7 @@ func validatePublicFQDN(lowerHost string) error {
 	if lowerHost == "" || len(lowerHost) > 253 {
 		return errors.New("invalid hostname length")
 	}
-	if lowerHost == "localhost" ||
-		lowerHost == "ip6-localhost" ||
-		lowerHost == "ip6-loopback" ||
-		strings.HasSuffix(lowerHost, ".localhost") ||
-		strings.HasSuffix(lowerHost, ".local") ||
-		strings.HasSuffix(lowerHost, ".localdomain") ||
-		strings.HasSuffix(lowerHost, ".internal") ||
-		strings.HasSuffix(lowerHost, ".home.arpa") ||
-		strings.HasSuffix(lowerHost, ".arpa") {
+	if isForbiddenInternalHost(lowerHost) {
 		return errors.New("local or internal hostnames are forbidden")
 	}
 	labels := strings.Split(lowerHost, ".")
@@ -170,19 +174,11 @@ func validatePublicFQDN(lowerHost string) error {
 	}
 	allNumeric := true
 	for _, lbl := range labels {
-		if len(lbl) == 0 || len(lbl) > 63 {
-			return errors.New("invalid RFC 1123 hostname label length")
+		isNum, err := validateFQDNLabel(lbl)
+		if err != nil {
+			return err
 		}
-		if lbl[0] == '-' || lbl[len(lbl)-1] == '-' {
-			return errors.New("hostname label must not start or end with '-'")
-		}
-		for i := 0; i < len(lbl); i++ {
-			c := lbl[i]
-			if !((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-') {
-				return errors.New("hostname label contains invalid characters")
-			}
-		}
-		if _, err := strconv.ParseUint(lbl, 0, 64); err != nil {
+		if !isNum {
 			allNumeric = false
 		}
 	}
@@ -197,6 +193,39 @@ func validatePublicFQDN(lowerHost string) error {
 		return errors.New("invalid top-level domain")
 	}
 	return nil
+}
+
+func isForbiddenInternalHost(lowerHost string) bool {
+	switch lowerHost {
+	case "localhost", "ip6-localhost", "ip6-loopback":
+		return true
+	}
+	for _, suffix := range []string{".localhost", ".local", ".localdomain", ".internal", ".home.arpa", ".arpa"} {
+		if strings.HasSuffix(lowerHost, suffix) {
+			return true
+		}
+	}
+	return false
+}
+
+func validateFQDNLabel(lbl string) (bool, error) {
+	if len(lbl) == 0 || len(lbl) > 63 {
+		return false, errors.New("invalid RFC 1123 hostname label length")
+	}
+	if lbl[0] == '-' || lbl[len(lbl)-1] == '-' {
+		return false, errors.New("hostname label must not start or end with '-'")
+	}
+	for i := 0; i < len(lbl); i++ {
+		if !isValidHostnameByte(lbl[i]) {
+			return false, errors.New("hostname label contains invalid characters")
+		}
+	}
+	_, err := strconv.ParseUint(lbl, 0, 64)
+	return err == nil, nil
+}
+
+func isValidHostnameByte(c byte) bool {
+	return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-'
 }
 
 func isValidPublicTLD(tld string) bool {
@@ -214,20 +243,20 @@ func isValidPublicTLD(tld string) bool {
 	return true
 }
 
-func parseStrictPort(raw string) (int, error) {
+func validateStrictPort(raw string) error {
 	if raw == "" || len(raw) > 5 || raw[0] == '0' {
-		return 0, errors.New("port must be 1..65535")
+		return errors.New("port must be 1..65535")
 	}
 	for i := 0; i < len(raw); i++ {
 		if raw[i] < '0' || raw[i] > '9' {
-			return 0, errors.New("port must be numeric")
+			return errors.New("port must be numeric")
 		}
 	}
 	n, err := strconv.Atoi(raw)
 	if err != nil || n < 1 || n > 65535 {
-		return 0, errors.New("port must be 1..65535")
+		return errors.New("port must be 1..65535")
 	}
-	return n, nil
+	return nil
 }
 
 func hasControlChars(s string) bool {
@@ -269,6 +298,16 @@ func sanitizeString(s, token string) string {
 	if s == "" {
 		return ""
 	}
+	s = redactBotToken(s, token)
+	cleaned := collapseControlAndSpaces(s)
+	if utf8.RuneCountInString(cleaned) > maxSanitizedRunes {
+		runes := []rune(cleaned)
+		cleaned = strings.TrimSpace(string(runes[:maxSanitizedRunes]))
+	}
+	return cleaned
+}
+
+func redactBotToken(s, token string) string {
 	if token != "" {
 		s = strings.ReplaceAll(s, token, redactedToken)
 		if pe := url.PathEscape(token); pe != "" && pe != token {
@@ -278,35 +317,29 @@ func sanitizeString(s, token string) string {
 			s = strings.ReplaceAll(s, qe, redactedToken)
 		}
 	}
-	s = botPathRegex.ReplaceAllString(s, "/bot"+redactedToken)
+	return botPathRegex.ReplaceAllString(s, "/bot"+redactedToken)
+}
 
+func isSanitizedControlRune(r rune) bool {
+	return r < 0x20 || r == 0x7f || r == '\u2028' || r == '\u2029'
+}
+
+func collapseControlAndSpaces(s string) string {
 	var b strings.Builder
 	b.Grow(len(s))
 	prevSpace := false
 	for _, r := range s {
-		if r < 0x20 || r == 0x7f || r == '\u2028' || r == '\u2029' {
+		if isSanitizedControlRune(r) || r == ' ' {
 			if !prevSpace {
 				b.WriteByte(' ')
 				prevSpace = true
 			}
 			continue
 		}
-		if r == ' ' {
-			if prevSpace {
-				continue
-			}
-			prevSpace = true
-		} else {
-			prevSpace = false
-		}
+		prevSpace = false
 		b.WriteRune(r)
 	}
-	cleaned := strings.TrimSpace(b.String())
-	if utf8.RuneCountInString(cleaned) > maxSanitizedRunes {
-		runes := []rune(cleaned)
-		cleaned = strings.TrimSpace(string(runes[:maxSanitizedRunes]))
-	}
-	return cleaned
+	return strings.TrimSpace(b.String())
 }
 
 // sanitizeError converts err into a fresh error guaranteed not to contain the bot token

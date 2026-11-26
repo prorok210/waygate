@@ -138,7 +138,7 @@ func (p *ActiveTransitProber) ProbeTransit(ctx context.Context, req proto.ProbeT
 			Error: SanitizeError(err),
 		}, nil
 	}
-	defer conn.Close()
+	defer func() { _ = conn.Close() }()
 
 	if deadline, ok := probeCtx.Deadline(); ok {
 		_ = conn.SetDeadline(deadline)
@@ -194,30 +194,42 @@ func validateTransitSNI(raw string) (string, error) {
 	if trimmed == "" || trimmed != raw || len(trimmed) > 253 {
 		return "", fmt.Errorf("%w: sni must be 1..253 non-whitespace characters", ErrInvalidTransitProbeRequest)
 	}
-	for _, r := range trimmed {
-		if r <= 0x20 || r >= 0x7f {
-			return "", fmt.Errorf("%w: sni contains whitespace or control characters", ErrInvalidTransitProbeRequest)
-		}
+	if hasInvalidTransitSNIChar(trimmed) {
+		return "", fmt.Errorf("%w: sni contains whitespace or control characters", ErrInvalidTransitProbeRequest)
 	}
 	if _, err := netip.ParseAddr(trimmed); err == nil {
 		return "", fmt.Errorf("%w: sni must be a hostname, not an IP literal", ErrInvalidTransitProbeRequest)
 	}
 
 	lower := strings.ToLower(trimmed)
-	labels := strings.Split(lower, ".")
-	for _, lbl := range labels {
-		if len(lbl) == 0 || len(lbl) > 63 {
-			return "", fmt.Errorf("%w: sni contains invalid hostname label", ErrInvalidTransitProbeRequest)
-		}
-		if lbl[0] == '-' || lbl[len(lbl)-1] == '-' {
-			return "", fmt.Errorf("%w: sni label must not start or end with '-'", ErrInvalidTransitProbeRequest)
-		}
-		for i := 0; i < len(lbl); i++ {
-			c := lbl[i]
-			if !((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-') {
-				return "", fmt.Errorf("%w: sni contains invalid hostname character", ErrInvalidTransitProbeRequest)
-			}
+	for _, lbl := range strings.Split(lower, ".") {
+		if err := validateTransitSNILabel(lbl); err != nil {
+			return "", err
 		}
 	}
 	return lower, nil
+}
+
+func hasInvalidTransitSNIChar(s string) bool {
+	for _, r := range s {
+		if r <= 0x20 || r >= 0x7f {
+			return true
+		}
+	}
+	return false
+}
+
+func validateTransitSNILabel(lbl string) error {
+	if len(lbl) == 0 || len(lbl) > 63 {
+		return fmt.Errorf("%w: sni contains invalid hostname label", ErrInvalidTransitProbeRequest)
+	}
+	if lbl[0] == '-' || lbl[len(lbl)-1] == '-' {
+		return fmt.Errorf("%w: sni label must not start or end with '-'", ErrInvalidTransitProbeRequest)
+	}
+	for i := 0; i < len(lbl); i++ {
+		if !isValidHostLabelChar(lbl[i]) {
+			return fmt.Errorf("%w: sni contains invalid hostname character", ErrInvalidTransitProbeRequest)
+		}
+	}
+	return nil
 }

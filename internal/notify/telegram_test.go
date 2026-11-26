@@ -18,6 +18,9 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
 	"github.com/prorok210/waygate/internal/metrics"
 )
 
@@ -119,22 +122,18 @@ func TestTelegramConfigValidation(t *testing.T) {
 	for _, tc := range badCases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if _, err := NewTelegramBot(tc.cfg, nil); err == nil {
-				t.Fatalf("NewTelegramBot(%s) expected error, got nil", tc.name)
-			}
+			_, err := NewTelegramBot(tc.cfg, nil)
+			require.Error(t, err, "NewTelegramBot(%s)", tc.name)
 		})
 	}
 
 	// Valid defaults, public RFC 5737/3849 HTTPS, and explicit loopback HTTP for tests.
-	if _, err := NewTelegramBot(TelegramConfig{Token: testBotToken}, nil); err != nil {
-		t.Fatalf("default config rejected: %v", err)
-	}
-	if _, err := NewTelegramBot(TelegramConfig{Token: testBotToken, BaseURL: "https://198.51.100.10:8443"}, nil); err != nil {
-		t.Fatalf("public RFC 5737 HTTPS config rejected: %v", err)
-	}
-	if _, err := NewTelegramBot(TelegramConfig{Token: testBotToken, BaseURL: "http://127.0.0.1:8080", AllowLoopbackHTTP: true}, nil); err != nil {
-		t.Fatalf("loopback http config with AllowLoopbackHTTP=true rejected: %v", err)
-	}
+	_, err := NewTelegramBot(TelegramConfig{Token: testBotToken}, nil)
+	require.NoError(t, err)
+	_, err = NewTelegramBot(TelegramConfig{Token: testBotToken, BaseURL: "https://198.51.100.10:8443"}, nil)
+	require.NoError(t, err)
+	_, err = NewTelegramBot(TelegramConfig{Token: testBotToken, BaseURL: "http://127.0.0.1:8080", AllowLoopbackHTTP: true}, nil)
+	require.NoError(t, err)
 }
 
 func TestSendAlertFormattingEscapingAndInt64Timestamps(t *testing.T) {
@@ -173,9 +172,7 @@ func TestSendAlertFormattingEscapingAndInt64Timestamps(t *testing.T) {
 		AllowedChatIDs:    []int64{424242, -1001987654321, 424242},
 		HTTPTimeout:       2 * time.Second,
 	}, nil)
-	if err != nil {
-		t.Fatalf("NewTelegramBot error: %v", err)
-	}
+	require.NoError(t, err)
 	defer bot.CloseIdleConnections()
 
 	nodeID := int64(7)
@@ -196,9 +193,7 @@ func TestSendAlertFormattingEscapingAndInt64Timestamps(t *testing.T) {
 		FiredAt:  firedAt,
 	}
 
-	if err := bot.SendAlert(context.Background(), firingEvent); err != nil {
-		t.Fatalf("SendAlert firing error: %v", err)
-	}
+	require.NoError(t, bot.SendAlert(context.Background(), firingEvent))
 
 	resolvedEvent := firingEvent
 	resolvedEvent.State = metrics.AlertStateResolved
@@ -206,45 +201,33 @@ func TestSendAlertFormattingEscapingAndInt64Timestamps(t *testing.T) {
 	resolvedEvent.Message = "recovered cleanly"
 	resolvedEvent.ResolvedAt = &resolvedAt
 
-	if err := bot.SendAlert(context.Background(), resolvedEvent); err != nil {
-		t.Fatalf("SendAlert resolved error: %v", err)
-	}
+	require.NoError(t, bot.SendAlert(context.Background(), resolvedEvent))
 
 	mu.Lock()
 	defer mu.Unlock()
-	if len(sent) != 4 {
-		t.Fatalf("expected 4 sent messages (2 chats * 2 events), got %d", len(sent))
-	}
+	require.Len(t, sent, 4, "expected 4 sent messages (2 chats * 2 events)")
 	// Sorted deterministic order: -1001987654321 first, then 424242.
-	if sent[0].ChatID != -1001987654321 || sent[1].ChatID != 424242 {
-		t.Fatalf("unexpected chat ordering: %d, %d", sent[0].ChatID, sent[1].ChatID)
-	}
+	assert.Equal(t, int64(-1001987654321), sent[0].ChatID)
+	assert.Equal(t, int64(424242), sent[1].ChatID)
 	for _, rec := range sent {
-		if rec.ParseMode != "HTML" || !rec.DisableWebPagePreview {
-			t.Fatalf("unexpected telegram send options: %+v", rec)
-		}
-		if len([]rune(rec.Text)) > maxTelegramMessageRunes {
-			t.Fatalf("message exceeded 4096 runes: %d", len([]rune(rec.Text)))
-		}
+		assert.Equal(t, "HTML", rec.ParseMode)
+		assert.True(t, rec.DisableWebPagePreview)
+		assert.LessOrEqual(t, len([]rune(rec.Text)), maxTelegramMessageRunes)
 	}
 
 	firingText := sent[0].Text
-	if !strings.Contains(firingText, "[FIRING]") || !strings.Contains(firingText, "2049-03-22T04:26:40Z") {
-		t.Fatalf("firing message missing expected header or int64 timestamp: %s", firingText)
-	}
-	if strings.Contains(firingText, "<script>") || strings.Contains(firingText, "<prod>") || strings.Contains(firingText, "<bad>") {
-		t.Fatalf("HTML injection not escaped: %s", firingText)
-	}
-	if !strings.Contains(firingText, "&lt;script&gt;") || !strings.Contains(firingText, "&amp;") {
-		t.Fatalf("expected HTML entities in firing message: %s", firingText)
-	}
+	assert.Contains(t, firingText, "[FIRING]")
+	assert.Contains(t, firingText, "2049-03-22T04:26:40Z")
+	assert.NotContains(t, firingText, "<script>")
+	assert.NotContains(t, firingText, "<prod>")
+	assert.NotContains(t, firingText, "<bad>")
+	assert.Contains(t, firingText, "&lt;script&gt;")
+	assert.Contains(t, firingText, "&amp;")
 
 	resolvedText := sent[2].Text
-	if !strings.Contains(resolvedText, "[RESOLVED]") ||
-		!strings.Contains(resolvedText, "2049-03-22T04:26:40Z") ||
-		!strings.Contains(resolvedText, "2049-03-22T04:31:40Z") {
-		t.Fatalf("resolved message missing expected timestamps: %s", resolvedText)
-	}
+	assert.Contains(t, resolvedText, "[RESOLVED]")
+	assert.Contains(t, resolvedText, "2049-03-22T04:26:40Z")
+	assert.Contains(t, resolvedText, "2049-03-22T04:31:40Z")
 
 	// Adversarial oversized entity-dense alert must still fit <= 4096 runes.
 	huge := FormatAlert(metrics.AlertEvent{
@@ -255,18 +238,12 @@ func TestSendAlertFormattingEscapingAndInt64Timestamps(t *testing.T) {
 		Severity: metrics.SeverityWarning,
 		FiredAt:  firedAt,
 	})
-	if len([]rune(huge)) > maxTelegramMessageRunes {
-		t.Fatalf("huge escaped alert exceeded 4096 runes: %d", len([]rune(huge)))
-	}
+	assert.LessOrEqual(t, len([]rune(huge)), maxTelegramMessageRunes)
 
 	// Empty AllowedChatIDs fails closed.
 	emptyBot, err := NewTelegramBot(TelegramConfig{Token: testBotToken, BaseURL: srv.URL, AllowLoopbackHTTP: true}, nil)
-	if err != nil {
-		t.Fatalf("empty allowlist bot init error: %v", err)
-	}
-	if err := emptyBot.SendAlert(context.Background(), firingEvent); !errors.Is(err, ErrNoAllowedChats) {
-		t.Fatalf("expected ErrNoAllowedChats, got %v", err)
-	}
+	require.NoError(t, err)
+	require.ErrorIs(t, emptyBot.SendAlert(context.Background(), firingEvent), ErrNoAllowedChats)
 }
 
 func TestHandleUpdateCommandsAuthorizationAndReadOnly(t *testing.T) {
@@ -335,9 +312,7 @@ func TestHandleUpdateCommandsAuthorizationAndReadOnly(t *testing.T) {
 		AllowedChatIDs:    []int64{allowedChat},
 		HTTPTimeout:       2 * time.Second,
 	}, provider)
-	if err != nil {
-		t.Fatalf("NewTelegramBot error: %v", err)
-	}
+	require.NoError(t, err)
 	defer bot.CloseIdleConnections()
 
 	ctx := context.Background()
@@ -353,23 +328,15 @@ func TestHandleUpdateCommandsAuthorizationAndReadOnly(t *testing.T) {
 				Text:      cmd,
 			},
 		})
-		if err != nil {
-			t.Fatalf("unauthorized %s returned error: %v", cmd, err)
-		}
+		require.NoError(t, err, "unauthorized %s", cmd)
 	}
-	if provider.totalCalls() != 0 {
-		t.Fatalf("StatusProvider was called %d times for unauthorized chat", provider.totalCalls())
-	}
+	assert.Equal(t, 0, provider.totalCalls(), "StatusProvider must not be called for unauthorized chat")
 	mu.Lock()
-	if len(sent) != 0 {
-		t.Fatalf("unauthorized chat received %d replies, want 0", len(sent))
-	}
+	assert.Empty(t, sent, "unauthorized chat must receive 0 replies")
 	mu.Unlock()
 
 	// Direct SendMessage to unauthorized chat also fails closed.
-	if err := bot.SendMessage(ctx, unauthorizedChat, "nope"); err == nil {
-		t.Fatal("SendMessage to unauthorized chat must fail closed")
-	}
+	require.Error(t, bot.SendMessage(ctx, unauthorizedChat, "nope"), "SendMessage to unauthorized chat must fail closed")
 
 	// 2. Non-command text, bot messages, and commands for @other_bot are silently ignored.
 	ignoredUpdates := []Update{
@@ -379,14 +346,10 @@ func TestHandleUpdateCommandsAuthorizationAndReadOnly(t *testing.T) {
 		{UpdateID: 5, Message: &Message{Chat: Chat{ID: allowedChat}, Text: "/status@other_bot"}},
 	}
 	for _, upd := range ignoredUpdates {
-		if err := bot.HandleUpdate(ctx, upd); err != nil {
-			t.Fatalf("ignored update %d returned error: %v", upd.UpdateID, err)
-		}
+		require.NoError(t, bot.HandleUpdate(ctx, upd), "ignored update %d", upd.UpdateID)
 	}
 	mu.Lock()
-	if len(sent) != 0 {
-		t.Fatalf("ignored updates produced %d messages, want 0", len(sent))
-	}
+	assert.Empty(t, sent, "ignored updates must produce 0 messages")
 	mu.Unlock()
 
 	// 3. All 5 read-only commands + @botname suffix + unknown/mutating command rejection.
@@ -412,22 +375,15 @@ func TestHandleUpdateCommandsAuthorizationAndReadOnly(t *testing.T) {
 				Text:      tc.text,
 			},
 		})
-		if err != nil {
-			t.Fatalf("HandleUpdate(%q) error: %v", tc.text, err)
-		}
+		require.NoError(t, err, "HandleUpdate(%q)", tc.text)
 	}
 
 	mu.Lock()
-	if len(sent) != len(cmdTests) {
-		mu.Unlock()
-		t.Fatalf("got %d replies, want %d", len(sent), len(cmdTests))
-	}
+	require.Len(t, sent, len(cmdTests))
 	for i, tc := range cmdTests {
 		got := sent[i].Text
 		for _, want := range tc.contains {
-			if !strings.Contains(got, want) {
-				t.Errorf("command %q reply %q missing %q", tc.text, got, want)
-			}
+			assert.Contains(t, got, want, "command %q", tc.text)
 		}
 	}
 	mu.Unlock()
@@ -441,15 +397,12 @@ func TestHandleUpdateCommandsAuthorizationAndReadOnly(t *testing.T) {
 		UpdateID: 99,
 		Message:  &Message{Chat: Chat{ID: allowedChat}, Text: "/status"},
 	})
-	if err == nil {
-		t.Fatal("expected provider error to be returned to caller")
-	}
+	require.Error(t, err, "expected provider error to be returned to caller")
 	mu.Lock()
 	lastReply := sent[len(sent)-1].Text
 	mu.Unlock()
-	if strings.Contains(lastReply, "sqlite") || strings.Contains(lastReply, "waygate.db") {
-		t.Fatalf("internal provider error leaked to chat: %s", lastReply)
-	}
+	assert.NotContains(t, lastReply, "sqlite")
+	assert.NotContains(t, lastReply, "waygate.db")
 }
 
 func TestRunLongPollingInt64AndCleanShutdown(t *testing.T) {
@@ -545,9 +498,7 @@ func TestRunLongPollingInt64AndCleanShutdown(t *testing.T) {
 			errMu.Unlock()
 		},
 	}, nil)
-	if err != nil {
-		t.Fatalf("NewTelegramBot error: %v", err)
-	}
+	require.NoError(t, err)
 
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
@@ -563,30 +514,24 @@ func TestRunLongPollingInt64AndCleanShutdown(t *testing.T) {
 
 	select {
 	case runErr := <-done:
-		if runErr != nil {
-			t.Fatalf("Run returned error on cancel: %v", runErr)
-		}
+		require.NoError(t, runErr)
 	case <-time.After(2 * time.Second):
-		t.Fatal("Run did not exit promptly on cancel")
+		require.FailNow(t, "Run did not exit promptly on cancel")
 	}
 
 	mu.Lock()
 	defer mu.Unlock()
-	if len(sent) != 1 || sent[0].ChatID != allowedChat || !strings.Contains(sent[0].Text, "Available Read-Only Commands") {
-		t.Fatalf("unexpected sent messages during Run: %+v", sent)
-	}
-	if len(pollOffsets) < 3 || pollOffsets[2] != 5000000003 {
-		t.Fatalf("expected offset to advance to 5000000003 (int64), got offsets %v", pollOffsets)
-	}
+	require.Len(t, sent, 1)
+	assert.Equal(t, allowedChat, sent[0].ChatID)
+	assert.Contains(t, sent[0].Text, "Available Read-Only Commands")
+	require.GreaterOrEqual(t, len(pollOffsets), 3)
+	assert.Equal(t, int64(5000000003), pollOffsets[2])
+
 	errMu.Lock()
 	defer errMu.Unlock()
-	if len(bgErrors) == 0 {
-		t.Fatal("expected transient 500 error to be reported via OnError")
-	}
+	require.NotEmpty(t, bgErrors, "expected transient 500 error to be reported via OnError")
 	for _, e := range bgErrors {
-		if strings.Contains(e.Error(), testBotToken) {
-			t.Fatalf("token leaked in background error: %v", e)
-		}
+		assert.NotContains(t, e.Error(), testBotToken)
 	}
 }
 
@@ -595,19 +540,11 @@ func TestBotTokenNeverLeaked(t *testing.T) {
 
 	assertNoToken := func(t *testing.T, label string, err error) {
 		t.Helper()
-		if err == nil {
-			t.Fatalf("%s: expected error, got nil", label)
-		}
-		if strings.Contains(err.Error(), testBotToken) {
-			t.Fatalf("%s: token leaked in err.Error(): %q", label, err.Error())
-		}
-		if strings.Contains(fmt.Sprintf("%+v", err), testBotToken) {
-			t.Fatalf("%s: token leaked in %%+v: %+v", label, err)
-		}
+		require.Error(t, err, label)
+		assert.NotContains(t, err.Error(), testBotToken, "%s err.Error()", label)
+		assert.NotContains(t, fmt.Sprintf("%+v", err), testBotToken, "%s %%+v", label)
 		var urlErr *url.Error
-		if errors.As(err, &urlErr) {
-			t.Fatalf("%s: raw *url.Error leaked via errors.As: %+v", label, urlErr)
-		}
+		assert.NotErrorAs(t, err, &urlErr, "%s raw *url.Error leaked", label)
 	}
 
 	// 1. Struct String / GoString / slog formatting.
@@ -617,26 +554,23 @@ func TestBotTokenNeverLeaked(t *testing.T) {
 		AllowedChatIDs: []int64{100},
 	}
 	bot, err := NewTelegramBot(cfg, nil)
-	if err != nil {
-		t.Fatalf("NewTelegramBot error: %v", err)
-	}
+	require.NoError(t, err)
+
 	var logBuf bytes.Buffer
 	logger := slog.New(slog.NewTextHandler(&logBuf, nil))
 	logger.Info("bot_state", "bot", bot, "cfg", cfg)
 
 	formatted := []string{
-		fmt.Sprintf("%s", cfg),
+		cfg.String(),
 		fmt.Sprintf("%v", cfg),
 		fmt.Sprintf("%#v", cfg),
-		fmt.Sprintf("%s", bot),
+		bot.String(),
 		fmt.Sprintf("%v", bot),
 		fmt.Sprintf("%#v", bot),
 		logBuf.String(),
 	}
 	for i, s := range formatted {
-		if strings.Contains(s, testBotToken) {
-			t.Fatalf("formatted[%d] leaked token: %s", i, s)
-		}
+		assert.NotContains(t, s, testBotToken, "formatted[%d]", i)
 	}
 
 	// 2. Connection refused (closed httptest server).
@@ -651,14 +585,12 @@ func TestBotTokenNeverLeaked(t *testing.T) {
 		AllowedChatIDs:    []int64{100},
 		HTTPTimeout:       2 * time.Second,
 	}, nil)
-	if err != nil {
-		t.Fatalf("closedBot init: %v", err)
-	}
+	require.NoError(t, err)
 	defer closedBot.CloseIdleConnections()
 	assertNoToken(t, "connection_refused", closedBot.SendMessage(context.Background(), 100, "ping"))
 
 	// 3. HTTP timeout error.
-	slowSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	slowSrv := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
 		select {
 		case <-r.Context().Done():
 		case <-time.After(500 * time.Millisecond):
@@ -673,9 +605,7 @@ func TestBotTokenNeverLeaked(t *testing.T) {
 		AllowedChatIDs:    []int64{100},
 		HTTPTimeout:       50 * time.Millisecond,
 	}, nil)
-	if err != nil {
-		t.Fatalf("slowBot init: %v", err)
-	}
+	require.NoError(t, err)
 	defer slowBot.CloseIdleConnections()
 	assertNoToken(t, "http_timeout", slowBot.SendMessage(context.Background(), 100, "ping"))
 
@@ -692,14 +622,12 @@ func TestBotTokenNeverLeaked(t *testing.T) {
 		AllowedChatIDs:    []int64{100},
 		HTTPTimeout:       2 * time.Second,
 	}, nil)
-	if err != nil {
-		t.Fatalf("redirBot init: %v", err)
-	}
+	require.NoError(t, err)
 	defer redirBot.CloseIdleConnections()
 	assertNoToken(t, "redirect", redirBot.SendMessage(context.Background(), 100, "ping"))
 
 	// 5. API error response echoing token in description.
-	echoSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	echoSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusUnauthorized)
 		_, _ = fmt.Fprintf(w, `{"ok":false,"error_code":401,"description":"invalid token /bot%s/sendMessage (%s)"}`, testBotToken, testBotToken)
@@ -713,14 +641,12 @@ func TestBotTokenNeverLeaked(t *testing.T) {
 		AllowedChatIDs:    []int64{100},
 		HTTPTimeout:       2 * time.Second,
 	}, nil)
-	if err != nil {
-		t.Fatalf("echoBot init: %v", err)
-	}
+	require.NoError(t, err)
 	defer echoBot.CloseIdleConnections()
 	assertNoToken(t, "api_echo_401", echoBot.SendMessage(context.Background(), 100, "ping"))
 
 	// 6. Oversized response body fails closed.
-	bigSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	bigSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write(bytes.Repeat([]byte("a"), maxSendResponseBytes+128))
 	}))
@@ -733,9 +659,7 @@ func TestBotTokenNeverLeaked(t *testing.T) {
 		AllowedChatIDs:    []int64{100},
 		HTTPTimeout:       2 * time.Second,
 	}, nil)
-	if err != nil {
-		t.Fatalf("bigBot init: %v", err)
-	}
+	require.NoError(t, err)
 	defer bigBot.CloseIdleConnections()
 	assertNoToken(t, "oversized_body", bigBot.SendMessage(context.Background(), 100, "ping"))
 }
@@ -751,7 +675,7 @@ func TestGetUpdatesInt64PrecisionAndLongListTruncation(t *testing.T) {
 		wantChatID    int64 = -1001987654321
 	)
 
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = fmt.Fprintf(w, `{
 			"ok": true,
@@ -776,33 +700,22 @@ func TestGetUpdatesInt64PrecisionAndLongListTruncation(t *testing.T) {
 		HTTPTimeout:       2 * time.Second,
 		PollTimeout:       1 * time.Second,
 	}, nil)
-	if err != nil {
-		t.Fatalf("NewTelegramBot error: %v", err)
-	}
+	require.NoError(t, err)
 	defer bot.CloseIdleConnections()
 
 	updates, err := bot.GetUpdates(context.Background(), 0)
-	if err != nil {
-		t.Fatalf("GetUpdates error: %v", err)
-	}
-	if len(updates) != 1 || updates[0].Message == nil {
-		t.Fatalf("unexpected updates: %+v", updates)
-	}
+	require.NoError(t, err)
+	require.Len(t, updates, 1)
+	require.NotNil(t, updates[0].Message)
 	u := updates[0]
-	if u.UpdateID != wantUpdateID || u.Message.MessageID != wantMessageID ||
-		u.Message.Date != wantDateUnix || u.Message.Chat.ID != wantChatID {
-		t.Fatalf("int64 precision mismatch: got (upd=%d msg=%d date=%d chat=%d), want (%d %d %d %d)",
-			u.UpdateID, u.Message.MessageID, u.Message.Date, u.Message.Chat.ID,
-			wantUpdateID, wantMessageID, wantDateUnix, wantChatID)
-	}
+	assert.Equal(t, wantUpdateID, u.UpdateID)
+	assert.Equal(t, wantMessageID, u.Message.MessageID)
+	assert.Equal(t, wantDateUnix, u.Message.Date)
+	assert.Equal(t, wantChatID, u.Message.Chat.ID)
 
 	// Empty and oversized /nodes and /alerts formatting stay valid and <= 4096 runes.
-	if got := formatNodes(nil); !strings.Contains(got, "No nodes configured.") {
-		t.Fatalf("unexpected empty nodes output: %s", got)
-	}
-	if got := formatAlerts(nil); !strings.Contains(got, "No active alerts.") {
-		t.Fatalf("unexpected empty alerts output: %s", got)
-	}
+	assert.Contains(t, formatNodes(nil), "No nodes configured.")
+	assert.Contains(t, formatAlerts(nil), "No active alerts.")
 
 	manyNodes := make([]NodeSummary, 80)
 	for i := range manyNodes {
@@ -813,9 +726,8 @@ func TestGetUpdatesInt64PrecisionAndLongListTruncation(t *testing.T) {
 		}
 	}
 	nodesOut := formatNodes(manyNodes)
-	if len([]rune(nodesOut)) > maxTelegramMessageRunes || !strings.Contains(nodesOut, "more node(s)") {
-		t.Fatalf("nodes truncation failed: runes=%d", len([]rune(nodesOut)))
-	}
+	assert.LessOrEqual(t, len([]rune(nodesOut)), maxTelegramMessageRunes)
+	assert.Contains(t, nodesOut, "more node(s)")
 
 	manyAlerts := make([]metrics.AlertEvent, 80)
 	for i := range manyAlerts {
@@ -829,9 +741,8 @@ func TestGetUpdatesInt64PrecisionAndLongListTruncation(t *testing.T) {
 		}
 	}
 	alertsOut := formatAlerts(manyAlerts)
-	if len([]rune(alertsOut)) > maxTelegramMessageRunes || !strings.Contains(alertsOut, "more alert(s)") {
-		t.Fatalf("alerts truncation failed: runes=%d", len([]rune(alertsOut)))
-	}
+	assert.LessOrEqual(t, len([]rune(alertsOut)), maxTelegramMessageRunes)
+	assert.Contains(t, alertsOut, "more alert(s)")
 }
 
 func TestTelegramTransportNoProxyAndDialTimeDNSRebindingGuard(t *testing.T) {
@@ -843,19 +754,15 @@ func TestTelegramTransportNoProxyAndDialTimeDNSRebindingGuard(t *testing.T) {
 		BaseURL:        "https://api.example.com",
 		AllowedChatIDs: []int64{100},
 	}, nil)
-	if err != nil {
-		t.Fatalf("NewTelegramBot: %v", err)
-	}
+	require.NoError(t, err)
 	defer bot.CloseIdleConnections()
 
 	apiTr, ok := bot.apiClient.Transport.(*http.Transport)
-	if !ok || apiTr.Proxy != nil {
-		t.Fatalf("apiClient transport Proxy must be nil")
-	}
+	require.True(t, ok)
+	assert.Nil(t, apiTr.Proxy, "apiClient transport Proxy must be nil")
 	pollTr, ok := bot.pollClient.Transport.(*http.Transport)
-	if !ok || pollTr.Proxy != nil {
-		t.Fatalf("pollClient transport Proxy must be nil")
-	}
+	require.True(t, ok)
+	assert.Nil(t, pollTr.Proxy, "pollClient transport Proxy must be nil")
 
 	// 2. Dial-time DNS rebinding: ANY resolved non-public IP MUST fail closed before dialing!
 	rebindCases := []struct {
@@ -884,16 +791,14 @@ func TestTelegramTransportNoProxyAndDialTimeDNSRebindingGuard(t *testing.T) {
 			if conn != nil {
 				_ = conn.Close()
 			}
-			if err == nil {
-				t.Fatalf("case %s: expected dial-time SSRF rejection, got nil error", tc.name)
-			}
+			require.Error(t, err, "case %s: expected dial-time SSRF rejection", tc.name)
 		})
 	}
 
 	// 3. End-to-end SendMessage against a public FQDN whose DNS rebinds to loopback MUST fail closed
 	// without hitting loopback or leaking the bot token.
 	var hits atomic.Int32
-	localSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	localSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		hits.Add(1)
 		w.WriteHeader(http.StatusOK)
 	}))
@@ -908,21 +813,13 @@ func TestTelegramTransportNoProxyAndDialTimeDNSRebindingGuard(t *testing.T) {
 			return []netip.Addr{netip.MustParseAddr("127.0.0.1")}, nil
 		},
 	}, nil)
-	if err != nil {
-		t.Fatalf("NewTelegramBot(rebind): %v", err)
-	}
+	require.NoError(t, err)
 	defer rebindBot.CloseIdleConnections()
 
 	sendErr := rebindBot.SendMessage(context.Background(), 100, "hello")
-	if sendErr == nil {
-		t.Fatal("expected DNS-rebound SendMessage to fail closed")
-	}
-	if strings.Contains(sendErr.Error(), testBotToken) {
-		t.Fatalf("rebind error leaked bot token: %v", sendErr)
-	}
-	if hits.Load() != 0 {
-		t.Fatalf("rebound request hit local server %d times, want 0", hits.Load())
-	}
+	require.Error(t, sendErr, "expected DNS-rebound SendMessage to fail closed")
+	assert.NotContains(t, sendErr.Error(), testBotToken)
+	assert.Equal(t, int32(0), hits.Load(), "rebound request must not hit local server")
 }
 
 func TestSendTestNotificationMultiChatEmptyAndFailure(t *testing.T) {
@@ -959,34 +856,22 @@ func TestSendTestNotificationMultiChatEmptyAndFailure(t *testing.T) {
 		AllowedChatIDs:    []int64{424242, -1001987654321, 424242},
 		HTTPTimeout:       2 * time.Second,
 	}, nil)
-	if err != nil {
-		t.Fatalf("NewTelegramBot: %v", err)
-	}
+	require.NoError(t, err)
 	defer bot.CloseIdleConnections()
 
 	count, err := bot.SendTestNotification(context.Background())
-	if err != nil {
-		t.Fatalf("SendTestNotification success case returned error: %v", err)
-	}
-	if count != 2 {
-		t.Fatalf("SendTestNotification sentCount = %d, want 2", count)
-	}
+	require.NoError(t, err)
+	assert.Equal(t, 2, count)
 
 	mu.Lock()
-	if len(sent) != 2 {
-		mu.Unlock()
-		t.Fatalf("expected 2 delivered messages, got %d", len(sent))
-	}
-	if sent[0].ChatID != -1001987654321 || sent[1].ChatID != 424242 {
-		mu.Unlock()
-		t.Fatalf("unexpected chat order: %+v", sent)
-	}
+	require.Len(t, sent, 2)
+	assert.Equal(t, int64(-1001987654321), sent[0].ChatID)
+	assert.Equal(t, int64(424242), sent[1].ChatID)
 	wantText := "<b>Waygate</b>\nTest notification: Telegram alerts are configured and reachable."
 	for _, rec := range sent {
-		if rec.Text != wantText || rec.ParseMode != "HTML" || !rec.DisableWebPagePreview {
-			mu.Unlock()
-			t.Fatalf("unexpected test notification payload: %+v", rec)
-		}
+		assert.Equal(t, wantText, rec.Text)
+		assert.Equal(t, "HTML", rec.ParseMode)
+		assert.True(t, rec.DisableWebPagePreview)
 	}
 	mu.Unlock()
 
@@ -996,18 +881,17 @@ func TestSendTestNotificationMultiChatEmptyAndFailure(t *testing.T) {
 		BaseURL:           okSrv.URL,
 		AllowLoopbackHTTP: true,
 	}, nil)
-	if err != nil {
-		t.Fatalf("NewTelegramBot(empty): %v", err)
-	}
+	require.NoError(t, err)
 	defer emptyBot.CloseIdleConnections()
 
-	if n, err := emptyBot.SendTestNotification(context.Background()); n != 0 || !errors.Is(err, ErrNoAllowedChats) {
-		t.Fatalf("empty allowlist SendTestNotification = (%d, %v), want (0, ErrNoAllowedChats)", n, err)
-	}
+	n, err := emptyBot.SendTestNotification(context.Background())
+	require.ErrorIs(t, err, ErrNoAllowedChats)
+	assert.Equal(t, 0, n)
+
 	var nilBot *TelegramBot
-	if n, err := nilBot.SendTestNotification(context.Background()); n != 0 || !errors.Is(err, ErrNoAllowedChats) {
-		t.Fatalf("nil bot SendTestNotification = (%d, %v), want (0, ErrNoAllowedChats)", n, err)
-	}
+	n, err = nilBot.SendTestNotification(context.Background())
+	require.ErrorIs(t, err, ErrNoAllowedChats)
+	assert.Equal(t, 0, n)
 
 	// 3. Partial and complete delivery failures return accurate sentCount and sanitized errors (no token leak).
 	partialSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -1033,21 +917,16 @@ func TestSendTestNotificationMultiChatEmptyAndFailure(t *testing.T) {
 		AllowedChatIDs:    []int64{100, 200},
 		HTTPTimeout:       2 * time.Second,
 	}, nil)
-	if err != nil {
-		t.Fatalf("NewTelegramBot(partial): %v", err)
-	}
+	require.NoError(t, err)
 	defer partialBot.CloseIdleConnections()
 
 	partialCount, partialErr := partialBot.SendTestNotification(context.Background())
-	if partialCount != 1 || partialErr == nil {
-		t.Fatalf("partial delivery SendTestNotification = (%d, %v), want (1, non-nil error)", partialCount, partialErr)
-	}
-	if strings.Contains(partialErr.Error(), testBotToken) {
-		t.Fatalf("delivery failure error leaked bot token: %v", partialErr)
-	}
+	require.Error(t, partialErr)
+	assert.Equal(t, 1, partialCount)
+	assert.NotContains(t, partialErr.Error(), testBotToken)
 
 	// Complete delivery failure (unreachable server).
-	failSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	failSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusInternalServerError)
 	}))
 	failURL := failSrv.URL
@@ -1060,25 +939,20 @@ func TestSendTestNotificationMultiChatEmptyAndFailure(t *testing.T) {
 		AllowedChatIDs:    []int64{100, 200},
 		HTTPTimeout:       time.Second,
 	}, nil)
-	if err != nil {
-		t.Fatalf("NewTelegramBot(fail): %v", err)
-	}
+	require.NoError(t, err)
 	defer failBot.CloseIdleConnections()
 
 	failCount, failErr := failBot.SendTestNotification(context.Background())
-	if failCount != 0 || failErr == nil {
-		t.Fatalf("complete failure SendTestNotification = (%d, %v), want (0, non-nil error)", failCount, failErr)
-	}
-	if strings.Contains(failErr.Error(), testBotToken) {
-		t.Fatalf("complete failure error leaked bot token: %v", failErr)
-	}
+	require.Error(t, failErr)
+	assert.Equal(t, 0, failCount)
+	assert.NotContains(t, failErr.Error(), testBotToken)
 
 	// Canceled context fails closed cleanly.
 	canceledCtx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if n, err := bot.SendTestNotification(canceledCtx); n != 0 || !errors.Is(err, context.Canceled) {
-		t.Fatalf("canceled SendTestNotification = (%d, %v), want (0, context.Canceled)", n, err)
-	}
+	n, err = bot.SendTestNotification(canceledCtx)
+	require.ErrorIs(t, err, context.Canceled)
+	assert.Equal(t, 0, n)
 }
 
 func TestSanitizeStringControlCharsLengthCapAndTokenRedaction(t *testing.T) {
@@ -1090,44 +964,33 @@ func TestSanitizeStringControlCharsLengthCapAndTokenRedaction(t *testing.T) {
 	//    collapsing consecutive spaces while preserving full bot token redaction.
 	raw := "\x00\tBad Request:\r\nforged\x1fline\x7f\u2028next\u2029path /bot" + tok + "/sendMessage raw=" + tok + " esc=" + url.QueryEscape(tok) + "  "
 	got := sanitizeString(raw, tok)
-	if strings.Contains(got, tok) || strings.Contains(got, url.QueryEscape(tok)) || strings.Contains(got, url.PathEscape(tok)) {
-		t.Fatalf("sanitizeString leaked bot token: %q", got)
-	}
+	assert.NotContains(t, got, tok)
+	assert.NotContains(t, got, url.QueryEscape(tok))
+	assert.NotContains(t, got, url.PathEscape(tok))
 	for _, r := range got {
-		if r < 0x20 || r == 0x7f || r == '\u2028' || r == '\u2029' {
-			t.Fatalf("sanitizeString retained forbidden control/separator rune %U in %q", r, got)
-		}
+		assert.False(t, r < 0x20 || r == 0x7f || r == '\u2028' || r == '\u2029', "retained control rune %U in %q", r, got)
 	}
-	if strings.Contains(got, "  ") || strings.HasPrefix(got, " ") || strings.HasSuffix(got, " ") {
-		t.Fatalf("sanitizeString did not collapse/trim whitespace: %q", got)
-	}
-	if !strings.Contains(got, "Bad Request: forged line next path /bot[REDACTED]/sendMessage raw=[REDACTED]") {
-		t.Fatalf("unexpected sanitized output: %q", got)
-	}
+	assert.NotContains(t, got, "  ")
+	assert.False(t, strings.HasPrefix(got, " "))
+	assert.False(t, strings.HasSuffix(got, " "))
+	assert.Contains(t, got, "Bad Request: forged line next path /bot[REDACTED]/sendMessage raw=[REDACTED]")
 
 	// 2. Control-char-only input reduces to empty string.
-	if empty := sanitizeString("\x00\r\n\t\x7f\u2028\u2029", tok); empty != "" {
-		t.Fatalf("control-only sanitizeString = %q, want empty", empty)
-	}
+	assert.Empty(t, sanitizeString("\x00\r\n\t\x7f\u2028\u2029", tok))
 
 	// 3. Length cap to 256 runes works cleanly on multi-byte UTF-8 and NEVER leaks a partial token
 	//    straddling the 256-rune boundary.
 	boundaryInput := strings.Repeat("я", 250) + tok + strings.Repeat("z", 100)
 	capped := sanitizeString(boundaryInput, tok)
-	if !utf8.ValidString(capped) {
-		t.Fatalf("capped string is not valid UTF-8")
-	}
-	if n := utf8.RuneCountInString(capped); n > maxSanitizedRunes {
-		t.Fatalf("capped rune count = %d, want <= %d", n, maxSanitizedRunes)
-	}
-	if strings.Contains(capped, "123456") || strings.Contains(capped, tok) {
-		t.Fatalf("token straddling 256-rune boundary leaked partial prefix: %q", capped)
-	}
+	assert.True(t, utf8.ValidString(capped))
+	assert.LessOrEqual(t, utf8.RuneCountInString(capped), maxSanitizedRunes)
+	assert.NotContains(t, capped, "123456")
+	assert.NotContains(t, capped, tok)
 
 	// 4. End-to-end Telegram API error description strips control chars, caps length, and redacts token.
 	evilDesc := "line1\r\nline2\u2028line3\u2029/bot" + testBotToken + " " + strings.Repeat("x", 400)
 	var mode atomic.Int32
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusBadRequest)
 		desc := evilDesc
@@ -1149,36 +1012,23 @@ func TestSanitizeStringControlCharsLengthCapAndTokenRedaction(t *testing.T) {
 		AllowedChatIDs:    []int64{100},
 		HTTPTimeout:       2 * time.Second,
 	}, nil)
-	if err != nil {
-		t.Fatalf("NewTelegramBot: %v", err)
-	}
+	require.NoError(t, err)
 	defer bot.CloseIdleConnections()
 
 	sendErr := bot.SendMessage(context.Background(), 100, "hello")
-	if sendErr == nil {
-		t.Fatal("expected HTTP 400 error")
-	}
+	require.Error(t, sendErr)
 	msg := sendErr.Error()
-	if strings.Contains(msg, testBotToken) {
-		t.Fatalf("API error leaked bot token: %q", msg)
-	}
+	assert.NotContains(t, msg, testBotToken)
 	for _, r := range msg {
-		if r < 0x20 || r == 0x7f || r == '\u2028' || r == '\u2029' {
-			t.Fatalf("API error retained control rune %U: %q", r, msg)
-		}
+		assert.False(t, r < 0x20 || r == 0x7f || r == '\u2028' || r == '\u2029', "API error retained control rune %U: %q", r, msg)
 	}
 	const prefix = "telegram sendMessage: http 400: "
-	if !strings.HasPrefix(msg, prefix) {
-		t.Fatalf("unexpected error prefix: %q", msg)
-	}
-	if n := utf8.RuneCountInString(strings.TrimPrefix(msg, prefix)); n > maxSanitizedRunes {
-		t.Fatalf("sanitized API description exceeded %d runes: %d", maxSanitizedRunes, n)
-	}
+	assert.True(t, strings.HasPrefix(msg, prefix), "unexpected error prefix: %q", msg)
+	assert.LessOrEqual(t, utf8.RuneCountInString(strings.TrimPrefix(msg, prefix)), maxSanitizedRunes)
 
 	// Control-char-only description falls back cleanly without empty trailing ": ".
 	mode.Store(1)
 	ctrlOnlyErr := bot.SendMessage(context.Background(), 100, "hello")
-	if ctrlOnlyErr == nil || !strings.Contains(ctrlOnlyErr.Error(), "unexpected http status 400") {
-		t.Fatalf("control-only description error = %v, want unexpected http status 400", ctrlOnlyErr)
-	}
+	require.Error(t, ctrlOnlyErr)
+	assert.Contains(t, ctrlOnlyErr.Error(), "unexpected http status 400")
 }

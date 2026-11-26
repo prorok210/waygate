@@ -84,7 +84,7 @@ func newSprintboxProvider(cfg map[string]string, opts providerOptions) (*Sprintb
 		return nil, err
 	}
 
-	token, err := validateToken(cfg["api_token"], "api_token")
+	token, err := validateAPIToken(cfg["api_token"])
 	if err != nil {
 		return nil, err
 	}
@@ -117,12 +117,7 @@ func newSprintboxProvider(cfg map[string]string, opts providerOptions) (*Sprintb
 		return nil, err
 	}
 
-	client, err := newAPIClient(baseURL, "Authorization", authScheme+" "+token, []string{token}, opts)
-	if err != nil {
-		return nil, err
-	}
-
-	p.client = client
+	p.client = newAPIClient(baseURL, authScheme+" "+token, []string{token}, opts)
 	p.apiToken = token
 	p.baseURL = baseURL
 	p.serverID = serverID
@@ -150,7 +145,7 @@ func (p *SprintboxProvider) ValidateConfig(cfg map[string]string) error {
 	if err := validateAllowedConfigKeys(cfg, sprintboxAllowedKeys); err != nil {
 		return err
 	}
-	if _, err := validateToken(cfg["api_token"], "api_token"); err != nil {
+	if _, err := validateAPIToken(cfg["api_token"]); err != nil {
 		return err
 	}
 	if _, err := resolveSprintboxServerConfig(cfg); err != nil {
@@ -242,50 +237,74 @@ func validateEndpointTemplate(tmpl, field string) error {
 	if !strings.HasPrefix(tmpl, "/") {
 		return fmt.Errorf("%w: %s must start with '/'", ErrInvalidConfig, field)
 	}
-	if strings.Contains(tmpl, "..") ||
-		strings.Contains(tmpl, "//") ||
-		strings.Contains(tmpl, "%") ||
-		strings.Contains(tmpl, "\\") {
+	if hasDisallowedEndpointSequence(tmpl) {
 		return fmt.Errorf("%w: %s contains disallowed path sequence", ErrInvalidConfig, field)
 	}
+	if err := validateEndpointTemplateChars(tmpl, field); err != nil {
+		return err
+	}
+	if hasDotPathSegment(tmpl) {
+		return fmt.Errorf("%w: %s contains dot path segment", ErrInvalidConfig, field)
+	}
+	return nil
+}
 
-	const (
-		phServerID = "{server_id}"
-		phIPID     = "{ip_id}"
-	)
+func hasDisallowedEndpointSequence(tmpl string) bool {
+	return strings.Contains(tmpl, "..") ||
+		strings.Contains(tmpl, "//") ||
+		strings.Contains(tmpl, "%") ||
+		strings.Contains(tmpl, "\\")
+}
+
+func validateEndpointTemplateChars(tmpl, field string) error {
 	for i := 0; i < len(tmpl); {
 		switch tmpl[i] {
 		case '{':
-			if strings.HasPrefix(tmpl[i:], phServerID) {
-				i += len(phServerID)
-				continue
+			step, ok := matchEndpointPlaceholder(tmpl[i:])
+			if !ok {
+				return fmt.Errorf("%w: %s contains unsupported placeholder", ErrInvalidConfig, field)
 			}
-			if strings.HasPrefix(tmpl[i:], phIPID) {
-				i += len(phIPID)
-				continue
-			}
-			return fmt.Errorf("%w: %s contains unsupported placeholder", ErrInvalidConfig, field)
+			i += step
 		case '}':
 			return fmt.Errorf("%w: %s contains unmatched '}'", ErrInvalidConfig, field)
 		default:
-			c := tmpl[i]
-			allowed := (c >= 'a' && c <= 'z') ||
-				(c >= 'A' && c <= 'Z') ||
-				(c >= '0' && c <= '9') ||
-				c == '/' || c == '.' || c == '_' || c == '-'
-			if !allowed {
-				return fmt.Errorf("%w: %s contains disallowed character %q", ErrInvalidConfig, field, c)
+			if !isAllowedEndpointTemplateChar(tmpl[i]) {
+				return fmt.Errorf("%w: %s contains disallowed character %q", ErrInvalidConfig, field, tmpl[i])
 			}
 			i++
 		}
 	}
+	return nil
+}
 
+func matchEndpointPlaceholder(rest string) (int, bool) {
+	const (
+		phServerID = "{server_id}"
+		phIPID     = "{ip_id}"
+	)
+	if strings.HasPrefix(rest, phServerID) {
+		return len(phServerID), true
+	}
+	if strings.HasPrefix(rest, phIPID) {
+		return len(phIPID), true
+	}
+	return 0, false
+}
+
+func isAllowedEndpointTemplateChar(c byte) bool {
+	return (c >= 'a' && c <= 'z') ||
+		(c >= 'A' && c <= 'Z') ||
+		(c >= '0' && c <= '9') ||
+		c == '/' || c == '.' || c == '_' || c == '-'
+}
+
+func hasDotPathSegment(tmpl string) bool {
 	for _, seg := range strings.Split(tmpl[1:], "/") {
 		if seg == "." || seg == ".." {
-			return fmt.Errorf("%w: %s contains dot path segment", ErrInvalidConfig, field)
+			return true
 		}
 	}
-	return nil
+	return false
 }
 
 func (p *SprintboxProvider) expandPath(tmpl, serverID, ipID string) (string, error) {
@@ -501,21 +520,9 @@ func (p *SprintboxProvider) AllocateIP(ctx context.Context, req AllocateRequest)
 		return nil, apiErr
 	}
 
-	var env struct {
-		IP   *sprintboxIPWire `json:"ip"`
-		Data *sprintboxIPWire `json:"data"`
-	}
-	var wire sprintboxIPWire
-	if err := decodeExternalJSON(body, &env); err == nil && (env.IP != nil || env.Data != nil) {
-		if env.IP != nil {
-			wire = *env.IP
-		} else {
-			wire = *env.Data
-		}
-	} else {
-		if err := decodeExternalJSON(body, &wire); err != nil {
-			return nil, fmt.Errorf("sprintbox decode allocate_ip response: %w", sanitizeError(err, p.apiToken))
-		}
+	wire, err := p.decodeSprintboxIPWire(body)
+	if err != nil {
+		return nil, err
 	}
 
 	item, err := wire.toSprintboxIP(req.Family)
@@ -533,6 +540,24 @@ func (p *SprintboxProvider) AllocateIP(ctx context.Context, req AllocateRequest)
 		Assigned: item.Attached,
 		ServerID: srv,
 	}, nil
+}
+
+func (p *SprintboxProvider) decodeSprintboxIPWire(body []byte) (sprintboxIPWire, error) {
+	var env struct {
+		IP   *sprintboxIPWire `json:"ip"`
+		Data *sprintboxIPWire `json:"data"`
+	}
+	if err := decodeExternalJSON(body, &env); err == nil && (env.IP != nil || env.Data != nil) {
+		if env.IP != nil {
+			return *env.IP, nil
+		}
+		return *env.Data, nil
+	}
+	var wire sprintboxIPWire
+	if err := decodeExternalJSON(body, &wire); err != nil {
+		return sprintboxIPWire{}, fmt.Errorf("sprintbox decode allocate_ip response: %w", sanitizeError(err, p.apiToken))
+	}
+	return wire, nil
 }
 
 // AssignIP attaches an allocated Sprintbox IP to the target VDS/server.

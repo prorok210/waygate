@@ -5,7 +5,6 @@ import (
 	"context"
 	"crypto/tls"
 	"encoding/json"
-	"errors"
 	"net"
 	"net/http"
 	"net/netip"
@@ -17,6 +16,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
 	"github.com/prorok210/waygate/internal/pki"
 	"github.com/prorok210/waygate/internal/proto"
 )
@@ -25,21 +27,13 @@ func TestRunVersionAndUsage(t *testing.T) {
 	for _, flag := range []string{"version", "--version", "-v"} {
 		var out, errBuf bytes.Buffer
 		code := run([]string{flag}, &out, &errBuf)
-		if code != 0 {
-			t.Fatalf("run(%q) code = %d, want 0", flag, code)
-		}
-		if !strings.Contains(out.String(), "waygate-agent") {
-			t.Fatalf("run(%q) stdout = %q", flag, out.String())
-		}
+		require.Equal(t, 0, code, "run(%q)", flag)
+		assert.Contains(t, out.String(), "waygate-agent", "run(%q)", flag)
 	}
 
 	var out, errBuf bytes.Buffer
-	if code := run(nil, &out, &errBuf); code != 2 {
-		t.Fatalf("empty args code = %d, want 2", code)
-	}
-	if code := run([]string{"unknown"}, &out, &errBuf); code != 2 {
-		t.Fatalf("unknown cmd code = %d, want 2", code)
-	}
+	assert.Equal(t, 2, run(nil, &out, &errBuf), "empty args")
+	assert.Equal(t, 2, run([]string{"unknown"}, &out, &errBuf), "unknown cmd")
 }
 
 func TestParseServeConfigPrecedenceAndStrictJSON(t *testing.T) {
@@ -53,9 +47,7 @@ func TestParseServeConfigPrecedenceAndStrictJSON(t *testing.T) {
 		"server_key_path": "/tmp/node.key",
 		"xray_config_path": "/tmp/xray.json"
 	}`
-	if err := os.WriteFile(cfgFile, []byte(cfgJSON), 0o600); err != nil {
-		t.Fatalf("write config: %v", err)
-	}
+	require.NoError(t, os.WriteFile(cfgFile, []byte(cfgJSON), 0o600))
 
 	env := map[string]string{
 		"WAYGATE_AGENT_CONFIG":      cfgFile,
@@ -66,52 +58,35 @@ func TestParseServeConfigPrecedenceAndStrictJSON(t *testing.T) {
 
 	var errBuf bytes.Buffer
 	cfg, err := parseServeConfig([]string{"--listen", "127.0.0.1:9223"}, getenv, &errBuf)
-	if err != nil {
-		t.Fatalf("parseServeConfig: %v", err)
-	}
+	require.NoError(t, err)
 	// CLI flag overrides env; env overrides file; file overrides defaults.
-	if cfg.ListenAddr != "127.0.0.1:9223" {
-		t.Fatalf("ListenAddr = %q, want 127.0.0.1:9223", cfg.ListenAddr)
-	}
-	if cfg.Role != "exit" {
-		t.Fatalf("Role = %q, want exit", cfg.Role)
-	}
-	if cfg.CACertPath != "/tmp/ca.crt" || cfg.XrayConfigPath != "/tmp/xray.json" {
-		t.Fatalf("unexpected file values: %+v", cfg)
-	}
+	assert.Equal(t, "127.0.0.1:9223", cfg.ListenAddr)
+	assert.Equal(t, "exit", cfg.Role)
+	assert.Equal(t, "/tmp/ca.crt", cfg.CACertPath)
+	assert.Equal(t, "/tmp/xray.json", cfg.XrayConfigPath)
 
 	// Unknown JSON field in config file must fail closed.
 	badCfgFile := filepath.Join(dir, "bad.json")
-	if err := os.WriteFile(badCfgFile, []byte(`{"listen_addr":"127.0.0.1:9223","unknown_field":true}`), 0o600); err != nil {
-		t.Fatalf("write bad config: %v", err)
-	}
-	if _, err := parseServeConfig([]string{"--config", badCfgFile}, func(string) string { return "" }, &errBuf); err == nil {
-		t.Fatalf("expected unknown field in JSON config to be rejected")
-	}
+	require.NoError(t, os.WriteFile(badCfgFile, []byte(`{"listen_addr":"127.0.0.1:9223","unknown_field":true}`), 0o600))
+	_, err = parseServeConfig([]string{"--config", badCfgFile}, func(string) string { return "" }, &errBuf)
+	require.Error(t, err, "expected unknown field in JSON config to be rejected")
 
 	// Symlink config file must be rejected.
 	symCfg := filepath.Join(dir, "sym.json")
-	if err := os.Symlink(cfgFile, symCfg); err != nil {
-		t.Fatalf("symlink config: %v", err)
-	}
-	if _, err := parseServeConfig([]string{"--config", symCfg}, func(string) string { return "" }, &errBuf); err == nil {
-		t.Fatalf("expected symlink config file to be rejected")
-	}
+	require.NoError(t, os.Symlink(cfgFile, symCfg))
+	_, err = parseServeConfig([]string{"--config", symCfg}, func(string) string { return "" }, &errBuf)
+	require.Error(t, err, "expected symlink config file to be rejected")
 
 	// Public listen address must be rejected.
-	if _, err := parseServeConfig([]string{"--config", cfgFile, "--listen", "0.0.0.0:9223"}, func(string) string { return "" }, &errBuf); err == nil {
-		t.Fatalf("expected wildcard listen address to be rejected")
-	}
+	_, err = parseServeConfig([]string{"--config", cfgFile, "--listen", "0.0.0.0:9223"}, func(string) string { return "" }, &errBuf)
+	require.Error(t, err, "expected wildcard listen address to be rejected")
 
 	// Non-loopback gRPC address must be rejected.
-	if _, err := parseServeConfig([]string{"--config", cfgFile, "--xray-grpc-addr", "10.250.0.5:10085"}, func(string) string { return "" }, &errBuf); err == nil {
-		t.Fatalf("expected non-loopback xray_grpc_addr to be rejected")
-	}
+	_, err = parseServeConfig([]string{"--config", cfgFile, "--xray-grpc-addr", "10.250.0.5:10085"}, func(string) string { return "" }, &errBuf)
+	require.Error(t, err, "expected non-loopback xray_grpc_addr to be rejected")
 
 	// Default xray_group_readable must be false (strict 0700/0600).
-	if cfg.XrayGroupReadable {
-		t.Fatalf("expected XrayGroupReadable default false")
-	}
+	assert.False(t, cfg.XrayGroupReadable, "expected XrayGroupReadable default false")
 
 	// JSON config enables xray_group_readable; env and CLI flag override cleanly.
 	groupCfgFile := filepath.Join(dir, "agent-group.json")
@@ -124,34 +99,32 @@ func TestParseServeConfigPrecedenceAndStrictJSON(t *testing.T) {
 		"xray_config_path": "/tmp/xray.json",
 		"xray_group_readable": true
 	}`
-	if err := os.WriteFile(groupCfgFile, []byte(groupCfgJSON), 0o600); err != nil {
-		t.Fatalf("write group config: %v", err)
-	}
+	require.NoError(t, os.WriteFile(groupCfgFile, []byte(groupCfgJSON), 0o600))
+
 	parsedGroup, err := parseServeConfig([]string{"--config", groupCfgFile}, func(string) string { return "" }, &errBuf)
-	if err != nil || !parsedGroup.XrayGroupReadable {
-		t.Fatalf("parseServeConfig(xray_group_readable JSON) = (%+v, %v), want true", parsedGroup, err)
-	}
+	require.NoError(t, err)
+	assert.True(t, parsedGroup.XrayGroupReadable)
+
 	parsedEnvFalse, err := parseServeConfig([]string{"--config", groupCfgFile}, func(k string) string {
 		if k == "WAYGATE_AGENT_XRAY_GROUP_READABLE" {
 			return "false"
 		}
 		return ""
 	}, &errBuf)
-	if err != nil || parsedEnvFalse.XrayGroupReadable {
-		t.Fatalf("env false should override JSON true, got (%+v, %v)", parsedEnvFalse, err)
-	}
+	require.NoError(t, err)
+	assert.False(t, parsedEnvFalse.XrayGroupReadable, "env false should override JSON true")
+
 	parsedFlagTrue, err := parseServeConfig([]string{"--config", cfgFile, "--xray-group-readable"}, func(string) string { return "" }, &errBuf)
-	if err != nil || !parsedFlagTrue.XrayGroupReadable {
-		t.Fatalf("--xray-group-readable flag should enable option, got (%+v, %v)", parsedFlagTrue, err)
-	}
-	if _, err := parseServeConfig([]string{"--config", cfgFile}, func(k string) string {
+	require.NoError(t, err)
+	assert.True(t, parsedFlagTrue.XrayGroupReadable, "--xray-group-readable flag should enable option")
+
+	_, err = parseServeConfig([]string{"--config", cfgFile}, func(k string) string {
 		if k == "WAYGATE_AGENT_XRAY_GROUP_READABLE" {
 			return "not-a-bool"
 		}
 		return ""
-	}, &errBuf); err == nil {
-		t.Fatalf("expected invalid WAYGATE_AGENT_XRAY_GROUP_READABLE to fail")
-	}
+	}, &errBuf)
+	require.Error(t, err, "expected invalid WAYGATE_AGENT_XRAY_GROUP_READABLE to fail")
 }
 
 func TestRunServeMTLSAndGracefulShutdown(t *testing.T) {
@@ -159,44 +132,32 @@ func TestRunServeMTLSAndGracefulShutdown(t *testing.T) {
 	pkiDir := filepath.Join(dir, "pki")
 
 	ca, err := pki.InitCA()
-	if err != nil {
-		t.Fatalf("InitCA: %v", err)
-	}
+	require.NoError(t, err)
 	nodeCert, err := pki.IssueNodeCert(
 		ca,
 		"relay-1",
 		[]netip.Addr{netip.MustParseAddr("127.0.0.1")},
 		[]string{"relay-1.example.com"},
 	)
-	if err != nil {
-		t.Fatalf("IssueNodeCert: %v", err)
-	}
+	require.NoError(t, err)
 	clientCert, err := pki.IssueClientCert(ca)
-	if err != nil {
-		t.Fatalf("IssueClientCert: %v", err)
-	}
+	require.NoError(t, err)
 
 	caCertPath := filepath.Join(pkiDir, "ca.crt")
 	caKeyPath := filepath.Join(pkiDir, "ca.key")
 	nodeCertPath := filepath.Join(pkiDir, "agent.crt")
 	nodeKeyPath := filepath.Join(pkiDir, "agent.key")
-	if err := pki.SaveCA(caCertPath, caKeyPath, ca); err != nil {
-		t.Fatalf("SaveCA: %v", err)
-	}
-	if err := pki.SaveCertKey(nodeCertPath, nodeKeyPath, nodeCert); err != nil {
-		t.Fatalf("SaveCertKey: %v", err)
-	}
+	require.NoError(t, pki.SaveCA(caCertPath, caKeyPath, ca))
+	require.NoError(t, pki.SaveCertKey(nodeCertPath, nodeKeyPath, nodeCert))
 
 	// Allocate an ephemeral loopback port for end-to-end serve verification.
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatalf("alloc port: %v", err)
-	}
+	require.NoError(t, err)
 	listenAddr := ln.Addr().String()
 	_ = ln.Close()
 
 	cfgFile := filepath.Join(dir, "serve.json")
-	cfgPayload, _ := json.Marshal(AgentConfig{
+	cfgPayload, err := json.Marshal(AgentConfig{
 		ListenAddr:      listenAddr,
 		Role:            "relay",
 		CACertPath:      caCertPath,
@@ -211,9 +172,8 @@ func TestRunServeMTLSAndGracefulShutdown(t *testing.T) {
 		DiskPath:        "/",
 		ProbeDefaultURL: "https://example.com/ip",
 	})
-	if err := os.WriteFile(cfgFile, cfgPayload, 0o600); err != nil {
-		t.Fatalf("write serve.json: %v", err)
-	}
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(cfgFile, cfgPayload, 0o600))
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -225,13 +185,9 @@ func TestRunServeMTLSAndGracefulShutdown(t *testing.T) {
 	}()
 
 	cliTLS, err := pki.ClientTLSConfig(ca.CertPEM, clientCert.CertPEM, clientCert.KeyPEM, "127.0.0.1")
-	if err != nil {
-		t.Fatalf("ClientTLSConfig: %v", err)
-	}
+	require.NoError(t, err)
 	client, err := proto.NewAgentClient("https://"+listenAddr, cliTLS, 3*time.Second)
-	if err != nil {
-		t.Fatalf("NewAgentClient: %v", err)
-	}
+	require.NoError(t, err)
 	defer client.CloseIdleConnections()
 
 	// Poll briefly until listener starts accepting mTLS requests.
@@ -245,20 +201,13 @@ func TestRunServeMTLSAndGracefulShutdown(t *testing.T) {
 		}
 		time.Sleep(25 * time.Millisecond)
 	}
-	if health == nil {
-		t.Fatalf("failed to reach waygate-agent serve over mTLS (stderr=%s)", errBuf.String())
-	}
-	if health.Role != "relay" {
-		t.Fatalf("health.Role = %q, want relay", health.Role)
-	}
-	if health.CertExpiryDays == nil || *health.CertExpiryDays <= 0 {
-		t.Fatalf("expected positive health.CertExpiryDays, got %v", health.CertExpiryDays)
-	}
+	require.NotNil(t, health, "failed to reach waygate-agent serve over mTLS (stderr=%s)", errBuf.String())
+	assert.Equal(t, "relay", health.Role)
+	require.NotNil(t, health.CertExpiryDays)
+	assert.Positive(t, *health.CertExpiryDays)
 
 	cancel()
-	if err := <-done; err != nil {
-		t.Fatalf("runServe graceful shutdown returned error: %v", err)
-	}
+	require.NoError(t, <-done, "runServe graceful shutdown returned error")
 }
 
 type syncBuffer struct {
@@ -283,9 +232,7 @@ func TestRunServeSIGHUPHotReloadAndTransitProbeWiring(t *testing.T) {
 	pkiDir := filepath.Join(dir, "pki")
 
 	ca, err := pki.InitCA(pki.WithValidity(365 * 24 * time.Hour))
-	if err != nil {
-		t.Fatalf("InitCA: %v", err)
-	}
+	require.NoError(t, err)
 	nodeCert1, err := pki.IssueNodeCert(
 		ca,
 		"relay-1",
@@ -293,9 +240,7 @@ func TestRunServeSIGHUPHotReloadAndTransitProbeWiring(t *testing.T) {
 		[]string{"relay-1.example.com"},
 		pki.WithValidity(30*24*time.Hour),
 	)
-	if err != nil {
-		t.Fatalf("IssueNodeCert 1: %v", err)
-	}
+	require.NoError(t, err)
 	nodeCert2, err := pki.IssueNodeCert(
 		ca,
 		"relay-1",
@@ -303,34 +248,24 @@ func TestRunServeSIGHUPHotReloadAndTransitProbeWiring(t *testing.T) {
 		[]string{"relay-1.example.com"},
 		pki.WithValidity(180*24*time.Hour),
 	)
-	if err != nil {
-		t.Fatalf("IssueNodeCert 2: %v", err)
-	}
+	require.NoError(t, err)
 	clientCert, err := pki.IssueClientCert(ca)
-	if err != nil {
-		t.Fatalf("IssueClientCert: %v", err)
-	}
+	require.NoError(t, err)
 
 	caCertPath := filepath.Join(pkiDir, "ca.crt")
 	caKeyPath := filepath.Join(pkiDir, "ca.key")
 	nodeCertPath := filepath.Join(pkiDir, "agent.crt")
 	nodeKeyPath := filepath.Join(pkiDir, "agent.key")
-	if err := pki.SaveCA(caCertPath, caKeyPath, ca); err != nil {
-		t.Fatalf("SaveCA: %v", err)
-	}
-	if err := pki.SaveCertKey(nodeCertPath, nodeKeyPath, nodeCert1); err != nil {
-		t.Fatalf("SaveCertKey 1: %v", err)
-	}
+	require.NoError(t, pki.SaveCA(caCertPath, caKeyPath, ca))
+	require.NoError(t, pki.SaveCertKey(nodeCertPath, nodeKeyPath, nodeCert1))
 
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatalf("alloc port: %v", err)
-	}
+	require.NoError(t, err)
 	listenAddr := ln.Addr().String()
 	_ = ln.Close()
 
 	cfgFile := filepath.Join(dir, "serve.json")
-	cfgPayload, _ := json.Marshal(AgentConfig{
+	cfgPayload, err := json.Marshal(AgentConfig{
 		ListenAddr:      listenAddr,
 		Role:            "relay",
 		CACertPath:      caCertPath,
@@ -345,9 +280,8 @@ func TestRunServeSIGHUPHotReloadAndTransitProbeWiring(t *testing.T) {
 		DiskPath:        "/",
 		ProbeDefaultURL: "https://example.com/ip",
 	})
-	if err := os.WriteFile(cfgFile, cfgPayload, 0o600); err != nil {
-		t.Fatalf("write serve.json: %v", err)
-	}
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(cfgFile, cfgPayload, 0o600))
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -359,13 +293,9 @@ func TestRunServeSIGHUPHotReloadAndTransitProbeWiring(t *testing.T) {
 	}()
 
 	cliTLS, err := pki.ClientTLSConfig(ca.CertPEM, clientCert.CertPEM, clientCert.KeyPEM, "127.0.0.1")
-	if err != nil {
-		t.Fatalf("ClientTLSConfig: %v", err)
-	}
+	require.NoError(t, err)
 	client, err := proto.NewAgentClient("https://"+listenAddr, cliTLS, 3*time.Second)
-	if err != nil {
-		t.Fatalf("NewAgentClient: %v", err)
-	}
+	require.NoError(t, err)
 	defer client.CloseIdleConnections()
 
 	// Wait until listener accepts mTLS requests.
@@ -379,29 +309,21 @@ func TestRunServeSIGHUPHotReloadAndTransitProbeWiring(t *testing.T) {
 		}
 		time.Sleep(25 * time.Millisecond)
 	}
-	if health == nil {
-		t.Fatalf("failed to reach agent over mTLS (stderr=%s)", errBuf.String())
-	}
-	if health.CertExpiryDays == nil || *health.CertExpiryDays < 29.0 || *health.CertExpiryDays > 30.5 {
-		t.Fatalf("initial CertExpiryDays = %v, want ~30", health.CertExpiryDays)
-	}
+	require.NotNil(t, health, "failed to reach agent over mTLS (stderr=%s)", errBuf.String())
+	require.NotNil(t, health.CertExpiryDays)
+	assert.GreaterOrEqual(t, *health.CertExpiryDays, 29.0)
+	assert.LessOrEqual(t, *health.CertExpiryDays, 30.5)
 
 	peerSerial := func() string {
 		t.Helper()
 		conn, err := tls.DialWithDialer(&net.Dialer{Timeout: 3 * time.Second}, "tcp", listenAddr, cliTLS.Clone())
-		if err != nil {
-			t.Fatalf("tls.Dial: %v", err)
-		}
-		defer conn.Close()
+		require.NoError(t, err)
+		defer func() { _ = conn.Close() }()
 		cs := conn.ConnectionState()
-		if len(cs.PeerCertificates) == 0 {
-			t.Fatal("missing peer certificate")
-		}
+		require.NotEmpty(t, cs.PeerCertificates, "missing peer certificate")
 		return cs.PeerCertificates[0].SerialNumber.Text(16)
 	}
-	if got := peerSerial(); got != nodeCert1.Cert.SerialNumber.Text(16) {
-		t.Fatalf("initial server serial = %q, want %q", got, nodeCert1.Cert.SerialNumber.Text(16))
-	}
+	require.Equal(t, nodeCert1.Cert.SerialNumber.Text(16), peerSerial())
 
 	// Verify /agent/v1/probe/transit is wired and rejects loopback SSRF targets with 400.
 	_, err = client.ProbeTransit(ctx, proto.ProbeTransitRequest{
@@ -410,17 +332,12 @@ func TestRunServeSIGHUPHotReloadAndTransitProbeWiring(t *testing.T) {
 		SNI:      "transit.example.com",
 	})
 	var apiErr *proto.APIError
-	if !errors.As(err, &apiErr) || apiErr.StatusCode != http.StatusBadRequest {
-		t.Fatalf("expected 400 on loopback transit probe, got %v", err)
-	}
+	require.ErrorAs(t, err, &apiErr)
+	assert.Equal(t, http.StatusBadRequest, apiErr.StatusCode)
 
 	// Atomically rotate server certificate on disk and signal SIGHUP -> live hot-reload!
-	if err := pki.SaveCertKey(nodeCertPath, nodeKeyPath, nodeCert2); err != nil {
-		t.Fatalf("SaveCertKey 2: %v", err)
-	}
-	if err := syscall.Kill(os.Getpid(), syscall.SIGHUP); err != nil {
-		t.Fatalf("kill SIGHUP: %v", err)
-	}
+	require.NoError(t, pki.SaveCertKey(nodeCertPath, nodeKeyPath, nodeCert2))
+	require.NoError(t, syscall.Kill(os.Getpid(), syscall.SIGHUP))
 
 	reloaded := false
 	deadline = time.Now().Add(3 * time.Second)
@@ -432,20 +349,12 @@ func TestRunServeSIGHUPHotReloadAndTransitProbeWiring(t *testing.T) {
 		}
 		time.Sleep(25 * time.Millisecond)
 	}
-	if !reloaded {
-		t.Fatalf("SIGHUP did not reload server certificate (stderr=%s)", errBuf.String())
-	}
-	if got := peerSerial(); got != nodeCert2.Cert.SerialNumber.Text(16) {
-		t.Fatalf("server serial after SIGHUP = %q, want %q", got, nodeCert2.Cert.SerialNumber.Text(16))
-	}
+	require.True(t, reloaded, "SIGHUP did not reload server certificate (stderr=%s)", errBuf.String())
+	require.Equal(t, nodeCert2.Cert.SerialNumber.Text(16), peerSerial())
 
 	// Corrupt certificate on disk and signal SIGHUP -> reload error logged, active cert preserved!
-	if err := pki.WriteSecretFile(nodeCertPath, []byte("invalid-pem")); err != nil {
-		t.Fatalf("write invalid cert: %v", err)
-	}
-	if err := syscall.Kill(os.Getpid(), syscall.SIGHUP); err != nil {
-		t.Fatalf("kill SIGHUP invalid: %v", err)
-	}
+	require.NoError(t, pki.WriteSecretFile(nodeCertPath, []byte("invalid-pem")))
+	require.NoError(t, syscall.Kill(os.Getpid(), syscall.SIGHUP))
 
 	loggedFailure := false
 	deadline = time.Now().Add(3 * time.Second)
@@ -456,15 +365,9 @@ func TestRunServeSIGHUPHotReloadAndTransitProbeWiring(t *testing.T) {
 		}
 		time.Sleep(25 * time.Millisecond)
 	}
-	if !loggedFailure {
-		t.Fatalf("expected sanitized reload failure log in stderr, got %q", errBuf.String())
-	}
-	if got := peerSerial(); got != nodeCert2.Cert.SerialNumber.Text(16) {
-		t.Fatalf("active cert lost after failed SIGHUP reload: got %q, want %q", got, nodeCert2.Cert.SerialNumber.Text(16))
-	}
+	require.True(t, loggedFailure, "expected sanitized reload failure log in stderr, got %q", errBuf.String())
+	require.Equal(t, nodeCert2.Cert.SerialNumber.Text(16), peerSerial(), "active cert lost after failed SIGHUP reload")
 
 	cancel()
-	if err := <-done; err != nil {
-		t.Fatalf("runServe graceful shutdown returned error: %v", err)
-	}
+	require.NoError(t, <-done, "runServe graceful shutdown returned error")
 }

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/netip"
 	"strings"
 	"sync"
 	"time"
@@ -126,7 +127,7 @@ func NewNetProber(cfg NetProberConfig) (*NetProber, error) {
 	if defaultSNI != "" {
 		norm, err := ValidateFQDN(defaultSNI)
 		if err != nil {
-			return nil, fmt.Errorf("%w: invalid DefaultSNI: %v", ErrInvalidConfig, err)
+			return nil, fmt.Errorf("%w: invalid DefaultSNI: %w", ErrInvalidConfig, err)
 		}
 		defaultSNI = norm
 	}
@@ -152,7 +153,6 @@ func NewNetProber(cfg NetProberConfig) (*NetProber, error) {
 // Probe performs a fail-closed TCP connect probe and, when SNI is configured,
 // a TLS/REALITY ClientHello handshake probe against target.
 func (p *NetProber) Probe(ctx context.Context, target ProbeTarget) CheckResult {
-	checkedAt := p.now().UTC()
 	port := target.Port
 	if port == 0 {
 		port = DefaultProbePort
@@ -163,22 +163,59 @@ func (p *NetProber) Probe(ctx context.Context, target ProbeTarget) CheckResult {
 		Family:    target.Family,
 		Port:      port,
 		OK:        false,
-		CheckedAt: checkedAt,
+		CheckedAt: p.now().UTC(),
 	}
 
+	addr, family, sni, ok := p.validateProbeTarget(target, port, &res)
+	if !ok {
+		return res
+	}
+
+	probeCtx, cancel := context.WithTimeout(ctx, p.timeout)
+	defer cancel()
+
+	network := "tcp4"
+	if family == FamilyIPv6 {
+		network = "tcp6"
+	}
+
+	start := time.Now()
+	conn, err := p.dialContext(probeCtx, network, joinIPPort(addr.String(), port))
+	if err != nil {
+		res.RTTMs = time.Since(start).Milliseconds()
+		res.Detail = fmt.Sprintf("tcp connect failed: %s", sanitizeString(err.Error()))
+		return res
+	}
+	defer func() { _ = conn.Close() }()
+
+	if deadline, hasDeadline := probeCtx.Deadline(); hasDeadline {
+		_ = conn.SetDeadline(deadline)
+	}
+	if sni == "" {
+		res.RTTMs = time.Since(start).Milliseconds()
+		res.OK = true
+		res.Detail = "tcp ok"
+		return res
+	}
+
+	p.probeTLSHandshake(probeCtx, conn, sni, start, &res)
+	return res
+}
+
+func (p *NetProber) validateProbeTarget(target ProbeTarget, port int, res *CheckResult) (netip.Addr, string, string, bool) {
 	if err := ValidatePort(port); err != nil {
 		res.Detail = err.Error()
-		return res
+		return netip.Addr{}, "", "", false
 	}
 
 	addr, family, err := ValidatePublicIP(target.IP)
 	if err != nil {
 		res.Detail = err.Error()
-		return res
+		return netip.Addr{}, "", "", false
 	}
 	if target.Family != "" && target.Family != family {
 		res.Detail = fmt.Sprintf("ip family mismatch: expected %s, got %s", target.Family, family)
-		return res
+		return netip.Addr{}, "", "", false
 	}
 	res.IP = addr.String()
 	res.Family = family
@@ -191,56 +228,29 @@ func (p *NetProber) Probe(ctx context.Context, target ProbeTarget) CheckResult {
 		norm, err := ValidateFQDN(sni)
 		if err != nil {
 			res.Detail = fmt.Sprintf("invalid SNI: %v", err)
-			return res
+			return netip.Addr{}, "", "", false
 		}
 		sni = norm
 	}
+	return addr, family, sni, true
+}
 
-	probeCtx, cancel := context.WithTimeout(ctx, p.timeout)
-	defer cancel()
-
-	network := "tcp4"
-	if family == FamilyIPv6 {
-		network = "tcp6"
-	}
-	endpoint := joinIPPort(addr.String(), port)
-
-	start := time.Now()
-	conn, err := p.dialContext(probeCtx, network, endpoint)
-	if err != nil {
-		res.RTTMs = time.Since(start).Milliseconds()
-		res.Detail = fmt.Sprintf("tcp connect failed: %s", sanitizeString(err.Error()))
-		return res
-	}
-	defer conn.Close()
-
-	if deadline, ok := probeCtx.Deadline(); ok {
-		_ = conn.SetDeadline(deadline)
-	}
-
-	if sni == "" {
-		res.RTTMs = time.Since(start).Milliseconds()
-		res.OK = true
-		res.Detail = "tcp ok"
-		return res
-	}
-
+func (p *NetProber) probeTLSHandshake(ctx context.Context, conn net.Conn, sni string, start time.Time, res *CheckResult) {
 	tlsCfg := &tls.Config{
 		ServerName: sni,
 		MinVersion: p.minTLSVersion,
 		RootCAs:    p.rootCAs,
 	}
 	tlsConn := tls.Client(conn, tlsCfg)
-	if err := tlsConn.HandshakeContext(probeCtx); err != nil {
+	if err := tlsConn.HandshakeContext(ctx); err != nil {
 		res.RTTMs = time.Since(start).Milliseconds()
 		res.Detail = fmt.Sprintf("tls handshake failed (sni=%s): %s", sni, sanitizeString(err.Error()))
-		return res
+		return
 	}
 	state := tlsConn.ConnectionState()
 	res.RTTMs = time.Since(start).Milliseconds()
 	res.OK = true
 	res.Detail = fmt.Sprintf("tls %s ok (sni=%s)", tlsVersionName(state.Version), sni)
-	return res
 }
 
 func tlsVersionName(v uint16) string {
@@ -356,6 +366,19 @@ func (m *Monitor) RunOnce(ctx context.Context, nodes []MonitoredNode) ([]CheckRe
 		return nil, nil
 	}
 
+	results, completed := m.probeTargetsConcurrently(ctx, targets)
+	recorded, storeErrs := m.recordProbeResults(ctx, targets, results, completed)
+
+	if len(storeErrs) > 0 {
+		return recorded, errors.Join(storeErrs...)
+	}
+	if err := ctx.Err(); err != nil && len(recorded) < len(targets) {
+		return recorded, err
+	}
+	return recorded, nil
+}
+
+func (m *Monitor) probeTargetsConcurrently(ctx context.Context, targets []ProbeTarget) ([]CheckResult, []bool) {
 	results := make([]CheckResult, len(targets))
 	completed := make([]bool, len(targets))
 	sem := make(chan struct{}, m.concurrency)
@@ -383,7 +406,10 @@ func (m *Monitor) RunOnce(ctx context.Context, nodes []MonitoredNode) ([]CheckRe
 		}(i, target)
 	}
 	wg.Wait()
+	return results, completed
+}
 
+func (m *Monitor) recordProbeResults(ctx context.Context, targets []ProbeTarget, results []CheckResult, completed []bool) ([]CheckResult, []error) {
 	var (
 		recorded  []CheckResult
 		storeErrs []error
@@ -403,17 +429,10 @@ func (m *Monitor) RunOnce(ctx context.Context, nodes []MonitoredNode) ([]CheckRe
 			m.onDegradation(ctx, event)
 		}
 	}
-
-	if len(storeErrs) > 0 {
-		return recorded, errors.Join(storeErrs...)
-	}
-	if err := ctx.Err(); err != nil && len(recorded) < len(targets) {
-		return recorded, err
-	}
-	return recorded, nil
+	return recorded, storeErrs
 }
 
-// Run executes RunOnce periodically until ctx is cancelled.
+// Run executes RunOnce periodically until ctx is canceled.
 func (m *Monitor) Run(ctx context.Context, listNodes NodeListProvider) error {
 	if listNodes == nil {
 		return fmt.Errorf("%w: NodeListProvider is required", ErrInvalidConfig)

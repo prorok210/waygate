@@ -29,22 +29,22 @@ var (
 	ErrInvalidProbeURL = errors.New("agent: invalid probe URL")
 )
 
-var (
-	cgnatPrefix      = netip.MustParsePrefix("100.64.0.0/10")
-	zeroNetPrefix    = netip.MustParsePrefix("0.0.0.0/8")
-	ietfProtoV4      = netip.MustParsePrefix("192.0.0.0/24")
-	sixToFourRelayV4 = netip.MustParsePrefix("192.88.99.0/24")
-	benchmarkV4      = netip.MustParsePrefix("198.18.0.0/15")
-	reservedV4       = netip.MustParsePrefix("240.0.0.0/4")
-	ipv4CompatV6     = netip.MustParsePrefix("::/96")
-	siitV6Prefix     = netip.MustParsePrefix("::ffff:0:0:0/96")
-	sixToFourV6      = netip.MustParsePrefix("2002::/16")
-	teredoV6         = netip.MustParsePrefix("2001::/32")
-	siteLocalV6      = netip.MustParsePrefix("fec0::/10")
-	nat64WellKnown   = netip.MustParsePrefix("64:ff9b::/96")
-	nat64LocalUse    = netip.MustParsePrefix("64:ff9b:1::/48")
-	discardV6Prefix  = netip.MustParsePrefix("100::/64")
-)
+var blockedProbePrefixes = []netip.Prefix{
+	netip.MustParsePrefix("100.64.0.0/10"),
+	netip.MustParsePrefix("0.0.0.0/8"),
+	netip.MustParsePrefix("192.0.0.0/24"),
+	netip.MustParsePrefix("192.88.99.0/24"),
+	netip.MustParsePrefix("198.18.0.0/15"),
+	netip.MustParsePrefix("240.0.0.0/4"),
+	netip.MustParsePrefix("::/96"),
+	netip.MustParsePrefix("::ffff:0:0:0/96"),
+	netip.MustParsePrefix("2002::/16"),
+	netip.MustParsePrefix("2001::/32"),
+	netip.MustParsePrefix("fec0::/10"),
+	netip.MustParsePrefix("64:ff9b::/96"),
+	netip.MustParsePrefix("64:ff9b:1::/48"),
+	netip.MustParsePrefix("100::/64"),
+}
 
 // ValidateListenAddr enforces fail-closed listener binding: only literal loopback
 // (127.0.0.0/8, ::1) or private/overlay management IPs (RFC 1918, ULA fc00::/7)
@@ -90,7 +90,7 @@ func parseHostPortIP(addr string, sentinel error) (netip.Addr, error) {
 		return netip.Addr{}, fmt.Errorf("%w: empty host (wildcard bind) is forbidden", sentinel)
 	}
 	if _, err := parseStrictPort(portStr); err != nil {
-		return netip.Addr{}, fmt.Errorf("%w: %v", sentinel, err)
+		return netip.Addr{}, fmt.Errorf("%w: %w", sentinel, err)
 	}
 	ip, err := netip.ParseAddr(host)
 	if err != nil {
@@ -107,71 +107,77 @@ func parseHostPortIP(addr string, sentinel error) (netip.Addr, error) {
 // and (unless allowPrivate is true for unit tests) rejects loopback, RFC 1918,
 // ULA, link-local, CGNAT, NAT64, multicast, unspecified, and local hostnames.
 func ValidateProbeURL(rawURL string, allowPrivate bool) (*url.URL, error) {
+	u, host, err := parseProbeURLStructure(rawURL)
+	if err != nil {
+		return nil, err
+	}
+	if allowPrivate {
+		return u, nil
+	}
+	if err := validatePublicProbeHost(host); err != nil {
+		return nil, err
+	}
+	return u, nil
+}
+
+func parseProbeURLStructure(rawURL string) (*url.URL, string, error) {
 	trimmed := strings.TrimSpace(rawURL)
 	if trimmed == "" || trimmed != rawURL || containsControl(trimmed) {
-		return nil, fmt.Errorf("%w: URL is empty or contains control characters", ErrInvalidProbeURL)
+		return nil, "", fmt.Errorf("%w: URL is empty or contains control characters", ErrInvalidProbeURL)
 	}
 	if len(trimmed) > 2048 {
-		return nil, fmt.Errorf("%w: URL exceeds maximum length", ErrInvalidProbeURL)
+		return nil, "", fmt.Errorf("%w: URL exceeds maximum length", ErrInvalidProbeURL)
 	}
 
 	u, err := url.Parse(trimmed)
 	if err != nil {
-		return nil, fmt.Errorf("%w: malformed URL", ErrInvalidProbeURL)
+		return nil, "", fmt.Errorf("%w: malformed URL", ErrInvalidProbeURL)
 	}
 	scheme := strings.ToLower(u.Scheme)
 	if scheme != "http" && scheme != "https" {
-		return nil, fmt.Errorf("%w: scheme must be http or https", ErrInvalidProbeURL)
+		return nil, "", fmt.Errorf("%w: scheme must be http or https", ErrInvalidProbeURL)
 	}
 	if u.User != nil {
-		return nil, fmt.Errorf("%w: credentials in probe URL are forbidden", ErrInvalidProbeURL)
+		return nil, "", fmt.Errorf("%w: credentials in probe URL are forbidden", ErrInvalidProbeURL)
 	}
 	host := u.Hostname()
 	if host == "" {
-		return nil, fmt.Errorf("%w: host is required", ErrInvalidProbeURL)
+		return nil, "", fmt.Errorf("%w: host is required", ErrInvalidProbeURL)
 	}
 	if strings.HasSuffix(u.Host, ":") {
-		return nil, fmt.Errorf("%w: port must be 1..65535", ErrInvalidProbeURL)
+		return nil, "", fmt.Errorf("%w: port must be 1..65535", ErrInvalidProbeURL)
 	}
 	if portStr := u.Port(); portStr != "" {
 		if _, perr := parseStrictPort(portStr); perr != nil {
-			return nil, fmt.Errorf("%w: %v", ErrInvalidProbeURL, perr)
+			return nil, "", fmt.Errorf("%w: %w", ErrInvalidProbeURL, perr)
 		}
 	}
+	return u, host, nil
+}
 
-	if allowPrivate {
-		return u, nil
-	}
-
+func validatePublicProbeHost(host string) error {
 	if ip, err := netip.ParseAddr(host); err == nil {
 		if ip.Zone() != "" {
-			return nil, fmt.Errorf("%w: zoned IP targets are forbidden", ErrInvalidProbeURL)
+			return fmt.Errorf("%w: zoned IP targets are forbidden", ErrInvalidProbeURL)
 		}
 		if !isAllowedPublicProbeIP(ip.Unmap()) {
-			return nil, fmt.Errorf("%w: private, loopback, or reserved IP targets are forbidden", ErrInvalidProbeURL)
+			return fmt.Errorf("%w: private, loopback, or reserved IP targets are forbidden", ErrInvalidProbeURL)
 		}
-		return u, nil
+		return nil
 	}
 
 	lowerHost := strings.TrimSuffix(strings.ToLower(host), ".")
 	if err := validatePublicFQDN(lowerHost); err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrInvalidProbeURL, err)
+		return fmt.Errorf("%w: %w", ErrInvalidProbeURL, err)
 	}
-	return u, nil
+	return nil
 }
 
 func validatePublicFQDN(lowerHost string) error {
 	if lowerHost == "" || len(lowerHost) > 253 {
 		return errors.New("invalid probe hostname length")
 	}
-	if lowerHost == "localhost" ||
-		lowerHost == "ip6-localhost" ||
-		lowerHost == "ip6-loopback" ||
-		strings.HasSuffix(lowerHost, ".localhost") ||
-		strings.HasSuffix(lowerHost, ".local") ||
-		strings.HasSuffix(lowerHost, ".localdomain") ||
-		strings.HasSuffix(lowerHost, ".internal") ||
-		strings.HasSuffix(lowerHost, ".arpa") {
+	if isForbiddenLocalProbeHost(lowerHost) {
 		return errors.New("local or reserved hostnames are forbidden")
 	}
 
@@ -182,19 +188,11 @@ func validatePublicFQDN(lowerHost string) error {
 
 	allNumeric := true
 	for _, lbl := range labels {
-		if len(lbl) == 0 || len(lbl) > 63 {
-			return errors.New("invalid RFC 1123 hostname label length")
+		isNumeric, err := validateProbeHostLabel(lbl)
+		if err != nil {
+			return err
 		}
-		if lbl[0] == '-' || lbl[len(lbl)-1] == '-' {
-			return errors.New("hostname label must not start or end with '-'")
-		}
-		for i := 0; i < len(lbl); i++ {
-			c := lbl[i]
-			if !((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-') {
-				return errors.New("hostname label contains invalid characters")
-			}
-		}
-		if _, err := strconv.ParseUint(lbl, 0, 64); err != nil {
+		if !isNumeric {
 			allNumeric = false
 		}
 	}
@@ -206,17 +204,51 @@ func validatePublicFQDN(lowerHost string) error {
 	if _, err := strconv.ParseUint(tld, 0, 64); err == nil {
 		return errors.New("numeric TLD labels are forbidden")
 	}
-	hasLetter := false
-	for i := 0; i < len(tld); i++ {
-		if tld[i] >= 'a' && tld[i] <= 'z' {
-			hasLetter = true
-			break
-		}
-	}
-	if !hasLetter {
+	if !hasASCIIAlpha(tld) {
 		return errors.New("final TLD label must contain an ASCII letter")
 	}
 	return nil
+}
+
+func isForbiddenLocalProbeHost(lowerHost string) bool {
+	if lowerHost == "localhost" || lowerHost == "ip6-localhost" || lowerHost == "ip6-loopback" {
+		return true
+	}
+	for _, suffix := range []string{".localhost", ".local", ".localdomain", ".internal", ".arpa"} {
+		if strings.HasSuffix(lowerHost, suffix) {
+			return true
+		}
+	}
+	return false
+}
+
+func isValidHostLabelChar(c byte) bool {
+	return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-'
+}
+
+func validateProbeHostLabel(lbl string) (bool, error) {
+	if len(lbl) == 0 || len(lbl) > 63 {
+		return false, errors.New("invalid RFC 1123 hostname label length")
+	}
+	if lbl[0] == '-' || lbl[len(lbl)-1] == '-' {
+		return false, errors.New("hostname label must not start or end with '-'")
+	}
+	for i := 0; i < len(lbl); i++ {
+		if !isValidHostLabelChar(lbl[i]) {
+			return false, errors.New("hostname label contains invalid characters")
+		}
+	}
+	_, err := strconv.ParseUint(lbl, 0, 64)
+	return err == nil, nil
+}
+
+func hasASCIIAlpha(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if s[i] >= 'a' && s[i] <= 'z' {
+			return true
+		}
+	}
+	return false
 }
 
 func parseStrictPort(portStr string) (int, error) {
@@ -242,32 +274,25 @@ func isAllowedPublicProbeIP(ip netip.Addr) bool {
 		return false
 	}
 	ip = ip.Unmap()
-	if ip.IsUnspecified() ||
+	if isSpecialNonPublicIP(ip) {
+		return false
+	}
+	for _, prefix := range blockedProbePrefixes {
+		if prefix.Contains(ip) {
+			return false
+		}
+	}
+	return ip.IsGlobalUnicast()
+}
+
+func isSpecialNonPublicIP(ip netip.Addr) bool {
+	return ip.IsUnspecified() ||
 		ip.IsLoopback() ||
 		ip.IsPrivate() ||
 		ip.IsLinkLocalUnicast() ||
 		ip.IsLinkLocalMulticast() ||
 		ip.IsMulticast() ||
-		ip.IsInterfaceLocalMulticast() {
-		return false
-	}
-	if cgnatPrefix.Contains(ip) ||
-		zeroNetPrefix.Contains(ip) ||
-		ietfProtoV4.Contains(ip) ||
-		sixToFourRelayV4.Contains(ip) ||
-		benchmarkV4.Contains(ip) ||
-		reservedV4.Contains(ip) ||
-		ipv4CompatV6.Contains(ip) ||
-		siitV6Prefix.Contains(ip) ||
-		sixToFourV6.Contains(ip) ||
-		teredoV6.Contains(ip) ||
-		siteLocalV6.Contains(ip) ||
-		nat64WellKnown.Contains(ip) ||
-		nat64LocalUse.Contains(ip) ||
-		discardV6Prefix.Contains(ip) {
-		return false
-	}
-	return ip.IsGlobalUnicast()
+		ip.IsInterfaceLocalMulticast()
 }
 
 func containsControl(s string) bool {
@@ -279,19 +304,23 @@ func containsControl(s string) bool {
 	return false
 }
 
+func containsSensitiveMarker(s string) bool {
+	upper := strings.ToUpper(s)
+	return strings.Contains(upper, "-----BEGIN ") ||
+		strings.Contains(upper, "PRIVATE KEY") ||
+		strings.Contains(upper, "PRIVATEKEY") ||
+		strings.Contains(upper, "BEARER ") ||
+		strings.Contains(s, "goroutine ") ||
+		strings.Contains(s, "\n\t/")
+}
+
 // SanitizeText removes control characters, collapses whitespace, truncates long text,
 // and redacts strings that look like private keys, credentials, or stack traces.
 func SanitizeText(s string, maxLen int) string {
 	if s == "" || maxLen <= 0 {
 		return ""
 	}
-	upper := strings.ToUpper(s)
-	if strings.Contains(upper, "-----BEGIN ") ||
-		strings.Contains(upper, "PRIVATE KEY") ||
-		strings.Contains(upper, "PRIVATEKEY") ||
-		strings.Contains(upper, "BEARER ") ||
-		strings.Contains(s, "goroutine ") ||
-		strings.Contains(s, "\n\t/") {
+	if containsSensitiveMarker(s) {
 		return "[redacted]"
 	}
 	var b strings.Builder

@@ -226,12 +226,11 @@ type apiClient struct {
 	baseURL    string
 	httpClient *http.Client
 	maxBytes   int64
-	authHeader string
 	authValue  string
 	secrets    []string
 }
 
-func newAPIClient(baseURL, authHeader, authValue string, secrets []string, opts providerOptions) (*apiClient, error) {
+func newAPIClient(baseURL, authValue string, secrets []string, opts providerOptions) *apiClient {
 	timeout := opts.timeout
 	if timeout <= 0 {
 		timeout = DefaultHTTPTimeout
@@ -265,10 +264,9 @@ func newAPIClient(baseURL, authHeader, authValue string, secrets []string, opts 
 		baseURL:    strings.TrimRight(baseURL, "/"),
 		httpClient: client,
 		maxBytes:   maxBytes,
-		authHeader: authHeader,
 		authValue:  authValue,
 		secrets:    secrets,
-	}, nil
+	}
 }
 
 // CloseIdleConnections releases any idle keep-alive connections held by the underlying HTTP transport.
@@ -316,62 +314,75 @@ func newSafeDialContext(allowLoopback bool, lookup lookupNetIPFunc) func(ctx con
 		if err != nil {
 			return nil, fmt.Errorf("%w: malformed dial target", ErrInvalidConfig)
 		}
-		if _, err := parseStrictPort(portStr); err != nil {
+		if err := validateStrictPort(portStr); err != nil {
 			return nil, fmt.Errorf("%w: invalid dial port", ErrInvalidConfig)
 		}
-
 		if ip, parseErr := netip.ParseAddr(host); parseErr == nil {
-			if ip.Zone() != "" {
-				return nil, fmt.Errorf("%w: zoned dial IP rejected", ErrInvalidIP)
-			}
-			if allowLoopback && ip.IsLoopback() {
-				return dialer.DialContext(ctx, network, net.JoinHostPort(ip.String(), portStr))
-			}
-			if _, _, err := ValidatePublicIP(ip.String()); err != nil {
-				return nil, err
-			}
-			return dialer.DialContext(ctx, network, net.JoinHostPort(ip.String(), portStr))
+			return dialLiteralIP(ctx, dialer, network, portStr, ip, allowLoopback)
 		}
-
-		ipNet := "ip"
-		switch network {
-		case "tcp4", "udp4", "ip4":
-			ipNet = "ip4"
-		case "tcp6", "udp6", "ip6":
-			ipNet = "ip6"
-		}
-
+		ipNet := dialIPNetwork(network)
 		if allowLoopback && strings.EqualFold(host, "localhost") {
-			ips, err := lookup(ctx, ipNet, host)
-			if err != nil || len(ips) == 0 {
-				return nil, fmt.Errorf("%w: loopback DNS resolution failed", ErrInvalidIP)
-			}
-			for _, ip := range ips {
-				if !ip.IsValid() || ip.Zone() != "" || !ip.IsLoopback() {
-					return nil, fmt.Errorf("%w: localhost resolved to non-loopback address", ErrInvalidIP)
-				}
-			}
-			return dialValidatedIPs(ctx, dialer, network, portStr, ips)
+			return dialLoopbackHost(ctx, dialer, lookup, network, ipNet, host, portStr)
 		}
-
-		if _, err := ValidateFQDN(host); err != nil {
-			return nil, err
-		}
-		ips, err := lookup(ctx, ipNet, host)
-		if err != nil || len(ips) == 0 {
-			return nil, fmt.Errorf("%w: DNS resolution failed", ErrInvalidIP)
-		}
-		// Verify EVERY resolved IP passes ValidatePublicIP BEFORE dialing any IP (anti-DNS-rebinding).
-		for _, ip := range ips {
-			if !ip.IsValid() || ip.Zone() != "" {
-				return nil, fmt.Errorf("%w: invalid resolved IP", ErrInvalidIP)
-			}
-			if _, _, err := ValidatePublicIP(ip.String()); err != nil {
-				return nil, fmt.Errorf("resolved host IP rejected: %w", err)
-			}
-		}
-		return dialValidatedIPs(ctx, dialer, network, portStr, ips)
+		return dialPublicFQDN(ctx, dialer, lookup, network, ipNet, host, portStr)
 	}
+}
+
+func dialIPNetwork(network string) string {
+	switch network {
+	case "tcp4", "udp4", "ip4":
+		return "ip4"
+	case "tcp6", "udp6", "ip6":
+		return "ip6"
+	default:
+		return "ip"
+	}
+}
+
+func dialLiteralIP(ctx context.Context, dialer *net.Dialer, network, portStr string, ip netip.Addr, allowLoopback bool) (net.Conn, error) {
+	if ip.Zone() != "" {
+		return nil, fmt.Errorf("%w: zoned dial IP rejected", ErrInvalidIP)
+	}
+	if allowLoopback && ip.IsLoopback() {
+		return dialer.DialContext(ctx, network, net.JoinHostPort(ip.String(), portStr))
+	}
+	if _, _, err := ValidatePublicIP(ip.String()); err != nil {
+		return nil, err
+	}
+	return dialer.DialContext(ctx, network, net.JoinHostPort(ip.String(), portStr))
+}
+
+func dialLoopbackHost(ctx context.Context, dialer *net.Dialer, lookup lookupNetIPFunc, network, ipNet, host, portStr string) (net.Conn, error) {
+	ips, err := lookup(ctx, ipNet, host)
+	if err != nil || len(ips) == 0 {
+		return nil, fmt.Errorf("%w: loopback DNS resolution failed", ErrInvalidIP)
+	}
+	for _, ip := range ips {
+		if !ip.IsValid() || ip.Zone() != "" || !ip.IsLoopback() {
+			return nil, fmt.Errorf("%w: localhost resolved to non-loopback address", ErrInvalidIP)
+		}
+	}
+	return dialValidatedIPs(ctx, dialer, network, portStr, ips)
+}
+
+func dialPublicFQDN(ctx context.Context, dialer *net.Dialer, lookup lookupNetIPFunc, network, ipNet, host, portStr string) (net.Conn, error) {
+	if _, err := ValidateFQDN(host); err != nil {
+		return nil, err
+	}
+	ips, err := lookup(ctx, ipNet, host)
+	if err != nil || len(ips) == 0 {
+		return nil, fmt.Errorf("%w: DNS resolution failed", ErrInvalidIP)
+	}
+	// Verify EVERY resolved IP passes ValidatePublicIP BEFORE dialing any IP (anti-DNS-rebinding).
+	for _, ip := range ips {
+		if !ip.IsValid() || ip.Zone() != "" {
+			return nil, fmt.Errorf("%w: invalid resolved IP", ErrInvalidIP)
+		}
+		if _, _, err := ValidatePublicIP(ip.String()); err != nil {
+			return nil, fmt.Errorf("resolved host IP rejected: %w", err)
+		}
+	}
+	return dialValidatedIPs(ctx, dialer, network, portStr, ips)
 }
 
 func dialValidatedIPs(ctx context.Context, dialer *net.Dialer, network, portStr string, ips []netip.Addr) (net.Conn, error) {
@@ -415,15 +426,15 @@ func (c *apiClient) doJSON(ctx context.Context, method, path string, reqBody any
 	if reqBody != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
-	if c.authHeader != "" && c.authValue != "" {
-		req.Header.Set(c.authHeader, c.authValue)
+	if c.authValue != "" {
+		req.Header.Set("Authorization", c.authValue)
 	}
 
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
 		return 0, nil, fmt.Errorf("provider HTTP request failed: %w", sanitizeError(err, c.secrets...))
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	limited := io.LimitReader(resp.Body, c.maxBytes+1)
 	raw, err := io.ReadAll(limited)
