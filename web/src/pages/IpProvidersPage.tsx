@@ -3,6 +3,7 @@ import type { WaygateApiClient } from "../api/client";
 import type {
   IPCheckDTO,
   IPRotationDTO,
+  IPRotationPlanInput,
   IPRotationState,
   NodeDTO,
   ProviderDTO,
@@ -18,9 +19,16 @@ interface IpProvidersPageProps {
   initialChecks?: IPCheckDTO[];
   initialProviders?: ProviderDTO[];
   initialRotations?: IPRotationDTO[];
+  initialPlanProviderId?: number | null;
+  initialPlanDnsProviderId?: number | null;
+  initialProviderModalOpen?: boolean;
+  initialProviderKind?: ProviderKind;
 }
 
-const PROVIDER_FIELDS: Record<ProviderKind, Array<{ key: string; label: string; secret?: boolean }>> = {
+export const PROVIDER_FIELDS: Record<
+  ProviderKind,
+  Array<{ key: string; label: string; secret?: boolean }>
+> = {
   manual: [
     { key: "label", label: "Метка (label)" },
     { key: "notes", label: "Заметки (notes)" }
@@ -29,7 +37,11 @@ const PROVIDER_FIELDS: Record<ProviderKind, Array<{ key: string; label: string; 
     { key: "api_token", label: "API Token", secret: true },
     { key: "ip_type", label: "IP Type (primary / floating)" },
     { key: "server_id", label: "Server ID" },
-    { key: "datacenter", label: "Datacenter (опционально)" }
+    { key: "datacenter", label: "Datacenter (опционально)" },
+    {
+      key: "home_location",
+      label: "Home Location (для floating IP без Server ID, опционально)"
+    }
   ],
   cloudflare: [
     { key: "api_token", label: "API Token", secret: true },
@@ -67,14 +79,59 @@ function rotationStepRank(state: IPRotationState): number {
   }
 }
 
-function canRollbackRotation(state: IPRotationState): boolean {
+export function canGateRotation(state: IPRotationState): boolean {
+  return state === "planned";
+}
+
+export function canCutoverRotation(state: IPRotationState): boolean {
+  return state === "gated" || state === "cutting_over";
+}
+
+export function canVerifyRotation(state: IPRotationState): boolean {
+  return state === "verifying";
+}
+
+export function canRollbackRotation(state: IPRotationState): boolean {
   return (
-    state === "planned" ||
-    state === "gated" ||
     state === "cutting_over" ||
     state === "verifying" ||
-    state === "failed"
+    state === "failed" ||
+    state === "rolling_back"
   );
+}
+
+export function isCloudIpAllocator(kind?: ProviderKind | null): boolean {
+  return kind === "hetzner" || kind === "sprintbox";
+}
+
+export interface RotationPlanFormValues {
+  nodeId: number;
+  providerId: string;
+  providerKind?: ProviderKind | null;
+  dnsProviderId: string;
+  newIpv4: string;
+  newIpv6: string;
+  allocateIpv4: boolean;
+  allocateIpv6: boolean;
+  domain: string;
+}
+
+export function buildRotationPlanPayload(
+  values: RotationPlanFormValues
+): IPRotationPlanInput {
+  const canAllocate = isCloudIpAllocator(values.providerKind);
+  const allocateIpv4 = canAllocate && values.allocateIpv4;
+  const allocateIpv6 = canAllocate && values.allocateIpv6;
+  return {
+    node_id: values.nodeId,
+    provider_id: values.providerId ? Number(values.providerId) : null,
+    dns_provider_id: values.dnsProviderId ? Number(values.dnsProviderId) : null,
+    new_ipv4: allocateIpv4 ? undefined : values.newIpv4.trim() || undefined,
+    new_ipv6: allocateIpv6 ? undefined : values.newIpv6.trim() || undefined,
+    allocate_ipv4: canAllocate ? allocateIpv4 : undefined,
+    allocate_ipv6: canAllocate ? allocateIpv6 : undefined,
+    domain: values.domain.trim() || undefined
+  };
 }
 
 function rotationBadgeClass(state: IPRotationState): string {
@@ -96,7 +153,11 @@ export function IpProvidersPage({
   initialNodes,
   initialChecks,
   initialProviders,
-  initialRotations
+  initialRotations,
+  initialPlanProviderId = null,
+  initialPlanDnsProviderId = null,
+  initialProviderModalOpen = false,
+  initialProviderKind = "manual"
 }: IpProvidersPageProps) {
   const [nodes, setNodes] = useState<NodeDTO[]>(initialNodes ?? []);
   const [checks, setChecks] = useState<IPCheckDTO[]>(initialChecks ?? []);
@@ -113,18 +174,25 @@ export function IpProvidersPage({
   const [notice, setNotice] = useState<string | null>(null);
 
   // Provider creation modal
-  const [providerModalOpen, setProviderModalOpen] = useState(false);
+  const [providerModalOpen, setProviderModalOpen] = useState(initialProviderModalOpen);
   const [providerName, setProviderName] = useState("");
-  const [providerKind, setProviderKind] = useState<ProviderKind>("manual");
+  const [providerKind, setProviderKind] = useState<ProviderKind>(initialProviderKind);
   const [providerConfig, setProviderConfig] = useState<Record<string, string>>({});
 
   // Rotation plan form
   const [planNodeId, setPlanNodeId] = useState<string>(
     initialNodes?.[0] ? String(initialNodes[0].id) : ""
   );
-  const [planProviderId, setPlanProviderId] = useState<string>("");
+  const [planProviderId, setPlanProviderId] = useState<string>(
+    initialPlanProviderId !== null ? String(initialPlanProviderId) : ""
+  );
+  const [planDnsProviderId, setPlanDnsProviderId] = useState<string>(
+    initialPlanDnsProviderId !== null ? String(initialPlanDnsProviderId) : ""
+  );
   const [planNewIpv4, setPlanNewIpv4] = useState("");
   const [planNewIpv6, setPlanNewIpv6] = useState("");
+  const [planAllocateIpv4, setPlanAllocateIpv4] = useState(false);
+  const [planAllocateIpv6, setPlanAllocateIpv6] = useState(false);
   const [planDomain, setPlanDomain] = useState("");
 
   const loadAll = useCallback(async () => {
@@ -186,6 +254,23 @@ export function IpProvidersPage({
     [activeRotationId, rotations]
   );
 
+  const ipProviders = useMemo(
+    () => providers.filter((p) => p.kind !== "cloudflare"),
+    [providers]
+  );
+
+  const dnsProviders = useMemo(
+    () => providers.filter((p) => p.kind === "cloudflare"),
+    [providers]
+  );
+
+  const selectedIpProvider = useMemo(
+    () => ipProviders.find((p) => String(p.id) === planProviderId) ?? null,
+    [ipProviders, planProviderId]
+  );
+
+  const canAllocateCloudIp = isCloudIpAllocator(selectedIpProvider?.kind);
+
   async function handleRunChecks(nodeId?: number) {
     setBusyKey(nodeId ? `check-${nodeId}` : "check-all");
     setError(null);
@@ -233,6 +318,14 @@ export function IpProvidersPage({
     setError(null);
     try {
       await api.deleteProvider(provider.id);
+      if (planProviderId === String(provider.id)) {
+        setPlanProviderId("");
+        setPlanAllocateIpv4(false);
+        setPlanAllocateIpv6(false);
+      }
+      if (planDnsProviderId === String(provider.id)) {
+        setPlanDnsProviderId("");
+      }
       setNotice(`Провайдер «${provider.name}» удалён.`);
       await loadAll();
     } catch (err) {
@@ -252,17 +345,25 @@ export function IpProvidersPage({
     setBusyKey("rot-plan");
     setError(null);
     try {
-      const created = await api.planIpRotation({
-        node_id: nodeId,
-        provider_id: planProviderId ? Number(planProviderId) : null,
-        new_ipv4: planNewIpv4.trim() || undefined,
-        new_ipv6: planNewIpv6.trim() || undefined,
-        domain: planDomain.trim() || undefined
-      });
+      const created = await api.planIpRotation(
+        buildRotationPlanPayload({
+          nodeId,
+          providerId: planProviderId,
+          providerKind: selectedIpProvider?.kind ?? null,
+          dnsProviderId: planDnsProviderId,
+          newIpv4: planNewIpv4,
+          newIpv6: planNewIpv6,
+          allocateIpv4: planAllocateIpv4,
+          allocateIpv6: planAllocateIpv6,
+          domain: planDomain
+        })
+      );
       setRotations((prev) => [created, ...prev.filter((r) => r.id !== created.id)]);
       setActiveRotationId(created.id);
       setPlanNewIpv4("");
       setPlanNewIpv6("");
+      setPlanAllocateIpv4(false);
+      setPlanAllocateIpv6(false);
       setPlanDomain("");
       setNotice(`План замены IP #${created.id} создан (${created.state}).`);
     } catch (err) {
@@ -500,15 +601,23 @@ export function IpProvidersPage({
               </select>
             </div>
             <div className="wg-field">
-              <label htmlFor="wg-rot-prov">Провайдер (опционально)</label>
+              <label htmlFor="wg-rot-prov">IP-провайдер (опционально)</label>
               <select
                 id="wg-rot-prov"
                 className="wg-select"
                 value={planProviderId}
-                onChange={(e) => setPlanProviderId(e.target.value)}
+                onChange={(e) => {
+                  const nextId = e.target.value;
+                  setPlanProviderId(nextId);
+                  const nextProv = ipProviders.find((p) => String(p.id) === nextId);
+                  if (!isCloudIpAllocator(nextProv?.kind)) {
+                    setPlanAllocateIpv4(false);
+                    setPlanAllocateIpv6(false);
+                  }
+                }}
               >
                 <option value="">manual (без провайдера)</option>
-                {providers.map((p) => (
+                {ipProviders.map((p) => (
                   <option key={p.id} value={String(p.id)}>
                     {p.name} ({p.kind})
                   </option>
@@ -521,22 +630,72 @@ export function IpProvidersPage({
                 id="wg-rot-ipv4"
                 className="wg-input wg-mono"
                 value={planNewIpv4}
+                disabled={canAllocateCloudIp && planAllocateIpv4}
                 onChange={(e) => setPlanNewIpv4(e.target.value)}
                 placeholder="203.0.113.25"
               />
             </div>
             <div className="wg-field">
-              <label htmlFor="wg-rot-ipv6">Новый IPv6 / Домен</label>
+              <label htmlFor="wg-rot-ipv6">Новый IPv6</label>
               <input
                 id="wg-rot-ipv6"
                 className="wg-input wg-mono"
                 value={planNewIpv6}
+                disabled={canAllocateCloudIp && planAllocateIpv6}
                 onChange={(e) => setPlanNewIpv6(e.target.value)}
                 placeholder="2001:db8::25"
               />
             </div>
           </div>
+          {canAllocateCloudIp ? (
+            <div className="wg-btn-group">
+              <label className="wg-checkbox">
+                <input
+                  id="wg-rot-alloc-v4"
+                  type="checkbox"
+                  checked={planAllocateIpv4}
+                  onChange={(e) => {
+                    const checked = e.target.checked;
+                    setPlanAllocateIpv4(checked);
+                    if (checked) {
+                      setPlanNewIpv4("");
+                    }
+                  }}
+                />
+                Выделить новый IPv4 через облако (<code>allocate_ipv4</code>)
+              </label>
+              <label className="wg-checkbox">
+                <input
+                  id="wg-rot-alloc-v6"
+                  type="checkbox"
+                  checked={planAllocateIpv6}
+                  onChange={(e) => {
+                    const checked = e.target.checked;
+                    setPlanAllocateIpv6(checked);
+                    if (checked) {
+                      setPlanNewIpv6("");
+                    }
+                  }}
+                />
+                Выделить новый IPv6 через облако (<code>allocate_ipv6</code>)
+              </label>
+            </div>
+          ) : null}
           <div className="wg-filters">
+            <select
+              id="wg-rot-dns-prov"
+              aria-label="DNS-провайдер Cloudflare"
+              className="wg-select"
+              value={planDnsProviderId}
+              onChange={(e) => setPlanDnsProviderId(e.target.value)}
+            >
+              <option value="">DNS-провайдер: не выбран</option>
+              {dnsProviders.map((p) => (
+                <option key={p.id} value={String(p.id)}>
+                  {p.name} ({p.kind})
+                </option>
+              ))}
+            </select>
             <input
               aria-label="Домен для DNS-обновления"
               className="wg-input wg-mono"
@@ -566,9 +725,10 @@ export function IpProvidersPage({
                 </span>
               </div>
               <div className="wg-btn-group">
-                {activeRotation.state === "planned" ? (
+                {canGateRotation(activeRotation.state) ? (
                   <button
                     type="button"
+                    data-rotation-action="gate"
                     className="wg-btn wg-btn-primary wg-btn-sm"
                     disabled={busyKey === `rot-gate-${activeRotation.id}`}
                     onClick={() => void runRotationAction(activeRotation, "gate")}
@@ -576,20 +736,23 @@ export function IpProvidersPage({
                     Gate pre-check
                   </button>
                 ) : null}
-                {activeRotation.state === "gated" ? (
+                {canCutoverRotation(activeRotation.state) ? (
                   <button
                     type="button"
+                    data-rotation-action="cutover"
                     className="wg-btn wg-btn-primary wg-btn-sm"
                     disabled={busyKey === `rot-cutover-${activeRotation.id}`}
                     onClick={() => void runRotationAction(activeRotation, "cutover")}
                   >
-                    Cutover
+                    {activeRotation.state === "cutting_over"
+                      ? "Возобновить Cutover"
+                      : "Cutover"}
                   </button>
                 ) : null}
-                {activeRotation.state === "cutting_over" ||
-                activeRotation.state === "verifying" ? (
+                {canVerifyRotation(activeRotation.state) ? (
                   <button
                     type="button"
+                    data-rotation-action="verify"
                     className="wg-btn wg-btn-primary wg-btn-sm"
                     disabled={busyKey === `rot-verify-${activeRotation.id}`}
                     onClick={() => void runRotationAction(activeRotation, "verify")}
@@ -600,12 +763,15 @@ export function IpProvidersPage({
                 {canRollbackRotation(activeRotation.state) ? (
                   <button
                     type="button"
+                    data-rotation-action="rollback"
                     className="wg-btn wg-btn-danger wg-btn-sm"
                     disabled={busyKey === `rot-rollback-${activeRotation.id}`}
                     onClick={() => void runRotationAction(activeRotation, "rollback")}
                   >
                     <UndoIcon size={14} />
-                    Откатить (Rollback)
+                    {activeRotation.state === "rolling_back"
+                      ? "Возобновить откат (Rollback)"
+                      : "Откатить (Rollback)"}
                   </button>
                 ) : null}
               </div>
@@ -630,6 +796,9 @@ export function IpProvidersPage({
               })}
               {activeRotation.state === "failed" ? (
                 <span className="wg-step is-failed">Failed</span>
+              ) : null}
+              {activeRotation.state === "rolling_back" ? (
+                <span className="wg-step is-current">Rolling Back</span>
               ) : null}
               {activeRotation.state === "rolled_back" ? (
                 <span className="wg-step is-done">Rolled Back</span>

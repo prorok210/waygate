@@ -89,16 +89,27 @@ func (f *fakeFetcher) FetchSnapshot(ctx context.Context, node NodeTarget) (NodeS
 
 type recordingTraffic struct {
 	mu      sync.Mutex
+	calls   int
 	applied map[int64][]TrafficDelta
+	history []trafficCall
 }
 
-func (r *recordingTraffic) ApplyTrafficDeltas(_ context.Context, nodeID int64, _ int64, deltas []TrafficDelta) error {
+type trafficCall struct {
+	nodeID int64
+	ts     int64
+	deltas []TrafficDelta
+}
+
+func (r *recordingTraffic) ApplyTrafficDeltas(_ context.Context, nodeID int64, ts int64, deltas []TrafficDelta) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	r.calls++
 	if r.applied == nil {
 		r.applied = make(map[int64][]TrafficDelta)
 	}
-	r.applied[nodeID] = append(r.applied[nodeID], deltas...)
+	copied := append([]TrafficDelta(nil), deltas...)
+	r.applied[nodeID] = append(r.applied[nodeID], copied...)
+	r.history = append(r.history, trafficCall{nodeID: nodeID, ts: ts, deltas: copied})
 	return nil
 }
 
@@ -114,11 +125,11 @@ func TestNewCollectorConfigValidation(t *testing.T) {
 	if _, err := NewCollector(CollectorConfig{}, fetcher, nil, nil, nil); err == nil {
 		t.Fatal("expected error for nil sample store")
 	}
-	if _, err := NewCollector(CollectorConfig{PollInterval: 10 * time.Second}, fetcher, store, nil, nil); err == nil {
-		t.Fatal("expected error for poll interval < 15s")
+	if _, err := NewCollector(CollectorConfig{PollInterval: 4 * time.Second}, fetcher, store, nil, nil); err == nil {
+		t.Fatal("expected error for poll interval < 5s")
 	}
-	if _, err := NewCollector(CollectorConfig{PollInterval: 31 * time.Second}, fetcher, store, nil, nil); err == nil {
-		t.Fatal("expected error for poll interval > 30s")
+	if _, err := NewCollector(CollectorConfig{PollInterval: 301 * time.Second}, fetcher, store, nil, nil); err == nil {
+		t.Fatal("expected error for poll interval > 300s")
 	}
 	if _, err := NewCollector(CollectorConfig{PollInterval: 15 * time.Second, NodeTimeout: 20 * time.Second}, fetcher, store, nil, nil); err == nil {
 		t.Fatal("expected error when NodeTimeout > PollInterval")
@@ -135,9 +146,14 @@ func TestNewCollectorConfigValidation(t *testing.T) {
 	if c.cfg.PollInterval != DefaultPollInterval || c.cfg.Retention != DefaultRetention {
 		t.Fatalf("unexpected defaults: %+v", c.cfg)
 	}
-	// Boundary 30s must be accepted.
-	if _, err := NewCollector(CollectorConfig{PollInterval: 30 * time.Second}, fetcher, store, nil, nil); err != nil {
-		t.Fatalf("30s poll interval rejected: %v", err)
+	// Aligned 5s..300s poll interval boundaries must be accepted.
+	for _, iv := range []time.Duration{5 * time.Second, 15 * time.Second, 30 * time.Second, 60 * time.Second, 300 * time.Second} {
+		if _, err := NewCollector(CollectorConfig{PollInterval: iv}, fetcher, store, nil, nil); err != nil {
+			t.Fatalf("%s poll interval rejected: %v", iv, err)
+		}
+	}
+	if _, err := NewCollector(CollectorConfig{PollInterval: 300 * time.Second, NodeTimeout: 60 * time.Second}, fetcher, store, nil, nil); err != nil {
+		t.Fatalf("300s poll / 60s timeout rejected: %v", err)
 	}
 }
 
@@ -240,15 +256,81 @@ func TestCollectorCollectOnceConcurrencyTimeoutAndPipeline(t *testing.T) {
 	if got := len(samples.Samples()); got != 3 {
 		t.Fatalf("persisted samples = %d, want 3", got)
 	}
-	// Traffic forwarded for reachable nodes 1 & 2, not unreachable node 3.
-	if len(traffic.applied[1]) != 1 || len(traffic.applied[2]) != 1 || len(traffic.applied[3]) != 0 {
-		t.Fatalf("unexpected traffic deltas applied: %+v", traffic.applied)
+	// Traffic handler invoked ONCE per poll cycle with aggregated deltas from reachable nodes 1 & 2 only.
+	if traffic.calls != 1 || len(traffic.history) != 1 {
+		t.Fatalf("expected ApplyTrafficDeltas called once per cycle, got calls=%d", traffic.calls)
+	}
+	call := traffic.history[0]
+	if call.nodeID != 0 || call.ts != now.Unix() {
+		t.Fatalf("unexpected aggregated traffic call metadata: nodeID=%d ts=%d want (0, %d)", call.nodeID, call.ts, now.Unix())
+	}
+	if len(call.deltas) != 1 || call.deltas[0].Username != "alice" || call.deltas[0].UploadBytes != 200 || call.deltas[0].DownloadBytes != 1000 {
+		t.Fatalf("unexpected aggregated traffic deltas: %+v", call.deltas)
 	}
 	// Node Down alert fired specifically for node 3.
 	notified := notifier.Events()
 	if len(notified) != 1 || notified[0].NodeID == nil || *notified[0].NodeID != 3 || notified[0].State != AlertStateFiring {
 		t.Fatalf("expected firing node_down alert for node 3, got %+v", notified)
 	}
+}
+
+func TestCollectorCollectOnceRunsTrafficHandlerOnZeroDeltas(t *testing.T) {
+	t.Parallel()
+
+	now := time.Date(2026, 11, 26, 0, 1, 0, 0, time.UTC)
+
+	t.Run("reachable_nodes_with_zero_traffic", func(t *testing.T) {
+		t.Parallel()
+		fetcher := &fakeFetcher{
+			nodes: []NodeTarget{
+				{ID: 1, Name: "exit-1", Role: "exit", Enabled: true},
+				{ID: 2, Name: "relay-1", Role: "relay", Enabled: true},
+			},
+			fetchFn: func(_ context.Context, node NodeTarget) (NodeSnapshot, error) {
+				return NodeSnapshot{
+					NodeID:    node.ID,
+					NodeName:  node.Name,
+					Timestamp: now.Unix(),
+					Reachable: true,
+					XrayUp:    true,
+					TransitOK: true,
+					IPHealthy: true,
+				}, nil
+			},
+		}
+		samples := &memSampleStore{}
+		traffic := &recordingTraffic{}
+		col, err := NewCollector(CollectorConfig{Clock: func() time.Time { return now }}, fetcher, samples, traffic, nil)
+		if err != nil {
+			t.Fatalf("NewCollector: %v", err)
+		}
+		if _, err := col.CollectOnce(context.Background()); err != nil {
+			t.Fatalf("CollectOnce: %v", err)
+		}
+		if traffic.calls != 1 {
+			t.Fatalf("expected ApplyTrafficDeltas invoked once even with 0 traffic deltas, got %d", traffic.calls)
+		}
+		if len(traffic.history[0].deltas) != 0 || traffic.history[0].ts != now.Unix() {
+			t.Fatalf("unexpected empty-delta call: %+v", traffic.history[0])
+		}
+	})
+
+	t.Run("no_enabled_nodes_still_runs_quota_reconciliation", func(t *testing.T) {
+		t.Parallel()
+		fetcher := &fakeFetcher{nodes: nil}
+		samples := &memSampleStore{}
+		traffic := &recordingTraffic{}
+		col, err := NewCollector(CollectorConfig{Clock: func() time.Time { return now }}, fetcher, samples, traffic, nil)
+		if err != nil {
+			t.Fatalf("NewCollector: %v", err)
+		}
+		if _, err := col.CollectOnce(context.Background()); err != nil {
+			t.Fatalf("CollectOnce: %v", err)
+		}
+		if traffic.calls != 1 || len(traffic.history[0].deltas) != 0 {
+			t.Fatalf("expected 1 empty-delta call even with 0 enabled nodes, got calls=%d history=%+v", traffic.calls, traffic.history)
+		}
+	})
 }
 
 func TestCollectorPruneRetentionAndRunShutdown(t *testing.T) {

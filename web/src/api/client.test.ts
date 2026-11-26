@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { ApiError, readCookie, WaygateApiClient } from "./client";
+import type { NodeRestartResponse, NodeSyncResponse } from "./types";
 
 interface CapturedCall {
   url: string;
@@ -219,5 +220,143 @@ describe("WaygateApiClient", () => {
       fetchImpl: async () => new Response("gateway unavailable", { status: 503 })
     });
     await expect(errClient.health()).rejects.toBeInstanceOf(ApiError);
+  });
+
+  it("sends Content-Type: application/json on all JSON POST/PATCH requests and forwards target_id, label, rotation flags, and strict node sync/restart DTOs", async () => {
+    const { fetchImpl, calls } = createMockFetch((call) => {
+      if (call.url === "/api/v1/auth/totp/enable") {
+        return {
+          status: 200,
+          body: {
+            totp_enabled: true,
+            recovery_codes: ["ABCD-EFGH"],
+            csrf_token: "csrf-rotated-after-enable"
+          }
+        };
+      }
+      if (call.url === "/api/v1/auth/totp/disable") {
+        return {
+          status: 200,
+          body: {
+            totp_enabled: false,
+            csrf_token: "csrf-rotated-after-disable"
+          }
+        };
+      }
+      if (call.url === "/api/v1/nodes/3/sync") {
+        return {
+          status: 200,
+          body: { ok: true, node_id: 3, config_hash: "sha256-deadbeef" }
+        };
+      }
+      if (call.url === "/api/v1/nodes/3/restart") {
+        return {
+          status: 200,
+          body: { ok: true, node_id: 3, xray_version: "25.3.6" }
+        };
+      }
+      return { status: 200, body: { ok: true, items: [] } };
+    });
+
+    const client = new WaygateApiClient({ fetchImpl });
+    client.setCsrfToken("csrf-audit");
+
+    await client.login("admin", "example-passphrase");
+    await client.verifyTotp("chal-1", "123456");
+    await client.totpSetup();
+    await client.totpEnable("654321");
+    expect(client.getCsrfToken()).toBe("csrf-rotated-after-enable");
+    await client.totpDisable("example-passphrase", "654321");
+    expect(client.getCsrfToken()).toBe("csrf-rotated-after-disable");
+    await client.applySlot(1, {
+      mode: "upstream",
+      upstream_id: 5,
+      run_probe: true,
+      label: "EU-Primary"
+    });
+    await client.updateNode(3, {
+      public_ipv4: "",
+      public_ipv6: "",
+      reality_dest: "",
+      reality_short_id: "",
+      host_label_base: ""
+    });
+    const syncRes: NodeSyncResponse = await client.syncNode(3);
+    const restartRes: NodeRestartResponse = await client.restartNode(3);
+    await client.listAudit({
+      actor: "admin",
+      action: "node.update",
+      target_kind: "node",
+      target_id: "3",
+      limit: 20,
+      offset: 10
+    });
+    await client.planIpRotation({
+      node_id: 3,
+      provider_id: 2,
+      dns_provider_id: 9,
+      allocate_ipv4: true,
+      allocate_ipv6: false,
+      domain: "relay.example.com"
+    });
+    await client.deleteNode(3);
+    await client.logout();
+
+    // Every POST and PATCH request must explicitly set Content-Type: application/json
+    const jsonMutationCalls = calls.filter(
+      (c) => c.method === "POST" || c.method === "PUT" || c.method === "PATCH"
+    );
+    expect(jsonMutationCalls.length).toBeGreaterThanOrEqual(11);
+    for (const c of jsonMutationCalls) {
+      expect(c.headers["Content-Type"], `${c.method} ${c.url}`).toBe("application/json");
+    }
+
+    // GET and DELETE without body must not attach Content-Type
+    const auditCall = calls.find((c) => c.url.startsWith("/api/v1/audit"));
+    expect(auditCall).toBeDefined();
+    expect(auditCall?.url).toBe(
+      "/api/v1/audit?actor=admin&action=node.update&target_kind=node&target_id=3&limit=20&offset=10"
+    );
+    expect(auditCall?.headers["Content-Type"]).toBeUndefined();
+
+    const deleteCall = calls.find((c) => c.method === "DELETE");
+    expect(deleteCall).toBeDefined();
+    expect(deleteCall?.headers["Content-Type"]).toBeUndefined();
+
+    // SlotApplyInput.label forwarding
+    const applyCall = calls.find((c) => c.url === "/api/v1/slots/1/apply");
+    expect(applyCall?.body).toEqual({
+      mode: "upstream",
+      upstream_id: 5,
+      run_probe: true,
+      label: "EU-Primary"
+    });
+
+    // PATCH node empty strings preserved verbatim (not omitted)
+    const patchNodeCall = calls.find(
+      (c) => c.method === "PATCH" && c.url === "/api/v1/nodes/3"
+    );
+    expect(patchNodeCall?.body).toEqual({
+      public_ipv4: "",
+      public_ipv6: "",
+      reality_dest: "",
+      reality_short_id: "",
+      host_label_base: ""
+    });
+
+    // Strict NodeSyncResponse and NodeRestartResponse matching internal/server/dto.go
+    expect(syncRes).toEqual({ ok: true, node_id: 3, config_hash: "sha256-deadbeef" });
+    expect(restartRes).toEqual({ ok: true, node_id: 3, xray_version: "25.3.6" });
+
+    // IPRotationPlanInput extended fields
+    const planCall = calls.find((c) => c.url === "/api/v1/ip/rotations/plan");
+    expect(planCall?.body).toEqual({
+      node_id: 3,
+      provider_id: 2,
+      dns_provider_id: 9,
+      allocate_ipv4: true,
+      allocate_ipv6: false,
+      domain: "relay.example.com"
+    });
   });
 });

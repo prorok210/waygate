@@ -24,12 +24,13 @@ The Admin/UI listener binds **exclusively** to loopback (`127.0.0.0/8`, `::1`) o
 - Timestamps use UTC RFC 3339 strings.
 
 ### Authentication, Cookies, CSRF, and Rate Limiting
-- **Session cookie:** `waygate_session` (`HttpOnly; SameSite=Strict; Path=/`; `Secure` when `r.TLS != nil` or `X-Forwarded-Proto: https`). SQLite stores only `SHA-256(token)` hex.
-- **CSRF cookie:** `waygate_csrf` (`SameSite=Strict; Path=/`, non-HttpOnly) set on login and `GET /api/v1/auth/me`. The same `csrf_token` is also returned in JSON.
+- **Session cookie:** `waygate_session` (`HttpOnly; SameSite=Strict; Path=/`). The `Secure` attribute follows `secure_cookies` (`auto` | `always` | `never`, default `auto`, where `auto` sets `Secure` on direct TLS or when `trust_proxy_client` is enabled from a loopback peer with rightmost `X-Forwarded-Proto: https`). SQLite stores only `SHA-256(token)` hex.
+- **CSRF cookie:** `waygate_csrf` (`SameSite=Strict; Path=/`, non-HttpOnly) set on login, `GET /api/v1/auth/me`, and TOTP enable/disable session rotation. The same `csrf_token` is also returned in JSON.
 - **CSRF enforcement on ALL unsafe methods (`POST`, `PUT`, `PATCH`, `DELETE`):**
   - Fails closed (`403 csrf_failed`) on cross-site `Origin`, `Origin: null`, non-`same-origin` `Sec-Fetch-Site`, or cross-site `Referer`.
   - All authenticated unsafe routes additionally require header `X-Waygate-CSRF` constant-time matching the session's `csrf_token`.
-- **Rate limiting:** `POST /api/v1/auth/login` and `POST /api/v1/auth/totp` enforce a bounded in-memory sliding-window rate limit keyed by client IP (`429 rate_limited` + `Retry-After` header).
+  - JSON auth POST endpoints (`login`, `totp`, `totp/enable`, `totp/disable`) strictly require `Content-Type: application/json` (`415 unsupported_media_type` on missing or non-JSON media types).
+- **Rate limiting:** `POST /api/v1/auth/login`, `POST /api/v1/auth/totp`, `POST /api/v1/auth/totp/enable`, and `POST /api/v1/auth/totp/disable` enforce a bounded in-memory sliding-window rate limit keyed by client IP (`429 rate_limited` + `Retry-After` header).
 - **Security headers:** all responses include `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`; all `/api/*` responses include `Cache-Control: no-store`.
 - **Secret isolation:** `password_hash`, `*_enc` (`totp_secret_enc`, `reality_private_key_enc`, `config_enc`), and plaintext provider secrets are **never** returned in API responses or recorded in `audit_log`.
 
@@ -111,30 +112,34 @@ Response `200`:
 ```
 Errors: `409 conflict` if TOTP is already enabled.
 
-### `POST /api/v1/auth/totp/enable` *(auth + CSRF)*
-Request:
+### `POST /api/v1/auth/totp/enable` *(auth + CSRF + Rate Limited)*
+Request (`Content-Type: application/json`):
 ```json
 {"code": "123456"}
 ```
-Response `200` (returns 8 one-time recovery codes **once**):
+Response `200` (returns 8 one-time recovery codes **once**, revokes all prior sessions for the admin, and rotates `waygate_session` + `waygate_csrf` cookies):
 ```json
 {
   "totp_enabled": true,
-  "recovery_codes": ["ABCD-EFGH", "..."]
+  "recovery_codes": ["ABCD-EFGH", "..."],
+  "csrf_token": "..."
 }
 ```
-Errors: `400 invalid_totp`, `400 totp_not_setup`, `409 conflict` (returns `400`, not `401`, on a wrong code so the UI stays signed in).
+Errors: `400 invalid_totp`, `400 totp_not_setup`, `409 conflict`, `415 unsupported_media_type`, `429 rate_limited` (returns `400`, not `401`, on a wrong code so the UI stays signed in).
 
-### `POST /api/v1/auth/totp/disable` *(auth + CSRF)*
-Request (requires current password **and** a valid TOTP or recovery code):
+### `POST /api/v1/auth/totp/disable` *(auth + CSRF + Rate Limited)*
+Request (`Content-Type: application/json`; requires current password **and** a valid TOTP or recovery code):
 ```json
 {"password": "...", "code": "123456"}
 ```
-Response `200`:
+Response `200` (revokes all prior sessions for the admin and rotates `waygate_session` + `waygate_csrf` cookies):
 ```json
-{"totp_enabled": false}
+{
+  "totp_enabled": false,
+  "csrf_token": "..."
+}
 ```
-Errors: `400 invalid_credentials`, `400 invalid_totp`, `400 totp_replayed`, `409 conflict`.
+Errors: `400 invalid_credentials`, `400 invalid_totp`, `400 totp_replayed`, `409 conflict`, `415 unsupported_media_type`, `429 rate_limited`.
 
 ---
 
@@ -173,7 +178,7 @@ Errors: `400 invalid_credentials`, `400 invalid_totp`, `400 totp_replayed`, `409
 
 - `GET /api/v1/nodes?role=exit|relay&enabled=true|false` -> `200 {"items": [NodeDTO]}`
 - `POST /api/v1/nodes` -> `201 NodeDTO`
-  - Request fields: `name`, `role` (`exit`|`relay`), `agent_addr`, optional `public_ipv4`, `public_ipv6`, `reality_mode` (`self_steal`|`external`), `reality_sni`, `reality_dest` (validated fail-closed via `xray.ValidateExternalDest` when `external`), `cover_tls_port`, `exit_sni_mux`, `direct_port`, `transit_port`, `relay_slot_ports` (`Record<string, number>`), `reality_private_key` (encrypted at rest, never returned), `reality_public_key`, `reality_short_id`, `host_label_base`, `enabled`.
+  - Request fields: `name`, `role` (`exit`|`relay`), `agent_addr` (canonical literal loopback `127.0.0.0/8`/`::1` or RFC 1918/ULA `fc00::/7` `ip:port` without scheme), optional `public_ipv4`, `public_ipv6`, `reality_mode` (`self_steal`|`external`), `reality_sni`, `reality_dest` (validated fail-closed via `xray.ValidateExternalDest` when `external`), `cover_tls_port`, `exit_sni_mux`, `direct_port`, `transit_port`, `relay_slot_ports` (`Record<string, number>`), `reality_private_key` (encrypted at rest, never returned), `reality_public_key`, `reality_short_id`, `host_label_base`, `enabled`.
 - `PATCH /api/v1/nodes/{id}` -> `200 NodeDTO` (partial update of any fields above)
 - `DELETE /api/v1/nodes/{id}` -> `200 {"ok": true}`
 - `POST /api/v1/nodes/{id}/sync` -> `200 {"ok": true, "node_id": 1, "config_hash": "..."}` (`503` if runtime `NodeController` is nil)
@@ -321,7 +326,8 @@ Errors: `400 invalid_credentials`, `400 invalid_totp`, `400 totp_replayed`, `409
 - `GET /api/v1/ip/rotations?node_id=&limit=` -> `200 {"items": [IPRotationDTO]}`
   - `IPRotationDTO`: `{id, node_id, node_name, provider_id, state, old_ipv4, new_ipv4, old_ipv6, new_ipv6, plan, rollback, error, created_at, updated_at}`
 - `POST /api/v1/ip/rotations/plan` -> `201 IPRotationDTO`
-  - Request: `{node_id, provider_id?, new_ipv4?, new_ipv6?, domain?}` (`503` if runtime `IPService` is nil).
+  - Request: `{node_id, provider_id?, dns_provider_id?, new_ipv4?, new_ipv6?, allocate_ipv4?, allocate_ipv6?, domain?}` (`503` if runtime `IPService` is nil).
+  - Validation (fail-closed): requires at least one of `new_ipv4`, `new_ipv6`, `allocate_ipv4`, `allocate_ipv6`; `new_ipv4` is mutually exclusive with `allocate_ipv4` (and likewise for IPv6); `allocate_ipv4`/`allocate_ipv6` require a cloud IP allocation `provider_id` (`hetzner`|`sprintbox`); `dns_provider_id`, when provided, must be `> 0` and reference an existing `cloudflare` provider.
 - `POST /api/v1/ip/rotations/{id}/gate` -> `200 IPRotationDTO`
 - `POST /api/v1/ip/rotations/{id}/cutover` -> `200 IPRotationDTO`
 - `POST /api/v1/ip/rotations/{id}/verify` -> `200 IPRotationDTO`
@@ -338,7 +344,7 @@ Errors: `400 invalid_credentials`, `400 invalid_totp`, `400 totp_replayed`, `409
 
 ## 9. Embedded SPA Serving
 
-- All non-`/api/*` `GET`/`HEAD` requests serve static assets from `web.DistFS()` (`go:embed`).
-- Client-side navigation routes (paths without a static file extension and outside `/assets/`) fall back to `index.html` with strict CSP headers (`default-src 'self'`, `img-src 'self' data:`, `frame-ancestors 'none'`).
+- All non-`/api/*` `GET`/`HEAD` requests serve static assets from `web.DistFS()` (`go:embed`) with strict CSP headers (`default-src 'self'`, `img-src 'self' data:`, `frame-ancestors 'none'`) applied to **all** SPA handler responses (HTML, static assets, and error responses).
+- Client-side navigation routes (paths without a static file extension and outside `/assets/`) fall back to `index.html`.
 - Missing static asset paths (`/assets/*` or files with extensions) return `404 Not Found`.
 - Any `/api` or `/api/*` request **never** falls back to `index.html`.

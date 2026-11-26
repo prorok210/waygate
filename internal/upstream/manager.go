@@ -2,6 +2,7 @@ package upstream
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -10,11 +11,13 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 )
 
 const (
 	maxHistoryLookup = 64
 	maxErrorRunes    = 256
+	maxSlotLabelLen  = 64
 )
 
 // ManagerConfig configures the upstream lifecycle orchestrator.
@@ -170,6 +173,10 @@ func (m *Manager) Create(ctx context.Context, actor string, slot int, name strin
 		return Upstream{}, fmt.Errorf("upstream: persist upstream: %w", err)
 	}
 
+	if err := m.ensureSlotExists(ctx, slot); err != nil {
+		return Upstream{}, err
+	}
+
 	auditMeta := map[string]any{
 		"slot":      slot,
 		"name":      created.Name,
@@ -310,6 +317,17 @@ func (m *Manager) Apply(ctx context.Context, actor string, slot int, upstreamID 
 	if err != nil {
 		return Slot{}, err
 	}
+	var (
+		hasLabel   bool
+		cleanLabel string
+	)
+	if opts.Label != nil {
+		cleanLabel, err = validateSlotLabel(*opts.Label)
+		if err != nil {
+			return Slot{}, err
+		}
+		hasLabel = true
+	}
 
 	valOpts, err := m.validateOptions(ctx)
 	if err != nil {
@@ -366,13 +384,22 @@ func (m *Manager) Apply(ctx context.Context, actor string, slot int, upstreamID 
 		return Slot{}, err
 	}
 
+	transitUUID, err := resolveOrGenerateTransitUUID(prevSlot.TransitUUID)
+	if err != nil {
+		return Slot{}, err
+	}
+	nextLabel := prevSlot.Label
+	if hasLabel {
+		nextLabel = cleanLabel
+	}
+
 	uid := upstreamID
 	nextSlot := Slot{
 		Slot:             slot,
 		Mode:             SlotModeUpstream,
 		ActiveUpstreamID: &uid,
-		TransitUUID:      prevSlot.TransitUUID,
-		Label:            prevSlot.Label,
+		TransitUUID:      transitUUID,
+		Label:            nextLabel,
 		UpdatedAt:        m.now(),
 	}
 
@@ -446,11 +473,16 @@ func (m *Manager) Rollback(ctx context.Context, actor string, slot int) (Slot, e
 		return Slot{}, fmt.Errorf("%w: invalid mode in rollback history", ErrInvalidSlotMode)
 	}
 
+	transitUUID, err := resolveOrGenerateTransitUUID(prevSlot.TransitUUID)
+	if err != nil {
+		return Slot{}, err
+	}
+
 	nextSlot := Slot{
 		Slot:             slot,
 		Mode:             target.Mode,
 		ActiveUpstreamID: cloneInt64Ptr(target.UpstreamID),
-		TransitUUID:      prevSlot.TransitUUID,
+		TransitUUID:      transitUUID,
 		Label:            prevSlot.Label,
 		UpdatedAt:        m.now(),
 	}
@@ -462,6 +494,13 @@ func (m *Manager) Rollback(ctx context.Context, actor string, slot int) (Slot, e
 // and audit, and automatically restores the previous slot state if cluster
 // reconciliation fails.
 func (m *Manager) SetSlotMode(ctx context.Context, actor string, slot int, mode string) (Slot, error) {
+	return m.SetSlotModeWithOptions(ctx, actor, slot, mode, SetModeOptions{})
+}
+
+// SetSlotModeWithOptions switches slot (>= 1) to "direct" or "blackhole" and
+// optionally updates slot metadata (such as Label) atomically under reconcileMu,
+// recording history and audit and reverting both mode and metadata on reconcile failure.
+func (m *Manager) SetSlotModeWithOptions(ctx context.Context, actor string, slot int, mode string, opts SetModeOptions) (Slot, error) {
 	if err := validateMutableSlot(slot); err != nil {
 		return Slot{}, err
 	}
@@ -473,6 +512,17 @@ func (m *Manager) SetSlotMode(ctx context.Context, actor string, slot int, mode 
 	if mode != SlotModeDirect && mode != SlotModeBlackhole {
 		return Slot{}, fmt.Errorf("%w: SetSlotMode only accepts %q or %q", ErrInvalidSlotMode, SlotModeDirect, SlotModeBlackhole)
 	}
+	var (
+		hasLabel   bool
+		cleanLabel string
+	)
+	if opts.Label != nil {
+		cleanLabel, err = validateSlotLabel(*opts.Label)
+		if err != nil {
+			return Slot{}, err
+		}
+		hasLabel = true
+	}
 
 	m.reconcileMu.Lock()
 	defer m.reconcileMu.Unlock()
@@ -482,12 +532,21 @@ func (m *Manager) SetSlotMode(ctx context.Context, actor string, slot int, mode 
 		return Slot{}, err
 	}
 
+	transitUUID, err := resolveOrGenerateTransitUUID(prevSlot.TransitUUID)
+	if err != nil {
+		return Slot{}, err
+	}
+	nextLabel := prevSlot.Label
+	if hasLabel {
+		nextLabel = cleanLabel
+	}
+
 	nextSlot := Slot{
 		Slot:             slot,
 		Mode:             mode,
 		ActiveUpstreamID: nil,
-		TransitUUID:      prevSlot.TransitUUID,
-		Label:            prevSlot.Label,
+		TransitUUID:      transitUUID,
+		Label:            nextLabel,
 		UpdatedAt:        m.now(),
 	}
 
@@ -539,8 +598,12 @@ func (m *Manager) applySlotTransition(
 				Slot:             nextSlot.Slot,
 				Mode:             SlotModeBlackhole,
 				ActiveUpstreamID: nil,
+				TransitUUID:      nextSlot.TransitUUID,
+				Label:            prevSlot.Label,
 				UpdatedAt:        m.now(),
 			}
+		} else if strings.TrimSpace(restoreSlot.TransitUUID) == "" {
+			restoreSlot.TransitUUID = nextSlot.TransitUUID
 		}
 
 		revertCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), m.revertTimeout)
@@ -607,6 +670,67 @@ func (m *Manager) applySlotTransition(
 	}
 
 	return nextSlot, nil
+}
+
+func (m *Manager) ensureSlotExists(ctx context.Context, slot int) error {
+	m.reconcileMu.Lock()
+	defer m.reconcileMu.Unlock()
+
+	existing, existed, err := m.getSlotOrMissing(ctx, slot)
+	if err != nil {
+		return err
+	}
+	if existed && strings.TrimSpace(existing.TransitUUID) != "" {
+		return nil
+	}
+	transitUUID, err := resolveOrGenerateTransitUUID(existing.TransitUUID)
+	if err != nil {
+		return err
+	}
+	if !existed {
+		existing = Slot{
+			Slot:        slot,
+			Mode:        SlotModeBlackhole,
+			TransitUUID: transitUUID,
+			UpdatedAt:   m.now(),
+		}
+	} else {
+		existing.TransitUUID = transitUUID
+		existing.UpdatedAt = m.now()
+	}
+	if err := m.repo.UpsertSlot(ctx, existing); err != nil {
+		return fmt.Errorf("upstream: initialize slot %d: %w", slot, err)
+	}
+	return nil
+}
+
+func resolveOrGenerateTransitUUID(existing string) (string, error) {
+	trimmed := strings.TrimSpace(existing)
+	if trimmed != "" {
+		return trimmed, nil
+	}
+	return generateUUIDv4()
+}
+
+func generateUUIDv4() (string, error) {
+	var b [16]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		return "", fmt.Errorf("upstream: generate transit UUID: %w", err)
+	}
+	b[6] = (b[6] & 0x0f) | 0x40
+	b[8] = (b[8] & 0x3f) | 0x80
+	return fmt.Sprintf("%08x-%04x-%04x-%04x-%012x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:16]), nil
+}
+
+func validateSlotLabel(raw string) (string, error) {
+	if hasControlChars(raw) {
+		return "", fmt.Errorf("%w: slot label contains control characters", ErrInvalidConfig)
+	}
+	trimmed := strings.TrimSpace(raw)
+	if utf8.RuneCountInString(trimmed) > maxSlotLabelLen {
+		return "", fmt.Errorf("%w: slot label exceeds %d characters", ErrInvalidConfig, maxSlotLabelLen)
+	}
+	return trimmed, nil
 }
 
 func (m *Manager) validateOptions(ctx context.Context) (ValidateOptions, error) {

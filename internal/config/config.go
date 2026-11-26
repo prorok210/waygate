@@ -268,6 +268,9 @@ func (c *Config) Validate() error {
 	if c.AgentTimeoutSec < MinAgentTimeoutSec || c.AgentTimeoutSec > MaxAgentTimeoutSec {
 		return fmt.Errorf("%w: agent_timeout_sec must be between %d and %d", ErrInvalidConfig, MinAgentTimeoutSec, MaxAgentTimeoutSec)
 	}
+	if err := validateAgentTimeoutVsMetricsInterval(c.AgentTimeoutSec, c.MetricsIntervalSec); err != nil {
+		return err
+	}
 	if err := ValidatePublicURL(c.ProbeURL); err != nil {
 		return fmt.Errorf("probe_url: %w", err)
 	}

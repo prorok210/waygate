@@ -38,10 +38,19 @@ var forbiddenPublicPrefixes = []netip.Prefix{
 	netip.MustParsePrefix("64:ff9b::/96"),    // NAT64 well-known
 	netip.MustParsePrefix("64:ff9b:1::/48"),  // NAT64 local-use
 	netip.MustParsePrefix("100::/64"),        // IPv6 discard-only
+	netip.MustParsePrefix("2001::/32"),       // IPv6 Teredo (RFC 4380)
+	netip.MustParsePrefix("2002::/16"),       // IPv6 6to4 (RFC 3056)
 	netip.MustParsePrefix("fc00::/7"),        // IPv6 ULA
 	netip.MustParsePrefix("fe80::/10"),       // IPv6 link-local
 	netip.MustParsePrefix("fec0::/10"),       // Deprecated IPv6 site-local
 	netip.MustParsePrefix("ff00::/8"),        // IPv6 multicast
+}
+
+func validateAgentTimeoutVsMetricsInterval(agentTimeoutSec, metricsIntervalSec int) error {
+	if agentTimeoutSec > metricsIntervalSec {
+		return fmt.Errorf("%w: agent_timeout_sec (%d) must not exceed metrics_interval_sec (%d)", ErrInvalidConfig, agentTimeoutSec, metricsIntervalSec)
+	}
+	return nil
 }
 
 type canonicalAddr struct {

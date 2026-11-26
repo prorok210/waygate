@@ -43,11 +43,13 @@ type TOTPSetupResponse struct {
 type TOTPEnableResponse struct {
 	TOTPEnabled   bool     `json:"totp_enabled"`
 	RecoveryCodes []string `json:"recovery_codes"`
+	CSRFToken     string   `json:"csrf_token,omitempty"`
 }
 
 // TOTPDisableResponse is returned by POST /api/v1/auth/totp/disable.
 type TOTPDisableResponse struct {
-	TOTPEnabled bool `json:"totp_enabled"`
+	TOTPEnabled bool   `json:"totp_enabled"`
+	CSRFToken   string `json:"csrf_token,omitempty"`
 }
 
 // NodeDTO represents a cluster node without any encrypted private keys.

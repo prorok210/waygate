@@ -14,25 +14,29 @@ var (
 	ErrInvalidExternalDest = errors.New("xray: invalid external reality dest")
 
 	forbiddenPrefixes = []netip.Prefix{
-		netip.MustParsePrefix("0.0.0.0/8"),      // "This" network (RFC 1122)
-		netip.MustParsePrefix("10.0.0.0/8"),     // RFC 1918
-		netip.MustParsePrefix("100.64.0.0/10"),  // CGNAT (RFC 6598)
-		netip.MustParsePrefix("127.0.0.0/8"),    // IPv4 loopback
-		netip.MustParsePrefix("169.254.0.0/16"), // IPv4 link-local
-		netip.MustParsePrefix("172.16.0.0/12"),  // RFC 1918
-		netip.MustParsePrefix("192.0.0.0/24"),   // IETF protocol assignments
-		netip.MustParsePrefix("192.168.0.0/16"), // RFC 1918
-		netip.MustParsePrefix("198.18.0.0/15"),  // Benchmarking (RFC 2544)
-		netip.MustParsePrefix("224.0.0.0/4"),    // IPv4 multicast
-		netip.MustParsePrefix("240.0.0.0/4"),    // Reserved / broadcast
-		netip.MustParsePrefix("::/128"),         // IPv6 unspecified
-		netip.MustParsePrefix("::1/128"),        // IPv6 loopback
-		netip.MustParsePrefix("64:ff9b::/96"),   // NAT64 well-known (RFC 6052)
-		netip.MustParsePrefix("64:ff9b:1::/48"), // NAT64 local-use (RFC 8215)
-		netip.MustParsePrefix("100::/64"),       // IPv6 discard-only (RFC 6666)
-		netip.MustParsePrefix("fc00::/7"),       // IPv6 ULA (RFC 4193)
-		netip.MustParsePrefix("fe80::/10"),      // IPv6 link-local
-		netip.MustParsePrefix("ff00::/8"),       // IPv6 multicast
+		netip.MustParsePrefix("0.0.0.0/8"),       // "This" network (RFC 1122)
+		netip.MustParsePrefix("10.0.0.0/8"),      // RFC 1918
+		netip.MustParsePrefix("100.64.0.0/10"),   // CGNAT (RFC 6598)
+		netip.MustParsePrefix("127.0.0.0/8"),     // IPv4 loopback
+		netip.MustParsePrefix("169.254.0.0/16"),  // IPv4 link-local
+		netip.MustParsePrefix("172.16.0.0/12"),   // RFC 1918
+		netip.MustParsePrefix("192.0.0.0/24"),    // IETF protocol assignments
+		netip.MustParsePrefix("192.88.99.0/24"),  // Deprecated 6to4 relay anycast (RFC 7526)
+		netip.MustParsePrefix("192.168.0.0/16"),  // RFC 1918
+		netip.MustParsePrefix("198.18.0.0/15"),   // Benchmarking (RFC 2544)
+		netip.MustParsePrefix("224.0.0.0/4"),     // IPv4 multicast
+		netip.MustParsePrefix("240.0.0.0/4"),     // Reserved / broadcast
+		netip.MustParsePrefix("::/96"),           // IPv6 unspecified, loopback, and obsolete IPv4-compatible
+		netip.MustParsePrefix("::ffff:0:0:0/96"), // IPv4-translated SIIT (RFC 2765)
+		netip.MustParsePrefix("64:ff9b::/96"),    // NAT64 well-known (RFC 6052)
+		netip.MustParsePrefix("64:ff9b:1::/48"),  // NAT64 local-use (RFC 8215)
+		netip.MustParsePrefix("100::/64"),        // IPv6 discard-only (RFC 6666)
+		netip.MustParsePrefix("2001::/32"),       // IPv6 Teredo (RFC 4380)
+		netip.MustParsePrefix("2002::/16"),       // IPv6 6to4 (RFC 3056)
+		netip.MustParsePrefix("fc00::/7"),        // IPv6 ULA (RFC 4193)
+		netip.MustParsePrefix("fe80::/10"),       // IPv6 link-local
+		netip.MustParsePrefix("fec0::/10"),       // Deprecated IPv6 site-local (RFC 3879)
+		netip.MustParsePrefix("ff00::/8"),        // IPv6 multicast
 	}
 
 	forbiddenHostSuffixes = []string{

@@ -223,7 +223,8 @@ type HistoryEntry struct {
 	AppliedAt  time.Time
 }
 
-// ApplyOptions controls pre-apply probing behavior for Manager.Apply.
+// ApplyOptions controls pre-apply probing behavior and optional slot metadata
+// updates for Manager.Apply.
 // The zero value is fail-closed: it requires a prior passing probe on the upstream.
 type ApplyOptions struct {
 	// ProbeURL overrides ManagerConfig.DefaultProbeURL when RunProbe is true.
@@ -236,6 +237,14 @@ type ApplyOptions struct {
 	MaxProbeAge time.Duration
 	// SkipProbeCheck bypasses the probe gate ONLY when explicitly set to true (and RunProbe is false).
 	SkipProbeCheck bool
+	// Label, when non-nil, updates the slot's display label atomically with the transition.
+	Label *string
+}
+
+// SetModeOptions controls optional slot metadata updates for Manager.SetSlotModeWithOptions.
+type SetModeOptions struct {
+	// Label, when non-nil, updates the slot's display label atomically with the mode transition.
+	Label *string
 }
 
 // Repository abstracts persistence for egress slots, upstreams, and rollback history.

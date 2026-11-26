@@ -7,6 +7,7 @@ import type {
   AuditLogDTO,
   IPCheckDTO,
   IPRotationDTO,
+  IPRotationState,
   MetricsSummaryDTO,
   MetricsTimeseriesDTO,
   NodeDTO,
@@ -18,8 +19,21 @@ import type {
 import { LoginScreen, SecuritySettingsModal } from "../components/AuthViews";
 import { SafeQrImage } from "../components/SafeQrImage";
 import { DashboardPage } from "./DashboardPage";
-import { IpProvidersPage } from "./IpProvidersPage";
-import { NodesAuditPage } from "./NodesAuditPage";
+import {
+  buildRotationPlanPayload,
+  canCutoverRotation,
+  canGateRotation,
+  canRollbackRotation,
+  canVerifyRotation,
+  IpProvidersPage,
+  PROVIDER_FIELDS
+} from "./IpProvidersPage";
+import {
+  buildNodePayload,
+  emptyNodeForm,
+  NodesAuditPage,
+  nodeToFormState
+} from "./NodesAuditPage";
 import { UpstreamsPage } from "./UpstreamsPage";
 import { UsersPage } from "./UsersPage";
 
@@ -318,6 +332,39 @@ describe("UsersPage and SafeQrImage", () => {
     expect(blocked).not.toContain("data:image/svg+xml");
     expect(blocked).toContain("отклонён проверкой безопасности");
   });
+
+  it("allows arbitrary fractional GiB traffic limits via step=\"any\" in user modal", () => {
+    const fractionalUser: UserDTO = {
+      id: 7,
+      username: "bob",
+      vless_uuid: "22222222-3333-4444-8555-666666666666",
+      sub_token: "sub-tok-example-7",
+      sub_url: "https://sub.example.com/s/sub-tok-example-7",
+      status: "active",
+      traffic_limit_bytes: Math.round(10.25 * 1024 * 1024 * 1024),
+      traffic_used_bytes: 0,
+      traffic_reset_strategy: "month",
+      last_reset_at: null,
+      expire_at: null,
+      assigned_slot: 0,
+      allow_direct: true,
+      note: "",
+      created_at: "2026-04-01T00:00:00Z",
+      updated_at: "2026-05-01T00:00:00Z"
+    };
+
+    const editHtml = renderToStaticMarkup(
+      <UsersPage
+        api={stubApi}
+        initialUsers={[fractionalUser]}
+        initialEditingUser={fractionalUser}
+      />
+    );
+    expect(editHtml).toContain('id="wg-user-limit"');
+    expect(editHtml).toContain('step="any"');
+    expect(editHtml).not.toContain('step="0.5"');
+    expect(editHtml).toContain('value="10.25"');
+  });
 });
 
 describe("UpstreamsPage", () => {
@@ -433,6 +480,79 @@ describe("NodesAuditPage", () => {
     expect(externalEditHtml).toContain("wg-node-dest");
     expect(externalEditHtml).toContain("wg-node-label");
     expect(externalEditHtml).toContain('value="Exit"');
+    expect(html).toContain('placeholder="target_id"');
+  });
+
+  it("defaults cover_tls_port to 9443 on new nodes and sends empty strings on PATCH when clearing optional fields", () => {
+    const fresh = emptyNodeForm();
+    expect(fresh.cover_tls_port).toBe("9443");
+
+    const createModalHtml = renderToStaticMarkup(
+      <NodesAuditPage
+        api={stubApi}
+        initialNodes={SAMPLE_NODES}
+        initialAudit={[]}
+        initialModalOpen={true}
+      />
+    );
+    expect(createModalHtml).toContain('id="wg-node-cover"');
+    expect(createModalHtml).toContain('value="9443"');
+
+    // On POST (id === null), empty optional strings remain omitted (undefined)
+    const createPayload = buildNodePayload(
+      {
+        ...fresh,
+        name: "relay-new",
+        reality_sni: "new.example.com"
+      },
+      {}
+    );
+    expect(createPayload.cover_tls_port).toBe(9443);
+    expect(createPayload.public_ipv4).toBeUndefined();
+    expect(createPayload.public_ipv6).toBeUndefined();
+    expect(createPayload.reality_dest).toBeUndefined();
+    expect(createPayload.reality_short_id).toBeUndefined();
+    expect(createPayload.host_label_base).toBeUndefined();
+
+    // On PATCH (id !== null), clearing optional fields MUST send "" (not undefined)
+    const clearedEditForm = {
+      ...nodeToFormState(SAMPLE_NODES[1]),
+      public_ipv4: "   ",
+      public_ipv6: "",
+      reality_dest: "",
+      reality_short_id: " ",
+      host_label_base: "",
+      reality_private_key: ""
+    };
+    const patchPayload = buildNodePayload(clearedEditForm, {});
+    expect(patchPayload.public_ipv4).toBe("");
+    expect(patchPayload.public_ipv6).toBe("");
+    expect(patchPayload.reality_dest).toBe("");
+    expect(patchPayload.reality_short_id).toBe("");
+    expect(patchPayload.host_label_base).toBe("");
+    // Write-only private key stays omitted when blank so existing key is preserved
+    expect(patchPayload.reality_private_key).toBeUndefined();
+
+    // Verify JSON serialization retains cleared fields for PATCH
+    const serialized = JSON.parse(JSON.stringify(patchPayload)) as Record<string, unknown>;
+    expect(serialized).toMatchObject({
+      public_ipv4: "",
+      public_ipv6: "",
+      reality_dest: "",
+      reality_short_id: "",
+      host_label_base: ""
+    });
+    expect("reality_private_key" in serialized).toBe(false);
+
+    // Switching external -> self_steal on PATCH also clears reality_dest to ""
+    const switchedModePayload = buildNodePayload(
+      {
+        ...nodeToFormState(SAMPLE_NODES[1]),
+        reality_mode: "self_steal"
+      },
+      {}
+    );
+    expect(switchedModePayload.reality_dest).toBe("");
   });
 });
 
@@ -495,7 +615,8 @@ describe("IpProvidersPage (IP Health, Providers, Rotation Wizard)", () => {
     expect(plannedHtml).toContain("api_token");
     expect(plannedHtml).toContain("zone_id");
     expect(plannedHtml).toContain("Gate pre-check");
-    expect(plannedHtml).toContain("Откатить (Rollback)");
+    expect(plannedHtml).not.toContain('data-rotation-action="rollback"');
+    expect(plannedHtml).not.toContain("Откатить (Rollback)");
     expect(plannedHtml).toContain("restore_ipv4");
 
     const gatedHtml = renderToStaticMarkup(
@@ -508,7 +629,8 @@ describe("IpProvidersPage (IP Health, Providers, Rotation Wizard)", () => {
       />
     );
     expect(gatedHtml).toContain("Cutover");
-    expect(gatedHtml).toContain("Откатить (Rollback)");
+    expect(gatedHtml).not.toContain('data-rotation-action="rollback"');
+    expect(gatedHtml).not.toContain("Откатить (Rollback)");
 
     const verifyingHtml = renderToStaticMarkup(
       <IpProvidersPage
@@ -547,5 +669,265 @@ describe("IpProvidersPage (IP Health, Providers, Rotation Wizard)", () => {
     );
     expect(completedHtml).toContain("completed");
     expect(completedHtml).not.toContain("Откатить (Rollback)");
+  });
+
+  it("matches backend RotationManager button visibility matrix across all 8 states", () => {
+    const expectedMatrix: Record<
+      IPRotationState,
+      {
+        gate: boolean;
+        cutover: boolean;
+        resumeCutover?: boolean;
+        verify: boolean;
+        rollback: boolean;
+        resumeRollback?: boolean;
+      }
+    > = {
+      planned: { gate: true, cutover: false, verify: false, rollback: false },
+      gated: {
+        gate: false,
+        cutover: true,
+        resumeCutover: false,
+        verify: false,
+        rollback: false
+      },
+      cutting_over: {
+        gate: false,
+        cutover: true,
+        resumeCutover: true,
+        verify: false,
+        rollback: true,
+        resumeRollback: false
+      },
+      verifying: {
+        gate: false,
+        cutover: false,
+        verify: true,
+        rollback: true,
+        resumeRollback: false
+      },
+      completed: { gate: false, cutover: false, verify: false, rollback: false },
+      rolling_back: {
+        gate: false,
+        cutover: false,
+        verify: false,
+        rollback: true,
+        resumeRollback: true
+      },
+      rolled_back: { gate: false, cutover: false, verify: false, rollback: false },
+      failed: {
+        gate: false,
+        cutover: false,
+        verify: false,
+        rollback: true,
+        resumeRollback: false
+      }
+    };
+
+    const allStates = Object.keys(expectedMatrix) as IPRotationState[];
+    expect(allStates).toHaveLength(8);
+
+    for (const state of allStates) {
+      const exp = expectedMatrix[state];
+      expect(canGateRotation(state), `canGate(${state})`).toBe(exp.gate);
+      expect(canCutoverRotation(state), `canCutover(${state})`).toBe(exp.cutover);
+      expect(canVerifyRotation(state), `canVerify(${state})`).toBe(exp.verify);
+      expect(canRollbackRotation(state), `canRollback(${state})`).toBe(exp.rollback);
+
+      const html = renderToStaticMarkup(
+        <IpProvidersPage
+          api={stubApi}
+          initialNodes={SAMPLE_NODES}
+          initialChecks={checks}
+          initialProviders={providers}
+          initialRotations={[{ ...baseRotation, state }]}
+        />
+      );
+
+      expect(html.includes('data-rotation-action="gate"'), `${state} gate`).toBe(exp.gate);
+      expect(html.includes('data-rotation-action="cutover"'), `${state} cutover`).toBe(
+        exp.cutover
+      );
+      expect(html.includes('data-rotation-action="verify"'), `${state} verify`).toBe(
+        exp.verify
+      );
+      expect(html.includes('data-rotation-action="rollback"'), `${state} rollback`).toBe(
+        exp.rollback
+      );
+
+      if (exp.cutover) {
+        if (exp.resumeCutover) {
+          expect(html).toContain("Возобновить Cutover");
+        } else {
+          expect(html).not.toContain("Возобновить Cutover");
+        }
+      }
+      if (exp.rollback) {
+        if (exp.resumeRollback) {
+          expect(html).toContain("Возобновить откат (Rollback)");
+        } else {
+          expect(html).toContain("Откатить (Rollback)");
+        }
+      }
+    }
+  });
+
+  it("renders Cloudflare DNS selector, cloud allocate checkboxes for hetzner/sprintbox, and Hetzner home_location field", () => {
+    const mixedProviders: ProviderDTO[] = [
+      {
+        id: 1,
+        name: "cf-dns",
+        kind: "cloudflare",
+        configured_keys: ["api_token", "zone_id"],
+        created_at: "2026-04-01T00:00:00Z",
+        updated_at: "2026-04-01T00:00:00Z"
+      },
+      {
+        id: 2,
+        name: "hetzner-eu",
+        kind: "hetzner",
+        configured_keys: ["api_token", "ip_type", "home_location"],
+        created_at: "2026-04-01T00:00:00Z",
+        updated_at: "2026-04-01T00:00:00Z"
+      },
+      {
+        id: 3,
+        name: "sprintbox-ru",
+        kind: "sprintbox",
+        configured_keys: ["api_token", "server_id"],
+        created_at: "2026-04-01T00:00:00Z",
+        updated_at: "2026-04-01T00:00:00Z"
+      },
+      {
+        id: 4,
+        name: "manual-ops",
+        kind: "manual",
+        configured_keys: ["label"],
+        created_at: "2026-04-01T00:00:00Z",
+        updated_at: "2026-04-01T00:00:00Z"
+      }
+    ];
+
+    // Manual selection: no allocate checkboxes, DNS select shows only cloudflare, IP select excludes cloudflare
+    const manualHtml = renderToStaticMarkup(
+      <IpProvidersPage
+        api={stubApi}
+        initialNodes={SAMPLE_NODES}
+        initialChecks={checks}
+        initialProviders={mixedProviders}
+        initialRotations={[]}
+        initialPlanProviderId={4}
+      />
+    );
+    expect(manualHtml).not.toContain('id="wg-rot-alloc-v4"');
+    expect(manualHtml).not.toContain('id="wg-rot-alloc-v6"');
+
+    const ipSelectMatch = manualHtml.match(/<select id="wg-rot-prov"[\s\S]*?<\/select>/);
+    expect(ipSelectMatch).not.toBeNull();
+    expect(ipSelectMatch?.[0]).toContain("hetzner-eu (hetzner)");
+    expect(ipSelectMatch?.[0]).toContain("sprintbox-ru (sprintbox)");
+    expect(ipSelectMatch?.[0]).toContain("manual-ops (manual)");
+    expect(ipSelectMatch?.[0]).not.toContain("cf-dns (cloudflare)");
+
+    const dnsSelectMatch = manualHtml.match(/<select id="wg-rot-dns-prov"[\s\S]*?<\/select>/);
+    expect(dnsSelectMatch).not.toBeNull();
+    expect(dnsSelectMatch?.[0]).toContain("cf-dns (cloudflare)");
+    expect(dnsSelectMatch?.[0]).not.toContain("hetzner-eu");
+    expect(dnsSelectMatch?.[0]).not.toContain("sprintbox-ru");
+    expect(dnsSelectMatch?.[0]).not.toContain("manual-ops");
+
+    // Hetzner selection: allocate_ipv4 and allocate_ipv6 checkboxes rendered
+    const hetznerHtml = renderToStaticMarkup(
+      <IpProvidersPage
+        api={stubApi}
+        initialNodes={SAMPLE_NODES}
+        initialChecks={checks}
+        initialProviders={mixedProviders}
+        initialRotations={[]}
+        initialPlanProviderId={2}
+        initialPlanDnsProviderId={1}
+      />
+    );
+    expect(hetznerHtml).toContain('id="wg-rot-alloc-v4"');
+    expect(hetznerHtml).toContain('id="wg-rot-alloc-v6"');
+    expect(hetznerHtml).toContain("allocate_ipv4");
+    expect(hetznerHtml).toContain("allocate_ipv6");
+
+    // Sprintbox selection: allocate_ipv4 and allocate_ipv6 checkboxes rendered
+    const sprintboxHtml = renderToStaticMarkup(
+      <IpProvidersPage
+        api={stubApi}
+        initialNodes={SAMPLE_NODES}
+        initialChecks={checks}
+        initialProviders={mixedProviders}
+        initialRotations={[]}
+        initialPlanProviderId={3}
+      />
+    );
+    expect(sprintboxHtml).toContain('id="wg-rot-alloc-v4"');
+    expect(sprintboxHtml).toContain('id="wg-rot-alloc-v6"');
+
+    // Payload builder unit tests for cloud allocation + Cloudflare DNS vs manual
+    expect(
+      buildRotationPlanPayload({
+        nodeId: 1,
+        providerId: "2",
+        providerKind: "hetzner",
+        dnsProviderId: "1",
+        newIpv4: "203.0.113.99",
+        newIpv6: "2001:db8::99",
+        allocateIpv4: true,
+        allocateIpv6: false,
+        domain: "relay.example.com"
+      })
+    ).toEqual({
+      node_id: 1,
+      provider_id: 2,
+      dns_provider_id: 1,
+      new_ipv4: undefined,
+      new_ipv6: "2001:db8::99",
+      allocate_ipv4: true,
+      allocate_ipv6: false,
+      domain: "relay.example.com"
+    });
+
+    expect(
+      buildRotationPlanPayload({
+        nodeId: 1,
+        providerId: "4",
+        providerKind: "manual",
+        dnsProviderId: "",
+        newIpv4: "203.0.113.99",
+        newIpv6: "",
+        allocateIpv4: true,
+        allocateIpv6: true,
+        domain: ""
+      })
+    ).toEqual({
+      node_id: 1,
+      provider_id: 4,
+      dns_provider_id: null,
+      new_ipv4: "203.0.113.99",
+      new_ipv6: undefined,
+      allocate_ipv4: undefined,
+      allocate_ipv6: undefined,
+      domain: undefined
+    });
+
+    // Hetzner PROVIDER_FIELDS includes home_location and renders in provider modal
+    expect(PROVIDER_FIELDS.hetzner.some((f) => f.key === "home_location")).toBe(true);
+    const hetznerModalHtml = renderToStaticMarkup(
+      <IpProvidersPage
+        api={stubApi}
+        initialNodes={SAMPLE_NODES}
+        initialChecks={checks}
+        initialProviders={mixedProviders}
+        initialRotations={[]}
+        initialProviderModalOpen={true}
+        initialProviderKind="hetzner"
+      />
+    );
+    expect(hetznerModalHtml).toContain('id="wg-prov-key-home_location"');
+    expect(hetznerModalHtml).toContain("Home Location");
   });
 });
