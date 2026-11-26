@@ -32,13 +32,15 @@ import (
 )
 
 const (
-	defaultSubReadHeaderTimeout   = 5 * time.Second
-	defaultSubReadTimeout         = 15 * time.Second
-	defaultSubWriteTimeout        = 30 * time.Second
-	defaultSubIdleTimeout         = 60 * time.Second
-	defaultSubMaxHeaderBytes      = 16 * 1024
-	defaultSessionCleanupInterval = 15 * time.Minute
-	defaultShutdownTimeout        = 10 * time.Second
+	defaultSubReadHeaderTimeout      = 5 * time.Second
+	defaultSubReadTimeout            = 15 * time.Second
+	defaultSubWriteTimeout           = 30 * time.Second
+	defaultSubIdleTimeout            = 60 * time.Second
+	defaultSubMaxHeaderBytes         = 16 * 1024
+	defaultSessionCleanupInterval    = 15 * time.Minute
+	defaultMinDriftReconcileInterval = 60 * time.Second
+	defaultDNSResolveTimeout         = 5 * time.Second
+	defaultShutdownTimeout           = 10 * time.Second
 )
 
 type appOptions struct {
@@ -52,6 +54,8 @@ type appOptions struct {
 	telegramBaseURL        string
 	telegramPollTimeout    time.Duration
 	sessionCleanupInterval time.Duration
+	driftReconcileInterval time.Duration
+	resolveIPs             func(ctx context.Context, host string) ([]netip.Addr, error)
 	webFS                  fs.FS
 	webEmbedded            bool
 	hasWebFS               bool
@@ -117,10 +121,26 @@ func WithTelegramPollTimeout(d time.Duration) AppOption {
 	}
 }
 
-// WithSessionCleanupInterval overrides the background expired-session cleanup cadence.
+// WithSessionCleanupInterval overrides the background expired-session and retention cleanup cadence.
 func WithSessionCleanupInterval(d time.Duration) AppOption {
 	return func(o *appOptions) {
 		o.sessionCleanupInterval = d
+	}
+}
+
+// WithDriftReconcileInterval overrides the periodic config/live-user drift reconciliation cadence.
+func WithDriftReconcileInterval(d time.Duration) AppOption {
+	return func(o *appOptions) {
+		o.driftReconcileInterval = d
+	}
+}
+
+// WithResolveIPs overrides the DNS resolver hook used for fail-closed SSRF/loop
+// validation of upstream hostnames and external REALITY destinations.
+// Defaults to clustersync.NewBoundedDNSResolver(5 * time.Second) in production.
+func WithResolveIPs(fn func(ctx context.Context, host string) ([]netip.Addr, error)) AppOption {
+	return func(o *appOptions) {
+		o.resolveIPs = fn
 	}
 }
 
@@ -159,6 +179,7 @@ type App struct {
 	preSubLn    net.Listener
 
 	sessionCleanupInterval time.Duration
+	driftReconcileInterval time.Duration
 
 	mu        sync.Mutex
 	started   bool
@@ -225,6 +246,17 @@ func NewApp(cfg *config.Config, opts ...AppOption) (*App, error) {
 	sessionCleanupInterval := o.sessionCleanupInterval
 	if sessionCleanupInterval <= 0 {
 		sessionCleanupInterval = defaultSessionCleanupInterval
+	}
+	driftReconcileInterval := o.driftReconcileInterval
+	if driftReconcileInterval <= 0 {
+		driftReconcileInterval = cfgCopy.MetricsInterval() * 4
+		if driftReconcileInterval < defaultMinDriftReconcileInterval {
+			driftReconcileInterval = defaultMinDriftReconcileInterval
+		}
+	}
+	resolveIPs := o.resolveIPs
+	if resolveIPs == nil {
+		resolveIPs = clustersync.NewBoundedDNSResolver(defaultDNSResolveTimeout)
 	}
 
 	// Track resources to close on partial initialization failure.
@@ -293,6 +325,7 @@ func NewApp(cfg *config.Config, opts ...AppOption) (*App, error) {
 		Clock:             clock,
 		DefaultRelayLabel: cfgCopy.DefaultRelayLabel,
 		DefaultExitLabel:  cfgCopy.DefaultExitLabel,
+		ResolveIPs:        resolveIPs,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("waygated: init cluster syncer: %w", err)
@@ -309,6 +342,11 @@ func NewApp(cfg *config.Config, opts ...AppOption) (*App, error) {
 		Audit:      authMgr.Audit(),
 		ClusterIPsFunc: func(ctx context.Context) ([]netip.Addr, error) {
 			return collectClusterIPs(ctx, st)
+		},
+		ResolveIPs: func(host string) ([]netip.Addr, error) {
+			rCtx, cancel := context.WithTimeout(context.Background(), defaultDNSResolveTimeout)
+			defer cancel()
+			return resolveIPs(rCtx, host)
 		},
 		DefaultProbeURL: cfgCopy.ProbeURL,
 		Now:             clock,
@@ -418,7 +456,7 @@ func NewApp(cfg *config.Config, opts ...AppOption) (*App, error) {
 
 	rotationMgr, err := ipmgmt.NewRotationManager(ipmgmt.RotationManagerConfig{
 		Store:      &ipRotationStoreAdapter{store: st},
-		Nodes:      &ipNodeUpdaterAdapter{store: st},
+		Nodes:      &ipNodeUpdaterAdapter{store: st, monitor: ipMonitor},
 		Reconciler: syncer,
 		Prober:     ipProber,
 		Providers: &ipProviderResolverAdapter{
@@ -462,11 +500,12 @@ func NewApp(cfg *config.Config, opts ...AppOption) (*App, error) {
 		prefix:  subPrefix,
 	}
 	adminSrv, err := server.New(server.Config{
-		Store:         st,
-		Auth:          authMgr,
-		Cipher:        box,
-		SecureCookies: cfgCopy.SecureCookies,
-		Nodes:         &nodeControllerAdapter{syncer: syncer},
+		Store:            st,
+		Auth:             authMgr,
+		Cipher:           box,
+		TrustProxyClient: cfgCopy.TrustProxyClient,
+		SecureCookies:    cfgCopy.SecureCookies,
+		Nodes:            &nodeControllerAdapter{syncer: syncer},
 		Upstreams: &upstreamServiceAdapter{
 			mgr:   upstreamMgr,
 			store: st,
@@ -482,6 +521,7 @@ func NewApp(cfg *config.Config, opts ...AppOption) (*App, error) {
 		SubPrefix:    subPrefix,
 		WebFS:        webFS,
 		WebEmbedded:  &webEmbedded,
+		ResolveIPs:   resolveIPs,
 		Now:          clock,
 	})
 	if err != nil {
@@ -516,6 +556,7 @@ func NewApp(cfg *config.Config, opts ...AppOption) (*App, error) {
 	subOpts := []sub.Option{
 		sub.WithClock(clock),
 		sub.WithLogger(logger),
+		sub.WithTrustProxy(cfgCopy.TrustProxyClient),
 	}
 	if cfgCopy.SubBaseURL != "" {
 		subOpts = append(subOpts, sub.WithBaseURL(cfgCopy.SubBaseURL))
@@ -561,13 +602,14 @@ func NewApp(cfg *config.Config, opts ...AppOption) (*App, error) {
 		preAdminLn:             o.adminLn,
 		preSubLn:               o.subLn,
 		sessionCleanupInterval: sessionCleanupInterval,
+		driftReconcileInterval: driftReconcileInterval,
 		errCh:                  make(chan error, 2),
 	}, nil
 }
 
 // Start binds the Admin/UI and Subscription listeners, starts both isolated HTTP servers,
 // and launches all background loops (metrics + retention, IP health monitor, expired-session
-// cleanup, and Telegram long-polling when enabled).
+// and IP-check retention cleanup, periodic drift reconciliation, and Telegram long-polling).
 func (a *App) Start(ctx context.Context) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -650,14 +692,21 @@ func (a *App) Start(ctx context.Context) error {
 		_ = a.ipMonitor.Run(runCtx, a.listMonitoredNodes)
 	}()
 
-	// Background loop 3: Periodic expired-session cleanup.
+	// Background loop 3: Periodic expired-session & IP-check retention cleanup.
 	a.wg.Add(1)
 	go func() {
 		defer a.wg.Done()
 		a.runSessionCleanupLoop(runCtx)
 	}()
 
-	// Background loop 4: Telegram read-only command polling (when enabled).
+	// Background loop 4: Periodic config & live-user drift reconciliation.
+	a.wg.Add(1)
+	go func() {
+		defer a.wg.Done()
+		a.runDriftReconcileLoop(runCtx)
+	}()
+
+	// Background loop 5: Telegram read-only command polling (when enabled).
 	if a.telegramBot != nil {
 		a.wg.Add(1)
 		go func() {
@@ -775,6 +824,15 @@ func (a *App) TelegramBot() *notify.TelegramBot { return a.telegramBot }
 // IPMonitor returns the IPv4/IPv6 health monitor.
 func (a *App) IPMonitor() *ipmgmt.Monitor { return a.ipMonitor }
 
+// ReconcileDriftOnce executes a single cluster config and live-user drift
+// reconciliation pass across all enabled nodes (exits strictly before relays).
+func (a *App) ReconcileDriftOnce(ctx context.Context) error {
+	if a == nil || a.syncer == nil {
+		return errors.New("waygated: cluster syncer is not initialized")
+	}
+	return a.syncer.ReconcileDrift(ctx)
+}
+
 func (a *App) reportFatal(err error) {
 	select {
 	case a.errCh <- err:
@@ -799,6 +857,14 @@ func (a *App) runSessionCleanupLoop(ctx context.Context) {
 		if _, err := a.authMgr.CleanupExpiredSessions(ctx); err != nil && ctx.Err() == nil {
 			a.logger.Warn("expired session cleanup failed", "error", err.Error())
 		}
+		retention := a.cfg.MetricsRetention()
+		if retention <= 0 {
+			retention = time.Duration(config.DefaultMetricsRetentionDays) * 24 * time.Hour
+		}
+		cutoff := a.clock().UTC().Add(-retention)
+		if _, err := a.store.PruneIPChecks(ctx, cutoff); err != nil && ctx.Err() == nil {
+			a.logger.Warn("ip checks retention cleanup failed", "error", err.Error())
+		}
 	}
 	cleanup()
 
@@ -810,6 +876,21 @@ func (a *App) runSessionCleanupLoop(ctx context.Context) {
 			return
 		case <-ticker.C:
 			cleanup()
+		}
+	}
+}
+
+func (a *App) runDriftReconcileLoop(ctx context.Context) {
+	ticker := time.NewTicker(a.driftReconcileInterval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			if err := a.ReconcileDriftOnce(ctx); err != nil && ctx.Err() == nil {
+				a.logger.Warn("periodic drift reconciliation failed", "error", err.Error())
+			}
 		}
 	}
 }

@@ -21,6 +21,7 @@ import (
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
+	"net/netip"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -30,6 +31,7 @@ import (
 	"sync"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/prorok210/waygate/internal/agent"
 	"github.com/prorok210/waygate/internal/auth"
@@ -38,17 +40,30 @@ import (
 	"github.com/prorok210/waygate/internal/pki"
 	"github.com/prorok210/waygate/internal/proto"
 	"github.com/prorok210/waygate/internal/server"
+	"github.com/prorok210/waygate/internal/sub"
 	"github.com/prorok210/waygate/internal/xray"
 	"github.com/prorok210/waygate/web"
 )
 
+func offlineTestResolver(_ context.Context, host string) ([]netip.Addr, error) {
+	switch strings.ToLower(strings.TrimSpace(host)) {
+	case "rebind.example.com":
+		return []netip.Addr{netip.MustParseAddr("127.0.0.1")}, nil
+	case "public-up.example.com", "exit.example.com", "relay.example.com":
+		return []netip.Addr{netip.MustParseAddr("203.0.113.55")}, nil
+	default:
+		return nil, fmt.Errorf("offline test resolver: unexpected host %q", host)
+	}
+}
+
 // --- E2E Test Doubles (real mTLS agent.Server with mock XrayRunner / GRPCClient / SOCKS5 probe) ---
 
 type e2eXrayRunner struct {
-	mu      sync.Mutex
-	running bool
-	version string
-	lastCfg []byte
+	mu         sync.Mutex
+	running    bool
+	version    string
+	instanceID string
+	lastCfg    []byte
 }
 
 func (r *e2eXrayRunner) TestConfig(_ context.Context, configPath string) error {
@@ -79,10 +94,28 @@ func (r *e2eXrayRunner) IsRunning(_ context.Context) (bool, error) {
 	return r.running, nil
 }
 
+func (r *e2eXrayRunner) SetRunning(running bool) {
+	r.mu.Lock()
+	r.running = running
+	r.mu.Unlock()
+}
+
 func (r *e2eXrayRunner) Version(_ context.Context) (string, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return r.version, nil
+}
+
+func (r *e2eXrayRunner) InstanceID(_ context.Context) (string, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.instanceID, nil
+}
+
+func (r *e2eXrayRunner) SetInstanceID(id string) {
+	r.mu.Lock()
+	r.instanceID = id
+	r.mu.Unlock()
 }
 
 func (r *e2eXrayRunner) LastConfig() []byte {
@@ -483,7 +516,7 @@ func startE2EAgent(
 	if err != nil {
 		t.Fatalf("agent(%s) ServerTLSConfigFromFiles: %v", role, err)
 	}
-	runner := &e2eXrayRunner{running: true, version: "25.3.6"}
+	runner := &e2eXrayRunner{running: true, version: "25.3.6", instanceID: "inst-1"}
 	xrayDir := filepath.Join(t.TempDir(), "xray")
 	xrayMgr, err := agent.NewXrayManager(agent.XrayManagerConfig{
 		ConfigPath:          filepath.Join(xrayDir, "config.json"),
@@ -509,6 +542,7 @@ func startE2EAgent(
 		Launcher:        launcher,
 		DefaultProbeURL: "http://198.51.100.99/ip",
 		TempBaseDir:     t.TempDir(),
+		LookupIP:        offlineTestResolver,
 	})
 	if err != nil {
 		t.Fatalf("agent(%s) NewProber: %v", role, err)
@@ -859,6 +893,8 @@ func TestWaygatedEndToEndJourney(t *testing.T) {
 		WithTelegramBaseURL(mockTG.srv.URL),
 		WithTelegramPollTimeout(1*time.Second),
 		WithSessionCleanupInterval(time.Hour),
+		WithDriftReconcileInterval(time.Hour),
+		WithResolveIPs(offlineTestResolver),
 	)
 	if err != nil {
 		t.Fatalf("NewApp: %v", err)
@@ -919,6 +955,9 @@ func TestWaygatedEndToEndJourney(t *testing.T) {
 	api.mustJSON(http.MethodPost, "/api/v1/auth/totp/setup", map[string]any{}, http.StatusOK, &totpSetup)
 	if totpSetup.Secret == "" || !strings.HasPrefix(totpSetup.OTPAuthURI, "otpauth://totp/") {
 		t.Fatalf("unexpected TOTP setup response: %+v", totpSetup)
+	}
+	if !strings.Contains(totpSetup.QRSVG, "<svg") || !strings.Contains(totpSetup.QRSVG, "</svg>") {
+		t.Fatalf("expected non-empty inline SVG in TOTP setup qr_svg, got %q", totpSetup.QRSVG)
 	}
 	enableCode, err := auth.GenerateTOTPCode(totpSetup.Secret, clockFn())
 	if err != nil {
@@ -1545,6 +1584,8 @@ func TestWaygatedTOTPSessionRotationAndSecureCookiesE2E(t *testing.T) {
 		WithClock(clockFn),
 		WithListeners(adminLn, subLn),
 		WithSessionCleanupInterval(time.Hour),
+		WithDriftReconcileInterval(time.Hour),
+		WithResolveIPs(offlineTestResolver),
 	)
 	if err != nil {
 		t.Fatalf("NewApp: %v", err)
@@ -1947,6 +1988,8 @@ func TestWaygatedCloudDNSRotationAndZeroDeltaQuotasE2E(t *testing.T) {
 			ipmgmt.WithHTTPClient(mockCloudSrv.Client()),
 		),
 		WithSessionCleanupInterval(time.Hour),
+		WithDriftReconcileInterval(time.Hour),
+		WithResolveIPs(offlineTestResolver),
 	)
 	if err != nil {
 		t.Fatalf("NewApp: %v", err)
@@ -2227,6 +2270,564 @@ func TestWaygatedCloudDNSRotationAndZeroDeltaQuotasE2E(t *testing.T) {
 	exitAgent.cancel()
 	relayAgent.cancel()
 	<-exitAgent.done
+	<-relayAgent.done
+
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if runtime.NumGoroutine() <= baselineGoroutines+12 {
+			break
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+	if cur := runtime.NumGoroutine(); cur > baselineGoroutines+12 {
+		t.Fatalf("potential goroutine leak after shutdown: baseline=%d current=%d", baselineGoroutines, cur)
+	}
+}
+
+func TestWaygatedWaveBHardeningE2E(t *testing.T) {
+	baselineGoroutines := runtime.NumGoroutine()
+
+	baseDir := t.TempDir()
+	dataDir := filepath.Join(baseDir, "data")
+	pkiDir := filepath.Join(dataDir, "pki")
+	nodeCertDir := filepath.Join(baseDir, "node-certs")
+	subPrefix := "waveb-sub"
+
+	probeTargetSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/ip" {
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte("203.0.113.55\n"))
+			return
+		}
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	t.Cleanup(probeTargetSrv.Close)
+
+	cfgPath := writeTestConfigFile(t, baseDir, map[string]any{
+		"data_dir":           dataDir,
+		"sub_base_url":       "https://sub.example.com",
+		"sub_prefix":         subPrefix,
+		"probe_url":          "http://198.51.100.99/ip",
+		"secure_cookies":     "auto",
+		"trust_proxy_client": true,
+	})
+
+	var out, errBuf bytes.Buffer
+	if code := run([]string{"pki", "init", "--config", cfgPath}, nil, &out, &errBuf, noEnv); code != 0 {
+		t.Fatalf("pki init failed (%d): %s", code, errBuf.String())
+	}
+	for _, nodeName := range []string{"exit-1", "relay-1"} {
+		out.Reset()
+		errBuf.Reset()
+		if code := run([]string{
+			"pki", "issue-node",
+			"--config", cfgPath,
+			"--name", nodeName,
+			"--ip", "127.0.0.1,10.250.0.1",
+			"--dns", nodeName + ".example.com",
+			"--out-dir", nodeCertDir,
+		}, nil, &out, &errBuf, noEnv); code != 0 {
+			t.Fatalf("pki issue-node %s failed (%d): %s", nodeName, code, errBuf.String())
+		}
+	}
+
+	adminPwd := randomTestPassword(t)
+	out.Reset()
+	errBuf.Reset()
+	if code := run([]string{
+		"admin", "init", "--config", cfgPath, "--username", "admin", "--password-stdin",
+	}, strings.NewReader(adminPwd+"\n"), &out, &errBuf, noEnv); code != 0 {
+		t.Fatalf("admin init failed (%d): %s", code, errBuf.String())
+	}
+
+	caCertPath := filepath.Join(pkiDir, "ca.crt")
+	exitAgent := startE2EAgent(
+		t, "exit",
+		caCertPath,
+		filepath.Join(nodeCertDir, "exit-1.crt"),
+		filepath.Join(nodeCertDir, "exit-1.key"),
+		probeTargetSrv.Listener.Addr().String(),
+		"0.50",
+	)
+	relayAgent := startE2EAgent(
+		t, "relay",
+		caCertPath,
+		filepath.Join(nodeCertDir, "relay-1.crt"),
+		filepath.Join(nodeCertDir, "relay-1.key"),
+		probeTargetSrv.Listener.Addr().String(),
+		"0.40",
+	)
+
+	cfg, err := config.LoadWithEnv(cfgPath, noEnv)
+	if err != nil {
+		t.Fatalf("config.LoadWithEnv: %v", err)
+	}
+	if !cfg.TrustProxyClient {
+		t.Fatalf("expected cfg.TrustProxyClient=true")
+	}
+
+	adminLn, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen admin: %v", err)
+	}
+	subLn, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		_ = adminLn.Close()
+		t.Fatalf("listen sub: %v", err)
+	}
+
+	frozenNow := time.Date(2026, 6, 15, 12, 0, 0, 0, time.UTC)
+	clockFn := func() time.Time { return frozenNow }
+
+	tlsIPProber := startTLSProbeTarget(t)
+	app, err := NewApp(
+		cfg,
+		WithClock(clockFn),
+		WithListeners(adminLn, subLn),
+		WithIPProber(tlsIPProber),
+		WithSessionCleanupInterval(time.Hour),
+		WithDriftReconcileInterval(time.Hour),
+		WithResolveIPs(offlineTestResolver),
+	)
+	if err != nil {
+		t.Fatalf("NewApp: %v", err)
+	}
+
+	appCtx, appCancel := context.WithCancel(context.Background())
+	if err := app.Start(appCtx); err != nil {
+		appCancel()
+		t.Fatalf("App.Start: %v", err)
+	}
+	appClosed := false
+	closeApp := func() {
+		if appClosed {
+			return
+		}
+		appClosed = true
+		appCancel()
+		shutCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if err := app.Close(shutCtx); err != nil {
+			t.Errorf("App.Close: %v", err)
+		}
+	}
+	t.Cleanup(closeApp)
+
+	// =========================================================================
+	// 1. TrustProxyClient=true behind loopback (HTTPS Origin + X-Forwarded-Proto + X-Real-IP)
+	//    + POST /api/v1/auth/totp/setup returns non-empty inline <svg in qr_svg
+	// =========================================================================
+	rawClient := &http.Client{Timeout: 10 * time.Second}
+	t.Cleanup(rawClient.CloseIdleConnections)
+	adminBase := "http://" + app.AdminAddr()
+
+	doProxy := func(method, path string, body any, sessCookie, csrf, origin, xfp, xRealIP string) (*http.Response, []byte) {
+		t.Helper()
+		var reader io.Reader
+		if body != nil {
+			b, mErr := json.Marshal(body)
+			if mErr != nil {
+				t.Fatalf("marshal %s %s: %v", method, path, mErr)
+			}
+			reader = bytes.NewReader(b)
+		}
+		req, rErr := http.NewRequest(method, adminBase+path, reader)
+		if rErr != nil {
+			t.Fatalf("NewRequest %s %s: %v", method, path, rErr)
+		}
+		req.Host = "admin.example.com"
+		if body != nil {
+			req.Header.Set("Content-Type", "application/json")
+		}
+		if origin != "" {
+			req.Header.Set("Origin", origin)
+		}
+		if xfp != "" {
+			req.Header.Set("X-Forwarded-Proto", xfp)
+		}
+		if xRealIP != "" {
+			req.Header.Set("X-Real-IP", xRealIP)
+		}
+		if sessCookie != "" {
+			req.AddCookie(&http.Cookie{Name: auth.SessionCookieName, Value: sessCookie})
+		}
+		if csrf != "" {
+			req.Header.Set(auth.CSRFHeaderName, csrf)
+		}
+		resp, dErr := rawClient.Do(req)
+		if dErr != nil {
+			t.Fatalf("HTTP %s %s: %v", method, path, dErr)
+		}
+		raw, readErr := io.ReadAll(resp.Body)
+		_ = resp.Body.Close()
+		if readErr != nil {
+			t.Fatalf("read %s %s: %v", method, path, readErr)
+		}
+		return resp, raw
+	}
+
+	// Cross-scheme Origin (http:// while X-Forwarded-Proto is https) MUST be blocked with 403!
+	badOriginResp, _ := doProxy(http.MethodPost, "/api/v1/auth/login", map[string]string{
+		"username": "admin",
+		"password": adminPwd,
+	}, "", "", "http://admin.example.com", "https", "198.51.100.77")
+	if badOriginResp.StatusCode != http.StatusForbidden {
+		t.Fatalf("cross-scheme Origin under TrustProxyClient=true status = %d, want 403", badOriginResp.StatusCode)
+	}
+
+	// Valid HTTPS Origin + X-Forwarded-Proto: https + X-Real-IP behind loopback succeeds and marks cookies Secure!
+	loginResp, loginRaw := doProxy(http.MethodPost, "/api/v1/auth/login", map[string]string{
+		"username": "admin",
+		"password": adminPwd,
+	}, "", "", "https://admin.example.com", "https", "198.51.100.77")
+	if loginResp.StatusCode != http.StatusOK {
+		t.Fatalf("proxy login status = %d, want 200; body=%s", loginResp.StatusCode, string(loginRaw))
+	}
+	var sessCookieVal, csrfCookieVal string
+	for _, ck := range loginResp.Cookies() {
+		switch ck.Name {
+		case auth.SessionCookieName:
+			sessCookieVal = ck.Value
+			if !ck.Secure || !ck.HttpOnly || ck.SameSite != http.SameSiteStrictMode {
+				t.Fatalf("expected Secure/HttpOnly/SameSite=Strict session cookie behind HTTPS proxy, got %+v", ck)
+			}
+		case auth.CSRFCookieName:
+			csrfCookieVal = ck.Value
+			if !ck.Secure || ck.HttpOnly || ck.SameSite != http.SameSiteStrictMode {
+				t.Fatalf("expected Secure/SameSite=Strict CSRF cookie behind HTTPS proxy, got %+v", ck)
+			}
+		}
+	}
+	var loginRes server.LoginResponse
+	if err := json.Unmarshal(loginRaw, &loginRes); err != nil || !loginRes.Authenticated || sessCookieVal == "" || loginRes.CSRFToken != csrfCookieVal {
+		t.Fatalf("unexpected proxy login response: %+v (err=%v)", loginRes, err)
+	}
+
+	// Authenticated POST /api/v1/auth/totp/setup behind HTTPS proxy succeeds & returns inline <svg in qr_svg!
+	totpResp, totpRaw := doProxy(http.MethodPost, "/api/v1/auth/totp/setup", map[string]any{},
+		sessCookieVal, loginRes.CSRFToken, "https://admin.example.com", "https", "198.51.100.77")
+	if totpResp.StatusCode != http.StatusOK {
+		t.Fatalf("totp setup behind proxy status = %d, want 200; body=%s", totpResp.StatusCode, string(totpRaw))
+	}
+	var totpSetup server.TOTPSetupResponse
+	if err := json.Unmarshal(totpRaw, &totpSetup); err != nil {
+		t.Fatalf("decode totp setup: %v; body=%s", err, string(totpRaw))
+	}
+	if totpSetup.Secret == "" || !strings.HasPrefix(totpSetup.OTPAuthURI, "otpauth://totp/") {
+		t.Fatalf("unexpected totp setup fields: %+v", totpSetup)
+	}
+	if !strings.Contains(totpSetup.QRSVG, "<svg") || !strings.Contains(totpSetup.QRSVG, "</svg>") {
+		t.Fatalf("expected non-empty inline <svg in totp setup qr_svg, got %q", totpSetup.QRSVG)
+	}
+
+	// Helper for subsequent authenticated API calls over loopback.
+	mustProxyJSON := func(method, path string, body any, wantStatus int, dst any) []byte {
+		t.Helper()
+		resp, raw := doProxy(method, path, body, sessCookieVal, loginRes.CSRFToken, "https://admin.example.com", "https", "198.51.100.77")
+		if resp.StatusCode != wantStatus {
+			t.Fatalf("%s %s status = %d, want %d; body=%s", method, path, resp.StatusCode, wantStatus, string(raw))
+		}
+		if dst != nil {
+			if err := json.Unmarshal(raw, dst); err != nil {
+				t.Fatalf("decode %s %s: %v; body=%s", method, path, err, string(raw))
+			}
+		}
+		return raw
+	}
+
+	// =========================================================================
+	// 2. Register exit & relay nodes + verify WithResolveIPs blocks DNS rebinding
+	// =========================================================================
+	exitPriv, exitPub, exitSID := generateTestRealityKeyPair(t)
+	relayPriv, relayPub, relaySID := generateTestRealityKeyPair(t)
+
+	// External REALITY destination resolving to 127.0.0.1 via WithResolveIPs MUST be rejected!
+	rebindNodeResp, _ := doProxy(http.MethodPost, "/api/v1/nodes", map[string]any{
+		"name":                "bad-rebind-exit",
+		"role":                "exit",
+		"agent_addr":          exitAgent.addr,
+		"public_ipv4":         "198.51.100.11",
+		"reality_mode":        "external",
+		"reality_sni":         "rebind.example.com",
+		"reality_dest":        "rebind.example.com:443",
+		"reality_private_key": exitPriv,
+		"reality_public_key":  exitPub,
+		"reality_short_id":    exitSID,
+	}, sessCookieVal, loginRes.CSRFToken, "https://admin.example.com", "https", "198.51.100.77")
+	if rebindNodeResp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("external REALITY node resolving to 127.0.0.1 status = %d, want 400", rebindNodeResp.StatusCode)
+	}
+
+	var exitNode server.NodeDTO
+	mustProxyJSON(http.MethodPost, "/api/v1/nodes", map[string]any{
+		"name":                "exit-1",
+		"role":                "exit",
+		"agent_addr":          exitAgent.addr,
+		"public_ipv4":         "198.51.100.10",
+		"public_ipv6":         "2001:db8::10",
+		"reality_mode":        "self_steal",
+		"reality_sni":         "exit.example.com",
+		"cover_tls_port":      9443,
+		"exit_sni_mux":        true,
+		"direct_port":         8443,
+		"transit_port":        8444,
+		"reality_private_key": exitPriv,
+		"reality_public_key":  exitPub,
+		"reality_short_id":    exitSID,
+		"host_label_base":     "Exit",
+		"enabled":             true,
+	}, http.StatusCreated, &exitNode)
+
+	var relayNode server.NodeDTO
+	mustProxyJSON(http.MethodPost, "/api/v1/nodes", map[string]any{
+		"name":                "relay-1",
+		"role":                "relay",
+		"agent_addr":          relayAgent.addr,
+		"public_ipv4":         "198.51.100.20",
+		"public_ipv6":         "2001:db8::20",
+		"reality_mode":        "self_steal",
+		"reality_sni":         "relay.example.com",
+		"cover_tls_port":      9443,
+		"relay_slot_ports":    map[string]int{"1": 8445},
+		"reality_private_key": relayPriv,
+		"reality_public_key":  relayPub,
+		"reality_short_id":    relaySID,
+		"host_label_base":     "Relay",
+		"enabled":             true,
+	}, http.StatusCreated, &relayNode)
+
+	// DNS-rebinding upstream hostname resolving to 127.0.0.1 MUST be blocked end-to-end!
+	rebindUpResp, rebindUpRaw := doProxy(http.MethodPost, "/api/v1/slots/1/upstreams", map[string]string{
+		"name":       "rebind-socks",
+		"raw_config": "socks5://rebind.example.com:1080#rebind-socks",
+	}, sessCookieVal, loginRes.CSRFToken, "https://admin.example.com", "https", "198.51.100.77")
+	if rebindUpResp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("DNS-rebinding upstream status = %d, want 400; body=%s", rebindUpResp.StatusCode, string(rebindUpRaw))
+	}
+
+	// Upstream resolving to public RFC 5737 IP via WithResolveIPs succeeds!
+	var publicUp server.UpstreamDTO
+	mustProxyJSON(http.MethodPost, "/api/v1/slots/1/upstreams", map[string]string{
+		"name":       "public-socks",
+		"raw_config": "socks5://public-up.example.com:1080#public-socks",
+	}, http.StatusCreated, &publicUp)
+
+	// =========================================================================
+	// 3. POST /api/v1/slots/1/apply with 40-char Cyrillic label (80 UTF-8 bytes) succeeds atomically!
+	// =========================================================================
+	var probeRes struct {
+		OK       bool   `json:"ok"`
+		EgressIP string `json:"egress_ip"`
+	}
+	mustProxyJSON(http.MethodPost, fmt.Sprintf("/api/v1/slots/1/upstreams/%d/probe", publicUp.ID), map[string]string{
+		"probe_url": "http://198.51.100.99/ip",
+	}, http.StatusOK, &probeRes)
+	if !probeRes.OK {
+		t.Fatalf("expected public-up probe OK, got %+v", probeRes)
+	}
+
+	const cyrillicLabel = "КаналЕвропаРезервныйУзелТрафикаНомерОдин"
+	if utf8.RuneCountInString(cyrillicLabel) != 40 || len(cyrillicLabel) != 80 {
+		t.Fatalf("test fixture cyrillicLabel must be 40 runes / 80 bytes, got %d runes / %d bytes",
+			utf8.RuneCountInString(cyrillicLabel), len(cyrillicLabel))
+	}
+
+	var appliedSlot server.SlotDTO
+	mustProxyJSON(http.MethodPost, "/api/v1/slots/1/apply", map[string]any{
+		"mode":        "upstream",
+		"upstream_id": publicUp.ID,
+		"label":       cyrillicLabel,
+	}, http.StatusOK, &appliedSlot)
+	if appliedSlot.Mode != "upstream" || appliedSlot.Label != cyrillicLabel {
+		t.Fatalf("applied slot = %+v, want mode=upstream label=%q", appliedSlot, cyrillicLabel)
+	}
+
+	var slotsList struct {
+		Items []server.SlotDTO `json:"items"`
+	}
+	mustProxyJSON(http.MethodGet, "/api/v1/slots", nil, http.StatusOK, &slotsList)
+	foundCyrillic := false
+	for _, sl := range slotsList.Items {
+		if sl.Slot == 1 && sl.Label == cyrillicLabel && sl.Mode == "upstream" {
+			foundCyrillic = true
+		}
+	}
+	if !foundCyrillic {
+		t.Fatalf("40-char Cyrillic slot label not persisted in GET /api/v1/slots: %+v", slotsList.Items)
+	}
+
+	// =========================================================================
+	// 4. POST /api/v1/nodes/{id}/restart preserves active live users & NEVER resurrects
+	//    disabled/deleted users + App.ReconcileDriftOnce recovers after simulated restart
+	// =========================================================================
+	var stayActive, willDisable, willDelete server.UserDTO
+	mustProxyJSON(http.MethodPost, "/api/v1/users", map[string]any{
+		"username":      "stay-active",
+		"assigned_slot": 0,
+		"allow_direct":  true,
+	}, http.StatusCreated, &stayActive)
+	mustProxyJSON(http.MethodPost, "/api/v1/users", map[string]any{
+		"username":      "will-disable",
+		"assigned_slot": 0,
+		"allow_direct":  true,
+	}, http.StatusCreated, &willDisable)
+	mustProxyJSON(http.MethodPost, "/api/v1/users", map[string]any{
+		"username":      "will-delete",
+		"assigned_slot": 0,
+		"allow_direct":  true,
+	}, http.StatusCreated, &willDelete)
+
+	// Write all 3 users to disk config.json on both agents via ReconcileCluster.
+	if err := app.Syncer().ReconcileCluster(appCtx); err != nil {
+		t.Fatalf("ReconcileCluster(seed users): %v", err)
+	}
+
+	// Perform live-only mutations (disk config.json still has will-disable & will-delete and lacks live-only!).
+	var liveOnly server.UserDTO
+	mustProxyJSON(http.MethodPost, "/api/v1/users", map[string]any{
+		"username":      "live-only",
+		"assigned_slot": 0,
+		"allow_direct":  true,
+	}, http.StatusCreated, &liveOnly)
+	mustProxyJSON(http.MethodPatch, fmt.Sprintf("/api/v1/users/%d", willDisable.ID), map[string]any{
+		"status": "disabled",
+	}, http.StatusOK, &willDisable)
+	mustProxyJSON(http.MethodDelete, fmt.Sprintf("/api/v1/users/%d", willDelete.ID), nil, http.StatusOK, nil)
+
+	// Trigger POST /api/v1/nodes/{id}/restart on exit-1 and relay-1.
+	exitAgent.grpc.ResetCalls()
+	relayAgent.grpc.ResetCalls()
+
+	var exitRestart, relayRestart server.NodeRestartResponse
+	mustProxyJSON(http.MethodPost, fmt.Sprintf("/api/v1/nodes/%d/restart", exitNode.ID), map[string]any{}, http.StatusOK, &exitRestart)
+	mustProxyJSON(http.MethodPost, fmt.Sprintf("/api/v1/nodes/%d/restart", relayNode.ID), map[string]any{}, http.StatusOK, &relayRestart)
+	if !exitRestart.OK || !relayRestart.OK {
+		t.Fatalf("unexpected restart responses: exit=%+v relay=%+v", exitRestart, relayRestart)
+	}
+
+	// Both agents must immediately re-add live-only and remove disabled/deleted users from disk baseline!
+	assertAgentGRPCAdded(t, exitAgent.grpc, "live-only", "direct-v4")
+	assertAgentGRPCAdded(t, relayAgent.grpc, "live-only", "slot-0-v4")
+	assertAgentGRPCRemoved(t, exitAgent.grpc, "will-disable")
+	assertAgentGRPCRemoved(t, exitAgent.grpc, "will-delete")
+	assertAgentGRPCRemoved(t, relayAgent.grpc, "will-disable")
+	assertAgentGRPCRemoved(t, relayAgent.grpc, "will-delete")
+	for _, g := range []*e2eGRPCClient{exitAgent.grpc, relayAgent.grpc} {
+		if g.CountCalls("add", "will-disable", "") > 0 || g.CountCalls("add", "will-delete", "") > 0 {
+			t.Fatalf("revoked user was illegally resurrected on restart: calls=%+v", g.Calls())
+		}
+		if g.CountCalls("remove", "stay-active", "") > 0 || g.CountCalls("remove", "live-only", "") > 0 {
+			t.Fatalf("active user was illegally removed on restart: calls=%+v", g.Calls())
+		}
+		assertNoProtectedInboundTouched(t, g)
+	}
+
+	// Simulate agent restart (fresh exit agent instance on updated addr, testing EvictNodeClient too)
+	// AND simulated external Xray crash on relayAgent (XrayRunning=false + bumped InstanceID).
+	exitAgent2 := startE2EAgent(
+		t, "exit",
+		caCertPath,
+		filepath.Join(nodeCertDir, "exit-1.crt"),
+		filepath.Join(nodeCertDir, "exit-1.key"),
+		probeTargetSrv.Listener.Addr().String(),
+		"0.50",
+	)
+	mustProxyJSON(http.MethodPatch, fmt.Sprintf("/api/v1/nodes/%d", exitNode.ID), map[string]any{
+		"agent_addr": exitAgent2.addr,
+	}, http.StatusOK, &exitNode)
+
+	relayAgent.runner.SetRunning(false)
+	relayAgent.runner.SetInstanceID("external-restart-2")
+
+	// App.ReconcileDriftOnce(ctx) must recover both nodes cleanly:
+	// - fresh restarted exitAgent2 receives full current config (stay-active + live-only, NO disabled/deleted)
+	// - crashed relayAgent is brought back running with converged config (NO disabled/deleted)
+	if err := app.ReconcileDriftOnce(appCtx); err != nil {
+		t.Fatalf("App.ReconcileDriftOnce: %v", err)
+	}
+
+	relayRunning, _ := relayAgent.runner.IsRunning(appCtx)
+	if !relayRunning {
+		t.Fatalf("expected ReconcileDriftOnce to recover stopped Xray on relayAgent")
+	}
+	for _, tc := range []struct {
+		name string
+		raw  string
+	}{
+		{"exit-restarted", string(exitAgent2.runner.LastConfig())},
+		{"relay-crashed", string(relayAgent.runner.LastConfig())},
+	} {
+		if !strings.Contains(tc.raw, `"stay-active"`) || !strings.Contains(tc.raw, `"live-only"`) {
+			t.Fatalf("%s config after ReconcileDriftOnce missing active users", tc.name)
+		}
+		if strings.Contains(tc.raw, `"will-disable"`) || strings.Contains(tc.raw, `"will-delete"`) {
+			t.Fatalf("%s config after ReconcileDriftOnce resurrected revoked user", tc.name)
+		}
+	}
+
+	// =========================================================================
+	// 5. Subscription listener rate-limit (429) with TrustProxyClient=true
+	// =========================================================================
+	subClient := &http.Client{Timeout: 5 * time.Second}
+	t.Cleanup(subClient.CloseIdleConnections)
+	subURL := fmt.Sprintf("http://%s/%s/%s?format=vless", app.SubAddr(), subPrefix, stayActive.SubToken)
+
+	doSubWithIP := func(targetURL, clientIP string) (*http.Response, []byte) {
+		t.Helper()
+		req, rErr := http.NewRequest(http.MethodGet, targetURL, nil)
+		if rErr != nil {
+			t.Fatalf("NewRequest sub: %v", rErr)
+		}
+		if clientIP != "" {
+			req.Header.Set("X-Real-IP", clientIP)
+		}
+		resp, dErr := subClient.Do(req)
+		if dErr != nil {
+			t.Fatalf("GET %s: %v", targetURL, dErr)
+		}
+		b, readErr := io.ReadAll(resp.Body)
+		_ = resp.Body.Close()
+		if readErr != nil {
+			t.Fatalf("read sub body: %v", readErr)
+		}
+		return resp, b
+	}
+
+	for i := 0; i < sub.DefaultRateLimitBurst; i++ {
+		resp, _ := doSubWithIP(subURL, "198.51.100.77")
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("sub request %d/%d status = %d, want 200", i+1, sub.DefaultRateLimitBurst, resp.StatusCode)
+		}
+	}
+	rlResp, _ := doSubWithIP(subURL, "198.51.100.77")
+	if rlResp.StatusCode != http.StatusTooManyRequests {
+		t.Fatalf("sub request over burst status = %d, want 429", rlResp.StatusCode)
+	}
+	if strings.TrimSpace(rlResp.Header.Get("Retry-After")) == "" {
+		t.Fatalf("expected non-empty Retry-After header on 429 response")
+	}
+
+	// Different X-Real-IP behind loopback proxy gets its own bucket (proving TrustProxyClient wired to sub handler).
+	otherIPResp, _ := doSubWithIP(subURL, "198.51.100.78")
+	if otherIPResp.StatusCode != http.StatusOK {
+		t.Fatalf("different X-Real-IP sub status = %d, want 200", otherIPResp.StatusCode)
+	}
+
+	// /healthz remains exempt even for a rate-limited client IP.
+	hzResp, _ := doSubWithIP("http://"+app.SubAddr()+"/healthz", "198.51.100.77")
+	if hzResp.StatusCode != http.StatusOK {
+		t.Fatalf("sub /healthz for throttled IP status = %d, want 200", hzResp.StatusCode)
+	}
+
+	// Clean teardown & goroutine check.
+	rawClient.CloseIdleConnections()
+	subClient.CloseIdleConnections()
+	closeApp()
+	exitAgent.cancel()
+	exitAgent2.cancel()
+	relayAgent.cancel()
+	<-exitAgent.done
+	<-exitAgent2.done
 	<-relayAgent.done
 
 	deadline := time.Now().Add(2 * time.Second)

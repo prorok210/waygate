@@ -56,6 +56,18 @@ func run(
 	case "admin":
 		return runAdmin(args[1:], stdin, stdout, stderr, lookupEnv)
 
+	case "backup":
+		ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+		defer stop()
+		if err := runBackup(ctx, args[1:], stdout, stderr, lookupEnv); err != nil {
+			if errors.Is(err, flag.ErrHelp) {
+				return 0
+			}
+			fmt.Fprintf(stderr, "waygated backup: %v\n", err)
+			return exitCodeForError(err)
+		}
+		return 0
+
 	case "serve":
 		ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 		defer stop()
@@ -72,7 +84,7 @@ func run(
 }
 
 func printRootUsage(w io.Writer) {
-	fmt.Fprintln(w, "usage: waygated <version|pki|admin|serve>")
+	fmt.Fprintln(w, "usage: waygated <version|pki|admin|backup|serve>")
 }
 
 // stringSliceFlag collects repeated and comma-separated CLI flag values.
@@ -555,6 +567,141 @@ func runAdminResetPassword(args []string, stdin io.Reader, stdout, stderr io.Wri
 		return err
 	}
 	fmt.Fprintf(stdout, "reset password and revoked active sessions for admin %q\n", admin.Username)
+	return nil
+}
+
+func resolveBackupDBPath(cfgFlag string, cfgFlagSet bool, dbFlag string, dbFlagSet bool, lookupEnv func(string) (string, bool)) (string, error) {
+	if dbFlagSet && !cfgFlagSet {
+		clean := strings.TrimSpace(dbFlag)
+		if clean == "" {
+			return "", usageError{errors.New("--db must not be empty")}
+		}
+		return clean, nil
+	}
+
+	cfgPath := resolveConfigPath(cfgFlag, cfgFlagSet, lookupEnv)
+	if cfgPath != "" || !dbFlagSet {
+		cfg, err := config.LoadWithEnv(cfgPath, lookupEnv)
+		if err != nil {
+			return "", err
+		}
+		if dbFlagSet {
+			clean := strings.TrimSpace(dbFlag)
+			if clean == "" {
+				return "", usageError{errors.New("--db must not be empty")}
+			}
+			return clean, nil
+		}
+		return cfg.DBPath, nil
+	}
+	return strings.TrimSpace(dbFlag), nil
+}
+
+func runBackup(ctx context.Context, args []string, stdout, stderr io.Writer, lookupEnv func(string) (string, bool)) error {
+	fs := flag.NewFlagSet("backup", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+
+	var (
+		configPath string
+		dbPathFlag string
+		outPath    string
+	)
+	fs.StringVar(&configPath, "config", "", "Path to waygated JSON config file")
+	fs.StringVar(&dbPathFlag, "db", "", "Path to SQLite database file (overrides db_path from config)")
+	fs.StringVar(&outPath, "out", "", "Destination file path for atomic SQLite backup snapshot")
+
+	if err := fs.Parse(args); err != nil {
+		return usageError{err}
+	}
+	if fs.NArg() > 0 {
+		return usageError{fmt.Errorf("unexpected positional arguments: %v", fs.Args())}
+	}
+	if strings.TrimSpace(outPath) == "" {
+		return usageError{errors.New("--out is required")}
+	}
+	if strings.TrimSpace(outPath) == ":memory:" {
+		return usageError{errors.New("--out must be a file path")}
+	}
+
+	setFlags := make(map[string]bool)
+	fs.Visit(func(f *flag.Flag) { setFlags[f.Name] = true })
+
+	dbPath, err := resolveBackupDBPath(configPath, setFlags["config"], dbPathFlag, setFlags["db"], lookupEnv)
+	if err != nil {
+		return err
+	}
+	if strings.TrimSpace(dbPath) == ":memory:" {
+		return usageError{errors.New("--db must be a file path")}
+	}
+
+	cleanDB, err := validateRegularFilePath(dbPath)
+	if err != nil {
+		return fmt.Errorf("source database path: %w", err)
+	}
+	absDB, err := filepath.Abs(cleanDB)
+	if err != nil {
+		return fmt.Errorf("resolve source database path: %w", err)
+	}
+	absDB = filepath.Clean(absDB)
+	if err := checkNoSymlinkComponents(absDB, false); err != nil {
+		return fmt.Errorf("source database: %w", err)
+	}
+	dbInfo, err := os.Lstat(absDB)
+	if err != nil {
+		return fmt.Errorf("stat source database: %w", err)
+	}
+	if dbInfo.Mode()&os.ModeSymlink != 0 {
+		return fmt.Errorf("source database: %w: %s", errSymlinkPath, filepath.Base(absDB))
+	}
+	if !dbInfo.Mode().IsRegular() {
+		return fmt.Errorf("source database %s is not a regular file", filepath.Base(absDB))
+	}
+
+	cleanOut, err := validateRegularFilePath(outPath)
+	if err != nil {
+		return fmt.Errorf("backup destination path: %w", err)
+	}
+	absOut, err := filepath.Abs(cleanOut)
+	if err != nil {
+		return fmt.Errorf("resolve backup destination path: %w", err)
+	}
+	absOut = filepath.Clean(absOut)
+	if absOut == absDB {
+		return errors.New("backup destination must differ from source database path")
+	}
+	if err := checkNoSymlinkComponents(absOut, true); err != nil {
+		return fmt.Errorf("backup destination: %w", err)
+	}
+
+	st, err := store.Open(absDB)
+	if err != nil {
+		return fmt.Errorf("open database: %w", err)
+	}
+	defer func() {
+		if st != nil {
+			_ = st.Close()
+		}
+	}()
+
+	if err := st.Backup(ctx, absOut); err != nil {
+		return err
+	}
+
+	outInfo, err := os.Lstat(absOut)
+	if err != nil {
+		return fmt.Errorf("stat backup output: %w", err)
+	}
+	if outInfo.Mode()&os.ModeSymlink != 0 || !outInfo.Mode().IsRegular() {
+		return errors.New("backup destination is not a regular file")
+	}
+
+	closeErr := st.Close()
+	st = nil
+	if closeErr != nil {
+		return fmt.Errorf("close database: %w", closeErr)
+	}
+
+	fmt.Fprintf(stdout, "backed up database to %s (%d bytes)\n", cleanOut, outInfo.Size())
 	return nil
 }
 
