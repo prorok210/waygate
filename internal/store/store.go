@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -17,6 +18,9 @@ const (
 	// timeFormat stores UTC timestamps with fixed-width nanoseconds so SQLite
 	// string comparisons and ORDER BY match chronological order exactly.
 	timeFormat = "2006-01-02T15:04:05.000000000Z"
+
+	// readPoolMaxOpenConns bounds the dedicated read-only WAL SQLite connection pool.
+	readPoolMaxOpenConns = 4
 )
 
 var (
@@ -29,9 +33,11 @@ var (
 )
 
 // Store wraps an embedded SQLite database configured with WAL mode, foreign keys,
-// and versioned schema migrations.
+// a dedicated read-only WAL connection pool for file-backed databases, and versioned
+// schema migrations.
 type Store struct {
 	db     *sql.DB
+	readDB *sql.DB
 	dbPath string
 	memory bool
 }
@@ -124,9 +130,63 @@ func Open(dbPath string) (*Store, error) {
 			_ = db.Close()
 			return nil, err
 		}
+		readDB, err := openReadPool(cleanPath)
+		if err != nil {
+			_ = db.Close()
+			return nil, err
+		}
+		s.readDB = readDB
 	}
 
 	return s, nil
+}
+
+func readOnlyWALDSN(cleanPath string) string {
+	u := url.URL{
+		Scheme:   "file",
+		Path:     cleanPath,
+		RawQuery: "mode=ro&_pragma=query_only(ON)&_pragma=busy_timeout(5000)",
+	}
+	return u.String()
+}
+
+func openReadPool(cleanPath string) (*sql.DB, error) {
+	readDB, err := sql.Open("sqlite", readOnlyWALDSN(cleanPath))
+	if err != nil {
+		return nil, fmt.Errorf("store: open sqlite read pool: %w", err)
+	}
+	readDB.SetMaxOpenConns(readPoolMaxOpenConns)
+	readDB.SetMaxIdleConns(readPoolMaxOpenConns)
+
+	var queryOnly int
+	if err := readDB.QueryRow("PRAGMA query_only;").Scan(&queryOnly); err != nil {
+		_ = readDB.Close()
+		return nil, fmt.Errorf("store: verify read pool query_only pragma: %w", err)
+	}
+	if queryOnly != 1 {
+		_ = readDB.Close()
+		return nil, errors.New("store: read pool query_only pragma failed to enable")
+	}
+
+	var busyTimeout int
+	if err := readDB.QueryRow("PRAGMA busy_timeout;").Scan(&busyTimeout); err != nil {
+		_ = readDB.Close()
+		return nil, fmt.Errorf("store: verify read pool busy_timeout pragma: %w", err)
+	}
+	if busyTimeout != 5000 {
+		_ = readDB.Close()
+		return nil, fmt.Errorf("store: expected read pool busy_timeout=5000, got %d", busyTimeout)
+	}
+	return readDB, nil
+}
+
+// reader returns the dedicated read-only WAL pool for file-backed stores,
+// falling back to the primary connection for :memory: stores.
+func (s *Store) reader() *sql.DB {
+	if s.readDB != nil {
+		return s.readDB
+	}
+	return s.db
 }
 
 func (s *Store) configurePragmas() error {
@@ -162,20 +222,33 @@ func (s *Store) configurePragmas() error {
 	return nil
 }
 
-// Close closes the underlying SQLite database.
+// Close closes the underlying SQLite read pool and primary database connection.
 func (s *Store) Close() error {
-	if s == nil || s.db == nil {
+	if s == nil {
 		return nil
 	}
-	return s.db.Close()
+	var readErr, dbErr error
+	if s.readDB != nil && s.readDB != s.db {
+		readErr = s.readDB.Close()
+	}
+	if s.db != nil {
+		dbErr = s.db.Close()
+	}
+	return errors.Join(readErr, dbErr)
 }
 
-// Ping verifies database connectivity.
+// Ping verifies database connectivity for both the primary writer and read pool (if configured).
 func (s *Store) Ping(ctx context.Context) error {
 	if s == nil || s.db == nil {
 		return errors.New("store: database is closed")
 	}
-	return s.db.PingContext(ctx)
+	if err := s.db.PingContext(ctx); err != nil {
+		return err
+	}
+	if s.readDB != nil && s.readDB != s.db {
+		return s.readDB.PingContext(ctx)
+	}
+	return nil
 }
 
 // Backup writes a consistent snapshot of the SQLite database to destPath using

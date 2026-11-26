@@ -5,9 +5,14 @@ import (
 	"crypto/rand"
 	"crypto/tls"
 	"encoding/base32"
+	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -302,7 +307,8 @@ func TestTOTPFullLifecycleReplayAndRecoveryCodes(t *testing.T) {
 		t.Fatal("TOTP secret must be encrypted at rest")
 	}
 
-	// 2. Enable rejects wrong code, accepts live code, returns 8 XXXX-XXXX recovery codes.
+	// 2. Enable rejects wrong code, accepts live code, returns 8 XXXX-XXXX-XXXX-XXXX recovery codes
+	// and stores recovery_hashes_json encrypted at rest.
 	if _, err := mgr.EnableTOTP(ctx, admin.ID, "000000"); !errors.Is(err, ErrInvalidTOTPCode) {
 		t.Fatalf("expected ErrInvalidTOTPCode for wrong code, got %v", err)
 	}
@@ -318,9 +324,25 @@ func TestTOTPFullLifecycleReplayAndRecoveryCodes(t *testing.T) {
 		t.Fatalf("expected %d recovery codes, got %d", RecoveryCodeCount, len(recoveryCodes))
 	}
 	for _, rc := range recoveryCodes {
-		if len(rc) != 9 || rc[4] != '-' {
-			t.Fatalf("recovery code not formatted XXXX-XXXX: %q", rc)
+		if len(rc) != 19 || rc[4] != '-' || rc[9] != '-' || rc[14] != '-' {
+			t.Fatalf("recovery code not formatted XXXX-XXXX-XXXX-XXXX: %q", rc)
 		}
+		clean := strings.ReplaceAll(rc, "-", "")
+		if len(clean) != RecoveryCodeLength {
+			t.Fatalf("recovery code clean len = %d, want %d", len(clean), RecoveryCodeLength)
+		}
+		for i := 0; i < len(clean); i++ {
+			if !strings.ContainsRune(recoveryAlphabet, rune(clean[i])) {
+				t.Fatalf("recovery code %q contains non-alphabet char %q", rc, clean[i])
+			}
+		}
+	}
+	afterEnable, err := st.GetAdminByID(ctx, admin.ID)
+	if err != nil {
+		t.Fatalf("GetAdminByID after enable: %v", err)
+	}
+	if !strings.HasPrefix(afterEnable.RecoveryHashesJSON, crypto.VersionPrefix) || strings.Contains(afterEnable.RecoveryHashesJSON, `"salt"`) {
+		t.Fatalf("recovery_hashes_json must be encrypted at rest with %q prefix, got %q", crypto.VersionPrefix, afterEnable.RecoveryHashesJSON)
 	}
 
 	// Re-running setup while enabled must fail closed.
@@ -757,7 +779,57 @@ func TestClientIPMultiHeaderXFF(t *testing.T) {
 			remoteAddr: "[::1]:54321",
 			xffHeaders: []string{"2001:db8::1", "2001:db8::99"},
 			trustProxy: true,
-			want:       "2001:db8::99",
+			want:       "2001:db8::/64",
+		},
+		{
+			name:       "ipv6-distinct-64-prefixes-rightmost-wins",
+			remoteAddr: "[::1]:54321",
+			xffHeaders: []string{"2001:db8:0:1::1", "2001:db8:0:2::99"},
+			trustProxy: true,
+			want:       "2001:db8:0:2::/64",
+		},
+		{
+			name:       "ipv6-direct-remote-bucketed-to-64",
+			remoteAddr: "[2001:db8:abcd:1::42]:54321",
+			trustProxy: false,
+			want:       "2001:db8:abcd:1::/64",
+		},
+		{
+			name:       "ipv4-mapped-ipv6-unmapped-not-bucketed-to-64",
+			remoteAddr: "127.0.0.1:54321",
+			xriHeaders: []string{"::ffff:198.51.100.77"},
+			trustProxy: true,
+			want:       "198.51.100.77",
+		},
+		{
+			name:       "x-real-ip-takes-precedence-over-spoofed-xff",
+			remoteAddr: "127.0.0.1:54321",
+			xffHeaders: []string{"203.0.113.1, 203.0.113.2"},
+			xriHeaders: []string{"198.51.100.44"},
+			trustProxy: true,
+			want:       "198.51.100.44",
+		},
+		{
+			name:       "invalid-x-real-ip-falls-back-to-rightmost-xff",
+			remoteAddr: "127.0.0.1:54321",
+			xffHeaders: []string{"203.0.113.1, 198.51.100.66"},
+			xriHeaders: []string{"not-an-ip", "fe80::1%eth0"},
+			trustProxy: true,
+			want:       "198.51.100.66",
+		},
+		{
+			name:       "x-real-ip-ignored-when-untrusted",
+			remoteAddr: "127.0.0.1:54321",
+			xriHeaders: []string{"198.51.100.44"},
+			trustProxy: false,
+			want:       "127.0.0.1",
+		},
+		{
+			name:       "x-real-ip-ignored-when-non-loopback",
+			remoteAddr: "198.51.100.25:54321",
+			xriHeaders: []string{"203.0.113.44"},
+			trustProxy: true,
+			want:       "198.51.100.25",
 		},
 		{
 			name:       "zoned-ip-skipped",
@@ -884,5 +956,499 @@ func TestTOTPEnableDisableRevokesAllSessionsAndRotates(t *testing.T) {
 	storedSessions, err = st.ListSessionsByAdminID(ctx, admin.ID)
 	if err != nil || len(storedSessions) != 1 {
 		t.Fatalf("expected exactly 1 active session after DisableTOTPAndRotateSession, got %d err=%v", len(storedSessions), err)
+	}
+}
+
+func TestArgon2ConcurrencySemaphoreAndErrAuthBusy(t *testing.T) {
+	ctx := context.Background()
+	pwd := newTestPassword(t)
+
+	// Already-cancelled context must fail immediately with ErrAuthBusy.
+	cancelledCtx, cancel := context.WithCancel(ctx)
+	cancel()
+	if _, err := HashPasswordContext(cancelledCtx, pwd); !errors.Is(err, ErrAuthBusy) {
+		t.Fatalf("HashPasswordContext(cancelled) err = %v, want ErrAuthBusy", err)
+	}
+	validHash, err := HashPassword(pwd)
+	if err != nil {
+		t.Fatalf("HashPassword: %v", err)
+	}
+	if _, err := VerifyPasswordContext(cancelledCtx, pwd, validHash); !errors.Is(err, ErrAuthBusy) {
+		t.Fatalf("VerifyPasswordContext(cancelled) err = %v, want ErrAuthBusy", err)
+	}
+
+	// Deterministic saturation test via SetArgon2MaxConcurrency(1).
+	restore := SetArgon2MaxConcurrency(1)
+	defer restore()
+	sem := getDefaultArgon2Sem()
+	sem <- struct{}{} // occupy the sole slot
+	shortCtx, shortCancel := context.WithTimeout(ctx, 20*time.Millisecond)
+	defer shortCancel()
+	if _, err := HashPasswordContext(shortCtx, pwd); !errors.Is(err, ErrAuthBusy) {
+		<-sem
+		t.Fatalf("saturated HashPasswordContext err = %v, want ErrAuthBusy", err)
+	}
+	shortCtx2, shortCancel2 := context.WithTimeout(ctx, 20*time.Millisecond)
+	defer shortCancel2()
+	if _, err := VerifyPasswordContext(shortCtx2, pwd, validHash); !errors.Is(err, ErrAuthBusy) {
+		<-sem
+		t.Fatalf("saturated VerifyPasswordContext err = %v, want ErrAuthBusy", err)
+	}
+	<-sem // release slot
+	if ok, err := VerifyPasswordContext(ctx, pwd, validHash); err != nil || !ok {
+		t.Fatalf("VerifyPasswordContext after release = (%v, %v), want (true, nil)", ok, err)
+	}
+
+	// Manager-level bounded concurrency semaphore propagates ErrAuthBusy across
+	// Login (known + unknown user), CreateAdmin, ResetAdminPassword, and DisableTOTP.
+	st, err := store.Open(":memory:")
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	defer st.Close()
+	now := time.Date(2026, 5, 1, 10, 0, 0, 0, time.UTC)
+	mgr, err := NewManager(ManagerConfig{
+		Store:                st,
+		Cipher:               newTestBox(t),
+		Now:                  func() time.Time { return now },
+		Argon2MaxConcurrency: 1,
+		Argon2AcquireTimeout: 20 * time.Millisecond,
+	})
+	if err != nil {
+		t.Fatalf("NewManager: %v", err)
+	}
+
+	// Eager dummy hash initialization in NewManager must already be populated.
+	if dummyHashVal == "" {
+		t.Fatal("expected dummyHashVal to be eagerly initialized by NewManager")
+	}
+	if _, initializedNow := ensureDummyHash(); initializedNow {
+		t.Fatal("ensureDummyHash must not re-run after NewManager eager initialization")
+	}
+
+	adm, err := mgr.CreateAdmin(ctx, "semadmin", pwd)
+	if err != nil {
+		t.Fatalf("CreateAdmin: %v", err)
+	}
+	setup, err := mgr.BeginTOTPSetup(ctx, adm.ID)
+	if err != nil {
+		t.Fatalf("BeginTOTPSetup: %v", err)
+	}
+	totpCode, _ := GenerateTOTPCode(setup.Secret, now)
+	if _, err := mgr.EnableTOTP(ctx, adm.ID, totpCode); err != nil {
+		t.Fatalf("EnableTOTP: %v", err)
+	}
+
+	// Occupy Manager's sole semaphore slot and verify every password-hashing entrypoint returns ErrAuthBusy.
+	mgr.hashSem <- struct{}{}
+	if _, err := mgr.Login(ctx, "semadmin", pwd, "192.0.2.1"); !errors.Is(err, ErrAuthBusy) {
+		<-mgr.hashSem
+		t.Fatalf("saturated Login(known) err = %v, want ErrAuthBusy", err)
+	}
+	if _, err := mgr.Login(ctx, "unknown-user", pwd, "192.0.2.1"); !errors.Is(err, ErrAuthBusy) {
+		<-mgr.hashSem
+		t.Fatalf("saturated Login(unknown) err = %v, want ErrAuthBusy", err)
+	}
+	if _, err := mgr.CreateAdmin(ctx, "otheradmin", pwd); !errors.Is(err, ErrAuthBusy) {
+		<-mgr.hashSem
+		t.Fatalf("saturated CreateAdmin err = %v, want ErrAuthBusy", err)
+	}
+	if err := mgr.ResetAdminPassword(ctx, adm.ID, newTestPassword(t)); !errors.Is(err, ErrAuthBusy) {
+		<-mgr.hashSem
+		t.Fatalf("saturated ResetAdminPassword err = %v, want ErrAuthBusy", err)
+	}
+	if err := mgr.DisableTOTP(ctx, adm.ID, pwd, totpCode); !errors.Is(err, ErrAuthBusy) {
+		<-mgr.hashSem
+		t.Fatalf("saturated DisableTOTP err = %v, want ErrAuthBusy", err)
+	}
+	<-mgr.hashSem
+
+	// Once slot is free, unknown user fails with ErrInvalidCredentials and known user succeeds.
+	if _, err := mgr.Login(ctx, "unknown-user", pwd, "192.0.2.1"); !errors.Is(err, ErrInvalidCredentials) {
+		t.Fatalf("Login(unknown) after release err = %v, want ErrInvalidCredentials", err)
+	}
+	if res, err := mgr.Login(ctx, "semadmin", pwd, "192.0.2.1"); err != nil || !res.TOTPRequired {
+		t.Fatalf("Login(known) after release = (%+v, %v), want TOTPRequired=true", res, err)
+	}
+
+	// Concurrent burst under -race with bounded concurrency=2 all succeed cleanly.
+	burstMgr, err := NewManager(ManagerConfig{
+		Store:                st,
+		Cipher:               newTestBox(t),
+		Now:                  func() time.Time { return now },
+		Argon2MaxConcurrency: 2,
+	})
+	if err != nil {
+		t.Fatalf("NewManager burst: %v", err)
+	}
+	var wg sync.WaitGroup
+	errs := make(chan error, 6)
+	for range 6 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			res, err := burstMgr.Login(ctx, "semadmin", pwd, "192.0.2.2")
+			if err != nil || !res.TOTPRequired {
+				errs <- fmt.Errorf("burst login: res=%+v err=%v", res, err)
+			}
+		}()
+	}
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		t.Fatal(err)
+	}
+}
+
+func TestPersistentTOTPReplayAcrossRestartAndChallengeRevocation(t *testing.T) {
+	ctx := context.Background()
+	dbPath := filepath.Join(t.TempDir(), "totp", "waygate.db")
+	box := newTestBox(t)
+
+	var clockMu sync.Mutex
+	now := time.Date(2026, 6, 1, 10, 0, 0, 0, time.UTC)
+	nowFn := func() time.Time {
+		clockMu.Lock()
+		defer clockMu.Unlock()
+		return now
+	}
+
+	st1, err := store.Open(dbPath)
+	if err != nil {
+		t.Fatalf("Open #1: %v", err)
+	}
+	mgr1, err := NewManager(ManagerConfig{
+		Store:        st1,
+		Cipher:       box,
+		SessionTTL:   time.Hour,
+		ChallengeTTL: 5 * time.Minute,
+		Now:          nowFn,
+	})
+	if err != nil {
+		_ = st1.Close()
+		t.Fatalf("NewManager #1: %v", err)
+	}
+
+	pwd := newTestPassword(t)
+	adm, err := mgr1.CreateAdmin(ctx, "persistadmin", pwd)
+	if err != nil {
+		_ = st1.Close()
+		t.Fatalf("CreateAdmin: %v", err)
+	}
+	setup, err := mgr1.BeginTOTPSetup(ctx, adm.ID)
+	if err != nil {
+		_ = st1.Close()
+		t.Fatalf("BeginTOTPSetup: %v", err)
+	}
+	step0Code, _ := GenerateTOTPCode(setup.Secret, now)
+	if _, err := mgr1.EnableTOTP(ctx, adm.ID, step0Code); err != nil {
+		_ = st1.Close()
+		t.Fatalf("EnableTOTP: %v", err)
+	}
+
+	// Advance 30s and complete login #1.
+	clockMu.Lock()
+	now = now.Add(30 * time.Second)
+	clockMu.Unlock()
+	step1Code, _ := GenerateTOTPCode(setup.Secret, nowFn())
+	ch1, err := mgr1.Login(ctx, "persistadmin", pwd, "198.51.100.1")
+	if err != nil {
+		_ = st1.Close()
+		t.Fatalf("Login #1: %v", err)
+	}
+	if _, err := mgr1.CompleteTOTP(ctx, ch1.ChallengeToken, step1Code, "198.51.100.1"); err != nil {
+		_ = st1.Close()
+		t.Fatalf("CompleteTOTP #1: %v", err)
+	}
+	if err := st1.Close(); err != nil {
+		t.Fatalf("Close #1: %v", err)
+	}
+
+	// Simulate full process restart: reopen SQLite and construct a brand-new Manager (empty in-memory replay map).
+	st2, err := store.Open(dbPath)
+	if err != nil {
+		t.Fatalf("Open #2: %v", err)
+	}
+	defer st2.Close()
+	mgr2, err := NewManager(ManagerConfig{
+		Store:        st2,
+		Cipher:       box,
+		SessionTTL:   time.Hour,
+		ChallengeTTL: 5 * time.Minute,
+		Now:          nowFn,
+	})
+	if err != nil {
+		t.Fatalf("NewManager #2: %v", err)
+	}
+
+	chRestart, err := mgr2.Login(ctx, "persistadmin", pwd, "198.51.100.1")
+	if err != nil {
+		t.Fatalf("Login after restart: %v", err)
+	}
+	// Replaying step1Code across restart MUST be rejected by persisted totp_last_step.
+	if _, err := mgr2.CompleteTOTP(ctx, chRestart.ChallengeToken, step1Code, "198.51.100.1"); !errors.Is(err, ErrTOTPReplay) {
+		t.Fatalf("replay step1 across restart err = %v, want ErrTOTPReplay", err)
+	}
+	// Replaying earlier step0Code (still in ±1 skew window) MUST also be rejected.
+	if _, err := mgr2.CompleteTOTP(ctx, chRestart.ChallengeToken, step0Code, "198.51.100.1"); !errors.Is(err, ErrTOTPReplay) {
+		t.Fatalf("replay step0 across restart err = %v, want ErrTOTPReplay", err)
+	}
+	// Next step (+30s) succeeds.
+	clockMu.Lock()
+	now = now.Add(30 * time.Second)
+	clockMu.Unlock()
+	step2Code, _ := GenerateTOTPCode(setup.Secret, nowFn())
+	if res, err := mgr2.CompleteTOTP(ctx, chRestart.ChallengeToken, step2Code, "198.51.100.1"); err != nil || !res.Authenticated {
+		t.Fatalf("CompleteTOTP step2 after restart = (%+v, %v), want authenticated", res, err)
+	}
+
+	// Challenge revocation on ResetAdminPassword.
+	chBeforeReset, err := mgr2.Login(ctx, "persistadmin", pwd, "198.51.100.2")
+	if err != nil || !chBeforeReset.TOTPRequired {
+		t.Fatalf("Login before reset: res=%+v err=%v", chBeforeReset, err)
+	}
+	newPwd := newTestPassword(t)
+	if err := mgr2.ResetAdminPassword(ctx, adm.ID, newPwd); err != nil {
+		t.Fatalf("ResetAdminPassword: %v", err)
+	}
+	clockMu.Lock()
+	now = now.Add(30 * time.Second)
+	clockMu.Unlock()
+	step3Code, _ := GenerateTOTPCode(setup.Secret, nowFn())
+	if _, err := mgr2.CompleteTOTP(ctx, chBeforeReset.ChallengeToken, step3Code, "198.51.100.2"); !errors.Is(err, ErrInvalidChallenge) {
+		t.Fatalf("CompleteTOTP after ResetAdminPassword err = %v, want ErrInvalidChallenge", err)
+	}
+
+	// Challenge revocation on DisableTOTP.
+	chBeforeDisable, err := mgr2.Login(ctx, "persistadmin", newPwd, "198.51.100.3")
+	if err != nil || !chBeforeDisable.TOTPRequired {
+		t.Fatalf("Login before disable: res=%+v err=%v", chBeforeDisable, err)
+	}
+	if err := mgr2.DisableTOTP(ctx, adm.ID, newPwd, step3Code); err != nil {
+		t.Fatalf("DisableTOTP: %v", err)
+	}
+	clockMu.Lock()
+	now = now.Add(30 * time.Second)
+	clockMu.Unlock()
+	step4Code, _ := GenerateTOTPCode(setup.Secret, nowFn())
+	if _, err := mgr2.CompleteTOTP(ctx, chBeforeDisable.ChallengeToken, step4Code, "198.51.100.3"); !errors.Is(err, ErrInvalidChallenge) {
+		t.Fatalf("CompleteTOTP after DisableTOTP err = %v, want ErrInvalidChallenge", err)
+	}
+}
+
+// nonPersistentAuthStore wraps *store.Store without exposing AdvanceAdminTOTPLastStep
+// to verify graceful fallback to the in-memory TOTP replay guard for mock stores.
+type nonPersistentAuthStore struct {
+	AuthStore
+}
+
+func TestTOTPReplayFallbackWithoutPersistentStore(t *testing.T) {
+	ctx := context.Background()
+	st, err := store.Open(":memory:")
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	defer st.Close()
+
+	now := time.Date(2026, 6, 10, 12, 0, 0, 0, time.UTC)
+	mgr, err := NewManager(ManagerConfig{
+		Store:  nonPersistentAuthStore{AuthStore: st},
+		Cipher: newTestBox(t),
+		Now:    func() time.Time { return now },
+	})
+	if err != nil {
+		t.Fatalf("NewManager: %v", err)
+	}
+
+	pwd := newTestPassword(t)
+	adm, err := mgr.CreateAdmin(ctx, "fallbackadmin", pwd)
+	if err != nil {
+		t.Fatalf("CreateAdmin: %v", err)
+	}
+	setup, err := mgr.BeginTOTPSetup(ctx, adm.ID)
+	if err != nil {
+		t.Fatalf("BeginTOTPSetup: %v", err)
+	}
+	code, _ := GenerateTOTPCode(setup.Secret, now)
+	if _, err := mgr.EnableTOTP(ctx, adm.ID, code); err != nil {
+		t.Fatalf("EnableTOTP: %v", err)
+	}
+	ch, err := mgr.Login(ctx, "fallbackadmin", pwd, "192.0.2.50")
+	if err != nil {
+		t.Fatalf("Login: %v", err)
+	}
+	if _, err := mgr.CompleteTOTP(ctx, ch.ChallengeToken, code, "192.0.2.50"); !errors.Is(err, ErrTOTPReplay) {
+		t.Fatalf("expected in-memory ErrTOTPReplay fallback, got %v", err)
+	}
+}
+
+func TestLegacyPlaintextRecoveryCodesUpgradeToEncrypted(t *testing.T) {
+	ctx := context.Background()
+	now := time.Date(2026, 7, 1, 10, 0, 0, 0, time.UTC)
+	mgr, st, _ := newTestManager(t, &now)
+
+	pwd := newTestPassword(t)
+	adm, err := mgr.CreateAdmin(ctx, "legacyrc", pwd)
+	if err != nil {
+		t.Fatalf("CreateAdmin: %v", err)
+	}
+	setup, err := mgr.BeginTOTPSetup(ctx, adm.ID)
+	if err != nil {
+		t.Fatalf("BeginTOTPSetup: %v", err)
+	}
+	code, _ := GenerateTOTPCode(setup.Secret, now)
+	if _, err := mgr.EnableTOTP(ctx, adm.ID, code); err != nil {
+		t.Fatalf("EnableTOTP: %v", err)
+	}
+
+	// Overwrite recovery_hashes_json with a legacy plaintext JSON array of 8-char recovery codes.
+	legacyCodes := []string{"ABCD-EFGH", "JKLM-NPQR"}
+	entries := make([]recoveryHashEntry, 0, len(legacyCodes))
+	for _, c := range legacyCodes {
+		salt := make([]byte, recoverySaltLen)
+		if _, err := rand.Read(salt); err != nil {
+			t.Fatalf("rand salt: %v", err)
+		}
+		norm := strings.ReplaceAll(c, "-", "")
+		digest := hashRecoveryCode(salt, norm)
+		entries = append(entries, recoveryHashEntry{
+			Salt: base64.RawStdEncoding.EncodeToString(salt),
+			Hash: hex.EncodeToString(digest[:]),
+		})
+	}
+	legacyJSON, err := json.Marshal(entries)
+	if err != nil {
+		t.Fatalf("marshal legacy JSON: %v", err)
+	}
+	storedAdmin, err := st.GetAdminByID(ctx, adm.ID)
+	if err != nil {
+		t.Fatalf("GetAdminByID: %v", err)
+	}
+	if err := st.UpdateAdminTOTP(ctx, adm.ID, storedAdmin.TOTPSecretEnc, true, string(legacyJSON)); err != nil {
+		t.Fatalf("UpdateAdminTOTP legacy plaintext: %v", err)
+	}
+
+	// First legacy 8-char code must work AND transparently re-encrypt remaining hashes with "v1:".
+	ch1, err := mgr.Login(ctx, "legacyrc", pwd, "198.51.100.10")
+	if err != nil {
+		t.Fatalf("Login #1: %v", err)
+	}
+	res1, err := mgr.CompleteTOTP(ctx, ch1.ChallengeToken, "abcd-efgh", "198.51.100.10")
+	if err != nil || !res1.Authenticated {
+		t.Fatalf("legacy recovery code #1 failed: res=%+v err=%v", res1, err)
+	}
+
+	upgraded, err := st.GetAdminByID(ctx, adm.ID)
+	if err != nil {
+		t.Fatalf("GetAdminByID upgraded: %v", err)
+	}
+	if !strings.HasPrefix(upgraded.RecoveryHashesJSON, crypto.VersionPrefix) {
+		t.Fatalf("expected remaining recovery hashes encrypted with %q prefix, got %q", crypto.VersionPrefix, upgraded.RecoveryHashesJSON)
+	}
+
+	// Reusing consumed legacy code fails; second legacy code works from encrypted row.
+	ch2, err := mgr.Login(ctx, "legacyrc", pwd, "198.51.100.10")
+	if err != nil {
+		t.Fatalf("Login #2: %v", err)
+	}
+	if _, err := mgr.CompleteTOTP(ctx, ch2.ChallengeToken, "ABCD-EFGH", "198.51.100.10"); !errors.Is(err, ErrInvalidTOTPCode) {
+		t.Fatalf("reused legacy recovery code err = %v, want ErrInvalidTOTPCode", err)
+	}
+	res2, err := mgr.CompleteTOTP(ctx, ch2.ChallengeToken, "JKLM NPQR", "198.51.100.10")
+	if err != nil || !res2.Authenticated {
+		t.Fatalf("second legacy recovery code failed: res=%+v err=%v", res2, err)
+	}
+}
+
+func TestRateLimiterIPv6BucketingAndThrottledEvictionProtection(t *testing.T) {
+	t.Parallel()
+
+	var mu sync.Mutex
+	now := time.Date(2026, 8, 1, 0, 0, 0, 0, time.UTC)
+	rl := NewRateLimiter(RateLimiterConfig{
+		Limit:      3,
+		Window:     time.Minute,
+		MaxEntries: 4,
+		Now: func() time.Time {
+			mu.Lock()
+			defer mu.Unlock()
+			return now
+		},
+	})
+
+	// IPv6 /64 address rotation within 2001:db8:abcd:1::/64 shares a single bucket.
+	for _, ip := range []string{"2001:db8:abcd:1::1", "2001:db8:abcd:1::2", "2001:db8:abcd:1::ff"} {
+		if ok, _ := rl.Allow(ip); !ok {
+			t.Fatalf("expected %s allowed within limit", ip)
+		}
+	}
+	if ok, retry := rl.Allow("2001:db8:abcd:1:ffff::9"); ok || retry <= 0 {
+		t.Fatalf("4th address in same /64 must be rate-limited, ok=%v retry=%v", ok, retry)
+	}
+	// A distinct /64 prefix gets its own independent bucket.
+	if ok, _ := rl.Allow("2001:db8:abcd:2::1"); !ok {
+		t.Fatal("distinct /64 prefix should be allowed")
+	}
+
+	// Eviction must preserve actively throttled buckets when flooded with non-throttled IPs.
+	for i := 1; i <= 25; i++ {
+		mu.Lock()
+		now = now.Add(time.Second)
+		mu.Unlock()
+		if ok, _ := rl.Allow(fmt.Sprintf("198.51.100.%d", i)); !ok {
+			t.Fatalf("fresh flood IP %d should be allowed", i)
+		}
+		if rl.Len() > 4 {
+			t.Fatalf("Len() = %d > MaxEntries=4", rl.Len())
+		}
+	}
+	// Throttled IPv6 /64 bucket MUST STILL BE BLOCKED after the flood!
+	if ok, retry := rl.Allow("2001:db8:abcd:1::1234"); ok || retry <= 0 {
+		t.Fatalf("actively throttled /64 bucket was prematurely evicted by non-throttled flood! ok=%v retry=%v", ok, retry)
+	}
+
+	// When non-throttled buckets compete for eviction, lowest-count is evicted before higher-count.
+	rl2 := NewRateLimiter(RateLimiterConfig{
+		Limit:      3,
+		Window:     time.Minute,
+		MaxEntries: 2,
+		Now: func() time.Time {
+			mu.Lock()
+			defer mu.Unlock()
+			return now
+		},
+	})
+	_, _ = rl2.Allow("192.0.2.10")
+	_, _ = rl2.Allow("192.0.2.10") // count=2 (older)
+	mu.Lock()
+	now = now.Add(time.Second)
+	mu.Unlock()
+	_, _ = rl2.Allow("192.0.2.20") // count=1 (newer)
+	mu.Lock()
+	now = now.Add(time.Second)
+	mu.Unlock()
+	_, _ = rl2.Allow("192.0.2.30") // triggers eviction: must evict 192.0.2.20 (count=1), keeping 192.0.2.10 (count=2)
+	// 192.0.2.10 should now reach limit on its 3rd call and deny its 4th call!
+	if ok, _ := rl2.Allow("192.0.2.10"); !ok {
+		t.Fatal("192.0.2.10 3rd attempt should be allowed")
+	}
+	if ok, _ := rl2.Allow("192.0.2.10"); ok {
+		t.Fatal("192.0.2.10 should have been preserved (count=2) and denied on 4th attempt")
+	}
+
+	// Concurrent -race stress test with IPv6 keys and bounded eviction.
+	var wg sync.WaitGroup
+	for g := range 8 {
+		wg.Add(1)
+		go func(id int) {
+			defer wg.Done()
+			for j := range 20 {
+				_, _ = rl.Allow(fmt.Sprintf("2001:db8:%x:%x::%x", id, j%5, j))
+			}
+		}(g)
+	}
+	wg.Wait()
+	if rl.Len() > 4 {
+		t.Fatalf("concurrent Len() = %d > MaxEntries=4", rl.Len())
 	}
 }

@@ -77,7 +77,7 @@ func (s *Store) GetLatestMetricSample(ctx context.Context, nodeID int64) (*Metri
 		m         MetricSample
 		xrayUpInt int
 	)
-	err := s.db.QueryRowContext(ctx, `
+	err := s.reader().QueryRowContext(ctx, `
 		SELECT id, node_id, ts, cpu_pct, mem_used_bytes, mem_total_bytes,
 		       net_rx_bps, net_tx_bps, disk_used_pct, load1, xray_up, active_users
 		FROM metric_samples
@@ -501,18 +501,54 @@ func (s *Store) ListIPChecks(ctx context.Context, nodeID int64, limit int) ([]IP
 	return out, nil
 }
 
-// GetLatestIPChecks returns the single most recent check per (ip, family) for a node.
-func (s *Store) GetLatestIPChecks(ctx context.Context, nodeID int64) ([]IPCheck, error) {
-	rows, err := s.db.QueryContext(ctx, `
+// ListAllIPChecks returns recent IP checks across all nodes ordered by checked_at DESC, id DESC.
+func (s *Store) ListAllIPChecks(ctx context.Context, limit int) ([]IPCheck, error) {
+	if limit <= 0 {
+		limit = 100
+	}
+	rows, err := s.reader().QueryContext(ctx, `
 		SELECT id, node_id, ip, family, port, ok, rtt_ms, detail, checked_at
+		FROM ip_checks
+		ORDER BY checked_at DESC, id DESC
+		LIMIT ?`, limit)
+	if err != nil {
+		return nil, mapDBError("store: list all ip checks", err)
+	}
+	defer rows.Close()
+
+	var out []IPCheck
+	for rows.Next() {
+		c, err := scanIPCheck(rows)
+		if err != nil {
+			return nil, fmt.Errorf("store: scan ip check: %w", err)
+		}
+		out = append(out, *c)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("store: iterate all ip checks: %w", err)
+	}
+	return out, nil
+}
+
+// GetLatestIPChecks returns the single most recent check per (ip, family) for a node,
+// leveraging idx_ip_checks_node_ip_family_time for indexed per-key seeks.
+func (s *Store) GetLatestIPChecks(ctx context.Context, nodeID int64) ([]IPCheck, error) {
+	rows, err := s.reader().QueryContext(ctx, `
+		SELECT c.id, c.node_id, c.ip, c.family, c.port, c.ok, c.rtt_ms, c.detail, c.checked_at
 		FROM (
-			SELECT id, node_id, ip, family, port, ok, rtt_ms, detail, checked_at,
-			       ROW_NUMBER() OVER (PARTITION BY ip, family ORDER BY checked_at DESC, id DESC) AS rn
+			SELECT DISTINCT ip, family
 			FROM ip_checks
 			WHERE node_id = ?
-		)
-		WHERE rn = 1
-		ORDER BY family ASC, ip ASC`, nodeID)
+		) AS keys
+		JOIN ip_checks AS c
+		  ON c.id = (
+			SELECT ic.id
+			FROM ip_checks AS ic
+			WHERE ic.node_id = ? AND ic.ip = keys.ip AND ic.family = keys.family
+			ORDER BY ic.checked_at DESC, ic.id DESC
+			LIMIT 1
+		  )
+		ORDER BY c.family ASC, c.ip ASC`, nodeID, nodeID)
 	if err != nil {
 		return nil, mapDBError("store: get latest ip checks", err)
 	}

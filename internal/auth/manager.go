@@ -47,7 +47,15 @@ type AuthStore interface {
 	DeleteExpiredSessions(ctx context.Context, now time.Time) (int64, error)
 }
 
-// Cipher encrypts and decrypts sensitive TOTP secrets stored in SQLite.
+// totpReplayStore is an optional extension interface satisfied by *store.Store
+// to persist TOTP replay watermarks in SQLite across process restarts.
+type totpReplayStore interface {
+	AdvanceAdminTOTPLastStep(ctx context.Context, adminID, step int64) (bool, error)
+}
+
+var _ totpReplayStore = (*store.Store)(nil)
+
+// Cipher encrypts and decrypts sensitive TOTP secrets and recovery hashes stored in SQLite.
 type Cipher interface {
 	EncryptString(plaintext string) (string, error)
 	DecryptString(encoded string) (string, error)
@@ -55,12 +63,14 @@ type Cipher interface {
 
 // ManagerConfig configures the authentication and session manager.
 type ManagerConfig struct {
-	Store        AuthStore
-	Cipher       Cipher
-	SessionTTL   time.Duration
-	ChallengeTTL time.Duration
-	Issuer       string
-	Now          func() time.Time
+	Store                AuthStore
+	Cipher               Cipher
+	SessionTTL           time.Duration
+	ChallengeTTL         time.Duration
+	Issuer               string
+	Now                  func() time.Time
+	Argon2MaxConcurrency int
+	Argon2AcquireTimeout time.Duration
 }
 
 // AdminIdentity is the safe, secret-free representation of an authenticated admin.
@@ -96,14 +106,16 @@ type TOTPSetupResult struct {
 // Manager coordinates Argon2id authentication, SQLite sessions, TOTP 2FA,
 // recovery codes, and secret-free audit logging.
 type Manager struct {
-	store      AuthStore
-	cipher     Cipher
-	sessionTTL time.Duration
-	issuer     string
-	now        func() time.Time
-	audit      *AuditLogger
-	challenges *challengeStore
-	replay     *totpReplayGuard
+	store              AuthStore
+	cipher             Cipher
+	sessionTTL         time.Duration
+	issuer             string
+	now                func() time.Time
+	audit              *AuditLogger
+	challenges         *challengeStore
+	replay             *totpReplayGuard
+	hashSem            chan struct{}
+	hashAcquireTimeout time.Duration
 
 	totpMu sync.Mutex // serializes TOTP/recovery-code state transitions per process
 }
@@ -125,15 +137,27 @@ func NewManager(cfg ManagerConfig) (*Manager, error) {
 	if nowFn == nil {
 		nowFn = func() time.Time { return time.Now().UTC() }
 	}
+	var hashSem chan struct{}
+	if cfg.Argon2MaxConcurrency > 0 {
+		hashSem = make(chan struct{}, cfg.Argon2MaxConcurrency)
+	} else {
+		hashSem = getDefaultArgon2Sem()
+	}
+	// Pre-initialize the runtime dummy password hash eagerly so the first
+	// unknown-username login does not suffer a 2x Argon2id timing anomaly.
+	_, _ = ensureDummyHash()
+
 	return &Manager{
-		store:      cfg.Store,
-		cipher:     cfg.Cipher,
-		sessionTTL: sessionTTL,
-		issuer:     issuer,
-		now:        nowFn,
-		audit:      NewAuditLogger(cfg.Store, nowFn),
-		challenges: newChallengeStore(cfg.ChallengeTTL, maxPendingChallenges),
-		replay:     newTOTPReplayGuard(),
+		store:              cfg.Store,
+		cipher:             cfg.Cipher,
+		sessionTTL:         sessionTTL,
+		issuer:             issuer,
+		now:                nowFn,
+		audit:              NewAuditLogger(cfg.Store, nowFn),
+		challenges:         newChallengeStore(cfg.ChallengeTTL, maxPendingChallenges),
+		replay:             newTOTPReplayGuard(),
+		hashSem:            hashSem,
+		hashAcquireTimeout: cfg.Argon2AcquireTimeout,
 	}, nil
 }
 
@@ -154,7 +178,7 @@ func (m *Manager) CreateAdmin(ctx context.Context, username, password string) (*
 	if err != nil {
 		return nil, err
 	}
-	hash, err := HashPassword(password)
+	hash, err := hashPasswordWithSem(ctx, password, m.hashSem, m.hashAcquireTimeout)
 	if err != nil {
 		return nil, err
 	}
@@ -180,15 +204,16 @@ func (m *Manager) CreateAdmin(ctx context.Context, username, password string) (*
 }
 
 // ResetAdminPassword enforces strong password policy, rotates the Argon2id hash,
-// and revokes all active sessions for that admin.
+// revokes all pending TOTP login challenges, and revokes all active sessions for that admin.
 func (m *Manager) ResetAdminPassword(ctx context.Context, adminID int64, newPassword string) error {
-	hash, err := HashPassword(newPassword)
+	hash, err := hashPasswordWithSem(ctx, newPassword, m.hashSem, m.hashAcquireTimeout)
 	if err != nil {
 		return err
 	}
 	if err := m.store.UpdateAdminPassword(ctx, adminID, hash); err != nil {
 		return err
 	}
+	m.challenges.revokeAdmin(adminID)
 	_, _ = m.store.DeleteSessionsByAdminID(ctx, adminID)
 	_ = m.audit.Record(ctx, "system", "admin.password.reset", "admin", strconv.FormatInt(adminID, 10), nil)
 	return nil
@@ -199,7 +224,9 @@ func (m *Manager) ResetAdminPassword(ctx context.Context, adminID int64, newPass
 func (m *Manager) Login(ctx context.Context, username, password, clientIP string) (*LoginResult, error) {
 	cleanUser := strings.TrimSpace(username)
 	if cleanUser == "" || password == "" {
-		verifyDummyPassword(password)
+		if err := verifyDummyPasswordWithSem(ctx, password, m.hashSem, m.hashAcquireTimeout); errors.Is(err, ErrAuthBusy) {
+			return nil, err
+		}
 		_ = m.audit.Record(ctx, "anonymous", "auth.login.failed", "auth", "", map[string]any{
 			"reason":    "missing_credentials",
 			"client_ip": clientIP,
@@ -209,7 +236,9 @@ func (m *Manager) Login(ctx context.Context, username, password, clientIP string
 
 	admin, err := m.store.GetAdminByUsername(ctx, cleanUser)
 	if err != nil {
-		verifyDummyPassword(password)
+		if dummyErr := verifyDummyPasswordWithSem(ctx, password, m.hashSem, m.hashAcquireTimeout); errors.Is(dummyErr, ErrAuthBusy) {
+			return nil, dummyErr
+		}
 		_ = m.audit.Record(ctx, sanitizeAuditScalar(cleanUser), "auth.login.failed", "auth", "", map[string]any{
 			"reason":    "invalid_credentials",
 			"client_ip": clientIP,
@@ -220,8 +249,18 @@ func (m *Manager) Login(ctx context.Context, username, password, clientIP string
 		return nil, err
 	}
 
-	ok, err := VerifyPassword(password, admin.PasswordHash)
-	if err != nil || !ok {
+	ok, err := verifyPasswordWithSem(ctx, password, admin.PasswordHash, m.hashSem, m.hashAcquireTimeout)
+	if err != nil {
+		if errors.Is(err, ErrAuthBusy) {
+			return nil, err
+		}
+		_ = m.audit.Record(ctx, admin.Username, "auth.login.failed", "admin", strconv.FormatInt(admin.ID, 10), map[string]any{
+			"reason":    "invalid_credentials",
+			"client_ip": clientIP,
+		})
+		return nil, ErrInvalidCredentials
+	}
+	if !ok {
 		_ = m.audit.Record(ctx, admin.Username, "auth.login.failed", "admin", strconv.FormatInt(admin.ID, 10), map[string]any{
 			"reason":    "invalid_credentials",
 			"client_ip": clientIP,
@@ -295,7 +334,11 @@ func (m *Manager) CompleteTOTP(ctx context.Context, challengeToken, code, client
 	}
 
 	// Consume challenge strictly before issuing session (single-use guarantee).
-	m.challenges.consume(tokenHash)
+	// If the challenge was revoked concurrently (e.g. password reset or TOTP disable),
+	// fail closed without issuing a session.
+	if !m.challenges.consume(tokenHash) {
+		return nil, ErrInvalidChallenge
+	}
 
 	res, err := m.issueSession(ctx, admin)
 	if err != nil {
@@ -401,6 +444,7 @@ func (m *Manager) BeginTOTPSetup(ctx context.Context, adminID int64) (*TOTPSetup
 	if err := m.store.UpdateAdminTOTP(ctx, admin.ID, enc, false, "[]"); err != nil {
 		return nil, err
 	}
+	m.replay.clear(admin.ID)
 
 	_ = m.audit.Record(ctx, admin.Username, "auth.totp.setup", "admin", strconv.FormatInt(admin.ID, 10), nil)
 	return &TOTPSetupResult{
@@ -456,11 +500,18 @@ func (m *Manager) enableTOTP(ctx context.Context, adminID int64, code string, ro
 	if err != nil {
 		return nil, nil, err
 	}
-	if err := m.store.UpdateAdminTOTP(ctx, admin.ID, admin.TOTPSecretEnc, true, hashesJSON); err != nil {
+	encHashes, err := m.cipher.EncryptString(hashesJSON)
+	if err != nil {
+		return nil, nil, fmt.Errorf("auth: encrypt recovery hashes: %w", err)
+	}
+	if err := m.store.UpdateAdminTOTP(ctx, admin.ID, admin.TOTPSecretEnc, true, encHashes); err != nil {
 		return nil, nil, err
 	}
-	// Mark the setup verification step so the same 30s code cannot be replayed on immediate login.
-	m.replay.checkAndMark(admin.ID, step)
+	// Persist the setup verification step so the same 30s code cannot be replayed
+	// on immediate login, even across process restarts.
+	if _, err := m.advanceTOTPReplayStep(ctx, admin.ID, step); err != nil {
+		return nil, nil, err
+	}
 
 	revoked, err := m.store.DeleteSessionsByAdminID(ctx, admin.ID)
 	if err != nil {
@@ -511,8 +562,17 @@ func (m *Manager) disableTOTP(ctx context.Context, adminID int64, currentPasswor
 		return nil, ErrTOTPNotEnabled
 	}
 
-	pwdOK, err := VerifyPassword(currentPassword, admin.PasswordHash)
-	if err != nil || !pwdOK {
+	pwdOK, err := verifyPasswordWithSem(ctx, currentPassword, admin.PasswordHash, m.hashSem, m.hashAcquireTimeout)
+	if err != nil {
+		if errors.Is(err, ErrAuthBusy) {
+			return nil, err
+		}
+		_ = m.audit.Record(ctx, admin.Username, "auth.totp.disable.failed", "admin", strconv.FormatInt(admin.ID, 10), map[string]any{
+			"reason": "invalid_password",
+		})
+		return nil, ErrInvalidCredentials
+	}
+	if !pwdOK {
 		_ = m.audit.Record(ctx, admin.Username, "auth.totp.disable.failed", "admin", strconv.FormatInt(admin.ID, 10), map[string]any{
 			"reason": "invalid_password",
 		})
@@ -531,6 +591,7 @@ func (m *Manager) disableTOTP(ctx context.Context, adminID int64, currentPasswor
 		return nil, err
 	}
 	m.replay.clear(admin.ID)
+	m.challenges.revokeAdmin(admin.ID)
 
 	revoked, err := m.store.DeleteSessionsByAdminID(ctx, admin.ID)
 	if err != nil {
@@ -553,7 +614,8 @@ func (m *Manager) disableTOTP(ctx context.Context, adminID int64, currentPasswor
 	return freshSession, nil
 }
 
-// verifySecondFactorLocked checks a live TOTP code (with replay guard) or consumes a recovery code.
+// verifySecondFactorLocked checks a live TOTP code (with persistent replay guard)
+// or consumes an encrypted (or legacy plaintext) recovery code.
 // Caller MUST hold m.totpMu.
 func (m *Manager) verifySecondFactorLocked(ctx context.Context, admin *store.Admin, code string, now time.Time) (string, error) {
 	trimmed := strings.TrimSpace(code)
@@ -567,25 +629,72 @@ func (m *Manager) verifySecondFactorLocked(ctx context.Context, admin *store.Adm
 	}
 
 	if step, ok, err := VerifyTOTPCode(secret, trimmed, now); err == nil && ok {
-		if !m.replay.checkAndMark(admin.ID, step) {
+		advanced, err := m.advanceTOTPReplayStep(ctx, admin.ID, step)
+		if err != nil {
+			return "", err
+		}
+		if !advanced {
 			return "", ErrTOTPReplay
 		}
 		return "totp", nil
 	}
 
-	remainingJSON, matched, err := ConsumeRecoveryCode(admin.RecoveryHashesJSON, trimmed)
+	hashesJSON, err := m.decodeRecoveryHashes(admin.RecoveryHashesJSON)
+	if err != nil {
+		return "", err
+	}
+
+	remainingJSON, matched, err := ConsumeRecoveryCode(hashesJSON, trimmed)
 	if err != nil {
 		return "", err
 	}
 	if matched {
-		if err := m.store.UpdateAdminTOTP(ctx, admin.ID, admin.TOTPSecretEnc, admin.TOTPEnabled, remainingJSON); err != nil {
+		encRemaining, err := m.cipher.EncryptString(remainingJSON)
+		if err != nil {
+			return "", fmt.Errorf("auth: encrypt remaining recovery hashes: %w", err)
+		}
+		if err := m.store.UpdateAdminTOTP(ctx, admin.ID, admin.TOTPSecretEnc, admin.TOTPEnabled, encRemaining); err != nil {
 			return "", err
 		}
-		admin.RecoveryHashesJSON = remainingJSON
+		admin.RecoveryHashesJSON = encRemaining
 		return "recovery_code", nil
 	}
 
 	return "", ErrInvalidTOTPCode
+}
+
+func (m *Manager) advanceTOTPReplayStep(ctx context.Context, adminID, step int64) (bool, error) {
+	if rs, ok := m.store.(totpReplayStore); ok {
+		advanced, err := rs.AdvanceAdminTOTPLastStep(ctx, adminID, step)
+		if err != nil {
+			return false, fmt.Errorf("auth: persist TOTP replay step: %w", err)
+		}
+		if !advanced {
+			return false, nil
+		}
+		m.replay.checkAndMark(adminID, step)
+		return true, nil
+	}
+	return m.replay.checkAndMark(adminID, step), nil
+}
+
+func (m *Manager) decodeRecoveryHashes(stored string) (string, error) {
+	trimmed := strings.TrimSpace(stored)
+	if trimmed == "" || trimmed == "[]" {
+		return "[]", nil
+	}
+	if strings.HasPrefix(trimmed, crypto.VersionPrefix) {
+		if m.cipher == nil {
+			return "", ErrEncryptionRequired
+		}
+		plain, err := m.cipher.DecryptString(trimmed)
+		if err != nil {
+			return "", fmt.Errorf("auth: decrypt recovery hashes: %w", err)
+		}
+		return plain, nil
+	}
+	// Backwards-compatible fallback for legacy plaintext JSON rows.
+	return trimmed, nil
 }
 
 func (m *Manager) issueSession(ctx context.Context, admin *store.Admin) (*LoginResult, error) {

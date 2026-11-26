@@ -66,8 +66,14 @@ func NewBox(key []byte) (*Box, error) {
 	return &Box{aead: aead}, nil
 }
 
-// Encrypt seals plaintext using AES-256-GCM and returns nonce || ciphertext || tag.
+// Encrypt seals plaintext using AES-256-GCM (with empty AAD) and returns nonce || ciphertext || tag.
 func (b *Box) Encrypt(plaintext []byte) ([]byte, error) {
+	return b.EncryptWithAAD(plaintext, nil)
+}
+
+// EncryptWithAAD seals plaintext using AES-256-GCM with additional authenticated data
+// and returns nonce || ciphertext || tag.
+func (b *Box) EncryptWithAAD(plaintext, aad []byte) ([]byte, error) {
 	if b == nil || b.aead == nil {
 		return nil, ErrInvalidKey
 	}
@@ -78,11 +84,17 @@ func (b *Box) Encrypt(plaintext []byte) ([]byte, error) {
 		return nil, fmt.Errorf("crypto: failed to generate nonce: %w", err)
 	}
 
-	return b.aead.Seal(out, out, plaintext, nil), nil
+	return b.aead.Seal(out, out, plaintext, aad), nil
 }
 
 // Decrypt authenticates and decrypts a ciphertext produced by Encrypt.
 func (b *Box) Decrypt(ciphertext []byte) ([]byte, error) {
+	return b.DecryptWithAAD(ciphertext, nil)
+}
+
+// DecryptWithAAD authenticates and decrypts a ciphertext produced by EncryptWithAAD
+// using the exact same additional authenticated data.
+func (b *Box) DecryptWithAAD(ciphertext, aad []byte) ([]byte, error) {
 	if b == nil || b.aead == nil {
 		return nil, ErrInvalidKey
 	}
@@ -95,7 +107,7 @@ func (b *Box) Decrypt(ciphertext []byte) ([]byte, error) {
 	nonce := ciphertext[:nonceSize]
 	sealed := ciphertext[nonceSize:]
 
-	plaintext, err := b.aead.Open(nil, nonce, sealed, nil)
+	plaintext, err := b.aead.Open(nil, nonce, sealed, aad)
 	if err != nil {
 		return nil, ErrInvalidCiphertext
 	}
@@ -107,7 +119,9 @@ func (b *Box) Decrypt(ciphertext []byte) ([]byte, error) {
 
 // EncryptString encrypts plaintext and formats it as "v1:" + standard base64(nonce||ciphertext||tag).
 func (b *Box) EncryptString(plaintext string) (string, error) {
-	raw, err := b.Encrypt([]byte(plaintext))
+	pt := []byte(plaintext)
+	defer SecureZero(pt)
+	raw, err := b.EncryptWithAAD(pt, nil)
 	if err != nil {
 		return "", err
 	}
@@ -123,12 +137,46 @@ func (b *Box) DecryptString(encoded string) (string, error) {
 	if err != nil {
 		return "", ErrInvalidCiphertext
 	}
-	pt, err := b.Decrypt(raw)
+	pt, err := b.DecryptWithAAD(raw, nil)
 	if err != nil {
 		return "", err
 	}
 	defer SecureZero(pt)
 	return string(pt), nil
+}
+
+// EncryptStringWithAAD encrypts plaintext while authenticating VersionPrefix + aad
+// as GCM additional authenticated data and formats the result as "v1:" + base64(nonce||ciphertext||tag).
+func (b *Box) EncryptStringWithAAD(plaintext, aad string) (string, error) {
+	pt := []byte(plaintext)
+	defer SecureZero(pt)
+	raw, err := b.EncryptWithAAD(pt, versionedStringAAD(aad))
+	if err != nil {
+		return "", err
+	}
+	return VersionPrefix + base64.StdEncoding.EncodeToString(raw), nil
+}
+
+// DecryptStringWithAAD parses and decrypts a versioned string produced by EncryptStringWithAAD,
+// authenticating VersionPrefix + aad.
+func (b *Box) DecryptStringWithAAD(encoded, aad string) (string, error) {
+	if !strings.HasPrefix(encoded, VersionPrefix) {
+		return "", ErrInvalidCiphertext
+	}
+	raw, err := base64.StdEncoding.DecodeString(encoded[len(VersionPrefix):])
+	if err != nil {
+		return "", ErrInvalidCiphertext
+	}
+	pt, err := b.DecryptWithAAD(raw, versionedStringAAD(aad))
+	if err != nil {
+		return "", err
+	}
+	defer SecureZero(pt)
+	return string(pt), nil
+}
+
+func versionedStringAAD(aad string) []byte {
+	return []byte(VersionPrefix + aad)
 }
 
 // SecureZero overwrites every byte of b with zero.

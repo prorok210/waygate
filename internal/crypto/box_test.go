@@ -408,3 +408,142 @@ func TestSecureZeroAndRandomToken(t *testing.T) {
 		t.Fatalf("RandomToken(-5) should fail")
 	}
 }
+
+func TestBoxAADEncryptDecryptAndDomainSeparation(t *testing.T) {
+	box1, err := NewBox(randomKey(t))
+	if err != nil {
+		t.Fatalf("NewBox 1: %v", err)
+	}
+	box2, err := NewBox(randomKey(t))
+	if err != nil {
+		t.Fatalf("NewBox 2: %v", err)
+	}
+
+	// Raw byte AAD round-trip across empty, short, binary, and large inputs.
+	byteCases := []struct {
+		name string
+		data []byte
+		aad  []byte
+	}{
+		{name: "empty_data_with_aad", data: []byte{}, aad: []byte("table:col:1")},
+		{name: "short_with_aad", data: []byte("secret-payload"), aad: []byte("admins.totp_secret:42")},
+		{name: "binary_with_aad", data: []byte{0x00, 0x01, 0xfe, 0xff}, aad: []byte{0xde, 0xad, 0xbe, 0xef}},
+		{name: "large_with_aad", data: bytes.Repeat([]byte("example.com;"), 1024), aad: []byte("upstreams.config:7")},
+		{name: "empty_aad", data: []byte("no-aad"), aad: nil},
+	}
+	for _, tc := range byteCases {
+		t.Run(tc.name, func(t *testing.T) {
+			ct, err := box1.EncryptWithAAD(tc.data, tc.aad)
+			if err != nil {
+				t.Fatalf("EncryptWithAAD: %v", err)
+			}
+			got, err := box1.DecryptWithAAD(ct, tc.aad)
+			if err != nil {
+				t.Fatalf("DecryptWithAAD: %v", err)
+			}
+			if !bytes.Equal(got, tc.data) {
+				t.Fatalf("round-trip mismatch: got %q, want %q", got, tc.data)
+			}
+			if _, err := box1.DecryptWithAAD(ct, append(append([]byte(nil), tc.aad...), 'x')); !errors.Is(err, ErrInvalidCiphertext) {
+				t.Fatalf("wrong AAD expected ErrInvalidCiphertext, got %v", err)
+			}
+			if _, err := box2.DecryptWithAAD(ct, tc.aad); !errors.Is(err, ErrInvalidCiphertext) {
+				t.Fatalf("wrong key expected ErrInvalidCiphertext, got %v", err)
+			}
+		})
+	}
+
+	// Legacy Encrypt (nil AAD) must fail DecryptWithAAD when non-empty AAD is required.
+	legacyCT, err := box1.Encrypt([]byte("legacy-secret"))
+	if err != nil {
+		t.Fatalf("Encrypt: %v", err)
+	}
+	if _, err := box1.DecryptWithAAD(legacyCT, []byte("domain")); !errors.Is(err, ErrInvalidCiphertext) {
+		t.Fatalf("legacy ciphertext with non-empty AAD: expected ErrInvalidCiphertext, got %v", err)
+	}
+
+	// String AAD helpers authenticate "v1:" + aad and isolate from legacy EncryptString/DecryptString.
+	for _, tc := range []struct {
+		plain string
+		aad   string
+	}{
+		{"", "empty-plain"},
+		{"totp-secret-value", "admins.totp_secret:1"},
+		{"unicode-секрет", ""},
+	} {
+		enc, err := box1.EncryptStringWithAAD(tc.plain, tc.aad)
+		if err != nil {
+			t.Fatalf("EncryptStringWithAAD(%q, %q): %v", tc.plain, tc.aad, err)
+		}
+		if !strings.HasPrefix(enc, VersionPrefix) {
+			t.Fatalf("expected %q prefix, got %q", VersionPrefix, enc)
+		}
+		dec, err := box1.DecryptStringWithAAD(enc, tc.aad)
+		if err != nil {
+			t.Fatalf("DecryptStringWithAAD: %v", err)
+		}
+		if dec != tc.plain {
+			t.Fatalf("got %q, want %q", dec, tc.plain)
+		}
+		// Wrong AAD fails closed.
+		if _, err := box1.DecryptStringWithAAD(enc, tc.aad+"-other"); !errors.Is(err, ErrInvalidCiphertext) {
+			t.Fatalf("wrong string AAD expected ErrInvalidCiphertext, got %v", err)
+		}
+		// Legacy DecryptString (no AAD) MUST reject EncryptStringWithAAD even when aad == ""
+		// because EncryptStringWithAAD authenticates VersionPrefix ("v1:").
+		if _, err := box1.DecryptString(enc); !errors.Is(err, ErrInvalidCiphertext) {
+			t.Fatalf("DecryptString on AAD ciphertext expected ErrInvalidCiphertext, got %v", err)
+		}
+		// Tampered version prefix fails closed.
+		if _, err := box1.DecryptStringWithAAD("v2:"+strings.TrimPrefix(enc, VersionPrefix), tc.aad); !errors.Is(err, ErrInvalidCiphertext) {
+			t.Fatalf("tampered prefix expected ErrInvalidCiphertext, got %v", err)
+		}
+	}
+
+	// Legacy EncryptString ciphertext must fail DecryptStringWithAAD even with empty AAD.
+	legacyEnc, err := box1.EncryptString("legacy-string")
+	if err != nil {
+		t.Fatalf("EncryptString: %v", err)
+	}
+	if _, err := box1.DecryptStringWithAAD(legacyEnc, ""); !errors.Is(err, ErrInvalidCiphertext) {
+		t.Fatalf("DecryptStringWithAAD on legacy string expected ErrInvalidCiphertext, got %v", err)
+	}
+
+	// Nil Box fails closed on AAD methods.
+	var nilBox *Box
+	if _, err := nilBox.EncryptWithAAD([]byte("x"), []byte("a")); !errors.Is(err, ErrInvalidKey) {
+		t.Fatalf("nil EncryptWithAAD: expected ErrInvalidKey, got %v", err)
+	}
+	if _, err := nilBox.DecryptWithAAD(legacyCT, []byte("a")); !errors.Is(err, ErrInvalidKey) {
+		t.Fatalf("nil DecryptWithAAD: expected ErrInvalidKey, got %v", err)
+	}
+	if _, err := nilBox.EncryptStringWithAAD("x", "a"); !errors.Is(err, ErrInvalidKey) {
+		t.Fatalf("nil EncryptStringWithAAD: expected ErrInvalidKey, got %v", err)
+	}
+	if _, err := nilBox.DecryptStringWithAAD(legacyEnc, "a"); !errors.Is(err, ErrInvalidKey) {
+		t.Fatalf("nil DecryptStringWithAAD: expected ErrInvalidKey, got %v", err)
+	}
+
+	// Concurrent -race safety for AAD string helpers.
+	var wg sync.WaitGroup
+	for i := range 12 {
+		wg.Add(1)
+		go func(id int) {
+			defer wg.Done()
+			aad := "domain:worker"
+			for range 30 {
+				enc, err := box1.EncryptStringWithAAD("concurrent-aad-secret", aad)
+				if err != nil {
+					t.Errorf("worker %d EncryptStringWithAAD: %v", id, err)
+					return
+				}
+				dec, err := box1.DecryptStringWithAAD(enc, aad)
+				if err != nil || dec != "concurrent-aad-secret" {
+					t.Errorf("worker %d DecryptStringWithAAD: %q, %v", id, dec, err)
+					return
+				}
+			}
+		}(i)
+	}
+	wg.Wait()
+}
