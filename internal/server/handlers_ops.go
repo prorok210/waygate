@@ -334,63 +334,57 @@ func (s *Server) routeAlertRuleByID(w http.ResponseWriter, r *http.Request) {
 	}
 	switch r.Method {
 	case http.MethodPatch:
-		var req patchAlertRuleRequest
-		if err := decodeStrictJSON(w, r, &req, false); err != nil {
-			handleDecodeError(w, err)
-			return
-		}
-		rule, err := s.store.GetAlertRuleByID(r.Context(), id)
-		if err != nil {
-			writeStoreError(w, err, "alert rule not found", "")
-			return
-		}
-		if req.Name != nil {
-			rule.Name = strings.TrimSpace(*req.Name)
-		}
-		if req.Metric != nil {
-			rule.Metric = strings.TrimSpace(*req.Metric)
-		}
-		if req.Operator != nil {
-			rule.Operator = strings.TrimSpace(*req.Operator)
-		}
-		if req.Threshold != nil {
-			rule.Threshold = *req.Threshold
-		}
-		if req.DurationSec != nil {
-			rule.DurationSec = *req.DurationSec
-		}
-		if req.Severity != nil {
-			rule.Severity = strings.TrimSpace(*req.Severity)
-		}
-		if req.Enabled != nil {
-			rule.Enabled = *req.Enabled
-		}
-		if req.MutedUntil.Set {
-			rule.MutedUntil = req.MutedUntil.Value
-		}
-		if err := validateAlertRuleModel(rule); err != nil {
-			writeError(w, http.StatusBadRequest, "bad_request", err.Error())
-			return
-		}
-		if err := s.store.UpdateAlertRule(r.Context(), rule); err != nil {
-			writeStoreError(w, err, "alert rule not found", "alert rule with this name already exists")
-			return
-		}
-		_ = s.auth.Audit().Record(r.Context(), ac.Admin.Username, "alert_rule.update", "alert_rule", strconv.FormatInt(rule.ID, 10), map[string]any{
-			"name":    rule.Name,
-			"enabled": rule.Enabled,
-		})
-		writeJSON(w, http.StatusOK, alertRuleToDTO(*rule))
+		s.handlePatchAlertRule(w, r, ac, id)
 	case http.MethodDelete:
-		if err := s.store.DeleteAlertRule(r.Context(), id); err != nil {
-			writeStoreError(w, err, "alert rule not found", "")
-			return
-		}
-		_ = s.auth.Audit().Record(r.Context(), ac.Admin.Username, "alert_rule.delete", "alert_rule", strconv.FormatInt(id, 10), nil)
-		writeJSON(w, http.StatusOK, OKResponse{OK: true})
+		s.handleDeleteAlertRule(w, r, ac, id)
 	default:
 		writeMethodNotAllowed(w, http.MethodPatch, http.MethodDelete)
 	}
+}
+
+func (s *Server) handlePatchAlertRule(w http.ResponseWriter, r *http.Request, ac *auth.AuthContext, id int64) {
+	var req patchAlertRuleRequest
+	if err := decodeStrictJSON(w, r, &req, false); err != nil {
+		handleDecodeError(w, err)
+		return
+	}
+	rule, err := s.store.GetAlertRuleByID(r.Context(), id)
+	if err != nil {
+		writeStoreError(w, err, "alert rule not found", "")
+		return
+	}
+	applyTrimmedString(&rule.Name, req.Name)
+	applyTrimmedString(&rule.Metric, req.Metric)
+	applyTrimmedString(&rule.Operator, req.Operator)
+	applyTrimmedString(&rule.Severity, req.Severity)
+	applyPtrValue(&rule.Threshold, req.Threshold)
+	applyPtrValue(&rule.DurationSec, req.DurationSec)
+	applyPtrValue(&rule.Enabled, req.Enabled)
+	if req.MutedUntil.Set {
+		rule.MutedUntil = req.MutedUntil.Value
+	}
+	if err := validateAlertRuleModel(rule); err != nil {
+		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
+		return
+	}
+	if err := s.store.UpdateAlertRule(r.Context(), rule); err != nil {
+		writeStoreError(w, err, "alert rule not found", "alert rule with this name already exists")
+		return
+	}
+	_ = s.auth.Audit().Record(r.Context(), ac.Admin.Username, "alert_rule.update", "alert_rule", strconv.FormatInt(rule.ID, 10), map[string]any{
+		"name":    rule.Name,
+		"enabled": rule.Enabled,
+	})
+	writeJSON(w, http.StatusOK, alertRuleToDTO(*rule))
+}
+
+func (s *Server) handleDeleteAlertRule(w http.ResponseWriter, r *http.Request, ac *auth.AuthContext, id int64) {
+	if err := s.store.DeleteAlertRule(r.Context(), id); err != nil {
+		writeStoreError(w, err, "alert rule not found", "")
+		return
+	}
+	_ = s.auth.Audit().Record(r.Context(), ac.Admin.Username, "alert_rule.delete", "alert_rule", strconv.FormatInt(id, 10), nil)
+	writeJSON(w, http.StatusOK, OKResponse{OK: true})
 }
 
 func (s *Server) routeAlertEvents(w http.ResponseWriter, r *http.Request) {
@@ -533,9 +527,8 @@ func (s *Server) routeSlotUpstreams(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	ctx := r.Context()
 	if s.upstreams != nil {
-		created, err := s.upstreams.CreateUpstream(ctx, ac.Admin.Username, slot, req.Name, req.RawConfig)
+		created, err := s.upstreams.CreateUpstream(r.Context(), ac.Admin.Username, slot, req.Name, req.RawConfig)
 		if err != nil {
 			writeUpstreamError(w, err)
 			return
@@ -543,8 +536,42 @@ func (s *Server) routeSlotUpstreams(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusCreated, upstreamToDTO(*created))
 		return
 	}
+	s.handleCreateUpstreamFallback(w, r, ac, slot, req)
+}
 
-	// Default DB CRUD path when runtime UpstreamService is not wired.
+func resolveUpstreamName(reqName string, parsed *upstream.ParsedUpstream) (string, error) {
+	name := strings.TrimSpace(reqName)
+	if name == "" {
+		name = parsed.Name
+	}
+	if name == "" {
+		name = parsed.Protocol + "-" + parsed.Summary.Host
+	}
+	if len(name) > upstream.MaxNameRunes || hasControlChars(name) {
+		return "", errors.New("invalid upstream name")
+	}
+	return name, nil
+}
+
+func (s *Server) ensureEgressSlotExists(ctx context.Context, slot int) {
+	if _, err := s.store.GetEgressSlot(ctx, slot); !errors.Is(err, store.ErrNotFound) {
+		return
+	}
+	tuuid, uErr := generateUUIDv4()
+	if uErr != nil {
+		return
+	}
+	_ = s.store.UpsertEgressSlot(ctx, &store.EgressSlot{
+		Slot:        slot,
+		Mode:        upstream.SlotModeBlackhole,
+		TransitUUID: tuuid,
+		Label:       "Slot " + strconv.Itoa(slot),
+		UpdatedAt:   s.now(),
+	})
+}
+
+func (s *Server) handleCreateUpstreamFallback(w http.ResponseWriter, r *http.Request, ac *auth.AuthContext, slot int, req createUpstreamRequest) {
+	ctx := r.Context()
 	if s.cipher == nil {
 		writeServiceUnavailable(w, "encryption key is not configured for upstream storage")
 		return
@@ -554,9 +581,7 @@ func (s *Server) routeSlotUpstreams(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "internal_error", "failed to collect cluster IPs")
 		return
 	}
-	valOpts := upstream.ValidateOptions{
-		ClusterIPs: clusterIPs,
-	}
+	valOpts := upstream.ValidateOptions{ClusterIPs: clusterIPs}
 	if s.resolveIPs != nil {
 		valOpts.ResolveIPs = func(host string) ([]netip.Addr, error) {
 			return s.resolveIPs(ctx, host)
@@ -567,15 +592,9 @@ func (s *Server) routeSlotUpstreams(w http.ResponseWriter, r *http.Request) {
 		writeUpstreamError(w, err)
 		return
 	}
-	name := strings.TrimSpace(req.Name)
-	if name == "" {
-		name = parsed.Name
-	}
-	if name == "" {
-		name = parsed.Protocol + "-" + parsed.Summary.Host
-	}
-	if len(name) > upstream.MaxNameRunes || hasControlChars(name) {
-		writeError(w, http.StatusBadRequest, "bad_request", "invalid upstream name")
+	name, err := resolveUpstreamName(req.Name, parsed)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
 		return
 	}
 
@@ -590,20 +609,7 @@ func (s *Server) routeSlotUpstreams(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Ensure egress_slots row exists fail-closed in blackhole mode if not yet created.
-	if _, err := s.store.GetEgressSlot(ctx, slot); errors.Is(err, store.ErrNotFound) {
-		tuuid, uErr := generateUUIDv4()
-		if uErr == nil {
-			_ = s.store.UpsertEgressSlot(ctx, &store.EgressSlot{
-				Slot:        slot,
-				Mode:        upstream.SlotModeBlackhole,
-				TransitUUID: tuuid,
-				Label:       "Slot " + strconv.Itoa(slot),
-				UpdatedAt:   s.now(),
-			})
-		}
-	}
-
+	s.ensureEgressSlotExists(ctx, slot)
 	u := &store.Upstream{
 		Slot:        slot,
 		Name:        name,
@@ -737,6 +743,41 @@ func (s *Server) routeSlotUpstreamProbe(w http.ResponseWriter, r *http.Request) 
 	writeJSON(w, http.StatusOK, res)
 }
 
+func validateApplySlotRequest(req applySlotRequest) (string, error) {
+	mode := strings.ToLower(strings.TrimSpace(req.Mode))
+	if mode == "" && req.UpstreamID != nil && *req.UpstreamID > 0 {
+		mode = upstream.SlotModeUpstream
+	}
+	if mode != upstream.SlotModeUpstream && mode != upstream.SlotModeDirect && mode != upstream.SlotModeBlackhole {
+		return "", errors.New("mode must be 'upstream', 'direct', or 'blackhole'")
+	}
+	if mode == upstream.SlotModeUpstream && (req.UpstreamID == nil || *req.UpstreamID <= 0) {
+		return "", errors.New("upstream_id is required when mode is 'upstream'")
+	}
+	if req.Label != nil && (utf8.RuneCountInString(*req.Label) > 64 || hasControlChars(*req.Label) || strings.ContainsAny(*req.Label, "\r\n\t")) {
+		return "", errors.New("invalid slot label")
+	}
+	return mode, nil
+}
+
+func (s *Server) writeSlotResponse(ctx context.Context, w http.ResponseWriter, slot int, fallback *store.EgressSlot) {
+	sl, err := s.store.GetEgressSlot(ctx, slot)
+	if err != nil {
+		if fallback != nil {
+			sl = fallback
+		} else {
+			writeStoreError(w, err, "slot not found", "")
+			return
+		}
+	}
+	dto, err := s.buildSlotDTO(ctx, *sl)
+	if err != nil {
+		writeStoreError(w, err, "", "")
+		return
+	}
+	writeJSON(w, http.StatusOK, dto)
+}
+
 func (s *Server) routeSlotApply(w http.ResponseWriter, r *http.Request) {
 	ac, ok := s.requireAuth(w, r)
 	if !ok {
@@ -757,21 +798,9 @@ func (s *Server) routeSlotApply(w http.ResponseWriter, r *http.Request) {
 		handleDecodeError(w, err)
 		return
 	}
-
-	mode := strings.ToLower(strings.TrimSpace(req.Mode))
-	if mode == "" && req.UpstreamID != nil && *req.UpstreamID > 0 {
-		mode = upstream.SlotModeUpstream
-	}
-	if mode != upstream.SlotModeUpstream && mode != upstream.SlotModeDirect && mode != upstream.SlotModeBlackhole {
-		writeError(w, http.StatusBadRequest, "bad_request", "mode must be 'upstream', 'direct', or 'blackhole'")
-		return
-	}
-	if mode == upstream.SlotModeUpstream && (req.UpstreamID == nil || *req.UpstreamID <= 0) {
-		writeError(w, http.StatusBadRequest, "bad_request", "upstream_id is required when mode is 'upstream'")
-		return
-	}
-	if req.Label != nil && (utf8.RuneCountInString(*req.Label) > 64 || hasControlChars(*req.Label) || strings.ContainsAny(*req.Label, "\r\n\t")) {
-		writeError(w, http.StatusBadRequest, "bad_request", "invalid slot label")
+	mode, err := validateApplySlotRequest(req)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
 		return
 	}
 	if s.upstreams == nil {
@@ -796,22 +825,7 @@ func (s *Server) routeSlotApply(w http.ResponseWriter, r *http.Request) {
 		writeUpstreamError(w, err)
 		return
 	}
-
-	sl, err := s.store.GetEgressSlot(ctx, slot)
-	if err != nil {
-		if updatedSlot != nil {
-			sl = updatedSlot
-		} else {
-			writeStoreError(w, err, "slot not found", "")
-			return
-		}
-	}
-	dto, err := s.buildSlotDTO(ctx, *sl)
-	if err != nil {
-		writeStoreError(w, err, "", "")
-		return
-	}
-	writeJSON(w, http.StatusOK, dto)
+	s.writeSlotResponse(ctx, w, slot, updatedSlot)
 }
 
 func (s *Server) routeSlotRollback(w http.ResponseWriter, r *http.Request) {
@@ -844,22 +858,7 @@ func (s *Server) routeSlotRollback(w http.ResponseWriter, r *http.Request) {
 		writeUpstreamError(w, err)
 		return
 	}
-
-	sl, err := s.store.GetEgressSlot(ctx, slot)
-	if err != nil {
-		if rolled != nil {
-			sl = rolled
-		} else {
-			writeStoreError(w, err, "slot not found", "")
-			return
-		}
-	}
-	dto, err := s.buildSlotDTO(ctx, *sl)
-	if err != nil {
-		writeStoreError(w, err, "", "")
-		return
-	}
-	writeJSON(w, http.StatusOK, dto)
+	s.writeSlotResponse(ctx, w, slot, rolled)
 }
 
 func (s *Server) routeIPChecks(w http.ResponseWriter, r *http.Request) {
@@ -979,6 +978,54 @@ func (s *Server) routeProviders(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+func validateAndCleanProviderConfig(kind string, raw map[string]string) (map[string]string, []string, error) {
+	if len(raw) > 32 {
+		return nil, nil, errors.New("too many provider config keys")
+	}
+	cleanCfg := make(map[string]string, len(raw))
+	configuredKeys := make([]string, 0, len(raw))
+	for k, v := range raw {
+		ck, err := validateSafeName(k, 64, "config key")
+		if err != nil {
+			return nil, nil, err
+		}
+		if len(v) > 4096 || strings.ContainsRune(v, '\x00') {
+			return nil, nil, errors.New("invalid provider config value")
+		}
+		cleanCfg[ck] = v
+		configuredKeys = append(configuredKeys, ck)
+	}
+	sort.Strings(configuredKeys)
+
+	// Fail-closed validation of provider kind, keys, URLs, tokens, and IDs via internal/ipmgmt.
+	if _, err := ipmgmt.NewProvider(kind, cleanCfg); err != nil {
+		return nil, nil, errors.New("invalid provider configuration")
+	}
+	return cleanCfg, configuredKeys, nil
+}
+
+func (s *Server) encryptProviderConfig(w http.ResponseWriter, cleanCfg map[string]string) (string, bool) {
+	if len(cleanCfg) == 0 {
+		return "", true
+	}
+	if s.cipher == nil {
+		writeServiceUnavailable(w, "encryption key is not configured for provider credentials")
+		return "", false
+	}
+	rawCfg, err := json.Marshal(cleanCfg)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "internal_error", "failed to encode provider config")
+		return "", false
+	}
+	enc, err := s.cipher.EncryptString(string(rawCfg))
+	crypto.SecureZero(rawCfg)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "internal_error", "failed to encrypt provider config")
+		return "", false
+	}
+	return enc, true
+}
+
 func (s *Server) handleCreateProvider(w http.ResponseWriter, r *http.Request, ac *auth.AuthContext) {
 	var req createProviderRequest
 	if err := decodeStrictJSON(w, r, &req, false); err != nil {
@@ -986,7 +1033,7 @@ func (s *Server) handleCreateProvider(w http.ResponseWriter, r *http.Request, ac
 		return
 	}
 
-	name, err := validateSafeName(req.Name, 1, 64, "name")
+	name, err := validateSafeName(req.Name, 64, "name")
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
 		return
@@ -996,52 +1043,14 @@ func (s *Server) handleCreateProvider(w http.ResponseWriter, r *http.Request, ac
 		writeError(w, http.StatusBadRequest, "bad_request", "kind must be manual, hetzner, sprintbox, or cloudflare")
 		return
 	}
-	if len(req.Config) > 32 {
-		writeError(w, http.StatusBadRequest, "bad_request", "too many provider config keys")
+	cleanCfg, configuredKeys, err := validateAndCleanProviderConfig(kind, req.Config)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
 		return
 	}
-
-	cleanCfg := make(map[string]string, len(req.Config))
-	configuredKeys := make([]string, 0, len(req.Config))
-	for k, v := range req.Config {
-		ck, err := validateSafeName(k, 1, 64, "config key")
-		if err != nil {
-			writeError(w, http.StatusBadRequest, "bad_request", err.Error())
-			return
-		}
-		if len(v) > 4096 || strings.ContainsRune(v, '\x00') {
-			writeError(w, http.StatusBadRequest, "bad_request", "invalid provider config value")
-			return
-		}
-		cleanCfg[ck] = v
-		configuredKeys = append(configuredKeys, ck)
-	}
-	sort.Strings(configuredKeys)
-
-	// Fail-closed validation of provider kind, keys, URLs, tokens, and IDs via internal/ipmgmt.
-	if _, err := ipmgmt.NewProvider(kind, cleanCfg); err != nil {
-		writeError(w, http.StatusBadRequest, "bad_request", "invalid provider configuration")
+	configEnc, ok := s.encryptProviderConfig(w, cleanCfg)
+	if !ok {
 		return
-	}
-
-	var configEnc string
-	if len(cleanCfg) > 0 {
-		if s.cipher == nil {
-			writeServiceUnavailable(w, "encryption key is not configured for provider credentials")
-			return
-		}
-		rawCfg, err := json.Marshal(cleanCfg)
-		if err != nil {
-			writeError(w, http.StatusInternalServerError, "internal_error", "failed to encode provider config")
-			return
-		}
-		enc, err := s.cipher.EncryptString(string(rawCfg))
-		crypto.SecureZero(rawCfg)
-		if err != nil {
-			writeError(w, http.StatusInternalServerError, "internal_error", "failed to encrypt provider config")
-			return
-		}
-		configEnc = enc
 	}
 
 	p := &store.Provider{
@@ -1128,6 +1137,98 @@ func (s *Server) routeIPRotations(w http.ResponseWriter, r *http.Request) {
 	writeList(w, items)
 }
 
+func validatePlanRotationIDs(req PlanRotationRequest) error {
+	if req.NodeID <= 0 {
+		return errors.New("node_id is required")
+	}
+	if req.ProviderID != nil && *req.ProviderID <= 0 {
+		return errors.New("provider_id must be > 0")
+	}
+	if req.DNSProviderID != nil && *req.DNSProviderID <= 0 {
+		return errors.New("dns_provider_id must be > 0")
+	}
+	return nil
+}
+
+func validatePlanRotationRequest(req *PlanRotationRequest) error {
+	if err := validatePlanRotationIDs(*req); err != nil {
+		return err
+	}
+	req.NewIPv4 = strings.TrimSpace(req.NewIPv4)
+	req.NewIPv6 = strings.TrimSpace(req.NewIPv6)
+	req.Domain = strings.TrimSpace(req.Domain)
+
+	if req.NewIPv4 != "" && req.AllocateIPv4 {
+		return errors.New("cannot specify both new_ipv4 and allocate_ipv4")
+	}
+	if req.NewIPv6 != "" && req.AllocateIPv6 {
+		return errors.New("cannot specify both new_ipv6 and allocate_ipv6")
+	}
+	if req.NewIPv4 == "" && req.NewIPv6 == "" && !req.AllocateIPv4 && !req.AllocateIPv6 {
+		return errors.New("rotation must specify new_ipv4, new_ipv6, allocate_ipv4, or allocate_ipv6")
+	}
+	if (req.AllocateIPv4 || req.AllocateIPv6) && req.ProviderID == nil {
+		return errors.New("provider_id is required when allocating IPs")
+	}
+	return validatePlanRotationTargets(req)
+}
+
+func validatePlanRotationTargets(req *PlanRotationRequest) error {
+	if req.NewIPv4 != "" {
+		ip, err := ipmgmt.ValidatePublicIPFamily(req.NewIPv4, ipmgmt.FamilyIPv4)
+		if err != nil {
+			return errors.New("invalid new_ipv4")
+		}
+		req.NewIPv4 = ip.String()
+	}
+	if req.NewIPv6 != "" {
+		ip, err := ipmgmt.ValidatePublicIPFamily(req.NewIPv6, ipmgmt.FamilyIPv6)
+		if err != nil {
+			return errors.New("invalid new_ipv6")
+		}
+		req.NewIPv6 = ip.String()
+	}
+	if req.Domain != "" {
+		fqdn, err := ipmgmt.ValidateFQDN(req.Domain)
+		if err != nil {
+			return errors.New("invalid domain")
+		}
+		req.Domain = fqdn
+	}
+	return nil
+}
+
+func (s *Server) verifyPlanRotationRefs(ctx context.Context, w http.ResponseWriter, req PlanRotationRequest) bool {
+	if _, err := s.store.GetNodeByID(ctx, req.NodeID); err != nil {
+		writeStoreError(w, err, "node not found", "")
+		return false
+	}
+	if req.ProviderID != nil {
+		ipProv, err := s.store.GetProviderByID(ctx, *req.ProviderID)
+		if err != nil {
+			writeStoreError(w, err, "provider not found", "")
+			return false
+		}
+		if (req.AllocateIPv4 || req.AllocateIPv6) &&
+			(ipProv.Kind == ipmgmt.ProviderKindManual || ipProv.Kind == ipmgmt.ProviderKindCloudflare) {
+			writeError(w, http.StatusBadRequest, "bad_request", "provider_id must reference an IP allocation provider")
+			return false
+		}
+	}
+	if req.DNSProviderID != nil {
+		dnsProv, err := s.store.GetProviderByID(ctx, *req.DNSProviderID)
+		if err != nil {
+			writeStoreError(w, err, "DNS provider not found", "")
+			return false
+		}
+		if dnsProv.Kind != ipmgmt.ProviderKindCloudflare {
+			writeError(w, http.StatusBadRequest, "bad_request", "dns_provider_id must reference a cloudflare provider")
+			return false
+		}
+	}
+	return true
+}
+
 func (s *Server) routeIPRotationsPlan(w http.ResponseWriter, r *http.Request) {
 	ac, ok := s.requireAuth(w, r)
 	if !ok {
@@ -1143,89 +1244,14 @@ func (s *Server) routeIPRotationsPlan(w http.ResponseWriter, r *http.Request) {
 		handleDecodeError(w, err)
 		return
 	}
-	if req.NodeID <= 0 {
-		writeError(w, http.StatusBadRequest, "bad_request", "node_id is required")
+	if err := validatePlanRotationRequest(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
 		return
 	}
-	if req.ProviderID != nil && *req.ProviderID <= 0 {
-		writeError(w, http.StatusBadRequest, "bad_request", "provider_id must be > 0")
-		return
-	}
-	if req.DNSProviderID != nil && *req.DNSProviderID <= 0 {
-		writeError(w, http.StatusBadRequest, "bad_request", "dns_provider_id must be > 0")
-		return
-	}
-	req.NewIPv4 = strings.TrimSpace(req.NewIPv4)
-	req.NewIPv6 = strings.TrimSpace(req.NewIPv6)
-	req.Domain = strings.TrimSpace(req.Domain)
 
-	if req.NewIPv4 != "" && req.AllocateIPv4 {
-		writeError(w, http.StatusBadRequest, "bad_request", "cannot specify both new_ipv4 and allocate_ipv4")
-		return
-	}
-	if req.NewIPv6 != "" && req.AllocateIPv6 {
-		writeError(w, http.StatusBadRequest, "bad_request", "cannot specify both new_ipv6 and allocate_ipv6")
-		return
-	}
-	if req.NewIPv4 == "" && req.NewIPv6 == "" && !req.AllocateIPv4 && !req.AllocateIPv6 {
-		writeError(w, http.StatusBadRequest, "bad_request", "rotation must specify new_ipv4, new_ipv6, allocate_ipv4, or allocate_ipv6")
-		return
-	}
-	if (req.AllocateIPv4 || req.AllocateIPv6) && req.ProviderID == nil {
-		writeError(w, http.StatusBadRequest, "bad_request", "provider_id is required when allocating IPs")
-		return
-	}
-	if req.NewIPv4 != "" {
-		ip, err := ipmgmt.ValidatePublicIPFamily(req.NewIPv4, ipmgmt.FamilyIPv4)
-		if err != nil {
-			writeError(w, http.StatusBadRequest, "bad_request", "invalid new_ipv4")
-			return
-		}
-		req.NewIPv4 = ip.String()
-	}
-	if req.NewIPv6 != "" {
-		ip, err := ipmgmt.ValidatePublicIPFamily(req.NewIPv6, ipmgmt.FamilyIPv6)
-		if err != nil {
-			writeError(w, http.StatusBadRequest, "bad_request", "invalid new_ipv6")
-			return
-		}
-		req.NewIPv6 = ip.String()
-	}
-	if req.Domain != "" {
-		fqdn, err := ipmgmt.ValidateFQDN(req.Domain)
-		if err != nil {
-			writeError(w, http.StatusBadRequest, "bad_request", "invalid domain")
-			return
-		}
-		req.Domain = fqdn
-	}
 	ctx := r.Context()
-	if _, err := s.store.GetNodeByID(ctx, req.NodeID); err != nil {
-		writeStoreError(w, err, "node not found", "")
+	if !s.verifyPlanRotationRefs(ctx, w, req) {
 		return
-	}
-	if req.ProviderID != nil {
-		ipProv, err := s.store.GetProviderByID(ctx, *req.ProviderID)
-		if err != nil {
-			writeStoreError(w, err, "provider not found", "")
-			return
-		}
-		if (req.AllocateIPv4 || req.AllocateIPv6) &&
-			(ipProv.Kind == ipmgmt.ProviderKindManual || ipProv.Kind == ipmgmt.ProviderKindCloudflare) {
-			writeError(w, http.StatusBadRequest, "bad_request", "provider_id must reference an IP allocation provider")
-			return
-		}
-	}
-	if req.DNSProviderID != nil {
-		dnsProv, err := s.store.GetProviderByID(ctx, *req.DNSProviderID)
-		if err != nil {
-			writeStoreError(w, err, "DNS provider not found", "")
-			return
-		}
-		if dnsProv.Kind != ipmgmt.ProviderKindCloudflare {
-			writeError(w, http.StatusBadRequest, "bad_request", "dns_provider_id must reference a cloudflare provider")
-			return
-		}
 	}
 	if s.ip == nil {
 		writeServiceUnavailable(w, "IP rotation service is not configured")
@@ -1376,6 +1402,30 @@ func (s *Server) routeNotifyTest(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+func (s *Server) createBackupStagingDir() (string, string, error) {
+	baseDir := ""
+	if s.backupDir != "" {
+		var err error
+		baseDir, err = ensureBackupBaseDir(s.backupDir)
+		if err != nil {
+			return "", "failed to prepare backup directory", err
+		}
+	}
+	tmpDir, err := os.MkdirTemp(baseDir, "waygate-backup-*")
+	if err != nil {
+		return "", "failed to create temporary backup directory", err
+	}
+	if err := checkNoSymlinkAncestors(tmpDir); err != nil {
+		_ = os.RemoveAll(tmpDir)
+		return "", "unsafe backup staging directory", err
+	}
+	if err := chmodDirNoFollow(tmpDir, 0o700); err != nil {
+		_ = os.RemoveAll(tmpDir)
+		return "", "failed to secure temporary backup directory", err
+	}
+	return tmpDir, "", nil
+}
+
 func (s *Server) routeSystemBackup(w http.ResponseWriter, r *http.Request) {
 	ac, ok := s.requireAuth(w, r)
 	if !ok {
@@ -1394,36 +1444,14 @@ func (s *Server) routeSystemBackup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var (
-		tmpDir string
-		err    error
-	)
-	if s.backupDir != "" {
-		baseDir, bErr := ensureBackupBaseDir(s.backupDir)
-		if bErr != nil {
-			writeError(w, http.StatusInternalServerError, "internal_error", "failed to prepare backup directory")
-			return
-		}
-		tmpDir, err = os.MkdirTemp(baseDir, "waygate-backup-*")
-	} else {
-		tmpDir, err = os.MkdirTemp("", "waygate-backup-*")
-	}
+	tmpDir, errMsg, err := s.createBackupStagingDir()
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "internal_error", "failed to create temporary backup directory")
+		writeError(w, http.StatusInternalServerError, "internal_error", errMsg)
 		return
 	}
 	defer func() {
 		_ = os.RemoveAll(tmpDir)
 	}()
-
-	if err := checkNoSymlinkAncestors(tmpDir); err != nil {
-		writeError(w, http.StatusInternalServerError, "internal_error", "unsafe backup staging directory")
-		return
-	}
-	if err := chmodDirNoFollow(tmpDir, 0o700); err != nil {
-		writeError(w, http.StatusInternalServerError, "internal_error", "failed to secure temporary backup directory")
-		return
-	}
 
 	backupPath := filepath.Join(tmpDir, "waygate-backup.db")
 	if err := s.store.Backup(r.Context(), backupPath); err != nil {
@@ -1436,7 +1464,7 @@ func (s *Server) routeSystemBackup(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "internal_error", "failed to open database backup")
 		return
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 
 	_ = s.auth.Audit().Record(r.Context(), ac.Admin.Username, "system.backup", "system", "sqlite", map[string]any{
 		"bytes": size,
@@ -1512,14 +1540,14 @@ func checkNoSymlinkAncestors(path string) error {
 }
 
 func chmodDirNoFollow(path string, mode fs.FileMode) error {
-	f, err := os.OpenFile(path, os.O_RDONLY|openNoFollow, 0)
+	f, err := os.OpenFile(path, os.O_RDONLY|openNoFollow, 0) //nolint:gosec // G304: path is an internal backup staging dir verified by checkNoSymlinkAncestors and opened with O_NOFOLLOW
 	if err != nil {
 		if isSymlinkOpenErr(err) {
 			return errors.New("symlink directory is not permitted")
 		}
 		return err
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 
 	fi, err := f.Stat()
 	if err != nil {
@@ -1537,6 +1565,36 @@ func chmodDirNoFollow(path string, mode fs.FileMode) error {
 	}
 	if fi.Mode().Perm()&0o077 != 0 {
 		return errors.New("directory permissions exceed 0700")
+	}
+	return nil
+}
+
+func ensureBackupDirComponent(cur string) error {
+	fi, err := os.Lstat(cur)
+	if err != nil {
+		if !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+		if mkErr := os.Mkdir(cur, 0o700); mkErr != nil {
+			if !errors.Is(mkErr, os.ErrExist) {
+				return mkErr
+			}
+		} else if chErr := chmodDirNoFollow(cur, 0o700); chErr != nil {
+			return chErr
+		}
+		fi, err = os.Lstat(cur)
+		if err != nil {
+			return err
+		}
+	}
+	if fi.Mode()&os.ModeSymlink != 0 {
+		if isDarwinSystemRootSymlink(cur) {
+			return nil
+		}
+		return errors.New("symlink path is not permitted")
+	}
+	if !fi.IsDir() {
+		return errors.New("backup parent path is not a directory")
 	}
 	return nil
 }
@@ -1561,32 +1619,8 @@ func ensureBackupBaseDir(dir string) (string, error) {
 			continue
 		}
 		cur = filepath.Join(cur, part)
-		fi, err := os.Lstat(cur)
-		if err != nil {
-			if errors.Is(err, os.ErrNotExist) {
-				if mkErr := os.Mkdir(cur, 0o700); mkErr != nil {
-					if !errors.Is(mkErr, os.ErrExist) {
-						return "", mkErr
-					}
-				} else if chErr := chmodDirNoFollow(cur, 0o700); chErr != nil {
-					return "", chErr
-				}
-				fi, err = os.Lstat(cur)
-				if err != nil {
-					return "", err
-				}
-			} else {
-				return "", err
-			}
-		}
-		if fi.Mode()&os.ModeSymlink != 0 {
-			if isDarwinSystemRootSymlink(cur) {
-				continue
-			}
-			return "", errors.New("symlink path is not permitted")
-		}
-		if !fi.IsDir() {
-			return "", errors.New("backup parent path is not a directory")
+		if err := ensureBackupDirComponent(cur); err != nil {
+			return "", err
 		}
 	}
 
@@ -1617,7 +1651,7 @@ func openBackupFileNoFollow(path string) (*os.File, int64, error) {
 	if lfi.Mode()&os.ModeSymlink != 0 || !lfi.Mode().IsRegular() {
 		return nil, 0, errors.New("backup file must be a regular non-symlink file")
 	}
-	f, err := os.OpenFile(path, os.O_RDONLY|openNoFollow, 0)
+	f, err := os.OpenFile(path, os.O_RDONLY|openNoFollow, 0) //nolint:gosec // G304: path is an internal SQLite backup file inside a 0700 staging dir verified by checkNoSymlinkAncestors and O_NOFOLLOW
 	if err != nil {
 		if isSymlinkOpenErr(err) {
 			return nil, 0, errors.New("symlink backup file is not permitted")
@@ -1688,47 +1722,44 @@ func isValidProviderKind(kind string) bool {
 	}
 }
 
+type errorHTTPMapping struct {
+	target error
+	status int
+	code   string
+	msg    string
+}
+
+var upstreamErrorMappings = []errorHTTPMapping{
+	{upstream.ErrNotFound, http.StatusNotFound, "not_found", "upstream or slot not found"},
+	{store.ErrNotFound, http.StatusNotFound, "not_found", "upstream or slot not found"},
+	{upstream.ErrUnsupportedProtocol, http.StatusBadRequest, "bad_request", "unsupported upstream protocol"},
+	{upstream.ErrForbiddenAddress, http.StatusBadRequest, "bad_request", "upstream target address is forbidden"},
+	{upstream.ErrClusterIPForbidden, http.StatusBadRequest, "bad_request", "upstream target cannot point to a cluster node IP"},
+	{upstream.ErrNestedProxyChain, http.StatusBadRequest, "bad_request", "nested proxy chains are forbidden"},
+	{upstream.ErrInvalidCredentials, http.StatusBadRequest, "bad_request", "invalid upstream credentials"},
+	{upstream.ErrInvalidPort, http.StatusBadRequest, "bad_request", "invalid upstream port"},
+	{upstream.ErrInvalidTag, http.StatusBadRequest, "bad_request", "invalid upstream tag"},
+	{upstream.ErrReservedSlot, http.StatusBadRequest, "bad_request", "slot 0 is reserved for direct egress"},
+	{upstream.ErrInvalidSlotMode, http.StatusBadRequest, "bad_request", "invalid egress slot mode"},
+	{upstream.ErrSlotMismatch, http.StatusBadRequest, "bad_request", "upstream does not belong to this slot"},
+	{upstream.ErrInvalidConfig, http.StatusBadRequest, "bad_request", "invalid upstream configuration"},
+	{store.ErrInvalidInput, http.StatusBadRequest, "bad_request", "invalid upstream configuration"},
+	{upstream.ErrProbeRequired, http.StatusConflict, "conflict", "passing upstream probe is required before apply"},
+	{upstream.ErrProbeFailed, http.StatusConflict, "conflict", "upstream exit probe failed"},
+	{upstream.ErrProbeStale, http.StatusConflict, "conflict", "last passing upstream probe is stale"},
+	{upstream.ErrNoRollbackTarget, http.StatusConflict, "conflict", "no previous slot state available for rollback"},
+	{upstream.ErrRevertFailed, http.StatusBadGateway, "reconcile_failed", "cluster reconcile failed and automatic rollback failed"},
+	{upstream.ErrReconcileFailed, http.StatusBadGateway, "reconcile_failed", "cluster reconcile failed"},
+}
+
 func writeUpstreamError(w http.ResponseWriter, err error) {
-	switch {
-	case errors.Is(err, upstream.ErrNotFound), errors.Is(err, store.ErrNotFound):
-		writeError(w, http.StatusNotFound, "not_found", "upstream or slot not found")
-	case errors.Is(err, upstream.ErrUnsupportedProtocol):
-		writeError(w, http.StatusBadRequest, "bad_request", "unsupported upstream protocol")
-	case errors.Is(err, upstream.ErrForbiddenAddress):
-		writeError(w, http.StatusBadRequest, "bad_request", "upstream target address is forbidden")
-	case errors.Is(err, upstream.ErrClusterIPForbidden):
-		writeError(w, http.StatusBadRequest, "bad_request", "upstream target cannot point to a cluster node IP")
-	case errors.Is(err, upstream.ErrNestedProxyChain):
-		writeError(w, http.StatusBadRequest, "bad_request", "nested proxy chains are forbidden")
-	case errors.Is(err, upstream.ErrInvalidCredentials):
-		writeError(w, http.StatusBadRequest, "bad_request", "invalid upstream credentials")
-	case errors.Is(err, upstream.ErrInvalidPort):
-		writeError(w, http.StatusBadRequest, "bad_request", "invalid upstream port")
-	case errors.Is(err, upstream.ErrInvalidTag):
-		writeError(w, http.StatusBadRequest, "bad_request", "invalid upstream tag")
-	case errors.Is(err, upstream.ErrReservedSlot):
-		writeError(w, http.StatusBadRequest, "bad_request", "slot 0 is reserved for direct egress")
-	case errors.Is(err, upstream.ErrInvalidSlotMode):
-		writeError(w, http.StatusBadRequest, "bad_request", "invalid egress slot mode")
-	case errors.Is(err, upstream.ErrSlotMismatch):
-		writeError(w, http.StatusBadRequest, "bad_request", "upstream does not belong to this slot")
-	case errors.Is(err, upstream.ErrInvalidConfig), errors.Is(err, store.ErrInvalidInput):
-		writeError(w, http.StatusBadRequest, "bad_request", "invalid upstream configuration")
-	case errors.Is(err, upstream.ErrProbeRequired):
-		writeError(w, http.StatusConflict, "conflict", "passing upstream probe is required before apply")
-	case errors.Is(err, upstream.ErrProbeFailed):
-		writeError(w, http.StatusConflict, "conflict", "upstream exit probe failed")
-	case errors.Is(err, upstream.ErrProbeStale):
-		writeError(w, http.StatusConflict, "conflict", "last passing upstream probe is stale")
-	case errors.Is(err, upstream.ErrNoRollbackTarget):
-		writeError(w, http.StatusConflict, "conflict", "no previous slot state available for rollback")
-	case errors.Is(err, upstream.ErrRevertFailed):
-		writeError(w, http.StatusBadGateway, "reconcile_failed", "cluster reconcile failed and automatic rollback failed")
-	case errors.Is(err, upstream.ErrReconcileFailed):
-		writeError(w, http.StatusBadGateway, "reconcile_failed", "cluster reconcile failed")
-	default:
-		writeError(w, http.StatusInternalServerError, "internal_error", "upstream operation failed")
+	for _, m := range upstreamErrorMappings {
+		if errors.Is(err, m.target) {
+			writeError(w, m.status, m.code, m.msg)
+			return
+		}
 	}
+	writeError(w, http.StatusInternalServerError, "internal_error", "upstream operation failed")
 }
 
 func writeIPServiceError(w http.ResponseWriter, err error) {
