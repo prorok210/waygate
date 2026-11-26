@@ -1833,3 +1833,158 @@ func TestNodeClientTransportAndTargetExitNodeID(t *testing.T) {
 		t.Fatalf("afterDeleteExit = (%+v, %v), want nil TargetExitNodeID", afterDeleteExit, err)
 	}
 }
+
+func TestChangeAdminPasswordAndRotateSessionAtomicity(t *testing.T) {
+	ctx := context.Background()
+	s := openMemoryStore(t)
+
+	oldHashA := "argon2id$v19$admin-a-old"
+	otherHashB := "argon2id$v19$admin-b-keep"
+	adminA := &Admin{Username: "rotate-a", PasswordHash: oldHashA}
+	adminB := &Admin{Username: "rotate-b", PasswordHash: otherHashB}
+	if err := s.CreateAdmin(ctx, adminA); err != nil {
+		t.Fatalf("CreateAdmin A: %v", err)
+	}
+	if err := s.CreateAdmin(ctx, adminB); err != nil {
+		t.Fatalf("CreateAdmin B: %v", err)
+	}
+
+	now := time.Date(2026, 11, 20, 12, 0, 0, 0, time.UTC)
+	sessA1 := &Session{
+		AdminID:    adminA.ID,
+		TokenHash:  testHex(t, 32),
+		CSRFToken:  testHex(t, 16),
+		UserAgent:  "Device-A1",
+		ExpiresAt:  now.Add(time.Hour),
+		LastSeenAt: now,
+		CreatedAt:  now,
+	}
+	sessA2 := &Session{
+		AdminID:    adminA.ID,
+		TokenHash:  testHex(t, 32),
+		CSRFToken:  testHex(t, 16),
+		UserAgent:  "Device-A2",
+		ExpiresAt:  now.Add(time.Hour),
+		LastSeenAt: now,
+		CreatedAt:  now,
+	}
+	sessB := &Session{
+		AdminID:    adminB.ID,
+		TokenHash:  testHex(t, 32),
+		CSRFToken:  testHex(t, 16),
+		UserAgent:  "Device-B",
+		ExpiresAt:  now.Add(time.Hour),
+		LastSeenAt: now,
+		CreatedAt:  now,
+	}
+	for _, sess := range []*Session{sessA1, sessA2, sessB} {
+		if err := s.CreateSession(ctx, sess); err != nil {
+			t.Fatalf("CreateSession(%s): %v", sess.UserAgent, err)
+		}
+	}
+
+	// 1. Input validation failures must leave password and sessions untouched.
+	badInputs := []struct {
+		name    string
+		adminID int64
+		hash    string
+		sess    *Session
+	}{
+		{"invalid adminID", 0, "argon2id$v19$new", nil},
+		{"empty hash", adminA.ID, "", nil},
+		{"mismatched session adminID", adminA.ID, "argon2id$v19$new", &Session{AdminID: adminB.ID, TokenHash: testHex(t, 32), CSRFToken: testHex(t, 16), ExpiresAt: now.Add(time.Hour)}},
+		{"missing token_hash", adminA.ID, "argon2id$v19$new", &Session{AdminID: adminA.ID, CSRFToken: testHex(t, 16), ExpiresAt: now.Add(time.Hour)}},
+		{"missing csrf_token", adminA.ID, "argon2id$v19$new", &Session{AdminID: adminA.ID, TokenHash: testHex(t, 32), ExpiresAt: now.Add(time.Hour)}},
+		{"missing expires_at", adminA.ID, "argon2id$v19$new", &Session{AdminID: adminA.ID, TokenHash: testHex(t, 32), CSRFToken: testHex(t, 16)}},
+	}
+	for _, tc := range badInputs {
+		if err := s.ChangeAdminPasswordAndRotateSession(ctx, tc.adminID, tc.hash, tc.sess); !errors.Is(err, ErrInvalidInput) {
+			t.Fatalf("%s: err = %v, want ErrInvalidInput", tc.name, err)
+		}
+	}
+
+	// 2. Non-existent admin returns ErrNotFound.
+	if err := s.ChangeAdminPasswordAndRotateSession(ctx, 999999, "argon2id$v19$ghost", nil); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("unknown admin err = %v, want ErrNotFound", err)
+	}
+
+	// 3. SQLite-level failure during session INSERT (UNIQUE token_hash collision with adminB)
+	// MUST roll back BOTH the password UPDATE and the DELETE FROM sessions!
+	collidingSess := &Session{
+		AdminID:    adminA.ID,
+		TokenHash:  sessB.TokenHash, // collides with adminB's active session inside SQLite
+		CSRFToken:  testHex(t, 16),
+		UserAgent:  "Colliding-UA",
+		ExpiresAt:  now.Add(time.Hour),
+		LastSeenAt: now,
+		CreatedAt:  now,
+	}
+	if err := s.ChangeAdminPasswordAndRotateSession(ctx, adminA.ID, "argon2id$v19$must-rollback", collidingSess); !errors.Is(err, ErrConflict) {
+		t.Fatalf("colliding session insert err = %v, want ErrConflict", err)
+	}
+	if collidingSess.ID != 0 {
+		t.Fatalf("collidingSess.ID mutated to %d on rollback, want 0", collidingSess.ID)
+	}
+	gotA, err := s.GetAdminByID(ctx, adminA.ID)
+	if err != nil || gotA.PasswordHash != oldHashA {
+		t.Fatalf("adminA after rollback = (%+v, %v), want PasswordHash=%q", gotA, err, oldHashA)
+	}
+	sessionsA, err := s.ListSessionsByAdminID(ctx, adminA.ID)
+	if err != nil || len(sessionsA) != 2 {
+		t.Fatalf("adminA sessions after rollback = (%d, %v), want 2 preserved sessions", len(sessionsA), err)
+	}
+
+	// 4. Atomic password change + session rotation (newSess != nil) updates password,
+	// removes all old sessions for adminA, inserts newSess, and leaves adminB untouched.
+	newHash1 := "argon2id$v19$admin-a-rotated-1"
+	rotatedSess := &Session{
+		AdminID:    adminA.ID,
+		TokenHash:  testHex(t, 32),
+		CSRFToken:  testHex(t, 16),
+		UserAgent:  "Rotated-UA/1.0",
+		ExpiresAt:  now.Add(2 * time.Hour),
+		LastSeenAt: now,
+		CreatedAt:  now,
+	}
+	if err := s.ChangeAdminPasswordAndRotateSession(ctx, adminA.ID, newHash1, rotatedSess); err != nil {
+		t.Fatalf("ChangeAdminPasswordAndRotateSession (rotate): %v", err)
+	}
+	if rotatedSess.ID <= 0 {
+		t.Fatalf("expected rotatedSess.ID populated, got %d", rotatedSess.ID)
+	}
+	gotA, err = s.GetAdminByID(ctx, adminA.ID)
+	if err != nil || gotA.PasswordHash != newHash1 {
+		t.Fatalf("adminA after rotate = (%+v, %v), want PasswordHash=%q", gotA, err, newHash1)
+	}
+	sessionsA, err = s.ListSessionsByAdminID(ctx, adminA.ID)
+	if err != nil || len(sessionsA) != 1 || sessionsA[0].ID != rotatedSess.ID || sessionsA[0].TokenHash != rotatedSess.TokenHash || sessionsA[0].UserAgent != "Rotated-UA/1.0" {
+		t.Fatalf("adminA sessions after rotate = (%+v, %v), want only rotatedSess", sessionsA, err)
+	}
+	for _, revokedTok := range []string{sessA1.TokenHash, sessA2.TokenHash} {
+		if _, err := s.GetSessionByTokenHash(ctx, revokedTok); !errors.Is(err, ErrNotFound) {
+			t.Fatalf("old session %s still exists after rotate: err=%v", revokedTok, err)
+		}
+	}
+
+	// 5. Atomic password reset (newSess == nil) updates password and removes all sessions for adminA,
+	// while preserving adminB's password and sessions.
+	newHash2 := "argon2id$v19$admin-a-reset-2"
+	if err := s.ChangeAdminPasswordAndRotateSession(ctx, adminA.ID, newHash2, nil); err != nil {
+		t.Fatalf("ChangeAdminPasswordAndRotateSession (reset): %v", err)
+	}
+	gotA, err = s.GetAdminByID(ctx, adminA.ID)
+	if err != nil || gotA.PasswordHash != newHash2 {
+		t.Fatalf("adminA after reset = (%+v, %v), want PasswordHash=%q", gotA, err, newHash2)
+	}
+	sessionsA, err = s.ListSessionsByAdminID(ctx, adminA.ID)
+	if err != nil || len(sessionsA) != 0 {
+		t.Fatalf("adminA sessions after reset = (%+v, %v), want 0", sessionsA, err)
+	}
+	gotB, err := s.GetAdminByID(ctx, adminB.ID)
+	if err != nil || gotB.PasswordHash != otherHashB {
+		t.Fatalf("adminB altered unexpectedly = (%+v, %v)", gotB, err)
+	}
+	if _, err := s.GetSessionByTokenHash(ctx, sessB.TokenHash); err != nil {
+		t.Fatalf("adminB session should remain intact: %v", err)
+	}
+}

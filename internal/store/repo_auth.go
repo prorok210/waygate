@@ -137,6 +137,93 @@ func (s *Store) UpdateAdminPassword(ctx context.Context, id int64, passwordHash 
 	return requireAffected(res)
 }
 
+// ChangeAdminPasswordAndRotateSession atomically updates an admin's password hash,
+// revokes all existing sessions for that admin, and optionally inserts a fresh session
+// within a single SQLite transaction.
+func (s *Store) ChangeAdminPasswordAndRotateSession(ctx context.Context, adminID int64, passwordHash string, newSess *Session) error {
+	if adminID <= 0 || passwordHash == "" {
+		return fmt.Errorf("%w: admin id and password_hash are required", ErrInvalidInput)
+	}
+
+	var createdAt, lastSeenAt time.Time
+	if newSess != nil {
+		if newSess.AdminID != adminID {
+			return fmt.Errorf("%w: new session admin_id must match admin_id", ErrInvalidInput)
+		}
+		if newSess.TokenHash == "" || newSess.CSRFToken == "" || newSess.ExpiresAt.IsZero() {
+			return fmt.Errorf("%w: session token_hash, csrf_token, and expires_at are required", ErrInvalidInput)
+		}
+		now := nowUTC()
+		createdAt = newSess.CreatedAt
+		if createdAt.IsZero() {
+			createdAt = now
+		}
+		lastSeenAt = newSess.LastSeenAt
+		if lastSeenAt.IsZero() {
+			lastSeenAt = createdAt
+		}
+	}
+
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("store: begin change admin password tx: %w", err)
+	}
+	committed := false
+	defer func() {
+		if !committed {
+			_ = tx.Rollback()
+		}
+	}()
+
+	res, err := tx.ExecContext(ctx, `
+		UPDATE admins SET password_hash = ?, updated_at = ? WHERE id = ?`,
+		passwordHash, formatTime(nowUTC()), adminID)
+	if err != nil {
+		return mapDBError("store: change admin password", err)
+	}
+	if err := requireAffected(res); err != nil {
+		return err
+	}
+
+	if _, err := tx.ExecContext(ctx, `DELETE FROM sessions WHERE admin_id = ?`, adminID); err != nil {
+		return mapDBError("store: delete admin sessions in password rotate tx", err)
+	}
+
+	var newSessID int64
+	if newSess != nil {
+		insRes, err := tx.ExecContext(ctx, `
+			INSERT INTO sessions(
+				admin_id, token_hash, csrf_token, user_agent, expires_at, last_seen_at, created_at
+			) VALUES(?, ?, ?, ?, ?, ?, ?)`,
+			newSess.AdminID,
+			newSess.TokenHash,
+			newSess.CSRFToken,
+			newSess.UserAgent,
+			formatTime(newSess.ExpiresAt),
+			formatTime(lastSeenAt),
+			formatTime(createdAt),
+		)
+		if err != nil {
+			return mapDBError("store: insert rotated session", err)
+		}
+		newSessID, err = insRes.LastInsertId()
+		if err != nil {
+			return fmt.Errorf("store: insert rotated session last insert id: %w", err)
+		}
+	}
+
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("store: commit change admin password tx: %w", err)
+	}
+	committed = true
+	if newSess != nil {
+		newSess.ID = newSessID
+		newSess.CreatedAt = createdAt
+		newSess.LastSeenAt = lastSeenAt
+	}
+	return nil
+}
+
 // UpdateAdminTOTP updates an admin's encrypted TOTP secret, enabled flag, and recovery code hashes.
 // When enabled is false (new setup or TOTP disable), totp_last_step is reset to -1 so fresh
 // enrollment with a new secret is never blocked by an older secret's time-step watermark.
