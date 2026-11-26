@@ -3663,7 +3663,7 @@ func TestWaveELiveSettingsAndTelegramHotReloadE2E(t *testing.T) {
 	env.api.mustJSON(http.MethodPut, "/api/v1/settings/general", map[string]any{
 		"profile_title":        "Live Brand Title",
 		"profile_update_hours": 8,
-		"sub_base_url":         "https://vpn.livebrand.tld",
+		"sub_base_url":         "https://203.0.113.10",
 		"sub_prefix":           "/live-prefix",
 		"default_relay_label":  "LiveRelay",
 		"default_exit_label":   "LiveExit",

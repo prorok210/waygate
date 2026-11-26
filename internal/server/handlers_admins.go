@@ -213,12 +213,24 @@ func (s *Server) verifyActingAdminStepUp(w http.ResponseWriter, r *http.Request,
 		writeError(w, http.StatusInternalServerError, "internal_error", "failed to verify TOTP")
 		return false
 	}
-	_, ok, err := auth.VerifyTOTPCode(secret, code, s.now())
+	step, ok, err := auth.VerifyTOTPCode(secret, code, s.now())
 	if err != nil || !ok {
 		_ = s.auth.Audit().Record(ctx, actingUsername, "admin.password.reset.failed", "admin", strconv.FormatInt(actingID, 10), map[string]any{
 			"reason": "invalid_totp",
 		})
 		writeError(w, http.StatusBadRequest, "invalid_totp", "invalid verification code")
+		return false
+	}
+	advanced, err := s.store.AdvanceAdminTOTPLastStep(ctx, acting.ID, step)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "internal_error", "failed to verify TOTP")
+		return false
+	}
+	if !advanced {
+		_ = s.auth.Audit().Record(ctx, actingUsername, "admin.password.reset.failed", "admin", strconv.FormatInt(actingID, 10), map[string]any{
+			"reason": "totp_replayed",
+		})
+		writeError(w, http.StatusBadRequest, "totp_replayed", "verification code has already been used")
 		return false
 	}
 	return true

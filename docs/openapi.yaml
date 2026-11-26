@@ -4931,7 +4931,7 @@ components:
           enum: ["en", "ru"]
         default_theme:
           type: string
-          enum: ["auto", "dark", "light"]
+          enum: ["system", "dark", "light"]
         enabled_apps:
           type: array
           items:

@@ -930,7 +930,7 @@ func testOpenAPIAdminsAndSettings(t *testing.T, h *contractHarness) {
 		"support_url":             "https://support.example.com",
 		"announcement":            "Planned maintenance",
 		"default_lang":            "en",
-		"default_theme":           "dark",
+		"default_theme":           "system",
 		"enabled_apps":            []string{"v2rayng", "clash"},
 		"custom_template_enabled": true,
 		"custom_template_html":    "<!DOCTYPE html><html><body>{{.Title}}</body></html>",

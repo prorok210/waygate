@@ -29,6 +29,7 @@ import (
 	"github.com/prorok210/waygate/internal/crypto"
 	"github.com/prorok210/waygate/internal/ipmgmt"
 	"github.com/prorok210/waygate/internal/store"
+	"github.com/prorok210/waygate/internal/sub"
 	"github.com/prorok210/waygate/internal/upstream"
 	"github.com/prorok210/waygate/internal/xray"
 	"github.com/prorok210/waygate/web"
@@ -3781,6 +3782,16 @@ func TestWaveEThreeEntityAdminsSlotsProvidersAndSettings(t *testing.T) {
 		"current_password": env.adminPwd,
 		"totp_code":        code2,
 	}, sess).Code)
+	// Replaying the same TOTP code on step-up must be rejected fail-closed.
+	replayRec := env.doReq(http.MethodPost, "/api/v1/admins/"+opID+"/reset-password", map[string]any{
+		"new_password":     "ResetWithTOTP2!" + tok,
+		"current_password": env.adminPwd,
+		"totp_code":        code2,
+	}, sess)
+	require.Equal(t, http.StatusBadRequest, replayRec.Code)
+	var replayErr ErrorEnvelope
+	require.NoError(t, json.Unmarshal(replayRec.Body.Bytes(), &replayErr))
+	assert.Equal(t, "totp_replayed", replayErr.Code)
 	require.Equal(t, http.StatusOK, env.doReq(http.MethodDelete, "/api/v1/admins/"+opID, nil, sess).Code)
 
 	// 5. Settings: General placeholder detection + live SubPreviewer update, Telegram token encryption/clear, SubscriptionPage file fallback + preview + reset.
@@ -3790,28 +3801,30 @@ func TestWaveEThreeEntityAdminsSlotsProvidersAndSettings(t *testing.T) {
 	require.NoError(t, json.Unmarshal(genGet.Body.Bytes(), &genDTO))
 	assert.True(t, genDTO.SubBaseURLPlaceholder, "example.com must be detected as placeholder")
 
-	// Reject reserved /api prefix and non-HTTPS sub_base_url fail-closed.
+	// Reject reserved /api prefix and non-HTTPS sub_base_url fail-closed (RFC 5737 & example.com).
 	require.Equal(t, http.StatusBadRequest, env.doReq(http.MethodPut, "/api/v1/settings/general", map[string]any{
 		"profile_title":        "Prod",
 		"profile_update_hours": 12,
-		"sub_base_url":         "https://vpn.mydomain.tld",
+		"sub_base_url":         "https://198.51.100.10",
 		"sub_prefix":           "/api/sub",
 		"default_relay_label":  "Relay",
 		"default_exit_label":   "Exit",
 	}, sess).Code)
-	require.Equal(t, http.StatusBadRequest, env.doReq(http.MethodPut, "/api/v1/settings/general", map[string]any{
-		"profile_title":        "Prod",
-		"profile_update_hours": 12,
-		"sub_base_url":         "http://127.0.0.1:8091",
-		"sub_prefix":           "/s",
-		"default_relay_label":  "Relay",
-		"default_exit_label":   "Exit",
-	}, sess).Code)
+	for _, badBaseURL := range []string{"http://127.0.0.1:8091", "http://198.51.100.10", "http://sub.example.com"} {
+		require.Equal(t, http.StatusBadRequest, env.doReq(http.MethodPut, "/api/v1/settings/general", map[string]any{
+			"profile_title":        "Prod",
+			"profile_update_hours": 12,
+			"sub_base_url":         badBaseURL,
+			"sub_prefix":           "/s",
+			"default_relay_label":  "Relay",
+			"default_exit_label":   "Exit",
+		}, sess).Code, "expected 400 for sub_base_url=%s", badBaseURL)
+	}
 
 	genPut := env.doReq(http.MethodPut, "/api/v1/settings/general", map[string]any{
 		"profile_title":        "Waygate Prod",
 		"profile_update_hours": 6,
-		"sub_base_url":         "https://vpn.mydomain.tld",
+		"sub_base_url":         "https://198.51.100.10",
 		"sub_prefix":           "/join",
 		"default_relay_label":  "R",
 		"default_exit_label":   "E",
@@ -3826,15 +3839,23 @@ func TestWaveEThreeEntityAdminsSlotsProvidersAndSettings(t *testing.T) {
 	require.Equal(t, http.StatusOK, linksRec.Code)
 	var links SubscriptionPreviewDTO
 	require.NoError(t, json.Unmarshal(linksRec.Body.Bytes(), &links))
-	assert.Equal(t, "https://vpn.mydomain.tld/join/"+sub1.SubToken, links.SubURL)
+	assert.Equal(t, "https://198.51.100.10/join/"+sub1.SubToken, links.SubURL)
 
-	// Telegram settings reject SSRF URL and enabling without token; valid PUT stores encrypted token and never exposes it.
-	require.Equal(t, http.StatusBadRequest, env.doReq(http.MethodPut, "/api/v1/settings/telegram", map[string]any{
-		"enabled":          true,
-		"bot_token":        "123456:secret-tok",
-		"allowed_chat_ids": []int64{42},
-		"api_base_url":     "http://127.0.0.1:9999",
-	}, sess).Code)
+	// Telegram settings reject SSRF/HTTP/query/fragment/path URLs and enabling without token; valid PUT stores encrypted token and never exposes it.
+	for _, badTGURL := range []string{
+		"http://127.0.0.1:9999",
+		"http://198.51.100.10",
+		"https://telegram.example.com?leak=1",
+		"https://telegram.example.com#frag",
+		"https://telegram.example.com/bot-proxy",
+	} {
+		require.Equal(t, http.StatusBadRequest, env.doReq(http.MethodPut, "/api/v1/settings/telegram", map[string]any{
+			"enabled":          true,
+			"bot_token":        "123456:secret-tok",
+			"allowed_chat_ids": []int64{42},
+			"api_base_url":     badTGURL,
+		}, sess).Code, "expected 400 for api_base_url=%s", badTGURL)
+	}
 	tgTok, err := crypto.RandomToken(16)
 	require.NoError(t, err)
 	tgPut := env.doReq(http.MethodPut, "/api/v1/settings/telegram", map[string]any{
@@ -3855,12 +3876,14 @@ func TestWaveEThreeEntityAdminsSlotsProvidersAndSettings(t *testing.T) {
 		"api_base_url":     "https://api.telegram.org",
 	}, sess).Code)
 
-	// Subscription page: starts with UsingTemplateFile=true fallback, rejects invalid template fail-closed, supports preview & reset.
+	// Subscription page: starts with UsingTemplateFile=true fallback, default_theme=system, all apps enabled, rejects invalid template fail-closed, supports preview & reset.
 	spGet := env.doReq(http.MethodGet, "/api/v1/settings/subscription-page", nil, sess)
 	require.Equal(t, http.StatusOK, spGet.Code)
 	var spDTO SubscriptionPageSettingsDTO
 	require.NoError(t, json.Unmarshal(spGet.Body.Bytes(), &spDTO))
 	assert.True(t, spDTO.UsingTemplateFile)
+	assert.Equal(t, sub.ThemeSystem, spDTO.DefaultTheme)
+	assert.Equal(t, sub.AllSupportedApps(), spDTO.EnabledApps)
 
 	require.Equal(t, http.StatusBadRequest, env.doReq(http.MethodPut, "/api/v1/settings/subscription-page", map[string]any{
 		"custom_template_enabled": true,
@@ -3882,7 +3905,7 @@ func TestWaveEThreeEntityAdminsSlotsProvidersAndSettings(t *testing.T) {
 	var prev SubscriptionPagePreviewResponse
 	require.NoError(t, json.Unmarshal(prevRec.Body.Bytes(), &prev))
 	assert.Contains(t, prev.HTML, "<h1>Custom Brand</h1>")
-	assert.Contains(t, prev.HTML, "https://vpn.mydomain.tld/join/sample-preview-token")
+	assert.Contains(t, prev.HTML, "https://198.51.100.10/join/sample-preview-token")
 	assert.NotEmpty(t, prev.CSP)
 
 	resetRec := env.doReq(http.MethodPost, "/api/v1/settings/subscription-page/reset", map[string]any{}, sess)

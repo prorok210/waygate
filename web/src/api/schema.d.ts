@@ -2468,7 +2468,7 @@ export interface components {
             /** @enum {string} */
             default_lang: "en" | "ru";
             /** @enum {string} */
-            default_theme: "auto" | "dark" | "light";
+            default_theme: "system" | "dark" | "light";
             enabled_apps: string[];
             custom_template_enabled: boolean;
             custom_template_html: string;

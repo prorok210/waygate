@@ -376,7 +376,7 @@ func validateGeneralSettingsRequest(req UpdateGeneralSettingsRequest) (clustersy
 		return clustersync.GeneralSettings{}, err
 	}
 	if baseURL != "" {
-		if err := config.ValidatePublicURL(baseURL); err != nil {
+		if err := validatePublicHTTPSOrigin(baseURL); err != nil {
 			return clustersync.GeneralSettings{}, fmt.Errorf("invalid sub_base_url: %w", err)
 		}
 	}
@@ -578,14 +578,27 @@ func validateTelegramAPIBaseURL(raw string, allowLoopbackHTTP bool) (string, err
 			return "", err
 		}
 	}
-	if err := config.ValidatePublicURL(trimmed); err != nil {
+	if err := validatePublicHTTPSOrigin(trimmed); err != nil {
 		return "", fmt.Errorf("invalid api_base_url: %w", err)
 	}
-	u, err := url.Parse(trimmed)
-	if err != nil || (u.Path != "" && u.Path != "/") {
-		return "", errors.New("api_base_url must not contain a path")
-	}
 	return trimmed, nil
+}
+
+func validatePublicHTTPSOrigin(raw string) error {
+	if err := config.ValidatePublicURL(raw); err != nil {
+		return err
+	}
+	u, err := url.Parse(raw)
+	if err != nil {
+		return errors.New("malformed URL")
+	}
+	if !strings.EqualFold(u.Scheme, "https") {
+		return errors.New("URL must use https scheme")
+	}
+	if u.RawQuery != "" || u.Fragment != "" || (u.Path != "" && u.Path != "/") {
+		return errors.New("base URL must contain only scheme and host")
+	}
+	return nil
 }
 
 func isValidLoopbackHTTPBaseURL(raw string) (bool, error) {
@@ -758,15 +771,15 @@ func validatePageConfigInput(req sub.PageConfig) (sub.PageConfig, error) {
 func pageConfigToDTO(cfg sub.PageConfig, fallbackTemplateHTML string) SubscriptionPageSettingsDTO {
 	lang := cfg.DefaultLang
 	if lang == "" {
-		lang = "en"
+		lang = sub.LangEN
 	}
 	theme := cfg.DefaultTheme
 	if theme == "" {
-		theme = "auto"
+		theme = sub.ThemeSystem
 	}
 	apps := append([]string(nil), cfg.EnabledApps...)
-	if apps == nil {
-		apps = []string{}
+	if len(apps) == 0 {
+		apps = sub.AllSupportedApps()
 	}
 	usingFile := !cfg.CustomTemplateEnabled && strings.TrimSpace(cfg.CustomTemplateHTML) == "" && fallbackTemplateHTML != ""
 	return SubscriptionPageSettingsDTO{

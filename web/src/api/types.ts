@@ -359,7 +359,7 @@ export interface SubscriptionPageSettingsDTO {
   support_url: string;
   announcement: string;
   default_lang: "en" | "ru";
-  default_theme: "auto" | "dark" | "light";
+  default_theme: "system" | "dark" | "light";
   enabled_apps: string[];
   custom_template_enabled: boolean;
   custom_template_html: string;
