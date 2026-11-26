@@ -447,6 +447,11 @@ func extractMetricValue(snap NodeSnapshot, metric string) (float64, bool) {
 		return boolToFloat(!snap.TransitOK), true
 	case MetricIPUnhealthy:
 		return boolToFloat(!snap.IPHealthy), true
+	case MetricCertExpiryDays:
+		if snap.CertExpiryDays == nil {
+			return 0, false
+		}
+		return *snap.CertExpiryDays, true
 	default:
 		return 0, false
 	}

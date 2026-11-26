@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"math"
 	"net"
 	"net/http"
 	"strings"
@@ -34,18 +35,20 @@ var (
 
 // ServerConfig configures the waygate-agent mTLS HTTP/JSON server.
 type ServerConfig struct {
-	ListenAddr   string
-	Role         string
-	AgentVersion string
-	TLSConfig    *tls.Config
-	XrayManager  *XrayManager
-	GRPCClient   GRPCClient
-	UserSyncer   *UserSyncer
-	SysMetrics   *SysMetricsCollector
-	Prober       *Prober
-	Clock        func() time.Time
-	MaxBodyBytes int64
-	ErrorLog     *log.Logger
+	ListenAddr    string
+	Role          string
+	AgentVersion  string
+	TLSConfig     *tls.Config
+	XrayManager   *XrayManager
+	GRPCClient    GRPCClient
+	UserSyncer    *UserSyncer
+	SysMetrics    *SysMetricsCollector
+	Prober        *Prober
+	TransitProber TransitProber
+	CertExpiryFn  func() *float64
+	Clock         func() time.Time
+	MaxBodyBytes  int64
+	ErrorLog      *log.Logger
 }
 
 // Server serves the /agent/v1/* mTLS HTTPS API for waygated.
@@ -59,6 +62,8 @@ type Server struct {
 	syncer              *UserSyncer
 	sysMetrics          *SysMetricsCollector
 	prober              *Prober
+	transitProber       TransitProber
+	certExpiryFn        func() *float64
 	clock               func() time.Time
 	startedAt           time.Time
 	maxBodyBytes        int64
@@ -162,6 +167,8 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 		syncer:         syncer,
 		sysMetrics:     sysMetrics,
 		prober:         prober,
+		transitProber:  cfg.TransitProber,
+		certExpiryFn:   cfg.CertExpiryFn,
 		clock:          clock,
 		startedAt:      clock(),
 		maxBodyBytes:   maxBody,
@@ -286,6 +293,12 @@ func (s *Server) buildHandler() http.Handler {
 				return
 			}
 			s.handleProbeUpstream(w, r)
+		case proto.PathProbeTransit:
+			if r.Method != http.MethodPost {
+				writeMethodNotAllowed(w, http.MethodPost)
+				return
+			}
+			s.handleProbeTransit(w, r)
 		case proto.PathXrayRestart:
 			if r.Method != http.MethodPost {
 				writeMethodNotAllowed(w, http.MethodPost)
@@ -304,7 +317,7 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 	if uptime < 0 {
 		uptime = 0
 	}
-	proto.WriteJSON(w, http.StatusOK, proto.HealthResponse{
+	resp := proto.HealthResponse{
 		AgentVersion:   s.agentVersion,
 		XrayVersion:    status.XrayVersion,
 		XrayRunning:    status.XrayRunning,
@@ -312,7 +325,14 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 		UptimeSec:      uptime,
 		ActiveInbounds: status.ActiveInbounds,
 		Role:           s.role,
-	})
+	}
+	if s.certExpiryFn != nil {
+		if days := s.certExpiryFn(); days != nil && !math.IsNaN(*days) && !math.IsInf(*days, 0) {
+			v := *days
+			resp.CertExpiryDays = &v
+		}
+	}
+	proto.WriteJSON(w, http.StatusOK, resp)
 }
 
 func (s *Server) handleMetrics(w http.ResponseWriter, r *http.Request) {
@@ -457,6 +477,30 @@ func (s *Server) handleProbeUpstream(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		proto.WriteError(w, http.StatusInternalServerError, "probe_error", "failed to execute upstream probe")
+		return
+	}
+	proto.WriteJSON(w, http.StatusOK, resp)
+}
+
+func (s *Server) handleProbeTransit(w http.ResponseWriter, r *http.Request) {
+	if s.transitProber == nil {
+		proto.WriteError(w, http.StatusServiceUnavailable, "transit_prober_unavailable", "transit prober is not configured")
+		return
+	}
+
+	var req proto.ProbeTransitRequest
+	if err := proto.DecodeStrict(r.Body, &req, s.maxBodyBytes); err != nil {
+		writeDecodeError(w, err)
+		return
+	}
+
+	resp, err := s.transitProber.ProbeTransit(r.Context(), req)
+	if err != nil {
+		if errors.Is(err, ErrInvalidTransitProbeRequest) {
+			proto.WriteError(w, http.StatusBadRequest, "invalid_request", SanitizeError(err))
+			return
+		}
+		proto.WriteError(w, http.StatusInternalServerError, "probe_error", "failed to execute transit probe")
 		return
 	}
 	proto.WriteJSON(w, http.StatusOK, resp)

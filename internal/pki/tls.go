@@ -2,6 +2,7 @@ package pki
 
 import (
 	"crypto/ecdsa"
+	"crypto/elliptic"
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/pem"
@@ -34,26 +35,29 @@ func ServerTLSConfig(caCertPEM, serverCertPEM, serverKeyPEM []byte, allowedClien
 		return nil, err
 	}
 
-	expectedCN := allowedClientCN
 	return &tls.Config{
-		MinVersion:   tls.VersionTLS13,
-		Certificates: []tls.Certificate{serverCert},
-		ClientCAs:    caPool,
-		ClientAuth:   tls.RequireAndVerifyClientCert,
-		VerifyConnection: func(cs tls.ConnectionState) error {
-			if cs.Version < tls.VersionTLS13 {
-				return fmt.Errorf("%w: TLS version 0x%04x below TLS 1.3", ErrUnauthorizedPeer, cs.Version)
-			}
-			if len(cs.VerifiedChains) == 0 || len(cs.VerifiedChains[0]) == 0 {
-				return fmt.Errorf("%w: missing verified client certificate chain", ErrUnauthorizedPeer)
-			}
-			leaf := cs.VerifiedChains[0][0]
-			if !verifyClientIdentity(leaf, expectedCN) {
-				return fmt.Errorf("%w: client identity does not match allowed CN", ErrUnauthorizedPeer)
-			}
-			return nil
-		},
+		MinVersion:       tls.VersionTLS13,
+		Certificates:     []tls.Certificate{serverCert},
+		ClientCAs:        caPool,
+		ClientAuth:       tls.RequireAndVerifyClientCert,
+		VerifyConnection: makeServerVerifyConnection(allowedClientCN),
 	}, nil
+}
+
+func makeServerVerifyConnection(expectedCN string) func(tls.ConnectionState) error {
+	return func(cs tls.ConnectionState) error {
+		if cs.Version < tls.VersionTLS13 {
+			return fmt.Errorf("%w: TLS version 0x%04x below TLS 1.3", ErrUnauthorizedPeer, cs.Version)
+		}
+		if len(cs.VerifiedChains) == 0 || len(cs.VerifiedChains[0]) == 0 {
+			return fmt.Errorf("%w: missing verified client certificate chain", ErrUnauthorizedPeer)
+		}
+		leaf := cs.VerifiedChains[0][0]
+		if !verifyClientIdentity(leaf, expectedCN) {
+			return fmt.Errorf("%w: client identity does not match allowed CN", ErrUnauthorizedPeer)
+		}
+		return nil
+	}
 }
 
 // ParseClientCertificate validates and parses a CA bundle and client cert/key PEM pair
@@ -144,29 +148,34 @@ func ClientTLSConfigFromFiles(caCertPath, clientCertPath, clientKeyPath, serverN
 }
 
 func parseCAPool(caCertPEM []byte) (*x509.CertPool, error) {
+	pool, _, err := parseCAPoolWithCerts(caCertPEM)
+	return pool, err
+}
+
+func parseCAPoolWithCerts(caCertPEM []byte) (*x509.CertPool, []*x509.Certificate, error) {
 	pool := x509.NewCertPool()
+	var certs []*x509.Certificate
 	rest := caCertPEM
-	count := 0
 	for len(strings.TrimSpace(string(rest))) > 0 {
 		var block *pem.Block
 		block, rest = pem.Decode(rest)
 		if block == nil || block.Type != "CERTIFICATE" {
-			return nil, fmt.Errorf("%w: invalid CA PEM block", ErrInvalidPEM)
+			return nil, nil, fmt.Errorf("%w: invalid CA PEM block", ErrInvalidPEM)
 		}
 		cert, err := x509.ParseCertificate(block.Bytes)
 		if err != nil {
-			return nil, fmt.Errorf("%w: invalid CA certificate", ErrInvalidPEM)
+			return nil, nil, fmt.Errorf("%w: invalid CA certificate", ErrInvalidPEM)
 		}
 		if !cert.IsCA {
-			return nil, fmt.Errorf("%w: certificate in CA bundle is not a CA", ErrInvalidConfig)
+			return nil, nil, fmt.Errorf("%w: certificate in CA bundle is not a CA", ErrInvalidConfig)
 		}
 		pool.AddCert(cert)
-		count++
+		certs = append(certs, cert)
 	}
-	if count == 0 {
-		return nil, fmt.Errorf("%w: empty CA bundle", ErrInvalidPEM)
+	if len(certs) == 0 {
+		return nil, nil, fmt.Errorf("%w: empty CA bundle", ErrInvalidPEM)
 	}
-	return pool, nil
+	return pool, certs, nil
 }
 
 func parseTLSKeyPair(certPEM, keyPEM []byte) (tls.Certificate, error) {
@@ -190,8 +199,9 @@ func parseTLSKeyPair(certPEM, keyPEM []byte) (tls.Certificate, error) {
 		}
 		cert.Leaf = leaf
 	}
-	if _, ok := cert.PrivateKey.(*ecdsa.PrivateKey); !ok {
-		return tls.Certificate{}, fmt.Errorf("%w: private key must be ECDSA", ErrInvalidPEM)
+	ecKey, ok := cert.PrivateKey.(*ecdsa.PrivateKey)
+	if !ok || ecKey.Curve != elliptic.P256() {
+		return tls.Certificate{}, fmt.Errorf("%w: private key must be ECDSA P-256", ErrInvalidPEM)
 	}
 	return cert, nil
 }

@@ -11,16 +11,17 @@ import (
 
 // Supported alert metrics evaluated by AlertEngine.
 const (
-	MetricCPUPct      = "cpu_pct"
-	MetricMemUsedPct  = "mem_used_pct"
-	MetricNetRxBps    = "net_rx_bps"
-	MetricNetTxBps    = "net_tx_bps"
-	MetricDiskUsedPct = "disk_used_pct"
-	MetricLoad1       = "load1"
-	MetricNodeDown    = "node_down"
-	MetricXrayDown    = "xray_down"
-	MetricTransitDown = "transit_down"
-	MetricIPUnhealthy = "ip_unhealthy"
+	MetricCPUPct         = "cpu_pct"
+	MetricMemUsedPct     = "mem_used_pct"
+	MetricNetRxBps       = "net_rx_bps"
+	MetricNetTxBps       = "net_tx_bps"
+	MetricDiskUsedPct    = "disk_used_pct"
+	MetricLoad1          = "load1"
+	MetricNodeDown       = "node_down"
+	MetricXrayDown       = "xray_down"
+	MetricTransitDown    = "transit_down"
+	MetricIPUnhealthy    = "ip_unhealthy"
+	MetricCertExpiryDays = "cert_expiry_days"
 )
 
 // Supported comparison operators for AlertRule.
@@ -72,23 +73,24 @@ type TrafficDelta struct {
 
 // NodeSnapshot is the point-in-time health, resource, and traffic snapshot of a single node.
 type NodeSnapshot struct {
-	NodeID        int64          `json:"node_id"`
-	NodeName      string         `json:"node_name"`
-	Timestamp     int64          `json:"timestamp"`
-	Reachable     bool           `json:"reachable"`
-	XrayUp        bool           `json:"xray_up"`
-	TransitOK     bool           `json:"transit_ok"`
-	IPHealthy     bool           `json:"ip_healthy"`
-	ActiveUsers   int            `json:"active_users"`
-	CPUPct        float64        `json:"cpu_pct"`
-	MemUsedBytes  uint64         `json:"mem_used_bytes"`
-	MemTotalBytes uint64         `json:"mem_total_bytes"`
-	NetRxBps      uint64         `json:"net_rx_bps"`
-	NetTxBps      uint64         `json:"net_tx_bps"`
-	DiskUsedPct   float64        `json:"disk_used_pct"`
-	Load1         float64        `json:"load1"`
-	UserTraffic   []TrafficDelta `json:"user_traffic,omitempty"`
-	Error         string         `json:"error,omitempty"`
+	NodeID         int64          `json:"node_id"`
+	NodeName       string         `json:"node_name"`
+	Timestamp      int64          `json:"timestamp"`
+	Reachable      bool           `json:"reachable"`
+	XrayUp         bool           `json:"xray_up"`
+	TransitOK      bool           `json:"transit_ok"`
+	IPHealthy      bool           `json:"ip_healthy"`
+	ActiveUsers    int            `json:"active_users"`
+	CPUPct         float64        `json:"cpu_pct"`
+	MemUsedBytes   uint64         `json:"mem_used_bytes"`
+	MemTotalBytes  uint64         `json:"mem_total_bytes"`
+	NetRxBps       uint64         `json:"net_rx_bps"`
+	NetTxBps       uint64         `json:"net_tx_bps"`
+	DiskUsedPct    float64        `json:"disk_used_pct"`
+	Load1          float64        `json:"load1"`
+	CertExpiryDays *float64       `json:"cert_expiry_days,omitempty"`
+	UserTraffic    []TrafficDelta `json:"user_traffic,omitempty"`
+	Error          string         `json:"error,omitempty"`
 }
 
 // MemUsedPct returns memory utilization in the [0, 100] percent range.
@@ -251,7 +253,8 @@ func IsValidMetric(metric string) bool {
 		MetricNodeDown,
 		MetricXrayDown,
 		MetricTransitDown,
-		MetricIPUnhealthy:
+		MetricIPUnhealthy,
+		MetricCertExpiryDays:
 		return true
 	default:
 		return false

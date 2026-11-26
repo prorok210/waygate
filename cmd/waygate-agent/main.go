@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
+	"time"
 
 	"github.com/prorok210/waygate/internal/agent"
 	"github.com/prorok210/waygate/internal/pki"
@@ -314,15 +315,15 @@ func validateAgentConfig(cfg AgentConfig) error {
 	return nil
 }
 
-func buildServerFromConfig(cfg AgentConfig, stderr io.Writer) (*agent.Server, io.Closer, error) {
-	tlsCfg, err := pki.ServerTLSConfigFromFiles(
+func buildServerFromConfig(cfg AgentConfig, errLog *log.Logger) (*agent.Server, *pki.ServerTLSReloader, io.Closer, error) {
+	reloader, err := pki.NewServerTLSReloader(
 		cfg.CACertPath,
 		cfg.ServerCertPath,
 		cfg.ServerKeyPath,
 		cfg.AllowedClientCN,
 	)
 	if err != nil {
-		return nil, nil, fmt.Errorf("load mTLS certificates: %w", err)
+		return nil, nil, nil, fmt.Errorf("load mTLS certificates: %w", err)
 	}
 
 	runner, err := agent.NewExecXrayRunner(agent.ExecXrayRunnerConfig{
@@ -330,7 +331,7 @@ func buildServerFromConfig(cfg AgentConfig, stderr io.Writer) (*agent.Server, io
 		ServiceName: cfg.XrayService,
 	})
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 
 	xrayMgr, err := agent.NewXrayManager(agent.XrayManagerConfig{
@@ -340,12 +341,12 @@ func buildServerFromConfig(cfg AgentConfig, stderr io.Writer) (*agent.Server, io
 		Runner:         runner,
 	})
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 
 	grpcClient, err := agent.NewXrayGRPCClient(cfg.XrayGRPCAddr)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 
 	prober, err := agent.NewProber(agent.ProberConfig{
@@ -354,8 +355,10 @@ func buildServerFromConfig(cfg AgentConfig, stderr io.Writer) (*agent.Server, io
 	})
 	if err != nil {
 		_ = grpcClient.Close()
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
+
+	transitProber := agent.NewTransitProber(agent.TransitProberConfig{})
 
 	sysMetrics := agent.NewSysMetricsCollector(agent.SysMetricsConfig{
 		ProcRoot: cfg.ProcRoot,
@@ -363,21 +366,26 @@ func buildServerFromConfig(cfg AgentConfig, stderr io.Writer) (*agent.Server, io
 	})
 
 	srv, err := agent.NewServer(agent.ServerConfig{
-		ListenAddr:   cfg.ListenAddr,
-		Role:         cfg.Role,
-		AgentVersion: version.Version,
-		TLSConfig:    tlsCfg,
-		XrayManager:  xrayMgr,
-		GRPCClient:   grpcClient,
-		SysMetrics:   sysMetrics,
-		Prober:       prober,
-		ErrorLog:     log.New(stderr, "waygate-agent: ", log.LstdFlags|log.LUTC),
+		ListenAddr:    cfg.ListenAddr,
+		Role:          cfg.Role,
+		AgentVersion:  version.Version,
+		TLSConfig:     reloader.TLSConfig(),
+		XrayManager:   xrayMgr,
+		GRPCClient:    grpcClient,
+		SysMetrics:    sysMetrics,
+		Prober:        prober,
+		TransitProber: transitProber,
+		CertExpiryFn: func() *float64 {
+			days := reloader.MinExpiryDays(time.Now().UTC())
+			return &days
+		},
+		ErrorLog: errLog,
 	})
 	if err != nil {
 		_ = grpcClient.Close()
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
-	return srv, grpcClient, nil
+	return srv, reloader, grpcClient, nil
 }
 
 func runServe(ctx context.Context, args []string, getenv func(string) string, stderr io.Writer) error {
@@ -385,12 +393,39 @@ func runServe(ctx context.Context, args []string, getenv func(string) string, st
 	if err != nil {
 		return err
 	}
-	srv, closer, err := buildServerFromConfig(cfg, stderr)
+	errLog := log.New(stderr, "waygate-agent: ", log.LstdFlags|log.LUTC)
+	srv, reloader, closer, err := buildServerFromConfig(cfg, errLog)
 	if err != nil {
 		return err
 	}
 	defer func() {
 		_ = closer.Close()
 	}()
+
+	sighupCh := make(chan os.Signal, 1)
+	signal.Notify(sighupCh, syscall.SIGHUP)
+	sighupDone := make(chan struct{})
+	reloadCtx, cancelReload := context.WithCancel(ctx)
+	go func() {
+		defer close(sighupDone)
+		defer signal.Stop(sighupCh)
+		for {
+			select {
+			case <-reloadCtx.Done():
+				return
+			case <-sighupCh:
+				if rerr := reloader.Reload(); rerr != nil {
+					errLog.Printf("pki reload failed (keeping existing certificates): %s", agent.SanitizeError(rerr))
+				} else {
+					errLog.Printf("pki certificates reloaded (min_expiry_days=%.1f)", reloader.MinExpiryDays(time.Now().UTC()))
+				}
+			}
+		}
+	}()
+	defer func() {
+		cancelReload()
+		<-sighupDone
+	}()
+
 	return srv.ListenAndServe(ctx)
 }
