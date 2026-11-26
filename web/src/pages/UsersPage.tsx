@@ -54,6 +54,7 @@ function useUsersData(api: WaygateApiClient, initialUsers?: UserDTO[]) {
       try {
         const res = await api.listUsers(buildUserListParams(statusFilter, slotFilter));
         if (!cancelled) {
+          setError(null);
           setUsers(res.items);
         }
       } catch (err) {

@@ -486,22 +486,23 @@ export function IpProvidersPage(props: IpProvidersPageProps) {
   } = props;
 
   const state = useIpProvidersState(props);
+  const { setError } = state;
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
   const runBusy = useCallback(
     async (key: string, fn: () => Promise<void>, fallbackErr: string) => {
       setBusyKey(key);
-      state.setError(null);
+      setError(null);
       try {
         await fn();
       } catch (err) {
-        state.setError(err instanceof Error ? err.message : fallbackErr);
+        setError(err instanceof Error ? err.message : fallbackErr);
       } finally {
         setBusyKey(null);
       }
     },
-    [state]
+    [setError]
   );
 
   const plan = useRotationPlanForm(

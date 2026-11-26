@@ -599,7 +599,10 @@ func collapseSanitizedNameRunes(raw string) string {
 }
 
 func isCollapsibleNameSpace(r rune) bool {
-	return r == '\t' || r == '\n' || r == '\r' || unicode.IsSpace(r)
+	if r == '\t' || r == '\n' || r == '\r' {
+		return true
+	}
+	return !unicode.IsControl(r) && unicode.IsSpace(r)
 }
 
 func defaultDisplayName(protocol, host string, port int) string {

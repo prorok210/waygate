@@ -78,7 +78,10 @@ type ExactEqual<A, B> =
     ? true
     : false;
 
-type AssertParity<A, B, _Label extends string> = ExactEqual<A, B> extends true ? true : never;
+type AssertParity<A, B, Label extends string> =
+  ExactEqual<A, B> extends true ? true : ["MISMATCH", Label];
+
+type AssertAllTrue<T extends readonly true[]> = T[number];
 
 // Compile-time strict bidirectional parity assertions against docs/openapi.yaml -> schema.d.ts.
 type ParityChecks = [
@@ -213,7 +216,7 @@ type ParityChecks = [
   AssertParity<ListEnvelope<AuditLogDTO>, Schemas["AuditListResponse"], "AuditListResponse">
 ];
 
-const ALL_PARITY_CHECKS_VERIFIED: ParityChecks[number] = true;
+const ALL_PARITY_CHECKS_VERIFIED: AssertAllTrue<ParityChecks> = true;
 
 describe("OpenAPI TypeScript schema parity", () => {
   it("matches all frontend DTOs and request inputs against docs/openapi.yaml components.schemas", () => {
