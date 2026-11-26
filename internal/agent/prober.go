@@ -416,7 +416,10 @@ func parseAndValidateOutboundJSON(raw json.RawMessage, allowPrivateTargets bool)
 	obj["protocol"] = protoLower
 
 	if key, found := findForbiddenProxyChainKey(obj); found {
-		return nil, fmt.Errorf("%w: outbound_json must not contain proxy chaining key %q", ErrInvalidProbeRequest, key)
+		return nil, fmt.Errorf("%w: outbound_json must not contain forbidden key %q", ErrInvalidProbeRequest, SanitizeText(key, 64))
+	}
+	if _, _, _, err := lookupMapKeyCI(obj, "tag"); err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrInvalidProbeRequest, err)
 	}
 	if !allowPrivateTargets {
 		if err := validateOutboundDestinations(protoLower, obj); err != nil {
@@ -634,12 +637,20 @@ func validatePublicDestinationHost(raw string) error {
 	return nil
 }
 
+func isForbiddenOutboundKey(k string) bool {
+	trimmed := strings.TrimSpace(k)
+	return strings.EqualFold(trimmed, "proxySettings") ||
+		strings.EqualFold(trimmed, "dialerProxy") ||
+		strings.EqualFold(trimmed, "downloadSettings") ||
+		strings.EqualFold(trimmed, "certificateFile") ||
+		strings.EqualFold(trimmed, "keyFile")
+}
+
 func findForbiddenProxyChainKey(v any) (string, bool) {
 	switch cur := v.(type) {
 	case map[string]any:
 		for k, val := range cur {
-			lower := strings.ToLower(strings.TrimSpace(k))
-			if lower == "proxysettings" || lower == "dialerproxy" {
+			if isForbiddenOutboundKey(k) {
 				return k, true
 			}
 			if badKey, found := findForbiddenProxyChainKey(val); found {
@@ -1115,6 +1126,13 @@ func buildIsolatedProbeConfig(port int, outboundObj map[string]any, allowPrivate
 	candidate, ok := cloneJSONValue(outboundObj).(map[string]any)
 	if !ok {
 		return nil, fmt.Errorf("%w: outbound_json must be a JSON object", ErrInvalidProbeRequest)
+	}
+	tagKey, _, foundTag, err := lookupMapKeyCI(candidate, "tag")
+	if err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrInvalidProbeRequest, err)
+	}
+	if foundTag && tagKey != "tag" {
+		delete(candidate, tagKey)
 	}
 	candidate["tag"] = "probe-outbound"
 	if err := enforceWireGuardNoKernelTun(candidate); err != nil {

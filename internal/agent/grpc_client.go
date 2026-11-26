@@ -545,11 +545,6 @@ func (s *UserSyncer) Sync(ctx context.Context, req proto.SyncUsersRequest) (prot
 					resp.Removed++
 				}
 				if addErr := s.client.AddUser(ctx, inb.Tag, want); addErr != nil {
-					if isUserAlreadyExistsErr(addErr) {
-						cur[email] = want
-						resp.Unchanged++
-						continue
-					}
 					resp.Errors = append(resp.Errors, SanitizeText(fmt.Sprintf("rotate-add %s on %s: %v", email, inb.Tag, addErr), 160))
 					continue
 				}
@@ -560,8 +555,22 @@ func (s *UserSyncer) Sync(ctx context.Context, req proto.SyncUsersRequest) (prot
 
 			if err := s.client.AddUser(ctx, inb.Tag, want); err != nil {
 				if isUserAlreadyExistsErr(err) {
+					// Xray keys users by email alone; an untracked existing user may hold a
+					// stale/revoked UUID or Flow. Remove and re-add to guarantee exact convergence.
+					rmErr := s.client.RemoveUser(ctx, inb.Tag, email)
+					if rmErr != nil && !isUserNotFoundErr(rmErr) {
+						resp.Errors = append(resp.Errors, SanitizeText(fmt.Sprintf("reconcile-remove %s on %s: %v", email, inb.Tag, rmErr), 160))
+						continue
+					}
+					if retryErr := s.client.AddUser(ctx, inb.Tag, want); retryErr != nil {
+						resp.Errors = append(resp.Errors, SanitizeText(fmt.Sprintf("reconcile-add %s on %s: %v", email, inb.Tag, retryErr), 160))
+						continue
+					}
 					cur[email] = want
-					resp.Unchanged++
+					if rmErr == nil {
+						resp.Removed++
+					}
+					resp.Added++
 					continue
 				}
 				resp.Errors = append(resp.Errors, SanitizeText(fmt.Sprintf("add %s to %s: %v", email, inb.Tag, err), 160))

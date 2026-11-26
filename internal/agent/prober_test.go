@@ -352,6 +352,13 @@ func TestProberValidationAndURLGuard(t *testing.T) {
 		`{"protocol":"vless","proxySettings":{"tag":"chain"},"settings":{"vnext":[{"address":"203.0.113.10","port":443}]}}`,
 		`{"protocol":"vless","streamSettings":{"sockopt":{"dialerProxy":"chain"}},"settings":{"vnext":[{"address":"203.0.113.10","port":443}]}}`,
 		`{"protocol":"vless","nested":[{"DialerProxy":"chain"}],"settings":{"vnext":[{"address":"203.0.113.10","port":443}]}}`,
+		`{"protocol":"vless","streamSettings":{"xhttpSettings":{"extra":{"downloadSettings":{"address":"127.0.0.1","port":10085}}}},"settings":{"vnext":[{"address":"203.0.113.10","port":443}]}}`,
+		`{"protocol":"vless","streamSettings":{"xhttpSettings":{"extra":{"download\u017fettings":{"address":"169.254.169.254","port":80}}}},"settings":{"vnext":[{"address":"203.0.113.10","port":443}]}}`,
+		`{"protocol":"vless","proxy\u017fettings":{"tag":"chain"},"settings":{"vnext":[{"address":"203.0.113.10","port":443}]}}`,
+		`{"protocol":"vless","streamSettings":{"tlsSettings":{"certificates":[{"certificateFile":"/etc/waygate/agent.crt"}]}},"settings":{"vnext":[{"address":"203.0.113.10","port":443}]}}`,
+		`{"protocol":"vless","streamSettings":{"tlsSettings":{"certificates":[{"keyFile":"/etc/waygate/agent.key"}]}},"settings":{"vnext":[{"address":"203.0.113.10","port":443}]}}`,
+		`{"protocol":"vless","streamSettings":{"tlsSettings":{"certificates":[{"\u212aeyFile":"/etc/waygate/agent.key"}]}},"settings":{"vnext":[{"address":"203.0.113.10","port":443}]}}`,
+		`{"protocol":"vless","tag":"a","Tag":"b","settings":{"vnext":[{"address":"203.0.113.10","port":443}]}}`,
 		`{"protocol":"vless","settings":{"vnext":[{"address":"127.0.0.1","port":443}]}}`,
 		`{"protocol":"vless","settings":{"vnext":[{"address":"127.1","port":443}]}}`,
 		`{"protocol":"vless","settings":{"vnext":[{"address":"0177.0.0.1","port":443}]}}`,
@@ -895,6 +902,19 @@ func TestProberDNSResolutionAndIPPinning(t *testing.T) {
 		}
 		if noKT, ok := wgSettings["noKernelTun"].(bool); !ok || !noKT {
 			t.Fatalf("wireguard noKernelTun = %v, want true", wgSettings["noKernelTun"])
+		}
+
+		// 6. Alternate-case Tag key is stripped so only canonical tag="probe-outbound" remains.
+		out6 := probeAndCapture(`{
+			"Tag":"attacker-override",
+			"protocol":"socks",
+			"settings":{"servers":[{"address":"proxy.example.com","port":1080}]}
+		}`)
+		if out6["tag"] != "probe-outbound" {
+			t.Fatalf("out6.tag = %v, want probe-outbound", out6["tag"])
+		}
+		if _, hasAltTag := out6["Tag"]; hasAltTag {
+			t.Fatalf("alternate-case Tag key must be removed: %+v", out6)
 		}
 	})
 }
