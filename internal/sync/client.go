@@ -4,8 +4,10 @@ import (
 	"context"
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/pem"
 	"errors"
 	"fmt"
+	"math"
 	"net"
 	"net/netip"
 	"strconv"
@@ -30,6 +32,12 @@ type AgentClient interface {
 	CloseIdleConnections()
 }
 
+// TransitProbeClient is an optional AgentClient extension satisfied by *proto.AgentClient
+// for executing active Relay -> Exit transit reachability probes.
+type TransitProbeClient interface {
+	ProbeTransit(ctx context.Context, req proto.ProbeTransitRequest) (*proto.ProbeTransitResponse, error)
+}
+
 // AgentClientFactory constructs or retrieves an AgentClient for a cluster node.
 type AgentClientFactory interface {
 	ClientForNode(node store.Node) (AgentClient, error)
@@ -37,17 +45,22 @@ type AgentClientFactory interface {
 
 var (
 	_ AgentClient        = (*proto.AgentClient)(nil)
+	_ TransitProbeClient = (*proto.AgentClient)(nil)
 	_ AgentClientFactory = (*MTLSClientFactory)(nil)
 )
 
 // MTLSClientFactory builds and caches strict TLS 1.3 mTLS proto.AgentClient instances
-// backed by pre-parsed internal/pki client credentials without retaining raw key PEM bytes.
+// backed by pre-parsed internal/pki client credentials (or a hot-reloadable
+// pki.ClientTLSReloader) without retaining raw key PEM bytes.
 type MTLSClientFactory struct {
 	timeout time.Duration
 
 	mu         sync.Mutex
 	caPool     *x509.CertPool
+	caCerts    []*x509.Certificate
 	clientCert tls.Certificate
+	reloader   *pki.ClientTLSReloader
+	loadedGen  uint64
 	clients    map[string]*proto.AgentClient
 }
 
@@ -65,6 +78,7 @@ func NewMTLSClientFactory(caCertPEM, clientCertPEM, clientKeyPEM []byte, timeout
 	return &MTLSClientFactory{
 		timeout:    timeout,
 		caPool:     caPool,
+		caCerts:    parseCACertsBestEffort(caCertPEM),
 		clientCert: clientCert,
 		clients:    make(map[string]*proto.AgentClient),
 	}, nil
@@ -90,6 +104,28 @@ func NewMTLSClientFactoryFromFiles(caCertPath, clientCertPath, clientKeyPath str
 	return NewMTLSClientFactory(caPEM, certPEM, keyPEM, timeout)
 }
 
+// NewMTLSClientFactoryFromReloader constructs an MTLSClientFactory backed by a
+// hot-reloadable pki.ClientTLSReloader. Whenever the reloader's generation advances,
+// cached agent clients are evicted and rebuilt using the rotated TLS credentials.
+func NewMTLSClientFactoryFromReloader(reloader *pki.ClientTLSReloader, timeout time.Duration) (*MTLSClientFactory, error) {
+	if reloader == nil {
+		return nil, fmt.Errorf("%w: client TLS reloader is required", ErrInvalidConfig)
+	}
+	gen := reloader.Generation()
+	if gen == 0 {
+		return nil, fmt.Errorf("%w: client TLS reloader has no loaded credentials", ErrInvalidConfig)
+	}
+	if timeout <= 0 {
+		timeout = proto.DefaultClientTimeout
+	}
+	return &MTLSClientFactory{
+		timeout:   timeout,
+		reloader:  reloader,
+		loadedGen: gen,
+		clients:   make(map[string]*proto.AgentClient),
+	}, nil
+}
+
 // ClientForNode returns a cached or newly constructed mTLS *proto.AgentClient for node.
 func (f *MTLSClientFactory) ClientForNode(node store.Node) (AgentClient, error) {
 	if f == nil {
@@ -102,6 +138,31 @@ func (f *MTLSClientFactory) ClientForNode(node store.Node) (AgentClient, error) 
 
 	f.mu.Lock()
 	defer f.mu.Unlock()
+
+	if f.reloader != nil {
+		gen := f.reloader.Generation()
+		if gen != f.loadedGen {
+			f.resetClientsLocked()
+			f.loadedGen = gen
+		}
+		if existing, ok := f.clients[baseURL]; ok {
+			return existing, nil
+		}
+		tlsCfg, cfgGen, err := f.reloader.ClientTLSConfig(serverName)
+		if err != nil {
+			return nil, fmt.Errorf("sync: load client TLS config for node %q: %w", node.Name, err)
+		}
+		if cfgGen != f.loadedGen {
+			f.resetClientsLocked()
+			f.loadedGen = cfgGen
+		}
+		client, err := proto.NewAgentClient(baseURL, tlsCfg, f.timeout)
+		if err != nil {
+			return nil, fmt.Errorf("sync: create agent client for node %q: %w", node.Name, err)
+		}
+		f.clients[baseURL] = client
+		return client, nil
+	}
 
 	if existing, ok := f.clients[baseURL]; ok {
 		return existing, nil
@@ -174,11 +235,15 @@ func (f *MTLSClientFactory) Reload(caCertPEM, clientCertPEM, clientKeyPEM []byte
 	if err != nil {
 		return fmt.Errorf("sync: reload mTLS client credentials: %w", err)
 	}
+	caCerts := parseCACertsBestEffort(caCertPEM)
 
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.caPool = caPool
+	f.caCerts = caCerts
 	f.clientCert = clientCert
+	f.reloader = nil
+	f.loadedGen = 0
 	f.resetClientsLocked()
 	return nil
 }
@@ -204,6 +269,104 @@ func (f *MTLSClientFactory) ReloadFromFiles(caCertPath, clientCertPath, clientKe
 	}
 	defer crypto.SecureZero(keyPEM)
 	return f.Reload(caPEM, certPEM, keyPEM)
+}
+
+// ReloadReloader reloads the underlying pki.ClientTLSReloader from disk and evicts all
+// cached agent clients when a reloader is configured. On reload error, previously valid
+// cached credentials remain active.
+func (f *MTLSClientFactory) ReloadReloader() error {
+	if f == nil {
+		return fmt.Errorf("%w: mTLS client factory is nil", ErrInvalidConfig)
+	}
+	f.mu.Lock()
+	reloader := f.reloader
+	f.mu.Unlock()
+	if reloader == nil {
+		return nil
+	}
+	if err := reloader.Reload(); err != nil {
+		return fmt.Errorf("sync: reload mTLS client reloader: %w", err)
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.reloader == reloader {
+		f.loadedGen = reloader.Generation()
+		f.resetClientsLocked()
+	}
+	return nil
+}
+
+// MinExpiryDays returns the minimum remaining validity in days across the loaded
+// client certificate and CA certificate(s) relative to now, or nil if unavailable.
+func (f *MTLSClientFactory) MinExpiryDays(now time.Time) *float64 {
+	if f == nil {
+		return nil
+	}
+	if now.IsZero() {
+		now = time.Now().UTC()
+	}
+
+	f.mu.Lock()
+	reloader := f.reloader
+	leaf := f.clientCert.Leaf
+	caCerts := f.caCerts
+	f.mu.Unlock()
+
+	if reloader != nil {
+		if reloader.Generation() == 0 {
+			return nil
+		}
+		days := reloader.MinExpiryDays(now)
+		if math.IsNaN(days) || math.IsInf(days, 0) {
+			return nil
+		}
+		return &days
+	}
+
+	var (
+		found   bool
+		minDays float64
+	)
+	consider := func(c *x509.Certificate) {
+		if c == nil {
+			return
+		}
+		d := c.NotAfter.Sub(now).Hours() / 24.0
+		if math.IsNaN(d) || math.IsInf(d, 0) {
+			return
+		}
+		if !found || d < minDays {
+			minDays = d
+			found = true
+		}
+	}
+	consider(leaf)
+	for _, c := range caCerts {
+		consider(c)
+	}
+	if !found {
+		return nil
+	}
+	return &minDays
+}
+
+func parseCACertsBestEffort(caCertPEM []byte) []*x509.Certificate {
+	var certs []*x509.Certificate
+	rest := caCertPEM
+	for len(rest) > 0 {
+		var block *pem.Block
+		block, rest = pem.Decode(rest)
+		if block == nil {
+			break
+		}
+		if block.Type != "CERTIFICATE" {
+			continue
+		}
+		if cert, err := x509.ParseCertificate(block.Bytes); err == nil {
+			certs = append(certs, cert)
+		}
+	}
+	return certs
 }
 
 // Close releases idle keep-alive connections across all cached agent clients.

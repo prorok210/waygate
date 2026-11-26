@@ -162,6 +162,8 @@ func (b *TelegramBot) IsAllowedChat(chatID int64) bool {
 	return ok
 }
 
+const testNotificationHTML = "<b>Waygate</b>\nTest notification: Telegram alerts are configured and reachable."
+
 // SendAlert formats event as escaped HTML and delivers it to every allowed chat.
 func (b *TelegramBot) SendAlert(ctx context.Context, event metrics.AlertEvent) error {
 	if len(b.allowedChatList) == 0 {
@@ -179,6 +181,33 @@ func (b *TelegramBot) SendAlert(ctx context.Context, event metrics.AlertEvent) e
 		}
 	}
 	return errors.Join(errs...)
+}
+
+// SendTestNotification delivers a sanitized HTML test notification to every allowed chat
+// and returns the count of successful deliveries along with any joined errors.
+func (b *TelegramBot) SendTestNotification(ctx context.Context) (int, error) {
+	if b == nil || len(b.allowedChatList) == 0 {
+		return 0, ErrNoAllowedChats
+	}
+	if ctx == nil {
+		return 0, errors.New("telegram sendMessage: context is required")
+	}
+	var (
+		sent int
+		errs []error
+	)
+	for _, chatID := range b.allowedChatList {
+		if err := ctx.Err(); err != nil {
+			errs = append(errs, sanitizeError("sendMessage", err, b.token))
+			break
+		}
+		if err := b.SendMessage(ctx, chatID, testNotificationHTML); err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		sent++
+	}
+	return sent, errors.Join(errs...)
 }
 
 // SendMessage sends an HTML-formatted message to chatID if and only if chatID is allowed.
