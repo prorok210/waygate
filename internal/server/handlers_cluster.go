@@ -16,6 +16,7 @@ import (
 
 	"github.com/prorok210/waygate/internal/auth"
 	"github.com/prorok210/waygate/internal/crypto"
+	"github.com/prorok210/waygate/internal/ipmgmt"
 	"github.com/prorok210/waygate/internal/store"
 	"github.com/prorok210/waygate/internal/xray"
 )
@@ -106,19 +107,19 @@ func (s *Server) handleListNodes(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "bad_request", "invalid role filter")
 		return
 	}
-	enabledOnly := false
+	var enabledFilter *bool
 	if rawEnabled := strings.TrimSpace(r.URL.Query().Get("enabled")); rawEnabled != "" {
 		b, err := strconv.ParseBool(rawEnabled)
 		if err != nil {
 			writeError(w, http.StatusBadRequest, "bad_request", "invalid enabled filter")
 			return
 		}
-		enabledOnly = b
+		enabledFilter = &b
 	}
 
 	nodes, err := s.store.ListNodes(r.Context(), store.NodeFilter{
 		Role:        role,
-		EnabledOnly: enabledOnly,
+		EnabledOnly: enabledFilter != nil && *enabledFilter,
 	})
 	if err != nil {
 		writeStoreError(w, err, "", "")
@@ -127,6 +128,9 @@ func (s *Server) handleListNodes(w http.ResponseWriter, r *http.Request) {
 
 	items := make([]NodeDTO, 0, len(nodes))
 	for _, n := range nodes {
+		if enabledFilter != nil && !*enabledFilter && n.Enabled {
+			continue
+		}
 		items = append(items, nodeToDTO(n))
 	}
 	writeList(w, items)
@@ -493,7 +497,7 @@ func (s *Server) handleCreateUser(w http.ResponseWriter, r *http.Request, ac *au
 		return
 	}
 
-	username, err := validateSafeName(req.Username, 1, 64, "username")
+	username, err := validateVPNUsername(req.Username)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
 		return
@@ -604,7 +608,7 @@ func (s *Server) handlePatchUser(w http.ResponseWriter, r *http.Request, ac *aut
 	}
 
 	if req.Username != nil {
-		username, err := validateSafeName(*req.Username, 1, 64, "username")
+		username, err := validateVPNUsername(*req.Username)
 		if err != nil {
 			writeError(w, http.StatusBadRequest, "bad_request", err.Error())
 			return
@@ -778,15 +782,15 @@ func (s *Server) validateNodeModel(ctx context.Context, n *store.Node) error {
 		return err
 	}
 	if n.PublicIPv4 != "" {
-		ip, err := netip.ParseAddr(n.PublicIPv4)
-		if err != nil || !ip.Is4() || !isPublicNodeIP(ip) {
+		ip, err := ipmgmt.ValidatePublicIPFamily(n.PublicIPv4, ipmgmt.FamilyIPv4)
+		if err != nil {
 			return errors.New("invalid public_ipv4")
 		}
 		n.PublicIPv4 = ip.String()
 	}
 	if n.PublicIPv6 != "" {
-		ip, err := netip.ParseAddr(n.PublicIPv6)
-		if err != nil || !ip.Is6() || ip.Is4In6() || ip.Zone() != "" || !isPublicNodeIP(ip) {
+		ip, err := ipmgmt.ValidatePublicIPFamily(n.PublicIPv6, ipmgmt.FamilyIPv6)
+		if err != nil {
 			return errors.New("invalid public_ipv6")
 		}
 		n.PublicIPv6 = ip.String()
@@ -844,31 +848,16 @@ func (s *Server) collectClusterIPs(ctx context.Context, extra *store.Node) ([]ne
 	return xray.CollectClusterIPs(cfgs), nil
 }
 
-var nonPublicNodePrefixes = []netip.Prefix{
-	netip.MustParsePrefix("0.0.0.0/8"),
-	netip.MustParsePrefix("100.64.0.0/10"),
-	netip.MustParsePrefix("192.0.0.0/24"),
-	netip.MustParsePrefix("198.18.0.0/15"),
-	netip.MustParsePrefix("240.0.0.0/4"),
-	netip.MustParsePrefix("64:ff9b::/96"),
-	netip.MustParsePrefix("64:ff9b:1::/48"),
-	netip.MustParsePrefix("100::/64"),
-	netip.MustParsePrefix("::/96"),
-}
-
-func isPublicNodeIP(ip netip.Addr) bool {
-	u := ip.Unmap()
-	if !u.IsValid() || u.Zone() != "" ||
-		u.IsLoopback() || u.IsPrivate() || u.IsLinkLocalUnicast() ||
-		u.IsLinkLocalMulticast() || u.IsMulticast() || u.IsUnspecified() {
-		return false
+func validateVPNUsername(raw string) (string, error) {
+	u, err := validateSafeName(raw, 1, 64, "username")
+	if err != nil {
+		return "", err
 	}
-	for _, pfx := range nonPublicNodePrefixes {
-		if pfx.Contains(u) {
-			return false
-		}
+	lower := strings.ToLower(u)
+	if lower == "egress" || strings.HasPrefix(lower, "egress-") {
+		return "", errors.New("username is reserved for transit accounts")
 	}
-	return true
+	return u, nil
 }
 
 func validateAgentAddr(addr string) error {

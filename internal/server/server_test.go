@@ -18,6 +18,7 @@ import (
 
 	"github.com/prorok210/waygate/internal/auth"
 	"github.com/prorok210/waygate/internal/crypto"
+	"github.com/prorok210/waygate/internal/ipmgmt"
 	"github.com/prorok210/waygate/internal/store"
 	"github.com/prorok210/waygate/internal/upstream"
 	"github.com/prorok210/waygate/web"
@@ -516,11 +517,13 @@ func TestNodesUsersAndSubscriptionsAPI(t *testing.T) {
 		t.Fatalf("expected 400 for loopback external dest, got %d", badNode.Code)
 	}
 
-	// Reject public IP in agent_addr, numeric IPv4 obfuscation, and loopback in public_ipv4.
+	// Reject public IP in agent_addr, numeric IPv4 obfuscation, and non-public/reserved IPs in public_ipv4/v6.
 	for _, badPayload := range []map[string]any{
 		{"name": "bad-agent-pub", "role": "relay", "agent_addr": "198.51.100.5:9223", "public_ipv4": "203.0.113.20"},
 		{"name": "bad-agent-oct", "role": "relay", "agent_addr": "0177.0.0.1:9223", "public_ipv4": "203.0.113.20"},
 		{"name": "bad-pub-ip", "role": "relay", "agent_addr": "10.250.0.2:9223", "public_ipv4": "127.0.0.1"},
+		{"name": "bad-6to4-ip", "role": "relay", "agent_addr": "10.250.0.2:9223", "public_ipv4": "192.88.99.1"},
+		{"name": "bad-sitelocal-v6", "role": "relay", "agent_addr": "10.250.0.2:9223", "public_ipv6": "fec0::1"},
 	} {
 		if r := env.doReq(http.MethodPost, "/api/v1/nodes", badPayload, sess); r.Code != http.StatusBadRequest {
 			t.Fatalf("expected 400 for invalid node payload %v, got %d", badPayload["name"], r.Code)
@@ -551,12 +554,37 @@ func TestNodesUsersAndSubscriptionsAPI(t *testing.T) {
 		t.Fatalf("expected relay_slot_ports[1]=4443, got %+v", relay.RelaySlotPorts)
 	}
 
+	// Create a disabled node too and verify ?enabled=true vs ?enabled=false filtering.
+	disRec := env.doReq(http.MethodPost, "/api/v1/nodes", map[string]any{
+		"name":        "relay-disabled",
+		"role":        "relay",
+		"agent_addr":  "10.250.0.3:9223",
+		"public_ipv4": "203.0.113.21",
+		"enabled":     false,
+	}, sess)
+	if disRec.Code != http.StatusCreated {
+		t.Fatalf("create disabled node failed: %d %s", disRec.Code, disRec.Body.String())
+	}
+
 	// List, Patch, Sync, Restart, Delete node.
 	listRec := env.doReq(http.MethodGet, "/api/v1/nodes?role=relay&enabled=true", nil, sess)
 	if listRec.Code != http.StatusOK {
 		t.Fatalf("list nodes failed: %d", listRec.Code)
 	}
 	assertNoSecretLeak(t, "list nodes", listRec.Body.String(), privKey)
+	var enabledNodes ListEnvelope[NodeDTO]
+	if err := json.Unmarshal(listRec.Body.Bytes(), &enabledNodes); err != nil || len(enabledNodes.Items) != 1 || enabledNodes.Items[0].Name != "relay-1" {
+		t.Fatalf("expected only enabled relay-1, got %s", listRec.Body.String())
+	}
+
+	disabledListRec := env.doReq(http.MethodGet, "/api/v1/nodes?enabled=false", nil, sess)
+	if disabledListRec.Code != http.StatusOK {
+		t.Fatalf("list disabled nodes failed: %d", disabledListRec.Code)
+	}
+	var disabledNodes ListEnvelope[NodeDTO]
+	if err := json.Unmarshal(disabledListRec.Body.Bytes(), &disabledNodes); err != nil || len(disabledNodes.Items) != 1 || disabledNodes.Items[0].Name != "relay-disabled" {
+		t.Fatalf("expected only disabled relay-disabled for ?enabled=false, got %s", disabledListRec.Body.String())
+	}
 
 	idStr := strconv.FormatInt(relay.ID, 10)
 	patchRec := env.doReq(http.MethodPatch, "/api/v1/nodes/"+idStr, map[string]any{
@@ -573,6 +601,13 @@ func TestNodesUsersAndSubscriptionsAPI(t *testing.T) {
 	restartRec := env.doReq(http.MethodPost, "/api/v1/nodes/"+idStr+"/restart", nil, sess)
 	if restartRec.Code != http.StatusOK || !strings.Contains(restartRec.Body.String(), "25.1.1") {
 		t.Fatalf("restart node failed: %d %s", restartRec.Code, restartRec.Body.String())
+	}
+
+	// Reserved transit usernames (egress / egress-*) must be rejected on create and patch.
+	for _, reserved := range []string{"egress", "egress-0", "egress-1", "EGRESS-2"} {
+		if r := env.doReq(http.MethodPost, "/api/v1/users", map[string]any{"username": reserved}, sess); r.Code != http.StatusBadRequest {
+			t.Fatalf("expected 400 for reserved username %q on create, got %d", reserved, r.Code)
+		}
 	}
 
 	// Users CRUD + rotate-token + subscription preview + QR SVG.
@@ -603,9 +638,16 @@ func TestNodesUsersAndSubscriptionsAPI(t *testing.T) {
 		t.Fatalf("list users failed: %d %s", ulRec.Code, ulRec.Body.String())
 	}
 
+	// Patch user rejects reserved transit usernames.
+	uidStr := strconv.FormatInt(user.ID, 10)
+	for _, reserved := range []string{"egress", "egress-0", "EGRESS-1"} {
+		if r := env.doReq(http.MethodPatch, "/api/v1/users/"+uidStr, map[string]any{"username": reserved}, sess); r.Code != http.StatusBadRequest {
+			t.Fatalf("expected 400 for reserved username %q on patch, got %d", reserved, r.Code)
+		}
+	}
+
 	// Patch user: clear expire_at with explicit null + reset traffic.
 	_ = env.st.AddUserTraffic(context.Background(), user.ID, 5000)
-	uidStr := strconv.FormatInt(user.ID, 10)
 	upRec := env.doReq(http.MethodPatch, "/api/v1/users/"+uidStr, map[string]any{
 		"expire_at":     nil,
 		"reset_traffic": true,
@@ -924,7 +966,24 @@ func TestMetricsAlertsSlotsUpstreamsAndIPManagementAPI(t *testing.T) {
 		t.Fatalf("delete inactive upstream failed: %d %s", r.Code, r.Body.String())
 	}
 
-	// 4. Providers: secret values encrypted, ONLY configured_keys returned!
+	// 4. Providers: fail-closed ipmgmt validation rejects SSRF base_url, CR/LF token, traversal, and unknown keys.
+	badTokenSecret := "tok-secret\r\nX-Injected: 1"
+	for _, badProv := range []map[string]any{
+		{"name": "cf-ssrf-meta", "kind": "cloudflare", "config": map[string]string{"api_token": "validtok123", "zone_id": "zone001", "base_url": "https://169.254.169.254"}},
+		{"name": "cf-ssrf-loop", "kind": "cloudflare", "config": map[string]string{"api_token": "validtok123", "zone_id": "zone001", "base_url": "http://127.0.0.1:8080"}},
+		{"name": "cf-crlf", "kind": "cloudflare", "config": map[string]string{"api_token": badTokenSecret, "zone_id": "zone001"}},
+		{"name": "cf-unknown", "kind": "cloudflare", "config": map[string]string{"api_token": "validtok123", "zone_id": "zone001", "rogue_key": "x"}},
+		{"name": "cf-trav", "kind": "cloudflare", "config": map[string]string{"api_token": "validtok123", "zone_id": "../other"}},
+		{"name": "man-unknown", "kind": "manual", "config": map[string]string{"rogue_key": "127.0.0.1"}},
+	} {
+		r := env.doReq(http.MethodPost, "/api/v1/providers", badProv, sess)
+		if r.Code != http.StatusBadRequest {
+			t.Fatalf("expected 400 for invalid provider %v, got %d body=%s", badProv["name"], r.Code, r.Body.String())
+		}
+		assertNoSecretLeak(t, "rejected provider error", r.Body.String(), badTokenSecret, "validtok123")
+	}
+
+	// Valid provider: secret values encrypted, ONLY configured_keys returned!
 	providerSecret, _ := crypto.RandomToken(24)
 	provRec := env.doReq(http.MethodPost, "/api/v1/providers", map[string]any{
 		"name": "cf-prod",
@@ -966,10 +1025,25 @@ func TestMetricsAlertsSlotsUpstreamsAndIPManagementAPI(t *testing.T) {
 		t.Fatalf("list ip/checks failed: %d %s", r.Code, r.Body.String())
 	}
 
+	// Reject reserved IPs (fec0::1, 192.88.99.1) and invalid domains on rotation plan.
+	for _, badPlan := range []map[string]any{
+		{"node_id": node.ID, "new_ipv4": "192.88.99.1"},
+		{"node_id": node.ID, "new_ipv6": "fec0::1"},
+		{"node_id": node.ID, "new_ipv4": "203.0.113.99", "domain": "localhost"},
+		{"node_id": node.ID, "new_ipv4": "203.0.113.99", "domain": "198.51.100.10"},
+		{"node_id": node.ID, "new_ipv4": "203.0.113.99", "domain": "node.internal"},
+		{"node_id": node.ID, "new_ipv4": "203.0.113.99", "domain": "bad host"},
+	} {
+		if r := env.doReq(http.MethodPost, "/api/v1/ip/rotations/plan", badPlan, sess); r.Code != http.StatusBadRequest {
+			t.Fatalf("expected 400 for invalid rotation plan %v, got %d body=%s", badPlan, r.Code, r.Body.String())
+		}
+	}
+
 	planRec := env.doReq(http.MethodPost, "/api/v1/ip/rotations/plan", map[string]any{
 		"node_id":     node.ID,
 		"provider_id": prov.ID,
 		"new_ipv4":    "203.0.113.99",
+		"domain":      "exit.example.com",
 	}, sess)
 	if planRec.Code != http.StatusCreated {
 		t.Fatalf("rotations/plan failed: %d %s", planRec.Code, planRec.Body.String())
@@ -1004,6 +1078,70 @@ func TestMetricsAlertsSlotsUpstreamsAndIPManagementAPI(t *testing.T) {
 		t.Fatalf("audit list failed: %d", auditRec.Code)
 	}
 	assertNoSecretLeak(t, "ops audit", auditRec.Body.String(), vlessSecretUUID, rawVLESS, providerSecret, "zone-example-001")
+}
+
+type errIPSvc struct {
+	err error
+}
+
+func (e errIPSvc) RunChecks(_ context.Context, _ int64) ([]store.IPCheck, error) { return nil, e.err }
+func (e errIPSvc) PlanRotation(_ context.Context, _ string, _ PlanRotationRequest) (*store.IPRotation, error) {
+	return nil, e.err
+}
+func (e errIPSvc) GateRotation(_ context.Context, _ string, _ int64) (*store.IPRotation, error) {
+	return nil, e.err
+}
+func (e errIPSvc) CutoverRotation(_ context.Context, _ string, _ int64) (*store.IPRotation, error) {
+	return nil, e.err
+}
+func (e errIPSvc) VerifyRotation(_ context.Context, _ string, _ int64) (*store.IPRotation, error) {
+	return nil, e.err
+}
+func (e errIPSvc) RollbackRotation(_ context.Context, _ string, _ int64) (*store.IPRotation, error) {
+	return nil, e.err
+}
+
+func TestIPServiceErrorStatusMapping(t *testing.T) {
+	env := newTestEnv(t)
+	sess := env.login(t)
+	ctx := context.Background()
+
+	node := &store.Node{Name: "exit-err", Role: "exit", AgentAddr: "10.250.0.5:9223", PublicIPv4: "198.51.100.15", Enabled: true}
+	if err := env.st.CreateNode(ctx, node); err != nil {
+		t.Fatalf("CreateNode: %v", err)
+	}
+	rot := &store.IPRotation{NodeID: node.ID, State: "planned", OldIPv4: "198.51.100.15", NewIPv4: "203.0.113.15"}
+	if err := env.st.CreateIPRotation(ctx, rot); err != nil {
+		t.Fatalf("CreateIPRotation: %v", err)
+	}
+	rotPath := "/api/v1/ip/rotations/" + strconv.FormatInt(rot.ID, 10) + "/gate"
+
+	cases := []struct {
+		name       string
+		err        error
+		wantStatus int
+		wantCode   string
+	}{
+		{"not_found", ipmgmt.ErrNotFound, http.StatusNotFound, "not_found"},
+		{"invalid_ip", ipmgmt.ErrInvalidIP, http.StatusBadRequest, "bad_request"},
+		{"invalid_config", ipmgmt.ErrInvalidConfig, http.StatusBadRequest, "bad_request"},
+		{"invalid_transition", ipmgmt.ErrInvalidTransition, http.StatusConflict, "conflict"},
+		{"rotation_busy", ipmgmt.ErrRotationBusy, http.StatusConflict, "conflict"},
+		{"gate_failed", ipmgmt.ErrGateFailed, http.StatusConflict, "conflict"},
+		{"verify_failed", ipmgmt.ErrVerifyFailed, http.StatusBadGateway, "ip_rotation_failed"},
+	}
+
+	for _, tc := range cases {
+		env.srv.ip = errIPSvc{err: tc.err}
+		rec := env.doReq(http.MethodPost, rotPath, nil, sess)
+		if rec.Code != tc.wantStatus {
+			t.Fatalf("%s: status=%d, want %d (body=%s)", tc.name, rec.Code, tc.wantStatus, rec.Body.String())
+		}
+		var errEnv ErrorEnvelope
+		if err := json.Unmarshal(rec.Body.Bytes(), &errEnv); err != nil || errEnv.Code != tc.wantCode {
+			t.Fatalf("%s: unexpected error envelope: %s", tc.name, rec.Body.String())
+		}
+	}
 }
 
 func TestSPAFallbackVsAPI404(t *testing.T) {

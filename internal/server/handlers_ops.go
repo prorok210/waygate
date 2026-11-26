@@ -6,7 +6,6 @@ import (
 	"errors"
 	"math"
 	"net/http"
-	"net/netip"
 	"sort"
 	"strconv"
 	"strings"
@@ -15,6 +14,7 @@ import (
 
 	"github.com/prorok210/waygate/internal/auth"
 	"github.com/prorok210/waygate/internal/crypto"
+	"github.com/prorok210/waygate/internal/ipmgmt"
 	"github.com/prorok210/waygate/internal/metrics"
 	"github.com/prorok210/waygate/internal/store"
 	"github.com/prorok210/waygate/internal/upstream"
@@ -997,6 +997,12 @@ func (s *Server) handleCreateProvider(w http.ResponseWriter, r *http.Request, ac
 	}
 	sort.Strings(configuredKeys)
 
+	// Fail-closed validation of provider kind, keys, URLs, tokens, and IDs via internal/ipmgmt.
+	if _, err := ipmgmt.NewProvider(kind, cleanCfg); err != nil {
+		writeError(w, http.StatusBadRequest, "bad_request", "invalid provider configuration")
+		return
+	}
+
 	var configEnc string
 	if len(cleanCfg) > 0 {
 		if s.cipher == nil {
@@ -1125,20 +1131,28 @@ func (s *Server) routeIPRotationsPlan(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if req.NewIPv4 != "" {
-		ip, err := netip.ParseAddr(strings.TrimSpace(req.NewIPv4))
-		if err != nil || !ip.Is4() || !isPublicNodeIP(ip) {
+		ip, err := ipmgmt.ValidatePublicIPFamily(req.NewIPv4, ipmgmt.FamilyIPv4)
+		if err != nil {
 			writeError(w, http.StatusBadRequest, "bad_request", "invalid new_ipv4")
 			return
 		}
 		req.NewIPv4 = ip.String()
 	}
 	if req.NewIPv6 != "" {
-		ip, err := netip.ParseAddr(strings.TrimSpace(req.NewIPv6))
-		if err != nil || !ip.Is6() || ip.Is4In6() || ip.Zone() != "" || !isPublicNodeIP(ip) {
+		ip, err := ipmgmt.ValidatePublicIPFamily(req.NewIPv6, ipmgmt.FamilyIPv6)
+		if err != nil {
 			writeError(w, http.StatusBadRequest, "bad_request", "invalid new_ipv6")
 			return
 		}
 		req.NewIPv6 = ip.String()
+	}
+	if strings.TrimSpace(req.Domain) != "" {
+		fqdn, err := ipmgmt.ValidateFQDN(req.Domain)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "bad_request", "invalid domain")
+			return
+		}
+		req.Domain = fqdn
 	}
 	ctx := r.Context()
 	if _, err := s.store.GetNodeByID(ctx, req.NodeID); err != nil {
@@ -1336,12 +1350,14 @@ func writeUpstreamError(w http.ResponseWriter, err error) {
 
 func writeIPServiceError(w http.ResponseWriter, err error) {
 	switch {
-	case errors.Is(err, store.ErrNotFound):
+	case errors.Is(err, store.ErrNotFound), errors.Is(err, ipmgmt.ErrNotFound):
 		writeError(w, http.StatusNotFound, "not_found", "resource not found")
-	case errors.Is(err, store.ErrInvalidInput):
+	case errors.Is(err, store.ErrInvalidInput), errors.Is(err, ipmgmt.ErrInvalidIP), errors.Is(err, ipmgmt.ErrInvalidConfig):
 		writeError(w, http.StatusBadRequest, "bad_request", "invalid rotation input")
-	case errors.Is(err, store.ErrConflict):
+	case errors.Is(err, store.ErrConflict), errors.Is(err, ipmgmt.ErrInvalidTransition), errors.Is(err, ipmgmt.ErrRotationBusy), errors.Is(err, ipmgmt.ErrGateFailed):
 		writeError(w, http.StatusConflict, "conflict", "rotation state conflict")
+	case errors.Is(err, ipmgmt.ErrVerifyFailed):
+		writeError(w, http.StatusBadGateway, "ip_rotation_failed", "IP rotation verification failed")
 	default:
 		writeError(w, http.StatusBadGateway, "ip_rotation_failed", "IP rotation operation failed")
 	}
