@@ -60,11 +60,6 @@ func BuildVLESSURI(vlessUUID string, ep Endpoint) (string, error) {
 }
 
 func buildNormalizedVLESSURI(vlessUUID string, ep normalizedEndpoint) (string, error) {
-	extraBytes, err := json.Marshal(vlessXHTTPExtra{XPaddingBytes: ep.xPaddingBytes})
-	if err != nil {
-		return "", err
-	}
-
 	hostPort := net.JoinHostPort(ep.host, strconv.Itoa(ep.port))
 
 	var b strings.Builder
@@ -74,6 +69,10 @@ func buildNormalizedVLESSURI(vlessUUID string, ep normalizedEndpoint) (string, e
 	b.WriteByte('@')
 	b.WriteString(hostPort)
 	b.WriteString("?encryption=none")
+	if ep.transport == TransportTCP {
+		b.WriteString("&flow=")
+		b.WriteString(url.QueryEscape(ep.flow))
+	}
 	b.WriteString("&security=reality")
 	b.WriteString("&sni=")
 	b.WriteString(url.QueryEscape(ep.sni))
@@ -83,13 +82,21 @@ func buildNormalizedVLESSURI(vlessUUID string, ep normalizedEndpoint) (string, e
 	b.WriteString(url.QueryEscape(ep.publicKey))
 	b.WriteString("&sid=")
 	b.WriteString(url.QueryEscape(ep.shortID))
-	b.WriteString("&type=xhttp")
-	b.WriteString("&mode=")
-	b.WriteString(url.QueryEscape(ep.xhttpMode))
-	b.WriteString("&path=")
-	b.WriteString(url.QueryEscape(ep.xhttpPath))
-	b.WriteString("&extra=")
-	b.WriteString(url.QueryEscape(string(extraBytes)))
+	if ep.transport == TransportTCP {
+		b.WriteString("&type=tcp")
+	} else {
+		extraBytes, err := json.Marshal(vlessXHTTPExtra{XPaddingBytes: ep.xPaddingBytes})
+		if err != nil {
+			return "", err
+		}
+		b.WriteString("&type=xhttp")
+		b.WriteString("&mode=")
+		b.WriteString(url.QueryEscape(ep.xhttpMode))
+		b.WriteString("&path=")
+		b.WriteString(url.QueryEscape(ep.xhttpPath))
+		b.WriteString("&extra=")
+		b.WriteString(url.QueryEscape(string(extraBytes)))
+	}
 	b.WriteByte('#')
 	b.WriteString(url.PathEscape(ep.label))
 	return b.String(), nil

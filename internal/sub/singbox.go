@@ -216,7 +216,7 @@ func applySingBoxTransport(ob singBoxMap, ep normalizedEndpoint) {
 	switch ep.transport {
 	case TransportTCP:
 		// Plain TCP VLESS + REALITY uses XTLS Vision flow and omits transport.
-		ob["flow"] = "xtls-rprx-vision"
+		ob["flow"] = ep.flow
 
 	case TransportWS:
 		transport := singBoxMap{

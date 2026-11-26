@@ -235,6 +235,19 @@ func TestRenderVLESS_InvalidProfileInputsFailClosed(t *testing.T) {
 		{"sni_with_newline", func(p *Profile) { p.Endpoints[0].SNI = "relay.example.com\nevil" }},
 		{"sni_with_space", func(p *Profile) { p.Endpoints[0].SNI = "relay.example.com evil" }},
 		{"ipv6_with_zone", func(p *Profile) { p.Endpoints[0].Host = "2001:db8::1%eth0" }},
+		{"flow_with_newline", func(p *Profile) {
+			p.Endpoints[0].Transport = TransportTCP
+			p.Endpoints[0].Flow = "xtls-rprx-vision\nevil"
+		}},
+		{"flow_with_space", func(p *Profile) {
+			p.Endpoints[0].Transport = TransportTCP
+			p.Endpoints[0].Flow = "xtls-rprx-vision evil"
+		}},
+		{"flow_with_tab", func(p *Profile) {
+			p.Endpoints[0].Transport = TransportVision
+			p.Endpoints[0].Flow = "xtls-rprx-vision\tbad"
+		}},
+		{"flow_with_control_on_xhttp", func(p *Profile) { p.Endpoints[0].Flow = "bad\x00flow" }},
 	}
 
 	for _, tc := range tests {
@@ -260,5 +273,70 @@ func TestRenderVLESS_EmptyEndpointsActive(t *testing.T) {
 	}
 	if out != "" {
 		t.Fatalf("expected empty base64 string, got %q", out)
+	}
+}
+
+func TestRenderVLESS_VisionAndTCPTransport(t *testing.T) {
+	now := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
+	p := sampleActiveProfile(now)
+	p.Endpoints = []Endpoint{
+		{
+			Label:       "Relay Vision",
+			Role:        "relay",
+			Host:        "198.51.100.10",
+			Port:        443,
+			SNI:         "relay.example.com",
+			PublicKey:   "test-reality-pubkey-example-0001",
+			ShortID:     "0102030405060708",
+			Fingerprint: "chrome",
+			Transport:   TransportVision,
+		},
+		{
+			Label:       "Exit TCP",
+			Role:        "exit",
+			Host:        "2001:db8::10",
+			Port:        443,
+			SNI:         "exit.example.com",
+			PublicKey:   "test-reality-pubkey-example-0002",
+			ShortID:     "1112131415161718",
+			Fingerprint: "firefox",
+			Transport:   TransportTCP,
+		},
+	}
+
+	encoded, err := RenderVLESSAt(p, now)
+	if err != nil {
+		t.Fatalf("RenderVLESSAt(vision) failed: %v", err)
+	}
+	raw, err := base64.StdEncoding.DecodeString(encoded)
+	if err != nil {
+		t.Fatalf("base64 decode failed: %v", err)
+	}
+	lines := strings.Split(string(raw), "\n")
+	if len(lines) != 2 {
+		t.Fatalf("expected 2 URIs, got %d: %q", len(lines), string(raw))
+	}
+
+	want0 := "vless://00000000-0000-4000-8000-000000000001@198.51.100.10:443?encryption=none&flow=xtls-rprx-vision&security=reality&sni=relay.example.com&fp=chrome&pbk=test-reality-pubkey-example-0001&sid=0102030405060708&type=tcp#Relay%20Vision"
+	if lines[0] != want0 {
+		t.Errorf("vision URI mismatch:\ngot:  %s\nwant: %s", lines[0], want0)
+	}
+
+	want1 := "vless://00000000-0000-4000-8000-000000000001@[2001:db8::10]:443?encryption=none&flow=xtls-rprx-vision&security=reality&sni=exit.example.com&fp=firefox&pbk=test-reality-pubkey-example-0002&sid=1112131415161718&type=tcp#Exit%20TCP"
+	if lines[1] != want1 {
+		t.Errorf("tcp URI mismatch:\ngot:  %s\nwant: %s", lines[1], want1)
+	}
+
+	for i, line := range lines {
+		u, err := url.Parse(line)
+		if err != nil {
+			t.Fatalf("parse URI %d failed: %v", i, err)
+		}
+		q := u.Query()
+		for _, omitted := range []string{"mode", "path", "extra"} {
+			if q.Has(omitted) {
+				t.Errorf("URI %d unexpectedly includes %q: %s", i, omitted, line)
+			}
+		}
 	}
 }

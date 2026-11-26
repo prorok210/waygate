@@ -60,7 +60,12 @@ func RenderClashAt(p *Profile, now time.Time) (string, error) {
 			y.kvStr(2, "server", ep.host)
 			y.kvInt(2, "port", ep.port)
 			y.kvStr(2, "uuid", p.VLESSUUID)
-			y.kvStr(2, "network", "xhttp")
+			if ep.transport == TransportTCP {
+				y.kvStr(2, "network", "tcp")
+				y.kvStr(2, "flow", ep.flow)
+			} else {
+				y.kvStr(2, "network", "xhttp")
+			}
 			y.kvBool(2, "tls", true)
 			y.kvBool(2, "udp", true)
 			y.kvStr(2, "servername", ep.sni)
@@ -68,11 +73,13 @@ func RenderClashAt(p *Profile, now time.Time) (string, error) {
 			y.section(2, "reality-opts")
 			y.kvStr(3, "public-key", ep.publicKey)
 			y.kvStr(3, "short-id", ep.shortID)
-			y.section(2, "xhttp-opts")
-			y.kvStr(3, "path", ep.xhttpPath)
-			y.kvStr(3, "mode", ep.xhttpMode)
-			if ep.sni != "" {
-				y.kvStr(3, "host", ep.sni)
+			if ep.transport != TransportTCP {
+				y.section(2, "xhttp-opts")
+				y.kvStr(3, "path", ep.xhttpPath)
+				y.kvStr(3, "mode", ep.xhttpMode)
+				if ep.sni != "" {
+					y.kvStr(3, "host", ep.sni)
+				}
 			}
 		}
 	}

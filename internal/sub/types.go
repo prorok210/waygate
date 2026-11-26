@@ -7,6 +7,7 @@ import (
 	"net/netip"
 	"strings"
 	"time"
+	"unicode"
 )
 
 // UserStatus represents the subscription status of a user.
@@ -20,11 +21,12 @@ const (
 )
 
 const (
-	TransportXHTTP = "xhttp"
-	TransportTCP   = "tcp"
-	TransportWS    = "ws"
-	TransportGRPC  = "grpc"
-	TransportHTTP  = "http"
+	TransportXHTTP  = "xhttp"
+	TransportTCP    = "tcp"
+	TransportVision = "vision"
+	TransportWS     = "ws"
+	TransportGRPC   = "grpc"
+	TransportHTTP   = "http"
 )
 
 const (
@@ -33,6 +35,7 @@ const (
 	defaultEndpointPort        = 443
 	defaultFingerprint         = "chrome"
 	defaultTransport           = TransportXHTTP
+	defaultVisionFlow          = "xtls-rprx-vision"
 	defaultXHTTPPath           = "/xhttp"
 	defaultXHTTPMode           = "stream-one"
 	defaultXPaddingBytes       = "100-1000"
@@ -63,7 +66,8 @@ type Profile struct {
 }
 
 // Endpoint describes a single published VLESS + REALITY proxy node.
-// Transport defaults to "xhttp" when empty and also supports "tcp", "ws", "grpc", and "http".
+// Transport defaults to "xhttp" when empty and also supports "tcp" (and its alias "vision"),
+// "ws", "grpc", and "http". Flow defaults to "xtls-rprx-vision" for TCP/Vision endpoints.
 type Endpoint struct {
 	Label         string
 	Role          string
@@ -74,6 +78,7 @@ type Endpoint struct {
 	ShortID       string
 	Fingerprint   string
 	Transport     string
+	Flow          string
 	XHTTPPath     string
 	XHTTPMode     string
 	XPaddingBytes string
@@ -164,6 +169,7 @@ type normalizedEndpoint struct {
 	shortID       string
 	fingerprint   string
 	transport     string
+	flow          string
 	xhttpPath     string
 	xhttpMode     string
 	xPaddingBytes string
@@ -247,10 +253,24 @@ func normalizeEndpoint(ep Endpoint, idx int) (normalizedEndpoint, error) {
 	if transport == "" {
 		transport = defaultTransport
 	}
+	if transport == TransportVision {
+		transport = TransportTCP
+	}
 	switch transport {
 	case TransportXHTTP, TransportTCP, TransportWS, TransportGRPC, TransportHTTP:
 	default:
 		return normalizedEndpoint{}, fmt.Errorf("unsupported transport %q", ep.Transport)
+	}
+
+	if err := validateNoControl(ep.Flow, "flow"); err != nil {
+		return normalizedEndpoint{}, err
+	}
+	if strings.IndexFunc(ep.Flow, unicode.IsSpace) >= 0 {
+		return normalizedEndpoint{}, errors.New("flow contains whitespace")
+	}
+	flow := ep.Flow
+	if transport == TransportTCP && flow == "" {
+		flow = defaultVisionFlow
 	}
 
 	xhttpPath := ep.XHTTPPath
@@ -299,6 +319,7 @@ func normalizeEndpoint(ep Endpoint, idx int) (normalizedEndpoint, error) {
 		shortID:       ep.ShortID,
 		fingerprint:   fp,
 		transport:     transport,
+		flow:          flow,
 		xhttpPath:     xhttpPath,
 		xhttpMode:     xhttpMode,
 		xPaddingBytes: xPadding,

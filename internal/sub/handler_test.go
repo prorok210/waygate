@@ -712,6 +712,12 @@ func TestHandler_SingBoxXHTTPWarningAndStrictMode(t *testing.T) {
 		tcpProf.Endpoints[i].Transport = TransportTCP
 	}
 
+	visionProf := sampleActiveProfile(now)
+	visionProf.SubToken = "vision_prof_token_000001"
+	for i := range visionProf.Endpoints {
+		visionProf.Endpoints[i].Transport = TransportVision
+	}
+
 	wsProf := sampleActiveProfile(now)
 	wsProf.SubToken = "ws_profile_token_0000001"
 	for i := range wsProf.Endpoints {
@@ -732,6 +738,7 @@ func TestHandler_SingBoxXHTTPWarningAndStrictMode(t *testing.T) {
 		profiles: map[string]*Profile{
 			xhttpProf.SubToken:    xhttpProf,
 			tcpProf.SubToken:      tcpProf,
+			visionProf.SubToken:   visionProf,
 			wsProf.SubToken:       wsProf,
 			grpcProf.SubToken:     grpcProf,
 			disabledProf.SubToken: disabledProf,
@@ -846,6 +853,7 @@ func TestHandler_SingBoxXHTTPWarningAndStrictMode(t *testing.T) {
 			ua      string
 		}{
 			{"tcp", tcpProf, "sing-box/1.12.0"},
+			{"vision", visionProf, "sing-box/1.12.0"},
 			{"ws", wsProf, "SFA/1.12.0 (Android)"},
 			{"grpc", grpcProf, "SFI/1.12.0 (iOS)"},
 		} {
@@ -868,11 +876,25 @@ func TestHandler_SingBoxXHTTPWarningAndStrictMode(t *testing.T) {
 		}
 	}
 
-	// Strict mode still allows TCP sing-box and VLESS/Clash/HTML for XHTTP profiles.
-	recStrictTCP := httptest.NewRecorder()
-	hStrict.ServeHTTP(recStrictTCP, httptest.NewRequest(http.MethodGet, "/s/"+tcpProf.SubToken+"?format=singbox", nil))
-	if recStrictTCP.Code != http.StatusOK || recStrictTCP.Header().Get(HeaderFormatWarning) != "" {
-		t.Fatalf("strict singbox tcp got status=%d warning=%q, want 200 and no warning", recStrictTCP.Code, recStrictTCP.Header().Get(HeaderFormatWarning))
+	// Strict mode still allows TCP/Vision sing-box (without warning) and VLESS/Clash/HTML for XHTTP profiles.
+	for _, tok := range []string{tcpProf.SubToken, visionProf.SubToken} {
+		recStrict := httptest.NewRecorder()
+		hStrict.ServeHTTP(recStrict, httptest.NewRequest(http.MethodGet, "/s/"+tok+"?format=singbox", nil))
+		if recStrict.Code != http.StatusOK || recStrict.Header().Get(HeaderFormatWarning) != "" {
+			t.Fatalf("strict singbox (%s) got status=%d warning=%q, want 200 and no warning", tok, recStrict.Code, recStrict.Header().Get(HeaderFormatWarning))
+		}
+		doc := assertSingBox112Schema(t, recStrict.Body.Bytes())
+		for _, item := range doc["outbounds"].([]any) {
+			ob := item.(map[string]any)
+			if ob["type"] == "vless" {
+				if ob["flow"] != "xtls-rprx-vision" {
+					t.Errorf("singbox (%s) vless flow = %v, want xtls-rprx-vision", tok, ob["flow"])
+				}
+				if _, hasTr := ob["transport"]; hasTr {
+					t.Errorf("singbox (%s) vless must omit transport, got %v", tok, ob["transport"])
+				}
+			}
+		}
 	}
 
 	for _, fmtName := range []string{"vless", "clash", "html"} {
@@ -902,6 +924,10 @@ func TestResolveFormatForProfile(t *testing.T) {
 	for i := range tcpProf.Endpoints {
 		tcpProf.Endpoints[i].Transport = TransportTCP
 	}
+	visionProf := sampleActiveProfile(now)
+	for i := range visionProf.Endpoints {
+		visionProf.Endpoints[i].Transport = TransportVision
+	}
 
 	for _, ua := range []string{"sing-box/1.12.0", "SFA/1.12.0 (Android)", "SFI/1.12.0 (iOS)"} {
 		req := httptest.NewRequest(http.MethodGet, "/s/tok", nil)
@@ -912,6 +938,9 @@ func TestResolveFormatForProfile(t *testing.T) {
 		}
 		if got, err := ResolveFormatForProfile(req, tcpProf); err != nil || got != FormatSingBox {
 			t.Errorf("ResolveFormatForProfile(ua=%q, tcp) = (%q, %v), want (singbox, nil)", ua, got, err)
+		}
+		if got, err := ResolveFormatForProfile(req, visionProf); err != nil || got != FormatSingBox {
+			t.Errorf("ResolveFormatForProfile(ua=%q, vision) = (%q, %v), want (singbox, nil)", ua, got, err)
 		}
 	}
 

@@ -267,6 +267,15 @@ func TestRenderSingBox_TransportMappingAndValidation(t *testing.T) {
 			Transport: TransportTCP,
 		},
 		{
+			Label:     "Vision Alias",
+			Host:      "198.51.100.15",
+			Port:      443,
+			SNI:       "vision.example.com",
+			PublicKey: "test-reality-pubkey-example-0005",
+			ShortID:   "11121314",
+			Transport: TransportVision,
+		},
+		{
 			Label:     "WS Edge",
 			Host:      "198.51.100.12",
 			Port:      443,
@@ -310,13 +319,15 @@ func TestRenderSingBox_TransportMappingAndValidation(t *testing.T) {
 		byTag[m["tag"].(string)] = m
 	}
 
-	// tcp -> Vision flow, transport omitted.
-	tcpOb := byTag["Vision TCP"]
-	if tcpOb["flow"] != "xtls-rprx-vision" {
-		t.Errorf("tcp flow = %v, want xtls-rprx-vision", tcpOb["flow"])
-	}
-	if _, hasTransport := tcpOb["transport"]; hasTransport {
-		t.Errorf("tcp outbound must omit transport, got %v", tcpOb["transport"])
+	// tcp and vision alias -> Vision flow, transport omitted.
+	for _, tag := range []string{"Vision TCP", "Vision Alias"} {
+		tcpOb := byTag[tag]
+		if tcpOb["flow"] != "xtls-rprx-vision" {
+			t.Errorf("%s flow = %v, want xtls-rprx-vision", tag, tcpOb["flow"])
+		}
+		if _, hasTransport := tcpOb["transport"]; hasTransport {
+			t.Errorf("%s outbound must omit transport, got %v", tag, tcpOb["transport"])
+		}
 	}
 
 	// ws -> type=ws, path, headers.Host, no flow.
@@ -377,11 +388,16 @@ func TestHasXHTTPEndpoints(t *testing.T) {
 	}
 	if HasXHTTPEndpoints(&Profile{Endpoints: []Endpoint{
 		{Transport: TransportTCP},
+		{Transport: TransportVision},
+		{Transport: "VISION"},
 		{Transport: TransportWS},
 		{Transport: TransportGRPC},
 		{Transport: TransportHTTP},
 	}}) {
-		t.Errorf("profile with only sing-box-native transports must report false")
+		t.Errorf("profile with only sing-box-native transports (including vision) must report false")
+	}
+	if !HasXHTTPEndpoints(&Profile{Endpoints: []Endpoint{{Transport: TransportVision}, {Transport: ""}}}) {
+		t.Errorf("mixed profile containing vision and default xhttp must report true")
 	}
 }
 

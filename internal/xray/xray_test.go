@@ -1081,3 +1081,462 @@ func TestValidateExternalDestWithResolver(t *testing.T) {
 		})
 	}
 }
+
+func TestClientTransportVisionAndXHTTP(t *testing.T) {
+	// 1. Relay in vision mode: client inbounds use tcp + reality + flow=xtls-rprx-vision (no xhttpSettings),
+	//    while relay->exit transit outbounds stay strictly xhttp + reality with empty flow.
+	state := sampleCluster(t)
+	state.Nodes[1].ClientTransport = ClientTransportVision
+
+	relayCfg, err := BuildRelayConfig(state, "relay-1")
+	if err != nil {
+		t.Fatalf("BuildRelayConfig(vision): %v", err)
+	}
+	inboundsByTag := make(map[string]InboundConfig)
+	for _, inb := range relayCfg.Inbounds {
+		inboundsByTag[inb.Tag] = inb
+	}
+	for _, tag := range []string{"slot-0-v4", "slot-0-v6", "slot-1-v4", "slot-1-v6"} {
+		inb, ok := inboundsByTag[tag]
+		if !ok {
+			t.Fatalf("missing relay vision inbound %q", tag)
+		}
+		if inb.StreamSettings.Network != "tcp" {
+			t.Errorf("%s network = %q, want tcp", tag, inb.StreamSettings.Network)
+		}
+		if inb.StreamSettings.XHTTPSettings != nil {
+			t.Errorf("%s xhttpSettings = %+v, want nil", tag, inb.StreamSettings.XHTTPSettings)
+		}
+		if inb.StreamSettings.Security != "reality" || inb.StreamSettings.RealitySettings == nil {
+			t.Errorf("%s missing reality settings", tag)
+		}
+		if strings.HasSuffix(tag, "-v6") && (inb.StreamSettings.Sockopt == nil || !inb.StreamSettings.Sockopt.V6Only) {
+			t.Errorf("%s lost v6only sockopt", tag)
+		}
+		clients := inb.Settings.(VLESSInboundSettings).Clients
+		if len(clients) == 0 {
+			t.Errorf("%s expected >= 1 client", tag)
+		}
+		for _, c := range clients {
+			if c.Flow != VLESSFlowVision {
+				t.Errorf("%s client %q flow = %q, want %q", tag, c.Email, c.Flow, VLESSFlowVision)
+			}
+		}
+	}
+
+	// Verify relay->exit transit outbounds remain strictly on xhttp without flow.
+	for _, rawOut := range relayCfg.Outbounds {
+		var ob map[string]any
+		if err := json.Unmarshal(rawOut, &ob); err != nil {
+			t.Fatalf("unmarshal relay outbound: %v", err)
+		}
+		if ob["protocol"] != "vless" {
+			continue
+		}
+		ss := ob["streamSettings"].(map[string]any)
+		if ss["network"] != "xhttp" || ss["xhttpSettings"] == nil || ss["security"] != "reality" {
+			t.Errorf("relay transit outbound %v must remain xhttp+reality: %v", ob["tag"], ss)
+		}
+		vnext := ob["settings"].(map[string]any)["vnext"].([]any)
+		users := vnext[0].(map[string]any)["users"].([]any)
+		if _, hasFlow := users[0].(map[string]any)["flow"]; hasFlow {
+			t.Errorf("relay transit outbound %v must not set flow", ob["tag"])
+		}
+	}
+
+	// 2. Exit in vision mode: direct-v4/v6 use tcp + reality + vision flow + preserved sockopt,
+	//    while transit-v4/v6 remain strictly xhttp + reality with empty client flow.
+	state.Nodes[0].ClientTransport = ClientTransportVision
+	exitCfg, err := BuildExitConfig(state, "exit-1")
+	if err != nil {
+		t.Fatalf("BuildExitConfig(vision): %v", err)
+	}
+	exitInbounds := make(map[string]InboundConfig)
+	for _, inb := range exitCfg.Inbounds {
+		exitInbounds[inb.Tag] = inb
+	}
+	for _, tag := range []string{"direct-v4", "direct-v6"} {
+		inb := exitInbounds[tag]
+		if inb.StreamSettings.Network != "tcp" || inb.StreamSettings.XHTTPSettings != nil || inb.StreamSettings.Security != "reality" {
+			t.Errorf("exit %s streamSettings = %+v, want tcp+reality without xhttpSettings", tag, inb.StreamSettings)
+		}
+		if inb.StreamSettings.Sockopt == nil || !inb.StreamSettings.Sockopt.AcceptProxyProtocol {
+			t.Errorf("exit %s must preserve acceptProxyProtocol sockopt", tag)
+		}
+		if tag == "direct-v6" && !inb.StreamSettings.Sockopt.V6Only {
+			t.Errorf("exit direct-v6 must preserve v6only sockopt")
+		}
+		clients := inb.Settings.(VLESSInboundSettings).Clients
+		if len(clients) != 1 || clients[0].Flow != VLESSFlowVision {
+			t.Errorf("exit %s clients = %+v, want alice with flow=%q", tag, clients, VLESSFlowVision)
+		}
+	}
+	for _, tag := range []string{"transit-v4", "transit-v6"} {
+		inb := exitInbounds[tag]
+		if inb.StreamSettings.Network != "xhttp" || inb.StreamSettings.XHTTPSettings == nil {
+			t.Errorf("exit %s must remain strictly xhttp: %+v", tag, inb.StreamSettings)
+		}
+		for _, c := range inb.Settings.(VLESSInboundSettings).Clients {
+			if c.Flow != "" {
+				t.Errorf("exit %s client %q must have empty flow, got %q", tag, c.Email, c.Flow)
+			}
+		}
+	}
+
+	// 3. BuildInboundUsers populates Flow="xtls-rprx-vision" on vision nodes and "" on xhttp nodes.
+	visionRelayUsers, err := BuildInboundUsers(state, "relay-1")
+	if err != nil {
+		t.Fatalf("BuildInboundUsers(relay-1, vision): %v", err)
+	}
+	for _, list := range visionRelayUsers {
+		for _, u := range list.Users {
+			if u.Flow != VLESSFlowVision {
+				t.Errorf("BuildInboundUsers relay %s user %q flow = %q, want %q", list.Tag, u.Email, u.Flow, VLESSFlowVision)
+			}
+		}
+	}
+	visionExitUsers, err := BuildInboundUsers(state, "exit-1")
+	if err != nil {
+		t.Fatalf("BuildInboundUsers(exit-1, vision): %v", err)
+	}
+	for _, list := range visionExitUsers {
+		for _, u := range list.Users {
+			if u.Flow != VLESSFlowVision {
+				t.Errorf("BuildInboundUsers exit %s user %q flow = %q, want %q", list.Tag, u.Email, u.Flow, VLESSFlowVision)
+			}
+		}
+	}
+
+	// Default (xhttp) leaves client Flow empty and omits "flow" in marshaled JSON.
+	xhttpState := sampleCluster(t)
+	xhttpRaw, _, err := GenerateNodeConfig(xhttpState, "relay-1")
+	if err != nil {
+		t.Fatalf("GenerateNodeConfig(relay-1, xhttp): %v", err)
+	}
+	if strings.Contains(string(xhttpRaw), `"flow"`) {
+		t.Errorf("xhttp relay JSON must omit empty flow field")
+	}
+	xhttpUsers, err := BuildInboundUsers(xhttpState, "relay-1")
+	if err != nil {
+		t.Fatalf("BuildInboundUsers(relay-1, xhttp): %v", err)
+	}
+	for _, list := range xhttpUsers {
+		for _, u := range list.Users {
+			if u.Flow != "" {
+				t.Errorf("xhttp BuildInboundUsers %s user %q flow = %q, want empty", list.Tag, u.Email, u.Flow)
+			}
+		}
+	}
+
+	// 4. Subscription endpoints carry Transport="tcp", Flow="xtls-rprx-vision" for vision
+	//    and Transport="xhttp", Flow="" for xhttp/default.
+	eps := BuildSubscriptionEndpoints(state.Nodes, state.Slots, state.Users[0])
+	if len(eps) != 4 {
+		t.Fatalf("expected 4 dual-stack vision endpoints, got %d", len(eps))
+	}
+	for _, ep := range eps {
+		if ep.Transport != "tcp" || ep.Flow != VLESSFlowVision {
+			t.Errorf("vision endpoint %s: transport=%q flow=%q, want tcp / %s", ep.Label, ep.Transport, ep.Flow, VLESSFlowVision)
+		}
+		if ep.XHTTPPath != "" || ep.XHTTPMode != "" || ep.XPaddingBytes != "" {
+			t.Errorf("vision endpoint %s should leave XHTTP fields empty, got path=%q mode=%q pad=%q", ep.Label, ep.XHTTPPath, ep.XHTTPMode, ep.XPaddingBytes)
+		}
+	}
+	xhttpEps := BuildSubscriptionEndpoints(xhttpState.Nodes, xhttpState.Slots, xhttpState.Users[0])
+	for _, ep := range xhttpEps {
+		if ep.Transport != ClientTransportXHTTP || ep.Flow != "" {
+			t.Errorf("xhttp endpoint %s: transport=%q flow=%q, want xhttp / empty", ep.Label, ep.Transport, ep.Flow)
+		}
+		if ep.XHTTPPath != DefaultXHTTPPath || ep.XHTTPMode != DefaultXHTTPMode || ep.XPaddingBytes != DefaultXPaddingBytes {
+			t.Errorf("xhttp endpoint %s missing XHTTP defaults: %+v", ep.Label, ep)
+		}
+	}
+
+	// 5. Invalid ClientTransport fails closed everywhere.
+	for _, bad := range []string{"tcp", "ws", "grpc", "VISION", " xhttp "} {
+		badState := sampleCluster(t)
+		badState.Nodes[1].ClientTransport = bad
+		if _, err := BuildRelayConfig(badState, "relay-1"); err == nil {
+			t.Errorf("BuildRelayConfig(%q) expected error", bad)
+		}
+		if _, err := BuildInboundUsers(badState, "relay-1"); err == nil {
+			t.Errorf("BuildInboundUsers(relay, %q) expected error", bad)
+		}
+
+		badExit := sampleCluster(t)
+		badExit.Nodes[0].ClientTransport = bad
+		if _, err := BuildExitConfig(badExit, "exit-1"); err == nil {
+			t.Errorf("BuildExitConfig(%q) expected error", bad)
+		}
+		if _, err := BuildInboundUsers(badExit, "exit-1"); err == nil {
+			t.Errorf("BuildInboundUsers(exit, %q) expected error", bad)
+		}
+
+		// BuildSubscriptionEndpoints skips invalid transport nodes fail-closed.
+		filtered := BuildSubscriptionEndpoints(badState.Nodes, badState.Slots, badState.Users[0])
+		for _, ep := range filtered {
+			if ep.NodeName == "relay-1" {
+				t.Errorf("invalid transport node relay-1 (%q) must not be published in subscriptions", bad)
+			}
+		}
+	}
+}
+
+func TestStandaloneExitPerUserSlotRouting(t *testing.T) {
+	state := sampleCluster(t)
+	state.Slots = append(state.Slots, EgressSlot{
+		Slot:        3,
+		Mode:        SlotModeDirect,
+		TransitUUID: genUUID(t),
+		Label:       "DirectAlt",
+	})
+	state.Users = []UserEntry{
+		{Username: "alice0", VLESSUUID: genUUID(t), Status: UserStatusActive, AssignedSlot: 0, AllowDirect: true},
+		{Username: "zoe1", VLESSUUID: genUUID(t), Status: UserStatusActive, AssignedSlot: 1, AllowDirect: true},
+		{Username: "bob1", VLESSUUID: genUUID(t), Status: UserStatusActive, AssignedSlot: 1, AllowDirect: true},
+		{Username: "no-direct-1", VLESSUUID: genUUID(t), Status: UserStatusActive, AssignedSlot: 1, AllowDirect: false},
+		{Username: "disabled-1", VLESSUUID: genUUID(t), Status: UserStatusDisabled, AssignedSlot: 1, AllowDirect: true},
+		{Username: "blackhole-2", VLESSUUID: genUUID(t), Status: UserStatusActive, AssignedSlot: 2, AllowDirect: true},
+		{Username: "slot3-user", VLESSUUID: genUUID(t), Status: UserStatusActive, AssignedSlot: 3, AllowDirect: true},
+		{Username: "missing-99", VLESSUUID: genUUID(t), Status: UserStatusActive, AssignedSlot: 99, AllowDirect: true},
+	}
+
+	cfg, err := BuildExitConfig(state, "exit-1")
+	if err != nil {
+		t.Fatalf("BuildExitConfig: %v", err)
+	}
+
+	rules := cfg.Routing.Rules
+	// Base 4 rules: api, domains, CIDRs, bittorrent.
+	// Next 4 per-slot direct rules in ascending slot order: slot 1 -> egress-1, slot 2 -> block, slot 3 -> egress-3, slot 99 -> block.
+	// Next 1 direct catch-all rule: direct-v4/v6 -> egress-0.
+	// Next 4 transit rules: egress-0..3.
+	// Last 1 catch-all tcp,udp -> block.
+	wantDirectTags := []string{"direct-v4", "direct-v6"}
+
+	wantPerSlot := []struct {
+		users  []string
+		target string
+	}{
+		{users: []string{"bob1", "zoe1"}, target: "egress-1"},
+		{users: []string{"blackhole-2"}, target: "block"},
+		{users: []string{"slot3-user"}, target: "egress-3"},
+		{users: []string{"missing-99"}, target: "block"},
+	}
+
+	if len(rules) != 4+len(wantPerSlot)+1+len(state.Slots)+1 {
+		t.Fatalf("unexpected rule count %d, want %d: %+v", len(rules), 4+len(wantPerSlot)+1+len(state.Slots)+1, rules)
+	}
+
+	// Verify base security rules still precede all direct per-slot rules.
+	if !reflect.DeepEqual(rules[3].Protocol, []string{"bittorrent"}) || rules[3].OutboundTag != "block" {
+		t.Fatalf("rule[3] must be bittorrent block, got %+v", rules[3])
+	}
+
+	for i, want := range wantPerSlot {
+		r := rules[4+i]
+		if !reflect.DeepEqual(r.InboundTag, wantDirectTags) {
+			t.Errorf("per-slot rule[%d] InboundTag = %v, want %v", i, r.InboundTag, wantDirectTags)
+		}
+		if !reflect.DeepEqual(r.User, want.users) {
+			t.Errorf("per-slot rule[%d] User = %v, want %v", i, r.User, want.users)
+		}
+		if r.OutboundTag != want.target {
+			t.Errorf("per-slot rule[%d] OutboundTag = %q, want %q", i, r.OutboundTag, want.target)
+		}
+	}
+
+	// Direct catch-all must sit immediately after per-slot user rules.
+	directCatchAll := rules[4+len(wantPerSlot)]
+	if !reflect.DeepEqual(directCatchAll.InboundTag, wantDirectTags) || len(directCatchAll.User) != 0 || directCatchAll.OutboundTag != "egress-0" {
+		t.Fatalf("direct catch-all rule = %+v, want direct-v4/v6 -> egress-0", directCatchAll)
+	}
+
+	// When slot 0 is blackhole, direct catch-all routes to block while active slot 1 user still routes to egress-1.
+	state.Slots[0].Mode = SlotModeBlackhole
+	cfgBH0, err := BuildExitConfig(state, "exit-1")
+	if err != nil {
+		t.Fatalf("BuildExitConfig(slot0=blackhole): %v", err)
+	}
+	if cfgBH0.Routing.Rules[4].OutboundTag != "egress-1" {
+		t.Errorf("slot 1 direct user must still route to egress-1 when slot 0 is blackhole, got %+v", cfgBH0.Routing.Rules[4])
+	}
+	if cfgBH0.Routing.Rules[4+len(wantPerSlot)].OutboundTag != "block" {
+		t.Errorf("direct catch-all must route to block when slot 0 is blackhole, got %+v", cfgBH0.Routing.Rules[4+len(wantPerSlot)])
+	}
+
+	// Negative AssignedSlot on direct user must fail closed.
+	negState := sampleCluster(t)
+	negState.Users = []UserEntry{
+		{Username: "neg", VLESSUUID: genUUID(t), Status: UserStatusActive, AssignedSlot: -1, AllowDirect: true},
+	}
+	if _, err := BuildExitConfig(negState, "exit-1"); err == nil {
+		t.Fatalf("expected error for negative assigned_slot on direct user")
+	}
+}
+
+func TestBuildSubscriptionEndpoints_DirectAssignedSlot(t *testing.T) {
+	slots := []EgressSlot{
+		{Slot: 0, Mode: SlotModeDirect, TransitUUID: genUUID(t)},
+		{Slot: 1, Mode: SlotModeUpstream, TransitUUID: genUUID(t)},
+		{Slot: 2, Mode: SlotModeBlackhole, TransitUUID: genUUID(t)},
+	}
+	exitOnly := []NodeConfig{
+		{
+			ID:               1,
+			Name:             "exit-standalone",
+			Role:             RoleExit,
+			PublicIPv4:       "198.51.100.10",
+			RealitySNI:       "exit.example.com",
+			RealityPublicKey: "pk-exit",
+			RealityShortID:   "01020304",
+			Enabled:          true,
+		},
+	}
+
+	// AssignedSlot >= 1 with active upstream slot -> publishes direct exit endpoint with Slot: 1.
+	uSlot1 := UserEntry{Username: "u1", VLESSUUID: genUUID(t), Status: UserStatusActive, AssignedSlot: 1, AllowDirect: true}
+	eps1 := BuildSubscriptionEndpoints(exitOnly, slots, uSlot1)
+	if len(eps1) != 1 || eps1[0].Slot != 1 || eps1[0].Role != RoleExit || eps1[0].Port != 443 {
+		t.Fatalf("slot 1 direct user endpoints = %+v, want 1 exit endpoint with Slot=1", eps1)
+	}
+
+	// AssignedSlot >= 1 pointing to blackhole slot -> fail closed (0 endpoints).
+	uSlot2 := UserEntry{Username: "u2", VLESSUUID: genUUID(t), Status: UserStatusActive, AssignedSlot: 2, AllowDirect: true}
+	if eps2 := BuildSubscriptionEndpoints(exitOnly, slots, uSlot2); len(eps2) != 0 {
+		t.Fatalf("blackhole slot 2 direct user must get 0 endpoints, got %+v", eps2)
+	}
+
+	// AssignedSlot >= 1 missing from slots -> fail closed (0 endpoints).
+	uSlot99 := UserEntry{Username: "u99", VLESSUUID: genUUID(t), Status: UserStatusActive, AssignedSlot: 99, AllowDirect: true}
+	if eps99 := BuildSubscriptionEndpoints(exitOnly, slots, uSlot99); len(eps99) != 0 {
+		t.Fatalf("missing slot 99 direct user must get 0 endpoints, got %+v", eps99)
+	}
+
+	// Negative AssignedSlot -> fail closed (0 endpoints).
+	uNeg := UserEntry{Username: "uneg", VLESSUUID: genUUID(t), Status: UserStatusActive, AssignedSlot: -1, AllowDirect: true}
+	if epsNeg := BuildSubscriptionEndpoints(exitOnly, slots, uNeg); len(epsNeg) != 0 {
+		t.Fatalf("negative slot direct user must get 0 endpoints, got %+v", epsNeg)
+	}
+
+	// AssignedSlot == 0 with nil slots preserves existing behavior (publishes Slot: 0).
+	uSlot0 := UserEntry{Username: "u0", VLESSUUID: genUUID(t), Status: UserStatusActive, AssignedSlot: 0, AllowDirect: true}
+	eps0NoSlots := BuildSubscriptionEndpoints(exitOnly, nil, uSlot0)
+	if len(eps0NoSlots) != 1 || eps0NoSlots[0].Slot != 0 {
+		t.Fatalf("slot 0 direct user with nil slots = %+v, want 1 endpoint with Slot=0", eps0NoSlots)
+	}
+
+	// AssignedSlot == 0 with slot 0 blackhole -> fail closed (0 endpoints).
+	slotsBH0 := []EgressSlot{{Slot: 0, Mode: SlotModeBlackhole, TransitUUID: genUUID(t)}}
+	if eps0BH := BuildSubscriptionEndpoints(exitOnly, slotsBH0, uSlot0); len(eps0BH) != 0 {
+		t.Fatalf("slot 0 blackhole direct user must get 0 endpoints, got %+v", eps0BH)
+	}
+}
+
+func TestRelayTargetExitNodeID(t *testing.T) {
+	state := sampleCluster(t)
+	exit2 := NodeConfig{
+		ID:                10,
+		Name:              "exit-2",
+		Role:              RoleExit,
+		PublicIPv4:        "203.0.113.20",
+		PublicIPv6:        "2001:db8::99",
+		RealityMode:       RealityModeSelfSteal,
+		RealitySNI:        "exit2.example.com",
+		CoverTLSPort:      9443,
+		ExitSNIMux:        true,
+		DirectPort:        8443,
+		TransitPort:       9444,
+		RealityPrivateKey: genRealityKey(t),
+		RealityPublicKey:  genRealityKey(t),
+		RealityShortID:    "deadbeef",
+		HostLabelBase:     "Exit",
+		Enabled:           true,
+	}
+	state.Nodes = append(state.Nodes, exit2)
+
+	findTransitV4Addr := func(t *testing.T, cfg *Config) (string, int, string) {
+		t.Helper()
+		for _, raw := range cfg.Outbounds {
+			var ob map[string]any
+			if err := json.Unmarshal(raw, &ob); err != nil {
+				t.Fatalf("unmarshal outbound: %v", err)
+			}
+			if ob["tag"] == "transit-v4" {
+				vnext := ob["settings"].(map[string]any)["vnext"].([]any)[0].(map[string]any)
+				ss := ob["streamSettings"].(map[string]any)
+				rs := ss["realitySettings"].(map[string]any)
+				return vnext["address"].(string), int(vnext["port"].(float64)), rs["serverName"].(string)
+			}
+		}
+		t.Fatalf("transit-v4 outbound not found")
+		return "", 0, ""
+	}
+
+	// 1. TargetExitNodeID == 0 falls back to selectPrimaryExitNode ("exit-1").
+	cfgDefault, err := BuildRelayConfig(state, "relay-1")
+	if err != nil {
+		t.Fatalf("BuildRelayConfig(default): %v", err)
+	}
+	if addr, port, sni := findTransitV4Addr(t, cfgDefault); addr != "198.51.100.10" || port != 8444 || sni != "exit.example.com" {
+		t.Fatalf("default relay target = %s:%d (%s), want exit-1", addr, port, sni)
+	}
+
+	// 2. TargetExitNodeID == 10 explicitly binds relay-1 to exit-2.
+	state.Nodes[1].TargetExitNodeID = 10
+	cfgExplicit, err := BuildRelayConfig(state, "relay-1")
+	if err != nil {
+		t.Fatalf("BuildRelayConfig(target=10): %v", err)
+	}
+	if addr, port, sni := findTransitV4Addr(t, cfgExplicit); addr != "203.0.113.20" || port != 9444 || sni != "exit2.example.com" {
+		t.Fatalf("explicit relay target = %s:%d (%s), want exit-2", addr, port, sni)
+	}
+
+	// 3. TargetExitNodeID pointing to disabled exit fails closed.
+	disabledState := sampleCluster(t)
+	exit2Disabled := exit2
+	exit2Disabled.Enabled = false
+	disabledState.Nodes = append(disabledState.Nodes, exit2Disabled)
+	disabledState.Nodes[1].TargetExitNodeID = 10
+	if _, err := BuildRelayConfig(disabledState, "relay-1"); err == nil {
+		t.Fatalf("expected error when target_exit_node_id references disabled exit")
+	}
+
+	// 4. TargetExitNodeID pointing to missing node ID fails closed.
+	missingState := sampleCluster(t)
+	missingState.Nodes[1].TargetExitNodeID = 999
+	if _, err := BuildRelayConfig(missingState, "relay-1"); err == nil {
+		t.Fatalf("expected error when target_exit_node_id is missing")
+	}
+
+	// 5. TargetExitNodeID pointing to a relay (non-exit) fails closed.
+	nonExitState := sampleCluster(t)
+	nonExitState.Nodes[1].TargetExitNodeID = nonExitState.Nodes[1].ID
+	if _, err := BuildRelayConfig(nonExitState, "relay-1"); err == nil {
+		t.Fatalf("expected error when target_exit_node_id references a relay node")
+	}
+
+	// 6. Negative TargetExitNodeID fails closed.
+	negState := sampleCluster(t)
+	negState.Nodes[1].TargetExitNodeID = -1
+	if _, err := BuildRelayConfig(negState, "relay-1"); err == nil {
+		t.Fatalf("expected error for negative target_exit_node_id")
+	}
+
+	// 7. Duplicate matching node IDs fail closed.
+	dupState := sampleCluster(t)
+	exitDup := exit2
+	exitDup.Name = "exit-2-dup"
+	dupState.Nodes = append(dupState.Nodes, exit2, exitDup)
+	dupState.Nodes[1].TargetExitNodeID = 10
+	if _, err := BuildRelayConfig(dupState, "relay-1"); err == nil {
+		t.Fatalf("expected error for duplicate target_exit_node_id")
+	}
+
+	// 8. Exit node setting TargetExitNodeID != 0 fails closed.
+	badExitState := sampleCluster(t)
+	badExitState.Nodes[0].TargetExitNodeID = 10
+	if _, err := BuildExitConfig(badExitState, "exit-1"); err == nil {
+		t.Fatalf("expected error when exit node sets target_exit_node_id")
+	}
+}

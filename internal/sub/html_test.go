@@ -221,16 +221,18 @@ func TestRenderHTML_XSSAndUnsafeURLProtection(t *testing.T) {
 func TestRenderHTML_CompatNoteOnlyForActiveXHTTP(t *testing.T) {
 	now := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
 
-	pTCP := sampleActiveProfile(now)
-	for i := range pTCP.Endpoints {
-		pTCP.Endpoints[i].Transport = TransportTCP
-	}
-	htmlTCP, err := RenderHTMLAt(pTCP, now)
-	if err != nil {
-		t.Fatalf("RenderHTMLAt(tcp) failed: %v", err)
-	}
-	if strings.Contains(htmlTCP, `class="compat-note"`) || strings.Contains(htmlTCP, "Xray XHTTP") {
-		t.Errorf("non-XHTTP active profile should not render XHTTP compatibility note")
+	for _, tr := range []string{TransportTCP, TransportVision} {
+		pNative := sampleActiveProfile(now)
+		for i := range pNative.Endpoints {
+			pNative.Endpoints[i].Transport = tr
+		}
+		htmlNative, err := RenderHTMLAt(pNative, now)
+		if err != nil {
+			t.Fatalf("RenderHTMLAt(%s) failed: %v", tr, err)
+		}
+		if strings.Contains(htmlNative, `class="compat-note"`) || strings.Contains(htmlNative, "Xray XHTTP") {
+			t.Errorf("non-XHTTP (%s) active profile should not render XHTTP compatibility note", tr)
+		}
 	}
 
 	pDisabled := sampleActiveProfile(now)

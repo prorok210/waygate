@@ -152,6 +152,52 @@ func TestRenderClash_InactiveAndEmpty(t *testing.T) {
 	}
 }
 
+func TestRenderClash_VisionAndTCPTransport(t *testing.T) {
+	now := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
+	p := sampleActiveProfile(now)
+	p.Endpoints[0].Transport = TransportVision
+	p.Endpoints[1].Transport = TransportTCP
+
+	yamlOut, err := RenderClashAt(p, now)
+	if err != nil {
+		t.Fatalf("RenderClashAt(vision) failed: %v", err)
+	}
+
+	parsed, err := parseStrictClashYAML(yamlOut)
+	if err != nil {
+		t.Fatalf("strict Clash YAML parse failed: %v\n%s", err, yamlOut)
+	}
+	if len(parsed.proxies) != 2 {
+		t.Fatalf("expected 2 proxies, got %d", len(parsed.proxies))
+	}
+	if strings.Contains(yamlOut, "xhttp-opts:") {
+		t.Errorf("vision/tcp Clash YAML must omit xhttp-opts:\n%s", yamlOut)
+	}
+	for i, px := range parsed.proxies {
+		if px["network"] != "tcp" {
+			t.Errorf("proxy[%d].network = %q, want tcp", i, px["network"])
+		}
+		if px["flow"] != "xtls-rprx-vision" {
+			t.Errorf("proxy[%d].flow = %q, want xtls-rprx-vision", i, px["flow"])
+		}
+		if _, hasPath := px["xhttp-opts.path"]; hasPath {
+			t.Errorf("proxy[%d] unexpectedly emitted xhttp-opts.path", i)
+		}
+		if px["reality-opts.public-key"] == "" {
+			t.Errorf("proxy[%d] missing reality-opts.public-key", i)
+		}
+	}
+
+	// Flow with YAML injection characters (newline) must fail closed.
+	pBad := sampleActiveProfile(now)
+	pBad.Endpoints = pBad.Endpoints[:1]
+	pBad.Endpoints[0].Transport = TransportVision
+	pBad.Endpoints[0].Flow = "xtls-rprx-vision\n  - name: pwned"
+	if _, err := RenderClashAt(pBad, now); !errors.Is(err, ErrInvalidProfile) {
+		t.Fatalf("expected ErrInvalidProfile for newline in flow, got %v", err)
+	}
+}
+
 // Minimal strict YAML parser for the emitted Clash document structure.
 // It validates indentation, rejects unescaped control characters/multiline splits,
 // and decodes YAML 1.2 double-quoted scalars back to exact Go strings.

@@ -130,6 +130,11 @@ func BuildRelayConfig(state ClusterState, nodeName string) (*Config, error) {
 	if err != nil {
 		return nil, err
 	}
+	clientTransport, err := NormalizeClientTransport(node.ClientTransport)
+	if err != nil {
+		return nil, fmt.Errorf("xray: relay node %q: %w", node.Name, err)
+	}
+	clientFlow := clientFlowForTransport(clientTransport)
 
 	clusterIPs := CollectClusterIPs(state.Nodes)
 	realityDest, err := resolveRealityDest(node, clusterIPs)
@@ -140,7 +145,7 @@ func BuildRelayConfig(state ClusterState, nodeName string) (*Config, error) {
 		return nil, err
 	}
 
-	exitNode, err := selectPrimaryExitNode(state.Nodes)
+	exitNode, err := selectExitNodeForRelay(state.Nodes, node)
 	if err != nil {
 		return nil, err
 	}
@@ -206,20 +211,20 @@ func BuildRelayConfig(state ClusterState, nodeName string) (*Config, error) {
 		}
 		usedPorts[port] = fmt.Sprintf("slot-%d", slot.Slot)
 
-		clients := toVLESSClients(usersBySlot[slot.Slot])
+		clients := toVLESSClients(usersBySlot[slot.Slot], clientFlow)
 		tagV4 := fmt.Sprintf("slot-%d-v4", slot.Slot)
 		tagV6 := fmt.Sprintf("slot-%d-v6", slot.Slot)
 
 		if hasV4 {
 			inbounds = append(inbounds, buildVLESSInbound(
-				tagV4, "0.0.0.0", port, clients,
+				tagV4, "0.0.0.0", port, clients, clientTransport,
 				realityDest, node.RealitySNI, node.RealityPrivateKey, node.RealityShortID,
 				xhttpMode, xhttpPath, xPadding, nil,
 			))
 		}
 		if hasV6 {
 			inbounds = append(inbounds, buildVLESSInbound(
-				tagV6, "::", port, clients,
+				tagV6, "::", port, clients, clientTransport,
 				realityDest, node.RealitySNI, node.RealityPrivateKey, node.RealityShortID,
 				xhttpMode, xhttpPath, xPadding, &SockoptSettings{V6Only: true},
 			))
@@ -298,10 +303,18 @@ func BuildExitConfig(state ClusterState, nodeName string) (*Config, error) {
 	if node.Role != RoleExit {
 		return nil, fmt.Errorf("xray: node %q has role %q, expected %q", node.Name, node.Role, RoleExit)
 	}
+	if node.TargetExitNodeID != 0 {
+		return nil, fmt.Errorf("xray: exit node %q must not set target_exit_node_id", node.Name)
+	}
 	hasV4, hasV6, err := validateNodeIPs(node)
 	if err != nil {
 		return nil, err
 	}
+	clientTransport, err := NormalizeClientTransport(node.ClientTransport)
+	if err != nil {
+		return nil, fmt.Errorf("xray: exit node %q: %w", node.Name, err)
+	}
+	clientFlow := clientFlowForTransport(clientTransport)
 
 	clusterIPs := CollectClusterIPs(state.Nodes)
 	realityDest, err := resolveRealityDest(node, clusterIPs)
@@ -364,7 +377,8 @@ func BuildExitConfig(state ClusterState, nodeName string) (*Config, error) {
 		}
 	}
 
-	// Build static egress-<slot> transit clients (never overwritten by user sync).
+	// Build static egress-<slot> transit clients (never overwritten by user sync;
+	// transit inbounds always remain strictly on XHTTP + REALITY with empty flow).
 	transitClients := make([]VLESSClient, 0, len(slots))
 	for _, slot := range slots {
 		transitClients = append(transitClients, VLESSClient{
@@ -373,7 +387,7 @@ func BuildExitConfig(state ClusterState, nodeName string) (*Config, error) {
 			Level: 0,
 		})
 	}
-	directClients := toVLESSClients(directUsers)
+	directClients := toVLESSClients(directUsers, clientFlow)
 
 	inbounds := []InboundConfig{buildAPIInbound(apiPort)}
 	var transitTags []string
@@ -381,7 +395,7 @@ func BuildExitConfig(state ClusterState, nodeName string) (*Config, error) {
 
 	if hasV4 {
 		inbounds = append(inbounds, buildVLESSInbound(
-			"transit-v4", "0.0.0.0", transitPort, transitClients,
+			"transit-v4", "0.0.0.0", transitPort, transitClients, ClientTransportXHTTP,
 			realityDest, node.RealitySNI, node.RealityPrivateKey, node.RealityShortID,
 			xhttpMode, xhttpPath, xPadding, nil,
 		))
@@ -389,7 +403,7 @@ func BuildExitConfig(state ClusterState, nodeName string) (*Config, error) {
 	}
 	if hasV6 {
 		inbounds = append(inbounds, buildVLESSInbound(
-			"transit-v6", "::", transitPort, transitClients,
+			"transit-v6", "::", transitPort, transitClients, ClientTransportXHTTP,
 			realityDest, node.RealitySNI, node.RealityPrivateKey, node.RealityShortID,
 			xhttpMode, xhttpPath, xPadding, &SockoptSettings{V6Only: true},
 		))
@@ -402,7 +416,7 @@ func BuildExitConfig(state ClusterState, nodeName string) (*Config, error) {
 			sockopt = &SockoptSettings{AcceptProxyProtocol: true}
 		}
 		inbounds = append(inbounds, buildVLESSInbound(
-			"direct-v4", directListenV4, directPort, directClients,
+			"direct-v4", directListenV4, directPort, directClients, clientTransport,
 			realityDest, node.RealitySNI, node.RealityPrivateKey, node.RealityShortID,
 			xhttpMode, xhttpPath, xPadding, sockopt,
 		))
@@ -414,7 +428,7 @@ func BuildExitConfig(state ClusterState, nodeName string) (*Config, error) {
 			AcceptProxyProtocol: node.ExitSNIMux,
 		}
 		inbounds = append(inbounds, buildVLESSInbound(
-			"direct-v6", directListenV6, directPort, directClients,
+			"direct-v6", directListenV6, directPort, directClients, clientTransport,
 			realityDest, node.RealitySNI, node.RealityPrivateKey, node.RealityShortID,
 			xhttpMode, xhttpPath, xPadding, sockopt,
 		))
@@ -422,8 +436,10 @@ func BuildExitConfig(state ClusterState, nodeName string) (*Config, error) {
 	}
 
 	var outbounds []json.RawMessage
+	slotByNum := make(map[int]EgressSlot, len(slots))
 	slot0Mode := SlotModeDirect
 	for _, slot := range slots {
+		slotByNum[slot.Slot] = slot
 		tag := fmt.Sprintf("egress-%d", slot.Slot)
 		if slot.Slot == 0 {
 			slot0Mode = slot.Mode
@@ -462,9 +478,37 @@ func BuildExitConfig(state ClusterState, nodeName string) (*Config, error) {
 		directTarget = "block"
 	}
 
-	rules := append(baseRoutingRules(), RoutingRule{
+	rules := baseRoutingRules()
+
+	// Route direct users assigned to non-zero egress slots ahead of the default direct->egress-0 rule.
+	// Blackhole or unknown slots fail closed to "block".
+	directUsersBySlot := make(map[int][]string)
+	var directSlotNums []int
+	for _, u := range directUsers {
+		if u.AssignedSlot >= 1 {
+			if _, exists := directUsersBySlot[u.AssignedSlot]; !exists {
+				directSlotNums = append(directSlotNums, u.AssignedSlot)
+			}
+			directUsersBySlot[u.AssignedSlot] = append(directUsersBySlot[u.AssignedSlot], u.Username)
+		}
+	}
+	sort.Ints(directSlotNums)
+	for _, slotNum := range directSlotNums {
+		target := "block"
+		if slot, ok := slotByNum[slotNum]; ok && slot.Mode != SlotModeBlackhole {
+			target = fmt.Sprintf("egress-%d", slotNum)
+		}
+		rules = append(rules, RoutingRule{
+			Type:        "field",
+			InboundTag:  append([]string(nil), directTags...),
+			User:        directUsersBySlot[slotNum],
+			OutboundTag: target,
+		})
+	}
+
+	rules = append(rules, RoutingRule{
 		Type:        "field",
-		InboundTag:  directTags,
+		InboundTag:  append([]string(nil), directTags...),
 		OutboundTag: directTarget,
 	})
 
@@ -476,7 +520,7 @@ func BuildExitConfig(state ClusterState, nodeName string) (*Config, error) {
 		}
 		rules = append(rules, RoutingRule{
 			Type:        "field",
-			InboundTag:  transitTags,
+			InboundTag:  append([]string(nil), transitTags...),
 			User:        []string{egressTag},
 			OutboundTag: target,
 		})
@@ -504,6 +548,11 @@ func BuildInboundUsers(state ClusterState, nodeName string) ([]InboundUserList, 
 	if err != nil {
 		return nil, err
 	}
+	clientTransport, err := NormalizeClientTransport(node.ClientTransport)
+	if err != nil {
+		return nil, fmt.Errorf("xray: node %q: %w", node.Name, err)
+	}
+	clientFlow := clientFlowForTransport(clientTransport)
 	slots, err := normalizeSlots(state.Slots)
 	if err != nil {
 		return nil, err
@@ -520,7 +569,7 @@ func BuildInboundUsers(state ClusterState, nodeName string) ([]InboundUserList, 
 			if slot.Mode == SlotModeBlackhole {
 				continue
 			}
-			iu := toInboundUsers(usersBySlot[slot.Slot])
+			iu := toInboundUsers(usersBySlot[slot.Slot], clientFlow)
 			if hasV4 {
 				out = append(out, InboundUserList{Tag: fmt.Sprintf("slot-%d-v4", slot.Slot), Users: iu})
 			}
@@ -533,7 +582,7 @@ func BuildInboundUsers(state ClusterState, nodeName string) ([]InboundUserList, 
 		if err != nil {
 			return nil, err
 		}
-		iu := toInboundUsers(directUsers)
+		iu := toInboundUsers(directUsers, clientFlow)
 		if hasV4 {
 			out = append(out, InboundUserList{Tag: "direct-v4", Users: iu})
 		}
@@ -591,12 +640,35 @@ func buildVLESSInbound(
 	tag, listen string,
 	port int,
 	clients []VLESSClient,
+	clientTransport string,
 	dest, sni, privateKey, shortID string,
 	xhttpMode, xhttpPath, xPadding string,
 	sockopt *SockoptSettings,
 ) InboundConfig {
 	if clients == nil {
 		clients = []VLESSClient{}
+	}
+	stream := &StreamSettings{
+		Network:  "xhttp",
+		Security: "reality",
+		RealitySettings: &RealityServerSettings{
+			Show:        false,
+			Dest:        dest,
+			Xver:        0,
+			ServerNames: []string{sni},
+			PrivateKey:  privateKey,
+			ShortIds:    []string{shortID},
+		},
+		Sockopt: sockopt,
+	}
+	if clientTransport == ClientTransportVision {
+		stream.Network = "tcp"
+	} else {
+		stream.XHTTPSettings = &XHTTPSettings{
+			Mode:          xhttpMode,
+			Path:          xhttpPath,
+			XPaddingBytes: xPadding,
+		}
 	}
 	return InboundConfig{
 		Tag:      tag,
@@ -607,24 +679,7 @@ func buildVLESSInbound(
 			Clients:    clients,
 			Decryption: "none",
 		},
-		StreamSettings: &StreamSettings{
-			Network:  "xhttp",
-			Security: "reality",
-			RealitySettings: &RealityServerSettings{
-				Show:        false,
-				Dest:        dest,
-				Xver:        0,
-				ServerNames: []string{sni},
-				PrivateKey:  privateKey,
-				ShortIds:    []string{shortID},
-			},
-			XHTTPSettings: &XHTTPSettings{
-				Mode:          xhttpMode,
-				Path:          xhttpPath,
-				XPaddingBytes: xPadding,
-			},
-			Sockopt: sockopt,
-		},
+		StreamSettings: stream,
 		Sniffing: &SniffingConfig{
 			Enabled:      true,
 			DestOverride: []string{"http", "tls", "quic"},
@@ -676,6 +731,35 @@ func findNode(nodes []NodeConfig, name string) (NodeConfig, error) {
 		}
 	}
 	return NodeConfig{}, fmt.Errorf("xray: node %q not found in cluster state", name)
+}
+
+func selectExitNodeForRelay(nodes []NodeConfig, relay NodeConfig) (NodeConfig, error) {
+	if relay.TargetExitNodeID < 0 {
+		return NodeConfig{}, fmt.Errorf("xray: relay node %q has invalid target_exit_node_id %d", relay.Name, relay.TargetExitNodeID)
+	}
+	if relay.TargetExitNodeID == 0 {
+		return selectPrimaryExitNode(nodes)
+	}
+	var matches []NodeConfig
+	for _, n := range nodes {
+		if n.ID == relay.TargetExitNodeID {
+			matches = append(matches, n)
+		}
+	}
+	if len(matches) == 0 {
+		return NodeConfig{}, fmt.Errorf("xray: relay node %q target_exit_node_id %d not found in cluster state", relay.Name, relay.TargetExitNodeID)
+	}
+	if len(matches) > 1 {
+		return NodeConfig{}, fmt.Errorf("xray: relay node %q target_exit_node_id %d is ambiguous (duplicate node ID)", relay.Name, relay.TargetExitNodeID)
+	}
+	target := matches[0]
+	if target.Role != RoleExit {
+		return NodeConfig{}, fmt.Errorf("xray: relay node %q target_exit_node_id %d (%q) has role %q, expected %q", relay.Name, relay.TargetExitNodeID, target.Name, target.Role, RoleExit)
+	}
+	if !target.Enabled {
+		return NodeConfig{}, fmt.Errorf("xray: relay node %q target_exit_node_id %d (%q) is disabled", relay.Name, relay.TargetExitNodeID, target.Name)
+	}
+	return target, nil
 }
 
 func selectPrimaryExitNode(nodes []NodeConfig) (NodeConfig, error) {
@@ -777,6 +861,9 @@ func filterAndSortActiveUsers(users []UserEntry) ([]UserEntry, error) {
 		if strings.TrimSpace(u.Username) == "" || strings.TrimSpace(u.VLESSUUID) == "" {
 			return nil, errors.New("xray: active user requires non-empty username and vless_uuid")
 		}
+		if u.AssignedSlot < 0 {
+			return nil, fmt.Errorf("xray: user %q has invalid assigned_slot %d", u.Username, u.AssignedSlot)
+		}
 		if _, dup := seenNames[u.Username]; dup {
 			return nil, fmt.Errorf("xray: duplicate active username %q", u.Username)
 		}
@@ -796,24 +883,33 @@ func filterAndSortActiveUsers(users []UserEntry) ([]UserEntry, error) {
 	return active, nil
 }
 
-func toVLESSClients(users []UserEntry) []VLESSClient {
+func clientFlowForTransport(transport string) string {
+	if transport == ClientTransportVision {
+		return VLESSFlowVision
+	}
+	return ""
+}
+
+func toVLESSClients(users []UserEntry, flow string) []VLESSClient {
 	out := make([]VLESSClient, 0, len(users))
 	for _, u := range users {
 		out = append(out, VLESSClient{
 			ID:    u.VLESSUUID,
 			Email: u.Username,
 			Level: 0,
+			Flow:  flow,
 		})
 	}
 	return out
 }
 
-func toInboundUsers(users []UserEntry) []InboundUser {
+func toInboundUsers(users []UserEntry, flow string) []InboundUser {
 	out := make([]InboundUser, 0, len(users))
 	for _, u := range users {
 		out = append(out, InboundUser{
 			UUID:  u.VLESSUUID,
 			Email: u.Username,
+			Flow:  flow,
 		})
 	}
 	return out
