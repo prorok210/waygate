@@ -9,6 +9,8 @@
 coverage.out
 coverage.html
 web/coverage/
+web/test-results/
+web/playwright-report/
 
 # Local runtime state & secrets (never commit)
 *.db
