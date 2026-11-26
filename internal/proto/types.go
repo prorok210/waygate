@@ -9,6 +9,7 @@ const (
 	PathXrayConfig    = "/agent/v1/xray/config"
 	PathXrayUsersSync = "/agent/v1/xray/users/sync"
 	PathProbeUpstream = "/agent/v1/probe/upstream"
+	PathProbeTransit  = "/agent/v1/probe/transit"
 	PathXrayRestart   = "/agent/v1/xray/restart"
 )
 
@@ -21,6 +22,7 @@ type HealthResponse struct {
 	UptimeSec      int64    `json:"uptime_sec"`
 	ActiveInbounds []string `json:"active_inbounds"`
 	Role           string   `json:"role"`
+	CertExpiryDays *float64 `json:"cert_expiry_days,omitempty"`
 }
 
 // MetricsResponse is returned by GET /agent/v1/metrics.
@@ -112,6 +114,21 @@ type ProbeUpstreamResponse struct {
 	EgressIP   string `json:"egress_ip,omitempty"`
 	StatusCode int    `json:"status_code,omitempty"`
 	Error      string `json:"error,omitempty"`
+}
+
+// ProbeTransitRequest is sent to POST /agent/v1/probe/transit.
+type ProbeTransitRequest struct {
+	TargetIP   string `json:"target_ip"`
+	Port       int    `json:"port"`
+	SNI        string `json:"sni"`
+	TimeoutSec int    `json:"timeout_sec,omitempty"`
+}
+
+// ProbeTransitResponse is returned by POST /agent/v1/probe/transit.
+type ProbeTransitResponse struct {
+	OK    bool   `json:"ok"`
+	RTTMs int64  `json:"rtt_ms"`
+	Error string `json:"error,omitempty"`
 }
 
 // RestartResponse is returned by POST /agent/v1/xray/restart.

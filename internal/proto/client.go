@@ -194,6 +194,27 @@ func (c *AgentClient) ProbeUpstream(ctx context.Context, req *ProbeUpstreamReque
 	return &resp, nil
 }
 
+// ProbeTransit calls POST /agent/v1/probe/transit.
+func (c *AgentClient) ProbeTransit(ctx context.Context, req ProbeTransitRequest) (*ProbeTransitResponse, error) {
+	if strings.TrimSpace(req.TargetIP) == "" {
+		return nil, fmt.Errorf("%w: target_ip is required", ErrInvalidRequest)
+	}
+	if req.Port < 1 || req.Port > 65535 {
+		return nil, fmt.Errorf("%w: port must be between 1 and 65535", ErrInvalidRequest)
+	}
+	if strings.TrimSpace(req.SNI) == "" {
+		return nil, fmt.Errorf("%w: sni is required", ErrInvalidRequest)
+	}
+	if req.TimeoutSec < 0 || req.TimeoutSec > MaxProbeTimeoutSec {
+		return nil, fmt.Errorf("%w: timeout_sec must be between 0 and %d", ErrInvalidRequest, MaxProbeTimeoutSec)
+	}
+	var resp ProbeTransitResponse
+	if err := c.doJSON(ctx, http.MethodPost, PathProbeTransit, &req, &resp); err != nil {
+		return nil, err
+	}
+	return &resp, nil
+}
+
 // RestartXray calls POST /agent/v1/xray/restart.
 func (c *AgentClient) RestartXray(ctx context.Context) (*RestartResponse, error) {
 	var resp RestartResponse

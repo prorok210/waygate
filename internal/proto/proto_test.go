@@ -194,6 +194,7 @@ func TestNewAgentClientValidation(t *testing.T) {
 func TestAgentClientAllEndpointsOverMTLS(t *testing.T) {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET "+PathHealth, func(w http.ResponseWriter, r *http.Request) {
+		certExpiry := 89.5
 		WriteJSON(w, http.StatusOK, HealthResponse{
 			AgentVersion:   "0.1.0",
 			XrayVersion:    "25.1.1",
@@ -202,6 +203,7 @@ func TestAgentClientAllEndpointsOverMTLS(t *testing.T) {
 			UptimeSec:      3600,
 			ActiveInbounds: []string{"direct-v4", "transit-v4"},
 			Role:           "exit",
+			CertExpiryDays: &certExpiry,
 		})
 	})
 	mux.HandleFunc("GET "+PathMetrics, func(w http.ResponseWriter, r *http.Request) {
@@ -266,6 +268,21 @@ func TestAgentClientAllEndpointsOverMTLS(t *testing.T) {
 			StatusCode: http.StatusOK,
 		})
 	})
+	mux.HandleFunc("POST "+PathProbeTransit, func(w http.ResponseWriter, r *http.Request) {
+		var req ProbeTransitRequest
+		if err := DecodeStrict(r.Body, &req, DefaultMaxBodyBytes); err != nil {
+			WriteError(w, http.StatusBadRequest, "bad_request", "invalid transit probe request")
+			return
+		}
+		if req.TargetIP != "198.51.100.20" || req.Port != 443 || req.SNI != "transit.example.com" {
+			WriteError(w, http.StatusBadRequest, "bad_request", "unexpected transit probe parameters")
+			return
+		}
+		WriteJSON(w, http.StatusOK, ProbeTransitResponse{
+			OK:    true,
+			RTTMs: 17,
+		})
+	})
 	mux.HandleFunc("POST "+PathXrayRestart, func(w http.ResponseWriter, r *http.Request) {
 		WriteJSON(w, http.StatusOK, RestartResponse{
 			Restarted:   true,
@@ -286,7 +303,7 @@ func TestAgentClientAllEndpointsOverMTLS(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Health: %v", err)
 	}
-	if !health.XrayRunning || health.Role != "exit" || len(health.ActiveInbounds) != 2 {
+	if !health.XrayRunning || health.Role != "exit" || len(health.ActiveInbounds) != 2 || health.CertExpiryDays == nil || *health.CertExpiryDays != 89.5 {
 		t.Fatalf("unexpected HealthResponse: %+v", health)
 	}
 
@@ -337,6 +354,19 @@ func TestAgentClientAllEndpointsOverMTLS(t *testing.T) {
 		t.Fatalf("unexpected ProbeUpstreamResponse: %+v", probeResp)
 	}
 
+	transitResp, err := client.ProbeTransit(ctx, ProbeTransitRequest{
+		TargetIP:   "198.51.100.20",
+		Port:       443,
+		SNI:        "transit.example.com",
+		TimeoutSec: 5,
+	})
+	if err != nil {
+		t.Fatalf("ProbeTransit: %v", err)
+	}
+	if !transitResp.OK || transitResp.RTTMs != 17 || transitResp.Error != "" {
+		t.Fatalf("unexpected ProbeTransitResponse: %+v", transitResp)
+	}
+
 	restartResp, err := client.RestartXray(ctx)
 	if err != nil {
 		t.Fatalf("RestartXray: %v", err)
@@ -351,6 +381,35 @@ func TestAgentClientAllEndpointsOverMTLS(t *testing.T) {
 	}
 	if _, err := client.ProbeUpstream(ctx, &ProbeUpstreamRequest{OutboundJSON: json.RawMessage(`{}`), TimeoutSec: 11}); !errors.Is(err, ErrInvalidRequest) {
 		t.Fatalf("timeout_sec > 10 should fail, got %v", err)
+	}
+	for _, badTransit := range []ProbeTransitRequest{
+		{TargetIP: "", Port: 443, SNI: "transit.example.com"},
+		{TargetIP: "198.51.100.20", Port: 0, SNI: "transit.example.com"},
+		{TargetIP: "198.51.100.20", Port: 65536, SNI: "transit.example.com"},
+		{TargetIP: "198.51.100.20", Port: 443, SNI: ""},
+		{TargetIP: "198.51.100.20", Port: 443, SNI: "transit.example.com", TimeoutSec: -1},
+		{TargetIP: "198.51.100.20", Port: 443, SNI: "transit.example.com", TimeoutSec: 11},
+	} {
+		if _, err := client.ProbeTransit(ctx, badTransit); !errors.Is(err, ErrInvalidRequest) {
+			t.Fatalf("ProbeTransit(%+v) expected ErrInvalidRequest, got %v", badTransit, err)
+		}
+	}
+
+	// Strict JSON round-trip & omitempty checks for ProbeTransit and HealthResponse.CertExpiryDays.
+	rawHealthNoExpiry, err := json.Marshal(HealthResponse{AgentVersion: "0.1.0", Role: "exit"})
+	if err != nil {
+		t.Fatalf("marshal HealthResponse: %v", err)
+	}
+	if strings.Contains(string(rawHealthNoExpiry), "cert_expiry_days") {
+		t.Fatalf("expected cert_expiry_days omitted when nil, got %s", string(rawHealthNoExpiry))
+	}
+	var badTransitReq ProbeTransitRequest
+	if err := DecodeStrict(strings.NewReader(`{"target_ip":"198.51.100.20","port":443,"sni":"transit.example.com","extra":1}`), &badTransitReq, DefaultMaxBodyBytes); !errors.Is(err, ErrInvalidJSON) {
+		t.Fatalf("expected ErrInvalidJSON on unknown ProbeTransitRequest field, got %v", err)
+	}
+	var badTransitResp ProbeTransitResponse
+	if err := DecodeStrict(strings.NewReader(`{"ok":true,"rtt_ms":10,"unknown":true}`), &badTransitResp, DefaultMaxBodyBytes); !errors.Is(err, ErrInvalidJSON) {
+		t.Fatalf("expected ErrInvalidJSON on unknown ProbeTransitResponse field, got %v", err)
 	}
 
 	// ApplyConfigRequest.NoRestart round-trips strictly and omits false via omitempty.
