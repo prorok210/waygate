@@ -1,0 +1,37 @@
+all: false
+dir: "{{.InterfaceDir}}"
+filename: "mock_{{.InterfaceName | snakecase}}_test.go"
+force-file-write: true
+pkgname: "{{.SrcPackageName}}"
+structname: "Mock{{.InterfaceName}}"
+template: testify
+template-data:
+  unroll-variadic: true
+
+packages:
+  github.com/prorok210/waygate/internal/metrics:
+    interfaces:
+      SnapshotFetcher:
+      SampleStore:
+      AlertStore:
+      TrafficHandler:
+      Notifier:
+  github.com/prorok210/waygate/internal/upstream:
+    interfaces:
+      ExitProber:
+      ClusterReconciler:
+  github.com/prorok210/waygate/internal/ipmgmt:
+    interfaces:
+      Prober:
+      Provider:
+  github.com/prorok210/waygate/internal/server:
+    interfaces:
+      NodeController:
+      UpstreamService:
+      IPService:
+      NotifyTester:
+      SubPreviewer:
+  github.com/prorok210/waygate/internal/sync:
+    interfaces:
+      AgentClient:
+      AgentClientFactory:

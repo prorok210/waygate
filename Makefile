@@ -1,4 +1,4 @@
-.PHONY: help web-install web-build web-check test build build-linux gitleaks check hooks clean
+.PHONY: help web-install web-build web-check test lint generate coverage build build-linux gitleaks check hooks clean
 
 GO ?= go
 NPM ?= npm
@@ -39,6 +39,19 @@ test: ## Run gofmt check, go vet, and go test -race (plus embedweb when web/dist
 		$(GO) test -tags embedweb -race ./...; \
 	fi
 
+lint: ## Run golangci-lint across Go packages (plus embedweb when web/dist exists)
+	$(GO) tool -modfile=tools/go.mod golangci-lint run ./...
+	@if [ -f web/dist/index.html ]; then \
+		$(GO) tool -modfile=tools/go.mod golangci-lint run --build-tags embedweb ./...; \
+	fi
+
+generate: ## Generate test mocks with mockery
+	$(GO) tool -modfile=tools/go.mod mockery
+
+coverage: ## Run Go tests with atomic coverage and print total percentage
+	$(GO) test -race -coverprofile=coverage.out -covermode=atomic ./...
+	@$(GO) tool cover -func=coverage.out | tail -n 1
+
 build: web-build ## Build local waygated (with embedded SPA) and waygate-agent binaries
 	@mkdir -p bin
 	$(GO) build -trimpath -tags embedweb -ldflags "$(LDFLAGS)" -o bin/waygated ./cmd/waygated
@@ -68,4 +81,4 @@ hooks: ## Install local pre-commit hook (blocks direct commits to main + runs gi
 	echo "Installed pre-commit hook at $$hook_path"
 
 clean: ## Remove generated binaries and build outputs
-	rm -rf bin dist web/dist
+	rm -rf bin dist web/dist coverage.out coverage.html

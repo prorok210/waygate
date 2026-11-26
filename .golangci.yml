@@ -1,0 +1,77 @@
+version: "2"
+
+run:
+  timeout: 5m
+  tests: true
+
+linters:
+  default: none
+  enable:
+    - bodyclose
+    - cyclop
+    - errcheck
+    - errorlint
+    - funlen
+    - gocognit
+    - gocritic
+    - gosec
+    - govet
+    - ineffassign
+    - misspell
+    - nilerr
+    - noctx
+    - revive
+    - staticcheck
+    - testifylint
+    - unconvert
+    - unparam
+    - unused
+
+  settings:
+    cyclop:
+      max-complexity: 15
+    errcheck:
+      check-type-assertions: true
+      check-blank: false
+    funlen:
+      lines: 80
+      statements: 55
+      ignore-comments: true
+    gocognit:
+      min-complexity: 25
+    misspell:
+      locale: US
+    testifylint:
+      enable-all: true
+
+  exclusions:
+    generated: strict
+    presets:
+      - comments
+    paths:
+      - 'mock_.*_test\.go$'
+    rules:
+      - path: '_test\.go$'
+        linters:
+          - cyclop
+          - funlen
+          - gocognit
+          - gosec
+          - noctx
+
+formatters:
+  enable:
+    - gofmt
+    - goimports
+  settings:
+    goimports:
+      local-prefixes:
+        - github.com/prorok210/waygate
+  exclusions:
+    generated: strict
+    paths:
+      - 'mock_.*_test\.go$'
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0

@@ -6,7 +6,9 @@
 
 # Go coverage and local artifacts
 *.out
+coverage.out
 coverage.html
+web/coverage/
 
 # Local runtime state & secrets (never commit)
 *.db
