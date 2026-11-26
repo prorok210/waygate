@@ -145,9 +145,9 @@ export async function downloadAndSaveBackup(
   return filename;
 }
 
-export async function sendTelegramTestNotification(api: WaygateApiClient): Promise<string> {
+export async function sendTelegramTestNotification(api: WaygateApiClient): Promise<number> {
   const res = await api.sendTestNotification();
-  return `Тестовое уведомление отправлено (чатов: ${res.sent_to})`;
+  return res.sent_to;
 }
 
 export function parseRelaySlotPortsInput(rawText: string): {
@@ -285,15 +285,13 @@ export function createNodeModalController(
           return;
         }
         bindings.setNodeForm((prev) => applyRealityKeypairToForm(prev, pair));
-        bindings.setModalNotice(
-          "Ключи REALITY сгенерированы. Нажмите «Сохранить», чтобы применить."
-        );
+        bindings.setModalNotice("New REALITY keys generated. Save the node to apply.");
       } catch (err) {
         if (bindings.sessionRef.current !== session) {
           return;
         }
         bindings.setModalError(
-          err instanceof Error ? err.message : "Не удалось сгенерировать ключи REALITY"
+          err instanceof Error ? err.message : "Failed to generate REALITY keys."
         );
       } finally {
         if (bindings.sessionRef.current === session) {

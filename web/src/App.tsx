@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { defaultApiClient, type WaygateApiClient } from "./api/client";
 import type { AdminDTO, HealthResponse } from "./api/types";
-import { LoginScreen, SecuritySettingsModal } from "./components/AuthViews";
+import { LoginScreen } from "./components/AuthViews";
 import {
   ActivityIcon,
+  DashboardIcon,
   GlobeIcon,
   LockIcon,
   LogOutIcon,
@@ -11,147 +12,189 @@ import {
   MoonIcon,
   RouteIcon,
   ServerIcon,
+  SettingsIcon,
   ShieldIcon,
   SunIcon,
   UsersIcon
 } from "./components/Icons";
+import { I18nProvider, LangSwitcher, useI18n, type I18nKey, type Lang } from "./i18n";
 import { DashboardPage } from "./pages/DashboardPage";
 import { IpProvidersPage } from "./pages/IpProvidersPage";
-import { NodesAuditPage } from "./pages/NodesAuditPage";
+import { MonitoringPage } from "./pages/MonitoringPage";
+import { NodesPage } from "./pages/NodesPage";
+import { SettingsPage, type SettingsTab } from "./pages/SettingsPage";
 import { UpstreamsPage } from "./pages/UpstreamsPage";
 import { UsersPage } from "./pages/UsersPage";
-import { applyTheme, detectInitialTheme, type ThemeMode } from "./utils/format";
+import {
+  applySidebarCollapsed,
+  applyTheme,
+  detectInitialTheme,
+  detectSidebarCollapsed,
+  type ThemeMode
+} from "./utils/format";
 
-export type NavTab = "dashboard" | "users" | "upstreams" | "nodes" | "ip";
+export type NavTab =
+  "dashboard" | "monitoring" | "users" | "upstreams" | "nodes" | "ip" | "settings";
 
 export interface AppProps {
   api?: WaygateApiClient;
   initialAdmin?: AdminDTO | null;
   initialTab?: NavTab;
+  initialSettingsTab?: SettingsTab;
   initialTheme?: ThemeMode;
+  initialLang?: Lang;
+  initialSidebarCollapsed?: boolean;
 }
 
-const NAV_ITEMS: Array<{ id: NavTab; label: string; icon: ReactNode }> = [
-  { id: "dashboard", label: "Мониторинг", icon: <ActivityIcon size={18} /> },
-  { id: "users", label: "Пользователи", icon: <UsersIcon size={18} /> },
-  { id: "upstreams", label: "Выходы / Upstreams", icon: <RouteIcon size={18} /> },
-  { id: "nodes", label: "Узлы и аудит", icon: <ServerIcon size={18} /> },
-  { id: "ip", label: "IP и провайдеры", icon: <GlobeIcon size={18} /> }
+const NAV_ITEMS: Array<{ id: NavTab; labelKey: I18nKey; icon: ReactNode }> = [
+  { id: "dashboard", labelKey: "nav.dashboard", icon: <DashboardIcon size={18} /> },
+  { id: "monitoring", labelKey: "nav.monitoring", icon: <ActivityIcon size={18} /> },
+  { id: "users", labelKey: "nav.users", icon: <UsersIcon size={18} /> },
+  { id: "upstreams", labelKey: "nav.upstreams", icon: <RouteIcon size={18} /> },
+  { id: "nodes", labelKey: "nav.nodes", icon: <ServerIcon size={18} /> },
+  { id: "ip", labelKey: "nav.ip", icon: <GlobeIcon size={18} /> },
+  { id: "settings", labelKey: "nav.settings", icon: <SettingsIcon size={18} /> }
 ];
 
-const TAB_TITLES: Record<NavTab, string> = {
-  dashboard: "Мониторинг кластера",
-  users: "Пользователи и подписки",
-  upstreams: "Выходы (Egress) и Upstreams",
-  nodes: "Узлы и журнал аудита",
-  ip: "IP-адреса и провайдеры"
+const PAGE_TITLE_KEYS: Record<NavTab, I18nKey> = {
+  dashboard: "pageTitles.dashboard",
+  monitoring: "pageTitles.monitoring",
+  users: "pageTitles.users",
+  upstreams: "pageTitles.upstreams",
+  nodes: "pageTitles.nodes",
+  ip: "pageTitles.ip",
+  settings: "pageTitles.settings"
 };
 
-interface SidebarProps {
-  admin: AdminDTO;
-  health: HealthResponse | null;
-  activeTab: NavTab;
-  activeAlertsCount: number;
-  drawerOpen: boolean;
-  onSelectTab: (tab: NavTab) => void;
-  onOpenSecurity: () => void;
-  onLogout: () => void;
-}
-
 function AppSidebar({
-  admin,
   health,
   activeTab,
   activeAlertsCount,
   drawerOpen,
+  collapsed,
   onSelectTab,
-  onOpenSecurity,
   onLogout
-}: SidebarProps) {
+}: {
+  health: HealthResponse | null;
+  activeTab: NavTab;
+  activeAlertsCount: number;
+  drawerOpen: boolean;
+  collapsed: boolean;
+  onSelectTab: (tab: NavTab) => void;
+  onLogout: () => void;
+}) {
+  const { t } = useI18n();
   return (
     <aside
-      className={`wg-sidebar ${drawerOpen ? "is-open" : ""}`}
-      aria-label="Основная навигация"
+      className={`wg-sidebar ${drawerOpen ? "is-open" : ""} ${collapsed ? "is-collapsed" : ""}`}
+      aria-label={t("nav.mainNavigation")}
     >
       <div className="wg-brand">
         <span className="wg-brand-mark">
           <ShieldIcon size={20} />
         </span>
-        <div>
-          <div className="wg-brand-title">waygate</div>
-          <div className="wg-brand-sub">{health ? `v${health.version}` : "Control Plane"}</div>
+        <div className="wg-brand-copy">
+          <div className="wg-brand-title">{t("common.brandName")}</div>
+          <div className="wg-brand-sub">
+            {health ? `v${health.version}` : t("common.brandSubtitle")}
+          </div>
         </div>
       </div>
 
-      <nav className="wg-nav" aria-label="Разделы панели">
-        {NAV_ITEMS.map((item) => (
-          <button
-            key={item.id}
-            type="button"
-            className={`wg-nav-btn ${activeTab === item.id ? "is-active" : ""}`}
-            aria-current={activeTab === item.id ? "page" : undefined}
-            onClick={() => onSelectTab(item.id)}
-          >
-            {item.icon}
-            <span>{item.label}</span>
-            {item.id === "dashboard" && activeAlertsCount > 0 ? (
-              <span className="wg-nav-pill">{activeAlertsCount}</span>
-            ) : null}
-          </button>
-        ))}
+      <nav className="wg-nav" aria-label={t("nav.sectionsLabel")}>
+        {NAV_ITEMS.map((item) => {
+          const label = t(item.labelKey);
+          return (
+            <button
+              key={item.id}
+              type="button"
+              className={`wg-nav-btn ${activeTab === item.id ? "is-active" : ""}`}
+              aria-current={activeTab === item.id ? "page" : undefined}
+              aria-label={label}
+              title={collapsed ? label : undefined}
+              onClick={() => onSelectTab(item.id)}
+            >
+              <span className="wg-nav-icon">{item.icon}</span>
+              <span className="wg-nav-label">{label}</span>
+              {item.id === "monitoring" && activeAlertsCount > 0 ? (
+                <span className="wg-nav-pill">{activeAlertsCount}</span>
+              ) : null}
+            </button>
+          );
+        })}
       </nav>
 
       <div className="wg-sidebar-footer">
-        <div className="wg-admin-chip">
-          <span className="wg-admin-name">{admin.username}</span>
-          <span className={`wg-badge ${admin.totp_enabled ? "wg-badge-ok" : "wg-badge-warn"}`}>
-            {admin.totp_enabled ? "2FA" : "без 2FA"}
-          </span>
-        </div>
-        <button type="button" className="wg-btn wg-btn-sm" onClick={onOpenSecurity}>
-          <LockIcon size={14} />
-          Безопасность / 2FA
-        </button>
-        <button type="button" className="wg-btn wg-btn-sm" onClick={onLogout}>
-          <LogOutIcon size={14} />
-          Выйти
+        <button
+          type="button"
+          className="wg-btn wg-btn-sm wg-logout-btn"
+          aria-label={t("nav.logout")}
+          title={collapsed ? t("nav.logout") : undefined}
+          onClick={onLogout}
+        >
+          <LogOutIcon size={15} />
+          <span className="wg-nav-label">{t("nav.logout")}</span>
         </button>
       </div>
     </aside>
   );
 }
 
-interface TopbarProps {
+function AppTopbar({
+  admin,
+  activeTab,
+  theme,
+  onToggleMenu,
+  onToggleTheme,
+  onOpenAccountSecurity
+}: {
+  admin: AdminDTO;
   activeTab: NavTab;
   theme: ThemeMode;
-  onToggleDrawer: () => void;
+  onToggleMenu: () => void;
   onToggleTheme: () => void;
-}
-
-function AppTopbar({ activeTab, theme, onToggleDrawer, onToggleTheme }: TopbarProps) {
+  onOpenAccountSecurity: () => void;
+}) {
+  const { lang, setLang, t } = useI18n();
   return (
     <header className="wg-topbar">
       <div className="wg-topbar-left">
         <button
           type="button"
           className="wg-btn wg-btn-icon wg-menu-toggle"
-          aria-label="Открыть меню"
-          onClick={onToggleDrawer}
+          aria-label={t("nav.toggleSidebar")}
+          title={t("nav.toggleSidebar")}
+          onClick={onToggleMenu}
         >
           <MenuIcon size={18} />
         </button>
-        <h1 className="wg-topbar-title">{TAB_TITLES[activeTab]}</h1>
+        <h1 className="wg-topbar-title">{t(PAGE_TITLE_KEYS[activeTab])}</h1>
       </div>
 
       <div className="wg-topbar-actions">
+        <LangSwitcher lang={lang} onChange={setLang} />
         <button
           type="button"
           className="wg-btn wg-btn-sm"
           onClick={onToggleTheme}
-          aria-label="Переключить тему"
+          aria-label={theme === "dark" ? t("common.switchToLight") : t("common.switchToDark")}
         >
           {theme === "dark" ? <SunIcon size={15} /> : <MoonIcon size={15} />}
-          {theme === "dark" ? "Светлая" : "Тёмная"}
+          <span className="wg-hide-xs">
+            {theme === "dark" ? t("common.themeLight") : t("common.themeDark")}
+          </span>
+        </button>
+        <button
+          type="button"
+          className="wg-btn wg-btn-sm wg-account-btn"
+          title={t("nav.accountButtonTitle")}
+          onClick={onOpenAccountSecurity}
+        >
+          <LockIcon size={14} />
+          <span className="wg-admin-name">{admin.username}</span>
+          <span className={`wg-badge ${admin.totp_enabled ? "wg-badge-ok" : "wg-badge-warn"}`}>
+            {admin.totp_enabled ? t("nav.twoFaOn") : t("nav.twoFaOff")}
+          </span>
         </button>
       </div>
     </header>
@@ -163,6 +206,7 @@ function useAppSession(
   initialAdmin: AdminDTO | null,
   onUnauthorized: () => void
 ) {
+  const { t } = useI18n();
   const [admin, setAdmin] = useState<AdminDTO | null>(initialAdmin);
   const [authChecked, setAuthChecked] = useState<boolean>(initialAdmin !== null);
   const [authNotice, setAuthNotice] = useState<string | null>(null);
@@ -172,10 +216,10 @@ function useAppSession(
     api.setUnauthorizedHandler(() => {
       setAdmin(null);
       onUnauthorized();
-      setAuthNotice("Сессия завершена или истекла. Выполните вход снова.");
+      setAuthNotice(t("auth.sessionExpired"));
     });
     return () => api.setUnauthorizedHandler(undefined);
-  }, [api, onUnauthorized]);
+  }, [api, onUnauthorized, t]);
 
   useEffect(() => {
     let cancelled = false;
@@ -214,27 +258,126 @@ function useAppSession(
   return { admin, setAdmin, authChecked, setAuthChecked, authNotice, setAuthNotice, health };
 }
 
-export function App({
+function AppMainContent({
+  api,
+  admin,
+  health,
+  activeTab,
+  settingsTab,
+  onSelectTab,
+  onOpenSettings,
+  onSetAlertsCount,
+  onAdminUpdated
+}: {
+  api: WaygateApiClient;
+  admin: AdminDTO;
+  health: HealthResponse | null;
+  activeTab: NavTab;
+  settingsTab: SettingsTab;
+  onSelectTab: (tab: NavTab) => void;
+  onOpenSettings: (tab: SettingsTab) => void;
+  onSetAlertsCount: (count: number) => void;
+  onAdminUpdated: (admin: AdminDTO) => void;
+}) {
+  return (
+    <main className="wg-content">
+      {activeTab === "dashboard" ? (
+        <DashboardPage
+          api={api}
+          onAlertCountChange={onSetAlertsCount}
+          onNavigate={{
+            toMonitoring: () => onSelectTab("monitoring"),
+            toUsers: () => onSelectTab("users"),
+            toUpstreams: () => onSelectTab("upstreams"),
+            toNodes: () => onSelectTab("nodes"),
+            toIp: () => onSelectTab("ip"),
+            toSettingsGeneral: () => onOpenSettings("general"),
+            toSettingsAudit: () => onOpenSettings("backup-audit")
+          }}
+        />
+      ) : null}
+      {activeTab === "monitoring" ? (
+        <MonitoringPage api={api} onAlertCountChange={onSetAlertsCount} />
+      ) : null}
+      {activeTab === "users" ? <UsersPage api={api} /> : null}
+      {activeTab === "upstreams" ? <UpstreamsPage api={api} /> : null}
+      {activeTab === "nodes" ? <NodesPage api={api} /> : null}
+      {activeTab === "ip" ? <IpProvidersPage api={api} /> : null}
+      {activeTab === "settings" ? (
+        <SettingsPage
+          api={api}
+          admin={admin}
+          health={health}
+          activeSubTab={settingsTab}
+          onSubTabChange={onOpenSettings}
+          onAdminUpdated={onAdminUpdated}
+        />
+      ) : null}
+    </main>
+  );
+}
+
+function AppShell({
   api = defaultApiClient,
   initialAdmin = null,
   initialTab = "dashboard",
-  initialTheme
+  initialSettingsTab = "general",
+  initialTheme,
+  initialSidebarCollapsed
 }: AppProps) {
   const [activeTab, setActiveTab] = useState<NavTab>(initialTab);
+  const [settingsTab, setSettingsTab] = useState<SettingsTab>(initialSettingsTab);
   const [drawerOpen, setDrawerOpen] = useState(false);
-  const [securityOpen, setSecurityOpen] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(
+    () => initialSidebarCollapsed ?? detectSidebarCollapsed()
+  );
   const [activeAlertsCount, setActiveAlertsCount] = useState(0);
   const [theme, setTheme] = useState<ThemeMode>(() => initialTheme ?? detectInitialTheme());
 
-  const handleUnauthorized = useCallback(() => setSecurityOpen(false), []);
+  const handleUnauthorized = useCallback(() => setDrawerOpen(false), []);
   const session = useAppSession(api, initialAdmin, handleUnauthorized);
 
   useEffect(() => {
     applyTheme(theme);
   }, [theme]);
 
+  useEffect(() => {
+    if (!drawerOpen || typeof window === "undefined") {
+      return;
+    }
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setDrawerOpen(false);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [drawerOpen]);
+
   function toggleTheme() {
     setTheme((prev) => (prev === "dark" ? "light" : "dark"));
+  }
+
+  function handleToggleMenu() {
+    const isCompactViewport =
+      typeof window !== "undefined" &&
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(max-width: 860px)").matches;
+    if (isCompactViewport) {
+      setDrawerOpen((prev) => !prev);
+      return;
+    }
+    setSidebarCollapsed((prev) => {
+      const next = !prev;
+      applySidebarCollapsed(next);
+      return next;
+    });
+  }
+
+  function openSettings(tab: SettingsTab) {
+    setSettingsTab(tab);
+    setActiveTab("settings");
+    setDrawerOpen(false);
   }
 
   async function handleLogout() {
@@ -244,7 +387,6 @@ export function App({
       // Clear local session state even if network call fails.
     } finally {
       session.setAdmin(null);
-      setSecurityOpen(false);
       setDrawerOpen(false);
     }
   }
@@ -266,24 +408,20 @@ export function App({
   }
 
   return (
-    <div className="wg-layout">
+    <div className={`wg-layout ${sidebarCollapsed ? "is-collapsed" : ""}`}>
       <div
         className={`wg-drawer-backdrop ${drawerOpen ? "is-open" : ""}`}
         onClick={() => setDrawerOpen(false)}
       />
 
       <AppSidebar
-        admin={session.admin}
         health={session.health}
         activeTab={activeTab}
         activeAlertsCount={activeAlertsCount}
         drawerOpen={drawerOpen}
+        collapsed={sidebarCollapsed}
         onSelectTab={(tab) => {
           setActiveTab(tab);
-          setDrawerOpen(false);
-        }}
-        onOpenSecurity={() => {
-          setSecurityOpen(true);
           setDrawerOpen(false);
         }}
         onLogout={() => void handleLogout()}
@@ -291,30 +429,34 @@ export function App({
 
       <div className="wg-main">
         <AppTopbar
+          admin={session.admin}
           activeTab={activeTab}
           theme={theme}
-          onToggleDrawer={() => setDrawerOpen((prev) => !prev)}
+          onToggleMenu={handleToggleMenu}
           onToggleTheme={toggleTheme}
+          onOpenAccountSecurity={() => openSettings("security")}
         />
 
-        <main className="wg-content">
-          {activeTab === "dashboard" ? (
-            <DashboardPage api={api} onAlertCountChange={setActiveAlertsCount} />
-          ) : null}
-          {activeTab === "users" ? <UsersPage api={api} /> : null}
-          {activeTab === "upstreams" ? <UpstreamsPage api={api} /> : null}
-          {activeTab === "nodes" ? <NodesAuditPage api={api} /> : null}
-          {activeTab === "ip" ? <IpProvidersPage api={api} /> : null}
-        </main>
+        <AppMainContent
+          api={api}
+          admin={session.admin}
+          health={session.health}
+          activeTab={activeTab}
+          settingsTab={settingsTab}
+          onSelectTab={setActiveTab}
+          onOpenSettings={openSettings}
+          onSetAlertsCount={setActiveAlertsCount}
+          onAdminUpdated={(updated) => session.setAdmin(updated)}
+        />
       </div>
-
-      <SecuritySettingsModal
-        open={securityOpen}
-        admin={session.admin}
-        api={api}
-        onClose={() => setSecurityOpen(false)}
-        onAdminUpdated={(updated) => session.setAdmin(updated)}
-      />
     </div>
+  );
+}
+
+export function App(props: AppProps) {
+  return (
+    <I18nProvider initialLang={props.initialLang}>
+      <AppShell {...props} />
+    </I18nProvider>
   );
 }

@@ -1,3 +1,4 @@
+import { useI18n } from "../i18n";
 import { toSafeSvgDataUri } from "../utils/format";
 
 interface SafeQrImageProps {
@@ -5,18 +6,19 @@ interface SafeQrImageProps {
   alt?: string;
 }
 
-export function SafeQrImage({ qrSvg, alt = "Subscription QR code" }: SafeQrImageProps) {
+export function SafeQrImage({ qrSvg, alt }: SafeQrImageProps) {
+  const { t } = useI18n();
   const safeUri = toSafeSvgDataUri(qrSvg);
   if (!safeUri) {
     return (
       <div className="wg-empty" role="status">
-        QR-код недоступен или отклонён проверкой безопасности SVG.
+        {t("users.subQrUnavailable")}
       </div>
     );
   }
   return (
     <div className="wg-qr-box">
-      <img className="wg-qr-img" src={safeUri} alt={alt} />
+      <img className="wg-qr-img" src={safeUri} alt={alt ?? "QR"} />
     </div>
   );
 }

@@ -16,16 +16,16 @@ export const RANGES: TimeseriesRange[] = ["1h", "6h", "24h", "7d"];
 
 export const ALERT_METRIC_LABELS: Record<AlertMetric, string> = {
   cpu_pct: "CPU %",
-  mem_used_pct: "RAM %",
+  mem_used_pct: "Memory %",
   disk_used_pct: "Disk %",
-  net_rx_bps: "Net Rx (B/s)",
-  net_tx_bps: "Net Tx (B/s)",
+  net_rx_bps: "Network Rx (B/s)",
+  net_tx_bps: "Network Tx (B/s)",
   load1: "Load 1m",
-  node_down: "Node Down",
-  xray_down: "Xray Down",
-  transit_down: "Transit Down",
+  node_down: "Node Unreachable",
+  xray_down: "Proxy Engine Down",
+  transit_down: "Relay Transit Down",
   ip_unhealthy: "IP Unhealthy",
-  cert_expiry_days: "Срок mTLS-сертификата (дни)"
+  cert_expiry_days: "Certificate Expiry (days)"
 };
 
 export const METRIC_OPTIONS: Array<{ value: AlertMetric; label: string }> = [
@@ -157,12 +157,13 @@ export async function refreshDashboardWithSeries(
 
   let timeseries: MetricsTimeseriesDTO | null = null;
   let timeseriesError: string | null = null;
+
   if (nextNodeId !== null) {
     try {
       timeseries = await api.getMetricsTimeseries(nextNodeId, options.range);
     } catch (err) {
       timeseriesError =
-        err instanceof Error ? err.message : "Не удалось загрузить временные ряды";
+        err instanceof Error ? err.message : "Failed to load time-series metrics.";
     }
   }
 

@@ -1,88 +1,165 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import type { WaygateApiClient } from "../api/client";
-import type { SubscriptionDTO, SubscriptionStatus, UserSubscriptionDTO } from "../api/types";
+import type {
+  SlotDTO,
+  SubscriptionDTO,
+  SubscriptionStatus,
+  UserDTO,
+  UserStatus,
+  UserSubscriptionDTO
+} from "../api/types";
 import { PlusIcon, RefreshIcon } from "../components/Icons";
 import { StatusBanners } from "../components/StatusBanners";
+import { useI18n } from "../i18n";
 import { addDaysISO, copyTextToClipboard } from "../utils/format";
 import {
-  buildUserListParams,
-  buildUserPayload,
-  emptyUserForm,
-  userToFormState,
+  buildCreateUserPayload,
+  buildPatchUserPayload,
+  buildSubscriptionCreatePayload,
+  buildSubscriptionPatchPayload,
+  emptySubscriptionForm,
+  emptyUserAccountForm,
+  subscriptionToFormState,
+  userAccountToFormState,
   type SubFormatKey,
-  type UserFormState
+  type SubscriptionFormState,
+  type UserAccountFormState,
+  type UsersViewMode
 } from "./usersHelpers";
-import { SubscriptionModal, UserFormModal, UsersTable } from "./UsersSections";
+import {
+  SubscriptionFormModal,
+  SubscriptionLinksModal,
+  UserAccountModal
+} from "./UsersModals";
+import { AllSubscriptionsTable, UsersByUserTable, UsersFilterBar } from "./UsersSections";
 
 interface UsersPageProps {
   api: WaygateApiClient;
-  initialUsers?: SubscriptionDTO[];
-  initialSubscription?: {
-    user: SubscriptionDTO;
+  initialUsers?: UserDTO[];
+  initialSubscriptions?: SubscriptionDTO[];
+  initialSlots?: SlotDTO[];
+  initialViewMode?: UsersViewMode;
+  initialExpandedUserIds?: number[];
+  initialLinksModal?: {
+    subscription: SubscriptionDTO;
     data: UserSubscriptionDTO;
   } | null;
-  initialEditingUser?: SubscriptionDTO | null;
+  initialEditingSub?: SubscriptionDTO | null;
+  initialUserModalOpen?: boolean;
 }
 
-function useUsersData(api: WaygateApiClient, initialUsers?: SubscriptionDTO[]) {
-  const [users, setUsers] = useState<SubscriptionDTO[]>(initialUsers ?? []);
+function useUsersData(props: UsersPageProps) {
+  const { t } = useI18n();
+  const { api, initialUsers, initialSubscriptions, initialSlots } = props;
+  const [users, setUsers] = useState<UserDTO[]>(initialUsers ?? []);
+  const [subscriptions, setSubscriptions] = useState<SubscriptionDTO[]>(
+    initialSubscriptions ?? []
+  );
+  const [slots, setSlots] = useState<SlotDTO[]>(initialSlots ?? []);
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [slotFilter, setSlotFilter] = useState<string>("all");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const loadUsers = useCallback(async () => {
+  const loadAll = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      const res = await api.listSubscriptions(buildUserListParams(statusFilter, slotFilter));
-      setUsers(res.items);
+      const [usersRes, subsRes, slotsRes] = await Promise.all([
+        api.listUsers(),
+        api.listSubscriptions(),
+        api.listSlots()
+      ]);
+      setUsers(usersRes.items);
+      setSubscriptions(subsRes.items);
+      setSlots(slotsRes.items);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Не удалось загрузить пользователей");
+      setError(err instanceof Error ? err.message : t("users.loadError"));
     } finally {
       setLoading(false);
     }
-  }, [api, slotFilter, statusFilter]);
+  }, [api, t]);
 
   useEffect(() => {
-    if (initialUsers) {
+    if (initialUsers || initialSubscriptions) {
       return;
     }
     let cancelled = false;
     void (async () => {
       try {
-        const res = await api.listSubscriptions(buildUserListParams(statusFilter, slotFilter));
+        const [usersRes, subsRes, slotsRes] = await Promise.all([
+          api.listUsers(),
+          api.listSubscriptions(),
+          api.listSlots()
+        ]);
         if (!cancelled) {
+          setUsers(usersRes.items);
+          setSubscriptions(subsRes.items);
+          setSlots(slotsRes.items);
           setError(null);
-          setUsers(res.items);
         }
       } catch (err) {
         if (!cancelled) {
-          setError(err instanceof Error ? err.message : "Не удалось загрузить пользователей");
+          setError(err instanceof Error ? err.message : t("users.loadError"));
         }
       }
     })();
     return () => {
       cancelled = true;
     };
-  }, [api, initialUsers, slotFilter, statusFilter]);
+  }, [api, initialSubscriptions, initialUsers, t]);
 
   const availableSlots = useMemo(() => {
     const set = new Set<number>([0]);
-    for (const u of users) {
-      set.add(u.assigned_slot);
+    for (const s of slots) {
+      set.add(s.slot);
+    }
+    for (const sub of subscriptions) {
+      set.add(sub.assigned_slot);
     }
     return Array.from(set).sort((a, b) => a - b);
-  }, [users]);
+  }, [slots, subscriptions]);
+
+  const filteredSubscriptions = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return subscriptions.filter((sub) => {
+      if (statusFilter !== "all" && sub.status !== statusFilter) {
+        return false;
+      }
+      if (slotFilter !== "all" && String(sub.assigned_slot) !== slotFilter) {
+        return false;
+      }
+      if (!q) {
+        return true;
+      }
+      return (
+        sub.name.toLowerCase().includes(q) ||
+        sub.username.toLowerCase().includes(q) ||
+        sub.user_display_name.toLowerCase().includes(q) ||
+        sub.note.toLowerCase().includes(q)
+      );
+    });
+  }, [search, slotFilter, statusFilter, subscriptions]);
+
+  const subsByUserId = useMemo(() => {
+    const map = new Map<number, SubscriptionDTO[]>();
+    for (const sub of filteredSubscriptions) {
+      const list = map.get(sub.user_id) ?? [];
+      list.push(sub);
+      map.set(sub.user_id, list);
+    }
+    return map;
+  }, [filteredSubscriptions]);
 
   const filteredUsers = useMemo(() => {
     const q = search.trim().toLowerCase();
     return users.filter((u) => {
-      if (statusFilter !== "all" && u.status !== statusFilter) {
+      const hasMatchingSubs = (subsByUserId.get(u.id)?.length ?? 0) > 0;
+      if (slotFilter !== "all" && !hasMatchingSubs) {
         return false;
       }
-      if (slotFilter !== "all" && String(u.assigned_slot) !== slotFilter) {
+      if (statusFilter !== "all" && u.status !== statusFilter && !hasMatchingSubs) {
         return false;
       }
       if (!q) {
@@ -90,14 +167,18 @@ function useUsersData(api: WaygateApiClient, initialUsers?: SubscriptionDTO[]) {
       }
       return (
         u.username.toLowerCase().includes(q) ||
+        u.display_name.toLowerCase().includes(q) ||
+        u.telegram_id.toLowerCase().includes(q) ||
         u.note.toLowerCase().includes(q) ||
-        u.vless_uuid.toLowerCase().includes(q)
+        hasMatchingSubs
       );
     });
-  }, [search, slotFilter, statusFilter, users]);
+  }, [search, slotFilter, statusFilter, subsByUserId, users]);
 
   return {
     users,
+    subscriptions,
+    slots,
     search,
     setSearch,
     statusFilter,
@@ -107,333 +188,484 @@ function useUsersData(api: WaygateApiClient, initialUsers?: SubscriptionDTO[]) {
     loading,
     error,
     setError,
-    loadUsers,
+    loadAll,
     availableSlots,
+    filteredSubscriptions,
+    subsByUserId,
     filteredUsers
   };
 }
 
-function useUserModals(
+function useSubscriptionLinksModal(
   api: WaygateApiClient,
-  loadUsers: () => Promise<void>,
+  setError: (msg: string | null) => void,
+  initialLinksModal?: UsersPageProps["initialLinksModal"]
+) {
+  const { t } = useI18n();
+  const [linksModalSub, setLinksModalSub] = useState<SubscriptionDTO | null>(
+    initialLinksModal?.subscription ?? null
+  );
+  const [linksData, setLinksData] = useState<UserSubscriptionDTO | null>(
+    initialLinksModal?.data ?? null
+  );
+  const [linksLoading, setLinksLoading] = useState(false);
+  const [linksTab, setLinksTab] = useState<SubFormatKey>("vless");
+
+  async function handleOpenLinks(sub: SubscriptionDTO) {
+    setLinksModalSub(sub);
+    setLinksData(null);
+    setLinksTab("vless");
+    setLinksLoading(true);
+    setError(null);
+    try {
+      setLinksData(await api.getSubscriptionLinks(sub.id));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : t("users.subLoadError"));
+    } finally {
+      setLinksLoading(false);
+    }
+  }
+
+  return {
+    linksModalSub,
+    setLinksModalSub,
+    linksData,
+    setLinksData,
+    linksLoading,
+    linksTab,
+    setLinksTab,
+    handleOpenLinks
+  };
+}
+
+function useUsersActionHandlers(
+  api: WaygateApiClient,
+  loadAll: () => Promise<void>,
   setError: (msg: string | null) => void,
   setNotice: (msg: string | null) => void,
-  initialEditingUser: SubscriptionDTO | null,
-  initialSubscription: { user: SubscriptionDTO; data: UserSubscriptionDTO } | null
+  onOpenUserModal: (form: UserAccountFormState) => void,
+  onOpenSubModal: (form: SubscriptionFormState) => void,
+  onOpenLinks: (sub: SubscriptionDTO) => Promise<void>
 ) {
-  const [formOpen, setFormOpen] = useState(initialEditingUser !== null);
-  const [formState, setFormState] = useState<UserFormState>(
-    initialEditingUser ? userToFormState(initialEditingUser) : emptyUserForm()
+  const { t } = useI18n();
+
+  async function runAction(action: () => Promise<unknown>, okMsg: string, errMsg: string) {
+    setError(null);
+    try {
+      await action();
+      setNotice(okMsg);
+      await loadAll();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : errMsg);
+    }
+  }
+
+  const userHandlers = {
+    onAddSubForUser: (user: UserDTO) => onOpenSubModal(emptySubscriptionForm(user.id)),
+    onEditUser: (user: UserDTO) => onOpenUserModal(userAccountToFormState(user)),
+    onToggleUserStatus: (user: UserDTO) => {
+      const nextStatus: UserStatus = user.status === "disabled" ? "active" : "disabled";
+      void runAction(
+        () => api.updateUser(user.id, { status: nextStatus }),
+        t("users.userToggled", {
+          name: user.username,
+          state: nextStatus === "active" ? t("common.enabled") : t("common.disabled")
+        }),
+        t("users.toggleError")
+      );
+    },
+    onDeleteUser: (user: UserDTO) =>
+      void runAction(
+        () => api.deleteUser(user.id),
+        t("users.userDeleted", { name: user.username }),
+        t("users.deleteError")
+      )
+  };
+
+  const subHandlers = {
+    onOpenLinks: (sub: SubscriptionDTO) => void onOpenLinks(sub),
+    onCopyUrl: (url: string, label: string) =>
+      void copyTextToClipboard(url).then((ok) =>
+        setNotice(ok ? t("common.copied", { label }) : t("common.copyFailed"))
+      ),
+    onEditSub: (sub: SubscriptionDTO) => onOpenSubModal(subscriptionToFormState(sub)),
+    onExtend30d: (sub: SubscriptionDTO) =>
+      void runAction(
+        () =>
+          api.updateSubscription(sub.id, {
+            expire_at: addDaysISO(sub.expire_at, 30),
+            status: sub.status === "expired" ? "active" : sub.status
+          }),
+        t("users.subExtended", { name: sub.name }),
+        t("users.extendError")
+      ),
+    onResetTraffic: (sub: SubscriptionDTO) =>
+      void runAction(
+        () =>
+          api.updateSubscription(sub.id, {
+            reset_traffic: true,
+            status: sub.status === "limited" ? "active" : sub.status
+          }),
+        t("users.subTrafficReset", { name: sub.name }),
+        t("users.resetError")
+      ),
+    onToggleSubStatus: (sub: SubscriptionDTO) => {
+      const nextStatus: SubscriptionStatus = sub.status === "disabled" ? "active" : "disabled";
+      void runAction(
+        () => api.updateSubscription(sub.id, { status: nextStatus }),
+        t("users.subToggled", {
+          name: sub.name,
+          state: nextStatus === "active" ? t("common.enabled") : t("common.disabled")
+        }),
+        t("users.toggleError")
+      );
+    },
+    onRotateToken: (sub: SubscriptionDTO) =>
+      void runAction(
+        () => api.rotateSubscriptionToken(sub.id),
+        t("users.subTokenRotated", { name: sub.name }),
+        t("users.rotateError")
+      ),
+    onDeleteSub: (sub: SubscriptionDTO) =>
+      void runAction(
+        () => api.deleteSubscription(sub.id),
+        t("users.subDeleted", { name: sub.name }),
+        t("users.deleteError")
+      )
+  };
+
+  return { userHandlers, subHandlers };
+}
+
+function UsersHeaderBar({
+  shownCount,
+  totalCount,
+  viewMode,
+  loading,
+  onViewModeChange,
+  onRefresh,
+  onNewSub,
+  onNewUser
+}: {
+  shownCount: number;
+  totalCount: number;
+  viewMode: UsersViewMode;
+  loading: boolean;
+  onViewModeChange: (mode: UsersViewMode) => void;
+  onRefresh: () => void;
+  onNewSub: () => void;
+  onNewUser: () => void;
+}) {
+  const { t } = useI18n();
+  return (
+    <div className="wg-card-header">
+      <div>
+        <h2 className="wg-card-title">{t("users.title")}</h2>
+        <p className="wg-card-subtitle">
+          {t("users.subtitle", { shown: shownCount, total: totalCount })}
+        </p>
+      </div>
+      <div className="wg-btn-group">
+        <div className="wg-segmented" role="group" aria-label={t("users.viewModeLabel")}>
+          <button
+            type="button"
+            className={viewMode === "by-user" ? "is-active" : ""}
+            aria-pressed={viewMode === "by-user"}
+            onClick={() => onViewModeChange("by-user")}
+          >
+            {t("users.viewByUser")}
+          </button>
+          <button
+            type="button"
+            className={viewMode === "all-subscriptions" ? "is-active" : ""}
+            aria-pressed={viewMode === "all-subscriptions"}
+            onClick={() => onViewModeChange("all-subscriptions")}
+          >
+            {t("users.viewAllSubs")}
+          </button>
+        </div>
+        <button
+          type="button"
+          className="wg-btn wg-btn-sm"
+          disabled={loading}
+          onClick={onRefresh}
+        >
+          <RefreshIcon size={14} />
+          {t("common.refresh")}
+        </button>
+        <button type="button" className="wg-btn wg-btn-sm" onClick={onNewSub}>
+          <PlusIcon size={14} />
+          {t("users.createSubscription")}
+        </button>
+        <button type="button" className="wg-btn wg-btn-primary wg-btn-sm" onClick={onNewUser}>
+          <PlusIcon size={14} />
+          {t("users.createUser")}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function useUserAndSubForms(
+  api: WaygateApiClient,
+  loadAll: () => Promise<void>,
+  setError: (msg: string | null) => void,
+  setNotice: (msg: string | null) => void,
+  initialUserModalOpen?: boolean,
+  initialEditingSub?: SubscriptionDTO | null
+) {
+  const { t } = useI18n();
+  const [userModalOpen, setUserModalOpen] = useState(Boolean(initialUserModalOpen));
+  const [userForm, setUserForm] = useState<UserAccountFormState>(emptyUserAccountForm());
+  const [subModalOpen, setSubModalOpen] = useState(Boolean(initialEditingSub));
+  const [subForm, setSubForm] = useState<SubscriptionFormState>(
+    initialEditingSub ? subscriptionToFormState(initialEditingSub) : emptySubscriptionForm()
   );
   const [saving, setSaving] = useState(false);
-
-  const [subModalUser, setSubModalUser] = useState<SubscriptionDTO | null>(
-    initialSubscription?.user ?? null
-  );
-  const [subData, setSubData] = useState<UserSubscriptionDTO | null>(
-    initialSubscription?.data ?? null
-  );
-  const [subLoading, setSubLoading] = useState(false);
-  const [subTab, setSubTab] = useState<SubFormatKey>("vless");
 
   async function handleSubmitUser(event: FormEvent) {
     event.preventDefault();
     setSaving(true);
     setError(null);
-    const payload = buildUserPayload(formState);
-    const username = formState.username.trim();
     try {
-      if (formState.id === null) {
-        await api.createUser({
-          username,
-          initial_subscription: {
-            name: "default",
-            ...payload
-          }
-        });
-        setNotice(`Пользователь «${username}» создан.`);
+      if (userForm.id === null) {
+        const created = await api.createUser(buildCreateUserPayload(userForm));
+        setNotice(t("users.userCreated", { name: created.username }));
       } else {
-        await api.updateSubscription(formState.id, payload);
-        setNotice(`Пользователь «${username}» обновлён.`);
+        const updated = await api.updateUser(userForm.id, buildPatchUserPayload(userForm));
+        setNotice(t("users.userUpdated", { name: updated.username }));
       }
-      setFormOpen(false);
-      await loadUsers();
+      setUserModalOpen(false);
+      await loadAll();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Ошибка сохранения пользователя");
+      setError(err instanceof Error ? err.message : t("users.userSaveError"));
     } finally {
       setSaving(false);
     }
   }
 
-  async function handleOpenSubscription(user: SubscriptionDTO) {
-    setSubModalUser(user);
-    setSubData(null);
-    setSubTab("vless");
-    setSubLoading(true);
+  async function handleSubmitSub(event: FormEvent) {
+    event.preventDefault();
+    setSaving(true);
     setError(null);
     try {
-      setSubData(await api.getSubscriptionLinks(user.id));
+      if (subForm.id === null) {
+        const created = await api.createSubscription(buildSubscriptionCreatePayload(subForm));
+        setNotice(t("users.subCreated", { name: created.name }));
+      } else {
+        const updated = await api.updateSubscription(
+          subForm.id,
+          buildSubscriptionPatchPayload(subForm)
+        );
+        setNotice(t("users.subUpdated", { name: updated.name }));
+      }
+      setSubModalOpen(false);
+      await loadAll();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Не удалось загрузить подписку");
+      setError(err instanceof Error ? err.message : t("users.subSaveError"));
     } finally {
-      setSubLoading(false);
+      setSaving(false);
     }
   }
 
   return {
-    formOpen,
-    setFormOpen,
-    formState,
-    setFormState,
+    userModalOpen,
+    setUserModalOpen,
+    userForm,
+    setUserForm,
+    subModalOpen,
+    setSubModalOpen,
+    subForm,
+    setSubForm,
     saving,
-    subModalUser,
-    setSubModalUser,
-    subData,
-    setSubData,
-    subLoading,
-    subTab,
-    setSubTab,
     handleSubmitUser,
-    handleOpenSubscription
+    handleSubmitSub
   };
 }
 
-function useUserRowActions(
-  api: WaygateApiClient,
-  loadUsers: () => Promise<void>,
-  setError: (msg: string | null) => void,
-  setNotice: (msg: string | null) => void
-) {
-  async function runAction(
-    action: () => Promise<unknown>,
-    successMsg: string,
-    fallbackErr: string
-  ) {
-    setError(null);
-    try {
-      await action();
-      setNotice(successMsg);
-      await loadUsers();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : fallbackErr);
-    }
-  }
-
-  function handleExtend30d(user: SubscriptionDTO) {
-    void runAction(
-      () =>
-        api.updateSubscription(user.id, {
-          expire_at: addDaysISO(user.expire_at, 30),
-          status: user.status === "expired" ? "active" : user.status
-        }),
-      `Срок действия «${user.username}» продлён на +30 дней.`,
-      "Не удалось продлить срок"
-    );
-  }
-
-  function handleResetTraffic(user: SubscriptionDTO) {
-    void runAction(
-      () =>
-        api.updateSubscription(user.id, {
-          reset_traffic: true,
-          status: user.status === "limited" ? "active" : user.status
-        }),
-      `Счётчик трафика «${user.username}» сброшен.`,
-      "Не удалось сбросить трафик"
-    );
-  }
-
-  function handleToggleStatus(user: SubscriptionDTO) {
-    const nextStatus: SubscriptionStatus = user.status === "disabled" ? "active" : "disabled";
-    void runAction(
-      () => api.updateSubscription(user.id, { status: nextStatus }),
-      `Пользователь «${user.username}» ${nextStatus === "active" ? "включён" : "отключён"}.`,
-      "Не удалось изменить статус"
-    );
-  }
-
-  function handleRotateToken(user: SubscriptionDTO) {
-    void runAction(
-      () => api.rotateSubscriptionToken(user.id),
-      `sub_token для «${user.username}» перевыпущен.`,
-      "Не удалось перевыпустить токен"
-    );
-  }
-
-  function handleDelete(user: SubscriptionDTO) {
-    void runAction(
-      () => api.deleteSubscription(user.id),
-      `Пользователь «${user.username}» удалён.`,
-      "Не удалось удалить пользователя"
-    );
-  }
-
-  return {
-    handleExtend30d,
-    handleResetTraffic,
-    handleToggleStatus,
-    handleRotateToken,
-    handleDelete
-  };
-}
-
-function UsersFilterBar(props: {
-  search: string;
-  statusFilter: string;
-  slotFilter: string;
-  availableSlots: number[];
-  onSearchChange: (val: string) => void;
-  onStatusChange: (val: string) => void;
-  onSlotChange: (val: string) => void;
-}) {
-  return (
-    <div className="wg-filters" style={{ marginBottom: 14 }}>
-      <input
-        aria-label="Поиск пользователей"
-        className="wg-input"
-        type="search"
-        value={props.search}
-        onChange={(e) => props.onSearchChange(e.target.value)}
-        placeholder="Поиск по логину, заметке, UUID…"
-      />
-      <select
-        aria-label="Фильтр статуса пользователей"
-        className="wg-select"
-        value={props.statusFilter}
-        onChange={(e) => props.onStatusChange(e.target.value)}
-      >
-        <option value="all">Все статусы</option>
-        <option value="active">active</option>
-        <option value="disabled">disabled</option>
-        <option value="expired">expired</option>
-        <option value="limited">limited</option>
-      </select>
-      <select
-        aria-label="Фильтр слота пользователей"
-        className="wg-select"
-        value={props.slotFilter}
-        onChange={(e) => props.onSlotChange(e.target.value)}
-      >
-        <option value="all">Все слоты</option>
-        {props.availableSlots.map((slot) => (
-          <option key={slot} value={String(slot)}>
-            {slot === 0 ? "Slot 0 (Direct)" : `Slot ${slot}`}
-          </option>
-        ))}
-      </select>
-    </div>
-  );
-}
-
-export function UsersPage({
-  api,
-  initialUsers,
-  initialSubscription = null,
-  initialEditingUser = null
-}: UsersPageProps) {
+export function UsersPage(props: UsersPageProps) {
   const [notice, setNotice] = useState<string | null>(null);
-  const data = useUsersData(api, initialUsers);
-  const modals = useUserModals(
-    api,
-    data.loadUsers,
+  const [viewMode, setViewMode] = useState<UsersViewMode>(props.initialViewMode ?? "by-user");
+  const [expandedUserIds, setExpandedUserIds] = useState<Set<number>>(
+    () => new Set(props.initialExpandedUserIds ?? [])
+  );
+  const data = useUsersData(props);
+  const forms = useUserAndSubForms(
+    props.api,
+    data.loadAll,
     data.setError,
     setNotice,
-    initialEditingUser,
-    initialSubscription
+    props.initialUserModalOpen,
+    props.initialEditingSub
   );
-  const rowActions = useUserRowActions(api, data.loadUsers, data.setError, setNotice);
+  const linksModal = useSubscriptionLinksModal(
+    props.api,
+    data.setError,
+    props.initialLinksModal
+  );
+  const handlers = useUsersActionHandlers(
+    props.api,
+    data.loadAll,
+    data.setError,
+    setNotice,
+    (form) => {
+      forms.setUserForm(form);
+      forms.setUserModalOpen(true);
+    },
+    (form) => {
+      forms.setSubForm(form);
+      forms.setSubModalOpen(true);
+    },
+    linksModal.handleOpenLinks
+  );
 
-  async function handleCopy(text: string, label: string) {
-    const ok = await copyTextToClipboard(text);
-    setNotice(ok ? `${label} скопировано.` : "Не удалось скопировать в буфер обмена.");
+  function handleToggleExpand(userId: number) {
+    setExpandedUserIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(userId)) {
+        next.delete(userId);
+      } else {
+        next.add(userId);
+      }
+      return next;
+    });
   }
 
+  return (
+    <UsersPageBody
+      viewMode={viewMode}
+      expandedUserIds={expandedUserIds}
+      notice={notice}
+      data={data}
+      forms={forms}
+      linksModal={linksModal}
+      handlers={handlers}
+      onViewModeChange={setViewMode}
+      onToggleExpand={handleToggleExpand}
+      onClearNotice={() => setNotice(null)}
+      onSetNotice={setNotice}
+    />
+  );
+}
+
+function UsersPageBody({
+  viewMode,
+  expandedUserIds,
+  notice,
+  data,
+  forms,
+  linksModal,
+  handlers,
+  onViewModeChange,
+  onToggleExpand,
+  onClearNotice,
+  onSetNotice
+}: {
+  viewMode: UsersViewMode;
+  expandedUserIds: Set<number>;
+  notice: string | null;
+  data: ReturnType<typeof useUsersData>;
+  forms: ReturnType<typeof useUserAndSubForms>;
+  linksModal: ReturnType<typeof useSubscriptionLinksModal>;
+  handlers: ReturnType<typeof useUsersActionHandlers>;
+  onViewModeChange: (mode: UsersViewMode) => void;
+  onToggleExpand: (userId: number) => void;
+  onClearNotice: () => void;
+  onSetNotice: (msg: string | null) => void;
+}) {
+  const { t } = useI18n();
   return (
     <>
       <StatusBanners
         error={data.error}
         notice={notice}
         onDismissError={() => data.setError(null)}
-        onDismissNotice={() => setNotice(null)}
+        onDismissNotice={onClearNotice}
       />
 
-      <section className="wg-card" aria-label="Пользователи и подписки">
-        <div className="wg-card-header">
-          <div>
-            <h2 className="wg-card-title">Пользователи и подписки</h2>
-            <p className="wg-card-subtitle">
-              Всего показано: {data.filteredUsers.length} из {data.users.length}
-            </p>
-          </div>
-          <div className="wg-btn-group">
-            <button
-              type="button"
-              className="wg-btn wg-btn-sm"
-              disabled={data.loading}
-              onClick={() => void data.loadUsers()}
-            >
-              <RefreshIcon size={14} />
-              Обновить
-            </button>
-            <button
-              type="button"
-              className="wg-btn wg-btn-primary wg-btn-sm"
-              onClick={() => {
-                modals.setFormState(emptyUserForm());
-                modals.setFormOpen(true);
-              }}
-            >
-              <PlusIcon size={14} />
-              Создать пользователя
-            </button>
-          </div>
-        </div>
-
+      <section className="wg-card" aria-label={t("users.title")}>
+        <UsersHeaderBar
+          shownCount={
+            viewMode === "by-user"
+              ? data.filteredUsers.length
+              : data.filteredSubscriptions.length
+          }
+          totalCount={viewMode === "by-user" ? data.users.length : data.subscriptions.length}
+          viewMode={viewMode}
+          loading={data.loading}
+          onViewModeChange={onViewModeChange}
+          onRefresh={() => void data.loadAll()}
+          onNewSub={() => {
+            forms.setSubForm(emptySubscriptionForm());
+            forms.setSubModalOpen(true);
+          }}
+          onNewUser={() => {
+            forms.setUserForm(emptyUserAccountForm());
+            forms.setUserModalOpen(true);
+          }}
+        />
         <UsersFilterBar
           search={data.search}
           statusFilter={data.statusFilter}
           slotFilter={data.slotFilter}
           availableSlots={data.availableSlots}
+          slots={data.slots}
           onSearchChange={data.setSearch}
           onStatusChange={data.setStatusFilter}
           onSlotChange={data.setSlotFilter}
         />
-
-        <UsersTable
-          users={data.filteredUsers}
-          onOpenSubscription={(user) => void modals.handleOpenSubscription(user)}
-          onCopyUrl={(url, label) => void handleCopy(url, label)}
-          onExtend30d={rowActions.handleExtend30d}
-          onEdit={(user) => {
-            modals.setFormState(userToFormState(user));
-            modals.setFormOpen(true);
-          }}
-          onResetTraffic={rowActions.handleResetTraffic}
-          onToggleStatus={rowActions.handleToggleStatus}
-          onRotateToken={rowActions.handleRotateToken}
-          onDelete={rowActions.handleDelete}
-        />
+        {viewMode === "by-user" ? (
+          <UsersByUserTable
+            users={data.filteredUsers}
+            subsByUserId={data.subsByUserId}
+            expandedUserIds={expandedUserIds}
+            slots={data.slots}
+            onToggleExpand={onToggleExpand}
+            userHandlers={handlers.userHandlers}
+            subHandlers={handlers.subHandlers}
+          />
+        ) : (
+          <AllSubscriptionsTable
+            subscriptions={data.filteredSubscriptions}
+            slots={data.slots}
+            handlers={handlers.subHandlers}
+          />
+        )}
       </section>
 
-      <UserFormModal
-        open={modals.formOpen}
-        formState={modals.formState}
-        saving={modals.saving}
-        onChange={modals.setFormState}
-        onClose={() => modals.setFormOpen(false)}
-        onSubmit={(event) => void modals.handleSubmitUser(event)}
+      <UserAccountModal
+        open={forms.userModalOpen}
+        form={forms.userForm}
+        slots={data.slots}
+        saving={forms.saving}
+        onChange={forms.setUserForm}
+        onClose={() => forms.setUserModalOpen(false)}
+        onSubmit={(e) => void forms.handleSubmitUser(e)}
       />
-
-      <SubscriptionModal
-        user={modals.subModalUser}
-        subData={modals.subData}
-        loading={modals.subLoading}
-        subTab={modals.subTab}
-        onTabChange={modals.setSubTab}
-        onCopy={(text, label) => void handleCopy(text, label)}
+      <SubscriptionFormModal
+        open={forms.subModalOpen}
+        form={forms.subForm}
+        users={data.users}
+        slots={data.slots}
+        saving={forms.saving}
+        onChange={forms.setSubForm}
+        onClose={() => forms.setSubModalOpen(false)}
+        onSubmit={(e) => void forms.handleSubmitSub(e)}
+      />
+      <SubscriptionLinksModal
+        subscription={linksModal.linksModalSub}
+        subData={linksModal.linksData}
+        loading={linksModal.linksLoading}
+        subTab={linksModal.linksTab}
+        onTabChange={linksModal.setLinksTab}
+        onCopy={(text, label) =>
+          void copyTextToClipboard(text).then((ok) =>
+            onSetNotice(ok ? t("common.copied", { label }) : t("common.copyFailed"))
+          )
+        }
         onClose={() => {
-          modals.setSubModalUser(null);
-          modals.setSubData(null);
+          linksModal.setLinksModalSub(null);
+          linksModal.setLinksData(null);
         }}
       />
     </>

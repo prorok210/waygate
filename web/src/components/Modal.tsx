@@ -1,4 +1,5 @@
-import { useEffect, type ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
+import { useI18n } from "../i18n";
 import { CloseIcon } from "./Icons";
 
 interface ModalProps {
@@ -7,20 +8,32 @@ interface ModalProps {
   onClose: () => void;
   children: ReactNode;
   footer?: ReactNode;
+  wide?: boolean;
 }
 
-export function Modal({ open, title, onClose, children, footer }: ModalProps) {
+export function Modal({ open, title, onClose, children, footer, wide }: ModalProps) {
+  const { t } = useI18n();
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+
   useEffect(() => {
     if (!open || typeof window === "undefined") {
       return;
     }
+    const previousActive =
+      typeof document !== "undefined" ? (document.activeElement as HTMLElement | null) : null;
+
+    dialogRef.current?.focus();
+
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         onClose();
       }
     };
     window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      previousActive?.focus?.();
+    };
   }, [open, onClose]);
 
   if (!open) {
@@ -39,14 +52,14 @@ export function Modal({ open, title, onClose, children, footer }: ModalProps) {
         }
       }}
     >
-      <div className="wg-modal">
+      <div ref={dialogRef} tabIndex={-1} className={`wg-modal ${wide ? "wg-modal-wide" : ""}`}>
         <div className="wg-modal-header">
           <h2>{title}</h2>
           <button
             type="button"
             className="wg-btn wg-btn-icon"
             onClick={onClose}
-            aria-label="Закрыть"
+            aria-label={t("common.close")}
           >
             <CloseIcon size={16} />
           </button>

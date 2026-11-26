@@ -1,9 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   addDaysISO,
+  applySidebarCollapsed,
   applyTheme,
   calcUsagePercent,
   detectInitialTheme,
+  detectSidebarCollapsed,
   formatBps,
   formatBytes,
   formatDateTime,
@@ -107,6 +109,23 @@ describe("theme detection and persistence", () => {
     });
 
     expect(detectInitialTheme()).toBe("light");
+  });
+
+  it("persists collapsed sidebar preference in localStorage", () => {
+    const store = new Map<string, string>();
+    vi.stubGlobal("window", {
+      localStorage: {
+        getItem: (k: string) => store.get(k) ?? null,
+        setItem: (k: string, v: string) => {
+          store.set(k, v);
+        }
+      }
+    });
+
+    expect(detectSidebarCollapsed()).toBe(false);
+    applySidebarCollapsed(true);
+    expect(store.get("waygate.sidebar.collapsed")).toBe("1");
+    expect(detectSidebarCollapsed()).toBe(true);
   });
 });
 

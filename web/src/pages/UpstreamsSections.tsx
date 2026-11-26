@@ -1,8 +1,9 @@
-import type { FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 import type { ProbeResultDTO, SlotDTO, SlotMode, UpstreamDTO } from "../api/types";
-import { PlusIcon, UndoIcon } from "../components/Icons";
+import { EditIcon, PlusIcon, UndoIcon } from "../components/Icons";
 import { Modal } from "../components/Modal";
-import { formatDateTime, formatRtt, shortHash } from "../utils/format";
+import { useI18n } from "../i18n";
+import { formatDateTime, formatRtt } from "../utils/format";
 
 function slotModeBadge(mode: SlotMode): string {
   switch (mode) {
@@ -26,22 +27,25 @@ function ProbeStatusCell({
   probeIp: string | undefined;
   probeErr: string | undefined;
 }) {
+  const { t } = useI18n();
   if (probeOk === null) {
-    return <span className="wg-badge">Не проверен</span>;
+    return <span className="wg-badge">{t("upstreams.probeUntested")}</span>;
   }
   if (probeOk) {
     return (
       <div>
-        <span className="wg-badge wg-badge-ok">OK · {formatRtt(probeRtt)}</span>
+        <span className="wg-badge wg-badge-ok">
+          {t("upstreams.probeOk", { rtt: formatRtt(probeRtt) })}
+        </span>
         <div className="wg-mono wg-muted" style={{ marginTop: 3 }}>
-          egress: {probeIp || "—"}
+          {probeIp || "—"}
         </div>
       </div>
     );
   }
   return (
     <div>
-      <span className="wg-badge wg-badge-danger">FAIL</span>
+      <span className="wg-badge wg-badge-danger">{t("upstreams.probeFail")}</span>
       {probeErr ? (
         <div className="wg-muted" style={{ marginTop: 3 }}>
           {probeErr}
@@ -72,6 +76,7 @@ function UpstreamRow({
   onApply,
   onDelete
 }: UpstreamRowProps) {
+  const { t } = useI18n();
   const probeOk = liveProbe ? liveProbe.ok : upstream.last_probe_ok;
   const probeRtt = liveProbe ? liveProbe.rtt_ms : upstream.last_probe_rtt_ms;
   const probeIp = liveProbe ? liveProbe.egress_ip : upstream.last_probe_egress_ip;
@@ -83,10 +88,12 @@ function UpstreamRow({
         <div className="wg-kv">
           <strong>{upstream.name}</strong>
           <span className="wg-badge wg-badge-info">{upstream.protocol}</span>
-          {isActive ? <span className="wg-badge wg-badge-ok">Активен</span> : null}
+          {isActive ? (
+            <span className="wg-badge wg-badge-ok">{t("upstreams.activeButton")}</span>
+          ) : null}
         </div>
         <div className="wg-small wg-muted">
-          #{upstream.id} · создан {formatDateTime(upstream.created_at)}
+          #{upstream.id} · {formatDateTime(upstream.created_at)}
         </div>
       </td>
       <td className="wg-small wg-mono">
@@ -116,7 +123,9 @@ function UpstreamRow({
             disabled={busyKey === `probe-${upstream.id}`}
             onClick={() => onProbe(slotNum, upstream.id)}
           >
-            {busyKey === `probe-${upstream.id}` ? "Проверка…" : "Проверить (Probe)"}
+            {busyKey === `probe-${upstream.id}`
+              ? t("upstreams.probingButton")
+              : t("upstreams.probeButton")}
           </button>
           <button
             type="button"
@@ -124,7 +133,7 @@ function UpstreamRow({
             disabled={isActive || busyKey === `apply-${slotNum}-${upstream.id}`}
             onClick={() => onApply(slotNum, upstream.id)}
           >
-            Применить
+            {t("upstreams.applyButton")}
           </button>
           <button
             type="button"
@@ -132,7 +141,7 @@ function UpstreamRow({
             disabled={isActive || busyKey === `del-${upstream.id}`}
             onClick={() => onDelete(slotNum, upstream.id)}
           >
-            Удалить
+            {t("common.delete")}
           </button>
         </div>
       </td>
@@ -144,6 +153,7 @@ interface SlotCardProps {
   slot: SlotDTO;
   probeMap: Record<number, ProbeResultDTO>;
   busyKey: string | null;
+  onRenameLabel: (slotNum: number, label: string) => Promise<void> | void;
   onAddUpstream: (slotNum: number) => void;
   onSwitchMode: (slotNum: number, mode: "direct" | "blackhole") => void;
   onRollback: (slotNum: number) => void;
@@ -152,48 +162,90 @@ interface SlotCardProps {
   onDelete: (slotNum: number, upstreamId: number) => void;
 }
 
-export function SlotCard({
+function SlotHistoryBadges({ history }: { history: SlotDTO["history"] }) {
+  const { t } = useI18n();
+  if (history.length === 0) {
+    return null;
+  }
+  return (
+    <div style={{ marginTop: 12 }}>
+      <div className="wg-small wg-muted" style={{ marginBottom: 6 }}>
+        {t("upstreams.historyLabel", { count: history.length })}
+      </div>
+      <div className="wg-kv">
+        {history.slice(0, 6).map((h) => (
+          <span key={h.id} className="wg-badge">
+            #{h.id} {h.mode}
+            {h.upstream_id !== null ? ` (#${h.upstream_id})` : ""} · {h.applied_by} ·{" "}
+            {formatDateTime(h.applied_at)}
+          </span>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function SlotCardHeader({
   slot,
-  probeMap,
   busyKey,
+  onToggleRename,
   onAddUpstream,
   onSwitchMode,
-  onRollback,
-  onProbe,
-  onApply,
-  onDelete
-}: SlotCardProps) {
+  onRollback
+}: {
+  slot: SlotDTO;
+  busyKey: string | null;
+  onToggleRename: () => void;
+  onAddUpstream: (slotNum: number) => void;
+  onSwitchMode: (slotNum: number, mode: "direct" | "blackhole") => void;
+  onRollback: (slotNum: number) => void;
+}) {
+  const { t } = useI18n();
   const isDirectReserved = slot.slot === 0;
+  const fallbackTitle = isDirectReserved
+    ? t("upstreams.defaultDirectTitle")
+    : t("upstreams.defaultProfileTitle", { slot: slot.slot });
+  const displayTitle = slot.label.trim() || fallbackTitle;
+  const modeDisplay =
+    slot.mode === "direct"
+      ? t("upstreams.modeDirect")
+      : slot.mode === "blackhole"
+        ? t("upstreams.modeBlackhole")
+        : t("upstreams.modeUpstream");
 
   return (
-    <article className="wg-card" style={{ padding: 16 }}>
-      <div className="wg-card-header">
-        <div>
-          <div className="wg-kv">
-            <strong>{isDirectReserved ? "Slot 0 (Direct)" : `Slot ${slot.slot}`}</strong>
-            {slot.label ? <span className="wg-muted">— {slot.label}</span> : null}
-            <span className={`wg-badge ${slotModeBadge(slot.mode)}`}>mode: {slot.mode}</span>
-            {slot.active_upstream_id !== null ? (
-              <span className="wg-badge wg-badge-ok">
-                active upstream #{slot.active_upstream_id}
-              </span>
-            ) : null}
-          </div>
-          <div className="wg-small wg-muted" style={{ marginTop: 4 }}>
-            transit UUID: <span className="wg-mono">{shortHash(slot.transit_uuid, 16)}</span> ·
-            обновлён: {formatDateTime(slot.updated_at)}
-          </div>
+    <div className="wg-card-header">
+      <div>
+        <div className="wg-kv">
+          <strong>{displayTitle}</strong>
+          <span className={`wg-badge ${slotModeBadge(slot.mode)}`}>
+            {t("upstreams.modeLabel", { mode: modeDisplay })}
+          </span>
+          {slot.active_upstream_id !== null ? (
+            <span className="wg-badge wg-badge-ok">
+              {t("upstreams.activeUpstreamBadge", { id: slot.active_upstream_id })}
+            </span>
+          ) : null}
         </div>
+        <div className="wg-small wg-muted" style={{ marginTop: 4 }}>
+          {t("upstreams.updatedAt", { time: formatDateTime(slot.updated_at) })}
+        </div>
+      </div>
 
+      <div className="wg-btn-group">
+        <button type="button" className="wg-btn wg-btn-sm" onClick={onToggleRename}>
+          <EditIcon size={13} />
+          {t("upstreams.renameLabel")}
+        </button>
         {!isDirectReserved ? (
-          <div className="wg-btn-group">
+          <>
             <button
               type="button"
               className="wg-btn wg-btn-sm"
               onClick={() => onAddUpstream(slot.slot)}
             >
               <PlusIcon size={14} />
-              Добавить
+              {t("common.add")}
             </button>
             <button
               type="button"
@@ -201,7 +253,7 @@ export function SlotCard({
               disabled={busyKey === `mode-${slot.slot}-direct`}
               onClick={() => onSwitchMode(slot.slot, "direct")}
             >
-              Direct
+              {t("upstreams.modeDirect")}
             </button>
             <button
               type="button"
@@ -209,7 +261,7 @@ export function SlotCard({
               disabled={busyKey === `mode-${slot.slot}-blackhole`}
               onClick={() => onSwitchMode(slot.slot, "blackhole")}
             >
-              Blackhole
+              {t("upstreams.modeBlackhole")}
             </button>
             <button
               type="button"
@@ -218,27 +270,97 @@ export function SlotCard({
               onClick={() => onRollback(slot.slot)}
             >
               <UndoIcon size={14} />
-              Откатить
+              {t("upstreams.rollback")}
             </button>
-          </div>
+          </>
         ) : null}
       </div>
+    </div>
+  );
+}
+
+export function SlotCard({
+  slot,
+  probeMap,
+  busyKey,
+  onRenameLabel,
+  onAddUpstream,
+  onSwitchMode,
+  onRollback,
+  onProbe,
+  onApply,
+  onDelete
+}: SlotCardProps) {
+  const { t } = useI18n();
+  const [editingLabel, setEditingLabel] = useState(false);
+  const [labelDraft, setLabelDraft] = useState(slot.label);
+  const isDirectReserved = slot.slot === 0;
+
+  async function handleLabelSubmit(event: FormEvent) {
+    event.preventDefault();
+    await onRenameLabel(slot.slot, labelDraft.trim());
+    setEditingLabel(false);
+  }
+
+  return (
+    <article className="wg-card" style={{ padding: 16 }}>
+      <SlotCardHeader
+        slot={slot}
+        busyKey={busyKey}
+        onToggleRename={() => {
+          setLabelDraft(slot.label);
+          setEditingLabel((prev) => !prev);
+        }}
+        onAddUpstream={onAddUpstream}
+        onSwitchMode={onSwitchMode}
+        onRollback={onRollback}
+      />
+
+      {editingLabel ? (
+        <form
+          className="wg-filters"
+          style={{ marginBottom: 12 }}
+          onSubmit={(e) => void handleLabelSubmit(e)}
+        >
+          <input
+            aria-label={t("upstreams.renameLabel")}
+            className="wg-input"
+            value={labelDraft}
+            onChange={(e) => setLabelDraft(e.target.value)}
+            placeholder={t("upstreams.labelPlaceholder")}
+          />
+          <button
+            type="submit"
+            className="wg-btn wg-btn-primary wg-btn-sm"
+            disabled={busyKey === `label-${slot.slot}`}
+          >
+            {t("upstreams.saveLabel")}
+          </button>
+          <button
+            type="button"
+            className="wg-btn wg-btn-sm"
+            onClick={() => setEditingLabel(false)}
+          >
+            {t("common.cancel")}
+          </button>
+        </form>
+      ) : null}
 
       {!isDirectReserved ? (
         <>
           {slot.upstreams.length === 0 ? (
             <div className="wg-empty" style={{ padding: "12px 8px" }}>
-              В этом слоте пока нет настроенных upstream-кандидатов.
+              {t("upstreams.noUpstreams")}
             </div>
           ) : (
             <div className="wg-table-wrap">
               <table className="wg-table">
                 <thead>
                   <tr>
-                    <th>Upstream</th>
-                    <th>Назначение</th>
-                    <th>Последняя проба (Probe)</th>
-                    <th>Действия</th>
+                    <th>{t("upstreams.colUpstream")}</th>
+                    <th>{t("upstreams.colTarget")}</th>
+                    <th>{t("upstreams.colProbe")}</th>
+                    <th>{t("upstreams.colActions")}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -260,22 +382,7 @@ export function SlotCard({
             </div>
           )}
 
-          {slot.history.length > 0 ? (
-            <div style={{ marginTop: 12 }}>
-              <div className="wg-small wg-muted" style={{ marginBottom: 6 }}>
-                История версий слота ({slot.history.length}):
-              </div>
-              <div className="wg-kv">
-                {slot.history.slice(0, 6).map((h) => (
-                  <span key={h.id} className="wg-badge">
-                    #{h.id} {h.mode}
-                    {h.upstream_id !== null ? ` (up #${h.upstream_id})` : ""} · {h.applied_by}{" "}
-                    · {formatDateTime(h.applied_at)}
-                  </span>
-                ))}
-              </div>
-            </div>
-          ) : null}
+          <SlotHistoryBadges history={slot.history} />
         </>
       ) : null}
     </article>
@@ -307,12 +414,13 @@ export function AddUpstreamModal({
   onClose,
   onSubmit
 }: AddUpstreamModalProps) {
+  const { t } = useI18n();
   return (
-    <Modal open={open} title="Добавить Upstream в egress-слот" onClose={onClose}>
+    <Modal open={open} title={t("upstreams.modalTitle")} onClose={onClose}>
       <form className="wg-form" onSubmit={onSubmit}>
         <div className="wg-form-row">
           <div className="wg-field">
-            <label htmlFor="wg-up-slot">Номер слота (&gt;= 1)</label>
+            <label htmlFor="wg-up-slot">{t("upstreams.fieldSlotNumber")}</label>
             <input
               id="wg-up-slot"
               className="wg-input"
@@ -324,38 +432,35 @@ export function AddUpstreamModal({
             />
           </div>
           <div className="wg-field">
-            <label htmlFor="wg-up-name">Название (опционально)</label>
+            <label htmlFor="wg-up-name">{t("upstreams.fieldName")}</label>
             <input
               id="wg-up-name"
               className="wg-input"
               value={upstreamName}
               onChange={(e) => onUpstreamNameChange(e.target.value)}
-              placeholder="NL Residential Exit"
+              placeholder={t("upstreams.fieldNamePlaceholder")}
             />
           </div>
         </div>
 
         <div className="wg-field">
-          <label htmlFor="wg-up-raw">
-            URI (<code>vless://</code>, <code>vmess://</code>, <code>trojan://</code>,{" "}
-            <code>ss://</code>, <code>socks5://</code>, <code>http://</code>) или WireGuard INI
-          </label>
+          <label htmlFor="wg-up-raw">{t("upstreams.fieldRawConfig")}</label>
           <textarea
             id="wg-up-raw"
             className="wg-textarea wg-mono"
             required
             value={rawConfig}
             onChange={(e) => onRawConfigChange(e.target.value)}
-            placeholder="vless://... или [Interface] ..."
+            placeholder={t("upstreams.fieldRawPlaceholder")}
           />
         </div>
 
         <div className="wg-modal-footer">
           <button type="button" className="wg-btn" onClick={onClose}>
-            Отмена
+            {t("common.cancel")}
           </button>
           <button type="submit" className="wg-btn wg-btn-primary" disabled={submitting}>
-            {submitting ? "Сохранение…" : "Сохранить upstream"}
+            {submitting ? t("common.saving") : t("upstreams.saveUpstream")}
           </button>
         </div>
       </form>

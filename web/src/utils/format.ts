@@ -1,6 +1,29 @@
 export type ThemeMode = "light" | "dark";
 
 const THEME_STORAGE_KEY = "waygate.theme";
+const SIDEBAR_STORAGE_KEY = "waygate.sidebar.collapsed";
+
+export function detectSidebarCollapsed(): boolean {
+  if (typeof window === "undefined") {
+    return false;
+  }
+  try {
+    return window.localStorage.getItem(SIDEBAR_STORAGE_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+export function applySidebarCollapsed(collapsed: boolean): void {
+  if (typeof window === "undefined") {
+    return;
+  }
+  try {
+    window.localStorage.setItem(SIDEBAR_STORAGE_KEY, collapsed ? "1" : "0");
+  } catch {
+    // Ignore storage write failures.
+  }
+}
 
 export function detectInitialTheme(): ThemeMode {
   if (typeof window === "undefined") {

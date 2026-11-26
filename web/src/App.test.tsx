@@ -1,48 +1,120 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { WaygateApiClient } from "./api/client";
 import { App } from "./App";
+import { applyLang, detectInitialLang, translate } from "./i18n";
+import { en } from "./i18n/en";
+import { ru } from "./i18n/ru";
 
 const noopApi = new WaygateApiClient({
   fetchImpl: () => Promise.resolve(new Response("{}", { status: 200 }))
 });
 
-describe("App shell", () => {
-  it("renders the control plane heading and core boundaries", () => {
-    const html = renderToStaticMarkup(<App />);
-    expect(html).toContain("waygate");
-    expect(html).toContain("go:embed");
-    expect(html).toContain("Mutual mTLS");
+function collectLeafKeys(obj: Record<string, unknown>, prefix = ""): string[] {
+  const keys: string[] = [];
+  for (const [k, v] of Object.entries(obj)) {
+    const full = prefix ? `${prefix}.${k}` : k;
+    if (typeof v === "string") {
+      keys.push(full);
+    } else if (typeof v === "object" && v !== null) {
+      keys.push(...collectLeafKeys(v as Record<string, unknown>, full));
+    }
+  }
+  return keys.sort();
+}
+
+describe("App shell & i18n", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
   });
 
-  it("renders authenticated workspace shell with all 5 navigation tabs and theme toggle", () => {
-    const darkHtml = renderToStaticMarkup(
+  it("renders focused LoginScreen in English by default with EN|RU switcher and zero internal jargon", () => {
+    const html = renderToStaticMarkup(<App />);
+    expect(html).toContain("Waygate");
+    expect(html).toContain("Control Plane Console");
+    expect(html).toContain("Sign in");
+    expect(html).toContain(">EN<");
+    expect(html).toContain(">RU<");
+
+    const forbiddenJargon = [
+      "Embedded TypeScript SPA",
+      "go:embed",
+      "Node.js в рантайме",
+      "/proc",
+      "ip_checks",
+      "allow_direct",
+      "configured_keys"
+    ];
+    for (const term of forbiddenJargon) {
+      expect(html).not.toContain(term);
+    }
+  });
+
+  it("renders authenticated workspace shell with all 7 navigation tabs, EN/RU switch, theme toggle, and account button", () => {
+    const enHtml = renderToStaticMarkup(
       <App
         api={noopApi}
         initialAdmin={{ id: 1, username: "admin", totp_enabled: true }}
         initialTab="dashboard"
         initialTheme="dark"
+        initialLang="en"
       />
     );
-    expect(darkHtml).toContain("Мониторинг");
-    expect(darkHtml).toContain("Пользователи");
-    expect(darkHtml).toContain("Выходы / Upstreams");
-    expect(darkHtml).toContain("Узлы и аудит");
-    expect(darkHtml).toContain("IP и провайдеры");
-    expect(darkHtml).toContain("Безопасность / 2FA");
-    expect(darkHtml).toContain("Светлая");
-    expect(darkHtml).toContain("2FA");
+    expect(enHtml).toContain("Dashboard");
+    expect(enHtml).toContain("Monitoring");
+    expect(enHtml).toContain("Users &amp; Subscriptions");
+    expect(enHtml).toContain("Egress &amp; Upstreams");
+    expect(enHtml).toContain("Nodes");
+    expect(enHtml).toContain("IP &amp; Providers");
+    expect(enHtml).toContain("Settings");
+    expect(enHtml).toContain("wg-menu-toggle");
+    expect(enHtml).toContain("Light");
+    expect(enHtml).toContain("admin");
+    expect(enHtml).toContain("2FA");
 
-    const lightIpHtml = renderToStaticMarkup(
+    const ruHtml = renderToStaticMarkup(
       <App
         api={noopApi}
         initialAdmin={{ id: 1, username: "admin", totp_enabled: false }}
         initialTab="ip"
         initialTheme="light"
+        initialLang="ru"
+        initialSidebarCollapsed={true}
       />
     );
-    expect(lightIpHtml).toContain("IP-адреса и провайдеры");
-    expect(lightIpHtml).toContain("Тёмная");
-    expect(lightIpHtml).toContain("без 2FA");
+    expect(ruHtml).toContain("IP-адреса и провайдеры");
+    expect(ruHtml).toContain("Тёмная");
+    expect(ruHtml).toContain("без 2FA");
+    expect(ruHtml).toContain("is-collapsed");
+    expect(ruHtml).toContain("Обзор");
+    expect(ruHtml).toContain("Настройки");
+  });
+
+  it("keeps EN and RU translation dictionaries 100% aligned and persists language in localStorage", () => {
+    expect(collectLeafKeys(en as unknown as Record<string, unknown>)).toEqual(
+      collectLeafKeys(ru as unknown as Record<string, unknown>)
+    );
+    expect(translate("en", "users.subsCountPill", { active: 2, total: 3 })).toBe(
+      "2 / 3 active"
+    );
+    expect(translate("ru", "users.subsCountPill", { active: 2, total: 3 })).toBe("2 / 3 акт.");
+
+    const store = new Map<string, string>();
+    const docEl = { lang: "en" };
+    vi.stubGlobal("window", {
+      localStorage: {
+        getItem: (k: string) => store.get(k) ?? null,
+        setItem: (k: string, v: string) => {
+          store.set(k, v);
+        }
+      }
+    });
+    vi.stubGlobal("document", { documentElement: docEl });
+
+    expect(detectInitialLang()).toBe("en");
+    applyLang("ru");
+    expect(store.get("waygate.lang")).toBe("ru");
+    expect(docEl.lang).toBe("ru");
+    expect(detectInitialLang()).toBe("ru");
   });
 });

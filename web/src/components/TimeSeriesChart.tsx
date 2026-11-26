@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useI18n } from "../i18n";
 import { formatShortTime } from "../utils/format";
 
 export interface ChartSeries {
@@ -235,6 +236,7 @@ export function TimeSeriesChart({
   yFormatter,
   fixedMax
 }: TimeSeriesChartProps) {
+  const { t } = useI18n();
   const [activeIndex, setActiveIndex] = useState<number | null>(null);
   const count = timestamps.length;
   const scale = createChartScale(count, series, fixedMax);
@@ -260,7 +262,7 @@ export function TimeSeriesChart({
       </div>
 
       {count === 0 ? (
-        <div className="wg-empty">Нет данных за выбранный интервал</div>
+        <div className="wg-empty">{t("monitoring.chartNoData")}</div>
       ) : (
         <>
           <ChartSvgPlot

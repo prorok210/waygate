@@ -1,13 +1,8 @@
 import type { Dispatch, FormEvent, SetStateAction } from "react";
-import type {
-  AuditLogDTO,
-  ClientTransport,
-  NodeDTO,
-  NodeRole,
-  RealityMode
-} from "../api/types";
-import { DownloadIcon, KeyIcon, PlusIcon, RefreshIcon, SendIcon } from "../components/Icons";
+import type { ClientTransport, NodeDTO, NodeRole, RealityMode } from "../api/types";
+import { KeyIcon, PlusIcon, RefreshIcon } from "../components/Icons";
 import { Modal } from "../components/Modal";
+import { useI18n } from "../i18n";
 import { formatDateTime, shortHash } from "../utils/format";
 import type { NodeFormState } from "./nodesAuditHelpers";
 
@@ -15,8 +10,6 @@ interface NodesTableSectionProps {
   nodes: NodeDTO[];
   loading: boolean;
   busyKey: string | null;
-  onTestTelegram: () => void;
-  onDownloadBackup: () => void;
   onRefresh: () => void;
   onCreateNode: () => void;
   onSync: (node: NodeDTO) => void;
@@ -42,6 +35,7 @@ function NodeTableRow({
   onEdit: (node: NodeDTO) => void;
   onDelete: (node: NodeDTO) => void;
 }) {
+  const { t } = useI18n();
   const clientTransport = node.client_transport ?? "xhttp";
   const targetExitLabel =
     node.role === "relay" && node.target_exit_node_id != null
@@ -53,26 +47,36 @@ function NodeTableRow({
       <td>
         <div className="wg-kv">
           <strong>{node.name}</strong>
-          <span className="wg-badge wg-badge-info">{node.role}</span>
+          <span className="wg-badge wg-badge-info">
+            {node.role === "relay" ? t("nodes.roleRelay") : t("nodes.roleExit")}
+          </span>
           <span className={`wg-badge ${node.enabled ? "wg-badge-ok" : "wg-badge-warn"}`}>
-            {node.enabled ? "Вкл" : "Выкл"}
+            {node.enabled ? t("common.enabled") : t("common.disabled")}
           </span>
         </div>
         {node.host_label_base ? (
-          <div className="wg-small wg-muted">label: {node.host_label_base}</div>
+          <div className="wg-small wg-muted">
+            {t("nodes.hostLabelPrefix", { label: node.host_label_base })}
+          </div>
         ) : null}
         {targetExitLabel ? (
-          <div className="wg-small wg-muted">exit: {targetExitLabel}</div>
+          <div className="wg-small wg-muted">
+            {t("nodes.targetExitLabel", { name: targetExitLabel })}
+          </div>
         ) : null}
       </td>
       <td className="wg-small wg-mono">
-        <div>mTLS: {node.agent_addr}</div>
+        <div>{node.agent_addr}</div>
         {node.public_ipv4 ? <div>v4: {node.public_ipv4}</div> : null}
         {node.public_ipv6 ? <div>v6: {node.public_ipv6}</div> : null}
       </td>
       <td className="wg-small">
         <div className="wg-kv">
-          <span className="wg-badge">{node.reality_mode}</span>
+          <span className="wg-badge">
+            {node.reality_mode === "self_steal"
+              ? t("nodes.realitySelfSteal")
+              : t("nodes.realityExternal")}
+          </span>
           <span className={`wg-badge ${clientTransport === "vision" ? "wg-badge-info" : ""}`}>
             {clientTransport}
           </span>
@@ -81,12 +85,12 @@ function NodeTableRow({
           SNI: {node.reality_sni || "—"}
         </div>
         {node.reality_mode === "external" && node.reality_dest ? (
-          <div className="wg-mono wg-muted">dest: {node.reality_dest}</div>
+          <div className="wg-mono wg-muted">{node.reality_dest}</div>
         ) : null}
       </td>
       <td className="wg-small wg-mono">
-        <div>v: {node.last_xray_version || "—"}</div>
-        <div className="wg-muted">hash: {shortHash(node.last_config_hash)}</div>
+        <div>{node.last_xray_version || "—"}</div>
+        <div className="wg-muted">{shortHash(node.last_config_hash)}</div>
       </td>
       <td className="wg-small">
         <div>{formatDateTime(node.last_seen_at)}</div>
@@ -102,7 +106,7 @@ function NodeTableRow({
             disabled={busyKey === `sync-${node.id}`}
             onClick={() => onSync(node)}
           >
-            Синхронизировать
+            {t("nodes.syncButton")}
           </button>
           <button
             type="button"
@@ -110,10 +114,10 @@ function NodeTableRow({
             disabled={busyKey === `restart-${node.id}`}
             onClick={() => onRestart(node)}
           >
-            Перезапустить Xray
+            {t("nodes.restartButton")}
           </button>
           <button type="button" className="wg-btn wg-btn-sm" onClick={() => onEdit(node)}>
-            Изм.
+            {t("common.edit")}
           </button>
           <button
             type="button"
@@ -121,7 +125,7 @@ function NodeTableRow({
             disabled={busyKey === `del-${node.id}`}
             onClick={() => onDelete(node)}
           >
-            Удалить
+            {t("common.delete")}
           </button>
         </div>
       </td>
@@ -133,8 +137,6 @@ export function NodesTableSection({
   nodes,
   loading,
   busyKey,
-  onTestTelegram,
-  onDownloadBackup,
   onRefresh,
   onCreateNode,
   onSync,
@@ -142,38 +144,19 @@ export function NodesTableSection({
   onEdit,
   onDelete
 }: NodesTableSectionProps) {
+  const { t } = useI18n();
   const exitNameById = new Map(
     nodes.filter((n) => n.role === "exit").map((n) => [n.id, n.name])
   );
 
   return (
-    <section className="wg-card" aria-label="Узлы кластера">
+    <section className="wg-card" aria-label={t("nodes.title")}>
       <div className="wg-card-header">
         <div>
-          <h2 className="wg-card-title">Узлы (`relay` / `exit`)</h2>
-          <p className="wg-card-subtitle">
-            mTLS-агенты, REALITY SNI режимы, синхронизация конфигов и управление Xray
-          </p>
+          <h2 className="wg-card-title">{t("nodes.title")}</h2>
+          <p className="wg-card-subtitle">{t("nodes.subtitle")}</p>
         </div>
         <div className="wg-btn-group">
-          <button
-            type="button"
-            className="wg-btn wg-btn-sm"
-            disabled={busyKey === "notify-test"}
-            onClick={onTestTelegram}
-          >
-            <SendIcon size={14} />
-            {busyKey === "notify-test" ? "Отправка…" : "Тест Telegram"}
-          </button>
-          <button
-            type="button"
-            className="wg-btn wg-btn-sm"
-            disabled={busyKey === "system-backup"}
-            onClick={onDownloadBackup}
-          >
-            <DownloadIcon size={14} />
-            {busyKey === "system-backup" ? "Подготовка…" : "Скачать бэкап БД"}
-          </button>
           <button
             type="button"
             className="wg-btn wg-btn-sm"
@@ -181,7 +164,7 @@ export function NodesTableSection({
             onClick={onRefresh}
           >
             <RefreshIcon size={14} />
-            Обновить
+            {t("common.refresh")}
           </button>
           <button
             type="button"
@@ -189,24 +172,24 @@ export function NodesTableSection({
             onClick={onCreateNode}
           >
             <PlusIcon size={14} />
-            Добавить узел
+            {t("nodes.addNode")}
           </button>
         </div>
       </div>
 
       {nodes.length === 0 ? (
-        <div className="wg-empty">Узлы не зарегистрированы.</div>
+        <div className="wg-empty">{t("nodes.noNodes")}</div>
       ) : (
         <div className="wg-table-wrap">
           <table className="wg-table">
             <thead>
               <tr>
-                <th>Узел / Роль</th>
-                <th>Агент и IP</th>
-                <th>REALITY / SNI</th>
-                <th>Xray / Config</th>
-                <th>Последний контакт</th>
-                <th>Действия</th>
+                <th>{t("nodes.colNodeRole")}</th>
+                <th>{t("nodes.colNetwork")}</th>
+                <th>{t("nodes.colReality")}</th>
+                <th>{t("nodes.colEngine")}</th>
+                <th>{t("nodes.colLastSeen")}</th>
+                <th>{t("nodes.colActions")}</th>
               </tr>
             </thead>
             <tbody>
@@ -230,119 +213,6 @@ export function NodesTableSection({
   );
 }
 
-interface AuditLogSectionProps {
-  audit: AuditLogDTO[];
-  actorFilter: string;
-  actionFilter: string;
-  targetKindFilter: string;
-  targetIdFilter: string;
-  onActorFilterChange: (val: string) => void;
-  onActionFilterChange: (val: string) => void;
-  onTargetKindFilterChange: (val: string) => void;
-  onTargetIdFilterChange: (val: string) => void;
-  onApplyFilters: () => void;
-}
-
-export function AuditLogSection({
-  audit,
-  actorFilter,
-  actionFilter,
-  targetKindFilter,
-  targetIdFilter,
-  onActorFilterChange,
-  onActionFilterChange,
-  onTargetKindFilterChange,
-  onTargetIdFilterChange,
-  onApplyFilters
-}: AuditLogSectionProps) {
-  return (
-    <section className="wg-card" aria-label="Журнал аудита">
-      <div className="wg-card-header">
-        <div>
-          <h2 className="wg-card-title">Журнал аудита</h2>
-          <p className="wg-card-subtitle">
-            Все мутирующие операции записываются без секретных значений
-          </p>
-        </div>
-        <form
-          className="wg-filters"
-          onSubmit={(e) => {
-            e.preventDefault();
-            onApplyFilters();
-          }}
-        >
-          <input
-            aria-label="Фильтр по оператору"
-            className="wg-input"
-            placeholder="actor"
-            value={actorFilter}
-            onChange={(e) => onActorFilterChange(e.target.value)}
-          />
-          <input
-            aria-label="Фильтр по действию"
-            className="wg-input"
-            placeholder="action"
-            value={actionFilter}
-            onChange={(e) => onActionFilterChange(e.target.value)}
-          />
-          <input
-            aria-label="Фильтр по типу цели"
-            className="wg-input"
-            placeholder="target_kind"
-            value={targetKindFilter}
-            onChange={(e) => onTargetKindFilterChange(e.target.value)}
-          />
-          <input
-            aria-label="Фильтр по ID цели"
-            className="wg-input"
-            placeholder="target_id"
-            value={targetIdFilter}
-            onChange={(e) => onTargetIdFilterChange(e.target.value)}
-          />
-          <button type="submit" className="wg-btn wg-btn-sm">
-            Применить
-          </button>
-        </form>
-      </div>
-
-      {audit.length === 0 ? (
-        <div className="wg-empty">Записи аудита отсутствуют.</div>
-      ) : (
-        <div className="wg-table-wrap">
-          <table className="wg-table">
-            <thead>
-              <tr>
-                <th>Время</th>
-                <th>Актор</th>
-                <th>Действие</th>
-                <th>Объект</th>
-                <th>Метаданные</th>
-              </tr>
-            </thead>
-            <tbody>
-              {audit.map((entry) => (
-                <tr key={entry.id}>
-                  <td className="wg-small wg-muted">{formatDateTime(entry.created_at)}</td>
-                  <td className="wg-mono">{entry.actor}</td>
-                  <td>
-                    <span className="wg-badge">{entry.action}</span>
-                  </td>
-                  <td className="wg-mono wg-small">
-                    {entry.target_kind}:{entry.target_id}
-                  </td>
-                  <td className="wg-mono wg-small">
-                    {entry.meta ? JSON.stringify(entry.meta) : "—"}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-    </section>
-  );
-}
-
 interface NodeFormFieldsProps {
   nodeForm: NodeFormState;
   setNodeForm: Dispatch<SetStateAction<NodeFormState>>;
@@ -356,22 +226,23 @@ function NodeIdentityAndNetworkFields({
   selectableExitNodes,
   hasUnknownSelectedExit
 }: NodeFormFieldsProps) {
+  const { t } = useI18n();
   return (
     <>
       <div className="wg-form-row">
         <div className="wg-field">
-          <label htmlFor="wg-node-name">Имя узла</label>
+          <label htmlFor="wg-node-name">{t("nodes.fieldName")}</label>
           <input
             id="wg-node-name"
             className="wg-input"
             required
             value={nodeForm.name}
             onChange={(e) => setNodeForm({ ...nodeForm, name: e.target.value })}
-            placeholder="relay-1"
+            placeholder={t("nodes.fieldNamePlaceholder")}
           />
         </div>
         <div className="wg-field">
-          <label htmlFor="wg-node-role">Роль</label>
+          <label htmlFor="wg-node-role">{t("nodes.fieldRole")}</label>
           <select
             id="wg-node-role"
             className="wg-select"
@@ -385,15 +256,15 @@ function NodeIdentityAndNetworkFields({
               }));
             }}
           >
-            <option value="relay">relay</option>
-            <option value="exit">exit</option>
+            <option value="relay">{t("nodes.roleRelay")}</option>
+            <option value="exit">{t("nodes.roleExit")}</option>
           </select>
         </div>
       </div>
 
       <div className="wg-form-row">
         <div className="wg-field">
-          <label htmlFor="wg-node-transport">Транспорт клиентов</label>
+          <label htmlFor="wg-node-transport">{t("nodes.fieldTransport")}</label>
           <select
             id="wg-node-transport"
             className="wg-select"
@@ -405,13 +276,13 @@ function NodeIdentityAndNetworkFields({
               })
             }
           >
-            <option value="xhttp">XHTTP (по умолчанию)</option>
-            <option value="vision">Vision TCP / sing-box 1.12+</option>
+            <option value="xhttp">{t("nodes.transportXhttp")}</option>
+            <option value="vision">{t("nodes.transportVision")}</option>
           </select>
         </div>
         {nodeForm.role === "relay" ? (
           <div className="wg-field">
-            <label htmlFor="wg-node-target-exit">Целевой Exit-узел</label>
+            <label htmlFor="wg-node-target-exit">{t("nodes.fieldTargetExit")}</label>
             <select
               id="wg-node-target-exit"
               className="wg-select"
@@ -420,11 +291,11 @@ function NodeIdentityAndNetworkFields({
                 setNodeForm({ ...nodeForm, target_exit_node_id: e.target.value })
               }
             >
-              <option value="">Авто (основной Exit)</option>
+              <option value="">{t("nodes.targetExitAuto")}</option>
               {selectableExitNodes.map((exitNode) => (
                 <option key={exitNode.id} value={String(exitNode.id)}>
                   {exitNode.name}
-                  {exitNode.enabled ? "" : " (выкл)"}
+                  {exitNode.enabled ? "" : ` (${t("common.disabled")})`}
                 </option>
               ))}
               {hasUnknownSelectedExit ? (
@@ -438,7 +309,7 @@ function NodeIdentityAndNetworkFields({
       </div>
 
       <div className="wg-field">
-        <label htmlFor="wg-node-agent">Адрес агента (wg0 / loopback mTLS)</label>
+        <label htmlFor="wg-node-agent">{t("nodes.fieldAgentAddr")}</label>
         <input
           id="wg-node-agent"
           className="wg-input wg-mono"
@@ -451,7 +322,7 @@ function NodeIdentityAndNetworkFields({
 
       <div className="wg-form-row">
         <div className="wg-field">
-          <label htmlFor="wg-node-ipv4">Public IPv4</label>
+          <label htmlFor="wg-node-ipv4">{t("nodes.fieldIpv4")}</label>
           <input
             id="wg-node-ipv4"
             className="wg-input wg-mono"
@@ -461,7 +332,7 @@ function NodeIdentityAndNetworkFields({
           />
         </div>
         <div className="wg-field">
-          <label htmlFor="wg-node-ipv6">Public IPv6</label>
+          <label htmlFor="wg-node-ipv6">{t("nodes.fieldIpv6")}</label>
           <input
             id="wg-node-ipv6"
             className="wg-input wg-mono"
@@ -488,11 +359,12 @@ function NodeRealityAndPortsFields({
   saving: boolean;
   onGenerateKeys: () => void;
 }) {
+  const { t } = useI18n();
   return (
     <>
       <div className="wg-form-row">
         <div className="wg-field">
-          <label htmlFor="wg-node-rmode">REALITY SNI режим</label>
+          <label htmlFor="wg-node-rmode">{t("nodes.fieldRealityMode")}</label>
           <select
             id="wg-node-rmode"
             className="wg-select"
@@ -501,12 +373,12 @@ function NodeRealityAndPortsFields({
               setNodeForm({ ...nodeForm, reality_mode: e.target.value as RealityMode })
             }
           >
-            <option value="self_steal">self_steal</option>
-            <option value="external">external</option>
+            <option value="self_steal">{t("nodes.realitySelfSteal")}</option>
+            <option value="external">{t("nodes.realityExternal")}</option>
           </select>
         </div>
         <div className="wg-field">
-          <label htmlFor="wg-node-sni">REALITY SNI</label>
+          <label htmlFor="wg-node-sni">{t("nodes.fieldRealitySni")}</label>
           <input
             id="wg-node-sni"
             className="wg-input wg-mono"
@@ -521,7 +393,7 @@ function NodeRealityAndPortsFields({
       <div className="wg-form-row">
         {nodeForm.reality_mode === "external" ? (
           <div className="wg-field">
-            <label htmlFor="wg-node-dest">REALITY External Dest (host:port)</label>
+            <label htmlFor="wg-node-dest">{t("nodes.fieldRealityDest")}</label>
             <input
               id="wg-node-dest"
               className="wg-input wg-mono"
@@ -532,7 +404,7 @@ function NodeRealityAndPortsFields({
           </div>
         ) : (
           <div className="wg-field">
-            <label htmlFor="wg-node-cover">Cover TLS Port</label>
+            <label htmlFor="wg-node-cover">{t("nodes.fieldCoverPort")}</label>
             <input
               id="wg-node-cover"
               className="wg-input"
@@ -543,20 +415,20 @@ function NodeRealityAndPortsFields({
           </div>
         )}
         <div className="wg-field">
-          <label htmlFor="wg-node-label">Базовое имя в подписке</label>
+          <label htmlFor="wg-node-label">{t("nodes.fieldHostLabel")}</label>
           <input
             id="wg-node-label"
             className="wg-input"
             value={nodeForm.host_label_base}
             onChange={(e) => setNodeForm({ ...nodeForm, host_label_base: e.target.value })}
-            placeholder="Relay или Exit"
+            placeholder={t("nodes.fieldHostLabelPlaceholder")}
           />
         </div>
       </div>
 
       <div className="wg-form-row">
         <div className="wg-field">
-          <label htmlFor="wg-node-direct">Direct Port</label>
+          <label htmlFor="wg-node-direct">{t("nodes.fieldDirectPort")}</label>
           <input
             id="wg-node-direct"
             className="wg-input"
@@ -566,7 +438,7 @@ function NodeRealityAndPortsFields({
           />
         </div>
         <div className="wg-field">
-          <label htmlFor="wg-node-transit">Transit Port</label>
+          <label htmlFor="wg-node-transit">{t("nodes.fieldTransitPort")}</label>
           <input
             id="wg-node-transit"
             className="wg-input"
@@ -578,7 +450,7 @@ function NodeRealityAndPortsFields({
       </div>
 
       <div className="wg-card-header" style={{ marginBottom: 0 }}>
-        <span className="wg-small wg-muted">Ключи REALITY (X25519 + Short ID)</span>
+        <span className="wg-small wg-muted">{t("nodes.realityKeysTitle")}</span>
         <button
           type="button"
           className="wg-btn wg-btn-info wg-btn-sm"
@@ -586,25 +458,11 @@ function NodeRealityAndPortsFields({
           onClick={onGenerateKeys}
         >
           <KeyIcon size={14} />
-          {keygenBusy ? "Генерация…" : "Сгенерировать ключи"}
+          {keygenBusy ? t("nodes.generatingKeys") : t("nodes.generateKeys")}
         </button>
       </div>
     </>
   );
-}
-
-interface NodeFormModalProps {
-  open: boolean;
-  nodeForm: NodeFormState;
-  nodes: NodeDTO[];
-  keygenBusy: boolean;
-  saving: boolean;
-  modalError: string | null;
-  modalNotice: string | null;
-  setNodeForm: Dispatch<SetStateAction<NodeFormState>>;
-  onGenerateKeys: () => void;
-  onClose: () => void;
-  onSubmit: (event: FormEvent) => void;
 }
 
 export function NodeFormModal({
@@ -619,7 +477,20 @@ export function NodeFormModal({
   onGenerateKeys,
   onClose,
   onSubmit
-}: NodeFormModalProps) {
+}: {
+  open: boolean;
+  nodeForm: NodeFormState;
+  nodes: NodeDTO[];
+  keygenBusy: boolean;
+  saving: boolean;
+  modalError: string | null;
+  modalNotice: string | null;
+  setNodeForm: Dispatch<SetStateAction<NodeFormState>>;
+  onGenerateKeys: () => void;
+  onClose: () => void;
+  onSubmit: (event: FormEvent) => void;
+}) {
+  const { t } = useI18n();
   const selectableExitNodes = nodes.filter((n) => n.role === "exit" && n.id !== nodeForm.id);
   const hasUnknownSelectedExit =
     nodeForm.role === "relay" &&
@@ -629,7 +500,11 @@ export function NodeFormModal({
   return (
     <Modal
       open={open}
-      title={nodeForm.id === null ? "Добавить узел" : `Редактировать узел: ${nodeForm.name}`}
+      title={
+        nodeForm.id === null
+          ? t("nodes.modalCreate")
+          : t("nodes.modalEdit", { name: nodeForm.name })
+      }
       onClose={onClose}
     >
       <form className="wg-form" onSubmit={onSubmit}>
@@ -662,7 +537,7 @@ export function NodeFormModal({
 
         <div className="wg-form-row">
           <div className="wg-field">
-            <label htmlFor="wg-node-pubkey">REALITY Public Key</label>
+            <label htmlFor="wg-node-pubkey">{t("nodes.fieldPublicKey")}</label>
             <input
               id="wg-node-pubkey"
               className="wg-input wg-mono"
@@ -673,7 +548,7 @@ export function NodeFormModal({
             />
           </div>
           <div className="wg-field">
-            <label htmlFor="wg-node-sid">REALITY Short ID</label>
+            <label htmlFor="wg-node-sid">{t("nodes.fieldShortId")}</label>
             <input
               id="wg-node-sid"
               className="wg-input wg-mono"
@@ -684,9 +559,7 @@ export function NodeFormModal({
         </div>
 
         <div className="wg-field">
-          <label htmlFor="wg-node-privkey">
-            REALITY Private Key (write-only, оставить пустым чтобы не менять)
-          </label>
+          <label htmlFor="wg-node-privkey">{t("nodes.fieldPrivateKey")}</label>
           <input
             id="wg-node-privkey"
             className="wg-input wg-mono"
@@ -698,9 +571,7 @@ export function NodeFormModal({
         </div>
 
         <div className="wg-field">
-          <label htmlFor="wg-node-slotports">
-            Relay Slot Ports JSON (напр. {`{"1":8446}`})
-          </label>
+          <label htmlFor="wg-node-slotports">{t("nodes.fieldRelaySlotPorts")}</label>
           <input
             id="wg-node-slotports"
             className="wg-input wg-mono"
@@ -716,7 +587,7 @@ export function NodeFormModal({
               checked={nodeForm.exit_sni_mux}
               onChange={(e) => setNodeForm({ ...nodeForm, exit_sni_mux: e.target.checked })}
             />
-            Exit SNI Mux (acceptProxyProtocol)
+            {t("nodes.fieldExitSniMux")}
           </label>
           <label className="wg-checkbox">
             <input
@@ -724,16 +595,16 @@ export function NodeFormModal({
               checked={nodeForm.enabled}
               onChange={(e) => setNodeForm({ ...nodeForm, enabled: e.target.checked })}
             />
-            Узел включён
+            {t("nodes.fieldEnabled")}
           </label>
         </div>
 
         <div className="wg-modal-footer">
           <button type="button" className="wg-btn" onClick={onClose}>
-            Отмена
+            {t("common.cancel")}
           </button>
           <button type="submit" className="wg-btn wg-btn-primary" disabled={saving}>
-            {saving ? "Сохранение…" : "Сохранить"}
+            {saving ? t("common.saving") : t("common.save")}
           </button>
         </div>
       </form>
