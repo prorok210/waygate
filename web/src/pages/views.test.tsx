@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { WaygateApiClient } from "../api/client";
 import type {
@@ -12,15 +12,25 @@ import type {
   MetricsTimeseriesDTO,
   NodeDTO,
   ProviderDTO,
+  SessionInfoDTO,
   SlotDTO,
   UserDTO,
   UserSubscriptionDTO
 } from "../api/types";
-import { LoginScreen, SecuritySettingsModal } from "../components/AuthViews";
+import {
+  buildChangePasswordPayload,
+  LoginScreen,
+  revokeOtherSessionsAndRefresh,
+  revokeSessionAndRefresh,
+  SecuritySettingsModal,
+  submitChangePassword
+} from "../components/AuthViews";
 import { SafeQrImage } from "../components/SafeQrImage";
 import {
+  ALERT_METRIC_LABELS,
   DashboardPage,
   isRuleMuted,
+  METRIC_OPTIONS,
   refreshDashboardWithSeries,
   resolveRefreshedTimeseries
 } from "./DashboardPage";
@@ -40,10 +50,15 @@ import {
   PROVIDER_FIELDS
 } from "./IpProvidersPage";
 import {
+  applyRealityKeypairToForm,
   buildNodePayload,
+  downloadAndSaveBackup,
   emptyNodeForm,
+  generateAndApplyRealityKeypair,
   NodesAuditPage,
-  nodeToFormState
+  nodeToFormState,
+  sendTelegramTestNotification,
+  triggerBlobDownload
 } from "./NodesAuditPage";
 import { UpstreamsPage } from "./UpstreamsPage";
 import { UsersPage } from "./UsersPage";
@@ -222,6 +237,163 @@ describe("Auth views (Login & Security 2FA modal)", () => {
     expect(withoutQrHtml).not.toContain('alt="TOTP QR"');
     expect(withoutQrHtml).not.toContain("wg-qr-box");
     expect(withoutQrHtml).not.toContain("отклонён проверкой безопасности");
+  });
+
+  it("renders password change form (with conditional 2FA input) and active sessions management", async () => {
+    const sampleSessions: SessionInfoDTO[] = [
+      {
+        id: 1,
+        current: true,
+        user_agent: "Mozilla/5.0 WaygateOperator/1.0",
+        created_at: "2026-05-01T08:00:00Z",
+        last_seen_at: "2026-05-01T12:00:00Z",
+        expires_at: "2026-05-08T08:00:00Z"
+      },
+      {
+        id: 2,
+        current: false,
+        user_agent: "Mozilla/5.0 SecondaryLaptop/2.0",
+        created_at: "2026-05-01T07:00:00Z",
+        last_seen_at: "2026-05-01T09:15:00Z",
+        expires_at: "2026-05-08T07:00:00Z"
+      }
+    ];
+
+    const noTotpHtml = renderToStaticMarkup(
+      <SecuritySettingsModal
+        open={true}
+        admin={{ id: 1, username: "operator", totp_enabled: false }}
+        api={stubApi}
+        onClose={() => undefined}
+        onAdminUpdated={() => undefined}
+        initialSessions={sampleSessions}
+      />
+    );
+    expect(noTotpHtml).toContain("Смена пароля");
+    expect(noTotpHtml).toContain('id="wg-pwd-current"');
+    expect(noTotpHtml).toContain('id="wg-pwd-new"');
+    expect(noTotpHtml).toContain('id="wg-pwd-confirm"');
+    expect(noTotpHtml).not.toContain('id="wg-pwd-totp"');
+    expect(noTotpHtml).toContain("Активные сессии");
+    expect(noTotpHtml).toContain("Mozilla/5.0 WaygateOperator/1.0");
+    expect(noTotpHtml).toContain("Mozilla/5.0 SecondaryLaptop/2.0");
+    expect(noTotpHtml).toContain("Текущая");
+    expect(noTotpHtml).toContain("Завершить остальные сессии");
+    // Exactly one per-row "Завершить" button (only for non-current session id=2)
+    expect(noTotpHtml.match(/>Завершить<\/button>/g)).toHaveLength(1);
+
+    const withTotpHtml = renderToStaticMarkup(
+      <SecuritySettingsModal
+        open={true}
+        admin={{ id: 1, username: "operator", totp_enabled: true }}
+        api={stubApi}
+        onClose={() => undefined}
+        onAdminUpdated={() => undefined}
+        initialSessions={[sampleSessions[0]]}
+      />
+    );
+    expect(withTotpHtml).toContain('id="wg-pwd-totp"');
+    // No non-current sessions -> no per-row "Завершить" button
+    expect(withTotpHtml.match(/>Завершить<\/button>/g)).toBeNull();
+
+    // Client-side password mismatch validation rejects before making any API request
+    const mismatch = buildChangePasswordPayload({
+      currentPassword: "old-example-password",
+      newPassword: "new-example-password",
+      confirmPassword: "different-password",
+      totpEnabled: false,
+      totpCode: ""
+    });
+    expect(mismatch.payload).toBeNull();
+    expect(mismatch.error).toContain("не совпадают");
+
+    const calls: Array<{ method: string; url: string; body: unknown }> = [];
+    let currentSessions = [...sampleSessions];
+    const mockApi = new WaygateApiClient({
+      fetchImpl: async (input, init) => {
+        const url = typeof input === "string" ? input : input.toString();
+        const method = (init?.method ?? "GET").toUpperCase();
+        const body = typeof init?.body === "string" ? JSON.parse(init.body) : undefined;
+        calls.push({ method, url, body });
+
+        if (url === "/api/v1/auth/change-password" && method === "POST") {
+          return new Response(
+            JSON.stringify({ ok: true, csrf_token: "csrf-after-password-change" }),
+            { status: 200, headers: { "content-type": "application/json" } }
+          );
+        }
+        if (url === "/api/v1/auth/sessions/2" && method === "DELETE") {
+          currentSessions = currentSessions.filter((s) => s.id !== 2);
+          return new Response(JSON.stringify({ ok: true }), {
+            status: 200,
+            headers: { "content-type": "application/json" }
+          });
+        }
+        if (url === "/api/v1/auth/sessions/revoke-others" && method === "POST") {
+          const removed = currentSessions.filter((s) => !s.current).length;
+          currentSessions = currentSessions.filter((s) => s.current);
+          return new Response(JSON.stringify({ revoked: removed }), {
+            status: 200,
+            headers: { "content-type": "application/json" }
+          });
+        }
+        if (url === "/api/v1/auth/sessions" && method === "GET") {
+          return new Response(JSON.stringify({ items: currentSessions }), {
+            status: 200,
+            headers: { "content-type": "application/json" }
+          });
+        }
+        return new Response("{}", { status: 404 });
+      }
+    });
+    mockApi.setCsrfToken("csrf-initial");
+
+    // Mismatched passwords must not call backend
+    const mismatchResult = await submitChangePassword(mockApi, {
+      currentPassword: "old-example-password",
+      newPassword: "new-example-password",
+      confirmPassword: "wrong-confirm-password",
+      totpEnabled: true,
+      totpCode: "123456"
+    });
+    expect(mismatchResult.ok).toBe(false);
+    expect(calls).toHaveLength(0);
+
+    // Valid password change with 2FA submits payload and rotates CSRF token
+    const okResult = await submitChangePassword(mockApi, {
+      currentPassword: "old-example-password",
+      newPassword: "new-example-password",
+      confirmPassword: "new-example-password",
+      totpEnabled: true,
+      totpCode: " 654321 "
+    });
+    expect(okResult).toEqual({ ok: true, error: null });
+    expect(mockApi.getCsrfToken()).toBe("csrf-after-password-change");
+    expect(calls[0]).toEqual({
+      method: "POST",
+      url: "/api/v1/auth/change-password",
+      body: {
+        current_password: "old-example-password",
+        new_password: "new-example-password",
+        totp_code: "654321"
+      }
+    });
+
+    // Revoking a single non-current session refreshes the list
+    const afterSingleRevoke = await revokeSessionAndRefresh(mockApi, 2);
+    expect(afterSingleRevoke).toHaveLength(1);
+    expect(afterSingleRevoke[0].current).toBe(true);
+
+    // Re-add two secondary sessions and test revoke-others + refresh
+    currentSessions = [
+      sampleSessions[0],
+      sampleSessions[1],
+      { ...sampleSessions[1], id: 3, user_agent: "Tablet/1.0" }
+    ];
+    const afterRevokeOthers = await revokeOtherSessionsAndRefresh(mockApi);
+    expect(afterRevokeOthers.revoked).toBe(2);
+    expect(afterRevokeOthers.sessions).toHaveLength(1);
+    expect(afterRevokeOthers.sessions[0].id).toBe(1);
   });
 });
 
@@ -621,6 +793,42 @@ describe("DashboardPage (Metrics, Charts, Alerts)", () => {
       })
     ).toBe(fallbackSeries);
   });
+
+  it("exposes cert_expiry_days in alert metric selector and label map", () => {
+    expect(ALERT_METRIC_LABELS.cert_expiry_days).toBe("Срок mTLS-сертификата (дни)");
+    expect(METRIC_OPTIONS).toContainEqual({
+      value: "cert_expiry_days",
+      label: "Срок mTLS-сертификата (дни)"
+    });
+
+    const certRule: AlertRuleDTO = {
+      id: 41,
+      name: "mTLS Cert Expiring",
+      metric: "cert_expiry_days",
+      operator: "<",
+      threshold: 14,
+      duration_sec: 0,
+      severity: "critical",
+      enabled: true,
+      muted_until: null
+    };
+
+    const html = renderToStaticMarkup(
+      <DashboardPage
+        api={stubApi}
+        initialSummary={{ nodes: [], active_alerts_count: 0, total_users: 0, active_users: 0 }}
+        initialRules={[certRule]}
+        initialEvents={[]}
+        initialRuleModalOpen={true}
+      />
+    );
+
+    expect(html).toContain("cert_expiry_days &lt; 14");
+    expect(html).toContain("Срок mTLS-сертификата (дни)");
+    expect(html).toContain(
+      '<option value="cert_expiry_days">Срок mTLS-сертификата (дни)</option>'
+    );
+  });
 });
 
 describe("UsersPage and SafeQrImage", () => {
@@ -905,6 +1113,229 @@ describe("NodesAuditPage", () => {
       {}
     );
     expect(switchedModePayload.reality_dest).toBe("");
+  });
+
+  it("renders client_transport badges, relay target exit name, operational toolbar, keygen button, and role-scoped target exit selector", () => {
+    const waveCNodes: NodeDTO[] = [
+      {
+        ...SAMPLE_NODES[0],
+        client_transport: "vision",
+        target_exit_node_id: 2
+      },
+      {
+        ...SAMPLE_NODES[1],
+        client_transport: "xhttp",
+        target_exit_node_id: null
+      }
+    ];
+
+    const tableHtml = renderToStaticMarkup(
+      <NodesAuditPage api={stubApi} initialNodes={waveCNodes} initialAudit={[]} />
+    );
+    expect(tableHtml).toContain("Тест Telegram");
+    expect(tableHtml).toContain("Скачать бэкап БД");
+    expect(tableHtml).toContain("vision");
+    expect(tableHtml).toContain("xhttp");
+    expect(tableHtml).toContain("exit: exit-1");
+
+    // Relay create/edit modal shows keygen button, client_transport select, and target_exit_node_id select with only exit nodes
+    const relayEditHtml = renderToStaticMarkup(
+      <NodesAuditPage
+        api={stubApi}
+        initialNodes={waveCNodes}
+        initialAudit={[]}
+        initialEditingNode={waveCNodes[0]}
+      />
+    );
+    expect(relayEditHtml).toContain("Сгенерировать ключи");
+    expect(relayEditHtml).toContain('id="wg-node-transport"');
+    expect(relayEditHtml).toContain("XHTTP (по умолчанию)");
+    expect(relayEditHtml).toContain("Vision TCP / sing-box 1.12+");
+    expect(relayEditHtml).toContain('id="wg-node-target-exit"');
+    expect(relayEditHtml).toContain("Авто (основной Exit)");
+
+    const exitSelectMatch = relayEditHtml.match(
+      /<select id="wg-node-target-exit"[\s\S]*?<\/select>/
+    );
+    expect(exitSelectMatch).not.toBeNull();
+    expect(exitSelectMatch?.[0]).toContain('value="2"');
+    expect(exitSelectMatch?.[0]).toContain("exit-1");
+    expect(exitSelectMatch?.[0]).not.toContain("relay-1");
+
+    // Exit node modal hides target_exit_node_id selector
+    const exitEditHtml = renderToStaticMarkup(
+      <NodesAuditPage
+        api={stubApi}
+        initialNodes={waveCNodes}
+        initialAudit={[]}
+        initialEditingNode={waveCNodes[1]}
+      />
+    );
+    expect(exitEditHtml).toContain("Сгенерировать ключи");
+    expect(exitEditHtml).toContain('id="wg-node-transport"');
+    expect(exitEditHtml).not.toContain('id="wg-node-target-exit"');
+  });
+
+  it("populates REALITY keypair via keygen, builds client_transport & target_exit_node_id payloads, and executes Telegram test and backup download", async () => {
+    const mockApi = new WaygateApiClient({
+      fetchImpl: async (input, init) => {
+        const url = typeof input === "string" ? input : input.toString();
+        const method = (init?.method ?? "GET").toUpperCase();
+        if (url === "/api/v1/nodes/reality-keygen" && method === "POST") {
+          return new Response(
+            JSON.stringify({
+              private_key: "fixture-generated-priv",
+              public_key: "fixture-generated-pub",
+              short_id: "deadbeef01020304"
+            }),
+            { status: 200, headers: { "content-type": "application/json" } }
+          );
+        }
+        if (url === "/api/v1/notify/test" && method === "POST") {
+          return new Response(JSON.stringify({ ok: true, sent_to: 3 }), {
+            status: 200,
+            headers: { "content-type": "application/json" }
+          });
+        }
+        if (url === "/api/v1/system/backup" && method === "POST") {
+          return new Response(new Uint8Array([1, 2, 3, 4]), {
+            status: 200,
+            headers: {
+              "content-type": "application/octet-stream",
+              "content-disposition": 'attachment; filename="waygate-backup.db"'
+            }
+          });
+        }
+        return new Response("{}", { status: 404 });
+      }
+    });
+    mockApi.setCsrfToken("csrf-ops");
+
+    // Keygen populates private_key, public_key, short_id without clobbering other fields
+    const baseForm = {
+      ...emptyNodeForm(),
+      name: "relay-vision",
+      reality_sni: "relay.example.com",
+      client_transport: "vision" as const,
+      target_exit_node_id: "2"
+    };
+    const populatedForm = await generateAndApplyRealityKeypair(mockApi, baseForm);
+    expect(populatedForm.name).toBe("relay-vision");
+    expect(populatedForm.reality_private_key).toBe("fixture-generated-priv");
+    expect(populatedForm.reality_public_key).toBe("fixture-generated-pub");
+    expect(populatedForm.reality_short_id).toBe("deadbeef01020304");
+
+    // Pure helper preserves existing values too
+    const manualApplied = applyRealityKeypairToForm(baseForm, {
+      private_key: "k-priv",
+      public_key: "k-pub",
+      short_id: "11223344"
+    });
+    expect(manualApplied.reality_short_id).toBe("11223344");
+
+    // Relay with explicit exit node id
+    const relayPayload = buildNodePayload(populatedForm, {});
+    expect(relayPayload.client_transport).toBe("vision");
+    expect(relayPayload.target_exit_node_id).toBe(2);
+    expect(relayPayload.reality_private_key).toBe("fixture-generated-priv");
+
+    // Relay with Auto ("") sends target_exit_node_id: null
+    const autoRelayPayload = buildNodePayload(
+      { ...populatedForm, target_exit_node_id: "" },
+      {}
+    );
+    expect(autoRelayPayload.target_exit_node_id).toBeNull();
+
+    // Creating an exit node omits target_exit_node_id
+    const exitCreatePayload = buildNodePayload(
+      { ...emptyNodeForm(), name: "exit-new", role: "exit", reality_sni: "exit.example.com" },
+      {}
+    );
+    expect(exitCreatePayload.target_exit_node_id).toBeUndefined();
+    expect("target_exit_node_id" in JSON.parse(JSON.stringify(exitCreatePayload))).toBe(false);
+
+    // Changing an existing relay with target_exit_node_id -> exit on PATCH sends target_exit_node_id: null
+    const relayWithExit: NodeDTO = {
+      ...SAMPLE_NODES[0],
+      client_transport: "vision",
+      target_exit_node_id: 2
+    };
+    const relayFormFromDto = nodeToFormState(relayWithExit);
+    expect(relayFormFromDto.client_transport).toBe("vision");
+    expect(relayFormFromDto.target_exit_node_id).toBe("2");
+
+    const roleChangedPayload = buildNodePayload(
+      { ...relayFormFromDto, role: "exit", target_exit_node_id: "" },
+      {},
+      relayWithExit
+    );
+    expect(roleChangedPayload.target_exit_node_id).toBeNull();
+
+    // Editing an existing exit node without prior target_exit omits target_exit_node_id
+    const exitEditPayload = buildNodePayload(
+      nodeToFormState(SAMPLE_NODES[1]),
+      {},
+      SAMPLE_NODES[1]
+    );
+    expect(exitEditPayload.target_exit_node_id).toBeUndefined();
+
+    // Telegram test notification helper
+    const notifyMsg = await sendTelegramTestNotification(mockApi);
+    expect(notifyMsg).toBe("Тестовое уведомление отправлено (чатов: 3)");
+
+    // Backup download helper invokes safe downloader callback with blob + filename
+    const downloaded: Array<{ size: number; filename: string }> = [];
+    const savedFilename = await downloadAndSaveBackup(mockApi, (blob, filename) => {
+      downloaded.push({ size: blob.size, filename });
+    });
+    expect(savedFilename).toBe("waygate-backup.db");
+    expect(downloaded).toEqual([{ size: 4, filename: "waygate-backup.db" }]);
+
+    // triggerBlobDownload creates object URL, clicks temporary <a download>, removes it, and revokes URL
+    const createObjectURL = vi.fn(() => "blob:waygate-test-backup");
+    const revokeObjectURL = vi.fn();
+    const click = vi.fn();
+    const removeChild = vi.fn();
+    const fakeAnchor: Record<string, unknown> = {
+      href: "",
+      download: "",
+      rel: "",
+      style: { display: "" },
+      click,
+      parentNode: { removeChild }
+    };
+    const appendChild = vi.fn();
+    const prevDoc = globalThis.document;
+    const prevCreate = URL.createObjectURL;
+    const prevRevoke = URL.revokeObjectURL;
+    try {
+      URL.createObjectURL = createObjectURL;
+      URL.revokeObjectURL = revokeObjectURL;
+      Object.defineProperty(globalThis, "document", {
+        value: {
+          createElement: vi.fn(() => fakeAnchor),
+          body: { appendChild }
+        },
+        configurable: true,
+        writable: true
+      });
+      triggerBlobDownload(new Blob(["test"]), "waygate-backup.db");
+      expect(createObjectURL).toHaveBeenCalledTimes(1);
+      expect(fakeAnchor.href).toBe("blob:waygate-test-backup");
+      expect(fakeAnchor.download).toBe("waygate-backup.db");
+      expect(appendChild).toHaveBeenCalledWith(fakeAnchor);
+      expect(click).toHaveBeenCalledTimes(1);
+      expect(removeChild).toHaveBeenCalledWith(fakeAnchor);
+      expect(revokeObjectURL).toHaveBeenCalledWith("blob:waygate-test-backup");
+    } finally {
+      URL.createObjectURL = prevCreate;
+      URL.revokeObjectURL = prevRevoke;
+      Object.defineProperty(globalThis, "document", {
+        value: prevDoc,
+        configurable: true,
+        writable: true
+      });
+    }
   });
 });
 

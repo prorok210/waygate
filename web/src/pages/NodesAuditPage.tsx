@@ -1,14 +1,22 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
-import type { WaygateApiClient } from "../api/client";
+import { ApiError, type WaygateApiClient } from "../api/client";
 import type {
   AuditLogDTO,
+  ClientTransport,
   NodeCreateInput,
   NodeDTO,
   NodePatchInput,
   NodeRole,
+  RealityKeypairDTO,
   RealityMode
 } from "../api/types";
-import { PlusIcon, RefreshIcon } from "../components/Icons";
+import {
+  DownloadIcon,
+  KeyIcon,
+  PlusIcon,
+  RefreshIcon,
+  SendIcon
+} from "../components/Icons";
 import { Modal } from "../components/Modal";
 import { formatDateTime, shortHash } from "../utils/format";
 
@@ -39,6 +47,8 @@ export interface NodeFormState {
   reality_public_key: string;
   reality_short_id: string;
   host_label_base: string;
+  client_transport: ClientTransport;
+  target_exit_node_id: string;
   enabled: boolean;
 }
 
@@ -62,6 +72,8 @@ export function emptyNodeForm(): NodeFormState {
     reality_public_key: "",
     reality_short_id: "",
     host_label_base: "",
+    client_transport: "xhttp",
+    target_exit_node_id: "",
     enabled: true
   };
 }
@@ -86,13 +98,84 @@ export function nodeToFormState(node: NodeDTO): NodeFormState {
     reality_public_key: node.reality_public_key,
     reality_short_id: node.reality_short_id,
     host_label_base: node.host_label_base,
+    client_transport: node.client_transport ?? "xhttp",
+    target_exit_node_id:
+      node.role === "relay" && node.target_exit_node_id != null
+        ? String(node.target_exit_node_id)
+        : "",
     enabled: node.enabled
   };
 }
 
+export function applyRealityKeypairToForm(
+  form: NodeFormState,
+  pair: RealityKeypairDTO
+): NodeFormState {
+  return {
+    ...form,
+    reality_private_key: pair.private_key,
+    reality_public_key: pair.public_key,
+    reality_short_id: pair.short_id
+  };
+}
+
+export async function generateAndApplyRealityKeypair(
+  api: WaygateApiClient,
+  form: NodeFormState
+): Promise<NodeFormState> {
+  const pair = await api.generateRealityKeypair();
+  return applyRealityKeypairToForm(form, pair);
+}
+
+export function triggerBlobDownload(blob: Blob, filename: string): void {
+  if (
+    typeof document === "undefined" ||
+    typeof URL === "undefined" ||
+    typeof URL.createObjectURL !== "function"
+  ) {
+    return;
+  }
+  const objectUrl = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = objectUrl;
+  link.download = filename;
+  link.rel = "noopener";
+  link.style.display = "none";
+  let appended = false;
+  try {
+    document.body.appendChild(link);
+    appended = true;
+    link.click();
+  } finally {
+    if (appended && link.parentNode) {
+      link.parentNode.removeChild(link);
+    }
+    if (typeof URL.revokeObjectURL === "function") {
+      URL.revokeObjectURL(objectUrl);
+    }
+  }
+}
+
+export async function downloadAndSaveBackup(
+  api: WaygateApiClient,
+  downloader: (blob: Blob, filename: string) => void = triggerBlobDownload
+): Promise<string> {
+  const { blob, filename } = await api.downloadSystemBackup();
+  downloader(blob, filename);
+  return filename;
+}
+
+export async function sendTelegramTestNotification(
+  api: WaygateApiClient
+): Promise<string> {
+  const res = await api.sendTestNotification();
+  return `Тестовое уведомление отправлено (чатов: ${res.sent_to})`;
+}
+
 export function buildNodePayload(
   nodeForm: NodeFormState,
-  parsedRelayPorts?: Record<string, number>
+  parsedRelayPorts?: Record<string, number>,
+  previousNode?: Pick<NodeDTO, "role" | "target_exit_node_id"> | null
 ): NodeCreateInput {
   const isPatch = nodeForm.id !== null;
   const optStr = (val: string): string | undefined => {
@@ -122,8 +205,21 @@ export function buildNodePayload(
     reality_public_key: optStr(nodeForm.reality_public_key),
     reality_short_id: optStr(nodeForm.reality_short_id),
     host_label_base: optStr(nodeForm.host_label_base),
+    client_transport: nodeForm.client_transport,
     enabled: nodeForm.enabled
   };
+  if (nodeForm.role === "relay") {
+    const trimmedExitId = nodeForm.target_exit_node_id.trim();
+    const parsedExitId = trimmedExitId ? Number(trimmedExitId) : Number.NaN;
+    payload.target_exit_node_id =
+      Number.isInteger(parsedExitId) && parsedExitId > 0 ? parsedExitId : null;
+  } else if (
+    isPatch &&
+    (previousNode?.role === "relay" ||
+      (previousNode?.target_exit_node_id ?? null) !== null)
+  ) {
+    payload.target_exit_node_id = null;
+  }
   if (nodeForm.reality_private_key.trim()) {
     payload.reality_private_key = nodeForm.reality_private_key.trim();
   }
@@ -151,9 +247,15 @@ export function NodesAuditPage({
   const [modalOpen, setModalOpen] = useState(
     initialModalOpen ?? initialEditingNode !== null
   );
+  const [editingOriginalNode, setEditingOriginalNode] = useState<NodeDTO | null>(
+    initialEditingNode
+  );
   const [nodeForm, setNodeForm] = useState<NodeFormState>(
     initialEditingNode ? nodeToFormState(initialEditingNode) : emptyNodeForm()
   );
+  const [keygenBusy, setKeygenBusy] = useState(false);
+  const [modalError, setModalError] = useState<string | null>(null);
+  const [modalNotice, setModalNotice] = useState<string | null>(null);
 
   const loadAll = useCallback(async () => {
     setLoading(true);
@@ -185,18 +287,84 @@ export function NodesAuditPage({
   }, [initialAudit, initialNodes, loadAll]);
 
   function openCreateNode() {
+    setEditingOriginalNode(null);
     setNodeForm(emptyNodeForm());
+    setModalError(null);
+    setModalNotice(null);
     setModalOpen(true);
   }
 
   function openEditNode(node: NodeDTO) {
+    setEditingOriginalNode(node);
     setNodeForm(nodeToFormState(node));
+    setModalError(null);
+    setModalNotice(null);
     setModalOpen(true);
+  }
+
+  function closeNodeModal() {
+    setModalOpen(false);
+    setModalError(null);
+    setModalNotice(null);
+  }
+
+  async function handleGenerateRealityKeys() {
+    setKeygenBusy(true);
+    setModalError(null);
+    setModalNotice(null);
+    try {
+      const pair = await api.generateRealityKeypair();
+      setNodeForm((prev) => applyRealityKeypairToForm(prev, pair));
+      setModalNotice("Ключи REALITY сгенерированы. Нажмите «Сохранить», чтобы применить.");
+    } catch (err) {
+      setModalError(
+        err instanceof Error ? err.message : "Не удалось сгенерировать ключи REALITY"
+      );
+    } finally {
+      setKeygenBusy(false);
+    }
+  }
+
+  async function handleTestTelegram() {
+    setBusyKey("notify-test");
+    setError(null);
+    setNotice(null);
+    try {
+      const msg = await sendTelegramTestNotification(api);
+      setNotice(msg);
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 503 && err.message === "HTTP 503") {
+        setError("Telegram-уведомления отключены.");
+      } else {
+        setError(
+          err instanceof Error
+            ? err.message
+            : "Не удалось отправить тестовое уведомление"
+        );
+      }
+    } finally {
+      setBusyKey(null);
+    }
+  }
+
+  async function handleDownloadBackup() {
+    setBusyKey("system-backup");
+    setError(null);
+    setNotice(null);
+    try {
+      const filename = await downloadAndSaveBackup(api);
+      setNotice(`Бэкап БД сохранён (${filename}).`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Не удалось скачать бэкап БД");
+    } finally {
+      setBusyKey(null);
+    }
   }
 
   async function handleSaveNode(event: FormEvent) {
     event.preventDefault();
     setError(null);
+    setModalError(null);
 
     let parsedRelayPorts: Record<string, number> | undefined;
     if (nodeForm.relay_slot_ports.trim()) {
@@ -211,16 +379,19 @@ export function NodesAuditPage({
           parsedRelayPorts[k] = num;
         }
       } catch (err) {
-        setError(
+        const msg =
           err instanceof Error
             ? `Ошибка в relay_slot_ports JSON: ${err.message}`
-            : "Некорректный JSON в relay_slot_ports"
-        );
+            : "Некорректный JSON в relay_slot_ports";
+        setModalError(msg);
         return;
       }
     }
 
-    const payload = buildNodePayload(nodeForm, parsedRelayPorts);
+    const previousNode =
+      editingOriginalNode ??
+      (nodeForm.id !== null ? nodes.find((n) => n.id === nodeForm.id) ?? null : null);
+    const payload = buildNodePayload(nodeForm, parsedRelayPorts, previousNode);
 
     setBusyKey("save-node");
     try {
@@ -232,11 +403,13 @@ export function NodesAuditPage({
         await api.updateNode(nodeForm.id, patchPayload);
         setNotice(`Узел «${payload.name}» обновлён.`);
       }
-      setModalOpen(false);
+      closeNodeModal();
+      setEditingOriginalNode(null);
       setNodeForm(emptyNodeForm());
       await loadAll();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Не удалось сохранить узел");
+      const msg = err instanceof Error ? err.message : "Не удалось сохранить узел";
+      setModalError(msg);
     } finally {
       setBusyKey(null);
     }
@@ -292,6 +465,14 @@ export function NodesAuditPage({
     }
   }
 
+  const exitNodes = nodes.filter((n) => n.role === "exit");
+  const exitNameById = new Map(exitNodes.map((n) => [n.id, n.name]));
+  const selectableExitNodes = exitNodes.filter((n) => n.id !== nodeForm.id);
+  const hasUnknownSelectedExit =
+    nodeForm.role === "relay" &&
+    nodeForm.target_exit_node_id !== "" &&
+    !selectableExitNodes.some((n) => String(n.id) === nodeForm.target_exit_node_id);
+
   return (
     <>
       {error ? (
@@ -322,6 +503,24 @@ export function NodesAuditPage({
             </p>
           </div>
           <div className="wg-btn-group">
+            <button
+              type="button"
+              className="wg-btn wg-btn-sm"
+              disabled={busyKey === "notify-test"}
+              onClick={() => void handleTestTelegram()}
+            >
+              <SendIcon size={14} />
+              {busyKey === "notify-test" ? "Отправка…" : "Тест Telegram"}
+            </button>
+            <button
+              type="button"
+              className="wg-btn wg-btn-sm"
+              disabled={busyKey === "system-backup"}
+              onClick={() => void handleDownloadBackup()}
+            >
+              <DownloadIcon size={14} />
+              {busyKey === "system-backup" ? "Подготовка…" : "Скачать бэкап БД"}
+            </button>
             <button
               type="button"
               className="wg-btn wg-btn-sm"
@@ -358,87 +557,111 @@ export function NodesAuditPage({
                 </tr>
               </thead>
               <tbody>
-                {nodes.map((node) => (
-                  <tr key={node.id}>
-                    <td>
-                      <div className="wg-kv">
-                        <strong>{node.name}</strong>
-                        <span className="wg-badge wg-badge-info">{node.role}</span>
-                        <span
-                          className={`wg-badge ${
-                            node.enabled ? "wg-badge-ok" : "wg-badge-warn"
-                          }`}
-                        >
-                          {node.enabled ? "Вкл" : "Выкл"}
-                        </span>
-                      </div>
-                      {node.host_label_base ? (
-                        <div className="wg-small wg-muted">label: {node.host_label_base}</div>
-                      ) : null}
-                    </td>
-                    <td className="wg-small wg-mono">
-                      <div>mTLS: {node.agent_addr}</div>
-                      {node.public_ipv4 ? <div>v4: {node.public_ipv4}</div> : null}
-                      {node.public_ipv6 ? <div>v6: {node.public_ipv6}</div> : null}
-                    </td>
-                    <td className="wg-small">
-                      <span className="wg-badge">{node.reality_mode}</span>
-                      <div className="wg-mono" style={{ marginTop: 3 }}>
-                        SNI: {node.reality_sni || "—"}
-                      </div>
-                      {node.reality_mode === "external" && node.reality_dest ? (
-                        <div className="wg-mono wg-muted">dest: {node.reality_dest}</div>
-                      ) : null}
-                    </td>
-                    <td className="wg-small wg-mono">
-                      <div>v: {node.last_xray_version || "—"}</div>
-                      <div className="wg-muted">
-                        hash: {shortHash(node.last_config_hash)}
-                      </div>
-                    </td>
-                    <td className="wg-small">
-                      <div>{formatDateTime(node.last_seen_at)}</div>
-                      {node.last_error ? (
-                        <div style={{ color: "var(--danger)" }}>{node.last_error}</div>
-                      ) : null}
-                    </td>
-                    <td>
-                      <div className="wg-btn-group">
-                        <button
-                          type="button"
-                          className="wg-btn wg-btn-info wg-btn-sm"
-                          disabled={busyKey === `sync-${node.id}`}
-                          onClick={() => void handleSync(node)}
-                        >
-                          Синхронизировать
-                        </button>
-                        <button
-                          type="button"
-                          className="wg-btn wg-btn-sm"
-                          disabled={busyKey === `restart-${node.id}`}
-                          onClick={() => void handleRestart(node)}
-                        >
-                          Перезапустить Xray
-                        </button>
-                        <button
-                          type="button"
-                          className="wg-btn wg-btn-sm"
-                          onClick={() => openEditNode(node)}
-                        >
-                          Изм.
-                        </button>
-                        <button
-                          type="button"
-                          className="wg-btn wg-btn-danger wg-btn-sm"
-                          disabled={busyKey === `del-${node.id}`}
-                          onClick={() => void handleDelete(node)}
-                        >
-                          Удалить
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
+                {nodes.map((node) => {
+                  const clientTransport = node.client_transport ?? "xhttp";
+                  const targetExitLabel =
+                    node.role === "relay" && node.target_exit_node_id != null
+                      ? (exitNameById.get(node.target_exit_node_id) ??
+                        `#${node.target_exit_node_id}`)
+                      : null;
+                  return (
+                    <tr key={node.id}>
+                      <td>
+                        <div className="wg-kv">
+                          <strong>{node.name}</strong>
+                          <span className="wg-badge wg-badge-info">{node.role}</span>
+                          <span
+                            className={`wg-badge ${
+                              node.enabled ? "wg-badge-ok" : "wg-badge-warn"
+                            }`}
+                          >
+                            {node.enabled ? "Вкл" : "Выкл"}
+                          </span>
+                        </div>
+                        {node.host_label_base ? (
+                          <div className="wg-small wg-muted">
+                            label: {node.host_label_base}
+                          </div>
+                        ) : null}
+                        {targetExitLabel ? (
+                          <div className="wg-small wg-muted">
+                            exit: {targetExitLabel}
+                          </div>
+                        ) : null}
+                      </td>
+                      <td className="wg-small wg-mono">
+                        <div>mTLS: {node.agent_addr}</div>
+                        {node.public_ipv4 ? <div>v4: {node.public_ipv4}</div> : null}
+                        {node.public_ipv6 ? <div>v6: {node.public_ipv6}</div> : null}
+                      </td>
+                      <td className="wg-small">
+                        <div className="wg-kv">
+                          <span className="wg-badge">{node.reality_mode}</span>
+                          <span
+                            className={`wg-badge ${
+                              clientTransport === "vision" ? "wg-badge-info" : ""
+                            }`}
+                          >
+                            {clientTransport}
+                          </span>
+                        </div>
+                        <div className="wg-mono" style={{ marginTop: 3 }}>
+                          SNI: {node.reality_sni || "—"}
+                        </div>
+                        {node.reality_mode === "external" && node.reality_dest ? (
+                          <div className="wg-mono wg-muted">dest: {node.reality_dest}</div>
+                        ) : null}
+                      </td>
+                      <td className="wg-small wg-mono">
+                        <div>v: {node.last_xray_version || "—"}</div>
+                        <div className="wg-muted">
+                          hash: {shortHash(node.last_config_hash)}
+                        </div>
+                      </td>
+                      <td className="wg-small">
+                        <div>{formatDateTime(node.last_seen_at)}</div>
+                        {node.last_error ? (
+                          <div style={{ color: "var(--danger)" }}>{node.last_error}</div>
+                        ) : null}
+                      </td>
+                      <td>
+                        <div className="wg-btn-group">
+                          <button
+                            type="button"
+                            className="wg-btn wg-btn-info wg-btn-sm"
+                            disabled={busyKey === `sync-${node.id}`}
+                            onClick={() => void handleSync(node)}
+                          >
+                            Синхронизировать
+                          </button>
+                          <button
+                            type="button"
+                            className="wg-btn wg-btn-sm"
+                            disabled={busyKey === `restart-${node.id}`}
+                            onClick={() => void handleRestart(node)}
+                          >
+                            Перезапустить Xray
+                          </button>
+                          <button
+                            type="button"
+                            className="wg-btn wg-btn-sm"
+                            onClick={() => openEditNode(node)}
+                          >
+                            Изм.
+                          </button>
+                          <button
+                            type="button"
+                            className="wg-btn wg-btn-danger wg-btn-sm"
+                            disabled={busyKey === `del-${node.id}`}
+                            onClick={() => void handleDelete(node)}
+                          >
+                            Удалить
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
@@ -534,9 +757,21 @@ export function NodesAuditPage({
       <Modal
         open={modalOpen}
         title={nodeForm.id === null ? "Добавить узел" : `Редактировать узел: ${nodeForm.name}`}
-        onClose={() => setModalOpen(false)}
+        onClose={closeNodeModal}
       >
         <form className="wg-form" onSubmit={handleSaveNode}>
+          {modalError ? (
+            <div className="wg-banner wg-banner-error" role="alert">
+              <span>{modalError}</span>
+            </div>
+          ) : null}
+
+          {modalNotice ? (
+            <div className="wg-banner wg-banner-ok" role="status">
+              <span>{modalNotice}</span>
+            </div>
+          ) : null}
+
           <div className="wg-form-row">
             <div className="wg-field">
               <label htmlFor="wg-node-name">Имя узла</label>
@@ -555,14 +790,69 @@ export function NodesAuditPage({
                 id="wg-node-role"
                 className="wg-select"
                 value={nodeForm.role}
-                onChange={(e) =>
-                  setNodeForm({ ...nodeForm, role: e.target.value as NodeRole })
-                }
+                onChange={(e) => {
+                  const nextRole = e.target.value as NodeRole;
+                  setNodeForm((prev) => ({
+                    ...prev,
+                    role: nextRole,
+                    target_exit_node_id:
+                      nextRole === "exit" ? "" : prev.target_exit_node_id
+                  }));
+                }}
               >
                 <option value="relay">relay</option>
                 <option value="exit">exit</option>
               </select>
             </div>
+          </div>
+
+          <div className="wg-form-row">
+            <div className="wg-field">
+              <label htmlFor="wg-node-transport">Транспорт клиентов</label>
+              <select
+                id="wg-node-transport"
+                className="wg-select"
+                value={nodeForm.client_transport}
+                onChange={(e) =>
+                  setNodeForm({
+                    ...nodeForm,
+                    client_transport: e.target.value as ClientTransport
+                  })
+                }
+              >
+                <option value="xhttp">XHTTP (по умолчанию)</option>
+                <option value="vision">Vision TCP / sing-box 1.12+</option>
+              </select>
+            </div>
+            {nodeForm.role === "relay" ? (
+              <div className="wg-field">
+                <label htmlFor="wg-node-target-exit">Целевой Exit-узел</label>
+                <select
+                  id="wg-node-target-exit"
+                  className="wg-select"
+                  value={nodeForm.target_exit_node_id}
+                  onChange={(e) =>
+                    setNodeForm({
+                      ...nodeForm,
+                      target_exit_node_id: e.target.value
+                    })
+                  }
+                >
+                  <option value="">Авто (основной Exit)</option>
+                  {selectableExitNodes.map((exitNode) => (
+                    <option key={exitNode.id} value={String(exitNode.id)}>
+                      {exitNode.name}
+                      {exitNode.enabled ? "" : " (выкл)"}
+                    </option>
+                  ))}
+                  {hasUnknownSelectedExit ? (
+                    <option value={nodeForm.target_exit_node_id}>
+                      Exit #{nodeForm.target_exit_node_id}
+                    </option>
+                  ) : null}
+                </select>
+              </div>
+            ) : null}
           </div>
 
           <div className="wg-field">
@@ -694,6 +984,21 @@ export function NodesAuditPage({
             </div>
           </div>
 
+          <div className="wg-card-header" style={{ marginBottom: 0 }}>
+            <span className="wg-small wg-muted">
+              Ключи REALITY (X25519 + Short ID)
+            </span>
+            <button
+              type="button"
+              className="wg-btn wg-btn-info wg-btn-sm"
+              disabled={keygenBusy || busyKey === "save-node"}
+              onClick={() => void handleGenerateRealityKeys()}
+            >
+              <KeyIcon size={14} />
+              {keygenBusy ? "Генерация…" : "Сгенерировать ключи"}
+            </button>
+          </div>
+
           <div className="wg-form-row">
             <div className="wg-field">
               <label htmlFor="wg-node-pubkey">REALITY Public Key</label>
@@ -768,7 +1073,7 @@ export function NodesAuditPage({
           </div>
 
           <div className="wg-modal-footer">
-            <button type="button" className="wg-btn" onClick={() => setModalOpen(false)}>
+            <button type="button" className="wg-btn" onClick={closeNodeModal}>
               Отмена
             </button>
             <button

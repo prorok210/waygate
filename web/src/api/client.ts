@@ -4,6 +4,8 @@ import type {
   AlertRuleInput,
   AuditFilterParams,
   AuditLogDTO,
+  ChangePasswordInput,
+  ChangePasswordResponse,
   ErrorEnvelope,
   HealthResponse,
   IPCheckDTO,
@@ -19,10 +21,14 @@ import type {
   NodePatchInput,
   NodeRestartResponse,
   NodeSyncResponse,
+  NotifyTestResponse,
   OkResponse,
   ProbeResultDTO,
   ProviderCreateInput,
   ProviderDTO,
+  RealityKeypairDTO,
+  RevokeOtherSessionsResponse,
+  SessionInfoDTO,
   SlotApplyInput,
   SlotDTO,
   TOTPDisableResponse,
@@ -59,6 +65,71 @@ const UNSAFE_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 const JSON_BODY_METHODS = new Set(["POST", "PUT", "PATCH"]);
 const CSRF_COOKIE_NAME = "waygate_csrf";
 const CSRF_HEADER_NAME = "X-Waygate-CSRF";
+const DEFAULT_BACKUP_FILENAME = "waygate-backup.db";
+
+export function extractSafeDownloadFilename(
+  contentDisposition: string | null | undefined,
+  fallback: string = DEFAULT_BACKUP_FILENAME
+): string {
+  if (!contentDisposition) {
+    return fallback;
+  }
+
+  let rawCandidate: string | null = null;
+  const extMatch = contentDisposition.match(/filename\*\s*=\s*([^;\r\n]+)/i);
+  if (extMatch?.[1]) {
+    const stripped = extMatch[1].trim().replace(/^"(.*)"$/, "$1");
+    const rfc5987 = stripped.match(/^[^']*'[^']*'(.*)$/);
+    const encoded = rfc5987 ? rfc5987[1] : stripped;
+    try {
+      rawCandidate = decodeURIComponent(encoded);
+    } catch {
+      rawCandidate = encoded;
+    }
+  } else {
+    const plainMatch = contentDisposition.match(
+      /filename\s*=\s*(?:"([^"\\]*(?:\\.[^"\\]*)*)"|([^;\s\r\n]+))/i
+    );
+    if (plainMatch?.[1] !== undefined) {
+      rawCandidate = plainMatch[1].replace(/\\(.)/g, "$1");
+    } else if (plainMatch?.[2] !== undefined) {
+      rawCandidate = plainMatch[2];
+    }
+  }
+
+  if (!rawCandidate) {
+    return fallback;
+  }
+
+  const trimmed = rawCandidate.trim();
+  if (
+    !trimmed ||
+    trimmed.length > 128 ||
+    trimmed.startsWith(".") ||
+    trimmed.includes("/") ||
+    trimmed.includes("\\") ||
+    trimmed.includes("..") ||
+    /[\x00-\x1f\x7f]/.test(trimmed)
+  ) {
+    return fallback;
+  }
+
+  const sanitized = trimmed
+    .replace(/[^A-Za-z0-9._ -]/g, "_")
+    .replace(/\s+/g, " ")
+    .trim();
+
+  if (
+    !sanitized ||
+    sanitized.startsWith(".") ||
+    sanitized.includes("..") ||
+    !/[A-Za-z0-9]/.test(sanitized)
+  ) {
+    return fallback;
+  }
+
+  return sanitized;
+}
 
 export function readCookie(name: string, cookieSource?: string): string | null {
   const raw =
@@ -121,6 +192,45 @@ export class WaygateApiClient {
     return this.csrfToken ?? readCookie(CSRF_COOKIE_NAME);
   }
 
+  private syncRotatedCsrfToken(token?: string): void {
+    if (token) {
+      this.setCsrfToken(token);
+      return;
+    }
+    const rotatedCsrf = readCookie(CSRF_COOKIE_NAME);
+    if (rotatedCsrf) {
+      this.setCsrfToken(rotatedCsrf);
+    }
+  }
+
+  private async parseErrorResponse(
+    response: Response
+  ): Promise<{ code: string; message: string }> {
+    const contentType = response.headers.get("content-type") ?? "";
+    const isJson = contentType.includes("application/json");
+    let payload: unknown = null;
+    if (isJson) {
+      try {
+        payload = await response.json();
+      } catch {
+        payload = null;
+      }
+    } else {
+      const text = await response.text();
+      payload = text ? { error: text } : null;
+    }
+    const env = (payload ?? {}) as Partial<ErrorEnvelope>;
+    const code =
+      typeof env.code === "string" && env.code
+        ? env.code
+        : `http_${response.status}`;
+    const message =
+      typeof env.error === "string" && env.error
+        ? env.error
+        : `HTTP ${response.status}`;
+    return { code, message };
+  }
+
   private async request<T>(
     method: string,
     path: string,
@@ -154,6 +264,15 @@ export class WaygateApiClient {
       return undefined as T;
     }
 
+    if (!response.ok) {
+      const { code, message } = await this.parseErrorResponse(response);
+      if (response.status === 401 && !opts?.skipAuthRedirect) {
+        this.csrfToken = null;
+        this.onUnauthorized?.();
+      }
+      throw new ApiError(response.status, code, message);
+    }
+
     const contentType = response.headers.get("content-type") ?? "";
     const isJson = contentType.includes("application/json");
     let payload: unknown = null;
@@ -166,24 +285,6 @@ export class WaygateApiClient {
     } else {
       const text = await response.text();
       payload = text ? { error: text } : null;
-    }
-
-    if (!response.ok) {
-      const env = (payload ?? {}) as Partial<ErrorEnvelope>;
-      const code =
-        typeof env.code === "string" && env.code
-          ? env.code
-          : `http_${response.status}`;
-      const message =
-        typeof env.error === "string" && env.error
-          ? env.error
-          : `HTTP ${response.status}`;
-
-      if (response.status === 401 && !opts?.skipAuthRedirect) {
-        this.csrfToken = null;
-        this.onUnauthorized?.();
-      }
-      throw new ApiError(response.status, code, message);
     }
 
     return payload as T;
@@ -248,14 +349,7 @@ export class WaygateApiClient {
     const data = await this.request<TOTPEnableResponse>("POST", "/api/v1/auth/totp/enable", {
       code
     });
-    if (data.csrf_token) {
-      this.setCsrfToken(data.csrf_token);
-    } else {
-      const rotatedCsrf = readCookie(CSRF_COOKIE_NAME);
-      if (rotatedCsrf) {
-        this.setCsrfToken(rotatedCsrf);
-      }
-    }
+    this.syncRotatedCsrfToken(data.csrf_token);
     return data;
   }
 
@@ -264,14 +358,33 @@ export class WaygateApiClient {
       password,
       code
     });
-    if (data.csrf_token) {
-      this.setCsrfToken(data.csrf_token);
-    } else {
-      const rotatedCsrf = readCookie(CSRF_COOKIE_NAME);
-      if (rotatedCsrf) {
-        this.setCsrfToken(rotatedCsrf);
-      }
-    }
+    this.syncRotatedCsrfToken(data.csrf_token);
+    return data;
+  }
+
+  listSessions(): Promise<ListEnvelope<SessionInfoDTO>> {
+    return this.request<ListEnvelope<SessionInfoDTO>>("GET", "/api/v1/auth/sessions");
+  }
+
+  revokeSession(id: number): Promise<OkResponse> {
+    return this.request<OkResponse>("DELETE", `/api/v1/auth/sessions/${id}`);
+  }
+
+  revokeOtherSessions(): Promise<RevokeOtherSessionsResponse> {
+    return this.request<RevokeOtherSessionsResponse>(
+      "POST",
+      "/api/v1/auth/sessions/revoke-others",
+      {}
+    );
+  }
+
+  async changePassword(input: ChangePasswordInput): Promise<ChangePasswordResponse> {
+    const data = await this.request<ChangePasswordResponse>(
+      "POST",
+      "/api/v1/auth/change-password",
+      input
+    );
+    this.syncRotatedCsrfToken(data.csrf_token);
     return data;
   }
 
@@ -423,6 +536,46 @@ export class WaygateApiClient {
       `/api/v1/nodes/${id}/restart`,
       {}
     );
+  }
+
+  generateRealityKeypair(): Promise<RealityKeypairDTO> {
+    return this.request<RealityKeypairDTO>("POST", "/api/v1/nodes/reality-keygen", {});
+  }
+
+  sendTestNotification(): Promise<NotifyTestResponse> {
+    return this.request<NotifyTestResponse>("POST", "/api/v1/notify/test", {});
+  }
+
+  async downloadSystemBackup(): Promise<{ blob: Blob; filename: string }> {
+    const headers: Record<string, string> = {
+      Accept: "application/octet-stream, application/json"
+    };
+    const csrf = this.getCsrfToken();
+    if (csrf) {
+      headers[CSRF_HEADER_NAME] = csrf;
+    }
+
+    const response = await this.fetchImpl(`${this.baseUrl}/api/v1/system/backup`, {
+      method: "POST",
+      credentials: "same-origin",
+      headers
+    });
+
+    if (!response.ok) {
+      const { code, message } = await this.parseErrorResponse(response);
+      if (response.status === 401) {
+        this.csrfToken = null;
+        this.onUnauthorized?.();
+      }
+      throw new ApiError(response.status, code, message);
+    }
+
+    const blob = await response.blob();
+    const filename = extractSafeDownloadFilename(
+      response.headers.get("content-disposition"),
+      DEFAULT_BACKUP_FILENAME
+    );
+    return { blob, filename };
   }
 
   listAudit(params?: AuditFilterParams): Promise<ListEnvelope<AuditLogDTO>> {
