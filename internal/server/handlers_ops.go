@@ -6,11 +6,13 @@ import (
 	"errors"
 	"math"
 	"net/http"
+	"net/netip"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/prorok210/waygate/internal/auth"
 	"github.com/prorok210/waygate/internal/crypto"
@@ -545,9 +547,15 @@ func (s *Server) routeSlotUpstreams(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "internal_error", "failed to collect cluster IPs")
 		return
 	}
-	parsed, err := upstream.ParseAndValidate(req.RawConfig, upstream.ValidateOptions{
+	valOpts := upstream.ValidateOptions{
 		ClusterIPs: clusterIPs,
-	})
+	}
+	if s.resolveIPs != nil {
+		valOpts.ResolveIPs = func(host string) ([]netip.Addr, error) {
+			return s.resolveIPs(ctx, host)
+		}
+	}
+	parsed, err := upstream.ParseAndValidate(req.RawConfig, valOpts)
 	if err != nil {
 		writeUpstreamError(w, err)
 		return
@@ -755,7 +763,7 @@ func (s *Server) routeSlotApply(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "bad_request", "upstream_id is required when mode is 'upstream'")
 		return
 	}
-	if req.Label != nil && (len(*req.Label) > 64 || hasControlChars(*req.Label)) {
+	if req.Label != nil && (utf8.RuneCountInString(*req.Label) > 64 || hasControlChars(*req.Label) || strings.ContainsAny(*req.Label, "\r\n\t")) {
 		writeError(w, http.StatusBadRequest, "bad_request", "invalid slot label")
 		return
 	}
@@ -770,34 +778,16 @@ func (s *Server) routeSlotApply(w http.ResponseWriter, r *http.Request) {
 		updatedSlot, err = s.upstreams.ApplyUpstream(ctx, ac.Admin.Username, slot, *req.UpstreamID, upstream.ApplyOptions{
 			RunProbe: req.RunProbe,
 			ProbeURL: strings.TrimSpace(req.ProbeURL),
+			Label:    req.Label,
 		})
 	} else {
-		updatedSlot, err = s.upstreams.SetSlotMode(ctx, ac.Admin.Username, slot, mode)
+		updatedSlot, err = s.upstreams.SetSlotModeWithOptions(ctx, ac.Admin.Username, slot, mode, upstream.SetModeOptions{
+			Label: req.Label,
+		})
 	}
 	if err != nil {
 		writeUpstreamError(w, err)
 		return
-	}
-
-	if req.Label != nil {
-		label := strings.TrimSpace(*req.Label)
-		existing, gErr := s.store.GetEgressSlot(ctx, slot)
-		if gErr != nil {
-			if errors.Is(gErr, store.ErrNotFound) && updatedSlot != nil {
-				cp := *updatedSlot
-				existing = &cp
-			} else {
-				writeStoreError(w, gErr, "slot not found", "")
-				return
-			}
-		}
-		existing.Label = label
-		existing.UpdatedAt = s.now()
-		if uErr := s.store.UpsertEgressSlot(ctx, existing); uErr != nil {
-			writeStoreError(w, uErr, "slot not found", "")
-			return
-		}
-		updatedSlot = existing
 	}
 
 	sl, err := s.store.GetEgressSlot(ctx, slot)
@@ -896,27 +886,10 @@ func (s *Server) routeIPChecks(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	} else {
-		nodes, err := s.store.ListNodes(ctx, store.NodeFilter{})
+		checks, err = s.store.ListAllIPChecks(ctx, limit)
 		if err != nil {
 			writeStoreError(w, err, "", "")
 			return
-		}
-		for _, n := range nodes {
-			part, err := s.store.ListIPChecks(ctx, n.ID, limit)
-			if err != nil {
-				writeStoreError(w, err, "", "")
-				return
-			}
-			checks = append(checks, part...)
-		}
-		sort.Slice(checks, func(i, j int) bool {
-			if !checks[i].CheckedAt.Equal(checks[j].CheckedAt) {
-				return checks[i].CheckedAt.After(checks[j].CheckedAt)
-			}
-			return checks[i].ID > checks[j].ID
-		})
-		if len(checks) > limit {
-			checks = checks[:limit]
 		}
 	}
 
@@ -1428,7 +1401,7 @@ func writeUpstreamError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusBadRequest, "bad_request", "invalid egress slot mode")
 	case errors.Is(err, upstream.ErrSlotMismatch):
 		writeError(w, http.StatusBadRequest, "bad_request", "upstream does not belong to this slot")
-	case errors.Is(err, upstream.ErrInvalidConfig):
+	case errors.Is(err, upstream.ErrInvalidConfig), errors.Is(err, store.ErrInvalidInput):
 		writeError(w, http.StatusBadRequest, "bad_request", "invalid upstream configuration")
 	case errors.Is(err, upstream.ErrProbeRequired):
 		writeError(w, http.StatusConflict, "conflict", "passing upstream probe is required before apply")

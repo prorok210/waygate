@@ -1659,3 +1659,811 @@ func TestCollectorWithClusterSyncerResetsLimitedAndExpiresIdleOnZeroTraffic(t *t
 		t.Fatalf("idle user past expire_at must transition to expired even on 0-traffic poll, got %+v", gotExpired)
 	}
 }
+
+func TestRestartNodeSerializesAndResyncsLiveUsers(t *testing.T) {
+	ctx := context.Background()
+	st := openTestStore(t)
+	box := testCryptoBox(t)
+	now := time.Date(2026, 11, 26, 10, 0, 0, 0, time.UTC)
+	clock := func() time.Time { return now }
+
+	ca, err := pki.InitCA()
+	if err != nil {
+		t.Fatalf("InitCA: %v", err)
+	}
+	cliCert, err := pki.IssueClientCert(ca)
+	if err != nil {
+		t.Fatalf("IssueClientCert: %v", err)
+	}
+
+	var orderMu sync.Mutex
+	var applyOrder []string
+	exitAgent := startRealMTLSAgent(t, ca, "exit-1", "exit", &orderMu, &applyOrder, "", clock)
+
+	exitPriv, exitPub, exitSID := testRealityKeyPair(t)
+	exitPrivEnc, _ := box.EncryptString(exitPriv)
+	exitNode := &store.Node{
+		Name:                 "exit-1",
+		Role:                 "exit",
+		AgentAddr:            exitAgent.addr,
+		PublicIPv4:           "198.51.100.10",
+		RealityMode:          "self_steal",
+		RealitySNI:           "exit.example.com",
+		CoverTLSPort:         9443,
+		ExitSNIMux:           true,
+		DirectPort:           8443,
+		TransitPort:          8444,
+		RealityPrivateKeyEnc: exitPrivEnc,
+		RealityPublicKey:     exitPub,
+		RealityShortID:       exitSID,
+		Enabled:              true,
+	}
+	if err := st.CreateNode(ctx, exitNode); err != nil {
+		t.Fatalf("CreateNode exit-1: %v", err)
+	}
+	if err := st.UpsertEgressSlot(ctx, &store.EgressSlot{Slot: 0, Mode: "direct", TransitUUID: testUUID(t), Label: "Direct"}); err != nil {
+		t.Fatalf("UpsertEgressSlot: %v", err)
+	}
+
+	alice := &store.User{
+		Username:    "alice",
+		VLESSUUID:   testUUID(t),
+		SubToken:    testSubToken(t),
+		Status:      "active",
+		AllowDirect: true,
+		CreatedAt:   now,
+	}
+	bob := &store.User{
+		Username:    "bob",
+		VLESSUUID:   testUUID(t),
+		SubToken:    testSubToken(t),
+		Status:      "active",
+		AllowDirect: true,
+		CreatedAt:   now,
+	}
+	for _, u := range []*store.User{alice, bob} {
+		if err := st.CreateUser(ctx, u); err != nil {
+			t.Fatalf("CreateUser(%s): %v", u.Username, err)
+		}
+	}
+
+	factory, err := NewMTLSClientFactory(ca.CertPEM, cliCert.CertPEM, cliCert.KeyPEM, 5*time.Second)
+	if err != nil {
+		t.Fatalf("NewMTLSClientFactory: %v", err)
+	}
+	syncer, err := NewClusterSyncer(SyncerConfig{
+		Store:         st,
+		Box:           box,
+		ClientFactory: factory,
+		Clock:         clock,
+	})
+	if err != nil {
+		t.Fatalf("NewClusterSyncer: %v", err)
+	}
+	t.Cleanup(syncer.Close)
+
+	// Initial ReconcileCluster writes {alice, bob} to disk config.json.
+	if err := syncer.ReconcileCluster(ctx); err != nil {
+		t.Fatalf("ReconcileCluster: %v", err)
+	}
+
+	// Live-only user mutations: add charlie and disable bob (config.json on disk stays stale!).
+	charlie := &store.User{
+		Username:    "charlie",
+		VLESSUUID:   testUUID(t),
+		SubToken:    testSubToken(t),
+		Status:      "active",
+		AllowDirect: true,
+		CreatedAt:   now,
+	}
+	if err := st.CreateUser(ctx, charlie); err != nil {
+		t.Fatalf("CreateUser(charlie): %v", err)
+	}
+	bob.Status = "disabled"
+	if err := st.UpdateUser(ctx, bob); err != nil {
+		t.Fatalf("UpdateUser(bob): %v", err)
+	}
+	if err := syncer.SyncUsersLive(ctx); err != nil {
+		t.Fatalf("SyncUsersLive: %v", err)
+	}
+
+	// RestartNode must serialize under syncMu, restart Xray ONCE, and immediately re-sync live users
+	// so charlie is preserved and disabled bob is NOT resurrected from stale config.json!
+	restartsBefore := exitAgent.runner.restartCount()
+	ver, err := syncer.RestartNode(ctx, exitNode.ID)
+	if err != nil {
+		t.Fatalf("RestartNode: %v", err)
+	}
+	if ver != "25.1.1" || exitAgent.runner.restartCount() != restartsBefore+1 {
+		t.Fatalf("unexpected restart result: ver=%q count=%d (want %d)", ver, exitAgent.runner.restartCount(), restartsBefore+1)
+	}
+	liveDirect := exitAgent.syncer.Snapshot()["direct-v4"]
+	if _, ok := liveDirect["alice"]; !ok {
+		t.Fatalf("expected active alice present after RestartNode, got %+v", liveDirect)
+	}
+	if _, ok := liveDirect["charlie"]; !ok {
+		t.Fatalf("expected newly added active charlie preserved after RestartNode, got %+v", liveDirect)
+	}
+	if _, resurrected := liveDirect["bob"]; resurrected {
+		t.Fatalf("disabled user bob must NOT be resurrected after RestartNode, got %+v", liveDirect)
+	}
+
+	// Concurrent RestartNode + SyncUsersLive + SyncNode must serialize cleanly under -race.
+	var wg sync.WaitGroup
+	errCh := make(chan error, 3)
+	wg.Add(3)
+	go func() {
+		defer wg.Done()
+		_, err := syncer.RestartNode(ctx, exitNode.ID)
+		errCh <- err
+	}()
+	go func() {
+		defer wg.Done()
+		errCh <- syncer.SyncUsersLive(ctx)
+	}()
+	go func() {
+		defer wg.Done()
+		_, err := syncer.SyncNode(ctx, exitNode.ID)
+		errCh <- err
+	}()
+	wg.Wait()
+	close(errCh)
+	for err := range errCh {
+		if err != nil {
+			t.Fatalf("concurrent sync operation failed: %v", err)
+		}
+	}
+}
+
+func TestReconcileDriftDetectsConfigHashAndRuntimeDrift(t *testing.T) {
+	ctx := context.Background()
+	st := openTestStore(t)
+	box := testCryptoBox(t)
+	now := time.Date(2026, 11, 26, 11, 0, 0, 0, time.UTC)
+	clock := func() time.Time { return now }
+
+	ca, err := pki.InitCA()
+	if err != nil {
+		t.Fatalf("InitCA: %v", err)
+	}
+	cliCert, err := pki.IssueClientCert(ca)
+	if err != nil {
+		t.Fatalf("IssueClientCert: %v", err)
+	}
+
+	var orderMu sync.Mutex
+	var applyOrder []string
+	exitAgent := startRealMTLSAgent(t, ca, "exit-1", "exit", &orderMu, &applyOrder, "", clock)
+	relayAgent := startRealMTLSAgent(t, ca, "relay-1", "relay", &orderMu, &applyOrder, "", clock)
+
+	exitPriv, exitPub, exitSID := testRealityKeyPair(t)
+	exitPrivEnc, _ := box.EncryptString(exitPriv)
+	relayPriv, relayPub, relaySID := testRealityKeyPair(t)
+	relayPrivEnc, _ := box.EncryptString(relayPriv)
+
+	exitNode := &store.Node{
+		Name:                 "exit-1",
+		Role:                 "exit",
+		AgentAddr:            exitAgent.addr,
+		PublicIPv4:           "198.51.100.10",
+		RealityMode:          "self_steal",
+		RealitySNI:           "exit.example.com",
+		CoverTLSPort:         9443,
+		ExitSNIMux:           true,
+		DirectPort:           8443,
+		TransitPort:          8444,
+		RealityPrivateKeyEnc: exitPrivEnc,
+		RealityPublicKey:     exitPub,
+		RealityShortID:       exitSID,
+		Enabled:              true,
+	}
+	relayNode := &store.Node{
+		Name:                 "relay-1",
+		Role:                 "relay",
+		AgentAddr:            relayAgent.addr,
+		PublicIPv4:           "192.0.2.10",
+		RealityMode:          "self_steal",
+		RealitySNI:           "relay.example.com",
+		CoverTLSPort:         9443,
+		RealityPrivateKeyEnc: relayPrivEnc,
+		RealityPublicKey:     relayPub,
+		RealityShortID:       relaySID,
+		Enabled:              true,
+	}
+	if err := st.CreateNode(ctx, exitNode); err != nil {
+		t.Fatalf("CreateNode exit: %v", err)
+	}
+	if err := st.CreateNode(ctx, relayNode); err != nil {
+		t.Fatalf("CreateNode relay: %v", err)
+	}
+	if err := st.UpsertEgressSlot(ctx, &store.EgressSlot{Slot: 0, Mode: "direct", TransitUUID: testUUID(t), Label: "Direct"}); err != nil {
+		t.Fatalf("UpsertEgressSlot: %v", err)
+	}
+
+	alice := &store.User{
+		Username:    "alice",
+		VLESSUUID:   testUUID(t),
+		SubToken:    testSubToken(t),
+		Status:      "active",
+		AllowDirect: true,
+		CreatedAt:   now,
+	}
+	if err := st.CreateUser(ctx, alice); err != nil {
+		t.Fatalf("CreateUser(alice): %v", err)
+	}
+
+	factory, err := NewMTLSClientFactory(ca.CertPEM, cliCert.CertPEM, cliCert.KeyPEM, 5*time.Second)
+	if err != nil {
+		t.Fatalf("NewMTLSClientFactory: %v", err)
+	}
+	syncer, err := NewClusterSyncer(SyncerConfig{
+		Store:         st,
+		Box:           box,
+		ClientFactory: factory,
+		Clock:         clock,
+	})
+	if err != nil {
+		t.Fatalf("NewClusterSyncer: %v", err)
+	}
+	t.Cleanup(syncer.Close)
+
+	// Initial ReconcileCluster converges both nodes.
+	if err := syncer.ReconcileCluster(ctx); err != nil {
+		t.Fatalf("ReconcileCluster: %v", err)
+	}
+	exitRestarts := exitAgent.runner.restartCount()
+	relayRestarts := relayAgent.runner.restartCount()
+
+	// 1. Steady-state ReconcileDrift: matching config_hash & running Xray must NOT restart Xray.
+	// Simulate in-memory live user drift while config_hash matches -> must heal live users without restart!
+	exitAgent.syncer.ResetFromConfig(nil)
+	if err := syncer.ReconcileDrift(ctx); err != nil {
+		t.Fatalf("ReconcileDrift (steady): %v", err)
+	}
+	if exitAgent.runner.restartCount() != exitRestarts || relayAgent.runner.restartCount() != relayRestarts {
+		t.Fatalf("steady-state ReconcileDrift must not restart Xray: exit=%d/%d relay=%d/%d",
+			exitAgent.runner.restartCount(), exitRestarts, relayAgent.runner.restartCount(), relayRestarts)
+	}
+	if _, ok := exitAgent.syncer.Snapshot()["direct-v4"]["alice"]; !ok {
+		t.Fatalf("expected steady-state ReconcileDrift to heal live user drift for alice")
+	}
+
+	// 2. Config hash drift (new user added in DB): must push updated config to exit BEFORE relay.
+	orderMu.Lock()
+	applyOrder = nil
+	orderMu.Unlock()
+
+	bob := &store.User{
+		Username:    "bob",
+		VLESSUUID:   testUUID(t),
+		SubToken:    testSubToken(t),
+		Status:      "active",
+		AllowDirect: true,
+		CreatedAt:   now,
+	}
+	if err := st.CreateUser(ctx, bob); err != nil {
+		t.Fatalf("CreateUser(bob): %v", err)
+	}
+	if err := syncer.ReconcileDrift(ctx); err != nil {
+		t.Fatalf("ReconcileDrift (drifted): %v", err)
+	}
+	orderMu.Lock()
+	gotOrder := append([]string(nil), applyOrder...)
+	orderMu.Unlock()
+	if !slices.Equal(gotOrder, []string{"exit-1", "relay-1"}) {
+		t.Fatalf("expected drifted config push order [exit-1 relay-1], got %v", gotOrder)
+	}
+	if !strings.Contains(string(exitAgent.runner.lastConfig()), `"bob"`) || !strings.Contains(string(relayAgent.runner.lastConfig()), `"bob"`) {
+		t.Fatalf("expected bob persisted in on-disk config after ReconcileDrift")
+	}
+
+	// 3. Fail-closed: if exit fails config push during drift, relay MUST NOT be pushed.
+	orderMu.Lock()
+	applyOrder = nil
+	orderMu.Unlock()
+	exitAgent.runner.mu.Lock()
+	exitAgent.runner.testErr = errors.New("simulated exit config test error")
+	exitAgent.runner.mu.Unlock()
+
+	charlie := &store.User{
+		Username:    "charlie",
+		VLESSUUID:   testUUID(t),
+		SubToken:    testSubToken(t),
+		Status:      "active",
+		AllowDirect: true,
+		CreatedAt:   now,
+	}
+	if err := st.CreateUser(ctx, charlie); err != nil {
+		t.Fatalf("CreateUser(charlie): %v", err)
+	}
+	if err := syncer.ReconcileDrift(ctx); !errors.Is(err, ErrConfigApplyFailed) {
+		t.Fatalf("expected ErrConfigApplyFailed when exit drift push fails, got %v", err)
+	}
+	orderMu.Lock()
+	gotOrder = append([]string(nil), applyOrder...)
+	orderMu.Unlock()
+	if !slices.Equal(gotOrder, []string{"exit-1"}) {
+		t.Fatalf("expected relay skipped when exit drift push fails, got %v", gotOrder)
+	}
+}
+
+func TestSyncerResolveIPsDNSValidation(t *testing.T) {
+	ctx := context.Background()
+	st := openTestStore(t)
+	box := testCryptoBox(t)
+	now := time.Date(2026, 11, 26, 12, 0, 0, 0, time.UTC)
+	clock := func() time.Time { return now }
+
+	ca, err := pki.InitCA()
+	if err != nil {
+		t.Fatalf("InitCA: %v", err)
+	}
+	cliCert, err := pki.IssueClientCert(ca)
+	if err != nil {
+		t.Fatalf("IssueClientCert: %v", err)
+	}
+
+	var orderMu sync.Mutex
+	var applyOrder []string
+	exitAgent := startRealMTLSAgent(t, ca, "exit-1", "exit", &orderMu, &applyOrder, "", clock)
+	relayAgent := startRealMTLSAgent(t, ca, "relay-1", "relay", &orderMu, &applyOrder, "", clock)
+
+	exitPriv, exitPub, exitSID := testRealityKeyPair(t)
+	exitPrivEnc, _ := box.EncryptString(exitPriv)
+	relayPriv, relayPub, relaySID := testRealityKeyPair(t)
+	relayPrivEnc, _ := box.EncryptString(relayPriv)
+
+	exitNode := &store.Node{
+		Name:                 "exit-1",
+		Role:                 "exit",
+		AgentAddr:            exitAgent.addr,
+		PublicIPv4:           "198.51.100.10",
+		RealityMode:          "self_steal",
+		RealitySNI:           "exit.example.com",
+		CoverTLSPort:         9443,
+		RealityPrivateKeyEnc: exitPrivEnc,
+		RealityPublicKey:     exitPub,
+		RealityShortID:       exitSID,
+		Enabled:              true,
+	}
+	relayNode := &store.Node{
+		Name:                 "relay-1",
+		Role:                 "relay",
+		AgentAddr:            relayAgent.addr,
+		PublicIPv4:           "192.0.2.10",
+		RealityMode:          "external",
+		RealitySNI:           "decoy.example.com",
+		RealityDest:          "decoy.example.com:443",
+		RelaySlotPortsJSON:   `{"1": 8445}`,
+		RealityPrivateKeyEnc: relayPrivEnc,
+		RealityPublicKey:     relayPub,
+		RealityShortID:       relaySID,
+		Enabled:              true,
+	}
+	if err := st.CreateNode(ctx, exitNode); err != nil {
+		t.Fatalf("CreateNode exit: %v", err)
+	}
+	if err := st.CreateNode(ctx, relayNode); err != nil {
+		t.Fatalf("CreateNode relay: %v", err)
+	}
+
+	parsedUp, err := upstream.ParseAndValidate("socks5://user1:pass1@upstream.example.com:1080#HostUp", upstream.ValidateOptions{})
+	if err != nil {
+		t.Fatalf("ParseAndValidate: %v", err)
+	}
+	upEnc, _ := box.EncryptString(parsedUp.NormalizedConfig)
+	upRec := &store.Upstream{Slot: 1, Name: "HostUp", Protocol: parsedUp.Protocol, ConfigEnc: upEnc}
+	if err := st.CreateUpstream(ctx, upRec); err != nil {
+		t.Fatalf("CreateUpstream: %v", err)
+	}
+	upID := upRec.ID
+	if err := st.UpsertEgressSlot(ctx, &store.EgressSlot{Slot: 0, Mode: "direct", TransitUUID: testUUID(t)}); err != nil {
+		t.Fatalf("UpsertEgressSlot 0: %v", err)
+	}
+	if err := st.UpsertEgressSlot(ctx, &store.EgressSlot{Slot: 1, Mode: "upstream", ActiveUpstreamID: &upID, TransitUUID: testUUID(t)}); err != nil {
+		t.Fatalf("UpsertEgressSlot 1: %v", err)
+	}
+
+	factory, err := NewMTLSClientFactory(ca.CertPEM, cliCert.CertPEM, cliCert.KeyPEM, 5*time.Second)
+	if err != nil {
+		t.Fatalf("NewMTLSClientFactory: %v", err)
+	}
+
+	var dnsMu sync.Mutex
+	dnsTable := map[string][]netip.Addr{}
+	resolver := func(_ context.Context, host string) ([]netip.Addr, error) {
+		dnsMu.Lock()
+		defer dnsMu.Unlock()
+		ips, ok := dnsTable[host]
+		if !ok {
+			return nil, errors.New("simulated nxdomain")
+		}
+		return ips, nil
+	}
+
+	syncer, err := NewClusterSyncer(SyncerConfig{
+		Store:         st,
+		Box:           box,
+		ClientFactory: factory,
+		Clock:         clock,
+		ResolveIPs:    resolver,
+	})
+	if err != nil {
+		t.Fatalf("NewClusterSyncer: %v", err)
+	}
+	t.Cleanup(syncer.Close)
+
+	setDNS := func(decoyIP, upIP string) {
+		dnsMu.Lock()
+		defer dnsMu.Unlock()
+		dnsTable = map[string][]netip.Addr{}
+		if decoyIP != "" {
+			dnsTable["decoy.example.com"] = []netip.Addr{netip.MustParseAddr(decoyIP)}
+		}
+		if upIP != "" {
+			dnsTable["upstream.example.com"] = []netip.Addr{netip.MustParseAddr(upIP)}
+		}
+	}
+
+	// 1. Upstream hostname resolving to loopback fails closed.
+	setDNS("203.0.113.70", "127.0.0.1")
+	if err := syncer.ReconcileCluster(ctx); err == nil {
+		t.Fatal("expected ReconcileCluster to reject upstream resolving to 127.0.0.1")
+	}
+
+	// 2. Upstream hostname resolving to cluster exit IP fails closed.
+	setDNS("203.0.113.70", "198.51.100.10")
+	if err := syncer.ReconcileCluster(ctx); err == nil {
+		t.Fatal("expected ReconcileCluster to reject upstream resolving to cluster IP")
+	}
+
+	// 3. External REALITY dest resolving to IMDS 169.254.169.254 fails closed.
+	setDNS("169.254.169.254", "203.0.113.71")
+	if err := syncer.ReconcileCluster(ctx); !errors.Is(err, xray.ErrInvalidExternalDest) {
+		t.Fatalf("expected ErrInvalidExternalDest for IMDS decoy, got %v", err)
+	}
+	if _, err := syncer.SyncNode(ctx, relayNode.ID); !errors.Is(err, xray.ErrInvalidExternalDest) {
+		t.Fatalf("expected SyncNode ErrInvalidExternalDest for IMDS decoy, got %v", err)
+	}
+
+	// 4. External REALITY dest resolving to cluster relay IP fails closed.
+	setDNS("192.0.2.10", "203.0.113.71")
+	if err := syncer.ReconcileCluster(ctx); !errors.Is(err, xray.ErrInvalidExternalDest) {
+		t.Fatalf("expected ErrInvalidExternalDest for cluster-IP decoy, got %v", err)
+	}
+
+	// 5. Missing DNS entry (NXDOMAIN) fails closed.
+	setDNS("", "203.0.113.71")
+	if err := syncer.ReconcileCluster(ctx); !errors.Is(err, xray.ErrInvalidExternalDest) {
+		t.Fatalf("expected ErrInvalidExternalDest on DNS failure, got %v", err)
+	}
+
+	// 6. Both resolving to clean RFC 5737 public IPs succeeds end-to-end!
+	setDNS("203.0.113.70", "203.0.113.71")
+	if err := syncer.ReconcileCluster(ctx); err != nil {
+		t.Fatalf("expected ReconcileCluster to succeed with public resolved IPs, got %v", err)
+	}
+}
+
+func TestQuotaReloadPreservesConcurrentAdminDisabled(t *testing.T) {
+	ctx := context.Background()
+	st := openTestStore(t)
+	box := testCryptoBox(t)
+
+	ca, _ := pki.InitCA()
+	cliCert, _ := pki.IssueClientCert(ca)
+	factory, err := NewMTLSClientFactory(ca.CertPEM, cliCert.CertPEM, cliCert.KeyPEM, 5*time.Second)
+	if err != nil {
+		t.Fatalf("NewMTLSClientFactory: %v", err)
+	}
+
+	day1 := time.Date(2026, 11, 25, 12, 0, 0, 0, time.UTC)
+	day2 := time.Date(2026, 11, 26, 0, 5, 0, 0, time.UTC)
+
+	syncer, err := NewClusterSyncer(SyncerConfig{
+		Store:         st,
+		Box:           box,
+		ClientFactory: factory,
+		Clock:         func() time.Time { return day2 },
+	})
+	if err != nil {
+		t.Fatalf("NewClusterSyncer: %v", err)
+	}
+	t.Cleanup(syncer.Close)
+
+	alice := &store.User{
+		Username:             "alice-reset-race",
+		VLESSUUID:            testUUID(t),
+		SubToken:             testSubToken(t),
+		Status:               "limited",
+		TrafficLimitBytes:    1000,
+		TrafficUsedBytes:     1200,
+		TrafficResetStrategy: "day",
+		LastResetAt:          &day1,
+		CreatedAt:            day1,
+	}
+	bob := &store.User{
+		Username:             "bob-limit-race",
+		VLESSUUID:            testUUID(t),
+		SubToken:             testSubToken(t),
+		Status:               "active",
+		TrafficLimitBytes:    1000,
+		TrafficUsedBytes:     200,
+		TrafficResetStrategy: "none",
+		CreatedAt:            day1,
+	}
+	charlie := &store.User{
+		Username:             "charlie-raise-limit-race",
+		VLESSUUID:            testUUID(t),
+		SubToken:             testSubToken(t),
+		Status:               "active",
+		TrafficLimitBytes:    1000,
+		TrafficUsedBytes:     200,
+		TrafficResetStrategy: "none",
+		CreatedAt:            day1,
+	}
+	for _, u := range []*store.User{alice, bob, charlie} {
+		if err := st.CreateUser(ctx, u); err != nil {
+			t.Fatalf("CreateUser(%s): %v", u.Username, err)
+		}
+	}
+
+	// Simulate concurrent admin edits happening right before status reload in applyTrafficAndQuotasLocked.
+	syncer.beforeStatusReloadHook = func(userID int64) {
+		fresh, err := st.GetUserByID(ctx, userID)
+		if err != nil {
+			return
+		}
+		switch userID {
+		case alice.ID, bob.ID:
+			fresh.Status = xray.UserStatusDisabled
+			_ = st.UpdateUser(ctx, fresh)
+		case charlie.ID:
+			fresh.TrafficLimitBytes = 5000
+			_ = st.UpdateUser(ctx, fresh)
+		}
+	}
+
+	err = syncer.ApplyTrafficAndQuotas(ctx, []metrics.TrafficDelta{
+		{Username: bob.Username, UploadBytes: 900},
+		{Username: charlie.Username, UploadBytes: 900},
+	}, day2)
+	if err != nil {
+		t.Fatalf("ApplyTrafficAndQuotas: %v", err)
+	}
+
+	gotAlice, _ := st.GetUserByID(ctx, alice.ID)
+	if gotAlice.Status != xray.UserStatusDisabled {
+		t.Fatalf("alice concurrent admin disabled status was overwritten to %q", gotAlice.Status)
+	}
+	gotBob, _ := st.GetUserByID(ctx, bob.ID)
+	if gotBob.Status != xray.UserStatusDisabled {
+		t.Fatalf("bob concurrent admin disabled status was overwritten to %q", gotBob.Status)
+	}
+	gotCharlie, _ := st.GetUserByID(ctx, charlie.ID)
+	if gotCharlie.Status != xray.UserStatusActive || gotCharlie.TrafficLimitBytes != 5000 {
+		t.Fatalf("charlie should stay active after concurrent limit increase, got %+v", gotCharlie)
+	}
+}
+
+func TestNodeStatusTargetedUpdatesAndLiveSyncErrorRecovery(t *testing.T) {
+	ctx := context.Background()
+	st := openTestStore(t)
+	box := testCryptoBox(t)
+	now := time.Date(2026, 11, 26, 13, 0, 0, 0, time.UTC)
+	clock := func() time.Time { return now }
+
+	ca, err := pki.InitCA()
+	if err != nil {
+		t.Fatalf("InitCA: %v", err)
+	}
+	cliCert, err := pki.IssueClientCert(ca)
+	if err != nil {
+		t.Fatalf("IssueClientCert: %v", err)
+	}
+
+	var orderMu sync.Mutex
+	var applyOrder []string
+	exitAgent := startRealMTLSAgent(t, ca, "exit-1", "exit", &orderMu, &applyOrder, "", clock)
+
+	exitPriv, exitPub, exitSID := testRealityKeyPair(t)
+	exitPrivEnc, _ := box.EncryptString(exitPriv)
+	exitNode := &store.Node{
+		Name:                 "exit-1",
+		Role:                 "exit",
+		AgentAddr:            exitAgent.addr,
+		PublicIPv4:           "198.51.100.10",
+		RealityMode:          "self_steal",
+		RealitySNI:           "exit.example.com",
+		CoverTLSPort:         9443,
+		HostLabelBase:        "OriginalLabel",
+		RealityPrivateKeyEnc: exitPrivEnc,
+		RealityPublicKey:     exitPub,
+		RealityShortID:       exitSID,
+		Enabled:              true,
+	}
+	if err := st.CreateNode(ctx, exitNode); err != nil {
+		t.Fatalf("CreateNode: %v", err)
+	}
+	if err := st.UpsertEgressSlot(ctx, &store.EgressSlot{Slot: 0, Mode: "direct", TransitUUID: testUUID(t)}); err != nil {
+		t.Fatalf("UpsertEgressSlot: %v", err)
+	}
+
+	factory, err := NewMTLSClientFactory(ca.CertPEM, cliCert.CertPEM, cliCert.KeyPEM, 5*time.Second)
+	if err != nil {
+		t.Fatalf("NewMTLSClientFactory: %v", err)
+	}
+	syncer, err := NewClusterSyncer(SyncerConfig{
+		Store:         st,
+		Box:           box,
+		ClientFactory: factory,
+		Clock:         clock,
+	})
+	if err != nil {
+		t.Fatalf("NewClusterSyncer: %v", err)
+	}
+	t.Cleanup(syncer.Close)
+
+	// 1. recordNodeTransportError must ONLY touch last_error and NOT overwrite concurrent admin edits!
+	staleCopy := *exitNode
+	exitNode.HostLabelBase = "AdminUpdatedLabel"
+	if err := st.UpdateNode(ctx, exitNode); err != nil {
+		t.Fatalf("UpdateNode admin edit: %v", err)
+	}
+	if err := syncer.recordNodeTransportError(ctx, staleCopy, errors.New("temporary dial timeout")); err != nil {
+		t.Fatalf("recordNodeTransportError: %v", err)
+	}
+	got, _ := st.GetNodeByID(ctx, exitNode.ID)
+	if got.HostLabelBase != "AdminUpdatedLabel" || got.LastError != "temporary dial timeout" {
+		t.Fatalf("expected targeted error update preserving admin label, got label=%q err=%q", got.HostLabelBase, got.LastError)
+	}
+
+	// 2. FetchNodeSnapshot must update runtime status WITHOUT touching/clobbering last_error.
+	if err := syncer.ReconcileCluster(ctx); err != nil {
+		t.Fatalf("ReconcileCluster: %v", err)
+	}
+	// Seed a live-sync error, then verify FetchNodeSnapshot preserves it and clean SyncUsersLive clears it.
+	if err := st.UpdateNodeLastError(ctx, exitNode.ID, "transient live sync failure"); err != nil {
+		t.Fatalf("UpdateNodeLastError: %v", err)
+	}
+	if _, err := syncer.FetchNodeSnapshot(ctx, metrics.NodeTarget{ID: exitNode.ID, Name: exitNode.Name, Role: exitNode.Role, Enabled: true}); err != nil {
+		t.Fatalf("FetchNodeSnapshot: %v", err)
+	}
+	afterSnap, _ := st.GetNodeByID(ctx, exitNode.ID)
+	if afterSnap.LastError != "transient live sync failure" {
+		t.Fatalf("FetchNodeSnapshot should not touch last_error, got %q", afterSnap.LastError)
+	}
+
+	// 3. Clean SyncUsersLive clears last_error on recovery while keeping runtime version/hash intact!
+	if err := syncer.SyncUsersLive(ctx); err != nil {
+		t.Fatalf("SyncUsersLive recovery: %v", err)
+	}
+	afterRecovery, _ := st.GetNodeByID(ctx, exitNode.ID)
+	if afterRecovery.LastError != "" {
+		t.Fatalf("expected clean SyncUsersLive to clear last_error, got %q", afterRecovery.LastError)
+	}
+	if afterRecovery.LastXrayVersion != "25.1.1" || afterRecovery.LastConfigHash == "" {
+		t.Fatalf("expected runtime version/hash preserved after SyncUsersLive, got ver=%q hash=%q",
+			afterRecovery.LastXrayVersion, afterRecovery.LastConfigHash)
+	}
+}
+
+func TestMTLSClientFactoryParsedCertEvictResetAndReload(t *testing.T) {
+	dir1 := filepath.Join(t.TempDir(), "pki1")
+	dir2 := filepath.Join(t.TempDir(), "pki2")
+
+	ca1, err := pki.InitCA()
+	if err != nil {
+		t.Fatalf("InitCA 1: %v", err)
+	}
+	cli1, err := pki.IssueClientCert(ca1)
+	if err != nil {
+		t.Fatalf("IssueClientCert 1: %v", err)
+	}
+	if err := pki.SaveCA(filepath.Join(dir1, "ca.crt"), filepath.Join(dir1, "ca.key"), ca1); err != nil {
+		t.Fatalf("SaveCA 1: %v", err)
+	}
+	if err := pki.SaveCertKey(filepath.Join(dir1, "waygated.crt"), filepath.Join(dir1, "waygated.key"), cli1); err != nil {
+		t.Fatalf("SaveCertKey 1: %v", err)
+	}
+
+	ca2, err := pki.InitCA()
+	if err != nil {
+		t.Fatalf("InitCA 2: %v", err)
+	}
+	cli2, err := pki.IssueClientCert(ca2)
+	if err != nil {
+		t.Fatalf("IssueClientCert 2: %v", err)
+	}
+	if err := pki.SaveCA(filepath.Join(dir2, "ca.crt"), filepath.Join(dir2, "ca.key"), ca2); err != nil {
+		t.Fatalf("SaveCA 2: %v", err)
+	}
+	if err := pki.SaveCertKey(filepath.Join(dir2, "waygated.crt"), filepath.Join(dir2, "waygated.key"), cli2); err != nil {
+		t.Fatalf("SaveCertKey 2: %v", err)
+	}
+
+	clock := func() time.Time { return time.Date(2026, 11, 26, 14, 0, 0, 0, time.UTC) }
+	agent1 := startRealMTLSAgent(t, ca1, "exit-ca1", "exit", nil, nil, "", clock)
+	agent2 := startRealMTLSAgent(t, ca2, "exit-ca2", "exit", nil, nil, "", clock)
+
+	factory, err := NewMTLSClientFactoryFromFiles(
+		filepath.Join(dir1, "ca.crt"),
+		filepath.Join(dir1, "waygated.crt"),
+		filepath.Join(dir1, "waygated.key"),
+		5*time.Second,
+	)
+	if err != nil {
+		t.Fatalf("NewMTLSClientFactoryFromFiles: %v", err)
+	}
+	defer factory.Close()
+
+	node1 := store.Node{Name: "exit-ca1", AgentAddr: agent1.addr}
+	node2 := store.Node{Name: "exit-ca2", AgentAddr: agent2.addr}
+
+	// Client caching + Evict + Reset.
+	c1a, err := factory.ClientForNode(node1)
+	if err != nil {
+		t.Fatalf("ClientForNode 1a: %v", err)
+	}
+	c1b, err := factory.ClientForNode(node1)
+	if err != nil {
+		t.Fatalf("ClientForNode 1b: %v", err)
+	}
+	if c1a != c1b {
+		t.Fatal("expected ClientForNode to reuse cached client")
+	}
+	if _, err := c1a.Health(context.Background()); err != nil {
+		t.Fatalf("agent1 Health with CA1 failed: %v", err)
+	}
+
+	factory.Evict(agent1.addr)
+	c1c, err := factory.ClientForNode(node1)
+	if err != nil {
+		t.Fatalf("ClientForNode 1c after Evict: %v", err)
+	}
+	if c1c == c1a {
+		t.Fatal("expected Evict to remove cached client")
+	}
+
+	factory.Reset()
+	c1d, err := factory.ClientForNode(node1)
+	if err != nil {
+		t.Fatalf("ClientForNode 1d after Reset: %v", err)
+	}
+	if c1d == c1c {
+		t.Fatal("expected Reset to clear cached clients")
+	}
+
+	// Invalid Reload fails closed without clobbering working credentials.
+	if err := factory.Reload([]byte("bad"), []byte("bad"), []byte("bad")); err == nil {
+		t.Fatal("expected Reload with invalid PEM to fail")
+	}
+	if _, err := c1d.Health(context.Background()); err != nil {
+		t.Fatalf("existing credentials must stay intact after failed Reload: %v", err)
+	}
+
+	// Valid ReloadFromFiles rotates to CA2, evicting cached CA1 clients.
+	if err := factory.ReloadFromFiles(
+		filepath.Join(dir2, "ca.crt"),
+		filepath.Join(dir2, "waygated.crt"),
+		filepath.Join(dir2, "waygated.key"),
+	); err != nil {
+		t.Fatalf("ReloadFromFiles(CA2): %v", err)
+	}
+
+	c2, err := factory.ClientForNode(node2)
+	if err != nil {
+		t.Fatalf("ClientForNode(node2) after reload: %v", err)
+	}
+	if _, err := c2.Health(context.Background()); err != nil {
+		t.Fatalf("agent2 Health after ReloadFromFiles(CA2) failed: %v", err)
+	}
+	// Old CA1 agent should now fail mTLS verification after rotation to CA2.
+	c1After, err := factory.ClientForNode(node1)
+	if err != nil {
+		t.Fatalf("ClientForNode(node1) after reload: %v", err)
+	}
+	if _, err := c1After.Health(context.Background()); err == nil {
+		t.Fatal("expected agent1 Health to fail after factory rotated to CA2")
+	}
+}

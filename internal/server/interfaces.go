@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"io/fs"
+	"net/netip"
 	"strings"
 	"time"
 
@@ -29,6 +30,7 @@ type UpstreamService interface {
 	ProbeUpstream(ctx context.Context, slot int, upstreamID int64, probeURL string) (upstream.ProbeResult, error)
 	ApplyUpstream(ctx context.Context, actor string, slot int, upstreamID int64, opts upstream.ApplyOptions) (*store.EgressSlot, error)
 	SetSlotMode(ctx context.Context, actor string, slot int, mode string) (*store.EgressSlot, error)
+	SetSlotModeWithOptions(ctx context.Context, actor string, slot int, mode string, opts upstream.SetModeOptions) (*store.EgressSlot, error)
 	RollbackSlot(ctx context.Context, actor string, slot int) (*store.EgressSlot, error)
 }
 
@@ -107,6 +109,11 @@ type Config struct {
 	// WebFS overrides web.DistFS() (primarily for tests or custom asset wiring).
 	WebFS       fs.FS
 	WebEmbedded *bool
+
+	// ResolveIPs is an optional DNS resolver hook for SSRF/loop validation of
+	// upstream hostnames and external REALITY destinations. When nil (default),
+	// validation stays syntactic with zero network I/O.
+	ResolveIPs func(ctx context.Context, host string) ([]netip.Addr, error)
 
 	Now func() time.Time
 }

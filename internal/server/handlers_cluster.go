@@ -13,6 +13,7 @@ import (
 	"net/netip"
 	"strconv"
 	"strings"
+	"time"
 	"unicode"
 
 	"github.com/prorok210/waygate/internal/auth"
@@ -259,6 +260,7 @@ func (s *Server) handlePatchNode(w http.ResponseWriter, r *http.Request, ac *aut
 		writeStoreError(w, err, "node not found", "")
 		return
 	}
+	prevAgentAddr := node.AgentAddr
 
 	if req.Name != nil {
 		node.Name = strings.TrimSpace(*req.Name)
@@ -339,6 +341,12 @@ func (s *Server) handlePatchNode(w http.ResponseWriter, r *http.Request, ac *aut
 		writeStoreError(w, err, "node not found", "node with this name already exists")
 		return
 	}
+	if prevAgentAddr != node.AgentAddr {
+		s.maybeEvictNodeClient(prevAgentAddr)
+	}
+	if !node.Enabled {
+		s.maybeEvictNodeClient(node.AgentAddr)
+	}
 
 	_ = s.auth.Audit().Record(r.Context(), ac.Admin.Username, "node.update", "node", strconv.FormatInt(node.ID, 10), map[string]any{
 		"name":         node.Name,
@@ -350,10 +358,16 @@ func (s *Server) handlePatchNode(w http.ResponseWriter, r *http.Request, ac *aut
 }
 
 func (s *Server) handleDeleteNode(w http.ResponseWriter, r *http.Request, ac *auth.AuthContext, id int64) {
+	existing, err := s.store.GetNodeByID(r.Context(), id)
+	if err != nil {
+		writeStoreError(w, err, "node not found", "")
+		return
+	}
 	if err := s.store.DeleteNode(r.Context(), id); err != nil {
 		writeStoreError(w, err, "node not found", "")
 		return
 	}
+	s.maybeEvictNodeClient(existing.AgentAddr)
 	_ = s.auth.Audit().Record(r.Context(), ac.Admin.Username, "node.delete", "node", strconv.FormatInt(id, 10), nil)
 	writeJSON(w, http.StatusOK, OKResponse{OK: true})
 }
@@ -670,9 +684,16 @@ func (s *Server) handlePatchUser(w http.ResponseWriter, r *http.Request, ac *aut
 		user.Note = strings.TrimSpace(*req.Note)
 	}
 	if req.ResetTraffic {
-		now := s.now()
+		now := s.now().UTC()
 		user.TrafficUsedBytes = 0
 		user.LastResetAt = &now
+	}
+
+	// Synchronously re-evaluate effective status when quota, expiry, or traffic reset
+	// changes on a non-disabled user so live Xray access reflects the update immediately.
+	quotaOrExpiryChanged := req.TrafficLimitBytes != nil || req.ExpireAt.Set || req.ResetTraffic
+	if quotaOrExpiryChanged && user.Status != xray.UserStatusDisabled {
+		user.Status = reevaluateUserQuotaStatus(user, s.now().UTC())
 	}
 
 	if err := s.store.UpdateUser(r.Context(), user); err != nil {
@@ -719,6 +740,32 @@ func (s *Server) handleDeleteUser(w http.ResponseWriter, r *http.Request, ac *au
 
 type liveUserSyncer interface {
 	SyncUsersLive(ctx context.Context) error
+}
+
+type nodeClientEvictor interface {
+	EvictNodeClient(addr string)
+}
+
+func (s *Server) maybeEvictNodeClient(addr string) {
+	if s.nodes == nil || strings.TrimSpace(addr) == "" {
+		return
+	}
+	if evictor, ok := s.nodes.(nodeClientEvictor); ok {
+		evictor.EvictNodeClient(addr)
+	}
+}
+
+func reevaluateUserQuotaStatus(u *store.User, now time.Time) string {
+	if u.Status == xray.UserStatusDisabled {
+		return xray.UserStatusDisabled
+	}
+	if u.ExpireAt != nil && !u.ExpireAt.IsZero() && !now.Before(u.ExpireAt.UTC()) {
+		return xray.UserStatusExpired
+	}
+	if u.TrafficLimitBytes > 0 && u.TrafficUsedBytes >= u.TrafficLimitBytes {
+		return xray.UserStatusLimited
+	}
+	return xray.UserStatusActive
 }
 
 // maybeSyncUsersLive invokes SyncUsersLive on s.nodes when the wired NodeController
@@ -884,7 +931,7 @@ func (s *Server) validateNodeModel(ctx context.Context, n *store.Node) error {
 		if err != nil {
 			return errors.New("failed to verify cluster IPs for external reality_dest")
 		}
-		if err := xray.ValidateExternalDest(n.RealityDest, clusterIPs); err != nil {
+		if err := xray.ValidateExternalDestWithResolver(ctx, n.RealityDest, clusterIPs, s.resolveIPs); err != nil {
 			return errors.New("invalid external reality_dest")
 		}
 	}

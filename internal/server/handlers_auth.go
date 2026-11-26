@@ -70,11 +70,14 @@ func (s *Server) routeLogin(w http.ResponseWriter, r *http.Request) {
 
 	res, err := s.auth.Login(r.Context(), req.Username, req.Password, ip)
 	if err != nil {
-		if errors.Is(err, auth.ErrInvalidCredentials) {
+		switch {
+		case errors.Is(err, auth.ErrAuthBusy):
+			writeAuthBusy(w)
+		case errors.Is(err, auth.ErrInvalidCredentials):
 			writeError(w, http.StatusUnauthorized, "invalid_credentials", "invalid username or password")
-			return
+		default:
+			writeError(w, http.StatusInternalServerError, "internal_error", "login failed")
 		}
-		writeError(w, http.StatusInternalServerError, "internal_error", "login failed")
 		return
 	}
 
@@ -124,6 +127,8 @@ func (s *Server) routeTOTPVerify(w http.ResponseWriter, r *http.Request) {
 	res, err := s.auth.CompleteTOTP(r.Context(), req.ChallengeToken, req.Code, ip)
 	if err != nil {
 		switch {
+		case errors.Is(err, auth.ErrAuthBusy):
+			writeAuthBusy(w)
 		case errors.Is(err, auth.ErrInvalidChallenge):
 			writeError(w, http.StatusUnauthorized, "invalid_challenge", "login challenge is invalid or expired")
 		case errors.Is(err, auth.ErrTOTPReplay):
@@ -211,9 +216,17 @@ func (s *Server) routeTOTPSetup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	var qrSVG string
+	if s.subPreviewer != nil && res.OTPAuthURI != "" {
+		if rendered, qrErr := s.subPreviewer.RenderQRSVG(res.OTPAuthURI); qrErr == nil {
+			qrSVG = rendered
+		}
+	}
+
 	writeJSON(w, http.StatusOK, TOTPSetupResponse{
 		Secret:     res.Secret,
 		OTPAuthURI: res.OTPAuthURI,
+		QRSVG:      qrSVG,
 	})
 }
 
@@ -241,6 +254,8 @@ func (s *Server) routeTOTPEnable(w http.ResponseWriter, r *http.Request) {
 	codes, freshSess, err := s.auth.EnableTOTPAndRotateSession(r.Context(), ac.Admin.ID, req.Code)
 	if err != nil {
 		switch {
+		case errors.Is(err, auth.ErrAuthBusy):
+			writeAuthBusy(w)
 		case errors.Is(err, auth.ErrTOTPAlreadyEnabled):
 			writeError(w, http.StatusConflict, "conflict", "TOTP is already enabled")
 		case errors.Is(err, auth.ErrTOTPNotSetup):
@@ -288,6 +303,8 @@ func (s *Server) routeTOTPDisable(w http.ResponseWriter, r *http.Request) {
 	freshSess, err := s.auth.DisableTOTPAndRotateSession(r.Context(), ac.Admin.ID, req.Password, req.Code)
 	if err != nil {
 		switch {
+		case errors.Is(err, auth.ErrAuthBusy):
+			writeAuthBusy(w)
 		case errors.Is(err, auth.ErrTOTPNotEnabled):
 			writeError(w, http.StatusConflict, "conflict", "TOTP is not enabled")
 		case errors.Is(err, auth.ErrInvalidCredentials):
@@ -309,6 +326,11 @@ func (s *Server) routeTOTPDisable(w http.ResponseWriter, r *http.Request) {
 		TOTPEnabled: false,
 		CSRFToken:   freshSess.CSRFToken,
 	})
+}
+
+func writeAuthBusy(w http.ResponseWriter) {
+	w.Header().Set("Retry-After", "2")
+	writeError(w, http.StatusServiceUnavailable, "service_busy", "authentication service busy, please retry")
 }
 
 func (s *Server) checkAuthRateLimit(w http.ResponseWriter, r *http.Request) (string, bool) {

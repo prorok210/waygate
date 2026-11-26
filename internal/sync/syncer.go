@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"net/netip"
 	"slices"
 	"sort"
@@ -48,6 +49,37 @@ var (
 	_ metrics.TrafficHandler     = (*ClusterSyncer)(nil)
 )
 
+const (
+	defaultDNSResolveTimeout = 3 * time.Second
+	maxDNSResolveTimeout     = 10 * time.Second
+)
+
+// NewBoundedDNSResolver returns an xray.IPResolver backed by net.DefaultResolver.LookupNetIP
+// with a bounded per-lookup timeout so SSRF/loop DNS validation cannot hang indefinitely.
+func NewBoundedDNSResolver(timeout time.Duration) xray.IPResolver {
+	if timeout <= 0 {
+		timeout = defaultDNSResolveTimeout
+	}
+	if timeout > maxDNSResolveTimeout {
+		timeout = maxDNSResolveTimeout
+	}
+	return func(ctx context.Context, host string) ([]netip.Addr, error) {
+		if ctx == nil {
+			ctx = context.Background()
+		}
+		lookupCtx, cancel := context.WithTimeout(ctx, timeout)
+		defer cancel()
+		addrs, err := net.DefaultResolver.LookupNetIP(lookupCtx, "ip", host)
+		if err != nil {
+			return nil, err
+		}
+		if len(addrs) == 0 {
+			return nil, errors.New("dns resolution returned no IP addresses")
+		}
+		return addrs, nil
+	}
+}
+
 // SyncerConfig configures ClusterSyncer.
 type SyncerConfig struct {
 	Store             *store.Store
@@ -63,6 +95,10 @@ type SyncerConfig struct {
 	Fingerprint       string
 	DefaultRelayLabel string
 	DefaultExitLabel  string
+	// ResolveIPs is an optional DNS resolver hook used for fail-closed SSRF/loop
+	// validation of active upstream hostnames and external REALITY destinations.
+	// Left nil by default so offline unit tests never perform network I/O.
+	ResolveIPs func(ctx context.Context, host string) ([]netip.Addr, error)
 }
 
 // ClusterSyncer bridges SQLite persistence, encryption, Xray config generation,
@@ -81,6 +117,9 @@ type ClusterSyncer struct {
 	fingerprint       string
 	defaultRelayLabel string
 	defaultExitLabel  string
+	resolveIPs        func(ctx context.Context, host string) ([]netip.Addr, error)
+
+	beforeStatusReloadHook func(userID int64) // test-only hook for deterministic TOCTOU tests
 
 	syncMu  sync.Mutex
 	quotaMu sync.Mutex
@@ -119,6 +158,7 @@ func NewClusterSyncer(cfg SyncerConfig) (*ClusterSyncer, error) {
 		fingerprint:       cfg.Fingerprint,
 		defaultRelayLabel: cfg.DefaultRelayLabel,
 		defaultExitLabel:  cfg.DefaultExitLabel,
+		resolveIPs:        cfg.ResolveIPs,
 	}, nil
 }
 
@@ -129,6 +169,17 @@ func (s *ClusterSyncer) Close() {
 	}
 	if closer, ok := s.clientFactory.(interface{ Close() }); ok {
 		closer.Close()
+	}
+}
+
+// EvictNodeClient evicts any cached mTLS agent client for addr when the underlying
+// client factory supports eviction (e.g. after node address update or deletion).
+func (s *ClusterSyncer) EvictNodeClient(addr string) {
+	if s == nil || s.clientFactory == nil || strings.TrimSpace(addr) == "" {
+		return
+	}
+	if evictor, ok := s.clientFactory.(interface{ Evict(string) }); ok {
+		evictor.Evict(addr)
 	}
 }
 
@@ -270,6 +321,10 @@ func (s *ClusterSyncer) SyncUsersLive(ctx context.Context) error {
 	s.syncMu.Lock()
 	defer s.syncMu.Unlock()
 
+	return s.syncUsersLiveLocked(ctx)
+}
+
+func (s *ClusterSyncer) syncUsersLiveLocked(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -298,72 +353,209 @@ func (s *ClusterSyncer) SyncUsersLive(ctx context.Context) error {
 
 	var errs []error
 	for _, node := range enabled {
-		inboundLists, err := xray.BuildInboundUsers(loaded.state, node.Name)
-		if err != nil {
-			errs = append(errs, fmt.Errorf("sync: build live users for node %q: %w", node.Name, err))
-			continue
-		}
-
-		req := proto.SyncUsersRequest{
-			Inbounds: make([]proto.InboundUsers, 0, len(inboundLists)),
-		}
-		for _, il := range inboundLists {
-			if isProtectedInboundTag(il.Tag) {
-				return fmt.Errorf("%w: %s", ErrProtectedInbound, il.Tag)
+		if err := s.pushNodeUsersLiveLocked(ctx, loaded, node, true); err != nil {
+			if errors.Is(err, ErrProtectedInbound) {
+				return err
 			}
-			users := make([]proto.XrayUser, 0, len(il.Users))
-			for _, u := range il.Users {
-				if isProtectedTransitUser(u.Email) {
-					return fmt.Errorf("%w: protected transit account %s", ErrProtectedInbound, u.Email)
-				}
-				users = append(users, proto.XrayUser{
-					UUID:  u.UUID,
-					Email: u.Email,
-					Flow:  u.Flow,
-				})
-			}
-			req.Inbounds = append(req.Inbounds, proto.InboundUsers{
-				Tag:   il.Tag,
-				Users: users,
-			})
-		}
-
-		if len(req.Inbounds) == 0 {
-			continue
-		}
-
-		client, err := s.clientFactory.ClientForNode(node)
-		if err != nil {
-			_ = s.recordNodeTransportError(ctx, node, err)
 			errs = append(errs, err)
-			continue
 		}
-
-		rpcCtx, cancel := s.withAgentTimeout(ctx)
-		resp, err := client.SyncUsers(rpcCtx, &req)
-		cancel()
-		if err != nil {
-			_ = s.recordNodeTransportError(ctx, node, err)
-			errs = append(errs, fmt.Errorf("sync: live user sync on node %q: %w", node.Name, err))
-			continue
-		}
-
-		now := s.now().UTC()
-		if len(resp.Errors) > 0 {
-			joined := sanitizeSyncText(strings.Join(resp.Errors, "; "))
-			_ = s.store.UpdateNodeStatus(ctx, node.ID, now, node.LastXrayVersion, node.LastConfigHash, joined)
-			errs = append(errs, fmt.Errorf("sync: live user sync partial errors on node %q: %s", node.Name, joined))
-			continue
-		}
-		_ = s.store.UpdateNodeStatus(ctx, node.ID, now, node.LastXrayVersion, node.LastConfigHash, node.LastError)
 	}
 
 	return errors.Join(errs...)
 }
 
-// RestartNode triggers POST /agent/v1/xray/restart on the specified node and persists
-// the updated status and Xray version in SQLite.
+func (s *ClusterSyncer) pushNodeUsersLiveLocked(ctx context.Context, loaded *loadedCluster, node store.Node, clearErrorOnSuccess bool) error {
+	inboundLists, err := xray.BuildInboundUsers(loaded.state, node.Name)
+	if err != nil {
+		return fmt.Errorf("sync: build live users for node %q: %w", node.Name, err)
+	}
+
+	req := proto.SyncUsersRequest{
+		Inbounds: make([]proto.InboundUsers, 0, len(inboundLists)),
+	}
+	for _, il := range inboundLists {
+		if isProtectedInboundTag(il.Tag) {
+			return fmt.Errorf("%w: %s", ErrProtectedInbound, il.Tag)
+		}
+		users := make([]proto.XrayUser, 0, len(il.Users))
+		for _, u := range il.Users {
+			if isProtectedTransitUser(u.Email) {
+				return fmt.Errorf("%w: protected transit account %s", ErrProtectedInbound, u.Email)
+			}
+			users = append(users, proto.XrayUser{
+				UUID:  u.UUID,
+				Email: u.Email,
+				Flow:  u.Flow,
+			})
+		}
+		req.Inbounds = append(req.Inbounds, proto.InboundUsers{
+			Tag:   il.Tag,
+			Users: users,
+		})
+	}
+
+	if len(req.Inbounds) == 0 {
+		return nil
+	}
+
+	client, err := s.clientFactory.ClientForNode(node)
+	if err != nil {
+		_ = s.recordNodeTransportError(ctx, node, err)
+		return err
+	}
+
+	rpcCtx, cancel := s.withAgentTimeout(ctx)
+	resp, err := client.SyncUsers(rpcCtx, &req)
+	cancel()
+	if err != nil {
+		_ = s.recordNodeTransportError(ctx, node, err)
+		return fmt.Errorf("sync: live user sync on node %q: %w", node.Name, err)
+	}
+
+	if len(resp.Errors) > 0 {
+		joined := sanitizeSyncText(strings.Join(resp.Errors, "; "))
+		_ = s.store.UpdateNodeLastError(ctx, node.ID, joined)
+		return fmt.Errorf("sync: live user sync partial errors on node %q: %s", node.Name, joined)
+	}
+
+	if clearErrorOnSuccess {
+		_ = s.store.UpdateNodeLastError(ctx, node.ID, "")
+	}
+	return nil
+}
+
+// ReconcileDrift checks every enabled node's reported config_hash and Xray runtime state
+// against the desired cluster state (exits strictly before relays), pushing updated Xray
+// configs whenever config hash drift or stopped Xray is detected, and reconciling live
+// client users via HandlerService so restarted or drifted nodes never lose active users
+// or resurrect revoked accounts.
+func (s *ClusterSyncer) ReconcileDrift(ctx context.Context) error {
+	s.syncMu.Lock()
+	defer s.syncMu.Unlock()
+
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+
+	loaded, err := s.loadClusterState(ctx, true, 0)
+	if err != nil {
+		return err
+	}
+
+	var exits []store.Node
+	var relays []store.Node
+	for _, n := range loaded.storeNodes {
+		if !n.Enabled {
+			continue
+		}
+		switch n.Role {
+		case xray.RoleExit:
+			exits = append(exits, n)
+		case xray.RoleRelay:
+			relays = append(relays, n)
+		default:
+			return fmt.Errorf("sync: node %q has unsupported role %q", n.Name, n.Role)
+		}
+	}
+	sortNodesDeterministic(exits)
+	sortNodesDeterministic(relays)
+
+	if len(exits) == 0 && len(relays) == 0 {
+		return nil
+	}
+
+	// Build and validate every enabled node's Xray JSON BEFORE querying/pushing any node (fail-closed).
+	renderedExits := make([]renderedNodeConfig, 0, len(exits))
+	for _, n := range exits {
+		raw, _, err := xray.GenerateNodeConfig(loaded.state, n.Name)
+		if err != nil {
+			return fmt.Errorf("sync: build exit config for %q: %w", n.Name, err)
+		}
+		wireRaw, wireHash, err := canonicalWireConfig(raw)
+		if err != nil {
+			return fmt.Errorf("sync: canonicalize exit config for %q: %w", n.Name, err)
+		}
+		renderedExits = append(renderedExits, renderedNodeConfig{node: n, raw: wireRaw, hash: wireHash})
+	}
+	renderedRelays := make([]renderedNodeConfig, 0, len(relays))
+	for _, n := range relays {
+		raw, _, err := xray.GenerateNodeConfig(loaded.state, n.Name)
+		if err != nil {
+			return fmt.Errorf("sync: build relay config for %q: %w", n.Name, err)
+		}
+		wireRaw, wireHash, err := canonicalWireConfig(raw)
+		if err != nil {
+			return fmt.Errorf("sync: canonicalize relay config for %q: %w", n.Name, err)
+		}
+		renderedRelays = append(renderedRelays, renderedNodeConfig{node: n, raw: wireRaw, hash: wireHash})
+	}
+
+	// Reconcile ALL exit nodes strictly BEFORE any relay node.
+	var exitErrs []error
+	for _, item := range renderedExits {
+		if err := s.reconcileNodeDriftLocked(ctx, loaded, item); err != nil {
+			if errors.Is(err, ErrProtectedInbound) {
+				return err
+			}
+			exitErrs = append(exitErrs, err)
+		}
+	}
+	if len(exitErrs) > 0 {
+		return errors.Join(exitErrs...)
+	}
+
+	var relayErrs []error
+	for _, item := range renderedRelays {
+		if err := s.reconcileNodeDriftLocked(ctx, loaded, item); err != nil {
+			if errors.Is(err, ErrProtectedInbound) {
+				return err
+			}
+			relayErrs = append(relayErrs, err)
+		}
+	}
+	return errors.Join(relayErrs...)
+}
+
+func (s *ClusterSyncer) reconcileNodeDriftLocked(ctx context.Context, loaded *loadedCluster, item renderedNodeConfig) error {
+	client, err := s.clientFactory.ClientForNode(item.node)
+	if err != nil {
+		_ = s.recordNodeTransportError(ctx, item.node, err)
+		return err
+	}
+
+	healthCtx, cancelHealth := s.withAgentTimeout(ctx)
+	health, err := client.Health(healthCtx)
+	cancelHealth()
+	if err != nil {
+		_ = s.recordNodeTransportError(ctx, item.node, err)
+		return fmt.Errorf("sync: drift health check node %q: %w", item.node.Name, err)
+	}
+
+	now := s.now().UTC()
+	ver := firstNonEmpty(health.XrayVersion, item.node.LastXrayVersion)
+	reportedHash := firstNonEmpty(health.ConfigHash, item.node.LastConfigHash)
+	_ = s.store.UpdateNodeRuntimeStatus(ctx, item.node.ID, now, ver, reportedHash)
+
+	hashDrifted := !strings.EqualFold(strings.TrimSpace(health.ConfigHash), item.hash)
+	xrayDown := !health.XrayRunning
+	clearErrOnLive := true
+	if xrayDown || hashDrifted {
+		if err := s.pushNodeConfig(ctx, item.node, item.raw, item.hash); err != nil {
+			return err
+		}
+		// pushNodeConfig already persisted exact last_error ("" or apply warning).
+		clearErrOnLive = false
+	}
+	return s.pushNodeUsersLiveLocked(ctx, loaded, item.node, clearErrOnLive)
+}
+
+// RestartNode triggers POST /agent/v1/xray/restart on the specified node serialized under
+// syncMu, persists updated runtime status in SQLite, and immediately re-syncs live users
+// on enabled nodes so restarted Xray never drops active users or resurrects revoked users.
 func (s *ClusterSyncer) RestartNode(ctx context.Context, nodeID int64) (string, error) {
+	s.syncMu.Lock()
+	defer s.syncMu.Unlock()
+
 	if nodeID <= 0 {
 		return "", fmt.Errorf("%w: nodeID must be positive", ErrInvalidConfig)
 	}
@@ -396,12 +588,26 @@ func (s *ClusterSyncer) RestartNode(ctx context.Context, nodeID int64) (string, 
 		if msg == "" {
 			msg = "xray restart reported failure"
 		}
-		_ = s.store.UpdateNodeStatus(ctx, node.ID, now, ver, node.LastConfigHash, msg)
+		_ = s.store.UpdateNodeRuntimeStatus(ctx, node.ID, now, ver, node.LastConfigHash)
+		_ = s.store.UpdateNodeLastError(ctx, node.ID, msg)
 		return ver, fmt.Errorf("%w: node %q: %s", ErrRestartFailed, node.Name, msg)
 	}
 
-	if err := s.store.UpdateNodeStatus(ctx, node.ID, now, ver, node.LastConfigHash, ""); err != nil {
-		return ver, fmt.Errorf("sync: update node %q status after restart: %w", node.Name, err)
+	if err := s.store.UpdateNodeRuntimeStatus(ctx, node.ID, now, ver, node.LastConfigHash); err != nil {
+		return ver, fmt.Errorf("sync: update node %q runtime status after restart: %w", node.Name, err)
+	}
+	if err := s.store.UpdateNodeLastError(ctx, node.ID, ""); err != nil {
+		return ver, fmt.Errorf("sync: clear node %q error after restart: %w", node.Name, err)
+	}
+
+	if node.Enabled {
+		loaded, lerr := s.loadClusterState(ctx, false, 0)
+		if lerr != nil {
+			return ver, fmt.Errorf("sync: load cluster state after restart on node %q: %w", node.Name, lerr)
+		}
+		if serr := s.pushNodeUsersLiveLocked(ctx, loaded, *node, true); serr != nil {
+			return ver, fmt.Errorf("sync: resync live users after restart on node %q: %w", node.Name, serr)
+		}
 	}
 	return ver, nil
 }
@@ -562,10 +768,10 @@ func (s *ClusterSyncer) FetchNodeSnapshot(ctx context.Context, target metrics.No
 		ts = now.Unix()
 	}
 
-	// Best-effort refresh of node runtime metadata without clobbering config sync last_error.
+	// Best-effort refresh of node runtime metadata without touching last_error or admin config columns.
 	ver := firstNonEmpty(health.XrayVersion, node.LastXrayVersion)
 	hash := firstNonEmpty(health.ConfigHash, node.LastConfigHash)
-	_ = s.store.UpdateNodeStatus(ctx, node.ID, now, ver, hash, node.LastError)
+	_ = s.store.UpdateNodeRuntimeStatus(ctx, node.ID, now, ver, hash)
 
 	traffic := make([]metrics.TrafficDelta, 0, len(mresp.UserTraffic))
 	activeUsers := 0
@@ -658,14 +864,9 @@ func (s *ClusterSyncer) pushNodeConfig(ctx context.Context, node store.Node, raw
 }
 
 // recordNodeTransportError records last_error on a node without fabricating a fresh
-// last_seen_at timestamp when the agent was unreachable.
+// last_seen_at timestamp or overwriting concurrent administrative config columns.
 func (s *ClusterSyncer) recordNodeTransportError(ctx context.Context, node store.Node, err error) error {
-	fresh, gerr := s.store.GetNodeByID(ctx, node.ID)
-	if gerr != nil {
-		return gerr
-	}
-	fresh.LastError = sanitizeSyncError(err)
-	return s.store.UpdateNode(ctx, fresh)
+	return s.store.UpdateNodeLastError(ctx, node.ID, sanitizeSyncError(err))
 }
 
 func (s *ClusterSyncer) withAgentTimeout(ctx context.Context) (context.Context, context.CancelFunc) {
