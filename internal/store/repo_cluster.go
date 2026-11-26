@@ -387,10 +387,9 @@ func (s *Store) DeleteNode(ctx context.Context, id int64) error {
 	return requireAffected(res)
 }
 
-// CreateUser inserts a new VPN user.
-func (s *Store) CreateUser(ctx context.Context, u *User) error {
-	if u == nil || u.Username == "" || u.VLESSUUID == "" || u.SubToken == "" {
-		return fmt.Errorf("%w: user username, vless_uuid, and sub_token are required", ErrInvalidInput)
+func prepareNewUser(u *User) error {
+	if u == nil || u.Username == "" {
+		return fmt.Errorf("%w: user username is required", ErrInvalidInput)
 	}
 	now := nowUTC()
 	if u.CreatedAt.IsZero() {
@@ -402,64 +401,100 @@ func (s *Store) CreateUser(ctx context.Context, u *User) error {
 	if u.Status == "" {
 		u.Status = "active"
 	}
-	if u.TrafficResetStrategy == "" {
-		u.TrafficResetStrategy = "none"
-	}
+	return nil
+}
 
-	res, err := s.db.ExecContext(ctx, `
+func insertUserTx(ctx context.Context, exec interface {
+	ExecContext(context.Context, string, ...any) (sql.Result, error)
+}, u *User) (int64, error) {
+	res, err := exec.ExecContext(ctx, `
 		INSERT INTO users(
-			username, vless_uuid, sub_token, status,
-			traffic_limit_bytes, traffic_used_bytes, traffic_reset_strategy,
-			last_reset_at, expire_at, assigned_slot, allow_direct,
-			note, created_at, updated_at
-		) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		u.Username, u.VLESSUUID, u.SubToken, u.Status,
-		u.TrafficLimitBytes, u.TrafficUsedBytes, u.TrafficResetStrategy,
-		formatNullTime(u.LastResetAt), formatNullTime(u.ExpireAt), u.AssignedSlot, boolToInt(u.AllowDirect),
-		u.Note, formatTime(u.CreatedAt), formatTime(u.UpdatedAt),
+			username, display_name, telegram_id, status, note, created_at, updated_at
+		) VALUES(?, ?, ?, ?, ?, ?, ?)`,
+		u.Username, u.DisplayName, u.TelegramID, u.Status, u.Note,
+		formatTime(u.CreatedAt), formatTime(u.UpdatedAt),
 	)
 	if err != nil {
-		return mapDBError("store: create user", err)
+		return 0, mapDBError("store: create user", err)
 	}
 	id, err := res.LastInsertId()
 	if err != nil {
-		return fmt.Errorf("store: create user last insert id: %w", err)
+		return 0, fmt.Errorf("store: create user last insert id: %w", err)
+	}
+	return id, nil
+}
+
+// CreateUser inserts a new VPN user account.
+func (s *Store) CreateUser(ctx context.Context, u *User) error {
+	if err := prepareNewUser(u); err != nil {
+		return err
+	}
+	id, err := insertUserTx(ctx, s.db, u)
+	if err != nil {
+		return err
 	}
 	u.ID = id
 	return nil
 }
 
-const userSelectColumns = `
-	id, username, vless_uuid, sub_token, status,
-	traffic_limit_bytes, traffic_used_bytes, traffic_reset_strategy,
-	last_reset_at, expire_at, assigned_slot, allow_direct,
-	note, created_at, updated_at`
+// CreateUserWithSubscription atomically inserts a new User and its initial Subscription
+// inside a single SQLite transaction.
+func (s *Store) CreateUserWithSubscription(ctx context.Context, u *User, sub *Subscription) error {
+	if err := prepareNewUser(u); err != nil {
+		return err
+	}
+	if err := prepareNewSubscription(sub, false); err != nil {
+		return err
+	}
+
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("store: begin create user with subscription: %w", err)
+	}
+	committed := false
+	defer func() {
+		if !committed {
+			_ = tx.Rollback()
+		}
+	}()
+
+	userID, err := insertUserTx(ctx, tx, u)
+	if err != nil {
+		return err
+	}
+	sub.UserID = userID
+	subID, err := insertSubscriptionTx(ctx, tx, sub)
+	if err != nil {
+		return err
+	}
+
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("store: commit create user with subscription: %w", err)
+	}
+	committed = true
+
+	u.ID = userID
+	sub.ID = subID
+	sub.Username = u.Username
+	sub.UserDisplayName = u.DisplayName
+	sub.UserStatus = u.Status
+	return nil
+}
+
+const userSelectColumns = `id, username, display_name, telegram_id, status, note, created_at, updated_at`
 
 func scanUser(scanner interface{ Scan(...any) error }) (*User, error) {
 	var (
-		u             User
-		lastResetNS   sql.NullString
-		expireNS      sql.NullString
-		allowDirectIn int
-		createdRaw    string
-		updatedRaw    string
+		u          User
+		createdRaw string
+		updatedRaw string
 	)
 	if err := scanner.Scan(
-		&u.ID, &u.Username, &u.VLESSUUID, &u.SubToken, &u.Status,
-		&u.TrafficLimitBytes, &u.TrafficUsedBytes, &u.TrafficResetStrategy,
-		&lastResetNS, &expireNS, &u.AssignedSlot, &allowDirectIn,
-		&u.Note, &createdRaw, &updatedRaw,
+		&u.ID, &u.Username, &u.DisplayName, &u.TelegramID, &u.Status, &u.Note, &createdRaw, &updatedRaw,
 	); err != nil {
 		return nil, err
 	}
 	var err error
-	u.AllowDirect = intToBool(allowDirectIn)
-	if u.LastResetAt, err = parseNullTime(lastResetNS); err != nil {
-		return nil, err
-	}
-	if u.ExpireAt, err = parseNullTime(expireNS); err != nil {
-		return nil, err
-	}
 	if u.CreatedAt, err = parseTime(createdRaw); err != nil {
 		return nil, err
 	}
@@ -489,59 +524,65 @@ func (s *Store) GetUserByUsername(ctx context.Context, username string) (*User, 
 	return u, nil
 }
 
-// GetUserBySubToken fetches a user by unique subscription token.
-func (s *Store) GetUserBySubToken(ctx context.Context, subToken string) (*User, error) {
-	row := s.reader().QueryRowContext(ctx, `SELECT `+userSelectColumns+` FROM users WHERE sub_token = ?`, subToken)
-	u, err := scanUser(row)
-	if err != nil {
-		return nil, mapDBError("store: get user by sub_token", err)
-	}
-	return u, nil
-}
-
-// GetUserByVLESSUUID fetches a user by unique VLESS UUID.
-func (s *Store) GetUserByVLESSUUID(ctx context.Context, vlessUUID string) (*User, error) {
-	row := s.db.QueryRowContext(ctx, `SELECT `+userSelectColumns+` FROM users WHERE vless_uuid = ?`, vlessUUID)
-	u, err := scanUser(row)
-	if err != nil {
-		return nil, mapDBError("store: get user by vless_uuid", err)
-	}
-	return u, nil
-}
-
-// ListUsers returns users matching optional filter ordered by username ASC.
-func (s *Store) ListUsers(ctx context.Context, filter UserFilter) ([]User, error) {
+func scanUserSummary(scanner interface{ Scan(...any) error }) (*UserSummary, error) {
 	var (
-		query string
-		args  []any
+		us         UserSummary
+		createdRaw string
+		updatedRaw string
 	)
-	switch {
-	case filter.Status != "" && filter.AssignedSlot != nil:
-		query = `SELECT ` + userSelectColumns + ` FROM users WHERE status = ? AND assigned_slot = ? ORDER BY username ASC, id ASC`
-		args = []any{filter.Status, *filter.AssignedSlot}
-	case filter.Status != "":
-		query = `SELECT ` + userSelectColumns + ` FROM users WHERE status = ? ORDER BY username ASC, id ASC`
-		args = []any{filter.Status}
-	case filter.AssignedSlot != nil:
-		query = `SELECT ` + userSelectColumns + ` FROM users WHERE assigned_slot = ? ORDER BY username ASC, id ASC`
-		args = []any{*filter.AssignedSlot}
-	default:
-		query = `SELECT ` + userSelectColumns + ` FROM users ORDER BY username ASC, id ASC`
+	if err := scanner.Scan(
+		&us.ID, &us.Username, &us.DisplayName, &us.TelegramID, &us.Status, &us.Note, &createdRaw, &updatedRaw,
+		&us.SubscriptionsCount, &us.ActiveSubscriptionsCount, &us.TotalTrafficUsedBytes, &us.TotalTrafficLimitBytes,
+	); err != nil {
+		return nil, err
+	}
+	var err error
+	if us.CreatedAt, err = parseTime(createdRaw); err != nil {
+		return nil, err
+	}
+	if us.UpdatedAt, err = parseTime(updatedRaw); err != nil {
+		return nil, err
+	}
+	return &us, nil
+}
+
+// ListUsers returns users enriched with subscription aggregates via SQL LEFT JOIN,
+// ordered by username ASC, id ASC.
+func (s *Store) ListUsers(ctx context.Context, filter UserFilter) ([]UserSummary, error) {
+	var where []string
+	var args []any
+	if filter.Status != "" {
+		where = append(where, "u.status = ?")
+		args = append(args, filter.Status)
 	}
 
-	rows, err := s.db.QueryContext(ctx, query, args...)
+	query := `
+		SELECT
+			u.id, u.username, u.display_name, u.telegram_id, u.status, u.note, u.created_at, u.updated_at,
+			COUNT(s.id) AS subscriptions_count,
+			COALESCE(SUM(CASE WHEN u.status = 'active' AND s.status = 'active' THEN 1 ELSE 0 END), 0) AS active_subscriptions_count,
+			COALESCE(SUM(s.traffic_used_bytes), 0) AS total_traffic_used_bytes,
+			COALESCE(SUM(s.traffic_limit_bytes), 0) AS total_traffic_limit_bytes
+		FROM users u
+		LEFT JOIN subscriptions s ON s.user_id = u.id`
+	if len(where) > 0 {
+		query += ` WHERE ` + strings.Join(where, " AND ")
+	}
+	query += ` GROUP BY u.id ORDER BY u.username ASC, u.id ASC`
+
+	rows, err := s.reader().QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, mapDBError("store: list users", err)
 	}
 	defer func() { _ = rows.Close() }()
 
-	var out []User
+	var out []UserSummary
 	for rows.Next() {
-		u, err := scanUser(rows)
+		us, err := scanUserSummary(rows)
 		if err != nil {
-			return nil, fmt.Errorf("store: scan user: %w", err)
+			return nil, fmt.Errorf("store: scan user summary: %w", err)
 		}
-		out = append(out, *u)
+		out = append(out, *us)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("store: iterate users: %w", err)
@@ -551,22 +592,16 @@ func (s *Store) ListUsers(ctx context.Context, filter UserFilter) ([]User, error
 
 // UpdateUser updates an existing user's mutable fields.
 func (s *Store) UpdateUser(ctx context.Context, u *User) error {
-	if u == nil || u.ID <= 0 {
-		return fmt.Errorf("%w: user id is required", ErrInvalidInput)
+	if u == nil || u.ID <= 0 || u.Username == "" {
+		return fmt.Errorf("%w: user id and username are required", ErrInvalidInput)
 	}
 	u.UpdatedAt = nowUTC()
 
 	res, err := s.db.ExecContext(ctx, `
 		UPDATE users SET
-			username = ?, vless_uuid = ?, sub_token = ?, status = ?,
-			traffic_limit_bytes = ?, traffic_used_bytes = ?, traffic_reset_strategy = ?,
-			last_reset_at = ?, expire_at = ?, assigned_slot = ?, allow_direct = ?,
-			note = ?, updated_at = ?
+			username = ?, display_name = ?, telegram_id = ?, status = ?, note = ?, updated_at = ?
 		WHERE id = ?`,
-		u.Username, u.VLESSUUID, u.SubToken, u.Status,
-		u.TrafficLimitBytes, u.TrafficUsedBytes, u.TrafficResetStrategy,
-		formatNullTime(u.LastResetAt), formatNullTime(u.ExpireAt), u.AssignedSlot, boolToInt(u.AllowDirect),
-		u.Note, formatTime(u.UpdatedAt), u.ID,
+		u.Username, u.DisplayName, u.TelegramID, u.Status, u.Note, formatTime(u.UpdatedAt), u.ID,
 	)
 	if err != nil {
 		return mapDBError("store: update user", err)
@@ -574,70 +609,7 @@ func (s *Store) UpdateUser(ctx context.Context, u *User) error {
 	return requireAffected(res)
 }
 
-// AddUserTraffic atomically increments traffic_used_bytes for a user by deltaBytes (>= 0).
-func (s *Store) AddUserTraffic(ctx context.Context, id int64, deltaBytes int64) error {
-	if deltaBytes < 0 {
-		return fmt.Errorf("%w: traffic delta must be non-negative", ErrInvalidInput)
-	}
-	res, err := s.db.ExecContext(ctx, `
-		UPDATE users
-		SET traffic_used_bytes = traffic_used_bytes + ?, updated_at = ?
-		WHERE id = ?`,
-		deltaBytes, formatTime(nowUTC()), id)
-	if err != nil {
-		return mapDBError("store: add user traffic", err)
-	}
-	return requireAffected(res)
-}
-
-// AddUserTrafficByUsername atomically increments traffic_used_bytes for a user identified by username.
-func (s *Store) AddUserTrafficByUsername(ctx context.Context, username string, deltaBytes int64) error {
-	if deltaBytes < 0 {
-		return fmt.Errorf("%w: traffic delta must be non-negative", ErrInvalidInput)
-	}
-	res, err := s.db.ExecContext(ctx, `
-		UPDATE users
-		SET traffic_used_bytes = traffic_used_bytes + ?, updated_at = ?
-		WHERE username = ?`,
-		deltaBytes, formatTime(nowUTC()), username)
-	if err != nil {
-		return mapDBError("store: add user traffic by username", err)
-	}
-	return requireAffected(res)
-}
-
-// ResetUserTraffic sets traffic_used_bytes to 0 and records last_reset_at.
-func (s *Store) ResetUserTraffic(ctx context.Context, id int64, resetAt time.Time) error {
-	if resetAt.IsZero() {
-		resetAt = nowUTC()
-	}
-	ts := formatTime(resetAt)
-	res, err := s.db.ExecContext(ctx, `
-		UPDATE users
-		SET traffic_used_bytes = 0, last_reset_at = ?, updated_at = ?
-		WHERE id = ?`,
-		ts, formatTime(nowUTC()), id)
-	if err != nil {
-		return mapDBError("store: reset user traffic", err)
-	}
-	return requireAffected(res)
-}
-
-// RotateUserSubToken replaces a user's subscription token independently of their VLESS UUID.
-func (s *Store) RotateUserSubToken(ctx context.Context, id int64, newSubToken string) error {
-	if newSubToken == "" {
-		return fmt.Errorf("%w: sub_token must not be empty", ErrInvalidInput)
-	}
-	res, err := s.db.ExecContext(ctx, `
-		UPDATE users SET sub_token = ?, updated_at = ? WHERE id = ?`,
-		newSubToken, formatTime(nowUTC()), id)
-	if err != nil {
-		return mapDBError("store: rotate user sub_token", err)
-	}
-	return requireAffected(res)
-}
-
-// DeleteUser removes a user by ID.
+// DeleteUser removes a user by ID (cascading to subscriptions).
 func (s *Store) DeleteUser(ctx context.Context, id int64) error {
 	res, err := s.db.ExecContext(ctx, `DELETE FROM users WHERE id = ?`, id)
 	if err != nil {
@@ -731,6 +703,20 @@ func (s *Store) DeleteEgressSlot(ctx context.Context, slot int) error {
 	res, err := s.db.ExecContext(ctx, `DELETE FROM egress_slots WHERE slot = ?`, slot)
 	if err != nil {
 		return mapDBError("store: delete egress slot", err)
+	}
+	return requireAffected(res)
+}
+
+// UpdateEgressSlotLabel updates the display label and updated_at timestamp of an existing egress slot.
+func (s *Store) UpdateEgressSlotLabel(ctx context.Context, slot int, label string) error {
+	if slot < 0 {
+		return fmt.Errorf("%w: slot must be >= 0", ErrInvalidInput)
+	}
+	res, err := s.db.ExecContext(ctx, `
+		UPDATE egress_slots SET label = ?, updated_at = ? WHERE slot = ?`,
+		label, formatTime(nowUTC()), slot)
+	if err != nil {
+		return mapDBError("store: update egress slot label", err)
 	}
 	return requireAffected(res)
 }

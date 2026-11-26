@@ -1107,22 +1107,28 @@ func TestWaygatedEndToEndJourney(t *testing.T) {
 	exitAgent.grpc.ResetCalls()
 	relayAgent.grpc.ResetCalls()
 
-	var alice server.UserDTO
+	var alice server.UserDetailDTO
 	api.mustJSON(http.MethodPost, "/api/v1/users", map[string]any{
-		"username":            "alice",
-		"traffic_limit_bytes": int64(100 << 30),
-		"assigned_slot":       0,
-		"allow_direct":        true,
+		"username": "alice",
+		"initial_subscription": map[string]any{
+			"name":                "default",
+			"traffic_limit_bytes": int64(100 << 30),
+			"assigned_slot":       0,
+			"allow_direct":        true,
+		},
 	}, http.StatusCreated, &alice)
-	require.NotEmpty(t, alice.VLESSUUID)
-	require.NotEmpty(t, alice.SubToken)
+	require.Len(t, alice.Subscriptions, 1)
+	aliceSub := alice.Subscriptions[0]
+	require.NotEmpty(t, aliceSub.VLESSUUID)
+	require.NotEmpty(t, aliceSub.SubToken)
+	require.Equal(t, "alice/default", aliceSub.XrayEmail)
 
-	// Verify live user sync pushed alice ONCE to BOTH agents automatically (via server -> nodeControllerAdapter.SyncUsersLive)
+	// Verify live user sync pushed alice/default ONCE to BOTH agents automatically (via server -> nodeControllerAdapter.SyncUsersLive)
 	// without ever calling /nodes/{id}/sync or touching transit-* inbounds.
-	assertAgentGRPCAdded(t, exitAgent.grpc, "alice", "direct-v4")
-	assertAgentGRPCAdded(t, relayAgent.grpc, "alice", "slot-0-v4")
-	assert.Equal(t, 1, exitAgent.grpc.CountCalls("add", "alice", "direct-v4"), "expected exactly 1 live AddUser on exit direct-v4")
-	assert.Equal(t, 1, relayAgent.grpc.CountCalls("add", "alice", "slot-0-v4"), "expected exactly 1 live AddUser on relay slot-0-v4")
+	assertAgentGRPCAdded(t, exitAgent.grpc, "alice/default", "direct-v4")
+	assertAgentGRPCAdded(t, relayAgent.grpc, "alice/default", "slot-0-v4")
+	assert.Equal(t, 1, exitAgent.grpc.CountCalls("add", "alice/default", "direct-v4"), "expected exactly 1 live AddUser on exit direct-v4")
+	assert.Equal(t, 1, relayAgent.grpc.CountCalls("add", "alice/default", "slot-0-v4"), "expected exactly 1 live AddUser on relay slot-0-v4")
 	assertNoProtectedInboundTouched(t, exitAgent.grpc)
 	assertNoProtectedInboundTouched(t, relayAgent.grpc)
 
@@ -1137,14 +1143,15 @@ func TestWaygatedEndToEndJourney(t *testing.T) {
 
 	// Admin subscription preview endpoint includes inline SVG QR.
 	var subPreview server.SubscriptionPreviewDTO
-	api.mustJSON(http.MethodGet, fmt.Sprintf("/api/v1/users/%d/subscription", alice.ID), nil, http.StatusOK, &subPreview)
+	api.mustJSON(http.MethodGet, fmt.Sprintf("/api/v1/subscriptions/%d/subscription", aliceSub.ID), nil, http.StatusOK, &subPreview)
 	assert.Contains(t, subPreview.QRSVG, "<svg")
-	assert.Contains(t, subPreview.SubURL, "/"+subPrefix+"/"+alice.SubToken)
+	assert.Contains(t, subPreview.SubURL, "/"+subPrefix+"/"+aliceSub.SubToken)
+	assert.NotEmpty(t, subPreview.Formats.JSON)
 
 	// Fetch ALL 4 subscription formats from the physically isolated Subscription listener!
 	subBase := "http://" + app.SubAddr()
 	subClient := &http.Client{Timeout: 5 * time.Second}
-	subPath := fmt.Sprintf("/%s/%s", subPrefix, alice.SubToken)
+	subPath := fmt.Sprintf("/%s/%s", subPrefix, aliceSub.SubToken)
 
 	// 4a. VLESS base64
 	vlessResp, vlessBody := httpGet(t, subClient, subBase+subPath+"?format=vless")
@@ -1153,20 +1160,20 @@ func TestWaygatedEndToEndJourney(t *testing.T) {
 	assert.Equal(t, "no-store", vlessResp.Header.Get("Cache-Control"))
 	decodedVLESS, err := base64.StdEncoding.DecodeString(strings.TrimSpace(string(vlessBody)))
 	require.NoError(t, err, "base64 decode vless sub")
-	assert.Contains(t, string(decodedVLESS), "vless://"+alice.VLESSUUID+"@")
+	assert.Contains(t, string(decodedVLESS), "vless://"+aliceSub.VLESSUUID+"@")
 
 	// 4b. sing-box JSON
 	sbResp, sbBody := httpGet(t, subClient, subBase+subPath+"?format=singbox")
 	require.Equal(t, http.StatusOK, sbResp.StatusCode)
 	var sbDoc map[string]any
 	require.NoError(t, json.Unmarshal(sbBody, &sbDoc), "invalid sing-box JSON")
-	assert.Contains(t, string(sbBody), alice.VLESSUUID)
+	assert.Contains(t, string(sbBody), aliceSub.VLESSUUID)
 
 	// 4c. Clash YAML
 	clashResp, clashBody := httpGet(t, subClient, subBase+subPath+"?format=clash")
 	require.Equal(t, http.StatusOK, clashResp.StatusCode)
 	assert.Contains(t, string(clashBody), "proxies:")
-	assert.Contains(t, string(clashBody), alice.VLESSUUID)
+	assert.Contains(t, string(clashBody), aliceSub.VLESSUUID)
 
 	// 4d. HTML with embedded SVG QR
 	htmlResp, htmlBody := httpGet(t, subClient, subBase+subPath+"?format=html")
@@ -1192,13 +1199,13 @@ func TestWaygatedEndToEndJourney(t *testing.T) {
 		"status": "disabled",
 	}, http.StatusOK, &alice)
 	require.Equal(t, "disabled", alice.Status)
-	assertAgentGRPCRemoved(t, exitAgent.grpc, "alice")
-	assertAgentGRPCRemoved(t, relayAgent.grpc, "alice")
+	assertAgentGRPCRemoved(t, exitAgent.grpc, "alice/default")
+	assertAgentGRPCRemoved(t, relayAgent.grpc, "alice/default")
 
 	for _, fmtName := range []string{"vless", "singbox", "clash"} {
 		resp, body := httpGet(t, subClient, subBase+subPath+"?format="+fmtName)
 		require.Equal(t, http.StatusForbidden, resp.StatusCode, "disabled user format=%s", fmtName)
-		assert.NotContains(t, string(body), alice.VLESSUUID, "disabled user format=%s leaked UUID", fmtName)
+		assert.NotContains(t, string(body), aliceSub.VLESSUUID, "disabled user format=%s leaked UUID", fmtName)
 		assert.NotContains(t, string(body), "vless://", "disabled user format=%s leaked vless URI", fmtName)
 	}
 	disHTMLResp, disHTMLBody := httpGet(t, subClient, subBase+subPath+"?format=html")
@@ -1215,7 +1222,7 @@ func TestWaygatedEndToEndJourney(t *testing.T) {
 	// 6. Metrics cycle + traffic delta + alert rule firing + Telegram alert & read-only commands
 	// =========================================================================
 	relayAgent.grpc.SetTraffic([]proto.UserTrafficDelta{
-		{Email: "alice", UplinkBytes: 1_024_000, DownlinkBytes: 4_096_000},
+		{Email: "alice/default", UplinkBytes: 1_024_000, DownlinkBytes: 4_096_000},
 	})
 
 	var ruleDTO server.AlertRuleDTO
@@ -1253,13 +1260,13 @@ func TestWaygatedEndToEndJourney(t *testing.T) {
 	api.mustJSON(http.MethodGet, fmt.Sprintf("/api/v1/metrics/timeseries?node_id=%d&range=1h", exitNode.ID), nil, http.StatusOK, &tsResp)
 	require.NotEmpty(t, tsResp.Points, "expected non-empty timeseries points for exit node")
 
-	// Verify user traffic delta persisted into traffic_used_bytes.
+	// Verify user traffic delta persisted into aggregated total_traffic_used_bytes.
 	var usersList struct {
 		Items []server.UserDTO `json:"items"`
 	}
 	api.mustJSON(http.MethodGet, "/api/v1/users", nil, http.StatusOK, &usersList)
 	require.Len(t, usersList.Items, 1)
-	assert.Equal(t, int64(5_120_000), usersList.Items[0].TrafficUsedBytes)
+	assert.Equal(t, int64(5_120_000), usersList.Items[0].TotalTrafficUsedBytes)
 
 	// Verify alert event firing & delivered to mock Telegram server.
 	var alertEvents struct {
@@ -1966,46 +1973,56 @@ func TestWaygatedCloudDNSRotationAndZeroDeltaQuotasE2E(t *testing.T) {
 	relayAgent.grpc.ResetCalls()
 
 	expireTS := baseDay.Add(14 * time.Hour).Format(time.RFC3339)
-	var bob, carol server.UserDTO
+	var bob, carol server.UserDetailDTO
 	api.mustJSON(http.MethodPost, "/api/v1/users", map[string]any{
-		"username":               "bob",
-		"traffic_limit_bytes":    int64(10_000),
-		"traffic_reset_strategy": "day",
-		"assigned_slot":          0,
-		"allow_direct":           true,
+		"username": "bob",
+		"initial_subscription": map[string]any{
+			"name":                   "default",
+			"traffic_limit_bytes":    int64(10_000),
+			"traffic_reset_strategy": "day",
+			"assigned_slot":          0,
+			"allow_direct":           true,
+		},
 	}, http.StatusCreated, &bob)
+	require.Len(t, bob.Subscriptions, 1)
+	bobSub := bob.Subscriptions[0]
 	// Anchor bob's last_reset_at to our deterministic clock (baseDay 12:00 UTC).
-	api.mustJSON(http.MethodPatch, fmt.Sprintf("/api/v1/users/%d", bob.ID), map[string]any{
+	api.mustJSON(http.MethodPatch, fmt.Sprintf("/api/v1/subscriptions/%d", bobSub.ID), map[string]any{
 		"reset_traffic": true,
-	}, http.StatusOK, &bob)
+	}, http.StatusOK, &bobSub)
 	api.mustJSON(http.MethodPost, "/api/v1/users", map[string]any{
-		"username":      "carol",
-		"expire_at":     expireTS,
-		"assigned_slot": 0,
-		"allow_direct":  true,
+		"username": "carol",
+		"initial_subscription": map[string]any{
+			"name":          "default",
+			"expire_at":     expireTS,
+			"assigned_slot": 0,
+			"allow_direct":  true,
+		},
 	}, http.StatusCreated, &carol)
+	require.Len(t, carol.Subscriptions, 1)
+	carolSub := carol.Subscriptions[0]
 
-	// Both users automatically live-synced to agents without calling /nodes/{id}/sync.
-	assertAgentGRPCAdded(t, exitAgent.grpc, "bob", "direct-v4")
-	assertAgentGRPCAdded(t, relayAgent.grpc, "bob", "slot-0-v4")
-	assertAgentGRPCAdded(t, exitAgent.grpc, "carol", "direct-v4")
-	assertAgentGRPCAdded(t, relayAgent.grpc, "carol", "slot-0-v4")
+	// Both subscriptions automatically live-synced to agents without calling /nodes/{id}/sync.
+	assertAgentGRPCAdded(t, exitAgent.grpc, "bob/default", "direct-v4")
+	assertAgentGRPCAdded(t, relayAgent.grpc, "bob/default", "slot-0-v4")
+	assertAgentGRPCAdded(t, exitAgent.grpc, "carol/default", "direct-v4")
+	assertAgentGRPCAdded(t, relayAgent.grpc, "carol/default", "slot-0-v4")
 
-	// Push bob over daily traffic limit -> CollectOnce transitions bob to "limited".
+	// Push bob over daily traffic limit -> CollectOnce transitions bob/default to "limited".
 	setClock(baseDay.Add(12*time.Hour + 5*time.Minute))
 	relayAgent.grpc.SetTraffic([]proto.UserTrafficDelta{
-		{Email: "bob", UplinkBytes: 4_000, DownlinkBytes: 8_000},
+		{Email: "bob/default", UplinkBytes: 4_000, DownlinkBytes: 8_000},
 	})
 	exitAgent.grpc.ResetCalls()
 	relayAgent.grpc.ResetCalls()
 	_, err = app.Collector().CollectOnce(appCtx)
 	require.NoError(t, err, "CollectOnce(limit bob)")
-	bobStored, err := app.Store().GetUserByID(appCtx, bob.ID)
+	bobStored, err := app.Store().GetSubscriptionByID(appCtx, bobSub.ID)
 	require.NoError(t, err)
 	assert.Equal(t, xray.UserStatusLimited, bobStored.Status)
 	assert.Equal(t, int64(12_000), bobStored.TrafficUsedBytes)
-	assertAgentGRPCRemoved(t, exitAgent.grpc, "bob")
-	assertAgentGRPCRemoved(t, relayAgent.grpc, "bob")
+	assertAgentGRPCRemoved(t, exitAgent.grpc, "bob/default")
+	assertAgentGRPCRemoved(t, relayAgent.grpc, "bob/default")
 
 	// Zero traffic deltas from here onward!
 	exitAgent.grpc.SetTraffic(nil)
@@ -2017,20 +2034,20 @@ func TestWaygatedCloudDNSRotationAndZeroDeltaQuotasE2E(t *testing.T) {
 	setClock(baseDay.Add(15 * time.Hour))
 	_, err = app.Collector().CollectOnce(appCtx)
 	require.NoError(t, err, "CollectOnce(idle expire carol)")
-	carolStored, err := app.Store().GetUserByID(appCtx, carol.ID)
+	carolStored, err := app.Store().GetSubscriptionByID(appCtx, carolSub.ID)
 	require.NoError(t, err)
 	assert.Equal(t, xray.UserStatusExpired, carolStored.Status)
-	assertAgentGRPCRemoved(t, exitAgent.grpc, "carol")
-	assertAgentGRPCRemoved(t, relayAgent.grpc, "carol")
+	assertAgentGRPCRemoved(t, exitAgent.grpc, "carol/default")
+	assertAgentGRPCRemoved(t, relayAgent.grpc, "carol/default")
 
 	subClient := &http.Client{Timeout: 5 * time.Second}
 	t.Cleanup(subClient.CloseIdleConnections)
 	subBase := "http://" + app.SubAddr()
-	carolSubResp, _ := httpGet(t, subClient, fmt.Sprintf("%s/%s/%s?format=vless", subBase, subPrefix, carol.SubToken))
+	carolSubResp, _ := httpGet(t, subClient, fmt.Sprintf("%s/%s/%s?format=vless", subBase, subPrefix, carolSub.SubToken))
 	require.Equal(t, http.StatusForbidden, carolSubResp.StatusCode)
 
 	// Bob must remain limited on the same UTC day.
-	bobSameDay, err := app.Store().GetUserByID(appCtx, bob.ID)
+	bobSameDay, err := app.Store().GetSubscriptionByID(appCtx, bobSub.ID)
 	require.NoError(t, err)
 	assert.Equal(t, xray.UserStatusLimited, bobSameDay.Status)
 
@@ -2042,27 +2059,27 @@ func TestWaygatedCloudDNSRotationAndZeroDeltaQuotasE2E(t *testing.T) {
 	setClock(nextDay)
 	_, err = app.Collector().CollectOnce(appCtx)
 	require.NoError(t, err, "CollectOnce(daily reset bob)")
-	bobReset, err := app.Store().GetUserByID(appCtx, bob.ID)
+	bobReset, err := app.Store().GetSubscriptionByID(appCtx, bobSub.ID)
 	require.NoError(t, err)
 	assert.Equal(t, xray.UserStatusActive, bobReset.Status)
 	assert.Zero(t, bobReset.TrafficUsedBytes)
 	require.NotNil(t, bobReset.LastResetAt)
 	assert.True(t, bobReset.LastResetAt.Equal(nextDay))
-	assertAgentGRPCAdded(t, exitAgent.grpc, "bob", "direct-v4")
-	assertAgentGRPCAdded(t, relayAgent.grpc, "bob", "slot-0-v4")
+	assertAgentGRPCAdded(t, exitAgent.grpc, "bob/default", "direct-v4")
+	assertAgentGRPCAdded(t, relayAgent.grpc, "bob/default", "slot-0-v4")
 
-	bobSubResp, bobSubBody := httpGet(t, subClient, fmt.Sprintf("%s/%s/%s?format=vless", subBase, subPrefix, bob.SubToken))
+	bobSubResp, bobSubBody := httpGet(t, subClient, fmt.Sprintf("%s/%s/%s?format=vless", subBase, subPrefix, bobSub.SubToken))
 	require.Equal(t, http.StatusOK, bobSubResp.StatusCode)
 	decodedBobSub, err := base64.StdEncoding.DecodeString(strings.TrimSpace(string(bobSubBody)))
 	require.NoError(t, err, "decode reactivated bob sub")
-	assert.Contains(t, string(decodedBobSub), bob.VLESSUUID)
+	assert.Contains(t, string(decodedBobSub), bobSub.VLESSUUID)
 
 	// Deleting active user bob automatically triggers live RemoveUser without calling /nodes/{id}/sync.
 	exitAgent.grpc.ResetCalls()
 	relayAgent.grpc.ResetCalls()
 	api.mustJSON(http.MethodDelete, fmt.Sprintf("/api/v1/users/%d", bob.ID), nil, http.StatusOK, nil)
-	assertAgentGRPCRemoved(t, exitAgent.grpc, "bob")
-	assertAgentGRPCRemoved(t, relayAgent.grpc, "bob")
+	assertAgentGRPCRemoved(t, exitAgent.grpc, "bob/default")
+	assertAgentGRPCRemoved(t, relayAgent.grpc, "bob/default")
 
 	// Clean teardown & goroutine check.
 	api.http.CloseIdleConnections()
@@ -2402,32 +2419,44 @@ func TestWaygatedWaveBHardeningE2E(t *testing.T) {
 	// 4. POST /api/v1/nodes/{id}/restart preserves active live users & NEVER resurrects
 	//    disabled/deleted users + App.ReconcileDriftOnce recovers after simulated restart
 	// =========================================================================
-	var stayActive, willDisable, willDelete server.UserDTO
+	var stayActive, willDisable, willDelete server.UserDetailDTO
 	mustProxyJSON(http.MethodPost, "/api/v1/users", map[string]any{
-		"username":      "stay-active",
-		"assigned_slot": 0,
-		"allow_direct":  true,
+		"username": "stay-active",
+		"initial_subscription": map[string]any{
+			"name":          "default",
+			"assigned_slot": 0,
+			"allow_direct":  true,
+		},
 	}, http.StatusCreated, &stayActive)
 	mustProxyJSON(http.MethodPost, "/api/v1/users", map[string]any{
-		"username":      "will-disable",
-		"assigned_slot": 0,
-		"allow_direct":  true,
+		"username": "will-disable",
+		"initial_subscription": map[string]any{
+			"name":          "default",
+			"assigned_slot": 0,
+			"allow_direct":  true,
+		},
 	}, http.StatusCreated, &willDisable)
 	mustProxyJSON(http.MethodPost, "/api/v1/users", map[string]any{
-		"username":      "will-delete",
-		"assigned_slot": 0,
-		"allow_direct":  true,
+		"username": "will-delete",
+		"initial_subscription": map[string]any{
+			"name":          "default",
+			"assigned_slot": 0,
+			"allow_direct":  true,
+		},
 	}, http.StatusCreated, &willDelete)
 
 	// Write all 3 users to disk config.json on both agents via ReconcileCluster.
 	require.NoError(t, app.Syncer().ReconcileCluster(appCtx), "ReconcileCluster(seed users)")
 
 	// Perform live-only mutations (disk config.json still has will-disable & will-delete and lacks live-only!).
-	var liveOnly server.UserDTO
+	var liveOnly server.UserDetailDTO
 	mustProxyJSON(http.MethodPost, "/api/v1/users", map[string]any{
-		"username":      "live-only",
-		"assigned_slot": 0,
-		"allow_direct":  true,
+		"username": "live-only",
+		"initial_subscription": map[string]any{
+			"name":          "default",
+			"assigned_slot": 0,
+			"allow_direct":  true,
+		},
 	}, http.StatusCreated, &liveOnly)
 	mustProxyJSON(http.MethodPatch, fmt.Sprintf("/api/v1/users/%d", willDisable.ID), map[string]any{
 		"status": "disabled",
@@ -2445,17 +2474,17 @@ func TestWaygatedWaveBHardeningE2E(t *testing.T) {
 	assert.True(t, relayRestart.OK)
 
 	// Both agents must immediately re-add live-only and remove disabled/deleted users from disk baseline!
-	assertAgentGRPCAdded(t, exitAgent.grpc, "live-only", "direct-v4")
-	assertAgentGRPCAdded(t, relayAgent.grpc, "live-only", "slot-0-v4")
-	assertAgentGRPCRemoved(t, exitAgent.grpc, "will-disable")
-	assertAgentGRPCRemoved(t, exitAgent.grpc, "will-delete")
-	assertAgentGRPCRemoved(t, relayAgent.grpc, "will-disable")
-	assertAgentGRPCRemoved(t, relayAgent.grpc, "will-delete")
+	assertAgentGRPCAdded(t, exitAgent.grpc, "live-only/default", "direct-v4")
+	assertAgentGRPCAdded(t, relayAgent.grpc, "live-only/default", "slot-0-v4")
+	assertAgentGRPCRemoved(t, exitAgent.grpc, "will-disable/default")
+	assertAgentGRPCRemoved(t, exitAgent.grpc, "will-delete/default")
+	assertAgentGRPCRemoved(t, relayAgent.grpc, "will-disable/default")
+	assertAgentGRPCRemoved(t, relayAgent.grpc, "will-delete/default")
 	for _, g := range []*e2eGRPCClient{exitAgent.grpc, relayAgent.grpc} {
-		assert.Zero(t, g.CountCalls("add", "will-disable", ""), "revoked user must not be resurrected")
-		assert.Zero(t, g.CountCalls("add", "will-delete", ""), "deleted user must not be resurrected")
-		assert.Zero(t, g.CountCalls("remove", "stay-active", ""), "active user must not be removed")
-		assert.Zero(t, g.CountCalls("remove", "live-only", ""), "live-only active user must not be removed")
+		assert.Zero(t, g.CountCalls("add", "will-disable/default", ""), "revoked user must not be resurrected")
+		assert.Zero(t, g.CountCalls("add", "will-delete/default", ""), "deleted user must not be resurrected")
+		assert.Zero(t, g.CountCalls("remove", "stay-active/default", ""), "active user must not be removed")
+		assert.Zero(t, g.CountCalls("remove", "live-only/default", ""), "live-only active user must not be removed")
 		assertNoProtectedInboundTouched(t, g)
 	}
 
@@ -2490,10 +2519,10 @@ func TestWaygatedWaveBHardeningE2E(t *testing.T) {
 		{"exit-restarted", string(exitAgent2.runner.LastConfig())},
 		{"relay-crashed", string(relayAgent.runner.LastConfig())},
 	} {
-		assert.Contains(t, tc.raw, `"stay-active"`, "%s missing stay-active", tc.name)
-		assert.Contains(t, tc.raw, `"live-only"`, "%s missing live-only", tc.name)
-		assert.NotContains(t, tc.raw, `"will-disable"`, "%s resurrected will-disable", tc.name)
-		assert.NotContains(t, tc.raw, `"will-delete"`, "%s resurrected will-delete", tc.name)
+		assert.Contains(t, tc.raw, `"stay-active/default"`, "%s missing stay-active", tc.name)
+		assert.Contains(t, tc.raw, `"live-only/default"`, "%s missing live-only", tc.name)
+		assert.NotContains(t, tc.raw, `"will-disable/default"`, "%s resurrected will-disable", tc.name)
+		assert.NotContains(t, tc.raw, `"will-delete/default"`, "%s resurrected will-delete", tc.name)
 	}
 
 	// =========================================================================
@@ -2503,11 +2532,14 @@ func TestWaygatedWaveBHardeningE2E(t *testing.T) {
 	exitRestartsBeforeUserCRUD := exitAgent2.runner.RestartCount()
 	relayRestartsBeforeUserCRUD := relayAgent.runner.RestartCount()
 
-	var zeroRestartUser server.UserDTO
+	var zeroRestartUser server.UserDetailDTO
 	mustProxyJSON(http.MethodPost, "/api/v1/users", map[string]any{
-		"username":      "zero-restart-user",
-		"assigned_slot": 0,
-		"allow_direct":  true,
+		"username": "zero-restart-user",
+		"initial_subscription": map[string]any{
+			"name":          "default",
+			"assigned_slot": 0,
+			"allow_direct":  true,
+		},
 	}, http.StatusCreated, &zeroRestartUser)
 	mustProxyJSON(http.MethodPatch, fmt.Sprintf("/api/v1/users/%d", liveOnly.ID), map[string]any{
 		"status": "disabled",
@@ -2523,9 +2555,9 @@ func TestWaygatedWaveBHardeningE2E(t *testing.T) {
 		{"exit2-norestart", string(exitAgent2.runner.LastConfig())},
 		{"relay-norestart", string(relayAgent.runner.LastConfig())},
 	} {
-		assert.Contains(t, tc.raw, `"zero-restart-user"`, "%s missing zero-restart-user", tc.name)
-		assert.Contains(t, tc.raw, `"stay-active"`, "%s missing stay-active", tc.name)
-		assert.NotContains(t, tc.raw, `"live-only"`, "%s still contains disabled user", tc.name)
+		assert.Contains(t, tc.raw, `"zero-restart-user/default"`, "%s missing zero-restart-user", tc.name)
+		assert.Contains(t, tc.raw, `"stay-active/default"`, "%s missing stay-active", tc.name)
+		assert.NotContains(t, tc.raw, `"live-only/default"`, "%s still contains disabled user", tc.name)
 	}
 
 	// =========================================================================
@@ -2551,7 +2583,7 @@ func TestWaygatedWaveBHardeningE2E(t *testing.T) {
 	// =========================================================================
 	subClient := &http.Client{Timeout: 5 * time.Second}
 	t.Cleanup(subClient.CloseIdleConnections)
-	subURL := fmt.Sprintf("http://%s/%s/%s?format=vless", app.SubAddr(), subPrefix, stayActive.SubToken)
+	subURL := fmt.Sprintf("http://%s/%s/%s?format=vless", app.SubAddr(), subPrefix, stayActive.Subscriptions[0].SubToken)
 
 	doSubWithIP := func(targetURL, clientIP string) (testHTTPResp, []byte) {
 		t.Helper()
@@ -3201,9 +3233,12 @@ func TestWaveCAdminKeygenSessionsOpsE2E(t *testing.T) {
 		"enabled":             false,
 	}, http.StatusCreated, nil)
 	clientA.mustJSON(http.MethodPost, "/api/v1/users", map[string]any{
-		"username":      "backup-bob",
-		"assigned_slot": 0,
-		"allow_direct":  true,
+		"username": "backup-bob",
+		"initial_subscription": map[string]any{
+			"name":          "default",
+			"assigned_slot": 0,
+			"allow_direct":  true,
+		},
 	}, http.StatusCreated, nil)
 
 	bkpResp, bkpBytes := clientA.do(http.MethodPost, "/api/v1/system/backup", map[string]any{}, true)
@@ -3275,11 +3310,14 @@ func TestWaveCVisionStandaloneAndMultiExitE2E(t *testing.T) {
 		}, http.StatusCreated, &exitNode)
 		assert.Equal(t, xray.ClientTransportVision, exitNode.ClientTransport)
 
-		var usr server.UserDTO
+		var usr server.UserDetailDTO
 		env.api.mustJSON(http.MethodPost, "/api/v1/users", map[string]any{
-			"username":      "vision-alice",
-			"assigned_slot": 0,
-			"allow_direct":  true,
+			"username": "vision-alice",
+			"initial_subscription": map[string]any{
+				"name":          "default",
+				"assigned_slot": 0,
+				"allow_direct":  true,
+			},
 		}, http.StatusCreated, &usr)
 
 		env.api.mustJSON(http.MethodPost, fmt.Sprintf("/api/v1/nodes/%d/sync", exitNode.ID), map[string]any{}, http.StatusOK, nil)
@@ -3308,7 +3346,7 @@ func TestWaveCVisionStandaloneAndMultiExitE2E(t *testing.T) {
 
 		subHTTP := &http.Client{Timeout: 5 * time.Second}
 		t.Cleanup(subHTTP.CloseIdleConnections)
-		subBase := fmt.Sprintf("http://%s/%s/%s", env.app.SubAddr(), env.subPrefix, usr.SubToken)
+		subBase := fmt.Sprintf("http://%s/%s/%s", env.app.SubAddr(), env.subPrefix, usr.Subscriptions[0].SubToken)
 
 		// 1. sing-box strict mode: 200 native sing-box 1.12+ JSON, flow=xtls-rprx-vision, ZERO warning header.
 		sbResp, sbBody := httpGet(t, subHTTP, subBase+"?format=singbox&strict=1")
@@ -3405,12 +3443,17 @@ func TestWaveCVisionStandaloneAndMultiExitE2E(t *testing.T) {
 			"label":       "Solo Upstream",
 		}, http.StatusOK, nil)
 
-		var soloUser server.UserDTO
+		var soloUser server.UserDetailDTO
 		env.api.mustJSON(http.MethodPost, "/api/v1/users", map[string]any{
-			"username":      "solo-alice",
-			"assigned_slot": 1,
-			"allow_direct":  true,
+			"username": "solo-alice",
+			"initial_subscription": map[string]any{
+				"name":          "default",
+				"assigned_slot": 1,
+				"allow_direct":  true,
+			},
 		}, http.StatusCreated, &soloUser)
+		require.Len(t, soloUser.Subscriptions, 1)
+		soloSub := soloUser.Subscriptions[0]
 
 		env.api.mustJSON(http.MethodPost, fmt.Sprintf("/api/v1/nodes/%d/sync", exitNode.ID), map[string]any{}, http.StatusOK, nil)
 
@@ -3431,7 +3474,7 @@ func TestWaveCVisionStandaloneAndMultiExitE2E(t *testing.T) {
 			}
 			if rule.OutboundTag == "egress-1" && len(rule.User) > 0 {
 				for _, u := range rule.User {
-					if u == "solo-alice" {
+					if u == "solo-alice/default" {
 						foundEgress1Rule = true
 						egress1RuleIdx = idx
 					}
@@ -3441,7 +3484,7 @@ func TestWaveCVisionStandaloneAndMultiExitE2E(t *testing.T) {
 				directDefaultIdx = idx
 			}
 		}
-		require.True(t, foundEgress1Rule, "standalone exit config missing direct-v4/v6 routing rule for solo-alice -> egress-1: %+v", exitCfg.Routing.Rules)
+		require.True(t, foundEgress1Rule, "standalone exit config missing direct-v4/v6 routing rule for solo-alice/default -> egress-1: %+v", exitCfg.Routing.Rules)
 		if directDefaultIdx >= 0 {
 			assert.Less(t, egress1RuleIdx, directDefaultIdx, "per-user slot 1 rule must precede default direct->egress-0 rule")
 		}
@@ -3449,7 +3492,7 @@ func TestWaveCVisionStandaloneAndMultiExitE2E(t *testing.T) {
 		// Verify subscription serves standalone direct exit endpoint for solo-alice.
 		subHTTP := &http.Client{Timeout: 5 * time.Second}
 		t.Cleanup(subHTTP.CloseIdleConnections)
-		subResp, subBody := httpGet(t, subHTTP, fmt.Sprintf("http://%s/%s/%s?format=vless", env.app.SubAddr(), env.subPrefix, soloUser.SubToken))
+		subResp, subBody := httpGet(t, subHTTP, fmt.Sprintf("http://%s/%s/%s?format=vless", env.app.SubAddr(), env.subPrefix, soloSub.SubToken))
 		require.Equal(t, http.StatusOK, subResp.StatusCode)
 		decoded, err := base64.StdEncoding.DecodeString(strings.TrimSpace(string(subBody)))
 		require.NoError(t, err, "base64 decode standalone sub")
@@ -3552,4 +3595,95 @@ func TestWaveCVisionStandaloneAndMultiExitE2E(t *testing.T) {
 		assert.NotContains(t, relayCfgRaw, `"exit1.example.com"`)
 		assert.NotContains(t, relayCfgRaw, exit1Pub)
 	})
+}
+
+func TestWaveELiveSettingsAndTelegramHotReloadE2E(t *testing.T) {
+	tgToken := "123456:hotreload-e2e-token"
+	mockTG := newMockTelegramServer(t, tgToken)
+	env := startWaveCTestEnv(t, false, WithTelegramBaseURL(mockTG.srv.URL), WithTelegramPollTimeout(time.Second))
+
+	// 1. Telegram starts disabled -> notify/test returns 503.
+	disResp, _ := env.api.do(http.MethodPost, "/api/v1/notify/test", map[string]any{}, true)
+	require.Equal(t, http.StatusServiceUnavailable, disResp.StatusCode)
+	require.Nil(t, env.app.TelegramBot())
+
+	// 2. Enable Telegram live via PUT /api/v1/settings/telegram -> starts polling & swaps NotifyTester/Notifier.
+	var tgDTO server.TelegramSettingsDTO
+	env.api.mustJSON(http.MethodPut, "/api/v1/settings/telegram", map[string]any{
+		"enabled":          true,
+		"bot_token":        tgToken,
+		"allowed_chat_ids": []int64{88001122},
+		"api_base_url":     mockTG.srv.URL,
+	}, http.StatusOK, &tgDTO)
+	assert.True(t, tgDTO.Enabled)
+	assert.True(t, tgDTO.BotTokenConfigured)
+	require.NotNil(t, env.app.TelegramBot())
+
+	var testRes server.NotifyTestResponse
+	env.api.mustJSON(http.MethodPost, "/api/v1/notify/test", map[string]any{}, http.StatusOK, &testRes)
+	assert.True(t, testRes.OK)
+	assert.Equal(t, 1, testRes.SentTo)
+	mockTG.WaitForMessage(t, 5*time.Second, func(m mockTelegramMessage) bool {
+		return m.ChatID == 88001122
+	})
+
+	// Live polling loop responds to /status command.
+	mockTG.EnqueueCommand(1, 88001122, "/status")
+	mockTG.WaitForMessage(t, 5*time.Second, func(m mockTelegramMessage) bool {
+		return m.ChatID == 88001122 && strings.Contains(m.Text, "Cluster Status")
+	})
+
+	// 3. Disable Telegram live -> drains poll loop & notify/test returns 503 again.
+	env.api.mustJSON(http.MethodPut, "/api/v1/settings/telegram", map[string]any{
+		"enabled":          false,
+		"clear_token":      true,
+		"allowed_chat_ids": []int64{},
+		"api_base_url":     mockTG.srv.URL,
+	}, http.StatusOK, &tgDTO)
+	assert.False(t, tgDTO.Enabled)
+	assert.False(t, tgDTO.BotTokenConfigured)
+	require.Nil(t, env.app.TelegramBot())
+	disAfter, _ := env.api.do(http.MethodPost, "/api/v1/notify/test", map[string]any{}, true)
+	require.Equal(t, http.StatusServiceUnavailable, disAfter.StatusCode)
+
+	// 4. Create user + subscription, then update general + subscription-page settings live and verify SubHandler serves updated prefix & HTML!
+	var usr server.UserDetailDTO
+	env.api.mustJSON(http.MethodPost, "/api/v1/users", map[string]any{
+		"username":     "live-settings-user",
+		"display_name": "Live Owner",
+		"initial_subscription": map[string]any{
+			"name":         "phone",
+			"allow_direct": true,
+		},
+	}, http.StatusCreated, &usr)
+	require.Len(t, usr.Subscriptions, 1)
+	subTok := usr.Subscriptions[0].SubToken
+
+	var genDTO server.GeneralSettingsDTO
+	env.api.mustJSON(http.MethodPut, "/api/v1/settings/general", map[string]any{
+		"profile_title":        "Live Brand Title",
+		"profile_update_hours": 8,
+		"sub_base_url":         "https://203.0.113.10",
+		"sub_prefix":           "/live-prefix",
+		"default_relay_label":  "LiveRelay",
+		"default_exit_label":   "LiveExit",
+	}, http.StatusOK, &genDTO)
+	assert.False(t, genDTO.SubBaseURLPlaceholder)
+
+	var spDTO server.SubscriptionPageSettingsDTO
+	env.api.mustJSON(http.MethodPut, "/api/v1/settings/subscription-page", map[string]any{
+		"title":        "Custom Live Portal",
+		"announcement": "Dynamic announcement banner",
+		"default_lang": "en",
+	}, http.StatusOK, &spDTO)
+
+	subHTTP := &http.Client{Timeout: 5 * time.Second}
+	t.Cleanup(subHTTP.CloseIdleConnections)
+	htmlResp, htmlBody := httpGet(t, subHTTP, fmt.Sprintf("http://%s/live-prefix/%s?format=html", env.app.SubAddr(), subTok))
+	require.Equal(t, http.StatusOK, htmlResp.StatusCode, "body=%s", string(htmlBody))
+	assert.Contains(t, string(htmlBody), "Custom Live Portal")
+	assert.Contains(t, string(htmlBody), "Dynamic announcement banner")
+
+	env.api.mustJSON(http.MethodPost, "/api/v1/settings/subscription-page/reset", map[string]any{}, http.StatusOK, &spDTO)
+	assert.Empty(t, spDTO.Announcement)
 }

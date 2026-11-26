@@ -15,32 +15,46 @@ import (
 
 var _ sub.Provider = (*SubProvider)(nil)
 
-// SubProviderConfig configures SubProvider.
-type SubProviderConfig struct {
-	Store              *store.Store
+// GeneralSettings holds runtime-updatable subscription metadata and default node labels.
+type GeneralSettings struct {
 	SubBaseURL         string
 	SubPrefix          string
 	ProfileTitle       string
 	ProfileUpdateHours int
 	DefaultRelayLabel  string
 	DefaultExitLabel   string
-	XrayOptions        xray.SubscriptionOptions
-	Clock              func() time.Time
+}
+
+// SubProviderConfig configures SubProvider.
+type SubProviderConfig struct {
+	Store               *store.Store
+	SubBaseURL          string
+	SubPrefix           string
+	ProfileTitle        string
+	ProfileUpdateHours  int
+	DefaultRelayLabel   string
+	DefaultExitLabel    string
+	GeneralSettingsFunc func() GeneralSettings
+	PageConfigFunc      func() *sub.PageConfig
+	XrayOptions         xray.SubscriptionOptions
+	Clock               func() time.Time
 }
 
 // SubProvider implements internal/sub.Provider backed by SQLite store.Store and
 // internal/xray.BuildSubscriptionEndpointsWithOptions. It never decrypts node
 // REALITY private keys or upstream secrets.
 type SubProvider struct {
-	store              *store.Store
-	baseURL            string
-	prefix             string
-	profileTitle       string
-	profileUpdateHours int
-	defaultRelayLabel  string
-	defaultExitLabel   string
-	xrayOpts           xray.SubscriptionOptions
-	now                func() time.Time
+	store               *store.Store
+	baseURL             string
+	prefix              string
+	profileTitle        string
+	profileUpdateHours  int
+	defaultRelayLabel   string
+	defaultExitLabel    string
+	generalSettingsFunc func() GeneralSettings
+	pageConfigFunc      func() *sub.PageConfig
+	xrayOpts            xray.SubscriptionOptions
+	now                 func() time.Time
 }
 
 // NewSubProvider validates cfg and constructs a read-only subscription Provider.
@@ -48,11 +62,11 @@ func NewSubProvider(cfg SubProviderConfig) (*SubProvider, error) {
 	if cfg.Store == nil {
 		return nil, fmt.Errorf("%w: store is required", ErrInvalidConfig)
 	}
-	baseURL, err := normalizeSubBaseURL(cfg.SubBaseURL)
+	baseURL, err := NormalizeSubBaseURL(cfg.SubBaseURL)
 	if err != nil {
 		return nil, err
 	}
-	prefix, err := normalizeSubPrefix(cfg.SubPrefix)
+	prefix, err := NormalizeSubPrefix(cfg.SubPrefix)
 	if err != nil {
 		return nil, err
 	}
@@ -69,19 +83,23 @@ func NewSubProvider(cfg SubProviderConfig) (*SubProvider, error) {
 		clock = func() time.Time { return time.Now().UTC() }
 	}
 	return &SubProvider{
-		store:              cfg.Store,
-		baseURL:            baseURL,
-		prefix:             prefix,
-		profileTitle:       title,
-		profileUpdateHours: updateHours,
-		defaultRelayLabel:  strings.TrimSpace(cfg.DefaultRelayLabel),
-		defaultExitLabel:   strings.TrimSpace(cfg.DefaultExitLabel),
-		xrayOpts:           cfg.XrayOptions,
-		now:                clock,
+		store:               cfg.Store,
+		baseURL:             baseURL,
+		prefix:              prefix,
+		profileTitle:        title,
+		profileUpdateHours:  updateHours,
+		defaultRelayLabel:   strings.TrimSpace(cfg.DefaultRelayLabel),
+		defaultExitLabel:    strings.TrimSpace(cfg.DefaultExitLabel),
+		generalSettingsFunc: cfg.GeneralSettingsFunc,
+		pageConfigFunc:      cfg.PageConfigFunc,
+		xrayOpts:            cfg.XrayOptions,
+		now:                 clock,
 	}, nil
 }
 
-func normalizeSubBaseURL(raw string) (string, error) {
+// NormalizeSubBaseURL validates and normalizes an http/https origin without path,
+// query, fragment, userinfo, or control characters (allowing empty string).
+func NormalizeSubBaseURL(raw string) (string, error) {
 	baseURL := strings.TrimRight(strings.TrimSpace(raw), "/")
 	if baseURL == "" {
 		return "", nil
@@ -102,7 +120,9 @@ func normalizeSubBaseURL(raw string) (string, error) {
 	return scheme + "://" + u.Host, nil
 }
 
-func normalizeSubPrefix(raw string) (string, error) {
+// NormalizeSubPrefix validates and normalizes a subscription URL prefix fail-closed,
+// rejecting reserved segments including "api" (allowing empty string).
+func NormalizeSubPrefix(raw string) (string, error) {
 	prefix := strings.TrimSpace(raw)
 	if prefix == "" {
 		return "", nil
@@ -119,33 +139,99 @@ func normalizeSubPrefix(raw string) (string, error) {
 	return normPrefix, nil
 }
 
-// GetProfileByToken loads the user for subToken from SQLite, evaluates their effective
-// subscription status fail-closed, and (when active) builds deterministic public VLESS
-// endpoints excluding disabled nodes and blackhole egress slots.
+func (p *SubProvider) resolveGeneralSettings() (GeneralSettings, error) {
+	gs := GeneralSettings{
+		SubBaseURL:         p.baseURL,
+		SubPrefix:          p.prefix,
+		ProfileTitle:       p.profileTitle,
+		ProfileUpdateHours: p.profileUpdateHours,
+		DefaultRelayLabel:  p.defaultRelayLabel,
+		DefaultExitLabel:   p.defaultExitLabel,
+	}
+	if p.generalSettingsFunc == nil {
+		return gs, nil
+	}
+	dyn := p.generalSettingsFunc()
+	baseURL, err := NormalizeSubBaseURL(dyn.SubBaseURL)
+	if err != nil {
+		return GeneralSettings{}, err
+	}
+	prefix, err := NormalizeSubPrefix(dyn.SubPrefix)
+	if err != nil {
+		return GeneralSettings{}, err
+	}
+	gs.SubBaseURL = baseURL
+	gs.SubPrefix = prefix
+	if title := strings.TrimSpace(dyn.ProfileTitle); title != "" {
+		gs.ProfileTitle = title
+	}
+	if dyn.ProfileUpdateHours > 0 {
+		gs.ProfileUpdateHours = dyn.ProfileUpdateHours
+	}
+	if relay := strings.TrimSpace(dyn.DefaultRelayLabel); relay != "" {
+		gs.DefaultRelayLabel = relay
+	}
+	if exit := strings.TrimSpace(dyn.DefaultExitLabel); exit != "" {
+		gs.DefaultExitLabel = exit
+	}
+	return gs, nil
+}
+
+func (p *SubProvider) resolvePageConfig() *sub.PageConfig {
+	if p.pageConfigFunc == nil {
+		return nil
+	}
+	pc := p.pageConfigFunc()
+	if pc == nil {
+		return nil
+	}
+	cp := *pc
+	if pc.EnabledApps != nil {
+		cp.EnabledApps = append([]string(nil), pc.EnabledApps...)
+	}
+	return &cp
+}
+
+// GetProfileByToken loads the subscription + parent user for subToken from SQLite,
+// forces StatusDisabled fail-closed if the parent user is disabled, and (when active)
+// builds deterministic public VLESS endpoints excluding disabled nodes and blackhole slots.
 func (p *SubProvider) GetProfileByToken(ctx context.Context, subToken string) (*sub.Profile, error) {
 	if !sub.ValidateSubToken(subToken) {
 		return nil, sub.ErrNotFound
 	}
 
-	u, err := p.store.GetUserBySubToken(ctx, subToken)
+	s, err := p.store.GetSubscriptionBySubToken(ctx, subToken)
 	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {
 			return nil, sub.ErrNotFound
 		}
-		return nil, fmt.Errorf("sync: lookup user by sub token: %w", err)
+		return nil, fmt.Errorf("sync: lookup subscription by sub token: %w", err)
+	}
+
+	gs, err := p.resolveGeneralSettings()
+	if err != nil {
+		return nil, err
+	}
+
+	status := mapStoreUserStatus(s.Status)
+	if s.UserStatus != xray.UserStatusActive {
+		status = sub.StatusDisabled
 	}
 
 	profile := &sub.Profile{
-		Username:            u.Username,
-		VLESSUUID:           u.VLESSUUID,
-		SubToken:            u.SubToken,
-		Status:              mapStoreUserStatus(u.Status),
-		TrafficLimitBytes:   u.TrafficLimitBytes,
-		TrafficUsedBytes:    u.TrafficUsedBytes,
-		ExpireAt:            u.ExpireAt,
-		ProfileTitle:        p.profileTitle,
-		UpdateIntervalHours: p.profileUpdateHours,
-		SubscriptionURL:     p.buildSubscriptionURL(u.SubToken),
+		Username:            s.Username,
+		OwnerDisplayName:    s.UserDisplayName,
+		SubscriptionName:    s.Name,
+		VLESSUUID:           s.VLESSUUID,
+		SubToken:            s.SubToken,
+		Status:              status,
+		TrafficLimitBytes:   s.TrafficLimitBytes,
+		TrafficUsedBytes:    s.TrafficUsedBytes,
+		ExpireAt:            s.ExpireAt,
+		ProfileTitle:        gs.ProfileTitle,
+		PageConfig:          p.resolvePageConfig(),
+		UpdateIntervalHours: gs.ProfileUpdateHours,
+		SubscriptionURL:     buildSubscriptionURL(gs.SubBaseURL, gs.SubPrefix, s.SubToken),
 	}
 
 	effective := sub.EffectiveStatus(profile, p.now().UTC())
@@ -155,7 +241,7 @@ func (p *SubProvider) GetProfileByToken(ctx context.Context, subToken string) (*
 		return profile, nil
 	}
 
-	eps, err := p.buildProfileEndpoints(ctx, u)
+	eps, err := p.buildProfileEndpoints(ctx, s, gs)
 	if err != nil {
 		return nil, err
 	}
@@ -163,7 +249,7 @@ func (p *SubProvider) GetProfileByToken(ctx context.Context, subToken string) (*
 	return profile, nil
 }
 
-func (p *SubProvider) buildProfileEndpoints(ctx context.Context, u *store.User) ([]sub.Endpoint, error) {
+func (p *SubProvider) buildProfileEndpoints(ctx context.Context, s *store.Subscription, gs GeneralSettings) ([]sub.Endpoint, error) {
 	nodes, err := p.store.ListNodes(ctx, store.NodeFilter{EnabledOnly: true})
 	if err != nil {
 		return nil, fmt.Errorf("sync: list enabled nodes for subscription: %w", err)
@@ -173,7 +259,7 @@ func (p *SubProvider) buildProfileEndpoints(ctx context.Context, u *store.User) 
 		return nil, fmt.Errorf("sync: list egress slots for subscription: %w", err)
 	}
 
-	nodeConfigs, err := p.buildSubNodeConfigs(nodes)
+	nodeConfigs, err := buildSubNodeConfigs(nodes, gs.DefaultRelayLabel, gs.DefaultExitLabel)
 	if err != nil {
 		return nil, err
 	}
@@ -183,11 +269,11 @@ func (p *SubProvider) buildProfileEndpoints(ctx context.Context, u *store.User) 
 		nodeConfigs,
 		slotConfigs,
 		xray.UserEntry{
-			Username:     u.Username,
-			VLESSUUID:    u.VLESSUUID,
+			Username:     s.XrayEmail,
+			VLESSUUID:    s.VLESSUUID,
 			Status:       xray.UserStatusActive,
-			AssignedSlot: u.AssignedSlot,
-			AllowDirect:  u.AllowDirect,
+			AssignedSlot: s.AssignedSlot,
+			AllowDirect:  s.AllowDirect,
 		},
 		p.xrayOpts,
 	)
@@ -215,7 +301,7 @@ func (p *SubProvider) buildProfileEndpoints(ctx context.Context, u *store.User) 
 	return eps, nil
 }
 
-func (p *SubProvider) buildSubNodeConfigs(nodes []store.Node) ([]xray.NodeConfig, error) {
+func buildSubNodeConfigs(nodes []store.Node, defaultRelayLabel, defaultExitLabel string) ([]xray.NodeConfig, error) {
 	nodeConfigs := make([]xray.NodeConfig, 0, len(nodes))
 	for _, n := range nodes {
 		slotPorts, err := parseRelaySlotPorts(n.RelaySlotPortsJSON)
@@ -226,9 +312,9 @@ func (p *SubProvider) buildSubNodeConfigs(nodes []store.Node) ([]xray.NodeConfig
 		if strings.TrimSpace(labelBase) == "" {
 			switch n.Role {
 			case xray.RoleRelay:
-				labelBase = p.defaultRelayLabel
+				labelBase = defaultRelayLabel
 			case xray.RoleExit:
-				labelBase = p.defaultExitLabel
+				labelBase = defaultExitLabel
 			}
 		}
 		nodeConfigs = append(nodeConfigs, xray.NodeConfig{
@@ -266,14 +352,14 @@ func buildSubSlotConfigs(slots []store.EgressSlot) []xray.EgressSlot {
 	return slotConfigs
 }
 
-func (p *SubProvider) buildSubscriptionURL(subToken string) string {
-	if p.baseURL == "" {
+func buildSubscriptionURL(baseURL, prefix, subToken string) string {
+	if baseURL == "" {
 		return ""
 	}
-	if p.prefix == "" {
-		return p.baseURL + "/" + subToken
+	if prefix == "" {
+		return baseURL + "/" + subToken
 	}
-	return p.baseURL + "/" + p.prefix + "/" + subToken
+	return baseURL + "/" + prefix + "/" + subToken
 }
 
 func mapStoreUserStatus(raw string) sub.UserStatus {

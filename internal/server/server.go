@@ -11,6 +11,7 @@ import (
 
 	"github.com/prorok210/waygate/internal/auth"
 	"github.com/prorok210/waygate/internal/store"
+	clustersync "github.com/prorok210/waygate/internal/sync"
 	"github.com/prorok210/waygate/web"
 )
 
@@ -30,6 +31,7 @@ type Server struct {
 	notify             NotifyTester
 	backupDir          string
 	subPreviewer       SubPreviewer
+	settings           SettingsService
 	resolveIPs         func(ctx context.Context, host string) ([]netip.Addr, error)
 	resetMonitorTarget func(nodeID int64, ip string)
 
@@ -81,25 +83,12 @@ func New(cfg Config) (*Server, error) {
 		rl = auth.NewRateLimiter(auth.RateLimiterConfig{Now: nowFn})
 	}
 
-	subPrev := cfg.SubPreviewer
-	if subPrev == nil {
-		subPrev = DefaultSubPreviewer{
-			BaseURL: cfg.SubBaseURL,
-			Prefix:  cfg.SubPrefix,
-		}
+	settingsSvc, subPrev, err := resolveServerSettingsAndPreviewer(cfg)
+	if err != nil {
+		return nil, err
 	}
 
-	var fsys fs.FS
-	embedded := web.Embedded()
-	if cfg.WebFS != nil {
-		fsys = cfg.WebFS
-		embedded = true
-	} else if d, err := web.DistFS(); err == nil {
-		fsys = d
-	}
-	if cfg.WebEmbedded != nil {
-		embedded = *cfg.WebEmbedded
-	}
+	fsys, embedded := resolveServerWebFS(cfg)
 
 	s := &Server{
 		store:              cfg.Store,
@@ -114,6 +103,7 @@ func New(cfg Config) (*Server, error) {
 		notify:             cfg.Notify,
 		backupDir:          strings.TrimSpace(cfg.BackupDir),
 		subPreviewer:       subPrev,
+		settings:           settingsSvc,
 		resolveIPs:         cfg.ResolveIPs,
 		resetMonitorTarget: cfg.ResetMonitorTarget,
 		webEmbedded:        embedded,
@@ -124,6 +114,58 @@ func New(cfg Config) (*Server, error) {
 
 	s.registerRoutes()
 	return s, nil
+}
+
+func resolveServerSettingsAndPreviewer(cfg Config) (SettingsService, SubPreviewer, error) {
+	settingsSvc := cfg.Settings
+	var defaultMgr *RuntimeSettingsManager
+	if settingsSvc == nil {
+		var err error
+		defaultMgr, err = NewRuntimeSettingsManager(RuntimeSettingsConfig{
+			Store:  cfg.Store,
+			Cipher: cfg.Cipher,
+			General: clustersync.GeneralSettings{
+				SubBaseURL:         cfg.SubBaseURL,
+				SubPrefix:          cfg.SubPrefix,
+				ProfileTitle:       cfg.ProfileTitle,
+				ProfileUpdateHours: cfg.ProfileUpdateHours,
+				DefaultRelayLabel:  cfg.DefaultRelayLabel,
+				DefaultExitLabel:   cfg.DefaultExitLabel,
+			},
+			SubPageTemplateHTML: cfg.SubPageTemplateHTML,
+		})
+		if err != nil {
+			return nil, nil, err
+		}
+		settingsSvc = defaultMgr
+	}
+	subPrev := cfg.SubPreviewer
+	if subPrev == nil {
+		if defaultMgr != nil {
+			subPrev = defaultMgr
+		} else {
+			subPrev = DefaultSubPreviewer{
+				BaseURL: cfg.SubBaseURL,
+				Prefix:  cfg.SubPrefix,
+			}
+		}
+	}
+	return settingsSvc, subPrev, nil
+}
+
+func resolveServerWebFS(cfg Config) (fs.FS, bool) {
+	var fsys fs.FS
+	embedded := web.Embedded()
+	if cfg.WebFS != nil {
+		fsys = cfg.WebFS
+		embedded = true
+	} else if d, err := web.DistFS(); err == nil {
+		fsys = d
+	}
+	if cfg.WebEmbedded != nil {
+		embedded = *cfg.WebEmbedded
+	}
+	return fsys, embedded
 }
 
 // Auth returns the server's authentication manager.
@@ -148,8 +190,15 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) registerRoutes() {
 	m := s.apiMux
+	s.registerAuthRoutes(m)
+	s.registerClusterRoutes(m)
+	s.registerOpsAndSettingsRoutes(m)
 
-	// Health & Auth
+	// Catch-all for unknown /api/* routes (must always return JSON 404, never SPA HTML).
+	m.HandleFunc("/api/", s.handleAPINotFound)
+}
+
+func (s *Server) registerAuthRoutes(m *http.ServeMux) {
 	m.HandleFunc("/api/v1/health", s.routeHealth)
 	m.HandleFunc("/api/v1/auth/login", s.routeLogin)
 	m.HandleFunc("/api/v1/auth/totp", s.routeTOTPVerify)
@@ -162,36 +211,38 @@ func (s *Server) registerRoutes() {
 	m.HandleFunc("/api/v1/auth/sessions/revoke-others", s.routeAuthSessionsRevokeOthers)
 	m.HandleFunc("/api/v1/auth/sessions/{id}", s.routeAuthSessionByID)
 	m.HandleFunc("/api/v1/auth/change-password", s.routeAuthChangePassword)
+}
 
-	// Nodes
+func (s *Server) registerClusterRoutes(m *http.ServeMux) {
 	m.HandleFunc("/api/v1/nodes", s.routeNodes)
 	m.HandleFunc("/api/v1/nodes/reality-keygen", s.routeNodesRealityKeygen)
 	m.HandleFunc("/api/v1/nodes/{id}", s.routeNodeByID)
 	m.HandleFunc("/api/v1/nodes/{id}/sync", s.routeNodeSync)
 	m.HandleFunc("/api/v1/nodes/{id}/restart", s.routeNodeRestart)
 
-	// Users & Subscriptions
 	m.HandleFunc("/api/v1/users", s.routeUsers)
 	m.HandleFunc("/api/v1/users/{id}", s.routeUserByID)
-	m.HandleFunc("/api/v1/users/{id}/rotate-token", s.routeUserRotateToken)
-	m.HandleFunc("/api/v1/users/{id}/subscription", s.routeUserSubscription)
+	m.HandleFunc("/api/v1/subscriptions", s.routeSubscriptions)
+	m.HandleFunc("/api/v1/subscriptions/{id}", s.routeSubscriptionByID)
+	m.HandleFunc("/api/v1/subscriptions/{id}/rotate-token", s.routeSubscriptionRotateToken)
+	m.HandleFunc("/api/v1/subscriptions/{id}/subscription", s.routeSubscriptionLinks)
 
-	// Metrics & Alerts
 	m.HandleFunc("/api/v1/metrics/summary", s.routeMetricsSummary)
 	m.HandleFunc("/api/v1/metrics/timeseries", s.routeMetricsTimeseries)
 	m.HandleFunc("/api/v1/alerts/rules", s.routeAlertRules)
 	m.HandleFunc("/api/v1/alerts/rules/{id}", s.routeAlertRuleByID)
 	m.HandleFunc("/api/v1/alerts/events", s.routeAlertEvents)
+}
 
-	// Slots & Upstreams
+func (s *Server) registerOpsAndSettingsRoutes(m *http.ServeMux) {
 	m.HandleFunc("/api/v1/slots", s.routeSlots)
+	m.HandleFunc("/api/v1/slots/{slot}", s.routeSlotByID)
 	m.HandleFunc("/api/v1/slots/{slot}/upstreams", s.routeSlotUpstreams)
 	m.HandleFunc("/api/v1/slots/{slot}/upstreams/{id}", s.routeSlotUpstreamByID)
 	m.HandleFunc("/api/v1/slots/{slot}/upstreams/{id}/probe", s.routeSlotUpstreamProbe)
 	m.HandleFunc("/api/v1/slots/{slot}/apply", s.routeSlotApply)
 	m.HandleFunc("/api/v1/slots/{slot}/rollback", s.routeSlotRollback)
 
-	// IP Health, Providers & Rotations
 	m.HandleFunc("/api/v1/ip/checks", s.routeIPChecks)
 	m.HandleFunc("/api/v1/ip/checks/run", s.routeIPChecksRun)
 	m.HandleFunc("/api/v1/providers", s.routeProviders)
@@ -203,13 +254,18 @@ func (s *Server) registerRoutes() {
 	m.HandleFunc("/api/v1/ip/rotations/{id}/verify", s.routeIPRotationAction("verify"))
 	m.HandleFunc("/api/v1/ip/rotations/{id}/rollback", s.routeIPRotationAction("rollback"))
 
-	// Audit Log & Operational Actions
+	m.HandleFunc("/api/v1/admins", s.routeAdmins)
+	m.HandleFunc("/api/v1/admins/{id}", s.routeAdminByID)
+	m.HandleFunc("/api/v1/admins/{id}/reset-password", s.routeAdminResetPassword)
+	m.HandleFunc("/api/v1/settings/general", s.routeSettingsGeneral)
+	m.HandleFunc("/api/v1/settings/telegram", s.routeSettingsTelegram)
+	m.HandleFunc("/api/v1/settings/subscription-page", s.routeSettingsSubscriptionPage)
+	m.HandleFunc("/api/v1/settings/subscription-page/preview", s.routeSettingsSubscriptionPagePreview)
+	m.HandleFunc("/api/v1/settings/subscription-page/reset", s.routeSettingsSubscriptionPageReset)
+
 	m.HandleFunc("/api/v1/audit", s.routeAudit)
 	m.HandleFunc("/api/v1/notify/test", s.routeNotifyTest)
 	m.HandleFunc("/api/v1/system/backup", s.routeSystemBackup)
-
-	// Catch-all for unknown /api/* routes (must always return JSON 404, never SPA HTML).
-	m.HandleFunc("/api/", s.handleAPINotFound)
 }
 
 func (s *Server) handleAPINotFound(w http.ResponseWriter, _ *http.Request) {

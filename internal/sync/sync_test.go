@@ -645,11 +645,11 @@ func TestClusterSyncerEndToEndMTLS(t *testing.T) {
 		require.NoError(t, st.UpsertEgressSlot(ctx, sl))
 	}
 
-	// Seed users covering active, slot-1 upstream, blackhole slot, disabled, and expiring.
+	// Seed users + subscriptions covering active, slot-1 upstream, blackhole slot, disabled, and expiring.
 	createdAt := clock()
 	eveExpire := createdAt.Add(2 * time.Hour)
-	alice := &store.User{
-		Username:             "alice",
+	alice := createTestUserSub(t, st, &store.Subscription{
+		XrayEmail:            "alice",
 		VLESSUUID:            testUUID(t),
 		SubToken:             testSubToken(t),
 		Status:               "active",
@@ -659,9 +659,9 @@ func TestClusterSyncerEndToEndMTLS(t *testing.T) {
 		AssignedSlot:         0,
 		AllowDirect:          true,
 		CreatedAt:            createdAt,
-	}
-	bob := &store.User{
-		Username:             "bob",
+	})
+	bob := createTestUserSub(t, st, &store.Subscription{
+		XrayEmail:            "bob",
 		VLESSUUID:            testUUID(t),
 		SubToken:             testSubToken(t),
 		Status:               "active",
@@ -670,9 +670,9 @@ func TestClusterSyncerEndToEndMTLS(t *testing.T) {
 		AssignedSlot:         1,
 		AllowDirect:          false,
 		CreatedAt:            createdAt,
-	}
-	charlie := &store.User{
-		Username:             "charlie",
+	})
+	charlie := createTestUserSub(t, st, &store.Subscription{
+		XrayEmail:            "charlie",
 		VLESSUUID:            testUUID(t),
 		SubToken:             testSubToken(t),
 		Status:               "active",
@@ -680,9 +680,9 @@ func TestClusterSyncerEndToEndMTLS(t *testing.T) {
 		AssignedSlot:         2, // blackhole slot
 		AllowDirect:          false,
 		CreatedAt:            createdAt,
-	}
-	dave := &store.User{
-		Username:             "dave",
+	})
+	dave := createTestUserSub(t, st, &store.Subscription{
+		XrayEmail:            "dave",
 		VLESSUUID:            testUUID(t),
 		SubToken:             testSubToken(t),
 		Status:               "disabled",
@@ -690,9 +690,9 @@ func TestClusterSyncerEndToEndMTLS(t *testing.T) {
 		AssignedSlot:         0,
 		AllowDirect:          true,
 		CreatedAt:            createdAt,
-	}
-	eve := &store.User{
-		Username:             "eve",
+	})
+	eve := createTestUserSub(t, st, &store.Subscription{
+		XrayEmail:            "eve",
 		VLESSUUID:            testUUID(t),
 		SubToken:             testSubToken(t),
 		Status:               "active",
@@ -701,10 +701,7 @@ func TestClusterSyncerEndToEndMTLS(t *testing.T) {
 		AssignedSlot:         0,
 		AllowDirect:          true,
 		CreatedAt:            createdAt,
-	}
-	for _, u := range []*store.User{alice, bob, charlie, dave, eve} {
-		require.NoError(t, st.CreateUser(ctx, u))
-	}
+	})
 
 	// Construct real MTLSClientFactory + ClusterSyncer.
 	factory, err := NewMTLSClientFactory(ca.CertPEM, clientCert.CertPEM, clientCert.KeyPEM, 5*time.Second)
@@ -767,8 +764,8 @@ func TestClusterSyncerEndToEndMTLS(t *testing.T) {
 	require.ErrorIs(t, err, ErrNodeDisabled)
 
 	// === 3. SyncUsersLive: adds new user across slot-* and direct-*, NEVER touches transit-* ===
-	frank := &store.User{
-		Username:             "frank",
+	_ = createTestUserSub(t, st, &store.Subscription{
+		XrayEmail:            "frank",
 		VLESSUUID:            testUUID(t),
 		SubToken:             testSubToken(t),
 		Status:               "active",
@@ -776,8 +773,7 @@ func TestClusterSyncerEndToEndMTLS(t *testing.T) {
 		AssignedSlot:         0,
 		AllowDirect:          true,
 		CreatedAt:            createdAt,
-	}
-	require.NoError(t, st.CreateUser(ctx, frank))
+	})
 	require.NoError(t, syncer.SyncUsersLive(ctx))
 
 	exitCalls := exitAgent.grpc.snapshotCalls()
@@ -851,7 +847,7 @@ func TestClusterSyncerEndToEndMTLS(t *testing.T) {
 	// === 7. ApplyTrafficAndQuotas: auto-limits alice & live-removes from agents, expires eve, resets next day ===
 	require.NoError(t, syncer.ApplyTrafficAndQuotas(ctx, snap.UserTraffic, clock()))
 
-	aliceAfterLimit, err := st.GetUserByID(ctx, alice.ID)
+	aliceAfterLimit, err := st.GetSubscriptionByID(ctx, alice.ID)
 	require.NoError(t, err)
 	assert.Equal(t, int64(1100), aliceAfterLimit.TrafficUsedBytes)
 	assert.Equal(t, "limited", aliceAfterLimit.Status)
@@ -862,7 +858,7 @@ func TestClusterSyncerEndToEndMTLS(t *testing.T) {
 	// Advance clock past eve's expiry -> eve auto-marked expired & live-removed.
 	setClock(eveExpire.Add(time.Minute))
 	require.NoError(t, syncer.ApplyTrafficAndQuotas(ctx, nil, clock()))
-	eveExpired, err := st.GetUserByID(ctx, eve.ID)
+	eveExpired, err := st.GetSubscriptionByID(ctx, eve.ID)
 	require.NoError(t, err)
 	assert.Equal(t, "expired", eveExpired.Status)
 	assert.NotContains(t, relayAgent.syncer.Snapshot()["slot-0-v4"], "eve")
@@ -872,7 +868,7 @@ func TestClusterSyncerEndToEndMTLS(t *testing.T) {
 	nextDay := time.Date(2026, 11, 26, 0, 5, 0, 0, time.UTC)
 	setClock(nextDay)
 	require.NoError(t, syncer.ApplyTrafficAndQuotas(ctx, nil, nextDay))
-	aliceReset, err := st.GetUserByID(ctx, alice.ID)
+	aliceReset, err := st.GetSubscriptionByID(ctx, alice.ID)
 	require.NoError(t, err)
 	assert.Zero(t, aliceReset.TrafficUsedBytes)
 	assert.Equal(t, "active", aliceReset.Status)
@@ -880,10 +876,10 @@ func TestClusterSyncerEndToEndMTLS(t *testing.T) {
 	assert.Contains(t, exitAgent.syncer.Snapshot()["direct-v4"], "alice")
 	assert.Contains(t, relayAgent.syncer.Snapshot()["slot-0-v4"], "alice")
 
-	daveAfterReset, err := st.GetUserByID(ctx, dave.ID)
+	daveAfterReset, err := st.GetSubscriptionByID(ctx, dave.ID)
 	require.NoError(t, err)
 	assert.Equal(t, "disabled", daveAfterReset.Status)
-	eveAfterReset, err := st.GetUserByID(ctx, eve.ID)
+	eveAfterReset, err := st.GetSubscriptionByID(ctx, eve.ID)
 	require.NoError(t, err)
 	assert.Equal(t, "expired", eveAfterReset.Status)
 
@@ -1068,8 +1064,8 @@ func TestQuotaResetStrategiesWeekMonthAndNone(t *testing.T) {
 	// Wednesday 2026-11-25 12:00 UTC.
 	base := time.Date(2026, 11, 25, 12, 0, 0, 0, time.UTC)
 
-	uWeek := &store.User{
-		Username:             "weekly-user",
+	uWeek := createTestUserSub(t, st, &store.Subscription{
+		XrayEmail:            "weekly-user",
 		VLESSUUID:            testUUID(t),
 		SubToken:             testSubToken(t),
 		Status:               "limited",
@@ -1078,9 +1074,9 @@ func TestQuotaResetStrategiesWeekMonthAndNone(t *testing.T) {
 		TrafficResetStrategy: "week",
 		LastResetAt:          &base,
 		CreatedAt:            base,
-	}
-	uMonth := &store.User{
-		Username:             "monthly-user",
+	})
+	uMonth := createTestUserSub(t, st, &store.Subscription{
+		XrayEmail:            "monthly-user",
 		VLESSUUID:            testUUID(t),
 		SubToken:             testSubToken(t),
 		Status:               "limited",
@@ -1089,9 +1085,9 @@ func TestQuotaResetStrategiesWeekMonthAndNone(t *testing.T) {
 		TrafficResetStrategy: "month",
 		LastResetAt:          &base,
 		CreatedAt:            base,
-	}
-	uNone := &store.User{
-		Username:             "none-user",
+	})
+	uNone := createTestUserSub(t, st, &store.Subscription{
+		XrayEmail:            "none-user",
 		VLESSUUID:            testUUID(t),
 		SubToken:             testSubToken(t),
 		Status:               "limited",
@@ -1100,16 +1096,13 @@ func TestQuotaResetStrategiesWeekMonthAndNone(t *testing.T) {
 		TrafficResetStrategy: "none",
 		LastResetAt:          &base,
 		CreatedAt:            base,
-	}
-	for _, u := range []*store.User{uWeek, uMonth, uNone} {
-		require.NoError(t, st.CreateUser(ctx, u))
-	}
+	})
 
 	// Sunday 2026-11-29 23:00 UTC: still same ISO week and same month -> none should reset.
 	sameWeek := time.Date(2026, 11, 29, 23, 0, 0, 0, time.UTC)
 	require.NoError(t, syncer.ApplyTrafficAndQuotas(ctx, nil, sameWeek))
 	for _, id := range []int64{uWeek.ID, uMonth.ID, uNone.ID} {
-		u, err := st.GetUserByID(ctx, id)
+		u, err := st.GetSubscriptionByID(ctx, id)
 		require.NoError(t, err)
 		assert.Equal(t, "limited", u.Status)
 		assert.Equal(t, int64(600), u.TrafficUsedBytes)
@@ -1118,11 +1111,11 @@ func TestQuotaResetStrategiesWeekMonthAndNone(t *testing.T) {
 	// Monday 2026-11-30 00:01 UTC: new ISO week, still November -> only weekly-user resets!
 	nextMonday := time.Date(2026, 11, 30, 0, 1, 0, 0, time.UTC)
 	require.NoError(t, syncer.ApplyTrafficAndQuotas(ctx, nil, nextMonday))
-	gotWeek, err := st.GetUserByID(ctx, uWeek.ID)
+	gotWeek, err := st.GetSubscriptionByID(ctx, uWeek.ID)
 	require.NoError(t, err)
-	gotMonth, err := st.GetUserByID(ctx, uMonth.ID)
+	gotMonth, err := st.GetSubscriptionByID(ctx, uMonth.ID)
 	require.NoError(t, err)
-	gotNone, err := st.GetUserByID(ctx, uNone.ID)
+	gotNone, err := st.GetSubscriptionByID(ctx, uNone.ID)
 	require.NoError(t, err)
 	assert.Equal(t, "active", gotWeek.Status)
 	assert.Zero(t, gotWeek.TrafficUsedBytes)
@@ -1134,9 +1127,9 @@ func TestQuotaResetStrategiesWeekMonthAndNone(t *testing.T) {
 	// Tuesday 2026-12-01 00:01 UTC: new month -> monthly-user resets, none-user stays limited!
 	nextMonth := time.Date(2026, 12, 1, 0, 1, 0, 0, time.UTC)
 	require.NoError(t, syncer.ApplyTrafficAndQuotas(ctx, nil, nextMonth))
-	gotMonth, err = st.GetUserByID(ctx, uMonth.ID)
+	gotMonth, err = st.GetSubscriptionByID(ctx, uMonth.ID)
 	require.NoError(t, err)
-	gotNone, err = st.GetUserByID(ctx, uNone.ID)
+	gotNone, err = st.GetSubscriptionByID(ctx, uNone.ID)
 	require.NoError(t, err)
 	assert.Equal(t, "active", gotMonth.Status)
 	assert.Zero(t, gotMonth.TrafficUsedBytes)
@@ -1149,7 +1142,7 @@ func TestQuotaResetStrategiesWeekMonthAndNone(t *testing.T) {
 		{Username: "egress-0", UploadBytes: 9999, DownloadBytes: 9999},
 		{Username: "weekly-user", UploadBytes: -100, DownloadBytes: 250},
 	}))
-	gotWeekAfter, err := st.GetUserByID(ctx, uWeek.ID)
+	gotWeekAfter, err := st.GetSubscriptionByID(ctx, uWeek.ID)
 	require.NoError(t, err)
 	assert.Equal(t, int64(250), gotWeekAfter.TrafficUsedBytes)
 	assert.Equal(t, "active", gotWeekAfter.Status)
@@ -1201,25 +1194,23 @@ func TestFailClosedSecretErrorsAndSubProviderStatuses(t *testing.T) {
 	// SubProvider fail-closed checks: over-limit active user -> limited (0 endpoints), past-expire active user -> expired (0 endpoints).
 	now := time.Date(2026, 11, 25, 18, 0, 0, 0, time.UTC)
 	past := now.Add(-time.Hour)
-	uOverLimit := &store.User{
-		Username:          "overlimit",
+	uOverLimit := createTestUserSub(t, st, &store.Subscription{
+		XrayEmail:         "overlimit",
 		VLESSUUID:         testUUID(t),
 		SubToken:          testSubToken(t),
 		Status:            "active",
 		TrafficLimitBytes: 100,
 		TrafficUsedBytes:  100,
 		AllowDirect:       true,
-	}
-	uPastExpire := &store.User{
-		Username:    "pastexpire",
+	})
+	uPastExpire := createTestUserSub(t, st, &store.Subscription{
+		XrayEmail:   "pastexpire",
 		VLESSUUID:   testUUID(t),
 		SubToken:    testSubToken(t),
 		Status:      "active",
 		ExpireAt:    &past,
 		AllowDirect: true,
-	}
-	require.NoError(t, st.CreateUser(ctx, uOverLimit))
-	require.NoError(t, st.CreateUser(ctx, uPastExpire))
+	})
 
 	subProv, err := NewSubProvider(SubProviderConfig{
 		Store:      st,
@@ -1368,8 +1359,8 @@ func TestCollectorWithClusterSyncerResetsLimitedAndExpiresIdleOnZeroTraffic(t *t
 	day2 := time.Date(2026, 11, 26, 0, 5, 0, 0, time.UTC)
 	expireAt := day1.Add(6 * time.Hour)
 
-	limitedUser := &store.User{
-		Username:             "limited-idle",
+	limitedUser := createTestUserSub(t, st, &store.Subscription{
+		XrayEmail:            "limited-idle",
 		VLESSUUID:            testUUID(t),
 		SubToken:             testSubToken(t),
 		Status:               "limited",
@@ -1378,19 +1369,16 @@ func TestCollectorWithClusterSyncerResetsLimitedAndExpiresIdleOnZeroTraffic(t *t
 		TrafficResetStrategy: "day",
 		LastResetAt:          &day1,
 		CreatedAt:            day1,
-	}
-	idleExpiringUser := &store.User{
-		Username:             "expiring-idle",
+	})
+	idleExpiringUser := createTestUserSub(t, st, &store.Subscription{
+		XrayEmail:            "expiring-idle",
 		VLESSUUID:            testUUID(t),
 		SubToken:             testSubToken(t),
 		Status:               "active",
 		TrafficResetStrategy: "none",
 		ExpireAt:             &expireAt,
 		CreatedAt:            day1,
-	}
-	for _, u := range []*store.User{limitedUser, idleExpiringUser} {
-		require.NoError(t, st.CreateUser(ctx, u))
-	}
+	})
 
 	syncer, err := NewClusterSyncer(SyncerConfig{
 		Store:         st,
@@ -1433,12 +1421,12 @@ func TestCollectorWithClusterSyncerResetsLimitedAndExpiresIdleOnZeroTraffic(t *t
 	_, err = collector.CollectOnce(ctx)
 	require.NoError(t, err)
 
-	gotLimited, err := st.GetUserByID(ctx, limitedUser.ID)
+	gotLimited, err := st.GetSubscriptionByID(ctx, limitedUser.ID)
 	require.NoError(t, err)
 	assert.Equal(t, "active", gotLimited.Status)
 	assert.Zero(t, gotLimited.TrafficUsedBytes)
 
-	gotExpired, err := st.GetUserByID(ctx, idleExpiringUser.ID)
+	gotExpired, err := st.GetSubscriptionByID(ctx, idleExpiringUser.ID)
 	require.NoError(t, err)
 	assert.Equal(t, "expired", gotExpired.Status)
 }
@@ -1481,25 +1469,22 @@ func TestRestartNodeSerializesAndResyncsLiveUsers(t *testing.T) {
 	require.NoError(t, st.CreateNode(ctx, exitNode))
 	require.NoError(t, st.UpsertEgressSlot(ctx, &store.EgressSlot{Slot: 0, Mode: "direct", TransitUUID: testUUID(t), Label: "Direct"}))
 
-	alice := &store.User{
-		Username:    "alice",
+	_ = createTestUserSub(t, st, &store.Subscription{
+		XrayEmail:   "alice",
 		VLESSUUID:   testUUID(t),
 		SubToken:    testSubToken(t),
 		Status:      "active",
 		AllowDirect: true,
 		CreatedAt:   now,
-	}
-	bob := &store.User{
-		Username:    "bob",
+	})
+	bob := createTestUserSub(t, st, &store.Subscription{
+		XrayEmail:   "bob",
 		VLESSUUID:   testUUID(t),
 		SubToken:    testSubToken(t),
 		Status:      "active",
 		AllowDirect: true,
 		CreatedAt:   now,
-	}
-	for _, u := range []*store.User{alice, bob} {
-		require.NoError(t, st.CreateUser(ctx, u))
-	}
+	})
 
 	factory, err := NewMTLSClientFactory(ca.CertPEM, cliCert.CertPEM, cliCert.KeyPEM, 5*time.Second)
 	require.NoError(t, err)
@@ -1516,17 +1501,16 @@ func TestRestartNodeSerializesAndResyncsLiveUsers(t *testing.T) {
 	require.NoError(t, syncer.ReconcileCluster(ctx))
 
 	// Live-only user mutations: add charlie and disable bob (config.json on disk stays stale!).
-	charlie := &store.User{
-		Username:    "charlie",
+	_ = createTestUserSub(t, st, &store.Subscription{
+		XrayEmail:   "charlie",
 		VLESSUUID:   testUUID(t),
 		SubToken:    testSubToken(t),
 		Status:      "active",
 		AllowDirect: true,
 		CreatedAt:   now,
-	}
-	require.NoError(t, st.CreateUser(ctx, charlie))
+	})
 	bob.Status = "disabled"
-	require.NoError(t, st.UpdateUser(ctx, bob))
+	require.NoError(t, st.UpdateSubscription(ctx, bob))
 	require.NoError(t, syncer.SyncUsersLive(ctx))
 
 	// RestartNode must serialize under syncMu, restart Xray ONCE, and immediately re-sync live users
@@ -1623,15 +1607,14 @@ func TestReconcileDriftDetectsConfigHashAndRuntimeDrift(t *testing.T) {
 	require.NoError(t, st.CreateNode(ctx, relayNode))
 	require.NoError(t, st.UpsertEgressSlot(ctx, &store.EgressSlot{Slot: 0, Mode: "direct", TransitUUID: testUUID(t), Label: "Direct"}))
 
-	alice := &store.User{
-		Username:    "alice",
+	_ = createTestUserSub(t, st, &store.Subscription{
+		XrayEmail:   "alice",
 		VLESSUUID:   testUUID(t),
 		SubToken:    testSubToken(t),
 		Status:      "active",
 		AllowDirect: true,
 		CreatedAt:   now,
-	}
-	require.NoError(t, st.CreateUser(ctx, alice))
+	})
 
 	factory, err := NewMTLSClientFactory(ca.CertPEM, cliCert.CertPEM, cliCert.KeyPEM, 5*time.Second)
 	require.NoError(t, err)
@@ -1662,15 +1645,14 @@ func TestReconcileDriftDetectsConfigHashAndRuntimeDrift(t *testing.T) {
 	applyOrder = nil
 	orderMu.Unlock()
 
-	bob := &store.User{
-		Username:    "bob",
+	_ = createTestUserSub(t, st, &store.Subscription{
+		XrayEmail:   "bob",
 		VLESSUUID:   testUUID(t),
 		SubToken:    testSubToken(t),
 		Status:      "active",
 		AllowDirect: true,
 		CreatedAt:   now,
-	}
-	require.NoError(t, st.CreateUser(ctx, bob))
+	})
 	require.NoError(t, syncer.ReconcileDrift(ctx))
 
 	orderMu.Lock()
@@ -1688,15 +1670,14 @@ func TestReconcileDriftDetectsConfigHashAndRuntimeDrift(t *testing.T) {
 	exitAgent.runner.testErr = errors.New("simulated exit config test error")
 	exitAgent.runner.mu.Unlock()
 
-	charlie := &store.User{
-		Username:    "charlie",
+	_ = createTestUserSub(t, st, &store.Subscription{
+		XrayEmail:   "charlie",
 		VLESSUUID:   testUUID(t),
 		SubToken:    testSubToken(t),
 		Status:      "active",
 		AllowDirect: true,
 		CreatedAt:   now,
-	}
-	require.NoError(t, st.CreateUser(ctx, charlie))
+	})
 	require.ErrorIs(t, syncer.ReconcileDrift(ctx), ErrConfigApplyFailed)
 
 	orderMu.Lock()
@@ -1857,8 +1838,8 @@ func TestQuotaReloadPreservesConcurrentAdminDisabled(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(syncer.Close)
 
-	alice := &store.User{
-		Username:             "alice-reset-race",
+	alice := createTestUserSub(t, st, &store.Subscription{
+		XrayEmail:            "alice-reset-race",
 		VLESSUUID:            testUUID(t),
 		SubToken:             testSubToken(t),
 		Status:               "limited",
@@ -1867,9 +1848,9 @@ func TestQuotaReloadPreservesConcurrentAdminDisabled(t *testing.T) {
 		TrafficResetStrategy: "day",
 		LastResetAt:          &day1,
 		CreatedAt:            day1,
-	}
-	bob := &store.User{
-		Username:             "bob-limit-race",
+	})
+	bob := createTestUserSub(t, st, &store.Subscription{
+		XrayEmail:            "bob-limit-race",
 		VLESSUUID:            testUUID(t),
 		SubToken:             testSubToken(t),
 		Status:               "active",
@@ -1877,9 +1858,9 @@ func TestQuotaReloadPreservesConcurrentAdminDisabled(t *testing.T) {
 		TrafficUsedBytes:     200,
 		TrafficResetStrategy: "none",
 		CreatedAt:            day1,
-	}
-	charlie := &store.User{
-		Username:             "charlie-raise-limit-race",
+	})
+	charlie := createTestUserSub(t, st, &store.Subscription{
+		XrayEmail:            "charlie-raise-limit-race",
 		VLESSUUID:            testUUID(t),
 		SubToken:             testSubToken(t),
 		Status:               "active",
@@ -1887,41 +1868,38 @@ func TestQuotaReloadPreservesConcurrentAdminDisabled(t *testing.T) {
 		TrafficUsedBytes:     200,
 		TrafficResetStrategy: "none",
 		CreatedAt:            day1,
-	}
-	for _, u := range []*store.User{alice, bob, charlie} {
-		require.NoError(t, st.CreateUser(ctx, u))
-	}
+	})
 
 	// Simulate concurrent admin edits happening right before status reload in applyTrafficAndQuotasLocked.
-	syncer.beforeStatusReloadHook = func(userID int64) {
-		fresh, err := st.GetUserByID(ctx, userID)
+	syncer.beforeStatusReloadHook = func(subID int64) {
+		fresh, err := st.GetSubscriptionByID(ctx, subID)
 		if err != nil {
 			return
 		}
-		switch userID {
+		switch subID {
 		case alice.ID, bob.ID:
 			fresh.Status = xray.UserStatusDisabled
-			_ = st.UpdateUser(ctx, fresh)
+			_ = st.UpdateSubscription(ctx, fresh)
 		case charlie.ID:
 			fresh.TrafficLimitBytes = 5000
-			_ = st.UpdateUser(ctx, fresh)
+			_ = st.UpdateSubscription(ctx, fresh)
 		}
 	}
 
 	require.NoError(t, syncer.ApplyTrafficAndQuotas(ctx, []metrics.TrafficDelta{
-		{Username: bob.Username, UploadBytes: 900},
-		{Username: charlie.Username, UploadBytes: 900},
+		{Username: bob.XrayEmail, UploadBytes: 900},
+		{Username: charlie.XrayEmail, UploadBytes: 900},
 	}, day2))
 
-	gotAlice, err := st.GetUserByID(ctx, alice.ID)
+	gotAlice, err := st.GetSubscriptionByID(ctx, alice.ID)
 	require.NoError(t, err)
 	assert.Equal(t, xray.UserStatusDisabled, gotAlice.Status)
 
-	gotBob, err := st.GetUserByID(ctx, bob.ID)
+	gotBob, err := st.GetSubscriptionByID(ctx, bob.ID)
 	require.NoError(t, err)
 	assert.Equal(t, xray.UserStatusDisabled, gotBob.Status)
 
-	gotCharlie, err := st.GetUserByID(ctx, charlie.ID)
+	gotCharlie, err := st.GetSubscriptionByID(ctx, charlie.ID)
 	require.NoError(t, err)
 	assert.Equal(t, xray.UserStatusActive, gotCharlie.Status)
 	assert.Equal(t, int64(5000), gotCharlie.TrafficLimitBytes)
@@ -2280,15 +2258,14 @@ func TestReconcileDriftNoRestartOnUserOnlyChangesAndFullRestartOnStructuralOrDow
 	require.NoError(t, st.CreateNode(ctx, relayNode))
 	require.NoError(t, st.UpsertEgressSlot(ctx, &store.EgressSlot{Slot: 0, Mode: "direct", TransitUUID: testUUID(t), Label: "Direct"}))
 
-	alice := &store.User{
-		Username:    "alice",
+	alice := createTestUserSub(t, st, &store.Subscription{
+		XrayEmail:   "alice",
 		VLESSUUID:   testUUID(t),
 		SubToken:    testSubToken(t),
 		Status:      "active",
 		AllowDirect: true,
 		CreatedAt:   now,
-	}
-	require.NoError(t, st.CreateUser(ctx, alice))
+	})
 
 	factory, err := NewMTLSClientFactory(ca.CertPEM, cliCert.CertPEM, cliCert.KeyPEM, 5*time.Second)
 	require.NoError(t, err)
@@ -2307,17 +2284,16 @@ func TestReconcileDriftNoRestartOnUserOnlyChangesAndFullRestartOnStructuralOrDow
 	relayRestarts := relayAgent.runner.restartCount()
 
 	// 1. User create + disable + ReconcileDrift MUST update on-disk config.json & live users with 0 Xray restarts!
-	bob := &store.User{
-		Username:    "bob",
+	_ = createTestUserSub(t, st, &store.Subscription{
+		XrayEmail:   "bob",
 		VLESSUUID:   testUUID(t),
 		SubToken:    testSubToken(t),
 		Status:      "active",
 		AllowDirect: true,
 		CreatedAt:   now,
-	}
-	require.NoError(t, st.CreateUser(ctx, bob))
+	})
 	alice.Status = "disabled"
-	require.NoError(t, st.UpdateUser(ctx, alice))
+	require.NoError(t, st.UpdateSubscription(ctx, alice))
 	require.NoError(t, syncer.SyncUsersLive(ctx))
 
 	require.NoError(t, syncer.ReconcileDrift(ctx))
@@ -2347,15 +2323,14 @@ func TestReconcileDriftNoRestartOnUserOnlyChangesAndFullRestartOnStructuralOrDow
 	})
 	require.NoError(t, err)
 	require.NoError(t, coldSyncer.ReconcileDrift(ctx))
-	carol := &store.User{
-		Username:    "carol",
+	_ = createTestUserSub(t, st, &store.Subscription{
+		XrayEmail:   "carol",
 		VLESSUUID:   testUUID(t),
 		SubToken:    testSubToken(t),
 		Status:      "active",
 		AllowDirect: true,
 		CreatedAt:   now,
-	}
-	require.NoError(t, st.CreateUser(ctx, carol))
+	})
 	require.NoError(t, coldSyncer.ReconcileDrift(ctx))
 	assert.Equal(t, exitRestarts, exitAgent.runner.restartCount())
 	assert.Equal(t, relayRestarts, relayAgent.runner.restartCount())
@@ -2381,15 +2356,14 @@ func TestReconcileDriftNoRestartOnUserOnlyChangesAndFullRestartOnStructuralOrDow
 	exitRestarts = exitAgent.runner.restartCount()
 
 	// 5. Cold boot with drifted disk hash (unknown structural baseline) must fail closed with full restart!
-	dave := &store.User{
-		Username:    "dave",
+	_ = createTestUserSub(t, st, &store.Subscription{
+		XrayEmail:   "dave",
 		VLESSUUID:   testUUID(t),
 		SubToken:    testSubToken(t),
 		Status:      "active",
 		AllowDirect: true,
 		CreatedAt:   now,
-	}
-	require.NoError(t, st.CreateUser(ctx, dave))
+	})
 	coldDriftedSyncer, err := NewClusterSyncer(SyncerConfig{
 		Store:         st,
 		Box:           box,
@@ -2619,16 +2593,15 @@ func TestStructuralHashDirectSlotRoutingAndVisionTargetExitPropagation(t *testin
 	require.NoError(t, st.UpsertEgressSlot(ctx, &store.EgressSlot{Slot: 1, Mode: "direct", TransitUUID: testUUID(t), Label: "Slot1"}))
 	require.NoError(t, st.UpsertEgressSlot(ctx, &store.EgressSlot{Slot: 2, Mode: "blackhole", TransitUUID: testUUID(t), Label: "Blocked"}))
 
-	alice := &store.User{
-		Username:     "alice",
+	_ = createTestUserSub(t, st, &store.Subscription{
+		XrayEmail:    "alice",
 		VLESSUUID:    testUUID(t),
 		SubToken:     testSubToken(t),
 		Status:       "active",
 		AssignedSlot: 0,
 		AllowDirect:  true,
 		CreatedAt:    now,
-	}
-	require.NoError(t, st.CreateUser(ctx, alice))
+	})
 
 	factory, err := NewMTLSClientFactory(ca.CertPEM, cliCert.CertPEM, cliCert.KeyPEM, 5*time.Second)
 	require.NoError(t, err)
@@ -2659,26 +2632,24 @@ func TestStructuralHashDirectSlotRoutingAndVisionTargetExitPropagation(t *testin
 
 	// 2. Adding a slot==0 direct user AND a slot==1 relay-only (AllowDirect=false) user MUST keep
 	//    structuralHash IDENTICAL across all nodes -> 0 restarts!
-	bob := &store.User{
-		Username:     "bob",
+	_ = createTestUserSub(t, st, &store.Subscription{
+		XrayEmail:    "bob",
 		VLESSUUID:    testUUID(t),
 		SubToken:     testSubToken(t),
 		Status:       "active",
 		AssignedSlot: 0,
 		AllowDirect:  true,
 		CreatedAt:    now,
-	}
-	relayOnlySlot1 := &store.User{
-		Username:     "relayonly",
+	})
+	relayOnlySlot1 := createTestUserSub(t, st, &store.Subscription{
+		XrayEmail:    "relayonly",
 		VLESSUUID:    testUUID(t),
 		SubToken:     testSubToken(t),
 		Status:       "active",
 		AssignedSlot: 1,
 		AllowDirect:  false,
 		CreatedAt:    now,
-	}
-	require.NoError(t, st.CreateUser(ctx, bob))
-	require.NoError(t, st.CreateUser(ctx, relayOnlySlot1))
+	})
 
 	require.NoError(t, syncer.ReconcileDrift(ctx))
 	assert.Equal(t, exit1Restarts, exit1Agent.runner.restartCount())
@@ -2697,16 +2668,15 @@ func TestStructuralHashDirectSlotRoutingAndVisionTargetExitPropagation(t *testin
 	// 3. Adding a direct user with AssignedSlot >= 1 MUST change structuralHash on exit nodes
 	//    (because routing.rules gained a per-slot user rule -> requires restart) while keeping
 	//    relay structuralHash identical (0 restarts on relay)!
-	carol := &store.User{
-		Username:     "carol",
+	carol := createTestUserSub(t, st, &store.Subscription{
+		XrayEmail:    "carol",
 		VLESSUUID:    testUUID(t),
 		SubToken:     testSubToken(t),
 		Status:       "active",
 		AssignedSlot: 1,
 		AllowDirect:  true,
 		CreatedAt:    now,
-	}
-	require.NoError(t, st.CreateUser(ctx, carol))
+	})
 
 	loadedBefore, err := syncer.loadClusterState(ctx, true, 0)
 	require.NoError(t, err)
@@ -2738,7 +2708,7 @@ func TestStructuralHashDirectSlotRoutingAndVisionTargetExitPropagation(t *testin
 
 	// Reassigning carol from slot 1 back to slot 0 also removes the routing rule -> triggers exit restart, 0 relay restarts!
 	carol.AssignedSlot = 0
-	require.NoError(t, st.UpdateUser(ctx, carol))
+	require.NoError(t, st.UpdateSubscription(ctx, carol))
 	require.NoError(t, syncer.ReconcileDrift(ctx))
 	assert.Equal(t, exit1Restarts+1, exit1Agent.runner.restartCount())
 	assert.Equal(t, exit2Restarts+1, exit2Agent.runner.restartCount())
@@ -2746,17 +2716,16 @@ func TestStructuralHashDirectSlotRoutingAndVisionTargetExitPropagation(t *testin
 
 	// Restore carol to slot 1 and create a blackhole-slot direct user to verify SubProvider!
 	carol.AssignedSlot = 1
-	require.NoError(t, st.UpdateUser(ctx, carol))
-	blackholeUser := &store.User{
-		Username:     "blackholed",
+	require.NoError(t, st.UpdateSubscription(ctx, carol))
+	blackholeUser := createTestUserSub(t, st, &store.Subscription{
+		XrayEmail:    "blackholed",
 		VLESSUUID:    testUUID(t),
 		SubToken:     testSubToken(t),
 		Status:       "active",
 		AssignedSlot: 2,
 		AllowDirect:  true,
 		CreatedAt:    now,
-	}
-	require.NoError(t, st.CreateUser(ctx, blackholeUser))
+	})
 
 	subProv, err := NewSubProvider(SubProviderConfig{
 		Store:      st,
@@ -3258,16 +3227,15 @@ func TestSyncUsersLive_ExitDirectSlotRoutingAndRestartFreeSlot0(t *testing.T) {
 		require.NoError(t, st.UpsertEgressSlot(ctx, sl))
 	}
 
-	alice := &store.User{
-		Username:     "alice",
+	_ = createTestUserSub(t, st, &store.Subscription{
+		XrayEmail:    "alice",
 		VLESSUUID:    testUUID(t),
 		SubToken:     testSubToken(t),
 		Status:       "active",
 		AssignedSlot: 0,
 		AllowDirect:  true,
 		CreatedAt:    clock(),
-	}
-	require.NoError(t, st.CreateUser(ctx, alice))
+	})
 
 	factory, err := NewMTLSClientFactory(ca.CertPEM, cliCert.CertPEM, cliCert.KeyPEM, 5*time.Second)
 	require.NoError(t, err)
@@ -3304,26 +3272,24 @@ func TestSyncUsersLive_ExitDirectSlotRoutingAndRestartFreeSlot0(t *testing.T) {
 	}
 
 	// 1. Slot 0 direct user & slot 1 relay-only user changes stay 100% restart-free (gRPC only).
-	bob := &store.User{
-		Username:     "bob",
+	_ = createTestUserSub(t, st, &store.Subscription{
+		XrayEmail:    "bob",
 		VLESSUUID:    testUUID(t),
 		SubToken:     testSubToken(t),
 		Status:       "active",
 		AssignedSlot: 0,
 		AllowDirect:  true,
 		CreatedAt:    clock(),
-	}
-	relayOnly := &store.User{
-		Username:     "relayonly",
+	})
+	_ = createTestUserSub(t, st, &store.Subscription{
+		XrayEmail:    "relayonly",
 		VLESSUUID:    testUUID(t),
 		SubToken:     testSubToken(t),
 		Status:       "active",
 		AssignedSlot: 1,
 		AllowDirect:  false,
 		CreatedAt:    clock(),
-	}
-	require.NoError(t, st.CreateUser(ctx, bob))
-	require.NoError(t, st.CreateUser(ctx, relayOnly))
+	})
 	require.NoError(t, syncer.SyncUsersLive(ctx))
 	assert.Equal(t, exitRestarts, exitAgent.runner.restartCount())
 	assert.Equal(t, relayRestarts, relayAgent.runner.restartCount())
@@ -3331,16 +3297,15 @@ func TestSyncUsersLive_ExitDirectSlotRoutingAndRestartFreeSlot0(t *testing.T) {
 
 	// 2. Adding a direct user on slot 1 MUST push full config (ApplyConfig NoRestart=false) on exit
 	//    while keeping relay restart-free!
-	carol := &store.User{
-		Username:     "carol",
+	carol := createTestUserSub(t, st, &store.Subscription{
+		XrayEmail:    "carol",
 		VLESSUUID:    testUUID(t),
 		SubToken:     testSubToken(t),
 		Status:       "active",
 		AssignedSlot: 1,
 		AllowDirect:  true,
 		CreatedAt:    clock(),
-	}
-	require.NoError(t, st.CreateUser(ctx, carol))
+	})
 	require.NoError(t, syncer.SyncUsersLive(ctx))
 	assert.Equal(t, exitRestarts+1, exitAgent.runner.restartCount())
 	assert.Equal(t, relayRestarts, relayAgent.runner.restartCount())
@@ -3348,16 +3313,15 @@ func TestSyncUsersLive_ExitDirectSlotRoutingAndRestartFreeSlot0(t *testing.T) {
 	exitRestarts = exitAgent.runner.restartCount()
 
 	// 3. Subsequent slot-0 user change while carol remains on slot 1 stays 100% restart-free!
-	dave := &store.User{
-		Username:     "dave",
+	_ = createTestUserSub(t, st, &store.Subscription{
+		XrayEmail:    "dave",
 		VLESSUUID:    testUUID(t),
 		SubToken:     testSubToken(t),
 		Status:       "active",
 		AssignedSlot: 0,
 		AllowDirect:  true,
 		CreatedAt:    clock(),
-	}
-	require.NoError(t, st.CreateUser(ctx, dave))
+	})
 	require.NoError(t, syncer.SyncUsersLive(ctx))
 	assert.Equal(t, exitRestarts, exitAgent.runner.restartCount())
 	assert.Equal(t, relayRestarts, relayAgent.runner.restartCount())
@@ -3365,7 +3329,7 @@ func TestSyncUsersLive_ExitDirectSlotRoutingAndRestartFreeSlot0(t *testing.T) {
 
 	// 4. Moving carol from slot 1 -> slot 3 triggers exit ApplyConfig restart with egress-3 rule!
 	carol.AssignedSlot = 3
-	require.NoError(t, st.UpdateUser(ctx, carol))
+	require.NoError(t, st.UpdateSubscription(ctx, carol))
 	require.NoError(t, syncer.SyncUsersLive(ctx))
 	assert.Equal(t, exitRestarts+1, exitAgent.runner.restartCount())
 	assert.Equal(t, relayRestarts, relayAgent.runner.restartCount())
@@ -3374,7 +3338,7 @@ func TestSyncUsersLive_ExitDirectSlotRoutingAndRestartFreeSlot0(t *testing.T) {
 
 	// 5. Moving carol from slot 3 -> blackhole slot 2 triggers exit ApplyConfig restart with block rule!
 	carol.AssignedSlot = 2
-	require.NoError(t, st.UpdateUser(ctx, carol))
+	require.NoError(t, st.UpdateSubscription(ctx, carol))
 	require.NoError(t, syncer.SyncUsersLive(ctx))
 	assert.Equal(t, exitRestarts+1, exitAgent.runner.restartCount())
 	assert.Equal(t, relayRestarts, relayAgent.runner.restartCount())
@@ -3383,7 +3347,7 @@ func TestSyncUsersLive_ExitDirectSlotRoutingAndRestartFreeSlot0(t *testing.T) {
 
 	// 6. Moving carol from blackhole slot 2 -> slot 0 triggers exit ApplyConfig restart removing per-slot rule!
 	carol.AssignedSlot = 0
-	require.NoError(t, st.UpdateUser(ctx, carol))
+	require.NoError(t, st.UpdateSubscription(ctx, carol))
 	require.NoError(t, syncer.SyncUsersLive(ctx))
 	assert.Equal(t, exitRestarts+1, exitAgent.runner.restartCount())
 	assert.Equal(t, relayRestarts, relayAgent.runner.restartCount())
@@ -3391,8 +3355,8 @@ func TestSyncUsersLive_ExitDirectSlotRoutingAndRestartFreeSlot0(t *testing.T) {
 	exitRestarts = exitAgent.runner.restartCount()
 
 	// 7. Quota re-activation of a limited direct user on slot 1 via ApplyTrafficAndQuotas triggers exit ApplyConfig restart!
-	quotaUser := &store.User{
-		Username:             "quotaslot1",
+	quotaUser := createTestUserSub(t, st, &store.Subscription{
+		XrayEmail:            "quotaslot1",
 		VLESSUUID:            testUUID(t),
 		SubToken:             testSubToken(t),
 		Status:               "limited",
@@ -3402,8 +3366,7 @@ func TestSyncUsersLive_ExitDirectSlotRoutingAndRestartFreeSlot0(t *testing.T) {
 		AssignedSlot:         1,
 		AllowDirect:          true,
 		CreatedAt:            clock().Add(-24 * time.Hour),
-	}
-	require.NoError(t, st.CreateUser(ctx, quotaUser))
+	})
 	nextDay := clock().Add(24 * time.Hour)
 	nowMu.Lock()
 	curNow = nextDay
@@ -3429,7 +3392,7 @@ func TestSyncUsersLive_ExitDirectSlotRoutingAndRestartFreeSlot0(t *testing.T) {
 	exitRestarts = exitAgent.runner.restartCount()
 
 	quotaUser.Status = "disabled"
-	require.NoError(t, st.UpdateUser(ctx, quotaUser))
+	require.NoError(t, st.UpdateSubscription(ctx, quotaUser))
 	coldSlot0Only, err := NewClusterSyncer(SyncerConfig{
 		Store:         st,
 		Box:           box,
@@ -3912,16 +3875,15 @@ func TestClusterSyncerMock_RestartNodeAndSyncUsersLive(t *testing.T) {
 	clock := func() time.Time { return now }
 	exitNode, relayNode := seedMockClusterNodes(t, st, box)
 
-	alice := &store.User{
-		Username:     "alice",
+	_ = createTestUserSub(t, st, &store.Subscription{
+		XrayEmail:    "alice",
 		VLESSUUID:    testUUID(t),
 		SubToken:     testSubToken(t),
 		Status:       "active",
 		AssignedSlot: 0,
 		AllowDirect:  true,
 		CreatedAt:    now,
-	}
-	require.NoError(t, st.CreateUser(ctx, alice))
+	})
 
 	factory := NewMockAgentClientFactory(t)
 	exitClient := NewMockAgentClient(t)
@@ -4000,4 +3962,214 @@ func TestClusterSyncerMock_RestartNodeAndSyncUsersLive(t *testing.T) {
 	gotRelay, err := st.GetNodeByID(ctx, relayNode.ID)
 	require.NoError(t, err)
 	assert.Equal(t, "slot-0-v4: grpc unavailable", gotRelay.LastError)
+}
+
+func createTestUserSub(t *testing.T, st *store.Store, subSpec *store.Subscription) *store.Subscription {
+	t.Helper()
+	ctx := context.Background()
+	if subSpec.Name == "" {
+		subSpec.Name = "default"
+	}
+	u := &store.User{
+		Username:    subSpec.XrayEmail,
+		DisplayName: subSpec.XrayEmail + " Owner",
+		Status:      "active",
+		CreatedAt:   subSpec.CreatedAt,
+	}
+	require.NoError(t, st.CreateUserWithSubscription(ctx, u, subSpec))
+	return subSpec
+}
+
+func TestThreeEntityModelAndDynamicSubProvider(t *testing.T) {
+	ctx := context.Background()
+	st := openTestStore(t)
+	box := testCryptoBox(t)
+	now := time.Date(2026, 11, 26, 14, 0, 0, 0, time.UTC)
+	clock := func() time.Time { return now }
+
+	// 1. XrayEmail formatting + deterministic collision handling + reserved prefix safety.
+	assert.Equal(t, "alice/Phone", FormatSubscriptionXrayEmail("alice", "Phone! "))
+	assert.Equal(t, "u-transit-box/default", FormatSubscriptionXrayEmail("transit-box", "default"))
+	assert.Equal(t, "u-egress-box/default", FormatSubscriptionXrayEmail("egress-box", "default"))
+
+	owner := &store.User{
+		Username:    "alice",
+		DisplayName: "Alice Owner",
+		Status:      "active",
+		CreatedAt:   now,
+	}
+	require.NoError(t, st.CreateUser(ctx, owner))
+
+	firstEmail, err := NextSubscriptionXrayEmail(ctx, st, owner.Username, "phone")
+	require.NoError(t, err)
+	assert.Equal(t, "alice/phone", firstEmail)
+
+	subPhone := &store.Subscription{
+		UserID:               owner.ID,
+		Name:                 "phone",
+		XrayEmail:            firstEmail,
+		VLESSUUID:            testUUID(t),
+		SubToken:             testSubToken(t),
+		Status:               "active",
+		TrafficLimitBytes:    1000,
+		TrafficResetStrategy: "none",
+		AssignedSlot:         0,
+		AllowDirect:          true,
+		CreatedAt:            now,
+	}
+	require.NoError(t, st.CreateSubscription(ctx, subPhone))
+
+	// Simulated collision with existing subPhone.XrayEmail picks suffix -2.
+	collidingEmail, err := NextSubscriptionXrayEmail(ctx, st, owner.Username, "phone")
+	require.NoError(t, err)
+	assert.Equal(t, "alice/phone-2", collidingEmail)
+
+	subLaptop := &store.Subscription{
+		UserID:               owner.ID,
+		Name:                 "laptop",
+		XrayEmail:            "alice/laptop",
+		VLESSUUID:            testUUID(t),
+		SubToken:             testSubToken(t),
+		Status:               "active",
+		TrafficLimitBytes:    2000,
+		TrafficResetStrategy: "none",
+		AssignedSlot:         0,
+		AllowDirect:          true,
+		CreatedAt:            now,
+	}
+	require.NoError(t, st.CreateSubscription(ctx, subLaptop))
+
+	// 2. Live cluster sync includes both subscriptions, then parent disable drops BOTH fail-closed!
+	ca, err := pki.InitCA()
+	require.NoError(t, err)
+	cliCert, err := pki.IssueClientCert(ca)
+	require.NoError(t, err)
+	var orderMu sync.Mutex
+	var applyOrder []string
+	exitAgent := startRealMTLSAgent(t, ca, "exit-1", "exit", &orderMu, &applyOrder, "", clock)
+	exitPriv, exitPub, exitSID := testRealityKeyPair(t)
+	exitPrivEnc, err := box.EncryptString(exitPriv)
+	require.NoError(t, err)
+	exitNode := &store.Node{
+		Name:                 "exit-1",
+		Role:                 "exit",
+		AgentAddr:            exitAgent.addr,
+		PublicIPv4:           "198.51.100.10",
+		RealityMode:          "self_steal",
+		RealitySNI:           "exit.example.com",
+		CoverTLSPort:         9443,
+		RealityPrivateKeyEnc: exitPrivEnc,
+		RealityPublicKey:     exitPub,
+		RealityShortID:       exitSID,
+		Enabled:              true,
+	}
+	require.NoError(t, st.CreateNode(ctx, exitNode))
+	require.NoError(t, st.UpsertEgressSlot(ctx, &store.EgressSlot{Slot: 0, Mode: "direct", TransitUUID: testUUID(t)}))
+
+	var muSettings sync.Mutex
+	dynGeneral := GeneralSettings{
+		SubBaseURL:         "https://sub1.example.com",
+		SubPrefix:          "/s1",
+		ProfileTitle:       "Title V1",
+		ProfileUpdateHours: 12,
+		DefaultRelayLabel:  "Relay V1",
+		DefaultExitLabel:   "Exit V1",
+	}
+	dynPageCfg := &sub.PageConfig{Title: "Custom V1", Subtitle: "Sub V1"}
+
+	factory, err := NewMTLSClientFactory(ca.CertPEM, cliCert.CertPEM, cliCert.KeyPEM, 5*time.Second)
+	require.NoError(t, err)
+	syncer, err := NewClusterSyncer(SyncerConfig{
+		Store:         st,
+		Box:           box,
+		ClientFactory: factory,
+		Clock:         clock,
+		DefaultLabelsFunc: func() (string, string) {
+			muSettings.Lock()
+			defer muSettings.Unlock()
+			return dynGeneral.DefaultRelayLabel, dynGeneral.DefaultExitLabel
+		},
+	})
+	require.NoError(t, err)
+	t.Cleanup(syncer.Close)
+	require.NoError(t, syncer.ReconcileCluster(ctx))
+
+	assert.Contains(t, exitAgent.syncer.Snapshot()["direct-v4"], "alice/phone")
+	assert.Contains(t, exitAgent.syncer.Snapshot()["direct-v4"], "alice/laptop")
+
+	// Per-subscription traffic only hits alice/phone, leaving alice/laptop untouched.
+	require.NoError(t, syncer.ApplyTrafficAndQuotas(ctx, []metrics.TrafficDelta{
+		{Username: "alice/phone", UploadBytes: 1200},
+	}, now))
+	gotPhone, err := st.GetSubscriptionByID(ctx, subPhone.ID)
+	require.NoError(t, err)
+	gotLaptop, err := st.GetSubscriptionByID(ctx, subLaptop.ID)
+	require.NoError(t, err)
+	assert.Equal(t, "limited", gotPhone.Status)
+	assert.Equal(t, "active", gotLaptop.Status)
+	assert.NotContains(t, exitAgent.syncer.Snapshot()["direct-v4"], "alice/phone")
+	assert.Contains(t, exitAgent.syncer.Snapshot()["direct-v4"], "alice/laptop")
+
+	// SubProvider exposes dynamic GeneralSettingsFunc + PageConfigFunc + parent fields.
+	subProv, err := NewSubProvider(SubProviderConfig{
+		Store: st,
+		Clock: clock,
+		GeneralSettingsFunc: func() GeneralSettings {
+			muSettings.Lock()
+			defer muSettings.Unlock()
+			return dynGeneral
+		},
+		PageConfigFunc: func() *sub.PageConfig {
+			muSettings.Lock()
+			defer muSettings.Unlock()
+			return dynPageCfg
+		},
+	})
+	require.NoError(t, err)
+
+	prof1, err := subProv.GetProfileByToken(ctx, subLaptop.SubToken)
+	require.NoError(t, err)
+	assert.Equal(t, sub.StatusActive, prof1.Status)
+	assert.Equal(t, "alice", prof1.Username)
+	assert.Equal(t, "Alice Owner", prof1.OwnerDisplayName)
+	assert.Equal(t, "laptop", prof1.SubscriptionName)
+	assert.Equal(t, "https://sub1.example.com/s1/"+subLaptop.SubToken, prof1.SubscriptionURL)
+	assert.Equal(t, "Title V1", prof1.ProfileTitle)
+	assert.Equal(t, 12, prof1.UpdateIntervalHours)
+	require.NotNil(t, prof1.PageConfig)
+	assert.Equal(t, "Custom V1", prof1.PageConfig.Title)
+	require.NotEmpty(t, prof1.Endpoints)
+	assert.Contains(t, prof1.Endpoints[0].Label, "Exit V1")
+
+	// Mutate live settings without recreating SubProvider.
+	muSettings.Lock()
+	dynGeneral = GeneralSettings{
+		SubBaseURL:         "https://sub2.example.com",
+		SubPrefix:          "/s2",
+		ProfileTitle:       "Title V2",
+		ProfileUpdateHours: 24,
+		DefaultRelayLabel:  "Relay V2",
+		DefaultExitLabel:   "Exit V2",
+	}
+	dynPageCfg = &sub.PageConfig{Title: "Custom V2"}
+	muSettings.Unlock()
+
+	prof2, err := subProv.GetProfileByToken(ctx, subLaptop.SubToken)
+	require.NoError(t, err)
+	assert.Equal(t, "https://sub2.example.com/s2/"+subLaptop.SubToken, prof2.SubscriptionURL)
+	assert.Equal(t, "Title V2", prof2.ProfileTitle)
+	assert.Equal(t, 24, prof2.UpdateIntervalHours)
+	assert.Equal(t, "Custom V2", prof2.PageConfig.Title)
+	assert.Contains(t, prof2.Endpoints[0].Label, "Exit V2")
+
+	// Disabling parent User fails closed: removes alice/laptop from Xray AND forces sub.StatusDisabled in SubProvider!
+	owner.Status = "disabled"
+	require.NoError(t, st.UpdateUser(ctx, owner))
+	require.NoError(t, syncer.SyncUsersLive(ctx))
+	assert.NotContains(t, exitAgent.syncer.Snapshot()["direct-v4"], "alice/laptop")
+
+	profDisabled, err := subProv.GetProfileByToken(ctx, subLaptop.SubToken)
+	require.NoError(t, err)
+	assert.Equal(t, sub.StatusDisabled, profDisabled.Status)
+	assert.Empty(t, profDisabled.Endpoints)
 }

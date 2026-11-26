@@ -174,7 +174,7 @@ func TestOpenFilePermissionsPragmasAndSymlinkRefusal(t *testing.T) {
 	require.ErrorIs(t, err, ErrSymlinkRejected)
 }
 
-func TestMigrationsSchemaAll15TablesAndReopenIdempotency(t *testing.T) {
+func TestMigrationsSchemaAllTablesAndReopenIdempotency(t *testing.T) {
 	ctx := context.Background()
 	dbPath := filepath.Join(t.TempDir(), "db", "reopen.db")
 
@@ -183,7 +183,7 @@ func TestMigrationsSchemaAll15TablesAndReopenIdempotency(t *testing.T) {
 
 	ver, err := s1.SchemaVersion(ctx)
 	require.NoError(t, err)
-	require.Equal(t, 3, ver)
+	require.Equal(t, 4, ver)
 
 	expectedTables := []string{
 		"schema_migrations",
@@ -191,6 +191,8 @@ func TestMigrationsSchemaAll15TablesAndReopenIdempotency(t *testing.T) {
 		"sessions",
 		"nodes",
 		"users",
+		"subscriptions",
+		"app_settings",
 		"egress_slots",
 		"upstreams",
 		"upstream_history",
@@ -218,11 +220,15 @@ func TestMigrationsSchemaAll15TablesAndReopenIdempotency(t *testing.T) {
 		assert.True(t, existing[tbl], "missing expected table %q", tbl)
 	}
 
-	// Verify metric_samples(node_id, ts) and v2 ip_checks composite indexes exist.
+	// Verify metric_samples(node_id, ts), v2 ip_checks, and v4 users/subscriptions indexes exist.
 	for _, idxName := range []string{
 		"idx_metric_samples_node_ts",
 		"idx_ip_checks_node_ip_family_time",
 		"idx_ip_checks_checked_at",
+		"idx_users_status",
+		"idx_subscriptions_user_id",
+		"idx_subscriptions_status",
+		"idx_subscriptions_assigned_slot",
 	} {
 		var idxCount int
 		require.NoError(t, s1.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM sqlite_master WHERE type = 'index' AND name = ?`, idxName).Scan(&idxCount))
@@ -239,7 +245,7 @@ func TestMigrationsSchemaAll15TablesAndReopenIdempotency(t *testing.T) {
 	require.NoError(t, err)
 	gotVer, err := s2.SchemaVersion(ctx)
 	require.NoError(t, err)
-	require.Equal(t, 3, gotVer)
+	require.Equal(t, 4, gotVer)
 	gotAdmin, err := s2.GetAdminByUsername(ctx, "operator")
 	require.NoError(t, err)
 	require.Equal(t, admin.ID, gotAdmin.ID)
@@ -256,12 +262,18 @@ func TestMigrationsSchemaAll15TablesAndReopenIdempotency(t *testing.T) {
 
 func (s *StoreSuite) TestBackupAtomicVacuumIntoAndSecurity() {
 	u := &User{
-		Username:  "alice",
+		Username:    "alice",
+		DisplayName: "Alice Example",
+		Status:      "active",
+	}
+	sub := &Subscription{
+		Name:      "default",
+		XrayEmail: "alice/default",
 		VLESSUUID: testUUID(s.T()),
 		SubToken:  testHex(s.T(), 16),
 		Status:    "active",
 	}
-	s.Require().NoError(s.store.CreateUser(s.ctx, u))
+	s.Require().NoError(s.store.CreateUserWithSubscription(s.ctx, u, sub))
 
 	backupDir := filepath.Join(s.baseDir, "backups", "daily")
 	backupPath := filepath.Join(backupDir, "waygate-snap.db")
@@ -279,19 +291,20 @@ func (s *StoreSuite) TestBackupAtomicVacuumIntoAndSecurity() {
 	// Open the backup snapshot independently and verify data integrity.
 	snap, err := Open(backupPath)
 	s.Require().NoError(err)
-	gotUser, err := snap.GetUserByUsername(s.ctx, "alice")
+	gotSub, err := snap.GetSubscriptionByXrayEmail(s.ctx, "alice/default")
 	s.Require().NoError(err)
-	s.Equal(u.VLESSUUID, gotUser.VLESSUUID)
+	s.Equal(sub.VLESSUUID, gotSub.VLESSUUID)
+	s.Equal("Alice Example", gotSub.UserDisplayName)
 	s.Require().NoError(snap.Close())
 
 	// Overwrite existing backup atomically after modifying live DB.
-	s.Require().NoError(s.store.AddUserTraffic(s.ctx, u.ID, 4096))
+	s.Require().NoError(s.store.AddSubscriptionTraffic(s.ctx, sub.ID, 4096))
 	s.Require().NoError(s.store.Backup(s.ctx, backupPath))
 	snap2, err := Open(backupPath)
 	s.Require().NoError(err)
-	gotUser2, err := snap2.GetUserByUsername(s.ctx, "alice")
+	gotSub2, err := snap2.GetSubscriptionByXrayEmail(s.ctx, "alice/default")
 	s.Require().NoError(err)
-	s.Equal(int64(4096), gotUser2.TrafficUsedBytes)
+	s.Equal(int64(4096), gotSub2.TrafficUsedBytes)
 	s.Require().NoError(snap2.Close())
 
 	// Refuse backup to live DB path or in-memory SQLite targets.
@@ -447,10 +460,18 @@ func (s *StoreSuite) TestNodesUsersSlotsUpstreamsAndHistoryCRUD() {
 	s.Equal("192.0.2.20", gotRelay.PublicIPv4)
 	s.Equal("2001:db8::20", gotRelay.PublicIPv6)
 
-	// Users CRUD + lookups + traffic add/reset + token rotation.
+	// Users & Subscriptions CRUD + lookups + traffic add/reset + token rotation.
 	exp := time.Date(2026, 12, 31, 0, 0, 0, 0, time.UTC)
 	u := &User{
-		Username:             "bob",
+		Username:    "bob",
+		DisplayName: "Bob Builder",
+		TelegramID:  "@bob",
+		Status:      "active",
+		Note:        "VIP account",
+	}
+	sub := &Subscription{
+		Name:                 "phone",
+		XrayEmail:            "bob/phone",
 		VLESSUUID:            testUUID(s.T()),
 		SubToken:             testHex(s.T(), 16),
 		Status:               "active",
@@ -461,33 +482,43 @@ func (s *StoreSuite) TestNodesUsersSlotsUpstreamsAndHistoryCRUD() {
 		AllowDirect:          true,
 		Note:                 "primary device",
 	}
-	s.Require().NoError(s.store.CreateUser(s.ctx, u))
-	_, err = s.store.GetUserBySubToken(s.ctx, u.SubToken)
+	s.Require().NoError(s.store.CreateUserWithSubscription(s.ctx, u, sub))
+	_, err = s.store.GetSubscriptionBySubToken(s.ctx, sub.SubToken)
 	s.Require().NoError(err)
-	_, err = s.store.GetUserByVLESSUUID(s.ctx, u.VLESSUUID)
+	_, err = s.store.GetSubscriptionByXrayEmail(s.ctx, sub.XrayEmail)
 	s.Require().NoError(err)
-	s.Require().NoError(s.store.AddUserTraffic(s.ctx, u.ID, 500))
-	s.Require().NoError(s.store.AddUserTrafficByUsername(s.ctx, "bob", 700))
-	s.Require().ErrorIs(s.store.AddUserTraffic(s.ctx, u.ID, -1), ErrInvalidInput)
+	s.Require().NoError(s.store.AddSubscriptionTraffic(s.ctx, sub.ID, 500))
+	s.Require().NoError(s.store.AddSubscriptionTrafficByXrayEmail(s.ctx, "bob/phone", 700))
+	s.Require().ErrorIs(s.store.AddSubscriptionTraffic(s.ctx, sub.ID, -1), ErrInvalidInput)
 
-	gotUser, err := s.store.GetUserByID(s.ctx, u.ID)
+	gotSub, err := s.store.GetSubscriptionByID(s.ctx, sub.ID)
 	s.Require().NoError(err)
-	s.Equal(int64(1200), gotUser.TrafficUsedBytes)
+	s.Equal(int64(1200), gotSub.TrafficUsedBytes)
+	s.Equal("bob", gotSub.Username)
+	s.Equal("Bob Builder", gotSub.UserDisplayName)
+	s.Equal("active", gotSub.UserStatus)
 
 	resetAt := time.Date(2026, 7, 1, 0, 0, 0, 0, time.UTC)
-	s.Require().NoError(s.store.ResetUserTraffic(s.ctx, u.ID, resetAt))
+	s.Require().NoError(s.store.ResetSubscriptionTraffic(s.ctx, sub.ID, resetAt))
 	newTok := testHex(s.T(), 16)
-	s.Require().NoError(s.store.RotateUserSubToken(s.ctx, u.ID, newTok))
-	gotUser, err = s.store.GetUserBySubToken(s.ctx, newTok)
+	s.Require().NoError(s.store.RotateSubscriptionToken(s.ctx, sub.ID, newTok))
+	gotSub, err = s.store.GetSubscriptionBySubToken(s.ctx, newTok)
 	s.Require().NoError(err)
-	s.Equal(int64(0), gotUser.TrafficUsedBytes)
-	s.Require().NotNil(gotUser.LastResetAt)
-	s.True(gotUser.LastResetAt.Equal(resetAt))
+	s.Equal(int64(0), gotSub.TrafficUsedBytes)
+	s.Require().NotNil(gotSub.LastResetAt)
+	s.True(gotSub.LastResetAt.Equal(resetAt))
 
 	slotOne := 1
-	listedUsers, err := s.store.ListUsers(s.ctx, UserFilter{Status: "active", AssignedSlot: &slotOne})
+	listedSubs, err := s.store.ListSubscriptions(s.ctx, SubscriptionFilter{UserID: &u.ID, Status: "active", AssignedSlot: &slotOne})
+	s.Require().NoError(err)
+	s.Len(listedSubs, 1)
+
+	listedUsers, err := s.store.ListUsers(s.ctx, UserFilter{Status: "active"})
 	s.Require().NoError(err)
 	s.Len(listedUsers, 1)
+	s.Equal(1, listedUsers[0].SubscriptionsCount)
+	s.Equal(1, listedUsers[0].ActiveSubscriptionsCount)
+	s.Equal(int64(1024*1024), listedUsers[0].TotalTrafficLimitBytes)
 
 	// Upstreams, EgressSlots, and UpstreamHistory.
 	up := &Upstream{
@@ -797,7 +828,7 @@ func TestMigrationV1ToV2UpgradeAndAdvanceAdminTOTPLastStep(t *testing.T) {
 
 	ver, err := s.SchemaVersion(ctx)
 	require.NoError(t, err)
-	require.Equal(t, 3, ver)
+	require.Equal(t, 4, ver)
 
 	adm, err := s.GetAdminByUsername(ctx, "legacy")
 	require.NoError(t, err)
@@ -1017,8 +1048,9 @@ func TestWALReadOnlyPoolAndConcurrentSubscriptionReads(t *testing.T) {
 	// Seed records through writer and confirm immediate WAL read-after-write visibility through readDB.
 	node := &Node{Name: "exit-wal", Role: "exit", AgentAddr: "10.250.0.70:9223", PublicIPv4: "198.51.100.70", Enabled: true}
 	require.NoError(t, s.CreateNode(ctx, node))
-	user := &User{Username: "subreader", VLESSUUID: testUUID(t), SubToken: testHex(t, 16), Status: "active"}
-	require.NoError(t, s.CreateUser(ctx, user))
+	user := &User{Username: "subreader", Status: "active"}
+	sub := &Subscription{Name: "default", XrayEmail: "subreader/default", VLESSUUID: testUUID(t), SubToken: testHex(t, 16), Status: "active"}
+	require.NoError(t, s.CreateUserWithSubscription(ctx, user, sub))
 	require.NoError(t, s.UpsertEgressSlot(ctx, &EgressSlot{Slot: 0, Mode: "direct", TransitUUID: testUUID(t), Label: "Direct"}))
 	require.NoError(t, s.InsertMetricSample(ctx, &MetricSample{NodeID: node.ID, TS: 3000, CPUPct: 15, XrayUp: true}))
 	require.NoError(t, s.InsertIPCheck(ctx, &IPCheck{NodeID: node.ID, IP: "198.51.100.70", Family: "ipv4", Port: 443, OK: true, RTTMs: 10}))
@@ -1032,7 +1064,7 @@ func TestWALReadOnlyPoolAndConcurrentSubscriptionReads(t *testing.T) {
 		go func(id int) {
 			defer wg.Done()
 			for i := range 20 {
-				if err := s.AddUserTraffic(ctx, user.ID, 100); err != nil {
+				if err := s.AddSubscriptionTraffic(ctx, sub.ID, 100); err != nil {
 					errCh <- err
 					return
 				}
@@ -1053,13 +1085,13 @@ func TestWALReadOnlyPoolAndConcurrentSubscriptionReads(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			for range 25 {
-				u, err := s.GetUserBySubToken(ctx, user.SubToken)
+				gotSub, err := s.GetSubscriptionBySubToken(ctx, sub.SubToken)
 				if err != nil {
-					errCh <- fmt.Errorf("GetUserBySubToken: %w", err)
+					errCh <- fmt.Errorf("GetSubscriptionBySubToken: %w", err)
 					return
 				}
-				if u.Username != "subreader" {
-					errCh <- fmt.Errorf("GetUserBySubToken username = %q, want subreader", u.Username)
+				if gotSub.Username != "subreader" {
+					errCh <- fmt.Errorf("GetSubscriptionBySubToken username = %q, want subreader", gotSub.Username)
 					return
 				}
 				if nodes, err := s.ListNodes(ctx, NodeFilter{EnabledOnly: true}); err != nil {
@@ -1173,7 +1205,7 @@ func TestMigrationV2ToV3UpgradePreservesRowsAndDefaults(t *testing.T) {
 
 	ver, err := s.SchemaVersion(ctx)
 	require.NoError(t, err)
-	require.Equal(t, 3, ver)
+	require.Equal(t, 4, ver)
 
 	// Verify existing session row preserved with default user_agent == "".
 	gotSess, err := s.GetSessionByTokenHash(ctx, tokHash)
@@ -1627,6 +1659,7 @@ func TestEmbeddedSQLMigrationsDiscoveryOrderingAndValidation(t *testing.T) {
 		{1, "0001_init.sql"},
 		{2, "0002_totp_replay_and_ip_indexes.sql"},
 		{3, "0003_sessions_ua_and_node_transport.sql"},
+		{4, "0004_users_subscriptions_settings.sql"},
 	}
 	require.Len(t, migs, len(wantFiles))
 	for i, want := range wantFiles {
@@ -1641,7 +1674,7 @@ func TestEmbeddedSQLMigrationsDiscoveryOrderingAndValidation(t *testing.T) {
 	require.NoError(t, err)
 	latest := migs[len(migs)-1].version
 	require.Equal(t, latest, ver)
-	require.Equal(t, 3, ver)
+	require.Equal(t, 4, ver)
 
 	// Verify deterministic sorting on synthetic FS.
 	validFS := fstest.MapFS{
@@ -1734,8 +1767,8 @@ func TestEmbeddedSQLMigrationsDiscoveryOrderingAndValidation(t *testing.T) {
 
 func (s *StoreSuite) TestApplyMigrationTransactionAtomicity() {
 	badMig := migration{
-		version: 4,
-		name:    "0004_broken.sql",
+		version: 5,
+		name:    "0005_broken.sql",
 		sql:     "CREATE TABLE tmp_atomic_rollback (id INTEGER PRIMARY KEY);\nNOT VALID SQLITE SYNTAX;",
 	}
 	s.Require().Error(s.store.applyMigration(badMig))
@@ -1745,8 +1778,249 @@ func (s *StoreSuite) TestApplyMigrationTransactionAtomicity() {
 	s.Require().NoError(s.store.db.QueryRowContext(s.ctx, `SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'tmp_atomic_rollback'`).Scan(&tblCount))
 	s.Zero(tblCount)
 
-	// SchemaVersion must remain at 3.
+	// SchemaVersion must remain at 4.
 	ver, err := s.store.SchemaVersion(s.ctx)
 	s.Require().NoError(err)
-	s.Equal(3, ver)
+	s.Equal(4, ver)
+}
+
+func TestMigrationV3ToV4LosslessUpgrade(t *testing.T) {
+	ctx := context.Background()
+	dbPath := filepath.Join(t.TempDir(), "upgrade", "v3.db")
+	require.NoError(t, ensureSecureParentDir(filepath.Dir(dbPath)))
+
+	rawDB, err := sql.Open("sqlite", dbPath)
+	require.NoError(t, err)
+	_, err = rawDB.ExecContext(ctx, "PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;")
+	require.NoError(t, err)
+	_, err = rawDB.ExecContext(ctx, `CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL);`)
+	require.NoError(t, err)
+
+	allMigs, err := loadEmbeddedMigrations()
+	require.NoError(t, err)
+	for _, m := range allMigs {
+		if m.version >= 4 {
+			continue
+		}
+		_, err := rawDB.ExecContext(ctx, m.sql)
+		require.NoError(t, err, "apply v%d", m.version)
+		_, err = rawDB.ExecContext(ctx, `INSERT INTO schema_migrations(version, applied_at) VALUES(?, ?)`, m.version, "2026-01-01T00:00:00.000000000Z")
+		require.NoError(t, err)
+	}
+
+	type legacyUser struct {
+		id         int64
+		username   string
+		uuid       string
+		subRef     string
+		status     string
+		limit      int64
+		used       int64
+		strategy   string
+		lastReset  *string
+		expireAt   *string
+		slot       int
+		allowDir   int
+		note       string
+		createdAt  string
+		updatedAt  string
+		wantUserSt string
+	}
+	r1 := "2026-03-01T00:00:00.000000000Z"
+	e1 := "2027-01-01T00:00:00.000000000Z"
+	r2 := "2026-02-15T12:00:00.000000000Z"
+	fixtures := []legacyUser{
+		{
+			id: 2, username: "alice", uuid: testUUID(t), subRef: "sub-ref-alice-0001",
+			status: "active", limit: 100 << 30, used: 12 << 30, strategy: "month",
+			lastReset: &r1, expireAt: &e1, slot: 2, allowDir: 1, note: "alice note",
+			createdAt: "2026-01-10T01:02:03.000000000Z", updatedAt: "2026-03-10T04:05:06.000000000Z",
+			wantUserSt: "active",
+		},
+		{
+			id: 5, username: "bob", uuid: testUUID(t), subRef: "sub-ref-bob-0002",
+			status: "disabled", limit: 50 << 30, used: 5 << 30, strategy: "week",
+			lastReset: &r2, expireAt: nil, slot: 0, allowDir: 0, note: "bob disabled",
+			createdAt: "2026-01-11T01:02:03.000000000Z", updatedAt: "2026-03-11T04:05:06.000000000Z",
+			wantUserSt: "disabled",
+		},
+		{
+			id: 9, username: "carol", uuid: testUUID(t), subRef: "sub-ref-carol-0003",
+			status: "limited", limit: 10 << 30, used: 10 << 30, strategy: "day",
+			lastReset: nil, expireAt: &e1, slot: 1, allowDir: 1, note: "carol limited",
+			createdAt: "2026-01-12T01:02:03.000000000Z", updatedAt: "2026-03-12T04:05:06.000000000Z",
+			wantUserSt: "active",
+		},
+	}
+
+	for _, f := range fixtures {
+		_, err := rawDB.ExecContext(ctx, `
+			INSERT INTO users(
+				id, username, vless_uuid, sub_token, status,
+				traffic_limit_bytes, traffic_used_bytes, traffic_reset_strategy,
+				last_reset_at, expire_at, assigned_slot, allow_direct,
+				note, created_at, updated_at
+			) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			f.id, f.username, f.uuid, f.subRef, f.status,
+			f.limit, f.used, f.strategy,
+			f.lastReset, f.expireAt, f.slot, f.allowDir,
+			f.note, f.createdAt, f.updatedAt,
+		)
+		require.NoError(t, err)
+	}
+	require.NoError(t, rawDB.Close())
+	require.NoError(t, os.Chmod(dbPath, 0o600))
+
+	st, err := Open(dbPath)
+	require.NoError(t, err)
+	defer func() { _ = st.Close() }()
+
+	ver, err := st.SchemaVersion(ctx)
+	require.NoError(t, err)
+	require.Equal(t, 4, ver)
+
+	for _, f := range fixtures {
+		u, err := st.GetUserByID(ctx, f.id)
+		require.NoError(t, err)
+		assert.Equal(t, f.username, u.Username)
+		assert.Equal(t, f.wantUserSt, u.Status)
+		assert.Equal(t, f.note, u.Note)
+		assert.Equal(t, f.createdAt, formatTime(u.CreatedAt))
+		assert.Equal(t, f.updatedAt, formatTime(u.UpdatedAt))
+
+		sub, err := st.GetSubscriptionBySubToken(ctx, f.subRef)
+		require.NoError(t, err)
+		assert.Equal(t, f.id, sub.UserID)
+		assert.Equal(t, "default", sub.Name)
+		assert.Equal(t, f.username, sub.XrayEmail)
+		assert.Equal(t, f.uuid, sub.VLESSUUID)
+		assert.Equal(t, f.status, sub.Status)
+		assert.Equal(t, f.limit, sub.TrafficLimitBytes)
+		assert.Equal(t, f.used, sub.TrafficUsedBytes)
+		assert.Equal(t, f.strategy, sub.TrafficResetStrategy)
+		assert.Equal(t, f.slot, sub.AssignedSlot)
+		assert.Equal(t, f.allowDir == 1, sub.AllowDirect)
+		assert.Equal(t, f.note, sub.Note)
+		assert.Equal(t, f.wantUserSt, sub.UserStatus)
+		if f.lastReset != nil {
+			require.NotNil(t, sub.LastResetAt)
+			assert.Equal(t, *f.lastReset, formatTime(*sub.LastResetAt))
+		} else {
+			assert.Nil(t, sub.LastResetAt)
+		}
+		if f.expireAt != nil {
+			require.NotNil(t, sub.ExpireAt)
+			assert.Equal(t, *f.expireAt, formatTime(*sub.ExpireAt))
+		} else {
+			assert.Nil(t, sub.ExpireAt)
+		}
+	}
+
+	// Verify sqlite_sequence allows inserting new users and subscriptions cleanly above max legacy ID.
+	newUser := &User{Username: "dave", Status: "active"}
+	newSub := &Subscription{Name: "laptop", XrayEmail: "dave/laptop", VLESSUUID: testUUID(t), SubToken: testHex(t, 16), Status: "active"}
+	require.NoError(t, st.CreateUserWithSubscription(ctx, newUser, newSub))
+	assert.Greater(t, newUser.ID, int64(9))
+	assert.Greater(t, newSub.ID, int64(3))
+}
+
+func (s *StoreSuite) TestUsersSubscriptionsAggregatesSettingsSlotLabelAndLastAdmin() {
+	// 1. DeleteAdminIfNotLast: ErrNotFound for unknown ID, ErrLastAdmin for sole admin, success with 2 admins.
+	a1 := &Admin{Username: "adm1", PasswordHash: "argon2id$1"}
+	s.Require().NoError(s.store.CreateAdmin(s.ctx, a1))
+	s.Require().ErrorIs(s.store.DeleteAdminIfNotLast(s.ctx, 999999), ErrNotFound)
+	s.Require().ErrorIs(s.store.DeleteAdminIfNotLast(s.ctx, a1.ID), ErrLastAdmin)
+
+	a2 := &Admin{Username: "adm2", PasswordHash: "argon2id$2"}
+	s.Require().NoError(s.store.CreateAdmin(s.ctx, a2))
+	s.Require().NoError(s.store.DeleteAdminIfNotLast(s.ctx, a2.ID))
+	s.Require().ErrorIs(s.store.DeleteAdminIfNotLast(s.ctx, a1.ID), ErrLastAdmin)
+
+	// 2. UpdateEgressSlotLabel.
+	s.Require().ErrorIs(s.store.UpdateEgressSlotLabel(s.ctx, -1, "bad"), ErrInvalidInput)
+	s.Require().ErrorIs(s.store.UpdateEgressSlotLabel(s.ctx, 5, "missing"), ErrNotFound)
+	s.Require().NoError(s.store.UpsertEgressSlot(s.ctx, &EgressSlot{Slot: 1, Mode: "direct", TransitUUID: testUUID(s.T()), Label: "Old"}))
+	s.Require().NoError(s.store.UpdateEgressSlotLabel(s.ctx, 1, "New Label"))
+	gotSlot, err := s.store.GetEgressSlot(s.ctx, 1)
+	s.Require().NoError(err)
+	s.Equal("New Label", gotSlot.Label)
+
+	// 3. AppSetting CRUD.
+	_, err = s.store.GetAppSetting(s.ctx, "general")
+	s.Require().ErrorIs(err, ErrNotFound)
+	s.Require().ErrorIs(s.store.UpsertAppSetting(s.ctx, &AppSetting{Key: ""}), ErrInvalidInput)
+	s.Require().NoError(s.store.UpsertAppSetting(s.ctx, &AppSetting{
+		Key:       "telegram",
+		ValueJSON: `{"enabled":true}`,
+		SecretEnc: "v1:cipher",
+	}))
+	gotSetting, err := s.store.GetAppSetting(s.ctx, "telegram")
+	s.Require().NoError(err)
+	s.Equal(`{"enabled":true}`, gotSetting.ValueJSON)
+	s.Equal("v1:cipher", gotSetting.SecretEnc)
+	s.Require().NoError(s.store.UpsertAppSetting(s.ctx, &AppSetting{
+		Key:       "telegram",
+		ValueJSON: `{"enabled":false}`,
+		SecretEnc: "",
+	}))
+	gotSetting, err = s.store.GetAppSetting(s.ctx, "telegram")
+	s.Require().NoError(err)
+	s.Equal(`{"enabled":false}`, gotSetting.ValueJSON)
+	s.Empty(gotSetting.SecretEnc)
+	s.Require().NoError(s.store.DeleteAppSetting(s.ctx, "telegram"))
+	s.Require().ErrorIs(s.store.DeleteAppSetting(s.ctx, "telegram"), ErrNotFound)
+
+	// 4. CreateUserWithSubscription rollback on duplicate constraint + 1:N subscriptions + ListUsers aggregates.
+	u := &User{Username: "multi", DisplayName: "Multi User", Status: "active"}
+	sub1 := &Subscription{
+		Name: "phone", XrayEmail: "multi/phone", VLESSUUID: testUUID(s.T()), SubToken: testHex(s.T(), 16),
+		Status: "active", TrafficLimitBytes: 1000, TrafficUsedBytes: 250, AssignedSlot: 0, AllowDirect: true,
+	}
+	s.Require().NoError(s.store.CreateUserWithSubscription(s.ctx, u, sub1))
+
+	// Atomic rollback: failing subscription insert must not leave user behind.
+	uFail := &User{Username: "rollback-user", Status: "active"}
+	subDup := &Subscription{
+		Name: "phone", XrayEmail: "multi/phone", VLESSUUID: testUUID(s.T()), SubToken: testHex(s.T(), 16),
+		Status: "active",
+	}
+	s.Require().ErrorIs(s.store.CreateUserWithSubscription(s.ctx, uFail, subDup), ErrConflict)
+	_, err = s.store.GetUserByUsername(s.ctx, "rollback-user")
+	s.Require().ErrorIs(err, ErrNotFound)
+
+	sub2 := &Subscription{
+		UserID: u.ID, Name: "laptop", XrayEmail: "multi/laptop", VLESSUUID: testUUID(s.T()), SubToken: testHex(s.T(), 16),
+		Status: "limited", TrafficLimitBytes: 2000, TrafficUsedBytes: 2000, AssignedSlot: 1, AllowDirect: false,
+	}
+	s.Require().NoError(s.store.CreateSubscription(s.ctx, sub2))
+	// Duplicate (user_id, name) rejected.
+	s.Require().ErrorIs(s.store.CreateSubscription(s.ctx, &Subscription{
+		UserID: u.ID, Name: "laptop", XrayEmail: "multi/laptop-2", VLESSUUID: testUUID(s.T()), SubToken: testHex(s.T(), 16),
+	}), ErrConflict)
+
+	summaries, err := s.store.ListUsers(s.ctx, UserFilter{})
+	s.Require().NoError(err)
+	s.Require().Len(summaries, 1)
+	s.Equal(2, summaries[0].SubscriptionsCount)
+	s.Equal(1, summaries[0].ActiveSubscriptionsCount)
+	s.Equal(int64(2250), summaries[0].TotalTrafficUsedBytes)
+	s.Equal(int64(3000), summaries[0].TotalTrafficLimitBytes)
+
+	// Disabling parent user drops ActiveSubscriptionsCount to 0.
+	u.Status = "disabled"
+	s.Require().NoError(s.store.UpdateUser(s.ctx, u))
+	summaries, err = s.store.ListUsers(s.ctx, UserFilter{Status: "disabled"})
+	s.Require().NoError(err)
+	s.Require().Len(summaries, 1)
+	s.Equal(2, summaries[0].SubscriptionsCount)
+	s.Equal(0, summaries[0].ActiveSubscriptionsCount)
+
+	// DeleteSubscription + cascade on DeleteUser.
+	s.Require().NoError(s.store.DeleteSubscription(s.ctx, sub2.ID))
+	subsLeft, err := s.store.ListSubscriptions(s.ctx, SubscriptionFilter{UserID: &u.ID})
+	s.Require().NoError(err)
+	s.Len(subsLeft, 1)
+	s.Require().NoError(s.store.DeleteUser(s.ctx, u.ID))
+	_, err = s.store.GetSubscriptionByID(s.ctx, sub1.ID)
+	s.Require().ErrorIs(err, ErrNotFound)
 }

@@ -7,6 +7,7 @@ import (
 
 	"github.com/prorok210/waygate/internal/auth"
 	"github.com/prorok210/waygate/internal/crypto"
+	"github.com/prorok210/waygate/internal/ipmgmt"
 	"github.com/prorok210/waygate/internal/store"
 	"github.com/prorok210/waygate/internal/xray"
 )
@@ -118,10 +119,37 @@ type NodeRestartResponse struct {
 	XrayVersion string `json:"xray_version"`
 }
 
-// UserDTO represents a VPN user with canonical subscription URL.
+// UserDTO represents a VPN owner account with aggregated subscription counts and traffic.
 type UserDTO struct {
+	ID                       int64     `json:"id"`
+	Username                 string    `json:"username"`
+	DisplayName              string    `json:"display_name"`
+	TelegramID               string    `json:"telegram_id"`
+	Status                   string    `json:"status"`
+	Note                     string    `json:"note"`
+	SubscriptionsCount       int       `json:"subscriptions_count"`
+	ActiveSubscriptionsCount int       `json:"active_subscriptions_count"`
+	TotalTrafficUsedBytes    int64     `json:"total_traffic_used_bytes"`
+	TotalTrafficLimitBytes   int64     `json:"total_traffic_limit_bytes"`
+	CreatedAt                time.Time `json:"created_at"`
+	UpdatedAt                time.Time `json:"updated_at"`
+}
+
+// UserDetailDTO represents a VPN owner account together with its owned subscriptions.
+type UserDetailDTO struct {
+	UserDTO
+	Subscriptions []SubscriptionDTO `json:"subscriptions"`
+}
+
+// SubscriptionDTO represents a single VPN device subscription profile.
+type SubscriptionDTO struct {
 	ID                   int64      `json:"id"`
+	UserID               int64      `json:"user_id"`
 	Username             string     `json:"username"`
+	UserDisplayName      string     `json:"user_display_name"`
+	UserStatus           string     `json:"user_status"`
+	Name                 string     `json:"name"`
+	XrayEmail            string     `json:"xray_email"`
 	VLESSUUID            string     `json:"vless_uuid"`
 	SubToken             string     `json:"sub_token"`
 	SubURL               string     `json:"sub_url"`
@@ -144,13 +172,62 @@ type SubscriptionFormatsDTO struct {
 	SingBox string `json:"singbox"`
 	Clash   string `json:"clash"`
 	HTML    string `json:"html"`
+	JSON    string `json:"json"`
 }
 
-// SubscriptionPreviewDTO is returned by GET /api/v1/users/{id}/subscription.
+// SubscriptionPreviewDTO is returned by GET /api/v1/subscriptions/{id}/subscription.
 type SubscriptionPreviewDTO struct {
 	SubURL  string                 `json:"sub_url"`
 	Formats SubscriptionFormatsDTO `json:"formats"`
 	QRSVG   string                 `json:"qr_svg"`
+}
+
+// AdminDTO represents an admin operator account without secrets or password hashes.
+type AdminDTO struct {
+	ID          int64     `json:"id"`
+	Username    string    `json:"username"`
+	TOTPEnabled bool      `json:"totp_enabled"`
+	CreatedAt   time.Time `json:"created_at"`
+	UpdatedAt   time.Time `json:"updated_at"`
+}
+
+// GeneralSettingsDTO represents effective runtime general/profile/subscription settings.
+type GeneralSettingsDTO struct {
+	ProfileTitle          string `json:"profile_title"`
+	ProfileUpdateHours    int    `json:"profile_update_hours"`
+	SubBaseURL            string `json:"sub_base_url"`
+	SubBaseURLPlaceholder bool   `json:"sub_base_url_placeholder"`
+	SubPrefix             string `json:"sub_prefix"`
+	DefaultRelayLabel     string `json:"default_relay_label"`
+	DefaultExitLabel      string `json:"default_exit_label"`
+}
+
+// TelegramSettingsDTO represents Telegram runtime settings without exposing bot tokens.
+type TelegramSettingsDTO struct {
+	Enabled            bool    `json:"enabled"`
+	BotTokenConfigured bool    `json:"bot_token_configured"`
+	AllowedChatIDs     []int64 `json:"allowed_chat_ids"`
+	APIBaseURL         string  `json:"api_base_url"`
+}
+
+// SubscriptionPageSettingsDTO represents effective subscription landing page settings.
+type SubscriptionPageSettingsDTO struct {
+	Title                 string   `json:"title"`
+	Subtitle              string   `json:"subtitle"`
+	SupportURL            string   `json:"support_url"`
+	Announcement          string   `json:"announcement"`
+	DefaultLang           string   `json:"default_lang"`
+	DefaultTheme          string   `json:"default_theme"`
+	EnabledApps           []string `json:"enabled_apps"`
+	CustomTemplateEnabled bool     `json:"custom_template_enabled"`
+	CustomTemplateHTML    string   `json:"custom_template_html"`
+	UsingTemplateFile     bool     `json:"using_template_file"`
+}
+
+// SubscriptionPagePreviewResponse is returned by POST /api/v1/settings/subscription-page/preview.
+type SubscriptionPagePreviewResponse struct {
+	HTML string `json:"html"`
+	CSP  string `json:"csp"`
 }
 
 // NodeMetricSummaryDTO summarizes current health and metrics for a single node.
@@ -175,10 +252,12 @@ type NodeMetricSummaryDTO struct {
 
 // MetricsSummaryResponse is returned by GET /api/v1/metrics/summary.
 type MetricsSummaryResponse struct {
-	Nodes             []NodeMetricSummaryDTO `json:"nodes"`
-	ActiveAlertsCount int                    `json:"active_alerts_count"`
-	TotalUsers        int                    `json:"total_users"`
-	ActiveUsers       int                    `json:"active_users"`
+	Nodes               []NodeMetricSummaryDTO `json:"nodes"`
+	ActiveAlertsCount   int                    `json:"active_alerts_count"`
+	TotalUsers          int                    `json:"total_users"`
+	ActiveUsers         int                    `json:"active_users"`
+	TotalSubscriptions  int                    `json:"total_subscriptions"`
+	ActiveSubscriptions int                    `json:"active_subscriptions"`
 }
 
 // MetricPointDTO is one bucketed point returned by GET /api/v1/metrics/timeseries.
@@ -286,6 +365,7 @@ type ProviderDTO struct {
 	ID             int64     `json:"id"`
 	Name           string    `json:"name"`
 	Kind           string    `json:"kind"`
+	Category       string    `json:"category"`
 	ConfiguredKeys []string  `json:"configured_keys"`
 	CreatedAt      time.Time `json:"created_at"`
 	UpdatedAt      time.Time `json:"updated_at"`
@@ -364,28 +444,60 @@ func nodeToDTO(n store.Node) NodeDTO {
 	}
 }
 
-func userToDTO(u store.User, subPreviewer SubPreviewer) UserDTO {
-	subURL := ""
-	if subPreviewer != nil && u.SubToken != "" {
-		subURL = subPreviewer.BuildSubURL(u.SubToken)
-	}
+func userSummaryToDTO(u store.UserSummary) UserDTO {
 	return UserDTO{
-		ID:                   u.ID,
-		Username:             u.Username,
-		VLESSUUID:            u.VLESSUUID,
-		SubToken:             u.SubToken,
+		ID:                       u.ID,
+		Username:                 u.Username,
+		DisplayName:              u.DisplayName,
+		TelegramID:               u.TelegramID,
+		Status:                   u.Status,
+		Note:                     u.Note,
+		SubscriptionsCount:       u.SubscriptionsCount,
+		ActiveSubscriptionsCount: u.ActiveSubscriptionsCount,
+		TotalTrafficUsedBytes:    u.TotalTrafficUsedBytes,
+		TotalTrafficLimitBytes:   u.TotalTrafficLimitBytes,
+		CreatedAt:                u.CreatedAt,
+		UpdatedAt:                u.UpdatedAt,
+	}
+}
+
+func subscriptionToDTO(s store.Subscription, subPreviewer SubPreviewer) SubscriptionDTO {
+	subURL := ""
+	if subPreviewer != nil && s.SubToken != "" {
+		subURL = subPreviewer.BuildSubURL(s.SubToken)
+	}
+	return SubscriptionDTO{
+		ID:                   s.ID,
+		UserID:               s.UserID,
+		Username:             s.Username,
+		UserDisplayName:      s.UserDisplayName,
+		UserStatus:           s.UserStatus,
+		Name:                 s.Name,
+		XrayEmail:            s.XrayEmail,
+		VLESSUUID:            s.VLESSUUID,
+		SubToken:             s.SubToken,
 		SubURL:               subURL,
-		Status:               u.Status,
-		TrafficLimitBytes:    u.TrafficLimitBytes,
-		TrafficUsedBytes:     u.TrafficUsedBytes,
-		TrafficResetStrategy: u.TrafficResetStrategy,
-		LastResetAt:          u.LastResetAt,
-		ExpireAt:             u.ExpireAt,
-		AssignedSlot:         u.AssignedSlot,
-		AllowDirect:          u.AllowDirect,
-		Note:                 u.Note,
-		CreatedAt:            u.CreatedAt,
-		UpdatedAt:            u.UpdatedAt,
+		Status:               s.Status,
+		TrafficLimitBytes:    s.TrafficLimitBytes,
+		TrafficUsedBytes:     s.TrafficUsedBytes,
+		TrafficResetStrategy: s.TrafficResetStrategy,
+		LastResetAt:          s.LastResetAt,
+		ExpireAt:             s.ExpireAt,
+		AssignedSlot:         s.AssignedSlot,
+		AllowDirect:          s.AllowDirect,
+		Note:                 s.Note,
+		CreatedAt:            s.CreatedAt,
+		UpdatedAt:            s.UpdatedAt,
+	}
+}
+
+func adminToDTO(a store.Admin) AdminDTO {
+	return AdminDTO{
+		ID:          a.ID,
+		Username:    a.Username,
+		TOTPEnabled: a.TOTPEnabled,
+		CreatedAt:   a.CreatedAt,
+		UpdatedAt:   a.UpdatedAt,
 	}
 }
 
@@ -476,6 +588,15 @@ func auditToDTO(a store.AuditLog) AuditDTO {
 	}
 }
 
+func providerCategory(kind string) string {
+	switch kind {
+	case ipmgmt.ProviderKindCloudflare:
+		return "dns"
+	default:
+		return "vm"
+	}
+}
+
 // providerToDTO extracts ONLY sorted key names from encrypted config without ever
 // exposing secret config values.
 func providerToDTO(p store.Provider, cipher auth.Cipher) ProviderDTO {
@@ -498,6 +619,7 @@ func providerToDTO(p store.Provider, cipher auth.Cipher) ProviderDTO {
 		ID:             p.ID,
 		Name:           p.Name,
 		Kind:           p.Kind,
+		Category:       providerCategory(p.Kind),
 		ConfiguredKeys: keys,
 		CreatedAt:      p.CreatedAt,
 		UpdatedAt:      p.UpdatedAt,

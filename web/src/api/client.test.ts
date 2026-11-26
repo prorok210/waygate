@@ -114,12 +114,15 @@ describe("WaygateApiClient", () => {
     expect(calls[2].headers["X-Waygate-CSRF"]).toBeUndefined();
 
     // POST, PATCH, DELETE MUST send X-Waygate-CSRF
-    await client.createUser({ username: "alice", assigned_slot: 0 });
+    await client.createUser({
+      username: "alice",
+      initial_subscription: { name: "default", assigned_slot: 0 }
+    });
     expect(calls[3].headers["X-Waygate-CSRF"]).toBe("csrf-session-token");
 
-    await client.updateUser(10, { reset_traffic: true });
+    await client.updateUser(10, { status: "disabled" });
     expect(calls[4].headers["X-Waygate-CSRF"]).toBe("csrf-session-token");
-    expect(calls[4].body).toEqual({ reset_traffic: true });
+    expect(calls[4].body).toEqual({ status: "disabled" });
 
     await client.deleteUser(10);
     expect(calls[5].headers["X-Waygate-CSRF"]).toBe("csrf-session-token");

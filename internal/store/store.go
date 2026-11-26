@@ -31,6 +31,8 @@ var (
 	ErrConflict = errors.New("store: conflict")
 	// ErrInvalidInput is returned when a caller supplies an invalid argument.
 	ErrInvalidInput = errors.New("store: invalid input")
+	// ErrLastAdmin is returned when attempting to delete the sole remaining admin account.
+	ErrLastAdmin = errors.New("store: cannot delete last admin")
 )
 
 // Store wraps a file-backed SQLite database configured with WAL mode, foreign keys,

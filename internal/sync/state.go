@@ -34,9 +34,9 @@ func (s *ClusterSyncer) loadClusterState(ctx context.Context, decryptSecrets boo
 	if err != nil {
 		return nil, fmt.Errorf("sync: list nodes: %w", err)
 	}
-	users, err := s.store.ListUsers(ctx, store.UserFilter{})
+	subs, err := s.store.ListSubscriptions(ctx, store.SubscriptionFilter{})
 	if err != nil {
-		return nil, fmt.Errorf("sync: list users: %w", err)
+		return nil, fmt.Errorf("sync: list subscriptions: %w", err)
 	}
 	slots, err := s.store.ListEgressSlots(ctx)
 	if err != nil {
@@ -63,7 +63,7 @@ func (s *ClusterSyncer) loadClusterState(ctx context.Context, decryptSecrets boo
 	return &loadedCluster{
 		state: xray.ClusterState{
 			Nodes:         nodeConfigs,
-			Users:         buildUserEntries(users, s.now().UTC()),
+			Users:         buildUserEntries(subs, s.now().UTC()),
 			Slots:         slotConfigs,
 			APIPort:       s.apiPort,
 			XHTTPPath:     s.xhttpPath,
@@ -133,11 +133,21 @@ func (s *ClusterSyncer) resolveNodeHostLabel(n store.Node) string {
 	if strings.TrimSpace(n.HostLabelBase) != "" {
 		return n.HostLabelBase
 	}
+	relayLabel, exitLabel := s.defaultRelayLabel, s.defaultExitLabel
+	if s.defaultLabelsFunc != nil {
+		rLbl, eLbl := s.defaultLabelsFunc()
+		if strings.TrimSpace(rLbl) != "" {
+			relayLabel = strings.TrimSpace(rLbl)
+		}
+		if strings.TrimSpace(eLbl) != "" {
+			exitLabel = strings.TrimSpace(eLbl)
+		}
+	}
 	switch n.Role {
 	case xray.RoleRelay:
-		return s.defaultRelayLabel
+		return relayLabel
 	case xray.RoleExit:
-		return s.defaultExitLabel
+		return exitLabel
 	default:
 		return n.HostLabelBase
 	}
@@ -217,22 +227,30 @@ func (s *ClusterSyncer) resolveSlotUpstreamOutbound(ctx context.Context, sl stor
 	return outboundJSON, nil
 }
 
-func buildUserEntries(users []store.User, now time.Time) []xray.UserEntry {
-	userEntries := make([]xray.UserEntry, 0, len(users))
-	for _, u := range users {
+func buildUserEntries(subs []store.Subscription, now time.Time) []xray.UserEntry {
+	userEntries := make([]xray.UserEntry, 0, len(subs))
+	for _, sub := range subs {
+		email := strings.TrimSpace(sub.XrayEmail)
+		if email == "" || isProtectedTransitUser(email) {
+			continue
+		}
 		userEntries = append(userEntries, xray.UserEntry{
-			Username:     u.Username,
-			VLESSUUID:    u.VLESSUUID,
-			Status:       effectiveUserStatus(u, now),
-			AssignedSlot: u.AssignedSlot,
-			AllowDirect:  u.AllowDirect,
+			Username:     email,
+			VLESSUUID:    sub.VLESSUUID,
+			Status:       effectiveSubscriptionStatus(sub, now),
+			AssignedSlot: sub.AssignedSlot,
+			AllowDirect:  sub.AllowDirect,
 		})
 	}
 	return userEntries
 }
 
-func effectiveUserStatus(u store.User, now time.Time) string {
-	switch u.Status {
+func effectiveSubscriptionStatus(sub store.Subscription, now time.Time) string {
+	// Fail-closed: if the parent User is disabled (or not active), drop all subscriptions immediately.
+	if sub.UserStatus != xray.UserStatusActive {
+		return xray.UserStatusDisabled
+	}
+	switch sub.Status {
 	case xray.UserStatusDisabled:
 		return xray.UserStatusDisabled
 	case xray.UserStatusExpired:
@@ -243,13 +261,93 @@ func effectiveUserStatus(u store.User, now time.Time) string {
 	default:
 		return xray.UserStatusDisabled
 	}
-	if u.ExpireAt != nil && !u.ExpireAt.IsZero() && !now.Before(u.ExpireAt.UTC()) {
+	if sub.ExpireAt != nil && !sub.ExpireAt.IsZero() && !now.Before(sub.ExpireAt.UTC()) {
 		return xray.UserStatusExpired
 	}
-	if u.TrafficLimitBytes > 0 && u.TrafficUsedBytes >= u.TrafficLimitBytes {
+	if sub.TrafficLimitBytes > 0 && sub.TrafficUsedBytes >= sub.TrafficLimitBytes {
 		return xray.UserStatusLimited
 	}
 	return xray.UserStatusActive
+}
+
+// FormatSubscriptionXrayEmail returns a deterministic, sanitized "<username>/<sub-name>"
+// identifier suitable for Xray's email field, guaranteed non-empty and never prefixed
+// with "transit-" or "egress-".
+func FormatSubscriptionXrayEmail(username, subName string) string {
+	cleanUser := sanitizeXrayEmailSegment(username, "user")
+	lowerUser := strings.ToLower(cleanUser)
+	if lowerUser == "transit" || lowerUser == "egress" ||
+		strings.HasPrefix(lowerUser, "transit-") || strings.HasPrefix(lowerUser, "egress-") {
+		cleanUser = "u-" + cleanUser
+	}
+	cleanSub := sanitizeXrayEmailSegment(subName, "sub")
+	combined := cleanUser + "/" + cleanSub
+	if len(combined) > 128 {
+		combined = strings.TrimRight(combined[:128], "-.")
+		if !strings.Contains(combined, "/") {
+			combined = cleanUser[:min(len(cleanUser), 60)] + "/sub"
+		}
+	}
+	return combined
+}
+
+// NextSubscriptionXrayEmail generates a unique Xray email for (username, subName),
+// appending "-<n>" on collision against existing subscriptions in store.
+func NextSubscriptionXrayEmail(ctx context.Context, st *store.Store, username, subName string) (string, error) {
+	if st == nil {
+		return "", fmt.Errorf("%w: store is required", ErrInvalidConfig)
+	}
+	base := FormatSubscriptionXrayEmail(username, subName)
+	_, err := st.GetSubscriptionByXrayEmail(ctx, base)
+	if errors.Is(err, store.ErrNotFound) {
+		return base, nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("sync: check xray_email availability: %w", err)
+	}
+	for n := 2; n <= 10000; n++ {
+		candidate := fmt.Sprintf("%s-%d", base, n)
+		_, err := st.GetSubscriptionByXrayEmail(ctx, candidate)
+		if errors.Is(err, store.ErrNotFound) {
+			return candidate, nil
+		}
+		if err != nil {
+			return "", fmt.Errorf("sync: check xray_email availability: %w", err)
+		}
+	}
+	return "", fmt.Errorf("sync: unable to allocate unique xray_email for %q", base)
+}
+
+func isAllowedXraySegmentByte(c byte) bool {
+	return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
+		c == '_' || c == '.' || c == '@'
+}
+
+func sanitizeXrayEmailSegment(raw, fallback string) string {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return fallback
+	}
+	var b strings.Builder
+	prevDash := false
+	for i := 0; i < len(trimmed); i++ {
+		c := trimmed[i]
+		if isAllowedXraySegmentByte(c) {
+			b.WriteByte(c)
+			prevDash = false
+		} else if !prevDash {
+			b.WriteByte('-')
+			prevDash = true
+		}
+	}
+	cleaned := strings.Trim(b.String(), "-.")
+	if len(cleaned) > 60 {
+		cleaned = strings.TrimRight(cleaned[:60], "-.")
+	}
+	if cleaned == "" {
+		return fallback
+	}
+	return cleaned
 }
 
 func parseRelaySlotPorts(raw string) (map[int]int, error) {
@@ -293,7 +391,8 @@ func isProtectedInboundTag(tag string) bool {
 }
 
 func isProtectedTransitUser(email string) bool {
-	return strings.HasPrefix(strings.ToLower(strings.TrimSpace(email)), "egress-")
+	lower := strings.ToLower(strings.TrimSpace(email))
+	return strings.HasPrefix(lower, "egress-") || strings.HasPrefix(lower, "transit-")
 }
 
 func sanitizeSyncError(err error) string {

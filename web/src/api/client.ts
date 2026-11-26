@@ -1,4 +1,7 @@
 import type {
+  AdminAccountDTO,
+  AdminCreateInput,
+  AdminResetPasswordInput,
   AlertEventDTO,
   AlertRuleDTO,
   AlertRuleInput,
@@ -7,6 +10,8 @@ import type {
   ChangePasswordInput,
   ChangePasswordResponse,
   ErrorEnvelope,
+  GeneralSettingsDTO,
+  GeneralSettingsInput,
   HealthResponse,
   IPCheckDTO,
   IPRotationDTO,
@@ -24,6 +29,7 @@ import type {
   NotifyTestResponse,
   OkResponse,
   ProbeResultDTO,
+  ProviderCategory,
   ProviderCreateInput,
   ProviderDTO,
   RealityKeypairDTO,
@@ -31,14 +37,23 @@ import type {
   SessionInfoDTO,
   SlotApplyInput,
   SlotDTO,
+  SubscriptionCreateInput,
+  SubscriptionDTO,
+  SubscriptionPagePreviewDTO,
+  SubscriptionPageSettingsDTO,
+  SubscriptionPageSettingsInput,
+  SubscriptionPatchInput,
   TOTPDisableResponse,
   TOTPEnableResponse,
   TOTPSetupResponse,
+  TelegramSettingsDTO,
+  TelegramSettingsInput,
   TimeseriesRange,
   UpstreamCreateInput,
   UpstreamDTO,
   UserCreateInput,
   UserDTO,
+  UserDetailDTO,
   UserPatchInput,
   UserSubscriptionDTO
 } from "./types";
@@ -442,39 +457,85 @@ export class WaygateApiClient {
   }
 
   // Users & Subscriptions
-  listUsers(params?: { status?: string; slot?: number }): Promise<ListEnvelope<UserDTO>> {
+  listUsers(params?: { status?: string; search?: string }): Promise<ListEnvelope<UserDTO>> {
     return this.request<ListEnvelope<UserDTO>>(
       "GET",
       `/api/v1/users${buildQuery({
         status: params?.status,
-        slot: params?.slot
+        search: params?.search
       })}`
     );
   }
 
-  createUser(input: UserCreateInput): Promise<UserDTO> {
-    return this.request<UserDTO>("POST", "/api/v1/users", input);
+  getUser(id: number): Promise<UserDetailDTO> {
+    return this.request<UserDetailDTO>("GET", `/api/v1/users/${id}`);
   }
 
-  updateUser(id: number, input: UserPatchInput): Promise<UserDTO> {
-    return this.request<UserDTO>("PATCH", `/api/v1/users/${id}`, input);
+  createUser(input: UserCreateInput): Promise<UserDetailDTO> {
+    return this.request<UserDetailDTO>("POST", "/api/v1/users", input);
   }
 
-  rotateUserToken(id: number): Promise<UserDTO> {
-    return this.request<UserDTO>("POST", `/api/v1/users/${id}/rotate-token`, {});
+  updateUser(id: number, input: UserPatchInput): Promise<UserDetailDTO> {
+    return this.request<UserDetailDTO>("PATCH", `/api/v1/users/${id}`, input);
   }
 
   deleteUser(id: number): Promise<OkResponse> {
     return this.request<OkResponse>("DELETE", `/api/v1/users/${id}`);
   }
 
-  getUserSubscription(id: number): Promise<UserSubscriptionDTO> {
-    return this.request<UserSubscriptionDTO>("GET", `/api/v1/users/${id}/subscription`);
+  listSubscriptions(params?: {
+    user_id?: number;
+    status?: string;
+    slot?: number;
+  }): Promise<ListEnvelope<SubscriptionDTO>> {
+    return this.request<ListEnvelope<SubscriptionDTO>>(
+      "GET",
+      `/api/v1/subscriptions${buildQuery({
+        user_id: params?.user_id,
+        status: params?.status,
+        slot: params?.slot
+      })}`
+    );
+  }
+
+  getSubscription(id: number): Promise<SubscriptionDTO> {
+    return this.request<SubscriptionDTO>("GET", `/api/v1/subscriptions/${id}`);
+  }
+
+  createSubscription(input: SubscriptionCreateInput): Promise<SubscriptionDTO> {
+    return this.request<SubscriptionDTO>("POST", "/api/v1/subscriptions", input);
+  }
+
+  updateSubscription(id: number, input: SubscriptionPatchInput): Promise<SubscriptionDTO> {
+    return this.request<SubscriptionDTO>("PATCH", `/api/v1/subscriptions/${id}`, input);
+  }
+
+  deleteSubscription(id: number): Promise<OkResponse> {
+    return this.request<OkResponse>("DELETE", `/api/v1/subscriptions/${id}`);
+  }
+
+  rotateSubscriptionToken(id: number): Promise<SubscriptionDTO> {
+    return this.request<SubscriptionDTO>(
+      "POST",
+      `/api/v1/subscriptions/${id}/rotate-token`,
+      {}
+    );
+  }
+
+  getSubscriptionLinks(id: number): Promise<UserSubscriptionDTO> {
+    return this.request<UserSubscriptionDTO>(
+      "GET",
+      `/api/v1/subscriptions/${id}/subscription`
+    );
   }
 
   // Slots & Upstreams
   listSlots(): Promise<ListEnvelope<SlotDTO>> {
     return this.request<ListEnvelope<SlotDTO>>("GET", "/api/v1/slots");
+  }
+
+  updateSlotLabel(slot: number, label: string): Promise<SlotDTO> {
+    return this.request<SlotDTO>("PATCH", `/api/v1/slots/${slot}`, { label });
   }
 
   createUpstream(slot: number, input: UpstreamCreateInput): Promise<UpstreamDTO> {
@@ -602,8 +663,11 @@ export class WaygateApiClient {
     );
   }
 
-  listProviders(): Promise<ListEnvelope<ProviderDTO>> {
-    return this.request<ListEnvelope<ProviderDTO>>("GET", "/api/v1/providers");
+  listProviders(params?: { category?: ProviderCategory }): Promise<ListEnvelope<ProviderDTO>> {
+    return this.request<ListEnvelope<ProviderDTO>>(
+      "GET",
+      `/api/v1/providers${buildQuery({ category: params?.category })}`
+    );
   }
 
   createProvider(input: ProviderCreateInput): Promise<ProviderDTO> {
@@ -636,6 +700,75 @@ export class WaygateApiClient {
 
   rollbackIpRotation(id: number): Promise<IPRotationDTO> {
     return this.request<IPRotationDTO>("POST", `/api/v1/ip/rotations/${id}/rollback`, {});
+  }
+
+  // Admins
+  listAdmins(): Promise<ListEnvelope<AdminAccountDTO>> {
+    return this.request<ListEnvelope<AdminAccountDTO>>("GET", "/api/v1/admins");
+  }
+
+  createAdmin(input: AdminCreateInput): Promise<AdminAccountDTO> {
+    return this.request<AdminAccountDTO>("POST", "/api/v1/admins", input);
+  }
+
+  deleteAdmin(id: number): Promise<OkResponse> {
+    return this.request<OkResponse>("DELETE", `/api/v1/admins/${id}`);
+  }
+
+  resetAdminPassword(id: number, input: AdminResetPasswordInput): Promise<OkResponse> {
+    return this.request<OkResponse>("POST", `/api/v1/admins/${id}/reset-password`, input);
+  }
+
+  // Settings
+  getGeneralSettings(): Promise<GeneralSettingsDTO> {
+    return this.request<GeneralSettingsDTO>("GET", "/api/v1/settings/general");
+  }
+
+  updateGeneralSettings(input: GeneralSettingsInput): Promise<GeneralSettingsDTO> {
+    return this.request<GeneralSettingsDTO>("PUT", "/api/v1/settings/general", input);
+  }
+
+  getTelegramSettings(): Promise<TelegramSettingsDTO> {
+    return this.request<TelegramSettingsDTO>("GET", "/api/v1/settings/telegram");
+  }
+
+  updateTelegramSettings(input: TelegramSettingsInput): Promise<TelegramSettingsDTO> {
+    return this.request<TelegramSettingsDTO>("PUT", "/api/v1/settings/telegram", input);
+  }
+
+  getSubscriptionPageSettings(): Promise<SubscriptionPageSettingsDTO> {
+    return this.request<SubscriptionPageSettingsDTO>(
+      "GET",
+      "/api/v1/settings/subscription-page"
+    );
+  }
+
+  updateSubscriptionPageSettings(
+    input: SubscriptionPageSettingsInput
+  ): Promise<SubscriptionPageSettingsDTO> {
+    return this.request<SubscriptionPageSettingsDTO>(
+      "PUT",
+      "/api/v1/settings/subscription-page",
+      input
+    );
+  }
+
+  previewSubscriptionPage(
+    input?: SubscriptionPageSettingsInput
+  ): Promise<SubscriptionPagePreviewDTO> {
+    return this.request<SubscriptionPagePreviewDTO>(
+      "POST",
+      "/api/v1/settings/subscription-page/preview",
+      input ?? {}
+    );
+  }
+
+  resetSubscriptionPageSettings(): Promise<SubscriptionPageSettingsDTO> {
+    return this.request<SubscriptionPageSettingsDTO>(
+      "POST",
+      "/api/v1/settings/subscription-page/reset",
+      {}
+    );
   }
 }
 

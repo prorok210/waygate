@@ -353,12 +353,12 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List VPN users */
+        /** List VPN user accounts with subscription summaries */
         get: operations["listUsers"];
         put?: never;
         /**
-         * Create a VPN user
-         * @description Creates a new VPN user with server-generated `vless_uuid` and `sub_token`.
+         * Create a VPN user account (optionally with an initial subscription)
+         * @description Creates a new VPN user account and optionally creates its initial device subscription atomically in one SQLite transaction.
          */
         post: operations["createUser"];
         delete?: never;
@@ -374,51 +374,95 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /** Get a VPN user account with summary metrics and owned subscriptions */
+        get: operations["getUser"];
         put?: never;
         post?: never;
-        /** Delete a VPN user */
+        /** Delete a VPN user account and all owned subscriptions */
         delete: operations["deleteUser"];
         options?: never;
         head?: never;
         /**
-         * Partially update a VPN user
-         * @description Updates user fields. Setting `"expire_at": null` clears expiry.
-         *     Modifying `traffic_limit_bytes`, `expire_at`, or `reset_traffic` on a non-disabled user
-         *     synchronously re-evaluates effective status (`active` | `expired` | `limited`).
+         * Partially update a VPN user account
+         * @description Updates user account metadata or status. Disabling a user immediately removes all of their subscriptions from live Xray nodes and blocks subscription endpoints fail-closed.
          */
         patch: operations["updateUser"];
         trace?: never;
     };
-    "/api/v1/users/{id}/rotate-token": {
+    "/api/v1/subscriptions": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /** List VPN device subscriptions */
+        get: operations["listSubscriptions"];
         put?: never;
         /**
-         * Rotate a user's subscription token
-         * @description Regenerates `sub_token` independently of `vless_uuid`.
+         * Create a new VPN device subscription for an existing user
+         * @description Creates a VPN subscription with server-generated `xray_email`, `vless_uuid`, and `sub_token`.
          */
-        post: operations["rotateUserToken"];
+        post: operations["createSubscription"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/api/v1/users/{id}/subscription": {
+    "/api/v1/subscriptions/{id}": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /** Get user subscription links and QR SVG preview */
-        get: operations["getUserSubscription"];
+        /** Get a single VPN subscription */
+        get: operations["getSubscription"];
+        put?: never;
+        post?: never;
+        /** Delete a VPN subscription */
+        delete: operations["deleteSubscription"];
+        options?: never;
+        head?: never;
+        /**
+         * Partially update a VPN subscription
+         * @description Updates subscription profile fields, routing slot, or quota. Setting `"expire_at": null` clears expiry.
+         *     Modifying `traffic_limit_bytes`, `expire_at`, or `reset_traffic` on a non-disabled subscription
+         *     synchronously re-evaluates effective status (`active` | `expired` | `limited`).
+         */
+        patch: operations["updateSubscription"];
+        trace?: never;
+    };
+    "/api/v1/subscriptions/{id}/rotate-token": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Rotate a subscription token
+         * @description Regenerates `sub_token` independently of `vless_uuid`.
+         */
+        post: operations["rotateSubscriptionToken"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/subscriptions/{id}/subscription": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get subscription links and QR SVG preview */
+        get: operations["getSubscriptionLinks"];
         put?: never;
         post?: never;
         delete?: never;
@@ -532,6 +576,23 @@ export interface paths {
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/api/v1/slots/{slot}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Update an egress slot label */
+        patch: operations["updateSlotLabel"];
         trace?: never;
     };
     "/api/v1/slots/{slot}/upstreams": {
@@ -679,7 +740,7 @@ export interface paths {
         };
         /**
          * List configured cloud/DNS providers
-         * @description Returns provider metadata exposing only sorted `configured_keys`, never secret values.
+         * @description Returns provider metadata exposing `category` (`vm` | `dns`) and sorted `configured_keys`, never secret values.
          */
         get: operations["listProviders"];
         put?: never;
@@ -819,6 +880,152 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admins": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List admin operator accounts */
+        get: operations["listAdmins"];
+        put?: never;
+        /** Create a new admin operator account */
+        post: operations["createAdmin"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admins/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete an admin operator account
+         * @description Deletes the target admin atomically. Refuses self-deletion and deletion of the last remaining admin with `409 Conflict`.
+         */
+        delete: operations["deleteAdmin"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admins/{id}/reset-password": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reset an admin account password
+         * @description Requires acting admin `current_password` and `totp_code` when TOTP is enabled on the acting admin. Revokes all active sessions and TOTP challenges of the target admin.
+         */
+        post: operations["resetAdminPassword"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/settings/general": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get effective general profile and subscription settings */
+        get: operations["getGeneralSettings"];
+        /** Update general profile and subscription settings live */
+        put: operations["updateGeneralSettings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/settings/telegram": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Telegram bot settings (token never returned) */
+        get: operations["getTelegramSettings"];
+        /** Update Telegram bot settings and hot-reload the live Telegram bot */
+        put: operations["updateTelegramSettings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/settings/subscription-page": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get effective subscription landing page configuration */
+        get: operations["getSubscriptionPageSettings"];
+        /** Update subscription landing page configuration live */
+        put: operations["updateSubscriptionPageSettings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/settings/subscription-page/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Render an HTML + CSP preview of the subscription landing page */
+        post: operations["previewSubscriptionPage"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/settings/subscription-page/reset": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Reset database subscription page overrides back to default/file fallback */
+        post: operations["resetSubscriptionPageSettings"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/audit": {
         parameters: {
             query?: never;
@@ -891,7 +1098,9 @@ export interface components {
         /** @enum {string} */
         ClientTransport: "xhttp" | "vision";
         /** @enum {string} */
-        UserStatus: "active" | "disabled" | "expired" | "limited";
+        UserStatus: "active" | "disabled";
+        /** @enum {string} */
+        SubscriptionStatus: "active" | "disabled" | "expired" | "limited";
         /** @enum {string} */
         TrafficResetStrategy: "none" | "day" | "week" | "month";
         /** @enum {string} */
@@ -908,6 +1117,8 @@ export interface components {
         AlertEventState: "firing" | "resolved";
         /** @enum {string} */
         ProviderKind: "manual" | "hetzner" | "cloudflare" | "sprintbox";
+        /** @enum {string} */
+        ProviderCategory: "vm" | "dns";
         /** @enum {string} */
         IPFamily: "ipv4" | "ipv6";
         /** @enum {string} */
@@ -1327,13 +1538,65 @@ export interface components {
             id: number;
             /** @example alice */
             username: string;
+            /** @example Alice */
+            display_name: string;
+            /** @example @alice */
+            telegram_id: string;
+            status: components["schemas"]["UserStatus"];
+            /** @example  */
+            note: string;
+            /** @example 2 */
+            subscriptions_count: number;
+            /** @example 2 */
+            active_subscriptions_count: number;
+            /**
+             * Format: int64
+             * @example 0
+             */
+            total_traffic_used_bytes: number;
+            /**
+             * Format: int64
+             * @example 107374182400
+             */
+            total_traffic_limit_bytes: number;
+            /**
+             * Format: date-time
+             * @example 2026-01-01T00:00:00Z
+             */
+            created_at: string;
+            /**
+             * Format: date-time
+             * @example 2026-01-01T00:00:00Z
+             */
+            updated_at: string;
+        };
+        SubscriptionDTO: {
+            /**
+             * Format: int64
+             * @example 1
+             */
+            id: number;
+            /**
+             * Format: int64
+             * @example 1
+             */
+            user_id: number;
+            /** @example alice */
+            username: string;
+            /** @example Alice */
+            user_display_name: string;
+            user_status: components["schemas"]["UserStatus"];
+            /** @example default */
+            name: string;
+            /** @example alice/default */
+            xray_email: string;
             /** @example 11111111-2222-4333-8444-555555555555 */
             vless_uuid: string;
             /** @example example-sub-token */
             sub_token: string;
             /** @example https://sub.example.com/sub/example-sub-token */
             sub_url: string;
-            status: components["schemas"]["UserStatus"];
+            status: components["schemas"]["SubscriptionStatus"];
             /**
              * Format: int64
              * @example 107374182400
@@ -1372,16 +1635,19 @@ export interface components {
              */
             updated_at: string;
         };
+        UserDetailDTO: components["schemas"]["UserDTO"] & {
+            subscriptions: components["schemas"]["SubscriptionDTO"][];
+        };
         UserListResponse: {
             items: components["schemas"]["UserDTO"][];
         };
-        CreateUserRequest: {
-            /**
-             * @description Safe VPN username (`egress` and `egress-*` are reserved).
-             * @example alice
-             */
-            username: string;
-            status?: components["schemas"]["UserStatus"];
+        SubscriptionListResponse: {
+            items: components["schemas"]["SubscriptionDTO"][];
+        };
+        InitialSubscriptionRequest: {
+            /** @example default */
+            name?: string;
+            status?: components["schemas"]["SubscriptionStatus"];
             /**
              * Format: int64
              * @example 107374182400
@@ -1400,9 +1666,58 @@ export interface components {
             /** @example  */
             note?: string;
         };
+        CreateUserRequest: {
+            /**
+             * @description Safe VPN user handle.
+             * @example alice
+             */
+            username: string;
+            /** @example Alice */
+            display_name?: string;
+            /** @example @alice */
+            telegram_id?: string;
+            status?: components["schemas"]["UserStatus"];
+            /** @example  */
+            note?: string;
+            initial_subscription?: components["schemas"]["InitialSubscriptionRequest"];
+        };
         PatchUserRequest: {
             username?: string;
+            display_name?: string;
+            telegram_id?: string;
             status?: components["schemas"]["UserStatus"];
+            note?: string;
+        };
+        CreateSubscriptionRequest: {
+            /**
+             * Format: int64
+             * @example 1
+             */
+            user_id: number;
+            /** @example phone */
+            name?: string;
+            status?: components["schemas"]["SubscriptionStatus"];
+            /**
+             * Format: int64
+             * @example 107374182400
+             */
+            traffic_limit_bytes?: number;
+            traffic_reset_strategy?: components["schemas"]["TrafficResetStrategy"];
+            /**
+             * Format: date-time
+             * @example 2027-01-01T00:00:00Z
+             */
+            expire_at?: string | null;
+            /** @example 0 */
+            assigned_slot?: number;
+            /** @example true */
+            allow_direct?: boolean;
+            /** @example  */
+            note?: string;
+        };
+        PatchSubscriptionRequest: {
+            name?: string;
+            status?: components["schemas"]["SubscriptionStatus"];
             /** Format: int64 */
             traffic_limit_bytes?: number;
             traffic_reset_strategy?: components["schemas"]["TrafficResetStrategy"];
@@ -1426,6 +1741,8 @@ export interface components {
             clash: string;
             /** @example https://sub.example.com/sub/example-sub-token?format=html */
             html: string;
+            /** @example https://sub.example.com/sub/example-sub-token?format=json */
+            json: string;
         };
         SubscriptionPreviewDTO: {
             /** @example https://sub.example.com/sub/example-sub-token */
@@ -1502,6 +1819,10 @@ export interface components {
             total_users: number;
             /** @example 8 */
             active_users: number;
+            /** @example 15 */
+            total_subscriptions: number;
+            /** @example 12 */
+            active_subscriptions: number;
         };
         MetricPointDTO: {
             /**
@@ -1881,6 +2202,7 @@ export interface components {
             /** @example hetzner-main */
             name: string;
             kind: components["schemas"]["ProviderKind"];
+            category: components["schemas"]["ProviderCategory"];
             /**
              * @description Sorted list of configured credential/option key names (values are never returned).
              * @example [
@@ -2045,6 +2367,127 @@ export interface components {
             ok: boolean;
             /** @example 1 */
             sent_to: number;
+        };
+        PatchSlotRequest: {
+            /** @example DE Residential */
+            label: string;
+        };
+        AdminDTO: {
+            /**
+             * Format: int64
+             * @example 1
+             */
+            id: number;
+            /** @example admin */
+            username: string;
+            /** @example false */
+            totp_enabled: boolean;
+            /**
+             * Format: date-time
+             * @example 2026-01-01T00:00:00Z
+             */
+            created_at: string;
+            /**
+             * Format: date-time
+             * @example 2026-01-01T00:00:00Z
+             */
+            updated_at: string;
+        };
+        AdminListResponse: {
+            items: components["schemas"]["AdminDTO"][];
+        };
+        CreateAdminRequest: {
+            /** @example operator */
+            username: string;
+            /** Format: password */
+            password: string;
+        };
+        ResetAdminPasswordRequest: {
+            /** Format: password */
+            new_password: string;
+            /** Format: password */
+            current_password: string;
+            /** @example 123456 */
+            totp_code?: string;
+        };
+        GeneralSettingsDTO: {
+            /** @example Waygate VPN */
+            profile_title: string;
+            /** @example 12 */
+            profile_update_hours: number;
+            /** @example https://sub.example.com */
+            sub_base_url: string;
+            /** @example false */
+            sub_base_url_placeholder: boolean;
+            /** @example /sub */
+            sub_prefix: string;
+            /** @example Relay */
+            default_relay_label: string;
+            /** @example Exit */
+            default_exit_label: string;
+        };
+        UpdateGeneralSettingsRequest: {
+            /** @example Waygate VPN */
+            profile_title: string;
+            /** @example 12 */
+            profile_update_hours: number;
+            /** @example https://sub.example.com */
+            sub_base_url: string;
+            /** @example /sub */
+            sub_prefix: string;
+            /** @example Relay */
+            default_relay_label: string;
+            /** @example Exit */
+            default_exit_label: string;
+        };
+        TelegramSettingsDTO: {
+            /** @example false */
+            enabled: boolean;
+            /** @example false */
+            bot_token_configured: boolean;
+            allowed_chat_ids: number[];
+            /** @example https://telegram.example.com */
+            api_base_url: string;
+        };
+        UpdateTelegramSettingsRequest: {
+            /** @example true */
+            enabled: boolean;
+            /** Format: password */
+            bot_token?: string;
+            /** @example false */
+            clear_token?: boolean;
+            allowed_chat_ids: number[];
+            /** @example https://telegram.example.com */
+            api_base_url: string;
+        };
+        SubscriptionPageSettingsDTO: {
+            title: string;
+            subtitle: string;
+            support_url: string;
+            announcement: string;
+            /** @enum {string} */
+            default_lang: "en" | "ru";
+            /** @enum {string} */
+            default_theme: "system" | "dark" | "light";
+            enabled_apps: string[];
+            custom_template_enabled: boolean;
+            custom_template_html: string;
+            using_template_file: boolean;
+        };
+        UpdateSubscriptionPageSettingsRequest: {
+            title?: string;
+            subtitle?: string;
+            support_url?: string;
+            announcement?: string;
+            default_lang?: string;
+            default_theme?: string;
+            enabled_apps?: string[];
+            custom_template_enabled?: boolean;
+            custom_template_html?: string;
+        };
+        SubscriptionPagePreviewResponse: {
+            html: string;
+            csp: string;
         };
     };
     responses: {
@@ -2225,6 +2668,10 @@ export interface components {
         NodeId: number;
         /** @description Positive numeric VPN user ID. */
         UserId: number;
+        /** @description Positive numeric VPN subscription ID. */
+        SubscriptionId: number;
+        /** @description Positive numeric admin account ID. */
+        AdminId: number;
         /** @description Positive numeric alert rule ID. */
         AlertRuleId: number;
         /** @description Egress slot number (`>= 1`; slot `0` is reserved for direct egress). */
@@ -2809,10 +3256,10 @@ export interface operations {
     listUsers: {
         parameters: {
             query?: {
-                /** @description Filter users by status (`active`, `disabled`, `expired`, `limited`). */
+                /** @description Filter users by status (`active`, `disabled`). */
                 status?: components["schemas"]["UserStatus"];
-                /** @description Filter users by assigned egress slot (`>= 0`). */
-                slot?: number;
+                /** @description Case-insensitive substring filter across username, display_name, and telegram_id. */
+                search?: string;
             };
             header?: never;
             path?: never;
@@ -2820,7 +3267,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description VPN users list. */
+            /** @description VPN user accounts list. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -2855,7 +3302,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["UserDTO"];
+                    "application/json": components["schemas"]["UserDetailDTO"];
                 };
             };
             400: components["responses"]["BadRequest"];
@@ -2863,6 +3310,33 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             409: components["responses"]["Conflict"];
             413: components["responses"]["PayloadTooLarge"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    getUser: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Positive numeric VPN user ID. */
+                id: components["parameters"]["UserId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description User account details and owned subscriptions. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserDetailDTO"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
             500: components["responses"]["InternalError"];
         };
     };
@@ -2920,7 +3394,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["UserDTO"];
+                    "application/json": components["schemas"]["UserDetailDTO"];
                 };
             };
             400: components["responses"]["BadRequest"];
@@ -2932,13 +3406,169 @@ export interface operations {
             500: components["responses"]["InternalError"];
         };
     };
-    rotateUserToken: {
+    listSubscriptions: {
+        parameters: {
+            query?: {
+                /** @description Filter subscriptions by parent user ID. */
+                user_id?: number;
+                /** @description Filter subscriptions by status (`active`, `disabled`, `expired`, `limited`). */
+                status?: components["schemas"]["SubscriptionStatus"];
+                /** @description Filter subscriptions by assigned egress slot (`>= 0`). */
+                slot?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description VPN subscriptions list. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SubscriptionListResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    createSubscription: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateSubscriptionRequest"];
+            };
+        };
+        responses: {
+            /** @description Subscription created. */
+            201: {
+                headers: {
+                    /** @description Present when post-mutation live Xray user sync encountered a non-fatal error. */
+                    "X-Waygate-Sync-Warning"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SubscriptionDTO"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    getSubscription: {
         parameters: {
             query?: never;
             header?: never;
             path: {
-                /** @description Positive numeric VPN user ID. */
-                id: components["parameters"]["UserId"];
+                /** @description Positive numeric VPN subscription ID. */
+                id: components["parameters"]["SubscriptionId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Subscription record. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SubscriptionDTO"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    deleteSubscription: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Positive numeric VPN subscription ID. */
+                id: components["parameters"]["SubscriptionId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Subscription deleted. */
+            200: {
+                headers: {
+                    /** @description Present when post-mutation live Xray user sync encountered a non-fatal error. */
+                    "X-Waygate-Sync-Warning"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OKResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    updateSubscription: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Positive numeric VPN subscription ID. */
+                id: components["parameters"]["SubscriptionId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PatchSubscriptionRequest"];
+            };
+        };
+        responses: {
+            /** @description Subscription updated. */
+            200: {
+                headers: {
+                    /** @description Present when post-mutation live Xray user sync encountered a non-fatal error. */
+                    "X-Waygate-Sync-Warning"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SubscriptionDTO"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    rotateSubscriptionToken: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Positive numeric VPN subscription ID. */
+                id: components["parameters"]["SubscriptionId"];
             };
             cookie?: never;
         };
@@ -2954,7 +3584,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["UserDTO"];
+                    "application/json": components["schemas"]["SubscriptionDTO"];
                 };
             };
             400: components["responses"]["BadRequest"];
@@ -2965,13 +3595,13 @@ export interface operations {
             500: components["responses"]["InternalError"];
         };
     };
-    getUserSubscription: {
+    getSubscriptionLinks: {
         parameters: {
             query?: never;
             header?: never;
             path: {
-                /** @description Positive numeric VPN user ID. */
-                id: components["parameters"]["UserId"];
+                /** @description Positive numeric VPN subscription ID. */
+                id: components["parameters"]["SubscriptionId"];
             };
             cookie?: never;
         };
@@ -3204,6 +3834,39 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthorized"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    updateSlotLabel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Egress slot number (`>= 0`). */
+                slot: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PatchSlotRequest"];
+            };
+        };
+        responses: {
+            /** @description Egress slot updated. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SlotDTO"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            413: components["responses"]["PayloadTooLarge"];
             500: components["responses"]["InternalError"];
         };
     };
@@ -3447,7 +4110,10 @@ export interface operations {
     };
     listProviders: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Filter providers by category (`vm` or `dns`). */
+                category?: components["schemas"]["ProviderCategory"];
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -3463,6 +4129,7 @@ export interface operations {
                     "application/json": components["schemas"]["ProviderListResponse"];
                 };
             };
+            400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             500: components["responses"]["InternalError"];
         };
@@ -3729,6 +4396,337 @@ export interface operations {
             500: components["responses"]["InternalError"];
             502: components["responses"]["BadGateway"];
             503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    listAdmins: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Admin accounts list. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminListResponse"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    createAdmin: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateAdminRequest"];
+            };
+        };
+        responses: {
+            /** @description Admin account created. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminDTO"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    deleteAdmin: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Positive numeric admin account ID. */
+                id: components["parameters"]["AdminId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Admin deleted. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OKResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    resetAdminPassword: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Positive numeric admin account ID. */
+                id: components["parameters"]["AdminId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ResetAdminPasswordRequest"];
+            };
+        };
+        responses: {
+            /** @description Admin password reset. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OKResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            413: components["responses"]["PayloadTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    getGeneralSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description General runtime settings. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GeneralSettingsDTO"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    updateGeneralSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateGeneralSettingsRequest"];
+            };
+        };
+        responses: {
+            /** @description Updated general runtime settings. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GeneralSettingsDTO"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            413: components["responses"]["PayloadTooLarge"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    getTelegramSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Telegram runtime settings. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TelegramSettingsDTO"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    updateTelegramSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateTelegramSettingsRequest"];
+            };
+        };
+        responses: {
+            /** @description Updated Telegram runtime settings. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TelegramSettingsDTO"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            413: components["responses"]["PayloadTooLarge"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    getSubscriptionPageSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Subscription page configuration. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SubscriptionPageSettingsDTO"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    updateSubscriptionPageSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateSubscriptionPageSettingsRequest"];
+            };
+        };
+        responses: {
+            /** @description Updated subscription page configuration. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SubscriptionPageSettingsDTO"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            413: components["responses"]["PayloadTooLarge"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    previewSubscriptionPage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["UpdateSubscriptionPageSettingsRequest"];
+            };
+        };
+        responses: {
+            /** @description Rendered HTML and CSP preview. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SubscriptionPagePreviewResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            413: components["responses"]["PayloadTooLarge"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    resetSubscriptionPageSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["EmptyObject"];
+            };
+        };
+        responses: {
+            /** @description Reset subscription page configuration. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SubscriptionPageSettingsDTO"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            413: components["responses"]["PayloadTooLarge"];
+            500: components["responses"]["InternalError"];
         };
     };
     listAuditLogs: {

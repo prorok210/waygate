@@ -1,7 +1,10 @@
 import { describe, expect, expectTypeOf, it } from "vitest";
 import type { components } from "./schema";
 import type {
+  AdminAccountDTO,
+  AdminCreateInput,
   AdminDTO,
+  AdminResetPasswordInput,
   AlertEventDTO,
   AlertEventState,
   AlertMetric,
@@ -14,12 +17,15 @@ import type {
   ChangePasswordResponse,
   ClientTransport,
   ErrorEnvelope,
+  GeneralSettingsDTO,
+  GeneralSettingsInput,
   HealthResponse,
   IPCheckDTO,
   IPFamily,
   IPRotationDTO,
   IPRotationPlanInput,
   IPRotationState,
+  InitialSubscriptionInput,
   ListEnvelope,
   LoginResponse,
   MeResponse,
@@ -35,6 +41,7 @@ import type {
   NotifyTestResponse,
   OkResponse,
   ProbeResultDTO,
+  ProviderCategory,
   ProviderCreateInput,
   ProviderDTO,
   ProviderKind,
@@ -45,9 +52,18 @@ import type {
   SlotApplyInput,
   SlotDTO,
   SlotMode,
+  SubscriptionCreateInput,
+  SubscriptionDTO,
+  SubscriptionPagePreviewDTO,
+  SubscriptionPageSettingsDTO,
+  SubscriptionPageSettingsInput,
+  SubscriptionPatchInput,
+  SubscriptionStatus,
   TOTPDisableResponse,
   TOTPEnableResponse,
   TOTPSetupResponse,
+  TelegramSettingsDTO,
+  TelegramSettingsInput,
   TimeseriesPointDTO,
   TimeseriesRange,
   TrafficResetStrategy,
@@ -58,6 +74,7 @@ import type {
   UpstreamSummaryDTO,
   UserCreateInput,
   UserDTO,
+  UserDetailDTO,
   UserPatchInput,
   UserStatus,
   UserSubscriptionDTO
@@ -91,6 +108,7 @@ type ParityChecks = [
   AssertParity<RealityMode, Schemas["RealityMode"], "RealityMode">,
   AssertParity<ClientTransport, Schemas["ClientTransport"], "ClientTransport">,
   AssertParity<UserStatus, Schemas["UserStatus"], "UserStatus">,
+  AssertParity<SubscriptionStatus, Schemas["SubscriptionStatus"], "SubscriptionStatus">,
   AssertParity<TrafficResetStrategy, Schemas["TrafficResetStrategy"], "TrafficResetStrategy">,
   AssertParity<SlotMode, Schemas["SlotMode"], "SlotMode">,
   AssertParity<UpstreamProtocol, Schemas["UpstreamProtocol"], "UpstreamProtocol">,
@@ -99,6 +117,7 @@ type ParityChecks = [
   AssertParity<AlertSeverity, Schemas["AlertSeverity"], "AlertSeverity">,
   AssertParity<AlertEventState, Schemas["AlertEventState"], "AlertEventState">,
   AssertParity<ProviderKind, Schemas["ProviderKind"], "ProviderKind">,
+  AssertParity<ProviderCategory, Schemas["ProviderCategory"], "ProviderCategory">,
   AssertParity<IPFamily, Schemas["IPFamily"], "IPFamily">,
   AssertParity<IPRotationState, Schemas["IPRotationState"], "IPRotationState">,
 
@@ -142,13 +161,76 @@ type ParityChecks = [
 
   // Users & Subscriptions DTOs
   AssertParity<UserDTO, Schemas["UserDTO"], "UserDTO">,
+  AssertParity<UserDetailDTO, Schemas["UserDetailDTO"], "UserDetailDTO">,
   AssertParity<ListEnvelope<UserDTO>, Schemas["UserListResponse"], "UserListResponse">,
+  AssertParity<
+    InitialSubscriptionInput,
+    Schemas["InitialSubscriptionRequest"],
+    "InitialSubscriptionRequest"
+  >,
   AssertParity<UserCreateInput, Schemas["CreateUserRequest"], "CreateUserRequest">,
   AssertParity<UserPatchInput, Schemas["PatchUserRequest"], "PatchUserRequest">,
+  AssertParity<SubscriptionDTO, Schemas["SubscriptionDTO"], "SubscriptionDTO">,
+  AssertParity<
+    ListEnvelope<SubscriptionDTO>,
+    Schemas["SubscriptionListResponse"],
+    "SubscriptionListResponse"
+  >,
+  AssertParity<
+    SubscriptionCreateInput,
+    Schemas["CreateSubscriptionRequest"],
+    "CreateSubscriptionRequest"
+  >,
+  AssertParity<
+    SubscriptionPatchInput,
+    Schemas["PatchSubscriptionRequest"],
+    "PatchSubscriptionRequest"
+  >,
   AssertParity<
     UserSubscriptionDTO,
     Schemas["SubscriptionPreviewDTO"],
     "SubscriptionPreviewDTO"
+  >,
+
+  // Admins & Settings DTOs
+  AssertParity<AdminAccountDTO, Schemas["AdminDTO"], "AdminDTO">,
+  AssertParity<
+    ListEnvelope<AdminAccountDTO>,
+    Schemas["AdminListResponse"],
+    "AdminListResponse"
+  >,
+  AssertParity<AdminCreateInput, Schemas["CreateAdminRequest"], "CreateAdminRequest">,
+  AssertParity<
+    AdminResetPasswordInput,
+    Schemas["ResetAdminPasswordRequest"],
+    "ResetAdminPasswordRequest"
+  >,
+  AssertParity<GeneralSettingsDTO, Schemas["GeneralSettingsDTO"], "GeneralSettingsDTO">,
+  AssertParity<
+    GeneralSettingsInput,
+    Schemas["UpdateGeneralSettingsRequest"],
+    "UpdateGeneralSettingsRequest"
+  >,
+  AssertParity<TelegramSettingsDTO, Schemas["TelegramSettingsDTO"], "TelegramSettingsDTO">,
+  AssertParity<
+    TelegramSettingsInput,
+    Schemas["UpdateTelegramSettingsRequest"],
+    "UpdateTelegramSettingsRequest"
+  >,
+  AssertParity<
+    SubscriptionPageSettingsDTO,
+    Schemas["SubscriptionPageSettingsDTO"],
+    "SubscriptionPageSettingsDTO"
+  >,
+  AssertParity<
+    SubscriptionPageSettingsInput,
+    Schemas["UpdateSubscriptionPageSettingsRequest"],
+    "UpdateSubscriptionPageSettingsRequest"
+  >,
+  AssertParity<
+    SubscriptionPagePreviewDTO,
+    Schemas["SubscriptionPagePreviewResponse"],
+    "SubscriptionPagePreviewResponse"
   >,
 
   // Metrics & Alerts DTOs

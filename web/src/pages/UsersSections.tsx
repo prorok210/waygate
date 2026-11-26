@@ -1,8 +1,8 @@
 import type { FormEvent } from "react";
 import type {
+  SubscriptionDTO,
+  SubscriptionStatus,
   TrafficResetStrategy,
-  UserDTO,
-  UserStatus,
   UserSubscriptionDTO
 } from "../api/types";
 import { CopyIcon, QrIcon } from "../components/Icons";
@@ -12,15 +12,15 @@ import { calcUsagePercent, formatBytes, formatDateTime, toSafeHttpUrl } from "..
 import { statusBadgeClass, type SubFormatKey, type UserFormState } from "./usersHelpers";
 
 interface UsersTableProps {
-  users: UserDTO[];
-  onOpenSubscription: (user: UserDTO) => void;
+  users: SubscriptionDTO[];
+  onOpenSubscription: (user: SubscriptionDTO) => void;
   onCopyUrl: (url: string, label: string) => void;
-  onExtend30d: (user: UserDTO) => void;
-  onEdit: (user: UserDTO) => void;
-  onResetTraffic: (user: UserDTO) => void;
-  onToggleStatus: (user: UserDTO) => void;
-  onRotateToken: (user: UserDTO) => void;
-  onDelete: (user: UserDTO) => void;
+  onExtend30d: (user: SubscriptionDTO) => void;
+  onEdit: (user: SubscriptionDTO) => void;
+  onResetTraffic: (user: SubscriptionDTO) => void;
+  onToggleStatus: (user: SubscriptionDTO) => void;
+  onRotateToken: (user: SubscriptionDTO) => void;
+  onDelete: (user: SubscriptionDTO) => void;
 }
 
 function UserRow({
@@ -33,7 +33,7 @@ function UserRow({
   onToggleStatus,
   onRotateToken,
   onDelete
-}: Omit<UsersTableProps, "users"> & { user: UserDTO }) {
+}: Omit<UsersTableProps, "users"> & { user: SubscriptionDTO }) {
   const pct = calcUsagePercent(user.traffic_used_bytes, user.traffic_limit_bytes);
 
   return (
@@ -206,7 +206,7 @@ export function UserFormModal({
               className="wg-select"
               value={formState.status}
               onChange={(e) =>
-                onChange({ ...formState, status: e.target.value as UserStatus })
+                onChange({ ...formState, status: e.target.value as SubscriptionStatus })
               }
             >
               <option value="active">active</option>
@@ -309,7 +309,7 @@ export function UserFormModal({
 }
 
 interface SubscriptionModalProps {
-  user: UserDTO | null;
+  user: SubscriptionDTO | null;
   subData: UserSubscriptionDTO | null;
   loading: boolean;
   subTab: SubFormatKey;

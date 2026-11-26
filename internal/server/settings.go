@@ -1,0 +1,797 @@
+package server
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/netip"
+	"net/url"
+	"strings"
+	"sync"
+	"unicode"
+	"unicode/utf8"
+
+	"github.com/prorok210/waygate/internal/auth"
+	"github.com/prorok210/waygate/internal/config"
+	"github.com/prorok210/waygate/internal/crypto"
+	"github.com/prorok210/waygate/internal/store"
+	"github.com/prorok210/waygate/internal/sub"
+	clustersync "github.com/prorok210/waygate/internal/sync"
+)
+
+const (
+	appSettingGeneralKey          = "general"
+	appSettingTelegramKey         = "telegram"
+	appSettingSubscriptionPageKey = "subscription_page"
+)
+
+var errSettingsValidation = errors.New("server: invalid settings")
+
+// TelegramRuntimeConfig holds decrypted runtime Telegram settings passed to hot-reload hooks.
+type TelegramRuntimeConfig struct {
+	Enabled           bool
+	BotToken          string
+	AllowedChatIDs    []int64
+	APIBaseURL        string
+	AllowLoopbackHTTP bool
+}
+
+// String redacts BotToken when formatted.
+func (c TelegramRuntimeConfig) String() string {
+	return fmt.Sprintf("TelegramRuntimeConfig{Enabled:%t, AllowedChats:%d, APIBaseURL:%q, BotToken:[REDACTED]}",
+		c.Enabled, len(c.AllowedChatIDs), c.APIBaseURL)
+}
+
+// UpdateGeneralSettingsRequest updates runtime profile, subscription URL, and node label defaults.
+type UpdateGeneralSettingsRequest struct {
+	ProfileTitle       string `json:"profile_title"`
+	ProfileUpdateHours int    `json:"profile_update_hours"`
+	SubBaseURL         string `json:"sub_base_url"`
+	SubPrefix          string `json:"sub_prefix"`
+	DefaultRelayLabel  string `json:"default_relay_label"`
+	DefaultExitLabel   string `json:"default_exit_label"`
+}
+
+// UpdateTelegramSettingsRequest updates runtime Telegram notification and bot settings.
+type UpdateTelegramSettingsRequest struct {
+	Enabled        bool    `json:"enabled"`
+	BotToken       string  `json:"bot_token"`
+	ClearToken     bool    `json:"clear_token"`
+	AllowedChatIDs []int64 `json:"allowed_chat_ids"`
+	APIBaseURL     string  `json:"api_base_url"`
+}
+
+// RuntimeSettingsConfig configures RuntimeSettingsManager initialization and hot-reload hooks.
+type RuntimeSettingsConfig struct {
+	Store                     *store.Store
+	Cipher                    auth.Cipher
+	General                   clustersync.GeneralSettings
+	Telegram                  TelegramRuntimeConfig
+	SubPageTemplateHTML       string
+	AllowLoopbackTelegramHTTP bool
+	ValidateTelegram          func(TelegramRuntimeConfig) error
+	OnTelegramReload          func(context.Context, TelegramRuntimeConfig) error
+}
+
+type persistedGeneralSettings struct {
+	ProfileTitle       string `json:"profile_title"`
+	ProfileUpdateHours int    `json:"profile_update_hours"`
+	SubBaseURL         string `json:"sub_base_url"`
+	SubPrefix          string `json:"sub_prefix"`
+	DefaultRelayLabel  string `json:"default_relay_label"`
+	DefaultExitLabel   string `json:"default_exit_label"`
+}
+
+type persistedTelegramSettings struct {
+	Enabled        bool    `json:"enabled"`
+	AllowedChatIDs []int64 `json:"allowed_chat_ids"`
+	APIBaseURL     string  `json:"api_base_url"`
+}
+
+// RuntimeSettingsManager manages runtime general, Telegram, and subscription-page settings
+// backed by SQLite app_settings with fail-closed validation and static config fallback.
+type RuntimeSettingsManager struct {
+	store                     *store.Store
+	cipher                    auth.Cipher
+	allowLoopbackTelegramHTTP bool
+	fallbackTemplateHTML      string
+	validateTelegramFn        func(TelegramRuntimeConfig) error
+	onTelegramReloadFn        func(context.Context, TelegramRuntimeConfig) error
+
+	updateMu sync.Mutex
+	mu       sync.RWMutex
+	general  clustersync.GeneralSettings
+	telegram TelegramRuntimeConfig
+	pageCfg  sub.PageConfig
+}
+
+// NewRuntimeSettingsManager initializes runtime settings from cfg defaults overlaid with
+// any persisted rows in SQLite app_settings.
+func NewRuntimeSettingsManager(cfg RuntimeSettingsConfig) (*RuntimeSettingsManager, error) {
+	if cfg.Store == nil {
+		return nil, errors.New("server: store is required for runtime settings")
+	}
+	general := normalizeGeneralDefaults(cfg.General)
+	tg := normalizeTelegramDefaults(cfg.Telegram, cfg.AllowLoopbackTelegramHTTP)
+
+	m := &RuntimeSettingsManager{
+		store:                     cfg.Store,
+		cipher:                    cfg.Cipher,
+		allowLoopbackTelegramHTTP: cfg.AllowLoopbackTelegramHTTP,
+		fallbackTemplateHTML:      cfg.SubPageTemplateHTML,
+		validateTelegramFn:        cfg.ValidateTelegram,
+		onTelegramReloadFn:        cfg.OnTelegramReload,
+		general:                   general,
+		telegram:                  tg,
+	}
+	if err := m.loadPersisted(context.Background()); err != nil {
+		return nil, err
+	}
+	return m, nil
+}
+
+func normalizeGeneralDefaults(in clustersync.GeneralSettings) clustersync.GeneralSettings {
+	out := in
+	if strings.TrimSpace(out.ProfileTitle) == "" {
+		out.ProfileTitle = config.DefaultProfileTitle
+	}
+	if out.ProfileUpdateHours <= 0 {
+		out.ProfileUpdateHours = config.DefaultProfileUpdateHours
+	}
+	if strings.TrimSpace(out.DefaultRelayLabel) == "" {
+		out.DefaultRelayLabel = config.DefaultRelayLabel
+	}
+	if strings.TrimSpace(out.DefaultExitLabel) == "" {
+		out.DefaultExitLabel = config.DefaultExitLabel
+	}
+	if normBase, err := clustersync.NormalizeSubBaseURL(out.SubBaseURL); err == nil {
+		out.SubBaseURL = normBase
+	}
+	if normPfx, err := clustersync.NormalizeSubPrefix(out.SubPrefix); err == nil {
+		out.SubPrefix = normPfx
+	}
+	return out
+}
+
+func normalizeTelegramDefaults(in TelegramRuntimeConfig, allowLoopback bool) TelegramRuntimeConfig {
+	out := in
+	out.APIBaseURL = strings.TrimRight(strings.TrimSpace(out.APIBaseURL), "/")
+	if out.APIBaseURL == "" {
+		out.APIBaseURL = config.DefaultTelegramAPIBaseURL
+	}
+	if allowLoopback {
+		out.AllowLoopbackHTTP = true
+	}
+	out.AllowedChatIDs = append([]int64(nil), in.AllowedChatIDs...)
+	return out
+}
+
+func (m *RuntimeSettingsManager) loadPersisted(ctx context.Context) error {
+	if err := m.loadPersistedGeneral(ctx); err != nil {
+		return err
+	}
+	if err := m.loadPersistedTelegram(ctx); err != nil {
+		return err
+	}
+	return m.loadPersistedPage(ctx)
+}
+
+func (m *RuntimeSettingsManager) loadPersistedGeneral(ctx context.Context) error {
+	row, err := m.store.GetAppSetting(ctx, appSettingGeneralKey)
+	if err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			return nil
+		}
+		return fmt.Errorf("load general app setting: %w", err)
+	}
+	var saved persistedGeneralSettings
+	if err := json.Unmarshal([]byte(row.ValueJSON), &saved); err != nil {
+		return fmt.Errorf("decode general app setting: %w", err)
+	}
+	m.general = clustersync.GeneralSettings{
+		ProfileTitle:       saved.ProfileTitle,
+		ProfileUpdateHours: saved.ProfileUpdateHours,
+		SubBaseURL:         saved.SubBaseURL,
+		SubPrefix:          saved.SubPrefix,
+		DefaultRelayLabel:  saved.DefaultRelayLabel,
+		DefaultExitLabel:   saved.DefaultExitLabel,
+	}
+	return nil
+}
+
+func (m *RuntimeSettingsManager) loadPersistedTelegram(ctx context.Context) error {
+	row, err := m.store.GetAppSetting(ctx, appSettingTelegramKey)
+	if err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			return nil
+		}
+		return fmt.Errorf("load telegram app setting: %w", err)
+	}
+	var saved persistedTelegramSettings
+	if err := json.Unmarshal([]byte(row.ValueJSON), &saved); err != nil {
+		return fmt.Errorf("decode telegram app setting: %w", err)
+	}
+	tok := ""
+	if row.SecretEnc != "" {
+		if m.cipher == nil {
+			return auth.ErrEncryptionRequired
+		}
+		plain, err := m.cipher.DecryptString(row.SecretEnc)
+		if err != nil {
+			return fmt.Errorf("decrypt telegram bot token: %w", err)
+		}
+		tok = plain
+	}
+	baseURL := strings.TrimRight(strings.TrimSpace(saved.APIBaseURL), "/")
+	if baseURL == "" {
+		baseURL = config.DefaultTelegramAPIBaseURL
+	}
+	if m.allowLoopbackTelegramHTTP && m.telegram.APIBaseURL != "" {
+		// In test environments where WithTelegramBaseURL injects an ephemeral mock endpoint,
+		// keep persisted non-default API URL if set, otherwise preserve default.
+		if baseURL == config.DefaultTelegramAPIBaseURL {
+			baseURL = m.telegram.APIBaseURL
+		}
+	}
+	m.telegram = TelegramRuntimeConfig{
+		Enabled:           saved.Enabled,
+		BotToken:          tok,
+		AllowedChatIDs:    append([]int64(nil), saved.AllowedChatIDs...),
+		APIBaseURL:        baseURL,
+		AllowLoopbackHTTP: m.allowLoopbackTelegramHTTP,
+	}
+	return nil
+}
+
+func (m *RuntimeSettingsManager) loadPersistedPage(ctx context.Context) error {
+	row, err := m.store.GetAppSetting(ctx, appSettingSubscriptionPageKey)
+	if err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			return nil
+		}
+		return fmt.Errorf("load subscription_page app setting: %w", err)
+	}
+	var saved sub.PageConfig
+	if err := json.Unmarshal([]byte(row.ValueJSON), &saved); err != nil {
+		return fmt.Errorf("decode subscription_page app setting: %w", err)
+	}
+	m.pageCfg = saved
+	return nil
+}
+
+// CurrentGeneralSettings returns a snapshot of the active general settings.
+func (m *RuntimeSettingsManager) CurrentGeneralSettings() clustersync.GeneralSettings {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return m.general
+}
+
+// CurrentDefaultLabels returns live relay and exit display label defaults.
+func (m *RuntimeSettingsManager) CurrentDefaultLabels() (string, string) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return m.general.DefaultRelayLabel, m.general.DefaultExitLabel
+}
+
+// CurrentTelegramConfig returns a copy of the active decrypted Telegram configuration.
+func (m *RuntimeSettingsManager) CurrentTelegramConfig() TelegramRuntimeConfig {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	out := m.telegram
+	out.AllowedChatIDs = append([]int64(nil), m.telegram.AllowedChatIDs...)
+	return out
+}
+
+// CurrentPageConfig returns the effective subscription page configuration, falling back to
+// SubPageTemplateFile when no DB custom template override is enabled.
+func (m *RuntimeSettingsManager) CurrentPageConfig() *sub.PageConfig {
+	m.mu.RLock()
+	cfg := m.pageCfg
+	fallback := m.fallbackTemplateHTML
+	m.mu.RUnlock()
+
+	cfg.EnabledApps = append([]string(nil), cfg.EnabledApps...)
+	if !cfg.CustomTemplateEnabled && strings.TrimSpace(cfg.CustomTemplateHTML) == "" && fallback != "" {
+		cfg.CustomTemplateEnabled = true
+		cfg.CustomTemplateHTML = fallback
+	}
+	return &cfg
+}
+
+// CurrentDynamicHandlerConfig returns the live handler config for internal/sub.WithDynamicConfig.
+func (m *RuntimeSettingsManager) CurrentDynamicHandlerConfig() sub.DynamicHandlerConfig {
+	gs := m.CurrentGeneralSettings()
+	return sub.DynamicHandlerConfig{
+		BaseURL:    gs.SubBaseURL,
+		Prefix:     gs.SubPrefix,
+		PageConfig: m.CurrentPageConfig(),
+	}
+}
+
+// BuildSubURL constructs the canonical subscription link using live SubBaseURL and SubPrefix.
+func (m *RuntimeSettingsManager) BuildSubURL(subToken string) string {
+	gs := m.CurrentGeneralSettings()
+	return DefaultSubPreviewer{
+		BaseURL: gs.SubBaseURL,
+		Prefix:  gs.SubPrefix,
+	}.BuildSubURL(subToken)
+}
+
+// RenderQRSVG renders an inline SVG QR code for subURL.
+func (m *RuntimeSettingsManager) RenderQRSVG(subURL string) (string, error) {
+	return sub.RenderQRSVG(subURL)
+}
+
+// GetGeneralSettings returns the active general settings DTO.
+func (m *RuntimeSettingsManager) GetGeneralSettings(_ context.Context) (GeneralSettingsDTO, error) {
+	return generalToDTO(m.CurrentGeneralSettings()), nil
+}
+
+// UpdateGeneralSettings validates, persists, and live-updates general profile/subscription settings.
+func (m *RuntimeSettingsManager) UpdateGeneralSettings(ctx context.Context, req UpdateGeneralSettingsRequest) (GeneralSettingsDTO, error) {
+	validated, err := validateGeneralSettingsRequest(req)
+	if err != nil {
+		return GeneralSettingsDTO{}, fmt.Errorf("%w: %w", errSettingsValidation, err)
+	}
+	raw, err := json.Marshal(persistedGeneralSettings{
+		ProfileTitle:       validated.ProfileTitle,
+		ProfileUpdateHours: validated.ProfileUpdateHours,
+		SubBaseURL:         validated.SubBaseURL,
+		SubPrefix:          validated.SubPrefix,
+		DefaultRelayLabel:  validated.DefaultRelayLabel,
+		DefaultExitLabel:   validated.DefaultExitLabel,
+	})
+	if err != nil {
+		return GeneralSettingsDTO{}, err
+	}
+
+	m.updateMu.Lock()
+	defer m.updateMu.Unlock()
+
+	if err := m.store.UpsertAppSetting(ctx, &store.AppSetting{
+		Key:       appSettingGeneralKey,
+		ValueJSON: string(raw),
+	}); err != nil {
+		return GeneralSettingsDTO{}, err
+	}
+
+	m.mu.Lock()
+	m.general = validated
+	m.mu.Unlock()
+	return generalToDTO(validated), nil
+}
+
+func validateGeneralSettingsRequest(req UpdateGeneralSettingsRequest) (clustersync.GeneralSettings, error) {
+	title, err := validateSettingsText("profile_title", req.ProfileTitle, 128)
+	if err != nil {
+		return clustersync.GeneralSettings{}, err
+	}
+	if req.ProfileUpdateHours < config.MinProfileUpdateHours || req.ProfileUpdateHours > config.MaxProfileUpdateHours {
+		return clustersync.GeneralSettings{}, fmt.Errorf("profile_update_hours must be between %d and %d",
+			config.MinProfileUpdateHours, config.MaxProfileUpdateHours)
+	}
+	baseURL, err := clustersync.NormalizeSubBaseURL(req.SubBaseURL)
+	if err != nil {
+		return clustersync.GeneralSettings{}, err
+	}
+	if baseURL != "" {
+		if err := validatePublicHTTPSOrigin(baseURL); err != nil {
+			return clustersync.GeneralSettings{}, fmt.Errorf("invalid sub_base_url: %w", err)
+		}
+	}
+	prefix, err := clustersync.NormalizeSubPrefix(req.SubPrefix)
+	if err != nil {
+		return clustersync.GeneralSettings{}, err
+	}
+	relayLabel, err := validateSettingsText("default_relay_label", req.DefaultRelayLabel, 64)
+	if err != nil {
+		return clustersync.GeneralSettings{}, err
+	}
+	exitLabel, err := validateSettingsText("default_exit_label", req.DefaultExitLabel, 64)
+	if err != nil {
+		return clustersync.GeneralSettings{}, err
+	}
+	return clustersync.GeneralSettings{
+		ProfileTitle:       title,
+		ProfileUpdateHours: req.ProfileUpdateHours,
+		SubBaseURL:         baseURL,
+		SubPrefix:          prefix,
+		DefaultRelayLabel:  relayLabel,
+		DefaultExitLabel:   exitLabel,
+	}, nil
+}
+
+func validateSettingsText(field, raw string, maxRunes int) (string, error) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" || hasSettingsControlChars(trimmed) || utf8.RuneCountInString(trimmed) > maxRunes {
+		return "", fmt.Errorf("%s must be 1..%d printable characters", field, maxRunes)
+	}
+	return trimmed, nil
+}
+
+func hasSettingsControlChars(s string) bool {
+	for _, r := range s {
+		if unicode.IsControl(r) {
+			return true
+		}
+	}
+	return false
+}
+
+func generalToDTO(gs clustersync.GeneralSettings) GeneralSettingsDTO {
+	return GeneralSettingsDTO{
+		ProfileTitle:          gs.ProfileTitle,
+		ProfileUpdateHours:    gs.ProfileUpdateHours,
+		SubBaseURL:            gs.SubBaseURL,
+		SubBaseURLPlaceholder: IsPlaceholderSubBaseURL(gs.SubBaseURL),
+		SubPrefix:             gs.SubPrefix,
+		DefaultRelayLabel:     gs.DefaultRelayLabel,
+		DefaultExitLabel:      gs.DefaultExitLabel,
+	}
+}
+
+// IsPlaceholderSubBaseURL reports whether subBaseURL is empty or uses a documentation/placeholder domain.
+func IsPlaceholderSubBaseURL(subBaseURL string) bool {
+	trimmed := strings.TrimSpace(subBaseURL)
+	if trimmed == "" {
+		return true
+	}
+	u, err := url.Parse(trimmed)
+	if err != nil {
+		return true
+	}
+	host := strings.TrimSuffix(strings.ToLower(u.Hostname()), ".")
+	if host == "" {
+		return true
+	}
+	for _, exact := range []string{"example.com", "example.org", "example.net"} {
+		if host == exact || strings.HasSuffix(host, "."+exact) {
+			return true
+		}
+	}
+	for _, suffix := range []string{".example", ".invalid"} {
+		if strings.HasSuffix(host, suffix) {
+			return true
+		}
+	}
+	for _, marker := range []string{"placeholder", "changeme", "your-domain", "yourdomain"} {
+		if strings.Contains(host, marker) {
+			return true
+		}
+	}
+	return false
+}
+
+// GetTelegramSettings returns the active Telegram settings DTO without exposing the bot token.
+func (m *RuntimeSettingsManager) GetTelegramSettings(_ context.Context) (TelegramSettingsDTO, error) {
+	tg := m.CurrentTelegramConfig()
+	return telegramToDTO(tg), nil
+}
+
+// UpdateTelegramSettings validates, encrypts, persists, and hot-reloads Telegram bot settings.
+func (m *RuntimeSettingsManager) UpdateTelegramSettings(ctx context.Context, req UpdateTelegramSettingsRequest) (TelegramSettingsDTO, error) {
+	m.updateMu.Lock()
+	defer m.updateMu.Unlock()
+
+	cur := m.CurrentTelegramConfig()
+	candidate, encToken, err := m.prepareTelegramUpdate(cur, req)
+	if err != nil {
+		return TelegramSettingsDTO{}, err
+	}
+	if m.validateTelegramFn != nil {
+		if vErr := m.validateTelegramFn(candidate); vErr != nil {
+			return TelegramSettingsDTO{}, fmt.Errorf("%w: %w", errSettingsValidation, vErr)
+		}
+	}
+
+	chats := candidate.AllowedChatIDs
+	if chats == nil {
+		chats = []int64{}
+	}
+	raw, err := json.Marshal(persistedTelegramSettings{
+		Enabled:        candidate.Enabled,
+		AllowedChatIDs: chats,
+		APIBaseURL:     candidate.APIBaseURL,
+	})
+	if err != nil {
+		return TelegramSettingsDTO{}, err
+	}
+
+	if err := m.store.UpsertAppSetting(ctx, &store.AppSetting{
+		Key:       appSettingTelegramKey,
+		ValueJSON: string(raw),
+		SecretEnc: encToken,
+	}); err != nil {
+		return TelegramSettingsDTO{}, err
+	}
+
+	if m.onTelegramReloadFn != nil {
+		if reloadErr := m.onTelegramReloadFn(ctx, candidate); reloadErr != nil {
+			return TelegramSettingsDTO{}, reloadErr
+		}
+	}
+
+	m.mu.Lock()
+	m.telegram = candidate
+	m.mu.Unlock()
+	return telegramToDTO(candidate), nil
+}
+
+func (m *RuntimeSettingsManager) prepareTelegramUpdate(cur TelegramRuntimeConfig, req UpdateTelegramSettingsRequest) (TelegramRuntimeConfig, string, error) {
+	baseURL, err := validateTelegramAPIBaseURL(req.APIBaseURL, m.allowLoopbackTelegramHTTP)
+	if err != nil {
+		return TelegramRuntimeConfig{}, "", fmt.Errorf("%w: %w", errSettingsValidation, err)
+	}
+	chats, err := normalizeAllowedChatIDs(req.AllowedChatIDs, req.Enabled)
+	if err != nil {
+		return TelegramRuntimeConfig{}, "", fmt.Errorf("%w: %w", errSettingsValidation, err)
+	}
+
+	token := cur.BotToken
+	switch {
+	case req.ClearToken:
+		token = ""
+	case strings.TrimSpace(req.BotToken) != "":
+		trimmedTok := strings.TrimSpace(req.BotToken)
+		if err := validateTelegramBotToken(trimmedTok); err != nil {
+			return TelegramRuntimeConfig{}, "", fmt.Errorf("%w: %w", errSettingsValidation, err)
+		}
+		token = trimmedTok
+	}
+
+	if req.Enabled && token == "" {
+		return TelegramRuntimeConfig{}, "", fmt.Errorf("%w: bot_token is required when telegram is enabled", errSettingsValidation)
+	}
+
+	encToken := ""
+	if token != "" {
+		if m.cipher == nil {
+			return TelegramRuntimeConfig{}, "", auth.ErrEncryptionRequired
+		}
+		buf := []byte(token)
+		encToken, err = m.cipher.EncryptString(string(buf))
+		crypto.SecureZero(buf)
+		if err != nil {
+			return TelegramRuntimeConfig{}, "", fmt.Errorf("encrypt telegram bot token: %w", err)
+		}
+	}
+
+	return TelegramRuntimeConfig{
+		Enabled:           req.Enabled,
+		BotToken:          token,
+		AllowedChatIDs:    chats,
+		APIBaseURL:        baseURL,
+		AllowLoopbackHTTP: m.allowLoopbackTelegramHTTP,
+	}, encToken, nil
+}
+
+func validateTelegramAPIBaseURL(raw string, allowLoopbackHTTP bool) (string, error) {
+	trimmed := strings.TrimRight(strings.TrimSpace(raw), "/")
+	if trimmed == "" {
+		return config.DefaultTelegramAPIBaseURL, nil
+	}
+	if allowLoopbackHTTP {
+		if ok, err := isValidLoopbackHTTPBaseURL(trimmed); ok {
+			return trimmed, nil
+		} else if err != nil {
+			return "", err
+		}
+	}
+	if err := validatePublicHTTPSOrigin(trimmed); err != nil {
+		return "", fmt.Errorf("invalid api_base_url: %w", err)
+	}
+	return trimmed, nil
+}
+
+func validatePublicHTTPSOrigin(raw string) error {
+	if err := config.ValidatePublicURL(raw); err != nil {
+		return err
+	}
+	u, err := url.Parse(raw)
+	if err != nil {
+		return errors.New("malformed URL")
+	}
+	if !strings.EqualFold(u.Scheme, "https") {
+		return errors.New("URL must use https scheme")
+	}
+	if u.RawQuery != "" || u.Fragment != "" || (u.Path != "" && u.Path != "/") {
+		return errors.New("base URL must contain only scheme and host")
+	}
+	return nil
+}
+
+func isValidLoopbackHTTPBaseURL(raw string) (bool, error) {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return false, errors.New("malformed api_base_url")
+	}
+	if !strings.EqualFold(u.Scheme, "http") {
+		return false, nil
+	}
+	if u.User != nil || u.RawQuery != "" || u.Fragment != "" || (u.Path != "" && u.Path != "/") {
+		return false, errors.New("loopback api_base_url must be a clean origin")
+	}
+	host := strings.ToLower(u.Hostname())
+	if host == "localhost" {
+		return true, nil
+	}
+	if ip, parseErr := netip.ParseAddr(host); parseErr == nil && ip.IsLoopback() {
+		return true, nil
+	}
+	return false, errors.New("http api_base_url is only allowed for loopback in tests")
+}
+
+func normalizeAllowedChatIDs(raw []int64, enabled bool) ([]int64, error) {
+	seen := make(map[int64]struct{}, len(raw))
+	out := make([]int64, 0, len(raw))
+	for _, id := range raw {
+		if id == 0 {
+			return nil, errors.New("allowed_chat_ids must not contain 0")
+		}
+		if _, dup := seen[id]; dup {
+			continue
+		}
+		seen[id] = struct{}{}
+		out = append(out, id)
+	}
+	if enabled && len(out) == 0 {
+		return nil, errors.New("allowed_chat_ids must contain at least one chat ID when telegram is enabled")
+	}
+	return out, nil
+}
+
+func validateTelegramBotToken(token string) error {
+	if token == "" || len(token) > 256 {
+		return errors.New("telegram bot_token must be 1..256 characters")
+	}
+	for i := 0; i < len(token); i++ {
+		ch := token[i]
+		if ch <= 0x20 || ch >= 0x7f {
+			return errors.New("telegram bot_token contains whitespace or control characters")
+		}
+		switch ch {
+		case '/', '\\', '?', '#', '@', '%', '&', '"', '\'':
+			return errors.New("telegram bot_token contains disallowed character")
+		}
+	}
+	return nil
+}
+
+func telegramToDTO(tg TelegramRuntimeConfig) TelegramSettingsDTO {
+	chats := append([]int64(nil), tg.AllowedChatIDs...)
+	if chats == nil {
+		chats = []int64{}
+	}
+	return TelegramSettingsDTO{
+		Enabled:            tg.Enabled,
+		BotTokenConfigured: tg.BotToken != "",
+		AllowedChatIDs:     chats,
+		APIBaseURL:         tg.APIBaseURL,
+	}
+}
+
+// GetSubscriptionPageSettings returns the active subscription page configuration DTO.
+func (m *RuntimeSettingsManager) GetSubscriptionPageSettings(_ context.Context) (SubscriptionPageSettingsDTO, error) {
+	m.mu.RLock()
+	cfg := m.pageCfg
+	fallback := m.fallbackTemplateHTML
+	m.mu.RUnlock()
+	return pageConfigToDTO(cfg, fallback), nil
+}
+
+// UpdateSubscriptionPageSettings validates and persists subscription page appearance & custom HTML.
+func (m *RuntimeSettingsManager) UpdateSubscriptionPageSettings(ctx context.Context, req sub.PageConfig) (SubscriptionPageSettingsDTO, error) {
+	norm, err := validatePageConfigInput(req)
+	if err != nil {
+		return SubscriptionPageSettingsDTO{}, fmt.Errorf("%w: %w", errSettingsValidation, err)
+	}
+	raw, err := json.Marshal(norm)
+	if err != nil {
+		return SubscriptionPageSettingsDTO{}, err
+	}
+
+	m.updateMu.Lock()
+	defer m.updateMu.Unlock()
+
+	if err := m.store.UpsertAppSetting(ctx, &store.AppSetting{
+		Key:       appSettingSubscriptionPageKey,
+		ValueJSON: string(raw),
+	}); err != nil {
+		return SubscriptionPageSettingsDTO{}, err
+	}
+
+	m.mu.Lock()
+	m.pageCfg = norm
+	fallback := m.fallbackTemplateHTML
+	m.mu.Unlock()
+	return pageConfigToDTO(norm, fallback), nil
+}
+
+// PreviewSubscriptionPage renders an HTML + CSP preview for either override or current saved settings.
+func (m *RuntimeSettingsManager) PreviewSubscriptionPage(_ context.Context, override *sub.PageConfig) (SubscriptionPagePreviewResponse, error) {
+	var cfg sub.PageConfig
+	if override != nil {
+		norm, err := validatePageConfigInput(*override)
+		if err != nil {
+			return SubscriptionPagePreviewResponse{}, fmt.Errorf("%w: %w", errSettingsValidation, err)
+		}
+		cfg = norm
+		m.mu.RLock()
+		fallback := m.fallbackTemplateHTML
+		m.mu.RUnlock()
+		if !cfg.CustomTemplateEnabled && strings.TrimSpace(cfg.CustomTemplateHTML) == "" && fallback != "" {
+			cfg.CustomTemplateEnabled = true
+			cfg.CustomTemplateHTML = fallback
+		}
+	} else {
+		cfg = *m.CurrentPageConfig()
+	}
+
+	sampleURL := m.BuildSubURL("sample-preview-token")
+	html, csp, err := sub.RenderPreviewHTML(cfg, sampleURL)
+	if err != nil {
+		return SubscriptionPagePreviewResponse{}, fmt.Errorf("%w: %w", errSettingsValidation, err)
+	}
+	return SubscriptionPagePreviewResponse{
+		HTML: html,
+		CSP:  csp,
+	}, nil
+}
+
+// ResetSubscriptionPageSettings deletes the persisted subscription_page override and restores fallback.
+func (m *RuntimeSettingsManager) ResetSubscriptionPageSettings(ctx context.Context) (SubscriptionPageSettingsDTO, error) {
+	m.updateMu.Lock()
+	defer m.updateMu.Unlock()
+
+	if err := m.store.DeleteAppSetting(ctx, appSettingSubscriptionPageKey); err != nil && !errors.Is(err, store.ErrNotFound) {
+		return SubscriptionPageSettingsDTO{}, err
+	}
+
+	m.mu.Lock()
+	m.pageCfg = sub.PageConfig{}
+	fallback := m.fallbackTemplateHTML
+	m.mu.Unlock()
+	return pageConfigToDTO(sub.PageConfig{}, fallback), nil
+}
+
+func validatePageConfigInput(req sub.PageConfig) (sub.PageConfig, error) {
+	norm, err := sub.ValidatePageConfig(req)
+	if err != nil {
+		return sub.PageConfig{}, err
+	}
+	if strings.TrimSpace(norm.CustomTemplateHTML) != "" {
+		if err := sub.ValidateCustomTemplate(norm.CustomTemplateHTML); err != nil {
+			return sub.PageConfig{}, err
+		}
+	}
+	return norm, nil
+}
+
+func pageConfigToDTO(cfg sub.PageConfig, fallbackTemplateHTML string) SubscriptionPageSettingsDTO {
+	lang := cfg.DefaultLang
+	if lang == "" {
+		lang = sub.LangEN
+	}
+	theme := cfg.DefaultTheme
+	if theme == "" {
+		theme = sub.ThemeSystem
+	}
+	apps := append([]string(nil), cfg.EnabledApps...)
+	if len(apps) == 0 {
+		apps = sub.AllSupportedApps()
+	}
+	usingFile := !cfg.CustomTemplateEnabled && strings.TrimSpace(cfg.CustomTemplateHTML) == "" && fallbackTemplateHTML != ""
+	return SubscriptionPageSettingsDTO{
+		Title:                 cfg.Title,
+		Subtitle:              cfg.Subtitle,
+		SupportURL:            cfg.SupportURL,
+		Announcement:          cfg.Announcement,
+		DefaultLang:           lang,
+		DefaultTheme:          theme,
+		EnabledApps:           apps,
+		CustomTemplateEnabled: cfg.CustomTemplateEnabled,
+		CustomTemplateHTML:    cfg.CustomTemplateHTML,
+		UsingTemplateFile:     usingFile,
+	}
+}
