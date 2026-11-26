@@ -352,6 +352,23 @@ func ensureDirNoSymlink(dir string) error {
 			return fmt.Errorf("%w: parent component is not a directory", ErrInvalidConfig)
 		}
 	}
+	target := cur
+	if target == "" {
+		target = dir
+	}
+	leafInfo, err := os.Lstat(target)
+	if err != nil {
+		return err
+	}
+	if leafInfo.Mode()&os.ModeSymlink != 0 {
+		return fmt.Errorf("%w: %s", ErrSymlink, filepath.Base(target))
+	}
+	if !leafInfo.IsDir() {
+		return fmt.Errorf("%w: parent component is not a directory", ErrInvalidConfig)
+	}
+	if leafInfo.Mode().Perm()&0o077 != 0 {
+		return fmt.Errorf("%w: directory mode %04o exceeds 0700", ErrInsecurePermissions, leafInfo.Mode().Perm())
+	}
 	return nil
 }
 

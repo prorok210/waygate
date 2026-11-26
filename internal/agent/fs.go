@@ -31,6 +31,17 @@ var (
 // ReadRegularFileNoSymlink safely reads up to maxBytes from a regular file while
 // strictly refusing to traverse or open any symlink along the path.
 func ReadRegularFileNoSymlink(path string, maxBytes int64) ([]byte, error) {
+	return readRegularFileNoSymlink(path, maxBytes, false)
+}
+
+// readPrivateFileNoSymlink safely reads a sensitive regular file (such as Xray config.json
+// containing REALITY private keys and upstream credentials) while refusing symlinks and
+// rejecting file permissions looser than 0600.
+func readPrivateFileNoSymlink(path string, maxBytes int64) ([]byte, error) {
+	return readRegularFileNoSymlink(path, maxBytes, true)
+}
+
+func readRegularFileNoSymlink(path string, maxBytes int64, requirePrivateMode bool) ([]byte, error) {
 	if maxBytes <= 0 {
 		return nil, fmt.Errorf("%w: maxBytes must be positive", ErrInvalidPath)
 	}
@@ -60,6 +71,9 @@ func ReadRegularFileNoSymlink(path string, maxBytes int64) ([]byte, error) {
 	}
 	if !fi.Mode().IsRegular() {
 		return nil, fmt.Errorf("%w: target is not a regular file", ErrInvalidPath)
+	}
+	if requirePrivateMode && fi.Mode().Perm()&^fileMode != 0 {
+		return nil, fmt.Errorf("%w: mode %04o exceeds 0600", ErrInsecurePermissions, fi.Mode().Perm())
 	}
 
 	lr := &io.LimitedReader{R: f, N: maxBytes + 1}
@@ -218,7 +232,7 @@ func mkdirTemp0700(baseDir, prefix string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if err := ensureDirNoSymlink(cleanBase); err != nil {
+	if err := ensureDirNoSymlinkMode(cleanBase, false); err != nil {
 		return "", err
 	}
 
@@ -278,6 +292,10 @@ func checkNoSymlinkPath(clean string, allowMissing bool) error {
 }
 
 func ensureDirNoSymlink(dir string) error {
+	return ensureDirNoSymlinkMode(dir, true)
+}
+
+func ensureDirNoSymlinkMode(dir string, requirePrivateLeaf bool) error {
 	components, cur := splitPathComponents(dir)
 	for _, part := range components {
 		if cur == "" {
@@ -320,6 +338,25 @@ func ensureDirNoSymlink(dir string) error {
 		}
 		if !info.IsDir() {
 			return fmt.Errorf("%w: parent component is not a directory", ErrInvalidPath)
+		}
+	}
+	if requirePrivateLeaf {
+		target := cur
+		if target == "" {
+			target = dir
+		}
+		info, err := os.Lstat(target)
+		if err != nil {
+			return err
+		}
+		if info.Mode()&os.ModeSymlink != 0 {
+			return fmt.Errorf("%w: %s", ErrSymlink, filepath.Base(target))
+		}
+		if !info.IsDir() {
+			return fmt.Errorf("%w: target path is not a directory", ErrInvalidPath)
+		}
+		if info.Mode().Perm()&0o077 != 0 {
+			return fmt.Errorf("%w: directory mode %04o exceeds 0700", ErrInsecurePermissions, info.Mode().Perm())
 		}
 	}
 	return nil

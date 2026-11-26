@@ -61,15 +61,18 @@ func Open(dbPath string) (*Store, error) {
 		}
 		cleanPath = filepath.Clean(absPath)
 
-		parentDir := filepath.Dir(cleanPath)
-		if err := ensureSecureParentDir(parentDir); err != nil {
+		// Reject symlinks on ancestors, the SQLite file, and its WAL/SHM sidecar paths before opening.
+		if err := checkNoSymlinkAncestors(cleanPath); err != nil {
 			return nil, err
 		}
-		// Reject symlinks on the SQLite file and its WAL/SHM sidecar paths before opening.
 		for _, p := range []string{cleanPath, cleanPath + "-wal", cleanPath + "-shm"} {
 			if err := rejectIfSymlinkOrNonRegular(p); err != nil {
 				return nil, err
 			}
+		}
+		parentDir := filepath.Dir(cleanPath)
+		if err := ensureSecureParentDir(parentDir); err != nil {
+			return nil, err
 		}
 		if err := ensureSecureFile(cleanPath); err != nil {
 			return nil, err
@@ -93,22 +96,33 @@ func Open(dbPath string) (*Store, error) {
 		memory: isMemory,
 	}
 
-	if err := s.configurePragmas(); err != nil {
-		_ = db.Close()
-		return nil, err
-	}
-	if err := s.migrate(); err != nil {
-		_ = db.Close()
-		return nil, err
+	initDB := func() error {
+		if err := s.configurePragmas(); err != nil {
+			return err
+		}
+		if err := s.migrate(); err != nil {
+			return err
+		}
+		if !isMemory {
+			// Ensure DB and WAL/SHM sidecar files created by SQLite have 0600 permissions.
+			for _, p := range []string{cleanPath, cleanPath + "-wal", cleanPath + "-shm"} {
+				if err := hardenExistingRegularFile(p, false); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
 	}
 
-	if !isMemory {
-		// Ensure DB and WAL/SHM sidecar files created by SQLite have 0600 permissions.
-		for _, p := range []string{cleanPath, cleanPath + "-wal", cleanPath + "-shm"} {
-			if err := hardenExistingRegularFile(p, false); err != nil {
-				_ = db.Close()
-				return nil, err
-			}
+	if isMemory {
+		if err := initDB(); err != nil {
+			_ = db.Close()
+			return nil, err
+		}
+	} else {
+		if err := withStrictUmask(initDB); err != nil {
+			_ = db.Close()
+			return nil, err
 		}
 	}
 
@@ -187,14 +201,14 @@ func (s *Store) Backup(ctx context.Context, destPath string) error {
 		return fmt.Errorf("%w: backup destination must differ from live db path", ErrInvalidInput)
 	}
 
-	destDir := filepath.Dir(cleanDest)
-	if err := ensureSecureParentDir(destDir); err != nil {
-		return err
-	}
 	if err := checkNoSymlinkAncestors(cleanDest); err != nil {
 		return err
 	}
 	if err := rejectIfSymlinkOrNonRegular(cleanDest); err != nil {
+		return err
+	}
+	destDir := filepath.Dir(cleanDest)
+	if err := ensureSecureParentDir(destDir); err != nil {
 		return err
 	}
 
@@ -210,7 +224,10 @@ func (s *Store) Backup(ctx context.Context, destPath string) error {
 	}
 
 	tmpPath := filepath.Join(stageDir, "snapshot.db")
-	if _, err := s.db.ExecContext(ctx, "VACUUM INTO ?", tmpPath); err != nil {
+	if err := withStrictUmask(func() error {
+		_, err := s.db.ExecContext(ctx, "VACUUM INTO ?", tmpPath)
+		return err
+	}); err != nil {
 		return fmt.Errorf("store: vacuum into backup: %w", err)
 	}
 

@@ -304,7 +304,7 @@ func NewXrayManager(cfg XrayManagerConfig) (*XrayManager, error) {
 		onConfigApplied:     cfg.OnConfigApplied,
 	}
 
-	if data, err := ReadRegularFileNoSymlink(cleanConfigPath, proto.DefaultMaxBodyBytes); err == nil {
+	if data, err := readPrivateFileNoSymlink(cleanConfigPath, proto.DefaultMaxBodyBytes); err == nil {
 		if inbounds, usersByTag, perr := parseXrayConfigMetadata(data); perr == nil {
 			m.activeHash = sha256Hex(data)
 			m.activeInbounds = inbounds
@@ -338,7 +338,7 @@ func (m *XrayManager) SetOnConfigApplied(fn func(inbounds map[string][]proto.Xra
 // InitialUsers reads the current active config from disk (if present) and returns
 // its parsed per-inbound VLESS users for initializing live user sync tracking.
 func (m *XrayManager) InitialUsers() map[string][]proto.XrayUser {
-	data, err := ReadRegularFileNoSymlink(m.configPath, proto.DefaultMaxBodyBytes)
+	data, err := readPrivateFileNoSymlink(m.configPath, proto.DefaultMaxBodyBytes)
 	if err != nil {
 		return nil
 	}
@@ -442,7 +442,7 @@ func (m *XrayManager) ApplyConfig(ctx context.Context, req proto.ApplyConfigRequ
 
 	// Ensure last-good.json exists before first swap if an active config is already on disk.
 	if _, lerr := os.Lstat(m.lastGoodPath); errors.Is(lerr, os.ErrNotExist) {
-		if existing, rerr := ReadRegularFileNoSymlink(m.configPath, proto.DefaultMaxBodyBytes); rerr == nil {
+		if existing, rerr := readPrivateFileNoSymlink(m.configPath, proto.DefaultMaxBodyBytes); rerr == nil {
 			if werr := writeFileAtomic0600(m.lastGoodPath, existing); werr != nil {
 				return proto.ApplyConfigResponse{}, werr
 			}
@@ -508,7 +508,9 @@ func (m *XrayManager) ApplyConfig(ctx context.Context, req proto.ApplyConfigRequ
 	}, nil
 }
 
-// Restart performs a serialized restart of Xray and verifies that it comes back healthy.
+// Restart performs a serialized restart of Xray, verifies that it comes back healthy,
+// and reloads active config metadata and live user baseline from disk so UserSyncer
+// stays synchronized with the restarted Xray process.
 func (m *XrayManager) Restart(ctx context.Context) proto.RestartResponse {
 	m.applyMu.Lock()
 	defer m.applyMu.Unlock()
@@ -529,7 +531,38 @@ func (m *XrayManager) Restart(ctx context.Context) proto.RestartResponse {
 			Error:       SanitizeError(err),
 		}
 	}
+
 	ver, _ := m.runner.Version(ctx)
+	data, err := readPrivateFileNoSymlink(m.configPath, proto.DefaultMaxBodyBytes)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			m.setState("", nil)
+			if m.onConfigApplied != nil {
+				m.onConfigApplied(nil)
+			}
+			return proto.RestartResponse{
+				Restarted:   true,
+				XrayVersion: ver,
+			}
+		}
+		return proto.RestartResponse{
+			Restarted:   false,
+			XrayVersion: ver,
+			Error:       "xray restarted but failed to reload config state: " + SanitizeError(err),
+		}
+	}
+	inbounds, usersByTag, perr := parseXrayConfigMetadata(data)
+	if perr != nil {
+		return proto.RestartResponse{
+			Restarted:   false,
+			XrayVersion: ver,
+			Error:       "xray restarted but failed to parse config metadata: " + SanitizeError(perr),
+		}
+	}
+	m.setState(sha256Hex(data), inbounds)
+	if m.onConfigApplied != nil {
+		m.onConfigApplied(usersByTag)
+	}
 	return proto.RestartResponse{
 		Restarted:   true,
 		XrayVersion: ver,
@@ -540,7 +573,7 @@ func (m *XrayManager) rollback(ctx context.Context, prevHash string, prevInbound
 	rbCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), m.rollbackTimeout)
 	defer cancel()
 
-	lastGoodData, err := ReadRegularFileNoSymlink(m.lastGoodPath, proto.DefaultMaxBodyBytes)
+	lastGoodData, err := readPrivateFileNoSymlink(m.lastGoodPath, proto.DefaultMaxBodyBytes)
 	if err != nil {
 		return false, prevHash, fmt.Errorf("read last-good config: %w", err)
 	}

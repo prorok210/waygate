@@ -365,3 +365,145 @@ func TestXrayManagerRestartAndExecRunnerValidation(t *testing.T) {
 		t.Fatalf("parseXrayVersionOutput = %q, want 25.1.1", got)
 	}
 }
+
+func TestXrayManagerRestartResyncsUserSyncer(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "state")
+	cfgPath := filepath.Join(dir, "config.json")
+	runner := &mockXrayRunner{running: true, version: "25.2.0"}
+	mockGRPC := &mockGRPCClient{}
+	syncer, err := NewUserSyncer(mockGRPC)
+	if err != nil {
+		t.Fatalf("NewUserSyncer: %v", err)
+	}
+
+	mgr, err := NewXrayManager(XrayManagerConfig{
+		ConfigPath:          cfgPath,
+		Runner:              runner,
+		HealthCheckAttempts: 1,
+		HealthCheckInterval: time.Millisecond,
+		OnConfigApplied:     syncer.ResetFromConfig,
+	})
+	if err != nil {
+		t.Fatalf("NewXrayManager: %v", err)
+	}
+
+	ctx := context.Background()
+	cfg1 := sampleConfigV1() // contains alice@example.com only in direct-v4
+	applyResp, err := mgr.ApplyConfig(ctx, proto.ApplyConfigRequest{
+		ConfigJSON:   json.RawMessage(cfg1),
+		ExpectedHash: sha256Hex(cfg1),
+	})
+	if err != nil || !applyResp.Applied {
+		t.Fatalf("ApplyConfig v1 failed: resp=%+v err=%v", applyResp, err)
+	}
+
+	alice := proto.XrayUser{UUID: "00000000-0000-4000-8000-000000000001", Email: "alice@example.com"}
+	bob := proto.XrayUser{UUID: "00000000-0000-4000-8000-000000000002", Email: "bob@example.com"}
+	desired := proto.SyncUsersRequest{
+		Inbounds: []proto.InboundUsers{{
+			Tag:   "direct-v4",
+			Users: []proto.XrayUser{alice, bob},
+		}},
+	}
+
+	// Live sync adds bob on top of disk config (alice is unchanged).
+	syncResp1, err := syncer.Sync(ctx, desired)
+	if err != nil || syncResp1.Added != 1 || syncResp1.Unchanged != 1 || syncResp1.Removed != 0 {
+		t.Fatalf("initial Sync = (%+v, %v), want Added=1 Unchanged=1", syncResp1, err)
+	}
+	// Repeat sync before restart reports both unchanged.
+	syncResp2, err := syncer.Sync(ctx, desired)
+	if err != nil || syncResp2.Added != 0 || syncResp2.Unchanged != 2 || syncResp2.Removed != 0 {
+		t.Fatalf("pre-restart Sync = (%+v, %v), want Added=0 Unchanged=2", syncResp2, err)
+	}
+
+	// Restart reloads config.json from disk (only alice), so UserSyncer cache must reset to disk state.
+	restartResp := mgr.Restart(ctx)
+	if !restartResp.Restarted || restartResp.Error != "" {
+		t.Fatalf("Restart failed: %+v", restartResp)
+	}
+	snap := syncer.Snapshot()
+	if len(snap["direct-v4"]) != 1 {
+		t.Fatalf("UserSyncer snapshot after Restart = %+v, want only alice from disk config", snap)
+	}
+	if _, hasBob := snap["direct-v4"]["bob@example.com"]; hasBob {
+		t.Fatalf("stale live user bob remained in UserSyncer after Restart")
+	}
+
+	// Subsequent Sync MUST re-add bob via gRPC instead of reporting Unchanged.
+	beforeAdds := len(mockGRPC.added)
+	syncResp3, err := syncer.Sync(ctx, desired)
+	if err != nil || syncResp3.Added != 1 || syncResp3.Unchanged != 1 || syncResp3.Removed != 0 {
+		t.Fatalf("post-restart Sync = (%+v, %v), want Added=1 Unchanged=1", syncResp3, err)
+	}
+	if len(mockGRPC.added) != beforeAdds+1 {
+		t.Fatalf("expected AddUser RPC for bob after Restart, added=%v", mockGRPC.added)
+	}
+
+	// Restart fails closed if config.json permissions were broadened past 0600.
+	if err := os.Chmod(cfgPath, 0o644); err != nil {
+		t.Fatalf("chmod 0644: %v", err)
+	}
+	badRestart := mgr.Restart(ctx)
+	if badRestart.Restarted || badRestart.Error == "" {
+		t.Fatalf("expected Restart to fail closed on 0644 config.json, got %+v", badRestart)
+	}
+	_ = os.Chmod(cfgPath, 0o600)
+}
+
+func TestXrayManagerRejectsInsecureDirAndConfigPermissions(t *testing.T) {
+	base := t.TempDir()
+	runner := &mockXrayRunner{running: true, version: "25.2.0"}
+
+	// 1. Pre-existing 0755 leaf secret directory rejected by NewXrayManager and writeFileAtomic0600.
+	looseDir := filepath.Join(base, "loose-xray")
+	if err := os.Mkdir(looseDir, 0o755); err != nil {
+		t.Fatalf("mkdir loose: %v", err)
+	}
+	if err := os.Chmod(looseDir, 0o755); err != nil {
+		t.Fatalf("chmod loose: %v", err)
+	}
+	if _, err := NewXrayManager(XrayManagerConfig{
+		ConfigPath: filepath.Join(looseDir, "config.json"),
+		Runner:     runner,
+	}); !errors.Is(err, ErrInsecurePermissions) {
+		t.Fatalf("NewXrayManager(0755 dir) err = %v, want ErrInsecurePermissions", err)
+	}
+	if err := writeFileAtomic0600(filepath.Join(looseDir, "config.json"), sampleConfigV1()); !errors.Is(err, ErrInsecurePermissions) {
+		t.Fatalf("writeFileAtomic0600(0755 dir) err = %v, want ErrInsecurePermissions", err)
+	}
+
+	// 2. Pre-existing config.json with permissions looser than 0600 rejected by NewXrayManager.
+	strictDir := filepath.Join(base, "strict-xray")
+	if err := os.Mkdir(strictDir, 0o700); err != nil {
+		t.Fatalf("mkdir strict: %v", err)
+	}
+	cfgPath := filepath.Join(strictDir, "config.json")
+	if err := os.WriteFile(cfgPath, sampleConfigV1(), 0o600); err != nil {
+		t.Fatalf("write config: %v", err)
+	}
+	for _, badMode := range []os.FileMode{0o640, 0o644, 0o660, 0o700} {
+		if err := os.Chmod(cfgPath, badMode); err != nil {
+			t.Fatalf("chmod %04o: %v", badMode, err)
+		}
+		if _, err := NewXrayManager(XrayManagerConfig{
+			ConfigPath: cfgPath,
+			Runner:     runner,
+		}); !errors.Is(err, ErrInsecurePermissions) {
+			t.Fatalf("NewXrayManager(config mode %04o) err = %v, want ErrInsecurePermissions", badMode, err)
+		}
+	}
+
+	// 0400 and 0600 config.json inside 0700 dir are accepted.
+	for _, goodMode := range []os.FileMode{0o400, 0o600} {
+		if err := os.Chmod(cfgPath, goodMode); err != nil {
+			t.Fatalf("chmod %04o: %v", goodMode, err)
+		}
+		if _, err := NewXrayManager(XrayManagerConfig{
+			ConfigPath: cfgPath,
+			Runner:     runner,
+		}); err != nil {
+			t.Fatalf("NewXrayManager(config mode %04o) unexpected err: %v", goodMode, err)
+		}
+	}
+}

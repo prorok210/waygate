@@ -258,6 +258,29 @@ func TestLoadOrCreateKeyAndPermissions(t *testing.T) {
 	if _, err := LoadKey(badLenPath); !errors.Is(err, ErrInvalidKey) {
 		t.Fatalf("bad key length: expected ErrInvalidKey, got %v", err)
 	}
+
+	// Pre-existing leaf secret directory with mode looser than 0700 must be rejected.
+	for _, badDirMode := range []os.FileMode{0o750, 0o755} {
+		looseDir := filepath.Join(base, "loose-"+badDirMode.String())
+		if err := os.Mkdir(looseDir, 0o700); err != nil {
+			t.Fatalf("mkdir loose: %v", err)
+		}
+		if err := os.Chmod(looseDir, badDirMode); err != nil {
+			t.Fatalf("chmod loose %04o: %v", badDirMode, err)
+		}
+		if _, err := LoadOrCreateKey(filepath.Join(looseDir, "master.key")); !errors.Is(err, ErrInsecurePermissions) {
+			t.Fatalf("LoadOrCreateKey(dir mode %04o) err = %v, want ErrInsecurePermissions", badDirMode, err)
+		}
+	}
+
+	// Existing 0600 key inside a directory later broadened to 0755 must also be rejected by LoadOrCreateKey.
+	if err := os.Chmod(keyDir, 0o755); err != nil {
+		t.Fatalf("chmod keyDir 0755: %v", err)
+	}
+	if _, err := LoadOrCreateKey(keyPath); !errors.Is(err, ErrInsecurePermissions) {
+		t.Fatalf("LoadOrCreateKey(broadened dir 0755) err = %v, want ErrInsecurePermissions", err)
+	}
+	_ = os.Chmod(keyDir, 0o700)
 }
 
 func TestKeyFileSymlinkRejection(t *testing.T) {

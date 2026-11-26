@@ -449,6 +449,29 @@ func TestPersistencePermissionsAndSymlinkRejection(t *testing.T) {
 	if err := WriteSecretFile(filepath.Join(linkDir, "new.key"), []byte("test")); !errors.Is(err, ErrSymlink) {
 		t.Fatalf("WriteSecretFile symlink parent: expected ErrSymlink, got %v", err)
 	}
+
+	// Pre-existing leaf secret directories looser than 0700 must be rejected.
+	for _, badDirMode := range []os.FileMode{0o750, 0o755} {
+		looseDir := filepath.Join(base, "loose-pki-"+badDirMode.String())
+		if err := os.Mkdir(looseDir, 0o700); err != nil {
+			t.Fatalf("mkdir loose pki: %v", err)
+		}
+		if err := os.Chmod(looseDir, badDirMode); err != nil {
+			t.Fatalf("chmod loose pki %04o: %v", badDirMode, err)
+		}
+		if err := EnsureDir(looseDir); !errors.Is(err, ErrInsecurePermissions) {
+			t.Fatalf("EnsureDir(%04o) err = %v, want ErrInsecurePermissions", badDirMode, err)
+		}
+		if err := WriteSecretFile(filepath.Join(looseDir, "secret.pem"), []byte("x")); !errors.Is(err, ErrInsecurePermissions) {
+			t.Fatalf("WriteSecretFile(%04o dir) err = %v, want ErrInsecurePermissions", badDirMode, err)
+		}
+		if err := SaveCA(filepath.Join(looseDir, "ca.crt"), filepath.Join(looseDir, "ca.key"), ca); !errors.Is(err, ErrInsecurePermissions) {
+			t.Fatalf("SaveCA(%04o dir) err = %v, want ErrInsecurePermissions", badDirMode, err)
+		}
+		if err := SaveCertKey(filepath.Join(looseDir, "node.crt"), filepath.Join(looseDir, "node.key"), node); !errors.Is(err, ErrInsecurePermissions) {
+			t.Fatalf("SaveCertKey(%04o dir) err = %v, want ErrInsecurePermissions", badDirMode, err)
+		}
+	}
 }
 
 func TestNegativeCAAndTLSConfigInputs(t *testing.T) {
