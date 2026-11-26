@@ -154,24 +154,27 @@ func (rl *RateLimiter) evictLocked(cutoff time.Time) {
 // ClientIP extracts a normalized client IP key for rate limiting.
 // By default (trustProxy=false), X-Forwarded-For / X-Real-IP headers are ignored
 // so callers cannot spoof arbitrary IPs to bypass rate limiting.
+// When trustProxy=true and RemoteAddr is loopback, X-Forwarded-For is scanned
+// backwards across all header lines and comma-separated tokens (taking the rightmost
+// valid IP from the last header line) so multiple header lines cannot be spoofed.
 func ClientIP(r *http.Request, trustProxy bool) string {
 	if r == nil {
 		return "unknown"
 	}
 	remoteIP := parseRemoteIP(r.RemoteAddr)
 	if trustProxy && remoteIP.IsValid() && remoteIP.IsLoopback() {
-		if xff := strings.TrimSpace(r.Header.Get("X-Forwarded-For")); xff != "" {
-			// Take the right-most valid IP appended by the trusted local proxy,
-			// or first if only one entry is present.
-			parts := strings.Split(xff, ",")
+		xffVals := r.Header.Values("X-Forwarded-For")
+		for h := len(xffVals) - 1; h >= 0; h-- {
+			parts := strings.Split(xffVals[h], ",")
 			for i := len(parts) - 1; i >= 0; i-- {
-				if ip, err := netip.ParseAddr(strings.TrimSpace(parts[i])); err == nil && ip.IsValid() {
+				if ip, err := netip.ParseAddr(strings.TrimSpace(parts[i])); err == nil && ip.IsValid() && ip.Zone() == "" {
 					return ip.Unmap().String()
 				}
 			}
 		}
-		if xri := strings.TrimSpace(r.Header.Get("X-Real-IP")); xri != "" {
-			if ip, err := netip.ParseAddr(xri); err == nil && ip.IsValid() {
+		xriVals := r.Header.Values("X-Real-IP")
+		for h := len(xriVals) - 1; h >= 0; h-- {
+			if ip, err := netip.ParseAddr(strings.TrimSpace(xriVals[h])); err == nil && ip.IsValid() && ip.Zone() == "" {
 				return ip.Unmap().String()
 			}
 		}
@@ -180,6 +183,11 @@ func ClientIP(r *http.Request, trustProxy bool) string {
 		return remoteIP.Unmap().String()
 	}
 	return "unknown"
+}
+
+func isLoopbackRemote(remoteAddr string) bool {
+	ip := parseRemoteIP(remoteAddr)
+	return ip.IsValid() && ip.IsLoopback()
 }
 
 func parseRemoteIP(remoteAddr string) netip.Addr {

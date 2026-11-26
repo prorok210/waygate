@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/netip"
@@ -565,12 +566,16 @@ func (s *Server) handleCreateUser(w http.ResponseWriter, r *http.Request, ac *au
 		return
 	}
 
-	_ = s.auth.Audit().Record(r.Context(), ac.Admin.Username, "user.create", "user", strconv.FormatInt(user.ID, 10), map[string]any{
+	auditMeta := map[string]any{
 		"username":      user.Username,
 		"status":        user.Status,
 		"assigned_slot": user.AssignedSlot,
 		"allow_direct":  user.AllowDirect,
-	})
+	}
+	if user.Status == xray.UserStatusActive {
+		s.maybeSyncUsersLive(w, r, "user.create", user.ID, auditMeta)
+	}
+	_ = s.auth.Audit().Record(r.Context(), ac.Admin.Username, "user.create", "user", strconv.FormatInt(user.ID, 10), auditMeta)
 	writeJSON(w, http.StatusCreated, userToDTO(*user, s.subPreviewer))
 }
 
@@ -606,6 +611,12 @@ func (s *Server) handlePatchUser(w http.ResponseWriter, r *http.Request, ac *aut
 		writeStoreError(w, err, "user not found", "")
 		return
 	}
+
+	prevUsername := user.Username
+	prevStatus := user.Status
+	prevSlot := user.AssignedSlot
+	prevUUID := user.VLESSUUID
+	prevAllowDirect := user.AllowDirect
 
 	if req.Username != nil {
 		username, err := validateVPNUsername(*req.Username)
@@ -669,22 +680,73 @@ func (s *Server) handlePatchUser(w http.ResponseWriter, r *http.Request, ac *aut
 		return
 	}
 
-	_ = s.auth.Audit().Record(r.Context(), ac.Admin.Username, "user.update", "user", strconv.FormatInt(user.ID, 10), map[string]any{
+	auditMeta := map[string]any{
 		"username":      user.Username,
 		"status":        user.Status,
 		"assigned_slot": user.AssignedSlot,
 		"reset_traffic": req.ResetTraffic,
-	})
+	}
+	statusAffectsLive := prevStatus != user.Status && (prevStatus == xray.UserStatusActive || user.Status == xray.UserStatusActive)
+	activeConfigChanged := user.Status == xray.UserStatusActive &&
+		(prevSlot != user.AssignedSlot || prevUUID != user.VLESSUUID || prevAllowDirect != user.AllowDirect || prevUsername != user.Username)
+	if statusAffectsLive || activeConfigChanged {
+		s.maybeSyncUsersLive(w, r, "user.update", user.ID, auditMeta)
+	}
+	_ = s.auth.Audit().Record(r.Context(), ac.Admin.Username, "user.update", "user", strconv.FormatInt(user.ID, 10), auditMeta)
 	writeJSON(w, http.StatusOK, userToDTO(*user, s.subPreviewer))
 }
 
 func (s *Server) handleDeleteUser(w http.ResponseWriter, r *http.Request, ac *auth.AuthContext, id int64) {
+	existing, err := s.store.GetUserByID(r.Context(), id)
+	if err != nil {
+		writeStoreError(w, err, "user not found", "")
+		return
+	}
 	if err := s.store.DeleteUser(r.Context(), id); err != nil {
 		writeStoreError(w, err, "user not found", "")
 		return
 	}
-	_ = s.auth.Audit().Record(r.Context(), ac.Admin.Username, "user.delete", "user", strconv.FormatInt(id, 10), nil)
+	auditMeta := map[string]any{}
+	if existing.Status == xray.UserStatusActive {
+		s.maybeSyncUsersLive(w, r, "user.delete", id, auditMeta)
+	}
+	if len(auditMeta) == 0 {
+		auditMeta = nil
+	}
+	_ = s.auth.Audit().Record(r.Context(), ac.Admin.Username, "user.delete", "user", strconv.FormatInt(id, 10), auditMeta)
 	writeJSON(w, http.StatusOK, OKResponse{OK: true})
+}
+
+type liveUserSyncer interface {
+	SyncUsersLive(ctx context.Context) error
+}
+
+// maybeSyncUsersLive invokes SyncUsersLive on s.nodes when the wired NodeController
+// supports live user synchronization. Sync failures are logged and surfaced via
+// X-Waygate-Sync-Warning and audit metadata without rolling back the persisted DB mutation.
+func (s *Server) maybeSyncUsersLive(w http.ResponseWriter, r *http.Request, action string, userID int64, auditMeta map[string]any) {
+	if s.nodes == nil {
+		return
+	}
+	syncer, ok := s.nodes.(liveUserSyncer)
+	if !ok {
+		return
+	}
+	if err := syncer.SyncUsersLive(r.Context()); err != nil {
+		slog.WarnContext(r.Context(), "live user sync failed after user mutation",
+			slog.String("action", action),
+			slog.Int64("user_id", userID),
+			slog.String("error", err.Error()),
+		)
+		w.Header().Set("X-Waygate-Sync-Warning", "live user sync failed")
+		if auditMeta != nil {
+			auditMeta["live_sync_ok"] = false
+		}
+		return
+	}
+	if auditMeta != nil {
+		auditMeta["live_sync_ok"] = true
+	}
 }
 
 func (s *Server) routeUserRotateToken(w http.ResponseWriter, r *http.Request) {
@@ -778,9 +840,11 @@ func (s *Server) validateNodeModel(ctx context.Context, n *store.Node) error {
 	if n.Role != xray.RoleExit && n.Role != xray.RoleRelay {
 		return errors.New("role must be 'exit' or 'relay'")
 	}
-	if err := validateAgentAddr(n.AgentAddr); err != nil {
+	canonAddr, err := validateAgentAddr(n.AgentAddr)
+	if err != nil {
 		return err
 	}
+	n.AgentAddr = canonAddr
 	if n.PublicIPv4 != "" {
 		ip, err := ipmgmt.ValidatePublicIPFamily(n.PublicIPv4, ipmgmt.FamilyIPv4)
 		if err != nil {
@@ -860,61 +924,44 @@ func validateVPNUsername(raw string) (string, error) {
 	return u, nil
 }
 
-func validateAgentAddr(addr string) error {
-	if addr == "" || strings.ContainsAny(addr, " \t\r\n/\\@?#%") || strings.Contains(addr, "://") {
-		return errors.New("agent_addr must be host:port without scheme, zone, or path")
+// validateAgentAddr strictly requires a canonical literal loopback (127.0.0.0/8, ::1)
+// or RFC 1918 / ULA (fc00::/7) ip:port without scheme, zone, or path, matching
+// internal/sync and agent mTLS expectations.
+func validateAgentAddr(addr string) (string, error) {
+	if addr == "" || strings.TrimSpace(addr) != addr || strings.ContainsAny(addr, " \t\r\n/\\@?#%") || strings.Contains(addr, "://") {
+		return "", errors.New("agent_addr must be literal ip:port without scheme, zone, or path")
+	}
+	for _, r := range addr {
+		if r < 0x20 || r == 0x7f {
+			return "", errors.New("agent_addr contains control characters")
+		}
 	}
 	host, portStr, err := net.SplitHostPort(addr)
 	if err != nil || host == "" {
-		return errors.New("agent_addr must be valid host:port")
+		return "", errors.New("agent_addr must be valid ip:port")
 	}
 	if err := validatePortString(portStr); err != nil {
-		return errors.New("agent_addr has invalid port")
+		return "", errors.New("agent_addr has invalid port")
 	}
-	if ip, err := netip.ParseAddr(host); err == nil {
-		u := ip.Unmap()
-		if u.IsUnspecified() || u.IsMulticast() || u.IsLinkLocalUnicast() || u.IsLinkLocalMulticast() {
-			return errors.New("agent_addr cannot be wildcard, link-local, or multicast IP")
-		}
-		for _, pfx := range allowedAdminPrefixes {
-			if pfx.Contains(u) {
-				return nil
-			}
-		}
-		return errors.New("agent_addr IP must be loopback or RFC 1918 / ULA overlay address")
+	ip, err := netip.ParseAddr(host)
+	if err != nil || !ip.IsValid() {
+		return "", errors.New("agent_addr host must be a literal loopback or RFC 1918 / ULA IP")
 	}
-	// Allow clean DNS hostname for internal overlay DNS, rejecting numeric IPv4 obfuscation.
-	if err := validateOverlayHostname(host); err != nil {
-		return errors.New("agent_addr must be a loopback/overlay IP or valid hostname")
+	if ip.Zone() != "" || ip.Is4In6() {
+		return "", errors.New("agent_addr must use a canonical IPv4 or IPv6 literal without zone or IPv4-mapped form")
 	}
-	return nil
-}
-
-func validateOverlayHostname(host string) error {
-	lower := strings.ToLower(host)
-	if len(lower) == 0 || len(lower) > 253 || strings.HasPrefix(lower, ".") || strings.HasSuffix(lower, ".") {
-		return errors.New("invalid hostname")
+	if ip.Is4() && strings.HasPrefix(addr, "[") {
+		return "", errors.New("agent_addr IPv4 literal must not be bracketed")
 	}
-	labels := strings.Split(lower, ".")
-	allNumeric := true
-	for _, lbl := range labels {
-		if len(lbl) == 0 || len(lbl) > 63 || lbl[0] == '-' || lbl[len(lbl)-1] == '-' {
-			return errors.New("invalid hostname label")
-		}
-		if _, err := strconv.ParseUint(lbl, 0, 64); err != nil {
-			allNumeric = false
-		}
-		for i := 0; i < len(lbl); i++ {
-			c := lbl[i]
-			if !((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-') {
-				return errors.New("invalid hostname character")
-			}
+	if ip.IsUnspecified() || ip.IsMulticast() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() {
+		return "", errors.New("agent_addr cannot be wildcard, link-local, or multicast IP")
+	}
+	for _, pfx := range allowedAdminPrefixes {
+		if pfx.Contains(ip) {
+			return net.JoinHostPort(ip.String(), portStr), nil
 		}
 	}
-	if allNumeric {
-		return errors.New("numeric IP obfuscation is forbidden")
-	}
-	return nil
+	return "", errors.New("agent_addr IP must be loopback or RFC 1918 / ULA overlay address")
 }
 
 func encodeRelaySlotPorts(ports map[int]int) (string, error) {

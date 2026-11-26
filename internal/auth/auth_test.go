@@ -213,7 +213,7 @@ func TestSessionLifecycleAndSHA256Storage(t *testing.T) {
 	rec := httptest.NewRecorder()
 	httpsReq := httptest.NewRequest(http.MethodPost, "https://admin.example.com/api/v1/auth/login", nil)
 	httpsReq.TLS = &tls.ConnectionState{}
-	SetSessionCookies(rec, httpsReq, loginRes.SessionToken, loginRes.CSRFToken, loginRes.ExpiresAt, now)
+	SetSessionCookies(rec, httpsReq, loginRes.SessionToken, loginRes.CSRFToken, loginRes.ExpiresAt, now, CookieOptions{})
 	cookies := rec.Result().Cookies()
 	if len(cookies) != 2 {
 		t.Fatalf("expected 2 cookies, got %d", len(cookies))
@@ -230,14 +230,22 @@ func TestSessionLifecycleAndSHA256Storage(t *testing.T) {
 		}
 	}
 
-	// Verify X-Forwarded-Proto: https also marks Secure=true.
+	// Verify X-Forwarded-Proto: https marks Secure=true ONLY when TrustProxy=true and RemoteAddr is loopback.
 	recProxy := httptest.NewRecorder()
 	proxyReq := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:8090/api/v1/auth/login", nil)
+	proxyReq.RemoteAddr = "127.0.0.1:54321"
 	proxyReq.Header.Set("X-Forwarded-Proto", "https")
-	SetSessionCookies(recProxy, proxyReq, loginRes.SessionToken, loginRes.CSRFToken, loginRes.ExpiresAt, now)
+	SetSessionCookies(recProxy, proxyReq, loginRes.SessionToken, loginRes.CSRFToken, loginRes.ExpiresAt, now, CookieOptions{TrustProxy: true})
 	for _, c := range recProxy.Result().Cookies() {
 		if !c.Secure {
-			t.Fatalf("expected Secure=true under X-Forwarded-Proto: https for %s", c.Name)
+			t.Fatalf("expected Secure=true under trusted loopback X-Forwarded-Proto: https for %s", c.Name)
+		}
+	}
+	recUntrusted := httptest.NewRecorder()
+	SetSessionCookies(recUntrusted, proxyReq, loginRes.SessionToken, loginRes.CSRFToken, loginRes.ExpiresAt, now, CookieOptions{TrustProxy: false})
+	for _, c := range recUntrusted.Result().Cookies() {
+		if c.Secure {
+			t.Fatalf("expected Secure=false when TrustProxy=false for %s", c.Name)
 		}
 	}
 
@@ -421,7 +429,7 @@ func TestCSRFValidation(t *testing.T) {
 
 	// Safe GET skips CSRF token check.
 	getReq := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:8090/api/v1/nodes", nil)
-	if err := ValidateCSRF(getReq, csrfTok); err != nil {
+	if err := ValidateCSRF(getReq, csrfTok, false); err != nil {
 		t.Fatalf("GET should not require CSRF: %v", err)
 	}
 
@@ -431,53 +439,62 @@ func TestCSRFValidation(t *testing.T) {
 	okReq.Header.Set("Origin", "http://127.0.0.1:8090")
 	okReq.Header.Set("Sec-Fetch-Site", "same-origin")
 	okReq.Header.Set(CSRFHeaderName, csrfTok)
-	if err := ValidateCSRF(okReq, csrfTok); err != nil {
+	if err := ValidateCSRF(okReq, csrfTok, false); err != nil {
 		t.Fatalf("expected valid same-origin CSRF to pass: %v", err)
 	}
 
-	// HTTPS proxy with default port normalization passes.
+	// HTTPS proxy from loopback with trustProxy=true and default port normalization passes.
 	httpsReq := httptest.NewRequest(http.MethodDelete, "http://admin.example.com/api/v1/users/1", nil)
+	httpsReq.RemoteAddr = "127.0.0.1:54321"
 	httpsReq.Host = "admin.example.com"
 	httpsReq.Header.Set("X-Forwarded-Proto", "https")
 	httpsReq.Header.Set("Origin", "https://admin.example.com:443")
 	httpsReq.Header.Set("Sec-Fetch-Site", "same-origin")
 	httpsReq.Header.Set(CSRFHeaderName, csrfTok)
-	if err := ValidateCSRF(httpsReq, csrfTok); err != nil {
-		t.Fatalf("expected HTTPS normalized origin to pass: %v", err)
+	if err := ValidateCSRF(httpsReq, csrfTok, true); err != nil {
+		t.Fatalf("expected HTTPS normalized origin to pass under trusted loopback proxy: %v", err)
+	}
+	// Same request with trustProxy=false must fail closed (untrusted X-Forwarded-Proto ignored).
+	if err := ValidateCSRF(httpsReq, csrfTok, false); !errors.Is(err, ErrCrossSiteRequest) {
+		t.Fatalf("expected ErrCrossSiteRequest when trustProxy=false with https Origin over plain HTTP, got %v", err)
 	}
 
 	// Missing / wrong CSRF token fails.
 	noTok := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:8090/api/v1/users", nil)
 	noTok.Host = "127.0.0.1:8090"
-	if err := ValidateCSRF(noTok, csrfTok); !errors.Is(err, ErrInvalidCSRFToken) {
+	if err := ValidateCSRF(noTok, csrfTok, false); !errors.Is(err, ErrInvalidCSRFToken) {
 		t.Fatalf("expected ErrInvalidCSRFToken when missing, got %v", err)
 	}
 
 	badTok := httptest.NewRequest(http.MethodPatch, "http://127.0.0.1:8090/api/v1/users/1", nil)
 	badTok.Host = "127.0.0.1:8090"
 	badTok.Header.Set(CSRFHeaderName, "wrong-token")
-	if err := ValidateCSRF(badTok, csrfTok); !errors.Is(err, ErrInvalidCSRFToken) {
+	if err := ValidateCSRF(badTok, csrfTok, false); !errors.Is(err, ErrInvalidCSRFToken) {
 		t.Fatalf("expected ErrInvalidCSRFToken on mismatch, got %v", err)
 	}
 
 	// Cross-site Origin / null Origin / bad Sec-Fetch-Site / scheme mismatch / bad Referer all fail closed.
 	crossCases := []struct {
-		name    string
-		origin  string
-		sfs     string
-		referer string
-		xfp     string
+		name       string
+		origin     string
+		sfs        string
+		referer    string
+		xfp        string
+		remoteAddr string
+		trustProxy bool
 	}{
-		{"cross-origin", "http://evil.example.com", "same-origin", "", ""},
-		{"null-origin", "null", "", "", ""},
-		{"scheme-downgrade", "http://127.0.0.1:8090", "same-origin", "", "https"},
-		{"sfs-cross-site", "http://127.0.0.1:8090", "cross-site", "", ""},
-		{"sfs-same-site", "http://127.0.0.1:8090", "same-site", "", ""},
-		{"cross-referer", "", "", "http://evil.example.com/pwn", ""},
+		{"cross-origin", "http://evil.example.com", "same-origin", "", "", "127.0.0.1:54321", false},
+		{"null-origin", "null", "", "", "", "127.0.0.1:54321", false},
+		{"scheme-downgrade", "http://127.0.0.1:8090", "same-origin", "", "https", "127.0.0.1:54321", true},
+		{"non-loopback-xfp-spoof", "https://127.0.0.1:8090", "same-origin", "", "https", "198.51.100.10:54321", true},
+		{"sfs-cross-site", "http://127.0.0.1:8090", "cross-site", "", "", "127.0.0.1:54321", false},
+		{"sfs-same-site", "http://127.0.0.1:8090", "same-site", "", "", "127.0.0.1:54321", false},
+		{"cross-referer", "", "", "http://evil.example.com/pwn", "", "127.0.0.1:54321", false},
 	}
 	for _, tc := range crossCases {
 		r := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:8090/api/v1/users", nil)
 		r.Host = "127.0.0.1:8090"
+		r.RemoteAddr = tc.remoteAddr
 		if tc.origin != "" {
 			r.Header.Set("Origin", tc.origin)
 		}
@@ -491,7 +508,7 @@ func TestCSRFValidation(t *testing.T) {
 			r.Header.Set("X-Forwarded-Proto", tc.xfp)
 		}
 		r.Header.Set(CSRFHeaderName, csrfTok)
-		if err := ValidateCSRF(r, csrfTok); !errors.Is(err, ErrCrossSiteRequest) {
+		if err := ValidateCSRF(r, csrfTok, tc.trustProxy); !errors.Is(err, ErrCrossSiteRequest) {
 			t.Fatalf("%s: expected ErrCrossSiteRequest, got %v", tc.name, err)
 		}
 	}
@@ -502,7 +519,7 @@ func TestCSRFValidation(t *testing.T) {
 	dupOrigin.Header.Add("Origin", "http://127.0.0.1:8090")
 	dupOrigin.Header.Add("Origin", "http://evil.example.com")
 	dupOrigin.Header.Set(CSRFHeaderName, csrfTok)
-	if err := ValidateCSRF(dupOrigin, csrfTok); !errors.Is(err, ErrCrossSiteRequest) {
+	if err := ValidateCSRF(dupOrigin, csrfTok, false); !errors.Is(err, ErrCrossSiteRequest) {
 		t.Fatalf("expected ErrCrossSiteRequest on duplicate Origin, got %v", err)
 	}
 
@@ -510,7 +527,7 @@ func TestCSRFValidation(t *testing.T) {
 	emptyOrigin.Host = "127.0.0.1:8090"
 	emptyOrigin.Header["Origin"] = []string{""}
 	emptyOrigin.Header.Set(CSRFHeaderName, csrfTok)
-	if err := ValidateCSRF(emptyOrigin, csrfTok); !errors.Is(err, ErrCrossSiteRequest) {
+	if err := ValidateCSRF(emptyOrigin, csrfTok, false); !errors.Is(err, ErrCrossSiteRequest) {
 		t.Fatalf("expected ErrCrossSiteRequest on empty Origin header, got %v", err)
 	}
 }
@@ -609,5 +626,263 @@ func TestAuditRedaction(t *testing.T) {
 	}
 	if !strings.Contains(meta, `"username":"alice"`) || !strings.Contains(meta, `"safe":"ok"`) {
 		t.Fatalf("safe audit fields should be preserved: %s", meta)
+	}
+}
+
+func TestIsSecureRequestAndSecureCookiesPolicy(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name       string
+		remoteAddr string
+		tls        bool
+		xfpHeaders []string
+		trustProxy bool
+		want       bool
+	}{
+		{"direct-tls-untrusted", "198.51.100.10:1234", true, nil, false, true},
+		{"xfp-ignored-when-trustProxy-false", "127.0.0.1:1234", false, []string{"https"}, false, false},
+		{"xfp-ignored-from-non-loopback", "198.51.100.10:1234", false, []string{"https"}, true, false},
+		{"loopback-v4-single-https", "127.0.0.1:1234", false, []string{"https"}, true, true},
+		{"loopback-v6-single-https", "[::1]:1234", false, []string{"HTTPS"}, true, true},
+		{"downgrade-prevented-rightmost-wins", "127.0.0.1:1234", false, []string{"http, https"}, true, true},
+		{"spoof-upgrade-blocked-rightmost-http", "127.0.0.1:1234", false, []string{"https, http"}, true, false},
+		{"multi-header-last-line-https", "127.0.0.1:1234", false, []string{"http", "https"}, true, true},
+		{"multi-header-last-line-http", "127.0.0.1:1234", false, []string{"https", "http"}, true, false},
+		{"multi-header-last-line-comma-https", "127.0.0.1:1234", false, []string{"http", "http, https"}, true, true},
+		{"multi-header-trailing-empty-fail-closed", "127.0.0.1:1234", false, []string{"https", ""}, true, false},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			r := httptest.NewRequest(http.MethodPost, "http://admin.example.com/api/v1/auth/login", nil)
+			r.RemoteAddr = tc.remoteAddr
+			if tc.tls {
+				r.TLS = &tls.ConnectionState{}
+			}
+			for _, v := range tc.xfpHeaders {
+				r.Header.Add("X-Forwarded-Proto", v)
+			}
+			if got := IsSecureRequest(r, tc.trustProxy); got != tc.want {
+				t.Fatalf("IsSecureRequest() = %v, want %v", got, tc.want)
+			}
+		})
+	}
+
+	// Verify ValidateSameOrigin uses rightmost X-Forwarded-Proto under trusted loopback proxy.
+	reqDowngrade := httptest.NewRequest(http.MethodPost, "http://admin.example.com/api/v1/auth/login", nil)
+	reqDowngrade.RemoteAddr = "127.0.0.1:50000"
+	reqDowngrade.Host = "admin.example.com"
+	reqDowngrade.Header.Add("X-Forwarded-Proto", "http")
+	reqDowngrade.Header.Add("X-Forwarded-Proto", "http, https")
+	reqDowngrade.Header.Set("Origin", "https://admin.example.com")
+	reqDowngrade.Header.Set("Sec-Fetch-Site", "same-origin")
+	if err := ValidateSameOrigin(reqDowngrade, true); err != nil {
+		t.Fatalf("expected rightmost https to match https Origin, got %v", err)
+	}
+
+	// Verify SecureCookies policy: always / never / auto across set and clear helpers.
+	now := time.Date(2026, 4, 1, 12, 0, 0, 0, time.UTC)
+	plainReq := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:8090/api/v1/auth/login", nil)
+	plainReq.RemoteAddr = "127.0.0.1:50001"
+	tlsReq := httptest.NewRequest(http.MethodPost, "https://admin.example.com/api/v1/auth/login", nil)
+	tlsReq.TLS = &tls.ConnectionState{}
+
+	recAlways := httptest.NewRecorder()
+	SetSessionCookies(recAlways, plainReq, "tok", "csrf", now.Add(time.Hour), now, CookieOptions{SecurePolicy: SecureCookiesAlways})
+	for _, c := range recAlways.Result().Cookies() {
+		if !c.Secure {
+			t.Fatalf("SecurePolicy=always must force Secure=true on %s", c.Name)
+		}
+	}
+
+	recNever := httptest.NewRecorder()
+	SetSessionCookies(recNever, tlsReq, "tok", "csrf", now.Add(time.Hour), now, CookieOptions{SecurePolicy: SecureCookiesNever})
+	for _, c := range recNever.Result().Cookies() {
+		if c.Secure {
+			t.Fatalf("SecurePolicy=never must force Secure=false on %s", c.Name)
+		}
+	}
+
+	recClearAlways := httptest.NewRecorder()
+	ClearSessionCookies(recClearAlways, plainReq, CookieOptions{SecurePolicy: SecureCookiesAlways})
+	for _, c := range recClearAlways.Result().Cookies() {
+		if !c.Secure || c.MaxAge != -1 {
+			t.Fatalf("ClearSessionCookies with always must set Secure=true and MaxAge=-1 on %s: %+v", c.Name, c)
+		}
+	}
+}
+
+func TestClientIPMultiHeaderXFF(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name       string
+		remoteAddr string
+		xffHeaders []string
+		xriHeaders []string
+		trustProxy bool
+		want       string
+	}{
+		{
+			name:       "untrusted-proxy-ignores-multi-xff",
+			remoteAddr: "127.0.0.1:54321",
+			xffHeaders: []string{"203.0.113.1", "198.51.100.50"},
+			trustProxy: false,
+			want:       "127.0.0.1",
+		},
+		{
+			name:       "non-loopback-remote-ignores-xff",
+			remoteAddr: "198.51.100.25:54321",
+			xffHeaders: []string{"203.0.113.1", "203.0.113.2"},
+			trustProxy: true,
+			want:       "198.51.100.25",
+		},
+		{
+			name:       "loopback-multi-xff-lines-takes-last-line",
+			remoteAddr: "127.0.0.1:54321",
+			xffHeaders: []string{"203.0.113.99", "198.51.100.42"},
+			trustProxy: true,
+			want:       "198.51.100.42",
+		},
+		{
+			name:       "loopback-multi-xff-lines-rightmost-token-on-last-line",
+			remoteAddr: "127.0.0.1:54321",
+			xffHeaders: []string{"203.0.113.10", "203.0.113.20, 198.51.100.77"},
+			trustProxy: true,
+			want:       "198.51.100.77",
+		},
+		{
+			name:       "ipv6-loopback-multi-xff-lines",
+			remoteAddr: "[::1]:54321",
+			xffHeaders: []string{"2001:db8::1", "2001:db8::99"},
+			trustProxy: true,
+			want:       "2001:db8::99",
+		},
+		{
+			name:       "zoned-ip-skipped",
+			remoteAddr: "127.0.0.1:54321",
+			xffHeaders: []string{"198.51.100.55, fe80::1%eth0"},
+			trustProxy: true,
+			want:       "198.51.100.55",
+		},
+		{
+			name:       "multi-x-real-ip-takes-last",
+			remoteAddr: "127.0.0.1:54321",
+			xriHeaders: []string{"203.0.113.1", "198.51.100.88"},
+			trustProxy: true,
+			want:       "198.51.100.88",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:8090/api/v1/auth/login", nil)
+			req.RemoteAddr = tc.remoteAddr
+			for _, h := range tc.xffHeaders {
+				req.Header.Add("X-Forwarded-For", h)
+			}
+			for _, h := range tc.xriHeaders {
+				req.Header.Add("X-Real-IP", h)
+			}
+			if got := ClientIP(req, tc.trustProxy); got != tc.want {
+				t.Fatalf("ClientIP() = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestTOTPEnableDisableRevokesAllSessionsAndRotates(t *testing.T) {
+	now := time.Date(2026, 2, 15, 10, 0, 0, 0, time.UTC)
+	mgr, st, _ := newTestManager(t, &now)
+	ctx := context.Background()
+
+	pwd := newTestPassword(t)
+	admin, err := mgr.CreateAdmin(ctx, "rotadmin", pwd)
+	if err != nil {
+		t.Fatalf("CreateAdmin: %v", err)
+	}
+
+	// Create two active sessions (e.g., caller + stolen session).
+	s1, err := mgr.Login(ctx, "rotadmin", pwd, "192.0.2.10")
+	if err != nil {
+		t.Fatalf("Login s1: %v", err)
+	}
+	s2, err := mgr.Login(ctx, "rotadmin", pwd, "192.0.2.20")
+	if err != nil {
+		t.Fatalf("Login s2: %v", err)
+	}
+
+	setup, err := mgr.BeginTOTPSetup(ctx, admin.ID)
+	if err != nil {
+		t.Fatalf("BeginTOTPSetup: %v", err)
+	}
+	code1, err := GenerateTOTPCode(setup.Secret, now)
+	if err != nil {
+		t.Fatalf("GenerateTOTPCode: %v", err)
+	}
+
+	recoveryCodes, rotatedOnEnable, err := mgr.EnableTOTPAndRotateSession(ctx, admin.ID, code1)
+	if err != nil {
+		t.Fatalf("EnableTOTPAndRotateSession: %v", err)
+	}
+	if len(recoveryCodes) != RecoveryCodeCount || rotatedOnEnable == nil || rotatedOnEnable.SessionToken == "" || rotatedOnEnable.CSRFToken == "" {
+		t.Fatalf("unexpected enable rotate result: codes=%d sess=%+v", len(recoveryCodes), rotatedOnEnable)
+	}
+
+	// Both prior sessions must be revoked; only the rotated session remains valid.
+	for _, oldTok := range []string{s1.SessionToken, s2.SessionToken} {
+		req := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:8090/api/v1/auth/me", nil)
+		req.AddCookie(&http.Cookie{Name: SessionCookieName, Value: oldTok})
+		if _, err := mgr.AuthenticateRequest(ctx, req); !errors.Is(err, ErrUnauthenticated) {
+			t.Fatalf("expected old session revoked after EnableTOTP, got err=%v", err)
+		}
+	}
+	reqFresh := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:8090/api/v1/auth/me", nil)
+	reqFresh.AddCookie(&http.Cookie{Name: SessionCookieName, Value: rotatedOnEnable.SessionToken})
+	ac, err := mgr.AuthenticateRequest(ctx, reqFresh)
+	if err != nil || !ac.Admin.TOTPEnabled {
+		t.Fatalf("expected rotated session valid with TOTPEnabled=true, ac=%+v err=%v", ac, err)
+	}
+	storedSessions, err := st.ListSessionsByAdminID(ctx, admin.ID)
+	if err != nil || len(storedSessions) != 1 {
+		t.Fatalf("expected exactly 1 active session after EnableTOTPAndRotateSession, got %d err=%v", len(storedSessions), err)
+	}
+
+	// Create a second session via TOTP login, then disable TOTP and verify all prior sessions are revoked.
+	now = now.Add(30 * time.Second)
+	chRes, err := mgr.Login(ctx, "rotadmin", pwd, "192.0.2.30")
+	if err != nil {
+		t.Fatalf("Login challenge: %v", err)
+	}
+	code2, _ := GenerateTOTPCode(setup.Secret, now)
+	s4, err := mgr.CompleteTOTP(ctx, chRes.ChallengeToken, code2, "192.0.2.30")
+	if err != nil {
+		t.Fatalf("CompleteTOTP: %v", err)
+	}
+
+	rotatedOnDisable, err := mgr.DisableTOTPAndRotateSession(ctx, admin.ID, pwd, recoveryCodes[0])
+	if err != nil {
+		t.Fatalf("DisableTOTPAndRotateSession: %v", err)
+	}
+	if rotatedOnDisable == nil || rotatedOnDisable.SessionToken == "" || rotatedOnDisable.SessionToken == rotatedOnEnable.SessionToken {
+		t.Fatalf("expected fresh session on disable, got %+v", rotatedOnDisable)
+	}
+	for _, oldTok := range []string{rotatedOnEnable.SessionToken, s4.SessionToken} {
+		req := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:8090/api/v1/auth/me", nil)
+		req.AddCookie(&http.Cookie{Name: SessionCookieName, Value: oldTok})
+		if _, err := mgr.AuthenticateRequest(ctx, req); !errors.Is(err, ErrUnauthenticated) {
+			t.Fatalf("expected old session revoked after DisableTOTP, got err=%v", err)
+		}
+	}
+	reqFresh2 := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:8090/api/v1/auth/me", nil)
+	reqFresh2.AddCookie(&http.Cookie{Name: SessionCookieName, Value: rotatedOnDisable.SessionToken})
+	ac2, err := mgr.AuthenticateRequest(ctx, reqFresh2)
+	if err != nil || ac2.Admin.TOTPEnabled {
+		t.Fatalf("expected rotated session valid with TOTPEnabled=false, ac=%+v err=%v", ac2, err)
+	}
+	storedSessions, err = st.ListSessionsByAdminID(ctx, admin.ID)
+	if err != nil || len(storedSessions) != 1 {
+		t.Fatalf("expected exactly 1 active session after DisableTOTPAndRotateSession, got %d err=%v", len(storedSessions), err)
 	}
 }

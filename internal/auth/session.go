@@ -18,6 +18,11 @@ const (
 	CSRFCookieName    = "waygate_csrf"
 	CSRFHeaderName    = "X-Waygate-CSRF"
 
+	// SecureCookies policy modes matching config.SecurityConfig.SecureCookies.
+	SecureCookiesAuto   = "auto"
+	SecureCookiesAlways = "always"
+	SecureCookiesNever  = "never"
+
 	// Token sizes and default lifetimes.
 	SessionTokenBytes    = 32
 	CSRFTokenBytes       = 32
@@ -27,6 +32,14 @@ const (
 	maxPendingChallenges = 1024
 	maxChallengeAttempts = 5
 )
+
+// CookieOptions controls how session and CSRF cookie Secure flags are computed.
+type CookieOptions struct {
+	// SecurePolicy is "auto" (default), "always", or "never".
+	SecurePolicy string
+	// TrustProxy enables inspecting X-Forwarded-Proto when RemoteAddr is loopback.
+	TrustProxy bool
+}
 
 var (
 	// ErrUnauthenticated indicates missing, invalid, or expired authentication state.
@@ -43,27 +56,48 @@ func HashToken(token string) string {
 }
 
 // IsSecureRequest reports whether the incoming request arrived over HTTPS directly
-// or via a reverse proxy advertising X-Forwarded-Proto: https.
-func IsSecureRequest(r *http.Request) bool {
+// or, when trustProxy is true and RemoteAddr is loopback, via a reverse proxy
+// advertising X-Forwarded-Proto: https. Only the rightmost comma-separated token
+// from the last X-Forwarded-Proto header entry is inspected to prevent client spoofing.
+func IsSecureRequest(r *http.Request, trustProxy bool) bool {
 	if r == nil {
 		return false
 	}
 	if r.TLS != nil {
 		return true
 	}
-	xfp := r.Header.Get("X-Forwarded-Proto")
-	if xfp == "" {
+	if !trustProxy || !isLoopbackRemote(r.RemoteAddr) {
 		return false
 	}
-	if idx := strings.IndexByte(xfp, ','); idx >= 0 {
-		xfp = xfp[:idx]
+	vals := r.Header.Values("X-Forwarded-Proto")
+	if len(vals) == 0 {
+		return false
 	}
-	return strings.EqualFold(strings.TrimSpace(xfp), "https")
+	parts := strings.Split(vals[len(vals)-1], ",")
+	for i := len(parts) - 1; i >= 0; i-- {
+		if tok := strings.TrimSpace(parts[i]); tok != "" {
+			return strings.EqualFold(tok, "https")
+		}
+	}
+	return false
+}
+
+// ResolveSecureCookie computes the cookie Secure attribute according to opts.SecurePolicy
+// ("auto" | "always" | "never"). Empty or unknown policies fall back to "auto".
+func ResolveSecureCookie(r *http.Request, opts CookieOptions) bool {
+	switch strings.ToLower(strings.TrimSpace(opts.SecurePolicy)) {
+	case SecureCookiesAlways:
+		return true
+	case SecureCookiesNever:
+		return false
+	default:
+		return IsSecureRequest(r, opts.TrustProxy)
+	}
 }
 
 // SetSessionCookies writes the HttpOnly session cookie and readable CSRF cookie.
-func SetSessionCookies(w http.ResponseWriter, r *http.Request, sessionToken, csrfToken string, expiresAt time.Time, now time.Time) {
-	secure := IsSecureRequest(r)
+func SetSessionCookies(w http.ResponseWriter, r *http.Request, sessionToken, csrfToken string, expiresAt time.Time, now time.Time, opts CookieOptions) {
+	secure := ResolveSecureCookie(r, opts)
 	maxAge := int(expiresAt.Sub(now).Seconds())
 	if maxAge < 0 {
 		maxAge = 0
@@ -79,12 +113,12 @@ func SetSessionCookies(w http.ResponseWriter, r *http.Request, sessionToken, csr
 		Secure:   secure,
 		SameSite: http.SameSiteStrictMode,
 	})
-	SetCSRFCookie(w, r, csrfToken, expiresAt, now)
+	SetCSRFCookie(w, r, csrfToken, expiresAt, now, opts)
 }
 
 // SetCSRFCookie writes the non-HttpOnly SameSite=Strict CSRF cookie.
-func SetCSRFCookie(w http.ResponseWriter, r *http.Request, csrfToken string, expiresAt time.Time, now time.Time) {
-	secure := IsSecureRequest(r)
+func SetCSRFCookie(w http.ResponseWriter, r *http.Request, csrfToken string, expiresAt time.Time, now time.Time, opts CookieOptions) {
+	secure := ResolveSecureCookie(r, opts)
 	maxAge := int(expiresAt.Sub(now).Seconds())
 	if maxAge < 0 {
 		maxAge = 0
@@ -102,8 +136,8 @@ func SetCSRFCookie(w http.ResponseWriter, r *http.Request, csrfToken string, exp
 }
 
 // ClearSessionCookies expires both session and CSRF cookies immediately.
-func ClearSessionCookies(w http.ResponseWriter, r *http.Request) {
-	secure := IsSecureRequest(r)
+func ClearSessionCookies(w http.ResponseWriter, r *http.Request, opts CookieOptions) {
+	secure := ResolveSecureCookie(r, opts)
 	epoch := time.Unix(0, 0).UTC()
 
 	http.SetCookie(w, &http.Cookie{

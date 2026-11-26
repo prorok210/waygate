@@ -49,22 +49,16 @@ func (s *Server) routeLogin(w http.ResponseWriter, r *http.Request) {
 		writeMethodNotAllowed(w, http.MethodPost)
 		return
 	}
-	if err := auth.ValidateSameOrigin(r); err != nil {
+	if err := auth.ValidateSameOrigin(r, s.trustProxyClient); err != nil {
 		writeError(w, http.StatusForbidden, "csrf_failed", "cross-site request blocked")
 		return
 	}
-	if rejectFormContentType(w, r) {
+	if requireJSONContentType(w, r) {
 		return
 	}
 
-	ip := s.clientIP(r)
-	if allowed, retryAfter := s.rateLimiter.Allow(ip); !allowed {
-		secs := int(math.Ceil(retryAfter.Seconds()))
-		if secs < 1 {
-			secs = 1
-		}
-		w.Header().Set("Retry-After", strconv.Itoa(secs))
-		writeError(w, http.StatusTooManyRequests, "rate_limited", "too many authentication attempts")
+	ip, ok := s.checkAuthRateLimit(w, r)
+	if !ok {
 		return
 	}
 
@@ -93,7 +87,7 @@ func (s *Server) routeLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	auth.SetSessionCookies(w, r, res.SessionToken, res.CSRFToken, res.ExpiresAt, s.now())
+	auth.SetSessionCookies(w, r, res.SessionToken, res.CSRFToken, res.ExpiresAt, s.now(), s.cookieOptions())
 	admin := res.Admin
 	writeJSON(w, http.StatusOK, LoginResponse{
 		Authenticated: true,
@@ -108,22 +102,16 @@ func (s *Server) routeTOTPVerify(w http.ResponseWriter, r *http.Request) {
 		writeMethodNotAllowed(w, http.MethodPost)
 		return
 	}
-	if err := auth.ValidateSameOrigin(r); err != nil {
+	if err := auth.ValidateSameOrigin(r, s.trustProxyClient); err != nil {
 		writeError(w, http.StatusForbidden, "csrf_failed", "cross-site request blocked")
 		return
 	}
-	if rejectFormContentType(w, r) {
+	if requireJSONContentType(w, r) {
 		return
 	}
 
-	ip := s.clientIP(r)
-	if allowed, retryAfter := s.rateLimiter.Allow(ip); !allowed {
-		secs := int(math.Ceil(retryAfter.Seconds()))
-		if secs < 1 {
-			secs = 1
-		}
-		w.Header().Set("Retry-After", strconv.Itoa(secs))
-		writeError(w, http.StatusTooManyRequests, "rate_limited", "too many authentication attempts")
+	ip, ok := s.checkAuthRateLimit(w, r)
+	if !ok {
 		return
 	}
 
@@ -150,7 +138,7 @@ func (s *Server) routeTOTPVerify(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	auth.SetSessionCookies(w, r, res.SessionToken, res.CSRFToken, res.ExpiresAt, s.now())
+	auth.SetSessionCookies(w, r, res.SessionToken, res.CSRFToken, res.ExpiresAt, s.now(), s.cookieOptions())
 	admin := res.Admin
 	writeJSON(w, http.StatusOK, LoginResponse{
 		Authenticated: true,
@@ -175,7 +163,7 @@ func (s *Server) routeLogout(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_ = s.auth.Logout(r.Context(), r, ac.Admin.Username)
-	auth.ClearSessionCookies(w, r)
+	auth.ClearSessionCookies(w, r, s.cookieOptions())
 	writeJSON(w, http.StatusOK, OKResponse{OK: true})
 }
 
@@ -188,7 +176,7 @@ func (s *Server) routeMe(w http.ResponseWriter, r *http.Request) {
 		writeMethodNotAllowed(w, http.MethodGet)
 		return
 	}
-	auth.SetCSRFCookie(w, r, ac.Session.CSRFToken, ac.Session.ExpiresAt, s.now())
+	auth.SetCSRFCookie(w, r, ac.Session.CSRFToken, ac.Session.ExpiresAt, s.now(), s.cookieOptions())
 	writeJSON(w, http.StatusOK, MeResponse{
 		Admin:     ac.Admin,
 		CSRFToken: ac.Session.CSRFToken,
@@ -238,13 +226,19 @@ func (s *Server) routeTOTPEnable(w http.ResponseWriter, r *http.Request) {
 		writeMethodNotAllowed(w, http.MethodPost)
 		return
 	}
+	if requireJSONContentType(w, r) {
+		return
+	}
+	if _, ok := s.checkAuthRateLimit(w, r); !ok {
+		return
+	}
 	var req totpEnableRequest
 	if err := decodeStrictJSON(w, r, &req, false); err != nil {
 		handleDecodeError(w, err)
 		return
 	}
 
-	codes, err := s.auth.EnableTOTP(r.Context(), ac.Admin.ID, req.Code)
+	codes, freshSess, err := s.auth.EnableTOTPAndRotateSession(r.Context(), ac.Admin.ID, req.Code)
 	if err != nil {
 		switch {
 		case errors.Is(err, auth.ErrTOTPAlreadyEnabled):
@@ -262,9 +256,11 @@ func (s *Server) routeTOTPEnable(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	auth.SetSessionCookies(w, r, freshSess.SessionToken, freshSess.CSRFToken, freshSess.ExpiresAt, s.now(), s.cookieOptions())
 	writeJSON(w, http.StatusOK, TOTPEnableResponse{
 		TOTPEnabled:   true,
 		RecoveryCodes: codes,
+		CSRFToken:     freshSess.CSRFToken,
 	})
 }
 
@@ -277,13 +273,19 @@ func (s *Server) routeTOTPDisable(w http.ResponseWriter, r *http.Request) {
 		writeMethodNotAllowed(w, http.MethodPost)
 		return
 	}
+	if requireJSONContentType(w, r) {
+		return
+	}
+	if _, ok := s.checkAuthRateLimit(w, r); !ok {
+		return
+	}
 	var req totpDisableRequest
 	if err := decodeStrictJSON(w, r, &req, false); err != nil {
 		handleDecodeError(w, err)
 		return
 	}
 
-	err := s.auth.DisableTOTP(r.Context(), ac.Admin.ID, req.Password, req.Code)
+	freshSess, err := s.auth.DisableTOTPAndRotateSession(r.Context(), ac.Admin.ID, req.Password, req.Code)
 	if err != nil {
 		switch {
 		case errors.Is(err, auth.ErrTOTPNotEnabled):
@@ -302,15 +304,34 @@ func (s *Server) routeTOTPDisable(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	writeJSON(w, http.StatusOK, TOTPDisableResponse{TOTPEnabled: false})
+	auth.SetSessionCookies(w, r, freshSess.SessionToken, freshSess.CSRFToken, freshSess.ExpiresAt, s.now(), s.cookieOptions())
+	writeJSON(w, http.StatusOK, TOTPDisableResponse{
+		TOTPEnabled: false,
+		CSRFToken:   freshSess.CSRFToken,
+	})
 }
 
-// rejectFormContentType blocks simple HTML form Content-Types on unauthenticated
-// JSON auth endpoints as defense-in-depth against simple-request CSRF.
-func rejectFormContentType(w http.ResponseWriter, r *http.Request) bool {
+func (s *Server) checkAuthRateLimit(w http.ResponseWriter, r *http.Request) (string, bool) {
+	ip := s.clientIP(r)
+	if allowed, retryAfter := s.rateLimiter.Allow(ip); !allowed {
+		secs := int(math.Ceil(retryAfter.Seconds()))
+		if secs < 1 {
+			secs = 1
+		}
+		w.Header().Set("Retry-After", strconv.Itoa(secs))
+		writeError(w, http.StatusTooManyRequests, "rate_limited", "too many authentication attempts")
+		return "", false
+	}
+	return ip, true
+}
+
+// requireJSONContentType enforces an explicit application/json Content-Type on
+// JSON auth endpoints, rejecting empty, malformed, and HTML form Content-Types.
+func requireJSONContentType(w http.ResponseWriter, r *http.Request) bool {
 	ct := strings.TrimSpace(r.Header.Get("Content-Type"))
 	if ct == "" {
-		return false
+		writeError(w, http.StatusUnsupportedMediaType, "unsupported_media_type", "Content-Type must be application/json")
+		return true
 	}
 	mediaType, _, err := mime.ParseMediaType(ct)
 	if err != nil || !strings.EqualFold(mediaType, "application/json") {

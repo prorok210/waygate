@@ -34,11 +34,14 @@ type UpstreamService interface {
 
 // PlanRotationRequest carries parameters for POST /api/v1/ip/rotations/plan.
 type PlanRotationRequest struct {
-	NodeID     int64  `json:"node_id"`
-	ProviderID *int64 `json:"provider_id,omitempty"`
-	NewIPv4    string `json:"new_ipv4,omitempty"`
-	NewIPv6    string `json:"new_ipv6,omitempty"`
-	Domain     string `json:"domain,omitempty"`
+	NodeID        int64  `json:"node_id"`
+	ProviderID    *int64 `json:"provider_id,omitempty"`
+	DNSProviderID *int64 `json:"dns_provider_id,omitempty"`
+	NewIPv4       string `json:"new_ipv4,omitempty"`
+	NewIPv6       string `json:"new_ipv6,omitempty"`
+	AllocateIPv4  bool   `json:"allocate_ipv4,omitempty"`
+	AllocateIPv6  bool   `json:"allocate_ipv6,omitempty"`
+	Domain        string `json:"domain,omitempty"`
 }
 
 // IPService abstracts on-demand IP health probes and resumable IP rotation state transitions.
@@ -90,6 +93,8 @@ type Config struct {
 	Cipher           auth.Cipher
 	RateLimiter      *auth.RateLimiter
 	TrustProxyClient bool
+	// SecureCookies controls cookie Secure flag policy: "auto" (default), "always", or "never".
+	SecureCookies string
 
 	Nodes        NodeController
 	Upstreams    UpstreamService
