@@ -12,6 +12,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -24,6 +26,7 @@ import (
 	"github.com/prorok210/waygate/internal/ipmgmt"
 	"github.com/prorok210/waygate/internal/store"
 	"github.com/prorok210/waygate/internal/upstream"
+	"github.com/prorok210/waygate/internal/xray"
 	"github.com/prorok210/waygate/web"
 )
 
@@ -2581,5 +2584,1066 @@ func TestNodePatchDisableAndDeleteResetMonitorTargets(t *testing.T) {
 	}
 	if len(resets) != len(wantDisable) || resets[0] != wantDisable[0] || resets[1] != wantDisable[1] {
 		t.Fatalf("expected both IPs reset on delete, got %+v", resets)
+	}
+}
+
+func (e *testEnv) doReqWithHeaders(method, path string, body any, sess *clientSession, extraHeaders map[string]string) *httptest.ResponseRecorder {
+	var rBody io.Reader
+	if body != nil {
+		switch v := body.(type) {
+		case string:
+			rBody = strings.NewReader(v)
+		case []byte:
+			rBody = bytes.NewReader(v)
+		default:
+			raw, _ := json.Marshal(v)
+			rBody = bytes.NewReader(raw)
+		}
+	}
+	req := httptest.NewRequest(method, "http://127.0.0.1:8090"+path, rBody)
+	req.Host = "127.0.0.1:8090"
+	req.RemoteAddr = "192.0.2.50:41234"
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	if auth.IsUnsafeMethod(method) {
+		req.Header.Set("Origin", "http://127.0.0.1:8090")
+		req.Header.Set("Sec-Fetch-Site", "same-origin")
+	}
+	if sess != nil {
+		for _, c := range sess.cookies {
+			req.AddCookie(c)
+		}
+		if auth.IsUnsafeMethod(method) && sess.csrf != "" {
+			req.Header.Set(auth.CSRFHeaderName, sess.csrf)
+		}
+	}
+	for k, v := range extraHeaders {
+		if v == "" {
+			req.Header.Del(k)
+		} else {
+			req.Header.Set(k, v)
+		}
+	}
+	rec := httptest.NewRecorder()
+	e.srv.ServeHTTP(rec, req)
+	return rec
+}
+
+func (e *testEnv) loginAs(t *testing.T, username, password, userAgent string) *clientSession {
+	t.Helper()
+	extra := map[string]string{}
+	if userAgent != "" {
+		extra["User-Agent"] = userAgent
+	}
+	rec := e.doReqWithHeaders(http.MethodPost, "/api/v1/auth/login", map[string]string{
+		"username": username,
+		"password": password,
+	}, nil, extra)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("loginAs(%q) failed: status=%d body=%s", username, rec.Code, rec.Body.String())
+	}
+	var resp LoginResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("decode login response: %v", err)
+	}
+	if !resp.Authenticated || resp.CSRFToken == "" {
+		t.Fatalf("expected authenticated login, got %+v", resp)
+	}
+	return &clientSession{
+		cookies: rec.Result().Cookies(),
+		csrf:    resp.CSRFToken,
+	}
+}
+
+func TestAuthSessionsManagementAndIsolation(t *testing.T) {
+	env := newTestEnv(t)
+
+	// Unauthenticated requests fail closed.
+	if rec := env.doReq(http.MethodGet, "/api/v1/auth/sessions", nil, nil); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401 for GET /auth/sessions, got %d", rec.Code)
+	}
+	if rec := env.doReq(http.MethodPost, "/api/v1/auth/sessions/revoke-others", map[string]any{}, nil); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401 for POST /auth/sessions/revoke-others, got %d", rec.Code)
+	}
+	if rec := env.doReq(http.MethodDelete, "/api/v1/auth/sessions/1", nil, nil); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401 for DELETE /auth/sessions/1, got %d", rec.Code)
+	}
+
+	// Create a second admin to verify strict cross-admin session isolation.
+	otherTok, err := crypto.RandomToken(16)
+	if err != nil {
+		t.Fatalf("random token: %v", err)
+	}
+	admin2Pwd := "Adm2!" + otherTok
+	if _, err := env.srv.Auth().CreateAdmin(context.Background(), "admin2", admin2Pwd); err != nil {
+		t.Fatalf("CreateAdmin admin2: %v", err)
+	}
+
+	s1 := env.loginAs(t, "admin", env.adminPwd, "WaygateBrowser/1.0\r\nInjected")
+	env.advance(2 * time.Second)
+	s2 := env.loginAs(t, "admin", env.adminPwd, "WaygateMobile/2.0")
+	env.advance(2 * time.Second)
+	sOtherAdmin := env.loginAs(t, "admin2", admin2Pwd, "Admin2Client/1.0")
+
+	// List admin1 sessions using s1.
+	listRec := env.doReq(http.MethodGet, "/api/v1/auth/sessions", nil, s1)
+	if listRec.Code != http.StatusOK {
+		t.Fatalf("GET /auth/sessions failed: %d %s", listRec.Code, listRec.Body.String())
+	}
+	rawBody := listRec.Body.String()
+	// Ensure no sensitive session secrets or field names leak.
+	for _, forbidden := range []string{"token_hash", "csrf_token", s1.csrf, s2.csrf} {
+		if strings.Contains(rawBody, forbidden) {
+			t.Fatalf("GET /auth/sessions leaked %q in body: %s", forbidden, rawBody)
+		}
+	}
+	for _, c := range append(s1.cookies, s2.cookies...) {
+		if c.Value != "" && strings.Contains(rawBody, c.Value) {
+			t.Fatalf("GET /auth/sessions leaked cookie value %q", c.Name)
+		}
+	}
+
+	var listResp ListEnvelope[auth.SessionInfo]
+	if err := json.Unmarshal(listRec.Body.Bytes(), &listResp); err != nil {
+		t.Fatalf("decode sessions: %v", err)
+	}
+	if len(listResp.Items) != 2 {
+		t.Fatalf("expected 2 sessions for admin1, got %d: %+v", len(listResp.Items), listResp.Items)
+	}
+
+	var s1ID, s2ID int64
+	for _, item := range listResp.Items {
+		if item.Current {
+			s1ID = item.ID
+			if strings.ContainsAny(item.UserAgent, "\r\n") || !strings.Contains(item.UserAgent, "WaygateBrowser/1.0") {
+				t.Fatalf("expected sanitized user_agent on s1, got %q", item.UserAgent)
+			}
+		} else {
+			s2ID = item.ID
+			if item.UserAgent != "WaygateMobile/2.0" {
+				t.Fatalf("expected WaygateMobile/2.0 on s2, got %q", item.UserAgent)
+			}
+		}
+		if item.CreatedAt.IsZero() || item.LastSeenAt.IsZero() || item.ExpiresAt.IsZero() {
+			t.Fatalf("expected non-zero session timestamps, got %+v", item)
+		}
+	}
+	if s1ID == 0 || s2ID == 0 {
+		t.Fatalf("expected both current and non-current sessions, got s1=%d s2=%d", s1ID, s2ID)
+	}
+
+	// Find admin2's session ID.
+	admin2ListRec := env.doReq(http.MethodGet, "/api/v1/auth/sessions", nil, sOtherAdmin)
+	if admin2ListRec.Code != http.StatusOK {
+		t.Fatalf("admin2 list sessions failed: %d", admin2ListRec.Code)
+	}
+	var admin2List ListEnvelope[auth.SessionInfo]
+	_ = json.Unmarshal(admin2ListRec.Body.Bytes(), &admin2List)
+	if len(admin2List.Items) != 1 {
+		t.Fatalf("expected 1 session for admin2, got %d", len(admin2List.Items))
+	}
+	admin2SessID := admin2List.Items[0].ID
+
+	// Method checks & CSRF checks.
+	if rec := env.doReq(http.MethodPost, "/api/v1/auth/sessions", map[string]any{}, s1); rec.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("expected 405 on POST /auth/sessions, got %d", rec.Code)
+	}
+	if rec := env.doReq(http.MethodGet, "/api/v1/auth/sessions/revoke-others", nil, s1); rec.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("expected 405 on GET /auth/sessions/revoke-others, got %d", rec.Code)
+	}
+	if rec := env.doReq(http.MethodGet, "/api/v1/auth/sessions/"+strconv.FormatInt(s2ID, 10), nil, s1); rec.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("expected 405 on GET /auth/sessions/{id}, got %d", rec.Code)
+	}
+	noCSRF := &clientSession{cookies: s1.cookies, csrf: ""}
+	if rec := env.doReq(http.MethodPost, "/api/v1/auth/sessions/revoke-others", map[string]any{}, noCSRF); rec.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 without CSRF on revoke-others, got %d", rec.Code)
+	}
+	if rec := env.doReq(http.MethodDelete, "/api/v1/auth/sessions/"+strconv.FormatInt(s2ID, 10), nil, noCSRF); rec.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 without CSRF on DELETE session, got %d", rec.Code)
+	}
+
+	// Invalid IDs and cross-admin isolation.
+	if rec := env.doReq(http.MethodDelete, "/api/v1/auth/sessions/0", nil, s1); rec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for session id 0, got %d", rec.Code)
+	}
+	if rec := env.doReq(http.MethodDelete, "/api/v1/auth/sessions/abc", nil, s1); rec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for non-numeric session id, got %d", rec.Code)
+	}
+	if rec := env.doReq(http.MethodDelete, "/api/v1/auth/sessions/99999", nil, s1); rec.Code != http.StatusNotFound {
+		t.Fatalf("expected 404 for unknown session id, got %d", rec.Code)
+	}
+	if rec := env.doReq(http.MethodDelete, "/api/v1/auth/sessions/"+strconv.FormatInt(admin2SessID, 10), nil, s1); rec.Code != http.StatusNotFound {
+		t.Fatalf("expected 404 for cross-admin session revoke, got %d %s", rec.Code, rec.Body.String())
+	}
+	// Verify admin2 session is still active.
+	if rec := env.doReq(http.MethodGet, "/api/v1/auth/me", nil, sOtherAdmin); rec.Code != http.StatusOK {
+		t.Fatalf("admin2 session should still be valid, got %d", rec.Code)
+	}
+
+	// Revoke s2 using s1 (should NOT clear s1 cookies).
+	delS2 := env.doReq(http.MethodDelete, "/api/v1/auth/sessions/"+strconv.FormatInt(s2ID, 10), nil, s1)
+	if delS2.Code != http.StatusOK {
+		t.Fatalf("DELETE s2 failed: %d %s", delS2.Code, delS2.Body.String())
+	}
+	if len(delS2.Result().Cookies()) != 0 {
+		t.Fatalf("revoking another session must not clear current cookies, got %+v", delS2.Result().Cookies())
+	}
+	if rec := env.doReq(http.MethodGet, "/api/v1/auth/me", nil, s2); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("expected revoked s2 to get 401, got %d", rec.Code)
+	}
+	if rec := env.doReq(http.MethodGet, "/api/v1/auth/me", nil, s1); rec.Code != http.StatusOK {
+		t.Fatalf("expected s1 to remain valid, got %d", rec.Code)
+	}
+
+	// Create 2 more sessions and revoke-others.
+	s3 := env.loginAs(t, "admin", env.adminPwd, "Client-3")
+	s4 := env.loginAs(t, "admin", env.adminPwd, "Client-4")
+	// Unknown field rejected.
+	if rec := env.doReq(http.MethodPost, "/api/v1/auth/sessions/revoke-others", map[string]any{"extra": 1}, s1); rec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for unknown field on revoke-others, got %d", rec.Code)
+	}
+	revRec := env.doReq(http.MethodPost, "/api/v1/auth/sessions/revoke-others", nil, s1)
+	if revRec.Code != http.StatusOK {
+		t.Fatalf("revoke-others failed: %d %s", revRec.Code, revRec.Body.String())
+	}
+	var revResp RevokeOtherSessionsResponse
+	_ = json.Unmarshal(revRec.Body.Bytes(), &revResp)
+	if revResp.Revoked != 2 {
+		t.Fatalf("expected revoked=2, got %+v", revResp)
+	}
+	if rec := env.doReq(http.MethodGet, "/api/v1/auth/me", nil, s3); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("expected s3 revoked, got %d", rec.Code)
+	}
+	if rec := env.doReq(http.MethodGet, "/api/v1/auth/me", nil, s4); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("expected s4 revoked, got %d", rec.Code)
+	}
+	if rec := env.doReq(http.MethodGet, "/api/v1/auth/me", nil, sOtherAdmin); rec.Code != http.StatusOK {
+		t.Fatalf("expected admin2 session unaffected by admin1 revoke-others, got %d", rec.Code)
+	}
+
+	// Revoking current session clears cookies and invalidates the session.
+	delSelf := env.doReq(http.MethodDelete, "/api/v1/auth/sessions/"+strconv.FormatInt(s1ID, 10), nil, s1)
+	if delSelf.Code != http.StatusOK {
+		t.Fatalf("DELETE current session failed: %d %s", delSelf.Code, delSelf.Body.String())
+	}
+	clearedSession, clearedCSRF := false, false
+	for _, c := range delSelf.Result().Cookies() {
+		if c.Name == auth.SessionCookieName && c.MaxAge < 0 {
+			clearedSession = true
+		}
+		if c.Name == auth.CSRFCookieName && c.MaxAge < 0 {
+			clearedCSRF = true
+		}
+	}
+	if !clearedSession || !clearedCSRF {
+		t.Fatalf("expected session and CSRF cookies cleared when revoking current session, got %+v", delSelf.Result().Cookies())
+	}
+	if rec := env.doReq(http.MethodGet, "/api/v1/auth/me", nil, s1); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("expected self-revoked session to return 401, got %d", rec.Code)
+	}
+}
+
+func TestAuthChangePasswordWithoutAndWithTOTP(t *testing.T) {
+	env := newTestEnv(t)
+	s1 := env.loginAs(t, "admin", env.adminPwd, "Device-1")
+	sOther := env.loginAs(t, "admin", env.adminPwd, "Device-2")
+
+	// Missing Content-Type -> 415.
+	rec := env.doReqWithHeaders(http.MethodPost, "/api/v1/auth/change-password", `{"current_password":"x","new_password":"y"}`, s1, map[string]string{
+		"Content-Type": "",
+	})
+	if rec.Code != http.StatusUnsupportedMediaType {
+		t.Fatalf("expected 415 without Content-Type, got %d", rec.Code)
+	}
+
+	// Missing CSRF -> 403.
+	rec = env.doReq(http.MethodPost, "/api/v1/auth/change-password", map[string]string{
+		"current_password": env.adminPwd,
+		"new_password":     "NewStrongPass!123456",
+	}, &clientSession{cookies: s1.cookies})
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 without CSRF, got %d", rec.Code)
+	}
+
+	// Weak password -> 400 weak_password.
+	rec = env.doReq(http.MethodPost, "/api/v1/auth/change-password", map[string]string{
+		"current_password": env.adminPwd,
+		"new_password":     "short",
+	}, s1)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for weak password, got %d %s", rec.Code, rec.Body.String())
+	}
+	var errEnv ErrorEnvelope
+	_ = json.Unmarshal(rec.Body.Bytes(), &errEnv)
+	if errEnv.Code != "weak_password" {
+		t.Fatalf("expected weak_password code, got %+v", errEnv)
+	}
+
+	// Wrong current password -> 400 invalid_credentials (session stays active!).
+	rec = env.doReq(http.MethodPost, "/api/v1/auth/change-password", map[string]string{
+		"current_password": "WrongPassword!99999",
+		"new_password":     "NewStrongPass!123456",
+	}, s1)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for wrong current password, got %d %s", rec.Code, rec.Body.String())
+	}
+	errEnv = ErrorEnvelope{}
+	_ = json.Unmarshal(rec.Body.Bytes(), &errEnv)
+	if errEnv.Code != "invalid_credentials" {
+		t.Fatalf("expected invalid_credentials code, got %+v", errEnv)
+	}
+	if meRec := env.doReq(http.MethodGet, "/api/v1/auth/me", nil, s1); meRec.Code != http.StatusOK {
+		t.Fatalf("session must stay logged in after typo, got %d", meRec.Code)
+	}
+
+	// Valid password change without TOTP rotates session+CSRF and revokes prior sessions.
+	tok1, _ := crypto.RandomToken(14)
+	newPwd1 := "Rot1!" + tok1
+	rec = env.doReqWithHeaders(http.MethodPost, "/api/v1/auth/change-password", map[string]string{
+		"current_password": env.adminPwd,
+		"new_password":     newPwd1,
+	}, s1, map[string]string{
+		"User-Agent": "PasswordChangeUA/1.0",
+	})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("change-password failed: %d %s", rec.Code, rec.Body.String())
+	}
+	var cpResp ChangePasswordResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &cpResp); err != nil {
+		t.Fatalf("decode change-password response: %v", err)
+	}
+	if !cpResp.OK || cpResp.CSRFToken == "" || cpResp.CSRFToken == s1.csrf {
+		t.Fatalf("expected rotated csrf_token, got %+v", cpResp)
+	}
+	sRotated := &clientSession{
+		cookies: rec.Result().Cookies(),
+		csrf:    cpResp.CSRFToken,
+	}
+
+	// Old sessions revoked.
+	if r := env.doReq(http.MethodGet, "/api/v1/auth/me", nil, s1); r.Code != http.StatusUnauthorized {
+		t.Fatalf("expected old s1 revoked, got %d", r.Code)
+	}
+	if r := env.doReq(http.MethodGet, "/api/v1/auth/me", nil, sOther); r.Code != http.StatusUnauthorized {
+		t.Fatalf("expected other device session revoked, got %d", r.Code)
+	}
+
+	// New session works and preserves User-Agent.
+	sessRec := env.doReq(http.MethodGet, "/api/v1/auth/sessions", nil, sRotated)
+	if sessRec.Code != http.StatusOK {
+		t.Fatalf("GET /auth/sessions with rotated session failed: %d", sessRec.Code)
+	}
+	var sessList ListEnvelope[auth.SessionInfo]
+	_ = json.Unmarshal(sessRec.Body.Bytes(), &sessList)
+	if len(sessList.Items) != 1 || sessList.Items[0].UserAgent != "PasswordChangeUA/1.0" {
+		t.Fatalf("expected single rotated session with UA, got %+v", sessList.Items)
+	}
+
+	// Enable TOTP to test 2FA-enforced change-password + replay protection + UA persistence.
+	setupRec := env.doReq(http.MethodPost, "/api/v1/auth/totp/setup", map[string]any{}, sRotated)
+	if setupRec.Code != http.StatusOK {
+		t.Fatalf("totp setup failed: %d %s", setupRec.Code, setupRec.Body.String())
+	}
+	var setupResp TOTPSetupResponse
+	_ = json.Unmarshal(setupRec.Body.Bytes(), &setupResp)
+
+	enableCode, err := auth.GenerateTOTPCode(setupResp.Secret, env.currentTime())
+	if err != nil {
+		t.Fatalf("GenerateTOTPCode: %v", err)
+	}
+	enableRec := env.doReqWithHeaders(http.MethodPost, "/api/v1/auth/totp/enable", map[string]string{
+		"code": enableCode,
+	}, sRotated, map[string]string{
+		"User-Agent": "TOTPEnableUA/1.0",
+	})
+	if enableRec.Code != http.StatusOK {
+		t.Fatalf("totp enable failed: %d %s", enableRec.Code, enableRec.Body.String())
+	}
+	var enableResp TOTPEnableResponse
+	_ = json.Unmarshal(enableRec.Body.Bytes(), &enableResp)
+	sTOTP := &clientSession{
+		cookies: enableRec.Result().Cookies(),
+		csrf:    enableResp.CSRFToken,
+	}
+
+	// Verify TOTP enable persisted User-Agent.
+	sessRec = env.doReq(http.MethodGet, "/api/v1/auth/sessions", nil, sTOTP)
+	_ = json.Unmarshal(sessRec.Body.Bytes(), &sessList)
+	if len(sessList.Items) != 1 || sessList.Items[0].UserAgent != "TOTPEnableUA/1.0" {
+		t.Fatalf("expected TOTPEnableUA/1.0 after totp enable, got %+v", sessList.Items)
+	}
+
+	// Advance past setup TOTP window.
+	env.advance(35 * time.Second)
+	tok2, _ := crypto.RandomToken(14)
+	newPwd2 := "Rot2!" + tok2
+
+	// Missing TOTP code -> 400 invalid_totp.
+	rec = env.doReq(http.MethodPost, "/api/v1/auth/change-password", map[string]string{
+		"current_password": newPwd1,
+		"new_password":     newPwd2,
+	}, sTOTP)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 when totp_code missing with 2FA enabled, got %d %s", rec.Code, rec.Body.String())
+	}
+	errEnv = ErrorEnvelope{}
+	_ = json.Unmarshal(rec.Body.Bytes(), &errEnv)
+	if errEnv.Code != "invalid_totp" {
+		t.Fatalf("expected invalid_totp code, got %+v", errEnv)
+	}
+
+	// Valid TOTP code -> 200 OK.
+	totpCode, err := auth.GenerateTOTPCode(setupResp.Secret, env.currentTime())
+	if err != nil {
+		t.Fatalf("GenerateTOTPCode 2: %v", err)
+	}
+	rec = env.doReq(http.MethodPost, "/api/v1/auth/change-password", map[string]string{
+		"current_password": newPwd1,
+		"new_password":     newPwd2,
+		"totp_code":        totpCode,
+	}, sTOTP)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("change-password with TOTP failed: %d %s", rec.Code, rec.Body.String())
+	}
+	cpResp = ChangePasswordResponse{}
+	_ = json.Unmarshal(rec.Body.Bytes(), &cpResp)
+	sTOTP2 := &clientSession{
+		cookies: rec.Result().Cookies(),
+		csrf:    cpResp.CSRFToken,
+	}
+
+	// Replaying the same TOTP code -> 400 totp_replayed.
+	tok3, _ := crypto.RandomToken(14)
+	newPwd3 := "Rot3!" + tok3
+	rec = env.doReq(http.MethodPost, "/api/v1/auth/change-password", map[string]string{
+		"current_password": newPwd2,
+		"new_password":     newPwd3,
+		"totp_code":        totpCode,
+	}, sTOTP2)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for replayed TOTP, got %d %s", rec.Code, rec.Body.String())
+	}
+	errEnv = ErrorEnvelope{}
+	_ = json.Unmarshal(rec.Body.Bytes(), &errEnv)
+	if errEnv.Code != "totp_replayed" {
+		t.Fatalf("expected totp_replayed code, got %+v", errEnv)
+	}
+
+	// Verify CompleteTOTPWithUserAgent and DisableTOTPAndRotateSessionWithUserAgent persist UA.
+	env.advance(35 * time.Second)
+	loginRec := env.doReq(http.MethodPost, "/api/v1/auth/login", map[string]string{
+		"username": "admin",
+		"password": newPwd2,
+	}, nil)
+	if loginRec.Code != http.StatusOK {
+		t.Fatalf("login with new password failed: %d %s", loginRec.Code, loginRec.Body.String())
+	}
+	var loginResp LoginResponse
+	_ = json.Unmarshal(loginRec.Body.Bytes(), &loginResp)
+	if !loginResp.TOTPRequired || loginResp.ChallengeToken == "" {
+		t.Fatalf("expected TOTP challenge, got %+v", loginResp)
+	}
+	loginCode, _ := auth.GenerateTOTPCode(setupResp.Secret, env.currentTime())
+	totpRec := env.doReqWithHeaders(http.MethodPost, "/api/v1/auth/totp", map[string]string{
+		"challenge_token": loginResp.ChallengeToken,
+		"code":            loginCode,
+	}, nil, map[string]string{
+		"User-Agent": "TOTPVerifyUA/1.0",
+	})
+	if totpRec.Code != http.StatusOK {
+		t.Fatalf("totp verify failed: %d %s", totpRec.Code, totpRec.Body.String())
+	}
+	var verifyResp LoginResponse
+	_ = json.Unmarshal(totpRec.Body.Bytes(), &verifyResp)
+	sVerified := &clientSession{
+		cookies: totpRec.Result().Cookies(),
+		csrf:    verifyResp.CSRFToken,
+	}
+	sessRec = env.doReq(http.MethodGet, "/api/v1/auth/sessions", nil, sVerified)
+	_ = json.Unmarshal(sessRec.Body.Bytes(), &sessList)
+	foundVerifyUA := false
+	for _, item := range sessList.Items {
+		if item.Current && item.UserAgent == "TOTPVerifyUA/1.0" {
+			foundVerifyUA = true
+		}
+	}
+	if !foundVerifyUA {
+		t.Fatalf("expected TOTPVerifyUA/1.0 on current session, got %+v", sessList.Items)
+	}
+
+	env.advance(35 * time.Second)
+	disableCode, _ := auth.GenerateTOTPCode(setupResp.Secret, env.currentTime())
+	disableRec := env.doReqWithHeaders(http.MethodPost, "/api/v1/auth/totp/disable", map[string]string{
+		"password": newPwd2,
+		"code":     disableCode,
+	}, sVerified, map[string]string{
+		"User-Agent": "TOTPDisableUA/1.0",
+	})
+	if disableRec.Code != http.StatusOK {
+		t.Fatalf("totp disable failed: %d %s", disableRec.Code, disableRec.Body.String())
+	}
+	var disResp TOTPDisableResponse
+	_ = json.Unmarshal(disableRec.Body.Bytes(), &disResp)
+	sDisabled := &clientSession{
+		cookies: disableRec.Result().Cookies(),
+		csrf:    disResp.CSRFToken,
+	}
+	sessRec = env.doReq(http.MethodGet, "/api/v1/auth/sessions", nil, sDisabled)
+	_ = json.Unmarshal(sessRec.Body.Bytes(), &sessList)
+	if len(sessList.Items) != 1 || sessList.Items[0].UserAgent != "TOTPDisableUA/1.0" {
+		t.Fatalf("expected TOTPDisableUA/1.0 after totp disable, got %+v", sessList.Items)
+	}
+
+	// Verify audit logs never leak any passwords or TOTP secrets/codes.
+	auditRec := env.doReq(http.MethodGet, "/api/v1/audit?limit=100", nil, sDisabled)
+	if auditRec.Code != http.StatusOK {
+		t.Fatalf("GET /audit failed: %d", auditRec.Code)
+	}
+	assertNoSecretLeak(t, "audit log after password change", auditRec.Body.String(),
+		env.adminPwd, newPwd1, newPwd2, newPwd3, setupResp.Secret, totpCode)
+
+	// Verify rate limiting on change-password.
+	rlEnv := newTestEnv(t, func(cfg *Config) {
+		cfg.RateLimiter = auth.NewRateLimiter(auth.RateLimiterConfig{
+			Limit:      3, // 1 for login + 2 for change-password attempts
+			Window:     time.Minute,
+			MaxEntries: 64,
+			Now:        cfg.Now,
+		})
+	})
+	rlSess := rlEnv.login(t)
+	for i := 0; i < 2; i++ {
+		r := rlEnv.doReq(http.MethodPost, "/api/v1/auth/change-password", map[string]string{
+			"current_password": rlEnv.adminPwd,
+			"new_password":     "short",
+		}, rlSess)
+		if r.Code != http.StatusBadRequest {
+			t.Fatalf("attempt %d: expected 400, got %d", i, r.Code)
+		}
+	}
+	rLimited := rlEnv.doReq(http.MethodPost, "/api/v1/auth/change-password", map[string]string{
+		"current_password": rlEnv.adminPwd,
+		"new_password":     "short",
+	}, rlSess)
+	if rLimited.Code != http.StatusTooManyRequests || rLimited.Header().Get("Retry-After") == "" {
+		t.Fatalf("expected 429 with Retry-After, got status=%d retry=%q", rLimited.Code, rLimited.Header().Get("Retry-After"))
+	}
+}
+
+func TestNodesRealityKeygenTransportAndTargetExit(t *testing.T) {
+	env := newTestEnv(t)
+	sess := env.login(t)
+
+	// 1. REALITY keygen endpoint checks.
+	if rec := env.doReq(http.MethodPost, "/api/v1/nodes/reality-keygen", map[string]any{}, nil); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401 on unauthenticated keygen, got %d", rec.Code)
+	}
+	if rec := env.doReq(http.MethodPost, "/api/v1/nodes/reality-keygen", map[string]any{}, &clientSession{cookies: sess.cookies}); rec.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 on keygen without CSRF, got %d", rec.Code)
+	}
+	if rec := env.doReq(http.MethodGet, "/api/v1/nodes/reality-keygen", nil, sess); rec.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("expected 405 on GET keygen, got %d", rec.Code)
+	}
+	if rec := env.doReq(http.MethodPost, "/api/v1/nodes/reality-keygen", map[string]any{"bad": true}, sess); rec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 on unknown field for keygen, got %d", rec.Code)
+	}
+
+	kgRec := env.doReq(http.MethodPost, "/api/v1/nodes/reality-keygen", nil, sess)
+	if kgRec.Code != http.StatusOK {
+		t.Fatalf("POST /nodes/reality-keygen failed: %d %s", kgRec.Code, kgRec.Body.String())
+	}
+	if cc := kgRec.Header().Get("Cache-Control"); cc != "no-store" {
+		t.Fatalf("expected Cache-Control: no-store, got %q", cc)
+	}
+	var kp RealityKeypairDTO
+	if err := json.Unmarshal(kgRec.Body.Bytes(), &kp); err != nil {
+		t.Fatalf("decode keypair: %v", err)
+	}
+	derivedPub, err := xray.DeriveRealityPublicKey(kp.PrivateKey)
+	if err != nil {
+		t.Fatalf("DeriveRealityPublicKey failed: %v", err)
+	}
+	if derivedPub != kp.PublicKey {
+		t.Fatalf("derived public key %q != response %q", derivedPub, kp.PublicKey)
+	}
+	if len(kp.ShortID) != 16 {
+		t.Fatalf("expected 16-char hex short_id, got %q", kp.ShortID)
+	}
+
+	// Verify audit entry logs public_key and short_id, NEVER private_key.
+	auditRec := env.doReq(http.MethodGet, "/api/v1/audit?action=node.reality_keygen", nil, sess)
+	if auditRec.Code != http.StatusOK {
+		t.Fatalf("GET /audit failed: %d", auditRec.Code)
+	}
+	auditBody := auditRec.Body.String()
+	if strings.Contains(auditBody, kp.PrivateKey) {
+		t.Fatalf("audit log leaked REALITY private_key!")
+	}
+	if !strings.Contains(auditBody, kp.PublicKey) || !strings.Contains(auditBody, kp.ShortID) {
+		t.Fatalf("expected audit log to record public_key and short_id, got %s", auditBody)
+	}
+
+	// 2. Node CRUD with client_transport and target_exit_node_id.
+	// Create exit-1 with default client_transport (should become "xhttp").
+	exitRec := env.doReq(http.MethodPost, "/api/v1/nodes", map[string]any{
+		"name":        "exit-1",
+		"role":        "exit",
+		"agent_addr":  "10.250.0.10:9223",
+		"public_ipv4": "198.51.100.10",
+		"reality_sni": "exit.example.com",
+	}, sess)
+	if exitRec.Code != http.StatusCreated {
+		t.Fatalf("create exit-1 failed: %d %s", exitRec.Code, exitRec.Body.String())
+	}
+	var exit1 NodeDTO
+	_ = json.Unmarshal(exitRec.Body.Bytes(), &exit1)
+	if exit1.ClientTransport != "xhttp" || exit1.TargetExitNodeID != nil {
+		t.Fatalf("expected default xhttp and nil target_exit_node_id, got %+v", exit1)
+	}
+
+	// Reject invalid client_transport.
+	if rec := env.doReq(http.MethodPost, "/api/v1/nodes", map[string]any{
+		"name":             "exit-bad-tr",
+		"role":             "exit",
+		"agent_addr":       "10.250.0.11:9223",
+		"client_transport": "grpc",
+	}, sess); rec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for invalid client_transport, got %d", rec.Code)
+	}
+
+	// Reject target_exit_node_id on exit node.
+	if rec := env.doReq(http.MethodPost, "/api/v1/nodes", map[string]any{
+		"name":                "exit-with-target",
+		"role":                "exit",
+		"agent_addr":          "10.250.0.12:9223",
+		"target_exit_node_id": exit1.ID,
+	}, sess); rec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for exit node with target_exit_node_id, got %d", rec.Code)
+	}
+
+	// Reject non-positive or missing target_exit_node_id on relay.
+	for _, badTarget := range []int64{0, -1, 99999} {
+		if rec := env.doReq(http.MethodPost, "/api/v1/nodes", map[string]any{
+			"name":                fmt.Sprintf("relay-bad-%d", badTarget),
+			"role":                "relay",
+			"agent_addr":          "10.250.0.13:9223",
+			"target_exit_node_id": badTarget,
+		}, sess); rec.Code != http.StatusBadRequest {
+			t.Fatalf("expected 400 for target_exit_node_id=%d, got %d", badTarget, rec.Code)
+		}
+	}
+
+	// Create relay-1 with vision transport and explicit target_exit_node_id = exit1.ID.
+	relayRec := env.doReq(http.MethodPost, "/api/v1/nodes", map[string]any{
+		"name":                "relay-1",
+		"role":                "relay",
+		"agent_addr":          "10.250.0.20:9223",
+		"public_ipv4":         "203.0.113.20",
+		"client_transport":    "vision",
+		"target_exit_node_id": exit1.ID,
+	}, sess)
+	if relayRec.Code != http.StatusCreated {
+		t.Fatalf("create relay-1 failed: %d %s", relayRec.Code, relayRec.Body.String())
+	}
+	var relay1 NodeDTO
+	_ = json.Unmarshal(relayRec.Body.Bytes(), &relay1)
+	if relay1.ClientTransport != "vision" || relay1.TargetExitNodeID == nil || *relay1.TargetExitNodeID != exit1.ID {
+		t.Fatalf("unexpected relay1 DTO: %+v", relay1)
+	}
+
+	// Reject relay-2 targeting another relay (non-exit).
+	if rec := env.doReq(http.MethodPost, "/api/v1/nodes", map[string]any{
+		"name":                "relay-2",
+		"role":                "relay",
+		"agent_addr":          "10.250.0.21:9223",
+		"target_exit_node_id": relay1.ID,
+	}, sess); rec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 when target_exit_node_id points to a relay, got %d", rec.Code)
+	}
+
+	relay1IDStr := strconv.FormatInt(relay1.ID, 10)
+	exit1IDStr := strconv.FormatInt(exit1.ID, 10)
+
+	// Reject PATCH relay-1 targeting itself.
+	if rec := env.doReq(http.MethodPatch, "/api/v1/nodes/"+relay1IDStr, map[string]any{
+		"target_exit_node_id": relay1.ID,
+	}, sess); rec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 when relay targets itself, got %d", rec.Code)
+	}
+
+	// Reject PATCH exit-1 switching to relay while relay-1 references it.
+	if rec := env.doReq(http.MethodPatch, "/api/v1/nodes/"+exit1IDStr, map[string]any{
+		"role": "relay",
+	}, sess); rec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 when switching referenced exit to relay, got %d %s", rec.Code, rec.Body.String())
+	}
+
+	// PATCH relay-1 without target_exit_node_id preserves existing binding.
+	patchKeep := env.doReq(http.MethodPatch, "/api/v1/nodes/"+relay1IDStr, map[string]any{
+		"host_label_base": "RelayA",
+	}, sess)
+	if patchKeep.Code != http.StatusOK {
+		t.Fatalf("patch relay-1 label failed: %d %s", patchKeep.Code, patchKeep.Body.String())
+	}
+	var relay1AfterKeep NodeDTO
+	_ = json.Unmarshal(patchKeep.Body.Bytes(), &relay1AfterKeep)
+	if relay1AfterKeep.TargetExitNodeID == nil || *relay1AfterKeep.TargetExitNodeID != exit1.ID {
+		t.Fatalf("expected target_exit_node_id preserved when omitted, got %+v", relay1AfterKeep)
+	}
+
+	// Reject switching relay-1 to role=exit without clearing target_exit_node_id to null.
+	if rec := env.doReq(http.MethodPatch, "/api/v1/nodes/"+relay1IDStr, map[string]any{
+		"role": "exit",
+	}, sess); rec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 when switching bound relay to exit without null target, got %d", rec.Code)
+	}
+
+	// PATCH relay-1 with target_exit_node_id: null clears back to auto.
+	patchClear := env.doReq(http.MethodPatch, "/api/v1/nodes/"+relay1IDStr, `{"target_exit_node_id":null,"client_transport":"xhttp"}`, sess)
+	if patchClear.Code != http.StatusOK {
+		t.Fatalf("patch clear target_exit_node_id failed: %d %s", patchClear.Code, patchClear.Body.String())
+	}
+	var relay1Cleared NodeDTO
+	_ = json.Unmarshal(patchClear.Body.Bytes(), &relay1Cleared)
+	if relay1Cleared.TargetExitNodeID != nil || relay1Cleared.ClientTransport != "xhttp" {
+		t.Fatalf("expected cleared target_exit_node_id and xhttp, got %+v", relay1Cleared)
+	}
+
+	// Re-bind then switch role to exit while clearing target_exit_node_id to null atomically.
+	if rec := env.doReq(http.MethodPatch, "/api/v1/nodes/"+relay1IDStr, map[string]any{
+		"target_exit_node_id": exit1.ID,
+	}, sess); rec.Code != http.StatusOK {
+		t.Fatalf("re-bind failed: %d", rec.Code)
+	}
+	patchRole := env.doReq(http.MethodPatch, "/api/v1/nodes/"+relay1IDStr, `{"role":"exit","target_exit_node_id":null}`, sess)
+	if patchRole.Code != http.StatusOK {
+		t.Fatalf("switching role with target_exit_node_id=null failed: %d %s", patchRole.Code, patchRole.Body.String())
+	}
+	var promotedExit NodeDTO
+	_ = json.Unmarshal(patchRole.Body.Bytes(), &promotedExit)
+	if promotedExit.Role != "exit" || promotedExit.TargetExitNodeID != nil {
+		t.Fatalf("expected promoted exit with nil target, got %+v", promotedExit)
+	}
+
+	// Invalid client_transport on PATCH fails closed.
+	if rec := env.doReq(http.MethodPatch, "/api/v1/nodes/"+exit1IDStr, map[string]any{
+		"client_transport": "",
+	}, sess); rec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for empty client_transport on PATCH, got %d", rec.Code)
+	}
+}
+
+func TestAlertRuleCertExpiryDaysMetric(t *testing.T) {
+	env := newTestEnv(t)
+	sess := env.login(t)
+
+	createRec := env.doReq(http.MethodPost, "/api/v1/alerts/rules", map[string]any{
+		"name":         "agent-cert-expiring",
+		"metric":       "cert_expiry_days",
+		"operator":     "<",
+		"threshold":    14,
+		"duration_sec": 0,
+		"severity":     "warning",
+		"enabled":      true,
+	}, sess)
+	if createRec.Code != http.StatusCreated {
+		t.Fatalf("POST /alerts/rules cert_expiry_days failed: %d %s", createRec.Code, createRec.Body.String())
+	}
+	var rule AlertRuleDTO
+	if err := json.Unmarshal(createRec.Body.Bytes(), &rule); err != nil {
+		t.Fatalf("decode alert rule: %v", err)
+	}
+	if rule.Metric != "cert_expiry_days" || rule.Threshold != 14 {
+		t.Fatalf("unexpected alert rule: %+v", rule)
+	}
+
+	patchRec := env.doReq(http.MethodPatch, "/api/v1/alerts/rules/"+strconv.FormatInt(rule.ID, 10), map[string]any{
+		"metric":    "cert_expiry_days",
+		"threshold": 7,
+		"severity":  "critical",
+	}, sess)
+	if patchRec.Code != http.StatusOK {
+		t.Fatalf("PATCH /alerts/rules cert_expiry_days failed: %d %s", patchRec.Code, patchRec.Body.String())
+	}
+	var updated AlertRuleDTO
+	_ = json.Unmarshal(patchRec.Body.Bytes(), &updated)
+	if updated.Metric != "cert_expiry_days" || updated.Threshold != 7 || updated.Severity != "critical" {
+		t.Fatalf("unexpected updated alert rule: %+v", updated)
+	}
+}
+
+type fakeNotifyTester struct {
+	sent  int
+	err   error
+	calls int
+}
+
+func (f *fakeNotifyTester) SendTestNotification(_ context.Context) (int, error) {
+	f.calls++
+	return f.sent, f.err
+}
+
+func TestNotifyTestEndpoint(t *testing.T) {
+	// 1. Nil notifier -> 503 service_unavailable.
+	envNil := newTestEnv(t)
+	sessNil := envNil.login(t)
+
+	if rec := envNil.doReq(http.MethodPost, "/api/v1/notify/test", map[string]any{}, nil); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401 unauthenticated, got %d", rec.Code)
+	}
+	if rec := envNil.doReq(http.MethodPost, "/api/v1/notify/test", map[string]any{}, &clientSession{cookies: sessNil.cookies}); rec.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 missing CSRF, got %d", rec.Code)
+	}
+	if rec := envNil.doReq(http.MethodGet, "/api/v1/notify/test", nil, sessNil); rec.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("expected 405 on GET, got %d", rec.Code)
+	}
+	if rec := envNil.doReq(http.MethodPost, "/api/v1/notify/test", map[string]any{"extra": 1}, sessNil); rec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 on unknown field, got %d", rec.Code)
+	}
+	rec503 := envNil.doReq(http.MethodPost, "/api/v1/notify/test", nil, sessNil)
+	if rec503.Code != http.StatusServiceUnavailable {
+		t.Fatalf("expected 503 when notify is nil, got %d %s", rec503.Code, rec503.Body.String())
+	}
+	var errEnv ErrorEnvelope
+	_ = json.Unmarshal(rec503.Body.Bytes(), &errEnv)
+	if errEnv.Code != "service_unavailable" {
+		t.Fatalf("expected service_unavailable code, got %+v", errEnv)
+	}
+
+	// 2. Success and failure (without leaking sensitive tokens) + rate limit.
+	secretToken, err := crypto.RandomToken(16)
+	if err != nil {
+		t.Fatalf("random token: %v", err)
+	}
+	fake := &fakeNotifyTester{sent: 2}
+	env := newTestEnv(t, func(cfg *Config) {
+		cfg.Notify = fake
+		cfg.RateLimiter = auth.NewRateLimiter(auth.RateLimiterConfig{
+			Limit:      3, // 1 login + 2 notify/test calls
+			Window:     time.Minute,
+			MaxEntries: 64,
+			Now:        cfg.Now,
+		})
+	})
+	sess := env.login(t)
+
+	recOK := env.doReq(http.MethodPost, "/api/v1/notify/test", map[string]any{}, sess)
+	if recOK.Code != http.StatusOK {
+		t.Fatalf("expected 200 on notify test, got %d %s", recOK.Code, recOK.Body.String())
+	}
+	var okResp NotifyTestResponse
+	if err := json.Unmarshal(recOK.Body.Bytes(), &okResp); err != nil {
+		t.Fatalf("decode notify test response: %v", err)
+	}
+	if !okResp.OK || okResp.SentTo != 2 || fake.calls != 1 {
+		t.Fatalf("unexpected notify test response: %+v calls=%d", okResp, fake.calls)
+	}
+
+	// Delivery failure returns 502 bad_gateway and never leaks raw error/token.
+	fake.sent = 0
+	fake.err = errors.New("telegram upstream error containing secret=" + secretToken)
+	rec502 := env.doReq(http.MethodPost, "/api/v1/notify/test", nil, sess)
+	if rec502.Code != http.StatusBadGateway {
+		t.Fatalf("expected 502 on notify delivery error, got %d %s", rec502.Code, rec502.Body.String())
+	}
+	if strings.Contains(rec502.Body.String(), secretToken) {
+		t.Fatalf("502 response leaked secret token!")
+	}
+	errEnv = ErrorEnvelope{}
+	_ = json.Unmarshal(rec502.Body.Bytes(), &errEnv)
+	if errEnv.Code != "bad_gateway" {
+		t.Fatalf("expected bad_gateway code, got %+v", errEnv)
+	}
+
+	// 3rd call hits rate limit -> 429.
+	rec429 := env.doReq(http.MethodPost, "/api/v1/notify/test", nil, sess)
+	if rec429.Code != http.StatusTooManyRequests || rec429.Header().Get("Retry-After") == "" {
+		t.Fatalf("expected 429 with Retry-After, got status=%d retry=%q", rec429.Code, rec429.Header().Get("Retry-After"))
+	}
+
+	// Verify audit entries exist and never leak secretToken.
+	auditRec := env.doReq(http.MethodGet, "/api/v1/audit?limit=50", nil, sess)
+	auditBody := auditRec.Body.String()
+	if strings.Contains(auditBody, secretToken) {
+		t.Fatalf("audit log leaked secret token from notify error!")
+	}
+	if !strings.Contains(auditBody, `"notify.test"`) || !strings.Contains(auditBody, `"notify.test.failed"`) {
+		t.Fatalf("expected notify.test and notify.test.failed audit entries, got %s", auditBody)
+	}
+}
+
+func TestSystemBackupEndpoint(t *testing.T) {
+	// Open a file-backed SQLite store in a 0700 subdirectory.
+	dbDir := filepath.Join(t.TempDir(), "db")
+	dbPath := filepath.Join(dbDir, "waygate.db")
+	st, err := store.Open(dbPath)
+	if err != nil {
+		t.Fatalf("store.Open: %v", err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+
+	backupBaseDir := filepath.Join(t.TempDir(), "backups")
+	now := time.Date(2026, 4, 1, 12, 0, 0, 0, time.UTC)
+	nowFn := func() time.Time { return now }
+
+	key := make([]byte, crypto.KeySize)
+	if _, err := rand.Read(key); err != nil {
+		t.Fatalf("rand key: %v", err)
+	}
+	box, err := crypto.NewBox(key)
+	if err != nil {
+		t.Fatalf("NewBox: %v", err)
+	}
+
+	srv, err := New(Config{
+		Store:     st,
+		Cipher:    box,
+		BackupDir: backupBaseDir,
+		RateLimiter: auth.NewRateLimiter(auth.RateLimiterConfig{
+			Limit:      3, // 1 login + 2 backup calls
+			Window:     time.Minute,
+			MaxEntries: 64,
+			Now:        nowFn,
+		}),
+		Now: nowFn,
+	})
+	if err != nil {
+		t.Fatalf("server.New: %v", err)
+	}
+	tok, _ := crypto.RandomToken(18)
+	adminPwd := "Bkp!" + tok
+	if _, err := srv.Auth().CreateAdmin(context.Background(), "admin", adminPwd); err != nil {
+		t.Fatalf("CreateAdmin: %v", err)
+	}
+	env := &testEnv{srv: srv, st: st, box: box, now: now, adminPwd: adminPwd}
+	sess := env.login(t)
+
+	// Security & protocol checks.
+	if rec := env.doReq(http.MethodPost, "/api/v1/system/backup", nil, nil); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401 unauthenticated backup, got %d", rec.Code)
+	}
+	if rec := env.doReq(http.MethodPost, "/api/v1/system/backup", nil, &clientSession{cookies: sess.cookies}); rec.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 backup without CSRF, got %d", rec.Code)
+	}
+	if rec := env.doReq(http.MethodGet, "/api/v1/system/backup", nil, sess); rec.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("expected 405 on GET backup, got %d", rec.Code)
+	}
+
+	// Successful download with empty body and NO Content-Type (matching web/src/api/client.ts).
+	rec := env.doReqWithHeaders(http.MethodPost, "/api/v1/system/backup", nil, sess, map[string]string{
+		"Accept": "application/octet-stream, application/json",
+	})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("POST /system/backup failed: %d %s", rec.Code, rec.Body.String())
+	}
+	if ct := rec.Header().Get("Content-Type"); ct != "application/octet-stream" {
+		t.Fatalf("expected Content-Type application/octet-stream, got %q", ct)
+	}
+	if cd := rec.Header().Get("Content-Disposition"); cd != `attachment; filename="waygate-backup.db"` {
+		t.Fatalf("unexpected Content-Disposition: %q", cd)
+	}
+	if cc := rec.Header().Get("Cache-Control"); cc != "no-store" {
+		t.Fatalf("expected Cache-Control: no-store, got %q", cc)
+	}
+	if xcto := rec.Header().Get("X-Content-Type-Options"); xcto != "nosniff" {
+		t.Fatalf("expected X-Content-Type-Options: nosniff, got %q", xcto)
+	}
+	bodyBytes := rec.Body.Bytes()
+	if cl := rec.Header().Get("Content-Length"); cl != strconv.Itoa(len(bodyBytes)) {
+		t.Fatalf("Content-Length %q != actual body length %d", cl, len(bodyBytes))
+	}
+	const sqliteMagic = "SQLite format 3\x00"
+	if len(bodyBytes) < len(sqliteMagic) || string(bodyBytes[:len(sqliteMagic)]) != sqliteMagic {
+		t.Fatalf("backup payload does not start with SQLite magic header (len=%d)", len(bodyBytes))
+	}
+
+	// Verify downloaded snapshot opens cleanly as a valid SQLite Waygate DB with data intact.
+	verifyDir := filepath.Join(t.TempDir(), "verify")
+	if err := os.MkdirAll(verifyDir, 0o700); err != nil {
+		t.Fatalf("mkdir verifyDir: %v", err)
+	}
+	verifyPath := filepath.Join(verifyDir, "restored.db")
+	if err := os.WriteFile(verifyPath, bodyBytes, 0o600); err != nil {
+		t.Fatalf("write restored.db: %v", err)
+	}
+	restoredStore, err := store.Open(verifyPath)
+	if err != nil {
+		t.Fatalf("store.Open restored backup: %v", err)
+	}
+	restoredAdmin, err := restoredStore.GetAdminByUsername(context.Background(), "admin")
+	_ = restoredStore.Close()
+	if err != nil || restoredAdmin.Username != "admin" {
+		t.Fatalf("expected admin record in backup snapshot, got admin=%+v err=%v", restoredAdmin, err)
+	}
+
+	// Verify temporary staging directory inside backupBaseDir was cleaned up.
+	entries, err := os.ReadDir(backupBaseDir)
+	if err != nil {
+		t.Fatalf("ReadDir backupBaseDir: %v", err)
+	}
+	if len(entries) != 0 {
+		t.Fatalf("expected backup staging dir cleaned up, found leftover entries: %v", entries)
+	}
+
+	// Verify audit entry was recorded with bytes.
+	auditRec := env.doReq(http.MethodGet, "/api/v1/audit?action=system.backup", nil, sess)
+	if auditRec.Code != http.StatusOK {
+		t.Fatalf("GET /audit system.backup failed: %d", auditRec.Code)
+	}
+	var auditResp ListEnvelope[AuditDTO]
+	_ = json.Unmarshal(auditRec.Body.Bytes(), &auditResp)
+	if len(auditResp.Items) != 1 || !strings.Contains(string(auditResp.Items[0].Meta), strconv.Itoa(len(bodyBytes))) {
+		t.Fatalf("expected system.backup audit entry with bytes=%d, got %+v", len(bodyBytes), auditResp.Items)
+	}
+
+	// Second call with empty JSON object `{}` succeeds; third call hits rate limit (429).
+	if r2 := env.doReq(http.MethodPost, "/api/v1/system/backup", map[string]any{}, sess); r2.Code != http.StatusOK {
+		t.Fatalf("second backup call failed: %d %s", r2.Code, r2.Body.String())
+	}
+	r3 := env.doReq(http.MethodPost, "/api/v1/system/backup", nil, sess)
+	if r3.Code != http.StatusTooManyRequests || r3.Header().Get("Retry-After") == "" {
+		t.Fatalf("expected 429 with Retry-After on backup rate limit, got status=%d retry=%q", r3.Code, r3.Header().Get("Retry-After"))
+	}
+
+	// Default BackupDir ("") uses os.TempDir() cleanly as well.
+	envDefaultDir := newTestEnv(t)
+	sessDefault := envDefaultDir.login(t)
+	recDef := envDefaultDir.doReq(http.MethodPost, "/api/v1/system/backup", nil, sessDefault)
+	if recDef.Code != http.StatusOK || !bytes.HasPrefix(recDef.Body.Bytes(), []byte(sqliteMagic)) {
+		t.Fatalf("default backup dir failed: status=%d len=%d", recDef.Code, recDef.Body.Len())
+	}
+
+	// Symlink BackupDir must fail closed.
+	realTarget := filepath.Join(t.TempDir(), "real")
+	if err := os.MkdirAll(realTarget, 0o700); err != nil {
+		t.Fatalf("mkdir realTarget: %v", err)
+	}
+	symLinkDir := filepath.Join(t.TempDir(), "sym-backup")
+	if err := os.Symlink(realTarget, symLinkDir); err != nil {
+		t.Fatalf("symlink: %v", err)
+	}
+	envSym := newTestEnv(t, func(cfg *Config) {
+		cfg.BackupDir = symLinkDir
+	})
+	sessSym := envSym.login(t)
+	if recSym := envSym.doReq(http.MethodPost, "/api/v1/system/backup", nil, sessSym); recSym.Code != http.StatusInternalServerError {
+		t.Fatalf("expected 500 fail-closed for symlink BackupDir, got %d", recSym.Code)
+	}
+
+	// Loose-permission BackupDir (0755) must fail closed.
+	looseDir := filepath.Join(t.TempDir(), "loose-backup")
+	if err := os.MkdirAll(looseDir, 0o755); err != nil {
+		t.Fatalf("mkdir looseDir: %v", err)
+	}
+	if err := os.Chmod(looseDir, 0o755); err != nil {
+		t.Fatalf("chmod looseDir: %v", err)
+	}
+	envLoose := newTestEnv(t, func(cfg *Config) {
+		cfg.BackupDir = looseDir
+	})
+	sessLoose := envLoose.login(t)
+	if recLoose := envLoose.doReq(http.MethodPost, "/api/v1/system/backup", nil, sessLoose); recLoose.Code != http.StatusInternalServerError {
+		t.Fatalf("expected 500 fail-closed for loose-permission BackupDir, got %d", recLoose.Code)
 	}
 }

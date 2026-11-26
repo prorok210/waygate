@@ -41,28 +41,32 @@ type createNodeRequest struct {
 	RealityPublicKey  string      `json:"reality_public_key"`
 	RealityShortID    string      `json:"reality_short_id"`
 	HostLabelBase     string      `json:"host_label_base"`
+	ClientTransport   string      `json:"client_transport"`
+	TargetExitNodeID  *int64      `json:"target_exit_node_id"`
 	Enabled           *bool       `json:"enabled"`
 }
 
 type patchNodeRequest struct {
-	Name              *string     `json:"name"`
-	Role              *string     `json:"role"`
-	AgentAddr         *string     `json:"agent_addr"`
-	PublicIPv4        *string     `json:"public_ipv4"`
-	PublicIPv6        *string     `json:"public_ipv6"`
-	RealityMode       *string     `json:"reality_mode"`
-	RealitySNI        *string     `json:"reality_sni"`
-	RealityDest       *string     `json:"reality_dest"`
-	CoverTLSPort      *int        `json:"cover_tls_port"`
-	ExitSNIMux        *bool       `json:"exit_sni_mux"`
-	DirectPort        *int        `json:"direct_port"`
-	TransitPort       *int        `json:"transit_port"`
-	RelaySlotPorts    map[int]int `json:"relay_slot_ports"`
-	RealityPrivateKey *string     `json:"reality_private_key"`
-	RealityPublicKey  *string     `json:"reality_public_key"`
-	RealityShortID    *string     `json:"reality_short_id"`
-	HostLabelBase     *string     `json:"host_label_base"`
-	Enabled           *bool       `json:"enabled"`
+	Name              *string       `json:"name"`
+	Role              *string       `json:"role"`
+	AgentAddr         *string       `json:"agent_addr"`
+	PublicIPv4        *string       `json:"public_ipv4"`
+	PublicIPv6        *string       `json:"public_ipv6"`
+	RealityMode       *string       `json:"reality_mode"`
+	RealitySNI        *string       `json:"reality_sni"`
+	RealityDest       *string       `json:"reality_dest"`
+	CoverTLSPort      *int          `json:"cover_tls_port"`
+	ExitSNIMux        *bool         `json:"exit_sni_mux"`
+	DirectPort        *int          `json:"direct_port"`
+	TransitPort       *int          `json:"transit_port"`
+	RelaySlotPorts    map[int]int   `json:"relay_slot_ports"`
+	RealityPrivateKey *string       `json:"reality_private_key"`
+	RealityPublicKey  *string       `json:"reality_public_key"`
+	RealityShortID    *string       `json:"reality_short_id"`
+	HostLabelBase     *string       `json:"host_label_base"`
+	ClientTransport   *string       `json:"client_transport"`
+	TargetExitNodeID  OptionalInt64 `json:"target_exit_node_id"`
+	Enabled           *bool         `json:"enabled"`
 }
 
 type createUserRequest struct {
@@ -169,6 +173,15 @@ func (s *Server) handleCreateNode(w http.ResponseWriter, r *http.Request, ac *au
 	if realityMode == "" {
 		realityMode = xray.RealityModeSelfSteal
 	}
+	clientTransport := strings.TrimSpace(req.ClientTransport)
+	if clientTransport == "" {
+		clientTransport = xray.ClientTransportXHTTP
+	}
+	var targetExitNodeID *int64
+	if req.TargetExitNodeID != nil {
+		v := *req.TargetExitNodeID
+		targetExitNodeID = &v
+	}
 
 	portsJSON, err := encodeRelaySlotPorts(req.RelaySlotPorts)
 	if err != nil {
@@ -190,6 +203,8 @@ func (s *Server) handleCreateNode(w http.ResponseWriter, r *http.Request, ac *au
 		DirectPort:         directPort,
 		TransitPort:        transitPort,
 		RelaySlotPortsJSON: portsJSON,
+		ClientTransport:    clientTransport,
+		TargetExitNodeID:   targetExitNodeID,
 		RealityPublicKey:   strings.TrimSpace(req.RealityPublicKey),
 		RealityShortID:     strings.TrimSpace(req.RealityShortID),
 		HostLabelBase:      strings.TrimSpace(req.HostLabelBase),
@@ -219,13 +234,47 @@ func (s *Server) handleCreateNode(w http.ResponseWriter, r *http.Request, ac *au
 		return
 	}
 
-	_ = s.auth.Audit().Record(r.Context(), ac.Admin.Username, "node.create", "node", strconv.FormatInt(node.ID, 10), map[string]any{
-		"name":         node.Name,
-		"role":         node.Role,
-		"reality_mode": node.RealityMode,
-		"enabled":      node.Enabled,
-	})
+	auditMeta := map[string]any{
+		"name":             node.Name,
+		"role":             node.Role,
+		"reality_mode":     node.RealityMode,
+		"client_transport": node.ClientTransport,
+		"enabled":          node.Enabled,
+	}
+	if node.TargetExitNodeID != nil {
+		auditMeta["target_exit_node_id"] = *node.TargetExitNodeID
+	}
+	_ = s.auth.Audit().Record(r.Context(), ac.Admin.Username, "node.create", "node", strconv.FormatInt(node.ID, 10), auditMeta)
 	writeJSON(w, http.StatusCreated, nodeToDTO(*node))
+}
+
+func (s *Server) routeNodesRealityKeygen(w http.ResponseWriter, r *http.Request) {
+	ac, ok := s.requireAuth(w, r)
+	if !ok {
+		return
+	}
+	if r.Method != http.MethodPost {
+		writeMethodNotAllowed(w, http.MethodPost)
+		return
+	}
+	var empty struct{}
+	if err := decodeStrictJSON(w, r, &empty, true); err != nil {
+		handleDecodeError(w, err)
+		return
+	}
+
+	kp, err := xray.GenerateRealityKeypair()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "internal_error", "failed to generate REALITY keypair")
+		return
+	}
+
+	w.Header().Set("Cache-Control", "no-store")
+	_ = s.auth.Audit().Record(r.Context(), ac.Admin.Username, "node.reality_keygen", "node", "", map[string]any{
+		"public_key": kp.PublicKey,
+		"short_id":   kp.ShortID,
+	})
+	writeJSON(w, http.StatusOK, kp)
 }
 
 func (s *Server) routeNodeByID(w http.ResponseWriter, r *http.Request) {
@@ -317,6 +366,22 @@ func (s *Server) handlePatchNode(w http.ResponseWriter, r *http.Request, ac *aut
 	if req.HostLabelBase != nil {
 		node.HostLabelBase = strings.TrimSpace(*req.HostLabelBase)
 	}
+	if req.ClientTransport != nil {
+		ct := strings.TrimSpace(*req.ClientTransport)
+		if ct == "" {
+			writeError(w, http.StatusBadRequest, "bad_request", "client_transport must be 'xhttp' or 'vision'")
+			return
+		}
+		node.ClientTransport = ct
+	}
+	if req.TargetExitNodeID.Set {
+		if req.TargetExitNodeID.Value == nil {
+			node.TargetExitNodeID = nil
+		} else {
+			v := *req.TargetExitNodeID.Value
+			node.TargetExitNodeID = &v
+		}
+	}
 	if req.Enabled != nil {
 		node.Enabled = *req.Enabled
 	}
@@ -362,12 +427,17 @@ func (s *Server) handlePatchNode(w http.ResponseWriter, r *http.Request, ac *aut
 		s.maybeResetMonitorTarget(node.ID, curIPv6)
 	}
 
-	_ = s.auth.Audit().Record(r.Context(), ac.Admin.Username, "node.update", "node", strconv.FormatInt(node.ID, 10), map[string]any{
-		"name":         node.Name,
-		"role":         node.Role,
-		"reality_mode": node.RealityMode,
-		"enabled":      node.Enabled,
-	})
+	auditMeta := map[string]any{
+		"name":             node.Name,
+		"role":             node.Role,
+		"reality_mode":     node.RealityMode,
+		"client_transport": node.ClientTransport,
+		"enabled":          node.Enabled,
+	}
+	if node.TargetExitNodeID != nil {
+		auditMeta["target_exit_node_id"] = *node.TargetExitNodeID
+	}
+	_ = s.auth.Audit().Record(r.Context(), ac.Admin.Username, "node.update", "node", strconv.FormatInt(node.ID, 10), auditMeta)
 	writeJSON(w, http.StatusOK, nodeToDTO(*node))
 }
 
@@ -960,6 +1030,33 @@ func (s *Server) validateNodeModel(ctx context.Context, n *store.Node) error {
 	}
 	if len(n.HostLabelBase) > 64 || hasControlChars(n.HostLabelBase) {
 		return errors.New("invalid host_label_base")
+	}
+	clientTransport, err := xray.NormalizeClientTransport(n.ClientTransport)
+	if err != nil {
+		return errors.New("client_transport must be 'xhttp' or 'vision'")
+	}
+	n.ClientTransport = clientTransport
+	if n.TargetExitNodeID != nil {
+		if n.Role != xray.RoleRelay {
+			return errors.New("target_exit_node_id is only allowed for relay nodes")
+		}
+		targetID := *n.TargetExitNodeID
+		if targetID <= 0 {
+			return errors.New("target_exit_node_id must be a positive integer")
+		}
+		if n.ID > 0 && targetID == n.ID {
+			return errors.New("target_exit_node_id cannot reference the node itself")
+		}
+		targetNode, err := s.store.GetNodeByID(ctx, targetID)
+		if err != nil {
+			if errors.Is(err, store.ErrNotFound) {
+				return errors.New("target_exit_node_id references a non-existent node")
+			}
+			return errors.New("failed to verify target_exit_node_id")
+		}
+		if targetNode.Role != xray.RoleExit {
+			return errors.New("target_exit_node_id must reference an exit node")
+		}
 	}
 	if n.RealityMode == xray.RealityModeExternal {
 		if n.RealityDest == "" {

@@ -27,6 +27,8 @@ type Server struct {
 	nodes              NodeController
 	upstreams          UpstreamService
 	ip                 IPService
+	notify             NotifyTester
+	backupDir          string
 	subPreviewer       SubPreviewer
 	resolveIPs         func(ctx context.Context, host string) ([]netip.Addr, error)
 	resetMonitorTarget func(nodeID int64, ip string)
@@ -109,6 +111,8 @@ func New(cfg Config) (*Server, error) {
 		nodes:              cfg.Nodes,
 		upstreams:          cfg.Upstreams,
 		ip:                 cfg.IP,
+		notify:             cfg.Notify,
+		backupDir:          strings.TrimSpace(cfg.BackupDir),
 		subPreviewer:       subPrev,
 		resolveIPs:         cfg.ResolveIPs,
 		resetMonitorTarget: cfg.ResetMonitorTarget,
@@ -154,9 +158,14 @@ func (s *Server) registerRoutes() {
 	m.HandleFunc("/api/v1/auth/totp/setup", s.routeTOTPSetup)
 	m.HandleFunc("/api/v1/auth/totp/enable", s.routeTOTPEnable)
 	m.HandleFunc("/api/v1/auth/totp/disable", s.routeTOTPDisable)
+	m.HandleFunc("/api/v1/auth/sessions", s.routeAuthSessions)
+	m.HandleFunc("/api/v1/auth/sessions/revoke-others", s.routeAuthSessionsRevokeOthers)
+	m.HandleFunc("/api/v1/auth/sessions/{id}", s.routeAuthSessionByID)
+	m.HandleFunc("/api/v1/auth/change-password", s.routeAuthChangePassword)
 
 	// Nodes
 	m.HandleFunc("/api/v1/nodes", s.routeNodes)
+	m.HandleFunc("/api/v1/nodes/reality-keygen", s.routeNodesRealityKeygen)
 	m.HandleFunc("/api/v1/nodes/{id}", s.routeNodeByID)
 	m.HandleFunc("/api/v1/nodes/{id}/sync", s.routeNodeSync)
 	m.HandleFunc("/api/v1/nodes/{id}/restart", s.routeNodeRestart)
@@ -194,8 +203,10 @@ func (s *Server) registerRoutes() {
 	m.HandleFunc("/api/v1/ip/rotations/{id}/verify", s.routeIPRotationAction("verify"))
 	m.HandleFunc("/api/v1/ip/rotations/{id}/rollback", s.routeIPRotationAction("rollback"))
 
-	// Audit Log
+	// Audit Log & Operational Actions
 	m.HandleFunc("/api/v1/audit", s.routeAudit)
+	m.HandleFunc("/api/v1/notify/test", s.routeNotifyTest)
+	m.HandleFunc("/api/v1/system/backup", s.routeSystemBackup)
 
 	// Catch-all for unknown /api/* routes (must always return JSON 404, never SPA HTML).
 	m.HandleFunc("/api/", s.handleAPINotFound)

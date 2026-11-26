@@ -31,6 +31,12 @@ type totpDisableRequest struct {
 	Code     string `json:"code"`
 }
 
+type changePasswordRequest struct {
+	CurrentPassword string `json:"current_password"`
+	NewPassword     string `json:"new_password"`
+	TOTPCode        string `json:"totp_code"`
+}
+
 func (s *Server) routeHealth(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		writeMethodNotAllowed(w, http.MethodGet)
@@ -68,7 +74,7 @@ func (s *Server) routeLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	res, err := s.auth.Login(r.Context(), req.Username, req.Password, ip)
+	res, err := s.auth.LoginWithUserAgent(r.Context(), req.Username, req.Password, ip, r.UserAgent())
 	if err != nil {
 		switch {
 		case errors.Is(err, auth.ErrAuthBusy):
@@ -124,7 +130,7 @@ func (s *Server) routeTOTPVerify(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	res, err := s.auth.CompleteTOTP(r.Context(), req.ChallengeToken, req.Code, ip)
+	res, err := s.auth.CompleteTOTPWithUserAgent(r.Context(), req.ChallengeToken, req.Code, ip, r.UserAgent())
 	if err != nil {
 		switch {
 		case errors.Is(err, auth.ErrAuthBusy):
@@ -251,7 +257,7 @@ func (s *Server) routeTOTPEnable(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	codes, freshSess, err := s.auth.EnableTOTPAndRotateSession(r.Context(), ac.Admin.ID, req.Code)
+	codes, freshSess, err := s.auth.EnableTOTPAndRotateSessionWithUserAgent(r.Context(), ac.Admin.ID, req.Code, r.UserAgent())
 	if err != nil {
 		switch {
 		case errors.Is(err, auth.ErrAuthBusy):
@@ -300,7 +306,7 @@ func (s *Server) routeTOTPDisable(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	freshSess, err := s.auth.DisableTOTPAndRotateSession(r.Context(), ac.Admin.ID, req.Password, req.Code)
+	freshSess, err := s.auth.DisableTOTPAndRotateSessionWithUserAgent(r.Context(), ac.Admin.ID, req.Password, req.Code, r.UserAgent())
 	if err != nil {
 		switch {
 		case errors.Is(err, auth.ErrAuthBusy):
@@ -325,6 +331,124 @@ func (s *Server) routeTOTPDisable(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, TOTPDisableResponse{
 		TOTPEnabled: false,
 		CSRFToken:   freshSess.CSRFToken,
+	})
+}
+
+func (s *Server) routeAuthSessions(w http.ResponseWriter, r *http.Request) {
+	ac, ok := s.requireAuth(w, r)
+	if !ok {
+		return
+	}
+	if r.Method != http.MethodGet {
+		writeMethodNotAllowed(w, http.MethodGet)
+		return
+	}
+
+	sessions, err := s.auth.ListSessions(r.Context(), ac.Admin.ID, ac.Session.ID)
+	if err != nil {
+		writeStoreError(w, err, "", "")
+		return
+	}
+	writeList(w, sessions)
+}
+
+func (s *Server) routeAuthSessionsRevokeOthers(w http.ResponseWriter, r *http.Request) {
+	ac, ok := s.requireAuth(w, r)
+	if !ok {
+		return
+	}
+	if r.Method != http.MethodPost {
+		writeMethodNotAllowed(w, http.MethodPost)
+		return
+	}
+	var empty struct{}
+	if err := decodeStrictJSON(w, r, &empty, true); err != nil {
+		handleDecodeError(w, err)
+		return
+	}
+
+	revoked, err := s.auth.RevokeOtherSessions(r.Context(), ac.Admin.ID, ac.Session.ID, ac.Admin.Username)
+	if err != nil {
+		writeStoreError(w, err, "", "")
+		return
+	}
+	writeJSON(w, http.StatusOK, RevokeOtherSessionsResponse{Revoked: revoked})
+}
+
+func (s *Server) routeAuthSessionByID(w http.ResponseWriter, r *http.Request) {
+	ac, ok := s.requireAuth(w, r)
+	if !ok {
+		return
+	}
+	if r.Method != http.MethodDelete {
+		writeMethodNotAllowed(w, http.MethodDelete)
+		return
+	}
+
+	id, err := parsePositiveID(r.PathValue("id"))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "bad_request", "invalid session id")
+		return
+	}
+
+	if err := s.auth.RevokeSession(r.Context(), ac.Admin.ID, ac.Admin.Username, id); err != nil {
+		writeStoreError(w, err, "session not found", "")
+		return
+	}
+	if id == ac.Session.ID {
+		auth.ClearSessionCookies(w, r, s.cookieOptions())
+	}
+	writeJSON(w, http.StatusOK, OKResponse{OK: true})
+}
+
+func (s *Server) routeAuthChangePassword(w http.ResponseWriter, r *http.Request) {
+	ac, ok := s.requireAuth(w, r)
+	if !ok {
+		return
+	}
+	if r.Method != http.MethodPost {
+		writeMethodNotAllowed(w, http.MethodPost)
+		return
+	}
+	if requireJSONContentType(w, r) {
+		return
+	}
+	if _, ok := s.checkAuthRateLimit(w, r); !ok {
+		return
+	}
+
+	var req changePasswordRequest
+	if err := decodeStrictJSON(w, r, &req, false); err != nil {
+		handleDecodeError(w, err)
+		return
+	}
+
+	freshSess, err := s.auth.ChangePassword(r.Context(), ac.Admin.ID, req.CurrentPassword, req.NewPassword, req.TOTPCode, r.UserAgent())
+	if err != nil {
+		switch {
+		case errors.Is(err, auth.ErrAuthBusy):
+			writeAuthBusy(w)
+		case errors.Is(err, auth.ErrWeakPassword):
+			writeError(w, http.StatusBadRequest, "weak_password", "new password does not meet minimum strength requirements")
+		case errors.Is(err, auth.ErrInvalidCredentials):
+			// Return 400 (not 401) so an authenticated UI session does not get logged out on a typo.
+			writeError(w, http.StatusBadRequest, "invalid_credentials", "invalid current password")
+		case errors.Is(err, auth.ErrTOTPReplay):
+			writeError(w, http.StatusBadRequest, "totp_replayed", "verification code has already been used")
+		case errors.Is(err, auth.ErrInvalidTOTPCode):
+			writeError(w, http.StatusBadRequest, "invalid_totp", "invalid verification code")
+		case errors.Is(err, auth.ErrEncryptionRequired):
+			writeServiceUnavailable(w, "TOTP encryption key is not configured")
+		default:
+			writeError(w, http.StatusInternalServerError, "internal_error", "failed to change password")
+		}
+		return
+	}
+
+	auth.SetSessionCookies(w, r, freshSess.SessionToken, freshSess.CSRFToken, freshSess.ExpiresAt, s.now(), s.cookieOptions())
+	writeJSON(w, http.StatusOK, ChangePasswordResponse{
+		OK:        true,
+		CSRFToken: freshSess.CSRFToken,
 	})
 }
 
