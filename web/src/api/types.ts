@@ -6,13 +6,7 @@ export type UserStatus = "active" | "disabled" | "expired" | "limited";
 export type TrafficResetStrategy = "none" | "day" | "week" | "month";
 export type SlotMode = "direct" | "upstream" | "blackhole";
 export type UpstreamProtocol =
-  | "vless"
-  | "vmess"
-  | "trojan"
-  | "shadowsocks"
-  | "socks"
-  | "http"
-  | "wireguard";
+  "vless" | "vmess" | "trojan" | "shadowsocks" | "socks" | "http" | "wireguard";
 export type AlertMetric =
   | "cpu_pct"
   | "mem_used_pct"
@@ -149,8 +143,8 @@ export interface NodeDTO {
   reality_public_key: string;
   reality_short_id: string;
   host_label_base: string;
-  client_transport?: ClientTransport;
-  target_exit_node_id?: number | null;
+  client_transport: ClientTransport;
+  target_exit_node_id: number | null;
   enabled: boolean;
   last_seen_at: string | null;
   last_xray_version: string;
@@ -166,8 +160,8 @@ export interface NodeCreateInput {
   agent_addr: string;
   public_ipv4?: string;
   public_ipv6?: string;
-  reality_mode: RealityMode;
-  reality_sni: string;
+  reality_mode?: RealityMode;
+  reality_sni?: string;
   reality_dest?: string;
   cover_tls_port?: number;
   exit_sni_mux?: boolean;
@@ -312,9 +306,9 @@ export interface AlertRuleInput {
   metric: AlertMetric;
   operator: AlertOperator;
   threshold: number;
-  duration_sec: number;
-  severity: AlertSeverity;
-  enabled: boolean;
+  duration_sec?: number;
+  severity?: AlertSeverity;
+  enabled?: boolean;
   muted_until?: string | null;
 }
 
@@ -349,7 +343,7 @@ export interface UpstreamDTO {
   protocol: UpstreamProtocol;
   summary: UpstreamSummaryDTO | null;
   last_probe_ok: boolean | null;
-  last_probe_rtt_ms: number | null;
+  last_probe_rtt_ms: number;
   last_probe_egress_ip: string;
   last_probe_at: string | null;
   last_probe_error: string;
@@ -386,7 +380,7 @@ export interface SlotApplyInput {
   upstream_id?: number | null;
   run_probe?: boolean;
   probe_url?: string;
-  label?: string;
+  label?: string | null;
 }
 
 export interface ProbeResultDTO {
@@ -422,7 +416,7 @@ export interface ProviderDTO {
 export interface ProviderCreateInput {
   name: string;
   kind: ProviderKind;
-  config: Record<string, string>;
+  config?: Record<string, string>;
 }
 
 export interface IPRotationDTO {
@@ -435,8 +429,8 @@ export interface IPRotationDTO {
   new_ipv4: string;
   old_ipv6: string;
   new_ipv6: string;
-  plan: unknown;
-  rollback: unknown;
+  plan: Record<string, unknown> | null;
+  rollback: Record<string, unknown> | null;
   error: string;
   created_at: string;
   updated_at: string;
