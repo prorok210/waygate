@@ -9,9 +9,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net"
 	"net/http"
 	"net/netip"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -151,6 +153,7 @@ func (l *ExecProbeLauncher) Start(ctx context.Context, configPath string, _ stri
 		return nil, err
 	}
 
+	//nolint:gosec // G204: bin and cleanCfg are validated via validateExecutableToken, validateFilePath, and checkNoSymlinkPath
 	cmd := exec.CommandContext(ctx, bin, "run", "-c", cleanCfg)
 	cmd.Dir = filepath.Dir(cleanCfg)
 	cmd.Stdout = io.Discard
@@ -199,7 +202,7 @@ func NewProber(cfg ProberConfig) (*Prober, error) {
 		defaultURL = DefaultProbeURL
 	}
 	if _, err := ValidateProbeURL(defaultURL, cfg.AllowPrivateTargets); err != nil {
-		return nil, fmt.Errorf("%w: default probe URL: %v", ErrInvalidProbeRequest, err)
+		return nil, fmt.Errorf("%w: default probe URL: %w", ErrInvalidProbeRequest, err)
 	}
 	maxConc := cfg.MaxConcurrent
 	if maxConc <= 0 {
@@ -231,27 +234,9 @@ func NewProber(cfg ProberConfig) (*Prober, error) {
 // Validation errors wrap ErrInvalidProbeRequest (for HTTP 400). Probe execution failures
 // (connection error, timeout, non-2xx/3xx status) return a structured ProbeUpstreamResponse with nil error.
 func (p *Prober) Probe(ctx context.Context, req proto.ProbeUpstreamRequest) (proto.ProbeUpstreamResponse, error) {
-	outboundObj, err := parseAndValidateOutboundJSON(req.OutboundJSON, p.allowPrivateTargets)
+	outboundObj, parsedURL, timeout, err := p.prepareProbeRequest(req)
 	if err != nil {
 		return proto.ProbeUpstreamResponse{}, err
-	}
-
-	timeoutSec := req.TimeoutSec
-	if timeoutSec == 0 {
-		timeoutSec = DefaultProbeTimeoutSec
-	}
-	if timeoutSec < 1 || timeoutSec > proto.MaxProbeTimeoutSec {
-		return proto.ProbeUpstreamResponse{}, fmt.Errorf("%w: timeout_sec must be between 1 and %d", ErrInvalidProbeRequest, proto.MaxProbeTimeoutSec)
-	}
-	timeout := min(time.Duration(timeoutSec)*time.Second, time.Duration(proto.MaxProbeTimeoutSec)*time.Second)
-
-	probeURL := strings.TrimSpace(req.ProbeURL)
-	if probeURL == "" {
-		probeURL = p.defaultProbeURL
-	}
-	parsedURL, err := ValidateProbeURL(probeURL, p.allowPrivateTargets)
-	if err != nil {
-		return proto.ProbeUpstreamResponse{}, fmt.Errorf("%w: %v", ErrInvalidProbeRequest, err)
 	}
 
 	probeCtx, cancel := context.WithTimeout(ctx, timeout)
@@ -276,15 +261,48 @@ func (p *Prober) Probe(ctx context.Context, req proto.ProbeUpstreamRequest) (pro
 		outboundObj = pinnedOutbound
 	}
 
+	return p.runIsolatedProbe(probeCtx, outboundObj, parsedURL.String(), timeout)
+}
+
+func (p *Prober) prepareProbeRequest(req proto.ProbeUpstreamRequest) (map[string]any, *url.URL, time.Duration, error) {
+	outboundObj, err := parseAndValidateOutboundJSON(req.OutboundJSON, p.allowPrivateTargets)
+	if err != nil {
+		return nil, nil, 0, err
+	}
+
+	timeoutSec := req.TimeoutSec
+	if timeoutSec == 0 {
+		timeoutSec = DefaultProbeTimeoutSec
+	}
+	if timeoutSec < 1 || timeoutSec > proto.MaxProbeTimeoutSec {
+		return nil, nil, 0, fmt.Errorf("%w: timeout_sec must be between 1 and %d", ErrInvalidProbeRequest, proto.MaxProbeTimeoutSec)
+	}
+	timeout := min(time.Duration(timeoutSec)*time.Second, time.Duration(proto.MaxProbeTimeoutSec)*time.Second)
+
+	probeURL := strings.TrimSpace(req.ProbeURL)
+	if probeURL == "" {
+		probeURL = p.defaultProbeURL
+	}
+	parsedURL, err := ValidateProbeURL(probeURL, p.allowPrivateTargets)
+	if err != nil {
+		return nil, nil, 0, fmt.Errorf("%w: %w", ErrInvalidProbeRequest, err)
+	}
+	return outboundObj, parsedURL, timeout, nil
+}
+
+func (p *Prober) runIsolatedProbe(
+	probeCtx context.Context,
+	outboundObj map[string]any,
+	targetURL string,
+	timeout time.Duration,
+) (proto.ProbeUpstreamResponse, error) {
 	tmpDir, err := mkdirTemp0700(p.tempBaseDir, "waygate-probe-")
 	if err != nil {
 		return proto.ProbeUpstreamResponse{}, fmt.Errorf("agent: create probe temp dir: %w", err)
 	}
-	defer func() {
-		_ = os.RemoveAll(tmpDir)
-	}()
+	defer func() { _ = os.RemoveAll(tmpDir) }()
 
-	port, err := allocateLoopbackPort()
+	port, err := allocateLoopbackPort(probeCtx)
 	if err != nil {
 		return proto.ProbeUpstreamResponse{}, fmt.Errorf("agent: allocate probe port: %w", err)
 	}
@@ -315,7 +333,8 @@ func (p *Prober) Probe(ctx context.Context, req proto.ProbeUpstreamRequest) (pro
 	defer func() {
 		if !reaped {
 			_ = proc.Kill()
-			<-waitDone
+			waitErr := <-waitDone
+			_ = waitErr // process was intentionally killed during cleanup
 			reaped = true
 		}
 	}()
@@ -327,6 +346,10 @@ func (p *Prober) Probe(ctx context.Context, req proto.ProbeUpstreamRequest) (pro
 		}, nil
 	}
 
+	return p.executeProbeHTTP(probeCtx, socksAddr, targetURL, timeout), nil
+}
+
+func (p *Prober) executeProbeHTTP(probeCtx context.Context, socksAddr, targetURL string, timeout time.Duration) proto.ProbeUpstreamResponse {
 	var reqTLSConfig *tls.Config
 	if p.httpTLSConfig != nil {
 		reqTLSConfig = p.httpTLSConfig.Clone()
@@ -360,12 +383,12 @@ func (p *Prober) Probe(ctx context.Context, req proto.ProbeUpstreamRequest) (pro
 		},
 	}
 
-	httpReq, err := http.NewRequestWithContext(probeCtx, http.MethodGet, parsedURL.String(), nil)
+	httpReq, err := http.NewRequestWithContext(probeCtx, http.MethodGet, targetURL, nil)
 	if err != nil {
 		return proto.ProbeUpstreamResponse{
 			OK:    false,
 			Error: "failed to build probe HTTP request",
-		}, nil
+		}
 	}
 	httpReq.Header.Set("User-Agent", "waygate-agent-probe/1")
 
@@ -377,9 +400,9 @@ func (p *Prober) Probe(ctx context.Context, req proto.ProbeUpstreamRequest) (pro
 			OK:    false,
 			RTTMs: rttMs,
 			Error: "probe request failed: " + SanitizeError(err),
-		}, nil
+		}
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	body, _ := io.ReadAll(io.LimitReader(resp.Body, maxProbeBodyBytes))
 	egressIP := extractValidIP(string(body))
@@ -394,10 +417,36 @@ func (p *Prober) Probe(ctx context.Context, req proto.ProbeUpstreamRequest) (pro
 	if !ok {
 		result.Error = fmt.Sprintf("probe endpoint returned HTTP %d", resp.StatusCode)
 	}
-	return result, nil
+	return result
 }
 
 func parseAndValidateOutboundJSON(raw json.RawMessage, allowPrivateTargets bool) (map[string]any, error) {
+	obj, err := decodeOutboundJSONObject(raw)
+	if err != nil {
+		return nil, err
+	}
+	protoLower, err := normalizeAndValidateOutboundProtocol(obj)
+	if err != nil {
+		return nil, err
+	}
+	if key, found := findForbiddenProxyChainKey(obj); found {
+		return nil, fmt.Errorf("%w: outbound_json must not contain forbidden key %q", ErrInvalidProbeRequest, SanitizeText(key, 64))
+	}
+	if err := validateOutboundStreamNetwork(obj); err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrInvalidProbeRequest, err)
+	}
+	if _, _, _, err := lookupMapKeyCI(obj, "tag"); err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrInvalidProbeRequest, err)
+	}
+	if !allowPrivateTargets {
+		if err := validateOutboundDestinations(protoLower, obj); err != nil {
+			return nil, fmt.Errorf("%w: %w", ErrInvalidProbeRequest, err)
+		}
+	}
+	return obj, nil
+}
+
+func decodeOutboundJSONObject(raw json.RawMessage) (map[string]any, error) {
 	trimmed := bytes.TrimSpace(raw)
 	if len(trimmed) == 0 {
 		return nil, fmt.Errorf("%w: outbound_json is required", ErrInvalidProbeRequest)
@@ -412,38 +461,27 @@ func parseAndValidateOutboundJSON(raw json.RawMessage, allowPrivateTargets bool)
 	if err := json.Unmarshal(trimmed, &obj); err != nil || len(obj) == 0 {
 		return nil, fmt.Errorf("%w: outbound_json must be a non-empty JSON object", ErrInvalidProbeRequest)
 	}
+	return obj, nil
+}
+
+func normalizeAndValidateOutboundProtocol(obj map[string]any) (string, error) {
 	protoKey, rawProto, foundProto, err := lookupMapKeyCI(obj, "protocol")
 	if err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrInvalidProbeRequest, err)
+		return "", fmt.Errorf("%w: %w", ErrInvalidProbeRequest, err)
 	}
 	protoVal, ok := rawProto.(string)
 	if !foundProto || !ok || strings.TrimSpace(protoVal) == "" || strings.TrimSpace(protoVal) != protoVal || containsControl(protoVal) || len(protoVal) > 32 {
-		return nil, fmt.Errorf("%w: outbound_json must specify a valid protocol string", ErrInvalidProbeRequest)
+		return "", fmt.Errorf("%w: outbound_json must specify a valid protocol string", ErrInvalidProbeRequest)
 	}
 	protoLower := strings.ToLower(protoVal)
 	if _, allowed := allowedProbeProtocols[protoLower]; !allowed {
-		return nil, fmt.Errorf("%w: unsupported outbound protocol %q", ErrInvalidProbeRequest, SanitizeText(protoVal, 32))
+		return "", fmt.Errorf("%w: unsupported outbound protocol %q", ErrInvalidProbeRequest, SanitizeText(protoVal, 32))
 	}
 	if protoKey != "protocol" {
 		delete(obj, protoKey)
 	}
 	obj["protocol"] = protoLower
-
-	if key, found := findForbiddenProxyChainKey(obj); found {
-		return nil, fmt.Errorf("%w: outbound_json must not contain forbidden key %q", ErrInvalidProbeRequest, SanitizeText(key, 64))
-	}
-	if err := validateOutboundStreamNetwork(obj); err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrInvalidProbeRequest, err)
-	}
-	if _, _, _, err := lookupMapKeyCI(obj, "tag"); err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrInvalidProbeRequest, err)
-	}
-	if !allowPrivateTargets {
-		if err := validateOutboundDestinations(protoLower, obj); err != nil {
-			return nil, fmt.Errorf("%w: %v", ErrInvalidProbeRequest, err)
-		}
-	}
-	return obj, nil
+	return protoLower, nil
 }
 
 func validateOutboundStreamNetwork(obj map[string]any) error {
@@ -515,60 +553,51 @@ func validateOutboundDestinations(protocol string, obj map[string]any) error {
 		return errors.New("outbound settings object is required")
 	}
 
-	var hosts []string
-	switch protocol {
-	case "vless", "vmess":
-		vnextHosts, hasVnext, err := extractSettingsAddressList(settings, "vnext")
-		if err != nil {
-			return err
-		}
-		flatHost, hasFlat, err := extractSettingsFlatAddress(settings)
-		if err != nil {
-			return err
-		}
-		if hasVnext {
-			hosts = append(hosts, vnextHosts...)
-		}
-		if hasFlat {
-			hosts = append(hosts, flatHost)
-		}
-		if len(hosts) == 0 {
-			return fmt.Errorf("%s outbound settings must specify vnext[].address", protocol)
-		}
-	case "trojan", "shadowsocks", "socks", "http":
-		serverHosts, hasServers, err := extractSettingsAddressList(settings, "servers")
-		if err != nil {
-			return err
-		}
-		flatHost, hasFlat, err := extractSettingsFlatAddress(settings)
-		if err != nil {
-			return err
-		}
-		if hasServers {
-			hosts = append(hosts, serverHosts...)
-		}
-		if hasFlat {
-			hosts = append(hosts, flatHost)
-		}
-		if len(hosts) == 0 {
-			return fmt.Errorf("%s outbound settings must specify servers[].address", protocol)
-		}
-	case "wireguard":
-		peerHosts, err := extractWireGuardPeerHosts(settings)
-		if err != nil {
-			return err
-		}
-		hosts = append(hosts, peerHosts...)
-	default:
-		return fmt.Errorf("unsupported outbound protocol %q", protocol)
+	hosts, err := extractProtocolDestinationHosts(protocol, settings)
+	if err != nil {
+		return err
 	}
-
 	for _, h := range hosts {
 		if err := validatePublicDestinationHost(h); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+func extractProtocolDestinationHosts(protocol string, settings map[string]any) ([]string, error) {
+	switch protocol {
+	case "vless", "vmess":
+		return extractListAndFlatHosts(settings, "vnext", protocol)
+	case "trojan", "shadowsocks", "socks", "http":
+		return extractListAndFlatHosts(settings, "servers", protocol)
+	case "wireguard":
+		return extractWireGuardPeerHosts(settings)
+	default:
+		return nil, fmt.Errorf("unsupported outbound protocol %q", protocol)
+	}
+}
+
+func extractListAndFlatHosts(settings map[string]any, listKey, protocol string) ([]string, error) {
+	listHosts, hasList, err := extractSettingsAddressList(settings, listKey)
+	if err != nil {
+		return nil, err
+	}
+	flatHost, hasFlat, err := extractSettingsFlatAddress(settings)
+	if err != nil {
+		return nil, err
+	}
+	var hosts []string
+	if hasList {
+		hosts = append(hosts, listHosts...)
+	}
+	if hasFlat {
+		hosts = append(hosts, flatHost)
+	}
+	if len(hosts) == 0 {
+		return nil, fmt.Errorf("%s outbound settings must specify %s[].address", protocol, listKey)
+	}
+	return hosts, nil
 }
 
 func extractSettingsAddressList(settings map[string]any, listKey string) ([]string, bool, error) {
@@ -628,28 +657,36 @@ func extractWireGuardPeerHosts(settings map[string]any) ([]string, error) {
 	}
 	hosts := make([]string, 0, len(peers))
 	for i, item := range peers {
-		peer, ok := item.(map[string]any)
-		if !ok {
-			return nil, fmt.Errorf("wireguard outbound settings.peers[%d] must be an object", i)
-		}
-		_, rawEndpoint, hasEndpoint, err := lookupMapKeyCI(peer, "endpoint")
+		host, err := extractWireGuardPeerHost(item, i)
 		if err != nil {
 			return nil, err
-		}
-		ep, ok := rawEndpoint.(string)
-		if !hasEndpoint || !ok || strings.TrimSpace(ep) == "" || strings.TrimSpace(ep) != ep || containsControl(ep) {
-			return nil, fmt.Errorf("wireguard outbound settings.peers[%d].endpoint must be a valid host:port", i)
-		}
-		host, portStr, err := net.SplitHostPort(ep)
-		if err != nil || host == "" {
-			return nil, fmt.Errorf("wireguard outbound settings.peers[%d].endpoint must be host:port", i)
-		}
-		if _, err := parseStrictPort(portStr); err != nil {
-			return nil, fmt.Errorf("wireguard outbound settings.peers[%d].endpoint: %v", i, err)
 		}
 		hosts = append(hosts, host)
 	}
 	return hosts, nil
+}
+
+func extractWireGuardPeerHost(item any, idx int) (string, error) {
+	peer, ok := item.(map[string]any)
+	if !ok {
+		return "", fmt.Errorf("wireguard outbound settings.peers[%d] must be an object", idx)
+	}
+	_, rawEndpoint, hasEndpoint, err := lookupMapKeyCI(peer, "endpoint")
+	if err != nil {
+		return "", err
+	}
+	ep, ok := rawEndpoint.(string)
+	if !hasEndpoint || !ok || strings.TrimSpace(ep) == "" || strings.TrimSpace(ep) != ep || containsControl(ep) {
+		return "", fmt.Errorf("wireguard outbound settings.peers[%d].endpoint must be a valid host:port", idx)
+	}
+	host, portStr, err := net.SplitHostPort(ep)
+	if err != nil || host == "" {
+		return "", fmt.Errorf("wireguard outbound settings.peers[%d].endpoint must be host:port", idx)
+	}
+	if _, err := parseStrictPort(portStr); err != nil {
+		return "", fmt.Errorf("wireguard outbound settings.peers[%d].endpoint: %w", idx, err)
+	}
+	return host, nil
 }
 
 func validatePublicDestinationHost(raw string) error {
@@ -745,405 +782,419 @@ func cloneJSONValue(v any) any {
 	}
 }
 
+type outboundHostPinner struct {
+	prober          *Prober
+	cache           map[string]netip.Addr
+	firstPinnedHost string
+}
+
 func (p *Prober) resolveAndPinOutbound(ctx context.Context, outboundObj map[string]any) (map[string]any, error) {
 	cloned, ok := cloneJSONValue(outboundObj).(map[string]any)
 	if !ok {
 		return nil, fmt.Errorf("%w: outbound_json must be a JSON object", ErrInvalidProbeRequest)
 	}
 
+	protoLower, settingsKey, settings, err := extractOutboundProtoAndSettings(cloned)
+	if err != nil {
+		return nil, err
+	}
+
+	pinner := &outboundHostPinner{
+		prober: p,
+		cache:  make(map[string]netip.Addr),
+	}
+	if err := pinner.pinProtocolSettings(ctx, protoLower, settings); err != nil {
+		return nil, err
+	}
+	cloned[settingsKey] = settings
+
+	if pinner.firstPinnedHost != "" {
+		if err := preservePinnedHostHeaders(cloned, pinner.firstPinnedHost); err != nil {
+			return nil, fmt.Errorf("%w: %w", ErrInvalidProbeRequest, err)
+		}
+	}
+	return cloned, nil
+}
+
+func extractOutboundProtoAndSettings(cloned map[string]any) (string, string, map[string]any, error) {
 	_, rawProto, foundProto, err := lookupMapKeyCI(cloned, "protocol")
 	if err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrInvalidProbeRequest, err)
+		return "", "", nil, fmt.Errorf("%w: %w", ErrInvalidProbeRequest, err)
 	}
 	protoStr, ok := rawProto.(string)
 	if !foundProto || !ok {
-		return nil, fmt.Errorf("%w: outbound protocol is required", ErrInvalidProbeRequest)
+		return "", "", nil, fmt.Errorf("%w: outbound protocol is required", ErrInvalidProbeRequest)
 	}
-	protoLower := strings.ToLower(strings.TrimSpace(protoStr))
 
 	settingsKey, rawSettings, foundSettings, err := lookupMapKeyCI(cloned, "settings")
 	if err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrInvalidProbeRequest, err)
+		return "", "", nil, fmt.Errorf("%w: %w", ErrInvalidProbeRequest, err)
 	}
 	settings, ok := rawSettings.(map[string]any)
 	if !foundSettings || !ok {
-		return nil, fmt.Errorf("%w: outbound settings object is required", ErrInvalidProbeRequest)
+		return "", "", nil, fmt.Errorf("%w: outbound settings object is required", ErrInvalidProbeRequest)
 	}
+	return strings.ToLower(strings.TrimSpace(protoStr)), settingsKey, settings, nil
+}
 
-	resolvedCache := make(map[string]netip.Addr)
-	var firstPinnedHost string
-
-	resolveHost := func(raw string) (string, bool, error) {
-		trimmed := strings.TrimSpace(raw)
-		if trimmed == "" || trimmed != raw || containsControl(trimmed) {
-			return "", false, fmt.Errorf("%w: outbound destination host is empty or malformed", ErrInvalidProbeRequest)
-		}
-		// Literal IPv4/IPv6 (bracketed or bare) needs no DNS lookup; re-verify public IP policy.
-		unbracketed := trimmed
-		if strings.HasPrefix(unbracketed, "[") && strings.HasSuffix(unbracketed, "]") {
-			unbracketed = unbracketed[1 : len(unbracketed)-1]
-		}
-		if ip, perr := netip.ParseAddr(unbracketed); perr == nil {
-			if ip.Zone() != "" || !isAllowedPublicProbeIP(ip) {
-				return "", false, fmt.Errorf("%w: private, loopback, or reserved outbound IP destination is forbidden", ErrInvalidProbeRequest)
-			}
-			return raw, false, nil
-		}
-
-		origHost := strings.TrimSuffix(trimmed, ".")
-		lookupKey := strings.ToLower(origHost)
-		if err := validatePublicFQDN(lookupKey); err != nil {
-			return "", false, fmt.Errorf("%w: %v", ErrInvalidProbeRequest, err)
-		}
-
-		chosen, cached := resolvedCache[lookupKey]
-		if !cached {
-			lookupCtx, cancel := context.WithTimeout(ctx, defaultProbeDNSTimeout)
-			ips, lerr := p.lookupIP(lookupCtx, lookupKey)
-			cancel()
-			if lerr != nil || len(ips) == 0 {
-				return "", false, fmt.Errorf("%w: outbound destination hostname resolution failed", ErrInvalidProbeRequest)
-			}
-			for _, ip := range ips {
-				if !ip.IsValid() || ip.Zone() != "" || !isAllowedPublicProbeIP(ip) {
-					return "", false, fmt.Errorf("%w: outbound destination resolved to private, loopback, or reserved IP", ErrInvalidProbeRequest)
-				}
-			}
-			chosen = ips[0].Unmap()
-			resolvedCache[lookupKey] = chosen
-		}
-		if firstPinnedHost == "" {
-			firstPinnedHost = origHost
-		}
-		return chosen.String(), true, nil
-	}
-
-	pinAddressList := func(listKey string) error {
-		actualListKey, rawList, found, err := lookupMapKeyCI(settings, listKey)
-		if err != nil {
-			return fmt.Errorf("%w: %v", ErrInvalidProbeRequest, err)
-		}
-		if !found {
-			return nil
-		}
-		items, ok := rawList.([]any)
-		if !ok {
-			return fmt.Errorf("%w: outbound settings.%s must be an array", ErrInvalidProbeRequest, listKey)
-		}
-		for i, item := range items {
-			entry, ok := item.(map[string]any)
-			if !ok {
-				return fmt.Errorf("%w: outbound settings.%s[%d] must be an object", ErrInvalidProbeRequest, listKey, i)
-			}
-			addrKey, rawAddr, hasAddr, err := lookupMapKeyCI(entry, "address")
-			if err != nil {
-				return fmt.Errorf("%w: %v", ErrInvalidProbeRequest, err)
-			}
-			addr, ok := rawAddr.(string)
-			if !hasAddr || !ok {
-				return fmt.Errorf("%w: outbound settings.%s[%d].address must be a string", ErrInvalidProbeRequest, listKey, i)
-			}
-			pinnedAddr, pinned, err := resolveHost(addr)
-			if err != nil {
-				return err
-			}
-			if pinned {
-				entry[addrKey] = pinnedAddr
-			}
-		}
-		settings[actualListKey] = items
-		return nil
-	}
-
-	pinFlatAddress := func() error {
-		addrKey, rawAddr, found, err := lookupMapKeyCI(settings, "address")
-		if err != nil {
-			return fmt.Errorf("%w: %v", ErrInvalidProbeRequest, err)
-		}
-		if !found {
-			return nil
-		}
-		addr, ok := rawAddr.(string)
-		if !ok {
-			return fmt.Errorf("%w: outbound settings.address must be a string", ErrInvalidProbeRequest)
-		}
-		pinnedAddr, pinned, err := resolveHost(addr)
-		if err != nil {
-			return err
-		}
-		if pinned {
-			settings[addrKey] = pinnedAddr
-		}
-		return nil
-	}
-
+func (hp *outboundHostPinner) pinProtocolSettings(ctx context.Context, protoLower string, settings map[string]any) error {
 	switch protoLower {
 	case "vless", "vmess":
-		if err := pinAddressList("vnext"); err != nil {
-			return nil, err
+		if err := hp.pinAddressList(ctx, settings, "vnext"); err != nil {
+			return err
 		}
-		if err := pinFlatAddress(); err != nil {
-			return nil, err
-		}
+		return hp.pinFlatAddress(ctx, settings)
 	case "trojan", "shadowsocks", "socks", "http":
-		if err := pinAddressList("servers"); err != nil {
-			return nil, err
+		if err := hp.pinAddressList(ctx, settings, "servers"); err != nil {
+			return err
 		}
-		if err := pinFlatAddress(); err != nil {
-			return nil, err
-		}
+		return hp.pinFlatAddress(ctx, settings)
 	case "wireguard":
-		peersKey, rawPeers, found, err := lookupMapKeyCI(settings, "peers")
-		if err != nil {
-			return nil, fmt.Errorf("%w: %v", ErrInvalidProbeRequest, err)
-		}
-		peers, ok := rawPeers.([]any)
-		if !found || !ok || len(peers) == 0 {
-			return nil, fmt.Errorf("%w: wireguard outbound settings.peers must be a non-empty array", ErrInvalidProbeRequest)
-		}
-		for i, item := range peers {
-			peer, ok := item.(map[string]any)
-			if !ok {
-				return nil, fmt.Errorf("%w: wireguard outbound settings.peers[%d] must be an object", ErrInvalidProbeRequest, i)
-			}
-			epKey, rawEndpoint, hasEndpoint, err := lookupMapKeyCI(peer, "endpoint")
-			if err != nil {
-				return nil, fmt.Errorf("%w: %v", ErrInvalidProbeRequest, err)
-			}
-			ep, ok := rawEndpoint.(string)
-			if !hasEndpoint || !ok {
-				return nil, fmt.Errorf("%w: wireguard outbound settings.peers[%d].endpoint must be a string", ErrInvalidProbeRequest, i)
-			}
-			host, portStr, err := net.SplitHostPort(ep)
-			if err != nil || host == "" {
-				return nil, fmt.Errorf("%w: wireguard outbound settings.peers[%d].endpoint must be host:port", ErrInvalidProbeRequest, i)
-			}
-			pinnedAddr, pinned, err := resolveHost(host)
-			if err != nil {
-				return nil, err
-			}
-			if pinned {
-				peer[epKey] = net.JoinHostPort(pinnedAddr, portStr)
-			}
-		}
-		settings[peersKey] = peers
+		return hp.pinWireGuardPeers(ctx, settings)
 	default:
-		return nil, fmt.Errorf("%w: unsupported outbound protocol %q", ErrInvalidProbeRequest, SanitizeText(protoLower, 32))
+		return fmt.Errorf("%w: unsupported outbound protocol %q", ErrInvalidProbeRequest, SanitizeText(protoLower, 32))
+	}
+}
+
+func (hp *outboundHostPinner) resolveHost(ctx context.Context, raw string) (string, bool, error) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" || trimmed != raw || containsControl(trimmed) {
+		return "", false, fmt.Errorf("%w: outbound destination host is empty or malformed", ErrInvalidProbeRequest)
+	}
+	// Literal IPv4/IPv6 (bracketed or bare) needs no DNS lookup; re-verify public IP policy.
+	unbracketed := trimmed
+	if strings.HasPrefix(unbracketed, "[") && strings.HasSuffix(unbracketed, "]") {
+		unbracketed = unbracketed[1 : len(unbracketed)-1]
+	}
+	if ip, perr := netip.ParseAddr(unbracketed); perr == nil {
+		if ip.Zone() != "" || !isAllowedPublicProbeIP(ip) {
+			return "", false, fmt.Errorf("%w: private, loopback, or reserved outbound IP destination is forbidden", ErrInvalidProbeRequest)
+		}
+		return raw, false, nil
 	}
 
-	cloned[settingsKey] = settings
+	origHost := strings.TrimSuffix(trimmed, ".")
+	lookupKey := strings.ToLower(origHost)
+	if err := validatePublicFQDN(lookupKey); err != nil {
+		return "", false, fmt.Errorf("%w: %w", ErrInvalidProbeRequest, err)
+	}
 
-	if firstPinnedHost != "" {
-		if err := preservePinnedHostHeaders(cloned, firstPinnedHost); err != nil {
-			return nil, fmt.Errorf("%w: %v", ErrInvalidProbeRequest, err)
+	chosen, err := hp.lookupAndValidateHost(ctx, lookupKey)
+	if err != nil {
+		return "", false, err
+	}
+	if hp.firstPinnedHost == "" {
+		hp.firstPinnedHost = origHost
+	}
+	return chosen.String(), true, nil
+}
+
+func (hp *outboundHostPinner) lookupAndValidateHost(ctx context.Context, lookupKey string) (netip.Addr, error) {
+	if cached, ok := hp.cache[lookupKey]; ok {
+		return cached, nil
+	}
+	lookupCtx, cancel := context.WithTimeout(ctx, defaultProbeDNSTimeout)
+	ips, lerr := hp.prober.lookupIP(lookupCtx, lookupKey)
+	cancel()
+	if lerr != nil || len(ips) == 0 {
+		return netip.Addr{}, fmt.Errorf("%w: outbound destination hostname resolution failed", ErrInvalidProbeRequest)
+	}
+	for _, ip := range ips {
+		if !ip.IsValid() || ip.Zone() != "" || !isAllowedPublicProbeIP(ip) {
+			return netip.Addr{}, fmt.Errorf("%w: outbound destination resolved to private, loopback, or reserved IP", ErrInvalidProbeRequest)
 		}
 	}
+	chosen := ips[0].Unmap()
+	hp.cache[lookupKey] = chosen
+	return chosen, nil
+}
 
-	return cloned, nil
+func (hp *outboundHostPinner) pinAddressList(ctx context.Context, settings map[string]any, listKey string) error {
+	actualListKey, rawList, found, err := lookupMapKeyCI(settings, listKey)
+	if err != nil {
+		return fmt.Errorf("%w: %w", ErrInvalidProbeRequest, err)
+	}
+	if !found {
+		return nil
+	}
+	items, ok := rawList.([]any)
+	if !ok {
+		return fmt.Errorf("%w: outbound settings.%s must be an array", ErrInvalidProbeRequest, listKey)
+	}
+	for i, item := range items {
+		if err := hp.pinAddressEntry(ctx, item, listKey, i); err != nil {
+			return err
+		}
+	}
+	settings[actualListKey] = items
+	return nil
+}
+
+func (hp *outboundHostPinner) pinAddressEntry(ctx context.Context, item any, listKey string, idx int) error {
+	entry, ok := item.(map[string]any)
+	if !ok {
+		return fmt.Errorf("%w: outbound settings.%s[%d] must be an object", ErrInvalidProbeRequest, listKey, idx)
+	}
+	addrKey, rawAddr, hasAddr, err := lookupMapKeyCI(entry, "address")
+	if err != nil {
+		return fmt.Errorf("%w: %w", ErrInvalidProbeRequest, err)
+	}
+	addr, ok := rawAddr.(string)
+	if !hasAddr || !ok {
+		return fmt.Errorf("%w: outbound settings.%s[%d].address must be a string", ErrInvalidProbeRequest, listKey, idx)
+	}
+	pinnedAddr, pinned, err := hp.resolveHost(ctx, addr)
+	if err != nil {
+		return err
+	}
+	if pinned {
+		entry[addrKey] = pinnedAddr
+	}
+	return nil
+}
+
+func (hp *outboundHostPinner) pinFlatAddress(ctx context.Context, settings map[string]any) error {
+	addrKey, rawAddr, found, err := lookupMapKeyCI(settings, "address")
+	if err != nil {
+		return fmt.Errorf("%w: %w", ErrInvalidProbeRequest, err)
+	}
+	if !found {
+		return nil
+	}
+	addr, ok := rawAddr.(string)
+	if !ok {
+		return fmt.Errorf("%w: outbound settings.address must be a string", ErrInvalidProbeRequest)
+	}
+	pinnedAddr, pinned, err := hp.resolveHost(ctx, addr)
+	if err != nil {
+		return err
+	}
+	if pinned {
+		settings[addrKey] = pinnedAddr
+	}
+	return nil
+}
+
+func (hp *outboundHostPinner) pinWireGuardPeers(ctx context.Context, settings map[string]any) error {
+	peersKey, rawPeers, found, err := lookupMapKeyCI(settings, "peers")
+	if err != nil {
+		return fmt.Errorf("%w: %w", ErrInvalidProbeRequest, err)
+	}
+	peers, ok := rawPeers.([]any)
+	if !found || !ok || len(peers) == 0 {
+		return fmt.Errorf("%w: wireguard outbound settings.peers must be a non-empty array", ErrInvalidProbeRequest)
+	}
+	for i, item := range peers {
+		if err := hp.pinOneWireGuardPeer(ctx, item, i); err != nil {
+			return err
+		}
+	}
+	settings[peersKey] = peers
+	return nil
+}
+
+func (hp *outboundHostPinner) pinOneWireGuardPeer(ctx context.Context, item any, idx int) error {
+	peer, ok := item.(map[string]any)
+	if !ok {
+		return fmt.Errorf("%w: wireguard outbound settings.peers[%d] must be an object", ErrInvalidProbeRequest, idx)
+	}
+	epKey, rawEndpoint, hasEndpoint, err := lookupMapKeyCI(peer, "endpoint")
+	if err != nil {
+		return fmt.Errorf("%w: %w", ErrInvalidProbeRequest, err)
+	}
+	ep, ok := rawEndpoint.(string)
+	if !hasEndpoint || !ok {
+		return fmt.Errorf("%w: wireguard outbound settings.peers[%d].endpoint must be a string", ErrInvalidProbeRequest, idx)
+	}
+	host, portStr, err := net.SplitHostPort(ep)
+	if err != nil || host == "" {
+		return fmt.Errorf("%w: wireguard outbound settings.peers[%d].endpoint must be host:port", ErrInvalidProbeRequest, idx)
+	}
+	pinnedAddr, pinned, err := hp.resolveHost(ctx, host)
+	if err != nil {
+		return err
+	}
+	if pinned {
+		peer[epKey] = net.JoinHostPort(pinnedAddr, portStr)
+	}
+	return nil
 }
 
 func preservePinnedHostHeaders(outbound map[string]any, origHost string) error {
 	streamKey, rawStream, foundStream, err := lookupMapKeyCI(outbound, "streamSettings")
-	if err != nil {
+	if err != nil || !foundStream || rawStream == nil {
 		return err
-	}
-	if !foundStream || rawStream == nil {
-		return nil
 	}
 	stream, ok := rawStream.(map[string]any)
 	if !ok {
 		return errors.New("outbound streamSettings must be an object")
 	}
 
-	security := ""
-	if _, rawSec, hasSec, err := lookupMapKeyCI(stream, "security"); err != nil {
-		return err
-	} else if hasSec {
-		if s, ok := rawSec.(string); ok {
-			security = strings.ToLower(strings.TrimSpace(s))
-		}
-	}
-
-	network := ""
-	if _, rawNet, hasNet, err := lookupMapKeyCI(stream, "network"); err != nil {
-		return err
-	} else if hasNet {
-		if s, ok := rawNet.(string); ok {
-			network = strings.ToLower(strings.TrimSpace(s))
-		}
-	}
-
-	ensureStringField := func(parent map[string]any, subObjKey, fieldName, fallback string, createIfMissing bool) error {
-		actualSubKey, rawSub, foundSub, err := lookupMapKeyCI(parent, subObjKey)
-		if err != nil {
-			return err
-		}
-		var sub map[string]any
-		if !foundSub || rawSub == nil {
-			if !createIfMissing {
-				return nil
-			}
-			actualSubKey = subObjKey
-			sub = make(map[string]any)
-		} else {
-			var ok bool
-			sub, ok = rawSub.(map[string]any)
-			if !ok {
-				return fmt.Errorf("streamSettings.%s must be an object", subObjKey)
-			}
-		}
-		actualFieldKey, rawVal, foundField, err := lookupMapKeyCI(sub, fieldName)
-		if err != nil {
-			return err
-		}
-		if foundField {
-			if s, ok := rawVal.(string); ok && strings.TrimSpace(s) != "" {
-				return nil
-			}
-			if actualFieldKey != fieldName {
-				delete(sub, actualFieldKey)
-			}
-		}
-		sub[fieldName] = fallback
-		parent[actualSubKey] = sub
-		return nil
-	}
-
-	// Preserve TLS / REALITY SNI (serverName).
-	if security == "tls" {
-		if err := ensureStringField(stream, "tlsSettings", "serverName", origHost, true); err != nil {
-			return err
-		}
-	} else {
-		if err := ensureStringField(stream, "tlsSettings", "serverName", origHost, false); err != nil {
-			return err
-		}
-	}
-	if security == "reality" {
-		if err := ensureStringField(stream, "realitySettings", "serverName", origHost, true); err != nil {
-			return err
-		}
-	} else {
-		if err := ensureStringField(stream, "realitySettings", "serverName", origHost, false); err != nil {
-			return err
-		}
-	}
-
-	// Preserve WS Host (respecting either wsSettings.host or legacy wsSettings.headers.Host).
-	wsKey, rawWS, hasWS, err := lookupMapKeyCI(stream, "wsSettings")
+	security, err := lookupLowerStringField(stream, "security")
 	if err != nil {
 		return err
 	}
-	if network == "ws" || (hasWS && rawWS != nil) {
-		var ws map[string]any
-		if !hasWS || rawWS == nil {
-			wsKey = "wsSettings"
-			ws = make(map[string]any)
-		} else {
-			var ok bool
-			ws, ok = rawWS.(map[string]any)
-			if !ok {
-				return errors.New("streamSettings.wsSettings must be an object")
-			}
-		}
-		hasExplicitWSHost := false
-		wsHostKey, rawHost, foundWSHost, err := lookupMapKeyCI(ws, "host")
-		if err != nil {
-			return err
-		}
-		if foundWSHost {
-			if s, ok := rawHost.(string); ok && strings.TrimSpace(s) != "" {
-				hasExplicitWSHost = true
-			}
-		}
-		if !hasExplicitWSHost {
-			if _, rawHeaders, found, err := lookupMapKeyCI(ws, "headers"); err != nil {
-				return err
-			} else if found {
-				if headers, ok := rawHeaders.(map[string]any); ok {
-					if _, rawHdrHost, foundHost, err := lookupMapKeyCI(headers, "Host"); err != nil {
-						return err
-					} else if foundHost {
-						if s, ok := rawHdrHost.(string); ok && strings.TrimSpace(s) != "" {
-							hasExplicitWSHost = true
-						}
-					}
-				}
-			}
-		}
-		if !hasExplicitWSHost {
-			if foundWSHost && wsHostKey != "host" {
-				delete(ws, wsHostKey)
-			}
-			ws["host"] = origHost
-		}
-		stream[wsKey] = ws
-	}
-
-	// Preserve XHTTP / SplitHTTP / HTTPUpgrade Host.
-	if err := ensureStringField(stream, "xhttpSettings", "host", origHost, network == "xhttp"); err != nil {
-		return err
-	}
-	if err := ensureStringField(stream, "splithttpSettings", "host", origHost, network == "splithttp"); err != nil {
-		return err
-	}
-	if err := ensureStringField(stream, "httpupgradeSettings", "host", origHost, network == "httpupgrade"); err != nil {
-		return err
-	}
-
-	// Preserve HTTP/2 (httpSettings.host is []string in Xray).
-	httpKey, rawHTTP, hasHTTP, err := lookupMapKeyCI(stream, "httpSettings")
+	network, err := lookupLowerStringField(stream, "network")
 	if err != nil {
 		return err
 	}
-	if network == "http" || network == "h2" || (hasHTTP && rawHTTP != nil) {
-		var hs map[string]any
-		if !hasHTTP || rawHTTP == nil {
-			httpKey = "httpSettings"
-			hs = make(map[string]any)
-		} else {
-			var ok bool
-			hs, ok = rawHTTP.(map[string]any)
-			if !ok {
-				return errors.New("streamSettings.httpSettings must be an object")
-			}
-		}
-		hasExplicitHTTPHost := false
-		httpHostKey, rawHost, foundHTTPHost, err := lookupMapKeyCI(hs, "host")
-		if err != nil {
-			return err
-		}
-		if foundHTTPHost {
-			switch hv := rawHost.(type) {
-			case []any:
-				for _, item := range hv {
-					if s, ok := item.(string); ok && strings.TrimSpace(s) != "" {
-						hasExplicitHTTPHost = true
-						break
-					}
-				}
-			case string:
-				if strings.TrimSpace(hv) != "" {
-					hasExplicitHTTPHost = true
-				}
-			}
-		}
-		if !hasExplicitHTTPHost {
-			if foundHTTPHost && httpHostKey != "host" {
-				delete(hs, httpHostKey)
-			}
-			hs["host"] = []any{origHost}
-		}
-		stream[httpKey] = hs
-	}
 
-	// Preserve gRPC authority when empty.
-	if err := ensureStringField(stream, "grpcSettings", "authority", origHost, network == "grpc"); err != nil {
+	if err := ensureNestedStringField(stream, "tlsSettings", "serverName", origHost, security == "tls"); err != nil {
+		return err
+	}
+	if err := ensureNestedStringField(stream, "realitySettings", "serverName", origHost, security == "reality"); err != nil {
+		return err
+	}
+	if err := preserveWSHostHeader(stream, network, origHost); err != nil {
+		return err
+	}
+	if err := ensureNestedStringField(stream, "xhttpSettings", "host", origHost, network == "xhttp"); err != nil {
+		return err
+	}
+	if err := ensureNestedStringField(stream, "splithttpSettings", "host", origHost, network == "splithttp"); err != nil {
+		return err
+	}
+	if err := ensureNestedStringField(stream, "httpupgradeSettings", "host", origHost, network == "httpupgrade"); err != nil {
+		return err
+	}
+	if err := preserveHTTP2HostHeader(stream, network, origHost); err != nil {
+		return err
+	}
+	if err := ensureNestedStringField(stream, "grpcSettings", "authority", origHost, network == "grpc"); err != nil {
 		return err
 	}
 
 	outbound[streamKey] = stream
 	return nil
+}
+
+func lookupLowerStringField(m map[string]any, key string) (string, error) {
+	_, raw, found, err := lookupMapKeyCI(m, key)
+	if err != nil || !found {
+		return "", err
+	}
+	if s, ok := raw.(string); ok {
+		return strings.ToLower(strings.TrimSpace(s)), nil
+	}
+	return "", nil
+}
+
+func getOrCreateSubObject(parent map[string]any, subObjKey string, createIfMissing bool) (string, map[string]any, bool, error) {
+	actualSubKey, rawSub, foundSub, err := lookupMapKeyCI(parent, subObjKey)
+	if err != nil {
+		return "", nil, false, err
+	}
+	if !foundSub || rawSub == nil {
+		if !createIfMissing {
+			return "", nil, false, nil
+		}
+		return subObjKey, make(map[string]any), true, nil
+	}
+	sub, ok := rawSub.(map[string]any)
+	if !ok {
+		return "", nil, false, fmt.Errorf("streamSettings.%s must be an object", subObjKey)
+	}
+	return actualSubKey, sub, true, nil
+}
+
+func ensureNestedStringField(parent map[string]any, subObjKey, fieldName, fallback string, createIfMissing bool) error {
+	actualSubKey, sub, ok, err := getOrCreateSubObject(parent, subObjKey, createIfMissing)
+	if err != nil || !ok {
+		return err
+	}
+	actualFieldKey, rawVal, foundField, err := lookupMapKeyCI(sub, fieldName)
+	if err != nil {
+		return err
+	}
+	if foundField {
+		if s, ok := rawVal.(string); ok && strings.TrimSpace(s) != "" {
+			return nil
+		}
+		if actualFieldKey != fieldName {
+			delete(sub, actualFieldKey)
+		}
+	}
+	sub[fieldName] = fallback
+	parent[actualSubKey] = sub
+	return nil
+}
+
+func preserveWSHostHeader(stream map[string]any, network, origHost string) error {
+	wsKey, ws, ok, err := getOrCreateSubObject(stream, "wsSettings", network == "ws")
+	if err != nil || !ok {
+		return err
+	}
+	wsHostKey, rawHost, foundWSHost, err := lookupMapKeyCI(ws, "host")
+	if err != nil {
+		return err
+	}
+	hasExplicit, err := hasExplicitWSHost(ws, foundWSHost, rawHost)
+	if err != nil {
+		return err
+	}
+	if !hasExplicit {
+		if foundWSHost && wsHostKey != "host" {
+			delete(ws, wsHostKey)
+		}
+		ws["host"] = origHost
+	}
+	stream[wsKey] = ws
+	return nil
+}
+
+func hasExplicitWSHost(ws map[string]any, foundWSHost bool, rawHost any) (bool, error) {
+	if foundWSHost {
+		if s, ok := rawHost.(string); ok && strings.TrimSpace(s) != "" {
+			return true, nil
+		}
+	}
+	_, rawHeaders, found, err := lookupMapKeyCI(ws, "headers")
+	if err != nil || !found {
+		return false, err
+	}
+	headers, ok := rawHeaders.(map[string]any)
+	if !ok {
+		return false, nil
+	}
+	_, rawHdrHost, foundHost, err := lookupMapKeyCI(headers, "Host")
+	if err != nil || !foundHost {
+		return false, err
+	}
+	s, ok := rawHdrHost.(string)
+	return ok && strings.TrimSpace(s) != "", nil
+}
+
+func preserveHTTP2HostHeader(stream map[string]any, network, origHost string) error {
+	httpKey, hs, ok, err := getOrCreateSubObject(stream, "httpSettings", network == "http" || network == "h2")
+	if err != nil || !ok {
+		return err
+	}
+	httpHostKey, rawHost, foundHTTPHost, err := lookupMapKeyCI(hs, "host")
+	if err != nil {
+		return err
+	}
+	if !foundHTTPHost || !hasNonEmptyHTTPHost(rawHost) {
+		if foundHTTPHost && httpHostKey != "host" {
+			delete(hs, httpHostKey)
+		}
+		hs["host"] = []any{origHost}
+	}
+	stream[httpKey] = hs
+	return nil
+}
+
+func hasNonEmptyHTTPHost(rawHost any) bool {
+	switch hv := rawHost.(type) {
+	case []any:
+		for _, item := range hv {
+			if s, ok := item.(string); ok && strings.TrimSpace(s) != "" {
+				return true
+			}
+		}
+	case string:
+		return strings.TrimSpace(hv) != ""
+	}
+	return false
 }
 
 func enforceWireGuardNoKernelTun(candidate map[string]any) error {
@@ -1188,14 +1239,14 @@ func buildIsolatedProbeConfig(port int, outboundObj map[string]any, allowPrivate
 	}
 	tagKey, _, foundTag, err := lookupMapKeyCI(candidate, "tag")
 	if err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrInvalidProbeRequest, err)
+		return nil, fmt.Errorf("%w: %w", ErrInvalidProbeRequest, err)
 	}
 	if foundTag && tagKey != "tag" {
 		delete(candidate, tagKey)
 	}
 	candidate["tag"] = "probe-outbound"
 	if err := enforceWireGuardNoKernelTun(candidate); err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrInvalidProbeRequest, err)
+		return nil, fmt.Errorf("%w: %w", ErrInvalidProbeRequest, err)
 	}
 
 	domainStrategy := "AsIs"
@@ -1245,8 +1296,9 @@ func buildIsolatedProbeConfig(port int, outboundObj map[string]any, allowPrivate
 	return json.Marshal(cfg)
 }
 
-func allocateLoopbackPort() (int, error) {
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
+func allocateLoopbackPort(ctx context.Context) (int, error) {
+	var lc net.ListenConfig
+	ln, err := lc.Listen(ctx, "tcp", "127.0.0.1:0")
 	if err != nil {
 		return 0, err
 	}
@@ -1305,6 +1357,10 @@ func dialSOCKS5(ctx context.Context, proxyAddr, targetAddr string) (net.Conn, er
 	if err != nil {
 		return nil, errors.New("socks5: invalid target port")
 	}
+	req, err := buildSOCKS5ConnectRequest(host, portNum)
+	if err != nil {
+		return nil, err
+	}
 
 	dialer := &net.Dialer{}
 	conn, err := dialer.DialContext(ctx, "tcp", proxyAddr)
@@ -1324,19 +1380,43 @@ func dialSOCKS5(ctx context.Context, proxyAddr, targetAddr string) (net.Conn, er
 			return nil, fmt.Errorf("socks5: set deadline: %w", err)
 		}
 	}
+	if err := negotiateSOCKS5NoAuth(conn); err != nil {
+		return nil, err
+	}
+	if _, err := conn.Write(req); err != nil {
+		return nil, fmt.Errorf("socks5: write connect request: %w", err)
+	}
+	if err := readSOCKS5ConnectReply(conn); err != nil {
+		return nil, err
+	}
 
+	// Clear handshake deadline so the caller's HTTP transport/context governs data I/O.
+	if err := conn.SetDeadline(time.Time{}); err != nil {
+		return nil, fmt.Errorf("socks5: clear deadline: %w", err)
+	}
+	ok = true
+	return conn, nil
+}
+
+func negotiateSOCKS5NoAuth(conn net.Conn) error {
 	// RFC 1928 method negotiation: VER=5, NMETHODS=1, METHOD=0 (NO AUTH).
 	if _, err := conn.Write([]byte{0x05, 0x01, 0x00}); err != nil {
-		return nil, fmt.Errorf("socks5: write greeting: %w", err)
+		return fmt.Errorf("socks5: write greeting: %w", err)
 	}
 	var methodResp [2]byte
 	if _, err := io.ReadFull(conn, methodResp[:]); err != nil {
-		return nil, fmt.Errorf("socks5: read greeting reply: %w", err)
+		return fmt.Errorf("socks5: read greeting reply: %w", err)
 	}
 	if methodResp[0] != 0x05 || methodResp[1] != 0x00 {
-		return nil, fmt.Errorf("socks5: unsupported auth response (%d, %d)", methodResp[0], methodResp[1])
+		return fmt.Errorf("socks5: unsupported auth response (%d, %d)", methodResp[0], methodResp[1])
 	}
+	return nil
+}
 
+func buildSOCKS5ConnectRequest(host string, portNum int) ([]byte, error) {
+	if portNum < 1 || portNum > math.MaxUint16 {
+		return nil, errors.New("socks5: invalid target port")
+	}
 	// RFC 1928 CONNECT request.
 	req := make([]byte, 0, 4+len(host)+3)
 	req = append(req, 0x05, 0x01, 0x00)
@@ -1352,29 +1432,29 @@ func dialSOCKS5(ctx context.Context, proxyAddr, targetAddr string) (net.Conn, er
 			req = append(req, b16[:]...)
 		}
 	} else {
-		if len(host) == 0 || len(host) > 255 {
+		hostLen := len(host)
+		if hostLen == 0 || hostLen > math.MaxUint8 {
 			return nil, errors.New("socks5: invalid target hostname length")
 		}
-		req = append(req, 0x03, byte(len(host)))
+		req = append(req, 0x03, uint8(hostLen))
 		req = append(req, host...)
 	}
 	var portBuf [2]byte
 	binary.BigEndian.PutUint16(portBuf[:], uint16(portNum))
 	req = append(req, portBuf[:]...)
+	return req, nil
+}
 
-	if _, err := conn.Write(req); err != nil {
-		return nil, fmt.Errorf("socks5: write connect request: %w", err)
-	}
-
+func readSOCKS5ConnectReply(conn net.Conn) error {
 	var hdr [4]byte
 	if _, err := io.ReadFull(conn, hdr[:]); err != nil {
-		return nil, fmt.Errorf("socks5: read connect reply header: %w", err)
+		return fmt.Errorf("socks5: read connect reply header: %w", err)
 	}
 	if hdr[0] != 0x05 {
-		return nil, fmt.Errorf("socks5: unexpected reply version %d", hdr[0])
+		return fmt.Errorf("socks5: unexpected reply version %d", hdr[0])
 	}
 	if hdr[1] != 0x00 {
-		return nil, fmt.Errorf("socks5: connect rejected with code %d", hdr[1])
+		return fmt.Errorf("socks5: connect rejected with code %d", hdr[1])
 	}
 
 	// Drain BND.ADDR + BND.PORT per ATYP.
@@ -1387,20 +1467,14 @@ func dialSOCKS5(ctx context.Context, proxyAddr, targetAddr string) (net.Conn, er
 	case 0x03:
 		var lenBuf [1]byte
 		if _, err := io.ReadFull(conn, lenBuf[:]); err != nil {
-			return nil, fmt.Errorf("socks5: read bound domain length: %w", err)
+			return fmt.Errorf("socks5: read bound domain length: %w", err)
 		}
 		drainLen = int(lenBuf[0]) + 2
 	default:
-		return nil, fmt.Errorf("socks5: unsupported reply address type %d", hdr[3])
+		return fmt.Errorf("socks5: unsupported reply address type %d", hdr[3])
 	}
 	if _, err := io.CopyN(io.Discard, conn, int64(drainLen)); err != nil {
-		return nil, fmt.Errorf("socks5: drain bound address: %w", err)
+		return fmt.Errorf("socks5: drain bound address: %w", err)
 	}
-
-	// Clear handshake deadline so the caller's HTTP transport/context governs data I/O.
-	if err := conn.SetDeadline(time.Time{}); err != nil {
-		return nil, fmt.Errorf("socks5: clear deadline: %w", err)
-	}
-	ok = true
-	return conn, nil
+	return nil
 }

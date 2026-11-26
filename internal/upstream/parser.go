@@ -149,6 +149,35 @@ func parseSafeURL(raw string) (*url.URL, error) {
 	return u, nil
 }
 
+func validateAllowedQueryKeys(q map[string]string, allowed map[string]struct{}, errMsg string) error {
+	for k := range q {
+		if _, ok := allowed[k]; ok {
+			continue
+		}
+		if strings.EqualFold(k, "allowInsecure") || strings.EqualFold(k, "insecure") {
+			if isTruthyFlag(q[k]) {
+				return fmt.Errorf("%w: insecure TLS bypass is forbidden", ErrInvalidConfig)
+			}
+			continue
+		}
+		return fmt.Errorf("%w: %s", ErrInvalidConfig, errMsg)
+	}
+	return nil
+}
+
+func validateVLESSFlow(flow string, stream streamSpec) error {
+	if flow == "" {
+		return nil
+	}
+	if flow != "xtls-rprx-vision" && flow != "xtls-rprx-vision-udp443" {
+		return fmt.Errorf("%w: unsupported VLESS flow", ErrInvalidConfig)
+	}
+	if stream.Network != "tcp" || (stream.Security != "tls" && stream.Security != "reality") {
+		return fmt.Errorf("%w: VLESS flow requires tcp transport with tls or reality", ErrInvalidConfig)
+	}
+	return nil
+}
+
 func parseVLESS(raw string, opts ValidateOptions) (*ParsedUpstream, error) {
 	u, err := parseSafeURL(raw)
 	if err != nil {
@@ -157,26 +186,14 @@ func parseVLESS(raw string, opts ValidateOptions) (*ParsedUpstream, error) {
 	if u.Path != "" && u.Path != "/" {
 		return nil, fmt.Errorf("%w: unexpected URI path in vless URI", ErrInvalidConfig)
 	}
-	if u.User == nil {
-		return nil, fmt.Errorf("%w: missing VLESS UUID", ErrInvalidCredentials)
-	}
-	if _, hasPass := u.User.Password(); hasPass {
-		return nil, fmt.Errorf("%w: unexpected password in VLESS userinfo", ErrInvalidCredentials)
-	}
-	uuid, err := validateUUID(u.User.Username())
+	uuid, err := parseVLESSUUID(u)
 	if err != nil {
 		return nil, err
 	}
-
-	host, err := validateTargetHost(u.Hostname(), opts)
+	host, port, err := parseURLHostPort(u, opts)
 	if err != nil {
 		return nil, err
 	}
-	port, err := validatePortString(u.Port())
-	if err != nil {
-		return nil, err
-	}
-
 	q, err := parseURIQuery(u.RawQuery)
 	if err != nil {
 		return nil, err
@@ -188,18 +205,9 @@ func parseVLESS(raw string, opts ValidateOptions) (*ParsedUpstream, error) {
 		"serviceName": {}, "encryption": {}, "alpn": {}, "headerType": {}, "authority": {},
 		"extra": {},
 	}
-	for k := range q {
-		if _, ok := allowedKeys[k]; !ok {
-			if strings.EqualFold(k, "allowInsecure") || strings.EqualFold(k, "insecure") {
-				if isTruthyFlag(q[k]) {
-					return nil, fmt.Errorf("%w: insecure TLS bypass is forbidden", ErrInvalidConfig)
-				}
-				continue
-			}
-			return nil, fmt.Errorf("%w: unsupported query parameter", ErrInvalidConfig)
-		}
+	if err := validateAllowedQueryKeys(q, allowedKeys, "unsupported query parameter"); err != nil {
+		return nil, err
 	}
-
 	if enc := strings.ToLower(strings.TrimSpace(q["encryption"])); enc != "" && enc != "none" {
 		return nil, fmt.Errorf("%w: unsupported VLESS encryption", ErrInvalidConfig)
 	}
@@ -213,13 +221,8 @@ func parseVLESS(raw string, opts ValidateOptions) (*ParsedUpstream, error) {
 	}
 
 	flow := strings.TrimSpace(q["flow"])
-	if flow != "" {
-		if flow != "xtls-rprx-vision" && flow != "xtls-rprx-vision-udp443" {
-			return nil, fmt.Errorf("%w: unsupported VLESS flow", ErrInvalidConfig)
-		}
-		if stream.Network != "tcp" || (stream.Security != "tls" && stream.Security != "reality") {
-			return nil, fmt.Errorf("%w: VLESS flow requires tcp transport with tls or reality", ErrInvalidConfig)
-		}
+	if err := validateVLESSFlow(flow, stream); err != nil {
+		return nil, err
 	}
 
 	spec := &normalizedSpec{
@@ -236,127 +239,55 @@ func parseVLESS(raw string, opts ValidateOptions) (*ParsedUpstream, error) {
 	return finalizeSpec(spec, u.Fragment, opts)
 }
 
+func parseVLESSUUID(u *url.URL) (string, error) {
+	if u.User == nil {
+		return "", fmt.Errorf("%w: missing VLESS UUID", ErrInvalidCredentials)
+	}
+	if _, hasPass := u.User.Password(); hasPass {
+		return "", fmt.Errorf("%w: unexpected password in VLESS userinfo", ErrInvalidCredentials)
+	}
+	return validateUUID(u.User.Username())
+}
+
+func parseURLHostPort(u *url.URL, opts ValidateOptions) (string, int, error) {
+	host, err := validateTargetHost(u.Hostname(), opts)
+	if err != nil {
+		return "", 0, err
+	}
+	port, err := validatePortString(u.Port())
+	if err != nil {
+		return "", 0, err
+	}
+	return host, port, nil
+}
+
 func parseStreamParams(q map[string]string, defaultSecurity string, allowReality bool) (streamSpec, error) {
-	sec := strings.ToLower(strings.TrimSpace(q["security"]))
-	if sec == "" {
-		sec = defaultSecurity
-	}
-	switch sec {
-	case "none", "tls":
-	case "reality":
-		if !allowReality {
-			return streamSpec{}, fmt.Errorf("%w: reality security is not supported for this protocol", ErrInvalidConfig)
-		}
-	default:
-		return streamSpec{}, fmt.Errorf("%w: unsupported security mode", ErrInvalidConfig)
-	}
-
-	netType := strings.ToLower(strings.TrimSpace(q["type"]))
-	if netType == "" {
-		netType = "tcp"
-	}
-	switch netType {
-	case "tcp", "xhttp", "ws", "grpc":
-	default:
-		return streamSpec{}, fmt.Errorf("%w: unsupported transport type", ErrInvalidConfig)
-	}
-
-	sni, err := validateSNI(strings.TrimSpace(q["sni"]))
+	sec, err := parseStreamSecurity(q["security"], defaultSecurity, allowReality)
 	if err != nil {
 		return streamSpec{}, err
 	}
-	fp, err := validateFingerprint(strings.TrimSpace(q["fp"]))
-	if err != nil {
-		return streamSpec{}, err
-	}
-	alpn, err := validateALPN(q["alpn"])
+	netType, err := parseStreamTransport(q["type"])
 	if err != nil {
 		return streamSpec{}, err
 	}
 
-	var pbk, sid, spx string
-	if sec == "reality" {
-		if sni == "" {
-			return streamSpec{}, fmt.Errorf("%w: reality requires sni", ErrInvalidConfig)
-		}
-		pbk, err = validateRealityPublicKey(strings.TrimSpace(q["pbk"]))
-		if err != nil {
-			return streamSpec{}, err
-		}
-		sid, err = validateShortID(strings.TrimSpace(q["sid"]))
-		if err != nil {
-			return streamSpec{}, err
-		}
-		spx, err = validatePath(strings.TrimSpace(q["spx"]))
-		if err != nil {
-			return streamSpec{}, err
-		}
-		if fp == "" {
-			fp = "chrome"
-		}
-	} else {
-		if q["pbk"] != "" || q["sid"] != "" || q["spx"] != "" {
-			return streamSpec{}, fmt.Errorf("%w: reality parameters require security=reality", ErrInvalidConfig)
-		}
-	}
-
-	if sec == "none" && (sni != "" || fp != "" || len(alpn) > 0) {
-		return streamSpec{}, fmt.Errorf("%w: TLS parameters require security=tls or reality", ErrInvalidConfig)
-	}
-
-	pathVal, err := validatePath(strings.TrimSpace(q["path"]))
+	sni, fp, alpn, err := parseStreamTLSParams(q, sec)
 	if err != nil {
 		return streamSpec{}, err
 	}
-	hostHdr, err := validateTransportHost(strings.TrimSpace(q["host"]))
-	if err != nil {
-		return streamSpec{}, err
-	}
-	svcName, err := validateServiceName(strings.TrimSpace(q["serviceName"]))
-	if err != nil {
-		return streamSpec{}, err
-	}
-	authority, err := validateTransportHost(strings.TrimSpace(q["authority"]))
+	pbk, sid, spx, fp, err := parseStreamRealityParams(q, sec, sni, fp)
 	if err != nil {
 		return streamSpec{}, err
 	}
 
-	mode := strings.ToLower(strings.TrimSpace(q["mode"]))
-	if mode != "" {
-		if netType != "xhttp" && netType != "grpc" {
-			return streamSpec{}, fmt.Errorf("%w: mode parameter is only valid for xhttp or grpc", ErrInvalidConfig)
-		}
-		if netType == "xhttp" {
-			switch mode {
-			case "auto", "packet-up", "stream-up", "stream-one":
-			default:
-				return streamSpec{}, fmt.Errorf("%w: unsupported xhttp mode", ErrInvalidConfig)
-			}
-		} else if netType == "grpc" {
-			switch mode {
-			case "gun", "multi":
-			default:
-				return streamSpec{}, fmt.Errorf("%w: unsupported grpc mode", ErrInvalidConfig)
-			}
-		}
+	pathVal, hostHdr, svcName, authority, mode, err := parseStreamTransportFields(q, netType)
+	if err != nil {
+		return streamSpec{}, err
 	}
 
-	if netType == "grpc" && svcName == "" && pathVal != "" {
-		// Allow leading slash stripped when serviceName was encoded in path.
-		svcName = strings.TrimPrefix(pathVal, "/")
-		pathVal = ""
-	}
-
-	var xhttpExtra *xhttpExtraSpec
-	if rawExtra := strings.TrimSpace(q["extra"]); rawExtra != "" {
-		if netType != "xhttp" {
-			return streamSpec{}, fmt.Errorf("%w: extra parameter is only valid for xhttp", ErrInvalidConfig)
-		}
-		parsedExtra, err := parseXHTTPExtra(rawExtra)
-		if err != nil {
-			return streamSpec{}, err
-		}
-		xhttpExtra = parsedExtra
+	xhttpExtra, err := parseOptionalXHTTPExtra(q["extra"], netType)
+	if err != nil {
+		return streamSpec{}, err
 	}
 
 	return streamSpec{
@@ -375,6 +306,148 @@ func parseStreamParams(q map[string]string, defaultSecurity string, allowReality
 		Authority:   authority,
 		XHTTPExtra:  xhttpExtra,
 	}, nil
+}
+
+func parseStreamSecurity(raw, defaultSecurity string, allowReality bool) (string, error) {
+	sec := strings.ToLower(strings.TrimSpace(raw))
+	if sec == "" {
+		sec = defaultSecurity
+	}
+	switch sec {
+	case "none", "tls":
+		return sec, nil
+	case "reality":
+		if !allowReality {
+			return "", fmt.Errorf("%w: reality security is not supported for this protocol", ErrInvalidConfig)
+		}
+		return sec, nil
+	default:
+		return "", fmt.Errorf("%w: unsupported security mode", ErrInvalidConfig)
+	}
+}
+
+func parseStreamTransport(raw string) (string, error) {
+	netType := strings.ToLower(strings.TrimSpace(raw))
+	if netType == "" {
+		netType = "tcp"
+	}
+	switch netType {
+	case "tcp", "xhttp", "ws", "grpc":
+		return netType, nil
+	default:
+		return "", fmt.Errorf("%w: unsupported transport type", ErrInvalidConfig)
+	}
+}
+
+func parseStreamTLSParams(q map[string]string, sec string) (string, string, []string, error) {
+	sni, err := validateSNI(strings.TrimSpace(q["sni"]))
+	if err != nil {
+		return "", "", nil, err
+	}
+	fp, err := validateFingerprint(strings.TrimSpace(q["fp"]))
+	if err != nil {
+		return "", "", nil, err
+	}
+	alpn, err := validateALPN(q["alpn"])
+	if err != nil {
+		return "", "", nil, err
+	}
+	if sec == "none" && (sni != "" || fp != "" || len(alpn) > 0) {
+		return "", "", nil, fmt.Errorf("%w: TLS parameters require security=tls or reality", ErrInvalidConfig)
+	}
+	return sni, fp, alpn, nil
+}
+
+func parseStreamRealityParams(q map[string]string, sec, sni, fp string) (string, string, string, string, error) {
+	if sec != "reality" {
+		if q["pbk"] != "" || q["sid"] != "" || q["spx"] != "" {
+			return "", "", "", "", fmt.Errorf("%w: reality parameters require security=reality", ErrInvalidConfig)
+		}
+		return "", "", "", fp, nil
+	}
+	if sni == "" {
+		return "", "", "", "", fmt.Errorf("%w: reality requires sni", ErrInvalidConfig)
+	}
+	pbk, err := validateRealityPublicKey(strings.TrimSpace(q["pbk"]))
+	if err != nil {
+		return "", "", "", "", err
+	}
+	sid, err := validateShortID(strings.TrimSpace(q["sid"]))
+	if err != nil {
+		return "", "", "", "", err
+	}
+	spx, err := validatePath(strings.TrimSpace(q["spx"]))
+	if err != nil {
+		return "", "", "", "", err
+	}
+	if fp == "" {
+		fp = "chrome"
+	}
+	return pbk, sid, spx, fp, nil
+}
+
+func parseStreamTransportFields(q map[string]string, netType string) (string, string, string, string, string, error) {
+	pathVal, err := validatePath(strings.TrimSpace(q["path"]))
+	if err != nil {
+		return "", "", "", "", "", err
+	}
+	hostHdr, err := validateTransportHost(strings.TrimSpace(q["host"]))
+	if err != nil {
+		return "", "", "", "", "", err
+	}
+	svcName, err := validateServiceName(strings.TrimSpace(q["serviceName"]))
+	if err != nil {
+		return "", "", "", "", "", err
+	}
+	authority, err := validateTransportHost(strings.TrimSpace(q["authority"]))
+	if err != nil {
+		return "", "", "", "", "", err
+	}
+	mode := strings.ToLower(strings.TrimSpace(q["mode"]))
+	if err := validateStreamMode(netType, mode); err != nil {
+		return "", "", "", "", "", err
+	}
+	if netType == "grpc" && svcName == "" && pathVal != "" {
+		// Allow leading slash stripped when serviceName was encoded in path.
+		svcName = strings.TrimPrefix(pathVal, "/")
+		pathVal = ""
+	}
+	return pathVal, hostHdr, svcName, authority, mode, nil
+}
+
+func validateStreamMode(netType, mode string) error {
+	if mode == "" {
+		return nil
+	}
+	switch netType {
+	case "xhttp":
+		switch mode {
+		case "auto", "packet-up", "stream-up", "stream-one":
+			return nil
+		default:
+			return fmt.Errorf("%w: unsupported xhttp mode", ErrInvalidConfig)
+		}
+	case "grpc":
+		switch mode {
+		case "gun", "multi":
+			return nil
+		default:
+			return fmt.Errorf("%w: unsupported grpc mode", ErrInvalidConfig)
+		}
+	default:
+		return fmt.Errorf("%w: mode parameter is only valid for xhttp or grpc", ErrInvalidConfig)
+	}
+}
+
+func parseOptionalXHTTPExtra(raw, netType string) (*xhttpExtraSpec, error) {
+	rawExtra := strings.TrimSpace(raw)
+	if rawExtra == "" {
+		return nil, nil
+	}
+	if netType != "xhttp" {
+		return nil, fmt.Errorf("%w: extra parameter is only valid for xhttp", ErrInvalidConfig)
+	}
+	return parseXHTTPExtra(rawExtra)
 }
 
 const (
@@ -409,55 +482,59 @@ func parseXHTTPExtra(raw string) (*xhttpExtraSpec, error) {
 
 	var spec xhttpExtraSpec
 	for k, v := range fields {
-		switch k {
-		case "xPaddingBytes":
-			r, err := parseXHTTPRangeJSON(v, 0, maxXHTTPPaddingBytes)
-			if err != nil {
-				return nil, fmt.Errorf("%w: invalid xPaddingBytes", ErrInvalidConfig)
-			}
-			spec.XPaddingBytes = r
-		case "scMaxEachPostBytes":
-			r, err := parseXHTTPRangeJSON(v, 0, maxXHTTPScMaxEachPostBytes)
-			if err != nil {
-				return nil, fmt.Errorf("%w: invalid scMaxEachPostBytes", ErrInvalidConfig)
-			}
-			spec.ScMaxEachPostBytes = r
-		case "scMinPostsIntervalMs":
-			r, err := parseXHTTPRangeJSON(v, 0, maxXHTTPScMinPostsInterval)
-			if err != nil {
-				return nil, fmt.Errorf("%w: invalid scMinPostsIntervalMs", ErrInvalidConfig)
-			}
-			spec.ScMinPostsIntervalMs = r
-		case "scMaxBufferedPosts":
-			n, err := parseXHTTPIntJSON(v, 0, maxXHTTPScMaxBufferedPosts)
-			if err != nil {
-				return nil, fmt.Errorf("%w: invalid scMaxBufferedPosts", ErrInvalidConfig)
-			}
-			spec.ScMaxBufferedPosts = n
-		case "noGRPCHeader":
-			b, err := parseXHTTPBoolJSON(v)
-			if err != nil {
-				return nil, fmt.Errorf("%w: invalid noGRPCHeader", ErrInvalidConfig)
-			}
-			spec.NoGRPCHeader = b
-		case "noSSEHeader":
-			b, err := parseXHTTPBoolJSON(v)
-			if err != nil {
-				return nil, fmt.Errorf("%w: invalid noSSEHeader", ErrInvalidConfig)
-			}
-			spec.NoSSEHeader = b
-		case "xmux":
-			xmux, err := parseXHTTPXMuxJSON(v)
-			if err != nil {
-				return nil, err
-			}
-			spec.XMux = xmux
-		default:
-			return nil, fmt.Errorf("%w: unsupported xhttp extra parameter", ErrInvalidConfig)
+		if err := applyXHTTPExtraField(&spec, k, v); err != nil {
+			return nil, err
 		}
 	}
-
 	return validateXHTTPExtraSpec(&spec)
+}
+
+func applyXHTTPExtraField(spec *xhttpExtraSpec, key string, val json.RawMessage) error {
+	rangeFields := map[string]struct {
+		dst *string
+		max int64
+	}{
+		"xPaddingBytes":        {&spec.XPaddingBytes, maxXHTTPPaddingBytes},
+		"scMaxEachPostBytes":   {&spec.ScMaxEachPostBytes, maxXHTTPScMaxEachPostBytes},
+		"scMinPostsIntervalMs": {&spec.ScMinPostsIntervalMs, maxXHTTPScMinPostsInterval},
+	}
+	if rf, ok := rangeFields[key]; ok {
+		r, err := parseXHTTPRangeJSON(val, rf.max)
+		if err != nil {
+			return fmt.Errorf("%w: invalid %s", ErrInvalidConfig, key)
+		}
+		*rf.dst = r
+		return nil
+	}
+	switch key {
+	case "scMaxBufferedPosts":
+		n, err := parseXHTTPIntJSON(val, maxXHTTPScMaxBufferedPosts)
+		if err != nil {
+			return fmt.Errorf("%w: invalid scMaxBufferedPosts", ErrInvalidConfig)
+		}
+		spec.ScMaxBufferedPosts = n
+	case "noGRPCHeader":
+		b, err := parseXHTTPBoolJSON(val)
+		if err != nil {
+			return fmt.Errorf("%w: invalid noGRPCHeader", ErrInvalidConfig)
+		}
+		spec.NoGRPCHeader = b
+	case "noSSEHeader":
+		b, err := parseXHTTPBoolJSON(val)
+		if err != nil {
+			return fmt.Errorf("%w: invalid noSSEHeader", ErrInvalidConfig)
+		}
+		spec.NoSSEHeader = b
+	case "xmux":
+		xmux, err := parseXHTTPXMuxJSON(val)
+		if err != nil {
+			return err
+		}
+		spec.XMux = xmux
+	default:
+		return fmt.Errorf("%w: unsupported xhttp extra parameter", ErrInvalidConfig)
+	}
+	return nil
 }
 
 func parseXHTTPXMuxJSON(raw json.RawMessage) (*xhttpXMuxSpec, error) {
@@ -466,47 +543,34 @@ func parseXHTTPXMuxJSON(raw json.RawMessage) (*xhttpXMuxSpec, error) {
 		return nil, fmt.Errorf("%w: xmux must be a JSON object", ErrInvalidConfig)
 	}
 	var xmux xhttpXMuxSpec
+	rangeFields := map[string]struct {
+		dst *string
+		max int64
+	}{
+		"maxConcurrency":   {&xmux.MaxConcurrency, maxXHTTPXMuxMaxConcurrency},
+		"maxConnections":   {&xmux.MaxConnections, maxXHTTPXMuxMaxConnections},
+		"cMaxReuseTimes":   {&xmux.CMaxReuseTimes, maxXHTTPXMuxCMaxReuseTimes},
+		"hMaxRequestTimes": {&xmux.HMaxRequestTimes, maxXHTTPXMuxHMaxRequestTime},
+		"hMaxReusableSecs": {&xmux.HMaxReusableSecs, maxXHTTPXMuxHMaxReusableSec},
+	}
 	for k, v := range fields {
-		switch k {
-		case "maxConcurrency":
-			r, err := parseXHTTPRangeJSON(v, 0, maxXHTTPXMuxMaxConcurrency)
+		if rf, ok := rangeFields[k]; ok {
+			r, err := parseXHTTPRangeJSON(v, rf.max)
 			if err != nil {
-				return nil, fmt.Errorf("%w: invalid xmux.maxConcurrency", ErrInvalidConfig)
+				return nil, fmt.Errorf("%w: invalid xmux.%s", ErrInvalidConfig, k)
 			}
-			xmux.MaxConcurrency = r
-		case "maxConnections":
-			r, err := parseXHTTPRangeJSON(v, 0, maxXHTTPXMuxMaxConnections)
-			if err != nil {
-				return nil, fmt.Errorf("%w: invalid xmux.maxConnections", ErrInvalidConfig)
-			}
-			xmux.MaxConnections = r
-		case "cMaxReuseTimes":
-			r, err := parseXHTTPRangeJSON(v, 0, maxXHTTPXMuxCMaxReuseTimes)
-			if err != nil {
-				return nil, fmt.Errorf("%w: invalid xmux.cMaxReuseTimes", ErrInvalidConfig)
-			}
-			xmux.CMaxReuseTimes = r
-		case "hMaxRequestTimes":
-			r, err := parseXHTTPRangeJSON(v, 0, maxXHTTPXMuxHMaxRequestTime)
-			if err != nil {
-				return nil, fmt.Errorf("%w: invalid xmux.hMaxRequestTimes", ErrInvalidConfig)
-			}
-			xmux.HMaxRequestTimes = r
-		case "hMaxReusableSecs":
-			r, err := parseXHTTPRangeJSON(v, 0, maxXHTTPXMuxHMaxReusableSec)
-			if err != nil {
-				return nil, fmt.Errorf("%w: invalid xmux.hMaxReusableSecs", ErrInvalidConfig)
-			}
-			xmux.HMaxReusableSecs = r
-		case "hKeepAlivePeriod":
-			n, err := parseXHTTPIntJSON(v, 0, maxXHTTPXMuxHKeepAliveSec)
+			*rf.dst = r
+			continue
+		}
+		if k == "hKeepAlivePeriod" {
+			n, err := parseXHTTPIntJSON(v, maxXHTTPXMuxHKeepAliveSec)
 			if err != nil {
 				return nil, fmt.Errorf("%w: invalid xmux.hKeepAlivePeriod", ErrInvalidConfig)
 			}
 			xmux.HKeepAlivePeriod = n
-		default:
-			return nil, fmt.Errorf("%w: unsupported xhttp xmux parameter", ErrInvalidConfig)
+			continue
 		}
+		return nil, fmt.Errorf("%w: unsupported xhttp xmux parameter", ErrInvalidConfig)
 	}
 	if isEmptyXHTTPXMux(&xmux) {
 		return nil, nil
@@ -559,7 +623,7 @@ func parseStrictJSONObject(raw []byte) (map[string]json.RawMessage, error) {
 	return fields, nil
 }
 
-func parseXHTTPRangeJSON(raw json.RawMessage, minBound, maxBound int64) (string, error) {
+func parseXHTTPRangeJSON(raw json.RawMessage, maxBound int64) (string, error) {
 	raw = bytes.TrimSpace(raw)
 	if len(raw) == 0 || bytes.Equal(raw, []byte("null")) {
 		return "", fmt.Errorf("empty range")
@@ -569,16 +633,16 @@ func parseXHTTPRangeJSON(raw json.RawMessage, minBound, maxBound int64) (string,
 		if err := json.Unmarshal(raw, &s); err != nil {
 			return "", fmt.Errorf("invalid range string")
 		}
-		return validateXHTTPRangeString(s, minBound, maxBound)
+		return validateXHTTPRangeString(s, maxBound)
 	}
-	n, err := parseXHTTPIntJSON(raw, minBound, maxBound)
+	n, err := parseXHTTPIntJSON(raw, maxBound)
 	if err != nil {
 		return "", err
 	}
 	return strconv.FormatInt(n, 10), nil
 }
 
-func validateXHTTPRangeString(s string, minBound, maxBound int64) (string, error) {
+func validateXHTTPRangeString(s string, maxBound int64) (string, error) {
 	if s == "" || len(s) > 32 || hasControlChars(s) || strings.TrimSpace(s) != s {
 		return "", fmt.Errorf("invalid range string")
 	}
@@ -586,11 +650,11 @@ func validateXHTTPRangeString(s string, minBound, maxBound int64) (string, error
 		if strings.Contains(bStr, "-") {
 			return "", fmt.Errorf("malformed range")
 		}
-		a, err := parseCanonicalNonNegInt(aStr, minBound, maxBound)
+		a, err := parseCanonicalNonNegInt(aStr, maxBound)
 		if err != nil {
 			return "", err
 		}
-		b, err := parseCanonicalNonNegInt(bStr, minBound, maxBound)
+		b, err := parseCanonicalNonNegInt(bStr, maxBound)
 		if err != nil {
 			return "", err
 		}
@@ -599,22 +663,22 @@ func validateXHTTPRangeString(s string, minBound, maxBound int64) (string, error
 		}
 		return fmt.Sprintf("%d-%d", a, b), nil
 	}
-	n, err := parseCanonicalNonNegInt(s, minBound, maxBound)
+	n, err := parseCanonicalNonNegInt(s, maxBound)
 	if err != nil {
 		return "", err
 	}
 	return strconv.FormatInt(n, 10), nil
 }
 
-func parseXHTTPIntJSON(raw json.RawMessage, minBound, maxBound int64) (int64, error) {
+func parseXHTTPIntJSON(raw json.RawMessage, maxBound int64) (int64, error) {
 	raw = bytes.TrimSpace(raw)
 	if len(raw) == 0 {
 		return 0, fmt.Errorf("empty integer")
 	}
-	return parseCanonicalNonNegInt(string(raw), minBound, maxBound)
+	return parseCanonicalNonNegInt(string(raw), maxBound)
 }
 
-func parseCanonicalNonNegInt(s string, minBound, maxBound int64) (int64, error) {
+func parseCanonicalNonNegInt(s string, maxBound int64) (int64, error) {
 	if s == "" || len(s) > 12 || !isAllDigits(s) {
 		return 0, fmt.Errorf("invalid integer")
 	}
@@ -622,7 +686,7 @@ func parseCanonicalNonNegInt(s string, minBound, maxBound int64) (int64, error) 
 		return 0, fmt.Errorf("leading zero in integer")
 	}
 	n, err := strconv.ParseInt(s, 10, 64)
-	if err != nil || n < minBound || n > maxBound {
+	if err != nil || n < 0 || n > maxBound {
 		return 0, fmt.Errorf("integer out of bounds")
 	}
 	return n, nil
@@ -640,85 +704,78 @@ func parseXHTTPBoolJSON(raw json.RawMessage) (bool, error) {
 	}
 }
 
+func validateOptionalRangeField(field *string, maxBound int64, name string) error {
+	if *field == "" {
+		return nil
+	}
+	v, err := validateXHTTPRangeString(*field, maxBound)
+	if err != nil {
+		return fmt.Errorf("%w: invalid %s", ErrInvalidConfig, name)
+	}
+	*field = v
+	return nil
+}
+
 func validateXHTTPExtraSpec(ex *xhttpExtraSpec) (*xhttpExtraSpec, error) {
 	if ex == nil {
 		return nil, nil
 	}
 	out := *ex
-	if out.XPaddingBytes != "" {
-		v, err := validateXHTTPRangeString(out.XPaddingBytes, 0, maxXHTTPPaddingBytes)
-		if err != nil {
-			return nil, fmt.Errorf("%w: invalid xPaddingBytes", ErrInvalidConfig)
-		}
-		out.XPaddingBytes = v
+	checks := []struct {
+		field *string
+		max   int64
+		name  string
+	}{
+		{&out.XPaddingBytes, maxXHTTPPaddingBytes, "xPaddingBytes"},
+		{&out.ScMaxEachPostBytes, maxXHTTPScMaxEachPostBytes, "scMaxEachPostBytes"},
+		{&out.ScMinPostsIntervalMs, maxXHTTPScMinPostsInterval, "scMinPostsIntervalMs"},
 	}
-	if out.ScMaxEachPostBytes != "" {
-		v, err := validateXHTTPRangeString(out.ScMaxEachPostBytes, 0, maxXHTTPScMaxEachPostBytes)
-		if err != nil {
-			return nil, fmt.Errorf("%w: invalid scMaxEachPostBytes", ErrInvalidConfig)
+	for _, c := range checks {
+		if err := validateOptionalRangeField(c.field, c.max, c.name); err != nil {
+			return nil, err
 		}
-		out.ScMaxEachPostBytes = v
-	}
-	if out.ScMinPostsIntervalMs != "" {
-		v, err := validateXHTTPRangeString(out.ScMinPostsIntervalMs, 0, maxXHTTPScMinPostsInterval)
-		if err != nil {
-			return nil, fmt.Errorf("%w: invalid scMinPostsIntervalMs", ErrInvalidConfig)
-		}
-		out.ScMinPostsIntervalMs = v
 	}
 	if out.ScMaxBufferedPosts < 0 || out.ScMaxBufferedPosts > maxXHTTPScMaxBufferedPosts {
 		return nil, fmt.Errorf("%w: invalid scMaxBufferedPosts", ErrInvalidConfig)
 	}
 	if out.XMux != nil {
-		xm := *out.XMux
-		if xm.MaxConcurrency != "" {
-			v, err := validateXHTTPRangeString(xm.MaxConcurrency, 0, maxXHTTPXMuxMaxConcurrency)
-			if err != nil {
-				return nil, fmt.Errorf("%w: invalid xmux.maxConcurrency", ErrInvalidConfig)
-			}
-			xm.MaxConcurrency = v
+		xmux, err := validateXHTTPXMuxSpec(out.XMux)
+		if err != nil {
+			return nil, err
 		}
-		if xm.MaxConnections != "" {
-			v, err := validateXHTTPRangeString(xm.MaxConnections, 0, maxXHTTPXMuxMaxConnections)
-			if err != nil {
-				return nil, fmt.Errorf("%w: invalid xmux.maxConnections", ErrInvalidConfig)
-			}
-			xm.MaxConnections = v
-		}
-		if xm.CMaxReuseTimes != "" {
-			v, err := validateXHTTPRangeString(xm.CMaxReuseTimes, 0, maxXHTTPXMuxCMaxReuseTimes)
-			if err != nil {
-				return nil, fmt.Errorf("%w: invalid xmux.cMaxReuseTimes", ErrInvalidConfig)
-			}
-			xm.CMaxReuseTimes = v
-		}
-		if xm.HMaxRequestTimes != "" {
-			v, err := validateXHTTPRangeString(xm.HMaxRequestTimes, 0, maxXHTTPXMuxHMaxRequestTime)
-			if err != nil {
-				return nil, fmt.Errorf("%w: invalid xmux.hMaxRequestTimes", ErrInvalidConfig)
-			}
-			xm.HMaxRequestTimes = v
-		}
-		if xm.HMaxReusableSecs != "" {
-			v, err := validateXHTTPRangeString(xm.HMaxReusableSecs, 0, maxXHTTPXMuxHMaxReusableSec)
-			if err != nil {
-				return nil, fmt.Errorf("%w: invalid xmux.hMaxReusableSecs", ErrInvalidConfig)
-			}
-			xm.HMaxReusableSecs = v
-		}
-		if xm.HKeepAlivePeriod < 0 || xm.HKeepAlivePeriod > maxXHTTPXMuxHKeepAliveSec {
-			return nil, fmt.Errorf("%w: invalid xmux.hKeepAlivePeriod", ErrInvalidConfig)
-		}
-		if isEmptyXHTTPXMux(&xm) {
-			out.XMux = nil
-		} else {
-			out.XMux = &xm
-		}
+		out.XMux = xmux
 	}
 	if isEmptyXHTTPExtra(&out) {
 		return nil, nil
 	}
 	return &out, nil
+}
+
+func validateXHTTPXMuxSpec(in *xhttpXMuxSpec) (*xhttpXMuxSpec, error) {
+	xm := *in
+	checks := []struct {
+		field *string
+		max   int64
+		name  string
+	}{
+		{&xm.MaxConcurrency, maxXHTTPXMuxMaxConcurrency, "xmux.maxConcurrency"},
+		{&xm.MaxConnections, maxXHTTPXMuxMaxConnections, "xmux.maxConnections"},
+		{&xm.CMaxReuseTimes, maxXHTTPXMuxCMaxReuseTimes, "xmux.cMaxReuseTimes"},
+		{&xm.HMaxRequestTimes, maxXHTTPXMuxHMaxRequestTime, "xmux.hMaxRequestTimes"},
+		{&xm.HMaxReusableSecs, maxXHTTPXMuxHMaxReusableSec, "xmux.hMaxReusableSecs"},
+	}
+	for _, c := range checks {
+		if err := validateOptionalRangeField(c.field, c.max, c.name); err != nil {
+			return nil, err
+		}
+	}
+	if xm.HKeepAlivePeriod < 0 || xm.HKeepAlivePeriod > maxXHTTPXMuxHKeepAliveSec {
+		return nil, fmt.Errorf("%w: invalid xmux.hKeepAlivePeriod", ErrInvalidConfig)
+	}
+	if isEmptyXHTTPXMux(&xm) {
+		return nil, nil
+	}
+	return &xm, nil
 }
 
 func isEmptyXHTTPXMux(x *xhttpXMuxSpec) bool {
@@ -822,87 +879,111 @@ type vmessPayload struct {
 }
 
 func parseVMess(raw string, opts ValidateOptions) (*ParsedUpstream, error) {
+	p, err := decodeVMessPayload(raw)
+	if err != nil {
+		return nil, err
+	}
+	host, uuid, aid, scy, err := validateVMessCoreFields(p, opts)
+	if err != nil {
+		return nil, err
+	}
+	q, err := buildVMessStreamQuery(p)
+	if err != nil {
+		return nil, err
+	}
+
+	stream, err := parseStreamParams(q, "none", false)
+	if err != nil {
+		return nil, err
+	}
+
+	spec := &normalizedSpec{
+		Version:  normalizedSpecVersion,
+		Protocol: ProtocolVMess,
+		Host:     host,
+		Port:     p.Port.Value,
+		VMess: &vmessSpec{
+			UUID:     uuid,
+			AlterID:  aid,
+			Security: scy,
+			Stream:   stream,
+		},
+	}
+	return finalizeSpec(spec, p.PS, opts)
+}
+
+func decodeVMessPayload(raw string) (vmessPayload, error) {
 	encoded := raw[len("vmess://"):]
 	if encoded == "" || strings.ContainsAny(encoded, "#?@ ") {
-		return nil, fmt.Errorf("%w: malformed vmess URI", ErrInvalidConfig)
+		return vmessPayload{}, fmt.Errorf("%w: malformed vmess URI", ErrInvalidConfig)
 	}
 	payloadBytes, err := decodeFlexibleBase64(encoded)
 	if err != nil {
-		return nil, fmt.Errorf("%w: invalid vmess base64 payload", ErrInvalidConfig)
+		return vmessPayload{}, fmt.Errorf("%w: invalid vmess base64 payload", ErrInvalidConfig)
 	}
 	if len(payloadBytes) == 0 || len(payloadBytes) > MaxVMessPayloadBytes {
-		return nil, fmt.Errorf("%w: vmess payload size out of bounds", ErrInvalidConfig)
+		return vmessPayload{}, fmt.Errorf("%w: vmess payload size out of bounds", ErrInvalidConfig)
 	}
 	if bytes.IndexByte(payloadBytes, 0) >= 0 {
-		return nil, fmt.Errorf("%w: vmess payload contains NUL byte", ErrInvalidConfig)
+		return vmessPayload{}, fmt.Errorf("%w: vmess payload contains NUL byte", ErrInvalidConfig)
 	}
-
 	if err := checkJSONForNestedProxy(payloadBytes); err != nil {
-		return nil, err
+		return vmessPayload{}, err
 	}
 
 	var p vmessPayload
 	dec := json.NewDecoder(bytes.NewReader(payloadBytes))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&p); err != nil {
-		return nil, fmt.Errorf("%w: malformed vmess JSON payload", ErrInvalidConfig)
+		return vmessPayload{}, fmt.Errorf("%w: malformed vmess JSON payload", ErrInvalidConfig)
 	}
 	if err := ensureJSONEOF(dec); err != nil {
-		return nil, fmt.Errorf("%w: trailing data in vmess JSON payload", ErrInvalidConfig)
+		return vmessPayload{}, fmt.Errorf("%w: trailing data in vmess JSON payload", ErrInvalidConfig)
 	}
-
 	if v := strings.TrimSpace(string(p.V)); v != "" && v != "2" {
-		return nil, fmt.Errorf("%w: unsupported vmess version", ErrInvalidConfig)
+		return vmessPayload{}, fmt.Errorf("%w: unsupported vmess version", ErrInvalidConfig)
 	}
+	return p, nil
+}
 
+func validateVMessCoreFields(p vmessPayload, opts ValidateOptions) (string, string, int, string, error) {
 	host, err := validateTargetHost(p.Add, opts)
 	if err != nil {
-		return nil, err
+		return "", "", 0, "", err
 	}
 	if !p.Port.Set {
-		return nil, fmt.Errorf("%w: missing vmess port", ErrInvalidPort)
+		return "", "", 0, "", fmt.Errorf("%w: missing vmess port", ErrInvalidPort)
 	}
 	if err := validatePortInt(p.Port.Value); err != nil {
-		return nil, err
+		return "", "", 0, "", err
 	}
 	uuid, err := validateUUID(strings.TrimSpace(p.ID))
 	if err != nil {
-		return nil, err
+		return "", "", 0, "", err
 	}
-
 	aid := 0
 	if p.Aid.Set {
 		if p.Aid.Value < 0 || p.Aid.Value > 65535 {
-			return nil, fmt.Errorf("%w: invalid vmess alterId", ErrInvalidConfig)
+			return "", "", 0, "", fmt.Errorf("%w: invalid vmess alterId", ErrInvalidConfig)
 		}
 		aid = p.Aid.Value
 	}
-
 	scy := strings.ToLower(strings.TrimSpace(p.Scy))
 	if scy == "" {
 		scy = "auto"
 	}
 	switch scy {
 	case "auto", "aes-128-gcm", "chacha20-poly1305", "none", "zero":
+		return host, uuid, aid, scy, nil
 	default:
-		return nil, fmt.Errorf("%w: unsupported vmess cipher", ErrInvalidConfig)
+		return "", "", 0, "", fmt.Errorf("%w: unsupported vmess cipher", ErrInvalidConfig)
 	}
+}
 
-	netType := strings.ToLower(strings.TrimSpace(p.Net))
-	if netType == "" {
-		netType = "tcp"
-	}
-	switch netType {
-	case "tcp", "ws", "grpc", "xhttp":
-	default:
-		return nil, fmt.Errorf("%w: unsupported vmess transport", ErrInvalidConfig)
-	}
-
-	headerType := strings.ToLower(strings.TrimSpace(p.Type))
-	if headerType != "" && headerType != "none" {
-		if !(netType == "grpc" && (headerType == "gun" || headerType == "multi")) {
-			return nil, fmt.Errorf("%w: unsupported vmess header type", ErrInvalidConfig)
-		}
+func buildVMessStreamQuery(p vmessPayload) (map[string]string, error) {
+	netType, headerType, err := parseVMessTransportAndHeader(p.Net, p.Type)
+	if err != nil {
+		return nil, err
 	}
 
 	tlsMode := strings.ToLower(strings.TrimSpace(p.TLS))
@@ -933,25 +1014,27 @@ func parseVMess(raw string, opts ValidateOptions) (*ParsedUpstream, error) {
 	} else {
 		q["path"] = p.Path
 	}
+	return q, nil
+}
 
-	stream, err := parseStreamParams(q, "none", false)
-	if err != nil {
-		return nil, err
+func parseVMessTransportAndHeader(rawNet, rawType string) (string, string, error) {
+	netType := strings.ToLower(strings.TrimSpace(rawNet))
+	if netType == "" {
+		netType = "tcp"
+	}
+	switch netType {
+	case "tcp", "ws", "grpc", "xhttp":
+	default:
+		return "", "", fmt.Errorf("%w: unsupported vmess transport", ErrInvalidConfig)
 	}
 
-	spec := &normalizedSpec{
-		Version:  normalizedSpecVersion,
-		Protocol: ProtocolVMess,
-		Host:     host,
-		Port:     p.Port.Value,
-		VMess: &vmessSpec{
-			UUID:     uuid,
-			AlterID:  aid,
-			Security: scy,
-			Stream:   stream,
-		},
+	headerType := strings.ToLower(strings.TrimSpace(rawType))
+	if headerType != "" && headerType != "none" {
+		if netType != "grpc" || (headerType != "gun" && headerType != "multi") {
+			return "", "", fmt.Errorf("%w: unsupported vmess header type", ErrInvalidConfig)
+		}
 	}
-	return finalizeSpec(spec, p.PS, opts)
+	return netType, headerType, nil
 }
 
 func parseTrojan(raw string, opts ValidateOptions) (*ParsedUpstream, error) {
@@ -962,26 +1045,14 @@ func parseTrojan(raw string, opts ValidateOptions) (*ParsedUpstream, error) {
 	if u.Path != "" && u.Path != "/" {
 		return nil, fmt.Errorf("%w: unexpected URI path in trojan URI", ErrInvalidConfig)
 	}
-	if u.User == nil {
-		return nil, fmt.Errorf("%w: missing trojan password", ErrInvalidCredentials)
-	}
-	if _, hasPass := u.User.Password(); hasPass {
-		return nil, fmt.Errorf("%w: malformed trojan userinfo", ErrInvalidCredentials)
-	}
-	password := u.User.Username()
-	if password == "" || hasControlChars(password) {
-		return nil, fmt.Errorf("%w: invalid trojan password", ErrInvalidCredentials)
-	}
-
-	host, err := validateTargetHost(u.Hostname(), opts)
+	password, err := parseTrojanPassword(u)
 	if err != nil {
 		return nil, err
 	}
-	port, err := validatePortString(u.Port())
+	host, port, err := parseURLHostPort(u, opts)
 	if err != nil {
 		return nil, err
 	}
-
 	q, err := parseURIQuery(u.RawQuery)
 	if err != nil {
 		return nil, err
@@ -992,16 +1063,8 @@ func parseTrojan(raw string, opts ValidateOptions) (*ParsedUpstream, error) {
 		"host": {}, "serviceName": {}, "alpn": {}, "mode": {}, "headerType": {}, "authority": {},
 		"pbk": {}, "sid": {}, "spx": {},
 	}
-	for k := range q {
-		if _, ok := allowedKeys[k]; !ok {
-			if strings.EqualFold(k, "allowInsecure") || strings.EqualFold(k, "insecure") {
-				if isTruthyFlag(q[k]) {
-					return nil, fmt.Errorf("%w: insecure TLS bypass is forbidden", ErrInvalidConfig)
-				}
-				continue
-			}
-			return nil, fmt.Errorf("%w: unsupported query parameter", ErrInvalidConfig)
-		}
+	if err := validateAllowedQueryKeys(q, allowedKeys, "unsupported query parameter"); err != nil {
+		return nil, err
 	}
 	if ht := strings.ToLower(strings.TrimSpace(q["headerType"])); ht != "" && ht != "none" {
 		return nil, fmt.Errorf("%w: unsupported headerType", ErrInvalidConfig)
@@ -1025,95 +1088,34 @@ func parseTrojan(raw string, opts ValidateOptions) (*ParsedUpstream, error) {
 	return finalizeSpec(spec, u.Fragment, opts)
 }
 
+func parseTrojanPassword(u *url.URL) (string, error) {
+	if u.User == nil {
+		return "", fmt.Errorf("%w: missing trojan password", ErrInvalidCredentials)
+	}
+	if _, hasPass := u.User.Password(); hasPass {
+		return "", fmt.Errorf("%w: malformed trojan userinfo", ErrInvalidCredentials)
+	}
+	password := u.User.Username()
+	if password == "" || hasControlChars(password) {
+		return "", fmt.Errorf("%w: invalid trojan password", ErrInvalidCredentials)
+	}
+	return password, nil
+}
+
 func parseShadowsocks(raw string, opts ValidateOptions) (*ParsedUpstream, error) {
 	rest := raw[len("ss://"):]
 	if rest == "" {
 		return nil, fmt.Errorf("%w: empty shadowsocks URI", ErrInvalidConfig)
 	}
 
-	var fragment string
-	if idx := strings.IndexByte(rest, '#'); idx >= 0 {
-		rawFrag := rest[idx+1:]
-		rest = rest[:idx]
-		if unesc, err := url.PathUnescape(rawFrag); err == nil {
-			fragment = unesc
-		} else {
-			fragment = rawFrag
-		}
+	body, fragment, err := stripShadowsocksFragmentAndQuery(rest)
+	if err != nil {
+		return nil, err
 	}
 
-	var rawQuery string
-	if idx := strings.IndexByte(rest, '?'); idx >= 0 {
-		rawQuery = rest[idx+1:]
-		rest = rest[:idx]
-	}
-
-	if rawQuery != "" {
-		q, err := parseURIQuery(rawQuery)
-		if err != nil {
-			return nil, err
-		}
-		if len(q) > 0 {
-			return nil, fmt.Errorf("%w: unsupported shadowsocks query parameters", ErrInvalidConfig)
-		}
-	}
-
-	// Strip optional trailing slash before query/fragment (e.g. ss://...@host:port/?...)
-	rest = strings.TrimSuffix(rest, "/")
-	if rest == "" {
-		return nil, fmt.Errorf("%w: empty shadowsocks body", ErrInvalidConfig)
-	}
-
-	var method, password, hostPort string
-	if atIdx := strings.LastIndexByte(rest, '@'); atIdx >= 0 {
-		// SIP002: ss://<base64(method:password)>@host:port or SIP022 ss://<method>:<password>@host:port
-		userPart := rest[:atIdx]
-		hostPort = rest[atIdx+1:]
-		if userPart == "" || hostPort == "" {
-			return nil, fmt.Errorf("%w: incomplete shadowsocks URI", ErrInvalidCredentials)
-		}
-		unescUser, err := url.PathUnescape(userPart)
-		if err != nil {
-			return nil, fmt.Errorf("%w: malformed shadowsocks userinfo", ErrInvalidCredentials)
-		}
-		if m, p, hasColon := strings.Cut(unescUser, ":"); hasColon {
-			if _, ok := allowedShadowsocksCiphers[strings.ToLower(m)]; ok {
-				method, password = m, p
-			} else {
-				return nil, fmt.Errorf("%w: unsupported shadowsocks cipher", ErrInvalidConfig)
-			}
-		} else {
-			decoded, err := decodeFlexibleBase64(unescUser)
-			if err != nil {
-				return nil, fmt.Errorf("%w: invalid shadowsocks base64 userinfo", ErrInvalidCredentials)
-			}
-			var ok bool
-			method, password, ok = strings.Cut(string(decoded), ":")
-			if !ok {
-				return nil, fmt.Errorf("%w: malformed shadowsocks credentials", ErrInvalidCredentials)
-			}
-		}
-	} else {
-		// Legacy format: ss://<base64(method:password@host:port)>
-		decodedBytes, err := decodeFlexibleBase64(rest)
-		if err != nil {
-			return nil, fmt.Errorf("%w: invalid legacy shadowsocks base64 payload", ErrInvalidConfig)
-		}
-		decoded := string(decodedBytes)
-		if hasControlChars(decoded) {
-			return nil, fmt.Errorf("%w: control characters in shadowsocks payload", ErrInvalidConfig)
-		}
-		lastAt := strings.LastIndexByte(decoded, '@')
-		if lastAt <= 0 || lastAt == len(decoded)-1 {
-			return nil, fmt.Errorf("%w: malformed legacy shadowsocks payload", ErrInvalidConfig)
-		}
-		credPart := decoded[:lastAt]
-		hostPort = decoded[lastAt+1:]
-		var ok bool
-		method, password, ok = strings.Cut(credPart, ":")
-		if !ok {
-			return nil, fmt.Errorf("%w: malformed shadowsocks credentials", ErrInvalidCredentials)
-		}
+	method, password, hostPort, err := parseShadowsocksBody(body)
+	if err != nil {
+		return nil, err
 	}
 
 	method = strings.ToLower(strings.TrimSpace(method))
@@ -1150,6 +1152,111 @@ func parseShadowsocks(raw string, opts ValidateOptions) (*ParsedUpstream, error)
 	return finalizeSpec(spec, fragment, opts)
 }
 
+func stripShadowsocksFragmentAndQuery(rest string) (string, string, error) {
+	var fragment string
+	if idx := strings.IndexByte(rest, '#'); idx >= 0 {
+		rawFrag := rest[idx+1:]
+		rest = rest[:idx]
+		if unesc, err := url.PathUnescape(rawFrag); err == nil {
+			fragment = unesc
+		} else {
+			fragment = rawFrag
+		}
+	}
+
+	var rawQuery string
+	if idx := strings.IndexByte(rest, '?'); idx >= 0 {
+		rawQuery = rest[idx+1:]
+		rest = rest[:idx]
+	}
+	if rawQuery != "" {
+		q, err := parseURIQuery(rawQuery)
+		if err != nil {
+			return "", "", err
+		}
+		if len(q) > 0 {
+			return "", "", fmt.Errorf("%w: unsupported shadowsocks query parameters", ErrInvalidConfig)
+		}
+	}
+
+	// Strip optional trailing slash before query/fragment (e.g. ss://...@host:port/?...)
+	rest = strings.TrimSuffix(rest, "/")
+	if rest == "" {
+		return "", "", fmt.Errorf("%w: empty shadowsocks body", ErrInvalidConfig)
+	}
+	return rest, fragment, nil
+}
+
+func parseShadowsocksBody(body string) (string, string, string, error) {
+	if atIdx := strings.LastIndexByte(body, '@'); atIdx >= 0 {
+		method, password, err := parseShadowsocksSIP002Userinfo(body[:atIdx], body[atIdx+1:])
+		if err != nil {
+			return "", "", "", err
+		}
+		return method, password, body[atIdx+1:], nil
+	}
+	return parseShadowsocksLegacyBody(body)
+}
+
+func parseShadowsocksSIP002Userinfo(userPart, hostPort string) (string, string, error) {
+	// SIP002: ss://<base64(method:password)>@host:port or SIP022 ss://<method>:<password>@host:port
+	if userPart == "" || hostPort == "" {
+		return "", "", fmt.Errorf("%w: incomplete shadowsocks URI", ErrInvalidCredentials)
+	}
+	unescUser, err := url.PathUnescape(userPart)
+	if err != nil {
+		return "", "", fmt.Errorf("%w: malformed shadowsocks userinfo", ErrInvalidCredentials)
+	}
+	if m, p, hasColon := strings.Cut(unescUser, ":"); hasColon {
+		if _, ok := allowedShadowsocksCiphers[strings.ToLower(m)]; ok {
+			return m, p, nil
+		}
+		return "", "", fmt.Errorf("%w: unsupported shadowsocks cipher", ErrInvalidConfig)
+	}
+	decoded, err := decodeFlexibleBase64(unescUser)
+	if err != nil {
+		return "", "", fmt.Errorf("%w: invalid shadowsocks base64 userinfo", ErrInvalidCredentials)
+	}
+	method, password, ok := strings.Cut(string(decoded), ":")
+	if !ok {
+		return "", "", fmt.Errorf("%w: malformed shadowsocks credentials", ErrInvalidCredentials)
+	}
+	return method, password, nil
+}
+
+func parseShadowsocksLegacyBody(rest string) (string, string, string, error) {
+	// Legacy format: ss://<base64(method:password@host:port)>
+	decodedBytes, err := decodeFlexibleBase64(rest)
+	if err != nil {
+		return "", "", "", fmt.Errorf("%w: invalid legacy shadowsocks base64 payload", ErrInvalidConfig)
+	}
+	decoded := string(decodedBytes)
+	if hasControlChars(decoded) {
+		return "", "", "", fmt.Errorf("%w: control characters in shadowsocks payload", ErrInvalidConfig)
+	}
+	lastAt := strings.LastIndexByte(decoded, '@')
+	if lastAt <= 0 || lastAt == len(decoded)-1 {
+		return "", "", "", fmt.Errorf("%w: malformed legacy shadowsocks payload", ErrInvalidConfig)
+	}
+	method, password, ok := strings.Cut(decoded[:lastAt], ":")
+	if !ok {
+		return "", "", "", fmt.Errorf("%w: malformed shadowsocks credentials", ErrInvalidCredentials)
+	}
+	return method, password, decoded[lastAt+1:], nil
+}
+
+func parseOptionalUserPass(u *url.URL, errLabel string) (string, string, error) {
+	if u.User == nil {
+		return "", "", nil
+	}
+	username := u.User.Username()
+	pass, hasPass := u.User.Password()
+	if username == "" || !hasPass || pass == "" || hasControlChars(username) || hasControlChars(pass) {
+		return "", "", fmt.Errorf("%w: %s credentials require non-empty user and password", ErrInvalidCredentials, errLabel)
+	}
+	return username, pass, nil
+}
+
 func parseSOCKS(raw string, opts ValidateOptions) (*ParsedUpstream, error) {
 	u, err := parseSafeURL(raw)
 	if err != nil {
@@ -1165,22 +1272,11 @@ func parseSOCKS(raw string, opts ValidateOptions) (*ParsedUpstream, error) {
 	if len(q) > 0 {
 		return nil, fmt.Errorf("%w: unsupported query parameters in socks URI", ErrInvalidConfig)
 	}
-
-	var username, password string
-	if u.User != nil {
-		username = u.User.Username()
-		pass, hasPass := u.User.Password()
-		if username == "" || !hasPass || pass == "" || hasControlChars(username) || hasControlChars(pass) {
-			return nil, fmt.Errorf("%w: socks credentials require non-empty user and password", ErrInvalidCredentials)
-		}
-		password = pass
-	}
-
-	host, err := validateTargetHost(u.Hostname(), opts)
+	username, password, err := parseOptionalUserPass(u, "socks")
 	if err != nil {
 		return nil, err
 	}
-	port, err := validatePortString(u.Port())
+	host, port, err := parseURLHostPort(u, opts)
 	if err != nil {
 		return nil, err
 	}
@@ -1208,57 +1304,15 @@ func parseHTTP(raw string, opts ValidateOptions) (*ParsedUpstream, error) {
 	}
 
 	useTLS := strings.EqualFold(u.Scheme, "https")
-
-	q, err := parseURIQuery(u.RawQuery)
+	stream, err := parseHTTPProxyQuery(u.RawQuery, useTLS)
 	if err != nil {
 		return nil, err
 	}
-	var stream *streamSpec
-	if useTLS {
-		for k := range q {
-			if k != "sni" && k != "fp" {
-				if strings.EqualFold(k, "allowInsecure") || strings.EqualFold(k, "insecure") {
-					if isTruthyFlag(q[k]) {
-						return nil, fmt.Errorf("%w: insecure TLS bypass is forbidden", ErrInvalidConfig)
-					}
-					continue
-				}
-				return nil, fmt.Errorf("%w: unsupported query parameter in https proxy URI", ErrInvalidConfig)
-			}
-		}
-		sni, err := validateSNI(strings.TrimSpace(q["sni"]))
-		if err != nil {
-			return nil, err
-		}
-		fp, err := validateFingerprint(strings.TrimSpace(q["fp"]))
-		if err != nil {
-			return nil, err
-		}
-		stream = &streamSpec{
-			Network:     "tcp",
-			Security:    "tls",
-			SNI:         sni,
-			Fingerprint: fp,
-		}
-	} else if len(q) > 0 {
-		return nil, fmt.Errorf("%w: unsupported query parameters in http proxy URI", ErrInvalidConfig)
-	}
-
-	var username, password string
-	if u.User != nil {
-		username = u.User.Username()
-		pass, hasPass := u.User.Password()
-		if username == "" || !hasPass || pass == "" || hasControlChars(username) || hasControlChars(pass) {
-			return nil, fmt.Errorf("%w: http proxy credentials require non-empty user and password", ErrInvalidCredentials)
-		}
-		password = pass
-	}
-
-	host, err := validateTargetHost(u.Hostname(), opts)
+	username, password, err := parseOptionalUserPass(u, "http proxy")
 	if err != nil {
 		return nil, err
 	}
-	port, err := validatePortString(u.Port())
+	host, port, err := parseURLHostPort(u, opts)
 	if err != nil {
 		return nil, err
 	}
@@ -1278,202 +1332,272 @@ func parseHTTP(raw string, opts ValidateOptions) (*ParsedUpstream, error) {
 	return finalizeSpec(spec, u.Fragment, opts)
 }
 
+func parseHTTPProxyQuery(rawQuery string, useTLS bool) (*streamSpec, error) {
+	q, err := parseURIQuery(rawQuery)
+	if err != nil {
+		return nil, err
+	}
+	if !useTLS {
+		if len(q) > 0 {
+			return nil, fmt.Errorf("%w: unsupported query parameters in http proxy URI", ErrInvalidConfig)
+		}
+		return nil, nil
+	}
+	allowed := map[string]struct{}{"sni": {}, "fp": {}}
+	if err := validateAllowedQueryKeys(q, allowed, "unsupported query parameter in https proxy URI"); err != nil {
+		return nil, err
+	}
+	sni, err := validateSNI(strings.TrimSpace(q["sni"]))
+	if err != nil {
+		return nil, err
+	}
+	fp, err := validateFingerprint(strings.TrimSpace(q["fp"]))
+	if err != nil {
+		return nil, err
+	}
+	return &streamSpec{
+		Network:     "tcp",
+		Security:    "tls",
+		SNI:         sni,
+		Fingerprint: fp,
+	}, nil
+}
+
+type wgINIParser struct {
+	section       string
+	seenInterface bool
+	seenPeer      bool
+	seenIfKeys    map[string]bool
+	seenPeerKeys  map[string]bool
+
+	privateKey   string
+	addresses    []string
+	mtu          int
+	reserved     []int
+	publicKey    string
+	presharedKey string
+	endpoint     string
+	allowedIPs   []string
+	keepAlive    int
+}
+
 func parseWireGuardINI(raw string, opts ValidateOptions) (*ParsedUpstream, error) {
-	section := ""
-	seenInterface := false
-	seenPeer := false
-
-	seenIfKeys := map[string]bool{}
-	seenPeerKeys := map[string]bool{}
-
-	var (
-		privateKey   string
-		addresses    []string
-		mtu          = DefaultWireGuardMTU
-		reserved     []int
-		publicKey    string
-		presharedKey string
-		endpoint     string
-		allowedIPs   []string
-		keepAlive    int
-	)
-
-	lines := strings.Split(raw, "\n")
-	for lineNo, rawLine := range lines {
-		line := strings.TrimSpace(rawLine)
-		if line == "" || strings.HasPrefix(line, "#") || strings.HasPrefix(line, ";") {
-			continue
-		}
-		if hasControlChars(line) {
-			return nil, fmt.Errorf("%w: control characters on WireGuard line %d", ErrInvalidConfig, lineNo+1)
-		}
-
-		if strings.HasPrefix(line, "[") && strings.HasSuffix(line, "]") {
-			secName := strings.ToLower(strings.TrimSpace(line[1 : len(line)-1]))
-			if isNestedProxyKey(secName) {
-				return nil, fmt.Errorf("%w: forbidden WireGuard section", ErrNestedProxyChain)
-			}
-			switch secName {
-			case "interface":
-				if seenInterface {
-					return nil, fmt.Errorf("%w: duplicate [Interface] section", ErrInvalidConfig)
-				}
-				seenInterface = true
-				section = "interface"
-			case "peer":
-				if seenPeer {
-					return nil, fmt.Errorf("%w: multiple [Peer] sections are not supported", ErrInvalidConfig)
-				}
-				seenPeer = true
-				section = "peer"
-			default:
-				return nil, fmt.Errorf("%w: unsupported WireGuard section", ErrInvalidConfig)
-			}
-			continue
-		}
-
-		if section == "" {
-			return nil, fmt.Errorf("%w: WireGuard key outside section on line %d", ErrInvalidConfig, lineNo+1)
-		}
-
-		key, val, ok := strings.Cut(line, "=")
-		if !ok {
-			return nil, fmt.Errorf("%w: malformed WireGuard line %d", ErrInvalidConfig, lineNo+1)
-		}
-		key = strings.TrimSpace(key)
-		val = strings.TrimSpace(val)
-		if key == "" || val == "" {
-			return nil, fmt.Errorf("%w: empty WireGuard key or value on line %d", ErrInvalidConfig, lineNo+1)
-		}
-		if isNestedProxyKey(key) {
-			return nil, fmt.Errorf("%w: forbidden WireGuard field %q", ErrNestedProxyChain, key)
-		}
-
-		lkey := strings.ToLower(key)
-		switch section {
-		case "interface":
-			switch lkey {
-			case "privatekey":
-				if seenIfKeys[lkey] {
-					return nil, fmt.Errorf("%w: duplicate PrivateKey", ErrInvalidConfig)
-				}
-				seenIfKeys[lkey] = true
-				k, err := validateWireGuardKey(val, "PrivateKey")
-				if err != nil {
-					return nil, err
-				}
-				privateKey = k
-			case "address":
-				parsed, err := parseWireGuardAddresses(val)
-				if err != nil {
-					return nil, err
-				}
-				addresses = append(addresses, parsed...)
-			case "mtu":
-				if seenIfKeys[lkey] {
-					return nil, fmt.Errorf("%w: duplicate MTU", ErrInvalidConfig)
-				}
-				seenIfKeys[lkey] = true
-				if !isAllDigits(val) {
-					return nil, fmt.Errorf("%w: invalid WireGuard MTU", ErrInvalidConfig)
-				}
-				m, err := strconv.Atoi(val)
-				if err != nil || m < MinWireGuardMTU || m > MaxWireGuardMTU {
-					return nil, fmt.Errorf("%w: WireGuard MTU out of range %d..%d", ErrInvalidConfig, MinWireGuardMTU, MaxWireGuardMTU)
-				}
-				mtu = m
-			case "reserved":
-				if seenIfKeys[lkey] {
-					return nil, fmt.Errorf("%w: duplicate Reserved", ErrInvalidConfig)
-				}
-				seenIfKeys[lkey] = true
-				r, err := parseWireGuardReserved(val)
-				if err != nil {
-					return nil, err
-				}
-				reserved = r
-			case "dns":
-				// Accept standard WireGuard DNS entries after validating syntax; ignored in Xray outbound.
-				if err := validateWireGuardDNS(val); err != nil {
-					return nil, err
-				}
-			default:
-				return nil, fmt.Errorf("%w: unsupported WireGuard [Interface] key", ErrInvalidConfig)
-			}
-
-		case "peer":
-			switch lkey {
-			case "publickey":
-				if seenPeerKeys[lkey] {
-					return nil, fmt.Errorf("%w: duplicate PublicKey", ErrInvalidConfig)
-				}
-				seenPeerKeys[lkey] = true
-				k, err := validateWireGuardKey(val, "PublicKey")
-				if err != nil {
-					return nil, err
-				}
-				publicKey = k
-			case "presharedkey":
-				if seenPeerKeys[lkey] {
-					return nil, fmt.Errorf("%w: duplicate PresharedKey", ErrInvalidConfig)
-				}
-				seenPeerKeys[lkey] = true
-				k, err := validateWireGuardKey(val, "PresharedKey")
-				if err != nil {
-					return nil, err
-				}
-				presharedKey = k
-			case "endpoint":
-				if seenPeerKeys[lkey] {
-					return nil, fmt.Errorf("%w: duplicate Endpoint", ErrInvalidConfig)
-				}
-				seenPeerKeys[lkey] = true
-				endpoint = val
-			case "allowedips":
-				parsed, err := parseWireGuardAllowedIPs(val)
-				if err != nil {
-					return nil, err
-				}
-				allowedIPs = append(allowedIPs, parsed...)
-			case "persistentkeepalive":
-				if seenPeerKeys[lkey] {
-					return nil, fmt.Errorf("%w: duplicate PersistentKeepalive", ErrInvalidConfig)
-				}
-				seenPeerKeys[lkey] = true
-				if !isAllDigits(val) {
-					return nil, fmt.Errorf("%w: invalid PersistentKeepalive", ErrInvalidConfig)
-				}
-				ka, err := strconv.Atoi(val)
-				if err != nil || ka < 0 || ka > 65535 {
-					return nil, fmt.Errorf("%w: PersistentKeepalive out of range", ErrInvalidConfig)
-				}
-				keepAlive = ka
-			default:
-				return nil, fmt.Errorf("%w: unsupported WireGuard [Peer] key", ErrInvalidConfig)
-			}
+	p := &wgINIParser{
+		seenIfKeys:   make(map[string]bool),
+		seenPeerKeys: make(map[string]bool),
+		mtu:          DefaultWireGuardMTU,
+	}
+	for lineNo, rawLine := range strings.Split(raw, "\n") {
+		if err := p.parseLine(rawLine, lineNo+1); err != nil {
+			return nil, err
 		}
 	}
+	spec, err := p.buildNormalizedSpec(opts)
+	if err != nil {
+		return nil, err
+	}
+	return finalizeSpec(spec, "", opts)
+}
 
-	if !seenInterface || !seenPeer {
+func (p *wgINIParser) parseLine(rawLine string, lineNum int) error {
+	line := strings.TrimSpace(rawLine)
+	if line == "" || strings.HasPrefix(line, "#") || strings.HasPrefix(line, ";") {
+		return nil
+	}
+	if hasControlChars(line) {
+		return fmt.Errorf("%w: control characters on WireGuard line %d", ErrInvalidConfig, lineNum)
+	}
+	if strings.HasPrefix(line, "[") && strings.HasSuffix(line, "]") {
+		return p.parseSectionHeader(line[1 : len(line)-1])
+	}
+	if p.section == "" {
+		return fmt.Errorf("%w: WireGuard key outside section on line %d", ErrInvalidConfig, lineNum)
+	}
+	key, val, ok := strings.Cut(line, "=")
+	if !ok {
+		return fmt.Errorf("%w: malformed WireGuard line %d", ErrInvalidConfig, lineNum)
+	}
+	key = strings.TrimSpace(key)
+	val = strings.TrimSpace(val)
+	if key == "" || val == "" {
+		return fmt.Errorf("%w: empty WireGuard key or value on line %d", ErrInvalidConfig, lineNum)
+	}
+	if isNestedProxyKey(key) {
+		return fmt.Errorf("%w: forbidden WireGuard field %q", ErrNestedProxyChain, key)
+	}
+	lkey := strings.ToLower(key)
+	if p.section == "interface" {
+		return p.applyInterfaceField(lkey, val)
+	}
+	return p.applyPeerField(lkey, val)
+}
+
+func (p *wgINIParser) parseSectionHeader(rawName string) error {
+	secName := strings.ToLower(strings.TrimSpace(rawName))
+	if isNestedProxyKey(secName) {
+		return fmt.Errorf("%w: forbidden WireGuard section", ErrNestedProxyChain)
+	}
+	switch secName {
+	case "interface":
+		if p.seenInterface {
+			return fmt.Errorf("%w: duplicate [Interface] section", ErrInvalidConfig)
+		}
+		p.seenInterface = true
+		p.section = "interface"
+		return nil
+	case "peer":
+		if p.seenPeer {
+			return fmt.Errorf("%w: multiple [Peer] sections are not supported", ErrInvalidConfig)
+		}
+		p.seenPeer = true
+		p.section = "peer"
+		return nil
+	default:
+		return fmt.Errorf("%w: unsupported WireGuard section", ErrInvalidConfig)
+	}
+}
+
+func markUniqueKey(seen map[string]bool, lkey, label string) error {
+	if seen[lkey] {
+		return fmt.Errorf("%w: duplicate %s", ErrInvalidConfig, label)
+	}
+	seen[lkey] = true
+	return nil
+}
+
+func (p *wgINIParser) applyInterfaceField(lkey, val string) error {
+	switch lkey {
+	case "privatekey":
+		if err := markUniqueKey(p.seenIfKeys, lkey, "PrivateKey"); err != nil {
+			return err
+		}
+		k, err := validateWireGuardKey(val, "PrivateKey")
+		if err != nil {
+			return err
+		}
+		p.privateKey = k
+	case "address":
+		parsed, err := parseWireGuardAddresses(val)
+		if err != nil {
+			return err
+		}
+		p.addresses = append(p.addresses, parsed...)
+	case "mtu":
+		if err := markUniqueKey(p.seenIfKeys, lkey, "MTU"); err != nil {
+			return err
+		}
+		m, err := parseWireGuardMTU(val)
+		if err != nil {
+			return err
+		}
+		p.mtu = m
+	case "reserved":
+		if err := markUniqueKey(p.seenIfKeys, lkey, "Reserved"); err != nil {
+			return err
+		}
+		r, err := parseWireGuardReserved(val)
+		if err != nil {
+			return err
+		}
+		p.reserved = r
+	case "dns":
+		// Accept standard WireGuard DNS entries after validating syntax; ignored in Xray outbound.
+		return validateWireGuardDNS(val)
+	default:
+		return fmt.Errorf("%w: unsupported WireGuard [Interface] key", ErrInvalidConfig)
+	}
+	return nil
+}
+
+func (p *wgINIParser) applyPeerField(lkey, val string) error {
+	switch lkey {
+	case "publickey":
+		if err := markUniqueKey(p.seenPeerKeys, lkey, "PublicKey"); err != nil {
+			return err
+		}
+		k, err := validateWireGuardKey(val, "PublicKey")
+		if err != nil {
+			return err
+		}
+		p.publicKey = k
+	case "presharedkey":
+		if err := markUniqueKey(p.seenPeerKeys, lkey, "PresharedKey"); err != nil {
+			return err
+		}
+		k, err := validateWireGuardKey(val, "PresharedKey")
+		if err != nil {
+			return err
+		}
+		p.presharedKey = k
+	case "endpoint":
+		if err := markUniqueKey(p.seenPeerKeys, lkey, "Endpoint"); err != nil {
+			return err
+		}
+		p.endpoint = val
+	case "allowedips":
+		parsed, err := parseWireGuardAllowedIPs(val)
+		if err != nil {
+			return err
+		}
+		p.allowedIPs = append(p.allowedIPs, parsed...)
+	case "persistentkeepalive":
+		if err := markUniqueKey(p.seenPeerKeys, lkey, "PersistentKeepalive"); err != nil {
+			return err
+		}
+		ka, err := parseWireGuardKeepAlive(val)
+		if err != nil {
+			return err
+		}
+		p.keepAlive = ka
+	default:
+		return fmt.Errorf("%w: unsupported WireGuard [Peer] key", ErrInvalidConfig)
+	}
+	return nil
+}
+
+func parseWireGuardMTU(val string) (int, error) {
+	if !isAllDigits(val) {
+		return 0, fmt.Errorf("%w: invalid WireGuard MTU", ErrInvalidConfig)
+	}
+	m, err := strconv.Atoi(val)
+	if err != nil || m < MinWireGuardMTU || m > MaxWireGuardMTU {
+		return 0, fmt.Errorf("%w: WireGuard MTU out of range %d..%d", ErrInvalidConfig, MinWireGuardMTU, MaxWireGuardMTU)
+	}
+	return m, nil
+}
+
+func parseWireGuardKeepAlive(val string) (int, error) {
+	if !isAllDigits(val) {
+		return 0, fmt.Errorf("%w: invalid PersistentKeepalive", ErrInvalidConfig)
+	}
+	ka, err := strconv.Atoi(val)
+	if err != nil || ka < 0 || ka > 65535 {
+		return 0, fmt.Errorf("%w: PersistentKeepalive out of range", ErrInvalidConfig)
+	}
+	return ka, nil
+}
+
+func (p *wgINIParser) buildNormalizedSpec(opts ValidateOptions) (*normalizedSpec, error) {
+	if !p.seenInterface || !p.seenPeer {
 		return nil, fmt.Errorf("%w: WireGuard config requires [Interface] and [Peer]", ErrInvalidConfig)
 	}
-	if privateKey == "" {
+	if p.privateKey == "" {
 		return nil, fmt.Errorf("%w: missing WireGuard PrivateKey", ErrInvalidCredentials)
 	}
-	if publicKey == "" {
+	if p.publicKey == "" {
 		return nil, fmt.Errorf("%w: missing WireGuard PublicKey", ErrInvalidCredentials)
 	}
-	if privateKey == publicKey {
+	if p.privateKey == p.publicKey {
 		return nil, fmt.Errorf("%w: WireGuard PrivateKey and PublicKey must differ", ErrInvalidCredentials)
 	}
-	if len(addresses) == 0 {
+	if len(p.addresses) == 0 {
 		return nil, fmt.Errorf("%w: missing WireGuard Address", ErrInvalidConfig)
 	}
-	if endpoint == "" {
+	if p.endpoint == "" {
 		return nil, fmt.Errorf("%w: missing WireGuard Endpoint", ErrInvalidConfig)
 	}
 
-	rawHost, rawPort, err := net.SplitHostPort(endpoint)
+	rawHost, rawPort, err := net.SplitHostPort(p.endpoint)
 	if err != nil {
 		return nil, fmt.Errorf("%w: invalid WireGuard Endpoint", ErrInvalidConfig)
 	}
@@ -1486,27 +1610,27 @@ func parseWireGuardINI(raw string, opts ValidateOptions) (*ParsedUpstream, error
 		return nil, err
 	}
 
+	allowedIPs := p.allowedIPs
 	if len(allowedIPs) == 0 {
 		allowedIPs = []string{"0.0.0.0/0", "::/0"}
 	}
 
-	spec := &normalizedSpec{
+	return &normalizedSpec{
 		Version:  normalizedSpecVersion,
 		Protocol: ProtocolWireGuard,
 		Host:     host,
 		Port:     port,
 		WireGuard: &wireGuardSpec{
-			PrivateKey:   privateKey,
-			PublicKey:    publicKey,
-			PresharedKey: presharedKey,
-			Addresses:    addresses,
+			PrivateKey:   p.privateKey,
+			PublicKey:    p.publicKey,
+			PresharedKey: p.presharedKey,
+			Addresses:    p.addresses,
 			AllowedIPs:   allowedIPs,
-			MTU:          mtu,
-			Reserved:     reserved,
-			KeepAlive:    keepAlive,
+			MTU:          p.mtu,
+			Reserved:     p.reserved,
+			KeepAlive:    p.keepAlive,
 		},
-	}
-	return finalizeSpec(spec, "", opts)
+	}, nil
 }
 
 func parseWireGuardAddresses(val string) ([]string, error) {
@@ -1604,11 +1728,11 @@ func validateWireGuardDNS(val string) error {
 func checkJSONForNestedProxy(raw []byte) error {
 	var v any
 	dec := json.NewDecoder(bytes.NewReader(raw))
-	if err := dec.Decode(&v); err != nil {
-		// Let typed decoder report malformed JSON without leaking input.
-		return nil
+	if dec.Decode(&v) == nil {
+		return walkJSONForNestedProxy(v, 0)
 	}
-	return walkJSONForNestedProxy(v, 0)
+	// Let typed decoder report malformed JSON without leaking input.
+	return nil
 }
 
 func walkJSONForNestedProxy(v any, depth int) error {
@@ -1671,180 +1795,13 @@ func finalizeSpec(spec *normalizedSpec, rawName string, opts ValidateOptions) (*
 		return nil, err
 	}
 
-	var summary Summary
-	summary.Protocol = spec.Protocol
-	summary.Host = spec.Host
-	summary.Port = spec.Port
-
-	switch spec.Protocol {
-	case ProtocolVLESS:
-		if spec.VLESS == nil {
-			return nil, fmt.Errorf("%w: missing vless settings", ErrInvalidConfig)
-		}
-		uuid, err := validateUUID(spec.VLESS.UUID)
-		if err != nil {
-			return nil, err
-		}
-		spec.VLESS.UUID = uuid
-		if err := validateNormalizedStream(&spec.VLESS.Stream, true); err != nil {
-			return nil, err
-		}
-		if spec.VLESS.Flow != "" {
-			if spec.VLESS.Flow != "xtls-rprx-vision" && spec.VLESS.Flow != "xtls-rprx-vision-udp443" {
-				return nil, fmt.Errorf("%w: unsupported VLESS flow", ErrInvalidConfig)
-			}
-			if spec.VLESS.Stream.Network != "tcp" || (spec.VLESS.Stream.Security != "tls" && spec.VLESS.Stream.Security != "reality") {
-				return nil, fmt.Errorf("%w: invalid VLESS flow transport/security", ErrInvalidConfig)
-			}
-		}
-		summary.Transport = spec.VLESS.Stream.Network
-		summary.Security = spec.VLESS.Stream.Security
-		summary.SNI = spec.VLESS.Stream.SNI
-
-	case ProtocolVMess:
-		if spec.VMess == nil {
-			return nil, fmt.Errorf("%w: missing vmess settings", ErrInvalidConfig)
-		}
-		uuid, err := validateUUID(spec.VMess.UUID)
-		if err != nil {
-			return nil, err
-		}
-		spec.VMess.UUID = uuid
-		if spec.VMess.AlterID < 0 || spec.VMess.AlterID > 65535 {
-			return nil, fmt.Errorf("%w: invalid vmess alterId", ErrInvalidConfig)
-		}
-		switch spec.VMess.Security {
-		case "auto", "aes-128-gcm", "chacha20-poly1305", "none", "zero":
-		default:
-			return nil, fmt.Errorf("%w: unsupported vmess cipher", ErrInvalidConfig)
-		}
-		if err := validateNormalizedStream(&spec.VMess.Stream, false); err != nil {
-			return nil, err
-		}
-		summary.Transport = spec.VMess.Stream.Network
-		summary.Security = spec.VMess.Stream.Security
-		summary.SNI = spec.VMess.Stream.SNI
-
-	case ProtocolTrojan:
-		if spec.Trojan == nil || spec.Trojan.Password == "" || hasControlChars(spec.Trojan.Password) {
-			return nil, fmt.Errorf("%w: missing trojan credentials", ErrInvalidCredentials)
-		}
-		if err := validateNormalizedStream(&spec.Trojan.Stream, true); err != nil {
-			return nil, err
-		}
-		summary.Transport = spec.Trojan.Stream.Network
-		summary.Security = spec.Trojan.Stream.Security
-		summary.SNI = spec.Trojan.Stream.SNI
-
-	case ProtocolShadowsocks:
-		if spec.SS == nil {
-			return nil, fmt.Errorf("%w: missing shadowsocks settings", ErrInvalidConfig)
-		}
-		if _, ok := allowedShadowsocksCiphers[spec.SS.Method]; !ok {
-			return nil, fmt.Errorf("%w: unsupported shadowsocks cipher", ErrInvalidConfig)
-		}
-		if spec.SS.Password == "" || hasControlChars(spec.SS.Password) {
-			return nil, fmt.Errorf("%w: missing shadowsocks password", ErrInvalidCredentials)
-		}
-		summary.Transport = "tcp"
-		summary.Security = spec.SS.Method
-
-	case ProtocolSOCKS:
-		if spec.SOCKS == nil {
-			return nil, fmt.Errorf("%w: missing socks settings", ErrInvalidConfig)
-		}
-		if (spec.SOCKS.Username == "") != (spec.SOCKS.Password == "") {
-			return nil, fmt.Errorf("%w: incomplete socks credentials", ErrInvalidCredentials)
-		}
-		if hasControlChars(spec.SOCKS.Username) || hasControlChars(spec.SOCKS.Password) {
-			return nil, fmt.Errorf("%w: invalid socks credentials", ErrInvalidCredentials)
-		}
-		summary.Transport = "tcp"
-		summary.Security = "none"
-
-	case ProtocolHTTP:
-		if spec.HTTP == nil {
-			return nil, fmt.Errorf("%w: missing http settings", ErrInvalidConfig)
-		}
-		if (spec.HTTP.Username == "") != (spec.HTTP.Password == "") {
-			return nil, fmt.Errorf("%w: incomplete http credentials", ErrInvalidCredentials)
-		}
-		if hasControlChars(spec.HTTP.Username) || hasControlChars(spec.HTTP.Password) {
-			return nil, fmt.Errorf("%w: invalid http credentials", ErrInvalidCredentials)
-		}
-		summary.Transport = "tcp"
-		if spec.HTTP.TLS {
-			summary.Security = "tls"
-			if spec.HTTP.Stream != nil {
-				if err := validateNormalizedStream(spec.HTTP.Stream, false); err != nil {
-					return nil, err
-				}
-				summary.SNI = spec.HTTP.Stream.SNI
-			}
-		} else {
-			summary.Security = "none"
-		}
-
-	case ProtocolWireGuard:
-		if spec.WireGuard == nil {
-			return nil, fmt.Errorf("%w: missing wireguard settings", ErrInvalidConfig)
-		}
-		priv, err := validateWireGuardKey(spec.WireGuard.PrivateKey, "PrivateKey")
-		if err != nil {
-			return nil, err
-		}
-		pub, err := validateWireGuardKey(spec.WireGuard.PublicKey, "PublicKey")
-		if err != nil {
-			return nil, err
-		}
-		if priv == pub {
-			return nil, fmt.Errorf("%w: WireGuard PrivateKey and PublicKey must differ", ErrInvalidCredentials)
-		}
-		spec.WireGuard.PrivateKey = priv
-		spec.WireGuard.PublicKey = pub
-		if spec.WireGuard.PresharedKey != "" {
-			psk, err := validateWireGuardKey(spec.WireGuard.PresharedKey, "PresharedKey")
-			if err != nil {
-				return nil, err
-			}
-			spec.WireGuard.PresharedKey = psk
-		}
-		if len(spec.WireGuard.Addresses) == 0 {
-			return nil, fmt.Errorf("%w: missing WireGuard addresses", ErrInvalidConfig)
-		}
-		for _, a := range spec.WireGuard.Addresses {
-			pfx, err := netip.ParsePrefix(a)
-			if err != nil || pfx.Addr().Zone() != "" || pfx.Addr().IsUnspecified() || pfx.Addr().IsLoopback() || pfx.Addr().IsMulticast() {
-				return nil, fmt.Errorf("%w: invalid WireGuard address", ErrInvalidConfig)
-			}
-		}
-		if len(spec.WireGuard.AllowedIPs) == 0 {
-			spec.WireGuard.AllowedIPs = []string{"0.0.0.0/0", "::/0"}
-		}
-		for _, a := range spec.WireGuard.AllowedIPs {
-			if pfx, err := netip.ParsePrefix(a); err != nil || pfx.Addr().Zone() != "" {
-				return nil, fmt.Errorf("%w: invalid WireGuard allowedIPs", ErrInvalidConfig)
-			}
-		}
-		if spec.WireGuard.MTU < MinWireGuardMTU || spec.WireGuard.MTU > MaxWireGuardMTU {
-			return nil, fmt.Errorf("%w: WireGuard MTU out of range", ErrInvalidConfig)
-		}
-		if len(spec.WireGuard.Reserved) != 0 && len(spec.WireGuard.Reserved) != 3 {
-			return nil, fmt.Errorf("%w: invalid WireGuard reserved bytes", ErrInvalidConfig)
-		}
-		for _, b := range spec.WireGuard.Reserved {
-			if b < 0 || b > 255 {
-				return nil, fmt.Errorf("%w: WireGuard reserved byte out of range", ErrInvalidConfig)
-			}
-		}
-		if spec.WireGuard.KeepAlive < 0 || spec.WireGuard.KeepAlive > 65535 {
-			return nil, fmt.Errorf("%w: WireGuard keepAlive out of range", ErrInvalidConfig)
-		}
-		summary.Transport = "udp"
-		summary.Security = "wireguard"
-
-	default:
-		return nil, fmt.Errorf("%w: unknown protocol", ErrUnsupportedProtocol)
+	summary := Summary{
+		Protocol: spec.Protocol,
+		Host:     spec.Host,
+		Port:     spec.Port,
+	}
+	if err := finalizeProtocolSpec(spec, &summary); err != nil {
+		return nil, err
 	}
 
 	normalizedBytes, err := json.Marshal(spec)
@@ -1860,6 +1817,223 @@ func finalizeSpec(spec *normalizedSpec, rawName string, opts ValidateOptions) (*
 		Summary:          summary,
 		spec:             spec,
 	}, nil
+}
+
+func finalizeProtocolSpec(spec *normalizedSpec, summary *Summary) error {
+	switch spec.Protocol {
+	case ProtocolVLESS:
+		return finalizeVLESSSpec(spec.VLESS, summary)
+	case ProtocolVMess:
+		return finalizeVMessSpec(spec.VMess, summary)
+	case ProtocolTrojan:
+		return finalizeTrojanSpec(spec.Trojan, summary)
+	case ProtocolShadowsocks:
+		return finalizeShadowsocksSpec(spec.SS, summary)
+	case ProtocolSOCKS:
+		return finalizeSOCKSSpec(spec.SOCKS, summary)
+	case ProtocolHTTP:
+		return finalizeHTTPSpec(spec.HTTP, summary)
+	case ProtocolWireGuard:
+		return finalizeWireGuardSpec(spec.WireGuard, summary)
+	default:
+		return fmt.Errorf("%w: unknown protocol", ErrUnsupportedProtocol)
+	}
+}
+
+func finalizeVLESSSpec(v *vlessSpec, summary *Summary) error {
+	if v == nil {
+		return fmt.Errorf("%w: missing vless settings", ErrInvalidConfig)
+	}
+	uuid, err := validateUUID(v.UUID)
+	if err != nil {
+		return err
+	}
+	v.UUID = uuid
+	if err := validateNormalizedStream(&v.Stream, true); err != nil {
+		return err
+	}
+	if err := validateVLESSFlow(v.Flow, v.Stream); err != nil {
+		return err
+	}
+	summary.Transport = v.Stream.Network
+	summary.Security = v.Stream.Security
+	summary.SNI = v.Stream.SNI
+	return nil
+}
+
+func finalizeVMessSpec(v *vmessSpec, summary *Summary) error {
+	if v == nil {
+		return fmt.Errorf("%w: missing vmess settings", ErrInvalidConfig)
+	}
+	uuid, err := validateUUID(v.UUID)
+	if err != nil {
+		return err
+	}
+	v.UUID = uuid
+	if v.AlterID < 0 || v.AlterID > 65535 {
+		return fmt.Errorf("%w: invalid vmess alterId", ErrInvalidConfig)
+	}
+	switch v.Security {
+	case "auto", "aes-128-gcm", "chacha20-poly1305", "none", "zero":
+	default:
+		return fmt.Errorf("%w: unsupported vmess cipher", ErrInvalidConfig)
+	}
+	if err := validateNormalizedStream(&v.Stream, false); err != nil {
+		return err
+	}
+	summary.Transport = v.Stream.Network
+	summary.Security = v.Stream.Security
+	summary.SNI = v.Stream.SNI
+	return nil
+}
+
+func finalizeTrojanSpec(tr *trojanSpec, summary *Summary) error {
+	if tr == nil || tr.Password == "" || hasControlChars(tr.Password) {
+		return fmt.Errorf("%w: missing trojan credentials", ErrInvalidCredentials)
+	}
+	if err := validateNormalizedStream(&tr.Stream, true); err != nil {
+		return err
+	}
+	summary.Transport = tr.Stream.Network
+	summary.Security = tr.Stream.Security
+	summary.SNI = tr.Stream.SNI
+	return nil
+}
+
+func finalizeShadowsocksSpec(ss *ssSpec, summary *Summary) error {
+	if ss == nil {
+		return fmt.Errorf("%w: missing shadowsocks settings", ErrInvalidConfig)
+	}
+	if _, ok := allowedShadowsocksCiphers[ss.Method]; !ok {
+		return fmt.Errorf("%w: unsupported shadowsocks cipher", ErrInvalidConfig)
+	}
+	if ss.Password == "" || hasControlChars(ss.Password) {
+		return fmt.Errorf("%w: missing shadowsocks password", ErrInvalidCredentials)
+	}
+	summary.Transport = "tcp"
+	summary.Security = ss.Method
+	return nil
+}
+
+func finalizeSOCKSSpec(s *socksSpec, summary *Summary) error {
+	if s == nil {
+		return fmt.Errorf("%w: missing socks settings", ErrInvalidConfig)
+	}
+	if (s.Username == "") != (s.Password == "") {
+		return fmt.Errorf("%w: incomplete socks credentials", ErrInvalidCredentials)
+	}
+	if hasControlChars(s.Username) || hasControlChars(s.Password) {
+		return fmt.Errorf("%w: invalid socks credentials", ErrInvalidCredentials)
+	}
+	summary.Transport = "tcp"
+	summary.Security = "none"
+	return nil
+}
+
+func finalizeHTTPSpec(h *httpSpec, summary *Summary) error {
+	if h == nil {
+		return fmt.Errorf("%w: missing http settings", ErrInvalidConfig)
+	}
+	if (h.Username == "") != (h.Password == "") {
+		return fmt.Errorf("%w: incomplete http credentials", ErrInvalidCredentials)
+	}
+	if hasControlChars(h.Username) || hasControlChars(h.Password) {
+		return fmt.Errorf("%w: invalid http credentials", ErrInvalidCredentials)
+	}
+	summary.Transport = "tcp"
+	if !h.TLS {
+		summary.Security = "none"
+		return nil
+	}
+	summary.Security = "tls"
+	if h.Stream != nil {
+		if err := validateNormalizedStream(h.Stream, false); err != nil {
+			return err
+		}
+		summary.SNI = h.Stream.SNI
+	}
+	return nil
+}
+
+func finalizeWireGuardSpec(wg *wireGuardSpec, summary *Summary) error {
+	if wg == nil {
+		return fmt.Errorf("%w: missing wireguard settings", ErrInvalidConfig)
+	}
+	if err := validateNormalizedWGKeys(wg); err != nil {
+		return err
+	}
+	if err := validateNormalizedWGAddresses(wg); err != nil {
+		return err
+	}
+	if err := validateNormalizedWGLimits(wg); err != nil {
+		return err
+	}
+	summary.Transport = "udp"
+	summary.Security = "wireguard"
+	return nil
+}
+
+func validateNormalizedWGKeys(wg *wireGuardSpec) error {
+	priv, err := validateWireGuardKey(wg.PrivateKey, "PrivateKey")
+	if err != nil {
+		return err
+	}
+	pub, err := validateWireGuardKey(wg.PublicKey, "PublicKey")
+	if err != nil {
+		return err
+	}
+	if priv == pub {
+		return fmt.Errorf("%w: WireGuard PrivateKey and PublicKey must differ", ErrInvalidCredentials)
+	}
+	wg.PrivateKey = priv
+	wg.PublicKey = pub
+	if wg.PresharedKey != "" {
+		psk, err := validateWireGuardKey(wg.PresharedKey, "PresharedKey")
+		if err != nil {
+			return err
+		}
+		wg.PresharedKey = psk
+	}
+	return nil
+}
+
+func validateNormalizedWGAddresses(wg *wireGuardSpec) error {
+	if len(wg.Addresses) == 0 {
+		return fmt.Errorf("%w: missing WireGuard addresses", ErrInvalidConfig)
+	}
+	for _, a := range wg.Addresses {
+		pfx, err := netip.ParsePrefix(a)
+		if err != nil || pfx.Addr().Zone() != "" || pfx.Addr().IsUnspecified() || pfx.Addr().IsLoopback() || pfx.Addr().IsMulticast() {
+			return fmt.Errorf("%w: invalid WireGuard address", ErrInvalidConfig)
+		}
+	}
+	if len(wg.AllowedIPs) == 0 {
+		wg.AllowedIPs = []string{"0.0.0.0/0", "::/0"}
+	}
+	for _, a := range wg.AllowedIPs {
+		if pfx, err := netip.ParsePrefix(a); err != nil || pfx.Addr().Zone() != "" {
+			return fmt.Errorf("%w: invalid WireGuard allowedIPs", ErrInvalidConfig)
+		}
+	}
+	return nil
+}
+
+func validateNormalizedWGLimits(wg *wireGuardSpec) error {
+	if wg.MTU < MinWireGuardMTU || wg.MTU > MaxWireGuardMTU {
+		return fmt.Errorf("%w: WireGuard MTU out of range", ErrInvalidConfig)
+	}
+	if len(wg.Reserved) != 0 && len(wg.Reserved) != 3 {
+		return fmt.Errorf("%w: invalid WireGuard reserved bytes", ErrInvalidConfig)
+	}
+	for _, b := range wg.Reserved {
+		if b < 0 || b > 255 {
+			return fmt.Errorf("%w: WireGuard reserved byte out of range", ErrInvalidConfig)
+		}
+	}
+	if wg.KeepAlive < 0 || wg.KeepAlive > 65535 {
+		return fmt.Errorf("%w: WireGuard keepAlive out of range", ErrInvalidConfig)
+	}
+	return nil
 }
 
 func ensureSingleProtocolSpec(spec *normalizedSpec) error {
@@ -1897,6 +2071,16 @@ func validateNormalizedStream(s *streamSpec, allowReality bool) error {
 	default:
 		return fmt.Errorf("%w: unsupported transport", ErrInvalidConfig)
 	}
+	if err := validateNormalizedStreamSecurity(s, allowReality); err != nil {
+		return err
+	}
+	if err := validateNormalizedStreamReality(s); err != nil {
+		return err
+	}
+	return validateNormalizedStreamTransport(s)
+}
+
+func validateNormalizedStreamSecurity(s *streamSpec, allowReality bool) error {
 	switch s.Security {
 	case "none", "tls":
 	case "reality":
@@ -1916,59 +2100,61 @@ func validateNormalizedStream(s *streamSpec, allowReality bool) error {
 		return err
 	}
 	s.Fingerprint = fp
-	if len(s.ALPN) > 8 {
-		return fmt.Errorf("%w: too many ALPN values", ErrInvalidConfig)
-	}
-	for _, a := range s.ALPN {
-		if a == "" || len(a) > 32 || hasControlChars(a) {
-			return fmt.Errorf("%w: invalid ALPN value", ErrInvalidConfig)
-		}
+	if err := validateNormalizedALPN(s.ALPN); err != nil {
+		return err
 	}
 	if s.Security == "none" && (s.SNI != "" || s.Fingerprint != "" || len(s.ALPN) > 0) {
 		return fmt.Errorf("%w: TLS parameters require security=tls or reality", ErrInvalidConfig)
 	}
-	if s.Security == "reality" {
-		if s.SNI == "" {
-			return fmt.Errorf("%w: reality requires sni", ErrInvalidConfig)
-		}
-		pbk, err := validateRealityPublicKey(s.PublicKey)
-		if err != nil {
-			return err
-		}
-		s.PublicKey = pbk
-		sid, err := validateShortID(s.ShortID)
-		if err != nil {
-			return err
-		}
-		s.ShortID = sid
-		spx, err := validatePath(s.SpiderX)
-		if err != nil {
-			return err
-		}
-		s.SpiderX = spx
-		if s.Fingerprint == "" {
-			s.Fingerprint = "chrome"
-		}
-	} else if s.PublicKey != "" || s.ShortID != "" || s.SpiderX != "" {
-		return fmt.Errorf("%w: reality parameters require security=reality", ErrInvalidConfig)
+	return nil
+}
+
+func validateNormalizedALPN(alpn []string) error {
+	if len(alpn) > 8 {
+		return fmt.Errorf("%w: too many ALPN values", ErrInvalidConfig)
 	}
-	if s.Mode != "" {
-		switch s.Network {
-		case "xhttp":
-			switch s.Mode {
-			case "auto", "packet-up", "stream-up", "stream-one":
-			default:
-				return fmt.Errorf("%w: unsupported xhttp mode", ErrInvalidConfig)
-			}
-		case "grpc":
-			switch s.Mode {
-			case "gun", "multi":
-			default:
-				return fmt.Errorf("%w: unsupported grpc mode", ErrInvalidConfig)
-			}
-		default:
-			return fmt.Errorf("%w: mode parameter is only valid for xhttp or grpc", ErrInvalidConfig)
+	for _, a := range alpn {
+		if a == "" || len(a) > 32 || hasControlChars(a) {
+			return fmt.Errorf("%w: invalid ALPN value", ErrInvalidConfig)
 		}
+	}
+	return nil
+}
+
+func validateNormalizedStreamReality(s *streamSpec) error {
+	if s.Security != "reality" {
+		if s.PublicKey != "" || s.ShortID != "" || s.SpiderX != "" {
+			return fmt.Errorf("%w: reality parameters require security=reality", ErrInvalidConfig)
+		}
+		return nil
+	}
+	if s.SNI == "" {
+		return fmt.Errorf("%w: reality requires sni", ErrInvalidConfig)
+	}
+	pbk, err := validateRealityPublicKey(s.PublicKey)
+	if err != nil {
+		return err
+	}
+	s.PublicKey = pbk
+	sid, err := validateShortID(s.ShortID)
+	if err != nil {
+		return err
+	}
+	s.ShortID = sid
+	spx, err := validatePath(s.SpiderX)
+	if err != nil {
+		return err
+	}
+	s.SpiderX = spx
+	if s.Fingerprint == "" {
+		s.Fingerprint = "chrome"
+	}
+	return nil
+}
+
+func validateNormalizedStreamTransport(s *streamSpec) error {
+	if err := validateStreamMode(s.Network, s.Mode); err != nil {
+		return err
 	}
 	if _, err := validatePath(s.Path); err != nil {
 		return err

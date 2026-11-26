@@ -11,6 +11,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
 	"github.com/prorok210/waygate/internal/proto"
 )
 
@@ -92,18 +95,12 @@ func TestXrayManagerApplyValidateAndRollback(t *testing.T) {
 			appliedUsers = inbounds
 		},
 	})
-	if err != nil {
-		t.Fatalf("NewXrayManager: %v", err)
-	}
+	require.NoError(t, err)
 
 	// Verify state directory was created with mode 0700.
 	dirInfo, err := os.Stat(dir)
-	if err != nil {
-		t.Fatalf("stat dir: %v", err)
-	}
-	if perm := dirInfo.Mode().Perm(); perm != 0o700 {
-		t.Fatalf("dir mode = %04o, want 0700", perm)
-	}
+	require.NoError(t, err)
+	assert.Equal(t, os.FileMode(0o700), dirInfo.Mode().Perm())
 
 	ctx := context.Background()
 	cfg1 := sampleConfigV1()
@@ -114,57 +111,47 @@ func TestXrayManagerApplyValidateAndRollback(t *testing.T) {
 		ConfigJSON:   json.RawMessage(cfg1),
 		ExpectedHash: hash1,
 	})
-	if err != nil {
-		t.Fatalf("ApplyConfig v1: %v", err)
-	}
-	if !resp.Applied || resp.RolledBack || resp.ConfigHash != hash1 || resp.XrayVersion != "25.1.1" {
-		t.Fatalf("unexpected apply v1 resp: %+v", resp)
-	}
+	require.NoError(t, err)
+	assert.True(t, resp.Applied)
+	assert.False(t, resp.RolledBack)
+	assert.Equal(t, hash1, resp.ConfigHash)
+	assert.Equal(t, "25.1.1", resp.XrayVersion)
 
 	// Verify 0600 permissions on config.json and last-good.json.
 	for _, p := range []string{cfgPath, lastGoodPath} {
-		fi, err := os.Stat(p)
-		if err != nil {
-			t.Fatalf("stat %s: %v", p, err)
-		}
-		if fi.Mode().Perm() != 0o600 {
-			t.Fatalf("%s mode = %04o, want 0600", p, fi.Mode().Perm())
-		}
+		fi, statErr := os.Stat(p)
+		require.NoError(t, statErr)
+		assert.Equal(t, os.FileMode(0o600), fi.Mode().Perm())
 	}
 
 	// Verify OnConfigApplied captured non-transit users only.
-	if len(appliedUsers["direct-v4"]) != 1 || appliedUsers["direct-v4"][0].Email != "alice@example.com" {
-		t.Fatalf("unexpected appliedUsers: %+v", appliedUsers)
-	}
-	if _, hasTransit := appliedUsers["transit-v4"]; hasTransit {
-		t.Fatalf("transit-v4 should not be tracked for live sync")
-	}
+	require.Len(t, appliedUsers["direct-v4"], 1)
+	assert.Equal(t, "alice@example.com", appliedUsers["direct-v4"][0].Email)
+	_, hasTransit := appliedUsers["transit-v4"]
+	assert.False(t, hasTransit, "transit-v4 should not be tracked for live sync")
 
 	st := mgr.Status(ctx)
-	if st.ConfigHash != hash1 || !st.XrayRunning || len(st.ActiveInbounds) != 2 {
-		t.Fatalf("unexpected status after v1: %+v", st)
-	}
+	assert.Equal(t, hash1, st.ConfigHash)
+	assert.True(t, st.XrayRunning)
+	assert.Len(t, st.ActiveInbounds, 2)
 
 	// 2. Hash mismatch & invalid JSON fail closed before running xray -test.
 	cfg2 := sampleConfigV2()
 	hash2 := sha256Hex(cfg2)
 	prevTestCalls := runner.testCalls
 
-	if _, err := mgr.ApplyConfig(ctx, proto.ApplyConfigRequest{
+	_, err = mgr.ApplyConfig(ctx, proto.ApplyConfigRequest{
 		ConfigJSON:   json.RawMessage(cfg2),
 		ExpectedHash: strings.Repeat("0", 64),
-	}); !errors.Is(err, ErrInvalidXrayConfig) {
-		t.Fatalf("expected ErrInvalidXrayConfig on hash mismatch, got %v", err)
-	}
-	if _, err := mgr.ApplyConfig(ctx, proto.ApplyConfigRequest{
+	})
+	require.ErrorIs(t, err, ErrInvalidXrayConfig)
+
+	_, err = mgr.ApplyConfig(ctx, proto.ApplyConfigRequest{
 		ConfigJSON:   json.RawMessage(`["not-an-object"]`),
 		ExpectedHash: sha256Hex([]byte(`["not-an-object"]`)),
-	}); !errors.Is(err, ErrInvalidXrayConfig) {
-		t.Fatalf("expected ErrInvalidXrayConfig on JSON array, got %v", err)
-	}
-	if runner.testCalls != prevTestCalls {
-		t.Fatalf("TestConfig must not run on invalid input")
-	}
+	})
+	require.ErrorIs(t, err, ErrInvalidXrayConfig)
+	assert.Equal(t, prevTestCalls, runner.testCalls, "TestConfig must not run on invalid input")
 
 	// 3. xray -test failure must leave active config untouched and clean temp file.
 	runner.testErr = errors.New("bad outbound syntax")
@@ -172,19 +159,15 @@ func TestXrayManagerApplyValidateAndRollback(t *testing.T) {
 		ConfigJSON:   json.RawMessage(cfg2),
 		ExpectedHash: hash2,
 	})
-	if err != nil {
-		t.Fatalf("ApplyConfig test-fail unexpected err: %v", err)
-	}
-	if resp.Applied || resp.RolledBack || resp.ConfigHash != hash1 {
-		t.Fatalf("unexpected resp on test failure: %+v", resp)
-	}
-	if _, statErr := os.Stat(runner.lastTestPath); !errors.Is(statErr, os.ErrNotExist) {
-		t.Fatalf("temp config file was not cleaned up: %s", runner.lastTestPath)
-	}
+	require.NoError(t, err)
+	assert.False(t, resp.Applied)
+	assert.False(t, resp.RolledBack)
+	assert.Equal(t, hash1, resp.ConfigHash)
+	_, statErr := os.Stat(runner.lastTestPath)
+	require.ErrorIs(t, statErr, os.ErrNotExist)
 	onDisk, err := os.ReadFile(cfgPath)
-	if err != nil || string(onDisk) != string(cfg1) {
-		t.Fatalf("active config changed despite TestConfig failure")
-	}
+	require.NoError(t, err)
+	assert.Equal(t, string(cfg1), string(onDisk))
 	runner.testErr = nil
 
 	// 4. Post-swap Restart failure must auto-rollback to last-good.json and restart cleanly.
@@ -193,19 +176,15 @@ func TestXrayManagerApplyValidateAndRollback(t *testing.T) {
 		ConfigJSON:   json.RawMessage(cfg2),
 		ExpectedHash: hash2,
 	})
-	if err != nil {
-		t.Fatalf("ApplyConfig restart-fail unexpected err: %v", err)
-	}
-	if resp.Applied || !resp.RolledBack || resp.ConfigHash != hash1 {
-		t.Fatalf("expected RolledBack=true with hash1, got %+v", resp)
-	}
+	require.NoError(t, err)
+	assert.False(t, resp.Applied)
+	assert.True(t, resp.RolledBack)
+	assert.Equal(t, hash1, resp.ConfigHash)
 	onDisk, err = os.ReadFile(cfgPath)
-	if err != nil || string(onDisk) != string(cfg1) {
-		t.Fatalf("active config was not restored to last-good.json after restart failure")
-	}
-	if len(appliedUsers["direct-v4"]) != 1 || appliedUsers["direct-v4"][0].Email != "alice@example.com" {
-		t.Fatalf("OnConfigApplied did not restore v1 users on rollback: %+v", appliedUsers)
-	}
+	require.NoError(t, err)
+	assert.Equal(t, string(cfg1), string(onDisk))
+	require.Len(t, appliedUsers["direct-v4"], 1)
+	assert.Equal(t, "alice@example.com", appliedUsers["direct-v4"][0].Email)
 
 	// 5. Post-swap IsRunning failure must auto-rollback to last-good.json.
 	// HealthCheckAttempts=2: first 2 checks return false (apply fails), 3rd returns true (rollback healthy).
@@ -214,16 +193,13 @@ func TestXrayManagerApplyValidateAndRollback(t *testing.T) {
 		ConfigJSON:   json.RawMessage(cfg2),
 		ExpectedHash: hash2,
 	})
-	if err != nil {
-		t.Fatalf("ApplyConfig health-fail unexpected err: %v", err)
-	}
-	if resp.Applied || !resp.RolledBack || resp.ConfigHash != hash1 {
-		t.Fatalf("expected RolledBack=true after health failure, got %+v", resp)
-	}
+	require.NoError(t, err)
+	assert.False(t, resp.Applied)
+	assert.True(t, resp.RolledBack)
+	assert.Equal(t, hash1, resp.ConfigHash)
 	onDisk, err = os.ReadFile(cfgPath)
-	if err != nil || string(onDisk) != string(cfg1) {
-		t.Fatalf("active config was not restored after health failure")
-	}
+	require.NoError(t, err)
+	assert.Equal(t, string(cfg1), string(onDisk))
 
 	// 6. Successful v2 apply updates both config.json and last-good.json.
 	runner.runningSeq = nil
@@ -232,16 +208,13 @@ func TestXrayManagerApplyValidateAndRollback(t *testing.T) {
 		ConfigJSON:   json.RawMessage(cfg2),
 		ExpectedHash: hash2,
 	})
-	if err != nil {
-		t.Fatalf("ApplyConfig v2: %v", err)
-	}
-	if !resp.Applied || resp.RolledBack || resp.ConfigHash != hash2 {
-		t.Fatalf("unexpected v2 apply resp: %+v", resp)
-	}
+	require.NoError(t, err)
+	assert.True(t, resp.Applied)
+	assert.False(t, resp.RolledBack)
+	assert.Equal(t, hash2, resp.ConfigHash)
 	lastGoodOnDisk, err := os.ReadFile(lastGoodPath)
-	if err != nil || string(lastGoodOnDisk) != string(cfg2) {
-		t.Fatalf("last-good.json was not updated on successful apply")
-	}
+	require.NoError(t, err)
+	assert.Equal(t, string(cfg2), string(lastGoodOnDisk))
 
 	// 7. Rollback failure when last-good.json is missing returns Applied=false, RolledBack=false.
 	freshDir := filepath.Join(t.TempDir(), "fresh-state")
@@ -256,57 +229,43 @@ func TestXrayManagerApplyValidateAndRollback(t *testing.T) {
 		HealthCheckAttempts: 1,
 		HealthCheckInterval: time.Millisecond,
 	})
-	if err != nil {
-		t.Fatalf("NewXrayManager fresh: %v", err)
-	}
+	require.NoError(t, err)
 	noRbResp, err := freshMgr.ApplyConfig(ctx, proto.ApplyConfigRequest{
 		ConfigJSON:   json.RawMessage(cfg1),
 		ExpectedHash: hash1,
 	})
-	if err != nil {
-		t.Fatalf("ApplyConfig fresh unexpected err: %v", err)
-	}
-	if noRbResp.Applied || noRbResp.RolledBack || !strings.Contains(noRbResp.Error, "rollback failed") {
-		t.Fatalf("expected Applied=false RolledBack=false on missing last-good, got %+v", noRbResp)
-	}
+	require.NoError(t, err)
+	assert.False(t, noRbResp.Applied)
+	assert.False(t, noRbResp.RolledBack)
+	assert.Contains(t, noRbResp.Error, "rollback failed")
 }
 
 func TestXrayManagerSymlinkRejection(t *testing.T) {
 	base := t.TempDir()
 	realTarget := filepath.Join(base, "real.json")
-	if err := os.WriteFile(realTarget, sampleConfigV1(), 0o600); err != nil {
-		t.Fatalf("write real target: %v", err)
-	}
+	require.NoError(t, os.WriteFile(realTarget, sampleConfigV1(), 0o600))
 
 	runner := &mockXrayRunner{running: true, version: "25.1.1"}
 
 	// Symlink at configPath rejected at init.
 	symConfig := filepath.Join(base, "config-link.json")
-	if err := os.Symlink(realTarget, symConfig); err != nil {
-		t.Fatalf("symlink config: %v", err)
-	}
-	if _, err := NewXrayManager(XrayManagerConfig{
+	require.NoError(t, os.Symlink(realTarget, symConfig))
+	_, err := NewXrayManager(XrayManagerConfig{
 		ConfigPath: symConfig,
 		Runner:     runner,
-	}); !errors.Is(err, ErrSymlink) {
-		t.Fatalf("expected ErrSymlink for symlink configPath, got %v", err)
-	}
+	})
+	require.ErrorIs(t, err, ErrSymlink)
 
 	// Symlink in parent dir rejected.
 	realDir := filepath.Join(base, "real-dir")
-	if err := os.Mkdir(realDir, 0o700); err != nil {
-		t.Fatalf("mkdir: %v", err)
-	}
+	require.NoError(t, os.Mkdir(realDir, 0o700))
 	symDir := filepath.Join(base, "sym-dir")
-	if err := os.Symlink(realDir, symDir); err != nil {
-		t.Fatalf("symlink dir: %v", err)
-	}
-	if _, err := NewXrayManager(XrayManagerConfig{
+	require.NoError(t, os.Symlink(realDir, symDir))
+	_, err = NewXrayManager(XrayManagerConfig{
 		ConfigPath: filepath.Join(symDir, "config.json"),
 		Runner:     runner,
-	}); !errors.Is(err, ErrSymlink) {
-		t.Fatalf("expected ErrSymlink for symlink parent dir, got %v", err)
-	}
+	})
+	require.ErrorIs(t, err, ErrSymlink)
 
 	// Symlink planted after init before ApplyConfig is rejected.
 	safeDir := filepath.Join(base, "safe-dir")
@@ -315,19 +274,14 @@ func TestXrayManagerSymlinkRejection(t *testing.T) {
 		ConfigPath: cfgPath,
 		Runner:     runner,
 	})
-	if err != nil {
-		t.Fatalf("NewXrayManager safe: %v", err)
-	}
-	if err := os.Symlink(realTarget, cfgPath); err != nil {
-		t.Fatalf("plant symlink: %v", err)
-	}
+	require.NoError(t, err)
+	require.NoError(t, os.Symlink(realTarget, cfgPath))
 	cfg1 := sampleConfigV1()
-	if _, err := mgr.ApplyConfig(context.Background(), proto.ApplyConfigRequest{
+	_, err = mgr.ApplyConfig(context.Background(), proto.ApplyConfigRequest{
 		ConfigJSON:   json.RawMessage(cfg1),
 		ExpectedHash: sha256Hex(cfg1),
-	}); !errors.Is(err, ErrSymlink) {
-		t.Fatalf("expected ErrSymlink on planted symlink, got %v", err)
-	}
+	})
+	require.ErrorIs(t, err, ErrSymlink)
 }
 
 func TestXrayManagerRestartAndExecRunnerValidation(t *testing.T) {
@@ -339,31 +293,24 @@ func TestXrayManagerRestartAndExecRunnerValidation(t *testing.T) {
 		HealthCheckAttempts: 1,
 		HealthCheckInterval: time.Millisecond,
 	})
-	if err != nil {
-		t.Fatalf("NewXrayManager: %v", err)
-	}
+	require.NoError(t, err)
 
 	okResp := mgr.Restart(context.Background())
-	if !okResp.Restarted || okResp.XrayVersion != "25.2.0" || okResp.Error != "" {
-		t.Fatalf("unexpected restart ok resp: %+v", okResp)
-	}
+	assert.True(t, okResp.Restarted)
+	assert.Equal(t, "25.2.0", okResp.XrayVersion)
+	assert.Empty(t, okResp.Error)
 
 	runner.restartErrs = []error{errors.New("restart failure")}
 	failResp := mgr.Restart(context.Background())
-	if failResp.Restarted || failResp.Error == "" {
-		t.Fatalf("expected restart failure response, got %+v", failResp)
-	}
+	assert.False(t, failResp.Restarted)
+	assert.NotEmpty(t, failResp.Error)
 
 	// ExecXrayRunner config validation rejects injection-like service names.
-	if _, err := NewExecXrayRunner(ExecXrayRunnerConfig{ServiceName: "-bad"}); !errors.Is(err, ErrInvalidRunnerConfig) {
-		t.Fatalf("expected ErrInvalidRunnerConfig for dash-prefixed service, got %v", err)
-	}
-	if _, err := NewExecXrayRunner(ExecXrayRunnerConfig{ServiceName: "xray;id"}); !errors.Is(err, ErrInvalidRunnerConfig) {
-		t.Fatalf("expected ErrInvalidRunnerConfig for shell metachar service, got %v", err)
-	}
-	if got := parseXrayVersionOutput("Xray 25.1.1 (Xray, Penetrates Everything.)\nsecond line"); got != "25.1.1" {
-		t.Fatalf("parseXrayVersionOutput = %q, want 25.1.1", got)
-	}
+	_, err = NewExecXrayRunner(ExecXrayRunnerConfig{ServiceName: "-bad"})
+	require.ErrorIs(t, err, ErrInvalidRunnerConfig)
+	_, err = NewExecXrayRunner(ExecXrayRunnerConfig{ServiceName: "xray;id"})
+	require.ErrorIs(t, err, ErrInvalidRunnerConfig)
+	assert.Equal(t, "25.1.1", parseXrayVersionOutput("Xray 25.1.1 (Xray, Penetrates Everything.)\nsecond line"))
 }
 
 func TestXrayManagerRestartResyncsUserSyncer(t *testing.T) {
@@ -372,9 +319,7 @@ func TestXrayManagerRestartResyncsUserSyncer(t *testing.T) {
 	runner := &mockXrayRunner{running: true, version: "25.2.0"}
 	mockGRPC := &mockGRPCClient{}
 	syncer, err := NewUserSyncer(mockGRPC)
-	if err != nil {
-		t.Fatalf("NewUserSyncer: %v", err)
-	}
+	require.NoError(t, err)
 
 	mgr, err := NewXrayManager(XrayManagerConfig{
 		ConfigPath:          cfgPath,
@@ -383,9 +328,7 @@ func TestXrayManagerRestartResyncsUserSyncer(t *testing.T) {
 		HealthCheckInterval: time.Millisecond,
 		OnConfigApplied:     syncer.ResetFromConfig,
 	})
-	if err != nil {
-		t.Fatalf("NewXrayManager: %v", err)
-	}
+	require.NoError(t, err)
 
 	ctx := context.Background()
 	cfg1 := sampleConfigV1() // contains alice@example.com only in direct-v4
@@ -393,9 +336,8 @@ func TestXrayManagerRestartResyncsUserSyncer(t *testing.T) {
 		ConfigJSON:   json.RawMessage(cfg1),
 		ExpectedHash: sha256Hex(cfg1),
 	})
-	if err != nil || !applyResp.Applied {
-		t.Fatalf("ApplyConfig v1 failed: resp=%+v err=%v", applyResp, err)
-	}
+	require.NoError(t, err)
+	assert.True(t, applyResp.Applied)
 
 	alice := proto.XrayUser{UUID: "00000000-0000-4000-8000-000000000001", Email: "alice@example.com"}
 	bob := proto.XrayUser{UUID: "00000000-0000-4000-8000-000000000002", Email: "bob@example.com"}
@@ -408,46 +350,42 @@ func TestXrayManagerRestartResyncsUserSyncer(t *testing.T) {
 
 	// Live sync adds bob on top of disk config (alice is unchanged).
 	syncResp1, err := syncer.Sync(ctx, desired)
-	if err != nil || syncResp1.Added != 1 || syncResp1.Unchanged != 1 || syncResp1.Removed != 0 {
-		t.Fatalf("initial Sync = (%+v, %v), want Added=1 Unchanged=1", syncResp1, err)
-	}
+	require.NoError(t, err)
+	assert.Equal(t, 1, syncResp1.Added)
+	assert.Equal(t, 1, syncResp1.Unchanged)
+	assert.Equal(t, 0, syncResp1.Removed)
+
 	// Repeat sync before restart reports both unchanged.
 	syncResp2, err := syncer.Sync(ctx, desired)
-	if err != nil || syncResp2.Added != 0 || syncResp2.Unchanged != 2 || syncResp2.Removed != 0 {
-		t.Fatalf("pre-restart Sync = (%+v, %v), want Added=0 Unchanged=2", syncResp2, err)
-	}
+	require.NoError(t, err)
+	assert.Equal(t, 0, syncResp2.Added)
+	assert.Equal(t, 2, syncResp2.Unchanged)
+	assert.Equal(t, 0, syncResp2.Removed)
 
 	// Restart reloads config.json from disk (only alice), so UserSyncer cache must reset to disk state.
 	restartResp := mgr.Restart(ctx)
-	if !restartResp.Restarted || restartResp.Error != "" {
-		t.Fatalf("Restart failed: %+v", restartResp)
-	}
+	assert.True(t, restartResp.Restarted)
+	assert.Empty(t, restartResp.Error)
+
 	snap := syncer.Snapshot()
-	if len(snap["direct-v4"]) != 1 {
-		t.Fatalf("UserSyncer snapshot after Restart = %+v, want only alice from disk config", snap)
-	}
-	if _, hasBob := snap["direct-v4"]["bob@example.com"]; hasBob {
-		t.Fatalf("stale live user bob remained in UserSyncer after Restart")
-	}
+	assert.Len(t, snap["direct-v4"], 1)
+	_, hasBob := snap["direct-v4"]["bob@example.com"]
+	assert.False(t, hasBob, "stale live user bob remained in UserSyncer after Restart")
 
 	// Subsequent Sync MUST re-add bob via gRPC instead of reporting Unchanged.
 	beforeAdds := len(mockGRPC.added)
 	syncResp3, err := syncer.Sync(ctx, desired)
-	if err != nil || syncResp3.Added != 1 || syncResp3.Unchanged != 1 || syncResp3.Removed != 0 {
-		t.Fatalf("post-restart Sync = (%+v, %v), want Added=1 Unchanged=1", syncResp3, err)
-	}
-	if len(mockGRPC.added) != beforeAdds+1 {
-		t.Fatalf("expected AddUser RPC for bob after Restart, added=%v", mockGRPC.added)
-	}
+	require.NoError(t, err)
+	assert.Equal(t, 1, syncResp3.Added)
+	assert.Equal(t, 1, syncResp3.Unchanged)
+	assert.Equal(t, 0, syncResp3.Removed)
+	assert.Len(t, mockGRPC.added, beforeAdds+1)
 
 	// Restart fails closed if config.json permissions were broadened past 0600.
-	if err := os.Chmod(cfgPath, 0o644); err != nil {
-		t.Fatalf("chmod 0644: %v", err)
-	}
+	require.NoError(t, os.Chmod(cfgPath, 0o644))
 	badRestart := mgr.Restart(ctx)
-	if badRestart.Restarted || badRestart.Error == "" {
-		t.Fatalf("expected Restart to fail closed on 0644 config.json, got %+v", badRestart)
-	}
+	assert.False(t, badRestart.Restarted)
+	assert.NotEmpty(t, badRestart.Error)
 	_ = os.Chmod(cfgPath, 0o600)
 }
 
@@ -457,54 +395,38 @@ func TestXrayManagerRejectsInsecureDirAndConfigPermissions(t *testing.T) {
 
 	// 1. Pre-existing 0755 leaf secret directory rejected by NewXrayManager and writeFileAtomic0600.
 	looseDir := filepath.Join(base, "loose-xray")
-	if err := os.Mkdir(looseDir, 0o755); err != nil {
-		t.Fatalf("mkdir loose: %v", err)
-	}
-	if err := os.Chmod(looseDir, 0o755); err != nil {
-		t.Fatalf("chmod loose: %v", err)
-	}
-	if _, err := NewXrayManager(XrayManagerConfig{
+	require.NoError(t, os.Mkdir(looseDir, 0o755))
+	require.NoError(t, os.Chmod(looseDir, 0o755))
+	_, err := NewXrayManager(XrayManagerConfig{
 		ConfigPath: filepath.Join(looseDir, "config.json"),
 		Runner:     runner,
-	}); !errors.Is(err, ErrInsecurePermissions) {
-		t.Fatalf("NewXrayManager(0755 dir) err = %v, want ErrInsecurePermissions", err)
-	}
-	if err := writeFileAtomic0600(filepath.Join(looseDir, "config.json"), sampleConfigV1()); !errors.Is(err, ErrInsecurePermissions) {
-		t.Fatalf("writeFileAtomic0600(0755 dir) err = %v, want ErrInsecurePermissions", err)
-	}
+	})
+	require.ErrorIs(t, err, ErrInsecurePermissions)
+	require.ErrorIs(t, writeFileAtomic0600(filepath.Join(looseDir, "config.json"), sampleConfigV1()), ErrInsecurePermissions)
 
 	// 2. Pre-existing config.json with permissions looser than 0600 rejected by NewXrayManager.
 	strictDir := filepath.Join(base, "strict-xray")
-	if err := os.Mkdir(strictDir, 0o700); err != nil {
-		t.Fatalf("mkdir strict: %v", err)
-	}
+	require.NoError(t, os.Mkdir(strictDir, 0o700))
 	cfgPath := filepath.Join(strictDir, "config.json")
-	if err := os.WriteFile(cfgPath, sampleConfigV1(), 0o600); err != nil {
-		t.Fatalf("write config: %v", err)
-	}
+	require.NoError(t, os.WriteFile(cfgPath, sampleConfigV1(), 0o600))
+
 	for _, badMode := range []os.FileMode{0o640, 0o644, 0o660, 0o700} {
-		if err := os.Chmod(cfgPath, badMode); err != nil {
-			t.Fatalf("chmod %04o: %v", badMode, err)
-		}
-		if _, err := NewXrayManager(XrayManagerConfig{
+		require.NoError(t, os.Chmod(cfgPath, badMode))
+		_, err := NewXrayManager(XrayManagerConfig{
 			ConfigPath: cfgPath,
 			Runner:     runner,
-		}); !errors.Is(err, ErrInsecurePermissions) {
-			t.Fatalf("NewXrayManager(config mode %04o) err = %v, want ErrInsecurePermissions", badMode, err)
-		}
+		})
+		require.ErrorIs(t, err, ErrInsecurePermissions, "config mode %04o", badMode)
 	}
 
 	// 0400 and 0600 config.json inside 0700 dir are accepted.
 	for _, goodMode := range []os.FileMode{0o400, 0o600} {
-		if err := os.Chmod(cfgPath, goodMode); err != nil {
-			t.Fatalf("chmod %04o: %v", goodMode, err)
-		}
-		if _, err := NewXrayManager(XrayManagerConfig{
+		require.NoError(t, os.Chmod(cfgPath, goodMode))
+		_, err := NewXrayManager(XrayManagerConfig{
 			ConfigPath: cfgPath,
 			Runner:     runner,
-		}); err != nil {
-			t.Fatalf("NewXrayManager(config mode %04o) unexpected err: %v", goodMode, err)
-		}
+		})
+		require.NoError(t, err, "config mode %04o", goodMode)
 	}
 }
 
@@ -515,18 +437,13 @@ func TestXrayManagerAllowGroupReadPermissionsAndSecurity(t *testing.T) {
 
 	// 1. Default strict mode (AllowGroupRead=false) rejects 0750 dir and 0640 file.
 	groupDir := filepath.Join(base, "group-dir")
-	if err := os.Mkdir(groupDir, 0o750); err != nil {
-		t.Fatalf("mkdir group-dir: %v", err)
-	}
-	if err := os.Chmod(groupDir, 0o750); err != nil {
-		t.Fatalf("chmod 0750: %v", err)
-	}
-	if _, err := NewXrayManager(XrayManagerConfig{
+	require.NoError(t, os.Mkdir(groupDir, 0o750))
+	require.NoError(t, os.Chmod(groupDir, 0o750))
+	_, err := NewXrayManager(XrayManagerConfig{
 		ConfigPath: filepath.Join(groupDir, "config.json"),
 		Runner:     runner,
-	}); !errors.Is(err, ErrInsecurePermissions) {
-		t.Fatalf("default strict mode should reject 0750 dir, got %v", err)
-	}
+	})
+	require.ErrorIs(t, err, ErrInsecurePermissions)
 
 	// 2. AllowGroupRead=true creates missing dir with 0750 and writes config.json & last-good.json as 0640.
 	newGroupDir := filepath.Join(base, "new-group-xray")
@@ -540,29 +457,22 @@ func TestXrayManagerAllowGroupReadPermissionsAndSecurity(t *testing.T) {
 		HealthCheckAttempts: 1,
 		HealthCheckInterval: time.Millisecond,
 	})
-	if err != nil {
-		t.Fatalf("NewXrayManager(AllowGroupRead=true): %v", err)
-	}
-	if fi, err := os.Stat(newGroupDir); err != nil || fi.Mode().Perm() != 0o750 {
-		t.Fatalf("new group dir mode = %04o (err=%v), want 0750", fi.Mode().Perm(), err)
-	}
+	require.NoError(t, err)
+	fiDir, err := os.Stat(newGroupDir)
+	require.NoError(t, err)
+	assert.Equal(t, os.FileMode(0o750), fiDir.Mode().Perm())
 
 	cfg1 := sampleConfigV1()
 	resp, err := mgr.ApplyConfig(ctx, proto.ApplyConfigRequest{
 		ConfigJSON:   json.RawMessage(cfg1),
 		ExpectedHash: sha256Hex(cfg1),
 	})
-	if err != nil || !resp.Applied {
-		t.Fatalf("ApplyConfig(AllowGroupRead=true) = (%+v, %v)", resp, err)
-	}
+	require.NoError(t, err)
+	assert.True(t, resp.Applied)
 	for _, p := range []string{cfgPath, lastGoodPath} {
-		fi, err := os.Stat(p)
-		if err != nil {
-			t.Fatalf("stat %s: %v", p, err)
-		}
-		if fi.Mode().Perm() != 0o640 {
-			t.Fatalf("%s mode = %04o, want 0640", p, fi.Mode().Perm())
-		}
+		fi, statErr := os.Stat(p)
+		require.NoError(t, statErr)
+		assert.Equal(t, os.FileMode(0o640), fi.Mode().Perm())
 	}
 
 	// Reload and Restart succeed on 0750 dir / 0640 file.
@@ -574,15 +484,9 @@ func TestXrayManagerAllowGroupReadPermissionsAndSecurity(t *testing.T) {
 		HealthCheckAttempts: 1,
 		HealthCheckInterval: time.Millisecond,
 	})
-	if err != nil {
-		t.Fatalf("reload AllowGroupRead manager: %v", err)
-	}
-	if users := reloaded.InitialUsers(); len(users["direct-v4"]) != 1 {
-		t.Fatalf("InitialUsers(0640) = %+v, want alice", users)
-	}
-	if rb := reloaded.Restart(ctx); !rb.Restarted {
-		t.Fatalf("Restart(0640) failed: %+v", rb)
-	}
+	require.NoError(t, err)
+	assert.Len(t, reloaded.InitialUsers()["direct-v4"], 1)
+	assert.True(t, reloaded.Restart(ctx).Restarted)
 
 	// Rollback preserves 0640 permissions on config.json.
 	runner.restartErrs = []error{errors.New("boom"), nil}
@@ -591,91 +495,67 @@ func TestXrayManagerAllowGroupReadPermissionsAndSecurity(t *testing.T) {
 		ConfigJSON:   json.RawMessage(cfg2),
 		ExpectedHash: sha256Hex(cfg2),
 	})
-	if err != nil || !rbResp.RolledBack {
-		t.Fatalf("expected rollback under AllowGroupRead, got (%+v, %v)", rbResp, err)
-	}
-	if fi, err := os.Stat(cfgPath); err != nil || fi.Mode().Perm() != 0o640 {
-		t.Fatalf("rolled-back config.json mode = %04o (err=%v), want 0640", fi.Mode().Perm(), err)
-	}
+	require.NoError(t, err)
+	assert.True(t, rbResp.RolledBack)
+	fiCfg, err := os.Stat(cfgPath)
+	require.NoError(t, err)
+	assert.Equal(t, os.FileMode(0o640), fiCfg.Mode().Perm())
 
 	// 3. Even with AllowGroupRead=true, world bits (0o007) and group-write/exec are ALWAYS rejected.
 	for _, badFileMode := range []os.FileMode{0o644, 0o641, 0o660, 0o650, 0o740, 0o750} {
-		if err := os.Chmod(cfgPath, badFileMode); err != nil {
-			t.Fatalf("chmod file %04o: %v", badFileMode, err)
-		}
-		if _, err := NewXrayManager(XrayManagerConfig{
+		require.NoError(t, os.Chmod(cfgPath, badFileMode))
+		_, err := NewXrayManager(XrayManagerConfig{
 			ConfigPath:     cfgPath,
 			LastGoodPath:   lastGoodPath,
 			AllowGroupRead: true,
 			Runner:         runner,
-		}); !errors.Is(err, ErrInsecurePermissions) {
-			t.Fatalf("AllowGroupRead should reject file mode %04o, got %v", badFileMode, err)
-		}
+		})
+		require.ErrorIs(t, err, ErrInsecurePermissions, "file mode %04o", badFileMode)
 	}
 	_ = os.Chmod(cfgPath, 0o640)
 
 	for _, badDirMode := range []os.FileMode{0o755, 0o751, 0o770, 0o775} {
 		badDir := filepath.Join(base, "bad-dir-"+badDirMode.String())
-		if err := os.Mkdir(badDir, 0o700); err != nil {
-			t.Fatalf("mkdir: %v", err)
-		}
-		if err := os.Chmod(badDir, badDirMode); err != nil {
-			t.Fatalf("chmod dir %04o: %v", badDirMode, err)
-		}
-		if _, err := NewXrayManager(XrayManagerConfig{
+		require.NoError(t, os.Mkdir(badDir, 0o700))
+		require.NoError(t, os.Chmod(badDir, badDirMode))
+		_, err := NewXrayManager(XrayManagerConfig{
 			ConfigPath:     filepath.Join(badDir, "config.json"),
 			AllowGroupRead: true,
 			Runner:         runner,
-		}); !errors.Is(err, ErrInsecurePermissions) {
-			t.Fatalf("AllowGroupRead should reject dir mode %04o, got %v", badDirMode, err)
-		}
+		})
+		require.ErrorIs(t, err, ErrInsecurePermissions, "dir mode %04o", badDirMode)
 	}
 
 	// 4. Symlinks are ALWAYS rejected even when AllowGroupRead=true.
 	symCfg := filepath.Join(newGroupDir, "sym-config.json")
-	if err := os.Symlink(cfgPath, symCfg); err != nil {
-		t.Fatalf("symlink: %v", err)
-	}
-	if _, err := NewXrayManager(XrayManagerConfig{
+	require.NoError(t, os.Symlink(cfgPath, symCfg))
+	_, err = NewXrayManager(XrayManagerConfig{
 		ConfigPath:     symCfg,
 		AllowGroupRead: true,
 		Runner:         runner,
-	}); !errors.Is(err, ErrSymlink) {
-		t.Fatalf("AllowGroupRead must still reject symlink config, got %v", err)
-	}
+	})
+	require.ErrorIs(t, err, ErrSymlink)
 }
 
 func TestParseSystemdInstanceIDAndExecRunnerInstanceID(t *testing.T) {
 	active := "InvocationID=abcd1234\nMainPID=4242\nExecMainStartTimestampMonotonic=987654321\n"
-	if got := parseSystemdInstanceID(active); got != "abcd1234:4242:987654321" {
-		t.Fatalf("parseSystemdInstanceID(active) = %q, want abcd1234:4242:987654321", got)
-	}
+	assert.Equal(t, "abcd1234:4242:987654321", parseSystemdInstanceID(active))
 	stopped := "InvocationID=abcd1234\nMainPID=0\nExecMainStartTimestampMonotonic=987654321\n"
-	if got := parseSystemdInstanceID(stopped); got != "" {
-		t.Fatalf("parseSystemdInstanceID(stopped) = %q, want empty", got)
-	}
+	assert.Empty(t, parseSystemdInstanceID(stopped))
 
 	// Exercise ExecXrayRunner.InstanceID against a tiny local mock script.
 	scriptPath := filepath.Join(t.TempDir(), "fake-systemctl.sh")
 	script := "#!/bin/sh\necho 'InvocationID=inv-42'\necho 'MainPID=1337'\necho 'ExecMainStartTimestampMonotonic=777'\n"
-	if err := os.WriteFile(scriptPath, []byte(script), 0o700); err != nil {
-		t.Fatalf("write fake systemctl: %v", err)
-	}
+	require.NoError(t, os.WriteFile(scriptPath, []byte(script), 0o700))
 	runner, err := NewExecXrayRunner(ExecXrayRunnerConfig{
 		XrayBin:      "true",
 		SystemctlBin: scriptPath,
 		ServiceName:  "xray",
 	})
-	if err != nil {
-		t.Fatalf("NewExecXrayRunner: %v", err)
-	}
+	require.NoError(t, err)
 	id, err := runner.InstanceID(context.Background())
-	if err != nil {
-		t.Fatalf("InstanceID: %v", err)
-	}
-	if id != "inv-42:1337:777" {
-		t.Fatalf("InstanceID = %q, want inv-42:1337:777", id)
-	}
+	require.NoError(t, err)
+	assert.Equal(t, "inv-42:1337:777", id)
 }
 
 func TestXrayManagerApplyConfigNoRestart(t *testing.T) {
@@ -695,9 +575,7 @@ func TestXrayManagerApplyConfigNoRestart(t *testing.T) {
 			callbackCount++
 		},
 	})
-	if err != nil {
-		t.Fatalf("NewXrayManager: %v", err)
-	}
+	require.NoError(t, err)
 
 	ctx := context.Background()
 	cfg1 := sampleConfigV1()
@@ -708,12 +586,10 @@ func TestXrayManagerApplyConfigNoRestart(t *testing.T) {
 		ConfigJSON:   json.RawMessage(cfg1),
 		ExpectedHash: hash1,
 	})
-	if err != nil || !resp1.Applied {
-		t.Fatalf("initial ApplyConfig = (%+v, %v)", resp1, err)
-	}
-	if runner.restartCalls != 1 || callbackCount != 1 {
-		t.Fatalf("initial apply restarts=%d callbacks=%d, want 1/1", runner.restartCalls, callbackCount)
-	}
+	require.NoError(t, err)
+	assert.True(t, resp1.Applied)
+	assert.Equal(t, 1, runner.restartCalls)
+	assert.Equal(t, 1, callbackCount)
 
 	// 2. NoRestart apply validates via TestConfig, swaps config.json & last-good.json,
 	// updates Status(), does NOT restart Xray, and does NOT invoke OnConfigApplied.
@@ -725,32 +601,25 @@ func TestXrayManagerApplyConfigNoRestart(t *testing.T) {
 		ExpectedHash: hash2,
 		NoRestart:    true,
 	})
-	if err != nil || !resp2.Applied || resp2.RolledBack || resp2.ConfigHash != hash2 {
-		t.Fatalf("ApplyConfig(NoRestart) = (%+v, %v)", resp2, err)
-	}
-	if runner.testCalls != prevTests+1 {
-		t.Fatalf("NoRestart apply must run TestConfig, calls=%d want %d", runner.testCalls, prevTests+1)
-	}
-	if runner.restartCalls != 1 {
-		t.Fatalf("NoRestart apply must NOT call Restart, got %d", runner.restartCalls)
-	}
-	if callbackCount != 1 {
-		t.Fatalf("NoRestart apply must NOT fire OnConfigApplied listeners, got %d", callbackCount)
-	}
+	require.NoError(t, err)
+	assert.True(t, resp2.Applied)
+	assert.False(t, resp2.RolledBack)
+	assert.Equal(t, hash2, resp2.ConfigHash)
+	assert.Equal(t, prevTests+1, runner.testCalls)
+	assert.Equal(t, 1, runner.restartCalls)
+	assert.Equal(t, 1, callbackCount)
+
 	for _, p := range []string{cfgPath, lastGoodPath} {
 		data, rerr := os.ReadFile(p)
-		if rerr != nil || string(data) != string(cfg2) {
-			t.Fatalf("%s not updated by NoRestart apply (err=%v)", p, rerr)
-		}
+		require.NoError(t, rerr)
+		assert.Equal(t, string(cfg2), string(data))
 		fi, serr := os.Stat(p)
-		if serr != nil || fi.Mode().Perm() != 0o600 {
-			t.Fatalf("%s mode = %04o (err=%v), want 0600", p, fi.Mode().Perm(), serr)
-		}
+		require.NoError(t, serr)
+		assert.Equal(t, os.FileMode(0o600), fi.Mode().Perm())
 	}
 	st := mgr.Status(ctx)
-	if st.ConfigHash != hash2 || len(st.ActiveInbounds) != 2 || st.ActiveInbounds[0] != "direct-v4" || st.ActiveInbounds[1] != "direct-v6" {
-		t.Fatalf("unexpected Status after NoRestart apply: %+v", st)
-	}
+	assert.Equal(t, hash2, st.ConfigHash)
+	assert.Equal(t, []string{"direct-v4", "direct-v6"}, st.ActiveInbounds)
 
 	// 3. TestConfig rejection on NoRestart leaves config.json, last-good.json, and hash untouched.
 	runner.testErr = errors.New("bad syntax")
@@ -759,12 +628,12 @@ func TestXrayManagerApplyConfigNoRestart(t *testing.T) {
 		ExpectedHash: hash1,
 		NoRestart:    true,
 	})
-	if err != nil || respBadTest.Applied || respBadTest.ConfigHash != hash2 {
-		t.Fatalf("NoRestart TestConfig failure = (%+v, %v)", respBadTest, err)
-	}
-	if onDisk, _ := os.ReadFile(cfgPath); string(onDisk) != string(cfg2) {
-		t.Fatalf("config.json changed despite TestConfig failure")
-	}
+	require.NoError(t, err)
+	assert.False(t, respBadTest.Applied)
+	assert.Equal(t, hash2, respBadTest.ConfigHash)
+	onDisk, err := os.ReadFile(cfgPath)
+	require.NoError(t, err)
+	assert.Equal(t, string(cfg2), string(onDisk))
 	runner.testErr = nil
 
 	// 4. When Xray is NOT running, NoRestart fails closed without touching disk or running TestConfig.
@@ -775,14 +644,14 @@ func TestXrayManagerApplyConfigNoRestart(t *testing.T) {
 		ExpectedHash: hash1,
 		NoRestart:    true,
 	})
-	if err != nil || respStopped.Applied || respStopped.RolledBack || respStopped.ConfigHash != hash2 || respStopped.Error == "" {
-		t.Fatalf("NoRestart while stopped = (%+v, %v), want Applied=false with prev hash", respStopped, err)
-	}
-	if runner.testCalls != prevTests || runner.restartCalls != 1 {
-		t.Fatalf("NoRestart while stopped should fail fast before TestConfig/Restart: tests=%d/%d restarts=%d",
-			runner.testCalls, prevTests, runner.restartCalls)
-	}
-	if onDisk, _ := os.ReadFile(cfgPath); string(onDisk) != string(cfg2) {
-		t.Fatalf("config.json changed despite stopped-Xray NoRestart refusal")
-	}
+	require.NoError(t, err)
+	assert.False(t, respStopped.Applied)
+	assert.False(t, respStopped.RolledBack)
+	assert.Equal(t, hash2, respStopped.ConfigHash)
+	assert.NotEmpty(t, respStopped.Error)
+	assert.Equal(t, prevTests, runner.testCalls)
+	assert.Equal(t, 1, runner.restartCalls)
+	onDisk, err = os.ReadFile(cfgPath)
+	require.NoError(t, err)
+	assert.Equal(t, string(cfg2), string(onDisk))
 }

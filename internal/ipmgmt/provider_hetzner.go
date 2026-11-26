@@ -45,7 +45,7 @@ func newHetznerProvider(cfg map[string]string, opts providerOptions) (*HetznerPr
 		return nil, err
 	}
 
-	token, err := validateToken(cfg["api_token"], "api_token")
+	token, err := validateAPIToken(cfg["api_token"])
 	if err != nil {
 		return nil, err
 	}
@@ -77,12 +77,7 @@ func newHetznerProvider(cfg map[string]string, opts providerOptions) (*HetznerPr
 		}
 	}
 
-	client, err := newAPIClient(baseURL, "Authorization", "Bearer "+token, []string{token}, opts)
-	if err != nil {
-		return nil, err
-	}
-
-	p.client = client
+	p.client = newAPIClient(baseURL, "Bearer "+token, []string{token}, opts)
 	p.apiToken = token
 	p.baseURL = baseURL
 	p.ipType = ipType
@@ -111,7 +106,7 @@ func (p *HetznerProvider) ValidateConfig(cfg map[string]string) error {
 	if err := validateAllowedConfigKeys(cfg, hetznerAllowedKeys); err != nil {
 		return err
 	}
-	if _, err := validateToken(cfg["api_token"], "api_token"); err != nil {
+	if _, err := validateAPIToken(cfg["api_token"]); err != nil {
 		return err
 	}
 	if ipType := strings.ToLower(strings.TrimSpace(cfg["ip_type"])); ipType != "" &&
@@ -309,7 +304,10 @@ func (p *HetznerProvider) allocateFloatingIP(ctx context.Context, req AllocateRe
 		_, apiErr := p.parseAPIError(status, body)
 		return nil, apiErr
 	}
+	return p.decodeAllocatedFloatingIP(body, req.Family)
+}
 
+func (p *HetznerProvider) decodeAllocatedFloatingIP(body []byte, family string) (*AllocatedIP, error) {
 	var resp struct {
 		FloatingIP *struct {
 			ID     int64  `json:"id"`
@@ -324,7 +322,7 @@ func (p *HetznerProvider) allocateFloatingIP(ctx context.Context, req AllocateRe
 	if resp.FloatingIP == nil || resp.FloatingIP.ID <= 0 {
 		return nil, fmt.Errorf("hetzner allocate floating_ip: missing floating_ip id in response")
 	}
-	normIP, err := normalizeProviderIP(resp.FloatingIP.IP, req.Family)
+	normIP, err := normalizeProviderIP(resp.FloatingIP.IP, family)
 	if err != nil {
 		return nil, fmt.Errorf("hetzner allocate floating_ip: %w", err)
 	}
@@ -336,7 +334,7 @@ func (p *HetznerProvider) allocateFloatingIP(ctx context.Context, req AllocateRe
 	return &AllocatedIP{
 		ID:       strconv.FormatInt(resp.FloatingIP.ID, 10),
 		IP:       normIP,
-		Family:   req.Family,
+		Family:   family,
 		IPType:   HetznerIPTypeFloating,
 		Assigned: assigned,
 		ServerID: assignedSrv,

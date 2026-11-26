@@ -5,6 +5,10 @@ import (
 	"math"
 	"testing"
 	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
+	"github.com/stretchr/testify/require"
 )
 
 func TestParseTimeseriesRange(t *testing.T) {
@@ -24,27 +28,22 @@ func TestParseTimeseriesRange(t *testing.T) {
 
 	for _, tc := range valid {
 		got, err := ParseTimeseriesRange(tc.raw)
-		if err != nil {
-			t.Fatalf("ParseTimeseriesRange(%q) unexpected error: %v", tc.raw, err)
-		}
-		if got != tc.wantRange {
-			t.Fatalf("ParseTimeseriesRange(%q) = %q, want %q", tc.raw, got, tc.wantRange)
-		}
+		require.NoError(t, err, "ParseTimeseriesRange(%q)", tc.raw)
+		assert.Equal(t, tc.wantRange, got)
+
 		dur, err := got.Duration()
-		if err != nil || dur != tc.wantDur {
-			t.Fatalf("range %q Duration() = (%v, %v), want (%v, nil)", got, dur, err, tc.wantDur)
-		}
+		require.NoError(t, err)
+		assert.Equal(t, tc.wantDur, dur)
+
 		bkt, err := got.BucketSeconds()
-		if err != nil || bkt != tc.wantBkt {
-			t.Fatalf("range %q BucketSeconds() = (%d, %v), want (%d, nil)", got, bkt, err, tc.wantBkt)
-		}
+		require.NoError(t, err)
+		assert.Equal(t, tc.wantBkt, bkt)
 	}
 
 	invalid := []string{"", "5m", "12h", "30d", "1H", "invalid"}
 	for _, raw := range invalid {
-		if _, err := ParseTimeseriesRange(raw); err == nil {
-			t.Fatalf("ParseTimeseriesRange(%q) expected error, got nil", raw)
-		}
+		_, err := ParseTimeseriesRange(raw)
+		require.Error(t, err, "ParseTimeseriesRange(%q)", raw)
 	}
 }
 
@@ -78,37 +77,27 @@ func TestAggregateSeriesRanges(t *testing.T) {
 		}
 
 		pts, err := AggregateSeries(samples, Range1h)
-		if err != nil {
-			t.Fatalf("AggregateSeries(1h) error: %v", err)
-		}
-		if len(pts) != 2 {
-			t.Fatalf("got %d buckets, want 2", len(pts))
-		}
+		require.NoError(t, err)
+		require.Len(t, pts, 2)
 
 		p0 := pts[0]
-		if p0.Timestamp != base || p0.SampleCount != 2 {
-			t.Fatalf("bucket 0 header = (ts=%d, count=%d), want (ts=%d, count=2)", p0.Timestamp, p0.SampleCount, base)
-		}
-		if !almostEqual(p0.CPUPct, 20.0) {
-			t.Fatalf("bucket 0 CPUPct = %v, want 20", p0.CPUPct)
-		}
-		if p0.MemUsedBytes != 300 || p0.MemTotalBytes != 1000 || !almostEqual(p0.MemUsedPct, 30.0) {
-			t.Fatalf("bucket 0 mem = (%d/%d, %v%%), want (300/1000, 30%%)", p0.MemUsedBytes, p0.MemTotalBytes, p0.MemUsedPct)
-		}
-		if p0.NetRxBps != 200 || p0.NetTxBps != 400 {
-			t.Fatalf("bucket 0 net = (%d, %d), want (200, 400)", p0.NetRxBps, p0.NetTxBps)
-		}
-		if !almostEqual(p0.DiskUsedPct, 35.0) || !almostEqual(p0.Load1, 1.0) {
-			t.Fatalf("bucket 0 disk/load = (%v, %v), want (35, 1)", p0.DiskUsedPct, p0.Load1)
-		}
-		if !almostEqual(p0.XrayUpRatio, 0.5) || p0.ActiveUsers != 5 {
-			t.Fatalf("bucket 0 xray/users = (%v, %d), want (0.5, 5)", p0.XrayUpRatio, p0.ActiveUsers)
-		}
+		assert.Equal(t, base, p0.Timestamp)
+		assert.Equal(t, 2, p0.SampleCount)
+		assert.InDelta(t, 20.0, p0.CPUPct, 1e-6)
+		assert.Equal(t, uint64(300), p0.MemUsedBytes)
+		assert.Equal(t, uint64(1000), p0.MemTotalBytes)
+		assert.InDelta(t, 30.0, p0.MemUsedPct, 1e-6)
+		assert.Equal(t, uint64(200), p0.NetRxBps)
+		assert.Equal(t, uint64(400), p0.NetTxBps)
+		assert.InDelta(t, 35.0, p0.DiskUsedPct, 1e-6)
+		assert.InDelta(t, 1.0, p0.Load1, 1e-6)
+		assert.InDelta(t, 0.5, p0.XrayUpRatio, 1e-6)
+		assert.Equal(t, 5, p0.ActiveUsers)
 
 		p1 := pts[1]
-		if p1.Timestamp != base+60 || p1.SampleCount != 1 || !almostEqual(p1.XrayUpRatio, 1.0) {
-			t.Fatalf("bucket 1 unexpected: %+v", p1)
-		}
+		assert.Equal(t, base+60, p1.Timestamp)
+		assert.Equal(t, 1, p1.SampleCount)
+		assert.InDelta(t, 1.0, p1.XrayUpRatio, 1e-6)
 	})
 
 	t.Run("6h_24h_7d_bucketing", func(t *testing.T) {
@@ -121,57 +110,40 @@ func TestAggregateSeriesRanges(t *testing.T) {
 		}
 
 		pts6h, err := AggregateSeries(samples, Range6h)
-		if err != nil {
-			t.Fatalf("6h error: %v", err)
-		}
-		if len(pts6h) != 4 {
-			t.Fatalf("6h got %d buckets, want 4", len(pts6h))
-		}
-		if pts6h[0].Timestamp != base || pts6h[0].SampleCount != 2 || !almostEqual(pts6h[0].CPUPct, 15) {
-			t.Fatalf("6h bucket 0 unexpected: %+v", pts6h[0])
-		}
+		require.NoError(t, err)
+		require.Len(t, pts6h, 4)
+		assert.Equal(t, base, pts6h[0].Timestamp)
+		assert.Equal(t, 2, pts6h[0].SampleCount)
+		assert.InDelta(t, 15.0, pts6h[0].CPUPct, 1e-6)
 
 		pts24h, err := AggregateSeries(samples, Range24h)
-		if err != nil {
-			t.Fatalf("24h error: %v", err)
-		}
-		if len(pts24h) != 3 {
-			t.Fatalf("24h got %d buckets, want 3", len(pts24h))
-		}
-		if pts24h[0].Timestamp != base || pts24h[0].SampleCount != 3 || !almostEqual(pts24h[0].CPUPct, 20) {
-			t.Fatalf("24h bucket 0 unexpected: %+v", pts24h[0])
-		}
+		require.NoError(t, err)
+		require.Len(t, pts24h, 3)
+		assert.Equal(t, base, pts24h[0].Timestamp)
+		assert.Equal(t, 3, pts24h[0].SampleCount)
+		assert.InDelta(t, 20.0, pts24h[0].CPUPct, 1e-6)
 
 		pts7d, err := AggregateSeries(samples, Range7d)
-		if err != nil {
-			t.Fatalf("7d error: %v", err)
-		}
-		if len(pts7d) != 2 {
-			t.Fatalf("7d got %d buckets, want 2", len(pts7d))
-		}
-		if pts7d[0].Timestamp != base || pts7d[0].SampleCount != 4 || !almostEqual(pts7d[0].CPUPct, 25) {
-			t.Fatalf("7d bucket 0 unexpected: %+v", pts7d[0])
-		}
-		if pts7d[1].Timestamp != base+3600 || pts7d[1].SampleCount != 1 || !almostEqual(pts7d[1].CPUPct, 50) {
-			t.Fatalf("7d bucket 1 unexpected: %+v", pts7d[1])
-		}
+		require.NoError(t, err)
+		require.Len(t, pts7d, 2)
+		assert.Equal(t, base, pts7d[0].Timestamp)
+		assert.Equal(t, 4, pts7d[0].SampleCount)
+		assert.InDelta(t, 25.0, pts7d[0].CPUPct, 1e-6)
+		assert.Equal(t, base+3600, pts7d[1].Timestamp)
+		assert.Equal(t, 1, pts7d[1].SampleCount)
+		assert.InDelta(t, 50.0, pts7d[1].CPUPct, 1e-6)
 	})
 
 	t.Run("empty_invalid_and_edge_values", func(t *testing.T) {
 		pts, err := AggregateSeries(nil, Range1h)
-		if err != nil {
-			t.Fatalf("empty samples error: %v", err)
-		}
-		if pts == nil || len(pts) != 0 {
-			t.Fatalf("want non-nil empty slice, got %#v", pts)
-		}
+		require.NoError(t, err)
+		require.NotNil(t, pts)
+		assert.Empty(t, pts)
 
-		if _, err := AggregateSeries(nil, TimeseriesRange("bad")); err == nil {
-			t.Fatal("expected error for invalid range")
-		}
-		if _, err := AggregateSeriesWithBucket(nil, 0); err == nil {
-			t.Fatal("expected error for zero bucket")
-		}
+		_, err = AggregateSeries(nil, TimeseriesRange("bad"))
+		require.Error(t, err)
+		_, err = AggregateSeriesWithBucket(nil, 0)
+		require.Error(t, err)
 
 		// Large uint64 values must not overflow sum; NaN/Inf must sanitize cleanly.
 		large := uint64(1) << 62
@@ -191,21 +163,14 @@ func TestAggregateSeriesRanges(t *testing.T) {
 				ActiveUsers: 4,
 			},
 		}, Range1h)
-		if err != nil {
-			t.Fatalf("edge sample aggregation error: %v", err)
-		}
-		if len(pts) != 1 {
-			t.Fatalf("want 1 bucket, got %d", len(pts))
-		}
-		if pts[0].MemUsedBytes != large || pts[0].NetRxBps != large {
-			t.Fatalf("large uint64 average overflowed: %+v", pts[0])
-		}
-		if math.IsNaN(pts[0].CPUPct) || math.IsInf(pts[0].DiskUsedPct, 0) || math.IsInf(pts[0].Load1, 0) {
-			t.Fatalf("non-finite values leaked into point: %+v", pts[0])
-		}
-		if pts[0].ActiveUsers != 2 {
-			t.Fatalf("active users average = %d, want 2", pts[0].ActiveUsers)
-		}
+		require.NoError(t, err)
+		require.Len(t, pts, 1)
+		assert.Equal(t, large, pts[0].MemUsedBytes)
+		assert.Equal(t, large, pts[0].NetRxBps)
+		assert.False(t, math.IsNaN(pts[0].CPUPct))
+		assert.False(t, math.IsInf(pts[0].DiskUsedPct, 0))
+		assert.False(t, math.IsInf(pts[0].Load1, 0))
+		assert.Equal(t, 2, pts[0].ActiveUsers)
 	})
 }
 
@@ -213,37 +178,22 @@ func TestQueryTimeseries(t *testing.T) {
 	t.Parallel()
 
 	now := time.Unix(1700003600, 0).UTC()
-	var gotNodeID, gotFrom, gotTo int64
-	store := &memSampleStore{
-		listFn: func(_ context.Context, nodeID, fromTS, toTS int64) ([]Sample, error) {
-			gotNodeID, gotFrom, gotTo = nodeID, fromTS, toTS
-			return []Sample{
-				{NodeID: nodeID, Timestamp: fromTS + 10, CPUPct: 15},
-				{NodeID: nodeID, Timestamp: fromTS + 20, CPUPct: 25},
-			}, nil
-		},
-	}
+	wantFrom := now.Add(-6 * time.Hour).Unix()
+	wantTo := now.Unix()
+
+	store := NewMockSampleStore(t)
+	store.EXPECT().ListSamples(mock.Anything, int64(7), wantFrom, wantTo).Return([]Sample{
+		{NodeID: 7, Timestamp: wantFrom + 10, CPUPct: 15},
+		{NodeID: 7, Timestamp: wantFrom + 20, CPUPct: 25},
+	}, nil).Once()
 
 	pts, err := QueryTimeseries(context.Background(), store, 7, Range6h, now)
-	if err != nil {
-		t.Fatalf("QueryTimeseries error: %v", err)
-	}
-	if gotNodeID != 7 || gotFrom != now.Add(-6*time.Hour).Unix() || gotTo != now.Unix() {
-		t.Fatalf("ListSamples args = (%d, %d, %d), want (7, %d, %d)",
-			gotNodeID, gotFrom, gotTo, now.Add(-6*time.Hour).Unix(), now.Unix())
-	}
-	if len(pts) != 1 || !almostEqual(pts[0].CPUPct, 20.0) {
-		t.Fatalf("unexpected points: %+v", pts)
-	}
+	require.NoError(t, err)
+	require.Len(t, pts, 1)
+	assert.InDelta(t, 20.0, pts[0].CPUPct, 1e-6)
 
-	if _, err := QueryTimeseries(context.Background(), nil, 7, Range1h, now); err == nil {
-		t.Fatal("expected error for nil store")
-	}
-	if _, err := QueryTimeseries(context.Background(), store, 7, TimeseriesRange("99d"), now); err == nil {
-		t.Fatal("expected error for invalid range")
-	}
-}
-
-func almostEqual(a, b float64) bool {
-	return math.Abs(a-b) < 1e-6
+	_, err = QueryTimeseries(context.Background(), nil, 7, Range1h, now)
+	require.Error(t, err)
+	_, err = QueryTimeseries(context.Background(), store, 7, TimeseriesRange("99d"), now)
+	require.Error(t, err)
 }

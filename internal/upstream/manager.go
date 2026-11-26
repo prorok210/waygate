@@ -216,43 +216,19 @@ func (m *Manager) probeWithTimeout(ctx context.Context, slot int, upstreamID int
 		return ProbeResult{}, err
 	}
 
-	effectiveURL := strings.TrimSpace(probeURL)
-	if effectiveURL == "" {
-		effectiveURL = m.defaultProbeURL
-	}
-	effectiveURL, err = validateProbeURL(effectiveURL, opts)
+	effectiveURL, err := m.resolveProbeURL(probeURL, opts)
 	if err != nil {
 		return ProbeResult{}, err
 	}
 
-	u, err := m.repo.GetUpstream(ctx, upstreamID)
-	if err != nil {
-		return ProbeResult{}, err
-	}
-	if u.Slot != slot {
-		return ProbeResult{}, fmt.Errorf("%w: upstream %d belongs to slot %d, not %d", ErrSlotMismatch, upstreamID, u.Slot, slot)
-	}
-
-	parsed, err := m.decryptAndValidate(u.ConfigEnc, opts)
+	outboundJSON, err := m.loadAndBuildSlotOutbound(ctx, slot, upstreamID, opts)
 	if err != nil {
 		return ProbeResult{}, err
 	}
 
-	tag := fmt.Sprintf("egress-%d", slot)
-	outboundJSON, err := parsed.BuildXrayOutbound(tag)
+	timeout, err := m.effectiveProbeTimeout(ctx, timeoutOverride)
 	if err != nil {
 		return ProbeResult{}, err
-	}
-
-	timeout := clampProbeTimeout(timeoutOverride, m.probeTimeout)
-	if deadline, ok := ctx.Deadline(); ok {
-		remaining := time.Until(deadline)
-		if remaining <= 0 {
-			return ProbeResult{}, fmt.Errorf("%w: context deadline exceeded", ErrProbeFailed)
-		}
-		if remaining < timeout {
-			timeout = remaining
-		}
 	}
 
 	probeCtx, cancel := context.WithTimeout(ctx, timeout)
@@ -260,22 +236,70 @@ func (m *Manager) probeWithTimeout(ctx context.Context, slot int, upstreamID int
 
 	res, probeErr := m.prober.ProbeOutbound(probeCtx, outboundJSON, effectiveURL, timeout)
 	now := m.now()
-
 	if probeErr != nil {
-		failed := ProbeResult{
-			OK:       false,
-			RTTMs:    maxInt64(res.RTTMs, 0),
-			Error:    sanitizeErrorText(probeErr.Error()),
-			ProbedAt: now,
-		}
-		persistCtx, pCancel := context.WithTimeout(context.WithoutCancel(ctx), m.revertTimeout)
-		defer pCancel()
-		if updateErr := m.repo.UpdateUpstreamProbe(persistCtx, upstreamID, failed); updateErr != nil {
-			return failed, fmt.Errorf("%w: %w (and failed to persist probe result: %w)", ErrProbeFailed, probeErr, updateErr)
-		}
-		return failed, fmt.Errorf("%w: %w", ErrProbeFailed, probeErr)
+		return m.recordFailedProbe(ctx, upstreamID, res, probeErr, now)
 	}
 
+	res = normalizeProbeResult(res, now)
+	if err := m.repo.UpdateUpstreamProbe(ctx, upstreamID, res); err != nil {
+		return res, fmt.Errorf("upstream: persist probe result: %w", err)
+	}
+	return res, nil
+}
+
+func (m *Manager) resolveProbeURL(probeURL string, opts ValidateOptions) (string, error) {
+	effectiveURL := strings.TrimSpace(probeURL)
+	if effectiveURL == "" {
+		effectiveURL = m.defaultProbeURL
+	}
+	return validateProbeURL(effectiveURL, opts)
+}
+
+func (m *Manager) loadAndBuildSlotOutbound(ctx context.Context, slot int, upstreamID int64, opts ValidateOptions) (json.RawMessage, error) {
+	u, err := m.repo.GetUpstream(ctx, upstreamID)
+	if err != nil {
+		return nil, err
+	}
+	if u.Slot != slot {
+		return nil, fmt.Errorf("%w: upstream %d belongs to slot %d, not %d", ErrSlotMismatch, upstreamID, u.Slot, slot)
+	}
+	parsed, err := m.decryptAndValidate(u.ConfigEnc, opts)
+	if err != nil {
+		return nil, err
+	}
+	return parsed.BuildXrayOutbound(fmt.Sprintf("egress-%d", slot))
+}
+
+func (m *Manager) effectiveProbeTimeout(ctx context.Context, timeoutOverride time.Duration) (time.Duration, error) {
+	timeout := clampProbeTimeout(timeoutOverride, m.probeTimeout)
+	if deadline, ok := ctx.Deadline(); ok {
+		remaining := time.Until(deadline)
+		if remaining <= 0 {
+			return 0, fmt.Errorf("%w: context deadline exceeded", ErrProbeFailed)
+		}
+		if remaining < timeout {
+			timeout = remaining
+		}
+	}
+	return timeout, nil
+}
+
+func (m *Manager) recordFailedProbe(ctx context.Context, upstreamID int64, res ProbeResult, probeErr error, now time.Time) (ProbeResult, error) {
+	failed := ProbeResult{
+		OK:       false,
+		RTTMs:    maxInt64(res.RTTMs, 0),
+		Error:    sanitizeErrorText(probeErr.Error()),
+		ProbedAt: now,
+	}
+	persistCtx, pCancel := context.WithTimeout(context.WithoutCancel(ctx), m.revertTimeout)
+	defer pCancel()
+	if updateErr := m.repo.UpdateUpstreamProbe(persistCtx, upstreamID, failed); updateErr != nil {
+		return failed, fmt.Errorf("%w: %w (and failed to persist probe result: %w)", ErrProbeFailed, probeErr, updateErr)
+	}
+	return failed, fmt.Errorf("%w: %w", ErrProbeFailed, probeErr)
+}
+
+func normalizeProbeResult(res ProbeResult, now time.Time) ProbeResult {
 	if res.ProbedAt.IsZero() {
 		res.ProbedAt = now
 	}
@@ -294,12 +318,7 @@ func (m *Manager) probeWithTimeout(ctx context.Context, slot int, upstreamID int
 	if !res.OK && res.Error == "" {
 		res.Error = "probe reported failure"
 	}
-
-	if err := m.repo.UpdateUpstreamProbe(ctx, upstreamID, res); err != nil {
-		return res, fmt.Errorf("upstream: persist probe result: %w", err)
-	}
-
-	return res, nil
+	return res
 }
 
 // Apply activates upstreamID on slot (>= 1). By default it fails closed unless
@@ -317,54 +336,21 @@ func (m *Manager) Apply(ctx context.Context, actor string, slot int, upstreamID 
 	if err != nil {
 		return Slot{}, err
 	}
-	var (
-		hasLabel   bool
-		cleanLabel string
-	)
-	if opts.Label != nil {
-		cleanLabel, err = validateSlotLabel(*opts.Label)
-		if err != nil {
-			return Slot{}, err
-		}
-		hasLabel = true
+	cleanLabel, hasLabel, err := parseOptionalLabel(opts.Label)
+	if err != nil {
+		return Slot{}, err
 	}
 
 	valOpts, err := m.validateOptions(ctx)
 	if err != nil {
 		return Slot{}, err
 	}
-
-	u, err := m.repo.GetUpstream(ctx, upstreamID)
+	u, err := m.loadValidatedUpstreamForSlot(ctx, slot, upstreamID, valOpts)
 	if err != nil {
 		return Slot{}, err
 	}
-	if u.Slot != slot {
-		return Slot{}, fmt.Errorf("%w: upstream %d belongs to slot %d, not %d", ErrSlotMismatch, upstreamID, u.Slot, slot)
-	}
-	if _, err := m.decryptAndValidate(u.ConfigEnc, valOpts); err != nil {
+	if err := m.ensureProbeGate(ctx, slot, upstreamID, u, opts); err != nil {
 		return Slot{}, err
-	}
-
-	if opts.RunProbe {
-		res, err := m.probeWithTimeout(ctx, slot, upstreamID, opts.ProbeURL, opts.ProbeTimeout)
-		if err != nil {
-			return Slot{}, err
-		}
-		if !res.OK {
-			return Slot{}, fmt.Errorf("%w: %s", ErrProbeFailed, sanitizeErrorText(res.Error))
-		}
-	} else if !opts.SkipProbeCheck {
-		if u.LastProbeOK == nil {
-			return Slot{}, ErrProbeRequired
-		}
-		if !*u.LastProbeOK {
-			return Slot{}, fmt.Errorf("%w: last recorded probe failed", ErrProbeFailed)
-		}
-		if opts.MaxProbeAge > 0 {
-			if u.LastProbeAt == nil || m.now().Sub(*u.LastProbeAt) > opts.MaxProbeAge {
-				return Slot{}, ErrProbeStale
-			}
-		}
 	}
 
 	m.reconcileMu.Lock()
@@ -383,7 +369,6 @@ func (m *Manager) Apply(ctx context.Context, actor string, slot int, upstreamID 
 	if err != nil {
 		return Slot{}, err
 	}
-
 	transitUUID, err := resolveOrGenerateTransitUUID(prevSlot.TransitUUID)
 	if err != nil {
 		return Slot{}, err
@@ -406,6 +391,57 @@ func (m *Manager) Apply(ctx context.Context, actor string, slot int, upstreamID 
 	return m.applySlotTransition(ctx, cleanActor, prevSlot, prevExisted, nextSlot, "upstream.apply")
 }
 
+func parseOptionalLabel(label *string) (string, bool, error) {
+	if label == nil {
+		return "", false, nil
+	}
+	clean, err := validateSlotLabel(*label)
+	if err != nil {
+		return "", false, err
+	}
+	return clean, true, nil
+}
+
+func (m *Manager) loadValidatedUpstreamForSlot(ctx context.Context, slot int, upstreamID int64, valOpts ValidateOptions) (Upstream, error) {
+	u, err := m.repo.GetUpstream(ctx, upstreamID)
+	if err != nil {
+		return Upstream{}, err
+	}
+	if u.Slot != slot {
+		return Upstream{}, fmt.Errorf("%w: upstream %d belongs to slot %d, not %d", ErrSlotMismatch, upstreamID, u.Slot, slot)
+	}
+	if _, err := m.decryptAndValidate(u.ConfigEnc, valOpts); err != nil {
+		return Upstream{}, err
+	}
+	return u, nil
+}
+
+func (m *Manager) ensureProbeGate(ctx context.Context, slot int, upstreamID int64, u Upstream, opts ApplyOptions) error {
+	if opts.RunProbe {
+		res, err := m.probeWithTimeout(ctx, slot, upstreamID, opts.ProbeURL, opts.ProbeTimeout)
+		if err != nil {
+			return err
+		}
+		if !res.OK {
+			return fmt.Errorf("%w: %s", ErrProbeFailed, sanitizeErrorText(res.Error))
+		}
+		return nil
+	}
+	if opts.SkipProbeCheck {
+		return nil
+	}
+	if u.LastProbeOK == nil {
+		return ErrProbeRequired
+	}
+	if !*u.LastProbeOK {
+		return fmt.Errorf("%w: last recorded probe failed", ErrProbeFailed)
+	}
+	if opts.MaxProbeAge > 0 && (u.LastProbeAt == nil || m.now().Sub(*u.LastProbeAt) > opts.MaxProbeAge) {
+		return ErrProbeStale
+	}
+	return nil
+}
+
 // Rollback reverts slot (>= 1) to its immediately previous distinct state from
 // upstream_history, reconciles the cluster, and records history + audit entries.
 // Fails closed if no rollback target exists or if the target upstream is invalid.
@@ -417,7 +453,6 @@ func (m *Manager) Rollback(ctx context.Context, actor string, slot int) (Slot, e
 	if err != nil {
 		return Slot{}, err
 	}
-
 	valOpts, err := m.validateOptions(ctx)
 	if err != nil {
 		return Slot{}, err
@@ -434,43 +469,9 @@ func (m *Manager) Rollback(ctx context.Context, actor string, slot int) (Slot, e
 		return Slot{}, ErrNoRollbackTarget
 	}
 
-	entries, err := m.repo.ListHistory(ctx, slot, maxHistoryLookup)
+	target, err := m.selectAndValidateRollbackTarget(ctx, slot, prevSlot, valOpts)
 	if err != nil {
-		return Slot{}, fmt.Errorf("upstream: list history: %w", err)
-	}
-
-	var target *HistoryEntry
-	for i := range entries {
-		e := entries[i]
-		if slotMatchesHistory(prevSlot, e) {
-			continue
-		}
-		target = &e
-		break
-	}
-	if target == nil {
-		return Slot{}, ErrNoRollbackTarget
-	}
-
-	switch target.Mode {
-	case SlotModeDirect, SlotModeBlackhole:
-		target.UpstreamID = nil
-	case SlotModeUpstream:
-		if target.UpstreamID == nil || *target.UpstreamID <= 0 {
-			return Slot{}, fmt.Errorf("%w: rollback history entry missing upstream ID", ErrInvalidConfig)
-		}
-		u, err := m.repo.GetUpstream(ctx, *target.UpstreamID)
-		if err != nil {
-			return Slot{}, fmt.Errorf("upstream: load rollback target upstream: %w", err)
-		}
-		if u.Slot != slot {
-			return Slot{}, fmt.Errorf("%w: rollback upstream %d belongs to slot %d", ErrSlotMismatch, u.ID, u.Slot)
-		}
-		if _, err := m.decryptAndValidate(u.ConfigEnc, valOpts); err != nil {
-			return Slot{}, err
-		}
-	default:
-		return Slot{}, fmt.Errorf("%w: invalid mode in rollback history", ErrInvalidSlotMode)
+		return Slot{}, err
 	}
 
 	transitUUID, err := resolveOrGenerateTransitUUID(prevSlot.TransitUUID)
@@ -488,6 +489,56 @@ func (m *Manager) Rollback(ctx context.Context, actor string, slot int) (Slot, e
 	}
 
 	return m.applySlotTransition(ctx, cleanActor, prevSlot, true, nextSlot, "upstream.rollback")
+}
+
+func (m *Manager) selectAndValidateRollbackTarget(ctx context.Context, slot int, prevSlot Slot, valOpts ValidateOptions) (HistoryEntry, error) {
+	entries, err := m.repo.ListHistory(ctx, slot, maxHistoryLookup)
+	if err != nil {
+		return HistoryEntry{}, fmt.Errorf("upstream: list history: %w", err)
+	}
+	target, found := findPreviousHistoryEntry(entries, prevSlot)
+	if !found {
+		return HistoryEntry{}, ErrNoRollbackTarget
+	}
+	if err := m.validateRollbackTarget(ctx, slot, &target, valOpts); err != nil {
+		return HistoryEntry{}, err
+	}
+	return target, nil
+}
+
+func findPreviousHistoryEntry(entries []HistoryEntry, prevSlot Slot) (HistoryEntry, bool) {
+	for i := range entries {
+		e := entries[i]
+		if !slotMatchesHistory(prevSlot, e) {
+			return e, true
+		}
+	}
+	return HistoryEntry{}, false
+}
+
+func (m *Manager) validateRollbackTarget(ctx context.Context, slot int, target *HistoryEntry, valOpts ValidateOptions) error {
+	switch target.Mode {
+	case SlotModeDirect, SlotModeBlackhole:
+		target.UpstreamID = nil
+		return nil
+	case SlotModeUpstream:
+		if target.UpstreamID == nil || *target.UpstreamID <= 0 {
+			return fmt.Errorf("%w: rollback history entry missing upstream ID", ErrInvalidConfig)
+		}
+		u, err := m.repo.GetUpstream(ctx, *target.UpstreamID)
+		if err != nil {
+			return fmt.Errorf("upstream: load rollback target upstream: %w", err)
+		}
+		if u.Slot != slot {
+			return fmt.Errorf("%w: rollback upstream %d belongs to slot %d", ErrSlotMismatch, u.ID, u.Slot)
+		}
+		if _, err := m.decryptAndValidate(u.ConfigEnc, valOpts); err != nil {
+			return err
+		}
+		return nil
+	default:
+		return fmt.Errorf("%w: invalid mode in rollback history", ErrInvalidSlotMode)
+	}
 }
 
 // SetSlotMode switches slot (>= 1) to "direct" or "blackhole", records history
@@ -592,64 +643,14 @@ func (m *Manager) applySlotTransition(
 	}
 
 	if recErr := m.reconciler.ReconcileCluster(ctx); recErr != nil {
-		restoreSlot := prevSlot
-		if !prevExisted {
-			restoreSlot = Slot{
-				Slot:             nextSlot.Slot,
-				Mode:             SlotModeBlackhole,
-				ActiveUpstreamID: nil,
-				TransitUUID:      nextSlot.TransitUUID,
-				Label:            prevSlot.Label,
-				UpdatedAt:        m.now(),
-			}
-		} else if strings.TrimSpace(restoreSlot.TransitUUID) == "" {
-			restoreSlot.TransitUUID = nextSlot.TransitUUID
-		}
-
-		revertCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), m.revertTimeout)
-		defer cancel()
-
-		upsertRevErr := m.repo.UpsertSlot(revertCtx, restoreSlot)
-		recRevErr := m.reconciler.ReconcileCluster(revertCtx)
-
-		reverted := upsertRevErr == nil && recRevErr == nil
-		failAction := auditAction + ".reverted"
-		if !reverted {
-			failAction = auditAction + ".revert_failed"
-		}
-		meta := buildTransitionAuditMeta(nextSlot, prevSlot, prevExisted)
-		meta["reverted"] = reverted
-		meta["error"] = sanitizeErrorText(recErr.Error())
-		_ = m.audit.RecordAudit(revertCtx, actor, failAction, "slot", strconv.Itoa(nextSlot.Slot), meta)
-
-		if !reverted {
-			return Slot{}, fmt.Errorf("%w: %w; %w: %w", ErrReconcileFailed, recErr, ErrRevertFailed, errors.Join(upsertRevErr, recRevErr))
-		}
-		return Slot{}, fmt.Errorf("%w (previous slot state restored): %w", ErrReconcileFailed, recErr)
+		return m.revertFailedTransition(ctx, actor, prevSlot, prevExisted, nextSlot, auditAction, recErr)
 	}
 
 	// Seed baseline into upstream_history if slot existed prior to any history entries,
 	// so one-click Rollback can restore the pre-transition state.
 	if prevExisted {
-		existing, err := m.repo.ListHistory(ctx, nextSlot.Slot, 1)
-		if err != nil {
-			return nextSlot, fmt.Errorf("upstream: check slot history: %w", err)
-		}
-		if len(existing) == 0 {
-			baselineAt := prevSlot.UpdatedAt
-			if baselineAt.IsZero() {
-				baselineAt = nextSlot.UpdatedAt
-			}
-			baseline := HistoryEntry{
-				Slot:       nextSlot.Slot,
-				UpstreamID: cloneInt64Ptr(prevSlot.ActiveUpstreamID),
-				Mode:       prevSlot.Mode,
-				AppliedBy:  "system",
-				AppliedAt:  baselineAt,
-			}
-			if _, err := m.repo.AppendHistory(ctx, baseline); err != nil {
-				return nextSlot, fmt.Errorf("upstream: seed baseline history: %w", err)
-			}
+		if err := m.seedBaselineHistoryIfEmpty(ctx, prevSlot, nextSlot); err != nil {
+			return nextSlot, err
 		}
 	}
 
@@ -670,6 +671,76 @@ func (m *Manager) applySlotTransition(
 	}
 
 	return nextSlot, nil
+}
+
+func (m *Manager) revertFailedTransition(
+	ctx context.Context,
+	actor string,
+	prevSlot Slot,
+	prevExisted bool,
+	nextSlot Slot,
+	auditAction string,
+	recErr error,
+) (Slot, error) {
+	restoreSlot := prevSlot
+	if !prevExisted {
+		restoreSlot = Slot{
+			Slot:             nextSlot.Slot,
+			Mode:             SlotModeBlackhole,
+			ActiveUpstreamID: nil,
+			TransitUUID:      nextSlot.TransitUUID,
+			Label:            prevSlot.Label,
+			UpdatedAt:        m.now(),
+		}
+	} else if strings.TrimSpace(restoreSlot.TransitUUID) == "" {
+		restoreSlot.TransitUUID = nextSlot.TransitUUID
+	}
+
+	revertCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), m.revertTimeout)
+	defer cancel()
+
+	upsertRevErr := m.repo.UpsertSlot(revertCtx, restoreSlot)
+	recRevErr := m.reconciler.ReconcileCluster(revertCtx)
+
+	reverted := upsertRevErr == nil && recRevErr == nil
+	failAction := auditAction + ".reverted"
+	if !reverted {
+		failAction = auditAction + ".revert_failed"
+	}
+	meta := buildTransitionAuditMeta(nextSlot, prevSlot, prevExisted)
+	meta["reverted"] = reverted
+	meta["error"] = sanitizeErrorText(recErr.Error())
+	_ = m.audit.RecordAudit(revertCtx, actor, failAction, "slot", strconv.Itoa(nextSlot.Slot), meta)
+
+	if !reverted {
+		return Slot{}, fmt.Errorf("%w: %w; %w: %w", ErrReconcileFailed, recErr, ErrRevertFailed, errors.Join(upsertRevErr, recRevErr))
+	}
+	return Slot{}, fmt.Errorf("%w (previous slot state restored): %w", ErrReconcileFailed, recErr)
+}
+
+func (m *Manager) seedBaselineHistoryIfEmpty(ctx context.Context, prevSlot, nextSlot Slot) error {
+	existing, err := m.repo.ListHistory(ctx, nextSlot.Slot, 1)
+	if err != nil {
+		return fmt.Errorf("upstream: check slot history: %w", err)
+	}
+	if len(existing) > 0 {
+		return nil
+	}
+	baselineAt := prevSlot.UpdatedAt
+	if baselineAt.IsZero() {
+		baselineAt = nextSlot.UpdatedAt
+	}
+	baseline := HistoryEntry{
+		Slot:       nextSlot.Slot,
+		UpstreamID: cloneInt64Ptr(prevSlot.ActiveUpstreamID),
+		Mode:       prevSlot.Mode,
+		AppliedBy:  "system",
+		AppliedAt:  baselineAt,
+	}
+	if _, err := m.repo.AppendHistory(ctx, baseline); err != nil {
+		return fmt.Errorf("upstream: seed baseline history: %w", err)
+	}
+	return nil
 }
 
 func (m *Manager) ensureSlotExists(ctx context.Context, slot int) error {

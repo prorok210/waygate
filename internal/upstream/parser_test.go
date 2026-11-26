@@ -4,18 +4,19 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"strings"
 	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func generateTestKey32(t *testing.T) []byte {
 	t.Helper()
 	b := make([]byte, 32)
-	if _, err := rand.Read(b); err != nil {
-		t.Fatalf("rand.Read: %v", err)
-	}
+	_, err := rand.Read(b)
+	require.NoError(t, err)
 	b[0] |= 1 // guarantee non-zero
 	return b
 }
@@ -33,20 +34,14 @@ func generateTestRealityPubKey(t *testing.T) string {
 func assertNoSecretLeak(t *testing.T, parsed *ParsedUpstream, secrets ...string) {
 	t.Helper()
 	summaryBytes, err := json.Marshal(parsed.Summary)
-	if err != nil {
-		t.Fatalf("marshal summary: %v", err)
-	}
+	require.NoError(t, err)
 	summaryStr := string(summaryBytes)
 	for _, secret := range secrets {
 		if secret == "" {
 			continue
 		}
-		if strings.Contains(summaryStr, secret) {
-			t.Fatalf("secret leaked into Summary JSON: summary=%s", summaryStr)
-		}
-		if strings.Contains(parsed.Name, secret) {
-			t.Fatalf("secret leaked into ParsedUpstream.Name: name=%s", parsed.Name)
-		}
+		assert.NotContains(t, summaryStr, secret, "secret leaked into Summary JSON")
+		assert.NotContains(t, parsed.Name, secret, "secret leaked into ParsedUpstream.Name")
 	}
 }
 
@@ -66,36 +61,23 @@ func TestParseAndValidate_AllSevenProtocols(t *testing.T) {
 			testUUID, realityPub,
 		)
 		parsed, err := ParseAndValidate(raw, ValidateOptions{})
-		if err != nil {
-			t.Fatalf("ParseAndValidate vless failed: %v", err)
-		}
-		if parsed.Protocol != ProtocolVLESS {
-			t.Fatalf("protocol=%q, want %q", parsed.Protocol, ProtocolVLESS)
-		}
-		if parsed.Name != "Exit Node 1" {
-			t.Fatalf("name=%q, want %q", parsed.Name, "Exit Node 1")
-		}
-		wantSummary := Summary{
+		require.NoError(t, err)
+		assert.Equal(t, ProtocolVLESS, parsed.Protocol)
+		assert.Equal(t, "Exit Node 1", parsed.Name)
+		assert.Equal(t, Summary{
 			Protocol:  ProtocolVLESS,
 			Host:      "203.0.113.10",
 			Port:      443,
 			Transport: "xhttp",
 			Security:  "reality",
 			SNI:       "cdn.example.com",
-		}
-		if parsed.Summary != wantSummary {
-			t.Fatalf("summary=%+v, want %+v", parsed.Summary, wantSummary)
-		}
+		}, parsed.Summary)
 		assertNoSecretLeak(t, parsed, testUUID, realityPub)
 
 		// Round-trip via ParseNormalized
 		reparsed, err := ParseNormalized(parsed.NormalizedConfig, ValidateOptions{})
-		if err != nil {
-			t.Fatalf("ParseNormalized failed: %v", err)
-		}
-		if reparsed.NormalizedConfig != parsed.NormalizedConfig {
-			t.Fatalf("normalized config not canonical across round-trip")
-		}
+		require.NoError(t, err)
+		assert.Equal(t, parsed.NormalizedConfig, reparsed.NormalizedConfig)
 	})
 
 	t.Run("vless_tls_vision_tcp", func(t *testing.T) {
@@ -105,12 +87,10 @@ func TestParseAndValidate_AllSevenProtocols(t *testing.T) {
 			testUUID,
 		)
 		parsed, err := ParseAndValidate(raw, ValidateOptions{})
-		if err != nil {
-			t.Fatalf("ParseAndValidate failed: %v", err)
-		}
-		if parsed.Summary.Security != "tls" || parsed.Summary.Transport != "tcp" || parsed.Summary.SNI != "exit.example.com" {
-			t.Fatalf("unexpected summary: %+v", parsed.Summary)
-		}
+		require.NoError(t, err)
+		assert.Equal(t, "tls", parsed.Summary.Security)
+		assert.Equal(t, "tcp", parsed.Summary.Transport)
+		assert.Equal(t, "exit.example.com", parsed.Summary.SNI)
 		assertNoSecretLeak(t, parsed, testUUID)
 	})
 
@@ -132,19 +112,18 @@ func TestParseAndValidate_AllSevenProtocols(t *testing.T) {
 			"sni":  "ws.example.com",
 			"fp":   "chrome",
 		}
-		rawJSON, _ := json.Marshal(payload)
+		rawJSON, err := json.Marshal(payload)
+		require.NoError(t, err)
 		raw := "vmess://" + base64.StdEncoding.EncodeToString(rawJSON)
 		parsed, err := ParseAndValidate(raw, ValidateOptions{})
-		if err != nil {
-			t.Fatalf("ParseAndValidate vmess failed: %v", err)
-		}
-		if parsed.Protocol != ProtocolVMess || parsed.Name != "VMess Test Node" {
-			t.Fatalf("unexpected parsed vmess: protocol=%q name=%q", parsed.Protocol, parsed.Name)
-		}
-		if parsed.Summary.Host != "198.51.100.20" || parsed.Summary.Port != 443 ||
-			parsed.Summary.Transport != "ws" || parsed.Summary.Security != "tls" || parsed.Summary.SNI != "ws.example.com" {
-			t.Fatalf("unexpected vmess summary: %+v", parsed.Summary)
-		}
+		require.NoError(t, err)
+		assert.Equal(t, ProtocolVMess, parsed.Protocol)
+		assert.Equal(t, "VMess Test Node", parsed.Name)
+		assert.Equal(t, "198.51.100.20", parsed.Summary.Host)
+		assert.Equal(t, 443, parsed.Summary.Port)
+		assert.Equal(t, "ws", parsed.Summary.Transport)
+		assert.Equal(t, "tls", parsed.Summary.Security)
+		assert.Equal(t, "ws.example.com", parsed.Summary.SNI)
 		assertNoSecretLeak(t, parsed, testUUID)
 	})
 
@@ -162,15 +141,14 @@ func TestParseAndValidate_AllSevenProtocols(t *testing.T) {
 			"tls":  "tls",
 			"sni":  "grpc.example.com",
 		}
-		rawJSON, _ := json.Marshal(payload)
+		rawJSON, err := json.Marshal(payload)
+		require.NoError(t, err)
 		raw := "vmess://" + base64.RawURLEncoding.EncodeToString(rawJSON)
 		parsed, err := ParseAndValidate(raw, ValidateOptions{})
-		if err != nil {
-			t.Fatalf("ParseAndValidate vmess grpc failed: %v", err)
-		}
-		if parsed.Summary.Host != "2001:db8::20" || parsed.Summary.Port != 8443 || parsed.Summary.Transport != "grpc" {
-			t.Fatalf("unexpected vmess grpc summary: %+v", parsed.Summary)
-		}
+		require.NoError(t, err)
+		assert.Equal(t, "2001:db8::20", parsed.Summary.Host)
+		assert.Equal(t, 8443, parsed.Summary.Port)
+		assert.Equal(t, "grpc", parsed.Summary.Transport)
 		assertNoSecretLeak(t, parsed, testUUID)
 	})
 
@@ -179,15 +157,12 @@ func TestParseAndValidate_AllSevenProtocols(t *testing.T) {
 		secret := "trojan-secret-pass-99"
 		raw := fmt.Sprintf("trojan://%s@192.0.2.15:443?security=tls&sni=tr.example.com&fp=safari&type=grpc&serviceName=trsvc#Trojan1", secret)
 		parsed, err := ParseAndValidate(raw, ValidateOptions{})
-		if err != nil {
-			t.Fatalf("ParseAndValidate trojan failed: %v", err)
-		}
-		if parsed.Protocol != ProtocolTrojan || parsed.Name != "Trojan1" {
-			t.Fatalf("unexpected trojan parsed: %+v", parsed)
-		}
-		if parsed.Summary.Security != "tls" || parsed.Summary.Transport != "grpc" || parsed.Summary.SNI != "tr.example.com" {
-			t.Fatalf("unexpected trojan summary: %+v", parsed.Summary)
-		}
+		require.NoError(t, err)
+		assert.Equal(t, ProtocolTrojan, parsed.Protocol)
+		assert.Equal(t, "Trojan1", parsed.Name)
+		assert.Equal(t, "tls", parsed.Summary.Security)
+		assert.Equal(t, "grpc", parsed.Summary.Transport)
+		assert.Equal(t, "tr.example.com", parsed.Summary.SNI)
 		assertNoSecretLeak(t, parsed, secret)
 	})
 
@@ -206,15 +181,10 @@ func TestParseAndValidate_AllSevenProtocols(t *testing.T) {
 			userinfo := base64.RawURLEncoding.EncodeToString([]byte(cipher + ":" + pass))
 			raw := fmt.Sprintf("ss://%s@203.0.113.40:8388#SS+%s", userinfo, cipher)
 			parsed, err := ParseAndValidate(raw, ValidateOptions{})
-			if err != nil {
-				t.Fatalf("cipher %s failed: %v", cipher, err)
-			}
-			if parsed.Protocol != ProtocolShadowsocks || parsed.Summary.Security != cipher {
-				t.Fatalf("unexpected ss parsed for %s: %+v", cipher, parsed.Summary)
-			}
-			if parsed.Name != "SS+"+cipher {
-				t.Fatalf("fragment '+' should be preserved: got %q", parsed.Name)
-			}
+			require.NoError(t, err, "cipher %s", cipher)
+			assert.Equal(t, ProtocolShadowsocks, parsed.Protocol)
+			assert.Equal(t, cipher, parsed.Summary.Security)
+			assert.Equal(t, "SS+"+cipher, parsed.Name)
 			assertNoSecretLeak(t, parsed, pass, userinfo)
 		}
 	})
@@ -224,22 +194,17 @@ func TestParseAndValidate_AllSevenProtocols(t *testing.T) {
 		pass := "legacy@pass:word"
 		legacyV4 := "ss://" + base64.StdEncoding.EncodeToString([]byte("chacha20-ietf-poly1305:"+pass+"@198.51.100.41:8388")) + "#LegacyV4"
 		parsed, err := ParseAndValidate(legacyV4, ValidateOptions{})
-		if err != nil {
-			t.Fatalf("legacy ss ipv4 failed: %v", err)
-		}
-		if parsed.Summary.Host != "198.51.100.41" || parsed.Summary.Port != 8388 || parsed.Summary.Security != "chacha20-ietf-poly1305" {
-			t.Fatalf("unexpected legacy ss summary: %+v", parsed.Summary)
-		}
+		require.NoError(t, err)
+		assert.Equal(t, "198.51.100.41", parsed.Summary.Host)
+		assert.Equal(t, 8388, parsed.Summary.Port)
+		assert.Equal(t, "chacha20-ietf-poly1305", parsed.Summary.Security)
 		assertNoSecretLeak(t, parsed, pass)
 
 		legacyV6 := "ss://" + base64.RawStdEncoding.EncodeToString([]byte("aes-256-gcm:"+pass+"@[2001:db8::41]:8388"))
 		parsedV6, err := ParseAndValidate(legacyV6, ValidateOptions{})
-		if err != nil {
-			t.Fatalf("legacy ss ipv6 failed: %v", err)
-		}
-		if parsedV6.Summary.Host != "2001:db8::41" || parsedV6.Summary.Port != 8388 {
-			t.Fatalf("unexpected legacy ss ipv6 summary: %+v", parsedV6.Summary)
-		}
+		require.NoError(t, err)
+		assert.Equal(t, "2001:db8::41", parsedV6.Summary.Host)
+		assert.Equal(t, 8388, parsedV6.Summary.Port)
 		assertNoSecretLeak(t, parsedV6, pass)
 	})
 
@@ -247,42 +212,32 @@ func TestParseAndValidate_AllSevenProtocols(t *testing.T) {
 		t.Parallel()
 		pass := "socks-secret-pass"
 		p1, err := ParseAndValidate("socks5://proxyuser:"+pass+"@203.0.113.50:1080#SocksAuth", ValidateOptions{})
-		if err != nil {
-			t.Fatalf("socks5 with auth failed: %v", err)
-		}
-		if p1.Protocol != ProtocolSOCKS || p1.Summary.Port != 1080 || p1.Summary.Security != "none" {
-			t.Fatalf("unexpected socks5 summary: %+v", p1.Summary)
-		}
+		require.NoError(t, err)
+		assert.Equal(t, ProtocolSOCKS, p1.Protocol)
+		assert.Equal(t, 1080, p1.Summary.Port)
+		assert.Equal(t, "none", p1.Summary.Security)
 		assertNoSecretLeak(t, p1, "proxyuser", pass)
 
 		p2, err := ParseAndValidate("socks://192.0.2.50:1080", ValidateOptions{})
-		if err != nil {
-			t.Fatalf("socks without auth failed: %v", err)
-		}
-		if p2.Protocol != ProtocolSOCKS || p2.Name != "socks-192.0.2.50:1080" {
-			t.Fatalf("unexpected socks parsed: %+v", p2)
-		}
+		require.NoError(t, err)
+		assert.Equal(t, ProtocolSOCKS, p2.Protocol)
+		assert.Equal(t, "socks-192.0.2.50:1080", p2.Name)
 	})
 
 	t.Run("http_and_https", func(t *testing.T) {
 		t.Parallel()
 		pass := "http-secret-pass"
 		pHTTP, err := ParseAndValidate("http://alice:"+pass+"@198.51.100.60:8080#HTTP1", ValidateOptions{})
-		if err != nil {
-			t.Fatalf("http proxy failed: %v", err)
-		}
-		if pHTTP.Protocol != ProtocolHTTP || pHTTP.Summary.Security != "none" {
-			t.Fatalf("unexpected http summary: %+v", pHTTP.Summary)
-		}
+		require.NoError(t, err)
+		assert.Equal(t, ProtocolHTTP, pHTTP.Protocol)
+		assert.Equal(t, "none", pHTTP.Summary.Security)
 		assertNoSecretLeak(t, pHTTP, "alice", pass)
 
 		pHTTPS, err := ParseAndValidate("https://proxy.example.com:8443?sni=proxy.example.com&fp=chrome#HTTPS1", ValidateOptions{})
-		if err != nil {
-			t.Fatalf("https proxy failed: %v", err)
-		}
-		if pHTTPS.Protocol != ProtocolHTTP || pHTTPS.Summary.Security != "tls" || pHTTPS.Summary.SNI != "proxy.example.com" {
-			t.Fatalf("unexpected https summary: %+v", pHTTPS.Summary)
-		}
+		require.NoError(t, err)
+		assert.Equal(t, ProtocolHTTP, pHTTPS.Protocol)
+		assert.Equal(t, "tls", pHTTPS.Summary.Security)
+		assert.Equal(t, "proxy.example.com", pHTTPS.Summary.SNI)
 	})
 
 	t.Run("wireguard_ini", func(t *testing.T) {
@@ -304,22 +259,15 @@ PersistentKeepalive = 25
 `, wgPriv, wgPub, wgPSK)
 
 		parsed, err := ParseAndValidate(raw, ValidateOptions{})
-		if err != nil {
-			t.Fatalf("ParseAndValidate wireguard failed: %v", err)
-		}
-		if parsed.Protocol != ProtocolWireGuard {
-			t.Fatalf("protocol=%q, want wireguard", parsed.Protocol)
-		}
-		wantSummary := Summary{
+		require.NoError(t, err)
+		assert.Equal(t, ProtocolWireGuard, parsed.Protocol)
+		assert.Equal(t, Summary{
 			Protocol:  ProtocolWireGuard,
 			Host:      "203.0.113.70",
 			Port:      51820,
 			Transport: "udp",
 			Security:  "wireguard",
-		}
-		if parsed.Summary != wantSummary {
-			t.Fatalf("summary=%+v, want %+v", parsed.Summary, wantSummary)
-		}
+		}, parsed.Summary)
 		assertNoSecretLeak(t, parsed, wgPriv, wgPub, wgPSK)
 	})
 }
@@ -331,18 +279,21 @@ func TestParseAndValidate_RejectNestedProxyChains(t *testing.T) {
 	wgPriv := generateTestWGKey(t)
 	wgPub := generateTestWGKey(t)
 
-	vmessNested, _ := json.Marshal(map[string]any{
+	vmessNested, err := json.Marshal(map[string]any{
 		"v": "2", "add": "203.0.113.10", "port": 443, "id": testUUID,
 		"proxySettings": map[string]any{"tag": "hop-1"},
 	})
-	vmessDialer, _ := json.Marshal(map[string]any{
+	require.NoError(t, err)
+	vmessDialer, err := json.Marshal(map[string]any{
 		"v": "2", "add": "203.0.113.10", "port": 443, "id": testUUID,
 		"dialerProxy": "hop-1",
 	})
-	vmessRelay, _ := json.Marshal(map[string]any{
+	require.NoError(t, err)
+	vmessRelay, err := json.Marshal(map[string]any{
 		"v": "2", "add": "203.0.113.10", "port": 443, "id": testUUID,
 		"relay": "hop-1",
 	})
+	require.NoError(t, err)
 
 	cases := []struct {
 		name string
@@ -367,9 +318,7 @@ func TestParseAndValidate_RejectNestedProxyChains(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			_, err := ParseAndValidate(tc.raw, ValidateOptions{})
-			if !errors.Is(err, ErrNestedProxyChain) {
-				t.Fatalf("expected ErrNestedProxyChain for %s, got %v", tc.name, err)
-			}
+			require.ErrorIs(t, err, ErrNestedProxyChain)
 		})
 	}
 }
@@ -417,15 +366,9 @@ func TestParseAndValidate_InvalidCredentialsAndProtocolsAndNoErrorLeak(t *testin
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			_, err := ParseAndValidate(tc.raw, ValidateOptions{})
-			if err == nil {
-				t.Fatalf("expected error for %s, got nil", tc.name)
-			}
-			if !errors.Is(err, tc.wantIs) {
-				t.Fatalf("case %s: got error %v, want %v", tc.name, err, tc.wantIs)
-			}
-			if strings.Contains(err.Error(), canarySecret) || strings.Contains(err.Error(), wgPriv) {
-				t.Fatalf("case %s: secret leaked into error message: %s", tc.name, err.Error())
-			}
+			require.ErrorIs(t, err, tc.wantIs)
+			assert.NotContains(t, err.Error(), canarySecret)
+			assert.NotContains(t, err.Error(), wgPriv)
 		})
 	}
 }
@@ -438,63 +381,47 @@ func TestParseAndValidate_AdditionalEdgeCases(t *testing.T) {
 	wgPub := generateTestWGKey(t)
 
 	// VLESS flow with non-tcp or security=none must fail.
-	if _, err := ParseAndValidate("vless://"+testUUID+"@203.0.113.10:443?security=tls&sni=example.com&type=ws&flow=xtls-rprx-vision", ValidateOptions{}); !errors.Is(err, ErrInvalidConfig) {
-		t.Fatalf("expected ErrInvalidConfig for flow+ws, got %v", err)
-	}
-	if _, err := ParseAndValidate("vless://"+testUUID+"@203.0.113.10:443?security=none&sni=example.com", ValidateOptions{}); !errors.Is(err, ErrInvalidConfig) {
-		t.Fatalf("expected ErrInvalidConfig for security=none with sni, got %v", err)
-	}
+	_, err := ParseAndValidate("vless://"+testUUID+"@203.0.113.10:443?security=tls&sni=example.com&type=ws&flow=xtls-rprx-vision", ValidateOptions{})
+	require.ErrorIs(t, err, ErrInvalidConfig)
+	_, err = ParseAndValidate("vless://"+testUUID+"@203.0.113.10:443?security=none&sni=example.com", ValidateOptions{})
+	require.ErrorIs(t, err, ErrInvalidConfig)
 	// Duplicate query parameter must fail.
-	if _, err := ParseAndValidate("vless://"+testUUID+"@203.0.113.10:443?security=tls&security=none", ValidateOptions{}); !errors.Is(err, ErrInvalidConfig) {
-		t.Fatalf("expected ErrInvalidConfig for duplicate query param, got %v", err)
-	}
+	_, err = ParseAndValidate("vless://"+testUUID+"@203.0.113.10:443?security=tls&security=none", ValidateOptions{})
+	require.ErrorIs(t, err, ErrInvalidConfig)
 
 	// SIP022 direct 2022-blake3-* format.
 	rawSIP022 := "ss://2022-blake3-aes-256-gcm:test-psk-value@203.0.113.42:8388#SIP022"
 	parsedSS, err := ParseAndValidate(rawSIP022, ValidateOptions{})
-	if err != nil {
-		t.Fatalf("SIP022 direct format failed: %v", err)
-	}
-	if parsedSS.Summary.Security != "2022-blake3-aes-256-gcm" {
-		t.Fatalf("unexpected SIP022 summary: %+v", parsedSS.Summary)
-	}
+	require.NoError(t, err)
+	assert.Equal(t, "2022-blake3-aes-256-gcm", parsedSS.Summary.Security)
 	assertNoSecretLeak(t, parsedSS, "test-psk-value")
 
 	// WireGuard with base64 Reserved (3 bytes) and DNS + defaults for MTU/AllowedIPs.
 	resB64 := base64.StdEncoding.EncodeToString([]byte{7, 8, 9})
 	rawWG := fmt.Sprintf("[Interface]\nPrivateKey = %s\nAddress = 10.250.0.5/32\nDNS = 192.0.2.53\nReserved = %s\n\n[Peer]\nPublicKey = %s\nEndpoint = wg.example.com:51820\n", wgPriv, resB64, wgPub)
 	parsedWG, err := ParseAndValidate(rawWG, ValidateOptions{})
-	if err != nil {
-		t.Fatalf("WG with base64 reserved failed: %v", err)
-	}
+	require.NoError(t, err)
 	outWG, err := parsedWG.BuildXrayOutbound("egress-9")
-	if err != nil {
-		t.Fatalf("BuildXrayOutbound WG failed: %v", err)
-	}
-	if !strings.Contains(string(outWG), `"reserved":[7,8,9]`) || !strings.Contains(string(outWG), `"mtu":1420`) || !strings.Contains(string(outWG), `"noKernelTun":true`) {
-		t.Fatalf("unexpected WG outbound JSON: %s", outWG)
-	}
+	require.NoError(t, err)
+	assert.Contains(t, string(outWG), `"reserved":[7,8,9]`)
+	assert.Contains(t, string(outWG), `"mtu":1420`)
+	assert.Contains(t, string(outWG), `"noKernelTun":true`)
 
 	// WireGuard bad MTU, duplicate section, and missing Peer.
 	badWGMTU := fmt.Sprintf("[Interface]\nPrivateKey = %s\nAddress = 10.250.0.5/32\nMTU = 500\n\n[Peer]\nPublicKey = %s\nEndpoint = 203.0.113.10:51820\n", wgPriv, wgPub)
-	if _, err := ParseAndValidate(badWGMTU, ValidateOptions{}); !errors.Is(err, ErrInvalidConfig) {
-		t.Fatalf("expected ErrInvalidConfig for bad MTU, got %v", err)
-	}
+	_, err = ParseAndValidate(badWGMTU, ValidateOptions{})
+	require.ErrorIs(t, err, ErrInvalidConfig)
 	dupPeer := fmt.Sprintf("[Interface]\nPrivateKey = %s\nAddress = 10.250.0.5/32\n\n[Peer]\nPublicKey = %s\nEndpoint = 203.0.113.10:51820\n\n[Peer]\nPublicKey = %s\nEndpoint = 203.0.113.11:51820\n", wgPriv, wgPub, generateTestWGKey(t))
-	if _, err := ParseAndValidate(dupPeer, ValidateOptions{}); !errors.Is(err, ErrInvalidConfig) {
-		t.Fatalf("expected ErrInvalidConfig for multi-peer WG, got %v", err)
-	}
+	_, err = ParseAndValidate(dupPeer, ValidateOptions{})
+	require.ErrorIs(t, err, ErrInvalidConfig)
 
 	// ParseNormalized rejects dual-protocol specs, unknown fields, and nested proxy fields.
-	if _, err := ParseNormalized(`{"v":1,"protocol":"socks","host":"203.0.113.10","port":1080,"socks":{},"http":{}}`, ValidateOptions{}); !errors.Is(err, ErrInvalidConfig) {
-		t.Fatalf("expected ErrInvalidConfig for dual-protocol normalized config, got %v", err)
-	}
-	if _, err := ParseNormalized(`{"v":1,"protocol":"socks","host":"203.0.113.10","port":1080,"socks":{},"unknownField":1}`, ValidateOptions{}); !errors.Is(err, ErrInvalidConfig) {
-		t.Fatalf("expected ErrInvalidConfig for unknown normalized field, got %v", err)
-	}
-	if _, err := ParseNormalized(`{"v":1,"protocol":"socks","host":"203.0.113.10","port":1080,"socks":{},"dialerProxy":"hop1"}`, ValidateOptions{}); !errors.Is(err, ErrNestedProxyChain) {
-		t.Fatalf("expected ErrNestedProxyChain for normalized dialerProxy, got %v", err)
-	}
+	_, err = ParseNormalized(`{"v":1,"protocol":"socks","host":"203.0.113.10","port":1080,"socks":{},"http":{}}`, ValidateOptions{})
+	require.ErrorIs(t, err, ErrInvalidConfig)
+	_, err = ParseNormalized(`{"v":1,"protocol":"socks","host":"203.0.113.10","port":1080,"socks":{},"unknownField":1}`, ValidateOptions{})
+	require.ErrorIs(t, err, ErrInvalidConfig)
+	_, err = ParseNormalized(`{"v":1,"protocol":"socks","host":"203.0.113.10","port":1080,"socks":{},"dialerProxy":"hop1"}`, ValidateOptions{})
+	require.ErrorIs(t, err, ErrNestedProxyChain)
 }
 
 func TestParseAndValidate_VLESSXHTTPExtra(t *testing.T) {
@@ -522,16 +449,10 @@ func TestParseAndValidate_VLESSXHTTPExtra(t *testing.T) {
 				t.Parallel()
 				raw := baseXHTTP + "&extra=" + tc.encoded
 				parsed, err := ParseAndValidate(raw, ValidateOptions{})
-				if err != nil {
-					t.Fatalf("ParseAndValidate(%s) failed: %v", tc.name, err)
-				}
+				require.NoError(t, err)
 				reparsed, err := ParseNormalized(parsed.NormalizedConfig, ValidateOptions{})
-				if err != nil {
-					t.Fatalf("ParseNormalized(%s) failed: %v", tc.name, err)
-				}
-				if reparsed.NormalizedConfig != parsed.NormalizedConfig {
-					t.Fatalf("normalized config mismatch after round-trip for %s", tc.name)
-				}
+				require.NoError(t, err)
+				assert.Equal(t, parsed.NormalizedConfig, reparsed.NormalizedConfig)
 				assertNoSecretLeak(t, parsed, testUUID, realityPub)
 			})
 		}
@@ -686,12 +607,9 @@ func TestParseAndValidate_VLESSXHTTPExtra(t *testing.T) {
 			t.Run(tc.name, func(t *testing.T) {
 				t.Parallel()
 				_, err := ParseAndValidate(tc.raw, ValidateOptions{})
-				if !errors.Is(err, tc.wantIs) {
-					t.Fatalf("case %s: got err=%v, want %v", tc.name, err, tc.wantIs)
-				}
-				if strings.Contains(err.Error(), canary) || strings.Contains(err.Error(), testUUID) {
-					t.Fatalf("case %s: sensitive input leaked in error: %v", tc.name, err)
-				}
+				require.ErrorIs(t, err, tc.wantIs)
+				assert.NotContains(t, err.Error(), canary)
+				assert.NotContains(t, err.Error(), testUUID)
 			})
 		}
 	})
@@ -700,13 +618,11 @@ func TestParseAndValidate_VLESSXHTTPExtra(t *testing.T) {
 		t.Parallel()
 		// xhttp_extra on non-xhttp transport must fail closed.
 		nonXHTTP := `{"v":1,"protocol":"vless","host":"203.0.113.10","port":443,"vless":{"uuid":"` + testUUID + `","stream":{"network":"tcp","security":"tls","sni":"cdn.example.com","xhttp_extra":{"x_padding_bytes":"100-1000"}}}}`
-		if _, err := ParseNormalized(nonXHTTP, ValidateOptions{}); !errors.Is(err, ErrInvalidConfig) {
-			t.Fatalf("expected ErrInvalidConfig for xhttp_extra on tcp, got %v", err)
-		}
+		_, err := ParseNormalized(nonXHTTP, ValidateOptions{})
+		require.ErrorIs(t, err, ErrInvalidConfig)
 		// Inverted x_padding_bytes in normalized JSON must fail closed.
 		badRange := `{"v":1,"protocol":"vless","host":"203.0.113.10","port":443,"vless":{"uuid":"` + testUUID + `","stream":{"network":"xhttp","security":"tls","sni":"cdn.example.com","xhttp_extra":{"x_padding_bytes":"1000-100"}}}}`
-		if _, err := ParseNormalized(badRange, ValidateOptions{}); !errors.Is(err, ErrInvalidConfig) {
-			t.Fatalf("expected ErrInvalidConfig for inverted normalized x_padding_bytes, got %v", err)
-		}
+		_, err = ParseNormalized(badRange, ValidateOptions{})
+		require.ErrorIs(t, err, ErrInvalidConfig)
 	})
 }

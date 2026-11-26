@@ -11,10 +11,13 @@ import (
 	"errors"
 	"math/big"
 	"net"
-	"strings"
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
+	"github.com/stretchr/testify/require"
 )
 
 // startEphemeralTLSServer spins up a local TLS listener with a runtime-generated
@@ -23,13 +26,9 @@ func startEphemeralTLSServer(t *testing.T, dnsNames []string) (addr string, root
 	t.Helper()
 
 	priv, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	if err != nil {
-		t.Fatalf("generate ECDSA key: %v", err)
-	}
+	require.NoError(t, err)
 	serial, err := rand.Int(rand.Reader, new(big.Int).Lsh(big.NewInt(1), 62))
-	if err != nil {
-		t.Fatalf("generate serial: %v", err)
-	}
+	require.NoError(t, err)
 	tmpl := &x509.Certificate{
 		SerialNumber:          serial,
 		Subject:               pkix.Name{CommonName: dnsNames[0]},
@@ -42,13 +41,9 @@ func startEphemeralTLSServer(t *testing.T, dnsNames []string) (addr string, root
 		BasicConstraintsValid: true,
 	}
 	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &priv.PublicKey, priv)
-	if err != nil {
-		t.Fatalf("create certificate: %v", err)
-	}
+	require.NoError(t, err)
 	cert, err := x509.ParseCertificate(der)
-	if err != nil {
-		t.Fatalf("parse certificate: %v", err)
-	}
+	require.NoError(t, err)
 
 	pool := x509.NewCertPool()
 	pool.AddCert(cert)
@@ -76,23 +71,21 @@ func startEphemeralTLSServer(t *testing.T, dnsNames []string) (addr string, root
 	}
 
 	ln, err := tls.Listen("tcp", "127.0.0.1:0", tlsCfg)
-	if err != nil {
-		t.Fatalf("tls.Listen: %v", err)
-	}
+	require.NoError(t, err)
 
 	var wg sync.WaitGroup
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
 		for {
-			conn, err := ln.Accept()
-			if err != nil {
+			conn, acceptErr := ln.Accept()
+			if acceptErr != nil {
 				return
 			}
 			wg.Add(1)
 			go func(c net.Conn) {
 				defer wg.Done()
-				defer c.Close()
+				defer func() { _ = c.Close() }()
 				_ = c.SetDeadline(time.Now().Add(2 * time.Second))
 				if tc, ok := c.(*tls.Conn); ok {
 					_ = tc.Handshake()
@@ -139,9 +132,7 @@ func TestNetProber_TCPAndTLSHandshakeIPv4AndIPv6(t *testing.T) {
 			return d.DialContext(ctx, "tcp", tlsAddr)
 		},
 	})
-	if err != nil {
-		t.Fatalf("NewNetProber: %v", err)
-	}
+	require.NoError(t, err)
 
 	// IPv4 TLS/REALITY ClientHello probe.
 	resV4 := prober.Probe(context.Background(), ProbeTarget{
@@ -151,18 +142,12 @@ func TestNetProber_TCPAndTLSHandshakeIPv4AndIPv6(t *testing.T) {
 		Port:   443,
 		SNI:    "relay.example.com",
 	})
-	if !resV4.OK {
-		t.Fatalf("IPv4 TLS probe failed: %+v", resV4)
-	}
-	if resV4.Family != FamilyIPv4 || resV4.IP != "198.51.100.10" || resV4.Port != 443 {
-		t.Errorf("unexpected IPv4 CheckResult metadata: %+v", resV4)
-	}
-	if !strings.Contains(resV4.Detail, "sni=relay.example.com") {
-		t.Errorf("expected SNI in detail, got %q", resV4.Detail)
-	}
-	if !resV4.CheckedAt.Equal(fixedNow) {
-		t.Errorf("CheckedAt = %v, want %v", resV4.CheckedAt, fixedNow)
-	}
+	require.True(t, resV4.OK, "IPv4 TLS probe failed: %+v", resV4)
+	assert.Equal(t, FamilyIPv4, resV4.Family)
+	assert.Equal(t, "198.51.100.10", resV4.IP)
+	assert.Equal(t, 443, resV4.Port)
+	assert.Contains(t, resV4.Detail, "sni=relay.example.com")
+	assert.True(t, resV4.CheckedAt.Equal(fixedNow))
 
 	// IPv6 TLS/REALITY ClientHello probe.
 	resV6 := prober.Probe(context.Background(), ProbeTarget{
@@ -172,12 +157,9 @@ func TestNetProber_TCPAndTLSHandshakeIPv4AndIPv6(t *testing.T) {
 		Port:   443,
 		SNI:    "relay.example.com",
 	})
-	if !resV6.OK {
-		t.Fatalf("IPv6 TLS probe failed: %+v", resV6)
-	}
-	if resV6.Family != FamilyIPv6 || resV6.IP != "2001:db8::10" {
-		t.Errorf("unexpected IPv6 CheckResult metadata: %+v", resV6)
-	}
+	require.True(t, resV6.OK, "IPv6 TLS probe failed: %+v", resV6)
+	assert.Equal(t, FamilyIPv6, resV6.Family)
+	assert.Equal(t, "2001:db8::10", resV6.IP)
 
 	// Wrong SNI fails TLS certificate verification fail-closed.
 	resWrongSNI := prober.Probe(context.Background(), ProbeTarget{
@@ -186,12 +168,8 @@ func TestNetProber_TCPAndTLSHandshakeIPv4AndIPv6(t *testing.T) {
 		Port:   443,
 		SNI:    "wrong.example.com",
 	})
-	if resWrongSNI.OK {
-		t.Fatalf("expected wrong SNI probe to fail, got %+v", resWrongSNI)
-	}
-	if !strings.Contains(resWrongSNI.Detail, "tls handshake failed") {
-		t.Errorf("unexpected wrong-SNI detail: %q", resWrongSNI.Detail)
-	}
+	require.False(t, resWrongSNI.OK, "expected wrong SNI probe to fail")
+	assert.Contains(t, resWrongSNI.Detail, "tls handshake failed")
 
 	// TCP-only probe (no SNI).
 	resTCP := prober.Probe(context.Background(), ProbeTarget{
@@ -199,26 +177,21 @@ func TestNetProber_TCPAndTLSHandshakeIPv4AndIPv6(t *testing.T) {
 		IP:     "192.0.2.5",
 		Port:   443,
 	})
-	if !resTCP.OK || resTCP.Detail != "tcp ok" {
-		t.Fatalf("expected TCP-only probe ok, got %+v", resTCP)
-	}
+	require.True(t, resTCP.OK)
+	assert.Equal(t, "tcp ok", resTCP.Detail)
 
 	// Verify real SNIs observed on the TLS server.
 	snis := getSNIs()
-	if len(snis) < 3 {
-		t.Fatalf("expected >= 3 TLS ClientHello SNIs recorded, got %v", snis)
-	}
-	if snis[0] != "relay.example.com" || snis[1] != "relay.example.com" || snis[2] != "wrong.example.com" {
-		t.Errorf("unexpected SNI sequence: %v", snis)
-	}
+	require.GreaterOrEqual(t, len(snis), 3)
+	assert.Equal(t, []string{"relay.example.com", "relay.example.com", "wrong.example.com"}, snis[:3])
 
 	// Verify tcp4 and tcp6 dial routing.
 	mu.Lock()
 	gotDials := append([]string(nil), dials...)
 	mu.Unlock()
-	if gotDials[0] != "tcp4|198.51.100.10:443" || gotDials[1] != "tcp6|[2001:db8::10]:443" {
-		t.Errorf("unexpected dial targets: %v", gotDials)
-	}
+	require.GreaterOrEqual(t, len(gotDials), 2)
+	assert.Equal(t, "tcp4|198.51.100.10:443", gotDials[0])
+	assert.Equal(t, "tcp6|[2001:db8::10]:443", gotDials[1])
 }
 
 func TestNetProber_FailuresTimeoutAndForbiddenIP(t *testing.T) {
@@ -228,49 +201,41 @@ func TestNetProber_FailuresTimeoutAndForbiddenIP(t *testing.T) {
 	dialCalled := false
 	prober, err := NewNetProber(NetProberConfig{
 		Timeout: 200 * time.Millisecond,
-		DialContext: func(ctx context.Context, network, address string) (net.Conn, error) {
+		DialContext: func(_ context.Context, _, _ string) (net.Conn, error) {
 			dialCalled = true
 			return nil, errors.New("should not dial forbidden IP")
 		},
 	})
-	if err != nil {
-		t.Fatalf("NewNetProber: %v", err)
-	}
+	require.NoError(t, err)
 	resPriv := prober.Probe(context.Background(), ProbeTarget{
 		NodeID: 1,
 		IP:     "10.250.0.1",
 		Port:   443,
 		SNI:    "relay.example.com",
 	})
-	if resPriv.OK || dialCalled {
-		t.Fatalf("forbidden IP must fail before dialing; res=%+v dialCalled=%v", resPriv, dialCalled)
-	}
+	assert.False(t, resPriv.OK)
+	assert.False(t, dialCalled, "forbidden IP must fail before dialing")
 
 	// 2. Dial error reported cleanly.
 	failProber, err := NewNetProber(NetProberConfig{
 		Timeout: 200 * time.Millisecond,
-		DialContext: func(ctx context.Context, network, address string) (net.Conn, error) {
+		DialContext: func(_ context.Context, _, _ string) (net.Conn, error) {
 			return nil, errors.New("connection refused")
 		},
 	})
-	if err != nil {
-		t.Fatalf("NewNetProber: %v", err)
-	}
+	require.NoError(t, err)
 	resErr := failProber.Probe(context.Background(), ProbeTarget{
 		NodeID: 2,
 		IP:     "203.0.113.10",
 		Port:   443,
 		SNI:    "exit.example.com",
 	})
-	if resErr.OK || !strings.Contains(resErr.Detail, "tcp connect failed") {
-		t.Fatalf("expected tcp connect failure, got %+v", resErr)
-	}
+	assert.False(t, resErr.OK)
+	assert.Contains(t, resErr.Detail, "tcp connect failed")
 
 	// 3. Stalled TCP server causes TLS handshake timeout cleanly.
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatalf("net.Listen: %v", err)
-	}
+	require.NoError(t, err)
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
@@ -278,7 +243,7 @@ func TestNetProber_FailuresTimeoutAndForbiddenIP(t *testing.T) {
 		if acceptErr != nil {
 			return
 		}
-		defer conn.Close()
+		defer func() { _ = conn.Close() }()
 		// Hold open without responding until client times out and closes.
 		buf := make([]byte, 16)
 		_, _ = conn.Read(buf)
@@ -291,23 +256,20 @@ func TestNetProber_FailuresTimeoutAndForbiddenIP(t *testing.T) {
 
 	timeoutProber, err := NewNetProber(NetProberConfig{
 		Timeout: 80 * time.Millisecond,
-		DialContext: func(ctx context.Context, network, address string) (net.Conn, error) {
+		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
 			var d net.Dialer
 			return d.DialContext(ctx, "tcp", ln.Addr().String())
 		},
 	})
-	if err != nil {
-		t.Fatalf("NewNetProber: %v", err)
-	}
+	require.NoError(t, err)
 	resTimeout := timeoutProber.Probe(context.Background(), ProbeTarget{
 		NodeID: 3,
 		IP:     "198.51.100.33",
 		Port:   443,
 		SNI:    "relay.example.com",
 	})
-	if resTimeout.OK || !strings.Contains(resTimeout.Detail, "tls handshake failed") {
-		t.Fatalf("expected TLS handshake timeout failure, got %+v", resTimeout)
-	}
+	assert.False(t, resTimeout.OK)
+	assert.Contains(t, resTimeout.Detail, "tls handshake failed")
 }
 
 type fakeProber struct {
@@ -342,12 +304,16 @@ func (f *fakeProber) Probe(_ context.Context, target ProbeTarget) CheckResult {
 type memoryCheckStore struct {
 	mu      sync.Mutex
 	records []CheckResult
+	err     error
 }
 
 func (s *memoryCheckStore) RecordIPCheck(_ context.Context, result CheckResult) error {
 	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.err != nil {
+		return s.err
+	}
 	s.records = append(s.records, result)
-	s.mu.Unlock()
 	return nil
 }
 
@@ -383,9 +349,7 @@ func TestMonitor_ConsecutiveFailuresDegradationAndRecovery(t *testing.T) {
 			evMu.Unlock()
 		},
 	})
-	if err != nil {
-		t.Fatalf("NewMonitor: %v", err)
-	}
+	require.NoError(t, err)
 
 	nodes := []MonitoredNode{
 		{
@@ -408,69 +372,48 @@ func TestMonitor_ConsecutiveFailuresDegradationAndRecovery(t *testing.T) {
 	// Cycles 1 & 2: below threshold (3), no degradation event yet.
 	for i := 1; i <= 2; i++ {
 		res, err := mon.RunOnce(context.Background(), nodes)
-		if err != nil {
-			t.Fatalf("RunOnce #%d error: %v", i, err)
-		}
-		if len(res) != 2 {
-			t.Fatalf("expected 2 results (disabled node skipped), got %d", len(res))
-		}
-		if got := mon.ConsecutiveFailures(10, "198.51.100.10"); got != i {
-			t.Fatalf("cycle %d: consecutive failures = %d, want %d", i, got, i)
-		}
-		if got := mon.ConsecutiveFailures(10, "2001:db8::10"); got != 0 {
-			t.Fatalf("cycle %d: healthy IPv6 failures = %d, want 0", i, got)
-		}
-		if mon.IsDegraded(10, "198.51.100.10") {
-			t.Fatalf("cycle %d: should not be degraded before threshold", i)
-		}
+		require.NoError(t, err)
+		require.Len(t, res, 2, "disabled node must be skipped")
+		assert.Equal(t, i, mon.ConsecutiveFailures(10, "198.51.100.10"))
+		assert.Equal(t, 0, mon.ConsecutiveFailures(10, "2001:db8::10"))
+		assert.False(t, mon.IsDegraded(10, "198.51.100.10"))
 	}
 
 	evMu.Lock()
-	if len(events) != 0 {
-		t.Fatalf("expected 0 events before threshold, got %+v", events)
-	}
+	assert.Empty(t, events)
 	evMu.Unlock()
 
 	// Cycle 3: crosses threshold -> fires degradation event once.
-	if _, err := mon.RunOnce(context.Background(), nodes); err != nil {
-		t.Fatalf("RunOnce #3: %v", err)
-	}
-	if !mon.IsDegraded(10, "198.51.100.10") {
-		t.Fatal("expected IPv4 to be degraded after 3 failures")
-	}
+	_, err = mon.RunOnce(context.Background(), nodes)
+	require.NoError(t, err)
+	assert.True(t, mon.IsDegraded(10, "198.51.100.10"))
 
 	// Cycle 4: still failing -> counter increments to 4, no duplicate degradation alert.
-	if _, err := mon.RunOnce(context.Background(), nodes); err != nil {
-		t.Fatalf("RunOnce #4: %v", err)
-	}
-	if got := mon.ConsecutiveFailures(10, "198.51.100.10"); got != 4 {
-		t.Fatalf("expected 4 consecutive failures, got %d", got)
-	}
+	_, err = mon.RunOnce(context.Background(), nodes)
+	require.NoError(t, err)
+	assert.Equal(t, 4, mon.ConsecutiveFailures(10, "198.51.100.10"))
 
 	evMu.Lock()
-	if len(events) != 1 || !events[0].Degraded || events[0].ConsecutiveFailures != 3 || events[0].IP != "198.51.100.10" {
-		t.Fatalf("unexpected degradation events after 4 failures: %+v", events)
-	}
+	require.Len(t, events, 1)
+	assert.True(t, events[0].Degraded)
+	assert.Equal(t, 3, events[0].ConsecutiveFailures)
+	assert.Equal(t, "198.51.100.10", events[0].IP)
 	evMu.Unlock()
 
 	// Cycle 5: IPv4 recovers -> resets counter and emits recovery event.
 	fp.set("198.51.100.10", true, "tls 1.3 ok")
-	if _, err := mon.RunOnce(context.Background(), nodes); err != nil {
-		t.Fatalf("RunOnce #5: %v", err)
-	}
-	if mon.IsDegraded(10, "198.51.100.10") || mon.ConsecutiveFailures(10, "198.51.100.10") != 0 {
-		t.Fatal("expected degraded state and failure count cleared after recovery")
-	}
+	_, err = mon.RunOnce(context.Background(), nodes)
+	require.NoError(t, err)
+	assert.False(t, mon.IsDegraded(10, "198.51.100.10"))
+	assert.Equal(t, 0, mon.ConsecutiveFailures(10, "198.51.100.10"))
 
 	evMu.Lock()
-	if len(events) != 2 || events[1].Degraded || events[1].ConsecutiveFailures != 0 {
-		t.Fatalf("expected recovery event as second event, got %+v", events)
-	}
+	require.Len(t, events, 2)
+	assert.False(t, events[1].Degraded)
+	assert.Equal(t, 0, events[1].ConsecutiveFailures)
 	evMu.Unlock()
 
-	if total := len(store.all()); total != 10 {
-		t.Errorf("expected 10 persisted CheckResults (5 cycles * 2 IPs), got %d", total)
-	}
+	assert.Len(t, store.all(), 10)
 }
 
 func TestMonitor_RunPeriodicAndGracefulStop(t *testing.T) {
@@ -485,9 +428,7 @@ func TestMonitor_RunPeriodicAndGracefulStop(t *testing.T) {
 		Store:    store,
 		Interval: 20 * time.Millisecond,
 	})
-	if err != nil {
-		t.Fatalf("NewMonitor: %v", err)
-	}
+	require.NoError(t, err)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 75*time.Millisecond)
 	defer cancel()
@@ -500,33 +441,27 @@ func TestMonitor_RunPeriodicAndGracefulStop(t *testing.T) {
 			Enabled:    true,
 		}}, nil
 	})
-	if !errors.Is(err, context.DeadlineExceeded) {
-		t.Fatalf("Monitor.Run returned %v, want context.DeadlineExceeded", err)
-	}
-	if got := len(store.all()); got < 2 {
-		t.Fatalf("expected at least 2 periodic check records, got %d", got)
-	}
+	require.ErrorIs(t, err, context.DeadlineExceeded)
+	assert.GreaterOrEqual(t, len(store.all()), 2)
 }
 
 func TestMonitor_CancelledContextDoesNotTriggerFalseDegradation(t *testing.T) {
 	t.Parallel()
 
-	fp := &fakeProber{}
-	fp.set("192.0.2.10", false, "cancelled")
+	// MockProber with zero expectations verifies Probe is never called when ctx is already canceled.
+	mockProber := NewMockProber(t)
 	store := &memoryCheckStore{}
 	degradedCalled := false
 
 	mon, err := NewMonitor(MonitorConfig{
-		Prober:           fp,
+		Prober:           mockProber,
 		Store:            store,
 		FailureThreshold: 1,
 		OnDegradation: func(_ context.Context, _ DegradationEvent) {
 			degradedCalled = true
 		},
 	})
-	if err != nil {
-		t.Fatalf("NewMonitor: %v", err)
-	}
+	require.NoError(t, err)
 
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
@@ -537,10 +472,51 @@ func TestMonitor_CancelledContextDoesNotTriggerFalseDegradation(t *testing.T) {
 		PublicIPv4: "192.0.2.10",
 		Enabled:    true,
 	}})
-	if !errors.Is(err, context.Canceled) {
-		t.Fatalf("expected context.Canceled, got %v", err)
+	require.ErrorIs(t, err, context.Canceled)
+	assert.False(t, degradedCalled, "canceled context must not fire degradation alerts")
+	assert.False(t, mon.IsDegraded(1, "192.0.2.10"))
+	assert.Empty(t, store.all(), "canceled context must not record bogus failures")
+}
+
+func TestMonitor_CheckNodeWithMockProberAndStoreError(t *testing.T) {
+	t.Parallel()
+
+	mockProber := NewMockProber(t)
+	wantTarget := ProbeTarget{
+		NodeID:   42,
+		NodeName: "edge-42",
+		IP:       "198.51.100.42",
+		Family:   FamilyIPv4,
+		Port:     DefaultProbePort,
+		SNI:      "edge.example.com",
 	}
-	if degradedCalled || mon.IsDegraded(1, "192.0.2.10") || len(store.all()) != 0 {
-		t.Fatalf("cancelled context must not record bogus failures or degradation alerts")
+	wantResult := CheckResult{
+		NodeID: 42,
+		IP:     "198.51.100.42",
+		Family: FamilyIPv4,
+		Port:   DefaultProbePort,
+		OK:     true,
+		RTTMs:  9,
+		Detail: "tls 1.3 ok",
 	}
+	mockProber.EXPECT().Probe(mock.Anything, wantTarget).Return(wantResult).Once()
+
+	storeErr := errors.New("sqlite write failed")
+	store := &memoryCheckStore{err: storeErr}
+	mon, err := NewMonitor(MonitorConfig{
+		Prober: mockProber,
+		Store:  store,
+	})
+	require.NoError(t, err)
+
+	results, err := mon.CheckNode(context.Background(), MonitoredNode{
+		ID:         42,
+		Name:       "edge-42",
+		PublicIPv4: "198.51.100.42",
+		SNI:        "edge.example.com",
+		Enabled:    true,
+	})
+	require.ErrorIs(t, err, storeErr)
+	require.Len(t, results, 1)
+	assert.Equal(t, wantResult, results[0])
 }

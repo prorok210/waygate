@@ -126,7 +126,31 @@ func (c *SysMetricsCollector) Collect() (proto.SystemMetrics, error) {
 		diskUsedPct = (float64(diskUsed) * 100.0) / float64(diskTotal)
 	}
 
+	cpuPct, netRxBps, netTxBps := c.updateRates(now, cpuCur, netCur)
+
+	return proto.SystemMetrics{
+		CPUPct:         clampPct(cpuPct),
+		MemUsedBytes:   memUsed,
+		MemTotalBytes:  memTotal,
+		MemAvailBytes:  memAvail,
+		NetRxBytes:     netCur.rxBytes,
+		NetTxBytes:     netCur.txBytes,
+		NetRxBps:       netRxBps,
+		NetTxBps:       netTxBps,
+		DiskUsedBytes:  diskUsed,
+		DiskTotalBytes: diskTotal,
+		DiskUsedPct:    clampPct(diskUsedPct),
+		Load1:          load1,
+		Load5:          load5,
+		Load15:         load15,
+		UptimeSec:      uptimeSec,
+	}, nil
+}
+
+func (c *SysMetricsCollector) updateRates(now time.Time, cpuCur cpuSnapshot, netCur netSnapshot) (float64, uint64, uint64) {
 	c.mu.Lock()
+	defer c.mu.Unlock()
+
 	var cpuPct float64
 	if c.hasPrevCPU && cpuCur.total > c.prevCPU.total && cpuCur.idle >= c.prevCPU.idle {
 		deltaTotal := cpuCur.total - c.prevCPU.total
@@ -153,29 +177,12 @@ func (c *SysMetricsCollector) Collect() (proto.SystemMetrics, error) {
 	c.prevNet = netCur
 	c.prevNetTime = now
 	c.hasPrevNet = true
-	c.mu.Unlock()
-
-	return proto.SystemMetrics{
-		CPUPct:         clampPct(cpuPct),
-		MemUsedBytes:   memUsed,
-		MemTotalBytes:  memTotal,
-		MemAvailBytes:  memAvail,
-		NetRxBytes:     netCur.rxBytes,
-		NetTxBytes:     netCur.txBytes,
-		NetRxBps:       netRxBps,
-		NetTxBps:       netTxBps,
-		DiskUsedBytes:  diskUsed,
-		DiskTotalBytes: diskTotal,
-		DiskUsedPct:    clampPct(diskUsedPct),
-		Load1:          load1,
-		Load5:          load5,
-		Load15:         load15,
-		UptimeSec:      uptimeSec,
-	}, nil
+	return cpuPct, netRxBps, netTxBps
 }
 
 func (c *SysMetricsCollector) readProcFile(name string) ([]byte, error) {
 	path := filepath.Join(c.procRoot, name)
+	//nolint:gosec // G304: hardcoded /proc pseudo-file name joined with configured procRoot and opened with O_NOFOLLOW
 	f, err := os.OpenFile(path, os.O_RDONLY|openNoFollow, 0)
 	if err != nil {
 		if isSymlinkOpenErr(err) {
@@ -183,7 +190,7 @@ func (c *SysMetricsCollector) readProcFile(name string) ([]byte, error) {
 		}
 		return nil, fmt.Errorf("agent: open %s: %w", name, err)
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 
 	lr := &io.LimitedReader{R: f, N: maxProcFileBytes + 1}
 	data, err := io.ReadAll(lr)
@@ -244,26 +251,13 @@ func (c *SysMetricsCollector) readMemInfo() (total, avail, used uint64, err erro
 
 	scanner := bufio.NewScanner(bytes.NewReader(data))
 	for scanner.Scan() {
-		line := strings.TrimSpace(scanner.Text())
-		if line == "" {
-			continue
+		key, bytesVal, ok, perr := parseMemInfoLine(scanner.Text())
+		if perr != nil {
+			return 0, 0, 0, perr
 		}
-		key, rest, ok := strings.Cut(line, ":")
 		if !ok {
 			continue
 		}
-		fields := strings.Fields(rest)
-		if len(fields) == 0 {
-			continue
-		}
-		kib, perr := strconv.ParseUint(fields[0], 10, 64)
-		if perr != nil {
-			return 0, 0, 0, fmt.Errorf("agent: parse /proc/meminfo %s: %w", key, perr)
-		}
-		if kib > maxKiBNoOverflow {
-			return 0, 0, 0, fmt.Errorf("agent: /proc/meminfo %s overflow", key)
-		}
-		bytesVal := kib * kibibyteToBytes
 		switch key {
 		case "MemTotal":
 			memTotal = bytesVal
@@ -292,6 +286,29 @@ func (c *SysMetricsCollector) readMemInfo() (total, avail, used uint64, err erro
 		memAvail = memTotal
 	}
 	return memTotal, memAvail, memTotal - memAvail, nil
+}
+
+func parseMemInfoLine(rawLine string) (string, uint64, bool, error) {
+	line := strings.TrimSpace(rawLine)
+	if line == "" {
+		return "", 0, false, nil
+	}
+	key, rest, ok := strings.Cut(line, ":")
+	if !ok {
+		return "", 0, false, nil
+	}
+	fields := strings.Fields(rest)
+	if len(fields) == 0 {
+		return "", 0, false, nil
+	}
+	kib, err := strconv.ParseUint(fields[0], 10, 64)
+	if err != nil {
+		return "", 0, false, fmt.Errorf("agent: parse /proc/meminfo %s: %w", key, err)
+	}
+	if kib > maxKiBNoOverflow {
+		return "", 0, false, fmt.Errorf("agent: /proc/meminfo %s overflow", key)
+	}
+	return key, kib * kibibyteToBytes, true, nil
 }
 
 func (c *SysMetricsCollector) readNetDev() (netSnapshot, error) {

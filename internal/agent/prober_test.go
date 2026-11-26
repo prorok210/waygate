@@ -18,8 +18,32 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
 	"github.com/prorok210/waygate/internal/proto"
 )
+
+func requireMap(t *testing.T, v any) map[string]any {
+	t.Helper()
+	m, ok := v.(map[string]any)
+	require.True(t, ok, "expected map[string]any, got %T", v)
+	return m
+}
+
+func requireSlice(t *testing.T, v any) []any {
+	t.Helper()
+	s, ok := v.([]any)
+	require.True(t, ok, "expected []any, got %T", v)
+	return s
+}
+
+func requireString(t *testing.T, v any) string {
+	t.Helper()
+	s, ok := v.(string)
+	require.True(t, ok, "expected string, got %T", v)
+	return s
+}
 
 // localSOCKS5Process implements ProbeProcess by running a minimal RFC 1928 SOCKS5
 // TCP forwarder on the exact loopback address written into the isolated probe config.
@@ -86,7 +110,7 @@ func (p *localSOCKS5Process) Wait() error {
 }
 
 func handleTestSOCKS5Conn(c net.Conn) {
-	defer c.Close()
+	defer func() { _ = c.Close() }()
 
 	// Greeting: VER, NMETHODS, METHODS...
 	var hdr [2]byte
@@ -145,7 +169,7 @@ func handleTestSOCKS5Conn(c net.Conn) {
 		_, _ = c.Write([]byte{0x05, 0x05, 0x00, 0x01, 0, 0, 0, 0, 0, 0})
 		return
 	}
-	defer up.Close()
+	defer func() { _ = up.Close() }()
 
 	// Success reply with 127.0.0.1:0 bound address.
 	if _, err := c.Write([]byte{0x05, 0x00, 0x00, 0x01, 127, 0, 0, 1, 0, 0}); err != nil {
@@ -233,9 +257,7 @@ func TestProberIsolatedSOCKS5AndCleanup(t *testing.T) {
 		TempBaseDir:         baseTemp,
 		AllowPrivateTargets: true,
 	})
-	if err != nil {
-		t.Fatalf("NewProber: %v", err)
-	}
+	require.NoError(t, err)
 
 	ctx := context.Background()
 
@@ -246,44 +268,34 @@ func TestProberIsolatedSOCKS5AndCleanup(t *testing.T) {
 		ProbeURL:     targetSrv.URL + "/ip",
 		TimeoutSec:   5,
 	})
-	if err != nil {
-		t.Fatalf("Probe /ip: %v", err)
-	}
-	if !resp.OK || resp.StatusCode != http.StatusOK || resp.EgressIP != "203.0.113.42" || resp.RTTMs < 0 {
-		t.Fatalf("unexpected probe response: %+v", resp)
-	}
+	require.NoError(t, err)
+	assert.True(t, resp.OK)
+	assert.Equal(t, http.StatusOK, resp.StatusCode)
+	assert.Equal(t, "203.0.113.42", resp.EgressIP)
+	assert.GreaterOrEqual(t, resp.RTTMs, int64(0))
 
 	launcher.mu.Lock()
 	cfgDir := launcher.lastCfgDir
-	dirMode := launcher.lastDirMode
-	fileMode := launcher.lastFileMode
+	gotDirMode := launcher.lastDirMode
+	gotFileMode := launcher.lastFileMode
 	rawCfg := launcher.lastCfgBytes
 	proc := launcher.lastProc
 	launcher.mu.Unlock()
 
-	if dirMode != 0o700 {
-		t.Fatalf("temp probe dir mode = %04o, want 0700", dirMode)
-	}
-	if fileMode != 0o600 {
-		t.Fatalf("temp probe config mode = %04o, want 0600", fileMode)
-	}
-	if !proc.killed.Load() {
-		t.Fatalf("temp probe process was not killed on completion")
-	}
-	if _, err := os.Stat(cfgDir); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("temp probe dir was not removed after probe: %s", cfgDir)
-	}
+	assert.Equal(t, os.FileMode(0o700), gotDirMode)
+	assert.Equal(t, os.FileMode(0o600), gotFileMode)
+	assert.True(t, proc.killed.Load(), "temp probe process was not killed on completion")
+	_, err = os.Stat(cfgDir)
+	require.ErrorIs(t, err, os.ErrNotExist)
 
 	// Verify isolated config contains probe-socks inbound on 127.0.0.1 and probe-outbound tag.
 	var parsedCfg map[string]any
-	if err := json.Unmarshal(rawCfg, &parsedCfg); err != nil {
-		t.Fatalf("parse isolated config: %v", err)
-	}
-	outbounds := parsedCfg["outbounds"].([]any)
-	firstOut := outbounds[0].(map[string]any)
-	if firstOut["tag"] != "probe-outbound" || firstOut["protocol"] != "vless" {
-		t.Fatalf("unexpected isolated outbound: %+v", firstOut)
-	}
+	require.NoError(t, json.Unmarshal(rawCfg, &parsedCfg))
+	outbounds := requireSlice(t, parsedCfg["outbounds"])
+	require.NotEmpty(t, outbounds)
+	firstOut := requireMap(t, outbounds[0])
+	assert.Equal(t, "probe-outbound", firstOut["tag"])
+	assert.Equal(t, "vless", firstOut["protocol"])
 
 	// 2. 204 No Content succeeds with empty EgressIP.
 	validSOCKS := json.RawMessage(`{"protocol":"socks","settings":{"servers":[{"address":"203.0.113.50","port":1080}]}}`)
@@ -292,12 +304,10 @@ func TestProberIsolatedSOCKS5AndCleanup(t *testing.T) {
 		ProbeURL:     targetSrv.URL + "/204",
 		TimeoutSec:   3,
 	})
-	if err != nil {
-		t.Fatalf("Probe /204: %v", err)
-	}
-	if !resp204.OK || resp204.StatusCode != http.StatusNoContent || resp204.EgressIP != "" {
-		t.Fatalf("unexpected 204 probe resp: %+v", resp204)
-	}
+	require.NoError(t, err)
+	assert.True(t, resp204.OK)
+	assert.Equal(t, http.StatusNoContent, resp204.StatusCode)
+	assert.Empty(t, resp204.EgressIP)
 
 	// 3. Timeout kills temp process and removes temp dir cleanly.
 	respTimeout, err := prober.Probe(ctx, proto.ProbeUpstreamRequest{
@@ -305,22 +315,17 @@ func TestProberIsolatedSOCKS5AndCleanup(t *testing.T) {
 		ProbeURL:     targetSrv.URL + "/hang",
 		TimeoutSec:   1,
 	})
-	if err != nil {
-		t.Fatalf("Probe /hang unexpected error: %v", err)
-	}
-	if respTimeout.OK || respTimeout.Error == "" {
-		t.Fatalf("expected timeout failure response, got %+v", respTimeout)
-	}
+	require.NoError(t, err)
+	assert.False(t, respTimeout.OK)
+	assert.NotEmpty(t, respTimeout.Error)
+
 	launcher.mu.Lock()
 	hangDir := launcher.lastCfgDir
 	hangProc := launcher.lastProc
 	launcher.mu.Unlock()
-	if !hangProc.killed.Load() {
-		t.Fatalf("hanging probe process was not killed on timeout")
-	}
-	if _, err := os.Stat(hangDir); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("hanging probe temp dir was not removed on timeout")
-	}
+	assert.True(t, hangProc.killed.Load(), "hanging probe process was not killed on timeout")
+	_, err = os.Stat(hangDir)
+	require.ErrorIs(t, err, os.ErrNotExist)
 }
 
 func TestProberValidationAndURLGuard(t *testing.T) {
@@ -328,9 +333,7 @@ func TestProberValidationAndURLGuard(t *testing.T) {
 		Launcher:        &socksProbeLauncher{},
 		DefaultProbeURL: "https://example.com/ip",
 	})
-	if err != nil {
-		t.Fatalf("NewProber: %v", err)
-	}
+	require.NoError(t, err)
 	ctx := context.Background()
 
 	// Invalid outbound_json cases (including disallowed protocols, proxy chaining, and private/malformed destinations).
@@ -409,9 +412,7 @@ func TestProberValidationAndURLGuard(t *testing.T) {
 			ProbeURL:     "https://example.com/ip",
 			TimeoutSec:   2,
 		})
-		if !errors.Is(err, ErrInvalidProbeRequest) {
-			t.Fatalf("outbound %q should fail with ErrInvalidProbeRequest, got %v", raw, err)
-		}
+		require.ErrorIs(t, err, ErrInvalidProbeRequest, "outbound %q", raw)
 	}
 
 	// All 7 allowlisted proxy protocols with public destinations pass parseAndValidateOutboundJSON.
@@ -426,17 +427,15 @@ func TestProberValidationAndURLGuard(t *testing.T) {
 		`{"protocol":"wireguard","settings":{"address":["10.250.0.2/32"],"peers":[{"endpoint":"[2001:db8::50]:51820"}]}}`,
 	}
 	for _, raw := range validOutbounds {
-		if _, err := parseAndValidateOutboundJSON(json.RawMessage(raw), false); err != nil {
-			t.Fatalf("valid outbound %q unexpectedly failed: %v", raw, err)
-		}
+		_, err := parseAndValidateOutboundJSON(json.RawMessage(raw), false)
+		require.NoError(t, err, "valid outbound %q", raw)
 	}
 
 	// All 11 allowlisted streamSettings.network transports (plus empty string) pass validation.
 	for _, netName := range []string{"", "tcp", "raw", "ws", "grpc", "xhttp", "splithttp", "http", "h2", "httpupgrade", "kcp", "quic", "XHTTP"} {
 		raw := `{"protocol":"vless","streamSettings":{"network":"` + netName + `"},"settings":{"vnext":[{"address":"203.0.113.50","port":443}]}}`
-		if _, err := parseAndValidateOutboundJSON(json.RawMessage(raw), false); err != nil {
-			t.Fatalf("allowlisted streamSettings.network %q unexpectedly failed: %v", netName, err)
-		}
+		_, err := parseAndValidateOutboundJSON(json.RawMessage(raw), false)
+		require.NoError(t, err, "allowlisted streamSettings.network %q", netName)
 	}
 
 	// Invalid timeout_sec cases (using a valid public outbound so timeout check is actually exercised).
@@ -446,9 +445,7 @@ func TestProberValidationAndURLGuard(t *testing.T) {
 			ProbeURL:     "https://example.com/ip",
 			TimeoutSec:   badTimeout,
 		})
-		if !errors.Is(err, ErrInvalidProbeRequest) {
-			t.Fatalf("timeout %d should fail with ErrInvalidProbeRequest, got %v", badTimeout, err)
-		}
+		require.ErrorIs(t, err, ErrInvalidProbeRequest, "timeout %d", badTimeout)
 	}
 
 	// Disallowed probe URLs (SSRF/private/loopback/non-canonical IPv4/SIIT/6to4/Teredo/strict ports/reserved/non-HTTP).
@@ -492,9 +489,8 @@ func TestProberValidationAndURLGuard(t *testing.T) {
 		"http://203.0.113.10:08080/ip",
 	}
 	for _, u := range badURLs {
-		if _, err := ValidateProbeURL(u, false); !errors.Is(err, ErrInvalidProbeURL) {
-			t.Fatalf("ValidateProbeURL(%q) should fail, got %v", u, err)
-		}
+		_, err := ValidateProbeURL(u, false)
+		require.ErrorIs(t, err, ErrInvalidProbeURL, "ValidateProbeURL(%q)", u)
 	}
 
 	// Allowed public-style RFC 5737 / example.com URLs.
@@ -504,9 +500,8 @@ func TestProberValidationAndURLGuard(t *testing.T) {
 		"https://[2001:db8::1]/ip",
 	}
 	for _, u := range goodURLs {
-		if _, err := ValidateProbeURL(u, false); err != nil {
-			t.Fatalf("ValidateProbeURL(%q) should succeed, got %v", u, err)
-		}
+		_, err := ValidateProbeURL(u, false)
+		require.NoError(t, err, "ValidateProbeURL(%q)", u)
 	}
 }
 
@@ -522,29 +517,22 @@ func TestBuildIsolatedProbeConfigPrivateIPBlockRule(t *testing.T) {
 
 	// Production mode (!allowPrivateTargets): must use IPOnDemand and route private/reserved CIDRs to block ahead of probe-outbound.
 	rawProd, err := buildIsolatedProbeConfig(18080, outbound, false)
-	if err != nil {
-		t.Fatalf("buildIsolatedProbeConfig(allowPrivate=false): %v", err)
-	}
+	require.NoError(t, err)
 	var prodCfg map[string]any
-	if err := json.Unmarshal(rawProd, &prodCfg); err != nil {
-		t.Fatalf("unmarshal prod config: %v", err)
-	}
-	routing := prodCfg["routing"].(map[string]any)
-	if got := routing["domainStrategy"]; got != "IPOnDemand" {
-		t.Fatalf("domainStrategy = %v, want IPOnDemand", got)
-	}
-	rules := routing["rules"].([]any)
-	if len(rules) != 2 {
-		t.Fatalf("len(routing.rules) = %d, want 2", len(rules))
-	}
-	blockRule := rules[0].(map[string]any)
-	if blockRule["outboundTag"] != "block" || blockRule["type"] != "field" {
-		t.Fatalf("rules[0] = %+v, want block rule ahead of probe-outbound", blockRule)
-	}
-	ipListRaw := blockRule["ip"].([]any)
+	require.NoError(t, json.Unmarshal(rawProd, &prodCfg))
+	routing := requireMap(t, prodCfg["routing"])
+	assert.Equal(t, "IPOnDemand", routing["domainStrategy"])
+
+	rules := requireSlice(t, routing["rules"])
+	require.Len(t, rules, 2)
+	blockRule := requireMap(t, rules[0])
+	assert.Equal(t, "block", blockRule["outboundTag"])
+	assert.Equal(t, "field", blockRule["type"])
+
+	ipListRaw := requireSlice(t, blockRule["ip"])
 	ipSet := make(map[string]bool, len(ipListRaw))
 	for _, item := range ipListRaw {
-		ipSet[item.(string)] = true
+		ipSet[requireString(t, item)] = true
 	}
 	requiredCIDRs := []string{
 		"0.0.0.0/8",
@@ -573,35 +561,22 @@ func TestBuildIsolatedProbeConfigPrivateIPBlockRule(t *testing.T) {
 		"ff00::/8",
 	}
 	for _, cidr := range requiredCIDRs {
-		if !ipSet[cidr] {
-			t.Fatalf("probe block rule missing required CIDR %q", cidr)
-		}
+		assert.True(t, ipSet[cidr], "probe block rule missing required CIDR %q", cidr)
 	}
-	if ipSet["203.0.113.0/24"] || ipSet["2001:db8::/32"] {
-		t.Fatalf("probe block rule must not block RFC 5737 / RFC 3849 test ranges")
-	}
+	assert.False(t, ipSet["203.0.113.0/24"], "probe block rule must not block RFC 5737 test range")
+	assert.False(t, ipSet["2001:db8::/32"], "probe block rule must not block RFC 3849 test range")
 
-	probeRule := rules[1].(map[string]any)
-	if probeRule["outboundTag"] != "probe-outbound" {
-		t.Fatalf("rules[1].outboundTag = %v, want probe-outbound", probeRule["outboundTag"])
-	}
+	probeRule := requireMap(t, rules[1])
+	assert.Equal(t, "probe-outbound", probeRule["outboundTag"])
 
 	// Test mode (allowPrivateTargets=true): preserves AsIs without blocking local test server.
 	rawTest, err := buildIsolatedProbeConfig(18080, outbound, true)
-	if err != nil {
-		t.Fatalf("buildIsolatedProbeConfig(allowPrivate=true): %v", err)
-	}
+	require.NoError(t, err)
 	var testCfg map[string]any
-	if err := json.Unmarshal(rawTest, &testCfg); err != nil {
-		t.Fatalf("unmarshal test config: %v", err)
-	}
-	testRouting := testCfg["routing"].(map[string]any)
-	if got := testRouting["domainStrategy"]; got != "AsIs" {
-		t.Fatalf("allowPrivate domainStrategy = %v, want AsIs", got)
-	}
-	if got := len(testRouting["rules"].([]any)); got != 1 {
-		t.Fatalf("allowPrivate len(rules) = %d, want 1", got)
-	}
+	require.NoError(t, json.Unmarshal(rawTest, &testCfg))
+	testRouting := requireMap(t, testCfg["routing"])
+	assert.Equal(t, "AsIs", testRouting["domainStrategy"])
+	assert.Len(t, requireSlice(t, testRouting["rules"]), 1)
 }
 
 func TestMkdirTemp0700CreatesPrivateLeafAndRejectsSymlinkBase(t *testing.T) {
@@ -609,51 +584,31 @@ func TestMkdirTemp0700CreatesPrivateLeafAndRejectsSymlinkBase(t *testing.T) {
 
 	// Creating a probe temp dir inside a 0755 base dir succeeds and creates a 0700 leaf dir.
 	looseBase := filepath.Join(base, "loose-base")
-	if err := os.Mkdir(looseBase, 0o755); err != nil {
-		t.Fatalf("mkdir loose: %v", err)
-	}
-	if err := os.Chmod(looseBase, 0o755); err != nil {
-		t.Fatalf("chmod loose: %v", err)
-	}
+	require.NoError(t, os.Mkdir(looseBase, 0o755))
+	require.NoError(t, os.Chmod(looseBase, 0o755))
 	// Secret leaf dir check directly rejects looseBase (0755).
-	if err := ensureDirNoSymlink(looseBase); !errors.Is(err, ErrInsecurePermissions) {
-		t.Fatalf("ensureDirNoSymlink(0755) err = %v, want ErrInsecurePermissions", err)
-	}
+	require.ErrorIs(t, ensureDirNoSymlink(looseBase), ErrInsecurePermissions)
+
 	tmpInLoose, err := mkdirTemp0700(looseBase, "waygate-probe-test-")
-	if err != nil {
-		t.Fatalf("mkdirTemp0700(looseBase): %v", err)
-	}
-	defer os.RemoveAll(tmpInLoose)
+	require.NoError(t, err)
+	defer func() { _ = os.RemoveAll(tmpInLoose) }()
 	fi, err := os.Lstat(tmpInLoose)
-	if err != nil {
-		t.Fatalf("lstat temp dir: %v", err)
-	}
-	if fi.Mode().Perm() != 0o700 {
-		t.Fatalf("temp dir mode = %04o, want 0700", fi.Mode().Perm())
-	}
+	require.NoError(t, err)
+	assert.Equal(t, os.FileMode(0o700), fi.Mode().Perm())
 
 	// Symlink base dir is rejected fail-closed.
 	symBase := filepath.Join(base, "sym-base")
-	if err := os.Symlink(looseBase, symBase); err != nil {
-		t.Fatalf("symlink base: %v", err)
-	}
-	if _, err := mkdirTemp0700(symBase, "waygate-probe-"); !errors.Is(err, ErrSymlink) {
-		t.Fatalf("mkdirTemp0700(symlink base) err = %v, want ErrSymlink", err)
-	}
+	require.NoError(t, os.Symlink(looseBase, symBase))
+	_, err = mkdirTemp0700(symBase, "waygate-probe-")
+	require.ErrorIs(t, err, ErrSymlink)
 
 	// Default system temp root ("") creates a 0700 leaf temp dir cleanly.
 	tmpDir, err := mkdirTemp0700("", "waygate-probe-test-")
-	if err != nil {
-		t.Fatalf("mkdirTemp0700(default temp root): %v", err)
-	}
-	defer os.RemoveAll(tmpDir)
+	require.NoError(t, err)
+	defer func() { _ = os.RemoveAll(tmpDir) }()
 	fi2, err := os.Lstat(tmpDir)
-	if err != nil {
-		t.Fatalf("lstat default temp dir: %v", err)
-	}
-	if fi2.Mode().Perm() != 0o700 {
-		t.Fatalf("default temp dir mode = %04o, want 0700", fi2.Mode().Perm())
-	}
+	require.NoError(t, err)
+	assert.Equal(t, os.FileMode(0o700), fi2.Mode().Perm())
 }
 
 func TestBuildIsolatedProbeConfigWireGuardNoKernelTun(t *testing.T) {
@@ -693,26 +648,21 @@ func TestBuildIsolatedProbeConfigWireGuardNoKernelTun(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			raw, err := buildIsolatedProbeConfig(18080, tc.outbound, false)
-			if err != nil {
-				t.Fatalf("buildIsolatedProbeConfig: %v", err)
-			}
+			require.NoError(t, err)
 			var parsed map[string]any
-			if err := json.Unmarshal(raw, &parsed); err != nil {
-				t.Fatalf("unmarshal: %v", err)
-			}
-			out := parsed["outbounds"].([]any)[0].(map[string]any)
-			settings := out["settings"].(map[string]any)
-			if v, ok := settings["noKernelTun"].(bool); !ok || !v {
-				t.Fatalf("expected noKernelTun=true in isolated WireGuard config, got %+v", settings)
-			}
-			if _, hasWrongCase := settings["NoKernelTun"]; hasWrongCase {
-				t.Fatalf("alternate-cased NoKernelTun key should be removed: %+v", settings)
-			}
+			require.NoError(t, json.Unmarshal(raw, &parsed))
+			out := requireMap(t, requireSlice(t, parsed["outbounds"])[0])
+			settings := requireMap(t, out["settings"])
+			v, ok := settings["noKernelTun"].(bool)
+			require.True(t, ok)
+			assert.True(t, v)
+			_, hasWrongCase := settings["NoKernelTun"]
+			assert.False(t, hasWrongCase, "alternate-cased NoKernelTun key should be removed")
+
 			// Original caller map must remain unmutated.
-			origSettings := tc.outbound["settings"].(map[string]any)
-			if _, exists := origSettings["noKernelTun"]; exists {
-				t.Fatalf("caller outbound settings map was mutated: %+v", origSettings)
-			}
+			origSettings := requireMap(t, tc.outbound["settings"])
+			_, exists := origSettings["noKernelTun"]
+			assert.False(t, exists, "caller outbound settings map was mutated")
 		})
 	}
 }
@@ -765,9 +715,7 @@ func TestProberDNSResolutionAndIPPinning(t *testing.T) {
 				return nil, errors.New("nxdomain")
 			},
 		})
-		if err != nil {
-			t.Fatalf("NewProber: %v", err)
-		}
+		require.NoError(t, err)
 
 		rejectedOutbounds := []string{
 			`{"protocol":"vless","settings":{"vnext":[{"address":"loopback.example.com","port":443}]}}`,
@@ -785,16 +733,10 @@ func TestProberDNSResolutionAndIPPinning(t *testing.T) {
 				ProbeURL:     "https://example.com/ip",
 				TimeoutSec:   2,
 			})
-			if !errors.Is(err, ErrInvalidProbeRequest) {
-				t.Fatalf("outbound %s expected ErrInvalidProbeRequest, got %v", raw, err)
-			}
+			require.ErrorIs(t, err, ErrInvalidProbeRequest, "outbound %s", raw)
 		}
-		if launcher.calls != 0 {
-			t.Fatalf("launcher must not be invoked when DNS validation fails, got %d calls", launcher.calls)
-		}
-		if !sawDeadline.Load() {
-			t.Fatalf("expected LookupIP to receive a bounded context with deadline")
-		}
+		assert.Equal(t, 0, launcher.calls, "launcher must not be invoked when DNS validation fails")
+		assert.True(t, sawDeadline.Load(), "expected LookupIP to receive a bounded context with deadline")
 	})
 
 	t.Run("pins_validated_ip_and_preserves_sni_and_transport_hosts", func(t *testing.T) {
@@ -816,31 +758,23 @@ func TestProberDNSResolutionAndIPPinning(t *testing.T) {
 				return nil, errors.New("unexpected host: " + host)
 			},
 		})
-		if err != nil {
-			t.Fatalf("NewProber: %v", err)
-		}
+		require.NoError(t, err)
 
 		probeAndCapture := func(rawOutbound string) map[string]any {
 			t.Helper()
-			resp, err := prober.Probe(ctx, proto.ProbeUpstreamRequest{
+			resp, probeErr := prober.Probe(ctx, proto.ProbeUpstreamRequest{
 				OutboundJSON: json.RawMessage(rawOutbound),
 				ProbeURL:     "https://example.com/ip",
 				TimeoutSec:   2,
 			})
-			if err != nil {
-				t.Fatalf("Probe(%s) unexpected validation err: %v", rawOutbound, err)
-			}
-			if resp.OK {
-				t.Fatalf("expected capture launcher stop error")
-			}
+			require.NoError(t, probeErr)
+			require.False(t, resp.OK, "expected capture launcher stop error")
 			launcher.mu.Lock()
 			cfgBytes := append([]byte(nil), launcher.lastCfgBytes...)
 			launcher.mu.Unlock()
 			var cfg map[string]any
-			if err := json.Unmarshal(cfgBytes, &cfg); err != nil {
-				t.Fatalf("unmarshal captured config: %v", err)
-			}
-			return cfg["outbounds"].([]any)[0].(map[string]any)
+			require.NoError(t, json.Unmarshal(cfgBytes, &cfg))
+			return requireMap(t, requireSlice(t, cfg["outbounds"])[0])
 		}
 
 		// 1. VLESS + TLS + WS without explicit serverName/host -> pins IP, sets tlsSettings.serverName & wsSettings.host.
@@ -849,17 +783,11 @@ func TestProberDNSResolutionAndIPPinning(t *testing.T) {
 			"settings":{"vnext":[{"address":"proxy.example.com","port":443,"users":[{"id":"00000000-0000-4000-8000-000000000001","encryption":"none"}]}]},
 			"streamSettings":{"network":"ws","security":"tls","wsSettings":{"path":"/ws"}}
 		}`)
-		vnext1 := out1["settings"].(map[string]any)["vnext"].([]any)[0].(map[string]any)
-		if vnext1["address"] != "203.0.113.50" {
-			t.Fatalf("vnext[0].address = %v, want pinned 203.0.113.50", vnext1["address"])
-		}
-		stream1 := out1["streamSettings"].(map[string]any)
-		if sni := stream1["tlsSettings"].(map[string]any)["serverName"]; sni != "proxy.example.com" {
-			t.Fatalf("tlsSettings.serverName = %v, want proxy.example.com", sni)
-		}
-		if wsHost := stream1["wsSettings"].(map[string]any)["host"]; wsHost != "proxy.example.com" {
-			t.Fatalf("wsSettings.host = %v, want proxy.example.com", wsHost)
-		}
+		vnext1 := requireMap(t, requireSlice(t, requireMap(t, out1["settings"])["vnext"])[0])
+		assert.Equal(t, "203.0.113.50", vnext1["address"])
+		stream1 := requireMap(t, out1["streamSettings"])
+		assert.Equal(t, "proxy.example.com", requireMap(t, stream1["tlsSettings"])["serverName"])
+		assert.Equal(t, "proxy.example.com", requireMap(t, stream1["wsSettings"])["host"])
 
 		// 2. VLESS + REALITY + XHTTP with explicit REALITY serverName and empty xhttp host -> preserves REALITY SNI and sets xhttp host.
 		out2 := probeAndCapture(`{
@@ -872,17 +800,11 @@ func TestProberDNSResolutionAndIPPinning(t *testing.T) {
 				"xhttpSettings":{"path":"/x"}
 			}
 		}`)
-		vnext2 := out2["settings"].(map[string]any)["vnext"].([]any)[0].(map[string]any)
-		if vnext2["address"] != "198.51.100.20" {
-			t.Fatalf("vnext[0].address = %v, want pinned 198.51.100.20", vnext2["address"])
-		}
-		stream2 := out2["streamSettings"].(map[string]any)
-		if sni := stream2["realitySettings"].(map[string]any)["serverName"]; sni != "www.example.com" {
-			t.Fatalf("realitySettings.serverName = %v, want preserved www.example.com", sni)
-		}
-		if xHost := stream2["xhttpSettings"].(map[string]any)["host"]; xHost != "edge.example.com" {
-			t.Fatalf("xhttpSettings.host = %v, want edge.example.com", xHost)
-		}
+		vnext2 := requireMap(t, requireSlice(t, requireMap(t, out2["settings"])["vnext"])[0])
+		assert.Equal(t, "198.51.100.20", vnext2["address"])
+		stream2 := requireMap(t, out2["streamSettings"])
+		assert.Equal(t, "www.example.com", requireMap(t, stream2["realitySettings"])["serverName"])
+		assert.Equal(t, "edge.example.com", requireMap(t, stream2["xhttpSettings"])["host"])
 
 		// 3. Trojan + HTTP/2 + explicit TLS serverName -> pins servers[0].address, preserves TLS SNI, populates httpSettings.host.
 		out3 := probeAndCapture(`{
@@ -890,41 +812,31 @@ func TestProberDNSResolutionAndIPPinning(t *testing.T) {
 			"settings":{"servers":[{"address":"proxy.example.com","port":443}]},
 			"streamSettings":{"network":"http","security":"tls","tlsSettings":{"serverName":"custom-sni.example.com"}}
 		}`)
-		srv3 := out3["settings"].(map[string]any)["servers"].([]any)[0].(map[string]any)
-		if srv3["address"] != "203.0.113.50" {
-			t.Fatalf("servers[0].address = %v, want 203.0.113.50", srv3["address"])
-		}
-		stream3 := out3["streamSettings"].(map[string]any)
-		if sni := stream3["tlsSettings"].(map[string]any)["serverName"]; sni != "custom-sni.example.com" {
-			t.Fatalf("explicit tlsSettings.serverName was overwritten: %v", sni)
-		}
-		httpHosts := stream3["httpSettings"].(map[string]any)["host"].([]any)
-		if len(httpHosts) != 1 || httpHosts[0] != "proxy.example.com" {
-			t.Fatalf("httpSettings.host = %+v, want [proxy.example.com]", httpHosts)
-		}
+		srv3 := requireMap(t, requireSlice(t, requireMap(t, out3["settings"])["servers"])[0])
+		assert.Equal(t, "203.0.113.50", srv3["address"])
+		stream3 := requireMap(t, out3["streamSettings"])
+		assert.Equal(t, "custom-sni.example.com", requireMap(t, stream3["tlsSettings"])["serverName"])
+		httpHosts := requireSlice(t, requireMap(t, stream3["httpSettings"])["host"])
+		assert.Equal(t, []any{"proxy.example.com"}, httpHosts)
 
 		// 4. Flat settings.address pinning.
 		out4 := probeAndCapture(`{
 			"protocol":"socks",
 			"settings":{"address":"proxy.example.com","port":1080}
 		}`)
-		if addr := out4["settings"].(map[string]any)["address"]; addr != "203.0.113.50" {
-			t.Fatalf("settings.address = %v, want 203.0.113.50", addr)
-		}
+		assert.Equal(t, "203.0.113.50", requireMap(t, out4["settings"])["address"])
 
 		// 5. WireGuard peer endpoint IPv6 pinning + noKernelTun: true enforcement.
 		out5 := probeAndCapture(`{
 			"protocol":"wireguard",
 			"settings":{"address":["10.250.0.2/32"],"peers":[{"endpoint":"wg.example.com:51820"}]}
 		}`)
-		wgSettings := out5["settings"].(map[string]any)
-		peer0 := wgSettings["peers"].([]any)[0].(map[string]any)
-		if peer0["endpoint"] != "[2001:db8::50]:51820" {
-			t.Fatalf("wireguard peer endpoint = %v, want [2001:db8::50]:51820", peer0["endpoint"])
-		}
-		if noKT, ok := wgSettings["noKernelTun"].(bool); !ok || !noKT {
-			t.Fatalf("wireguard noKernelTun = %v, want true", wgSettings["noKernelTun"])
-		}
+		wgSettings := requireMap(t, out5["settings"])
+		peer0 := requireMap(t, requireSlice(t, wgSettings["peers"])[0])
+		assert.Equal(t, "[2001:db8::50]:51820", peer0["endpoint"])
+		noKT, ok := wgSettings["noKernelTun"].(bool)
+		require.True(t, ok)
+		assert.True(t, noKT)
 
 		// 6. Alternate-case Tag key is stripped so only canonical tag="probe-outbound" remains.
 		out6 := probeAndCapture(`{
@@ -932,11 +844,8 @@ func TestProberDNSResolutionAndIPPinning(t *testing.T) {
 			"protocol":"socks",
 			"settings":{"servers":[{"address":"proxy.example.com","port":1080}]}
 		}`)
-		if out6["tag"] != "probe-outbound" {
-			t.Fatalf("out6.tag = %v, want probe-outbound", out6["tag"])
-		}
-		if _, hasAltTag := out6["Tag"]; hasAltTag {
-			t.Fatalf("alternate-case Tag key must be removed: %+v", out6)
-		}
+		assert.Equal(t, "probe-outbound", out6["tag"])
+		_, hasAltTag := out6["Tag"]
+		assert.False(t, hasAltTag, "alternate-case Tag key must be removed")
 	})
 }

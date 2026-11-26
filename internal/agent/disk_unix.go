@@ -16,8 +16,8 @@ func statDiskDefault(path string) (usedBytes, totalBytes uint64, err error) {
 		return 0, 0, fmt.Errorf("statfs %s: non-positive block size", path)
 	}
 	bsize := uint64(st.Bsize)
-	total := uint64(st.Blocks) * bsize
-	free := uint64(st.Bfree) * bsize
+	total := st.Blocks * bsize
+	free := st.Bfree * bsize
 	if free > total {
 		free = total
 	}

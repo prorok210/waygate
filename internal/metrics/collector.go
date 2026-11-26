@@ -68,45 +68,26 @@ func NewCollector(
 	if samples == nil {
 		return nil, errors.New("sample store is required")
 	}
+	normalized, err := normalizeCollectorConfig(cfg)
+	if err != nil {
+		return nil, err
+	}
+	return &Collector{
+		cfg:     normalized,
+		fetcher: fetcher,
+		samples: samples,
+		traffic: traffic,
+		alerts:  alerts,
+	}, nil
+}
 
-	if cfg.PollInterval == 0 {
-		cfg.PollInterval = DefaultPollInterval
+func normalizeCollectorConfig(cfg CollectorConfig) (CollectorConfig, error) {
+	if err := validateCollectorTimeouts(&cfg); err != nil {
+		return CollectorConfig{}, err
 	}
-	if cfg.PollInterval < MinPollInterval || cfg.PollInterval > MaxPollInterval {
-		return nil, fmt.Errorf("poll interval %s must be between %s and %s", cfg.PollInterval, MinPollInterval, MaxPollInterval)
+	if err := validateCollectorRetentionAndConcurrency(&cfg); err != nil {
+		return CollectorConfig{}, err
 	}
-
-	if cfg.NodeTimeout == 0 {
-		cfg.NodeTimeout = DefaultNodeTimeout
-	}
-	if cfg.NodeTimeout <= 0 {
-		return nil, errors.New("node timeout must be positive")
-	}
-	if cfg.NodeTimeout > cfg.PollInterval {
-		return nil, fmt.Errorf("node timeout %s must not exceed poll interval %s", cfg.NodeTimeout, cfg.PollInterval)
-	}
-
-	if cfg.MaxConcurrency == 0 {
-		cfg.MaxConcurrency = DefaultMaxConcurrency
-	}
-	if cfg.MaxConcurrency < 0 {
-		return nil, errors.New("max concurrency must be positive")
-	}
-
-	if cfg.Retention == 0 {
-		cfg.Retention = DefaultRetention
-	}
-	if cfg.Retention < 0 {
-		return nil, errors.New("retention duration must be positive")
-	}
-
-	if cfg.RetentionCheckInterval == 0 {
-		cfg.RetentionCheckInterval = DefaultRetentionCheckInterval
-	}
-	if cfg.RetentionCheckInterval < 0 {
-		return nil, errors.New("retention check interval must be positive")
-	}
-
 	if cfg.Clock == nil {
 		cfg.Clock = time.Now
 	}
@@ -116,14 +97,48 @@ func NewCollector(
 			return t.C, t.Stop
 		}
 	}
+	return cfg, nil
+}
 
-	return &Collector{
-		cfg:     cfg,
-		fetcher: fetcher,
-		samples: samples,
-		traffic: traffic,
-		alerts:  alerts,
-	}, nil
+func validateCollectorTimeouts(cfg *CollectorConfig) error {
+	if cfg.PollInterval == 0 {
+		cfg.PollInterval = DefaultPollInterval
+	}
+	if cfg.PollInterval < MinPollInterval || cfg.PollInterval > MaxPollInterval {
+		return fmt.Errorf("poll interval %s must be between %s and %s", cfg.PollInterval, MinPollInterval, MaxPollInterval)
+	}
+	if cfg.NodeTimeout == 0 {
+		cfg.NodeTimeout = DefaultNodeTimeout
+	}
+	if cfg.NodeTimeout <= 0 {
+		return errors.New("node timeout must be positive")
+	}
+	if cfg.NodeTimeout > cfg.PollInterval {
+		return fmt.Errorf("node timeout %s must not exceed poll interval %s", cfg.NodeTimeout, cfg.PollInterval)
+	}
+	return nil
+}
+
+func validateCollectorRetentionAndConcurrency(cfg *CollectorConfig) error {
+	if cfg.MaxConcurrency == 0 {
+		cfg.MaxConcurrency = DefaultMaxConcurrency
+	}
+	if cfg.MaxConcurrency < 0 {
+		return errors.New("max concurrency must be positive")
+	}
+	if cfg.Retention == 0 {
+		cfg.Retention = DefaultRetention
+	}
+	if cfg.Retention < 0 {
+		return errors.New("retention duration must be positive")
+	}
+	if cfg.RetentionCheckInterval == 0 {
+		cfg.RetentionCheckInterval = DefaultRetentionCheckInterval
+	}
+	if cfg.RetentionCheckInterval < 0 {
+		return errors.New("retention check interval must be positive")
+	}
+	return nil
 }
 
 // CollectOnce executes a single bounded-concurrency polling cycle across all enabled nodes.
@@ -136,56 +151,44 @@ func (c *Collector) CollectOnce(ctx context.Context) ([]NodeSnapshot, error) {
 	if err != nil {
 		return nil, fmt.Errorf("list nodes: %w", err)
 	}
+	enabled := filterEnabledNodes(nodes)
 
+	nowUnix := c.cfg.Clock().UTC().Unix()
+	snapshots, errs := c.fetchEnabledSnapshots(ctx, enabled, nowUnix)
+
+	if err := ctx.Err(); err != nil {
+		errs = append(errs, err)
+		if ferr := c.flushTrafficOnShutdown(ctx, snapshots, nowUnix); ferr != nil {
+			errs = append(errs, ferr)
+		}
+		return snapshots, errors.Join(errs...)
+	}
+
+	errs = append(errs, c.persistAndEvaluateSnapshots(ctx, snapshots, nowUnix)...)
+	return snapshots, errors.Join(errs...)
+}
+
+func filterEnabledNodes(nodes []NodeTarget) []NodeTarget {
 	enabled := make([]NodeTarget, 0, len(nodes))
 	for _, n := range nodes {
 		if n.Enabled {
 			enabled = append(enabled, n)
 		}
 	}
+	return enabled
+}
 
-	now := c.cfg.Clock().UTC()
-	nowUnix := now.Unix()
+func (c *Collector) fetchEnabledSnapshots(ctx context.Context, enabled []NodeTarget, nowUnix int64) ([]NodeSnapshot, []error) {
 	snapshots := make([]NodeSnapshot, len(enabled))
 	fetchErrs := make([]error, len(enabled))
 
 	sem := make(chan struct{}, c.cfg.MaxConcurrency)
 	var wg sync.WaitGroup
-
 	for i, node := range enabled {
 		wg.Add(1)
 		go func(idx int, target NodeTarget) {
 			defer wg.Done()
-
-			select {
-			case sem <- struct{}{}:
-				defer func() { <-sem }()
-			case <-ctx.Done():
-				fetchErrs[idx] = ctx.Err()
-				snapshots[idx] = unreachableSnapshot(target, nowUnix, ctx.Err())
-				return
-			}
-
-			nodeCtx, cancel := context.WithTimeout(ctx, c.cfg.NodeTimeout)
-			defer cancel()
-
-			snap, fetchErr := c.fetcher.FetchSnapshot(nodeCtx, target)
-			if fetchErr != nil {
-				fetchErrs[idx] = fmt.Errorf("fetch node %s (%d): %w", target.Name, target.ID, fetchErr)
-				snapshots[idx] = unreachableSnapshot(target, nowUnix, fetchErr)
-				return
-			}
-
-			if snap.NodeID == 0 {
-				snap.NodeID = target.ID
-			}
-			if snap.NodeName == "" {
-				snap.NodeName = target.Name
-			}
-			if snap.Timestamp <= 0 {
-				snap.Timestamp = nowUnix
-			}
-			snapshots[idx] = snap
+			snapshots[idx], fetchErrs[idx] = c.fetchOneNode(ctx, sem, target, nowUnix)
 		}(i, node)
 	}
 	wg.Wait()
@@ -196,52 +199,90 @@ func (c *Collector) CollectOnce(ctx context.Context) ([]NodeSnapshot, error) {
 			errs = append(errs, ferr)
 		}
 	}
+	return snapshots, errs
+}
 
-	if err := ctx.Err(); err != nil {
-		errs = append(errs, err)
-		if c.traffic != nil {
-			aggregated := aggregateTrafficDeltas(snapshots)
-			if len(aggregated) > 0 {
-				flushCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), defaultShutdownTrafficFlushTimeout)
-				defer cancel()
-				if ferr := c.traffic.ApplyTrafficDeltas(flushCtx, 0, nowUnix, aggregated); ferr != nil {
-					errs = append(errs, fmt.Errorf("flush traffic deltas on shutdown: %w", ferr))
-				}
-			}
-		}
-		return snapshots, errors.Join(errs...)
+func (c *Collector) fetchOneNode(ctx context.Context, sem chan struct{}, target NodeTarget, nowUnix int64) (NodeSnapshot, error) {
+	select {
+	case sem <- struct{}{}:
+		defer func() { <-sem }()
+	case <-ctx.Done():
+		return unreachableSnapshot(target, nowUnix, ctx.Err()), ctx.Err()
 	}
 
+	nodeCtx, cancel := context.WithTimeout(ctx, c.cfg.NodeTimeout)
+	defer cancel()
+
+	snap, fetchErr := c.fetcher.FetchSnapshot(nodeCtx, target)
+	if fetchErr != nil {
+		return unreachableSnapshot(target, nowUnix, fetchErr), fmt.Errorf("fetch node %s (%d): %w", target.Name, target.ID, fetchErr)
+	}
+	if snap.NodeID == 0 {
+		snap.NodeID = target.ID
+	}
+	if snap.NodeName == "" {
+		snap.NodeName = target.Name
+	}
+	if snap.Timestamp <= 0 {
+		snap.Timestamp = nowUnix
+	}
+	return snap, nil
+}
+
+func (c *Collector) flushTrafficOnShutdown(ctx context.Context, snapshots []NodeSnapshot, nowUnix int64) error {
+	if c.traffic == nil {
+		return nil
+	}
+	aggregated := aggregateTrafficDeltas(snapshots)
+	if len(aggregated) == 0 {
+		return nil
+	}
+	flushCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), defaultShutdownTrafficFlushTimeout)
+	defer cancel()
+	if ferr := c.traffic.ApplyTrafficDeltas(flushCtx, 0, nowUnix, aggregated); ferr != nil {
+		return fmt.Errorf("flush traffic deltas on shutdown: %w", ferr)
+	}
+	return nil
+}
+
+func (c *Collector) persistAndEvaluateSnapshots(ctx context.Context, snapshots []NodeSnapshot, nowUnix int64) []error {
+	var errs []error
 	for _, snap := range snapshots {
 		if err := c.samples.InsertSample(ctx, snap.ToSample()); err != nil {
 			errs = append(errs, fmt.Errorf("insert sample for node %d: %w", snap.NodeID, err))
 		}
 	}
-
-	if c.traffic != nil {
-		aggregated := aggregateTrafficDeltas(snapshots)
-		trafficCtx := ctx
-		var cancelTraffic context.CancelFunc
-		if trafficCtx.Err() != nil && len(aggregated) > 0 {
-			trafficCtx, cancelTraffic = context.WithTimeout(context.WithoutCancel(ctx), defaultShutdownTrafficFlushTimeout)
-		}
-		if trafficCtx.Err() == nil {
-			if err := c.traffic.ApplyTrafficDeltas(trafficCtx, 0, nowUnix, aggregated); err != nil {
-				errs = append(errs, fmt.Errorf("apply traffic deltas: %w", err))
-			}
-		}
-		if cancelTraffic != nil {
-			cancelTraffic()
-		}
+	if err := c.applyTrafficDeltas(ctx, snapshots, nowUnix); err != nil {
+		errs = append(errs, err)
 	}
-
 	if c.alerts != nil {
 		if _, err := c.alerts.Evaluate(ctx, snapshots); err != nil {
 			errs = append(errs, fmt.Errorf("evaluate alerts: %w", err))
 		}
 	}
+	return errs
+}
 
-	return snapshots, errors.Join(errs...)
+func (c *Collector) applyTrafficDeltas(ctx context.Context, snapshots []NodeSnapshot, nowUnix int64) error {
+	if c.traffic == nil {
+		return nil
+	}
+	aggregated := aggregateTrafficDeltas(snapshots)
+	trafficCtx := ctx
+	var cancelTraffic context.CancelFunc
+	if trafficCtx.Err() != nil && len(aggregated) > 0 {
+		trafficCtx, cancelTraffic = context.WithTimeout(context.WithoutCancel(ctx), defaultShutdownTrafficFlushTimeout)
+	}
+	if cancelTraffic != nil {
+		defer cancelTraffic()
+	}
+	if trafficCtx.Err() != nil {
+		return nil
+	}
+	if err := c.traffic.ApplyTrafficDeltas(trafficCtx, 0, nowUnix, aggregated); err != nil {
+		return fmt.Errorf("apply traffic deltas: %w", err)
+	}
+	return nil
 }
 
 func aggregateTrafficDeltas(snapshots []NodeSnapshot) []TrafficDelta {
@@ -309,7 +350,7 @@ func (c *Collector) PruneRetention(ctx context.Context, now time.Time) (int64, e
 	return deleted, nil
 }
 
-// Run executes the periodic polling and retention loop until ctx is cancelled.
+// Run executes the periodic polling and retention loop until ctx is canceled.
 // It returns nil on clean context cancellation.
 func (c *Collector) Run(ctx context.Context) error {
 	if ctx.Err() != nil {

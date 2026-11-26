@@ -16,6 +16,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
 	"github.com/prorok210/waygate/internal/pki"
 	"github.com/prorok210/waygate/internal/proto"
 )
@@ -32,51 +35,31 @@ func makeTestPKIBundle(t *testing.T) testPKIBundle {
 	t.Helper()
 
 	ca, err := pki.InitCA()
-	if err != nil {
-		t.Fatalf("InitCA: %v", err)
-	}
+	require.NoError(t, err)
 	nodeCert, err := pki.IssueNodeCert(
 		ca,
 		"exit-1",
 		[]netip.Addr{netip.MustParseAddr("127.0.0.1")},
 		[]string{"exit-1.example.com"},
 	)
-	if err != nil {
-		t.Fatalf("IssueNodeCert: %v", err)
-	}
+	require.NoError(t, err)
 	clientCert, err := pki.IssueClientCert(ca)
-	if err != nil {
-		t.Fatalf("IssueClientCert: %v", err)
-	}
+	require.NoError(t, err)
 	wrongCNCert, err := pki.IssueClientCert(ca, pki.WithCommonName("unauthorized-client"))
-	if err != nil {
-		t.Fatalf("IssueClientCert wrong CN: %v", err)
-	}
+	require.NoError(t, err)
 	otherCA, err := pki.InitCA(pki.WithCommonName("untrusted-ca"))
-	if err != nil {
-		t.Fatalf("InitCA other: %v", err)
-	}
+	require.NoError(t, err)
 	otherClientCert, err := pki.IssueClientCert(otherCA)
-	if err != nil {
-		t.Fatalf("IssueClientCert other CA: %v", err)
-	}
+	require.NoError(t, err)
 
 	srvTLS, err := pki.ServerTLSConfig(ca.CertPEM, nodeCert.CertPEM, nodeCert.KeyPEM, pki.DefaultClientCN)
-	if err != nil {
-		t.Fatalf("ServerTLSConfig: %v", err)
-	}
+	require.NoError(t, err)
 	cliTLS, err := pki.ClientTLSConfig(ca.CertPEM, clientCert.CertPEM, clientCert.KeyPEM, "127.0.0.1")
-	if err != nil {
-		t.Fatalf("ClientTLSConfig: %v", err)
-	}
+	require.NoError(t, err)
 	wrongTLS, err := pki.ClientTLSConfig(ca.CertPEM, wrongCNCert.CertPEM, wrongCNCert.KeyPEM, "127.0.0.1")
-	if err != nil {
-		t.Fatalf("ClientTLSConfig wrong CN: %v", err)
-	}
+	require.NoError(t, err)
 	untrustedTLS, err := pki.ClientTLSConfig(ca.CertPEM, otherClientCert.CertPEM, otherClientCert.KeyPEM, "127.0.0.1")
-	if err != nil {
-		t.Fatalf("ClientTLSConfig untrusted: %v", err)
-	}
+	require.NoError(t, err)
 
 	return testPKIBundle{
 		ca:         ca,
@@ -96,9 +79,7 @@ func TestValidateListenAddr(t *testing.T) {
 		"[fd00:db8::1]:9223",
 	}
 	for _, addr := range allowed {
-		if err := ValidateListenAddr(addr); err != nil {
-			t.Fatalf("ValidateListenAddr(%q) expected allowed, got %v", addr, err)
-		}
+		require.NoError(t, ValidateListenAddr(addr), "ValidateListenAddr(%q)", addr)
 	}
 
 	rejected := []string{
@@ -125,15 +106,11 @@ func TestValidateListenAddr(t *testing.T) {
 		"127.0.0.1",
 	}
 	for _, addr := range rejected {
-		if err := ValidateListenAddr(addr); !errors.Is(err, ErrInvalidListenAddr) {
-			t.Fatalf("ValidateListenAddr(%q) expected ErrInvalidListenAddr, got %v", addr, err)
-		}
+		require.ErrorIs(t, ValidateListenAddr(addr), ErrInvalidListenAddr, "ValidateListenAddr(%q)", addr)
 	}
 
 	for _, badLoopback := range []string{"127.0.0.1:+10085", "127.0.0.1:010085", "127.0.0.1:-1", "[::1]:+10085"} {
-		if err := ValidateLoopbackAddr(badLoopback); !errors.Is(err, ErrInvalidLoopbackAddr) {
-			t.Fatalf("ValidateLoopbackAddr(%q) expected ErrInvalidLoopbackAddr, got %v", badLoopback, err)
-		}
+		require.ErrorIs(t, ValidateLoopbackAddr(badLoopback), ErrInvalidLoopbackAddr, "ValidateLoopbackAddr(%q)", badLoopback)
 	}
 }
 
@@ -149,35 +126,32 @@ func TestServerMTLSAllEndpointsAndSecurity(t *testing.T) {
 		HealthCheckAttempts: 2,
 		HealthCheckInterval: time.Millisecond,
 	})
-	if err != nil {
-		t.Fatalf("NewXrayManager: %v", err)
-	}
-	if _, err := NewServer(ServerConfig{
+	require.NoError(t, err)
+
+	_, err = NewServer(ServerConfig{
 		ListenAddr:  "0.0.0.0:9223",
 		TLSConfig:   bundle.serverTLS,
 		XrayManager: xrayMgr,
-	}); !errors.Is(err, ErrInvalidListenAddr) {
-		t.Fatalf("expected ErrInvalidListenAddr for 0.0.0.0, got %v", err)
-	}
-	if _, err := NewServer(ServerConfig{
+	})
+	require.ErrorIs(t, err, ErrInvalidListenAddr)
+
+	_, err = NewServer(ServerConfig{
 		ListenAddr:  "203.0.113.10:9223",
 		TLSConfig:   bundle.serverTLS,
 		XrayManager: xrayMgr,
-	}); !errors.Is(err, ErrInvalidListenAddr) {
-		t.Fatalf("expected ErrInvalidListenAddr for public IP, got %v", err)
-	}
+	})
+	require.ErrorIs(t, err, ErrInvalidListenAddr)
 
 	// Reject TLSConfig missing client identity verification hook (CN/SAN pinning).
 	unpinnedTLS := bundle.serverTLS.Clone()
 	unpinnedTLS.VerifyConnection = nil
 	unpinnedTLS.VerifyPeerCertificate = nil
-	if _, err := NewServer(ServerConfig{
+	_, err = NewServer(ServerConfig{
 		ListenAddr:  "127.0.0.1:9223",
 		TLSConfig:   unpinnedTLS,
 		XrayManager: xrayMgr,
-	}); !errors.Is(err, ErrInvalidServerConfig) {
-		t.Fatalf("expected ErrInvalidServerConfig when VerifyConnection and VerifyPeerCertificate are nil, got %v", err)
-	}
+	})
+	require.ErrorIs(t, err, ErrInvalidServerConfig)
 
 	// Prepare fixture /proc metrics + mock gRPC + isolated SOCKS5 prober.
 	procDir := t.TempDir()
@@ -204,7 +178,7 @@ func TestServerMTLSAllEndpointsAndSecurity(t *testing.T) {
 		},
 	}
 
-	probeTarget := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	probeTarget := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write([]byte("198.51.100.77\n"))
 	}))
@@ -216,9 +190,7 @@ func TestServerMTLSAllEndpointsAndSecurity(t *testing.T) {
 		TempBaseDir:         t.TempDir(),
 		AllowPrivateTargets: true,
 	})
-	if err != nil {
-		t.Fatalf("NewProber: %v", err)
-	}
+	require.NoError(t, err)
 
 	srv, err := NewServer(ServerConfig{
 		ListenAddr:   "127.0.0.1:9223",
@@ -231,14 +203,10 @@ func TestServerMTLSAllEndpointsAndSecurity(t *testing.T) {
 		Prober:       prober,
 		Clock:        func() time.Time { return now },
 	})
-	if err != nil {
-		t.Fatalf("NewServer: %v", err)
-	}
+	require.NoError(t, err)
 
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatalf("net.Listen: %v", err)
-	}
+	require.NoError(t, err)
 	srvCtx, cancelSrv := context.WithCancel(context.Background())
 	srvDone := make(chan error, 1)
 	go func() {
@@ -246,16 +214,12 @@ func TestServerMTLSAllEndpointsAndSecurity(t *testing.T) {
 	}()
 	t.Cleanup(func() {
 		cancelSrv()
-		if serr := <-srvDone; serr != nil {
-			t.Errorf("Server.Serve returned error: %v", serr)
-		}
+		require.NoError(t, <-srvDone)
 	})
 
 	baseURL := "https://" + ln.Addr().String()
 	client, err := proto.NewAgentClient(baseURL, bundle.clientTLS, 5*time.Second)
-	if err != nil {
-		t.Fatalf("NewAgentClient: %v", err)
-	}
+	require.NoError(t, err)
 	defer client.CloseIdleConnections()
 
 	ctx := context.Background()
@@ -267,36 +231,30 @@ func TestServerMTLSAllEndpointsAndSecurity(t *testing.T) {
 		ConfigJSON:   json.RawMessage(cfg1),
 		ExpectedHash: hash1,
 	})
-	if err != nil {
-		t.Fatalf("ApplyConfig: %v", err)
-	}
-	if !applyResp.Applied || applyResp.ConfigHash != hash1 {
-		t.Fatalf("unexpected ApplyConfigResponse: %+v", applyResp)
-	}
+	require.NoError(t, err)
+	assert.True(t, applyResp.Applied)
+	assert.Equal(t, hash1, applyResp.ConfigHash)
 
 	// 2. GET /agent/v1/health
 	health, err := client.Health(ctx)
-	if err != nil {
-		t.Fatalf("Health: %v", err)
-	}
-	if health.AgentVersion != "0.2.0-test" || !health.XrayRunning || health.ConfigHash != hash1 || health.Role != "exit" || len(health.ActiveInbounds) != 2 {
-		t.Fatalf("unexpected HealthResponse: %+v", health)
-	}
+	require.NoError(t, err)
+	assert.Equal(t, "0.2.0-test", health.AgentVersion)
+	assert.True(t, health.XrayRunning)
+	assert.Equal(t, hash1, health.ConfigHash)
+	assert.Equal(t, "exit", health.Role)
+	assert.Len(t, health.ActiveInbounds, 2)
 
 	// 3. GET /agent/v1/metrics
 	metricsResp, err := client.Metrics(ctx)
-	if err != nil {
-		t.Fatalf("Metrics: %v", err)
-	}
-	if metricsResp.Timestamp != now.Unix() || metricsResp.System.NetRxBytes != 4096 || len(metricsResp.UserTraffic) != 1 {
-		t.Fatalf("unexpected MetricsResponse: %+v", metricsResp)
-	}
+	require.NoError(t, err)
+	assert.Equal(t, now.Unix(), metricsResp.Timestamp)
+	assert.Equal(t, uint64(4096), metricsResp.System.NetRxBytes)
+	assert.Len(t, metricsResp.UserTraffic, 1)
+
 	mockGRPC.mu.Lock()
 	usedReset := mockGRPC.lastQueryReset
 	mockGRPC.mu.Unlock()
-	if usedReset {
-		t.Fatalf("handleMetrics must query Xray with reset=false")
-	}
+	assert.False(t, usedReset, "handleMetrics must query Xray with reset=false")
 
 	// 4. POST /agent/v1/xray/users/sync (alice already loaded from cfg1 -> unchanged, bob added)
 	syncResp, err := client.SyncUsers(ctx, &proto.SyncUsersRequest{
@@ -308,21 +266,19 @@ func TestServerMTLSAllEndpointsAndSecurity(t *testing.T) {
 			},
 		}},
 	})
-	if err != nil {
-		t.Fatalf("SyncUsers: %v", err)
-	}
-	if syncResp.Unchanged != 1 || syncResp.Added != 1 || syncResp.Removed != 0 {
-		t.Fatalf("unexpected SyncUsersResponse: %+v", syncResp)
-	}
+	require.NoError(t, err)
+	assert.Equal(t, 1, syncResp.Unchanged)
+	assert.Equal(t, 1, syncResp.Added)
+	assert.Equal(t, 0, syncResp.Removed)
 
 	// Protected transit-v4 rejected with HTTP 400.
 	_, err = client.SyncUsers(ctx, &proto.SyncUsersRequest{
 		Inbounds: []proto.InboundUsers{{Tag: "transit-v4", Users: []proto.XrayUser{}}},
 	})
 	var apiErr *proto.APIError
-	if !errors.As(err, &apiErr) || apiErr.StatusCode != http.StatusBadRequest || apiErr.Code != "protected_inbound" {
-		t.Fatalf("expected 400 protected_inbound, got %v", err)
-	}
+	require.ErrorAs(t, err, &apiErr)
+	assert.Equal(t, http.StatusBadRequest, apiErr.StatusCode)
+	assert.Equal(t, "protected_inbound", apiErr.Code)
 
 	// 5. POST /agent/v1/probe/upstream
 	probeResp, err := client.ProbeUpstream(ctx, &proto.ProbeUpstreamRequest{
@@ -330,40 +286,29 @@ func TestServerMTLSAllEndpointsAndSecurity(t *testing.T) {
 		ProbeURL:     probeTarget.URL,
 		TimeoutSec:   5,
 	})
-	if err != nil {
-		t.Fatalf("ProbeUpstream: %v", err)
-	}
-	if !probeResp.OK || probeResp.EgressIP != "198.51.100.77" || probeResp.StatusCode != http.StatusOK {
-		t.Fatalf("unexpected ProbeUpstreamResponse: %+v", probeResp)
-	}
+	require.NoError(t, err)
+	assert.True(t, probeResp.OK)
+	assert.Equal(t, "198.51.100.77", probeResp.EgressIP)
+	assert.Equal(t, http.StatusOK, probeResp.StatusCode)
 
 	// 6. POST /agent/v1/xray/restart
 	restartResp, err := client.RestartXray(ctx)
-	if err != nil {
-		t.Fatalf("RestartXray: %v", err)
-	}
-	if !restartResp.Restarted || restartResp.XrayVersion != "25.1.1" {
-		t.Fatalf("unexpected RestartResponse: %+v", restartResp)
-	}
+	require.NoError(t, err)
+	assert.True(t, restartResp.Restarted)
+	assert.Equal(t, "25.1.1", restartResp.XrayVersion)
 
 	// 7. mTLS negative tests: wrong CN, untrusted CA, missing client cert, TLS 1.2 downgrade.
 	badWrongCN, err := proto.NewAgentClient(baseURL, bundle.wrongCNTLS, 3*time.Second)
-	if err != nil {
-		t.Fatalf("NewAgentClient wrong CN: %v", err)
-	}
+	require.NoError(t, err)
 	defer badWrongCN.CloseIdleConnections()
-	if _, err := badWrongCN.Health(ctx); err == nil {
-		t.Fatalf("expected wrong client CN to be rejected")
-	}
+	_, err = badWrongCN.Health(ctx)
+	require.Error(t, err, "expected wrong client CN to be rejected")
 
 	badCA, err := proto.NewAgentClient(baseURL, bundle.otherCATLS, 3*time.Second)
-	if err != nil {
-		t.Fatalf("NewAgentClient untrusted CA: %v", err)
-	}
+	require.NoError(t, err)
 	defer badCA.CloseIdleConnections()
-	if _, err := badCA.Health(ctx); err == nil {
-		t.Fatalf("expected untrusted CA client cert to be rejected")
-	}
+	_, err = badCA.Health(ctx)
+	require.Error(t, err, "expected untrusted CA client cert to be rejected")
 
 	// Missing client certificate.
 	noCertTLS := bundle.clientTLS.Clone()
@@ -373,9 +318,11 @@ func TestServerMTLSAllEndpointsAndSecurity(t *testing.T) {
 		Timeout:   3 * time.Second,
 	}
 	defer noCertHTTP.CloseIdleConnections()
-	if _, err := noCertHTTP.Get(baseURL + proto.PathHealth); err == nil {
-		t.Fatalf("expected client without cert to be rejected")
+	noCertResp, err := noCertHTTP.Get(baseURL + proto.PathHealth)
+	if noCertResp != nil {
+		_ = noCertResp.Body.Close()
 	}
+	require.Error(t, err, "expected client without cert to be rejected")
 
 	// TLS 1.2 max version must fail TLS 1.3 handshake.
 	tls12Cfg := bundle.clientTLS.Clone()
@@ -386,9 +333,11 @@ func TestServerMTLSAllEndpointsAndSecurity(t *testing.T) {
 		Timeout:   3 * time.Second,
 	}
 	defer tls12HTTP.CloseIdleConnections()
-	if _, err := tls12HTTP.Get(baseURL + proto.PathHealth); err == nil {
-		t.Fatalf("expected TLS 1.2 client to be rejected by TLS 1.3 server")
+	tls12Resp, err := tls12HTTP.Get(baseURL + proto.PathHealth)
+	if tls12Resp != nil {
+		_ = tls12Resp.Body.Close()
 	}
+	require.Error(t, err, "expected TLS 1.2 client to be rejected by TLS 1.3 server")
 
 	// 8. Unknown JSON field, wrong method, and unknown route return sanitized JSON ErrorResponse.
 	rawHTTP := &http.Client{
@@ -397,38 +346,27 @@ func TestServerMTLSAllEndpointsAndSecurity(t *testing.T) {
 	}
 	defer rawHTTP.CloseIdleConnections()
 
-	reqUnknownField, _ := http.NewRequestWithContext(ctx, http.MethodPost, baseURL+proto.PathXrayUsersSync, strings.NewReader(`{"inbounds":[],"extra_evil":true}`))
+	reqUnknownField, err := http.NewRequestWithContext(ctx, http.MethodPost, baseURL+proto.PathXrayUsersSync, strings.NewReader(`{"inbounds":[],"extra_evil":true}`))
+	require.NoError(t, err)
 	respBad, err := rawHTTP.Do(reqUnknownField)
-	if err != nil {
-		t.Fatalf("unknown field request: %v", err)
-	}
+	require.NoError(t, err)
 	var env proto.ErrorResponse
-	if err := proto.DecodeStrict(respBad.Body, &env, 4096); err != nil {
-		t.Fatalf("decode 400 ErrorResponse: %v", err)
-	}
+	require.NoError(t, proto.DecodeStrict(respBad.Body, &env, 4096))
 	_ = respBad.Body.Close()
-	if respBad.StatusCode != http.StatusBadRequest || env.Code != "bad_request" {
-		t.Fatalf("expected 400 bad_request, got %d %+v", respBad.StatusCode, env)
-	}
+	assert.Equal(t, http.StatusBadRequest, respBad.StatusCode)
+	assert.Equal(t, "bad_request", env.Code)
 
-	reqWrongMethod, _ := http.NewRequestWithContext(ctx, http.MethodDelete, baseURL+proto.PathHealth, nil)
+	reqWrongMethod, err := http.NewRequestWithContext(ctx, http.MethodDelete, baseURL+proto.PathHealth, nil)
+	require.NoError(t, err)
 	resp405, err := rawHTTP.Do(reqWrongMethod)
-	if err != nil {
-		t.Fatalf("wrong method request: %v", err)
-	}
+	require.NoError(t, err)
 	_ = resp405.Body.Close()
-	if resp405.StatusCode != http.StatusMethodNotAllowed {
-		t.Fatalf("expected 405, got %d", resp405.StatusCode)
-	}
+	assert.Equal(t, http.StatusMethodNotAllowed, resp405.StatusCode)
 
 	resp404, err := rawHTTP.Get(baseURL + "/agent/v1/does-not-exist")
-	if err != nil {
-		t.Fatalf("unknown path request: %v", err)
-	}
+	require.NoError(t, err)
 	_ = resp404.Body.Close()
-	if resp404.StatusCode != http.StatusNotFound {
-		t.Fatalf("expected 404, got %d", resp404.StatusCode)
-	}
+	assert.Equal(t, http.StatusNotFound, resp404.StatusCode)
 
 	// 9. Concurrent mTLS requests under -race.
 	var wg sync.WaitGroup
@@ -449,18 +387,10 @@ func TestServerMTLSAllEndpointsAndSecurity(t *testing.T) {
 
 func TestSanitizeTextRedactsSecretsAndStackTraces(t *testing.T) {
 	pemMarker := "-----BEGIN " + "PRIVATE KEY-----"
-	if got := SanitizeText("failed to read "+pemMarker+" secret", 100); got != "[redacted]" {
-		t.Fatalf("expected redaction for PEM marker, got %q", got)
-	}
-	if got := SanitizeText("goroutine 1 [running]:\n\t/src/main.go:42", 100); got != "[redacted]" {
-		t.Fatalf("expected redaction for stack trace, got %q", got)
-	}
-	if got := SanitizeText("  hello\r\n\tworld   ", 100); got != "hello world" {
-		t.Fatalf("unexpected whitespace normalization: %q", got)
-	}
-	if got := SanitizeText(string(bytes.Repeat([]byte("a"), 300)), 50); len(got) != 50 {
-		t.Fatalf("expected truncation to 50, got len=%d", len(got))
-	}
+	assert.Equal(t, "[redacted]", SanitizeText("failed to read "+pemMarker+" secret", 100))
+	assert.Equal(t, "[redacted]", SanitizeText("goroutine 1 [running]:\n\t/src/main.go:42", 100))
+	assert.Equal(t, "hello world", SanitizeText("  hello\r\n\tworld   ", 100))
+	assert.Len(t, SanitizeText(string(bytes.Repeat([]byte("a"), 300)), 50), 50)
 }
 
 type failingResponseWriter struct {
@@ -532,9 +462,7 @@ func TestServerMetricsMonotonicDeltaErrorAndFailedWrite(t *testing.T) {
 		HealthCheckAttempts: 1,
 		HealthCheckInterval: time.Millisecond,
 	})
-	if err != nil {
-		t.Fatalf("NewXrayManager: %v", err)
-	}
+	require.NoError(t, err)
 
 	mockGRPC := &mockGRPCClient{
 		traffic: []proto.UserTrafficDelta{
@@ -551,9 +479,7 @@ func TestServerMetricsMonotonicDeltaErrorAndFailedWrite(t *testing.T) {
 		SysMetrics:  sysMetrics,
 		Clock:       func() time.Time { return now },
 	})
-	if err != nil {
-		t.Fatalf("NewServer: %v", err)
-	}
+	require.NoError(t, err)
 
 	getMetrics := func() (*httptest.ResponseRecorder, proto.MetricsResponse) {
 		t.Helper()
@@ -562,27 +488,23 @@ func TestServerMetricsMonotonicDeltaErrorAndFailedWrite(t *testing.T) {
 		srv.Handler().ServeHTTP(rec, req)
 		var resp proto.MetricsResponse
 		if rec.Code == http.StatusOK {
-			if err := proto.DecodeStrict(rec.Body, &resp, 64<<10); err != nil {
-				t.Fatalf("decode metrics response: %v", err)
-			}
+			require.NoError(t, proto.DecodeStrict(rec.Body, &resp, 64<<10))
 		}
 		return rec, resp
 	}
 
 	// 1. Poll #1 delivers initial counters with reset=false.
 	rec, resp := getMetrics()
-	if rec.Code != http.StatusOK || len(resp.UserTraffic) != 1 || resp.UserTraffic[0].UplinkBytes != 1000 || resp.UserTraffic[0].DownlinkBytes != 2000 {
-		t.Fatalf("poll #1 = (%d, %+v)", rec.Code, resp)
-	}
-	if mockGRPC.lastQueryReset {
-		t.Fatalf("expected QueryUserTraffic called with reset=false")
-	}
+	require.Equal(t, http.StatusOK, rec.Code)
+	require.Len(t, resp.UserTraffic, 1)
+	assert.Equal(t, int64(1000), resp.UserTraffic[0].UplinkBytes)
+	assert.Equal(t, int64(2000), resp.UserTraffic[0].DownlinkBytes)
+	assert.False(t, mockGRPC.lastQueryReset)
 
 	// 2. Poll #2 with unchanged cumulative counters emits empty deltas.
 	rec, resp = getMetrics()
-	if rec.Code != http.StatusOK || len(resp.UserTraffic) != 0 {
-		t.Fatalf("poll #2 expected empty deltas, got (%d, %+v)", rec.Code, resp)
-	}
+	require.Equal(t, http.StatusOK, rec.Code)
+	assert.Empty(t, resp.UserTraffic)
 
 	// 3. Failed HTTP write MUST NOT advance baseline; next healthy poll receives undelivered bytes.
 	mockGRPC.mu.Lock()
@@ -594,9 +516,10 @@ func TestServerMetricsMonotonicDeltaErrorAndFailedWrite(t *testing.T) {
 	srv.Handler().ServeHTTP(failWriter, httptest.NewRequest(http.MethodGet, proto.PathMetrics, nil))
 
 	rec, resp = getMetrics()
-	if rec.Code != http.StatusOK || len(resp.UserTraffic) != 1 || resp.UserTraffic[0].UplinkBytes != 600 || resp.UserTraffic[0].DownlinkBytes != 1100 {
-		t.Fatalf("poll after failed write lost bytes: (%d, %+v)", rec.Code, resp)
-	}
+	require.Equal(t, http.StatusOK, rec.Code)
+	require.Len(t, resp.UserTraffic, 1)
+	assert.Equal(t, int64(600), resp.UserTraffic[0].UplinkBytes)
+	assert.Equal(t, int64(1100), resp.UserTraffic[0].DownlinkBytes)
 
 	// 4. QueryUserTraffic failure returns HTTP 502 Bad Gateway with sanitized ErrorResponse and preserves baseline.
 	mockGRPC.mu.Lock()
@@ -604,16 +527,11 @@ func TestServerMetricsMonotonicDeltaErrorAndFailedWrite(t *testing.T) {
 	mockGRPC.mu.Unlock()
 
 	rec, _ = getMetrics()
-	if rec.Code != http.StatusBadGateway {
-		t.Fatalf("expected 502 on gRPC QueryUserTraffic error, got %d body=%s", rec.Code, rec.Body.String())
-	}
+	require.Equal(t, http.StatusBadGateway, rec.Code, "body=%s", rec.Body.String())
 	var errEnv proto.ErrorResponse
-	if err := proto.DecodeStrict(rec.Body, &errEnv, 4096); err != nil {
-		t.Fatalf("decode 502 ErrorResponse: %v", err)
-	}
-	if errEnv.Code != "xray_grpc_error" || errEnv.Error == "" {
-		t.Fatalf("unexpected 502 ErrorResponse: %+v", errEnv)
-	}
+	require.NoError(t, proto.DecodeStrict(rec.Body, &errEnv, 4096))
+	assert.Equal(t, "xray_grpc_error", errEnv.Code)
+	assert.NotEmpty(t, errEnv.Error)
 
 	// 5. Recovery after gRPC error delivers all bytes accumulated since last successful commit.
 	mockGRPC.mu.Lock()
@@ -624,9 +542,10 @@ func TestServerMetricsMonotonicDeltaErrorAndFailedWrite(t *testing.T) {
 	mockGRPC.mu.Unlock()
 
 	rec, resp = getMetrics()
-	if rec.Code != http.StatusOK || len(resp.UserTraffic) != 1 || resp.UserTraffic[0].UplinkBytes != 300 || resp.UserTraffic[0].DownlinkBytes != 400 {
-		t.Fatalf("poll after gRPC error recovery = (%d, %+v), want (300, 400)", rec.Code, resp)
-	}
+	require.Equal(t, http.StatusOK, rec.Code)
+	require.Len(t, resp.UserTraffic, 1)
+	assert.Equal(t, int64(300), resp.UserTraffic[0].UplinkBytes)
+	assert.Equal(t, int64(400), resp.UserTraffic[0].DownlinkBytes)
 
 	// 6. External Xray restart (cur < prev) starts a fresh epoch without losing bytes.
 	mockGRPC.mu.Lock()
@@ -636,9 +555,10 @@ func TestServerMetricsMonotonicDeltaErrorAndFailedWrite(t *testing.T) {
 	mockGRPC.mu.Unlock()
 
 	rec, resp = getMetrics()
-	if rec.Code != http.StatusOK || len(resp.UserTraffic) != 1 || resp.UserTraffic[0].UplinkBytes != 250 || resp.UserTraffic[0].DownlinkBytes != 700 {
-		t.Fatalf("poll after counter reset = (%d, %+v), want (250, 700)", rec.Code, resp)
-	}
+	require.Equal(t, http.StatusOK, rec.Code)
+	require.Len(t, resp.UserTraffic, 1)
+	assert.Equal(t, int64(250), resp.UserTraffic[0].UplinkBytes)
+	assert.Equal(t, int64(700), resp.UserTraffic[0].DownlinkBytes)
 
 	// 7. External Xray restart detected via InstanceID change resets baseline even if cur >= prev!
 	runner.SetInstanceID("inv-2:200:20")
@@ -649,9 +569,10 @@ func TestServerMetricsMonotonicDeltaErrorAndFailedWrite(t *testing.T) {
 	mockGRPC.mu.Unlock()
 
 	rec, resp = getMetrics()
-	if rec.Code != http.StatusOK || len(resp.UserTraffic) != 1 || resp.UserTraffic[0].UplinkBytes != 400 || resp.UserTraffic[0].DownlinkBytes != 900 {
-		t.Fatalf("poll after InstanceID restart = (%d, %+v), want full (400, 900)", rec.Code, resp)
-	}
+	require.Equal(t, http.StatusOK, rec.Code)
+	require.Len(t, resp.UserTraffic, 1)
+	assert.Equal(t, int64(400), resp.UserTraffic[0].UplinkBytes)
+	assert.Equal(t, int64(900), resp.UserTraffic[0].DownlinkBytes)
 
 	// 8. When GRPCClient is nil, /metrics still succeeds with HTTP 200 and empty UserTraffic.
 	nilGRPCSrv, err := NewServer(ServerConfig{
@@ -662,21 +583,13 @@ func TestServerMetricsMonotonicDeltaErrorAndFailedWrite(t *testing.T) {
 		SysMetrics:  sysMetrics,
 		Clock:       func() time.Time { return now },
 	})
-	if err != nil {
-		t.Fatalf("NewServer(nil grpc): %v", err)
-	}
+	require.NoError(t, err)
 	nilRec := httptest.NewRecorder()
 	nilGRPCSrv.Handler().ServeHTTP(nilRec, httptest.NewRequest(http.MethodGet, proto.PathMetrics, nil))
-	if nilRec.Code != http.StatusOK {
-		t.Fatalf("nil grpc /metrics status = %d, want 200", nilRec.Code)
-	}
+	require.Equal(t, http.StatusOK, nilRec.Code)
 	var nilResp proto.MetricsResponse
-	if err := proto.DecodeStrict(nilRec.Body, &nilResp, 64<<10); err != nil {
-		t.Fatalf("decode nil grpc metrics: %v", err)
-	}
-	if len(nilResp.UserTraffic) != 0 {
-		t.Fatalf("expected empty UserTraffic when grpc is nil, got %+v", nilResp.UserTraffic)
-	}
+	require.NoError(t, proto.DecodeStrict(nilRec.Body, &nilResp, 64<<10))
+	assert.Empty(t, nilResp.UserTraffic)
 }
 
 func TestServerMetricsStoppedXrayAndNoRestartPreservesTrafficBaseline(t *testing.T) {
@@ -711,9 +624,7 @@ func TestServerMetricsStoppedXrayAndNoRestartPreservesTrafficBaseline(t *testing
 		HealthCheckAttempts: 1,
 		HealthCheckInterval: time.Millisecond,
 	})
-	if err != nil {
-		t.Fatalf("NewXrayManager: %v", err)
-	}
+	require.NoError(t, err)
 
 	mockGRPC := &mockGRPCClient{
 		traffic: []proto.UserTrafficDelta{
@@ -730,9 +641,7 @@ func TestServerMetricsStoppedXrayAndNoRestartPreservesTrafficBaseline(t *testing
 		SysMetrics:  sysMetrics,
 		Clock:       func() time.Time { return now },
 	})
-	if err != nil {
-		t.Fatalf("NewServer: %v", err)
-	}
+	require.NoError(t, err)
 
 	getMetrics := func() (*httptest.ResponseRecorder, proto.MetricsResponse) {
 		t.Helper()
@@ -741,29 +650,26 @@ func TestServerMetricsStoppedXrayAndNoRestartPreservesTrafficBaseline(t *testing
 		srv.Handler().ServeHTTP(rec, req)
 		var resp proto.MetricsResponse
 		if rec.Code == http.StatusOK {
-			if err := proto.DecodeStrict(rec.Body, &resp, 64<<10); err != nil {
-				t.Fatalf("decode metrics response: %v", err)
-			}
+			require.NoError(t, proto.DecodeStrict(rec.Body, &resp, 64<<10))
 		}
 		return rec, resp
 	}
 
 	// 1. Seed initial config and record initial traffic baseline.
 	cfg1 := sampleConfigV1()
-	applyReq1, _ := json.Marshal(proto.ApplyConfigRequest{
+	applyReq1, err := json.Marshal(proto.ApplyConfigRequest{
 		ConfigJSON:   json.RawMessage(cfg1),
 		ExpectedHash: sha256Hex(cfg1),
 	})
+	require.NoError(t, err)
 	recApply1 := httptest.NewRecorder()
 	srv.Handler().ServeHTTP(recApply1, httptest.NewRequest(http.MethodPut, proto.PathXrayConfig, bytes.NewReader(applyReq1)))
-	if recApply1.Code != http.StatusOK {
-		t.Fatalf("ApplyConfig v1 status = %d body=%s", recApply1.Code, recApply1.Body.String())
-	}
+	require.Equal(t, http.StatusOK, recApply1.Code, "body=%s", recApply1.Body.String())
 
 	rec, resp := getMetrics()
-	if rec.Code != http.StatusOK || len(resp.UserTraffic) != 1 || resp.UserTraffic[0].UplinkBytes != 1000 {
-		t.Fatalf("initial metrics poll = (%d, %+v)", rec.Code, resp)
-	}
+	require.Equal(t, http.StatusOK, rec.Code)
+	require.Len(t, resp.UserTraffic, 1)
+	assert.Equal(t, int64(1000), resp.UserTraffic[0].UplinkBytes)
 
 	// 2. ApplyConfig with NoRestart: true MUST NOT restart Xray and MUST NOT reset trafficTracker!
 	runner.mu.Lock()
@@ -771,29 +677,24 @@ func TestServerMetricsStoppedXrayAndNoRestartPreservesTrafficBaseline(t *testing
 	runner.mu.Unlock()
 
 	cfg2 := sampleConfigV2()
-	applyReq2, _ := json.Marshal(proto.ApplyConfigRequest{
+	applyReq2, err := json.Marshal(proto.ApplyConfigRequest{
 		ConfigJSON:   json.RawMessage(cfg2),
 		ExpectedHash: sha256Hex(cfg2),
 		NoRestart:    true,
 	})
+	require.NoError(t, err)
 	recApply2 := httptest.NewRecorder()
 	srv.Handler().ServeHTTP(recApply2, httptest.NewRequest(http.MethodPut, proto.PathXrayConfig, bytes.NewReader(applyReq2)))
-	if recApply2.Code != http.StatusOK {
-		t.Fatalf("ApplyConfig(NoRestart) status = %d body=%s", recApply2.Code, recApply2.Body.String())
-	}
+	require.Equal(t, http.StatusOK, recApply2.Code, "body=%s", recApply2.Body.String())
 	var applyResp2 proto.ApplyConfigResponse
-	if err := proto.DecodeStrict(recApply2.Body, &applyResp2, 64<<10); err != nil {
-		t.Fatalf("decode ApplyConfig(NoRestart): %v", err)
-	}
-	if !applyResp2.Applied || applyResp2.ConfigHash != sha256Hex(cfg2) {
-		t.Fatalf("unexpected ApplyConfig(NoRestart) response: %+v", applyResp2)
-	}
+	require.NoError(t, proto.DecodeStrict(recApply2.Body, &applyResp2, 64<<10))
+	assert.True(t, applyResp2.Applied)
+	assert.Equal(t, sha256Hex(cfg2), applyResp2.ConfigHash)
+
 	runner.mu.Lock()
 	restartsAfter := runner.restartCalls
 	runner.mu.Unlock()
-	if restartsAfter != restartsBefore {
-		t.Fatalf("NoRestart apply restarted Xray: before=%d after=%d", restartsBefore, restartsAfter)
-	}
+	assert.Equal(t, restartsBefore, restartsAfter, "NoRestart apply must not restart Xray")
 
 	// Cumulative counters advance by +250/+300; because trafficTracker was NOT reset, delta must be exact (250, 300), not (1250, 2300)!
 	mockGRPC.mu.Lock()
@@ -803,9 +704,10 @@ func TestServerMetricsStoppedXrayAndNoRestartPreservesTrafficBaseline(t *testing
 	mockGRPC.mu.Unlock()
 
 	rec, resp = getMetrics()
-	if rec.Code != http.StatusOK || len(resp.UserTraffic) != 1 || resp.UserTraffic[0].UplinkBytes != 250 || resp.UserTraffic[0].DownlinkBytes != 300 {
-		t.Fatalf("metrics after NoRestart apply = (%d, %+v), want delta (250, 300)", rec.Code, resp)
-	}
+	require.Equal(t, http.StatusOK, rec.Code)
+	require.Len(t, resp.UserTraffic, 1)
+	assert.Equal(t, int64(250), resp.UserTraffic[0].UplinkBytes)
+	assert.Equal(t, int64(300), resp.UserTraffic[0].DownlinkBytes)
 
 	// 3. When Xray is stopped (!XrayRunning), /metrics skips gRPC entirely and returns 200 OK with real host telemetry.
 	runner.mu.Lock()
@@ -817,21 +719,17 @@ func TestServerMetricsStoppedXrayAndNoRestartPreservesTrafficBaseline(t *testing
 	mockGRPC.mu.Unlock()
 
 	rec, resp = getMetrics()
-	if rec.Code != http.StatusOK {
-		t.Fatalf("stopped Xray /metrics status = %d, want 200; body=%s", rec.Code, rec.Body.String())
-	}
-	if resp.System.MemTotalBytes == 0 || resp.System.MemUsedBytes == 0 || resp.System.DiskUsedPct <= 0 || resp.System.Load1 != 0.75 {
-		t.Fatalf("stopped Xray /metrics missing real host telemetry: %+v", resp.System)
-	}
-	if len(resp.UserTraffic) != 0 {
-		t.Fatalf("stopped Xray /metrics expected empty UserTraffic, got %+v", resp.UserTraffic)
-	}
+	require.Equal(t, http.StatusOK, rec.Code, "body=%s", rec.Body.String())
+	assert.NotZero(t, resp.System.MemTotalBytes)
+	assert.NotZero(t, resp.System.MemUsedBytes)
+	assert.Positive(t, resp.System.DiskUsedPct)
+	assert.InDelta(t, 0.75, resp.System.Load1, 1e-9)
+	assert.Empty(t, resp.UserTraffic)
+
 	mockGRPC.mu.Lock()
 	callsAfterStopped := mockGRPC.queryCalls
 	mockGRPC.mu.Unlock()
-	if callsAfterStopped != callsBeforeStopped {
-		t.Fatalf("stopped Xray /metrics must skip gRPC call, queryCalls went %d -> %d", callsBeforeStopped, callsAfterStopped)
-	}
+	assert.Equal(t, callsBeforeStopped, callsAfterStopped, "stopped Xray /metrics must skip gRPC call")
 
 	// 4. When Xray IS running and gRPC still fails, /metrics MUST continue returning 502 xray_grpc_error.
 	runner.mu.Lock()
@@ -839,14 +737,8 @@ func TestServerMetricsStoppedXrayAndNoRestartPreservesTrafficBaseline(t *testing
 	runner.mu.Unlock()
 
 	rec, _ = getMetrics()
-	if rec.Code != http.StatusBadGateway {
-		t.Fatalf("running Xray with failing gRPC status = %d, want 502; body=%s", rec.Code, rec.Body.String())
-	}
+	require.Equal(t, http.StatusBadGateway, rec.Code, "body=%s", rec.Body.String())
 	var errEnv proto.ErrorResponse
-	if err := proto.DecodeStrict(rec.Body, &errEnv, 4096); err != nil {
-		t.Fatalf("decode 502 ErrorResponse: %v", err)
-	}
-	if errEnv.Code != "xray_grpc_error" {
-		t.Fatalf("expected xray_grpc_error, got %+v", errEnv)
-	}
+	require.NoError(t, proto.DecodeStrict(rec.Body, &errEnv, 4096))
+	assert.Equal(t, "xray_grpc_error", errEnv.Code)
 }

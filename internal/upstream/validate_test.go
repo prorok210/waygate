@@ -5,6 +5,9 @@ import (
 	"fmt"
 	"net/netip"
 	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestValidateTargetHost_ForbiddenIPRanges(t *testing.T) {
@@ -91,12 +94,8 @@ func TestValidateTargetHost_ForbiddenIPRanges(t *testing.T) {
 			}
 			uri := fmt.Sprintf("socks5://%s:1080", hostExpr)
 			_, err := ParseAndValidate(uri, ValidateOptions{})
-			if err == nil {
-				t.Fatalf("expected forbidden IP %q to be rejected, but it passed", tc.host)
-			}
-			if !errors.Is(err, ErrForbiddenAddress) && !errors.Is(err, ErrInvalidConfig) {
-				t.Fatalf("expected ErrForbiddenAddress/ErrInvalidConfig for %q, got %v", tc.host, err)
-			}
+			require.Error(t, err, "forbidden IP %q must be rejected", tc.host)
+			assert.True(t, errors.Is(err, ErrForbiddenAddress) || errors.Is(err, ErrInvalidConfig), "unexpected error %v for %q", err, tc.host)
 		})
 	}
 }
@@ -142,12 +141,7 @@ func TestValidateTargetHost_ForbiddenHostnamesAndPorts(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			_, err := ParseAndValidate(tc.uri, ValidateOptions{})
-			if err == nil {
-				t.Fatalf("expected %s to fail, got nil", tc.uri)
-			}
-			if !errors.Is(err, tc.want) {
-				t.Fatalf("expected error %v for %s, got %v", tc.want, tc.uri, err)
-			}
+			require.ErrorIs(t, err, tc.want)
 		})
 	}
 }
@@ -172,12 +166,8 @@ func TestValidateTargetHost_AllowedRFC5737AndRFC3849AndExampleDomain(t *testing.
 		t.Run(tc.wantHost, func(t *testing.T) {
 			t.Parallel()
 			parsed, err := ParseAndValidate(tc.uri, ValidateOptions{})
-			if err != nil {
-				t.Fatalf("expected %s to pass validation, got error: %v", tc.uri, err)
-			}
-			if parsed.Summary.Host != tc.wantHost {
-				t.Fatalf("got host %q, want %q", parsed.Summary.Host, tc.wantHost)
-			}
+			require.NoError(t, err)
+			assert.Equal(t, tc.wantHost, parsed.Summary.Host)
 		})
 	}
 }
@@ -199,15 +189,12 @@ func TestValidateTargetHost_ClusterIPRejection(t *testing.T) {
 	}
 	for _, uri := range cases {
 		_, err := ParseAndValidate(uri, opts)
-		if !errors.Is(err, ErrClusterIPForbidden) {
-			t.Fatalf("expected ErrClusterIPForbidden for %s, got %v", uri, err)
-		}
+		require.ErrorIs(t, err, ErrClusterIPForbidden)
 	}
 
 	// Non-cluster test IP must still pass.
-	if _, err := ParseAndValidate("socks5://203.0.113.11:1080", opts); err != nil {
-		t.Fatalf("expected non-cluster IP to pass, got %v", err)
-	}
+	_, err := ParseAndValidate("socks5://203.0.113.11:1080", opts)
+	require.NoError(t, err)
 
 	// Optional DNS resolution hook rejecting cluster / private IPs.
 	optsWithDNS := ValidateOptions{
@@ -225,16 +212,12 @@ func TestValidateTargetHost_ClusterIPRejection(t *testing.T) {
 			}
 		},
 	}
-	if _, err := ParseAndValidate("socks5://loop.example.com:1080", optsWithDNS); !errors.Is(err, ErrClusterIPForbidden) {
-		t.Fatalf("expected ErrClusterIPForbidden for DNS resolving to cluster IP, got %v", err)
-	}
-	if _, err := ParseAndValidate("socks5://priv.example.com:1080", optsWithDNS); !errors.Is(err, ErrForbiddenAddress) {
-		t.Fatalf("expected ErrForbiddenAddress for DNS resolving to RFC 1918, got %v", err)
-	}
-	if _, err := ParseAndValidate("socks5://missing.example.com:1080", optsWithDNS); !errors.Is(err, ErrForbiddenAddress) {
-		t.Fatalf("expected ErrForbiddenAddress on failed DNS resolution, got %v", err)
-	}
-	if _, err := ParseAndValidate("socks5://ok.example.com:1080", optsWithDNS); err != nil {
-		t.Fatalf("expected ok.example.com to pass, got %v", err)
-	}
+	_, err = ParseAndValidate("socks5://loop.example.com:1080", optsWithDNS)
+	require.ErrorIs(t, err, ErrClusterIPForbidden)
+	_, err = ParseAndValidate("socks5://priv.example.com:1080", optsWithDNS)
+	require.ErrorIs(t, err, ErrForbiddenAddress)
+	_, err = ParseAndValidate("socks5://missing.example.com:1080", optsWithDNS)
+	require.ErrorIs(t, err, ErrForbiddenAddress)
+	_, err = ParseAndValidate("socks5://ok.example.com:1080", optsWithDNS)
+	require.NoError(t, err)
 }

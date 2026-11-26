@@ -1,19 +1,19 @@
 package agent
 
 import (
-	"math"
 	"os"
 	"path/filepath"
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func writeProcFixtures(t *testing.T, root, stat, meminfo, netdev, loadavg, uptime string) {
 	t.Helper()
-	if err := os.MkdirAll(filepath.Join(root, "net"), 0o700); err != nil {
-		t.Fatalf("mkdir proc/net: %v", err)
-	}
+	require.NoError(t, os.MkdirAll(filepath.Join(root, "net"), 0o700))
 	files := map[string]string{
 		"stat":    stat,
 		"meminfo": meminfo,
@@ -22,9 +22,7 @@ func writeProcFixtures(t *testing.T, root, stat, meminfo, netdev, loadavg, uptim
 		"uptime":  uptime,
 	}
 	for rel, content := range files {
-		if err := os.WriteFile(filepath.Join(root, rel), []byte(content), 0o600); err != nil {
-			t.Fatalf("write %s: %v", rel, err)
-		}
+		require.NoError(t, os.WriteFile(filepath.Join(root, rel), []byte(content), 0o600))
 	}
 }
 
@@ -55,28 +53,23 @@ func TestSysMetricsCollectorFixturesAndRates(t *testing.T) {
 
 	// First snapshot establishes baseline: CPU% and Net Bps rates are 0.
 	m1, err := collector.Collect()
-	if err != nil {
-		t.Fatalf("Collect #1: %v", err)
-	}
-	if m1.CPUPct != 0 {
-		t.Fatalf("first CPUPct = %v, want 0", m1.CPUPct)
-	}
-	if m1.MemTotalBytes != 4194304*1024 || m1.MemAvailBytes != 3145728*1024 || m1.MemUsedBytes != 1048576*1024 {
-		t.Fatalf("unexpected memory metrics: total=%d avail=%d used=%d", m1.MemTotalBytes, m1.MemAvailBytes, m1.MemUsedBytes)
-	}
+	require.NoError(t, err)
+	assert.Zero(t, m1.CPUPct)
+	assert.Equal(t, uint64(4194304*1024), m1.MemTotalBytes)
+	assert.Equal(t, uint64(3145728*1024), m1.MemAvailBytes)
+	assert.Equal(t, uint64(1048576*1024), m1.MemUsedBytes)
 	// Non-loopback sum: eth0 + wg0 (lo excluded).
-	if m1.NetRxBytes != 1200000 || m1.NetTxBytes != 600000 {
-		t.Fatalf("unexpected net counters: rx=%d tx=%d", m1.NetRxBytes, m1.NetTxBytes)
-	}
-	if m1.NetRxBps != 0 || m1.NetTxBps != 0 {
-		t.Fatalf("first net rates should be 0, got rx=%d tx=%d", m1.NetRxBps, m1.NetTxBps)
-	}
-	if m1.DiskUsedBytes != 25<<30 || m1.DiskTotalBytes != 100<<30 || math.Abs(m1.DiskUsedPct-25.0) > 1e-6 {
-		t.Fatalf("unexpected disk metrics: %+v", m1)
-	}
-	if m1.Load1 != 0.42 || m1.Load5 != 0.35 || m1.Load15 != 0.28 || m1.UptimeSec != 86400 {
-		t.Fatalf("unexpected load/uptime: %+v", m1)
-	}
+	assert.Equal(t, uint64(1200000), m1.NetRxBytes)
+	assert.Equal(t, uint64(600000), m1.NetTxBytes)
+	assert.Zero(t, m1.NetRxBps)
+	assert.Zero(t, m1.NetTxBps)
+	assert.Equal(t, uint64(25<<30), m1.DiskUsedBytes)
+	assert.Equal(t, uint64(100<<30), m1.DiskTotalBytes)
+	assert.InDelta(t, 25.0, m1.DiskUsedPct, 1e-6)
+	assert.InDelta(t, 0.42, m1.Load1, 1e-9)
+	assert.InDelta(t, 0.35, m1.Load5, 1e-9)
+	assert.InDelta(t, 0.28, m1.Load15, 1e-9)
+	assert.Equal(t, uint64(86400), m1.UptimeSec)
 
 	// Second snapshot 10 seconds later:
 	// CPU delta: total += (200+0+100+600+100) = 1000, idle += (600+100) = 700 -> busy = 300/1000 = 30.0%.
@@ -91,26 +84,19 @@ func TestSysMetricsCollectorFixturesAndRates(t *testing.T) {
 	writeProcFixtures(t, procDir, stat2, mem1, net2, load1, uptime1)
 
 	m2, err := collector.Collect()
-	if err != nil {
-		t.Fatalf("Collect #2: %v", err)
-	}
-	if math.Abs(m2.CPUPct-30.0) > 1e-6 {
-		t.Fatalf("second CPUPct = %v, want 30.0", m2.CPUPct)
-	}
-	if m2.NetRxBps != 5000 || m2.NetTxBps != 2500 {
-		t.Fatalf("second net rates = rx:%d tx:%d, want rx:5000 tx:2500", m2.NetRxBps, m2.NetTxBps)
-	}
+	require.NoError(t, err)
+	assert.InDelta(t, 30.0, m2.CPUPct, 1e-6)
+	assert.Equal(t, uint64(5000), m2.NetRxBps)
+	assert.Equal(t, uint64(2500), m2.NetTxBps)
 
 	// Third snapshot simulates counter reset (lower values) — must not underflow!
 	now = now.Add(5 * time.Second)
 	writeProcFixtures(t, procDir, stat1, mem1, net1, load1, uptime1)
 	m3, err := collector.Collect()
-	if err != nil {
-		t.Fatalf("Collect #3: %v", err)
-	}
-	if m3.CPUPct != 0 || m3.NetRxBps != 0 || m3.NetTxBps != 0 {
-		t.Fatalf("expected 0 on counter wrap/reset, got cpu=%v rx=%d tx=%d", m3.CPUPct, m3.NetRxBps, m3.NetTxBps)
-	}
+	require.NoError(t, err)
+	assert.Zero(t, m3.CPUPct)
+	assert.Zero(t, m3.NetRxBps)
+	assert.Zero(t, m3.NetTxBps)
 
 	// Concurrent Collect calls must be race-free.
 	var wg sync.WaitGroup
@@ -145,18 +131,12 @@ func TestSysMetricsMemFallbackAndErrors(t *testing.T) {
 		},
 	})
 	m, err := collector.Collect()
-	if err != nil {
-		t.Fatalf("Collect fallback: %v", err)
-	}
-	if m.MemAvailBytes != 600*1024 || m.MemUsedBytes != 400*1024 {
-		t.Fatalf("unexpected fallback mem: avail=%d used=%d", m.MemAvailBytes, m.MemUsedBytes)
-	}
+	require.NoError(t, err)
+	assert.Equal(t, uint64(600*1024), m.MemAvailBytes)
+	assert.Equal(t, uint64(400*1024), m.MemUsedBytes)
 
 	// Malformed loadavg fails closed.
-	if err := os.WriteFile(filepath.Join(procDir, "loadavg"), []byte("bad"), 0o600); err != nil {
-		t.Fatalf("write bad loadavg: %v", err)
-	}
-	if _, err := collector.Collect(); err == nil {
-		t.Fatalf("expected error on malformed loadavg")
-	}
+	require.NoError(t, os.WriteFile(filepath.Join(procDir, "loadavg"), []byte("bad"), 0o600))
+	_, err = collector.Collect()
+	require.Error(t, err)
 }

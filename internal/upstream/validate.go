@@ -113,37 +113,49 @@ func validateIP(addr netip.Addr, clusterIPs []netip.Addr) (netip.Addr, error) {
 	}
 
 	unmapped := addr.Unmap()
-
-	if unmapped.IsUnspecified() || unmapped.IsLoopback() || unmapped.IsMulticast() ||
-		unmapped.IsLinkLocalUnicast() || unmapped.IsLinkLocalMulticast() || unmapped.IsPrivate() {
+	if isNonPublicAddr(unmapped) {
 		return netip.Addr{}, fmt.Errorf("%w: non-public IP address", ErrForbiddenAddress)
 	}
-
-	for _, pfx := range forbiddenPrefixes {
-		if pfx.Contains(unmapped) {
-			return netip.Addr{}, fmt.Errorf("%w: IP address in forbidden range", ErrForbiddenAddress)
-		}
+	if inForbiddenPrefix(unmapped) {
+		return netip.Addr{}, fmt.Errorf("%w: IP address in forbidden range", ErrForbiddenAddress)
 	}
 
 	// If original was an IPv4-in-IPv6 prefix (e.g. NAT64 or 6to4), also check original address.
-	if addr.Is6() && !addr.Is4In6() {
-		for _, pfx := range forbiddenPrefixes {
-			if pfx.Contains(addr) {
-				return netip.Addr{}, fmt.Errorf("%w: IPv6 address in forbidden range", ErrForbiddenAddress)
-			}
-		}
+	if addr.Is6() && !addr.Is4In6() && inForbiddenPrefix(addr) {
+		return netip.Addr{}, fmt.Errorf("%w: IPv6 address in forbidden range", ErrForbiddenAddress)
 	}
 
-	for _, cip := range clusterIPs {
-		if !cip.IsValid() {
-			continue
-		}
-		if unmapped == cip.Unmap() {
-			return netip.Addr{}, fmt.Errorf("%w: destination matches cluster IP", ErrClusterIPForbidden)
-		}
+	if matchesClusterIP(unmapped, clusterIPs) {
+		return netip.Addr{}, fmt.Errorf("%w: destination matches cluster IP", ErrClusterIPForbidden)
 	}
-
 	return unmapped, nil
+}
+
+func isNonPublicAddr(ip netip.Addr) bool {
+	return ip.IsUnspecified() ||
+		ip.IsLoopback() ||
+		ip.IsMulticast() ||
+		ip.IsLinkLocalUnicast() ||
+		ip.IsLinkLocalMulticast() ||
+		ip.IsPrivate()
+}
+
+func inForbiddenPrefix(ip netip.Addr) bool {
+	for _, pfx := range forbiddenPrefixes {
+		if pfx.Contains(ip) {
+			return true
+		}
+	}
+	return false
+}
+
+func matchesClusterIP(unmapped netip.Addr, clusterIPs []netip.Addr) bool {
+	for _, cip := range clusterIPs {
+		if cip.IsValid() && unmapped == cip.Unmap() {
+			return true
+		}
+	}
+	return false
 }
 
 // validateHostname validates a DNS hostname (non-IP) against RFC 1123 syntax
@@ -160,16 +172,7 @@ func validateHostname(host string) (string, error) {
 	if h == "" || len(h) > 253 {
 		return "", fmt.Errorf("%w: invalid hostname length", ErrForbiddenAddress)
 	}
-
-	if h == "localhost" ||
-		h == "ip6-localhost" ||
-		h == "ip6-loopback" ||
-		strings.HasSuffix(h, ".localhost") ||
-		strings.HasSuffix(h, ".local") ||
-		strings.HasSuffix(h, ".internal") ||
-		strings.HasSuffix(h, ".localdomain") ||
-		strings.HasSuffix(h, ".home.arpa") ||
-		strings.HasSuffix(h, ".arpa") {
+	if isForbiddenInternalHostname(h) {
 		return "", fmt.Errorf("%w: local/internal hostname is forbidden", ErrForbiddenAddress)
 	}
 
@@ -180,19 +183,11 @@ func validateHostname(host string) (string, error) {
 
 	allNumeric := true
 	for _, label := range labels {
-		if len(label) == 0 || len(label) > 63 {
-			return "", fmt.Errorf("%w: invalid hostname label length", ErrForbiddenAddress)
+		isNum, err := validateHostnameLabel(label)
+		if err != nil {
+			return "", err
 		}
-		if label[0] == '-' || label[len(label)-1] == '-' {
-			return "", fmt.Errorf("%w: hostname label cannot start or end with hyphen", ErrForbiddenAddress)
-		}
-		for i := 0; i < len(label); i++ {
-			c := label[i]
-			if !((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-') {
-				return "", fmt.Errorf("%w: invalid character in hostname", ErrForbiddenAddress)
-			}
-		}
-		if _, err := strconv.ParseUint(label, 0, 64); err != nil {
+		if !isNum {
 			allNumeric = false
 		}
 	}
@@ -211,6 +206,39 @@ func validateHostname(host string) (string, error) {
 	}
 
 	return h, nil
+}
+
+func isForbiddenInternalHostname(h string) bool {
+	switch h {
+	case "localhost", "ip6-localhost", "ip6-loopback":
+		return true
+	}
+	for _, suffix := range []string{".localhost", ".local", ".internal", ".localdomain", ".home.arpa", ".arpa"} {
+		if strings.HasSuffix(h, suffix) {
+			return true
+		}
+	}
+	return false
+}
+
+func validateHostnameLabel(label string) (bool, error) {
+	if len(label) == 0 || len(label) > 63 {
+		return false, fmt.Errorf("%w: invalid hostname label length", ErrForbiddenAddress)
+	}
+	if label[0] == '-' || label[len(label)-1] == '-' {
+		return false, fmt.Errorf("%w: hostname label cannot start or end with hyphen", ErrForbiddenAddress)
+	}
+	for i := 0; i < len(label); i++ {
+		if !isHostnameByte(label[i]) {
+			return false, fmt.Errorf("%w: invalid character in hostname", ErrForbiddenAddress)
+		}
+	}
+	_, err := strconv.ParseUint(label, 0, 64)
+	return err == nil, nil
+}
+
+func isHostnameByte(c byte) bool {
+	return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-'
 }
 
 func isValidPublicTLD(tld string) bool {
@@ -235,21 +263,8 @@ func validateTargetHost(rawHost string, opts ValidateOptions) (string, error) {
 		return "", fmt.Errorf("%w: empty host", ErrForbiddenAddress)
 	}
 	if strings.HasPrefix(host, "[") && strings.HasSuffix(host, "]") {
-		host = host[1 : len(host)-1]
-		if host == "" {
-			return "", fmt.Errorf("%w: empty bracketed host", ErrForbiddenAddress)
-		}
-		addr, err := netip.ParseAddr(host)
-		if err != nil {
-			return "", fmt.Errorf("%w: invalid IPv6 literal", ErrForbiddenAddress)
-		}
-		clean, err := validateIP(addr, opts.ClusterIPs)
-		if err != nil {
-			return "", err
-		}
-		return clean.String(), nil
+		return validateBracketedIPv6Host(host[1:len(host)-1], opts.ClusterIPs)
 	}
-
 	if addr, err := netip.ParseAddr(host); err == nil {
 		clean, err := validateIP(addr, opts.ClusterIPs)
 		if err != nil {
@@ -257,7 +272,6 @@ func validateTargetHost(rawHost string, opts ValidateOptions) (string, error) {
 		}
 		return clean.String(), nil
 	}
-
 	// Reject IPv6 addresses with zone identifiers even if ParseAddr failed or succeeded.
 	if strings.Contains(host, "%") || strings.Contains(host, ":") {
 		return "", fmt.Errorf("%w: invalid host literal", ErrForbiddenAddress)
@@ -267,20 +281,41 @@ func validateTargetHost(rawHost string, opts ValidateOptions) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	if err := validateResolvedHostIPs(cleanHost, opts); err != nil {
+		return "", err
+	}
+	return cleanHost, nil
+}
 
-	if opts.ResolveIPs != nil {
-		ips, err := opts.ResolveIPs(cleanHost)
-		if err != nil || len(ips) == 0 {
-			return "", fmt.Errorf("%w: hostname resolution failed", ErrForbiddenAddress)
-		}
-		for _, ip := range ips {
-			if _, err := validateIP(ip, opts.ClusterIPs); err != nil {
-				return "", err
-			}
+func validateBracketedIPv6Host(inner string, clusterIPs []netip.Addr) (string, error) {
+	if inner == "" {
+		return "", fmt.Errorf("%w: empty bracketed host", ErrForbiddenAddress)
+	}
+	addr, err := netip.ParseAddr(inner)
+	if err != nil {
+		return "", fmt.Errorf("%w: invalid IPv6 literal", ErrForbiddenAddress)
+	}
+	clean, err := validateIP(addr, clusterIPs)
+	if err != nil {
+		return "", err
+	}
+	return clean.String(), nil
+}
+
+func validateResolvedHostIPs(cleanHost string, opts ValidateOptions) error {
+	if opts.ResolveIPs == nil {
+		return nil
+	}
+	ips, err := opts.ResolveIPs(cleanHost)
+	if err != nil || len(ips) == 0 {
+		return fmt.Errorf("%w: hostname resolution failed", ErrForbiddenAddress)
+	}
+	for _, ip := range ips {
+		if _, err := validateIP(ip, opts.ClusterIPs); err != nil {
+			return err
 		}
 	}
-
-	return cleanHost, nil
+	return nil
 }
 
 // validatePort parses and checks TCP/UDP port strictly in [1, 65535]
@@ -327,15 +362,22 @@ func validateUUID(raw string) (string, error) {
 		return "", fmt.Errorf("%w: malformed UUID", ErrInvalidCredentials)
 	}
 	for i := 0; i < len(raw); i++ {
-		if i == 8 || i == 13 || i == 18 || i == 23 {
+		if isUUIDDashIndex(i) {
 			continue
 		}
-		c := raw[i]
-		if !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')) {
+		if !isHexByte(raw[i]) {
 			return "", fmt.Errorf("%w: malformed UUID", ErrInvalidCredentials)
 		}
 	}
 	return strings.ToLower(raw), nil
+}
+
+func isUUIDDashIndex(i int) bool {
+	return i == 8 || i == 13 || i == 18 || i == 23
+}
+
+func isHexByte(c byte) bool {
+	return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')
 }
 
 // validateWireGuardKey verifies a standard base64-encoded 32-byte WireGuard key
@@ -401,12 +443,15 @@ func validateFingerprint(fp string) (string, error) {
 		return "", fmt.Errorf("%w: invalid TLS fingerprint", ErrInvalidConfig)
 	}
 	for i := 0; i < len(fp); i++ {
-		c := fp[i]
-		if !((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '-' || c == '.') {
+		if !isFingerprintByte(fp[i]) {
 			return "", fmt.Errorf("%w: invalid TLS fingerprint", ErrInvalidConfig)
 		}
 	}
 	return strings.ToLower(fp), nil
+}
+
+func isFingerprintByte(c byte) bool {
+	return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '-' || c == '.'
 }
 
 func validatePath(p string) (string, error) {
@@ -516,32 +561,7 @@ func validateProbeURL(raw string, opts ValidateOptions) (string, error) {
 
 // sanitizeName cleans a display name, removing control characters and clamping length.
 func sanitizeName(raw string, fallback string) string {
-	var b strings.Builder
-	prevSpace := false
-	for _, r := range raw {
-		if !utf8.ValidRune(r) || r == unicode.ReplacementChar {
-			continue
-		}
-		if unicode.IsControl(r) {
-			if r == '\t' || r == '\n' || r == '\r' {
-				if !prevSpace && b.Len() > 0 {
-					b.WriteByte(' ')
-					prevSpace = true
-				}
-			}
-			continue
-		}
-		if unicode.IsSpace(r) {
-			if !prevSpace && b.Len() > 0 {
-				b.WriteByte(' ')
-				prevSpace = true
-			}
-			continue
-		}
-		b.WriteRune(r)
-		prevSpace = false
-	}
-	cleaned := strings.TrimSpace(b.String())
+	cleaned := collapseSanitizedNameRunes(raw)
 	if cleaned == "" {
 		return fallback
 	}
@@ -553,6 +573,33 @@ func sanitizeName(raw string, fallback string) string {
 		return fallback
 	}
 	return cleaned
+}
+
+func collapseSanitizedNameRunes(raw string) string {
+	var b strings.Builder
+	prevSpace := false
+	for _, r := range raw {
+		if !utf8.ValidRune(r) || r == unicode.ReplacementChar {
+			continue
+		}
+		if isCollapsibleNameSpace(r) {
+			if !prevSpace && b.Len() > 0 {
+				b.WriteByte(' ')
+				prevSpace = true
+			}
+			continue
+		}
+		if unicode.IsControl(r) {
+			continue
+		}
+		b.WriteRune(r)
+		prevSpace = false
+	}
+	return strings.TrimSpace(b.String())
+}
+
+func isCollapsibleNameSpace(r rune) bool {
+	return r == '\t' || r == '\n' || r == '\r' || unicode.IsSpace(r)
 }
 
 func defaultDisplayName(protocol, host string, port int) string {
