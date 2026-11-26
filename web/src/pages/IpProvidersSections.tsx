@@ -566,7 +566,13 @@ function credentialChipLabel(key: string, t: TranslateFn): string {
     server_id: t("ip.credKeys.server_id"),
     zone_id: t("ip.credKeys.zone_id"),
     account_id: t("ip.credKeys.account_id"),
-    api_key: t("ip.credKeys.api_key")
+    api_key: t("ip.credKeys.api_key"),
+    ip_type: t("ip.credKeys.ip_type"),
+    datacenter: t("ip.credKeys.datacenter"),
+    home_location: t("ip.credKeys.home_location"),
+    base_url: t("ip.credKeys.base_url"),
+    label: t("ip.credKeys.label"),
+    notes: t("ip.credKeys.notes")
   };
   return t("ip.credConfigured", { key: map[key] ?? key });
 }

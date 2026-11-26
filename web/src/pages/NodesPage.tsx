@@ -100,7 +100,8 @@ function useNodeModalAndActions(
       setNodeForm,
       setKeygenBusy,
       setModalError,
-      setModalNotice
+      setModalNotice,
+      t
     });
   }
 
@@ -126,7 +127,7 @@ function useNodeModalAndActions(
     event.preventDefault();
     data.setError(null);
     setModalError(null);
-    const parsed = parseRelaySlotPortsInput(nodeForm.relay_slot_ports);
+    const parsed = parseRelaySlotPortsInput(nodeForm.relay_slot_ports, t);
     if (parsed.error) {
       setModalError(t("nodes.slotPortsInvalid", { detail: parsed.error }));
       return;

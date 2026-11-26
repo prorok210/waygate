@@ -29,7 +29,7 @@ import {
 import { LoginScreen, SecuritySettingsPanel } from "../components/AuthViews";
 import { DropdownMenu } from "../components/DropdownMenu";
 import { SafeQrImage } from "../components/SafeQrImage";
-import { I18nProvider } from "../i18n";
+import { I18nProvider, translate, type TranslateFn } from "../i18n";
 import {
   ALERT_METRIC_LABELS,
   isRuleMuted,
@@ -62,8 +62,10 @@ import {
   emptyNodeForm,
   generateAndApplyRealityKeypair,
   nodeToFormState,
+  parseRelaySlotPortsInput,
   sendTelegramTestNotification,
-  triggerBlobDownload
+  triggerBlobDownload,
+  type NodeFormState
 } from "./nodesAuditHelpers";
 import { NodesPage } from "./NodesPage";
 import { UpstreamsPage } from "./UpstreamsPage";
@@ -339,6 +341,22 @@ describe("Auth views (Login & Security 2FA panel)", () => {
     expect(maliciousQrHtml).not.toContain("<script");
     expect(maliciousQrHtml).not.toContain("data:image/svg+xml");
     expect(maliciousQrHtml).toContain("failed safety validation");
+
+    const withoutQrHtml = renderToStaticMarkup(
+      <SecuritySettingsPanel
+        admin={{ id: 1, username: "operator", totp_enabled: false }}
+        api={stubApi}
+        onAdminUpdated={() => undefined}
+        initialSetupData={{
+          secret: "AAAA2222BBBB3333",
+          otpauth_uri: "otpauth://totp/waygate:operator?secret=AAAA2222BBBB3333&issuer=waygate"
+        }}
+      />
+    );
+    expect(withoutQrHtml).toContain("AAAA2222BBBB3333");
+    expect(withoutQrHtml).not.toContain('alt="TOTP QR"');
+    expect(withoutQrHtml).not.toContain("wg-qr-box");
+    expect(withoutQrHtml).not.toContain("failed safety validation");
   });
 
   it("validates password change payload and refreshes active sessions", async () => {
@@ -451,33 +469,105 @@ describe("Auth views (Login & Security 2FA panel)", () => {
       sessions: [sessions[0]]
     });
 
-    const refreshCalls: number[] = [];
+    let sessionsOnServer: SessionInfoDTO[] = [{ ...sessions[0] }, { ...sessions[1] }];
+    let failNextTotp = false;
     const totpApi = new WaygateApiClient({
-      fetchImpl: (input) => {
+      fetchImpl: (input, init) => {
         const url = requestInputToUrl(input);
-        if (url === "/api/v1/auth/totp/enable") {
+        const method = (init?.method ?? "GET").toUpperCase();
+        if (url === "/api/v1/auth/totp/enable" && method === "POST") {
+          if (failNextTotp) {
+            return Promise.resolve(
+              new Response(JSON.stringify({ code: "invalid_totp", error: "bad totp" }), {
+                status: 400,
+                headers: { "content-type": "application/json" }
+              })
+            );
+          }
+          sessionsOnServer = [{ ...sessionsOnServer[0], id: 10, current: true }];
           return Promise.resolve(
             new Response(
-              JSON.stringify({ totp_enabled: true, recovery_codes: ["ABCD-1234"] }),
+              JSON.stringify({
+                totp_enabled: true,
+                recovery_codes: ["ABCD-1234"],
+                csrf_token: "csrf-after-totp-enable"
+              }),
               { status: 200, headers: { "content-type": "application/json" } }
             )
           );
         }
-        return Promise.resolve(
-          new Response(JSON.stringify({ totp_enabled: false }), {
-            status: 200,
-            headers: { "content-type": "application/json" }
-          })
-        );
+        if (url === "/api/v1/auth/totp/disable" && method === "POST") {
+          if (failNextTotp) {
+            return Promise.resolve(
+              new Response(JSON.stringify({ code: "invalid_totp", error: "bad totp" }), {
+                status: 400,
+                headers: { "content-type": "application/json" }
+              })
+            );
+          }
+          sessionsOnServer = [{ ...sessionsOnServer[0], id: 20, current: true }];
+          return Promise.resolve(
+            new Response(
+              JSON.stringify({
+                totp_enabled: false,
+                csrf_token: "csrf-after-totp-disable"
+              }),
+              { status: 200, headers: { "content-type": "application/json" } }
+            )
+          );
+        }
+        if (url === "/api/v1/auth/sessions" && method === "GET") {
+          return Promise.resolve(
+            new Response(JSON.stringify({ items: sessionsOnServer }), {
+              status: 200,
+              headers: { "content-type": "application/json" }
+            })
+          );
+        }
+        return Promise.resolve(new Response("{}", { status: 404 }));
       }
     });
-    await enableTotpAndRefreshSessions(totpApi, "123456", () => {
-      refreshCalls.push(1);
+    totpApi.setCsrfToken("csrf-initial");
+
+    let displayedSessions = [...sessionsOnServer];
+    const refreshPromises: Array<Promise<void>> = [];
+    const loadSessionsSpy = vi.fn(() => {
+      const p = totpApi.listSessions().then((res) => {
+        displayedSessions = res.items;
+      });
+      refreshPromises.push(p);
+      return p;
     });
-    await disableTotpAndRefreshSessions(totpApi, "pwd", "123456", () => {
-      refreshCalls.push(2);
-    });
-    expect(refreshCalls).toEqual([1, 2]);
+
+    const enableRes = await enableTotpAndRefreshSessions(totpApi, " 123456 ", loadSessionsSpy);
+    await Promise.all(refreshPromises);
+    expect(enableRes.totp_enabled).toBe(true);
+    expect(totpApi.getCsrfToken()).toBe("csrf-after-totp-enable");
+    expect(loadSessionsSpy).toHaveBeenCalledTimes(1);
+    expect(displayedSessions).toHaveLength(1);
+    expect(displayedSessions[0].id).toBe(10);
+
+    const disableRes = await disableTotpAndRefreshSessions(
+      totpApi,
+      "pwd",
+      " 654321 ",
+      loadSessionsSpy
+    );
+    await Promise.all(refreshPromises);
+    expect(disableRes.totp_enabled).toBe(false);
+    expect(totpApi.getCsrfToken()).toBe("csrf-after-totp-disable");
+    expect(loadSessionsSpy).toHaveBeenCalledTimes(2);
+    expect(displayedSessions).toHaveLength(1);
+    expect(displayedSessions[0].id).toBe(20);
+
+    failNextTotp = true;
+    await expect(
+      enableTotpAndRefreshSessions(totpApi, "000000", loadSessionsSpy)
+    ).rejects.toThrow("bad totp");
+    await expect(
+      disableTotpAndRefreshSessions(totpApi, "pwd", "000000", loadSessionsSpy)
+    ).rejects.toThrow("bad totp");
+    expect(loadSessionsSpy).toHaveBeenCalledTimes(2);
   });
 });
 
@@ -917,6 +1007,174 @@ describe("UpstreamsPage & NodesPage", () => {
     expect(dlSpy).toHaveBeenCalledOnce();
     triggerBlobDownload(new Blob(["ok"]), "x.db");
   });
+
+  it("sets autoComplete=new-password on #wg-node-privkey, clears plaintext key on cancel, localizes errors, and ignores stale in-flight keygen races", async () => {
+    const enT: TranslateFn = (key, vars) => translate("en", key, vars);
+    const ruT: TranslateFn = (key, vars) => translate("ru", key, vars);
+
+    expect(parseRelaySlotPortsInput('{"1": 99999}', enT).error).toBe(
+      "Invalid port for route 1"
+    );
+    expect(parseRelaySlotPortsInput('{"1": 99999}', ruT).error).toBe(
+      "Некорректный порт для маршрута 1"
+    );
+    expect(parseRelaySlotPortsInput("[]", ruT).error).toBe("Некорректный JSON");
+
+    const modalHtml = renderToStaticMarkup(
+      <NodesPage api={stubApi} initialNodes={SAMPLE_NODES} initialModalOpen={true} />
+    );
+    const privKeyInput = modalHtml.match(/<input[^>]*id="wg-node-privkey"[^>]*>/);
+    expect(privKeyInput).not.toBeNull();
+    expect(privKeyInput?.[0]).toContain('type="password"');
+    expect(privKeyInput?.[0]).toMatch(/autocomplete="new-password"/i);
+
+    type DeferredResponse = {
+      resolve: (res: Response) => void;
+      reject: (err: unknown) => void;
+    };
+    const pendingRequests: DeferredResponse[] = [];
+    const raceApi = new WaygateApiClient({
+      fetchImpl: (input, init) => {
+        const url = requestInputToUrl(input);
+        const method = (init?.method ?? "GET").toUpperCase();
+        if (url === "/api/v1/nodes/reality-keygen" && method === "POST") {
+          return new Promise<Response>((resolve, reject) => {
+            pendingRequests.push({ resolve, reject });
+          });
+        }
+        return Promise.resolve(new Response("{}", { status: 404 }));
+      }
+    });
+    raceApi.setCsrfToken("csrf-race");
+
+    const sessionRef = { current: 0 };
+    let modalOpen = false;
+    let editingOriginalNode: NodeDTO | null = null;
+    let nodeForm: NodeFormState = emptyNodeForm();
+    let keygenBusy = false;
+    let modalError: string | null = null;
+    let modalNotice: string | null = null;
+
+    const controller = createNodeModalController(raceApi, {
+      sessionRef,
+      setModalOpen: (next) => {
+        modalOpen = next;
+      },
+      setEditingOriginalNode: (next) => {
+        editingOriginalNode = next;
+      },
+      setNodeForm: (updater) => {
+        nodeForm = typeof updater === "function" ? updater(nodeForm) : updater;
+      },
+      setKeygenBusy: (next) => {
+        keygenBusy = next;
+      },
+      setModalError: (next) => {
+        modalError = next;
+      },
+      setModalNotice: (next) => {
+        modalNotice = next;
+      },
+      t: ruT
+    });
+
+    // Scenario A: Generating keys and then cancelling MUST clear reality_private_key and editingOriginalNode
+    controller.openEditNode(SAMPLE_NODES[0]);
+    expect(modalOpen).toBe(true);
+    expect(editingOriginalNode).toEqual(SAMPLE_NODES[0]);
+    const firstGen = controller.handleGenerateRealityKeys();
+    expect(keygenBusy).toBe(true);
+    pendingRequests[0].resolve(
+      new Response(
+        JSON.stringify({
+          private_key: "fixture-secret-key-a",
+          public_key: "fixture-pub-a",
+          short_id: "aabb1122"
+        }),
+        { status: 200, headers: { "content-type": "application/json" } }
+      )
+    );
+    await firstGen;
+    expect(nodeForm.reality_private_key).toBe("fixture-secret-key-a");
+    expect(keygenBusy).toBe(false);
+
+    controller.closeNodeModal();
+    expect(modalOpen).toBe(false);
+    expect(editingOriginalNode).toBeNull();
+    expect(nodeForm).toEqual(emptyNodeForm());
+    expect(nodeForm.reality_private_key).toBe("");
+    expect(modalNotice).toBeNull();
+    expect(modalError).toBeNull();
+
+    // Scenario B: In-flight keygen resolving AFTER close + reopen MUST NOT leak into the reopened modal
+    controller.openEditNode(SAMPLE_NODES[0]);
+    const staleGen = controller.handleGenerateRealityKeys();
+    expect(keygenBusy).toBe(true);
+    expect(pendingRequests).toHaveLength(2);
+
+    controller.closeNodeModal();
+    expect(keygenBusy).toBe(false);
+    expect(nodeForm.reality_private_key).toBe("");
+
+    controller.openCreateNode();
+    expect(modalOpen).toBe(true);
+    expect(nodeForm.reality_private_key).toBe("");
+    expect(nodeForm.reality_public_key).toBe("");
+    expect(nodeForm.reality_short_id).toBe("");
+
+    pendingRequests[1].resolve(
+      new Response(
+        JSON.stringify({
+          private_key: "fixture-stale-priv-leak",
+          public_key: "fixture-stale-pub-leak",
+          short_id: "deadbeef"
+        }),
+        { status: 200, headers: { "content-type": "application/json" } }
+      )
+    );
+    await staleGen;
+    expect(nodeForm.reality_private_key).toBe("");
+    expect(nodeForm.reality_public_key).toBe("");
+    expect(nodeForm.reality_short_id).toBe("");
+    expect(modalNotice).toBeNull();
+    expect(modalError).toBeNull();
+
+    // Scenario C: Stale keygen finishing/failing while a newer modal session's keygen is in-flight
+    const slowOldGen = controller.handleGenerateRealityKeys();
+    expect(keygenBusy).toBe(true);
+    expect(pendingRequests).toHaveLength(3);
+
+    controller.openEditNode(SAMPLE_NODES[1]);
+    expect(keygenBusy).toBe(false);
+    const activeNewGen = controller.handleGenerateRealityKeys();
+    expect(keygenBusy).toBe(true);
+    expect(pendingRequests).toHaveLength(4);
+
+    pendingRequests[2].reject(new Error("stale network failure"));
+    await slowOldGen;
+    expect(keygenBusy).toBe(true);
+    expect(modalError).toBeNull();
+    expect(nodeForm.reality_private_key).toBe("");
+
+    pendingRequests[3].resolve(
+      new Response(
+        JSON.stringify({
+          private_key: "fixture-fresh-priv-c",
+          public_key: "fixture-fresh-pub-c",
+          short_id: "cafe3344"
+        }),
+        { status: 200, headers: { "content-type": "application/json" } }
+      )
+    );
+    await activeNewGen;
+    expect(keygenBusy).toBe(false);
+    expect(modalError).toBeNull();
+    expect(nodeForm.id).toBe(SAMPLE_NODES[1].id);
+    expect(nodeForm.reality_private_key).toBe("fixture-fresh-priv-c");
+    expect(nodeForm.reality_public_key).toBe("fixture-fresh-pub-c");
+    expect(nodeForm.reality_short_id).toBe("cafe3344");
+    expect(modalNotice).toContain("Ключи REALITY сгенерированы");
+  });
 });
 
 describe("IpProvidersPage (IP Health, Rotation Wizard, Separated VM/DNS Providers)", () => {
@@ -993,6 +1251,7 @@ describe("IpProvidersPage (IP Health, Rotation Wizard, Separated VM/DNS Provider
     expect(vmHtml).toContain("Add VM / Cloud Provider");
     expect(vmHtml).toContain("hetzner-eu");
     expect(vmHtml).toContain("API Token ready");
+    expect(vmHtml).toContain("Home Location ready");
     expect(vmHtml).not.toContain("ip_checks");
     expect(vmHtml).not.toContain("configured_keys");
     expect(vmHtml).not.toContain("allocate_ipv4");

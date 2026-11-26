@@ -439,7 +439,8 @@ export const ru: I18nMessages = {
     targetExitLabel: "Exit: {{name}}",
     hostLabelPrefix: "Метка: {{label}}",
     slotPortsInvalid: "Некорректный формат портов маршрутов: {{detail}}",
-    slotPortRangeError: "Некорректный порт для маршрута {{slot}}"
+    slotPortRangeError: "Некорректный порт для маршрута {{slot}}",
+    slotPortsJsonError: "Некорректный JSON"
   },
   ip: {
     healthTitle: "Доступность и здоровье IP",

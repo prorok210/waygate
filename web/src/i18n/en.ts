@@ -438,7 +438,8 @@ export const en = {
     targetExitLabel: "Target exit: {{name}}",
     hostLabelPrefix: "Label: {{label}}",
     slotPortsInvalid: "Invalid relay slot ports format: {{detail}}",
-    slotPortRangeError: "Invalid port for route {{slot}}"
+    slotPortRangeError: "Invalid port for route {{slot}}",
+    slotPortsJsonError: "Invalid JSON"
   },
   ip: {
     healthTitle: "IP Reachability & Health",
