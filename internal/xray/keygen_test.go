@@ -241,3 +241,47 @@ func TestRealityKeypair_RedactsPrivateKeyInFmtAndSlog(t *testing.T) {
 		})
 	}
 }
+
+func TestGenerateRealityKeypair_RFC7748ClampingAndZeroBytes(t *testing.T) {
+	for i := 0; i < 64; i++ {
+		kp, err := GenerateRealityKeypair()
+		if err != nil {
+			t.Fatalf("GenerateRealityKeypair() #%d failed: %v", i, err)
+		}
+		rawPriv, err := base64.RawURLEncoding.Strict().DecodeString(kp.PrivateKey)
+		if err != nil {
+			t.Fatalf("decode PrivateKey #%d: %v", i, err)
+		}
+		if len(rawPriv) != 32 {
+			t.Fatalf("decoded PrivateKey #%d len = %d, want 32", i, len(rawPriv))
+		}
+		if rawPriv[0]&0x07 != 0 {
+			t.Fatalf("key #%d rawPriv[0]=0x%02x does not clear lowest 3 bits per RFC 7748", i, rawPriv[0])
+		}
+		if rawPriv[31]&0x80 != 0 {
+			t.Fatalf("key #%d rawPriv[31]=0x%02x does not clear bit 255 per RFC 7748", i, rawPriv[31])
+		}
+		if rawPriv[31]&0x40 != 0x40 {
+			t.Fatalf("key #%d rawPriv[31]=0x%02x does not set bit 254 per RFC 7748", i, rawPriv[31])
+		}
+
+		derived, err := DeriveRealityPublicKey(kp.PrivateKey)
+		if err != nil {
+			t.Fatalf("DeriveRealityPublicKey #%d failed: %v", i, err)
+		}
+		if derived != kp.PublicKey {
+			t.Fatalf("key #%d derived public key %q != generated %q", i, derived, kp.PublicKey)
+		}
+	}
+
+	// Verify zeroBytes wipes slices cleanly and handles nil/empty inputs safely.
+	zeroBytes(nil)
+	zeroBytes([]byte{})
+	secret := []byte{0xde, 0xad, 0xbe, 0xef, 0x42}
+	zeroBytes(secret)
+	for i, b := range secret {
+		if b != 0 {
+			t.Fatalf("secret[%d] = 0x%02x after zeroBytes, want 0", i, b)
+		}
+	}
+}

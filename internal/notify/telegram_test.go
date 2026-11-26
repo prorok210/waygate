@@ -16,6 +16,7 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/prorok210/waygate/internal/metrics"
 )
@@ -1077,5 +1078,107 @@ func TestSendTestNotificationMultiChatEmptyAndFailure(t *testing.T) {
 	cancel()
 	if n, err := bot.SendTestNotification(canceledCtx); n != 0 || !errors.Is(err, context.Canceled) {
 		t.Fatalf("canceled SendTestNotification = (%d, %v), want (0, context.Canceled)", n, err)
+	}
+}
+
+func TestSanitizeStringControlCharsLengthCapAndTokenRedaction(t *testing.T) {
+	t.Parallel()
+
+	const tok = "123456:ABC-DEF_secret+token"
+
+	// 1. Strips ASCII control chars (<0x20, 0x7f) and Unicode line separators (\u2028, \u2029),
+	//    collapsing consecutive spaces while preserving full bot token redaction.
+	raw := "\x00\tBad Request:\r\nforged\x1fline\x7f\u2028next\u2029path /bot" + tok + "/sendMessage raw=" + tok + " esc=" + url.QueryEscape(tok) + "  "
+	got := sanitizeString(raw, tok)
+	if strings.Contains(got, tok) || strings.Contains(got, url.QueryEscape(tok)) || strings.Contains(got, url.PathEscape(tok)) {
+		t.Fatalf("sanitizeString leaked bot token: %q", got)
+	}
+	for _, r := range got {
+		if r < 0x20 || r == 0x7f || r == '\u2028' || r == '\u2029' {
+			t.Fatalf("sanitizeString retained forbidden control/separator rune %U in %q", r, got)
+		}
+	}
+	if strings.Contains(got, "  ") || strings.HasPrefix(got, " ") || strings.HasSuffix(got, " ") {
+		t.Fatalf("sanitizeString did not collapse/trim whitespace: %q", got)
+	}
+	if !strings.Contains(got, "Bad Request: forged line next path /bot[REDACTED]/sendMessage raw=[REDACTED]") {
+		t.Fatalf("unexpected sanitized output: %q", got)
+	}
+
+	// 2. Control-char-only input reduces to empty string.
+	if empty := sanitizeString("\x00\r\n\t\x7f\u2028\u2029", tok); empty != "" {
+		t.Fatalf("control-only sanitizeString = %q, want empty", empty)
+	}
+
+	// 3. Length cap to 256 runes works cleanly on multi-byte UTF-8 and NEVER leaks a partial token
+	//    straddling the 256-rune boundary.
+	boundaryInput := strings.Repeat("я", 250) + tok + strings.Repeat("z", 100)
+	capped := sanitizeString(boundaryInput, tok)
+	if !utf8.ValidString(capped) {
+		t.Fatalf("capped string is not valid UTF-8")
+	}
+	if n := utf8.RuneCountInString(capped); n > maxSanitizedRunes {
+		t.Fatalf("capped rune count = %d, want <= %d", n, maxSanitizedRunes)
+	}
+	if strings.Contains(capped, "123456") || strings.Contains(capped, tok) {
+		t.Fatalf("token straddling 256-rune boundary leaked partial prefix: %q", capped)
+	}
+
+	// 4. End-to-end Telegram API error description strips control chars, caps length, and redacts token.
+	evilDesc := "line1\r\nline2\u2028line3\u2029/bot" + testBotToken + " " + strings.Repeat("x", 400)
+	var mode atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusBadRequest)
+		desc := evilDesc
+		if mode.Load() == 1 {
+			desc = "\r\n\t\u2028\u2029"
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"ok":          false,
+			"error_code":  400,
+			"description": desc,
+		})
+	}))
+	defer srv.Close()
+
+	bot, err := NewTelegramBot(TelegramConfig{
+		Token:             testBotToken,
+		BaseURL:           srv.URL,
+		AllowLoopbackHTTP: true,
+		AllowedChatIDs:    []int64{100},
+		HTTPTimeout:       2 * time.Second,
+	}, nil)
+	if err != nil {
+		t.Fatalf("NewTelegramBot: %v", err)
+	}
+	defer bot.CloseIdleConnections()
+
+	sendErr := bot.SendMessage(context.Background(), 100, "hello")
+	if sendErr == nil {
+		t.Fatal("expected HTTP 400 error")
+	}
+	msg := sendErr.Error()
+	if strings.Contains(msg, testBotToken) {
+		t.Fatalf("API error leaked bot token: %q", msg)
+	}
+	for _, r := range msg {
+		if r < 0x20 || r == 0x7f || r == '\u2028' || r == '\u2029' {
+			t.Fatalf("API error retained control rune %U: %q", r, msg)
+		}
+	}
+	const prefix = "telegram sendMessage: http 400: "
+	if !strings.HasPrefix(msg, prefix) {
+		t.Fatalf("unexpected error prefix: %q", msg)
+	}
+	if n := utf8.RuneCountInString(strings.TrimPrefix(msg, prefix)); n > maxSanitizedRunes {
+		t.Fatalf("sanitized API description exceeded %d runes: %d", maxSanitizedRunes, n)
+	}
+
+	// Control-char-only description falls back cleanly without empty trailing ": ".
+	mode.Store(1)
+	ctrlOnlyErr := bot.SendMessage(context.Background(), 100, "hello")
+	if ctrlOnlyErr == nil || !strings.Contains(ctrlOnlyErr.Error(), "unexpected http status 400") {
+		t.Fatalf("control-only description error = %v, want unexpected http status 400", ctrlOnlyErr)
 	}
 }

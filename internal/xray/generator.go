@@ -582,7 +582,19 @@ func BuildInboundUsers(state ClusterState, nodeName string) ([]InboundUserList, 
 		if err != nil {
 			return nil, err
 		}
-		iu := toInboundUsers(directUsers, clientFlow)
+		slotByNum := make(map[int]EgressSlot, len(slots))
+		for _, slot := range slots {
+			slotByNum[slot.Slot] = slot
+		}
+		allowedDirect := make([]UserEntry, 0, len(directUsers))
+		for _, u := range directUsers {
+			slot, ok := slotByNum[u.AssignedSlot]
+			if !ok || !isActiveSlotMode(slot.Mode) {
+				continue
+			}
+			allowedDirect = append(allowedDirect, u)
+		}
+		iu := toInboundUsers(allowedDirect, clientFlow)
 		if hasV4 {
 			out = append(out, InboundUserList{Tag: "direct-v4", Users: iu})
 		}

@@ -9,9 +9,13 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 )
 
-const redactedToken = "[REDACTED]"
+const (
+	redactedToken     = "[REDACTED]"
+	maxSanitizedRunes = 256
+)
 
 var botPathRegex = regexp.MustCompile(`/bot[^/\s"'<>]+`)
 
@@ -258,7 +262,9 @@ func isLoopbackHost(host string) bool {
 	return addr.IsLoopback()
 }
 
-// sanitizeString strips any representation of token and /bot<secret> URL paths from s.
+// sanitizeString strips any representation of token and /bot<secret> URL paths from s,
+// removes ASCII control characters and Unicode line separators (collapsing spaces), and
+// caps the result to 256 runes.
 func sanitizeString(s, token string) string {
 	if s == "" {
 		return ""
@@ -273,7 +279,34 @@ func sanitizeString(s, token string) string {
 		}
 	}
 	s = botPathRegex.ReplaceAllString(s, "/bot"+redactedToken)
-	return s
+
+	var b strings.Builder
+	b.Grow(len(s))
+	prevSpace := false
+	for _, r := range s {
+		if r < 0x20 || r == 0x7f || r == '\u2028' || r == '\u2029' {
+			if !prevSpace {
+				b.WriteByte(' ')
+				prevSpace = true
+			}
+			continue
+		}
+		if r == ' ' {
+			if prevSpace {
+				continue
+			}
+			prevSpace = true
+		} else {
+			prevSpace = false
+		}
+		b.WriteRune(r)
+	}
+	cleaned := strings.TrimSpace(b.String())
+	if utf8.RuneCountInString(cleaned) > maxSanitizedRunes {
+		runes := []rune(cleaned)
+		cleaned = strings.TrimSpace(string(runes[:maxSanitizedRunes]))
+	}
+	return cleaned
 }
 
 // sanitizeError converts err into a fresh error guaranteed not to contain the bot token
