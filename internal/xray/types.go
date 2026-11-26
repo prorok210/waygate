@@ -222,7 +222,7 @@ type RealityServerSettings struct {
 	Xver        int      `json:"xver"`
 	ServerNames []string `json:"serverNames"`
 	PrivateKey  string   `json:"privateKey"`
-	ShortIds    []string `json:"shortIds"`
+	ShortIDs    []string `json:"shortIds"`
 }
 
 // RealityClientSettings configures outbound REALITY parameters for relay->exit transit.
@@ -231,7 +231,7 @@ type RealityClientSettings struct {
 	Fingerprint string `json:"fingerprint"`
 	ServerName  string `json:"serverName"`
 	PublicKey   string `json:"publicKey"`
-	ShortId     string `json:"shortId"`
+	ShortID     string `json:"shortId"`
 	SpiderX     string `json:"spiderX"`
 }
 

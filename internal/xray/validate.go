@@ -116,7 +116,7 @@ func validateExternalDestSyntax(dest string, clusterIPs []netip.Addr) (host stri
 		return "", false, fmt.Errorf("%w: invalid host:port format", ErrInvalidExternalDest)
 	}
 	if err := validatePortString(portStr); err != nil {
-		return "", false, fmt.Errorf("%w: %v", ErrInvalidExternalDest, err)
+		return "", false, fmt.Errorf("%w: %w", ErrInvalidExternalDest, err)
 	}
 	if host == "" {
 		return "", false, fmt.Errorf("%w: host must not be empty", ErrInvalidExternalDest)
@@ -197,32 +197,16 @@ func validateExternalHostname(host string) error {
 	if len(lower) > 253 {
 		return fmt.Errorf("%w: hostname exceeds 253 characters", ErrInvalidExternalDest)
 	}
-	if lower == "localhost" {
-		return fmt.Errorf("%w: localhost is forbidden", ErrInvalidExternalDest)
-	}
-	for _, suffix := range forbiddenHostSuffixes {
-		if strings.HasSuffix(lower, suffix) {
-			return fmt.Errorf("%w: internal hostname suffix %q is forbidden", ErrInvalidExternalDest, suffix)
-		}
+	if err := checkForbiddenHostname(lower); err != nil {
+		return err
 	}
 
 	labels := strings.Split(lower, ".")
 	if len(labels) < 2 {
 		return fmt.Errorf("%w: hostname must be a fully qualified domain name", ErrInvalidExternalDest)
 	}
-	for _, label := range labels {
-		if len(label) == 0 || len(label) > 63 {
-			return fmt.Errorf("%w: invalid DNS label length", ErrInvalidExternalDest)
-		}
-		if label[0] == '-' || label[len(label)-1] == '-' {
-			return fmt.Errorf("%w: DNS label must not start or end with hyphen", ErrInvalidExternalDest)
-		}
-		for i := 0; i < len(label); i++ {
-			c := label[i]
-			if !((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-') {
-				return fmt.Errorf("%w: invalid character in hostname", ErrInvalidExternalDest)
-			}
-		}
+	if err := validateDNSLabels(labels); err != nil {
+		return err
 	}
 
 	// TLD must be alphabetic (or punycode xn--...) to block numeric/octal/hex IPv4 obfuscation
@@ -232,6 +216,39 @@ func validateExternalHostname(host string) error {
 		return fmt.Errorf("%w: invalid top-level domain", ErrInvalidExternalDest)
 	}
 	return nil
+}
+
+func checkForbiddenHostname(lower string) error {
+	if lower == "localhost" {
+		return fmt.Errorf("%w: localhost is forbidden", ErrInvalidExternalDest)
+	}
+	for _, suffix := range forbiddenHostSuffixes {
+		if strings.HasSuffix(lower, suffix) {
+			return fmt.Errorf("%w: internal hostname suffix %q is forbidden", ErrInvalidExternalDest, suffix)
+		}
+	}
+	return nil
+}
+
+func validateDNSLabels(labels []string) error {
+	for _, label := range labels {
+		if len(label) == 0 || len(label) > 63 {
+			return fmt.Errorf("%w: invalid DNS label length", ErrInvalidExternalDest)
+		}
+		if label[0] == '-' || label[len(label)-1] == '-' {
+			return fmt.Errorf("%w: DNS label must not start or end with hyphen", ErrInvalidExternalDest)
+		}
+		for i := 0; i < len(label); i++ {
+			if !isDNSLabelChar(label[i]) {
+				return fmt.Errorf("%w: invalid character in hostname", ErrInvalidExternalDest)
+			}
+		}
+	}
+	return nil
+}
+
+func isDNSLabelChar(c byte) bool {
+	return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-'
 }
 
 func isValidPublicTLD(tld string) bool {
@@ -298,12 +315,15 @@ func validateShortID(sid string) error {
 		return errors.New("xray: reality_short_id must be even-length hex up to 16 characters")
 	}
 	for i := 0; i < len(sid); i++ {
-		c := sid[i]
-		if !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')) {
+		if !isHexChar(sid[i]) {
 			return errors.New("xray: reality_short_id must be valid hex")
 		}
 	}
 	return nil
+}
+
+func isHexChar(c byte) bool {
+	return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')
 }
 
 func validateNodeIPs(node NodeConfig) (bool, bool, error) {

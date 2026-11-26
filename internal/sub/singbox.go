@@ -83,9 +83,18 @@ func RenderSingBoxAt(p *Profile, now time.Time) ([]byte, error) {
 		singBoxReservedBlockTag: {},
 	}
 	tags := deduplicateTags(eps, reserved)
+	outbounds := buildSingBoxOutbounds(p.VLESSUUID, eps, tags)
+	cfg := buildSingBoxConfig(outbounds)
 
+	data, err := json.MarshalIndent(cfg, "", "  ")
+	if err != nil {
+		return nil, err
+	}
+	return append(data, '\n'), nil
+}
+
+func buildSingBoxOutbounds(vlessUUID string, eps []normalizedEndpoint, tags []string) []singBoxMap {
 	outbounds := make([]singBoxMap, 0, len(eps)+3)
-
 	if len(eps) > 0 {
 		selectorOutbounds := make([]string, 0, len(tags)+2)
 		selectorOutbounds = append(selectorOutbounds, singBoxURLTestTag)
@@ -111,30 +120,7 @@ func RenderSingBoxAt(p *Profile, now time.Time) ([]byte, error) {
 		})
 
 		for i, ep := range eps {
-			ob := singBoxMap{
-				"type":            "vless",
-				"tag":             tags[i],
-				"server":          ep.host,
-				"server_port":     ep.port,
-				"uuid":            p.VLESSUUID,
-				"packet_encoding": "xudp",
-				"tls": singBoxMap{
-					"enabled":     true,
-					"server_name": ep.sni,
-					"utls": singBoxMap{
-						"enabled":     true,
-						"fingerprint": ep.fingerprint,
-					},
-					"reality": singBoxMap{
-						"enabled":    true,
-						"public_key": ep.publicKey,
-						"short_id":   ep.shortID,
-					},
-				},
-			}
-
-			applySingBoxTransport(ob, ep)
-			outbounds = append(outbounds, ob)
+			outbounds = append(outbounds, buildSingBoxVLESSOutbound(tags[i], vlessUUID, ep))
 		}
 	} else {
 		outbounds = append(outbounds, singBoxMap{
@@ -149,8 +135,37 @@ func RenderSingBoxAt(p *Profile, now time.Time) ([]byte, error) {
 		"type": "direct",
 		"tag":  singBoxDirectTag,
 	})
+	return outbounds
+}
 
-	cfg := singBoxConfig{
+func buildSingBoxVLESSOutbound(tag, vlessUUID string, ep normalizedEndpoint) singBoxMap {
+	ob := singBoxMap{
+		"type":            "vless",
+		"tag":             tag,
+		"server":          ep.host,
+		"server_port":     ep.port,
+		"uuid":            vlessUUID,
+		"packet_encoding": "xudp",
+		"tls": singBoxMap{
+			"enabled":     true,
+			"server_name": ep.sni,
+			"utls": singBoxMap{
+				"enabled":     true,
+				"fingerprint": ep.fingerprint,
+			},
+			"reality": singBoxMap{
+				"enabled":    true,
+				"public_key": ep.publicKey,
+				"short_id":   ep.shortID,
+			},
+		},
+	}
+	applySingBoxTransport(ob, ep)
+	return ob
+}
+
+func buildSingBoxConfig(outbounds []singBoxMap) singBoxConfig {
+	return singBoxConfig{
 		Log: singBoxLog{
 			Level:     "warn",
 			Timestamp: true,
@@ -204,12 +219,6 @@ func RenderSingBoxAt(p *Profile, now time.Time) ([]byte, error) {
 			DefaultDomainResolver: singBoxDNSLocalTag,
 		},
 	}
-
-	data, err := json.MarshalIndent(cfg, "", "  ")
-	if err != nil {
-		return nil, err
-	}
-	return append(data, '\n'), nil
 }
 
 func applySingBoxTransport(ob singBoxMap, ep normalizedEndpoint) {

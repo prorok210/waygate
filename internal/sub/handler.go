@@ -137,16 +137,13 @@ func ValidatePrefix(prefix string) (string, error) {
 		return "", fmt.Errorf("%w: empty prefix", ErrInvalidPrefix)
 	}
 	if err := validateNoControl(prefix, "prefix"); err != nil {
-		return "", fmt.Errorf("%w: %v", ErrInvalidPrefix, err)
+		return "", fmt.Errorf("%w: %w", ErrInvalidPrefix, err)
 	}
 	if strings.HasSuffix(prefix, "/") {
 		return "", fmt.Errorf("%w: trailing slash not allowed", ErrInvalidPrefix)
 	}
 
-	normalized := prefix
-	if strings.HasPrefix(normalized, "/") {
-		normalized = normalized[1:]
-	}
+	normalized := strings.TrimPrefix(prefix, "/")
 	if normalized == "" || len(normalized) > maxPrefixLen {
 		return "", fmt.Errorf("%w: invalid length", ErrInvalidPrefix)
 	}
@@ -250,70 +247,21 @@ func (h *subHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	path := r.URL.Path
-
-	if path == "/healthz" {
-		if !isReadMethod(r.Method) {
-			writeMethodNotAllowed(w, r)
-			return
-		}
-		writeBytesResponse(w, r, http.StatusOK, "application/json; charset=utf-8", []byte("{\"status\":\"ok\"}\n"))
+	if r.URL.Path == "/healthz" {
+		serveHealthz(w, r)
+		return
+	}
+	if !h.allowRequest(w, r) {
 		return
 	}
 
-	if h.limiter != nil {
-		key := clientRateKey(r, h.trustProxy)
-		if allowed, retryAfter := h.limiter.Allow(key); !allowed {
-			secs := int(math.Ceil(retryAfter.Seconds()))
-			if secs < 1 {
-				secs = 1
-			}
-			w.Header().Set("Retry-After", strconv.Itoa(secs))
-			h.logEvent(r.Context(), slog.LevelWarn, "subscription_rate_limited")
-			writePlainError(w, r, http.StatusTooManyRequests, "rate limit exceeded\n")
-			return
-		}
-	}
-
-	if !strings.HasPrefix(path, h.routePrefix) {
-		writePlainError(w, r, http.StatusNotFound, "not found\n")
+	token, format, ok := h.validateSubscriptionRequest(w, r)
+	if !ok {
 		return
 	}
 
-	token := path[len(h.routePrefix):]
-	if token == "" || strings.Contains(token, "/") {
-		writePlainError(w, r, http.StatusNotFound, "not found\n")
-		return
-	}
-
-	if !isReadMethod(r.Method) {
-		writeMethodNotAllowed(w, r)
-		return
-	}
-
-	if !ValidateSubToken(token) {
-		writePlainError(w, r, http.StatusNotFound, "not found\n")
-		return
-	}
-
-	format, err := ResolveFormat(r)
-	if err != nil {
-		writePlainError(w, r, http.StatusBadRequest, "invalid format\n")
-		return
-	}
-
-	profile, err := h.provider.GetProfileByToken(r.Context(), token)
-	if err != nil {
-		if errors.Is(err, ErrNotFound) {
-			writePlainError(w, r, http.StatusNotFound, "not found\n")
-			return
-		}
-		h.logEvent(r.Context(), slog.LevelError, "subscription_lookup_failed", "format", string(format))
-		writePlainError(w, r, http.StatusInternalServerError, "internal server error\n")
-		return
-	}
-	if profile == nil {
-		writePlainError(w, r, http.StatusNotFound, "not found\n")
+	profile, ok := h.lookupProfile(w, r, token, format)
+	if !ok {
 		return
 	}
 
@@ -324,97 +272,118 @@ func (h *subHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		profileCopy.SubscriptionURL = h.baseURL + h.routePrefix + token
 	}
 
-	format, err = ResolveFormatForProfile(r, &profileCopy)
+	format, err := ResolveFormatForProfile(r, &profileCopy)
 	if err != nil {
 		writePlainError(w, r, http.StatusBadRequest, "invalid format\n")
 		return
 	}
 
-	status := EffectiveStatus(&profileCopy, now)
-	if status != StatusActive {
-		if format == FormatHTML {
-			htmlBody, renderErr := RenderHTMLAt(&profileCopy, now)
-			if renderErr != nil {
-				h.logEvent(r.Context(), slog.LevelError, "subscription_render_failed", "format", string(format))
-				writePlainError(w, r, http.StatusInternalServerError, "internal server error\n")
-				return
-			}
-			setSubscriptionHeaders(w.Header(), &profileCopy)
-			setHTMLSecurityHeaders(w.Header())
-			writeBytesResponse(w, r, http.StatusOK, "text/html; charset=utf-8", []byte(htmlBody))
-			return
-		}
-
-		setSubscriptionHeaders(w.Header(), &profileCopy)
-		writeBytesResponse(w, r, http.StatusForbidden, "text/plain; charset=utf-8", []byte("subscription unavailable\n"))
+	if EffectiveStatus(&profileCopy, now) != StatusActive {
+		h.serveInactiveProfile(w, r, &profileCopy, format, now)
 		return
 	}
 
-	var (
-		body          []byte
-		contentType   string
-		isHTML        bool
-		formatWarning string
-	)
+	h.serveActiveProfile(w, r, &profileCopy, format, now)
+}
 
-	switch format {
-	case FormatVLESS:
-		out, renderErr := RenderVLESSAt(&profileCopy, now)
-		if renderErr != nil {
-			h.logEvent(r.Context(), slog.LevelError, "subscription_render_failed", "format", string(format))
-			writePlainError(w, r, http.StatusInternalServerError, "internal server error\n")
-			return
-		}
-		body = []byte(out)
-		contentType = "text/plain; charset=utf-8"
+func serveHealthz(w http.ResponseWriter, r *http.Request) {
+	if !isReadMethod(r.Method) {
+		writeMethodNotAllowed(w, r)
+		return
+	}
+	writeBytesResponse(w, r, http.StatusOK, "application/json; charset=utf-8", []byte("{\"status\":\"ok\"}\n"))
+}
 
-	case FormatSingBox:
-		hasXHTTP := HasXHTTPEndpoints(&profileCopy)
-		if hasXHTTP && h.strictSingBoxTransport {
-			w.Header().Set(HeaderFormatWarning, WarningSingBoxXHTTPUnsupported)
-			h.logEvent(r.Context(), slog.LevelWarn, "subscription_singbox_xhttp_rejected")
-			writePlainError(w, r, http.StatusUnprocessableEntity, "sing-box format does not support Xray XHTTP transport; use format=vless or format=clash\n")
-			return
-		}
-		out, renderErr := RenderSingBoxAt(&profileCopy, now)
-		if renderErr != nil {
-			h.logEvent(r.Context(), slog.LevelError, "subscription_render_failed", "format", string(format))
-			writePlainError(w, r, http.StatusInternalServerError, "internal server error\n")
-			return
-		}
-		if hasXHTTP {
-			formatWarning = WarningSingBoxXHTTPUnsupported
-		}
-		body = out
-		contentType = "application/json; charset=utf-8"
+func (h *subHandler) allowRequest(w http.ResponseWriter, r *http.Request) bool {
+	if h.limiter == nil {
+		return true
+	}
+	key := clientRateKey(r, h.trustProxy)
+	allowed, retryAfter := h.limiter.Allow(key)
+	if allowed {
+		return true
+	}
+	secs := int(math.Ceil(retryAfter.Seconds()))
+	if secs < 1 {
+		secs = 1
+	}
+	w.Header().Set("Retry-After", strconv.Itoa(secs))
+	h.logEvent(r.Context(), slog.LevelWarn, "subscription_rate_limited")
+	writePlainError(w, r, http.StatusTooManyRequests, "rate limit exceeded\n")
+	return false
+}
 
-	case FormatClash:
-		out, renderErr := RenderClashAt(&profileCopy, now)
-		if renderErr != nil {
-			h.logEvent(r.Context(), slog.LevelError, "subscription_render_failed", "format", string(format))
-			writePlainError(w, r, http.StatusInternalServerError, "internal server error\n")
-			return
-		}
-		body = []byte(out)
-		contentType = "application/yaml; charset=utf-8"
+func (h *subHandler) validateSubscriptionRequest(w http.ResponseWriter, r *http.Request) (string, Format, bool) {
+	path := r.URL.Path
+	if !strings.HasPrefix(path, h.routePrefix) {
+		writePlainError(w, r, http.StatusNotFound, "not found\n")
+		return "", "", false
+	}
 
-	case FormatHTML:
-		out, renderErr := RenderHTMLAt(&profileCopy, now)
-		if renderErr != nil {
-			h.logEvent(r.Context(), slog.LevelError, "subscription_render_failed", "format", string(format))
-			writePlainError(w, r, http.StatusInternalServerError, "internal server error\n")
-			return
-		}
-		body = []byte(out)
-		contentType = "text/html; charset=utf-8"
-		isHTML = true
+	token := path[len(h.routePrefix):]
+	if token == "" || strings.Contains(token, "/") {
+		writePlainError(w, r, http.StatusNotFound, "not found\n")
+		return "", "", false
+	}
+	if !isReadMethod(r.Method) {
+		writeMethodNotAllowed(w, r)
+		return "", "", false
+	}
+	if !ValidateSubToken(token) {
+		writePlainError(w, r, http.StatusNotFound, "not found\n")
+		return "", "", false
+	}
 
-	default:
+	format, err := ResolveFormat(r)
+	if err != nil {
 		writePlainError(w, r, http.StatusBadRequest, "invalid format\n")
+		return "", "", false
+	}
+	return token, format, true
+}
+
+func (h *subHandler) lookupProfile(w http.ResponseWriter, r *http.Request, token string, format Format) (*Profile, bool) {
+	profile, err := h.provider.GetProfileByToken(r.Context(), token)
+	if err != nil {
+		if errors.Is(err, ErrNotFound) {
+			writePlainError(w, r, http.StatusNotFound, "not found\n")
+			return nil, false
+		}
+		h.logEvent(r.Context(), slog.LevelError, "subscription_lookup_failed", "format", string(format))
+		writePlainError(w, r, http.StatusInternalServerError, "internal server error\n")
+		return nil, false
+	}
+	if profile == nil {
+		writePlainError(w, r, http.StatusNotFound, "not found\n")
+		return nil, false
+	}
+	return profile, true
+}
+
+func (h *subHandler) serveInactiveProfile(w http.ResponseWriter, r *http.Request, profile *Profile, format Format, now time.Time) {
+	if format == FormatHTML {
+		htmlBody, renderErr := RenderHTMLAt(profile, now)
+		if renderErr != nil {
+			h.logEvent(r.Context(), slog.LevelError, "subscription_render_failed", "format", string(format))
+			writePlainError(w, r, http.StatusInternalServerError, "internal server error\n")
+			return
+		}
+		setSubscriptionHeaders(w.Header(), profile)
+		setHTMLSecurityHeaders(w.Header())
+		writeBytesResponse(w, r, http.StatusOK, "text/html; charset=utf-8", []byte(htmlBody))
 		return
 	}
 
-	setSubscriptionHeaders(w.Header(), &profileCopy)
+	setSubscriptionHeaders(w.Header(), profile)
+	writeBytesResponse(w, r, http.StatusForbidden, "text/plain; charset=utf-8", []byte("subscription unavailable\n"))
+}
+
+func (h *subHandler) serveActiveProfile(w http.ResponseWriter, r *http.Request, profile *Profile, format Format, now time.Time) {
+	body, contentType, formatWarning, isHTML, ok := h.renderActiveFormat(w, r, profile, format, now)
+	if !ok {
+		return
+	}
+	setSubscriptionHeaders(w.Header(), profile)
 	if formatWarning != "" {
 		w.Header().Set(HeaderFormatWarning, formatWarning)
 	}
@@ -422,6 +391,76 @@ func (h *subHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		setHTMLSecurityHeaders(w.Header())
 	}
 	writeBytesResponse(w, r, http.StatusOK, contentType, body)
+}
+
+func (h *subHandler) renderActiveFormat(
+	w http.ResponseWriter,
+	r *http.Request,
+	profile *Profile,
+	format Format,
+	now time.Time,
+) (body []byte, contentType, formatWarning string, isHTML, ok bool) {
+	switch format {
+	case FormatVLESS:
+		out, err := RenderVLESSAt(profile, now)
+		if err != nil {
+			h.writeRenderError(w, r, format)
+			return nil, "", "", false, false
+		}
+		return []byte(out), "text/plain; charset=utf-8", "", false, true
+
+	case FormatSingBox:
+		return h.renderActiveSingBox(w, r, profile, now)
+
+	case FormatClash:
+		out, err := RenderClashAt(profile, now)
+		if err != nil {
+			h.writeRenderError(w, r, format)
+			return nil, "", "", false, false
+		}
+		return []byte(out), "application/yaml; charset=utf-8", "", false, true
+
+	case FormatHTML:
+		out, err := RenderHTMLAt(profile, now)
+		if err != nil {
+			h.writeRenderError(w, r, format)
+			return nil, "", "", false, false
+		}
+		return []byte(out), "text/html; charset=utf-8", "", true, true
+
+	default:
+		writePlainError(w, r, http.StatusBadRequest, "invalid format\n")
+		return nil, "", "", false, false
+	}
+}
+
+func (h *subHandler) renderActiveSingBox(
+	w http.ResponseWriter,
+	r *http.Request,
+	profile *Profile,
+	now time.Time,
+) (body []byte, contentType, formatWarning string, isHTML, ok bool) {
+	hasXHTTP := HasXHTTPEndpoints(profile)
+	if hasXHTTP && h.strictSingBoxTransport {
+		w.Header().Set(HeaderFormatWarning, WarningSingBoxXHTTPUnsupported)
+		h.logEvent(r.Context(), slog.LevelWarn, "subscription_singbox_xhttp_rejected")
+		writePlainError(w, r, http.StatusUnprocessableEntity, "sing-box format does not support Xray XHTTP transport; use format=vless or format=clash\n")
+		return nil, "", "", false, false
+	}
+	out, err := RenderSingBoxAt(profile, now)
+	if err != nil {
+		h.writeRenderError(w, r, FormatSingBox)
+		return nil, "", "", false, false
+	}
+	if hasXHTTP {
+		formatWarning = WarningSingBoxXHTTPUnsupported
+	}
+	return out, "application/json; charset=utf-8", formatWarning, false, true
+}
+
+func (h *subHandler) writeRenderError(w http.ResponseWriter, r *http.Request, format Format) {
+	h.logEvent(r.Context(), slog.LevelError, "subscription_render_failed", "format", string(format))
+	writePlainError(w, r, http.StatusInternalServerError, "internal server error\n")
 }
 
 func (h *subHandler) logEvent(ctx context.Context, level slog.Level, msg string, args ...any) {
@@ -488,5 +527,6 @@ func writeBytesResponse(w http.ResponseWriter, r *http.Request, status int, cont
 	if r != nil && r.Method == http.MethodHead {
 		return
 	}
+	//nolint:gosec // G705: body is produced by strict encoders (html/template, JSON, YAML, base64 VLESS) with explicit Content-Type, nosniff, and strict CSP headers.
 	_, _ = w.Write(body)
 }

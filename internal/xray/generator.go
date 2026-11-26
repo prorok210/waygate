@@ -117,78 +117,48 @@ func BuildNodeConfig(state ClusterState, nodeName string) (*Config, error) {
 	}
 }
 
+type transportDefaults struct {
+	apiPort   int
+	xhttpPath string
+	xhttpMode string
+	xPadding  string
+	fp        string
+}
+
+type relayExitTarget struct {
+	node        NodeConfig
+	hasV4       bool
+	hasV6       bool
+	transitPort int
+}
+
+type relayBuildContext struct {
+	node            NodeConfig
+	hasV4           bool
+	hasV6           bool
+	clientTransport string
+	clientFlow      string
+	realityDest     string
+	exit            relayExitTarget
+	defaults        transportDefaults
+}
+
+type exitPortPlan struct {
+	transitPort    int
+	directPort     int
+	directListenV4 string
+	directListenV6 string
+}
+
 // BuildRelayConfig builds a fail-closed Xray configuration for a relay node.
 func BuildRelayConfig(state ClusterState, nodeName string) (*Config, error) {
-	node, err := findNode(state.Nodes, nodeName)
-	if err != nil {
-		return nil, err
-	}
-	if node.Role != RoleRelay {
-		return nil, fmt.Errorf("xray: node %q has role %q, expected %q", node.Name, node.Role, RoleRelay)
-	}
-	hasV4, hasV6, err := validateNodeIPs(node)
-	if err != nil {
-		return nil, err
-	}
-	clientTransport, err := NormalizeClientTransport(node.ClientTransport)
-	if err != nil {
-		return nil, fmt.Errorf("xray: relay node %q: %w", node.Name, err)
-	}
-	clientFlow := clientFlowForTransport(clientTransport)
-
-	clusterIPs := CollectClusterIPs(state.Nodes)
-	realityDest, err := resolveRealityDest(node, clusterIPs)
-	if err != nil {
-		return nil, err
-	}
-	if err := validateServerRealityParams(node); err != nil {
-		return nil, err
-	}
-
-	exitNode, err := selectExitNodeForRelay(state.Nodes, node)
-	if err != nil {
-		return nil, err
-	}
-	exitHasV4, exitHasV6, err := validateNodeIPs(exitNode)
-	if err != nil {
-		return nil, err
-	}
-	if err := ValidateSNI(exitNode.RealitySNI); err != nil {
-		return nil, fmt.Errorf("xray: exit node %q: %w", exitNode.Name, err)
-	}
-	if strings.TrimSpace(exitNode.RealityPublicKey) == "" {
-		return nil, fmt.Errorf("xray: exit node %q missing reality_public_key", exitNode.Name)
-	}
-	if err := validateShortID(exitNode.RealityShortID); err != nil {
-		return nil, fmt.Errorf("xray: exit node %q: %w", exitNode.Name, err)
-	}
-
-	slots, err := normalizeSlots(state.Slots)
-	if err != nil {
-		return nil, err
-	}
-	usersBySlot, err := groupActiveUsersBySlot(state.Users)
+	ctx, slots, usersBySlot, err := prepareRelayBuild(state, nodeName)
 	if err != nil {
 		return nil, err
 	}
 
-	apiPort, xhttpPath, xhttpMode, xPadding, fp, err := resolveTransportDefaults(state)
-	if err != nil {
-		return nil, err
-	}
-	if (node.RealityMode == "" || node.RealityMode == RealityModeSelfSteal) && node.CoverTLSPort == apiPort {
-		return nil, fmt.Errorf("xray: relay node %q cover_tls_port (%d) must not equal api port (%d)", node.Name, node.CoverTLSPort, apiPort)
-	}
-	exitTransitPort := exitNode.TransitPort
-	if exitTransitPort == 0 {
-		exitTransitPort = DefaultTransitPort
-	}
-	if exitTransitPort < 1 || exitTransitPort > 65535 {
-		return nil, fmt.Errorf("xray: exit node %q has invalid transit_port %d", exitNode.Name, exitTransitPort)
-	}
-
-	usedPorts := map[int]string{apiPort: "api"}
-	inbounds := []InboundConfig{buildAPIInbound(apiPort)}
+	usedPorts := map[int]string{ctx.defaults.apiPort: "api"}
+	inbounds := []InboundConfig{buildAPIInbound(ctx.defaults.apiPort)}
 	var outbounds []json.RawMessage
 	rules := baseRoutingRules()
 
@@ -196,86 +166,17 @@ func BuildRelayConfig(state ClusterState, nodeName string) (*Config, error) {
 		if slot.Mode == SlotModeBlackhole {
 			continue
 		}
-
-		var port int
-		if slot.Slot == 0 {
-			port = DefaultPublicPort
-		} else {
-			port = node.RelaySlotPorts[slot.Slot]
-			if port < 1 || port > 65535 {
-				return nil, fmt.Errorf("xray: relay node %q missing valid relay_slot_ports entry for active slot %d", node.Name, slot.Slot)
-			}
+		port, err := resolveRelaySlotPort(ctx.node, slot.Slot, usedPorts)
+		if err != nil {
+			return nil, err
 		}
-		if prev, exists := usedPorts[port]; exists {
-			return nil, fmt.Errorf("xray: relay node %q port %d collision between %s and slot-%d", node.Name, port, prev, slot.Slot)
+		inbounds = append(inbounds, buildRelaySlotInbounds(ctx, slot.Slot, port, usersBySlot[slot.Slot])...)
+		slotOutbounds, err := buildRelaySlotTransitOutbounds(ctx, slot)
+		if err != nil {
+			return nil, err
 		}
-		usedPorts[port] = fmt.Sprintf("slot-%d", slot.Slot)
-
-		clients := toVLESSClients(usersBySlot[slot.Slot], clientFlow)
-		tagV4 := fmt.Sprintf("slot-%d-v4", slot.Slot)
-		tagV6 := fmt.Sprintf("slot-%d-v6", slot.Slot)
-
-		if hasV4 {
-			inbounds = append(inbounds, buildVLESSInbound(
-				tagV4, "0.0.0.0", port, clients, clientTransport,
-				realityDest, node.RealitySNI, node.RealityPrivateKey, node.RealityShortID,
-				xhttpMode, xhttpPath, xPadding, nil,
-			))
-		}
-		if hasV6 {
-			inbounds = append(inbounds, buildVLESSInbound(
-				tagV6, "::", port, clients, clientTransport,
-				realityDest, node.RealitySNI, node.RealityPrivateKey, node.RealityShortID,
-				xhttpMode, xhttpPath, xPadding, &SockoptSettings{V6Only: true},
-			))
-		}
-
-		outTagV4, outTagV6 := transitOutboundTags(slot.Slot)
-		if exitHasV4 {
-			raw, err := marshalTransitOutbound(
-				outTagV4, exitNode.PublicIPv4, exitTransitPort, slot.TransitUUID,
-				fp, exitNode.RealitySNI, exitNode.RealityPublicKey, exitNode.RealityShortID,
-				xhttpMode, xhttpPath, xPadding,
-			)
-			if err != nil {
-				return nil, err
-			}
-			outbounds = append(outbounds, raw)
-		}
-		if exitHasV6 {
-			raw, err := marshalTransitOutbound(
-				outTagV6, exitNode.PublicIPv6, exitTransitPort, slot.TransitUUID,
-				fp, exitNode.RealitySNI, exitNode.RealityPublicKey, exitNode.RealityShortID,
-				xhttpMode, xhttpPath, xPadding,
-			)
-			if err != nil {
-				return nil, err
-			}
-			outbounds = append(outbounds, raw)
-		}
-
-		if hasV4 {
-			target := outTagV4
-			if !exitHasV4 {
-				target = outTagV6
-			}
-			rules = append(rules, RoutingRule{
-				Type:        "field",
-				InboundTag:  []string{tagV4},
-				OutboundTag: target,
-			})
-		}
-		if hasV6 {
-			target := outTagV6
-			if !exitHasV6 {
-				target = outTagV4
-			}
-			rules = append(rules, RoutingRule{
-				Type:        "field",
-				InboundTag:  []string{tagV6},
-				OutboundTag: target,
-			})
-		}
+		outbounds = append(outbounds, slotOutbounds...)
+		rules = append(rules, buildRelaySlotRoutingRules(ctx, slot.Slot)...)
 	}
 
 	blockRaw, err := marshalBlackholeOutbound("block")
@@ -294,17 +195,195 @@ func BuildRelayConfig(state ClusterState, nodeName string) (*Config, error) {
 	return assembleConfig(inbounds, outbounds, rules), nil
 }
 
+func prepareRelayBuild(state ClusterState, nodeName string) (relayBuildContext, []EgressSlot, map[int][]UserEntry, error) {
+	node, err := findNode(state.Nodes, nodeName)
+	if err != nil {
+		return relayBuildContext{}, nil, nil, err
+	}
+	if node.Role != RoleRelay {
+		return relayBuildContext{}, nil, nil, fmt.Errorf("xray: node %q has role %q, expected %q", node.Name, node.Role, RoleRelay)
+	}
+	hasV4, hasV6, err := validateNodeIPs(node)
+	if err != nil {
+		return relayBuildContext{}, nil, nil, err
+	}
+	clientTransport, err := NormalizeClientTransport(node.ClientTransport)
+	if err != nil {
+		return relayBuildContext{}, nil, nil, fmt.Errorf("xray: relay node %q: %w", node.Name, err)
+	}
+
+	realityDest, err := resolveRealityDest(node, CollectClusterIPs(state.Nodes))
+	if err != nil {
+		return relayBuildContext{}, nil, nil, err
+	}
+	if err := validateServerRealityParams(node); err != nil {
+		return relayBuildContext{}, nil, nil, err
+	}
+
+	exitTarget, err := resolveRelayExitTarget(state.Nodes, node)
+	if err != nil {
+		return relayBuildContext{}, nil, nil, err
+	}
+	slots, err := normalizeSlots(state.Slots)
+	if err != nil {
+		return relayBuildContext{}, nil, nil, err
+	}
+	usersBySlot, err := groupActiveUsersBySlot(state.Users)
+	if err != nil {
+		return relayBuildContext{}, nil, nil, err
+	}
+	td, err := resolveTransportDefaults(state)
+	if err != nil {
+		return relayBuildContext{}, nil, nil, err
+	}
+	if (node.RealityMode == "" || node.RealityMode == RealityModeSelfSteal) && node.CoverTLSPort == td.apiPort {
+		return relayBuildContext{}, nil, nil, fmt.Errorf("xray: relay node %q cover_tls_port (%d) must not equal api port (%d)", node.Name, node.CoverTLSPort, td.apiPort)
+	}
+
+	return relayBuildContext{
+		node:            node,
+		hasV4:           hasV4,
+		hasV6:           hasV6,
+		clientTransport: clientTransport,
+		clientFlow:      clientFlowForTransport(clientTransport),
+		realityDest:     realityDest,
+		exit:            exitTarget,
+		defaults:        td,
+	}, slots, usersBySlot, nil
+}
+
+func resolveRelayExitTarget(nodes []NodeConfig, relay NodeConfig) (relayExitTarget, error) {
+	exitNode, err := selectExitNodeForRelay(nodes, relay)
+	if err != nil {
+		return relayExitTarget{}, err
+	}
+	exitHasV4, exitHasV6, err := validateNodeIPs(exitNode)
+	if err != nil {
+		return relayExitTarget{}, err
+	}
+	if err := ValidateSNI(exitNode.RealitySNI); err != nil {
+		return relayExitTarget{}, fmt.Errorf("xray: exit node %q: %w", exitNode.Name, err)
+	}
+	if strings.TrimSpace(exitNode.RealityPublicKey) == "" {
+		return relayExitTarget{}, fmt.Errorf("xray: exit node %q missing reality_public_key", exitNode.Name)
+	}
+	if err := validateShortID(exitNode.RealityShortID); err != nil {
+		return relayExitTarget{}, fmt.Errorf("xray: exit node %q: %w", exitNode.Name, err)
+	}
+	exitTransitPort := exitNode.TransitPort
+	if exitTransitPort == 0 {
+		exitTransitPort = DefaultTransitPort
+	}
+	if exitTransitPort < 1 || exitTransitPort > 65535 {
+		return relayExitTarget{}, fmt.Errorf("xray: exit node %q has invalid transit_port %d", exitNode.Name, exitTransitPort)
+	}
+	return relayExitTarget{
+		node:        exitNode,
+		hasV4:       exitHasV4,
+		hasV6:       exitHasV6,
+		transitPort: exitTransitPort,
+	}, nil
+}
+
+func resolveRelaySlotPort(node NodeConfig, slot int, usedPorts map[int]string) (int, error) {
+	port := DefaultPublicPort
+	if slot != 0 {
+		port = node.RelaySlotPorts[slot]
+		if port < 1 || port > 65535 {
+			return 0, fmt.Errorf("xray: relay node %q missing valid relay_slot_ports entry for active slot %d", node.Name, slot)
+		}
+	}
+	if prev, exists := usedPorts[port]; exists {
+		return 0, fmt.Errorf("xray: relay node %q port %d collision between %s and slot-%d", node.Name, port, prev, slot)
+	}
+	usedPorts[port] = fmt.Sprintf("slot-%d", slot)
+	return port, nil
+}
+
+func buildRelaySlotInbounds(ctx relayBuildContext, slot, port int, users []UserEntry) []InboundConfig {
+	clients := toVLESSClients(users, ctx.clientFlow)
+	var out []InboundConfig
+	if ctx.hasV4 {
+		out = append(out, buildVLESSInbound(
+			fmt.Sprintf("slot-%d-v4", slot), "0.0.0.0", port, clients, ctx.clientTransport,
+			ctx.realityDest, ctx.node.RealitySNI, ctx.node.RealityPrivateKey, ctx.node.RealityShortID,
+			ctx.defaults.xhttpMode, ctx.defaults.xhttpPath, ctx.defaults.xPadding, nil,
+		))
+	}
+	if ctx.hasV6 {
+		out = append(out, buildVLESSInbound(
+			fmt.Sprintf("slot-%d-v6", slot), "::", port, clients, ctx.clientTransport,
+			ctx.realityDest, ctx.node.RealitySNI, ctx.node.RealityPrivateKey, ctx.node.RealityShortID,
+			ctx.defaults.xhttpMode, ctx.defaults.xhttpPath, ctx.defaults.xPadding, &SockoptSettings{V6Only: true},
+		))
+	}
+	return out
+}
+
+func buildRelaySlotTransitOutbounds(ctx relayBuildContext, slot EgressSlot) ([]json.RawMessage, error) {
+	outTagV4, outTagV6 := transitOutboundTags(slot.Slot)
+	var out []json.RawMessage
+	if ctx.exit.hasV4 {
+		raw, err := marshalTransitOutbound(
+			outTagV4, ctx.exit.node.PublicIPv4, ctx.exit.transitPort, slot.TransitUUID,
+			ctx.defaults.fp, ctx.exit.node.RealitySNI, ctx.exit.node.RealityPublicKey, ctx.exit.node.RealityShortID,
+			ctx.defaults.xhttpMode, ctx.defaults.xhttpPath, ctx.defaults.xPadding,
+		)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, raw)
+	}
+	if ctx.exit.hasV6 {
+		raw, err := marshalTransitOutbound(
+			outTagV6, ctx.exit.node.PublicIPv6, ctx.exit.transitPort, slot.TransitUUID,
+			ctx.defaults.fp, ctx.exit.node.RealitySNI, ctx.exit.node.RealityPublicKey, ctx.exit.node.RealityShortID,
+			ctx.defaults.xhttpMode, ctx.defaults.xhttpPath, ctx.defaults.xPadding,
+		)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, raw)
+	}
+	return out, nil
+}
+
+func buildRelaySlotRoutingRules(ctx relayBuildContext, slot int) []RoutingRule {
+	outTagV4, outTagV6 := transitOutboundTags(slot)
+	var rules []RoutingRule
+	if ctx.hasV4 {
+		target := outTagV4
+		if !ctx.exit.hasV4 {
+			target = outTagV6
+		}
+		rules = append(rules, RoutingRule{
+			Type:        "field",
+			InboundTag:  []string{fmt.Sprintf("slot-%d-v4", slot)},
+			OutboundTag: target,
+		})
+	}
+	if ctx.hasV6 {
+		target := outTagV6
+		if !ctx.exit.hasV6 {
+			target = outTagV4
+		}
+		rules = append(rules, RoutingRule{
+			Type:        "field",
+			InboundTag:  []string{fmt.Sprintf("slot-%d-v6", slot)},
+			OutboundTag: target,
+		})
+	}
+	return rules
+}
+
 // BuildExitConfig builds a fail-closed Xray configuration for an exit node.
 func BuildExitConfig(state ClusterState, nodeName string) (*Config, error) {
 	node, err := findNode(state.Nodes, nodeName)
 	if err != nil {
 		return nil, err
 	}
-	if node.Role != RoleExit {
-		return nil, fmt.Errorf("xray: node %q has role %q, expected %q", node.Name, node.Role, RoleExit)
-	}
-	if node.TargetExitNodeID != 0 {
-		return nil, fmt.Errorf("xray: exit node %q must not set target_exit_node_id", node.Name)
+	if err := validateExitNodeRole(node); err != nil {
+		return nil, err
 	}
 	hasV4, hasV6, err := validateNodeIPs(node)
 	if err != nil {
@@ -314,17 +393,13 @@ func BuildExitConfig(state ClusterState, nodeName string) (*Config, error) {
 	if err != nil {
 		return nil, fmt.Errorf("xray: exit node %q: %w", node.Name, err)
 	}
-	clientFlow := clientFlowForTransport(clientTransport)
-
-	clusterIPs := CollectClusterIPs(state.Nodes)
-	realityDest, err := resolveRealityDest(node, clusterIPs)
+	realityDest, err := resolveRealityDest(node, CollectClusterIPs(state.Nodes))
 	if err != nil {
 		return nil, err
 	}
 	if err := validateServerRealityParams(node); err != nil {
 		return nil, err
 	}
-
 	slots, err := normalizeSlots(state.Slots)
 	if err != nil {
 		return nil, err
@@ -333,50 +408,95 @@ func BuildExitConfig(state ClusterState, nodeName string) (*Config, error) {
 	if err != nil {
 		return nil, err
 	}
-
-	apiPort, xhttpPath, xhttpMode, xPadding, _, err := resolveTransportDefaults(state)
+	td, err := resolveTransportDefaults(state)
+	if err != nil {
+		return nil, err
+	}
+	ports, err := resolveExitPorts(node, td.apiPort)
 	if err != nil {
 		return nil, err
 	}
 
+	inbounds, transitTags, directTags := buildExitInbounds(
+		node, hasV4, hasV6, ports, td, clientTransport, realityDest, slots, directUsers,
+	)
+	outbounds, slotByNum, slot0Mode, err := buildExitOutbounds(slots)
+	if err != nil {
+		return nil, err
+	}
+	rules := buildExitRoutingRules(slots, slotByNum, slot0Mode, directUsers, directTags, transitTags)
+	return assembleConfig(inbounds, outbounds, rules), nil
+}
+
+func validateExitNodeRole(node NodeConfig) error {
+	if node.Role != RoleExit {
+		return fmt.Errorf("xray: node %q has role %q, expected %q", node.Name, node.Role, RoleExit)
+	}
+	if node.TargetExitNodeID != 0 {
+		return fmt.Errorf("xray: exit node %q must not set target_exit_node_id", node.Name)
+	}
+	return nil
+}
+
+func resolveExitPorts(node NodeConfig, apiPort int) (exitPortPlan, error) {
 	transitPort := node.TransitPort
 	if transitPort == 0 {
 		transitPort = DefaultTransitPort
 	}
 	if transitPort < 1 || transitPort > 65535 {
-		return nil, fmt.Errorf("xray: exit node %q has invalid transit_port %d", node.Name, transitPort)
+		return exitPortPlan{}, fmt.Errorf("xray: exit node %q has invalid transit_port %d", node.Name, transitPort)
 	}
 
-	var directListenV4, directListenV6 string
-	var directPort int
+	plan := exitPortPlan{
+		transitPort:    transitPort,
+		directPort:     DefaultPublicPort,
+		directListenV4: "0.0.0.0",
+		directListenV6: "::",
+	}
 	if node.ExitSNIMux {
-		directPort = node.DirectPort
+		directPort := node.DirectPort
 		if directPort == 0 {
 			directPort = DefaultDirectPort
 		}
 		if directPort < 1 || directPort > 65535 {
-			return nil, fmt.Errorf("xray: exit node %q has invalid direct_port %d", node.Name, directPort)
+			return exitPortPlan{}, fmt.Errorf("xray: exit node %q has invalid direct_port %d", node.Name, directPort)
 		}
-		directListenV4 = "127.0.0.1"
-		directListenV6 = "::1"
-	} else {
-		directPort = DefaultPublicPort
-		directListenV4 = "0.0.0.0"
-		directListenV6 = "::"
+		plan.directPort = directPort
+		plan.directListenV4 = "127.0.0.1"
+		plan.directListenV6 = "::1"
 	}
 
-	if transitPort == apiPort || directPort == apiPort || transitPort == directPort {
-		return nil, fmt.Errorf("xray: exit node %q has colliding ports (api=%d, direct=%d, transit=%d)", node.Name, apiPort, directPort, transitPort)
+	if plan.transitPort == apiPort || plan.directPort == apiPort || plan.transitPort == plan.directPort {
+		return exitPortPlan{}, fmt.Errorf("xray: exit node %q has colliding ports (api=%d, direct=%d, transit=%d)", node.Name, apiPort, plan.directPort, plan.transitPort)
 	}
-	if node.RealityMode == "" || node.RealityMode == RealityModeSelfSteal {
-		if node.CoverTLSPort == apiPort {
-			return nil, fmt.Errorf("xray: exit node %q cover_tls_port (%d) must not equal api port (%d)", node.Name, node.CoverTLSPort, apiPort)
-		}
-		if node.ExitSNIMux && node.CoverTLSPort == directPort {
-			return nil, fmt.Errorf("xray: exit node %q cover_tls_port (%d) must not equal direct_port (%d) when exit_sni_mux is enabled", node.Name, node.CoverTLSPort, directPort)
-		}
+	if err := validateExitCoverPort(node, apiPort, plan.directPort); err != nil {
+		return exitPortPlan{}, err
 	}
+	return plan, nil
+}
 
+func validateExitCoverPort(node NodeConfig, apiPort, directPort int) error {
+	if node.RealityMode != "" && node.RealityMode != RealityModeSelfSteal {
+		return nil
+	}
+	if node.CoverTLSPort == apiPort {
+		return fmt.Errorf("xray: exit node %q cover_tls_port (%d) must not equal api port (%d)", node.Name, node.CoverTLSPort, apiPort)
+	}
+	if node.ExitSNIMux && node.CoverTLSPort == directPort {
+		return fmt.Errorf("xray: exit node %q cover_tls_port (%d) must not equal direct_port (%d) when exit_sni_mux is enabled", node.Name, node.CoverTLSPort, directPort)
+	}
+	return nil
+}
+
+func buildExitInbounds(
+	node NodeConfig,
+	hasV4, hasV6 bool,
+	ports exitPortPlan,
+	td transportDefaults,
+	clientTransport, realityDest string,
+	slots []EgressSlot,
+	directUsers []UserEntry,
+) ([]InboundConfig, []string, []string) {
 	// Build static egress-<slot> transit clients (never overwritten by user sync;
 	// transit inbounds always remain strictly on XHTTP + REALITY with empty flow).
 	transitClients := make([]VLESSClient, 0, len(slots))
@@ -387,38 +507,37 @@ func BuildExitConfig(state ClusterState, nodeName string) (*Config, error) {
 			Level: 0,
 		})
 	}
-	directClients := toVLESSClients(directUsers, clientFlow)
+	directClients := toVLESSClients(directUsers, clientFlowForTransport(clientTransport))
 
-	inbounds := []InboundConfig{buildAPIInbound(apiPort)}
+	inbounds := []InboundConfig{buildAPIInbound(td.apiPort)}
 	var transitTags []string
 	var directTags []string
 
 	if hasV4 {
 		inbounds = append(inbounds, buildVLESSInbound(
-			"transit-v4", "0.0.0.0", transitPort, transitClients, ClientTransportXHTTP,
+			"transit-v4", "0.0.0.0", ports.transitPort, transitClients, ClientTransportXHTTP,
 			realityDest, node.RealitySNI, node.RealityPrivateKey, node.RealityShortID,
-			xhttpMode, xhttpPath, xPadding, nil,
+			td.xhttpMode, td.xhttpPath, td.xPadding, nil,
 		))
 		transitTags = append(transitTags, "transit-v4")
 	}
 	if hasV6 {
 		inbounds = append(inbounds, buildVLESSInbound(
-			"transit-v6", "::", transitPort, transitClients, ClientTransportXHTTP,
+			"transit-v6", "::", ports.transitPort, transitClients, ClientTransportXHTTP,
 			realityDest, node.RealitySNI, node.RealityPrivateKey, node.RealityShortID,
-			xhttpMode, xhttpPath, xPadding, &SockoptSettings{V6Only: true},
+			td.xhttpMode, td.xhttpPath, td.xPadding, &SockoptSettings{V6Only: true},
 		))
 		transitTags = append(transitTags, "transit-v6")
 	}
-
 	if hasV4 {
 		var sockopt *SockoptSettings
 		if node.ExitSNIMux {
 			sockopt = &SockoptSettings{AcceptProxyProtocol: true}
 		}
 		inbounds = append(inbounds, buildVLESSInbound(
-			"direct-v4", directListenV4, directPort, directClients, clientTransport,
+			"direct-v4", ports.directListenV4, ports.directPort, directClients, clientTransport,
 			realityDest, node.RealitySNI, node.RealityPrivateKey, node.RealityShortID,
-			xhttpMode, xhttpPath, xPadding, sockopt,
+			td.xhttpMode, td.xhttpPath, td.xPadding, sockopt,
 		))
 		directTags = append(directTags, "direct-v4")
 	}
@@ -428,84 +547,71 @@ func BuildExitConfig(state ClusterState, nodeName string) (*Config, error) {
 			AcceptProxyProtocol: node.ExitSNIMux,
 		}
 		inbounds = append(inbounds, buildVLESSInbound(
-			"direct-v6", directListenV6, directPort, directClients, clientTransport,
+			"direct-v6", ports.directListenV6, ports.directPort, directClients, clientTransport,
 			realityDest, node.RealitySNI, node.RealityPrivateKey, node.RealityShortID,
-			xhttpMode, xhttpPath, xPadding, sockopt,
+			td.xhttpMode, td.xhttpPath, td.xPadding, sockopt,
 		))
 		directTags = append(directTags, "direct-v6")
 	}
+	return inbounds, transitTags, directTags
+}
 
-	var outbounds []json.RawMessage
+func buildExitOutbounds(slots []EgressSlot) ([]json.RawMessage, map[int]EgressSlot, string, error) {
+	outbounds := make([]json.RawMessage, 0, len(slots)+1)
 	slotByNum := make(map[int]EgressSlot, len(slots))
 	slot0Mode := SlotModeDirect
+
 	for _, slot := range slots {
 		slotByNum[slot.Slot] = slot
-		tag := fmt.Sprintf("egress-%d", slot.Slot)
 		if slot.Slot == 0 {
 			slot0Mode = slot.Mode
 		}
-		switch slot.Mode {
-		case SlotModeDirect:
-			raw, err := marshalFreedomOutbound(tag)
-			if err != nil {
-				return nil, err
-			}
-			outbounds = append(outbounds, raw)
-		case SlotModeUpstream:
-			raw, err := canonicalizeUpstreamOutbound(tag, slot.UpstreamOutbound)
-			if err != nil {
-				return nil, fmt.Errorf("xray: slot %d upstream outbound: %w", slot.Slot, err)
-			}
-			outbounds = append(outbounds, raw)
-		case SlotModeBlackhole:
-			raw, err := marshalBlackholeOutbound(tag)
-			if err != nil {
-				return nil, err
-			}
-			outbounds = append(outbounds, raw)
-		default:
-			return nil, fmt.Errorf("xray: slot %d has invalid mode %q", slot.Slot, slot.Mode)
+		raw, err := marshalSlotOutbound(slot)
+		if err != nil {
+			return nil, nil, "", err
 		}
+		outbounds = append(outbounds, raw)
 	}
 	blockRaw, err := marshalBlackholeOutbound("block")
 	if err != nil {
-		return nil, err
+		return nil, nil, "", err
 	}
 	outbounds = append(outbounds, blockRaw)
+	return outbounds, slotByNum, slot0Mode, nil
+}
+
+func marshalSlotOutbound(slot EgressSlot) (json.RawMessage, error) {
+	tag := fmt.Sprintf("egress-%d", slot.Slot)
+	switch slot.Mode {
+	case SlotModeDirect:
+		return marshalFreedomOutbound(tag)
+	case SlotModeUpstream:
+		raw, err := canonicalizeUpstreamOutbound(tag, slot.UpstreamOutbound)
+		if err != nil {
+			return nil, fmt.Errorf("xray: slot %d upstream outbound: %w", slot.Slot, err)
+		}
+		return raw, nil
+	case SlotModeBlackhole:
+		return marshalBlackholeOutbound(tag)
+	default:
+		return nil, fmt.Errorf("xray: slot %d has invalid mode %q", slot.Slot, slot.Mode)
+	}
+}
+
+func buildExitRoutingRules(
+	slots []EgressSlot,
+	slotByNum map[int]EgressSlot,
+	slot0Mode string,
+	directUsers []UserEntry,
+	directTags, transitTags []string,
+) []RoutingRule {
+	rules := baseRoutingRules()
+	rules = append(rules, buildDirectSlotRoutingRules(slotByNum, directUsers, directTags)...)
 
 	directTarget := "egress-0"
 	if slot0Mode == SlotModeBlackhole {
 		directTarget = "block"
 	}
-
-	rules := baseRoutingRules()
-
-	// Route direct users assigned to non-zero egress slots ahead of the default direct->egress-0 rule.
-	// Blackhole or unknown slots fail closed to "block".
-	directUsersBySlot := make(map[int][]string)
-	var directSlotNums []int
-	for _, u := range directUsers {
-		if u.AssignedSlot >= 1 {
-			if _, exists := directUsersBySlot[u.AssignedSlot]; !exists {
-				directSlotNums = append(directSlotNums, u.AssignedSlot)
-			}
-			directUsersBySlot[u.AssignedSlot] = append(directUsersBySlot[u.AssignedSlot], u.Username)
-		}
-	}
-	sort.Ints(directSlotNums)
-	for _, slotNum := range directSlotNums {
-		target := "block"
-		if slot, ok := slotByNum[slotNum]; ok && slot.Mode != SlotModeBlackhole {
-			target = fmt.Sprintf("egress-%d", slotNum)
-		}
-		rules = append(rules, RoutingRule{
-			Type:        "field",
-			InboundTag:  append([]string(nil), directTags...),
-			User:        directUsersBySlot[slotNum],
-			OutboundTag: target,
-		})
-	}
-
 	rules = append(rules, RoutingRule{
 		Type:        "field",
 		InboundTag:  append([]string(nil), directTags...),
@@ -532,8 +638,39 @@ func BuildExitConfig(state ClusterState, nodeName string) (*Config, error) {
 		Network:     "tcp,udp",
 		OutboundTag: "block",
 	})
+	return rules
+}
 
-	return assembleConfig(inbounds, outbounds, rules), nil
+// buildDirectSlotRoutingRules routes direct users assigned to non-zero egress slots ahead
+// of the default direct->egress-0 rule. Blackhole or unknown slots fail closed to "block".
+func buildDirectSlotRoutingRules(slotByNum map[int]EgressSlot, directUsers []UserEntry, directTags []string) []RoutingRule {
+	directUsersBySlot := make(map[int][]string)
+	var directSlotNums []int
+	for _, u := range directUsers {
+		if u.AssignedSlot < 1 {
+			continue
+		}
+		if _, exists := directUsersBySlot[u.AssignedSlot]; !exists {
+			directSlotNums = append(directSlotNums, u.AssignedSlot)
+		}
+		directUsersBySlot[u.AssignedSlot] = append(directUsersBySlot[u.AssignedSlot], u.Username)
+	}
+	sort.Ints(directSlotNums)
+
+	rules := make([]RoutingRule, 0, len(directSlotNums))
+	for _, slotNum := range directSlotNums {
+		target := "block"
+		if slot, ok := slotByNum[slotNum]; ok && slot.Mode != SlotModeBlackhole {
+			target = fmt.Sprintf("egress-%d", slotNum)
+		}
+		rules = append(rules, RoutingRule{
+			Type:        "field",
+			InboundTag:  append([]string(nil), directTags...),
+			User:        directUsersBySlot[slotNum],
+			OutboundTag: target,
+		})
+	}
+	return rules
 }
 
 // BuildInboundUsers returns the expected live client users per inbound tag for nodeName
@@ -558,51 +695,61 @@ func BuildInboundUsers(state ClusterState, nodeName string) ([]InboundUserList, 
 		return nil, err
 	}
 
-	var out []InboundUserList
 	switch node.Role {
 	case RoleRelay:
-		usersBySlot, err := groupActiveUsersBySlot(state.Users)
-		if err != nil {
-			return nil, err
-		}
-		for _, slot := range slots {
-			if slot.Mode == SlotModeBlackhole {
-				continue
-			}
-			iu := toInboundUsers(usersBySlot[slot.Slot], clientFlow)
-			if hasV4 {
-				out = append(out, InboundUserList{Tag: fmt.Sprintf("slot-%d-v4", slot.Slot), Users: iu})
-			}
-			if hasV6 {
-				out = append(out, InboundUserList{Tag: fmt.Sprintf("slot-%d-v6", slot.Slot), Users: iu})
-			}
-		}
+		return buildRelayInboundUsers(state.Users, slots, hasV4, hasV6, clientFlow)
 	case RoleExit:
-		directUsers, err := collectDirectActiveUsers(state.Users)
-		if err != nil {
-			return nil, err
-		}
-		slotByNum := make(map[int]EgressSlot, len(slots))
-		for _, slot := range slots {
-			slotByNum[slot.Slot] = slot
-		}
-		allowedDirect := make([]UserEntry, 0, len(directUsers))
-		for _, u := range directUsers {
-			slot, ok := slotByNum[u.AssignedSlot]
-			if !ok || !isActiveSlotMode(slot.Mode) {
-				continue
-			}
-			allowedDirect = append(allowedDirect, u)
-		}
-		iu := toInboundUsers(allowedDirect, clientFlow)
-		if hasV4 {
-			out = append(out, InboundUserList{Tag: "direct-v4", Users: iu})
-		}
-		if hasV6 {
-			out = append(out, InboundUserList{Tag: "direct-v6", Users: iu})
-		}
+		return buildExitInboundUsers(state.Users, slots, hasV4, hasV6, clientFlow)
 	default:
 		return nil, fmt.Errorf("xray: unsupported node role %q", node.Role)
+	}
+}
+
+func buildRelayInboundUsers(users []UserEntry, slots []EgressSlot, hasV4, hasV6 bool, clientFlow string) ([]InboundUserList, error) {
+	usersBySlot, err := groupActiveUsersBySlot(users)
+	if err != nil {
+		return nil, err
+	}
+	var out []InboundUserList
+	for _, slot := range slots {
+		if slot.Mode == SlotModeBlackhole {
+			continue
+		}
+		iu := toInboundUsers(usersBySlot[slot.Slot], clientFlow)
+		if hasV4 {
+			out = append(out, InboundUserList{Tag: fmt.Sprintf("slot-%d-v4", slot.Slot), Users: iu})
+		}
+		if hasV6 {
+			out = append(out, InboundUserList{Tag: fmt.Sprintf("slot-%d-v6", slot.Slot), Users: iu})
+		}
+	}
+	return out, nil
+}
+
+func buildExitInboundUsers(users []UserEntry, slots []EgressSlot, hasV4, hasV6 bool, clientFlow string) ([]InboundUserList, error) {
+	directUsers, err := collectDirectActiveUsers(users)
+	if err != nil {
+		return nil, err
+	}
+	slotByNum := make(map[int]EgressSlot, len(slots))
+	for _, slot := range slots {
+		slotByNum[slot.Slot] = slot
+	}
+	allowedDirect := make([]UserEntry, 0, len(directUsers))
+	for _, u := range directUsers {
+		slot, ok := slotByNum[u.AssignedSlot]
+		if !ok || !isActiveSlotMode(slot.Mode) {
+			continue
+		}
+		allowedDirect = append(allowedDirect, u)
+	}
+	iu := toInboundUsers(allowedDirect, clientFlow)
+	var out []InboundUserList
+	if hasV4 {
+		out = append(out, InboundUserList{Tag: "direct-v4", Users: iu})
+	}
+	if hasV6 {
+		out = append(out, InboundUserList{Tag: "direct-v6", Users: iu})
 	}
 	return out, nil
 }
@@ -669,7 +816,7 @@ func buildVLESSInbound(
 			Xver:        0,
 			ServerNames: []string{sni},
 			PrivateKey:  privateKey,
-			ShortIds:    []string{shortID},
+			ShortIDs:    []string{shortID},
 		},
 		Sockopt: sockopt,
 	}
@@ -927,31 +1074,37 @@ func toInboundUsers(users []UserEntry, flow string) []InboundUser {
 	return out
 }
 
-func resolveTransportDefaults(state ClusterState) (apiPort int, path, mode, padding, fp string, err error) {
-	apiPort = state.APIPort
+func resolveTransportDefaults(state ClusterState) (transportDefaults, error) {
+	apiPort := state.APIPort
 	if apiPort == 0 {
 		apiPort = DefaultAPIPort
 	}
 	if apiPort < 1 || apiPort > 65535 {
-		return 0, "", "", "", "", fmt.Errorf("xray: invalid api_port %d", apiPort)
+		return transportDefaults{}, fmt.Errorf("xray: invalid api_port %d", apiPort)
 	}
-	path = state.XHTTPPath
+	path := state.XHTTPPath
 	if path == "" {
 		path = DefaultXHTTPPath
 	}
-	mode = state.XHTTPMode
+	mode := state.XHTTPMode
 	if mode == "" {
 		mode = DefaultXHTTPMode
 	}
-	padding = state.XPaddingBytes
+	padding := state.XPaddingBytes
 	if padding == "" {
 		padding = DefaultXPaddingBytes
 	}
-	fp = state.Fingerprint
+	fp := state.Fingerprint
 	if fp == "" {
 		fp = DefaultFingerprint
 	}
-	return apiPort, path, mode, padding, fp, nil
+	return transportDefaults{
+		apiPort:   apiPort,
+		xhttpPath: path,
+		xhttpMode: mode,
+		xPadding:  padding,
+		fp:        fp,
+	}, nil
 }
 
 func transitOutboundTags(slot int) (string, string) {
@@ -1041,7 +1194,7 @@ func marshalTransitOutbound(
 				Fingerprint: fp,
 				ServerName:  sni,
 				PublicKey:   publicKey,
-				ShortId:     shortID,
+				ShortID:     shortID,
 				SpiderX:     "/",
 			},
 			XHTTPSettings: &XHTTPSettings{

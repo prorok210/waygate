@@ -15,6 +15,9 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 type stubProvider struct {
@@ -48,12 +51,8 @@ func TestValidatePrefix_FailClosed(t *testing.T) {
 	}
 	for in, want := range valid {
 		got, err := ValidatePrefix(in)
-		if err != nil {
-			t.Errorf("ValidatePrefix(%q) unexpected error: %v", in, err)
-		}
-		if got != want {
-			t.Errorf("ValidatePrefix(%q) = %q, want %q", in, got, want)
-		}
+		require.NoErrorf(t, err, "ValidatePrefix(%q)", in)
+		assert.Equalf(t, want, got, "ValidatePrefix(%q)", in)
 	}
 
 	invalid := []string{
@@ -87,20 +86,16 @@ func TestValidatePrefix_FailClosed(t *testing.T) {
 		strings.Repeat("a", 64) + "/" + strings.Repeat("b", 64),
 	}
 	for _, in := range invalid {
-		if got, err := ValidatePrefix(in); !errors.Is(err, ErrInvalidPrefix) {
-			t.Errorf("ValidatePrefix(%q) = (%q, %v), want ErrInvalidPrefix", in, got, err)
-		}
+		_, err := ValidatePrefix(in)
+		require.ErrorIsf(t, err, ErrInvalidPrefix, "ValidatePrefix(%q)", in)
 	}
 
-	if _, err := NewHandler("/sub", nil); err == nil {
-		t.Fatal("expected error when provider is nil")
-	}
-	if _, err := NewHandler("/sub", &stubProvider{}, WithBaseURL("ftp://sub.example.com")); err == nil {
-		t.Fatal("expected error for invalid WithBaseURL scheme")
-	}
-	if _, err := NewHandler("/sub", &stubProvider{}, WithBaseURL("https://sub.example.com/extra")); err == nil {
-		t.Fatal("expected error for WithBaseURL with path")
-	}
+	_, err := NewHandler("/sub", nil)
+	require.Error(t, err, "expected error when provider is nil")
+	_, err = NewHandler("/sub", &stubProvider{}, WithBaseURL("ftp://sub.example.com"))
+	require.Error(t, err, "expected error for invalid WithBaseURL scheme")
+	_, err = NewHandler("/sub", &stubProvider{}, WithBaseURL("https://sub.example.com/extra"))
+	require.Error(t, err, "expected error for WithBaseURL with path")
 }
 
 func TestHandler_FormatSelectionMatrix(t *testing.T) {
@@ -109,8 +104,13 @@ func TestHandler_FormatSelectionMatrix(t *testing.T) {
 	prov := &stubProvider{profiles: map[string]*Profile{p.SubToken: p}}
 
 	h, err := NewHandler("/s", prov, WithClock(func() time.Time { return now }))
-	if err != nil {
-		t.Fatalf("NewHandler failed: %v", err)
+	require.NoError(t, err, "NewHandler")
+
+	assertBase64VLESS := func(t *testing.T, body string) {
+		t.Helper()
+		raw, err := base64.StdEncoding.DecodeString(body)
+		require.NoError(t, err, "base64 decode vless body")
+		assert.Truef(t, strings.HasPrefix(string(raw), "vless://"), "expected vless:// prefix, got %q", string(raw))
 	}
 
 	cases := []struct {
@@ -129,12 +129,7 @@ func TestHandler_FormatSelectionMatrix(t *testing.T) {
 			accept:     "text/html,application/xhtml+xml",
 			wantStatus: http.StatusOK,
 			wantCT:     "text/plain; charset=utf-8",
-			checkBody: func(t *testing.T, body string) {
-				raw, err := base64.StdEncoding.DecodeString(body)
-				if err != nil || !strings.HasPrefix(string(raw), "vless://") {
-					t.Errorf("expected base64 vless body, got %q (err=%v)", body, err)
-				}
-			},
+			checkBody:  assertBase64VLESS,
 		},
 		{
 			name:       "explicit_singbox_overrides_clash_ua",
@@ -144,9 +139,7 @@ func TestHandler_FormatSelectionMatrix(t *testing.T) {
 			wantCT:     "application/json; charset=utf-8",
 			checkBody: func(t *testing.T, body string) {
 				var m map[string]any
-				if err := json.Unmarshal([]byte(body), &m); err != nil {
-					t.Errorf("invalid singbox JSON: %v", err)
-				}
+				require.NoError(t, json.Unmarshal([]byte(body), &m), "invalid singbox JSON")
 			},
 		},
 		{
@@ -156,9 +149,7 @@ func TestHandler_FormatSelectionMatrix(t *testing.T) {
 			wantStatus: http.StatusOK,
 			wantCT:     "application/yaml; charset=utf-8",
 			checkBody: func(t *testing.T, body string) {
-				if !strings.Contains(body, "proxy-groups:") {
-					t.Errorf("expected Clash YAML body")
-				}
+				assert.Contains(t, body, "proxy-groups:")
 			},
 		},
 		{
@@ -168,9 +159,7 @@ func TestHandler_FormatSelectionMatrix(t *testing.T) {
 			wantStatus: http.StatusOK,
 			wantCT:     "text/html; charset=utf-8",
 			checkBody: func(t *testing.T, body string) {
-				if !strings.Contains(body, "<svg ") {
-					t.Errorf("expected HTML with inline SVG QR")
-				}
+				assert.Contains(t, body, "<svg ")
 			},
 		},
 		{
@@ -178,36 +167,21 @@ func TestHandler_FormatSelectionMatrix(t *testing.T) {
 			ua:         "sing-box/1.11.0",
 			wantStatus: http.StatusOK,
 			wantCT:     "text/plain; charset=utf-8",
-			checkBody: func(t *testing.T, body string) {
-				raw, err := base64.StdEncoding.DecodeString(body)
-				if err != nil || !strings.HasPrefix(string(raw), "vless://") {
-					t.Errorf("expected base64 vless fallback body for sing-box UA on XHTTP profile, got %q (err=%v)", body, err)
-				}
-			},
+			checkBody:  assertBase64VLESS,
 		},
 		{
 			name:       "auto_sfa_ua_xhttp_fallback_vless",
 			ua:         "SFA/1.10.2 (Android)",
 			wantStatus: http.StatusOK,
 			wantCT:     "text/plain; charset=utf-8",
-			checkBody: func(t *testing.T, body string) {
-				raw, err := base64.StdEncoding.DecodeString(body)
-				if err != nil || !strings.HasPrefix(string(raw), "vless://") {
-					t.Errorf("expected base64 vless fallback body for SFA UA on XHTTP profile, got %q (err=%v)", body, err)
-				}
-			},
+			checkBody:  assertBase64VLESS,
 		},
 		{
 			name:       "auto_sfi_ua_xhttp_fallback_vless",
 			ua:         "SFI/1.10.2 (iOS)",
 			wantStatus: http.StatusOK,
 			wantCT:     "text/plain; charset=utf-8",
-			checkBody: func(t *testing.T, body string) {
-				raw, err := base64.StdEncoding.DecodeString(body)
-				if err != nil || !strings.HasPrefix(string(raw), "vless://") {
-					t.Errorf("expected base64 vless fallback body for SFI UA on XHTTP profile, got %q (err=%v)", body, err)
-				}
-			},
+			checkBody:  assertBase64VLESS,
 		},
 		{
 			name:       "auto_clash_ua",
@@ -320,51 +294,28 @@ func TestHandler_FormatSelectionMatrix(t *testing.T) {
 			rec := httptest.NewRecorder()
 			h.ServeHTTP(rec, req)
 
-			if rec.Code != tc.wantStatus {
-				t.Fatalf("status = %d, want %d (body=%q)", rec.Code, tc.wantStatus, rec.Body.String())
+			require.Equalf(t, tc.wantStatus, rec.Code, "body=%q", rec.Body.String())
+			if tc.wantStatus == http.StatusBadRequest {
+				assert.Equalf(t, beforeCalls, prov.calls.Load(), "invalid format %q must fail before calling provider", tc.query)
 			}
-			if tc.wantStatus == http.StatusBadRequest && prov.calls.Load() != beforeCalls {
-				t.Errorf("invalid format %q must fail before calling provider", tc.query)
-			}
-			if gotCT := rec.Header().Get("Content-Type"); gotCT != tc.wantCT {
-				t.Errorf("Content-Type = %q, want %q", gotCT, tc.wantCT)
-			}
-			if rec.Header().Get("Cache-Control") != "no-store" {
-				t.Errorf("Cache-Control = %q, want no-store", rec.Header().Get("Cache-Control"))
-			}
-			if rec.Header().Get("X-Content-Type-Options") != "nosniff" {
-				t.Errorf("X-Content-Type-Options = %q, want nosniff", rec.Header().Get("X-Content-Type-Options"))
-			}
-			if rec.Header().Get("Referrer-Policy") != "no-referrer" {
-				t.Errorf("Referrer-Policy = %q, want no-referrer", rec.Header().Get("Referrer-Policy"))
-			}
+			assert.Equal(t, tc.wantCT, rec.Header().Get("Content-Type"))
+			assert.Equal(t, "no-store", rec.Header().Get("Cache-Control"))
+			assert.Equal(t, "nosniff", rec.Header().Get("X-Content-Type-Options"))
+			assert.Equal(t, "no-referrer", rec.Header().Get("Referrer-Policy"))
 
 			if tc.wantStatus == http.StatusOK {
-				wantUserinfo := SubscriptionUserinfo(p)
-				if got := rec.Header().Get("Subscription-Userinfo"); got != wantUserinfo {
-					t.Errorf("Subscription-Userinfo = %q, want %q", got, wantUserinfo)
-				}
+				assert.Equal(t, SubscriptionUserinfo(p), rec.Header().Get("Subscription-Userinfo"))
 				wantTitle := "base64:" + base64.StdEncoding.EncodeToString([]byte("Waygate Personal"))
-				if got := rec.Header().Get("Profile-Title"); got != wantTitle {
-					t.Errorf("Profile-Title = %q, want %q", got, wantTitle)
-				}
-				if got := rec.Header().Get("Profile-Update-Interval"); got != "12" {
-					t.Errorf("Profile-Update-Interval = %q, want 12", got)
-				}
+				assert.Equal(t, wantTitle, rec.Header().Get("Profile-Title"))
+				assert.Equal(t, "12", rec.Header().Get("Profile-Update-Interval"))
 				if tc.wantCT == "text/html; charset=utf-8" {
-					if rec.Header().Get("Content-Security-Policy") != HTMLContentSecurityPolicy() {
-						t.Errorf("missing strict CSP on HTML response")
-					}
-					if rec.Header().Get("X-Frame-Options") != "DENY" {
-						t.Errorf("missing X-Frame-Options: DENY on HTML response")
-					}
+					assert.Equal(t, HTMLContentSecurityPolicy(), rec.Header().Get("Content-Security-Policy"))
+					assert.Equal(t, "DENY", rec.Header().Get("X-Frame-Options"))
 				}
 				if tc.wantCT == "application/json; charset=utf-8" {
-					if got := rec.Header().Get(HeaderFormatWarning); got != WarningSingBoxXHTTPUnsupported {
-						t.Errorf("%s = %q, want %q", HeaderFormatWarning, got, WarningSingBoxXHTTPUnsupported)
-					}
-				} else if got := rec.Header().Get(HeaderFormatWarning); got != "" {
-					t.Errorf("unexpected %s=%q on non-singbox response", HeaderFormatWarning, got)
+					assert.Equal(t, WarningSingBoxXHTTPUnsupported, rec.Header().Get(HeaderFormatWarning))
+				} else {
+					assert.Empty(t, rec.Header().Get(HeaderFormatWarning))
 				}
 			}
 
@@ -395,9 +346,7 @@ func TestHandler_StatusEnforcementAllFormats(t *testing.T) {
 		st.mutate(p)
 		prov := &stubProvider{profiles: map[string]*Profile{p.SubToken: p}}
 		h, err := NewHandler("/s", prov, WithClock(func() time.Time { return now }))
-		if err != nil {
-			t.Fatalf("NewHandler failed: %v", err)
-		}
+		require.NoError(t, err, "NewHandler")
 
 		for _, format := range []string{"vless", "singbox", "clash"} {
 			t.Run(st.name+"/"+format, func(t *testing.T) {
@@ -405,17 +354,11 @@ func TestHandler_StatusEnforcementAllFormats(t *testing.T) {
 				rec := httptest.NewRecorder()
 				h.ServeHTTP(rec, req)
 
-				if rec.Code != http.StatusForbidden {
-					t.Fatalf("status = %d, want 403 Forbidden", rec.Code)
-				}
-				if rec.Header().Get("Subscription-Userinfo") == "" {
-					t.Errorf("expected Subscription-Userinfo header on 403 response")
-				}
+				require.Equal(t, http.StatusForbidden, rec.Code)
+				assert.NotEmpty(t, rec.Header().Get("Subscription-Userinfo"))
 				body := rec.Body.String()
 				for _, leak := range []string{p.SubToken, p.VLESSUUID, "198.51.100.10", "2001:db8::10", "relay.example.com", "vless://"} {
-					if strings.Contains(body, leak) {
-						t.Errorf("403 response leaked %q", leak)
-					}
+					assert.NotContainsf(t, body, leak, "403 response leaked %q", leak)
 				}
 			})
 		}
@@ -425,14 +368,10 @@ func TestHandler_StatusEnforcementAllFormats(t *testing.T) {
 			rec := httptest.NewRecorder()
 			h.ServeHTTP(rec, req)
 
-			if rec.Code != http.StatusOK {
-				t.Fatalf("status = %d, want 200 OK for blocked HTML status notice", rec.Code)
-			}
+			require.Equal(t, http.StatusOK, rec.Code)
 			body := rec.Body.String()
 			for _, leak := range []string{"happ://", "v2rayng://", "hiddify://", "streisand://", "shadowrocket://", "198.51.100.10", "2001:db8::10", p.VLESSUUID, "<svg"} {
-				if strings.Contains(body, leak) {
-					t.Errorf("blocked HTML response leaked %q", leak)
-				}
+				assert.NotContainsf(t, body, leak, "blocked HTML response leaked %q", leak)
 			}
 		})
 	}
@@ -451,27 +390,21 @@ func TestHandler_IsolationSecurityAndNoLeaks(t *testing.T) {
 		WithBaseURL("https://sub.example.com"),
 		WithLogger(logger),
 	)
-	if err != nil {
-		t.Fatalf("NewHandler failed: %v", err)
-	}
+	require.NoError(t, err, "NewHandler")
 
 	// 1. /healthz returns 200 {"status":"ok"}.
 	t.Run("healthz_get_and_head", func(t *testing.T) {
 		rec := httptest.NewRecorder()
 		h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/healthz", nil))
-		if rec.Code != http.StatusOK {
-			t.Fatalf("healthz status = %d, want 200", rec.Code)
-		}
+		require.Equal(t, http.StatusOK, rec.Code)
 		var out map[string]string
-		if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil || out["status"] != "ok" {
-			t.Fatalf("healthz body = %q, want {\"status\":\"ok\"}", rec.Body.String())
-		}
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &out))
+		assert.Equal(t, "ok", out["status"])
 
 		headRec := httptest.NewRecorder()
 		h.ServeHTTP(headRec, httptest.NewRequest(http.MethodHead, "/healthz", nil))
-		if headRec.Code != http.StatusOK || headRec.Body.Len() != 0 {
-			t.Fatalf("HEAD /healthz got status=%d bodyLen=%d", headRec.Code, headRec.Body.Len())
-		}
+		assert.Equal(t, http.StatusOK, headRec.Code)
+		assert.Empty(t, headRec.Body.Bytes())
 	})
 
 	// 2. Admin routes & unknown paths -> 404, zero provider calls.
@@ -499,12 +432,8 @@ func TestHandler_IsolationSecurityAndNoLeaks(t *testing.T) {
 				Header: make(http.Header),
 			}
 			h.ServeHTTP(rec, req)
-			if rec.Code != http.StatusNotFound {
-				t.Errorf("GET %q = %d, want 404", path, rec.Code)
-			}
-			if prov.calls.Load() != before {
-				t.Errorf("provider was called for forbidden/unknown path %q", path)
-			}
+			assert.Equal(t, http.StatusNotFound, rec.Code)
+			assert.Equal(t, before, prov.calls.Load(), "provider was called for forbidden/unknown path")
 		})
 	}
 
@@ -526,12 +455,8 @@ func TestHandler_IsolationSecurityAndNoLeaks(t *testing.T) {
 				Header: make(http.Header),
 			}
 			h.ServeHTTP(rec, req)
-			if rec.Code != http.StatusNotFound {
-				t.Errorf("RawPath %q = %d, want 404", rawPath, rec.Code)
-			}
-			if prov.calls.Load() != before {
-				t.Errorf("provider was called for encoded traversal %q", rawPath)
-			}
+			assert.Equal(t, http.StatusNotFound, rec.Code)
+			assert.Equal(t, before, prov.calls.Load(), "provider was called for encoded traversal")
 		})
 	}
 
@@ -542,15 +467,9 @@ func TestHandler_IsolationSecurityAndNoLeaks(t *testing.T) {
 				before := prov.calls.Load()
 				rec := httptest.NewRecorder()
 				h.ServeHTTP(rec, httptest.NewRequest(method, target, nil))
-				if rec.Code != http.StatusMethodNotAllowed {
-					t.Errorf("%s %s = %d, want 405", method, target, rec.Code)
-				}
-				if rec.Header().Get("Allow") != "GET, HEAD" {
-					t.Errorf("Allow = %q, want GET, HEAD", rec.Header().Get("Allow"))
-				}
-				if prov.calls.Load() != before {
-					t.Errorf("provider called on disallowed method %s", method)
-				}
+				assert.Equal(t, http.StatusMethodNotAllowed, rec.Code)
+				assert.Equal(t, "GET, HEAD", rec.Header().Get("Allow"))
+				assert.Equal(t, before, prov.calls.Load(), "provider called on disallowed method")
 			})
 		}
 	}
@@ -573,15 +492,9 @@ func TestHandler_IsolationSecurityAndNoLeaks(t *testing.T) {
 				Header: make(http.Header),
 			}
 			h.ServeHTTP(rec, req)
-			if rec.Code != http.StatusNotFound {
-				t.Errorf("bad token %q status = %d, want 404", tok, rec.Code)
-			}
-			if prov.calls.Load() != before {
-				t.Errorf("provider called for invalid token format %q", tok)
-			}
-			if strings.Contains(rec.Body.String(), tok) {
-				t.Errorf("404 response echoed malformed token %q", tok)
-			}
+			assert.Equal(t, http.StatusNotFound, rec.Code)
+			assert.Equal(t, before, prov.calls.Load(), "provider called for invalid token format")
+			assert.NotContains(t, rec.Body.String(), tok, "404 response echoed malformed token")
 		})
 	}
 
@@ -590,12 +503,8 @@ func TestHandler_IsolationSecurityAndNoLeaks(t *testing.T) {
 		unknownTok := "unknown_valid_token_99999"
 		rec := httptest.NewRecorder()
 		h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/sub-v1/"+unknownTok, nil))
-		if rec.Code != http.StatusNotFound {
-			t.Fatalf("status = %d, want 404", rec.Code)
-		}
-		if strings.Contains(rec.Body.String(), unknownTok) {
-			t.Errorf("404 response echoed unknown token")
-		}
+		require.Equal(t, http.StatusNotFound, rec.Code)
+		assert.NotContains(t, rec.Body.String(), unknownTok, "404 response echoed unknown token")
 	})
 
 	// 7. Provider internal error -> 500 without leaking error details or token to response or logs.
@@ -604,40 +513,27 @@ func TestHandler_IsolationSecurityAndNoLeaks(t *testing.T) {
 		secretErrText := "sqlite_internal_secret_dsn_detail"
 		errProv := &stubProvider{err: errors.New(secretErrText)}
 		eh, err := NewHandler("/sub-v1", errProv, WithLogger(logger))
-		if err != nil {
-			t.Fatalf("NewHandler failed: %v", err)
-		}
+		require.NoError(t, err, "NewHandler")
 		tok := "valid_token_internal_err_1"
 		rec := httptest.NewRecorder()
 		eh.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/sub-v1/"+tok, nil))
-		if rec.Code != http.StatusInternalServerError {
-			t.Fatalf("status = %d, want 500", rec.Code)
-		}
-		if strings.Contains(rec.Body.String(), secretErrText) || strings.Contains(rec.Body.String(), tok) {
-			t.Errorf("500 response leaked internal error or token: %q", rec.Body.String())
-		}
+		require.Equal(t, http.StatusInternalServerError, rec.Code)
+		assert.NotContains(t, rec.Body.String(), secretErrText)
+		assert.NotContains(t, rec.Body.String(), tok)
 		logged := logBuf.String()
-		if strings.Contains(logged, secretErrText) || strings.Contains(logged, tok) {
-			t.Errorf("logs leaked internal error or token: %q", logged)
-		}
+		assert.NotContains(t, logged, secretErrText)
+		assert.NotContains(t, logged, tok)
 	})
 
 	// 8. HEAD on valid subscription returns headers + Content-Length and empty body.
 	t.Run("head_subscription", func(t *testing.T) {
 		rec := httptest.NewRecorder()
 		h.ServeHTTP(rec, httptest.NewRequest(http.MethodHead, "/sub-v1/"+p.SubToken+"?format=vless", nil))
-		if rec.Code != http.StatusOK {
-			t.Fatalf("HEAD status = %d, want 200", rec.Code)
-		}
-		if rec.Body.Len() != 0 {
-			t.Fatalf("HEAD returned non-empty body len=%d", rec.Body.Len())
-		}
-		if rec.Header().Get("Content-Length") == "" || rec.Header().Get("Content-Length") == "0" {
-			t.Errorf("expected non-zero Content-Length on HEAD, got %q", rec.Header().Get("Content-Length"))
-		}
-		if rec.Header().Get("Subscription-Userinfo") == "" {
-			t.Errorf("missing Subscription-Userinfo on HEAD")
-		}
+		require.Equal(t, http.StatusOK, rec.Code)
+		assert.Empty(t, rec.Body.Bytes())
+		assert.NotEmpty(t, rec.Header().Get("Content-Length"))
+		assert.NotEqual(t, "0", rec.Header().Get("Content-Length"))
+		assert.NotEmpty(t, rec.Header().Get("Subscription-Userinfo"))
 	})
 
 	// 9. WithBaseURL populates SubscriptionURL without mutating provider's Profile, and ignores untrusted Host header.
@@ -653,19 +549,11 @@ func TestHandler_IsolationSecurityAndNoLeaks(t *testing.T) {
 		req.Host = "evil-host.example.com"
 		rec := httptest.NewRecorder()
 		h.ServeHTTP(rec, req)
-		if rec.Code != http.StatusOK {
-			t.Fatalf("status = %d, want 200", rec.Code)
-		}
+		require.Equal(t, http.StatusOK, rec.Code)
 		body := rec.Body.String()
-		if !strings.Contains(body, "https://sub.example.com/sub-v1/"+pNoURL.SubToken) {
-			t.Errorf("expected trusted WithBaseURL in HTML output")
-		}
-		if strings.Contains(body, "evil-host.example.com") {
-			t.Errorf("HTML output trusted spoofed Host header")
-		}
-		if pNoURL.SubscriptionURL != "" {
-			t.Errorf("handler mutated provider-owned Profile.SubscriptionURL")
-		}
+		assert.Contains(t, body, "https://sub.example.com/sub-v1/"+pNoURL.SubToken)
+		assert.NotContains(t, body, "evil-host.example.com")
+		assert.Empty(t, pNoURL.SubscriptionURL, "handler mutated provider-owned Profile.SubscriptionURL")
 	})
 }
 
@@ -678,9 +566,7 @@ func TestHandler_ConcurrentAccessRaceFree(t *testing.T) {
 		WithClock(func() time.Time { return now }),
 		WithBaseURL("https://sub.example.com"),
 	)
-	if err != nil {
-		t.Fatalf("NewHandler failed: %v", err)
-	}
+	require.NoError(t, err, "NewHandler")
 
 	formats := []string{"vless", "singbox", "clash", "html"}
 	var wg sync.WaitGroup
@@ -692,9 +578,7 @@ func TestHandler_ConcurrentAccessRaceFree(t *testing.T) {
 			rec := httptest.NewRecorder()
 			req := httptest.NewRequest(http.MethodGet, "/s/"+p.SubToken+"?format="+f, nil)
 			h.ServeHTTP(rec, req)
-			if rec.Code != http.StatusOK {
-				t.Errorf("concurrent request %d (%s) status = %d", idx, f, rec.Code)
-			}
+			assert.Equalf(t, http.StatusOK, rec.Code, "concurrent request %d (%s)", idx, f)
 		}(i)
 	}
 	wg.Wait()
@@ -748,28 +632,18 @@ func TestHandler_SingBoxXHTTPWarningAndStrictMode(t *testing.T) {
 	// Default (non-strict): explicit ?format=singbox serves sing-box 1.12 JSON with warning
 	// header for XHTTP and without warning for non-XHTTP transports.
 	hDefault, err := NewHandler("/s", prov, WithClock(func() time.Time { return now }))
-	if err != nil {
-		t.Fatalf("NewHandler(default) failed: %v", err)
-	}
+	require.NoError(t, err, "NewHandler(default)")
 
 	recXHTTP := httptest.NewRecorder()
 	hDefault.ServeHTTP(recXHTTP, httptest.NewRequest(http.MethodGet, "/s/"+xhttpProf.SubToken+"?format=singbox", nil))
-	if recXHTTP.Code != http.StatusOK {
-		t.Fatalf("default singbox xhttp status = %d, want 200", recXHTTP.Code)
-	}
-	if got := recXHTTP.Header().Get(HeaderFormatWarning); got != WarningSingBoxXHTTPUnsupported {
-		t.Errorf("default singbox xhttp warning = %q, want %q", got, WarningSingBoxXHTTPUnsupported)
-	}
+	require.Equal(t, http.StatusOK, recXHTTP.Code)
+	assert.Equal(t, WarningSingBoxXHTTPUnsupported, recXHTTP.Header().Get(HeaderFormatWarning))
 	assertSingBox112Schema(t, recXHTTP.Body.Bytes())
 
 	recTCP := httptest.NewRecorder()
 	hDefault.ServeHTTP(recTCP, httptest.NewRequest(http.MethodGet, "/s/"+tcpProf.SubToken+"?format=singbox", nil))
-	if recTCP.Code != http.StatusOK {
-		t.Fatalf("default singbox tcp status = %d, want 200", recTCP.Code)
-	}
-	if got := recTCP.Header().Get(HeaderFormatWarning); got != "" {
-		t.Errorf("tcp singbox must not emit warning header, got %q", got)
-	}
+	require.Equal(t, http.StatusOK, recTCP.Code)
+	assert.Empty(t, recTCP.Header().Get(HeaderFormatWarning))
 	assertSingBox112Schema(t, recTCP.Body.Bytes())
 
 	// Strict mode: fails closed with 422 for explicit ?format=singbox on XHTTP profiles,
@@ -779,9 +653,7 @@ func TestHandler_SingBoxXHTTPWarningAndStrictMode(t *testing.T) {
 		WithClock(func() time.Time { return now }),
 		WithStrictSingBoxTransport(true),
 	)
-	if err != nil {
-		t.Fatalf("NewHandler(strict) failed: %v", err)
-	}
+	require.NoError(t, err, "NewHandler(strict)")
 
 	for _, tc := range []struct {
 		name string
@@ -796,20 +668,12 @@ func TestHandler_SingBoxXHTTPWarningAndStrictMode(t *testing.T) {
 			req.Header.Set("User-Agent", tc.ua)
 			rec := httptest.NewRecorder()
 			hStrict.ServeHTTP(rec, req)
-			if rec.Code != http.StatusUnprocessableEntity {
-				t.Fatalf("status = %d, want 422", rec.Code)
-			}
-			if got := rec.Header().Get(HeaderFormatWarning); got != WarningSingBoxXHTTPUnsupported {
-				t.Errorf("%s = %q, want %q", HeaderFormatWarning, got, WarningSingBoxXHTTPUnsupported)
-			}
-			if rec.Header().Get("Cache-Control") != "no-store" {
-				t.Errorf("missing Cache-Control: no-store on 422")
-			}
+			require.Equal(t, http.StatusUnprocessableEntity, rec.Code)
+			assert.Equal(t, WarningSingBoxXHTTPUnsupported, rec.Header().Get(HeaderFormatWarning))
+			assert.Equal(t, "no-store", rec.Header().Get("Cache-Control"))
 			body := rec.Body.String()
 			for _, secret := range []string{xhttpProf.SubToken, xhttpProf.VLESSUUID, "198.51.100.10", "2001:db8::10"} {
-				if strings.Contains(body, secret) {
-					t.Errorf("422 response leaked %q", secret)
-				}
+				assert.NotContainsf(t, body, secret, "422 response leaked %q", secret)
 			}
 		})
 	}
@@ -829,19 +693,12 @@ func TestHandler_SingBoxXHTTPWarningAndStrictMode(t *testing.T) {
 				req.Header.Set("User-Agent", ua)
 				rec := httptest.NewRecorder()
 				mode.handler.ServeHTTP(rec, req)
-				if rec.Code != http.StatusOK {
-					t.Fatalf("status = %d, want 200 (body=%q)", rec.Code, rec.Body.String())
-				}
-				if gotCT := rec.Header().Get("Content-Type"); gotCT != "text/plain; charset=utf-8" {
-					t.Errorf("Content-Type = %q, want text/plain; charset=utf-8", gotCT)
-				}
-				if gotWarn := rec.Header().Get(HeaderFormatWarning); gotWarn != "" {
-					t.Errorf("unexpected %s=%q on VLESS fallback", HeaderFormatWarning, gotWarn)
-				}
+				require.Equalf(t, http.StatusOK, rec.Code, "body=%q", rec.Body.String())
+				assert.Equal(t, "text/plain; charset=utf-8", rec.Header().Get("Content-Type"))
+				assert.Empty(t, rec.Header().Get(HeaderFormatWarning))
 				raw, err := base64.StdEncoding.DecodeString(rec.Body.String())
-				if err != nil || !strings.HasPrefix(string(raw), "vless://") {
-					t.Errorf("expected base64 VLESS fallback body, got %q (err=%v)", rec.Body.String(), err)
-				}
+				require.NoError(t, err, "base64 decode VLESS fallback body")
+				assert.Truef(t, strings.HasPrefix(string(raw), "vless://"), "expected vless:// prefix, got %q", string(raw))
 			})
 		}
 
@@ -862,15 +719,9 @@ func TestHandler_SingBoxXHTTPWarningAndStrictMode(t *testing.T) {
 				req.Header.Set("User-Agent", profTC.ua)
 				rec := httptest.NewRecorder()
 				mode.handler.ServeHTTP(rec, req)
-				if rec.Code != http.StatusOK {
-					t.Fatalf("status = %d, want 200 (body=%q)", rec.Code, rec.Body.String())
-				}
-				if gotCT := rec.Header().Get("Content-Type"); gotCT != "application/json; charset=utf-8" {
-					t.Errorf("Content-Type = %q, want application/json; charset=utf-8", gotCT)
-				}
-				if gotWarn := rec.Header().Get(HeaderFormatWarning); gotWarn != "" {
-					t.Errorf("non-XHTTP (%s) singbox must not emit warning header, got %q", profTC.name, gotWarn)
-				}
+				require.Equalf(t, http.StatusOK, rec.Code, "body=%q", rec.Body.String())
+				assert.Equal(t, "application/json; charset=utf-8", rec.Header().Get("Content-Type"))
+				assert.Empty(t, rec.Header().Get(HeaderFormatWarning))
 				assertSingBox112Schema(t, rec.Body.Bytes())
 			})
 		}
@@ -880,19 +731,14 @@ func TestHandler_SingBoxXHTTPWarningAndStrictMode(t *testing.T) {
 	for _, tok := range []string{tcpProf.SubToken, visionProf.SubToken} {
 		recStrict := httptest.NewRecorder()
 		hStrict.ServeHTTP(recStrict, httptest.NewRequest(http.MethodGet, "/s/"+tok+"?format=singbox", nil))
-		if recStrict.Code != http.StatusOK || recStrict.Header().Get(HeaderFormatWarning) != "" {
-			t.Fatalf("strict singbox (%s) got status=%d warning=%q, want 200 and no warning", tok, recStrict.Code, recStrict.Header().Get(HeaderFormatWarning))
-		}
+		require.Equal(t, http.StatusOK, recStrict.Code)
+		assert.Empty(t, recStrict.Header().Get(HeaderFormatWarning))
 		doc := assertSingBox112Schema(t, recStrict.Body.Bytes())
-		for _, item := range doc["outbounds"].([]any) {
-			ob := item.(map[string]any)
+		for _, item := range requireSubSlice(t, doc["outbounds"]) {
+			ob := requireSubMap(t, item)
 			if ob["type"] == "vless" {
-				if ob["flow"] != "xtls-rprx-vision" {
-					t.Errorf("singbox (%s) vless flow = %v, want xtls-rprx-vision", tok, ob["flow"])
-				}
-				if _, hasTr := ob["transport"]; hasTr {
-					t.Errorf("singbox (%s) vless must omit transport, got %v", tok, ob["transport"])
-				}
+				assert.Equalf(t, "xtls-rprx-vision", ob["flow"], "singbox (%s) vless flow", tok)
+				assert.NotContainsf(t, ob, "transport", "singbox (%s) vless must omit transport", tok)
 			}
 		}
 	}
@@ -900,20 +746,14 @@ func TestHandler_SingBoxXHTTPWarningAndStrictMode(t *testing.T) {
 	for _, fmtName := range []string{"vless", "clash", "html"} {
 		rec := httptest.NewRecorder()
 		hStrict.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/s/"+xhttpProf.SubToken+"?format="+fmtName, nil))
-		if rec.Code != http.StatusOK {
-			t.Errorf("strict mode format=%s status = %d, want 200", fmtName, rec.Code)
-		}
+		assert.Equalf(t, http.StatusOK, rec.Code, "strict mode format=%s", fmtName)
 	}
 
 	// Inactive profile still returns 403 before strict transport checks (no info leak).
 	recInactive := httptest.NewRecorder()
 	hStrict.ServeHTTP(recInactive, httptest.NewRequest(http.MethodGet, "/s/"+disabledProf.SubToken+"?format=singbox", nil))
-	if recInactive.Code != http.StatusForbidden {
-		t.Fatalf("inactive profile in strict mode status = %d, want 403", recInactive.Code)
-	}
-	if got := recInactive.Header().Get(HeaderFormatWarning); got != "" {
-		t.Errorf("inactive 403 must not emit %s, got %q", HeaderFormatWarning, got)
-	}
+	require.Equal(t, http.StatusForbidden, recInactive.Code)
+	assert.Empty(t, recInactive.Header().Get(HeaderFormatWarning))
 }
 
 func TestResolveFormatForProfile(t *testing.T) {
@@ -933,27 +773,28 @@ func TestResolveFormatForProfile(t *testing.T) {
 		req := httptest.NewRequest(http.MethodGet, "/s/tok", nil)
 		req.Header.Set("User-Agent", ua)
 
-		if got, err := ResolveFormatForProfile(req, xhttpProf); err != nil || got != FormatVLESS {
-			t.Errorf("ResolveFormatForProfile(ua=%q, xhttp) = (%q, %v), want (vless, nil)", ua, got, err)
-		}
-		if got, err := ResolveFormatForProfile(req, tcpProf); err != nil || got != FormatSingBox {
-			t.Errorf("ResolveFormatForProfile(ua=%q, tcp) = (%q, %v), want (singbox, nil)", ua, got, err)
-		}
-		if got, err := ResolveFormatForProfile(req, visionProf); err != nil || got != FormatSingBox {
-			t.Errorf("ResolveFormatForProfile(ua=%q, vision) = (%q, %v), want (singbox, nil)", ua, got, err)
-		}
+		got, err := ResolveFormatForProfile(req, xhttpProf)
+		require.NoErrorf(t, err, "ResolveFormatForProfile(ua=%q, xhttp)", ua)
+		assert.Equal(t, FormatVLESS, got)
+
+		got, err = ResolveFormatForProfile(req, tcpProf)
+		require.NoErrorf(t, err, "ResolveFormatForProfile(ua=%q, tcp)", ua)
+		assert.Equal(t, FormatSingBox, got)
+
+		got, err = ResolveFormatForProfile(req, visionProf)
+		require.NoErrorf(t, err, "ResolveFormatForProfile(ua=%q, vision)", ua)
+		assert.Equal(t, FormatSingBox, got)
 	}
 
 	// Explicit ?format=singbox overrides profile fallback.
 	reqExplicit := httptest.NewRequest(http.MethodGet, "/s/tok?format=singbox", nil)
 	reqExplicit.Header.Set("User-Agent", "sing-box/1.12.0")
-	if got, err := ResolveFormatForProfile(reqExplicit, xhttpProf); err != nil || got != FormatSingBox {
-		t.Errorf("ResolveFormatForProfile(explicit singbox, xhttp) = (%q, %v), want (singbox, nil)", got, err)
-	}
+	got, err := ResolveFormatForProfile(reqExplicit, xhttpProf)
+	require.NoError(t, err)
+	assert.Equal(t, FormatSingBox, got)
 
 	// Invalid format still fails closed.
 	reqBad := httptest.NewRequest(http.MethodGet, "/s/tok?format=invalid", nil)
-	if _, err := ResolveFormatForProfile(reqBad, xhttpProf); !errors.Is(err, ErrInvalidFormat) {
-		t.Errorf("expected ErrInvalidFormat, got %v", err)
-	}
+	_, err = ResolveFormatForProfile(reqBad, xhttpProf)
+	require.ErrorIs(t, err, ErrInvalidFormat)
 }

@@ -46,19 +46,7 @@ progress{width:100%;height:10px;margin-top:8px;accent-color:var(--accent)}
 
 const htmlPageJS = `(function(){var btn=document.getElementById("copy-sub-btn");var inp=document.getElementById("sub-url-input");if(!btn||!inp){return;}btn.addEventListener("click",function(){var text=inp.value;function mark(){btn.textContent="Copied";setTimeout(function(){btn.textContent="Copy URL";},1800);}if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(text).then(mark,fallback);}else{fallback();}function fallback(){inp.focus();inp.select();try{document.execCommand("copy");mark();}catch(e){}}});})();`
 
-var (
-	htmlPageCSP  string
-	htmlTemplate *template.Template
-)
-
-func init() {
-	htmlPageCSP = fmt.Sprintf(
-		"default-src 'none'; style-src 'sha256-%s'; script-src 'sha256-%s'; img-src 'none'; connect-src 'none'; font-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
-		cspSHA256(htmlPageCSS),
-		cspSHA256(htmlPageJS),
-	)
-
-	htmlTemplate = template.Must(template.New("subscription").Parse(`<!DOCTYPE html>
+const htmlPageTemplate = `<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -150,7 +138,20 @@ func init() {
 {{- end}}
 </body>
 </html>
-`))
+`
+
+var (
+	htmlPageCSP  string
+	htmlTemplate *template.Template
+)
+
+func init() {
+	htmlPageCSP = fmt.Sprintf(
+		"default-src 'none'; style-src 'sha256-%s'; script-src 'sha256-%s'; img-src 'none'; connect-src 'none'; font-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+		cspSHA256(htmlPageCSS),
+		cspSHA256(htmlPageJS),
+	)
+	htmlTemplate = template.Must(template.New("subscription").Parse(htmlPageTemplate))
 }
 
 func cspSHA256(s string) string {
@@ -204,30 +205,7 @@ func RenderHTMLAt(p *Profile, now time.Time) (string, error) {
 	status := EffectiveStatus(p, now)
 	isActive := status == StatusActive
 	title := effectiveProfileTitle(p)
-
-	used := p.TrafficUsedBytes
-	if used < 0 {
-		used = 0
-	}
-	limit := p.TrafficLimitBytes
-	if limit < 0 {
-		limit = 0
-	}
-
-	var trafficSummary string
-	var hasLimit bool
-	var trafficPct int
-	if limit > 0 {
-		hasLimit = true
-		trafficSummary = fmt.Sprintf("%s / %s", formatBytes(used), formatBytes(limit))
-		if used >= limit {
-			trafficPct = 100
-		} else {
-			trafficPct = int((used * 100) / limit)
-		}
-	} else {
-		trafficSummary = fmt.Sprintf("%s / Unlimited", formatBytes(used))
-	}
+	trafficSummary, hasLimit, trafficPct := summarizeTraffic(p.TrafficUsedBytes, p.TrafficLimitBytes)
 
 	expirySummary := "No expiration"
 	if p.ExpireAt != nil && !p.ExpireAt.IsZero() {
@@ -243,39 +221,16 @@ func RenderHTMLAt(p *Profile, now time.Time) (string, error) {
 		HasTrafficLimit: hasLimit,
 		TrafficPercent:  trafficPct,
 		ExpirySummary:   expirySummary,
-		CSS:             template.CSS(htmlPageCSS),
-		JS:              template.JS(htmlPageJS),
+		//nolint:gosec // G203: compile-time constant CSS verified by CSP SHA-256 hash.
+		CSS: template.CSS(htmlPageCSS),
+		//nolint:gosec // G203: compile-time constant JS verified by CSP SHA-256 hash.
+		JS: template.JS(htmlPageJS),
 	}
 
 	if !isActive {
 		data.InactiveNotice = inactiveStatusNotice(status)
-	} else {
-		if p.SubscriptionURL != "" {
-			cleanURL, err := validateSubscriptionURL(p.SubscriptionURL)
-			if err != nil {
-				return "", fmt.Errorf("%w: %v", ErrInvalidProfile, err)
-			}
-			svg, err := RenderQRSVG(cleanURL)
-			if err != nil {
-				return "", fmt.Errorf("%w: qr: %v", ErrInvalidProfile, err)
-			}
-			data.SubscriptionURL = cleanURL
-			data.QRSVG = template.HTML(svg)
-			data.DeepLinks = buildClientDeepLinks(cleanURL, title)
-		}
-
-		if len(p.Endpoints) > 0 {
-			eps, err := normalizeProfileEndpoints(p, now)
-			if err != nil {
-				return "", err
-			}
-			labels := make([]string, len(eps))
-			for i, ep := range eps {
-				labels[i] = ep.label
-			}
-			data.EndpointLabels = labels
-			data.HasXHTTP = HasXHTTPEndpoints(p)
-		}
+	} else if err := populateActiveHTMLData(&data, p, title, now); err != nil {
+		return "", err
 	}
 
 	var buf bytes.Buffer
@@ -283,6 +238,51 @@ func RenderHTMLAt(p *Profile, now time.Time) (string, error) {
 		return "", err
 	}
 	return buf.String(), nil
+}
+
+func summarizeTraffic(used, limit int64) (summary string, hasLimit bool, percent int) {
+	if used < 0 {
+		used = 0
+	}
+	if limit <= 0 {
+		return fmt.Sprintf("%s / Unlimited", formatBytes(used)), false, 0
+	}
+	percent = 100
+	if used < limit {
+		percent = int((used * 100) / limit)
+	}
+	return fmt.Sprintf("%s / %s", formatBytes(used), formatBytes(limit)), true, percent
+}
+
+func populateActiveHTMLData(data *htmlViewData, p *Profile, title string, now time.Time) error {
+	if p.SubscriptionURL != "" {
+		cleanURL, err := validateSubscriptionURL(p.SubscriptionURL)
+		if err != nil {
+			return fmt.Errorf("%w: %w", ErrInvalidProfile, err)
+		}
+		svg, err := RenderQRSVG(cleanURL)
+		if err != nil {
+			return fmt.Errorf("%w: qr: %w", ErrInvalidProfile, err)
+		}
+		data.SubscriptionURL = cleanURL
+		//nolint:gosec // G203: svg is generated strictly from QR integer module geometry with no embedded user markup.
+		data.QRSVG = template.HTML(svg)
+		data.DeepLinks = buildClientDeepLinks(cleanURL, title)
+	}
+
+	if len(p.Endpoints) > 0 {
+		eps, err := normalizeProfileEndpoints(p, now)
+		if err != nil {
+			return err
+		}
+		labels := make([]string, len(eps))
+		for i, ep := range eps {
+			labels[i] = ep.label
+		}
+		data.EndpointLabels = labels
+		data.HasXHTTP = HasXHTTPEndpoints(p)
+	}
+	return nil
 }
 
 func inactiveStatusNotice(status UserStatus) string {
@@ -328,6 +328,7 @@ func buildClientDeepLinks(subURL, title string) []htmlDeepLink {
 	b64URL := base64.StdEncoding.EncodeToString([]byte(subURL))
 	remark := url.QueryEscape(title)
 
+	//nolint:gosec // G203: subURL is strictly validated by validateSubscriptionURL (http/https, no quotes/HTML/control chars); custom app schemes require template.URL to avoid ZgotmplZ.
 	return []htmlDeepLink{
 		{Name: "Happ", URL: template.URL("happ://add/" + subURL)},
 		{Name: "v2rayNG", URL: template.URL("v2rayng://install-sub?url=" + encodedURL)},

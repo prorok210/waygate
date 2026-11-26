@@ -37,7 +37,7 @@ func NewServerTLSReloader(caPath, certPath, keyPath, allowedClientCN string) (*S
 	if allowedClientCN == "" {
 		allowedClientCN = DefaultClientCN
 	} else if err := validateName(allowedClientCN); err != nil {
-		return nil, fmt.Errorf("%w: invalid allowedClientCN: %v", ErrInvalidConfig, err)
+		return nil, fmt.Errorf("%w: invalid allowedClientCN: %w", ErrInvalidConfig, err)
 	}
 
 	snap, err := loadServerSnapshot(caPath, certPath, keyPath, allowedClientCN)
@@ -226,7 +226,7 @@ func (r *ClientTLSReloader) ClientTLSConfig(serverName string) (*tls.Config, uin
 	}
 	if serverName != "" {
 		if err := validateName(serverName); err != nil {
-			return nil, 0, fmt.Errorf("%w: invalid serverName: %v", ErrInvalidConfig, err)
+			return nil, 0, fmt.Errorf("%w: invalid serverName: %w", ErrInvalidConfig, err)
 		}
 	}
 	cur := r.snap.Load()

@@ -110,7 +110,7 @@ func resolveIssueConfig(defaultCN string, defaultValidity time.Duration, opts []
 		}
 	}
 	if err := validateName(cfg.commonName); err != nil {
-		return issueConfig{}, fmt.Errorf("%w: invalid common name: %v", ErrInvalidConfig, err)
+		return issueConfig{}, fmt.Errorf("%w: invalid common name: %w", ErrInvalidConfig, err)
 	}
 	if cfg.validity <= 0 {
 		return issueConfig{}, fmt.Errorf("%w: validity must be positive", ErrInvalidConfig)
@@ -236,7 +236,7 @@ func IssueNodeCert(ca *CA, nodeName string, ipSANs []netip.Addr, dnsSANs []strin
 		return nil, err
 	}
 	if err := validateName(nodeName); err != nil {
-		return nil, fmt.Errorf("%w: invalid node name: %v", ErrInvalidConfig, err)
+		return nil, fmt.Errorf("%w: invalid node name: %w", ErrInvalidConfig, err)
 	}
 	cfg, err := resolveIssueConfig(nodeName, DefaultLeafValidity, opts)
 	if err != nil {
@@ -381,7 +381,7 @@ func normalizeDNSSANs(names []string) ([]string, error) {
 	out := make([]string, 0, len(names))
 	for _, raw := range names {
 		if err := validateName(raw); err != nil {
-			return nil, fmt.Errorf("%w: invalid DNS SAN: %v", ErrInvalidConfig, err)
+			return nil, fmt.Errorf("%w: invalid DNS SAN: %w", ErrInvalidConfig, err)
 		}
 		lower := strings.ToLower(raw)
 		if _, exists := seen[lower]; exists {

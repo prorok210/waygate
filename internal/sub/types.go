@@ -195,7 +195,7 @@ func normalizeProfileEndpoints(p *Profile, now time.Time) ([]normalizedEndpoint,
 	for i, ep := range p.Endpoints {
 		ne, err := normalizeEndpoint(ep, i)
 		if err != nil {
-			return nil, fmt.Errorf("%w: endpoint %d: %v", ErrInvalidProfile, i, err)
+			return nil, fmt.Errorf("%w: endpoint %d: %w", ErrInvalidProfile, i, err)
 		}
 		out = append(out, ne)
 	}
@@ -216,90 +216,21 @@ func normalizeEndpoint(ep Endpoint, idx int) (normalizedEndpoint, error) {
 		return normalizedEndpoint{}, fmt.Errorf("invalid port %d", port)
 	}
 
-	if err := validateNoControl(ep.SNI, "sni"); err != nil {
-		return normalizedEndpoint{}, err
-	}
-	if strings.ContainsAny(ep.SNI, " \t") {
-		return normalizedEndpoint{}, errors.New("sni contains whitespace")
-	}
-	if err := validateNoControl(ep.PublicKey, "public_key"); err != nil {
-		return normalizedEndpoint{}, err
-	}
-	if strings.ContainsAny(ep.PublicKey, " \t") {
-		return normalizedEndpoint{}, errors.New("public_key contains whitespace")
-	}
-	if err := validateNoControl(ep.ShortID, "short_id"); err != nil {
-		return normalizedEndpoint{}, err
-	}
-	if strings.ContainsAny(ep.ShortID, " \t") {
-		return normalizedEndpoint{}, errors.New("short_id contains whitespace")
-	}
-
 	fp := ep.Fingerprint
 	if fp == "" {
 		fp = defaultFingerprint
 	}
-	if err := validateNoControl(fp, "fingerprint"); err != nil {
+	if err := validateEndpointRealityFields(ep.SNI, ep.PublicKey, ep.ShortID, fp); err != nil {
 		return normalizedEndpoint{}, err
 	}
-	if strings.ContainsAny(fp, " \t") {
-		return normalizedEndpoint{}, errors.New("fingerprint contains whitespace")
-	}
 
-	if err := validateNoControl(ep.Transport, "transport"); err != nil {
+	transport, flow, err := normalizeEndpointTransport(ep.Transport, ep.Flow)
+	if err != nil {
 		return normalizedEndpoint{}, err
 	}
-	transport := strings.ToLower(strings.TrimSpace(ep.Transport))
-	if transport == "" {
-		transport = defaultTransport
-	}
-	if transport == TransportVision {
-		transport = TransportTCP
-	}
-	switch transport {
-	case TransportXHTTP, TransportTCP, TransportWS, TransportGRPC, TransportHTTP:
-	default:
-		return normalizedEndpoint{}, fmt.Errorf("unsupported transport %q", ep.Transport)
-	}
 
-	if err := validateNoControl(ep.Flow, "flow"); err != nil {
-		return normalizedEndpoint{}, err
-	}
-	if strings.IndexFunc(ep.Flow, unicode.IsSpace) >= 0 {
-		return normalizedEndpoint{}, errors.New("flow contains whitespace")
-	}
-	flow := ep.Flow
-	if transport == TransportTCP && flow == "" {
-		flow = defaultVisionFlow
-	}
-
-	xhttpPath := ep.XHTTPPath
-	if xhttpPath == "" {
-		xhttpPath = defaultXHTTPPath
-	}
-	if err := validateNoControl(xhttpPath, "xhttp_path"); err != nil {
-		return normalizedEndpoint{}, err
-	}
-	if !strings.HasPrefix(xhttpPath, "/") {
-		xhttpPath = "/" + xhttpPath
-	}
-
-	xhttpMode := ep.XHTTPMode
-	if xhttpMode == "" {
-		xhttpMode = defaultXHTTPMode
-	}
-	if err := validateNoControl(xhttpMode, "xhttp_mode"); err != nil {
-		return normalizedEndpoint{}, err
-	}
-	if strings.ContainsAny(xhttpMode, " \t") {
-		return normalizedEndpoint{}, errors.New("xhttp_mode contains whitespace")
-	}
-
-	xPadding := ep.XPaddingBytes
-	if xPadding == "" {
-		xPadding = defaultXPaddingBytes
-	}
-	if err := validateNoControl(xPadding, "x_padding_bytes"); err != nil {
+	xhttpPath, xhttpMode, xPadding, err := normalizeEndpointXHTTP(ep.XHTTPPath, ep.XHTTPMode, ep.XPaddingBytes)
+	if err != nil {
 		return normalizedEndpoint{}, err
 	}
 
@@ -326,6 +257,93 @@ func normalizeEndpoint(ep Endpoint, idx int) (normalizedEndpoint, error) {
 		slot:          ep.Slot,
 		family:        ep.Family,
 	}, nil
+}
+
+func validateEndpointRealityFields(sni, publicKey, shortID, fp string) error {
+	for _, f := range []struct {
+		val  string
+		name string
+	}{
+		{sni, "sni"},
+		{publicKey, "public_key"},
+		{shortID, "short_id"},
+		{fp, "fingerprint"},
+	} {
+		if err := validateNoControlOrInlineSpace(f.val, f.name); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func validateNoControlOrInlineSpace(val, field string) error {
+	if err := validateNoControl(val, field); err != nil {
+		return err
+	}
+	if strings.ContainsAny(val, " \t") {
+		return fmt.Errorf("%s contains whitespace", field)
+	}
+	return nil
+}
+
+func normalizeEndpointTransport(rawTransport, rawFlow string) (string, string, error) {
+	if err := validateNoControl(rawTransport, "transport"); err != nil {
+		return "", "", err
+	}
+	transport := strings.ToLower(strings.TrimSpace(rawTransport))
+	if transport == "" {
+		transport = defaultTransport
+	}
+	if transport == TransportVision {
+		transport = TransportTCP
+	}
+	switch transport {
+	case TransportXHTTP, TransportTCP, TransportWS, TransportGRPC, TransportHTTP:
+	default:
+		return "", "", fmt.Errorf("unsupported transport %q", rawTransport)
+	}
+
+	if err := validateNoControl(rawFlow, "flow"); err != nil {
+		return "", "", err
+	}
+	if strings.IndexFunc(rawFlow, unicode.IsSpace) >= 0 {
+		return "", "", errors.New("flow contains whitespace")
+	}
+	flow := rawFlow
+	if transport == TransportTCP && flow == "" {
+		flow = defaultVisionFlow
+	}
+	return transport, flow, nil
+}
+
+func normalizeEndpointXHTTP(rawPath, rawMode, rawPadding string) (string, string, string, error) {
+	xhttpPath := rawPath
+	if xhttpPath == "" {
+		xhttpPath = defaultXHTTPPath
+	}
+	if err := validateNoControl(xhttpPath, "xhttp_path"); err != nil {
+		return "", "", "", err
+	}
+	if !strings.HasPrefix(xhttpPath, "/") {
+		xhttpPath = "/" + xhttpPath
+	}
+
+	xhttpMode := rawMode
+	if xhttpMode == "" {
+		xhttpMode = defaultXHTTPMode
+	}
+	if err := validateNoControlOrInlineSpace(xhttpMode, "xhttp_mode"); err != nil {
+		return "", "", "", err
+	}
+
+	xPadding := rawPadding
+	if xPadding == "" {
+		xPadding = defaultXPaddingBytes
+	}
+	if err := validateNoControl(xPadding, "x_padding_bytes"); err != nil {
+		return "", "", "", err
+	}
+	return xhttpPath, xhttpMode, xPadding, nil
 }
 
 func fallbackEndpointLabel(role string, idx int) string {
@@ -382,23 +400,31 @@ func isValidHostname(s string) bool {
 	if strings.HasPrefix(s, ".") || strings.HasSuffix(s, ".") {
 		return false
 	}
-	labels := strings.Split(s, ".")
-	for _, lbl := range labels {
-		if len(lbl) == 0 || len(lbl) > 63 {
+	for _, lbl := range strings.Split(s, ".") {
+		if !isValidHostnameLabel(lbl) {
 			return false
-		}
-		if lbl[0] == '-' || lbl[len(lbl)-1] == '-' {
-			return false
-		}
-		for i := 0; i < len(lbl); i++ {
-			c := lbl[i]
-			isAlphaNum := (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')
-			if !isAlphaNum && c != '-' {
-				return false
-			}
 		}
 	}
 	return true
+}
+
+func isValidHostnameLabel(lbl string) bool {
+	if len(lbl) == 0 || len(lbl) > 63 {
+		return false
+	}
+	if lbl[0] == '-' || lbl[len(lbl)-1] == '-' {
+		return false
+	}
+	for i := 0; i < len(lbl); i++ {
+		if !isHostnameChar(lbl[i]) {
+			return false
+		}
+	}
+	return true
+}
+
+func isHostnameChar(c byte) bool {
+	return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-'
 }
 
 func isValidUUID(s string) bool {
@@ -449,9 +475,10 @@ func deduplicateTags(eps []normalizedEndpoint, reserved map[string]struct{}) []s
 		candidate := ep.label
 		if counts[ep.label] > 1 && ep.family != "" {
 			fam := strings.ToUpper(strings.TrimSpace(ep.family))
-			if fam == "IPV4" {
+			switch fam {
+			case "IPV4":
 				fam = "IPv4"
-			} else if fam == "IPV6" {
+			case "IPV6":
 				fam = "IPv6"
 			}
 			candidate = ep.label + " (" + fam + ")"

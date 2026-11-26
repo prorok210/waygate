@@ -198,6 +198,7 @@ func readFileNoSymlink(path string, requirePrivateMode bool) ([]byte, error) {
 		return nil, err
 	}
 
+	//nolint:gosec // G304: path is cleaned, symlink-checked across all components, and opened with O_NOFOLLOW.
 	f, err := os.OpenFile(clean, os.O_RDONLY|openNoFollow, 0)
 	if err != nil {
 		if isSymlinkOpenErr(err) {
@@ -205,7 +206,7 @@ func readFileNoSymlink(path string, requirePrivateMode bool) ([]byte, error) {
 		}
 		return nil, err
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 
 	fi, err := f.Stat()
 	if err != nil {
@@ -239,6 +240,7 @@ func writeTempFile(dir, base string, data []byte) (string, error) {
 	}
 	tmpPath := filepath.Join(dir, "."+base+".tmp-"+hex.EncodeToString(randBuf[:]))
 
+	//nolint:gosec // G304: dir is verified symlink-free with 0700 permissions and tmpPath uses random suffix with O_CREATE|O_EXCL|O_NOFOLLOW.
 	f, err := os.OpenFile(tmpPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL|openNoFollow, fileMode)
 	if err != nil {
 		return "", err
@@ -315,47 +317,66 @@ func ensureDirNoSymlink(dir string) error {
 		} else {
 			cur = filepath.Join(cur, part)
 		}
-		info, err := os.Lstat(cur)
-		if err != nil {
-			if !errors.Is(err, os.ErrNotExist) {
-				return err
-			}
-			if mkErr := os.Mkdir(cur, dirMode); mkErr != nil {
-				if !errors.Is(mkErr, os.ErrExist) {
-					return mkErr
-				}
-				info, err = os.Lstat(cur)
-				if err != nil {
-					return err
-				}
-			} else {
-				info, err = os.Lstat(cur)
-				if err != nil {
-					return err
-				}
-				if info.Mode()&os.ModeSymlink != 0 {
-					return fmt.Errorf("%w: %s", ErrSymlink, filepath.Base(cur))
-				}
-				if !info.IsDir() || info.Mode().Perm()&^dirMode != 0 {
-					return fmt.Errorf("%w: created directory has unexpected mode %04o", ErrInsecurePermissions, info.Mode().Perm())
-				}
-				continue
-			}
-		}
-		if info.Mode()&os.ModeSymlink != 0 {
-			if isAllowedDarwinSystemSymlink(cur) {
-				continue
-			}
-			return fmt.Errorf("%w: %s", ErrSymlink, filepath.Base(cur))
-		}
-		if !info.IsDir() {
-			return fmt.Errorf("%w: parent component is not a directory", ErrInvalidConfig)
+		if err := ensureDirComponent(cur); err != nil {
+			return err
 		}
 	}
 	target := cur
 	if target == "" {
 		target = dir
 	}
+	return verifyLeafDir(target)
+}
+
+func ensureDirComponent(cur string) error {
+	info, err := os.Lstat(cur)
+	if err != nil {
+		if !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+		return createAndVerifyDir(cur)
+	}
+	return verifyExistingDirComponent(cur, info)
+}
+
+func createAndVerifyDir(cur string) error {
+	if mkErr := os.Mkdir(cur, dirMode); mkErr != nil {
+		if !errors.Is(mkErr, os.ErrExist) {
+			return mkErr
+		}
+		info, err := os.Lstat(cur)
+		if err != nil {
+			return err
+		}
+		return verifyExistingDirComponent(cur, info)
+	}
+	info, err := os.Lstat(cur)
+	if err != nil {
+		return err
+	}
+	if info.Mode()&os.ModeSymlink != 0 {
+		return fmt.Errorf("%w: %s", ErrSymlink, filepath.Base(cur))
+	}
+	if !info.IsDir() || info.Mode().Perm()&^dirMode != 0 {
+		return fmt.Errorf("%w: created directory has unexpected mode %04o", ErrInsecurePermissions, info.Mode().Perm())
+	}
+	return nil
+}
+
+func verifyExistingDirComponent(cur string, info os.FileInfo) error {
+	if info.Mode()&os.ModeSymlink != 0 {
+		if isAllowedDarwinSystemSymlink(cur) {
+			return nil
+		}
+		return fmt.Errorf("%w: %s", ErrSymlink, filepath.Base(cur))
+	}
+	if !info.IsDir() {
+		return fmt.Errorf("%w: parent component is not a directory", ErrInvalidConfig)
+	}
+	return nil
+}
+
+func verifyLeafDir(target string) error {
 	leafInfo, err := os.Lstat(target)
 	if err != nil {
 		return err
@@ -416,6 +437,7 @@ func isAllowedDarwinSystemSymlink(p string) bool {
 }
 
 func syncDirBestEffort(dir string) {
+	//nolint:gosec // G304: dir was already verified symlink-free by ensureDirNoSymlink and is opened read-only with O_NOFOLLOW for fsync.
 	d, err := os.OpenFile(dir, os.O_RDONLY|openNoFollow, 0)
 	if err != nil {
 		return

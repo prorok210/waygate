@@ -281,6 +281,7 @@ func encodeByteModeData(data []byte, spec qrVersionSpec) []byte {
 	// Byte mode indicator: 0100.
 	bb.appendBits(0x4, 4)
 	// Character count indicator (8 bits for v1..9, 16 bits for v10..20).
+	//nolint:gosec // G115: len(data) is bounded by selectQRVersion to maxBytePayload (<= 666).
 	bb.appendBits(uint32(len(data)), spec.charCountBits())
 	for _, b := range data {
 		bb.appendBits(uint32(b), 8)
@@ -365,16 +366,29 @@ func placeFunctionPatterns(modules, isFunc []bool, size int, spec qrVersionSpec)
 	placeFinder(modules, isFunc, size, 0, size-7)
 	placeFinder(modules, isFunc, size, size-7, 0)
 
-	// Timing patterns (row 6 and col 6 between separators).
+	placeTimingPatterns(modules, isFunc, size)
+	placeAlignmentPatterns(modules, isFunc, size, spec.alignCenters)
+	reserveFormatAreas(modules, isFunc, size)
+
+	// Dark module at (4*version + 9, 8) == (size - 8, 8).
+	setFuncModule(modules, isFunc, size, size-8, 8, true)
+
+	if spec.version >= 7 {
+		placeVersionInfo(modules, isFunc, size, spec.version)
+	}
+}
+
+func placeTimingPatterns(modules, isFunc []bool, size int) {
 	for i := 8; i < size-8; i++ {
 		dark := i%2 == 0
 		setFuncModule(modules, isFunc, size, 6, i, dark)
 		setFuncModule(modules, isFunc, size, i, 6, dark)
 	}
+}
 
-	// Alignment patterns (5x5) for Version >= 2.
-	for _, r := range spec.alignCenters {
-		for _, c := range spec.alignCenters {
+func placeAlignmentPatterns(modules, isFunc []bool, size int, alignCenters []int) {
+	for _, r := range alignCenters {
+		for _, c := range alignCenters {
 			// Skip alignment centers overlapping the three finder regions.
 			if (r <= 8 && c <= 8) || (r <= 8 && c >= size-9) || (r >= size-9 && c <= 8) {
 				continue
@@ -382,8 +396,9 @@ func placeFunctionPatterns(modules, isFunc []bool, size int, spec qrVersionSpec)
 			placeAlignment(modules, isFunc, size, r, c)
 		}
 	}
+}
 
-	// Reserve format information areas (actual bits written per candidate mask).
+func reserveFormatAreas(modules, isFunc []bool, size int) {
 	for i := 0; i <= 8; i++ {
 		if i != 6 {
 			setFuncModule(modules, isFunc, size, 8, i, false)
@@ -396,22 +411,25 @@ func placeFunctionPatterns(modules, isFunc []bool, size int, spec qrVersionSpec)
 	for i := size - 7; i < size; i++ {
 		setFuncModule(modules, isFunc, size, i, 8, false)
 	}
+}
 
-	// Dark module at (4*version + 9, 8) == (size - 8, 8).
-	setFuncModule(modules, isFunc, size, size-8, 8, true)
-
-	// Version information (18 bits) for Version >= 7.
-	if spec.version >= 7 {
-		vBits := computeVersionBits(spec.version)
-		for i := 0; i < 18; i++ {
-			dark := ((vBits >> uint(i)) & 1) != 0
-			a := size - 11 + (i % 3)
-			b := i / 3
-			// Bottom-left block and top-right block.
-			setFuncModule(modules, isFunc, size, a, b, dark)
-			setFuncModule(modules, isFunc, size, b, a, dark)
-		}
+func placeVersionInfo(modules, isFunc []bool, size, version int) {
+	vBits := computeVersionBits(version)
+	for i := 0; i < 18; i++ {
+		dark := ((vBits >> uint(i)) & 1) != 0
+		a := size - 11 + (i % 3)
+		b := i / 3
+		// Bottom-left block and top-right block.
+		setFuncModule(modules, isFunc, size, a, b, dark)
+		setFuncModule(modules, isFunc, size, b, a, dark)
 	}
+}
+
+func absInt(v int) int {
+	if v < 0 {
+		return -v
+	}
+	return v
 }
 
 func placeFinder(modules, isFunc []bool, size, top, left int) {
@@ -421,10 +439,8 @@ func placeFinder(modules, isFunc []bool, size, top, left int) {
 			if r < 0 || c < 0 || r >= size || c >= size {
 				continue
 			}
-			inOuter := dr >= 0 && dr <= 6 && dc >= 0 && dc <= 6
-			onOuterBorder := dr == 0 || dr == 6 || dc == 0 || dc == 6
-			inCenter := dr >= 2 && dr <= 4 && dc >= 2 && dc <= 4
-			dark := inOuter && (onOuterBorder || inCenter)
+			dist := max(absInt(dr-3), absInt(dc-3))
+			dark := dist <= 1 || dist == 3
 			setFuncModule(modules, isFunc, size, r, c, dark)
 		}
 	}
@@ -433,17 +449,7 @@ func placeFinder(modules, isFunc []bool, size, top, left int) {
 func placeAlignment(modules, isFunc []bool, size, centerR, centerC int) {
 	for dr := -2; dr <= 2; dr++ {
 		for dc := -2; dc <= 2; dc++ {
-			dist := dr
-			if dist < 0 {
-				dist = -dist
-			}
-			dcAbs := dc
-			if dcAbs < 0 {
-				dcAbs = -dcAbs
-			}
-			if dcAbs > dist {
-				dist = dcAbs
-			}
+			dist := max(absInt(dr), absInt(dc))
 			dark := dist == 0 || dist == 2
 			setFuncModule(modules, isFunc, size, centerR+dr, centerC+dc, dark)
 		}
@@ -526,6 +532,7 @@ const qrECLevelMBits = 0x0
 
 // computeFormatBits returns the 15-bit BCH(15,5) format information XORed with 0x5412.
 func computeFormatBits(ecLevelBits, mask int) uint16 {
+	//nolint:gosec // G115: masked to 5-bit non-negative range [0, 31].
 	data := uint32((ecLevelBits&0x3)<<3 | (mask & 0x7))
 	rem := data << 10
 	for bit := 14; bit >= 10; bit-- {
@@ -533,7 +540,8 @@ func computeFormatBits(ecLevelBits, mask int) uint16 {
 			rem ^= 0x537 << uint(bit-10)
 		}
 	}
-	return uint16(((data << 10) | rem) ^ 0x5412)
+	//nolint:gosec // G115: 15-bit BCH codeword fits strictly within uint16 [0, 0x7fff].
+	return uint16((((data << 10) | rem) ^ 0x5412) & 0x7fff)
 }
 
 // computeVersionBits returns the 18-bit BCH(18,6) version information for Version >= 7.
@@ -582,59 +590,68 @@ func writeFormatBits(modules []bool, size, ecLevelBits, mask int) {
 
 // evaluateMaskPenalty computes the ISO/IEC 18004 Section 7.8.3.1 total penalty score (N1 + N2 + N3 + N4).
 func evaluateMaskPenalty(modules []bool, size int) int {
-	penalty := 0
+	return maskPenaltyRuns(modules, size) +
+		maskPenaltyBlocks(modules, size) +
+		maskPenaltyFinderLike(modules, size) +
+		maskPenaltyBalance(modules, size)
+}
 
-	// Rule 1: runs of 5+ consecutive same-color modules in rows and columns.
+// Rule 1: runs of 5+ consecutive same-color modules in rows and columns.
+func maskPenaltyRuns(modules []bool, size int) int {
+	penalty := 0
 	for r := 0; r < size; r++ {
-		runColor := modules[r*size]
-		runLen := 1
-		for c := 1; c < size; c++ {
-			v := modules[r*size+c]
-			if v == runColor {
-				runLen++
-			} else {
-				if runLen >= 5 {
-					penalty += 3 + (runLen - 5)
-				}
-				runColor = v
-				runLen = 1
-			}
-		}
-		if runLen >= 5 {
-			penalty += 3 + (runLen - 5)
-		}
+		rowStart := r * size
+		penalty += lineRunPenalty(size, func(c int) bool { return modules[rowStart+c] })
 	}
 	for c := 0; c < size; c++ {
-		runColor := modules[c]
-		runLen := 1
-		for r := 1; r < size; r++ {
-			v := modules[r*size+c]
-			if v == runColor {
-				runLen++
-			} else {
-				if runLen >= 5 {
-					penalty += 3 + (runLen - 5)
-				}
-				runColor = v
-				runLen = 1
-			}
+		penalty += lineRunPenalty(size, func(r int) bool { return modules[r*size+c] })
+	}
+	return penalty
+}
+
+func lineRunPenalty(length int, at func(int) bool) int {
+	penalty := 0
+	runColor := at(0)
+	runLen := 1
+	for i := 1; i < length; i++ {
+		if at(i) == runColor {
+			runLen++
+			continue
 		}
 		if runLen >= 5 {
 			penalty += 3 + (runLen - 5)
 		}
+		runColor = !runColor
+		runLen = 1
 	}
+	if runLen >= 5 {
+		penalty += 3 + (runLen - 5)
+	}
+	return penalty
+}
 
-	// Rule 2: 2x2 blocks of identical color.
+// Rule 2: 2x2 blocks of identical color.
+func maskPenaltyBlocks(modules []bool, size int) int {
+	penalty := 0
 	for r := 0; r < size-1; r++ {
+		row0 := r * size
+		row1 := (r + 1) * size
 		for c := 0; c < size-1; c++ {
-			v := modules[r*size+c]
-			if v == modules[r*size+c+1] && v == modules[(r+1)*size+c] && v == modules[(r+1)*size+c+1] {
+			v := modules[row0+c]
+			topRight := modules[row0+c+1]
+			botLeft := modules[row1+c]
+			botRight := modules[row1+c+1]
+			if v == topRight && topRight == botLeft && botLeft == botRight {
 				penalty += 3
 			}
 		}
 	}
+	return penalty
+}
 
-	// Rule 3: finder-like 1:1:3:1:1 patterns with 4 light modules on either side.
+// Rule 3: finder-like 1:1:3:1:1 patterns with 4 light modules on either side.
+func maskPenaltyFinderLike(modules []bool, size int) int {
+	penalty := 0
 	for r := 0; r < size; r++ {
 		for c := 0; c <= size-11; c++ {
 			if matchFinderLikeRow(modules, size, r, c) {
@@ -649,8 +666,11 @@ func evaluateMaskPenalty(modules []bool, size int) int {
 			}
 		}
 	}
+	return penalty
+}
 
-	// Rule 4: balance of dark modules vs 50%.
+// Rule 4: balance of dark modules vs 50%.
+func maskPenaltyBalance(modules []bool, size int) int {
 	darkCount := 0
 	for _, m := range modules {
 		if m {
@@ -658,44 +678,37 @@ func evaluateMaskPenalty(modules []bool, size int) int {
 		}
 	}
 	total := size * size
-	diff := 2*darkCount - total
-	if diff < 0 {
-		diff = -diff
-	}
-	k := (diff * 10) / total
-	penalty += k * 10
+	diff := absInt(2*darkCount - total)
+	return ((diff * 10) / total) * 10
+}
 
-	return penalty
+var (
+	finderLikePatternA = [11]bool{true, false, true, true, true, false, true, false, false, false, false}
+	finderLikePatternB = [11]bool{false, false, false, false, true, false, true, true, true, false, true}
+)
+
+func matchFinderPattern(at func(int) bool) bool {
+	matchA, matchB := true, true
+	for i := 0; i < len(finderLikePatternA); i++ {
+		v := at(i)
+		if v != finderLikePatternA[i] {
+			matchA = false
+		}
+		if v != finderLikePatternB[i] {
+			matchB = false
+		}
+		if !matchA && !matchB {
+			return false
+		}
+	}
+	return matchA || matchB
 }
 
 func matchFinderLikeRow(modules []bool, size, r, c int) bool {
 	base := r*size + c
-	// Pattern A: 1 0 1 1 1 0 1 0 0 0 0
-	if modules[base] && !modules[base+1] && modules[base+2] && modules[base+3] &&
-		modules[base+4] && !modules[base+5] && modules[base+6] && !modules[base+7] &&
-		!modules[base+8] && !modules[base+9] && !modules[base+10] {
-		return true
-	}
-	// Pattern B: 0 0 0 0 1 0 1 1 1 0 1
-	if !modules[base] && !modules[base+1] && !modules[base+2] && !modules[base+3] &&
-		modules[base+4] && !modules[base+5] && modules[base+6] && modules[base+7] &&
-		modules[base+8] && !modules[base+9] && modules[base+10] {
-		return true
-	}
-	return false
+	return matchFinderPattern(func(i int) bool { return modules[base+i] })
 }
 
 func matchFinderLikeCol(modules []bool, size, r, c int) bool {
-	at := func(dr int) bool {
-		return modules[(r+dr)*size+c]
-	}
-	// Pattern A: 1 0 1 1 1 0 1 0 0 0 0
-	if at(0) && !at(1) && at(2) && at(3) && at(4) && !at(5) && at(6) && !at(7) && !at(8) && !at(9) && !at(10) {
-		return true
-	}
-	// Pattern B: 0 0 0 0 1 0 1 1 1 0 1
-	if !at(0) && !at(1) && !at(2) && !at(3) && at(4) && !at(5) && at(6) && at(7) && at(8) && !at(9) && at(10) {
-		return true
-	}
-	return false
+	return matchFinderPattern(func(i int) bool { return modules[(r+i)*size+c] })
 }

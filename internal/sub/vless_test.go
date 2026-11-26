@@ -3,11 +3,13 @@ package sub
 import (
 	"encoding/base64"
 	"encoding/json"
-	"errors"
 	"net/url"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func sampleActiveProfile(now time.Time) *Profile {
@@ -72,40 +74,22 @@ func TestRenderVLESS_ValidIPv4IPv6AndDefaults(t *testing.T) {
 	})
 
 	encoded, err := RenderVLESSAt(p, now)
-	if err != nil {
-		t.Fatalf("RenderVLESSAt failed: %v", err)
-	}
+	require.NoError(t, err, "RenderVLESSAt")
 
 	rawBytes, err := base64.StdEncoding.DecodeString(encoded)
-	if err != nil {
-		t.Fatalf("base64 decode failed: %v", err)
-	}
+	require.NoError(t, err, "base64 decode")
 
 	lines := strings.Split(string(rawBytes), "\n")
-	if len(lines) != 3 {
-		t.Fatalf("expected 3 VLESS URIs, got %d: %q", len(lines), string(rawBytes))
-	}
+	require.Len(t, lines, 3)
 
 	// Verify URI 1 (IPv4).
-	if !strings.Contains(lines[0], "path=%2Fxhttp") {
-		t.Errorf("expected path=%%2Fxhttp in URI 1, got %q", lines[0])
-	}
-	if !strings.HasSuffix(lines[0], "#Relay%201") {
-		t.Errorf("expected %%20-escaped fragment in URI 1, got %q", lines[0])
-	}
+	assert.Contains(t, lines[0], "path=%2Fxhttp")
+	assert.Truef(t, strings.HasSuffix(lines[0], "#Relay%201"), "expected %%20-escaped fragment in URI 1, got %q", lines[0])
 	u1, err := url.Parse(lines[0])
-	if err != nil {
-		t.Fatalf("parse URI 1 failed: %v", err)
-	}
-	if u1.Scheme != "vless" {
-		t.Errorf("scheme = %q, want vless", u1.Scheme)
-	}
-	if u1.User.Username() != p.VLESSUUID {
-		t.Errorf("uuid = %q, want %q", u1.User.Username(), p.VLESSUUID)
-	}
-	if u1.Host != "198.51.100.10:443" {
-		t.Errorf("host = %q, want 198.51.100.10:443", u1.Host)
-	}
+	require.NoError(t, err, "parse URI 1")
+	assert.Equal(t, "vless", u1.Scheme)
+	assert.Equal(t, p.VLESSUUID, u1.User.Username())
+	assert.Equal(t, "198.51.100.10:443", u1.Host)
 	q1 := u1.Query()
 	checks := map[string]string{
 		"encryption": "none",
@@ -119,47 +103,27 @@ func TestRenderVLESS_ValidIPv4IPv6AndDefaults(t *testing.T) {
 		"path":       "/xhttp",
 	}
 	for k, want := range checks {
-		if got := q1.Get(k); got != want {
-			t.Errorf("query %q = %q, want %q", k, got, want)
-		}
+		assert.Equalf(t, want, q1.Get(k), "query %q", k)
 	}
 	var extra1 map[string]string
-	if err := json.Unmarshal([]byte(q1.Get("extra")), &extra1); err != nil {
-		t.Fatalf("extra JSON invalid: %v (%q)", err, q1.Get("extra"))
-	}
-	if extra1["xPaddingBytes"] != "100-1000" {
-		t.Errorf("extra.xPaddingBytes = %q, want 100-1000", extra1["xPaddingBytes"])
-	}
-	if u1.Fragment != "Relay 1" {
-		t.Errorf("fragment = %q, want %q", u1.Fragment, "Relay 1")
-	}
+	require.NoErrorf(t, json.Unmarshal([]byte(q1.Get("extra")), &extra1), "extra JSON invalid (%q)", q1.Get("extra"))
+	assert.Equal(t, "100-1000", extra1["xPaddingBytes"])
+	assert.Equal(t, "Relay 1", u1.Fragment)
 
 	// Verify URI 2 (IPv6 bracketing).
 	u2, err := url.Parse(lines[1])
-	if err != nil {
-		t.Fatalf("parse URI 2 failed: %v", err)
-	}
-	if u2.Host != "[2001:db8::10]:443" {
-		t.Errorf("ipv6 host = %q, want [2001:db8::10]:443", u2.Host)
-	}
-	if u2.Query().Get("fp") != "firefox" {
-		t.Errorf("fp = %q, want firefox", u2.Query().Get("fp"))
-	}
+	require.NoError(t, err, "parse URI 2")
+	assert.Equal(t, "[2001:db8::10]:443", u2.Host)
+	assert.Equal(t, "firefox", u2.Query().Get("fp"))
 
 	// Verify URI 3 (pre-bracketed IPv6 not double-bracketed + defaults + special label chars).
 	u3, err := url.Parse(lines[2])
-	if err != nil {
-		t.Fatalf("parse URI 3 failed: %v", err)
-	}
-	if u3.Host != "[2001:db8::20]:443" {
-		t.Errorf("pre-bracketed ipv6 host = %q, want [2001:db8::20]:443", u3.Host)
-	}
-	if u3.Query().Get("fp") != "chrome" || u3.Query().Get("mode") != "stream-one" || u3.Query().Get("path") != "/xhttp" {
-		t.Errorf("defaults not applied in URI 3: %v", u3.Query())
-	}
-	if u3.Fragment != "Exit #2 / Host?" {
-		t.Errorf("fragment = %q, want %q", u3.Fragment, "Exit #2 / Host?")
-	}
+	require.NoError(t, err, "parse URI 3")
+	assert.Equal(t, "[2001:db8::20]:443", u3.Host)
+	assert.Equal(t, "chrome", u3.Query().Get("fp"))
+	assert.Equal(t, "stream-one", u3.Query().Get("mode"))
+	assert.Equal(t, "/xhttp", u3.Query().Get("path"))
+	assert.Equal(t, "Exit #2 / Host?", u3.Fragment)
 }
 
 func TestRenderVLESS_LabelNewlineCannotInjectExtraLine(t *testing.T) {
@@ -169,20 +133,12 @@ func TestRenderVLESS_LabelNewlineCannotInjectExtraLine(t *testing.T) {
 	p.Endpoints[0].Label = "Relay\nvless://00000000-0000-4000-8000-000000000099@203.0.113.99:443#Evil"
 
 	encoded, err := RenderVLESSAt(p, now)
-	if err != nil {
-		t.Fatalf("RenderVLESSAt failed: %v", err)
-	}
+	require.NoError(t, err, "RenderVLESSAt")
 	raw, err := base64.StdEncoding.DecodeString(encoded)
-	if err != nil {
-		t.Fatalf("base64 decode failed: %v", err)
-	}
+	require.NoError(t, err, "base64 decode")
 	lines := strings.Split(string(raw), "\n")
-	if len(lines) != 1 {
-		t.Fatalf("expected 1 line after escaping newline in label, got %d: %q", len(lines), string(raw))
-	}
-	if !strings.Contains(lines[0], "%0A") {
-		t.Errorf("expected newline in label to be percent-encoded, got %q", lines[0])
-	}
+	require.Len(t, lines, 1)
+	assert.Contains(t, lines[0], "%0A")
 }
 
 func TestRenderVLESS_InactiveProfilesFailClosed(t *testing.T) {
@@ -209,12 +165,8 @@ func TestRenderVLESS_InactiveProfilesFailClosed(t *testing.T) {
 			p := sampleActiveProfile(now)
 			tc.mutate(p)
 			out, err := RenderVLESSAt(p, now)
-			if !errors.Is(err, ErrProfileInactive) {
-				t.Fatalf("expected ErrProfileInactive, got err=%v out=%q", err, out)
-			}
-			if out != "" {
-				t.Fatalf("expected empty output on inactive profile, got %q", out)
-			}
+			require.ErrorIs(t, err, ErrProfileInactive)
+			assert.Empty(t, out)
 		})
 	}
 }
@@ -254,10 +206,8 @@ func TestRenderVLESS_InvalidProfileInputsFailClosed(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			p := sampleActiveProfile(now)
 			tc.mutate(p)
-			out, err := RenderVLESSAt(p, now)
-			if !errors.Is(err, ErrInvalidProfile) {
-				t.Fatalf("expected ErrInvalidProfile, got err=%v out=%q", err, out)
-			}
+			_, err := RenderVLESSAt(p, now)
+			require.ErrorIs(t, err, ErrInvalidProfile)
 		})
 	}
 }
@@ -268,12 +218,8 @@ func TestRenderVLESS_EmptyEndpointsActive(t *testing.T) {
 	p.Endpoints = nil
 
 	out, err := RenderVLESSAt(p, now)
-	if err != nil {
-		t.Fatalf("unexpected error for empty endpoints: %v", err)
-	}
-	if out != "" {
-		t.Fatalf("expected empty base64 string, got %q", out)
-	}
+	require.NoError(t, err, "empty endpoints")
+	assert.Empty(t, out)
 }
 
 func TestRenderVLESS_VisionAndTCPTransport(t *testing.T) {
@@ -305,38 +251,24 @@ func TestRenderVLESS_VisionAndTCPTransport(t *testing.T) {
 	}
 
 	encoded, err := RenderVLESSAt(p, now)
-	if err != nil {
-		t.Fatalf("RenderVLESSAt(vision) failed: %v", err)
-	}
+	require.NoError(t, err, "RenderVLESSAt(vision)")
 	raw, err := base64.StdEncoding.DecodeString(encoded)
-	if err != nil {
-		t.Fatalf("base64 decode failed: %v", err)
-	}
+	require.NoError(t, err, "base64 decode")
 	lines := strings.Split(string(raw), "\n")
-	if len(lines) != 2 {
-		t.Fatalf("expected 2 URIs, got %d: %q", len(lines), string(raw))
-	}
+	require.Len(t, lines, 2)
 
 	want0 := "vless://00000000-0000-4000-8000-000000000001@198.51.100.10:443?encryption=none&flow=xtls-rprx-vision&security=reality&sni=relay.example.com&fp=chrome&pbk=test-reality-pubkey-example-0001&sid=0102030405060708&type=tcp#Relay%20Vision"
-	if lines[0] != want0 {
-		t.Errorf("vision URI mismatch:\ngot:  %s\nwant: %s", lines[0], want0)
-	}
+	assert.Equal(t, want0, lines[0])
 
 	want1 := "vless://00000000-0000-4000-8000-000000000001@[2001:db8::10]:443?encryption=none&flow=xtls-rprx-vision&security=reality&sni=exit.example.com&fp=firefox&pbk=test-reality-pubkey-example-0002&sid=1112131415161718&type=tcp#Exit%20TCP"
-	if lines[1] != want1 {
-		t.Errorf("tcp URI mismatch:\ngot:  %s\nwant: %s", lines[1], want1)
-	}
+	assert.Equal(t, want1, lines[1])
 
 	for i, line := range lines {
 		u, err := url.Parse(line)
-		if err != nil {
-			t.Fatalf("parse URI %d failed: %v", i, err)
-		}
+		require.NoErrorf(t, err, "parse URI %d", i)
 		q := u.Query()
 		for _, omitted := range []string{"mode", "path", "extra"} {
-			if q.Has(omitted) {
-				t.Errorf("URI %d unexpectedly includes %q: %s", i, omitted, line)
-			}
+			assert.Falsef(t, q.Has(omitted), "URI %d unexpectedly includes %q", i, omitted)
 		}
 	}
 }

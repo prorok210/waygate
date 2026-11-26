@@ -38,6 +38,15 @@ func RenderClashAt(p *Profile, now time.Time) (string, error) {
 	names := deduplicateTags(eps, reserved)
 
 	var y yamlBuilder
+	writeClashBaseConfig(&y)
+	writeClashProxies(&y, p.VLESSUUID, eps, names)
+	writeClashProxyGroups(&y, names)
+	writeClashRules(&y)
+
+	return y.String(), nil
+}
+
+func writeClashBaseConfig(y *yamlBuilder) {
 	y.kvInt(0, "mixed-port", 7890)
 	y.kvBool(0, "allow-lan", false)
 	y.kvStr(0, "mode", "rule")
@@ -49,41 +58,49 @@ func RenderClashAt(p *Profile, now time.Time) (string, error) {
 	y.section(1, "nameserver")
 	y.seqStr(2, "https://1.1.1.1/dns-query")
 	y.seqStr(2, "https://8.8.8.8/dns-query")
+}
 
+func writeClashProxies(y *yamlBuilder, vlessUUID string, eps []normalizedEndpoint, names []string) {
 	if len(eps) == 0 {
 		y.kvEmptySeq(0, "proxies")
+		return
+	}
+	y.section(0, "proxies")
+	for i, ep := range eps {
+		writeClashProxy(y, names[i], vlessUUID, ep)
+	}
+}
+
+func writeClashProxy(y *yamlBuilder, name, vlessUUID string, ep normalizedEndpoint) {
+	y.seqMapFirstStr(1, "name", name)
+	y.kvStr(2, "type", "vless")
+	y.kvStr(2, "server", ep.host)
+	y.kvInt(2, "port", ep.port)
+	y.kvStr(2, "uuid", vlessUUID)
+	if ep.transport == TransportTCP {
+		y.kvStr(2, "network", "tcp")
+		y.kvStr(2, "flow", ep.flow)
 	} else {
-		y.section(0, "proxies")
-		for i, ep := range eps {
-			y.seqMapFirstStr(1, "name", names[i])
-			y.kvStr(2, "type", "vless")
-			y.kvStr(2, "server", ep.host)
-			y.kvInt(2, "port", ep.port)
-			y.kvStr(2, "uuid", p.VLESSUUID)
-			if ep.transport == TransportTCP {
-				y.kvStr(2, "network", "tcp")
-				y.kvStr(2, "flow", ep.flow)
-			} else {
-				y.kvStr(2, "network", "xhttp")
-			}
-			y.kvBool(2, "tls", true)
-			y.kvBool(2, "udp", true)
-			y.kvStr(2, "servername", ep.sni)
-			y.kvStr(2, "client-fingerprint", ep.fingerprint)
-			y.section(2, "reality-opts")
-			y.kvStr(3, "public-key", ep.publicKey)
-			y.kvStr(3, "short-id", ep.shortID)
-			if ep.transport != TransportTCP {
-				y.section(2, "xhttp-opts")
-				y.kvStr(3, "path", ep.xhttpPath)
-				y.kvStr(3, "mode", ep.xhttpMode)
-				if ep.sni != "" {
-					y.kvStr(3, "host", ep.sni)
-				}
-			}
+		y.kvStr(2, "network", "xhttp")
+	}
+	y.kvBool(2, "tls", true)
+	y.kvBool(2, "udp", true)
+	y.kvStr(2, "servername", ep.sni)
+	y.kvStr(2, "client-fingerprint", ep.fingerprint)
+	y.section(2, "reality-opts")
+	y.kvStr(3, "public-key", ep.publicKey)
+	y.kvStr(3, "short-id", ep.shortID)
+	if ep.transport != TransportTCP {
+		y.section(2, "xhttp-opts")
+		y.kvStr(3, "path", ep.xhttpPath)
+		y.kvStr(3, "mode", ep.xhttpMode)
+		if ep.sni != "" {
+			y.kvStr(3, "host", ep.sni)
 		}
 	}
+}
 
+func writeClashProxyGroups(y *yamlBuilder, names []string) {
 	y.section(0, "proxy-groups")
 	y.seqMapFirstStr(1, "name", clashSelectorName)
 	y.kvStr(2, "type", "select")
@@ -107,12 +124,12 @@ func RenderClashAt(p *Profile, now time.Time) (string, error) {
 			y.seqStr(3, name)
 		}
 	}
+}
 
+func writeClashRules(y *yamlBuilder) {
 	y.section(0, "rules")
 	y.seqStr(1, "GEOIP,PRIVATE,DIRECT,no-resolve")
 	y.seqStr(1, "MATCH,"+clashSelectorName)
-
-	return y.String(), nil
 }
 
 type yamlBuilder struct {
@@ -184,6 +201,23 @@ func (y *yamlBuilder) String() string {
 	return y.b.String()
 }
 
+var yamlRuneEscapes = map[rune]string{
+	'\\':   `\\`,
+	'"':    `\"`,
+	'\x00': `\0`,
+	'\a':   `\a`,
+	'\b':   `\b`,
+	'\t':   `\t`,
+	'\n':   `\n`,
+	'\v':   `\v`,
+	'\f':   `\f`,
+	'\r':   `\r`,
+	0x1b:   `\e`,
+	0x85:   `\N`,
+	0x2028: `\L`,
+	0x2029: `\P`,
+}
+
 // yamlQuote encodes s as a YAML 1.2 double-quoted scalar, escaping quotes,
 // backslashes, control characters, and Unicode line separators so arbitrary
 // strings can never inject YAML structure or change scalar types.
@@ -199,41 +233,12 @@ func yamlQuote(s string) string {
 			continue
 		}
 		i += size
-		switch r {
-		case '\\':
-			b.WriteString(`\\`)
-		case '"':
-			b.WriteString(`\"`)
-		case '\x00':
-			b.WriteString(`\0`)
-		case '\a':
-			b.WriteString(`\a`)
-		case '\b':
-			b.WriteString(`\b`)
-		case '\t':
-			b.WriteString(`\t`)
-		case '\n':
-			b.WriteString(`\n`)
-		case '\v':
-			b.WriteString(`\v`)
-		case '\f':
-			b.WriteString(`\f`)
-		case '\r':
-			b.WriteString(`\r`)
-		case 0x1b:
-			b.WriteString(`\e`)
-		case 0x85:
-			b.WriteString(`\N`)
-		case 0x2028:
-			b.WriteString(`\L`)
-		case 0x2029:
-			b.WriteString(`\P`)
-		default:
-			if r < 0x20 || r == 0x7f || (r >= 0x80 && r <= 0x9f) {
-				fmt.Fprintf(&b, `\x%02x`, r)
-			} else {
-				b.WriteRune(r)
-			}
+		if esc, ok := yamlRuneEscapes[r]; ok {
+			b.WriteString(esc)
+		} else if r < 0x20 || r == 0x7f || (r >= 0x80 && r <= 0x9f) {
+			fmt.Fprintf(&b, `\x%02x`, r)
+		} else {
+			b.WriteRune(r)
 		}
 	}
 	b.WriteByte('"')

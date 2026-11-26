@@ -9,6 +9,9 @@ import (
 	"log/slog"
 	"strings"
 	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestGenerateRealityKeypair_FormatRoundTripAndUniqueness(t *testing.T) {
@@ -18,17 +21,11 @@ func TestGenerateRealityKeypair_FormatRoundTripAndUniqueness(t *testing.T) {
 
 	for i := 0; i < 16; i++ {
 		kp, err := GenerateRealityKeypair()
-		if err != nil {
-			t.Fatalf("GenerateRealityKeypair() #%d failed: %v", i, err)
-		}
+		require.NoErrorf(t, err, "GenerateRealityKeypair() #%d", i)
 
 		// Raw URL-safe base64 without padding: 32 bytes -> exactly 43 chars.
-		if len(kp.PrivateKey) != 43 {
-			t.Fatalf("PrivateKey len = %d, want 43", len(kp.PrivateKey))
-		}
-		if len(kp.PublicKey) != 43 {
-			t.Fatalf("PublicKey len = %d, want 43", len(kp.PublicKey))
-		}
+		require.Len(t, kp.PrivateKey, 43)
+		require.Len(t, kp.PublicKey, 43)
 		for _, field := range []struct {
 			name string
 			val  string
@@ -36,51 +33,29 @@ func TestGenerateRealityKeypair_FormatRoundTripAndUniqueness(t *testing.T) {
 			{"PrivateKey", kp.PrivateKey},
 			{"PublicKey", kp.PublicKey},
 		} {
-			if strings.ContainsAny(field.val, "=+/ \t\r\n") {
-				t.Errorf("%s contains non-raw-base64url characters", field.name)
-			}
+			assert.Falsef(t, strings.ContainsAny(field.val, "=+/ \t\r\n"), "%s contains non-raw-base64url characters", field.name)
 			raw, err := base64.RawURLEncoding.Strict().DecodeString(field.val)
-			if err != nil {
-				t.Errorf("%s failed strict raw base64url decode: %v", field.name, err)
-			}
-			if len(raw) != 32 {
-				t.Errorf("%s decoded len = %d, want 32", field.name, len(raw))
-			}
+			require.NoErrorf(t, err, "%s strict raw base64url decode", field.name)
+			assert.Lenf(t, raw, 32, "%s decoded len", field.name)
 		}
 
 		// ShortID: 8 random bytes -> 16 lowercase hex characters.
-		if len(kp.ShortID) != 16 {
-			t.Fatalf("ShortID len = %d, want 16 (%q)", len(kp.ShortID), kp.ShortID)
-		}
-		if kp.ShortID != strings.ToLower(kp.ShortID) {
-			t.Errorf("ShortID must be lowercase hex, got %q", kp.ShortID)
-		}
-		if sidBytes, err := hex.DecodeString(kp.ShortID); err != nil || len(sidBytes) != 8 {
-			t.Errorf("ShortID %q is not valid 8-byte hex: err=%v len=%d", kp.ShortID, err, len(sidBytes))
-		}
-		if err := validateShortID(kp.ShortID); err != nil {
-			t.Errorf("ShortID %q failed validateShortID: %v", kp.ShortID, err)
-		}
+		require.Len(t, kp.ShortID, 16)
+		assert.Equal(t, strings.ToLower(kp.ShortID), kp.ShortID, "ShortID must be lowercase hex")
+		sidBytes, err := hex.DecodeString(kp.ShortID)
+		require.NoErrorf(t, err, "ShortID %q hex decode", kp.ShortID)
+		assert.Len(t, sidBytes, 8)
+		require.NoErrorf(t, validateShortID(kp.ShortID), "ShortID %q validateShortID", kp.ShortID)
 
 		// Round-trip public key derivation.
 		derived, err := DeriveRealityPublicKey(kp.PrivateKey)
-		if err != nil {
-			t.Fatalf("DeriveRealityPublicKey failed: %v", err)
-		}
-		if derived != kp.PublicKey {
-			t.Fatalf("derived public key %q != generated public key %q", derived, kp.PublicKey)
-		}
+		require.NoError(t, err, "DeriveRealityPublicKey")
+		assert.Equal(t, kp.PublicKey, derived)
 
 		// Uniqueness across generations.
-		if _, dup := seenPriv[kp.PrivateKey]; dup {
-			t.Fatalf("duplicate private key generated")
-		}
-		if _, dup := seenPub[kp.PublicKey]; dup {
-			t.Fatalf("duplicate public key generated")
-		}
-		if _, dup := seenSID[kp.ShortID]; dup {
-			t.Fatalf("duplicate short_id generated")
-		}
+		assert.NotContains(t, seenPriv, kp.PrivateKey, "duplicate private key generated")
+		assert.NotContains(t, seenPub, kp.PublicKey, "duplicate public key generated")
+		assert.NotContains(t, seenSID, kp.ShortID, "duplicate short_id generated")
 		seenPriv[kp.PrivateKey] = struct{}{}
 		seenPub[kp.PublicKey] = struct{}{}
 		seenSID[kp.ShortID] = struct{}{}
@@ -109,24 +84,16 @@ func TestDeriveRealityPublicKey_RFC7748TestVectors(t *testing.T) {
 	for _, tc := range vectors {
 		t.Run(tc.name, func(t *testing.T) {
 			privBytes, err := hex.DecodeString(tc.privHex)
-			if err != nil {
-				t.Fatalf("decode privHex: %v", err)
-			}
+			require.NoError(t, err, "decode privHex")
 			wantPubBytes, err := hex.DecodeString(tc.pubHex)
-			if err != nil {
-				t.Fatalf("decode pubHex: %v", err)
-			}
+			require.NoError(t, err, "decode pubHex")
 
 			privB64 := base64.RawURLEncoding.EncodeToString(privBytes)
 			wantPubB64 := base64.RawURLEncoding.EncodeToString(wantPubBytes)
 
 			gotPubB64, err := DeriveRealityPublicKey(privB64)
-			if err != nil {
-				t.Fatalf("DeriveRealityPublicKey failed: %v", err)
-			}
-			if gotPubB64 != wantPubB64 {
-				t.Fatalf("DeriveRealityPublicKey = %q, want %q", gotPubB64, wantPubB64)
-			}
+			require.NoError(t, err, "DeriveRealityPublicKey")
+			assert.Equal(t, wantPubB64, gotPubB64)
 		})
 	}
 }
@@ -161,14 +128,10 @@ func TestDeriveRealityPublicKey_RejectsInvalidAndNeverEchoesInput(t *testing.T) 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			got, err := DeriveRealityPublicKey(tc.in)
-			if err == nil {
-				t.Fatalf("expected error for %s, got pub=%q", tc.name, got)
-			}
-			if got != "" {
-				t.Errorf("expected empty pub on error, got %q", got)
-			}
-			if len(tc.in) >= 16 && strings.Contains(err.Error(), tc.in) {
-				t.Errorf("error message leaked input private key: %v", err)
+			require.Errorf(t, err, "expected error for %s", tc.name)
+			assert.Empty(t, got, "expected empty pub on error")
+			if len(tc.in) >= 16 {
+				assert.NotContains(t, err.Error(), tc.in, "error message leaked input private key")
 			}
 		})
 	}
@@ -176,44 +139,33 @@ func TestDeriveRealityPublicKey_RejectsInvalidAndNeverEchoesInput(t *testing.T) 
 
 func TestRealityKeypair_RedactsPrivateKeyInFmtAndSlog(t *testing.T) {
 	kp, err := GenerateRealityKeypair()
-	if err != nil {
-		t.Fatalf("GenerateRealityKeypair: %v", err)
-	}
+	require.NoError(t, err, "GenerateRealityKeypair")
 
 	// Verify JSON marshaling still serializes all fields for explicit API/CLI responses.
 	rawJSON, err := json.Marshal(kp)
-	if err != nil {
-		t.Fatalf("json.Marshal: %v", err)
-	}
+	require.NoError(t, err, "json.Marshal")
 	var decoded RealityKeypair
-	if err := json.Unmarshal(rawJSON, &decoded); err != nil {
-		t.Fatalf("json.Unmarshal: %v", err)
-	}
-	if decoded != kp {
-		t.Fatalf("JSON round-trip mismatch: got %+v, want %+v", decoded, kp)
-	}
+	require.NoError(t, json.Unmarshal(rawJSON, &decoded), "json.Unmarshal")
+	assert.Equal(t, kp, decoded, "JSON round-trip mismatch")
 
 	// Verify fmt verbs redact PrivateKey on both value and pointer.
 	formats := []string{
-		fmt.Sprintf("%s", kp),
+		kp.String(),
+		fmt.Sprint(kp),
 		fmt.Sprintf("%v", kp),
 		fmt.Sprintf("%+v", kp),
 		fmt.Sprintf("%#v", kp),
-		fmt.Sprintf("%s", &kp),
+		(&kp).String(),
+		fmt.Sprint(&kp),
 		fmt.Sprintf("%v", &kp),
 		fmt.Sprintf("%+v", &kp),
 		fmt.Sprintf("%#v", &kp),
 	}
 	for i, formatted := range formats {
-		if strings.Contains(formatted, kp.PrivateKey) {
-			t.Errorf("fmt output #%d leaked PrivateKey: %s", i, formatted)
-		}
-		if !strings.Contains(formatted, "[REDACTED]") {
-			t.Errorf("fmt output #%d missing [REDACTED]: %s", i, formatted)
-		}
-		if !strings.Contains(formatted, kp.PublicKey) || !strings.Contains(formatted, kp.ShortID) {
-			t.Errorf("fmt output #%d missing public metadata: %s", i, formatted)
-		}
+		assert.NotContainsf(t, formatted, kp.PrivateKey, "fmt output #%d leaked PrivateKey", i)
+		assert.Containsf(t, formatted, "[REDACTED]", "fmt output #%d missing [REDACTED]", i)
+		assert.Containsf(t, formatted, kp.PublicKey, "fmt output #%d missing public key", i)
+		assert.Containsf(t, formatted, kp.ShortID, "fmt output #%d missing short ID", i)
 	}
 
 	// Verify slog TextHandler and JSONHandler redact PrivateKey on both value and pointer.
@@ -229,15 +181,10 @@ func TestRealityKeypair_RedactsPrivateKeyInFmtAndSlog(t *testing.T) {
 			logger := slog.New(tc.handler(&buf))
 			logger.Info("generated", "kp_val", kp, "kp_ptr", &kp)
 			out := buf.String()
-			if strings.Contains(out, kp.PrivateKey) {
-				t.Fatalf("slog (%s) leaked PrivateKey: %s", tc.name, out)
-			}
-			if !strings.Contains(out, "[REDACTED]") {
-				t.Errorf("slog (%s) missing [REDACTED]: %s", tc.name, out)
-			}
-			if !strings.Contains(out, kp.PublicKey) || !strings.Contains(out, kp.ShortID) {
-				t.Errorf("slog (%s) missing public metadata: %s", tc.name, out)
-			}
+			assert.NotContainsf(t, out, kp.PrivateKey, "slog (%s) leaked PrivateKey", tc.name)
+			assert.Containsf(t, out, "[REDACTED]", "slog (%s) missing [REDACTED]", tc.name)
+			assert.Containsf(t, out, kp.PublicKey, "slog (%s) missing public key", tc.name)
+			assert.Containsf(t, out, kp.ShortID, "slog (%s) missing short ID", tc.name)
 		})
 	}
 }
@@ -245,33 +192,17 @@ func TestRealityKeypair_RedactsPrivateKeyInFmtAndSlog(t *testing.T) {
 func TestGenerateRealityKeypair_RFC7748ClampingAndZeroBytes(t *testing.T) {
 	for i := 0; i < 64; i++ {
 		kp, err := GenerateRealityKeypair()
-		if err != nil {
-			t.Fatalf("GenerateRealityKeypair() #%d failed: %v", i, err)
-		}
+		require.NoErrorf(t, err, "GenerateRealityKeypair() #%d", i)
 		rawPriv, err := base64.RawURLEncoding.Strict().DecodeString(kp.PrivateKey)
-		if err != nil {
-			t.Fatalf("decode PrivateKey #%d: %v", i, err)
-		}
-		if len(rawPriv) != 32 {
-			t.Fatalf("decoded PrivateKey #%d len = %d, want 32", i, len(rawPriv))
-		}
-		if rawPriv[0]&0x07 != 0 {
-			t.Fatalf("key #%d rawPriv[0]=0x%02x does not clear lowest 3 bits per RFC 7748", i, rawPriv[0])
-		}
-		if rawPriv[31]&0x80 != 0 {
-			t.Fatalf("key #%d rawPriv[31]=0x%02x does not clear bit 255 per RFC 7748", i, rawPriv[31])
-		}
-		if rawPriv[31]&0x40 != 0x40 {
-			t.Fatalf("key #%d rawPriv[31]=0x%02x does not set bit 254 per RFC 7748", i, rawPriv[31])
-		}
+		require.NoErrorf(t, err, "decode PrivateKey #%d", i)
+		require.Lenf(t, rawPriv, 32, "decoded PrivateKey #%d", i)
+		assert.Zerof(t, rawPriv[0]&0x07, "key #%d rawPriv[0]=0x%02x does not clear lowest 3 bits per RFC 7748", i, rawPriv[0])
+		assert.Zerof(t, rawPriv[31]&0x80, "key #%d rawPriv[31]=0x%02x does not clear bit 255 per RFC 7748", i, rawPriv[31])
+		assert.Equalf(t, byte(0x40), rawPriv[31]&0x40, "key #%d rawPriv[31]=0x%02x does not set bit 254 per RFC 7748", i, rawPriv[31])
 
 		derived, err := DeriveRealityPublicKey(kp.PrivateKey)
-		if err != nil {
-			t.Fatalf("DeriveRealityPublicKey #%d failed: %v", i, err)
-		}
-		if derived != kp.PublicKey {
-			t.Fatalf("key #%d derived public key %q != generated %q", i, derived, kp.PublicKey)
-		}
+		require.NoErrorf(t, err, "DeriveRealityPublicKey #%d", i)
+		assert.Equalf(t, kp.PublicKey, derived, "key #%d derived public key", i)
 	}
 
 	// Verify zeroBytes wipes slices cleanly and handles nil/empty inputs safely.
@@ -280,8 +211,6 @@ func TestGenerateRealityKeypair_RFC7748ClampingAndZeroBytes(t *testing.T) {
 	secret := []byte{0xde, 0xad, 0xbe, 0xef, 0x42}
 	zeroBytes(secret)
 	for i, b := range secret {
-		if b != 0 {
-			t.Fatalf("secret[%d] = 0x%02x after zeroBytes, want 0", i, b)
-		}
+		assert.Zerof(t, b, "secret[%d] after zeroBytes", i)
 	}
 }

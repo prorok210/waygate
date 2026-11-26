@@ -3,11 +3,13 @@ package sub
 import (
 	"crypto/sha256"
 	"encoding/base64"
-	"errors"
 	"regexp"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestRenderHTML_ActiveSelfContainedPage(t *testing.T) {
@@ -15,9 +17,7 @@ func TestRenderHTML_ActiveSelfContainedPage(t *testing.T) {
 	p := sampleActiveProfile(now)
 
 	htmlOut, err := RenderHTMLAt(p, now)
-	if err != nil {
-		t.Fatalf("RenderHTMLAt failed: %v", err)
-	}
+	require.NoError(t, err, "RenderHTMLAt")
 
 	requiredSnippets := []string{
 		"<!DOCTYPE html>",
@@ -43,27 +43,17 @@ func TestRenderHTML_ActiveSelfContainedPage(t *testing.T) {
 		"Exit IPv6",
 	}
 	for _, want := range requiredSnippets {
-		if !strings.Contains(htmlOut, want) {
-			t.Errorf("HTML output missing %q", want)
-		}
+		assert.Contains(t, htmlOut, want)
 	}
 
-	if strings.Contains(htmlOut, "v2rayng://install-config") {
-		t.Errorf("HTML must use v2rayng://install-sub?url=, not legacy v2rayng://install-config")
-	}
+	assert.NotContains(t, htmlOut, "v2rayng://install-config", "HTML must use v2rayng://install-sub?url=, not legacy v2rayng://install-config")
 
 	// Ensure html/template did not mangle custom deep-link schemes.
-	if strings.Contains(htmlOut, "ZgotmplZ") {
-		t.Fatalf("HTML contains template safety marker ZgotmplZ")
-	}
+	require.NotContains(t, htmlOut, "ZgotmplZ", "HTML contains template safety marker ZgotmplZ")
 
 	// Ensure zero raw VLESS secrets (UUID / Reality public key) are exposed in HTML.
-	if strings.Contains(htmlOut, p.VLESSUUID) {
-		t.Errorf("HTML unexpectedly leaked VLESS UUID")
-	}
-	if strings.Contains(htmlOut, p.Endpoints[0].PublicKey) {
-		t.Errorf("HTML unexpectedly leaked Reality public key")
-	}
+	assert.NotContains(t, htmlOut, p.VLESSUUID, "HTML unexpectedly leaked VLESS UUID")
+	assert.NotContains(t, htmlOut, p.Endpoints[0].PublicKey, "HTML unexpectedly leaked Reality public key")
 }
 
 func TestRenderHTML_ZeroExternalAssetsAndValidCSPHashes(t *testing.T) {
@@ -71,9 +61,7 @@ func TestRenderHTML_ZeroExternalAssetsAndValidCSPHashes(t *testing.T) {
 	p := sampleActiveProfile(now)
 
 	htmlOut, err := RenderHTMLAt(p, now)
-	if err != nil {
-		t.Fatalf("RenderHTMLAt failed: %v", err)
-	}
+	require.NoError(t, err, "RenderHTMLAt")
 
 	// Remove the user's own subscription URL and the XML SVG namespace URI,
 	// then assert ZERO remaining http://, https://, or protocol-relative // URLs exist.
@@ -86,42 +74,29 @@ func TestRenderHTML_ZeroExternalAssetsAndValidCSPHashes(t *testing.T) {
 	}
 
 	externalURLRe := regexp.MustCompile(`(?i)(https?://|//|<script[^>]+src=|<link[^>]+href=|<img[^>]+src=|@import)`)
-	if match := externalURLRe.FindString(scrubbed); match != "" {
-		t.Fatalf("HTML contains forbidden external resource or URL reference: %q", match)
-	}
+	require.NotRegexp(t, externalURLRe, scrubbed, "HTML contains forbidden external resource or URL reference")
 
 	// Verify exact CSP SHA-256 hashes match the emitted <style> and <script> blocks.
 	csp := HTMLContentSecurityPolicy()
-	if strings.Contains(csp, "unsafe-inline") || strings.Contains(csp, "unsafe-eval") {
-		t.Fatalf("CSP must not contain unsafe-inline or unsafe-eval: %q", csp)
-	}
+	require.NotContains(t, csp, "unsafe-inline")
+	require.NotContains(t, csp, "unsafe-eval")
 	for _, directive := range []string{"default-src 'none'", "frame-ancestors 'none'", "base-uri 'none'", "object-src 'none'"} {
-		if !strings.Contains(csp, directive) {
-			t.Errorf("CSP missing directive %q: %q", directive, csp)
-		}
+		assert.Contains(t, csp, directive)
 	}
 
 	styleRe := regexp.MustCompile(`(?s)<style>(.*?)</style>`)
 	styleMatch := styleRe.FindStringSubmatch(htmlOut)
-	if len(styleMatch) != 2 {
-		t.Fatal("missing <style> block in HTML")
-	}
+	require.Len(t, styleMatch, 2, "missing <style> block in HTML")
 	styleSum := sha256.Sum256([]byte(styleMatch[1]))
 	wantStyleHash := "'sha256-" + base64.StdEncoding.EncodeToString(styleSum[:]) + "'"
-	if !strings.Contains(csp, wantStyleHash) {
-		t.Errorf("CSP missing exact style hash %s; csp=%q", wantStyleHash, csp)
-	}
+	assert.Contains(t, csp, wantStyleHash)
 
 	scriptRe := regexp.MustCompile(`(?s)<script>(.*?)</script>`)
 	scriptMatch := scriptRe.FindStringSubmatch(htmlOut)
-	if len(scriptMatch) != 2 {
-		t.Fatal("missing <script> block in active HTML")
-	}
+	require.Len(t, scriptMatch, 2, "missing <script> block in active HTML")
 	scriptSum := sha256.Sum256([]byte(scriptMatch[1]))
 	wantScriptHash := "'sha256-" + base64.StdEncoding.EncodeToString(scriptSum[:]) + "'"
-	if !strings.Contains(csp, wantScriptHash) {
-		t.Errorf("CSP missing exact script hash %s; csp=%q", wantScriptHash, csp)
-	}
+	assert.Contains(t, csp, wantScriptHash)
 }
 
 func TestRenderHTML_InactiveProfilesNeverLeakEndpointsOrDeepLinks(t *testing.T) {
@@ -147,16 +122,10 @@ func TestRenderHTML_InactiveProfilesNeverLeakEndpointsOrDeepLinks(t *testing.T) 
 			tc.mutate(p)
 
 			htmlOut, err := RenderHTMLAt(p, now)
-			if err != nil {
-				t.Fatalf("RenderHTMLAt failed: %v", err)
-			}
+			require.NoError(t, err, "RenderHTMLAt")
 
-			if !strings.Contains(htmlOut, `badge-`+tc.wantBadge+`">`+tc.wantBadge+`</span>`) {
-				t.Errorf("expected status badge %q", tc.wantBadge)
-			}
-			if !strings.Contains(strings.ToLower(htmlOut), tc.wantNotice) {
-				t.Errorf("expected inactive notice mentioning %q", tc.wantNotice)
-			}
+			assert.Contains(t, htmlOut, `badge-`+tc.wantBadge+`">`+tc.wantBadge+`</span>`)
+			assert.Contains(t, strings.ToLower(htmlOut), tc.wantNotice)
 
 			forbidden := []string{
 				"<svg",
@@ -178,9 +147,7 @@ func TestRenderHTML_InactiveProfilesNeverLeakEndpointsOrDeepLinks(t *testing.T) 
 				p.Endpoints[0].PublicKey,
 			}
 			for _, bad := range forbidden {
-				if strings.Contains(htmlOut, bad) {
-					t.Errorf("inactive HTML leaked forbidden content %q", bad)
-				}
+				assert.NotContainsf(t, htmlOut, bad, "inactive HTML leaked forbidden content %q", bad)
 			}
 		})
 	}
@@ -195,12 +162,10 @@ func TestRenderHTML_XSSAndUnsafeURLProtection(t *testing.T) {
 	p.Endpoints[0].Label = `<svg onload=alert(1)>`
 
 	htmlOut, err := RenderHTMLAt(p, now)
-	if err != nil {
-		t.Fatalf("RenderHTMLAt failed: %v", err)
-	}
-	if strings.Contains(htmlOut, `<script>alert`) || strings.Contains(htmlOut, `<img src=x`) || strings.Contains(htmlOut, `<svg onload`) {
-		t.Fatalf("XSS payload was not properly escaped:\n%s", htmlOut)
-	}
+	require.NoError(t, err, "RenderHTMLAt")
+	assert.NotContains(t, htmlOut, `<script>alert`)
+	assert.NotContains(t, htmlOut, `<img src=x`)
+	assert.NotContains(t, htmlOut, `<svg onload`)
 
 	// Unsafe SubscriptionURL schemes must fail closed.
 	for _, badURL := range []string{
@@ -212,9 +177,8 @@ func TestRenderHTML_XSSAndUnsafeURLProtection(t *testing.T) {
 	} {
 		pBad := sampleActiveProfile(now)
 		pBad.SubscriptionURL = badURL
-		if _, err := RenderHTMLAt(pBad, now); !errors.Is(err, ErrInvalidProfile) {
-			t.Errorf("expected ErrInvalidProfile for unsafe SubscriptionURL %q, got %v", badURL, err)
-		}
+		_, err := RenderHTMLAt(pBad, now)
+		require.ErrorIsf(t, err, ErrInvalidProfile, "unsafe SubscriptionURL %q", badURL)
 	}
 }
 
@@ -227,21 +191,15 @@ func TestRenderHTML_CompatNoteOnlyForActiveXHTTP(t *testing.T) {
 			pNative.Endpoints[i].Transport = tr
 		}
 		htmlNative, err := RenderHTMLAt(pNative, now)
-		if err != nil {
-			t.Fatalf("RenderHTMLAt(%s) failed: %v", tr, err)
-		}
-		if strings.Contains(htmlNative, `class="compat-note"`) || strings.Contains(htmlNative, "Xray XHTTP") {
-			t.Errorf("non-XHTTP (%s) active profile should not render XHTTP compatibility note", tr)
-		}
+		require.NoErrorf(t, err, "RenderHTMLAt(%s)", tr)
+		assert.NotContainsf(t, htmlNative, `class="compat-note"`, "non-XHTTP (%s) active profile should not render compat note", tr)
+		assert.NotContainsf(t, htmlNative, "Xray XHTTP", "non-XHTTP (%s) active profile should not render Xray XHTTP note", tr)
 	}
 
 	pDisabled := sampleActiveProfile(now)
 	pDisabled.Status = StatusDisabled
 	htmlDisabled, err := RenderHTMLAt(pDisabled, now)
-	if err != nil {
-		t.Fatalf("RenderHTMLAt(disabled) failed: %v", err)
-	}
-	if strings.Contains(htmlDisabled, `class="compat-note"`) || strings.Contains(htmlDisabled, "Xray XHTTP") {
-		t.Errorf("inactive profile must not render XHTTP compatibility note")
-	}
+	require.NoError(t, err, "RenderHTMLAt(disabled)")
+	assert.NotContains(t, htmlDisabled, `class="compat-note"`)
+	assert.NotContains(t, htmlDisabled, "Xray XHTTP")
 }

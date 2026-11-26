@@ -81,7 +81,7 @@ func parsePrivateListenAddr(addr string) (canonicalAddr, error) {
 	}
 	port, err := parseStrictPort(portStr)
 	if err != nil {
-		return canonicalAddr{}, fmt.Errorf("%w: %v", ErrInvalidListenAddr, err)
+		return canonicalAddr{}, fmt.Errorf("%w: %w", ErrInvalidListenAddr, err)
 	}
 	ip, err := netip.ParseAddr(host)
 	if err != nil {
@@ -132,40 +132,64 @@ func validateExternalURL(raw string, requireHTTPS bool, originOnly bool) error {
 	if err != nil {
 		return fmt.Errorf("%w: malformed URL", ErrInvalidConfig)
 	}
-	scheme := strings.ToLower(u.Scheme)
-	if requireHTTPS {
-		if scheme != "https" {
-			return fmt.Errorf("%w: URL must use https scheme", ErrInvalidConfig)
+	if err := validateExternalURLStructure(u, requireHTTPS, originOnly); err != nil {
+		return err
+	}
+	if portStr := u.Port(); portStr != "" {
+		if _, err := parseStrictPort(portStr); err != nil {
+			return fmt.Errorf("%w: URL %w", ErrInvalidConfig, err)
 		}
-	} else if scheme != "http" && scheme != "https" {
-		return fmt.Errorf("%w: URL must use http or https scheme", ErrInvalidConfig)
+	}
+	return validateExternalURLHost(u.Hostname())
+}
+
+func validateExternalURLStructure(u *url.URL, requireHTTPS, originOnly bool) error {
+	if err := validateExternalURLScheme(u.Scheme, requireHTTPS); err != nil {
+		return err
 	}
 	if u.User != nil {
 		return fmt.Errorf("%w: credentials in URL are forbidden", ErrInvalidConfig)
 	}
-	if originOnly {
-		if u.RawQuery != "" || u.Fragment != "" || (u.Path != "" && u.Path != "/") {
-			return fmt.Errorf("%w: base URL must contain only scheme and host", ErrInvalidConfig)
-		}
-	} else if requireHTTPS {
-		if u.RawQuery != "" || u.Fragment != "" {
-			return fmt.Errorf("%w: API base URL must not contain query or fragment", ErrInvalidConfig)
-		}
+	if err := validateExternalURLPathAndQuery(u, requireHTTPS, originOnly); err != nil {
+		return err
 	}
 	if hasPathTraversal(u.Path) || hasPathTraversal(u.RawPath) {
 		return fmt.Errorf("%w: URL path contains forbidden traversal sequence", ErrInvalidConfig)
 	}
+	return nil
+}
 
-	host := u.Hostname()
+func validateExternalURLScheme(rawScheme string, requireHTTPS bool) error {
+	scheme := strings.ToLower(rawScheme)
+	if requireHTTPS {
+		if scheme != "https" {
+			return fmt.Errorf("%w: URL must use https scheme", ErrInvalidConfig)
+		}
+		return nil
+	}
+	if scheme != "http" && scheme != "https" {
+		return fmt.Errorf("%w: URL must use http or https scheme", ErrInvalidConfig)
+	}
+	return nil
+}
+
+func validateExternalURLPathAndQuery(u *url.URL, requireHTTPS, originOnly bool) error {
+	if originOnly {
+		if u.RawQuery != "" || u.Fragment != "" || (u.Path != "" && u.Path != "/") {
+			return fmt.Errorf("%w: base URL must contain only scheme and host", ErrInvalidConfig)
+		}
+		return nil
+	}
+	if requireHTTPS && (u.RawQuery != "" || u.Fragment != "") {
+		return fmt.Errorf("%w: API base URL must not contain query or fragment", ErrInvalidConfig)
+	}
+	return nil
+}
+
+func validateExternalURLHost(host string) error {
 	if host == "" {
 		return fmt.Errorf("%w: URL host is required", ErrInvalidConfig)
 	}
-	if portStr := u.Port(); portStr != "" {
-		if _, err := parseStrictPort(portStr); err != nil {
-			return fmt.Errorf("%w: URL %v", ErrInvalidConfig, err)
-		}
-	}
-
 	if ip, parseErr := netip.ParseAddr(host); parseErr == nil {
 		if ip.Zone() != "" {
 			return fmt.Errorf("%w: zoned IP targets are forbidden", ErrInvalidConfig)
@@ -181,7 +205,7 @@ func validateExternalURL(raw string, requireHTTPS bool, originOnly bool) error {
 
 	lowerHost := strings.TrimSuffix(strings.ToLower(host), ".")
 	if err := validatePublicFQDN(lowerHost); err != nil {
-		return fmt.Errorf("%w: %v", ErrInvalidConfig, err)
+		return fmt.Errorf("%w: %w", ErrInvalidConfig, err)
 	}
 	return nil
 }
@@ -211,15 +235,7 @@ func validatePublicFQDN(lowerHost string) error {
 	if lowerHost == "" || len(lowerHost) > 253 {
 		return errors.New("invalid hostname length")
 	}
-	if lowerHost == "localhost" ||
-		lowerHost == "ip6-localhost" ||
-		lowerHost == "ip6-loopback" ||
-		strings.HasSuffix(lowerHost, ".localhost") ||
-		strings.HasSuffix(lowerHost, ".local") ||
-		strings.HasSuffix(lowerHost, ".localdomain") ||
-		strings.HasSuffix(lowerHost, ".internal") ||
-		strings.HasSuffix(lowerHost, ".home.arpa") ||
-		strings.HasSuffix(lowerHost, ".arpa") {
+	if isForbiddenInternalHostname(lowerHost) {
 		return errors.New("local or internal hostnames are forbidden")
 	}
 
@@ -230,19 +246,11 @@ func validatePublicFQDN(lowerHost string) error {
 
 	allNumeric := true
 	for _, lbl := range labels {
-		if len(lbl) == 0 || len(lbl) > 63 {
-			return errors.New("invalid RFC 1123 hostname label length")
+		numeric, err := validateHostnameLabel(lbl)
+		if err != nil {
+			return err
 		}
-		if lbl[0] == '-' || lbl[len(lbl)-1] == '-' {
-			return errors.New("hostname label must not start or end with '-'")
-		}
-		for i := 0; i < len(lbl); i++ {
-			c := lbl[i]
-			if !((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-') {
-				return errors.New("hostname label contains invalid characters")
-			}
-		}
-		if _, err := strconv.ParseUint(lbl, 0, 64); err != nil {
+		if !numeric {
 			allNumeric = false
 		}
 	}
@@ -258,6 +266,38 @@ func validatePublicFQDN(lowerHost string) error {
 		return errors.New("invalid top-level domain")
 	}
 	return nil
+}
+
+func isForbiddenInternalHostname(lowerHost string) bool {
+	if lowerHost == "localhost" || lowerHost == "ip6-localhost" || lowerHost == "ip6-loopback" {
+		return true
+	}
+	for _, suffix := range []string{".localhost", ".local", ".localdomain", ".internal", ".home.arpa", ".arpa"} {
+		if strings.HasSuffix(lowerHost, suffix) {
+			return true
+		}
+	}
+	return false
+}
+
+func validateHostnameLabel(lbl string) (bool, error) {
+	if len(lbl) == 0 || len(lbl) > 63 {
+		return false, errors.New("invalid RFC 1123 hostname label length")
+	}
+	if lbl[0] == '-' || lbl[len(lbl)-1] == '-' {
+		return false, errors.New("hostname label must not start or end with '-'")
+	}
+	for i := 0; i < len(lbl); i++ {
+		if !isHostnameLabelChar(lbl[i]) {
+			return false, errors.New("hostname label contains invalid characters")
+		}
+	}
+	_, err := strconv.ParseUint(lbl, 0, 64)
+	return err == nil, nil
+}
+
+func isHostnameLabelChar(c byte) bool {
+	return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-'
 }
 
 func isValidPublicTLD(tld string) bool {
@@ -278,7 +318,7 @@ func isValidPublicTLD(tld string) bool {
 func validateSubPrefix(prefix string) error {
 	normalized, err := sub.ValidatePrefix(prefix)
 	if err != nil {
-		return fmt.Errorf("%w: invalid sub_prefix: %v", ErrInvalidConfig, err)
+		return fmt.Errorf("%w: invalid sub_prefix: %w", ErrInvalidConfig, err)
 	}
 	for _, seg := range strings.Split(normalized, "/") {
 		if strings.EqualFold(seg, "api") {
