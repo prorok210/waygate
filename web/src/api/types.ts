@@ -80,6 +80,7 @@ export interface MeResponse {
 export interface TOTPSetupResponse {
   secret: string;
   otpauth_uri: string;
+  qr_svg?: string;
 }
 
 export interface TOTPEnableResponse {

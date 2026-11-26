@@ -150,8 +150,17 @@ export function fromDatetimeLocalValue(localValue: string): string | null {
   if (!trimmed) {
     return null;
   }
-  // Treat datetime-local inputs as UTC for deterministic server-side timestamps.
-  const normalized = trimmed.endsWith("Z") ? trimmed : `${trimmed}:00Z`;
+  // Treat timezone-naive datetime-local inputs as UTC for deterministic server-side timestamps.
+  let normalized: string;
+  if (/(?:[Zz]|[+-]\d{2}:\d{2})$/.test(trimmed)) {
+    normalized = trimmed;
+  } else if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(trimmed)) {
+    normalized = `${trimmed}:00Z`;
+  } else if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?$/.test(trimmed)) {
+    normalized = `${trimmed}Z`;
+  } else {
+    normalized = trimmed;
+  }
   const parsed = new Date(normalized);
   if (Number.isNaN(parsed.getTime())) {
     return null;

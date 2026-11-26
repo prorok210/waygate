@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import type { WaygateApiClient } from "../api/client";
 import type {
   IPCheckDTO,
@@ -148,6 +148,108 @@ function rotationBadgeClass(state: IPRotationState): string {
   }
 }
 
+export const IP_CHECKS_HISTORY_LIMIT = 100;
+export const IP_CHECKS_LATEST_GLOBAL_LIMIT = 500;
+
+export function parseFilterNodeId(filter: string): number | undefined {
+  if (!filter || filter === "all") {
+    return undefined;
+  }
+  const parsed = Number(filter);
+  return Number.isInteger(parsed) && parsed > 0 ? parsed : undefined;
+}
+
+export function buildLatestByNodeFamily(checks: IPCheckDTO[]): Map<string, IPCheckDTO> {
+  const map = new Map<string, IPCheckDTO>();
+  for (const chk of checks) {
+    const key = `${chk.node_id}:${chk.family}`;
+    const existing = map.get(key);
+    if (!existing) {
+      map.set(key, chk);
+      continue;
+    }
+    const chkTs = Date.parse(chk.checked_at);
+    const existingTs = Date.parse(existing.checked_at);
+    const isNewer =
+      Number.isFinite(chkTs) && Number.isFinite(existingTs) && chkTs !== existingTs
+        ? chkTs > existingTs
+        : chk.id > existing.id;
+    if (isNewer) {
+      map.set(key, chk);
+    }
+  }
+  return map;
+}
+
+export async function fetchIpChecksHistory(
+  api: WaygateApiClient,
+  filterNodeId?: number
+): Promise<IPCheckDTO[]> {
+  const res = await api.listIpChecks(
+    filterNodeId !== undefined
+      ? { node_id: filterNodeId, limit: IP_CHECKS_HISTORY_LIMIT }
+      : { limit: IP_CHECKS_HISTORY_LIMIT }
+  );
+  return res.items;
+}
+
+export async function fetchLatestIpChecksForNodes(
+  api: WaygateApiClient,
+  nodes: NodeDTO[],
+  seedChecks: IPCheckDTO[] = [],
+  seedIsUnfiltered = false
+): Promise<IPCheckDTO[]> {
+  const combined = [...seedChecks];
+  let latestMap = buildLatestByNodeFamily(combined);
+
+  const hasMissingConfiguredFamily = (node: NodeDTO): boolean => {
+    if (node.public_ipv4 && !latestMap.has(`${node.id}:ipv4`)) {
+      return true;
+    }
+    if (node.public_ipv6 && !latestMap.has(`${node.id}:ipv6`)) {
+      return true;
+    }
+    if (!node.public_ipv4 && !node.public_ipv6) {
+      return !latestMap.has(`${node.id}:ipv4`) && !latestMap.has(`${node.id}:ipv6`);
+    }
+    return false;
+  };
+
+  let missingNodes = nodes.filter(hasMissingConfiguredFamily);
+  if (missingNodes.length === 0) {
+    return Array.from(latestMap.values());
+  }
+
+  // If the seed was already an unfiltered global query that returned fewer rows than its cap,
+  // no older rows exist in storage, so skip redundant follow-up queries.
+  if (seedIsUnfiltered && seedChecks.length < IP_CHECKS_HISTORY_LIMIT) {
+    return Array.from(latestMap.values());
+  }
+
+  let globalReturnedCount = 0;
+  const globalRes = await api.listIpChecks({ limit: IP_CHECKS_LATEST_GLOBAL_LIMIT });
+  globalReturnedCount = globalRes.items.length;
+  combined.push(...globalRes.items);
+  latestMap = buildLatestByNodeFamily(combined);
+  missingNodes = nodes.filter(hasMissingConfiguredFamily);
+
+  // If the global cap was reached and some nodes are still missing latest checks
+  // (e.g. pushed past row 500 by high-volume checks on other nodes), query per node.
+  if (missingNodes.length > 0 && globalReturnedCount >= IP_CHECKS_LATEST_GLOBAL_LIMIT) {
+    const perNodeResults = await Promise.all(
+      missingNodes.map((node) =>
+        api.listIpChecks({ node_id: node.id, limit: IP_CHECKS_HISTORY_LIMIT })
+      )
+    );
+    for (const res of perNodeResults) {
+      combined.push(...res.items);
+    }
+    latestMap = buildLatestByNodeFamily(combined);
+  }
+
+  return Array.from(latestMap.values());
+}
+
 export function IpProvidersPage({
   api,
   initialNodes,
@@ -161,6 +263,7 @@ export function IpProvidersPage({
 }: IpProvidersPageProps) {
   const [nodes, setNodes] = useState<NodeDTO[]>(initialNodes ?? []);
   const [checks, setChecks] = useState<IPCheckDTO[]>(initialChecks ?? []);
+  const [latestChecks, setLatestChecks] = useState<IPCheckDTO[]>(initialChecks ?? []);
   const [providers, setProviders] = useState<ProviderDTO[]>(initialProviders ?? []);
   const [rotations, setRotations] = useState<IPRotationDTO[]>(initialRotations ?? []);
   const [activeRotationId, setActiveRotationId] = useState<number | null>(
@@ -168,6 +271,8 @@ export function IpProvidersPage({
   );
 
   const [checkNodeFilter, setCheckNodeFilter] = useState<string>("all");
+  const checkNodeFilterRef = useRef<string>("all");
+  const historyRequestIdRef = useRef(0);
   const [loading, setLoading] = useState(false);
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -198,15 +303,26 @@ export function IpProvidersPage({
   const loadAll = useCallback(async () => {
     setLoading(true);
     setError(null);
+    const requestId = ++historyRequestIdRef.current;
+    const filterNodeId = parseFilterNodeId(checkNodeFilterRef.current);
     try {
-      const [nodesRes, checksRes, providersRes, rotationsRes] = await Promise.all([
+      const [nodesRes, historyItems, providersRes, rotationsRes] = await Promise.all([
         api.listNodes(),
-        api.listIpChecks({ limit: 50 }),
+        fetchIpChecksHistory(api, filterNodeId),
         api.listProviders(),
         api.listIpRotations()
       ]);
+      const latestItems = await fetchLatestIpChecksForNodes(
+        api,
+        nodesRes.items,
+        historyItems,
+        filterNodeId === undefined
+      );
       setNodes(nodesRes.items);
-      setChecks(checksRes.items);
+      if (historyRequestIdRef.current === requestId) {
+        setChecks(historyItems);
+      }
+      setLatestChecks(latestItems);
       setProviders(providersRes.items);
       setRotations(rotationsRes.items);
       setPlanNodeId((prev) => prev || (nodesRes.items[0] ? String(nodesRes.items[0].id) : ""));
@@ -225,22 +341,42 @@ export function IpProvidersPage({
     }
   }, [api]);
 
+  const handleCheckNodeFilterChange = useCallback(
+    async (nextFilter: string) => {
+      checkNodeFilterRef.current = nextFilter;
+      setCheckNodeFilter(nextFilter);
+      const requestId = ++historyRequestIdRef.current;
+      const filterNodeId = parseFilterNodeId(nextFilter);
+      setError(null);
+      try {
+        const items = await fetchIpChecksHistory(api, filterNodeId);
+        if (historyRequestIdRef.current === requestId) {
+          setChecks(items);
+          setLatestChecks((prev) =>
+            Array.from(buildLatestByNodeFamily([...prev, ...items]).values())
+          );
+        }
+      } catch (err) {
+        if (historyRequestIdRef.current === requestId) {
+          setError(
+            err instanceof Error ? err.message : "Не удалось загрузить историю проверок IP"
+          );
+        }
+      }
+    },
+    [api]
+  );
+
   useEffect(() => {
     if (!initialNodes && !initialChecks && !initialProviders && !initialRotations) {
       void loadAll();
     }
   }, [initialChecks, initialNodes, initialProviders, initialRotations, loadAll]);
 
-  const latestByNodeFamily = useMemo(() => {
-    const map = new Map<string, IPCheckDTO>();
-    for (const chk of checks) {
-      const key = `${chk.node_id}:${chk.family}`;
-      if (!map.has(key)) {
-        map.set(key, chk);
-      }
-    }
-    return map;
-  }, [checks]);
+  const latestByNodeFamily = useMemo(
+    () => buildLatestByNodeFamily(latestChecks),
+    [latestChecks]
+  );
 
   const filteredChecks = useMemo(() => {
     if (checkNodeFilter === "all") {
@@ -517,7 +653,7 @@ export function IpProvidersPage({
             className="wg-select"
             style={{ width: "auto" }}
             value={checkNodeFilter}
-            onChange={(e) => setCheckNodeFilter(e.target.value)}
+            onChange={(e) => void handleCheckNodeFilterChange(e.target.value)}
           >
             <option value="all">Все узлы</option>
             {nodes.map((n) => (
@@ -543,7 +679,7 @@ export function IpProvidersPage({
                 </tr>
               </thead>
               <tbody>
-                {filteredChecks.slice(0, 20).map((chk) => (
+                {filteredChecks.slice(0, IP_CHECKS_HISTORY_LIMIT).map((chk) => (
                   <tr key={chk.id}>
                     <td>{chk.node_name || `#${chk.node_id}`}</td>
                     <td className="wg-mono wg-small">
