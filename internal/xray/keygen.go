@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"runtime"
 	"strings"
 )
 
@@ -57,6 +58,11 @@ func GenerateRealityKeypair() (RealityKeypair, error) {
 	rawPriv := priv.Bytes()
 	defer zeroBytes(rawPriv)
 
+	// Clamp scalar per RFC 7748 so the encoded private key matches `xray x25519` byte-for-byte.
+	// X25519 public key derivation applies identical clamping internally, so rawPub is unchanged.
+	rawPriv[0] &= 248
+	rawPriv[31] = (rawPriv[31] & 127) | 64
+
 	rawPub := priv.PublicKey().Bytes()
 
 	var shortIDBytes [realityShortIDByteLen]byte
@@ -98,7 +104,9 @@ func DeriveRealityPublicKey(privateKey string) (string, error) {
 }
 
 func zeroBytes(b []byte) {
-	for i := range b {
-		b[i] = 0
+	if len(b) == 0 {
+		return
 	}
+	clear(b)
+	runtime.KeepAlive(b)
 }

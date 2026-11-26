@@ -13,6 +13,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/prorok210/waygate/internal/crypto"
@@ -53,6 +54,7 @@ var (
 const (
 	defaultDNSResolveTimeout = 3 * time.Second
 	maxDNSResolveTimeout     = 10 * time.Second
+	transitProbeRPCHeadroom  = 2 * time.Second
 )
 
 // NewBoundedDNSResolver returns an xray.IPResolver backed by net.DefaultResolver.LookupNetIP
@@ -130,9 +132,10 @@ type ClusterSyncer struct {
 }
 
 type nodeAppliedConfig struct {
-	agentAddr      string
-	fullHash       string
-	structuralHash string
+	agentAddr            string
+	fullHash             string
+	structuralHash       string
+	directSlotRoutingSig string
 }
 
 // NewClusterSyncer validates cfg fail-closed and constructs a ClusterSyncer.
@@ -199,7 +202,7 @@ func (s *ClusterSyncer) EvictNodeClient(addr string) {
 	}
 }
 
-func (s *ClusterSyncer) recordAppliedConfig(nodeID int64, agentAddr, fullHash, structuralHash string) {
+func (s *ClusterSyncer) recordAppliedConfig(nodeID int64, agentAddr, fullHash, structuralHash, directSlotRoutingSig string) {
 	if s == nil || nodeID <= 0 || fullHash == "" || structuralHash == "" {
 		return
 	}
@@ -208,9 +211,10 @@ func (s *ClusterSyncer) recordAppliedConfig(nodeID int64, agentAddr, fullHash, s
 		s.appliedNodes = make(map[int64]nodeAppliedConfig)
 	}
 	s.appliedNodes[nodeID] = nodeAppliedConfig{
-		agentAddr:      strings.TrimSpace(agentAddr),
-		fullHash:       strings.ToLower(strings.TrimSpace(fullHash)),
-		structuralHash: strings.ToLower(strings.TrimSpace(structuralHash)),
+		agentAddr:            strings.TrimSpace(agentAddr),
+		fullHash:             strings.ToLower(strings.TrimSpace(fullHash)),
+		structuralHash:       strings.ToLower(strings.TrimSpace(structuralHash)),
+		directSlotRoutingSig: directSlotRoutingSig,
 	}
 	s.nodeStateMu.Unlock()
 }
@@ -262,10 +266,68 @@ func (s *ClusterSyncer) isUserOnlyDrift(nodeID int64, agentAddr, reportedHash, d
 }
 
 type renderedNodeConfig struct {
-	node           store.Node
-	raw            []byte
-	hash           string
-	structuralHash string
+	node                 store.Node
+	raw                  []byte
+	hash                 string
+	structuralHash       string
+	directSlotRoutingSig string
+}
+
+// computeDirectSlotRoutingSig returns a deterministic signature of exit per-user
+// direct routing rules for active allow_direct users assigned to slot >= 1,
+// matching BuildExitConfig's routing.rules semantics. It returns "" when no active
+// direct users are assigned to slot >= 1.
+func computeDirectSlotRoutingSig(state xray.ClusterState) string {
+	slotByNum := make(map[int]xray.EgressSlot, len(state.Slots))
+	for _, sl := range state.Slots {
+		slotByNum[sl.Slot] = sl
+	}
+
+	type ruleEntry struct {
+		slot     int
+		target   string
+		username string
+	}
+	var entries []ruleEntry
+	for _, u := range state.Users {
+		if u.Status != xray.UserStatusActive || !u.AllowDirect || u.AssignedSlot < 1 {
+			continue
+		}
+		target := "block"
+		if sl, ok := slotByNum[u.AssignedSlot]; ok && (sl.Mode == xray.SlotModeDirect || sl.Mode == xray.SlotModeUpstream) {
+			target = fmt.Sprintf("egress-%d", u.AssignedSlot)
+		}
+		entries = append(entries, ruleEntry{
+			slot:     u.AssignedSlot,
+			target:   target,
+			username: u.Username,
+		})
+	}
+	if len(entries) == 0 {
+		return ""
+	}
+	sort.Slice(entries, func(i, j int) bool {
+		if entries[i].slot != entries[j].slot {
+			return entries[i].slot < entries[j].slot
+		}
+		if entries[i].username != entries[j].username {
+			return entries[i].username < entries[j].username
+		}
+		return entries[i].target < entries[j].target
+	})
+
+	var b strings.Builder
+	for _, e := range entries {
+		fmt.Fprintf(&b, "%d:%s:%d:%s;", e.slot, e.target, len(e.username), e.username)
+	}
+	return b.String()
+}
+
+func directSlotRoutingSigForNode(state xray.ClusterState, role string) string {
+	if role != xray.RoleExit {
+		return ""
+	}
+	return computeDirectSlotRoutingSig(state)
 }
 
 // renderNodeConfig builds both the full canonical Xray config and its structural hash.
@@ -366,13 +428,20 @@ func (s *ClusterSyncer) ReconcileCluster(ctx context.Context) error {
 	}
 
 	// Build and validate every enabled node's Xray JSON BEFORE pushing to any node (fail-closed).
+	directSlotSig := computeDirectSlotRoutingSig(loaded.state)
 	renderedExits := make([]renderedNodeConfig, 0, len(exits))
 	for _, n := range exits {
 		wireRaw, wireHash, structHash, err := renderNodeConfig(loaded.state, n.Name)
 		if err != nil {
 			return fmt.Errorf("sync: build exit config for %q: %w", n.Name, err)
 		}
-		renderedExits = append(renderedExits, renderedNodeConfig{node: n, raw: wireRaw, hash: wireHash, structuralHash: structHash})
+		renderedExits = append(renderedExits, renderedNodeConfig{
+			node:                 n,
+			raw:                  wireRaw,
+			hash:                 wireHash,
+			structuralHash:       structHash,
+			directSlotRoutingSig: directSlotSig,
+		})
 	}
 	renderedRelays := make([]renderedNodeConfig, 0, len(relays))
 	for _, n := range relays {
@@ -380,13 +449,18 @@ func (s *ClusterSyncer) ReconcileCluster(ctx context.Context) error {
 		if err != nil {
 			return fmt.Errorf("sync: build relay config for %q: %w", n.Name, err)
 		}
-		renderedRelays = append(renderedRelays, renderedNodeConfig{node: n, raw: wireRaw, hash: wireHash, structuralHash: structHash})
+		renderedRelays = append(renderedRelays, renderedNodeConfig{
+			node:           n,
+			raw:            wireRaw,
+			hash:           wireHash,
+			structuralHash: structHash,
+		})
 	}
 
 	// Push ALL exit nodes BEFORE any relay node. Abort before relays if any exit fails.
 	var exitErrs []error
 	for _, item := range renderedExits {
-		if err := s.pushNodeConfigWithOptions(ctx, item.node, item.raw, item.hash, item.structuralHash, false); err != nil {
+		if err := s.pushNodeConfigWithOptions(ctx, item.node, item.raw, item.hash, item.structuralHash, item.directSlotRoutingSig, false); err != nil {
 			exitErrs = append(exitErrs, err)
 		}
 	}
@@ -396,7 +470,7 @@ func (s *ClusterSyncer) ReconcileCluster(ctx context.Context) error {
 
 	var relayErrs []error
 	for _, item := range renderedRelays {
-		if err := s.pushNodeConfigWithOptions(ctx, item.node, item.raw, item.hash, item.structuralHash, false); err != nil {
+		if err := s.pushNodeConfigWithOptions(ctx, item.node, item.raw, item.hash, item.structuralHash, item.directSlotRoutingSig, false); err != nil {
 			relayErrs = append(relayErrs, err)
 		}
 	}
@@ -432,7 +506,8 @@ func (s *ClusterSyncer) SyncNode(ctx context.Context, nodeID int64) (string, err
 	if err != nil {
 		return "", fmt.Errorf("sync: build config for node %q: %w", node.Name, err)
 	}
-	if err := s.pushNodeConfigWithOptions(ctx, *node, wireRaw, wireHash, structHash, false); err != nil {
+	directSlotSig := directSlotRoutingSigForNode(loaded.state, node.Role)
+	if err := s.pushNodeConfigWithOptions(ctx, *node, wireRaw, wireHash, structHash, directSlotSig, false); err != nil {
 		return "", err
 	}
 	return wireHash, nil
@@ -441,6 +516,10 @@ func (s *ClusterSyncer) SyncNode(ctx context.Context, nodeID int64) (string, err
 // SyncUsersLive pushes the live active user list per client inbound tag (slot-*, direct-*)
 // to all enabled nodes via POST /agent/v1/xray/users/sync without restarting Xray and
 // strictly excluding protected transit-v4/transit-v6/api inbounds and egress-* transit accounts.
+// When an enabled exit node's per-user direct routing rules (assigned_slot >= 1) changed
+// relative to its applied baseline (or baseline is unknown while direct slot >= 1 users exist),
+// SyncUsersLive lazily loads decrypted exit state and pushes a full config update with restart
+// so direct routing rules never fall open to egress-0.
 func (s *ClusterSyncer) SyncUsersLive(ctx context.Context) error {
 	s.syncMu.Lock()
 	defer s.syncMu.Unlock()
@@ -475,8 +554,34 @@ func (s *ClusterSyncer) syncUsersLiveLocked(ctx context.Context) error {
 		return enabled[i].ID < enabled[j].ID
 	})
 
+	desiredDirectSlotSig := computeDirectSlotRoutingSig(loaded.state)
+
 	var errs []error
 	for _, node := range enabled {
+		if node.Role == xray.RoleExit {
+			prev, ok := s.getAppliedConfig(node.ID)
+			hasBaseline := ok && prev.agentAddr == strings.TrimSpace(node.AgentAddr)
+			needsFullConfig := (!hasBaseline && desiredDirectSlotSig != "") ||
+				(hasBaseline && prev.directSlotRoutingSig != desiredDirectSlotSig)
+			if needsFullConfig {
+				decrypted, derr := s.loadClusterState(ctx, true, node.ID)
+				if derr != nil {
+					errs = append(errs, fmt.Errorf("sync: load decrypted exit state for %q: %w", node.Name, derr))
+					continue
+				}
+				wireRaw, wireHash, structHash, rerr := renderNodeConfig(decrypted.state, node.Name)
+				if rerr != nil {
+					errs = append(errs, fmt.Errorf("sync: build exit config for %q: %w", node.Name, rerr))
+					continue
+				}
+				decryptedDirectSig := computeDirectSlotRoutingSig(decrypted.state)
+				if perr := s.pushNodeConfigWithOptions(ctx, node, wireRaw, wireHash, structHash, decryptedDirectSig, false); perr != nil {
+					errs = append(errs, perr)
+				}
+				continue
+			}
+		}
+
 		if err := s.pushNodeUsersLiveLocked(ctx, loaded, node, true); err != nil {
 			if errors.Is(err, ErrProtectedInbound) {
 				return err
@@ -589,13 +694,20 @@ func (s *ClusterSyncer) ReconcileDrift(ctx context.Context) error {
 	}
 
 	// Build and validate every enabled node's Xray JSON BEFORE querying/pushing any node (fail-closed).
+	directSlotSig := computeDirectSlotRoutingSig(loaded.state)
 	renderedExits := make([]renderedNodeConfig, 0, len(exits))
 	for _, n := range exits {
 		wireRaw, wireHash, structHash, err := renderNodeConfig(loaded.state, n.Name)
 		if err != nil {
 			return fmt.Errorf("sync: build exit config for %q: %w", n.Name, err)
 		}
-		renderedExits = append(renderedExits, renderedNodeConfig{node: n, raw: wireRaw, hash: wireHash, structuralHash: structHash})
+		renderedExits = append(renderedExits, renderedNodeConfig{
+			node:                 n,
+			raw:                  wireRaw,
+			hash:                 wireHash,
+			structuralHash:       structHash,
+			directSlotRoutingSig: directSlotSig,
+		})
 	}
 	renderedRelays := make([]renderedNodeConfig, 0, len(relays))
 	for _, n := range relays {
@@ -603,7 +715,12 @@ func (s *ClusterSyncer) ReconcileDrift(ctx context.Context) error {
 		if err != nil {
 			return fmt.Errorf("sync: build relay config for %q: %w", n.Name, err)
 		}
-		renderedRelays = append(renderedRelays, renderedNodeConfig{node: n, raw: wireRaw, hash: wireHash, structuralHash: structHash})
+		renderedRelays = append(renderedRelays, renderedNodeConfig{
+			node:           n,
+			raw:            wireRaw,
+			hash:           wireHash,
+			structuralHash: structHash,
+		})
 	}
 
 	// Reconcile ALL exit nodes strictly BEFORE any relay node.
@@ -659,7 +776,7 @@ func (s *ClusterSyncer) reconcileNodeDriftLocked(ctx context.Context, loaded *lo
 	if !xrayDown && !hashDrifted {
 		// Disk config matches desired config and Xray is running: seed/refresh tracked
 		// structural baseline (e.g. after waygated cold boot) and reconcile live users only.
-		s.recordAppliedConfig(item.node.ID, item.node.AgentAddr, item.hash, item.structuralHash)
+		s.recordAppliedConfig(item.node.ID, item.node.AgentAddr, item.hash, item.structuralHash, item.directSlotRoutingSig)
 		return s.pushNodeUsersLiveLocked(ctx, loaded, item.node, true)
 	}
 
@@ -671,11 +788,11 @@ func (s *ClusterSyncer) reconcileNodeDriftLocked(ctx context.Context, loaded *lo
 		if err := s.pushNodeUsersLiveLocked(ctx, loaded, item.node, false); err != nil {
 			return err
 		}
-		return s.pushNodeConfigWithOptions(ctx, item.node, item.raw, item.hash, item.structuralHash, true)
+		return s.pushNodeConfigWithOptions(ctx, item.node, item.raw, item.hash, item.structuralHash, item.directSlotRoutingSig, true)
 	}
 
 	// Xray is stopped, structural config changed, or disk baseline is unknown: push full config with restart.
-	if err := s.pushNodeConfigWithOptions(ctx, item.node, item.raw, item.hash, item.structuralHash, false); err != nil {
+	if err := s.pushNodeConfigWithOptions(ctx, item.node, item.raw, item.hash, item.structuralHash, item.directSlotRoutingSig, false); err != nil {
 		return err
 	}
 	// pushNodeConfigWithOptions already persisted exact last_error ("" or apply warning).
@@ -960,7 +1077,7 @@ func (s *ClusterSyncer) FetchNodeSnapshot(ctx context.Context, target metrics.No
 	}, nil
 }
 
-func (s *ClusterSyncer) pushNodeConfigWithOptions(ctx context.Context, node store.Node, rawCfg []byte, cfgHash, structuralHash string, noRestart bool) error {
+func (s *ClusterSyncer) pushNodeConfigWithOptions(ctx context.Context, node store.Node, rawCfg []byte, cfgHash, structuralHash, directSlotRoutingSig string, noRestart bool) error {
 	client, err := s.clientFactory.ClientForNode(node)
 	if err != nil {
 		_ = s.recordNodeTransportError(ctx, node, err)
@@ -1001,7 +1118,7 @@ func (s *ClusterSyncer) pushNodeConfigWithOptions(ctx context.Context, node stor
 		return fmt.Errorf("%w: node %q: %s", ErrConfigApplyFailed, node.Name, msg)
 	}
 
-	s.recordAppliedConfig(node.ID, node.AgentAddr, cfgHash, structuralHash)
+	s.recordAppliedConfig(node.ID, node.AgentAddr, cfgHash, structuralHash, directSlotRoutingSig)
 
 	warnErr := sanitizeSyncText(resp.Error)
 	if err := s.store.UpdateNodeStatus(ctx, node.ID, now, ver, cfgHash, warnErr); err != nil {
@@ -1090,28 +1207,51 @@ func (s *ClusterSyncer) probeRelayTransit(ctx context.Context, relay *store.Node
 		return false
 	}
 
-	timeoutSec := s.transitProbeTimeoutSec(ctx)
-	probeTimeout := time.Duration(timeoutSec)*time.Second + 2*time.Second
-	if s.agentTimeout > 0 && s.agentTimeout < probeTimeout {
-		probeTimeout = s.agentTimeout
+	if ctx.Err() != nil {
+		return false
 	}
-	for _, ip := range targetIPs {
-		if ctx.Err() != nil {
-			return false
-		}
-		probeCtx, cancel := context.WithTimeout(ctx, probeTimeout)
+
+	timeoutSec, rpcTimeout := s.transitProbeBudget(ctx)
+	if rpcTimeout <= 0 {
+		return false
+	}
+
+	probeCtx, cancel := context.WithTimeout(ctx, rpcTimeout)
+	defer cancel()
+
+	if len(targetIPs) == 1 {
 		resp, err := prober.ProbeTransit(probeCtx, proto.ProbeTransitRequest{
-			TargetIP:   ip,
+			TargetIP:   targetIPs[0],
 			Port:       transitPort,
 			SNI:        sni,
 			TimeoutSec: timeoutSec,
 		})
-		cancel()
-		if err != nil || resp == nil || !resp.OK {
-			return false
-		}
+		return err == nil && resp != nil && resp.OK
 	}
-	return true
+
+	var (
+		wg     sync.WaitGroup
+		failed atomic.Bool
+	)
+	for _, ip := range targetIPs {
+		targetIP := ip
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			resp, err := prober.ProbeTransit(probeCtx, proto.ProbeTransitRequest{
+				TargetIP:   targetIP,
+				Port:       transitPort,
+				SNI:        sni,
+				TimeoutSec: timeoutSec,
+			})
+			if err != nil || resp == nil || !resp.OK {
+				failed.Store(true)
+				cancel()
+			}
+		}()
+	}
+	wg.Wait()
+	return !failed.Load() && ctx.Err() == nil
 }
 
 func selectTransitProbeTargets(relay, exitNode *store.Node) []string {
@@ -1158,24 +1298,38 @@ func selectTransitProbeTargets(relay, exitNode *store.Node) []string {
 	return targets
 }
 
-func (s *ClusterSyncer) transitProbeTimeoutSec(ctx context.Context) int {
+// transitProbeBudget derives a single deadline-aware probe TimeoutSec (reserving
+// RPC overhead headroom) and shared RPC timeout bounded by both s.agentTimeout
+// and ctx.Deadline().
+func (s *ClusterSyncer) transitProbeBudget(ctx context.Context) (timeoutSec int, rpcTimeout time.Duration) {
 	effective := s.agentTimeout
 	if effective <= 0 {
 		effective = proto.DefaultClientTimeout
 	}
 	if deadline, ok := ctx.Deadline(); ok {
-		if rem := time.Until(deadline); rem > 0 && rem < effective {
+		rem := time.Until(deadline)
+		if rem <= 0 {
+			return 1, 0
+		}
+		if rem < effective {
 			effective = rem
 		}
 	}
-	sec := int(effective / time.Second)
+
+	probeBudget := effective - transitProbeRPCHeadroom
+	sec := int(probeBudget / time.Second)
 	if sec < 1 {
 		sec = 1
 	}
 	if sec > proto.MaxProbeTimeoutSec {
 		sec = proto.MaxProbeTimeoutSec
 	}
-	return sec
+
+	rpcTimeout = time.Duration(sec)*time.Second + transitProbeRPCHeadroom
+	if effective < rpcTimeout {
+		rpcTimeout = effective
+	}
+	return sec, rpcTimeout
 }
 
 type certExpiryReporter interface {

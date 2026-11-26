@@ -20,6 +20,8 @@ type SubscriptionOptions struct {
 // Rules enforced fail-closed:
 //   - Inactive users (status != "active") receive zero endpoints.
 //   - Disabled nodes are never included and do not affect 1..N host numbering.
+//   - Relay endpoints are published only when their resolved target (or primary) exit
+//     node is enabled and has at least one public IP.
 //   - Blackhole slots are never published.
 //   - When 1 active host of a role exists, label is "<base>" ("Relay" / "Exit" by default);
 //     when >1 active hosts of a role exist, labels are "<base> 1", "<base> 2", ...
@@ -88,12 +90,21 @@ func BuildSubscriptionEndpointsWithOptions(
 
 	// 1. Relay endpoints for the user's assigned slot (only if slot exists and is active).
 	if assignedSlot, ok := slotByNum[user.AssignedSlot]; ok && isActiveSlotMode(assignedSlot.Mode) {
-		// Keep only relays that have a valid port for the user's assigned slot.
+		// Keep only relays that have a valid port for the user's assigned slot and
+		// resolve to an enabled target/primary exit node with at least one public IP.
 		var eligibleRelays []NodeConfig
 		for _, r := range relays {
-			if relayPortForSlot(r, user.AssignedSlot) > 0 {
-				eligibleRelays = append(eligibleRelays, r)
+			if relayPortForSlot(r, user.AssignedSlot) <= 0 {
+				continue
 			}
+			targetExit, err := selectExitNodeForRelay(nodes, r)
+			if err != nil {
+				continue
+			}
+			if strings.TrimSpace(targetExit.PublicIPv4) == "" && strings.TrimSpace(targetExit.PublicIPv6) == "" {
+				continue
+			}
+			eligibleRelays = append(eligibleRelays, r)
 		}
 		for idx, r := range eligibleRelays {
 			port := relayPortForSlot(r, user.AssignedSlot)

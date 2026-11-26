@@ -3414,6 +3414,27 @@ func TestStructuralHashDirectSlotRoutingAndVisionTargetExitPropagation(t *testin
 	if len(bhProf.Endpoints) != 0 {
 		t.Fatalf("blackhole slot direct user must get 0 endpoints, got %+v", bhProf.Endpoints)
 	}
+
+	// Disabling relay-vision's explicit target exit (exit-2) must omit relay-vision from subscriptions
+	// while still publishing enabled exit-1 for direct users.
+	exit2.Enabled = false
+	if err := st.UpdateNode(ctx, exit2); err != nil {
+		t.Fatalf("UpdateNode(disable exit-2): %v", err)
+	}
+	carolAfterDisable, err := subProv.GetProfileByToken(ctx, carol.SubToken)
+	if err != nil {
+		t.Fatalf("GetProfileByToken(carol after disabling exit-2): %v", err)
+	}
+	if len(carolAfterDisable.Endpoints) != 1 || carolAfterDisable.Endpoints[0].Role != xray.RoleExit || carolAfterDisable.Endpoints[0].Host != "198.51.100.10" {
+		t.Fatalf("expected only enabled exit-1 endpoint after disabling relay target exit-2, got %+v", carolAfterDisable.Endpoints)
+	}
+	relayOnlyProf, err := subProv.GetProfileByToken(ctx, relayOnlySlot1.SubToken)
+	if err != nil {
+		t.Fatalf("GetProfileByToken(relayonly after disabling exit-2): %v", err)
+	}
+	if len(relayOnlyProf.Endpoints) != 0 {
+		t.Fatalf("expected 0 endpoints for relay-only user when relay target exit-2 is disabled, got %+v", relayOnlyProf.Endpoints)
+	}
 }
 
 func TestActiveRelayTransitProbeAndAlertEngine(t *testing.T) {
@@ -3895,5 +3916,510 @@ func TestMTLSClientFactoryReloaderGenerationRefreshAndCertExpiryDays(t *testing.
 	wantStaticDays := pki.DefaultLeafValidity.Hours() / 24.0
 	if staticDays == nil || math.Abs(*staticDays-wantStaticDays) > 1.0 {
 		t.Fatalf("expected staticFactory.MinExpiryDays ~%.1fd, got %v", wantStaticDays, staticDays)
+	}
+}
+
+func TestSyncUsersLive_ExitDirectSlotRoutingAndRestartFreeSlot0(t *testing.T) {
+	ctx := context.Background()
+	st := openTestStore(t)
+	box := testCryptoBox(t)
+
+	var nowMu sync.Mutex
+	curNow := time.Date(2026, 11, 26, 19, 0, 0, 0, time.UTC)
+	clock := func() time.Time {
+		nowMu.Lock()
+		defer nowMu.Unlock()
+		return curNow
+	}
+
+	ca, err := pki.InitCA()
+	if err != nil {
+		t.Fatalf("InitCA: %v", err)
+	}
+	cliCert, err := pki.IssueClientCert(ca)
+	if err != nil {
+		t.Fatalf("IssueClientCert: %v", err)
+	}
+
+	exitAgent := startRealMTLSAgent(t, ca, "exit-1", "exit", nil, nil, "", clock)
+	relayAgent := startRealMTLSAgent(t, ca, "relay-1", "relay", nil, nil, "", clock)
+
+	ePriv, ePub, eSID := testRealityKeyPair(t)
+	ePrivEnc, _ := box.EncryptString(ePriv)
+	rPriv, rPub, rSID := testRealityKeyPair(t)
+	rPrivEnc, _ := box.EncryptString(rPriv)
+
+	exitNode := &store.Node{
+		Name:                 "exit-1",
+		Role:                 "exit",
+		AgentAddr:            exitAgent.addr,
+		PublicIPv4:           "198.51.100.10",
+		RealityMode:          "self_steal",
+		RealitySNI:           "exit.example.com",
+		CoverTLSPort:         9443,
+		ExitSNIMux:           true,
+		DirectPort:           8443,
+		TransitPort:          8444,
+		RealityPrivateKeyEnc: ePrivEnc,
+		RealityPublicKey:     ePub,
+		RealityShortID:       eSID,
+		Enabled:              true,
+	}
+	if err := st.CreateNode(ctx, exitNode); err != nil {
+		t.Fatalf("CreateNode(exit): %v", err)
+	}
+	relayNode := &store.Node{
+		Name:                 "relay-1",
+		Role:                 "relay",
+		AgentAddr:            relayAgent.addr,
+		PublicIPv4:           "192.0.2.10",
+		RealityMode:          "self_steal",
+		RealitySNI:           "relay.example.com",
+		CoverTLSPort:         9443,
+		RelaySlotPortsJSON:   `{"1":8446,"3":8448}`,
+		RealityPrivateKeyEnc: rPrivEnc,
+		RealityPublicKey:     rPub,
+		RealityShortID:       rSID,
+		Enabled:              true,
+	}
+	if err := st.CreateNode(ctx, relayNode); err != nil {
+		t.Fatalf("CreateNode(relay): %v", err)
+	}
+
+	for _, sl := range []*store.EgressSlot{
+		{Slot: 0, Mode: "direct", TransitUUID: testUUID(t), Label: "Direct"},
+		{Slot: 1, Mode: "direct", TransitUUID: testUUID(t), Label: "Slot1"},
+		{Slot: 2, Mode: "blackhole", TransitUUID: testUUID(t), Label: "Blackhole"},
+		{Slot: 3, Mode: "direct", TransitUUID: testUUID(t), Label: "Slot3"},
+	} {
+		if err := st.UpsertEgressSlot(ctx, sl); err != nil {
+			t.Fatalf("UpsertEgressSlot(%d): %v", sl.Slot, err)
+		}
+	}
+
+	alice := &store.User{
+		Username:     "alice",
+		VLESSUUID:    testUUID(t),
+		SubToken:     testSubToken(t),
+		Status:       "active",
+		AssignedSlot: 0,
+		AllowDirect:  true,
+		CreatedAt:    clock(),
+	}
+	if err := st.CreateUser(ctx, alice); err != nil {
+		t.Fatalf("CreateUser(alice): %v", err)
+	}
+
+	factory, err := NewMTLSClientFactory(ca.CertPEM, cliCert.CertPEM, cliCert.KeyPEM, 5*time.Second)
+	if err != nil {
+		t.Fatalf("NewMTLSClientFactory: %v", err)
+	}
+	syncer, err := NewClusterSyncer(SyncerConfig{
+		Store:         st,
+		Box:           box,
+		ClientFactory: factory,
+		Clock:         clock,
+	})
+	if err != nil {
+		t.Fatalf("NewClusterSyncer: %v", err)
+	}
+	t.Cleanup(syncer.Close)
+
+	// Initial ReconcileCluster establishes baseline.
+	if err := syncer.ReconcileCluster(ctx); err != nil {
+		t.Fatalf("ReconcileCluster: %v", err)
+	}
+	exitRestarts := exitAgent.runner.restartCount()
+	relayRestarts := relayAgent.runner.restartCount()
+
+	assertExitDirectRule := func(t *testing.T, username, wantOutbound string) {
+		t.Helper()
+		var cfg struct {
+			Routing struct {
+				Rules []xray.RoutingRule `json:"rules"`
+			} `json:"routing"`
+		}
+		if err := json.Unmarshal(exitAgent.runner.lastConfig(), &cfg); err != nil {
+			t.Fatalf("unmarshal exit config: %v", err)
+		}
+		found := ""
+		for _, r := range cfg.Routing.Rules {
+			if slices.Contains(r.User, username) {
+				found = r.OutboundTag
+				break
+			}
+		}
+		if found != wantOutbound {
+			t.Fatalf("exit routing rule for %q = %q, want %q", username, found, wantOutbound)
+		}
+	}
+
+	// 1. Slot 0 direct user & slot 1 relay-only user changes stay 100% restart-free (gRPC only).
+	bob := &store.User{
+		Username:     "bob",
+		VLESSUUID:    testUUID(t),
+		SubToken:     testSubToken(t),
+		Status:       "active",
+		AssignedSlot: 0,
+		AllowDirect:  true,
+		CreatedAt:    clock(),
+	}
+	relayOnly := &store.User{
+		Username:     "relayonly",
+		VLESSUUID:    testUUID(t),
+		SubToken:     testSubToken(t),
+		Status:       "active",
+		AssignedSlot: 1,
+		AllowDirect:  false,
+		CreatedAt:    clock(),
+	}
+	if err := st.CreateUser(ctx, bob); err != nil {
+		t.Fatalf("CreateUser(bob): %v", err)
+	}
+	if err := st.CreateUser(ctx, relayOnly); err != nil {
+		t.Fatalf("CreateUser(relayonly): %v", err)
+	}
+	if err := syncer.SyncUsersLive(ctx); err != nil {
+		t.Fatalf("SyncUsersLive(slot0 + relayonly): %v", err)
+	}
+	if exitAgent.runner.restartCount() != exitRestarts || relayAgent.runner.restartCount() != relayRestarts {
+		t.Fatalf("slot 0 / non-direct SyncUsersLive must stay restart-free: exit=%d/%d relay=%d/%d",
+			exitAgent.runner.restartCount(), exitRestarts, relayAgent.runner.restartCount(), relayRestarts)
+	}
+	if _, ok := exitAgent.syncer.Snapshot()["direct-v4"]["bob"]; !ok {
+		t.Fatalf("expected bob added via live gRPC sync on exit")
+	}
+
+	// 2. Adding a direct user on slot 1 MUST push full config (ApplyConfig NoRestart=false) on exit
+	//    while keeping relay restart-free!
+	carol := &store.User{
+		Username:     "carol",
+		VLESSUUID:    testUUID(t),
+		SubToken:     testSubToken(t),
+		Status:       "active",
+		AssignedSlot: 1,
+		AllowDirect:  true,
+		CreatedAt:    clock(),
+	}
+	if err := st.CreateUser(ctx, carol); err != nil {
+		t.Fatalf("CreateUser(carol): %v", err)
+	}
+	if err := syncer.SyncUsersLive(ctx); err != nil {
+		t.Fatalf("SyncUsersLive(add carol slot 1): %v", err)
+	}
+	if exitAgent.runner.restartCount() != exitRestarts+1 {
+		t.Fatalf("adding direct slot-1 user must trigger exit ApplyConfig restart: got %d want %d",
+			exitAgent.runner.restartCount(), exitRestarts+1)
+	}
+	if relayAgent.runner.restartCount() != relayRestarts {
+		t.Fatalf("relay must stay restart-free: got %d want %d", relayAgent.runner.restartCount(), relayRestarts)
+	}
+	assertExitDirectRule(t, "carol", "egress-1")
+	exitRestarts = exitAgent.runner.restartCount()
+
+	// 3. Subsequent slot-0 user change while carol remains on slot 1 stays 100% restart-free!
+	dave := &store.User{
+		Username:     "dave",
+		VLESSUUID:    testUUID(t),
+		SubToken:     testSubToken(t),
+		Status:       "active",
+		AssignedSlot: 0,
+		AllowDirect:  true,
+		CreatedAt:    clock(),
+	}
+	if err := st.CreateUser(ctx, dave); err != nil {
+		t.Fatalf("CreateUser(dave): %v", err)
+	}
+	if err := syncer.SyncUsersLive(ctx); err != nil {
+		t.Fatalf("SyncUsersLive(add dave slot 0 while carol on slot 1): %v", err)
+	}
+	if exitAgent.runner.restartCount() != exitRestarts || relayAgent.runner.restartCount() != relayRestarts {
+		t.Fatalf("unchanged direct slot>=1 signature must stay restart-free: exit=%d/%d relay=%d/%d",
+			exitAgent.runner.restartCount(), exitRestarts, relayAgent.runner.restartCount(), relayRestarts)
+	}
+	if _, ok := exitAgent.syncer.Snapshot()["direct-v4"]["dave"]; !ok {
+		t.Fatalf("expected dave synced via live gRPC on exit")
+	}
+
+	// 4. Moving carol from slot 1 -> slot 3 triggers exit ApplyConfig restart with egress-3 rule!
+	carol.AssignedSlot = 3
+	if err := st.UpdateUser(ctx, carol); err != nil {
+		t.Fatalf("UpdateUser(carol->slot3): %v", err)
+	}
+	if err := syncer.SyncUsersLive(ctx); err != nil {
+		t.Fatalf("SyncUsersLive(carol slot1->slot3): %v", err)
+	}
+	if exitAgent.runner.restartCount() != exitRestarts+1 || relayAgent.runner.restartCount() != relayRestarts {
+		t.Fatalf("moving direct user slot 1->3 must restart exit only: exit=%d/%d relay=%d/%d",
+			exitAgent.runner.restartCount(), exitRestarts+1, relayAgent.runner.restartCount(), relayRestarts)
+	}
+	assertExitDirectRule(t, "carol", "egress-3")
+	exitRestarts = exitAgent.runner.restartCount()
+
+	// 5. Moving carol from slot 3 -> blackhole slot 2 triggers exit ApplyConfig restart with block rule!
+	carol.AssignedSlot = 2
+	if err := st.UpdateUser(ctx, carol); err != nil {
+		t.Fatalf("UpdateUser(carol->slot2 blackhole): %v", err)
+	}
+	if err := syncer.SyncUsersLive(ctx); err != nil {
+		t.Fatalf("SyncUsersLive(carol slot3->slot2): %v", err)
+	}
+	if exitAgent.runner.restartCount() != exitRestarts+1 || relayAgent.runner.restartCount() != relayRestarts {
+		t.Fatalf("moving direct user slot 3->blackhole must restart exit only: exit=%d/%d relay=%d/%d",
+			exitAgent.runner.restartCount(), exitRestarts+1, relayAgent.runner.restartCount(), relayRestarts)
+	}
+	assertExitDirectRule(t, "carol", "block")
+	exitRestarts = exitAgent.runner.restartCount()
+
+	// 6. Moving carol from blackhole slot 2 -> slot 0 triggers exit ApplyConfig restart removing per-slot rule!
+	carol.AssignedSlot = 0
+	if err := st.UpdateUser(ctx, carol); err != nil {
+		t.Fatalf("UpdateUser(carol->slot0): %v", err)
+	}
+	if err := syncer.SyncUsersLive(ctx); err != nil {
+		t.Fatalf("SyncUsersLive(carol slot2->slot0): %v", err)
+	}
+	if exitAgent.runner.restartCount() != exitRestarts+1 || relayAgent.runner.restartCount() != relayRestarts {
+		t.Fatalf("moving direct user back to slot 0 must restart exit only: exit=%d/%d relay=%d/%d",
+			exitAgent.runner.restartCount(), exitRestarts+1, relayAgent.runner.restartCount(), relayRestarts)
+	}
+	assertExitDirectRule(t, "carol", "")
+	exitRestarts = exitAgent.runner.restartCount()
+
+	// 7. Quota re-activation of a limited direct user on slot 1 via ApplyTrafficAndQuotas triggers exit ApplyConfig restart!
+	quotaUser := &store.User{
+		Username:             "quotaslot1",
+		VLESSUUID:            testUUID(t),
+		SubToken:             testSubToken(t),
+		Status:               "limited",
+		TrafficLimitBytes:    1000,
+		TrafficUsedBytes:     1000,
+		TrafficResetStrategy: "day",
+		AssignedSlot:         1,
+		AllowDirect:          true,
+		CreatedAt:            clock().Add(-24 * time.Hour),
+	}
+	if err := st.CreateUser(ctx, quotaUser); err != nil {
+		t.Fatalf("CreateUser(quotaslot1): %v", err)
+	}
+	nextDay := clock().Add(24 * time.Hour)
+	nowMu.Lock()
+	curNow = nextDay
+	nowMu.Unlock()
+	if err := syncer.ApplyTrafficAndQuotas(ctx, nil, nextDay); err != nil {
+		t.Fatalf("ApplyTrafficAndQuotas(reactivate slot1 direct user): %v", err)
+	}
+	if exitAgent.runner.restartCount() != exitRestarts+1 || relayAgent.runner.restartCount() != relayRestarts {
+		t.Fatalf("quota reactivation of direct slot-1 user must restart exit only: exit=%d/%d relay=%d/%d",
+			exitAgent.runner.restartCount(), exitRestarts+1, relayAgent.runner.restartCount(), relayRestarts)
+	}
+	assertExitDirectRule(t, "quotaslot1", "egress-1")
+	exitRestarts = exitAgent.runner.restartCount()
+
+	// 8. Cold-boot syncer (unknown baseline) with an active direct slot >= 1 user fails closed with exit ApplyConfig restart;
+	//    after removing the slot >= 1 direct user, a cold-boot syncer with only slot 0 users stays restart-free!
+	coldWithSlot1, err := NewClusterSyncer(SyncerConfig{
+		Store:         st,
+		Box:           box,
+		ClientFactory: factory,
+		Clock:         clock,
+	})
+	if err != nil {
+		t.Fatalf("NewClusterSyncer(coldWithSlot1): %v", err)
+	}
+	if err := coldWithSlot1.SyncUsersLive(ctx); err != nil {
+		t.Fatalf("coldWithSlot1.SyncUsersLive: %v", err)
+	}
+	if exitAgent.runner.restartCount() != exitRestarts+1 || relayAgent.runner.restartCount() != relayRestarts {
+		t.Fatalf("cold-boot SyncUsersLive with direct slot>=1 user must restart exit only: exit=%d/%d relay=%d/%d",
+			exitAgent.runner.restartCount(), exitRestarts+1, relayAgent.runner.restartCount(), relayRestarts)
+	}
+	exitRestarts = exitAgent.runner.restartCount()
+
+	quotaUser.Status = "disabled"
+	if err := st.UpdateUser(ctx, quotaUser); err != nil {
+		t.Fatalf("UpdateUser(disable quotaslot1): %v", err)
+	}
+	coldSlot0Only, err := NewClusterSyncer(SyncerConfig{
+		Store:         st,
+		Box:           box,
+		ClientFactory: factory,
+		Clock:         clock,
+	})
+	if err != nil {
+		t.Fatalf("NewClusterSyncer(coldSlot0Only): %v", err)
+	}
+	if err := coldSlot0Only.SyncUsersLive(ctx); err != nil {
+		t.Fatalf("coldSlot0Only.SyncUsersLive: %v", err)
+	}
+	if exitAgent.runner.restartCount() != exitRestarts || relayAgent.runner.restartCount() != relayRestarts {
+		t.Fatalf("cold-boot SyncUsersLive with only slot-0 users must stay restart-free: exit=%d/%d relay=%d/%d",
+			exitAgent.runner.restartCount(), exitRestarts, relayAgent.runner.restartCount(), relayRestarts)
+	}
+}
+
+type mockTransitProbeClient struct {
+	fn func(ctx context.Context, req proto.ProbeTransitRequest) (*proto.ProbeTransitResponse, error)
+}
+
+func (m *mockTransitProbeClient) ProbeTransit(ctx context.Context, req proto.ProbeTransitRequest) (*proto.ProbeTransitResponse, error) {
+	return m.fn(ctx, req)
+}
+
+func TestProbeRelayTransit_ConcurrentDualStackCancelAndBudget(t *testing.T) {
+	ctx := context.Background()
+	st := openTestStore(t)
+	box := testCryptoBox(t)
+
+	ca, err := pki.InitCA()
+	if err != nil {
+		t.Fatalf("InitCA: %v", err)
+	}
+	cliCert, err := pki.IssueClientCert(ca)
+	if err != nil {
+		t.Fatalf("IssueClientCert: %v", err)
+	}
+	factory, err := NewMTLSClientFactory(ca.CertPEM, cliCert.CertPEM, cliCert.KeyPEM, 10*time.Second)
+	if err != nil {
+		t.Fatalf("NewMTLSClientFactory: %v", err)
+	}
+	defer factory.Close()
+
+	ePriv, ePub, eSID := testRealityKeyPair(t)
+	ePrivEnc, _ := box.EncryptString(ePriv)
+	exitNode := &store.Node{
+		Name:                 "exit-dual",
+		Role:                 "exit",
+		AgentAddr:            "127.0.0.1:9223",
+		PublicIPv4:           "198.51.100.20",
+		PublicIPv6:           "2001:db8::20",
+		RealityMode:          "self_steal",
+		RealitySNI:           "exit-dual.example.com",
+		CoverTLSPort:         9443,
+		TransitPort:          9444,
+		RealityPrivateKeyEnc: ePrivEnc,
+		RealityPublicKey:     ePub,
+		RealityShortID:       eSID,
+		Enabled:              true,
+	}
+	if err := st.CreateNode(ctx, exitNode); err != nil {
+		t.Fatalf("CreateNode(exit-dual): %v", err)
+	}
+	relayNode := &store.Node{
+		Name:       "relay-dual",
+		Role:       "relay",
+		AgentAddr:  "127.0.0.1:9224",
+		PublicIPv4: "192.0.2.10",
+		PublicIPv6: "2001:db8::10",
+		Enabled:    true,
+	}
+
+	syncer, err := NewClusterSyncer(SyncerConfig{
+		Store:         st,
+		Box:           box,
+		ClientFactory: factory,
+		AgentTimeout:  10 * time.Second,
+	})
+	if err != nil {
+		t.Fatalf("NewClusterSyncer: %v", err)
+	}
+
+	// 1. Budget reserves 2s RPC headroom and clamps to [1, MaxProbeTimeoutSec].
+	if sec, rpc := syncer.transitProbeBudget(ctx); sec != 8 || rpc != 10*time.Second {
+		t.Fatalf("no-deadline 10s agentTimeout budget = (%d, %v), want (8, 10s)", sec, rpc)
+	}
+	dlCtx, dlCancel := context.WithTimeout(ctx, 6*time.Second+500*time.Millisecond)
+	secDL, rpcDL := syncer.transitProbeBudget(dlCtx)
+	dlCancel()
+	if secDL != 4 || rpcDL != 6*time.Second {
+		t.Fatalf("6.5s deadline budget = (%d, %v), want (4, 6s)", secDL, rpcDL)
+	}
+	shortCtx, shortCancel := context.WithTimeout(ctx, 1500*time.Millisecond)
+	secShort, rpcShort := syncer.transitProbeBudget(shortCtx)
+	shortCancel()
+	if secShort != 1 || rpcShort <= 0 || rpcShort > 1500*time.Millisecond {
+		t.Fatalf("1.5s deadline budget = (%d, %v), want (1, <=1.5s)", secShort, rpcShort)
+	}
+	bigSyncer, err := NewClusterSyncer(SyncerConfig{
+		Store:         st,
+		Box:           box,
+		ClientFactory: factory,
+		AgentTimeout:  30 * time.Second,
+	})
+	if err != nil {
+		t.Fatalf("NewClusterSyncer(big): %v", err)
+	}
+	if sec, rpc := bigSyncer.transitProbeBudget(ctx); sec != proto.MaxProbeTimeoutSec || rpc != time.Duration(proto.MaxProbeTimeoutSec)*time.Second+transitProbeRPCHeadroom {
+		t.Fatalf("30s agentTimeout budget = (%d, %v), want (%d, %v)", sec, rpc, proto.MaxProbeTimeoutSec, time.Duration(proto.MaxProbeTimeoutSec)*time.Second+transitProbeRPCHeadroom)
+	}
+
+	// 2. Concurrent dual-stack success: both IPv4 & IPv6 probes MUST run in parallel (~1x wall time, not 2x).
+	started := make(chan string, 2)
+	release := make(chan struct{})
+	var seenTimeoutSec atomic.Int32
+	proberConcurrent := &mockTransitProbeClient{
+		fn: func(pctx context.Context, req proto.ProbeTransitRequest) (*proto.ProbeTransitResponse, error) {
+			seenTimeoutSec.Store(int32(req.TimeoutSec))
+			started <- req.TargetIP
+			select {
+			case <-release:
+			case <-pctx.Done():
+				return nil, pctx.Err()
+			}
+			time.Sleep(150 * time.Millisecond)
+			return &proto.ProbeTransitResponse{OK: true, RTTMs: 150}, nil
+		},
+	}
+
+	go func() {
+		// Release only once BOTH goroutines have entered ProbeTransit simultaneously;
+		// sequential execution would deadlock here until the test deadline.
+		<-started
+		<-started
+		close(release)
+	}()
+
+	start := time.Now()
+	probeCtx, probeCancel := context.WithTimeout(ctx, 2*time.Second)
+	ok := syncer.probeRelayTransit(probeCtx, relayNode, proberConcurrent)
+	probeCancel()
+	elapsed := time.Since(start)
+	if !ok {
+		t.Fatalf("expected concurrent dual-stack probeRelayTransit to succeed (elapsed=%v)", elapsed)
+	}
+	if elapsed >= 280*time.Millisecond {
+		t.Fatalf("dual-stack probe took %v, expected concurrent ~150ms (< 280ms, not 2x sequential)", elapsed)
+	}
+	if got := seenTimeoutSec.Load(); got != 1 {
+		t.Fatalf("expected 2s deadline to pass TimeoutSec=1 (reserving headroom), got %d", got)
+	}
+
+	// 3. Cancel-on-first-failure: when one family fails immediately, the sibling goroutine's context is canceled immediately.
+	siblingCanceled := make(chan struct{}, 1)
+	proberFailFast := &mockTransitProbeClient{
+		fn: func(pctx context.Context, req proto.ProbeTransitRequest) (*proto.ProbeTransitResponse, error) {
+			if req.TargetIP == "198.51.100.20" {
+				return &proto.ProbeTransitResponse{OK: false, Error: "connection refused"}, nil
+			}
+			select {
+			case <-pctx.Done():
+				siblingCanceled <- struct{}{}
+				return nil, pctx.Err()
+			case <-time.After(3 * time.Second):
+				return &proto.ProbeTransitResponse{OK: true}, nil
+			}
+		},
+	}
+	failStart := time.Now()
+	if ok := syncer.probeRelayTransit(ctx, relayNode, proberFailFast); ok {
+		t.Fatalf("expected probeRelayTransit to return false when IPv4 probe fails")
+	}
+	if failElapsed := time.Since(failStart); failElapsed >= 500*time.Millisecond {
+		t.Fatalf("cancel-on-first-failure took %v, expected immediate sibling cancellation", failElapsed)
+	}
+	select {
+	case <-siblingCanceled:
+	default:
+		t.Fatal("expected sibling IPv6 probe context to be canceled immediately on IPv4 failure")
 	}
 }

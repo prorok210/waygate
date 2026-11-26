@@ -59,7 +59,7 @@ func NewTransitProber(cfg TransitProberConfig) *ActiveTransitProber {
 
 	dialFn := cfg.DialContext
 	if dialFn == nil {
-		d := &net.Dialer{Timeout: defaultTimeout}
+		d := defaultTransitDialer()
 		dialFn = d.DialContext
 	}
 
@@ -69,6 +69,12 @@ func NewTransitProber(cfg TransitProberConfig) *ActiveTransitProber {
 		defaultTimeout:      defaultTimeout,
 		sem:                 make(chan struct{}, maxConcurrentTransitProbes),
 	}
+}
+
+// defaultTransitDialer constructs the default net.Dialer with zero Timeout so probeCtx
+// (derived from req.TimeoutSec, 1..10s) governs the entire TCP dial + TLS handshake budget.
+func defaultTransitDialer() *net.Dialer {
+	return &net.Dialer{}
 }
 
 // ProbeTransit validates req fail-closed and performs a TCP dial + TLS 1.3 ClientHello

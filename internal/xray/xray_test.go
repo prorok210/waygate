@@ -637,6 +637,7 @@ func TestBuildSubscriptionEndpointsNamingBlackholeAndSNIMux(t *testing.T) {
 	// Dual-stack host produces distinct IPv4 and IPv6 labels.
 	dualNodes := []NodeConfig{
 		{Name: "relay-dual", Role: RoleRelay, PublicIPv4: "192.0.2.30", PublicIPv6: "2001:db8::30", RealitySNI: "dual.example.com", RealityPublicKey: "pk", Enabled: true},
+		{Name: "exit-dual", Role: RoleExit, PublicIPv4: "198.51.100.30", RealitySNI: "exit-dual.example.com", RealityPublicKey: "pk", Enabled: true},
 	}
 	dualUser := activeUser
 	dualUser.AllowDirect = false
@@ -1538,5 +1539,218 @@ func TestRelayTargetExitNodeID(t *testing.T) {
 	badExitState.Nodes[0].TargetExitNodeID = 10
 	if _, err := BuildExitConfig(badExitState, "exit-1"); err == nil {
 		t.Fatalf("expected error when exit node sets target_exit_node_id")
+	}
+}
+
+func TestBuildInboundUsers_ExitExcludesBlackholeAndUnknownSlots(t *testing.T) {
+	state := sampleCluster(t)
+	state.Slots = append(state.Slots, EgressSlot{
+		Slot:        3,
+		Mode:        SlotModeDirect,
+		TransitUUID: genUUID(t),
+		Label:       "DirectAlt",
+	})
+	state.Users = []UserEntry{
+		{Username: "alice0", VLESSUUID: genUUID(t), Status: UserStatusActive, AssignedSlot: 0, AllowDirect: true},
+		{Username: "bob1", VLESSUUID: genUUID(t), Status: UserStatusActive, AssignedSlot: 1, AllowDirect: true},
+		{Username: "nodirect1", VLESSUUID: genUUID(t), Status: UserStatusActive, AssignedSlot: 1, AllowDirect: false},
+		{Username: "blackhole2", VLESSUUID: genUUID(t), Status: UserStatusActive, AssignedSlot: 2, AllowDirect: true},
+		{Username: "slot3user", VLESSUUID: genUUID(t), Status: UserStatusActive, AssignedSlot: 3, AllowDirect: true},
+		{Username: "missing99", VLESSUUID: genUUID(t), Status: UserStatusActive, AssignedSlot: 99, AllowDirect: true},
+		{Username: "disabled1", VLESSUUID: genUUID(t), Status: UserStatusDisabled, AssignedSlot: 1, AllowDirect: true},
+	}
+
+	collectEmails := func(t *testing.T, lists []InboundUserList) []string {
+		t.Helper()
+		if len(lists) != 2 || lists[0].Tag != "direct-v4" || lists[1].Tag != "direct-v6" {
+			t.Fatalf("unexpected exit inbound lists: %+v", lists)
+		}
+		if !reflect.DeepEqual(lists[0].Users, lists[1].Users) {
+			t.Fatalf("direct-v4 and direct-v6 user lists differ: %+v vs %+v", lists[0].Users, lists[1].Users)
+		}
+		emails := make([]string, 0, len(lists[0].Users))
+		for _, u := range lists[0].Users {
+			emails = append(emails, u.Email)
+		}
+		return emails
+	}
+
+	// Active slots (0, 1, 3) are included; blackhole slot 2 and unknown slot 99 are omitted.
+	lists, err := BuildInboundUsers(state, "exit-1")
+	if err != nil {
+		t.Fatalf("BuildInboundUsers(exit-1): %v", err)
+	}
+	wantEmails := []string{"alice0", "bob1", "slot3user"}
+	if got := collectEmails(t, lists); !reflect.DeepEqual(got, wantEmails) {
+		t.Fatalf("exit direct live users = %v, want %v", got, wantEmails)
+	}
+
+	// When slot 0 is blackhole, slot 0 user is omitted too while active slots 1 and 3 stay included.
+	stateBH0 := state
+	stateBH0.Slots = append([]EgressSlot(nil), state.Slots...)
+	stateBH0.Slots[0].Mode = SlotModeBlackhole
+	listsBH0, err := BuildInboundUsers(stateBH0, "exit-1")
+	if err != nil {
+		t.Fatalf("BuildInboundUsers(exit-1, slot0=blackhole): %v", err)
+	}
+	wantEmailsBH0 := []string{"bob1", "slot3user"}
+	if got := collectEmails(t, listsBH0); !reflect.DeepEqual(got, wantEmailsBH0) {
+		t.Fatalf("exit direct live users with slot 0 blackhole = %v, want %v", got, wantEmailsBH0)
+	}
+
+	// Defense-in-depth: BuildExitConfig still emits explicit "block" rules for blackhole/missing slots.
+	cfg, err := BuildExitConfig(state, "exit-1")
+	if err != nil {
+		t.Fatalf("BuildExitConfig: %v", err)
+	}
+	foundBlockBH2 := false
+	foundBlockMissing99 := false
+	for _, r := range cfg.Routing.Rules {
+		if r.OutboundTag == "block" && reflect.DeepEqual(r.User, []string{"blackhole2"}) {
+			foundBlockBH2 = true
+		}
+		if r.OutboundTag == "block" && reflect.DeepEqual(r.User, []string{"missing99"}) {
+			foundBlockMissing99 = true
+		}
+	}
+	if !foundBlockBH2 || !foundBlockMissing99 {
+		t.Fatalf("BuildExitConfig missing defense-in-depth block rules: bh2=%t missing99=%t", foundBlockBH2, foundBlockMissing99)
+	}
+}
+
+func TestBuildSubscriptionEndpoints_RelayExitAvailabilityAndTargetExit(t *testing.T) {
+	slots := []EgressSlot{
+		{Slot: 0, Mode: SlotModeDirect, TransitUUID: genUUID(t)},
+		{Slot: 1, Mode: SlotModeUpstream, TransitUUID: genUUID(t)},
+	}
+	relayOnlyUser := UserEntry{
+		Username:     "alice",
+		VLESSUUID:    genUUID(t),
+		Status:       UserStatusActive,
+		AssignedSlot: 0,
+		AllowDirect:  false,
+	}
+
+	exit1 := NodeConfig{
+		ID:               1,
+		Name:             "exit-1",
+		Role:             RoleExit,
+		PublicIPv4:       "198.51.100.10",
+		RealitySNI:       "exit1.example.com",
+		RealityPublicKey: "pk-e1",
+		RealityShortID:   "0102",
+		Enabled:          true,
+	}
+	exit2Disabled := NodeConfig{
+		ID:               2,
+		Name:             "exit-2",
+		Role:             RoleExit,
+		PublicIPv4:       "198.51.100.20",
+		RealitySNI:       "exit2.example.com",
+		RealityPublicKey: "pk-e2",
+		RealityShortID:   "0304",
+		Enabled:          false,
+	}
+	exit3NoIP := NodeConfig{
+		ID:               3,
+		Name:             "exit-3",
+		Role:             RoleExit,
+		RealitySNI:       "exit3.example.com",
+		RealityPublicKey: "pk-e3",
+		RealityShortID:   "0506",
+		Enabled:          true,
+	}
+	relayAuto := NodeConfig{
+		ID:               10,
+		Name:             "relay-auto",
+		Role:             RoleRelay,
+		PublicIPv4:       "192.0.2.10",
+		RealitySNI:       "ra.example.com",
+		RealityPublicKey: "pk-ra",
+		RealityShortID:   "1111",
+		Enabled:          true,
+	}
+	relayTargetDisabled := NodeConfig{
+		ID:               11,
+		Name:             "relay-dead-target",
+		Role:             RoleRelay,
+		PublicIPv4:       "192.0.2.11",
+		RealitySNI:       "rd.example.com",
+		RealityPublicKey: "pk-rd",
+		RealityShortID:   "2222",
+		TargetExitNodeID: exit2Disabled.ID,
+		Enabled:          true,
+	}
+	relayTargetMissing := NodeConfig{
+		ID:               12,
+		Name:             "relay-missing-target",
+		Role:             RoleRelay,
+		PublicIPv4:       "192.0.2.12",
+		RealitySNI:       "rm.example.com",
+		RealityPublicKey: "pk-rm",
+		RealityShortID:   "3333",
+		TargetExitNodeID: 999,
+		Enabled:          true,
+	}
+	relayTargetNoIP := NodeConfig{
+		ID:               13,
+		Name:             "relay-noip-target",
+		Role:             RoleRelay,
+		PublicIPv4:       "192.0.2.13",
+		RealitySNI:       "rn.example.com",
+		RealityPublicKey: "pk-rn",
+		RealityShortID:   "4444",
+		TargetExitNodeID: exit3NoIP.ID,
+		Enabled:          true,
+	}
+	relayTargetRelay := NodeConfig{
+		ID:               14,
+		Name:             "relay-nonexit-target",
+		Role:             RoleRelay,
+		PublicIPv4:       "192.0.2.14",
+		RealitySNI:       "rx.example.com",
+		RealityPublicKey: "pk-rx",
+		RealityShortID:   "5555",
+		TargetExitNodeID: relayAuto.ID,
+		Enabled:          true,
+	}
+
+	// 1. Zero enabled exits -> relay endpoints must NEVER be published.
+	if eps := BuildSubscriptionEndpoints([]NodeConfig{relayAuto, exit2Disabled}, slots, relayOnlyUser); len(eps) != 0 {
+		t.Fatalf("expected 0 endpoints when 0 enabled exits exist, got %+v", eps)
+	}
+
+	// 2. Only enabled exit lacks public IPs -> relay endpoints must NOT be published.
+	if eps := BuildSubscriptionEndpoints([]NodeConfig{relayAuto, exit3NoIP}, slots, relayOnlyUser); len(eps) != 0 {
+		t.Fatalf("expected 0 endpoints when resolved exit has no public IP, got %+v", eps)
+	}
+
+	// 3. Mixed relays: only relay-auto (targeting enabled exit-1) is eligible and gets unnumbered label "Relay".
+	mixedNodes := []NodeConfig{
+		exit1, exit2Disabled, exit3NoIP,
+		relayAuto, relayTargetDisabled, relayTargetMissing, relayTargetNoIP, relayTargetRelay,
+	}
+	eps := BuildSubscriptionEndpoints(mixedNodes, slots, relayOnlyUser)
+	if len(eps) != 1 || eps[0].NodeName != "relay-auto" || eps[0].Label != "Relay" {
+		t.Fatalf("expected only relay-auto with label Relay, got %+v", eps)
+	}
+
+	// 4. Explicit TargetExitNodeID pointing to an enabled exit with IPv6-only publishes cleanly.
+	exitV6 := NodeConfig{
+		ID:               4,
+		Name:             "exit-v6",
+		Role:             RoleExit,
+		PublicIPv6:       "2001:db8::40",
+		RealitySNI:       "exitv6.example.com",
+		RealityPublicKey: "pk-e4",
+		RealityShortID:   "0708",
+		Enabled:          true,
+	}
+	relayTargetV6 := relayTargetDisabled
+	relayTargetV6.Name = "relay-v6-target"
+	relayTargetV6.TargetExitNodeID = exitV6.ID
+	epsV6 := BuildSubscriptionEndpoints([]NodeConfig{exitV6, relayTargetV6}, slots, relayOnlyUser)
+	if len(epsV6) != 1 || epsV6[0].NodeName != "relay-v6-target" || epsV6[0].Label != "Relay" {
+		t.Fatalf("expected relay targeting IPv6-only enabled exit to publish, got %+v", epsV6)
 	}
 }

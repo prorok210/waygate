@@ -351,3 +351,115 @@ func TestServerProbeTransitAndHealthCertExpiry(t *testing.T) {
 		t.Fatalf("GET probe transit status = %d, want 405", rec405.Code)
 	}
 }
+
+func TestActiveTransitProber_TimeoutSecNotTruncatedByDefaultDialer(t *testing.T) {
+	// 1. Default dialer must leave Timeout at 0 so probeCtx governs the entire dial+TLS timeout (up to 10s).
+	if d := defaultTransitDialer(); d == nil || d.Timeout != 0 {
+		t.Fatalf("defaultTransitDialer().Timeout = %v, want 0", d.Timeout)
+	}
+
+	// 2. Request with TimeoutSec > 5 must propagate the full requested deadline (not capped at 5s),
+	//    and values > 10 are clamped to 10s.
+	var observedRem time.Duration
+	prober := NewTransitProber(TransitProberConfig{
+		DefaultTimeout: 5 * time.Second,
+		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+			deadline, ok := ctx.Deadline()
+			if !ok {
+				t.Error("expected probeCtx to carry a deadline")
+			} else {
+				observedRem = time.Until(deadline)
+			}
+			return nil, errors.New("stop after recording deadline")
+		},
+	})
+
+	resp8, err := prober.ProbeTransit(context.Background(), proto.ProbeTransitRequest{
+		TargetIP:   "198.51.100.20",
+		Port:       443,
+		SNI:        "transit.example.com",
+		TimeoutSec: 8,
+	})
+	if err != nil || resp8.OK {
+		t.Fatalf("unexpected probe(8s) result: (%+v, %v)", resp8, err)
+	}
+	if observedRem <= 6*time.Second || observedRem > 8*time.Second+100*time.Millisecond {
+		t.Fatalf("TimeoutSec=8 remaining deadline = %v, want in (6s, 8s]", observedRem)
+	}
+
+	resp99, err := prober.ProbeTransit(context.Background(), proto.ProbeTransitRequest{
+		TargetIP:   "198.51.100.20",
+		Port:       443,
+		SNI:        "transit.example.com",
+		TimeoutSec: 99,
+	})
+	if err != nil || resp99.OK {
+		t.Fatalf("unexpected probe(99s) result: (%+v, %v)", resp99, err)
+	}
+	if observedRem <= 8*time.Second || observedRem > 10*time.Second+100*time.Millisecond {
+		t.Fatalf("TimeoutSec=99 clamped remaining deadline = %v, want in (8s, 10s]", observedRem)
+	}
+
+	// 3. With DialContext == nil and a short DefaultTimeout (100ms), a probe requesting
+	//    TimeoutSec=2 against a local TLS 1.3 listener delaying handshake by 250ms must succeed.
+	ca, err := pki.InitCA()
+	if err != nil {
+		t.Fatalf("InitCA: %v", err)
+	}
+	leaf, err := pki.IssueNodeCert(ca, "slow-exit", []netip.Addr{netip.MustParseAddr("127.0.0.1")}, []string{"transit.example.com"})
+	if err != nil {
+		t.Fatalf("IssueNodeCert: %v", err)
+	}
+	tlsCert, err := tls.X509KeyPair(leaf.CertPEM, leaf.KeyPEM)
+	if err != nil {
+		t.Fatalf("X509KeyPair: %v", err)
+	}
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("net.Listen: %v", err)
+	}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for {
+			rawConn, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			go func(c net.Conn) {
+				defer c.Close()
+				time.Sleep(250 * time.Millisecond)
+				tc := tls.Server(c, &tls.Config{
+					Certificates: []tls.Certificate{tlsCert},
+					MinVersion:   tls.VersionTLS13,
+				})
+				_ = tc.SetDeadline(time.Now().Add(2 * time.Second))
+				_ = tc.Handshake()
+			}(rawConn)
+		}
+	}()
+	t.Cleanup(func() {
+		_ = ln.Close()
+		<-done
+	})
+
+	host, portStr, err := net.SplitHostPort(ln.Addr().String())
+	if err != nil {
+		t.Fatalf("SplitHostPort: %v", err)
+	}
+	port, _ := strconv.Atoi(portStr)
+
+	defaultDialProber := NewTransitProber(TransitProberConfig{
+		AllowPrivateForTest: true,
+		DefaultTimeout:      100 * time.Millisecond,
+	})
+	slowResp, err := defaultDialProber.ProbeTransit(context.Background(), proto.ProbeTransitRequest{
+		TargetIP:   host,
+		Port:       port,
+		SNI:        "transit.example.com",
+		TimeoutSec: 2,
+	})
+	if err != nil || !slowResp.OK {
+		t.Fatalf("expected TimeoutSec=2 probe to outlive 100ms DefaultTimeout, got (%+v, %v)", slowResp, err)
+	}
+}

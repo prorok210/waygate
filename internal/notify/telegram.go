@@ -422,7 +422,9 @@ func (b *TelegramBot) callJSON(
 	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
 		var errResp apiErrorResponse
 		if json.Unmarshal(raw, &errResp) == nil && errResp.Description != "" {
-			return fmt.Errorf("telegram %s: http %d: %s", method, resp.StatusCode, sanitizeString(errResp.Description, b.token))
+			if desc := sanitizeString(errResp.Description, b.token); desc != "" {
+				return fmt.Errorf("telegram %s: http %d: %s", method, resp.StatusCode, desc)
+			}
 		}
 		return fmt.Errorf("telegram %s: unexpected http status %d", method, resp.StatusCode)
 	}
