@@ -20,10 +20,19 @@ const (
 )
 
 const (
+	TransportXHTTP = "xhttp"
+	TransportTCP   = "tcp"
+	TransportWS    = "ws"
+	TransportGRPC  = "grpc"
+	TransportHTTP  = "http"
+)
+
+const (
 	defaultProfileTitle        = "Waygate"
 	defaultUpdateIntervalHours = 12
 	defaultEndpointPort        = 443
 	defaultFingerprint         = "chrome"
+	defaultTransport           = TransportXHTTP
 	defaultXHTTPPath           = "/xhttp"
 	defaultXHTTPMode           = "stream-one"
 	defaultXPaddingBytes       = "100-1000"
@@ -53,7 +62,8 @@ type Profile struct {
 	Endpoints           []Endpoint
 }
 
-// Endpoint describes a single published VLESS + XHTTP + REALITY proxy node.
+// Endpoint describes a single published VLESS + REALITY proxy node.
+// Transport defaults to "xhttp" when empty and also supports "tcp", "ws", "grpc", and "http".
 type Endpoint struct {
 	Label         string
 	Role          string
@@ -63,11 +73,28 @@ type Endpoint struct {
 	PublicKey     string
 	ShortID       string
 	Fingerprint   string
+	Transport     string
 	XHTTPPath     string
 	XHTTPMode     string
 	XPaddingBytes string
 	Slot          int
 	Family        string
+}
+
+// HasXHTTPEndpoints reports whether profile p contains at least one endpoint using
+// Xray's XHTTP transport (including endpoints whose Transport is empty, which
+// defaults to "xhttp").
+func HasXHTTPEndpoints(p *Profile) bool {
+	if p == nil {
+		return false
+	}
+	for _, ep := range p.Endpoints {
+		t := strings.ToLower(strings.TrimSpace(ep.Transport))
+		if t == "" || t == TransportXHTTP {
+			return true
+		}
+	}
+	return false
 }
 
 // Provider fetches subscription profiles by subscription token.
@@ -136,6 +163,7 @@ type normalizedEndpoint struct {
 	publicKey     string
 	shortID       string
 	fingerprint   string
+	transport     string
 	xhttpPath     string
 	xhttpMode     string
 	xPaddingBytes string
@@ -212,6 +240,19 @@ func normalizeEndpoint(ep Endpoint, idx int) (normalizedEndpoint, error) {
 		return normalizedEndpoint{}, errors.New("fingerprint contains whitespace")
 	}
 
+	if err := validateNoControl(ep.Transport, "transport"); err != nil {
+		return normalizedEndpoint{}, err
+	}
+	transport := strings.ToLower(strings.TrimSpace(ep.Transport))
+	if transport == "" {
+		transport = defaultTransport
+	}
+	switch transport {
+	case TransportXHTTP, TransportTCP, TransportWS, TransportGRPC, TransportHTTP:
+	default:
+		return normalizedEndpoint{}, fmt.Errorf("unsupported transport %q", ep.Transport)
+	}
+
 	xhttpPath := ep.XHTTPPath
 	if xhttpPath == "" {
 		xhttpPath = defaultXHTTPPath
@@ -257,6 +298,7 @@ func normalizeEndpoint(ep Endpoint, idx int) (normalizedEndpoint, error) {
 		publicKey:     ep.PublicKey,
 		shortID:       ep.ShortID,
 		fingerprint:   fp,
+		transport:     transport,
 		xhttpPath:     xhttpPath,
 		xhttpMode:     xhttpMode,
 		xPaddingBytes: xPadding,

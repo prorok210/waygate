@@ -337,6 +337,13 @@ func TestHandler_FormatSelectionMatrix(t *testing.T) {
 						t.Errorf("missing X-Frame-Options: DENY on HTML response")
 					}
 				}
+				if tc.wantCT == "application/json; charset=utf-8" {
+					if got := rec.Header().Get(HeaderFormatWarning); got != WarningSingBoxXHTTPUnsupported {
+						t.Errorf("%s = %q, want %q", HeaderFormatWarning, got, WarningSingBoxXHTTPUnsupported)
+					}
+				} else if got := rec.Header().Get(HeaderFormatWarning); got != "" {
+					t.Errorf("unexpected %s=%q on non-singbox response", HeaderFormatWarning, got)
+				}
 			}
 
 			if tc.checkBody != nil {
@@ -669,4 +676,158 @@ func TestHandler_ConcurrentAccessRaceFree(t *testing.T) {
 		}(i)
 	}
 	wg.Wait()
+}
+
+func TestHandler_SingBoxXHTTPWarningAndStrictMode(t *testing.T) {
+	now := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
+
+	xhttpProf := sampleActiveProfile(now)
+	xhttpProf.SubToken = "xhttp_profile_token_0001"
+
+	tcpProf := sampleActiveProfile(now)
+	tcpProf.SubToken = "tcp_profile_token_000001"
+	for i := range tcpProf.Endpoints {
+		tcpProf.Endpoints[i].Transport = TransportTCP
+	}
+
+	disabledProf := sampleActiveProfile(now)
+	disabledProf.SubToken = "disabled_prof_token_0001"
+	disabledProf.Status = StatusDisabled
+
+	prov := &stubProvider{
+		profiles: map[string]*Profile{
+			xhttpProf.SubToken:    xhttpProf,
+			tcpProf.SubToken:      tcpProf,
+			disabledProf.SubToken: disabledProf,
+		},
+	}
+
+	// Default (non-strict): serves sing-box 1.12 JSON with warning header for XHTTP, no warning for TCP.
+	hDefault, err := NewHandler("/s", prov, WithClock(func() time.Time { return now }))
+	if err != nil {
+		t.Fatalf("NewHandler(default) failed: %v", err)
+	}
+
+	recXHTTP := httptest.NewRecorder()
+	hDefault.ServeHTTP(recXHTTP, httptest.NewRequest(http.MethodGet, "/s/"+xhttpProf.SubToken+"?format=singbox", nil))
+	if recXHTTP.Code != http.StatusOK {
+		t.Fatalf("default singbox xhttp status = %d, want 200", recXHTTP.Code)
+	}
+	if got := recXHTTP.Header().Get(HeaderFormatWarning); got != WarningSingBoxXHTTPUnsupported {
+		t.Errorf("default singbox xhttp warning = %q, want %q", got, WarningSingBoxXHTTPUnsupported)
+	}
+	assertSingBox112Schema(t, recXHTTP.Body.Bytes())
+
+	recTCP := httptest.NewRecorder()
+	hDefault.ServeHTTP(recTCP, httptest.NewRequest(http.MethodGet, "/s/"+tcpProf.SubToken+"?format=singbox", nil))
+	if recTCP.Code != http.StatusOK {
+		t.Fatalf("default singbox tcp status = %d, want 200", recTCP.Code)
+	}
+	if got := recTCP.Header().Get(HeaderFormatWarning); got != "" {
+		t.Errorf("tcp singbox must not emit warning header, got %q", got)
+	}
+	assertSingBox112Schema(t, recTCP.Body.Bytes())
+
+	// Strict mode: fails closed with 422 for XHTTP sing-box requests, succeeds for TCP and non-singbox formats.
+	hStrict, err := NewHandler("/s", prov,
+		WithClock(func() time.Time { return now }),
+		WithStrictSingBoxTransport(true),
+	)
+	if err != nil {
+		t.Fatalf("NewHandler(strict) failed: %v", err)
+	}
+
+	for _, tc := range []struct {
+		name  string
+		query string
+		ua    string
+	}{
+		{"explicit_singbox", "?format=singbox", "curl/8.7"},
+		{"auto_singbox_ua", "", "sing-box/1.12.0"},
+		{"auto_sfa_ua", "", "SFA/1.12.0 (Android)"},
+	} {
+		t.Run("strict_rejects_"+tc.name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodGet, "/s/"+xhttpProf.SubToken+tc.query, nil)
+			if tc.ua != "" {
+				req.Header.Set("User-Agent", tc.ua)
+			}
+			rec := httptest.NewRecorder()
+			hStrict.ServeHTTP(rec, req)
+			if rec.Code != http.StatusUnprocessableEntity {
+				t.Fatalf("status = %d, want 422", rec.Code)
+			}
+			if got := rec.Header().Get(HeaderFormatWarning); got != WarningSingBoxXHTTPUnsupported {
+				t.Errorf("%s = %q, want %q", HeaderFormatWarning, got, WarningSingBoxXHTTPUnsupported)
+			}
+			if rec.Header().Get("Cache-Control") != "no-store" {
+				t.Errorf("missing Cache-Control: no-store on 422")
+			}
+			body := rec.Body.String()
+			for _, secret := range []string{xhttpProf.SubToken, xhttpProf.VLESSUUID, "198.51.100.10", "2001:db8::10"} {
+				if strings.Contains(body, secret) {
+					t.Errorf("422 response leaked %q", secret)
+				}
+			}
+		})
+	}
+
+	// Strict mode still allows TCP sing-box and VLESS/Clash/HTML for XHTTP profiles.
+	recStrictTCP := httptest.NewRecorder()
+	hStrict.ServeHTTP(recStrictTCP, httptest.NewRequest(http.MethodGet, "/s/"+tcpProf.SubToken+"?format=singbox", nil))
+	if recStrictTCP.Code != http.StatusOK || recStrictTCP.Header().Get(HeaderFormatWarning) != "" {
+		t.Fatalf("strict singbox tcp got status=%d warning=%q, want 200 and no warning", recStrictTCP.Code, recStrictTCP.Header().Get(HeaderFormatWarning))
+	}
+
+	for _, fmtName := range []string{"vless", "clash", "html"} {
+		rec := httptest.NewRecorder()
+		hStrict.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/s/"+xhttpProf.SubToken+"?format="+fmtName, nil))
+		if rec.Code != http.StatusOK {
+			t.Errorf("strict mode format=%s status = %d, want 200", fmtName, rec.Code)
+		}
+	}
+
+	// Inactive profile still returns 403 before strict transport checks (no info leak).
+	recInactive := httptest.NewRecorder()
+	hStrict.ServeHTTP(recInactive, httptest.NewRequest(http.MethodGet, "/s/"+disabledProf.SubToken+"?format=singbox", nil))
+	if recInactive.Code != http.StatusForbidden {
+		t.Fatalf("inactive profile in strict mode status = %d, want 403", recInactive.Code)
+	}
+	if got := recInactive.Header().Get(HeaderFormatWarning); got != "" {
+		t.Errorf("inactive 403 must not emit %s, got %q", HeaderFormatWarning, got)
+	}
+}
+
+func TestResolveFormatForProfile(t *testing.T) {
+	now := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
+	xhttpProf := sampleActiveProfile(now)
+
+	tcpProf := sampleActiveProfile(now)
+	for i := range tcpProf.Endpoints {
+		tcpProf.Endpoints[i].Transport = TransportTCP
+	}
+
+	for _, ua := range []string{"sing-box/1.12.0", "SFA/1.12.0 (Android)", "SFI/1.12.0 (iOS)"} {
+		req := httptest.NewRequest(http.MethodGet, "/s/tok", nil)
+		req.Header.Set("User-Agent", ua)
+
+		if got, err := ResolveFormatForProfile(req, xhttpProf); err != nil || got != FormatVLESS {
+			t.Errorf("ResolveFormatForProfile(ua=%q, xhttp) = (%q, %v), want (vless, nil)", ua, got, err)
+		}
+		if got, err := ResolveFormatForProfile(req, tcpProf); err != nil || got != FormatSingBox {
+			t.Errorf("ResolveFormatForProfile(ua=%q, tcp) = (%q, %v), want (singbox, nil)", ua, got, err)
+		}
+	}
+
+	// Explicit ?format=singbox overrides profile fallback.
+	reqExplicit := httptest.NewRequest(http.MethodGet, "/s/tok?format=singbox", nil)
+	reqExplicit.Header.Set("User-Agent", "sing-box/1.12.0")
+	if got, err := ResolveFormatForProfile(reqExplicit, xhttpProf); err != nil || got != FormatSingBox {
+		t.Errorf("ResolveFormatForProfile(explicit singbox, xhttp) = (%q, %v), want (singbox, nil)", got, err)
+	}
+
+	// Invalid format still fails closed.
+	reqBad := httptest.NewRequest(http.MethodGet, "/s/tok?format=invalid", nil)
+	if _, err := ResolveFormatForProfile(reqBad, xhttpProf); !errors.Is(err, ErrInvalidFormat) {
+		t.Errorf("expected ErrInvalidFormat, got %v", err)
+	}
 }

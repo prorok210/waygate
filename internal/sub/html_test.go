@@ -34,10 +34,11 @@ func TestRenderHTML_ActiveSelfContainedPage(t *testing.T) {
 		`href="?format=singbox"`,
 		`href="?format=clash"`,
 		`href="happ://add/https://sub.example.com/s/test_sub_token_00001"`,
-		`href="v2rayng://install-config?url=`,
+		`href="v2rayng://install-sub?url=`,
 		`href="hiddify://import/https://sub.example.com/s/test_sub_token_00001"`,
 		`href="streisand://import/https://sub.example.com/s/test_sub_token_00001"`,
 		`href="shadowrocket://add/sub://`,
+		"Happ, v2rayNG, Hiddify, Streisand, and Mihomo/Clash",
 		"Relay 1",
 		"Exit IPv6",
 	}
@@ -45,6 +46,10 @@ func TestRenderHTML_ActiveSelfContainedPage(t *testing.T) {
 		if !strings.Contains(htmlOut, want) {
 			t.Errorf("HTML output missing %q", want)
 		}
+	}
+
+	if strings.Contains(htmlOut, "v2rayng://install-config") {
+		t.Errorf("HTML must use v2rayng://install-sub?url=, not legacy v2rayng://install-config")
 	}
 
 	// Ensure html/template did not mangle custom deep-link schemes.
@@ -210,5 +215,31 @@ func TestRenderHTML_XSSAndUnsafeURLProtection(t *testing.T) {
 		if _, err := RenderHTMLAt(pBad, now); !errors.Is(err, ErrInvalidProfile) {
 			t.Errorf("expected ErrInvalidProfile for unsafe SubscriptionURL %q, got %v", badURL, err)
 		}
+	}
+}
+
+func TestRenderHTML_CompatNoteOnlyForActiveXHTTP(t *testing.T) {
+	now := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
+
+	pTCP := sampleActiveProfile(now)
+	for i := range pTCP.Endpoints {
+		pTCP.Endpoints[i].Transport = TransportTCP
+	}
+	htmlTCP, err := RenderHTMLAt(pTCP, now)
+	if err != nil {
+		t.Fatalf("RenderHTMLAt(tcp) failed: %v", err)
+	}
+	if strings.Contains(htmlTCP, `class="compat-note"`) || strings.Contains(htmlTCP, "Xray XHTTP") {
+		t.Errorf("non-XHTTP active profile should not render XHTTP compatibility note")
+	}
+
+	pDisabled := sampleActiveProfile(now)
+	pDisabled.Status = StatusDisabled
+	htmlDisabled, err := RenderHTMLAt(pDisabled, now)
+	if err != nil {
+		t.Fatalf("RenderHTMLAt(disabled) failed: %v", err)
+	}
+	if strings.Contains(htmlDisabled, `class="compat-note"`) || strings.Contains(htmlDisabled, "Xray XHTTP") {
+		t.Errorf("inactive profile must not render XHTTP compatibility note")
 	}
 }

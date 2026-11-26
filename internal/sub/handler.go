@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -37,9 +38,14 @@ var reservedPrefixSegments = map[string]struct{}{
 type Option func(*handlerConfig) error
 
 type handlerConfig struct {
-	clock   func() time.Time
-	baseURL string
-	logger  *slog.Logger
+	clock                  func() time.Time
+	baseURL                string
+	logger                 *slog.Logger
+	rateLimitPerMin        int
+	rateLimitBurst         int
+	rateLimitMaxEntries    int
+	trustProxy             bool
+	strictSingBoxTransport bool
 }
 
 // WithClock overrides the clock used for expiry checks (defaults to time.Now).
@@ -85,6 +91,39 @@ func WithBaseURL(baseURL string) Option {
 func WithLogger(logger *slog.Logger) Option {
 	return func(cfg *handlerConfig) error {
 		cfg.logger = logger
+		return nil
+	}
+}
+
+// WithRateLimit configures the built-in bounded per-IP subscription rate limiter.
+// Both maxPerMin and burst must be positive integers.
+func WithRateLimit(maxPerMin, burst int) Option {
+	return func(cfg *handlerConfig) error {
+		if maxPerMin <= 0 || burst <= 0 {
+			return errors.New("rate limit maxPerMin and burst must be positive")
+		}
+		cfg.rateLimitPerMin = maxPerMin
+		cfg.rateLimitBurst = burst
+		return nil
+	}
+}
+
+// WithTrustProxy enables trusting X-Real-IP (preferred) or rightmost X-Forwarded-For
+// headers for rate-limiting ONLY when the immediate peer RemoteAddr is loopback.
+// Defaults to false so untrusted callers cannot spoof client IPs.
+func WithTrustProxy(trust bool) Option {
+	return func(cfg *handlerConfig) error {
+		cfg.trustProxy = trust
+		return nil
+	}
+}
+
+// WithStrictSingBoxTransport fails closed with 422 Unprocessable Entity when
+// format=singbox is served for a profile containing Xray XHTTP endpoints, which
+// upstream sing-box does not natively support on the wire.
+func WithStrictSingBoxTransport(strict bool) Option {
+	return func(cfg *handlerConfig) error {
+		cfg.strictSingBoxTransport = strict
 		return nil
 	}
 }
@@ -155,12 +194,15 @@ func isSafeTokenChars(s string) bool {
 }
 
 type subHandler struct {
-	prefix      string
-	routePrefix string
-	provider    Provider
-	clock       func() time.Time
-	baseURL     string
-	logger      *slog.Logger
+	prefix                 string
+	routePrefix            string
+	provider               Provider
+	clock                  func() time.Time
+	baseURL                string
+	logger                 *slog.Logger
+	limiter                *subRateLimiter
+	trustProxy             bool
+	strictSingBoxTransport bool
 }
 
 // NewHandler creates a strictly isolated read-only HTTP handler serving ONLY
@@ -175,7 +217,10 @@ func NewHandler(prefix string, provider Provider, opts ...Option) (http.Handler,
 	}
 
 	cfg := handlerConfig{
-		clock: time.Now,
+		clock:               time.Now,
+		rateLimitPerMin:     DefaultRateLimitPerMin,
+		rateLimitBurst:      DefaultRateLimitBurst,
+		rateLimitMaxEntries: DefaultRateLimitMaxEntries,
 	}
 	for _, opt := range opts {
 		if opt == nil {
@@ -187,12 +232,15 @@ func NewHandler(prefix string, provider Provider, opts ...Option) (http.Handler,
 	}
 
 	return &subHandler{
-		prefix:      normPrefix,
-		routePrefix: "/" + normPrefix + "/",
-		provider:    provider,
-		clock:       cfg.clock,
-		baseURL:     cfg.baseURL,
-		logger:      cfg.logger,
+		prefix:                 normPrefix,
+		routePrefix:            "/" + normPrefix + "/",
+		provider:               provider,
+		clock:                  cfg.clock,
+		baseURL:                cfg.baseURL,
+		logger:                 cfg.logger,
+		limiter:                newSubRateLimiter(cfg.rateLimitPerMin, cfg.rateLimitBurst, cfg.rateLimitMaxEntries, cfg.clock),
+		trustProxy:             cfg.trustProxy,
+		strictSingBoxTransport: cfg.strictSingBoxTransport,
 	}, nil
 }
 
@@ -211,6 +259,20 @@ func (h *subHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		writeBytesResponse(w, r, http.StatusOK, "application/json; charset=utf-8", []byte("{\"status\":\"ok\"}\n"))
 		return
+	}
+
+	if h.limiter != nil {
+		key := clientRateKey(r, h.trustProxy)
+		if allowed, retryAfter := h.limiter.Allow(key); !allowed {
+			secs := int(math.Ceil(retryAfter.Seconds()))
+			if secs < 1 {
+				secs = 1
+			}
+			w.Header().Set("Retry-After", strconv.Itoa(secs))
+			h.logEvent(r.Context(), slog.LevelWarn, "subscription_rate_limited")
+			writePlainError(w, r, http.StatusTooManyRequests, "rate limit exceeded\n")
+			return
+		}
 	}
 
 	if !strings.HasPrefix(path, h.routePrefix) {
@@ -283,9 +345,10 @@ func (h *subHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var (
-		body        []byte
-		contentType string
-		isHTML      bool
+		body          []byte
+		contentType   string
+		isHTML        bool
+		formatWarning string
 	)
 
 	switch format {
@@ -300,11 +363,21 @@ func (h *subHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		contentType = "text/plain; charset=utf-8"
 
 	case FormatSingBox:
+		hasXHTTP := HasXHTTPEndpoints(&profileCopy)
+		if hasXHTTP && h.strictSingBoxTransport {
+			w.Header().Set(HeaderFormatWarning, WarningSingBoxXHTTPUnsupported)
+			h.logEvent(r.Context(), slog.LevelWarn, "subscription_singbox_xhttp_rejected")
+			writePlainError(w, r, http.StatusUnprocessableEntity, "sing-box format does not support Xray XHTTP transport; use format=vless or format=clash\n")
+			return
+		}
 		out, renderErr := RenderSingBoxAt(&profileCopy, now)
 		if renderErr != nil {
 			h.logEvent(r.Context(), slog.LevelError, "subscription_render_failed", "format", string(format))
 			writePlainError(w, r, http.StatusInternalServerError, "internal server error\n")
 			return
+		}
+		if hasXHTTP {
+			formatWarning = WarningSingBoxXHTTPUnsupported
 		}
 		body = out
 		contentType = "application/json; charset=utf-8"
@@ -336,6 +409,9 @@ func (h *subHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	setSubscriptionHeaders(w.Header(), &profileCopy)
+	if formatWarning != "" {
+		w.Header().Set(HeaderFormatWarning, formatWarning)
+	}
 	if isHTML {
 		setHTMLSecurityHeaders(w.Header())
 	}

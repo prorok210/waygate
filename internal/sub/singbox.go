@@ -2,6 +2,7 @@ package sub
 
 import (
 	"encoding/json"
+	"strings"
 	"time"
 )
 
@@ -28,41 +29,47 @@ type singBoxDNS struct {
 }
 
 type singBoxDNSServer struct {
-	Tag     string `json:"tag"`
-	Address string `json:"address"`
-	Detour  string `json:"detour"`
+	Tag    string `json:"tag"`
+	Type   string `json:"type"`
+	Server string `json:"server,omitempty"`
+	Detour string `json:"detour,omitempty"`
 }
 
 type singBoxDNSRule struct {
-	Outbound string `json:"outbound"`
-	Server   string `json:"server"`
+	Action string `json:"action,omitempty"`
+	Server string `json:"server,omitempty"`
 }
 
 type singBoxRoute struct {
-	Rules               []singBoxRouteRule `json:"rules"`
-	Final               string             `json:"final"`
-	AutoDetectInterface bool               `json:"auto_detect_interface"`
+	Rules                 []singBoxRouteRule `json:"rules"`
+	Final                 string             `json:"final"`
+	AutoDetectInterface   bool               `json:"auto_detect_interface"`
+	DefaultDomainResolver string             `json:"default_domain_resolver"`
 }
 
 type singBoxRouteRule struct {
+	Protocol    string `json:"protocol,omitempty"`
 	IPISPrivate bool   `json:"ip_is_private,omitempty"`
-	Outbound    string `json:"outbound"`
+	Action      string `json:"action,omitempty"`
+	Outbound    string `json:"outbound,omitempty"`
 }
 
 const (
-	singBoxSelectorTag = "Waygate"
-	singBoxURLTestTag  = "Auto"
-	singBoxDirectTag   = "direct"
-	singBoxBlockTag    = "block"
-	singBoxProbeURL    = "https://www.gstatic.com/generate_204"
+	singBoxSelectorTag      = "Waygate"
+	singBoxURLTestTag       = "Auto"
+	singBoxDirectTag        = "direct"
+	singBoxReservedBlockTag = "block"
+	singBoxDNSRemoteTag     = "remote"
+	singBoxDNSLocalTag      = "local"
+	singBoxProbeURL         = "https://www.gstatic.com/generate_204"
 )
 
-// RenderSingBox renders a valid sing-box JSON configuration for an active profile.
+// RenderSingBox renders a valid sing-box 1.12+ JSON configuration for an active profile.
 func RenderSingBox(p *Profile) ([]byte, error) {
 	return RenderSingBoxAt(p, time.Now())
 }
 
-// RenderSingBoxAt renders a valid sing-box JSON configuration evaluated at time now.
+// RenderSingBoxAt renders a valid sing-box 1.12+ JSON configuration evaluated at time now.
 func RenderSingBoxAt(p *Profile, now time.Time) ([]byte, error) {
 	eps, err := normalizeProfileEndpoints(p, now)
 	if err != nil {
@@ -70,14 +77,14 @@ func RenderSingBoxAt(p *Profile, now time.Time) ([]byte, error) {
 	}
 
 	reserved := map[string]struct{}{
-		singBoxSelectorTag: {},
-		singBoxURLTestTag:  {},
-		singBoxDirectTag:   {},
-		singBoxBlockTag:    {},
+		singBoxSelectorTag:      {},
+		singBoxURLTestTag:       {},
+		singBoxDirectTag:        {},
+		singBoxReservedBlockTag: {},
 	}
 	tags := deduplicateTags(eps, reserved)
 
-	outbounds := make([]singBoxMap, 0, len(eps)+4)
+	outbounds := make([]singBoxMap, 0, len(eps)+3)
 
 	if len(eps) > 0 {
 		selectorOutbounds := make([]string, 0, len(tags)+2)
@@ -104,15 +111,7 @@ func RenderSingBoxAt(p *Profile, now time.Time) ([]byte, error) {
 		})
 
 		for i, ep := range eps {
-			transport := singBoxMap{
-				"type": "http",
-				"path": ep.xhttpPath,
-			}
-			if ep.sni != "" {
-				transport["host"] = []string{ep.sni}
-			}
-
-			outbounds = append(outbounds, singBoxMap{
+			ob := singBoxMap{
 				"type":            "vless",
 				"tag":             tags[i],
 				"server":          ep.host,
@@ -132,8 +131,10 @@ func RenderSingBoxAt(p *Profile, now time.Time) ([]byte, error) {
 						"short_id":   ep.shortID,
 					},
 				},
-				"transport": transport,
-			})
+			}
+
+			applySingBoxTransport(ob, ep)
+			outbounds = append(outbounds, ob)
 		}
 	} else {
 		outbounds = append(outbounds, singBoxMap{
@@ -144,16 +145,10 @@ func RenderSingBoxAt(p *Profile, now time.Time) ([]byte, error) {
 		})
 	}
 
-	outbounds = append(outbounds,
-		singBoxMap{
-			"type": "direct",
-			"tag":  singBoxDirectTag,
-		},
-		singBoxMap{
-			"type": "block",
-			"tag":  singBoxBlockTag,
-		},
-	)
+	outbounds = append(outbounds, singBoxMap{
+		"type": "direct",
+		"tag":  singBoxDirectTag,
+	})
 
 	cfg := singBoxConfig{
 		Log: singBoxLog{
@@ -163,23 +158,18 @@ func RenderSingBoxAt(p *Profile, now time.Time) ([]byte, error) {
 		DNS: singBoxDNS{
 			Servers: []singBoxDNSServer{
 				{
-					Tag:     "remote",
-					Address: "https://1.1.1.1/dns-query",
-					Detour:  singBoxSelectorTag,
+					Tag:    singBoxDNSRemoteTag,
+					Type:   "https",
+					Server: "1.1.1.1",
+					Detour: singBoxSelectorTag,
 				},
 				{
-					Tag:     "local",
-					Address: "local",
-					Detour:  singBoxDirectTag,
+					Tag:  singBoxDNSLocalTag,
+					Type: "local",
 				},
 			},
-			Rules: []singBoxDNSRule{
-				{
-					Outbound: "any",
-					Server:   "local",
-				},
-			},
-			Final:    "remote",
+			Rules:    []singBoxDNSRule{},
+			Final:    singBoxDNSRemoteTag,
 			Strategy: "prefer_ipv4",
 		},
 		Inbounds: []singBoxMap{
@@ -194,12 +184,24 @@ func RenderSingBoxAt(p *Profile, now time.Time) ([]byte, error) {
 		Route: singBoxRoute{
 			Rules: []singBoxRouteRule{
 				{
+					Action: "sniff",
+				},
+				{
+					Protocol: "dns",
+					Action:   "hijack-dns",
+				},
+				{
+					Protocol: "bittorrent",
+					Action:   "reject",
+				},
+				{
 					IPISPrivate: true,
 					Outbound:    singBoxDirectTag,
 				},
 			},
-			Final:               singBoxSelectorTag,
-			AutoDetectInterface: true,
+			Final:                 singBoxSelectorTag,
+			AutoDetectInterface:   true,
+			DefaultDomainResolver: singBoxDNSLocalTag,
 		},
 	}
 
@@ -208,4 +210,48 @@ func RenderSingBoxAt(p *Profile, now time.Time) ([]byte, error) {
 		return nil, err
 	}
 	return append(data, '\n'), nil
+}
+
+func applySingBoxTransport(ob singBoxMap, ep normalizedEndpoint) {
+	switch ep.transport {
+	case TransportTCP:
+		// Plain TCP VLESS + REALITY uses XTLS Vision flow and omits transport.
+		ob["flow"] = "xtls-rprx-vision"
+
+	case TransportWS:
+		transport := singBoxMap{
+			"type": "ws",
+			"path": ep.xhttpPath,
+		}
+		if ep.sni != "" {
+			transport["headers"] = singBoxMap{
+				"Host": ep.sni,
+			}
+		}
+		ob["transport"] = transport
+
+	case TransportGRPC:
+		serviceName := strings.TrimPrefix(ep.xhttpPath, "/")
+		if serviceName == "" {
+			serviceName = "grpc"
+		}
+		ob["transport"] = singBoxMap{
+			"type":         "grpc",
+			"service_name": serviceName,
+		}
+
+	case TransportHTTP, TransportXHTTP:
+		// Upstream sing-box does not natively implement Xray's xhttp/splithttp wire
+		// protocol. For "http" endpoints this emits the native HTTP transport; for
+		// "xhttp" endpoints it preserves schema-valid output while the HTTP handler
+		// emits X-Waygate-Format-Warning (or rejects with 422 in strict mode).
+		transport := singBoxMap{
+			"type": "http",
+			"path": ep.xhttpPath,
+		}
+		if ep.sni != "" {
+			transport["host"] = []string{ep.sni}
+		}
+		ob["transport"] = transport
+	}
 }

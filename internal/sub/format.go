@@ -17,6 +17,14 @@ const (
 	FormatSingBox Format = "singbox"
 	FormatClash   Format = "clash"
 	FormatHTML    Format = "html"
+
+	// HeaderFormatWarning communicates non-fatal format compatibility warnings
+	// (such as serving sing-box JSON for Xray XHTTP endpoints).
+	HeaderFormatWarning = "X-Waygate-Format-Warning"
+
+	// WarningSingBoxXHTTPUnsupported is emitted in HeaderFormatWarning when a
+	// sing-box response is requested for a profile containing Xray XHTTP endpoints.
+	WarningSingBoxXHTTPUnsupported = "xhttp-transport-unsupported-by-upstream-sing-box"
 )
 
 // ParseFormat strictly validates an explicit format query value.
@@ -39,16 +47,41 @@ func ParseFormat(raw string) (Format, error) {
 // Explicit ?format=... takes priority; an invalid or repeated ?format parameter
 // fails closed with ErrInvalidFormat.
 func ResolveFormat(r *http.Request) (Format, error) {
+	format, _, err := resolveFormatWithExplicit(r)
+	return format, err
+}
+
+// ResolveFormatForProfile determines the subscription format for an HTTP request
+// taking the target profile's transports into account. Explicit ?format=... always
+// takes priority; when no ?format= is specified and User-Agent auto-detects sing-box
+// for a profile containing XHTTP endpoints, it falls back to FormatVLESS because
+// upstream sing-box does not natively support Xray's XHTTP wire protocol.
+func ResolveFormatForProfile(r *http.Request, p *Profile) (Format, error) {
+	format, explicit, err := resolveFormatWithExplicit(r)
+	if err != nil {
+		return "", err
+	}
+	if !explicit && format == FormatSingBox && HasXHTTPEndpoints(p) {
+		return FormatVLESS, nil
+	}
+	return format, nil
+}
+
+func resolveFormatWithExplicit(r *http.Request) (Format, bool, error) {
 	if r != nil && r.URL != nil && r.URL.RawQuery != "" {
 		q, err := url.ParseQuery(r.URL.RawQuery)
 		if err != nil {
-			return "", ErrInvalidFormat
+			return "", false, ErrInvalidFormat
 		}
 		if vals, ok := q["format"]; ok {
 			if len(vals) != 1 {
-				return "", ErrInvalidFormat
+				return "", false, ErrInvalidFormat
 			}
-			return ParseFormat(vals[0])
+			f, err := ParseFormat(vals[0])
+			if err != nil {
+				return "", false, err
+			}
+			return f, true, nil
 		}
 	}
 	var ua, accept string
@@ -56,7 +89,7 @@ func ResolveFormat(r *http.Request) (Format, error) {
 		ua = r.Header.Get("User-Agent")
 		accept = r.Header.Get("Accept")
 	}
-	return DetectFormat(ua, accept), nil
+	return DetectFormat(ua, accept), false, nil
 }
 
 // DetectFormat auto-detects the subscription format from User-Agent and Accept headers.
