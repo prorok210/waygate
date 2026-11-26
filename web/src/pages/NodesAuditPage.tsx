@@ -4,6 +4,7 @@ import type {
   AuditLogDTO,
   NodeCreateInput,
   NodeDTO,
+  NodePatchInput,
   NodeRole,
   RealityMode
 } from "../api/types";
@@ -16,9 +17,10 @@ interface NodesAuditPageProps {
   initialNodes?: NodeDTO[];
   initialAudit?: AuditLogDTO[];
   initialEditingNode?: NodeDTO | null;
+  initialModalOpen?: boolean;
 }
 
-interface NodeFormState {
+export interface NodeFormState {
   id: number | null;
   name: string;
   role: NodeRole;
@@ -40,7 +42,7 @@ interface NodeFormState {
   enabled: boolean;
 }
 
-function emptyNodeForm(): NodeFormState {
+export function emptyNodeForm(): NodeFormState {
   return {
     id: null,
     name: "",
@@ -51,7 +53,7 @@ function emptyNodeForm(): NodeFormState {
     reality_mode: "self_steal",
     reality_sni: "",
     reality_dest: "",
-    cover_tls_port: "8445",
+    cover_tls_port: "9443",
     exit_sni_mux: true,
     direct_port: "8443",
     transit_port: "8444",
@@ -64,7 +66,7 @@ function emptyNodeForm(): NodeFormState {
   };
 }
 
-function nodeToFormState(node: NodeDTO): NodeFormState {
+export function nodeToFormState(node: NodeDTO): NodeFormState {
   return {
     id: node.id,
     name: node.name,
@@ -88,23 +90,67 @@ function nodeToFormState(node: NodeDTO): NodeFormState {
   };
 }
 
+export function buildNodePayload(
+  nodeForm: NodeFormState,
+  parsedRelayPorts?: Record<string, number>
+): NodeCreateInput {
+  const isPatch = nodeForm.id !== null;
+  const optStr = (val: string): string | undefined => {
+    const trimmed = val.trim();
+    return isPatch ? trimmed : trimmed || undefined;
+  };
+
+  const payload: NodeCreateInput = {
+    name: nodeForm.name.trim(),
+    role: nodeForm.role,
+    agent_addr: nodeForm.agent_addr.trim(),
+    public_ipv4: optStr(nodeForm.public_ipv4),
+    public_ipv6: optStr(nodeForm.public_ipv6),
+    reality_mode: nodeForm.reality_mode,
+    reality_sni: nodeForm.reality_sni.trim(),
+    reality_dest:
+      nodeForm.reality_mode === "external"
+        ? optStr(nodeForm.reality_dest)
+        : isPatch
+          ? ""
+          : undefined,
+    cover_tls_port: Number(nodeForm.cover_tls_port) || undefined,
+    exit_sni_mux: nodeForm.exit_sni_mux,
+    direct_port: Number(nodeForm.direct_port) || undefined,
+    transit_port: Number(nodeForm.transit_port) || undefined,
+    relay_slot_ports: parsedRelayPorts,
+    reality_public_key: optStr(nodeForm.reality_public_key),
+    reality_short_id: optStr(nodeForm.reality_short_id),
+    host_label_base: optStr(nodeForm.host_label_base),
+    enabled: nodeForm.enabled
+  };
+  if (nodeForm.reality_private_key.trim()) {
+    payload.reality_private_key = nodeForm.reality_private_key.trim();
+  }
+  return payload;
+}
+
 export function NodesAuditPage({
   api,
   initialNodes,
   initialAudit,
-  initialEditingNode = null
+  initialEditingNode = null,
+  initialModalOpen
 }: NodesAuditPageProps) {
   const [nodes, setNodes] = useState<NodeDTO[]>(initialNodes ?? []);
   const [audit, setAudit] = useState<AuditLogDTO[]>(initialAudit ?? []);
   const [actorFilter, setActorFilter] = useState("");
   const [actionFilter, setActionFilter] = useState("");
   const [targetKindFilter, setTargetKindFilter] = useState("");
+  const [targetIdFilter, setTargetIdFilter] = useState("");
   const [loading, setLoading] = useState(false);
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
-  const [modalOpen, setModalOpen] = useState(initialEditingNode !== null);
+  const [modalOpen, setModalOpen] = useState(
+    initialModalOpen ?? initialEditingNode !== null
+  );
   const [nodeForm, setNodeForm] = useState<NodeFormState>(
     initialEditingNode ? nodeToFormState(initialEditingNode) : emptyNodeForm()
   );
@@ -119,6 +165,7 @@ export function NodesAuditPage({
           actor: actorFilter.trim() || undefined,
           action: actionFilter.trim() || undefined,
           target_kind: targetKindFilter.trim() || undefined,
+          target_id: targetIdFilter.trim() || undefined,
           limit: 100
         })
       ]);
@@ -129,7 +176,7 @@ export function NodesAuditPage({
     } finally {
       setLoading(false);
     }
-  }, [actionFilter, actorFilter, api, targetKindFilter]);
+  }, [actionFilter, actorFilter, api, targetIdFilter, targetKindFilter]);
 
   useEffect(() => {
     if (!initialNodes && !initialAudit) {
@@ -173,31 +220,7 @@ export function NodesAuditPage({
       }
     }
 
-    const payload: NodeCreateInput = {
-      name: nodeForm.name.trim(),
-      role: nodeForm.role,
-      agent_addr: nodeForm.agent_addr.trim(),
-      public_ipv4: nodeForm.public_ipv4.trim() || undefined,
-      public_ipv6: nodeForm.public_ipv6.trim() || undefined,
-      reality_mode: nodeForm.reality_mode,
-      reality_sni: nodeForm.reality_sni.trim(),
-      reality_dest:
-        nodeForm.reality_mode === "external"
-          ? nodeForm.reality_dest.trim() || undefined
-          : undefined,
-      cover_tls_port: Number(nodeForm.cover_tls_port) || undefined,
-      exit_sni_mux: nodeForm.exit_sni_mux,
-      direct_port: Number(nodeForm.direct_port) || undefined,
-      transit_port: Number(nodeForm.transit_port) || undefined,
-      relay_slot_ports: parsedRelayPorts,
-      reality_public_key: nodeForm.reality_public_key.trim() || undefined,
-      reality_short_id: nodeForm.reality_short_id.trim() || undefined,
-      host_label_base: nodeForm.host_label_base.trim() || undefined,
-      enabled: nodeForm.enabled
-    };
-    if (nodeForm.reality_private_key.trim()) {
-      payload.reality_private_key = nodeForm.reality_private_key.trim();
-    }
+    const payload = buildNodePayload(nodeForm, parsedRelayPorts);
 
     setBusyKey("save-node");
     try {
@@ -205,7 +228,8 @@ export function NodesAuditPage({
         await api.createNode(payload);
         setNotice(`Узел «${payload.name}» создан.`);
       } else {
-        await api.updateNode(nodeForm.id, payload);
+        const patchPayload: NodePatchInput = payload;
+        await api.updateNode(nodeForm.id, patchPayload);
         setNotice(`Узел «${payload.name}» обновлён.`);
       }
       setModalOpen(false);
@@ -457,6 +481,13 @@ export function NodesAuditPage({
               placeholder="target_kind"
               value={targetKindFilter}
               onChange={(e) => setTargetKindFilter(e.target.value)}
+            />
+            <input
+              aria-label="Фильтр по ID цели"
+              className="wg-input"
+              placeholder="target_id"
+              value={targetIdFilter}
+              onChange={(e) => setTargetIdFilter(e.target.value)}
             />
             <button type="submit" className="wg-btn wg-btn-sm">
               Применить

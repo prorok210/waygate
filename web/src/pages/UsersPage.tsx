@@ -29,6 +29,7 @@ interface UsersPageProps {
     user: UserDTO;
     data: UserSubscriptionDTO;
   } | null;
+  initialEditingUser?: UserDTO | null;
 }
 
 const GIB = 1024 * 1024 * 1024;
@@ -60,6 +61,23 @@ function emptyUserForm(): UserFormState {
   };
 }
 
+function userToFormState(user: UserDTO): UserFormState {
+  return {
+    id: user.id,
+    username: user.username,
+    status: user.status,
+    trafficLimitGiB:
+      user.traffic_limit_bytes > 0
+        ? String(Math.round((user.traffic_limit_bytes / GIB) * 100) / 100)
+        : "0",
+    trafficResetStrategy: user.traffic_reset_strategy,
+    expireAt: toDatetimeLocalValue(user.expire_at),
+    assignedSlot: String(user.assigned_slot),
+    allowDirect: user.allow_direct,
+    note: user.note
+  };
+}
+
 function statusBadgeClass(status: UserStatus): string {
   switch (status) {
     case "active":
@@ -75,7 +93,8 @@ function statusBadgeClass(status: UserStatus): string {
 export function UsersPage({
   api,
   initialUsers,
-  initialSubscription = null
+  initialSubscription = null,
+  initialEditingUser = null
 }: UsersPageProps) {
   const [users, setUsers] = useState<UserDTO[]>(initialUsers ?? []);
   const [search, setSearch] = useState("");
@@ -85,8 +104,10 @@ export function UsersPage({
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
-  const [formOpen, setFormOpen] = useState(false);
-  const [formState, setFormState] = useState<UserFormState>(emptyUserForm());
+  const [formOpen, setFormOpen] = useState(initialEditingUser !== null);
+  const [formState, setFormState] = useState<UserFormState>(
+    initialEditingUser ? userToFormState(initialEditingUser) : emptyUserForm()
+  );
   const [saving, setSaving] = useState(false);
 
   const [subModalUser, setSubModalUser] = useState<UserDTO | null>(
@@ -161,20 +182,7 @@ export function UsersPage({
   }
 
   function openEditModal(user: UserDTO) {
-    setFormState({
-      id: user.id,
-      username: user.username,
-      status: user.status,
-      trafficLimitGiB:
-        user.traffic_limit_bytes > 0
-          ? String(Math.round((user.traffic_limit_bytes / GIB) * 100) / 100)
-          : "0",
-      trafficResetStrategy: user.traffic_reset_strategy,
-      expireAt: toDatetimeLocalValue(user.expire_at),
-      assignedSlot: String(user.assigned_slot),
-      allowDirect: user.allow_direct,
-      note: user.note
-    });
+    setFormState(userToFormState(user));
     setFormOpen(true);
   }
 
@@ -594,7 +602,7 @@ export function UsersPage({
                 className="wg-input"
                 type="number"
                 min={0}
-                step="0.5"
+                step="any"
                 value={formState.trafficLimitGiB}
                 onChange={(e) =>
                   setFormState({ ...formState, trafficLimitGiB: e.target.value })

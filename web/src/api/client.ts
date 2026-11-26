@@ -56,6 +56,7 @@ export interface ApiClientOptions {
 }
 
 const UNSAFE_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
+const JSON_BODY_METHODS = new Set(["POST", "PUT", "PATCH"]);
 const CSRF_COOKIE_NAME = "waygate_csrf";
 const CSRF_HEADER_NAME = "X-Waygate-CSRF";
 
@@ -131,7 +132,7 @@ export class WaygateApiClient {
       Accept: "application/json"
     };
 
-    if (body !== undefined) {
+    if (body !== undefined || JSON_BODY_METHODS.has(upperMethod)) {
       headers["Content-Type"] = "application/json";
     }
 
@@ -243,17 +244,35 @@ export class WaygateApiClient {
     return this.request<TOTPSetupResponse>("POST", "/api/v1/auth/totp/setup", {});
   }
 
-  totpEnable(code: string): Promise<TOTPEnableResponse> {
-    return this.request<TOTPEnableResponse>("POST", "/api/v1/auth/totp/enable", {
+  async totpEnable(code: string): Promise<TOTPEnableResponse> {
+    const data = await this.request<TOTPEnableResponse>("POST", "/api/v1/auth/totp/enable", {
       code
     });
+    if (data.csrf_token) {
+      this.setCsrfToken(data.csrf_token);
+    } else {
+      const rotatedCsrf = readCookie(CSRF_COOKIE_NAME);
+      if (rotatedCsrf) {
+        this.setCsrfToken(rotatedCsrf);
+      }
+    }
+    return data;
   }
 
-  totpDisable(password: string, code: string): Promise<TOTPDisableResponse> {
-    return this.request<TOTPDisableResponse>("POST", "/api/v1/auth/totp/disable", {
+  async totpDisable(password: string, code: string): Promise<TOTPDisableResponse> {
+    const data = await this.request<TOTPDisableResponse>("POST", "/api/v1/auth/totp/disable", {
       password,
       code
     });
+    if (data.csrf_token) {
+      this.setCsrfToken(data.csrf_token);
+    } else {
+      const rotatedCsrf = readCookie(CSRF_COOKIE_NAME);
+      if (rotatedCsrf) {
+        this.setCsrfToken(rotatedCsrf);
+      }
+    }
+    return data;
   }
 
   // Metrics & Alerts
@@ -413,6 +432,7 @@ export class WaygateApiClient {
         actor: params?.actor,
         action: params?.action,
         target_kind: params?.target_kind,
+        target_id: params?.target_id,
         limit: params?.limit,
         offset: params?.offset
       })}`

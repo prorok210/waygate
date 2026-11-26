@@ -85,10 +85,12 @@ export interface TOTPSetupResponse {
 export interface TOTPEnableResponse {
   totp_enabled: boolean;
   recovery_codes: string[];
+  csrf_token?: string;
 }
 
 export interface TOTPDisableResponse {
   totp_enabled: boolean;
+  csrf_token?: string;
 }
 
 export interface NodeDTO {
@@ -142,15 +144,15 @@ export interface NodeCreateInput {
 export type NodePatchInput = Partial<NodeCreateInput>;
 
 export interface NodeSyncResponse {
-  ok?: boolean;
-  config_hash?: string;
-  node?: NodeDTO;
+  ok: boolean;
+  node_id: number;
+  config_hash: string;
 }
 
 export interface NodeRestartResponse {
-  ok?: boolean;
-  xray_version?: string;
-  node?: NodeDTO;
+  ok: boolean;
+  node_id: number;
+  xray_version: string;
 }
 
 export interface UserDTO {
@@ -342,6 +344,7 @@ export interface SlotApplyInput {
   upstream_id?: number | null;
   run_probe?: boolean;
   probe_url?: string;
+  label?: string;
 }
 
 export interface ProbeResultDTO {
@@ -400,8 +403,11 @@ export interface IPRotationDTO {
 export interface IPRotationPlanInput {
   node_id: number;
   provider_id?: number | null;
+  dns_provider_id?: number | null;
   new_ipv4?: string;
   new_ipv6?: string;
+  allocate_ipv4?: boolean;
+  allocate_ipv6?: boolean;
   domain?: string;
 }
 
@@ -419,6 +425,7 @@ export interface AuditFilterParams {
   actor?: string;
   action?: string;
   target_kind?: string;
+  target_id?: string;
   limit?: number;
   offset?: number;
 }
