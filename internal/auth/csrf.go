@@ -27,8 +27,9 @@ func IsUnsafeMethod(method string) bool {
 }
 
 // ValidateSameOrigin enforces fail-closed Origin, Sec-Fetch-Site, and Referer checks
-// for unsafe HTTP methods.
-func ValidateSameOrigin(r *http.Request) error {
+// for unsafe HTTP methods. X-Forwarded-Proto is only trusted when trustProxy is true
+// and the request originated from a loopback peer.
+func ValidateSameOrigin(r *http.Request, trustProxy bool) error {
 	if r == nil {
 		return ErrCrossSiteRequest
 	}
@@ -44,7 +45,7 @@ func ValidateSameOrigin(r *http.Request) error {
 	}
 
 	expectedScheme := "http"
-	if IsSecureRequest(r) {
+	if IsSecureRequest(r, trustProxy) {
 		expectedScheme = "https"
 	}
 	expectedHost := normalizeHostPort(r.Host, expectedScheme)
@@ -98,11 +99,11 @@ func VerifyCSRFToken(r *http.Request, expectedToken string) error {
 
 // ValidateCSRF performs full fail-closed CSRF verification for authenticated unsafe requests:
 // both Origin/Sec-Fetch-Site validation and constant-time X-Waygate-CSRF token matching.
-func ValidateCSRF(r *http.Request, sessionCSRFToken string) error {
+func ValidateCSRF(r *http.Request, sessionCSRFToken string, trustProxy bool) error {
 	if !IsUnsafeMethod(r.Method) {
 		return nil
 	}
-	if err := ValidateSameOrigin(r); err != nil {
+	if err := ValidateSameOrigin(r, trustProxy); err != nil {
 		return err
 	}
 	return VerifyCSRFToken(r, sessionCSRFToken)

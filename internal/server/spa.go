@@ -22,6 +22,7 @@ func newSPAHandler(fsys fs.FS) http.Handler {
 
 func (h *spaHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	setBaseSecurityHeaders(w.Header())
+	w.Header().Set("Content-Security-Policy", spaContentSecurityPolicy)
 
 	// Never serve SPA assets for /api or /api/* (belt-and-suspenders guard).
 	if r.URL.Path == "/api" || strings.HasPrefix(r.URL.Path, "/api/") {
@@ -87,7 +88,6 @@ func (h *spaHandler) tryServeFile(w http.ResponseWriter, r *http.Request, rel st
 	}
 
 	if rel == "index.html" {
-		w.Header().Set("Content-Security-Policy", spaContentSecurityPolicy)
 		w.Header().Set("Cache-Control", "no-cache")
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	} else {
@@ -124,7 +124,6 @@ func (h *spaHandler) serveIndex(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	w.Header().Set("Content-Security-Policy", spaContentSecurityPolicy)
 	w.Header().Set("Cache-Control", "no-cache")
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	http.ServeContent(w, r, "index.html", info.ModTime(), bytes.NewReader(data))

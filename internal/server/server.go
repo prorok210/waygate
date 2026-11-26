@@ -20,6 +20,7 @@ type Server struct {
 	cipher           auth.Cipher
 	rateLimiter      *auth.RateLimiter
 	trustProxyClient bool
+	secureCookies    string
 
 	nodes        NodeController
 	upstreams    UpstreamService
@@ -29,6 +30,8 @@ type Server struct {
 	webEmbedded bool
 	now         func() time.Time
 
+	latestMetricOverride any
+
 	apiMux *http.ServeMux
 	spa    http.Handler
 }
@@ -37,6 +40,16 @@ type Server struct {
 func New(cfg Config) (*Server, error) {
 	if cfg.Store == nil {
 		return nil, errors.New("server: store is required")
+	}
+
+	secureCookies := strings.ToLower(strings.TrimSpace(cfg.SecureCookies))
+	if secureCookies == "" {
+		secureCookies = auth.SecureCookiesAuto
+	}
+	switch secureCookies {
+	case auth.SecureCookiesAuto, auth.SecureCookiesAlways, auth.SecureCookiesNever:
+	default:
+		return nil, errors.New("server: secure_cookies must be auto, always, or never")
 	}
 
 	nowFn := cfg.Now
@@ -88,6 +101,7 @@ func New(cfg Config) (*Server, error) {
 		cipher:           cfg.Cipher,
 		rateLimiter:      rl,
 		trustProxyClient: cfg.TrustProxyClient,
+		secureCookies:    secureCookies,
 		nodes:            cfg.Nodes,
 		upstreams:        cfg.Upstreams,
 		ip:               cfg.IP,
@@ -199,7 +213,7 @@ func (s *Server) requireAuth(w http.ResponseWriter, r *http.Request) (*auth.Auth
 	}
 
 	if auth.IsUnsafeMethod(r.Method) {
-		if err := auth.ValidateCSRF(r, ac.Session.CSRFToken); err != nil {
+		if err := auth.ValidateCSRF(r, ac.Session.CSRFToken, s.trustProxyClient); err != nil {
 			if errors.Is(err, auth.ErrCrossSiteRequest) {
 				writeError(w, http.StatusForbidden, "csrf_failed", "cross-site request blocked")
 			} else {
@@ -213,4 +227,11 @@ func (s *Server) requireAuth(w http.ResponseWriter, r *http.Request) (*auth.Auth
 
 func (s *Server) clientIP(r *http.Request) string {
 	return auth.ClientIP(r, s.trustProxyClient)
+}
+
+func (s *Server) cookieOptions() auth.CookieOptions {
+	return auth.CookieOptions{
+		SecurePolicy: s.secureCookies,
+		TrustProxy:   s.trustProxyClient,
+	}
 }

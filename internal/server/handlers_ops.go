@@ -136,14 +136,41 @@ func (s *Server) routeMetricsSummary(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+type latestMetricSampleGetter interface {
+	GetLatestMetricSample(ctx context.Context, nodeID int64) (*store.MetricSample, error)
+}
+
+type metricSampleLister interface {
+	ListMetricSamples(ctx context.Context, nodeID int64, fromTS, toTS int64) ([]store.MetricSample, error)
+}
+
 func (s *Server) latestMetricSample(ctx context.Context, nodeID int64, now time.Time) (store.MetricSample, bool) {
+	source := any(s.store)
+	if s.latestMetricOverride != nil {
+		source = s.latestMetricOverride
+	}
+	return fetchLatestMetricSample(ctx, source, nodeID, now)
+}
+
+func fetchLatestMetricSample(ctx context.Context, source any, nodeID int64, now time.Time) (store.MetricSample, bool) {
+	if getter, ok := source.(latestMetricSampleGetter); ok {
+		sample, err := getter.GetLatestMetricSample(ctx, nodeID)
+		if err != nil || sample == nil {
+			return store.MetricSample{}, false
+		}
+		return *sample, true
+	}
+	lister, ok := source.(metricSampleLister)
+	if !ok {
+		return store.MetricSample{}, false
+	}
 	toTS := now.Unix() + 60
 	for _, lookback := range []time.Duration{time.Hour, 24 * time.Hour, 15 * 24 * time.Hour} {
 		fromTS := now.Add(-lookback).Unix()
 		if fromTS < 0 {
 			fromTS = 0
 		}
-		samples, err := s.store.ListMetricSamples(ctx, nodeID, fromTS, toTS)
+		samples, err := lister.ListMetricSamples(ctx, nodeID, fromTS, toTS)
 		if err == nil && len(samples) > 0 {
 			return samples[len(samples)-1], true
 		}
@@ -753,10 +780,24 @@ func (s *Server) routeSlotApply(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if req.Label != nil {
-		if existing, gErr := s.store.GetEgressSlot(ctx, slot); gErr == nil {
-			existing.Label = strings.TrimSpace(*req.Label)
-			_ = s.store.UpsertEgressSlot(ctx, existing)
+		label := strings.TrimSpace(*req.Label)
+		existing, gErr := s.store.GetEgressSlot(ctx, slot)
+		if gErr != nil {
+			if errors.Is(gErr, store.ErrNotFound) && updatedSlot != nil {
+				cp := *updatedSlot
+				existing = &cp
+			} else {
+				writeStoreError(w, gErr, "slot not found", "")
+				return
+			}
 		}
+		existing.Label = label
+		existing.UpdatedAt = s.now()
+		if uErr := s.store.UpsertEgressSlot(ctx, existing); uErr != nil {
+			writeStoreError(w, uErr, "slot not found", "")
+			return
+		}
+		updatedSlot = existing
 	}
 
 	sl, err := s.store.GetEgressSlot(ctx, slot)
@@ -1130,6 +1171,30 @@ func (s *Server) routeIPRotationsPlan(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "bad_request", "provider_id must be > 0")
 		return
 	}
+	if req.DNSProviderID != nil && *req.DNSProviderID <= 0 {
+		writeError(w, http.StatusBadRequest, "bad_request", "dns_provider_id must be > 0")
+		return
+	}
+	req.NewIPv4 = strings.TrimSpace(req.NewIPv4)
+	req.NewIPv6 = strings.TrimSpace(req.NewIPv6)
+	req.Domain = strings.TrimSpace(req.Domain)
+
+	if req.NewIPv4 != "" && req.AllocateIPv4 {
+		writeError(w, http.StatusBadRequest, "bad_request", "cannot specify both new_ipv4 and allocate_ipv4")
+		return
+	}
+	if req.NewIPv6 != "" && req.AllocateIPv6 {
+		writeError(w, http.StatusBadRequest, "bad_request", "cannot specify both new_ipv6 and allocate_ipv6")
+		return
+	}
+	if req.NewIPv4 == "" && req.NewIPv6 == "" && !req.AllocateIPv4 && !req.AllocateIPv6 {
+		writeError(w, http.StatusBadRequest, "bad_request", "rotation must specify new_ipv4, new_ipv6, allocate_ipv4, or allocate_ipv6")
+		return
+	}
+	if (req.AllocateIPv4 || req.AllocateIPv6) && req.ProviderID == nil {
+		writeError(w, http.StatusBadRequest, "bad_request", "provider_id is required when allocating IPs")
+		return
+	}
 	if req.NewIPv4 != "" {
 		ip, err := ipmgmt.ValidatePublicIPFamily(req.NewIPv4, ipmgmt.FamilyIPv4)
 		if err != nil {
@@ -1146,7 +1211,7 @@ func (s *Server) routeIPRotationsPlan(w http.ResponseWriter, r *http.Request) {
 		}
 		req.NewIPv6 = ip.String()
 	}
-	if strings.TrimSpace(req.Domain) != "" {
+	if req.Domain != "" {
 		fqdn, err := ipmgmt.ValidateFQDN(req.Domain)
 		if err != nil {
 			writeError(w, http.StatusBadRequest, "bad_request", "invalid domain")
@@ -1159,20 +1224,41 @@ func (s *Server) routeIPRotationsPlan(w http.ResponseWriter, r *http.Request) {
 		writeStoreError(w, err, "node not found", "")
 		return
 	}
+	if req.ProviderID != nil {
+		ipProv, err := s.store.GetProviderByID(ctx, *req.ProviderID)
+		if err != nil {
+			writeStoreError(w, err, "provider not found", "")
+			return
+		}
+		if (req.AllocateIPv4 || req.AllocateIPv6) &&
+			(ipProv.Kind == ipmgmt.ProviderKindManual || ipProv.Kind == ipmgmt.ProviderKindCloudflare) {
+			writeError(w, http.StatusBadRequest, "bad_request", "provider_id must reference an IP allocation provider")
+			return
+		}
+	}
+	if req.DNSProviderID != nil {
+		dnsProv, err := s.store.GetProviderByID(ctx, *req.DNSProviderID)
+		if err != nil {
+			writeStoreError(w, err, "DNS provider not found", "")
+			return
+		}
+		if dnsProv.Kind != ipmgmt.ProviderKindCloudflare {
+			writeError(w, http.StatusBadRequest, "bad_request", "dns_provider_id must reference a cloudflare provider")
+			return
+		}
+	}
 	if s.ip == nil {
 		writeServiceUnavailable(w, "IP rotation service is not configured")
 		return
 	}
 
+	// Audit recording is delegated to the wired IPService (ipmgmt.RotationManager),
+	// matching UpstreamService to avoid duplicate ip.rotation.* / ip_rotation.* entries.
 	rot, err := s.ip.PlanRotation(ctx, ac.Admin.Username, req)
 	if err != nil {
 		writeIPServiceError(w, err)
 		return
 	}
-	_ = s.auth.Audit().Record(ctx, ac.Admin.Username, "ip.rotation.plan", "ip_rotation", strconv.FormatInt(rot.ID, 10), map[string]any{
-		"node_id": rot.NodeID,
-		"state":   rot.State,
-	})
 	writeJSON(w, http.StatusCreated, ipRotationToDTO(*rot, s.nodeNameMap(ctx)))
 }
 
@@ -1207,6 +1293,7 @@ func (s *Server) routeIPRotationAction(action string) http.HandlerFunc {
 			return
 		}
 
+		// Audit recording is delegated to the wired IPService (ipmgmt.RotationManager).
 		var rot *store.IPRotation
 		switch action {
 		case "gate":
@@ -1225,9 +1312,6 @@ func (s *Server) routeIPRotationAction(action string) http.HandlerFunc {
 			writeIPServiceError(w, err)
 			return
 		}
-		_ = s.auth.Audit().Record(ctx, ac.Admin.Username, "ip.rotation."+action, "ip_rotation", strconv.FormatInt(id, 10), map[string]any{
-			"state": rot.State,
-		})
 		writeJSON(w, http.StatusOK, ipRotationToDTO(*rot, s.nodeNameMap(ctx)))
 	}
 }
@@ -1324,25 +1408,40 @@ func writeUpstreamError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, upstream.ErrNotFound), errors.Is(err, store.ErrNotFound):
 		writeError(w, http.StatusNotFound, "not_found", "upstream or slot not found")
-	case errors.Is(err, upstream.ErrInvalidConfig),
-		errors.Is(err, upstream.ErrUnsupportedProtocol),
-		errors.Is(err, upstream.ErrForbiddenAddress),
-		errors.Is(err, upstream.ErrClusterIPForbidden),
-		errors.Is(err, upstream.ErrNestedProxyChain),
-		errors.Is(err, upstream.ErrInvalidCredentials),
-		errors.Is(err, upstream.ErrInvalidPort),
-		errors.Is(err, upstream.ErrInvalidTag),
-		errors.Is(err, upstream.ErrReservedSlot),
-		errors.Is(err, upstream.ErrInvalidSlotMode),
-		errors.Is(err, upstream.ErrSlotMismatch):
-		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
-	case errors.Is(err, upstream.ErrProbeRequired),
-		errors.Is(err, upstream.ErrProbeFailed),
-		errors.Is(err, upstream.ErrProbeStale),
-		errors.Is(err, upstream.ErrNoRollbackTarget):
-		writeError(w, http.StatusConflict, "conflict", err.Error())
-	case errors.Is(err, upstream.ErrReconcileFailed), errors.Is(err, upstream.ErrRevertFailed):
-		writeError(w, http.StatusBadGateway, "reconcile_failed", err.Error())
+	case errors.Is(err, upstream.ErrUnsupportedProtocol):
+		writeError(w, http.StatusBadRequest, "bad_request", "unsupported upstream protocol")
+	case errors.Is(err, upstream.ErrForbiddenAddress):
+		writeError(w, http.StatusBadRequest, "bad_request", "upstream target address is forbidden")
+	case errors.Is(err, upstream.ErrClusterIPForbidden):
+		writeError(w, http.StatusBadRequest, "bad_request", "upstream target cannot point to a cluster node IP")
+	case errors.Is(err, upstream.ErrNestedProxyChain):
+		writeError(w, http.StatusBadRequest, "bad_request", "nested proxy chains are forbidden")
+	case errors.Is(err, upstream.ErrInvalidCredentials):
+		writeError(w, http.StatusBadRequest, "bad_request", "invalid upstream credentials")
+	case errors.Is(err, upstream.ErrInvalidPort):
+		writeError(w, http.StatusBadRequest, "bad_request", "invalid upstream port")
+	case errors.Is(err, upstream.ErrInvalidTag):
+		writeError(w, http.StatusBadRequest, "bad_request", "invalid upstream tag")
+	case errors.Is(err, upstream.ErrReservedSlot):
+		writeError(w, http.StatusBadRequest, "bad_request", "slot 0 is reserved for direct egress")
+	case errors.Is(err, upstream.ErrInvalidSlotMode):
+		writeError(w, http.StatusBadRequest, "bad_request", "invalid egress slot mode")
+	case errors.Is(err, upstream.ErrSlotMismatch):
+		writeError(w, http.StatusBadRequest, "bad_request", "upstream does not belong to this slot")
+	case errors.Is(err, upstream.ErrInvalidConfig):
+		writeError(w, http.StatusBadRequest, "bad_request", "invalid upstream configuration")
+	case errors.Is(err, upstream.ErrProbeRequired):
+		writeError(w, http.StatusConflict, "conflict", "passing upstream probe is required before apply")
+	case errors.Is(err, upstream.ErrProbeFailed):
+		writeError(w, http.StatusConflict, "conflict", "upstream exit probe failed")
+	case errors.Is(err, upstream.ErrProbeStale):
+		writeError(w, http.StatusConflict, "conflict", "last passing upstream probe is stale")
+	case errors.Is(err, upstream.ErrNoRollbackTarget):
+		writeError(w, http.StatusConflict, "conflict", "no previous slot state available for rollback")
+	case errors.Is(err, upstream.ErrRevertFailed):
+		writeError(w, http.StatusBadGateway, "reconcile_failed", "cluster reconcile failed and automatic rollback failed")
+	case errors.Is(err, upstream.ErrReconcileFailed):
+		writeError(w, http.StatusBadGateway, "reconcile_failed", "cluster reconcile failed")
 	default:
 		writeError(w, http.StatusInternalServerError, "internal_error", "upstream operation failed")
 	}

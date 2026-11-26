@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -355,11 +357,16 @@ func TestAuthTOTPCSRFRateLimitAndStrictJSON(t *testing.T) {
 		t.Fatalf("totp/enable failed: %d %s", rec.Code, rec.Body.String())
 	}
 	var enableResp TOTPEnableResponse
-	if err := json.Unmarshal(rec.Body.Bytes(), &enableResp); err != nil || !enableResp.TOTPEnabled || len(enableResp.RecoveryCodes) != 8 {
+	if err := json.Unmarshal(rec.Body.Bytes(), &enableResp); err != nil || !enableResp.TOTPEnabled || len(enableResp.RecoveryCodes) != 8 || enableResp.CSRFToken == "" {
 		t.Fatalf("unexpected enable response: %s", rec.Body.String())
 	}
+	// Prior session is revoked on TOTP enable; caller receives rotated session + CSRF cookie pair.
+	if oldRec := env.doReq(http.MethodGet, "/api/v1/auth/me", nil, sess); oldRec.Code != http.StatusUnauthorized {
+		t.Fatalf("expected old session revoked after totp/enable, got %d", oldRec.Code)
+	}
+	sess = &clientSession{cookies: rec.Result().Cookies(), csrf: enableResp.CSRFToken}
 
-	// Logout clears cookies and revokes session.
+	// Logout clears cookies and revokes rotated session.
 	rec = env.doReq(http.MethodPost, "/api/v1/auth/logout", nil, sess)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("logout failed: %d", rec.Code)
@@ -411,7 +418,7 @@ func TestAuthTOTPCSRFRateLimitAndStrictJSON(t *testing.T) {
 		t.Fatalf("expected 401 on reused challenge, got %d", rec.Code)
 	}
 
-	// Disable TOTP with current password + single-use recovery code.
+	// Disable TOTP with current password + single-use recovery code rotates session + CSRF.
 	rec = env.doReq(http.MethodPost, "/api/v1/auth/totp/disable", map[string]string{
 		"password": env.adminPwd,
 		"code":     enableResp.RecoveryCodes[0],
@@ -419,6 +426,14 @@ func TestAuthTOTPCSRFRateLimitAndStrictJSON(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("totp/disable failed: %d %s", rec.Code, rec.Body.String())
 	}
+	var disableResp TOTPDisableResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &disableResp); err != nil || disableResp.TOTPEnabled || disableResp.CSRFToken == "" {
+		t.Fatalf("unexpected disable response: %s", rec.Body.String())
+	}
+	if oldRec := env.doReq(http.MethodGet, "/api/v1/auth/me", nil, sess2); oldRec.Code != http.StatusUnauthorized {
+		t.Fatalf("expected old session revoked after totp/disable, got %d", oldRec.Code)
+	}
+	sess2 = &clientSession{cookies: rec.Result().Cookies(), csrf: disableResp.CSRFToken}
 
 	// 8. Rate limiter returns 429 + Retry-After after 4 requests from the same IP.
 	env.advance(2 * time.Minute)
@@ -1164,7 +1179,7 @@ func TestSPAFallbackVsAPI404(t *testing.T) {
 		}
 	}
 
-	// Existing static asset is served directly with immutable caching.
+	// Existing static asset is served directly with immutable caching AND strict CSP.
 	jsRec := env.doReq(http.MethodGet, "/assets/app.js", nil, nil)
 	if jsRec.Code != http.StatusOK || !strings.Contains(jsRec.Body.String(), "console.log") {
 		t.Fatalf("static asset failed: %d %s", jsRec.Code, jsRec.Body.String())
@@ -1172,11 +1187,17 @@ func TestSPAFallbackVsAPI404(t *testing.T) {
 	if !strings.Contains(jsRec.Header().Get("Cache-Control"), "immutable") {
 		t.Fatalf("expected immutable Cache-Control on /assets/app.js, got %q", jsRec.Header().Get("Cache-Control"))
 	}
+	if jsRec.Header().Get("Content-Security-Policy") != spaContentSecurityPolicy {
+		t.Fatalf("missing strict CSP on /assets/app.js: got %q", jsRec.Header().Get("Content-Security-Policy"))
+	}
 
-	// Missing static asset returns 404 (not index.html).
+	// Missing static asset returns 404 (not index.html) with strict CSP.
 	missJS := env.doReq(http.MethodGet, "/assets/missing.js", nil, nil)
 	if missJS.Code != http.StatusNotFound || strings.Contains(missJS.Body.String(), "Waygate SPA") {
 		t.Fatalf("missing asset should 404 without SPA HTML: status=%d body=%s", missJS.Code, missJS.Body.String())
+	}
+	if missJS.Header().Get("Content-Security-Policy") != spaContentSecurityPolicy {
+		t.Fatalf("missing strict CSP on 404 asset response: got %q", missJS.Header().Get("Content-Security-Policy"))
 	}
 
 	// Unknown /api and /api/* routes MUST return JSON 404, NEVER index.html!
@@ -1194,16 +1215,23 @@ func TestSPAFallbackVsAPI404(t *testing.T) {
 		}
 	}
 
-	// Non-GET/HEAD on SPA returns 405.
-	if r := env.doReq(http.MethodPost, "/users", nil, nil); r.Code != http.StatusMethodNotAllowed {
-		t.Fatalf("expected 405 on POST /users, got %d", r.Code)
+	// Non-GET/HEAD on SPA returns 405 with strict CSP.
+	postSPA := env.doReq(http.MethodPost, "/users", nil, nil)
+	if postSPA.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("expected 405 on POST /users, got %d", postSPA.Code)
+	}
+	if postSPA.Header().Get("Content-Security-Policy") != spaContentSecurityPolicy {
+		t.Fatalf("missing strict CSP on 405 SPA response: got %q", postSPA.Header().Get("Content-Security-Policy"))
 	}
 
-	// Explicit nil SPA filesystem always returns 503 cleanly.
+	// Explicit nil SPA filesystem always returns 503 cleanly with strict CSP.
 	nilSPARec := httptest.NewRecorder()
 	newSPAHandler(nil).ServeHTTP(nilSPARec, httptest.NewRequest(http.MethodGet, "http://127.0.0.1:8090/", nil))
 	if nilSPARec.Code != http.StatusServiceUnavailable {
 		t.Fatalf("expected 503 for nil SPA fs, got %d", nilSPARec.Code)
+	}
+	if nilSPARec.Header().Get("Content-Security-Policy") != spaContentSecurityPolicy {
+		t.Fatalf("missing strict CSP on 503 SPA response: got %q", nilSPARec.Header().Get("Content-Security-Policy"))
 	}
 
 	// Default WebFS mirrors web.Embedded() (200 under -tags embedweb, 503 without it),
@@ -1218,5 +1246,668 @@ func TestSPAFallbackVsAPI404(t *testing.T) {
 	}
 	if r := envDefault.doReq(http.MethodGet, "/api/v1/health", nil, nil); r.Code != http.StatusOK {
 		t.Fatalf("health should still work with default WebFS, got %d", r.Code)
+	}
+}
+
+func TestSecureCookiesPolicyAndTrustedProxy(t *testing.T) {
+	// Invalid SecureCookies policy fails closed in server.New.
+	st, err := store.Open(":memory:")
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	defer st.Close()
+	if _, err := New(Config{Store: st, SecureCookies: "lax"}); err == nil {
+		t.Fatal("expected error for invalid SecureCookies policy")
+	}
+
+	// 1. SecureCookies="always" forces Secure=true on plain HTTP across login, me, and logout.
+	envAlways := newTestEnv(t, func(cfg *Config) {
+		cfg.SecureCookies = "always"
+	})
+	loginRec := envAlways.doReq(http.MethodPost, "/api/v1/auth/login", map[string]string{
+		"username": "admin",
+		"password": envAlways.adminPwd,
+	}, nil)
+	if loginRec.Code != http.StatusOK {
+		t.Fatalf("login failed: %d", loginRec.Code)
+	}
+	for _, c := range loginRec.Result().Cookies() {
+		if !c.Secure {
+			t.Fatalf("SecureCookies=always: expected Secure=true on login cookie %s", c.Name)
+		}
+	}
+	var loginResp LoginResponse
+	_ = json.Unmarshal(loginRec.Body.Bytes(), &loginResp)
+	sessAlways := &clientSession{cookies: loginRec.Result().Cookies(), csrf: loginResp.CSRFToken}
+
+	meRec := envAlways.doReq(http.MethodGet, "/api/v1/auth/me", nil, sessAlways)
+	if meRec.Code != http.StatusOK {
+		t.Fatalf("/auth/me failed: %d", meRec.Code)
+	}
+	for _, c := range meRec.Result().Cookies() {
+		if !c.Secure {
+			t.Fatalf("SecureCookies=always: expected Secure=true on /auth/me cookie %s", c.Name)
+		}
+	}
+
+	logoutRec := envAlways.doReq(http.MethodPost, "/api/v1/auth/logout", nil, sessAlways)
+	if logoutRec.Code != http.StatusOK {
+		t.Fatalf("logout failed: %d", logoutRec.Code)
+	}
+	for _, c := range logoutRec.Result().Cookies() {
+		if !c.Secure {
+			t.Fatalf("SecureCookies=always: expected Secure=true on logout clear cookie %s", c.Name)
+		}
+	}
+
+	// 2. SecureCookies="never" forces Secure=false even over direct TLS.
+	envNever := newTestEnv(t, func(cfg *Config) {
+		cfg.SecureCookies = "never"
+	})
+	tlsReq := httptest.NewRequest(http.MethodPost, "https://admin.example.com/api/v1/auth/login",
+		strings.NewReader(`{"username":"admin","password":"`+envNever.adminPwd+`"}`))
+	tlsReq.Host = "admin.example.com"
+	tlsReq.TLS = &tls.ConnectionState{}
+	tlsReq.Header.Set("Content-Type", "application/json")
+	tlsReq.Header.Set("Origin", "https://admin.example.com")
+	tlsReq.Header.Set("Sec-Fetch-Site", "same-origin")
+	tlsRec := httptest.NewRecorder()
+	envNever.srv.ServeHTTP(tlsRec, tlsReq)
+	if tlsRec.Code != http.StatusOK {
+		t.Fatalf("TLS login failed: %d %s", tlsRec.Code, tlsRec.Body.String())
+	}
+	for _, c := range tlsRec.Result().Cookies() {
+		if c.Secure {
+			t.Fatalf("SecureCookies=never: expected Secure=false even on TLS for %s", c.Name)
+		}
+	}
+
+	// 3. SecureCookies="auto" + TrustProxyClient=true trusts rightmost X-Forwarded-Proto ONLY from loopback.
+	envProxy := newTestEnv(t, func(cfg *Config) {
+		cfg.SecureCookies = "auto"
+		cfg.TrustProxyClient = true
+	})
+	proxyReq := httptest.NewRequest(http.MethodPost, "http://admin.example.com/api/v1/auth/login",
+		strings.NewReader(`{"username":"admin","password":"`+envProxy.adminPwd+`"}`))
+	proxyReq.Host = "admin.example.com"
+	proxyReq.RemoteAddr = "127.0.0.1:43210"
+	proxyReq.Header.Set("Content-Type", "application/json")
+	proxyReq.Header.Add("X-Forwarded-Proto", "http")
+	proxyReq.Header.Add("X-Forwarded-Proto", "http, https")
+	proxyReq.Header.Set("Origin", "https://admin.example.com")
+	proxyReq.Header.Set("Sec-Fetch-Site", "same-origin")
+	proxyRec := httptest.NewRecorder()
+	envProxy.srv.ServeHTTP(proxyRec, proxyReq)
+	if proxyRec.Code != http.StatusOK {
+		t.Fatalf("trusted proxy login failed: %d %s", proxyRec.Code, proxyRec.Body.String())
+	}
+	for _, c := range proxyRec.Result().Cookies() {
+		if !c.Secure {
+			t.Fatalf("expected Secure=true for rightmost https X-Forwarded-Proto from loopback on %s", c.Name)
+		}
+	}
+
+	// Non-loopback client spoofing X-Forwarded-Proto: https with Origin: https:// must be blocked.
+	spoofReq := httptest.NewRequest(http.MethodPost, "http://admin.example.com/api/v1/auth/login",
+		strings.NewReader(`{"username":"admin","password":"`+envProxy.adminPwd+`"}`))
+	spoofReq.Host = "admin.example.com"
+	spoofReq.RemoteAddr = "198.51.100.20:43210"
+	spoofReq.Header.Set("Content-Type", "application/json")
+	spoofReq.Header.Set("X-Forwarded-Proto", "https")
+	spoofReq.Header.Set("Origin", "https://admin.example.com")
+	spoofReq.Header.Set("Sec-Fetch-Site", "same-origin")
+	spoofRec := httptest.NewRecorder()
+	envProxy.srv.ServeHTTP(spoofRec, spoofReq)
+	if spoofRec.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 when non-loopback client spoofs X-Forwarded-Proto, got %d", spoofRec.Code)
+	}
+}
+
+func TestTOTPEnableDisableRateLimitAndSessionRevocation(t *testing.T) {
+	var env *testEnv
+	env = newTestEnv(t, func(cfg *Config) {
+		cfg.RateLimiter = auth.NewRateLimiter(auth.RateLimiterConfig{
+			Limit:      2,
+			Window:     time.Minute,
+			MaxEntries: 32,
+			Now:        func() time.Time { return env.currentTime() },
+		})
+	})
+
+	// Create two sessions for the same admin (caller + stolen session).
+	sessCaller := env.login(t)
+	sessStolen := env.login(t)
+	env.advance(2 * time.Minute)
+
+	// Setup TOTP.
+	setupRec := env.doReq(http.MethodPost, "/api/v1/auth/totp/setup", nil, sessCaller)
+	if setupRec.Code != http.StatusOK {
+		t.Fatalf("totp/setup failed: %d", setupRec.Code)
+	}
+	var setupResp TOTPSetupResponse
+	_ = json.Unmarshal(setupRec.Body.Bytes(), &setupResp)
+
+	// Rate limit on /api/v1/auth/totp/enable: 2 wrong attempts -> 3rd returns 429 rate_limited.
+	for i := 0; i < 2; i++ {
+		r := env.doReq(http.MethodPost, "/api/v1/auth/totp/enable", map[string]string{"code": "000000"}, sessCaller)
+		if r.Code != http.StatusBadRequest {
+			t.Fatalf("enable attempt %d: expected 400, got %d", i+1, r.Code)
+		}
+	}
+	r429 := env.doReq(http.MethodPost, "/api/v1/auth/totp/enable", map[string]string{"code": "000000"}, sessCaller)
+	if r429.Code != http.StatusTooManyRequests || r429.Header().Get("Retry-After") == "" {
+		t.Fatalf("expected 429 on totp/enable abuse, got status=%d headers=%+v", r429.Code, r429.Header())
+	}
+
+	// Reset window, enable TOTP -> stolen session AND old caller session are revoked, rotated session works.
+	env.advance(2 * time.Minute)
+	code1, _ := auth.GenerateTOTPCode(setupResp.Secret, env.currentTime())
+	enRec := env.doReq(http.MethodPost, "/api/v1/auth/totp/enable", map[string]string{"code": code1}, sessCaller)
+	if enRec.Code != http.StatusOK {
+		t.Fatalf("totp/enable failed: %d %s", enRec.Code, enRec.Body.String())
+	}
+	var enResp TOTPEnableResponse
+	_ = json.Unmarshal(enRec.Body.Bytes(), &enResp)
+	if r := env.doReq(http.MethodGet, "/api/v1/auth/me", nil, sessStolen); r.Code != http.StatusUnauthorized {
+		t.Fatalf("expected stolen session revoked on totp/enable, got %d", r.Code)
+	}
+	if r := env.doReq(http.MethodGet, "/api/v1/auth/me", nil, sessCaller); r.Code != http.StatusUnauthorized {
+		t.Fatalf("expected old caller session revoked on totp/enable, got %d", r.Code)
+	}
+	sessRotated := &clientSession{cookies: enRec.Result().Cookies(), csrf: enResp.CSRFToken}
+	if r := env.doReq(http.MethodGet, "/api/v1/auth/me", nil, sessRotated); r.Code != http.StatusOK {
+		t.Fatalf("expected rotated session valid after totp/enable, got %d", r.Code)
+	}
+
+	// Rate limit on /api/v1/auth/totp/disable: 2 wrong attempts -> 3rd returns 429 rate_limited.
+	env.advance(2 * time.Minute)
+	for i := 0; i < 2; i++ {
+		r := env.doReq(http.MethodPost, "/api/v1/auth/totp/disable", map[string]string{
+			"password": env.adminPwd,
+			"code":     "000000",
+		}, sessRotated)
+		if r.Code != http.StatusBadRequest {
+			t.Fatalf("disable attempt %d: expected 400, got %d", i+1, r.Code)
+		}
+	}
+	d429 := env.doReq(http.MethodPost, "/api/v1/auth/totp/disable", map[string]string{
+		"password": env.adminPwd,
+		"code":     "000000",
+	}, sessRotated)
+	if d429.Code != http.StatusTooManyRequests || d429.Header().Get("Retry-After") == "" {
+		t.Fatalf("expected 429 on totp/disable abuse, got status=%d headers=%+v", d429.Code, d429.Header())
+	}
+}
+
+func TestAuthEndpointsRequireJSONContentType(t *testing.T) {
+	env := newTestEnv(t)
+	sess := env.login(t)
+
+	endpoints := []struct {
+		path string
+		body string
+		auth bool
+	}{
+		{"/api/v1/auth/login", `{"username":"admin","password":"x"}`, false},
+		{"/api/v1/auth/totp", `{"challenge_token":"abc","code":"123456"}`, false},
+		{"/api/v1/auth/totp/enable", `{"code":"123456"}`, true},
+		{"/api/v1/auth/totp/disable", `{"password":"x","code":"123456"}`, true},
+	}
+
+	badContentTypes := []string{"", "text/plain", "application/x-www-form-urlencoded", "multipart/form-data"}
+	for _, ep := range endpoints {
+		for _, ct := range badContentTypes {
+			req := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:8090"+ep.path, strings.NewReader(ep.body))
+			req.Host = "127.0.0.1:8090"
+			req.RemoteAddr = "192.0.2.50:40000"
+			req.Header.Set("Origin", "http://127.0.0.1:8090")
+			req.Header.Set("Sec-Fetch-Site", "same-origin")
+			if ct != "" {
+				req.Header.Set("Content-Type", ct)
+			}
+			if ep.auth {
+				for _, c := range sess.cookies {
+					req.AddCookie(c)
+				}
+				req.Header.Set(auth.CSRFHeaderName, sess.csrf)
+			}
+			rec := httptest.NewRecorder()
+			env.srv.ServeHTTP(rec, req)
+			if rec.Code != http.StatusUnsupportedMediaType {
+				t.Fatalf("%s with Content-Type=%q: expected 415, got %d body=%s", ep.path, ct, rec.Code, rec.Body.String())
+			}
+		}
+	}
+
+	// Explicit application/json; charset=utf-8 is accepted.
+	okReq := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:8090/api/v1/auth/login",
+		strings.NewReader(`{"username":"admin","password":"`+env.adminPwd+`"}`))
+	okReq.Host = "127.0.0.1:8090"
+	okReq.RemoteAddr = "192.0.2.50:40001"
+	okReq.Header.Set("Content-Type", "application/json; charset=utf-8")
+	okReq.Header.Set("Origin", "http://127.0.0.1:8090")
+	okReq.Header.Set("Sec-Fetch-Site", "same-origin")
+	okRec := httptest.NewRecorder()
+	env.srv.ServeHTTP(okRec, okReq)
+	if okRec.Code != http.StatusOK {
+		t.Fatalf("expected 200 with application/json; charset=utf-8, got %d body=%s", okRec.Code, okRec.Body.String())
+	}
+}
+
+func TestValidateAgentAddrStrictLiteralIP(t *testing.T) {
+	env := newTestEnv(t)
+	sess := env.login(t)
+
+	validAddrs := []struct {
+		in   string
+		want string
+	}{
+		{"127.0.0.1:9223", "127.0.0.1:9223"},
+		{"[::1]:9223", "[::1]:9223"},
+		{"10.250.0.1:9223", "10.250.0.1:9223"},
+		{"172.28.240.2:9223", "172.28.240.2:9223"},
+		{"192.168.10.5:9223", "192.168.10.5:9223"},
+		{"[fd00:0db8::0001]:9223", "[fd00:db8::1]:9223"},
+	}
+	for i, tc := range validAddrs {
+		rec := env.doReq(http.MethodPost, "/api/v1/nodes", map[string]any{
+			"name":       "node-valid-" + strconv.Itoa(i),
+			"role":       "exit",
+			"agent_addr": tc.in,
+		}, sess)
+		if rec.Code != http.StatusCreated {
+			t.Fatalf("expected valid agent_addr %q accepted, got %d body=%s", tc.in, rec.Code, rec.Body.String())
+		}
+		var dto NodeDTO
+		_ = json.Unmarshal(rec.Body.Bytes(), &dto)
+		if dto.AgentAddr != tc.want {
+			t.Fatalf("canonical agent_addr for %q = %q, want %q", tc.in, dto.AgentAddr, tc.want)
+		}
+	}
+
+	invalidAddrs := []string{
+		"evil.example.com:9223",
+		"agent.internal:9223",
+		"localhost:9223",
+		"exit-1.wg:9223",
+		"https://10.250.0.1:9223",
+		"http://127.0.0.1:9223",
+		"10.250.0.1:+9223",
+		"10.250.0.1:09223",
+		"10.250.0.1:0",
+		"10.250.0.1:65536",
+		"198.51.100.5:9223",
+		"[2001:db8::1]:9223",
+		"100.64.0.1:9223",
+		"169.254.1.1:9223",
+		"[fe80::1]:9223",
+		"[fd00:db8::1%eth0]:9223",
+		"[::ffff:10.250.0.1]:9223",
+		"[127.0.0.1]:9223",
+		"0.0.0.0:9223",
+		"[::]:9223",
+		"127.1:9223",
+		"0177.0.0.1:9223",
+	}
+	for i, bad := range invalidAddrs {
+		rec := env.doReq(http.MethodPost, "/api/v1/nodes", map[string]any{
+			"name":       "node-bad-" + strconv.Itoa(i),
+			"role":       "relay",
+			"agent_addr": bad,
+		}, sess)
+		if rec.Code != http.StatusBadRequest {
+			t.Fatalf("expected 400 for invalid agent_addr %q, got %d body=%s", bad, rec.Code, rec.Body.String())
+		}
+	}
+}
+
+type capturingIPSvc struct {
+	mockIPSvc
+	lastReq PlanRotationRequest
+}
+
+func (c *capturingIPSvc) PlanRotation(ctx context.Context, actor string, req PlanRotationRequest) (*store.IPRotation, error) {
+	c.lastReq = req
+	return c.mockIPSvc.PlanRotation(ctx, actor, req)
+}
+
+func TestIPRotationPlanExtendedFieldsAndNoDuplicateAudit(t *testing.T) {
+	env := newTestEnv(t)
+	sess := env.login(t)
+	ctx := context.Background()
+
+	node := &store.Node{Name: "exit-rot", Role: "exit", AgentAddr: "10.250.0.10:9223", PublicIPv4: "198.51.100.10", Enabled: true}
+	if err := env.st.CreateNode(ctx, node); err != nil {
+		t.Fatalf("CreateNode: %v", err)
+	}
+
+	// Seed cloudflare, hetzner, and manual providers.
+	cfProv := &store.Provider{Name: "cf-dns", Kind: ipmgmt.ProviderKindCloudflare}
+	if err := env.st.CreateProvider(ctx, cfProv); err != nil {
+		t.Fatalf("CreateProvider cf: %v", err)
+	}
+	hzProv := &store.Provider{Name: "hz-ip", Kind: ipmgmt.ProviderKindHetzner}
+	if err := env.st.CreateProvider(ctx, hzProv); err != nil {
+		t.Fatalf("CreateProvider hz: %v", err)
+	}
+	manProv := &store.Provider{Name: "man-ip", Kind: ipmgmt.ProviderKindManual}
+	if err := env.st.CreateProvider(ctx, manProv); err != nil {
+		t.Fatalf("CreateProvider manual: %v", err)
+	}
+
+	capIP := &capturingIPSvc{mockIPSvc: mockIPSvc{st: env.st}}
+	env.srv.ip = capIP
+
+	// Invalid plans fail closed.
+	badCases := []struct {
+		name       string
+		payload    map[string]any
+		wantStatus int
+	}{
+		{"dns_provider_zero", map[string]any{"node_id": node.ID, "new_ipv4": "203.0.113.50", "dns_provider_id": 0}, http.StatusBadRequest},
+		{"dns_provider_neg", map[string]any{"node_id": node.ID, "new_ipv4": "203.0.113.50", "dns_provider_id": -3}, http.StatusBadRequest},
+		{"dns_provider_missing", map[string]any{"node_id": node.ID, "new_ipv4": "203.0.113.50", "dns_provider_id": 9999}, http.StatusNotFound},
+		{"dns_provider_not_cloudflare", map[string]any{"node_id": node.ID, "new_ipv4": "203.0.113.50", "dns_provider_id": hzProv.ID}, http.StatusBadRequest},
+		{"dns_provider_manual", map[string]any{"node_id": node.ID, "new_ipv4": "203.0.113.50", "dns_provider_id": manProv.ID}, http.StatusBadRequest},
+		{"conflict_v4_manual_and_alloc", map[string]any{"node_id": node.ID, "provider_id": hzProv.ID, "new_ipv4": "203.0.113.50", "allocate_ipv4": true}, http.StatusBadRequest},
+		{"conflict_v6_manual_and_alloc", map[string]any{"node_id": node.ID, "provider_id": hzProv.ID, "new_ipv6": "2001:db8::50", "allocate_ipv6": true}, http.StatusBadRequest},
+		{"no_ip_or_allocate", map[string]any{"node_id": node.ID, "provider_id": hzProv.ID}, http.StatusBadRequest},
+		{"alloc_without_provider", map[string]any{"node_id": node.ID, "allocate_ipv4": true}, http.StatusBadRequest},
+		{"alloc_with_manual_provider", map[string]any{"node_id": node.ID, "provider_id": manProv.ID, "allocate_ipv4": true}, http.StatusBadRequest},
+		{"alloc_with_cloudflare_provider", map[string]any{"node_id": node.ID, "provider_id": cfProv.ID, "allocate_ipv6": true}, http.StatusBadRequest},
+		{"provider_not_found", map[string]any{"node_id": node.ID, "provider_id": 8888, "allocate_ipv4": true}, http.StatusNotFound},
+	}
+	for _, tc := range badCases {
+		r := env.doReq(http.MethodPost, "/api/v1/ip/rotations/plan", tc.payload, sess)
+		if r.Code != tc.wantStatus {
+			t.Fatalf("%s: status=%d, want %d (body=%s)", tc.name, r.Code, tc.wantStatus, r.Body.String())
+		}
+	}
+
+	// Valid plan with hetzner provider + cloudflare DNS provider + allocate_ipv4 & allocate_ipv6.
+	rec := env.doReq(http.MethodPost, "/api/v1/ip/rotations/plan", map[string]any{
+		"node_id":         node.ID,
+		"provider_id":     hzProv.ID,
+		"dns_provider_id": cfProv.ID,
+		"allocate_ipv4":   true,
+		"allocate_ipv6":   true,
+		"domain":          "exit.example.com",
+	}, sess)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("valid extended rotation plan failed: %d %s", rec.Code, rec.Body.String())
+	}
+	if capIP.lastReq.DNSProviderID == nil || *capIP.lastReq.DNSProviderID != cfProv.ID ||
+		!capIP.lastReq.AllocateIPv4 || !capIP.lastReq.AllocateIPv6 || capIP.lastReq.Domain != "exit.example.com" {
+		t.Fatalf("unexpected forwarded PlanRotationRequest: %+v", capIP.lastReq)
+	}
+
+	// Run gate -> cutover -> verify -> rollback and verify handlers_ops.go did NOT double-record ip.rotation.* audit rows.
+	var rot IPRotationDTO
+	_ = json.Unmarshal(rec.Body.Bytes(), &rot)
+	rotIDStr := strconv.FormatInt(rot.ID, 10)
+	for _, act := range []string{"gate", "cutover", "verify", "rollback"} {
+		r := env.doReq(http.MethodPost, "/api/v1/ip/rotations/"+rotIDStr+"/"+act, nil, sess)
+		if r.Code != http.StatusOK {
+			t.Fatalf("rotation %s failed: %d %s", act, r.Code, r.Body.String())
+		}
+	}
+	logs, err := env.st.ListAuditLogs(ctx, store.AuditLogFilter{Limit: 100})
+	if err != nil {
+		t.Fatalf("ListAuditLogs: %v", err)
+	}
+	for _, l := range logs {
+		if strings.HasPrefix(l.Action, "ip.rotation.") {
+			t.Fatalf("handlers_ops.go must delegate rotation audit to IPService, found duplicate entry %+v", l)
+		}
+	}
+}
+
+type mockLiveSyncNodeController struct {
+	mockNodeController
+	liveSyncCalls int
+	liveSyncErr   error
+}
+
+func (m *mockLiveSyncNodeController) SyncUsersLive(_ context.Context) error {
+	m.liveSyncCalls++
+	return m.liveSyncErr
+}
+
+func TestUserMutationsTriggerLiveUserSync(t *testing.T) {
+	nc := &mockLiveSyncNodeController{}
+	env := newTestEnv(t, func(cfg *Config) {
+		cfg.Nodes = nc
+	})
+	sess := env.login(t)
+
+	// 1. Creating an active user triggers SyncUsersLive.
+	r := env.doReq(http.MethodPost, "/api/v1/users", map[string]any{
+		"username":      "live-alice",
+		"status":        "active",
+		"assigned_slot": 0,
+		"allow_direct":  true,
+	}, sess)
+	if r.Code != http.StatusCreated || nc.liveSyncCalls != 1 {
+		t.Fatalf("create active user: status=%d calls=%d body=%s", r.Code, nc.liveSyncCalls, r.Body.String())
+	}
+	var alice UserDTO
+	_ = json.Unmarshal(r.Body.Bytes(), &alice)
+	aliceID := strconv.FormatInt(alice.ID, 10)
+
+	// 2. Creating a disabled user does NOT trigger SyncUsersLive.
+	r = env.doReq(http.MethodPost, "/api/v1/users", map[string]any{
+		"username": "inactive-bob",
+		"status":   "disabled",
+	}, sess)
+	if r.Code != http.StatusCreated || nc.liveSyncCalls != 1 {
+		t.Fatalf("create disabled user should not sync: status=%d calls=%d", r.Code, nc.liveSyncCalls)
+	}
+	var bob UserDTO
+	_ = json.Unmarshal(r.Body.Bytes(), &bob)
+	bobID := strconv.FormatInt(bob.ID, 10)
+
+	// 3. Patching note-only on active user does NOT trigger SyncUsersLive.
+	r = env.doReq(http.MethodPatch, "/api/v1/users/"+aliceID, map[string]any{"note": "updated note"}, sess)
+	if r.Code != http.StatusOK || nc.liveSyncCalls != 1 {
+		t.Fatalf("note-only patch should not sync: status=%d calls=%d", r.Code, nc.liveSyncCalls)
+	}
+
+	// 4. Patching assigned_slot on active user triggers SyncUsersLive.
+	r = env.doReq(http.MethodPatch, "/api/v1/users/"+aliceID, map[string]any{"assigned_slot": 1}, sess)
+	if r.Code != http.StatusOK || nc.liveSyncCalls != 2 {
+		t.Fatalf("slot change on active user should sync: status=%d calls=%d", r.Code, nc.liveSyncCalls)
+	}
+
+	// 5. Patching allow_direct on active user triggers SyncUsersLive.
+	r = env.doReq(http.MethodPatch, "/api/v1/users/"+aliceID, map[string]any{"allow_direct": false}, sess)
+	if r.Code != http.StatusOK || nc.liveSyncCalls != 3 {
+		t.Fatalf("allow_direct change on active user should sync: status=%d calls=%d", r.Code, nc.liveSyncCalls)
+	}
+
+	// 6. Disabling active user triggers SyncUsersLive; deleting disabled bob does NOT.
+	r = env.doReq(http.MethodPatch, "/api/v1/users/"+aliceID, map[string]any{"status": "disabled"}, sess)
+	if r.Code != http.StatusOK || nc.liveSyncCalls != 4 {
+		t.Fatalf("disabling active user should sync: status=%d calls=%d", r.Code, nc.liveSyncCalls)
+	}
+	r = env.doReq(http.MethodDelete, "/api/v1/users/"+bobID, nil, sess)
+	if r.Code != http.StatusOK || nc.liveSyncCalls != 4 {
+		t.Fatalf("deleting disabled user should not sync: status=%d calls=%d", r.Code, nc.liveSyncCalls)
+	}
+
+	// 7. Re-activating alice with SyncUsersLive failing preserves DB write and surfaces warning header without leaking raw error.
+	nc.liveSyncErr = errors.New("dial tcp 10.250.0.1:9223: internal-secret-canary")
+	r = env.doReq(http.MethodPatch, "/api/v1/users/"+aliceID, map[string]any{"status": "active"}, sess)
+	if r.Code != http.StatusOK || nc.liveSyncCalls != 5 {
+		t.Fatalf("re-activating user when sync fails must preserve DB write: status=%d calls=%d", r.Code, nc.liveSyncCalls)
+	}
+	if r.Header().Get("X-Waygate-Sync-Warning") != "live user sync failed" {
+		t.Fatalf("expected X-Waygate-Sync-Warning header, got %q", r.Header().Get("X-Waygate-Sync-Warning"))
+	}
+	if strings.Contains(r.Body.String(), "internal-secret-canary") || strings.Contains(r.Header().Get("X-Waygate-Sync-Warning"), "internal-secret-canary") {
+		t.Fatal("raw sync error must not leak to HTTP response")
+	}
+	storedAlice, err := env.st.GetUserByID(context.Background(), alice.ID)
+	if err != nil || storedAlice.Status != "active" {
+		t.Fatalf("expected DB write preserved as active, got %+v err=%v", storedAlice, err)
+	}
+
+	// 8. Deleting active user triggers SyncUsersLive.
+	nc.liveSyncErr = nil
+	r = env.doReq(http.MethodDelete, "/api/v1/users/"+aliceID, nil, sess)
+	if r.Code != http.StatusOK || nc.liveSyncCalls != 6 {
+		t.Fatalf("deleting active user should sync: status=%d calls=%d", r.Code, nc.liveSyncCalls)
+	}
+}
+
+type mockLatestMetricStore struct {
+	sample     *store.MetricSample
+	err        error
+	getCalls   int
+	listCalls  int
+	listResult []store.MetricSample
+}
+
+func (m *mockLatestMetricStore) GetLatestMetricSample(_ context.Context, _ int64) (*store.MetricSample, error) {
+	m.getCalls++
+	return m.sample, m.err
+}
+
+func (m *mockLatestMetricStore) ListMetricSamples(_ context.Context, _ int64, _, _ int64) ([]store.MetricSample, error) {
+	m.listCalls++
+	return m.listResult, nil
+}
+
+type mockListerOnlyMetricStore struct {
+	listCalls  int
+	listResult []store.MetricSample
+}
+
+func (m *mockListerOnlyMetricStore) ListMetricSamples(_ context.Context, _ int64, _, _ int64) ([]store.MetricSample, error) {
+	m.listCalls++
+	return m.listResult, nil
+}
+
+func TestMetricsSummaryUsesGetLatestMetricSampleFastPath(t *testing.T) {
+	env := newTestEnv(t)
+	sess := env.login(t)
+	ctx := context.Background()
+
+	node := &store.Node{Name: "exit-fast", Role: "exit", AgentAddr: "10.250.0.11:9223", PublicIPv4: "198.51.100.11", Enabled: true}
+	if err := env.st.CreateNode(ctx, node); err != nil {
+		t.Fatalf("CreateNode: %v", err)
+	}
+
+	fastMock := &mockLatestMetricStore{
+		sample: &store.MetricSample{
+			NodeID:        node.ID,
+			TS:            env.currentTime().Unix(),
+			CPUPct:        47.5,
+			MemUsedBytes:  1024,
+			MemTotalBytes: 4096,
+			XrayUp:        true,
+			ActiveUsers:   7,
+		},
+	}
+	env.srv.latestMetricOverride = fastMock
+
+	rec := env.doReq(http.MethodGet, "/api/v1/metrics/summary", nil, sess)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("metrics/summary failed: %d %s", rec.Code, rec.Body.String())
+	}
+	if fastMock.getCalls != 1 || fastMock.listCalls != 0 {
+		t.Fatalf("expected O(1) GetLatestMetricSample called once and ListMetricSamples never called, got get=%d list=%d", fastMock.getCalls, fastMock.listCalls)
+	}
+	var summary MetricsSummaryResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &summary); err != nil || len(summary.Nodes) != 1 || summary.Nodes[0].CPUPct != 47.5 || summary.Nodes[0].ActiveUsers != 7 {
+		t.Fatalf("unexpected summary from fast path: %s", rec.Body.String())
+	}
+
+	// When GetLatestMetricSample returns ErrNotFound, it must NOT fall back to ListMetricSamples.
+	fastMock.sample = nil
+	fastMock.err = store.ErrNotFound
+	rec2 := env.doReq(http.MethodGet, "/api/v1/metrics/summary", nil, sess)
+	if rec2.Code != http.StatusOK || fastMock.listCalls != 0 {
+		t.Fatalf("ErrNotFound must not fall back to ListMetricSamples: status=%d listCalls=%d", rec2.Code, fastMock.listCalls)
+	}
+
+	// Fallback path works when store implements only ListMetricSamples.
+	fallbackMock := &mockListerOnlyMetricStore{
+		listResult: []store.MetricSample{{NodeID: node.ID, CPUPct: 22.0, XrayUp: true}},
+	}
+	got, ok := fetchLatestMetricSample(ctx, fallbackMock, node.ID, env.currentTime())
+	if !ok || got.CPUPct != 22.0 || fallbackMock.listCalls != 1 {
+		t.Fatalf("fallback lister failed: ok=%v sample=%+v listCalls=%d", ok, got, fallbackMock.listCalls)
+	}
+}
+
+type brokenLabelUpstreamSvc struct {
+	mockUpstreamSvc
+}
+
+func (b *brokenLabelUpstreamSvc) SetSlotMode(_ context.Context, _ string, slot int, mode string) (*store.EgressSlot, error) {
+	// Return a slot missing TransitUUID (not persisted in store), forcing UpsertEgressSlot to fail.
+	return &store.EgressSlot{Slot: slot, Mode: mode, TransitUUID: ""}, nil
+}
+
+func TestSlotApplyLabelUpsertErrorIsSurfaced(t *testing.T) {
+	env := newTestEnv(t)
+	sess := env.login(t)
+	env.srv.upstreams = &brokenLabelUpstreamSvc{mockUpstreamSvc: mockUpstreamSvc{st: env.st}}
+
+	rec := env.doReq(http.MethodPost, "/api/v1/slots/2/apply", map[string]any{
+		"mode":  "direct",
+		"label": "Broken Label",
+	}, sess)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 when UpsertEgressSlot fails for label persistence, got %d body=%s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestWriteUpstreamErrorNoRawLeak(t *testing.T) {
+	t.Parallel()
+
+	canary := "CANARY-INTERNAL-10.250.9.9:9223-SECRET"
+	cases := []struct {
+		name       string
+		err        error
+		wantStatus int
+		wantCode   string
+	}{
+		{"not_found", fmt.Errorf("%w: %s", upstream.ErrNotFound, canary), http.StatusNotFound, "not_found"},
+		{"invalid_config", fmt.Errorf("%w: %s", upstream.ErrInvalidConfig, canary), http.StatusBadRequest, "bad_request"},
+		{"unsupported_protocol", fmt.Errorf("%w: %s", upstream.ErrUnsupportedProtocol, canary), http.StatusBadRequest, "bad_request"},
+		{"forbidden_addr", fmt.Errorf("%w: %s", upstream.ErrForbiddenAddress, canary), http.StatusBadRequest, "bad_request"},
+		{"cluster_ip", fmt.Errorf("%w: %s", upstream.ErrClusterIPForbidden, canary), http.StatusBadRequest, "bad_request"},
+		{"nested_chain", fmt.Errorf("%w: %s", upstream.ErrNestedProxyChain, canary), http.StatusBadRequest, "bad_request"},
+		{"invalid_creds", fmt.Errorf("%w: %s", upstream.ErrInvalidCredentials, canary), http.StatusBadRequest, "bad_request"},
+		{"invalid_port", fmt.Errorf("%w: %s", upstream.ErrInvalidPort, canary), http.StatusBadRequest, "bad_request"},
+		{"invalid_tag", fmt.Errorf("%w: %s", upstream.ErrInvalidTag, canary), http.StatusBadRequest, "bad_request"},
+		{"reserved_slot", fmt.Errorf("%w: %s", upstream.ErrReservedSlot, canary), http.StatusBadRequest, "bad_request"},
+		{"invalid_slot_mode", fmt.Errorf("%w: %s", upstream.ErrInvalidSlotMode, canary), http.StatusBadRequest, "bad_request"},
+		{"slot_mismatch", fmt.Errorf("%w: %s", upstream.ErrSlotMismatch, canary), http.StatusBadRequest, "bad_request"},
+		{"probe_required", fmt.Errorf("%w: %s", upstream.ErrProbeRequired, canary), http.StatusConflict, "conflict"},
+		{"probe_failed", fmt.Errorf("%w: %s", upstream.ErrProbeFailed, canary), http.StatusConflict, "conflict"},
+		{"probe_stale", fmt.Errorf("%w: %s", upstream.ErrProbeStale, canary), http.StatusConflict, "conflict"},
+		{"no_rollback", fmt.Errorf("%w: %s", upstream.ErrNoRollbackTarget, canary), http.StatusConflict, "conflict"},
+		{"reconcile_failed", fmt.Errorf("%w: %s", upstream.ErrReconcileFailed, canary), http.StatusBadGateway, "reconcile_failed"},
+		{"revert_failed", fmt.Errorf("%w: %w: %s", upstream.ErrReconcileFailed, upstream.ErrRevertFailed, canary), http.StatusBadGateway, "reconcile_failed"},
+		{"unknown", errors.New(canary), http.StatusInternalServerError, "internal_error"},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			rec := httptest.NewRecorder()
+			writeUpstreamError(rec, tc.err)
+			if rec.Code != tc.wantStatus {
+				t.Fatalf("status=%d, want %d (body=%s)", rec.Code, tc.wantStatus, rec.Body.String())
+			}
+			if strings.Contains(rec.Body.String(), canary) {
+				t.Fatalf("writeUpstreamError leaked raw error detail: %s", rec.Body.String())
+			}
+			var env ErrorEnvelope
+			if err := json.Unmarshal(rec.Body.Bytes(), &env); err != nil || env.Code != tc.wantCode || env.Error == "" {
+				t.Fatalf("unexpected error envelope: %s", rec.Body.String())
+			}
+		})
 	}
 }

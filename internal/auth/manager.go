@@ -410,9 +410,93 @@ func (m *Manager) BeginTOTPSetup(ctx context.Context, adminID int64) (*TOTPSetup
 }
 
 // EnableTOTP verifies a live 6-digit TOTP code against the pending encrypted secret,
-// enables TOTP on the admin account, generates 8 recovery codes (stored as salted SHA-256),
-// and returns the plaintext recovery codes ONCE.
+// enables TOTP on the admin account, revokes all existing sessions for that admin,
+// generates 8 recovery codes (stored as salted SHA-256), and returns the plaintext
+// recovery codes ONCE.
 func (m *Manager) EnableTOTP(ctx context.Context, adminID int64, code string) ([]string, error) {
+	codes, _, err := m.enableTOTP(ctx, adminID, code, false)
+	return codes, err
+}
+
+// EnableTOTPAndRotateSession enables TOTP, revokes all existing sessions for the admin,
+// and atomically issues a fresh session + CSRF token pair for the current caller.
+func (m *Manager) EnableTOTPAndRotateSession(ctx context.Context, adminID int64, code string) ([]string, *LoginResult, error) {
+	return m.enableTOTP(ctx, adminID, code, true)
+}
+
+func (m *Manager) enableTOTP(ctx context.Context, adminID int64, code string, rotateSession bool) ([]string, *LoginResult, error) {
+	if m.cipher == nil {
+		return nil, nil, ErrEncryptionRequired
+	}
+	m.totpMu.Lock()
+	defer m.totpMu.Unlock()
+
+	admin, err := m.store.GetAdminByID(ctx, adminID)
+	if err != nil {
+		return nil, nil, err
+	}
+	if admin.TOTPEnabled {
+		return nil, nil, ErrTOTPAlreadyEnabled
+	}
+	if admin.TOTPSecretEnc == "" {
+		return nil, nil, ErrTOTPNotSetup
+	}
+
+	secret, err := m.cipher.DecryptString(admin.TOTPSecretEnc)
+	if err != nil {
+		return nil, nil, fmt.Errorf("auth: decrypt pending TOTP secret: %w", err)
+	}
+
+	step, ok, err := VerifyTOTPCode(secret, code, m.Now())
+	if err != nil || !ok {
+		return nil, nil, ErrInvalidTOTPCode
+	}
+
+	recoveryCodes, hashesJSON, err := GenerateRecoveryCodes()
+	if err != nil {
+		return nil, nil, err
+	}
+	if err := m.store.UpdateAdminTOTP(ctx, admin.ID, admin.TOTPSecretEnc, true, hashesJSON); err != nil {
+		return nil, nil, err
+	}
+	// Mark the setup verification step so the same 30s code cannot be replayed on immediate login.
+	m.replay.checkAndMark(admin.ID, step)
+
+	revoked, err := m.store.DeleteSessionsByAdminID(ctx, admin.ID)
+	if err != nil {
+		return nil, nil, fmt.Errorf("auth: revoke sessions on TOTP enable: %w", err)
+	}
+	admin.TOTPEnabled = true
+
+	var freshSession *LoginResult
+	if rotateSession {
+		freshSession, err = m.issueSession(ctx, admin)
+		if err != nil {
+			return nil, nil, err
+		}
+	}
+
+	_ = m.audit.Record(ctx, admin.Username, "auth.totp.enable", "admin", strconv.FormatInt(admin.ID, 10), map[string]any{
+		"recovery_codes_issued": len(recoveryCodes),
+		"sessions_revoked":      revoked,
+	})
+	return recoveryCodes, freshSession, nil
+}
+
+// DisableTOTP verifies the admin's current password AND a valid live TOTP or recovery code,
+// clears the TOTP secret and recovery hashes, and revokes all existing sessions for that admin.
+func (m *Manager) DisableTOTP(ctx context.Context, adminID int64, currentPassword, code string) error {
+	_, err := m.disableTOTP(ctx, adminID, currentPassword, code, false)
+	return err
+}
+
+// DisableTOTPAndRotateSession disables TOTP, revokes all existing sessions for the admin,
+// and atomically issues a fresh session + CSRF token pair for the current caller.
+func (m *Manager) DisableTOTPAndRotateSession(ctx context.Context, adminID int64, currentPassword, code string) (*LoginResult, error) {
+	return m.disableTOTP(ctx, adminID, currentPassword, code, true)
+}
+
+func (m *Manager) disableTOTP(ctx context.Context, adminID int64, currentPassword, code string, rotateSession bool) (*LoginResult, error) {
 	if m.cipher == nil {
 		return nil, ErrEncryptionRequired
 	}
@@ -423,54 +507,8 @@ func (m *Manager) EnableTOTP(ctx context.Context, adminID int64, code string) ([
 	if err != nil {
 		return nil, err
 	}
-	if admin.TOTPEnabled {
-		return nil, ErrTOTPAlreadyEnabled
-	}
-	if admin.TOTPSecretEnc == "" {
-		return nil, ErrTOTPNotSetup
-	}
-
-	secret, err := m.cipher.DecryptString(admin.TOTPSecretEnc)
-	if err != nil {
-		return nil, fmt.Errorf("auth: decrypt pending TOTP secret: %w", err)
-	}
-
-	step, ok, err := VerifyTOTPCode(secret, code, m.Now())
-	if err != nil || !ok {
-		return nil, ErrInvalidTOTPCode
-	}
-
-	recoveryCodes, hashesJSON, err := GenerateRecoveryCodes()
-	if err != nil {
-		return nil, err
-	}
-	if err := m.store.UpdateAdminTOTP(ctx, admin.ID, admin.TOTPSecretEnc, true, hashesJSON); err != nil {
-		return nil, err
-	}
-	// Mark the setup verification step so the same 30s code cannot be replayed on immediate login.
-	m.replay.checkAndMark(admin.ID, step)
-
-	_ = m.audit.Record(ctx, admin.Username, "auth.totp.enable", "admin", strconv.FormatInt(admin.ID, 10), map[string]any{
-		"recovery_codes_issued": len(recoveryCodes),
-	})
-	return recoveryCodes, nil
-}
-
-// DisableTOTP verifies the admin's current password AND a valid live TOTP or recovery code,
-// then clears the TOTP secret and recovery hashes.
-func (m *Manager) DisableTOTP(ctx context.Context, adminID int64, currentPassword, code string) error {
-	if m.cipher == nil {
-		return ErrEncryptionRequired
-	}
-	m.totpMu.Lock()
-	defer m.totpMu.Unlock()
-
-	admin, err := m.store.GetAdminByID(ctx, adminID)
-	if err != nil {
-		return err
-	}
 	if !admin.TOTPEnabled {
-		return ErrTOTPNotEnabled
+		return nil, ErrTOTPNotEnabled
 	}
 
 	pwdOK, err := VerifyPassword(currentPassword, admin.PasswordHash)
@@ -478,7 +516,7 @@ func (m *Manager) DisableTOTP(ctx context.Context, adminID int64, currentPasswor
 		_ = m.audit.Record(ctx, admin.Username, "auth.totp.disable.failed", "admin", strconv.FormatInt(admin.ID, 10), map[string]any{
 			"reason": "invalid_password",
 		})
-		return ErrInvalidCredentials
+		return nil, ErrInvalidCredentials
 	}
 
 	method, err := m.verifySecondFactorLocked(ctx, admin, code, m.Now())
@@ -486,18 +524,33 @@ func (m *Manager) DisableTOTP(ctx context.Context, adminID int64, currentPasswor
 		_ = m.audit.Record(ctx, admin.Username, "auth.totp.disable.failed", "admin", strconv.FormatInt(admin.ID, 10), map[string]any{
 			"reason": "invalid_code",
 		})
-		return err
+		return nil, err
 	}
 
 	if err := m.store.UpdateAdminTOTP(ctx, admin.ID, "", false, "[]"); err != nil {
-		return err
+		return nil, err
 	}
 	m.replay.clear(admin.ID)
 
+	revoked, err := m.store.DeleteSessionsByAdminID(ctx, admin.ID)
+	if err != nil {
+		return nil, fmt.Errorf("auth: revoke sessions on TOTP disable: %w", err)
+	}
+	admin.TOTPEnabled = false
+
+	var freshSession *LoginResult
+	if rotateSession {
+		freshSession, err = m.issueSession(ctx, admin)
+		if err != nil {
+			return nil, err
+		}
+	}
+
 	_ = m.audit.Record(ctx, admin.Username, "auth.totp.disable", "admin", strconv.FormatInt(admin.ID, 10), map[string]any{
-		"method": method,
+		"method":           method,
+		"sessions_revoked": revoked,
 	})
-	return nil
+	return freshSession, nil
 }
 
 // verifySecondFactorLocked checks a live TOTP code (with replay guard) or consumes a recovery code.
