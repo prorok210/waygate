@@ -8,6 +8,7 @@ import (
 	"github.com/prorok210/waygate/internal/auth"
 	"github.com/prorok210/waygate/internal/crypto"
 	"github.com/prorok210/waygate/internal/store"
+	"github.com/prorok210/waygate/internal/xray"
 )
 
 // HealthResponse is returned by GET /api/v1/health.
@@ -53,6 +54,26 @@ type TOTPDisableResponse struct {
 	CSRFToken   string `json:"csrf_token,omitempty"`
 }
 
+// RevokeOtherSessionsResponse is returned by POST /api/v1/auth/sessions/revoke-others.
+type RevokeOtherSessionsResponse struct {
+	Revoked int64 `json:"revoked"`
+}
+
+// ChangePasswordResponse is returned by POST /api/v1/auth/change-password.
+type ChangePasswordResponse struct {
+	OK        bool   `json:"ok"`
+	CSRFToken string `json:"csrf_token,omitempty"`
+}
+
+// NotifyTestResponse is returned by POST /api/v1/notify/test.
+type NotifyTestResponse struct {
+	OK     bool `json:"ok"`
+	SentTo int  `json:"sent_to"`
+}
+
+// RealityKeypairDTO is returned by POST /api/v1/nodes/reality-keygen.
+type RealityKeypairDTO = xray.RealityKeypair
+
 // NodeDTO represents a cluster node without any encrypted private keys.
 type NodeDTO struct {
 	ID               int64       `json:"id"`
@@ -72,6 +93,8 @@ type NodeDTO struct {
 	RealityPublicKey string      `json:"reality_public_key"`
 	RealityShortID   string      `json:"reality_short_id"`
 	HostLabelBase    string      `json:"host_label_base"`
+	ClientTransport  string      `json:"client_transport"`
+	TargetExitNodeID *int64      `json:"target_exit_node_id"`
 	Enabled          bool        `json:"enabled"`
 	LastSeenAt       *time.Time  `json:"last_seen_at"`
 	LastXrayVersion  string      `json:"last_xray_version"`
@@ -302,6 +325,15 @@ func nodeToDTO(n store.Node) NodeDTO {
 	if n.RelaySlotPortsJSON != "" && n.RelaySlotPortsJSON != "{}" {
 		_ = json.Unmarshal([]byte(n.RelaySlotPortsJSON), &ports)
 	}
+	clientTransport := n.ClientTransport
+	if clientTransport == "" {
+		clientTransport = xray.ClientTransportXHTTP
+	}
+	var targetExitNodeID *int64
+	if n.TargetExitNodeID != nil {
+		v := *n.TargetExitNodeID
+		targetExitNodeID = &v
+	}
 	return NodeDTO{
 		ID:               n.ID,
 		Name:             n.Name,
@@ -320,6 +352,8 @@ func nodeToDTO(n store.Node) NodeDTO {
 		RealityPublicKey: n.RealityPublicKey,
 		RealityShortID:   n.RealityShortID,
 		HostLabelBase:    n.HostLabelBase,
+		ClientTransport:  clientTransport,
+		TargetExitNodeID: targetExitNodeID,
 		Enabled:          n.Enabled,
 		LastSeenAt:       n.LastSeenAt,
 		LastXrayVersion:  n.LastXrayVersion,

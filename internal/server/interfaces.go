@@ -57,6 +57,12 @@ type IPService interface {
 	RollbackRotation(ctx context.Context, actor string, rotationID int64) (*store.IPRotation, error)
 }
 
+// NotifyTester abstracts sending an on-demand test notification through configured
+// alert channels (e.g. Telegram). When nil, POST /api/v1/notify/test fails closed with 503.
+type NotifyTester interface {
+	SendTestNotification(ctx context.Context) (sent int, err error)
+}
+
 // SubPreviewer builds canonical subscription URLs and SVG QR codes for user previews.
 type SubPreviewer interface {
 	BuildSubURL(subToken string) string
@@ -101,7 +107,12 @@ type Config struct {
 	Nodes        NodeController
 	Upstreams    UpstreamService
 	IP           IPService
+	Notify       NotifyTester
 	SubPreviewer SubPreviewer
+
+	// BackupDir is an optional base directory for atomic 0700 SQLite backup staging.
+	// When empty, os.TempDir() is used via os.MkdirTemp with 0700 permissions and cleanup.
+	BackupDir string
 
 	SubBaseURL string
 	SubPrefix  string

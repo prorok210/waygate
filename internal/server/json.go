@@ -77,6 +77,28 @@ func (o *OptionalTime) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
+// OptionalInt64 distinguishes an omitted JSON field from an explicit null or integer value.
+type OptionalInt64 struct {
+	Set   bool
+	Value *int64
+}
+
+// UnmarshalJSON parses null or a 64-bit integer.
+func (o *OptionalInt64) UnmarshalJSON(data []byte) error {
+	o.Set = true
+	trimmed := bytes.TrimSpace(data)
+	if bytes.Equal(trimmed, []byte("null")) {
+		o.Value = nil
+		return nil
+	}
+	var v int64
+	if err := json.Unmarshal(trimmed, &v); err != nil {
+		return errors.New("value must be an integer or null")
+	}
+	o.Value = &v
+	return nil
+}
+
 func setBaseSecurityHeaders(h http.Header) {
 	h.Set("X-Content-Type-Options", "nosniff")
 	h.Set("X-Frame-Options", "DENY")

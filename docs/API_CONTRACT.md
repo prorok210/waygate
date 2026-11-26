@@ -25,12 +25,12 @@ The Admin/UI listener binds **exclusively** to loopback (`127.0.0.0/8`, `::1`) o
 
 ### Authentication, Cookies, CSRF, and Rate Limiting
 - **Session cookie:** `waygate_session` (`HttpOnly; SameSite=Strict; Path=/`). The `Secure` attribute follows `secure_cookies` (`auto` | `always` | `never`, default `auto`, where `auto` sets `Secure` on direct TLS or when `trust_proxy_client` (`WAYGATE_TRUST_PROXY_CLIENT`, default `false`) is enabled from a loopback peer with rightmost `X-Forwarded-Proto: https`). SQLite stores only `SHA-256(token)` hex.
-- **CSRF cookie:** `waygate_csrf` (`SameSite=Strict; Path=/`, non-HttpOnly) set on login, `GET /api/v1/auth/me`, and TOTP enable/disable session rotation. The same `csrf_token` is also returned in JSON.
+- **CSRF cookie:** `waygate_csrf` (`SameSite=Strict; Path=/`, non-HttpOnly) set on login, `GET /api/v1/auth/me`, TOTP enable/disable session rotation, and password change session rotation. The same `csrf_token` is also returned in JSON.
 - **CSRF enforcement on ALL unsafe methods (`POST`, `PUT`, `PATCH`, `DELETE`):**
   - Fails closed (`403 csrf_failed`) on cross-site `Origin`, `Origin: null`, non-`same-origin` `Sec-Fetch-Site`, or cross-site `Referer`.
   - All authenticated unsafe routes additionally require header `X-Waygate-CSRF` constant-time matching the session's `csrf_token`.
-  - JSON auth POST endpoints (`login`, `totp`, `totp/enable`, `totp/disable`) strictly require `Content-Type: application/json` (`415 unsupported_media_type` on missing or non-JSON media types).
-- **Rate limiting & auth concurrency:** `POST /api/v1/auth/login`, `POST /api/v1/auth/totp`, `POST /api/v1/auth/totp/enable`, and `POST /api/v1/auth/totp/disable` enforce a bounded in-memory sliding-window rate limit keyed by client IP (IPv6 bucketed to `/64`; when `trust_proxy_client` is `true` from loopback, preferring `X-Real-IP` over rightmost `X-Forwarded-For`) returning `429 rate_limited` + `Retry-After`. Password hashing/verification (Argon2id) is guarded by a bounded concurrency semaphore returning `503 service_busy` + `Retry-After: 2` (`{"code":"service_busy","error":"authentication service busy, please retry"}`) when saturated.
+  - JSON auth POST endpoints (`login`, `totp`, `totp/enable`, `totp/disable`, `change-password`) strictly require `Content-Type: application/json` (`415 unsupported_media_type` on missing or non-JSON media types).
+- **Rate limiting & auth concurrency:** `POST /api/v1/auth/login`, `POST /api/v1/auth/totp`, `POST /api/v1/auth/totp/enable`, `POST /api/v1/auth/totp/disable`, `POST /api/v1/auth/change-password`, `POST /api/v1/notify/test`, and `POST /api/v1/system/backup` enforce a bounded in-memory sliding-window rate limit keyed by client IP (IPv6 bucketed to `/64`; when `trust_proxy_client` is `true` from loopback, preferring `X-Real-IP` over rightmost `X-Forwarded-For`) returning `429 rate_limited` + `Retry-After`. Password hashing/verification (Argon2id) is guarded by a bounded concurrency semaphore returning `503 service_busy` + `Retry-After: 2` (`{"code":"service_busy","error":"authentication service busy, please retry"}`) when saturated.
 - **Security headers:** all responses include `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`; all `/api/*` responses include `Cache-Control: no-store`.
 - **Secret isolation:** `password_hash`, `*_enc` (`totp_secret_enc`, `reality_private_key_enc`, `config_enc`), and plaintext provider secrets are **never** returned in API responses or recorded in `audit_log`.
 
@@ -142,6 +142,49 @@ Response `200` (revokes all prior sessions for the admin and rotates `waygate_se
 ```
 Errors: `400 invalid_credentials`, `400 invalid_totp`, `400 totp_replayed`, `409 conflict`, `415 unsupported_media_type`, `429 rate_limited`, `503 service_busy` (`Retry-After: 2`).
 
+### `GET /api/v1/auth/sessions` *(auth)*
+Lists active (unexpired) sessions belonging to the authenticated admin, ordered by most recently seen. Never exposes `token_hash` or `csrf_token`.
+Response `200`:
+```json
+{
+  "items": [
+    {
+      "id": 1,
+      "current": true,
+      "user_agent": "Mozilla/5.0 ...",
+      "created_at": "2026-01-01T00:00:00Z",
+      "last_seen_at": "2026-01-01T00:05:00Z",
+      "expires_at": "2026-01-02T00:00:00Z"
+    }
+  ]
+}
+```
+
+### `POST /api/v1/auth/sessions/revoke-others` *(auth + CSRF)*
+Revokes all active sessions for the authenticated admin except the caller's current session.
+Request: `{}` or empty body.  
+Response `200`:
+```json
+{"revoked": 2}
+```
+
+### `DELETE /api/v1/auth/sessions/{id}` *(auth + CSRF)*
+Revokes a single session owned by the authenticated admin. If `{id}` matches the caller's current session, `waygate_session` and `waygate_csrf` cookies are cleared immediately.
+Response `200`: `{"ok": true}`  
+Errors: `400 bad_request`, `403 csrf_failed`, `404 not_found` (when the session does not exist or belongs to a different admin).
+
+### `POST /api/v1/auth/change-password` *(auth + CSRF + Rate Limited)*
+Verifies `current_password` (and `totp_code` when TOTP 2FA is enabled), validates `new_password` strength (>= 12 chars), updates the Argon2id hash, revokes all prior sessions and pending TOTP challenges for the admin, and rotates `waygate_session` + `waygate_csrf` cookies.
+Request (`Content-Type: application/json`):
+```json
+{"current_password": "...", "new_password": "...", "totp_code": "123456"}
+```
+Response `200`:
+```json
+{"ok": true, "csrf_token": "..."}
+```
+Errors: `400 weak_password`, `400 invalid_credentials`, `400 invalid_totp`, `400 totp_replayed`, `415 unsupported_media_type`, `429 rate_limited`, `503 service_busy` (`Retry-After: 2`), `503 service_unavailable` (returns `400`, not `401`, on wrong password/TOTP so the active UI session does not get logged out on a typo).
+
 ---
 
 ## 3. Cluster Nodes
@@ -166,6 +209,8 @@ Errors: `400 invalid_credentials`, `400 invalid_totp`, `400 totp_replayed`, `409
   "reality_public_key": "...",
   "reality_short_id": "a1b2c3d4",
   "host_label_base": "Exit",
+  "client_transport": "xhttp",
+  "target_exit_node_id": null,
   "enabled": true,
   "last_seen_at": null,
   "last_xray_version": "",
@@ -179,9 +224,10 @@ Errors: `400 invalid_credentials`, `400 invalid_totp`, `400 totp_replayed`, `409
 
 - `GET /api/v1/nodes?role=exit|relay&enabled=true|false` -> `200 {"items": [NodeDTO]}`
 - `POST /api/v1/nodes` -> `201 NodeDTO`
-  - Request fields: `name`, `role` (`exit`|`relay`), `agent_addr` (canonical literal loopback `127.0.0.0/8`/`::1` or RFC 1918/ULA `fc00::/7` `ip:port` without scheme), optional `public_ipv4`, `public_ipv6`, `reality_mode` (`self_steal`|`external`), `reality_sni`, `reality_dest` (validated fail-closed via `xray.ValidateExternalDestWithResolver` when `external`), `cover_tls_port`, `exit_sni_mux`, `direct_port`, `transit_port`, `relay_slot_ports` (`Record<string, number>`), `reality_private_key` (encrypted at rest, never returned), `reality_public_key`, `reality_short_id`, `host_label_base`, `enabled`.
-- `PATCH /api/v1/nodes/{id}` -> `200 NodeDTO` (partial update of any fields above)
+  - Request fields: `name`, `role` (`exit`|`relay`), `agent_addr` (canonical literal loopback `127.0.0.0/8`/`::1` or RFC 1918/ULA `fc00::/7` `ip:port` without scheme), optional `public_ipv4`, `public_ipv6`, `reality_mode` (`self_steal`|`external`), `reality_sni`, `reality_dest` (validated fail-closed via `xray.ValidateExternalDestWithResolver` when `external`), `cover_tls_port`, `exit_sni_mux`, `direct_port`, `transit_port`, `relay_slot_ports` (`Record<string, number>`), `reality_private_key` (encrypted at rest, never returned), `reality_public_key`, `reality_short_id`, `host_label_base`, `client_transport` (`xhttp` default | `vision`), `target_exit_node_id` (nullable positive integer; allowed only for `relay` nodes, must reference an existing `exit` node, cannot reference self), `enabled`.
+- `PATCH /api/v1/nodes/{id}` -> `200 NodeDTO` (partial update of any fields above; `"target_exit_node_id": null` clears an explicit relay exit binding back to automatic selection; changing a relay's `role` to `exit` requires clearing `target_exit_node_id` to `null` or fails closed with `400`).
 - `DELETE /api/v1/nodes/{id}` -> `200 {"ok": true}`
+- `POST /api/v1/nodes/reality-keygen` *(auth + CSRF)* -> `200 {"private_key": "...", "public_key": "...", "short_id": "..."}` (`Cache-Control: no-store`; accepts `{}` or empty body; generates a fresh X25519 keypair + 8-byte hex `short_id` and records audit `node.reality_keygen` with only `public_key` and `short_id`, never logging `private_key`).
 - `POST /api/v1/nodes/{id}/sync` -> `200 {"ok": true, "node_id": 1, "config_hash": "..."}` (`503` if runtime `NodeController` is nil)
 - `POST /api/v1/nodes/{id}/restart` -> `200 {"ok": true, "node_id": 1, "xray_version": "..."}` (`503` if runtime `NodeController` is nil)
 
@@ -288,6 +334,7 @@ Errors: `400 invalid_credentials`, `400 invalid_totp`, `400 totp_replayed`, `409
 - `GET /api/v1/alerts/rules` -> `200 {"items": [AlertRuleDTO]}`
 - `POST /api/v1/alerts/rules` -> `201 AlertRuleDTO`
   - Request: `{name, metric, operator, threshold, duration_sec?, severity?, enabled?, muted_until?}`
+  - Supported `metric` values: `cpu_pct`, `mem_used_pct`, `net_rx_bps`, `net_tx_bps`, `disk_used_pct`, `load1`, `node_down`, `xray_down`, `transit_down`, `ip_unhealthy`, `cert_expiry_days`.
 - `PATCH /api/v1/alerts/rules/{id}` -> `200 AlertRuleDTO` (`muted_until: null` clears mute)
 - `DELETE /api/v1/alerts/rules/{id}` -> `200 {"ok": true}`
 - `GET /api/v1/alerts/events?state=firing|resolved&limit=` -> `200 {"items": [AlertEventDTO]}`
@@ -343,7 +390,29 @@ Errors: `400 invalid_credentials`, `400 invalid_totp`, `400 totp_replayed`, `409
 
 ---
 
-## 9. Embedded SPA Serving
+## 9. Operational Actions (Notifications & Backups)
+
+### `POST /api/v1/notify/test` *(auth + CSRF + Rate Limited)*
+Sends a test notification through the configured Telegram notifier.
+Request: `{}` or empty body.  
+Response `200` (records audit `notify.test`):
+```json
+{"ok": true, "sent_to": 1}
+```
+Errors: `400 bad_request`, `403 csrf_failed`, `429 rate_limited` (`Retry-After`), `502 bad_gateway` (`"failed to deliver telegram test notification"`, records sanitized audit `notify.test.failed` without leaking any bot token), `503 service_unavailable` (`"telegram notifications are not enabled"` when Telegram notifications are not configured).
+
+### `POST /api/v1/system/backup` *(auth + CSRF + Rate Limited)*
+Creates a consistent SQLite snapshot atomically via `VACUUM INTO` inside an isolated `0700` temporary staging directory (`0600` regular file, symlinks refused, temporary directory always removed after streaming) and streams the binary database download.
+Request: `{}` or empty body (does not require `Content-Type: application/json`).  
+Response `200` (records audit `system.backup` with `bytes`):
+- Headers: `Content-Type: application/octet-stream`, `Content-Disposition: attachment; filename="waygate-backup.db"`, `Cache-Control: no-store`, `X-Content-Type-Options: nosniff`, `Content-Length: <bytes>`
+- Body: raw SQLite 3 database file (`SQLite format 3\0...`)
+
+Errors: `400 bad_request`, `403 csrf_failed`, `429 rate_limited` (`Retry-After`), `500 internal_error`.
+
+---
+
+## 10. Embedded SPA Serving
 
 - All non-`/api/*` `GET`/`HEAD` requests serve static assets from `web.DistFS()` (`go:embed`) with strict CSP headers (`default-src 'self'`, `img-src 'self' data:`, `frame-ancestors 'none'`) applied to **all** SPA handler responses (HTML, static assets, and error responses).
 - Client-side navigation routes (paths without a static file extension and outside `/assets/`) fall back to `index.html`.
