@@ -148,6 +148,7 @@ func SetSessionCookies(w http.ResponseWriter, r *http.Request, sessionToken, csr
 		maxAge = 0
 	}
 
+	//nolint:gosec // G124: Secure follows CookieOptions policy (auto/always/never) so loopback HTTP and HTTPS proxies both work safely.
 	http.SetCookie(w, &http.Cookie{
 		Name:     SessionCookieName,
 		Value:    sessionToken,
@@ -168,6 +169,7 @@ func SetCSRFCookie(w http.ResponseWriter, r *http.Request, csrfToken string, exp
 	if maxAge < 0 {
 		maxAge = 0
 	}
+	//nolint:gosec // G124: Double-submit CSRF cookie intentionally sets HttpOnly=false for SPA header echoing; Secure follows CookieOptions policy.
 	http.SetCookie(w, &http.Cookie{
 		Name:     CSRFCookieName,
 		Value:    csrfToken,
@@ -185,6 +187,7 @@ func ClearSessionCookies(w http.ResponseWriter, r *http.Request, opts CookieOpti
 	secure := ResolveSecureCookie(r, opts)
 	epoch := time.Unix(0, 0).UTC()
 
+	//nolint:gosec // G124: Clearing cookie mirrors CookieOptions Secure policy to match the original cookie scope.
 	http.SetCookie(w, &http.Cookie{
 		Name:     SessionCookieName,
 		Value:    "",
@@ -195,6 +198,7 @@ func ClearSessionCookies(w http.ResponseWriter, r *http.Request, opts CookieOpti
 		Secure:   secure,
 		SameSite: http.SameSiteStrictMode,
 	})
+	//nolint:gosec // G124: Clearing CSRF cookie mirrors original HttpOnly=false and CookieOptions Secure policy.
 	http.SetCookie(w, &http.Cookie{
 		Name:     CSRFCookieName,
 		Value:    "",

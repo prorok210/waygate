@@ -47,7 +47,7 @@ func (s *Store) ListMetricSamples(ctx context.Context, nodeID int64, fromTS, toT
 	if err != nil {
 		return nil, mapDBError("store: list metric samples", err)
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	var out []MetricSample
 	for rows.Next() {
@@ -126,7 +126,7 @@ func (s *Store) QueryAggregatedMetrics(ctx context.Context, nodeID int64, fromTS
 	if err != nil {
 		return nil, mapDBError("store: query aggregated metrics", err)
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	var out []AggregatedMetricBucket
 	for rows.Next() {
@@ -241,7 +241,7 @@ func (s *Store) ListAlertRules(ctx context.Context, enabledOnly bool) ([]AlertRu
 	if err != nil {
 		return nil, mapDBError("store: list alert rules", err)
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	var out []AlertRule
 	for rows.Next() {
@@ -396,7 +396,7 @@ func (s *Store) ListAlertEvents(ctx context.Context, state string, limit int) ([
 	if err != nil {
 		return nil, mapDBError("store: list alert events", err)
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	var out []AlertEvent
 	for rows.Next() {
@@ -485,7 +485,7 @@ func (s *Store) ListIPChecks(ctx context.Context, nodeID int64, limit int) ([]IP
 	if err != nil {
 		return nil, mapDBError("store: list ip checks", err)
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	var out []IPCheck
 	for rows.Next() {
@@ -514,7 +514,7 @@ func (s *Store) ListAllIPChecks(ctx context.Context, limit int) ([]IPCheck, erro
 	if err != nil {
 		return nil, mapDBError("store: list all ip checks", err)
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	var out []IPCheck
 	for rows.Next() {
@@ -552,7 +552,7 @@ func (s *Store) GetLatestIPChecks(ctx context.Context, nodeID int64) ([]IPCheck,
 	if err != nil {
 		return nil, mapDBError("store: get latest ip checks", err)
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	var out []IPCheck
 	for rows.Next() {
@@ -657,7 +657,7 @@ func (s *Store) ListProviders(ctx context.Context) ([]Provider, error) {
 	if err != nil {
 		return nil, mapDBError("store: list providers", err)
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	var out []Provider
 	for rows.Next() {
@@ -793,7 +793,7 @@ func (s *Store) ListIPRotations(ctx context.Context, nodeID *int64, limit int) (
 	if err != nil {
 		return nil, mapDBError("store: list ip rotations", err)
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	var out []IPRotation
 	for rows.Next() {
@@ -864,6 +864,35 @@ func (s *Store) AppendAuditLog(ctx context.Context, a *AuditLog) error {
 	return nil
 }
 
+func buildAuditLogQuery(filter AuditLogFilter, limit, offset int) (string, []any) {
+	var (
+		b    strings.Builder
+		args []any
+	)
+	b.WriteString(`SELECT id, actor, action, target_kind, target_id, meta_json, created_at FROM audit_log`)
+	hasWhere := false
+	addFilter := func(clause string, val string) {
+		if val == "" {
+			return
+		}
+		if hasWhere {
+			b.WriteString(` AND `)
+		} else {
+			b.WriteString(` WHERE `)
+			hasWhere = true
+		}
+		b.WriteString(clause)
+		args = append(args, val)
+	}
+	addFilter("actor = ?", filter.Actor)
+	addFilter("action = ?", filter.Action)
+	addFilter("target_kind = ?", filter.TargetKind)
+	addFilter("target_id = ?", filter.TargetID)
+	b.WriteString(` ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?`)
+	args = append(args, limit, offset)
+	return b.String(), args
+}
+
 // ListAuditLogs returns audit log entries matching optional filter, newest first.
 func (s *Store) ListAuditLogs(ctx context.Context, filter AuditLogFilter) ([]AuditLog, error) {
 	limit := filter.Limit
@@ -875,37 +904,13 @@ func (s *Store) ListAuditLogs(ctx context.Context, filter AuditLogFilter) ([]Aud
 		offset = 0
 	}
 
-	var where []string
-	var args []any
-	if filter.Actor != "" {
-		where = append(where, "actor = ?")
-		args = append(args, filter.Actor)
-	}
-	if filter.Action != "" {
-		where = append(where, "action = ?")
-		args = append(args, filter.Action)
-	}
-	if filter.TargetKind != "" {
-		where = append(where, "target_kind = ?")
-		args = append(args, filter.TargetKind)
-	}
-	if filter.TargetID != "" {
-		where = append(where, "target_id = ?")
-		args = append(args, filter.TargetID)
-	}
-
-	query := `SELECT id, actor, action, target_kind, target_id, meta_json, created_at FROM audit_log`
-	if len(where) > 0 {
-		query += ` WHERE ` + strings.Join(where, " AND ")
-	}
-	query += ` ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?`
-	args = append(args, limit, offset)
+	query, args := buildAuditLogQuery(filter, limit, offset)
 
 	rows, err := s.db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, mapDBError("store: list audit logs", err)
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	var out []AuditLog
 	for rows.Next() {

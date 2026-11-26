@@ -380,17 +380,9 @@ func (f *MTLSClientFactory) Close() {
 // public/link-local/CGNAT IPs, hostnames, userinfo, paths, queries, fragments,
 // and non-canonical ports (leading '+' or '0') are rejected.
 func normalizeAgentAddr(raw string) (baseURL string, serverName string, err error) {
-	trimmed := strings.TrimSpace(raw)
-	if trimmed == "" || trimmed != raw {
-		return "", "", errors.New("agent_addr must be non-empty without surrounding whitespace")
-	}
-	for _, r := range trimmed {
-		if r < 0x20 || r == 0x7f {
-			return "", "", errors.New("agent_addr contains control characters")
-		}
-	}
-	if strings.Contains(trimmed, "://") || strings.ContainsAny(trimmed, "/\\?#@") {
-		return "", "", errors.New("agent_addr must be canonical ip:port without scheme or URL components")
+	trimmed, err := validateRawAgentAddr(raw)
+	if err != nil {
+		return "", "", err
 	}
 
 	host, portStr, splitErr := net.SplitHostPort(trimmed)
@@ -405,25 +397,49 @@ func normalizeAgentAddr(raw string) (baseURL string, serverName string, err erro
 		return "", "", errors.New("agent_addr port must be 1..65535")
 	}
 
-	ip, ipErr := netip.ParseAddr(host)
-	if ipErr != nil {
-		return "", "", errors.New("agent_addr host must be a literal management IP")
-	}
-	if ip.Zone() != "" {
-		return "", "", errors.New("agent_addr zoned IP is forbidden")
-	}
-	if ip.Is4In6() {
-		return "", "", errors.New("agent_addr IPv4-mapped IPv6 is forbidden")
-	}
-	if strings.HasPrefix(trimmed, "[") && ip.Is4() {
-		return "", "", errors.New("agent_addr IPv4 must not be bracketed")
-	}
-	if ip.IsUnspecified() || (!ip.IsLoopback() && !ip.IsPrivate()) {
-		return "", "", errors.New("agent_addr IP must be loopback or RFC 1918 / ULA private address")
+	ip, err := validateManagementIP(host, trimmed)
+	if err != nil {
+		return "", "", err
 	}
 
 	canonHost := ip.String()
 	return "https://" + net.JoinHostPort(canonHost, strconv.Itoa(int(port))), canonHost, nil
+}
+
+func validateRawAgentAddr(raw string) (string, error) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" || trimmed != raw {
+		return "", errors.New("agent_addr must be non-empty without surrounding whitespace")
+	}
+	for _, r := range trimmed {
+		if r < 0x20 || r == 0x7f {
+			return "", errors.New("agent_addr contains control characters")
+		}
+	}
+	if strings.Contains(trimmed, "://") || strings.ContainsAny(trimmed, "/\\?#@") {
+		return "", errors.New("agent_addr must be canonical ip:port without scheme or URL components")
+	}
+	return trimmed, nil
+}
+
+func validateManagementIP(host, raw string) (netip.Addr, error) {
+	ip, err := netip.ParseAddr(host)
+	if err != nil {
+		return netip.Addr{}, errors.New("agent_addr host must be a literal management IP")
+	}
+	if ip.Zone() != "" {
+		return netip.Addr{}, errors.New("agent_addr zoned IP is forbidden")
+	}
+	if ip.Is4In6() {
+		return netip.Addr{}, errors.New("agent_addr IPv4-mapped IPv6 is forbidden")
+	}
+	if strings.HasPrefix(raw, "[") && ip.Is4() {
+		return netip.Addr{}, errors.New("agent_addr IPv4 must not be bracketed")
+	}
+	if ip.IsUnspecified() || (!ip.IsLoopback() && !ip.IsPrivate()) {
+		return netip.Addr{}, errors.New("agent_addr IP must be loopback or RFC 1918 / ULA private address")
+	}
+	return ip, nil
 }
 
 func parseStrictPort(raw string) (uint16, error) {

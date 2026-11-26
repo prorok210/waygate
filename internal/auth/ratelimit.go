@@ -134,6 +134,45 @@ func activeTimestampCount(e *rateWindowEntry, cutoff time.Time) int {
 	return n
 }
 
+type evictionCandidate struct {
+	key       string
+	throttled bool
+	count     int
+	lastSeen  time.Time
+}
+
+func (c evictionCandidate) evictBefore(other evictionCandidate) bool {
+	if c.throttled != other.throttled {
+		return !c.throttled
+	}
+	if c.count != other.count {
+		return c.count < other.count
+	}
+	if !c.lastSeen.Equal(other.lastSeen) {
+		return c.lastSeen.Before(other.lastSeen)
+	}
+	return c.key < other.key
+}
+
+func (rl *RateLimiter) findEvictionVictimLocked(cutoff time.Time) (string, bool) {
+	var victim evictionCandidate
+	found := false
+	for k, e := range rl.entries {
+		cnt := activeTimestampCount(e, cutoff)
+		cand := evictionCandidate{
+			key:       k,
+			throttled: cnt >= rl.limit,
+			count:     cnt,
+			lastSeen:  e.lastSeen,
+		}
+		if !found || cand.evictBefore(victim) {
+			victim = cand
+			found = true
+		}
+	}
+	return victim.key, found
+}
+
 func (rl *RateLimiter) evictLocked(cutoff time.Time) {
 	// First pass: remove all entries whose active timestamps have expired.
 	for k, e := range rl.entries {
@@ -144,28 +183,7 @@ func (rl *RateLimiter) evictLocked(cutoff time.Time) {
 	// Second pass: if still at capacity, prefer evicting non-throttled lowest-count
 	// buckets before evicting actively rate-limited buckets (breaking ties by oldest lastSeen).
 	for len(rl.entries) >= rl.maxEntries {
-		var (
-			victimKey       string
-			victimThrottled bool
-			victimCount     int
-			victimLastSeen  time.Time
-			found           bool
-		)
-		for k, e := range rl.entries {
-			cnt := activeTimestampCount(e, cutoff)
-			throttled := cnt >= rl.limit
-			if !found ||
-				(!throttled && victimThrottled) ||
-				(throttled == victimThrottled && (cnt < victimCount ||
-					(cnt == victimCount && (e.lastSeen.Before(victimLastSeen) ||
-						(e.lastSeen.Equal(victimLastSeen) && k < victimKey))))) {
-				victimKey = k
-				victimThrottled = throttled
-				victimCount = cnt
-				victimLastSeen = e.lastSeen
-				found = true
-			}
-		}
+		victimKey, found := rl.findEvictionVictimLocked(cutoff)
 		if !found {
 			break
 		}

@@ -3,7 +3,7 @@ package auth
 import (
 	"crypto/hmac"
 	"crypto/rand"
-	"crypto/sha1"
+	"crypto/sha1" //nolint:gosec // G505: RFC 6238 TOTP requires HMAC-SHA1 for authenticator app compatibility.
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/base32"
@@ -147,7 +147,10 @@ func decodeTOTPSecret(secret string) ([]byte, error) {
 
 func hotpSHA1(key []byte, counter int64) string {
 	var msg [8]byte
-	binary.BigEndian.PutUint64(msg[:], uint64(counter))
+	if counter < 0 {
+		counter = 0
+	}
+	binary.BigEndian.PutUint64(msg[:], uint64(counter)) // #nosec G115 -- counter is clamped to >= 0 above
 
 	mac := hmac.New(sha1.New, key)
 	_, _ = mac.Write(msg[:])

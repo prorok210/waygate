@@ -107,7 +107,7 @@ func (s *Store) ListAdmins(ctx context.Context) ([]Admin, error) {
 	if err != nil {
 		return nil, mapDBError("store: list admins", err)
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	var out []Admin
 	for rows.Next() {
@@ -137,6 +137,50 @@ func (s *Store) UpdateAdminPassword(ctx context.Context, id int64, passwordHash 
 	return requireAffected(res)
 }
 
+func prepareRotatedSession(adminID int64, newSess *Session) (createdAt, lastSeenAt time.Time, err error) {
+	if newSess == nil {
+		return time.Time{}, time.Time{}, nil
+	}
+	if newSess.AdminID != adminID {
+		return time.Time{}, time.Time{}, fmt.Errorf("%w: new session admin_id must match admin_id", ErrInvalidInput)
+	}
+	if newSess.TokenHash == "" || newSess.CSRFToken == "" || newSess.ExpiresAt.IsZero() {
+		return time.Time{}, time.Time{}, fmt.Errorf("%w: session token_hash, csrf_token, and expires_at are required", ErrInvalidInput)
+	}
+	createdAt = newSess.CreatedAt
+	if createdAt.IsZero() {
+		createdAt = nowUTC()
+	}
+	lastSeenAt = newSess.LastSeenAt
+	if lastSeenAt.IsZero() {
+		lastSeenAt = createdAt
+	}
+	return createdAt, lastSeenAt, nil
+}
+
+func insertSessionTx(ctx context.Context, tx *sql.Tx, sess *Session, createdAt, lastSeenAt time.Time) (int64, error) {
+	insRes, err := tx.ExecContext(ctx, `
+		INSERT INTO sessions(
+			admin_id, token_hash, csrf_token, user_agent, expires_at, last_seen_at, created_at
+		) VALUES(?, ?, ?, ?, ?, ?, ?)`,
+		sess.AdminID,
+		sess.TokenHash,
+		sess.CSRFToken,
+		sess.UserAgent,
+		formatTime(sess.ExpiresAt),
+		formatTime(lastSeenAt),
+		formatTime(createdAt),
+	)
+	if err != nil {
+		return 0, mapDBError("store: insert rotated session", err)
+	}
+	id, err := insRes.LastInsertId()
+	if err != nil {
+		return 0, fmt.Errorf("store: insert rotated session last insert id: %w", err)
+	}
+	return id, nil
+}
+
 // ChangeAdminPasswordAndRotateSession atomically updates an admin's password hash,
 // revokes all existing sessions for that admin, and optionally inserts a fresh session
 // within a single SQLite transaction.
@@ -144,24 +188,9 @@ func (s *Store) ChangeAdminPasswordAndRotateSession(ctx context.Context, adminID
 	if adminID <= 0 || passwordHash == "" {
 		return fmt.Errorf("%w: admin id and password_hash are required", ErrInvalidInput)
 	}
-
-	var createdAt, lastSeenAt time.Time
-	if newSess != nil {
-		if newSess.AdminID != adminID {
-			return fmt.Errorf("%w: new session admin_id must match admin_id", ErrInvalidInput)
-		}
-		if newSess.TokenHash == "" || newSess.CSRFToken == "" || newSess.ExpiresAt.IsZero() {
-			return fmt.Errorf("%w: session token_hash, csrf_token, and expires_at are required", ErrInvalidInput)
-		}
-		now := nowUTC()
-		createdAt = newSess.CreatedAt
-		if createdAt.IsZero() {
-			createdAt = now
-		}
-		lastSeenAt = newSess.LastSeenAt
-		if lastSeenAt.IsZero() {
-			lastSeenAt = createdAt
-		}
+	createdAt, lastSeenAt, err := prepareRotatedSession(adminID, newSess)
+	if err != nil {
+		return err
 	}
 
 	tx, err := s.db.BeginTx(ctx, nil)
@@ -184,31 +213,15 @@ func (s *Store) ChangeAdminPasswordAndRotateSession(ctx context.Context, adminID
 	if err := requireAffected(res); err != nil {
 		return err
 	}
-
 	if _, err := tx.ExecContext(ctx, `DELETE FROM sessions WHERE admin_id = ?`, adminID); err != nil {
 		return mapDBError("store: delete admin sessions in password rotate tx", err)
 	}
 
 	var newSessID int64
 	if newSess != nil {
-		insRes, err := tx.ExecContext(ctx, `
-			INSERT INTO sessions(
-				admin_id, token_hash, csrf_token, user_agent, expires_at, last_seen_at, created_at
-			) VALUES(?, ?, ?, ?, ?, ?, ?)`,
-			newSess.AdminID,
-			newSess.TokenHash,
-			newSess.CSRFToken,
-			newSess.UserAgent,
-			formatTime(newSess.ExpiresAt),
-			formatTime(lastSeenAt),
-			formatTime(createdAt),
-		)
+		newSessID, err = insertSessionTx(ctx, tx, newSess, createdAt, lastSeenAt)
 		if err != nil {
-			return mapDBError("store: insert rotated session", err)
-		}
-		newSessID, err = insRes.LastInsertId()
-		if err != nil {
-			return fmt.Errorf("store: insert rotated session last insert id: %w", err)
+			return err
 		}
 	}
 
@@ -365,7 +378,7 @@ func (s *Store) ListSessionsByAdminID(ctx context.Context, adminID int64) ([]Ses
 	if err != nil {
 		return nil, mapDBError("store: list sessions", err)
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	var out []Session
 	for rows.Next() {
@@ -395,7 +408,7 @@ func (s *Store) ListActiveSessionsByAdminID(ctx context.Context, adminID int64, 
 	if err != nil {
 		return nil, mapDBError("store: list active sessions", err)
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	var out []Session
 	for rows.Next() {

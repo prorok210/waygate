@@ -48,35 +48,13 @@ func NewSubProvider(cfg SubProviderConfig) (*SubProvider, error) {
 	if cfg.Store == nil {
 		return nil, fmt.Errorf("%w: store is required", ErrInvalidConfig)
 	}
-	baseURL := strings.TrimRight(strings.TrimSpace(cfg.SubBaseURL), "/")
-	if baseURL != "" {
-		for _, r := range baseURL {
-			if r < 0x20 || r == 0x7f {
-				return nil, fmt.Errorf("%w: sub_base_url contains control characters", ErrInvalidConfig)
-			}
-		}
-		u, err := url.Parse(baseURL)
-		if err != nil {
-			return nil, fmt.Errorf("%w: invalid sub_base_url", ErrInvalidConfig)
-		}
-		scheme := strings.ToLower(u.Scheme)
-		if (scheme != "http" && scheme != "https") || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || (u.Path != "" && u.Path != "/") {
-			return nil, fmt.Errorf("%w: sub_base_url must be a clean http/https origin", ErrInvalidConfig)
-		}
-		baseURL = scheme + "://" + u.Host
+	baseURL, err := normalizeSubBaseURL(cfg.SubBaseURL)
+	if err != nil {
+		return nil, err
 	}
-	prefix := strings.TrimSpace(cfg.SubPrefix)
-	if prefix != "" {
-		normPrefix, err := sub.ValidatePrefix(prefix)
-		if err != nil {
-			return nil, fmt.Errorf("%w: invalid sub_prefix: %v", ErrInvalidConfig, err)
-		}
-		for _, seg := range strings.Split(normPrefix, "/") {
-			if strings.EqualFold(seg, "api") {
-				return nil, fmt.Errorf("%w: sub_prefix must not contain api segment", ErrInvalidConfig)
-			}
-		}
-		prefix = normPrefix
+	prefix, err := normalizeSubPrefix(cfg.SubPrefix)
+	if err != nil {
+		return nil, err
 	}
 	title := strings.TrimSpace(cfg.ProfileTitle)
 	if title == "" {
@@ -101,6 +79,44 @@ func NewSubProvider(cfg SubProviderConfig) (*SubProvider, error) {
 		xrayOpts:           cfg.XrayOptions,
 		now:                clock,
 	}, nil
+}
+
+func normalizeSubBaseURL(raw string) (string, error) {
+	baseURL := strings.TrimRight(strings.TrimSpace(raw), "/")
+	if baseURL == "" {
+		return "", nil
+	}
+	for _, r := range baseURL {
+		if r < 0x20 || r == 0x7f {
+			return "", fmt.Errorf("%w: sub_base_url contains control characters", ErrInvalidConfig)
+		}
+	}
+	u, err := url.Parse(baseURL)
+	if err != nil {
+		return "", fmt.Errorf("%w: invalid sub_base_url", ErrInvalidConfig)
+	}
+	scheme := strings.ToLower(u.Scheme)
+	if (scheme != "http" && scheme != "https") || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || (u.Path != "" && u.Path != "/") {
+		return "", fmt.Errorf("%w: sub_base_url must be a clean http/https origin", ErrInvalidConfig)
+	}
+	return scheme + "://" + u.Host, nil
+}
+
+func normalizeSubPrefix(raw string) (string, error) {
+	prefix := strings.TrimSpace(raw)
+	if prefix == "" {
+		return "", nil
+	}
+	normPrefix, err := sub.ValidatePrefix(prefix)
+	if err != nil {
+		return "", fmt.Errorf("%w: invalid sub_prefix: %w", ErrInvalidConfig, err)
+	}
+	for _, seg := range strings.Split(normPrefix, "/") {
+		if strings.EqualFold(seg, "api") {
+			return "", fmt.Errorf("%w: sub_prefix must not contain api segment", ErrInvalidConfig)
+		}
+	}
+	return normPrefix, nil
 }
 
 // GetProfileByToken loads the user for subToken from SQLite, evaluates their effective
@@ -132,14 +148,22 @@ func (p *SubProvider) GetProfileByToken(ctx context.Context, subToken string) (*
 		SubscriptionURL:     p.buildSubscriptionURL(u.SubToken),
 	}
 
-	now := p.now().UTC()
-	effective := sub.EffectiveStatus(profile, now)
+	effective := sub.EffectiveStatus(profile, p.now().UTC())
 	profile.Status = effective
 	if effective != sub.StatusActive {
 		// Fail closed: inactive profiles never include proxy endpoints.
 		return profile, nil
 	}
 
+	eps, err := p.buildProfileEndpoints(ctx, u)
+	if err != nil {
+		return nil, err
+	}
+	profile.Endpoints = eps
+	return profile, nil
+}
+
+func (p *SubProvider) buildProfileEndpoints(ctx context.Context, u *store.User) ([]sub.Endpoint, error) {
 	nodes, err := p.store.ListNodes(ctx, store.NodeFilter{EnabledOnly: true})
 	if err != nil {
 		return nil, fmt.Errorf("sync: list enabled nodes for subscription: %w", err)
@@ -149,50 +173,11 @@ func (p *SubProvider) GetProfileByToken(ctx context.Context, subToken string) (*
 		return nil, fmt.Errorf("sync: list egress slots for subscription: %w", err)
 	}
 
-	nodeConfigs := make([]xray.NodeConfig, 0, len(nodes))
-	for _, n := range nodes {
-		slotPorts, err := parseRelaySlotPorts(n.RelaySlotPortsJSON)
-		if err != nil {
-			return nil, fmt.Errorf("sync: parse relay_slot_ports for node %q: %w", n.Name, err)
-		}
-		labelBase := n.HostLabelBase
-		if strings.TrimSpace(labelBase) == "" {
-			switch n.Role {
-			case xray.RoleRelay:
-				labelBase = p.defaultRelayLabel
-			case xray.RoleExit:
-				labelBase = p.defaultExitLabel
-			}
-		}
-		nodeConfigs = append(nodeConfigs, xray.NodeConfig{
-			ID:               n.ID,
-			Name:             n.Name,
-			Role:             n.Role,
-			PublicIPv4:       n.PublicIPv4,
-			PublicIPv6:       n.PublicIPv6,
-			RealitySNI:       n.RealitySNI,
-			ExitSNIMux:       n.ExitSNIMux,
-			DirectPort:       n.DirectPort,
-			TransitPort:      n.TransitPort,
-			RelaySlotPorts:   slotPorts,
-			ClientTransport:  n.ClientTransport,
-			TargetExitNodeID: derefInt64(n.TargetExitNodeID),
-			RealityPublicKey: n.RealityPublicKey,
-			RealityShortID:   n.RealityShortID,
-			HostLabelBase:    labelBase,
-			Enabled:          n.Enabled,
-		})
+	nodeConfigs, err := p.buildSubNodeConfigs(nodes)
+	if err != nil {
+		return nil, err
 	}
-
-	slotConfigs := make([]xray.EgressSlot, 0, len(slots))
-	for _, sl := range slots {
-		slotConfigs = append(slotConfigs, xray.EgressSlot{
-			Slot:        sl.Slot,
-			Mode:        sl.Mode,
-			TransitUUID: sl.TransitUUID,
-			Label:       sl.Label,
-		})
-	}
+	slotConfigs := buildSubSlotConfigs(slots)
 
 	xrayEps := xray.BuildSubscriptionEndpointsWithOptions(
 		nodeConfigs,
@@ -227,8 +212,58 @@ func (p *SubProvider) GetProfileByToken(ctx context.Context, subToken string) (*
 			Family:        ep.Family,
 		})
 	}
-	profile.Endpoints = eps
-	return profile, nil
+	return eps, nil
+}
+
+func (p *SubProvider) buildSubNodeConfigs(nodes []store.Node) ([]xray.NodeConfig, error) {
+	nodeConfigs := make([]xray.NodeConfig, 0, len(nodes))
+	for _, n := range nodes {
+		slotPorts, err := parseRelaySlotPorts(n.RelaySlotPortsJSON)
+		if err != nil {
+			return nil, fmt.Errorf("sync: parse relay_slot_ports for node %q: %w", n.Name, err)
+		}
+		labelBase := n.HostLabelBase
+		if strings.TrimSpace(labelBase) == "" {
+			switch n.Role {
+			case xray.RoleRelay:
+				labelBase = p.defaultRelayLabel
+			case xray.RoleExit:
+				labelBase = p.defaultExitLabel
+			}
+		}
+		nodeConfigs = append(nodeConfigs, xray.NodeConfig{
+			ID:               n.ID,
+			Name:             n.Name,
+			Role:             n.Role,
+			PublicIPv4:       n.PublicIPv4,
+			PublicIPv6:       n.PublicIPv6,
+			RealitySNI:       n.RealitySNI,
+			ExitSNIMux:       n.ExitSNIMux,
+			DirectPort:       n.DirectPort,
+			TransitPort:      n.TransitPort,
+			RelaySlotPorts:   slotPorts,
+			ClientTransport:  n.ClientTransport,
+			TargetExitNodeID: derefInt64(n.TargetExitNodeID),
+			RealityPublicKey: n.RealityPublicKey,
+			RealityShortID:   n.RealityShortID,
+			HostLabelBase:    labelBase,
+			Enabled:          n.Enabled,
+		})
+	}
+	return nodeConfigs, nil
+}
+
+func buildSubSlotConfigs(slots []store.EgressSlot) []xray.EgressSlot {
+	slotConfigs := make([]xray.EgressSlot, 0, len(slots))
+	for _, sl := range slots {
+		slotConfigs = append(slotConfigs, xray.EgressSlot{
+			Slot:        sl.Slot,
+			Mode:        sl.Mode,
+			TransitUUID: sl.TransitUUID,
+			Label:       sl.Label,
+		})
+	}
+	return slotConfigs
 }
 
 func (p *SubProvider) buildSubscriptionURL(subToken string) string {

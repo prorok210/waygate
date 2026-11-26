@@ -82,77 +82,105 @@ func (s *ClusterSyncer) applyTrafficAndQuotasLocked(ctx context.Context, deltaBy
 
 	activeStatusChanged := false
 	for _, u := range users {
-		prevStatus := u.Status
-		resetApplied := false
-
-		// 1. Process scheduled quota resets before applying new traffic deltas.
-		if shouldResetTraffic(u, now) {
-			if err := s.store.ResetUserTraffic(ctx, u.ID, now); err != nil {
-				if errors.Is(err, store.ErrNotFound) {
-					continue
-				}
-				return false, fmt.Errorf("sync: reset traffic for user %q: %w", u.Username, err)
-			}
-			u.TrafficUsedBytes = 0
-			resetCopy := now
-			u.LastResetAt = &resetCopy
-			resetApplied = true
+		changed, err := s.processUserQuotaLocked(ctx, u, deltaByUser[u.Username], now)
+		if err != nil {
+			return false, err
 		}
-
-		// 2. Apply incremental uplink + downlink bytes for this user.
-		if delta := deltaByUser[u.Username]; delta > 0 {
-			safeDelta := delta
-			if u.TrafficUsedBytes > math.MaxInt64-safeDelta {
-				safeDelta = math.MaxInt64 - u.TrafficUsedBytes
-			}
-			if safeDelta > 0 {
-				if err := s.store.AddUserTraffic(ctx, u.ID, safeDelta); err != nil {
-					if errors.Is(err, store.ErrNotFound) {
-						continue
-					}
-					return false, fmt.Errorf("sync: add traffic for user %q: %w", u.Username, err)
-				}
-				u.TrafficUsedBytes += safeDelta
-			}
-		}
-
-		// 3. Evaluate automatic status transitions (never auto-enable manually disabled users).
-		targetStatus := evaluateQuotaStatus(u, now, resetApplied)
-		if targetStatus != prevStatus {
-			if s.beforeStatusReloadHook != nil {
-				s.beforeStatusReloadHook(u.ID)
-			}
-			fresh, err := s.store.GetUserByID(ctx, u.ID)
-			if err != nil {
-				if errors.Is(err, store.ErrNotFound) {
-					continue
-				}
-				return false, fmt.Errorf("sync: reload user %q for status update: %w", u.Username, err)
-			}
-			// Never overwrite a concurrent administrative "disabled" status transition.
-			if fresh.Status == xray.UserStatusDisabled {
-				continue
-			}
-			// Re-evaluate against the freshly reloaded record in case limits/expiry/status changed concurrently.
-			freshTarget := evaluateQuotaStatus(*fresh, now, resetApplied)
-			if freshTarget == fresh.Status {
-				continue
-			}
-			prevFreshStatus := fresh.Status
-			fresh.Status = freshTarget
-			if err := s.store.UpdateUser(ctx, fresh); err != nil {
-				if errors.Is(err, store.ErrNotFound) {
-					continue
-				}
-				return false, fmt.Errorf("sync: update status for user %q: %w", u.Username, err)
-			}
-			if (prevFreshStatus == xray.UserStatusActive) != (freshTarget == xray.UserStatusActive) {
-				activeStatusChanged = true
-			}
+		if changed {
+			activeStatusChanged = true
 		}
 	}
-
 	return activeStatusChanged, nil
+}
+
+func (s *ClusterSyncer) processUserQuotaLocked(ctx context.Context, u store.User, delta int64, now time.Time) (bool, error) {
+	prevStatus := u.Status
+
+	// 1. Process scheduled quota resets before applying new traffic deltas.
+	resetApplied, exists, err := s.applyScheduledResetLocked(ctx, &u, now)
+	if err != nil || !exists {
+		return false, err
+	}
+
+	// 2. Apply incremental uplink + downlink bytes for this user.
+	exists, err = s.applyUserTrafficDeltaLocked(ctx, &u, delta)
+	if err != nil || !exists {
+		return false, err
+	}
+
+	// 3. Evaluate automatic status transitions (never auto-enable manually disabled users).
+	if evaluateQuotaStatus(u, now, resetApplied) == prevStatus {
+		return false, nil
+	}
+	return s.reconcileUserStatusLocked(ctx, u, now, resetApplied)
+}
+
+func (s *ClusterSyncer) applyScheduledResetLocked(ctx context.Context, u *store.User, now time.Time) (resetApplied bool, exists bool, err error) {
+	if !shouldResetTraffic(*u, now) {
+		return false, true, nil
+	}
+	if err := s.store.ResetUserTraffic(ctx, u.ID, now); err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			return false, false, nil
+		}
+		return false, false, fmt.Errorf("sync: reset traffic for user %q: %w", u.Username, err)
+	}
+	u.TrafficUsedBytes = 0
+	resetCopy := now
+	u.LastResetAt = &resetCopy
+	return true, true, nil
+}
+
+func (s *ClusterSyncer) applyUserTrafficDeltaLocked(ctx context.Context, u *store.User, delta int64) (exists bool, err error) {
+	if delta <= 0 {
+		return true, nil
+	}
+	safeDelta := delta
+	if u.TrafficUsedBytes > math.MaxInt64-safeDelta {
+		safeDelta = math.MaxInt64 - u.TrafficUsedBytes
+	}
+	if safeDelta <= 0 {
+		return true, nil
+	}
+	if err := s.store.AddUserTraffic(ctx, u.ID, safeDelta); err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			return false, nil
+		}
+		return false, fmt.Errorf("sync: add traffic for user %q: %w", u.Username, err)
+	}
+	u.TrafficUsedBytes += safeDelta
+	return true, nil
+}
+
+func (s *ClusterSyncer) reconcileUserStatusLocked(ctx context.Context, u store.User, now time.Time, resetApplied bool) (bool, error) {
+	if s.beforeStatusReloadHook != nil {
+		s.beforeStatusReloadHook(u.ID)
+	}
+	fresh, err := s.store.GetUserByID(ctx, u.ID)
+	if err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			return false, nil
+		}
+		return false, fmt.Errorf("sync: reload user %q for status update: %w", u.Username, err)
+	}
+	// Never overwrite a concurrent administrative "disabled" status transition.
+	if fresh.Status == xray.UserStatusDisabled {
+		return false, nil
+	}
+	// Re-evaluate against the freshly reloaded record in case limits/expiry/status changed concurrently.
+	freshTarget := evaluateQuotaStatus(*fresh, now, resetApplied)
+	if freshTarget == fresh.Status {
+		return false, nil
+	}
+	prevFreshStatus := fresh.Status
+	fresh.Status = freshTarget
+	if err := s.store.UpdateUser(ctx, fresh); err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			return false, nil
+		}
+		return false, fmt.Errorf("sync: update status for user %q: %w", u.Username, err)
+	}
+	return (prevFreshStatus == xray.UserStatusActive) != (freshTarget == xray.UserStatusActive), nil
 }
 
 func evaluateQuotaStatus(u store.User, now time.Time, resetApplied bool) string {
