@@ -1,0 +1,3874 @@
+openapi: 3.0.3
+info:
+  title: Waygate Admin API
+  version: 1.0.0
+  description: |
+    Authoritative HTTP/JSON contract for the Waygate Admin Control Plane (`/api/v1/*`)
+    served by `waygated` (`internal/server`) and consumed by the embedded TypeScript Web UI (`web/`).
+
+    ### Network & Listener Isolation
+    - The Admin/UI listener binds **exclusively** to loopback (`127.0.0.0/8`, `::1`) or private/overlay
+      RFC 1918 / ULA (`fc00::/7`, e.g. `wg0`) addresses (default `127.0.0.1:8090`).
+    - It is physically separated from the read-only Subscription listener (`127.0.0.1:8091`), which
+      exposes zero admin routes.
+    - All `/api` and `/api/*` requests are routed strictly to the API mux and never fall through to SPA HTML.
+
+    ### Security, Cookies, CSRF & Strict JSON
+    - Session authentication uses the `waygate_session` cookie (`HttpOnly; SameSite=Strict; Path=/`).
+    - All unsafe HTTP methods (`POST`, `PUT`, `PATCH`, `DELETE`) enforce same-origin validation
+      (`Origin`, `Sec-Fetch-Site`, `Referer`) and, on authenticated routes, constant-time validation
+      of the `X-Waygate-CSRF` header against the active session token.
+    - Request JSON bodies are bounded to **1 MiB** (`413 payload_too_large`), reject unknown fields
+      (`DisallowUnknownFields`) and trailing tokens (`400 bad_request`), and use UTC RFC 3339 timestamps.
+    - All API responses set `Cache-Control: no-store`, `X-Content-Type-Options: nosniff`,
+      `X-Frame-Options: DENY`, and `Referrer-Policy: no-referrer`.
+    - Password hashes, encrypted secrets (`*_enc`), and plaintext provider credentials are never
+      returned in API responses or recorded in `audit_log`.
+
+servers:
+  - url: /
+    description: Same-origin Admin/UI listener (loopback or private overlay; default 127.0.0.1:8090)
+
+tags:
+  - name: Health
+    description: Control-plane liveness and build metadata.
+  - name: Auth
+    description: Admin authentication, TOTP 2FA, session management, and password rotation.
+  - name: Nodes
+    description: Cluster relay/exit node inventory, REALITY keygen, sync, and Xray restart.
+  - name: Users
+    description: VPN user lifecycle, subscription tokens, and subscription previews.
+  - name: Metrics
+    description: Node health summary and aggregated time-series metrics.
+  - name: Alerts
+    description: Threshold alert rules and firing/resolved alert events.
+  - name: Slots & Upstreams
+    description: Egress slots, candidate upstreams, isolated exit probes, apply, and rollback.
+  - name: IP Management
+    description: Public IPv4/IPv6 health probes and resumable fail-closed IP rotations.
+  - name: Providers
+    description: Cloud IP and DNS provider configurations (secret-free metadata only).
+  - name: Audit
+    description: Immutable sanitized operator audit trail.
+  - name: Operations
+    description: Notification test delivery and atomic SQLite backup download.
+
+paths:
+  /api/v1/health:
+    get:
+      tags: [Health]
+      operationId: getHealth
+      summary: Control-plane health check
+      description: Public liveness and build-metadata probe. Requires no session cookie.
+      security: []
+      responses:
+        "200":
+          description: Control-plane is healthy.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthResponse"
+
+  /api/v1/auth/login:
+    post:
+      tags: [Auth]
+      operationId: login
+      summary: Authenticate admin with username and password
+      description: |
+        Public login endpoint protected by Same-Origin checks, strict `Content-Type: application/json`,
+        per-IP sliding-window rate limiting, and bounded Argon2id concurrency.
+        When TOTP is disabled, sets `waygate_session` and `waygate_csrf` cookies.
+        When TOTP is enabled, returns a 5-minute single-use `challenge_token` without setting session cookies.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LoginRequest"
+      responses:
+        "200":
+          description: Password verified; either authenticated or TOTP challenge issued.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LoginResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /api/v1/auth/totp:
+    post:
+      tags: [Auth]
+      operationId: verifyTOTP
+      summary: Complete TOTP or recovery-code login challenge
+      description: |
+        Verifies a live 6-digit RFC 6238 TOTP code or single-use recovery code against a pending
+        `challenge_token`. On success, sets `waygate_session` and `waygate_csrf` cookies.
+        Enforces Same-Origin validation, `Content-Type: application/json`, and rate limiting.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TOTPVerifyRequest"
+      responses:
+        "200":
+          description: Second factor verified and admin session established.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LoginResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /api/v1/auth/logout:
+    post:
+      tags: [Auth]
+      operationId: logout
+      summary: Revoke current session and clear cookies
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EmptyObject"
+      responses:
+        "200":
+          description: Session revoked and cookies cleared.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OKResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/v1/auth/me:
+    get:
+      tags: [Auth]
+      operationId: getMe
+      summary: Return current authenticated admin and CSRF token
+      description: Returns the authenticated admin identity and refreshes the `waygate_csrf` cookie.
+      security:
+        - sessionCookie: []
+      responses:
+        "200":
+          description: Authenticated admin identity.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MeResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/v1/auth/totp/setup:
+    post:
+      tags: [Auth]
+      operationId: setupTOTP
+      summary: Begin TOTP 2FA enrollment
+      description: Generates a pending Base32 TOTP secret, `otpauth://` URI, and optional SVG QR code.
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EmptyObject"
+      responses:
+        "200":
+          description: Pending TOTP enrollment material generated.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TOTPSetupResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /api/v1/auth/totp/enable:
+    post:
+      tags: [Auth]
+      operationId: enableTOTP
+      summary: Confirm and enable TOTP 2FA
+      description: |
+        Verifies a live 6-digit TOTP code against the pending setup secret, enables TOTP 2FA,
+        returns 8 single-use recovery codes once, revokes all prior sessions, and rotates session/CSRF cookies.
+        Requires `Content-Type: application/json` and is rate-limited.
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TOTPEnableRequest"
+      responses:
+        "200":
+          description: TOTP enabled and recovery codes issued once.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TOTPEnableResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /api/v1/auth/totp/disable:
+    post:
+      tags: [Auth]
+      operationId: disableTOTP
+      summary: Disable TOTP 2FA
+      description: |
+        Verifies the current password and a valid TOTP or recovery code, disables TOTP 2FA,
+        revokes all prior sessions, and rotates session/CSRF cookies.
+        Requires `Content-Type: application/json` and is rate-limited.
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TOTPDisableRequest"
+      responses:
+        "200":
+          description: TOTP disabled and session rotated.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TOTPDisableResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /api/v1/auth/sessions:
+    get:
+      tags: [Auth]
+      operationId: listAuthSessions
+      summary: List active admin sessions
+      description: Lists unexpired sessions belonging to the authenticated admin without exposing token hashes or CSRF tokens.
+      security:
+        - sessionCookie: []
+      responses:
+        "200":
+          description: Active sessions list.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SessionListResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/v1/auth/sessions/revoke-others:
+    post:
+      tags: [Auth]
+      operationId: revokeOtherAuthSessions
+      summary: Revoke all other active sessions
+      description: Revokes all active sessions for the authenticated admin except the caller's current session.
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EmptyObject"
+      responses:
+        "200":
+          description: Other sessions revoked.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RevokeOtherSessionsResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/v1/auth/sessions/{id}:
+    delete:
+      tags: [Auth]
+      operationId: revokeAuthSession
+      summary: Revoke a single admin session
+      description: Revokes a session owned by the authenticated admin. If `id` is the caller's current session, session cookies are cleared.
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      parameters:
+        - $ref: "#/components/parameters/SessionId"
+      responses:
+        "200":
+          description: Session revoked.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OKResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/v1/auth/change-password:
+    post:
+      tags: [Auth]
+      operationId: changePassword
+      summary: Change admin password
+      description: |
+        Verifies `current_password` (and `totp_code` when TOTP 2FA is enabled), validates new password strength
+        (>= 12 characters), updates the Argon2id hash, revokes all prior sessions and pending TOTP challenges,
+        and rotates session/CSRF cookies. Requires `Content-Type: application/json` and is rate-limited.
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ChangePasswordRequest"
+      responses:
+        "200":
+          description: Password updated and session rotated.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChangePasswordResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /api/v1/nodes:
+    get:
+      tags: [Nodes]
+      operationId: listNodes
+      summary: List cluster nodes
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: role
+          in: query
+          required: false
+          description: Filter nodes by role (`exit` or `relay`).
+          schema:
+            $ref: "#/components/schemas/NodeRole"
+        - name: enabled
+          in: query
+          required: false
+          description: Filter nodes by enabled flag (`true` or `false`).
+          schema:
+            type: boolean
+      responses:
+        "200":
+          description: Cluster nodes list.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NodeListResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    post:
+      tags: [Nodes]
+      operationId: createNode
+      summary: Register a new cluster node
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateNodeRequest"
+      responses:
+        "201":
+          description: Node created.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NodeDTO"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /api/v1/nodes/reality-keygen:
+    post:
+      tags: [Nodes]
+      operationId: generateRealityKeypair
+      summary: Generate an X25519 REALITY keypair and short ID
+      description: Generates a fresh RFC 7748 clamped X25519 keypair and 8-byte hex `short_id`. Never logged to audit.
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EmptyObject"
+      responses:
+        "200":
+          description: Generated REALITY keypair and short ID.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RealityKeypairDTO"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/v1/nodes/{id}:
+    patch:
+      tags: [Nodes]
+      operationId: updateNode
+      summary: Partially update a cluster node
+      description: |
+        Partially updates node fields. Passing `"target_exit_node_id": null` clears an explicit relay exit binding.
+        Disabling or changing the role of an exit node pinned by enabled relays fails closed with `409 conflict`.
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      parameters:
+        - $ref: "#/components/parameters/NodeId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PatchNodeRequest"
+      responses:
+        "200":
+          description: Node updated.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NodeDTO"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+    delete:
+      tags: [Nodes]
+      operationId: deleteNode
+      summary: Delete a cluster node
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      parameters:
+        - $ref: "#/components/parameters/NodeId"
+      responses:
+        "200":
+          description: Node deleted.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OKResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/v1/nodes/{id}/sync:
+    post:
+      tags: [Nodes]
+      operationId: syncNode
+      summary: Render and push Xray configuration to a node
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      parameters:
+        - $ref: "#/components/parameters/NodeId"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EmptyObject"
+      responses:
+        "200":
+          description: Node configuration synced.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NodeSyncResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "502":
+          $ref: "#/components/responses/BadGateway"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /api/v1/nodes/{id}/restart:
+    post:
+      tags: [Nodes]
+      operationId: restartNode
+      summary: Restart Xray service on a node
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      parameters:
+        - $ref: "#/components/parameters/NodeId"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EmptyObject"
+      responses:
+        "200":
+          description: Node Xray service restarted.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NodeRestartResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "502":
+          $ref: "#/components/responses/BadGateway"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /api/v1/users:
+    get:
+      tags: [Users]
+      operationId: listUsers
+      summary: List VPN users
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: status
+          in: query
+          required: false
+          description: Filter users by status (`active`, `disabled`, `expired`, `limited`).
+          schema:
+            $ref: "#/components/schemas/UserStatus"
+        - name: slot
+          in: query
+          required: false
+          description: Filter users by assigned egress slot (`>= 0`).
+          schema:
+            type: integer
+            minimum: 0
+      responses:
+        "200":
+          description: VPN users list.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserListResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    post:
+      tags: [Users]
+      operationId: createUser
+      summary: Create a VPN user
+      description: Creates a new VPN user with server-generated `vless_uuid` and `sub_token`.
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateUserRequest"
+      responses:
+        "201":
+          description: User created.
+          headers:
+            X-Waygate-Sync-Warning:
+              description: Present when post-mutation live Xray user sync encountered a non-fatal error.
+              required: false
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserDTO"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/v1/users/{id}:
+    patch:
+      tags: [Users]
+      operationId: updateUser
+      summary: Partially update a VPN user
+      description: |
+        Updates user fields. Setting `"expire_at": null` clears expiry.
+        Modifying `traffic_limit_bytes`, `expire_at`, or `reset_traffic` on a non-disabled user
+        synchronously re-evaluates effective status (`active` | `expired` | `limited`).
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      parameters:
+        - $ref: "#/components/parameters/UserId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PatchUserRequest"
+      responses:
+        "200":
+          description: User updated.
+          headers:
+            X-Waygate-Sync-Warning:
+              description: Present when post-mutation live Xray user sync encountered a non-fatal error.
+              required: false
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserDTO"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    delete:
+      tags: [Users]
+      operationId: deleteUser
+      summary: Delete a VPN user
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      parameters:
+        - $ref: "#/components/parameters/UserId"
+      responses:
+        "200":
+          description: User deleted.
+          headers:
+            X-Waygate-Sync-Warning:
+              description: Present when post-mutation live Xray user sync encountered a non-fatal error.
+              required: false
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OKResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/v1/users/{id}/rotate-token:
+    post:
+      tags: [Users]
+      operationId: rotateUserToken
+      summary: Rotate a user's subscription token
+      description: Regenerates `sub_token` independently of `vless_uuid`.
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      parameters:
+        - $ref: "#/components/parameters/UserId"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EmptyObject"
+      responses:
+        "200":
+          description: Subscription token rotated.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserDTO"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/v1/users/{id}/subscription:
+    get:
+      tags: [Users]
+      operationId: getUserSubscription
+      summary: Get user subscription links and QR SVG preview
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/UserId"
+      responses:
+        "200":
+          description: Subscription links and inline SVG QR code.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SubscriptionPreviewDTO"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/v1/metrics/summary:
+    get:
+      tags: [Metrics]
+      operationId: getMetricsSummary
+      summary: Get cluster-wide health and metrics summary
+      security:
+        - sessionCookie: []
+      responses:
+        "200":
+          description: Cluster summary with latest per-node telemetry.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MetricsSummaryResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/v1/metrics/timeseries:
+    get:
+      tags: [Metrics]
+      operationId: getMetricsTimeseries
+      summary: Get bucketed time-series metrics for a node
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: node_id
+          in: query
+          required: true
+          description: Positive numeric ID of the target node.
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
+        - name: range
+          in: query
+          required: false
+          description: Lookback window (`1h`, `6h`, `24h`, or `7d`; defaults to `1h`).
+          schema:
+            $ref: "#/components/schemas/TimeseriesRange"
+      responses:
+        "200":
+          description: Downsampled time-series buckets for the requested node and window.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MetricsTimeseriesResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/v1/alerts/rules:
+    get:
+      tags: [Alerts]
+      operationId: listAlertRules
+      summary: List alert rules
+      security:
+        - sessionCookie: []
+      responses:
+        "200":
+          description: Alert rules list.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AlertRuleListResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    post:
+      tags: [Alerts]
+      operationId: createAlertRule
+      summary: Create an alert rule
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateAlertRuleRequest"
+      responses:
+        "201":
+          description: Alert rule created.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AlertRuleDTO"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/v1/alerts/rules/{id}:
+    patch:
+      tags: [Alerts]
+      operationId: updateAlertRule
+      summary: Partially update an alert rule
+      description: 'Partially updates alert rule fields. Passing `"muted_until": null` clears the mute deadline.'
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      parameters:
+        - $ref: "#/components/parameters/AlertRuleId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PatchAlertRuleRequest"
+      responses:
+        "200":
+          description: Alert rule updated.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AlertRuleDTO"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    delete:
+      tags: [Alerts]
+      operationId: deleteAlertRule
+      summary: Delete an alert rule
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      parameters:
+        - $ref: "#/components/parameters/AlertRuleId"
+      responses:
+        "200":
+          description: Alert rule deleted.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OKResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/v1/alerts/events:
+    get:
+      tags: [Alerts]
+      operationId: listAlertEvents
+      summary: List alert events
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: state
+          in: query
+          required: false
+          description: Filter alert events by state (`firing` or `resolved`).
+          schema:
+            $ref: "#/components/schemas/AlertEventState"
+        - name: limit
+          in: query
+          required: false
+          description: Maximum number of events to return (default 100, clamped to 500).
+          schema:
+            type: integer
+            minimum: 1
+      responses:
+        "200":
+          description: Alert events list enriched with rule and node metadata.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AlertEventListResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/v1/slots:
+    get:
+      tags: [Slots & Upstreams]
+      operationId: listSlots
+      summary: List egress slots with candidate upstreams and history
+      security:
+        - sessionCookie: []
+      responses:
+        "200":
+          description: Egress slots list.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SlotListResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/v1/slots/{slot}/upstreams:
+    post:
+      tags: [Slots & Upstreams]
+      operationId: createSlotUpstream
+      summary: Add an upstream candidate to an egress slot
+      description: Parses, validates fail-closed (blocking private/loopback/cluster IPs), and stores encrypted upstream config for `slot >= 1`.
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      parameters:
+        - $ref: "#/components/parameters/SlotIndex"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateUpstreamRequest"
+      responses:
+        "201":
+          description: Upstream candidate created (secret-free metadata only).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UpstreamDTO"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "502":
+          $ref: "#/components/responses/BadGateway"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /api/v1/slots/{slot}/upstreams/{id}:
+    delete:
+      tags: [Slots & Upstreams]
+      operationId: deleteSlotUpstream
+      summary: Delete an inactive upstream candidate
+      description: Deletes an upstream from `slot >= 1`. Returns `409 conflict` if the upstream is currently active.
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      parameters:
+        - $ref: "#/components/parameters/SlotIndex"
+        - $ref: "#/components/parameters/UpstreamId"
+      responses:
+        "200":
+          description: Upstream deleted.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OKResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "502":
+          $ref: "#/components/responses/BadGateway"
+
+  /api/v1/slots/{slot}/upstreams/{id}/probe:
+    post:
+      tags: [Slots & Upstreams]
+      operationId: probeSlotUpstream
+      summary: Run an isolated exit probe for an upstream candidate
+      description: Executes an isolated outbound connectivity probe on an exit node agent and updates cached probe metadata.
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      parameters:
+        - $ref: "#/components/parameters/SlotIndex"
+        - $ref: "#/components/parameters/UpstreamId"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ProbeUpstreamRequest"
+      responses:
+        "200":
+          description: Probe completed (check `ok` field for pass/fail outcome).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProbeResultDTO"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "502":
+          $ref: "#/components/responses/BadGateway"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /api/v1/slots/{slot}/apply:
+    post:
+      tags: [Slots & Upstreams]
+      operationId: applySlot
+      summary: Apply an upstream or egress mode to a slot
+      description: |
+        Applies `mode` (`upstream`, `direct`, or `blackhole`) and optional `label` to `slot >= 1`
+        and reconciles the cluster fail-closed with automatic rollback on reconcile failure.
+        When `mode` is omitted and `upstream_id` is supplied, `mode` defaults to `upstream`.
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      parameters:
+        - $ref: "#/components/parameters/SlotIndex"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ApplySlotRequest"
+      responses:
+        "200":
+          description: Slot state applied and reconciled.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SlotDTO"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "502":
+          $ref: "#/components/responses/BadGateway"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /api/v1/slots/{slot}/rollback:
+    post:
+      tags: [Slots & Upstreams]
+      operationId: rollbackSlot
+      summary: Roll back an egress slot to its previous state
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      parameters:
+        - $ref: "#/components/parameters/SlotIndex"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EmptyObject"
+      responses:
+        "200":
+          description: Slot rolled back and reconciled.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SlotDTO"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "502":
+          $ref: "#/components/responses/BadGateway"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /api/v1/ip/checks:
+    get:
+      tags: [IP Management]
+      operationId: listIPChecks
+      summary: List public IP health probe records
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: node_id
+          in: query
+          required: false
+          description: Optional positive node ID to filter IP check history.
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
+        - name: limit
+          in: query
+          required: false
+          description: Maximum number of records to return (default 100, clamped to 500).
+          schema:
+            type: integer
+            minimum: 1
+      responses:
+        "200":
+          description: IP health check records.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IPCheckListResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/v1/ip/checks/run:
+    post:
+      tags: [IP Management]
+      operationId: runIPChecks
+      summary: Trigger on-demand IP health probes
+      description: Runs IPv4/IPv6 health probes for a specific node (`node_id > 0`) or all enabled nodes when omitted or `0`.
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RunIPChecksRequest"
+      responses:
+        "200":
+          description: Executed IP health check records.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IPCheckListResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "502":
+          $ref: "#/components/responses/BadGateway"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /api/v1/providers:
+    get:
+      tags: [Providers]
+      operationId: listProviders
+      summary: List configured cloud/DNS providers
+      description: Returns provider metadata exposing only sorted `configured_keys`, never secret values.
+      security:
+        - sessionCookie: []
+      responses:
+        "200":
+          description: Providers list.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProviderListResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    post:
+      tags: [Providers]
+      operationId: createProvider
+      summary: Create a cloud IP or DNS provider
+      description: Validates provider credentials fail-closed and stores `config` encrypted at rest.
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateProviderRequest"
+      responses:
+        "201":
+          description: Provider created.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProviderDTO"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /api/v1/providers/{id}:
+    delete:
+      tags: [Providers]
+      operationId: deleteProvider
+      summary: Delete a cloud/DNS provider
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      parameters:
+        - $ref: "#/components/parameters/ProviderId"
+      responses:
+        "200":
+          description: Provider deleted.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OKResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/v1/ip/rotations:
+    get:
+      tags: [IP Management]
+      operationId: listIPRotations
+      summary: List IP rotation records
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: node_id
+          in: query
+          required: false
+          description: Optional positive node ID to filter IP rotations.
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
+        - name: limit
+          in: query
+          required: false
+          description: Maximum number of records to return (default 50, clamped to 200).
+          schema:
+            type: integer
+            minimum: 1
+      responses:
+        "200":
+          description: IP rotations list.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IPRotationListResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/v1/ip/rotations/plan:
+    post:
+      tags: [IP Management]
+      operationId: planIPRotation
+      summary: Create a resumable IP rotation plan
+      description: |
+        Creates a planned IP rotation in state `planned`. Requires at least one of `new_ipv4`,
+        `new_ipv6`, `allocate_ipv4`, or `allocate_ipv6`. Explicit IP and allocate flag for the same
+        family are mutually exclusive. Allocation requires a cloud IP provider (`hetzner` or `sprintbox`),
+        and `dns_provider_id` must reference a `cloudflare` provider.
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PlanRotationRequest"
+      responses:
+        "201":
+          description: IP rotation planned.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IPRotationDTO"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "502":
+          $ref: "#/components/responses/BadGateway"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /api/v1/ip/rotations/{id}/gate:
+    post:
+      tags: [IP Management]
+      operationId: gateIPRotation
+      summary: Run pre-cutover gate checks for an IP rotation
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      parameters:
+        - $ref: "#/components/parameters/RotationId"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EmptyObject"
+      responses:
+        "200":
+          description: Gate checks passed; rotation transitioned to `gated`.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IPRotationDTO"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "502":
+          $ref: "#/components/responses/BadGateway"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /api/v1/ip/rotations/{id}/cutover:
+    post:
+      tags: [IP Management]
+      operationId: cutoverIPRotation
+      summary: Execute IP rotation cutover
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      parameters:
+        - $ref: "#/components/parameters/RotationId"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EmptyObject"
+      responses:
+        "200":
+          description: Cutover completed; rotation transitioned to `verifying`.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IPRotationDTO"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "502":
+          $ref: "#/components/responses/BadGateway"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /api/v1/ip/rotations/{id}/verify:
+    post:
+      tags: [IP Management]
+      operationId: verifyIPRotation
+      summary: Verify new IP reachability after cutover
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      parameters:
+        - $ref: "#/components/parameters/RotationId"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EmptyObject"
+      responses:
+        "200":
+          description: Verification succeeded; rotation transitioned to `completed`.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IPRotationDTO"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "502":
+          $ref: "#/components/responses/BadGateway"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /api/v1/ip/rotations/{id}/rollback:
+    post:
+      tags: [IP Management]
+      operationId: rollbackIPRotation
+      summary: Roll back an IP rotation to previous IPs and DNS state
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      parameters:
+        - $ref: "#/components/parameters/RotationId"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EmptyObject"
+      responses:
+        "200":
+          description: Rollback completed; rotation transitioned to `rolled_back`.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IPRotationDTO"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "502":
+          $ref: "#/components/responses/BadGateway"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /api/v1/audit:
+    get:
+      tags: [Audit]
+      operationId: listAuditLogs
+      summary: Query immutable audit log entries
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: actor
+          in: query
+          required: false
+          description: Filter by actor username.
+          schema:
+            type: string
+        - name: action
+          in: query
+          required: false
+          description: Filter by action name (e.g. `node.create`).
+          schema:
+            type: string
+        - name: target_kind
+          in: query
+          required: false
+          description: Filter by target resource kind (e.g. `node`, `user`, `system`).
+          schema:
+            type: string
+        - name: target_id
+          in: query
+          required: false
+          description: Filter by target resource identifier.
+          schema:
+            type: string
+        - name: limit
+          in: query
+          required: false
+          description: Maximum number of entries to return (default 100, clamped to 500).
+          schema:
+            type: integer
+            minimum: 1
+        - name: offset
+          in: query
+          required: false
+          description: Non-negative pagination offset (default 0).
+          schema:
+            type: integer
+            minimum: 0
+      responses:
+        "200":
+          description: Audit log entries list.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuditListResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/v1/notify/test:
+    post:
+      tags: [Operations]
+      operationId: sendTestNotification
+      summary: Send a test notification via configured alert channels
+      description: Rate-limited operational check delivering a test Telegram notification when enabled.
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EmptyObject"
+      responses:
+        "200":
+          description: Test notification delivered.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NotifyTestResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "502":
+          $ref: "#/components/responses/BadGateway"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /api/v1/system/backup:
+    post:
+      tags: [Operations]
+      operationId: downloadSystemBackup
+      summary: Download a consistent SQLite database backup
+      description: |
+        Creates an atomic SQLite snapshot via `VACUUM INTO` inside a `0700` temporary staging
+        directory (`0600` regular file, symlinks refused, cleaned up after streaming) and returns
+        the raw SQLite 3 database binary. Rate-limited.
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EmptyObject"
+      responses:
+        "200":
+          description: Raw SQLite 3 database backup stream.
+          headers:
+            Content-Disposition:
+              description: Attachment download filename (`attachment; filename="waygate-backup.db"`).
+              required: false
+              schema:
+                type: string
+            Content-Length:
+              description: Exact backup size in bytes.
+              required: false
+              schema:
+                type: integer
+                format: int64
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+components:
+  securitySchemes:
+    sessionCookie:
+      type: apiKey
+      in: cookie
+      name: waygate_session
+      description: HttpOnly SameSite=Strict session cookie issued by `/api/v1/auth/login` or `/api/v1/auth/totp`.
+    csrfHeader:
+      type: apiKey
+      in: header
+      name: X-Waygate-CSRF
+      description: Double-submit CSRF token matching the active session (required on all authenticated unsafe methods).
+
+  parameters:
+    SessionId:
+      name: id
+      in: path
+      required: true
+      description: Positive numeric admin session ID.
+      schema:
+        type: integer
+        format: int64
+        minimum: 1
+    NodeId:
+      name: id
+      in: path
+      required: true
+      description: Positive numeric cluster node ID.
+      schema:
+        type: integer
+        format: int64
+        minimum: 1
+    UserId:
+      name: id
+      in: path
+      required: true
+      description: Positive numeric VPN user ID.
+      schema:
+        type: integer
+        format: int64
+        minimum: 1
+    AlertRuleId:
+      name: id
+      in: path
+      required: true
+      description: Positive numeric alert rule ID.
+      schema:
+        type: integer
+        format: int64
+        minimum: 1
+    SlotIndex:
+      name: slot
+      in: path
+      required: true
+      description: Egress slot number (`>= 1`; slot `0` is reserved for direct egress).
+      schema:
+        type: integer
+        minimum: 1
+    UpstreamId:
+      name: id
+      in: path
+      required: true
+      description: Positive numeric upstream candidate ID.
+      schema:
+        type: integer
+        format: int64
+        minimum: 1
+    ProviderId:
+      name: id
+      in: path
+      required: true
+      description: Positive numeric cloud/DNS provider ID.
+      schema:
+        type: integer
+        format: int64
+        minimum: 1
+    RotationId:
+      name: id
+      in: path
+      required: true
+      description: Positive numeric IP rotation ID.
+      schema:
+        type: integer
+        format: int64
+        minimum: 1
+
+  responses:
+    BadRequest:
+      description: Validation error, malformed JSON, unknown field, or invalid parameter.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+          example:
+            code: bad_request
+            error: invalid JSON request body
+    Unauthorized:
+      description: Authentication required or invalid login/TOTP credentials.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+          example:
+            code: unauthorized
+            error: authentication required
+    Forbidden:
+      description: Cross-site request blocked or missing/invalid `X-Waygate-CSRF` token.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+          example:
+            code: csrf_failed
+            error: invalid or missing CSRF token
+    NotFound:
+      description: Requested resource or endpoint was not found.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+          example:
+            code: not_found
+            error: resource not found
+    Conflict:
+      description: Resource uniqueness conflict or invalid state transition.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+          example:
+            code: conflict
+            error: resource already exists
+    PayloadTooLarge:
+      description: Request body exceeds the 1 MiB strict limit.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+          example:
+            code: payload_too_large
+            error: request body exceeds 1 MiB limit
+    UnsupportedMediaType:
+      description: Missing or non-`application/json` `Content-Type` header on JSON auth endpoint.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+          example:
+            code: unsupported_media_type
+            error: Content-Type must be application/json
+    TooManyRequests:
+      description: Sliding-window rate limit exceeded.
+      headers:
+        Retry-After:
+          description: Seconds until the next attempt is allowed.
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+          example:
+            code: rate_limited
+            error: too many authentication attempts
+    InternalError:
+      description: Unexpected internal server error.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+          example:
+            code: internal_error
+            error: internal server error
+    BadGateway:
+      description: Upstream agent, cluster reconcile, notification, or cloud provider operation failed.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+          example:
+            code: bad_gateway
+            error: upstream operation failed
+    ServiceUnavailable:
+      description: Runtime service/encryption key is not configured, or Argon2id concurrency semaphore is saturated (`service_busy`).
+      headers:
+        Retry-After:
+          description: Present (`2`) when returning `service_busy`.
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+          example:
+            code: service_unavailable
+            error: runtime service is not configured
+
+  schemas:
+    # -------------------------------------------------------------------------
+    # Shared Enumerations
+    # -------------------------------------------------------------------------
+    TimeseriesRange:
+      type: string
+      enum: ["1h", "6h", "24h", "7d"]
+
+    NodeRole:
+      type: string
+      enum: ["exit", "relay"]
+
+    RealityMode:
+      type: string
+      enum: ["self_steal", "external"]
+
+    ClientTransport:
+      type: string
+      enum: ["xhttp", "vision"]
+
+    UserStatus:
+      type: string
+      enum: ["active", "disabled", "expired", "limited"]
+
+    TrafficResetStrategy:
+      type: string
+      enum: ["none", "day", "week", "month"]
+
+    SlotMode:
+      type: string
+      enum: ["direct", "upstream", "blackhole"]
+
+    UpstreamProtocol:
+      type: string
+      enum: ["vless", "vmess", "trojan", "shadowsocks", "socks", "http", "wireguard"]
+
+    AlertMetric:
+      type: string
+      enum:
+        - cpu_pct
+        - mem_used_pct
+        - net_rx_bps
+        - net_tx_bps
+        - disk_used_pct
+        - load1
+        - node_down
+        - xray_down
+        - transit_down
+        - ip_unhealthy
+        - cert_expiry_days
+
+    AlertOperator:
+      type: string
+      enum: [">", ">=", "<", "<=", "=="]
+
+    AlertSeverity:
+      type: string
+      enum: ["info", "warning", "critical"]
+
+    AlertEventState:
+      type: string
+      enum: ["firing", "resolved"]
+
+    ProviderKind:
+      type: string
+      enum: ["manual", "hetzner", "cloudflare", "sprintbox"]
+
+    IPFamily:
+      type: string
+      enum: ["ipv4", "ipv6"]
+
+    IPRotationState:
+      type: string
+      enum:
+        - planned
+        - gated
+        - cutting_over
+        - verifying
+        - completed
+        - rolling_back
+        - rolled_back
+        - failed
+
+    # -------------------------------------------------------------------------
+    # Common Envelopes
+    # -------------------------------------------------------------------------
+    ErrorEnvelope:
+      type: object
+      required: [code, error]
+      properties:
+        code:
+          type: string
+          description: Machine-readable error code.
+          example: bad_request
+        error:
+          type: string
+          description: Sanitized human-readable error message.
+          example: invalid JSON request body
+
+    OKResponse:
+      type: object
+      required: [ok]
+      properties:
+        ok:
+          type: boolean
+          example: true
+
+    EmptyObject:
+      type: object
+      description: Optional empty JSON object `{}` (body may also be omitted).
+      additionalProperties: false
+
+    # -------------------------------------------------------------------------
+    # Health & Authentication
+    # -------------------------------------------------------------------------
+    HealthResponse:
+      type: object
+      required: [status, version, commit, web_embedded]
+      properties:
+        status:
+          type: string
+          example: ok
+        version:
+          type: string
+          example: dev
+        commit:
+          type: string
+          example: none
+        web_embedded:
+          type: boolean
+          example: true
+
+    AdminIdentity:
+      type: object
+      required: [id, username, totp_enabled]
+      properties:
+        id:
+          type: integer
+          format: int64
+          example: 1
+        username:
+          type: string
+          example: admin
+        totp_enabled:
+          type: boolean
+          example: false
+
+    LoginRequest:
+      type: object
+      additionalProperties: false
+      required: [username, password]
+      properties:
+        username:
+          type: string
+          example: admin
+        password:
+          type: string
+          format: password
+          example: example-admin-password
+
+    LoginResponse:
+      type: object
+      required: [authenticated, totp_required]
+      properties:
+        authenticated:
+          type: boolean
+          example: true
+        totp_required:
+          type: boolean
+          example: false
+        challenge_token:
+          type: string
+          description: Present when `totp_required` is `true` (5-minute single-use login challenge).
+          example: example-challenge-token
+        admin:
+          $ref: "#/components/schemas/AdminIdentity"
+        csrf_token:
+          type: string
+          description: Present when `authenticated` is `true`; mirrors the `waygate_csrf` cookie.
+          example: example-csrf-token
+
+    TOTPVerifyRequest:
+      type: object
+      additionalProperties: false
+      required: [challenge_token, code]
+      properties:
+        challenge_token:
+          type: string
+          example: example-challenge-token
+        code:
+          type: string
+          description: 6-digit RFC 6238 TOTP code or single-use recovery code (`XXXX-XXXX-XXXX-XXXX` / legacy `XXXX-XXXX`).
+          example: "123456"
+
+    MeResponse:
+      type: object
+      required: [admin, csrf_token]
+      properties:
+        admin:
+          $ref: "#/components/schemas/AdminIdentity"
+        csrf_token:
+          type: string
+          example: example-csrf-token
+
+    TOTPSetupResponse:
+      type: object
+      required: [secret, otpauth_uri]
+      properties:
+        secret:
+          type: string
+          description: Base32 TOTP shared secret for authenticator app enrollment.
+          example: EXAMPLEBASE32SECRET
+        otpauth_uri:
+          type: string
+          example: otpauth://totp/Waygate:admin?secret=EXAMPLEBASE32SECRET&issuer=Waygate&algorithm=SHA1&digits=6&period=30
+        qr_svg:
+          type: string
+          description: Optional inline SVG QR code rendered when a QR renderer is configured.
+
+    TOTPEnableRequest:
+      type: object
+      additionalProperties: false
+      required: [code]
+      properties:
+        code:
+          type: string
+          description: Live 6-digit RFC 6238 verification code from the authenticator app.
+          example: "123456"
+
+    TOTPEnableResponse:
+      type: object
+      required: [totp_enabled, recovery_codes]
+      properties:
+        totp_enabled:
+          type: boolean
+          example: true
+        recovery_codes:
+          type: array
+          description: Eight single-use recovery codes displayed once.
+          items:
+            type: string
+          example:
+            - ABCD-EFGH-IJKL-MNOP
+        csrf_token:
+          type: string
+          description: Rotated CSRF token matching the freshly rotated session.
+          example: example-csrf-token
+
+    TOTPDisableRequest:
+      type: object
+      additionalProperties: false
+      required: [password, code]
+      properties:
+        password:
+          type: string
+          format: password
+          example: example-admin-password
+        code:
+          type: string
+          description: Live 6-digit TOTP code or single-use recovery code.
+          example: "123456"
+
+    TOTPDisableResponse:
+      type: object
+      required: [totp_enabled]
+      properties:
+        totp_enabled:
+          type: boolean
+          example: false
+        csrf_token:
+          type: string
+          description: Rotated CSRF token matching the freshly rotated session.
+          example: example-csrf-token
+
+    SessionInfoDTO:
+      type: object
+      required: [id, current, user_agent, created_at, last_seen_at, expires_at]
+      properties:
+        id:
+          type: integer
+          format: int64
+          example: 1
+        current:
+          type: boolean
+          example: true
+        user_agent:
+          type: string
+          example: Mozilla/5.0
+        created_at:
+          type: string
+          format: date-time
+          example: "2026-01-01T00:00:00Z"
+        last_seen_at:
+          type: string
+          format: date-time
+          example: "2026-01-01T00:05:00Z"
+        expires_at:
+          type: string
+          format: date-time
+          example: "2026-01-02T00:00:00Z"
+
+    SessionListResponse:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/SessionInfoDTO"
+
+    RevokeOtherSessionsResponse:
+      type: object
+      required: [revoked]
+      properties:
+        revoked:
+          type: integer
+          format: int64
+          minimum: 0
+          example: 2
+
+    ChangePasswordRequest:
+      type: object
+      additionalProperties: false
+      required: [current_password, new_password]
+      properties:
+        current_password:
+          type: string
+          format: password
+          example: example-old-password
+        new_password:
+          type: string
+          format: password
+          description: Must meet minimum password strength requirements (>= 12 characters).
+          example: example-new-strong-password
+        totp_code:
+          type: string
+          description: Required when TOTP 2FA is enabled for the admin account.
+          example: "123456"
+
+    ChangePasswordResponse:
+      type: object
+      required: [ok]
+      properties:
+        ok:
+          type: boolean
+          example: true
+        csrf_token:
+          type: string
+          description: Rotated CSRF token matching the freshly rotated session.
+          example: example-csrf-token
+
+    # -------------------------------------------------------------------------
+    # Cluster Nodes
+    # -------------------------------------------------------------------------
+    RealityKeypairDTO:
+      type: object
+      required: [private_key, public_key, short_id]
+      properties:
+        private_key:
+          type: string
+          description: 43-character raw base64url X25519 private key.
+          example: example-reality-private-key-placeholder
+        public_key:
+          type: string
+          description: 43-character raw base64url X25519 public key.
+          example: example-reality-public-key-placeholder
+        short_id:
+          type: string
+          description: 16-character (8-byte) hex REALITY short ID.
+          example: 0123456789abcdef
+
+    NodeDTO:
+      type: object
+      required:
+        - id
+        - name
+        - role
+        - agent_addr
+        - public_ipv4
+        - public_ipv6
+        - reality_mode
+        - reality_sni
+        - reality_dest
+        - cover_tls_port
+        - exit_sni_mux
+        - direct_port
+        - transit_port
+        - relay_slot_ports
+        - reality_public_key
+        - reality_short_id
+        - host_label_base
+        - client_transport
+        - target_exit_node_id
+        - enabled
+        - last_seen_at
+        - last_xray_version
+        - last_config_hash
+        - last_error
+        - created_at
+        - updated_at
+      properties:
+        id:
+          type: integer
+          format: int64
+          example: 1
+        name:
+          type: string
+          example: exit-1
+        role:
+          $ref: "#/components/schemas/NodeRole"
+        agent_addr:
+          type: string
+          description: Canonical literal loopback or RFC 1918 / ULA `ip:port` without scheme.
+          example: 10.250.0.1:9223
+        public_ipv4:
+          type: string
+          description: Public IPv4 address or empty string when unset.
+          example: 198.51.100.10
+        public_ipv6:
+          type: string
+          description: Public IPv6 address or empty string when unset.
+          example: "2001:db8::10"
+        reality_mode:
+          $ref: "#/components/schemas/RealityMode"
+        reality_sni:
+          type: string
+          example: exit.example.com
+        reality_dest:
+          type: string
+          example: ""
+        cover_tls_port:
+          type: integer
+          minimum: 0
+          maximum: 65535
+          example: 9443
+        exit_sni_mux:
+          type: boolean
+          example: true
+        direct_port:
+          type: integer
+          minimum: 0
+          maximum: 65535
+          example: 8443
+        transit_port:
+          type: integer
+          minimum: 0
+          maximum: 65535
+          example: 8444
+        relay_slot_ports:
+          type: object
+          description: Mapping of egress slot index (stringified integer `>= 1`) to relay TCP listen port (`1..65535`).
+          additionalProperties:
+            type: integer
+            minimum: 1
+            maximum: 65535
+          example: {}
+        reality_public_key:
+          type: string
+          example: example-reality-public-key-placeholder
+        reality_short_id:
+          type: string
+          example: a1b2c3d4
+        host_label_base:
+          type: string
+          example: Exit
+        client_transport:
+          $ref: "#/components/schemas/ClientTransport"
+        target_exit_node_id:
+          type: integer
+          format: int64
+          nullable: true
+          description: Optional pinned exit node ID for relay nodes (`null` for exit nodes or automatic selection).
+          example: null
+        enabled:
+          type: boolean
+          example: true
+        last_seen_at:
+          type: string
+          format: date-time
+          nullable: true
+          example: null
+        last_xray_version:
+          type: string
+          example: "25.1.1"
+        last_config_hash:
+          type: string
+          example: ""
+        last_error:
+          type: string
+          example: ""
+        created_at:
+          type: string
+          format: date-time
+          example: "2026-01-01T00:00:00Z"
+        updated_at:
+          type: string
+          format: date-time
+          example: "2026-01-01T00:00:00Z"
+
+    NodeListResponse:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/NodeDTO"
+
+    CreateNodeRequest:
+      type: object
+      additionalProperties: false
+      required: [name, role, agent_addr]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 128
+          example: exit-1
+        role:
+          $ref: "#/components/schemas/NodeRole"
+        agent_addr:
+          type: string
+          description: Canonical literal loopback (`127.0.0.0/8`, `::1`) or RFC 1918 / ULA (`fc00::/7`) `ip:port`.
+          example: 10.250.0.1:9223
+        public_ipv4:
+          type: string
+          example: 198.51.100.10
+        public_ipv6:
+          type: string
+          example: "2001:db8::10"
+        reality_mode:
+          $ref: "#/components/schemas/RealityMode"
+        reality_sni:
+          type: string
+          example: exit.example.com
+        reality_dest:
+          type: string
+          description: Required when `reality_mode` is `external`; validated fail-closed against private/cluster IPs.
+          example: ""
+        cover_tls_port:
+          type: integer
+          minimum: 0
+          maximum: 65535
+          example: 9443
+        exit_sni_mux:
+          type: boolean
+          example: false
+        direct_port:
+          type: integer
+          minimum: 0
+          maximum: 65535
+          example: 8443
+        transit_port:
+          type: integer
+          minimum: 0
+          maximum: 65535
+          example: 8444
+        relay_slot_ports:
+          type: object
+          description: Mapping of egress slot index (`>= 1`) to relay TCP listen port (`1..65535`).
+          additionalProperties:
+            type: integer
+            minimum: 1
+            maximum: 65535
+          example:
+            "1": 8445
+        reality_private_key:
+          type: string
+          description: 43-character raw base64url X25519 private key (encrypted at rest, never returned).
+        reality_public_key:
+          type: string
+          description: 43-character raw base64url X25519 public key (auto-derived when `reality_private_key` is provided).
+        reality_short_id:
+          type: string
+          maxLength: 16
+          description: Even-length hex string up to 16 characters.
+          example: a1b2c3d4
+        host_label_base:
+          type: string
+          maxLength: 64
+          example: Exit
+        client_transport:
+          $ref: "#/components/schemas/ClientTransport"
+        target_exit_node_id:
+          type: integer
+          format: int64
+          nullable: true
+          description: Optional exit node ID for `relay` nodes (`null` for automatic exit selection).
+          example: null
+        enabled:
+          type: boolean
+          example: true
+
+    PatchNodeRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 128
+        role:
+          $ref: "#/components/schemas/NodeRole"
+        agent_addr:
+          type: string
+        public_ipv4:
+          type: string
+        public_ipv6:
+          type: string
+        reality_mode:
+          $ref: "#/components/schemas/RealityMode"
+        reality_sni:
+          type: string
+        reality_dest:
+          type: string
+        cover_tls_port:
+          type: integer
+          minimum: 0
+          maximum: 65535
+        exit_sni_mux:
+          type: boolean
+        direct_port:
+          type: integer
+          minimum: 0
+          maximum: 65535
+        transit_port:
+          type: integer
+          minimum: 0
+          maximum: 65535
+        relay_slot_ports:
+          type: object
+          additionalProperties:
+            type: integer
+            minimum: 1
+            maximum: 65535
+        reality_private_key:
+          type: string
+        reality_public_key:
+          type: string
+        reality_short_id:
+          type: string
+          maxLength: 16
+        host_label_base:
+          type: string
+          maxLength: 64
+        client_transport:
+          $ref: "#/components/schemas/ClientTransport"
+        target_exit_node_id:
+          type: integer
+          format: int64
+          nullable: true
+          description: Set to a positive exit node ID on relay nodes, or explicit `null` to clear binding.
+        enabled:
+          type: boolean
+
+    NodeSyncResponse:
+      type: object
+      required: [ok, node_id, config_hash]
+      properties:
+        ok:
+          type: boolean
+          example: true
+        node_id:
+          type: integer
+          format: int64
+          example: 1
+        config_hash:
+          type: string
+          example: e3b0c44298fc1c149afbf4c8996fb924
+
+    NodeRestartResponse:
+      type: object
+      required: [ok, node_id, xray_version]
+      properties:
+        ok:
+          type: boolean
+          example: true
+        node_id:
+          type: integer
+          format: int64
+          example: 1
+        xray_version:
+          type: string
+          example: "25.1.1"
+
+    # -------------------------------------------------------------------------
+    # Users & Subscriptions
+    # -------------------------------------------------------------------------
+    UserDTO:
+      type: object
+      required:
+        - id
+        - username
+        - vless_uuid
+        - sub_token
+        - sub_url
+        - status
+        - traffic_limit_bytes
+        - traffic_used_bytes
+        - traffic_reset_strategy
+        - last_reset_at
+        - expire_at
+        - assigned_slot
+        - allow_direct
+        - note
+        - created_at
+        - updated_at
+      properties:
+        id:
+          type: integer
+          format: int64
+          example: 1
+        username:
+          type: string
+          example: alice
+        vless_uuid:
+          type: string
+          example: 11111111-2222-4333-8444-555555555555
+        sub_token:
+          type: string
+          example: example-sub-token
+        sub_url:
+          type: string
+          example: https://sub.example.com/sub/example-sub-token
+        status:
+          $ref: "#/components/schemas/UserStatus"
+        traffic_limit_bytes:
+          type: integer
+          format: int64
+          minimum: 0
+          example: 107374182400
+        traffic_used_bytes:
+          type: integer
+          format: int64
+          minimum: 0
+          example: 0
+        traffic_reset_strategy:
+          $ref: "#/components/schemas/TrafficResetStrategy"
+        last_reset_at:
+          type: string
+          format: date-time
+          nullable: true
+          example: null
+        expire_at:
+          type: string
+          format: date-time
+          nullable: true
+          example: "2027-01-01T00:00:00Z"
+        assigned_slot:
+          type: integer
+          minimum: 0
+          example: 0
+        allow_direct:
+          type: boolean
+          example: true
+        note:
+          type: string
+          example: ""
+        created_at:
+          type: string
+          format: date-time
+          example: "2026-01-01T00:00:00Z"
+        updated_at:
+          type: string
+          format: date-time
+          example: "2026-01-01T00:00:00Z"
+
+    UserListResponse:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/UserDTO"
+
+    CreateUserRequest:
+      type: object
+      additionalProperties: false
+      required: [username]
+      properties:
+        username:
+          type: string
+          minLength: 1
+          maxLength: 64
+          description: Safe VPN username (`egress` and `egress-*` are reserved).
+          example: alice
+        status:
+          $ref: "#/components/schemas/UserStatus"
+        traffic_limit_bytes:
+          type: integer
+          format: int64
+          minimum: 0
+          example: 107374182400
+        traffic_reset_strategy:
+          $ref: "#/components/schemas/TrafficResetStrategy"
+        expire_at:
+          type: string
+          format: date-time
+          nullable: true
+          example: "2027-01-01T00:00:00Z"
+        assigned_slot:
+          type: integer
+          minimum: 0
+          example: 0
+        allow_direct:
+          type: boolean
+          example: true
+        note:
+          type: string
+          maxLength: 512
+          example: ""
+
+    PatchUserRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        username:
+          type: string
+          minLength: 1
+          maxLength: 64
+        status:
+          $ref: "#/components/schemas/UserStatus"
+        traffic_limit_bytes:
+          type: integer
+          format: int64
+          minimum: 0
+        traffic_reset_strategy:
+          $ref: "#/components/schemas/TrafficResetStrategy"
+        expire_at:
+          type: string
+          format: date-time
+          nullable: true
+          description: Explicit `null` clears expiration.
+        assigned_slot:
+          type: integer
+          minimum: 0
+        allow_direct:
+          type: boolean
+        note:
+          type: string
+          maxLength: 512
+        reset_traffic:
+          type: boolean
+          description: When `true`, resets `traffic_used_bytes` to `0` and updates `last_reset_at`.
+
+    SubscriptionFormatsDTO:
+      type: object
+      required: [vless, singbox, clash, html]
+      properties:
+        vless:
+          type: string
+          example: https://sub.example.com/sub/example-sub-token?format=vless
+        singbox:
+          type: string
+          example: https://sub.example.com/sub/example-sub-token?format=singbox
+        clash:
+          type: string
+          example: https://sub.example.com/sub/example-sub-token?format=clash
+        html:
+          type: string
+          example: https://sub.example.com/sub/example-sub-token?format=html
+
+    SubscriptionPreviewDTO:
+      type: object
+      required: [sub_url, formats, qr_svg]
+      properties:
+        sub_url:
+          type: string
+          example: https://sub.example.com/sub/example-sub-token
+        formats:
+          $ref: "#/components/schemas/SubscriptionFormatsDTO"
+        qr_svg:
+          type: string
+          description: Inline SVG QR code for `sub_url`.
+
+    # -------------------------------------------------------------------------
+    # Metrics & Alerts
+    # -------------------------------------------------------------------------
+    NodeMetricSummaryDTO:
+      type: object
+      required:
+        - node_id
+        - name
+        - role
+        - enabled
+        - xray_up
+        - active_users
+        - cpu_pct
+        - mem_used_bytes
+        - mem_total_bytes
+        - net_rx_bps
+        - net_tx_bps
+        - disk_used_pct
+        - load1
+        - last_seen_at
+        - last_xray_version
+        - last_error
+      properties:
+        node_id:
+          type: integer
+          format: int64
+          example: 1
+        name:
+          type: string
+          example: exit-1
+        role:
+          $ref: "#/components/schemas/NodeRole"
+        enabled:
+          type: boolean
+          example: true
+        xray_up:
+          type: boolean
+          example: true
+        active_users:
+          type: integer
+          example: 5
+        cpu_pct:
+          type: number
+          format: double
+          example: 12.5
+        mem_used_bytes:
+          type: integer
+          format: int64
+          example: 536870912
+        mem_total_bytes:
+          type: integer
+          format: int64
+          example: 2147483648
+        net_rx_bps:
+          type: integer
+          format: int64
+          example: 100000
+        net_tx_bps:
+          type: integer
+          format: int64
+          example: 200000
+        disk_used_pct:
+          type: number
+          format: double
+          example: 25.0
+        load1:
+          type: number
+          format: double
+          example: 0.4
+        last_seen_at:
+          type: string
+          format: date-time
+          nullable: true
+          example: "2026-01-01T00:00:00Z"
+        last_xray_version:
+          type: string
+          example: "25.1.1"
+        last_error:
+          type: string
+          example: ""
+
+    MetricsSummaryResponse:
+      type: object
+      required: [nodes, active_alerts_count, total_users, active_users]
+      properties:
+        nodes:
+          type: array
+          items:
+            $ref: "#/components/schemas/NodeMetricSummaryDTO"
+        active_alerts_count:
+          type: integer
+          minimum: 0
+          example: 0
+        total_users:
+          type: integer
+          minimum: 0
+          example: 10
+        active_users:
+          type: integer
+          minimum: 0
+          example: 8
+
+    MetricPointDTO:
+      type: object
+      required:
+        - ts
+        - cpu_pct
+        - mem_used_bytes
+        - mem_total_bytes
+        - net_rx_bps
+        - net_tx_bps
+        - disk_used_pct
+        - load1
+        - xray_up_ratio
+        - active_users
+      properties:
+        ts:
+          type: integer
+          format: int64
+          description: Bucket start Unix timestamp in seconds.
+          example: 1700000000
+        cpu_pct:
+          type: number
+          format: double
+          example: 12.5
+        mem_used_bytes:
+          type: integer
+          format: int64
+          example: 536870912
+        mem_total_bytes:
+          type: integer
+          format: int64
+          example: 2147483648
+        net_rx_bps:
+          type: integer
+          format: int64
+          example: 100000
+        net_tx_bps:
+          type: integer
+          format: int64
+          example: 200000
+        disk_used_pct:
+          type: number
+          format: double
+          example: 25.0
+        load1:
+          type: number
+          format: double
+          example: 0.4
+        xray_up_ratio:
+          type: number
+          format: double
+          example: 1.0
+        active_users:
+          type: integer
+          example: 5
+
+    MetricsTimeseriesResponse:
+      type: object
+      required: [node_id, range, points]
+      properties:
+        node_id:
+          type: integer
+          format: int64
+          example: 1
+        range:
+          $ref: "#/components/schemas/TimeseriesRange"
+        points:
+          type: array
+          items:
+            $ref: "#/components/schemas/MetricPointDTO"
+
+    AlertRuleDTO:
+      type: object
+      required:
+        - id
+        - name
+        - metric
+        - operator
+        - threshold
+        - duration_sec
+        - severity
+        - enabled
+        - muted_until
+      properties:
+        id:
+          type: integer
+          format: int64
+          example: 1
+        name:
+          type: string
+          example: High CPU
+        metric:
+          $ref: "#/components/schemas/AlertMetric"
+        operator:
+          $ref: "#/components/schemas/AlertOperator"
+        threshold:
+          type: number
+          format: double
+          example: 85.0
+        duration_sec:
+          type: integer
+          minimum: 0
+          example: 300
+        severity:
+          $ref: "#/components/schemas/AlertSeverity"
+        enabled:
+          type: boolean
+          example: true
+        muted_until:
+          type: string
+          format: date-time
+          nullable: true
+          example: null
+
+    AlertRuleListResponse:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/AlertRuleDTO"
+
+    CreateAlertRuleRequest:
+      type: object
+      additionalProperties: false
+      required: [name, metric, operator, threshold]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 128
+          example: High CPU
+        metric:
+          $ref: "#/components/schemas/AlertMetric"
+        operator:
+          $ref: "#/components/schemas/AlertOperator"
+        threshold:
+          type: number
+          format: double
+          example: 85.0
+        duration_sec:
+          type: integer
+          minimum: 0
+          example: 300
+        severity:
+          $ref: "#/components/schemas/AlertSeverity"
+        enabled:
+          type: boolean
+          example: true
+        muted_until:
+          type: string
+          format: date-time
+          nullable: true
+          example: null
+
+    PatchAlertRuleRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 128
+        metric:
+          $ref: "#/components/schemas/AlertMetric"
+        operator:
+          $ref: "#/components/schemas/AlertOperator"
+        threshold:
+          type: number
+          format: double
+        duration_sec:
+          type: integer
+          minimum: 0
+        severity:
+          $ref: "#/components/schemas/AlertSeverity"
+        enabled:
+          type: boolean
+        muted_until:
+          type: string
+          format: date-time
+          nullable: true
+          description: Explicit `null` clears mute deadline.
+
+    AlertEventDTO:
+      type: object
+      required:
+        - id
+        - rule_id
+        - rule_name
+        - node_id
+        - node_name
+        - state
+        - severity
+        - value
+        - message
+        - fired_at
+        - resolved_at
+      properties:
+        id:
+          type: integer
+          format: int64
+          example: 1
+        rule_id:
+          type: integer
+          format: int64
+          example: 1
+        rule_name:
+          type: string
+          example: High CPU
+        node_id:
+          type: integer
+          format: int64
+          nullable: true
+          example: 1
+        node_name:
+          type: string
+          example: exit-1
+        state:
+          $ref: "#/components/schemas/AlertEventState"
+        severity:
+          $ref: "#/components/schemas/AlertSeverity"
+        value:
+          type: number
+          format: double
+          example: 91.2
+        message:
+          type: string
+          example: cpu_pct 91.20 > 85.00
+        fired_at:
+          type: string
+          format: date-time
+          example: "2026-01-01T00:10:00Z"
+        resolved_at:
+          type: string
+          format: date-time
+          nullable: true
+          example: null
+
+    AlertEventListResponse:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/AlertEventDTO"
+
+    # -------------------------------------------------------------------------
+    # Slots & Upstreams
+    # -------------------------------------------------------------------------
+    UpstreamSummaryDTO:
+      type: object
+      nullable: true
+      description: Non-sensitive parsed upstream metadata (never contains credentials, keys, or UUIDs).
+      additionalProperties: true
+      properties:
+        protocol:
+          type: string
+          example: vless
+        host:
+          type: string
+          example: 203.0.113.55
+        port:
+          type: integer
+          example: 443
+        transport:
+          type: string
+          example: tcp
+        security:
+          type: string
+          example: tls
+        sni:
+          type: string
+          example: up.example.com
+
+    UpstreamDTO:
+      type: object
+      required:
+        - id
+        - slot
+        - name
+        - protocol
+        - summary
+        - last_probe_ok
+        - last_probe_rtt_ms
+        - last_probe_egress_ip
+        - last_probe_at
+        - last_probe_error
+        - created_at
+      properties:
+        id:
+          type: integer
+          format: int64
+          example: 1
+        slot:
+          type: integer
+          minimum: 1
+          example: 1
+        name:
+          type: string
+          example: EU-Proxy
+        protocol:
+          $ref: "#/components/schemas/UpstreamProtocol"
+        summary:
+          $ref: "#/components/schemas/UpstreamSummaryDTO"
+        last_probe_ok:
+          type: boolean
+          nullable: true
+          example: true
+        last_probe_rtt_ms:
+          type: integer
+          format: int64
+          example: 42
+        last_probe_egress_ip:
+          type: string
+          example: 198.51.100.77
+        last_probe_at:
+          type: string
+          format: date-time
+          nullable: true
+          example: "2026-01-01T00:05:00Z"
+        last_probe_error:
+          type: string
+          example: ""
+        created_at:
+          type: string
+          format: date-time
+          example: "2026-01-01T00:00:00Z"
+
+    UpstreamHistoryDTO:
+      type: object
+      required: [id, slot, upstream_id, mode, applied_by, applied_at]
+      properties:
+        id:
+          type: integer
+          format: int64
+          example: 1
+        slot:
+          type: integer
+          minimum: 0
+          example: 1
+        upstream_id:
+          type: integer
+          format: int64
+          nullable: true
+          example: 1
+        mode:
+          $ref: "#/components/schemas/SlotMode"
+        applied_by:
+          type: string
+          example: admin
+        applied_at:
+          type: string
+          format: date-time
+          example: "2026-01-01T00:06:00Z"
+
+    SlotDTO:
+      type: object
+      required:
+        - slot
+        - mode
+        - active_upstream_id
+        - transit_uuid
+        - label
+        - updated_at
+        - upstreams
+        - history
+      properties:
+        slot:
+          type: integer
+          minimum: 0
+          example: 1
+        mode:
+          $ref: "#/components/schemas/SlotMode"
+        active_upstream_id:
+          type: integer
+          format: int64
+          nullable: true
+          example: 1
+        transit_uuid:
+          type: string
+          example: 11111111-2222-4333-8444-555555555555
+        label:
+          type: string
+          example: EU Exit
+        updated_at:
+          type: string
+          format: date-time
+          example: "2026-01-01T00:06:00Z"
+        upstreams:
+          type: array
+          items:
+            $ref: "#/components/schemas/UpstreamDTO"
+        history:
+          type: array
+          items:
+            $ref: "#/components/schemas/UpstreamHistoryDTO"
+
+    SlotListResponse:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/SlotDTO"
+
+    CreateUpstreamRequest:
+      type: object
+      additionalProperties: false
+      required: [raw_config]
+      properties:
+        name:
+          type: string
+          maxLength: 128
+          description: Optional display name (derived from URI fragment or protocol/host when omitted).
+          example: EU-Proxy
+        raw_config:
+          type: string
+          minLength: 1
+          description: Proxy URI (`vless://`, `vmess://`, `trojan://`, `ss://`, `socks5://`, `http://`, `https://`) or WireGuard INI configuration.
+          example: "vless://11111111-2222-4333-8444-555555555555@203.0.113.55:443?type=tcp&security=tls&sni=up.example.com#EU-Proxy"
+
+    ProbeUpstreamRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        probe_url:
+          type: string
+          description: Optional override URL for the isolated exit connectivity probe.
+          example: https://probe.example.com/generate_204
+
+    ProbeResultDTO:
+      type: object
+      required: [ok, rtt_ms]
+      properties:
+        ok:
+          type: boolean
+          example: true
+        rtt_ms:
+          type: integer
+          format: int64
+          example: 42
+        egress_ip:
+          type: string
+          example: 198.51.100.77
+        error:
+          type: string
+          example: ""
+        probed_at:
+          type: string
+          format: date-time
+          example: "2026-01-01T00:05:00Z"
+
+    ApplySlotRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        mode:
+          $ref: "#/components/schemas/SlotMode"
+        upstream_id:
+          type: integer
+          format: int64
+          nullable: true
+          description: Required (`> 0`) when `mode` is `upstream`; defaults `mode` to `upstream` when provided without `mode`.
+          example: 1
+        run_probe:
+          type: boolean
+          description: When `true`, runs a live exit probe before applying and fails closed if probe fails.
+          example: true
+        probe_url:
+          type: string
+          description: Optional override probe URL used when `run_probe` is `true`.
+          example: https://probe.example.com/generate_204
+        label:
+          type: string
+          maxLength: 64
+          nullable: true
+          description: Optional slot display label (up to 64 Unicode runes, no control/tab/newline characters).
+          example: EU Exit
+
+    # -------------------------------------------------------------------------
+    # IP Health, Providers & Rotations
+    # -------------------------------------------------------------------------
+    IPCheckDTO:
+      type: object
+      required: [id, node_id, node_name, ip, family, port, ok, rtt_ms, detail, checked_at]
+      properties:
+        id:
+          type: integer
+          format: int64
+          example: 1
+        node_id:
+          type: integer
+          format: int64
+          example: 1
+        node_name:
+          type: string
+          example: exit-1
+        ip:
+          type: string
+          example: 198.51.100.10
+        family:
+          $ref: "#/components/schemas/IPFamily"
+        port:
+          type: integer
+          minimum: 0
+          maximum: 65535
+          example: 443
+        ok:
+          type: boolean
+          example: true
+        rtt_ms:
+          type: integer
+          format: int64
+          example: 18
+        detail:
+          type: string
+          example: ok
+        checked_at:
+          type: string
+          format: date-time
+          example: "2026-01-01T00:00:00Z"
+
+    IPCheckListResponse:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/IPCheckDTO"
+
+    RunIPChecksRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        node_id:
+          type: integer
+          format: int64
+          minimum: 0
+          description: Node ID to probe (`0` or omitted probes all enabled nodes).
+          example: 1
+
+    ProviderDTO:
+      type: object
+      required: [id, name, kind, configured_keys, created_at, updated_at]
+      properties:
+        id:
+          type: integer
+          format: int64
+          example: 1
+        name:
+          type: string
+          example: hetzner-main
+        kind:
+          $ref: "#/components/schemas/ProviderKind"
+        configured_keys:
+          type: array
+          description: Sorted list of configured credential/option key names (values are never returned).
+          items:
+            type: string
+          example: [api_token, server_id]
+        created_at:
+          type: string
+          format: date-time
+          example: "2026-01-01T00:00:00Z"
+        updated_at:
+          type: string
+          format: date-time
+          example: "2026-01-01T00:00:00Z"
+
+    ProviderListResponse:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/ProviderDTO"
+
+    CreateProviderRequest:
+      type: object
+      additionalProperties: false
+      required: [name, kind]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 64
+          example: hetzner-main
+        kind:
+          $ref: "#/components/schemas/ProviderKind"
+        config:
+          type: object
+          maxProperties: 32
+          description: Provider configuration key/value pairs encrypted at rest (never returned).
+          additionalProperties:
+            type: string
+            maxLength: 4096
+          example:
+            api_token: example-provider-token
+            server_id: "12345"
+
+    IPRotationDTO:
+      type: object
+      required:
+        - id
+        - node_id
+        - node_name
+        - provider_id
+        - state
+        - old_ipv4
+        - new_ipv4
+        - old_ipv6
+        - new_ipv6
+        - plan
+        - rollback
+        - error
+        - created_at
+        - updated_at
+      properties:
+        id:
+          type: integer
+          format: int64
+          example: 1
+        node_id:
+          type: integer
+          format: int64
+          example: 1
+        node_name:
+          type: string
+          example: exit-1
+        provider_id:
+          type: integer
+          format: int64
+          nullable: true
+          example: 1
+        state:
+          $ref: "#/components/schemas/IPRotationState"
+        old_ipv4:
+          type: string
+          example: 198.51.100.10
+        new_ipv4:
+          type: string
+          example: 203.0.113.20
+        old_ipv6:
+          type: string
+          example: "2001:db8::10"
+        new_ipv6:
+          type: string
+          example: "2001:db8::20"
+        plan:
+          type: object
+          nullable: true
+          description: Crash-resumable rotation plan and checkpoint state.
+          additionalProperties: true
+        rollback:
+          type: object
+          nullable: true
+          description: Saved prior node/DNS state and rollback checkpoint state.
+          additionalProperties: true
+        error:
+          type: string
+          example: ""
+        created_at:
+          type: string
+          format: date-time
+          example: "2026-01-01T00:00:00Z"
+        updated_at:
+          type: string
+          format: date-time
+          example: "2026-01-01T00:00:00Z"
+
+    IPRotationListResponse:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/IPRotationDTO"
+
+    PlanRotationRequest:
+      type: object
+      additionalProperties: false
+      required: [node_id]
+      properties:
+        node_id:
+          type: integer
+          format: int64
+          minimum: 1
+          example: 1
+        provider_id:
+          type: integer
+          format: int64
+          minimum: 1
+          nullable: true
+          description: Optional IP provider ID (required when `allocate_ipv4` or `allocate_ipv6` is `true`, and must be `hetzner` or `sprintbox`).
+          example: 1
+        dns_provider_id:
+          type: integer
+          format: int64
+          minimum: 1
+          nullable: true
+          description: Optional DNS provider ID (must reference a `cloudflare` provider).
+          example: 2
+        new_ipv4:
+          type: string
+          description: Explicit replacement public IPv4 (mutually exclusive with `allocate_ipv4`).
+          example: 203.0.113.20
+        new_ipv6:
+          type: string
+          description: Explicit replacement public IPv6 (mutually exclusive with `allocate_ipv6`).
+          example: "2001:db8::20"
+        allocate_ipv4:
+          type: boolean
+          description: Allocate a new IPv4 via `provider_id` during cutover (mutually exclusive with `new_ipv4`).
+          example: false
+        allocate_ipv6:
+          type: boolean
+          description: Allocate a new IPv6 via `provider_id` during cutover (mutually exclusive with `new_ipv6`).
+          example: false
+        domain:
+          type: string
+          description: Optional FQDN whose A/AAAA records will be updated via `dns_provider_id`.
+          example: exit.example.com
+
+    # -------------------------------------------------------------------------
+    # Audit & Operations
+    # -------------------------------------------------------------------------
+    AuditDTO:
+      type: object
+      required: [id, actor, action, target_kind, target_id, meta, created_at]
+      properties:
+        id:
+          type: integer
+          format: int64
+          example: 1
+        actor:
+          type: string
+          example: admin
+        action:
+          type: string
+          example: node.create
+        target_kind:
+          type: string
+          example: node
+        target_id:
+          type: string
+          example: "1"
+        meta:
+          type: object
+          nullable: true
+          description: Sanitized action metadata (never contains secrets, passwords, or private keys).
+          additionalProperties: true
+        created_at:
+          type: string
+          format: date-time
+          example: "2026-01-01T00:00:00Z"
+
+    AuditListResponse:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/AuditDTO"
+
+    NotifyTestResponse:
+      type: object
+      required: [ok, sent_to]
+      properties:
+        ok:
+          type: boolean
+          example: true
+        sent_to:
+          type: integer
+          minimum: 0
+          example: 1
