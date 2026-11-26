@@ -19,7 +19,8 @@ const (
 	DefaultRetention              = 14 * 24 * time.Hour
 	DefaultRetentionCheckInterval = time.Hour
 
-	maxSnapshotErrorLen = 512
+	defaultShutdownTrafficFlushTimeout = 2 * time.Second
+	maxSnapshotErrorLen                = 512
 )
 
 // CollectorConfig configures periodic metrics collection and retention pruning.
@@ -198,6 +199,16 @@ func (c *Collector) CollectOnce(ctx context.Context) ([]NodeSnapshot, error) {
 
 	if err := ctx.Err(); err != nil {
 		errs = append(errs, err)
+		if c.traffic != nil {
+			aggregated := aggregateTrafficDeltas(snapshots)
+			if len(aggregated) > 0 {
+				flushCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), defaultShutdownTrafficFlushTimeout)
+				defer cancel()
+				if ferr := c.traffic.ApplyTrafficDeltas(flushCtx, 0, nowUnix, aggregated); ferr != nil {
+					errs = append(errs, fmt.Errorf("flush traffic deltas on shutdown: %w", ferr))
+				}
+			}
+		}
 		return snapshots, errors.Join(errs...)
 	}
 
@@ -209,8 +220,18 @@ func (c *Collector) CollectOnce(ctx context.Context) ([]NodeSnapshot, error) {
 
 	if c.traffic != nil {
 		aggregated := aggregateTrafficDeltas(snapshots)
-		if err := c.traffic.ApplyTrafficDeltas(ctx, 0, nowUnix, aggregated); err != nil {
-			errs = append(errs, fmt.Errorf("apply traffic deltas: %w", err))
+		trafficCtx := ctx
+		var cancelTraffic context.CancelFunc
+		if trafficCtx.Err() != nil && len(aggregated) > 0 {
+			trafficCtx, cancelTraffic = context.WithTimeout(context.WithoutCancel(ctx), defaultShutdownTrafficFlushTimeout)
+		}
+		if trafficCtx.Err() == nil {
+			if err := c.traffic.ApplyTrafficDeltas(trafficCtx, 0, nowUnix, aggregated); err != nil {
+				errs = append(errs, fmt.Errorf("apply traffic deltas: %w", err))
+			}
+		}
+		if cancelTraffic != nil {
+			cancelTraffic()
 		}
 	}
 

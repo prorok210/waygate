@@ -5,13 +5,16 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"math"
 	"sort"
 	"strings"
 	"sync"
 	"time"
 
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/grpc/status"
 
 	"github.com/prorok210/waygate/internal/proto"
 )
@@ -217,31 +220,206 @@ func parseUserTrafficStats(stats []xrayStat) []proto.UserTrafficDelta {
 	return out
 }
 
+type trafficCounter struct {
+	uplink   int64
+	downlink int64
+}
+
+// TrafficDeltaSnapshot carries incremental deltas computed from a cumulative
+// QueryStats(reset=false) read together with the baseline to commit once delivered.
+type TrafficDeltaSnapshot struct {
+	Deltas   []proto.UserTrafficDelta
+	nextPrev map[string]trafficCounter
+	epoch    uint64
+}
+
+// TrafficDeltaTracker tracks monotonic cumulative per-email traffic counters from
+// non-destructive Xray QueryStats(reset=false) queries. Counter decreases (for
+// example after an Xray restart) are treated as a new counter epoch (delta = cur),
+// and baselines only advance when Commit is called after successful delivery.
+type TrafficDeltaTracker struct {
+	mu    sync.Mutex
+	prev  map[string]trafficCounter
+	epoch uint64
+}
+
+// NewTrafficDeltaTracker constructs a TrafficDeltaTracker with an empty baseline.
+func NewTrafficDeltaTracker() *TrafficDeltaTracker {
+	return &TrafficDeltaTracker{
+		prev: make(map[string]trafficCounter),
+	}
+}
+
+// Reset clears stored counter baselines and advances the tracker epoch so any
+// in-flight pre-restart snapshot cannot clobber post-restart baselines.
+func (t *TrafficDeltaTracker) Reset() {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.epoch++
+	t.prev = make(map[string]trafficCounter)
+}
+
+// Prepare computes sorted incremental per-email deltas from cumulative totals
+// without mutating stored baselines. Call Commit after delivery succeeds.
+func (t *TrafficDeltaTracker) Prepare(totals []proto.UserTrafficDelta) TrafficDeltaSnapshot {
+	curByEmail := make(map[string]trafficCounter, len(totals))
+	for _, item := range totals {
+		if item.Email == "" {
+			continue
+		}
+		up := item.UplinkBytes
+		if up < 0 {
+			up = 0
+		}
+		down := item.DownlinkBytes
+		if down < 0 {
+			down = 0
+		}
+		cur := curByEmail[item.Email]
+		cur.uplink = saturatingAddInt64(cur.uplink, up)
+		cur.downlink = saturatingAddInt64(cur.downlink, down)
+		curByEmail[item.Email] = cur
+	}
+
+	emails := make([]string, 0, len(curByEmail))
+	for email := range curByEmail {
+		emails = append(emails, email)
+	}
+	sort.Strings(emails)
+
+	t.mu.Lock()
+	epoch := t.epoch
+	deltas := make([]proto.UserTrafficDelta, 0, len(emails))
+	for _, email := range emails {
+		cur := curByEmail[email]
+		prev := t.prev[email]
+
+		var dUp, dDown int64
+		if cur.uplink >= prev.uplink {
+			dUp = cur.uplink - prev.uplink
+		} else {
+			dUp = cur.uplink
+		}
+		if cur.downlink >= prev.downlink {
+			dDown = cur.downlink - prev.downlink
+		} else {
+			dDown = cur.downlink
+		}
+		if dUp > 0 || dDown > 0 {
+			deltas = append(deltas, proto.UserTrafficDelta{
+				Email:         email,
+				UplinkBytes:   dUp,
+				DownlinkBytes: dDown,
+			})
+		}
+	}
+	t.mu.Unlock()
+
+	return TrafficDeltaSnapshot{
+		Deltas:   deltas,
+		nextPrev: curByEmail,
+		epoch:    epoch,
+	}
+}
+
+// Commit advances stored baselines to snap's totals if no Reset occurred since Prepare.
+func (t *TrafficDeltaTracker) Commit(snap TrafficDeltaSnapshot) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.epoch != snap.epoch {
+		return
+	}
+	if snap.nextPrev == nil {
+		t.prev = make(map[string]trafficCounter)
+		return
+	}
+	t.prev = maps.Clone(snap.nextPrev)
+}
+
+func saturatingAddInt64(a, b int64) int64 {
+	if b <= 0 {
+		return a
+	}
+	if a > math.MaxInt64-b {
+		return math.MaxInt64
+	}
+	return a + b
+}
+
+// UserSyncerOption configures optional UserSyncer behaviors.
+type UserSyncerOption func(*UserSyncer)
+
+// WithInstanceInspector wires an XrayInstanceInspector and optional disk-config
+// user loader so UserSyncer detects external Xray restarts/crashes and resets
+// its cached live-user state before computing diffs.
+func WithInstanceInspector(inspector XrayInstanceInspector, reloadUsers func() map[string][]proto.XrayUser) UserSyncerOption {
+	return func(s *UserSyncer) {
+		s.inspector = inspector
+		s.reloadUsers = reloadUsers
+	}
+}
+
 // UserSyncer tracks live Xray users per inbound tag and performs incremental AddUser/RemoveUser
 // reconciliation without restarting Xray or touching protected transit inbounds.
 type UserSyncer struct {
 	client GRPCClient
 
-	mu    sync.Mutex
-	state map[string]map[string]proto.XrayUser
+	mu             sync.Mutex
+	inspector      XrayInstanceInspector
+	reloadUsers    func() map[string][]proto.XrayUser
+	lastInstanceID string
+	state          map[string]map[string]proto.XrayUser
 }
 
 // NewUserSyncer constructs a UserSyncer backed by client.
-func NewUserSyncer(client GRPCClient) (*UserSyncer, error) {
+func NewUserSyncer(client GRPCClient, opts ...UserSyncerOption) (*UserSyncer, error) {
 	if client == nil {
 		return nil, errors.New("agent: gRPC client is required for UserSyncer")
 	}
-	return &UserSyncer{
+	s := &UserSyncer{
 		client: client,
 		state:  make(map[string]map[string]proto.XrayUser),
-	}, nil
+	}
+	for _, opt := range opts {
+		if opt != nil {
+			opt(s)
+		}
+	}
+	return s, nil
+}
+
+// SetInstanceInspector registers an XrayInstanceInspector and disk-config user
+// reloader if none is currently configured.
+func (s *UserSyncer) SetInstanceInspector(inspector XrayInstanceInspector, reloadUsers func() map[string][]proto.XrayUser) {
+	if inspector == nil {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.inspector == nil {
+		s.inspector = inspector
+		s.reloadUsers = reloadUsers
+	}
 }
 
 // ResetFromConfig replaces the tracked per-inbound user baseline after a full Xray config apply or load.
 func (s *UserSyncer) ResetFromConfig(inbounds map[string][]proto.XrayUser) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.setStateLocked(inbounds)
+	s.lastInstanceID = ""
+}
 
+// Invalidate clears the cached live-user baseline and instance epoch so the next
+// Sync forces reconciliation against Xray.
+func (s *UserSyncer) Invalidate() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.state = make(map[string]map[string]proto.XrayUser)
+	s.lastInstanceID = ""
+}
+
+func (s *UserSyncer) setStateLocked(inbounds map[string][]proto.XrayUser) {
 	next := make(map[string]map[string]proto.XrayUser, len(inbounds))
 	for tag, users := range inbounds {
 		if isProtectedInboundTag(tag) {
@@ -259,6 +437,28 @@ func (s *UserSyncer) ResetFromConfig(inbounds map[string][]proto.XrayUser) {
 	s.state = next
 }
 
+func (s *UserSyncer) reconcileInstanceLocked(ctx context.Context) {
+	if s.inspector == nil {
+		return
+	}
+	curID, err := s.inspector.InstanceID(ctx)
+	if err != nil || curID == "" {
+		return
+	}
+	if s.lastInstanceID == "" {
+		s.lastInstanceID = curID
+		return
+	}
+	if curID != s.lastInstanceID {
+		if s.reloadUsers != nil {
+			s.setStateLocked(s.reloadUsers())
+		} else {
+			s.state = make(map[string]map[string]proto.XrayUser)
+		}
+		s.lastInstanceID = curID
+	}
+}
+
 // Snapshot returns a deep copy of the currently tracked live users per inbound tag.
 func (s *UserSyncer) Snapshot() map[string]map[string]proto.XrayUser {
 	s.mu.Lock()
@@ -274,6 +474,8 @@ func (s *UserSyncer) Snapshot() map[string]map[string]proto.XrayUser {
 // Sync reconciles desired users per inbound tag against tracked state via gRPC AddUser/RemoveUser.
 // Validation fails closed before any gRPC call is made. Protected transit inbounds (transit-v4,
 // transit-v6, transit-*, api) and static egress-* transit users are strictly rejected.
+// Idempotent Xray responses ("already exists" on AddUser, user "not found" on RemoveUser)
+// are treated as converged rather than hard errors.
 func (s *UserSyncer) Sync(ctx context.Context, req proto.SyncUsersRequest) (proto.SyncUsersResponse, error) {
 	if err := validateSyncRequest(req); err != nil {
 		return proto.SyncUsersResponse{}, err
@@ -281,6 +483,8 @@ func (s *UserSyncer) Sync(ctx context.Context, req proto.SyncUsersRequest) (prot
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
+
+	s.reconcileInstanceLocked(ctx)
 
 	var resp proto.SyncUsersResponse
 
@@ -306,6 +510,10 @@ func (s *UserSyncer) Sync(ctx context.Context, req proto.SyncUsersRequest) (prot
 		sort.Strings(toRemove)
 		for _, email := range toRemove {
 			if err := s.client.RemoveUser(ctx, inb.Tag, email); err != nil {
+				if isUserNotFoundErr(err) {
+					delete(cur, email)
+					continue
+				}
 				resp.Errors = append(resp.Errors, SanitizeText(fmt.Sprintf("remove %s from %s: %v", email, inb.Tag, err), 160))
 				continue
 			}
@@ -327,14 +535,22 @@ func (s *UserSyncer) Sync(ctx context.Context, req proto.SyncUsersRequest) (prot
 					resp.Unchanged++
 					continue
 				}
-				if err := s.client.RemoveUser(ctx, inb.Tag, email); err != nil {
-					resp.Errors = append(resp.Errors, SanitizeText(fmt.Sprintf("rotate-remove %s on %s: %v", email, inb.Tag, err), 160))
+				rmErr := s.client.RemoveUser(ctx, inb.Tag, email)
+				if rmErr != nil && !isUserNotFoundErr(rmErr) {
+					resp.Errors = append(resp.Errors, SanitizeText(fmt.Sprintf("rotate-remove %s on %s: %v", email, inb.Tag, rmErr), 160))
 					continue
 				}
 				delete(cur, email)
-				resp.Removed++
-				if err := s.client.AddUser(ctx, inb.Tag, want); err != nil {
-					resp.Errors = append(resp.Errors, SanitizeText(fmt.Sprintf("rotate-add %s on %s: %v", email, inb.Tag, err), 160))
+				if rmErr == nil {
+					resp.Removed++
+				}
+				if addErr := s.client.AddUser(ctx, inb.Tag, want); addErr != nil {
+					if isUserAlreadyExistsErr(addErr) {
+						cur[email] = want
+						resp.Unchanged++
+						continue
+					}
+					resp.Errors = append(resp.Errors, SanitizeText(fmt.Sprintf("rotate-add %s on %s: %v", email, inb.Tag, addErr), 160))
 					continue
 				}
 				cur[email] = want
@@ -343,6 +559,11 @@ func (s *UserSyncer) Sync(ctx context.Context, req proto.SyncUsersRequest) (prot
 			}
 
 			if err := s.client.AddUser(ctx, inb.Tag, want); err != nil {
+				if isUserAlreadyExistsErr(err) {
+					cur[email] = want
+					resp.Unchanged++
+					continue
+				}
 				resp.Errors = append(resp.Errors, SanitizeText(fmt.Sprintf("add %s to %s: %v", email, inb.Tag, err), 160))
 				continue
 			}
@@ -352,6 +573,44 @@ func (s *UserSyncer) Sync(ctx context.Context, req proto.SyncUsersRequest) (prot
 	}
 
 	return resp, nil
+}
+
+func grpcStatusCode(err error) (codes.Code, bool) {
+	var statusErr interface{ GRPCStatus() *status.Status }
+	if errors.As(err, &statusErr) {
+		if st := statusErr.GRPCStatus(); st != nil {
+			return st.Code(), true
+		}
+	}
+	return codes.OK, false
+}
+
+func isUserAlreadyExistsErr(err error) bool {
+	if err == nil {
+		return false
+	}
+	msg := strings.ToLower(err.Error())
+	if strings.Contains(msg, "handler") && strings.Contains(msg, "already exists") {
+		return false
+	}
+	if code, ok := grpcStatusCode(err); ok && code == codes.AlreadyExists {
+		return true
+	}
+	return strings.Contains(msg, "already exists")
+}
+
+func isUserNotFoundErr(err error) bool {
+	if err == nil {
+		return false
+	}
+	msg := strings.ToLower(err.Error())
+	if strings.Contains(msg, "handler not found") || strings.Contains(msg, "inbound not found") {
+		return false
+	}
+	if code, ok := grpcStatusCode(err); ok && code == codes.NotFound {
+		return true
+	}
+	return strings.Contains(msg, "not found")
 }
 
 func isProtectedInboundTag(tag string) bool {

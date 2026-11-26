@@ -9,7 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"maps"
 	"net"
 	"net/http"
 	"net/netip"
@@ -32,6 +31,7 @@ const (
 	DefaultProbeURL = "https://api.ipify.org"
 
 	defaultMaxConcurrentProbes = 4
+	defaultProbeDNSTimeout     = 3 * time.Second
 	maxOutboundJSONBytes       = 256 << 10 // 256 KiB
 	maxProbeBodyBytes          = 4096
 	maxProbeRedirects          = 3
@@ -66,6 +66,7 @@ var (
 		"224.0.0.0/4",
 		"240.0.0.0/4",
 		"::/96",
+		"::ffff:0:0/96",
 		"::ffff:0:0:0/96",
 		"64:ff9b::/96",
 		"64:ff9b:1::/48",
@@ -154,6 +155,7 @@ type ProberConfig struct {
 	MaxConcurrent       int
 	AllowPrivateTargets bool        // Strictly for unit tests against local httptest servers; never expose via API.
 	HTTPClientTLSConfig *tls.Config // Optional TLS config for HTTPS test targets.
+	LookupIP            func(ctx context.Context, host string) ([]netip.Addr, error)
 }
 
 // Prober executes isolated on-demand upstream probes through a temporary local Xray
@@ -164,7 +166,12 @@ type Prober struct {
 	tempBaseDir         string
 	allowPrivateTargets bool
 	httpTLSConfig       *tls.Config
+	lookupIP            func(ctx context.Context, host string) ([]netip.Addr, error)
 	sem                 chan struct{}
+}
+
+func defaultProbeLookupIP(ctx context.Context, host string) ([]netip.Addr, error) {
+	return net.DefaultResolver.LookupNetIP(ctx, "ip", host)
 }
 
 // NewProber constructs a Prober with safe defaults.
@@ -188,12 +195,17 @@ func NewProber(cfg ProberConfig) (*Prober, error) {
 	if cfg.HTTPClientTLSConfig != nil {
 		tlsCfg = cfg.HTTPClientTLSConfig.Clone()
 	}
+	lookupIP := cfg.LookupIP
+	if lookupIP == nil {
+		lookupIP = defaultProbeLookupIP
+	}
 	return &Prober{
 		launcher:            launcher,
 		defaultProbeURL:     defaultURL,
 		tempBaseDir:         cfg.TempBaseDir,
 		allowPrivateTargets: cfg.AllowPrivateTargets,
 		httpTLSConfig:       tlsCfg,
+		lookupIP:            lookupIP,
 		sem:                 make(chan struct{}, maxConc),
 	}, nil
 }
@@ -240,6 +252,14 @@ func (p *Prober) Probe(ctx context.Context, req proto.ProbeUpstreamRequest) (pro
 			OK:    false,
 			Error: "probe timed out waiting for concurrency slot",
 		}, nil
+	}
+
+	if !p.allowPrivateTargets {
+		pinnedOutbound, err := p.resolveAndPinOutbound(probeCtx, outboundObj)
+		if err != nil {
+			return proto.ProbeUpstreamResponse{}, err
+		}
+		outboundObj = pinnedOutbound
 	}
 
 	tmpDir, err := mkdirTemp0700(p.tempBaseDir, "waygate-probe-")
@@ -636,9 +656,470 @@ func findForbiddenProxyChainKey(v any) (string, bool) {
 	return "", false
 }
 
+func cloneJSONValue(v any) any {
+	switch cur := v.(type) {
+	case map[string]any:
+		out := make(map[string]any, len(cur))
+		for k, val := range cur {
+			out[k] = cloneJSONValue(val)
+		}
+		return out
+	case []any:
+		out := make([]any, len(cur))
+		for i, item := range cur {
+			out[i] = cloneJSONValue(item)
+		}
+		return out
+	default:
+		return cur
+	}
+}
+
+func (p *Prober) resolveAndPinOutbound(ctx context.Context, outboundObj map[string]any) (map[string]any, error) {
+	cloned, ok := cloneJSONValue(outboundObj).(map[string]any)
+	if !ok {
+		return nil, fmt.Errorf("%w: outbound_json must be a JSON object", ErrInvalidProbeRequest)
+	}
+
+	_, rawProto, foundProto, err := lookupMapKeyCI(cloned, "protocol")
+	if err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrInvalidProbeRequest, err)
+	}
+	protoStr, ok := rawProto.(string)
+	if !foundProto || !ok {
+		return nil, fmt.Errorf("%w: outbound protocol is required", ErrInvalidProbeRequest)
+	}
+	protoLower := strings.ToLower(strings.TrimSpace(protoStr))
+
+	settingsKey, rawSettings, foundSettings, err := lookupMapKeyCI(cloned, "settings")
+	if err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrInvalidProbeRequest, err)
+	}
+	settings, ok := rawSettings.(map[string]any)
+	if !foundSettings || !ok {
+		return nil, fmt.Errorf("%w: outbound settings object is required", ErrInvalidProbeRequest)
+	}
+
+	resolvedCache := make(map[string]netip.Addr)
+	var firstPinnedHost string
+
+	resolveHost := func(raw string) (string, bool, error) {
+		trimmed := strings.TrimSpace(raw)
+		if trimmed == "" || trimmed != raw || containsControl(trimmed) {
+			return "", false, fmt.Errorf("%w: outbound destination host is empty or malformed", ErrInvalidProbeRequest)
+		}
+		// Literal IPv4/IPv6 (bracketed or bare) needs no DNS lookup; re-verify public IP policy.
+		unbracketed := trimmed
+		if strings.HasPrefix(unbracketed, "[") && strings.HasSuffix(unbracketed, "]") {
+			unbracketed = unbracketed[1 : len(unbracketed)-1]
+		}
+		if ip, perr := netip.ParseAddr(unbracketed); perr == nil {
+			if ip.Zone() != "" || !isAllowedPublicProbeIP(ip) {
+				return "", false, fmt.Errorf("%w: private, loopback, or reserved outbound IP destination is forbidden", ErrInvalidProbeRequest)
+			}
+			return raw, false, nil
+		}
+
+		origHost := strings.TrimSuffix(trimmed, ".")
+		lookupKey := strings.ToLower(origHost)
+		if err := validatePublicFQDN(lookupKey); err != nil {
+			return "", false, fmt.Errorf("%w: %v", ErrInvalidProbeRequest, err)
+		}
+
+		chosen, cached := resolvedCache[lookupKey]
+		if !cached {
+			lookupCtx, cancel := context.WithTimeout(ctx, defaultProbeDNSTimeout)
+			ips, lerr := p.lookupIP(lookupCtx, lookupKey)
+			cancel()
+			if lerr != nil || len(ips) == 0 {
+				return "", false, fmt.Errorf("%w: outbound destination hostname resolution failed", ErrInvalidProbeRequest)
+			}
+			for _, ip := range ips {
+				if !ip.IsValid() || ip.Zone() != "" || !isAllowedPublicProbeIP(ip) {
+					return "", false, fmt.Errorf("%w: outbound destination resolved to private, loopback, or reserved IP", ErrInvalidProbeRequest)
+				}
+			}
+			chosen = ips[0].Unmap()
+			resolvedCache[lookupKey] = chosen
+		}
+		if firstPinnedHost == "" {
+			firstPinnedHost = origHost
+		}
+		return chosen.String(), true, nil
+	}
+
+	pinAddressList := func(listKey string) error {
+		actualListKey, rawList, found, err := lookupMapKeyCI(settings, listKey)
+		if err != nil {
+			return fmt.Errorf("%w: %v", ErrInvalidProbeRequest, err)
+		}
+		if !found {
+			return nil
+		}
+		items, ok := rawList.([]any)
+		if !ok {
+			return fmt.Errorf("%w: outbound settings.%s must be an array", ErrInvalidProbeRequest, listKey)
+		}
+		for i, item := range items {
+			entry, ok := item.(map[string]any)
+			if !ok {
+				return fmt.Errorf("%w: outbound settings.%s[%d] must be an object", ErrInvalidProbeRequest, listKey, i)
+			}
+			addrKey, rawAddr, hasAddr, err := lookupMapKeyCI(entry, "address")
+			if err != nil {
+				return fmt.Errorf("%w: %v", ErrInvalidProbeRequest, err)
+			}
+			addr, ok := rawAddr.(string)
+			if !hasAddr || !ok {
+				return fmt.Errorf("%w: outbound settings.%s[%d].address must be a string", ErrInvalidProbeRequest, listKey, i)
+			}
+			pinnedAddr, pinned, err := resolveHost(addr)
+			if err != nil {
+				return err
+			}
+			if pinned {
+				entry[addrKey] = pinnedAddr
+			}
+		}
+		settings[actualListKey] = items
+		return nil
+	}
+
+	pinFlatAddress := func() error {
+		addrKey, rawAddr, found, err := lookupMapKeyCI(settings, "address")
+		if err != nil {
+			return fmt.Errorf("%w: %v", ErrInvalidProbeRequest, err)
+		}
+		if !found {
+			return nil
+		}
+		addr, ok := rawAddr.(string)
+		if !ok {
+			return fmt.Errorf("%w: outbound settings.address must be a string", ErrInvalidProbeRequest)
+		}
+		pinnedAddr, pinned, err := resolveHost(addr)
+		if err != nil {
+			return err
+		}
+		if pinned {
+			settings[addrKey] = pinnedAddr
+		}
+		return nil
+	}
+
+	switch protoLower {
+	case "vless", "vmess":
+		if err := pinAddressList("vnext"); err != nil {
+			return nil, err
+		}
+		if err := pinFlatAddress(); err != nil {
+			return nil, err
+		}
+	case "trojan", "shadowsocks", "socks", "http":
+		if err := pinAddressList("servers"); err != nil {
+			return nil, err
+		}
+		if err := pinFlatAddress(); err != nil {
+			return nil, err
+		}
+	case "wireguard":
+		peersKey, rawPeers, found, err := lookupMapKeyCI(settings, "peers")
+		if err != nil {
+			return nil, fmt.Errorf("%w: %v", ErrInvalidProbeRequest, err)
+		}
+		peers, ok := rawPeers.([]any)
+		if !found || !ok || len(peers) == 0 {
+			return nil, fmt.Errorf("%w: wireguard outbound settings.peers must be a non-empty array", ErrInvalidProbeRequest)
+		}
+		for i, item := range peers {
+			peer, ok := item.(map[string]any)
+			if !ok {
+				return nil, fmt.Errorf("%w: wireguard outbound settings.peers[%d] must be an object", ErrInvalidProbeRequest, i)
+			}
+			epKey, rawEndpoint, hasEndpoint, err := lookupMapKeyCI(peer, "endpoint")
+			if err != nil {
+				return nil, fmt.Errorf("%w: %v", ErrInvalidProbeRequest, err)
+			}
+			ep, ok := rawEndpoint.(string)
+			if !hasEndpoint || !ok {
+				return nil, fmt.Errorf("%w: wireguard outbound settings.peers[%d].endpoint must be a string", ErrInvalidProbeRequest, i)
+			}
+			host, portStr, err := net.SplitHostPort(ep)
+			if err != nil || host == "" {
+				return nil, fmt.Errorf("%w: wireguard outbound settings.peers[%d].endpoint must be host:port", ErrInvalidProbeRequest, i)
+			}
+			pinnedAddr, pinned, err := resolveHost(host)
+			if err != nil {
+				return nil, err
+			}
+			if pinned {
+				peer[epKey] = net.JoinHostPort(pinnedAddr, portStr)
+			}
+		}
+		settings[peersKey] = peers
+	default:
+		return nil, fmt.Errorf("%w: unsupported outbound protocol %q", ErrInvalidProbeRequest, SanitizeText(protoLower, 32))
+	}
+
+	cloned[settingsKey] = settings
+
+	if firstPinnedHost != "" {
+		if err := preservePinnedHostHeaders(cloned, firstPinnedHost); err != nil {
+			return nil, fmt.Errorf("%w: %v", ErrInvalidProbeRequest, err)
+		}
+	}
+
+	return cloned, nil
+}
+
+func preservePinnedHostHeaders(outbound map[string]any, origHost string) error {
+	streamKey, rawStream, foundStream, err := lookupMapKeyCI(outbound, "streamSettings")
+	if err != nil {
+		return err
+	}
+	if !foundStream || rawStream == nil {
+		return nil
+	}
+	stream, ok := rawStream.(map[string]any)
+	if !ok {
+		return errors.New("outbound streamSettings must be an object")
+	}
+
+	security := ""
+	if _, rawSec, hasSec, err := lookupMapKeyCI(stream, "security"); err != nil {
+		return err
+	} else if hasSec {
+		if s, ok := rawSec.(string); ok {
+			security = strings.ToLower(strings.TrimSpace(s))
+		}
+	}
+
+	network := ""
+	if _, rawNet, hasNet, err := lookupMapKeyCI(stream, "network"); err != nil {
+		return err
+	} else if hasNet {
+		if s, ok := rawNet.(string); ok {
+			network = strings.ToLower(strings.TrimSpace(s))
+		}
+	}
+
+	ensureStringField := func(parent map[string]any, subObjKey, fieldName, fallback string, createIfMissing bool) error {
+		actualSubKey, rawSub, foundSub, err := lookupMapKeyCI(parent, subObjKey)
+		if err != nil {
+			return err
+		}
+		var sub map[string]any
+		if !foundSub || rawSub == nil {
+			if !createIfMissing {
+				return nil
+			}
+			actualSubKey = subObjKey
+			sub = make(map[string]any)
+		} else {
+			var ok bool
+			sub, ok = rawSub.(map[string]any)
+			if !ok {
+				return fmt.Errorf("streamSettings.%s must be an object", subObjKey)
+			}
+		}
+		actualFieldKey, rawVal, foundField, err := lookupMapKeyCI(sub, fieldName)
+		if err != nil {
+			return err
+		}
+		if foundField {
+			if s, ok := rawVal.(string); ok && strings.TrimSpace(s) != "" {
+				return nil
+			}
+			if actualFieldKey != fieldName {
+				delete(sub, actualFieldKey)
+			}
+		}
+		sub[fieldName] = fallback
+		parent[actualSubKey] = sub
+		return nil
+	}
+
+	// Preserve TLS / REALITY SNI (serverName).
+	if security == "tls" {
+		if err := ensureStringField(stream, "tlsSettings", "serverName", origHost, true); err != nil {
+			return err
+		}
+	} else {
+		if err := ensureStringField(stream, "tlsSettings", "serverName", origHost, false); err != nil {
+			return err
+		}
+	}
+	if security == "reality" {
+		if err := ensureStringField(stream, "realitySettings", "serverName", origHost, true); err != nil {
+			return err
+		}
+	} else {
+		if err := ensureStringField(stream, "realitySettings", "serverName", origHost, false); err != nil {
+			return err
+		}
+	}
+
+	// Preserve WS Host (respecting either wsSettings.host or legacy wsSettings.headers.Host).
+	wsKey, rawWS, hasWS, err := lookupMapKeyCI(stream, "wsSettings")
+	if err != nil {
+		return err
+	}
+	if network == "ws" || (hasWS && rawWS != nil) {
+		var ws map[string]any
+		if !hasWS || rawWS == nil {
+			wsKey = "wsSettings"
+			ws = make(map[string]any)
+		} else {
+			var ok bool
+			ws, ok = rawWS.(map[string]any)
+			if !ok {
+				return errors.New("streamSettings.wsSettings must be an object")
+			}
+		}
+		hasExplicitWSHost := false
+		wsHostKey, rawHost, foundWSHost, err := lookupMapKeyCI(ws, "host")
+		if err != nil {
+			return err
+		}
+		if foundWSHost {
+			if s, ok := rawHost.(string); ok && strings.TrimSpace(s) != "" {
+				hasExplicitWSHost = true
+			}
+		}
+		if !hasExplicitWSHost {
+			if _, rawHeaders, found, err := lookupMapKeyCI(ws, "headers"); err != nil {
+				return err
+			} else if found {
+				if headers, ok := rawHeaders.(map[string]any); ok {
+					if _, rawHdrHost, foundHost, err := lookupMapKeyCI(headers, "Host"); err != nil {
+						return err
+					} else if foundHost {
+						if s, ok := rawHdrHost.(string); ok && strings.TrimSpace(s) != "" {
+							hasExplicitWSHost = true
+						}
+					}
+				}
+			}
+		}
+		if !hasExplicitWSHost {
+			if foundWSHost && wsHostKey != "host" {
+				delete(ws, wsHostKey)
+			}
+			ws["host"] = origHost
+		}
+		stream[wsKey] = ws
+	}
+
+	// Preserve XHTTP / SplitHTTP / HTTPUpgrade Host.
+	if err := ensureStringField(stream, "xhttpSettings", "host", origHost, network == "xhttp"); err != nil {
+		return err
+	}
+	if err := ensureStringField(stream, "splithttpSettings", "host", origHost, network == "splithttp"); err != nil {
+		return err
+	}
+	if err := ensureStringField(stream, "httpupgradeSettings", "host", origHost, network == "httpupgrade"); err != nil {
+		return err
+	}
+
+	// Preserve HTTP/2 (httpSettings.host is []string in Xray).
+	httpKey, rawHTTP, hasHTTP, err := lookupMapKeyCI(stream, "httpSettings")
+	if err != nil {
+		return err
+	}
+	if network == "http" || network == "h2" || (hasHTTP && rawHTTP != nil) {
+		var hs map[string]any
+		if !hasHTTP || rawHTTP == nil {
+			httpKey = "httpSettings"
+			hs = make(map[string]any)
+		} else {
+			var ok bool
+			hs, ok = rawHTTP.(map[string]any)
+			if !ok {
+				return errors.New("streamSettings.httpSettings must be an object")
+			}
+		}
+		hasExplicitHTTPHost := false
+		httpHostKey, rawHost, foundHTTPHost, err := lookupMapKeyCI(hs, "host")
+		if err != nil {
+			return err
+		}
+		if foundHTTPHost {
+			switch hv := rawHost.(type) {
+			case []any:
+				for _, item := range hv {
+					if s, ok := item.(string); ok && strings.TrimSpace(s) != "" {
+						hasExplicitHTTPHost = true
+						break
+					}
+				}
+			case string:
+				if strings.TrimSpace(hv) != "" {
+					hasExplicitHTTPHost = true
+				}
+			}
+		}
+		if !hasExplicitHTTPHost {
+			if foundHTTPHost && httpHostKey != "host" {
+				delete(hs, httpHostKey)
+			}
+			hs["host"] = []any{origHost}
+		}
+		stream[httpKey] = hs
+	}
+
+	// Preserve gRPC authority when empty.
+	if err := ensureStringField(stream, "grpcSettings", "authority", origHost, network == "grpc"); err != nil {
+		return err
+	}
+
+	outbound[streamKey] = stream
+	return nil
+}
+
+func enforceWireGuardNoKernelTun(candidate map[string]any) error {
+	_, rawProto, foundProto, err := lookupMapKeyCI(candidate, "protocol")
+	if err != nil {
+		return err
+	}
+	protoStr, ok := rawProto.(string)
+	if !foundProto || !ok || !strings.EqualFold(strings.TrimSpace(protoStr), "wireguard") {
+		return nil
+	}
+	settingsKey, rawSettings, foundSettings, err := lookupMapKeyCI(candidate, "settings")
+	if err != nil {
+		return err
+	}
+	var settings map[string]any
+	if !foundSettings {
+		settingsKey = "settings"
+		settings = make(map[string]any)
+	} else {
+		settings, ok = rawSettings.(map[string]any)
+		if !ok {
+			return errors.New("wireguard outbound settings must be an object")
+		}
+	}
+	existingKey, _, foundKey, err := lookupMapKeyCI(settings, "noKernelTun")
+	if err != nil {
+		return err
+	}
+	if foundKey && existingKey != "noKernelTun" {
+		delete(settings, existingKey)
+	}
+	settings["noKernelTun"] = true
+	candidate[settingsKey] = settings
+	return nil
+}
+
 func buildIsolatedProbeConfig(port int, outboundObj map[string]any, allowPrivateTargets bool) ([]byte, error) {
-	candidate := maps.Clone(outboundObj)
+	candidate, ok := cloneJSONValue(outboundObj).(map[string]any)
+	if !ok {
+		return nil, fmt.Errorf("%w: outbound_json must be a JSON object", ErrInvalidProbeRequest)
+	}
 	candidate["tag"] = "probe-outbound"
+	if err := enforceWireGuardNoKernelTun(candidate); err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrInvalidProbeRequest, err)
+	}
 
 	domainStrategy := "AsIs"
 	rules := make([]any, 0, 2)

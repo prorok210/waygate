@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"crypto/tls"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -10,6 +11,7 @@ import (
 	"net"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/prorok210/waygate/internal/proto"
@@ -48,20 +50,23 @@ type ServerConfig struct {
 
 // Server serves the /agent/v1/* mTLS HTTPS API for waygated.
 type Server struct {
-	listenAddr   string
-	role         string
-	agentVersion string
-	tlsConfig    *tls.Config
-	xray         *XrayManager
-	grpcClient   GRPCClient
-	syncer       *UserSyncer
-	sysMetrics   *SysMetricsCollector
-	prober       *Prober
-	clock        func() time.Time
-	startedAt    time.Time
-	maxBodyBytes int64
-	errorLog     *log.Logger
-	handler      http.Handler
+	listenAddr          string
+	role                string
+	agentVersion        string
+	tlsConfig           *tls.Config
+	xray                *XrayManager
+	grpcClient          GRPCClient
+	syncer              *UserSyncer
+	sysMetrics          *SysMetricsCollector
+	prober              *Prober
+	clock               func() time.Time
+	startedAt           time.Time
+	maxBodyBytes        int64
+	errorLog            *log.Logger
+	handler             http.Handler
+	trafficPollMu       sync.Mutex
+	trafficTracker      *TrafficDeltaTracker
+	lastMetricsInstance string
 }
 
 // NewServer validates cfg fail-closed and initializes the mTLS agent server.
@@ -92,7 +97,10 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 	syncer := cfg.UserSyncer
 	if syncer == nil && cfg.GRPCClient != nil {
 		var err error
-		syncer, err = NewUserSyncer(cfg.GRPCClient)
+		syncer, err = NewUserSyncer(
+			cfg.GRPCClient,
+			WithInstanceInspector(cfg.XrayManager, cfg.XrayManager.InitialUsers),
+		)
 		if err != nil {
 			return nil, fmt.Errorf("%w: %v", ErrInvalidServerConfig, err)
 		}
@@ -101,8 +109,14 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 		}
 	}
 	if syncer != nil {
+		syncer.SetInstanceInspector(cfg.XrayManager, cfg.XrayManager.InitialUsers)
 		cfg.XrayManager.SetOnConfigApplied(syncer.ResetFromConfig)
 	}
+
+	trafficTracker := NewTrafficDeltaTracker()
+	cfg.XrayManager.AddOnConfigApplied(func(map[string][]proto.XrayUser) {
+		trafficTracker.Reset()
+	})
 
 	sysMetrics := cfg.SysMetrics
 	if sysMetrics == nil {
@@ -139,19 +153,20 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 	}
 
 	s := &Server{
-		listenAddr:   listenAddr,
-		role:         role,
-		agentVersion: agentVer,
-		tlsConfig:    cfg.TLSConfig.Clone(),
-		xray:         cfg.XrayManager,
-		grpcClient:   cfg.GRPCClient,
-		syncer:       syncer,
-		sysMetrics:   sysMetrics,
-		prober:       prober,
-		clock:        clock,
-		startedAt:    clock(),
-		maxBodyBytes: maxBody,
-		errorLog:     errLog,
+		listenAddr:     listenAddr,
+		role:           role,
+		agentVersion:   agentVer,
+		tlsConfig:      cfg.TLSConfig.Clone(),
+		xray:           cfg.XrayManager,
+		grpcClient:     cfg.GRPCClient,
+		syncer:         syncer,
+		sysMetrics:     sysMetrics,
+		prober:         prober,
+		clock:          clock,
+		startedAt:      clock(),
+		maxBodyBytes:   maxBody,
+		errorLog:       errLog,
+		trafficTracker: trafficTracker,
 	}
 	s.handler = s.buildHandler()
 	return s, nil
@@ -307,18 +322,57 @@ func (s *Server) handleMetrics(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	traffic := []proto.UserTrafficDelta{}
-	if s.grpcClient != nil {
-		if deltas, terr := s.grpcClient.QueryUserTraffic(r.Context(), true); terr == nil && deltas != nil {
-			traffic = deltas
-		}
+	if s.grpcClient == nil {
+		proto.WriteJSON(w, http.StatusOK, proto.MetricsResponse{
+			Timestamp:   s.clock().UTC().Unix(),
+			System:      sys,
+			UserTraffic: []proto.UserTrafficDelta{},
+		})
+		return
 	}
 
-	proto.WriteJSON(w, http.StatusOK, proto.MetricsResponse{
+	s.trafficPollMu.Lock()
+	defer s.trafficPollMu.Unlock()
+
+	if curID, ierr := s.xray.InstanceID(r.Context()); ierr == nil && curID != "" {
+		if s.lastMetricsInstance != "" && curID != s.lastMetricsInstance {
+			s.trafficTracker.Reset()
+		}
+		s.lastMetricsInstance = curID
+	}
+
+	totals, terr := s.grpcClient.QueryUserTraffic(r.Context(), false)
+	if terr != nil {
+		s.errorLog.Printf("metrics: xray QueryUserTraffic failed: %s", SanitizeError(terr))
+		proto.WriteError(w, http.StatusBadGateway, "xray_grpc_error", "failed to query xray traffic stats")
+		return
+	}
+
+	snap := s.trafficTracker.Prepare(totals)
+	buf, merr := json.Marshal(proto.MetricsResponse{
 		Timestamp:   s.clock().UTC().Unix(),
 		System:      sys,
-		UserTraffic: traffic,
+		UserTraffic: snap.Deltas,
 	})
+	if merr != nil {
+		proto.WriteError(w, http.StatusInternalServerError, "internal_error", "failed to encode response")
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.WriteHeader(http.StatusOK)
+	payload := append(buf, '\n')
+	written, werr := w.Write(payload)
+	if werr == nil {
+		if ferr := http.NewResponseController(w).Flush(); ferr != nil && !errors.Is(ferr, http.ErrNotSupported) {
+			werr = ferr
+		}
+	}
+	if werr == nil && written == len(payload) && r.Context().Err() == nil {
+		s.trafficTracker.Commit(snap)
+	}
 }
 
 func (s *Server) handleApplyConfig(w http.ResponseWriter, r *http.Request) {

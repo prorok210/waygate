@@ -10,6 +10,7 @@ import (
 	"log"
 	"os"
 	"os/signal"
+	"strconv"
 	"strings"
 	"syscall"
 
@@ -24,20 +25,21 @@ const maxConfigFileBytes = 256 << 10 // 256 KiB
 // AgentConfig defines the runtime configuration for `waygate-agent serve`.
 // Decoded strictly with DisallowUnknownFields when loaded from JSON.
 type AgentConfig struct {
-	ListenAddr       string `json:"listen_addr"`
-	Role             string `json:"role"`
-	CACertPath       string `json:"ca_cert_path"`
-	ServerCertPath   string `json:"server_cert_path"`
-	ServerKeyPath    string `json:"server_key_path"`
-	AllowedClientCN  string `json:"allowed_client_cn"`
-	XrayConfigPath   string `json:"xray_config_path"`
-	XrayLastGoodPath string `json:"xray_last_good_path"`
-	XrayBin          string `json:"xray_bin"`
-	XrayService      string `json:"xray_service"`
-	XrayGRPCAddr     string `json:"xray_grpc_addr"`
-	ProcRoot         string `json:"proc_root"`
-	DiskPath         string `json:"disk_path"`
-	ProbeDefaultURL  string `json:"probe_default_url"`
+	ListenAddr        string `json:"listen_addr"`
+	Role              string `json:"role"`
+	CACertPath        string `json:"ca_cert_path"`
+	ServerCertPath    string `json:"server_cert_path"`
+	ServerKeyPath     string `json:"server_key_path"`
+	AllowedClientCN   string `json:"allowed_client_cn"`
+	XrayConfigPath    string `json:"xray_config_path"`
+	XrayLastGoodPath  string `json:"xray_last_good_path"`
+	XrayGroupReadable bool   `json:"xray_group_readable"`
+	XrayBin           string `json:"xray_bin"`
+	XrayService       string `json:"xray_service"`
+	XrayGRPCAddr      string `json:"xray_grpc_addr"`
+	ProcRoot          string `json:"proc_root"`
+	DiskPath          string `json:"disk_path"`
+	ProbeDefaultURL   string `json:"probe_default_url"`
 }
 
 func defaultConfig() AgentConfig {
@@ -88,21 +90,22 @@ func parseServeConfig(args []string, getenv func(string) string, stderr io.Write
 	fs.SetOutput(stderr)
 
 	var (
-		configPath       string
-		listenAddr       string
-		role             string
-		caCertPath       string
-		serverCertPath   string
-		serverKeyPath    string
-		allowedClientCN  string
-		xrayConfigPath   string
-		xrayLastGoodPath string
-		xrayBin          string
-		xrayService      string
-		xrayGRPCAddr     string
-		procRoot         string
-		diskPath         string
-		probeDefaultURL  string
+		configPath        string
+		listenAddr        string
+		role              string
+		caCertPath        string
+		serverCertPath    string
+		serverKeyPath     string
+		allowedClientCN   string
+		xrayConfigPath    string
+		xrayLastGoodPath  string
+		xrayGroupReadable bool
+		xrayBin           string
+		xrayService       string
+		xrayGRPCAddr      string
+		procRoot          string
+		diskPath          string
+		probeDefaultURL   string
 	)
 
 	fs.StringVar(&configPath, "config", "", "Path to JSON config file")
@@ -114,6 +117,7 @@ func parseServeConfig(args []string, getenv func(string) string, stderr io.Write
 	fs.StringVar(&allowedClientCN, "allowed-client-cn", "", "Expected mTLS client CN/SAN (default: waygated)")
 	fs.StringVar(&xrayConfigPath, "xray-config", "", "Path to active Xray config JSON")
 	fs.StringVar(&xrayLastGoodPath, "xray-last-good", "", "Path to last-good Xray config snapshot")
+	fs.BoolVar(&xrayGroupReadable, "xray-group-readable", false, "Allow group-readable 0750/0640 permissions for Xray config paths (root:xray privilege separation)")
 	fs.StringVar(&xrayBin, "xray-bin", "", "Path to xray binary")
 	fs.StringVar(&xrayService, "xray-service", "", "Systemd service name for xray")
 	fs.StringVar(&xrayGRPCAddr, "xray-grpc-addr", "", "Loopback Xray gRPC API address")
@@ -162,6 +166,13 @@ func parseServeConfig(args []string, getenv func(string) string, stderr io.Write
 	applyEnv("WAYGATE_AGENT_ALLOWED_CLIENT_CN", &cfg.AllowedClientCN)
 	applyEnv("WAYGATE_AGENT_XRAY_CONFIG", &cfg.XrayConfigPath)
 	applyEnv("WAYGATE_AGENT_XRAY_LAST_GOOD", &cfg.XrayLastGoodPath)
+	if v := strings.TrimSpace(getenv("WAYGATE_AGENT_XRAY_GROUP_READABLE")); v != "" {
+		parsed, err := strconv.ParseBool(v)
+		if err != nil {
+			return AgentConfig{}, errors.New("WAYGATE_AGENT_XRAY_GROUP_READABLE must be a valid boolean")
+		}
+		cfg.XrayGroupReadable = parsed
+	}
 	applyEnv("WAYGATE_AGENT_XRAY_BIN", &cfg.XrayBin)
 	applyEnv("WAYGATE_AGENT_XRAY_SERVICE", &cfg.XrayService)
 	applyEnv("WAYGATE_AGENT_XRAY_GRPC_ADDR", &cfg.XrayGRPCAddr)
@@ -193,6 +204,9 @@ func parseServeConfig(args []string, getenv func(string) string, stderr io.Write
 	}
 	if setFlags["xray-last-good"] {
 		cfg.XrayLastGoodPath = xrayLastGoodPath
+	}
+	if setFlags["xray-group-readable"] {
+		cfg.XrayGroupReadable = xrayGroupReadable
 	}
 	if setFlags["xray-bin"] {
 		cfg.XrayBin = xrayBin
@@ -257,6 +271,9 @@ func mergeConfig(dst *AgentConfig, src AgentConfig) {
 	if src.XrayLastGoodPath != "" {
 		dst.XrayLastGoodPath = src.XrayLastGoodPath
 	}
+	if src.XrayGroupReadable {
+		dst.XrayGroupReadable = true
+	}
 	if src.XrayBin != "" {
 		dst.XrayBin = src.XrayBin
 	}
@@ -317,9 +334,10 @@ func buildServerFromConfig(cfg AgentConfig, stderr io.Writer) (*agent.Server, io
 	}
 
 	xrayMgr, err := agent.NewXrayManager(agent.XrayManagerConfig{
-		ConfigPath:   cfg.XrayConfigPath,
-		LastGoodPath: cfg.XrayLastGoodPath,
-		Runner:       runner,
+		ConfigPath:     cfg.XrayConfigPath,
+		LastGoodPath:   cfg.XrayLastGoodPath,
+		AllowGroupRead: cfg.XrayGroupReadable,
+		Runner:         runner,
 	})
 	if err != nil {
 		return nil, nil, err

@@ -102,6 +102,51 @@ func TestParseServeConfigPrecedenceAndStrictJSON(t *testing.T) {
 	if _, err := parseServeConfig([]string{"--config", cfgFile, "--xray-grpc-addr", "10.250.0.5:10085"}, func(string) string { return "" }, &errBuf); err == nil {
 		t.Fatalf("expected non-loopback xray_grpc_addr to be rejected")
 	}
+
+	// Default xray_group_readable must be false (strict 0700/0600).
+	if cfg.XrayGroupReadable {
+		t.Fatalf("expected XrayGroupReadable default false")
+	}
+
+	// JSON config enables xray_group_readable; env and CLI flag override cleanly.
+	groupCfgFile := filepath.Join(dir, "agent-group.json")
+	groupCfgJSON := `{
+		"listen_addr": "127.0.0.1:9223",
+		"role": "exit",
+		"ca_cert_path": "/tmp/ca.crt",
+		"server_cert_path": "/tmp/node.crt",
+		"server_key_path": "/tmp/node.key",
+		"xray_config_path": "/tmp/xray.json",
+		"xray_group_readable": true
+	}`
+	if err := os.WriteFile(groupCfgFile, []byte(groupCfgJSON), 0o600); err != nil {
+		t.Fatalf("write group config: %v", err)
+	}
+	parsedGroup, err := parseServeConfig([]string{"--config", groupCfgFile}, func(string) string { return "" }, &errBuf)
+	if err != nil || !parsedGroup.XrayGroupReadable {
+		t.Fatalf("parseServeConfig(xray_group_readable JSON) = (%+v, %v), want true", parsedGroup, err)
+	}
+	parsedEnvFalse, err := parseServeConfig([]string{"--config", groupCfgFile}, func(k string) string {
+		if k == "WAYGATE_AGENT_XRAY_GROUP_READABLE" {
+			return "false"
+		}
+		return ""
+	}, &errBuf)
+	if err != nil || parsedEnvFalse.XrayGroupReadable {
+		t.Fatalf("env false should override JSON true, got (%+v, %v)", parsedEnvFalse, err)
+	}
+	parsedFlagTrue, err := parseServeConfig([]string{"--config", cfgFile, "--xray-group-readable"}, func(string) string { return "" }, &errBuf)
+	if err != nil || !parsedFlagTrue.XrayGroupReadable {
+		t.Fatalf("--xray-group-readable flag should enable option, got (%+v, %v)", parsedFlagTrue, err)
+	}
+	if _, err := parseServeConfig([]string{"--config", cfgFile}, func(k string) string {
+		if k == "WAYGATE_AGENT_XRAY_GROUP_READABLE" {
+			return "not-a-bool"
+		}
+		return ""
+	}, &errBuf); err == nil {
+		t.Fatalf("expected invalid WAYGATE_AGENT_XRAY_GROUP_READABLE to fail")
+	}
 }
 
 func TestRunServeMTLSAndGracefulShutdown(t *testing.T) {

@@ -44,6 +44,14 @@ type XrayRunner interface {
 	Version(ctx context.Context) (string, error)
 }
 
+// XrayInstanceInspector is an optional interface that an XrayRunner may implement
+// to expose a unique runtime instance identifier for the active Xray process
+// (such as systemd InvocationID + MainPID + start timestamp), enabling detection
+// of external Xray restarts or crashes.
+type XrayInstanceInspector interface {
+	InstanceID(ctx context.Context) (string, error)
+}
+
 // ExecXrayRunnerConfig configures the real exec/systemd XrayRunner implementation.
 type ExecXrayRunnerConfig struct {
 	XrayBin        string
@@ -146,6 +154,49 @@ func (r *ExecXrayRunner) Version(ctx context.Context) (string, error) {
 	return parseXrayVersionOutput(out), nil
 }
 
+// InstanceID inspects the configured Xray systemd unit for a unique runtime
+// invocation identity (InvocationID, MainPID, ExecMainStartTimestampMonotonic)
+// so callers can detect external Xray crashes/restarts.
+func (r *ExecXrayRunner) InstanceID(ctx context.Context) (string, error) {
+	out, err := r.runBounded(
+		ctx,
+		r.systemctlBin,
+		"show",
+		"-p", "InvocationID",
+		"-p", "MainPID",
+		"-p", "ExecMainStartTimestampMonotonic",
+		r.serviceName,
+	)
+	if err != nil {
+		return "", fmt.Errorf("xray instance inspect failed: %w", err)
+	}
+	return parseSystemdInstanceID(out), nil
+}
+
+func parseSystemdInstanceID(out string) string {
+	var invID, mainPID, startMono string
+	for _, rawLine := range strings.Split(out, "\n") {
+		line := strings.TrimSpace(rawLine)
+		k, v, ok := strings.Cut(line, "=")
+		if !ok {
+			continue
+		}
+		v = strings.TrimSpace(v)
+		switch k {
+		case "InvocationID":
+			invID = v
+		case "MainPID":
+			mainPID = v
+		case "ExecMainStartTimestampMonotonic":
+			startMono = v
+		}
+	}
+	if mainPID == "" || mainPID == "0" {
+		return ""
+	}
+	return SanitizeText(fmt.Sprintf("%s:%s:%s", invID, mainPID, startMono), 160)
+}
+
 func (r *ExecXrayRunner) runBounded(ctx context.Context, bin string, args ...string) (string, error) {
 	runCtx, cancel := context.WithTimeout(ctx, r.commandTimeout)
 	defer cancel()
@@ -213,6 +264,7 @@ func validateServiceName(s string) error {
 type XrayManagerConfig struct {
 	ConfigPath          string
 	LastGoodPath        string
+	AllowGroupRead      bool
 	Runner              XrayRunner
 	HealthCheckAttempts int
 	HealthCheckInterval time.Duration
@@ -231,13 +283,16 @@ type XrayStatus struct {
 // XrayManager handles fail-closed atomic Xray config application, validation,
 // service restarts, and automatic rollback to last-good.json.
 type XrayManager struct {
-	configPath          string
-	lastGoodPath        string
-	runner              XrayRunner
-	healthCheckAttempts int
-	healthCheckInterval time.Duration
-	rollbackTimeout     time.Duration
-	onConfigApplied     func(inbounds map[string][]proto.XrayUser)
+	configPath           string
+	lastGoodPath         string
+	dirPerm              os.FileMode
+	filePerm             os.FileMode
+	runner               XrayRunner
+	healthCheckAttempts  int
+	healthCheckInterval  time.Duration
+	rollbackTimeout      time.Duration
+	onConfigApplied      func(inbounds map[string][]proto.XrayUser)
+	extraOnConfigApplied []func(inbounds map[string][]proto.XrayUser)
 
 	applyMu sync.Mutex
 
@@ -247,7 +302,8 @@ type XrayManager struct {
 }
 
 // NewXrayManager validates cfg, ensures the config directory exists with mode 0700
-// without following symlinks, and loads any pre-existing config metadata.
+// (or 0750 when AllowGroupRead is enabled) without following symlinks, and loads
+// any pre-existing config metadata.
 func NewXrayManager(cfg XrayManagerConfig) (*XrayManager, error) {
 	if cfg.Runner == nil {
 		return nil, fmt.Errorf("%w: runner is required", ErrInvalidRunnerConfig)
@@ -268,16 +324,23 @@ func NewXrayManager(cfg XrayManagerConfig) (*XrayManager, error) {
 		return nil, fmt.Errorf("%w: config_path and last_good_path must differ", ErrInvalidPath)
 	}
 
+	maxDirPerm := dirMode
+	maxFilePerm := fileMode
+	if cfg.AllowGroupRead {
+		maxDirPerm = groupReadDirMode
+		maxFilePerm = groupReadFileMode
+	}
+
 	if err := checkNoSymlinkPath(cleanConfigPath, true); err != nil {
 		return nil, err
 	}
 	if err := checkNoSymlinkPath(cleanLastGoodPath, true); err != nil {
 		return nil, err
 	}
-	if err := ensureDirNoSymlink(filepath.Dir(cleanConfigPath)); err != nil {
+	if err := ensureDirNoSymlinkWithMaxPerm(filepath.Dir(cleanConfigPath), maxDirPerm); err != nil {
 		return nil, err
 	}
-	if err := ensureDirNoSymlink(filepath.Dir(cleanLastGoodPath)); err != nil {
+	if err := ensureDirNoSymlinkWithMaxPerm(filepath.Dir(cleanLastGoodPath), maxDirPerm); err != nil {
 		return nil, err
 	}
 
@@ -297,6 +360,8 @@ func NewXrayManager(cfg XrayManagerConfig) (*XrayManager, error) {
 	m := &XrayManager{
 		configPath:          cleanConfigPath,
 		lastGoodPath:        cleanLastGoodPath,
+		dirPerm:             maxDirPerm,
+		filePerm:            maxFilePerm,
 		runner:              cfg.Runner,
 		healthCheckAttempts: attempts,
 		healthCheckInterval: interval,
@@ -304,16 +369,14 @@ func NewXrayManager(cfg XrayManagerConfig) (*XrayManager, error) {
 		onConfigApplied:     cfg.OnConfigApplied,
 	}
 
-	if data, err := readPrivateFileNoSymlink(cleanConfigPath, proto.DefaultMaxBodyBytes); err == nil {
+	if data, err := readFileNoSymlinkWithMaxPerm(cleanConfigPath, proto.DefaultMaxBodyBytes, m.filePerm); err == nil {
 		if inbounds, usersByTag, perr := parseXrayConfigMetadata(data); perr == nil {
 			m.activeHash = sha256Hex(data)
 			m.activeInbounds = inbounds
-			if m.onConfigApplied != nil {
-				m.onConfigApplied(usersByTag)
-			}
+			m.notifyConfigApplied(usersByTag)
 			// Seed last-good.json if absent so the first apply always has a rollback baseline.
 			if _, lerr := os.Lstat(cleanLastGoodPath); errors.Is(lerr, os.ErrNotExist) {
-				if werr := writeFileAtomic0600(cleanLastGoodPath, data); werr != nil {
+				if werr := writeFileAtomicWithMode(cleanLastGoodPath, data, m.dirPerm, m.filePerm); werr != nil {
 					return nil, werr
 				}
 			}
@@ -326,7 +389,7 @@ func NewXrayManager(cfg XrayManagerConfig) (*XrayManager, error) {
 }
 
 // SetOnConfigApplied registers a callback invoked whenever active config state changes
-// (after successful apply or rollback) if no callback is already set.
+// (after successful apply, restart, or rollback) if no callback is already set.
 func (m *XrayManager) SetOnConfigApplied(fn func(inbounds map[string][]proto.XrayUser)) {
 	m.applyMu.Lock()
 	defer m.applyMu.Unlock()
@@ -335,10 +398,42 @@ func (m *XrayManager) SetOnConfigApplied(fn func(inbounds map[string][]proto.Xra
 	}
 }
 
+// AddOnConfigApplied registers an additional listener invoked whenever active config
+// state changes (after successful apply, restart, or rollback).
+func (m *XrayManager) AddOnConfigApplied(fn func(inbounds map[string][]proto.XrayUser)) {
+	if fn == nil {
+		return
+	}
+	m.applyMu.Lock()
+	defer m.applyMu.Unlock()
+	m.extraOnConfigApplied = append(m.extraOnConfigApplied, fn)
+}
+
+func (m *XrayManager) notifyConfigApplied(usersByTag map[string][]proto.XrayUser) {
+	if m.onConfigApplied != nil {
+		m.onConfigApplied(usersByTag)
+	}
+	for _, fn := range m.extraOnConfigApplied {
+		if fn != nil {
+			fn(usersByTag)
+		}
+	}
+}
+
+// InstanceID queries the underlying XrayRunner for the active Xray instance
+// identifier if the runner implements XrayInstanceInspector.
+func (m *XrayManager) InstanceID(ctx context.Context) (string, error) {
+	inspector, ok := m.runner.(XrayInstanceInspector)
+	if !ok {
+		return "", nil
+	}
+	return inspector.InstanceID(ctx)
+}
+
 // InitialUsers reads the current active config from disk (if present) and returns
 // its parsed per-inbound VLESS users for initializing live user sync tracking.
 func (m *XrayManager) InitialUsers() map[string][]proto.XrayUser {
-	data, err := readPrivateFileNoSymlink(m.configPath, proto.DefaultMaxBodyBytes)
+	data, err := readFileNoSymlinkWithMaxPerm(m.configPath, proto.DefaultMaxBodyBytes, m.filePerm)
 	if err != nil {
 		return nil
 	}
@@ -418,7 +513,7 @@ func (m *XrayManager) ApplyConfig(ctx context.Context, req proto.ApplyConfigRequ
 
 	prevHash, prevInbounds := m.snapshotState()
 
-	tmpPath, err := writeTempFile0600(filepath.Dir(m.configPath), filepath.Base(m.configPath), rawConfig)
+	tmpPath, err := writeTempFileWithMode(filepath.Dir(m.configPath), filepath.Base(m.configPath), rawConfig, m.dirPerm, m.filePerm)
 	if err != nil {
 		return proto.ApplyConfigResponse{}, err
 	}
@@ -442,8 +537,8 @@ func (m *XrayManager) ApplyConfig(ctx context.Context, req proto.ApplyConfigRequ
 
 	// Ensure last-good.json exists before first swap if an active config is already on disk.
 	if _, lerr := os.Lstat(m.lastGoodPath); errors.Is(lerr, os.ErrNotExist) {
-		if existing, rerr := readPrivateFileNoSymlink(m.configPath, proto.DefaultMaxBodyBytes); rerr == nil {
-			if werr := writeFileAtomic0600(m.lastGoodPath, existing); werr != nil {
+		if existing, rerr := readFileNoSymlinkWithMaxPerm(m.configPath, proto.DefaultMaxBodyBytes, m.filePerm); rerr == nil {
+			if werr := writeFileAtomicWithMode(m.lastGoodPath, existing, m.dirPerm, m.filePerm); werr != nil {
 				return proto.ApplyConfigResponse{}, werr
 			}
 		} else if !errors.Is(rerr, os.ErrNotExist) {
@@ -481,12 +576,10 @@ func (m *XrayManager) ApplyConfig(ctx context.Context, req proto.ApplyConfigRequ
 	}
 
 	// Step 4: persist new last-good.json and update tracked state.
-	if err := writeFileAtomic0600(m.lastGoodPath, rawConfig); err != nil {
+	if err := writeFileAtomicWithMode(m.lastGoodPath, rawConfig, m.dirPerm, m.filePerm); err != nil {
 		// Active Xray is already running the validated config; report sanitized warning.
 		m.setState(actualHash, newInbounds)
-		if m.onConfigApplied != nil {
-			m.onConfigApplied(newUsersByTag)
-		}
+		m.notifyConfigApplied(newUsersByTag)
 		ver, _ := m.runner.Version(ctx)
 		return proto.ApplyConfigResponse{
 			Applied:     true,
@@ -497,9 +590,7 @@ func (m *XrayManager) ApplyConfig(ctx context.Context, req proto.ApplyConfigRequ
 	}
 
 	m.setState(actualHash, newInbounds)
-	if m.onConfigApplied != nil {
-		m.onConfigApplied(newUsersByTag)
-	}
+	m.notifyConfigApplied(newUsersByTag)
 	ver, _ := m.runner.Version(ctx)
 	return proto.ApplyConfigResponse{
 		Applied:     true,
@@ -533,13 +624,11 @@ func (m *XrayManager) Restart(ctx context.Context) proto.RestartResponse {
 	}
 
 	ver, _ := m.runner.Version(ctx)
-	data, err := readPrivateFileNoSymlink(m.configPath, proto.DefaultMaxBodyBytes)
+	data, err := readFileNoSymlinkWithMaxPerm(m.configPath, proto.DefaultMaxBodyBytes, m.filePerm)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			m.setState("", nil)
-			if m.onConfigApplied != nil {
-				m.onConfigApplied(nil)
-			}
+			m.notifyConfigApplied(nil)
 			return proto.RestartResponse{
 				Restarted:   true,
 				XrayVersion: ver,
@@ -560,9 +649,7 @@ func (m *XrayManager) Restart(ctx context.Context) proto.RestartResponse {
 		}
 	}
 	m.setState(sha256Hex(data), inbounds)
-	if m.onConfigApplied != nil {
-		m.onConfigApplied(usersByTag)
-	}
+	m.notifyConfigApplied(usersByTag)
 	return proto.RestartResponse{
 		Restarted:   true,
 		XrayVersion: ver,
@@ -573,11 +660,11 @@ func (m *XrayManager) rollback(ctx context.Context, prevHash string, prevInbound
 	rbCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), m.rollbackTimeout)
 	defer cancel()
 
-	lastGoodData, err := readPrivateFileNoSymlink(m.lastGoodPath, proto.DefaultMaxBodyBytes)
+	lastGoodData, err := readFileNoSymlinkWithMaxPerm(m.lastGoodPath, proto.DefaultMaxBodyBytes, m.filePerm)
 	if err != nil {
 		return false, prevHash, fmt.Errorf("read last-good config: %w", err)
 	}
-	if err := writeFileAtomic0600(m.configPath, lastGoodData); err != nil {
+	if err := writeFileAtomicWithMode(m.configPath, lastGoodData, m.dirPerm, m.filePerm); err != nil {
 		return false, prevHash, fmt.Errorf("restore active config: %w", err)
 	}
 	if err := m.runner.Restart(rbCtx); err != nil {
@@ -593,8 +680,8 @@ func (m *XrayManager) rollback(ctx context.Context, prevHash string, prevInbound
 		rbInbounds = prevInbounds
 	}
 	m.setState(rbHash, rbInbounds)
-	if perr == nil && m.onConfigApplied != nil {
-		m.onConfigApplied(rbUsers)
+	if perr == nil {
+		m.notifyConfigApplied(rbUsers)
 	}
 	return true, rbHash, nil
 }
