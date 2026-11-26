@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+
+	"github.com/prorok210/waygate/internal/sub"
 )
 
 const (
@@ -16,6 +18,9 @@ const (
 
 	// MaxBotTokenFileBytes bounds Telegram bot token file reads to 4 KiB.
 	MaxBotTokenFileBytes int64 = 4096
+
+	// MaxSubPageTemplateBytes bounds custom subscription page HTML template reads to 256 KiB.
+	MaxSubPageTemplateBytes int64 = sub.MaxCustomTemplateBytes
 
 	secretFileMode os.FileMode = 0o600
 )

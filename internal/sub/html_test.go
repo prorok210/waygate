@@ -69,7 +69,7 @@ func TestRenderHTML_ZeroExternalAssetsAndValidCSPHashes(t *testing.T) {
 	scrubbed = strings.ReplaceAll(scrubbed, `http://www.w3.org/2000/svg`, "")
 	scrubbed = strings.ReplaceAll(scrubbed, "https%3A%2F%2Fsub.example.com%2Fs%2Ftest_sub_token_00001", "")
 	// Also scrub custom deep-link prefixes (scheme://) which are local app launchers, not network URLs.
-	for _, scheme := range []string{"happ://", "v2rayng://", "hiddify://", "streisand://", "shadowrocket://add/sub://"} {
+	for _, scheme := range []string{"happ://", "v2rayng://", "hiddify://", "streisand://", "shadowrocket://add/sub://", "clash://"} {
 		scrubbed = strings.ReplaceAll(scrubbed, scheme, "")
 	}
 
@@ -134,9 +134,11 @@ func TestRenderHTML_InactiveProfilesNeverLeakEndpointsOrDeepLinks(t *testing.T) 
 				"hiddify://",
 				"streisand://",
 				"shadowrocket://",
+				"clash://",
 				"?format=vless",
 				"?format=singbox",
 				"?format=clash",
+				"?format=json",
 				"vless://",
 				"Relay 1",
 				"Exit IPv6",

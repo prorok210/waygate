@@ -17,6 +17,7 @@ const (
 	FormatSingBox Format = "singbox"
 	FormatClash   Format = "clash"
 	FormatHTML    Format = "html"
+	FormatJSON    Format = "json"
 
 	// HeaderFormatWarning communicates non-fatal format compatibility warnings
 	// (such as serving sing-box JSON for Xray XHTTP endpoints).
@@ -38,6 +39,8 @@ func ParseFormat(raw string) (Format, error) {
 		return FormatClash, nil
 	case string(FormatHTML):
 		return FormatHTML, nil
+	case string(FormatJSON):
+		return FormatJSON, nil
 	default:
 		return "", ErrInvalidFormat
 	}
@@ -104,6 +107,9 @@ func DetectFormat(userAgent, accept string) Format {
 	}
 	if acceptContainsHTML(accept) && !isVPNClientUA(uaLower) {
 		return FormatHTML
+	}
+	if acceptContainsMedia(accept, "application/json") && !isVPNClientUA(uaLower) {
+		return FormatJSON
 	}
 	return FormatVLESS
 }
@@ -186,6 +192,10 @@ func isASCIILetterOrDigit(b byte) bool {
 }
 
 func acceptContainsHTML(accept string) bool {
+	return acceptContainsMedia(accept, "text/html")
+}
+
+func acceptContainsMedia(accept, targetMedia string) bool {
 	for _, part := range strings.Split(accept, ",") {
 		part = strings.TrimSpace(part)
 		if part == "" {
@@ -197,7 +207,7 @@ func acceptContainsHTML(accept string) bool {
 			media = strings.TrimSpace(part[:semi])
 			params = part[semi+1:]
 		}
-		if !strings.EqualFold(media, "text/html") {
+		if !strings.EqualFold(media, targetMedia) {
 			continue
 		}
 		if !hasZeroQuality(params) {

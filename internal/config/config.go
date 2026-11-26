@@ -13,6 +13,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/prorok210/waygate/internal/sub"
 )
 
 // Default configuration values for waygated.
@@ -123,10 +125,11 @@ type Config struct {
 	AdminListen string `json:"admin_listen"`
 	SubListen   string `json:"sub_listen"`
 
-	SubBaseURL         string `json:"sub_base_url"`
-	SubPrefix          string `json:"sub_prefix"`
-	ProfileTitle       string `json:"profile_title"`
-	ProfileUpdateHours int    `json:"profile_update_hours"`
+	SubBaseURL          string `json:"sub_base_url"`
+	SubPrefix           string `json:"sub_prefix"`
+	ProfileTitle        string `json:"profile_title"`
+	ProfileUpdateHours  int    `json:"profile_update_hours"`
+	SubPageTemplateFile string `json:"sub_page_template_file"`
 
 	MetricsIntervalSec   int    `json:"metrics_interval_sec"`
 	MetricsRetentionDays int    `json:"metrics_retention_days"`
@@ -278,7 +281,39 @@ func (c *Config) validateSubscriptionAndProfile() error {
 	if err := validatePrintableText("profile_title", c.ProfileTitle, 128); err != nil {
 		return err
 	}
-	return validateIntRange("profile_update_hours", c.ProfileUpdateHours, MinProfileUpdateHours, MaxProfileUpdateHours)
+	if err := validateIntRange("profile_update_hours", c.ProfileUpdateHours, MinProfileUpdateHours, MaxProfileUpdateHours); err != nil {
+		return err
+	}
+	if c.SubPageTemplateFile != "" {
+		if _, err := c.LoadSubPageTemplate(); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// LoadSubPageTemplate reads SubPageTemplateFile symlink-safely (Lstat + O_NOFOLLOW,
+// regular file, bounded <= 256 KiB) and validates it as a Go html/template override.
+// When SubPageTemplateFile is empty, it returns ("", nil).
+func (c *Config) LoadSubPageTemplate() (string, error) {
+	if c == nil {
+		return "", fmt.Errorf("%w: config is nil", ErrInvalidConfig)
+	}
+	if c.SubPageTemplateFile == "" {
+		return "", nil
+	}
+	if err := validateConfigPathField("sub_page_template_file", c.SubPageTemplateFile); err != nil {
+		return "", err
+	}
+	raw, err := readFileNoSymlink(c.SubPageTemplateFile, MaxSubPageTemplateBytes, false)
+	if err != nil {
+		return "", fmt.Errorf("config: load sub_page_template_file: %w", err)
+	}
+	tpl := string(raw)
+	if err := sub.ValidateCustomTemplate(tpl); err != nil {
+		return "", fmt.Errorf("%w: sub_page_template_file: %w", ErrInvalidConfig, err)
+	}
+	return tpl, nil
 }
 
 func (c *Config) validatePollingAndProbe() error {
@@ -365,10 +400,10 @@ func (c Config) String() string {
 		subPrefixDisplay = redactedValue
 	}
 	return fmt.Sprintf(
-		"Config{DataDir:%q, DBPath:%q, MasterKeyPath:%q, PKIDir:%q, AdminListen:%q, SubListen:%q, SubBaseURL:%q, SubPrefix:%q, ProfileTitle:%q, ProfileUpdateHours:%d, MetricsIntervalSec:%d, MetricsRetentionDays:%d, IPCheckIntervalSec:%d, AgentTimeoutSec:%d, ProbeURL:%q, SessionTTLHours:%d, SecureCookies:%q, TrustProxyClient:%t, DefaultRelayLabel:%q, DefaultExitLabel:%q, Telegram:%s}",
+		"Config{DataDir:%q, DBPath:%q, MasterKeyPath:%q, PKIDir:%q, AdminListen:%q, SubListen:%q, SubBaseURL:%q, SubPrefix:%q, ProfileTitle:%q, ProfileUpdateHours:%d, SubPageTemplateFile:%q, MetricsIntervalSec:%d, MetricsRetentionDays:%d, IPCheckIntervalSec:%d, AgentTimeoutSec:%d, ProbeURL:%q, SessionTTLHours:%d, SecureCookies:%q, TrustProxyClient:%t, DefaultRelayLabel:%q, DefaultExitLabel:%q, Telegram:%s}",
 		c.DataDir, c.DBPath, c.MasterKeyPath, c.PKIDir,
 		c.AdminListen, c.SubListen, c.SubBaseURL, subPrefixDisplay,
-		c.ProfileTitle, c.ProfileUpdateHours,
+		c.ProfileTitle, c.ProfileUpdateHours, c.SubPageTemplateFile,
 		c.MetricsIntervalSec, c.MetricsRetentionDays, c.IPCheckIntervalSec,
 		c.AgentTimeoutSec, c.ProbeURL,
 		c.SessionTTLHours, c.SecureCookies, c.TrustProxyClient,
@@ -394,6 +429,7 @@ func (c Config) LogValue() slog.Value {
 		slog.String("sub_listen", c.SubListen),
 		slog.String("sub_base_url", c.SubBaseURL),
 		slog.String("sub_prefix", subPrefixDisplay),
+		slog.String("sub_page_template_file", c.SubPageTemplateFile),
 		slog.Int("metrics_interval_sec", c.MetricsIntervalSec),
 		slog.Int("metrics_retention_days", c.MetricsRetentionDays),
 		slog.Int("ip_check_interval_sec", c.IPCheckIntervalSec),
@@ -449,6 +485,7 @@ type rawConfig struct {
 	SubPrefix            *string            `json:"sub_prefix"`
 	ProfileTitle         *string            `json:"profile_title"`
 	ProfileUpdateHours   *int               `json:"profile_update_hours"`
+	SubPageTemplateFile  *string            `json:"sub_page_template_file"`
 	MetricsIntervalSec   *int               `json:"metrics_interval_sec"`
 	MetricsRetentionDays *int               `json:"metrics_retention_days"`
 	IPCheckIntervalSec   *int               `json:"ip_check_interval_sec"`
@@ -507,6 +544,7 @@ func applyStringEnvOverrides(raw *rawConfig, lookup func(string) (string, bool))
 		{"WAYGATE_SUB_BASE_URL", &raw.SubBaseURL},
 		{"WAYGATE_SUB_PREFIX", &raw.SubPrefix},
 		{"WAYGATE_PROFILE_TITLE", &raw.ProfileTitle},
+		{"WAYGATE_SUB_PAGE_TEMPLATE_FILE", &raw.SubPageTemplateFile},
 		{"WAYGATE_PROBE_URL", &raw.ProbeURL},
 		{"WAYGATE_SECURE_COOKIES", &raw.SecureCookies},
 		{"WAYGATE_DEFAULT_RELAY_LABEL", &raw.DefaultRelayLabel},
@@ -637,6 +675,7 @@ func materializeConfig(raw rawConfig) Config {
 	applyOpt(&cfg.SubPrefix, raw.SubPrefix)
 	applyOpt(&cfg.ProfileTitle, raw.ProfileTitle)
 	applyOpt(&cfg.ProfileUpdateHours, raw.ProfileUpdateHours)
+	applyOpt(&cfg.SubPageTemplateFile, raw.SubPageTemplateFile)
 	applyOpt(&cfg.MetricsIntervalSec, raw.MetricsIntervalSec)
 	applyOpt(&cfg.MetricsRetentionDays, raw.MetricsRetentionDays)
 	applyOpt(&cfg.IPCheckIntervalSec, raw.IPCheckIntervalSec)
