@@ -564,3 +564,163 @@ func TestAlertEngineReleasesMutexBeforeSendingNotifications(t *testing.T) {
 		t.Fatalf("first Evaluate failed: %v", err)
 	}
 }
+
+func TestAlertEngineAutoResolvesAbsentNodesAndPrunesBreachSince(t *testing.T) {
+	t.Parallel()
+
+	now := time.Date(2026, 11, 26, 12, 0, 0, 0, time.UTC)
+	ruleImmediate := AlertRule{
+		ID:          1,
+		Name:        "Node Down",
+		Metric:      MetricNodeDown,
+		Operator:    OpEQ,
+		Threshold:   1,
+		DurationSec: 0,
+		Severity:    SeverityCritical,
+		Enabled:     true,
+	}
+	ruleGrace := AlertRule{
+		ID:          2,
+		Name:        "Sustained CPU",
+		Metric:      MetricCPUPct,
+		Operator:    OpGT,
+		Threshold:   80,
+		DurationSec: 60,
+		Severity:    SeverityWarning,
+		Enabled:     true,
+	}
+	store := newMemAlertStore(ruleImmediate, ruleGrace)
+	notifier := &recordingNotifier{}
+	engine, err := NewAlertEngine(store, notifier, WithClock(func() time.Time { return now }))
+	if err != nil {
+		t.Fatalf("NewAlertEngine: %v", err)
+	}
+
+	ctx := context.Background()
+	// Both nodes are enabled: both trigger ruleImmediate (fires immediately) and start grace window on ruleGrace.
+	snapsBoth := []NodeSnapshot{
+		{NodeID: 1, NodeName: "exit-1", Reachable: false, CPUPct: 95},
+		{NodeID: 2, NodeName: "relay-1", Reachable: false, CPUPct: 92},
+	}
+	trans, err := engine.Evaluate(ctx, snapsBoth)
+	if err != nil || len(trans) != 2 {
+		t.Fatalf("initial Evaluate = (%+v, %v), want 2 firing events", trans, err)
+	}
+	engine.mu.Lock()
+	initialBreachCount := len(engine.breachSince)
+	engine.mu.Unlock()
+	if initialBreachCount != 2 {
+		t.Fatalf("expected 2 breachSince entries before disabling node 2, got %d", initialBreachCount)
+	}
+
+	// Disable/remove node 2: next Evaluate only receives node 1.
+	now = now.Add(30 * time.Second)
+	resolvedAt := now
+	snapsOnlyNode1 := []NodeSnapshot{
+		{NodeID: 1, NodeName: "exit-1", Reachable: false, CPUPct: 95},
+	}
+	trans, err = engine.Evaluate(ctx, snapsOnlyNode1)
+	if err != nil {
+		t.Fatalf("Evaluate after disabling node 2: %v", err)
+	}
+	if len(trans) != 1 || trans[0].State != AlertStateResolved || trans[0].NodeID == nil || *trans[0].NodeID != 2 || trans[0].ResolvedAt == nil || !trans[0].ResolvedAt.Equal(resolvedAt) {
+		t.Fatalf("expected 1 auto-resolved transition for disabled node 2, got %+v", trans)
+	}
+	active, _ := store.ListActiveAlertEvents(ctx)
+	if len(active) != 1 || active[0].NodeID == nil || *active[0].NodeID != 1 {
+		t.Fatalf("expected only node 1 still firing, got %+v", active)
+	}
+	engine.mu.Lock()
+	_, hasStaleNode2 := engine.breachSince[alertKey{ruleID: 2, nodeID: 2}]
+	_, hasNode1 := engine.breachSince[alertKey{ruleID: 2, nodeID: 1}]
+	engine.mu.Unlock()
+	if hasStaleNode2 || !hasNode1 {
+		t.Fatalf("expected breachSince for absent node 2 pruned and node 1 preserved (node2=%v node1=%v)", hasStaleNode2, hasNode1)
+	}
+
+	// Re-enable node 2 90s later: because its stale breachSince was pruned, ruleGrace (60s) must NOT fire immediately!
+	now = now.Add(90 * time.Second)
+	trans, err = engine.Evaluate(ctx, []NodeSnapshot{
+		{NodeID: 1, NodeName: "exit-1", Reachable: false, CPUPct: 50},
+		{NodeID: 2, NodeName: "relay-1", Reachable: true, CPUPct: 95},
+	})
+	if err != nil || len(trans) != 0 {
+		t.Fatalf("re-enabled node 2 should start fresh grace window (0 transitions), got (%+v, %v)", trans, err)
+	}
+
+	// Delete ruleGrace and ruleImmediate from store: breachSince for deleted ruleGrace must be pruned
+	// and node 1's firing event on deleted ruleImmediate must auto-resolve.
+	store.SetRules()
+	now = now.Add(10 * time.Second)
+	trans, err = engine.Evaluate(ctx, []NodeSnapshot{
+		{NodeID: 1, NodeName: "exit-1", Reachable: false, CPUPct: 50},
+		{NodeID: 2, NodeName: "relay-1", Reachable: true, CPUPct: 95},
+	})
+	if err != nil {
+		t.Fatalf("Evaluate after deleting rules: %v", err)
+	}
+	if len(trans) != 1 || trans[0].State != AlertStateResolved || trans[0].RuleID != 1 {
+		t.Fatalf("expected firing event for deleted rule 1 to resolve, got %+v", trans)
+	}
+	engine.mu.Lock()
+	remainingBreaches := len(engine.breachSince)
+	engine.mu.Unlock()
+	if remainingBreaches != 0 {
+		t.Fatalf("expected all breachSince entries pruned after rule deletion, got %d", remainingBreaches)
+	}
+}
+
+func TestCollectorAutoResolvesAlertWhenNodeDisabled(t *testing.T) {
+	t.Parallel()
+
+	now := time.Date(2026, 11, 26, 13, 0, 0, 0, time.UTC)
+	fetcher := &fakeFetcher{
+		nodes: []NodeTarget{
+			{ID: 1, Name: "exit-1", Role: "exit", Enabled: true},
+			{ID: 2, Name: "relay-1", Role: "relay", Enabled: true},
+		},
+		fetchFn: func(_ context.Context, node NodeTarget) (NodeSnapshot, error) {
+			if node.ID == 2 {
+				return NodeSnapshot{}, context.DeadlineExceeded
+			}
+			return NodeSnapshot{NodeID: node.ID, NodeName: node.Name, Timestamp: now.Unix(), Reachable: true, XrayUp: true, TransitOK: true, IPHealthy: true}, nil
+		},
+	}
+
+	samples := &memSampleStore{}
+	alertStore := newMemAlertStore(AlertRule{
+		ID: 1, Name: "Node Down", Metric: MetricNodeDown, Operator: OpEQ, Threshold: 1,
+		DurationSec: 0, Severity: SeverityCritical, Enabled: true,
+	})
+	notifier := &recordingNotifier{}
+	alerts, err := NewAlertEngine(alertStore, notifier, WithClock(func() time.Time { return now }))
+	if err != nil {
+		t.Fatalf("NewAlertEngine: %v", err)
+	}
+	col, err := NewCollector(CollectorConfig{Clock: func() time.Time { return now }}, fetcher, samples, nil, alerts)
+	if err != nil {
+		t.Fatalf("NewCollector: %v", err)
+	}
+
+	// Cycle 1: node 2 fails fetch -> firing alert opens.
+	_, _ = col.CollectOnce(context.Background())
+	active, _ := alertStore.ListActiveAlertEvents(context.Background())
+	if len(active) != 1 || active[0].NodeID == nil || *active[0].NodeID != 2 {
+		t.Fatalf("expected 1 firing alert for node 2, got %+v", active)
+	}
+
+	// Cycle 2: admin disables node 2 -> CollectOnce excludes node 2 from enabled snapshots -> alert auto-resolves!
+	fetcher.nodes[1].Enabled = false
+	now = now.Add(time.Minute)
+	if _, err := col.CollectOnce(context.Background()); err != nil {
+		t.Fatalf("CollectOnce after disabling node 2: %v", err)
+	}
+	active, _ = alertStore.ListActiveAlertEvents(context.Background())
+	if len(active) != 0 {
+		t.Fatalf("expected 0 active firing alerts after disabling node 2, got %+v", active)
+	}
+	events := notifier.Events()
+	if len(events) != 2 || events[0].State != AlertStateFiring || events[1].State != AlertStateResolved {
+		t.Fatalf("expected [firing, resolved] notifications, got %+v", events)
+	}
+}

@@ -507,3 +507,173 @@ func TestXrayManagerRejectsInsecureDirAndConfigPermissions(t *testing.T) {
 		}
 	}
 }
+
+func TestXrayManagerAllowGroupReadPermissionsAndSecurity(t *testing.T) {
+	base := t.TempDir()
+	runner := &mockXrayRunner{running: true, version: "25.2.0"}
+	ctx := context.Background()
+
+	// 1. Default strict mode (AllowGroupRead=false) rejects 0750 dir and 0640 file.
+	groupDir := filepath.Join(base, "group-dir")
+	if err := os.Mkdir(groupDir, 0o750); err != nil {
+		t.Fatalf("mkdir group-dir: %v", err)
+	}
+	if err := os.Chmod(groupDir, 0o750); err != nil {
+		t.Fatalf("chmod 0750: %v", err)
+	}
+	if _, err := NewXrayManager(XrayManagerConfig{
+		ConfigPath: filepath.Join(groupDir, "config.json"),
+		Runner:     runner,
+	}); !errors.Is(err, ErrInsecurePermissions) {
+		t.Fatalf("default strict mode should reject 0750 dir, got %v", err)
+	}
+
+	// 2. AllowGroupRead=true creates missing dir with 0750 and writes config.json & last-good.json as 0640.
+	newGroupDir := filepath.Join(base, "new-group-xray")
+	cfgPath := filepath.Join(newGroupDir, "config.json")
+	lastGoodPath := filepath.Join(newGroupDir, "last-good.json")
+	mgr, err := NewXrayManager(XrayManagerConfig{
+		ConfigPath:          cfgPath,
+		LastGoodPath:        lastGoodPath,
+		AllowGroupRead:      true,
+		Runner:              runner,
+		HealthCheckAttempts: 1,
+		HealthCheckInterval: time.Millisecond,
+	})
+	if err != nil {
+		t.Fatalf("NewXrayManager(AllowGroupRead=true): %v", err)
+	}
+	if fi, err := os.Stat(newGroupDir); err != nil || fi.Mode().Perm() != 0o750 {
+		t.Fatalf("new group dir mode = %04o (err=%v), want 0750", fi.Mode().Perm(), err)
+	}
+
+	cfg1 := sampleConfigV1()
+	resp, err := mgr.ApplyConfig(ctx, proto.ApplyConfigRequest{
+		ConfigJSON:   json.RawMessage(cfg1),
+		ExpectedHash: sha256Hex(cfg1),
+	})
+	if err != nil || !resp.Applied {
+		t.Fatalf("ApplyConfig(AllowGroupRead=true) = (%+v, %v)", resp, err)
+	}
+	for _, p := range []string{cfgPath, lastGoodPath} {
+		fi, err := os.Stat(p)
+		if err != nil {
+			t.Fatalf("stat %s: %v", p, err)
+		}
+		if fi.Mode().Perm() != 0o640 {
+			t.Fatalf("%s mode = %04o, want 0640", p, fi.Mode().Perm())
+		}
+	}
+
+	// Reload and Restart succeed on 0750 dir / 0640 file.
+	reloaded, err := NewXrayManager(XrayManagerConfig{
+		ConfigPath:          cfgPath,
+		LastGoodPath:        lastGoodPath,
+		AllowGroupRead:      true,
+		Runner:              runner,
+		HealthCheckAttempts: 1,
+		HealthCheckInterval: time.Millisecond,
+	})
+	if err != nil {
+		t.Fatalf("reload AllowGroupRead manager: %v", err)
+	}
+	if users := reloaded.InitialUsers(); len(users["direct-v4"]) != 1 {
+		t.Fatalf("InitialUsers(0640) = %+v, want alice", users)
+	}
+	if rb := reloaded.Restart(ctx); !rb.Restarted {
+		t.Fatalf("Restart(0640) failed: %+v", rb)
+	}
+
+	// Rollback preserves 0640 permissions on config.json.
+	runner.restartErrs = []error{errors.New("boom"), nil}
+	cfg2 := sampleConfigV2()
+	rbResp, err := reloaded.ApplyConfig(ctx, proto.ApplyConfigRequest{
+		ConfigJSON:   json.RawMessage(cfg2),
+		ExpectedHash: sha256Hex(cfg2),
+	})
+	if err != nil || !rbResp.RolledBack {
+		t.Fatalf("expected rollback under AllowGroupRead, got (%+v, %v)", rbResp, err)
+	}
+	if fi, err := os.Stat(cfgPath); err != nil || fi.Mode().Perm() != 0o640 {
+		t.Fatalf("rolled-back config.json mode = %04o (err=%v), want 0640", fi.Mode().Perm(), err)
+	}
+
+	// 3. Even with AllowGroupRead=true, world bits (0o007) and group-write/exec are ALWAYS rejected.
+	for _, badFileMode := range []os.FileMode{0o644, 0o641, 0o660, 0o650, 0o740, 0o750} {
+		if err := os.Chmod(cfgPath, badFileMode); err != nil {
+			t.Fatalf("chmod file %04o: %v", badFileMode, err)
+		}
+		if _, err := NewXrayManager(XrayManagerConfig{
+			ConfigPath:     cfgPath,
+			LastGoodPath:   lastGoodPath,
+			AllowGroupRead: true,
+			Runner:         runner,
+		}); !errors.Is(err, ErrInsecurePermissions) {
+			t.Fatalf("AllowGroupRead should reject file mode %04o, got %v", badFileMode, err)
+		}
+	}
+	_ = os.Chmod(cfgPath, 0o640)
+
+	for _, badDirMode := range []os.FileMode{0o755, 0o751, 0o770, 0o775} {
+		badDir := filepath.Join(base, "bad-dir-"+badDirMode.String())
+		if err := os.Mkdir(badDir, 0o700); err != nil {
+			t.Fatalf("mkdir: %v", err)
+		}
+		if err := os.Chmod(badDir, badDirMode); err != nil {
+			t.Fatalf("chmod dir %04o: %v", badDirMode, err)
+		}
+		if _, err := NewXrayManager(XrayManagerConfig{
+			ConfigPath:     filepath.Join(badDir, "config.json"),
+			AllowGroupRead: true,
+			Runner:         runner,
+		}); !errors.Is(err, ErrInsecurePermissions) {
+			t.Fatalf("AllowGroupRead should reject dir mode %04o, got %v", badDirMode, err)
+		}
+	}
+
+	// 4. Symlinks are ALWAYS rejected even when AllowGroupRead=true.
+	symCfg := filepath.Join(newGroupDir, "sym-config.json")
+	if err := os.Symlink(cfgPath, symCfg); err != nil {
+		t.Fatalf("symlink: %v", err)
+	}
+	if _, err := NewXrayManager(XrayManagerConfig{
+		ConfigPath:     symCfg,
+		AllowGroupRead: true,
+		Runner:         runner,
+	}); !errors.Is(err, ErrSymlink) {
+		t.Fatalf("AllowGroupRead must still reject symlink config, got %v", err)
+	}
+}
+
+func TestParseSystemdInstanceIDAndExecRunnerInstanceID(t *testing.T) {
+	active := "InvocationID=abcd1234\nMainPID=4242\nExecMainStartTimestampMonotonic=987654321\n"
+	if got := parseSystemdInstanceID(active); got != "abcd1234:4242:987654321" {
+		t.Fatalf("parseSystemdInstanceID(active) = %q, want abcd1234:4242:987654321", got)
+	}
+	stopped := "InvocationID=abcd1234\nMainPID=0\nExecMainStartTimestampMonotonic=987654321\n"
+	if got := parseSystemdInstanceID(stopped); got != "" {
+		t.Fatalf("parseSystemdInstanceID(stopped) = %q, want empty", got)
+	}
+
+	// Exercise ExecXrayRunner.InstanceID against a tiny local mock script.
+	scriptPath := filepath.Join(t.TempDir(), "fake-systemctl.sh")
+	script := "#!/bin/sh\necho 'InvocationID=inv-42'\necho 'MainPID=1337'\necho 'ExecMainStartTimestampMonotonic=777'\n"
+	if err := os.WriteFile(scriptPath, []byte(script), 0o700); err != nil {
+		t.Fatalf("write fake systemctl: %v", err)
+	}
+	runner, err := NewExecXrayRunner(ExecXrayRunnerConfig{
+		XrayBin:      "true",
+		SystemctlBin: scriptPath,
+		ServiceName:  "xray",
+	})
+	if err != nil {
+		t.Fatalf("NewExecXrayRunner: %v", err)
+	}
+	id, err := runner.InstanceID(context.Background())
+	if err != nil {
+		t.Fatalf("InstanceID: %v", err)
+	}
+	if id != "inv-42:1337:777" {
+		t.Fatalf("InstanceID = %q, want inv-42:1337:777", id)
+	}
+}

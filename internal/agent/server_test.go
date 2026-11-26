@@ -291,6 +291,12 @@ func TestServerMTLSAllEndpointsAndSecurity(t *testing.T) {
 	if metricsResp.Timestamp != now.Unix() || metricsResp.System.NetRxBytes != 4096 || len(metricsResp.UserTraffic) != 1 {
 		t.Fatalf("unexpected MetricsResponse: %+v", metricsResp)
 	}
+	mockGRPC.mu.Lock()
+	usedReset := mockGRPC.lastQueryReset
+	mockGRPC.mu.Unlock()
+	if usedReset {
+		t.Fatalf("handleMetrics must query Xray with reset=false")
+	}
 
 	// 4. POST /agent/v1/xray/users/sync (alice already loaded from cfg1 -> unchanged, bob added)
 	syncResp, err := client.SyncUsers(ctx, &proto.SyncUsersRequest{
@@ -454,5 +460,221 @@ func TestSanitizeTextRedactsSecretsAndStackTraces(t *testing.T) {
 	}
 	if got := SanitizeText(string(bytes.Repeat([]byte("a"), 300)), 50); len(got) != 50 {
 		t.Fatalf("expected truncation to 50, got len=%d", len(got))
+	}
+}
+
+type failingResponseWriter struct {
+	header http.Header
+	status int
+}
+
+func (w *failingResponseWriter) Header() http.Header {
+	if w.header == nil {
+		w.header = make(http.Header)
+	}
+	return w.header
+}
+
+func (w *failingResponseWriter) WriteHeader(code int) {
+	w.status = code
+}
+
+func (w *failingResponseWriter) Write([]byte) (int, error) {
+	return 0, errors.New("simulated client disconnect")
+}
+
+type inspectableMockXrayRunner struct {
+	mockXrayRunner
+	instanceID string
+}
+
+func (r *inspectableMockXrayRunner) InstanceID(_ context.Context) (string, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.instanceID, nil
+}
+
+func (r *inspectableMockXrayRunner) SetInstanceID(id string) {
+	r.mu.Lock()
+	r.instanceID = id
+	r.mu.Unlock()
+}
+
+func TestServerMetricsMonotonicDeltaErrorAndFailedWrite(t *testing.T) {
+	bundle := makeTestPKIBundle(t)
+	now := time.Date(2026, 11, 26, 10, 0, 0, 0, time.UTC)
+
+	procDir := t.TempDir()
+	writeProcFixtures(
+		t,
+		procDir,
+		"cpu  100 0 50 850 0 0 0 0\n",
+		"MemTotal: 2048000 kB\nMemAvailable: 1024000 kB\n",
+		"h1\nh2\neth0: 4096 10 0 0 0 0 0 0 8192 10 0 0 0 0 0 0\n",
+		"0.25 0.15 0.10 1/80 123\n",
+		"3600.0 7000.0\n",
+	)
+	sysMetrics := NewSysMetricsCollector(SysMetricsConfig{
+		ProcRoot: procDir,
+		Clock:    func() time.Time { return now },
+		DiskStatFunc: func(string) (uint64, uint64, error) {
+			return 10 << 30, 50 << 30, nil
+		},
+	})
+
+	runner := &inspectableMockXrayRunner{
+		mockXrayRunner: mockXrayRunner{running: true, version: "25.2.0"},
+		instanceID:     "inv-1:100:10",
+	}
+	xrayMgr, err := NewXrayManager(XrayManagerConfig{
+		ConfigPath:          filepath.Join(t.TempDir(), "state", "config.json"),
+		Runner:              runner,
+		HealthCheckAttempts: 1,
+		HealthCheckInterval: time.Millisecond,
+	})
+	if err != nil {
+		t.Fatalf("NewXrayManager: %v", err)
+	}
+
+	mockGRPC := &mockGRPCClient{
+		traffic: []proto.UserTrafficDelta{
+			{Email: "alice@example.com", UplinkBytes: 1000, DownlinkBytes: 2000},
+		},
+	}
+
+	srv, err := NewServer(ServerConfig{
+		ListenAddr:  "127.0.0.1:9223",
+		Role:        "exit",
+		TLSConfig:   bundle.serverTLS,
+		XrayManager: xrayMgr,
+		GRPCClient:  mockGRPC,
+		SysMetrics:  sysMetrics,
+		Clock:       func() time.Time { return now },
+	})
+	if err != nil {
+		t.Fatalf("NewServer: %v", err)
+	}
+
+	getMetrics := func() (*httptest.ResponseRecorder, proto.MetricsResponse) {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodGet, proto.PathMetrics, nil)
+		rec := httptest.NewRecorder()
+		srv.Handler().ServeHTTP(rec, req)
+		var resp proto.MetricsResponse
+		if rec.Code == http.StatusOK {
+			if err := proto.DecodeStrict(rec.Body, &resp, 64<<10); err != nil {
+				t.Fatalf("decode metrics response: %v", err)
+			}
+		}
+		return rec, resp
+	}
+
+	// 1. Poll #1 delivers initial counters with reset=false.
+	rec, resp := getMetrics()
+	if rec.Code != http.StatusOK || len(resp.UserTraffic) != 1 || resp.UserTraffic[0].UplinkBytes != 1000 || resp.UserTraffic[0].DownlinkBytes != 2000 {
+		t.Fatalf("poll #1 = (%d, %+v)", rec.Code, resp)
+	}
+	if mockGRPC.lastQueryReset {
+		t.Fatalf("expected QueryUserTraffic called with reset=false")
+	}
+
+	// 2. Poll #2 with unchanged cumulative counters emits empty deltas.
+	rec, resp = getMetrics()
+	if rec.Code != http.StatusOK || len(resp.UserTraffic) != 0 {
+		t.Fatalf("poll #2 expected empty deltas, got (%d, %+v)", rec.Code, resp)
+	}
+
+	// 3. Failed HTTP write MUST NOT advance baseline; next healthy poll receives undelivered bytes.
+	mockGRPC.mu.Lock()
+	mockGRPC.traffic = []proto.UserTrafficDelta{
+		{Email: "alice@example.com", UplinkBytes: 1600, DownlinkBytes: 3100},
+	}
+	mockGRPC.mu.Unlock()
+	failWriter := &failingResponseWriter{}
+	srv.Handler().ServeHTTP(failWriter, httptest.NewRequest(http.MethodGet, proto.PathMetrics, nil))
+
+	rec, resp = getMetrics()
+	if rec.Code != http.StatusOK || len(resp.UserTraffic) != 1 || resp.UserTraffic[0].UplinkBytes != 600 || resp.UserTraffic[0].DownlinkBytes != 1100 {
+		t.Fatalf("poll after failed write lost bytes: (%d, %+v)", rec.Code, resp)
+	}
+
+	// 4. QueryUserTraffic failure returns HTTP 502 Bad Gateway with sanitized ErrorResponse and preserves baseline.
+	mockGRPC.mu.Lock()
+	mockGRPC.trafficErr = errors.New("dial tcp 127.0.0.1:10085: connection refused")
+	mockGRPC.mu.Unlock()
+
+	rec, _ = getMetrics()
+	if rec.Code != http.StatusBadGateway {
+		t.Fatalf("expected 502 on gRPC QueryUserTraffic error, got %d body=%s", rec.Code, rec.Body.String())
+	}
+	var errEnv proto.ErrorResponse
+	if err := proto.DecodeStrict(rec.Body, &errEnv, 4096); err != nil {
+		t.Fatalf("decode 502 ErrorResponse: %v", err)
+	}
+	if errEnv.Code != "xray_grpc_error" || errEnv.Error == "" {
+		t.Fatalf("unexpected 502 ErrorResponse: %+v", errEnv)
+	}
+
+	// 5. Recovery after gRPC error delivers all bytes accumulated since last successful commit.
+	mockGRPC.mu.Lock()
+	mockGRPC.trafficErr = nil
+	mockGRPC.traffic = []proto.UserTrafficDelta{
+		{Email: "alice@example.com", UplinkBytes: 1900, DownlinkBytes: 3500},
+	}
+	mockGRPC.mu.Unlock()
+
+	rec, resp = getMetrics()
+	if rec.Code != http.StatusOK || len(resp.UserTraffic) != 1 || resp.UserTraffic[0].UplinkBytes != 300 || resp.UserTraffic[0].DownlinkBytes != 400 {
+		t.Fatalf("poll after gRPC error recovery = (%d, %+v), want (300, 400)", rec.Code, resp)
+	}
+
+	// 6. External Xray restart (cur < prev) starts a fresh epoch without losing bytes.
+	mockGRPC.mu.Lock()
+	mockGRPC.traffic = []proto.UserTrafficDelta{
+		{Email: "alice@example.com", UplinkBytes: 250, DownlinkBytes: 700},
+	}
+	mockGRPC.mu.Unlock()
+
+	rec, resp = getMetrics()
+	if rec.Code != http.StatusOK || len(resp.UserTraffic) != 1 || resp.UserTraffic[0].UplinkBytes != 250 || resp.UserTraffic[0].DownlinkBytes != 700 {
+		t.Fatalf("poll after counter reset = (%d, %+v), want (250, 700)", rec.Code, resp)
+	}
+
+	// 7. External Xray restart detected via InstanceID change resets baseline even if cur >= prev!
+	runner.SetInstanceID("inv-2:200:20")
+	mockGRPC.mu.Lock()
+	mockGRPC.traffic = []proto.UserTrafficDelta{
+		{Email: "alice@example.com", UplinkBytes: 400, DownlinkBytes: 900},
+	}
+	mockGRPC.mu.Unlock()
+
+	rec, resp = getMetrics()
+	if rec.Code != http.StatusOK || len(resp.UserTraffic) != 1 || resp.UserTraffic[0].UplinkBytes != 400 || resp.UserTraffic[0].DownlinkBytes != 900 {
+		t.Fatalf("poll after InstanceID restart = (%d, %+v), want full (400, 900)", rec.Code, resp)
+	}
+
+	// 8. When GRPCClient is nil, /metrics still succeeds with HTTP 200 and empty UserTraffic.
+	nilGRPCSrv, err := NewServer(ServerConfig{
+		ListenAddr:  "127.0.0.1:9223",
+		Role:        "relay",
+		TLSConfig:   bundle.serverTLS,
+		XrayManager: xrayMgr,
+		SysMetrics:  sysMetrics,
+		Clock:       func() time.Time { return now },
+	})
+	if err != nil {
+		t.Fatalf("NewServer(nil grpc): %v", err)
+	}
+	nilRec := httptest.NewRecorder()
+	nilGRPCSrv.Handler().ServeHTTP(nilRec, httptest.NewRequest(http.MethodGet, proto.PathMetrics, nil))
+	if nilRec.Code != http.StatusOK {
+		t.Fatalf("nil grpc /metrics status = %d, want 200", nilRec.Code)
+	}
+	var nilResp proto.MetricsResponse
+	if err := proto.DecodeStrict(nilRec.Body, &nilResp, 64<<10); err != nil {
+		t.Fatalf("decode nil grpc metrics: %v", err)
+	}
+	if len(nilResp.UserTraffic) != 0 {
+		t.Fatalf("expected empty UserTraffic when grpc is nil, got %+v", nilResp.UserTraffic)
 	}
 }

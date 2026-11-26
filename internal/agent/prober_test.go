@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -351,6 +352,13 @@ func TestProberValidationAndURLGuard(t *testing.T) {
 		`{"protocol":"vless","proxySettings":{"tag":"chain"},"settings":{"vnext":[{"address":"203.0.113.10","port":443}]}}`,
 		`{"protocol":"vless","streamSettings":{"sockopt":{"dialerProxy":"chain"}},"settings":{"vnext":[{"address":"203.0.113.10","port":443}]}}`,
 		`{"protocol":"vless","nested":[{"DialerProxy":"chain"}],"settings":{"vnext":[{"address":"203.0.113.10","port":443}]}}`,
+		`{"protocol":"vless","streamSettings":{"xhttpSettings":{"extra":{"downloadSettings":{"address":"127.0.0.1","port":10085}}}},"settings":{"vnext":[{"address":"203.0.113.10","port":443}]}}`,
+		`{"protocol":"vless","streamSettings":{"xhttpSettings":{"extra":{"download\u017fettings":{"address":"169.254.169.254","port":80}}}},"settings":{"vnext":[{"address":"203.0.113.10","port":443}]}}`,
+		`{"protocol":"vless","proxy\u017fettings":{"tag":"chain"},"settings":{"vnext":[{"address":"203.0.113.10","port":443}]}}`,
+		`{"protocol":"vless","streamSettings":{"tlsSettings":{"certificates":[{"certificateFile":"/etc/waygate/agent.crt"}]}},"settings":{"vnext":[{"address":"203.0.113.10","port":443}]}}`,
+		`{"protocol":"vless","streamSettings":{"tlsSettings":{"certificates":[{"keyFile":"/etc/waygate/agent.key"}]}},"settings":{"vnext":[{"address":"203.0.113.10","port":443}]}}`,
+		`{"protocol":"vless","streamSettings":{"tlsSettings":{"certificates":[{"\u212aeyFile":"/etc/waygate/agent.key"}]}},"settings":{"vnext":[{"address":"203.0.113.10","port":443}]}}`,
+		`{"protocol":"vless","tag":"a","Tag":"b","settings":{"vnext":[{"address":"203.0.113.10","port":443}]}}`,
 		`{"protocol":"vless","settings":{"vnext":[{"address":"127.0.0.1","port":443}]}}`,
 		`{"protocol":"vless","settings":{"vnext":[{"address":"127.1","port":443}]}}`,
 		`{"protocol":"vless","settings":{"vnext":[{"address":"0177.0.0.1","port":443}]}}`,
@@ -530,6 +538,7 @@ func TestBuildIsolatedProbeConfigPrivateIPBlockRule(t *testing.T) {
 		"224.0.0.0/4",
 		"240.0.0.0/4",
 		"::/96",
+		"::ffff:0:0/96",
 		"::ffff:0:0:0/96",
 		"64:ff9b::/96",
 		"64:ff9b:1::/48",
@@ -623,4 +632,289 @@ func TestMkdirTemp0700CreatesPrivateLeafAndRejectsSymlinkBase(t *testing.T) {
 	if fi2.Mode().Perm() != 0o700 {
 		t.Fatalf("default temp dir mode = %04o, want 0700", fi2.Mode().Perm())
 	}
+}
+
+func TestBuildIsolatedProbeConfigWireGuardNoKernelTun(t *testing.T) {
+	// Omitting noKernelTun or passing false / alternate-case key must enforce noKernelTun: true
+	// without mutating the caller's map.
+	cases := []struct {
+		name     string
+		outbound map[string]any
+	}{
+		{
+			name: "missing_noKernelTun",
+			outbound: map[string]any{
+				"protocol": "wireguard",
+				"settings": map[string]any{
+					"secretKey": "dummy",
+					"address":   []any{"10.250.0.2/32"},
+					"peers": []any{
+						map[string]any{"endpoint": "203.0.113.50:51820"},
+					},
+				},
+			},
+		},
+		{
+			name: "explicit_false_and_mixed_case",
+			outbound: map[string]any{
+				"protocol": "wireguard",
+				"settings": map[string]any{
+					"NoKernelTun": false,
+					"peers": []any{
+						map[string]any{"endpoint": "203.0.113.50:51820"},
+					},
+				},
+			},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			raw, err := buildIsolatedProbeConfig(18080, tc.outbound, false)
+			if err != nil {
+				t.Fatalf("buildIsolatedProbeConfig: %v", err)
+			}
+			var parsed map[string]any
+			if err := json.Unmarshal(raw, &parsed); err != nil {
+				t.Fatalf("unmarshal: %v", err)
+			}
+			out := parsed["outbounds"].([]any)[0].(map[string]any)
+			settings := out["settings"].(map[string]any)
+			if v, ok := settings["noKernelTun"].(bool); !ok || !v {
+				t.Fatalf("expected noKernelTun=true in isolated WireGuard config, got %+v", settings)
+			}
+			if _, hasWrongCase := settings["NoKernelTun"]; hasWrongCase {
+				t.Fatalf("alternate-cased NoKernelTun key should be removed: %+v", settings)
+			}
+			// Original caller map must remain unmutated.
+			origSettings := tc.outbound["settings"].(map[string]any)
+			if _, exists := origSettings["noKernelTun"]; exists {
+				t.Fatalf("caller outbound settings map was mutated: %+v", origSettings)
+			}
+		})
+	}
+}
+
+type captureProbeLauncher struct {
+	mu           sync.Mutex
+	calls        int
+	lastCfgBytes []byte
+}
+
+func (l *captureProbeLauncher) Start(_ context.Context, configPath string, _ string) (ProbeProcess, error) {
+	raw, err := os.ReadFile(configPath)
+	if err != nil {
+		return nil, err
+	}
+	l.mu.Lock()
+	l.calls++
+	l.lastCfgBytes = raw
+	l.mu.Unlock()
+	return nil, errors.New("stop after config capture")
+}
+
+func TestProberDNSResolutionAndIPPinning(t *testing.T) {
+	ctx := context.Background()
+
+	t.Run("rejects_private_mixed_and_failed_dns_before_launch", func(t *testing.T) {
+		dnsMap := map[string][]netip.Addr{
+			"loopback.example.com": {netip.MustParseAddr("127.0.0.1")},
+			"imds.example.com":     {netip.MustParseAddr("169.254.169.254")},
+			"wg0.example.com":      {netip.MustParseAddr("10.250.0.1")},
+			"ula.example.com":      {netip.MustParseAddr("fd00:db8::1")},
+			"mapped.example.com":   {netip.MustParseAddr("::ffff:127.0.0.1")},
+			"mixed.example.com":    {netip.MustParseAddr("203.0.113.10"), netip.MustParseAddr("127.0.0.1")},
+			"empty.example.com":    {},
+		}
+
+		launcher := &captureProbeLauncher{}
+		var sawDeadline atomic.Bool
+		prober, err := NewProber(ProberConfig{
+			Launcher:        launcher,
+			DefaultProbeURL: "https://example.com/ip",
+			TempBaseDir:     t.TempDir(),
+			LookupIP: func(lctx context.Context, host string) ([]netip.Addr, error) {
+				if _, ok := lctx.Deadline(); ok {
+					sawDeadline.Store(true)
+				}
+				if ips, ok := dnsMap[host]; ok {
+					return ips, nil
+				}
+				return nil, errors.New("nxdomain")
+			},
+		})
+		if err != nil {
+			t.Fatalf("NewProber: %v", err)
+		}
+
+		rejectedOutbounds := []string{
+			`{"protocol":"vless","settings":{"vnext":[{"address":"loopback.example.com","port":443}]}}`,
+			`{"protocol":"vless","settings":{"vnext":[{"address":"imds.example.com","port":443}]}}`,
+			`{"protocol":"vmess","settings":{"vnext":[{"address":"wg0.example.com","port":443}]}}`,
+			`{"protocol":"trojan","settings":{"servers":[{"address":"ula.example.com","port":443}]}}`,
+			`{"protocol":"shadowsocks","settings":{"servers":[{"address":"mapped.example.com","port":8388}]}}`,
+			`{"protocol":"socks","settings":{"servers":[{"address":"mixed.example.com","port":1080}]}}`,
+			`{"protocol":"http","settings":{"address":"empty.example.com","port":8080}}`,
+			`{"protocol":"wireguard","settings":{"peers":[{"endpoint":"nxdomain.example.com:51820"}]}}`,
+		}
+		for _, raw := range rejectedOutbounds {
+			_, err := prober.Probe(ctx, proto.ProbeUpstreamRequest{
+				OutboundJSON: json.RawMessage(raw),
+				ProbeURL:     "https://example.com/ip",
+				TimeoutSec:   2,
+			})
+			if !errors.Is(err, ErrInvalidProbeRequest) {
+				t.Fatalf("outbound %s expected ErrInvalidProbeRequest, got %v", raw, err)
+			}
+		}
+		if launcher.calls != 0 {
+			t.Fatalf("launcher must not be invoked when DNS validation fails, got %d calls", launcher.calls)
+		}
+		if !sawDeadline.Load() {
+			t.Fatalf("expected LookupIP to receive a bounded context with deadline")
+		}
+	})
+
+	t.Run("pins_validated_ip_and_preserves_sni_and_transport_hosts", func(t *testing.T) {
+		dnsMap := map[string][]netip.Addr{
+			"proxy.example.com": {netip.MustParseAddr("203.0.113.50")},
+			"edge.example.com":  {netip.MustParseAddr("198.51.100.20")},
+			"wg.example.com":    {netip.MustParseAddr("2001:db8::50")},
+		}
+
+		launcher := &captureProbeLauncher{}
+		prober, err := NewProber(ProberConfig{
+			Launcher:        launcher,
+			DefaultProbeURL: "https://example.com/ip",
+			TempBaseDir:     t.TempDir(),
+			LookupIP: func(_ context.Context, host string) ([]netip.Addr, error) {
+				if ips, ok := dnsMap[host]; ok {
+					return ips, nil
+				}
+				return nil, errors.New("unexpected host: " + host)
+			},
+		})
+		if err != nil {
+			t.Fatalf("NewProber: %v", err)
+		}
+
+		probeAndCapture := func(rawOutbound string) map[string]any {
+			t.Helper()
+			resp, err := prober.Probe(ctx, proto.ProbeUpstreamRequest{
+				OutboundJSON: json.RawMessage(rawOutbound),
+				ProbeURL:     "https://example.com/ip",
+				TimeoutSec:   2,
+			})
+			if err != nil {
+				t.Fatalf("Probe(%s) unexpected validation err: %v", rawOutbound, err)
+			}
+			if resp.OK {
+				t.Fatalf("expected capture launcher stop error")
+			}
+			launcher.mu.Lock()
+			cfgBytes := append([]byte(nil), launcher.lastCfgBytes...)
+			launcher.mu.Unlock()
+			var cfg map[string]any
+			if err := json.Unmarshal(cfgBytes, &cfg); err != nil {
+				t.Fatalf("unmarshal captured config: %v", err)
+			}
+			return cfg["outbounds"].([]any)[0].(map[string]any)
+		}
+
+		// 1. VLESS + TLS + WS without explicit serverName/host -> pins IP, sets tlsSettings.serverName & wsSettings.host.
+		out1 := probeAndCapture(`{
+			"protocol":"vless",
+			"settings":{"vnext":[{"address":"proxy.example.com","port":443,"users":[{"id":"00000000-0000-4000-8000-000000000001","encryption":"none"}]}]},
+			"streamSettings":{"network":"ws","security":"tls","wsSettings":{"path":"/ws"}}
+		}`)
+		vnext1 := out1["settings"].(map[string]any)["vnext"].([]any)[0].(map[string]any)
+		if vnext1["address"] != "203.0.113.50" {
+			t.Fatalf("vnext[0].address = %v, want pinned 203.0.113.50", vnext1["address"])
+		}
+		stream1 := out1["streamSettings"].(map[string]any)
+		if sni := stream1["tlsSettings"].(map[string]any)["serverName"]; sni != "proxy.example.com" {
+			t.Fatalf("tlsSettings.serverName = %v, want proxy.example.com", sni)
+		}
+		if wsHost := stream1["wsSettings"].(map[string]any)["host"]; wsHost != "proxy.example.com" {
+			t.Fatalf("wsSettings.host = %v, want proxy.example.com", wsHost)
+		}
+
+		// 2. VLESS + REALITY + XHTTP with explicit REALITY serverName and empty xhttp host -> preserves REALITY SNI and sets xhttp host.
+		out2 := probeAndCapture(`{
+			"protocol":"vless",
+			"settings":{"vnext":[{"address":"edge.example.com","port":443}]},
+			"streamSettings":{
+				"network":"xhttp",
+				"security":"reality",
+				"realitySettings":{"serverName":"www.example.com","publicKey":"pk"},
+				"xhttpSettings":{"path":"/x"}
+			}
+		}`)
+		vnext2 := out2["settings"].(map[string]any)["vnext"].([]any)[0].(map[string]any)
+		if vnext2["address"] != "198.51.100.20" {
+			t.Fatalf("vnext[0].address = %v, want pinned 198.51.100.20", vnext2["address"])
+		}
+		stream2 := out2["streamSettings"].(map[string]any)
+		if sni := stream2["realitySettings"].(map[string]any)["serverName"]; sni != "www.example.com" {
+			t.Fatalf("realitySettings.serverName = %v, want preserved www.example.com", sni)
+		}
+		if xHost := stream2["xhttpSettings"].(map[string]any)["host"]; xHost != "edge.example.com" {
+			t.Fatalf("xhttpSettings.host = %v, want edge.example.com", xHost)
+		}
+
+		// 3. Trojan + HTTP/2 + explicit TLS serverName -> pins servers[0].address, preserves TLS SNI, populates httpSettings.host.
+		out3 := probeAndCapture(`{
+			"protocol":"trojan",
+			"settings":{"servers":[{"address":"proxy.example.com","port":443}]},
+			"streamSettings":{"network":"http","security":"tls","tlsSettings":{"serverName":"custom-sni.example.com"}}
+		}`)
+		srv3 := out3["settings"].(map[string]any)["servers"].([]any)[0].(map[string]any)
+		if srv3["address"] != "203.0.113.50" {
+			t.Fatalf("servers[0].address = %v, want 203.0.113.50", srv3["address"])
+		}
+		stream3 := out3["streamSettings"].(map[string]any)
+		if sni := stream3["tlsSettings"].(map[string]any)["serverName"]; sni != "custom-sni.example.com" {
+			t.Fatalf("explicit tlsSettings.serverName was overwritten: %v", sni)
+		}
+		httpHosts := stream3["httpSettings"].(map[string]any)["host"].([]any)
+		if len(httpHosts) != 1 || httpHosts[0] != "proxy.example.com" {
+			t.Fatalf("httpSettings.host = %+v, want [proxy.example.com]", httpHosts)
+		}
+
+		// 4. Flat settings.address pinning.
+		out4 := probeAndCapture(`{
+			"protocol":"socks",
+			"settings":{"address":"proxy.example.com","port":1080}
+		}`)
+		if addr := out4["settings"].(map[string]any)["address"]; addr != "203.0.113.50" {
+			t.Fatalf("settings.address = %v, want 203.0.113.50", addr)
+		}
+
+		// 5. WireGuard peer endpoint IPv6 pinning + noKernelTun: true enforcement.
+		out5 := probeAndCapture(`{
+			"protocol":"wireguard",
+			"settings":{"address":["10.250.0.2/32"],"peers":[{"endpoint":"wg.example.com:51820"}]}
+		}`)
+		wgSettings := out5["settings"].(map[string]any)
+		peer0 := wgSettings["peers"].([]any)[0].(map[string]any)
+		if peer0["endpoint"] != "[2001:db8::50]:51820" {
+			t.Fatalf("wireguard peer endpoint = %v, want [2001:db8::50]:51820", peer0["endpoint"])
+		}
+		if noKT, ok := wgSettings["noKernelTun"].(bool); !ok || !noKT {
+			t.Fatalf("wireguard noKernelTun = %v, want true", wgSettings["noKernelTun"])
+		}
+
+		// 6. Alternate-case Tag key is stripped so only canonical tag="probe-outbound" remains.
+		out6 := probeAndCapture(`{
+			"Tag":"attacker-override",
+			"protocol":"socks",
+			"settings":{"servers":[{"address":"proxy.example.com","port":1080}]}
+		}`)
+		if out6["tag"] != "probe-outbound" {
+			t.Fatalf("out6.tag = %v, want probe-outbound", out6["tag"])
+		}
+		if _, hasAltTag := out6["Tag"]; hasAltTag {
+			t.Fatalf("alternate-case Tag key must be removed: %+v", out6)
+		}
+	})
 }

@@ -92,6 +92,7 @@ type recordingTraffic struct {
 	calls   int
 	applied map[int64][]TrafficDelta
 	history []trafficCall
+	onCall  func(ctx context.Context)
 }
 
 type trafficCall struct {
@@ -100,9 +101,8 @@ type trafficCall struct {
 	deltas []TrafficDelta
 }
 
-func (r *recordingTraffic) ApplyTrafficDeltas(_ context.Context, nodeID int64, ts int64, deltas []TrafficDelta) error {
+func (r *recordingTraffic) ApplyTrafficDeltas(ctx context.Context, nodeID int64, ts int64, deltas []TrafficDelta) error {
 	r.mu.Lock()
-	defer r.mu.Unlock()
 	r.calls++
 	if r.applied == nil {
 		r.applied = make(map[int64][]TrafficDelta)
@@ -110,6 +110,11 @@ func (r *recordingTraffic) ApplyTrafficDeltas(_ context.Context, nodeID int64, t
 	copied := append([]TrafficDelta(nil), deltas...)
 	r.applied[nodeID] = append(r.applied[nodeID], copied...)
 	r.history = append(r.history, trafficCall{nodeID: nodeID, ts: ts, deltas: copied})
+	cb := r.onCall
+	r.mu.Unlock()
+	if cb != nil {
+		cb(ctx)
+	}
 	return nil
 }
 
@@ -448,5 +453,88 @@ func TestCollectorPruneRetentionAndRunShutdown(t *testing.T) {
 	time.Sleep(20 * time.Millisecond)
 	if after := runtime.NumGoroutine(); after > beforeGoroutines+2 {
 		t.Fatalf("possible goroutine leak: before=%d after=%d", beforeGoroutines, after)
+	}
+}
+
+func TestCollectorCollectOnceFlushesPartialTrafficOnShutdownCancel(t *testing.T) {
+	t.Parallel()
+
+	now := time.Date(2026, 11, 26, 11, 0, 0, 0, time.UTC)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	node1Done := make(chan struct{})
+	fetcher := &fakeFetcher{
+		nodes: []NodeTarget{
+			{ID: 1, Name: "exit-1", Role: "exit", Enabled: true},
+			{ID: 2, Name: "relay-1", Role: "relay", Enabled: true},
+		},
+		fetchFn: func(fctx context.Context, node NodeTarget) (NodeSnapshot, error) {
+			if node.ID == 1 {
+				defer close(node1Done)
+				return NodeSnapshot{
+					NodeID:    1,
+					NodeName:  "exit-1",
+					Timestamp: now.Unix(),
+					Reachable: true,
+					XrayUp:    true,
+					UserTraffic: []TrafficDelta{
+						{Username: "alice", UploadBytes: 1000, DownloadBytes: 2500},
+					},
+				}, nil
+			}
+			// Wait for node 1 to finish fetching, then trigger shutdown cancellation.
+			<-node1Done
+			cancel()
+			<-fctx.Done()
+			return NodeSnapshot{}, fctx.Err()
+		},
+	}
+
+	var (
+		flushCtxErr         error
+		flushHasDeadline    bool
+		flushDeadlineBounds bool
+	)
+	traffic := &recordingTraffic{
+		onCall: func(tctx context.Context) {
+			flushCtxErr = tctx.Err()
+			if dl, ok := tctx.Deadline(); ok {
+				flushHasDeadline = true
+				rem := time.Until(dl)
+				flushDeadlineBounds = rem > 0 && rem <= defaultShutdownTrafficFlushTimeout+time.Second
+			}
+		},
+	}
+	samples := &memSampleStore{}
+	col, err := NewCollector(
+		CollectorConfig{
+			PollInterval:   15 * time.Second,
+			NodeTimeout:    2 * time.Second,
+			MaxConcurrency: 2,
+			Clock:          func() time.Time { return now },
+		},
+		fetcher, samples, traffic, nil,
+	)
+	if err != nil {
+		t.Fatalf("NewCollector: %v", err)
+	}
+
+	_, collectErr := col.CollectOnce(ctx)
+	if !errors.Is(collectErr, context.Canceled) {
+		t.Fatalf("expected context.Canceled in CollectOnce error, got %v", collectErr)
+	}
+	if traffic.calls != 1 || len(traffic.history) != 1 {
+		t.Fatalf("expected already-fetched traffic to be flushed once on shutdown, got calls=%d", traffic.calls)
+	}
+	got := traffic.history[0].deltas
+	if len(got) != 1 || got[0].Username != "alice" || got[0].UploadBytes != 1000 || got[0].DownloadBytes != 2500 {
+		t.Fatalf("unexpected flushed traffic deltas: %+v", got)
+	}
+	if flushCtxErr != nil {
+		t.Fatalf("shutdown traffic flush received cancelled context: %v", flushCtxErr)
+	}
+	if !flushHasDeadline || !flushDeadlineBounds {
+		t.Fatalf("expected bounded cleanup deadline on shutdown traffic flush (has=%v bounded=%v)", flushHasDeadline, flushDeadlineBounds)
 	}
 }

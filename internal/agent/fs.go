@@ -13,8 +13,11 @@ import (
 )
 
 const (
-	dirMode  os.FileMode = 0o700
-	fileMode os.FileMode = 0o600
+	dirMode           os.FileMode = 0o700
+	fileMode          os.FileMode = 0o600
+	groupReadDirMode  os.FileMode = 0o750
+	groupReadFileMode os.FileMode = 0o640
+	worldPermMask     os.FileMode = 0o007
 )
 
 var (
@@ -31,19 +34,22 @@ var (
 // ReadRegularFileNoSymlink safely reads up to maxBytes from a regular file while
 // strictly refusing to traverse or open any symlink along the path.
 func ReadRegularFileNoSymlink(path string, maxBytes int64) ([]byte, error) {
-	return readRegularFileNoSymlink(path, maxBytes, false)
+	return readFileNoSymlinkWithMaxPerm(path, maxBytes, 0)
 }
 
 // readPrivateFileNoSymlink safely reads a sensitive regular file (such as Xray config.json
 // containing REALITY private keys and upstream credentials) while refusing symlinks and
 // rejecting file permissions looser than 0600.
 func readPrivateFileNoSymlink(path string, maxBytes int64) ([]byte, error) {
-	return readRegularFileNoSymlink(path, maxBytes, true)
+	return readFileNoSymlinkWithMaxPerm(path, maxBytes, fileMode)
 }
 
-func readRegularFileNoSymlink(path string, maxBytes int64, requirePrivateMode bool) ([]byte, error) {
+func readFileNoSymlinkWithMaxPerm(path string, maxBytes int64, maxPerm os.FileMode) ([]byte, error) {
 	if maxBytes <= 0 {
 		return nil, fmt.Errorf("%w: maxBytes must be positive", ErrInvalidPath)
+	}
+	if maxPerm != 0 && (maxPerm&worldPermMask != 0 || maxPerm&^groupReadFileMode != 0) {
+		return nil, fmt.Errorf("%w: disallowed maximum file mode %04o", ErrInsecurePermissions, maxPerm)
 	}
 	clean, err := validateFilePath(path)
 	if err != nil {
@@ -72,8 +78,11 @@ func readRegularFileNoSymlink(path string, maxBytes int64, requirePrivateMode bo
 	if !fi.Mode().IsRegular() {
 		return nil, fmt.Errorf("%w: target is not a regular file", ErrInvalidPath)
 	}
-	if requirePrivateMode && fi.Mode().Perm()&^fileMode != 0 {
-		return nil, fmt.Errorf("%w: mode %04o exceeds 0600", ErrInsecurePermissions, fi.Mode().Perm())
+	if maxPerm != 0 {
+		perm := fi.Mode().Perm()
+		if perm&worldPermMask != 0 || perm&^maxPerm != 0 {
+			return nil, fmt.Errorf("%w: mode %04o exceeds %04o", ErrInsecurePermissions, perm, maxPerm)
+		}
 	}
 
 	lr := &io.LimitedReader{R: f, N: maxBytes + 1}
@@ -107,11 +116,21 @@ func validateDirPath(path string) (string, error) {
 }
 
 func writeTempFile0600(dir, base string, data []byte) (string, error) {
+	return writeTempFileWithMode(dir, base, data, dirMode, fileMode)
+}
+
+func writeTempFileWithMode(dir, base string, data []byte, maxDirPerm, perm os.FileMode) (string, error) {
+	if maxDirPerm == 0 || maxDirPerm&worldPermMask != 0 || maxDirPerm&^groupReadDirMode != 0 {
+		return "", fmt.Errorf("%w: disallowed directory mode %04o", ErrInsecurePermissions, maxDirPerm)
+	}
+	if perm == 0 || perm&worldPermMask != 0 || perm&^groupReadFileMode != 0 {
+		return "", fmt.Errorf("%w: disallowed file mode %04o", ErrInsecurePermissions, perm)
+	}
 	cleanDir, err := validateDirPath(dir)
 	if err != nil {
 		return "", err
 	}
-	if err := ensureDirNoSymlink(cleanDir); err != nil {
+	if err := ensureDirNoSymlinkWithMaxPerm(cleanDir, maxDirPerm); err != nil {
 		return "", err
 	}
 
@@ -125,7 +144,7 @@ func writeTempFile0600(dir, base string, data []byte) (string, error) {
 	}
 	tmpPath := filepath.Join(cleanDir, "."+safeBase+".tmp-"+hex.EncodeToString(randBuf[:]))
 
-	f, err := os.OpenFile(tmpPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL|openNoFollow, fileMode)
+	f, err := os.OpenFile(tmpPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL|openNoFollow, perm)
 	if err != nil {
 		if isSymlinkOpenErr(err) {
 			return "", fmt.Errorf("%w: %s", ErrSymlink, filepath.Base(tmpPath))
@@ -140,7 +159,7 @@ func writeTempFile0600(dir, base string, data []byte) (string, error) {
 		}
 	}()
 
-	if err := f.Chmod(fileMode); err != nil {
+	if err := f.Chmod(perm); err != nil {
 		return "", err
 	}
 	if _, err := f.Write(data); err != nil {
@@ -184,6 +203,16 @@ func atomicSwapFile(tmpPath, targetPath string) error {
 }
 
 func writeFileAtomic0600(path string, data []byte) error {
+	return writeFileAtomicWithMode(path, data, dirMode, fileMode)
+}
+
+func writeFileAtomicWithMode(path string, data []byte, maxDirPerm, perm os.FileMode) error {
+	if maxDirPerm == 0 || maxDirPerm&worldPermMask != 0 || maxDirPerm&^groupReadDirMode != 0 {
+		return fmt.Errorf("%w: disallowed directory mode %04o", ErrInsecurePermissions, maxDirPerm)
+	}
+	if perm == 0 || perm&worldPermMask != 0 || perm&^groupReadFileMode != 0 {
+		return fmt.Errorf("%w: disallowed file mode %04o", ErrInsecurePermissions, perm)
+	}
 	clean, err := validateFilePath(path)
 	if err != nil {
 		return err
@@ -192,7 +221,7 @@ func writeFileAtomic0600(path string, data []byte) error {
 		return err
 	}
 	dir := filepath.Dir(clean)
-	if err := ensureDirNoSymlink(dir); err != nil {
+	if err := ensureDirNoSymlinkWithMaxPerm(dir, maxDirPerm); err != nil {
 		return err
 	}
 
@@ -207,7 +236,7 @@ func writeFileAtomic0600(path string, data []byte) error {
 		return lerr
 	}
 
-	tmpPath, err := writeTempFile0600(dir, filepath.Base(clean), data)
+	tmpPath, err := writeTempFileWithMode(dir, filepath.Base(clean), data, maxDirPerm, perm)
 	if err != nil {
 		return err
 	}
@@ -232,7 +261,7 @@ func mkdirTemp0700(baseDir, prefix string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if err := ensureDirNoSymlinkMode(cleanBase, false); err != nil {
+	if err := ensureDirNoSymlinkWithMaxPerm(cleanBase, 0); err != nil {
 		return "", err
 	}
 
@@ -292,10 +321,19 @@ func checkNoSymlinkPath(clean string, allowMissing bool) error {
 }
 
 func ensureDirNoSymlink(dir string) error {
-	return ensureDirNoSymlinkMode(dir, true)
+	return ensureDirNoSymlinkWithMaxPerm(dir, dirMode)
 }
 
-func ensureDirNoSymlinkMode(dir string, requirePrivateLeaf bool) error {
+func ensureDirNoSymlinkWithMaxPerm(dir string, maxDirPerm os.FileMode) error {
+	requirePrivateLeaf := maxDirPerm != 0
+	if requirePrivateLeaf && (maxDirPerm&worldPermMask != 0 || maxDirPerm&^groupReadDirMode != 0) {
+		return fmt.Errorf("%w: disallowed maximum directory mode %04o", ErrInsecurePermissions, maxDirPerm)
+	}
+	createMode := dirMode
+	if requirePrivateLeaf {
+		createMode = maxDirPerm
+	}
+
 	components, cur := splitPathComponents(dir)
 	for _, part := range components {
 		if cur == "" {
@@ -308,7 +346,7 @@ func ensureDirNoSymlinkMode(dir string, requirePrivateLeaf bool) error {
 			if !errors.Is(err, os.ErrNotExist) {
 				return err
 			}
-			if mkErr := os.Mkdir(cur, dirMode); mkErr != nil {
+			if mkErr := os.Mkdir(cur, createMode); mkErr != nil {
 				if !errors.Is(mkErr, os.ErrExist) {
 					return mkErr
 				}
@@ -317,6 +355,14 @@ func ensureDirNoSymlinkMode(dir string, requirePrivateLeaf bool) error {
 					return err
 				}
 			} else {
+				if createMode != dirMode {
+					if d, oerr := os.OpenFile(cur, os.O_RDONLY|openNoFollow, 0); oerr == nil {
+						if dfi, serr := d.Stat(); serr == nil && dfi.Mode()&os.ModeSymlink == 0 && dfi.IsDir() {
+							_ = d.Chmod(createMode)
+						}
+						_ = d.Close()
+					}
+				}
 				info, err = os.Lstat(cur)
 				if err != nil {
 					return err
@@ -324,8 +370,9 @@ func ensureDirNoSymlinkMode(dir string, requirePrivateLeaf bool) error {
 				if info.Mode()&os.ModeSymlink != 0 {
 					return fmt.Errorf("%w: %s", ErrSymlink, filepath.Base(cur))
 				}
-				if !info.IsDir() || info.Mode().Perm()&^dirMode != 0 {
-					return fmt.Errorf("%w: created directory has unexpected mode %04o", ErrInsecurePermissions, info.Mode().Perm())
+				perm := info.Mode().Perm()
+				if !info.IsDir() || perm&worldPermMask != 0 || perm&^createMode != 0 {
+					return fmt.Errorf("%w: created directory has unexpected mode %04o", ErrInsecurePermissions, perm)
 				}
 				continue
 			}
@@ -355,8 +402,9 @@ func ensureDirNoSymlinkMode(dir string, requirePrivateLeaf bool) error {
 		if !info.IsDir() {
 			return fmt.Errorf("%w: target path is not a directory", ErrInvalidPath)
 		}
-		if info.Mode().Perm()&0o077 != 0 {
-			return fmt.Errorf("%w: directory mode %04o exceeds 0700", ErrInsecurePermissions, info.Mode().Perm())
+		perm := info.Mode().Perm()
+		if perm&worldPermMask != 0 || perm&^maxDirPerm != 0 {
+			return fmt.Errorf("%w: directory mode %04o exceeds %04o", ErrInsecurePermissions, perm, maxDirPerm)
 		}
 	}
 	return nil
