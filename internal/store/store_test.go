@@ -213,8 +213,8 @@ func TestMigrationsSchemaAll15TablesAndReopenIdempotency(t *testing.T) {
 	if err != nil {
 		t.Fatalf("SchemaVersion: %v", err)
 	}
-	if ver != 2 {
-		t.Fatalf("SchemaVersion = %d, want 2", ver)
+	if ver != 3 {
+		t.Fatalf("SchemaVersion = %d, want 3", ver)
 	}
 
 	expectedTables := []string{
@@ -290,8 +290,8 @@ func TestMigrationsSchemaAll15TablesAndReopenIdempotency(t *testing.T) {
 	if err != nil {
 		t.Fatalf("SchemaVersion #2: %v", err)
 	}
-	if gotVer != 2 {
-		t.Fatalf("SchemaVersion after reopen = %d, want 2", gotVer)
+	if gotVer != 3 {
+		t.Fatalf("SchemaVersion after reopen = %d, want 3", gotVer)
 	}
 	gotAdmin, err := s2.GetAdminByUsername(ctx, "operator")
 	if err != nil {
@@ -1030,8 +1030,8 @@ func TestMigrationV1ToV2UpgradeAndAdvanceAdminTOTPLastStep(t *testing.T) {
 	defer s.Close()
 
 	ver, err := s.SchemaVersion(ctx)
-	if err != nil || ver != 2 {
-		t.Fatalf("SchemaVersion after upgrade = (%d, %v), want (2, nil)", ver, err)
+	if err != nil || ver != 3 {
+		t.Fatalf("SchemaVersion after upgrade = (%d, %v), want (3, nil)", ver, err)
 	}
 	adm, err := s.GetAdminByUsername(ctx, "legacy")
 	if err != nil {
@@ -1399,5 +1399,437 @@ func TestWALReadOnlyPoolAndConcurrentSubscriptionReads(t *testing.T) {
 	}
 	if err := s.readDB.PingContext(ctx); err == nil {
 		t.Fatal("expected readDB.Ping after Close to fail")
+	}
+}
+
+func TestMigrationV2ToV3UpgradePreservesRowsAndDefaults(t *testing.T) {
+	ctx := context.Background()
+	dbDir := filepath.Join(t.TempDir(), "upgrade-v2-v3")
+	if err := os.MkdirAll(dbDir, 0o700); err != nil {
+		t.Fatalf("mkdir: %v", err)
+	}
+	dbPath := filepath.Join(dbDir, "v2.db")
+
+	// Bootstrap a v2-only SQLite database using untouched v1 + v2 migrations.
+	rawDB, err := sql.Open("sqlite", dbPath)
+	if err != nil {
+		t.Fatalf("sql.Open v2: %v", err)
+	}
+	if _, err := rawDB.Exec(`PRAGMA foreign_keys=ON;`); err != nil {
+		t.Fatalf("pragma fk: %v", err)
+	}
+	if _, err := rawDB.Exec(`CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL);`); err != nil {
+		t.Fatalf("create schema_migrations: %v", err)
+	}
+	now := time.Date(2026, 10, 1, 12, 0, 0, 0, time.UTC)
+	nowStr := formatTime(now)
+	expStr := formatTime(now.Add(2 * time.Hour))
+	for _, m := range migrations[:2] {
+		for i, stmt := range m.statements {
+			if _, err := rawDB.Exec(stmt); err != nil {
+				t.Fatalf("v%d stmt %d: %v", m.version, i+1, err)
+			}
+		}
+		if _, err := rawDB.Exec(`INSERT INTO schema_migrations(version, applied_at) VALUES(?, ?)`, m.version, nowStr); err != nil {
+			t.Fatalf("record v%d: %v", m.version, err)
+		}
+	}
+
+	// Seed v2 rows in admins, sessions, and nodes before upgrading.
+	if _, err := rawDB.Exec(
+		`INSERT INTO admins(username, password_hash, totp_secret_enc, totp_enabled, recovery_hashes_json, created_at, updated_at) VALUES('v2admin', 'argon2id$test', '', 0, '[]', ?, ?)`,
+		nowStr, nowStr,
+	); err != nil {
+		t.Fatalf("insert v2 admin: %v", err)
+	}
+	var adminID int64
+	if err := rawDB.QueryRow(`SELECT id FROM admins WHERE username = 'v2admin'`).Scan(&adminID); err != nil {
+		t.Fatalf("select admin id: %v", err)
+	}
+	tokHash := testHex(t, 32)
+	csrfTok := testHex(t, 16)
+	if _, err := rawDB.Exec(
+		`INSERT INTO sessions(admin_id, token_hash, csrf_token, expires_at, last_seen_at, created_at) VALUES(?, ?, ?, ?, ?, ?)`,
+		adminID, tokHash, csrfTok, expStr, nowStr, nowStr,
+	); err != nil {
+		t.Fatalf("insert v2 session: %v", err)
+	}
+	if _, err := rawDB.Exec(
+		`INSERT INTO nodes(name, role, agent_addr, public_ipv4, enabled, created_at, updated_at) VALUES('v2-exit', 'exit', '10.250.0.1:9223', '198.51.100.1', 1, ?, ?)`,
+		nowStr, nowStr,
+	); err != nil {
+		t.Fatalf("insert v2 exit node: %v", err)
+	}
+	if _, err := rawDB.Exec(
+		`INSERT INTO nodes(name, role, agent_addr, public_ipv4, enabled, created_at, updated_at) VALUES('v2-relay', 'relay', '10.250.0.2:9223', '192.0.2.2', 1, ?, ?)`,
+		nowStr, nowStr,
+	); err != nil {
+		t.Fatalf("insert v2 relay node: %v", err)
+	}
+	if err := rawDB.Close(); err != nil {
+		t.Fatalf("close raw v2 db: %v", err)
+	}
+	if err := os.Chmod(dbPath, 0o600); err != nil {
+		t.Fatalf("chmod v2 db: %v", err)
+	}
+
+	// Open with Store to trigger v2 -> v3 upgrade.
+	s, err := Open(dbPath)
+	if err != nil {
+		t.Fatalf("Open(v2 db): %v", err)
+	}
+	defer s.Close()
+
+	ver, err := s.SchemaVersion(ctx)
+	if err != nil || ver != 3 {
+		t.Fatalf("SchemaVersion after v2->v3 upgrade = (%d, %v), want (3, nil)", ver, err)
+	}
+
+	// Verify existing session row preserved with default user_agent == "".
+	gotSess, err := s.GetSessionByTokenHash(ctx, tokHash)
+	if err != nil {
+		t.Fatalf("GetSessionByTokenHash after upgrade: %v", err)
+	}
+	if gotSess.AdminID != adminID || gotSess.CSRFToken != csrfTok || gotSess.UserAgent != "" {
+		t.Fatalf("upgraded session = %+v, want AdminID=%d UserAgent=\"\"", gotSess, adminID)
+	}
+
+	// Verify existing nodes preserved with client_transport == "xhttp" and target_exit_node_id == nil.
+	gotExit, err := s.GetNodeByName(ctx, "v2-exit")
+	if err != nil {
+		t.Fatalf("GetNodeByName(v2-exit): %v", err)
+	}
+	if gotExit.ClientTransport != "xhttp" || gotExit.TargetExitNodeID != nil {
+		t.Fatalf("upgraded exit node = %+v, want ClientTransport=xhttp TargetExitNodeID=nil", gotExit)
+	}
+	gotRelay, err := s.GetNodeByName(ctx, "v2-relay")
+	if err != nil {
+		t.Fatalf("GetNodeByName(v2-relay): %v", err)
+	}
+	if gotRelay.ClientTransport != "xhttp" || gotRelay.TargetExitNodeID != nil {
+		t.Fatalf("upgraded relay node = %+v, want ClientTransport=xhttp TargetExitNodeID=nil", gotRelay)
+	}
+
+	// Verify DB-level CHECK constraint on client_transport and FK ON DELETE SET NULL work post-upgrade.
+	if _, err := s.db.ExecContext(ctx, `UPDATE nodes SET client_transport = 'invalid' WHERE id = ?`, gotExit.ID); err == nil {
+		t.Fatal("expected SQLite CHECK constraint to reject invalid client_transport")
+	}
+	gotRelay.TargetExitNodeID = &gotExit.ID
+	gotRelay.ClientTransport = "vision"
+	if err := s.UpdateNode(ctx, gotRelay); err != nil {
+		t.Fatalf("UpdateNode bind relay to exit: %v", err)
+	}
+	if err := s.DeleteNode(ctx, gotExit.ID); err != nil {
+		t.Fatalf("DeleteNode exit: %v", err)
+	}
+	reloadedRelay, err := s.GetNodeByID(ctx, gotRelay.ID)
+	if err != nil {
+		t.Fatalf("GetNodeByID relay after exit delete: %v", err)
+	}
+	if reloadedRelay.TargetExitNodeID != nil {
+		t.Fatalf("relay TargetExitNodeID after exit delete = %v, want nil (ON DELETE SET NULL)", *reloadedRelay.TargetExitNodeID)
+	}
+	if reloadedRelay.ClientTransport != "vision" {
+		t.Fatalf("relay ClientTransport = %q, want vision", reloadedRelay.ClientTransport)
+	}
+}
+
+func TestSessionsUserAgentListActiveAndScopedDeletion(t *testing.T) {
+	ctx := context.Background()
+	s := openMemoryStore(t)
+
+	adminA := &Admin{Username: "admin-a", PasswordHash: "argon2id$test-a"}
+	adminB := &Admin{Username: "admin-b", PasswordHash: "argon2id$test-b"}
+	if err := s.CreateAdmin(ctx, adminA); err != nil {
+		t.Fatalf("CreateAdmin A: %v", err)
+	}
+	if err := s.CreateAdmin(ctx, adminB); err != nil {
+		t.Fatalf("CreateAdmin B: %v", err)
+	}
+
+	now := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
+	sessExpiredPast := &Session{
+		AdminID:    adminA.ID,
+		TokenHash:  testHex(t, 32),
+		CSRFToken:  testHex(t, 16),
+		UserAgent:  "ExpiredPast/1.0",
+		ExpiresAt:  now.Add(-time.Second),
+		LastSeenAt: now.Add(-time.Hour),
+		CreatedAt:  now.Add(-2 * time.Hour),
+	}
+	sessExpiredExact := &Session{
+		AdminID:    adminA.ID,
+		TokenHash:  testHex(t, 32),
+		CSRFToken:  testHex(t, 16),
+		UserAgent:  "ExpiredExact/1.0",
+		ExpiresAt:  now,
+		LastSeenAt: now.Add(-time.Minute),
+		CreatedAt:  now.Add(-time.Hour),
+	}
+	sessA1 := &Session{
+		AdminID:    adminA.ID,
+		TokenHash:  testHex(t, 32),
+		CSRFToken:  testHex(t, 16),
+		UserAgent:  "Mozilla/5.0 Alpha",
+		ExpiresAt:  now.Add(time.Hour),
+		LastSeenAt: now.Add(-5 * time.Minute),
+		CreatedAt:  now.Add(-30 * time.Minute),
+	}
+	sessA2 := &Session{
+		AdminID:    adminA.ID,
+		TokenHash:  testHex(t, 32),
+		CSRFToken:  testHex(t, 16),
+		UserAgent:  "Mozilla/5.0 Beta",
+		ExpiresAt:  now.Add(time.Hour),
+		LastSeenAt: now,
+		CreatedAt:  now.Add(-20 * time.Minute),
+	}
+	sessA3Tie := &Session{
+		AdminID:    adminA.ID,
+		TokenHash:  testHex(t, 32),
+		CSRFToken:  testHex(t, 16),
+		UserAgent:  "Mozilla/5.0 Gamma",
+		ExpiresAt:  now.Add(time.Hour),
+		LastSeenAt: now, // tie with sessA2 -> higher ID must sort first
+		CreatedAt:  now.Add(-10 * time.Minute),
+	}
+	sessB := &Session{
+		AdminID:    adminB.ID,
+		TokenHash:  testHex(t, 32),
+		CSRFToken:  testHex(t, 16),
+		UserAgent:  "AdminB/2.0",
+		ExpiresAt:  now.Add(time.Hour),
+		LastSeenAt: now.Add(time.Minute),
+		CreatedAt:  now,
+	}
+
+	for _, sess := range []*Session{sessExpiredPast, sessExpiredExact, sessA1, sessA2, sessA3Tie, sessB} {
+		if err := s.CreateSession(ctx, sess); err != nil {
+			t.Fatalf("CreateSession(%s): %v", sess.UserAgent, err)
+		}
+	}
+
+	// GetSessionByTokenHash persists and scans user_agent.
+	gotA2, err := s.GetSessionByTokenHash(ctx, sessA2.TokenHash)
+	if err != nil || gotA2.UserAgent != "Mozilla/5.0 Beta" {
+		t.Fatalf("GetSessionByTokenHash = (%+v, %v), want UserAgent=%q", gotA2, err, "Mozilla/5.0 Beta")
+	}
+
+	// ListActiveSessionsByAdminID excludes expired (<= now) and other admins, ordered by last_seen_at DESC, id DESC.
+	activeA, err := s.ListActiveSessionsByAdminID(ctx, adminA.ID, now)
+	if err != nil {
+		t.Fatalf("ListActiveSessionsByAdminID: %v", err)
+	}
+	if len(activeA) != 3 {
+		t.Fatalf("len(activeA) = %d, want 3: %+v", len(activeA), activeA)
+	}
+	if activeA[0].ID != sessA3Tie.ID || activeA[0].UserAgent != "Mozilla/5.0 Gamma" {
+		t.Fatalf("activeA[0] = %+v, want sessA3Tie (id=%d)", activeA[0], sessA3Tie.ID)
+	}
+	if activeA[1].ID != sessA2.ID || activeA[1].UserAgent != "Mozilla/5.0 Beta" {
+		t.Fatalf("activeA[1] = %+v, want sessA2 (id=%d)", activeA[1], sessA2.ID)
+	}
+	if activeA[2].ID != sessA1.ID || activeA[2].UserAgent != "Mozilla/5.0 Alpha" {
+		t.Fatalf("activeA[2] = %+v, want sessA1 (id=%d)", activeA[2], sessA1.ID)
+	}
+
+	// DeleteSessionByIDForAdmin enforces ownership (cross-admin returns ErrNotFound).
+	if err := s.DeleteSessionByIDForAdmin(ctx, sessB.ID, adminA.ID); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("cross-admin DeleteSessionByIDForAdmin err = %v, want ErrNotFound", err)
+	}
+	if _, err := s.GetSessionByTokenHash(ctx, sessB.TokenHash); err != nil {
+		t.Fatalf("adminB session should remain intact after failed cross-admin delete: %v", err)
+	}
+	if err := s.DeleteSessionByIDForAdmin(ctx, 999999, adminA.ID); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("missing session DeleteSessionByIDForAdmin err = %v, want ErrNotFound", err)
+	}
+	if err := s.DeleteSessionByIDForAdmin(ctx, sessA1.ID, adminA.ID); err != nil {
+		t.Fatalf("DeleteSessionByIDForAdmin own session: %v", err)
+	}
+	if _, err := s.GetSessionByTokenHash(ctx, sessA1.TokenHash); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("deleted session still found: err=%v", err)
+	}
+
+	// DeleteOtherSessionsByAdminID validates inputs, deletes all other sessions for adminA, and preserves adminB.
+	if _, err := s.DeleteOtherSessionsByAdminID(ctx, 0, sessA3Tie.ID); !errors.Is(err, ErrInvalidInput) {
+		t.Fatalf("DeleteOtherSessionsByAdminID adminID=0 err = %v, want ErrInvalidInput", err)
+	}
+	if _, err := s.DeleteOtherSessionsByAdminID(ctx, adminA.ID, 0); !errors.Is(err, ErrInvalidInput) {
+		t.Fatalf("DeleteOtherSessionsByAdminID keepSessionID=0 err = %v, want ErrInvalidInput", err)
+	}
+	deleted, err := s.DeleteOtherSessionsByAdminID(ctx, adminA.ID, sessA3Tie.ID)
+	if err != nil || deleted != 3 { // sessExpiredPast, sessExpiredExact, sessA2
+		t.Fatalf("DeleteOtherSessionsByAdminID = (%d, %v), want (3, nil)", deleted, err)
+	}
+	remainingA, err := s.ListSessionsByAdminID(ctx, adminA.ID)
+	if err != nil || len(remainingA) != 1 || remainingA[0].ID != sessA3Tie.ID || remainingA[0].UserAgent != "Mozilla/5.0 Gamma" {
+		t.Fatalf("remainingA = (%+v, %v), want only sessA3Tie", remainingA, err)
+	}
+	if _, err := s.GetSessionByTokenHash(ctx, sessB.TokenHash); err != nil {
+		t.Fatalf("adminB session should remain untouched: %v", err)
+	}
+}
+
+func TestNodeClientTransportAndTargetExitNodeID(t *testing.T) {
+	ctx := context.Background()
+	s := openMemoryStore(t)
+
+	// Empty client_transport defaults to "xhttp".
+	exit1 := &Node{
+		Name:       "exit-primary",
+		Role:       "exit",
+		AgentAddr:  "10.250.0.10:9223",
+		PublicIPv4: "198.51.100.10",
+		Enabled:    true,
+	}
+	if err := s.CreateNode(ctx, exit1); err != nil {
+		t.Fatalf("CreateNode exit1: %v", err)
+	}
+	if exit1.ClientTransport != "xhttp" {
+		t.Fatalf("exit1.ClientTransport = %q, want xhttp", exit1.ClientTransport)
+	}
+
+	// Explicit "vision" transport persists across GetNodeByID, GetNodeByName, ListNodes.
+	exit2 := &Node{
+		Name:            "exit-vision",
+		Role:            "exit",
+		AgentAddr:       "10.250.0.11:9223",
+		PublicIPv4:      "198.51.100.11",
+		ClientTransport: "vision",
+		Enabled:         true,
+	}
+	if err := s.CreateNode(ctx, exit2); err != nil {
+		t.Fatalf("CreateNode exit2: %v", err)
+	}
+	gotExit2, err := s.GetNodeByID(ctx, exit2.ID)
+	if err != nil || gotExit2.ClientTransport != "vision" || gotExit2.TargetExitNodeID != nil {
+		t.Fatalf("GetNodeByID(exit2) = (%+v, %v)", gotExit2, err)
+	}
+
+	// Invalid client_transport rejected fail-closed.
+	for _, badTransport := range []string{"tcp", "grpc", "Vision", " xhttp "} {
+		err := s.CreateNode(ctx, &Node{
+			Name:            "bad-ct-" + badTransport,
+			Role:            "exit",
+			AgentAddr:       "10.250.0.99:9223",
+			ClientTransport: badTransport,
+		})
+		if !errors.Is(err, ErrInvalidInput) {
+			t.Fatalf("CreateNode(client_transport=%q) err = %v, want ErrInvalidInput", badTransport, err)
+		}
+	}
+
+	// Exit node with non-nil target_exit_node_id rejected.
+	if err := s.CreateNode(ctx, &Node{
+		Name:             "exit-with-target",
+		Role:             "exit",
+		AgentAddr:        "10.250.0.12:9223",
+		TargetExitNodeID: &exit1.ID,
+	}); !errors.Is(err, ErrInvalidInput) {
+		t.Fatalf("CreateNode exit with TargetExitNodeID err = %v, want ErrInvalidInput", err)
+	}
+
+	// Relay with invalid target_exit_node_id (0, negative, missing) rejected.
+	for _, badID := range []int64{0, -1, 99999} {
+		tid := badID
+		if err := s.CreateNode(ctx, &Node{
+			Name:             fmt.Sprintf("relay-bad-%d", badID),
+			Role:             "relay",
+			AgentAddr:        "10.250.0.20:9223",
+			TargetExitNodeID: &tid,
+		}); !errors.Is(err, ErrInvalidInput) {
+			t.Fatalf("CreateNode relay target=%d err = %v, want ErrInvalidInput", badID, err)
+		}
+	}
+
+	// Valid relay referencing exit1 with vision transport.
+	relay1 := &Node{
+		Name:             "relay-a",
+		Role:             "relay",
+		AgentAddr:        "10.250.0.21:9223",
+		PublicIPv4:       "192.0.2.21",
+		ClientTransport:  "vision",
+		TargetExitNodeID: &exit1.ID,
+		Enabled:          true,
+	}
+	if err := s.CreateNode(ctx, relay1); err != nil {
+		t.Fatalf("CreateNode relay1: %v", err)
+	}
+	byName, err := s.GetNodeByName(ctx, "relay-a")
+	if err != nil || byName.ClientTransport != "vision" || byName.TargetExitNodeID == nil || *byName.TargetExitNodeID != exit1.ID {
+		t.Fatalf("GetNodeByName(relay-a) = (%+v, %v)", byName, err)
+	}
+	listed, err := s.ListNodes(ctx, NodeFilter{Role: "relay"})
+	if err != nil || len(listed) != 1 || listed[0].ClientTransport != "vision" || listed[0].TargetExitNodeID == nil || *listed[0].TargetExitNodeID != exit1.ID {
+		t.Fatalf("ListNodes(relay) = (%+v, %v)", listed, err)
+	}
+
+	// Relay referencing another relay (not exit) rejected.
+	if err := s.CreateNode(ctx, &Node{
+		Name:             "relay-pointing-to-relay",
+		Role:             "relay",
+		AgentAddr:        "10.250.0.22:9223",
+		TargetExitNodeID: &relay1.ID,
+	}); !errors.Is(err, ErrInvalidInput) {
+		t.Fatalf("CreateNode relay->relay err = %v, want ErrInvalidInput", err)
+	}
+
+	// UpdateNode validation: self-reference, invalid transport, relay->relay, exit with target all rejected.
+	selfCopy := *byName
+	selfCopy.TargetExitNodeID = &byName.ID
+	if err := s.UpdateNode(ctx, &selfCopy); !errors.Is(err, ErrInvalidInput) {
+		t.Fatalf("UpdateNode self-reference err = %v, want ErrInvalidInput", err)
+	}
+
+	badCTCopy := *byName
+	badCTCopy.ClientTransport = "tcp"
+	if err := s.UpdateNode(ctx, &badCTCopy); !errors.Is(err, ErrInvalidInput) {
+		t.Fatalf("UpdateNode invalid client_transport err = %v, want ErrInvalidInput", err)
+	}
+
+	exitWithTarget := *gotExit2
+	exitWithTarget.TargetExitNodeID = &exit1.ID
+	if err := s.UpdateNode(ctx, &exitWithTarget); !errors.Is(err, ErrInvalidInput) {
+		t.Fatalf("UpdateNode exit with target err = %v, want ErrInvalidInput", err)
+	}
+
+	// UpdateNode defaults empty ClientTransport to "xhttp" and retargets exit1 -> exit2.
+	retarget := *byName
+	retarget.ClientTransport = ""
+	retarget.TargetExitNodeID = &exit2.ID
+	if err := s.UpdateNode(ctx, &retarget); err != nil {
+		t.Fatalf("UpdateNode retarget relay1 -> exit2: %v", err)
+	}
+	afterRetarget, err := s.GetNodeByID(ctx, relay1.ID)
+	if err != nil || afterRetarget.ClientTransport != "xhttp" || afterRetarget.TargetExitNodeID == nil || *afterRetarget.TargetExitNodeID != exit2.ID {
+		t.Fatalf("afterRetarget = (%+v, %v), want ClientTransport=xhttp TargetExitNodeID=%d", afterRetarget, err, exit2.ID)
+	}
+
+	// Targeted status/IP updates preserve client_transport and target_exit_node_id.
+	if err := s.UpdateNodeRuntimeStatus(ctx, relay1.ID, time.Date(2026, 11, 2, 0, 0, 0, 0, time.UTC), "25.3.0", "h1"); err != nil {
+		t.Fatalf("UpdateNodeRuntimeStatus: %v", err)
+	}
+	if err := s.UpdateNodeIPs(ctx, relay1.ID, "192.0.2.25", "2001:db8::25"); err != nil {
+		t.Fatalf("UpdateNodeIPs: %v", err)
+	}
+	afterTargeted, err := s.GetNodeByID(ctx, relay1.ID)
+	if err != nil || afterTargeted.ClientTransport != "xhttp" || afterTargeted.TargetExitNodeID == nil || *afterTargeted.TargetExitNodeID != exit2.ID {
+		t.Fatalf("afterTargeted = (%+v, %v), want preserved transport and target", afterTargeted, err)
+	}
+
+	// Changing exit2's role to relay while relay1 references it must fail closed with ErrInvalidInput.
+	demoteExit := *gotExit2
+	demoteExit.Role = "relay"
+	if err := s.UpdateNode(ctx, &demoteExit); !errors.Is(err, ErrInvalidInput) {
+		t.Fatalf("UpdateNode demote referenced exit err = %v, want ErrInvalidInput", err)
+	}
+
+	// Deleting exit2 sets relay1.target_exit_node_id to NULL (ON DELETE SET NULL).
+	if err := s.DeleteNode(ctx, exit2.ID); err != nil {
+		t.Fatalf("DeleteNode(exit2): %v", err)
+	}
+	afterDeleteExit, err := s.GetNodeByID(ctx, relay1.ID)
+	if err != nil || afterDeleteExit.TargetExitNodeID != nil {
+		t.Fatalf("afterDeleteExit = (%+v, %v), want nil TargetExitNodeID", afterDeleteExit, err)
 	}
 }

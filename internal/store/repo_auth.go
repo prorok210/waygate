@@ -209,11 +209,12 @@ func (s *Store) CreateSession(ctx context.Context, sess *Session) error {
 
 	res, err := s.db.ExecContext(ctx, `
 		INSERT INTO sessions(
-			admin_id, token_hash, csrf_token, expires_at, last_seen_at, created_at
-		) VALUES(?, ?, ?, ?, ?, ?)`,
+			admin_id, token_hash, csrf_token, user_agent, expires_at, last_seen_at, created_at
+		) VALUES(?, ?, ?, ?, ?, ?, ?)`,
 		sess.AdminID,
 		sess.TokenHash,
 		sess.CSRFToken,
+		sess.UserAgent,
 		formatTime(sess.ExpiresAt),
 		formatTime(sess.LastSeenAt),
 		formatTime(sess.CreatedAt),
@@ -229,6 +230,8 @@ func (s *Store) CreateSession(ctx context.Context, sess *Session) error {
 	return nil
 }
 
+const sessionSelectColumns = `id, admin_id, token_hash, csrf_token, user_agent, expires_at, last_seen_at, created_at`
+
 func scanSession(scanner interface{ Scan(...any) error }) (*Session, error) {
 	var (
 		sess       Session
@@ -237,7 +240,7 @@ func scanSession(scanner interface{ Scan(...any) error }) (*Session, error) {
 		createdRaw string
 	)
 	if err := scanner.Scan(
-		&sess.ID, &sess.AdminID, &sess.TokenHash, &sess.CSRFToken,
+		&sess.ID, &sess.AdminID, &sess.TokenHash, &sess.CSRFToken, &sess.UserAgent,
 		&expiresRaw, &seenRaw, &createdRaw,
 	); err != nil {
 		return nil, err
@@ -258,7 +261,7 @@ func scanSession(scanner interface{ Scan(...any) error }) (*Session, error) {
 // GetSessionByTokenHash fetches a session by its SHA-256 token hash.
 func (s *Store) GetSessionByTokenHash(ctx context.Context, tokenHash string) (*Session, error) {
 	row := s.db.QueryRowContext(ctx, `
-		SELECT id, admin_id, token_hash, csrf_token, expires_at, last_seen_at, created_at
+		SELECT `+sessionSelectColumns+`
 		FROM sessions WHERE token_hash = ?`, tokenHash)
 	sess, err := scanSession(row)
 	if err != nil {
@@ -270,7 +273,7 @@ func (s *Store) GetSessionByTokenHash(ctx context.Context, tokenHash string) (*S
 // ListSessionsByAdminID returns all sessions for an admin ordered by created_at DESC.
 func (s *Store) ListSessionsByAdminID(ctx context.Context, adminID int64) ([]Session, error) {
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT id, admin_id, token_hash, csrf_token, expires_at, last_seen_at, created_at
+		SELECT `+sessionSelectColumns+`
 		FROM sessions WHERE admin_id = ? ORDER BY created_at DESC, id DESC`, adminID)
 	if err != nil {
 		return nil, mapDBError("store: list sessions", err)
@@ -287,6 +290,36 @@ func (s *Store) ListSessionsByAdminID(ctx context.Context, adminID int64) ([]Ses
 	}
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("store: iterate sessions: %w", err)
+	}
+	return out, nil
+}
+
+// ListActiveSessionsByAdminID returns non-expired sessions (expires_at > now) for an admin
+// ordered by last_seen_at DESC, id DESC.
+func (s *Store) ListActiveSessionsByAdminID(ctx context.Context, adminID int64, now time.Time) ([]Session, error) {
+	if now.IsZero() {
+		now = nowUTC()
+	}
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT `+sessionSelectColumns+`
+		FROM sessions
+		WHERE admin_id = ? AND expires_at > ?
+		ORDER BY last_seen_at DESC, id DESC`, adminID, formatTime(now))
+	if err != nil {
+		return nil, mapDBError("store: list active sessions", err)
+	}
+	defer rows.Close()
+
+	var out []Session
+	for rows.Next() {
+		sess, err := scanSession(rows)
+		if err != nil {
+			return nil, fmt.Errorf("store: scan active session: %w", err)
+		}
+		out = append(out, *sess)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("store: iterate active sessions: %w", err)
 	}
 	return out, nil
 }
@@ -312,6 +345,17 @@ func (s *Store) DeleteSessionByID(ctx context.Context, id int64) error {
 	return requireAffected(res)
 }
 
+// DeleteSessionByIDForAdmin removes a single session iff it belongs to adminID.
+// Returns ErrNotFound when no matching row exists so an admin can never revoke
+// another admin's session.
+func (s *Store) DeleteSessionByIDForAdmin(ctx context.Context, sessionID, adminID int64) error {
+	res, err := s.db.ExecContext(ctx, `DELETE FROM sessions WHERE id = ? AND admin_id = ?`, sessionID, adminID)
+	if err != nil {
+		return mapDBError("store: delete session for admin", err)
+	}
+	return requireAffected(res)
+}
+
 // DeleteSessionByTokenHash removes a session matching tokenHash.
 func (s *Store) DeleteSessionByTokenHash(ctx context.Context, tokenHash string) error {
 	res, err := s.db.ExecContext(ctx, `DELETE FROM sessions WHERE token_hash = ?`, tokenHash)
@@ -326,6 +370,19 @@ func (s *Store) DeleteSessionsByAdminID(ctx context.Context, adminID int64) (int
 	res, err := s.db.ExecContext(ctx, `DELETE FROM sessions WHERE admin_id = ?`, adminID)
 	if err != nil {
 		return 0, mapDBError("store: delete admin sessions", err)
+	}
+	return res.RowsAffected()
+}
+
+// DeleteOtherSessionsByAdminID removes all sessions belonging to adminID except keepSessionID
+// and returns the number of deleted sessions.
+func (s *Store) DeleteOtherSessionsByAdminID(ctx context.Context, adminID, keepSessionID int64) (int64, error) {
+	if adminID <= 0 || keepSessionID <= 0 {
+		return 0, fmt.Errorf("%w: admin_id and keep_session_id must be > 0", ErrInvalidInput)
+	}
+	res, err := s.db.ExecContext(ctx, `DELETE FROM sessions WHERE admin_id = ? AND id != ?`, adminID, keepSessionID)
+	if err != nil {
+		return 0, mapDBError("store: delete other admin sessions", err)
 	}
 	return res.RowsAffected()
 }

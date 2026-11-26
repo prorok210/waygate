@@ -17,6 +17,7 @@ import (
 	"sync"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/prorok210/waygate/internal/crypto"
 	"github.com/prorok210/waygate/internal/store"
@@ -1537,5 +1538,434 @@ func TestRateLimiterIPv6BucketingAndThrottledEvictionProtection(t *testing.T) {
 	wg.Wait()
 	if rl.Len() > 4 {
 		t.Fatalf("concurrent Len() = %d > MaxEntries=4", rl.Len())
+	}
+}
+
+func TestSanitizeUserAgent(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name string
+		in   string
+		want string
+	}{
+		{"empty", "", ""},
+		{"whitespace-only", "   \t\r\n  ", ""},
+		{"trims-outer-whitespace", "  Mozilla/5.0 (Linux)  ", "Mozilla/5.0 (Linux)"},
+		{"strips-crlf-and-controls", "Mozilla/5.0\r\nX-Injected: evil\x00\x1b[31m\tEnd", "Mozilla/5.0X-Injected: evil[31mEnd"},
+		{"strips-controls-then-outer-spaces", "\x00  Chrome/130.0  \x07\u2028 ", "Chrome/130.0"},
+		{"controls-do-not-consume-rune-budget", strings.Repeat("\x00", 500) + "Firefox/131", "Firefox/131"},
+		{"ascii-capped-at-256", strings.Repeat("a", 300), strings.Repeat("a", MaxUserAgentRunes)},
+		{"multibyte-utf8-capped-at-256-runes", strings.Repeat("ж", 300), strings.Repeat("ж", MaxUserAgentRunes)},
+		{"emoji-utf8-capped-at-256-runes", strings.Repeat("🔒", 300), strings.Repeat("🔒", MaxUserAgentRunes)},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := SanitizeUserAgent(tc.in)
+			if got != tc.want {
+				t.Fatalf("SanitizeUserAgent(%q) = %q (runes=%d), want %q (runes=%d)",
+					tc.in, got, utf8.RuneCountInString(got), tc.want, utf8.RuneCountInString(tc.want))
+			}
+			if !utf8.ValidString(got) {
+				t.Fatalf("SanitizeUserAgent returned invalid UTF-8: %q", got)
+			}
+			if utf8.RuneCountInString(got) > MaxUserAgentRunes {
+				t.Fatalf("SanitizeUserAgent exceeded %d runes: %d", MaxUserAgentRunes, utf8.RuneCountInString(got))
+			}
+		})
+	}
+}
+
+func TestUserAgentPersistenceAndSessionManagement(t *testing.T) {
+	now := time.Date(2026, 9, 1, 10, 0, 0, 0, time.UTC)
+	mgr, st, _ := newTestManager(t, &now)
+	ctx := context.Background()
+
+	pwdA := newTestPassword(t)
+	pwdB := newTestPassword(t)
+	adminA, err := mgr.CreateAdmin(ctx, "sessadmin-a", pwdA)
+	if err != nil {
+		t.Fatalf("CreateAdmin A: %v", err)
+	}
+	adminB, err := mgr.CreateAdmin(ctx, "sessadmin-b", pwdB)
+	if err != nil {
+		t.Fatalf("CreateAdmin B: %v", err)
+	}
+
+	// 1. LoginWithUserAgent sanitizes and persists User-Agent.
+	resA1, err := mgr.LoginWithUserAgent(ctx, "sessadmin-a", pwdA, "192.0.2.10", "  Browser-One/1.0\r\nInjected  ")
+	if err != nil || !resA1.Authenticated {
+		t.Fatalf("LoginWithUserAgent A1 = (%+v, %v)", resA1, err)
+	}
+	now = now.Add(2 * time.Minute)
+	resA2, err := mgr.LoginWithUserAgent(ctx, "sessadmin-a", pwdA, "192.0.2.11", "Browser-Two/2.0")
+	if err != nil || !resA2.Authenticated {
+		t.Fatalf("LoginWithUserAgent A2 = (%+v, %v)", resA2, err)
+	}
+	now = now.Add(2 * time.Minute)
+	resA3, err := mgr.LoginWithUserAgent(ctx, "sessadmin-a", pwdA, "192.0.2.12", "Browser-Three/3.0")
+	if err != nil || !resA3.Authenticated {
+		t.Fatalf("LoginWithUserAgent A3 = (%+v, %v)", resA3, err)
+	}
+	resB1, err := mgr.LoginWithUserAgent(ctx, "sessadmin-b", pwdB, "198.51.100.10", "AdminB-Browser/1.0")
+	if err != nil || !resB1.Authenticated {
+		t.Fatalf("LoginWithUserAgent B1 = (%+v, %v)", resB1, err)
+	}
+
+	// Insert an already-expired session for adminA to verify ListSessions filters expired sessions out.
+	if err := st.CreateSession(ctx, &store.Session{
+		AdminID:    adminA.ID,
+		TokenHash:  HashToken("expired-session-token-placeholder"),
+		CSRFToken:  "expired-csrf-placeholder",
+		UserAgent:  "ExpiredBrowser/0.1",
+		ExpiresAt:  now.Add(-time.Second),
+		LastSeenAt: now.Add(-time.Hour),
+		CreatedAt:  now.Add(-2 * time.Hour),
+	}); err != nil {
+		t.Fatalf("CreateSession expired: %v", err)
+	}
+
+	// Touch A1 so its last_seen_at becomes the newest among A's sessions.
+	now = now.Add(5 * time.Minute)
+	reqA1 := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:8090/api/v1/auth/me", nil)
+	reqA1.AddCookie(&http.Cookie{Name: SessionCookieName, Value: resA1.SessionToken})
+	acA1, err := mgr.AuthenticateRequest(ctx, reqA1)
+	if err != nil {
+		t.Fatalf("AuthenticateRequest A1: %v", err)
+	}
+	if acA1.Session.UserAgent != "Browser-One/1.0Injected" {
+		t.Fatalf("acA1.Session.UserAgent = %q, want %q", acA1.Session.UserAgent, "Browser-One/1.0Injected")
+	}
+
+	reqA2 := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:8090/api/v1/auth/me", nil)
+	reqA2.AddCookie(&http.Cookie{Name: SessionCookieName, Value: resA2.SessionToken})
+	sessA2Row, err := st.GetSessionByTokenHash(ctx, HashToken(resA2.SessionToken))
+	if err != nil {
+		t.Fatalf("GetSessionByTokenHash A2: %v", err)
+	}
+	sessA3Row, err := st.GetSessionByTokenHash(ctx, HashToken(resA3.SessionToken))
+	if err != nil {
+		t.Fatalf("GetSessionByTokenHash A3: %v", err)
+	}
+	sessB1Row, err := st.GetSessionByTokenHash(ctx, HashToken(resB1.SessionToken))
+	if err != nil {
+		t.Fatalf("GetSessionByTokenHash B1: %v", err)
+	}
+
+	// 2. ListSessions returns active sessions ordered by last_seen_at DESC, id DESC with Current flag and zero secret fields.
+	listedB, err := mgr.ListSessions(ctx, adminB.ID, sessB1Row.ID)
+	if err != nil || len(listedB) != 1 || listedB[0].ID != sessB1Row.ID || !listedB[0].Current {
+		t.Fatalf("ListSessions(adminB) = (%+v, %v), want 1 current session", listedB, err)
+	}
+	listed, err := mgr.ListSessions(ctx, adminA.ID, acA1.Session.ID)
+	if err != nil {
+		t.Fatalf("ListSessions: %v", err)
+	}
+	if len(listed) != 3 {
+		t.Fatalf("len(listed) = %d, want 3: %+v", len(listed), listed)
+	}
+	if listed[0].ID != acA1.Session.ID || !listed[0].Current || listed[0].UserAgent != "Browser-One/1.0Injected" {
+		t.Fatalf("listed[0] = %+v, want A1 current", listed[0])
+	}
+	if listed[1].ID != sessA3Row.ID || listed[1].Current || listed[1].UserAgent != "Browser-Three/3.0" {
+		t.Fatalf("listed[1] = %+v, want A3 non-current", listed[1])
+	}
+	if listed[2].ID != sessA2Row.ID || listed[2].Current || listed[2].UserAgent != "Browser-Two/2.0" {
+		t.Fatalf("listed[2] = %+v, want A2 non-current", listed[2])
+	}
+
+	// Verify SessionInfo JSON contract NEVER exposes token_hash or csrf_token.
+	rawJSON, err := json.Marshal(listed)
+	if err != nil {
+		t.Fatalf("json.Marshal(listed): %v", err)
+	}
+	jsonText := string(rawJSON)
+	for _, forbidden := range []string{"token_hash", "csrf_token", resA1.SessionToken, resA1.CSRFToken, HashToken(resA1.SessionToken)} {
+		if strings.Contains(jsonText, forbidden) {
+			t.Fatalf("SessionInfo JSON leaked forbidden content %q: %s", forbidden, jsonText)
+		}
+	}
+	var decoded []map[string]any
+	if err := json.Unmarshal(rawJSON, &decoded); err != nil {
+		t.Fatalf("json.Unmarshal(listed): %v", err)
+	}
+	expectedKeys := map[string]bool{
+		"id": true, "current": true, "user_agent": true,
+		"created_at": true, "last_seen_at": true, "expires_at": true,
+	}
+	if len(decoded[0]) != len(expectedKeys) {
+		t.Fatalf("SessionInfo JSON keys = %v, want exact keys %v", decoded[0], expectedKeys)
+	}
+	for k := range expectedKeys {
+		if _, ok := decoded[0][k]; !ok {
+			t.Fatalf("SessionInfo JSON missing key %q: %s", k, jsonText)
+		}
+	}
+
+	// 3. RevokeSession enforces cross-admin isolation and audits successful revoke.
+	if err := mgr.RevokeSession(ctx, adminA.ID, "sessadmin-a", sessB1Row.ID); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("cross-admin RevokeSession err = %v, want store.ErrNotFound", err)
+	}
+	reqB1 := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:8090/api/v1/auth/me", nil)
+	reqB1.AddCookie(&http.Cookie{Name: SessionCookieName, Value: resB1.SessionToken})
+	if _, err := mgr.AuthenticateRequest(ctx, reqB1); err != nil {
+		t.Fatalf("adminB session must stay valid after failed cross-admin revoke: %v", err)
+	}
+
+	if err := mgr.RevokeSession(ctx, adminA.ID, "sessadmin-a", sessA2Row.ID); err != nil {
+		t.Fatalf("RevokeSession A2: %v", err)
+	}
+	if _, err := mgr.AuthenticateRequest(ctx, reqA2); !errors.Is(err, ErrUnauthenticated) {
+		t.Fatalf("revoked session A2 err = %v, want ErrUnauthenticated", err)
+	}
+	revokeAudits, err := st.ListAuditLogs(ctx, store.AuditLogFilter{Action: "auth.session.revoke", Limit: 10})
+	if err != nil || len(revokeAudits) != 1 || revokeAudits[0].Actor != "sessadmin-a" || revokeAudits[0].TargetKind != "session" {
+		t.Fatalf("auth.session.revoke audits = (%+v, %v)", revokeAudits, err)
+	}
+
+	// 4. RevokeOtherSessions keeps only current session for adminA, preserves adminB, and audits.
+	revokedCount, err := mgr.RevokeOtherSessions(ctx, adminA.ID, acA1.Session.ID, "sessadmin-a")
+	if err != nil || revokedCount != 2 { // sessA3 + expired session
+		t.Fatalf("RevokeOtherSessions = (%d, %v), want (2, nil)", revokedCount, err)
+	}
+	if _, err := mgr.AuthenticateRequest(ctx, reqA1); err != nil {
+		t.Fatalf("current session A1 must stay valid: %v", err)
+	}
+	reqA3 := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:8090/api/v1/auth/me", nil)
+	reqA3.AddCookie(&http.Cookie{Name: SessionCookieName, Value: resA3.SessionToken})
+	if _, err := mgr.AuthenticateRequest(ctx, reqA3); !errors.Is(err, ErrUnauthenticated) {
+		t.Fatalf("other session A3 err = %v, want ErrUnauthenticated", err)
+	}
+	if _, err := mgr.AuthenticateRequest(ctx, reqB1); err != nil {
+		t.Fatalf("adminB session must stay valid after adminA RevokeOtherSessions: %v", err)
+	}
+	revokeOtherAudits, err := st.ListAuditLogs(ctx, store.AuditLogFilter{Action: "auth.sessions.revoke_others", Limit: 10})
+	if err != nil || len(revokeOtherAudits) != 1 || !strings.Contains(revokeOtherAudits[0].MetaJSON, `"revoked":2`) {
+		t.Fatalf("auth.sessions.revoke_others audits = (%+v, %v)", revokeOtherAudits, err)
+	}
+
+	// 5. TOTP rotation and completion WithUserAgent variants persist sanitized User-Agent.
+	setup, err := mgr.BeginTOTPSetup(ctx, adminA.ID)
+	if err != nil {
+		t.Fatalf("BeginTOTPSetup: %v", err)
+	}
+	codeEnable, _ := GenerateTOTPCode(setup.Secret, now)
+	recoveryCodes, rotatedEnable, err := mgr.EnableTOTPAndRotateSessionWithUserAgent(ctx, adminA.ID, codeEnable, "  TOTP-Enable-UA\n")
+	if err != nil || rotatedEnable == nil {
+		t.Fatalf("EnableTOTPAndRotateSessionWithUserAgent = (%v, %+v, %v)", len(recoveryCodes), rotatedEnable, err)
+	}
+	enableSess, err := st.GetSessionByTokenHash(ctx, HashToken(rotatedEnable.SessionToken))
+	if err != nil || enableSess.UserAgent != "TOTP-Enable-UA" {
+		t.Fatalf("enable rotated session UA = (%+v, %v), want TOTP-Enable-UA", enableSess, err)
+	}
+
+	now = now.Add(30 * time.Second)
+	chRes, err := mgr.LoginWithUserAgent(ctx, "sessadmin-a", pwdA, "192.0.2.15", "IgnoredBeforeTOTP")
+	if err != nil || !chRes.TOTPRequired {
+		t.Fatalf("LoginWithUserAgent challenge = (%+v, %v)", chRes, err)
+	}
+	codeLogin, _ := GenerateTOTPCode(setup.Secret, now)
+	totpLoginRes, err := mgr.CompleteTOTPWithUserAgent(ctx, chRes.ChallengeToken, codeLogin, "192.0.2.15", "TOTP-Complete-UA\r\n")
+	if err != nil || !totpLoginRes.Authenticated {
+		t.Fatalf("CompleteTOTPWithUserAgent = (%+v, %v)", totpLoginRes, err)
+	}
+	totpSess, err := st.GetSessionByTokenHash(ctx, HashToken(totpLoginRes.SessionToken))
+	if err != nil || totpSess.UserAgent != "TOTP-Complete-UA" {
+		t.Fatalf("CompleteTOTP session UA = (%+v, %v), want TOTP-Complete-UA", totpSess, err)
+	}
+
+	rotatedDisable, err := mgr.DisableTOTPAndRotateSessionWithUserAgent(ctx, adminA.ID, pwdA, recoveryCodes[0], "\tTOTP-Disable-UA ")
+	if err != nil || rotatedDisable == nil {
+		t.Fatalf("DisableTOTPAndRotateSessionWithUserAgent = (%+v, %v)", rotatedDisable, err)
+	}
+	disableSess, err := st.GetSessionByTokenHash(ctx, HashToken(rotatedDisable.SessionToken))
+	if err != nil || disableSess.UserAgent != "TOTP-Disable-UA" {
+		t.Fatalf("disable rotated session UA = (%+v, %v), want TOTP-Disable-UA", disableSess, err)
+	}
+}
+
+func TestChangePasswordFlowsAndSecurity(t *testing.T) {
+	now := time.Date(2026, 9, 15, 10, 0, 0, 0, time.UTC)
+	mgr, st, _ := newTestManager(t, &now)
+	ctx := context.Background()
+
+	pwd1 := newTestPassword(t)
+	pwd2 := newTestPassword(t)
+	pwd3 := newTestPassword(t)
+	pwd4 := newTestPassword(t)
+
+	admin, err := mgr.CreateAdmin(ctx, "pwdadmin", pwd1)
+	if err != nil {
+		t.Fatalf("CreateAdmin: %v", err)
+	}
+
+	// Create two active sessions before password change.
+	s1, err := mgr.LoginWithUserAgent(ctx, "pwdadmin", pwd1, "192.0.2.1", "Old-UA-1")
+	if err != nil {
+		t.Fatalf("Login s1: %v", err)
+	}
+	s2, err := mgr.LoginWithUserAgent(ctx, "pwdadmin", pwd1, "192.0.2.2", "Old-UA-2")
+	if err != nil {
+		t.Fatalf("Login s2: %v", err)
+	}
+
+	// 1. Weak new password fails fast without revoking sessions.
+	if _, err := mgr.ChangePassword(ctx, admin.ID, pwd1, "short", "", "New-UA"); !errors.Is(err, ErrWeakPassword) {
+		t.Fatalf("weak password err = %v, want ErrWeakPassword", err)
+	}
+	// 2. Wrong current password fails with ErrInvalidCredentials without revoking sessions.
+	if _, err := mgr.ChangePassword(ctx, admin.ID, "wrong-current-password", pwd2, "", "New-UA"); !errors.Is(err, ErrInvalidCredentials) {
+		t.Fatalf("wrong current password err = %v, want ErrInvalidCredentials", err)
+	}
+	// Both existing sessions must still be valid.
+	for _, tok := range []string{s1.SessionToken, s2.SessionToken} {
+		req := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:8090/api/v1/auth/me", nil)
+		req.AddCookie(&http.Cookie{Name: SessionCookieName, Value: tok})
+		if _, err := mgr.AuthenticateRequest(ctx, req); err != nil {
+			t.Fatalf("session should remain valid after failed ChangePassword: %v", err)
+		}
+	}
+
+	// 3. Valid password change without TOTP revokes all prior sessions and issues a fresh session with sanitized UA.
+	fresh1, err := mgr.ChangePassword(ctx, admin.ID, pwd1, pwd2, "", "  Changed-UA/1.0\r\nBad  ")
+	if err != nil || !fresh1.Authenticated || fresh1.SessionToken == "" || fresh1.CSRFToken == "" {
+		t.Fatalf("ChangePassword (no TOTP) = (%+v, %v)", fresh1, err)
+	}
+	for _, oldTok := range []string{s1.SessionToken, s2.SessionToken} {
+		req := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:8090/api/v1/auth/me", nil)
+		req.AddCookie(&http.Cookie{Name: SessionCookieName, Value: oldTok})
+		if _, err := mgr.AuthenticateRequest(ctx, req); !errors.Is(err, ErrUnauthenticated) {
+			t.Fatalf("old session must be revoked after ChangePassword, got err=%v", err)
+		}
+	}
+	reqFresh1 := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:8090/api/v1/auth/me", nil)
+	reqFresh1.AddCookie(&http.Cookie{Name: SessionCookieName, Value: fresh1.SessionToken})
+	acFresh1, err := mgr.AuthenticateRequest(ctx, reqFresh1)
+	if err != nil || acFresh1.Session.UserAgent != "Changed-UA/1.0Bad" {
+		t.Fatalf("fresh1 auth context = (%+v, %v), want UA=Changed-UA/1.0Bad", acFresh1, err)
+	}
+	if _, err := mgr.Login(ctx, "pwdadmin", pwd1, "192.0.2.3"); !errors.Is(err, ErrInvalidCredentials) {
+		t.Fatalf("old password must fail Login, got err=%v", err)
+	}
+	if res, err := mgr.Login(ctx, "pwdadmin", pwd2, "192.0.2.3"); err != nil || !res.Authenticated {
+		t.Fatalf("new password Login = (%+v, %v), want authenticated", res, err)
+	}
+
+	// 4. Enable TOTP and verify ChangePassword enforces TOTP/recovery code, replay protection, and challenge revocation.
+	setup, err := mgr.BeginTOTPSetup(ctx, admin.ID)
+	if err != nil {
+		t.Fatalf("BeginTOTPSetup: %v", err)
+	}
+	setupCode, _ := GenerateTOTPCode(setup.Secret, now)
+	recoveryCodes, rotatedTOTP, err := mgr.EnableTOTPAndRotateSessionWithUserAgent(ctx, admin.ID, setupCode, "TOTP-Setup-UA")
+	if err != nil {
+		t.Fatalf("EnableTOTPAndRotateSessionWithUserAgent: %v", err)
+	}
+
+	// Create a pending TOTP login challenge that MUST be revoked by ChangePassword.
+	pendingCh, err := mgr.Login(ctx, "pwdadmin", pwd2, "192.0.2.4")
+	if err != nil || !pendingCh.TOTPRequired {
+		t.Fatalf("Login pending challenge = (%+v, %v)", pendingCh, err)
+	}
+
+	// Missing code, wrong code, and replayed setup code all fail closed.
+	if _, err := mgr.ChangePassword(ctx, admin.ID, pwd2, pwd3, "", "TOTP-Changed-UA"); !errors.Is(err, ErrInvalidTOTPCode) {
+		t.Fatalf("missing TOTP code err = %v, want ErrInvalidTOTPCode", err)
+	}
+	if _, err := mgr.ChangePassword(ctx, admin.ID, pwd2, pwd3, "000000", "TOTP-Changed-UA"); !errors.Is(err, ErrInvalidTOTPCode) {
+		t.Fatalf("wrong TOTP code err = %v, want ErrInvalidTOTPCode", err)
+	}
+	if _, err := mgr.ChangePassword(ctx, admin.ID, pwd2, pwd3, setupCode, "TOTP-Changed-UA"); !errors.Is(err, ErrTOTPReplay) {
+		t.Fatalf("replayed setup TOTP code err = %v, want ErrTOTPReplay", err)
+	}
+
+	// Advance 30s and change password with valid live TOTP code.
+	now = now.Add(30 * time.Second)
+	liveCode, _ := GenerateTOTPCode(setup.Secret, now)
+	fresh2, err := mgr.ChangePassword(ctx, admin.ID, pwd2, pwd3, liveCode, "TOTP-Changed-UA")
+	if err != nil || !fresh2.Authenticated || !fresh2.Admin.TOTPEnabled {
+		t.Fatalf("ChangePassword with live TOTP = (%+v, %v)", fresh2, err)
+	}
+	// Prior session and pending TOTP challenge must both be revoked.
+	reqOldTOTP := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:8090/api/v1/auth/me", nil)
+	reqOldTOTP.AddCookie(&http.Cookie{Name: SessionCookieName, Value: rotatedTOTP.SessionToken})
+	if _, err := mgr.AuthenticateRequest(ctx, reqOldTOTP); !errors.Is(err, ErrUnauthenticated) {
+		t.Fatalf("prior session after TOTP ChangePassword err = %v, want ErrUnauthenticated", err)
+	}
+	now = now.Add(30 * time.Second)
+	nextStepCode, _ := GenerateTOTPCode(setup.Secret, now)
+	if _, err := mgr.CompleteTOTP(ctx, pendingCh.ChallengeToken, nextStepCode, "192.0.2.4"); !errors.Is(err, ErrInvalidChallenge) {
+		t.Fatalf("pending challenge after ChangePassword err = %v, want ErrInvalidChallenge", err)
+	}
+
+	// Change password with a single-use recovery code; reusing the recovery code must fail.
+	fresh3, err := mgr.ChangePassword(ctx, admin.ID, pwd3, pwd4, recoveryCodes[0], "Recovery-Changed-UA")
+	if err != nil || !fresh3.Authenticated {
+		t.Fatalf("ChangePassword with recovery code = (%+v, %v)", fresh3, err)
+	}
+	if _, err := mgr.ChangePassword(ctx, admin.ID, pwd4, pwd1, recoveryCodes[0], "Replay-Recovery-UA"); !errors.Is(err, ErrInvalidTOTPCode) {
+		t.Fatalf("reused recovery code err = %v, want ErrInvalidTOTPCode", err)
+	}
+
+	// 5. Saturated Argon2 semaphore fails with ErrAuthBusy without burning a recovery code.
+	busyMgr, err := NewManager(ManagerConfig{
+		Store:                st,
+		Cipher:               mgr.cipher,
+		Now:                  mgr.now,
+		Argon2MaxConcurrency: 1,
+		Argon2AcquireTimeout: 20 * time.Millisecond,
+	})
+	if err != nil {
+		t.Fatalf("NewManager busy: %v", err)
+	}
+	busyMgr.hashSem <- struct{}{}
+	if _, err := busyMgr.ChangePassword(ctx, admin.ID, pwd4, pwd1, recoveryCodes[1], "Busy-UA"); !errors.Is(err, ErrAuthBusy) {
+		<-busyMgr.hashSem
+		t.Fatalf("saturated ChangePassword err = %v, want ErrAuthBusy", err)
+	}
+	<-busyMgr.hashSem
+	// Recovery code [1] must STILL work because ErrAuthBusy never burned it!
+	if _, err := busyMgr.ChangePassword(ctx, admin.ID, pwd4, pwd1, recoveryCodes[1], "Unburned-RC-UA"); err != nil {
+		t.Fatalf("unburned recovery code failed after ErrAuthBusy: %v", err)
+	}
+
+	// 6. Verify Cipher==nil fails closed with ErrEncryptionRequired when TOTP is enabled.
+	noCipherMgr, err := NewManager(ManagerConfig{
+		Store: st,
+		Now:   mgr.now,
+	})
+	if err != nil {
+		t.Fatalf("NewManager noCipher: %v", err)
+	}
+	if _, err := noCipherMgr.ChangePassword(ctx, admin.ID, pwd1, pwd2, recoveryCodes[2], "NoCipher-UA"); !errors.Is(err, ErrEncryptionRequired) {
+		t.Fatalf("ChangePassword with nil cipher err = %v, want ErrEncryptionRequired", err)
+	}
+
+	// 7. Audit log records auth.password.change and NEVER leaks passwords, TOTP secrets, recovery codes, or tokens.
+	audits, err := st.ListAuditLogs(ctx, store.AuditLogFilter{Limit: 100})
+	if err != nil {
+		t.Fatalf("ListAuditLogs: %v", err)
+	}
+	changeCount := 0
+	secrets := append([]string{
+		pwd1, pwd2, pwd3, pwd4,
+		setup.Secret, setupCode, liveCode,
+		fresh1.SessionToken, fresh1.CSRFToken,
+		fresh2.SessionToken, fresh2.CSRFToken,
+		fresh3.SessionToken, fresh3.CSRFToken,
+	}, recoveryCodes...)
+	for _, entry := range audits {
+		if entry.Action == "auth.password.change" {
+			changeCount++
+		}
+		blob := entry.Actor + " " + entry.Action + " " + entry.TargetKind + " " + entry.TargetID + " " + entry.MetaJSON
+		for _, sec := range secrets {
+			if sec != "" && strings.Contains(blob, sec) {
+				t.Fatalf("secret leaked into audit_log entry %d (%s): %s", entry.ID, entry.Action, entry.MetaJSON)
+			}
+		}
+	}
+	if changeCount != 4 {
+		t.Fatalf("auth.password.change audit count = %d, want 4", changeCount)
 	}
 }
