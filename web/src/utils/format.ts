@@ -218,7 +218,10 @@ export function toSafeSvgDataUri(rawSvg?: string | null): string | null {
   for (const pattern of forbiddenSubstrings) {
     // Allow standard SVG XML namespace declaration only on <svg xmlns="http://www.w3.org/2000/svg">.
     if (pattern === "http://") {
-      const withoutStdNs = lower.replace(/xmlns=["']http:\/\/www\.w3\.org\/2000\/svg["']/g, "");
+      const withoutStdNs = lower.replace(
+        /xmlns=["']http:\/\/www\.w3\.org\/2000\/svg["']/g,
+        ""
+      );
       if (withoutStdNs.includes("http://")) {
         return null;
       }

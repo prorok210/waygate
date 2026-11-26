@@ -50,9 +50,7 @@ describe("formatting helpers", () => {
     expect(toDatetimeLocalValue("2026-06-15T12:30:00Z")).toBe("2026-06-15T12:30");
     expect(fromDatetimeLocalValue("2026-06-15T12:30")).toBe("2026-06-15T12:30:00.000Z");
     expect(fromDatetimeLocalValue("2026-06-15T12:30:45")).toBe("2026-06-15T12:30:45.000Z");
-    expect(fromDatetimeLocalValue("2026-06-15T12:30:45.250")).toBe(
-      "2026-06-15T12:30:45.250Z"
-    );
+    expect(fromDatetimeLocalValue("2026-06-15T12:30:45.250")).toBe("2026-06-15T12:30:45.250Z");
     expect(fromDatetimeLocalValue("2026-06-15T12:30:45Z")).toBe("2026-06-15T12:30:45.000Z");
     expect(fromDatetimeLocalValue("2026-06-15T15:30:45+03:00")).toBe(
       "2026-06-15T12:30:45.000Z"
