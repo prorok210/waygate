@@ -11,6 +11,64 @@ import (
 	"strings"
 )
 
+var (
+	// blockedPrivateDomains blocks loopback, mDNS, and internal hostnames before
+	// IP resolution or any inboundTag forwarding rules.
+	blockedPrivateDomains = []string{
+		"localhost",
+		"domain:localhost",
+		"domain:local",
+		"domain:internal",
+		"domain:localdomain",
+		"domain:arpa",
+		"domain:home.arpa",
+		"ip6-localhost",
+		"ip6-loopback",
+	}
+
+	// blockedPrivateCIDRs is an explicit, geoip.dat-independent list of private,
+	// loopback, link-local/IMDS, CGNAT, NAT64, IPv4-mapped/translated, ULA,
+	// multicast, and reserved IPv4/IPv6 ranges.
+	blockedPrivateCIDRs = []string{
+		"0.0.0.0/8",
+		"10.0.0.0/8",
+		"100.64.0.0/10",
+		"127.0.0.0/8",
+		"169.254.0.0/16",
+		"172.16.0.0/12",
+		"192.0.0.0/24",
+		"192.88.99.0/24",
+		"192.168.0.0/16",
+		"198.18.0.0/15",
+		"224.0.0.0/4",
+		"240.0.0.0/4",
+		"::/96",
+		"::ffff:0:0/96",
+		"::ffff:0:0:0/96",
+		"64:ff9b::/96",
+		"64:ff9b:1::/48",
+		"100::/64",
+		"2001::/32",
+		"2002::/16",
+		"fc00::/7",
+		"fe80::/10",
+		"fec0::/10",
+		"ff00::/8",
+	}
+)
+
+// baseRoutingRules returns the mandatory prefix of fail-closed routing rules shared
+// by relay and exit nodes: API loopback rule followed by explicit local-domain,
+// explicit private/reserved CIDR, and BitTorrent block rules before any forwarding rule.
+func baseRoutingRules() []RoutingRule {
+	return []RoutingRule{
+		{Type: "field", InboundTag: []string{"api"}, OutboundTag: "api"},
+		{Type: "field", Domain: append([]string(nil), blockedPrivateDomains...), OutboundTag: "block"},
+		{Type: "field", IP: append([]string(nil), blockedPrivateCIDRs...), OutboundTag: "block"},
+		{Type: "field", Protocol: []string{"bittorrent"}, OutboundTag: "block"},
+	}
+}
+
 // ConfigHash returns the lowercase hex SHA-256 digest of a rendered Xray JSON configuration.
 func ConfigHash(cfgJSON []byte) string {
 	sum := sha256.Sum256(cfgJSON)
@@ -127,11 +185,7 @@ func BuildRelayConfig(state ClusterState, nodeName string) (*Config, error) {
 	usedPorts := map[int]string{apiPort: "api"}
 	inbounds := []InboundConfig{buildAPIInbound(apiPort)}
 	var outbounds []json.RawMessage
-	rules := []RoutingRule{
-		{Type: "field", InboundTag: []string{"api"}, OutboundTag: "api"},
-		{Type: "field", IP: []string{"geoip:private"}, OutboundTag: "block"},
-		{Type: "field", Protocol: []string{"bittorrent"}, OutboundTag: "block"},
-	}
+	rules := baseRoutingRules()
 
 	for _, slot := range slots {
 		if slot.Mode == SlotModeBlackhole {
@@ -408,12 +462,11 @@ func BuildExitConfig(state ClusterState, nodeName string) (*Config, error) {
 		directTarget = "block"
 	}
 
-	rules := []RoutingRule{
-		{Type: "field", InboundTag: []string{"api"}, OutboundTag: "api"},
-		{Type: "field", IP: []string{"geoip:private"}, OutboundTag: "block"},
-		{Type: "field", Protocol: []string{"bittorrent"}, OutboundTag: "block"},
-		{Type: "field", InboundTag: directTags, OutboundTag: directTarget},
-	}
+	rules := append(baseRoutingRules(), RoutingRule{
+		Type:        "field",
+		InboundTag:  directTags,
+		OutboundTag: directTarget,
+	})
 
 	for _, slot := range slots {
 		egressTag := fmt.Sprintf("egress-%d", slot.Slot)
@@ -518,7 +571,7 @@ func assembleConfig(inbounds []InboundConfig, outbounds []json.RawMessage, rules
 		Inbounds:  inbounds,
 		Outbounds: outbounds,
 		Routing: RoutingConfig{
-			DomainStrategy: "IPIfNonMatch",
+			DomainStrategy: "IPOnDemand",
 			Rules:          rules,
 		},
 	}

@@ -1,13 +1,16 @@
 package xray
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"net/netip"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -190,19 +193,25 @@ func TestRelayConfigGenerationAndFailClosedRouting(t *testing.T) {
 		t.Fatalf("block outbound protocol = %v, want blackhole", outboundByTag["block"]["protocol"])
 	}
 
-	// Verify fail-closed routing rules ordering.
+	// Verify fail-closed routing strategy and rules ordering.
+	if cfg.Routing.DomainStrategy != "IPOnDemand" {
+		t.Fatalf("relay DomainStrategy = %q, want IPOnDemand", cfg.Routing.DomainStrategy)
+	}
 	rules := cfg.Routing.Rules
-	if len(rules) < 6 {
-		t.Fatalf("expected >= 6 routing rules, got %d", len(rules))
+	if len(rules) < 7 {
+		t.Fatalf("expected >= 7 routing rules, got %d", len(rules))
 	}
 	if !reflect.DeepEqual(rules[0].InboundTag, []string{"api"}) || rules[0].OutboundTag != "api" {
 		t.Fatalf("rule[0] = %+v, want api->api", rules[0])
 	}
-	if !reflect.DeepEqual(rules[1].IP, []string{"geoip:private"}) || rules[1].OutboundTag != "block" {
-		t.Fatalf("rule[1] = %+v, want geoip:private->block", rules[1])
+	if !reflect.DeepEqual(rules[1].Domain, blockedPrivateDomains) || rules[1].OutboundTag != "block" {
+		t.Fatalf("rule[1] = %+v, want blockedPrivateDomains->block", rules[1])
 	}
-	if !reflect.DeepEqual(rules[2].Protocol, []string{"bittorrent"}) || rules[2].OutboundTag != "block" {
-		t.Fatalf("rule[2] = %+v, want bittorrent->block", rules[2])
+	if !reflect.DeepEqual(rules[2].IP, blockedPrivateCIDRs) || rules[2].OutboundTag != "block" {
+		t.Fatalf("rule[2] = %+v, want blockedPrivateCIDRs->block", rules[2])
+	}
+	if !reflect.DeepEqual(rules[3].Protocol, []string{"bittorrent"}) || rules[3].OutboundTag != "block" {
+		t.Fatalf("rule[3] = %+v, want bittorrent->block", rules[3])
 	}
 	last := rules[len(rules)-1]
 	if last.Network != "tcp,udp" || last.OutboundTag != "block" {
@@ -292,28 +301,34 @@ func TestExitConfigGenerationSNIMuxAndFailClosedRouting(t *testing.T) {
 		t.Fatalf("block protocol = %v, want blackhole", outboundByTag["block"]["protocol"])
 	}
 
-	// Verify exit routing rules: api, geoip:private, bittorrent, direct->egress-0, egress-0/1/2 (blackhole->block), catch-all block.
+	// Verify exit routing strategy and rules: api, blocked domains, explicit private CIDRs, bittorrent, direct->egress-0, egress-0/1/2 (blackhole->block), catch-all block.
+	if cfg.Routing.DomainStrategy != "IPOnDemand" {
+		t.Fatalf("exit DomainStrategy = %q, want IPOnDemand", cfg.Routing.DomainStrategy)
+	}
 	rules := cfg.Routing.Rules
 	if !reflect.DeepEqual(rules[0].InboundTag, []string{"api"}) || rules[0].OutboundTag != "api" {
 		t.Fatalf("rule[0] = %+v", rules[0])
 	}
-	if !reflect.DeepEqual(rules[1].IP, []string{"geoip:private"}) || rules[1].OutboundTag != "block" {
+	if !reflect.DeepEqual(rules[1].Domain, blockedPrivateDomains) || rules[1].OutboundTag != "block" {
 		t.Fatalf("rule[1] = %+v", rules[1])
 	}
-	if !reflect.DeepEqual(rules[2].Protocol, []string{"bittorrent"}) || rules[2].OutboundTag != "block" {
+	if !reflect.DeepEqual(rules[2].IP, blockedPrivateCIDRs) || rules[2].OutboundTag != "block" {
 		t.Fatalf("rule[2] = %+v", rules[2])
 	}
-	if !reflect.DeepEqual(rules[3].InboundTag, []string{"direct-v4", "direct-v6"}) || rules[3].OutboundTag != "egress-0" {
+	if !reflect.DeepEqual(rules[3].Protocol, []string{"bittorrent"}) || rules[3].OutboundTag != "block" {
 		t.Fatalf("rule[3] = %+v", rules[3])
 	}
-	if !reflect.DeepEqual(rules[4].User, []string{"egress-0"}) || rules[4].OutboundTag != "egress-0" {
+	if !reflect.DeepEqual(rules[4].InboundTag, []string{"direct-v4", "direct-v6"}) || rules[4].OutboundTag != "egress-0" {
 		t.Fatalf("rule[4] = %+v", rules[4])
 	}
-	if !reflect.DeepEqual(rules[5].User, []string{"egress-1"}) || rules[5].OutboundTag != "egress-1" {
+	if !reflect.DeepEqual(rules[5].User, []string{"egress-0"}) || rules[5].OutboundTag != "egress-0" {
 		t.Fatalf("rule[5] = %+v", rules[5])
 	}
-	if !reflect.DeepEqual(rules[6].User, []string{"egress-2"}) || rules[6].OutboundTag != "block" {
-		t.Fatalf("rule[6] (blackhole slot) = %+v, want OutboundTag=block", rules[6])
+	if !reflect.DeepEqual(rules[6].User, []string{"egress-1"}) || rules[6].OutboundTag != "egress-1" {
+		t.Fatalf("rule[6] = %+v", rules[6])
+	}
+	if !reflect.DeepEqual(rules[7].User, []string{"egress-2"}) || rules[7].OutboundTag != "block" {
+		t.Fatalf("rule[7] (blackhole slot) = %+v, want OutboundTag=block", rules[7])
 	}
 	last := rules[len(rules)-1]
 	if last.Network != "tcp,udp" || last.OutboundTag != "block" {
@@ -670,5 +685,399 @@ func TestDeterministicSerializationAndConfigHash(t *testing.T) {
 		if ConfigHash(b1) != h1 {
 			t.Fatalf("ConfigHash mismatch for %q", name)
 		}
+	}
+}
+
+func TestRoutingIPOnDemandBlocklistsAndOrdering(t *testing.T) {
+	wantDomains := []string{
+		"localhost",
+		"domain:localhost",
+		"domain:local",
+		"domain:internal",
+		"domain:localdomain",
+		"domain:arpa",
+		"domain:home.arpa",
+		"ip6-localhost",
+		"ip6-loopback",
+	}
+	wantCIDRs := []string{
+		"0.0.0.0/8",
+		"10.0.0.0/8",
+		"100.64.0.0/10",
+		"127.0.0.0/8",
+		"169.254.0.0/16",
+		"172.16.0.0/12",
+		"192.0.0.0/24",
+		"192.88.99.0/24",
+		"192.168.0.0/16",
+		"198.18.0.0/15",
+		"224.0.0.0/4",
+		"240.0.0.0/4",
+		"::/96",
+		"::ffff:0:0/96",
+		"::ffff:0:0:0/96",
+		"64:ff9b::/96",
+		"64:ff9b:1::/48",
+		"100::/64",
+		"2001::/32",
+		"2002::/16",
+		"fc00::/7",
+		"fe80::/10",
+		"fec0::/10",
+		"ff00::/8",
+	}
+
+	mustBlockIPs := []string{
+		"0.0.0.1",
+		"10.250.0.1",
+		"100.64.0.1",
+		"100.127.255.254",
+		"127.0.0.1",
+		"169.254.169.254",
+		"172.28.240.1",
+		"192.0.0.1",
+		"192.88.99.1",
+		"192.168.1.1",
+		"198.18.0.1",
+		"224.0.0.1",
+		"240.0.0.1",
+		"255.255.255.255",
+		"::",
+		"::1",
+		"::127.0.0.1",
+		"::ffff:127.0.0.1",
+		"::ffff:169.254.169.254",
+		"::ffff:0:192.0.2.1",
+		"64:ff9b::192.0.2.1",
+		"64:ff9b:1::1",
+		"100::1",
+		"2001::1",
+		"2002:c000:0201::1",
+		"fd00:db8::1",
+		"fe80::1",
+		"fec0::1",
+		"ff02::1",
+	}
+	mustAllowPublicIPs := []string{
+		"192.0.2.10",
+		"198.51.100.10",
+		"203.0.113.50",
+		"2001:db8::50",
+	}
+
+	state := sampleCluster(t)
+	for _, nodeName := range []string{"relay-1", "exit-1"} {
+		t.Run(nodeName, func(t *testing.T) {
+			raw, _, err := GenerateNodeConfig(state, nodeName)
+			if err != nil {
+				t.Fatalf("GenerateNodeConfig(%q): %v", nodeName, err)
+			}
+
+			// Round-trip through JSON to verify exact serialized routing schema.
+			var parsed struct {
+				Routing RoutingConfig `json:"routing"`
+			}
+			if err := json.Unmarshal(raw, &parsed); err != nil {
+				t.Fatalf("unmarshal generated config for %q: %v", nodeName, err)
+			}
+
+			if parsed.Routing.DomainStrategy != "IPOnDemand" {
+				t.Fatalf("%s routing.domainStrategy = %q, want IPOnDemand", nodeName, parsed.Routing.DomainStrategy)
+			}
+
+			rules := parsed.Routing.Rules
+			apiIdx := -1
+			domainBlockIdx := -1
+			ipBlockIdx := -1
+			btBlockIdx := -1
+			firstForwardIdx := -1
+			catchAllIdx := -1
+
+			for i, r := range rules {
+				switch {
+				case reflect.DeepEqual(r.InboundTag, []string{"api"}) && r.OutboundTag == "api":
+					if apiIdx == -1 {
+						apiIdx = i
+					}
+				case len(r.Domain) > 0 && r.OutboundTag == "block":
+					if domainBlockIdx == -1 {
+						domainBlockIdx = i
+					}
+				case len(r.IP) > 0 && r.OutboundTag == "block":
+					if ipBlockIdx == -1 {
+						ipBlockIdx = i
+					}
+				case reflect.DeepEqual(r.Protocol, []string{"bittorrent"}) && r.OutboundTag == "block":
+					if btBlockIdx == -1 {
+						btBlockIdx = i
+					}
+				case len(r.InboundTag) > 0:
+					if firstForwardIdx == -1 {
+						firstForwardIdx = i
+					}
+				case r.Network == "tcp,udp" && r.OutboundTag == "block":
+					catchAllIdx = i
+				}
+			}
+
+			if apiIdx != 0 {
+				t.Fatalf("%s api rule index = %d, want 0", nodeName, apiIdx)
+			}
+			if domainBlockIdx < 0 || ipBlockIdx < 0 || btBlockIdx < 0 || firstForwardIdx < 0 || catchAllIdx != len(rules)-1 {
+				t.Fatalf("%s unexpected rule indices: api=%d domain=%d ip=%d bt=%d firstForward=%d catchAll=%d total=%d",
+					nodeName, apiIdx, domainBlockIdx, ipBlockIdx, btBlockIdx, firstForwardIdx, catchAllIdx, len(rules))
+			}
+			if !(apiIdx < domainBlockIdx && domainBlockIdx < ipBlockIdx && ipBlockIdx < firstForwardIdx && btBlockIdx < firstForwardIdx && firstForwardIdx < catchAllIdx) {
+				t.Fatalf("%s block rules must precede all non-api inboundTag forwarding rules: api=%d domain=%d ip=%d bt=%d firstForward=%d catchAll=%d",
+					nodeName, apiIdx, domainBlockIdx, ipBlockIdx, btBlockIdx, firstForwardIdx, catchAllIdx)
+			}
+
+			if !reflect.DeepEqual(rules[domainBlockIdx].Domain, wantDomains) {
+				t.Fatalf("%s domain block rule = %v, want %v", nodeName, rules[domainBlockIdx].Domain, wantDomains)
+			}
+			if !reflect.DeepEqual(rules[ipBlockIdx].IP, wantCIDRs) {
+				t.Fatalf("%s IP block rule = %v, want %v", nodeName, rules[ipBlockIdx].IP, wantCIDRs)
+			}
+
+			var prefixes []netip.Prefix
+			for _, cidr := range rules[ipBlockIdx].IP {
+				if strings.HasPrefix(cidr, "geoip:") {
+					t.Fatalf("%s IP block rule must not depend on geoip.dat (found %q)", nodeName, cidr)
+				}
+				pfx, err := netip.ParsePrefix(cidr)
+				if err != nil {
+					t.Fatalf("%s invalid CIDR %q in IP block rule: %v", nodeName, cidr, err)
+				}
+				prefixes = append(prefixes, pfx)
+			}
+
+			for _, rawIP := range mustBlockIPs {
+				addr := netip.MustParseAddr(rawIP)
+				matched := false
+				for _, pfx := range prefixes {
+					if pfx.Contains(addr) {
+						matched = true
+						break
+					}
+				}
+				if !matched {
+					t.Errorf("%s blocked CIDR list does not cover dangerous IP %s", nodeName, rawIP)
+				}
+			}
+
+			for _, rawIP := range mustAllowPublicIPs {
+				addr := netip.MustParseAddr(rawIP)
+				for _, pfx := range prefixes {
+					if pfx.Contains(addr) {
+						t.Errorf("%s blocked CIDR %s unexpectedly blocks public test IP %s", nodeName, pfx, rawIP)
+					}
+				}
+			}
+		})
+	}
+
+	// Verify returned rules carry defensive slice copies and cannot mutate package defaults.
+	cfg1, err := BuildExitConfig(state, "exit-1")
+	if err != nil {
+		t.Fatalf("BuildExitConfig: %v", err)
+	}
+	cfg1.Routing.Rules[1].Domain[0] = "mutated.example.com"
+	cfg1.Routing.Rules[2].IP[0] = "203.0.113.0/24"
+
+	cfg2, err := BuildExitConfig(state, "exit-1")
+	if err != nil {
+		t.Fatalf("BuildExitConfig second call: %v", err)
+	}
+	if !reflect.DeepEqual(cfg2.Routing.Rules[1].Domain, wantDomains) {
+		t.Fatalf("package domain blocklist was mutated: %v", cfg2.Routing.Rules[1].Domain)
+	}
+	if !reflect.DeepEqual(cfg2.Routing.Rules[2].IP, wantCIDRs) {
+		t.Fatalf("package CIDR blocklist was mutated: %v", cfg2.Routing.Rules[2].IP)
+	}
+}
+
+func TestValidateExternalDestWithResolver(t *testing.T) {
+	clusterIPs := []netip.Addr{
+		netip.MustParseAddr("192.0.2.10"),
+		netip.MustParseAddr("198.51.100.10"),
+		netip.MustParseAddr("2001:db8::10"),
+	}
+	pubV4 := netip.MustParseAddr("203.0.113.50")
+	pubV6 := netip.MustParseAddr("2001:db8::50")
+
+	t.Run("public hostname with public IPv4 and IPv6 answers passes", func(t *testing.T) {
+		var gotHost string
+		calls := 0
+		resolver := func(_ context.Context, host string) ([]netip.Addr, error) {
+			calls++
+			gotHost = host
+			return []netip.Addr{pubV4, pubV6}, nil
+		}
+		if err := ValidateExternalDestWithResolver(context.Background(), "WWW.Example.COM:443", clusterIPs, resolver); err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if calls != 1 || gotHost != "www.example.com" {
+			t.Fatalf("resolver calls=%d host=%q, want 1 and www.example.com", calls, gotHost)
+		}
+	})
+
+	t.Run("public IPv4-mapped answer from net.ParseIP unmaps and passes", func(t *testing.T) {
+		mappedPub, ok := netip.AddrFromSlice(net.ParseIP("203.0.113.50"))
+		if !ok || !mappedPub.Is4In6() {
+			t.Fatalf("expected 4-in-6 addr from net.ParseIP, got %v", mappedPub)
+		}
+		resolver := func(_ context.Context, _ string) ([]netip.Addr, error) {
+			return []netip.Addr{mappedPub}, nil
+		}
+		if err := ValidateExternalDestWithResolver(context.Background(), "cdn.example.com:443", clusterIPs, resolver); err != nil {
+			t.Fatalf("unexpected error for unmapped public IPv4: %v", err)
+		}
+	})
+
+	t.Run("literal public IP skips resolver", func(t *testing.T) {
+		calls := 0
+		resolver := func(_ context.Context, _ string) ([]netip.Addr, error) {
+			calls++
+			return nil, errors.New("resolver must not be called for IP literal")
+		}
+		for _, dest := range []string{"203.0.113.50:443", "[2001:db8::50]:443"} {
+			if err := ValidateExternalDestWithResolver(context.Background(), dest, clusterIPs, resolver); err != nil {
+				t.Fatalf("ValidateExternalDestWithResolver(%q) unexpected error: %v", dest, err)
+			}
+		}
+		if calls != 0 {
+			t.Fatalf("resolver called %d times for IP literals, want 0", calls)
+		}
+	})
+
+	t.Run("syntactically invalid dest fails before resolver", func(t *testing.T) {
+		calls := 0
+		resolver := func(_ context.Context, _ string) ([]netip.Addr, error) {
+			calls++
+			return []netip.Addr{pubV4}, nil
+		}
+		for _, dest := range []string{"localhost:443", "127.0.0.1:443", "metadata.google.internal:80", "bad"} {
+			if err := ValidateExternalDestWithResolver(context.Background(), dest, clusterIPs, resolver); !errors.Is(err, ErrInvalidExternalDest) {
+				t.Fatalf("ValidateExternalDestWithResolver(%q) = %v, want ErrInvalidExternalDest", dest, err)
+			}
+		}
+		if calls != 0 {
+			t.Fatalf("resolver called %d times for syntactically invalid dests, want 0", calls)
+		}
+	})
+
+	t.Run("nil resolver falls back to syntactic check", func(t *testing.T) {
+		if err := ValidateExternalDestWithResolver(context.Background(), "www.example.com:443", clusterIPs, nil); err != nil {
+			t.Fatalf("unexpected error with nil resolver: %v", err)
+		}
+		if err := ValidateExternalDestWithResolver(context.Background(), "127.0.0.1:443", clusterIPs, nil); !errors.Is(err, ErrInvalidExternalDest) {
+			t.Fatalf("expected ErrInvalidExternalDest for loopback with nil resolver, got %v", err)
+		}
+	})
+
+	t.Run("nil context is handled safely", func(t *testing.T) {
+		resolver := func(ctx context.Context, _ string) ([]netip.Addr, error) {
+			if ctx == nil {
+				return nil, errors.New("received nil context")
+			}
+			return []netip.Addr{pubV4}, nil
+		}
+		var nilCtx context.Context
+		if err := ValidateExternalDestWithResolver(nilCtx, "www.example.com:443", clusterIPs, resolver); err != nil {
+			t.Fatalf("unexpected error with nil ctx: %v", err)
+		}
+	})
+
+	t.Run("resolver error fails closed", func(t *testing.T) {
+		dnsErr := errors.New("dns lookup failed")
+		resolver := func(_ context.Context, _ string) ([]netip.Addr, error) {
+			return nil, dnsErr
+		}
+		err := ValidateExternalDestWithResolver(context.Background(), "www.example.com:443", clusterIPs, resolver)
+		if !errors.Is(err, ErrInvalidExternalDest) {
+			t.Fatalf("err = %v, want ErrInvalidExternalDest", err)
+		}
+		if !errors.Is(err, dnsErr) {
+			t.Fatalf("err = %v, want wrapped dnsErr", err)
+		}
+	})
+
+	t.Run("empty or nil resolver result fails closed", func(t *testing.T) {
+		for _, empty := range [][]netip.Addr{nil, {}} {
+			resolver := func(_ context.Context, _ string) ([]netip.Addr, error) {
+				return empty, nil
+			}
+			if err := ValidateExternalDestWithResolver(context.Background(), "www.example.com:443", clusterIPs, resolver); !errors.Is(err, ErrInvalidExternalDest) {
+				t.Fatalf("empty DNS result (%v): err = %v, want ErrInvalidExternalDest", empty, err)
+			}
+		}
+	})
+
+	t.Run("canceled context fails closed without calling resolver", func(t *testing.T) {
+		ctx, cancel := context.WithCancel(context.Background())
+		cancel()
+		calls := 0
+		resolver := func(_ context.Context, _ string) ([]netip.Addr, error) {
+			calls++
+			return []netip.Addr{pubV4}, nil
+		}
+		err := ValidateExternalDestWithResolver(ctx, "www.example.com:443", clusterIPs, resolver)
+		if !errors.Is(err, ErrInvalidExternalDest) || !errors.Is(err, context.Canceled) {
+			t.Fatalf("canceled ctx err = %v, want ErrInvalidExternalDest wrapping context.Canceled", err)
+		}
+		if calls != 0 {
+			t.Fatalf("resolver called %d times on canceled context, want 0", calls)
+		}
+	})
+
+	forbiddenAnswers := []struct {
+		name string
+		addr netip.Addr
+	}{
+		{"loopback v4", netip.MustParseAddr("127.0.0.1")},
+		{"loopback v6", netip.MustParseAddr("::1")},
+		{"imds link-local v4", netip.MustParseAddr("169.254.169.254")},
+		{"link-local v6", netip.MustParseAddr("fe80::1")},
+		{"rfc1918 10/8", netip.MustParseAddr("10.250.0.1")},
+		{"rfc1918 172.16/12", netip.MustParseAddr("172.28.240.1")},
+		{"rfc1918 192.168/16", netip.MustParseAddr("192.168.1.1")},
+		{"cgnat", netip.MustParseAddr("100.64.0.1")},
+		{"ula", netip.MustParseAddr("fd00:db8::1")},
+		{"nat64 well-known", netip.MustParseAddr("64:ff9b::192.0.2.50")},
+		{"nat64 local-use", netip.MustParseAddr("64:ff9b:1::1")},
+		{"ipv4-mapped loopback", netip.MustParseAddr("::ffff:127.0.0.1")},
+		{"ipv4-mapped imds", netip.MustParseAddr("::ffff:169.254.169.254")},
+		{"ipv4-mapped rfc1918", netip.MustParseAddr("::ffff:10.250.0.1")},
+		{"ipv4-translated siit", netip.MustParseAddr("::ffff:0:192.0.2.50")},
+		{"cluster ipv4 relay", netip.MustParseAddr("192.0.2.10")},
+		{"cluster ipv4 exit", netip.MustParseAddr("198.51.100.10")},
+		{"cluster ipv6 exit", netip.MustParseAddr("2001:db8::10")},
+		{"cluster ipv4-mapped", netip.MustParseAddr("::ffff:198.51.100.10")},
+		{"unspecified v4", netip.MustParseAddr("0.0.0.0")},
+		{"unspecified v6", netip.MustParseAddr("::")},
+		{"multicast v4", netip.MustParseAddr("224.0.0.1")},
+		{"multicast v6", netip.MustParseAddr("ff02::1")},
+		{"reserved 240/4", netip.MustParseAddr("240.0.0.1")},
+		{"invalid zero addr", netip.Addr{}},
+		{"scoped public v6", netip.MustParseAddr("2001:db8::50%eth0")},
+	}
+
+	for _, tc := range forbiddenAnswers {
+		t.Run("rejects solo "+tc.name, func(t *testing.T) {
+			resolver := func(_ context.Context, _ string) ([]netip.Addr, error) {
+				return []netip.Addr{tc.addr}, nil
+			}
+			if err := ValidateExternalDestWithResolver(context.Background(), "rebind.example.com:443", clusterIPs, resolver); !errors.Is(err, ErrInvalidExternalDest) {
+				t.Fatalf("solo %s (%v): err = %v, want ErrInvalidExternalDest", tc.name, tc.addr, err)
+			}
+		})
+		t.Run("rejects mixed public plus "+tc.name, func(t *testing.T) {
+			resolver := func(_ context.Context, _ string) ([]netip.Addr, error) {
+				return []netip.Addr{pubV4, tc.addr, pubV6}, nil
+			}
+			if err := ValidateExternalDestWithResolver(context.Background(), "dual.example.com:443", clusterIPs, resolver); !errors.Is(err, ErrInvalidExternalDest) {
+				t.Fatalf("mixed %s (%v): err = %v, want ErrInvalidExternalDest", tc.name, tc.addr, err)
+			}
+		})
 	}
 }
