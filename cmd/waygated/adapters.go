@@ -1,12 +1,10 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log/slog"
 	"math"
 	"net/http"
 	"net/netip"
@@ -30,9 +28,15 @@ import (
 var (
 	errPKINotInitialized = errors.New("waygated: mTLS PKI is not initialized; run 'waygated pki init'")
 
-	_ server.NodeController    = (*clustersync.ClusterSyncer)(nil)
-	_ server.SubPreviewer      = (*subPreviewerAdapter)(nil)
-	_ server.UpstreamService   = (*upstreamServiceAdapter)(nil)
+	_ server.NodeController = (*nodeControllerAdapter)(nil)
+	_ interface {
+		SyncUsersLive(context.Context) error
+	} = (*nodeControllerAdapter)(nil)
+	_ server.SubPreviewer    = (*subPreviewerAdapter)(nil)
+	_ server.UpstreamService = (*upstreamServiceAdapter)(nil)
+	_ interface {
+		SetSlotModeWithOptions(context.Context, string, int, string, upstream.SetModeOptions) (*store.EgressSlot, error)
+	} = (*upstreamServiceAdapter)(nil)
 	_ server.IPService         = (*ipServiceAdapter)(nil)
 	_ upstream.Repository      = (*upstreamRepoAdapter)(nil)
 	_ metrics.SampleStore      = (*metricsStoreAdapter)(nil)
@@ -44,6 +48,28 @@ var (
 	_ ipmgmt.ProviderResolver  = (*ipProviderResolverAdapter)(nil)
 	_ ipmgmt.ClusterReconciler = (*clustersync.ClusterSyncer)(nil)
 )
+
+// nodeControllerAdapter bridges ClusterSyncer to server.NodeController and exposes
+// SyncUsersLive so Admin API user mutations trigger live Xray user sync automatically.
+type nodeControllerAdapter struct {
+	syncer *clustersync.ClusterSyncer
+}
+
+func (a *nodeControllerAdapter) SyncNode(ctx context.Context, nodeID int64) (string, error) {
+	return a.syncer.SyncNode(ctx, nodeID)
+}
+
+func (a *nodeControllerAdapter) RestartNode(ctx context.Context, nodeID int64) (string, error) {
+	return a.syncer.RestartNode(ctx, nodeID)
+}
+
+func (a *nodeControllerAdapter) ReconcileCluster(ctx context.Context) error {
+	return a.syncer.ReconcileCluster(ctx)
+}
+
+func (a *nodeControllerAdapter) SyncUsersLive(ctx context.Context) error {
+	return a.syncer.SyncUsersLive(ctx)
+}
 
 // uninitializedPKIClientFactory fails closed on agent RPCs when PKI files have not
 // been generated yet, while allowing waygated serve to boot for initial onboarding.
@@ -94,15 +120,14 @@ func (r *upstreamRepoAdapter) GetSlot(ctx context.Context, slot int) (upstream.S
 func (r *upstreamRepoAdapter) UpsertSlot(ctx context.Context, s upstream.Slot) error {
 	transitUUID := strings.TrimSpace(s.TransitUUID)
 	label := strings.TrimSpace(s.Label)
-	if transitUUID == "" || label == "" {
-		if existing, err := r.store.GetEgressSlot(ctx, s.Slot); err == nil {
-			if transitUUID == "" {
-				transitUUID = existing.TransitUUID
-			}
-			if label == "" {
-				label = existing.Label
-			}
-		}
+
+	existing, gErr := r.store.GetEgressSlot(ctx, s.Slot)
+	existed := gErr == nil
+	if gErr != nil && !errors.Is(gErr, store.ErrNotFound) {
+		return gErr
+	}
+	if existed && transitUUID == "" {
+		transitUUID = existing.TransitUUID
 	}
 	if transitUUID == "" {
 		u, err := generateUUIDv4()
@@ -111,7 +136,7 @@ func (r *upstreamRepoAdapter) UpsertSlot(ctx context.Context, s upstream.Slot) e
 		}
 		transitUUID = u
 	}
-	if label == "" {
+	if !existed && label == "" {
 		if s.Slot == 0 {
 			label = "Direct"
 		} else {
@@ -203,30 +228,12 @@ type upstreamServiceAdapter struct {
 	mgr   *upstream.Manager
 	store *store.Store
 	audit *auth.AuditLogger
-	now   func() time.Time
 }
 
 func (s *upstreamServiceAdapter) CreateUpstream(ctx context.Context, actor string, slot int, name, rawInput string) (*store.Upstream, error) {
 	created, err := s.mgr.Create(ctx, actor, slot, name, rawInput)
 	if err != nil {
 		return nil, err
-	}
-	// Ensure an egress_slots row exists in fail-closed blackhole mode so initial Apply
-	// has a stable transit_uuid and records a blackhole baseline for one-click Rollback.
-	if _, err := s.store.GetEgressSlot(ctx, slot); errors.Is(err, store.ErrNotFound) {
-		tuuid, uErr := generateUUIDv4()
-		if uErr != nil {
-			return nil, uErr
-		}
-		if err := s.store.UpsertEgressSlot(ctx, &store.EgressSlot{
-			Slot:        slot,
-			Mode:        upstream.SlotModeBlackhole,
-			TransitUUID: tuuid,
-			Label:       "Slot " + strconv.Itoa(slot),
-			UpdatedAt:   s.now().UTC(),
-		}); err != nil {
-			return nil, fmt.Errorf("waygated: seed egress slot %d: %w", slot, err)
-		}
 	}
 	return s.store.GetUpstreamByID(ctx, created.ID)
 }
@@ -271,7 +278,11 @@ func (s *upstreamServiceAdapter) ApplyUpstream(ctx context.Context, actor string
 }
 
 func (s *upstreamServiceAdapter) SetSlotMode(ctx context.Context, actor string, slot int, mode string) (*store.EgressSlot, error) {
-	sl, err := s.mgr.SetSlotMode(ctx, actor, slot, mode)
+	return s.SetSlotModeWithOptions(ctx, actor, slot, mode, upstream.SetModeOptions{})
+}
+
+func (s *upstreamServiceAdapter) SetSlotModeWithOptions(ctx context.Context, actor string, slot int, mode string, opts upstream.SetModeOptions) (*store.EgressSlot, error) {
+	sl, err := s.mgr.SetSlotModeWithOptions(ctx, actor, slot, mode, opts)
 	if err != nil {
 		return nil, err
 	}
@@ -412,7 +423,7 @@ func (p *telegramStatusProvider) ClusterStatus(ctx context.Context) (notify.Clus
 	online := 0
 	xrayUp := 0
 	for _, n := range nodes {
-		sample, hasSample := latestNodeMetricSample(ctx, p.store, n.ID, now)
+		sample, hasSample := latestNodeMetricSample(ctx, p.store, n.ID)
 		if n.LastSeenAt != nil || hasSample {
 			if n.LastError == "" || (hasSample && sample.XrayUp) {
 				online++
@@ -438,10 +449,9 @@ func (p *telegramStatusProvider) NodesSummary(ctx context.Context) ([]notify.Nod
 	if err != nil {
 		return nil, err
 	}
-	now := p.now().UTC()
 	out := make([]notify.NodeSummary, 0, len(nodes))
 	for _, n := range nodes {
-		sample, hasSample := latestNodeMetricSample(ctx, p.store, n.ID, now)
+		sample, hasSample := latestNodeMetricSample(ctx, p.store, n.ID)
 		ipHealthy := true
 		if checks, cErr := p.store.GetLatestIPChecks(ctx, n.ID); cErr == nil && len(checks) > 0 {
 			for _, c := range checks {
@@ -583,11 +593,13 @@ func (a *ipNodeUpdaterAdapter) UpdateNodeIPs(ctx context.Context, nodeID int64, 
 	return nil
 }
 
-// ipProviderResolverAdapter loads and decrypts configured providers from SQLite.
+// ipProviderResolverAdapter loads and decrypts configured providers from SQLite,
+// injecting a shared hardened HTTP client so NewProvider never leaks transports per call.
 type ipProviderResolverAdapter struct {
-	store *store.Store
-	box   *crypto.Box
-	opts  []ipmgmt.ProviderOption
+	store      *store.Store
+	box        *crypto.Box
+	httpClient *http.Client
+	opts       []ipmgmt.ProviderOption
 }
 
 func (a *ipProviderResolverAdapter) ResolveProvider(ctx context.Context, providerID int64) (ipmgmt.Provider, error) {
@@ -612,7 +624,12 @@ func (a *ipProviderResolverAdapter) ResolveProvider(ctx context.Context, provide
 			return nil, fmt.Errorf("waygated: parse provider %d config failed", p.ID)
 		}
 	}
-	return ipmgmt.NewProvider(p.Kind, cfgMap, a.opts...)
+	opts := make([]ipmgmt.ProviderOption, 0, len(a.opts)+1)
+	if a.httpClient != nil {
+		opts = append(opts, ipmgmt.WithHTTPClient(a.httpClient))
+	}
+	opts = append(opts, a.opts...)
+	return ipmgmt.NewProvider(p.Kind, cfgMap, opts...)
 }
 
 // ipServiceAdapter implements internal/server.IPService backed by ipmgmt.Monitor & RotationManager.
@@ -681,10 +698,13 @@ func (s *ipServiceAdapter) RunChecks(ctx context.Context, nodeID int64) ([]store
 
 func (s *ipServiceAdapter) PlanRotation(ctx context.Context, actor string, req server.PlanRotationRequest) (*store.IPRotation, error) {
 	planReq := ipmgmt.PlanRequest{
-		NodeID:     req.NodeID,
-		ProviderID: cloneInt64Ptr(req.ProviderID),
-		NewIPv4:    strings.TrimSpace(req.NewIPv4),
-		NewIPv6:    strings.TrimSpace(req.NewIPv6),
+		NodeID:        req.NodeID,
+		ProviderID:    cloneInt64Ptr(req.ProviderID),
+		DNSProviderID: cloneInt64Ptr(req.DNSProviderID),
+		NewIPv4:       strings.TrimSpace(req.NewIPv4),
+		NewIPv6:       strings.TrimSpace(req.NewIPv6),
+		AllocateIPv4:  req.AllocateIPv4,
+		AllocateIPv6:  req.AllocateIPv6,
 	}
 
 	if req.ProviderID != nil {
@@ -697,11 +717,14 @@ func (s *ipServiceAdapter) PlanRotation(ctx context.Context, actor string, req s
 		}
 		switch prov.Kind {
 		case ipmgmt.ProviderKindCloudflare:
-			// Cloudflare is a DNS provider; keep IP allocation manual and attach DNS updates.
-			planReq.DNSProviderID = cloneInt64Ptr(req.ProviderID)
-			planReq.ProviderID = nil
+			// Backwards-compatible shorthand when a Cloudflare provider is supplied in
+			// provider_id without explicit dns_provider_id or cloud IP allocation.
+			if planReq.DNSProviderID == nil && !planReq.AllocateIPv4 && !planReq.AllocateIPv6 {
+				planReq.DNSProviderID = cloneInt64Ptr(req.ProviderID)
+				planReq.ProviderID = nil
+			}
 		case ipmgmt.ProviderKindHetzner, ipmgmt.ProviderKindSprintbox:
-			if planReq.NewIPv4 == "" && planReq.NewIPv6 == "" {
+			if planReq.NewIPv4 == "" && planReq.NewIPv6 == "" && !planReq.AllocateIPv4 && !planReq.AllocateIPv6 {
 				node, err := s.store.GetNodeByID(ctx, req.NodeID)
 				if err != nil {
 					if errors.Is(err, store.ErrNotFound) {
@@ -788,150 +811,6 @@ func (s *ipServiceAdapter) RollbackRotation(ctx context.Context, actor string, r
 	return ipmgmtToStoreRotation(*rot), nil
 }
 
-// adminHTTPMiddleware wraps the Admin/UI server to enforce SecureCookies policy and
-// push live Xray user changes via ClusterSyncer.SyncUsersLive immediately after
-// committed Admin API user mutations (create, patch, delete).
-type adminHTTPMiddleware struct {
-	next          http.Handler
-	syncer        *clustersync.ClusterSyncer
-	syncTimeout   time.Duration
-	secureCookies string
-	logger        *slog.Logger
-}
-
-func (m *adminHTTPMiddleware) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	outWriter := w
-	if m.secureCookies == "always" || m.secureCookies == "never" {
-		outWriter = &cookiePolicyWriter{ResponseWriter: w, mode: m.secureCookies}
-	}
-
-	if m.syncer == nil || !isLiveUserMutationRoute(r.Method, r.URL.Path) {
-		m.next.ServeHTTP(outWriter, r)
-		return
-	}
-
-	rec := newBufferedResponseWriter()
-	m.next.ServeHTTP(rec, r)
-
-	if rec.status == http.StatusOK || rec.status == http.StatusCreated {
-		timeout := m.syncTimeout
-		if timeout <= 0 {
-			timeout = 10 * time.Second
-		}
-		syncCtx, cancel := context.WithTimeout(r.Context(), timeout)
-		if err := m.syncer.SyncUsersLive(syncCtx); err != nil && m.logger != nil {
-			m.logger.Warn("live user sync after user mutation reported errors", "method", r.Method, "error", err.Error())
-		}
-		cancel()
-	}
-
-	rec.flushTo(outWriter)
-}
-
-func isLiveUserMutationRoute(method, path string) bool {
-	if method == http.MethodPost && path == "/api/v1/users" {
-		return true
-	}
-	if method == http.MethodPatch || method == http.MethodDelete {
-		const prefix = "/api/v1/users/"
-		if strings.HasPrefix(path, prefix) {
-			rest := path[len(prefix):]
-			return rest != "" && !strings.Contains(rest, "/")
-		}
-	}
-	return false
-}
-
-type bufferedResponseWriter struct {
-	header http.Header
-	status int
-	body   bytes.Buffer
-}
-
-func newBufferedResponseWriter() *bufferedResponseWriter {
-	return &bufferedResponseWriter{
-		header: make(http.Header),
-		status: http.StatusOK,
-	}
-}
-
-func (b *bufferedResponseWriter) Header() http.Header {
-	return b.header
-}
-
-func (b *bufferedResponseWriter) WriteHeader(code int) {
-	b.status = code
-}
-
-func (b *bufferedResponseWriter) Write(p []byte) (int, error) {
-	return b.body.Write(p)
-}
-
-func (b *bufferedResponseWriter) flushTo(dst http.ResponseWriter) {
-	for k, vals := range b.header {
-		for _, v := range vals {
-			dst.Header().Add(k, v)
-		}
-	}
-	dst.WriteHeader(b.status)
-	_, _ = dst.Write(b.body.Bytes())
-}
-
-type cookiePolicyWriter struct {
-	http.ResponseWriter
-	mode        string
-	wroteHeader bool
-}
-
-func (c *cookiePolicyWriter) WriteHeader(code int) {
-	if !c.wroteHeader {
-		c.rewriteCookies()
-		c.wroteHeader = true
-	}
-	c.ResponseWriter.WriteHeader(code)
-}
-
-func (c *cookiePolicyWriter) Write(p []byte) (int, error) {
-	if !c.wroteHeader {
-		c.WriteHeader(http.StatusOK)
-	}
-	return c.ResponseWriter.Write(p)
-}
-
-func (c *cookiePolicyWriter) rewriteCookies() {
-	cookies := c.Header().Values("Set-Cookie")
-	if len(cookies) == 0 {
-		return
-	}
-	c.Header().Del("Set-Cookie")
-	for _, raw := range cookies {
-		parts := strings.Split(raw, ";")
-		switch c.mode {
-		case "always":
-			hasSecure := false
-			for _, part := range parts {
-				if strings.EqualFold(strings.TrimSpace(part), "secure") {
-					hasSecure = true
-					break
-				}
-			}
-			if !hasSecure {
-				raw += "; Secure"
-			}
-		case "never":
-			kept := make([]string, 0, len(parts))
-			for _, part := range parts {
-				if strings.EqualFold(strings.TrimSpace(part), "secure") {
-					continue
-				}
-				kept = append(kept, part)
-			}
-			raw = strings.Join(kept, ";")
-		}
-		c.Header().Add("Set-Cookie", raw)
-	}
-}
-
 // Conversion & shared helper functions.
 
 func ensureDefaultEgressSlot(ctx context.Context, st *store.Store, now time.Time) error {
@@ -1012,43 +891,30 @@ func listEnrichedFiringAlerts(ctx context.Context, st *store.Store) ([]metrics.A
 }
 
 func matchesNodeActiveIP(n store.Node, check store.IPCheck) bool {
-	ip := strings.TrimSpace(check.IP)
-	if ip == "" {
+	checkAddr, err := netip.ParseAddr(strings.TrimSpace(check.IP))
+	if err != nil || !checkAddr.IsValid() || checkAddr.Zone() != "" {
 		return false
 	}
-	if check.Family == ipmgmt.FamilyIPv4 && strings.TrimSpace(n.PublicIPv4) != "" && ip == strings.TrimSpace(n.PublicIPv4) {
-		return true
+	checkAddr = checkAddr.Unmap()
+
+	switch strings.ToLower(strings.TrimSpace(check.Family)) {
+	case ipmgmt.FamilyIPv4:
+		nodeAddr, err := netip.ParseAddr(strings.TrimSpace(n.PublicIPv4))
+		return err == nil && nodeAddr.IsValid() && nodeAddr.Zone() == "" && checkAddr == nodeAddr.Unmap()
+	case ipmgmt.FamilyIPv6:
+		nodeAddr, err := netip.ParseAddr(strings.TrimSpace(n.PublicIPv6))
+		return err == nil && nodeAddr.IsValid() && nodeAddr.Zone() == "" && checkAddr == nodeAddr.Unmap()
+	default:
+		return false
 	}
-	if check.Family == ipmgmt.FamilyIPv6 && strings.TrimSpace(n.PublicIPv6) != "" && ip == strings.TrimSpace(n.PublicIPv6) {
-		return true
-	}
-	return false
 }
 
-type latestMetricSampleGetter interface {
-	GetLatestMetricSample(ctx context.Context, nodeID int64) (*store.MetricSample, error)
-}
-
-func latestNodeMetricSample(ctx context.Context, st *store.Store, nodeID int64, now time.Time) (store.MetricSample, bool) {
-	if getter, ok := any(st).(latestMetricSampleGetter); ok {
-		sample, err := getter.GetLatestMetricSample(ctx, nodeID)
-		if err == nil && sample != nil {
-			return *sample, true
-		}
+func latestNodeMetricSample(ctx context.Context, st *store.Store, nodeID int64) (store.MetricSample, bool) {
+	sample, err := st.GetLatestMetricSample(ctx, nodeID)
+	if err != nil || sample == nil {
 		return store.MetricSample{}, false
 	}
-	toTS := now.Unix() + 60
-	for _, lookback := range []time.Duration{time.Hour, 24 * time.Hour, 15 * 24 * time.Hour} {
-		fromTS := now.Add(-lookback).Unix()
-		if fromTS < 0 {
-			fromTS = 0
-		}
-		samples, err := st.ListMetricSamples(ctx, nodeID, fromTS, toTS)
-		if err == nil && len(samples) > 0 {
-			return samples[len(samples)-1], true
-		}
-	}
-	return store.MetricSample{}, false
+	return *sample, true
 }
 
 func toMonitoredNode(n store.Node, forceEnabled bool) ipmgmt.MonitoredNode {

@@ -4,24 +4,29 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"crypto/tls"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/prorok210/waygate/internal/auth"
 	"github.com/prorok210/waygate/internal/config"
 	"github.com/prorok210/waygate/internal/crypto"
+	"github.com/prorok210/waygate/internal/ipmgmt"
 	"github.com/prorok210/waygate/internal/pki"
 	"github.com/prorok210/waygate/internal/store"
+	"github.com/prorok210/waygate/internal/upstream"
 	"github.com/prorok210/waygate/web"
 )
 
@@ -470,36 +475,263 @@ func TestServeFailClosedBadConfigAndPartialPKI(t *testing.T) {
 	}
 }
 
-func TestCookiePolicyWriter(t *testing.T) {
-	baseHandler := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		http.SetCookie(w, &http.Cookie{Name: "waygate_session", Value: "x", HttpOnly: true, Path: "/"})
-		http.SetCookie(w, &http.Cookie{Name: "waygate_csrf", Value: "y", Secure: true, Path: "/"})
-		w.Header().Add("Set-Cookie", "compact=z;Path=/;Secure")
-		w.WriteHeader(http.StatusOK)
+func TestSecureCookiesAndAdapters(t *testing.T) {
+	t.Run("secure_cookies_policy", func(t *testing.T) {
+		pwd := randomTestPassword(t)
+		loginPayload, err := json.Marshal(map[string]string{
+			"username": "admin",
+			"password": pwd,
+		})
+		if err != nil {
+			t.Fatalf("marshal login payload: %v", err)
+		}
+
+		for _, tc := range []struct {
+			name       string
+			policy     string
+			useTLS     bool
+			wantSecure bool
+		}{
+			{name: "always_http", policy: "always", useTLS: false, wantSecure: true},
+			{name: "never_tls", policy: "never", useTLS: true, wantSecure: false},
+			{name: "auto_http", policy: "auto", useTLS: false, wantSecure: false},
+			{name: "auto_tls", policy: "auto", useTLS: true, wantSecure: true},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				dataDir := filepath.Join(t.TempDir(), "data")
+				cfg := config.Default()
+				cfg.DataDir = dataDir
+				cfg.DBPath = filepath.Join(dataDir, "waygate.db")
+				cfg.MasterKeyPath = filepath.Join(dataDir, "master.key")
+				cfg.PKIDir = filepath.Join(dataDir, "pki")
+				cfg.SecureCookies = tc.policy
+
+				app, err := NewApp(&cfg)
+				if err != nil {
+					t.Fatalf("NewApp(%s): %v", tc.policy, err)
+				}
+				t.Cleanup(func() { _ = app.Close(context.Background()) })
+
+				if _, err := app.authMgr.CreateAdmin(context.Background(), "admin", pwd); err != nil {
+					t.Fatalf("CreateAdmin: %v", err)
+				}
+
+				req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/login", bytes.NewReader(loginPayload))
+				req.Header.Set("Content-Type", "application/json")
+				if tc.useTLS {
+					req.TLS = &tls.ConnectionState{}
+				}
+				rec := httptest.NewRecorder()
+				app.adminServer.Handler.ServeHTTP(rec, req)
+				if rec.Code != http.StatusOK {
+					t.Fatalf("login status = %d, want 200; body=%s", rec.Code, rec.Body.String())
+				}
+
+				rawCookies := rec.Header().Values("Set-Cookie")
+				if len(rawCookies) < 2 {
+					t.Fatalf("expected session + csrf Set-Cookie headers, got %v", rawCookies)
+				}
+				for _, sc := range rawCookies {
+					count := strings.Count(strings.ToLower(sc), "; secure")
+					if tc.wantSecure && count != 1 {
+						t.Fatalf("policy=%s tls=%t expected exactly one Secure attribute, got %q", tc.policy, tc.useTLS, sc)
+					}
+					if !tc.wantSecure && strings.Contains(strings.ToLower(sc), "secure") {
+						t.Fatalf("policy=%s tls=%t expected no Secure attribute, got %q", tc.policy, tc.useTLS, sc)
+					}
+				}
+			})
+		}
 	})
 
-	// always: every cookie has Secure exactly once.
-	recAlways := httptest.NewRecorder()
-	mwAlways := &adminHTTPMiddleware{next: baseHandler, secureCookies: "always"}
-	mwAlways.ServeHTTP(recAlways, httptest.NewRequest(http.MethodGet, "/api/v1/health", nil))
-	for _, sc := range recAlways.Header().Values("Set-Cookie") {
-		if strings.Count(strings.ToLower(sc), "secure") != 1 {
-			t.Fatalf("mode=always expected exactly one Secure attribute, got %q", sc)
-		}
-	}
+	t.Run("shared_provider_http_client", func(t *testing.T) {
+		dataDir := filepath.Join(t.TempDir(), "data")
+		cfg := config.Default()
+		cfg.DataDir = dataDir
+		cfg.DBPath = filepath.Join(dataDir, "waygate.db")
+		cfg.MasterKeyPath = filepath.Join(dataDir, "master.key")
+		cfg.PKIDir = filepath.Join(dataDir, "pki")
 
-	// never: no cookie has Secure.
-	recNever := httptest.NewRecorder()
-	mwNever := &adminHTTPMiddleware{next: baseHandler, secureCookies: "never"}
-	mwNever.ServeHTTP(recNever, httptest.NewRequest(http.MethodGet, "/api/v1/health", nil))
-	for _, sc := range recNever.Header().Values("Set-Cookie") {
-		if strings.Contains(strings.ToLower(sc), "secure") {
-			t.Fatalf("mode=never expected no Secure cookie, got %q", sc)
+		app, err := NewApp(&cfg)
+		if err != nil {
+			t.Fatalf("NewApp: %v", err)
 		}
-	}
+		if app.providerHTTPClient == nil {
+			t.Fatalf("expected App.providerHTTPClient to be initialized")
+		}
+
+		// Verify ProviderResolver injects the shared httpClient into every resolved provider
+		// instead of allocating a fresh transport per ResolveProvider call.
+		var calls atomic.Int32
+		sharedRT := roundTripperFunc(func(req *http.Request) (*http.Response, error) {
+			calls.Add(1)
+			return &http.Response{
+				StatusCode: http.StatusOK,
+				Header:     http.Header{"Content-Type": []string{"application/json"}},
+				Body: io.NopCloser(strings.NewReader(
+					`{"success":true,"errors":[],"result":[{"id":"r1","type":"A","name":"exit.example.com","content":"198.51.100.10","ttl":120,"proxied":false}]}`,
+				)),
+				Request: req,
+			}, nil
+		})
+		sharedClient := &http.Client{Transport: sharedRT, Timeout: 5 * time.Second}
+
+		encCfg, err := app.box.EncryptString(`{"api_token":"test-cf-token-shared-rt","zone_id":"zone-example-01"}`)
+		if err != nil {
+			t.Fatalf("EncryptString: %v", err)
+		}
+		prov := &store.Provider{
+			Name:      "cf-shared",
+			Kind:      ipmgmt.ProviderKindCloudflare,
+			ConfigEnc: encCfg,
+		}
+		if err := app.store.CreateProvider(context.Background(), prov); err != nil {
+			t.Fatalf("CreateProvider: %v", err)
+		}
+
+		resolver := &ipProviderResolverAdapter{
+			store:      app.store,
+			box:        app.box,
+			httpClient: sharedClient,
+		}
+		for i := 0; i < 2; i++ {
+			resolved, err := resolver.ResolveProvider(context.Background(), prov.ID)
+			if err != nil {
+				t.Fatalf("ResolveProvider(%d): %v", i, err)
+			}
+			dnsProv, ok := resolved.(ipmgmt.DNSProvider)
+			if !ok {
+				t.Fatalf("expected DNSProvider, got %T", resolved)
+			}
+			// Trigger GET + PUT against our shared RoundTripper to prove sharedClient was wired.
+			_, _ = dnsProv.UpdateRecords(context.Background(), ipmgmt.DNSUpdateRequest{
+				Records: []ipmgmt.DNSRecord{{Type: "A", Name: "exit.example.com", Content: "203.0.113.10"}},
+			})
+		}
+		if calls.Load() < 2 {
+			t.Fatalf("expected shared RoundTripper to serve provider requests, calls=%d", calls.Load())
+		}
+
+		if err := app.Close(context.Background()); err != nil {
+			t.Fatalf("App.Close: %v", err)
+		}
+	})
+
+	t.Run("upstream_adapter_label_forwarding", func(t *testing.T) {
+		ctx := context.Background()
+		dataDir := filepath.Join(t.TempDir(), "data")
+		st, err := store.Open(filepath.Join(dataDir, "waygate.db"))
+		if err != nil {
+			t.Fatalf("store.Open: %v", err)
+		}
+		t.Cleanup(func() { _ = st.Close() })
+
+		key, err := crypto.LoadOrCreateKey(filepath.Join(dataDir, "master.key"))
+		if err != nil {
+			t.Fatalf("LoadOrCreateKey: %v", err)
+		}
+		box, err := crypto.NewBox(key)
+		crypto.SecureZero(key)
+		if err != nil {
+			t.Fatalf("NewBox: %v", err)
+		}
+		authMgr, err := auth.NewManager(auth.ManagerConfig{Store: st, Cipher: box})
+		if err != nil {
+			t.Fatalf("auth.NewManager: %v", err)
+		}
+
+		reconciler := &stubClusterReconciler{}
+		prober := &stubExitProber{}
+		mgr, err := upstream.NewManager(upstream.ManagerConfig{
+			Repo:            &upstreamRepoAdapter{store: st},
+			Cipher:          box,
+			Prober:          prober,
+			Reconciler:      reconciler,
+			Audit:           authMgr.Audit(),
+			DefaultProbeURL: "http://198.51.100.99/ip",
+		})
+		if err != nil {
+			t.Fatalf("upstream.NewManager: %v", err)
+		}
+		adapter := &upstreamServiceAdapter{mgr: mgr, store: st, audit: authMgr.Audit()}
+
+		created, err := adapter.CreateUpstream(ctx, "admin", 1, "socks-us", "socks5://203.0.113.50:1080#socks-us")
+		if err != nil {
+			t.Fatalf("CreateUpstream: %v", err)
+		}
+		if _, err := adapter.ProbeUpstream(ctx, 1, created.ID, "http://198.51.100.99/ip"); err != nil {
+			t.Fatalf("ProbeUpstream: %v", err)
+		}
+
+		lblApply := "US Residential"
+		applied, err := adapter.ApplyUpstream(ctx, "admin", 1, created.ID, upstream.ApplyOptions{Label: &lblApply})
+		if err != nil {
+			t.Fatalf("ApplyUpstream with label: %v", err)
+		}
+		if applied.Label != lblApply {
+			t.Fatalf("applied slot label = %q, want %q", applied.Label, lblApply)
+		}
+
+		lblMode := "Direct Fallback"
+		switched, err := adapter.SetSlotModeWithOptions(ctx, "admin", 1, upstream.SlotModeDirect, upstream.SetModeOptions{Label: &lblMode})
+		if err != nil {
+			t.Fatalf("SetSlotModeWithOptions: %v", err)
+		}
+		if switched.Mode != upstream.SlotModeDirect || switched.Label != lblMode {
+			t.Fatalf("switched slot = (%q, %q), want (%q, %q)", switched.Mode, switched.Label, upstream.SlotModeDirect, lblMode)
+		}
+
+		// Reconcile failure must atomically revert both mode and label.
+		reconciler.failNext = true
+		lblFailed := "Should Revert"
+		if _, err := adapter.SetSlotModeWithOptions(ctx, "admin", 1, upstream.SlotModeBlackhole, upstream.SetModeOptions{Label: &lblFailed}); err == nil {
+			t.Fatalf("expected SetSlotModeWithOptions to fail when reconcile fails")
+		}
+		reverted, err := st.GetEgressSlot(ctx, 1)
+		if err != nil {
+			t.Fatalf("GetEgressSlot after revert: %v", err)
+		}
+		if reverted.Mode != upstream.SlotModeDirect || reverted.Label != lblMode {
+			t.Fatalf("reverted slot = (%q, %q), want (%q, %q)", reverted.Mode, reverted.Label, upstream.SlotModeDirect, lblMode)
+		}
+
+		// Clearing label explicitly to "" must persist rather than retaining stale label.
+		emptyLbl := ""
+		cleared, err := adapter.SetSlotModeWithOptions(ctx, "admin", 1, upstream.SlotModeBlackhole, upstream.SetModeOptions{Label: &emptyLbl})
+		if err != nil {
+			t.Fatalf("SetSlotModeWithOptions(clear label): %v", err)
+		}
+		if cleared.Label != "" {
+			t.Fatalf("cleared slot label = %q, want empty", cleared.Label)
+		}
+	})
 
 	// Verify helper error sentinel stays clear.
 	if !errors.Is(errPKINotInitialized, errPKINotInitialized) {
 		t.Fatalf("unexpected sentinel error behavior")
 	}
+}
+
+type roundTripperFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripperFunc) RoundTrip(r *http.Request) (*http.Response, error) {
+	return f(r)
+}
+
+type stubExitProber struct{}
+
+func (stubExitProber) ProbeOutbound(_ context.Context, _ json.RawMessage, _ string, _ time.Duration) (upstream.ProbeResult, error) {
+	return upstream.ProbeResult{OK: true, RTTMs: 12, EgressIP: "203.0.113.50", ProbedAt: time.Now().UTC()}, nil
+}
+
+type stubClusterReconciler struct {
+	failNext bool
+}
+
+func (r *stubClusterReconciler) ReconcileCluster(_ context.Context) error {
+	if r.failNext {
+		r.failNext = false
+		return errors.New("simulated reconcile error")
+	}
+	return nil
 }

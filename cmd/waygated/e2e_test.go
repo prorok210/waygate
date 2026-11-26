@@ -21,6 +21,7 @@ import (
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -137,6 +138,24 @@ func (g *e2eGRPCClient) Calls() []e2eGRPCCall {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	return append([]e2eGRPCCall(nil), g.calls...)
+}
+
+func (g *e2eGRPCClient) ResetCalls() {
+	g.mu.Lock()
+	g.calls = nil
+	g.mu.Unlock()
+}
+
+func (g *e2eGRPCClient) CountCalls(op, email, tag string) int {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	count := 0
+	for _, c := range g.calls {
+		if c.op == op && c.email == email && (tag == "" || c.tag == tag) {
+			count++
+		}
+	}
+	return count
 }
 
 // e2eSOCKSProbeLauncher runs an in-process RFC 1928 SOCKS5 server on the isolated
@@ -661,6 +680,20 @@ func (c *apiClient) do(method, path string, body any, sendCSRF bool) (*http.Resp
 	return resp, raw
 }
 
+func (c *apiClient) sessionCookieValue() string {
+	c.t.Helper()
+	u, err := url.Parse(c.baseURL + "/")
+	if err != nil {
+		c.t.Fatalf("parse baseURL: %v", err)
+	}
+	for _, ck := range c.http.Jar.Cookies(u) {
+		if ck.Name == auth.SessionCookieName {
+			return ck.Value
+		}
+	}
+	return ""
+}
+
 func (c *apiClient) mustJSON(method, path string, body any, wantStatus int, dst any) []byte {
 	c.t.Helper()
 	resp, raw := c.do(method, path, body, true)
@@ -891,10 +924,44 @@ func TestWaygatedEndToEndJourney(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GenerateTOTPCode(enable): %v", err)
 	}
+	sessBeforeEnable := api.sessionCookieValue()
+	if sessBeforeEnable == "" {
+		t.Fatalf("expected active session cookie before TOTP enable")
+	}
 	var totpEnable server.TOTPEnableResponse
 	api.mustJSON(http.MethodPost, "/api/v1/auth/totp/enable", map[string]string{"code": enableCode}, http.StatusOK, &totpEnable)
-	if !totpEnable.TOTPEnabled || len(totpEnable.RecoveryCodes) != auth.RecoveryCodeCount {
+	if !totpEnable.TOTPEnabled || len(totpEnable.RecoveryCodes) != auth.RecoveryCodeCount || totpEnable.CSRFToken == "" {
 		t.Fatalf("unexpected TOTP enable response: %+v", totpEnable)
+	}
+	if totpEnable.CSRFToken == loginRes.CSRFToken {
+		t.Fatalf("expected TOTP enable to rotate csrf_token")
+	}
+	sessAfterEnable := api.sessionCookieValue()
+	if sessAfterEnable == "" || sessAfterEnable == sessBeforeEnable {
+		t.Fatalf("expected TOTP enable to rotate session cookie")
+	}
+	api.csrfToken = totpEnable.CSRFToken
+
+	// Old session cookie MUST be rejected with 401 after TOTP enable rotation.
+	staleReq, err := http.NewRequest(http.MethodGet, "http://"+app.AdminAddr()+"/api/v1/auth/me", nil)
+	if err != nil {
+		t.Fatalf("NewRequest stale /auth/me: %v", err)
+	}
+	staleReq.AddCookie(&http.Cookie{Name: auth.SessionCookieName, Value: sessBeforeEnable})
+	staleResp, err := (&http.Client{Timeout: 5 * time.Second}).Do(staleReq)
+	if err != nil {
+		t.Fatalf("stale /auth/me request: %v", err)
+	}
+	_ = staleResp.Body.Close()
+	if staleResp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("stale session after TOTP enable status = %d, want 401", staleResp.StatusCode)
+	}
+
+	// Rotated session + fresh CSRF token succeed on /auth/me and /auth/logout.
+	var meAfterEnable server.MeResponse
+	api.mustJSON(http.MethodGet, "/api/v1/auth/me", nil, http.StatusOK, &meAfterEnable)
+	if !meAfterEnable.Admin.TOTPEnabled || meAfterEnable.CSRFToken != totpEnable.CSRFToken {
+		t.Fatalf("unexpected /auth/me after TOTP enable: %+v", meAfterEnable)
 	}
 
 	// Logout, advance clock by 35s to next TOTP window, and verify 2FA login challenge + verify flow!
@@ -1017,8 +1084,11 @@ func TestWaygatedEndToEndJourney(t *testing.T) {
 	}
 
 	// =========================================================================
-	// 4. Create user -> live sync to agents -> fetch ALL 4 sub formats on isolated Sub listener
+	// 4. Create user -> live sync to agents (WITHOUT /nodes/{id}/sync) -> fetch ALL 4 sub formats
 	// =========================================================================
+	exitAgent.grpc.ResetCalls()
+	relayAgent.grpc.ResetCalls()
+
 	var alice server.UserDTO
 	api.mustJSON(http.MethodPost, "/api/v1/users", map[string]any{
 		"username":            "alice",
@@ -1030,11 +1100,30 @@ func TestWaygatedEndToEndJourney(t *testing.T) {
 		t.Fatalf("unexpected user DTO: %+v", alice)
 	}
 
-	// Verify live user sync pushed alice to BOTH agents without ever touching transit-* inbounds.
+	// Verify live user sync pushed alice ONCE to BOTH agents automatically (via server -> nodeControllerAdapter.SyncUsersLive)
+	// without ever calling /nodes/{id}/sync or touching transit-* inbounds.
 	assertAgentGRPCAdded(t, exitAgent.grpc, "alice", "direct-v4")
 	assertAgentGRPCAdded(t, relayAgent.grpc, "alice", "slot-0-v4")
+	if got := exitAgent.grpc.CountCalls("add", "alice", "direct-v4"); got != 1 {
+		t.Fatalf("expected exactly 1 live AddUser on exit direct-v4 (no duplicate sync), got %d", got)
+	}
+	if got := relayAgent.grpc.CountCalls("add", "alice", "slot-0-v4"); got != 1 {
+		t.Fatalf("expected exactly 1 live AddUser on relay slot-0-v4 (no duplicate sync), got %d", got)
+	}
 	assertNoProtectedInboundTouched(t, exitAgent.grpc)
 	assertNoProtectedInboundTouched(t, relayAgent.grpc)
+
+	var userCreateAudit struct {
+		Items []server.AuditDTO `json:"items"`
+	}
+	api.mustJSON(http.MethodGet, "/api/v1/audit?action=user.create&limit=5", nil, http.StatusOK, &userCreateAudit)
+	if len(userCreateAudit.Items) == 0 {
+		t.Fatalf("expected user.create audit entry")
+	}
+	var createMeta map[string]any
+	if err := json.Unmarshal(userCreateAudit.Items[0].Meta, &createMeta); err != nil || createMeta["live_sync_ok"] != true {
+		t.Fatalf("expected user.create audit with live_sync_ok=true, got meta=%s (err=%v)", string(userCreateAudit.Items[0].Meta), err)
+	}
 
 	// Admin subscription preview endpoint includes inline SVG QR.
 	var subPreview server.SubscriptionPreviewDTO
@@ -1099,14 +1188,18 @@ func TestWaygatedEndToEndJourney(t *testing.T) {
 	}
 
 	// =========================================================================
-	// 5. Disable user -> verify ALL 4 formats return zero active proxy nodes
+	// 5. Disable user -> auto live sync RemoveUser -> verify ALL 4 formats return zero active proxy nodes
 	// =========================================================================
+	exitAgent.grpc.ResetCalls()
+	relayAgent.grpc.ResetCalls()
+
 	api.mustJSON(http.MethodPatch, fmt.Sprintf("/api/v1/users/%d", alice.ID), map[string]any{
 		"status": "disabled",
 	}, http.StatusOK, &alice)
 	if alice.Status != "disabled" {
 		t.Fatalf("alice status = %q, want disabled", alice.Status)
 	}
+	assertAgentGRPCRemoved(t, exitAgent.grpc, "alice")
 	assertAgentGRPCRemoved(t, relayAgent.grpc, "alice")
 
 	for _, fmtName := range []string{"vless", "singbox", "clash"} {
@@ -1252,13 +1345,14 @@ func TestWaygatedEndToEndJourney(t *testing.T) {
 		t.Fatalf("expected exit agent isolated prober to execute socks5 probe; count=%d", probedCount)
 	}
 
-	// Apply upstream on slot 1 -> reconciles BOTH exit & relay agents.
+	// Apply upstream on slot 1 (with optional label) -> reconciles BOTH exit & relay agents.
 	var appliedSlot server.SlotDTO
 	api.mustJSON(http.MethodPost, "/api/v1/slots/1/apply", map[string]any{
 		"mode":        "upstream",
 		"upstream_id": createdUp.ID,
+		"label":       "US Socks",
 	}, http.StatusOK, &appliedSlot)
-	if appliedSlot.Mode != "upstream" || appliedSlot.ActiveUpstreamID == nil || *appliedSlot.ActiveUpstreamID != createdUp.ID {
+	if appliedSlot.Mode != "upstream" || appliedSlot.ActiveUpstreamID == nil || *appliedSlot.ActiveUpstreamID != createdUp.ID || appliedSlot.Label != "US Socks" {
 		t.Fatalf("unexpected applied slot: %+v", appliedSlot)
 	}
 	if !strings.Contains(string(exitAgent.runner.LastConfig()), `"egress-1"`) || !strings.Contains(string(exitAgent.runner.LastConfig()), `"203.0.113.50"`) {
@@ -1391,6 +1485,750 @@ func TestWaygatedEndToEndJourney(t *testing.T) {
 	}
 
 	// Allow HTTP transport idle-conn goroutines a brief moment to settle.
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if runtime.NumGoroutine() <= baselineGoroutines+12 {
+			break
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+	if cur := runtime.NumGoroutine(); cur > baselineGoroutines+12 {
+		t.Fatalf("potential goroutine leak after shutdown: baseline=%d current=%d", baselineGoroutines, cur)
+	}
+}
+
+func TestWaygatedTOTPSessionRotationAndSecureCookiesE2E(t *testing.T) {
+	baseDir := t.TempDir()
+	dataDir := filepath.Join(baseDir, "data")
+	cfgPath := writeTestConfigFile(t, baseDir, map[string]any{
+		"data_dir":       dataDir,
+		"secure_cookies": "always",
+	})
+
+	adminPwd := randomTestPassword(t)
+	var out, errBuf bytes.Buffer
+	if code := run([]string{
+		"admin", "init", "--config", cfgPath, "--username", "admin", "--password-stdin",
+	}, strings.NewReader(adminPwd+"\n"), &out, &errBuf, noEnv); code != 0 {
+		t.Fatalf("admin init failed (%d): %s", code, errBuf.String())
+	}
+
+	cfg, err := config.LoadWithEnv(cfgPath, noEnv)
+	if err != nil {
+		t.Fatalf("config.LoadWithEnv: %v", err)
+	}
+	adminLn, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen admin: %v", err)
+	}
+	subLn, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		_ = adminLn.Close()
+		t.Fatalf("listen sub: %v", err)
+	}
+
+	var clockMu sync.Mutex
+	curTime := time.Date(2026, 6, 15, 12, 0, 0, 0, time.UTC)
+	clockFn := func() time.Time {
+		clockMu.Lock()
+		defer clockMu.Unlock()
+		return curTime
+	}
+	advanceClock := func(d time.Duration) {
+		clockMu.Lock()
+		curTime = curTime.Add(d)
+		clockMu.Unlock()
+	}
+
+	app, err := NewApp(
+		cfg,
+		WithClock(clockFn),
+		WithListeners(adminLn, subLn),
+		WithSessionCleanupInterval(time.Hour),
+	)
+	if err != nil {
+		t.Fatalf("NewApp: %v", err)
+	}
+	appCtx, appCancel := context.WithCancel(context.Background())
+	if err := app.Start(appCtx); err != nil {
+		appCancel()
+		t.Fatalf("App.Start: %v", err)
+	}
+	t.Cleanup(func() {
+		appCancel()
+		shutCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if err := app.Close(shutCtx); err != nil {
+			t.Errorf("App.Close: %v", err)
+		}
+	})
+
+	// Raw HTTP client (without cookiejar) so we can inspect Secure cookies over loopback HTTP
+	// and explicitly test stale vs rotated session cookies.
+	rawClient := &http.Client{Timeout: 5 * time.Second}
+	t.Cleanup(rawClient.CloseIdleConnections)
+	adminBase := "http://" + app.AdminAddr()
+
+	doRaw := func(method, path string, body any, sessCookie, csrf string) (*http.Response, []byte) {
+		t.Helper()
+		var reader io.Reader
+		if body != nil {
+			b, mErr := json.Marshal(body)
+			if mErr != nil {
+				t.Fatalf("marshal %s %s: %v", method, path, mErr)
+			}
+			reader = bytes.NewReader(b)
+		}
+		req, rErr := http.NewRequest(method, adminBase+path, reader)
+		if rErr != nil {
+			t.Fatalf("NewRequest %s %s: %v", method, path, rErr)
+		}
+		if body != nil {
+			req.Header.Set("Content-Type", "application/json")
+		}
+		if sessCookie != "" {
+			req.AddCookie(&http.Cookie{Name: auth.SessionCookieName, Value: sessCookie})
+		}
+		if csrf != "" {
+			req.Header.Set(auth.CSRFHeaderName, csrf)
+		}
+		resp, dErr := rawClient.Do(req)
+		if dErr != nil {
+			t.Fatalf("HTTP %s %s: %v", method, path, dErr)
+		}
+		raw, readErr := io.ReadAll(resp.Body)
+		_ = resp.Body.Close()
+		if readErr != nil {
+			t.Fatalf("read %s %s: %v", method, path, readErr)
+		}
+		return resp, raw
+	}
+
+	assertSessionAndCSRFCookiesSecure := func(resp *http.Response, step string) (sessVal, csrfVal string) {
+		t.Helper()
+		var gotSess, gotCSRF *http.Cookie
+		for _, ck := range resp.Cookies() {
+			switch ck.Name {
+			case auth.SessionCookieName:
+				gotSess = ck
+			case auth.CSRFCookieName:
+				gotCSRF = ck
+			}
+		}
+		if gotSess == nil || gotCSRF == nil {
+			t.Fatalf("%s: expected both %s and %s cookies, got %v", step, auth.SessionCookieName, auth.CSRFCookieName, resp.Cookies())
+		}
+		if !gotSess.Secure || !gotSess.HttpOnly || gotSess.SameSite != http.SameSiteStrictMode {
+			t.Fatalf("%s: session cookie missing Secure/HttpOnly/SameSite=Strict: %+v", step, gotSess)
+		}
+		if !gotCSRF.Secure || gotCSRF.HttpOnly || gotCSRF.SameSite != http.SameSiteStrictMode {
+			t.Fatalf("%s: CSRF cookie missing Secure/non-HttpOnly/SameSite=Strict: %+v", step, gotCSRF)
+		}
+		return gotSess.Value, gotCSRF.Value
+	}
+
+	// 1. Login with secure_cookies="always" -> emits Secure flag on both session & CSRF cookies.
+	loginResp, loginRaw := doRaw(http.MethodPost, "/api/v1/auth/login", map[string]string{
+		"username": "admin",
+		"password": adminPwd,
+	}, "", "")
+	if loginResp.StatusCode != http.StatusOK {
+		t.Fatalf("login status = %d, body=%s", loginResp.StatusCode, string(loginRaw))
+	}
+	sess1, csrfCookie1 := assertSessionAndCSRFCookiesSecure(loginResp, "login")
+	var loginRes server.LoginResponse
+	if err := json.Unmarshal(loginRaw, &loginRes); err != nil || !loginRes.Authenticated || loginRes.CSRFToken != csrfCookie1 {
+		t.Fatalf("unexpected login response: %+v (err=%v)", loginRes, err)
+	}
+
+	// 2. TOTP setup & enable -> rotates session cookie + returns fresh csrf_token + Secure cookies.
+	setupResp, setupRaw := doRaw(http.MethodPost, "/api/v1/auth/totp/setup", map[string]any{}, sess1, loginRes.CSRFToken)
+	if setupResp.StatusCode != http.StatusOK {
+		t.Fatalf("totp setup status = %d, body=%s", setupResp.StatusCode, string(setupRaw))
+	}
+	var setupRes server.TOTPSetupResponse
+	if err := json.Unmarshal(setupRaw, &setupRes); err != nil || setupRes.Secret == "" {
+		t.Fatalf("decode totp setup: %v (%s)", err, string(setupRaw))
+	}
+
+	enableCode, err := auth.GenerateTOTPCode(setupRes.Secret, clockFn())
+	if err != nil {
+		t.Fatalf("GenerateTOTPCode(enable): %v", err)
+	}
+	enableResp, enableRaw := doRaw(http.MethodPost, "/api/v1/auth/totp/enable", map[string]string{
+		"code": enableCode,
+	}, sess1, loginRes.CSRFToken)
+	if enableResp.StatusCode != http.StatusOK {
+		t.Fatalf("totp enable status = %d, body=%s", enableResp.StatusCode, string(enableRaw))
+	}
+	sess2, csrfCookie2 := assertSessionAndCSRFCookiesSecure(enableResp, "totp/enable")
+	var enableRes server.TOTPEnableResponse
+	if err := json.Unmarshal(enableRaw, &enableRes); err != nil || !enableRes.TOTPEnabled || enableRes.CSRFToken != csrfCookie2 {
+		t.Fatalf("unexpected totp enable response: %+v (err=%v)", enableRes, err)
+	}
+	if sess2 == "" || sess2 == sess1 {
+		t.Fatalf("totp/enable did not rotate session cookie")
+	}
+	if enableRes.CSRFToken == "" || enableRes.CSRFToken == loginRes.CSRFToken {
+		t.Fatalf("totp/enable did not rotate csrf_token")
+	}
+
+	// Old session cookie MUST be rejected with 401; new session + old CSRF MUST be rejected with 403.
+	if resp, _ := doRaw(http.MethodGet, "/api/v1/auth/me", nil, sess1, ""); resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("old session after totp/enable status = %d, want 401", resp.StatusCode)
+	}
+	if resp, _ := doRaw(http.MethodPost, "/api/v1/auth/logout", map[string]any{}, sess2, loginRes.CSRFToken); resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("new session + old CSRF status = %d, want 403", resp.StatusCode)
+	}
+
+	// New session succeeds on /auth/me and refreshes Secure CSRF cookie.
+	meResp, meRaw := doRaw(http.MethodGet, "/api/v1/auth/me", nil, sess2, "")
+	if meResp.StatusCode != http.StatusOK {
+		t.Fatalf("new session /auth/me status = %d, body=%s", meResp.StatusCode, string(meRaw))
+	}
+	var meRes server.MeResponse
+	if err := json.Unmarshal(meRaw, &meRes); err != nil || !meRes.Admin.TOTPEnabled || meRes.CSRFToken != enableRes.CSRFToken {
+		t.Fatalf("unexpected /auth/me response: %+v (err=%v)", meRes, err)
+	}
+	foundSecureCSRF := false
+	for _, ck := range meResp.Cookies() {
+		if ck.Name == auth.CSRFCookieName && ck.Secure {
+			foundSecureCSRF = true
+		}
+	}
+	if !foundSecureCSRF {
+		t.Fatalf("/auth/me did not emit Secure CSRF cookie under secure_cookies=always")
+	}
+
+	// 3. Advance clock to next TOTP step -> TOTP disable rotates session cookie + returns fresh csrf_token.
+	advanceClock(35 * time.Second)
+	disableCode, err := auth.GenerateTOTPCode(setupRes.Secret, clockFn())
+	if err != nil {
+		t.Fatalf("GenerateTOTPCode(disable): %v", err)
+	}
+	disableResp, disableRaw := doRaw(http.MethodPost, "/api/v1/auth/totp/disable", map[string]string{
+		"password": adminPwd,
+		"code":     disableCode,
+	}, sess2, enableRes.CSRFToken)
+	if disableResp.StatusCode != http.StatusOK {
+		t.Fatalf("totp disable status = %d, body=%s", disableResp.StatusCode, string(disableRaw))
+	}
+	sess3, csrfCookie3 := assertSessionAndCSRFCookiesSecure(disableResp, "totp/disable")
+	var disableRes server.TOTPDisableResponse
+	if err := json.Unmarshal(disableRaw, &disableRes); err != nil || disableRes.TOTPEnabled || disableRes.CSRFToken != csrfCookie3 {
+		t.Fatalf("unexpected totp disable response: %+v (err=%v)", disableRes, err)
+	}
+	if sess3 == "" || sess3 == sess2 || sess3 == sess1 {
+		t.Fatalf("totp/disable did not rotate session cookie")
+	}
+	if disableRes.CSRFToken == "" || disableRes.CSRFToken == enableRes.CSRFToken {
+		t.Fatalf("totp/disable did not rotate csrf_token")
+	}
+
+	// Session from before disable MUST be rejected with 401.
+	if resp, _ := doRaw(http.MethodGet, "/api/v1/auth/me", nil, sess2, ""); resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("old session after totp/disable status = %d, want 401", resp.StatusCode)
+	}
+
+	// New session + fresh CSRF token succeed on /auth/me and /auth/logout.
+	meResp2, meRaw2 := doRaw(http.MethodGet, "/api/v1/auth/me", nil, sess3, "")
+	if meResp2.StatusCode != http.StatusOK {
+		t.Fatalf("rotated session /auth/me after disable status = %d, body=%s", meResp2.StatusCode, string(meRaw2))
+	}
+	var meRes2 server.MeResponse
+	if err := json.Unmarshal(meRaw2, &meRes2); err != nil || meRes2.Admin.TOTPEnabled {
+		t.Fatalf("expected totp_enabled=false after disable, got %+v (err=%v)", meRes2, err)
+	}
+	logoutResp, logoutRaw := doRaw(http.MethodPost, "/api/v1/auth/logout", map[string]any{}, sess3, disableRes.CSRFToken)
+	if logoutResp.StatusCode != http.StatusOK {
+		t.Fatalf("logout with rotated session+CSRF status = %d, body=%s", logoutResp.StatusCode, string(logoutRaw))
+	}
+	assertSessionAndCSRFCookiesSecure(logoutResp, "logout")
+}
+
+func TestWaygatedCloudDNSRotationAndZeroDeltaQuotasE2E(t *testing.T) {
+	baselineGoroutines := runtime.NumGoroutine()
+
+	baseDir := t.TempDir()
+	dataDir := filepath.Join(baseDir, "data")
+	pkiDir := filepath.Join(dataDir, "pki")
+	nodeCertDir := filepath.Join(baseDir, "node-certs")
+	subPrefix := "quota-sub-test"
+
+	// Mock combined Hetzner Cloud + Cloudflare API v4 server (disjoint paths).
+	var (
+		cloudMu       sync.Mutex
+		cfDNSIP       = "198.51.100.10"
+		allocatedIPs  = map[int64]string{}
+		releasedIPIDs = map[int64]bool{}
+		cfUpdates     []string
+	)
+	mockCloudSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !strings.HasPrefix(r.Header.Get("Authorization"), "Bearer ") {
+			http.Error(w, `{"error":"unauthorized"}`, http.StatusUnauthorized)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+
+		switch {
+		case r.Method == http.MethodPost && r.URL.Path == "/primary_ips":
+			cloudMu.Lock()
+			allocatedIPs[9001] = "203.0.113.88"
+			cloudMu.Unlock()
+			w.WriteHeader(http.StatusCreated)
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"primary_ip": map[string]any{
+					"id":          9001,
+					"ip":          "203.0.113.88",
+					"type":        "ipv4",
+					"assignee_id": 42,
+				},
+			})
+
+		case r.Method == http.MethodPost && r.URL.Path == "/primary_ips/9001/actions/unassign":
+			w.WriteHeader(http.StatusOK)
+			_ = json.NewEncoder(w).Encode(map[string]any{"action": map[string]any{"id": 1}})
+
+		case r.Method == http.MethodDelete && r.URL.Path == "/primary_ips/9001":
+			cloudMu.Lock()
+			releasedIPIDs[9001] = true
+			cloudMu.Unlock()
+			w.WriteHeader(http.StatusNoContent)
+
+		case r.Method == http.MethodGet && r.URL.Path == "/zones/zone-example-01/dns_records":
+			cloudMu.Lock()
+			cur := cfDNSIP
+			cloudMu.Unlock()
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"success": true,
+				"errors":  []any{},
+				"result": []map[string]any{{
+					"id":      "rec-a-1",
+					"type":    "A",
+					"name":    "exit.example.com",
+					"content": cur,
+					"ttl":     120,
+					"proxied": false,
+				}},
+			})
+
+		case r.Method == http.MethodPut && r.URL.Path == "/zones/zone-example-01/dns_records/rec-a-1":
+			var body struct {
+				Type    string `json:"type"`
+				Name    string `json:"name"`
+				Content string `json:"content"`
+				TTL     int    `json:"ttl"`
+				Proxied bool   `json:"proxied"`
+			}
+			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+				http.Error(w, "bad json", http.StatusBadRequest)
+				return
+			}
+			cloudMu.Lock()
+			cfDNSIP = body.Content
+			cfUpdates = append(cfUpdates, body.Content)
+			cloudMu.Unlock()
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"success": true,
+				"errors":  []any{},
+				"result": map[string]any{
+					"id":      "rec-a-1",
+					"type":    body.Type,
+					"name":    body.Name,
+					"content": body.Content,
+					"ttl":     body.TTL,
+					"proxied": body.Proxied,
+				},
+			})
+
+		default:
+			http.Error(w, "not found: "+r.Method+" "+r.URL.Path, http.StatusNotFound)
+		}
+	}))
+	t.Cleanup(mockCloudSrv.Close)
+
+	cfgPath := writeTestConfigFile(t, baseDir, map[string]any{
+		"data_dir":     dataDir,
+		"sub_base_url": "https://sub.example.com",
+		"sub_prefix":   subPrefix,
+		"probe_url":    "http://198.51.100.99/ip",
+	})
+
+	var out, errBuf bytes.Buffer
+	if code := run([]string{"pki", "init", "--config", cfgPath}, nil, &out, &errBuf, noEnv); code != 0 {
+		t.Fatalf("pki init failed (%d): %s", code, errBuf.String())
+	}
+	for _, nodeName := range []string{"exit-1", "relay-1"} {
+		out.Reset()
+		errBuf.Reset()
+		if code := run([]string{
+			"pki", "issue-node",
+			"--config", cfgPath,
+			"--name", nodeName,
+			"--ip", "127.0.0.1,10.250.0.1",
+			"--dns", nodeName + ".example.com",
+			"--out-dir", nodeCertDir,
+		}, nil, &out, &errBuf, noEnv); code != 0 {
+			t.Fatalf("pki issue-node %s failed (%d): %s", nodeName, code, errBuf.String())
+		}
+	}
+
+	adminPwd := randomTestPassword(t)
+	out.Reset()
+	errBuf.Reset()
+	if code := run([]string{
+		"admin", "init", "--config", cfgPath, "--username", "admin", "--password-stdin",
+	}, strings.NewReader(adminPwd+"\n"), &out, &errBuf, noEnv); code != 0 {
+		t.Fatalf("admin init failed (%d): %s", code, errBuf.String())
+	}
+
+	probeTargetSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte("203.0.113.50\n"))
+	}))
+	t.Cleanup(probeTargetSrv.Close)
+
+	caCertPath := filepath.Join(pkiDir, "ca.crt")
+	exitAgent := startE2EAgent(
+		t, "exit",
+		caCertPath,
+		filepath.Join(nodeCertDir, "exit-1.crt"),
+		filepath.Join(nodeCertDir, "exit-1.key"),
+		probeTargetSrv.Listener.Addr().String(),
+		"0.50",
+	)
+	relayAgent := startE2EAgent(
+		t, "relay",
+		caCertPath,
+		filepath.Join(nodeCertDir, "relay-1.crt"),
+		filepath.Join(nodeCertDir, "relay-1.key"),
+		probeTargetSrv.Listener.Addr().String(),
+		"0.40",
+	)
+
+	cfg, err := config.LoadWithEnv(cfgPath, noEnv)
+	if err != nil {
+		t.Fatalf("config.LoadWithEnv: %v", err)
+	}
+	adminLn, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen admin: %v", err)
+	}
+	subLn, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		_ = adminLn.Close()
+		t.Fatalf("listen sub: %v", err)
+	}
+
+	// Anchor deterministic UTC day tomorrow at 12:00 UTC so it is always strictly after
+	// wall-clock time and 12 hours away from UTC midnight regardless of when tests run.
+	baseDay := time.Now().UTC().Truncate(24 * time.Hour).Add(24 * time.Hour)
+	var clockMu sync.Mutex
+	curTime := baseDay.Add(12 * time.Hour)
+	clockFn := func() time.Time {
+		clockMu.Lock()
+		defer clockMu.Unlock()
+		return curTime
+	}
+	setClock := func(ts time.Time) {
+		clockMu.Lock()
+		curTime = ts.UTC()
+		clockMu.Unlock()
+	}
+
+	tlsIPProber := startTLSProbeTarget(t)
+	app, err := NewApp(
+		cfg,
+		WithClock(clockFn),
+		WithListeners(adminLn, subLn),
+		WithIPProber(tlsIPProber),
+		WithProviderOptions(
+			ipmgmt.WithBaseURL(mockCloudSrv.URL),
+			ipmgmt.WithHTTPClient(mockCloudSrv.Client()),
+		),
+		WithSessionCleanupInterval(time.Hour),
+	)
+	if err != nil {
+		t.Fatalf("NewApp: %v", err)
+	}
+
+	appCtx, appCancel := context.WithCancel(context.Background())
+	if err := app.Start(appCtx); err != nil {
+		appCancel()
+		t.Fatalf("App.Start: %v", err)
+	}
+	appClosed := false
+	closeApp := func() {
+		if appClosed {
+			return
+		}
+		appClosed = true
+		appCancel()
+		shutCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if err := app.Close(shutCtx); err != nil {
+			t.Errorf("App.Close: %v", err)
+		}
+	}
+	t.Cleanup(closeApp)
+
+	api := newAPIClient(t, app.AdminAddr())
+	var loginRes server.LoginResponse
+	api.mustJSON(http.MethodPost, "/api/v1/auth/login", map[string]string{
+		"username": "admin",
+		"password": adminPwd,
+	}, http.StatusOK, &loginRes)
+	api.csrfToken = loginRes.CSRFToken
+
+	// Register dual-stack exit-1 & relay-1 nodes and sync initial Xray configs.
+	exitPriv, exitPub, exitSID := generateTestRealityKeyPair(t)
+	relayPriv, relayPub, relaySID := generateTestRealityKeyPair(t)
+
+	var exitNode server.NodeDTO
+	api.mustJSON(http.MethodPost, "/api/v1/nodes", map[string]any{
+		"name":                "exit-1",
+		"role":                "exit",
+		"agent_addr":          exitAgent.addr,
+		"public_ipv4":         "198.51.100.10",
+		"public_ipv6":         "2001:db8::10",
+		"reality_mode":        "self_steal",
+		"reality_sni":         "exit.example.com",
+		"cover_tls_port":      9443,
+		"exit_sni_mux":        true,
+		"direct_port":         8443,
+		"transit_port":        8444,
+		"reality_private_key": exitPriv,
+		"reality_public_key":  exitPub,
+		"reality_short_id":    exitSID,
+		"host_label_base":     "Exit",
+		"enabled":             true,
+	}, http.StatusCreated, &exitNode)
+
+	var relayNode server.NodeDTO
+	api.mustJSON(http.MethodPost, "/api/v1/nodes", map[string]any{
+		"name":                "relay-1",
+		"role":                "relay",
+		"agent_addr":          relayAgent.addr,
+		"public_ipv4":         "198.51.100.20",
+		"public_ipv6":         "2001:db8::20",
+		"reality_mode":        "self_steal",
+		"reality_sni":         "relay.example.com",
+		"cover_tls_port":      9443,
+		"reality_private_key": relayPriv,
+		"reality_public_key":  relayPub,
+		"reality_short_id":    relaySID,
+		"host_label_base":     "Relay",
+		"enabled":             true,
+	}, http.StatusCreated, &relayNode)
+
+	if err := app.Syncer().ReconcileCluster(appCtx); err != nil {
+		t.Fatalf("ReconcileCluster: %v", err)
+	}
+
+	// =========================================================================
+	// Part A: POST /api/v1/ip/rotations/plan with dns_provider_id (Cloudflare) + allocate_ipv4 (Hetzner)
+	// =========================================================================
+	var hetznerProv server.ProviderDTO
+	api.mustJSON(http.MethodPost, "/api/v1/providers", map[string]any{
+		"name": "hetzner-main",
+		"kind": "hetzner",
+		"config": map[string]string{
+			"api_token": "test-hetzner-token-" + strconv.FormatInt(time.Now().UnixNano(), 10),
+			"ip_type":   "primary",
+			"server_id": "42",
+		},
+	}, http.StatusCreated, &hetznerProv)
+
+	var cfProv server.ProviderDTO
+	api.mustJSON(http.MethodPost, "/api/v1/providers", map[string]any{
+		"name": "cf-dns",
+		"kind": "cloudflare",
+		"config": map[string]string{
+			"api_token": "test-cloudflare-token-" + strconv.FormatInt(time.Now().UnixNano(), 10),
+			"zone_id":   "zone-example-01",
+		},
+	}, http.StatusCreated, &cfProv)
+
+	var cloudRot server.IPRotationDTO
+	api.mustJSON(http.MethodPost, "/api/v1/ip/rotations/plan", map[string]any{
+		"node_id":         exitNode.ID,
+		"provider_id":     hetznerProv.ID,
+		"dns_provider_id": cfProv.ID,
+		"allocate_ipv4":   true,
+		"domain":          "exit.example.com",
+	}, http.StatusCreated, &cloudRot)
+	if cloudRot.State != "planned" || cloudRot.ProviderID == nil || *cloudRot.ProviderID != hetznerProv.ID {
+		t.Fatalf("unexpected cloud rotation plan DTO: %+v", cloudRot)
+	}
+
+	storedRot, err := app.Store().GetIPRotationByID(appCtx, cloudRot.ID)
+	if err != nil {
+		t.Fatalf("GetIPRotationByID: %v", err)
+	}
+	var parsedPlan ipmgmt.RotationPlan
+	if err := json.Unmarshal([]byte(storedRot.PlanJSON), &parsedPlan); err != nil {
+		t.Fatalf("unmarshal plan_json: %v", err)
+	}
+	if parsedPlan.ProviderKind != ipmgmt.ProviderKindHetzner ||
+		parsedPlan.DNSProviderID == nil || *parsedPlan.DNSProviderID != cfProv.ID ||
+		!parsedPlan.AllocateIPv4 || parsedPlan.AllocateIPv6 {
+		t.Fatalf("unexpected RotationPlan from cmd/waygated -> ipmgmt.Plan: %+v", parsedPlan)
+	}
+	if len(parsedPlan.DNSRecords) != 1 || parsedPlan.DNSRecords[0].Name != "exit.example.com" || parsedPlan.DNSRecords[0].Family != ipmgmt.FamilyIPv4 {
+		t.Fatalf("unexpected DNSRecords in RotationPlan: %+v", parsedPlan.DNSRecords)
+	}
+	var parsedRollback ipmgmt.RollbackPlan
+	if err := json.Unmarshal([]byte(storedRot.RollbackJSON), &parsedRollback); err != nil {
+		t.Fatalf("unmarshal rollback_json: %v", err)
+	}
+	if parsedRollback.DNSProviderID == nil || *parsedRollback.DNSProviderID != cfProv.ID {
+		t.Fatalf("expected RollbackPlan.DNSProviderID=%d, got %+v", cfProv.ID, parsedRollback)
+	}
+
+	// Execute gate -> cutover -> rollback through real mock Hetzner + Cloudflare providers!
+	api.mustJSON(http.MethodPost, fmt.Sprintf("/api/v1/ip/rotations/%d/gate", cloudRot.ID), map[string]any{}, http.StatusOK, &cloudRot)
+	if cloudRot.State != "gated" {
+		t.Fatalf("cloud rotation gate state = %q, want gated", cloudRot.State)
+	}
+	api.mustJSON(http.MethodPost, fmt.Sprintf("/api/v1/ip/rotations/%d/cutover", cloudRot.ID), map[string]any{}, http.StatusOK, &cloudRot)
+	if cloudRot.State != "verifying" || cloudRot.NewIPv4 != "203.0.113.88" {
+		t.Fatalf("unexpected cloud rotation after cutover: %+v", cloudRot)
+	}
+	api.mustJSON(http.MethodPost, fmt.Sprintf("/api/v1/ip/rotations/%d/rollback", cloudRot.ID), map[string]any{}, http.StatusOK, &cloudRot)
+	if cloudRot.State != "rolled_back" {
+		t.Fatalf("cloud rotation rollback state = %q, want rolled_back", cloudRot.State)
+	}
+
+	cloudMu.Lock()
+	gotCFIP := cfDNSIP
+	gotCFUpdates := append([]string(nil), cfUpdates...)
+	gotReleased := releasedIPIDs[9001]
+	cloudMu.Unlock()
+	if gotCFIP != "198.51.100.10" || len(gotCFUpdates) < 2 || gotCFUpdates[0] != "203.0.113.88" || !gotReleased {
+		t.Fatalf("unexpected cloud/DNS rollback state: cfIP=%q updates=%v released=%t", gotCFIP, gotCFUpdates, gotReleased)
+	}
+
+	// =========================================================================
+	// Part B: Scheduled daily quota reset & idle expiry on Collector.CollectOnce with 0 traffic deltas
+	// =========================================================================
+	exitAgent.grpc.ResetCalls()
+	relayAgent.grpc.ResetCalls()
+
+	expireTS := baseDay.Add(14 * time.Hour).Format(time.RFC3339)
+	var bob, carol server.UserDTO
+	api.mustJSON(http.MethodPost, "/api/v1/users", map[string]any{
+		"username":               "bob",
+		"traffic_limit_bytes":    int64(10_000),
+		"traffic_reset_strategy": "day",
+		"assigned_slot":          0,
+		"allow_direct":           true,
+	}, http.StatusCreated, &bob)
+	// Anchor bob's last_reset_at to our deterministic clock (baseDay 12:00 UTC).
+	api.mustJSON(http.MethodPatch, fmt.Sprintf("/api/v1/users/%d", bob.ID), map[string]any{
+		"reset_traffic": true,
+	}, http.StatusOK, &bob)
+	api.mustJSON(http.MethodPost, "/api/v1/users", map[string]any{
+		"username":      "carol",
+		"expire_at":     expireTS,
+		"assigned_slot": 0,
+		"allow_direct":  true,
+	}, http.StatusCreated, &carol)
+
+	// Both users automatically live-synced to agents without calling /nodes/{id}/sync.
+	assertAgentGRPCAdded(t, exitAgent.grpc, "bob", "direct-v4")
+	assertAgentGRPCAdded(t, relayAgent.grpc, "bob", "slot-0-v4")
+	assertAgentGRPCAdded(t, exitAgent.grpc, "carol", "direct-v4")
+	assertAgentGRPCAdded(t, relayAgent.grpc, "carol", "slot-0-v4")
+
+	// Push bob over daily traffic limit -> CollectOnce transitions bob to "limited".
+	setClock(baseDay.Add(12*time.Hour + 5*time.Minute))
+	relayAgent.grpc.SetTraffic([]proto.UserTrafficDelta{
+		{Email: "bob", UplinkBytes: 4_000, DownlinkBytes: 8_000},
+	})
+	exitAgent.grpc.ResetCalls()
+	relayAgent.grpc.ResetCalls()
+	if _, err := app.Collector().CollectOnce(appCtx); err != nil {
+		t.Fatalf("CollectOnce(limit bob): %v", err)
+	}
+	bobStored, err := app.Store().GetUserByID(appCtx, bob.ID)
+	if err != nil || bobStored.Status != xray.UserStatusLimited || bobStored.TrafficUsedBytes != 12_000 {
+		t.Fatalf("expected bob limited with 12000 bytes, got %+v (err=%v)", bobStored, err)
+	}
+	assertAgentGRPCRemoved(t, exitAgent.grpc, "bob")
+	assertAgentGRPCRemoved(t, relayAgent.grpc, "bob")
+
+	// Zero traffic deltas from here onward!
+	exitAgent.grpc.SetTraffic(nil)
+	relayAgent.grpc.SetTraffic(nil)
+	exitAgent.grpc.ResetCalls()
+	relayAgent.grpc.ResetCalls()
+
+	// Advance clock past carol's expire_at (same UTC day) -> CollectOnce expires idle carol with 0 deltas.
+	setClock(baseDay.Add(15 * time.Hour))
+	if _, err := app.Collector().CollectOnce(appCtx); err != nil {
+		t.Fatalf("CollectOnce(idle expire carol): %v", err)
+	}
+	carolStored, err := app.Store().GetUserByID(appCtx, carol.ID)
+	if err != nil || carolStored.Status != xray.UserStatusExpired {
+		t.Fatalf("expected carol expired with 0 traffic deltas, got %+v (err=%v)", carolStored, err)
+	}
+	assertAgentGRPCRemoved(t, exitAgent.grpc, "carol")
+	assertAgentGRPCRemoved(t, relayAgent.grpc, "carol")
+
+	subClient := &http.Client{Timeout: 5 * time.Second}
+	t.Cleanup(subClient.CloseIdleConnections)
+	subBase := "http://" + app.SubAddr()
+	if resp, _ := httpGet(t, subClient, fmt.Sprintf("%s/%s/%s?format=vless", subBase, subPrefix, carol.SubToken)); resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("expired carol sub status = %d, want 403", resp.StatusCode)
+	}
+
+	// Bob must remain limited on the same UTC day.
+	bobSameDay, err := app.Store().GetUserByID(appCtx, bob.ID)
+	if err != nil || bobSameDay.Status != xray.UserStatusLimited {
+		t.Fatalf("expected bob still limited on same UTC day, got %+v (err=%v)", bobSameDay, err)
+	}
+
+	// Advance clock into the next UTC day -> CollectOnce resets bob's daily quota with 0 deltas
+	// and automatically re-activates bob on both mTLS agents!
+	exitAgent.grpc.ResetCalls()
+	relayAgent.grpc.ResetCalls()
+	nextDay := baseDay.Add(25 * time.Hour)
+	setClock(nextDay)
+	if _, err := app.Collector().CollectOnce(appCtx); err != nil {
+		t.Fatalf("CollectOnce(daily reset bob): %v", err)
+	}
+	bobReset, err := app.Store().GetUserByID(appCtx, bob.ID)
+	if err != nil || bobReset.Status != xray.UserStatusActive || bobReset.TrafficUsedBytes != 0 || bobReset.LastResetAt == nil || !bobReset.LastResetAt.Equal(nextDay) {
+		t.Fatalf("expected bob reset to active with 0 traffic on next UTC day, got %+v (err=%v)", bobReset, err)
+	}
+	assertAgentGRPCAdded(t, exitAgent.grpc, "bob", "direct-v4")
+	assertAgentGRPCAdded(t, relayAgent.grpc, "bob", "slot-0-v4")
+
+	bobSubResp, bobSubBody := httpGet(t, subClient, fmt.Sprintf("%s/%s/%s?format=vless", subBase, subPrefix, bob.SubToken))
+	if bobSubResp.StatusCode != http.StatusOK {
+		t.Fatalf("reactivated bob sub status = %d, want 200", bobSubResp.StatusCode)
+	}
+	decodedBobSub, err := base64.StdEncoding.DecodeString(strings.TrimSpace(string(bobSubBody)))
+	if err != nil || !strings.Contains(string(decodedBobSub), bob.VLESSUUID) {
+		t.Fatalf("reactivated bob sub missing VLESS UUID (err=%v)", err)
+	}
+
+	// Deleting active user bob automatically triggers live RemoveUser without calling /nodes/{id}/sync.
+	exitAgent.grpc.ResetCalls()
+	relayAgent.grpc.ResetCalls()
+	api.mustJSON(http.MethodDelete, fmt.Sprintf("/api/v1/users/%d", bob.ID), nil, http.StatusOK, nil)
+	assertAgentGRPCRemoved(t, exitAgent.grpc, "bob")
+	assertAgentGRPCRemoved(t, relayAgent.grpc, "bob")
+
+	// Clean teardown & goroutine check.
+	api.http.CloseIdleConnections()
+	subClient.CloseIdleConnections()
+	closeApp()
+	exitAgent.cancel()
+	relayAgent.cancel()
+	<-exitAgent.done
+	<-relayAgent.done
+
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		if runtime.NumGoroutine() <= baselineGoroutines+12 {

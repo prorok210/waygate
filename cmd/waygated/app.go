@@ -141,16 +141,17 @@ type App struct {
 	logger *slog.Logger
 	clock  func() time.Time
 
-	store       *store.Store
-	box         *crypto.Box
-	authMgr     *auth.Manager
-	syncer      *clustersync.ClusterSyncer
-	upstreamMgr *upstream.Manager
-	alertEngine *metrics.AlertEngine
-	collector   *metrics.Collector
-	telegramBot *notify.TelegramBot
-	ipMonitor   *ipmgmt.Monitor
-	rotationMgr *ipmgmt.RotationManager
+	store              *store.Store
+	box                *crypto.Box
+	authMgr            *auth.Manager
+	syncer             *clustersync.ClusterSyncer
+	upstreamMgr        *upstream.Manager
+	alertEngine        *metrics.AlertEngine
+	collector          *metrics.Collector
+	telegramBot        *notify.TelegramBot
+	ipMonitor          *ipmgmt.Monitor
+	rotationMgr        *ipmgmt.RotationManager
+	providerHTTPClient *http.Client
 
 	adminServer *http.Server
 	subServer   *http.Server
@@ -412,15 +413,19 @@ func NewApp(cfg *config.Config, opts ...AppOption) (*App, error) {
 		return nil, fmt.Errorf("waygated: init ip monitor: %w", err)
 	}
 
+	providerHTTPClient := ipmgmt.NewHTTPClient(ipmgmt.DefaultHTTPTimeout)
+	cleanups = append(cleanups, func() { providerHTTPClient.CloseIdleConnections() })
+
 	rotationMgr, err := ipmgmt.NewRotationManager(ipmgmt.RotationManagerConfig{
 		Store:      &ipRotationStoreAdapter{store: st},
 		Nodes:      &ipNodeUpdaterAdapter{store: st},
 		Reconciler: syncer,
 		Prober:     ipProber,
 		Providers: &ipProviderResolverAdapter{
-			store: st,
-			box:   box,
-			opts:  o.providerOpts,
+			store:      st,
+			box:        box,
+			httpClient: providerHTTPClient,
+			opts:       append([]ipmgmt.ProviderOption(nil), o.providerOpts...),
 		},
 		Audit: authMgr.Audit(),
 		Now:   clock,
@@ -457,15 +462,15 @@ func NewApp(cfg *config.Config, opts ...AppOption) (*App, error) {
 		prefix:  subPrefix,
 	}
 	adminSrv, err := server.New(server.Config{
-		Store:  st,
-		Auth:   authMgr,
-		Cipher: box,
-		Nodes:  syncer,
+		Store:         st,
+		Auth:          authMgr,
+		Cipher:        box,
+		SecureCookies: cfgCopy.SecureCookies,
+		Nodes:         &nodeControllerAdapter{syncer: syncer},
 		Upstreams: &upstreamServiceAdapter{
 			mgr:   upstreamMgr,
 			store: st,
 			audit: authMgr.Audit(),
-			now:   clock,
 		},
 		IP: &ipServiceAdapter{
 			store:    st,
@@ -483,18 +488,11 @@ func NewApp(cfg *config.Config, opts ...AppOption) (*App, error) {
 		return nil, fmt.Errorf("waygated: init admin server: %w", err)
 	}
 
-	adminHandler := &adminHTTPMiddleware{
-		next:          adminSrv,
-		syncer:        syncer,
-		syncTimeout:   cfgCopy.AgentTimeout(),
-		secureCookies: cfgCopy.SecureCookies,
-		logger:        logger,
-	}
 	adminListen := cfgCopy.AdminListen
 	if o.adminLn != nil {
 		adminListen = o.adminLn.Addr().String()
 	}
-	adminHTTPServer, err := server.NewHTTPServer(adminListen, adminHandler)
+	adminHTTPServer, err := server.NewHTTPServer(adminListen, adminSrv)
 	if err != nil {
 		return nil, fmt.Errorf("waygated: configure admin HTTP server: %w", err)
 	}
@@ -557,6 +555,7 @@ func NewApp(cfg *config.Config, opts ...AppOption) (*App, error) {
 		telegramBot:            telegramBot,
 		ipMonitor:              ipMonitor,
 		rotationMgr:            rotationMgr,
+		providerHTTPClient:     providerHTTPClient,
 		adminServer:            adminHTTPServer,
 		subServer:              subHTTPServer,
 		preAdminLn:             o.adminLn,
@@ -713,9 +712,11 @@ func (a *App) Close(ctx context.Context) error {
 		}
 		if err := a.adminServer.Shutdown(shutCtx); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			errs = append(errs, fmt.Errorf("shutdown admin server: %w", err))
+			_ = a.adminServer.Close()
 		}
 		if err := a.subServer.Shutdown(shutCtx); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			errs = append(errs, fmt.Errorf("shutdown sub server: %w", err))
+			_ = a.subServer.Close()
 		}
 		a.wg.Wait()
 	}
@@ -725,6 +726,9 @@ func (a *App) Close(ctx context.Context) error {
 	}
 	if a.telegramBot != nil {
 		a.telegramBot.CloseIdleConnections()
+	}
+	if a.providerHTTPClient != nil {
+		a.providerHTTPClient.CloseIdleConnections()
 	}
 	if a.store != nil {
 		if err := a.store.Close(); err != nil {
