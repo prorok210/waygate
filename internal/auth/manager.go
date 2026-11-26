@@ -143,6 +143,10 @@ func NewManager(cfg ManagerConfig) (*Manager, error) {
 	} else {
 		hashSem = getDefaultArgon2Sem()
 	}
+	hashAcquireTimeout := cfg.Argon2AcquireTimeout
+	if hashAcquireTimeout <= 0 {
+		hashAcquireTimeout = DefaultArgon2AcquireTimeout
+	}
 	// Pre-initialize the runtime dummy password hash eagerly so the first
 	// unknown-username login does not suffer a 2x Argon2id timing anomaly.
 	_, _ = ensureDummyHash()
@@ -157,7 +161,7 @@ func NewManager(cfg ManagerConfig) (*Manager, error) {
 		challenges:         newChallengeStore(cfg.ChallengeTTL, maxPendingChallenges),
 		replay:             newTOTPReplayGuard(),
 		hashSem:            hashSem,
-		hashAcquireTimeout: cfg.Argon2AcquireTimeout,
+		hashAcquireTimeout: hashAcquireTimeout,
 	}, nil
 }
 

@@ -12,6 +12,7 @@ interface LoginScreenProps {
   onToggleTheme: () => void;
   onAuthenticated: (admin: AdminDTO) => void;
   initialMessage?: string | null;
+  initialChallengeToken?: string | null;
 }
 
 export function LoginScreen({
@@ -19,11 +20,14 @@ export function LoginScreen({
   theme,
   onToggleTheme,
   onAuthenticated,
-  initialMessage
+  initialMessage,
+  initialChallengeToken = null
 }: LoginScreenProps) {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
-  const [challengeToken, setChallengeToken] = useState<string | null>(null);
+  const [challengeToken, setChallengeToken] = useState<string | null>(
+    initialChallengeToken
+  );
   const [totpCode, setTotpCode] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(initialMessage ?? null);
@@ -166,7 +170,7 @@ export function LoginScreen({
                 required
                 value={totpCode}
                 onChange={(e) => setTotpCode(e.target.value)}
-                placeholder="123456 или XXXX-XXXX"
+                placeholder="123456 или XXXX-XXXX-XXXX-XXXX"
               />
             </div>
             <div className="wg-btn-group">

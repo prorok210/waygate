@@ -18,7 +18,12 @@ import type {
 } from "../api/types";
 import { LoginScreen, SecuritySettingsModal } from "../components/AuthViews";
 import { SafeQrImage } from "../components/SafeQrImage";
-import { DashboardPage, isRuleMuted, refreshDashboardWithSeries } from "./DashboardPage";
+import {
+  DashboardPage,
+  isRuleMuted,
+  refreshDashboardWithSeries,
+  resolveRefreshedTimeseries
+} from "./DashboardPage";
 import {
   buildLatestByNodeFamily,
   buildRotationPlanPayload,
@@ -116,6 +121,18 @@ describe("Auth views (Login & Security 2FA modal)", () => {
     expect(html).toContain("Логин администратора");
     expect(html).toContain("Светлая тема");
     expect(html).toContain("X-Waygate-CSRF");
+
+    const totpStepHtml = renderToStaticMarkup(
+      <LoginScreen
+        api={stubApi}
+        theme="dark"
+        onToggleTheme={() => undefined}
+        onAuthenticated={() => undefined}
+        initialChallengeToken="challenge-fixture"
+      />
+    );
+    expect(totpStepHtml).toContain('placeholder="123456 или XXXX-XXXX-XXXX-XXXX"');
+    expect(totpStepHtml).not.toContain('placeholder="123456 или XXXX-XXXX"');
   });
 
   it("renders SecuritySettingsModal for both disabled and enabled 2FA states", () => {
@@ -492,6 +509,117 @@ describe("DashboardPage (Metrics, Charts, Alerts)", () => {
     });
     expect(fallbackRefreshed.nextNodeId).toBe(2);
     expect(requestedUrls).toContain("/api/v1/metrics/timeseries?node_id=2&range=24h");
+  });
+
+  it("clears stale timeseries when selected node disappears and fallback series fetch fails", async () => {
+    const staleDeletedNodeSeries: MetricsTimeseriesDTO = {
+      node_id: 1,
+      range: "1h",
+      points: [
+        {
+          ts: 1714560000,
+          cpu_pct: 91.5,
+          mem_used_bytes: 900,
+          mem_total_bytes: 1024,
+          net_rx_bps: 500,
+          net_tx_bps: 700,
+          disk_used_pct: 64,
+          load1: 1.8,
+          xray_up_ratio: 1,
+          active_users: 9
+        }
+      ]
+    };
+
+    const failingFallbackApi = new WaygateApiClient({
+      fetchImpl: async (input) => {
+        const url = typeof input === "string" ? input : input.toString();
+        if (url === "/api/v1/metrics/summary") {
+          return new Response(
+            JSON.stringify({
+              nodes: [
+                {
+                  node_id: 2,
+                  name: "exit-1",
+                  role: "exit",
+                  enabled: true,
+                  xray_up: true,
+                  active_users: 3,
+                  cpu_pct: 12,
+                  mem_used_bytes: 128,
+                  mem_total_bytes: 1024,
+                  net_rx_bps: 50,
+                  net_tx_bps: 60,
+                  disk_used_pct: 15,
+                  load1: 0.1,
+                  last_seen_at: "2026-06-01T12:00:00Z",
+                  last_xray_version: "25.3.6",
+                  last_error: ""
+                }
+              ],
+              active_alerts_count: 0,
+              total_users: 3,
+              active_users: 3
+            }),
+            { status: 200, headers: { "content-type": "application/json" } }
+          );
+        }
+        if (url === "/api/v1/alerts/rules" || url.startsWith("/api/v1/alerts/events")) {
+          return new Response(JSON.stringify({ items: [] }), {
+            status: 200,
+            headers: { "content-type": "application/json" }
+          });
+        }
+        if (url.startsWith("/api/v1/metrics/timeseries")) {
+          return new Response(
+            JSON.stringify({ code: "internal_error", error: "timeseries unavailable" }),
+            { status: 500, headers: { "content-type": "application/json" } }
+          );
+        }
+        return new Response("{}", { status: 404 });
+      }
+    });
+
+    const refreshed = await refreshDashboardWithSeries(failingFallbackApi, {
+      eventStateFilter: "all",
+      selectedNodeId: 1,
+      range: "1h"
+    });
+    expect(refreshed.nextNodeId).toBe(2);
+    expect(refreshed.timeseries).toBeNull();
+    expect(refreshed.timeseriesError).toContain("timeseries unavailable");
+
+    // Deleted node's stale chart MUST be cleared instead of remaining under fallback node 2.
+    expect(resolveRefreshedTimeseries(staleDeletedNodeSeries, 1, refreshed)).toBeNull();
+
+    // Empty cluster (nextNodeId === null) MUST also clear timeseries.
+    expect(
+      resolveRefreshedTimeseries(staleDeletedNodeSeries, 1, {
+        nextNodeId: null,
+        timeseries: null
+      })
+    ).toBeNull();
+
+    // Transient fetch failure for the SAME node preserves its existing chart.
+    expect(
+      resolveRefreshedTimeseries(staleDeletedNodeSeries, 1, {
+        nextNodeId: 1,
+        timeseries: null
+      })
+    ).toBe(staleDeletedNodeSeries);
+
+    // Successful fallback fetch replaces stale chart with the fallback node's series.
+    const fallbackSeries: MetricsTimeseriesDTO = {
+      node_id: 2,
+      range: "1h",
+      points: []
+    };
+    expect(
+      resolveRefreshedTimeseries(staleDeletedNodeSeries, 1, {
+        nextNodeId: 2,
+        timeseries: fallbackSeries
+      })
+    ).toBe(fallbackSeries);
   });
 });
 

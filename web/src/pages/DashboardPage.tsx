@@ -96,6 +96,20 @@ export interface DashboardRefreshResult {
   timeseriesError: string | null;
 }
 
+export function resolveRefreshedTimeseries(
+  currentTimeseries: MetricsTimeseriesDTO | null,
+  previousNodeId: number | null,
+  result: Pick<DashboardRefreshResult, "nextNodeId" | "timeseries">
+): MetricsTimeseriesDTO | null {
+  if (
+    result.nextNodeId === null ||
+    (result.nextNodeId !== previousNodeId && !result.timeseries)
+  ) {
+    return null;
+  }
+  return result.timeseries ?? currentTimeseries;
+}
+
 export async function refreshDashboardWithSeries(
   api: WaygateApiClient,
   options: {
@@ -233,11 +247,9 @@ export function DashboardPage({
           result.nextNodeId !== null ? `${result.nextNodeId}:${range}` : null;
       }
       setSelectedNodeId(result.nextNodeId);
-      if (result.nextNodeId === null) {
-        setTimeseries(null);
-      } else if (result.timeseries) {
-        setTimeseries(result.timeseries);
-      }
+      setTimeseries((prev) =>
+        resolveRefreshedTimeseries(prev, selectedNodeId, result)
+      );
       if (result.timeseriesError) {
         setError(result.timeseriesError);
       }

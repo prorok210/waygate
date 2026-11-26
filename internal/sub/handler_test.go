@@ -174,22 +174,40 @@ func TestHandler_FormatSelectionMatrix(t *testing.T) {
 			},
 		},
 		{
-			name:       "auto_singbox_ua",
+			name:       "auto_singbox_ua_xhttp_fallback_vless",
 			ua:         "sing-box/1.11.0",
 			wantStatus: http.StatusOK,
-			wantCT:     "application/json; charset=utf-8",
+			wantCT:     "text/plain; charset=utf-8",
+			checkBody: func(t *testing.T, body string) {
+				raw, err := base64.StdEncoding.DecodeString(body)
+				if err != nil || !strings.HasPrefix(string(raw), "vless://") {
+					t.Errorf("expected base64 vless fallback body for sing-box UA on XHTTP profile, got %q (err=%v)", body, err)
+				}
+			},
 		},
 		{
-			name:       "auto_sfa_ua",
+			name:       "auto_sfa_ua_xhttp_fallback_vless",
 			ua:         "SFA/1.10.2 (Android)",
 			wantStatus: http.StatusOK,
-			wantCT:     "application/json; charset=utf-8",
+			wantCT:     "text/plain; charset=utf-8",
+			checkBody: func(t *testing.T, body string) {
+				raw, err := base64.StdEncoding.DecodeString(body)
+				if err != nil || !strings.HasPrefix(string(raw), "vless://") {
+					t.Errorf("expected base64 vless fallback body for SFA UA on XHTTP profile, got %q (err=%v)", body, err)
+				}
+			},
 		},
 		{
-			name:       "auto_sfi_ua",
+			name:       "auto_sfi_ua_xhttp_fallback_vless",
 			ua:         "SFI/1.10.2 (iOS)",
 			wantStatus: http.StatusOK,
-			wantCT:     "application/json; charset=utf-8",
+			wantCT:     "text/plain; charset=utf-8",
+			checkBody: func(t *testing.T, body string) {
+				raw, err := base64.StdEncoding.DecodeString(body)
+				if err != nil || !strings.HasPrefix(string(raw), "vless://") {
+					t.Errorf("expected base64 vless fallback body for SFI UA on XHTTP profile, got %q (err=%v)", body, err)
+				}
+			},
 		},
 		{
 			name:       "auto_clash_ua",
@@ -291,6 +309,7 @@ func TestHandler_FormatSelectionMatrix(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
+			beforeCalls := prov.calls.Load()
 			req := httptest.NewRequest(http.MethodGet, "/s/"+p.SubToken+tc.query, nil)
 			if tc.ua != "" {
 				req.Header.Set("User-Agent", tc.ua)
@@ -303,6 +322,9 @@ func TestHandler_FormatSelectionMatrix(t *testing.T) {
 
 			if rec.Code != tc.wantStatus {
 				t.Fatalf("status = %d, want %d (body=%q)", rec.Code, tc.wantStatus, rec.Body.String())
+			}
+			if tc.wantStatus == http.StatusBadRequest && prov.calls.Load() != beforeCalls {
+				t.Errorf("invalid format %q must fail before calling provider", tc.query)
 			}
 			if gotCT := rec.Header().Get("Content-Type"); gotCT != tc.wantCT {
 				t.Errorf("Content-Type = %q, want %q", gotCT, tc.wantCT)
@@ -690,6 +712,18 @@ func TestHandler_SingBoxXHTTPWarningAndStrictMode(t *testing.T) {
 		tcpProf.Endpoints[i].Transport = TransportTCP
 	}
 
+	wsProf := sampleActiveProfile(now)
+	wsProf.SubToken = "ws_profile_token_0000001"
+	for i := range wsProf.Endpoints {
+		wsProf.Endpoints[i].Transport = TransportWS
+	}
+
+	grpcProf := sampleActiveProfile(now)
+	grpcProf.SubToken = "grpc_profile_token_00001"
+	for i := range grpcProf.Endpoints {
+		grpcProf.Endpoints[i].Transport = TransportGRPC
+	}
+
 	disabledProf := sampleActiveProfile(now)
 	disabledProf.SubToken = "disabled_prof_token_0001"
 	disabledProf.Status = StatusDisabled
@@ -698,11 +732,14 @@ func TestHandler_SingBoxXHTTPWarningAndStrictMode(t *testing.T) {
 		profiles: map[string]*Profile{
 			xhttpProf.SubToken:    xhttpProf,
 			tcpProf.SubToken:      tcpProf,
+			wsProf.SubToken:       wsProf,
+			grpcProf.SubToken:     grpcProf,
 			disabledProf.SubToken: disabledProf,
 		},
 	}
 
-	// Default (non-strict): serves sing-box 1.12 JSON with warning header for XHTTP, no warning for TCP.
+	// Default (non-strict): explicit ?format=singbox serves sing-box 1.12 JSON with warning
+	// header for XHTTP and without warning for non-XHTTP transports.
 	hDefault, err := NewHandler("/s", prov, WithClock(func() time.Time { return now }))
 	if err != nil {
 		t.Fatalf("NewHandler(default) failed: %v", err)
@@ -728,7 +765,9 @@ func TestHandler_SingBoxXHTTPWarningAndStrictMode(t *testing.T) {
 	}
 	assertSingBox112Schema(t, recTCP.Body.Bytes())
 
-	// Strict mode: fails closed with 422 for XHTTP sing-box requests, succeeds for TCP and non-singbox formats.
+	// Strict mode: fails closed with 422 for explicit ?format=singbox on XHTTP profiles,
+	// while auto-detected sing-box/SFA/SFI UAs without ?format= fall back to VLESS on XHTTP
+	// profiles and receive sing-box 1.12 JSON on non-XHTTP (tcp/ws/grpc) profiles.
 	hStrict, err := NewHandler("/s", prov,
 		WithClock(func() time.Time { return now }),
 		WithStrictSingBoxTransport(true),
@@ -738,19 +777,16 @@ func TestHandler_SingBoxXHTTPWarningAndStrictMode(t *testing.T) {
 	}
 
 	for _, tc := range []struct {
-		name  string
-		query string
-		ua    string
+		name string
+		ua   string
 	}{
-		{"explicit_singbox", "?format=singbox", "curl/8.7"},
-		{"auto_singbox_ua", "", "sing-box/1.12.0"},
-		{"auto_sfa_ua", "", "SFA/1.12.0 (Android)"},
+		{"curl_ua", "curl/8.7"},
+		{"singbox_ua", "sing-box/1.12.0"},
+		{"sfa_ua", "SFA/1.12.0 (Android)"},
 	} {
-		t.Run("strict_rejects_"+tc.name, func(t *testing.T) {
-			req := httptest.NewRequest(http.MethodGet, "/s/"+xhttpProf.SubToken+tc.query, nil)
-			if tc.ua != "" {
-				req.Header.Set("User-Agent", tc.ua)
-			}
+		t.Run("strict_rejects_explicit_singbox_"+tc.name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodGet, "/s/"+xhttpProf.SubToken+"?format=singbox", nil)
+			req.Header.Set("User-Agent", tc.ua)
 			rec := httptest.NewRecorder()
 			hStrict.ServeHTTP(rec, req)
 			if rec.Code != http.StatusUnprocessableEntity {
@@ -769,6 +805,67 @@ func TestHandler_SingBoxXHTTPWarningAndStrictMode(t *testing.T) {
 				}
 			}
 		})
+	}
+
+	// Auto-detected sing-box/SFA/SFI UAs without ?format= fall back to VLESS on XHTTP profiles
+	// in both default and strict mode (avoiding wire-incompatible transport.type="http").
+	for _, mode := range []struct {
+		name    string
+		handler http.Handler
+	}{
+		{"default", hDefault},
+		{"strict", hStrict},
+	} {
+		for _, ua := range []string{"sing-box/1.12.0", "SFA/1.12.0 (Android)", "SFI/1.12.0 (iOS)"} {
+			t.Run(mode.name+"_auto_xhttp_vless_fallback_"+ua[:3], func(t *testing.T) {
+				req := httptest.NewRequest(http.MethodGet, "/s/"+xhttpProf.SubToken, nil)
+				req.Header.Set("User-Agent", ua)
+				rec := httptest.NewRecorder()
+				mode.handler.ServeHTTP(rec, req)
+				if rec.Code != http.StatusOK {
+					t.Fatalf("status = %d, want 200 (body=%q)", rec.Code, rec.Body.String())
+				}
+				if gotCT := rec.Header().Get("Content-Type"); gotCT != "text/plain; charset=utf-8" {
+					t.Errorf("Content-Type = %q, want text/plain; charset=utf-8", gotCT)
+				}
+				if gotWarn := rec.Header().Get(HeaderFormatWarning); gotWarn != "" {
+					t.Errorf("unexpected %s=%q on VLESS fallback", HeaderFormatWarning, gotWarn)
+				}
+				raw, err := base64.StdEncoding.DecodeString(rec.Body.String())
+				if err != nil || !strings.HasPrefix(string(raw), "vless://") {
+					t.Errorf("expected base64 VLESS fallback body, got %q (err=%v)", rec.Body.String(), err)
+				}
+			})
+		}
+
+		// Auto-detected sing-box/SFA/SFI UAs without ?format= receive sing-box 1.12 JSON
+		// on non-XHTTP profiles (tcp, ws, grpc) without any warning header.
+		for _, profTC := range []struct {
+			name    string
+			profile *Profile
+			ua      string
+		}{
+			{"tcp", tcpProf, "sing-box/1.12.0"},
+			{"ws", wsProf, "SFA/1.12.0 (Android)"},
+			{"grpc", grpcProf, "SFI/1.12.0 (iOS)"},
+		} {
+			t.Run(mode.name+"_auto_non_xhttp_singbox_"+profTC.name, func(t *testing.T) {
+				req := httptest.NewRequest(http.MethodGet, "/s/"+profTC.profile.SubToken, nil)
+				req.Header.Set("User-Agent", profTC.ua)
+				rec := httptest.NewRecorder()
+				mode.handler.ServeHTTP(rec, req)
+				if rec.Code != http.StatusOK {
+					t.Fatalf("status = %d, want 200 (body=%q)", rec.Code, rec.Body.String())
+				}
+				if gotCT := rec.Header().Get("Content-Type"); gotCT != "application/json; charset=utf-8" {
+					t.Errorf("Content-Type = %q, want application/json; charset=utf-8", gotCT)
+				}
+				if gotWarn := rec.Header().Get(HeaderFormatWarning); gotWarn != "" {
+					t.Errorf("non-XHTTP (%s) singbox must not emit warning header, got %q", profTC.name, gotWarn)
+				}
+				assertSingBox112Schema(t, rec.Body.Bytes())
+			})
+		}
 	}
 
 	// Strict mode still allows TCP sing-box and VLESS/Clash/HTML for XHTTP profiles.

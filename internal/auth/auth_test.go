@@ -1071,12 +1071,14 @@ func TestArgon2ConcurrencySemaphoreAndErrAuthBusy(t *testing.T) {
 		t.Fatalf("Login(known) after release = (%+v, %v), want TOTPRequired=true", res, err)
 	}
 
-	// Concurrent burst under -race with bounded concurrency=2 all succeed cleanly.
+	// Concurrent burst under -race with bounded concurrency=2 all succeed cleanly
+	// when given an explicit acquire timeout large enough for 3 serialized Argon2id waves.
 	burstMgr, err := NewManager(ManagerConfig{
 		Store:                st,
 		Cipher:               newTestBox(t),
 		Now:                  func() time.Time { return now },
 		Argon2MaxConcurrency: 2,
+		Argon2AcquireTimeout: 30 * time.Second,
 	})
 	if err != nil {
 		t.Fatalf("NewManager burst: %v", err)
@@ -1097,6 +1099,91 @@ func TestArgon2ConcurrencySemaphoreAndErrAuthBusy(t *testing.T) {
 	close(errs)
 	for err := range errs {
 		t.Fatal(err)
+	}
+}
+
+func TestArgon2DefaultAcquireTimeoutEnforcesErrAuthBusy(t *testing.T) {
+	ctx := context.Background()
+	st, err := store.Open(":memory:")
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	defer st.Close()
+
+	now := time.Date(2026, 5, 10, 12, 0, 0, 0, time.UTC)
+	box := newTestBox(t)
+
+	// Zero-config ManagerConfig (Argon2AcquireTimeout == 0) must default to DefaultArgon2AcquireTimeout.
+	mgr, err := NewManager(ManagerConfig{
+		Store:  st,
+		Cipher: box,
+		Now:    func() time.Time { return now },
+	})
+	if err != nil {
+		t.Fatalf("NewManager zero-config: %v", err)
+	}
+	if mgr.hashAcquireTimeout != DefaultArgon2AcquireTimeout {
+		t.Fatalf("zero-config hashAcquireTimeout = %v, want %v", mgr.hashAcquireTimeout, DefaultArgon2AcquireTimeout)
+	}
+	if cap(mgr.hashSem) != DefaultArgon2MaxConcurrency {
+		t.Fatalf("zero-config hashSem cap = %d, want %d", cap(mgr.hashSem), DefaultArgon2MaxConcurrency)
+	}
+
+	// Negative Argon2AcquireTimeout must also default to DefaultArgon2AcquireTimeout.
+	negMgr, err := NewManager(ManagerConfig{
+		Store:                st,
+		Cipher:               box,
+		Now:                  func() time.Time { return now },
+		Argon2AcquireTimeout: -5 * time.Second,
+	})
+	if err != nil {
+		t.Fatalf("NewManager negative timeout: %v", err)
+	}
+	if negMgr.hashAcquireTimeout != DefaultArgon2AcquireTimeout {
+		t.Fatalf("negative-config hashAcquireTimeout = %v, want %v", negMgr.hashAcquireTimeout, DefaultArgon2AcquireTimeout)
+	}
+
+	pwd := newTestPassword(t)
+	if _, err := mgr.CreateAdmin(ctx, "timeoutadmin", pwd); err != nil {
+		t.Fatalf("CreateAdmin: %v", err)
+	}
+
+	// Saturate all slots of the default semaphore and call Login with a deadline-less
+	// context.Background() to prove zero-config Manager fails fast with ErrAuthBusy
+	// instead of blocking indefinitely.
+	slots := cap(mgr.hashSem)
+	occupied := 0
+	releaseAll := func() {
+		for occupied > 0 {
+			<-mgr.hashSem
+			occupied--
+		}
+	}
+	defer releaseAll()
+	for range slots {
+		mgr.hashSem <- struct{}{}
+		occupied++
+	}
+
+	start := time.Now()
+	_, err = mgr.Login(ctx, "timeoutadmin", pwd, "192.0.2.40")
+	elapsed := time.Since(start)
+	releaseAll()
+
+	if !errors.Is(err, ErrAuthBusy) {
+		t.Fatalf("saturated zero-config Login err = %v, want ErrAuthBusy", err)
+	}
+	if elapsed < DefaultArgon2AcquireTimeout/2 {
+		t.Fatalf("saturated zero-config Login returned too quickly (%v < %v)", elapsed, DefaultArgon2AcquireTimeout/2)
+	}
+	if elapsed > DefaultArgon2AcquireTimeout+2*time.Second {
+		t.Fatalf("saturated zero-config Login waited too long (%v > %v)", elapsed, DefaultArgon2AcquireTimeout+2*time.Second)
+	}
+
+	// Once semaphore slots are released, Login succeeds normally.
+	res, err := mgr.Login(ctx, "timeoutadmin", pwd, "192.0.2.40")
+	if err != nil || !res.Authenticated {
+		t.Fatalf("Login after release = (%+v, %v), want authenticated", res, err)
 	}
 }
 
