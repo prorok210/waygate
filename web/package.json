@@ -10,9 +10,10 @@
     "format:check": "prettier --check .",
     "api:gen": "openapi-typescript ../docs/openapi.yaml -o src/api/schema.d.ts",
     "api:check": "node scripts/check-openapi.mjs",
-    "typecheck": "tsc --noEmit",
-    "test": "vitest run",
-    "test:coverage": "vitest run --coverage",
+    "typecheck": "tsc --noEmit && tsc -p e2e/tsconfig.json --noEmit",
+    "test": "vitest run src",
+    "test:coverage": "vitest run --coverage src",
+    "test:e2e": "playwright test",
     "build": "vite build"
   },
   "dependencies": {
@@ -21,6 +22,8 @@
   },
   "devDependencies": {
     "@eslint/js": "^9.39.5",
+    "@playwright/test": "^1.65.1",
+    "@types/node": "^26.6.11",
     "@types/react": "^19.1.0",
     "@types/react-dom": "^19.1.0",
     "@vitejs/plugin-react": "^6.3.0",

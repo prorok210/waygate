@@ -1,4 +1,4 @@
-.PHONY: help web-install web-build web-check test lint generate generate-check coverage build build-linux gitleaks check hooks clean
+.PHONY: help web-install web-build web-check web-e2e test lint generate generate-check coverage build build-linux gitleaks check hooks clean
 
 GO ?= go
 NPM ?= npm
@@ -28,6 +28,10 @@ web-check: ## Run Web UI lint, format check, OpenAPI drift check, typecheck, tes
 	$(NPM) --prefix web run typecheck
 	$(NPM) --prefix web run test
 	$(NPM) --prefix web run build
+
+web-e2e: build ## Run Playwright Chromium UI/UX E2E tests against live waygated
+	@if [ ! -d web/node_modules ]; then $(NPM) --prefix web ci; fi
+	$(NPM) --prefix web run test:e2e
 
 test: ## Run gofmt check, go vet, and go test -race (plus embedweb on affected packages)
 	@unformatted="$$(gofmt -l cmd configs internal $(wildcard web/*.go))"; \
@@ -94,4 +98,4 @@ hooks: ## Install local pre-commit hook (blocks direct commits to main + runs gi
 	echo "Installed pre-commit hook at $$hook_path"
 
 clean: ## Remove generated binaries, build outputs, and coverage reports
-	rm -rf bin dist web/dist web/coverage coverage.out coverage.html
+	rm -rf bin dist web/dist web/coverage web/test-results web/playwright-report coverage.out coverage.html

@@ -6,7 +6,14 @@ import tseslint from "typescript-eslint";
 
 export default tseslint.config(
   {
-    ignores: ["dist/**", "coverage/**", "node_modules/**", "src/api/schema.d.ts"]
+    ignores: [
+      "dist/**",
+      "coverage/**",
+      "node_modules/**",
+      "test-results/**",
+      "playwright-report/**",
+      "src/api/schema.d.ts"
+    ]
   },
   js.configs.recommended,
   {
@@ -20,7 +27,7 @@ export default tseslint.config(
     }
   },
   {
-    files: ["**/*.{ts,tsx}"],
+    files: ["src/**/*.{ts,tsx}", "vite.config.ts"],
     extends: [
       ...tseslint.configs.recommendedTypeChecked,
       reactHooks.configs.flat.recommended,
@@ -38,6 +45,31 @@ export default tseslint.config(
       }
     },
     rules: {
+      "no-empty-pattern": ["error", { allowObjectPatternsAsParameters: true }],
+      "@typescript-eslint/no-unused-vars": [
+        "error",
+        { argsIgnorePattern: "^_", varsIgnorePattern: "^_" }
+      ]
+    }
+  },
+  {
+    files: ["playwright.config.ts", "e2e/**/*.ts"],
+    extends: [...tseslint.configs.recommendedTypeChecked],
+    languageOptions: {
+      ecmaVersion: 2022,
+      sourceType: "module",
+      globals: {
+        ...globals.node,
+        ...globals.browser
+      },
+      parserOptions: {
+        projectService: false,
+        project: "./e2e/tsconfig.json",
+        tsconfigRootDir: import.meta.dirname
+      }
+    },
+    rules: {
+      "no-empty-pattern": ["error", { allowObjectPatternsAsParameters: true }],
       "@typescript-eslint/no-unused-vars": [
         "error",
         { argsIgnorePattern: "^_", varsIgnorePattern: "^_" }
