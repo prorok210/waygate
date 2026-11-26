@@ -3,9 +3,181 @@ package sub
 import (
 	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 )
+
+func assertSingBox112Schema(t *testing.T, raw []byte) map[string]any {
+	t.Helper()
+
+	rawStr := string(raw)
+	for _, forbidden := range []string{
+		`"type": "block"`,
+		`"outbound": "block"`,
+		`"outbound": "any"`,
+		`"detour": "direct"`,
+	} {
+		if strings.Contains(rawStr, forbidden) {
+			t.Errorf("sing-box 1.12 JSON contains forbidden legacy directive %s:\n%s", forbidden, rawStr)
+		}
+	}
+
+	var doc map[string]any
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		t.Fatalf("invalid sing-box JSON: %v\n%s", err, rawStr)
+	}
+
+	for _, section := range []string{"log", "dns", "inbounds", "outbounds", "route"} {
+		if _, ok := doc[section]; !ok {
+			t.Errorf("missing top-level section %q", section)
+		}
+	}
+
+	// Verify outbounds: no "block" outbound, unique tags, direct present.
+	outbounds, ok := doc["outbounds"].([]any)
+	if !ok {
+		t.Fatalf("outbounds is not an array")
+	}
+	outByTag := make(map[string]map[string]any, len(outbounds))
+	for _, item := range outbounds {
+		m, ok := item.(map[string]any)
+		if !ok {
+			t.Fatalf("outbound entry is not an object")
+		}
+		if m["type"] == "block" {
+			t.Errorf("deprecated/removed block outbound emitted: %v", m)
+		}
+		tag, _ := m["tag"].(string)
+		if tag == "" {
+			t.Fatalf("outbound missing tag: %v", m)
+		}
+		if _, dup := outByTag[tag]; dup {
+			t.Fatalf("duplicate outbound tag %q", tag)
+		}
+		outByTag[tag] = m
+	}
+	if _, hasBlockTag := outByTag["block"]; hasBlockTag {
+		t.Errorf("unexpected outbound with tag \"block\"")
+	}
+	if dir, ok := outByTag["direct"]; !ok || dir["type"] != "direct" {
+		t.Errorf("missing direct outbound: %v", dir)
+	}
+
+	// Verify modern sing-box 1.12 typed DNS servers (no "address", no "detour": "direct", no "outbound": "any").
+	dnsObj, ok := doc["dns"].(map[string]any)
+	if !ok {
+		t.Fatalf("dns is not an object")
+	}
+	servers, ok := dnsObj["servers"].([]any)
+	if !ok || len(servers) < 2 {
+		t.Fatalf("dns.servers missing or too short: %v", dnsObj["servers"])
+	}
+	dnsByTag := make(map[string]map[string]any, len(servers))
+	for _, item := range servers {
+		s, ok := item.(map[string]any)
+		if !ok {
+			t.Fatalf("dns server entry is not an object")
+		}
+		if _, hasLegacyAddr := s["address"]; hasLegacyAddr {
+			t.Errorf("legacy dns server \"address\" field must not be emitted: %v", s)
+		}
+		if s["detour"] == "direct" {
+			t.Errorf("dns server must not use legacy detour=\"direct\": %v", s)
+		}
+		if det, ok := s["detour"].(string); ok && det != "" {
+			if _, exists := outByTag[det]; !exists {
+				t.Errorf("dns server detour references nonexistent outbound %q", det)
+			}
+		}
+		tag, _ := s["tag"].(string)
+		dnsByTag[tag] = s
+	}
+
+	remoteDNS, ok := dnsByTag["remote"]
+	if !ok || remoteDNS["type"] != "https" || remoteDNS["server"] != "1.1.1.1" {
+		t.Errorf("unexpected remote DNS server: %v", remoteDNS)
+	}
+	localDNS, ok := dnsByTag["local"]
+	if !ok || localDNS["type"] != "local" {
+		t.Errorf("unexpected local DNS server: %v", localDNS)
+	}
+	if _, hasDetour := localDNS["detour"]; hasDetour {
+		t.Errorf("local DNS server must not set detour: %v", localDNS)
+	}
+
+	if dnsRules, ok := dnsObj["rules"].([]any); ok {
+		for _, item := range dnsRules {
+			r, _ := item.(map[string]any)
+			if r["outbound"] == "any" {
+				t.Errorf("removed dns rule outbound=\"any\" emitted: %v", r)
+			}
+		}
+	}
+	if finalDNS, _ := dnsObj["final"].(string); dnsByTag[finalDNS] == nil {
+		t.Errorf("dns.final %q does not reference an existing DNS server", finalDNS)
+	}
+
+	// Verify sing-box 1.12 route schema: default_domain_resolver + rule actions (sniff, hijack-dns, reject).
+	routeObj, ok := doc["route"].(map[string]any)
+	if !ok {
+		t.Fatalf("route is not an object")
+	}
+	resolver, _ := routeObj["default_domain_resolver"].(string)
+	if resolver != "local" || dnsByTag[resolver] == nil {
+		t.Errorf("route.default_domain_resolver = %q, want \"local\" matching dns.servers", resolver)
+	}
+	if routeFinal, _ := routeObj["final"].(string); outByTag[routeFinal] == nil {
+		t.Errorf("route.final %q references nonexistent outbound", routeFinal)
+	}
+
+	routeRules, ok := routeObj["rules"].([]any)
+	if !ok || len(routeRules) == 0 {
+		t.Fatalf("route.rules missing or empty")
+	}
+	var hasSniff, hasHijackDNS, hasReject, hasPrivateDirect bool
+	for _, item := range routeRules {
+		r, ok := item.(map[string]any)
+		if !ok {
+			t.Fatalf("route rule is not an object")
+		}
+		if ob, ok := r["outbound"].(string); ok && ob != "" {
+			if ob == "block" {
+				t.Errorf("route rule uses removed outbound=\"block\": %v", r)
+			}
+			if _, exists := outByTag[ob]; !exists {
+				t.Errorf("route rule references nonexistent outbound %q", ob)
+			}
+		}
+		switch r["action"] {
+		case "sniff":
+			hasSniff = true
+		case "hijack-dns":
+			if r["protocol"] == "dns" {
+				hasHijackDNS = true
+			}
+		case "reject":
+			hasReject = true
+		}
+		if r["ip_is_private"] == true && r["outbound"] == "direct" {
+			hasPrivateDirect = true
+		}
+	}
+	if !hasSniff {
+		t.Errorf("route.rules missing action=\"sniff\"")
+	}
+	if !hasHijackDNS {
+		t.Errorf("route.rules missing protocol=\"dns\" with action=\"hijack-dns\"")
+	}
+	if !hasReject {
+		t.Errorf("route.rules missing action=\"reject\" rule")
+	}
+	if !hasPrivateDirect {
+		t.Errorf("route.rules missing ip_is_private -> direct rule")
+	}
+
+	return doc
+}
 
 func TestRenderSingBox_ValidConfigStructure(t *testing.T) {
 	now := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
@@ -16,39 +188,16 @@ func TestRenderSingBox_ValidConfigStructure(t *testing.T) {
 		t.Fatalf("RenderSingBoxAt failed: %v", err)
 	}
 
-	var doc map[string]any
-	if err := json.Unmarshal(raw, &doc); err != nil {
-		t.Fatalf("invalid sing-box JSON: %v\n%s", err, string(raw))
-	}
+	doc := assertSingBox112Schema(t, raw)
 
-	for _, section := range []string{"log", "dns", "inbounds", "outbounds", "route"} {
-		if _, ok := doc[section]; !ok {
-			t.Errorf("missing top-level section %q", section)
-		}
-	}
-
-	outbounds, ok := doc["outbounds"].([]any)
-	if !ok {
-		t.Fatalf("outbounds is not an array")
-	}
-
+	outbounds := doc["outbounds"].([]any)
 	byTag := make(map[string]map[string]any, len(outbounds))
 	for _, item := range outbounds {
-		m, ok := item.(map[string]any)
-		if !ok {
-			t.Fatalf("outbound entry is not an object")
-		}
-		tag, _ := m["tag"].(string)
-		if tag == "" {
-			t.Fatalf("outbound missing tag: %v", m)
-		}
-		if _, dup := byTag[tag]; dup {
-			t.Fatalf("duplicate outbound tag %q", tag)
-		}
-		byTag[tag] = m
+		m := item.(map[string]any)
+		byTag[m["tag"].(string)] = m
 	}
 
-	// Verify selector ("Waygate"), urltest ("Auto"), direct, block.
+	// Verify selector ("Waygate"), urltest ("Auto"), direct (no block outbound).
 	sel, ok := byTag["Waygate"]
 	if !ok || sel["type"] != "selector" {
 		t.Fatalf("missing or invalid Waygate selector: %v", sel)
@@ -76,13 +225,6 @@ func TestRenderSingBox_ValidConfigStructure(t *testing.T) {
 		t.Fatalf("urltest outbounds = %v, want 2 endpoints", autoOuts)
 	}
 
-	if dir, ok := byTag["direct"]; !ok || dir["type"] != "direct" {
-		t.Errorf("missing direct outbound: %v", dir)
-	}
-	if blk, ok := byTag["block"]; !ok || blk["type"] != "block" {
-		t.Errorf("missing block outbound: %v", blk)
-	}
-
 	// Verify VLESS + REALITY + HTTP transport details, including unbracketed IPv6 server.
 	v6, ok := byTag["Exit IPv6"]
 	if !ok || v6["type"] != "vless" {
@@ -108,6 +250,138 @@ func TestRenderSingBox_ValidConfigStructure(t *testing.T) {
 	transportObj, _ := v6["transport"].(map[string]any)
 	if transportObj["type"] != "http" || transportObj["path"] != "/xhttp" {
 		t.Errorf("unexpected transport block: %v", transportObj)
+	}
+}
+
+func TestRenderSingBox_TransportMappingAndValidation(t *testing.T) {
+	now := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
+	p := sampleActiveProfile(now)
+	p.Endpoints = []Endpoint{
+		{
+			Label:     "Vision TCP",
+			Host:      "198.51.100.11",
+			Port:      443,
+			SNI:       "tcp.example.com",
+			PublicKey: "test-reality-pubkey-example-0001",
+			ShortID:   "01020304",
+			Transport: TransportTCP,
+		},
+		{
+			Label:     "WS Edge",
+			Host:      "198.51.100.12",
+			Port:      443,
+			SNI:       "ws.example.com",
+			PublicKey: "test-reality-pubkey-example-0002",
+			ShortID:   "05060708",
+			Transport: TransportWS,
+			XHTTPPath: "/ws-tunnel",
+		},
+		{
+			Label:     "gRPC Edge",
+			Host:      "198.51.100.13",
+			Port:      443,
+			SNI:       "grpc.example.com",
+			PublicKey: "test-reality-pubkey-example-0003",
+			ShortID:   "090a0b0c",
+			Transport: TransportGRPC,
+			XHTTPPath: "/waygate-grpc",
+		},
+		{
+			Label:     "HTTP Edge",
+			Host:      "198.51.100.14",
+			Port:      443,
+			SNI:       "h2.example.com",
+			PublicKey: "test-reality-pubkey-example-0004",
+			ShortID:   "0d0e0f10",
+			Transport: TransportHTTP,
+			XHTTPPath: "/h2-path",
+		},
+	}
+
+	raw, err := RenderSingBoxAt(p, now)
+	if err != nil {
+		t.Fatalf("RenderSingBoxAt failed: %v", err)
+	}
+	doc := assertSingBox112Schema(t, raw)
+
+	byTag := make(map[string]map[string]any)
+	for _, item := range doc["outbounds"].([]any) {
+		m := item.(map[string]any)
+		byTag[m["tag"].(string)] = m
+	}
+
+	// tcp -> Vision flow, transport omitted.
+	tcpOb := byTag["Vision TCP"]
+	if tcpOb["flow"] != "xtls-rprx-vision" {
+		t.Errorf("tcp flow = %v, want xtls-rprx-vision", tcpOb["flow"])
+	}
+	if _, hasTransport := tcpOb["transport"]; hasTransport {
+		t.Errorf("tcp outbound must omit transport, got %v", tcpOb["transport"])
+	}
+
+	// ws -> type=ws, path, headers.Host, no flow.
+	wsOb := byTag["WS Edge"]
+	if _, hasFlow := wsOb["flow"]; hasFlow {
+		t.Errorf("ws outbound must not set flow: %v", wsOb["flow"])
+	}
+	wsTr, _ := wsOb["transport"].(map[string]any)
+	wsHdrs, _ := wsTr["headers"].(map[string]any)
+	if wsTr["type"] != "ws" || wsTr["path"] != "/ws-tunnel" || wsHdrs["Host"] != "ws.example.com" {
+		t.Errorf("unexpected ws transport: %v", wsTr)
+	}
+
+	// grpc -> type=grpc, service_name without leading slash, no flow.
+	grpcOb := byTag["gRPC Edge"]
+	if _, hasFlow := grpcOb["flow"]; hasFlow {
+		t.Errorf("grpc outbound must not set flow: %v", grpcOb["flow"])
+	}
+	grpcTr, _ := grpcOb["transport"].(map[string]any)
+	if grpcTr["type"] != "grpc" || grpcTr["service_name"] != "waygate-grpc" {
+		t.Errorf("unexpected grpc transport: %v", grpcTr)
+	}
+
+	// http -> type=http, path, host=[sni], no flow.
+	httpOb := byTag["HTTP Edge"]
+	if _, hasFlow := httpOb["flow"]; hasFlow {
+		t.Errorf("http outbound must not set flow: %v", httpOb["flow"])
+	}
+	httpTr, _ := httpOb["transport"].(map[string]any)
+	hosts, _ := httpTr["host"].([]any)
+	if httpTr["type"] != "http" || httpTr["path"] != "/h2-path" || len(hosts) != 1 || hosts[0] != "h2.example.com" {
+		t.Errorf("unexpected http transport: %v", httpTr)
+	}
+
+	// Unsupported or control-char transports must fail closed with ErrInvalidProfile.
+	for _, bad := range []string{"kcp", "quic", "tcp\nevil", "splithttp"} {
+		pBad := sampleActiveProfile(now)
+		pBad.Endpoints = pBad.Endpoints[:1]
+		pBad.Endpoints[0].Transport = bad
+		if _, err := RenderSingBoxAt(pBad, now); !errors.Is(err, ErrInvalidProfile) {
+			t.Errorf("transport %q: got err=%v, want ErrInvalidProfile", bad, err)
+		}
+	}
+}
+
+func TestHasXHTTPEndpoints(t *testing.T) {
+	if HasXHTTPEndpoints(nil) {
+		t.Errorf("HasXHTTPEndpoints(nil) = true, want false")
+	}
+	if HasXHTTPEndpoints(&Profile{}) {
+		t.Errorf("HasXHTTPEndpoints(empty) = true, want false")
+	}
+	if !HasXHTTPEndpoints(&Profile{Endpoints: []Endpoint{{Transport: ""}}}) {
+		t.Errorf("empty Transport must default to xhttp")
+	}
+	if !HasXHTTPEndpoints(&Profile{Endpoints: []Endpoint{{Transport: "TCP"}, {Transport: "XHTTP"}}}) {
+		t.Errorf("mixed profile containing xhttp must report true")
+	}
+	if HasXHTTPEndpoints(&Profile{Endpoints: []Endpoint{
+		{Transport: TransportTCP},
+		{Transport: TransportWS},
+		{Transport: TransportGRPC},
+		{Transport: TransportHTTP},
+	}}) {
+		t.Errorf("profile with only sing-box-native transports must report false")
 	}
 }
 
@@ -144,6 +418,7 @@ func TestRenderSingBox_TagDeduplicationAndReservedCollisions(t *testing.T) {
 	if err != nil {
 		t.Fatalf("RenderSingBoxAt failed: %v", err)
 	}
+	assertSingBox112Schema(t, raw)
 
 	var doc struct {
 		Outbounds []struct {
@@ -184,10 +459,7 @@ func TestRenderSingBox_EmptyEndpointsAndInactive(t *testing.T) {
 	if err != nil {
 		t.Fatalf("empty active profile failed: %v", err)
 	}
-	var doc map[string]any
-	if err := json.Unmarshal(raw, &doc); err != nil {
-		t.Fatalf("invalid JSON for empty active profile: %v", err)
-	}
+	assertSingBox112Schema(t, raw)
 
 	pDisabled := sampleActiveProfile(now)
 	pDisabled.Status = StatusDisabled

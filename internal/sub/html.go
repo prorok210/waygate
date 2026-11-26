@@ -41,6 +41,7 @@ progress{width:100%;height:10px;margin-top:8px;accent-color:var(--accent)}
 .btn-primary{background:var(--accent);border-color:var(--accent);color:var(--accent-text)}
 .btn-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px}
 .endpoints{margin:0;padding-left:18px;font-size:0.9rem;color:var(--muted)}
+.compat-note{margin:12px 0 0;font-size:0.85rem;color:var(--muted)}
 `
 
 const htmlPageJS = `(function(){var btn=document.getElementById("copy-sub-btn");var inp=document.getElementById("sub-url-input");if(!btn||!inp){return;}btn.addEventListener("click",function(){var text=inp.value;function mark(){btn.textContent="Copied";setTimeout(function(){btn.textContent="Copy URL";},1800);}if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(text).then(mark,fallback);}else{fallback();}function fallback(){inp.focus();inp.select();try{document.execCommand("copy");mark();}catch(e){}}});})();`
@@ -123,6 +124,9 @@ func init() {
       <a class="btn" href="?format=singbox">sing-box (JSON)</a>
       <a class="btn" href="?format=clash">Clash / Mihomo (YAML)</a>
     </div>
+    {{- if .HasXHTTP}}
+    <p class="compat-note">Note: XHTTP profiles work best with Happ, v2rayNG, Hiddify, Streisand, and Mihomo/Clash. Upstream sing-box does not natively support Xray XHTTP.</p>
+    {{- end}}
   </section>
 
   {{- if .EndpointLabels}}
@@ -179,6 +183,7 @@ type htmlViewData struct {
 	QRSVG           template.HTML
 	DeepLinks       []htmlDeepLink
 	EndpointLabels  []string
+	HasXHTTP        bool
 	CSS             template.CSS
 	JS              template.JS
 }
@@ -269,6 +274,7 @@ func RenderHTMLAt(p *Profile, now time.Time) (string, error) {
 				labels[i] = ep.label
 			}
 			data.EndpointLabels = labels
+			data.HasXHTTP = HasXHTTPEndpoints(p)
 		}
 	}
 
@@ -324,7 +330,7 @@ func buildClientDeepLinks(subURL, title string) []htmlDeepLink {
 
 	return []htmlDeepLink{
 		{Name: "Happ", URL: template.URL("happ://add/" + subURL)},
-		{Name: "v2rayNG", URL: template.URL("v2rayng://install-config?url=" + encodedURL)},
+		{Name: "v2rayNG", URL: template.URL("v2rayng://install-sub?url=" + encodedURL)},
 		{Name: "Hiddify", URL: template.URL("hiddify://import/" + subURL)},
 		{Name: "Streisand", URL: template.URL("streisand://import/" + subURL)},
 		{Name: "Shadowrocket", URL: template.URL("shadowrocket://add/sub://" + b64URL + "?remark=" + remark)},
