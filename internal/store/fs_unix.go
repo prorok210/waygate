@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"syscall"
 )
 
@@ -18,8 +19,28 @@ const (
 	fileMode fs.FileMode = 0o600
 )
 
-// ErrSymlinkRejected is returned when a target path or parent directory traverses a symlink.
-var ErrSymlinkRejected = errors.New("store: symlink path is not permitted")
+var (
+	// ErrSymlinkRejected is returned when a target path or parent directory traverses a symlink.
+	ErrSymlinkRejected = errors.New("store: symlink path is not permitted")
+
+	// ErrInsecurePermissions is returned when a secret directory or database file has permissions looser than 0700/0600.
+	ErrInsecurePermissions = errors.New("store: insecure file or directory permissions")
+
+	umaskMu sync.Mutex
+)
+
+// withStrictUmask temporarily sets the process umask to 0077 while fn runs so
+// sidecar files created indirectly by SQLite (-wal, -shm, VACUUM INTO snapshots)
+// are born with owner-only permissions instead of inheriting a looser process umask.
+func withStrictUmask(fn func() error) error {
+	umaskMu.Lock()
+	old := syscall.Umask(0o077)
+	defer func() {
+		syscall.Umask(old)
+		umaskMu.Unlock()
+	}()
+	return fn()
+}
 
 // isDarwinSystemRootSymlink allows only macOS built-in top-level OS symlinks
 // (/var -> private/var, /tmp -> private/tmp, /etc -> private/etc) so standard
@@ -82,10 +103,10 @@ func checkNoSymlinkAncestors(path string) error {
 }
 
 // ensureSecureParentDir validates that no existing ancestor of dir is a symlink,
-// creates any missing directories with mode 0700, and verifies the final directory
-// is a real directory (not a symlink or file).
+// creates any missing directories with mode 0700, and verifies the target leaf directory
+// is a real directory with permissions <= 0700 (no group/other access).
 func ensureSecureParentDir(dir string) error {
-	if dir == "" || dir == "." {
+	if dir == "" {
 		return nil
 	}
 	absDir, err := filepath.Abs(dir)
@@ -121,7 +142,7 @@ func ensureSecureParentDir(dir string) error {
 					return fmt.Errorf("store: verify directory: %w", err)
 				}
 				if fi.Mode().Perm()&^dirMode != 0 {
-					return fmt.Errorf("store: created directory permissions %04o exceed %04o", fi.Mode().Perm(), dirMode)
+					return fmt.Errorf("%w: created directory permissions %04o exceed %04o", ErrInsecurePermissions, fi.Mode().Perm(), dirMode)
 				}
 			} else {
 				return fmt.Errorf("store: stat directory: %w", err)
@@ -136,6 +157,20 @@ func ensureSecureParentDir(dir string) error {
 		if !fi.IsDir() {
 			return errors.New("store: parent path is not a directory")
 		}
+	}
+
+	leafInfo, err := os.Lstat(cleaned)
+	if err != nil {
+		return fmt.Errorf("store: stat target directory: %w", err)
+	}
+	if leafInfo.Mode()&os.ModeSymlink != 0 {
+		return ErrSymlinkRejected
+	}
+	if !leafInfo.IsDir() {
+		return errors.New("store: parent path is not a directory")
+	}
+	if leafInfo.Mode().Perm()&0o077 != 0 {
+		return fmt.Errorf("%w: directory permissions %04o exceed %04o", ErrInsecurePermissions, leafInfo.Mode().Perm(), dirMode)
 	}
 	return nil
 }
@@ -188,9 +223,13 @@ func rejectIfSymlinkOrNonRegular(path string) error {
 	return nil
 }
 
-// hardenExistingRegularFile enforces 0600 permissions on an existing file using O_NOFOLLOW
-// and optionally fsyncs it. If the file does not exist, it returns nil.
+// hardenExistingRegularFile verifies no ancestor is a symlink, enforces 0600 permissions
+// on an existing regular file using O_NOFOLLOW, and optionally fsyncs it.
+// If the file does not exist, it returns nil.
 func hardenExistingRegularFile(path string, syncFile bool) error {
+	if err := checkNoSymlinkAncestors(path); err != nil {
+		return err
+	}
 	fi, err := os.Lstat(path)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
@@ -209,10 +248,21 @@ func hardenExistingRegularFile(path string, syncFile bool) error {
 		if errors.Is(err, syscall.ELOOP) {
 			return ErrSymlinkRejected
 		}
+		if errors.Is(err, syscall.ENOENT) {
+			return nil
+		}
 		return fmt.Errorf("store: open file for chmod: %w", err)
 	}
 	f := os.NewFile(uintptr(fd), path)
 	defer f.Close()
+
+	fdInfo, err := f.Stat()
+	if err != nil {
+		return fmt.Errorf("store: stat file fd: %w", err)
+	}
+	if !fdInfo.Mode().IsRegular() {
+		return errors.New("store: target path is not a regular file")
+	}
 
 	if err := f.Chmod(fileMode); err != nil {
 		return fmt.Errorf("store: chmod file: %w", err)

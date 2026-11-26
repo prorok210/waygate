@@ -239,8 +239,9 @@ func TestProberIsolatedSOCKS5AndCleanup(t *testing.T) {
 	ctx := context.Background()
 
 	// 1. Successful probe extracts egress IP, status code, RTT, and cleans up temp dir & process.
+	validVLESS := json.RawMessage(`{"tag":"candidate-1","protocol":"vless","settings":{"vnext":[{"address":"203.0.113.50","port":443,"users":[{"id":"00000000-0000-4000-8000-000000000001","encryption":"none"}]}]}}`)
 	resp, err := prober.Probe(ctx, proto.ProbeUpstreamRequest{
-		OutboundJSON: json.RawMessage(`{"tag":"candidate-1","protocol":"freedom","settings":{}}`),
+		OutboundJSON: validVLESS,
 		ProbeURL:     targetSrv.URL + "/ip",
 		TimeoutSec:   5,
 	})
@@ -279,13 +280,14 @@ func TestProberIsolatedSOCKS5AndCleanup(t *testing.T) {
 	}
 	outbounds := parsedCfg["outbounds"].([]any)
 	firstOut := outbounds[0].(map[string]any)
-	if firstOut["tag"] != "probe-outbound" || firstOut["protocol"] != "freedom" {
+	if firstOut["tag"] != "probe-outbound" || firstOut["protocol"] != "vless" {
 		t.Fatalf("unexpected isolated outbound: %+v", firstOut)
 	}
 
 	// 2. 204 No Content succeeds with empty EgressIP.
+	validSOCKS := json.RawMessage(`{"protocol":"socks","settings":{"servers":[{"address":"203.0.113.50","port":1080}]}}`)
 	resp204, err := prober.Probe(ctx, proto.ProbeUpstreamRequest{
-		OutboundJSON: json.RawMessage(`{"protocol":"freedom"}`),
+		OutboundJSON: validSOCKS,
 		ProbeURL:     targetSrv.URL + "/204",
 		TimeoutSec:   3,
 	})
@@ -298,7 +300,7 @@ func TestProberIsolatedSOCKS5AndCleanup(t *testing.T) {
 
 	// 3. Timeout kills temp process and removes temp dir cleanly.
 	respTimeout, err := prober.Probe(ctx, proto.ProbeUpstreamRequest{
-		OutboundJSON: json.RawMessage(`{"protocol":"freedom"}`),
+		OutboundJSON: validSOCKS,
 		ProbeURL:     targetSrv.URL + "/hang",
 		TimeoutSec:   1,
 	})
@@ -330,16 +332,55 @@ func TestProberValidationAndURLGuard(t *testing.T) {
 	}
 	ctx := context.Background()
 
-	// Invalid outbound_json cases (including nested proxy-chaining keys).
+	// Invalid outbound_json cases (including disallowed protocols, proxy chaining, and private/malformed destinations).
 	for _, raw := range []string{
 		``,
 		`[]`,
 		`{}`,
 		`{"protocol":""}`,
 		`{invalid`,
-		`{"protocol":"vless","proxySettings":{"tag":"chain"}}`,
-		`{"protocol":"vless","streamSettings":{"sockopt":{"dialerProxy":"chain"}}}`,
-		`{"protocol":"vless","nested":[{"DialerProxy":"chain"}]}`,
+		`{"protocol":"freedom","settings":{}}`,
+		`{"protocol":"FREEDOM","settings":{}}`,
+		`{"protocol":"blackhole","settings":{}}`,
+		`{"protocol":"dns","settings":{}}`,
+		`{"protocol":"loopback","settings":{}}`,
+		`{"protocol":"vless","Protocol":"freedom","settings":{"vnext":[{"address":"203.0.113.10","port":443}]}}`,
+		`{"protocol":"vless"}`,
+		`{"protocol":"vless","settings":{}}`,
+		`{"protocol":"vless","settings":{"vnext":[]}}`,
+		`{"protocol":"vless","proxySettings":{"tag":"chain"},"settings":{"vnext":[{"address":"203.0.113.10","port":443}]}}`,
+		`{"protocol":"vless","streamSettings":{"sockopt":{"dialerProxy":"chain"}},"settings":{"vnext":[{"address":"203.0.113.10","port":443}]}}`,
+		`{"protocol":"vless","nested":[{"DialerProxy":"chain"}],"settings":{"vnext":[{"address":"203.0.113.10","port":443}]}}`,
+		`{"protocol":"vless","settings":{"vnext":[{"address":"127.0.0.1","port":443}]}}`,
+		`{"protocol":"vless","settings":{"vnext":[{"address":"127.1","port":443}]}}`,
+		`{"protocol":"vless","settings":{"vnext":[{"address":"0177.0.0.1","port":443}]}}`,
+		`{"protocol":"vless","settings":{"vnext":[{"address":"0x7f.0.0.1","port":443}]}}`,
+		`{"protocol":"vless","settings":{"vnext":[{"address":"169.254.169.254","port":80}]}}`,
+		`{"protocol":"vless","settings":{"vnext":[{"address":"10.250.0.1","port":443}]}}`,
+		`{"protocol":"vless","settings":{"vnext":[{"address":"100.64.0.1","port":443}]}}`,
+		`{"protocol":"vless","settings":{"vnext":[{"address":"::1","port":443}]}}`,
+		`{"protocol":"vless","settings":{"vnext":[{"address":"fd00:db8::1","port":443}]}}`,
+		`{"protocol":"vless","settings":{"vnext":[{"address":"::ffff:127.0.0.1","port":443}]}}`,
+		`{"protocol":"vless","settings":{"vnext":[{"address":"::ffff:0:127.0.0.1","port":443}]}}`,
+		`{"protocol":"vless","settings":{"vnext":[{"address":"2002:7f00:1::1","port":443}]}}`,
+		`{"protocol":"vless","settings":{"vnext":[{"address":"2001:0:4136:e378::1","port":443}]}}`,
+		`{"protocol":"vless","settings":{"vnext":[{"address":"localhost","port":443}]}}`,
+		`{"protocol":"vless","settings":{"vnext":[{"address":"metadata.internal","port":443}]}}`,
+		`{"protocol":"vless","settings":{"vnext":[{"address":"router.home.arpa","port":443}]}}`,
+		`{"protocol":"vless","Settings":{"Vnext":[{"Address":"127.0.0.1","port":443}]}}`,
+		`{"protocol":"vless","settings":{"vnext":[{"address":"203.0.113.10","port":443},{"address":"127.0.0.1","port":443}]}}`,
+		`{"protocol":"vmess","settings":{"vnext":[{"address":"172.28.240.2","port":443}]}}`,
+		`{"protocol":"trojan","settings":{"servers":[{"address":"127.0.0.1","port":443}]}}`,
+		`{"protocol":"shadowsocks","settings":{"servers":[{"address":"192.168.1.1","port":8388}]}}`,
+		`{"protocol":"socks","settings":{"servers":[{"address":"169.254.169.254","port":1080}]}}`,
+		`{"protocol":"http","settings":{"servers":[{"address":"localhost","port":8080}]}}`,
+		`{"protocol":"wireguard","settings":{"peers":[]}}`,
+		`{"protocol":"wireguard","settings":{"peers":[{"endpoint":"127.0.0.1:51820"}]}}`,
+		`{"protocol":"wireguard","settings":{"peers":[{"endpoint":"[::1]:51820"}]}}`,
+		`{"protocol":"wireguard","settings":{"peers":[{"endpoint":"10.250.0.1:51820"}]}}`,
+		`{"protocol":"wireguard","settings":{"peers":[{"endpoint":"localhost:51820"}]}}`,
+		`{"protocol":"wireguard","settings":{"peers":[{"endpoint":"203.0.113.50:+51820"}]}}`,
+		`{"protocol":"wireguard","settings":{"peers":[{"endpoint":"203.0.113.50:051820"}]}}`,
 	} {
 		_, err := prober.Probe(ctx, proto.ProbeUpstreamRequest{
 			OutboundJSON: json.RawMessage(raw),
@@ -351,10 +392,27 @@ func TestProberValidationAndURLGuard(t *testing.T) {
 		}
 	}
 
-	// Invalid timeout_sec cases.
+	// All 7 allowlisted proxy protocols with public destinations pass parseAndValidateOutboundJSON.
+	validOutbounds := []string{
+		`{"protocol":"vless","settings":{"vnext":[{"address":"203.0.113.50","port":443}]}}`,
+		`{"protocol":"vmess","settings":{"vnext":[{"address":"proxy.example.com","port":443}]}}`,
+		`{"protocol":"trojan","settings":{"servers":[{"address":"2001:db8::50","port":443}]}}`,
+		`{"protocol":"shadowsocks","settings":{"servers":[{"address":"198.51.100.10","port":8388}]}}`,
+		`{"protocol":"socks","settings":{"servers":[{"address":"192.0.2.10","port":1080}]}}`,
+		`{"protocol":"http","settings":{"servers":[{"address":"proxy.example.com","port":8080}]}}`,
+		`{"protocol":"wireguard","settings":{"address":["10.250.0.2/32","fd00:db8::2/128"],"peers":[{"endpoint":"203.0.113.50:51820"}]}}`,
+		`{"protocol":"wireguard","settings":{"address":["10.250.0.2/32"],"peers":[{"endpoint":"[2001:db8::50]:51820"}]}}`,
+	}
+	for _, raw := range validOutbounds {
+		if _, err := parseAndValidateOutboundJSON(json.RawMessage(raw), false); err != nil {
+			t.Fatalf("valid outbound %q unexpectedly failed: %v", raw, err)
+		}
+	}
+
+	// Invalid timeout_sec cases (using a valid public outbound so timeout check is actually exercised).
 	for _, badTimeout := range []int{-1, 11, 60} {
 		_, err := prober.Probe(ctx, proto.ProbeUpstreamRequest{
-			OutboundJSON: json.RawMessage(`{"protocol":"freedom"}`),
+			OutboundJSON: json.RawMessage(`{"protocol":"socks","settings":{"servers":[{"address":"203.0.113.50","port":1080}]}}`),
 			ProbeURL:     "https://example.com/ip",
 			TimeoutSec:   badTimeout,
 		})
@@ -363,7 +421,7 @@ func TestProberValidationAndURLGuard(t *testing.T) {
 		}
 	}
 
-	// Disallowed probe URLs (SSRF/private/loopback/non-canonical IPv4/reserved/non-HTTP).
+	// Disallowed probe URLs (SSRF/private/loopback/non-canonical IPv4/SIIT/6to4/Teredo/strict ports/reserved/non-HTTP).
 	badURLs := []string{
 		"ftp://example.com/ip",
 		"file:///etc/passwd",
@@ -375,6 +433,10 @@ func TestProberValidationAndURLGuard(t *testing.T) {
 		"http://0x7f.0x0.0x0.0x1/ip",
 		"http://[::1]/ip",
 		"http://[::127.0.0.1]/ip",
+		"http://[::ffff:0:127.0.0.1]/ip",
+		"http://[::ffff:0:203.0.113.1]/ip",
+		"http://[2002:7f00:1::1]/ip",
+		"http://[2001:0:4136:e378::1]/ip",
 		"http://[fec0::1]/ip",
 		"http://192.0.0.1/ip",
 		"http://192.88.99.1/ip",
@@ -394,6 +456,10 @@ func TestProberValidationAndURLGuard(t *testing.T) {
 		"http://bad-.example.com/ip",
 		"http://a..example.com/ip",
 		"http://example.0x1/ip",
+		"https://example.com:0443/ip",
+		"https://example.com:+443/ip",
+		"https://example.com:/ip",
+		"http://203.0.113.10:08080/ip",
 	}
 	for _, u := range badURLs {
 		if _, err := ValidateProbeURL(u, false); !errors.Is(err, ErrInvalidProbeURL) {
@@ -411,5 +477,150 @@ func TestProberValidationAndURLGuard(t *testing.T) {
 		if _, err := ValidateProbeURL(u, false); err != nil {
 			t.Fatalf("ValidateProbeURL(%q) should succeed, got %v", u, err)
 		}
+	}
+}
+
+func TestBuildIsolatedProbeConfigPrivateIPBlockRule(t *testing.T) {
+	outbound := map[string]any{
+		"protocol": "socks",
+		"settings": map[string]any{
+			"servers": []any{
+				map[string]any{"address": "203.0.113.50", "port": 1080},
+			},
+		},
+	}
+
+	// Production mode (!allowPrivateTargets): must use IPOnDemand and route private/reserved CIDRs to block ahead of probe-outbound.
+	rawProd, err := buildIsolatedProbeConfig(18080, outbound, false)
+	if err != nil {
+		t.Fatalf("buildIsolatedProbeConfig(allowPrivate=false): %v", err)
+	}
+	var prodCfg map[string]any
+	if err := json.Unmarshal(rawProd, &prodCfg); err != nil {
+		t.Fatalf("unmarshal prod config: %v", err)
+	}
+	routing := prodCfg["routing"].(map[string]any)
+	if got := routing["domainStrategy"]; got != "IPOnDemand" {
+		t.Fatalf("domainStrategy = %v, want IPOnDemand", got)
+	}
+	rules := routing["rules"].([]any)
+	if len(rules) != 2 {
+		t.Fatalf("len(routing.rules) = %d, want 2", len(rules))
+	}
+	blockRule := rules[0].(map[string]any)
+	if blockRule["outboundTag"] != "block" || blockRule["type"] != "field" {
+		t.Fatalf("rules[0] = %+v, want block rule ahead of probe-outbound", blockRule)
+	}
+	ipListRaw := blockRule["ip"].([]any)
+	ipSet := make(map[string]bool, len(ipListRaw))
+	for _, item := range ipListRaw {
+		ipSet[item.(string)] = true
+	}
+	requiredCIDRs := []string{
+		"0.0.0.0/8",
+		"10.0.0.0/8",
+		"100.64.0.0/10",
+		"127.0.0.0/8",
+		"169.254.0.0/16",
+		"172.16.0.0/12",
+		"192.0.0.0/24",
+		"192.88.99.0/24",
+		"192.168.0.0/16",
+		"198.18.0.0/15",
+		"224.0.0.0/4",
+		"240.0.0.0/4",
+		"::/96",
+		"::ffff:0:0:0/96",
+		"64:ff9b::/96",
+		"64:ff9b:1::/48",
+		"100::/64",
+		"2001::/32",
+		"2002::/16",
+		"fc00::/7",
+		"fe80::/10",
+		"fec0::/10",
+		"ff00::/8",
+	}
+	for _, cidr := range requiredCIDRs {
+		if !ipSet[cidr] {
+			t.Fatalf("probe block rule missing required CIDR %q", cidr)
+		}
+	}
+	if ipSet["203.0.113.0/24"] || ipSet["2001:db8::/32"] {
+		t.Fatalf("probe block rule must not block RFC 5737 / RFC 3849 test ranges")
+	}
+
+	probeRule := rules[1].(map[string]any)
+	if probeRule["outboundTag"] != "probe-outbound" {
+		t.Fatalf("rules[1].outboundTag = %v, want probe-outbound", probeRule["outboundTag"])
+	}
+
+	// Test mode (allowPrivateTargets=true): preserves AsIs without blocking local test server.
+	rawTest, err := buildIsolatedProbeConfig(18080, outbound, true)
+	if err != nil {
+		t.Fatalf("buildIsolatedProbeConfig(allowPrivate=true): %v", err)
+	}
+	var testCfg map[string]any
+	if err := json.Unmarshal(rawTest, &testCfg); err != nil {
+		t.Fatalf("unmarshal test config: %v", err)
+	}
+	testRouting := testCfg["routing"].(map[string]any)
+	if got := testRouting["domainStrategy"]; got != "AsIs" {
+		t.Fatalf("allowPrivate domainStrategy = %v, want AsIs", got)
+	}
+	if got := len(testRouting["rules"].([]any)); got != 1 {
+		t.Fatalf("allowPrivate len(rules) = %d, want 1", got)
+	}
+}
+
+func TestMkdirTemp0700CreatesPrivateLeafAndRejectsSymlinkBase(t *testing.T) {
+	base := t.TempDir()
+
+	// Creating a probe temp dir inside a 0755 base dir succeeds and creates a 0700 leaf dir.
+	looseBase := filepath.Join(base, "loose-base")
+	if err := os.Mkdir(looseBase, 0o755); err != nil {
+		t.Fatalf("mkdir loose: %v", err)
+	}
+	if err := os.Chmod(looseBase, 0o755); err != nil {
+		t.Fatalf("chmod loose: %v", err)
+	}
+	// Secret leaf dir check directly rejects looseBase (0755).
+	if err := ensureDirNoSymlink(looseBase); !errors.Is(err, ErrInsecurePermissions) {
+		t.Fatalf("ensureDirNoSymlink(0755) err = %v, want ErrInsecurePermissions", err)
+	}
+	tmpInLoose, err := mkdirTemp0700(looseBase, "waygate-probe-test-")
+	if err != nil {
+		t.Fatalf("mkdirTemp0700(looseBase): %v", err)
+	}
+	defer os.RemoveAll(tmpInLoose)
+	fi, err := os.Lstat(tmpInLoose)
+	if err != nil {
+		t.Fatalf("lstat temp dir: %v", err)
+	}
+	if fi.Mode().Perm() != 0o700 {
+		t.Fatalf("temp dir mode = %04o, want 0700", fi.Mode().Perm())
+	}
+
+	// Symlink base dir is rejected fail-closed.
+	symBase := filepath.Join(base, "sym-base")
+	if err := os.Symlink(looseBase, symBase); err != nil {
+		t.Fatalf("symlink base: %v", err)
+	}
+	if _, err := mkdirTemp0700(symBase, "waygate-probe-"); !errors.Is(err, ErrSymlink) {
+		t.Fatalf("mkdirTemp0700(symlink base) err = %v, want ErrSymlink", err)
+	}
+
+	// Default system temp root ("") creates a 0700 leaf temp dir cleanly.
+	tmpDir, err := mkdirTemp0700("", "waygate-probe-test-")
+	if err != nil {
+		t.Fatalf("mkdirTemp0700(default temp root): %v", err)
+	}
+	defer os.RemoveAll(tmpDir)
+	fi2, err := os.Lstat(tmpDir)
+	if err != nil {
+		t.Fatalf("lstat default temp dir: %v", err)
+	}
+	if fi2.Mode().Perm() != 0o700 {
+		t.Fatalf("default temp dir mode = %04o, want 0700", fi2.Mode().Perm())
 	}
 }

@@ -70,6 +70,30 @@ func (s *Store) ListMetricSamples(ctx context.Context, nodeID int64, fromTS, toT
 	return out, nil
 }
 
+// GetLatestMetricSample returns the single most recent metric sample for a node
+// ordered by (ts DESC, id DESC), or ErrNotFound when no samples exist.
+func (s *Store) GetLatestMetricSample(ctx context.Context, nodeID int64) (*MetricSample, error) {
+	var (
+		m         MetricSample
+		xrayUpInt int
+	)
+	err := s.db.QueryRowContext(ctx, `
+		SELECT id, node_id, ts, cpu_pct, mem_used_bytes, mem_total_bytes,
+		       net_rx_bps, net_tx_bps, disk_used_pct, load1, xray_up, active_users
+		FROM metric_samples
+		WHERE node_id = ?
+		ORDER BY ts DESC, id DESC
+		LIMIT 1`, nodeID).Scan(
+		&m.ID, &m.NodeID, &m.TS, &m.CPUPct, &m.MemUsedBytes, &m.MemTotalBytes,
+		&m.NetRxBps, &m.NetTxBps, &m.DiskUsedPct, &m.Load1, &xrayUpInt, &m.ActiveUsers,
+	)
+	if err != nil {
+		return nil, mapDBError("store: get latest metric sample", err)
+	}
+	m.XrayUp = intToBool(xrayUpInt)
+	return &m, nil
+}
+
 // QueryAggregatedMetrics downsamples metric_samples for a node over [fromTS, toTS]
 // into fixed-size buckets of bucketSec seconds.
 func (s *Store) QueryAggregatedMetrics(ctx context.Context, nodeID int64, fromTS, toTS, bucketSec int64) ([]AggregatedMetricBucket, error) {

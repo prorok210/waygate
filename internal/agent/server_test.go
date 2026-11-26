@@ -117,11 +117,22 @@ func TestValidateListenAddr(t *testing.T) {
 		"example.com:9223",
 		"127.0.0.1:0",
 		"127.0.0.1:70000",
+		"127.0.0.1:+9223",
+		"127.0.0.1:09223",
+		"127.0.0.1:-9223",
+		"[::1]:09223",
+		"10.250.0.1:+9223",
 		"127.0.0.1",
 	}
 	for _, addr := range rejected {
 		if err := ValidateListenAddr(addr); !errors.Is(err, ErrInvalidListenAddr) {
 			t.Fatalf("ValidateListenAddr(%q) expected ErrInvalidListenAddr, got %v", addr, err)
+		}
+	}
+
+	for _, badLoopback := range []string{"127.0.0.1:+10085", "127.0.0.1:010085", "127.0.0.1:-1", "[::1]:+10085"} {
+		if err := ValidateLoopbackAddr(badLoopback); !errors.Is(err, ErrInvalidLoopbackAddr) {
+			t.Fatalf("ValidateLoopbackAddr(%q) expected ErrInvalidLoopbackAddr, got %v", badLoopback, err)
 		}
 	}
 }
@@ -309,7 +320,7 @@ func TestServerMTLSAllEndpointsAndSecurity(t *testing.T) {
 
 	// 5. POST /agent/v1/probe/upstream
 	probeResp, err := client.ProbeUpstream(ctx, &proto.ProbeUpstreamRequest{
-		OutboundJSON: json.RawMessage(`{"protocol":"freedom"}`),
+		OutboundJSON: json.RawMessage(`{"protocol":"socks","settings":{"servers":[{"address":"203.0.113.50","port":1080}]}}`),
 		ProbeURL:     probeTarget.URL,
 		TimeoutSec:   5,
 	})

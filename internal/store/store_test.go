@@ -157,11 +157,49 @@ func TestOpenFilePermissionsPragmasAndSymlinkRefusal(t *testing.T) {
 	if _, err := Open(realDir); err == nil {
 		t.Fatalf("Open(directory) succeeded, want error")
 	}
+
+	// Refuse pre-existing leaf secret directory with mode looser than 0700.
+	for _, badMode := range []os.FileMode{0o750, 0o755, 0o777} {
+		looseDir := filepath.Join(base, fmt.Sprintf("loose-%04o", badMode))
+		if err := os.Mkdir(looseDir, 0o700); err != nil {
+			t.Fatalf("mkdir loose: %v", err)
+		}
+		if err := os.Chmod(looseDir, badMode); err != nil {
+			t.Fatalf("chmod %04o: %v", badMode, err)
+		}
+		if _, err := Open(filepath.Join(looseDir, "waygate.db")); !errors.Is(err, ErrInsecurePermissions) {
+			t.Fatalf("Open(dir mode %04o) err = %v, want ErrInsecurePermissions", badMode, err)
+		}
+	}
+
+	// Verify WAL/SHM sidecar files (when active) have 0600 permissions and hardenExistingRegularFile rejects symlink ancestors.
+	walPermDir := filepath.Join(base, "walperms")
+	walPermDB := filepath.Join(walPermDir, "waygate.db")
+	ws, err := Open(walPermDB)
+	if err != nil {
+		t.Fatalf("Open(walPermDB): %v", err)
+	}
+	if err := ws.CreateAdmin(context.Background(), &Admin{Username: "walcheck", PasswordHash: "argon2id$test"}); err != nil {
+		t.Fatalf("CreateAdmin walcheck: %v", err)
+	}
+	for _, sidecar := range []string{walPermDB, walPermDB + "-wal", walPermDB + "-shm"} {
+		if sfi, serr := os.Lstat(sidecar); serr == nil {
+			if got := sfi.Mode().Perm(); got != 0o600 {
+				t.Fatalf("sidecar %s mode = %04o, want 0600", filepath.Base(sidecar), got)
+			}
+		}
+	}
+	_ = ws.Close()
+
+	// hardenExistingRegularFile must reject paths traversing a symlink ancestor.
+	if err := hardenExistingRegularFile(filepath.Join(linkDir, "real.db"), false); !errors.Is(err, ErrSymlinkRejected) {
+		t.Fatalf("hardenExistingRegularFile(symlink ancestor) err = %v, want ErrSymlinkRejected", err)
+	}
 }
 
 func TestMigrationsSchemaAll15TablesAndReopenIdempotency(t *testing.T) {
 	ctx := context.Background()
-	dbPath := filepath.Join(t.TempDir(), "reopen.db")
+	dbPath := filepath.Join(t.TempDir(), "db", "reopen.db")
 
 	s1, err := Open(dbPath)
 	if err != nil {
@@ -366,6 +404,18 @@ func TestBackupAtomicVacuumIntoAndSecurity(t *testing.T) {
 	}
 	if err := s.Backup(ctx, filepath.Join(symDir, "out.db")); !errors.Is(err, ErrSymlinkRejected) {
 		t.Fatalf("Backup(symlink dir) err = %v, want ErrSymlinkRejected", err)
+	}
+
+	// Refuse backup into pre-existing 0755 leaf directory.
+	looseBackupDir := filepath.Join(base, "loose-backup")
+	if err := os.Mkdir(looseBackupDir, 0o700); err != nil {
+		t.Fatalf("mkdir looseBackupDir: %v", err)
+	}
+	if err := os.Chmod(looseBackupDir, 0o755); err != nil {
+		t.Fatalf("chmod looseBackupDir: %v", err)
+	}
+	if err := s.Backup(ctx, filepath.Join(looseBackupDir, "out.db")); !errors.Is(err, ErrInsecurePermissions) {
+		t.Fatalf("Backup(0755 dir) err = %v, want ErrInsecurePermissions", err)
 	}
 }
 
@@ -829,7 +879,7 @@ func TestMetricsAlertsIPChecksProvidersRotationsAndAuditCRUD(t *testing.T) {
 
 func TestStoreConcurrentAccessRaceSafe(t *testing.T) {
 	ctx := context.Background()
-	dbPath := filepath.Join(t.TempDir(), "concurrent.db")
+	dbPath := filepath.Join(t.TempDir(), "db", "concurrent.db")
 	s, err := Open(dbPath)
 	if err != nil {
 		t.Fatalf("Open: %v", err)
@@ -867,5 +917,58 @@ func TestStoreConcurrentAccessRaceSafe(t *testing.T) {
 	all, err := s.ListAuditLogs(ctx, AuditLogFilter{Limit: 100})
 	if err != nil || len(all) != 40 {
 		t.Fatalf("total audit rows = (%d, %v), want 40", len(all), err)
+	}
+}
+
+func TestGetLatestMetricSample(t *testing.T) {
+	ctx := context.Background()
+	s := openMemoryStore(t)
+
+	node1 := &Node{Name: "exit-m1", Role: "exit", AgentAddr: "10.250.0.11:9223", PublicIPv4: "198.51.100.11", Enabled: true}
+	node2 := &Node{Name: "exit-m2", Role: "exit", AgentAddr: "10.250.0.12:9223", PublicIPv4: "198.51.100.12", Enabled: true}
+	if err := s.CreateNode(ctx, node1); err != nil {
+		t.Fatalf("CreateNode node1: %v", err)
+	}
+	if err := s.CreateNode(ctx, node2); err != nil {
+		t.Fatalf("CreateNode node2: %v", err)
+	}
+
+	// Empty table and non-existent node return ErrNotFound.
+	if _, err := s.GetLatestMetricSample(ctx, node1.ID); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("GetLatestMetricSample(empty) err = %v, want ErrNotFound", err)
+	}
+	if _, err := s.GetLatestMetricSample(ctx, 99999); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("GetLatestMetricSample(missing node) err = %v, want ErrNotFound", err)
+	}
+
+	// Insert out-of-order timestamps + tie-break on identical ts + newer sample on another node.
+	s1 := &MetricSample{NodeID: node1.ID, TS: 2000, CPUPct: 25.5, MemUsedBytes: 1024, MemTotalBytes: 4096, NetRxBps: 100, NetTxBps: 200, DiskUsedPct: 30.0, Load1: 0.4, XrayUp: true, ActiveUsers: 2}
+	s2 := &MetricSample{NodeID: node1.ID, TS: 1500, CPUPct: 10.0, MemUsedBytes: 512, MemTotalBytes: 4096, NetRxBps: 50, NetTxBps: 60, DiskUsedPct: 29.0, Load1: 0.2, XrayUp: false, ActiveUsers: 0}
+	s3 := &MetricSample{NodeID: node1.ID, TS: 2000, CPUPct: 55.25, MemUsedBytes: 2048, MemTotalBytes: 4096, NetRxBps: 300, NetTxBps: 400, DiskUsedPct: 31.5, Load1: 1.2, XrayUp: true, ActiveUsers: 7}
+	sOther := &MetricSample{NodeID: node2.ID, TS: 9000, CPUPct: 99.0, MemUsedBytes: 3900, MemTotalBytes: 4096, NetRxBps: 999, NetTxBps: 999, DiskUsedPct: 90.0, Load1: 4.5, XrayUp: false, ActiveUsers: 15}
+	for _, sample := range []*MetricSample{s1, s2, s3, sOther} {
+		if err := s.InsertMetricSample(ctx, sample); err != nil {
+			t.Fatalf("InsertMetricSample: %v", err)
+		}
+	}
+
+	// Tie-break on TS=2000 must select s3 (higher ID) and ignore node2's TS=9000.
+	latest1, err := s.GetLatestMetricSample(ctx, node1.ID)
+	if err != nil {
+		t.Fatalf("GetLatestMetricSample(node1): %v", err)
+	}
+	if latest1.ID != s3.ID || latest1.NodeID != node1.ID || latest1.TS != 2000 ||
+		latest1.CPUPct != 55.25 || latest1.MemUsedBytes != 2048 || latest1.MemTotalBytes != 4096 ||
+		latest1.NetRxBps != 300 || latest1.NetTxBps != 400 || latest1.DiskUsedPct != 31.5 ||
+		latest1.Load1 != 1.2 || !latest1.XrayUp || latest1.ActiveUsers != 7 {
+		t.Fatalf("unexpected latest1: %+v, want %+v", latest1, s3)
+	}
+
+	latest2, err := s.GetLatestMetricSample(ctx, node2.ID)
+	if err != nil {
+		t.Fatalf("GetLatestMetricSample(node2): %v", err)
+	}
+	if latest2.ID != sOther.ID || latest2.TS != 9000 || latest2.XrayUp {
+		t.Fatalf("unexpected latest2: %+v, want %+v", latest2, sOther)
 	}
 }

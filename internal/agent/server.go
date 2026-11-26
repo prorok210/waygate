@@ -335,6 +335,8 @@ func (s *Server) handleApplyConfig(w http.ResponseWriter, r *http.Request) {
 			proto.WriteError(w, http.StatusBadRequest, "invalid_config", SanitizeError(err))
 		case errors.Is(err, ErrSymlink):
 			proto.WriteError(w, http.StatusInternalServerError, "fs_error", "refusing to follow symlink")
+		case errors.Is(err, ErrInsecurePermissions):
+			proto.WriteError(w, http.StatusInternalServerError, "fs_error", "insecure file or directory permissions")
 		default:
 			proto.WriteError(w, http.StatusInternalServerError, "apply_error", "failed to apply xray configuration")
 		}

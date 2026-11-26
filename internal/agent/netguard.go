@@ -37,6 +37,9 @@ var (
 	benchmarkV4      = netip.MustParsePrefix("198.18.0.0/15")
 	reservedV4       = netip.MustParsePrefix("240.0.0.0/4")
 	ipv4CompatV6     = netip.MustParsePrefix("::/96")
+	siitV6Prefix     = netip.MustParsePrefix("::ffff:0:0:0/96")
+	sixToFourV6      = netip.MustParsePrefix("2002::/16")
+	teredoV6         = netip.MustParsePrefix("2001::/32")
 	siteLocalV6      = netip.MustParsePrefix("fec0::/10")
 	nat64WellKnown   = netip.MustParsePrefix("64:ff9b::/96")
 	nat64LocalUse    = netip.MustParsePrefix("64:ff9b:1::/48")
@@ -86,9 +89,8 @@ func parseHostPortIP(addr string, sentinel error) (netip.Addr, error) {
 	if host == "" {
 		return netip.Addr{}, fmt.Errorf("%w: empty host (wildcard bind) is forbidden", sentinel)
 	}
-	port, err := strconv.Atoi(portStr)
-	if err != nil || port < 1 || port > 65535 {
-		return netip.Addr{}, fmt.Errorf("%w: port must be 1..65535", sentinel)
+	if _, err := parseStrictPort(portStr); err != nil {
+		return netip.Addr{}, fmt.Errorf("%w: %v", sentinel, err)
 	}
 	ip, err := netip.ParseAddr(host)
 	if err != nil {
@@ -128,10 +130,12 @@ func ValidateProbeURL(rawURL string, allowPrivate bool) (*url.URL, error) {
 	if host == "" {
 		return nil, fmt.Errorf("%w: host is required", ErrInvalidProbeURL)
 	}
+	if strings.HasSuffix(u.Host, ":") {
+		return nil, fmt.Errorf("%w: port must be 1..65535", ErrInvalidProbeURL)
+	}
 	if portStr := u.Port(); portStr != "" {
-		port, perr := strconv.Atoi(portStr)
-		if perr != nil || port < 1 || port > 65535 {
-			return nil, fmt.Errorf("%w: port must be 1..65535", ErrInvalidProbeURL)
+		if _, perr := parseStrictPort(portStr); perr != nil {
+			return nil, fmt.Errorf("%w: %v", ErrInvalidProbeURL, perr)
 		}
 	}
 
@@ -215,10 +219,29 @@ func validatePublicFQDN(lowerHost string) error {
 	return nil
 }
 
+func parseStrictPort(portStr string) (int, error) {
+	if portStr == "" || len(portStr) > 5 || portStr[0] == '0' {
+		return 0, errors.New("port must be 1..65535 without leading zeros or sign")
+	}
+	var port int
+	for i := 0; i < len(portStr); i++ {
+		c := portStr[i]
+		if c < '0' || c > '9' {
+			return 0, errors.New("port must be 1..65535")
+		}
+		port = port*10 + int(c-'0')
+	}
+	if port < 1 || port > 65535 {
+		return 0, errors.New("port must be 1..65535")
+	}
+	return port, nil
+}
+
 func isAllowedPublicProbeIP(ip netip.Addr) bool {
-	if !ip.IsValid() {
+	if !ip.IsValid() || ip.Zone() != "" {
 		return false
 	}
+	ip = ip.Unmap()
 	if ip.IsUnspecified() ||
 		ip.IsLoopback() ||
 		ip.IsPrivate() ||
@@ -235,6 +258,9 @@ func isAllowedPublicProbeIP(ip netip.Addr) bool {
 		benchmarkV4.Contains(ip) ||
 		reservedV4.Contains(ip) ||
 		ipv4CompatV6.Contains(ip) ||
+		siitV6Prefix.Contains(ip) ||
+		sixToFourV6.Contains(ip) ||
+		teredoV6.Contains(ip) ||
 		siteLocalV6.Contains(ip) ||
 		nat64WellKnown.Contains(ip) ||
 		nat64LocalUse.Contains(ip) ||

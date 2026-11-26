@@ -76,16 +76,16 @@ func LoadOrCreateKey(path string) ([]byte, error) {
 		return nil, err
 	}
 
+	dir := filepath.Dir(clean)
+	if err := ensureDirNoSymlink(dir); err != nil {
+		return nil, err
+	}
+
 	key, err := LoadKey(clean)
 	if err == nil {
 		return key, nil
 	}
 	if !errors.Is(err, os.ErrNotExist) {
-		return nil, err
-	}
-
-	dir := filepath.Dir(clean)
-	if err := ensureDirNoSymlink(dir); err != nil {
 		return nil, err
 	}
 
@@ -257,6 +257,23 @@ func ensureDirNoSymlink(dir string) error {
 		if !info.IsDir() {
 			return fmt.Errorf("%w: parent component is not a directory", ErrInvalidKey)
 		}
+	}
+	target := cur
+	if target == "" {
+		target = dir
+	}
+	leafInfo, err := os.Lstat(target)
+	if err != nil {
+		return err
+	}
+	if leafInfo.Mode()&os.ModeSymlink != 0 {
+		return fmt.Errorf("%w: %s", ErrSymlink, filepath.Base(target))
+	}
+	if !leafInfo.IsDir() {
+		return fmt.Errorf("%w: parent component is not a directory", ErrInvalidKey)
+	}
+	if leafInfo.Mode().Perm()&0o077 != 0 {
+		return fmt.Errorf("%w: directory mode %04o exceeds 0700", ErrInsecurePermissions, leafInfo.Mode().Perm())
 	}
 	return nil
 }

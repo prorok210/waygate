@@ -465,7 +465,7 @@ func startE2EAgent(
 		t.Fatalf("agent(%s) ServerTLSConfigFromFiles: %v", role, err)
 	}
 	runner := &e2eXrayRunner{running: true, version: "25.3.6"}
-	xrayDir := t.TempDir()
+	xrayDir := filepath.Join(t.TempDir(), "xray")
 	xrayMgr, err := agent.NewXrayManager(agent.XrayManagerConfig{
 		ConfigPath:          filepath.Join(xrayDir, "config.json"),
 		LastGoodPath:        filepath.Join(xrayDir, "last-good.json"),
