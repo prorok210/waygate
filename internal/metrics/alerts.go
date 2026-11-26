@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"sort"
 	"sync"
 	"time"
 )
@@ -12,6 +13,11 @@ import (
 type alertKey struct {
 	ruleID int64
 	nodeID int64
+}
+
+type pendingNotification struct {
+	kind  string
+	event AlertEvent
 }
 
 // AlertEngineOption configures an AlertEngine.
@@ -56,29 +62,56 @@ func NewAlertEngine(store AlertStore, notifier Notifier, opts ...AlertEngineOpti
 	return e, nil
 }
 
-// Evaluate checks all enabled rules against snapshots, persists firing/resolved
-// transitions, and delivers notifications unless muted.
+// Evaluate checks all enabled rules against snapshots, resolves open firing
+// events for disabled rules, persists firing/resolved transitions, and delivers
+// notifications outside the engine mutex unless muted.
 // It returns all events that transitioned during this evaluation pass.
 func (e *AlertEngine) Evaluate(ctx context.Context, snapshots []NodeSnapshot) ([]AlertEvent, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 
+	transitions, notifications, errs, fatalErr := e.evaluateLocked(ctx, snapshots)
+	if fatalErr != nil {
+		return nil, fatalErr
+	}
+
+	if e.notifier != nil {
+		for _, item := range notifications {
+			if err := ctx.Err(); err != nil {
+				errs = append(errs, err)
+				break
+			}
+			if err := e.notifier.SendAlert(ctx, item.event); err != nil {
+				errs = append(errs, fmt.Errorf("notify %s alert %d: %w", item.kind, item.event.ID, err))
+			}
+		}
+	}
+
+	return transitions, errors.Join(errs...)
+}
+
+func (e *AlertEngine) evaluateLocked(ctx context.Context, snapshots []NodeSnapshot) ([]AlertEvent, []pendingNotification, []error, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 
 	rules, err := e.store.ListAlertRules(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("list alert rules: %w", err)
+		return nil, nil, nil, fmt.Errorf("list alert rules: %w", err)
 	}
 	activeList, err := e.store.ListActiveAlertEvents(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("list active alert events: %w", err)
+		return nil, nil, nil, fmt.Errorf("list active alert events: %w", err)
 	}
 
 	activeByKey := make(map[alertKey]AlertEvent, len(activeList))
+	activeByRule := make(map[int64][]AlertEvent)
 	for _, ev := range activeList {
-		if ev.State != AlertStateFiring || ev.NodeID == nil {
+		if ev.State != AlertStateFiring {
+			continue
+		}
+		activeByRule[ev.RuleID] = append(activeByRule[ev.RuleID], ev)
+		if ev.NodeID == nil {
 			continue
 		}
 		k := alertKey{ruleID: ev.RuleID, nodeID: *ev.NodeID}
@@ -90,8 +123,9 @@ func (e *AlertEngine) Evaluate(ctx context.Context, snapshots []NodeSnapshot) ([
 
 	now := e.now().UTC()
 	var (
-		transitions []AlertEvent
-		errs        []error
+		transitions   []AlertEvent
+		notifications []pendingNotification
+		errs          []error
 	)
 
 	for _, rule := range rules {
@@ -101,6 +135,55 @@ func (e *AlertEngine) Evaluate(ctx context.Context, snapshots []NodeSnapshot) ([
 		}
 		if !rule.Enabled {
 			e.clearRuleBreachesLocked(rule.ID)
+			openEvents := activeByRule[rule.ID]
+			if len(openEvents) == 0 {
+				continue
+			}
+			sort.Slice(openEvents, func(i, j int) bool { return openEvents[i].ID < openEvents[j].ID })
+			for _, active := range openEvents {
+				if err := ctx.Err(); err != nil {
+					errs = append(errs, err)
+					break
+				}
+				resolvedAt := now
+				resolvedMsg := formatDisabledResolvedMessage(rule, active)
+				if err := e.store.ResolveAlertEvent(ctx, active.ID, resolvedAt, active.Value, resolvedMsg); err != nil {
+					errs = append(errs, fmt.Errorf("resolve disabled rule alert event %d: %w", active.ID, err))
+					continue
+				}
+				ruleName := rule.Name
+				if ruleName == "" {
+					ruleName = active.RuleName
+				}
+				severity := rule.Severity
+				if severity == "" {
+					severity = active.Severity
+				}
+				var nodeIDCopy *int64
+				if active.NodeID != nil {
+					nid := *active.NodeID
+					nodeIDCopy = &nid
+					delete(activeByKey, alertKey{ruleID: rule.ID, nodeID: nid})
+				}
+				resolved := AlertEvent{
+					ID:         active.ID,
+					RuleID:     rule.ID,
+					RuleName:   ruleName,
+					NodeID:     nodeIDCopy,
+					NodeName:   active.NodeName,
+					State:      AlertStateResolved,
+					Severity:   severity,
+					Value:      active.Value,
+					Message:    resolvedMsg,
+					FiredAt:    active.FiredAt,
+					ResolvedAt: &resolvedAt,
+				}
+				transitions = append(transitions, resolved)
+				if e.notifier != nil && !rule.IsMuted(now) {
+					notifications = append(notifications, pendingNotification{kind: "resolved", event: resolved})
+				}
+			}
+			delete(activeByRule, rule.ID)
 			continue
 		}
 		if err := rule.Validate(); err != nil {
@@ -165,9 +248,7 @@ func (e *AlertEngine) Evaluate(ctx context.Context, snapshots []NodeSnapshot) ([
 				transitions = append(transitions, event)
 
 				if e.notifier != nil && !rule.IsMuted(now) {
-					if err := e.notifier.SendAlert(ctx, event); err != nil {
-						errs = append(errs, fmt.Errorf("notify firing alert %d: %w", event.ID, err))
-					}
+					notifications = append(notifications, pendingNotification{kind: "firing", event: event})
 				}
 				continue
 			}
@@ -203,14 +284,12 @@ func (e *AlertEngine) Evaluate(ctx context.Context, snapshots []NodeSnapshot) ([
 			transitions = append(transitions, resolved)
 
 			if e.notifier != nil && !rule.IsMuted(now) {
-				if err := e.notifier.SendAlert(ctx, resolved); err != nil {
-					errs = append(errs, fmt.Errorf("notify resolved alert %d: %w", resolved.ID, err))
-				}
+				notifications = append(notifications, pendingNotification{kind: "resolved", event: resolved})
 			}
 		}
 	}
 
-	return transitions, errors.Join(errs...)
+	return transitions, notifications, errs, nil
 }
 
 func (e *AlertEngine) clearRuleBreachesLocked(ruleID int64) {
@@ -286,4 +365,19 @@ func formatResolvedMessage(rule AlertRule, snap NodeSnapshot, val float64) strin
 		node = fmt.Sprintf("node-%d", snap.NodeID)
 	}
 	return fmt.Sprintf("%s on %s recovered: %s=%.2f (threshold %s %.2f)", rule.Name, node, rule.Metric, val, rule.Operator, rule.Threshold)
+}
+
+func formatDisabledResolvedMessage(rule AlertRule, ev AlertEvent) string {
+	name := rule.Name
+	if name == "" {
+		name = ev.RuleName
+	}
+	node := ev.NodeName
+	if node == "" && ev.NodeID != nil {
+		node = fmt.Sprintf("node-%d", *ev.NodeID)
+	}
+	if node != "" {
+		return fmt.Sprintf("%s on %s resolved: rule disabled", name, node)
+	}
+	return fmt.Sprintf("%s resolved: rule disabled", name)
 }

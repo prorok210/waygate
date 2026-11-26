@@ -106,6 +106,13 @@ func (p *CloudflareProvider) String() string {
 	return fmt.Sprintf("cloudflareProvider{baseURL=%q, zoneID=%q}", p.baseURL, p.zoneID)
 }
 
+// CloseIdleConnections releases any idle HTTP connections held by this provider.
+func (p *CloudflareProvider) CloseIdleConnections() {
+	if p != nil && p.client != nil {
+		p.client.CloseIdleConnections()
+	}
+}
+
 type cfAPIError struct {
 	Code    int    `json:"code"`
 	Message string `json:"message"`

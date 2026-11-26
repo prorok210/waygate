@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/netip"
 	"sort"
 	"strings"
 	"time"
@@ -60,7 +61,7 @@ func NewTelegramBot(cfg TelegramConfig, status StatusProvider) (*TelegramBot, er
 	if cfg.BaseURL == "" {
 		cfg.BaseURL = DefaultBaseURL
 	}
-	baseURL, err := validateBaseURL(cfg.BaseURL)
+	baseURL, isLoopbackBase, err := validateBaseURL(cfg.BaseURL, cfg.AllowLoopbackHTTP)
 	if err != nil {
 		return nil, err
 	}
@@ -97,9 +98,9 @@ func NewTelegramBot(cfg TelegramConfig, status StatusProvider) (*TelegramBot, er
 	}
 	sort.Slice(allowedList, func(i, j int) bool { return allowedList[i] < allowedList[j] })
 
-	apiTransport := newHardenedTransport(cfg.HTTPTimeout)
+	apiTransport := newHardenedTransport(cfg.HTTPTimeout, isLoopbackBase, cfg.lookupNetIP)
 	pollHTTPTimeout := time.Duration(pollSec)*time.Second + cfg.HTTPTimeout
-	pollTransport := newHardenedTransport(pollHTTPTimeout)
+	pollTransport := newHardenedTransport(pollHTTPTimeout, isLoopbackBase, cfg.lookupNetIP)
 
 	rejectRedirects := func(_ *http.Request, _ []*http.Request) error {
 		return errors.New("redirects are disabled for telegram API requests")
@@ -436,13 +437,12 @@ func parseCommand(text, botUsername string) (cmd string, targeted bool, isCmd bo
 	return strings.ToLower(token), true, true
 }
 
-func newHardenedTransport(respHeaderTimeout time.Duration) *http.Transport {
+type lookupNetIPFunc func(ctx context.Context, network, host string) ([]netip.Addr, error)
+
+func newHardenedTransport(respHeaderTimeout time.Duration, allowLoopback bool, lookup lookupNetIPFunc) *http.Transport {
 	return &http.Transport{
-		Proxy: http.ProxyFromEnvironment,
-		DialContext: (&net.Dialer{
-			Timeout:   5 * time.Second,
-			KeepAlive: 30 * time.Second,
-		}).DialContext,
+		Proxy:                 nil,
+		DialContext:           newSafeDialContext(allowLoopback, lookup),
 		ForceAttemptHTTP2:     true,
 		MaxIdleConns:          8,
 		MaxIdleConnsPerHost:   4,
@@ -454,6 +454,93 @@ func newHardenedTransport(respHeaderTimeout time.Duration) *http.Transport {
 			MinVersion: tls.VersionTLS12,
 		},
 	}
+}
+
+func newSafeDialContext(allowLoopback bool, lookup lookupNetIPFunc) func(ctx context.Context, network, addr string) (net.Conn, error) {
+	if lookup == nil {
+		lookup = net.DefaultResolver.LookupNetIP
+	}
+	dialer := &net.Dialer{
+		Timeout:   5 * time.Second,
+		KeepAlive: 30 * time.Second,
+	}
+	return func(ctx context.Context, network, addr string) (net.Conn, error) {
+		host, portStr, err := net.SplitHostPort(addr)
+		if err != nil {
+			return nil, errors.New("malformed dial target")
+		}
+		if _, err := parseStrictPort(portStr); err != nil {
+			return nil, errors.New("invalid dial port")
+		}
+
+		if ip, parseErr := netip.ParseAddr(host); parseErr == nil {
+			if ip.Zone() != "" {
+				return nil, errors.New("zoned dial IP is forbidden")
+			}
+			if allowLoopback && ip.IsLoopback() {
+				return dialer.DialContext(ctx, network, net.JoinHostPort(ip.String(), portStr))
+			}
+			if !isAllowedPublicIP(ip) {
+				return nil, errors.New("dial target IP is private, loopback, or reserved")
+			}
+			return dialer.DialContext(ctx, network, net.JoinHostPort(ip.String(), portStr))
+		}
+
+		ipNet := "ip"
+		switch network {
+		case "tcp4", "udp4", "ip4":
+			ipNet = "ip4"
+		case "tcp6", "udp6", "ip6":
+			ipNet = "ip6"
+		}
+
+		if allowLoopback && strings.EqualFold(host, "localhost") {
+			ips, err := lookup(ctx, ipNet, host)
+			if err != nil || len(ips) == 0 {
+				return nil, errors.New("loopback DNS resolution failed")
+			}
+			for _, ip := range ips {
+				if !ip.IsValid() || ip.Zone() != "" || !ip.IsLoopback() {
+					return nil, errors.New("localhost resolved to non-loopback address")
+				}
+			}
+			return dialValidatedIPs(ctx, dialer, network, portStr, ips)
+		}
+
+		lowerHost := strings.TrimSuffix(strings.ToLower(host), ".")
+		if err := validatePublicFQDN(lowerHost); err != nil {
+			return nil, fmt.Errorf("dial target host rejected: %w", err)
+		}
+		ips, err := lookup(ctx, ipNet, host)
+		if err != nil || len(ips) == 0 {
+			return nil, errors.New("DNS resolution failed")
+		}
+		// Verify EVERY resolved IP passes public-IP validation BEFORE dialing any IP.
+		for _, ip := range ips {
+			if !isAllowedPublicIP(ip) {
+				return nil, errors.New("resolved IP is private, loopback, or reserved")
+			}
+		}
+		return dialValidatedIPs(ctx, dialer, network, portStr, ips)
+	}
+}
+
+func dialValidatedIPs(ctx context.Context, dialer *net.Dialer, network, portStr string, ips []netip.Addr) (net.Conn, error) {
+	var lastErr error
+	for _, ip := range ips {
+		conn, err := dialer.DialContext(ctx, network, net.JoinHostPort(ip.String(), portStr))
+		if err == nil {
+			return conn, nil
+		}
+		lastErr = err
+		if ctx.Err() != nil {
+			break
+		}
+	}
+	if lastErr == nil {
+		return nil, errors.New("no reachable validated IP")
+	}
+	return nil, lastErr
 }
 
 func sleepContext(ctx context.Context, d time.Duration) bool {

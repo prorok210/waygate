@@ -4,15 +4,16 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"sync"
 	"time"
 )
 
-// Collector defaults and polling bounds.
+// Collector defaults and polling bounds (aligned with internal/config 5..300s).
 const (
 	DefaultPollInterval           = 15 * time.Second
-	MinPollInterval               = 15 * time.Second
-	MaxPollInterval               = 30 * time.Second
+	MinPollInterval               = 5 * time.Second
+	MaxPollInterval               = 300 * time.Second
 	DefaultNodeTimeout            = 5 * time.Second
 	DefaultMaxConcurrency         = 8
 	DefaultRetention              = 14 * 24 * time.Hour
@@ -23,7 +24,7 @@ const (
 
 // CollectorConfig configures periodic metrics collection and retention pruning.
 type CollectorConfig struct {
-	// PollInterval controls how often nodes are polled (default 15s, valid range 15s-30s).
+	// PollInterval controls how often nodes are polled (default 15s, valid range 5s-300s).
 	PollInterval time.Duration
 	// NodeTimeout bounds each individual node fetch (default 5s).
 	NodeTimeout time.Duration
@@ -204,10 +205,12 @@ func (c *Collector) CollectOnce(ctx context.Context) ([]NodeSnapshot, error) {
 		if err := c.samples.InsertSample(ctx, snap.ToSample()); err != nil {
 			errs = append(errs, fmt.Errorf("insert sample for node %d: %w", snap.NodeID, err))
 		}
-		if c.traffic != nil && snap.Reachable && len(snap.UserTraffic) > 0 {
-			if err := c.traffic.ApplyTrafficDeltas(ctx, snap.NodeID, snap.Timestamp, snap.UserTraffic); err != nil {
-				errs = append(errs, fmt.Errorf("apply traffic deltas for node %d: %w", snap.NodeID, err))
-			}
+	}
+
+	if c.traffic != nil {
+		aggregated := aggregateTrafficDeltas(snapshots)
+		if err := c.traffic.ApplyTrafficDeltas(ctx, 0, nowUnix, aggregated); err != nil {
+			errs = append(errs, fmt.Errorf("apply traffic deltas: %w", err))
 		}
 	}
 
@@ -218,6 +221,58 @@ func (c *Collector) CollectOnce(ctx context.Context) ([]NodeSnapshot, error) {
 	}
 
 	return snapshots, errors.Join(errs...)
+}
+
+func aggregateTrafficDeltas(snapshots []NodeSnapshot) []TrafficDelta {
+	byUser := make(map[string]*TrafficDelta)
+	order := make([]string, 0)
+	for _, snap := range snapshots {
+		if !snap.Reachable {
+			continue
+		}
+		for _, d := range snap.UserTraffic {
+			if d.Username == "" {
+				continue
+			}
+			up := d.UploadBytes
+			if up < 0 {
+				up = 0
+			}
+			down := d.DownloadBytes
+			if down < 0 {
+				down = 0
+			}
+			if up == 0 && down == 0 {
+				continue
+			}
+			agg, exists := byUser[d.Username]
+			if !exists {
+				agg = &TrafficDelta{Username: d.Username}
+				byUser[d.Username] = agg
+				order = append(order, d.Username)
+			}
+			agg.UploadBytes = saturatingAddInt64(agg.UploadBytes, up)
+			agg.DownloadBytes = saturatingAddInt64(agg.DownloadBytes, down)
+		}
+	}
+	if len(order) == 0 {
+		return []TrafficDelta{}
+	}
+	out := make([]TrafficDelta, 0, len(order))
+	for _, username := range order {
+		out = append(out, *byUser[username])
+	}
+	return out
+}
+
+func saturatingAddInt64(a, b int64) int64 {
+	if b <= 0 {
+		return a
+	}
+	if a > math.MaxInt64-b {
+		return math.MaxInt64
+	}
+	return a + b
 }
 
 // PruneRetention deletes metric samples older than now minus the configured retention window.

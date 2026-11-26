@@ -430,3 +430,137 @@ func TestAlertEngineConcurrentRaceSafety(t *testing.T) {
 		t.Fatalf("concurrent evaluations sent %d notifications, want exactly 1", got)
 	}
 }
+
+func TestAlertEngineDisabledRuleResolvesOpenFiringEvents(t *testing.T) {
+	t.Parallel()
+
+	now := time.Date(2026, 11, 25, 16, 0, 0, 0, time.UTC)
+	rule := AlertRule{
+		ID:          7,
+		Name:        "High CPU",
+		Metric:      MetricCPUPct,
+		Operator:    OpGT,
+		Threshold:   80,
+		DurationSec: 0,
+		Severity:    SeverityCritical,
+		Enabled:     true,
+	}
+	store := newMemAlertStore(rule)
+	notifier := &recordingNotifier{}
+	engine, err := NewAlertEngine(store, notifier, WithClock(func() time.Time { return now }))
+	if err != nil {
+		t.Fatalf("NewAlertEngine: %v", err)
+	}
+
+	ctx := context.Background()
+	snaps := []NodeSnapshot{
+		{NodeID: 1, NodeName: "exit-1", Reachable: true, CPUPct: 95},
+		{NodeID: 2, NodeName: "relay-1", Reachable: true, CPUPct: 91},
+	}
+	trans, err := engine.Evaluate(ctx, snaps)
+	if err != nil || len(trans) != 2 {
+		t.Fatalf("initial firing evaluate = (%+v, %v), want 2 firing transitions", trans, err)
+	}
+	active, _ := store.ListActiveAlertEvents(ctx)
+	if len(active) != 2 {
+		t.Fatalf("expected 2 active firing events before disabling rule, got %d", len(active))
+	}
+
+	// Disable the rule and evaluate (even with empty snapshots) -> both firing events MUST auto-resolve!
+	rule.Enabled = false
+	store.SetRules(rule)
+	now = now.Add(time.Minute)
+	resolvedAt := now
+
+	trans, err = engine.Evaluate(ctx, nil)
+	if err != nil {
+		t.Fatalf("evaluate after disabling rule failed: %v", err)
+	}
+	if len(trans) != 2 {
+		t.Fatalf("expected 2 resolved transitions after disabling rule, got %+v", trans)
+	}
+	for _, ev := range trans {
+		if ev.State != AlertStateResolved || ev.ResolvedAt == nil || !ev.ResolvedAt.Equal(resolvedAt) {
+			t.Fatalf("unexpected resolved event after rule disable: %+v", ev)
+		}
+	}
+	activeAfter, _ := store.ListActiveAlertEvents(ctx)
+	if len(activeAfter) != 0 {
+		t.Fatalf("expected 0 active firing events after disabling rule, got %+v", activeAfter)
+	}
+	// Notifications: 2 firing + 2 resolved.
+	if got := len(notifier.Events()); got != 4 {
+		t.Fatalf("expected 4 notifications (2 firing + 2 resolved), got %d", got)
+	}
+}
+
+type blockingNotifier struct {
+	entered chan struct{}
+	release chan struct{}
+	once    sync.Once
+}
+
+func (n *blockingNotifier) SendAlert(_ context.Context, _ AlertEvent) error {
+	n.once.Do(func() { close(n.entered) })
+	<-n.release
+	return nil
+}
+
+func TestAlertEngineReleasesMutexBeforeSendingNotifications(t *testing.T) {
+	t.Parallel()
+
+	now := time.Date(2026, 11, 25, 17, 0, 0, 0, time.UTC)
+	store := newMemAlertStore(AlertRule{
+		ID:          1,
+		Name:        "Node Down",
+		Metric:      MetricNodeDown,
+		Operator:    OpEQ,
+		Threshold:   1,
+		DurationSec: 0,
+		Severity:    SeverityCritical,
+		Enabled:     true,
+	})
+	notifier := &blockingNotifier{
+		entered: make(chan struct{}),
+		release: make(chan struct{}),
+	}
+	engine, err := NewAlertEngine(store, notifier, WithClock(func() time.Time { return now }))
+	if err != nil {
+		t.Fatalf("NewAlertEngine: %v", err)
+	}
+
+	ctx := context.Background()
+	firstDone := make(chan error, 1)
+	go func() {
+		_, err := engine.Evaluate(ctx, []NodeSnapshot{{NodeID: 1, NodeName: "exit-1", Reachable: false}})
+		firstDone <- err
+	}()
+
+	select {
+	case <-notifier.entered:
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for SendAlert to start")
+	}
+
+	// While SendAlert is blocked, a second concurrent Evaluate MUST acquire e.mu and complete immediately!
+	secondDone := make(chan error, 1)
+	go func() {
+		_, err := engine.Evaluate(ctx, []NodeSnapshot{{NodeID: 1, NodeName: "exit-1", Reachable: false}})
+		secondDone <- err
+	}()
+
+	select {
+	case err := <-secondDone:
+		if err != nil {
+			t.Fatalf("concurrent Evaluate failed: %v", err)
+		}
+	case <-time.After(2 * time.Second):
+		close(notifier.release)
+		t.Fatal("deadlock: AlertEngine.Evaluate held mutex across notifier.SendAlert")
+	}
+
+	close(notifier.release)
+	if err := <-firstDone; err != nil {
+		t.Fatalf("first Evaluate failed: %v", err)
+	}
+}

@@ -336,10 +336,11 @@ func NewApp(cfg *config.Config, opts ...AppOption) (*App, error) {
 		}
 		statusProvider := &telegramStatusProvider{store: st, now: clock}
 		bot, err := notify.NewTelegramBot(notify.TelegramConfig{
-			Token:          token,
-			BaseURL:        tgBaseURL,
-			AllowedChatIDs: cfgCopy.Telegram.AllowedChatIDs,
-			PollTimeout:    o.telegramPollTimeout,
+			Token:             token,
+			BaseURL:           tgBaseURL,
+			AllowLoopbackHTTP: o.telegramBaseURL != "",
+			AllowedChatIDs:    cfgCopy.Telegram.AllowedChatIDs,
+			PollTimeout:       o.telegramPollTimeout,
 			OnError: func(bgErr error) {
 				logger.Warn("telegram bot error", "error", bgErr.Error())
 			},

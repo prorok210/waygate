@@ -668,3 +668,173 @@ func TestManager_ValidationProberErrorsAndStaleProbe(t *testing.T) {
 		t.Fatalf("expected BuildUpstreamOutbound ErrClusterIPForbidden, got %v", err)
 	}
 }
+
+type strictUUIDRepo struct {
+	*memRepo
+}
+
+func (r *strictUUIDRepo) UpsertSlot(ctx context.Context, s Slot) error {
+	if _, err := validateUUID(s.TransitUUID); err != nil {
+		return fmt.Errorf("%w: transit_uuid is required", ErrInvalidConfig)
+	}
+	return r.memRepo.UpsertSlot(ctx, s)
+}
+
+func TestManager_SlotInitializationTransitUUIDAndLabelSupport(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	baseRepo := newMemRepo()
+	repo := &strictUUIDRepo{memRepo: baseRepo}
+	prober := &mockProber{}
+	reconciler := &mockReconciler{}
+	audit := &mockAudit{}
+
+	now := time.Date(2026, 3, 1, 12, 0, 0, 0, time.UTC)
+	mgr, err := NewManager(ManagerConfig{
+		Repo:            repo,
+		Cipher:          mockCipher{},
+		Prober:          prober,
+		Reconciler:      reconciler,
+		Audit:           audit,
+		DefaultProbeURL: "https://probe.example.com/ip",
+		Now: func() time.Time {
+			now = now.Add(time.Second)
+			return now
+		},
+	})
+	if err != nil {
+		t.Fatalf("NewManager failed: %v", err)
+	}
+
+	// 1. Manager.Create initializes missing egress_slots row with default blackhole mode & UUIDv4 TransitUUID.
+	u1, err := mgr.Create(ctx, "admin", 2, "Exit Slot 2", "socks5://203.0.113.10:1080")
+	if err != nil {
+		t.Fatalf("Create on missing slot 2 failed: %v", err)
+	}
+	s2, err := repo.GetSlot(ctx, 2)
+	if err != nil {
+		t.Fatalf("expected slot 2 to be initialized on Create: %v", err)
+	}
+	if s2.Mode != SlotModeBlackhole || s2.ActiveUpstreamID != nil {
+		t.Fatalf("expected initial slot 2 mode=blackhole nil upstream, got %+v", s2)
+	}
+	if _, err := validateUUID(s2.TransitUUID); err != nil || s2.TransitUUID[14] != '4' {
+		t.Fatalf("expected valid UUIDv4 TransitUUID on Create, got %q (%v)", s2.TransitUUID, err)
+	}
+
+	// Creating a second upstream on slot 2 MUST preserve the existing TransitUUID and Label.
+	origUUID := s2.TransitUUID
+	s2.Label = "Existing Label"
+	if err := repo.UpsertSlot(ctx, s2); err != nil {
+		t.Fatalf("seed label: %v", err)
+	}
+	if _, err := mgr.Create(ctx, "admin", 2, "Exit Slot 2 Alt", "socks5://203.0.113.11:1080"); err != nil {
+		t.Fatalf("second Create failed: %v", err)
+	}
+	s2After, _ := repo.GetSlot(ctx, 2)
+	if s2After.TransitUUID != origUUID || s2After.Label != "Existing Label" {
+		t.Fatalf("second Create overwrote existing slot: got %+v", s2After)
+	}
+
+	// 2. Apply with optional Label updates label atomically; nil Label preserves existing label; bad label fails closed.
+	badLabel := "bad\nlabel"
+	if _, err := mgr.Apply(ctx, "admin", 2, u1.ID, ApplyOptions{RunProbe: true, Label: &badLabel}); !errors.Is(err, ErrInvalidConfig) {
+		t.Fatalf("expected ErrInvalidConfig for control char label, got %v", err)
+	}
+	tooLongLabel := strings.Repeat("a", maxSlotLabelLen+1)
+	if _, err := mgr.Apply(ctx, "admin", 2, u1.ID, ApplyOptions{RunProbe: true, Label: &tooLongLabel}); !errors.Is(err, ErrInvalidConfig) {
+		t.Fatalf("expected ErrInvalidConfig for >64 char label, got %v", err)
+	}
+
+	newLabel := "  EU Relay  "
+	applied, err := mgr.Apply(ctx, "admin", 2, u1.ID, ApplyOptions{RunProbe: true, Label: &newLabel})
+	if err != nil {
+		t.Fatalf("Apply with Label failed: %v", err)
+	}
+	if applied.Label != "EU Relay" || applied.TransitUUID != origUUID {
+		t.Fatalf("unexpected slot after Apply with Label: %+v", applied)
+	}
+
+	// SetSlotModeWithOptions updates label and rolls back label on reconcile failure.
+	reconciler.mu.Lock()
+	reconciler.results = []error{errors.New("reconcile fail"), nil}
+	reconciler.mu.Unlock()
+	revertedLabel := "Should Revert"
+	if _, err := mgr.SetSlotModeWithOptions(ctx, "admin", 2, SlotModeDirect, SetModeOptions{Label: &revertedLabel}); !errors.Is(err, ErrReconcileFailed) {
+		t.Fatalf("expected ErrReconcileFailed, got %v", err)
+	}
+	afterRevert, _ := repo.GetSlot(ctx, 2)
+	if afterRevert.Label != "EU Relay" || afterRevert.Mode != SlotModeUpstream || afterRevert.TransitUUID != origUUID {
+		t.Fatalf("slot mode/label/UUID not restored after reconcile failure: %+v", afterRevert)
+	}
+
+	// Clearing label with empty string works via SetSlotModeWithOptions.
+	emptyLabel := ""
+	cleared, err := mgr.SetSlotModeWithOptions(ctx, "admin", 2, SlotModeDirect, SetModeOptions{Label: &emptyLabel})
+	if err != nil {
+		t.Fatalf("SetSlotModeWithOptions clear label failed: %v", err)
+	}
+	if cleared.Label != "" || cleared.Mode != SlotModeDirect || cleared.TransitUUID != origUUID {
+		t.Fatalf("unexpected slot after clearing label: %+v", cleared)
+	}
+
+	// 3. Apply and SetSlotMode on a missing slot (!prevExisted) MUST generate UUIDv4
+	// AND preserve nextSlot.TransitUUID on reconcile failure rollback (passing strictUUIDRepo!).
+	u3, err := mgr.Create(ctx, "admin", 3, "Slot 3 Upstream", "socks5://203.0.113.33:1080")
+	if err != nil {
+		t.Fatalf("Create slot 3: %v", err)
+	}
+	// Remove slot 3 row to explicitly exercise the !prevExisted path in Apply.
+	baseRepo.mu.Lock()
+	delete(baseRepo.slots, 3)
+	baseRepo.mu.Unlock()
+
+	reconciler.mu.Lock()
+	reconciler.results = []error{errors.New("apply reconcile boom"), nil}
+	reconciler.mu.Unlock()
+	if _, err := mgr.Apply(ctx, "admin", 3, u3.ID, ApplyOptions{RunProbe: true}); !errors.Is(err, ErrReconcileFailed) || errors.Is(err, ErrRevertFailed) {
+		t.Fatalf("expected clean revert on !prevExisted Apply failure, got %v", err)
+	}
+	s3Reverted, err := repo.GetSlot(ctx, 3)
+	if err != nil {
+		t.Fatalf("GetSlot(3) after !prevExisted Apply revert: %v", err)
+	}
+	if s3Reverted.Mode != SlotModeBlackhole || s3Reverted.ActiveUpstreamID != nil {
+		t.Fatalf("expected blackhole slot after !prevExisted Apply revert, got %+v", s3Reverted)
+	}
+	if _, err := validateUUID(s3Reverted.TransitUUID); err != nil {
+		t.Fatalf("expected valid preserved TransitUUID on !prevExisted Apply revert, got %q", s3Reverted.TransitUUID)
+	}
+
+	// Exercise !prevExisted path in SetSlotMode on slot 4 (never created via Create) with rollback.
+	reconciler.mu.Lock()
+	reconciler.results = []error{errors.New("setmode reconcile boom"), nil}
+	reconciler.mu.Unlock()
+	if _, err := mgr.SetSlotMode(ctx, "admin", 4, SlotModeDirect); !errors.Is(err, ErrReconcileFailed) || errors.Is(err, ErrRevertFailed) {
+		t.Fatalf("expected clean revert on !prevExisted SetSlotMode failure, got %v", err)
+	}
+	s4Reverted, err := repo.GetSlot(ctx, 4)
+	if err != nil {
+		t.Fatalf("GetSlot(4) after !prevExisted SetSlotMode revert: %v", err)
+	}
+	if s4Reverted.Mode != SlotModeBlackhole {
+		t.Fatalf("expected blackhole mode after !prevExisted SetSlotMode revert, got %+v", s4Reverted)
+	}
+	if _, err := validateUUID(s4Reverted.TransitUUID); err != nil {
+		t.Fatalf("expected valid preserved TransitUUID on !prevExisted SetSlotMode revert, got %q", s4Reverted.TransitUUID)
+	}
+
+	// Exercise !prevExisted happy path in SetSlotMode on slot 5.
+	s5Label := "Slot Five"
+	s5, err := mgr.SetSlotModeWithOptions(ctx, "admin", 5, SlotModeDirect, SetModeOptions{Label: &s5Label})
+	if err != nil {
+		t.Fatalf("SetSlotModeWithOptions on missing slot 5 failed: %v", err)
+	}
+	if s5.Mode != SlotModeDirect || s5.Label != "Slot Five" {
+		t.Fatalf("unexpected slot 5: %+v", s5)
+	}
+	if _, err := validateUUID(s5.TransitUUID); err != nil {
+		t.Fatalf("expected valid UUIDv4 on slot 5, got %q", s5.TransitUUID)
+	}
+}

@@ -136,6 +136,13 @@ func (p *HetznerProvider) String() string {
 	return fmt.Sprintf("hetznerProvider{baseURL=%q, ipType=%q, serverID=%d}", p.baseURL, p.ipType, p.serverID)
 }
 
+// CloseIdleConnections releases any idle HTTP connections held by this provider.
+func (p *HetznerProvider) CloseIdleConnections() {
+	if p != nil && p.client != nil {
+		p.client.CloseIdleConnections()
+	}
+}
+
 type hetznerErrorEnvelope struct {
 	Error *struct {
 		Code    string `json:"code"`

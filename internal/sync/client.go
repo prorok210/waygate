@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"net"
 	"net/netip"
-	"net/url"
 	"strconv"
 	"strings"
 	"sync"
@@ -129,9 +128,10 @@ func (f *MTLSClientFactory) Close() {
 }
 
 // normalizeAgentAddr validates a node's agent_addr fail-closed.
-// Accepted inputs are literal loopback (127.0.0.0/8, ::1) or RFC 1918 / ULA (fc00::/7)
-// IP:port strings with optional "https://" prefix. Plaintext http://, wildcards,
-// public/link-local/CGNAT IPs, hostnames, userinfo, paths, queries, and fragments are rejected.
+// Accepted inputs are canonical literal loopback (127.0.0.0/8, ::1) or RFC 1918 / ULA (fc00::/7)
+// ip:port strings without any URL scheme. Schemes (http://, https://), wildcards,
+// public/link-local/CGNAT IPs, hostnames, userinfo, paths, queries, fragments,
+// and non-canonical ports (leading '+' or '0') are rejected.
 func normalizeAgentAddr(raw string) (baseURL string, serverName string, err error) {
 	trimmed := strings.TrimSpace(raw)
 	if trimmed == "" || trimmed != raw {
@@ -142,31 +142,19 @@ func normalizeAgentAddr(raw string) (baseURL string, serverName string, err erro
 			return "", "", errors.New("agent_addr contains control characters")
 		}
 	}
-
-	hostPort := trimmed
-	if strings.Contains(trimmed, "://") {
-		u, perr := url.Parse(trimmed)
-		if perr != nil {
-			return "", "", errors.New("malformed agent_addr URL")
-		}
-		if !strings.EqualFold(u.Scheme, "https") {
-			return "", "", errors.New("agent_addr scheme must be https")
-		}
-		if u.User != nil || u.RawQuery != "" || u.Fragment != "" || (u.Path != "" && u.Path != "/") {
-			return "", "", errors.New("agent_addr must contain only https://host:port")
-		}
-		hostPort = u.Host
+	if strings.Contains(trimmed, "://") || strings.ContainsAny(trimmed, "/\\?#@") {
+		return "", "", errors.New("agent_addr must be canonical ip:port without scheme or URL components")
 	}
 
-	host, portStr, splitErr := net.SplitHostPort(hostPort)
+	host, portStr, splitErr := net.SplitHostPort(trimmed)
 	if splitErr != nil {
-		return "", "", errors.New("agent_addr must be host:port")
+		return "", "", errors.New("agent_addr must be ip:port")
 	}
 	if host == "" {
 		return "", "", errors.New("agent_addr host is required")
 	}
-	port, portErr := strconv.Atoi(portStr)
-	if portErr != nil || port < 1 || port > 65535 || portStr[0] == '0' {
+	port, portErr := parseStrictPort(portStr)
+	if portErr != nil {
 		return "", "", errors.New("agent_addr port must be 1..65535")
 	}
 
@@ -177,11 +165,32 @@ func normalizeAgentAddr(raw string) (baseURL string, serverName string, err erro
 	if ip.Zone() != "" {
 		return "", "", errors.New("agent_addr zoned IP is forbidden")
 	}
-	unmapped := ip.Unmap()
-	if unmapped.IsUnspecified() || (!unmapped.IsLoopback() && !unmapped.IsPrivate()) {
+	if ip.Is4In6() {
+		return "", "", errors.New("agent_addr IPv4-mapped IPv6 is forbidden")
+	}
+	if strings.HasPrefix(trimmed, "[") && ip.Is4() {
+		return "", "", errors.New("agent_addr IPv4 must not be bracketed")
+	}
+	if ip.IsUnspecified() || (!ip.IsLoopback() && !ip.IsPrivate()) {
 		return "", "", errors.New("agent_addr IP must be loopback or RFC 1918 / ULA private address")
 	}
 
-	canonHost := unmapped.String()
-	return "https://" + net.JoinHostPort(canonHost, strconv.Itoa(port)), canonHost, nil
+	canonHost := ip.String()
+	return "https://" + net.JoinHostPort(canonHost, strconv.Itoa(int(port))), canonHost, nil
+}
+
+func parseStrictPort(raw string) (uint16, error) {
+	if raw == "" || len(raw) > 5 || raw[0] == '0' {
+		return 0, errors.New("port must be 1..65535")
+	}
+	for i := 0; i < len(raw); i++ {
+		if raw[i] < '0' || raw[i] > '9' {
+			return 0, errors.New("port must be numeric")
+		}
+	}
+	n, err := strconv.Atoi(raw)
+	if err != nil || n < 1 || n > 65535 {
+		return 0, errors.New("port must be 1..65535")
+	}
+	return uint16(n), nil
 }

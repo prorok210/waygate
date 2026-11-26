@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"net/netip"
 	"time"
 
 	"github.com/prorok210/waygate/internal/metrics"
@@ -78,8 +79,12 @@ type TelegramConfig struct {
 	// Token is the Telegram Bot API secret token (never logged or included in errors).
 	Token string
 	// BaseURL overrides the Telegram Bot API endpoint (default https://api.telegram.org).
-	// Plain HTTP is only permitted for loopback addresses (tests).
+	// Unless AllowLoopbackHTTP is true for local tests, BaseURL must use https://
+	// and target a public IP or public FQDN.
 	BaseURL string
+	// AllowLoopbackHTTP permits loopback http/https BaseURL endpoints strictly for
+	// local tests (default false, fail-closed).
+	AllowLoopbackHTTP bool
 	// BotUsername optionally constrains @botname command matching in group chats.
 	BotUsername string
 	// AllowedChatIDs is the fail-closed allowlist of chat IDs permitted to receive alerts
@@ -93,6 +98,9 @@ type TelegramConfig struct {
 	ErrorBackoff time.Duration
 	// OnError receives sanitized background errors during Run.
 	OnError func(error)
+
+	// lookupNetIP overrides DNS resolution in unit tests.
+	lookupNetIP func(ctx context.Context, network, host string) ([]netip.Addr, error)
 }
 
 // String redacts Token so formatting TelegramConfig never leaks secrets.

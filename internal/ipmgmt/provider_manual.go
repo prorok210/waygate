@@ -94,3 +94,6 @@ func (p *ManualProvider) ValidateIPPair(ipv4, ipv6 string) error {
 func (p *ManualProvider) String() string {
 	return fmt.Sprintf("manualProvider{label=%q}", p.label)
 }
+
+// CloseIdleConnections is a no-op for ManualProvider (no outbound HTTP client).
+func (p *ManualProvider) CloseIdleConnections() {}

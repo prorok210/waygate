@@ -32,8 +32,9 @@ var forbiddenPrefixes = []netip.Prefix{
 	netip.MustParsePrefix("169.254.0.0/16"),
 	// IPv4 CGNAT (RFC 6598)
 	netip.MustParsePrefix("100.64.0.0/10"),
-	// IPv4 IETF protocol assignments & benchmarking
+	// IPv4 IETF protocol assignments, deprecated 6to4 relay, & benchmarking
 	netip.MustParsePrefix("192.0.0.0/24"),
+	netip.MustParsePrefix("192.88.99.0/24"),
 	netip.MustParsePrefix("198.18.0.0/15"),
 	// IPv4 multicast (RFC 5771)
 	netip.MustParsePrefix("224.0.0.0/4"),
@@ -49,10 +50,14 @@ var forbiddenPrefixes = []netip.Prefix{
 	// IPv6 NAT64 well-known (RFC 6052) and local-use (RFC 8215)
 	netip.MustParsePrefix("64:ff9b::/96"),
 	netip.MustParsePrefix("64:ff9b:1::/48"),
+	// IPv6 Teredo (RFC 4380) and 6to4 (RFC 3056)
+	netip.MustParsePrefix("2001::/32"),
+	netip.MustParsePrefix("2002::/16"),
 	// IPv6 ULA (RFC 4193)
 	netip.MustParsePrefix("fc00::/7"),
-	// IPv6 link-local (RFC 4291)
+	// IPv6 link-local (RFC 4291) and deprecated site-local (RFC 3879)
 	netip.MustParsePrefix("fe80::/10"),
+	netip.MustParsePrefix("fec0::/10"),
 	// IPv6 multicast (RFC 4291)
 	netip.MustParsePrefix("ff00::/8"),
 }
@@ -156,11 +161,14 @@ func validateHostname(host string) (string, error) {
 	}
 
 	if h == "localhost" ||
+		h == "ip6-localhost" ||
+		h == "ip6-loopback" ||
 		strings.HasSuffix(h, ".localhost") ||
 		strings.HasSuffix(h, ".local") ||
 		strings.HasSuffix(h, ".internal") ||
 		strings.HasSuffix(h, ".localdomain") ||
-		strings.HasSuffix(h, ".home.arpa") {
+		strings.HasSuffix(h, ".home.arpa") ||
+		strings.HasSuffix(h, ".arpa") {
 		return "", fmt.Errorf("%w: local/internal hostname is forbidden", ErrForbiddenAddress)
 	}
 
@@ -169,6 +177,7 @@ func validateHostname(host string) (string, error) {
 		return "", fmt.Errorf("%w: single-label hostname is forbidden", ErrForbiddenAddress)
 	}
 
+	allNumeric := true
 	for _, label := range labels {
 		if len(label) == 0 || len(label) > 63 {
 			return "", fmt.Errorf("%w: invalid hostname label length", ErrForbiddenAddress)
@@ -182,18 +191,40 @@ func validateHostname(host string) (string, error) {
 				return "", fmt.Errorf("%w: invalid character in hostname", ErrForbiddenAddress)
 			}
 		}
+		if _, err := strconv.ParseUint(label, 0, 64); err != nil {
+			allNumeric = false
+		}
+	}
+	if allNumeric {
+		return "", fmt.Errorf("%w: numeric IP-like hostname is forbidden", ErrForbiddenAddress)
 	}
 
-	// Reject all-numeric or hex-prefixed TLDs (blocks obfuscated IP forms like 127.1 or 0x7f.1).
+	// Reject numeric/octal/hex TLDs and require alphabetic or punycode (xn--) TLD
+	// to block obfuscated IP forms like 127.1, 0177.0.0.1, or 0x7f.0.0.1.
 	tld := labels[len(labels)-1]
-	if isAllDigits(tld) || strings.HasPrefix(tld, "0x") {
+	if _, err := strconv.ParseUint(tld, 0, 64); err == nil {
 		return "", fmt.Errorf("%w: numeric TLD is forbidden", ErrForbiddenAddress)
 	}
-	if len(tld) < 2 {
+	if !isValidPublicTLD(tld) {
 		return "", fmt.Errorf("%w: invalid TLD", ErrForbiddenAddress)
 	}
 
 	return h, nil
+}
+
+func isValidPublicTLD(tld string) bool {
+	if strings.HasPrefix(tld, "xn--") {
+		return len(tld) >= 6 && len(tld) <= 63
+	}
+	if len(tld) < 2 || len(tld) > 63 {
+		return false
+	}
+	for i := 0; i < len(tld); i++ {
+		if tld[i] < 'a' || tld[i] > 'z' {
+			return false
+		}
+	}
+	return true
 }
 
 // validateTargetHost validates either an IP literal or a DNS hostname fail-closed.
@@ -251,9 +282,10 @@ func validateTargetHost(rawHost string, opts ValidateOptions) (string, error) {
 	return cleanHost, nil
 }
 
-// validatePort parses and checks TCP/UDP port strictly in [1, 65535].
+// validatePort parses and checks TCP/UDP port strictly in [1, 65535]
+// with no leading '+' or '0'.
 func validatePortString(raw string) (int, error) {
-	if raw == "" || !isAllDigits(raw) {
+	if raw == "" || len(raw) > 5 || raw[0] == '0' || !isAllDigits(raw) {
 		return 0, fmt.Errorf("%w: port must be a valid integer in 1..65535", ErrInvalidPort)
 	}
 	p, err := strconv.Atoi(raw)
