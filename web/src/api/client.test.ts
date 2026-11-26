@@ -1,5 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
-import { ApiError, readCookie, WaygateApiClient } from "./client";
+import {
+  ApiError,
+  extractSafeDownloadFilename,
+  readCookie,
+  WaygateApiClient
+} from "./client";
 import type { NodeRestartResponse, NodeSyncResponse } from "./types";
 
 interface CapturedCall {
@@ -358,5 +363,294 @@ describe("WaygateApiClient", () => {
       allocate_ipv6: false,
       domain: "relay.example.com"
     });
+  });
+
+  it("extracts and sanitizes backup download filenames safely from Content-Disposition", () => {
+    expect(
+      extractSafeDownloadFilename('attachment; filename="waygate-backup.db"')
+    ).toBe("waygate-backup.db");
+    expect(
+      extractSafeDownloadFilename('attachment; filename="waygate-backup-2026-05-01.db"')
+    ).toBe("waygate-backup-2026-05-01.db");
+    expect(extractSafeDownloadFilename("attachment; filename=snapshot_01.sqlite")).toBe(
+      "snapshot_01.sqlite"
+    );
+    expect(
+      extractSafeDownloadFilename("attachment; filename*=UTF-8''waygate%20backup-2026.db")
+    ).toBe("waygate backup-2026.db");
+    expect(extractSafeDownloadFilename(null)).toBe("waygate-backup.db");
+    expect(extractSafeDownloadFilename('attachment; filename=""')).toBe(
+      "waygate-backup.db"
+    );
+    expect(extractSafeDownloadFilename('attachment; filename="../../etc/passwd"')).toBe(
+      "waygate-backup.db"
+    );
+    expect(
+      extractSafeDownloadFilename('attachment; filename="..\\windows\\system.ini"')
+    ).toBe("waygate-backup.db");
+    expect(
+      extractSafeDownloadFilename("attachment; filename*=UTF-8''..%2F..%2Fsecret.db")
+    ).toBe("waygate-backup.db");
+    expect(extractSafeDownloadFilename('attachment; filename=".hidden.db"')).toBe(
+      "waygate-backup.db"
+    );
+    expect(extractSafeDownloadFilename('attachment; filename="evil\r\nheader.db"')).toBe(
+      "waygate-backup.db"
+    );
+  });
+
+  it("supports Wave C endpoints: reality-keygen, sessions, change-password CSRF rotation, notify test, and node transport/exit fields", async () => {
+    const { fetchImpl, calls } = createMockFetch((call) => {
+      if (call.url === "/api/v1/nodes/reality-keygen" && call.method === "POST") {
+        return {
+          status: 200,
+          body: {
+            private_key: "fixture-priv-key-val",
+            public_key: "fixture-pub-key-val",
+            short_id: "0102030405060708"
+          }
+        };
+      }
+      if (call.url === "/api/v1/auth/sessions" && call.method === "GET") {
+        return {
+          status: 200,
+          body: {
+            items: [
+              {
+                id: 11,
+                current: true,
+                user_agent: "WaygateTestBrowser/1.0",
+                created_at: "2026-05-01T10:00:00Z",
+                last_seen_at: "2026-05-01T12:00:00Z",
+                expires_at: "2026-05-08T10:00:00Z"
+              },
+              {
+                id: 12,
+                current: false,
+                user_agent: "OtherBrowser/2.0",
+                created_at: "2026-05-01T09:00:00Z",
+                last_seen_at: "2026-05-01T09:30:00Z",
+                expires_at: "2026-05-08T09:00:00Z"
+              }
+            ]
+          }
+        };
+      }
+      if (call.url === "/api/v1/auth/sessions/12" && call.method === "DELETE") {
+        return { status: 200, body: { ok: true } };
+      }
+      if (call.url === "/api/v1/auth/sessions/revoke-others" && call.method === "POST") {
+        return { status: 200, body: { revoked: 2 } };
+      }
+      if (call.url === "/api/v1/auth/change-password" && call.method === "POST") {
+        const body = call.body as { totp_code?: string };
+        return {
+          status: 200,
+          body: body.totp_code
+            ? { ok: true, csrf_token: "csrf-rotated-from-body" }
+            : { ok: true }
+        };
+      }
+      if (call.url === "/api/v1/notify/test" && call.method === "POST") {
+        return { status: 200, body: { ok: true, sent_to: 2 } };
+      }
+      if (call.url === "/api/v1/nodes" && call.method === "POST") {
+        return { status: 201, body: { id: 9, name: "relay-vision" } };
+      }
+      return { status: 404, body: { code: "not_found", error: "unknown route" } };
+    });
+
+    const client = new WaygateApiClient({ fetchImpl });
+    client.setCsrfToken("csrf-initial");
+
+    const keypair = await client.generateRealityKeypair();
+    expect(keypair).toEqual({
+      private_key: "fixture-priv-key-val",
+      public_key: "fixture-pub-key-val",
+      short_id: "0102030405060708"
+    });
+    expect(calls[0]).toMatchObject({
+      method: "POST",
+      url: "/api/v1/nodes/reality-keygen",
+      credentials: "same-origin"
+    });
+    expect(calls[0].headers["X-Waygate-CSRF"]).toBe("csrf-initial");
+    expect(calls[0].headers["Content-Type"]).toBe("application/json");
+
+    const sessions = await client.listSessions();
+    expect(sessions.items).toHaveLength(2);
+    expect(calls[1].method).toBe("GET");
+    expect(calls[1].headers["X-Waygate-CSRF"]).toBeUndefined();
+    expect(calls[1].headers["Content-Type"]).toBeUndefined();
+
+    const revokeOne = await client.revokeSession(12);
+    expect(revokeOne).toEqual({ ok: true });
+    expect(calls[2]).toMatchObject({
+      method: "DELETE",
+      url: "/api/v1/auth/sessions/12"
+    });
+    expect(calls[2].headers["X-Waygate-CSRF"]).toBe("csrf-initial");
+
+    const revokeOthers = await client.revokeOtherSessions();
+    expect(revokeOthers).toEqual({ revoked: 2 });
+    expect(calls[3]).toMatchObject({
+      method: "POST",
+      url: "/api/v1/auth/sessions/revoke-others",
+      body: {}
+    });
+    expect(calls[3].headers["X-Waygate-CSRF"]).toBe("csrf-initial");
+
+    // Password change with explicit csrf_token in JSON body
+    const pwdRes1 = await client.changePassword({
+      current_password: "old-example-password",
+      new_password: "new-example-password",
+      totp_code: "123456"
+    });
+    expect(pwdRes1).toEqual({ ok: true, csrf_token: "csrf-rotated-from-body" });
+    expect(client.getCsrfToken()).toBe("csrf-rotated-from-body");
+    expect(calls[4]).toMatchObject({
+      method: "POST",
+      url: "/api/v1/auth/change-password",
+      body: {
+        current_password: "old-example-password",
+        new_password: "new-example-password",
+        totp_code: "123456"
+      }
+    });
+    expect(calls[4].headers["Content-Type"]).toBe("application/json");
+
+    // Password change without csrf_token in JSON body falls back to waygate_csrf cookie
+    const prevDocument = globalThis.document;
+    try {
+      Object.defineProperty(globalThis, "document", {
+        value: { cookie: "waygate_csrf=csrf-rotated-from-cookie" },
+        configurable: true,
+        writable: true
+      });
+      await client.changePassword({
+        current_password: "new-example-password",
+        new_password: "newer-example-password"
+      });
+      expect(client.getCsrfToken()).toBe("csrf-rotated-from-cookie");
+    } finally {
+      Object.defineProperty(globalThis, "document", {
+        value: prevDocument,
+        configurable: true,
+        writable: true
+      });
+    }
+
+    // Subsequent unsafe call uses the rotated CSRF token
+    const notifyRes = await client.sendTestNotification();
+    expect(notifyRes).toEqual({ ok: true, sent_to: 2 });
+    expect(calls[6].headers["X-Waygate-CSRF"]).toBe("csrf-rotated-from-cookie");
+
+    // Node create forwards client_transport and target_exit_node_id
+    await client.createNode({
+      name: "relay-vision",
+      role: "relay",
+      agent_addr: "10.250.0.3:9223",
+      reality_mode: "self_steal",
+      reality_sni: "relay.example.com",
+      client_transport: "vision",
+      target_exit_node_id: 2
+    });
+    expect(calls[7].body).toMatchObject({
+      client_transport: "vision",
+      target_exit_node_id: 2
+    });
+
+    // Notify test 503 when Telegram disabled
+    const disabledNotifyClient = new WaygateApiClient({
+      fetchImpl: async () =>
+        new Response(
+          JSON.stringify({
+            code: "telegram_disabled",
+            error: "telegram notifications are disabled"
+          }),
+          { status: 503, headers: { "content-type": "application/json" } }
+        )
+    });
+    await expect(disabledNotifyClient.sendTestNotification()).rejects.toMatchObject({
+      name: "ApiError",
+      status: 503,
+      code: "telegram_disabled",
+      message: "telegram notifications are disabled"
+    });
+  });
+
+  it("downloads binary DB backup with CSRF, sanitizes filename, and handles 401/error envelopes", async () => {
+    const requests: Array<{
+      url: string;
+      method?: string;
+      credentials?: RequestCredentials;
+      headers: Record<string, string>;
+    }> = [];
+    const sampleBytes = new Uint8Array([0x53, 0x51, 0x4c, 0x69, 0x74, 0x65]);
+
+    const okClient = new WaygateApiClient({
+      fetchImpl: async (input, init) => {
+        requests.push({
+          url: typeof input === "string" ? input : input.toString(),
+          method: init?.method,
+          credentials: init?.credentials,
+          headers: (init?.headers ?? {}) as Record<string, string>
+        });
+        return new Response(sampleBytes, {
+          status: 200,
+          headers: {
+            "content-type": "application/octet-stream",
+            "content-disposition": 'attachment; filename="waygate-backup-2026.db"'
+          }
+        });
+      }
+    });
+    okClient.setCsrfToken("csrf-backup-token");
+
+    const { blob, filename } = await okClient.downloadSystemBackup();
+    expect(requests).toHaveLength(1);
+    expect(requests[0]).toMatchObject({
+      url: "/api/v1/system/backup",
+      method: "POST",
+      credentials: "same-origin"
+    });
+    expect(requests[0].headers["X-Waygate-CSRF"]).toBe("csrf-backup-token");
+    expect(filename).toBe("waygate-backup-2026.db");
+    expect(new Uint8Array(await blob.arrayBuffer())).toEqual(sampleBytes);
+
+    // Malicious Content-Disposition falls back to waygate-backup.db
+    const traversalClient = new WaygateApiClient({
+      fetchImpl: async () =>
+        new Response(sampleBytes, {
+          status: 200,
+          headers: {
+            "content-type": "application/octet-stream",
+            "content-disposition": 'attachment; filename="../../etc/passwd"'
+          }
+        })
+    });
+    const sanitizedResult = await traversalClient.downloadSystemBackup();
+    expect(sanitizedResult.filename).toBe("waygate-backup.db");
+
+    // 401 parses JSON ErrorEnvelope, clears CSRF token, and invokes onUnauthorized
+    const onUnauthorized = vi.fn();
+    const unauthClient = new WaygateApiClient({
+      onUnauthorized,
+      fetchImpl: async () =>
+        new Response(
+          JSON.stringify({ code: "unauthorized", error: "session expired" }),
+          { status: 401, headers: { "content-type": "application/json" } }
+        )
+    });
+    unauthClient.setCsrfToken("stale-csrf");
+
+    await expect(unauthClient.downloadSystemBackup()).rejects.toMatchObject({
+      name: "ApiError",
+      status: 401,
+      code: "unauthorized",
+      message: "session expired"
+    });
+    expect(onUnauthorized).toHaveBeenCalledTimes(1);
+    expect(unauthClient.getCsrfToken()).toBeNull();
   });
 });

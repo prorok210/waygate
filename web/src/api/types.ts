@@ -1,6 +1,7 @@
 export type TimeseriesRange = "1h" | "6h" | "24h" | "7d";
 export type NodeRole = "exit" | "relay";
 export type RealityMode = "self_steal" | "external";
+export type ClientTransport = "xhttp" | "vision";
 export type UserStatus = "active" | "disabled" | "expired" | "limited";
 export type TrafficResetStrategy = "none" | "day" | "week" | "month";
 export type SlotMode = "direct" | "upstream" | "blackhole";
@@ -22,7 +23,8 @@ export type AlertMetric =
   | "node_down"
   | "xray_down"
   | "transit_down"
-  | "ip_unhealthy";
+  | "ip_unhealthy"
+  | "cert_expiry_days";
 export type AlertOperator = ">" | ">=" | "<" | "<=" | "==";
 export type AlertSeverity = "info" | "warning" | "critical";
 export type AlertEventState = "firing" | "resolved";
@@ -94,6 +96,41 @@ export interface TOTPDisableResponse {
   csrf_token?: string;
 }
 
+export interface SessionInfoDTO {
+  id: number;
+  current: boolean;
+  user_agent: string;
+  created_at: string;
+  last_seen_at: string;
+  expires_at: string;
+}
+
+export interface RevokeOtherSessionsResponse {
+  revoked: number;
+}
+
+export interface ChangePasswordInput {
+  current_password: string;
+  new_password: string;
+  totp_code?: string;
+}
+
+export interface ChangePasswordResponse {
+  ok: boolean;
+  csrf_token?: string;
+}
+
+export interface NotifyTestResponse {
+  ok: boolean;
+  sent_to: number;
+}
+
+export interface RealityKeypairDTO {
+  private_key: string;
+  public_key: string;
+  short_id: string;
+}
+
 export interface NodeDTO {
   id: number;
   name: string;
@@ -112,6 +149,8 @@ export interface NodeDTO {
   reality_public_key: string;
   reality_short_id: string;
   host_label_base: string;
+  client_transport?: ClientTransport;
+  target_exit_node_id?: number | null;
   enabled: boolean;
   last_seen_at: string | null;
   last_xray_version: string;
@@ -139,6 +178,8 @@ export interface NodeCreateInput {
   reality_public_key?: string;
   reality_short_id?: string;
   host_label_base?: string;
+  client_transport?: ClientTransport;
+  target_exit_node_id?: number | null;
   enabled?: boolean;
 }
 

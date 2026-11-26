@@ -29,22 +29,38 @@ interface DashboardPageProps {
   initialTimeseries?: MetricsTimeseriesDTO | null;
   initialRules?: AlertRuleDTO[];
   initialEvents?: AlertEventDTO[];
+  initialRuleModalOpen?: boolean;
   onAlertCountChange?: (count: number) => void;
 }
 
 const RANGES: TimeseriesRange[] = ["1h", "6h", "24h", "7d"];
 
-const METRIC_OPTIONS: Array<{ value: AlertMetric; label: string }> = [
-  { value: "cpu_pct", label: "CPU %" },
-  { value: "mem_used_pct", label: "RAM %" },
-  { value: "disk_used_pct", label: "Disk %" },
-  { value: "net_rx_bps", label: "Net Rx (B/s)" },
-  { value: "net_tx_bps", label: "Net Tx (B/s)" },
-  { value: "load1", label: "Load 1m" },
-  { value: "node_down", label: "Node Down" },
-  { value: "xray_down", label: "Xray Down" },
-  { value: "transit_down", label: "Transit Down" },
-  { value: "ip_unhealthy", label: "IP Unhealthy" }
+export const ALERT_METRIC_LABELS: Record<AlertMetric, string> = {
+  cpu_pct: "CPU %",
+  mem_used_pct: "RAM %",
+  disk_used_pct: "Disk %",
+  net_rx_bps: "Net Rx (B/s)",
+  net_tx_bps: "Net Tx (B/s)",
+  load1: "Load 1m",
+  node_down: "Node Down",
+  xray_down: "Xray Down",
+  transit_down: "Transit Down",
+  ip_unhealthy: "IP Unhealthy",
+  cert_expiry_days: "Срок mTLS-сертификата (дни)"
+};
+
+export const METRIC_OPTIONS: Array<{ value: AlertMetric; label: string }> = [
+  { value: "cpu_pct", label: ALERT_METRIC_LABELS.cpu_pct },
+  { value: "mem_used_pct", label: ALERT_METRIC_LABELS.mem_used_pct },
+  { value: "disk_used_pct", label: ALERT_METRIC_LABELS.disk_used_pct },
+  { value: "net_rx_bps", label: ALERT_METRIC_LABELS.net_rx_bps },
+  { value: "net_tx_bps", label: ALERT_METRIC_LABELS.net_tx_bps },
+  { value: "load1", label: ALERT_METRIC_LABELS.load1 },
+  { value: "node_down", label: ALERT_METRIC_LABELS.node_down },
+  { value: "xray_down", label: ALERT_METRIC_LABELS.xray_down },
+  { value: "transit_down", label: ALERT_METRIC_LABELS.transit_down },
+  { value: "ip_unhealthy", label: ALERT_METRIC_LABELS.ip_unhealthy },
+  { value: "cert_expiry_days", label: ALERT_METRIC_LABELS.cert_expiry_days }
 ];
 
 const OPERATOR_OPTIONS: AlertOperator[] = [">", ">=", "<", "<=", "=="];
@@ -160,6 +176,7 @@ export function DashboardPage({
   initialTimeseries = null,
   initialRules = [],
   initialEvents = [],
+  initialRuleModalOpen = false,
   onAlertCountChange
 }: DashboardPageProps) {
   const [summary, setSummary] = useState<MetricsSummaryDTO | null>(initialSummary);
@@ -179,7 +196,7 @@ export function DashboardPage({
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
-  const [ruleModalOpen, setRuleModalOpen] = useState(false);
+  const [ruleModalOpen, setRuleModalOpen] = useState(initialRuleModalOpen);
   const [ruleForm, setRuleForm] = useState<RuleFormState>(emptyRuleForm());
   const [savingRule, setSavingRule] = useState(false);
   const skipSeriesEffectKeyRef = useRef<string | null>(
@@ -753,8 +770,13 @@ export function DashboardPage({
                               : ""}
                           </div>
                         </td>
-                        <td className="wg-mono wg-small">
-                          {rule.metric} {rule.operator} {rule.threshold}
+                        <td className="wg-small">
+                          <div className="wg-mono">
+                            {rule.metric} {rule.operator} {rule.threshold}
+                          </div>
+                          <div className="wg-muted">
+                            {ALERT_METRIC_LABELS[rule.metric] ?? rule.metric}
+                          </div>
                         </td>
                         <td>
                           <span
