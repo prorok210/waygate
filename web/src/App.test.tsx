@@ -4,7 +4,7 @@ import { WaygateApiClient } from "./api/client";
 import { App } from "./App";
 
 const noopApi = new WaygateApiClient({
-  fetchImpl: async () => new Response("{}", { status: 200 })
+  fetchImpl: () => Promise.resolve(new Response("{}", { status: 200 }))
 });
 
 describe("App shell", () => {

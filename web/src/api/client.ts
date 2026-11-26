@@ -67,6 +67,53 @@ const CSRF_COOKIE_NAME = "waygate_csrf";
 const CSRF_HEADER_NAME = "X-Waygate-CSRF";
 const DEFAULT_BACKUP_FILENAME = "waygate-backup.db";
 
+function hasControlChars(value: string): boolean {
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i);
+    if (code <= 0x1f || code === 0x7f) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function parseRawContentDispositionFilename(contentDisposition: string): string | null {
+  const extMatch = contentDisposition.match(/filename\*\s*=\s*([^;\r\n]+)/i);
+  if (extMatch?.[1]) {
+    const stripped = extMatch[1].trim().replace(/^"(.*)"$/, "$1");
+    const rfc5987 = stripped.match(/^[^']*'[^']*'(.*)$/);
+    const encoded = rfc5987 ? rfc5987[1] : stripped;
+    try {
+      return decodeURIComponent(encoded);
+    } catch {
+      return encoded;
+    }
+  }
+
+  const plainMatch = contentDisposition.match(
+    /filename\s*=\s*(?:"([^"\\]*(?:\\.[^"\\]*)*)"|([^;\s\r\n]+))/i
+  );
+  if (plainMatch?.[1] !== undefined) {
+    return plainMatch[1].replace(/\\(.)/g, "$1");
+  }
+  if (plainMatch?.[2] !== undefined) {
+    return plainMatch[2];
+  }
+  return null;
+}
+
+function isUnsafeRawFilename(trimmed: string): boolean {
+  return (
+    !trimmed ||
+    trimmed.length > 128 ||
+    trimmed.startsWith(".") ||
+    trimmed.includes("/") ||
+    trimmed.includes("\\") ||
+    trimmed.includes("..") ||
+    hasControlChars(trimmed)
+  );
+}
+
 export function extractSafeDownloadFilename(
   contentDisposition: string | null | undefined,
   fallback: string = DEFAULT_BACKUP_FILENAME
@@ -75,42 +122,13 @@ export function extractSafeDownloadFilename(
     return fallback;
   }
 
-  let rawCandidate: string | null = null;
-  const extMatch = contentDisposition.match(/filename\*\s*=\s*([^;\r\n]+)/i);
-  if (extMatch?.[1]) {
-    const stripped = extMatch[1].trim().replace(/^"(.*)"$/, "$1");
-    const rfc5987 = stripped.match(/^[^']*'[^']*'(.*)$/);
-    const encoded = rfc5987 ? rfc5987[1] : stripped;
-    try {
-      rawCandidate = decodeURIComponent(encoded);
-    } catch {
-      rawCandidate = encoded;
-    }
-  } else {
-    const plainMatch = contentDisposition.match(
-      /filename\s*=\s*(?:"([^"\\]*(?:\\.[^"\\]*)*)"|([^;\s\r\n]+))/i
-    );
-    if (plainMatch?.[1] !== undefined) {
-      rawCandidate = plainMatch[1].replace(/\\(.)/g, "$1");
-    } else if (plainMatch?.[2] !== undefined) {
-      rawCandidate = plainMatch[2];
-    }
-  }
-
+  const rawCandidate = parseRawContentDispositionFilename(contentDisposition);
   if (!rawCandidate) {
     return fallback;
   }
 
   const trimmed = rawCandidate.trim();
-  if (
-    !trimmed ||
-    trimmed.length > 128 ||
-    trimmed.startsWith(".") ||
-    trimmed.includes("/") ||
-    trimmed.includes("\\") ||
-    trimmed.includes("..") ||
-    /[\x00-\x1f\x7f]/.test(trimmed)
-  ) {
+  if (isUnsafeRawFilename(trimmed)) {
     return fallback;
   }
 
@@ -132,9 +150,7 @@ export function extractSafeDownloadFilename(
 }
 
 export function readCookie(name: string, cookieSource?: string): string | null {
-  const raw =
-    cookieSource ??
-    (typeof document !== "undefined" ? document.cookie : "");
+  const raw = cookieSource ?? (typeof document !== "undefined" ? document.cookie : "");
   if (!raw) {
     return null;
   }
@@ -221,13 +237,9 @@ export class WaygateApiClient {
     }
     const env = (payload ?? {}) as Partial<ErrorEnvelope>;
     const code =
-      typeof env.code === "string" && env.code
-        ? env.code
-        : `http_${response.status}`;
+      typeof env.code === "string" && env.code ? env.code : `http_${response.status}`;
     const message =
-      typeof env.error === "string" && env.error
-        ? env.error
-        : `HTTP ${response.status}`;
+      typeof env.error === "string" && env.error ? env.error : `HTTP ${response.status}`;
     return { code, message };
   }
 
@@ -393,10 +405,7 @@ export class WaygateApiClient {
     return this.request<MetricsSummaryDTO>("GET", "/api/v1/metrics/summary");
   }
 
-  getMetricsTimeseries(
-    nodeId: number,
-    range: TimeseriesRange
-  ): Promise<MetricsTimeseriesDTO> {
+  getMetricsTimeseries(nodeId: number, range: TimeseriesRange): Promise<MetricsTimeseriesDTO> {
     return this.request<MetricsTimeseriesDTO>(
       "GET",
       `/api/v1/metrics/timeseries${buildQuery({ node_id: nodeId, range })}`
@@ -433,10 +442,7 @@ export class WaygateApiClient {
   }
 
   // Users & Subscriptions
-  listUsers(params?: {
-    status?: string;
-    slot?: number;
-  }): Promise<ListEnvelope<UserDTO>> {
+  listUsers(params?: { status?: string; slot?: number }): Promise<ListEnvelope<UserDTO>> {
     return this.request<ListEnvelope<UserDTO>>(
       "GET",
       `/api/v1/users${buildQuery({
@@ -463,10 +469,7 @@ export class WaygateApiClient {
   }
 
   getUserSubscription(id: number): Promise<UserSubscriptionDTO> {
-    return this.request<UserSubscriptionDTO>(
-      "GET",
-      `/api/v1/users/${id}/subscription`
-    );
+    return this.request<UserSubscriptionDTO>("GET", `/api/v1/users/${id}/subscription`);
   }
 
   // Slots & Upstreams
@@ -475,25 +478,14 @@ export class WaygateApiClient {
   }
 
   createUpstream(slot: number, input: UpstreamCreateInput): Promise<UpstreamDTO> {
-    return this.request<UpstreamDTO>(
-      "POST",
-      `/api/v1/slots/${slot}/upstreams`,
-      input
-    );
+    return this.request<UpstreamDTO>("POST", `/api/v1/slots/${slot}/upstreams`, input);
   }
 
   deleteUpstream(slot: number, upstreamId: number): Promise<OkResponse> {
-    return this.request<OkResponse>(
-      "DELETE",
-      `/api/v1/slots/${slot}/upstreams/${upstreamId}`
-    );
+    return this.request<OkResponse>("DELETE", `/api/v1/slots/${slot}/upstreams/${upstreamId}`);
   }
 
-  probeUpstream(
-    slot: number,
-    upstreamId: number,
-    probeUrl?: string
-  ): Promise<ProbeResultDTO> {
+  probeUpstream(slot: number, upstreamId: number, probeUrl?: string): Promise<ProbeResultDTO> {
     return this.request<ProbeResultDTO>(
       "POST",
       `/api/v1/slots/${slot}/upstreams/${upstreamId}/probe`,
@@ -531,11 +523,7 @@ export class WaygateApiClient {
   }
 
   restartNode(id: number): Promise<NodeRestartResponse> {
-    return this.request<NodeRestartResponse>(
-      "POST",
-      `/api/v1/nodes/${id}/restart`,
-      {}
-    );
+    return this.request<NodeRestartResponse>("POST", `/api/v1/nodes/${id}/restart`, {});
   }
 
   generateRealityKeypair(): Promise<RealityKeypairDTO> {
@@ -631,43 +619,23 @@ export class WaygateApiClient {
   }
 
   planIpRotation(input: IPRotationPlanInput): Promise<IPRotationDTO> {
-    return this.request<IPRotationDTO>(
-      "POST",
-      "/api/v1/ip/rotations/plan",
-      input
-    );
+    return this.request<IPRotationDTO>("POST", "/api/v1/ip/rotations/plan", input);
   }
 
   gateIpRotation(id: number): Promise<IPRotationDTO> {
-    return this.request<IPRotationDTO>(
-      "POST",
-      `/api/v1/ip/rotations/${id}/gate`,
-      {}
-    );
+    return this.request<IPRotationDTO>("POST", `/api/v1/ip/rotations/${id}/gate`, {});
   }
 
   cutoverIpRotation(id: number): Promise<IPRotationDTO> {
-    return this.request<IPRotationDTO>(
-      "POST",
-      `/api/v1/ip/rotations/${id}/cutover`,
-      {}
-    );
+    return this.request<IPRotationDTO>("POST", `/api/v1/ip/rotations/${id}/cutover`, {});
   }
 
   verifyIpRotation(id: number): Promise<IPRotationDTO> {
-    return this.request<IPRotationDTO>(
-      "POST",
-      `/api/v1/ip/rotations/${id}/verify`,
-      {}
-    );
+    return this.request<IPRotationDTO>("POST", `/api/v1/ip/rotations/${id}/verify`, {});
   }
 
   rollbackIpRotation(id: number): Promise<IPRotationDTO> {
-    return this.request<IPRotationDTO>(
-      "POST",
-      `/api/v1/ip/rotations/${id}/rollback`,
-      {}
-    );
+    return this.request<IPRotationDTO>("POST", `/api/v1/ip/rotations/${id}/rollback`, {});
   }
 }
 
