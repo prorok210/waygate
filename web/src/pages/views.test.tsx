@@ -21,21 +21,20 @@ import {
   buildChangePasswordPayload,
   disableTotpAndRefreshSessions,
   enableTotpAndRefreshSessions,
-  LoginScreen,
   revokeOtherSessionsAndRefresh,
   revokeSessionAndRefresh,
-  SecuritySettingsModal,
   submitChangePassword
-} from "../components/AuthViews";
+} from "../components/authHelpers";
+import { LoginScreen, SecuritySettingsModal } from "../components/AuthViews";
 import { SafeQrImage } from "../components/SafeQrImage";
 import {
   ALERT_METRIC_LABELS,
-  DashboardPage,
   isRuleMuted,
   METRIC_OPTIONS,
   refreshDashboardWithSeries,
   resolveRefreshedTimeseries
-} from "./DashboardPage";
+} from "./dashboardHelpers";
+import { DashboardPage } from "./DashboardPage";
 import {
   buildLatestByNodeFamily,
   buildRotationPlanPayload,
@@ -47,10 +46,10 @@ import {
   fetchLatestIpChecksForNodes,
   IP_CHECKS_HISTORY_LIMIT,
   IP_CHECKS_LATEST_GLOBAL_LIMIT,
-  IpProvidersPage,
   parseFilterNodeId,
   PROVIDER_FIELDS
-} from "./IpProvidersPage";
+} from "./ipProvidersHelpers";
+import { IpProvidersPage } from "./IpProvidersPage";
 import {
   applyRealityKeypairToForm,
   buildNodePayload,
@@ -58,17 +57,27 @@ import {
   downloadAndSaveBackup,
   emptyNodeForm,
   generateAndApplyRealityKeypair,
-  NodesAuditPage,
   nodeToFormState,
   sendTelegramTestNotification,
   triggerBlobDownload,
   type NodeFormState
-} from "./NodesAuditPage";
+} from "./nodesAuditHelpers";
+import { NodesAuditPage } from "./NodesAuditPage";
 import { UpstreamsPage } from "./UpstreamsPage";
 import { UsersPage } from "./UsersPage";
 
+function requestInputToUrl(input: RequestInfo | URL): string {
+  if (typeof input === "string") {
+    return input;
+  }
+  if (input instanceof URL) {
+    return input.toString();
+  }
+  return input.url;
+}
+
 const stubApi = new WaygateApiClient({
-  fetchImpl: async () => new Response("{}", { status: 200 })
+  fetchImpl: () => Promise.resolve(new Response("{}", { status: 200 }))
 });
 
 const SAMPLE_NODES: NodeDTO[] = [
@@ -90,6 +99,8 @@ const SAMPLE_NODES: NodeDTO[] = [
     reality_public_key: "pub-key-fixture-1",
     reality_short_id: "01020304",
     host_label_base: "Relay",
+    client_transport: "xhttp",
+    target_exit_node_id: null,
     enabled: true,
     last_seen_at: "2026-05-01T12:00:00Z",
     last_xray_version: "25.3.6",
@@ -116,6 +127,8 @@ const SAMPLE_NODES: NodeDTO[] = [
     reality_public_key: "pub-key-fixture-2",
     reality_short_id: "aabbccdd",
     host_label_base: "Exit",
+    client_transport: "xhttp",
+    target_exit_node_id: null,
     enabled: true,
     last_seen_at: "2026-05-01T12:00:00Z",
     last_xray_version: "25.3.6",
@@ -193,7 +206,8 @@ describe("Auth views (Login & Security 2FA modal)", () => {
         onAdminUpdated={() => undefined}
         initialSetupData={{
           secret: "AAAA2222BBBB3333",
-          otpauth_uri: "otpauth://totp/waygate:operator?secret=AAAA2222BBBB3333&issuer=waygate",
+          otpauth_uri:
+            "otpauth://totp/waygate:operator?secret=AAAA2222BBBB3333&issuer=waygate",
           qr_svg: validQrSvg
         }}
       />
@@ -214,7 +228,8 @@ describe("Auth views (Login & Security 2FA modal)", () => {
         onAdminUpdated={() => undefined}
         initialSetupData={{
           secret: "AAAA2222BBBB3333",
-          otpauth_uri: "otpauth://totp/waygate:operator?secret=AAAA2222BBBB3333&issuer=waygate",
+          otpauth_uri:
+            "otpauth://totp/waygate:operator?secret=AAAA2222BBBB3333&issuer=waygate",
           qr_svg: '<svg><script>alert("xss")</script></svg>'
         }}
       />
@@ -317,40 +332,49 @@ describe("Auth views (Login & Security 2FA modal)", () => {
     const calls: Array<{ method: string; url: string; body: unknown }> = [];
     let currentSessions = [...sampleSessions];
     const mockApi = new WaygateApiClient({
-      fetchImpl: async (input, init) => {
-        const url = typeof input === "string" ? input : input.toString();
+      fetchImpl: (input, init) => {
+        const url = requestInputToUrl(input);
         const method = (init?.method ?? "GET").toUpperCase();
-        const body = typeof init?.body === "string" ? JSON.parse(init.body) : undefined;
+        const body: unknown =
+          typeof init?.body === "string" ? (JSON.parse(init.body) as unknown) : undefined;
         calls.push({ method, url, body });
 
         if (url === "/api/v1/auth/change-password" && method === "POST") {
-          return new Response(
-            JSON.stringify({ ok: true, csrf_token: "csrf-after-password-change" }),
-            { status: 200, headers: { "content-type": "application/json" } }
+          return Promise.resolve(
+            new Response(
+              JSON.stringify({ ok: true, csrf_token: "csrf-after-password-change" }),
+              { status: 200, headers: { "content-type": "application/json" } }
+            )
           );
         }
         if (url === "/api/v1/auth/sessions/2" && method === "DELETE") {
           currentSessions = currentSessions.filter((s) => s.id !== 2);
-          return new Response(JSON.stringify({ ok: true }), {
-            status: 200,
-            headers: { "content-type": "application/json" }
-          });
+          return Promise.resolve(
+            new Response(JSON.stringify({ ok: true }), {
+              status: 200,
+              headers: { "content-type": "application/json" }
+            })
+          );
         }
         if (url === "/api/v1/auth/sessions/revoke-others" && method === "POST") {
           const removed = currentSessions.filter((s) => !s.current).length;
           currentSessions = currentSessions.filter((s) => s.current);
-          return new Response(JSON.stringify({ revoked: removed }), {
-            status: 200,
-            headers: { "content-type": "application/json" }
-          });
+          return Promise.resolve(
+            new Response(JSON.stringify({ revoked: removed }), {
+              status: 200,
+              headers: { "content-type": "application/json" }
+            })
+          );
         }
         if (url === "/api/v1/auth/sessions" && method === "GET") {
-          return new Response(JSON.stringify({ items: currentSessions }), {
-            status: 200,
-            headers: { "content-type": "application/json" }
-          });
+          return Promise.resolve(
+            new Response(JSON.stringify({ items: currentSessions }), {
+              status: 200,
+              headers: { "content-type": "application/json" }
+            })
+          );
         }
-        return new Response("{}", { status: 404 });
+        return Promise.resolve(new Response("{}", { status: 404 }));
       }
     });
     mockApi.setCsrfToken("csrf-initial");
@@ -462,55 +486,61 @@ describe("Auth views (Login & Security 2FA modal)", () => {
     ];
     let failNextTotp = false;
     const totpApi = new WaygateApiClient({
-      fetchImpl: async (input, init) => {
-        const url = typeof input === "string" ? input : input.toString();
+      fetchImpl: (input, init) => {
+        const url = requestInputToUrl(input);
         const method = (init?.method ?? "GET").toUpperCase();
         if (url === "/api/v1/auth/totp/enable" && method === "POST") {
           if (failNextTotp) {
-            return new Response(
-              JSON.stringify({ code: "invalid_totp", error: "bad totp" }),
-              { status: 400, headers: { "content-type": "application/json" } }
+            return Promise.resolve(
+              new Response(JSON.stringify({ code: "invalid_totp", error: "bad totp" }), {
+                status: 400,
+                headers: { "content-type": "application/json" }
+              })
             );
           }
           // Backend revokes other sessions and rotates current session ID on enable
-          sessionsOnServer = [
-            { ...sessionsOnServer[0], id: 10, current: true }
-          ];
-          return new Response(
-            JSON.stringify({
-              totp_enabled: true,
-              recovery_codes: ["AAAA-BBBB-CCCC-DDDD"],
-              csrf_token: "csrf-after-totp-enable"
-            }),
-            { status: 200, headers: { "content-type": "application/json" } }
+          sessionsOnServer = [{ ...sessionsOnServer[0], id: 10, current: true }];
+          return Promise.resolve(
+            new Response(
+              JSON.stringify({
+                totp_enabled: true,
+                recovery_codes: ["AAAA-BBBB-CCCC-DDDD"],
+                csrf_token: "csrf-after-totp-enable"
+              }),
+              { status: 200, headers: { "content-type": "application/json" } }
+            )
           );
         }
         if (url === "/api/v1/auth/totp/disable" && method === "POST") {
           if (failNextTotp) {
-            return new Response(
-              JSON.stringify({ code: "invalid_totp", error: "bad totp" }),
-              { status: 400, headers: { "content-type": "application/json" } }
+            return Promise.resolve(
+              new Response(JSON.stringify({ code: "invalid_totp", error: "bad totp" }), {
+                status: 400,
+                headers: { "content-type": "application/json" }
+              })
             );
           }
           // Backend rotates session ID again on disable
-          sessionsOnServer = [
-            { ...sessionsOnServer[0], id: 20, current: true }
-          ];
-          return new Response(
-            JSON.stringify({
-              totp_enabled: false,
-              csrf_token: "csrf-after-totp-disable"
-            }),
-            { status: 200, headers: { "content-type": "application/json" } }
+          sessionsOnServer = [{ ...sessionsOnServer[0], id: 20, current: true }];
+          return Promise.resolve(
+            new Response(
+              JSON.stringify({
+                totp_enabled: false,
+                csrf_token: "csrf-after-totp-disable"
+              }),
+              { status: 200, headers: { "content-type": "application/json" } }
+            )
           );
         }
         if (url === "/api/v1/auth/sessions" && method === "GET") {
-          return new Response(JSON.stringify({ items: sessionsOnServer }), {
-            status: 200,
-            headers: { "content-type": "application/json" }
-          });
+          return Promise.resolve(
+            new Response(JSON.stringify({ items: sessionsOnServer }), {
+              status: 200,
+              headers: { "content-type": "application/json" }
+            })
+          );
         }
-        return new Response("{}", { status: 404 });
+        return Promise.resolve(new Response("{}", { status: 404 }));
       }
     });
     totpApi.setCsrfToken("csrf-initial");
@@ -526,11 +556,7 @@ describe("Auth views (Login & Security 2FA modal)", () => {
     });
 
     // Enable TOTP refreshes sessions so revoked/rotated entries stay accurate
-    const enableRes = await enableTotpAndRefreshSessions(
-      totpApi,
-      " 123456 ",
-      loadSessionsSpy
-    );
+    const enableRes = await enableTotpAndRefreshSessions(totpApi, " 123456 ", loadSessionsSpy);
     await Promise.all(refreshPromises);
     expect(enableRes.totp_enabled).toBe(true);
     expect(totpApi.getCsrfToken()).toBe("csrf-after-totp-enable");
@@ -558,12 +584,7 @@ describe("Auth views (Login & Security 2FA modal)", () => {
       enableTotpAndRefreshSessions(totpApi, "000000", loadSessionsSpy)
     ).rejects.toThrow("bad totp");
     await expect(
-      disableTotpAndRefreshSessions(
-        totpApi,
-        "example-password",
-        "000000",
-        loadSessionsSpy
-      )
+      disableTotpAndRefreshSessions(totpApi, "example-password", "000000", loadSessionsSpy)
     ).rejects.toThrow("bad totp");
     expect(loadSessionsSpy).toHaveBeenCalledTimes(2);
   });
@@ -756,75 +777,83 @@ describe("DashboardPage (Metrics, Charts, Alerts)", () => {
   it("refreshes both dashboard data and active node timeseries on Refresh", async () => {
     const requestedUrls: string[] = [];
     const mockApi = new WaygateApiClient({
-      fetchImpl: async (input) => {
-        const url = typeof input === "string" ? input : input.toString();
+      fetchImpl: (input) => {
+        const url = requestInputToUrl(input);
         requestedUrls.push(url);
         if (url === "/api/v1/metrics/summary") {
-          return new Response(
-            JSON.stringify({
-              nodes: [
-                {
-                  node_id: 2,
-                  name: "exit-1",
-                  role: "exit",
-                  enabled: true,
-                  xray_up: true,
-                  active_users: 5,
-                  cpu_pct: 15,
-                  mem_used_bytes: 256,
-                  mem_total_bytes: 1024,
-                  net_rx_bps: 100,
-                  net_tx_bps: 200,
-                  disk_used_pct: 20,
-                  load1: 0.2,
-                  last_seen_at: "2026-06-01T12:00:00Z",
-                  last_xray_version: "25.3.6",
-                  last_error: ""
-                }
-              ],
-              active_alerts_count: 0,
-              total_users: 5,
-              active_users: 5
-            }),
-            { status: 200, headers: { "content-type": "application/json" } }
+          return Promise.resolve(
+            new Response(
+              JSON.stringify({
+                nodes: [
+                  {
+                    node_id: 2,
+                    name: "exit-1",
+                    role: "exit",
+                    enabled: true,
+                    xray_up: true,
+                    active_users: 5,
+                    cpu_pct: 15,
+                    mem_used_bytes: 256,
+                    mem_total_bytes: 1024,
+                    net_rx_bps: 100,
+                    net_tx_bps: 200,
+                    disk_used_pct: 20,
+                    load1: 0.2,
+                    last_seen_at: "2026-06-01T12:00:00Z",
+                    last_xray_version: "25.3.6",
+                    last_error: ""
+                  }
+                ],
+                active_alerts_count: 0,
+                total_users: 5,
+                active_users: 5
+              }),
+              { status: 200, headers: { "content-type": "application/json" } }
+            )
           );
         }
         if (url === "/api/v1/alerts/rules") {
-          return new Response(JSON.stringify({ items: [] }), {
-            status: 200,
-            headers: { "content-type": "application/json" }
-          });
-        }
-        if (url.startsWith("/api/v1/alerts/events")) {
-          return new Response(JSON.stringify({ items: [] }), {
-            status: 200,
-            headers: { "content-type": "application/json" }
-          });
-        }
-        if (url.startsWith("/api/v1/metrics/timeseries")) {
-          return new Response(
-            JSON.stringify({
-              node_id: 2,
-              range: "24h",
-              points: [
-                {
-                  ts: 1714560000,
-                  cpu_pct: 15,
-                  mem_used_bytes: 256,
-                  mem_total_bytes: 1024,
-                  net_rx_bps: 100,
-                  net_tx_bps: 200,
-                  disk_used_pct: 20,
-                  load1: 0.2,
-                  xray_up_ratio: 1,
-                  active_users: 5
-                }
-              ]
-            }),
-            { status: 200, headers: { "content-type": "application/json" } }
+          return Promise.resolve(
+            new Response(JSON.stringify({ items: [] }), {
+              status: 200,
+              headers: { "content-type": "application/json" }
+            })
           );
         }
-        return new Response("{}", { status: 404 });
+        if (url.startsWith("/api/v1/alerts/events")) {
+          return Promise.resolve(
+            new Response(JSON.stringify({ items: [] }), {
+              status: 200,
+              headers: { "content-type": "application/json" }
+            })
+          );
+        }
+        if (url.startsWith("/api/v1/metrics/timeseries")) {
+          return Promise.resolve(
+            new Response(
+              JSON.stringify({
+                node_id: 2,
+                range: "24h",
+                points: [
+                  {
+                    ts: 1714560000,
+                    cpu_pct: 15,
+                    mem_used_bytes: 256,
+                    mem_total_bytes: 1024,
+                    net_rx_bps: 100,
+                    net_tx_bps: 200,
+                    disk_used_pct: 20,
+                    load1: 0.2,
+                    xray_up_ratio: 1,
+                    active_users: 5
+                  }
+                ]
+              }),
+              { status: 200, headers: { "content-type": "application/json" } }
+            )
+          );
+        }
+        return Promise.resolve(new Response("{}", { status: 404 }));
       }
     });
 
@@ -876,51 +905,57 @@ describe("DashboardPage (Metrics, Charts, Alerts)", () => {
     };
 
     const failingFallbackApi = new WaygateApiClient({
-      fetchImpl: async (input) => {
-        const url = typeof input === "string" ? input : input.toString();
+      fetchImpl: (input) => {
+        const url = requestInputToUrl(input);
         if (url === "/api/v1/metrics/summary") {
-          return new Response(
-            JSON.stringify({
-              nodes: [
-                {
-                  node_id: 2,
-                  name: "exit-1",
-                  role: "exit",
-                  enabled: true,
-                  xray_up: true,
-                  active_users: 3,
-                  cpu_pct: 12,
-                  mem_used_bytes: 128,
-                  mem_total_bytes: 1024,
-                  net_rx_bps: 50,
-                  net_tx_bps: 60,
-                  disk_used_pct: 15,
-                  load1: 0.1,
-                  last_seen_at: "2026-06-01T12:00:00Z",
-                  last_xray_version: "25.3.6",
-                  last_error: ""
-                }
-              ],
-              active_alerts_count: 0,
-              total_users: 3,
-              active_users: 3
-            }),
-            { status: 200, headers: { "content-type": "application/json" } }
+          return Promise.resolve(
+            new Response(
+              JSON.stringify({
+                nodes: [
+                  {
+                    node_id: 2,
+                    name: "exit-1",
+                    role: "exit",
+                    enabled: true,
+                    xray_up: true,
+                    active_users: 3,
+                    cpu_pct: 12,
+                    mem_used_bytes: 128,
+                    mem_total_bytes: 1024,
+                    net_rx_bps: 50,
+                    net_tx_bps: 60,
+                    disk_used_pct: 15,
+                    load1: 0.1,
+                    last_seen_at: "2026-06-01T12:00:00Z",
+                    last_xray_version: "25.3.6",
+                    last_error: ""
+                  }
+                ],
+                active_alerts_count: 0,
+                total_users: 3,
+                active_users: 3
+              }),
+              { status: 200, headers: { "content-type": "application/json" } }
+            )
           );
         }
         if (url === "/api/v1/alerts/rules" || url.startsWith("/api/v1/alerts/events")) {
-          return new Response(JSON.stringify({ items: [] }), {
-            status: 200,
-            headers: { "content-type": "application/json" }
-          });
-        }
-        if (url.startsWith("/api/v1/metrics/timeseries")) {
-          return new Response(
-            JSON.stringify({ code: "internal_error", error: "timeseries unavailable" }),
-            { status: 500, headers: { "content-type": "application/json" } }
+          return Promise.resolve(
+            new Response(JSON.stringify({ items: [] }), {
+              status: 200,
+              headers: { "content-type": "application/json" }
+            })
           );
         }
-        return new Response("{}", { status: 404 });
+        if (url.startsWith("/api/v1/metrics/timeseries")) {
+          return Promise.resolve(
+            new Response(
+              JSON.stringify({ code: "internal_error", error: "timeseries unavailable" }),
+              { status: 500, headers: { "content-type": "application/json" } }
+            )
+          );
+        }
+        return Promise.resolve(new Response("{}", { status: 404 }));
       }
     });
 
@@ -1065,7 +1100,7 @@ describe("UsersPage and SafeQrImage", () => {
     expect(blocked).toContain("отклонён проверкой безопасности");
   });
 
-  it("allows arbitrary fractional GiB traffic limits via step=\"any\" in user modal", () => {
+  it('allows arbitrary fractional GiB traffic limits via step="any" in user modal', () => {
     const fractionalUser: UserDTO = {
       id: 7,
       username: "bob",
@@ -1153,9 +1188,7 @@ describe("UpstreamsPage", () => {
       }
     ];
 
-    const html = renderToStaticMarkup(
-      <UpstreamsPage api={stubApi} initialSlots={slots} />
-    );
+    const html = renderToStaticMarkup(<UpstreamsPage api={stubApi} initialSlots={slots} />);
     expect(html).toContain("Slot 0 (Direct)");
     expect(html).toContain("Slot 1");
     expect(html).toContain("NL VLESS");
@@ -1184,11 +1217,7 @@ describe("NodesAuditPage", () => {
     ];
 
     const html = renderToStaticMarkup(
-      <NodesAuditPage
-        api={stubApi}
-        initialNodes={SAMPLE_NODES}
-        initialAudit={audit}
-      />
+      <NodesAuditPage api={stubApi} initialNodes={SAMPLE_NODES} initialAudit={audit} />
     );
     expect(html).toContain("relay-1");
     expect(html).toContain("exit-1");
@@ -1350,35 +1379,41 @@ describe("NodesAuditPage", () => {
 
   it("populates REALITY keypair via keygen, builds client_transport & target_exit_node_id payloads, and executes Telegram test and backup download", async () => {
     const mockApi = new WaygateApiClient({
-      fetchImpl: async (input, init) => {
-        const url = typeof input === "string" ? input : input.toString();
+      fetchImpl: (input, init) => {
+        const url = requestInputToUrl(input);
         const method = (init?.method ?? "GET").toUpperCase();
         if (url === "/api/v1/nodes/reality-keygen" && method === "POST") {
-          return new Response(
-            JSON.stringify({
-              private_key: "fixture-generated-priv",
-              public_key: "fixture-generated-pub",
-              short_id: "deadbeef01020304"
-            }),
-            { status: 200, headers: { "content-type": "application/json" } }
+          return Promise.resolve(
+            new Response(
+              JSON.stringify({
+                private_key: "fixture-generated-priv",
+                public_key: "fixture-generated-pub",
+                short_id: "deadbeef01020304"
+              }),
+              { status: 200, headers: { "content-type": "application/json" } }
+            )
           );
         }
         if (url === "/api/v1/notify/test" && method === "POST") {
-          return new Response(JSON.stringify({ ok: true, sent_to: 3 }), {
-            status: 200,
-            headers: { "content-type": "application/json" }
-          });
+          return Promise.resolve(
+            new Response(JSON.stringify({ ok: true, sent_to: 3 }), {
+              status: 200,
+              headers: { "content-type": "application/json" }
+            })
+          );
         }
         if (url === "/api/v1/system/backup" && method === "POST") {
-          return new Response(new Uint8Array([1, 2, 3, 4]), {
-            status: 200,
-            headers: {
-              "content-type": "application/octet-stream",
-              "content-disposition": 'attachment; filename="waygate-backup.db"'
-            }
-          });
+          return Promise.resolve(
+            new Response(new Uint8Array([1, 2, 3, 4]), {
+              status: 200,
+              headers: {
+                "content-type": "application/octet-stream",
+                "content-disposition": 'attachment; filename="waygate-backup.db"'
+              }
+            })
+          );
         }
-        return new Response("{}", { status: 404 });
+        return Promise.resolve(new Response("{}", { status: 404 }));
       }
     });
     mockApi.setCsrfToken("csrf-ops");
@@ -1478,8 +1513,8 @@ describe("NodesAuditPage", () => {
     };
     const appendChild = vi.fn();
     const prevDoc = globalThis.document;
-    const prevCreate = URL.createObjectURL;
-    const prevRevoke = URL.revokeObjectURL;
+    const prevCreateDesc = Object.getOwnPropertyDescriptor(URL, "createObjectURL");
+    const prevRevokeDesc = Object.getOwnPropertyDescriptor(URL, "revokeObjectURL");
     try {
       URL.createObjectURL = createObjectURL;
       URL.revokeObjectURL = revokeObjectURL;
@@ -1500,8 +1535,12 @@ describe("NodesAuditPage", () => {
       expect(removeChild).toHaveBeenCalledWith(fakeAnchor);
       expect(revokeObjectURL).toHaveBeenCalledWith("blob:waygate-test-backup");
     } finally {
-      URL.createObjectURL = prevCreate;
-      URL.revokeObjectURL = prevRevoke;
+      if (prevCreateDesc) {
+        Object.defineProperty(URL, "createObjectURL", prevCreateDesc);
+      }
+      if (prevRevokeDesc) {
+        Object.defineProperty(URL, "revokeObjectURL", prevRevokeDesc);
+      }
       Object.defineProperty(globalThis, "document", {
         value: prevDoc,
         configurable: true,
@@ -1533,7 +1572,7 @@ describe("NodesAuditPage", () => {
     const pendingRequests: DeferredResponse[] = [];
     const raceApi = new WaygateApiClient({
       fetchImpl: (input, init) => {
-        const url = typeof input === "string" ? input : input.toString();
+        const url = requestInputToUrl(input);
         const method = (init?.method ?? "GET").toUpperCase();
         if (url === "/api/v1/nodes/reality-keygen" && method === "POST") {
           return new Promise<Response>((resolve, reject) => {
@@ -2099,31 +2138,41 @@ describe("IpProvidersPage (IP Health, Providers, Rotation Wizard)", () => {
     );
 
     const mockApi = new WaygateApiClient({
-      fetchImpl: async (input) => {
-        const url = typeof input === "string" ? input : input.toString();
+      fetchImpl: (input) => {
+        const url = requestInputToUrl(input);
         requestedUrls.push(url);
         if (url === `/api/v1/ip/checks?node_id=2&limit=${IP_CHECKS_HISTORY_LIMIT}`) {
-          return new Response(JSON.stringify({ items: [node2V6Check, node2Check] }), {
-            status: 200,
-            headers: { "content-type": "application/json" }
-          });
+          return Promise.resolve(
+            new Response(JSON.stringify({ items: [node2V6Check, node2Check] }), {
+              status: 200,
+              headers: { "content-type": "application/json" }
+            })
+          );
         }
         if (url === `/api/v1/ip/checks?limit=${IP_CHECKS_HISTORY_LIMIT}`) {
-          return new Response(
-            JSON.stringify({ items: saturatedNode1Checks.slice(0, IP_CHECKS_HISTORY_LIMIT) }),
-            { status: 200, headers: { "content-type": "application/json" } }
+          return Promise.resolve(
+            new Response(
+              JSON.stringify({
+                items: saturatedNode1Checks.slice(0, IP_CHECKS_HISTORY_LIMIT)
+              }),
+              { status: 200, headers: { "content-type": "application/json" } }
+            )
           );
         }
         if (url === `/api/v1/ip/checks?limit=${IP_CHECKS_LATEST_GLOBAL_LIMIT}`) {
-          return new Response(JSON.stringify({ items: saturatedNode1Checks }), {
+          return Promise.resolve(
+            new Response(JSON.stringify({ items: saturatedNode1Checks }), {
+              status: 200,
+              headers: { "content-type": "application/json" }
+            })
+          );
+        }
+        return Promise.resolve(
+          new Response(JSON.stringify({ items: [] }), {
             status: 200,
             headers: { "content-type": "application/json" }
-          });
-        }
-        return new Response(JSON.stringify({ items: [] }), {
-          status: 200,
-          headers: { "content-type": "application/json" }
-        });
+          })
+        );
       }
     });
 
@@ -2140,8 +2189,12 @@ describe("IpProvidersPage (IP Health, Providers, Rotation Wizard)", () => {
     // Even when node 1 saturates all 500 global rows, node 2's latest IPv4 & IPv6 checks are recovered!
     requestedUrls.length = 0;
     const latest = await fetchLatestIpChecksForNodes(mockApi, SAMPLE_NODES, allHistory, true);
-    expect(requestedUrls).toContain(`/api/v1/ip/checks?limit=${IP_CHECKS_LATEST_GLOBAL_LIMIT}`);
-    expect(requestedUrls).toContain(`/api/v1/ip/checks?node_id=2&limit=${IP_CHECKS_HISTORY_LIMIT}`);
+    expect(requestedUrls).toContain(
+      `/api/v1/ip/checks?limit=${IP_CHECKS_LATEST_GLOBAL_LIMIT}`
+    );
+    expect(requestedUrls).toContain(
+      `/api/v1/ip/checks?node_id=2&limit=${IP_CHECKS_HISTORY_LIMIT}`
+    );
 
     const latestMap = buildLatestByNodeFamily(latest);
     expect(latestMap.get("1:ipv4")?.ip).toBe("198.51.100.10");

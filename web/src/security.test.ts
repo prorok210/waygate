@@ -3,15 +3,16 @@
 import { describe, expect, it } from "vitest";
 import indexHtml from "../index.html?raw";
 import packageJsonRaw from "../package.json?raw";
+import generatedSchemaRaw from "./api/schema.d.ts?raw";
 
-const sourceModules = import.meta.glob(
-  ["./**/*.{ts,tsx,css}", "!./**/*.test.{ts,tsx}"],
+const sourceModules = import.meta.glob<string>(
+  ["./**/*.{ts,tsx,css}", "!./**/*.test.{ts,tsx}", "!./api/schema.d.ts"],
   {
     query: "?raw",
     import: "default",
     eager: true
   }
-) as Record<string, string>;
+);
 
 describe("Web UI static security invariants", () => {
   const allFiles: Array<[string, string]> = [
@@ -32,7 +33,7 @@ describe("Web UI static security invariants", () => {
       "eval(",
       "new Function("
     ];
-    for (const [file, content] of allFiles) {
+    for (const [file, content] of [...allFiles, ["api/schema.d.ts", generatedSchemaRaw]]) {
       for (const sink of forbidden) {
         expect(content, `${file} must not use ${sink}`).not.toContain(sink);
       }
@@ -52,15 +53,22 @@ describe("Web UI static security invariants", () => {
         ).toBe(true);
       }
     }
+
+    // Type-only OpenAPI schema comments may only reference RFC 2606 example.com hosts.
+    const schemaMatches = generatedSchemaRaw.match(urlPattern) ?? [];
+    for (const match of schemaMatches) {
+      const host = match.replace(/^https?:\/\//i, "").toLowerCase();
+      expect(
+        host === "example.com" || host.endsWith(".example.com"),
+        `api/schema.d.ts contains non-example external URL: ${match}`
+      ).toBe(true);
+    }
   });
 
   it("keeps package.json runtime dependencies strictly limited to react and react-dom", () => {
     const pkg = JSON.parse(packageJsonRaw) as {
       dependencies?: Record<string, string>;
     };
-    expect(Object.keys(pkg.dependencies ?? {}).sort()).toEqual([
-      "react",
-      "react-dom"
-    ]);
+    expect(Object.keys(pkg.dependencies ?? {}).sort()).toEqual(["react", "react-dom"]);
   });
 });

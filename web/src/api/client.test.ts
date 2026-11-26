@@ -1,10 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import {
-  ApiError,
-  extractSafeDownloadFilename,
-  readCookie,
-  WaygateApiClient
-} from "./client";
+import { ApiError, extractSafeDownloadFilename, readCookie, WaygateApiClient } from "./client";
 import type { NodeRestartResponse, NodeSyncResponse } from "./types";
 
 interface CapturedCall {
@@ -15,15 +10,24 @@ interface CapturedCall {
   body: unknown;
 }
 
-function createMockFetch(
-  handler: (call: CapturedCall) => { status: number; body?: unknown }
-) {
+function requestInputToUrl(input: RequestInfo | URL): string {
+  if (typeof input === "string") {
+    return input;
+  }
+  if (input instanceof URL) {
+    return input.toString();
+  }
+  return input.url;
+}
+
+function createMockFetch(handler: (call: CapturedCall) => { status: number; body?: unknown }) {
   const calls: CapturedCall[] = [];
-  const fetchImpl: typeof fetch = async (input, init) => {
-    const url = typeof input === "string" ? input : input.toString();
+  const fetchImpl: typeof fetch = (input, init) => {
+    const url = requestInputToUrl(input);
     const method = (init?.method ?? "GET").toUpperCase();
     const headers = (init?.headers ?? {}) as Record<string, string>;
-    const rawBody = typeof init?.body === "string" ? JSON.parse(init.body) : undefined;
+    const rawBody: unknown =
+      typeof init?.body === "string" ? (JSON.parse(init.body) as unknown) : undefined;
     const captured: CapturedCall = {
       url,
       method,
@@ -34,10 +38,12 @@ function createMockFetch(
     calls.push(captured);
     const res = handler(captured);
     const jsonText = res.body !== undefined ? JSON.stringify(res.body) : "";
-    return new Response(res.status === 204 ? null : jsonText, {
-      status: res.status,
-      headers: { "content-type": "application/json" }
-    });
+    return Promise.resolve(
+      new Response(res.status === 204 ? null : jsonText, {
+        status: res.status,
+        headers: { "content-type": "application/json" }
+      })
+    );
   };
   return { fetchImpl, calls };
 }
@@ -222,7 +228,7 @@ describe("WaygateApiClient", () => {
 
     // Non-JSON error handling
     const errClient = new WaygateApiClient({
-      fetchImpl: async () => new Response("gateway unavailable", { status: 503 })
+      fetchImpl: () => Promise.resolve(new Response("gateway unavailable", { status: 503 }))
     });
     await expect(errClient.health()).rejects.toBeInstanceOf(ApiError);
   });
@@ -366,9 +372,9 @@ describe("WaygateApiClient", () => {
   });
 
   it("extracts and sanitizes backup download filenames safely from Content-Disposition", () => {
-    expect(
-      extractSafeDownloadFilename('attachment; filename="waygate-backup.db"')
-    ).toBe("waygate-backup.db");
+    expect(extractSafeDownloadFilename('attachment; filename="waygate-backup.db"')).toBe(
+      "waygate-backup.db"
+    );
     expect(
       extractSafeDownloadFilename('attachment; filename="waygate-backup-2026-05-01.db"')
     ).toBe("waygate-backup-2026-05-01.db");
@@ -379,15 +385,13 @@ describe("WaygateApiClient", () => {
       extractSafeDownloadFilename("attachment; filename*=UTF-8''waygate%20backup-2026.db")
     ).toBe("waygate backup-2026.db");
     expect(extractSafeDownloadFilename(null)).toBe("waygate-backup.db");
-    expect(extractSafeDownloadFilename('attachment; filename=""')).toBe(
-      "waygate-backup.db"
-    );
+    expect(extractSafeDownloadFilename('attachment; filename=""')).toBe("waygate-backup.db");
     expect(extractSafeDownloadFilename('attachment; filename="../../etc/passwd"')).toBe(
       "waygate-backup.db"
     );
-    expect(
-      extractSafeDownloadFilename('attachment; filename="..\\windows\\system.ini"')
-    ).toBe("waygate-backup.db");
+    expect(extractSafeDownloadFilename('attachment; filename="..\\windows\\system.ini"')).toBe(
+      "waygate-backup.db"
+    );
     expect(
       extractSafeDownloadFilename("attachment; filename*=UTF-8''..%2F..%2Fsecret.db")
     ).toBe("waygate-backup.db");
@@ -562,13 +566,15 @@ describe("WaygateApiClient", () => {
 
     // Notify test 503 when Telegram disabled
     const disabledNotifyClient = new WaygateApiClient({
-      fetchImpl: async () =>
-        new Response(
-          JSON.stringify({
-            code: "telegram_disabled",
-            error: "telegram notifications are disabled"
-          }),
-          { status: 503, headers: { "content-type": "application/json" } }
+      fetchImpl: () =>
+        Promise.resolve(
+          new Response(
+            JSON.stringify({
+              code: "telegram_disabled",
+              error: "telegram notifications are disabled"
+            }),
+            { status: 503, headers: { "content-type": "application/json" } }
+          )
         )
     });
     await expect(disabledNotifyClient.sendTestNotification()).rejects.toMatchObject({
@@ -589,20 +595,22 @@ describe("WaygateApiClient", () => {
     const sampleBytes = new Uint8Array([0x53, 0x51, 0x4c, 0x69, 0x74, 0x65]);
 
     const okClient = new WaygateApiClient({
-      fetchImpl: async (input, init) => {
+      fetchImpl: (input, init) => {
         requests.push({
-          url: typeof input === "string" ? input : input.toString(),
+          url: requestInputToUrl(input),
           method: init?.method,
           credentials: init?.credentials,
           headers: (init?.headers ?? {}) as Record<string, string>
         });
-        return new Response(sampleBytes, {
-          status: 200,
-          headers: {
-            "content-type": "application/octet-stream",
-            "content-disposition": 'attachment; filename="waygate-backup-2026.db"'
-          }
-        });
+        return Promise.resolve(
+          new Response(sampleBytes, {
+            status: 200,
+            headers: {
+              "content-type": "application/octet-stream",
+              "content-disposition": 'attachment; filename="waygate-backup-2026.db"'
+            }
+          })
+        );
       }
     });
     okClient.setCsrfToken("csrf-backup-token");
@@ -620,14 +628,16 @@ describe("WaygateApiClient", () => {
 
     // Malicious Content-Disposition falls back to waygate-backup.db
     const traversalClient = new WaygateApiClient({
-      fetchImpl: async () =>
-        new Response(sampleBytes, {
-          status: 200,
-          headers: {
-            "content-type": "application/octet-stream",
-            "content-disposition": 'attachment; filename="../../etc/passwd"'
-          }
-        })
+      fetchImpl: () =>
+        Promise.resolve(
+          new Response(sampleBytes, {
+            status: 200,
+            headers: {
+              "content-type": "application/octet-stream",
+              "content-disposition": 'attachment; filename="../../etc/passwd"'
+            }
+          })
+        )
     });
     const sanitizedResult = await traversalClient.downloadSystemBackup();
     expect(sanitizedResult.filename).toBe("waygate-backup.db");
@@ -636,10 +646,12 @@ describe("WaygateApiClient", () => {
     const onUnauthorized = vi.fn();
     const unauthClient = new WaygateApiClient({
       onUnauthorized,
-      fetchImpl: async () =>
-        new Response(
-          JSON.stringify({ code: "unauthorized", error: "session expired" }),
-          { status: 401, headers: { "content-type": "application/json" } }
+      fetchImpl: () =>
+        Promise.resolve(
+          new Response(JSON.stringify({ code: "unauthorized", error: "session expired" }), {
+            status: 401,
+            headers: { "content-type": "application/json" }
+          })
         )
     });
     unauthClient.setCsrfToken("stale-csrf");
