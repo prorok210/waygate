@@ -23,6 +23,7 @@ waygated pki init [--config <path>] [--pki-dir <dir>] [--force]
 waygated pki issue-node --name <node> --ip <ip1,ip2> [--dns <fqdn>] [--config <path>] [--pki-dir <dir>] [--out-dir <dir>]
 waygated admin init --username <user> [--password-stdin | --password-file <0600-path>] [--config <path>]
 waygated admin reset-password --username <user> [--password-stdin | --password-file <0600-path>] [--config <path>]
+waygated backup [--config <path>] [--db <path>] --out <path>
 waygated serve [--config <path>]
 ```
 
@@ -30,7 +31,8 @@ waygated serve [--config <path>]
 - `pki init` — создаёт внутренний ECDSA P-256 CA (`ca.crt`, `ca.key`) и клиентский mTLS-сертификат `waygated` (`0700`/`0600`, отказ от перезаписи без `--force`, отказ следовать symlinks).
 - `pki issue-node` — выпускает серверный mTLS-сертификат и ключ (`<name>.crt`, `<name>.key`, `0600`) с IP SAN (`wg0` / loopback) и опциональными DNS SAN.
 - `admin init` / `admin reset-password` — создаёт администратора или меняет пароль с немедленным отзывом всех активных сессий (интерактивный TTY-ввод без эха либо `--password-stdin` / `--password-file` с правами `<= 0600`; небезопасный флаг `--password` намеренно отсутствует).
-- `serve` — запускает два физически разделённых HTTP-сервера (`admin_listen` и `sub_listen`), фоновый сбор метрик/квот/алертов, мониторинг IP, очистку истёкших сессий и (при включении) Telegram-бота.
+- `backup` — создаёт атомарный консистентный снимок SQLite через `VACUUM INTO` (`0600` в каталоге `0700`, с отказом следовать symlinks и проверкой отличия `--out` от живой БД).
+- `serve` — запускает два физически разделённых HTTP-сервера (`admin_listen` и `sub_listen`), фоновый сбор метрик/квот/алертов, периодическую сверку дрейфа конфигов и пользователей, мониторинг IP, очистку истёкших сессий и старых IP-проверок, а также (при включении) Telegram-бота.
 
 Пример первичной инициализации (RFC 1918 / ULA / `example.com`):
 
@@ -51,7 +53,8 @@ waygate-agent version
 waygate-agent serve [--config <path>] [--listen <ip:port>] [--role exit|relay] \
   --ca-cert <path> --cert <path> --key <path> \
   [--allowed-client-cn waygated] [--xray-config /etc/xray/config.json] \
-  [--xray-last-good <path>] [--xray-bin xray] [--xray-service xray] \
+  [--xray-last-good <path>] [--xray-group-readable] \
+  [--xray-bin xray] [--xray-service xray] \
   [--xray-grpc-addr 127.0.0.1:10085] [--proc-root /proc] [--disk-path /] \
   [--probe-default-url https://api.ipify.org]
 ```
@@ -59,12 +62,13 @@ waygate-agent serve [--config <path>] [--listen <ip:port>] [--role exit|relay] \
 - Приоритет настроек агента: CLI-флаги > переменные `WAYGATE_AGENT_*` > JSON-файл (`--config` или `WAYGATE_AGENT_CONFIG`, строгий парсинг `DisallowUnknownFields`).
 - `listen_addr` принимает только loopback (`127.0.0.0/8`, `::1`) или приватный оверлей (RFC 1918 / ULA `fc00::/7`, по умолчанию `127.0.0.1:9223`).
 - `xray_grpc_addr` принимает только loopback (по умолчанию `127.0.0.1:10085`).
+- `--xray-group-readable` (`xray_group_readable` / `WAYGATE_AGENT_XRAY_GROUP_READABLE`, по умолчанию `false`) — разрешает права `0750`/`0640` для каталога и файлов конфигурации Xray при разделении привилегий `root:xray` (по умолчанию строго `0700`/`0600`).
 
 ## Конфигурация
 
 ### `waygated` (JSON + `WAYGATE_*`)
 
-Путь к файлу задаётся флагом `--config` или переменной `WAYGATE_CONFIG`. Декодер работает в режиме `DisallowUnknownFields` и отказывается следовать symlinks; любые параметры могут переопределяться через `WAYGATE_*` (например, `WAYGATE_ADMIN_LISTEN`, `WAYGATE_SUB_LISTEN`, `WAYGATE_SECURE_COOKIES`, `WAYGATE_TELEGRAM_ENABLED`).
+Путь к файлу задаётся флагом `--config` или переменной `WAYGATE_CONFIG`. Декодер работает в режиме `DisallowUnknownFields` и отказывается следовать symlinks; любые параметры могут переопределяться через `WAYGATE_*` (например, `WAYGATE_ADMIN_LISTEN`, `WAYGATE_SUB_LISTEN`, `WAYGATE_SECURE_COOKIES`, `WAYGATE_TRUST_PROXY_CLIENT`, `WAYGATE_TELEGRAM_ENABLED`).
 
 ```json
 {
@@ -82,6 +86,7 @@ waygate-agent serve [--config <path>] [--listen <ip:port>] [--role exit|relay] \
   "probe_url": "https://api.ipify.org",
   "session_ttl_hours": 24,
   "secure_cookies": "auto",
+  "trust_proxy_client": false,
   "default_relay_label": "Relay",
   "default_exit_label": "Exit",
   "telegram": {
@@ -96,6 +101,7 @@ waygate-agent serve [--config <path>] [--listen <ip:port>] [--role exit|relay] \
 - `admin_listen` и `sub_listen` должны быть различны и привязаны строго к loopback или RFC 1918 / ULA.
 - `metrics_interval_sec`: `5..300`; `agent_timeout_sec`: `1..60` и обязательно `<= metrics_interval_sec`.
 - `secure_cookies`: `auto` (по умолчанию), `always` или `never`.
+- `trust_proxy_client` (по умолчанию `false`): при `true` доверяет заголовкам `X-Real-IP` (приоритетно) / `X-Forwarded-For` и `X-Forwarded-Proto` для rate-limiting (включая подписочный listener), проверки `Origin` и `Secure`-cookie строго при подключениях с loopback (за `cp_proxy`).
 - При `telegram.enabled: true` обязательны непустой `allowed_chat_ids` и регулярный файл `bot_token_file` с правами `<= 0600`.
 
 ### `waygate-agent` (JSON + `WAYGATE_AGENT_*`)
@@ -110,6 +116,7 @@ waygate-agent serve [--config <path>] [--listen <ip:port>] [--role exit|relay] \
   "allowed_client_cn": "waygated",
   "xray_config_path": "/etc/xray/config.json",
   "xray_last_good_path": "/var/lib/waygate-agent/last-good.json",
+  "xray_group_readable": false,
   "xray_bin": "/usr/local/bin/xray",
   "xray_service": "xray",
   "xray_grpc_addr": "127.0.0.1:10085"
@@ -128,6 +135,8 @@ make build-linux GOARCH=arm64      # статическая кросс-сбор�
 make clean                         # удалить bin/, dist/ и web/dist/
 make hooks                         # установить локальный pre-commit hook (защита main + gitleaks)
 ```
+
+В репозитории также настроен CI-workflow [`.github/workflows/ci.yml`](.github/workflows/ci.yml): на PR и push в `main` он прогоняет `make check` и статическую кросс-сборку `make build-linux` для `amd64`/`arm64` с проверкой `dist/SHA256SUMS`, а на тегах `v*` публикует артефакты в GitHub Releases. Локально те же проверки выполняются командами `make check` и `make build-linux`.
 
 ## Границы проверки: локальные тесты vs. живой Linux-стенд
 

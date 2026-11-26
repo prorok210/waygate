@@ -13,9 +13,11 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -25,7 +27,9 @@ import (
 	"github.com/prorok210/waygate/internal/crypto"
 	"github.com/prorok210/waygate/internal/ipmgmt"
 	"github.com/prorok210/waygate/internal/pki"
+	"github.com/prorok210/waygate/internal/proto"
 	"github.com/prorok210/waygate/internal/store"
+	clustersync "github.com/prorok210/waygate/internal/sync"
 	"github.com/prorok210/waygate/internal/upstream"
 	"github.com/prorok210/waygate/web"
 )
@@ -74,6 +78,9 @@ func TestVersionSubcommand(t *testing.T) {
 	}
 	if code := run(nil, nil, &out, &errBuf, noEnv); code != 2 {
 		t.Fatalf("empty args exited %d, want 2", code)
+	}
+	if !strings.Contains(errBuf.String(), "usage: waygated <version|pki|admin|backup|serve>") {
+		t.Fatalf("unexpected usage string: %q", errBuf.String())
 	}
 	if code := run([]string{"unknown-cmd"}, nil, &out, &errBuf, noEnv); code != 2 {
 		t.Fatalf("unknown cmd exited %d, want 2", code)
@@ -734,4 +741,538 @@ func (r *stubClusterReconciler) ReconcileCluster(_ context.Context) error {
 		return errors.New("simulated reconcile error")
 	}
 	return nil
+}
+
+func TestBackupCLI(t *testing.T) {
+	dir := t.TempDir()
+	dataDir := filepath.Join(dir, "data")
+	cfgPath := writeTestConfigFile(t, dir, map[string]any{
+		"data_dir": dataDir,
+	})
+
+	// Seed database with admin, user, and node data.
+	adminPwd := randomTestPassword(t)
+	var out, errBuf bytes.Buffer
+	if code := run([]string{
+		"admin", "init", "--config", cfgPath, "--username", "admin", "--password-stdin",
+	}, strings.NewReader(adminPwd+"\n"), &out, &errBuf, noEnv); code != 0 {
+		t.Fatalf("admin init failed (%d): %s", code, errBuf.String())
+	}
+
+	dbPath := filepath.Join(dataDir, "waygate.db")
+	st, err := store.Open(dbPath)
+	if err != nil {
+		t.Fatalf("store.Open: %v", err)
+	}
+	ctx := context.Background()
+	if err := st.CreateUser(ctx, &store.User{
+		Username:             "backup-alice",
+		VLESSUUID:            "11111111-2222-4333-8444-555555555555",
+		SubToken:             "subtok_backup_alice_0001",
+		Status:               "active",
+		TrafficResetStrategy: "none",
+		AssignedSlot:         0,
+		AllowDirect:          true,
+	}); err != nil {
+		_ = st.Close()
+		t.Fatalf("CreateUser: %v", err)
+	}
+	if err := st.Close(); err != nil {
+		t.Fatalf("Close seeded store: %v", err)
+	}
+
+	// 1. Help flag exits 0; missing --out or extra positional args exit 2.
+	out.Reset()
+	errBuf.Reset()
+	if code := run([]string{"backup", "--help"}, nil, &out, &errBuf, noEnv); code != 0 {
+		t.Fatalf("backup --help exited %d, want 0", code)
+	}
+	for _, badArgs := range [][]string{
+		{"backup", "--config", cfgPath},
+		{"backup", "--config", cfgPath, "--out", filepath.Join(dir, "x.db"), "extra"},
+		{"backup", "--db", "", "--out", filepath.Join(dir, "x.db")},
+		{"backup", "--config", cfgPath, "--out", ":memory:"},
+		{"backup", "--db", ":memory:", "--out", filepath.Join(dir, "x.db")},
+	} {
+		out.Reset()
+		errBuf.Reset()
+		if code := run(badArgs, nil, &out, &errBuf, noEnv); code != 2 {
+			t.Fatalf("backup %v exited %d, want 2 (stderr=%q)", badArgs, code, errBuf.String())
+		}
+	}
+
+	// 2. Backup via --config creates 0700 parent dir + 0600 valid SQLite snapshot containing persisted data.
+	backupDir := filepath.Join(dir, "backups")
+	backupPath := filepath.Join(backupDir, "waygate-snap.db")
+	out.Reset()
+	errBuf.Reset()
+	if code := run([]string{"backup", "--config", cfgPath, "--out", backupPath}, nil, &out, &errBuf, noEnv); code != 0 {
+		t.Fatalf("backup via --config failed (%d): %s", code, errBuf.String())
+	}
+	if !strings.Contains(out.String(), backupPath) || !strings.Contains(out.String(), "bytes") {
+		t.Fatalf("backup stdout missing path/size confirmation: %q", out.String())
+	}
+	if strings.Contains(out.String(), adminPwd) || strings.Contains(out.String(), "argon2id") {
+		t.Fatalf("backup stdout leaked secret material: %q", out.String())
+	}
+
+	bDirInfo, err := os.Stat(backupDir)
+	if err != nil {
+		t.Fatalf("stat backupDir: %v", err)
+	}
+	if bDirInfo.Mode().Perm() != 0o700 {
+		t.Fatalf("backupDir mode = %04o, want 0700", bDirInfo.Mode().Perm())
+	}
+	bFileInfo, err := os.Lstat(backupPath)
+	if err != nil {
+		t.Fatalf("lstat backupPath: %v", err)
+	}
+	if bFileInfo.Mode()&os.ModeSymlink != 0 || !bFileInfo.Mode().IsRegular() {
+		t.Fatalf("backup file is not a regular file: mode=%v", bFileInfo.Mode())
+	}
+	if bFileInfo.Mode().Perm() != 0o600 {
+		t.Fatalf("backup file mode = %04o, want 0600", bFileInfo.Mode().Perm())
+	}
+	if bFileInfo.Size() == 0 {
+		t.Fatalf("backup file is empty")
+	}
+
+	restored, err := store.Open(backupPath)
+	if err != nil {
+		t.Fatalf("store.Open(backupPath): %v", err)
+	}
+	adm, err := restored.GetAdminByUsername(ctx, "admin")
+	if err != nil || adm.Username != "admin" {
+		_ = restored.Close()
+		t.Fatalf("restored admin lookup failed: %+v (err=%v)", adm, err)
+	}
+	usr, err := restored.GetUserByUsername(ctx, "backup-alice")
+	if err != nil || usr.SubToken != "subtok_backup_alice_0001" {
+		_ = restored.Close()
+		t.Fatalf("restored user lookup failed: %+v (err=%v)", usr, err)
+	}
+	if _, err := restored.GetEgressSlot(ctx, 0); err != nil {
+		_ = restored.Close()
+		t.Fatalf("restored egress slot 0 missing: %v", err)
+	}
+	_ = restored.Close()
+
+	// 3. Backup via --db works cleanly without --config.
+	backupPath2 := filepath.Join(backupDir, "waygate-db-flag.db")
+	out.Reset()
+	errBuf.Reset()
+	if code := run([]string{"backup", "--db", dbPath, "--out", backupPath2}, nil, &out, &errBuf, noEnv); code != 0 {
+		t.Fatalf("backup via --db failed (%d): %s", code, errBuf.String())
+	}
+	fi2, err := os.Lstat(backupPath2)
+	if err != nil || fi2.Mode().Perm() != 0o600 || fi2.Size() == 0 {
+		t.Fatalf("unexpected --db backup file: info=%v err=%v", fi2, err)
+	}
+
+	// 4. Reject symlink destination (both existing target and dangling) and symlink ancestor dir.
+	realTarget := filepath.Join(dir, "keep-untouched.txt")
+	if err := os.WriteFile(realTarget, []byte("sentinel-data"), 0o600); err != nil {
+		t.Fatalf("write realTarget: %v", err)
+	}
+	symDest := filepath.Join(backupDir, "sym-dest.db")
+	if err := os.Symlink(realTarget, symDest); err != nil {
+		t.Fatalf("symlink symDest: %v", err)
+	}
+	out.Reset()
+	errBuf.Reset()
+	if code := run([]string{"backup", "--config", cfgPath, "--out", symDest}, nil, &out, &errBuf, noEnv); code == 0 {
+		t.Fatalf("expected symlink destination file to be rejected")
+	}
+	gotSentinel, err := os.ReadFile(realTarget)
+	if err != nil || string(gotSentinel) != "sentinel-data" {
+		t.Fatalf("symlink destination target was modified: %q (err=%v)", string(gotSentinel), err)
+	}
+
+	danglingDest := filepath.Join(backupDir, "dangling-dest.db")
+	if err := os.Symlink(filepath.Join(dir, "does-not-exist.db"), danglingDest); err != nil {
+		t.Fatalf("symlink danglingDest: %v", err)
+	}
+	if code := run([]string{"backup", "--config", cfgPath, "--out", danglingDest}, nil, &out, &errBuf, noEnv); code == 0 {
+		t.Fatalf("expected dangling symlink destination to be rejected")
+	}
+
+	symDir := filepath.Join(dir, "sym-backup-dir")
+	if err := os.Symlink(backupDir, symDir); err != nil {
+		t.Fatalf("symlink symDir: %v", err)
+	}
+	if code := run([]string{"backup", "--config", cfgPath, "--out", filepath.Join(symDir, "snap.db")}, nil, &out, &errBuf, noEnv); code == 0 {
+		t.Fatalf("expected symlink ancestor directory to be rejected")
+	}
+
+	// 5. Reject destination equal to live DB, missing source DB (without creating it!), and symlink source DB.
+	if code := run([]string{"backup", "--config", cfgPath, "--out", dbPath}, nil, &out, &errBuf, noEnv); code == 0 {
+		t.Fatalf("expected backup onto live db path to be rejected")
+	}
+
+	missingDB := filepath.Join(dir, "missing", "nonexistent.db")
+	if code := run([]string{"backup", "--db", missingDB, "--out", filepath.Join(backupDir, "from-missing.db")}, nil, &out, &errBuf, noEnv); code == 0 {
+		t.Fatalf("expected missing source DB to fail closed")
+	}
+	if _, statErr := os.Lstat(missingDB); !errors.Is(statErr, os.ErrNotExist) {
+		t.Fatalf("backup unexpectedly created missing source DB: statErr=%v", statErr)
+	}
+
+	symDB := filepath.Join(dir, "sym-source.db")
+	if err := os.Symlink(dbPath, symDB); err != nil {
+		t.Fatalf("symlink symDB: %v", err)
+	}
+	if code := run([]string{"backup", "--db", symDB, "--out", filepath.Join(backupDir, "from-sym.db")}, nil, &out, &errBuf, noEnv); code == 0 {
+		t.Fatalf("expected symlink source DB to be rejected")
+	}
+}
+
+type fakeEvictingFactory struct {
+	mu          sync.Mutex
+	evicted     []string
+	healthCalls atomic.Int32
+}
+
+func (f *fakeEvictingFactory) ClientForNode(_ store.Node) (clustersync.AgentClient, error) {
+	return &fakeDriftAgentClient{healthCalls: &f.healthCalls}, nil
+}
+
+func (f *fakeEvictingFactory) Evict(addr string) {
+	f.mu.Lock()
+	f.evicted = append(f.evicted, addr)
+	f.mu.Unlock()
+}
+
+type fakeDriftAgentClient struct {
+	healthCalls *atomic.Int32
+}
+
+func (c *fakeDriftAgentClient) Health(_ context.Context) (*proto.HealthResponse, error) {
+	if c.healthCalls != nil {
+		c.healthCalls.Add(1)
+	}
+	return &proto.HealthResponse{
+		XrayRunning: true,
+		XrayVersion: "25.3.6",
+		ConfigHash:  "0000000000000000000000000000000000000000000000000000000000000000",
+	}, nil
+}
+
+func (c *fakeDriftAgentClient) Metrics(_ context.Context) (*proto.MetricsResponse, error) {
+	return &proto.MetricsResponse{Timestamp: time.Now().UTC().Unix()}, nil
+}
+
+func (c *fakeDriftAgentClient) ApplyConfig(_ context.Context, req *proto.ApplyConfigRequest) (*proto.ApplyConfigResponse, error) {
+	return &proto.ApplyConfigResponse{Applied: true, ConfigHash: req.ExpectedHash, XrayVersion: "25.3.6"}, nil
+}
+
+func (c *fakeDriftAgentClient) SyncUsers(_ context.Context, _ *proto.SyncUsersRequest) (*proto.SyncUsersResponse, error) {
+	return &proto.SyncUsersResponse{}, nil
+}
+
+func (c *fakeDriftAgentClient) ProbeUpstream(_ context.Context, _ *proto.ProbeUpstreamRequest) (*proto.ProbeUpstreamResponse, error) {
+	return &proto.ProbeUpstreamResponse{OK: true, RTTMs: 5, EgressIP: "203.0.113.50"}, nil
+}
+
+func (c *fakeDriftAgentClient) RestartXray(_ context.Context) (*proto.RestartResponse, error) {
+	return &proto.RestartResponse{Restarted: true, XrayVersion: "25.3.6"}, nil
+}
+
+func (c *fakeDriftAgentClient) CloseIdleConnections() {}
+
+type failingStubProber struct{}
+
+func (failingStubProber) Probe(_ context.Context, target ipmgmt.ProbeTarget) ipmgmt.CheckResult {
+	return ipmgmt.CheckResult{
+		NodeID:    target.NodeID,
+		IP:        target.IP,
+		Family:    target.Family,
+		Port:      target.Port,
+		OK:        false,
+		RTTMs:     5,
+		Detail:    "simulated timeout",
+		CheckedAt: time.Now().UTC(),
+	}
+}
+
+func TestWaveBAdaptersAndRetentionLoops(t *testing.T) {
+	t.Run("evict_node_client_adapter", func(t *testing.T) {
+		dataDir := filepath.Join(t.TempDir(), "data")
+		st, err := store.Open(filepath.Join(dataDir, "waygate.db"))
+		if err != nil {
+			t.Fatalf("store.Open: %v", err)
+		}
+		t.Cleanup(func() { _ = st.Close() })
+
+		key, err := crypto.LoadOrCreateKey(filepath.Join(dataDir, "master.key"))
+		if err != nil {
+			t.Fatalf("LoadOrCreateKey: %v", err)
+		}
+		box, err := crypto.NewBox(key)
+		crypto.SecureZero(key)
+		if err != nil {
+			t.Fatalf("NewBox: %v", err)
+		}
+
+		factory := &fakeEvictingFactory{}
+		syncer, err := clustersync.NewClusterSyncer(clustersync.SyncerConfig{
+			Store:         st,
+			Box:           box,
+			ClientFactory: factory,
+		})
+		if err != nil {
+			t.Fatalf("NewClusterSyncer: %v", err)
+		}
+		adapter := &nodeControllerAdapter{syncer: syncer}
+		adapter.EvictNodeClient("10.250.0.1:9223")
+
+		factory.mu.Lock()
+		got := append([]string(nil), factory.evicted...)
+		factory.mu.Unlock()
+		if len(got) != 1 || got[0] != "10.250.0.1:9223" {
+			t.Fatalf("evicted = %v, want [10.250.0.1:9223]", got)
+		}
+	})
+
+	t.Run("rotation_lister_and_monitor_reset_target", func(t *testing.T) {
+		ctx := context.Background()
+		dataDir := filepath.Join(t.TempDir(), "data")
+		st, err := store.Open(filepath.Join(dataDir, "waygate.db"))
+		if err != nil {
+			t.Fatalf("store.Open: %v", err)
+		}
+		t.Cleanup(func() { _ = st.Close() })
+
+		node := &store.Node{
+			Name:        "exit-rot",
+			Role:        "exit",
+			AgentAddr:   "10.250.0.1:9223",
+			PublicIPv4:  "198.51.100.10",
+			PublicIPv6:  "2001:db8::10",
+			RealityMode: "self_steal",
+			RealitySNI:  "exit.example.com",
+			Enabled:     true,
+		}
+		if err := st.CreateNode(ctx, node); err != nil {
+			t.Fatalf("CreateNode: %v", err)
+		}
+
+		mon, err := ipmgmt.NewMonitor(ipmgmt.MonitorConfig{
+			Prober:           failingStubProber{},
+			FailureThreshold: 3,
+		})
+		if err != nil {
+			t.Fatalf("NewMonitor: %v", err)
+		}
+		monNode := ipmgmt.MonitoredNode{
+			ID:         node.ID,
+			Name:       node.Name,
+			PublicIPv4: node.PublicIPv4,
+			PublicIPv6: node.PublicIPv6,
+			Port:       443,
+			Enabled:    true,
+		}
+		for i := 0; i < 3; i++ {
+			if _, err := mon.CheckNode(ctx, monNode); err != nil {
+				t.Fatalf("CheckNode(%d): %v", i, err)
+			}
+		}
+		if !mon.IsDegraded(node.ID, "198.51.100.10") || !mon.IsDegraded(node.ID, "2001:db8::10") {
+			t.Fatalf("expected both IPv4 and IPv6 targets degraded before IP update")
+		}
+
+		updater := &ipNodeUpdaterAdapter{store: st, monitor: mon}
+		if err := updater.UpdateNodeIPs(ctx, node.ID, "203.0.113.10", "2001:db8::10"); err != nil {
+			t.Fatalf("UpdateNodeIPs (IPv4 changed): %v", err)
+		}
+		if mon.ConsecutiveFailures(node.ID, "198.51.100.10") != 0 || mon.IsDegraded(node.ID, "198.51.100.10") {
+			t.Fatalf("expected retired IPv4 target to be reset in ipMonitor")
+		}
+		if mon.ConsecutiveFailures(node.ID, "2001:db8::10") != 3 || !mon.IsDegraded(node.ID, "2001:db8::10") {
+			t.Fatalf("expected unchanged IPv6 target state to be preserved")
+		}
+		if err := updater.UpdateNodeIPs(ctx, node.ID, "203.0.113.10", "2001:db8::20"); err != nil {
+			t.Fatalf("UpdateNodeIPs (IPv6 changed): %v", err)
+		}
+		if mon.ConsecutiveFailures(node.ID, "2001:db8::10") != 0 || mon.IsDegraded(node.ID, "2001:db8::10") {
+			t.Fatalf("expected retired IPv6 target to be reset in ipMonitor")
+		}
+
+		// Verify RotationLister rejects overlapping non-terminal rotations across restarts.
+		rotStore := &ipRotationStoreAdapter{store: st}
+		rotMgr1, err := ipmgmt.NewRotationManager(ipmgmt.RotationManagerConfig{
+			Store:      rotStore,
+			Nodes:      updater,
+			Reconciler: &stubClusterReconciler{},
+			Prober:     failingStubProber{},
+		})
+		if err != nil {
+			t.Fatalf("NewRotationManager #1: %v", err)
+		}
+		if _, err := rotMgr1.Plan(ctx, "admin", ipmgmt.PlanRequest{
+			NodeID:  node.ID,
+			NewIPv4: "192.0.2.55",
+		}); err != nil {
+			t.Fatalf("Plan #1: %v", err)
+		}
+
+		// Fresh RotationManager (empty in-memory activeByNode map) must still reject via RotationLister!
+		rotMgr2, err := ipmgmt.NewRotationManager(ipmgmt.RotationManagerConfig{
+			Store:      rotStore,
+			Nodes:      updater,
+			Reconciler: &stubClusterReconciler{},
+			Prober:     failingStubProber{},
+		})
+		if err != nil {
+			t.Fatalf("NewRotationManager #2: %v", err)
+		}
+		if _, err := rotMgr2.Plan(ctx, "admin", ipmgmt.PlanRequest{
+			NodeID:  node.ID,
+			NewIPv4: "192.0.2.66",
+		}); !errors.Is(err, ipmgmt.ErrRotationBusy) {
+			t.Fatalf("Plan #2 across restart err = %v, want ErrRotationBusy", err)
+		}
+	})
+
+	t.Run("retention_cleanup_prunes_ip_checks_and_drift_ticker_runs", func(t *testing.T) {
+		dataDir := filepath.Join(t.TempDir(), "data")
+		cfg := config.Default()
+		cfg.DataDir = dataDir
+		cfg.DBPath = filepath.Join(dataDir, "waygate.db")
+		cfg.MasterKeyPath = filepath.Join(dataDir, "master.key")
+		cfg.PKIDir = filepath.Join(dataDir, "pki")
+		cfg.MetricsRetentionDays = 7
+
+		adminLn, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatalf("listen admin: %v", err)
+		}
+		subLn, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			_ = adminLn.Close()
+			t.Fatalf("listen sub: %v", err)
+		}
+
+		now := time.Date(2026, 6, 15, 12, 0, 0, 0, time.UTC)
+		factory := &fakeEvictingFactory{}
+		app, err := NewApp(
+			&cfg,
+			WithClock(func() time.Time { return now }),
+			WithListeners(adminLn, subLn),
+			WithAgentClientFactory(factory),
+			WithIPProber(failingStubProber{}),
+			WithSessionCleanupInterval(25*time.Millisecond),
+			WithDriftReconcileInterval(25*time.Millisecond),
+			WithResolveIPs(func(_ context.Context, host string) ([]netip.Addr, error) {
+				return nil, fmt.Errorf("offline resolver blocked %q", host)
+			}),
+		)
+		if err != nil {
+			t.Fatalf("NewApp: %v", err)
+		}
+
+		ctx := context.Background()
+		node := &store.Node{
+			Name:                 "exit-loop",
+			Role:                 "exit",
+			AgentAddr:            "10.250.0.1:9223",
+			PublicIPv4:           "198.51.100.10",
+			RealityMode:          "self_steal",
+			RealitySNI:           "exit.example.com",
+			CoverTLSPort:         9443,
+			DirectPort:           8443,
+			TransitPort:          8444,
+			RealityPrivateKeyEnc: "",
+			RealityPublicKey:     "pub",
+			RealityShortID:       "01020304",
+			Enabled:              true,
+		}
+		priv, pub, sid := generateTestRealityKeyPair(t)
+		encPriv, err := app.box.EncryptString(priv)
+		if err != nil {
+			_ = app.Close(ctx)
+			t.Fatalf("EncryptString: %v", err)
+		}
+		node.RealityPrivateKeyEnc = encPriv
+		node.RealityPublicKey = pub
+		node.RealityShortID = sid
+		if err := app.Store().CreateNode(ctx, node); err != nil {
+			_ = app.Close(ctx)
+			t.Fatalf("CreateNode: %v", err)
+		}
+
+		// Seed one expired (10d old) and one recent (2d old) IP check before starting App.
+		oldCheck := &store.IPCheck{
+			NodeID:    node.ID,
+			IP:        "198.51.100.10",
+			Family:    ipmgmt.FamilyIPv4,
+			Port:      443,
+			OK:        true,
+			RTTMs:     10,
+			Detail:    "old",
+			CheckedAt: now.Add(-10 * 24 * time.Hour),
+		}
+		recentCheck := &store.IPCheck{
+			NodeID:    node.ID,
+			IP:        "198.51.100.10",
+			Family:    ipmgmt.FamilyIPv4,
+			Port:      443,
+			OK:        true,
+			RTTMs:     12,
+			Detail:    "recent",
+			CheckedAt: now.Add(-2 * 24 * time.Hour),
+		}
+		if err := app.Store().InsertIPCheck(ctx, oldCheck); err != nil {
+			_ = app.Close(ctx)
+			t.Fatalf("InsertIPCheck(old): %v", err)
+		}
+		if err := app.Store().InsertIPCheck(ctx, recentCheck); err != nil {
+			_ = app.Close(ctx)
+			t.Fatalf("InsertIPCheck(recent): %v", err)
+		}
+
+		appCtx, appCancel := context.WithCancel(context.Background())
+		if err := app.Start(appCtx); err != nil {
+			appCancel()
+			_ = app.Close(ctx)
+			t.Fatalf("App.Start: %v", err)
+		}
+
+		// Wait for both retention cleanup (pruning oldCheck) and drift reconciliation ticker (Health RPC).
+		deadline := time.Now().Add(2 * time.Second)
+		prunedOld := false
+		for time.Now().Before(deadline) {
+			checks, lErr := app.Store().ListIPChecks(ctx, node.ID, 50)
+			if lErr == nil {
+				foundOld := false
+				foundRecent := false
+				for _, c := range checks {
+					if c.Detail == "old" {
+						foundOld = true
+					}
+					if c.Detail == "recent" {
+						foundRecent = true
+					}
+				}
+				if !foundOld && foundRecent {
+					prunedOld = true
+				}
+			}
+			if prunedOld && factory.healthCalls.Load() >= 1 {
+				break
+			}
+			time.Sleep(15 * time.Millisecond)
+		}
+
+		appCancel()
+		if err := app.Close(context.Background()); err != nil {
+			t.Fatalf("App.Close: %v", err)
+		}
+
+		if !prunedOld {
+			t.Fatalf("expected retention cleanup loop to prune IP checks older than MetricsRetentionDays while keeping recent checks")
+		}
+		if factory.healthCalls.Load() < 1 {
+			t.Fatalf("expected periodic drift reconciliation ticker to invoke agent Health RPC, got %d calls", factory.healthCalls.Load())
+		}
+	})
 }

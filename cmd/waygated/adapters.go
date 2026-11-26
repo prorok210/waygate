@@ -31,6 +31,7 @@ var (
 	_ server.NodeController = (*nodeControllerAdapter)(nil)
 	_ interface {
 		SyncUsersLive(context.Context) error
+		EvictNodeClient(string)
 	} = (*nodeControllerAdapter)(nil)
 	_ server.SubPreviewer    = (*subPreviewerAdapter)(nil)
 	_ server.UpstreamService = (*upstreamServiceAdapter)(nil)
@@ -44,13 +45,15 @@ var (
 	_ notify.StatusProvider    = (*telegramStatusProvider)(nil)
 	_ ipmgmt.CheckStore        = (*ipCheckStoreAdapter)(nil)
 	_ ipmgmt.RotationStore     = (*ipRotationStoreAdapter)(nil)
+	_ ipmgmt.RotationLister    = (*ipRotationStoreAdapter)(nil)
 	_ ipmgmt.NodeUpdater       = (*ipNodeUpdaterAdapter)(nil)
 	_ ipmgmt.ProviderResolver  = (*ipProviderResolverAdapter)(nil)
 	_ ipmgmt.ClusterReconciler = (*clustersync.ClusterSyncer)(nil)
 )
 
 // nodeControllerAdapter bridges ClusterSyncer to server.NodeController and exposes
-// SyncUsersLive so Admin API user mutations trigger live Xray user sync automatically.
+// SyncUsersLive and EvictNodeClient so Admin API user/node mutations keep live Xray
+// users synchronized and evict stale cached mTLS clients.
 type nodeControllerAdapter struct {
 	syncer *clustersync.ClusterSyncer
 }
@@ -69,6 +72,13 @@ func (a *nodeControllerAdapter) ReconcileCluster(ctx context.Context) error {
 
 func (a *nodeControllerAdapter) SyncUsersLive(ctx context.Context) error {
 	return a.syncer.SyncUsersLive(ctx)
+}
+
+func (a *nodeControllerAdapter) EvictNodeClient(addr string) {
+	if a == nil || a.syncer == nil {
+		return
+	}
+	a.syncer.EvictNodeClient(addr)
 }
 
 // uninitializedPKIClientFactory fails closed on agent RPCs when PKI files have not
@@ -559,9 +569,24 @@ func (a *ipRotationStoreAdapter) UpdateRotation(ctx context.Context, rot *ipmgmt
 	return nil
 }
 
-// ipNodeUpdaterAdapter bridges store.Store to ipmgmt.NodeUpdater.
+func (a *ipRotationStoreAdapter) ListRotationsByNode(ctx context.Context, nodeID int64, limit int) ([]*ipmgmt.Rotation, error) {
+	nid := nodeID
+	rows, err := a.store.ListIPRotations(ctx, &nid, limit)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]*ipmgmt.Rotation, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, storeToIPMgmtRotation(r))
+	}
+	return out, nil
+}
+
+// ipNodeUpdaterAdapter bridges store.Store to ipmgmt.NodeUpdater and resets
+// retired (node_id, ip) failure counters in ipmgmt.Monitor whenever a node's IP changes.
 type ipNodeUpdaterAdapter struct {
-	store *store.Store
+	store   *store.Store
+	monitor *ipmgmt.Monitor
 }
 
 func (a *ipNodeUpdaterAdapter) GetNode(ctx context.Context, nodeID int64) (*ipmgmt.NodeRecord, error) {
@@ -584,13 +609,39 @@ func (a *ipNodeUpdaterAdapter) GetNode(ctx context.Context, nodeID int64) (*ipmg
 }
 
 func (a *ipNodeUpdaterAdapter) UpdateNodeIPs(ctx context.Context, nodeID int64, ipv4, ipv6 string) error {
+	var oldIPv4, oldIPv6 string
+	if a.monitor != nil {
+		if prev, gErr := a.store.GetNodeByID(ctx, nodeID); gErr == nil && prev != nil {
+			oldIPv4 = strings.TrimSpace(prev.PublicIPv4)
+			oldIPv6 = strings.TrimSpace(prev.PublicIPv6)
+		}
+	}
 	if err := a.store.UpdateNodeIPs(ctx, nodeID, ipv4, ipv6); err != nil {
 		if errors.Is(err, store.ErrNotFound) {
 			return ipmgmt.ErrNotFound
 		}
 		return err
 	}
+	if a.monitor != nil {
+		resetRetiredMonitorTargets(a.monitor, nodeID, oldIPv4, ipv4, oldIPv6, ipv6)
+	}
 	return nil
+}
+
+func resetRetiredMonitorTargets(monitor *ipmgmt.Monitor, nodeID int64, oldIPv4, newIPv4, oldIPv6, newIPv6 string) {
+	if monitor == nil || nodeID <= 0 {
+		return
+	}
+	oldV4 := strings.TrimSpace(oldIPv4)
+	newV4 := strings.TrimSpace(newIPv4)
+	if oldV4 != "" && oldV4 != newV4 {
+		monitor.ResetTarget(nodeID, oldV4)
+	}
+	oldV6 := strings.TrimSpace(oldIPv6)
+	newV6 := strings.TrimSpace(newIPv6)
+	if oldV6 != "" && oldV6 != newV6 {
+		monitor.ResetTarget(nodeID, oldV6)
+	}
 }
 
 // ipProviderResolverAdapter loads and decrypts configured providers from SQLite,
@@ -797,6 +848,20 @@ func (s *ipServiceAdapter) CutoverRotation(ctx context.Context, actor string, ro
 
 func (s *ipServiceAdapter) VerifyRotation(ctx context.Context, actor string, rotationID int64) (*store.IPRotation, error) {
 	res, err := s.rotation.Verify(ctx, actor, rotationID)
+	if res != nil && res.Rotation != nil && s.monitor != nil {
+		rot := res.Rotation
+		switch {
+		case rot.State == ipmgmt.StateCompleted:
+			if strings.TrimSpace(rot.NewIPv4) != "" {
+				resetRetiredMonitorTargets(s.monitor, rot.NodeID, rot.OldIPv4, rot.NewIPv4, "", "")
+			}
+			if strings.TrimSpace(rot.NewIPv6) != "" {
+				resetRetiredMonitorTargets(s.monitor, rot.NodeID, "", "", rot.OldIPv6, rot.NewIPv6)
+			}
+		case res.RolledBack:
+			resetRetiredMonitorTargets(s.monitor, rot.NodeID, rot.NewIPv4, rot.OldIPv4, rot.NewIPv6, rot.OldIPv6)
+		}
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -807,6 +872,9 @@ func (s *ipServiceAdapter) RollbackRotation(ctx context.Context, actor string, r
 	rot, err := s.rotation.Rollback(ctx, actor, rotationID)
 	if err != nil {
 		return nil, err
+	}
+	if rot != nil && s.monitor != nil && rot.State == ipmgmt.StateRolledBack {
+		resetRetiredMonitorTargets(s.monitor, rot.NodeID, rot.NewIPv4, rot.OldIPv4, rot.NewIPv6, rot.OldIPv6)
 	}
 	return ipmgmtToStoreRotation(*rot), nil
 }
