@@ -82,6 +82,7 @@ var nestedProxyKeys = map[string]struct{}{
 	"httpproxy":          {},
 	"socksproxy":         {},
 	"sockoptdialerproxy": {},
+	"downloadsettings":   {},
 }
 
 func normalizeKeyName(k string) string {

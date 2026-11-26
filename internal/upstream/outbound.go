@@ -42,9 +42,25 @@ type xrayRealitySettings struct {
 }
 
 type xrayXHTTPSettings struct {
-	Path string `json:"path,omitempty"`
-	Host string `json:"host,omitempty"`
-	Mode string `json:"mode,omitempty"`
+	Path                 string                 `json:"path,omitempty"`
+	Host                 string                 `json:"host,omitempty"`
+	Mode                 string                 `json:"mode,omitempty"`
+	XPaddingBytes        string                 `json:"xPaddingBytes,omitempty"`
+	ScMaxEachPostBytes   string                 `json:"scMaxEachPostBytes,omitempty"`
+	ScMinPostsIntervalMs string                 `json:"scMinPostsIntervalMs,omitempty"`
+	ScMaxBufferedPosts   int64                  `json:"scMaxBufferedPosts,omitempty"`
+	NoGRPCHeader         bool                   `json:"noGRPCHeader,omitempty"`
+	NoSSEHeader          bool                   `json:"noSSEHeader,omitempty"`
+	XMux                 *xrayXHTTPXMuxSettings `json:"xmux,omitempty"`
+}
+
+type xrayXHTTPXMuxSettings struct {
+	MaxConcurrency   string `json:"maxConcurrency,omitempty"`
+	MaxConnections   string `json:"maxConnections,omitempty"`
+	CMaxReuseTimes   string `json:"cMaxReuseTimes,omitempty"`
+	HMaxRequestTimes string `json:"hMaxRequestTimes,omitempty"`
+	HMaxReusableSecs string `json:"hMaxReusableSecs,omitempty"`
+	HKeepAlivePeriod int64  `json:"hKeepAlivePeriod,omitempty"`
 }
 
 type xrayWSSettings struct {
@@ -127,11 +143,12 @@ type xrayProxyUser struct {
 }
 
 type xrayWireGuardSettings struct {
-	SecretKey string              `json:"secretKey"`
-	Address   []string            `json:"address"`
-	Peers     []xrayWireGuardPeer `json:"peers"`
-	MTU       int                 `json:"mtu"`
-	Reserved  []int               `json:"reserved,omitempty"`
+	SecretKey   string              `json:"secretKey"`
+	Address     []string            `json:"address"`
+	Peers       []xrayWireGuardPeer `json:"peers"`
+	MTU         int                 `json:"mtu"`
+	Reserved    []int               `json:"reserved,omitempty"`
+	NoKernelTun bool                `json:"noKernelTun"`
 }
 
 type xrayWireGuardPeer struct {
@@ -280,8 +297,9 @@ func (p *ParsedUpstream) BuildXrayOutbound(tag string) (json.RawMessage, error) 
 					KeepAlive:    wg.KeepAlive,
 				},
 			},
-			MTU:      wg.MTU,
-			Reserved: append([]int(nil), wg.Reserved...),
+			MTU:         wg.MTU,
+			Reserved:    append([]int(nil), wg.Reserved...),
+			NoKernelTun: true,
 		}
 
 	default:
@@ -323,11 +341,30 @@ func buildStreamSettings(st streamSpec) *xrayStreamSettings {
 
 	switch st.Network {
 	case "xhttp":
-		xs.XHTTPSettings = &xrayXHTTPSettings{
+		xh := &xrayXHTTPSettings{
 			Path: st.Path,
 			Host: st.Host,
 			Mode: st.Mode,
 		}
+		if st.XHTTPExtra != nil {
+			xh.XPaddingBytes = st.XHTTPExtra.XPaddingBytes
+			xh.ScMaxEachPostBytes = st.XHTTPExtra.ScMaxEachPostBytes
+			xh.ScMinPostsIntervalMs = st.XHTTPExtra.ScMinPostsIntervalMs
+			xh.ScMaxBufferedPosts = st.XHTTPExtra.ScMaxBufferedPosts
+			xh.NoGRPCHeader = st.XHTTPExtra.NoGRPCHeader
+			xh.NoSSEHeader = st.XHTTPExtra.NoSSEHeader
+			if st.XHTTPExtra.XMux != nil {
+				xh.XMux = &xrayXHTTPXMuxSettings{
+					MaxConcurrency:   st.XHTTPExtra.XMux.MaxConcurrency,
+					MaxConnections:   st.XHTTPExtra.XMux.MaxConnections,
+					CMaxReuseTimes:   st.XHTTPExtra.XMux.CMaxReuseTimes,
+					HMaxRequestTimes: st.XHTTPExtra.XMux.HMaxRequestTimes,
+					HMaxReusableSecs: st.XHTTPExtra.XMux.HMaxReusableSecs,
+					HKeepAlivePeriod: st.XHTTPExtra.XMux.HKeepAlivePeriod,
+				}
+			}
+		}
+		xs.XHTTPSettings = xh
 	case "ws":
 		xs.WSSettings = &xrayWSSettings{
 			Path: st.Path,

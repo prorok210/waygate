@@ -471,7 +471,7 @@ func TestParseAndValidate_AdditionalEdgeCases(t *testing.T) {
 	if err != nil {
 		t.Fatalf("BuildXrayOutbound WG failed: %v", err)
 	}
-	if !strings.Contains(string(outWG), `"reserved":[7,8,9]`) || !strings.Contains(string(outWG), `"mtu":1420`) {
+	if !strings.Contains(string(outWG), `"reserved":[7,8,9]`) || !strings.Contains(string(outWG), `"mtu":1420`) || !strings.Contains(string(outWG), `"noKernelTun":true`) {
 		t.Fatalf("unexpected WG outbound JSON: %s", outWG)
 	}
 
@@ -495,4 +495,218 @@ func TestParseAndValidate_AdditionalEdgeCases(t *testing.T) {
 	if _, err := ParseNormalized(`{"v":1,"protocol":"socks","host":"203.0.113.10","port":1080,"socks":{},"dialerProxy":"hop1"}`, ValidateOptions{}); !errors.Is(err, ErrNestedProxyChain) {
 		t.Fatalf("expected ErrNestedProxyChain for normalized dialerProxy, got %v", err)
 	}
+}
+
+func TestParseAndValidate_VLESSXHTTPExtra(t *testing.T) {
+	t.Parallel()
+
+	const testUUID = "11111111-2222-4333-8444-555555555555"
+	realityPub := generateTestRealityPubKey(t)
+	baseXHTTP := fmt.Sprintf("vless://%s@203.0.113.10:443?encryption=none&security=reality&sni=cdn.example.com&fp=chrome&pbk=%s&sid=01ab&type=xhttp&mode=stream-one&path=%%2Fxhttp", testUUID, realityPub)
+
+	t.Run("valid_extra_variants", func(t *testing.T) {
+		t.Parallel()
+		validExtras := []struct {
+			name    string
+			encoded string
+		}{
+			{"xPaddingBytes_range", "%7B%22xPaddingBytes%22%3A%22100-1000%22%7D"},
+			{"xPaddingBytes_zero_string", "%7B%22xPaddingBytes%22%3A%220%22%7D"},
+			{"xPaddingBytes_int", "%7B%22xPaddingBytes%22%3A500%7D"},
+			{"empty_object", "%7B%7D"},
+			{"empty_param", ""},
+			{"full_3xui_extra", "%7B%22xPaddingBytes%22%3A%22100-1000%22%2C%22noGRPCHeader%22%3Afalse%2C%22noSSEHeader%22%3Afalse%2C%22scMaxEachPostBytes%22%3A1000000%2C%22scMinPostsIntervalMs%22%3A30%2C%22scMaxBufferedPosts%22%3A30%2C%22xmux%22%3A%7B%22maxConcurrency%22%3A%2216-32%22%2C%22maxConnections%22%3A0%2C%22cMaxReuseTimes%22%3A0%2C%22hMaxRequestTimes%22%3A%22600-900%22%2C%22hMaxReusableSecs%22%3A%221800-3000%22%2C%22hKeepAlivePeriod%22%3A0%7D%7D"},
+		}
+		for _, tc := range validExtras {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				raw := baseXHTTP + "&extra=" + tc.encoded
+				parsed, err := ParseAndValidate(raw, ValidateOptions{})
+				if err != nil {
+					t.Fatalf("ParseAndValidate(%s) failed: %v", tc.name, err)
+				}
+				reparsed, err := ParseNormalized(parsed.NormalizedConfig, ValidateOptions{})
+				if err != nil {
+					t.Fatalf("ParseNormalized(%s) failed: %v", tc.name, err)
+				}
+				if reparsed.NormalizedConfig != parsed.NormalizedConfig {
+					t.Fatalf("normalized config mismatch after round-trip for %s", tc.name)
+				}
+				assertNoSecretLeak(t, parsed, testUUID, realityPub)
+			})
+		}
+	})
+
+	t.Run("reject_malicious_and_invalid_extra", func(t *testing.T) {
+		t.Parallel()
+		const canary = "SECRET-EXTRA-CANARY-4455"
+		badCases := []struct {
+			name   string
+			raw    string
+			wantIs error
+		}{
+			{
+				name:   "downloadSettings_top_level",
+				raw:    baseXHTTP + "&extra=" + "%7B%22xPaddingBytes%22%3A%22100-1000%22%2C%22downloadSettings%22%3A%7B%22address%22%3A%22127.0.0.1%22%2C%22port%22%3A80%7D%7D",
+				wantIs: ErrNestedProxyChain,
+			},
+			{
+				name:   "downloadSettings_inside_xmux",
+				raw:    baseXHTTP + "&extra=" + "%7B%22xmux%22%3A%7B%22downloadSettings%22%3A%7B%22address%22%3A%22127.0.0.1%22%7D%7D%7D",
+				wantIs: ErrNestedProxyChain,
+			},
+			{
+				name:   "proxySettings_in_extra",
+				raw:    baseXHTTP + "&extra=" + "%7B%22proxySettings%22%3A%7B%22tag%22%3A%22hop-1%22%7D%7D",
+				wantIs: ErrNestedProxyChain,
+			},
+			{
+				name:   "dialerProxy_in_extra",
+				raw:    baseXHTTP + "&extra=" + "%7B%22dialerProxy%22%3A%22hop-1%22%7D",
+				wantIs: ErrNestedProxyChain,
+			},
+			{
+				name:   "sockopt_dialerProxy_in_extra",
+				raw:    baseXHTTP + "&extra=" + "%7B%22sockopt%22%3A%7B%22dialerProxy%22%3A%22hop-1%22%7D%7D",
+				wantIs: ErrNestedProxyChain,
+			},
+			{
+				name:   "sockopt_without_dialerProxy_rejected",
+				raw:    baseXHTTP + "&extra=" + "%7B%22sockopt%22%3A%7B%22mark%22%3A255%7D%7D",
+				wantIs: ErrInvalidConfig,
+			},
+			{
+				name:   "unknown_top_level_key",
+				raw:    baseXHTTP + "&extra=" + "%7B%22unknownKey%22%3A%22" + canary + "%22%7D",
+				wantIs: ErrInvalidConfig,
+			},
+			{
+				name:   "headers_key_rejected",
+				raw:    baseXHTTP + "&extra=" + "%7B%22headers%22%3A%7B%22Host%22%3A%22evil.example.com%22%7D%7D",
+				wantIs: ErrInvalidConfig,
+			},
+			{
+				name:   "case_mismatch_key_rejected",
+				raw:    baseXHTTP + "&extra=" + "%7B%22XPADDINGBYTES%22%3A%22100-1000%22%7D",
+				wantIs: ErrInvalidConfig,
+			},
+			{
+				name:   "duplicate_key_rejected",
+				raw:    baseXHTTP + "&extra=" + "%7B%22xPaddingBytes%22%3A%22100-1000%22%2C%22xPaddingBytes%22%3A%22200-300%22%7D",
+				wantIs: ErrInvalidConfig,
+			},
+			{
+				name:   "xmux_unknown_key_rejected",
+				raw:    baseXHTTP + "&extra=" + "%7B%22xmux%22%3A%7B%22unknown%22%3A1%7D%7D",
+				wantIs: ErrInvalidConfig,
+			},
+			{
+				name:   "xmux_duplicate_key_rejected",
+				raw:    baseXHTTP + "&extra=" + "%7B%22xmux%22%3A%7B%22maxConnections%22%3A1%2C%22maxConnections%22%3A2%7D%7D",
+				wantIs: ErrInvalidConfig,
+			},
+			{
+				name:   "xmux_null_rejected",
+				raw:    baseXHTTP + "&extra=" + "%7B%22xmux%22%3Anull%7D",
+				wantIs: ErrInvalidConfig,
+			},
+			{
+				name:   "non_object_array",
+				raw:    baseXHTTP + "&extra=" + "%5B%5D",
+				wantIs: ErrInvalidConfig,
+			},
+			{
+				name:   "non_object_null",
+				raw:    baseXHTTP + "&extra=null",
+				wantIs: ErrInvalidConfig,
+			},
+			{
+				name:   "trailing_json_object",
+				raw:    baseXHTTP + "&extra=" + "%7B%22xPaddingBytes%22%3A%22100-1000%22%7D%7B%7D",
+				wantIs: ErrInvalidConfig,
+			},
+			{
+				name:   "inverted_range",
+				raw:    baseXHTTP + "&extra=" + "%7B%22xPaddingBytes%22%3A%221000-100%22%7D",
+				wantIs: ErrInvalidConfig,
+			},
+			{
+				name:   "negative_range",
+				raw:    baseXHTTP + "&extra=" + "%7B%22xPaddingBytes%22%3A%22-10-100%22%7D",
+				wantIs: ErrInvalidConfig,
+			},
+			{
+				name:   "leading_zero_range",
+				raw:    baseXHTTP + "&extra=" + "%7B%22xPaddingBytes%22%3A%220100-1000%22%7D",
+				wantIs: ErrInvalidConfig,
+			},
+			{
+				name:   "out_of_bounds_padding",
+				raw:    baseXHTTP + "&extra=" + "%7B%22xPaddingBytes%22%3A999999%7D",
+				wantIs: ErrInvalidConfig,
+			},
+			{
+				name:   "float_padding",
+				raw:    baseXHTTP + "&extra=" + "%7B%22xPaddingBytes%22%3A100.5%7D",
+				wantIs: ErrInvalidConfig,
+			},
+			{
+				name:   "string_bool_rejected",
+				raw:    baseXHTTP + "&extra=" + "%7B%22noGRPCHeader%22%3A%22true%22%7D",
+				wantIs: ErrInvalidConfig,
+			},
+			{
+				name:   "scMaxBufferedPosts_negative",
+				raw:    baseXHTTP + "&extra=" + "%7B%22scMaxBufferedPosts%22%3A-1%7D",
+				wantIs: ErrInvalidConfig,
+			},
+			{
+				name:   "scMaxBufferedPosts_string",
+				raw:    baseXHTTP + "&extra=" + "%7B%22scMaxBufferedPosts%22%3A%2230%22%7D",
+				wantIs: ErrInvalidConfig,
+			},
+			{
+				name:   "extra_on_non_xhttp_tcp",
+				raw:    fmt.Sprintf("vless://%s@203.0.113.10:443?security=tls&sni=cdn.example.com&type=tcp&extra=%%7B%%22xPaddingBytes%%22%%3A%%22100-1000%%22%%7D", testUUID),
+				wantIs: ErrInvalidConfig,
+			},
+			{
+				name:   "extra_on_non_xhttp_ws",
+				raw:    fmt.Sprintf("vless://%s@203.0.113.10:443?security=tls&sni=cdn.example.com&type=ws&extra=%%7B%%7D", testUUID),
+				wantIs: ErrInvalidConfig,
+			},
+			{
+				name:   "oversized_extra",
+				raw:    baseXHTTP + "&extra=%7B%22xPaddingBytes%22%3A%22" + strings.Repeat("1", MaxXHTTPExtraBytes+1) + "%22%7D",
+				wantIs: ErrInvalidConfig,
+			},
+		}
+
+		for _, tc := range badCases {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				_, err := ParseAndValidate(tc.raw, ValidateOptions{})
+				if !errors.Is(err, tc.wantIs) {
+					t.Fatalf("case %s: got err=%v, want %v", tc.name, err, tc.wantIs)
+				}
+				if strings.Contains(err.Error(), canary) || strings.Contains(err.Error(), testUUID) {
+					t.Fatalf("case %s: sensitive input leaked in error: %v", tc.name, err)
+				}
+			})
+		}
+	})
+
+	t.Run("parse_normalized_revalidates_xhttp_extra", func(t *testing.T) {
+		t.Parallel()
+		// xhttp_extra on non-xhttp transport must fail closed.
+		nonXHTTP := `{"v":1,"protocol":"vless","host":"203.0.113.10","port":443,"vless":{"uuid":"` + testUUID + `","stream":{"network":"tcp","security":"tls","sni":"cdn.example.com","xhttp_extra":{"x_padding_bytes":"100-1000"}}}}`
+		if _, err := ParseNormalized(nonXHTTP, ValidateOptions{}); !errors.Is(err, ErrInvalidConfig) {
+			t.Fatalf("expected ErrInvalidConfig for xhttp_extra on tcp, got %v", err)
+		}
+		// Inverted x_padding_bytes in normalized JSON must fail closed.
+		badRange := `{"v":1,"protocol":"vless","host":"203.0.113.10","port":443,"vless":{"uuid":"` + testUUID + `","stream":{"network":"xhttp","security":"tls","sni":"cdn.example.com","xhttp_extra":{"x_padding_bytes":"1000-100"}}}}`
+		if _, err := ParseNormalized(badRange, ValidateOptions{}); !errors.Is(err, ErrInvalidConfig) {
+			t.Fatalf("expected ErrInvalidConfig for inverted normalized x_padding_bytes, got %v", err)
+		}
+	})
 }

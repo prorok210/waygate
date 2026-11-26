@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"sort"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -17,7 +18,10 @@ type memRotationStore struct {
 	mu      sync.Mutex
 	nextID  int64
 	records map[int64]*Rotation
+	listErr error
 }
+
+var _ RotationLister = (*memRotationStore)(nil)
 
 func newMemRotationStore() *memRotationStore {
 	return &memRotationStore{
@@ -55,6 +59,45 @@ func (s *memRotationStore) UpdateRotation(_ context.Context, rot *Rotation) erro
 	}
 	s.records[rot.ID] = cloneRotation(rot)
 	return nil
+}
+
+func (s *memRotationStore) ListRotationsByNode(_ context.Context, nodeID int64, limit int) ([]*Rotation, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.listErr != nil {
+		return nil, s.listErr
+	}
+	var out []*Rotation
+	for _, rot := range s.records {
+		if rot.NodeID == nodeID {
+			out = append(out, cloneRotation(rot))
+		}
+	}
+	sort.Slice(out, func(i, j int) bool {
+		return out[i].ID > out[j].ID
+	})
+	if limit > 0 && len(out) > limit {
+		out = out[:limit]
+	}
+	return out, nil
+}
+
+// basicRotationStore wraps memRotationStore exposing ONLY RotationStore (not
+// RotationLister) to test the in-memory fallback guard.
+type basicRotationStore struct {
+	inner *memRotationStore
+}
+
+func (b *basicRotationStore) CreateRotation(ctx context.Context, rot *Rotation) (int64, error) {
+	return b.inner.CreateRotation(ctx, rot)
+}
+
+func (b *basicRotationStore) GetRotation(ctx context.Context, id int64) (*Rotation, error) {
+	return b.inner.GetRotation(ctx, id)
+}
+
+func (b *basicRotationStore) UpdateRotation(ctx context.Context, rot *Rotation) error {
+	return b.inner.UpdateRotation(ctx, rot)
 }
 
 type memNodeUpdater struct {
@@ -611,7 +654,8 @@ func TestRotationManager_AutoRollbackAndInvalidTransitions(t *testing.T) {
 	store := newMemRotationStore()
 	nodes := &memNodeUpdater{
 		nodes: map[int64]*NodeRecord{
-			4: {ID: 4, Name: "relay-4", PublicIPv4: "192.0.2.80", RealitySNI: "relay4.example.com", Enabled: true},
+			4:  {ID: 4, Name: "relay-4", PublicIPv4: "192.0.2.80", RealitySNI: "relay4.example.com", Enabled: true},
+			40: {ID: 40, Name: "relay-40", PublicIPv4: "192.0.2.80", RealitySNI: "relay40.example.com", Enabled: true},
 		},
 	}
 	prober := &fakeProber{}
@@ -660,10 +704,18 @@ func TestRotationManager_AutoRollbackAndInvalidTransitions(t *testing.T) {
 	if _, err := mgr.Cutover(context.Background(), "admin", rotGateFail.ID); !errors.Is(err, ErrInvalidTransition) {
 		t.Fatalf("expected ErrInvalidTransition calling Cutover from planned, got %v", err)
 	}
-
-	// AutoRollback path: skip gate probe, cutover, fail Verify -> auto-rolled back!
-	rotAuto, err := mgr.Plan(context.Background(), "admin", PlanRequest{
+	// Planning a second rotation on node 4 while rotGateFail is still non-terminal (planned) must fail with ErrRotationBusy.
+	if _, err := mgr.Plan(context.Background(), "admin", PlanRequest{
 		NodeID:        4,
+		NewIPv4:       "198.51.100.80",
+		SkipGateProbe: true,
+	}); !errors.Is(err, ErrRotationBusy) {
+		t.Fatalf("expected ErrRotationBusy planning second rotation while planned rotation exists, got %v", err)
+	}
+
+	// AutoRollback path on node 40: skip gate probe, cutover, fail Verify -> auto-rolled back!
+	rotAuto, err := mgr.Plan(context.Background(), "admin", PlanRequest{
+		NodeID:        40,
 		NewIPv4:       "198.51.100.80",
 		SkipGateProbe: true,
 		AutoRollback:  true,
@@ -682,9 +734,9 @@ func TestRotationManager_AutoRollbackAndInvalidTransitions(t *testing.T) {
 	if !errors.Is(err, ErrVerifyFailed) || !verRes.RolledBack || verRes.Rotation.State != StateRolledBack {
 		t.Fatalf("expected auto-rollback on Verify failure, got res=%+v err=%v", verRes, err)
 	}
-	n4, _ := nodes.GetNode(context.Background(), 4)
-	if n4.PublicIPv4 != "192.0.2.80" {
-		t.Fatalf("node IP not reverted by AutoRollback: %+v", n4)
+	n40, _ := nodes.GetNode(context.Background(), 40)
+	if n40.PublicIPv4 != "192.0.2.80" {
+		t.Fatalf("node IP not reverted by AutoRollback: %+v", n40)
 	}
 
 	// Calling Rollback again from rolled_back fails closed.
@@ -692,16 +744,16 @@ func TestRotationManager_AutoRollbackAndInvalidTransitions(t *testing.T) {
 		t.Fatalf("expected ErrInvalidTransition calling Rollback from rolled_back, got %v", err)
 	}
 
-	// Gate fails closed when node public IPs drift after Plan.
+	// Gate fails closed when node public IPs drift after Plan (node 40 is now free after terminal rolled_back).
 	rotDrift, err := mgr.Plan(context.Background(), "admin", PlanRequest{
-		NodeID:        4,
+		NodeID:        40,
 		NewIPv4:       "203.0.113.80",
 		SkipGateProbe: true,
 	})
 	if err != nil {
 		t.Fatalf("Plan drift test: %v", err)
 	}
-	_ = nodes.UpdateNodeIPs(context.Background(), 4, "192.0.2.81", "")
+	_ = nodes.UpdateNodeIPs(context.Background(), 40, "192.0.2.81", "")
 	driftGate, err := mgr.Gate(context.Background(), "admin", rotDrift.ID)
 	if !errors.Is(err, ErrGateFailed) || driftGate.Passed || !strings.Contains(driftGate.Rotation.Error, "node_drift") {
 		t.Fatalf("expected node_drift gate failure, got res=%+v err=%v", driftGate, err)
@@ -858,4 +910,478 @@ func (b *blockingProber) Probe(_ context.Context, target ProbeTarget) CheckResul
 		Detail:    "tcp ok",
 		CheckedAt: time.Now().UTC(),
 	}
+}
+
+func TestRotationManager_PlanRejectsNonTerminalStatesAndAllowsTerminal(t *testing.T) {
+	t.Parallel()
+
+	nonTerminalStates := []RotationState{
+		StatePlanned,
+		StateGated,
+		StateCuttingOver,
+		StateVerifying,
+		StateRollingBack,
+	}
+	for _, st := range nonTerminalStates {
+		st := st
+		t.Run("reject_non_terminal_"+string(st), func(t *testing.T) {
+			t.Parallel()
+			store := newMemRotationStore()
+			nodes := &memNodeUpdater{
+				nodes: map[int64]*NodeRecord{
+					10: {ID: 10, Name: "node-10", PublicIPv4: "192.0.2.10", Enabled: true},
+					11: {ID: 11, Name: "node-11", PublicIPv4: "192.0.2.11", Enabled: true},
+				},
+			}
+			// Seed an existing rotation directly in store (simulating state across restart).
+			_, err := store.CreateRotation(context.Background(), &Rotation{
+				NodeID:  10,
+				State:   st,
+				OldIPv4: "192.0.2.10",
+				NewIPv4: "198.51.100.10",
+			})
+			if err != nil {
+				t.Fatalf("seed rotation: %v", err)
+			}
+
+			mgr, err := NewRotationManager(RotationManagerConfig{
+				Store:      store,
+				Nodes:      nodes,
+				Reconciler: &mockReconciler{},
+				Prober:     &fakeProber{},
+			})
+			if err != nil {
+				t.Fatalf("NewRotationManager: %v", err)
+			}
+
+			// Same node must be rejected with ErrRotationBusy.
+			if _, err := mgr.Plan(context.Background(), "admin", PlanRequest{
+				NodeID:        10,
+				NewIPv4:       "203.0.113.10",
+				SkipGateProbe: true,
+			}); !errors.Is(err, ErrRotationBusy) {
+				t.Fatalf("state %q: expected ErrRotationBusy for same node, got %v", st, err)
+			}
+
+			// Different node must still be allowed.
+			other, err := mgr.Plan(context.Background(), "admin", PlanRequest{
+				NodeID:        11,
+				NewIPv4:       "203.0.113.11",
+				SkipGateProbe: true,
+			})
+			if err != nil || other.State != StatePlanned {
+				t.Fatalf("state %q: expected Plan on different node to succeed, got rot=%+v err=%v", st, other, err)
+			}
+		})
+	}
+
+	terminalStates := []RotationState{
+		StateCompleted,
+		StateRolledBack,
+		StateFailed,
+	}
+	for _, st := range terminalStates {
+		st := st
+		t.Run("allow_after_terminal_"+string(st), func(t *testing.T) {
+			t.Parallel()
+			store := newMemRotationStore()
+			nodes := &memNodeUpdater{
+				nodes: map[int64]*NodeRecord{
+					12: {ID: 12, Name: "node-12", PublicIPv4: "192.0.2.12", Enabled: true},
+				},
+			}
+			_, err := store.CreateRotation(context.Background(), &Rotation{
+				NodeID:  12,
+				State:   st,
+				OldIPv4: "192.0.2.1",
+				NewIPv4: "192.0.2.12",
+			})
+			if err != nil {
+				t.Fatalf("seed rotation: %v", err)
+			}
+			mgr, err := NewRotationManager(RotationManagerConfig{
+				Store:      store,
+				Nodes:      nodes,
+				Reconciler: &mockReconciler{},
+				Prober:     &fakeProber{},
+			})
+			if err != nil {
+				t.Fatalf("NewRotationManager: %v", err)
+			}
+			rot, err := mgr.Plan(context.Background(), "admin", PlanRequest{
+				NodeID:        12,
+				NewIPv4:       "203.0.113.12",
+				SkipGateProbe: true,
+			})
+			if err != nil || rot.State != StatePlanned {
+				t.Fatalf("terminal state %q: expected Plan to succeed, got rot=%+v err=%v", st, rot, err)
+			}
+		})
+	}
+
+	t.Run("lister_error_fails_closed", func(t *testing.T) {
+		t.Parallel()
+		store := newMemRotationStore()
+		store.listErr = errors.New("db unavailable")
+		nodes := &memNodeUpdater{
+			nodes: map[int64]*NodeRecord{
+				13: {ID: 13, Name: "node-13", PublicIPv4: "192.0.2.13", Enabled: true},
+			},
+		}
+		mgr, err := NewRotationManager(RotationManagerConfig{
+			Store:      store,
+			Nodes:      nodes,
+			Reconciler: &mockReconciler{},
+			Prober:     &fakeProber{},
+		})
+		if err != nil {
+			t.Fatalf("NewRotationManager: %v", err)
+		}
+		if _, err := mgr.Plan(context.Background(), "admin", PlanRequest{
+			NodeID:        13,
+			NewIPv4:       "203.0.113.13",
+			SkipGateProbe: true,
+		}); err == nil {
+			t.Fatal("expected Plan to fail closed on RotationLister error")
+		}
+	})
+
+	t.Run("fallback_without_RotationLister", func(t *testing.T) {
+		t.Parallel()
+		inner := newMemRotationStore()
+		basic := &basicRotationStore{inner: inner}
+		nodes := &memNodeUpdater{
+			nodes: map[int64]*NodeRecord{
+				14: {ID: 14, Name: "node-14", PublicIPv4: "192.0.2.14", Enabled: true},
+			},
+		}
+		prober := &fakeProber{}
+		prober.set("198.51.100.14", true, "ok")
+
+		mgr, err := NewRotationManager(RotationManagerConfig{
+			Store:      basic,
+			Nodes:      nodes,
+			Reconciler: &mockReconciler{},
+			Prober:     prober,
+		})
+		if err != nil {
+			t.Fatalf("NewRotationManager: %v", err)
+		}
+
+		rot1, err := mgr.Plan(context.Background(), "admin", PlanRequest{
+			NodeID:        14,
+			NewIPv4:       "198.51.100.14",
+			SkipGateProbe: true,
+		})
+		if err != nil {
+			t.Fatalf("Plan #1: %v", err)
+		}
+		// Second Plan on same node while rot1 is planned must fail with ErrRotationBusy even without RotationLister.
+		if _, err := mgr.Plan(context.Background(), "admin", PlanRequest{
+			NodeID:        14,
+			NewIPv4:       "203.0.113.14",
+			SkipGateProbe: true,
+		}); !errors.Is(err, ErrRotationBusy) {
+			t.Fatalf("expected ErrRotationBusy in fallback mode, got %v", err)
+		}
+		// Complete rot1 -> next Plan must succeed.
+		if _, err := mgr.Gate(context.Background(), "admin", rot1.ID); err != nil {
+			t.Fatalf("Gate: %v", err)
+		}
+		if _, err := mgr.Cutover(context.Background(), "admin", rot1.ID); err != nil {
+			t.Fatalf("Cutover: %v", err)
+		}
+		if _, err := mgr.Verify(context.Background(), "admin", rot1.ID); err != nil {
+			t.Fatalf("Verify: %v", err)
+		}
+		if _, err := mgr.Plan(context.Background(), "admin", PlanRequest{
+			NodeID:        14,
+			NewIPv4:       "203.0.113.14",
+			SkipGateProbe: true,
+		}); err != nil {
+			t.Fatalf("expected Plan #2 after completion to succeed in fallback mode, got %v", err)
+		}
+	})
+}
+
+func TestRotationManager_PerNodeConcurrencyAndCrossNodeParallelism(t *testing.T) {
+	t.Parallel()
+
+	t.Run("same_node_two_rotations_concurrent_cutover_rollback_gate_plan_rejected", func(t *testing.T) {
+		t.Parallel()
+		store := newMemRotationStore()
+		inCutover := make(chan struct{})
+		releaseCutover := make(chan struct{})
+		var enteredOnce sync.Once
+
+		nodes := &memNodeUpdater{
+			nodes: map[int64]*NodeRecord{
+				20: {ID: 20, Name: "node-20", PublicIPv4: "192.0.2.20", Enabled: true},
+			},
+			onUpdate: func(nodeID int64, _, _ string) error {
+				if nodeID == 20 {
+					enteredOnce.Do(func() { close(inCutover) })
+					<-releaseCutover
+				}
+				return nil
+			},
+		}
+
+		// Seed three pre-existing rotations for the SAME node 20 directly in store
+		// (simulating legacy/pre-existing rows) to exercise per-node execution locking.
+		planBytes, _ := json.Marshal(RotationPlan{NodeID: 20, NodeName: "node-20", ProviderKind: ProviderKindManual, ProbePort: 443, SkipGateProbe: true})
+		rbBytes, _ := json.Marshal(RollbackPlan{NodeID: 20, OldIPv4: "192.0.2.20"})
+		rotA := &Rotation{NodeID: 20, State: StateGated, OldIPv4: "192.0.2.20", NewIPv4: "198.51.100.20", PlanJSON: string(planBytes), RollbackJSON: string(rbBytes)}
+		rotB := &Rotation{NodeID: 20, State: StateCuttingOver, OldIPv4: "192.0.2.20", NewIPv4: "203.0.113.20", PlanJSON: string(planBytes), RollbackJSON: string(rbBytes)}
+		rotC := &Rotation{NodeID: 20, State: StatePlanned, OldIPv4: "192.0.2.20", NewIPv4: "203.0.113.21", PlanJSON: string(planBytes), RollbackJSON: string(rbBytes)}
+		rotA.ID, _ = store.CreateRotation(context.Background(), rotA)
+		rotB.ID, _ = store.CreateRotation(context.Background(), rotB)
+		rotC.ID, _ = store.CreateRotation(context.Background(), rotC)
+
+		mgr, err := NewRotationManager(RotationManagerConfig{
+			Store:      store,
+			Nodes:      nodes,
+			Reconciler: &mockReconciler{},
+			Prober:     &fakeProber{},
+		})
+		if err != nil {
+			t.Fatalf("NewRotationManager: %v", err)
+		}
+
+		var wg sync.WaitGroup
+		var cutAErr error
+		var cutARes *Rotation
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			cutARes, cutAErr = mgr.Cutover(context.Background(), "admin", rotA.ID)
+		}()
+
+		<-inCutover
+
+		// While rotA is executing Cutover on node 20, ANY concurrent operation on another
+		// rotation of node 20 (Cutover, Rollback, Gate) or Plan on node 20 MUST fail with ErrRotationBusy!
+		if _, err := mgr.Cutover(context.Background(), "admin", rotB.ID); !errors.Is(err, ErrRotationBusy) {
+			t.Fatalf("expected ErrRotationBusy for concurrent Cutover on second rotation of same node, got %v", err)
+		}
+		if _, err := mgr.Rollback(context.Background(), "admin", rotB.ID); !errors.Is(err, ErrRotationBusy) {
+			t.Fatalf("expected ErrRotationBusy for concurrent Rollback on second rotation of same node, got %v", err)
+		}
+		if _, err := mgr.Gate(context.Background(), "admin", rotC.ID); !errors.Is(err, ErrRotationBusy) {
+			t.Fatalf("expected ErrRotationBusy for concurrent Gate on third rotation of same node, got %v", err)
+		}
+		if _, err := mgr.Plan(context.Background(), "admin", PlanRequest{NodeID: 20, NewIPv4: "203.0.113.22", SkipGateProbe: true}); !errors.Is(err, ErrRotationBusy) {
+			t.Fatalf("expected ErrRotationBusy for concurrent Plan on same node, got %v", err)
+		}
+
+		close(releaseCutover)
+		wg.Wait()
+
+		if cutAErr != nil || cutARes == nil || cutARes.State != StateVerifying {
+			t.Fatalf("rotA Cutover failed: res=%+v err=%v", cutARes, cutAErr)
+		}
+	})
+
+	t.Run("different_nodes_execute_cutover_concurrently", func(t *testing.T) {
+		t.Parallel()
+		store := newMemRotationStore()
+		bothInside := make(chan struct{})
+		var insideCount atomic.Int32
+
+		nodes := &memNodeUpdater{
+			nodes: map[int64]*NodeRecord{
+				30: {ID: 30, Name: "node-30", PublicIPv4: "192.0.2.30", Enabled: true},
+				31: {ID: 31, Name: "node-31", PublicIPv4: "192.0.2.31", Enabled: true},
+			},
+			onUpdate: func(_ int64, _, _ string) error {
+				if insideCount.Add(1) == 2 {
+					close(bothInside)
+				}
+				select {
+				case <-bothInside:
+					return nil
+				case <-time.After(3 * time.Second):
+					return errors.New("timed out waiting for concurrent cross-node cutover")
+				}
+			},
+		}
+
+		mgr, err := NewRotationManager(RotationManagerConfig{
+			Store:      store,
+			Nodes:      nodes,
+			Reconciler: &mockReconciler{},
+			Prober:     &fakeProber{},
+		})
+		if err != nil {
+			t.Fatalf("NewRotationManager: %v", err)
+		}
+
+		rot30, err := mgr.Plan(context.Background(), "admin", PlanRequest{NodeID: 30, NewIPv4: "198.51.100.30", SkipGateProbe: true})
+		if err != nil {
+			t.Fatalf("Plan node 30: %v", err)
+		}
+		rot31, err := mgr.Plan(context.Background(), "admin", PlanRequest{NodeID: 31, NewIPv4: "198.51.100.31", SkipGateProbe: true})
+		if err != nil {
+			t.Fatalf("Plan node 31: %v", err)
+		}
+		if _, err := mgr.Gate(context.Background(), "admin", rot30.ID); err != nil {
+			t.Fatalf("Gate node 30: %v", err)
+		}
+		if _, err := mgr.Gate(context.Background(), "admin", rot31.ID); err != nil {
+			t.Fatalf("Gate node 31: %v", err)
+		}
+
+		var wg sync.WaitGroup
+		errs := make([]error, 2)
+		wg.Add(2)
+		go func() {
+			defer wg.Done()
+			_, errs[0] = mgr.Cutover(context.Background(), "admin", rot30.ID)
+		}()
+		go func() {
+			defer wg.Done()
+			_, errs[1] = mgr.Cutover(context.Background(), "admin", rot31.ID)
+		}()
+		wg.Wait()
+
+		if errs[0] != nil || errs[1] != nil {
+			t.Fatalf("expected concurrent cross-node cutovers to succeed, got errs=%v", errs)
+		}
+	})
+
+	t.Run("concurrent_plan_race_same_node_allows_only_one", func(t *testing.T) {
+		t.Parallel()
+		store := newMemRotationStore()
+		nodes := &memNodeUpdater{
+			nodes: map[int64]*NodeRecord{
+				35: {ID: 35, Name: "node-35", PublicIPv4: "192.0.2.35", Enabled: true},
+			},
+		}
+		mgr, err := NewRotationManager(RotationManagerConfig{
+			Store:      store,
+			Nodes:      nodes,
+			Reconciler: &mockReconciler{},
+			Prober:     &fakeProber{},
+		})
+		if err != nil {
+			t.Fatalf("NewRotationManager: %v", err)
+		}
+
+		const workers = 16
+		start := make(chan struct{})
+		var succeeded atomic.Int32
+		var busy atomic.Int32
+		var otherErr atomic.Int32
+		var wg sync.WaitGroup
+		wg.Add(workers)
+		for i := 0; i < workers; i++ {
+			go func() {
+				defer wg.Done()
+				<-start
+				_, err := mgr.Plan(context.Background(), "admin", PlanRequest{
+					NodeID:        35,
+					NewIPv4:       "203.0.113.35",
+					SkipGateProbe: true,
+				})
+				switch {
+				case err == nil:
+					succeeded.Add(1)
+				case errors.Is(err, ErrRotationBusy):
+					busy.Add(1)
+				default:
+					otherErr.Add(1)
+				}
+			}()
+		}
+		close(start)
+		wg.Wait()
+
+		if succeeded.Load() != 1 || busy.Load() != workers-1 || otherErr.Load() != 0 {
+			t.Fatalf("expected exactly 1 success and %d ErrRotationBusy, got ok=%d busy=%d other=%d",
+				workers-1, succeeded.Load(), busy.Load(), otherErr.Load())
+		}
+	})
+
+	t.Run("verify_autorollback_holds_node_lock_continuously", func(t *testing.T) {
+		t.Parallel()
+		store := newMemRotationStore()
+		rbEntered := make(chan struct{})
+		rbRelease := make(chan struct{})
+		var callCount atomic.Int32
+
+		nodes := &memNodeUpdater{
+			nodes: map[int64]*NodeRecord{
+				36: {ID: 36, Name: "node-36", PublicIPv4: "192.0.2.36", Enabled: true},
+			},
+			onUpdate: func(_ int64, _, _ string) error {
+				// 1st update is Cutover; 2nd update is AutoRollback inside Verify.
+				if callCount.Add(1) == 2 {
+					close(rbEntered)
+					<-rbRelease
+				}
+				return nil
+			},
+		}
+		prober := &fakeProber{}
+		prober.set("198.51.100.36", false, "probe timeout")
+
+		mgr, err := NewRotationManager(RotationManagerConfig{
+			Store:      store,
+			Nodes:      nodes,
+			Reconciler: &mockReconciler{},
+			Prober:     prober,
+		})
+		if err != nil {
+			t.Fatalf("NewRotationManager: %v", err)
+		}
+
+		rot, err := mgr.Plan(context.Background(), "admin", PlanRequest{
+			NodeID:        36,
+			NewIPv4:       "198.51.100.36",
+			SkipGateProbe: true,
+			AutoRollback:  true,
+		})
+		if err != nil {
+			t.Fatalf("Plan: %v", err)
+		}
+		if _, err := mgr.Gate(context.Background(), "admin", rot.ID); err != nil {
+			t.Fatalf("Gate: %v", err)
+		}
+		if _, err := mgr.Cutover(context.Background(), "admin", rot.ID); err != nil {
+			t.Fatalf("Cutover: %v", err)
+		}
+
+		var wg sync.WaitGroup
+		var verRes *VerifyResult
+		var verErr error
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			verRes, verErr = mgr.Verify(context.Background(), "admin", rot.ID)
+		}()
+
+		<-rbEntered
+		// During AutoRollback inside Verify, Plan for node 36 must be rejected with ErrRotationBusy.
+		if _, err := mgr.Plan(context.Background(), "admin", PlanRequest{
+			NodeID:        36,
+			NewIPv4:       "203.0.113.36",
+			SkipGateProbe: true,
+		}); !errors.Is(err, ErrRotationBusy) {
+			t.Fatalf("expected ErrRotationBusy during Verify AutoRollback, got %v", err)
+		}
+		close(rbRelease)
+		wg.Wait()
+
+		if !errors.Is(verErr, ErrVerifyFailed) || verRes == nil || !verRes.RolledBack || verRes.Rotation.State != StateRolledBack {
+			t.Fatalf("expected auto-rolled back verify result, got res=%+v err=%v", verRes, verErr)
+		}
+		// After Verify+AutoRollback finishes, a new rotation can be planned on node 36.
+		if _, err := mgr.Plan(context.Background(), "admin", PlanRequest{
+			NodeID:        36,
+			NewIPv4:       "203.0.113.36",
+			SkipGateProbe: true,
+		}); err != nil {
+			t.Fatalf("expected Plan after AutoRollback completion to succeed, got %v", err)
+		}
+	})
 }

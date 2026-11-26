@@ -141,6 +141,9 @@ func TestBuildXrayOutbound_AllProtocolsAndDeterminism(t *testing.T) {
 				if settings["secretKey"] != wgPriv || int(settings["mtu"].(float64)) != 1380 {
 					t.Fatalf("unexpected wg settings: %#v", settings)
 				}
+				if noKernelTun, ok := settings["noKernelTun"].(bool); !ok || !noKernelTun {
+					t.Fatalf("expected wireguard settings.noKernelTun=true, got %#v", settings["noKernelTun"])
+				}
 				peer := settings["peers"].([]any)[0].(map[string]any)
 				if peer["publicKey"] != wgPub || peer["preSharedKey"] != wgPSK || peer["endpoint"] != "[2001:db8::70]:51820" {
 					t.Fatalf("unexpected wg peer: %#v", peer)
@@ -213,4 +216,108 @@ func TestBuildXrayOutbound_RejectsInvalidTags(t *testing.T) {
 			t.Fatalf("expected ErrInvalidTag for %q, got %v", badTag, err)
 		}
 	}
+}
+
+func TestBuildXrayOutbound_VLESSXHTTPExtraAndWireGuardNoKernelTun(t *testing.T) {
+	t.Parallel()
+
+	const testUUID = "11111111-2222-4333-8444-555555555555"
+	realityPub := generateTestRealityPubKey(t)
+
+	t.Run("vless_xhttp_extra_xPaddingBytes", func(t *testing.T) {
+		t.Parallel()
+		raw := fmt.Sprintf(
+			"vless://%s@203.0.113.10:443?encryption=none&security=reality&sni=cdn.example.com&fp=chrome&pbk=%s&sid=01ab&type=xhttp&mode=stream-one&path=%%2Fxhttp&extra=%%7B%%22xPaddingBytes%%22%%3A%%22100-1000%%22%%7D#WaygateLink",
+			testUUID, realityPub,
+		)
+		parsed, err := ParseAndValidate(raw, ValidateOptions{})
+		if err != nil {
+			t.Fatalf("ParseAndValidate failed: %v", err)
+		}
+
+		out, err := parsed.BuildXrayOutbound("egress-1")
+		if err != nil {
+			t.Fatalf("BuildXrayOutbound failed: %v", err)
+		}
+
+		// Rebuilding via NormalizedConfig must produce identical deterministic bytes.
+		rebuilt, err := (&ParsedUpstream{NormalizedConfig: parsed.NormalizedConfig}).BuildXrayOutbound("egress-1")
+		if err != nil {
+			t.Fatalf("BuildXrayOutbound from NormalizedConfig failed: %v", err)
+		}
+		if !bytes.Equal(out, rebuilt) {
+			t.Fatalf("outbound JSON mismatch after NormalizedConfig round-trip:\norig: %s\nrebuilt: %s", out, rebuilt)
+		}
+
+		var obj map[string]any
+		if err := json.Unmarshal(out, &obj); err != nil {
+			t.Fatalf("unmarshal outbound: %v", err)
+		}
+		stream := obj["streamSettings"].(map[string]any)
+		xs := stream["xhttpSettings"].(map[string]any)
+		if xs["path"] != "/xhttp" || xs["mode"] != "stream-one" || xs["xPaddingBytes"] != "100-1000" {
+			t.Fatalf("unexpected xhttpSettings: %#v", xs)
+		}
+	})
+
+	t.Run("vless_xhttp_extra_all_safe_fields", func(t *testing.T) {
+		t.Parallel()
+		raw := fmt.Sprintf(
+			"vless://%s@203.0.113.11:443?security=reality&sni=cdn.example.com&fp=chrome&pbk=%s&type=xhttp&path=%%2Fapi&extra=%%7B%%22xPaddingBytes%%22%%3A%%22100-1000%%22%%2C%%22scMaxEachPostBytes%%22%%3A1000000%%2C%%22scMinPostsIntervalMs%%22%%3A%%2210-50%%22%%2C%%22scMaxBufferedPosts%%22%%3A30%%2C%%22noGRPCHeader%%22%%3Atrue%%2C%%22noSSEHeader%%22%%3Atrue%%2C%%22xmux%%22%%3A%%7B%%22maxConcurrency%%22%%3A%%2216-32%%22%%2C%%22maxConnections%%22%%3A0%%2C%%22cMaxReuseTimes%%22%%3A%%2264-128%%22%%2C%%22hMaxRequestTimes%%22%%3A%%22600-900%%22%%2C%%22hMaxReusableSecs%%22%%3A%%221800-3000%%22%%2C%%22hKeepAlivePeriod%%22%%3A60%%7D%%7D",
+			testUUID, realityPub,
+		)
+		parsed, err := ParseAndValidate(raw, ValidateOptions{})
+		if err != nil {
+			t.Fatalf("ParseAndValidate failed: %v", err)
+		}
+		out, err := parsed.BuildXrayOutbound("egress-2")
+		if err != nil {
+			t.Fatalf("BuildXrayOutbound failed: %v", err)
+		}
+		var obj map[string]any
+		if err := json.Unmarshal(out, &obj); err != nil {
+			t.Fatalf("unmarshal outbound: %v", err)
+		}
+		xs := obj["streamSettings"].(map[string]any)["xhttpSettings"].(map[string]any)
+		if xs["xPaddingBytes"] != "100-1000" ||
+			xs["scMaxEachPostBytes"] != "1000000" ||
+			xs["scMinPostsIntervalMs"] != "10-50" ||
+			int(xs["scMaxBufferedPosts"].(float64)) != 30 ||
+			xs["noGRPCHeader"] != true ||
+			xs["noSSEHeader"] != true {
+			t.Fatalf("unexpected xhttpSettings: %#v", xs)
+		}
+		xmux := xs["xmux"].(map[string]any)
+		if xmux["maxConcurrency"] != "16-32" ||
+			xmux["maxConnections"] != "0" ||
+			xmux["cMaxReuseTimes"] != "64-128" ||
+			xmux["hMaxRequestTimes"] != "600-900" ||
+			xmux["hMaxReusableSecs"] != "1800-3000" ||
+			int(xmux["hKeepAlivePeriod"].(float64)) != 60 {
+			t.Fatalf("unexpected xmux settings: %#v", xmux)
+		}
+	})
+
+	t.Run("wireguard_always_sets_noKernelTun_true", func(t *testing.T) {
+		t.Parallel()
+		wgPriv := generateTestWGKey(t)
+		wgPub := generateTestWGKey(t)
+		raw := fmt.Sprintf("[Interface]\nPrivateKey = %s\nAddress = 10.250.0.2/32\n\n[Peer]\nPublicKey = %s\nEndpoint = 203.0.113.71:51820\n", wgPriv, wgPub)
+		parsed, err := ParseAndValidate(raw, ValidateOptions{})
+		if err != nil {
+			t.Fatalf("ParseAndValidate wireguard failed: %v", err)
+		}
+		out, err := parsed.BuildXrayOutbound("egress-wg")
+		if err != nil {
+			t.Fatalf("BuildXrayOutbound wireguard failed: %v", err)
+		}
+		var obj map[string]any
+		if err := json.Unmarshal(out, &obj); err != nil {
+			t.Fatalf("unmarshal outbound: %v", err)
+		}
+		settings := obj["settings"].(map[string]any)
+		if noKernelTun, ok := settings["noKernelTun"].(bool); !ok || !noKernelTun {
+			t.Fatalf("expected wireguard settings.noKernelTun=true, got %#v (raw=%s)", settings["noKernelTun"], out)
+		}
+	})
 }
