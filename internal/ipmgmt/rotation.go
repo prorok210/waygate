@@ -28,7 +28,8 @@ const (
 var (
 	// ErrInvalidTransition is returned when a rotation action is invalid for the current state.
 	ErrInvalidTransition = errors.New("invalid rotation state transition")
-	// ErrRotationBusy is returned when another operation is already executing for the rotation.
+	// ErrRotationBusy is returned when another operation is already executing for
+	// the rotation or node, or when a non-terminal rotation already exists for the node.
 	ErrRotationBusy = errors.New("rotation operation already in progress")
 	// ErrGateFailed is returned when one or more pre-cutover gate checks fail.
 	ErrGateFailed = errors.New("rotation gate failed")
@@ -69,6 +70,24 @@ type RotationStore interface {
 	CreateRotation(ctx context.Context, rot *Rotation) (int64, error)
 	GetRotation(ctx context.Context, id int64) (*Rotation, error)
 	UpdateRotation(ctx context.Context, rot *Rotation) error
+}
+
+// RotationLister is an optional extension of RotationStore allowing
+// RotationManager.Plan to inspect existing rotations for a node so overlapping
+// non-terminal rotations are rejected even across process restarts.
+type RotationLister interface {
+	ListRotationsByNode(ctx context.Context, nodeID int64, limit int) ([]*Rotation, error)
+}
+
+const activeRotationListLimit = 1000
+
+func isNonTerminalRotationState(state RotationState) bool {
+	switch state {
+	case StateCompleted, StateRolledBack, StateFailed:
+		return false
+	default:
+		return true
+	}
 }
 
 // NodeUpdater reads and updates node public IPv4/IPv6 addresses in the control plane store.
@@ -210,8 +229,10 @@ type RotationManager struct {
 	audit      AuditRecorder
 	now        func() time.Time
 
-	mu       sync.Mutex
-	inFlight map[int64]bool
+	mu           sync.Mutex
+	inFlight     map[int64]bool
+	nodeInFlight map[int64]bool
+	activeByNode map[int64]int64
 }
 
 // NewRotationManager creates a RotationManager with fail-closed dependency checks.
@@ -233,29 +254,139 @@ func NewRotationManager(cfg RotationManagerConfig) (*RotationManager, error) {
 		nowFn = func() time.Time { return time.Now().UTC() }
 	}
 	return &RotationManager{
-		store:      cfg.Store,
-		nodes:      cfg.Nodes,
-		reconciler: cfg.Reconciler,
-		prober:     cfg.Prober,
-		providers:  cfg.Providers,
-		audit:      cfg.Audit,
-		now:        nowFn,
-		inFlight:   make(map[int64]bool),
+		store:        cfg.Store,
+		nodes:        cfg.Nodes,
+		reconciler:   cfg.Reconciler,
+		prober:       cfg.Prober,
+		providers:    cfg.Providers,
+		audit:        cfg.Audit,
+		now:          nowFn,
+		inFlight:     make(map[int64]bool),
+		nodeInFlight: make(map[int64]bool),
+		activeByNode: make(map[int64]int64),
 	}, nil
 }
 
-func (m *RotationManager) acquireRotation(rotationID int64) (func(), error) {
+func (m *RotationManager) acquireNode(nodeID int64) (func(), error) {
 	m.mu.Lock()
-	defer m.mu.Unlock()
+	if m.nodeInFlight[nodeID] {
+		m.mu.Unlock()
+		return nil, fmt.Errorf("%w: node %d", ErrRotationBusy, nodeID)
+	}
+	m.nodeInFlight[nodeID] = true
+	m.mu.Unlock()
+
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			m.mu.Lock()
+			delete(m.nodeInFlight, nodeID)
+			m.mu.Unlock()
+		})
+	}, nil
+}
+
+// acquireRotationAndNode reserves both rotationID and its target nodeID without
+// holding m.mu across store I/O, guaranteeing race-free and deadlock-free mutual
+// exclusion across all operations targeting the same rotation or node.
+func (m *RotationManager) acquireRotationAndNode(ctx context.Context, rotationID int64) (*Rotation, func(), error) {
+	m.mu.Lock()
 	if m.inFlight[rotationID] {
-		return nil, fmt.Errorf("%w: rotation %d", ErrRotationBusy, rotationID)
+		m.mu.Unlock()
+		return nil, nil, fmt.Errorf("%w: rotation %d", ErrRotationBusy, rotationID)
 	}
 	m.inFlight[rotationID] = true
-	return func() {
+	m.mu.Unlock()
+
+	rot, err := m.store.GetRotation(ctx, rotationID)
+	if err != nil {
 		m.mu.Lock()
 		delete(m.inFlight, rotationID)
 		m.mu.Unlock()
-	}, nil
+		return nil, nil, fmt.Errorf("load rotation %d: %w", rotationID, err)
+	}
+	if rot == nil {
+		m.mu.Lock()
+		delete(m.inFlight, rotationID)
+		m.mu.Unlock()
+		return nil, nil, fmt.Errorf("%w: rotation %d", ErrNotFound, rotationID)
+	}
+
+	nodeID := rot.NodeID
+	m.mu.Lock()
+	if m.nodeInFlight[nodeID] {
+		delete(m.inFlight, rotationID)
+		m.mu.Unlock()
+		return nil, nil, fmt.Errorf("%w: node %d", ErrRotationBusy, nodeID)
+	}
+	m.nodeInFlight[nodeID] = true
+	if isNonTerminalRotationState(rot.State) {
+		m.activeByNode[nodeID] = rot.ID
+	}
+	m.mu.Unlock()
+
+	var once sync.Once
+	release := func() {
+		once.Do(func() {
+			m.mu.Lock()
+			delete(m.nodeInFlight, nodeID)
+			delete(m.inFlight, rotationID)
+			m.mu.Unlock()
+		})
+	}
+	return rot, release, nil
+}
+
+func (m *RotationManager) setActiveNode(nodeID, rotationID int64) {
+	m.mu.Lock()
+	m.activeByNode[nodeID] = rotationID
+	m.mu.Unlock()
+}
+
+func (m *RotationManager) clearActiveNode(nodeID, rotationID int64) {
+	m.mu.Lock()
+	if m.activeByNode[nodeID] == rotationID {
+		delete(m.activeByNode, nodeID)
+	}
+	m.mu.Unlock()
+}
+
+// ensureNoActiveRotationForNode verifies no non-terminal rotation exists for nodeID.
+// Caller must already hold m.nodeInFlight[nodeID].
+func (m *RotationManager) ensureNoActiveRotationForNode(ctx context.Context, nodeID int64) error {
+	if lister, ok := m.store.(RotationLister); ok {
+		rotations, err := lister.ListRotationsByNode(ctx, nodeID, activeRotationListLimit)
+		if err != nil {
+			return fmt.Errorf("list rotations for node %d: %w", nodeID, err)
+		}
+		for _, rot := range rotations {
+			if rot != nil && rot.NodeID == nodeID && isNonTerminalRotationState(rot.State) {
+				return fmt.Errorf("%w: node %d already has active rotation %d (%s)", ErrRotationBusy, nodeID, rot.ID, rot.State)
+			}
+		}
+		return nil
+	}
+
+	m.mu.Lock()
+	activeID, hasActive := m.activeByNode[nodeID]
+	m.mu.Unlock()
+	if !hasActive {
+		return nil
+	}
+
+	cur, err := m.store.GetRotation(ctx, activeID)
+	if err != nil {
+		if errors.Is(err, ErrNotFound) {
+			m.clearActiveNode(nodeID, activeID)
+			return nil
+		}
+		return fmt.Errorf("load active rotation %d for node %d: %w", activeID, nodeID, err)
+	}
+	if cur != nil && cur.NodeID == nodeID && isNonTerminalRotationState(cur.State) {
+		return fmt.Errorf("%w: node %d already has active rotation %d (%s)", ErrRotationBusy, nodeID, cur.ID, cur.State)
+	}
+	m.clearActiveNode(nodeID, activeID)
+	return nil
 }
 
 func (m *RotationManager) resolveIPProvider(ctx context.Context, providerID *int64) (Provider, error) {
@@ -302,6 +433,16 @@ func (m *RotationManager) Plan(ctx context.Context, actor string, req PlanReques
 	}
 	if req.NodeID <= 0 {
 		return nil, fmt.Errorf("%w: node_id must be > 0", ErrInvalidConfig)
+	}
+
+	releaseNode, err := m.acquireNode(req.NodeID)
+	if err != nil {
+		return nil, err
+	}
+	defer releaseNode()
+
+	if err := m.ensureNoActiveRotationForNode(ctx, req.NodeID); err != nil {
+		return nil, err
 	}
 
 	node, err := m.nodes.GetNode(ctx, req.NodeID)
@@ -485,6 +626,7 @@ func (m *RotationManager) Plan(ctx context.Context, actor string, req PlanReques
 		return nil, fmt.Errorf("create rotation: %w", err)
 	}
 	rot.ID = id
+	m.setActiveNode(rot.NodeID, rot.ID)
 
 	m.recordAudit(ctx, actor, "ip_rotation.plan", rot.ID, map[string]any{
 		"node_id":       rot.NodeID,
@@ -507,16 +649,12 @@ func (m *RotationManager) Gate(ctx context.Context, actor string, rotationID int
 	if actor == "" {
 		return nil, fmt.Errorf("%w: actor is required", ErrInvalidConfig)
 	}
-	release, err := m.acquireRotation(rotationID)
+	rot, release, err := m.acquireRotationAndNode(ctx, rotationID)
 	if err != nil {
 		return nil, err
 	}
 	defer release()
 
-	rot, err := m.store.GetRotation(ctx, rotationID)
-	if err != nil {
-		return nil, fmt.Errorf("load rotation %d: %w", rotationID, err)
-	}
 	if rot.State != StatePlanned {
 		return nil, fmt.Errorf("%w: Gate requires state %q, got %q", ErrInvalidTransition, StatePlanned, rot.State)
 	}
@@ -639,16 +777,12 @@ func (m *RotationManager) Cutover(ctx context.Context, actor string, rotationID 
 	if actor == "" {
 		return nil, fmt.Errorf("%w: actor is required", ErrInvalidConfig)
 	}
-	release, err := m.acquireRotation(rotationID)
+	rot, release, err := m.acquireRotationAndNode(ctx, rotationID)
 	if err != nil {
 		return nil, err
 	}
 	defer release()
 
-	rot, err := m.store.GetRotation(ctx, rotationID)
-	if err != nil {
-		return nil, fmt.Errorf("load rotation %d: %w", rotationID, err)
-	}
 	if rot.State != StateGated && rot.State != StateCuttingOver {
 		return nil, fmt.Errorf("%w: Cutover requires state %q or %q, got %q", ErrInvalidTransition, StateGated, StateCuttingOver, rot.State)
 	}
@@ -892,24 +1026,18 @@ func (m *RotationManager) Verify(ctx context.Context, actor string, rotationID i
 	if actor == "" {
 		return nil, fmt.Errorf("%w: actor is required", ErrInvalidConfig)
 	}
-	release, err := m.acquireRotation(rotationID)
+	rot, release, err := m.acquireRotationAndNode(ctx, rotationID)
 	if err != nil {
 		return nil, err
 	}
+	defer release()
 
-	rot, err := m.store.GetRotation(ctx, rotationID)
-	if err != nil {
-		release()
-		return nil, fmt.Errorf("load rotation %d: %w", rotationID, err)
-	}
 	if rot.State != StateVerifying {
-		release()
 		return nil, fmt.Errorf("%w: Verify requires state %q, got %q", ErrInvalidTransition, StateVerifying, rot.State)
 	}
 
 	var plan RotationPlan
 	if err := decodeStrictJSON([]byte(rot.PlanJSON), &plan); err != nil {
-		release()
 		return nil, fmt.Errorf("decode plan_json: %w", err)
 	}
 
@@ -939,7 +1067,6 @@ func (m *RotationManager) Verify(ctx context.Context, actor string, rotationID i
 		probeOne(rot.NewIPv6, FamilyIPv6)
 	}
 	if len(results) == 0 {
-		release()
 		return nil, fmt.Errorf("%w: no target IPs recorded for verification", ErrVerifyFailed)
 	}
 
@@ -948,10 +1075,9 @@ func (m *RotationManager) Verify(ctx context.Context, actor string, rotationID i
 		rot.State = StateCompleted
 		rot.Error = ""
 		if err := m.store.UpdateRotation(ctx, rot); err != nil {
-			release()
 			return nil, fmt.Errorf("persist completed state: %w", err)
 		}
-		release()
+		m.clearActiveNode(rot.NodeID, rot.ID)
 		m.recordAudit(ctx, actor, "ip_rotation.completed", rot.ID, map[string]any{
 			"node_id":  rot.NodeID,
 			"new_ipv4": rot.NewIPv4,
@@ -964,7 +1090,6 @@ func (m *RotationManager) Verify(ctx context.Context, actor string, rotationID i
 	rot.State = StateFailed
 	rot.Error = verifyErrMsg
 	if err := m.store.UpdateRotation(ctx, rot); err != nil {
-		release()
 		return &VerifyResult{Rotation: cloneRotation(rot), OK: false, Checks: results}, fmt.Errorf("persist failed state: %w", err)
 	}
 	m.recordAudit(ctx, actor, "ip_rotation.verify_failed", rot.ID, map[string]any{
@@ -972,10 +1097,11 @@ func (m *RotationManager) Verify(ctx context.Context, actor string, rotationID i
 		"error":         verifyErrMsg,
 		"auto_rollback": plan.AutoRollback,
 	})
-	release()
 
 	if plan.AutoRollback {
-		rolledRot, rbErr := m.Rollback(ctx, actor, rotationID)
+		// Execute rollback while still holding both the rotation and node locks
+		// so no concurrent Plan/Cutover can slip in between Verify failure and rollback.
+		rolledRot, rbErr := m.rollbackLocked(ctx, actor, rot)
 		if rbErr != nil {
 			return &VerifyResult{
 				Rotation:   rolledRot,
@@ -992,6 +1118,7 @@ func (m *RotationManager) Verify(ctx context.Context, actor string, rotationID i
 		}, fmt.Errorf("%w: %s (auto-rolled back)", ErrVerifyFailed, verifyErrMsg)
 	}
 
+	m.clearActiveNode(rot.NodeID, rot.ID)
 	return &VerifyResult{Rotation: cloneRotation(rot), OK: false, Checks: results}, fmt.Errorf("%w: %s", ErrVerifyFailed, verifyErrMsg)
 }
 
@@ -1004,16 +1131,16 @@ func (m *RotationManager) Rollback(ctx context.Context, actor string, rotationID
 	if actor == "" {
 		return nil, fmt.Errorf("%w: actor is required", ErrInvalidConfig)
 	}
-	release, err := m.acquireRotation(rotationID)
+	rot, release, err := m.acquireRotationAndNode(ctx, rotationID)
 	if err != nil {
 		return nil, err
 	}
 	defer release()
 
-	rot, err := m.store.GetRotation(ctx, rotationID)
-	if err != nil {
-		return nil, fmt.Errorf("load rotation %d: %w", rotationID, err)
-	}
+	return m.rollbackLocked(ctx, actor, rot)
+}
+
+func (m *RotationManager) rollbackLocked(ctx context.Context, actor string, rot *Rotation) (*Rotation, error) {
 	switch rot.State {
 	case StateCuttingOver, StateVerifying, StateFailed, StateRollingBack:
 		// Allowed rollback source states.
@@ -1043,6 +1170,7 @@ func (m *RotationManager) Rollback(ctx context.Context, actor string, rotationID
 			return nil, fmt.Errorf("enter rolling_back: %w", err)
 		}
 	}
+	m.setActiveNode(rot.NodeID, rot.ID)
 
 	// Step 1: Restore prior node IPs.
 	if !rollback.NodeRestored {
@@ -1155,6 +1283,7 @@ func (m *RotationManager) Rollback(ctx context.Context, actor string, rotationID
 	if err := persistCheckpoint(""); err != nil {
 		return cloneRotation(rot), fmt.Errorf("persist rolled_back state: %w", err)
 	}
+	m.clearActiveNode(rot.NodeID, rot.ID)
 
 	m.recordAudit(ctx, actor, "ip_rotation.rolled_back", rot.ID, map[string]any{
 		"node_id":  rot.NodeID,

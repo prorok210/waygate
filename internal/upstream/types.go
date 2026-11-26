@@ -30,6 +30,7 @@ const (
 const (
 	MaxInputBytes        = 64 * 1024
 	MaxVMessPayloadBytes = 32 * 1024
+	MaxXHTTPExtraBytes   = 4 * 1024
 	MaxNameRunes         = 128
 	MaxTagLen            = 64
 	MaxProbeTimeout      = 10 * time.Second
@@ -116,19 +117,39 @@ type normalizedSpec struct {
 }
 
 type streamSpec struct {
-	Network     string   `json:"network"`
-	Security    string   `json:"security"`
-	SNI         string   `json:"sni,omitempty"`
-	Fingerprint string   `json:"fp,omitempty"`
-	ALPN        []string `json:"alpn,omitempty"`
-	PublicKey   string   `json:"pbk,omitempty"`
-	ShortID     string   `json:"sid,omitempty"`
-	SpiderX     string   `json:"spx,omitempty"`
-	Path        string   `json:"path,omitempty"`
-	Host        string   `json:"host,omitempty"`
-	Mode        string   `json:"mode,omitempty"`
-	ServiceName string   `json:"service_name,omitempty"`
-	Authority   string   `json:"authority,omitempty"`
+	Network     string          `json:"network"`
+	Security    string          `json:"security"`
+	SNI         string          `json:"sni,omitempty"`
+	Fingerprint string          `json:"fp,omitempty"`
+	ALPN        []string        `json:"alpn,omitempty"`
+	PublicKey   string          `json:"pbk,omitempty"`
+	ShortID     string          `json:"sid,omitempty"`
+	SpiderX     string          `json:"spx,omitempty"`
+	Path        string          `json:"path,omitempty"`
+	Host        string          `json:"host,omitempty"`
+	Mode        string          `json:"mode,omitempty"`
+	ServiceName string          `json:"service_name,omitempty"`
+	Authority   string          `json:"authority,omitempty"`
+	XHTTPExtra  *xhttpExtraSpec `json:"xhttp_extra,omitempty"`
+}
+
+type xhttpExtraSpec struct {
+	XPaddingBytes        string         `json:"x_padding_bytes,omitempty"`
+	ScMaxEachPostBytes   string         `json:"sc_max_each_post_bytes,omitempty"`
+	ScMinPostsIntervalMs string         `json:"sc_min_posts_interval_ms,omitempty"`
+	ScMaxBufferedPosts   int64          `json:"sc_max_buffered_posts,omitempty"`
+	NoGRPCHeader         bool           `json:"no_grpc_header,omitempty"`
+	NoSSEHeader          bool           `json:"no_sse_header,omitempty"`
+	XMux                 *xhttpXMuxSpec `json:"xmux,omitempty"`
+}
+
+type xhttpXMuxSpec struct {
+	MaxConcurrency   string `json:"max_concurrency,omitempty"`
+	MaxConnections   string `json:"max_connections,omitempty"`
+	CMaxReuseTimes   string `json:"c_max_reuse_times,omitempty"`
+	HMaxRequestTimes string `json:"h_max_request_times,omitempty"`
+	HMaxReusableSecs string `json:"h_max_reusable_secs,omitempty"`
+	HKeepAlivePeriod int64  `json:"h_keep_alive_period,omitempty"`
 }
 
 type vlessSpec struct {

@@ -186,6 +186,7 @@ func parseVLESS(raw string, opts ValidateOptions) (*ParsedUpstream, error) {
 		"security": {}, "sni": {}, "fp": {}, "pbk": {}, "sid": {}, "spx": {},
 		"flow": {}, "type": {}, "path": {}, "host": {}, "mode": {},
 		"serviceName": {}, "encryption": {}, "alpn": {}, "headerType": {}, "authority": {},
+		"extra": {},
 	}
 	for k := range q {
 		if _, ok := allowedKeys[k]; !ok {
@@ -346,6 +347,18 @@ func parseStreamParams(q map[string]string, defaultSecurity string, allowReality
 		pathVal = ""
 	}
 
+	var xhttpExtra *xhttpExtraSpec
+	if rawExtra := strings.TrimSpace(q["extra"]); rawExtra != "" {
+		if netType != "xhttp" {
+			return streamSpec{}, fmt.Errorf("%w: extra parameter is only valid for xhttp", ErrInvalidConfig)
+		}
+		parsedExtra, err := parseXHTTPExtra(rawExtra)
+		if err != nil {
+			return streamSpec{}, err
+		}
+		xhttpExtra = parsedExtra
+	}
+
 	return streamSpec{
 		Network:     netType,
 		Security:    sec,
@@ -360,7 +373,371 @@ func parseStreamParams(q map[string]string, defaultSecurity string, allowReality
 		Mode:        mode,
 		ServiceName: svcName,
 		Authority:   authority,
+		XHTTPExtra:  xhttpExtra,
 	}, nil
+}
+
+const (
+	maxXHTTPPaddingBytes        int64 = 65536
+	maxXHTTPScMaxEachPostBytes  int64 = 100_000_000
+	maxXHTTPScMinPostsInterval  int64 = 60_000
+	maxXHTTPScMaxBufferedPosts  int64 = 1024
+	maxXHTTPXMuxMaxConcurrency  int64 = 1024
+	maxXHTTPXMuxMaxConnections  int64 = 1024
+	maxXHTTPXMuxCMaxReuseTimes  int64 = 1_000_000
+	maxXHTTPXMuxHMaxRequestTime int64 = 1_000_000
+	maxXHTTPXMuxHMaxReusableSec int64 = 86_400
+	maxXHTTPXMuxHKeepAliveSec   int64 = 86_400
+)
+
+func parseXHTTPExtra(raw string) (*xhttpExtraSpec, error) {
+	if len(raw) > MaxXHTTPExtraBytes {
+		return nil, fmt.Errorf("%w: xhttp extra exceeds maximum allowed size", ErrInvalidConfig)
+	}
+	if hasControlChars(raw) {
+		return nil, fmt.Errorf("%w: control characters in xhttp extra", ErrInvalidConfig)
+	}
+	rawBytes := []byte(raw)
+	if err := checkJSONForNestedProxy(rawBytes); err != nil {
+		return nil, err
+	}
+
+	fields, err := parseStrictJSONObject(rawBytes)
+	if err != nil {
+		return nil, err
+	}
+
+	var spec xhttpExtraSpec
+	for k, v := range fields {
+		switch k {
+		case "xPaddingBytes":
+			r, err := parseXHTTPRangeJSON(v, 0, maxXHTTPPaddingBytes)
+			if err != nil {
+				return nil, fmt.Errorf("%w: invalid xPaddingBytes", ErrInvalidConfig)
+			}
+			spec.XPaddingBytes = r
+		case "scMaxEachPostBytes":
+			r, err := parseXHTTPRangeJSON(v, 0, maxXHTTPScMaxEachPostBytes)
+			if err != nil {
+				return nil, fmt.Errorf("%w: invalid scMaxEachPostBytes", ErrInvalidConfig)
+			}
+			spec.ScMaxEachPostBytes = r
+		case "scMinPostsIntervalMs":
+			r, err := parseXHTTPRangeJSON(v, 0, maxXHTTPScMinPostsInterval)
+			if err != nil {
+				return nil, fmt.Errorf("%w: invalid scMinPostsIntervalMs", ErrInvalidConfig)
+			}
+			spec.ScMinPostsIntervalMs = r
+		case "scMaxBufferedPosts":
+			n, err := parseXHTTPIntJSON(v, 0, maxXHTTPScMaxBufferedPosts)
+			if err != nil {
+				return nil, fmt.Errorf("%w: invalid scMaxBufferedPosts", ErrInvalidConfig)
+			}
+			spec.ScMaxBufferedPosts = n
+		case "noGRPCHeader":
+			b, err := parseXHTTPBoolJSON(v)
+			if err != nil {
+				return nil, fmt.Errorf("%w: invalid noGRPCHeader", ErrInvalidConfig)
+			}
+			spec.NoGRPCHeader = b
+		case "noSSEHeader":
+			b, err := parseXHTTPBoolJSON(v)
+			if err != nil {
+				return nil, fmt.Errorf("%w: invalid noSSEHeader", ErrInvalidConfig)
+			}
+			spec.NoSSEHeader = b
+		case "xmux":
+			xmux, err := parseXHTTPXMuxJSON(v)
+			if err != nil {
+				return nil, err
+			}
+			spec.XMux = xmux
+		default:
+			return nil, fmt.Errorf("%w: unsupported xhttp extra parameter", ErrInvalidConfig)
+		}
+	}
+
+	return validateXHTTPExtraSpec(&spec)
+}
+
+func parseXHTTPXMuxJSON(raw json.RawMessage) (*xhttpXMuxSpec, error) {
+	fields, err := parseStrictJSONObject(raw)
+	if err != nil {
+		return nil, fmt.Errorf("%w: xmux must be a JSON object", ErrInvalidConfig)
+	}
+	var xmux xhttpXMuxSpec
+	for k, v := range fields {
+		switch k {
+		case "maxConcurrency":
+			r, err := parseXHTTPRangeJSON(v, 0, maxXHTTPXMuxMaxConcurrency)
+			if err != nil {
+				return nil, fmt.Errorf("%w: invalid xmux.maxConcurrency", ErrInvalidConfig)
+			}
+			xmux.MaxConcurrency = r
+		case "maxConnections":
+			r, err := parseXHTTPRangeJSON(v, 0, maxXHTTPXMuxMaxConnections)
+			if err != nil {
+				return nil, fmt.Errorf("%w: invalid xmux.maxConnections", ErrInvalidConfig)
+			}
+			xmux.MaxConnections = r
+		case "cMaxReuseTimes":
+			r, err := parseXHTTPRangeJSON(v, 0, maxXHTTPXMuxCMaxReuseTimes)
+			if err != nil {
+				return nil, fmt.Errorf("%w: invalid xmux.cMaxReuseTimes", ErrInvalidConfig)
+			}
+			xmux.CMaxReuseTimes = r
+		case "hMaxRequestTimes":
+			r, err := parseXHTTPRangeJSON(v, 0, maxXHTTPXMuxHMaxRequestTime)
+			if err != nil {
+				return nil, fmt.Errorf("%w: invalid xmux.hMaxRequestTimes", ErrInvalidConfig)
+			}
+			xmux.HMaxRequestTimes = r
+		case "hMaxReusableSecs":
+			r, err := parseXHTTPRangeJSON(v, 0, maxXHTTPXMuxHMaxReusableSec)
+			if err != nil {
+				return nil, fmt.Errorf("%w: invalid xmux.hMaxReusableSecs", ErrInvalidConfig)
+			}
+			xmux.HMaxReusableSecs = r
+		case "hKeepAlivePeriod":
+			n, err := parseXHTTPIntJSON(v, 0, maxXHTTPXMuxHKeepAliveSec)
+			if err != nil {
+				return nil, fmt.Errorf("%w: invalid xmux.hKeepAlivePeriod", ErrInvalidConfig)
+			}
+			xmux.HKeepAlivePeriod = n
+		default:
+			return nil, fmt.Errorf("%w: unsupported xhttp xmux parameter", ErrInvalidConfig)
+		}
+	}
+	if isEmptyXHTTPXMux(&xmux) {
+		return nil, nil
+	}
+	return &xmux, nil
+}
+
+// parseStrictJSONObject decodes a single JSON object while rejecting non-objects,
+// duplicate keys, and trailing tokens.
+func parseStrictJSONObject(raw []byte) (map[string]json.RawMessage, error) {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+	tok, err := dec.Token()
+	if err != nil {
+		return nil, fmt.Errorf("%w: malformed xhttp extra JSON", ErrInvalidConfig)
+	}
+	delim, ok := tok.(json.Delim)
+	if !ok || delim != '{' {
+		return nil, fmt.Errorf("%w: xhttp extra must be a JSON object", ErrInvalidConfig)
+	}
+	fields := make(map[string]json.RawMessage)
+	for dec.More() {
+		keyTok, err := dec.Token()
+		if err != nil {
+			return nil, fmt.Errorf("%w: malformed xhttp extra JSON key", ErrInvalidConfig)
+		}
+		key, ok := keyTok.(string)
+		if !ok {
+			return nil, fmt.Errorf("%w: malformed xhttp extra JSON key", ErrInvalidConfig)
+		}
+		if _, dup := fields[key]; dup {
+			return nil, fmt.Errorf("%w: duplicate key in xhttp extra JSON", ErrInvalidConfig)
+		}
+		var val json.RawMessage
+		if err := dec.Decode(&val); err != nil {
+			return nil, fmt.Errorf("%w: malformed xhttp extra JSON value", ErrInvalidConfig)
+		}
+		fields[key] = bytes.TrimSpace(val)
+	}
+	endTok, err := dec.Token()
+	if err != nil {
+		return nil, fmt.Errorf("%w: malformed xhttp extra JSON", ErrInvalidConfig)
+	}
+	if endDelim, ok := endTok.(json.Delim); !ok || endDelim != '}' {
+		return nil, fmt.Errorf("%w: malformed xhttp extra JSON", ErrInvalidConfig)
+	}
+	if err := ensureJSONEOF(dec); err != nil {
+		return nil, fmt.Errorf("%w: trailing data in xhttp extra JSON", ErrInvalidConfig)
+	}
+	return fields, nil
+}
+
+func parseXHTTPRangeJSON(raw json.RawMessage, minBound, maxBound int64) (string, error) {
+	raw = bytes.TrimSpace(raw)
+	if len(raw) == 0 || bytes.Equal(raw, []byte("null")) {
+		return "", fmt.Errorf("empty range")
+	}
+	if raw[0] == '"' {
+		var s string
+		if err := json.Unmarshal(raw, &s); err != nil {
+			return "", fmt.Errorf("invalid range string")
+		}
+		return validateXHTTPRangeString(s, minBound, maxBound)
+	}
+	n, err := parseXHTTPIntJSON(raw, minBound, maxBound)
+	if err != nil {
+		return "", err
+	}
+	return strconv.FormatInt(n, 10), nil
+}
+
+func validateXHTTPRangeString(s string, minBound, maxBound int64) (string, error) {
+	if s == "" || len(s) > 32 || hasControlChars(s) || strings.TrimSpace(s) != s {
+		return "", fmt.Errorf("invalid range string")
+	}
+	if aStr, bStr, hasDash := strings.Cut(s, "-"); hasDash {
+		if strings.Contains(bStr, "-") {
+			return "", fmt.Errorf("malformed range")
+		}
+		a, err := parseCanonicalNonNegInt(aStr, minBound, maxBound)
+		if err != nil {
+			return "", err
+		}
+		b, err := parseCanonicalNonNegInt(bStr, minBound, maxBound)
+		if err != nil {
+			return "", err
+		}
+		if a > b {
+			return "", fmt.Errorf("inverted range")
+		}
+		return fmt.Sprintf("%d-%d", a, b), nil
+	}
+	n, err := parseCanonicalNonNegInt(s, minBound, maxBound)
+	if err != nil {
+		return "", err
+	}
+	return strconv.FormatInt(n, 10), nil
+}
+
+func parseXHTTPIntJSON(raw json.RawMessage, minBound, maxBound int64) (int64, error) {
+	raw = bytes.TrimSpace(raw)
+	if len(raw) == 0 {
+		return 0, fmt.Errorf("empty integer")
+	}
+	return parseCanonicalNonNegInt(string(raw), minBound, maxBound)
+}
+
+func parseCanonicalNonNegInt(s string, minBound, maxBound int64) (int64, error) {
+	if s == "" || len(s) > 12 || !isAllDigits(s) {
+		return 0, fmt.Errorf("invalid integer")
+	}
+	if len(s) > 1 && s[0] == '0' {
+		return 0, fmt.Errorf("leading zero in integer")
+	}
+	n, err := strconv.ParseInt(s, 10, 64)
+	if err != nil || n < minBound || n > maxBound {
+		return 0, fmt.Errorf("integer out of bounds")
+	}
+	return n, nil
+}
+
+func parseXHTTPBoolJSON(raw json.RawMessage) (bool, error) {
+	raw = bytes.TrimSpace(raw)
+	switch {
+	case bytes.Equal(raw, []byte("true")):
+		return true, nil
+	case bytes.Equal(raw, []byte("false")):
+		return false, nil
+	default:
+		return false, fmt.Errorf("invalid boolean")
+	}
+}
+
+func validateXHTTPExtraSpec(ex *xhttpExtraSpec) (*xhttpExtraSpec, error) {
+	if ex == nil {
+		return nil, nil
+	}
+	out := *ex
+	if out.XPaddingBytes != "" {
+		v, err := validateXHTTPRangeString(out.XPaddingBytes, 0, maxXHTTPPaddingBytes)
+		if err != nil {
+			return nil, fmt.Errorf("%w: invalid xPaddingBytes", ErrInvalidConfig)
+		}
+		out.XPaddingBytes = v
+	}
+	if out.ScMaxEachPostBytes != "" {
+		v, err := validateXHTTPRangeString(out.ScMaxEachPostBytes, 0, maxXHTTPScMaxEachPostBytes)
+		if err != nil {
+			return nil, fmt.Errorf("%w: invalid scMaxEachPostBytes", ErrInvalidConfig)
+		}
+		out.ScMaxEachPostBytes = v
+	}
+	if out.ScMinPostsIntervalMs != "" {
+		v, err := validateXHTTPRangeString(out.ScMinPostsIntervalMs, 0, maxXHTTPScMinPostsInterval)
+		if err != nil {
+			return nil, fmt.Errorf("%w: invalid scMinPostsIntervalMs", ErrInvalidConfig)
+		}
+		out.ScMinPostsIntervalMs = v
+	}
+	if out.ScMaxBufferedPosts < 0 || out.ScMaxBufferedPosts > maxXHTTPScMaxBufferedPosts {
+		return nil, fmt.Errorf("%w: invalid scMaxBufferedPosts", ErrInvalidConfig)
+	}
+	if out.XMux != nil {
+		xm := *out.XMux
+		if xm.MaxConcurrency != "" {
+			v, err := validateXHTTPRangeString(xm.MaxConcurrency, 0, maxXHTTPXMuxMaxConcurrency)
+			if err != nil {
+				return nil, fmt.Errorf("%w: invalid xmux.maxConcurrency", ErrInvalidConfig)
+			}
+			xm.MaxConcurrency = v
+		}
+		if xm.MaxConnections != "" {
+			v, err := validateXHTTPRangeString(xm.MaxConnections, 0, maxXHTTPXMuxMaxConnections)
+			if err != nil {
+				return nil, fmt.Errorf("%w: invalid xmux.maxConnections", ErrInvalidConfig)
+			}
+			xm.MaxConnections = v
+		}
+		if xm.CMaxReuseTimes != "" {
+			v, err := validateXHTTPRangeString(xm.CMaxReuseTimes, 0, maxXHTTPXMuxCMaxReuseTimes)
+			if err != nil {
+				return nil, fmt.Errorf("%w: invalid xmux.cMaxReuseTimes", ErrInvalidConfig)
+			}
+			xm.CMaxReuseTimes = v
+		}
+		if xm.HMaxRequestTimes != "" {
+			v, err := validateXHTTPRangeString(xm.HMaxRequestTimes, 0, maxXHTTPXMuxHMaxRequestTime)
+			if err != nil {
+				return nil, fmt.Errorf("%w: invalid xmux.hMaxRequestTimes", ErrInvalidConfig)
+			}
+			xm.HMaxRequestTimes = v
+		}
+		if xm.HMaxReusableSecs != "" {
+			v, err := validateXHTTPRangeString(xm.HMaxReusableSecs, 0, maxXHTTPXMuxHMaxReusableSec)
+			if err != nil {
+				return nil, fmt.Errorf("%w: invalid xmux.hMaxReusableSecs", ErrInvalidConfig)
+			}
+			xm.HMaxReusableSecs = v
+		}
+		if xm.HKeepAlivePeriod < 0 || xm.HKeepAlivePeriod > maxXHTTPXMuxHKeepAliveSec {
+			return nil, fmt.Errorf("%w: invalid xmux.hKeepAlivePeriod", ErrInvalidConfig)
+		}
+		if isEmptyXHTTPXMux(&xm) {
+			out.XMux = nil
+		} else {
+			out.XMux = &xm
+		}
+	}
+	if isEmptyXHTTPExtra(&out) {
+		return nil, nil
+	}
+	return &out, nil
+}
+
+func isEmptyXHTTPXMux(x *xhttpXMuxSpec) bool {
+	return x == nil || (x.MaxConcurrency == "" &&
+		x.MaxConnections == "" &&
+		x.CMaxReuseTimes == "" &&
+		x.HMaxRequestTimes == "" &&
+		x.HMaxReusableSecs == "" &&
+		x.HKeepAlivePeriod == 0)
+}
+
+func isEmptyXHTTPExtra(e *xhttpExtraSpec) bool {
+	return e == nil || (e.XPaddingBytes == "" &&
+		e.ScMaxEachPostBytes == "" &&
+		e.ScMinPostsIntervalMs == "" &&
+		e.ScMaxBufferedPosts == 0 &&
+		!e.NoGRPCHeader &&
+		!e.NoSSEHeader &&
+		isEmptyXHTTPXMux(e.XMux))
 }
 
 // flexInt decodes a JSON number or numeric string (common in v2rayN VMess JSON).
@@ -1604,6 +1981,16 @@ func validateNormalizedStream(s *streamSpec, allowReality bool) error {
 	}
 	if _, err := validateTransportHost(s.Authority); err != nil {
 		return err
+	}
+	if s.XHTTPExtra != nil {
+		if s.Network != "xhttp" {
+			return fmt.Errorf("%w: xhttp_extra is only valid for xhttp transport", ErrInvalidConfig)
+		}
+		normExtra, err := validateXHTTPExtraSpec(s.XHTTPExtra)
+		if err != nil {
+			return err
+		}
+		s.XHTTPExtra = normExtra
 	}
 	return nil
 }
