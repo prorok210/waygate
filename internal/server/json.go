@@ -1,0 +1,250 @@
+package server
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/prorok210/waygate/internal/store"
+)
+
+const (
+	// maxJSONBodyBytes strictly bounds request payloads to 1 MiB.
+	maxJSONBodyBytes int64 = 1 << 20
+)
+
+var (
+	errPayloadTooLarge = errors.New("request body exceeds 1 MiB limit")
+	errInvalidJSON     = errors.New("invalid JSON request body")
+)
+
+// ErrorEnvelope is the canonical JSON error format across all /api/v1/* endpoints.
+type ErrorEnvelope struct {
+	Code  string `json:"code"`
+	Error string `json:"error"`
+}
+
+// ListEnvelope wraps every list response array in {"items": [...]}.
+type ListEnvelope[T any] struct {
+	Items []T `json:"items"`
+}
+
+// OKResponse is returned by logout and DELETE endpoints.
+type OKResponse struct {
+	OK bool `json:"ok"`
+}
+
+// OptionalTime distinguishes an omitted JSON field from an explicit null or RFC3339 timestamp.
+type OptionalTime struct {
+	Set   bool
+	Value *time.Time
+}
+
+// UnmarshalJSON parses null or RFC3339 / RFC3339Nano timestamp strings.
+func (o *OptionalTime) UnmarshalJSON(data []byte) error {
+	o.Set = true
+	trimmed := bytes.TrimSpace(data)
+	if bytes.Equal(trimmed, []byte("null")) {
+		o.Value = nil
+		return nil
+	}
+	var raw string
+	if err := json.Unmarshal(trimmed, &raw); err != nil {
+		return errors.New("timestamp must be an RFC3339 string or null")
+	}
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		o.Value = nil
+		return nil
+	}
+	if t, err := time.Parse(time.RFC3339Nano, raw); err == nil {
+		utc := t.UTC()
+		o.Value = &utc
+		return nil
+	}
+	t, err := time.Parse(time.RFC3339, raw)
+	if err != nil {
+		return errors.New("invalid RFC3339 timestamp")
+	}
+	utc := t.UTC()
+	o.Value = &utc
+	return nil
+}
+
+func setBaseSecurityHeaders(h http.Header) {
+	h.Set("X-Content-Type-Options", "nosniff")
+	h.Set("X-Frame-Options", "DENY")
+	h.Set("Referrer-Policy", "no-referrer")
+}
+
+func setAPISecurityHeaders(h http.Header) {
+	setBaseSecurityHeaders(h)
+	h.Set("Cache-Control", "no-store")
+}
+
+func writeJSON(w http.ResponseWriter, status int, payload any) {
+	setAPISecurityHeaders(w.Header())
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(payload); err != nil {
+		w.WriteHeader(http.StatusInternalServerError)
+		_, _ = w.Write([]byte(`{"code":"internal_error","error":"failed to encode response"}` + "\n"))
+		return
+	}
+	w.WriteHeader(status)
+	_, _ = w.Write(buf.Bytes())
+}
+
+func writeError(w http.ResponseWriter, status int, code, msg string) {
+	writeJSON(w, status, ErrorEnvelope{
+		Code:  code,
+		Error: msg,
+	})
+}
+
+func writeList[T any](w http.ResponseWriter, items []T) {
+	if items == nil {
+		items = []T{}
+	}
+	writeJSON(w, http.StatusOK, ListEnvelope[T]{Items: items})
+}
+
+func writeMethodNotAllowed(w http.ResponseWriter, allowed ...string) {
+	if len(allowed) > 0 {
+		w.Header().Set("Allow", strings.Join(allowed, ", "))
+	}
+	writeError(w, http.StatusMethodNotAllowed, "method_not_allowed", "method not allowed")
+}
+
+func writeServiceUnavailable(w http.ResponseWriter, msg string) {
+	if msg == "" {
+		msg = "runtime service is not configured"
+	}
+	writeError(w, http.StatusServiceUnavailable, "service_unavailable", msg)
+}
+
+func writeStoreError(w http.ResponseWriter, err error, notFoundMsg, conflictMsg string) {
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		if notFoundMsg == "" {
+			notFoundMsg = "resource not found"
+		}
+		writeError(w, http.StatusNotFound, "not_found", notFoundMsg)
+	case errors.Is(err, store.ErrConflict):
+		if conflictMsg == "" {
+			conflictMsg = "resource already exists"
+		}
+		writeError(w, http.StatusConflict, "conflict", conflictMsg)
+	case errors.Is(err, store.ErrInvalidInput):
+		writeError(w, http.StatusBadRequest, "bad_request", "invalid input")
+	default:
+		writeError(w, http.StatusInternalServerError, "internal_error", "internal server error")
+	}
+}
+
+// decodeStrictJSON decodes a bounded JSON object with DisallowUnknownFields and rejects trailing tokens.
+// If allowEmpty is true, an empty body leaves dst untouched and succeeds.
+func decodeStrictJSON(w http.ResponseWriter, r *http.Request, dst any, allowEmpty bool) error {
+	if r.Body == nil {
+		if allowEmpty {
+			return nil
+		}
+		return errInvalidJSON
+	}
+
+	limited := http.MaxBytesReader(w, r.Body, maxJSONBodyBytes)
+	raw, err := io.ReadAll(limited)
+	if err != nil {
+		var maxErr *http.MaxBytesError
+		if errors.As(err, &maxErr) {
+			return errPayloadTooLarge
+		}
+		return errInvalidJSON
+	}
+
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 {
+		if allowEmpty {
+			return nil
+		}
+		return errInvalidJSON
+	}
+
+	dec := json.NewDecoder(bytes.NewReader(trimmed))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(dst); err != nil {
+		return fmt.Errorf("%w: %v", errInvalidJSON, err)
+	}
+	var trailing any
+	if err := dec.Decode(&trailing); err != io.EOF {
+		return fmt.Errorf("%w: trailing data after JSON object", errInvalidJSON)
+	}
+	return nil
+}
+
+func handleDecodeError(w http.ResponseWriter, err error) {
+	if errors.Is(err, errPayloadTooLarge) {
+		writeError(w, http.StatusRequestEntityTooLarge, "payload_too_large", "request body exceeds 1 MiB limit")
+		return
+	}
+	writeError(w, http.StatusBadRequest, "bad_request", "invalid JSON request body")
+}
+
+func parsePositiveID(raw string) (int64, error) {
+	id, err := strconv.ParseInt(strings.TrimSpace(raw), 10, 64)
+	if err != nil || id <= 0 {
+		return 0, errors.New("invalid numeric id")
+	}
+	return id, nil
+}
+
+func parseSlotParam(raw string) (int, error) {
+	slot, err := strconv.Atoi(strings.TrimSpace(raw))
+	if err != nil || slot < 0 {
+		return 0, errors.New("invalid slot index")
+	}
+	return slot, nil
+}
+
+func parseClampedLimit(raw string, def, max int) (int, error) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return def, nil
+	}
+	n, err := strconv.Atoi(trimmed)
+	if err != nil || n <= 0 {
+		return 0, errors.New("limit must be a positive integer")
+	}
+	if n > max {
+		return max, nil
+	}
+	return n, nil
+}
+
+func parseNonNegativeInt(raw string) (int, error) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return 0, nil
+	}
+	n, err := strconv.Atoi(trimmed)
+	if err != nil || n < 0 {
+		return 0, errors.New("value must be a non-negative integer")
+	}
+	return n, nil
+}
+
+func rawJSONObjectOrEmpty(raw string) json.RawMessage {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" || !json.Valid([]byte(trimmed)) {
+		return json.RawMessage(`{}`)
+	}
+	return json.RawMessage(trimmed)
+}

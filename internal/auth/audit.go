@@ -1,0 +1,254 @@
+package auth
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"strings"
+	"time"
+	"unicode"
+
+	"github.com/prorok210/waygate/internal/store"
+)
+
+const (
+	redactedPlaceholder = "[REDACTED]"
+	maxAuditStringRunes = 256
+	maxAuditDepth       = 6
+)
+
+var sensitiveKeyFragments = []string{
+	"password",
+	"passwd",
+	"secret",
+	"token",
+	"private_key",
+	"privkey",
+	"preshared",
+	"recovery",
+	"totp",
+	"otp",
+	"cookie",
+	"authorization",
+	"api_key",
+	"apikey",
+	"config_enc",
+	"password_hash",
+	"token_hash",
+	"seed",
+	"credential",
+	"bearer",
+	"raw_config",
+	"raw_input",
+	"vless_uuid",
+	"sub_token",
+	"csrf",
+}
+
+var sensitiveValuePrefixes = []string{
+	"$argon2id$",
+	"$argon2i$",
+	"v1:",
+	"otpauth://",
+	"vless://",
+	"vmess://",
+	"trojan://",
+	"ss://",
+	"socks://",
+	"socks5://",
+	"bearer ",
+}
+
+var sensitiveValueSubstrings = []string{
+	"privatekey",
+	"presharedkey",
+	"-----begin ",
+	"password=",
+	"secret=",
+	"token=",
+}
+
+// AuditStore is the minimal persistence interface required by AuditLogger.
+type AuditStore interface {
+	AppendAuditLog(ctx context.Context, entry *store.AuditLog) error
+}
+
+// AuditLogger writes immutable audit entries to SQLite with strict secret redaction.
+// It also implements upstream.AuditRecorder via RecordAudit.
+type AuditLogger struct {
+	store AuditStore
+	now   func() time.Time
+}
+
+// NewAuditLogger constructs an AuditLogger backed by s.
+func NewAuditLogger(s AuditStore, nowFn func() time.Time) *AuditLogger {
+	if nowFn == nil {
+		nowFn = func() time.Time { return time.Now().UTC() }
+	}
+	return &AuditLogger{store: s, now: nowFn}
+}
+
+// Record sanitizes and persists an audit log entry.
+func (l *AuditLogger) Record(ctx context.Context, actor, action, targetKind, targetID string, meta map[string]any) error {
+	if l == nil || l.store == nil {
+		return nil
+	}
+
+	cleanActor := sanitizeAuditScalar(actor)
+	if cleanActor == "" {
+		cleanActor = "system"
+	}
+	cleanAction := sanitizeAuditScalar(action)
+	if cleanAction == "" {
+		return fmt.Errorf("auth: audit action is required")
+	}
+
+	sanitizedMeta := SanitizeAuditMeta(meta)
+	metaJSON := "{}"
+	if len(sanitizedMeta) > 0 {
+		raw, err := json.Marshal(sanitizedMeta)
+		if err != nil {
+			return fmt.Errorf("auth: marshal audit meta: %w", err)
+		}
+		metaJSON = string(raw)
+	}
+
+	entry := &store.AuditLog{
+		Actor:      cleanActor,
+		Action:     cleanAction,
+		TargetKind: sanitizeAuditScalar(targetKind),
+		TargetID:   sanitizeAuditScalar(targetID),
+		MetaJSON:   metaJSON,
+		CreatedAt:  l.now().UTC(),
+	}
+	return l.store.AppendAuditLog(ctx, entry)
+}
+
+// RecordAudit satisfies upstream.AuditRecorder and ipmgmt audit interfaces.
+func (l *AuditLogger) RecordAudit(ctx context.Context, actor, action, targetKind, targetID string, meta map[string]any) error {
+	return l.Record(ctx, actor, action, targetKind, targetID, meta)
+}
+
+// SanitizeAuditMeta returns a deep-sanitized copy of meta where any secret-bearing
+// keys or secret-like string values are replaced with "[REDACTED]".
+func SanitizeAuditMeta(meta map[string]any) map[string]any {
+	if len(meta) == 0 {
+		return map[string]any{}
+	}
+	return sanitizeMap(meta, 0)
+}
+
+func sanitizeMap(m map[string]any, depth int) map[string]any {
+	if depth >= maxAuditDepth {
+		return map[string]any{"truncated": true}
+	}
+	out := make(map[string]any, len(m))
+	for k, v := range m {
+		cleanKey := sanitizeAuditScalar(k)
+		if cleanKey == "" {
+			continue
+		}
+		if isSensitiveKey(cleanKey) {
+			out[cleanKey] = redactedPlaceholder
+			continue
+		}
+		out[cleanKey] = sanitizeValue(v, depth+1)
+	}
+	return out
+}
+
+func sanitizeValue(v any, depth int) any {
+	if depth >= maxAuditDepth {
+		return "[TRUNCATED]"
+	}
+	switch val := v.(type) {
+	case nil:
+		return nil
+	case bool, int, int8, int16, int32, int64, uint, uint8, uint16, uint32, uint64, float32, float64:
+		return val
+	case string:
+		return sanitizeAuditString(val)
+	case []string:
+		out := make([]string, len(val))
+		for i, s := range val {
+			out[i] = sanitizeAuditString(s)
+		}
+		return out
+	case map[string]any:
+		return sanitizeMap(val, depth)
+	case map[string]string:
+		out := make(map[string]string, len(val))
+		for k, s := range val {
+			cleanKey := sanitizeAuditScalar(k)
+			if cleanKey == "" {
+				continue
+			}
+			if isSensitiveKey(cleanKey) {
+				out[cleanKey] = redactedPlaceholder
+			} else {
+				out[cleanKey] = sanitizeAuditString(s)
+			}
+		}
+		return out
+	case []any:
+		out := make([]any, len(val))
+		for i, elem := range val {
+			out[i] = sanitizeValue(elem, depth+1)
+		}
+		return out
+	case fmt.Stringer:
+		return sanitizeAuditString(val.String())
+	default:
+		return sanitizeAuditString(fmt.Sprintf("%v", val))
+	}
+}
+
+func isSensitiveKey(key string) bool {
+	lower := strings.ToLower(strings.TrimSpace(key))
+	for _, frag := range sensitiveKeyFragments {
+		if strings.Contains(lower, frag) {
+			return true
+		}
+	}
+	return false
+}
+
+func sanitizeAuditString(raw string) string {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return ""
+	}
+	lower := strings.ToLower(trimmed)
+	for _, pfx := range sensitiveValuePrefixes {
+		if strings.HasPrefix(lower, pfx) {
+			return redactedPlaceholder
+		}
+	}
+	for _, sub := range sensitiveValueSubstrings {
+		if strings.Contains(lower, sub) {
+			return redactedPlaceholder
+		}
+	}
+	// Redact URLs with embedded credentials (e.g. http://user:pass@host).
+	if strings.Contains(lower, "://") && strings.Contains(lower, "@") {
+		return redactedPlaceholder
+	}
+	return sanitizeAuditScalar(trimmed)
+}
+
+func sanitizeAuditScalar(raw string) string {
+	var b strings.Builder
+	b.Grow(len(raw))
+	count := 0
+	for _, r := range strings.TrimSpace(raw) {
+		if unicode.IsControl(r) {
+			continue
+		}
+		if count >= maxAuditStringRunes {
+			break
+		}
+		b.WriteRune(r)
+		count++
+	}
+	return b.String()
+}

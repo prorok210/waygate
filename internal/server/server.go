@@ -1,0 +1,216 @@
+package server
+
+import (
+	"errors"
+	"io/fs"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/prorok210/waygate/internal/auth"
+	"github.com/prorok210/waygate/internal/store"
+	"github.com/prorok210/waygate/web"
+)
+
+// Server implements the Admin/UI HTTP API (/api/v1/*) and embedded SPA handler.
+// It is strictly isolated from the public Subscription listener.
+type Server struct {
+	store            *store.Store
+	auth             *auth.Manager
+	cipher           auth.Cipher
+	rateLimiter      *auth.RateLimiter
+	trustProxyClient bool
+
+	nodes        NodeController
+	upstreams    UpstreamService
+	ip           IPService
+	subPreviewer SubPreviewer
+
+	webEmbedded bool
+	now         func() time.Time
+
+	apiMux *http.ServeMux
+	spa    http.Handler
+}
+
+// New validates dependencies and builds a ready-to-serve Admin/UI HTTP Server.
+func New(cfg Config) (*Server, error) {
+	if cfg.Store == nil {
+		return nil, errors.New("server: store is required")
+	}
+
+	nowFn := cfg.Now
+	if nowFn == nil {
+		nowFn = func() time.Time { return time.Now().UTC() }
+	}
+
+	authMgr := cfg.Auth
+	if authMgr == nil {
+		var err error
+		authMgr, err = auth.NewManager(auth.ManagerConfig{
+			Store:  cfg.Store,
+			Cipher: cfg.Cipher,
+			Now:    nowFn,
+		})
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	rl := cfg.RateLimiter
+	if rl == nil {
+		rl = auth.NewRateLimiter(auth.RateLimiterConfig{Now: nowFn})
+	}
+
+	subPrev := cfg.SubPreviewer
+	if subPrev == nil {
+		subPrev = DefaultSubPreviewer{
+			BaseURL: cfg.SubBaseURL,
+			Prefix:  cfg.SubPrefix,
+		}
+	}
+
+	var fsys fs.FS
+	embedded := web.Embedded()
+	if cfg.WebFS != nil {
+		fsys = cfg.WebFS
+		embedded = true
+	} else if d, err := web.DistFS(); err == nil {
+		fsys = d
+	}
+	if cfg.WebEmbedded != nil {
+		embedded = *cfg.WebEmbedded
+	}
+
+	s := &Server{
+		store:            cfg.Store,
+		auth:             authMgr,
+		cipher:           cfg.Cipher,
+		rateLimiter:      rl,
+		trustProxyClient: cfg.TrustProxyClient,
+		nodes:            cfg.Nodes,
+		upstreams:        cfg.Upstreams,
+		ip:               cfg.IP,
+		subPreviewer:     subPrev,
+		webEmbedded:      embedded,
+		now:              nowFn,
+		apiMux:           http.NewServeMux(),
+		spa:              newSPAHandler(fsys),
+	}
+
+	s.registerRoutes()
+	return s, nil
+}
+
+// Auth returns the server's authentication manager.
+func (s *Server) Auth() *auth.Manager {
+	return s.auth
+}
+
+// ServeHTTP routes /api and /api/* strictly to the JSON API mux (never falling
+// through to SPA index.html) and serves all other routes via the embedded SPA handler.
+func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Path == "/api" {
+		s.handleAPINotFound(w, r)
+		return
+	}
+	if strings.HasPrefix(r.URL.Path, "/api/") {
+		setAPISecurityHeaders(w.Header())
+		s.apiMux.ServeHTTP(w, r)
+		return
+	}
+	s.spa.ServeHTTP(w, r)
+}
+
+func (s *Server) registerRoutes() {
+	m := s.apiMux
+
+	// Health & Auth
+	m.HandleFunc("/api/v1/health", s.routeHealth)
+	m.HandleFunc("/api/v1/auth/login", s.routeLogin)
+	m.HandleFunc("/api/v1/auth/totp", s.routeTOTPVerify)
+	m.HandleFunc("/api/v1/auth/logout", s.routeLogout)
+	m.HandleFunc("/api/v1/auth/me", s.routeMe)
+	m.HandleFunc("/api/v1/auth/totp/setup", s.routeTOTPSetup)
+	m.HandleFunc("/api/v1/auth/totp/enable", s.routeTOTPEnable)
+	m.HandleFunc("/api/v1/auth/totp/disable", s.routeTOTPDisable)
+
+	// Nodes
+	m.HandleFunc("/api/v1/nodes", s.routeNodes)
+	m.HandleFunc("/api/v1/nodes/{id}", s.routeNodeByID)
+	m.HandleFunc("/api/v1/nodes/{id}/sync", s.routeNodeSync)
+	m.HandleFunc("/api/v1/nodes/{id}/restart", s.routeNodeRestart)
+
+	// Users & Subscriptions
+	m.HandleFunc("/api/v1/users", s.routeUsers)
+	m.HandleFunc("/api/v1/users/{id}", s.routeUserByID)
+	m.HandleFunc("/api/v1/users/{id}/rotate-token", s.routeUserRotateToken)
+	m.HandleFunc("/api/v1/users/{id}/subscription", s.routeUserSubscription)
+
+	// Metrics & Alerts
+	m.HandleFunc("/api/v1/metrics/summary", s.routeMetricsSummary)
+	m.HandleFunc("/api/v1/metrics/timeseries", s.routeMetricsTimeseries)
+	m.HandleFunc("/api/v1/alerts/rules", s.routeAlertRules)
+	m.HandleFunc("/api/v1/alerts/rules/{id}", s.routeAlertRuleByID)
+	m.HandleFunc("/api/v1/alerts/events", s.routeAlertEvents)
+
+	// Slots & Upstreams
+	m.HandleFunc("/api/v1/slots", s.routeSlots)
+	m.HandleFunc("/api/v1/slots/{slot}/upstreams", s.routeSlotUpstreams)
+	m.HandleFunc("/api/v1/slots/{slot}/upstreams/{id}", s.routeSlotUpstreamByID)
+	m.HandleFunc("/api/v1/slots/{slot}/upstreams/{id}/probe", s.routeSlotUpstreamProbe)
+	m.HandleFunc("/api/v1/slots/{slot}/apply", s.routeSlotApply)
+	m.HandleFunc("/api/v1/slots/{slot}/rollback", s.routeSlotRollback)
+
+	// IP Health, Providers & Rotations
+	m.HandleFunc("/api/v1/ip/checks", s.routeIPChecks)
+	m.HandleFunc("/api/v1/ip/checks/run", s.routeIPChecksRun)
+	m.HandleFunc("/api/v1/providers", s.routeProviders)
+	m.HandleFunc("/api/v1/providers/{id}", s.routeProviderByID)
+	m.HandleFunc("/api/v1/ip/rotations", s.routeIPRotations)
+	m.HandleFunc("/api/v1/ip/rotations/plan", s.routeIPRotationsPlan)
+	m.HandleFunc("/api/v1/ip/rotations/{id}/gate", s.routeIPRotationAction("gate"))
+	m.HandleFunc("/api/v1/ip/rotations/{id}/cutover", s.routeIPRotationAction("cutover"))
+	m.HandleFunc("/api/v1/ip/rotations/{id}/verify", s.routeIPRotationAction("verify"))
+	m.HandleFunc("/api/v1/ip/rotations/{id}/rollback", s.routeIPRotationAction("rollback"))
+
+	// Audit Log
+	m.HandleFunc("/api/v1/audit", s.routeAudit)
+
+	// Catch-all for unknown /api/* routes (must always return JSON 404, never SPA HTML).
+	m.HandleFunc("/api/", s.handleAPINotFound)
+}
+
+func (s *Server) handleAPINotFound(w http.ResponseWriter, _ *http.Request) {
+	writeError(w, http.StatusNotFound, "not_found", "endpoint not found")
+}
+
+// requireAuth verifies the session cookie and, on unsafe HTTP methods, enforces
+// both same-origin Origin/Sec-Fetch-Site validation and constant-time X-Waygate-CSRF matching.
+func (s *Server) requireAuth(w http.ResponseWriter, r *http.Request) (*auth.AuthContext, bool) {
+	ac, err := s.auth.AuthenticateRequest(r.Context(), r)
+	if err != nil {
+		if errors.Is(err, auth.ErrUnauthenticated) {
+			writeError(w, http.StatusUnauthorized, "unauthorized", "authentication required")
+		} else {
+			writeError(w, http.StatusInternalServerError, "internal_error", "authentication check failed")
+		}
+		return nil, false
+	}
+
+	if auth.IsUnsafeMethod(r.Method) {
+		if err := auth.ValidateCSRF(r, ac.Session.CSRFToken); err != nil {
+			if errors.Is(err, auth.ErrCrossSiteRequest) {
+				writeError(w, http.StatusForbidden, "csrf_failed", "cross-site request blocked")
+			} else {
+				writeError(w, http.StatusForbidden, "csrf_failed", "invalid or missing CSRF token")
+			}
+			return nil, false
+		}
+	}
+	return ac, true
+}
+
+func (s *Server) clientIP(r *http.Request) string {
+	return auth.ClientIP(r, s.trustProxyClient)
+}
