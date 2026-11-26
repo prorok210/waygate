@@ -31,8 +31,8 @@ var (
 	ErrEncryptionRequired = errors.New("auth: encryption box is required")
 )
 
-// AuthStore is the minimal persistence interface required by Manager.
-type AuthStore interface {
+// Store is the minimal persistence interface required by Manager.
+type Store interface {
 	AuditStore
 	CreateAdmin(ctx context.Context, a *store.Admin) error
 	GetAdminByID(ctx context.Context, id int64) (*store.Admin, error)
@@ -51,7 +51,7 @@ type AuthStore interface {
 	DeleteExpiredSessions(ctx context.Context, now time.Time) (int64, error)
 }
 
-var _ AuthStore = (*store.Store)(nil)
+var _ Store = (*store.Store)(nil)
 
 // totpReplayStore is an optional extension interface satisfied by *store.Store
 // to persist TOTP replay watermarks in SQLite across process restarts.
@@ -78,7 +78,7 @@ type Cipher interface {
 
 // ManagerConfig configures the authentication and session manager.
 type ManagerConfig struct {
-	Store                AuthStore
+	Store                Store
 	Cipher               Cipher
 	SessionTTL           time.Duration
 	ChallengeTTL         time.Duration
@@ -96,6 +96,8 @@ type AdminIdentity struct {
 }
 
 // AuthContext holds the verified session and admin identity for a request.
+//
+//nolint:revive // AuthContext is part of the exported cross-package API consumed by internal/server.
 type AuthContext struct {
 	Admin   AdminIdentity
 	Session store.Session
@@ -121,7 +123,7 @@ type TOTPSetupResult struct {
 // Manager coordinates Argon2id authentication, SQLite sessions, TOTP 2FA,
 // recovery codes, and secret-free audit logging.
 type Manager struct {
-	store              AuthStore
+	store              Store
 	cipher             Cipher
 	sessionTTL         time.Duration
 	issuer             string
@@ -260,15 +262,35 @@ func (m *Manager) Login(ctx context.Context, username, password, clientIP string
 // LoginWithUserAgent behaves like Login while persisting a sanitized User-Agent on the
 // issued SQLite session when TOTP is disabled.
 func (m *Manager) LoginWithUserAgent(ctx context.Context, username, password, clientIP, userAgent string) (*LoginResult, error) {
-	cleanUser := strings.TrimSpace(username)
+	admin, err := m.verifyLoginCredentials(ctx, strings.TrimSpace(username), password, clientIP)
+	if err != nil {
+		return nil, err
+	}
+
+	// Opportunistically prune expired sessions before taking m.totpMu.
+	_, _ = m.store.DeleteExpiredSessions(ctx, m.Now())
+
+	// Serialize the final credential check and challenge/session issuance against
+	// concurrent password changes, password resets, and TOTP state transitions.
+	m.totpMu.Lock()
+	defer m.totpMu.Unlock()
+
+	return m.finalizeLoginLocked(ctx, admin, clientIP, userAgent)
+}
+
+func (m *Manager) recordLoginFailure(ctx context.Context, actor, targetKind, targetID, reason, clientIP string) {
+	_ = m.audit.Record(ctx, actor, "auth.login.failed", targetKind, targetID, map[string]any{
+		"reason":    reason,
+		"client_ip": clientIP,
+	})
+}
+
+func (m *Manager) verifyLoginCredentials(ctx context.Context, cleanUser, password, clientIP string) (*store.Admin, error) {
 	if cleanUser == "" || password == "" {
 		if err := verifyDummyPasswordWithSem(ctx, password, m.hashSem, m.hashAcquireTimeout); errors.Is(err, ErrAuthBusy) {
 			return nil, err
 		}
-		_ = m.audit.Record(ctx, "anonymous", "auth.login.failed", "auth", "", map[string]any{
-			"reason":    "missing_credentials",
-			"client_ip": clientIP,
-		})
+		m.recordLoginFailure(ctx, "anonymous", "auth", "", "missing_credentials", clientIP)
 		return nil, ErrInvalidCredentials
 	}
 
@@ -277,10 +299,7 @@ func (m *Manager) LoginWithUserAgent(ctx context.Context, username, password, cl
 		if dummyErr := verifyDummyPasswordWithSem(ctx, password, m.hashSem, m.hashAcquireTimeout); errors.Is(dummyErr, ErrAuthBusy) {
 			return nil, dummyErr
 		}
-		_ = m.audit.Record(ctx, sanitizeAuditScalar(cleanUser), "auth.login.failed", "auth", "", map[string]any{
-			"reason":    "invalid_credentials",
-			"client_ip": clientIP,
-		})
+		m.recordLoginFailure(ctx, sanitizeAuditScalar(cleanUser), "auth", "", "invalid_credentials", clientIP)
 		if errors.Is(err, store.ErrNotFound) {
 			return nil, ErrInvalidCredentials
 		}
@@ -288,48 +307,27 @@ func (m *Manager) LoginWithUserAgent(ctx context.Context, username, password, cl
 	}
 
 	ok, err := verifyPasswordWithSem(ctx, password, admin.PasswordHash, m.hashSem, m.hashAcquireTimeout)
-	if err != nil {
-		if errors.Is(err, ErrAuthBusy) {
-			return nil, err
-		}
-		_ = m.audit.Record(ctx, admin.Username, "auth.login.failed", "admin", strconv.FormatInt(admin.ID, 10), map[string]any{
-			"reason":    "invalid_credentials",
-			"client_ip": clientIP,
-		})
+	if err != nil && errors.Is(err, ErrAuthBusy) {
+		return nil, err
+	}
+	if err != nil || !ok {
+		m.recordLoginFailure(ctx, admin.Username, "admin", strconv.FormatInt(admin.ID, 10), "invalid_credentials", clientIP)
 		return nil, ErrInvalidCredentials
 	}
-	if !ok {
-		_ = m.audit.Record(ctx, admin.Username, "auth.login.failed", "admin", strconv.FormatInt(admin.ID, 10), map[string]any{
-			"reason":    "invalid_credentials",
-			"client_ip": clientIP,
-		})
-		return nil, ErrInvalidCredentials
-	}
+	return admin, nil
+}
 
-	// Opportunistically prune expired sessions.
-	_, _ = m.store.DeleteExpiredSessions(ctx, m.Now())
-
-	// Serialize the final credential check and challenge/session issuance against
-	// concurrent password changes, password resets, and TOTP state transitions.
-	m.totpMu.Lock()
-	defer m.totpMu.Unlock()
-
-	currentAdmin, err := m.store.GetAdminByID(ctx, admin.ID)
+func (m *Manager) finalizeLoginLocked(ctx context.Context, verifiedAdmin *store.Admin, clientIP, userAgent string) (*LoginResult, error) {
+	currentAdmin, err := m.store.GetAdminByID(ctx, verifiedAdmin.ID)
 	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {
-			_ = m.audit.Record(ctx, admin.Username, "auth.login.failed", "admin", strconv.FormatInt(admin.ID, 10), map[string]any{
-				"reason":    "invalid_credentials",
-				"client_ip": clientIP,
-			})
+			m.recordLoginFailure(ctx, verifiedAdmin.Username, "admin", strconv.FormatInt(verifiedAdmin.ID, 10), "invalid_credentials", clientIP)
 			return nil, ErrInvalidCredentials
 		}
 		return nil, err
 	}
-	if subtle.ConstantTimeCompare([]byte(currentAdmin.PasswordHash), []byte(admin.PasswordHash)) != 1 {
-		_ = m.audit.Record(ctx, currentAdmin.Username, "auth.login.failed", "admin", strconv.FormatInt(currentAdmin.ID, 10), map[string]any{
-			"reason":    "invalid_credentials",
-			"client_ip": clientIP,
-		})
+	if subtle.ConstantTimeCompare([]byte(currentAdmin.PasswordHash), []byte(verifiedAdmin.PasswordHash)) != 1 {
+		m.recordLoginFailure(ctx, currentAdmin.Username, "admin", strconv.FormatInt(currentAdmin.ID, 10), "invalid_credentials", clientIP)
 		return nil, ErrInvalidCredentials
 	}
 
@@ -545,35 +543,9 @@ func (m *Manager) ChangePassword(ctx context.Context, adminID int64, currentPass
 		return nil, err
 	}
 
-	admin, err := m.store.GetAdminByID(ctx, adminID)
+	admin, err := m.verifyChangePasswordPreLock(ctx, adminID, currentPassword, totpCode)
 	if err != nil {
 		return nil, err
-	}
-	if admin.TOTPEnabled && m.cipher == nil {
-		return nil, ErrEncryptionRequired
-	}
-
-	pwdOK, err := verifyPasswordWithSem(ctx, currentPassword, admin.PasswordHash, m.hashSem, m.hashAcquireTimeout)
-	if err != nil {
-		if errors.Is(err, ErrAuthBusy) {
-			return nil, err
-		}
-		_ = m.audit.Record(ctx, admin.Username, "auth.password.change.failed", "admin", strconv.FormatInt(admin.ID, 10), map[string]any{
-			"reason": "invalid_password",
-		})
-		return nil, ErrInvalidCredentials
-	}
-	if !pwdOK {
-		_ = m.audit.Record(ctx, admin.Username, "auth.password.change.failed", "admin", strconv.FormatInt(admin.ID, 10), map[string]any{
-			"reason": "invalid_password",
-		})
-		return nil, ErrInvalidCredentials
-	}
-	if admin.TOTPEnabled && strings.TrimSpace(totpCode) == "" {
-		_ = m.audit.Record(ctx, admin.Username, "auth.password.change.failed", "admin", strconv.FormatInt(admin.ID, 10), map[string]any{
-			"reason": "invalid_code",
-		})
-		return nil, ErrInvalidTOTPCode
 	}
 
 	// Hash the new password before acquiring m.totpMu or consuming any single-use TOTP/recovery
@@ -586,59 +558,98 @@ func (m *Manager) ChangePassword(ctx context.Context, adminID int64, currentPass
 	m.totpMu.Lock()
 	defer m.totpMu.Unlock()
 
-	currentAdmin, err := m.store.GetAdminByID(ctx, adminID)
+	currentAdmin, method, err := m.verifyChangePasswordLocked(ctx, admin, totpCode)
 	if err != nil {
 		return nil, err
-	}
-	if subtle.ConstantTimeCompare([]byte(currentAdmin.PasswordHash), []byte(admin.PasswordHash)) != 1 {
-		_ = m.audit.Record(ctx, currentAdmin.Username, "auth.password.change.failed", "admin", strconv.FormatInt(currentAdmin.ID, 10), map[string]any{
-			"reason": "invalid_password",
-		})
-		return nil, ErrInvalidCredentials
-	}
-
-	method := "password"
-	if currentAdmin.TOTPEnabled {
-		if m.cipher == nil {
-			return nil, ErrEncryptionRequired
-		}
-		secondFactor, verifyErr := m.verifySecondFactorLocked(ctx, currentAdmin, totpCode, m.Now())
-		if verifyErr != nil {
-			_ = m.audit.Record(ctx, currentAdmin.Username, "auth.password.change.failed", "admin", strconv.FormatInt(currentAdmin.ID, 10), map[string]any{
-				"reason": "invalid_code",
-			})
-			return nil, verifyErr
-		}
-		method = "password+" + secondFactor
 	}
 
 	newSess, freshSession, err := m.prepareSession(currentAdmin, userAgent)
 	if err != nil {
 		return nil, err
 	}
-
-	if rotStore, ok := m.store.(passwordRotateStore); ok {
-		if err := rotStore.ChangeAdminPasswordAndRotateSession(ctx, currentAdmin.ID, newHash, newSess); err != nil {
-			return nil, fmt.Errorf("auth: rotate password and session: %w", err)
-		}
-		m.challenges.revokeAdmin(currentAdmin.ID)
-	} else {
-		if err := m.store.UpdateAdminPassword(ctx, currentAdmin.ID, newHash); err != nil {
-			return nil, err
-		}
-		m.challenges.revokeAdmin(currentAdmin.ID)
-		if _, err := m.store.DeleteSessionsByAdminID(ctx, currentAdmin.ID); err != nil {
-			return nil, fmt.Errorf("auth: revoke sessions on password change: %w", err)
-		}
-		if err := m.store.CreateSession(ctx, newSess); err != nil {
-			return nil, fmt.Errorf("auth: persist session: %w", err)
-		}
+	if err := m.persistPasswordRotationLocked(ctx, currentAdmin.ID, newHash, newSess); err != nil {
+		return nil, err
 	}
 
 	_ = m.audit.Record(ctx, currentAdmin.Username, "auth.password.change", "admin", strconv.FormatInt(currentAdmin.ID, 10), map[string]any{
 		"method": method,
 	})
 	return freshSession, nil
+}
+
+func (m *Manager) recordPasswordChangeFailure(ctx context.Context, admin *store.Admin, reason string) {
+	_ = m.audit.Record(ctx, admin.Username, "auth.password.change.failed", "admin", strconv.FormatInt(admin.ID, 10), map[string]any{
+		"reason": reason,
+	})
+}
+
+func (m *Manager) verifyChangePasswordPreLock(ctx context.Context, adminID int64, currentPassword, totpCode string) (*store.Admin, error) {
+	admin, err := m.store.GetAdminByID(ctx, adminID)
+	if err != nil {
+		return nil, err
+	}
+	if admin.TOTPEnabled && m.cipher == nil {
+		return nil, ErrEncryptionRequired
+	}
+
+	pwdOK, err := verifyPasswordWithSem(ctx, currentPassword, admin.PasswordHash, m.hashSem, m.hashAcquireTimeout)
+	if err != nil && errors.Is(err, ErrAuthBusy) {
+		return nil, err
+	}
+	if err != nil || !pwdOK {
+		m.recordPasswordChangeFailure(ctx, admin, "invalid_password")
+		return nil, ErrInvalidCredentials
+	}
+	if admin.TOTPEnabled && strings.TrimSpace(totpCode) == "" {
+		m.recordPasswordChangeFailure(ctx, admin, "invalid_code")
+		return nil, ErrInvalidTOTPCode
+	}
+	return admin, nil
+}
+
+func (m *Manager) verifyChangePasswordLocked(ctx context.Context, verifiedAdmin *store.Admin, totpCode string) (*store.Admin, string, error) {
+	currentAdmin, err := m.store.GetAdminByID(ctx, verifiedAdmin.ID)
+	if err != nil {
+		return nil, "", err
+	}
+	if subtle.ConstantTimeCompare([]byte(currentAdmin.PasswordHash), []byte(verifiedAdmin.PasswordHash)) != 1 {
+		m.recordPasswordChangeFailure(ctx, currentAdmin, "invalid_password")
+		return nil, "", ErrInvalidCredentials
+	}
+
+	if !currentAdmin.TOTPEnabled {
+		return currentAdmin, "password", nil
+	}
+	if m.cipher == nil {
+		return nil, "", ErrEncryptionRequired
+	}
+	secondFactor, verifyErr := m.verifySecondFactorLocked(ctx, currentAdmin, totpCode, m.Now())
+	if verifyErr != nil {
+		m.recordPasswordChangeFailure(ctx, currentAdmin, "invalid_code")
+		return nil, "", verifyErr
+	}
+	return currentAdmin, "password+" + secondFactor, nil
+}
+
+func (m *Manager) persistPasswordRotationLocked(ctx context.Context, adminID int64, newHash string, newSess *store.Session) error {
+	if rotStore, ok := m.store.(passwordRotateStore); ok {
+		if err := rotStore.ChangeAdminPasswordAndRotateSession(ctx, adminID, newHash, newSess); err != nil {
+			return fmt.Errorf("auth: rotate password and session: %w", err)
+		}
+		m.challenges.revokeAdmin(adminID)
+		return nil
+	}
+	if err := m.store.UpdateAdminPassword(ctx, adminID, newHash); err != nil {
+		return err
+	}
+	m.challenges.revokeAdmin(adminID)
+	if _, err := m.store.DeleteSessionsByAdminID(ctx, adminID); err != nil {
+		return fmt.Errorf("auth: revoke sessions on password change: %w", err)
+	}
+	if err := m.store.CreateSession(ctx, newSess); err != nil {
+		return fmt.Errorf("auth: persist session: %w", err)
+	}
+	return nil
 }
 
 // BeginTOTPSetup generates a new TOTP secret, encrypts it with Cipher, stores it as
@@ -991,9 +1002,16 @@ func ValidateAdminUsername(raw string) (string, error) {
 		if unicode.IsControl(r) || unicode.IsSpace(r) {
 			return "", fmt.Errorf("%w: must not contain whitespace or control chars", ErrInvalidUsername)
 		}
-		if !((r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '_' || r == '-' || r == '.' || r == '@') {
+		if !isAllowedUsernameRune(r) {
 			return "", fmt.Errorf("%w: unsupported character", ErrInvalidUsername)
 		}
 	}
 	return u, nil
+}
+
+func isAllowedUsernameRune(r rune) bool {
+	if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') {
+		return true
+	}
+	return r == '_' || r == '-' || r == '.' || r == '@'
 }

@@ -46,8 +46,7 @@ func validateTargetExitNodeTx(ctx context.Context, tx *sql.Tx, nodeID int64, rol
 	return nil
 }
 
-// CreateNode inserts a new cluster node (relay or exit).
-func (s *Store) CreateNode(ctx context.Context, n *Node) error {
+func prepareNewNode(n *Node) error {
 	if n == nil || n.Name == "" || n.Role == "" || n.AgentAddr == "" {
 		return fmt.Errorf("%w: node name, role, and agent_addr are required", ErrInvalidInput)
 	}
@@ -76,22 +75,10 @@ func (s *Store) CreateNode(ctx context.Context, n *Node) error {
 	if n.TransitPort == 0 {
 		n.TransitPort = 8444
 	}
+	return nil
+}
 
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return fmt.Errorf("store: begin create node: %w", err)
-	}
-	committed := false
-	defer func() {
-		if !committed {
-			_ = tx.Rollback()
-		}
-	}()
-
-	if err := validateTargetExitNodeTx(ctx, tx, 0, n.Role, n.TargetExitNodeID); err != nil {
-		return err
-	}
-
+func insertNodeTx(ctx context.Context, tx *sql.Tx, n *Node) (int64, error) {
 	res, err := tx.ExecContext(ctx, `
 		INSERT INTO nodes(
 			name, role, agent_addr, public_ipv4, public_ipv6,
@@ -111,11 +98,38 @@ func (s *Store) CreateNode(ctx context.Context, n *Node) error {
 		n.LastConfigHash, n.LastError, formatTime(n.CreatedAt), formatTime(n.UpdatedAt),
 	)
 	if err != nil {
-		return mapDBError("store: create node", err)
+		return 0, mapDBError("store: create node", err)
 	}
 	id, err := res.LastInsertId()
 	if err != nil {
-		return fmt.Errorf("store: create node last insert id: %w", err)
+		return 0, fmt.Errorf("store: create node last insert id: %w", err)
+	}
+	return id, nil
+}
+
+// CreateNode inserts a new cluster node (relay or exit).
+func (s *Store) CreateNode(ctx context.Context, n *Node) error {
+	if err := prepareNewNode(n); err != nil {
+		return err
+	}
+
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("store: begin create node: %w", err)
+	}
+	committed := false
+	defer func() {
+		if !committed {
+			_ = tx.Rollback()
+		}
+	}()
+
+	if err := validateTargetExitNodeTx(ctx, tx, 0, n.Role, n.TargetExitNodeID); err != nil {
+		return err
+	}
+	id, err := insertNodeTx(ctx, tx, n)
+	if err != nil {
+		return err
 	}
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("store: commit create node: %w", err)
@@ -213,7 +227,7 @@ func (s *Store) ListNodes(ctx context.Context, filter NodeFilter) ([]Node, error
 	if err != nil {
 		return nil, mapDBError("store: list nodes", err)
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	var out []Node
 	for rows.Next() {
@@ -227,6 +241,17 @@ func (s *Store) ListNodes(ctx context.Context, filter NodeFilter) ([]Node, error
 		return nil, fmt.Errorf("store: iterate nodes: %w", err)
 	}
 	return out, nil
+}
+
+func ensureExitNotReferencedTx(ctx context.Context, tx *sql.Tx, nodeID int64) error {
+	var refCount int
+	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM nodes WHERE target_exit_node_id = ?`, nodeID).Scan(&refCount); err != nil {
+		return mapDBError("store: check target exit references", err)
+	}
+	if refCount > 0 {
+		return fmt.Errorf("%w: cannot change role of exit node while %d relay(s) reference it", ErrInvalidInput, refCount)
+	}
+	return nil
 }
 
 // UpdateNode updates mutable configuration fields of an existing node.
@@ -259,12 +284,8 @@ func (s *Store) UpdateNode(ctx context.Context, n *Node) error {
 		return err
 	}
 	if n.Role != "exit" {
-		var refCount int
-		if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM nodes WHERE target_exit_node_id = ?`, n.ID).Scan(&refCount); err != nil {
-			return mapDBError("store: check target exit references", err)
-		}
-		if refCount > 0 {
-			return fmt.Errorf("%w: cannot change role of exit node while %d relay(s) reference it", ErrInvalidInput, refCount)
+		if err := ensureExitNotReferencedTx(ctx, tx, n.ID); err != nil {
+			return err
 		}
 	}
 
@@ -490,28 +511,29 @@ func (s *Store) GetUserByVLESSUUID(ctx context.Context, vlessUUID string) (*User
 
 // ListUsers returns users matching optional filter ordered by username ASC.
 func (s *Store) ListUsers(ctx context.Context, filter UserFilter) ([]User, error) {
-	var where []string
-	var args []any
-	if filter.Status != "" {
-		where = append(where, "status = ?")
-		args = append(args, filter.Status)
+	var (
+		query string
+		args  []any
+	)
+	switch {
+	case filter.Status != "" && filter.AssignedSlot != nil:
+		query = `SELECT ` + userSelectColumns + ` FROM users WHERE status = ? AND assigned_slot = ? ORDER BY username ASC, id ASC`
+		args = []any{filter.Status, *filter.AssignedSlot}
+	case filter.Status != "":
+		query = `SELECT ` + userSelectColumns + ` FROM users WHERE status = ? ORDER BY username ASC, id ASC`
+		args = []any{filter.Status}
+	case filter.AssignedSlot != nil:
+		query = `SELECT ` + userSelectColumns + ` FROM users WHERE assigned_slot = ? ORDER BY username ASC, id ASC`
+		args = []any{*filter.AssignedSlot}
+	default:
+		query = `SELECT ` + userSelectColumns + ` FROM users ORDER BY username ASC, id ASC`
 	}
-	if filter.AssignedSlot != nil {
-		where = append(where, "assigned_slot = ?")
-		args = append(args, *filter.AssignedSlot)
-	}
-
-	query := `SELECT ` + userSelectColumns + ` FROM users`
-	if len(where) > 0 {
-		query += ` WHERE ` + strings.Join(where, " AND ")
-	}
-	query += ` ORDER BY username ASC, id ASC`
 
 	rows, err := s.db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, mapDBError("store: list users", err)
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	var out []User
 	for rows.Next() {
@@ -688,7 +710,7 @@ func (s *Store) ListEgressSlots(ctx context.Context) ([]EgressSlot, error) {
 	if err != nil {
 		return nil, mapDBError("store: list egress slots", err)
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	var out []EgressSlot
 	for rows.Next() {
@@ -800,7 +822,7 @@ func (s *Store) ListUpstreams(ctx context.Context, slot *int) ([]Upstream, error
 	if err != nil {
 		return nil, mapDBError("store: list upstreams", err)
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	var out []Upstream
 	for rows.Next() {
@@ -880,7 +902,7 @@ func (s *Store) ListUpstreamHistory(ctx context.Context, slot int, limit int) ([
 	if err != nil {
 		return nil, mapDBError("store: list upstream history", err)
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	var out []UpstreamHistory
 	for rows.Next() {

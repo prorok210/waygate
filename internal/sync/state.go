@@ -43,6 +43,39 @@ func (s *ClusterSyncer) loadClusterState(ctx context.Context, decryptSecrets boo
 		return nil, fmt.Errorf("sync: list egress slots: %w", err)
 	}
 
+	nodeConfigs, err := s.buildClusterNodeConfigs(allNodes, decryptSecrets, onlyNodeID)
+	if err != nil {
+		return nil, err
+	}
+
+	clusterIPs := xray.CollectClusterIPs(nodeConfigs)
+	if decryptSecrets && s.resolveIPs != nil {
+		if err := s.validateExternalRealityDests(ctx, nodeConfigs, clusterIPs, onlyNodeID); err != nil {
+			return nil, err
+		}
+	}
+
+	slotConfigs, err := s.buildClusterSlotConfigs(ctx, slots, clusterIPs, decryptSecrets)
+	if err != nil {
+		return nil, err
+	}
+
+	return &loadedCluster{
+		state: xray.ClusterState{
+			Nodes:         nodeConfigs,
+			Users:         buildUserEntries(users, s.now().UTC()),
+			Slots:         slotConfigs,
+			APIPort:       s.apiPort,
+			XHTTPPath:     s.xhttpPath,
+			XHTTPMode:     s.xhttpMode,
+			XPaddingBytes: s.xPaddingBytes,
+			Fingerprint:   s.fingerprint,
+		},
+		storeNodes: allNodes,
+	}, nil
+}
+
+func (s *ClusterSyncer) buildClusterNodeConfigs(allNodes []store.Node, decryptSecrets bool, onlyNodeID int64) ([]xray.NodeConfig, error) {
 	nodeConfigs := make([]xray.NodeConfig, 0, len(allNodes))
 	for _, n := range allNodes {
 		slotPorts, err := parseRelaySlotPorts(n.RelaySlotPortsJSON)
@@ -50,27 +83,9 @@ func (s *ClusterSyncer) loadClusterState(ctx context.Context, decryptSecrets boo
 			return nil, fmt.Errorf("sync: node %q relay_slot_ports: %w", n.Name, err)
 		}
 
-		var privKey string
-		needKey := decryptSecrets && ((onlyNodeID > 0 && n.ID == onlyNodeID) || (onlyNodeID == 0 && n.Enabled))
-		if needKey {
-			if n.RealityPrivateKeyEnc == "" {
-				return nil, fmt.Errorf("sync: node %q missing encrypted reality private key", n.Name)
-			}
-			plainKey, err := s.box.DecryptString(n.RealityPrivateKeyEnc)
-			if err != nil {
-				return nil, fmt.Errorf("sync: decrypt reality private key for node %q failed", n.Name)
-			}
-			privKey = plainKey
-		}
-
-		labelBase := n.HostLabelBase
-		if strings.TrimSpace(labelBase) == "" {
-			switch n.Role {
-			case xray.RoleRelay:
-				labelBase = s.defaultRelayLabel
-			case xray.RoleExit:
-				labelBase = s.defaultExitLabel
-			}
+		privKey, err := s.maybeDecryptNodeKey(n, decryptSecrets, onlyNodeID)
+		if err != nil {
+			return nil, err
 		}
 
 		nodeConfigs = append(nodeConfigs, xray.NodeConfig{
@@ -92,24 +107,56 @@ func (s *ClusterSyncer) loadClusterState(ctx context.Context, decryptSecrets boo
 			RealityPrivateKey: privKey,
 			RealityPublicKey:  n.RealityPublicKey,
 			RealityShortID:    n.RealityShortID,
-			HostLabelBase:     labelBase,
+			HostLabelBase:     s.resolveNodeHostLabel(n),
 			Enabled:           n.Enabled,
 		})
 	}
+	return nodeConfigs, nil
+}
 
-	clusterIPs := xray.CollectClusterIPs(nodeConfigs)
-	if decryptSecrets && s.resolveIPs != nil {
-		for _, nc := range nodeConfigs {
-			needValidate := (onlyNodeID > 0 && nc.ID == onlyNodeID) || (onlyNodeID == 0 && nc.Enabled)
-			if !needValidate || nc.RealityMode != xray.RealityModeExternal {
-				continue
-			}
-			if err := xray.ValidateExternalDestWithResolver(ctx, nc.RealityDest, clusterIPs, s.resolveIPs); err != nil {
-				return nil, fmt.Errorf("sync: validate external reality_dest for node %q: %w", nc.Name, err)
-			}
+func (s *ClusterSyncer) maybeDecryptNodeKey(n store.Node, decryptSecrets bool, onlyNodeID int64) (string, error) {
+	needKey := decryptSecrets && ((onlyNodeID > 0 && n.ID == onlyNodeID) || (onlyNodeID == 0 && n.Enabled))
+	if !needKey {
+		return "", nil
+	}
+	if n.RealityPrivateKeyEnc == "" {
+		return "", fmt.Errorf("sync: node %q missing encrypted reality private key", n.Name)
+	}
+	plainKey, err := s.box.DecryptString(n.RealityPrivateKeyEnc)
+	if err != nil {
+		return "", fmt.Errorf("sync: decrypt reality private key for node %q failed", n.Name)
+	}
+	return plainKey, nil
+}
+
+func (s *ClusterSyncer) resolveNodeHostLabel(n store.Node) string {
+	if strings.TrimSpace(n.HostLabelBase) != "" {
+		return n.HostLabelBase
+	}
+	switch n.Role {
+	case xray.RoleRelay:
+		return s.defaultRelayLabel
+	case xray.RoleExit:
+		return s.defaultExitLabel
+	default:
+		return n.HostLabelBase
+	}
+}
+
+func (s *ClusterSyncer) validateExternalRealityDests(ctx context.Context, nodeConfigs []xray.NodeConfig, clusterIPs []netip.Addr, onlyNodeID int64) error {
+	for _, nc := range nodeConfigs {
+		needValidate := (onlyNodeID > 0 && nc.ID == onlyNodeID) || (onlyNodeID == 0 && nc.Enabled)
+		if !needValidate || nc.RealityMode != xray.RealityModeExternal {
+			continue
+		}
+		if err := xray.ValidateExternalDestWithResolver(ctx, nc.RealityDest, clusterIPs, s.resolveIPs); err != nil {
+			return fmt.Errorf("sync: validate external reality_dest for node %q: %w", nc.Name, err)
 		}
 	}
+	return nil
+}
 
+func (s *ClusterSyncer) buildClusterSlotConfigs(ctx context.Context, slots []store.EgressSlot, clusterIPs []netip.Addr, decryptSecrets bool) ([]xray.EgressSlot, error) {
 	slotConfigs := make([]xray.EgressSlot, 0, len(slots))
 	for _, sl := range slots {
 		es := xray.EgressSlot{
@@ -119,48 +166,58 @@ func (s *ClusterSyncer) loadClusterState(ctx context.Context, decryptSecrets boo
 			Label:       sl.Label,
 		}
 		if decryptSecrets && sl.Mode == xray.SlotModeUpstream {
-			if sl.ActiveUpstreamID == nil || *sl.ActiveUpstreamID <= 0 {
-				return nil, fmt.Errorf("sync: egress slot %d in upstream mode has no active_upstream_id", sl.Slot)
-			}
-			up, err := s.store.GetUpstreamByID(ctx, *sl.ActiveUpstreamID)
+			outboundJSON, err := s.resolveSlotUpstreamOutbound(ctx, sl, clusterIPs)
 			if err != nil {
-				return nil, fmt.Errorf("sync: load active upstream for slot %d: %w", sl.Slot, err)
-			}
-			if up.Slot != sl.Slot {
-				return nil, fmt.Errorf("sync: active upstream %d belongs to slot %d, not slot %d", up.ID, up.Slot, sl.Slot)
-			}
-			if up.ConfigEnc == "" {
-				return nil, fmt.Errorf("sync: upstream %d for slot %d missing encrypted config", up.ID, sl.Slot)
-			}
-			plainCfg, err := s.box.DecryptString(up.ConfigEnc)
-			if err != nil {
-				return nil, fmt.Errorf("sync: decrypt upstream config for slot %d failed", sl.Slot)
-			}
-			valOpts := upstream.ValidateOptions{
-				ClusterIPs: clusterIPs,
-			}
-			if s.resolveIPs != nil {
-				valOpts.ResolveIPs = func(host string) ([]netip.Addr, error) {
-					return s.resolveIPs(ctx, host)
-				}
-			}
-			parsed, err := upstream.ParseNormalized(plainCfg, valOpts)
-			if err != nil {
-				return nil, fmt.Errorf("sync: validate upstream %d for slot %d: %w", up.ID, sl.Slot, err)
-			}
-			if up.Protocol != "" && parsed.Protocol != up.Protocol {
-				return nil, fmt.Errorf("sync: upstream %d protocol mismatch", up.ID)
-			}
-			outboundJSON, err := parsed.BuildXrayOutbound(fmt.Sprintf("egress-%d", sl.Slot))
-			if err != nil {
-				return nil, fmt.Errorf("sync: build outbound for slot %d: %w", sl.Slot, err)
+				return nil, err
 			}
 			es.UpstreamOutbound = outboundJSON
 		}
 		slotConfigs = append(slotConfigs, es)
 	}
+	return slotConfigs, nil
+}
 
-	now := s.now().UTC()
+func (s *ClusterSyncer) resolveSlotUpstreamOutbound(ctx context.Context, sl store.EgressSlot, clusterIPs []netip.Addr) (json.RawMessage, error) {
+	if sl.ActiveUpstreamID == nil || *sl.ActiveUpstreamID <= 0 {
+		return nil, fmt.Errorf("sync: egress slot %d in upstream mode has no active_upstream_id", sl.Slot)
+	}
+	up, err := s.store.GetUpstreamByID(ctx, *sl.ActiveUpstreamID)
+	if err != nil {
+		return nil, fmt.Errorf("sync: load active upstream for slot %d: %w", sl.Slot, err)
+	}
+	if up.Slot != sl.Slot {
+		return nil, fmt.Errorf("sync: active upstream %d belongs to slot %d, not slot %d", up.ID, up.Slot, sl.Slot)
+	}
+	if up.ConfigEnc == "" {
+		return nil, fmt.Errorf("sync: upstream %d for slot %d missing encrypted config", up.ID, sl.Slot)
+	}
+	plainCfg, err := s.box.DecryptString(up.ConfigEnc)
+	if err != nil {
+		return nil, fmt.Errorf("sync: decrypt upstream config for slot %d failed", sl.Slot)
+	}
+	valOpts := upstream.ValidateOptions{
+		ClusterIPs: clusterIPs,
+	}
+	if s.resolveIPs != nil {
+		valOpts.ResolveIPs = func(host string) ([]netip.Addr, error) {
+			return s.resolveIPs(ctx, host)
+		}
+	}
+	parsed, err := upstream.ParseNormalized(plainCfg, valOpts)
+	if err != nil {
+		return nil, fmt.Errorf("sync: validate upstream %d for slot %d: %w", up.ID, sl.Slot, err)
+	}
+	if up.Protocol != "" && parsed.Protocol != up.Protocol {
+		return nil, fmt.Errorf("sync: upstream %d protocol mismatch", up.ID)
+	}
+	outboundJSON, err := parsed.BuildXrayOutbound(fmt.Sprintf("egress-%d", sl.Slot))
+	if err != nil {
+		return nil, fmt.Errorf("sync: build outbound for slot %d: %w", sl.Slot, err)
+	}
+	return outboundJSON, nil
+}
+
+func buildUserEntries(users []store.User, now time.Time) []xray.UserEntry {
 	userEntries := make([]xray.UserEntry, 0, len(users))
 	for _, u := range users {
 		userEntries = append(userEntries, xray.UserEntry{
@@ -171,20 +228,7 @@ func (s *ClusterSyncer) loadClusterState(ctx context.Context, decryptSecrets boo
 			AllowDirect:  u.AllowDirect,
 		})
 	}
-
-	return &loadedCluster{
-		state: xray.ClusterState{
-			Nodes:         nodeConfigs,
-			Users:         userEntries,
-			Slots:         slotConfigs,
-			APIPort:       s.apiPort,
-			XHTTPPath:     s.xhttpPath,
-			XHTTPMode:     s.xhttpMode,
-			XPaddingBytes: s.xPaddingBytes,
-			Fingerprint:   s.fingerprint,
-		},
-		storeNodes: allNodes,
-	}, nil
+	return userEntries
 }
 
 func effectiveUserStatus(u store.User, now time.Time) string {

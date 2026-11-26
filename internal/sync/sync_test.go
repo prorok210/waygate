@@ -12,7 +12,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"math"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -25,6 +24,10 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
+	"github.com/stretchr/testify/require"
 
 	"github.com/prorok210/waygate/internal/agent"
 	"github.com/prorok210/waygate/internal/crypto"
@@ -40,9 +43,8 @@ import (
 func testUUID(t *testing.T) string {
 	t.Helper()
 	var b [16]byte
-	if _, err := rand.Read(b[:]); err != nil {
-		t.Fatalf("rand.Read: %v", err)
-	}
+	_, err := rand.Read(b[:])
+	require.NoError(t, err)
 	b[6] = (b[6] & 0x0f) | 0x40
 	b[8] = (b[8] & 0x3f) | 0x80
 	return fmt.Sprintf("%08x-%04x-%04x-%04x-%012x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:16])
@@ -51,22 +53,17 @@ func testUUID(t *testing.T) string {
 func testSubToken(t *testing.T) string {
 	t.Helper()
 	tok, err := crypto.RandomToken(16)
-	if err != nil {
-		t.Fatalf("RandomToken: %v", err)
-	}
+	require.NoError(t, err)
 	return tok
 }
 
 func testRealityKeyPair(t *testing.T) (privB64, pubB64, shortID string) {
 	t.Helper()
 	priv, err := ecdh.X25519().GenerateKey(rand.Reader)
-	if err != nil {
-		t.Fatalf("generate x25519 key: %v", err)
-	}
+	require.NoError(t, err)
 	var sid [4]byte
-	if _, err := rand.Read(sid[:]); err != nil {
-		t.Fatalf("rand shortID: %v", err)
-	}
+	_, err = rand.Read(sid[:])
+	require.NoError(t, err)
 	return base64.RawURLEncoding.EncodeToString(priv.Bytes()),
 		base64.RawURLEncoding.EncodeToString(priv.PublicKey().Bytes()),
 		hex.EncodeToString(sid[:])
@@ -75,13 +72,10 @@ func testRealityKeyPair(t *testing.T) (privB64, pubB64, shortID string) {
 func testCryptoBox(t *testing.T) *crypto.Box {
 	t.Helper()
 	key := make([]byte, crypto.KeySize)
-	if _, err := rand.Read(key); err != nil {
-		t.Fatalf("rand key: %v", err)
-	}
+	_, err := rand.Read(key)
+	require.NoError(t, err)
 	box, err := crypto.NewBox(key)
-	if err != nil {
-		t.Fatalf("NewBox: %v", err)
-	}
+	require.NoError(t, err)
 	return box
 }
 
@@ -89,9 +83,7 @@ func openTestStore(t *testing.T) *store.Store {
 	t.Helper()
 	dbPath := filepath.Join(t.TempDir(), "data", "test.db")
 	st, err := store.Open(dbPath)
-	if err != nil {
-		t.Fatalf("store.Open(%q): %v", dbPath, err)
-	}
+	require.NoError(t, err)
 	t.Cleanup(func() { _ = st.Close() })
 	return st
 }
@@ -271,7 +263,7 @@ func (l *localSOCKSProbeLauncher) Start(_ context.Context, _ string, socksAddr s
 }
 
 func serveMinimalSOCKS5(conn net.Conn) {
-	defer conn.Close()
+	defer func() { _ = conn.Close() }()
 	var hdr [2]byte
 	if _, err := io.ReadFull(conn, hdr[:]); err != nil || hdr[0] != 0x05 {
 		return
@@ -324,7 +316,7 @@ func serveMinimalSOCKS5(conn net.Conn) {
 		_, _ = conn.Write([]byte{0x05, 0x05, 0x00, 0x01, 0, 0, 0, 0, 0, 0})
 		return
 	}
-	defer target.Close()
+	defer func() { _ = target.Close() }()
 	if _, err := conn.Write([]byte{0x05, 0x00, 0x00, 0x01, 127, 0, 0, 1, 0, 0}); err != nil {
 		return
 	}
@@ -350,18 +342,12 @@ func writeProcFixtures(t *testing.T, dir string) {
 		"uptime":  "7200.0 14000.0\n",
 	}
 	for name, content := range files {
-		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o600); err != nil {
-			t.Fatalf("write %s: %v", name, err)
-		}
+		require.NoError(t, os.WriteFile(filepath.Join(dir, name), []byte(content), 0o600))
 	}
 	netDir := filepath.Join(dir, "net")
-	if err := os.MkdirAll(netDir, 0o700); err != nil {
-		t.Fatalf("mkdir net: %v", err)
-	}
+	require.NoError(t, os.MkdirAll(netDir, 0o700))
 	netDev := "h1\nh2\neth0: 8192 20 0 0 0 0 0 0 16384 20 0 0 0 0 0 0\n"
-	if err := os.WriteFile(filepath.Join(netDir, "dev"), []byte(netDev), 0o600); err != nil {
-		t.Fatalf("write net/dev: %v", err)
-	}
+	require.NoError(t, os.WriteFile(filepath.Join(netDir, "dev"), []byte(netDev), 0o600))
 }
 
 type liveAgentInstance struct {
@@ -389,13 +375,9 @@ func startRealMTLSAgent(
 		[]netip.Addr{netip.MustParseAddr("127.0.0.1")},
 		[]string{nodeName + ".example.com"},
 	)
-	if err != nil {
-		t.Fatalf("IssueNodeCert(%s): %v", nodeName, err)
-	}
+	require.NoError(t, err)
 	srvTLS, err := pki.ServerTLSConfig(ca.CertPEM, nodeCert.CertPEM, nodeCert.KeyPEM, pki.DefaultClientCN)
-	if err != nil {
-		t.Fatalf("ServerTLSConfig(%s): %v", nodeName, err)
-	}
+	require.NoError(t, err)
 
 	runner := &recordingXrayRunner{
 		nodeName:   nodeName,
@@ -411,15 +393,11 @@ func startRealMTLSAgent(
 		HealthCheckAttempts: 2,
 		HealthCheckInterval: time.Millisecond,
 	})
-	if err != nil {
-		t.Fatalf("NewXrayManager(%s): %v", nodeName, err)
-	}
+	require.NoError(t, err)
 
 	mockGRPC := &mockAgentGRPC{}
 	userSyncer, err := agent.NewUserSyncer(mockGRPC)
-	if err != nil {
-		t.Fatalf("NewUserSyncer(%s): %v", nodeName, err)
-	}
+	require.NoError(t, err)
 
 	procDir := t.TempDir()
 	writeProcFixtures(t, procDir)
@@ -439,9 +417,7 @@ func startRealMTLSAgent(
 			TempBaseDir:         t.TempDir(),
 			AllowPrivateTargets: true,
 		})
-		if err != nil {
-			t.Fatalf("NewProber(%s): %v", nodeName, err)
-		}
+		require.NoError(t, err)
 	}
 
 	srv, err := agent.NewServer(agent.ServerConfig{
@@ -456,14 +432,10 @@ func startRealMTLSAgent(
 		Prober:       prober,
 		Clock:        clock,
 	})
-	if err != nil {
-		t.Fatalf("agent.NewServer(%s): %v", nodeName, err)
-	}
+	require.NoError(t, err)
 
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatalf("net.Listen(%s): %v", nodeName, err)
-	}
+	require.NoError(t, err)
 	srvCtx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() {
@@ -471,9 +443,7 @@ func startRealMTLSAgent(
 	}()
 	t.Cleanup(func() {
 		cancel()
-		if serr := <-done; serr != nil {
-			t.Errorf("agent server %s exited with error: %v", nodeName, serr)
-		}
+		assert.NoErrorf(t, <-done, "agent server %s exited with error", nodeName)
 	})
 
 	return &liveAgentInstance{
@@ -494,12 +464,9 @@ func TestNormalizeAgentAddrAndMTLSFactoryFromFiles(t *testing.T) {
 	}
 	for input, want := range allowed {
 		base, sni, err := normalizeAgentAddr(input)
-		if err != nil {
-			t.Fatalf("normalizeAgentAddr(%q) failed: %v", input, err)
-		}
-		if base != want[0] || sni != want[1] {
-			t.Fatalf("normalizeAgentAddr(%q) = (%q, %q), want (%q, %q)", input, base, sni, want[0], want[1])
-		}
+		require.NoErrorf(t, err, "input=%q", input)
+		require.Equalf(t, want[0], base, "input=%q", input)
+		require.Equalf(t, want[1], sni, "input=%q", input)
 	}
 
 	rejected := []string{
@@ -531,45 +498,31 @@ func TestNormalizeAgentAddrAndMTLSFactoryFromFiles(t *testing.T) {
 		"127.0.0.1:70000",
 	}
 	for _, input := range rejected {
-		if _, _, err := normalizeAgentAddr(input); err == nil {
-			t.Fatalf("normalizeAgentAddr(%q) succeeded, expected error", input)
-		}
+		_, _, err := normalizeAgentAddr(input)
+		require.Errorf(t, err, "input=%q", input)
 	}
 
 	// Verify NewMTLSClientFactoryFromFiles enforces PKI key permissions and symlinks.
 	dir := filepath.Join(t.TempDir(), "pki")
 	ca, err := pki.InitCA()
-	if err != nil {
-		t.Fatalf("InitCA: %v", err)
-	}
+	require.NoError(t, err)
 	cliCert, err := pki.IssueClientCert(ca)
-	if err != nil {
-		t.Fatalf("IssueClientCert: %v", err)
-	}
+	require.NoError(t, err)
 	caCertPath := filepath.Join(dir, "ca.crt")
 	caKeyPath := filepath.Join(dir, "ca.key")
 	cliCertPath := filepath.Join(dir, "waygated.crt")
 	cliKeyPath := filepath.Join(dir, "waygated.key")
-	if err := pki.SaveCA(caCertPath, caKeyPath, ca); err != nil {
-		t.Fatalf("SaveCA: %v", err)
-	}
-	if err := pki.SaveCertKey(cliCertPath, cliKeyPath, cliCert); err != nil {
-		t.Fatalf("SaveCertKey: %v", err)
-	}
+	require.NoError(t, pki.SaveCA(caCertPath, caKeyPath, ca))
+	require.NoError(t, pki.SaveCertKey(cliCertPath, cliKeyPath, cliCert))
 
 	factory, err := NewMTLSClientFactoryFromFiles(caCertPath, cliCertPath, cliKeyPath, 5*time.Second)
-	if err != nil {
-		t.Fatalf("NewMTLSClientFactoryFromFiles: %v", err)
-	}
+	require.NoError(t, err)
 	defer factory.Close()
 
 	// Loose permissions on client key rejected.
-	if err := os.Chmod(cliKeyPath, 0o644); err != nil {
-		t.Fatalf("chmod 0644: %v", err)
-	}
-	if _, err := NewMTLSClientFactoryFromFiles(caCertPath, cliCertPath, cliKeyPath, 5*time.Second); !errors.Is(err, pki.ErrInsecurePermissions) {
-		t.Fatalf("expected pki.ErrInsecurePermissions, got %v", err)
-	}
+	require.NoError(t, os.Chmod(cliKeyPath, 0o644))
+	_, err = NewMTLSClientFactoryFromFiles(caCertPath, cliCertPath, cliKeyPath, 5*time.Second)
+	require.ErrorIs(t, err, pki.ErrInsecurePermissions)
 }
 
 func TestClusterSyncerEndToEndMTLS(t *testing.T) {
@@ -592,15 +545,11 @@ func TestClusterSyncerEndToEndMTLS(t *testing.T) {
 
 	// Real ECDSA P-256 PKI for mTLS between ClusterSyncer and real agent.Server instances.
 	ca, err := pki.InitCA()
-	if err != nil {
-		t.Fatalf("InitCA: %v", err)
-	}
+	require.NoError(t, err)
 	clientCert, err := pki.IssueClientCert(ca)
-	if err != nil {
-		t.Fatalf("IssueClientCert: %v", err)
-	}
+	require.NoError(t, err)
 
-	probeTarget := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	probeTarget := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write([]byte("198.51.100.88\n"))
 	}))
@@ -615,19 +564,13 @@ func TestClusterSyncerEndToEndMTLS(t *testing.T) {
 	// Seed nodes with encrypted REALITY private keys (dynamically generated).
 	exitPriv, exitPub, exitSID := testRealityKeyPair(t)
 	exitPrivEnc, err := box.EncryptString(exitPriv)
-	if err != nil {
-		t.Fatalf("encrypt exit privkey: %v", err)
-	}
+	require.NoError(t, err)
 	relayPriv, relayPub, relaySID := testRealityKeyPair(t)
 	relayPrivEnc, err := box.EncryptString(relayPriv)
-	if err != nil {
-		t.Fatalf("encrypt relay privkey: %v", err)
-	}
+	require.NoError(t, err)
 	disabledPriv, disabledPub, disabledSID := testRealityKeyPair(t)
 	disabledPrivEnc, err := box.EncryptString(disabledPriv)
-	if err != nil {
-		t.Fatalf("encrypt disabled privkey: %v", err)
-	}
+	require.NoError(t, err)
 
 	exitNode := &store.Node{
 		Name:                 "exit-1",
@@ -646,9 +589,7 @@ func TestClusterSyncerEndToEndMTLS(t *testing.T) {
 		RealityShortID:       exitSID,
 		Enabled:              true,
 	}
-	if err := st.CreateNode(ctx, exitNode); err != nil {
-		t.Fatalf("CreateNode exit-1: %v", err)
-	}
+	require.NoError(t, st.CreateNode(ctx, exitNode))
 
 	relayNode := &store.Node{
 		Name:                 "relay-1",
@@ -664,9 +605,7 @@ func TestClusterSyncerEndToEndMTLS(t *testing.T) {
 		RealityShortID:       relaySID,
 		Enabled:              true,
 	}
-	if err := st.CreateNode(ctx, relayNode); err != nil {
-		t.Fatalf("CreateNode relay-1: %v", err)
-	}
+	require.NoError(t, st.CreateNode(ctx, relayNode))
 
 	disabledNode := &store.Node{
 		Name:                 "relay-disabled",
@@ -681,28 +620,20 @@ func TestClusterSyncerEndToEndMTLS(t *testing.T) {
 		RealityShortID:       disabledSID,
 		Enabled:              false,
 	}
-	if err := st.CreateNode(ctx, disabledNode); err != nil {
-		t.Fatalf("CreateNode relay-disabled: %v", err)
-	}
+	require.NoError(t, st.CreateNode(ctx, disabledNode))
 
 	// Seed encrypted active upstream for slot 1 (using RFC 5737 public IP).
 	parsedUp, err := upstream.ParseAndValidate("socks5://user1:pass1@203.0.113.55:1080#TestUpstream", upstream.ValidateOptions{})
-	if err != nil {
-		t.Fatalf("ParseAndValidate upstream: %v", err)
-	}
+	require.NoError(t, err)
 	upEnc, err := box.EncryptString(parsedUp.NormalizedConfig)
-	if err != nil {
-		t.Fatalf("encrypt upstream config: %v", err)
-	}
+	require.NoError(t, err)
 	upRecord := &store.Upstream{
 		Slot:      1,
 		Name:      "TestUpstream",
 		Protocol:  parsedUp.Protocol,
 		ConfigEnc: upEnc,
 	}
-	if err := st.CreateUpstream(ctx, upRecord); err != nil {
-		t.Fatalf("CreateUpstream: %v", err)
-	}
+	require.NoError(t, st.CreateUpstream(ctx, upRecord))
 
 	// Seed egress slots: 0=direct, 1=upstream, 2=blackhole.
 	upID := upRecord.ID
@@ -711,9 +642,7 @@ func TestClusterSyncerEndToEndMTLS(t *testing.T) {
 		{Slot: 1, Mode: "upstream", ActiveUpstreamID: &upID, TransitUUID: testUUID(t), Label: "External"},
 		{Slot: 2, Mode: "blackhole", TransitUUID: testUUID(t), Label: "Blackhole"},
 	} {
-		if err := st.UpsertEgressSlot(ctx, sl); err != nil {
-			t.Fatalf("UpsertEgressSlot(%d): %v", sl.Slot, err)
-		}
+		require.NoError(t, st.UpsertEgressSlot(ctx, sl))
 	}
 
 	// Seed users covering active, slot-1 upstream, blackhole slot, disabled, and expiring.
@@ -774,16 +703,12 @@ func TestClusterSyncerEndToEndMTLS(t *testing.T) {
 		CreatedAt:            createdAt,
 	}
 	for _, u := range []*store.User{alice, bob, charlie, dave, eve} {
-		if err := st.CreateUser(ctx, u); err != nil {
-			t.Fatalf("CreateUser(%s): %v", u.Username, err)
-		}
+		require.NoError(t, st.CreateUser(ctx, u))
 	}
 
 	// Construct real MTLSClientFactory + ClusterSyncer.
 	factory, err := NewMTLSClientFactory(ca.CertPEM, clientCert.CertPEM, clientCert.KeyPEM, 5*time.Second)
-	if err != nil {
-		t.Fatalf("NewMTLSClientFactory: %v", err)
-	}
+	require.NoError(t, err)
 	syncer, err := NewClusterSyncer(SyncerConfig{
 		Store:             st,
 		Box:               box,
@@ -794,68 +719,52 @@ func TestClusterSyncerEndToEndMTLS(t *testing.T) {
 		DefaultRelayLabel: "Relay",
 		DefaultExitLabel:  "Exit",
 	})
-	if err != nil {
-		t.Fatalf("NewClusterSyncer: %v", err)
-	}
+	require.NoError(t, err)
 	t.Cleanup(syncer.Close)
 
 	// === 1. ReconcileCluster: exit pushed strictly BEFORE relay, hashes persisted ===
-	if err := syncer.ReconcileCluster(ctx); err != nil {
-		t.Fatalf("ReconcileCluster: %v", err)
-	}
+	require.NoError(t, syncer.ReconcileCluster(ctx))
 
 	orderMu.Lock()
 	gotOrder := append([]string(nil), applyOrder...)
 	orderMu.Unlock()
-	if !slices.Equal(gotOrder, []string{"exit-1", "relay-1"}) {
-		t.Fatalf("expected push order [exit-1 relay-1], got %v", gotOrder)
-	}
+	require.Equal(t, []string{"exit-1", "relay-1"}, gotOrder)
 
 	// Verify rendered exit config contains decrypted socks5 upstream egress-1 and transit clients.
 	exitCfgRaw := exitAgent.runner.lastConfig()
-	if !strings.Contains(string(exitCfgRaw), `"egress-1"`) || !strings.Contains(string(exitCfgRaw), `"203.0.113.55"`) {
-		t.Fatalf("exit config missing decrypted egress-1 upstream: %s", string(exitCfgRaw))
-	}
-	if !strings.Contains(string(exitCfgRaw), `"transit-v4"`) || !strings.Contains(string(exitCfgRaw), `"acceptProxyProtocol":true`) {
-		t.Fatalf("exit config missing transit-v4 or acceptProxyProtocol: %s", string(exitCfgRaw))
-	}
+	assert.Contains(t, string(exitCfgRaw), `"egress-1"`)
+	assert.Contains(t, string(exitCfgRaw), `"203.0.113.55"`)
+	assert.Contains(t, string(exitCfgRaw), `"transit-v4"`)
+	assert.Contains(t, string(exitCfgRaw), `"acceptProxyProtocol":true`)
 
 	// Verify rendered relay config has slot-0-v4 (:443) and slot-1-v4 (:8445), and NO slot-2 (blackhole).
 	relayCfgRaw := relayAgent.runner.lastConfig()
-	if !strings.Contains(string(relayCfgRaw), `"slot-0-v4"`) || !strings.Contains(string(relayCfgRaw), `"slot-1-v4"`) {
-		t.Fatalf("relay config missing slot-0-v4 or slot-1-v4")
-	}
-	if strings.Contains(string(relayCfgRaw), `"slot-2`) {
-		t.Fatalf("relay config must not expose blackhole slot-2")
-	}
+	assert.Contains(t, string(relayCfgRaw), `"slot-0-v4"`)
+	assert.Contains(t, string(relayCfgRaw), `"slot-1-v4"`)
+	assert.NotContains(t, string(relayCfgRaw), `"slot-2`)
 
 	// Verify persisted SQLite node status fields.
 	gotExit, err := st.GetNodeByID(ctx, exitNode.ID)
-	if err != nil {
-		t.Fatalf("GetNodeByID exit: %v", err)
-	}
-	if gotExit.LastConfigHash != xray.ConfigHash(exitCfgRaw) || gotExit.LastXrayVersion != "25.1.1" || gotExit.LastSeenAt == nil || gotExit.LastError != "" {
-		t.Fatalf("unexpected persisted exit status: %+v", gotExit)
-	}
+	require.NoError(t, err)
+	assert.Equal(t, xray.ConfigHash(exitCfgRaw), gotExit.LastConfigHash)
+	assert.Equal(t, "25.1.1", gotExit.LastXrayVersion)
+	assert.NotNil(t, gotExit.LastSeenAt)
+	assert.Empty(t, gotExit.LastError)
+
 	gotRelay, err := st.GetNodeByID(ctx, relayNode.ID)
-	if err != nil {
-		t.Fatalf("GetNodeByID relay: %v", err)
-	}
-	if gotRelay.LastConfigHash != xray.ConfigHash(relayCfgRaw) || gotRelay.LastXrayVersion != "25.1.1" || gotRelay.LastSeenAt == nil || gotRelay.LastError != "" {
-		t.Fatalf("unexpected persisted relay status: %+v", gotRelay)
-	}
+	require.NoError(t, err)
+	assert.Equal(t, xray.ConfigHash(relayCfgRaw), gotRelay.LastConfigHash)
+	assert.Equal(t, "25.1.1", gotRelay.LastXrayVersion)
+	assert.NotNil(t, gotRelay.LastSeenAt)
+	assert.Empty(t, gotRelay.LastError)
 
 	// === 2. SyncNode: single enabled node succeeds, disabled node fails closed ===
 	singleHash, err := syncer.SyncNode(ctx, relayNode.ID)
-	if err != nil {
-		t.Fatalf("SyncNode(relay): %v", err)
-	}
-	if singleHash != gotRelay.LastConfigHash {
-		t.Fatalf("SyncNode hash = %q, want %q", singleHash, gotRelay.LastConfigHash)
-	}
-	if _, err := syncer.SyncNode(ctx, disabledNode.ID); !errors.Is(err, ErrNodeDisabled) {
-		t.Fatalf("SyncNode(disabled) err = %v, want ErrNodeDisabled", err)
-	}
+	require.NoError(t, err)
+	require.Equal(t, gotRelay.LastConfigHash, singleHash)
+
+	_, err = syncer.SyncNode(ctx, disabledNode.ID)
+	require.ErrorIs(t, err, ErrNodeDisabled)
 
 	// === 3. SyncUsersLive: adds new user across slot-* and direct-*, NEVER touches transit-* ===
 	frank := &store.User{
@@ -868,12 +777,8 @@ func TestClusterSyncerEndToEndMTLS(t *testing.T) {
 		AllowDirect:          true,
 		CreatedAt:            createdAt,
 	}
-	if err := st.CreateUser(ctx, frank); err != nil {
-		t.Fatalf("CreateUser(frank): %v", err)
-	}
-	if err := syncer.SyncUsersLive(ctx); err != nil {
-		t.Fatalf("SyncUsersLive: %v", err)
-	}
+	require.NoError(t, st.CreateUser(ctx, frank))
+	require.NoError(t, syncer.SyncUsersLive(ctx))
 
 	exitCalls := exitAgent.grpc.snapshotCalls()
 	relayCalls := relayAgent.grpc.snapshotCalls()
@@ -881,9 +786,8 @@ func TestClusterSyncerEndToEndMTLS(t *testing.T) {
 	addedOnDirectV4 := false
 	addedOnDirectV6 := false
 	for _, c := range exitCalls {
-		if strings.HasPrefix(c.tag, "transit") || c.tag == "api" || strings.HasPrefix(c.email, "egress-") {
-			t.Fatalf("SyncUsersLive illegally touched protected inbound/user on exit: %+v", c)
-		}
+		require.Falsef(t, strings.HasPrefix(c.tag, "transit") || c.tag == "api" || strings.HasPrefix(c.email, "egress-"),
+			"SyncUsersLive illegally touched protected inbound/user on exit: %+v", c)
 		if c.op == "add" && c.email == "frank" && c.tag == "direct-v4" {
 			addedOnDirectV4 = true
 		}
@@ -891,9 +795,8 @@ func TestClusterSyncerEndToEndMTLS(t *testing.T) {
 			addedOnDirectV6 = true
 		}
 	}
-	if !addedOnDirectV4 || !addedOnDirectV6 {
-		t.Fatalf("expected frank added on direct-v4 and direct-v6, exit calls=%+v", exitCalls)
-	}
+	require.True(t, addedOnDirectV4, "expected frank added on direct-v4")
+	require.True(t, addedOnDirectV6, "expected frank added on direct-v6")
 
 	addedOnSlot0 := false
 	for _, c := range relayCalls {
@@ -901,33 +804,27 @@ func TestClusterSyncerEndToEndMTLS(t *testing.T) {
 			addedOnSlot0 = true
 		}
 	}
-	if !addedOnSlot0 {
-		t.Fatalf("expected frank added on slot-0-v4, relay calls=%+v", relayCalls)
-	}
+	require.True(t, addedOnSlot0, "expected frank added on slot-0-v4")
 
 	// === 4. RestartNode ===
 	beforeRestarts := exitAgent.runner.restartCount()
 	ver, err := syncer.RestartNode(ctx, exitNode.ID)
-	if err != nil {
-		t.Fatalf("RestartNode(exit): %v", err)
-	}
-	if ver != "25.1.1" || exitAgent.runner.restartCount() != beforeRestarts+1 {
-		t.Fatalf("unexpected restart result: ver=%q count=%d", ver, exitAgent.runner.restartCount())
-	}
+	require.NoError(t, err)
+	require.Equal(t, "25.1.1", ver)
+	require.Equal(t, beforeRestarts+1, exitAgent.runner.restartCount())
 
 	// === 5. ProbeUpstreamOnExit & ProbeOutbound (upstream.ExitProber) ===
 	probeOutbound := json.RawMessage(`{"protocol":"socks","settings":{"servers":[{"address":"203.0.113.50","port":1080}]}}`)
 	probeResp, err := syncer.ProbeUpstreamOnExit(ctx, probeOutbound, probeTarget.URL, 5*time.Second)
-	if err != nil {
-		t.Fatalf("ProbeUpstreamOnExit: %v", err)
-	}
-	if !probeResp.OK || probeResp.EgressIP != "198.51.100.88" || probeResp.StatusCode != http.StatusOK {
-		t.Fatalf("unexpected ProbeUpstreamResponse: %+v", probeResp)
-	}
+	require.NoError(t, err)
+	assert.True(t, probeResp.OK)
+	assert.Equal(t, "198.51.100.88", probeResp.EgressIP)
+	assert.Equal(t, http.StatusOK, probeResp.StatusCode)
+
 	upProbeRes, err := syncer.ProbeOutbound(ctx, probeOutbound, probeTarget.URL, 5*time.Second)
-	if err != nil || !upProbeRes.OK || upProbeRes.EgressIP != "198.51.100.88" {
-		t.Fatalf("unexpected ProbeOutbound result: (%+v, %v)", upProbeRes, err)
-	}
+	require.NoError(t, err)
+	assert.True(t, upProbeRes.OK)
+	assert.Equal(t, "198.51.100.88", upProbeRes.EgressIP)
 
 	// === 6. FetchNodeSnapshot: queries /health + /metrics and filters out egress-* transit stats ===
 	exitAgent.grpc.setTraffic([]proto.UserTrafficDelta{
@@ -935,87 +832,60 @@ func TestClusterSyncerEndToEndMTLS(t *testing.T) {
 		{Email: "egress-0", UplinkBytes: 999999, DownlinkBytes: 999999},
 	})
 	targets, err := syncer.ListNodes(ctx)
-	if err != nil || len(targets) != 3 {
-		t.Fatalf("ListNodes = (%d, %v), want 3", len(targets), err)
-	}
+	require.NoError(t, err)
+	require.Len(t, targets, 3)
+
 	snap, err := syncer.FetchNodeSnapshot(ctx, metrics.NodeTarget{ID: exitNode.ID, Name: exitNode.Name, Role: exitNode.Role, Enabled: true})
-	if err != nil {
-		t.Fatalf("FetchNodeSnapshot: %v", err)
-	}
-	if !snap.Reachable || !snap.XrayUp || !snap.TransitOK || !snap.IPHealthy {
-		t.Fatalf("unexpected snapshot health flags: %+v", snap)
-	}
-	if snap.MemTotalBytes == 0 || snap.ActiveUsers != 1 || len(snap.UserTraffic) != 1 {
-		t.Fatalf("unexpected snapshot telemetry/traffic: %+v", snap)
-	}
-	if snap.UserTraffic[0].Username != "alice" || snap.UserTraffic[0].UploadBytes != 600 || snap.UserTraffic[0].DownloadBytes != 500 {
-		t.Fatalf("unexpected user traffic delta: %+v", snap.UserTraffic[0])
-	}
+	require.NoError(t, err)
+	assert.True(t, snap.Reachable)
+	assert.True(t, snap.XrayUp)
+	assert.True(t, snap.TransitOK)
+	assert.True(t, snap.IPHealthy)
+	assert.Positive(t, snap.MemTotalBytes)
+	assert.Equal(t, 1, snap.ActiveUsers)
+	require.Len(t, snap.UserTraffic, 1)
+	assert.Equal(t, "alice", snap.UserTraffic[0].Username)
+	assert.Equal(t, int64(600), snap.UserTraffic[0].UploadBytes)
+	assert.Equal(t, int64(500), snap.UserTraffic[0].DownloadBytes)
 
 	// === 7. ApplyTrafficAndQuotas: auto-limits alice & live-removes from agents, expires eve, resets next day ===
-	if err := syncer.ApplyTrafficAndQuotas(ctx, snap.UserTraffic, clock()); err != nil {
-		t.Fatalf("ApplyTrafficAndQuotas (limit alice): %v", err)
-	}
+	require.NoError(t, syncer.ApplyTrafficAndQuotas(ctx, snap.UserTraffic, clock()))
+
 	aliceAfterLimit, err := st.GetUserByID(ctx, alice.ID)
-	if err != nil {
-		t.Fatalf("GetUserByID(alice): %v", err)
-	}
-	if aliceAfterLimit.TrafficUsedBytes != 1100 || aliceAfterLimit.Status != "limited" {
-		t.Fatalf("expected alice limited with 1100 bytes, got used=%d status=%q", aliceAfterLimit.TrafficUsedBytes, aliceAfterLimit.Status)
-	}
+	require.NoError(t, err)
+	assert.Equal(t, int64(1100), aliceAfterLimit.TrafficUsedBytes)
+	assert.Equal(t, "limited", aliceAfterLimit.Status)
 	// Verify alice was live-removed from BOTH exit (direct-v4/v6) and relay (slot-0-v4).
-	if _, stillOnExit := exitAgent.syncer.Snapshot()["direct-v4"]["alice"]; stillOnExit {
-		t.Fatalf("expected limited user alice to be live-removed from exit direct-v4")
-	}
-	if _, stillOnRelay := relayAgent.syncer.Snapshot()["slot-0-v4"]["alice"]; stillOnRelay {
-		t.Fatalf("expected limited user alice to be live-removed from relay slot-0-v4")
-	}
+	assert.NotContains(t, exitAgent.syncer.Snapshot()["direct-v4"], "alice")
+	assert.NotContains(t, relayAgent.syncer.Snapshot()["slot-0-v4"], "alice")
 
 	// Advance clock past eve's expiry -> eve auto-marked expired & live-removed.
 	setClock(eveExpire.Add(time.Minute))
-	if err := syncer.ApplyTrafficAndQuotas(ctx, nil, clock()); err != nil {
-		t.Fatalf("ApplyTrafficAndQuotas (expire eve): %v", err)
-	}
+	require.NoError(t, syncer.ApplyTrafficAndQuotas(ctx, nil, clock()))
 	eveExpired, err := st.GetUserByID(ctx, eve.ID)
-	if err != nil {
-		t.Fatalf("GetUserByID(eve): %v", err)
-	}
-	if eveExpired.Status != "expired" {
-		t.Fatalf("expected eve expired, got %q", eveExpired.Status)
-	}
-	if _, stillOnRelay := relayAgent.syncer.Snapshot()["slot-0-v4"]["eve"]; stillOnRelay {
-		t.Fatalf("expected expired user eve to be live-removed from relay slot-0-v4")
-	}
+	require.NoError(t, err)
+	assert.Equal(t, "expired", eveExpired.Status)
+	assert.NotContains(t, relayAgent.syncer.Snapshot()["slot-0-v4"], "eve")
 
 	// Advance clock to next UTC day -> alice's daily quota resets to 0 & restores active status + live-re-added!
 	// Manually disabled dave and expired eve MUST remain disabled/expired.
 	nextDay := time.Date(2026, 11, 26, 0, 5, 0, 0, time.UTC)
 	setClock(nextDay)
-	if err := syncer.ApplyTrafficAndQuotas(ctx, nil, nextDay); err != nil {
-		t.Fatalf("ApplyTrafficAndQuotas (daily reset): %v", err)
-	}
+	require.NoError(t, syncer.ApplyTrafficAndQuotas(ctx, nil, nextDay))
 	aliceReset, err := st.GetUserByID(ctx, alice.ID)
-	if err != nil {
-		t.Fatalf("GetUserByID(alice after reset): %v", err)
-	}
-	if aliceReset.TrafficUsedBytes != 0 || aliceReset.Status != "active" || aliceReset.LastResetAt == nil {
-		t.Fatalf("expected alice reset & restored active, got used=%d status=%q resetAt=%v",
-			aliceReset.TrafficUsedBytes, aliceReset.Status, aliceReset.LastResetAt)
-	}
-	if _, backOnExit := exitAgent.syncer.Snapshot()["direct-v4"]["alice"]; !backOnExit {
-		t.Fatalf("expected reset user alice to be live-re-added to exit direct-v4")
-	}
-	if _, backOnRelay := relayAgent.syncer.Snapshot()["slot-0-v4"]["alice"]; !backOnRelay {
-		t.Fatalf("expected reset user alice to be live-re-added to relay slot-0-v4")
-	}
-	daveAfterReset, _ := st.GetUserByID(ctx, dave.ID)
-	if daveAfterReset.Status != "disabled" {
-		t.Fatalf("manually disabled user must stay disabled after reset, got %q", daveAfterReset.Status)
-	}
-	eveAfterReset, _ := st.GetUserByID(ctx, eve.ID)
-	if eveAfterReset.Status != "expired" {
-		t.Fatalf("expired user must stay expired after reset, got %q", eveAfterReset.Status)
-	}
+	require.NoError(t, err)
+	assert.Zero(t, aliceReset.TrafficUsedBytes)
+	assert.Equal(t, "active", aliceReset.Status)
+	assert.NotNil(t, aliceReset.LastResetAt)
+	assert.Contains(t, exitAgent.syncer.Snapshot()["direct-v4"], "alice")
+	assert.Contains(t, relayAgent.syncer.Snapshot()["slot-0-v4"], "alice")
+
+	daveAfterReset, err := st.GetUserByID(ctx, dave.ID)
+	require.NoError(t, err)
+	assert.Equal(t, "disabled", daveAfterReset.Status)
+	eveAfterReset, err := st.GetUserByID(ctx, eve.ID)
+	require.NoError(t, err)
+	assert.Equal(t, "expired", eveAfterReset.Status)
 
 	// === 8. SubProvider + internal/sub.Handler end-to-end ===
 	subProv, err := NewSubProvider(SubProviderConfig{
@@ -1028,93 +898,67 @@ func TestClusterSyncerEndToEndMTLS(t *testing.T) {
 		DefaultExitLabel:   "Exit",
 		Clock:              clock,
 	})
-	if err != nil {
-		t.Fatalf("NewSubProvider: %v", err)
-	}
+	require.NoError(t, err)
 
 	// Active alice (slot 0 + direct): gets relay-1 (slot 0 :443) + exit-1 (IPv4 & IPv6 on public :443), excludes relay-disabled.
 	aliceProf, err := subProv.GetProfileByToken(ctx, alice.SubToken)
-	if err != nil {
-		t.Fatalf("GetProfileByToken(alice): %v", err)
-	}
-	if aliceProf.Status != sub.StatusActive {
-		t.Fatalf("alice status = %q, want active", aliceProf.Status)
-	}
+	require.NoError(t, err)
+	assert.Equal(t, sub.StatusActive, aliceProf.Status)
 	wantURL := "https://sub.example.com/sub-secret/" + alice.SubToken
-	if aliceProf.SubscriptionURL != wantURL {
-		t.Fatalf("SubscriptionURL = %q, want %q", aliceProf.SubscriptionURL, wantURL)
-	}
-	if len(aliceProf.Endpoints) != 3 {
-		t.Fatalf("expected 3 endpoints for alice (relay v4 + exit v4 + exit v6), got %d: %+v", len(aliceProf.Endpoints), aliceProf.Endpoints)
-	}
+	assert.Equal(t, wantURL, aliceProf.SubscriptionURL)
+	require.Len(t, aliceProf.Endpoints, 3)
 	for _, ep := range aliceProf.Endpoints {
-		if ep.Host == "192.0.2.99" {
-			t.Fatalf("disabled node leaked into subscription endpoints")
-		}
-		if ep.Role == "exit" && ep.Port != 443 {
-			t.Fatalf("exit_sni_mux endpoint must advertise public port 443, got %d", ep.Port)
+		assert.NotEqual(t, "192.0.2.99", ep.Host, "disabled node leaked into subscription endpoints")
+		if ep.Role == "exit" {
+			assert.Equal(t, 443, ep.Port, "exit_sni_mux endpoint must advertise public port 443")
 		}
 	}
 
 	// Active bob (slot 1 upstream, allow_direct=false): gets only relay-1 on port 8445.
 	bobProf, err := subProv.GetProfileByToken(ctx, bob.SubToken)
-	if err != nil {
-		t.Fatalf("GetProfileByToken(bob): %v", err)
-	}
-	if len(bobProf.Endpoints) != 1 || bobProf.Endpoints[0].Port != 8445 || bobProf.Endpoints[0].Slot != 1 {
-		t.Fatalf("unexpected bob endpoints: %+v", bobProf.Endpoints)
-	}
+	require.NoError(t, err)
+	require.Len(t, bobProf.Endpoints, 1)
+	assert.Equal(t, 8445, bobProf.Endpoints[0].Port)
+	assert.Equal(t, 1, bobProf.Endpoints[0].Slot)
 
 	// Active charlie (slot 2 blackhole, allow_direct=false): MUST have 0 endpoints!
 	charlieProf, err := subProv.GetProfileByToken(ctx, charlie.SubToken)
-	if err != nil {
-		t.Fatalf("GetProfileByToken(charlie): %v", err)
-	}
-	if len(charlieProf.Endpoints) != 0 {
-		t.Fatalf("blackhole slot user must receive 0 endpoints, got %+v", charlieProf.Endpoints)
-	}
+	require.NoError(t, err)
+	assert.Empty(t, charlieProf.Endpoints)
 
 	// Disabled dave and expired eve: mapped statuses and 0 endpoints!
 	daveProf, err := subProv.GetProfileByToken(ctx, dave.SubToken)
-	if err != nil || daveProf.Status != sub.StatusDisabled || len(daveProf.Endpoints) != 0 {
-		t.Fatalf("unexpected dave profile: (%+v, %v)", daveProf, err)
-	}
+	require.NoError(t, err)
+	assert.Equal(t, sub.StatusDisabled, daveProf.Status)
+	assert.Empty(t, daveProf.Endpoints)
+
 	eveProf, err := subProv.GetProfileByToken(ctx, eve.SubToken)
-	if err != nil || eveProf.Status != sub.StatusExpired || len(eveProf.Endpoints) != 0 {
-		t.Fatalf("unexpected eve profile: (%+v, %v)", eveProf, err)
-	}
+	require.NoError(t, err)
+	assert.Equal(t, sub.StatusExpired, eveProf.Status)
+	assert.Empty(t, eveProf.Endpoints)
 
 	// Unknown token returns sub.ErrNotFound.
-	if _, err := subProv.GetProfileByToken(ctx, testSubToken(t)); !errors.Is(err, sub.ErrNotFound) {
-		t.Fatalf("unknown token err = %v, want sub.ErrNotFound", err)
-	}
+	_, err = subProv.GetProfileByToken(ctx, testSubToken(t))
+	require.ErrorIs(t, err, sub.ErrNotFound)
 
 	// Wire SubProvider directly into internal/sub.NewHandler and serve a VLESS subscription.
 	subHandler, err := sub.NewHandler("sub-secret", subProv, sub.WithClock(clock), sub.WithBaseURL("https://sub.example.com"))
-	if err != nil {
-		t.Fatalf("sub.NewHandler: %v", err)
-	}
+	require.NoError(t, err)
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodGet, "/sub-secret/"+alice.SubToken+"?format=vless", nil)
 	subHandler.ServeHTTP(rec, req)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("subHandler GET active vless status = %d, want 200", rec.Code)
-	}
+	require.Equal(t, http.StatusOK, rec.Code)
+
 	decodedSub, err := base64.StdEncoding.DecodeString(strings.TrimSpace(rec.Body.String()))
-	if err != nil {
-		t.Fatalf("decode base64 VLESS subscription: %v", err)
-	}
-	if !strings.Contains(string(decodedSub), "192.0.2.10:443") || !strings.Contains(string(decodedSub), "198.51.100.10:443") {
-		t.Fatalf("decoded VLESS subscription missing expected endpoints: %s", string(decodedSub))
-	}
+	require.NoError(t, err)
+	assert.Contains(t, string(decodedSub), "192.0.2.10:443")
+	assert.Contains(t, string(decodedSub), "198.51.100.10:443")
 
 	// Inactive user via subHandler receives 403 for non-HTML format.
 	recDisabled := httptest.NewRecorder()
 	reqDisabled := httptest.NewRequest(http.MethodGet, "/sub-secret/"+dave.SubToken+"?format=vless", nil)
 	subHandler.ServeHTTP(recDisabled, reqDisabled)
-	if recDisabled.Code != http.StatusForbidden {
-		t.Fatalf("subHandler GET disabled status = %d, want 403", recDisabled.Code)
-	}
+	require.Equal(t, http.StatusForbidden, recDisabled.Code)
 }
 
 func TestReconcileClusterFailClosedOnExitFailure(t *testing.T) {
@@ -1125,13 +969,9 @@ func TestReconcileClusterFailClosedOnExitFailure(t *testing.T) {
 	clock := func() time.Time { return now }
 
 	ca, err := pki.InitCA()
-	if err != nil {
-		t.Fatalf("InitCA: %v", err)
-	}
+	require.NoError(t, err)
 	cliCert, err := pki.IssueClientCert(ca)
-	if err != nil {
-		t.Fatalf("IssueClientCert: %v", err)
-	}
+	require.NoError(t, err)
 
 	var orderMu sync.Mutex
 	var applyOrder []string
@@ -1144,9 +984,11 @@ func TestReconcileClusterFailClosedOnExitFailure(t *testing.T) {
 	exitAgent.runner.mu.Unlock()
 
 	exitPriv, exitPub, exitSID := testRealityKeyPair(t)
-	exitPrivEnc, _ := box.EncryptString(exitPriv)
+	exitPrivEnc, err := box.EncryptString(exitPriv)
+	require.NoError(t, err)
 	relayPriv, relayPub, relaySID := testRealityKeyPair(t)
-	relayPrivEnc, _ := box.EncryptString(relayPriv)
+	relayPrivEnc, err := box.EncryptString(relayPriv)
+	require.NoError(t, err)
 
 	exitNode := &store.Node{
 		Name:                 "exit-1",
@@ -1161,9 +1003,7 @@ func TestReconcileClusterFailClosedOnExitFailure(t *testing.T) {
 		RealityShortID:       exitSID,
 		Enabled:              true,
 	}
-	if err := st.CreateNode(ctx, exitNode); err != nil {
-		t.Fatalf("CreateNode exit: %v", err)
-	}
+	require.NoError(t, st.CreateNode(ctx, exitNode))
 	relayNode := &store.Node{
 		Name:                 "relay-1",
 		Role:                 "relay",
@@ -1177,48 +1017,32 @@ func TestReconcileClusterFailClosedOnExitFailure(t *testing.T) {
 		RealityShortID:       relaySID,
 		Enabled:              true,
 	}
-	if err := st.CreateNode(ctx, relayNode); err != nil {
-		t.Fatalf("CreateNode relay: %v", err)
-	}
-	if err := st.UpsertEgressSlot(ctx, &store.EgressSlot{Slot: 0, Mode: "direct", TransitUUID: testUUID(t)}); err != nil {
-		t.Fatalf("UpsertEgressSlot: %v", err)
-	}
+	require.NoError(t, st.CreateNode(ctx, relayNode))
+	require.NoError(t, st.UpsertEgressSlot(ctx, &store.EgressSlot{Slot: 0, Mode: "direct", TransitUUID: testUUID(t)}))
 
 	factory, err := NewMTLSClientFactory(ca.CertPEM, cliCert.CertPEM, cliCert.KeyPEM, 5*time.Second)
-	if err != nil {
-		t.Fatalf("NewMTLSClientFactory: %v", err)
-	}
+	require.NoError(t, err)
 	syncer, err := NewClusterSyncer(SyncerConfig{
 		Store:         st,
 		Box:           box,
 		ClientFactory: factory,
 		Clock:         clock,
 	})
-	if err != nil {
-		t.Fatalf("NewClusterSyncer: %v", err)
-	}
+	require.NoError(t, err)
 	t.Cleanup(syncer.Close)
 
 	err = syncer.ReconcileCluster(ctx)
-	if !errors.Is(err, ErrConfigApplyFailed) {
-		t.Fatalf("expected ErrConfigApplyFailed, got %v", err)
-	}
+	require.ErrorIs(t, err, ErrConfigApplyFailed)
 
 	// Relay MUST NOT have been pushed when exit failed!
 	orderMu.Lock()
 	gotOrder := append([]string(nil), applyOrder...)
 	orderMu.Unlock()
-	if !slices.Equal(gotOrder, []string{"exit-1"}) {
-		t.Fatalf("expected only exit-1 attempted before aborting, got %v", gotOrder)
-	}
+	require.Equal(t, []string{"exit-1"}, gotOrder)
 
 	gotExit, err := st.GetNodeByID(ctx, exitNode.ID)
-	if err != nil {
-		t.Fatalf("GetNodeByID(exit): %v", err)
-	}
-	if gotExit.LastError == "" {
-		t.Fatalf("expected exit last_error to be recorded in SQLite")
-	}
+	require.NoError(t, err)
+	assert.NotEmpty(t, gotExit.LastError)
 }
 
 func TestQuotaResetStrategiesWeekMonthAndNone(t *testing.T) {
@@ -1227,20 +1051,18 @@ func TestQuotaResetStrategiesWeekMonthAndNone(t *testing.T) {
 	box := testCryptoBox(t)
 
 	// No enabled nodes -> SyncUsersLive is a clean no-op when status changes.
-	ca, _ := pki.InitCA()
-	cliCert, _ := pki.IssueClientCert(ca)
+	ca, err := pki.InitCA()
+	require.NoError(t, err)
+	cliCert, err := pki.IssueClientCert(ca)
+	require.NoError(t, err)
 	factory, err := NewMTLSClientFactory(ca.CertPEM, cliCert.CertPEM, cliCert.KeyPEM, 5*time.Second)
-	if err != nil {
-		t.Fatalf("NewMTLSClientFactory: %v", err)
-	}
+	require.NoError(t, err)
 	syncer, err := NewClusterSyncer(SyncerConfig{
 		Store:         st,
 		Box:           box,
 		ClientFactory: factory,
 	})
-	if err != nil {
-		t.Fatalf("NewClusterSyncer: %v", err)
-	}
+	require.NoError(t, err)
 	t.Cleanup(syncer.Close)
 
 	// Wednesday 2026-11-25 12:00 UTC.
@@ -1280,67 +1102,57 @@ func TestQuotaResetStrategiesWeekMonthAndNone(t *testing.T) {
 		CreatedAt:            base,
 	}
 	for _, u := range []*store.User{uWeek, uMonth, uNone} {
-		if err := st.CreateUser(ctx, u); err != nil {
-			t.Fatalf("CreateUser(%s): %v", u.Username, err)
-		}
+		require.NoError(t, st.CreateUser(ctx, u))
 	}
 
 	// Sunday 2026-11-29 23:00 UTC: still same ISO week and same month -> none should reset.
 	sameWeek := time.Date(2026, 11, 29, 23, 0, 0, 0, time.UTC)
-	if err := syncer.ApplyTrafficAndQuotas(ctx, nil, sameWeek); err != nil {
-		t.Fatalf("ApplyTrafficAndQuotas sameWeek: %v", err)
-	}
+	require.NoError(t, syncer.ApplyTrafficAndQuotas(ctx, nil, sameWeek))
 	for _, id := range []int64{uWeek.ID, uMonth.ID, uNone.ID} {
-		u, _ := st.GetUserByID(ctx, id)
-		if u.Status != "limited" || u.TrafficUsedBytes != 600 {
-			t.Fatalf("user %s should not reset before boundary: %+v", u.Username, u)
-		}
+		u, err := st.GetUserByID(ctx, id)
+		require.NoError(t, err)
+		assert.Equal(t, "limited", u.Status)
+		assert.Equal(t, int64(600), u.TrafficUsedBytes)
 	}
 
 	// Monday 2026-11-30 00:01 UTC: new ISO week, still November -> only weekly-user resets!
 	nextMonday := time.Date(2026, 11, 30, 0, 1, 0, 0, time.UTC)
-	if err := syncer.ApplyTrafficAndQuotas(ctx, nil, nextMonday); err != nil {
-		t.Fatalf("ApplyTrafficAndQuotas nextMonday: %v", err)
-	}
-	gotWeek, _ := st.GetUserByID(ctx, uWeek.ID)
-	gotMonth, _ := st.GetUserByID(ctx, uMonth.ID)
-	gotNone, _ := st.GetUserByID(ctx, uNone.ID)
-	if gotWeek.Status != "active" || gotWeek.TrafficUsedBytes != 0 {
-		t.Fatalf("weekly-user should reset on Monday UTC: %+v", gotWeek)
-	}
-	if gotMonth.Status != "limited" || gotMonth.TrafficUsedBytes != 600 {
-		t.Fatalf("monthly-user should not reset in November: %+v", gotMonth)
-	}
-	if gotNone.Status != "limited" || gotNone.TrafficUsedBytes != 600 {
-		t.Fatalf("none-user should never reset: %+v", gotNone)
-	}
+	require.NoError(t, syncer.ApplyTrafficAndQuotas(ctx, nil, nextMonday))
+	gotWeek, err := st.GetUserByID(ctx, uWeek.ID)
+	require.NoError(t, err)
+	gotMonth, err := st.GetUserByID(ctx, uMonth.ID)
+	require.NoError(t, err)
+	gotNone, err := st.GetUserByID(ctx, uNone.ID)
+	require.NoError(t, err)
+	assert.Equal(t, "active", gotWeek.Status)
+	assert.Zero(t, gotWeek.TrafficUsedBytes)
+	assert.Equal(t, "limited", gotMonth.Status)
+	assert.Equal(t, int64(600), gotMonth.TrafficUsedBytes)
+	assert.Equal(t, "limited", gotNone.Status)
+	assert.Equal(t, int64(600), gotNone.TrafficUsedBytes)
 
 	// Tuesday 2026-12-01 00:01 UTC: new month -> monthly-user resets, none-user stays limited!
 	nextMonth := time.Date(2026, 12, 1, 0, 1, 0, 0, time.UTC)
-	if err := syncer.ApplyTrafficAndQuotas(ctx, nil, nextMonth); err != nil {
-		t.Fatalf("ApplyTrafficAndQuotas nextMonth: %v", err)
-	}
-	gotMonth, _ = st.GetUserByID(ctx, uMonth.ID)
-	gotNone, _ = st.GetUserByID(ctx, uNone.ID)
-	if gotMonth.Status != "active" || gotMonth.TrafficUsedBytes != 0 {
-		t.Fatalf("monthly-user should reset on 1st of month UTC: %+v", gotMonth)
-	}
-	if gotNone.Status != "limited" || gotNone.TrafficUsedBytes != 600 {
-		t.Fatalf("none-user must never reset: %+v", gotNone)
-	}
+	require.NoError(t, syncer.ApplyTrafficAndQuotas(ctx, nil, nextMonth))
+	gotMonth, err = st.GetUserByID(ctx, uMonth.ID)
+	require.NoError(t, err)
+	gotNone, err = st.GetUserByID(ctx, uNone.ID)
+	require.NoError(t, err)
+	assert.Equal(t, "active", gotMonth.Status)
+	assert.Zero(t, gotMonth.TrafficUsedBytes)
+	assert.Equal(t, "limited", gotNone.Status)
+	assert.Equal(t, int64(600), gotNone.TrafficUsedBytes)
 
 	// Negative/unknown deltas and ApplyTrafficDeltas adapter behave safely.
-	if err := syncer.ApplyTrafficDeltas(ctx, 1, nextMonth.Unix(), []metrics.TrafficDelta{
+	require.NoError(t, syncer.ApplyTrafficDeltas(ctx, 1, nextMonth.Unix(), []metrics.TrafficDelta{
 		{Username: "nonexistent-user", UploadBytes: 500, DownloadBytes: 500},
 		{Username: "egress-0", UploadBytes: 9999, DownloadBytes: 9999},
 		{Username: "weekly-user", UploadBytes: -100, DownloadBytes: 250},
-	}); err != nil {
-		t.Fatalf("ApplyTrafficDeltas: %v", err)
-	}
-	gotWeekAfter, _ := st.GetUserByID(ctx, uWeek.ID)
-	if gotWeekAfter.TrafficUsedBytes != 250 || gotWeekAfter.Status != "active" {
-		t.Fatalf("expected weekly-user traffic=250 active, got %+v", gotWeekAfter)
-	}
+	}))
+	gotWeekAfter, err := st.GetUserByID(ctx, uWeek.ID)
+	require.NoError(t, err)
+	assert.Equal(t, int64(250), gotWeekAfter.TrafficUsedBytes)
+	assert.Equal(t, "active", gotWeekAfter.Status)
 }
 
 func TestFailClosedSecretErrorsAndSubProviderStatuses(t *testing.T) {
@@ -1348,26 +1160,23 @@ func TestFailClosedSecretErrorsAndSubProviderStatuses(t *testing.T) {
 	st := openTestStore(t)
 	box := testCryptoBox(t)
 
-	ca, _ := pki.InitCA()
-	cliCert, _ := pki.IssueClientCert(ca)
+	ca, err := pki.InitCA()
+	require.NoError(t, err)
+	cliCert, err := pki.IssueClientCert(ca)
+	require.NoError(t, err)
 	factory, err := NewMTLSClientFactory(ca.CertPEM, cliCert.CertPEM, cliCert.KeyPEM, 5*time.Second)
-	if err != nil {
-		t.Fatalf("NewMTLSClientFactory: %v", err)
-	}
+	require.NoError(t, err)
 	syncer, err := NewClusterSyncer(SyncerConfig{
 		Store:         st,
 		Box:           box,
 		ClientFactory: factory,
 	})
-	if err != nil {
-		t.Fatalf("NewClusterSyncer: %v", err)
-	}
+	require.NoError(t, err)
 	t.Cleanup(syncer.Close)
 
 	// ProbeUpstreamOnExit with no enabled exit nodes returns ErrNoEnabledExitNode.
-	if _, err := syncer.ProbeUpstreamOnExit(ctx, json.RawMessage(`{"protocol":"socks","settings":{"servers":[{"address":"203.0.113.50","port":1080}]}}`), "", 5*time.Second); !errors.Is(err, ErrNoEnabledExitNode) {
-		t.Fatalf("expected ErrNoEnabledExitNode, got %v", err)
-	}
+	_, err = syncer.ProbeUpstreamOnExit(ctx, json.RawMessage(`{"protocol":"socks","settings":{"servers":[{"address":"203.0.113.50","port":1080}]}}`), "", 5*time.Second)
+	require.ErrorIs(t, err, ErrNoEnabledExitNode)
 
 	// Corrupted encrypted REALITY private key fails closed before any RPC and does not echo ciphertext.
 	badCiphertext := "v1:CORRUPTED_SECRET_CIPHERTEXT_PAYLOAD"
@@ -1383,19 +1192,11 @@ func TestFailClosedSecretErrorsAndSubProviderStatuses(t *testing.T) {
 		RealityPublicKey:     "pub",
 		Enabled:              true,
 	}
-	if err := st.CreateNode(ctx, badNode); err != nil {
-		t.Fatalf("CreateNode bad: %v", err)
-	}
-	if err := st.UpsertEgressSlot(ctx, &store.EgressSlot{Slot: 0, Mode: "direct", TransitUUID: testUUID(t)}); err != nil {
-		t.Fatalf("UpsertEgressSlot: %v", err)
-	}
+	require.NoError(t, st.CreateNode(ctx, badNode))
+	require.NoError(t, st.UpsertEgressSlot(ctx, &store.EgressSlot{Slot: 0, Mode: "direct", TransitUUID: testUUID(t)}))
 	err = syncer.ReconcileCluster(ctx)
-	if err == nil {
-		t.Fatalf("expected ReconcileCluster to fail on corrupted private key")
-	}
-	if strings.Contains(err.Error(), badCiphertext) {
-		t.Fatalf("error leaked encrypted ciphertext: %v", err)
-	}
+	require.Error(t, err)
+	assert.NotContains(t, err.Error(), badCiphertext)
 
 	// SubProvider fail-closed checks: over-limit active user -> limited (0 endpoints), past-expire active user -> expired (0 endpoints).
 	now := time.Date(2026, 11, 25, 18, 0, 0, 0, time.UTC)
@@ -1417,12 +1218,8 @@ func TestFailClosedSecretErrorsAndSubProviderStatuses(t *testing.T) {
 		ExpireAt:    &past,
 		AllowDirect: true,
 	}
-	if err := st.CreateUser(ctx, uOverLimit); err != nil {
-		t.Fatalf("CreateUser overlimit: %v", err)
-	}
-	if err := st.CreateUser(ctx, uPastExpire); err != nil {
-		t.Fatalf("CreateUser pastexpire: %v", err)
-	}
+	require.NoError(t, st.CreateUser(ctx, uOverLimit))
+	require.NoError(t, st.CreateUser(ctx, uPastExpire))
 
 	subProv, err := NewSubProvider(SubProviderConfig{
 		Store:      st,
@@ -1430,25 +1227,23 @@ func TestFailClosedSecretErrorsAndSubProviderStatuses(t *testing.T) {
 		SubPrefix:  "s-prefix",
 		Clock:      func() time.Time { return now },
 	})
-	if err != nil {
-		t.Fatalf("NewSubProvider: %v", err)
-	}
+	require.NoError(t, err)
+
 	pLim, err := subProv.GetProfileByToken(ctx, uOverLimit.SubToken)
-	if err != nil || pLim.Status != sub.StatusLimited || len(pLim.Endpoints) != 0 {
-		t.Fatalf("expected limited profile with 0 endpoints, got (%+v, %v)", pLim, err)
-	}
+	require.NoError(t, err)
+	assert.Equal(t, sub.StatusLimited, pLim.Status)
+	assert.Empty(t, pLim.Endpoints)
+
 	pExp, err := subProv.GetProfileByToken(ctx, uPastExpire.SubToken)
-	if err != nil || pExp.Status != sub.StatusExpired || len(pExp.Endpoints) != 0 {
-		t.Fatalf("expected expired profile with 0 endpoints, got (%+v, %v)", pExp, err)
-	}
+	require.NoError(t, err)
+	assert.Equal(t, sub.StatusExpired, pExp.Status)
+	assert.Empty(t, pExp.Endpoints)
 
 	// SubProvider rejects invalid prefix containing "api" or malformed base URL.
-	if _, err := NewSubProvider(SubProviderConfig{Store: st, SubPrefix: "foo/api"}); err == nil {
-		t.Fatalf("expected error for prefix containing api")
-	}
-	if _, err := NewSubProvider(SubProviderConfig{Store: st, SubBaseURL: "https://sub.example.com/extra"}); err == nil {
-		t.Fatalf("expected error for SubBaseURL with path")
-	}
+	_, err = NewSubProvider(SubProviderConfig{Store: st, SubPrefix: "foo/api"})
+	require.Error(t, err)
+	_, err = NewSubProvider(SubProviderConfig{Store: st, SubBaseURL: "https://sub.example.com/extra"})
+	require.Error(t, err)
 }
 
 func TestEvaluateIPHealthyIgnoresRetiredIPsAfterRotation(t *testing.T) {
@@ -1456,24 +1251,23 @@ func TestEvaluateIPHealthyIgnoresRetiredIPsAfterRotation(t *testing.T) {
 	st := openTestStore(t)
 	box := testCryptoBox(t)
 
-	ca, _ := pki.InitCA()
-	cliCert, _ := pki.IssueClientCert(ca)
+	ca, err := pki.InitCA()
+	require.NoError(t, err)
+	cliCert, err := pki.IssueClientCert(ca)
+	require.NoError(t, err)
 	factory, err := NewMTLSClientFactory(ca.CertPEM, cliCert.CertPEM, cliCert.KeyPEM, 5*time.Second)
-	if err != nil {
-		t.Fatalf("NewMTLSClientFactory: %v", err)
-	}
+	require.NoError(t, err)
 	syncer, err := NewClusterSyncer(SyncerConfig{
 		Store:         st,
 		Box:           box,
 		ClientFactory: factory,
 	})
-	if err != nil {
-		t.Fatalf("NewClusterSyncer: %v", err)
-	}
+	require.NoError(t, err)
 	t.Cleanup(syncer.Close)
 
 	priv, pub, sid := testRealityKeyPair(t)
-	privEnc, _ := box.EncryptString(priv)
+	privEnc, err := box.EncryptString(priv)
+	require.NoError(t, err)
 	node := &store.Node{
 		Name:                 "relay-rot",
 		Role:                 "relay",
@@ -1488,13 +1282,11 @@ func TestEvaluateIPHealthyIgnoresRetiredIPsAfterRotation(t *testing.T) {
 		RealityShortID:       sid,
 		Enabled:              true,
 	}
-	if err := st.CreateNode(ctx, node); err != nil {
-		t.Fatalf("CreateNode: %v", err)
-	}
+	require.NoError(t, st.CreateNode(ctx, node))
 
 	t0 := time.Date(2026, 11, 25, 10, 0, 0, 0, time.UTC)
 	// Active IPv4 fails check -> node is unhealthy.
-	if err := st.InsertIPCheck(ctx, &store.IPCheck{
+	require.NoError(t, st.InsertIPCheck(ctx, &store.IPCheck{
 		NodeID:    node.ID,
 		IP:        "192.0.2.10",
 		Family:    "ipv4",
@@ -1502,39 +1294,27 @@ func TestEvaluateIPHealthyIgnoresRetiredIPsAfterRotation(t *testing.T) {
 		OK:        false,
 		Detail:    "tcp timeout",
 		CheckedAt: t0,
-	}); err != nil {
-		t.Fatalf("InsertIPCheck old v4: %v", err)
-	}
-	if syncer.evaluateIPHealthy(ctx, node) {
-		t.Fatal("expected evaluateIPHealthy=false while active IPv4 check is failed")
-	}
+	}))
+	require.False(t, syncer.evaluateIPHealthy(ctx, node))
 
 	// Rotate node to new active IPv4 (192.0.2.20); retired 192.0.2.10 keeps its old ok=false row!
 	node.PublicIPv4 = "192.0.2.20"
-	if err := st.UpdateNode(ctx, node); err != nil {
-		t.Fatalf("UpdateNode rotate v4: %v", err)
-	}
+	require.NoError(t, st.UpdateNode(ctx, node))
 	// Even before a check runs for 192.0.2.20, retired bad IP must not hold ip_unhealthy forever.
-	if !syncer.evaluateIPHealthy(ctx, node) {
-		t.Fatal("retired IPv4 failed check should not keep evaluateIPHealthy=false after rotation")
-	}
+	require.True(t, syncer.evaluateIPHealthy(ctx, node))
 	// Record passing check for new active IPv4 and expanded IPv6 form.
-	if err := st.InsertIPCheck(ctx, &store.IPCheck{
+	require.NoError(t, st.InsertIPCheck(ctx, &store.IPCheck{
 		NodeID:    node.ID,
 		IP:        "192.0.2.20",
 		Family:    "ipv4",
 		Port:      443,
 		OK:        true,
 		CheckedAt: t0.Add(time.Minute),
-	}); err != nil {
-		t.Fatalf("InsertIPCheck new v4: %v", err)
-	}
-	if !syncer.evaluateIPHealthy(ctx, node) {
-		t.Fatal("expected evaluateIPHealthy=true when active IPv4 is healthy and only retired IP failed")
-	}
+	}))
+	require.True(t, syncer.evaluateIPHealthy(ctx, node))
 
 	// Active IPv6 fails check (stored in non-compressed canonical equivalent) -> must return false.
-	if err := st.InsertIPCheck(ctx, &store.IPCheck{
+	require.NoError(t, st.InsertIPCheck(ctx, &store.IPCheck{
 		NodeID:    node.ID,
 		IP:        "2001:0db8::0010",
 		Family:    "ipv6",
@@ -1542,21 +1322,13 @@ func TestEvaluateIPHealthyIgnoresRetiredIPsAfterRotation(t *testing.T) {
 		OK:        false,
 		Detail:    "ipv6 unreachable",
 		CheckedAt: t0.Add(2 * time.Minute),
-	}); err != nil {
-		t.Fatalf("InsertIPCheck active v6 fail: %v", err)
-	}
-	if syncer.evaluateIPHealthy(ctx, node) {
-		t.Fatal("expected evaluateIPHealthy=false when active IPv6 check fails")
-	}
+	}))
+	require.False(t, syncer.evaluateIPHealthy(ctx, node))
 
 	// Clearing node's PublicIPv6 retires the old IPv6 -> node becomes healthy again.
 	node.PublicIPv6 = ""
-	if err := st.UpdateNode(ctx, node); err != nil {
-		t.Fatalf("UpdateNode clear v6: %v", err)
-	}
-	if !syncer.evaluateIPHealthy(ctx, node) {
-		t.Fatal("retired IPv6 failed check should not keep evaluateIPHealthy=false after clearing PublicIPv6")
-	}
+	require.NoError(t, st.UpdateNode(ctx, node))
+	require.True(t, syncer.evaluateIPHealthy(ctx, node))
 }
 
 type staticSnapshotFetcher struct {
@@ -1585,12 +1357,12 @@ func TestCollectorWithClusterSyncerResetsLimitedAndExpiresIdleOnZeroTraffic(t *t
 	st := openTestStore(t)
 	box := testCryptoBox(t)
 
-	ca, _ := pki.InitCA()
-	cliCert, _ := pki.IssueClientCert(ca)
+	ca, err := pki.InitCA()
+	require.NoError(t, err)
+	cliCert, err := pki.IssueClientCert(ca)
+	require.NoError(t, err)
 	factory, err := NewMTLSClientFactory(ca.CertPEM, cliCert.CertPEM, cliCert.KeyPEM, 5*time.Second)
-	if err != nil {
-		t.Fatalf("NewMTLSClientFactory: %v", err)
-	}
+	require.NoError(t, err)
 
 	day1 := time.Date(2026, 11, 25, 12, 0, 0, 0, time.UTC)
 	day2 := time.Date(2026, 11, 26, 0, 5, 0, 0, time.UTC)
@@ -1617,9 +1389,7 @@ func TestCollectorWithClusterSyncerResetsLimitedAndExpiresIdleOnZeroTraffic(t *t
 		CreatedAt:            day1,
 	}
 	for _, u := range []*store.User{limitedUser, idleExpiringUser} {
-		if err := st.CreateUser(ctx, u); err != nil {
-			t.Fatalf("CreateUser(%s): %v", u.Username, err)
-		}
+		require.NoError(t, st.CreateUser(ctx, u))
 	}
 
 	syncer, err := NewClusterSyncer(SyncerConfig{
@@ -1628,9 +1398,7 @@ func TestCollectorWithClusterSyncerResetsLimitedAndExpiresIdleOnZeroTraffic(t *t
 		ClientFactory: factory,
 		Clock:         func() time.Time { return day2 },
 	})
-	if err != nil {
-		t.Fatalf("NewClusterSyncer: %v", err)
-	}
+	require.NoError(t, err)
 	t.Cleanup(syncer.Close)
 
 	fetcher := &staticSnapshotFetcher{
@@ -1660,29 +1428,19 @@ func TestCollectorWithClusterSyncerResetsLimitedAndExpiresIdleOnZeroTraffic(t *t
 		syncer,
 		nil,
 	)
-	if err != nil {
-		t.Fatalf("metrics.NewCollector: %v", err)
-	}
+	require.NoError(t, err)
 
-	if _, err := collector.CollectOnce(ctx); err != nil {
-		t.Fatalf("CollectOnce: %v", err)
-	}
+	_, err = collector.CollectOnce(ctx)
+	require.NoError(t, err)
 
 	gotLimited, err := st.GetUserByID(ctx, limitedUser.ID)
-	if err != nil {
-		t.Fatalf("GetUserByID(limited-idle): %v", err)
-	}
-	if gotLimited.Status != "active" || gotLimited.TrafficUsedBytes != 0 {
-		t.Fatalf("limited user must auto-reset to active with 0 bytes even on 0-traffic poll, got %+v", gotLimited)
-	}
+	require.NoError(t, err)
+	assert.Equal(t, "active", gotLimited.Status)
+	assert.Zero(t, gotLimited.TrafficUsedBytes)
 
 	gotExpired, err := st.GetUserByID(ctx, idleExpiringUser.ID)
-	if err != nil {
-		t.Fatalf("GetUserByID(expiring-idle): %v", err)
-	}
-	if gotExpired.Status != "expired" {
-		t.Fatalf("idle user past expire_at must transition to expired even on 0-traffic poll, got %+v", gotExpired)
-	}
+	require.NoError(t, err)
+	assert.Equal(t, "expired", gotExpired.Status)
 }
 
 func TestRestartNodeSerializesAndResyncsLiveUsers(t *testing.T) {
@@ -1693,20 +1451,17 @@ func TestRestartNodeSerializesAndResyncsLiveUsers(t *testing.T) {
 	clock := func() time.Time { return now }
 
 	ca, err := pki.InitCA()
-	if err != nil {
-		t.Fatalf("InitCA: %v", err)
-	}
+	require.NoError(t, err)
 	cliCert, err := pki.IssueClientCert(ca)
-	if err != nil {
-		t.Fatalf("IssueClientCert: %v", err)
-	}
+	require.NoError(t, err)
 
 	var orderMu sync.Mutex
 	var applyOrder []string
 	exitAgent := startRealMTLSAgent(t, ca, "exit-1", "exit", &orderMu, &applyOrder, "", clock)
 
 	exitPriv, exitPub, exitSID := testRealityKeyPair(t)
-	exitPrivEnc, _ := box.EncryptString(exitPriv)
+	exitPrivEnc, err := box.EncryptString(exitPriv)
+	require.NoError(t, err)
 	exitNode := &store.Node{
 		Name:                 "exit-1",
 		Role:                 "exit",
@@ -1723,12 +1478,8 @@ func TestRestartNodeSerializesAndResyncsLiveUsers(t *testing.T) {
 		RealityShortID:       exitSID,
 		Enabled:              true,
 	}
-	if err := st.CreateNode(ctx, exitNode); err != nil {
-		t.Fatalf("CreateNode exit-1: %v", err)
-	}
-	if err := st.UpsertEgressSlot(ctx, &store.EgressSlot{Slot: 0, Mode: "direct", TransitUUID: testUUID(t), Label: "Direct"}); err != nil {
-		t.Fatalf("UpsertEgressSlot: %v", err)
-	}
+	require.NoError(t, st.CreateNode(ctx, exitNode))
+	require.NoError(t, st.UpsertEgressSlot(ctx, &store.EgressSlot{Slot: 0, Mode: "direct", TransitUUID: testUUID(t), Label: "Direct"}))
 
 	alice := &store.User{
 		Username:    "alice",
@@ -1747,30 +1498,22 @@ func TestRestartNodeSerializesAndResyncsLiveUsers(t *testing.T) {
 		CreatedAt:   now,
 	}
 	for _, u := range []*store.User{alice, bob} {
-		if err := st.CreateUser(ctx, u); err != nil {
-			t.Fatalf("CreateUser(%s): %v", u.Username, err)
-		}
+		require.NoError(t, st.CreateUser(ctx, u))
 	}
 
 	factory, err := NewMTLSClientFactory(ca.CertPEM, cliCert.CertPEM, cliCert.KeyPEM, 5*time.Second)
-	if err != nil {
-		t.Fatalf("NewMTLSClientFactory: %v", err)
-	}
+	require.NoError(t, err)
 	syncer, err := NewClusterSyncer(SyncerConfig{
 		Store:         st,
 		Box:           box,
 		ClientFactory: factory,
 		Clock:         clock,
 	})
-	if err != nil {
-		t.Fatalf("NewClusterSyncer: %v", err)
-	}
+	require.NoError(t, err)
 	t.Cleanup(syncer.Close)
 
 	// Initial ReconcileCluster writes {alice, bob} to disk config.json.
-	if err := syncer.ReconcileCluster(ctx); err != nil {
-		t.Fatalf("ReconcileCluster: %v", err)
-	}
+	require.NoError(t, syncer.ReconcileCluster(ctx))
 
 	// Live-only user mutations: add charlie and disable bob (config.json on disk stays stale!).
 	charlie := &store.User{
@@ -1781,37 +1524,22 @@ func TestRestartNodeSerializesAndResyncsLiveUsers(t *testing.T) {
 		AllowDirect: true,
 		CreatedAt:   now,
 	}
-	if err := st.CreateUser(ctx, charlie); err != nil {
-		t.Fatalf("CreateUser(charlie): %v", err)
-	}
+	require.NoError(t, st.CreateUser(ctx, charlie))
 	bob.Status = "disabled"
-	if err := st.UpdateUser(ctx, bob); err != nil {
-		t.Fatalf("UpdateUser(bob): %v", err)
-	}
-	if err := syncer.SyncUsersLive(ctx); err != nil {
-		t.Fatalf("SyncUsersLive: %v", err)
-	}
+	require.NoError(t, st.UpdateUser(ctx, bob))
+	require.NoError(t, syncer.SyncUsersLive(ctx))
 
 	// RestartNode must serialize under syncMu, restart Xray ONCE, and immediately re-sync live users
 	// so charlie is preserved and disabled bob is NOT resurrected from stale config.json!
 	restartsBefore := exitAgent.runner.restartCount()
 	ver, err := syncer.RestartNode(ctx, exitNode.ID)
-	if err != nil {
-		t.Fatalf("RestartNode: %v", err)
-	}
-	if ver != "25.1.1" || exitAgent.runner.restartCount() != restartsBefore+1 {
-		t.Fatalf("unexpected restart result: ver=%q count=%d (want %d)", ver, exitAgent.runner.restartCount(), restartsBefore+1)
-	}
+	require.NoError(t, err)
+	assert.Equal(t, "25.1.1", ver)
+	assert.Equal(t, restartsBefore+1, exitAgent.runner.restartCount())
 	liveDirect := exitAgent.syncer.Snapshot()["direct-v4"]
-	if _, ok := liveDirect["alice"]; !ok {
-		t.Fatalf("expected active alice present after RestartNode, got %+v", liveDirect)
-	}
-	if _, ok := liveDirect["charlie"]; !ok {
-		t.Fatalf("expected newly added active charlie preserved after RestartNode, got %+v", liveDirect)
-	}
-	if _, resurrected := liveDirect["bob"]; resurrected {
-		t.Fatalf("disabled user bob must NOT be resurrected after RestartNode, got %+v", liveDirect)
-	}
+	assert.Contains(t, liveDirect, "alice")
+	assert.Contains(t, liveDirect, "charlie")
+	assert.NotContains(t, liveDirect, "bob")
 
 	// Concurrent RestartNode + SyncUsersLive + SyncNode must serialize cleanly under -race.
 	var wg sync.WaitGroup
@@ -1834,9 +1562,7 @@ func TestRestartNodeSerializesAndResyncsLiveUsers(t *testing.T) {
 	wg.Wait()
 	close(errCh)
 	for err := range errCh {
-		if err != nil {
-			t.Fatalf("concurrent sync operation failed: %v", err)
-		}
+		require.NoError(t, err)
 	}
 }
 
@@ -1848,13 +1574,9 @@ func TestReconcileDriftDetectsConfigHashAndRuntimeDrift(t *testing.T) {
 	clock := func() time.Time { return now }
 
 	ca, err := pki.InitCA()
-	if err != nil {
-		t.Fatalf("InitCA: %v", err)
-	}
+	require.NoError(t, err)
 	cliCert, err := pki.IssueClientCert(ca)
-	if err != nil {
-		t.Fatalf("IssueClientCert: %v", err)
-	}
+	require.NoError(t, err)
 
 	var orderMu sync.Mutex
 	var applyOrder []string
@@ -1862,9 +1584,11 @@ func TestReconcileDriftDetectsConfigHashAndRuntimeDrift(t *testing.T) {
 	relayAgent := startRealMTLSAgent(t, ca, "relay-1", "relay", &orderMu, &applyOrder, "", clock)
 
 	exitPriv, exitPub, exitSID := testRealityKeyPair(t)
-	exitPrivEnc, _ := box.EncryptString(exitPriv)
+	exitPrivEnc, err := box.EncryptString(exitPriv)
+	require.NoError(t, err)
 	relayPriv, relayPub, relaySID := testRealityKeyPair(t)
-	relayPrivEnc, _ := box.EncryptString(relayPriv)
+	relayPrivEnc, err := box.EncryptString(relayPriv)
+	require.NoError(t, err)
 
 	exitNode := &store.Node{
 		Name:                 "exit-1",
@@ -1895,15 +1619,9 @@ func TestReconcileDriftDetectsConfigHashAndRuntimeDrift(t *testing.T) {
 		RealityShortID:       relaySID,
 		Enabled:              true,
 	}
-	if err := st.CreateNode(ctx, exitNode); err != nil {
-		t.Fatalf("CreateNode exit: %v", err)
-	}
-	if err := st.CreateNode(ctx, relayNode); err != nil {
-		t.Fatalf("CreateNode relay: %v", err)
-	}
-	if err := st.UpsertEgressSlot(ctx, &store.EgressSlot{Slot: 0, Mode: "direct", TransitUUID: testUUID(t), Label: "Direct"}); err != nil {
-		t.Fatalf("UpsertEgressSlot: %v", err)
-	}
+	require.NoError(t, st.CreateNode(ctx, exitNode))
+	require.NoError(t, st.CreateNode(ctx, relayNode))
+	require.NoError(t, st.UpsertEgressSlot(ctx, &store.EgressSlot{Slot: 0, Mode: "direct", TransitUUID: testUUID(t), Label: "Direct"}))
 
 	alice := &store.User{
 		Username:    "alice",
@@ -1913,45 +1631,31 @@ func TestReconcileDriftDetectsConfigHashAndRuntimeDrift(t *testing.T) {
 		AllowDirect: true,
 		CreatedAt:   now,
 	}
-	if err := st.CreateUser(ctx, alice); err != nil {
-		t.Fatalf("CreateUser(alice): %v", err)
-	}
+	require.NoError(t, st.CreateUser(ctx, alice))
 
 	factory, err := NewMTLSClientFactory(ca.CertPEM, cliCert.CertPEM, cliCert.KeyPEM, 5*time.Second)
-	if err != nil {
-		t.Fatalf("NewMTLSClientFactory: %v", err)
-	}
+	require.NoError(t, err)
 	syncer, err := NewClusterSyncer(SyncerConfig{
 		Store:         st,
 		Box:           box,
 		ClientFactory: factory,
 		Clock:         clock,
 	})
-	if err != nil {
-		t.Fatalf("NewClusterSyncer: %v", err)
-	}
+	require.NoError(t, err)
 	t.Cleanup(syncer.Close)
 
 	// Initial ReconcileCluster converges both nodes.
-	if err := syncer.ReconcileCluster(ctx); err != nil {
-		t.Fatalf("ReconcileCluster: %v", err)
-	}
+	require.NoError(t, syncer.ReconcileCluster(ctx))
 	exitRestarts := exitAgent.runner.restartCount()
 	relayRestarts := relayAgent.runner.restartCount()
 
 	// 1. Steady-state ReconcileDrift: matching config_hash & running Xray must NOT restart Xray.
 	// Simulate in-memory live user drift while config_hash matches -> must heal live users without restart!
 	exitAgent.syncer.ResetFromConfig(nil)
-	if err := syncer.ReconcileDrift(ctx); err != nil {
-		t.Fatalf("ReconcileDrift (steady): %v", err)
-	}
-	if exitAgent.runner.restartCount() != exitRestarts || relayAgent.runner.restartCount() != relayRestarts {
-		t.Fatalf("steady-state ReconcileDrift must not restart Xray: exit=%d/%d relay=%d/%d",
-			exitAgent.runner.restartCount(), exitRestarts, relayAgent.runner.restartCount(), relayRestarts)
-	}
-	if _, ok := exitAgent.syncer.Snapshot()["direct-v4"]["alice"]; !ok {
-		t.Fatalf("expected steady-state ReconcileDrift to heal live user drift for alice")
-	}
+	require.NoError(t, syncer.ReconcileDrift(ctx))
+	assert.Equal(t, exitRestarts, exitAgent.runner.restartCount())
+	assert.Equal(t, relayRestarts, relayAgent.runner.restartCount())
+	assert.Contains(t, exitAgent.syncer.Snapshot()["direct-v4"], "alice")
 
 	// 2. Config hash drift (new user added in DB): must push updated config to exit BEFORE relay.
 	orderMu.Lock()
@@ -1966,21 +1670,15 @@ func TestReconcileDriftDetectsConfigHashAndRuntimeDrift(t *testing.T) {
 		AllowDirect: true,
 		CreatedAt:   now,
 	}
-	if err := st.CreateUser(ctx, bob); err != nil {
-		t.Fatalf("CreateUser(bob): %v", err)
-	}
-	if err := syncer.ReconcileDrift(ctx); err != nil {
-		t.Fatalf("ReconcileDrift (drifted): %v", err)
-	}
+	require.NoError(t, st.CreateUser(ctx, bob))
+	require.NoError(t, syncer.ReconcileDrift(ctx))
+
 	orderMu.Lock()
 	gotOrder := append([]string(nil), applyOrder...)
 	orderMu.Unlock()
-	if !slices.Equal(gotOrder, []string{"exit-1", "relay-1"}) {
-		t.Fatalf("expected drifted config push order [exit-1 relay-1], got %v", gotOrder)
-	}
-	if !strings.Contains(string(exitAgent.runner.lastConfig()), `"bob"`) || !strings.Contains(string(relayAgent.runner.lastConfig()), `"bob"`) {
-		t.Fatalf("expected bob persisted in on-disk config after ReconcileDrift")
-	}
+	require.Equal(t, []string{"exit-1", "relay-1"}, gotOrder)
+	assert.Contains(t, string(exitAgent.runner.lastConfig()), `"bob"`)
+	assert.Contains(t, string(relayAgent.runner.lastConfig()), `"bob"`)
 
 	// 3. Fail-closed: if exit fails config push during drift, relay MUST NOT be pushed.
 	orderMu.Lock()
@@ -1998,18 +1696,13 @@ func TestReconcileDriftDetectsConfigHashAndRuntimeDrift(t *testing.T) {
 		AllowDirect: true,
 		CreatedAt:   now,
 	}
-	if err := st.CreateUser(ctx, charlie); err != nil {
-		t.Fatalf("CreateUser(charlie): %v", err)
-	}
-	if err := syncer.ReconcileDrift(ctx); !errors.Is(err, ErrConfigApplyFailed) {
-		t.Fatalf("expected ErrConfigApplyFailed when exit drift push fails, got %v", err)
-	}
+	require.NoError(t, st.CreateUser(ctx, charlie))
+	require.ErrorIs(t, syncer.ReconcileDrift(ctx), ErrConfigApplyFailed)
+
 	orderMu.Lock()
 	gotOrder = append([]string(nil), applyOrder...)
 	orderMu.Unlock()
-	if !slices.Equal(gotOrder, []string{"exit-1"}) {
-		t.Fatalf("expected relay skipped when exit drift push fails, got %v", gotOrder)
-	}
+	require.Equal(t, []string{"exit-1"}, gotOrder)
 }
 
 func TestSyncerResolveIPsDNSValidation(t *testing.T) {
@@ -2020,13 +1713,9 @@ func TestSyncerResolveIPsDNSValidation(t *testing.T) {
 	clock := func() time.Time { return now }
 
 	ca, err := pki.InitCA()
-	if err != nil {
-		t.Fatalf("InitCA: %v", err)
-	}
+	require.NoError(t, err)
 	cliCert, err := pki.IssueClientCert(ca)
-	if err != nil {
-		t.Fatalf("IssueClientCert: %v", err)
-	}
+	require.NoError(t, err)
 
 	var orderMu sync.Mutex
 	var applyOrder []string
@@ -2034,9 +1723,11 @@ func TestSyncerResolveIPsDNSValidation(t *testing.T) {
 	relayAgent := startRealMTLSAgent(t, ca, "relay-1", "relay", &orderMu, &applyOrder, "", clock)
 
 	exitPriv, exitPub, exitSID := testRealityKeyPair(t)
-	exitPrivEnc, _ := box.EncryptString(exitPriv)
+	exitPrivEnc, err := box.EncryptString(exitPriv)
+	require.NoError(t, err)
 	relayPriv, relayPub, relaySID := testRealityKeyPair(t)
-	relayPrivEnc, _ := box.EncryptString(relayPriv)
+	relayPrivEnc, err := box.EncryptString(relayPriv)
+	require.NoError(t, err)
 
 	exitNode := &store.Node{
 		Name:                 "exit-1",
@@ -2065,34 +1756,21 @@ func TestSyncerResolveIPsDNSValidation(t *testing.T) {
 		RealityShortID:       relaySID,
 		Enabled:              true,
 	}
-	if err := st.CreateNode(ctx, exitNode); err != nil {
-		t.Fatalf("CreateNode exit: %v", err)
-	}
-	if err := st.CreateNode(ctx, relayNode); err != nil {
-		t.Fatalf("CreateNode relay: %v", err)
-	}
+	require.NoError(t, st.CreateNode(ctx, exitNode))
+	require.NoError(t, st.CreateNode(ctx, relayNode))
 
 	parsedUp, err := upstream.ParseAndValidate("socks5://user1:pass1@upstream.example.com:1080#HostUp", upstream.ValidateOptions{})
-	if err != nil {
-		t.Fatalf("ParseAndValidate: %v", err)
-	}
-	upEnc, _ := box.EncryptString(parsedUp.NormalizedConfig)
+	require.NoError(t, err)
+	upEnc, err := box.EncryptString(parsedUp.NormalizedConfig)
+	require.NoError(t, err)
 	upRec := &store.Upstream{Slot: 1, Name: "HostUp", Protocol: parsedUp.Protocol, ConfigEnc: upEnc}
-	if err := st.CreateUpstream(ctx, upRec); err != nil {
-		t.Fatalf("CreateUpstream: %v", err)
-	}
+	require.NoError(t, st.CreateUpstream(ctx, upRec))
 	upID := upRec.ID
-	if err := st.UpsertEgressSlot(ctx, &store.EgressSlot{Slot: 0, Mode: "direct", TransitUUID: testUUID(t)}); err != nil {
-		t.Fatalf("UpsertEgressSlot 0: %v", err)
-	}
-	if err := st.UpsertEgressSlot(ctx, &store.EgressSlot{Slot: 1, Mode: "upstream", ActiveUpstreamID: &upID, TransitUUID: testUUID(t)}); err != nil {
-		t.Fatalf("UpsertEgressSlot 1: %v", err)
-	}
+	require.NoError(t, st.UpsertEgressSlot(ctx, &store.EgressSlot{Slot: 0, Mode: "direct", TransitUUID: testUUID(t)}))
+	require.NoError(t, st.UpsertEgressSlot(ctx, &store.EgressSlot{Slot: 1, Mode: "upstream", ActiveUpstreamID: &upID, TransitUUID: testUUID(t)}))
 
 	factory, err := NewMTLSClientFactory(ca.CertPEM, cliCert.CertPEM, cliCert.KeyPEM, 5*time.Second)
-	if err != nil {
-		t.Fatalf("NewMTLSClientFactory: %v", err)
-	}
+	require.NoError(t, err)
 
 	var dnsMu sync.Mutex
 	dnsTable := map[string][]netip.Addr{}
@@ -2113,9 +1791,7 @@ func TestSyncerResolveIPsDNSValidation(t *testing.T) {
 		Clock:         clock,
 		ResolveIPs:    resolver,
 	})
-	if err != nil {
-		t.Fatalf("NewClusterSyncer: %v", err)
-	}
+	require.NoError(t, err)
 	t.Cleanup(syncer.Close)
 
 	setDNS := func(decoyIP, upIP string) {
@@ -2132,42 +1808,29 @@ func TestSyncerResolveIPsDNSValidation(t *testing.T) {
 
 	// 1. Upstream hostname resolving to loopback fails closed.
 	setDNS("203.0.113.70", "127.0.0.1")
-	if err := syncer.ReconcileCluster(ctx); err == nil {
-		t.Fatal("expected ReconcileCluster to reject upstream resolving to 127.0.0.1")
-	}
+	require.Error(t, syncer.ReconcileCluster(ctx))
 
 	// 2. Upstream hostname resolving to cluster exit IP fails closed.
 	setDNS("203.0.113.70", "198.51.100.10")
-	if err := syncer.ReconcileCluster(ctx); err == nil {
-		t.Fatal("expected ReconcileCluster to reject upstream resolving to cluster IP")
-	}
+	require.Error(t, syncer.ReconcileCluster(ctx))
 
 	// 3. External REALITY dest resolving to IMDS 169.254.169.254 fails closed.
 	setDNS("169.254.169.254", "203.0.113.71")
-	if err := syncer.ReconcileCluster(ctx); !errors.Is(err, xray.ErrInvalidExternalDest) {
-		t.Fatalf("expected ErrInvalidExternalDest for IMDS decoy, got %v", err)
-	}
-	if _, err := syncer.SyncNode(ctx, relayNode.ID); !errors.Is(err, xray.ErrInvalidExternalDest) {
-		t.Fatalf("expected SyncNode ErrInvalidExternalDest for IMDS decoy, got %v", err)
-	}
+	require.ErrorIs(t, syncer.ReconcileCluster(ctx), xray.ErrInvalidExternalDest)
+	_, err = syncer.SyncNode(ctx, relayNode.ID)
+	require.ErrorIs(t, err, xray.ErrInvalidExternalDest)
 
 	// 4. External REALITY dest resolving to cluster relay IP fails closed.
 	setDNS("192.0.2.10", "203.0.113.71")
-	if err := syncer.ReconcileCluster(ctx); !errors.Is(err, xray.ErrInvalidExternalDest) {
-		t.Fatalf("expected ErrInvalidExternalDest for cluster-IP decoy, got %v", err)
-	}
+	require.ErrorIs(t, syncer.ReconcileCluster(ctx), xray.ErrInvalidExternalDest)
 
 	// 5. Missing DNS entry (NXDOMAIN) fails closed.
 	setDNS("", "203.0.113.71")
-	if err := syncer.ReconcileCluster(ctx); !errors.Is(err, xray.ErrInvalidExternalDest) {
-		t.Fatalf("expected ErrInvalidExternalDest on DNS failure, got %v", err)
-	}
+	require.ErrorIs(t, syncer.ReconcileCluster(ctx), xray.ErrInvalidExternalDest)
 
 	// 6. Both resolving to clean RFC 5737 public IPs succeeds end-to-end!
 	setDNS("203.0.113.70", "203.0.113.71")
-	if err := syncer.ReconcileCluster(ctx); err != nil {
-		t.Fatalf("expected ReconcileCluster to succeed with public resolved IPs, got %v", err)
-	}
+	require.NoError(t, syncer.ReconcileCluster(ctx))
 }
 
 func TestQuotaReloadPreservesConcurrentAdminDisabled(t *testing.T) {
@@ -2175,12 +1838,12 @@ func TestQuotaReloadPreservesConcurrentAdminDisabled(t *testing.T) {
 	st := openTestStore(t)
 	box := testCryptoBox(t)
 
-	ca, _ := pki.InitCA()
-	cliCert, _ := pki.IssueClientCert(ca)
+	ca, err := pki.InitCA()
+	require.NoError(t, err)
+	cliCert, err := pki.IssueClientCert(ca)
+	require.NoError(t, err)
 	factory, err := NewMTLSClientFactory(ca.CertPEM, cliCert.CertPEM, cliCert.KeyPEM, 5*time.Second)
-	if err != nil {
-		t.Fatalf("NewMTLSClientFactory: %v", err)
-	}
+	require.NoError(t, err)
 
 	day1 := time.Date(2026, 11, 25, 12, 0, 0, 0, time.UTC)
 	day2 := time.Date(2026, 11, 26, 0, 5, 0, 0, time.UTC)
@@ -2191,9 +1854,7 @@ func TestQuotaReloadPreservesConcurrentAdminDisabled(t *testing.T) {
 		ClientFactory: factory,
 		Clock:         func() time.Time { return day2 },
 	})
-	if err != nil {
-		t.Fatalf("NewClusterSyncer: %v", err)
-	}
+	require.NoError(t, err)
 	t.Cleanup(syncer.Close)
 
 	alice := &store.User{
@@ -2228,9 +1889,7 @@ func TestQuotaReloadPreservesConcurrentAdminDisabled(t *testing.T) {
 		CreatedAt:            day1,
 	}
 	for _, u := range []*store.User{alice, bob, charlie} {
-		if err := st.CreateUser(ctx, u); err != nil {
-			t.Fatalf("CreateUser(%s): %v", u.Username, err)
-		}
+		require.NoError(t, st.CreateUser(ctx, u))
 	}
 
 	// Simulate concurrent admin edits happening right before status reload in applyTrafficAndQuotasLocked.
@@ -2249,26 +1908,23 @@ func TestQuotaReloadPreservesConcurrentAdminDisabled(t *testing.T) {
 		}
 	}
 
-	err = syncer.ApplyTrafficAndQuotas(ctx, []metrics.TrafficDelta{
+	require.NoError(t, syncer.ApplyTrafficAndQuotas(ctx, []metrics.TrafficDelta{
 		{Username: bob.Username, UploadBytes: 900},
 		{Username: charlie.Username, UploadBytes: 900},
-	}, day2)
-	if err != nil {
-		t.Fatalf("ApplyTrafficAndQuotas: %v", err)
-	}
+	}, day2))
 
-	gotAlice, _ := st.GetUserByID(ctx, alice.ID)
-	if gotAlice.Status != xray.UserStatusDisabled {
-		t.Fatalf("alice concurrent admin disabled status was overwritten to %q", gotAlice.Status)
-	}
-	gotBob, _ := st.GetUserByID(ctx, bob.ID)
-	if gotBob.Status != xray.UserStatusDisabled {
-		t.Fatalf("bob concurrent admin disabled status was overwritten to %q", gotBob.Status)
-	}
-	gotCharlie, _ := st.GetUserByID(ctx, charlie.ID)
-	if gotCharlie.Status != xray.UserStatusActive || gotCharlie.TrafficLimitBytes != 5000 {
-		t.Fatalf("charlie should stay active after concurrent limit increase, got %+v", gotCharlie)
-	}
+	gotAlice, err := st.GetUserByID(ctx, alice.ID)
+	require.NoError(t, err)
+	assert.Equal(t, xray.UserStatusDisabled, gotAlice.Status)
+
+	gotBob, err := st.GetUserByID(ctx, bob.ID)
+	require.NoError(t, err)
+	assert.Equal(t, xray.UserStatusDisabled, gotBob.Status)
+
+	gotCharlie, err := st.GetUserByID(ctx, charlie.ID)
+	require.NoError(t, err)
+	assert.Equal(t, xray.UserStatusActive, gotCharlie.Status)
+	assert.Equal(t, int64(5000), gotCharlie.TrafficLimitBytes)
 }
 
 func TestNodeStatusTargetedUpdatesAndLiveSyncErrorRecovery(t *testing.T) {
@@ -2279,20 +1935,17 @@ func TestNodeStatusTargetedUpdatesAndLiveSyncErrorRecovery(t *testing.T) {
 	clock := func() time.Time { return now }
 
 	ca, err := pki.InitCA()
-	if err != nil {
-		t.Fatalf("InitCA: %v", err)
-	}
+	require.NoError(t, err)
 	cliCert, err := pki.IssueClientCert(ca)
-	if err != nil {
-		t.Fatalf("IssueClientCert: %v", err)
-	}
+	require.NoError(t, err)
 
 	var orderMu sync.Mutex
 	var applyOrder []string
 	exitAgent := startRealMTLSAgent(t, ca, "exit-1", "exit", &orderMu, &applyOrder, "", clock)
 
 	exitPriv, exitPub, exitSID := testRealityKeyPair(t)
-	exitPrivEnc, _ := box.EncryptString(exitPriv)
+	exitPrivEnc, err := box.EncryptString(exitPriv)
+	require.NoError(t, err)
 	exitNode := &store.Node{
 		Name:                 "exit-1",
 		Role:                 "exit",
@@ -2307,70 +1960,47 @@ func TestNodeStatusTargetedUpdatesAndLiveSyncErrorRecovery(t *testing.T) {
 		RealityShortID:       exitSID,
 		Enabled:              true,
 	}
-	if err := st.CreateNode(ctx, exitNode); err != nil {
-		t.Fatalf("CreateNode: %v", err)
-	}
-	if err := st.UpsertEgressSlot(ctx, &store.EgressSlot{Slot: 0, Mode: "direct", TransitUUID: testUUID(t)}); err != nil {
-		t.Fatalf("UpsertEgressSlot: %v", err)
-	}
+	require.NoError(t, st.CreateNode(ctx, exitNode))
+	require.NoError(t, st.UpsertEgressSlot(ctx, &store.EgressSlot{Slot: 0, Mode: "direct", TransitUUID: testUUID(t)}))
 
 	factory, err := NewMTLSClientFactory(ca.CertPEM, cliCert.CertPEM, cliCert.KeyPEM, 5*time.Second)
-	if err != nil {
-		t.Fatalf("NewMTLSClientFactory: %v", err)
-	}
+	require.NoError(t, err)
 	syncer, err := NewClusterSyncer(SyncerConfig{
 		Store:         st,
 		Box:           box,
 		ClientFactory: factory,
 		Clock:         clock,
 	})
-	if err != nil {
-		t.Fatalf("NewClusterSyncer: %v", err)
-	}
+	require.NoError(t, err)
 	t.Cleanup(syncer.Close)
 
 	// 1. recordNodeTransportError must ONLY touch last_error and NOT overwrite concurrent admin edits!
 	staleCopy := *exitNode
 	exitNode.HostLabelBase = "AdminUpdatedLabel"
-	if err := st.UpdateNode(ctx, exitNode); err != nil {
-		t.Fatalf("UpdateNode admin edit: %v", err)
-	}
-	if err := syncer.recordNodeTransportError(ctx, staleCopy, errors.New("temporary dial timeout")); err != nil {
-		t.Fatalf("recordNodeTransportError: %v", err)
-	}
-	got, _ := st.GetNodeByID(ctx, exitNode.ID)
-	if got.HostLabelBase != "AdminUpdatedLabel" || got.LastError != "temporary dial timeout" {
-		t.Fatalf("expected targeted error update preserving admin label, got label=%q err=%q", got.HostLabelBase, got.LastError)
-	}
+	require.NoError(t, st.UpdateNode(ctx, exitNode))
+	require.NoError(t, syncer.recordNodeTransportError(ctx, staleCopy, errors.New("temporary dial timeout")))
+	got, err := st.GetNodeByID(ctx, exitNode.ID)
+	require.NoError(t, err)
+	assert.Equal(t, "AdminUpdatedLabel", got.HostLabelBase)
+	assert.Equal(t, "temporary dial timeout", got.LastError)
 
 	// 2. FetchNodeSnapshot must update runtime status WITHOUT touching/clobbering last_error.
-	if err := syncer.ReconcileCluster(ctx); err != nil {
-		t.Fatalf("ReconcileCluster: %v", err)
-	}
+	require.NoError(t, syncer.ReconcileCluster(ctx))
 	// Seed a live-sync error, then verify FetchNodeSnapshot preserves it and clean SyncUsersLive clears it.
-	if err := st.UpdateNodeLastError(ctx, exitNode.ID, "transient live sync failure"); err != nil {
-		t.Fatalf("UpdateNodeLastError: %v", err)
-	}
-	if _, err := syncer.FetchNodeSnapshot(ctx, metrics.NodeTarget{ID: exitNode.ID, Name: exitNode.Name, Role: exitNode.Role, Enabled: true}); err != nil {
-		t.Fatalf("FetchNodeSnapshot: %v", err)
-	}
-	afterSnap, _ := st.GetNodeByID(ctx, exitNode.ID)
-	if afterSnap.LastError != "transient live sync failure" {
-		t.Fatalf("FetchNodeSnapshot should not touch last_error, got %q", afterSnap.LastError)
-	}
+	require.NoError(t, st.UpdateNodeLastError(ctx, exitNode.ID, "transient live sync failure"))
+	_, err = syncer.FetchNodeSnapshot(ctx, metrics.NodeTarget{ID: exitNode.ID, Name: exitNode.Name, Role: exitNode.Role, Enabled: true})
+	require.NoError(t, err)
+	afterSnap, err := st.GetNodeByID(ctx, exitNode.ID)
+	require.NoError(t, err)
+	assert.Equal(t, "transient live sync failure", afterSnap.LastError)
 
 	// 3. Clean SyncUsersLive clears last_error on recovery while keeping runtime version/hash intact!
-	if err := syncer.SyncUsersLive(ctx); err != nil {
-		t.Fatalf("SyncUsersLive recovery: %v", err)
-	}
-	afterRecovery, _ := st.GetNodeByID(ctx, exitNode.ID)
-	if afterRecovery.LastError != "" {
-		t.Fatalf("expected clean SyncUsersLive to clear last_error, got %q", afterRecovery.LastError)
-	}
-	if afterRecovery.LastXrayVersion != "25.1.1" || afterRecovery.LastConfigHash == "" {
-		t.Fatalf("expected runtime version/hash preserved after SyncUsersLive, got ver=%q hash=%q",
-			afterRecovery.LastXrayVersion, afterRecovery.LastConfigHash)
-	}
+	require.NoError(t, syncer.SyncUsersLive(ctx))
+	afterRecovery, err := st.GetNodeByID(ctx, exitNode.ID)
+	require.NoError(t, err)
+	assert.Empty(t, afterRecovery.LastError)
+	assert.Equal(t, "25.1.1", afterRecovery.LastXrayVersion)
+	assert.NotEmpty(t, afterRecovery.LastConfigHash)
 }
 
 func TestMTLSClientFactoryParsedCertEvictResetAndReload(t *testing.T) {
@@ -2378,34 +2008,18 @@ func TestMTLSClientFactoryParsedCertEvictResetAndReload(t *testing.T) {
 	dir2 := filepath.Join(t.TempDir(), "pki2")
 
 	ca1, err := pki.InitCA()
-	if err != nil {
-		t.Fatalf("InitCA 1: %v", err)
-	}
+	require.NoError(t, err)
 	cli1, err := pki.IssueClientCert(ca1)
-	if err != nil {
-		t.Fatalf("IssueClientCert 1: %v", err)
-	}
-	if err := pki.SaveCA(filepath.Join(dir1, "ca.crt"), filepath.Join(dir1, "ca.key"), ca1); err != nil {
-		t.Fatalf("SaveCA 1: %v", err)
-	}
-	if err := pki.SaveCertKey(filepath.Join(dir1, "waygated.crt"), filepath.Join(dir1, "waygated.key"), cli1); err != nil {
-		t.Fatalf("SaveCertKey 1: %v", err)
-	}
+	require.NoError(t, err)
+	require.NoError(t, pki.SaveCA(filepath.Join(dir1, "ca.crt"), filepath.Join(dir1, "ca.key"), ca1))
+	require.NoError(t, pki.SaveCertKey(filepath.Join(dir1, "waygated.crt"), filepath.Join(dir1, "waygated.key"), cli1))
 
 	ca2, err := pki.InitCA()
-	if err != nil {
-		t.Fatalf("InitCA 2: %v", err)
-	}
+	require.NoError(t, err)
 	cli2, err := pki.IssueClientCert(ca2)
-	if err != nil {
-		t.Fatalf("IssueClientCert 2: %v", err)
-	}
-	if err := pki.SaveCA(filepath.Join(dir2, "ca.crt"), filepath.Join(dir2, "ca.key"), ca2); err != nil {
-		t.Fatalf("SaveCA 2: %v", err)
-	}
-	if err := pki.SaveCertKey(filepath.Join(dir2, "waygated.crt"), filepath.Join(dir2, "waygated.key"), cli2); err != nil {
-		t.Fatalf("SaveCertKey 2: %v", err)
-	}
+	require.NoError(t, err)
+	require.NoError(t, pki.SaveCA(filepath.Join(dir2, "ca.crt"), filepath.Join(dir2, "ca.key"), ca2))
+	require.NoError(t, pki.SaveCertKey(filepath.Join(dir2, "waygated.crt"), filepath.Join(dir2, "waygated.key"), cli2))
 
 	clock := func() time.Time { return time.Date(2026, 11, 26, 14, 0, 0, 0, time.UTC) }
 	agent1 := startRealMTLSAgent(t, ca1, "exit-ca1", "exit", nil, nil, "", clock)
@@ -2417,9 +2031,7 @@ func TestMTLSClientFactoryParsedCertEvictResetAndReload(t *testing.T) {
 		filepath.Join(dir1, "waygated.key"),
 		5*time.Second,
 	)
-	if err != nil {
-		t.Fatalf("NewMTLSClientFactoryFromFiles: %v", err)
-	}
+	require.NoError(t, err)
 	defer factory.Close()
 
 	node1 := store.Node{Name: "exit-ca1", AgentAddr: agent1.addr}
@@ -2427,70 +2039,44 @@ func TestMTLSClientFactoryParsedCertEvictResetAndReload(t *testing.T) {
 
 	// Client caching + Evict + Reset.
 	c1a, err := factory.ClientForNode(node1)
-	if err != nil {
-		t.Fatalf("ClientForNode 1a: %v", err)
-	}
+	require.NoError(t, err)
 	c1b, err := factory.ClientForNode(node1)
-	if err != nil {
-		t.Fatalf("ClientForNode 1b: %v", err)
-	}
-	if c1a != c1b {
-		t.Fatal("expected ClientForNode to reuse cached client")
-	}
-	if _, err := c1a.Health(context.Background()); err != nil {
-		t.Fatalf("agent1 Health with CA1 failed: %v", err)
-	}
+	require.NoError(t, err)
+	require.Same(t, c1a, c1b)
+	_, err = c1a.Health(context.Background())
+	require.NoError(t, err)
 
 	factory.Evict(agent1.addr)
 	c1c, err := factory.ClientForNode(node1)
-	if err != nil {
-		t.Fatalf("ClientForNode 1c after Evict: %v", err)
-	}
-	if c1c == c1a {
-		t.Fatal("expected Evict to remove cached client")
-	}
+	require.NoError(t, err)
+	require.NotSame(t, c1a, c1c)
 
 	factory.Reset()
 	c1d, err := factory.ClientForNode(node1)
-	if err != nil {
-		t.Fatalf("ClientForNode 1d after Reset: %v", err)
-	}
-	if c1d == c1c {
-		t.Fatal("expected Reset to clear cached clients")
-	}
+	require.NoError(t, err)
+	require.NotSame(t, c1c, c1d)
 
 	// Invalid Reload fails closed without clobbering working credentials.
-	if err := factory.Reload([]byte("bad"), []byte("bad"), []byte("bad")); err == nil {
-		t.Fatal("expected Reload with invalid PEM to fail")
-	}
-	if _, err := c1d.Health(context.Background()); err != nil {
-		t.Fatalf("existing credentials must stay intact after failed Reload: %v", err)
-	}
+	require.Error(t, factory.Reload([]byte("bad"), []byte("bad"), []byte("bad")))
+	_, err = c1d.Health(context.Background())
+	require.NoError(t, err)
 
 	// Valid ReloadFromFiles rotates to CA2, evicting cached CA1 clients.
-	if err := factory.ReloadFromFiles(
+	require.NoError(t, factory.ReloadFromFiles(
 		filepath.Join(dir2, "ca.crt"),
 		filepath.Join(dir2, "waygated.crt"),
 		filepath.Join(dir2, "waygated.key"),
-	); err != nil {
-		t.Fatalf("ReloadFromFiles(CA2): %v", err)
-	}
+	))
 
 	c2, err := factory.ClientForNode(node2)
-	if err != nil {
-		t.Fatalf("ClientForNode(node2) after reload: %v", err)
-	}
-	if _, err := c2.Health(context.Background()); err != nil {
-		t.Fatalf("agent2 Health after ReloadFromFiles(CA2) failed: %v", err)
-	}
+	require.NoError(t, err)
+	_, err = c2.Health(context.Background())
+	require.NoError(t, err)
 	// Old CA1 agent should now fail mTLS verification after rotation to CA2.
 	c1After, err := factory.ClientForNode(node1)
-	if err != nil {
-		t.Fatalf("ClientForNode(node1) after reload: %v", err)
-	}
-	if _, err := c1After.Health(context.Background()); err == nil {
-		t.Fatal("expected agent1 Health to fail after factory rotated to CA2")
-	}
+	require.NoError(t, err)
+	_, err = c1After.Health(context.Background())
+	require.Error(t, err)
 }
 
 type alertCaptureStore struct {
@@ -2546,18 +2132,15 @@ func TestFetchNodeSnapshotStoppedXrayKeepsHostTelemetryAndOnlyFiresXrayDown(t *t
 	clock := func() time.Time { return now }
 
 	ca, err := pki.InitCA()
-	if err != nil {
-		t.Fatalf("InitCA: %v", err)
-	}
+	require.NoError(t, err)
 	cliCert, err := pki.IssueClientCert(ca)
-	if err != nil {
-		t.Fatalf("IssueClientCert: %v", err)
-	}
+	require.NoError(t, err)
 
 	exitAgent := startRealMTLSAgent(t, ca, "exit-crashed", "exit", nil, nil, "", clock)
 
 	exitPriv, exitPub, exitSID := testRealityKeyPair(t)
-	exitPrivEnc, _ := box.EncryptString(exitPriv)
+	exitPrivEnc, err := box.EncryptString(exitPriv)
+	require.NoError(t, err)
 	exitNode := &store.Node{
 		Name:                 "exit-crashed",
 		Role:                 "exit",
@@ -2571,23 +2154,17 @@ func TestFetchNodeSnapshotStoppedXrayKeepsHostTelemetryAndOnlyFiresXrayDown(t *t
 		RealityShortID:       exitSID,
 		Enabled:              true,
 	}
-	if err := st.CreateNode(ctx, exitNode); err != nil {
-		t.Fatalf("CreateNode: %v", err)
-	}
+	require.NoError(t, st.CreateNode(ctx, exitNode))
 
 	factory, err := NewMTLSClientFactory(ca.CertPEM, cliCert.CertPEM, cliCert.KeyPEM, 5*time.Second)
-	if err != nil {
-		t.Fatalf("NewMTLSClientFactory: %v", err)
-	}
+	require.NoError(t, err)
 	syncer, err := NewClusterSyncer(SyncerConfig{
 		Store:         st,
 		Box:           box,
 		ClientFactory: factory,
 		Clock:         clock,
 	})
-	if err != nil {
-		t.Fatalf("NewClusterSyncer: %v", err)
-	}
+	require.NoError(t, err)
 	t.Cleanup(syncer.Close)
 
 	// Simulate an Xray crash: systemd reports not running and loopback gRPC refuses connections.
@@ -2600,27 +2177,16 @@ func TestFetchNodeSnapshotStoppedXrayKeepsHostTelemetryAndOnlyFiresXrayDown(t *t
 		Role:    exitNode.Role,
 		Enabled: true,
 	})
-	if err != nil {
-		t.Fatalf("FetchNodeSnapshot with stopped Xray failed: %v", err)
-	}
-	if !snap.Reachable {
-		t.Fatalf("expected Reachable=true when agent is up and only Xray is stopped, got %+v", snap)
-	}
-	if snap.XrayUp {
-		t.Fatalf("expected XrayUp=false when Xray is stopped, got %+v", snap)
-	}
-	if snap.TransitOK {
-		t.Fatalf("expected TransitOK=false when Xray is stopped, got %+v", snap)
-	}
-	if !snap.IPHealthy {
-		t.Fatalf("expected IPHealthy=true when active IP has no failed checks, got %+v", snap)
-	}
-	if snap.MemTotalBytes == 0 || snap.MemUsedBytes == 0 || snap.DiskUsedPct <= 0 || snap.Load1 <= 0 {
-		t.Fatalf("expected real host CPU/RAM/Disk/Load metrics preserved during Xray crash, got %+v", snap)
-	}
-	if len(snap.UserTraffic) != 0 {
-		t.Fatalf("expected empty UserTraffic when Xray is stopped, got %+v", snap.UserTraffic)
-	}
+	require.NoError(t, err)
+	assert.True(t, snap.Reachable)
+	assert.False(t, snap.XrayUp)
+	assert.False(t, snap.TransitOK)
+	assert.True(t, snap.IPHealthy)
+	assert.Positive(t, snap.MemTotalBytes)
+	assert.Positive(t, snap.MemUsedBytes)
+	assert.Positive(t, snap.DiskUsedPct)
+	assert.Positive(t, snap.Load1)
+	assert.Empty(t, snap.UserTraffic)
 
 	// Verify Collector + AlertEngine fires ONLY xray_down (NOT false node_down or ip_unhealthy).
 	alertStore := &alertCaptureStore{
@@ -2631,9 +2197,7 @@ func TestFetchNodeSnapshotStoppedXrayKeepsHostTelemetryAndOnlyFiresXrayDown(t *t
 		},
 	}
 	alertEngine, err := metrics.NewAlertEngine(alertStore, nil, metrics.WithClock(clock))
-	if err != nil {
-		t.Fatalf("NewAlertEngine: %v", err)
-	}
+	require.NoError(t, err)
 	collector, err := metrics.NewCollector(
 		metrics.CollectorConfig{PollInterval: 15 * time.Second, NodeTimeout: 5 * time.Second, Clock: clock},
 		syncer,
@@ -2641,28 +2205,24 @@ func TestFetchNodeSnapshotStoppedXrayKeepsHostTelemetryAndOnlyFiresXrayDown(t *t
 		syncer,
 		alertEngine,
 	)
-	if err != nil {
-		t.Fatalf("NewCollector: %v", err)
-	}
-	if _, err := collector.CollectOnce(ctx); err != nil {
-		t.Fatalf("CollectOnce: %v", err)
-	}
+	require.NoError(t, err)
+	_, err = collector.CollectOnce(ctx)
+	require.NoError(t, err)
 
-	activeAlerts, _ := alertStore.ListActiveAlertEvents(ctx)
-	if len(activeAlerts) != 1 || activeAlerts[0].RuleID != 2 {
-		t.Fatalf("expected ONLY xray_down (rule 2) to fire during Xray crash, got %+v", activeAlerts)
-	}
+	activeAlerts, err := alertStore.ListActiveAlertEvents(ctx)
+	require.NoError(t, err)
+	require.Len(t, activeAlerts, 1)
+	assert.Equal(t, int64(2), activeAlerts[0].RuleID)
 
 	// When Xray IS running and gRPC fails, FetchNodeSnapshot MUST fail (502 preserved).
 	exitAgent.runner.setRunning(true)
-	if _, err := syncer.FetchNodeSnapshot(ctx, metrics.NodeTarget{
+	_, err = syncer.FetchNodeSnapshot(ctx, metrics.NodeTarget{
 		ID:      exitNode.ID,
 		Name:    exitNode.Name,
 		Role:    exitNode.Role,
 		Enabled: true,
-	}); err == nil {
-		t.Fatal("expected FetchNodeSnapshot error when Xray is running but gRPC QueryUserTraffic fails")
-	}
+	})
+	require.Error(t, err)
 }
 
 func TestReconcileDriftNoRestartOnUserOnlyChangesAndFullRestartOnStructuralOrDown(t *testing.T) {
@@ -2673,21 +2233,19 @@ func TestReconcileDriftNoRestartOnUserOnlyChangesAndFullRestartOnStructuralOrDow
 	clock := func() time.Time { return now }
 
 	ca, err := pki.InitCA()
-	if err != nil {
-		t.Fatalf("InitCA: %v", err)
-	}
+	require.NoError(t, err)
 	cliCert, err := pki.IssueClientCert(ca)
-	if err != nil {
-		t.Fatalf("IssueClientCert: %v", err)
-	}
+	require.NoError(t, err)
 
 	exitAgent := startRealMTLSAgent(t, ca, "exit-1", "exit", nil, nil, "", clock)
 	relayAgent := startRealMTLSAgent(t, ca, "relay-1", "relay", nil, nil, "", clock)
 
 	exitPriv, exitPub, exitSID := testRealityKeyPair(t)
-	exitPrivEnc, _ := box.EncryptString(exitPriv)
+	exitPrivEnc, err := box.EncryptString(exitPriv)
+	require.NoError(t, err)
 	relayPriv, relayPub, relaySID := testRealityKeyPair(t)
-	relayPrivEnc, _ := box.EncryptString(relayPriv)
+	relayPrivEnc, err := box.EncryptString(relayPriv)
+	require.NoError(t, err)
 
 	exitNode := &store.Node{
 		Name:                 "exit-1",
@@ -2718,15 +2276,9 @@ func TestReconcileDriftNoRestartOnUserOnlyChangesAndFullRestartOnStructuralOrDow
 		RealityShortID:       relaySID,
 		Enabled:              true,
 	}
-	if err := st.CreateNode(ctx, exitNode); err != nil {
-		t.Fatalf("CreateNode exit: %v", err)
-	}
-	if err := st.CreateNode(ctx, relayNode); err != nil {
-		t.Fatalf("CreateNode relay: %v", err)
-	}
-	if err := st.UpsertEgressSlot(ctx, &store.EgressSlot{Slot: 0, Mode: "direct", TransitUUID: testUUID(t), Label: "Direct"}); err != nil {
-		t.Fatalf("UpsertEgressSlot: %v", err)
-	}
+	require.NoError(t, st.CreateNode(ctx, exitNode))
+	require.NoError(t, st.CreateNode(ctx, relayNode))
+	require.NoError(t, st.UpsertEgressSlot(ctx, &store.EgressSlot{Slot: 0, Mode: "direct", TransitUUID: testUUID(t), Label: "Direct"}))
 
 	alice := &store.User{
 		Username:    "alice",
@@ -2736,29 +2288,21 @@ func TestReconcileDriftNoRestartOnUserOnlyChangesAndFullRestartOnStructuralOrDow
 		AllowDirect: true,
 		CreatedAt:   now,
 	}
-	if err := st.CreateUser(ctx, alice); err != nil {
-		t.Fatalf("CreateUser(alice): %v", err)
-	}
+	require.NoError(t, st.CreateUser(ctx, alice))
 
 	factory, err := NewMTLSClientFactory(ca.CertPEM, cliCert.CertPEM, cliCert.KeyPEM, 5*time.Second)
-	if err != nil {
-		t.Fatalf("NewMTLSClientFactory: %v", err)
-	}
+	require.NoError(t, err)
 	syncer, err := NewClusterSyncer(SyncerConfig{
 		Store:         st,
 		Box:           box,
 		ClientFactory: factory,
 		Clock:         clock,
 	})
-	if err != nil {
-		t.Fatalf("NewClusterSyncer: %v", err)
-	}
+	require.NoError(t, err)
 	t.Cleanup(syncer.Close)
 
 	// Initial full ReconcileCluster establishes baseline (1 restart per node).
-	if err := syncer.ReconcileCluster(ctx); err != nil {
-		t.Fatalf("ReconcileCluster: %v", err)
-	}
+	require.NoError(t, syncer.ReconcileCluster(ctx))
 	exitRestarts := exitAgent.runner.restartCount()
 	relayRestarts := relayAgent.runner.restartCount()
 
@@ -2771,24 +2315,14 @@ func TestReconcileDriftNoRestartOnUserOnlyChangesAndFullRestartOnStructuralOrDow
 		AllowDirect: true,
 		CreatedAt:   now,
 	}
-	if err := st.CreateUser(ctx, bob); err != nil {
-		t.Fatalf("CreateUser(bob): %v", err)
-	}
+	require.NoError(t, st.CreateUser(ctx, bob))
 	alice.Status = "disabled"
-	if err := st.UpdateUser(ctx, alice); err != nil {
-		t.Fatalf("UpdateUser(alice disabled): %v", err)
-	}
-	if err := syncer.SyncUsersLive(ctx); err != nil {
-		t.Fatalf("SyncUsersLive: %v", err)
-	}
+	require.NoError(t, st.UpdateUser(ctx, alice))
+	require.NoError(t, syncer.SyncUsersLive(ctx))
 
-	if err := syncer.ReconcileDrift(ctx); err != nil {
-		t.Fatalf("ReconcileDrift (user CRUD): %v", err)
-	}
-	if exitAgent.runner.restartCount() != exitRestarts || relayAgent.runner.restartCount() != relayRestarts {
-		t.Fatalf("user-only ReconcileDrift must trigger 0 restarts: exit=%d/%d relay=%d/%d",
-			exitAgent.runner.restartCount(), exitRestarts, relayAgent.runner.restartCount(), relayRestarts)
-	}
+	require.NoError(t, syncer.ReconcileDrift(ctx))
+	assert.Equal(t, exitRestarts, exitAgent.runner.restartCount())
+	assert.Equal(t, relayRestarts, relayAgent.runner.restartCount())
 	for _, tc := range []struct {
 		name string
 		raw  string
@@ -2796,16 +2330,11 @@ func TestReconcileDriftNoRestartOnUserOnlyChangesAndFullRestartOnStructuralOrDow
 		{"exit", string(exitAgent.runner.lastConfig())},
 		{"relay", string(relayAgent.runner.lastConfig())},
 	} {
-		if !strings.Contains(tc.raw, `"bob"`) || strings.Contains(tc.raw, `"alice"`) {
-			t.Fatalf("%s on-disk config not updated for user-only drift: %s", tc.name, tc.raw)
-		}
+		assert.Contains(t, tc.raw, `"bob"`, tc.name)
+		assert.NotContains(t, tc.raw, `"alice"`, tc.name)
 	}
-	if _, ok := exitAgent.syncer.Snapshot()["direct-v4"]["bob"]; !ok {
-		t.Fatalf("expected bob active in exit live user syncer")
-	}
-	if _, ok := exitAgent.syncer.Snapshot()["direct-v4"]["alice"]; ok {
-		t.Fatalf("expected disabled alice absent in exit live user syncer")
-	}
+	assert.Contains(t, exitAgent.syncer.Snapshot()["direct-v4"], "bob")
+	assert.NotContains(t, exitAgent.syncer.Snapshot()["direct-v4"], "alice")
 
 	// 2. Cold-boot syncer (empty in-memory structural hash cache):
 	//    - First ReconcileDrift sees matching config_hash -> seeds baseline with 0 restarts!
@@ -2816,12 +2345,8 @@ func TestReconcileDriftNoRestartOnUserOnlyChangesAndFullRestartOnStructuralOrDow
 		ClientFactory: factory,
 		Clock:         clock,
 	})
-	if err != nil {
-		t.Fatalf("NewClusterSyncer(cold): %v", err)
-	}
-	if err := coldSyncer.ReconcileDrift(ctx); err != nil {
-		t.Fatalf("coldSyncer.ReconcileDrift(steady): %v", err)
-	}
+	require.NoError(t, err)
+	require.NoError(t, coldSyncer.ReconcileDrift(ctx))
 	carol := &store.User{
 		Username:    "carol",
 		VLESSUUID:   testUUID(t),
@@ -2830,34 +2355,19 @@ func TestReconcileDriftNoRestartOnUserOnlyChangesAndFullRestartOnStructuralOrDow
 		AllowDirect: true,
 		CreatedAt:   now,
 	}
-	if err := st.CreateUser(ctx, carol); err != nil {
-		t.Fatalf("CreateUser(carol): %v", err)
-	}
-	if err := coldSyncer.ReconcileDrift(ctx); err != nil {
-		t.Fatalf("coldSyncer.ReconcileDrift(user add): %v", err)
-	}
-	if exitAgent.runner.restartCount() != exitRestarts || relayAgent.runner.restartCount() != relayRestarts {
-		t.Fatalf("cold-boot seeded user-only ReconcileDrift must trigger 0 restarts: exit=%d/%d relay=%d/%d",
-			exitAgent.runner.restartCount(), exitRestarts, relayAgent.runner.restartCount(), relayRestarts)
-	}
-	if !strings.Contains(string(exitAgent.runner.lastConfig()), `"carol"`) || !strings.Contains(string(relayAgent.runner.lastConfig()), `"carol"`) {
-		t.Fatalf("expected carol persisted on disk without restart")
-	}
+	require.NoError(t, st.CreateUser(ctx, carol))
+	require.NoError(t, coldSyncer.ReconcileDrift(ctx))
+	assert.Equal(t, exitRestarts, exitAgent.runner.restartCount())
+	assert.Equal(t, relayRestarts, relayAgent.runner.restartCount())
+	assert.Contains(t, string(exitAgent.runner.lastConfig()), `"carol"`)
+	assert.Contains(t, string(relayAgent.runner.lastConfig()), `"carol"`)
 
 	// 3. Structural change (relay CoverTLSPort changed) MUST trigger full ApplyConfig with restart on relay ONLY!
 	relayNode.CoverTLSPort = 9444
-	if err := st.UpdateNode(ctx, relayNode); err != nil {
-		t.Fatalf("UpdateNode relay CoverTLSPort: %v", err)
-	}
-	if err := coldSyncer.ReconcileDrift(ctx); err != nil {
-		t.Fatalf("coldSyncer.ReconcileDrift(structural): %v", err)
-	}
-	if exitAgent.runner.restartCount() != exitRestarts {
-		t.Fatalf("exit must not restart when only relay structural config changed: %d vs %d", exitAgent.runner.restartCount(), exitRestarts)
-	}
-	if relayAgent.runner.restartCount() != relayRestarts+1 {
-		t.Fatalf("relay must restart once on structural config change: got %d want %d", relayAgent.runner.restartCount(), relayRestarts+1)
-	}
+	require.NoError(t, st.UpdateNode(ctx, relayNode))
+	require.NoError(t, coldSyncer.ReconcileDrift(ctx))
+	assert.Equal(t, exitRestarts, exitAgent.runner.restartCount())
+	assert.Equal(t, relayRestarts+1, relayAgent.runner.restartCount())
 	relayRestarts = relayAgent.runner.restartCount()
 
 	// 4. Stopped Xray MUST trigger full ApplyConfig with restart even when structural & full config match!
@@ -2865,15 +2375,9 @@ func TestReconcileDriftNoRestartOnUserOnlyChangesAndFullRestartOnStructuralOrDow
 	exitAgent.runner.running = false
 	exitAgent.runner.recoverOnRestart = true
 	exitAgent.runner.mu.Unlock()
-	if err := coldSyncer.ReconcileDrift(ctx); err != nil {
-		t.Fatalf("coldSyncer.ReconcileDrift(stopped xray): %v", err)
-	}
-	if exitAgent.runner.restartCount() != exitRestarts+1 {
-		t.Fatalf("stopped Xray must trigger full restart: got %d want %d", exitAgent.runner.restartCount(), exitRestarts+1)
-	}
-	if relayAgent.runner.restartCount() != relayRestarts {
-		t.Fatalf("healthy relay must not restart when only exit Xray was stopped: got %d want %d", relayAgent.runner.restartCount(), relayRestarts)
-	}
+	require.NoError(t, coldSyncer.ReconcileDrift(ctx))
+	assert.Equal(t, exitRestarts+1, exitAgent.runner.restartCount())
+	assert.Equal(t, relayRestarts, relayAgent.runner.restartCount())
 	exitRestarts = exitAgent.runner.restartCount()
 
 	// 5. Cold boot with drifted disk hash (unknown structural baseline) must fail closed with full restart!
@@ -2885,25 +2389,17 @@ func TestReconcileDriftNoRestartOnUserOnlyChangesAndFullRestartOnStructuralOrDow
 		AllowDirect: true,
 		CreatedAt:   now,
 	}
-	if err := st.CreateUser(ctx, dave); err != nil {
-		t.Fatalf("CreateUser(dave): %v", err)
-	}
+	require.NoError(t, st.CreateUser(ctx, dave))
 	coldDriftedSyncer, err := NewClusterSyncer(SyncerConfig{
 		Store:         st,
 		Box:           box,
 		ClientFactory: factory,
 		Clock:         clock,
 	})
-	if err != nil {
-		t.Fatalf("NewClusterSyncer(coldDrifted): %v", err)
-	}
-	if err := coldDriftedSyncer.ReconcileDrift(ctx); err != nil {
-		t.Fatalf("coldDriftedSyncer.ReconcileDrift: %v", err)
-	}
-	if exitAgent.runner.restartCount() != exitRestarts+1 || relayAgent.runner.restartCount() != relayRestarts+1 {
-		t.Fatalf("cold-boot unknown drifted baseline must fail closed with full restart: exit=%d/%d relay=%d/%d",
-			exitAgent.runner.restartCount(), exitRestarts+1, relayAgent.runner.restartCount(), relayRestarts+1)
-	}
+	require.NoError(t, err)
+	require.NoError(t, coldDriftedSyncer.ReconcileDrift(ctx))
+	assert.Equal(t, exitRestarts+1, exitAgent.runner.restartCount())
+	assert.Equal(t, relayRestarts+1, relayAgent.runner.restartCount())
 }
 
 type realMTLSAgentOptions struct {
@@ -2927,13 +2423,9 @@ func startRealMTLSAgentWithOptions(
 		[]netip.Addr{netip.MustParseAddr("127.0.0.1")},
 		[]string{nodeName + ".example.com"},
 	)
-	if err != nil {
-		t.Fatalf("IssueNodeCert(%s): %v", nodeName, err)
-	}
+	require.NoError(t, err)
 	srvTLS, err := pki.ServerTLSConfig(ca.CertPEM, nodeCert.CertPEM, nodeCert.KeyPEM, pki.DefaultClientCN)
-	if err != nil {
-		t.Fatalf("ServerTLSConfig(%s): %v", nodeName, err)
-	}
+	require.NoError(t, err)
 
 	runner := &recordingXrayRunner{
 		nodeName: nodeName,
@@ -2947,15 +2439,11 @@ func startRealMTLSAgentWithOptions(
 		HealthCheckAttempts: 2,
 		HealthCheckInterval: time.Millisecond,
 	})
-	if err != nil {
-		t.Fatalf("NewXrayManager(%s): %v", nodeName, err)
-	}
+	require.NoError(t, err)
 
 	mockGRPC := &mockAgentGRPC{}
 	userSyncer, err := agent.NewUserSyncer(mockGRPC)
-	if err != nil {
-		t.Fatalf("NewUserSyncer(%s): %v", nodeName, err)
-	}
+	require.NoError(t, err)
 
 	procDir := t.TempDir()
 	writeProcFixtures(t, procDir)
@@ -2980,14 +2468,10 @@ func startRealMTLSAgentWithOptions(
 		CertExpiryFn:  opts.certExpiryFn,
 		Clock:         clock,
 	})
-	if err != nil {
-		t.Fatalf("agent.NewServer(%s): %v", nodeName, err)
-	}
+	require.NoError(t, err)
 
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatalf("net.Listen(%s): %v", nodeName, err)
-	}
+	require.NoError(t, err)
 	srvCtx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() {
@@ -2995,9 +2479,7 @@ func startRealMTLSAgentWithOptions(
 	}()
 	t.Cleanup(func() {
 		cancel()
-		if serr := <-done; serr != nil {
-			t.Errorf("agent server %s exited with error: %v", nodeName, serr)
-		}
+		assert.NoErrorf(t, <-done, "agent server %s exited with error", nodeName)
 	})
 
 	return &liveAgentInstance{
@@ -3017,21 +2499,15 @@ func startLocalTLS13Listener(t *testing.T, ca *pki.CA, sni string) string {
 		[]netip.Addr{netip.MustParseAddr("127.0.0.1")},
 		[]string{sni},
 	)
-	if err != nil {
-		t.Fatalf("IssueNodeCert(%s): %v", sni, err)
-	}
+	require.NoError(t, err)
 	cert, err := tls.X509KeyPair(leaf.CertPEM, leaf.KeyPEM)
-	if err != nil {
-		t.Fatalf("X509KeyPair: %v", err)
-	}
+	require.NoError(t, err)
 	tlsCfg := &tls.Config{
 		MinVersion:   tls.VersionTLS13,
 		Certificates: []tls.Certificate{cert},
 	}
 	ln, err := tls.Listen("tcp", "127.0.0.1:0", tlsCfg)
-	if err != nil {
-		t.Fatalf("tls.Listen: %v", err)
-	}
+	require.NoError(t, err)
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
@@ -3041,7 +2517,7 @@ func startLocalTLS13Listener(t *testing.T, ca *pki.CA, sni string) string {
 				return
 			}
 			go func(c net.Conn) {
-				defer c.Close()
+				defer func() { _ = c.Close() }()
 				_ = c.SetDeadline(time.Now().Add(2 * time.Second))
 				if tc, ok := c.(*tls.Conn); ok {
 					_ = tc.Handshake()
@@ -3064,24 +2540,23 @@ func TestStructuralHashDirectSlotRoutingAndVisionTargetExitPropagation(t *testin
 	clock := func() time.Time { return now }
 
 	ca, err := pki.InitCA()
-	if err != nil {
-		t.Fatalf("InitCA: %v", err)
-	}
+	require.NoError(t, err)
 	cliCert, err := pki.IssueClientCert(ca)
-	if err != nil {
-		t.Fatalf("IssueClientCert: %v", err)
-	}
+	require.NoError(t, err)
 
 	exit1Agent := startRealMTLSAgent(t, ca, "exit-1", "exit", nil, nil, "", clock)
 	exit2Agent := startRealMTLSAgent(t, ca, "exit-2", "exit", nil, nil, "", clock)
 	relayAgent := startRealMTLSAgent(t, ca, "relay-vision", "relay", nil, nil, "", clock)
 
 	e1Priv, e1Pub, e1SID := testRealityKeyPair(t)
-	e1PrivEnc, _ := box.EncryptString(e1Priv)
+	e1PrivEnc, err := box.EncryptString(e1Priv)
+	require.NoError(t, err)
 	e2Priv, e2Pub, e2SID := testRealityKeyPair(t)
-	e2PrivEnc, _ := box.EncryptString(e2Priv)
+	e2PrivEnc, err := box.EncryptString(e2Priv)
+	require.NoError(t, err)
 	rPriv, rPub, rSID := testRealityKeyPair(t)
-	rPrivEnc, _ := box.EncryptString(rPriv)
+	rPrivEnc, err := box.EncryptString(rPriv)
+	require.NoError(t, err)
 
 	exit1 := &store.Node{
 		Name:                 "exit-1",
@@ -3100,9 +2575,7 @@ func TestStructuralHashDirectSlotRoutingAndVisionTargetExitPropagation(t *testin
 		RealityShortID:       e1SID,
 		Enabled:              true,
 	}
-	if err := st.CreateNode(ctx, exit1); err != nil {
-		t.Fatalf("CreateNode(exit-1): %v", err)
-	}
+	require.NoError(t, st.CreateNode(ctx, exit1))
 
 	exit2 := &store.Node{
 		Name:                 "exit-2",
@@ -3121,9 +2594,7 @@ func TestStructuralHashDirectSlotRoutingAndVisionTargetExitPropagation(t *testin
 		RealityShortID:       e2SID,
 		Enabled:              true,
 	}
-	if err := st.CreateNode(ctx, exit2); err != nil {
-		t.Fatalf("CreateNode(exit-2): %v", err)
-	}
+	require.NoError(t, st.CreateNode(ctx, exit2))
 
 	targetExit2 := exit2.ID
 	relayNode := &store.Node{
@@ -3142,19 +2613,11 @@ func TestStructuralHashDirectSlotRoutingAndVisionTargetExitPropagation(t *testin
 		RealityShortID:       rSID,
 		Enabled:              true,
 	}
-	if err := st.CreateNode(ctx, relayNode); err != nil {
-		t.Fatalf("CreateNode(relay-vision): %v", err)
-	}
+	require.NoError(t, st.CreateNode(ctx, relayNode))
 
-	if err := st.UpsertEgressSlot(ctx, &store.EgressSlot{Slot: 0, Mode: "direct", TransitUUID: testUUID(t), Label: "Direct"}); err != nil {
-		t.Fatalf("UpsertEgressSlot(0): %v", err)
-	}
-	if err := st.UpsertEgressSlot(ctx, &store.EgressSlot{Slot: 1, Mode: "direct", TransitUUID: testUUID(t), Label: "Slot1"}); err != nil {
-		t.Fatalf("UpsertEgressSlot(1): %v", err)
-	}
-	if err := st.UpsertEgressSlot(ctx, &store.EgressSlot{Slot: 2, Mode: "blackhole", TransitUUID: testUUID(t), Label: "Blocked"}); err != nil {
-		t.Fatalf("UpsertEgressSlot(2): %v", err)
-	}
+	require.NoError(t, st.UpsertEgressSlot(ctx, &store.EgressSlot{Slot: 0, Mode: "direct", TransitUUID: testUUID(t), Label: "Direct"}))
+	require.NoError(t, st.UpsertEgressSlot(ctx, &store.EgressSlot{Slot: 1, Mode: "direct", TransitUUID: testUUID(t), Label: "Slot1"}))
+	require.NoError(t, st.UpsertEgressSlot(ctx, &store.EgressSlot{Slot: 2, Mode: "blackhole", TransitUUID: testUUID(t), Label: "Blocked"}))
 
 	alice := &store.User{
 		Username:     "alice",
@@ -3165,40 +2628,30 @@ func TestStructuralHashDirectSlotRoutingAndVisionTargetExitPropagation(t *testin
 		AllowDirect:  true,
 		CreatedAt:    now,
 	}
-	if err := st.CreateUser(ctx, alice); err != nil {
-		t.Fatalf("CreateUser(alice): %v", err)
-	}
+	require.NoError(t, st.CreateUser(ctx, alice))
 
 	factory, err := NewMTLSClientFactory(ca.CertPEM, cliCert.CertPEM, cliCert.KeyPEM, 5*time.Second)
-	if err != nil {
-		t.Fatalf("NewMTLSClientFactory: %v", err)
-	}
+	require.NoError(t, err)
 	syncer, err := NewClusterSyncer(SyncerConfig{
 		Store:         st,
 		Box:           box,
 		ClientFactory: factory,
 		Clock:         clock,
 	})
-	if err != nil {
-		t.Fatalf("NewClusterSyncer: %v", err)
-	}
+	require.NoError(t, err)
 	t.Cleanup(syncer.Close)
 
 	// 1. Initial reconcile verifies Vision transport and explicit TargetExitNodeID propagation.
-	if err := syncer.ReconcileCluster(ctx); err != nil {
-		t.Fatalf("ReconcileCluster: %v", err)
-	}
+	require.NoError(t, syncer.ReconcileCluster(ctx))
 	relayCfg := string(relayAgent.runner.lastConfig())
-	if !strings.Contains(relayCfg, `"network":"tcp"`) || !strings.Contains(relayCfg, `"flow":"xtls-rprx-vision"`) {
-		t.Fatalf("relay vision config missing tcp/vision flow: %s", relayCfg)
-	}
-	if !strings.Contains(relayCfg, `"198.51.100.20"`) || !strings.Contains(relayCfg, `"exit2.example.com"`) || strings.Contains(relayCfg, `"198.51.100.10"`) {
-		t.Fatalf("relay did not honor TargetExitNodeID=exit-2: %s", relayCfg)
-	}
+	assert.Contains(t, relayCfg, `"network":"tcp"`)
+	assert.Contains(t, relayCfg, `"flow":"xtls-rprx-vision"`)
+	assert.Contains(t, relayCfg, `"198.51.100.20"`)
+	assert.Contains(t, relayCfg, `"exit2.example.com"`)
+	assert.NotContains(t, relayCfg, `"198.51.100.10"`)
 	exit2Cfg := string(exit2Agent.runner.lastConfig())
-	if !strings.Contains(exit2Cfg, `"network":"tcp"`) || !strings.Contains(exit2Cfg, `"flow":"xtls-rprx-vision"`) {
-		t.Fatalf("exit-2 vision config missing tcp/vision flow: %s", exit2Cfg)
-	}
+	assert.Contains(t, exit2Cfg, `"network":"tcp"`)
+	assert.Contains(t, exit2Cfg, `"flow":"xtls-rprx-vision"`)
 
 	exit1Restarts := exit1Agent.runner.restartCount()
 	exit2Restarts := exit2Agent.runner.restartCount()
@@ -3224,24 +2677,13 @@ func TestStructuralHashDirectSlotRoutingAndVisionTargetExitPropagation(t *testin
 		AllowDirect:  false,
 		CreatedAt:    now,
 	}
-	if err := st.CreateUser(ctx, bob); err != nil {
-		t.Fatalf("CreateUser(bob): %v", err)
-	}
-	if err := st.CreateUser(ctx, relayOnlySlot1); err != nil {
-		t.Fatalf("CreateUser(relayonly): %v", err)
-	}
+	require.NoError(t, st.CreateUser(ctx, bob))
+	require.NoError(t, st.CreateUser(ctx, relayOnlySlot1))
 
-	if err := syncer.ReconcileDrift(ctx); err != nil {
-		t.Fatalf("ReconcileDrift(slot0 + relayonly): %v", err)
-	}
-	if exit1Agent.runner.restartCount() != exit1Restarts ||
-		exit2Agent.runner.restartCount() != exit2Restarts ||
-		relayAgent.runner.restartCount() != relayRestarts {
-		t.Fatalf("slot==0 direct & relay-only user changes must trigger 0 restarts: exit1=%d/%d exit2=%d/%d relay=%d/%d",
-			exit1Agent.runner.restartCount(), exit1Restarts,
-			exit2Agent.runner.restartCount(), exit2Restarts,
-			relayAgent.runner.restartCount(), relayRestarts)
-	}
+	require.NoError(t, syncer.ReconcileDrift(ctx))
+	assert.Equal(t, exit1Restarts, exit1Agent.runner.restartCount())
+	assert.Equal(t, exit2Restarts, exit2Agent.runner.restartCount())
+	assert.Equal(t, relayRestarts, relayAgent.runner.restartCount())
 	// Verify Vision live user sync passes xtls-rprx-vision flow to relay & exit-2.
 	foundVisionLiveFlow := false
 	for _, call := range relayAgent.grpc.snapshotCalls() {
@@ -3250,9 +2692,7 @@ func TestStructuralHashDirectSlotRoutingAndVisionTargetExitPropagation(t *testin
 			break
 		}
 	}
-	if !foundVisionLiveFlow {
-		t.Fatalf("expected SyncUsersLive to pass flow=%q on vision relay, calls=%+v", xray.VLESSFlowVision, relayAgent.grpc.snapshotCalls())
-	}
+	require.Truef(t, foundVisionLiveFlow, "expected SyncUsersLive to pass flow=%q on vision relay", xray.VLESSFlowVision)
 
 	// 3. Adding a direct user with AssignedSlot >= 1 MUST change structuralHash on exit nodes
 	//    (because routing.rules gained a per-slot user rule -> requires restart) while keeping
@@ -3266,22 +2706,14 @@ func TestStructuralHashDirectSlotRoutingAndVisionTargetExitPropagation(t *testin
 		AllowDirect:  true,
 		CreatedAt:    now,
 	}
-	if err := st.CreateUser(ctx, carol); err != nil {
-		t.Fatalf("CreateUser(carol): %v", err)
-	}
+	require.NoError(t, st.CreateUser(ctx, carol))
 
 	loadedBefore, err := syncer.loadClusterState(ctx, true, 0)
-	if err != nil {
-		t.Fatalf("loadClusterState: %v", err)
-	}
+	require.NoError(t, err)
 	_, _, exitStructWithCarol, err := renderNodeConfig(loadedBefore.state, "exit-1")
-	if err != nil {
-		t.Fatalf("renderNodeConfig(exit-1 with carol): %v", err)
-	}
+	require.NoError(t, err)
 	_, _, relayStructWithCarol, err := renderNodeConfig(loadedBefore.state, "relay-vision")
-	if err != nil {
-		t.Fatalf("renderNodeConfig(relay with carol): %v", err)
-	}
+	require.NoError(t, err)
 
 	// Directly compare structuralHash with vs without carol.
 	stateWithoutCarol := loadedBefore.state
@@ -3289,62 +2721,32 @@ func TestStructuralHashDirectSlotRoutingAndVisionTargetExitPropagation(t *testin
 		return u.Username == "carol"
 	})
 	_, _, exitStructWithoutCarol, err := renderNodeConfig(stateWithoutCarol, "exit-1")
-	if err != nil {
-		t.Fatalf("renderNodeConfig(exit-1 without carol): %v", err)
-	}
+	require.NoError(t, err)
 	_, _, relayStructWithoutCarol, err := renderNodeConfig(stateWithoutCarol, "relay-vision")
-	if err != nil {
-		t.Fatalf("renderNodeConfig(relay without carol): %v", err)
-	}
-	if exitStructWithCarol == exitStructWithoutCarol {
-		t.Fatalf("exit structuralHash MUST change when adding direct user on AssignedSlot>=1")
-	}
-	if relayStructWithCarol != relayStructWithoutCarol {
-		t.Fatalf("relay structuralHash MUST stay identical on user changes: %s vs %s", relayStructWithCarol, relayStructWithoutCarol)
-	}
+	require.NoError(t, err)
+	require.NotEqual(t, exitStructWithoutCarol, exitStructWithCarol)
+	require.Equal(t, relayStructWithoutCarol, relayStructWithCarol)
 
-	if err := syncer.ReconcileDrift(ctx); err != nil {
-		t.Fatalf("ReconcileDrift(direct slot>=1 add): %v", err)
-	}
-	if exit1Agent.runner.restartCount() != exit1Restarts+1 || exit2Agent.runner.restartCount() != exit2Restarts+1 {
-		t.Fatalf("adding direct user on AssignedSlot>=1 must restart exit nodes: exit1=%d/%d exit2=%d/%d",
-			exit1Agent.runner.restartCount(), exit1Restarts+1,
-			exit2Agent.runner.restartCount(), exit2Restarts+1)
-	}
-	if relayAgent.runner.restartCount() != relayRestarts {
-		t.Fatalf("relay must NOT restart when adding user on AssignedSlot>=1: got %d want %d",
-			relayAgent.runner.restartCount(), relayRestarts)
-	}
-	if !strings.Contains(string(exit1Agent.runner.lastConfig()), `"carol"`) ||
-		!strings.Contains(string(exit1Agent.runner.lastConfig()), `"outboundTag":"egress-1"`) {
-		t.Fatalf("exit-1 config missing per-slot routing rule for carol: %s", string(exit1Agent.runner.lastConfig()))
-	}
+	require.NoError(t, syncer.ReconcileDrift(ctx))
+	assert.Equal(t, exit1Restarts+1, exit1Agent.runner.restartCount())
+	assert.Equal(t, exit2Restarts+1, exit2Agent.runner.restartCount())
+	assert.Equal(t, relayRestarts, relayAgent.runner.restartCount())
+	assert.Contains(t, string(exit1Agent.runner.lastConfig()), `"carol"`)
+	assert.Contains(t, string(exit1Agent.runner.lastConfig()), `"outboundTag":"egress-1"`)
 	exit1Restarts = exit1Agent.runner.restartCount()
 	exit2Restarts = exit2Agent.runner.restartCount()
 
 	// Reassigning carol from slot 1 back to slot 0 also removes the routing rule -> triggers exit restart, 0 relay restarts!
 	carol.AssignedSlot = 0
-	if err := st.UpdateUser(ctx, carol); err != nil {
-		t.Fatalf("UpdateUser(carol->slot0): %v", err)
-	}
-	if err := syncer.ReconcileDrift(ctx); err != nil {
-		t.Fatalf("ReconcileDrift(carol slot1->slot0): %v", err)
-	}
-	if exit1Agent.runner.restartCount() != exit1Restarts+1 || exit2Agent.runner.restartCount() != exit2Restarts+1 {
-		t.Fatalf("reassigning direct user out of AssignedSlot>=1 must restart exit nodes: exit1=%d/%d exit2=%d/%d",
-			exit1Agent.runner.restartCount(), exit1Restarts+1,
-			exit2Agent.runner.restartCount(), exit2Restarts+1)
-	}
-	if relayAgent.runner.restartCount() != relayRestarts {
-		t.Fatalf("relay must NOT restart on user slot reassignment: got %d want %d",
-			relayAgent.runner.restartCount(), relayRestarts)
-	}
+	require.NoError(t, st.UpdateUser(ctx, carol))
+	require.NoError(t, syncer.ReconcileDrift(ctx))
+	assert.Equal(t, exit1Restarts+1, exit1Agent.runner.restartCount())
+	assert.Equal(t, exit2Restarts+1, exit2Agent.runner.restartCount())
+	assert.Equal(t, relayRestarts, relayAgent.runner.restartCount())
 
 	// Restore carol to slot 1 and create a blackhole-slot direct user to verify SubProvider!
 	carol.AssignedSlot = 1
-	if err := st.UpdateUser(ctx, carol); err != nil {
-		t.Fatalf("UpdateUser(carol->slot1): %v", err)
-	}
+	require.NoError(t, st.UpdateUser(ctx, carol))
 	blackholeUser := &store.User{
 		Username:     "blackholed",
 		VLESSUUID:    testUUID(t),
@@ -3354,88 +2756,70 @@ func TestStructuralHashDirectSlotRoutingAndVisionTargetExitPropagation(t *testin
 		AllowDirect:  true,
 		CreatedAt:    now,
 	}
-	if err := st.CreateUser(ctx, blackholeUser); err != nil {
-		t.Fatalf("CreateUser(blackholed): %v", err)
-	}
+	require.NoError(t, st.CreateUser(ctx, blackholeUser))
 
 	subProv, err := NewSubProvider(SubProviderConfig{
 		Store:      st,
 		SubBaseURL: "https://sub.example.com",
 		Clock:      clock,
 	})
-	if err != nil {
-		t.Fatalf("NewSubProvider: %v", err)
-	}
+	require.NoError(t, err)
 
 	// Carol (AssignedSlot=1, AllowDirect=true): gets relay-vision (tcp/vision on :8446), exit-1 (xhttp on :443), exit-2 (tcp/vision on :443)!
 	carolProf, err := subProv.GetProfileByToken(ctx, carol.SubToken)
-	if err != nil {
-		t.Fatalf("GetProfileByToken(carol): %v", err)
-	}
-	if len(carolProf.Endpoints) != 3 {
-		t.Fatalf("expected 3 endpoints for carol (slot-1 relay + 2 direct exits), got %d: %+v", len(carolProf.Endpoints), carolProf.Endpoints)
-	}
+	require.NoError(t, err)
+	require.Len(t, carolProf.Endpoints, 3)
 	byHost := make(map[string]sub.Endpoint, len(carolProf.Endpoints))
 	for _, ep := range carolProf.Endpoints {
 		byHost[ep.Host] = ep
 	}
-	if ep := byHost["192.0.2.10"]; ep.Transport != "tcp" || ep.Flow != xray.VLESSFlowVision || ep.Port != 8446 || ep.Slot != 1 {
-		t.Fatalf("vision relay endpoint mismatch: %+v", ep)
-	}
-	if ep := byHost["198.51.100.10"]; ep.Transport != "xhttp" || ep.Flow != "" || ep.Port != 443 || ep.Slot != 1 {
-		t.Fatalf("xhttp exit-1 endpoint mismatch: %+v", ep)
-	}
-	if ep := byHost["198.51.100.20"]; ep.Transport != "tcp" || ep.Flow != xray.VLESSFlowVision || ep.Port != 443 || ep.Slot != 1 {
-		t.Fatalf("vision exit-2 endpoint mismatch: %+v", ep)
-	}
+	epRelay := byHost["192.0.2.10"]
+	assert.Equal(t, "tcp", epRelay.Transport)
+	assert.Equal(t, xray.VLESSFlowVision, epRelay.Flow)
+	assert.Equal(t, 8446, epRelay.Port)
+	assert.Equal(t, 1, epRelay.Slot)
+
+	epExit1 := byHost["198.51.100.10"]
+	assert.Equal(t, "xhttp", epExit1.Transport)
+	assert.Empty(t, epExit1.Flow)
+	assert.Equal(t, 443, epExit1.Port)
+	assert.Equal(t, 1, epExit1.Slot)
+
+	epExit2 := byHost["198.51.100.20"]
+	assert.Equal(t, "tcp", epExit2.Transport)
+	assert.Equal(t, xray.VLESSFlowVision, epExit2.Flow)
+	assert.Equal(t, 443, epExit2.Port)
+	assert.Equal(t, 1, epExit2.Slot)
 
 	// Verify VLESS subscription output actually emits type=tcp and flow=xtls-rprx-vision for vision endpoints.
 	subHandler, err := sub.NewHandler("sub-vision", subProv, sub.WithClock(clock), sub.WithBaseURL("https://sub.example.com"))
-	if err != nil {
-		t.Fatalf("sub.NewHandler: %v", err)
-	}
+	require.NoError(t, err)
 	rec := httptest.NewRecorder()
 	subHandler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/sub-vision/"+carol.SubToken+"?format=vless", nil))
-	if rec.Code != http.StatusOK {
-		t.Fatalf("subHandler status = %d, want 200", rec.Code)
-	}
+	require.Equal(t, http.StatusOK, rec.Code)
 	rawVLESS, err := base64.StdEncoding.DecodeString(strings.TrimSpace(rec.Body.String()))
-	if err != nil {
-		t.Fatalf("decode vless sub: %v", err)
-	}
-	if !strings.Contains(string(rawVLESS), "type=tcp") || !strings.Contains(string(rawVLESS), "flow=xtls-rprx-vision") {
-		t.Fatalf("VLESS subscription missing Vision params: %s", string(rawVLESS))
-	}
+	require.NoError(t, err)
+	assert.Contains(t, string(rawVLESS), "type=tcp")
+	assert.Contains(t, string(rawVLESS), "flow=xtls-rprx-vision")
 
 	// Blackhole slot direct user MUST get 0 endpoints (fail closed).
 	bhProf, err := subProv.GetProfileByToken(ctx, blackholeUser.SubToken)
-	if err != nil {
-		t.Fatalf("GetProfileByToken(blackholed): %v", err)
-	}
-	if len(bhProf.Endpoints) != 0 {
-		t.Fatalf("blackhole slot direct user must get 0 endpoints, got %+v", bhProf.Endpoints)
-	}
+	require.NoError(t, err)
+	assert.Empty(t, bhProf.Endpoints)
 
 	// Disabling relay-vision's explicit target exit (exit-2) must omit relay-vision from subscriptions
 	// while still publishing enabled exit-1 for direct users.
 	exit2.Enabled = false
-	if err := st.UpdateNode(ctx, exit2); err != nil {
-		t.Fatalf("UpdateNode(disable exit-2): %v", err)
-	}
+	require.NoError(t, st.UpdateNode(ctx, exit2))
 	carolAfterDisable, err := subProv.GetProfileByToken(ctx, carol.SubToken)
-	if err != nil {
-		t.Fatalf("GetProfileByToken(carol after disabling exit-2): %v", err)
-	}
-	if len(carolAfterDisable.Endpoints) != 1 || carolAfterDisable.Endpoints[0].Role != xray.RoleExit || carolAfterDisable.Endpoints[0].Host != "198.51.100.10" {
-		t.Fatalf("expected only enabled exit-1 endpoint after disabling relay target exit-2, got %+v", carolAfterDisable.Endpoints)
-	}
+	require.NoError(t, err)
+	require.Len(t, carolAfterDisable.Endpoints, 1)
+	assert.Equal(t, xray.RoleExit, carolAfterDisable.Endpoints[0].Role)
+	assert.Equal(t, "198.51.100.10", carolAfterDisable.Endpoints[0].Host)
+
 	relayOnlyProf, err := subProv.GetProfileByToken(ctx, relayOnlySlot1.SubToken)
-	if err != nil {
-		t.Fatalf("GetProfileByToken(relayonly after disabling exit-2): %v", err)
-	}
-	if len(relayOnlyProf.Endpoints) != 0 {
-		t.Fatalf("expected 0 endpoints for relay-only user when relay target exit-2 is disabled, got %+v", relayOnlyProf.Endpoints)
-	}
+	require.NoError(t, err)
+	assert.Empty(t, relayOnlyProf.Endpoints)
 }
 
 func TestActiveRelayTransitProbeAndAlertEngine(t *testing.T) {
@@ -3446,13 +2830,9 @@ func TestActiveRelayTransitProbeAndAlertEngine(t *testing.T) {
 	clock := func() time.Time { return now }
 
 	ca, err := pki.InitCA()
-	if err != nil {
-		t.Fatalf("InitCA: %v", err)
-	}
+	require.NoError(t, err)
 	cliCert, err := pki.IssueClientCert(ca)
-	if err != nil {
-		t.Fatalf("IssueClientCert: %v", err)
-	}
+	require.NoError(t, err)
 
 	// Start a real in-memory TLS 1.3 listener representing exit-b's transit port.
 	exitBListenAddr := startLocalTLS13Listener(t, ca, "exit-b.example.com")
@@ -3485,11 +2865,14 @@ func TestActiveRelayTransitProbeAndAlertEngine(t *testing.T) {
 	})
 
 	eaPriv, eaPub, eaSID := testRealityKeyPair(t)
-	eaPrivEnc, _ := box.EncryptString(eaPriv)
+	eaPrivEnc, err := box.EncryptString(eaPriv)
+	require.NoError(t, err)
 	ebPriv, ebPub, ebSID := testRealityKeyPair(t)
-	ebPrivEnc, _ := box.EncryptString(ebPriv)
+	ebPrivEnc, err := box.EncryptString(ebPriv)
+	require.NoError(t, err)
 	rPriv, rPub, rSID := testRealityKeyPair(t)
-	rPrivEnc, _ := box.EncryptString(rPriv)
+	rPrivEnc, err := box.EncryptString(rPriv)
+	require.NoError(t, err)
 
 	exitA := &store.Node{
 		Name:                 "exit-a",
@@ -3505,9 +2888,7 @@ func TestActiveRelayTransitProbeAndAlertEngine(t *testing.T) {
 		RealityShortID:       eaSID,
 		Enabled:              true,
 	}
-	if err := st.CreateNode(ctx, exitA); err != nil {
-		t.Fatalf("CreateNode(exit-a): %v", err)
-	}
+	require.NoError(t, st.CreateNode(ctx, exitA))
 	exitB := &store.Node{
 		Name:                 "exit-b",
 		Role:                 "exit",
@@ -3522,9 +2903,7 @@ func TestActiveRelayTransitProbeAndAlertEngine(t *testing.T) {
 		RealityShortID:       ebSID,
 		Enabled:              true,
 	}
-	if err := st.CreateNode(ctx, exitB); err != nil {
-		t.Fatalf("CreateNode(exit-b): %v", err)
-	}
+	require.NoError(t, st.CreateNode(ctx, exitB))
 	targetExitB := exitB.ID
 	relayNode := &store.Node{
 		Name:                 "relay-1",
@@ -3540,17 +2919,11 @@ func TestActiveRelayTransitProbeAndAlertEngine(t *testing.T) {
 		RealityShortID:       rSID,
 		Enabled:              true,
 	}
-	if err := st.CreateNode(ctx, relayNode); err != nil {
-		t.Fatalf("CreateNode(relay-1): %v", err)
-	}
-	if err := st.UpsertEgressSlot(ctx, &store.EgressSlot{Slot: 0, Mode: "direct", TransitUUID: testUUID(t)}); err != nil {
-		t.Fatalf("UpsertEgressSlot(0): %v", err)
-	}
+	require.NoError(t, st.CreateNode(ctx, relayNode))
+	require.NoError(t, st.UpsertEgressSlot(ctx, &store.EgressSlot{Slot: 0, Mode: "direct", TransitUUID: testUUID(t)}))
 
 	factory, err := NewMTLSClientFactory(ca.CertPEM, cliCert.CertPEM, cliCert.KeyPEM, 5*time.Second)
-	if err != nil {
-		t.Fatalf("NewMTLSClientFactory: %v", err)
-	}
+	require.NoError(t, err)
 	syncer, err := NewClusterSyncer(SyncerConfig{
 		Store:         st,
 		Box:           box,
@@ -3558,15 +2931,11 @@ func TestActiveRelayTransitProbeAndAlertEngine(t *testing.T) {
 		AgentTimeout:  5 * time.Second,
 		Clock:         clock,
 	})
-	if err != nil {
-		t.Fatalf("NewClusterSyncer: %v", err)
-	}
+	require.NoError(t, err)
 	t.Cleanup(syncer.Close)
 
 	// Reconcile so relay has active slot-0-v4 inbound (passive transit check is true).
-	if err := syncer.ReconcileCluster(ctx); err != nil {
-		t.Fatalf("ReconcileCluster: %v", err)
-	}
+	require.NoError(t, syncer.ReconcileCluster(ctx))
 
 	alertStore := &alertCaptureStore{
 		rules: []metrics.AlertRule{
@@ -3576,92 +2945,66 @@ func TestActiveRelayTransitProbeAndAlertEngine(t *testing.T) {
 		},
 	}
 	alertEngine, err := metrics.NewAlertEngine(alertStore, nil, metrics.WithClock(clock))
-	if err != nil {
-		t.Fatalf("NewAlertEngine: %v", err)
-	}
+	require.NoError(t, err)
 
 	target := metrics.NodeTarget{ID: relayNode.ID, Name: relayNode.Name, Role: relayNode.Role, Enabled: true}
 
 	// 1. Exit-b transit port is unreachable -> TransitOK=false and AlertEngine fires transit_down!
 	snapDown, err := syncer.FetchNodeSnapshot(ctx, target)
-	if err != nil {
-		t.Fatalf("FetchNodeSnapshot(unreachable transit): %v", err)
-	}
-	if !snapDown.Reachable || !snapDown.XrayUp || snapDown.TransitOK {
-		t.Fatalf("expected Reachable=true XrayUp=true TransitOK=false, got %+v", snapDown)
-	}
+	require.NoError(t, err)
+	assert.True(t, snapDown.Reachable)
+	assert.True(t, snapDown.XrayUp)
+	assert.False(t, snapDown.TransitOK)
 	probedMu.Lock()
 	gotAddrs := append([]string(nil), probedAddrs...)
 	probedAddrs = nil
 	probedMu.Unlock()
-	if !slices.Equal(gotAddrs, []string{"198.51.100.20:9444"}) {
-		t.Fatalf("expected relay to probe target exit-b (198.51.100.20:9444), got %v", gotAddrs)
-	}
+	require.Equal(t, []string{"198.51.100.20:9444"}, gotAddrs)
 
 	transitions, err := alertEngine.Evaluate(ctx, []metrics.NodeSnapshot{snapDown})
-	if err != nil {
-		t.Fatalf("AlertEngine.Evaluate(down): %v", err)
-	}
-	if len(transitions) != 1 || transitions[0].RuleID != 3 || transitions[0].State != metrics.AlertStateFiring {
-		t.Fatalf("expected ONLY transit_down firing transition, got %+v", transitions)
-	}
+	require.NoError(t, err)
+	require.Len(t, transitions, 1)
+	assert.Equal(t, int64(3), transitions[0].RuleID)
+	assert.Equal(t, metrics.AlertStateFiring, transitions[0].State)
 
 	// 2. Exit-b transit port becomes reachable -> TransitOK=true and AlertEngine resolves transit_down!
 	exitBReachable.Store(true)
 	snapUp, err := syncer.FetchNodeSnapshot(ctx, target)
-	if err != nil {
-		t.Fatalf("FetchNodeSnapshot(reachable transit): %v", err)
-	}
-	if !snapUp.Reachable || !snapUp.XrayUp || !snapUp.TransitOK {
-		t.Fatalf("expected Reachable=true XrayUp=true TransitOK=true, got %+v", snapUp)
-	}
+	require.NoError(t, err)
+	assert.True(t, snapUp.Reachable)
+	assert.True(t, snapUp.XrayUp)
+	assert.True(t, snapUp.TransitOK)
 	transitions, err = alertEngine.Evaluate(ctx, []metrics.NodeSnapshot{snapUp})
-	if err != nil {
-		t.Fatalf("AlertEngine.Evaluate(recovered): %v", err)
-	}
-	if len(transitions) != 1 || transitions[0].RuleID != 3 || transitions[0].State != metrics.AlertStateResolved {
-		t.Fatalf("expected transit_down resolved transition, got %+v", transitions)
-	}
+	require.NoError(t, err)
+	require.Len(t, transitions, 1)
+	assert.Equal(t, int64(3), transitions[0].RuleID)
+	assert.Equal(t, metrics.AlertStateResolved, transitions[0].State)
 
 	// 3. Disabling the relay's explicit TargetExitNodeID (exit-b) MUST fail closed (TransitOK=false)
 	//    even though primary exit-a is still enabled!
 	exitB.Enabled = false
-	if err := st.UpdateNode(ctx, exitB); err != nil {
-		t.Fatalf("UpdateNode(disable exit-b): %v", err)
-	}
+	require.NoError(t, st.UpdateNode(ctx, exitB))
 	snapDisabledTarget, err := syncer.FetchNodeSnapshot(ctx, target)
-	if err != nil {
-		t.Fatalf("FetchNodeSnapshot(disabled target exit): %v", err)
-	}
-	if snapDisabledTarget.TransitOK {
-		t.Fatalf("expected fail-closed TransitOK=false when relay TargetExitNodeID is disabled")
-	}
+	require.NoError(t, err)
+	assert.False(t, snapDisabledTarget.TransitOK)
 
 	// 4. Verify address family selection & cross-family fallback (matching BuildRelayConfig).
-	if got := selectTransitProbeTargets(
+	assert.Equal(t, []string{"198.51.100.10", "2001:db8::20"}, selectTransitProbeTargets(
 		&store.Node{PublicIPv4: "192.0.2.10", PublicIPv6: "2001:db8::10"},
 		&store.Node{PublicIPv4: "198.51.100.10", PublicIPv6: "2001:db8::20"},
-	); !slices.Equal(got, []string{"198.51.100.10", "2001:db8::20"}) {
-		t.Fatalf("dual-stack targets = %v, want [198.51.100.10 2001:db8::20]", got)
-	}
-	if got := selectTransitProbeTargets(
+	))
+	assert.Equal(t, []string{"2001:db8::20"}, selectTransitProbeTargets(
 		&store.Node{PublicIPv4: "192.0.2.10"},
 		&store.Node{PublicIPv6: "2001:db8::20"},
-	); !slices.Equal(got, []string{"2001:db8::20"}) {
-		t.Fatalf("v4->v6 cross-family fallback = %v, want [2001:db8::20]", got)
-	}
-	if got := selectTransitProbeTargets(
+	))
+	assert.Equal(t, []string{"198.51.100.10"}, selectTransitProbeTargets(
 		&store.Node{PublicIPv4: "192.0.2.10", PublicIPv6: "2001:db8::10"},
 		&store.Node{PublicIPv4: "198.51.100.10"},
-	); !slices.Equal(got, []string{"198.51.100.10"}) {
-		t.Fatalf("dual-stack relay -> v4-only exit should deduplicate: %v", got)
-	}
-	if got := selectTransitProbeTargets(
+	))
+	assert.Empty(t, selectTransitProbeTargets(
 		&store.Node{PublicIPv4: "not-an-ip", PublicIPv6: "2001:db8::10"},
 		&store.Node{PublicIPv4: "198.51.100.10", PublicIPv6: "2001:db8::20"},
-	); len(got) != 0 {
-		t.Fatalf("malformed configured IP must fail closed, got %v", got)
-	}
+	))
 }
 
 func TestMTLSClientFactoryReloaderGenerationRefreshAndCertExpiryDays(t *testing.T) {
@@ -3670,12 +3013,10 @@ func TestMTLSClientFactoryReloaderGenerationRefreshAndCertExpiryDays(t *testing.
 	box := testCryptoBox(t)
 
 	// Fail closed on nil or uninitialized ClientTLSReloader.
-	if _, err := NewMTLSClientFactoryFromReloader(nil, 5*time.Second); !errors.Is(err, ErrInvalidConfig) {
-		t.Fatalf("NewMTLSClientFactoryFromReloader(nil) = %v, want ErrInvalidConfig", err)
-	}
-	if _, err := NewMTLSClientFactoryFromReloader(&pki.ClientTLSReloader{}, 5*time.Second); !errors.Is(err, ErrInvalidConfig) {
-		t.Fatalf("NewMTLSClientFactoryFromReloader(zero) = %v, want ErrInvalidConfig", err)
-	}
+	_, err := NewMTLSClientFactoryFromReloader(nil, 5*time.Second)
+	require.ErrorIs(t, err, ErrInvalidConfig)
+	_, err = NewMTLSClientFactoryFromReloader(&pki.ClientTLSReloader{}, 5*time.Second)
+	require.ErrorIs(t, err, ErrInvalidConfig)
 
 	pkiDir := filepath.Join(t.TempDir(), "pki")
 	caPath := filepath.Join(pkiDir, "ca.crt")
@@ -3684,28 +3025,16 @@ func TestMTLSClientFactoryReloaderGenerationRefreshAndCertExpiryDays(t *testing.
 	keyPath := filepath.Join(pkiDir, "waygated.key")
 
 	ca1, err := pki.InitCA()
-	if err != nil {
-		t.Fatalf("InitCA 1: %v", err)
-	}
+	require.NoError(t, err)
 	cli1, err := pki.IssueClientCert(ca1)
-	if err != nil {
-		t.Fatalf("IssueClientCert 1: %v", err)
-	}
-	if err := pki.SaveCA(caPath, caKeyPath, ca1); err != nil {
-		t.Fatalf("SaveCA 1: %v", err)
-	}
-	if err := pki.SaveCertKey(certPath, keyPath, cli1); err != nil {
-		t.Fatalf("SaveCertKey 1: %v", err)
-	}
+	require.NoError(t, err)
+	require.NoError(t, pki.SaveCA(caPath, caKeyPath, ca1))
+	require.NoError(t, pki.SaveCertKey(certPath, keyPath, cli1))
 
 	ca2, err := pki.InitCA()
-	if err != nil {
-		t.Fatalf("InitCA 2: %v", err)
-	}
+	require.NoError(t, err)
 	cli2, err := pki.IssueClientCert(ca2)
-	if err != nil {
-		t.Fatalf("IssueClientCert 2: %v", err)
-	}
+	require.NoError(t, err)
 
 	var nowMu sync.Mutex
 	curNow := time.Now().UTC()
@@ -3723,20 +3052,16 @@ func TestMTLSClientFactoryReloaderGenerationRefreshAndCertExpiryDays(t *testing.
 	setAgentExpiry(&initAgentDays)
 
 	agent1 := startRealMTLSAgentWithOptions(t, ca1, "exit-ca1", "exit", clock, realMTLSAgentOptions{
-		certExpiryFn: func() *float64 { return agentCertExpiry.Load() },
+		certExpiryFn: agentCertExpiry.Load,
 	})
 	agent2 := startRealMTLSAgentWithOptions(t, ca2, "exit-ca2", "exit", clock, realMTLSAgentOptions{
-		certExpiryFn: func() *float64 { return agentCertExpiry.Load() },
+		certExpiryFn: agentCertExpiry.Load,
 	})
 
 	reloader, err := pki.NewClientTLSReloader(caPath, certPath, keyPath)
-	if err != nil {
-		t.Fatalf("NewClientTLSReloader: %v", err)
-	}
+	require.NoError(t, err)
 	factory, err := NewMTLSClientFactoryFromReloader(reloader, 5*time.Second)
-	if err != nil {
-		t.Fatalf("NewMTLSClientFactoryFromReloader: %v", err)
-	}
+	require.NoError(t, err)
 	defer factory.Close()
 
 	node1 := &store.Node{
@@ -3751,26 +3076,17 @@ func TestMTLSClientFactoryReloaderGenerationRefreshAndCertExpiryDays(t *testing.
 		RealityPublicKey:     "unused",
 		Enabled:              true,
 	}
-	if err := st.CreateNode(ctx, node1); err != nil {
-		t.Fatalf("CreateNode(node1): %v", err)
-	}
+	require.NoError(t, st.CreateNode(ctx, node1))
 	node2 := store.Node{Name: "exit-ca2", AgentAddr: agent2.addr}
 
 	// 1. Initial client works against agent1 and is cached across calls.
 	c1a, err := factory.ClientForNode(*node1)
-	if err != nil {
-		t.Fatalf("ClientForNode(node1) initial: %v", err)
-	}
+	require.NoError(t, err)
 	c1b, err := factory.ClientForNode(*node1)
-	if err != nil {
-		t.Fatalf("ClientForNode(node1) cached: %v", err)
-	}
-	if c1a != c1b {
-		t.Fatal("expected ClientForNode to reuse cached client while reloader generation is unchanged")
-	}
-	if _, err := c1a.Health(ctx); err != nil {
-		t.Fatalf("agent1 Health with CA1 failed: %v", err)
-	}
+	require.NoError(t, err)
+	require.Same(t, c1a, c1b)
+	_, err = c1a.Health(ctx)
+	require.NoError(t, err)
 
 	// 2. FetchNodeSnapshot propagates minimum CertExpiryDays between agent health & client/CA cert!
 	syncer, err := NewClusterSyncer(SyncerConfig{
@@ -3779,30 +3095,23 @@ func TestMTLSClientFactoryReloaderGenerationRefreshAndCertExpiryDays(t *testing.
 		ClientFactory: factory,
 		Clock:         clock,
 	})
-	if err != nil {
-		t.Fatalf("NewClusterSyncer: %v", err)
-	}
+	require.NoError(t, err)
 	t.Cleanup(syncer.Close)
 
 	target1 := metrics.NodeTarget{ID: node1.ID, Name: node1.Name, Role: node1.Role, Enabled: true}
 	snap1, err := syncer.FetchNodeSnapshot(ctx, target1)
-	if err != nil {
-		t.Fatalf("FetchNodeSnapshot(agent expiry < client expiry): %v", err)
-	}
-	if snap1.CertExpiryDays == nil || math.Abs(*snap1.CertExpiryDays-12.5) > 0.01 {
-		t.Fatalf("expected CertExpiryDays=12.5 from agent health, got %v", snap1.CertExpiryDays)
-	}
+	require.NoError(t, err)
+	require.NotNil(t, snap1.CertExpiryDays)
+	assert.InDelta(t, 12.5, *snap1.CertExpiryDays, 0.01)
 
 	// When agent reports nil CertExpiryDays, fall back to factory.MinExpiryDays(now).
 	setAgentExpiry(nil)
 	snapFallback, err := syncer.FetchNodeSnapshot(ctx, target1)
-	if err != nil {
-		t.Fatalf("FetchNodeSnapshot(nil agent expiry): %v", err)
-	}
+	require.NoError(t, err)
 	factoryDays := factory.MinExpiryDays(clock())
-	if factoryDays == nil || snapFallback.CertExpiryDays == nil || math.Abs(*snapFallback.CertExpiryDays-*factoryDays) > 0.01 {
-		t.Fatalf("expected CertExpiryDays fallback to client/CA expiry %v, got %v", factoryDays, snapFallback.CertExpiryDays)
-	}
+	require.NotNil(t, factoryDays)
+	require.NotNil(t, snapFallback.CertExpiryDays)
+	assert.InDelta(t, *factoryDays, *snapFallback.CertExpiryDays, 0.01)
 
 	// When client cert is closer to expiry than agent cert, use client cert expiry and verify AlertEngine fires cert_expiry_days!
 	highAgentDays := 25.0
@@ -3813,31 +3122,23 @@ func TestMTLSClientFactoryReloaderGenerationRefreshAndCertExpiryDays(t *testing.
 	nowMu.Unlock()
 
 	snapClientExpiring, err := syncer.FetchNodeSnapshot(ctx, target1)
-	if err != nil {
-		t.Fatalf("FetchNodeSnapshot(client expiring sooner): %v", err)
-	}
-	if snapClientExpiring.CertExpiryDays == nil {
-		t.Fatalf("expected non-nil CertExpiryDays when client cert is expiring")
-	}
-	if *snapClientExpiring.CertExpiryDays >= 14.0 || *snapClientExpiring.CertExpiryDays <= 0 {
-		t.Fatalf("expected client cert expiry (~5d) in (0, 14), got %.2f", *snapClientExpiring.CertExpiryDays)
-	}
+	require.NoError(t, err)
+	require.NotNil(t, snapClientExpiring.CertExpiryDays)
+	assert.Positive(t, *snapClientExpiring.CertExpiryDays)
+	assert.Less(t, *snapClientExpiring.CertExpiryDays, 14.0)
+
 	alertStore := &alertCaptureStore{
 		rules: []metrics.AlertRule{
 			{ID: 10, Name: "Cert Expiring", Metric: metrics.MetricCertExpiryDays, Operator: metrics.OpLT, Threshold: 14, DurationSec: 0, Severity: "warning", Enabled: true},
 		},
 	}
 	alertEngine, err := metrics.NewAlertEngine(alertStore, nil, metrics.WithClock(clock))
-	if err != nil {
-		t.Fatalf("NewAlertEngine: %v", err)
-	}
+	require.NoError(t, err)
 	transitions, err := alertEngine.Evaluate(ctx, []metrics.NodeSnapshot{snapClientExpiring})
-	if err != nil {
-		t.Fatalf("AlertEngine.Evaluate(cert_expiry_days): %v", err)
-	}
-	if len(transitions) != 1 || transitions[0].RuleID != 10 || transitions[0].State != metrics.AlertStateFiring {
-		t.Fatalf("expected cert_expiry_days alert to fire, got %+v", transitions)
-	}
+	require.NoError(t, err)
+	require.Len(t, transitions, 1)
+	assert.Equal(t, int64(10), transitions[0].RuleID)
+	assert.Equal(t, metrics.AlertStateFiring, transitions[0].State)
 
 	// Reset clock to current time before rotating certs.
 	nowMu.Lock()
@@ -3846,78 +3147,45 @@ func TestMTLSClientFactoryReloaderGenerationRefreshAndCertExpiryDays(t *testing.
 
 	// 3. Rotate PEM files on disk to CA2 and call reloader.Reload() directly -> ClientForNode detects
 	//    generation bump automatically, evicts cached CA1 clients, connects to agent2, and rejects agent1!
-	if err := pki.SaveCA(caPath, caKeyPath, ca2); err != nil {
-		t.Fatalf("SaveCA 2: %v", err)
-	}
-	if err := pki.SaveCertKey(certPath, keyPath, cli2); err != nil {
-		t.Fatalf("SaveCertKey 2: %v", err)
-	}
-	if err := reloader.Reload(); err != nil {
-		t.Fatalf("reloader.Reload(CA2): %v", err)
-	}
+	require.NoError(t, pki.SaveCA(caPath, caKeyPath, ca2))
+	require.NoError(t, pki.SaveCertKey(certPath, keyPath, cli2))
+	require.NoError(t, reloader.Reload())
 
 	c1AfterGenBump, err := factory.ClientForNode(*node1)
-	if err != nil {
-		t.Fatalf("ClientForNode(node1) after generation bump: %v", err)
-	}
-	if c1AfterGenBump == c1a {
-		t.Fatal("expected ClientForNode to evict and rebuild cached client after reloader generation increment")
-	}
-	if _, err := c1AfterGenBump.Health(ctx); err == nil {
-		t.Fatal("expected agent1 (CA1) Health to fail after reloader rotated to CA2")
-	}
+	require.NoError(t, err)
+	require.NotSame(t, c1a, c1AfterGenBump)
+	_, err = c1AfterGenBump.Health(ctx)
+	require.Error(t, err)
 
 	c2, err := factory.ClientForNode(node2)
-	if err != nil {
-		t.Fatalf("ClientForNode(node2) after CA2 reload: %v", err)
-	}
-	if _, err := c2.Health(ctx); err != nil {
-		t.Fatalf("agent2 (CA2) Health failed after reloader rotation: %v", err)
-	}
+	require.NoError(t, err)
+	_, err = c2.Health(ctx)
+	require.NoError(t, err)
 
 	// 4. ReloadReloader() fails closed on corrupt PEM while keeping active CA2 credentials working,
 	//    then cleanly rotates back to CA1.
-	if err := os.WriteFile(certPath, []byte("not-a-pem"), 0o600); err != nil {
-		t.Fatalf("write corrupt cert: %v", err)
-	}
-	if err := factory.ReloadReloader(); err == nil {
-		t.Fatal("expected ReloadReloader with corrupt cert to fail closed")
-	}
-	if _, err := c2.Health(ctx); err != nil {
-		t.Fatalf("working CA2 client must stay intact after failed ReloadReloader: %v", err)
-	}
+	require.NoError(t, os.WriteFile(certPath, []byte("not-a-pem"), 0o600))
+	require.Error(t, factory.ReloadReloader())
+	_, err = c2.Health(ctx)
+	require.NoError(t, err)
 
-	if err := pki.SaveCA(caPath, caKeyPath, ca1); err != nil {
-		t.Fatalf("SaveCA 1 restore: %v", err)
-	}
-	if err := pki.SaveCertKey(certPath, keyPath, cli1); err != nil {
-		t.Fatalf("SaveCertKey 1 restore: %v", err)
-	}
-	if err := factory.ReloadReloader(); err != nil {
-		t.Fatalf("ReloadReloader(CA1 restore): %v", err)
-	}
+	require.NoError(t, pki.SaveCA(caPath, caKeyPath, ca1))
+	require.NoError(t, pki.SaveCertKey(certPath, keyPath, cli1))
+	require.NoError(t, factory.ReloadReloader())
 	c1Restored, err := factory.ClientForNode(*node1)
-	if err != nil {
-		t.Fatalf("ClientForNode(node1) restored: %v", err)
-	}
-	if _, err := c1Restored.Health(ctx); err != nil {
-		t.Fatalf("agent1 (CA1) Health after ReloadReloader restore failed: %v", err)
-	}
+	require.NoError(t, err)
+	_, err = c1Restored.Health(ctx)
+	require.NoError(t, err)
 
 	// Also verify static NewMTLSClientFactory MinExpiryDays returns a positive finite value.
 	staticFactory, err := NewMTLSClientFactory(ca1.CertPEM, cli1.CertPEM, cli1.KeyPEM, 5*time.Second)
-	if err != nil {
-		t.Fatalf("NewMTLSClientFactory: %v", err)
-	}
+	require.NoError(t, err)
 	defer staticFactory.Close()
-	if err := staticFactory.ReloadReloader(); err != nil {
-		t.Fatalf("staticFactory.ReloadReloader() should be a safe no-op, got %v", err)
-	}
+	require.NoError(t, staticFactory.ReloadReloader())
 	staticDays := staticFactory.MinExpiryDays(clock())
 	wantStaticDays := pki.DefaultLeafValidity.Hours() / 24.0
-	if staticDays == nil || math.Abs(*staticDays-wantStaticDays) > 1.0 {
-		t.Fatalf("expected staticFactory.MinExpiryDays ~%.1fd, got %v", wantStaticDays, staticDays)
-	}
+	require.NotNil(t, staticDays)
+	assert.InDelta(t, wantStaticDays, *staticDays, 1.0)
 }
 
 func TestSyncUsersLive_ExitDirectSlotRoutingAndRestartFreeSlot0(t *testing.T) {
@@ -3934,21 +3202,19 @@ func TestSyncUsersLive_ExitDirectSlotRoutingAndRestartFreeSlot0(t *testing.T) {
 	}
 
 	ca, err := pki.InitCA()
-	if err != nil {
-		t.Fatalf("InitCA: %v", err)
-	}
+	require.NoError(t, err)
 	cliCert, err := pki.IssueClientCert(ca)
-	if err != nil {
-		t.Fatalf("IssueClientCert: %v", err)
-	}
+	require.NoError(t, err)
 
 	exitAgent := startRealMTLSAgent(t, ca, "exit-1", "exit", nil, nil, "", clock)
 	relayAgent := startRealMTLSAgent(t, ca, "relay-1", "relay", nil, nil, "", clock)
 
 	ePriv, ePub, eSID := testRealityKeyPair(t)
-	ePrivEnc, _ := box.EncryptString(ePriv)
+	ePrivEnc, err := box.EncryptString(ePriv)
+	require.NoError(t, err)
 	rPriv, rPub, rSID := testRealityKeyPair(t)
-	rPrivEnc, _ := box.EncryptString(rPriv)
+	rPrivEnc, err := box.EncryptString(rPriv)
+	require.NoError(t, err)
 
 	exitNode := &store.Node{
 		Name:                 "exit-1",
@@ -3966,9 +3232,7 @@ func TestSyncUsersLive_ExitDirectSlotRoutingAndRestartFreeSlot0(t *testing.T) {
 		RealityShortID:       eSID,
 		Enabled:              true,
 	}
-	if err := st.CreateNode(ctx, exitNode); err != nil {
-		t.Fatalf("CreateNode(exit): %v", err)
-	}
+	require.NoError(t, st.CreateNode(ctx, exitNode))
 	relayNode := &store.Node{
 		Name:                 "relay-1",
 		Role:                 "relay",
@@ -3983,9 +3247,7 @@ func TestSyncUsersLive_ExitDirectSlotRoutingAndRestartFreeSlot0(t *testing.T) {
 		RealityShortID:       rSID,
 		Enabled:              true,
 	}
-	if err := st.CreateNode(ctx, relayNode); err != nil {
-		t.Fatalf("CreateNode(relay): %v", err)
-	}
+	require.NoError(t, st.CreateNode(ctx, relayNode))
 
 	for _, sl := range []*store.EgressSlot{
 		{Slot: 0, Mode: "direct", TransitUUID: testUUID(t), Label: "Direct"},
@@ -3993,9 +3255,7 @@ func TestSyncUsersLive_ExitDirectSlotRoutingAndRestartFreeSlot0(t *testing.T) {
 		{Slot: 2, Mode: "blackhole", TransitUUID: testUUID(t), Label: "Blackhole"},
 		{Slot: 3, Mode: "direct", TransitUUID: testUUID(t), Label: "Slot3"},
 	} {
-		if err := st.UpsertEgressSlot(ctx, sl); err != nil {
-			t.Fatalf("UpsertEgressSlot(%d): %v", sl.Slot, err)
-		}
+		require.NoError(t, st.UpsertEgressSlot(ctx, sl))
 	}
 
 	alice := &store.User{
@@ -4007,29 +3267,21 @@ func TestSyncUsersLive_ExitDirectSlotRoutingAndRestartFreeSlot0(t *testing.T) {
 		AllowDirect:  true,
 		CreatedAt:    clock(),
 	}
-	if err := st.CreateUser(ctx, alice); err != nil {
-		t.Fatalf("CreateUser(alice): %v", err)
-	}
+	require.NoError(t, st.CreateUser(ctx, alice))
 
 	factory, err := NewMTLSClientFactory(ca.CertPEM, cliCert.CertPEM, cliCert.KeyPEM, 5*time.Second)
-	if err != nil {
-		t.Fatalf("NewMTLSClientFactory: %v", err)
-	}
+	require.NoError(t, err)
 	syncer, err := NewClusterSyncer(SyncerConfig{
 		Store:         st,
 		Box:           box,
 		ClientFactory: factory,
 		Clock:         clock,
 	})
-	if err != nil {
-		t.Fatalf("NewClusterSyncer: %v", err)
-	}
+	require.NoError(t, err)
 	t.Cleanup(syncer.Close)
 
 	// Initial ReconcileCluster establishes baseline.
-	if err := syncer.ReconcileCluster(ctx); err != nil {
-		t.Fatalf("ReconcileCluster: %v", err)
-	}
+	require.NoError(t, syncer.ReconcileCluster(ctx))
 	exitRestarts := exitAgent.runner.restartCount()
 	relayRestarts := relayAgent.runner.restartCount()
 
@@ -4040,9 +3292,7 @@ func TestSyncUsersLive_ExitDirectSlotRoutingAndRestartFreeSlot0(t *testing.T) {
 				Rules []xray.RoutingRule `json:"rules"`
 			} `json:"routing"`
 		}
-		if err := json.Unmarshal(exitAgent.runner.lastConfig(), &cfg); err != nil {
-			t.Fatalf("unmarshal exit config: %v", err)
-		}
+		require.NoError(t, json.Unmarshal(exitAgent.runner.lastConfig(), &cfg))
 		found := ""
 		for _, r := range cfg.Routing.Rules {
 			if slices.Contains(r.User, username) {
@@ -4050,9 +3300,7 @@ func TestSyncUsersLive_ExitDirectSlotRoutingAndRestartFreeSlot0(t *testing.T) {
 				break
 			}
 		}
-		if found != wantOutbound {
-			t.Fatalf("exit routing rule for %q = %q, want %q", username, found, wantOutbound)
-		}
+		require.Equalf(t, wantOutbound, found, "exit routing rule for %q", username)
 	}
 
 	// 1. Slot 0 direct user & slot 1 relay-only user changes stay 100% restart-free (gRPC only).
@@ -4074,22 +3322,12 @@ func TestSyncUsersLive_ExitDirectSlotRoutingAndRestartFreeSlot0(t *testing.T) {
 		AllowDirect:  false,
 		CreatedAt:    clock(),
 	}
-	if err := st.CreateUser(ctx, bob); err != nil {
-		t.Fatalf("CreateUser(bob): %v", err)
-	}
-	if err := st.CreateUser(ctx, relayOnly); err != nil {
-		t.Fatalf("CreateUser(relayonly): %v", err)
-	}
-	if err := syncer.SyncUsersLive(ctx); err != nil {
-		t.Fatalf("SyncUsersLive(slot0 + relayonly): %v", err)
-	}
-	if exitAgent.runner.restartCount() != exitRestarts || relayAgent.runner.restartCount() != relayRestarts {
-		t.Fatalf("slot 0 / non-direct SyncUsersLive must stay restart-free: exit=%d/%d relay=%d/%d",
-			exitAgent.runner.restartCount(), exitRestarts, relayAgent.runner.restartCount(), relayRestarts)
-	}
-	if _, ok := exitAgent.syncer.Snapshot()["direct-v4"]["bob"]; !ok {
-		t.Fatalf("expected bob added via live gRPC sync on exit")
-	}
+	require.NoError(t, st.CreateUser(ctx, bob))
+	require.NoError(t, st.CreateUser(ctx, relayOnly))
+	require.NoError(t, syncer.SyncUsersLive(ctx))
+	assert.Equal(t, exitRestarts, exitAgent.runner.restartCount())
+	assert.Equal(t, relayRestarts, relayAgent.runner.restartCount())
+	assert.Contains(t, exitAgent.syncer.Snapshot()["direct-v4"], "bob")
 
 	// 2. Adding a direct user on slot 1 MUST push full config (ApplyConfig NoRestart=false) on exit
 	//    while keeping relay restart-free!
@@ -4102,19 +3340,10 @@ func TestSyncUsersLive_ExitDirectSlotRoutingAndRestartFreeSlot0(t *testing.T) {
 		AllowDirect:  true,
 		CreatedAt:    clock(),
 	}
-	if err := st.CreateUser(ctx, carol); err != nil {
-		t.Fatalf("CreateUser(carol): %v", err)
-	}
-	if err := syncer.SyncUsersLive(ctx); err != nil {
-		t.Fatalf("SyncUsersLive(add carol slot 1): %v", err)
-	}
-	if exitAgent.runner.restartCount() != exitRestarts+1 {
-		t.Fatalf("adding direct slot-1 user must trigger exit ApplyConfig restart: got %d want %d",
-			exitAgent.runner.restartCount(), exitRestarts+1)
-	}
-	if relayAgent.runner.restartCount() != relayRestarts {
-		t.Fatalf("relay must stay restart-free: got %d want %d", relayAgent.runner.restartCount(), relayRestarts)
-	}
+	require.NoError(t, st.CreateUser(ctx, carol))
+	require.NoError(t, syncer.SyncUsersLive(ctx))
+	assert.Equal(t, exitRestarts+1, exitAgent.runner.restartCount())
+	assert.Equal(t, relayRestarts, relayAgent.runner.restartCount())
 	assertExitDirectRule(t, "carol", "egress-1")
 	exitRestarts = exitAgent.runner.restartCount()
 
@@ -4128,62 +3357,36 @@ func TestSyncUsersLive_ExitDirectSlotRoutingAndRestartFreeSlot0(t *testing.T) {
 		AllowDirect:  true,
 		CreatedAt:    clock(),
 	}
-	if err := st.CreateUser(ctx, dave); err != nil {
-		t.Fatalf("CreateUser(dave): %v", err)
-	}
-	if err := syncer.SyncUsersLive(ctx); err != nil {
-		t.Fatalf("SyncUsersLive(add dave slot 0 while carol on slot 1): %v", err)
-	}
-	if exitAgent.runner.restartCount() != exitRestarts || relayAgent.runner.restartCount() != relayRestarts {
-		t.Fatalf("unchanged direct slot>=1 signature must stay restart-free: exit=%d/%d relay=%d/%d",
-			exitAgent.runner.restartCount(), exitRestarts, relayAgent.runner.restartCount(), relayRestarts)
-	}
-	if _, ok := exitAgent.syncer.Snapshot()["direct-v4"]["dave"]; !ok {
-		t.Fatalf("expected dave synced via live gRPC on exit")
-	}
+	require.NoError(t, st.CreateUser(ctx, dave))
+	require.NoError(t, syncer.SyncUsersLive(ctx))
+	assert.Equal(t, exitRestarts, exitAgent.runner.restartCount())
+	assert.Equal(t, relayRestarts, relayAgent.runner.restartCount())
+	assert.Contains(t, exitAgent.syncer.Snapshot()["direct-v4"], "dave")
 
 	// 4. Moving carol from slot 1 -> slot 3 triggers exit ApplyConfig restart with egress-3 rule!
 	carol.AssignedSlot = 3
-	if err := st.UpdateUser(ctx, carol); err != nil {
-		t.Fatalf("UpdateUser(carol->slot3): %v", err)
-	}
-	if err := syncer.SyncUsersLive(ctx); err != nil {
-		t.Fatalf("SyncUsersLive(carol slot1->slot3): %v", err)
-	}
-	if exitAgent.runner.restartCount() != exitRestarts+1 || relayAgent.runner.restartCount() != relayRestarts {
-		t.Fatalf("moving direct user slot 1->3 must restart exit only: exit=%d/%d relay=%d/%d",
-			exitAgent.runner.restartCount(), exitRestarts+1, relayAgent.runner.restartCount(), relayRestarts)
-	}
+	require.NoError(t, st.UpdateUser(ctx, carol))
+	require.NoError(t, syncer.SyncUsersLive(ctx))
+	assert.Equal(t, exitRestarts+1, exitAgent.runner.restartCount())
+	assert.Equal(t, relayRestarts, relayAgent.runner.restartCount())
 	assertExitDirectRule(t, "carol", "egress-3")
 	exitRestarts = exitAgent.runner.restartCount()
 
 	// 5. Moving carol from slot 3 -> blackhole slot 2 triggers exit ApplyConfig restart with block rule!
 	carol.AssignedSlot = 2
-	if err := st.UpdateUser(ctx, carol); err != nil {
-		t.Fatalf("UpdateUser(carol->slot2 blackhole): %v", err)
-	}
-	if err := syncer.SyncUsersLive(ctx); err != nil {
-		t.Fatalf("SyncUsersLive(carol slot3->slot2): %v", err)
-	}
-	if exitAgent.runner.restartCount() != exitRestarts+1 || relayAgent.runner.restartCount() != relayRestarts {
-		t.Fatalf("moving direct user slot 3->blackhole must restart exit only: exit=%d/%d relay=%d/%d",
-			exitAgent.runner.restartCount(), exitRestarts+1, relayAgent.runner.restartCount(), relayRestarts)
-	}
+	require.NoError(t, st.UpdateUser(ctx, carol))
+	require.NoError(t, syncer.SyncUsersLive(ctx))
+	assert.Equal(t, exitRestarts+1, exitAgent.runner.restartCount())
+	assert.Equal(t, relayRestarts, relayAgent.runner.restartCount())
 	assertExitDirectRule(t, "carol", "block")
 	exitRestarts = exitAgent.runner.restartCount()
 
 	// 6. Moving carol from blackhole slot 2 -> slot 0 triggers exit ApplyConfig restart removing per-slot rule!
 	carol.AssignedSlot = 0
-	if err := st.UpdateUser(ctx, carol); err != nil {
-		t.Fatalf("UpdateUser(carol->slot0): %v", err)
-	}
-	if err := syncer.SyncUsersLive(ctx); err != nil {
-		t.Fatalf("SyncUsersLive(carol slot2->slot0): %v", err)
-	}
-	if exitAgent.runner.restartCount() != exitRestarts+1 || relayAgent.runner.restartCount() != relayRestarts {
-		t.Fatalf("moving direct user back to slot 0 must restart exit only: exit=%d/%d relay=%d/%d",
-			exitAgent.runner.restartCount(), exitRestarts+1, relayAgent.runner.restartCount(), relayRestarts)
-	}
+	require.NoError(t, st.UpdateUser(ctx, carol))
+	require.NoError(t, syncer.SyncUsersLive(ctx))
+	assert.Equal(t, exitRestarts+1, exitAgent.runner.restartCount())
+	assert.Equal(t, relayRestarts, relayAgent.runner.restartCount())
 	assertExitDirectRule(t, "carol", "")
 	exitRestarts = exitAgent.runner.restartCount()
 
@@ -4200,20 +3403,14 @@ func TestSyncUsersLive_ExitDirectSlotRoutingAndRestartFreeSlot0(t *testing.T) {
 		AllowDirect:          true,
 		CreatedAt:            clock().Add(-24 * time.Hour),
 	}
-	if err := st.CreateUser(ctx, quotaUser); err != nil {
-		t.Fatalf("CreateUser(quotaslot1): %v", err)
-	}
+	require.NoError(t, st.CreateUser(ctx, quotaUser))
 	nextDay := clock().Add(24 * time.Hour)
 	nowMu.Lock()
 	curNow = nextDay
 	nowMu.Unlock()
-	if err := syncer.ApplyTrafficAndQuotas(ctx, nil, nextDay); err != nil {
-		t.Fatalf("ApplyTrafficAndQuotas(reactivate slot1 direct user): %v", err)
-	}
-	if exitAgent.runner.restartCount() != exitRestarts+1 || relayAgent.runner.restartCount() != relayRestarts {
-		t.Fatalf("quota reactivation of direct slot-1 user must restart exit only: exit=%d/%d relay=%d/%d",
-			exitAgent.runner.restartCount(), exitRestarts+1, relayAgent.runner.restartCount(), relayRestarts)
-	}
+	require.NoError(t, syncer.ApplyTrafficAndQuotas(ctx, nil, nextDay))
+	assert.Equal(t, exitRestarts+1, exitAgent.runner.restartCount())
+	assert.Equal(t, relayRestarts, relayAgent.runner.restartCount())
 	assertExitDirectRule(t, "quotaslot1", "egress-1")
 	exitRestarts = exitAgent.runner.restartCount()
 
@@ -4225,38 +3422,24 @@ func TestSyncUsersLive_ExitDirectSlotRoutingAndRestartFreeSlot0(t *testing.T) {
 		ClientFactory: factory,
 		Clock:         clock,
 	})
-	if err != nil {
-		t.Fatalf("NewClusterSyncer(coldWithSlot1): %v", err)
-	}
-	if err := coldWithSlot1.SyncUsersLive(ctx); err != nil {
-		t.Fatalf("coldWithSlot1.SyncUsersLive: %v", err)
-	}
-	if exitAgent.runner.restartCount() != exitRestarts+1 || relayAgent.runner.restartCount() != relayRestarts {
-		t.Fatalf("cold-boot SyncUsersLive with direct slot>=1 user must restart exit only: exit=%d/%d relay=%d/%d",
-			exitAgent.runner.restartCount(), exitRestarts+1, relayAgent.runner.restartCount(), relayRestarts)
-	}
+	require.NoError(t, err)
+	require.NoError(t, coldWithSlot1.SyncUsersLive(ctx))
+	assert.Equal(t, exitRestarts+1, exitAgent.runner.restartCount())
+	assert.Equal(t, relayRestarts, relayAgent.runner.restartCount())
 	exitRestarts = exitAgent.runner.restartCount()
 
 	quotaUser.Status = "disabled"
-	if err := st.UpdateUser(ctx, quotaUser); err != nil {
-		t.Fatalf("UpdateUser(disable quotaslot1): %v", err)
-	}
+	require.NoError(t, st.UpdateUser(ctx, quotaUser))
 	coldSlot0Only, err := NewClusterSyncer(SyncerConfig{
 		Store:         st,
 		Box:           box,
 		ClientFactory: factory,
 		Clock:         clock,
 	})
-	if err != nil {
-		t.Fatalf("NewClusterSyncer(coldSlot0Only): %v", err)
-	}
-	if err := coldSlot0Only.SyncUsersLive(ctx); err != nil {
-		t.Fatalf("coldSlot0Only.SyncUsersLive: %v", err)
-	}
-	if exitAgent.runner.restartCount() != exitRestarts || relayAgent.runner.restartCount() != relayRestarts {
-		t.Fatalf("cold-boot SyncUsersLive with only slot-0 users must stay restart-free: exit=%d/%d relay=%d/%d",
-			exitAgent.runner.restartCount(), exitRestarts, relayAgent.runner.restartCount(), relayRestarts)
-	}
+	require.NoError(t, err)
+	require.NoError(t, coldSlot0Only.SyncUsersLive(ctx))
+	assert.Equal(t, exitRestarts, exitAgent.runner.restartCount())
+	assert.Equal(t, relayRestarts, relayAgent.runner.restartCount())
 }
 
 type mockTransitProbeClient struct {
@@ -4273,21 +3456,16 @@ func TestProbeRelayTransit_ConcurrentDualStackCancelAndBudget(t *testing.T) {
 	box := testCryptoBox(t)
 
 	ca, err := pki.InitCA()
-	if err != nil {
-		t.Fatalf("InitCA: %v", err)
-	}
+	require.NoError(t, err)
 	cliCert, err := pki.IssueClientCert(ca)
-	if err != nil {
-		t.Fatalf("IssueClientCert: %v", err)
-	}
+	require.NoError(t, err)
 	factory, err := NewMTLSClientFactory(ca.CertPEM, cliCert.CertPEM, cliCert.KeyPEM, 10*time.Second)
-	if err != nil {
-		t.Fatalf("NewMTLSClientFactory: %v", err)
-	}
+	require.NoError(t, err)
 	defer factory.Close()
 
 	ePriv, ePub, eSID := testRealityKeyPair(t)
-	ePrivEnc, _ := box.EncryptString(ePriv)
+	ePrivEnc, err := box.EncryptString(ePriv)
+	require.NoError(t, err)
 	exitNode := &store.Node{
 		Name:                 "exit-dual",
 		Role:                 "exit",
@@ -4303,9 +3481,7 @@ func TestProbeRelayTransit_ConcurrentDualStackCancelAndBudget(t *testing.T) {
 		RealityShortID:       eSID,
 		Enabled:              true,
 	}
-	if err := st.CreateNode(ctx, exitNode); err != nil {
-		t.Fatalf("CreateNode(exit-dual): %v", err)
-	}
+	require.NoError(t, st.CreateNode(ctx, exitNode))
 	relayNode := &store.Node{
 		Name:       "relay-dual",
 		Role:       "relay",
@@ -4321,38 +3497,36 @@ func TestProbeRelayTransit_ConcurrentDualStackCancelAndBudget(t *testing.T) {
 		ClientFactory: factory,
 		AgentTimeout:  10 * time.Second,
 	})
-	if err != nil {
-		t.Fatalf("NewClusterSyncer: %v", err)
-	}
+	require.NoError(t, err)
 
 	// 1. Budget reserves 2s RPC headroom and clamps to [1, MaxProbeTimeoutSec].
-	if sec, rpc := syncer.transitProbeBudget(ctx); sec != 8 || rpc != 10*time.Second {
-		t.Fatalf("no-deadline 10s agentTimeout budget = (%d, %v), want (8, 10s)", sec, rpc)
-	}
+	sec, rpc := syncer.transitProbeBudget(ctx)
+	assert.Equal(t, 8, sec)
+	assert.Equal(t, 10*time.Second, rpc)
+
 	dlCtx, dlCancel := context.WithTimeout(ctx, 6*time.Second+500*time.Millisecond)
 	secDL, rpcDL := syncer.transitProbeBudget(dlCtx)
 	dlCancel()
-	if secDL != 4 || rpcDL != 6*time.Second {
-		t.Fatalf("6.5s deadline budget = (%d, %v), want (4, 6s)", secDL, rpcDL)
-	}
+	assert.Equal(t, 4, secDL)
+	assert.Equal(t, 6*time.Second, rpcDL)
+
 	shortCtx, shortCancel := context.WithTimeout(ctx, 1500*time.Millisecond)
 	secShort, rpcShort := syncer.transitProbeBudget(shortCtx)
 	shortCancel()
-	if secShort != 1 || rpcShort <= 0 || rpcShort > 1500*time.Millisecond {
-		t.Fatalf("1.5s deadline budget = (%d, %v), want (1, <=1.5s)", secShort, rpcShort)
-	}
+	assert.Equal(t, 1, secShort)
+	assert.Positive(t, rpcShort)
+	assert.LessOrEqual(t, rpcShort, 1500*time.Millisecond)
+
 	bigSyncer, err := NewClusterSyncer(SyncerConfig{
 		Store:         st,
 		Box:           box,
 		ClientFactory: factory,
 		AgentTimeout:  30 * time.Second,
 	})
-	if err != nil {
-		t.Fatalf("NewClusterSyncer(big): %v", err)
-	}
-	if sec, rpc := bigSyncer.transitProbeBudget(ctx); sec != proto.MaxProbeTimeoutSec || rpc != time.Duration(proto.MaxProbeTimeoutSec)*time.Second+transitProbeRPCHeadroom {
-		t.Fatalf("30s agentTimeout budget = (%d, %v), want (%d, %v)", sec, rpc, proto.MaxProbeTimeoutSec, time.Duration(proto.MaxProbeTimeoutSec)*time.Second+transitProbeRPCHeadroom)
-	}
+	require.NoError(t, err)
+	secBig, rpcBig := bigSyncer.transitProbeBudget(ctx)
+	assert.Equal(t, proto.MaxProbeTimeoutSec, secBig)
+	assert.Equal(t, time.Duration(proto.MaxProbeTimeoutSec)*time.Second+transitProbeRPCHeadroom, rpcBig)
 
 	// 2. Concurrent dual-stack success: both IPv4 & IPv6 probes MUST run in parallel (~1x wall time, not 2x).
 	started := make(chan string, 2)
@@ -4385,15 +3559,9 @@ func TestProbeRelayTransit_ConcurrentDualStackCancelAndBudget(t *testing.T) {
 	ok := syncer.probeRelayTransit(probeCtx, relayNode, proberConcurrent)
 	probeCancel()
 	elapsed := time.Since(start)
-	if !ok {
-		t.Fatalf("expected concurrent dual-stack probeRelayTransit to succeed (elapsed=%v)", elapsed)
-	}
-	if elapsed >= 280*time.Millisecond {
-		t.Fatalf("dual-stack probe took %v, expected concurrent ~150ms (< 280ms, not 2x sequential)", elapsed)
-	}
-	if got := seenTimeoutSec.Load(); got != 1 {
-		t.Fatalf("expected 2s deadline to pass TimeoutSec=1 (reserving headroom), got %d", got)
-	}
+	require.Truef(t, ok, "expected concurrent dual-stack probeRelayTransit to succeed (elapsed=%v)", elapsed)
+	assert.Less(t, elapsed, 280*time.Millisecond)
+	assert.Equal(t, int32(1), seenTimeoutSec.Load())
 
 	// 3. Cancel-on-first-failure: when one family fails immediately, the sibling goroutine's context is canceled immediately.
 	siblingCanceled := make(chan struct{}, 1)
@@ -4412,15 +3580,424 @@ func TestProbeRelayTransit_ConcurrentDualStackCancelAndBudget(t *testing.T) {
 		},
 	}
 	failStart := time.Now()
-	if ok := syncer.probeRelayTransit(ctx, relayNode, proberFailFast); ok {
-		t.Fatalf("expected probeRelayTransit to return false when IPv4 probe fails")
-	}
-	if failElapsed := time.Since(failStart); failElapsed >= 500*time.Millisecond {
-		t.Fatalf("cancel-on-first-failure took %v, expected immediate sibling cancellation", failElapsed)
-	}
+	require.False(t, syncer.probeRelayTransit(ctx, relayNode, proberFailFast))
+	assert.Less(t, time.Since(failStart), 500*time.Millisecond)
 	select {
 	case <-siblingCanceled:
 	default:
-		t.Fatal("expected sibling IPv6 probe context to be canceled immediately on IPv4 failure")
+		require.Fail(t, "expected sibling IPv6 probe context to be canceled immediately on IPv4 failure")
 	}
+}
+
+func seedMockClusterNodes(t *testing.T, st *store.Store, box *crypto.Box) (*store.Node, *store.Node) {
+	t.Helper()
+	ctx := t.Context()
+	exitPriv, exitPub, exitSID := testRealityKeyPair(t)
+	exitPrivEnc, err := box.EncryptString(exitPriv)
+	require.NoError(t, err)
+	relayPriv, relayPub, relaySID := testRealityKeyPair(t)
+	relayPrivEnc, err := box.EncryptString(relayPriv)
+	require.NoError(t, err)
+
+	exitNode := &store.Node{
+		Name:                 "exit-mock",
+		Role:                 "exit",
+		AgentAddr:            "127.0.0.1:19223",
+		PublicIPv4:           "198.51.100.10",
+		PublicIPv6:           "2001:db8::10",
+		RealityMode:          "self_steal",
+		RealitySNI:           "exit-mock.example.com",
+		CoverTLSPort:         9443,
+		ExitSNIMux:           true,
+		DirectPort:           8443,
+		TransitPort:          8444,
+		RealityPrivateKeyEnc: exitPrivEnc,
+		RealityPublicKey:     exitPub,
+		RealityShortID:       exitSID,
+		Enabled:              true,
+	}
+	relayNode := &store.Node{
+		Name:                 "relay-mock",
+		Role:                 "relay",
+		AgentAddr:            "127.0.0.1:19224",
+		PublicIPv4:           "192.0.2.10",
+		RealityMode:          "self_steal",
+		RealitySNI:           "relay-mock.example.com",
+		CoverTLSPort:         9443,
+		RealityPrivateKeyEnc: relayPrivEnc,
+		RealityPublicKey:     relayPub,
+		RealityShortID:       relaySID,
+		Enabled:              true,
+	}
+	require.NoError(t, st.CreateNode(ctx, exitNode))
+	require.NoError(t, st.CreateNode(ctx, relayNode))
+	require.NoError(t, st.UpsertEgressSlot(ctx, &store.EgressSlot{
+		Slot:        0,
+		Mode:        "direct",
+		TransitUUID: testUUID(t),
+		Label:       "Direct",
+	}))
+	return exitNode, relayNode
+}
+
+func TestClusterSyncerMock_ReconcileClusterOrderingAndFailClosed(t *testing.T) {
+	now := time.Date(2026, 11, 26, 20, 0, 0, 0, time.UTC)
+	clock := func() time.Time { return now }
+
+	t.Run("exit pushed before relay and persists status", func(t *testing.T) {
+		ctx := context.Background()
+		st := openTestStore(t)
+		box := testCryptoBox(t)
+		exitNode, relayNode := seedMockClusterNodes(t, st, box)
+
+		factory := NewMockAgentClientFactory(t)
+		exitClient := NewMockAgentClient(t)
+		relayClient := NewMockAgentClient(t)
+
+		var (
+			callOrder   []string
+			exitReqHash string
+			relayHash   string
+		)
+		factory.EXPECT().ClientForNode(mock.MatchedBy(func(n store.Node) bool {
+			return n.ID == exitNode.ID
+		})).Return(exitClient, nil).Once()
+		factory.EXPECT().ClientForNode(mock.MatchedBy(func(n store.Node) bool {
+			return n.ID == relayNode.ID
+		})).Return(relayClient, nil).Once()
+
+		exitClient.EXPECT().ApplyConfig(mock.Anything, mock.AnythingOfType("*proto.ApplyConfigRequest")).
+			RunAndReturn(func(_ context.Context, req *proto.ApplyConfigRequest) (*proto.ApplyConfigResponse, error) {
+				callOrder = append(callOrder, "exit-mock")
+				exitReqHash = req.ExpectedHash
+				assert.False(t, req.NoRestart)
+				assert.Equal(t, xray.ConfigHash(req.ConfigJSON), req.ExpectedHash)
+				return &proto.ApplyConfigResponse{
+					Applied:     true,
+					ConfigHash:  req.ExpectedHash,
+					XrayVersion: "25.2.0",
+				}, nil
+			}).Once()
+		relayClient.EXPECT().ApplyConfig(mock.Anything, mock.AnythingOfType("*proto.ApplyConfigRequest")).
+			RunAndReturn(func(_ context.Context, req *proto.ApplyConfigRequest) (*proto.ApplyConfigResponse, error) {
+				callOrder = append(callOrder, "relay-mock")
+				relayHash = req.ExpectedHash
+				assert.False(t, req.NoRestart)
+				assert.Equal(t, xray.ConfigHash(req.ConfigJSON), req.ExpectedHash)
+				return &proto.ApplyConfigResponse{
+					Applied:     true,
+					ConfigHash:  req.ExpectedHash,
+					XrayVersion: "25.2.0",
+				}, nil
+			}).Once()
+
+		syncer, err := NewClusterSyncer(SyncerConfig{
+			Store:         st,
+			Box:           box,
+			ClientFactory: factory,
+			Clock:         clock,
+		})
+		require.NoError(t, err)
+
+		require.NoError(t, syncer.ReconcileCluster(ctx))
+		require.Equal(t, []string{"exit-mock", "relay-mock"}, callOrder)
+
+		gotExit, err := st.GetNodeByID(ctx, exitNode.ID)
+		require.NoError(t, err)
+		assert.Equal(t, exitReqHash, gotExit.LastConfigHash)
+		assert.Equal(t, "25.2.0", gotExit.LastXrayVersion)
+		assert.NotNil(t, gotExit.LastSeenAt)
+		assert.Empty(t, gotExit.LastError)
+
+		gotRelay, err := st.GetNodeByID(ctx, relayNode.ID)
+		require.NoError(t, err)
+		assert.Equal(t, relayHash, gotRelay.LastConfigHash)
+		assert.Equal(t, "25.2.0", gotRelay.LastXrayVersion)
+		assert.NotNil(t, gotRelay.LastSeenAt)
+		assert.Empty(t, gotRelay.LastError)
+	})
+
+	t.Run("exit ApplyConfig rejection aborts before relay", func(t *testing.T) {
+		ctx := context.Background()
+		st := openTestStore(t)
+		box := testCryptoBox(t)
+		exitNode, _ := seedMockClusterNodes(t, st, box)
+
+		factory := NewMockAgentClientFactory(t)
+		exitClient := NewMockAgentClient(t)
+		factory.EXPECT().ClientForNode(mock.MatchedBy(func(n store.Node) bool {
+			return n.ID == exitNode.ID
+		})).Return(exitClient, nil).Once()
+		exitClient.EXPECT().ApplyConfig(mock.Anything, mock.AnythingOfType("*proto.ApplyConfigRequest")).
+			Return(&proto.ApplyConfigResponse{
+				Applied:     false,
+				RolledBack:  true,
+				XrayVersion: "25.2.0",
+				Error:       "xray -test rejected config",
+			}, nil).Once()
+
+		syncer, err := NewClusterSyncer(SyncerConfig{
+			Store:         st,
+			Box:           box,
+			ClientFactory: factory,
+			Clock:         clock,
+		})
+		require.NoError(t, err)
+
+		err = syncer.ReconcileCluster(ctx)
+		require.ErrorIs(t, err, ErrConfigApplyFailed)
+
+		gotExit, err := st.GetNodeByID(ctx, exitNode.ID)
+		require.NoError(t, err)
+		assert.Equal(t, "xray -test rejected config", gotExit.LastError)
+	})
+
+	t.Run("exit hash mismatch fails closed before relay and clears baseline", func(t *testing.T) {
+		ctx := context.Background()
+		st := openTestStore(t)
+		box := testCryptoBox(t)
+		exitNode, _ := seedMockClusterNodes(t, st, box)
+
+		factory := NewMockAgentClientFactory(t)
+		exitClient := NewMockAgentClient(t)
+		factory.EXPECT().ClientForNode(mock.MatchedBy(func(n store.Node) bool {
+			return n.ID == exitNode.ID
+		})).Return(exitClient, nil).Once()
+		exitClient.EXPECT().ApplyConfig(mock.Anything, mock.AnythingOfType("*proto.ApplyConfigRequest")).
+			Return(&proto.ApplyConfigResponse{
+				Applied:     true,
+				ConfigHash:  "deadbeef",
+				XrayVersion: "25.2.0",
+			}, nil).Once()
+
+		syncer, err := NewClusterSyncer(SyncerConfig{
+			Store:         st,
+			Box:           box,
+			ClientFactory: factory,
+			Clock:         clock,
+		})
+		require.NoError(t, err)
+		syncer.recordAppliedConfig(exitNode.ID, exitNode.AgentAddr, "prevfull", "prevstruct", "")
+
+		err = syncer.ReconcileCluster(ctx)
+		require.ErrorIs(t, err, ErrConfigApplyFailed)
+		_, stillTracked := syncer.getAppliedConfig(exitNode.ID)
+		assert.False(t, stillTracked)
+
+		gotExit, err := st.GetNodeByID(ctx, exitNode.ID)
+		require.NoError(t, err)
+		assert.Contains(t, gotExit.LastError, "mismatch")
+	})
+}
+
+func TestClusterSyncerMock_FetchNodeSnapshotAndProbeUpstream(t *testing.T) {
+	ctx := context.Background()
+	st := openTestStore(t)
+	box := testCryptoBox(t)
+	now := time.Date(2026, 11, 26, 20, 30, 0, 0, time.UTC)
+	clock := func() time.Time { return now }
+	exitNode, _ := seedMockClusterNodes(t, st, box)
+	require.NoError(t, st.UpdateNodeLastError(ctx, exitNode.ID, "keep existing last_error"))
+
+	factory := NewMockAgentClientFactory(t)
+	exitClient := NewMockAgentClient(t)
+
+	certDays := 19.25
+	factory.EXPECT().ClientForNode(mock.MatchedBy(func(n store.Node) bool {
+		return n.ID == exitNode.ID
+	})).Return(exitClient, nil).Times(4)
+
+	// 1. FetchNodeSnapshot filters egress-* & empty emails, clamps negative deltas, and preserves last_error.
+	exitClient.EXPECT().Health(mock.Anything).Return(&proto.HealthResponse{
+		XrayRunning:    true,
+		XrayVersion:    "25.2.1",
+		ConfigHash:     "cafebabe",
+		ActiveInbounds: []string{"transit-v4", "direct-v4"},
+		CertExpiryDays: &certDays,
+	}, nil).Once()
+	exitClient.EXPECT().Metrics(mock.Anything).Return(&proto.MetricsResponse{
+		Timestamp: now.Unix(),
+		System: proto.SystemMetrics{
+			CPUPct:        18.5,
+			MemUsedBytes:  512 << 20,
+			MemTotalBytes: 2048 << 20,
+			NetRxBps:      1024,
+			NetTxBps:      2048,
+			DiskUsedPct:   42.0,
+			Load1:         0.35,
+		},
+		UserTraffic: []proto.UserTrafficDelta{
+			{Email: "alice", UplinkBytes: -50, DownlinkBytes: 400},
+			{Email: "idle", UplinkBytes: 0, DownlinkBytes: 0},
+			{Email: "egress-0", UplinkBytes: 9999, DownlinkBytes: 9999},
+			{Email: "   ", UplinkBytes: 123, DownlinkBytes: 456},
+		},
+	}, nil).Once()
+
+	// 2. FetchNodeSnapshot propagates Health RPC errors.
+	healthErr := errors.New("dial timeout")
+	exitClient.EXPECT().Health(mock.Anything).Return(nil, healthErr).Once()
+
+	// 3. ProbeUpstreamOnExit and ProbeOutbound pass default URL, clamp timeout, and map response.
+	probeOutbound := json.RawMessage(`{"protocol":"socks","settings":{"servers":[{"address":"203.0.113.50","port":1080}]}}`)
+	var capturedReqs []*proto.ProbeUpstreamRequest
+	exitClient.EXPECT().ProbeUpstream(mock.Anything, mock.AnythingOfType("*proto.ProbeUpstreamRequest")).
+		RunAndReturn(func(_ context.Context, req *proto.ProbeUpstreamRequest) (*proto.ProbeUpstreamResponse, error) {
+			capturedReqs = append(capturedReqs, req)
+			return &proto.ProbeUpstreamResponse{
+				OK:         true,
+				RTTMs:      42,
+				EgressIP:   "198.51.100.77",
+				StatusCode: http.StatusOK,
+			}, nil
+		}).Twice()
+
+	syncer, err := NewClusterSyncer(SyncerConfig{
+		Store:           st,
+		Box:             box,
+		ClientFactory:   factory,
+		DefaultProbeURL: "https://probe.example.com/ip",
+		Clock:           clock,
+	})
+	require.NoError(t, err)
+
+	snap, err := syncer.FetchNodeSnapshot(ctx, metrics.NodeTarget{Name: exitNode.Name})
+	require.NoError(t, err)
+	assert.Equal(t, exitNode.ID, snap.NodeID)
+	assert.True(t, snap.Reachable)
+	assert.True(t, snap.XrayUp)
+	assert.True(t, snap.TransitOK)
+	assert.Equal(t, 1, snap.ActiveUsers)
+	assert.InDelta(t, 18.5, snap.CPUPct, 0.001)
+	require.NotNil(t, snap.CertExpiryDays)
+	assert.InDelta(t, 19.25, *snap.CertExpiryDays, 0.001)
+	require.Len(t, snap.UserTraffic, 2)
+	assert.Equal(t, metrics.TrafficDelta{Username: "alice", UploadBytes: 0, DownloadBytes: 400}, snap.UserTraffic[0])
+	assert.Equal(t, metrics.TrafficDelta{Username: "idle", UploadBytes: 0, DownloadBytes: 0}, snap.UserTraffic[1])
+
+	gotNode, err := st.GetNodeByID(ctx, exitNode.ID)
+	require.NoError(t, err)
+	assert.Equal(t, "keep existing last_error", gotNode.LastError)
+	assert.Equal(t, "25.2.1", gotNode.LastXrayVersion)
+	assert.Equal(t, "cafebabe", gotNode.LastConfigHash)
+
+	_, err = syncer.FetchNodeSnapshot(ctx, metrics.NodeTarget{ID: exitNode.ID})
+	require.ErrorIs(t, err, healthErr)
+
+	probeResp, err := syncer.ProbeUpstreamOnExit(ctx, probeOutbound, "", 500*time.Millisecond)
+	require.NoError(t, err)
+	assert.True(t, probeResp.OK)
+	assert.Equal(t, "198.51.100.77", probeResp.EgressIP)
+	assert.Equal(t, http.StatusOK, probeResp.StatusCode)
+
+	probeRes, err := syncer.ProbeOutbound(ctx, probeOutbound, "https://custom.example.com/ip", 5*time.Minute)
+	require.NoError(t, err)
+	assert.True(t, probeRes.OK)
+	assert.Equal(t, int64(42), probeRes.RTTMs)
+	assert.Equal(t, "198.51.100.77", probeRes.EgressIP)
+	assert.Equal(t, now, probeRes.ProbedAt)
+
+	require.Len(t, capturedReqs, 2)
+	assert.Equal(t, "https://probe.example.com/ip", capturedReqs[0].ProbeURL)
+	assert.Equal(t, 1, capturedReqs[0].TimeoutSec)
+	assert.Equal(t, "https://custom.example.com/ip", capturedReqs[1].ProbeURL)
+	assert.Equal(t, proto.MaxProbeTimeoutSec, capturedReqs[1].TimeoutSec)
+}
+
+func TestClusterSyncerMock_RestartNodeAndSyncUsersLive(t *testing.T) {
+	ctx := context.Background()
+	st := openTestStore(t)
+	box := testCryptoBox(t)
+	now := time.Date(2026, 11, 26, 21, 0, 0, 0, time.UTC)
+	clock := func() time.Time { return now }
+	exitNode, relayNode := seedMockClusterNodes(t, st, box)
+
+	alice := &store.User{
+		Username:     "alice",
+		VLESSUUID:    testUUID(t),
+		SubToken:     testSubToken(t),
+		Status:       "active",
+		AssignedSlot: 0,
+		AllowDirect:  true,
+		CreatedAt:    now,
+	}
+	require.NoError(t, st.CreateUser(ctx, alice))
+
+	factory := NewMockAgentClientFactory(t)
+	exitClient := NewMockAgentClient(t)
+	relayClient := NewMockAgentClient(t)
+
+	// 1. RestartNode failure records sanitized error and does NOT call SyncUsers.
+	factory.EXPECT().ClientForNode(mock.MatchedBy(func(n store.Node) bool {
+		return n.ID == exitNode.ID
+	})).Return(exitClient, nil).Once()
+	exitClient.EXPECT().RestartXray(mock.Anything).Return(&proto.RestartResponse{
+		Restarted:   false,
+		XrayVersion: "25.2.0",
+		Error:       "systemd unit failed",
+	}, nil).Once()
+
+	syncer, err := NewClusterSyncer(SyncerConfig{
+		Store:         st,
+		Box:           box,
+		ClientFactory: factory,
+		Clock:         clock,
+	})
+	require.NoError(t, err)
+
+	_, err = syncer.RestartNode(ctx, exitNode.ID)
+	require.ErrorIs(t, err, ErrRestartFailed)
+	gotExit, err := st.GetNodeByID(ctx, exitNode.ID)
+	require.NoError(t, err)
+	assert.Equal(t, "systemd unit failed", gotExit.LastError)
+
+	// 2. RestartNode success clears LastError and immediately syncs only non-protected inbounds/users.
+	factory.EXPECT().ClientForNode(mock.MatchedBy(func(n store.Node) bool {
+		return n.ID == exitNode.ID
+	})).Return(exitClient, nil).Twice()
+	exitClient.EXPECT().RestartXray(mock.Anything).Return(&proto.RestartResponse{
+		Restarted:   true,
+		XrayVersion: "25.2.2",
+	}, nil).Once()
+	var resyncReq *proto.SyncUsersRequest
+	exitClient.EXPECT().SyncUsers(mock.Anything, mock.AnythingOfType("*proto.SyncUsersRequest")).
+		RunAndReturn(func(_ context.Context, req *proto.SyncUsersRequest) (*proto.SyncUsersResponse, error) {
+			resyncReq = req
+			return &proto.SyncUsersResponse{Added: 1}, nil
+		}).Once()
+
+	ver, err := syncer.RestartNode(ctx, exitNode.ID)
+	require.NoError(t, err)
+	assert.Equal(t, "25.2.2", ver)
+	require.NotNil(t, resyncReq)
+	require.NotEmpty(t, resyncReq.Inbounds)
+	for _, inb := range resyncReq.Inbounds {
+		assert.False(t, isProtectedInboundTag(inb.Tag))
+		for _, u := range inb.Users {
+			assert.False(t, isProtectedTransitUser(u.Email))
+		}
+	}
+	gotExit, err = st.GetNodeByID(ctx, exitNode.ID)
+	require.NoError(t, err)
+	assert.Empty(t, gotExit.LastError)
+	assert.Equal(t, "25.2.2", gotExit.LastXrayVersion)
+
+	// 3. SyncUsersLive records partial SyncUsersResponse.Errors on the failing node.
+	factory.EXPECT().ClientForNode(mock.MatchedBy(func(n store.Node) bool {
+		return n.ID == exitNode.ID
+	})).Return(exitClient, nil).Once()
+	factory.EXPECT().ClientForNode(mock.MatchedBy(func(n store.Node) bool {
+		return n.ID == relayNode.ID
+	})).Return(relayClient, nil).Once()
+	exitClient.EXPECT().SyncUsers(mock.Anything, mock.AnythingOfType("*proto.SyncUsersRequest")).
+		Return(&proto.SyncUsersResponse{}, nil).Once()
+	relayClient.EXPECT().SyncUsers(mock.Anything, mock.AnythingOfType("*proto.SyncUsersRequest")).
+		Return(&proto.SyncUsersResponse{Errors: []string{"slot-0-v4: grpc unavailable"}}, nil).Once()
+
+	err = syncer.SyncUsersLive(ctx)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "slot-0-v4: grpc unavailable")
+	gotRelay, err := st.GetNodeByID(ctx, relayNode.ID)
+	require.NoError(t, err)
+	assert.Equal(t, "slot-0-v4: grpc unavailable", gotRelay.LastError)
 }

@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	// Register pure-Go SQLite database/sql driver.
 	_ "modernc.org/sqlite"
 )
 
@@ -46,63 +47,80 @@ func isInMemoryDBPath(raw string) bool {
 	if lower == ":memory:" || strings.HasPrefix(lower, "file::memory:") || strings.Contains(lower, "mode=memory") {
 		return true
 	}
-	if u, err := url.Parse(trimmed); err == nil {
-		if strings.EqualFold(u.Scheme, "file") {
-			trimmedPath := strings.TrimPrefix(u.Path, "/")
-			if strings.EqualFold(u.Opaque, ":memory:") || strings.EqualFold(u.Path, ":memory:") || strings.EqualFold(trimmedPath, ":memory:") {
-				return true
-			}
-			if unesc, uerr := url.PathUnescape(u.Opaque); uerr == nil && strings.EqualFold(strings.TrimPrefix(unesc, "/"), ":memory:") {
-				return true
-			}
+	u, err := url.Parse(trimmed)
+	if err != nil {
+		return false
+	}
+	return isMemoryFileURI(u) || hasMemoryModeQuery(u.Query())
+}
+
+func isMemoryFileURI(u *url.URL) bool {
+	if !strings.EqualFold(u.Scheme, "file") {
+		return false
+	}
+	trimmedPath := strings.TrimPrefix(u.Path, "/")
+	if strings.EqualFold(u.Opaque, ":memory:") || strings.EqualFold(u.Path, ":memory:") || strings.EqualFold(trimmedPath, ":memory:") {
+		return true
+	}
+	unesc, err := url.PathUnescape(u.Opaque)
+	return err == nil && strings.EqualFold(strings.TrimPrefix(unesc, "/"), ":memory:")
+}
+
+func hasMemoryModeQuery(q url.Values) bool {
+	for k, vals := range q {
+		if !strings.EqualFold(k, "mode") {
+			continue
 		}
-		for k, vals := range u.Query() {
-			if strings.EqualFold(k, "mode") {
-				for _, v := range vals {
-					if strings.EqualFold(v, "memory") {
-						return true
-					}
-				}
+		for _, v := range vals {
+			if strings.EqualFold(v, "memory") {
+				return true
 			}
 		}
 	}
 	return false
 }
 
-// Open initializes a file-backed SQLite store at dbPath, enforces 0700 parent
-// directories and 0600 file permissions while rejecting symlinks, configures
-// required PRAGMAs, and applies all pending schema migrations.
-func Open(dbPath string) (*Store, error) {
+func prepareDBPath(dbPath string) (string, error) {
 	if strings.TrimSpace(dbPath) == "" {
-		return nil, fmt.Errorf("%w: db path must not be empty", ErrInvalidInput)
+		return "", fmt.Errorf("%w: db path must not be empty", ErrInvalidInput)
 	}
 	if strings.ContainsRune(dbPath, '\x00') {
-		return nil, fmt.Errorf("%w: db path contains NUL byte", ErrInvalidInput)
+		return "", fmt.Errorf("%w: db path contains NUL byte", ErrInvalidInput)
 	}
 	if isInMemoryDBPath(dbPath) {
-		return nil, fmt.Errorf("%w: in-memory sqlite database is not supported", ErrInvalidInput)
+		return "", fmt.Errorf("%w: in-memory sqlite database is not supported", ErrInvalidInput)
 	}
 
 	absPath, err := filepath.Abs(dbPath)
 	if err != nil {
-		return nil, fmt.Errorf("store: resolve db path: %w", err)
+		return "", fmt.Errorf("store: resolve db path: %w", err)
 	}
 	cleanPath := filepath.Clean(absPath)
 
 	// Reject symlinks on ancestors, the SQLite file, and its WAL/SHM sidecar paths before opening.
 	if err := checkNoSymlinkAncestors(cleanPath); err != nil {
-		return nil, err
+		return "", err
 	}
 	for _, p := range []string{cleanPath, cleanPath + "-wal", cleanPath + "-shm"} {
 		if err := rejectIfSymlinkOrNonRegular(p); err != nil {
-			return nil, err
+			return "", err
 		}
 	}
-	parentDir := filepath.Dir(cleanPath)
-	if err := ensureSecureParentDir(parentDir); err != nil {
-		return nil, err
+	if err := ensureSecureParentDir(filepath.Dir(cleanPath)); err != nil {
+		return "", err
 	}
 	if err := ensureSecureFile(cleanPath); err != nil {
+		return "", err
+	}
+	return cleanPath, nil
+}
+
+// Open initializes a file-backed SQLite store at dbPath, enforces 0700 parent
+// directories and 0600 file permissions while rejecting symlinks, configures
+// required PRAGMAs, and applies all pending schema migrations.
+func Open(dbPath string) (*Store, error) {
+	cleanPath, err := prepareDBPath(dbPath)
+	if err != nil {
 		return nil, err
 	}
 
@@ -121,23 +139,7 @@ func Open(dbPath string) (*Store, error) {
 		dbPath: cleanPath,
 	}
 
-	initDB := func() error {
-		if err := s.configurePragmas(); err != nil {
-			return err
-		}
-		if err := s.migrate(); err != nil {
-			return err
-		}
-		// Ensure DB and WAL/SHM sidecar files created by SQLite have 0600 permissions.
-		for _, p := range []string{cleanPath, cleanPath + "-wal", cleanPath + "-shm"} {
-			if err := hardenExistingRegularFile(p, false); err != nil {
-				return err
-			}
-		}
-		return nil
-	}
-
-	if err := withStrictUmask(initDB); err != nil {
+	if err := withStrictUmask(func() error { return s.initSchema(cleanPath) }); err != nil {
 		_ = db.Close()
 		return nil, err
 	}
@@ -149,6 +151,22 @@ func Open(dbPath string) (*Store, error) {
 	s.readDB = readDB
 
 	return s, nil
+}
+
+func (s *Store) initSchema(cleanPath string) error {
+	if err := s.configurePragmas(); err != nil {
+		return err
+	}
+	if err := s.migrate(); err != nil {
+		return err
+	}
+	// Ensure DB and WAL/SHM sidecar files created by SQLite have 0600 permissions.
+	for _, p := range []string{cleanPath, cleanPath + "-wal", cleanPath + "-shm"} {
+		if err := hardenExistingRegularFile(p, false); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func readOnlyWALDSN(cleanPath string) string {
@@ -168,8 +186,9 @@ func openReadPool(cleanPath string) (*sql.DB, error) {
 	readDB.SetMaxOpenConns(readPoolMaxOpenConns)
 	readDB.SetMaxIdleConns(readPoolMaxOpenConns)
 
+	ctx := context.Background()
 	var queryOnly int
-	if err := readDB.QueryRow("PRAGMA query_only;").Scan(&queryOnly); err != nil {
+	if err := readDB.QueryRowContext(ctx, "PRAGMA query_only;").Scan(&queryOnly); err != nil {
 		_ = readDB.Close()
 		return nil, fmt.Errorf("store: verify read pool query_only pragma: %w", err)
 	}
@@ -179,7 +198,7 @@ func openReadPool(cleanPath string) (*sql.DB, error) {
 	}
 
 	var busyTimeout int
-	if err := readDB.QueryRow("PRAGMA busy_timeout;").Scan(&busyTimeout); err != nil {
+	if err := readDB.QueryRowContext(ctx, "PRAGMA busy_timeout;").Scan(&busyTimeout); err != nil {
 		_ = readDB.Close()
 		return nil, fmt.Errorf("store: verify read pool busy_timeout pragma: %w", err)
 	}
@@ -199,6 +218,7 @@ func (s *Store) reader() *sql.DB {
 }
 
 func (s *Store) configurePragmas() error {
+	ctx := context.Background()
 	pragmas := []string{
 		"PRAGMA journal_mode=WAL;",
 		"PRAGMA foreign_keys=ON;",
@@ -206,13 +226,13 @@ func (s *Store) configurePragmas() error {
 		"PRAGMA synchronous=NORMAL;",
 	}
 	for _, stmt := range pragmas {
-		if _, err := s.db.Exec(stmt); err != nil {
+		if _, err := s.db.ExecContext(ctx, stmt); err != nil {
 			return fmt.Errorf("store: apply pragma %q: %w", stmt, err)
 		}
 	}
 
 	var fk int
-	if err := s.db.QueryRow("PRAGMA foreign_keys;").Scan(&fk); err != nil {
+	if err := s.db.QueryRowContext(ctx, "PRAGMA foreign_keys;").Scan(&fk); err != nil {
 		return fmt.Errorf("store: verify foreign_keys pragma: %w", err)
 	}
 	if fk != 1 {
@@ -220,7 +240,7 @@ func (s *Store) configurePragmas() error {
 	}
 
 	var mode string
-	if err := s.db.QueryRow("PRAGMA journal_mode;").Scan(&mode); err != nil {
+	if err := s.db.QueryRowContext(ctx, "PRAGMA journal_mode;").Scan(&mode); err != nil {
 		return fmt.Errorf("store: verify journal_mode pragma: %w", err)
 	}
 	if !strings.EqualFold(mode, "wal") {
@@ -258,39 +278,50 @@ func (s *Store) Ping(ctx context.Context) error {
 	return nil
 }
 
-// Backup writes a consistent snapshot of the SQLite database to destPath using
-// VACUUM INTO a temporary file in the destination directory (0700), refuses symlinks,
-// sets mode 0600, fsyncs, and atomically renames it into place.
-func (s *Store) Backup(ctx context.Context, destPath string) error {
+func (s *Store) validateBackupDest(destPath string) (string, error) {
 	if s == nil || s.db == nil {
-		return errors.New("store: database is closed")
+		return "", errors.New("store: database is closed")
 	}
 	if strings.TrimSpace(destPath) == "" || isInMemoryDBPath(destPath) {
-		return fmt.Errorf("%w: backup destination must be a file path", ErrInvalidInput)
+		return "", fmt.Errorf("%w: backup destination must be a file path", ErrInvalidInput)
 	}
 	if strings.ContainsRune(destPath, '\x00') {
-		return fmt.Errorf("%w: backup path contains NUL byte", ErrInvalidInput)
+		return "", fmt.Errorf("%w: backup path contains NUL byte", ErrInvalidInput)
 	}
 
 	absDest, err := filepath.Abs(destPath)
 	if err != nil {
-		return fmt.Errorf("store: resolve backup path: %w", err)
+		return "", fmt.Errorf("store: resolve backup path: %w", err)
 	}
 	cleanDest := filepath.Clean(absDest)
 	if cleanDest == s.dbPath {
-		return fmt.Errorf("%w: backup destination must differ from live db path", ErrInvalidInput)
+		return "", fmt.Errorf("%w: backup destination must differ from live db path", ErrInvalidInput)
 	}
+	if err := verifyBackupDestNoSymlinks(cleanDest); err != nil {
+		return "", err
+	}
+	if err := ensureSecureParentDir(filepath.Dir(cleanDest)); err != nil {
+		return "", err
+	}
+	return cleanDest, nil
+}
 
+func verifyBackupDestNoSymlinks(cleanDest string) error {
 	if err := checkNoSymlinkAncestors(cleanDest); err != nil {
 		return err
 	}
-	if err := rejectIfSymlinkOrNonRegular(cleanDest); err != nil {
+	return rejectIfSymlinkOrNonRegular(cleanDest)
+}
+
+// Backup writes a consistent snapshot of the SQLite database to destPath using
+// VACUUM INTO a temporary file in the destination directory (0700), refuses symlinks,
+// sets mode 0600, fsyncs, and atomically renames it into place.
+func (s *Store) Backup(ctx context.Context, destPath string) error {
+	cleanDest, err := s.validateBackupDest(destPath)
+	if err != nil {
 		return err
 	}
 	destDir := filepath.Dir(cleanDest)
-	if err := ensureSecureParentDir(destDir); err != nil {
-		return err
-	}
 
 	stageDir, err := os.MkdirTemp(destDir, ".waygate-backup-*")
 	if err != nil {
@@ -315,10 +346,7 @@ func (s *Store) Backup(ctx context.Context, destPath string) error {
 		return err
 	}
 	// Re-check destination immediately before atomic rename.
-	if err := checkNoSymlinkAncestors(cleanDest); err != nil {
-		return err
-	}
-	if err := rejectIfSymlinkOrNonRegular(cleanDest); err != nil {
+	if err := verifyBackupDestNoSymlinks(cleanDest); err != nil {
 		return err
 	}
 	if err := os.Rename(tmpPath, cleanDest); err != nil {

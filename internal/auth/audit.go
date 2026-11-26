@@ -169,38 +169,50 @@ func sanitizeValue(v any, depth int) any {
 	case string:
 		return sanitizeAuditString(val)
 	case []string:
-		out := make([]string, len(val))
-		for i, s := range val {
-			out[i] = sanitizeAuditString(s)
-		}
-		return out
+		return sanitizeStringSlice(val)
 	case map[string]any:
 		return sanitizeMap(val, depth)
 	case map[string]string:
-		out := make(map[string]string, len(val))
-		for k, s := range val {
-			cleanKey := sanitizeAuditScalar(k)
-			if cleanKey == "" {
-				continue
-			}
-			if isSensitiveKey(cleanKey) {
-				out[cleanKey] = redactedPlaceholder
-			} else {
-				out[cleanKey] = sanitizeAuditString(s)
-			}
-		}
-		return out
+		return sanitizeStringMap(val)
 	case []any:
-		out := make([]any, len(val))
-		for i, elem := range val {
-			out[i] = sanitizeValue(elem, depth+1)
-		}
-		return out
+		return sanitizeAnySlice(val, depth+1)
 	case fmt.Stringer:
 		return sanitizeAuditString(val.String())
 	default:
 		return sanitizeAuditString(fmt.Sprintf("%v", val))
 	}
+}
+
+func sanitizeStringSlice(vals []string) []string {
+	out := make([]string, len(vals))
+	for i, s := range vals {
+		out[i] = sanitizeAuditString(s)
+	}
+	return out
+}
+
+func sanitizeStringMap(vals map[string]string) map[string]string {
+	out := make(map[string]string, len(vals))
+	for k, s := range vals {
+		cleanKey := sanitizeAuditScalar(k)
+		if cleanKey == "" {
+			continue
+		}
+		if isSensitiveKey(cleanKey) {
+			out[cleanKey] = redactedPlaceholder
+		} else {
+			out[cleanKey] = sanitizeAuditString(s)
+		}
+	}
+	return out
+}
+
+func sanitizeAnySlice(vals []any, depth int) []any {
+	out := make([]any, len(vals))
+	for i, elem := range vals {
+		out[i] = sanitizeValue(elem, depth)
+	}
+	return out
 }
 
 func isSensitiveKey(key string) bool {

@@ -36,12 +36,8 @@ func ValidateSameOrigin(r *http.Request, trustProxy bool) error {
 	if !IsUnsafeMethod(r.Method) {
 		return nil
 	}
-
-	// 1. Sec-Fetch-Site: when supplied by a browser, strictly allow only a single "same-origin" value.
-	if sfsVals := r.Header.Values("Sec-Fetch-Site"); len(sfsVals) > 0 {
-		if len(sfsVals) != 1 || !strings.EqualFold(strings.TrimSpace(sfsVals[0]), "same-origin") {
-			return ErrCrossSiteRequest
-		}
+	if err := validateSecFetchSite(r); err != nil {
+		return err
 	}
 
 	expectedScheme := "http"
@@ -53,32 +49,54 @@ func ValidateSameOrigin(r *http.Request, trustProxy bool) error {
 		return ErrCrossSiteRequest
 	}
 
-	// 2. Origin: when present, must be a single non-empty non-null origin matching scheme + host[:port].
-	if originVals := r.Header.Values("Origin"); len(originVals) > 0 {
-		if len(originVals) != 1 {
-			return ErrCrossSiteRequest
-		}
-		origin := strings.TrimSpace(originVals[0])
-		if origin == "" || strings.EqualFold(origin, "null") {
-			return ErrCrossSiteRequest
-		}
-		if !originMatches(origin, expectedScheme, expectedHost) {
-			return ErrCrossSiteRequest
-		}
+	checkedOrigin, err := validateOriginHeader(r, expectedScheme, expectedHost)
+	if err != nil || checkedOrigin {
+		return err
+	}
+	return validateRefererHeader(r, expectedScheme, expectedHost)
+}
+
+func validateSecFetchSite(r *http.Request) error {
+	// Sec-Fetch-Site: when supplied by a browser, strictly allow only a single "same-origin" value.
+	sfsVals := r.Header.Values("Sec-Fetch-Site")
+	if len(sfsVals) == 0 {
 		return nil
 	}
-
-	// 3. Referer fallback: if Origin is absent but Referer is present, require a single same-origin Referer.
-	if refVals := r.Header.Values("Referer"); len(refVals) > 0 {
-		if len(refVals) != 1 {
-			return ErrCrossSiteRequest
-		}
-		referer := strings.TrimSpace(refVals[0])
-		if referer == "" || !refererMatches(referer, expectedScheme, expectedHost) {
-			return ErrCrossSiteRequest
-		}
+	if len(sfsVals) != 1 || !strings.EqualFold(strings.TrimSpace(sfsVals[0]), "same-origin") {
+		return ErrCrossSiteRequest
 	}
+	return nil
+}
 
+func validateOriginHeader(r *http.Request, expectedScheme, expectedHost string) (bool, error) {
+	// Origin: when present, must be a single non-empty non-null origin matching scheme + host[:port].
+	originVals := r.Header.Values("Origin")
+	if len(originVals) == 0 {
+		return false, nil
+	}
+	if len(originVals) != 1 {
+		return true, ErrCrossSiteRequest
+	}
+	origin := strings.TrimSpace(originVals[0])
+	if origin == "" || strings.EqualFold(origin, "null") || !originMatches(origin, expectedScheme, expectedHost) {
+		return true, ErrCrossSiteRequest
+	}
+	return true, nil
+}
+
+func validateRefererHeader(r *http.Request, expectedScheme, expectedHost string) error {
+	// Referer fallback: if Origin is absent but Referer is present, require a single same-origin Referer.
+	refVals := r.Header.Values("Referer")
+	if len(refVals) == 0 {
+		return nil
+	}
+	if len(refVals) != 1 {
+		return ErrCrossSiteRequest
+	}
+	referer := strings.TrimSpace(refVals[0])
+	if referer == "" || !refererMatches(referer, expectedScheme, expectedHost) {
+		return ErrCrossSiteRequest
+	}
 	return nil
 }
 

@@ -122,12 +122,13 @@ func isEmptySQL(sqlText string) bool {
 }
 
 func (s *Store) migrate() error {
+	ctx := context.Background()
 	migs, err := loadEmbeddedMigrations()
 	if err != nil {
 		return err
 	}
 
-	if _, err := s.db.Exec(`CREATE TABLE IF NOT EXISTS schema_migrations (
+	if _, err := s.db.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS schema_migrations (
 		version INTEGER PRIMARY KEY,
 		applied_at TEXT NOT NULL
 	);`); err != nil {
@@ -136,7 +137,7 @@ func (s *Store) migrate() error {
 
 	applied := make(map[int]bool)
 	maxApplied := 0
-	rows, err := s.db.Query(`SELECT version FROM schema_migrations ORDER BY version ASC`)
+	rows, err := s.db.QueryContext(ctx, `SELECT version FROM schema_migrations ORDER BY version ASC`)
 	if err != nil {
 		return fmt.Errorf("store: read schema_migrations: %w", err)
 	}
@@ -180,7 +181,8 @@ func (s *Store) migrate() error {
 }
 
 func (s *Store) applyMigration(m migration) error {
-	tx, err := s.db.Begin()
+	ctx := context.Background()
+	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("store: begin migration %d (%s): %w", m.version, m.name, err)
 	}
@@ -191,10 +193,10 @@ func (s *Store) applyMigration(m migration) error {
 		}
 	}()
 
-	if _, err := tx.Exec(m.sql); err != nil {
+	if _, err := tx.ExecContext(ctx, m.sql); err != nil {
 		return fmt.Errorf("store: migration %d (%s): %w", m.version, m.name, err)
 	}
-	if _, err := tx.Exec(
+	if _, err := tx.ExecContext(ctx,
 		`INSERT INTO schema_migrations(version, applied_at) VALUES(?, ?)`,
 		m.version, formatTime(nowUTC()),
 	); err != nil {

@@ -125,40 +125,55 @@ func ensureSecureParentDir(dir string) error {
 			continue
 		}
 		cur = filepath.Join(cur, part)
-		fi, err := os.Lstat(cur)
-		if err != nil {
-			if errors.Is(err, os.ErrNotExist) {
-				if mkErr := os.Mkdir(cur, dirMode); mkErr != nil {
-					if !errors.Is(mkErr, os.ErrExist) {
-						return fmt.Errorf("store: create directory: %w", mkErr)
-					}
-				} else {
-					if chErr := chmodDirNoFollow(cur, dirMode); chErr != nil {
-						return chErr
-					}
-				}
-				fi, err = os.Lstat(cur)
-				if err != nil {
-					return fmt.Errorf("store: verify directory: %w", err)
-				}
-				if fi.Mode().Perm()&^dirMode != 0 {
-					return fmt.Errorf("%w: created directory permissions %04o exceed %04o", ErrInsecurePermissions, fi.Mode().Perm(), dirMode)
-				}
-			} else {
-				return fmt.Errorf("store: stat directory: %w", err)
-			}
-		}
-		if fi.Mode()&os.ModeSymlink != 0 {
-			if isDarwinSystemRootSymlink(cur) {
-				continue
-			}
-			return ErrSymlinkRejected
-		}
-		if !fi.IsDir() {
-			return errors.New("store: parent path is not a directory")
+		if err := ensureDirComponent(cur); err != nil {
+			return err
 		}
 	}
+	return verifyLeafDir(cleaned)
+}
 
+func ensureDirComponent(cur string) error {
+	fi, err := os.Lstat(cur)
+	if err != nil {
+		if !errors.Is(err, os.ErrNotExist) {
+			return fmt.Errorf("store: stat directory: %w", err)
+		}
+		fi, err = createAndVerifyDir(cur)
+		if err != nil {
+			return err
+		}
+	}
+	if fi.Mode()&os.ModeSymlink != 0 {
+		if isDarwinSystemRootSymlink(cur) {
+			return nil
+		}
+		return ErrSymlinkRejected
+	}
+	if !fi.IsDir() {
+		return errors.New("store: parent path is not a directory")
+	}
+	return nil
+}
+
+func createAndVerifyDir(cur string) (fs.FileInfo, error) {
+	if mkErr := os.Mkdir(cur, dirMode); mkErr != nil {
+		if !errors.Is(mkErr, os.ErrExist) {
+			return nil, fmt.Errorf("store: create directory: %w", mkErr)
+		}
+	} else if chErr := chmodDirNoFollow(cur, dirMode); chErr != nil {
+		return nil, chErr
+	}
+	fi, err := os.Lstat(cur)
+	if err != nil {
+		return nil, fmt.Errorf("store: verify directory: %w", err)
+	}
+	if fi.Mode().Perm()&^dirMode != 0 {
+		return nil, fmt.Errorf("%w: created directory permissions %04o exceed %04o", ErrInsecurePermissions, fi.Mode().Perm(), dirMode)
+	}
+	return fi, nil
+}
+
+func verifyLeafDir(cleaned string) error {
 	leafInfo, err := os.Lstat(cleaned)
 	if err != nil {
 		return fmt.Errorf("store: stat target directory: %w", err)
@@ -177,7 +192,7 @@ func ensureSecureParentDir(dir string) error {
 
 // ensureSecureFile opens or creates path without following symlinks, verifies it is
 // a regular file, and sets its permissions to 0600.
-func ensureSecureFile(path string) error {
+func ensureSecureFile(path string) (retErr error) {
 	if err := checkNoSymlinkAncestors(path); err != nil {
 		return err
 	}
@@ -189,7 +204,11 @@ func ensureSecureFile(path string) error {
 		return fmt.Errorf("store: open file: %w", err)
 	}
 	f := os.NewFile(uintptr(fd), path)
-	defer f.Close()
+	defer func() {
+		if cerr := f.Close(); cerr != nil && retErr == nil {
+			retErr = fmt.Errorf("store: close file: %w", cerr)
+		}
+	}()
 
 	fi, err := f.Stat()
 	if err != nil {
@@ -254,7 +273,7 @@ func hardenExistingRegularFile(path string, syncFile bool) error {
 		return fmt.Errorf("store: open file for chmod: %w", err)
 	}
 	f := os.NewFile(uintptr(fd), path)
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 
 	fdInfo, err := f.Stat()
 	if err != nil {
@@ -286,7 +305,7 @@ func chmodDirNoFollow(path string, mode fs.FileMode) error {
 		return fmt.Errorf("store: open directory for chmod: %w", err)
 	}
 	f := os.NewFile(uintptr(fd), path)
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 
 	fi, err := f.Stat()
 	if err != nil {
@@ -308,6 +327,6 @@ func syncDir(dir string) error {
 		return err
 	}
 	f := os.NewFile(uintptr(fd), dir)
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 	return f.Sync()
 }

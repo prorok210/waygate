@@ -208,7 +208,10 @@ func verifyPasswordWithSem(ctx context.Context, password, encodedHash string, se
 	pwdBytes := []byte(password)
 	defer crypto.SecureZero(pwdBytes)
 
-	derived := argon2.IDKey(pwdBytes, salt, params.timeCost, params.memory, params.threads, uint32(len(expectedHash)))
+	if len(expectedHash) < minVerifyKey || len(expectedHash) > maxVerifyKey {
+		return false, ErrInvalidHash
+	}
+	derived := argon2.IDKey(pwdBytes, salt, params.timeCost, params.memory, params.threads, uint32(len(expectedHash))) // #nosec G115 -- bounded to [minVerifyKey, maxVerifyKey] above
 	defer crypto.SecureZero(derived)
 
 	if subtle.ConstantTimeCompare(derived, expectedHash) == 1 {
@@ -229,70 +232,100 @@ func parsePHCArgon2id(encoded string) (argon2Params, []byte, []byte, error) {
 	if len(parts) != 6 || parts[0] != "" || parts[1] != "argon2id" {
 		return argon2Params{}, nil, nil, ErrInvalidHash
 	}
-
-	if !strings.HasPrefix(parts[2], "v=") {
-		return argon2Params{}, nil, nil, ErrInvalidHash
+	if err := parseArgon2Version(parts[2]); err != nil {
+		return argon2Params{}, nil, nil, err
 	}
-	ver, err := strconv.Atoi(parts[2][2:])
+	p, err := parseArgon2Params(parts[3])
+	if err != nil {
+		return argon2Params{}, nil, nil, err
+	}
+	salt, hash, err := decodeArgon2SaltAndHash(parts[4], parts[5])
+	if err != nil {
+		return argon2Params{}, nil, nil, err
+	}
+	return p, salt, hash, nil
+}
+
+func parseArgon2Version(raw string) error {
+	if !strings.HasPrefix(raw, "v=") {
+		return ErrInvalidHash
+	}
+	ver, err := strconv.Atoi(raw[2:])
 	if err != nil || ver != argon2.Version {
-		return argon2Params{}, nil, nil, ErrInvalidHash
+		return ErrInvalidHash
 	}
+	return nil
+}
 
-	paramParts := strings.Split(parts[3], ",")
+func parseArgon2Params(raw string) (argon2Params, error) {
+	paramParts := strings.Split(raw, ",")
 	if len(paramParts) != 3 {
-		return argon2Params{}, nil, nil, ErrInvalidHash
+		return argon2Params{}, ErrInvalidHash
 	}
-
 	var p argon2Params
-	var seenM, seenT, seenP bool
+	seen := make(map[string]bool, 3)
 	for _, kv := range paramParts {
-		eq := strings.IndexByte(kv, '=')
-		if eq <= 0 {
-			return argon2Params{}, nil, nil, ErrInvalidHash
+		k, n, err := parseArgon2ParamKV(kv)
+		if err != nil || seen[k] {
+			return argon2Params{}, ErrInvalidHash
 		}
-		k, v := kv[:eq], kv[eq+1:]
-		n, err := strconv.ParseUint(v, 10, 32)
-		if err != nil {
-			return argon2Params{}, nil, nil, ErrInvalidHash
+		if err := applyArgon2Param(&p, k, n); err != nil {
+			return argon2Params{}, err
 		}
-		switch k {
-		case "m":
-			if seenM || uint32(n) < minVerifyMemory || uint32(n) > maxVerifyMemory {
-				return argon2Params{}, nil, nil, ErrInvalidHash
-			}
-			p.memory = uint32(n)
-			seenM = true
-		case "t":
-			if seenT || uint32(n) < minVerifyTime || uint32(n) > maxVerifyTime {
-				return argon2Params{}, nil, nil, ErrInvalidHash
-			}
-			p.timeCost = uint32(n)
-			seenT = true
-		case "p":
-			if seenP || n < uint64(minVerifyThread) || n > uint64(maxVerifyThread) {
-				return argon2Params{}, nil, nil, ErrInvalidHash
-			}
-			p.threads = uint8(n)
-			seenP = true
-		default:
-			return argon2Params{}, nil, nil, ErrInvalidHash
-		}
+		seen[k] = true
 	}
-	if !seenM || !seenT || !seenP {
-		return argon2Params{}, nil, nil, ErrInvalidHash
+	if len(seen) != 3 {
+		return argon2Params{}, ErrInvalidHash
 	}
+	return p, nil
+}
 
-	salt, err := base64.RawStdEncoding.DecodeString(parts[4])
-	if err != nil || len(salt) < minVerifySalt || len(salt) > maxVerifySalt {
-		return argon2Params{}, nil, nil, ErrInvalidHash
+func applyArgon2Param(p *argon2Params, key string, val uint32) error {
+	switch key {
+	case "m":
+		if val < minVerifyMemory || val > maxVerifyMemory {
+			return ErrInvalidHash
+		}
+		p.memory = val
+	case "t":
+		if val < minVerifyTime || val > maxVerifyTime {
+			return ErrInvalidHash
+		}
+		p.timeCost = val
+	case "p":
+		if val < uint32(minVerifyThread) || val > uint32(maxVerifyThread) {
+			return ErrInvalidHash
+		}
+		p.threads = uint8(val)
+	default:
+		return ErrInvalidHash
 	}
-	hash, err := base64.RawStdEncoding.DecodeString(parts[5])
+	return nil
+}
+
+func parseArgon2ParamKV(kv string) (string, uint32, error) {
+	eq := strings.IndexByte(kv, '=')
+	if eq <= 0 {
+		return "", 0, ErrInvalidHash
+	}
+	n, err := strconv.ParseUint(kv[eq+1:], 10, 32)
+	if err != nil {
+		return "", 0, ErrInvalidHash
+	}
+	return kv[:eq], uint32(n), nil
+}
+
+func decodeArgon2SaltAndHash(saltB64, hashB64 string) ([]byte, []byte, error) {
+	salt, err := base64.RawStdEncoding.DecodeString(saltB64)
+	if err != nil || len(salt) < minVerifySalt || len(salt) > maxVerifySalt {
+		return nil, nil, ErrInvalidHash
+	}
+	hash, err := base64.RawStdEncoding.DecodeString(hashB64)
 	if err != nil || len(hash) < minVerifyKey || len(hash) > maxVerifyKey {
 		crypto.SecureZero(salt)
-		return argon2Params{}, nil, nil, ErrInvalidHash
+		return nil, nil, ErrInvalidHash
 	}
-
-	return p, salt, hash, nil
+	return salt, hash, nil
 }
 
 var (
