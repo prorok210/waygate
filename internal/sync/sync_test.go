@@ -87,9 +87,10 @@ func testCryptoBox(t *testing.T) *crypto.Box {
 
 func openTestStore(t *testing.T) *store.Store {
 	t.Helper()
-	st, err := store.Open(":memory:")
+	dbPath := filepath.Join(t.TempDir(), "data", "test.db")
+	st, err := store.Open(dbPath)
 	if err != nil {
-		t.Fatalf("store.Open(:memory:): %v", err)
+		t.Fatalf("store.Open(%q): %v", dbPath, err)
 	}
 	t.Cleanup(func() { _ = st.Close() })
 	return st

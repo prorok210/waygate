@@ -32,19 +32,46 @@ var (
 	ErrInvalidInput = errors.New("store: invalid input")
 )
 
-// Store wraps an embedded SQLite database configured with WAL mode, foreign keys,
-// a dedicated read-only WAL connection pool for file-backed databases, and versioned
-// schema migrations.
+// Store wraps a file-backed SQLite database configured with WAL mode, foreign keys,
+// a dedicated read-only WAL connection pool, and versioned schema migrations.
 type Store struct {
 	db     *sql.DB
 	readDB *sql.DB
 	dbPath string
-	memory bool
 }
 
-// Open initializes a SQLite store at dbPath (or ":memory:" for in-memory tests),
-// enforces 0700 parent directories and 0600 file permissions while rejecting symlinks,
-// configures required PRAGMAs, and applies all pending schema migrations.
+func isInMemoryDBPath(raw string) bool {
+	trimmed := strings.TrimSpace(raw)
+	lower := strings.ToLower(trimmed)
+	if lower == ":memory:" || strings.HasPrefix(lower, "file::memory:") || strings.Contains(lower, "mode=memory") {
+		return true
+	}
+	if u, err := url.Parse(trimmed); err == nil {
+		if strings.EqualFold(u.Scheme, "file") {
+			trimmedPath := strings.TrimPrefix(u.Path, "/")
+			if strings.EqualFold(u.Opaque, ":memory:") || strings.EqualFold(u.Path, ":memory:") || strings.EqualFold(trimmedPath, ":memory:") {
+				return true
+			}
+			if unesc, uerr := url.PathUnescape(u.Opaque); uerr == nil && strings.EqualFold(strings.TrimPrefix(unesc, "/"), ":memory:") {
+				return true
+			}
+		}
+		for k, vals := range u.Query() {
+			if strings.EqualFold(k, "mode") {
+				for _, v := range vals {
+					if strings.EqualFold(v, "memory") {
+						return true
+					}
+				}
+			}
+		}
+	}
+	return false
+}
+
+// Open initializes a file-backed SQLite store at dbPath, enforces 0700 parent
+// directories and 0600 file permissions while rejecting symlinks, configures
+// required PRAGMAs, and applies all pending schema migrations.
 func Open(dbPath string) (*Store, error) {
 	if strings.TrimSpace(dbPath) == "" {
 		return nil, fmt.Errorf("%w: db path must not be empty", ErrInvalidInput)
@@ -52,54 +79,46 @@ func Open(dbPath string) (*Store, error) {
 	if strings.ContainsRune(dbPath, '\x00') {
 		return nil, fmt.Errorf("%w: db path contains NUL byte", ErrInvalidInput)
 	}
-
-	isMemory := dbPath == ":memory:"
-	var dsn string
-	var cleanPath string
-
-	if isMemory {
-		dsn = ":memory:"
-		cleanPath = ":memory:"
-	} else {
-		absPath, err := filepath.Abs(dbPath)
-		if err != nil {
-			return nil, fmt.Errorf("store: resolve db path: %w", err)
-		}
-		cleanPath = filepath.Clean(absPath)
-
-		// Reject symlinks on ancestors, the SQLite file, and its WAL/SHM sidecar paths before opening.
-		if err := checkNoSymlinkAncestors(cleanPath); err != nil {
-			return nil, err
-		}
-		for _, p := range []string{cleanPath, cleanPath + "-wal", cleanPath + "-shm"} {
-			if err := rejectIfSymlinkOrNonRegular(p); err != nil {
-				return nil, err
-			}
-		}
-		parentDir := filepath.Dir(cleanPath)
-		if err := ensureSecureParentDir(parentDir); err != nil {
-			return nil, err
-		}
-		if err := ensureSecureFile(cleanPath); err != nil {
-			return nil, err
-		}
-		dsn = cleanPath
+	if isInMemoryDBPath(dbPath) {
+		return nil, fmt.Errorf("%w: in-memory sqlite database is not supported", ErrInvalidInput)
 	}
 
-	db, err := sql.Open("sqlite", dsn)
+	absPath, err := filepath.Abs(dbPath)
+	if err != nil {
+		return nil, fmt.Errorf("store: resolve db path: %w", err)
+	}
+	cleanPath := filepath.Clean(absPath)
+
+	// Reject symlinks on ancestors, the SQLite file, and its WAL/SHM sidecar paths before opening.
+	if err := checkNoSymlinkAncestors(cleanPath); err != nil {
+		return nil, err
+	}
+	for _, p := range []string{cleanPath, cleanPath + "-wal", cleanPath + "-shm"} {
+		if err := rejectIfSymlinkOrNonRegular(p); err != nil {
+			return nil, err
+		}
+	}
+	parentDir := filepath.Dir(cleanPath)
+	if err := ensureSecureParentDir(parentDir); err != nil {
+		return nil, err
+	}
+	if err := ensureSecureFile(cleanPath); err != nil {
+		return nil, err
+	}
+
+	db, err := sql.Open("sqlite", cleanPath)
 	if err != nil {
 		return nil, fmt.Errorf("store: open sqlite: %w", err)
 	}
 
-	// Single connection guarantees consistent PRAGMA state (foreign_keys, busy_timeout),
-	// prevents SQLITE_BUSY write contention, and shares :memory: cleanly across goroutines.
+	// Single writer connection guarantees consistent PRAGMA state (foreign_keys, busy_timeout)
+	// and prevents SQLITE_BUSY write contention.
 	db.SetMaxOpenConns(1)
 	db.SetMaxIdleConns(1)
 
 	s := &Store{
 		db:     db,
 		dbPath: cleanPath,
-		memory: isMemory,
 	}
 
 	initDB := func() error {
@@ -109,34 +128,25 @@ func Open(dbPath string) (*Store, error) {
 		if err := s.migrate(); err != nil {
 			return err
 		}
-		if !isMemory {
-			// Ensure DB and WAL/SHM sidecar files created by SQLite have 0600 permissions.
-			for _, p := range []string{cleanPath, cleanPath + "-wal", cleanPath + "-shm"} {
-				if err := hardenExistingRegularFile(p, false); err != nil {
-					return err
-				}
+		// Ensure DB and WAL/SHM sidecar files created by SQLite have 0600 permissions.
+		for _, p := range []string{cleanPath, cleanPath + "-wal", cleanPath + "-shm"} {
+			if err := hardenExistingRegularFile(p, false); err != nil {
+				return err
 			}
 		}
 		return nil
 	}
 
-	if isMemory {
-		if err := initDB(); err != nil {
-			_ = db.Close()
-			return nil, err
-		}
-	} else {
-		if err := withStrictUmask(initDB); err != nil {
-			_ = db.Close()
-			return nil, err
-		}
-		readDB, err := openReadPool(cleanPath)
-		if err != nil {
-			_ = db.Close()
-			return nil, err
-		}
-		s.readDB = readDB
+	if err := withStrictUmask(initDB); err != nil {
+		_ = db.Close()
+		return nil, err
 	}
+	readDB, err := openReadPool(cleanPath)
+	if err != nil {
+		_ = db.Close()
+		return nil, err
+	}
+	s.readDB = readDB
 
 	return s, nil
 }
@@ -180,8 +190,7 @@ func openReadPool(cleanPath string) (*sql.DB, error) {
 	return readDB, nil
 }
 
-// reader returns the dedicated read-only WAL pool for file-backed stores,
-// falling back to the primary connection for :memory: stores.
+// reader returns the dedicated read-only WAL connection pool.
 func (s *Store) reader() *sql.DB {
 	if s.readDB != nil {
 		return s.readDB
@@ -210,14 +219,12 @@ func (s *Store) configurePragmas() error {
 		return errors.New("store: foreign_keys pragma failed to enable")
 	}
 
-	if !s.memory {
-		var mode string
-		if err := s.db.QueryRow("PRAGMA journal_mode;").Scan(&mode); err != nil {
-			return fmt.Errorf("store: verify journal_mode pragma: %w", err)
-		}
-		if !strings.EqualFold(mode, "wal") {
-			return fmt.Errorf("store: expected journal_mode=wal, got %q", mode)
-		}
+	var mode string
+	if err := s.db.QueryRow("PRAGMA journal_mode;").Scan(&mode); err != nil {
+		return fmt.Errorf("store: verify journal_mode pragma: %w", err)
+	}
+	if !strings.EqualFold(mode, "wal") {
+		return fmt.Errorf("store: expected journal_mode=wal, got %q", mode)
 	}
 	return nil
 }
@@ -258,7 +265,7 @@ func (s *Store) Backup(ctx context.Context, destPath string) error {
 	if s == nil || s.db == nil {
 		return errors.New("store: database is closed")
 	}
-	if strings.TrimSpace(destPath) == "" || destPath == ":memory:" {
+	if strings.TrimSpace(destPath) == "" || isInMemoryDBPath(destPath) {
 		return fmt.Errorf("%w: backup destination must be a file path", ErrInvalidInput)
 	}
 	if strings.ContainsRune(destPath, '\x00') {
@@ -270,7 +277,7 @@ func (s *Store) Backup(ctx context.Context, destPath string) error {
 		return fmt.Errorf("store: resolve backup path: %w", err)
 	}
 	cleanDest := filepath.Clean(absDest)
-	if !s.memory && cleanDest == s.dbPath {
+	if cleanDest == s.dbPath {
 		return fmt.Errorf("%w: backup destination must differ from live db path", ErrInvalidInput)
 	}
 

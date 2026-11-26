@@ -13,6 +13,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/fstest"
 	"time"
 )
 
@@ -36,11 +37,12 @@ func testHex(t *testing.T, n int) string {
 	return hex.EncodeToString(b)
 }
 
-func openMemoryStore(t *testing.T) *Store {
+func openTestStore(t *testing.T) *Store {
 	t.Helper()
-	s, err := Open(":memory:")
+	dbPath := filepath.Join(t.TempDir(), "data", "test.db")
+	s, err := Open(dbPath)
 	if err != nil {
-		t.Fatalf("Open(:memory:): %v", err)
+		t.Fatalf("Open(%q): %v", dbPath, err)
 	}
 	t.Cleanup(func() { _ = s.Close() })
 	return s
@@ -389,12 +391,14 @@ func TestBackupAtomicVacuumIntoAndSecurity(t *testing.T) {
 	}
 	_ = snap2.Close()
 
-	// Refuse backup to live DB path or :memory:.
+	// Refuse backup to live DB path or in-memory SQLite targets.
 	if err := s.Backup(ctx, dbPath); !errors.Is(err, ErrInvalidInput) {
 		t.Fatalf("Backup(live path) err = %v, want ErrInvalidInput", err)
 	}
-	if err := s.Backup(ctx, ":memory:"); !errors.Is(err, ErrInvalidInput) {
-		t.Fatalf("Backup(:memory:) err = %v, want ErrInvalidInput", err)
+	for _, memDest := range []string{":memory:", "file::memory:?cache=shared", "snap.db?mode=memory"} {
+		if err := s.Backup(ctx, memDest); !errors.Is(err, ErrInvalidInput) {
+			t.Fatalf("Backup(%q) err = %v, want ErrInvalidInput", memDest, err)
+		}
 	}
 
 	// Refuse backup to symlink file or symlink directory.
@@ -433,7 +437,7 @@ func TestBackupAtomicVacuumIntoAndSecurity(t *testing.T) {
 
 func TestAdminsAndSessionsCRUD(t *testing.T) {
 	ctx := context.Background()
-	s := openMemoryStore(t)
+	s := openTestStore(t)
 
 	admin := &Admin{
 		Username:      "admin",
@@ -530,7 +534,7 @@ func TestAdminsAndSessionsCRUD(t *testing.T) {
 
 func TestNodesUsersSlotsUpstreamsAndHistoryCRUD(t *testing.T) {
 	ctx := context.Background()
-	s := openMemoryStore(t)
+	s := openTestStore(t)
 
 	exitNode := &Node{
 		Name:                 "exit-1",
@@ -711,7 +715,7 @@ func TestNodesUsersSlotsUpstreamsAndHistoryCRUD(t *testing.T) {
 
 func TestMetricsAlertsIPChecksProvidersRotationsAndAuditCRUD(t *testing.T) {
 	ctx := context.Background()
-	s := openMemoryStore(t)
+	s := openTestStore(t)
 
 	node := &Node{
 		Name:       "exit-ops",
@@ -934,7 +938,7 @@ func TestStoreConcurrentAccessRaceSafe(t *testing.T) {
 
 func TestGetLatestMetricSample(t *testing.T) {
 	ctx := context.Background()
-	s := openMemoryStore(t)
+	s := openTestStore(t)
 
 	node1 := &Node{Name: "exit-m1", Role: "exit", AgentAddr: "10.250.0.11:9223", PublicIPv4: "198.51.100.11", Enabled: true}
 	node2 := &Node{Name: "exit-m2", Role: "exit", AgentAddr: "10.250.0.12:9223", PublicIPv4: "198.51.100.12", Enabled: true}
@@ -1001,10 +1005,12 @@ func TestMigrationV1ToV2UpgradeAndAdvanceAdminTOTPLastStep(t *testing.T) {
 	if _, err := rawDB.Exec(`CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL);`); err != nil {
 		t.Fatalf("create schema_migrations: %v", err)
 	}
-	for i, stmt := range migrations[0].statements {
-		if _, err := rawDB.Exec(stmt); err != nil {
-			t.Fatalf("v1 stmt %d: %v", i, err)
-		}
+	migs, err := loadEmbeddedMigrations()
+	if err != nil {
+		t.Fatalf("loadEmbeddedMigrations: %v", err)
+	}
+	if _, err := rawDB.Exec(migs[0].sql); err != nil {
+		t.Fatalf("v1 sql: %v", err)
 	}
 	nowStr := formatTime(nowUTC())
 	if _, err := rawDB.Exec(`INSERT INTO schema_migrations(version, applied_at) VALUES(1, ?)`, nowStr); err != nil {
@@ -1114,7 +1120,7 @@ func TestMigrationV1ToV2UpgradeAndAdvanceAdminTOTPLastStep(t *testing.T) {
 
 func TestNodeTargetedStatusAndErrorUpdates(t *testing.T) {
 	ctx := context.Background()
-	s := openMemoryStore(t)
+	s := openTestStore(t)
 
 	node := &Node{
 		Name:            "exit-target",
@@ -1186,7 +1192,7 @@ func TestNodeTargetedStatusAndErrorUpdates(t *testing.T) {
 
 func TestListAllIPChecksAndLatestIndexPlan(t *testing.T) {
 	ctx := context.Background()
-	s := openMemoryStore(t)
+	s := openTestStore(t)
 
 	n1 := &Node{Name: "exit-ip1", Role: "exit", AgentAddr: "10.250.0.61:9223", PublicIPv4: "198.51.100.61", Enabled: true}
 	n2 := &Node{Name: "exit-ip2", Role: "exit", AgentAddr: "10.250.0.62:9223", PublicIPv4: "198.51.100.62", Enabled: true}
@@ -1276,12 +1282,6 @@ func TestListAllIPChecksAndLatestIndexPlan(t *testing.T) {
 
 func TestWALReadOnlyPoolAndConcurrentSubscriptionReads(t *testing.T) {
 	ctx := context.Background()
-
-	// In-memory store falls back cleanly to primary db connection.
-	memStore := openMemoryStore(t)
-	if memStore.readDB != nil || memStore.reader() != memStore.db {
-		t.Fatal(":memory: store should fall back to primary db without separate readDB")
-	}
 
 	// File-backed WAL store opens a dedicated read-only connection pool.
 	dbPath := filepath.Join(t.TempDir(), "walpool", "waygate.db")
@@ -1424,11 +1424,13 @@ func TestMigrationV2ToV3UpgradePreservesRowsAndDefaults(t *testing.T) {
 	now := time.Date(2026, 10, 1, 12, 0, 0, 0, time.UTC)
 	nowStr := formatTime(now)
 	expStr := formatTime(now.Add(2 * time.Hour))
-	for _, m := range migrations[:2] {
-		for i, stmt := range m.statements {
-			if _, err := rawDB.Exec(stmt); err != nil {
-				t.Fatalf("v%d stmt %d: %v", m.version, i+1, err)
-			}
+	migs, err := loadEmbeddedMigrations()
+	if err != nil {
+		t.Fatalf("loadEmbeddedMigrations: %v", err)
+	}
+	for _, m := range migs[:2] {
+		if _, err := rawDB.Exec(m.sql); err != nil {
+			t.Fatalf("v%d sql: %v", m.version, err)
 		}
 		if _, err := rawDB.Exec(`INSERT INTO schema_migrations(version, applied_at) VALUES(?, ?)`, m.version, nowStr); err != nil {
 			t.Fatalf("record v%d: %v", m.version, err)
@@ -1536,7 +1538,7 @@ func TestMigrationV2ToV3UpgradePreservesRowsAndDefaults(t *testing.T) {
 
 func TestSessionsUserAgentListActiveAndScopedDeletion(t *testing.T) {
 	ctx := context.Background()
-	s := openMemoryStore(t)
+	s := openTestStore(t)
 
 	adminA := &Admin{Username: "admin-a", PasswordHash: "argon2id$test-a"}
 	adminB := &Admin{Username: "admin-b", PasswordHash: "argon2id$test-b"}
@@ -1672,7 +1674,7 @@ func TestSessionsUserAgentListActiveAndScopedDeletion(t *testing.T) {
 
 func TestNodeClientTransportAndTargetExitNodeID(t *testing.T) {
 	ctx := context.Background()
-	s := openMemoryStore(t)
+	s := openTestStore(t)
 
 	// Empty client_transport defaults to "xhttp".
 	exit1 := &Node{
@@ -1836,7 +1838,7 @@ func TestNodeClientTransportAndTargetExitNodeID(t *testing.T) {
 
 func TestChangeAdminPasswordAndRotateSessionAtomicity(t *testing.T) {
 	ctx := context.Background()
-	s := openMemoryStore(t)
+	s := openTestStore(t)
 
 	oldHashA := "argon2id$v19$admin-a-old"
 	otherHashB := "argon2id$v19$admin-b-keep"
@@ -1986,5 +1988,193 @@ func TestChangeAdminPasswordAndRotateSessionAtomicity(t *testing.T) {
 	}
 	if _, err := s.GetSessionByTokenHash(ctx, sessB.TokenHash); err != nil {
 		t.Fatalf("adminB session should remain intact: %v", err)
+	}
+}
+
+func TestOpenRejectsInMemoryDatabases(t *testing.T) {
+	base := t.TempDir()
+	cases := []string{
+		":memory:",
+		":MEMORY:",
+		" :memory: ",
+		"file::memory:",
+		"file::memory:?cache=shared",
+		"FILE::MEMORY:?cache=shared",
+		"file:///:memory:",
+		"file:/:memory:",
+		"foo.db?mode=memory",
+		"foo.db?cache=shared&mode=memory",
+		"foo.db?MODE=MEMORY",
+		"file:memdb1?mode=memory&cache=shared",
+		"foo.db?mode=%6demory",
+		"file:%3Amemory%3A",
+		filepath.Join(base, "data", "foo.db?mode=memory"),
+	}
+	for _, tc := range cases {
+		if _, err := Open(tc); !errors.Is(err, ErrInvalidInput) {
+			t.Fatalf("Open(%q) err = %v, want ErrInvalidInput", tc, err)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(base, "data")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("rejected in-memory Open unexpectedly created directory under temp dir (err=%v)", err)
+	}
+}
+
+func TestEmbeddedSQLMigrationsDiscoveryOrderingAndValidation(t *testing.T) {
+	ctx := context.Background()
+
+	// Verify embedded migrations are discovered in strict ascending order.
+	migs, err := loadEmbeddedMigrations()
+	if err != nil {
+		t.Fatalf("loadEmbeddedMigrations: %v", err)
+	}
+	wantFiles := []struct {
+		version int
+		name    string
+	}{
+		{1, "0001_init.sql"},
+		{2, "0002_totp_replay_and_ip_indexes.sql"},
+		{3, "0003_sessions_ua_and_node_transport.sql"},
+	}
+	if len(migs) != len(wantFiles) {
+		t.Fatalf("embedded migration count = %d, want %d", len(migs), len(wantFiles))
+	}
+	for i, want := range wantFiles {
+		if migs[i].version != want.version || migs[i].name != want.name {
+			t.Fatalf("migration[%d] = (%d, %q), want (%d, %q)", i, migs[i].version, migs[i].name, want.version, want.name)
+		}
+		if strings.TrimSpace(migs[i].sql) == "" {
+			t.Fatalf("migration[%d] (%s) has empty SQL", i, migs[i].name)
+		}
+	}
+
+	// Verify fresh DB reaches the latest embedded SQL migration version.
+	s := openTestStore(t)
+	ver, err := s.SchemaVersion(ctx)
+	if err != nil {
+		t.Fatalf("SchemaVersion: %v", err)
+	}
+	latest := migs[len(migs)-1].version
+	if ver != latest || ver != 3 {
+		t.Fatalf("SchemaVersion = %d, want latest embedded version %d (3)", ver, latest)
+	}
+
+	// Verify deterministic sorting on synthetic FS.
+	validFS := fstest.MapFS{
+		"migrations/0003_third.sql":  {Data: []byte("CREATE TABLE t3 (id INTEGER PRIMARY KEY);")},
+		"migrations/0001_first.sql":  {Data: []byte("-- header comment\nCREATE TABLE t1 (id INTEGER PRIMARY KEY);")},
+		"migrations/0002_second.sql": {Data: []byte("/* block */\nCREATE TABLE t2 (id INTEGER PRIMARY KEY);")},
+	}
+	sorted, err := loadMigrationsFromFS(validFS, "migrations")
+	if err != nil {
+		t.Fatalf("loadMigrationsFromFS(validFS): %v", err)
+	}
+	if len(sorted) != 3 || sorted[0].version != 1 || sorted[1].version != 2 || sorted[2].version != 3 {
+		t.Fatalf("unexpected sorted migrations: %+v", sorted)
+	}
+
+	// Verify invalid filenames, duplicates, gaps, zero versions, empty/comment-only files, and empty dirs fail closed.
+	invalidCases := []struct {
+		name string
+		fsys fstest.MapFS
+	}{
+		{
+			name: "empty dir",
+			fsys: fstest.MapFS{"migrations": {Mode: os.ModeDir | 0o755}},
+		},
+		{
+			name: "subdirectory inside migrations",
+			fsys: fstest.MapFS{
+				"migrations/0001_init.sql": {Data: []byte("CREATE TABLE t (id INT);")},
+				"migrations/subdir":        {Mode: os.ModeDir | 0o755},
+			},
+		},
+		{
+			name: "invalid filename without version",
+			fsys: fstest.MapFS{"migrations/init.sql": {Data: []byte("CREATE TABLE t (id INT);")}},
+		},
+		{
+			name: "short 3-digit prefix",
+			fsys: fstest.MapFS{"migrations/001_init.sql": {Data: []byte("CREATE TABLE t (id INT);")}},
+		},
+		{
+			name: "uppercase filename",
+			fsys: fstest.MapFS{"migrations/0001_Init.sql": {Data: []byte("CREATE TABLE t (id INT);")}},
+		},
+		{
+			name: "hyphen in filename",
+			fsys: fstest.MapFS{"migrations/0001_init-db.sql": {Data: []byte("CREATE TABLE t (id INT);")}},
+		},
+		{
+			name: "version zero",
+			fsys: fstest.MapFS{"migrations/0000_zero.sql": {Data: []byte("CREATE TABLE t (id INT);")}},
+		},
+		{
+			name: "duplicate version",
+			fsys: fstest.MapFS{
+				"migrations/0001_a.sql": {Data: []byte("CREATE TABLE a (id INT);")},
+				"migrations/0001_b.sql": {Data: []byte("CREATE TABLE b (id INT);")},
+			},
+		},
+		{
+			name: "non-monotonic gap",
+			fsys: fstest.MapFS{
+				"migrations/0001_a.sql": {Data: []byte("CREATE TABLE a (id INT);")},
+				"migrations/0003_c.sql": {Data: []byte("CREATE TABLE c (id INT);")},
+			},
+		},
+		{
+			name: "does not start at version 1",
+			fsys: fstest.MapFS{
+				"migrations/0002_b.sql": {Data: []byte("CREATE TABLE b (id INT);")},
+			},
+		},
+		{
+			name: "empty file",
+			fsys: fstest.MapFS{"migrations/0001_empty.sql": {Data: []byte("")}},
+		},
+		{
+			name: "whitespace only file",
+			fsys: fstest.MapFS{"migrations/0001_ws.sql": {Data: []byte("   \n\t  \n")}},
+		},
+		{
+			name: "comment only file",
+			fsys: fstest.MapFS{"migrations/0001_comment.sql": {Data: []byte("-- comment\n/* block */\n;")}},
+		},
+	}
+
+	for _, tc := range invalidCases {
+		if _, err := loadMigrationsFromFS(tc.fsys, "migrations"); err == nil {
+			t.Errorf("loadMigrationsFromFS(%s) succeeded, want fail-closed error", tc.name)
+		}
+	}
+}
+
+func TestApplyMigrationTransactionAtomicity(t *testing.T) {
+	ctx := context.Background()
+	s := openTestStore(t)
+
+	badMig := migration{
+		version: 4,
+		name:    "0004_broken.sql",
+		sql:     "CREATE TABLE tmp_atomic_rollback (id INTEGER PRIMARY KEY);\nNOT VALID SQLITE SYNTAX;",
+	}
+	if err := s.applyMigration(badMig); err == nil {
+		t.Fatal("applyMigration with invalid second statement succeeded, want error")
+	}
+
+	// Table created by first statement must have been rolled back.
+	var tblCount int
+	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'tmp_atomic_rollback'`).Scan(&tblCount); err != nil {
+		t.Fatalf("query sqlite_master: %v", err)
+	}
+	if tblCount != 0 {
+		t.Fatalf("tmp_atomic_rollback table count = %d after failed migration, want 0 (rollback)", tblCount)
+	}
+
+	// SchemaVersion must remain at 3.
+	ver, err := s.SchemaVersion(ctx)
+	if err != nil || ver != 3 {
+		t.Fatalf("SchemaVersion after failed migration = (%d, %v), want (3, nil)", ver, err)
 	}
 }
