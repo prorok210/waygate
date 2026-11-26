@@ -1,9 +1,9 @@
 import type {
-  TrafficResetStrategy,
-  UserCreateInput,
-  UserDTO,
-  UserPatchInput,
-  UserStatus
+  InitialSubscriptionInput,
+  SubscriptionDTO,
+  SubscriptionPatchInput,
+  SubscriptionStatus,
+  TrafficResetStrategy
 } from "../api/types";
 import { addDaysISO, fromDatetimeLocalValue, toDatetimeLocalValue } from "../utils/format";
 
@@ -13,7 +13,7 @@ export type SubFormatKey = "vless" | "singbox" | "clash" | "html";
 export interface UserFormState {
   id: number | null;
   username: string;
-  status: UserStatus;
+  status: SubscriptionStatus;
   trafficLimitGiB: string;
   trafficResetStrategy: TrafficResetStrategy;
   expireAt: string;
@@ -36,7 +36,7 @@ export function emptyUserForm(): UserFormState {
   };
 }
 
-export function userToFormState(user: UserDTO): UserFormState {
+export function userToFormState(user: SubscriptionDTO): UserFormState {
   return {
     id: user.id,
     username: user.username,
@@ -53,7 +53,7 @@ export function userToFormState(user: UserDTO): UserFormState {
   };
 }
 
-export function statusBadgeClass(status: UserStatus): string {
+export function statusBadgeClass(status: SubscriptionStatus): string {
   switch (status) {
     case "active":
       return "wg-badge-ok";
@@ -65,7 +65,9 @@ export function statusBadgeClass(status: UserStatus): string {
   }
 }
 
-export function buildUserPayload(formState: UserFormState): UserCreateInput & UserPatchInput {
+export function buildUserPayload(
+  formState: UserFormState
+): InitialSubscriptionInput & SubscriptionPatchInput {
   const limitGiB = Number(formState.trafficLimitGiB);
   const trafficLimitBytes =
     Number.isFinite(limitGiB) && limitGiB > 0 ? Math.round(limitGiB * GIB) : 0;
@@ -73,7 +75,6 @@ export function buildUserPayload(formState: UserFormState): UserCreateInput & Us
   const expireAt = fromDatetimeLocalValue(formState.expireAt);
 
   return {
-    username: formState.username.trim(),
     status: formState.status,
     traffic_limit_bytes: trafficLimitBytes,
     traffic_reset_strategy: formState.trafficResetStrategy,

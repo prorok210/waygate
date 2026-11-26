@@ -66,10 +66,41 @@ type NodeFilter struct {
 	EnabledOnly bool
 }
 
-// User represents a row in the users table.
+// User represents a row in the users table (person/account).
 type User struct {
+	ID          int64
+	Username    string
+	DisplayName string
+	TelegramID  string
+	Status      string // "active" | "disabled"
+	Note        string
+	CreatedAt   time.Time
+	UpdatedAt   time.Time
+}
+
+// UserSummary represents a User row enriched with aggregated subscription statistics.
+type UserSummary struct {
+	User
+	SubscriptionsCount       int
+	ActiveSubscriptionsCount int
+	TotalTrafficUsedBytes    int64
+	TotalTrafficLimitBytes   int64
+}
+
+// UserFilter restricts ListUsers results.
+type UserFilter struct {
+	Status string // optional: "active" | "disabled"
+}
+
+// Subscription represents a row in the subscriptions table joined with its parent User.
+type Subscription struct {
 	ID                   int64
+	UserID               int64
 	Username             string
+	UserDisplayName      string
+	UserStatus           string // "active" | "disabled"
+	Name                 string
+	XrayEmail            string
 	VLESSUUID            string
 	SubToken             string
 	Status               string // "active" | "disabled" | "expired" | "limited"
@@ -85,10 +116,19 @@ type User struct {
 	UpdatedAt            time.Time
 }
 
-// UserFilter restricts ListUsers results.
-type UserFilter struct {
-	Status       string // optional
+// SubscriptionFilter restricts ListSubscriptions results.
+type SubscriptionFilter struct {
+	UserID       *int64
+	Status       string // optional: "active" | "disabled" | "expired" | "limited"
 	AssignedSlot *int   // optional
+}
+
+// AppSetting represents a row in the app_settings table.
+type AppSetting struct {
+	Key       string
+	ValueJSON string
+	SecretEnc string
+	UpdatedAt time.Time
 }
 
 // EgressSlot represents a row in the egress_slots table.

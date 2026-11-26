@@ -2,7 +2,8 @@ export type TimeseriesRange = "1h" | "6h" | "24h" | "7d";
 export type NodeRole = "exit" | "relay";
 export type RealityMode = "self_steal" | "external";
 export type ClientTransport = "xhttp" | "vision";
-export type UserStatus = "active" | "disabled" | "expired" | "limited";
+export type UserStatus = "active" | "disabled";
+export type SubscriptionStatus = "active" | "disabled" | "expired" | "limited";
 export type TrafficResetStrategy = "none" | "day" | "week" | "month";
 export type SlotMode = "direct" | "upstream" | "blackhole";
 export type UpstreamProtocol =
@@ -23,6 +24,7 @@ export type AlertOperator = ">" | ">=" | "<" | "<=" | "==";
 export type AlertSeverity = "info" | "warning" | "critical";
 export type AlertEventState = "firing" | "resolved";
 export type ProviderKind = "manual" | "hetzner" | "cloudflare" | "sprintbox";
+export type ProviderCategory = "vm" | "dns";
 export type IPFamily = "ipv4" | "ipv6";
 export type IPRotationState =
   | "planned"
@@ -194,10 +196,30 @@ export interface NodeRestartResponse {
 export interface UserDTO {
   id: number;
   username: string;
+  display_name: string;
+  telegram_id: string;
+  status: UserStatus;
+  note: string;
+  subscriptions_count: number;
+  active_subscriptions_count: number;
+  total_traffic_used_bytes: number;
+  total_traffic_limit_bytes: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface SubscriptionDTO {
+  id: number;
+  user_id: number;
+  username: string;
+  user_display_name: string;
+  user_status: UserStatus;
+  name: string;
+  xray_email: string;
   vless_uuid: string;
   sub_token: string;
   sub_url: string;
-  status: UserStatus;
+  status: SubscriptionStatus;
   traffic_limit_bytes: number;
   traffic_used_bytes: number;
   traffic_reset_strategy: TrafficResetStrategy;
@@ -210,9 +232,13 @@ export interface UserDTO {
   updated_at: string;
 }
 
-export interface UserCreateInput {
-  username: string;
-  status?: UserStatus;
+export interface UserDetailDTO extends UserDTO {
+  subscriptions: SubscriptionDTO[];
+}
+
+export interface InitialSubscriptionInput {
+  name?: string;
+  status?: SubscriptionStatus;
   traffic_limit_bytes?: number;
   traffic_reset_strategy?: TrafficResetStrategy;
   expire_at?: string | null;
@@ -221,16 +247,45 @@ export interface UserCreateInput {
   note?: string;
 }
 
+export interface UserCreateInput {
+  username: string;
+  display_name?: string;
+  telegram_id?: string;
+  status?: UserStatus;
+  note?: string;
+  initial_subscription?: InitialSubscriptionInput;
+}
+
 export interface UserPatchInput {
   username?: string;
+  display_name?: string;
+  telegram_id?: string;
   status?: UserStatus;
+  note?: string;
+}
+
+export interface SubscriptionCreateInput {
+  user_id: number;
+  name?: string;
+  status?: SubscriptionStatus;
   traffic_limit_bytes?: number;
-  reset_traffic?: boolean;
   traffic_reset_strategy?: TrafficResetStrategy;
   expire_at?: string | null;
   assigned_slot?: number;
   allow_direct?: boolean;
   note?: string;
+}
+
+export interface SubscriptionPatchInput {
+  name?: string;
+  status?: SubscriptionStatus;
+  traffic_limit_bytes?: number;
+  traffic_reset_strategy?: TrafficResetStrategy;
+  expire_at?: string | null;
+  assigned_slot?: number;
+  allow_direct?: boolean;
+  note?: string;
+  reset_traffic?: boolean;
 }
 
 export interface UserSubscriptionDTO {
@@ -240,8 +295,92 @@ export interface UserSubscriptionDTO {
     singbox: string;
     clash: string;
     html: string;
+    json: string;
   };
   qr_svg: string;
+}
+
+export interface AdminAccountDTO {
+  id: number;
+  username: string;
+  totp_enabled: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AdminCreateInput {
+  username: string;
+  password: string;
+}
+
+export interface AdminResetPasswordInput {
+  new_password: string;
+  current_password: string;
+  totp_code?: string;
+}
+
+export interface GeneralSettingsDTO {
+  profile_title: string;
+  profile_update_hours: number;
+  sub_base_url: string;
+  sub_base_url_placeholder: boolean;
+  sub_prefix: string;
+  default_relay_label: string;
+  default_exit_label: string;
+}
+
+export interface GeneralSettingsInput {
+  profile_title: string;
+  profile_update_hours: number;
+  sub_base_url: string;
+  sub_prefix: string;
+  default_relay_label: string;
+  default_exit_label: string;
+}
+
+export interface TelegramSettingsDTO {
+  enabled: boolean;
+  bot_token_configured: boolean;
+  allowed_chat_ids: number[];
+  api_base_url: string;
+}
+
+export interface TelegramSettingsInput {
+  enabled: boolean;
+  bot_token?: string;
+  clear_token?: boolean;
+  allowed_chat_ids: number[];
+  api_base_url: string;
+}
+
+export interface SubscriptionPageSettingsDTO {
+  title: string;
+  subtitle: string;
+  support_url: string;
+  announcement: string;
+  default_lang: "en" | "ru";
+  default_theme: "auto" | "dark" | "light";
+  enabled_apps: string[];
+  custom_template_enabled: boolean;
+  custom_template_html: string;
+  using_template_file: boolean;
+}
+
+export interface SubscriptionPageSettingsInput {
+  title?: string;
+  subtitle?: string;
+  support_url?: string;
+  announcement?: string;
+  default_lang?: string;
+  default_theme?: string;
+  enabled_apps?: string[];
+  custom_template_enabled?: boolean;
+  custom_template_html?: string;
+}
+
+export interface SubscriptionPagePreviewDTO {
+  html: string;
+  csp: string;
 }
 
 export interface NodeSummaryMetric {
@@ -268,6 +407,8 @@ export interface MetricsSummaryDTO {
   active_alerts_count: number;
   total_users: number;
   active_users: number;
+  total_subscriptions: number;
+  active_subscriptions: number;
 }
 
 export interface TimeseriesPointDTO {
@@ -408,6 +549,7 @@ export interface ProviderDTO {
   id: number;
   name: string;
   kind: ProviderKind;
+  category: ProviderCategory;
   configured_keys: string[];
   created_at: string;
   updated_at: string;

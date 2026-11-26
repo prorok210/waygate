@@ -98,6 +98,9 @@ type SyncerConfig struct {
 	Fingerprint       string
 	DefaultRelayLabel string
 	DefaultExitLabel  string
+	// DefaultLabelsFunc optionally provides live-updated default relay and exit labels
+	// when a node's own HostLabelBase is empty.
+	DefaultLabelsFunc func() (relayLabel, exitLabel string)
 	// ResolveIPs is an optional DNS resolver hook used for fail-closed SSRF/loop
 	// validation of active upstream hostnames and external REALITY destinations.
 	// Left nil by default so offline unit tests never perform network I/O.
@@ -120,6 +123,7 @@ type ClusterSyncer struct {
 	fingerprint       string
 	defaultRelayLabel string
 	defaultExitLabel  string
+	defaultLabelsFunc func() (relayLabel, exitLabel string)
 	resolveIPs        func(ctx context.Context, host string) ([]netip.Addr, error)
 
 	beforeStatusReloadHook func(userID int64) // test-only hook for deterministic TOCTOU tests
@@ -171,6 +175,7 @@ func NewClusterSyncer(cfg SyncerConfig) (*ClusterSyncer, error) {
 		fingerprint:       cfg.Fingerprint,
 		defaultRelayLabel: cfg.DefaultRelayLabel,
 		defaultExitLabel:  cfg.DefaultExitLabel,
+		defaultLabelsFunc: cfg.DefaultLabelsFunc,
 		resolveIPs:        cfg.ResolveIPs,
 		appliedNodes:      make(map[int64]nodeAppliedConfig),
 	}, nil

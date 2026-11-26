@@ -68,6 +68,10 @@ type applySlotRequest struct {
 	Label      *string `json:"label"`
 }
 
+type patchSlotRequest struct {
+	Label string `json:"label"`
+}
+
 type runIPChecksRequest struct {
 	NodeID int64 `json:"node_id"`
 }
@@ -98,6 +102,11 @@ func (s *Server) routeMetricsSummary(w http.ResponseWriter, r *http.Request) {
 		writeStoreError(w, err, "", "")
 		return
 	}
+	subs, err := s.store.ListSubscriptions(ctx, store.SubscriptionFilter{})
+	if err != nil {
+		writeStoreError(w, err, "", "")
+		return
+	}
 	firing, err := s.store.ListAlertEvents(ctx, metrics.AlertStateFiring, 1000)
 	if err != nil {
 		writeStoreError(w, err, "", "")
@@ -108,6 +117,12 @@ func (s *Server) routeMetricsSummary(w http.ResponseWriter, r *http.Request) {
 	for _, u := range users {
 		if u.Status == "active" {
 			activeUsers++
+		}
+	}
+	activeSubs := 0
+	for _, subRec := range subs {
+		if subRec.UserStatus == "active" && subRec.Status == "active" {
+			activeSubs++
 		}
 	}
 
@@ -138,10 +153,12 @@ func (s *Server) routeMetricsSummary(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeJSON(w, http.StatusOK, MetricsSummaryResponse{
-		Nodes:             nodeSummaries,
-		ActiveAlertsCount: len(firing),
-		TotalUsers:        len(users),
-		ActiveUsers:       activeUsers,
+		Nodes:               nodeSummaries,
+		ActiveAlertsCount:   len(firing),
+		TotalUsers:          len(users),
+		ActiveUsers:         activeUsers,
+		TotalSubscriptions:  len(subs),
+		ActiveSubscriptions: activeSubs,
 	})
 }
 
@@ -500,6 +517,51 @@ func (s *Server) buildSlotDTO(ctx context.Context, sl store.EgressSlot) (SlotDTO
 		Upstreams:        upDTOs,
 		History:          histDTOs,
 	}, nil
+}
+
+func (s *Server) routeSlotByID(w http.ResponseWriter, r *http.Request) {
+	ac, ok := s.requireAuth(w, r)
+	if !ok {
+		return
+	}
+	if r.Method != http.MethodPatch {
+		writeMethodNotAllowed(w, http.MethodPatch)
+		return
+	}
+	slot, err := parseSlotParam(r.PathValue("slot"))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "bad_request", "invalid slot number")
+		return
+	}
+	var req patchSlotRequest
+	if err := decodeStrictJSON(w, r, &req, false); err != nil {
+		handleDecodeError(w, err)
+		return
+	}
+	cleanLabel := strings.TrimSpace(req.Label)
+	if utf8.RuneCountInString(cleanLabel) > 64 || hasControlChars(cleanLabel) {
+		writeError(w, http.StatusBadRequest, "bad_request", "label must be <= 64 printable characters")
+		return
+	}
+	ctx := r.Context()
+	if err := s.store.UpdateEgressSlotLabel(ctx, slot, cleanLabel); err != nil {
+		writeStoreError(w, err, "slot not found", "")
+		return
+	}
+	updated, err := s.store.GetEgressSlot(ctx, slot)
+	if err != nil {
+		writeStoreError(w, err, "slot not found", "")
+		return
+	}
+	dto, err := s.buildSlotDTO(ctx, *updated)
+	if err != nil {
+		writeStoreError(w, err, "", "")
+		return
+	}
+	_ = s.auth.Audit().Record(ctx, ac.Admin.Username, "slot.update_label", "slot", strconv.Itoa(slot), map[string]any{
+		"label": cleanLabel,
+	})
+	writeJSON(w, http.StatusOK, dto)
 }
 
 func (s *Server) routeSlotUpstreams(w http.ResponseWriter, r *http.Request) {
@@ -961,6 +1023,11 @@ func (s *Server) routeProviders(w http.ResponseWriter, r *http.Request) {
 	}
 	switch r.Method {
 	case http.MethodGet:
+		category := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("category")))
+		if category != "" && category != "vm" && category != "dns" {
+			writeError(w, http.StatusBadRequest, "bad_request", "category must be 'vm' or 'dns'")
+			return
+		}
 		providers, err := s.store.ListProviders(r.Context())
 		if err != nil {
 			writeStoreError(w, err, "", "")
@@ -968,7 +1035,11 @@ func (s *Server) routeProviders(w http.ResponseWriter, r *http.Request) {
 		}
 		items := make([]ProviderDTO, 0, len(providers))
 		for _, p := range providers {
-			items = append(items, providerToDTO(p, s.cipher))
+			dto := providerToDTO(p, s.cipher)
+			if category != "" && dto.Category != category {
+				continue
+			}
+			items = append(items, dto)
 		}
 		writeList(w, items)
 	case http.MethodPost:
@@ -1066,12 +1137,14 @@ func (s *Server) handleCreateProvider(w http.ResponseWriter, r *http.Request, ac
 	_ = s.auth.Audit().Record(r.Context(), ac.Admin.Username, "provider.create", "provider", strconv.FormatInt(p.ID, 10), map[string]any{
 		"name":            p.Name,
 		"kind":            p.Kind,
+		"category":        providerCategory(p.Kind),
 		"configured_keys": configuredKeys,
 	})
 	writeJSON(w, http.StatusCreated, ProviderDTO{
 		ID:             p.ID,
 		Name:           p.Name,
 		Kind:           p.Kind,
+		Category:       providerCategory(p.Kind),
 		ConfiguredKeys: configuredKeys,
 		CreatedAt:      p.CreatedAt,
 		UpdatedAt:      p.UpdatedAt,
@@ -1386,6 +1459,10 @@ func (s *Server) routeNotifyTest(w http.ResponseWriter, r *http.Request) {
 
 	sent, err := s.notify.SendTestNotification(r.Context())
 	if err != nil {
+		if errors.Is(err, ErrNotifyDisabled) {
+			writeServiceUnavailable(w, "telegram notifications are not enabled")
+			return
+		}
 		_ = s.auth.Audit().Record(r.Context(), ac.Admin.Username, "notify.test.failed", "notify", "telegram", map[string]any{
 			"reason": "delivery_failed",
 		})

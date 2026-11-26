@@ -14,11 +14,9 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-	"time"
 	"unicode"
 
 	"github.com/prorok210/waygate/internal/auth"
-	"github.com/prorok210/waygate/internal/crypto"
 	"github.com/prorok210/waygate/internal/ipmgmt"
 	"github.com/prorok210/waygate/internal/store"
 	"github.com/prorok210/waygate/internal/xray"
@@ -70,8 +68,8 @@ type patchNodeRequest struct {
 	Enabled           *bool         `json:"enabled"`
 }
 
-type createUserRequest struct {
-	Username             string       `json:"username"`
+type subscriptionSpec struct {
+	Name                 string       `json:"name"`
 	Status               string       `json:"status"`
 	TrafficLimitBytes    int64        `json:"traffic_limit_bytes"`
 	TrafficResetStrategy string       `json:"traffic_reset_strategy"`
@@ -81,16 +79,21 @@ type createUserRequest struct {
 	Note                 string       `json:"note"`
 }
 
+type createUserRequest struct {
+	Username            string            `json:"username"`
+	DisplayName         string            `json:"display_name"`
+	TelegramID          string            `json:"telegram_id"`
+	Status              string            `json:"status"`
+	Note                string            `json:"note"`
+	InitialSubscription *subscriptionSpec `json:"initial_subscription"`
+}
+
 type patchUserRequest struct {
-	Username             *string      `json:"username"`
-	Status               *string      `json:"status"`
-	TrafficLimitBytes    *int64       `json:"traffic_limit_bytes"`
-	TrafficResetStrategy *string      `json:"traffic_reset_strategy"`
-	ExpireAt             OptionalTime `json:"expire_at"`
-	AssignedSlot         *int         `json:"assigned_slot"`
-	AllowDirect          *bool        `json:"allow_direct"`
-	Note                 *string      `json:"note"`
-	ResetTraffic         bool         `json:"reset_traffic"`
+	Username    *string `json:"username"`
+	DisplayName *string `json:"display_name"`
+	TelegramID  *string `json:"telegram_id"`
+	Status      *string `json:"status"`
+	Note        *string `json:"note"`
 }
 
 func (s *Server) routeNodes(w http.ResponseWriter, r *http.Request) {
@@ -601,23 +604,14 @@ func (s *Server) routeUsers(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleListUsers(w http.ResponseWriter, r *http.Request) {
 	status := strings.TrimSpace(r.URL.Query().Get("status"))
-	if status != "" && !isValidUserStatus(status) {
+	if status != "" && !isValidAccountStatus(status) {
 		writeError(w, http.StatusBadRequest, "bad_request", "invalid status filter")
 		return
 	}
-	var slotPtr *int
-	if rawSlot := strings.TrimSpace(r.URL.Query().Get("slot")); rawSlot != "" {
-		slot, err := parseSlotParam(rawSlot)
-		if err != nil {
-			writeError(w, http.StatusBadRequest, "bad_request", "invalid slot filter")
-			return
-		}
-		slotPtr = &slot
-	}
+	search := strings.TrimSpace(r.URL.Query().Get("search"))
 
 	users, err := s.store.ListUsers(r.Context(), store.UserFilter{
-		Status:       status,
-		AssignedSlot: slotPtr,
+		Status: status,
 	})
 	if err != nil {
 		writeStoreError(w, err, "", "")
@@ -626,9 +620,30 @@ func (s *Server) handleListUsers(w http.ResponseWriter, r *http.Request) {
 
 	items := make([]UserDTO, 0, len(users))
 	for _, u := range users {
-		items = append(items, userToDTO(u, s.subPreviewer))
+		if !matchesUserSearch(u, search) {
+			continue
+		}
+		items = append(items, userSummaryToDTO(u))
 	}
 	writeList(w, items)
+}
+
+func matchesUserSearch(u store.UserSummary, search string) bool {
+	if search == "" {
+		return true
+	}
+	q := strings.ToLower(search)
+	return strings.Contains(strings.ToLower(u.Username), q) ||
+		strings.Contains(strings.ToLower(u.DisplayName), q) ||
+		strings.Contains(strings.ToLower(u.TelegramID), q)
+}
+
+func validateOptionalText(raw string, maxLen int, field string) (string, error) {
+	trimmed := strings.TrimSpace(raw)
+	if len(trimmed) > maxLen || hasControlChars(trimmed) {
+		return "", fmt.Errorf("invalid %s", field)
+	}
+	return trimmed, nil
 }
 
 func buildUserFromCreateRequest(req createUserRequest) (*store.User, error) {
@@ -636,33 +651,64 @@ func buildUserFromCreateRequest(req createUserRequest) (*store.User, error) {
 	if err != nil {
 		return nil, err
 	}
+	displayName, err := validateOptionalText(req.DisplayName, 128, "display_name")
+	if err != nil {
+		return nil, err
+	}
+	telegramID, err := validateOptionalText(req.TelegramID, 64, "telegram_id")
+	if err != nil {
+		return nil, err
+	}
 	status := defaultTrimmedString(req.Status, xray.UserStatusActive)
-	if !isValidUserStatus(status) {
+	if !isValidAccountStatus(status) {
 		return nil, errors.New("invalid user status")
 	}
-	strategy := defaultTrimmedString(req.TrafficResetStrategy, "none")
+	note, err := validateOptionalText(req.Note, 512, "note")
+	if err != nil {
+		return nil, err
+	}
+	return &store.User{
+		Username:    username,
+		DisplayName: displayName,
+		TelegramID:  telegramID,
+		Status:      status,
+		Note:        note,
+	}, nil
+}
+
+func buildSubscriptionFromSpec(spec subscriptionSpec) (*store.Subscription, error) {
+	name, err := validateSubscriptionName(spec.Name)
+	if err != nil {
+		return nil, err
+	}
+	status := defaultTrimmedString(spec.Status, xray.UserStatusActive)
+	if !isValidSubscriptionStatus(status) {
+		return nil, errors.New("invalid subscription status")
+	}
+	strategy := defaultTrimmedString(spec.TrafficResetStrategy, "none")
 	if !isValidTrafficResetStrategy(strategy) {
 		return nil, errors.New("invalid traffic_reset_strategy")
 	}
-	if req.TrafficLimitBytes < 0 {
+	if spec.TrafficLimitBytes < 0 {
 		return nil, errors.New("traffic_limit_bytes must be >= 0")
 	}
-	if req.AssignedSlot < 0 {
+	if spec.AssignedSlot < 0 {
 		return nil, errors.New("assigned_slot must be >= 0")
 	}
-	if len(req.Note) > 512 || hasControlChars(req.Note) {
-		return nil, errors.New("invalid note")
+	note, err := validateOptionalText(spec.Note, 512, "note")
+	if err != nil {
+		return nil, err
 	}
-	return &store.User{
-		Username:             username,
+	return &store.Subscription{
+		Name:                 name,
 		Status:               status,
-		TrafficLimitBytes:    req.TrafficLimitBytes,
+		TrafficLimitBytes:    spec.TrafficLimitBytes,
 		TrafficUsedBytes:     0,
 		TrafficResetStrategy: strategy,
-		ExpireAt:             req.ExpireAt.Value,
-		AssignedSlot:         req.AssignedSlot,
-		AllowDirect:          defaultBoolPtr(req.AllowDirect, true),
-		Note:                 strings.TrimSpace(req.Note),
+		ExpireAt:             spec.ExpireAt.Value,
+		AssignedSlot:         spec.AssignedSlot,
+		AllowDirect:          defaultBoolPtr(spec.AllowDirect, true),
+		Note:                 note,
 	}, nil
 }
 
@@ -672,42 +718,49 @@ func (s *Server) handleCreateUser(w http.ResponseWriter, r *http.Request, ac *au
 		handleDecodeError(w, err)
 		return
 	}
-
 	user, err := buildUserFromCreateRequest(req)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
 		return
 	}
 
-	vlessUUID, err := generateUUIDv4()
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "internal_error", "failed to generate vless_uuid")
-		return
+	ctx := r.Context()
+	var subSpec *store.Subscription
+	if req.InitialSubscription != nil {
+		subSpec, err = buildSubscriptionFromSpec(*req.InitialSubscription)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "bad_request", err.Error())
+			return
+		}
+		if err := s.populateSubscriptionCredentials(r, user, subSpec); err != nil {
+			writeError(w, http.StatusInternalServerError, "internal_error", err.Error())
+			return
+		}
+		err = s.store.CreateUserWithSubscription(ctx, user, subSpec)
+	} else {
+		err = s.store.CreateUser(ctx, user)
 	}
-	subToken, err := crypto.RandomToken(16)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "internal_error", "failed to generate sub_token")
-		return
-	}
-	user.VLESSUUID = vlessUUID
-	user.SubToken = subToken
-
-	if err := s.store.CreateUser(r.Context(), user); err != nil {
 		writeStoreError(w, err, "", "user with this username already exists")
 		return
 	}
 
-	auditMeta := map[string]any{
-		"username":      user.Username,
-		"status":        user.Status,
-		"assigned_slot": user.AssignedSlot,
-		"allow_direct":  user.AllowDirect,
+	detail, err := s.buildUserDetailDTO(ctx, user.ID)
+	if err != nil {
+		writeStoreError(w, err, "user not found", "")
+		return
 	}
-	if user.Status == xray.UserStatusActive {
+
+	auditMeta := map[string]any{
+		"username":                 user.Username,
+		"status":                   user.Status,
+		"has_initial_subscription": subSpec != nil,
+	}
+	if subSpec != nil && user.Status == xray.UserStatusActive && subSpec.Status == xray.UserStatusActive {
 		s.maybeSyncUsersLive(w, r, "user.create", user.ID, auditMeta)
 	}
-	_ = s.auth.Audit().Record(r.Context(), ac.Admin.Username, "user.create", "user", strconv.FormatInt(user.ID, 10), auditMeta)
-	writeJSON(w, http.StatusCreated, userToDTO(*user, s.subPreviewer))
+	_ = s.auth.Audit().Record(ctx, ac.Admin.Username, "user.create", "user", strconv.FormatInt(user.ID, 10), auditMeta)
+	writeJSON(w, http.StatusCreated, detail)
 }
 
 func (s *Server) routeUserByID(w http.ResponseWriter, r *http.Request) {
@@ -721,13 +774,59 @@ func (s *Server) routeUserByID(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch r.Method {
+	case http.MethodGet:
+		detail, err := s.buildUserDetailDTO(r.Context(), id)
+		if err != nil {
+			writeStoreError(w, err, "user not found", "")
+			return
+		}
+		writeJSON(w, http.StatusOK, detail)
 	case http.MethodPatch:
 		s.handlePatchUser(w, r, ac, id)
 	case http.MethodDelete:
 		s.handleDeleteUser(w, r, ac, id)
 	default:
-		writeMethodNotAllowed(w, http.MethodPatch, http.MethodDelete)
+		writeMethodNotAllowed(w, http.MethodGet, http.MethodPatch, http.MethodDelete)
 	}
+}
+
+func (s *Server) buildUserDetailDTO(ctx context.Context, userID int64) (UserDetailDTO, error) {
+	u, err := s.store.GetUserByID(ctx, userID)
+	if err != nil {
+		return UserDetailDTO{}, err
+	}
+	subs, err := s.store.ListSubscriptions(ctx, store.SubscriptionFilter{UserID: &userID})
+	if err != nil {
+		return UserDetailDTO{}, err
+	}
+	subDTOs := make([]SubscriptionDTO, 0, len(subs))
+	var activeCount int
+	var totalUsed, totalLimit int64
+	for _, subRec := range subs {
+		subDTOs = append(subDTOs, subscriptionToDTO(subRec, s.subPreviewer))
+		if u.Status == xray.UserStatusActive && subRec.Status == xray.UserStatusActive {
+			activeCount++
+		}
+		totalUsed += subRec.TrafficUsedBytes
+		totalLimit += subRec.TrafficLimitBytes
+	}
+	return UserDetailDTO{
+		UserDTO: UserDTO{
+			ID:                       u.ID,
+			Username:                 u.Username,
+			DisplayName:              u.DisplayName,
+			TelegramID:               u.TelegramID,
+			Status:                   u.Status,
+			Note:                     u.Note,
+			SubscriptionsCount:       len(subs),
+			ActiveSubscriptionsCount: activeCount,
+			TotalTrafficUsedBytes:    totalUsed,
+			TotalTrafficLimitBytes:   totalLimit,
+			CreatedAt:                u.CreatedAt,
+			UpdatedAt:                u.UpdatedAt,
+		},
+		Subscriptions: subDTOs,
+	}, nil
 }
 
 func applyPatchUserIdentity(user *store.User, req patchUserRequest) error {
@@ -738,64 +837,35 @@ func applyPatchUserIdentity(user *store.User, req patchUserRequest) error {
 		}
 		user.Username = username
 	}
+	if req.DisplayName != nil {
+		displayName, err := validateOptionalText(*req.DisplayName, 128, "display_name")
+		if err != nil {
+			return err
+		}
+		user.DisplayName = displayName
+	}
+	if req.TelegramID != nil {
+		telegramID, err := validateOptionalText(*req.TelegramID, 64, "telegram_id")
+		if err != nil {
+			return err
+		}
+		user.TelegramID = telegramID
+	}
 	if req.Status != nil {
 		st := strings.TrimSpace(*req.Status)
-		if !isValidUserStatus(st) {
+		if !isValidAccountStatus(st) {
 			return errors.New("invalid user status")
 		}
 		user.Status = st
 	}
-	if req.AssignedSlot != nil {
-		if *req.AssignedSlot < 0 {
-			return errors.New("assigned_slot must be >= 0")
-		}
-		user.AssignedSlot = *req.AssignedSlot
-	}
-	applyPtrValue(&user.AllowDirect, req.AllowDirect)
 	if req.Note != nil {
-		if len(*req.Note) > 512 || hasControlChars(*req.Note) {
-			return errors.New("invalid note")
+		note, err := validateOptionalText(*req.Note, 512, "note")
+		if err != nil {
+			return err
 		}
-		user.Note = strings.TrimSpace(*req.Note)
+		user.Note = note
 	}
 	return nil
-}
-
-func applyPatchUserQuota(user *store.User, req patchUserRequest, now time.Time) error {
-	if req.TrafficLimitBytes != nil {
-		if *req.TrafficLimitBytes < 0 {
-			return errors.New("traffic_limit_bytes must be >= 0")
-		}
-		user.TrafficLimitBytes = *req.TrafficLimitBytes
-	}
-	if req.TrafficResetStrategy != nil {
-		strategy := strings.TrimSpace(*req.TrafficResetStrategy)
-		if !isValidTrafficResetStrategy(strategy) {
-			return errors.New("invalid traffic_reset_strategy")
-		}
-		user.TrafficResetStrategy = strategy
-	}
-	if req.ExpireAt.Set {
-		user.ExpireAt = req.ExpireAt.Value
-	}
-	if req.ResetTraffic {
-		user.TrafficUsedBytes = 0
-		user.LastResetAt = &now
-	}
-	// Synchronously re-evaluate effective status when quota, expiry, or traffic reset
-	// changes on a non-disabled user so live Xray access reflects the update immediately.
-	quotaOrExpiryChanged := req.TrafficLimitBytes != nil || req.ExpireAt.Set || req.ResetTraffic
-	if quotaOrExpiryChanged && user.Status != xray.UserStatusDisabled {
-		user.Status = reevaluateUserQuotaStatus(user, now)
-	}
-	return nil
-}
-
-func userPatchAffectsLiveSync(prev store.User, cur *store.User) bool {
-	statusAffectsLive := prev.Status != cur.Status && (prev.Status == xray.UserStatusActive || cur.Status == xray.UserStatusActive)
-	activeConfigChanged := cur.Status == xray.UserStatusActive &&
-		(prev.AssignedSlot != cur.AssignedSlot || prev.VLESSUUID != cur.VLESSUUID || prev.AllowDirect != cur.AllowDirect || prev.Username != cur.Username)
-	return statusAffectsLive || activeConfigChanged
 }
 
 func (s *Server) handlePatchUser(w http.ResponseWriter, r *http.Request, ac *auth.AuthContext, id int64) {
@@ -804,58 +874,72 @@ func (s *Server) handlePatchUser(w http.ResponseWriter, r *http.Request, ac *aut
 		handleDecodeError(w, err)
 		return
 	}
-
-	user, err := s.store.GetUserByID(r.Context(), id)
+	ctx := r.Context()
+	user, err := s.store.GetUserByID(ctx, id)
 	if err != nil {
 		writeStoreError(w, err, "user not found", "")
 		return
 	}
-	prev := *user
+	prevStatus := user.Status
 
 	if err := applyPatchUserIdentity(user, req); err != nil {
 		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
 		return
 	}
-	if err := applyPatchUserQuota(user, req, s.now().UTC()); err != nil {
-		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
-		return
-	}
-	if err := s.store.UpdateUser(r.Context(), user); err != nil {
+	if err := s.store.UpdateUser(ctx, user); err != nil {
 		writeStoreError(w, err, "user not found", "user with this username already exists")
 		return
 	}
-
-	auditMeta := map[string]any{
-		"username":      user.Username,
-		"status":        user.Status,
-		"assigned_slot": user.AssignedSlot,
-		"reset_traffic": req.ResetTraffic,
-	}
-	if userPatchAffectsLiveSync(prev, user) {
-		s.maybeSyncUsersLive(w, r, "user.update", user.ID, auditMeta)
-	}
-	_ = s.auth.Audit().Record(r.Context(), ac.Admin.Username, "user.update", "user", strconv.FormatInt(user.ID, 10), auditMeta)
-	writeJSON(w, http.StatusOK, userToDTO(*user, s.subPreviewer))
-}
-
-func (s *Server) handleDeleteUser(w http.ResponseWriter, r *http.Request, ac *auth.AuthContext, id int64) {
-	existing, err := s.store.GetUserByID(r.Context(), id)
+	detail, err := s.buildUserDetailDTO(ctx, user.ID)
 	if err != nil {
 		writeStoreError(w, err, "user not found", "")
 		return
 	}
-	if err := s.store.DeleteUser(r.Context(), id); err != nil {
+
+	auditMeta := map[string]any{
+		"username": user.Username,
+		"status":   user.Status,
+	}
+	if prevStatus != user.Status && hasStatusActiveSubscription(detail.Subscriptions) {
+		s.maybeSyncUsersLive(w, r, "user.update", user.ID, auditMeta)
+	}
+	_ = s.auth.Audit().Record(ctx, ac.Admin.Username, "user.update", "user", strconv.FormatInt(user.ID, 10), auditMeta)
+	writeJSON(w, http.StatusOK, detail)
+}
+
+func hasStatusActiveSubscription(subs []SubscriptionDTO) bool {
+	for _, subRec := range subs {
+		if subRec.Status == xray.UserStatusActive {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *Server) handleDeleteUser(w http.ResponseWriter, r *http.Request, ac *auth.AuthContext, id int64) {
+	ctx := r.Context()
+	existing, err := s.store.GetUserByID(ctx, id)
+	if err != nil {
 		writeStoreError(w, err, "user not found", "")
 		return
 	}
-	auditMeta := map[string]any{}
+	hadActiveSubs := false
 	if existing.Status == xray.UserStatusActive {
+		if activeSubs, listErr := s.store.ListSubscriptions(ctx, store.SubscriptionFilter{UserID: &id, Status: xray.UserStatusActive}); listErr == nil && len(activeSubs) > 0 {
+			hadActiveSubs = true
+		}
+	}
+	if err := s.store.DeleteUser(ctx, id); err != nil {
+		writeStoreError(w, err, "user not found", "")
+		return
+	}
+	auditMeta := map[string]any{
+		"username": existing.Username,
+	}
+	if hadActiveSubs {
 		s.maybeSyncUsersLive(w, r, "user.delete", id, auditMeta)
 	}
-	if len(auditMeta) == 0 {
-		auditMeta = nil
-	}
-	_ = s.auth.Audit().Record(r.Context(), ac.Admin.Username, "user.delete", "user", strconv.FormatInt(id, 10), auditMeta)
+	_ = s.auth.Audit().Record(ctx, ac.Admin.Username, "user.delete", "user", strconv.FormatInt(id, 10), auditMeta)
 	writeJSON(w, http.StatusOK, OKResponse{OK: true})
 }
 
@@ -898,19 +982,6 @@ func canonicalMonitorIP(raw string) string {
 	return trimmed
 }
 
-func reevaluateUserQuotaStatus(u *store.User, now time.Time) string {
-	if u.Status == xray.UserStatusDisabled {
-		return xray.UserStatusDisabled
-	}
-	if u.ExpireAt != nil && !u.ExpireAt.IsZero() && !now.Before(u.ExpireAt.UTC()) {
-		return xray.UserStatusExpired
-	}
-	if u.TrafficLimitBytes > 0 && u.TrafficUsedBytes >= u.TrafficLimitBytes {
-		return xray.UserStatusLimited
-	}
-	return xray.UserStatusActive
-}
-
 // maybeSyncUsersLive invokes SyncUsersLive on s.nodes when the wired NodeController
 // supports live user synchronization. Sync failures are logged and surfaced via
 // X-Waygate-Sync-Warning and audit metadata without rolling back the persisted DB mutation.
@@ -937,90 +1008,6 @@ func (s *Server) maybeSyncUsersLive(w http.ResponseWriter, r *http.Request, acti
 	if auditMeta != nil {
 		auditMeta["live_sync_ok"] = true
 	}
-}
-
-func (s *Server) routeUserRotateToken(w http.ResponseWriter, r *http.Request) {
-	ac, ok := s.requireAuth(w, r)
-	if !ok {
-		return
-	}
-	if r.Method != http.MethodPost {
-		writeMethodNotAllowed(w, http.MethodPost)
-		return
-	}
-	id, err := parsePositiveID(r.PathValue("id"))
-	if err != nil {
-		writeError(w, http.StatusBadRequest, "bad_request", "invalid user id")
-		return
-	}
-	var empty struct{}
-	if err := decodeStrictJSON(w, r, &empty, true); err != nil {
-		handleDecodeError(w, err)
-		return
-	}
-
-	newToken, err := crypto.RandomToken(16)
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "internal_error", "failed to generate subscription token")
-		return
-	}
-	if err := s.store.RotateUserSubToken(r.Context(), id, newToken); err != nil {
-		writeStoreError(w, err, "user not found", "")
-		return
-	}
-
-	user, err := s.store.GetUserByID(r.Context(), id)
-	if err != nil {
-		writeStoreError(w, err, "user not found", "")
-		return
-	}
-	_ = s.auth.Audit().Record(r.Context(), ac.Admin.Username, "user.rotate_token", "user", strconv.FormatInt(id, 10), map[string]any{
-		"username": user.Username,
-	})
-	writeJSON(w, http.StatusOK, userToDTO(*user, s.subPreviewer))
-}
-
-func (s *Server) routeUserSubscription(w http.ResponseWriter, r *http.Request) {
-	if _, ok := s.requireAuth(w, r); !ok {
-		return
-	}
-	if r.Method != http.MethodGet {
-		writeMethodNotAllowed(w, http.MethodGet)
-		return
-	}
-	id, err := parsePositiveID(r.PathValue("id"))
-	if err != nil {
-		writeError(w, http.StatusBadRequest, "bad_request", "invalid user id")
-		return
-	}
-
-	user, err := s.store.GetUserByID(r.Context(), id)
-	if err != nil {
-		writeStoreError(w, err, "user not found", "")
-		return
-	}
-
-	subURL := s.subPreviewer.BuildSubURL(user.SubToken)
-	qrSVG, err := s.subPreviewer.RenderQRSVG(subURL)
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "internal_error", "failed to render subscription QR")
-		return
-	}
-
-	sep := "?"
-	if strings.Contains(subURL, "?") {
-		sep = "&"
-	}
-	writeJSON(w, http.StatusOK, SubscriptionPreviewDTO{
-		SubURL: subURL,
-		Formats: SubscriptionFormatsDTO{
-			VLESS:   subURL + sep + "format=vless",
-			SingBox: subURL + sep + "format=singbox",
-			Clash:   subURL + sep + "format=clash",
-			HTML:    subURL + sep + "format=html",
-		},
-		QRSVG: qrSVG,
-	})
 }
 
 func (s *Server) validateNodeModel(ctx context.Context, n *store.Node) error {
@@ -1334,13 +1321,28 @@ func hasControlChars(s string) bool {
 	return false
 }
 
-func isValidUserStatus(status string) bool {
+func isValidAccountStatus(status string) bool {
+	return status == xray.UserStatusActive || status == xray.UserStatusDisabled
+}
+
+func isValidSubscriptionStatus(status string) bool {
 	switch status {
 	case xray.UserStatusActive, xray.UserStatusDisabled, xray.UserStatusExpired, xray.UserStatusLimited:
 		return true
 	default:
 		return false
 	}
+}
+
+func validateSubscriptionName(raw string) (string, error) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return "default", nil
+	}
+	if len(trimmed) > 64 || hasControlChars(trimmed) || strings.ContainsAny(trimmed, "/\\") {
+		return "", errors.New("invalid subscription name")
+	}
+	return trimmed, nil
 }
 
 func isValidTrafficResetStrategy(s string) bool {

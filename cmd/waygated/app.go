@@ -179,9 +179,10 @@ type App struct {
 	agentClientFactory clustersync.AgentClientFactory
 	syncer             *clustersync.ClusterSyncer
 	upstreamMgr        *upstream.Manager
+	settingsMgr        *server.RuntimeSettingsManager
+	telegramMgr        *reloadableTelegramManager
 	alertEngine        *metrics.AlertEngine
 	collector          *metrics.Collector
-	telegramBot        *notify.TelegramBot
 	ipMonitor          *ipmgmt.Monitor
 	rotationMgr        *ipmgmt.RotationManager
 	providerHTTPClient *http.Client
@@ -249,20 +250,17 @@ func NewApp(cfg *config.Config, opts ...AppOption) (*App, error) {
 	}
 	cleanups = append(cleanups, func() { _ = a.store.Close() })
 
+	if err := a.initSettingsAndTelegram(&o); err != nil {
+		return nil, err
+	}
+	cleanups = append(cleanups, func() { a.telegramMgr.Stop() })
+
 	if err := a.initSyncAndUpstreams(&o, defaults.resolveIPs); err != nil {
 		return nil, err
 	}
 	cleanups = append(cleanups, func() { a.syncer.Close() })
 
-	notifier, err := a.initTelegramBot(&o)
-	if err != nil {
-		return nil, err
-	}
-	if a.telegramBot != nil {
-		cleanups = append(cleanups, func() { a.telegramBot.CloseIdleConnections() })
-	}
-
-	if err := a.initMetricsAndAlerts(notifier); err != nil {
+	if err := a.initMetricsAndAlerts(a.telegramMgr); err != nil {
 		return nil, err
 	}
 
@@ -420,6 +418,7 @@ func (a *App) initSyncAndUpstreams(o *appOptions, resolveIPs func(context.Contex
 		Clock:             a.clock,
 		DefaultRelayLabel: a.cfg.DefaultRelayLabel,
 		DefaultExitLabel:  a.cfg.DefaultExitLabel,
+		DefaultLabelsFunc: a.settingsMgr.CurrentDefaultLabels,
 		ResolveIPs:        resolveIPs,
 	})
 	if err != nil {
@@ -453,37 +452,64 @@ func (a *App) initSyncAndUpstreams(o *appOptions, resolveIPs func(context.Contex
 	return nil
 }
 
-func (a *App) initTelegramBot(o *appOptions) (metrics.Notifier, error) {
-	if !a.cfg.Telegram.Enabled {
-		return nil, nil
+func (a *App) initSettingsAndTelegram(o *appOptions) error {
+	subPrefix := strings.TrimSpace(a.cfg.SubPrefix)
+	if subPrefix == "" {
+		subPrefix = "sub"
 	}
+	templateHTML, err := a.cfg.LoadSubPageTemplate()
+	if err != nil {
+		return fmt.Errorf("waygated: load sub_page_template_file: %w", err)
+	}
+
 	token := a.cfg.Telegram.BotToken()
-	if token == "" {
-		var err error
+	if a.cfg.Telegram.Enabled && token == "" {
 		token, err = a.cfg.Telegram.LoadBotToken()
 		if err != nil {
-			return nil, fmt.Errorf("waygated: load telegram bot token: %w", err)
+			return fmt.Errorf("waygated: load telegram bot token: %w", err)
 		}
 	}
 	tgBaseURL := a.cfg.Telegram.APIBaseURL
 	if o.telegramBaseURL != "" {
 		tgBaseURL = o.telegramBaseURL
 	}
-	bot, err := notify.NewTelegramBot(notify.TelegramConfig{
-		Token:             token,
-		BaseURL:           tgBaseURL,
-		AllowLoopbackHTTP: o.telegramBaseURL != "",
-		AllowedChatIDs:    a.cfg.Telegram.AllowedChatIDs,
-		PollTimeout:       o.telegramPollTimeout,
-		OnError: func(bgErr error) {
-			a.logger.Warn("telegram bot error", "error", bgErr.Error())
+
+	tgMgr := newReloadableTelegramManager(&telegramStatusProvider{store: a.store, now: a.clock}, o.telegramPollTimeout, func(bgErr error) {
+		a.logger.Warn("telegram bot error", "error", bgErr.Error())
+	})
+	settingsMgr, err := server.NewRuntimeSettingsManager(server.RuntimeSettingsConfig{
+		Store:  a.store,
+		Cipher: a.box,
+		General: clustersync.GeneralSettings{
+			SubBaseURL:         a.cfg.SubBaseURL,
+			SubPrefix:          subPrefix,
+			ProfileTitle:       a.cfg.ProfileTitle,
+			ProfileUpdateHours: a.cfg.ProfileUpdateHours,
+			DefaultRelayLabel:  a.cfg.DefaultRelayLabel,
+			DefaultExitLabel:   a.cfg.DefaultExitLabel,
 		},
-	}, &telegramStatusProvider{store: a.store, now: a.clock})
+		Telegram: server.TelegramRuntimeConfig{
+			Enabled:           a.cfg.Telegram.Enabled,
+			BotToken:          token,
+			AllowedChatIDs:    a.cfg.Telegram.AllowedChatIDs,
+			APIBaseURL:        tgBaseURL,
+			AllowLoopbackHTTP: o.telegramBaseURL != "",
+		},
+		SubPageTemplateHTML:       templateHTML,
+		AllowLoopbackTelegramHTTP: o.telegramBaseURL != "",
+		ValidateTelegram:          tgMgr.ValidateConfig,
+		OnTelegramReload:          tgMgr.Reload,
+	})
 	if err != nil {
-		return nil, fmt.Errorf("waygated: init telegram bot: %w", err)
+		return fmt.Errorf("waygated: init runtime settings manager: %w", err)
 	}
-	a.telegramBot = bot
-	return bot, nil
+	if err := tgMgr.Reload(context.Background(), settingsMgr.CurrentTelegramConfig()); err != nil {
+		return err
+	}
+
+	a.telegramMgr = tgMgr
+	a.settingsMgr = settingsMgr
+	return nil
 }
 
 func (a *App) initMetricsAndAlerts(notifier metrics.Notifier) error {
@@ -615,10 +641,6 @@ func (a *App) initAdminHTTPServer(o *appOptions, subPrefix string, resolveIPs fu
 		return nil, err
 	}
 
-	var notifyTester server.NotifyTester
-	if a.telegramBot != nil {
-		notifyTester = a.telegramBot
-	}
 	adminSrv, err := server.New(server.Config{
 		Store:            a.store,
 		Auth:             a.authMgr,
@@ -636,11 +658,16 @@ func (a *App) initAdminHTTPServer(o *appOptions, subPrefix string, resolveIPs fu
 			monitor:  a.ipMonitor,
 			rotation: a.rotationMgr,
 		},
-		Notify:             notifyTester,
+		Notify:             a.telegramMgr,
 		BackupDir:          filepath.Join(a.cfg.DataDir, "backups"),
-		SubPreviewer:       subPreviewerAdapter{baseURL: a.cfg.SubBaseURL, prefix: subPrefix},
+		SubPreviewer:       a.settingsMgr,
+		Settings:           a.settingsMgr,
 		SubBaseURL:         a.cfg.SubBaseURL,
 		SubPrefix:          subPrefix,
+		ProfileTitle:       a.cfg.ProfileTitle,
+		ProfileUpdateHours: a.cfg.ProfileUpdateHours,
+		DefaultRelayLabel:  a.cfg.DefaultRelayLabel,
+		DefaultExitLabel:   a.cfg.DefaultExitLabel,
 		WebFS:              webFS,
 		WebEmbedded:        &webEmbedded,
 		ResolveIPs:         resolveIPs,
@@ -665,14 +692,16 @@ func (a *App) initAdminHTTPServer(o *appOptions, subPrefix string, resolveIPs fu
 
 func (a *App) initSubHTTPServer(o *appOptions, subPrefix string) (*http.Server, error) {
 	subProvider, err := clustersync.NewSubProvider(clustersync.SubProviderConfig{
-		Store:              a.store,
-		SubBaseURL:         a.cfg.SubBaseURL,
-		SubPrefix:          subPrefix,
-		ProfileTitle:       a.cfg.ProfileTitle,
-		ProfileUpdateHours: a.cfg.ProfileUpdateHours,
-		DefaultRelayLabel:  a.cfg.DefaultRelayLabel,
-		DefaultExitLabel:   a.cfg.DefaultExitLabel,
-		Clock:              a.clock,
+		Store:               a.store,
+		SubBaseURL:          a.cfg.SubBaseURL,
+		SubPrefix:           subPrefix,
+		ProfileTitle:        a.cfg.ProfileTitle,
+		ProfileUpdateHours:  a.cfg.ProfileUpdateHours,
+		DefaultRelayLabel:   a.cfg.DefaultRelayLabel,
+		DefaultExitLabel:    a.cfg.DefaultExitLabel,
+		GeneralSettingsFunc: a.settingsMgr.CurrentGeneralSettings,
+		PageConfigFunc:      a.settingsMgr.CurrentPageConfig,
+		Clock:               a.clock,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("waygated: init subscription provider: %w", err)
@@ -682,6 +711,7 @@ func (a *App) initSubHTTPServer(o *appOptions, subPrefix string) (*http.Server, 
 		sub.WithClock(a.clock),
 		sub.WithLogger(a.logger),
 		sub.WithTrustProxy(a.cfg.TrustProxyClient),
+		sub.WithDynamicConfig(a.settingsMgr.CurrentDynamicHandlerConfig),
 	}
 	if o.strictSingBoxTransport {
 		subOpts = append(subOpts, sub.WithStrictSingBoxTransport(true))
@@ -740,7 +770,7 @@ func (a *App) Start(ctx context.Context) error {
 	a.logger.Info("waygated started",
 		"admin_addr", a.adminAddr,
 		"sub_addr", a.subAddr,
-		"telegram_enabled", a.telegramBot != nil,
+		"telegram_enabled", a.TelegramBot() != nil,
 	)
 	return nil
 }
@@ -804,9 +834,7 @@ func (a *App) launchBackgroundLoops(runCtx context.Context, adminLn, subLn net.L
 	a.spawnLoop(func() { _ = a.ipMonitor.Run(runCtx, a.listMonitoredNodes) })
 	a.spawnLoop(func() { a.runSessionCleanupLoop(runCtx) })
 	a.spawnLoop(func() { a.runDriftReconcileLoop(runCtx) })
-	if a.telegramBot != nil {
-		a.spawnLoop(func() { _ = a.telegramBot.Run(runCtx) })
-	}
+	a.telegramMgr.Start(runCtx)
 }
 
 // Close gracefully stops background loops, shuts down both HTTP servers, waits for
@@ -873,8 +901,8 @@ func (a *App) closeResources() error {
 	if a.syncer != nil {
 		a.syncer.Close()
 	}
-	if a.telegramBot != nil {
-		a.telegramBot.CloseIdleConnections()
+	if a.telegramMgr != nil {
+		a.telegramMgr.Stop()
 	}
 	if a.providerHTTPClient != nil {
 		a.providerHTTPClient.CloseIdleConnections()
@@ -919,7 +947,7 @@ func (a *App) Collector() *metrics.Collector { return a.collector }
 func (a *App) AlertEngine() *metrics.AlertEngine { return a.alertEngine }
 
 // TelegramBot returns the configured Telegram bot (or nil when disabled).
-func (a *App) TelegramBot() *notify.TelegramBot { return a.telegramBot }
+func (a *App) TelegramBot() *notify.TelegramBot { return a.telegramMgr.Bot() }
 
 // IPMonitor returns the IPv4/IPv6 health monitor.
 func (a *App) IPMonitor() *ipmgmt.Monitor { return a.ipMonitor }

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import type { WaygateApiClient } from "../api/client";
-import type { UserDTO, UserStatus, UserSubscriptionDTO } from "../api/types";
+import type { SubscriptionDTO, SubscriptionStatus, UserSubscriptionDTO } from "../api/types";
 import { PlusIcon, RefreshIcon } from "../components/Icons";
 import { StatusBanners } from "../components/StatusBanners";
 import { addDaysISO, copyTextToClipboard } from "../utils/format";
@@ -16,16 +16,16 @@ import { SubscriptionModal, UserFormModal, UsersTable } from "./UsersSections";
 
 interface UsersPageProps {
   api: WaygateApiClient;
-  initialUsers?: UserDTO[];
+  initialUsers?: SubscriptionDTO[];
   initialSubscription?: {
-    user: UserDTO;
+    user: SubscriptionDTO;
     data: UserSubscriptionDTO;
   } | null;
-  initialEditingUser?: UserDTO | null;
+  initialEditingUser?: SubscriptionDTO | null;
 }
 
-function useUsersData(api: WaygateApiClient, initialUsers?: UserDTO[]) {
-  const [users, setUsers] = useState<UserDTO[]>(initialUsers ?? []);
+function useUsersData(api: WaygateApiClient, initialUsers?: SubscriptionDTO[]) {
+  const [users, setUsers] = useState<SubscriptionDTO[]>(initialUsers ?? []);
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [slotFilter, setSlotFilter] = useState<string>("all");
@@ -36,7 +36,7 @@ function useUsersData(api: WaygateApiClient, initialUsers?: UserDTO[]) {
     setLoading(true);
     setError(null);
     try {
-      const res = await api.listUsers(buildUserListParams(statusFilter, slotFilter));
+      const res = await api.listSubscriptions(buildUserListParams(statusFilter, slotFilter));
       setUsers(res.items);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Не удалось загрузить пользователей");
@@ -52,7 +52,7 @@ function useUsersData(api: WaygateApiClient, initialUsers?: UserDTO[]) {
     let cancelled = false;
     void (async () => {
       try {
-        const res = await api.listUsers(buildUserListParams(statusFilter, slotFilter));
+        const res = await api.listSubscriptions(buildUserListParams(statusFilter, slotFilter));
         if (!cancelled) {
           setError(null);
           setUsers(res.items);
@@ -118,8 +118,8 @@ function useUserModals(
   loadUsers: () => Promise<void>,
   setError: (msg: string | null) => void,
   setNotice: (msg: string | null) => void,
-  initialEditingUser: UserDTO | null,
-  initialSubscription: { user: UserDTO; data: UserSubscriptionDTO } | null
+  initialEditingUser: SubscriptionDTO | null,
+  initialSubscription: { user: SubscriptionDTO; data: UserSubscriptionDTO } | null
 ) {
   const [formOpen, setFormOpen] = useState(initialEditingUser !== null);
   const [formState, setFormState] = useState<UserFormState>(
@@ -127,7 +127,7 @@ function useUserModals(
   );
   const [saving, setSaving] = useState(false);
 
-  const [subModalUser, setSubModalUser] = useState<UserDTO | null>(
+  const [subModalUser, setSubModalUser] = useState<SubscriptionDTO | null>(
     initialSubscription?.user ?? null
   );
   const [subData, setSubData] = useState<UserSubscriptionDTO | null>(
@@ -141,13 +141,20 @@ function useUserModals(
     setSaving(true);
     setError(null);
     const payload = buildUserPayload(formState);
+    const username = formState.username.trim();
     try {
       if (formState.id === null) {
-        await api.createUser(payload);
-        setNotice(`Пользователь «${payload.username}» создан.`);
+        await api.createUser({
+          username,
+          initial_subscription: {
+            name: "default",
+            ...payload
+          }
+        });
+        setNotice(`Пользователь «${username}» создан.`);
       } else {
-        await api.updateUser(formState.id, payload);
-        setNotice(`Пользователь «${payload.username}» обновлён.`);
+        await api.updateSubscription(formState.id, payload);
+        setNotice(`Пользователь «${username}» обновлён.`);
       }
       setFormOpen(false);
       await loadUsers();
@@ -158,14 +165,14 @@ function useUserModals(
     }
   }
 
-  async function handleOpenSubscription(user: UserDTO) {
+  async function handleOpenSubscription(user: SubscriptionDTO) {
     setSubModalUser(user);
     setSubData(null);
     setSubTab("vless");
     setSubLoading(true);
     setError(null);
     try {
-      setSubData(await api.getUserSubscription(user.id));
+      setSubData(await api.getSubscriptionLinks(user.id));
     } catch (err) {
       setError(err instanceof Error ? err.message : "Не удалось загрузить подписку");
     } finally {
@@ -212,10 +219,10 @@ function useUserRowActions(
     }
   }
 
-  function handleExtend30d(user: UserDTO) {
+  function handleExtend30d(user: SubscriptionDTO) {
     void runAction(
       () =>
-        api.updateUser(user.id, {
+        api.updateSubscription(user.id, {
           expire_at: addDaysISO(user.expire_at, 30),
           status: user.status === "expired" ? "active" : user.status
         }),
@@ -224,10 +231,10 @@ function useUserRowActions(
     );
   }
 
-  function handleResetTraffic(user: UserDTO) {
+  function handleResetTraffic(user: SubscriptionDTO) {
     void runAction(
       () =>
-        api.updateUser(user.id, {
+        api.updateSubscription(user.id, {
           reset_traffic: true,
           status: user.status === "limited" ? "active" : user.status
         }),
@@ -236,26 +243,26 @@ function useUserRowActions(
     );
   }
 
-  function handleToggleStatus(user: UserDTO) {
-    const nextStatus: UserStatus = user.status === "disabled" ? "active" : "disabled";
+  function handleToggleStatus(user: SubscriptionDTO) {
+    const nextStatus: SubscriptionStatus = user.status === "disabled" ? "active" : "disabled";
     void runAction(
-      () => api.updateUser(user.id, { status: nextStatus }),
+      () => api.updateSubscription(user.id, { status: nextStatus }),
       `Пользователь «${user.username}» ${nextStatus === "active" ? "включён" : "отключён"}.`,
       "Не удалось изменить статус"
     );
   }
 
-  function handleRotateToken(user: UserDTO) {
+  function handleRotateToken(user: SubscriptionDTO) {
     void runAction(
-      () => api.rotateUserToken(user.id),
+      () => api.rotateSubscriptionToken(user.id),
       `sub_token для «${user.username}» перевыпущен.`,
       "Не удалось перевыпустить токен"
     );
   }
 
-  function handleDelete(user: UserDTO) {
+  function handleDelete(user: SubscriptionDTO) {
     void runAction(
-      () => api.deleteUser(user.id),
+      () => api.deleteSubscription(user.id),
       `Пользователь «${user.username}» удалён.`,
       "Не удалось удалить пользователя"
     );

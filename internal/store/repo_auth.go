@@ -291,6 +291,50 @@ func (s *Store) DeleteAdmin(ctx context.Context, id int64) error {
 	return requireAffected(res)
 }
 
+// DeleteAdminIfNotLast atomically deletes an admin by ID iff more than one admin exists,
+// returning ErrNotFound when id does not exist or ErrLastAdmin when COUNT(*) <= 1.
+func (s *Store) DeleteAdminIfNotLast(ctx context.Context, id int64) error {
+	if id <= 0 {
+		return fmt.Errorf("%w: admin id must be > 0", ErrInvalidInput)
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("store: begin delete admin tx: %w", err)
+	}
+	committed := false
+	defer func() {
+		if !committed {
+			_ = tx.Rollback()
+		}
+	}()
+
+	var targetID int64
+	if err := tx.QueryRowContext(ctx, `SELECT id FROM admins WHERE id = ?`, id).Scan(&targetID); err != nil {
+		return mapDBError("store: check admin exists for delete", err)
+	}
+
+	var total int
+	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM admins`).Scan(&total); err != nil {
+		return mapDBError("store: count admins for delete", err)
+	}
+	if total <= 1 {
+		return ErrLastAdmin
+	}
+
+	res, err := tx.ExecContext(ctx, `DELETE FROM admins WHERE id = ?`, id)
+	if err != nil {
+		return mapDBError("store: delete admin", err)
+	}
+	if err := requireAffected(res); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("store: commit delete admin tx: %w", err)
+	}
+	committed = true
+	return nil
+}
+
 // CreateSession inserts a new admin session.
 func (s *Store) CreateSession(ctx context.Context, sess *Session) error {
 	if sess == nil || sess.AdminID <= 0 || sess.TokenHash == "" || sess.CSRFToken == "" {

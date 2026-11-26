@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"errors"
 	"io/fs"
 	"net/netip"
 	"strings"
@@ -12,6 +13,9 @@ import (
 	"github.com/prorok210/waygate/internal/sub"
 	"github.com/prorok210/waygate/internal/upstream"
 )
+
+// ErrNotifyDisabled indicates Telegram test delivery was invoked while notifications are disabled.
+var ErrNotifyDisabled = errors.New("server: notifications are disabled")
 
 // NodeController abstracts runtime agent sync, restart, and cluster reconciliation
 // wired in Layer 2 (waygated). When nil, agent-dependent node actions fail closed with 503.
@@ -94,6 +98,18 @@ func (p DefaultSubPreviewer) RenderQRSVG(subURL string) (string, error) {
 	return sub.RenderQRSVG(subURL)
 }
 
+// SettingsService abstracts live runtime general, Telegram, and subscription-page settings.
+type SettingsService interface {
+	GetGeneralSettings(ctx context.Context) (GeneralSettingsDTO, error)
+	UpdateGeneralSettings(ctx context.Context, req UpdateGeneralSettingsRequest) (GeneralSettingsDTO, error)
+	GetTelegramSettings(ctx context.Context) (TelegramSettingsDTO, error)
+	UpdateTelegramSettings(ctx context.Context, req UpdateTelegramSettingsRequest) (TelegramSettingsDTO, error)
+	GetSubscriptionPageSettings(ctx context.Context) (SubscriptionPageSettingsDTO, error)
+	UpdateSubscriptionPageSettings(ctx context.Context, req sub.PageConfig) (SubscriptionPageSettingsDTO, error)
+	PreviewSubscriptionPage(ctx context.Context, override *sub.PageConfig) (SubscriptionPagePreviewResponse, error)
+	ResetSubscriptionPageSettings(ctx context.Context) (SubscriptionPageSettingsDTO, error)
+}
+
 // Config configures the Admin/UI HTTP Server.
 type Config struct {
 	Store            *store.Store
@@ -109,13 +125,19 @@ type Config struct {
 	IP           IPService
 	Notify       NotifyTester
 	SubPreviewer SubPreviewer
+	Settings     SettingsService
 
 	// BackupDir is an optional base directory for atomic 0700 SQLite backup staging.
 	// When empty, os.TempDir() is used via os.MkdirTemp with 0700 permissions and cleanup.
 	BackupDir string
 
-	SubBaseURL string
-	SubPrefix  string
+	SubBaseURL          string
+	SubPrefix           string
+	ProfileTitle        string
+	ProfileUpdateHours  int
+	DefaultRelayLabel   string
+	DefaultExitLabel    string
+	SubPageTemplateHTML string
 
 	// WebFS overrides web.DistFS() (primarily for tests or custom asset wiring).
 	WebFS       fs.FS

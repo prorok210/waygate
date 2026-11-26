@@ -14,7 +14,7 @@ import type {
   ProviderDTO,
   SessionInfoDTO,
   SlotDTO,
-  UserDTO,
+  SubscriptionDTO,
   UserSubscriptionDTO
 } from "../api/types";
 import {
@@ -633,7 +633,9 @@ describe("DashboardPage (Metrics, Charts, Alerts)", () => {
       ],
       active_alerts_count: 1,
       total_users: 25,
-      active_users: 19
+      active_users: 19,
+      total_subscriptions: 25,
+      active_subscriptions: 19
     };
 
     const timeseries: MetricsTimeseriesDTO = {
@@ -744,7 +746,14 @@ describe("DashboardPage (Metrics, Charts, Alerts)", () => {
     const expiredHtml = renderToStaticMarkup(
       <DashboardPage
         api={stubApi}
-        initialSummary={{ nodes: [], active_alerts_count: 0, total_users: 0, active_users: 0 }}
+        initialSummary={{
+          nodes: [],
+          active_alerts_count: 0,
+          total_users: 0,
+          active_users: 0,
+          total_subscriptions: 0,
+          active_subscriptions: 0
+        }}
         initialRules={[expiredRule]}
         initialEvents={[]}
       />
@@ -763,7 +772,14 @@ describe("DashboardPage (Metrics, Charts, Alerts)", () => {
     const activeMuteHtml = renderToStaticMarkup(
       <DashboardPage
         api={stubApi}
-        initialSummary={{ nodes: [], active_alerts_count: 0, total_users: 0, active_users: 0 }}
+        initialSummary={{
+          nodes: [],
+          active_alerts_count: 0,
+          total_users: 0,
+          active_users: 0,
+          total_subscriptions: 0,
+          active_subscriptions: 0
+        }}
         initialRules={[activeMuteRule]}
         initialEvents={[]}
       />
@@ -806,7 +822,9 @@ describe("DashboardPage (Metrics, Charts, Alerts)", () => {
                 ],
                 active_alerts_count: 0,
                 total_users: 5,
-                active_users: 5
+                active_users: 5,
+                total_subscriptions: 5,
+                active_subscriptions: 5
               }),
               { status: 200, headers: { "content-type": "application/json" } }
             )
@@ -933,7 +951,9 @@ describe("DashboardPage (Metrics, Charts, Alerts)", () => {
                 ],
                 active_alerts_count: 0,
                 total_users: 3,
-                active_users: 3
+                active_users: 3,
+                total_subscriptions: 3,
+                active_subscriptions: 3
               }),
               { status: 200, headers: { "content-type": "application/json" } }
             )
@@ -1023,7 +1043,14 @@ describe("DashboardPage (Metrics, Charts, Alerts)", () => {
     const html = renderToStaticMarkup(
       <DashboardPage
         api={stubApi}
-        initialSummary={{ nodes: [], active_alerts_count: 0, total_users: 0, active_users: 0 }}
+        initialSummary={{
+          nodes: [],
+          active_alerts_count: 0,
+          total_users: 0,
+          active_users: 0,
+          total_subscriptions: 0,
+          active_subscriptions: 0
+        }}
         initialRules={[certRule]}
         initialEvents={[]}
         initialRuleModalOpen={true}
@@ -1040,9 +1067,14 @@ describe("DashboardPage (Metrics, Charts, Alerts)", () => {
 
 describe("UsersPage and SafeQrImage", () => {
   it("renders users table, quick actions, and XSS-safe subscription QR modal", () => {
-    const user: UserDTO = {
+    const user: SubscriptionDTO = {
       id: 1,
+      user_id: 1,
       username: "alice",
+      user_display_name: "Alice",
+      user_status: "active",
+      name: "default",
+      xray_email: "alice/default",
       vless_uuid: "11111111-2222-4333-8444-555555555555",
       sub_token: "sub-tok-example-1",
       sub_url: "https://sub.example.com/s/sub-tok-example-1",
@@ -1065,7 +1097,8 @@ describe("UsersPage and SafeQrImage", () => {
         vless: "https://sub.example.com/s/sub-tok-example-1?format=vless",
         singbox: "https://sub.example.com/s/sub-tok-example-1?format=singbox",
         clash: "https://sub.example.com/s/sub-tok-example-1?format=clash",
-        html: "https://sub.example.com/s/sub-tok-example-1?format=html"
+        html: "https://sub.example.com/s/sub-tok-example-1?format=html",
+        json: "https://sub.example.com/s/sub-tok-example-1?format=json"
       },
       qr_svg:
         '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 29 29"><rect width="100%" height="100%" fill="#ffffff"/><path fill="#000000" d="M4 4h7v1h-7z"/></svg>'
@@ -1101,9 +1134,14 @@ describe("UsersPage and SafeQrImage", () => {
   });
 
   it('allows arbitrary fractional GiB traffic limits via step="any" in user modal', () => {
-    const fractionalUser: UserDTO = {
+    const fractionalUser: SubscriptionDTO = {
       id: 7,
+      user_id: 7,
       username: "bob",
+      user_display_name: "Bob",
+      user_status: "active",
+      name: "default",
+      xray_email: "bob/default",
       vless_uuid: "22222222-3333-4444-8555-666666666666",
       sub_token: "sub-tok-example-7",
       sub_url: "https://sub.example.com/s/sub-tok-example-7",
@@ -1734,6 +1772,7 @@ describe("IpProvidersPage (IP Health, Providers, Rotation Wizard)", () => {
       id: 1,
       name: "cf-dns",
       kind: "cloudflare",
+      category: "dns",
       configured_keys: ["api_token", "zone_id"],
       created_at: "2026-04-01T00:00:00Z",
       updated_at: "2026-04-01T00:00:00Z"
@@ -1936,6 +1975,7 @@ describe("IpProvidersPage (IP Health, Providers, Rotation Wizard)", () => {
         id: 1,
         name: "cf-dns",
         kind: "cloudflare",
+        category: "dns",
         configured_keys: ["api_token", "zone_id"],
         created_at: "2026-04-01T00:00:00Z",
         updated_at: "2026-04-01T00:00:00Z"
@@ -1944,6 +1984,7 @@ describe("IpProvidersPage (IP Health, Providers, Rotation Wizard)", () => {
         id: 2,
         name: "hetzner-eu",
         kind: "hetzner",
+        category: "vm",
         configured_keys: ["api_token", "ip_type", "home_location"],
         created_at: "2026-04-01T00:00:00Z",
         updated_at: "2026-04-01T00:00:00Z"
@@ -1952,6 +1993,7 @@ describe("IpProvidersPage (IP Health, Providers, Rotation Wizard)", () => {
         id: 3,
         name: "sprintbox-ru",
         kind: "sprintbox",
+        category: "vm",
         configured_keys: ["api_token", "server_id"],
         created_at: "2026-04-01T00:00:00Z",
         updated_at: "2026-04-01T00:00:00Z"
@@ -1960,6 +2002,7 @@ describe("IpProvidersPage (IP Health, Providers, Rotation Wizard)", () => {
         id: 4,
         name: "manual-ops",
         kind: "manual",
+        category: "vm",
         configured_keys: ["label"],
         created_at: "2026-04-01T00:00:00Z",
         updated_at: "2026-04-01T00:00:00Z"

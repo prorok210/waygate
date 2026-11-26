@@ -655,60 +655,81 @@ func TestNodesUsersAndSubscriptionsAPI(t *testing.T) {
 		require.Equal(t, http.StatusBadRequest, r.Code, "expected 400 for reserved username %q on create", reserved)
 	}
 
-	// Users CRUD + rotate-token + subscription preview + QR SVG.
+	// Users CRUD + atomic initial_subscription + multi-sub + rotate-token + subscription preview + QR SVG.
 	exp := time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)
 	uRec := env.doReq(http.MethodPost, "/api/v1/users", map[string]any{
-		"username":               "alice",
-		"traffic_limit_bytes":    1073741824,
-		"traffic_reset_strategy": "month",
-		"expire_at":              exp.Format(time.RFC3339),
-		"assigned_slot":          1,
-		"allow_direct":           true,
-		"note":                   "VIP",
+		"username":     "alice",
+		"display_name": "Alice Smith",
+		"telegram_id":  "@alice_tg",
+		"note":         "VIP Owner",
+		"initial_subscription": map[string]any{
+			"name":                   "phone",
+			"traffic_limit_bytes":    1073741824,
+			"traffic_reset_strategy": "month",
+			"expire_at":              exp.Format(time.RFC3339),
+			"assigned_slot":          1,
+			"allow_direct":           true,
+			"note":                   "VIP phone",
+		},
 	}, sess)
 	require.Equal(t, http.StatusCreated, uRec.Code, "create user failed: %s", uRec.Body.String())
-	var user UserDTO
+	var user UserDetailDTO
 	require.NoError(t, json.Unmarshal(uRec.Body.Bytes(), &user))
-	assert.NotEmpty(t, user.VLESSUUID)
-	assert.NotEmpty(t, user.SubToken)
-	assert.True(t, strings.HasPrefix(user.SubURL, "https://sub.example.com/sub/"))
+	assert.Equal(t, "Alice Smith", user.DisplayName)
+	assert.Equal(t, "@alice_tg", user.TelegramID)
+	assert.Equal(t, 1, user.SubscriptionsCount)
+	require.Len(t, user.Subscriptions, 1)
+	sub1 := user.Subscriptions[0]
+	assert.Equal(t, "phone", sub1.Name)
+	assert.Equal(t, "alice/phone", sub1.XrayEmail)
+	assert.NotEmpty(t, sub1.VLESSUUID)
+	assert.NotEmpty(t, sub1.SubToken)
+	assert.True(t, strings.HasPrefix(sub1.SubURL, "https://sub.example.com/sub/"))
 
 	// List users with filters.
-	ulRec := env.doReq(http.MethodGet, "/api/v1/users?status=active&slot=1", nil, sess)
+	ulRec := env.doReq(http.MethodGet, "/api/v1/users?status=active&search=Alice", nil, sess)
 	require.Equal(t, http.StatusOK, ulRec.Code)
 	assert.Contains(t, ulRec.Body.String(), `"alice"`)
 
-	// Patch user rejects reserved transit usernames.
+	// GET /api/v1/users/{id} returns summary + subscriptions.
 	uidStr := strconv.FormatInt(user.ID, 10)
+	ugRec := env.doReq(http.MethodGet, "/api/v1/users/"+uidStr, nil, sess)
+	require.Equal(t, http.StatusOK, ugRec.Code)
+	var detailGot UserDetailDTO
+	require.NoError(t, json.Unmarshal(ugRec.Body.Bytes(), &detailGot))
+	assert.Len(t, detailGot.Subscriptions, 1)
+
+	// Patch user rejects reserved transit usernames.
 	for _, reserved := range []string{"egress", "egress-0", "EGRESS-1"} {
 		r := env.doReq(http.MethodPatch, "/api/v1/users/"+uidStr, map[string]any{"username": reserved}, sess)
 		require.Equal(t, http.StatusBadRequest, r.Code, "expected 400 for reserved username %q on patch", reserved)
 	}
 
-	// Patch user: clear expire_at with explicit null + reset traffic.
-	require.NoError(t, env.st.AddUserTraffic(context.Background(), user.ID, 5000))
-	upRec := env.doReq(http.MethodPatch, "/api/v1/users/"+uidStr, map[string]any{
+	// Patch subscription: clear expire_at with explicit null + reset traffic.
+	sidStr := strconv.FormatInt(sub1.ID, 10)
+	require.NoError(t, env.st.AddSubscriptionTraffic(context.Background(), sub1.ID, 5000))
+	upRec := env.doReq(http.MethodPatch, "/api/v1/subscriptions/"+sidStr, map[string]any{
 		"expire_at":     nil,
 		"reset_traffic": true,
 		"status":        "disabled",
 	}, sess)
-	require.Equal(t, http.StatusOK, upRec.Code, "patch user failed: %s", upRec.Body.String())
-	var patchedUser UserDTO
-	require.NoError(t, json.Unmarshal(upRec.Body.Bytes(), &patchedUser))
-	assert.Nil(t, patchedUser.ExpireAt)
-	assert.Equal(t, int64(0), patchedUser.TrafficUsedBytes)
-	assert.Equal(t, "disabled", patchedUser.Status)
+	require.Equal(t, http.StatusOK, upRec.Code, "patch subscription failed: %s", upRec.Body.String())
+	var patchedSub SubscriptionDTO
+	require.NoError(t, json.Unmarshal(upRec.Body.Bytes(), &patchedSub))
+	assert.Nil(t, patchedSub.ExpireAt)
+	assert.Equal(t, int64(0), patchedSub.TrafficUsedBytes)
+	assert.Equal(t, "disabled", patchedSub.Status)
 
 	// Rotate subscription token preserves VLESS UUID and updates sub_token & sub_url.
-	rotRec := env.doReq(http.MethodPost, "/api/v1/users/"+uidStr+"/rotate-token", nil, sess)
+	rotRec := env.doReq(http.MethodPost, "/api/v1/subscriptions/"+sidStr+"/rotate-token", nil, sess)
 	require.Equal(t, http.StatusOK, rotRec.Code, "rotate-token failed: %s", rotRec.Body.String())
-	var rotated UserDTO
+	var rotated SubscriptionDTO
 	require.NoError(t, json.Unmarshal(rotRec.Body.Bytes(), &rotated))
-	assert.NotEqual(t, user.SubToken, rotated.SubToken)
-	assert.Equal(t, user.VLESSUUID, rotated.VLESSUUID)
+	assert.NotEqual(t, sub1.SubToken, rotated.SubToken)
+	assert.Equal(t, sub1.VLESSUUID, rotated.VLESSUUID)
 
-	// Subscription preview returns sub_url, all 4 formats, and real <svg QR.
-	subRec := env.doReq(http.MethodGet, "/api/v1/users/"+uidStr+"/subscription", nil, sess)
+	// Subscription preview returns sub_url, all 5 formats (vless, singbox, clash, html, json), and real <svg QR.
+	subRec := env.doReq(http.MethodGet, "/api/v1/subscriptions/"+sidStr+"/subscription", nil, sess)
 	require.Equal(t, http.StatusOK, subRec.Code, "subscription preview failed: %s", subRec.Body.String())
 	var subPrev SubscriptionPreviewDTO
 	require.NoError(t, json.Unmarshal(subRec.Body.Bytes(), &subPrev))
@@ -717,6 +738,7 @@ func TestNodesUsersAndSubscriptionsAPI(t *testing.T) {
 	assert.True(t, strings.HasSuffix(subPrev.Formats.SingBox, "?format=singbox"))
 	assert.True(t, strings.HasSuffix(subPrev.Formats.Clash, "?format=clash"))
 	assert.True(t, strings.HasSuffix(subPrev.Formats.HTML, "?format=html"))
+	assert.True(t, strings.HasSuffix(subPrev.Formats.JSON, "?format=json"))
 	assert.True(t, strings.HasPrefix(subPrev.QRSVG, "<svg"))
 
 	// Delete user & node.
@@ -725,7 +747,7 @@ func TestNodesUsersAndSubscriptionsAPI(t *testing.T) {
 
 	// Verify audit log never recorded node private key, VLESS UUID, or sub_token.
 	auditRec := env.doReq(http.MethodGet, "/api/v1/audit?limit=100", nil, sess)
-	assertNoSecretLeak(t, "cluster audit", auditRec.Body.String(), privKey, user.VLESSUUID, user.SubToken, rotated.SubToken)
+	assertNoSecretLeak(t, "cluster audit", auditRec.Body.String(), privKey, sub1.VLESSUUID, sub1.SubToken, rotated.SubToken)
 }
 
 func setupStoreBackedMockUpstream(t *testing.T, st *store.Store) *MockUpstreamService {
@@ -1584,46 +1606,56 @@ func TestUserMutationsTriggerLiveUserSync(t *testing.T) {
 	})
 	sess := env.fastLogin(t)
 
-	// 1. Creating an active user triggers SyncUsersLive.
+	// 1. Creating an active user with an active initial_subscription triggers SyncUsersLive.
 	r := env.doReq(http.MethodPost, "/api/v1/users", map[string]any{
-		"username":      "live-alice",
-		"status":        "active",
-		"assigned_slot": 0,
-		"allow_direct":  true,
+		"username": "live-alice",
+		"status":   "active",
+		"initial_subscription": map[string]any{
+			"name":          "default",
+			"status":        "active",
+			"assigned_slot": 0,
+			"allow_direct":  true,
+		},
 	}, sess)
 	require.Equal(t, http.StatusCreated, r.Code)
 	assert.Equal(t, 1, nc.liveSyncCalls)
-	var alice UserDTO
+	var alice UserDetailDTO
 	require.NoError(t, json.Unmarshal(r.Body.Bytes(), &alice))
+	require.Len(t, alice.Subscriptions, 1)
 	aliceID := strconv.FormatInt(alice.ID, 10)
+	aliceSubID := strconv.FormatInt(alice.Subscriptions[0].ID, 10)
 
-	// 2. Creating a disabled user does NOT trigger SyncUsersLive.
+	// 2. Creating a disabled user/subscription does NOT trigger SyncUsersLive.
 	r = env.doReq(http.MethodPost, "/api/v1/users", map[string]any{
 		"username": "inactive-bob",
 		"status":   "disabled",
+		"initial_subscription": map[string]any{
+			"name":   "default",
+			"status": "disabled",
+		},
 	}, sess)
 	require.Equal(t, http.StatusCreated, r.Code)
 	assert.Equal(t, 1, nc.liveSyncCalls)
-	var bob UserDTO
+	var bob UserDetailDTO
 	require.NoError(t, json.Unmarshal(r.Body.Bytes(), &bob))
 	bobID := strconv.FormatInt(bob.ID, 10)
 
-	// 3. Patching note-only on active user does NOT trigger SyncUsersLive.
-	r = env.doReq(http.MethodPatch, "/api/v1/users/"+aliceID, map[string]any{"note": "updated note"}, sess)
+	// 3. Patching note-only on active subscription does NOT trigger SyncUsersLive.
+	r = env.doReq(http.MethodPatch, "/api/v1/subscriptions/"+aliceSubID, map[string]any{"note": "updated note"}, sess)
 	require.Equal(t, http.StatusOK, r.Code)
 	assert.Equal(t, 1, nc.liveSyncCalls)
 
-	// 4. Patching assigned_slot on active user triggers SyncUsersLive.
-	r = env.doReq(http.MethodPatch, "/api/v1/users/"+aliceID, map[string]any{"assigned_slot": 1}, sess)
+	// 4. Patching assigned_slot on active subscription triggers SyncUsersLive.
+	r = env.doReq(http.MethodPatch, "/api/v1/subscriptions/"+aliceSubID, map[string]any{"assigned_slot": 1}, sess)
 	require.Equal(t, http.StatusOK, r.Code)
 	assert.Equal(t, 2, nc.liveSyncCalls)
 
-	// 5. Patching allow_direct on active user triggers SyncUsersLive.
-	r = env.doReq(http.MethodPatch, "/api/v1/users/"+aliceID, map[string]any{"allow_direct": false}, sess)
+	// 5. Patching allow_direct on active subscription triggers SyncUsersLive.
+	r = env.doReq(http.MethodPatch, "/api/v1/subscriptions/"+aliceSubID, map[string]any{"allow_direct": false}, sess)
 	require.Equal(t, http.StatusOK, r.Code)
 	assert.Equal(t, 3, nc.liveSyncCalls)
 
-	// 6. Disabling active user triggers SyncUsersLive; deleting disabled bob does NOT.
+	// 6. Disabling parent user (who owns an active subscription) triggers SyncUsersLive; deleting disabled bob does NOT.
 	r = env.doReq(http.MethodPatch, "/api/v1/users/"+aliceID, map[string]any{"status": "disabled"}, sess)
 	require.Equal(t, http.StatusOK, r.Code)
 	assert.Equal(t, 4, nc.liveSyncCalls)
@@ -2152,73 +2184,79 @@ func TestPatchUserReevaluatesQuotaExpiryAndTriggersLiveSync(t *testing.T) {
 	sess := env.fastLogin(t)
 	ctx := context.Background()
 
-	// Create an active user (triggers sync #1).
+	// Create an active user + subscription (triggers sync #1).
 	r := env.doReq(http.MethodPost, "/api/v1/users", map[string]any{
-		"username":            "quota-alice",
-		"status":              "active",
-		"traffic_limit_bytes": 1000,
+		"username": "quota-alice",
+		"status":   "active",
+		"initial_subscription": map[string]any{
+			"name":                "default",
+			"status":              "active",
+			"traffic_limit_bytes": 1000,
+		},
 	}, sess)
 	require.Equal(t, http.StatusCreated, r.Code)
 	assert.Equal(t, 1, nc.liveSyncCalls)
-	var user UserDTO
+	var user UserDetailDTO
 	require.NoError(t, json.Unmarshal(r.Body.Bytes(), &user))
-	uid := strconv.FormatInt(user.ID, 10)
+	require.Len(t, user.Subscriptions, 1)
+	var subDTO SubscriptionDTO
+	sid := strconv.FormatInt(user.Subscriptions[0].ID, 10)
 
-	// 1. Setting expire_at in the past immediately marks user expired and triggers live sync (#2).
+	// 1. Setting expire_at in the past immediately marks subscription expired and triggers live sync (#2).
 	past := env.currentTime().Add(-time.Hour).Format(time.RFC3339)
-	r = env.doReq(http.MethodPatch, "/api/v1/users/"+uid, map[string]any{"expire_at": past}, sess)
+	r = env.doReq(http.MethodPatch, "/api/v1/subscriptions/"+sid, map[string]any{"expire_at": past}, sess)
 	require.Equal(t, http.StatusOK, r.Code)
 	assert.Equal(t, 2, nc.liveSyncCalls)
-	require.NoError(t, json.Unmarshal(r.Body.Bytes(), &user))
-	assert.Equal(t, "expired", user.Status)
+	require.NoError(t, json.Unmarshal(r.Body.Bytes(), &subDTO))
+	assert.Equal(t, "expired", subDTO.Status)
 
-	// 2. Clearing expire_at (null) restores expired user to active and triggers live sync (#3).
-	r = env.doReq(http.MethodPatch, "/api/v1/users/"+uid, map[string]any{"expire_at": nil}, sess)
+	// 2. Clearing expire_at (null) restores expired subscription to active and triggers live sync (#3).
+	r = env.doReq(http.MethodPatch, "/api/v1/subscriptions/"+sid, map[string]any{"expire_at": nil}, sess)
 	require.Equal(t, http.StatusOK, r.Code)
 	assert.Equal(t, 3, nc.liveSyncCalls)
-	require.NoError(t, json.Unmarshal(r.Body.Bytes(), &user))
-	assert.Equal(t, "active", user.Status)
+	require.NoError(t, json.Unmarshal(r.Body.Bytes(), &subDTO))
+	assert.Equal(t, "active", subDTO.Status)
 
-	// 3. Lowering traffic_limit_bytes <= traffic_used_bytes immediately marks user limited and triggers live sync (#4).
-	require.NoError(t, env.st.AddUserTraffic(ctx, user.ID, 600))
-	r = env.doReq(http.MethodPatch, "/api/v1/users/"+uid, map[string]any{"traffic_limit_bytes": 500}, sess)
+	// 3. Lowering traffic_limit_bytes <= traffic_used_bytes immediately marks subscription limited and triggers live sync (#4).
+	require.NoError(t, env.st.AddSubscriptionTraffic(ctx, user.Subscriptions[0].ID, 600))
+	r = env.doReq(http.MethodPatch, "/api/v1/subscriptions/"+sid, map[string]any{"traffic_limit_bytes": 500}, sess)
 	require.Equal(t, http.StatusOK, r.Code)
 	assert.Equal(t, 4, nc.liveSyncCalls)
-	require.NoError(t, json.Unmarshal(r.Body.Bytes(), &user))
-	assert.Equal(t, "limited", user.Status)
+	require.NoError(t, json.Unmarshal(r.Body.Bytes(), &subDTO))
+	assert.Equal(t, "limited", subDTO.Status)
 
-	// 4. Resetting traffic restores limited user to active and triggers live sync (#5).
-	r = env.doReq(http.MethodPatch, "/api/v1/users/"+uid, map[string]any{"reset_traffic": true}, sess)
+	// 4. Resetting traffic restores limited subscription to active and triggers live sync (#5).
+	r = env.doReq(http.MethodPatch, "/api/v1/subscriptions/"+sid, map[string]any{"reset_traffic": true}, sess)
 	require.Equal(t, http.StatusOK, r.Code)
 	assert.Equal(t, 5, nc.liveSyncCalls)
-	require.NoError(t, json.Unmarshal(r.Body.Bytes(), &user))
-	assert.Equal(t, "active", user.Status)
-	assert.Equal(t, int64(0), user.TrafficUsedBytes)
+	require.NoError(t, json.Unmarshal(r.Body.Bytes(), &subDTO))
+	assert.Equal(t, "active", subDTO.Status)
+	assert.Equal(t, int64(0), subDTO.TrafficUsedBytes)
 
 	// 5. Lower limit again -> limited (#6), then raise limit above used -> active (#7).
-	require.NoError(t, env.st.AddUserTraffic(ctx, user.ID, 600))
-	r = env.doReq(http.MethodPatch, "/api/v1/users/"+uid, map[string]any{"traffic_limit_bytes": 600}, sess)
+	require.NoError(t, env.st.AddSubscriptionTraffic(ctx, user.Subscriptions[0].ID, 600))
+	r = env.doReq(http.MethodPatch, "/api/v1/subscriptions/"+sid, map[string]any{"traffic_limit_bytes": 600}, sess)
 	require.Equal(t, http.StatusOK, r.Code)
 	assert.Equal(t, 6, nc.liveSyncCalls)
-	r = env.doReq(http.MethodPatch, "/api/v1/users/"+uid, map[string]any{"traffic_limit_bytes": 2000}, sess)
+	r = env.doReq(http.MethodPatch, "/api/v1/subscriptions/"+sid, map[string]any{"traffic_limit_bytes": 2000}, sess)
 	require.Equal(t, http.StatusOK, r.Code)
 	assert.Equal(t, 7, nc.liveSyncCalls)
-	require.NoError(t, json.Unmarshal(r.Body.Bytes(), &user))
-	assert.Equal(t, "active", user.Status)
+	require.NoError(t, json.Unmarshal(r.Body.Bytes(), &subDTO))
+	assert.Equal(t, "active", subDTO.Status)
 
-	// 6. Manually disabled user must NEVER be auto-activated by expire_at/reset_traffic/limit patches!
-	r = env.doReq(http.MethodPatch, "/api/v1/users/"+uid, map[string]any{"status": "disabled"}, sess)
+	// 6. Manually disabled subscription must NEVER be auto-activated by expire_at/reset_traffic/limit patches!
+	r = env.doReq(http.MethodPatch, "/api/v1/subscriptions/"+sid, map[string]any{"status": "disabled"}, sess)
 	require.Equal(t, http.StatusOK, r.Code)
 	assert.Equal(t, 8, nc.liveSyncCalls)
-	r = env.doReq(http.MethodPatch, "/api/v1/users/"+uid, map[string]any{
+	r = env.doReq(http.MethodPatch, "/api/v1/subscriptions/"+sid, map[string]any{
 		"expire_at":           nil,
 		"reset_traffic":       true,
 		"traffic_limit_bytes": 0,
 	}, sess)
 	require.Equal(t, http.StatusOK, r.Code)
 	assert.Equal(t, 8, nc.liveSyncCalls)
-	require.NoError(t, json.Unmarshal(r.Body.Bytes(), &user))
-	assert.Equal(t, "disabled", user.Status)
+	require.NoError(t, json.Unmarshal(r.Body.Bytes(), &subDTO))
+	assert.Equal(t, "disabled", subDTO.Status)
 }
 
 type mockEvictingNodeController struct {
@@ -3591,4 +3629,265 @@ func TestNodeDisabledExitPinningAndRealityKeyValidation(t *testing.T) {
 	if patchedMatch.RealityPublicKey != kp3.PublicKey {
 		t.Fatalf("PATCH matching reality_public_key = %q, want %q", patchedMatch.RealityPublicKey, kp3.PublicKey)
 	}
+}
+
+func TestWaveEThreeEntityAdminsSlotsProvidersAndSettings(t *testing.T) {
+	tplHTML := "<!DOCTYPE html><html><head><title>{{.Title}}</title></head><body>{{if .IsActive}}{{.SubscriptionURL}}{{else}}{{.InactiveNotice}}{{end}}</body></html>"
+	env := newTestEnv(t, func(cfg *Config) {
+		cfg.SubPageTemplateHTML = tplHTML
+	})
+	sess := env.fastLogin(t)
+	ctx := context.Background()
+
+	// 1. User + multiple subscriptions + disabled parent blocks SubscriptionPreview & summary counts.
+	uRec := env.doReq(http.MethodPost, "/api/v1/users", map[string]any{
+		"username":     "multi-owner",
+		"display_name": "Multi Owner",
+		"telegram_id":  "@multi_owner",
+	}, sess)
+	require.Equal(t, http.StatusCreated, uRec.Code)
+	var owner UserDetailDTO
+	require.NoError(t, json.Unmarshal(uRec.Body.Bytes(), &owner))
+	assert.Empty(t, owner.Subscriptions)
+
+	s1Rec := env.doReq(http.MethodPost, "/api/v1/subscriptions", map[string]any{
+		"user_id": owner.ID,
+		"name":    "Phone",
+	}, sess)
+	require.Equal(t, http.StatusCreated, s1Rec.Code)
+	var sub1 SubscriptionDTO
+	require.NoError(t, json.Unmarshal(s1Rec.Body.Bytes(), &sub1))
+	assert.Equal(t, "multi-owner/Phone", sub1.XrayEmail)
+
+	s2Rec := env.doReq(http.MethodPost, "/api/v1/subscriptions", map[string]any{
+		"user_id":       owner.ID,
+		"name":          "Laptop",
+		"assigned_slot": 1,
+		"allow_direct":  false,
+	}, sess)
+	require.Equal(t, http.StatusCreated, s2Rec.Code)
+	var sub2 SubscriptionDTO
+	require.NoError(t, json.Unmarshal(s2Rec.Body.Bytes(), &sub2))
+	assert.Equal(t, "multi-owner/Laptop", sub2.XrayEmail)
+
+	// Duplicate subscription name for same user returns 409 conflict.
+	dupSub := env.doReq(http.MethodPost, "/api/v1/subscriptions", map[string]any{
+		"user_id": owner.ID,
+		"name":    "Phone",
+	}, sess)
+	require.Equal(t, http.StatusConflict, dupSub.Code)
+
+	// GET /api/v1/metrics/summary tracks both users and active subscriptions.
+	sumRec := env.doReq(http.MethodGet, "/api/v1/metrics/summary", nil, sess)
+	require.Equal(t, http.StatusOK, sumRec.Code)
+	var sum MetricsSummaryResponse
+	require.NoError(t, json.Unmarshal(sumRec.Body.Bytes(), &sum))
+	assert.Equal(t, 1, sum.TotalUsers)
+	assert.Equal(t, 1, sum.ActiveUsers)
+	assert.Equal(t, 2, sum.TotalSubscriptions)
+	assert.Equal(t, 2, sum.ActiveSubscriptions)
+
+	// 2. PATCH /api/v1/slots/{slot} updates slot label (including slot 0) and rejects invalid/missing slot.
+	require.NoError(t, env.st.UpsertEgressSlot(ctx, &store.EgressSlot{
+		Slot:        0,
+		Mode:        "direct",
+		TransitUUID: "11111111-2222-4333-8444-555555555555",
+		Label:       "Direct",
+	}))
+	slotRec := env.doReq(http.MethodPatch, "/api/v1/slots/0", map[string]any{"label": "Primary Direct"}, sess)
+	require.Equal(t, http.StatusOK, slotRec.Code)
+	var slotDTO SlotDTO
+	require.NoError(t, json.Unmarshal(slotRec.Body.Bytes(), &slotDTO))
+	assert.Equal(t, "Primary Direct", slotDTO.Label)
+	require.Equal(t, http.StatusNotFound, env.doReq(http.MethodPatch, "/api/v1/slots/99", map[string]any{"label": "Missing"}, sess).Code)
+
+	// 3. ProviderDTO.category and GET /api/v1/providers?category=vm|dns.
+	require.Equal(t, http.StatusCreated, env.doReq(http.MethodPost, "/api/v1/providers", map[string]any{
+		"name": "vm-manual",
+		"kind": "manual",
+	}, sess).Code)
+	require.Equal(t, http.StatusCreated, env.doReq(http.MethodPost, "/api/v1/providers", map[string]any{
+		"name":   "dns-cf",
+		"kind":   "cloudflare",
+		"config": map[string]string{"api_token": "tok-example", "zone_id": "zone-1"},
+	}, sess).Code)
+	vmListRec := env.doReq(http.MethodGet, "/api/v1/providers?category=vm", nil, sess)
+	require.Equal(t, http.StatusOK, vmListRec.Code)
+	var vmList ListEnvelope[ProviderDTO]
+	require.NoError(t, json.Unmarshal(vmListRec.Body.Bytes(), &vmList))
+	require.Len(t, vmList.Items, 1)
+	assert.Equal(t, "vm", vmList.Items[0].Category)
+	dnsListRec := env.doReq(http.MethodGet, "/api/v1/providers?category=dns", nil, sess)
+	require.Equal(t, http.StatusOK, dnsListRec.Code)
+	var dnsList ListEnvelope[ProviderDTO]
+	require.NoError(t, json.Unmarshal(dnsListRec.Body.Bytes(), &dnsList))
+	require.Len(t, dnsList.Items, 1)
+	assert.Equal(t, "dns", dnsList.Items[0].Category)
+	require.Equal(t, http.StatusBadRequest, env.doReq(http.MethodGet, "/api/v1/providers?category=invalid", nil, sess).Code)
+
+	// 4. Admins CRUD + self-delete 409 + reset-password step-up (with TOTP enforced when acting admin enables TOTP).
+	admListRec := env.doReq(http.MethodGet, "/api/v1/admins", nil, sess)
+	require.Equal(t, http.StatusOK, admListRec.Code)
+	var admList ListEnvelope[AdminDTO]
+	require.NoError(t, json.Unmarshal(admListRec.Body.Bytes(), &admList))
+	require.Len(t, admList.Items, 1)
+	primaryAdminID := strconv.FormatInt(admList.Items[0].ID, 10)
+	// Self-delete returns 409 conflict.
+	require.Equal(t, http.StatusConflict, env.doReq(http.MethodDelete, "/api/v1/admins/"+primaryAdminID, nil, sess).Code)
+
+	tok, err := crypto.RandomToken(12)
+	require.NoError(t, err)
+	opPwd := "OpStrong!" + tok
+	createAdm := env.doReq(http.MethodPost, "/api/v1/admins", map[string]any{
+		"username": "operator2",
+		"password": opPwd,
+	}, sess)
+	require.Equal(t, http.StatusCreated, createAdm.Code)
+	var opAdmin AdminDTO
+	require.NoError(t, json.Unmarshal(createAdm.Body.Bytes(), &opAdmin))
+	opID := strconv.FormatInt(opAdmin.ID, 10)
+
+	// Reset password with wrong current_password returns 400.
+	require.Equal(t, http.StatusBadRequest, env.doReq(http.MethodPost, "/api/v1/admins/"+opID+"/reset-password", map[string]any{
+		"new_password":     "AnotherStrong!" + tok,
+		"current_password": "wrong-current-password",
+	}, sess).Code)
+
+	// Enable TOTP on acting admin and enforce totp_code on reset-password.
+	setupRec := env.doReq(http.MethodPost, "/api/v1/auth/totp/setup", nil, sess)
+	require.Equal(t, http.StatusOK, setupRec.Code)
+	var setupResp TOTPSetupResponse
+	require.NoError(t, json.Unmarshal(setupRec.Body.Bytes(), &setupResp))
+	code1, err := auth.GenerateTOTPCode(setupResp.Secret, env.currentTime())
+	require.NoError(t, err)
+	enRec := env.doReq(http.MethodPost, "/api/v1/auth/totp/enable", map[string]any{"code": code1}, sess)
+	require.Equal(t, http.StatusOK, enRec.Code)
+	var enResp TOTPEnableResponse
+	require.NoError(t, json.Unmarshal(enRec.Body.Bytes(), &enResp))
+	sess = &clientSession{cookies: enRec.Result().Cookies(), csrf: enResp.CSRFToken}
+
+	// Missing totp_code returns 400 invalid_totp.
+	require.Equal(t, http.StatusBadRequest, env.doReq(http.MethodPost, "/api/v1/admins/"+opID+"/reset-password", map[string]any{
+		"new_password":     "ResetWithTOTP!" + tok,
+		"current_password": env.adminPwd,
+	}, sess).Code)
+	env.nowMu.Lock()
+	env.now = env.now.Add(35 * time.Second)
+	env.nowMu.Unlock()
+	code2, err := auth.GenerateTOTPCode(setupResp.Secret, env.currentTime())
+	require.NoError(t, err)
+	require.Equal(t, http.StatusOK, env.doReq(http.MethodPost, "/api/v1/admins/"+opID+"/reset-password", map[string]any{
+		"new_password":     "ResetWithTOTP!" + tok,
+		"current_password": env.adminPwd,
+		"totp_code":        code2,
+	}, sess).Code)
+	require.Equal(t, http.StatusOK, env.doReq(http.MethodDelete, "/api/v1/admins/"+opID, nil, sess).Code)
+
+	// 5. Settings: General placeholder detection + live SubPreviewer update, Telegram token encryption/clear, SubscriptionPage file fallback + preview + reset.
+	genGet := env.doReq(http.MethodGet, "/api/v1/settings/general", nil, sess)
+	require.Equal(t, http.StatusOK, genGet.Code)
+	var genDTO GeneralSettingsDTO
+	require.NoError(t, json.Unmarshal(genGet.Body.Bytes(), &genDTO))
+	assert.True(t, genDTO.SubBaseURLPlaceholder, "example.com must be detected as placeholder")
+
+	// Reject reserved /api prefix and non-HTTPS sub_base_url fail-closed.
+	require.Equal(t, http.StatusBadRequest, env.doReq(http.MethodPut, "/api/v1/settings/general", map[string]any{
+		"profile_title":        "Prod",
+		"profile_update_hours": 12,
+		"sub_base_url":         "https://vpn.mydomain.tld",
+		"sub_prefix":           "/api/sub",
+		"default_relay_label":  "Relay",
+		"default_exit_label":   "Exit",
+	}, sess).Code)
+	require.Equal(t, http.StatusBadRequest, env.doReq(http.MethodPut, "/api/v1/settings/general", map[string]any{
+		"profile_title":        "Prod",
+		"profile_update_hours": 12,
+		"sub_base_url":         "http://127.0.0.1:8091",
+		"sub_prefix":           "/s",
+		"default_relay_label":  "Relay",
+		"default_exit_label":   "Exit",
+	}, sess).Code)
+
+	genPut := env.doReq(http.MethodPut, "/api/v1/settings/general", map[string]any{
+		"profile_title":        "Waygate Prod",
+		"profile_update_hours": 6,
+		"sub_base_url":         "https://vpn.mydomain.tld",
+		"sub_prefix":           "/join",
+		"default_relay_label":  "R",
+		"default_exit_label":   "E",
+	}, sess)
+	require.Equal(t, http.StatusOK, genPut.Code)
+	require.NoError(t, json.Unmarshal(genPut.Body.Bytes(), &genDTO))
+	assert.False(t, genDTO.SubBaseURLPlaceholder)
+	assert.Equal(t, "join", genDTO.SubPrefix)
+
+	// SubPreviewer dynamically reflects new sub_base_url + sub_prefix!
+	linksRec := env.doReq(http.MethodGet, "/api/v1/subscriptions/"+strconv.FormatInt(sub1.ID, 10)+"/subscription", nil, sess)
+	require.Equal(t, http.StatusOK, linksRec.Code)
+	var links SubscriptionPreviewDTO
+	require.NoError(t, json.Unmarshal(linksRec.Body.Bytes(), &links))
+	assert.Equal(t, "https://vpn.mydomain.tld/join/"+sub1.SubToken, links.SubURL)
+
+	// Telegram settings reject SSRF URL and enabling without token; valid PUT stores encrypted token and never exposes it.
+	require.Equal(t, http.StatusBadRequest, env.doReq(http.MethodPut, "/api/v1/settings/telegram", map[string]any{
+		"enabled":          true,
+		"bot_token":        "123456:secret-tok",
+		"allowed_chat_ids": []int64{42},
+		"api_base_url":     "http://127.0.0.1:9999",
+	}, sess).Code)
+	tgTok, err := crypto.RandomToken(16)
+	require.NoError(t, err)
+	tgPut := env.doReq(http.MethodPut, "/api/v1/settings/telegram", map[string]any{
+		"enabled":          true,
+		"bot_token":        "123456:" + tgTok,
+		"allowed_chat_ids": []int64{42},
+		"api_base_url":     "https://api.telegram.org",
+	}, sess)
+	require.Equal(t, http.StatusOK, tgPut.Code)
+	assert.NotContains(t, tgPut.Body.String(), tgTok)
+	var tgDTO TelegramSettingsDTO
+	require.NoError(t, json.Unmarshal(tgPut.Body.Bytes(), &tgDTO))
+	assert.True(t, tgDTO.BotTokenConfigured)
+	require.Equal(t, http.StatusOK, env.doReq(http.MethodPut, "/api/v1/settings/telegram", map[string]any{
+		"enabled":          false,
+		"clear_token":      true,
+		"allowed_chat_ids": []int64{},
+		"api_base_url":     "https://api.telegram.org",
+	}, sess).Code)
+
+	// Subscription page: starts with UsingTemplateFile=true fallback, rejects invalid template fail-closed, supports preview & reset.
+	spGet := env.doReq(http.MethodGet, "/api/v1/settings/subscription-page", nil, sess)
+	require.Equal(t, http.StatusOK, spGet.Code)
+	var spDTO SubscriptionPageSettingsDTO
+	require.NoError(t, json.Unmarshal(spGet.Body.Bytes(), &spDTO))
+	assert.True(t, spDTO.UsingTemplateFile)
+
+	require.Equal(t, http.StatusBadRequest, env.doReq(http.MethodPut, "/api/v1/settings/subscription-page", map[string]any{
+		"custom_template_enabled": true,
+		"custom_template_html":    "<html>{{.InvalidField}}</html>",
+	}, sess).Code)
+	spPut := env.doReq(http.MethodPut, "/api/v1/settings/subscription-page", map[string]any{
+		"title":                   "Custom Brand",
+		"default_lang":            "ru",
+		"default_theme":           "dark",
+		"custom_template_enabled": true,
+		"custom_template_html":    "<!DOCTYPE html><html><body><h1>{{.Title}}</h1><p>{{.SubscriptionURL}}</p></body></html>",
+	}, sess)
+	require.Equal(t, http.StatusOK, spPut.Code)
+	require.NoError(t, json.Unmarshal(spPut.Body.Bytes(), &spDTO))
+	assert.False(t, spDTO.UsingTemplateFile)
+
+	prevRec := env.doReq(http.MethodPost, "/api/v1/settings/subscription-page/preview", map[string]any{}, sess)
+	require.Equal(t, http.StatusOK, prevRec.Code)
+	var prev SubscriptionPagePreviewResponse
+	require.NoError(t, json.Unmarshal(prevRec.Body.Bytes(), &prev))
+	assert.Contains(t, prev.HTML, "<h1>Custom Brand</h1>")
+	assert.Contains(t, prev.HTML, "https://vpn.mydomain.tld/join/sample-preview-token")
+	assert.NotEmpty(t, prev.CSP)
+
+	resetRec := env.doReq(http.MethodPost, "/api/v1/settings/subscription-page/reset", map[string]any{}, sess)
+	require.Equal(t, http.StatusOK, resetRec.Code)
+	require.NoError(t, json.Unmarshal(resetRec.Body.Bytes(), &spDTO))
+	assert.True(t, spDTO.UsingTemplateFile)
+	assert.Empty(t, spDTO.CustomTemplateHTML)
 }

@@ -63,10 +63,14 @@ func extractRegisteredAPIV1Paths(t *testing.T) map[string]struct{} {
 
 	for _, decl := range file.Decls {
 		fn, ok := decl.(*ast.FuncDecl)
-		if !ok || fn.Name.Name != "registerRoutes" || fn.Body == nil {
+		if !ok || fn.Body == nil {
 			continue
 		}
-		foundRegisterRoutes = true
+		if fn.Name.Name == "registerRoutes" {
+			foundRegisterRoutes = true
+		} else if !strings.HasPrefix(fn.Name.Name, "register") || !strings.HasSuffix(fn.Name.Name, "Routes") {
+			continue
+		}
 		ast.Inspect(fn.Body, func(n ast.Node) bool {
 			call, ok := n.(*ast.CallExpr)
 			if !ok || len(call.Args) < 2 {
@@ -122,7 +126,9 @@ func TestOpenAPISpecValidAndRouteParity(t *testing.T) {
 					// endpoints fail fast (400/415) without triggering Argon2id or mutating session.
 					if strings.HasPrefix(tmplPath, "/api/v1/auth/login") ||
 						strings.HasPrefix(tmplPath, "/api/v1/auth/totp") ||
-						tmplPath == "/api/v1/auth/change-password" {
+						tmplPath == "/api/v1/auth/change-password" ||
+						tmplPath == "/api/v1/admins" ||
+						tmplPath == "/api/v1/admins/{id}/reset-password" {
 						extra["Content-Type"] = "text/plain"
 						body = "probe"
 					} else {
@@ -277,8 +283,8 @@ func TestOpenAPIContractAllAdminResources(t *testing.T) {
 	t.Run("Nodes", func(t *testing.T) {
 		testOpenAPINodes(t, h)
 	})
-	t.Run("Users", func(t *testing.T) {
-		testOpenAPIUsers(t, h)
+	t.Run("UsersAndSubscriptions", func(t *testing.T) {
+		testOpenAPIUsersAndSubscriptions(t, h)
 	})
 	t.Run("MetricsAndAlerts", func(t *testing.T) {
 		testOpenAPIMetricsAndAlerts(t, h)
@@ -288,6 +294,9 @@ func TestOpenAPIContractAllAdminResources(t *testing.T) {
 	})
 	t.Run("IPProvidersAndRotations", func(t *testing.T) {
 		testOpenAPIIPProvidersAndRotations(t, h)
+	})
+	t.Run("AdminsAndSettings", func(t *testing.T) {
+		testOpenAPIAdminsAndSettings(t, h)
 	})
 	t.Run("OpsAuditAndErrors", func(t *testing.T) {
 		testOpenAPIOpsAuditAndErrors(t, h)
@@ -490,41 +499,83 @@ func testOpenAPINodes(t *testing.T, h *contractHarness) {
 	h.do(env, http.MethodDelete, "/api/v1/nodes/"+relayIDStr, nil, sess, http.StatusOK)
 }
 
-func testOpenAPIUsers(t *testing.T, h *contractHarness) {
+func testOpenAPIUsersAndSubscriptions(t *testing.T, h *contractHarness) {
 	t.Helper()
 	env := newTestEnv(t)
 	sess := env.fastLogin(t)
 
-	// POST /api/v1/users
+	// POST /api/v1/users (with atomic initial_subscription)
 	createRec := h.do(env, http.MethodPost, "/api/v1/users", map[string]any{
-		"username":               "contract-alice",
-		"status":                 "active",
-		"traffic_limit_bytes":    1073741824,
-		"traffic_reset_strategy": "month",
-		"expire_at":              "2027-01-01T00:00:00Z",
-		"assigned_slot":          1,
-		"allow_direct":           true,
-		"note":                   "contract test user",
+		"username":     "contract-alice",
+		"display_name": "Contract Alice",
+		"telegram_id":  "@contract_alice",
+		"status":       "active",
+		"note":         "contract test user",
+		"initial_subscription": map[string]any{
+			"name":                   "phone",
+			"status":                 "active",
+			"traffic_limit_bytes":    1073741824,
+			"traffic_reset_strategy": "month",
+			"expire_at":              "2027-01-01T00:00:00Z",
+			"assigned_slot":          1,
+			"allow_direct":           true,
+			"note":                   "initial device",
+		},
 	}, sess, http.StatusCreated)
-	var user UserDTO
+	var user UserDetailDTO
 	require.NoError(t, json.Unmarshal(createRec.Body.Bytes(), &user))
 	uidStr := strconv.FormatInt(user.ID, 10)
+	require.Len(t, user.Subscriptions, 1)
 
 	// GET /api/v1/users
-	h.do(env, http.MethodGet, "/api/v1/users?status=active&slot=1", nil, sess, http.StatusOK)
+	h.do(env, http.MethodGet, "/api/v1/users?status=active&search=contract", nil, sess, http.StatusOK)
+
+	// GET /api/v1/users/{id}
+	h.do(env, http.MethodGet, "/api/v1/users/"+uidStr, nil, sess, http.StatusOK)
 
 	// PATCH /api/v1/users/{id}
 	h.do(env, http.MethodPatch, "/api/v1/users/"+uidStr, map[string]any{
-		"expire_at":     nil,
-		"reset_traffic": true,
-		"note":          "updated",
+		"display_name": "Contract Alice Updated",
+		"note":         "updated",
 	}, sess, http.StatusOK)
 
-	// POST /api/v1/users/{id}/rotate-token
-	h.do(env, http.MethodPost, "/api/v1/users/"+uidStr+"/rotate-token", nil, sess, http.StatusOK)
+	// POST /api/v1/subscriptions
+	createSubRec := h.do(env, http.MethodPost, "/api/v1/subscriptions", map[string]any{
+		"user_id":                user.ID,
+		"name":                   "laptop",
+		"status":                 "active",
+		"traffic_limit_bytes":    2147483648,
+		"traffic_reset_strategy": "week",
+		"expire_at":              "2027-02-01T00:00:00Z",
+		"assigned_slot":          0,
+		"allow_direct":           true,
+		"note":                   "second device",
+	}, sess, http.StatusCreated)
+	var subDTO SubscriptionDTO
+	require.NoError(t, json.Unmarshal(createSubRec.Body.Bytes(), &subDTO))
+	sidStr := strconv.FormatInt(subDTO.ID, 10)
 
-	// GET /api/v1/users/{id}/subscription
-	h.do(env, http.MethodGet, "/api/v1/users/"+uidStr+"/subscription", nil, sess, http.StatusOK)
+	// GET /api/v1/subscriptions
+	h.do(env, http.MethodGet, "/api/v1/subscriptions?user_id="+uidStr+"&status=active&slot=0", nil, sess, http.StatusOK)
+
+	// GET /api/v1/subscriptions/{id}
+	h.do(env, http.MethodGet, "/api/v1/subscriptions/"+sidStr, nil, sess, http.StatusOK)
+
+	// PATCH /api/v1/subscriptions/{id}
+	h.do(env, http.MethodPatch, "/api/v1/subscriptions/"+sidStr, map[string]any{
+		"expire_at":     nil,
+		"reset_traffic": true,
+		"note":          "updated device",
+	}, sess, http.StatusOK)
+
+	// POST /api/v1/subscriptions/{id}/rotate-token
+	h.do(env, http.MethodPost, "/api/v1/subscriptions/"+sidStr+"/rotate-token", nil, sess, http.StatusOK)
+
+	// GET /api/v1/subscriptions/{id}/subscription
+	h.do(env, http.MethodGet, "/api/v1/subscriptions/"+sidStr+"/subscription", nil, sess, http.StatusOK)
+
+	// DELETE /api/v1/subscriptions/{id}
+	h.do(env, http.MethodDelete, "/api/v1/subscriptions/"+sidStr, nil, sess, http.StatusOK)
 
 	// DELETE /api/v1/users/{id}
 	h.do(env, http.MethodDelete, "/api/v1/users/"+uidStr, nil, sess, http.StatusOK)
@@ -668,6 +719,11 @@ func testOpenAPISlotsAndUpstreams(t *testing.T, h *contractHarness) {
 	// GET /api/v1/slots
 	h.do(env, http.MethodGet, "/api/v1/slots", nil, sess, http.StatusOK)
 
+	// PATCH /api/v1/slots/{slot}
+	h.do(env, http.MethodPatch, "/api/v1/slots/1", map[string]any{
+		"label": "DE Residential",
+	}, sess, http.StatusOK)
+
 	// POST /api/v1/slots/{slot}/rollback
 	mockUp.EXPECT().RollbackSlot(mock.Anything, "admin", 1).
 		RunAndReturn(func(callCtx context.Context, actor string, slot int) (*store.EgressSlot, error) {
@@ -729,7 +785,7 @@ func testOpenAPIIPProvidersAndRotations(t *testing.T, h *contractHarness) {
 	require.NoError(t, json.Unmarshal(provRec.Body.Bytes(), &prov))
 
 	// GET /api/v1/providers
-	h.do(env, http.MethodGet, "/api/v1/providers", nil, sess, http.StatusOK)
+	h.do(env, http.MethodGet, "/api/v1/providers?category=dns", nil, sess, http.StatusOK)
 
 	// POST /api/v1/ip/checks/run
 	mockIP.EXPECT().RunChecks(mock.Anything, node.ID).
@@ -812,6 +868,75 @@ func testOpenAPIIPProvidersAndRotations(t *testing.T, h *contractHarness) {
 
 	// DELETE /api/v1/providers/{id}
 	h.do(env, http.MethodDelete, "/api/v1/providers/"+strconv.FormatInt(prov.ID, 10), nil, sess, http.StatusOK)
+}
+
+func testOpenAPIAdminsAndSettings(t *testing.T, h *contractHarness) {
+	t.Helper()
+	env := newTestEnv(t)
+	sess := env.fastLogin(t)
+
+	// GET /api/v1/admins
+	h.do(env, http.MethodGet, "/api/v1/admins", nil, sess, http.StatusOK)
+
+	// POST /api/v1/admins
+	tok1, err := crypto.RandomToken(12)
+	require.NoError(t, err)
+	tok2, err := crypto.RandomToken(12)
+	require.NoError(t, err)
+	createAdmRec := h.do(env, http.MethodPost, "/api/v1/admins", map[string]any{
+		"username": "contract-operator",
+		"password": "Op!" + tok1,
+	}, sess, http.StatusCreated)
+	var createdAdm AdminDTO
+	require.NoError(t, json.Unmarshal(createAdmRec.Body.Bytes(), &createdAdm))
+	aidStr := strconv.FormatInt(createdAdm.ID, 10)
+
+	// POST /api/v1/admins/{id}/reset-password
+	h.do(env, http.MethodPost, "/api/v1/admins/"+aidStr+"/reset-password", map[string]any{
+		"new_password":     "Reset!" + tok2,
+		"current_password": env.adminPwd,
+	}, sess, http.StatusOK)
+
+	// DELETE /api/v1/admins/{id}
+	h.do(env, http.MethodDelete, "/api/v1/admins/"+aidStr, nil, sess, http.StatusOK)
+
+	// GET/PUT /api/v1/settings/general
+	h.do(env, http.MethodGet, "/api/v1/settings/general", nil, sess, http.StatusOK)
+	h.do(env, http.MethodPut, "/api/v1/settings/general", map[string]any{
+		"profile_title":        "Waygate Contract",
+		"profile_update_hours": 24,
+		"sub_base_url":         "https://vpn.example.com",
+		"sub_prefix":           "/connect",
+		"default_relay_label":  "Edge",
+		"default_exit_label":   "Core",
+	}, sess, http.StatusOK)
+
+	// GET/PUT /api/v1/settings/telegram
+	h.do(env, http.MethodGet, "/api/v1/settings/telegram", nil, sess, http.StatusOK)
+	tgTok, err := crypto.RandomToken(16)
+	require.NoError(t, err)
+	h.do(env, http.MethodPut, "/api/v1/settings/telegram", map[string]any{
+		"enabled":          true,
+		"bot_token":        "123456:" + tgTok,
+		"allowed_chat_ids": []int64{10001},
+		"api_base_url":     "https://api.telegram.org",
+	}, sess, http.StatusOK)
+
+	// GET/PUT/preview/reset /api/v1/settings/subscription-page
+	h.do(env, http.MethodGet, "/api/v1/settings/subscription-page", nil, sess, http.StatusOK)
+	h.do(env, http.MethodPut, "/api/v1/settings/subscription-page", map[string]any{
+		"title":                   "Custom Sub Title",
+		"subtitle":                "Fast access",
+		"support_url":             "https://support.example.com",
+		"announcement":            "Planned maintenance",
+		"default_lang":            "en",
+		"default_theme":           "dark",
+		"enabled_apps":            []string{"v2rayng", "clash"},
+		"custom_template_enabled": true,
+		"custom_template_html":    "<!DOCTYPE html><html><body>{{.Title}}</body></html>",
+	}, sess, http.StatusOK)
+	h.do(env, http.MethodPost, "/api/v1/settings/subscription-page/preview", map[string]any{}, sess, http.StatusOK)
+	h.do(env, http.MethodPost, "/api/v1/settings/subscription-page/reset", map[string]any{}, sess, http.StatusOK)
 }
 
 func testOpenAPIOpsAuditAndErrors(t *testing.T, h *contractHarness) {

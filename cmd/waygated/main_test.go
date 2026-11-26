@@ -643,15 +643,19 @@ func TestBackupCLI(t *testing.T) {
 	ctx := context.Background()
 	require.NoError(t, ensureDefaultEgressSlot(ctx, st, time.Now().UTC()), "seed default egress slot")
 	_, adminPwd := seedCachedTestAdmin(t, st, time.Now().UTC())
-	require.NoError(t, st.CreateUser(ctx, &store.User{
-		Username:             "backup-alice",
+	require.NoError(t, st.CreateUserWithSubscription(ctx, &store.User{
+		Username: "backup-alice",
+		Status:   "active",
+	}, &store.Subscription{
+		Name:                 "default",
+		XrayEmail:            "backup-alice/default",
 		VLESSUUID:            "11111111-2222-4333-8444-555555555555",
 		SubToken:             "subtok_backup_alice_0001",
 		Status:               "active",
 		TrafficResetStrategy: "none",
 		AssignedSlot:         0,
 		AllowDirect:          true,
-	}), "CreateUser")
+	}), "CreateUserWithSubscription")
 	require.NoError(t, st.Close(), "Close seeded store")
 
 	// 1. Help flag exits 0; missing --out or extra positional args exit 2.
@@ -697,9 +701,9 @@ func TestBackupCLI(t *testing.T) {
 	adm, err := restored.GetAdminByUsername(ctx, "admin")
 	require.NoError(t, err, "restored admin lookup")
 	assert.Equal(t, "admin", adm.Username)
-	usr, err := restored.GetUserByUsername(ctx, "backup-alice")
-	require.NoError(t, err, "restored user lookup")
-	assert.Equal(t, "subtok_backup_alice_0001", usr.SubToken)
+	usr, err := restored.GetSubscriptionBySubToken(ctx, "subtok_backup_alice_0001")
+	require.NoError(t, err, "restored subscription lookup")
+	assert.Equal(t, "backup-alice", usr.Username)
 	_, err = restored.GetEgressSlot(ctx, 0)
 	require.NoError(t, err, "restored egress slot 0")
 	require.NoError(t, restored.Close())

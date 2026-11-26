@@ -37,17 +37,23 @@ tags:
   - name: Nodes
     description: Cluster relay/exit node inventory, REALITY keygen, sync, and Xray restart.
   - name: Users
-    description: VPN user lifecycle, subscription tokens, and subscription previews.
+    description: VPN user accounts (owners) and per-user subscription summaries.
+  - name: Subscriptions
+    description: VPN device profiles (subscriptions), VLESS UUIDs, tokens, quotas, and subscription links.
   - name: Metrics
     description: Node health summary and aggregated time-series metrics.
   - name: Alerts
     description: Threshold alert rules and firing/resolved alert events.
   - name: Slots & Upstreams
-    description: Egress slots, candidate upstreams, isolated exit probes, apply, and rollback.
+    description: Egress slots, slot labels, candidate upstreams, isolated exit probes, apply, and rollback.
   - name: IP Management
     description: Public IPv4/IPv6 health probes and resumable fail-closed IP rotations.
   - name: Providers
     description: Cloud IP and DNS provider configurations (secret-free metadata only).
+  - name: Admins
+    description: Multi-admin operator accounts and privileged password resets.
+  - name: Settings
+    description: Live runtime configuration for general profile, Telegram alerts/bot, and subscription page appearance.
   - name: Audit
     description: Immutable sanitized operator audit trail.
   - name: Operations
@@ -705,26 +711,25 @@ paths:
     get:
       tags: [Users]
       operationId: listUsers
-      summary: List VPN users
+      summary: List VPN user accounts with subscription summaries
       security:
         - sessionCookie: []
       parameters:
         - name: status
           in: query
           required: false
-          description: Filter users by status (`active`, `disabled`, `expired`, `limited`).
+          description: Filter users by status (`active`, `disabled`).
           schema:
             $ref: "#/components/schemas/UserStatus"
-        - name: slot
+        - name: search
           in: query
           required: false
-          description: Filter users by assigned egress slot (`>= 0`).
+          description: Case-insensitive substring filter across username, display_name, and telegram_id.
           schema:
-            type: integer
-            minimum: 0
+            type: string
       responses:
         "200":
-          description: VPN users list.
+          description: VPN user accounts list.
           content:
             application/json:
               schema:
@@ -738,8 +743,8 @@ paths:
     post:
       tags: [Users]
       operationId: createUser
-      summary: Create a VPN user
-      description: Creates a new VPN user with server-generated `vless_uuid` and `sub_token`.
+      summary: Create a VPN user account (optionally with an initial subscription)
+      description: Creates a new VPN user account and optionally creates its initial device subscription atomically in one SQLite transaction.
       security:
         - sessionCookie: []
           csrfHeader: []
@@ -761,7 +766,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/UserDTO"
+                $ref: "#/components/schemas/UserDetailDTO"
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
@@ -776,14 +781,34 @@ paths:
           $ref: "#/components/responses/InternalError"
 
   /api/v1/users/{id}:
+    get:
+      tags: [Users]
+      operationId: getUser
+      summary: Get a VPN user account with summary metrics and owned subscriptions
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/UserId"
+      responses:
+        "200":
+          description: User account details and owned subscriptions.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserDetailDTO"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
     patch:
       tags: [Users]
       operationId: updateUser
-      summary: Partially update a VPN user
-      description: |
-        Updates user fields. Setting `"expire_at": null` clears expiry.
-        Modifying `traffic_limit_bytes`, `expire_at`, or `reset_traffic` on a non-disabled user
-        synchronously re-evaluates effective status (`active` | `expired` | `limited`).
+      summary: Partially update a VPN user account
+      description: Updates user account metadata or status. Disabling a user immediately removes all of their subscriptions from live Xray nodes and blocks subscription endpoints fail-closed.
       security:
         - sessionCookie: []
           csrfHeader: []
@@ -807,7 +832,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/UserDTO"
+                $ref: "#/components/schemas/UserDetailDTO"
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
@@ -825,7 +850,7 @@ paths:
     delete:
       tags: [Users]
       operationId: deleteUser
-      summary: Delete a VPN user
+      summary: Delete a VPN user account and all owned subscriptions
       security:
         - sessionCookie: []
           csrfHeader: []
@@ -855,17 +880,204 @@ paths:
         "500":
           $ref: "#/components/responses/InternalError"
 
-  /api/v1/users/{id}/rotate-token:
+  /api/v1/subscriptions:
+    get:
+      tags: [Subscriptions]
+      operationId: listSubscriptions
+      summary: List VPN device subscriptions
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: user_id
+          in: query
+          required: false
+          description: Filter subscriptions by parent user ID.
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
+        - name: status
+          in: query
+          required: false
+          description: Filter subscriptions by status (`active`, `disabled`, `expired`, `limited`).
+          schema:
+            $ref: "#/components/schemas/SubscriptionStatus"
+        - name: slot
+          in: query
+          required: false
+          description: Filter subscriptions by assigned egress slot (`>= 0`).
+          schema:
+            type: integer
+            minimum: 0
+      responses:
+        "200":
+          description: VPN subscriptions list.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SubscriptionListResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/InternalError"
     post:
-      tags: [Users]
-      operationId: rotateUserToken
-      summary: Rotate a user's subscription token
+      tags: [Subscriptions]
+      operationId: createSubscription
+      summary: Create a new VPN device subscription for an existing user
+      description: Creates a VPN subscription with server-generated `xray_email`, `vless_uuid`, and `sub_token`.
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateSubscriptionRequest"
+      responses:
+        "201":
+          description: Subscription created.
+          headers:
+            X-Waygate-Sync-Warning:
+              description: Present when post-mutation live Xray user sync encountered a non-fatal error.
+              required: false
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SubscriptionDTO"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/v1/subscriptions/{id}:
+    get:
+      tags: [Subscriptions]
+      operationId: getSubscription
+      summary: Get a single VPN subscription
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/SubscriptionId"
+      responses:
+        "200":
+          description: Subscription record.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SubscriptionDTO"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    patch:
+      tags: [Subscriptions]
+      operationId: updateSubscription
+      summary: Partially update a VPN subscription
+      description: |
+        Updates subscription profile fields, routing slot, or quota. Setting `"expire_at": null` clears expiry.
+        Modifying `traffic_limit_bytes`, `expire_at`, or `reset_traffic` on a non-disabled subscription
+        synchronously re-evaluates effective status (`active` | `expired` | `limited`).
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      parameters:
+        - $ref: "#/components/parameters/SubscriptionId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PatchSubscriptionRequest"
+      responses:
+        "200":
+          description: Subscription updated.
+          headers:
+            X-Waygate-Sync-Warning:
+              description: Present when post-mutation live Xray user sync encountered a non-fatal error.
+              required: false
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SubscriptionDTO"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    delete:
+      tags: [Subscriptions]
+      operationId: deleteSubscription
+      summary: Delete a VPN subscription
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      parameters:
+        - $ref: "#/components/parameters/SubscriptionId"
+      responses:
+        "200":
+          description: Subscription deleted.
+          headers:
+            X-Waygate-Sync-Warning:
+              description: Present when post-mutation live Xray user sync encountered a non-fatal error.
+              required: false
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OKResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/v1/subscriptions/{id}/rotate-token:
+    post:
+      tags: [Subscriptions]
+      operationId: rotateSubscriptionToken
+      summary: Rotate a subscription token
       description: Regenerates `sub_token` independently of `vless_uuid`.
       security:
         - sessionCookie: []
           csrfHeader: []
       parameters:
-        - $ref: "#/components/parameters/UserId"
+        - $ref: "#/components/parameters/SubscriptionId"
       requestBody:
         required: false
         content:
@@ -878,7 +1090,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/UserDTO"
+                $ref: "#/components/schemas/SubscriptionDTO"
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
@@ -892,15 +1104,15 @@ paths:
         "500":
           $ref: "#/components/responses/InternalError"
 
-  /api/v1/users/{id}/subscription:
+  /api/v1/subscriptions/{id}/subscription:
     get:
-      tags: [Users]
-      operationId: getUserSubscription
-      summary: Get user subscription links and QR SVG preview
+      tags: [Subscriptions]
+      operationId: getSubscriptionLinks
+      summary: Get subscription links and QR SVG preview
       security:
         - sessionCookie: []
       parameters:
-        - $ref: "#/components/parameters/UserId"
+        - $ref: "#/components/parameters/SubscriptionId"
       responses:
         "200":
           description: Subscription links and inline SVG QR code.
@@ -1141,6 +1353,48 @@ paths:
                 $ref: "#/components/schemas/SlotListResponse"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/v1/slots/{slot}:
+    patch:
+      tags: [Slots & Upstreams]
+      operationId: updateSlotLabel
+      summary: Update an egress slot label
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      parameters:
+        - name: slot
+          in: path
+          required: true
+          description: Egress slot number (`>= 0`).
+          schema:
+            type: integer
+            minimum: 0
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PatchSlotRequest"
+      responses:
+        "200":
+          description: Egress slot updated.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SlotDTO"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
         "500":
           $ref: "#/components/responses/InternalError"
 
@@ -1434,9 +1688,16 @@ paths:
       tags: [Providers]
       operationId: listProviders
       summary: List configured cloud/DNS providers
-      description: Returns provider metadata exposing only sorted `configured_keys`, never secret values.
+      description: Returns provider metadata exposing `category` (`vm` | `dns`) and sorted `configured_keys`, never secret values.
       security:
         - sessionCookie: []
+      parameters:
+        - name: category
+          in: query
+          required: false
+          description: Filter providers by category (`vm` or `dns`).
+          schema:
+            $ref: "#/components/schemas/ProviderCategory"
       responses:
         "200":
           description: Providers list.
@@ -1444,6 +1705,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ProviderListResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "500":
@@ -1762,6 +2025,348 @@ paths:
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
 
+  /api/v1/admins:
+    get:
+      tags: [Admins]
+      operationId: listAdmins
+      summary: List admin operator accounts
+      security:
+        - sessionCookie: []
+      responses:
+        "200":
+          description: Admin accounts list.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminListResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    post:
+      tags: [Admins]
+      operationId: createAdmin
+      summary: Create a new admin operator account
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateAdminRequest"
+      responses:
+        "201":
+          description: Admin account created.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminDTO"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /api/v1/admins/{id}:
+    delete:
+      tags: [Admins]
+      operationId: deleteAdmin
+      summary: Delete an admin operator account
+      description: Deletes the target admin atomically. Refuses self-deletion and deletion of the last remaining admin with `409 Conflict`.
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      parameters:
+        - $ref: "#/components/parameters/AdminId"
+      responses:
+        "200":
+          description: Admin deleted.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OKResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/v1/admins/{id}/reset-password:
+    post:
+      tags: [Admins]
+      operationId: resetAdminPassword
+      summary: Reset an admin account password
+      description: Requires acting admin `current_password` and `totp_code` when TOTP is enabled on the acting admin. Revokes all active sessions and TOTP challenges of the target admin.
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      parameters:
+        - $ref: "#/components/parameters/AdminId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ResetAdminPasswordRequest"
+      responses:
+        "200":
+          description: Admin password reset.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OKResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /api/v1/settings/general:
+    get:
+      tags: [Settings]
+      operationId: getGeneralSettings
+      summary: Get effective general profile and subscription settings
+      security:
+        - sessionCookie: []
+      responses:
+        "200":
+          description: General runtime settings.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GeneralSettingsDTO"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    put:
+      tags: [Settings]
+      operationId: updateGeneralSettings
+      summary: Update general profile and subscription settings live
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateGeneralSettingsRequest"
+      responses:
+        "200":
+          description: Updated general runtime settings.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GeneralSettingsDTO"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/v1/settings/telegram:
+    get:
+      tags: [Settings]
+      operationId: getTelegramSettings
+      summary: Get Telegram bot settings (token never returned)
+      security:
+        - sessionCookie: []
+      responses:
+        "200":
+          description: Telegram runtime settings.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TelegramSettingsDTO"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    put:
+      tags: [Settings]
+      operationId: updateTelegramSettings
+      summary: Update Telegram bot settings and hot-reload the live Telegram bot
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateTelegramSettingsRequest"
+      responses:
+        "200":
+          description: Updated Telegram runtime settings.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TelegramSettingsDTO"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /api/v1/settings/subscription-page:
+    get:
+      tags: [Settings]
+      operationId: getSubscriptionPageSettings
+      summary: Get effective subscription landing page configuration
+      security:
+        - sessionCookie: []
+      responses:
+        "200":
+          description: Subscription page configuration.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SubscriptionPageSettingsDTO"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    put:
+      tags: [Settings]
+      operationId: updateSubscriptionPageSettings
+      summary: Update subscription landing page configuration live
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateSubscriptionPageSettingsRequest"
+      responses:
+        "200":
+          description: Updated subscription page configuration.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SubscriptionPageSettingsDTO"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/v1/settings/subscription-page/preview:
+    post:
+      tags: [Settings]
+      operationId: previewSubscriptionPage
+      summary: Render an HTML + CSP preview of the subscription landing page
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateSubscriptionPageSettingsRequest"
+      responses:
+        "200":
+          description: Rendered HTML and CSP preview.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SubscriptionPagePreviewResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/v1/settings/subscription-page/reset:
+    post:
+      tags: [Settings]
+      operationId: resetSubscriptionPageSettings
+      summary: Reset database subscription page overrides back to default/file fallback
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EmptyObject"
+      responses:
+        "200":
+          description: Reset subscription page configuration.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SubscriptionPageSettingsDTO"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
   /api/v1/audit:
     get:
       tags: [Audit]
@@ -1953,6 +2558,24 @@ components:
         type: integer
         format: int64
         minimum: 1
+    SubscriptionId:
+      name: id
+      in: path
+      required: true
+      description: Positive numeric VPN subscription ID.
+      schema:
+        type: integer
+        format: int64
+        minimum: 1
+    AdminId:
+      name: id
+      in: path
+      required: true
+      description: Positive numeric admin account ID.
+      schema:
+        type: integer
+        format: int64
+        minimum: 1
     AlertRuleId:
       name: id
       in: path
@@ -2135,6 +2758,10 @@ components:
 
     UserStatus:
       type: string
+      enum: ["active", "disabled"]
+
+    SubscriptionStatus:
+      type: string
       enum: ["active", "disabled", "expired", "limited"]
 
     TrafficResetStrategy:
@@ -2179,6 +2806,10 @@ components:
     ProviderKind:
       type: string
       enum: ["manual", "hetzner", "cloudflare", "sprintbox"]
+
+    ProviderCategory:
+      type: string
+      enum: ["vm", "dns"]
 
     IPFamily:
       type: string
@@ -2806,6 +3437,72 @@ components:
       required:
         - id
         - username
+        - display_name
+        - telegram_id
+        - status
+        - note
+        - subscriptions_count
+        - active_subscriptions_count
+        - total_traffic_used_bytes
+        - total_traffic_limit_bytes
+        - created_at
+        - updated_at
+      properties:
+        id:
+          type: integer
+          format: int64
+          example: 1
+        username:
+          type: string
+          example: alice
+        display_name:
+          type: string
+          example: Alice
+        telegram_id:
+          type: string
+          example: "@alice"
+        status:
+          $ref: "#/components/schemas/UserStatus"
+        note:
+          type: string
+          example: ""
+        subscriptions_count:
+          type: integer
+          minimum: 0
+          example: 2
+        active_subscriptions_count:
+          type: integer
+          minimum: 0
+          example: 2
+        total_traffic_used_bytes:
+          type: integer
+          format: int64
+          minimum: 0
+          example: 0
+        total_traffic_limit_bytes:
+          type: integer
+          format: int64
+          minimum: 0
+          example: 107374182400
+        created_at:
+          type: string
+          format: date-time
+          example: "2026-01-01T00:00:00Z"
+        updated_at:
+          type: string
+          format: date-time
+          example: "2026-01-01T00:00:00Z"
+
+    SubscriptionDTO:
+      type: object
+      required:
+        - id
+        - user_id
+        - username
+        - user_display_name
+        - user_status
+        - name
+        - xray_email
         - vless_uuid
         - sub_token
         - sub_url
@@ -2825,9 +3522,24 @@ components:
           type: integer
           format: int64
           example: 1
+        user_id:
+          type: integer
+          format: int64
+          example: 1
         username:
           type: string
           example: alice
+        user_display_name:
+          type: string
+          example: Alice
+        user_status:
+          $ref: "#/components/schemas/UserStatus"
+        name:
+          type: string
+          example: default
+        xray_email:
+          type: string
+          example: alice/default
         vless_uuid:
           type: string
           example: 11111111-2222-4333-8444-555555555555
@@ -2838,7 +3550,7 @@ components:
           type: string
           example: https://sub.example.com/sub/example-sub-token
         status:
-          $ref: "#/components/schemas/UserStatus"
+          $ref: "#/components/schemas/SubscriptionStatus"
         traffic_limit_bytes:
           type: integer
           format: int64
@@ -2880,6 +3592,17 @@ components:
           format: date-time
           example: "2026-01-01T00:00:00Z"
 
+    UserDetailDTO:
+      allOf:
+        - $ref: "#/components/schemas/UserDTO"
+        - type: object
+          required: [subscriptions]
+          properties:
+            subscriptions:
+              type: array
+              items:
+                $ref: "#/components/schemas/SubscriptionDTO"
+
     UserListResponse:
       type: object
       required: [items]
@@ -2889,19 +3612,26 @@ components:
           items:
             $ref: "#/components/schemas/UserDTO"
 
-    CreateUserRequest:
+    SubscriptionListResponse:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/SubscriptionDTO"
+
+    InitialSubscriptionRequest:
       type: object
       additionalProperties: false
-      required: [username]
       properties:
-        username:
+        name:
           type: string
           minLength: 1
           maxLength: 64
-          description: Safe VPN username (`egress` and `egress-*` are reserved).
-          example: alice
+          example: default
         status:
-          $ref: "#/components/schemas/UserStatus"
+          $ref: "#/components/schemas/SubscriptionStatus"
         traffic_limit_bytes:
           type: integer
           format: int64
@@ -2926,6 +3656,34 @@ components:
           maxLength: 512
           example: ""
 
+    CreateUserRequest:
+      type: object
+      additionalProperties: false
+      required: [username]
+      properties:
+        username:
+          type: string
+          minLength: 1
+          maxLength: 64
+          description: Safe VPN user handle.
+          example: alice
+        display_name:
+          type: string
+          maxLength: 128
+          example: Alice
+        telegram_id:
+          type: string
+          maxLength: 64
+          example: "@alice"
+        status:
+          $ref: "#/components/schemas/UserStatus"
+        note:
+          type: string
+          maxLength: 512
+          example: ""
+        initial_subscription:
+          $ref: "#/components/schemas/InitialSubscriptionRequest"
+
     PatchUserRequest:
       type: object
       additionalProperties: false
@@ -2934,8 +3692,69 @@ components:
           type: string
           minLength: 1
           maxLength: 64
+        display_name:
+          type: string
+          maxLength: 128
+        telegram_id:
+          type: string
+          maxLength: 64
         status:
           $ref: "#/components/schemas/UserStatus"
+        note:
+          type: string
+          maxLength: 512
+
+    CreateSubscriptionRequest:
+      type: object
+      additionalProperties: false
+      required: [user_id]
+      properties:
+        user_id:
+          type: integer
+          format: int64
+          minimum: 1
+          example: 1
+        name:
+          type: string
+          minLength: 1
+          maxLength: 64
+          example: phone
+        status:
+          $ref: "#/components/schemas/SubscriptionStatus"
+        traffic_limit_bytes:
+          type: integer
+          format: int64
+          minimum: 0
+          example: 107374182400
+        traffic_reset_strategy:
+          $ref: "#/components/schemas/TrafficResetStrategy"
+        expire_at:
+          type: string
+          format: date-time
+          nullable: true
+          example: "2027-01-01T00:00:00Z"
+        assigned_slot:
+          type: integer
+          minimum: 0
+          example: 0
+        allow_direct:
+          type: boolean
+          example: true
+        note:
+          type: string
+          maxLength: 512
+          example: ""
+
+    PatchSubscriptionRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 64
+        status:
+          $ref: "#/components/schemas/SubscriptionStatus"
         traffic_limit_bytes:
           type: integer
           format: int64
@@ -2961,7 +3780,7 @@ components:
 
     SubscriptionFormatsDTO:
       type: object
-      required: [vless, singbox, clash, html]
+      required: [vless, singbox, clash, html, json]
       properties:
         vless:
           type: string
@@ -2975,6 +3794,9 @@ components:
         html:
           type: string
           example: https://sub.example.com/sub/example-sub-token?format=html
+        json:
+          type: string
+          example: https://sub.example.com/sub/example-sub-token?format=json
 
     SubscriptionPreviewDTO:
       type: object
@@ -3072,7 +3894,7 @@ components:
 
     MetricsSummaryResponse:
       type: object
-      required: [nodes, active_alerts_count, total_users, active_users]
+      required: [nodes, active_alerts_count, total_users, active_users, total_subscriptions, active_subscriptions]
       properties:
         nodes:
           type: array
@@ -3090,6 +3912,14 @@ components:
           type: integer
           minimum: 0
           example: 8
+        total_subscriptions:
+          type: integer
+          minimum: 0
+          example: 15
+        active_subscriptions:
+          type: integer
+          minimum: 0
+          example: 12
 
     MetricPointDTO:
       type: object
@@ -3637,7 +4467,7 @@ components:
 
     ProviderDTO:
       type: object
-      required: [id, name, kind, configured_keys, created_at, updated_at]
+      required: [id, name, kind, category, configured_keys, created_at, updated_at]
       properties:
         id:
           type: integer
@@ -3648,6 +4478,8 @@ components:
           example: hetzner-main
         kind:
           $ref: "#/components/schemas/ProviderKind"
+        category:
+          $ref: "#/components/schemas/ProviderCategory"
         configured_keys:
           type: array
           description: Sorted list of configured credential/option key names (values are never returned).
@@ -3872,3 +4704,275 @@ components:
           type: integer
           minimum: 0
           example: 1
+
+    PatchSlotRequest:
+      type: object
+      additionalProperties: false
+      required: [label]
+      properties:
+        label:
+          type: string
+          maxLength: 64
+          example: DE Residential
+
+    # -------------------------------------------------------------------------
+    # Admins
+    # -------------------------------------------------------------------------
+    AdminDTO:
+      type: object
+      required: [id, username, totp_enabled, created_at, updated_at]
+      properties:
+        id:
+          type: integer
+          format: int64
+          example: 1
+        username:
+          type: string
+          example: admin
+        totp_enabled:
+          type: boolean
+          example: false
+        created_at:
+          type: string
+          format: date-time
+          example: "2026-01-01T00:00:00Z"
+        updated_at:
+          type: string
+          format: date-time
+          example: "2026-01-01T00:00:00Z"
+
+    AdminListResponse:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/AdminDTO"
+
+    CreateAdminRequest:
+      type: object
+      additionalProperties: false
+      required: [username, password]
+      properties:
+        username:
+          type: string
+          minLength: 2
+          maxLength: 64
+          example: operator
+        password:
+          type: string
+          minLength: 12
+          maxLength: 1024
+          format: password
+
+    ResetAdminPasswordRequest:
+      type: object
+      additionalProperties: false
+      required: [new_password, current_password]
+      properties:
+        new_password:
+          type: string
+          minLength: 12
+          maxLength: 1024
+          format: password
+        current_password:
+          type: string
+          format: password
+        totp_code:
+          type: string
+          example: "123456"
+
+    # -------------------------------------------------------------------------
+    # Settings
+    # -------------------------------------------------------------------------
+    GeneralSettingsDTO:
+      type: object
+      required:
+        - profile_title
+        - profile_update_hours
+        - sub_base_url
+        - sub_base_url_placeholder
+        - sub_prefix
+        - default_relay_label
+        - default_exit_label
+      properties:
+        profile_title:
+          type: string
+          example: Waygate VPN
+        profile_update_hours:
+          type: integer
+          minimum: 1
+          maximum: 720
+          example: 12
+        sub_base_url:
+          type: string
+          example: https://sub.example.com
+        sub_base_url_placeholder:
+          type: boolean
+          example: false
+        sub_prefix:
+          type: string
+          example: /sub
+        default_relay_label:
+          type: string
+          example: Relay
+        default_exit_label:
+          type: string
+          example: Exit
+
+    UpdateGeneralSettingsRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - profile_title
+        - profile_update_hours
+        - sub_base_url
+        - sub_prefix
+        - default_relay_label
+        - default_exit_label
+      properties:
+        profile_title:
+          type: string
+          minLength: 1
+          maxLength: 128
+          example: Waygate VPN
+        profile_update_hours:
+          type: integer
+          minimum: 1
+          maximum: 720
+          example: 12
+        sub_base_url:
+          type: string
+          maxLength: 2048
+          example: https://sub.example.com
+        sub_prefix:
+          type: string
+          maxLength: 128
+          example: /sub
+        default_relay_label:
+          type: string
+          minLength: 1
+          maxLength: 64
+          example: Relay
+        default_exit_label:
+          type: string
+          minLength: 1
+          maxLength: 64
+          example: Exit
+
+    TelegramSettingsDTO:
+      type: object
+      required: [enabled, bot_token_configured, allowed_chat_ids, api_base_url]
+      properties:
+        enabled:
+          type: boolean
+          example: false
+        bot_token_configured:
+          type: boolean
+          example: false
+        allowed_chat_ids:
+          type: array
+          items:
+            type: integer
+            format: int64
+        api_base_url:
+          type: string
+          example: https://telegram.example.com
+
+    UpdateTelegramSettingsRequest:
+      type: object
+      additionalProperties: false
+      required: [enabled, allowed_chat_ids, api_base_url]
+      properties:
+        enabled:
+          type: boolean
+          example: true
+        bot_token:
+          type: string
+          format: password
+        clear_token:
+          type: boolean
+          example: false
+        allowed_chat_ids:
+          type: array
+          items:
+            type: integer
+            format: int64
+        api_base_url:
+          type: string
+          maxLength: 2048
+          example: https://telegram.example.com
+
+    SubscriptionPageSettingsDTO:
+      type: object
+      required:
+        - title
+        - subtitle
+        - support_url
+        - announcement
+        - default_lang
+        - default_theme
+        - enabled_apps
+        - custom_template_enabled
+        - custom_template_html
+        - using_template_file
+      properties:
+        title:
+          type: string
+        subtitle:
+          type: string
+        support_url:
+          type: string
+        announcement:
+          type: string
+        default_lang:
+          type: string
+          enum: ["en", "ru"]
+        default_theme:
+          type: string
+          enum: ["auto", "dark", "light"]
+        enabled_apps:
+          type: array
+          items:
+            type: string
+        custom_template_enabled:
+          type: boolean
+        custom_template_html:
+          type: string
+        using_template_file:
+          type: boolean
+
+    UpdateSubscriptionPageSettingsRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        title:
+          type: string
+        subtitle:
+          type: string
+        support_url:
+          type: string
+        announcement:
+          type: string
+        default_lang:
+          type: string
+        default_theme:
+          type: string
+        enabled_apps:
+          type: array
+          items:
+            type: string
+        custom_template_enabled:
+          type: boolean
+        custom_template_html:
+          type: string
+
+    SubscriptionPagePreviewResponse:
+      type: object
+      required: [html, csp]
+      properties:
+        html:
+          type: string
+        csp:
+          type: string
