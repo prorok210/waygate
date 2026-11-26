@@ -1,0 +1,25 @@
+{
+  "data_dir": "/var/lib/waygate",
+  "admin_listen": "127.0.0.1:8090",
+  "sub_listen": "127.0.0.1:8091",
+  "sub_base_url": "https://sub.example.com",
+  "sub_prefix": "sub",
+  "profile_title": "Waygate",
+  "profile_update_hours": 12,
+  "metrics_interval_sec": 15,
+  "metrics_retention_days": 14,
+  "ip_check_interval_sec": 60,
+  "agent_timeout_sec": 15,
+  "probe_url": "https://api.ipify.org",
+  "session_ttl_hours": 24,
+  "secure_cookies": "auto",
+  "trust_proxy_client": false,
+  "default_relay_label": "Relay",
+  "default_exit_label": "Exit",
+  "telegram": {
+    "enabled": false,
+    "bot_token_file": "/etc/waygate/telegram.token",
+    "allowed_chat_ids": [],
+    "api_base_url": "https://api.telegram.org"
+  }
+}

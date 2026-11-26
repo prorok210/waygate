@@ -1,0 +1,17 @@
+{
+  "listen_addr": "10.250.0.2:9223",
+  "role": "exit",
+  "ca_cert_path": "/etc/waygate-agent/pki/ca.crt",
+  "server_cert_path": "/etc/waygate-agent/pki/node.crt",
+  "server_key_path": "/etc/waygate-agent/pki/node.key",
+  "allowed_client_cn": "waygated",
+  "xray_config_path": "/etc/xray/config.json",
+  "xray_last_good_path": "/var/lib/waygate-agent/xray-last-good.json",
+  "xray_group_readable": true,
+  "xray_bin": "/usr/local/bin/xray",
+  "xray_service": "xray",
+  "xray_grpc_addr": "127.0.0.1:10085",
+  "proc_root": "/proc",
+  "disk_path": "/",
+  "probe_default_url": "https://api.ipify.org"
+}
