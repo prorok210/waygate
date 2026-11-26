@@ -24,13 +24,13 @@ The Admin/UI listener binds **exclusively** to loopback (`127.0.0.0/8`, `::1`) o
 - Timestamps use UTC RFC 3339 strings.
 
 ### Authentication, Cookies, CSRF, and Rate Limiting
-- **Session cookie:** `waygate_session` (`HttpOnly; SameSite=Strict; Path=/`). The `Secure` attribute follows `secure_cookies` (`auto` | `always` | `never`, default `auto`, where `auto` sets `Secure` on direct TLS or when `trust_proxy_client` is enabled from a loopback peer with rightmost `X-Forwarded-Proto: https`). SQLite stores only `SHA-256(token)` hex.
+- **Session cookie:** `waygate_session` (`HttpOnly; SameSite=Strict; Path=/`). The `Secure` attribute follows `secure_cookies` (`auto` | `always` | `never`, default `auto`, where `auto` sets `Secure` on direct TLS or when `trust_proxy_client` (`WAYGATE_TRUST_PROXY_CLIENT`, default `false`) is enabled from a loopback peer with rightmost `X-Forwarded-Proto: https`). SQLite stores only `SHA-256(token)` hex.
 - **CSRF cookie:** `waygate_csrf` (`SameSite=Strict; Path=/`, non-HttpOnly) set on login, `GET /api/v1/auth/me`, and TOTP enable/disable session rotation. The same `csrf_token` is also returned in JSON.
 - **CSRF enforcement on ALL unsafe methods (`POST`, `PUT`, `PATCH`, `DELETE`):**
   - Fails closed (`403 csrf_failed`) on cross-site `Origin`, `Origin: null`, non-`same-origin` `Sec-Fetch-Site`, or cross-site `Referer`.
   - All authenticated unsafe routes additionally require header `X-Waygate-CSRF` constant-time matching the session's `csrf_token`.
   - JSON auth POST endpoints (`login`, `totp`, `totp/enable`, `totp/disable`) strictly require `Content-Type: application/json` (`415 unsupported_media_type` on missing or non-JSON media types).
-- **Rate limiting:** `POST /api/v1/auth/login`, `POST /api/v1/auth/totp`, `POST /api/v1/auth/totp/enable`, and `POST /api/v1/auth/totp/disable` enforce a bounded in-memory sliding-window rate limit keyed by client IP (`429 rate_limited` + `Retry-After` header).
+- **Rate limiting & auth concurrency:** `POST /api/v1/auth/login`, `POST /api/v1/auth/totp`, `POST /api/v1/auth/totp/enable`, and `POST /api/v1/auth/totp/disable` enforce a bounded in-memory sliding-window rate limit keyed by client IP (IPv6 bucketed to `/64`; when `trust_proxy_client` is `true` from loopback, preferring `X-Real-IP` over rightmost `X-Forwarded-For`) returning `429 rate_limited` + `Retry-After`. Password hashing/verification (Argon2id) is guarded by a bounded concurrency semaphore returning `503 service_busy` + `Retry-After: 2` (`{"code":"service_busy","error":"authentication service busy, please retry"}`) when saturated.
 - **Security headers:** all responses include `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`; all `/api/*` responses include `Cache-Control: no-store`.
 - **Secret isolation:** `password_hash`, `*_enc` (`totp_secret_enc`, `reality_private_key_enc`, `config_enc`), and plaintext provider secrets are **never** returned in API responses or recorded in `audit_log`.
 
@@ -70,10 +70,10 @@ Response `200` (TOTP enabled — issues 5-minute single-use `challenge_token`, *
   "challenge_token": "..."
 }
 ```
-Errors: `401 invalid_credentials`, `403 csrf_failed`, `429 rate_limited`.
+Errors: `401 invalid_credentials`, `403 csrf_failed`, `415 unsupported_media_type`, `429 rate_limited`, `503 service_busy` (`Retry-After: 2`).
 
 ### `POST /api/v1/auth/totp` *(public; Same-Origin + Rate Limited)*
-Request (`code` accepts either a live 6-digit RFC 6238 TOTP code or a single-use `XXXX-XXXX` recovery code):
+Request (`code` accepts either a live 6-digit RFC 6238 TOTP code or a single-use `XXXX-XXXX-XXXX-XXXX` recovery code; legacy `XXXX-XXXX` codes remain supported):
 ```json
 {"challenge_token": "...", "code": "123456"}
 ```
@@ -86,7 +86,7 @@ Response `200` (sets `waygate_session` and `waygate_csrf` cookies):
   "csrf_token": "..."
 }
 ```
-Errors: `401 invalid_challenge`, `401 invalid_totp`, `401 totp_replayed`, `403 csrf_failed`, `429 rate_limited`.
+Errors: `401 invalid_challenge`, `401 invalid_totp`, `401 totp_replayed`, `403 csrf_failed`, `415 unsupported_media_type`, `429 rate_limited`, `503 service_busy` (`Retry-After: 2`).
 
 ### `POST /api/v1/auth/logout` *(auth + CSRF)*
 Request: `{}` or empty body.  
@@ -103,11 +103,12 @@ Response `200` (refreshes `waygate_csrf` cookie):
 
 ### `POST /api/v1/auth/totp/setup` *(auth + CSRF)*
 Request: `{}` or empty body.  
-Response `200`:
+Response `200` (`qr_svg` is included when the server QR renderer is available and omitted otherwise):
 ```json
 {
   "secret": "BASE32SECRET",
-  "otpauth_uri": "otpauth://totp/Waygate:admin?secret=BASE32SECRET&issuer=Waygate&algorithm=SHA1&digits=6&period=30"
+  "otpauth_uri": "otpauth://totp/Waygate:admin?secret=BASE32SECRET&issuer=Waygate&algorithm=SHA1&digits=6&period=30",
+  "qr_svg": "<svg ...>...</svg>"
 }
 ```
 Errors: `409 conflict` if TOTP is already enabled.
@@ -121,11 +122,11 @@ Response `200` (returns 8 one-time recovery codes **once**, revokes all prior se
 ```json
 {
   "totp_enabled": true,
-  "recovery_codes": ["ABCD-EFGH", "..."],
+  "recovery_codes": ["ABCD-EFGH-IJKL-MNOP", "..."],
   "csrf_token": "..."
 }
 ```
-Errors: `400 invalid_totp`, `400 totp_not_setup`, `409 conflict`, `415 unsupported_media_type`, `429 rate_limited` (returns `400`, not `401`, on a wrong code so the UI stays signed in).
+Errors: `400 invalid_totp`, `400 totp_not_setup`, `409 conflict`, `415 unsupported_media_type`, `429 rate_limited`, `503 service_busy` (`Retry-After: 2`) (returns `400`, not `401`, on a wrong code so the UI stays signed in).
 
 ### `POST /api/v1/auth/totp/disable` *(auth + CSRF + Rate Limited)*
 Request (`Content-Type: application/json`; requires current password **and** a valid TOTP or recovery code):
@@ -139,7 +140,7 @@ Response `200` (revokes all prior sessions for the admin and rotates `waygate_se
   "csrf_token": "..."
 }
 ```
-Errors: `400 invalid_credentials`, `400 invalid_totp`, `400 totp_replayed`, `409 conflict`, `415 unsupported_media_type`, `429 rate_limited`.
+Errors: `400 invalid_credentials`, `400 invalid_totp`, `400 totp_replayed`, `409 conflict`, `415 unsupported_media_type`, `429 rate_limited`, `503 service_busy` (`Retry-After: 2`).
 
 ---
 
@@ -178,7 +179,7 @@ Errors: `400 invalid_credentials`, `400 invalid_totp`, `400 totp_replayed`, `409
 
 - `GET /api/v1/nodes?role=exit|relay&enabled=true|false` -> `200 {"items": [NodeDTO]}`
 - `POST /api/v1/nodes` -> `201 NodeDTO`
-  - Request fields: `name`, `role` (`exit`|`relay`), `agent_addr` (canonical literal loopback `127.0.0.0/8`/`::1` or RFC 1918/ULA `fc00::/7` `ip:port` without scheme), optional `public_ipv4`, `public_ipv6`, `reality_mode` (`self_steal`|`external`), `reality_sni`, `reality_dest` (validated fail-closed via `xray.ValidateExternalDest` when `external`), `cover_tls_port`, `exit_sni_mux`, `direct_port`, `transit_port`, `relay_slot_ports` (`Record<string, number>`), `reality_private_key` (encrypted at rest, never returned), `reality_public_key`, `reality_short_id`, `host_label_base`, `enabled`.
+  - Request fields: `name`, `role` (`exit`|`relay`), `agent_addr` (canonical literal loopback `127.0.0.0/8`/`::1` or RFC 1918/ULA `fc00::/7` `ip:port` without scheme), optional `public_ipv4`, `public_ipv6`, `reality_mode` (`self_steal`|`external`), `reality_sni`, `reality_dest` (validated fail-closed via `xray.ValidateExternalDestWithResolver` when `external`), `cover_tls_port`, `exit_sni_mux`, `direct_port`, `transit_port`, `relay_slot_ports` (`Record<string, number>`), `reality_private_key` (encrypted at rest, never returned), `reality_public_key`, `reality_short_id`, `host_label_base`, `enabled`.
 - `PATCH /api/v1/nodes/{id}` -> `200 NodeDTO` (partial update of any fields above)
 - `DELETE /api/v1/nodes/{id}` -> `200 {"ok": true}`
 - `POST /api/v1/nodes/{id}/sync` -> `200 {"ok": true, "node_id": 1, "config_hash": "..."}` (`503` if runtime `NodeController` is nil)
@@ -214,7 +215,7 @@ Errors: `400 invalid_credentials`, `400 invalid_totp`, `400 totp_replayed`, `409
 - `POST /api/v1/users` -> `201 UserDTO`
   - Request: `{username, status?, traffic_limit_bytes?, traffic_reset_strategy?, expire_at?, assigned_slot?, allow_direct?, note?}` (`vless_uuid` and `sub_token` are generated server-side).
 - `PATCH /api/v1/users/{id}` -> `200 UserDTO`
-  - Request: partial update of the fields above plus `reset_traffic?: bool` (`expire_at: null` clears expiry).
+  - Request: partial update of the fields above plus `reset_traffic?: bool` (`expire_at: null` clears expiry). Updating `traffic_limit_bytes`, `expire_at`, or `reset_traffic` on a non-disabled user synchronously re-evaluates effective status (`active` | `expired` | `limited`) and triggers live Xray user sync whenever active membership, slot, UUID, or `allow_direct` changes.
 - `POST /api/v1/users/{id}/rotate-token` -> `200 UserDTO` (regenerates `sub_token` independently of `vless_uuid`).
 - `DELETE /api/v1/users/{id}` -> `200 {"ok": true}`
 - `GET /api/v1/users/{id}/subscription` -> `200`:
@@ -306,7 +307,7 @@ Errors: `400 invalid_credentials`, `400 invalid_totp`, `400 totp_replayed`, `409
 - `POST /api/v1/slots/{slot}/upstreams/{id}/probe` -> `200 {"ok": bool, "rtt_ms": int, "egress_ip": "...", "error": "...", "probed_at": "..."}`
   - Request: `{probe_url?}` or empty body (`503` if runtime `UpstreamService` is nil).
 - `POST /api/v1/slots/{slot}/apply` (`slot >= 1`) -> `200 SlotDTO`
-  - Request: `{mode?, upstream_id?, run_probe?, probe_url?, label?}` (defaults `mode` to `"upstream"` when `upstream_id` is provided; supports `"direct"` and `"blackhole"`).
+  - Request: `{mode?, upstream_id?, run_probe?, probe_url?, label?}` (defaults `mode` to `"upstream"` when `upstream_id` is provided; supports `"direct"` and `"blackhole"`). When `label` is provided, it is validated up to **64 Unicode runes** (excluding control characters) and applied atomically with the slot transition (automatically rolled back on reconcile failure).
 - `POST /api/v1/slots/{slot}/rollback` (`slot >= 1`) -> `200 SlotDTO`
   - Request: `{}` or empty body.
 

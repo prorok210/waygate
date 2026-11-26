@@ -37,6 +37,7 @@ type MeResponse struct {
 type TOTPSetupResponse struct {
 	Secret     string `json:"secret"`
 	OTPAuthURI string `json:"otpauth_uri"`
+	QRSVG      string `json:"qr_svg,omitempty"`
 }
 
 // TOTPEnableResponse is returned by POST /api/v1/auth/totp/enable.

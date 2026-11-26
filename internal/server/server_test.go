@@ -11,6 +11,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"strconv"
 	"strings"
 	"sync"
@@ -734,13 +735,16 @@ func (m *mockUpstreamSvc) ProbeUpstream(ctx context.Context, _ int, upstreamID i
 	_ = m.st.UpdateUpstreamProbe(ctx, upstreamID, true, 42, "198.51.100.77", now, "")
 	return upstream.ProbeResult{OK: true, RTTMs: 42, EgressIP: "198.51.100.77", ProbedAt: now}, nil
 }
-func (m *mockUpstreamSvc) ApplyUpstream(ctx context.Context, actor string, slot int, upstreamID int64, _ upstream.ApplyOptions) (*store.EgressSlot, error) {
+func (m *mockUpstreamSvc) ApplyUpstream(ctx context.Context, actor string, slot int, upstreamID int64, opts upstream.ApplyOptions) (*store.EgressSlot, error) {
 	es, err := m.st.GetEgressSlot(ctx, slot)
 	if err != nil {
 		return nil, err
 	}
 	es.Mode = upstream.SlotModeUpstream
 	es.ActiveUpstreamID = &upstreamID
+	if opts.Label != nil {
+		es.Label = strings.TrimSpace(*opts.Label)
+	}
 	if err := m.st.UpsertEgressSlot(ctx, es); err != nil {
 		return nil, err
 	}
@@ -748,12 +752,18 @@ func (m *mockUpstreamSvc) ApplyUpstream(ctx context.Context, actor string, slot 
 	return es, nil
 }
 func (m *mockUpstreamSvc) SetSlotMode(ctx context.Context, actor string, slot int, mode string) (*store.EgressSlot, error) {
+	return m.SetSlotModeWithOptions(ctx, actor, slot, mode, upstream.SetModeOptions{})
+}
+func (m *mockUpstreamSvc) SetSlotModeWithOptions(ctx context.Context, actor string, slot int, mode string, opts upstream.SetModeOptions) (*store.EgressSlot, error) {
 	es, err := m.st.GetEgressSlot(ctx, slot)
 	if err != nil {
 		return nil, err
 	}
 	es.Mode = mode
 	es.ActiveUpstreamID = nil
+	if opts.Label != nil {
+		es.Label = strings.TrimSpace(*opts.Label)
+	}
 	if err := m.st.UpsertEgressSlot(ctx, es); err != nil {
 		return nil, err
 	}
@@ -1844,9 +1854,17 @@ type brokenLabelUpstreamSvc struct {
 	mockUpstreamSvc
 }
 
-func (b *brokenLabelUpstreamSvc) SetSlotMode(_ context.Context, _ string, slot int, mode string) (*store.EgressSlot, error) {
-	// Return a slot missing TransitUUID (not persisted in store), forcing UpsertEgressSlot to fail.
-	return &store.EgressSlot{Slot: slot, Mode: mode, TransitUUID: ""}, nil
+func (b *brokenLabelUpstreamSvc) SetSlotModeWithOptions(ctx context.Context, _ string, slot int, mode string, opts upstream.SetModeOptions) (*store.EgressSlot, error) {
+	// Attempt to persist a slot missing TransitUUID so UpsertEgressSlot fails with store.ErrInvalidInput.
+	label := ""
+	if opts.Label != nil {
+		label = strings.TrimSpace(*opts.Label)
+	}
+	es := &store.EgressSlot{Slot: slot, Mode: mode, TransitUUID: "", Label: label}
+	if err := b.st.UpsertEgressSlot(ctx, es); err != nil {
+		return nil, err
+	}
+	return es, nil
 }
 
 func TestSlotApplyLabelUpsertErrorIsSurfaced(t *testing.T) {
@@ -1909,5 +1927,585 @@ func TestWriteUpstreamErrorNoRawLeak(t *testing.T) {
 				t.Fatalf("unexpected error envelope: %s", rec.Body.String())
 			}
 		})
+	}
+}
+
+func TestAuthBusyMapsTo503WithRetryAfter(t *testing.T) {
+	st, err := store.Open(":memory:")
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+
+	key := make([]byte, crypto.KeySize)
+	if _, err := rand.Read(key); err != nil {
+		t.Fatalf("rand key: %v", err)
+	}
+	box, err := crypto.NewBox(key)
+	if err != nil {
+		t.Fatalf("new box: %v", err)
+	}
+
+	now := time.Date(2026, 4, 1, 12, 0, 0, 0, time.UTC)
+	nowFn := func() time.Time { return now }
+
+	authMgr, err := auth.NewManager(auth.ManagerConfig{
+		Store:                st,
+		Cipher:               box,
+		Now:                  nowFn,
+		Argon2MaxConcurrency: 1,
+		Argon2AcquireTimeout: time.Millisecond,
+	})
+	if err != nil {
+		t.Fatalf("auth.NewManager: %v", err)
+	}
+	tok, _ := crypto.RandomToken(18)
+	adminPwd := "Busy!" + tok
+	if _, err := authMgr.CreateAdmin(context.Background(), "admin", adminPwd); err != nil {
+		t.Fatalf("CreateAdmin: %v", err)
+	}
+
+	srv, err := New(Config{
+		Store:  st,
+		Auth:   authMgr,
+		Cipher: box,
+		RateLimiter: auth.NewRateLimiter(auth.RateLimiterConfig{
+			Limit:      100,
+			Window:     time.Minute,
+			MaxEntries: 128,
+			Now:        nowFn,
+		}),
+		Now: nowFn,
+	})
+	if err != nil {
+		t.Fatalf("server.New: %v", err)
+	}
+
+	// 1. Canceled context on login maps auth.ErrAuthBusy -> 503 service_busy + Retry-After: 2.
+	canceledCtx, cancel := context.WithCancel(context.Background())
+	cancel()
+	req := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:8090/api/v1/auth/login",
+		strings.NewReader(`{"username":"admin","password":"`+adminPwd+`"}`)).WithContext(canceledCtx)
+	req.Host = "127.0.0.1:8090"
+	req.RemoteAddr = "192.0.2.50:41234"
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Origin", "http://127.0.0.1:8090")
+	req.Header.Set("Sec-Fetch-Site", "same-origin")
+	rec := httptest.NewRecorder()
+	srv.ServeHTTP(rec, req)
+	if rec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("expected 503 on ErrAuthBusy login, got %d body=%s", rec.Code, rec.Body.String())
+	}
+	if rec.Header().Get("Retry-After") != "2" {
+		t.Fatalf("expected Retry-After: 2, got %q", rec.Header().Get("Retry-After"))
+	}
+	var envErr ErrorEnvelope
+	if err := json.Unmarshal(rec.Body.Bytes(), &envErr); err != nil || envErr.Code != "service_busy" || envErr.Error != "authentication service busy, please retry" {
+		t.Fatalf("unexpected 503 service_busy payload: %s", rec.Body.String())
+	}
+
+	// 2. Real semaphore saturation on POST /api/v1/auth/totp/disable returns 503 service_busy + Retry-After: 2.
+	env := &testEnv{srv: srv, st: st, box: box, now: now, adminPwd: adminPwd}
+	sess := env.login(t)
+	setupRec := env.doReq(http.MethodPost, "/api/v1/auth/totp/setup", nil, sess)
+	if setupRec.Code != http.StatusOK {
+		t.Fatalf("totp/setup failed: %d %s", setupRec.Code, setupRec.Body.String())
+	}
+	var setupResp TOTPSetupResponse
+	_ = json.Unmarshal(setupRec.Body.Bytes(), &setupResp)
+	code1, _ := auth.GenerateTOTPCode(setupResp.Secret, now)
+	enRec := env.doReq(http.MethodPost, "/api/v1/auth/totp/enable", map[string]string{"code": code1}, sess)
+	if enRec.Code != http.StatusOK {
+		t.Fatalf("totp/enable failed: %d %s", enRec.Code, enRec.Body.String())
+	}
+	var enResp TOTPEnableResponse
+	_ = json.Unmarshal(enRec.Body.Bytes(), &enResp)
+	sess = &clientSession{cookies: enRec.Result().Cookies(), csrf: enResp.CSRFToken}
+
+	// Fire a burst of concurrent login + totp/disable calls against Argon2MaxConcurrency=1 + 1ms timeout.
+	const workers = 6
+	var wg sync.WaitGroup
+	busyCount := 0
+	var countMu sync.Mutex
+	wg.Add(workers)
+	for i := 0; i < workers; i++ {
+		go func(idx int) {
+			defer wg.Done()
+			var r *httptest.ResponseRecorder
+			if idx%2 == 0 {
+				r = env.doReq(http.MethodPost, "/api/v1/auth/login", map[string]string{
+					"username": "admin",
+					"password": "wrong-password-1234",
+				}, nil)
+			} else {
+				r = env.doReq(http.MethodPost, "/api/v1/auth/totp/disable", map[string]string{
+					"password": "wrong-password-1234",
+					"code":     "000000",
+				}, sess)
+			}
+			if r.Code == http.StatusServiceUnavailable {
+				if r.Header().Get("Retry-After") != "2" {
+					t.Errorf("worker %d: expected Retry-After=2 on 503, got %q", idx, r.Header().Get("Retry-After"))
+				}
+				var e ErrorEnvelope
+				if err := json.Unmarshal(r.Body.Bytes(), &e); err != nil || e.Code != "service_busy" {
+					t.Errorf("worker %d: unexpected 503 body: %s", idx, r.Body.String())
+				}
+				countMu.Lock()
+				busyCount++
+				countMu.Unlock()
+			}
+		}(i)
+	}
+	wg.Wait()
+	if busyCount == 0 {
+		t.Fatal("expected at least one concurrent auth request to receive 503 service_busy under semaphore cap=1")
+	}
+}
+
+type failingQRSubPreviewer struct {
+	DefaultSubPreviewer
+}
+
+func (failingQRSubPreviewer) RenderQRSVG(string) (string, error) {
+	return "", errors.New("simulated qr render error")
+}
+
+func TestTOTPSetupIncludesQRSVGAndNilSafe(t *testing.T) {
+	// 1. Default subPreviewer renders inline <svg QR code in TOTPSetupResponse.
+	env := newTestEnv(t)
+	sess := env.login(t)
+	rec := env.doReq(http.MethodPost, "/api/v1/auth/totp/setup", nil, sess)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("totp/setup failed: %d %s", rec.Code, rec.Body.String())
+	}
+	var resp TOTPSetupResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("decode totp/setup: %v", err)
+	}
+	if resp.Secret == "" || !strings.HasPrefix(resp.OTPAuthURI, "otpauth://totp/") {
+		t.Fatalf("unexpected setup payload: %+v", resp)
+	}
+	if !strings.HasPrefix(resp.QRSVG, "<svg") || !strings.Contains(resp.QRSVG, "</svg>") {
+		t.Fatalf("expected inline SVG QR code in TOTPSetupResponse, got %q", resp.QRSVG)
+	}
+
+	// 2. Nil subPreviewer is strictly non-fatal and omits qr_svg.
+	env.srv.subPreviewer = nil
+	recNil := env.doReq(http.MethodPost, "/api/v1/auth/totp/setup", nil, sess)
+	if recNil.Code != http.StatusOK {
+		t.Fatalf("totp/setup with nil subPreviewer failed: %d %s", recNil.Code, recNil.Body.String())
+	}
+	if strings.Contains(recNil.Body.String(), `"qr_svg"`) {
+		t.Fatalf("expected qr_svg omitted when subPreviewer is nil, got %s", recNil.Body.String())
+	}
+
+	// 3. Failing QR renderer is also non-fatal and omits qr_svg.
+	env.srv.subPreviewer = failingQRSubPreviewer{}
+	recErr := env.doReq(http.MethodPost, "/api/v1/auth/totp/setup", nil, sess)
+	if recErr.Code != http.StatusOK || strings.Contains(recErr.Body.String(), `"qr_svg"`) {
+		t.Fatalf("expected non-fatal totp/setup when QR renderer errors, got %d %s", recErr.Code, recErr.Body.String())
+	}
+}
+
+type capturingUpstreamSvc struct {
+	mockUpstreamSvc
+	lastApplyOpts   upstream.ApplyOptions
+	lastSetModeOpts upstream.SetModeOptions
+	setModeOptCalls int
+	failErr         error
+}
+
+func (c *capturingUpstreamSvc) ApplyUpstream(ctx context.Context, actor string, slot int, upstreamID int64, opts upstream.ApplyOptions) (*store.EgressSlot, error) {
+	c.lastApplyOpts = opts
+	if c.failErr != nil {
+		return nil, c.failErr
+	}
+	return c.mockUpstreamSvc.ApplyUpstream(ctx, actor, slot, upstreamID, opts)
+}
+
+func (c *capturingUpstreamSvc) SetSlotModeWithOptions(ctx context.Context, actor string, slot int, mode string, opts upstream.SetModeOptions) (*store.EgressSlot, error) {
+	c.setModeOptCalls++
+	c.lastSetModeOpts = opts
+	if c.failErr != nil {
+		return nil, c.failErr
+	}
+	return c.mockUpstreamSvc.SetSlotModeWithOptions(ctx, actor, slot, mode, opts)
+}
+
+func TestSlotApplyAtomicLabelAndCyrillicRuneValidation(t *testing.T) {
+	env := newTestEnv(t)
+	sess := env.login(t)
+	ctx := context.Background()
+
+	// Seed slot 1 and an upstream candidate.
+	u := &store.Upstream{
+		Slot:      1,
+		Name:      "EU-Up",
+		Protocol:  upstream.ProtocolSOCKS,
+		ConfigEnc: "v1:placeholder",
+	}
+	if err := env.st.CreateUpstream(ctx, u); err != nil {
+		t.Fatalf("CreateUpstream: %v", err)
+	}
+	tuuid, _ := generateUUIDv4()
+	if err := env.st.UpsertEgressSlot(ctx, &store.EgressSlot{
+		Slot:        1,
+		Mode:        upstream.SlotModeBlackhole,
+		TransitUUID: tuuid,
+		Label:       "Initial",
+	}); err != nil {
+		t.Fatalf("UpsertEgressSlot: %v", err)
+	}
+
+	capSvc := &capturingUpstreamSvc{mockUpstreamSvc: mockUpstreamSvc{st: env.st}}
+	env.srv.upstreams = capSvc
+
+	// 1. 64 Cyrillic runes (128 UTF-8 bytes) MUST succeed on upstream apply and pass Label inside ApplyOptions!
+	cyrillic64 := strings.Repeat("Б", 64)
+	rec := env.doReq(http.MethodPost, "/api/v1/slots/1/apply", map[string]any{
+		"mode":        "upstream",
+		"upstream_id": u.ID,
+		"label":       cyrillic64,
+	}, sess)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 64-rune Cyrillic label to succeed, got %d body=%s", rec.Code, rec.Body.String())
+	}
+	if capSvc.lastApplyOpts.Label == nil || *capSvc.lastApplyOpts.Label != cyrillic64 {
+		t.Fatalf("expected Label forwarded inside ApplyOptions, got %+v", capSvc.lastApplyOpts.Label)
+	}
+	var slotDTO SlotDTO
+	_ = json.Unmarshal(rec.Body.Bytes(), &slotDTO)
+	if slotDTO.Label != cyrillic64 {
+		t.Fatalf("expected persisted Cyrillic label, got %q", slotDTO.Label)
+	}
+
+	// 2. 64 Cyrillic runes on mode="direct" MUST invoke SetSlotModeWithOptions with Label!
+	cyrillicMode := strings.Repeat("Я", 48)
+	recMode := env.doReq(http.MethodPost, "/api/v1/slots/1/apply", map[string]any{
+		"mode":  "direct",
+		"label": cyrillicMode,
+	}, sess)
+	if recMode.Code != http.StatusOK {
+		t.Fatalf("expected mode=direct with 48 Cyrillic runes to succeed, got %d body=%s", recMode.Code, recMode.Body.String())
+	}
+	if capSvc.setModeOptCalls != 1 || capSvc.lastSetModeOpts.Label == nil || *capSvc.lastSetModeOpts.Label != cyrillicMode {
+		t.Fatalf("expected SetSlotModeWithOptions called with label, calls=%d opts=%+v", capSvc.setModeOptCalls, capSvc.lastSetModeOpts)
+	}
+
+	// 3. 65 Cyrillic runes and control characters MUST be rejected 400.
+	cyrillic65 := strings.Repeat("Б", 65)
+	if r := env.doReq(http.MethodPost, "/api/v1/slots/1/apply", map[string]any{"mode": "direct", "label": cyrillic65}, sess); r.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for 65-rune label, got %d", r.Code)
+	}
+	if r := env.doReq(http.MethodPost, "/api/v1/slots/1/apply", map[string]any{"mode": "direct", "label": "bad\x00label"}, sess); r.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for control-char label, got %d", r.Code)
+	}
+
+	// 4. Reconcile failure must NOT mutate slot label in SQLite (no unlocked post-hoc upsert!).
+	capSvc.failErr = upstream.ErrReconcileFailed
+	rFail := env.doReq(http.MethodPost, "/api/v1/slots/1/apply", map[string]any{
+		"mode":  "blackhole",
+		"label": "ShouldNotPersist",
+	}, sess)
+	if rFail.Code != http.StatusBadGateway {
+		t.Fatalf("expected 502 on reconcile failure, got %d body=%s", rFail.Code, rFail.Body.String())
+	}
+	stored, _ := env.st.GetEgressSlot(ctx, 1)
+	if stored.Label != cyrillicMode {
+		t.Fatalf("failed apply must not overwrite stored slot label, got %q want %q", stored.Label, cyrillicMode)
+	}
+}
+
+func TestServerResolveIPsSSRFValidation(t *testing.T) {
+	dnsTable := map[string][]netip.Addr{
+		"loopback.example.com": {netip.MustParseAddr("127.0.0.1")},
+		"imds.example.com":     {netip.MustParseAddr("169.254.169.254")},
+		"private.example.com":  {netip.MustParseAddr("10.250.0.5")},
+		"cluster.example.com":  {netip.MustParseAddr("198.51.100.10")},
+		"public.example.com":   {netip.MustParseAddr("203.0.113.80")},
+	}
+	env := newTestEnv(t, func(cfg *Config) {
+		cfg.ResolveIPs = func(_ context.Context, host string) ([]netip.Addr, error) {
+			ips, ok := dnsTable[host]
+			if !ok {
+				return nil, errors.New("nxdomain")
+			}
+			return ips, nil
+		}
+	})
+	sess := env.login(t)
+
+	// Seed an exit node with cluster IP 198.51.100.10.
+	recExit := env.doReq(http.MethodPost, "/api/v1/nodes", map[string]any{
+		"name":        "exit-cluster",
+		"role":        "exit",
+		"agent_addr":  "10.250.0.1:9223",
+		"public_ipv4": "198.51.100.10",
+	}, sess)
+	if recExit.Code != http.StatusCreated {
+		t.Fatalf("create exit node failed: %d %s", recExit.Code, recExit.Body.String())
+	}
+
+	// External REALITY destinations resolving to loopback, IMDS, private, cluster IP, or NXDOMAIN -> 400!
+	for _, badHost := range []string{"loopback.example.com", "imds.example.com", "private.example.com", "cluster.example.com", "missing.example.com"} {
+		r := env.doReq(http.MethodPost, "/api/v1/nodes", map[string]any{
+			"name":         "relay-bad-" + strings.Split(badHost, ".")[0],
+			"role":         "relay",
+			"agent_addr":   "10.250.0.2:9223",
+			"public_ipv4":  "192.0.2.20",
+			"reality_mode": "external",
+			"reality_sni":  badHost,
+			"reality_dest": badHost + ":443",
+		}, sess)
+		if r.Code != http.StatusBadRequest {
+			t.Fatalf("external reality_dest %s: expected 400, got %d body=%s", badHost, r.Code, r.Body.String())
+		}
+	}
+
+	// External REALITY destination resolving to clean RFC 5737 public IP -> 201!
+	rGoodNode := env.doReq(http.MethodPost, "/api/v1/nodes", map[string]any{
+		"name":         "relay-good",
+		"role":         "relay",
+		"agent_addr":   "10.250.0.2:9223",
+		"public_ipv4":  "192.0.2.20",
+		"reality_mode": "external",
+		"reality_sni":  "public.example.com",
+		"reality_dest": "public.example.com:443",
+	}, sess)
+	if rGoodNode.Code != http.StatusCreated {
+		t.Fatalf("expected 201 for public external reality_dest, got %d body=%s", rGoodNode.Code, rGoodNode.Body.String())
+	}
+
+	// Upstream creation (fallback path when s.upstreams == nil) must invoke ResolveIPs fail-closed.
+	for _, badHost := range []string{"loopback.example.com", "imds.example.com", "private.example.com", "cluster.example.com", "missing.example.com"} {
+		r := env.doReq(http.MethodPost, "/api/v1/slots/1/upstreams", map[string]any{
+			"raw_config": "socks5://" + badHost + ":1080",
+		}, sess)
+		if r.Code != http.StatusBadRequest {
+			t.Fatalf("upstream %s: expected 400, got %d body=%s", badHost, r.Code, r.Body.String())
+		}
+	}
+	rGoodUp := env.doReq(http.MethodPost, "/api/v1/slots/1/upstreams", map[string]any{
+		"raw_config": "socks5://public.example.com:1080",
+	}, sess)
+	if rGoodUp.Code != http.StatusCreated {
+		t.Fatalf("expected 201 for public upstream hostname, got %d body=%s", rGoodUp.Code, rGoodUp.Body.String())
+	}
+}
+
+func TestPatchUserReevaluatesQuotaExpiryAndTriggersLiveSync(t *testing.T) {
+	nc := &mockLiveSyncNodeController{}
+	env := newTestEnv(t, func(cfg *Config) {
+		cfg.Nodes = nc
+	})
+	sess := env.login(t)
+	ctx := context.Background()
+
+	// Create an active user (triggers sync #1).
+	r := env.doReq(http.MethodPost, "/api/v1/users", map[string]any{
+		"username":            "quota-alice",
+		"status":              "active",
+		"traffic_limit_bytes": 1000,
+	}, sess)
+	if r.Code != http.StatusCreated || nc.liveSyncCalls != 1 {
+		t.Fatalf("create user: status=%d calls=%d", r.Code, nc.liveSyncCalls)
+	}
+	var user UserDTO
+	_ = json.Unmarshal(r.Body.Bytes(), &user)
+	uid := strconv.FormatInt(user.ID, 10)
+
+	// 1. Setting expire_at in the past immediately marks user expired and triggers live sync (#2).
+	past := env.currentTime().Add(-time.Hour).Format(time.RFC3339)
+	r = env.doReq(http.MethodPatch, "/api/v1/users/"+uid, map[string]any{"expire_at": past}, sess)
+	if r.Code != http.StatusOK || nc.liveSyncCalls != 2 {
+		t.Fatalf("past expire_at: status=%d calls=%d body=%s", r.Code, nc.liveSyncCalls, r.Body.String())
+	}
+	_ = json.Unmarshal(r.Body.Bytes(), &user)
+	if user.Status != "expired" {
+		t.Fatalf("expected status=expired, got %q", user.Status)
+	}
+
+	// 2. Clearing expire_at (null) restores expired user to active and triggers live sync (#3).
+	r = env.doReq(http.MethodPatch, "/api/v1/users/"+uid, map[string]any{"expire_at": nil}, sess)
+	if r.Code != http.StatusOK || nc.liveSyncCalls != 3 {
+		t.Fatalf("clear expire_at: status=%d calls=%d body=%s", r.Code, nc.liveSyncCalls, r.Body.String())
+	}
+	_ = json.Unmarshal(r.Body.Bytes(), &user)
+	if user.Status != "active" {
+		t.Fatalf("expected status=active after clearing expire_at, got %q", user.Status)
+	}
+
+	// 3. Lowering traffic_limit_bytes <= traffic_used_bytes immediately marks user limited and triggers live sync (#4).
+	if err := env.st.AddUserTraffic(ctx, user.ID, 600); err != nil {
+		t.Fatalf("AddUserTraffic: %v", err)
+	}
+	r = env.doReq(http.MethodPatch, "/api/v1/users/"+uid, map[string]any{"traffic_limit_bytes": 500}, sess)
+	if r.Code != http.StatusOK || nc.liveSyncCalls != 4 {
+		t.Fatalf("lower limit: status=%d calls=%d body=%s", r.Code, nc.liveSyncCalls, r.Body.String())
+	}
+	_ = json.Unmarshal(r.Body.Bytes(), &user)
+	if user.Status != "limited" {
+		t.Fatalf("expected status=limited, got %q", user.Status)
+	}
+
+	// 4. Resetting traffic restores limited user to active and triggers live sync (#5).
+	r = env.doReq(http.MethodPatch, "/api/v1/users/"+uid, map[string]any{"reset_traffic": true}, sess)
+	if r.Code != http.StatusOK || nc.liveSyncCalls != 5 {
+		t.Fatalf("reset_traffic: status=%d calls=%d body=%s", r.Code, nc.liveSyncCalls, r.Body.String())
+	}
+	_ = json.Unmarshal(r.Body.Bytes(), &user)
+	if user.Status != "active" || user.TrafficUsedBytes != 0 {
+		t.Fatalf("expected active with 0 used after reset_traffic, got %+v", user)
+	}
+
+	// 5. Lower limit again -> limited (#6), then raise limit above used -> active (#7).
+	_ = env.st.AddUserTraffic(ctx, user.ID, 600)
+	r = env.doReq(http.MethodPatch, "/api/v1/users/"+uid, map[string]any{"traffic_limit_bytes": 600}, sess)
+	if r.Code != http.StatusOK || nc.liveSyncCalls != 6 {
+		t.Fatalf("hit limit: status=%d calls=%d", r.Code, nc.liveSyncCalls)
+	}
+	r = env.doReq(http.MethodPatch, "/api/v1/users/"+uid, map[string]any{"traffic_limit_bytes": 2000}, sess)
+	if r.Code != http.StatusOK || nc.liveSyncCalls != 7 {
+		t.Fatalf("raise limit: status=%d calls=%d", r.Code, nc.liveSyncCalls)
+	}
+	_ = json.Unmarshal(r.Body.Bytes(), &user)
+	if user.Status != "active" {
+		t.Fatalf("expected active after raising limit, got %q", user.Status)
+	}
+
+	// 6. Manually disabled user must NEVER be auto-activated by expire_at/reset_traffic/limit patches!
+	r = env.doReq(http.MethodPatch, "/api/v1/users/"+uid, map[string]any{"status": "disabled"}, sess)
+	if r.Code != http.StatusOK || nc.liveSyncCalls != 8 {
+		t.Fatalf("disable user: status=%d calls=%d", r.Code, nc.liveSyncCalls)
+	}
+	r = env.doReq(http.MethodPatch, "/api/v1/users/"+uid, map[string]any{
+		"expire_at":           nil,
+		"reset_traffic":       true,
+		"traffic_limit_bytes": 0,
+	}, sess)
+	if r.Code != http.StatusOK || nc.liveSyncCalls != 8 {
+		t.Fatalf("disabled user patch must stay disabled without live sync: status=%d calls=%d", r.Code, nc.liveSyncCalls)
+	}
+	_ = json.Unmarshal(r.Body.Bytes(), &user)
+	if user.Status != "disabled" {
+		t.Fatalf("expected disabled status preserved, got %q", user.Status)
+	}
+}
+
+type mockEvictingNodeController struct {
+	mockNodeController
+	evicted []string
+}
+
+func (m *mockEvictingNodeController) EvictNodeClient(addr string) {
+	m.evicted = append(m.evicted, addr)
+}
+
+func TestNodeUpdateAndDeleteEvictCachedClient(t *testing.T) {
+	nc := &mockEvictingNodeController{}
+	env := newTestEnv(t, func(cfg *Config) {
+		cfg.Nodes = nc
+	})
+	sess := env.login(t)
+
+	rec := env.doReq(http.MethodPost, "/api/v1/nodes", map[string]any{
+		"name":        "relay-evict",
+		"role":        "relay",
+		"agent_addr":  "10.250.0.10:9223",
+		"public_ipv4": "192.0.2.10",
+	}, sess)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create node: %d %s", rec.Code, rec.Body.String())
+	}
+	var node NodeDTO
+	_ = json.Unmarshal(rec.Body.Bytes(), &node)
+	idStr := strconv.FormatInt(node.ID, 10)
+
+	// Patching non-address field while enabled does not evict.
+	if r := env.doReq(http.MethodPatch, "/api/v1/nodes/"+idStr, map[string]any{"host_label_base": "NewLabel"}, sess); r.Code != http.StatusOK {
+		t.Fatalf("patch label: %d", r.Code)
+	}
+	if len(nc.evicted) != 0 {
+		t.Fatalf("expected no eviction on label-only patch, got %v", nc.evicted)
+	}
+
+	// Changing agent_addr evicts the previous address.
+	if r := env.doReq(http.MethodPatch, "/api/v1/nodes/"+idStr, map[string]any{"agent_addr": "10.250.0.11:9223"}, sess); r.Code != http.StatusOK {
+		t.Fatalf("patch agent_addr: %d %s", r.Code, r.Body.String())
+	}
+	if len(nc.evicted) != 1 || nc.evicted[0] != "10.250.0.10:9223" {
+		t.Fatalf("expected old agent_addr evicted, got %v", nc.evicted)
+	}
+
+	// Disabling node evicts current address.
+	if r := env.doReq(http.MethodPatch, "/api/v1/nodes/"+idStr, map[string]any{"enabled": false}, sess); r.Code != http.StatusOK {
+		t.Fatalf("patch enabled=false: %d", r.Code)
+	}
+	if len(nc.evicted) != 2 || nc.evicted[1] != "10.250.0.11:9223" {
+		t.Fatalf("expected disabled node address evicted, got %v", nc.evicted)
+	}
+
+	// Deleting node evicts its address.
+	if r := env.doReq(http.MethodDelete, "/api/v1/nodes/"+idStr, nil, sess); r.Code != http.StatusOK {
+		t.Fatalf("delete node: %d", r.Code)
+	}
+	if len(nc.evicted) != 3 || nc.evicted[2] != "10.250.0.11:9223" {
+		t.Fatalf("expected deleted node address evicted, got %v", nc.evicted)
+	}
+}
+
+func TestRouteIPChecksMultiNodeSortedAndFiltered(t *testing.T) {
+	env := newTestEnv(t)
+	sess := env.login(t)
+	ctx := context.Background()
+
+	n1 := &store.Node{Name: "exit-a", Role: "exit", AgentAddr: "10.250.0.1:9223", PublicIPv4: "198.51.100.1", Enabled: true}
+	n2 := &store.Node{Name: "relay-b", Role: "relay", AgentAddr: "10.250.0.2:9223", PublicIPv4: "192.0.2.2", Enabled: true}
+	if err := env.st.CreateNode(ctx, n1); err != nil {
+		t.Fatalf("CreateNode n1: %v", err)
+	}
+	if err := env.st.CreateNode(ctx, n2); err != nil {
+		t.Fatalf("CreateNode n2: %v", err)
+	}
+
+	t0 := env.currentTime()
+	seed := []*store.IPCheck{
+		{NodeID: n1.ID, IP: "198.51.100.1", Family: "ipv4", Port: 443, OK: true, RTTMs: 10, CheckedAt: t0.Add(-4 * time.Minute)},
+		{NodeID: n2.ID, IP: "192.0.2.2", Family: "ipv4", Port: 443, OK: false, RTTMs: 20, CheckedAt: t0.Add(-3 * time.Minute)},
+		{NodeID: n1.ID, IP: "198.51.100.1", Family: "ipv4", Port: 443, OK: true, RTTMs: 11, CheckedAt: t0.Add(-2 * time.Minute)},
+		{NodeID: n2.ID, IP: "192.0.2.2", Family: "ipv4", Port: 443, OK: true, RTTMs: 15, CheckedAt: t0.Add(-1 * time.Minute)},
+	}
+	for _, c := range seed {
+		if err := env.st.InsertIPCheck(ctx, c); err != nil {
+			t.Fatalf("InsertIPCheck: %v", err)
+		}
+	}
+
+	// Global query without node_id uses ListAllIPChecks and returns top 3 across all nodes newest-first.
+	allRec := env.doReq(http.MethodGet, "/api/v1/ip/checks?limit=3", nil, sess)
+	if allRec.Code != http.StatusOK {
+		t.Fatalf("GET /ip/checks failed: %d %s", allRec.Code, allRec.Body.String())
+	}
+	var allResp ListEnvelope[IPCheckDTO]
+	if err := json.Unmarshal(allRec.Body.Bytes(), &allResp); err != nil {
+		t.Fatalf("decode all ip checks: %v", err)
+	}
+	if len(allResp.Items) != 3 {
+		t.Fatalf("expected 3 ip checks, got %d", len(allResp.Items))
+	}
+	if allResp.Items[0].NodeName != "relay-b" || allResp.Items[1].NodeName != "exit-a" || allResp.Items[2].NodeName != "relay-b" {
+		t.Fatalf("unexpected ordering/enrichment: %+v", allResp.Items)
+	}
+
+	// Filtered query with node_id returns only that node's checks.
+	filtRec := env.doReq(http.MethodGet, "/api/v1/ip/checks?node_id="+strconv.FormatInt(n1.ID, 10)+"&limit=10", nil, sess)
+	if filtRec.Code != http.StatusOK {
+		t.Fatalf("GET /ip/checks?node_id failed: %d %s", filtRec.Code, filtRec.Body.String())
+	}
+	var filtResp ListEnvelope[IPCheckDTO]
+	_ = json.Unmarshal(filtRec.Body.Bytes(), &filtResp)
+	if len(filtResp.Items) != 2 || filtResp.Items[0].NodeID != n1.ID || filtResp.Items[1].NodeID != n1.ID {
+		t.Fatalf("unexpected filtered checks: %+v", filtResp.Items)
 	}
 }

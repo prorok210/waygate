@@ -1,9 +1,11 @@
 package server
 
 import (
+	"context"
 	"errors"
 	"io/fs"
 	"net/http"
+	"net/netip"
 	"strings"
 	"time"
 
@@ -26,6 +28,7 @@ type Server struct {
 	upstreams    UpstreamService
 	ip           IPService
 	subPreviewer SubPreviewer
+	resolveIPs   func(ctx context.Context, host string) ([]netip.Addr, error)
 
 	webEmbedded bool
 	now         func() time.Time
@@ -106,6 +109,7 @@ func New(cfg Config) (*Server, error) {
 		upstreams:        cfg.Upstreams,
 		ip:               cfg.IP,
 		subPreviewer:     subPrev,
+		resolveIPs:       cfg.ResolveIPs,
 		webEmbedded:      embedded,
 		now:              nowFn,
 		apiMux:           http.NewServeMux(),

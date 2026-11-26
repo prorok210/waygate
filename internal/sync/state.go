@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/netip"
 	"strconv"
 	"strings"
 	"time"
@@ -95,6 +96,18 @@ func (s *ClusterSyncer) loadClusterState(ctx context.Context, decryptSecrets boo
 	}
 
 	clusterIPs := xray.CollectClusterIPs(nodeConfigs)
+	if decryptSecrets && s.resolveIPs != nil {
+		for _, nc := range nodeConfigs {
+			needValidate := (onlyNodeID > 0 && nc.ID == onlyNodeID) || (onlyNodeID == 0 && nc.Enabled)
+			if !needValidate || nc.RealityMode != xray.RealityModeExternal {
+				continue
+			}
+			if err := xray.ValidateExternalDestWithResolver(ctx, nc.RealityDest, clusterIPs, s.resolveIPs); err != nil {
+				return nil, fmt.Errorf("sync: validate external reality_dest for node %q: %w", nc.Name, err)
+			}
+		}
+	}
+
 	slotConfigs := make([]xray.EgressSlot, 0, len(slots))
 	for _, sl := range slots {
 		es := xray.EgressSlot{
@@ -121,9 +134,15 @@ func (s *ClusterSyncer) loadClusterState(ctx context.Context, decryptSecrets boo
 			if err != nil {
 				return nil, fmt.Errorf("sync: decrypt upstream config for slot %d failed", sl.Slot)
 			}
-			parsed, err := upstream.ParseNormalized(plainCfg, upstream.ValidateOptions{
+			valOpts := upstream.ValidateOptions{
 				ClusterIPs: clusterIPs,
-			})
+			}
+			if s.resolveIPs != nil {
+				valOpts.ResolveIPs = func(host string) ([]netip.Addr, error) {
+					return s.resolveIPs(ctx, host)
+				}
+			}
+			parsed, err := upstream.ParseNormalized(plainCfg, valOpts)
 			if err != nil {
 				return nil, fmt.Errorf("sync: validate upstream %d for slot %d: %w", up.ID, sl.Slot, err)
 			}

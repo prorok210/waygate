@@ -39,8 +39,8 @@ func TestDefaultConfigValid(t *testing.T) {
 	if cfg.IPCheckInterval() != 60*time.Second || cfg.AgentTimeout() != 15*time.Second || cfg.SessionTTL() != 24*time.Hour {
 		t.Fatalf("unexpected durations: ip=%v agent=%v sess=%v", cfg.IPCheckInterval(), cfg.AgentTimeout(), cfg.SessionTTL())
 	}
-	if cfg.ProbeURL != "https://api.ipify.org" || cfg.SecureCookies != "auto" {
-		t.Fatalf("unexpected defaults: probe=%q cookies=%q", cfg.ProbeURL, cfg.SecureCookies)
+	if cfg.ProbeURL != "https://api.ipify.org" || cfg.SecureCookies != "auto" || cfg.TrustProxyClient {
+		t.Fatalf("unexpected defaults: probe=%q cookies=%q trustProxy=%v", cfg.ProbeURL, cfg.SecureCookies, cfg.TrustProxyClient)
 	}
 	if cfg.DefaultRelayLabel != "Relay" || cfg.DefaultExitLabel != "Exit" {
 		t.Fatalf("unexpected labels: relay=%q exit=%q", cfg.DefaultRelayLabel, cfg.DefaultExitLabel)
@@ -81,6 +81,7 @@ func TestLoadStrictJSONAndUnknownFieldsRejected(t *testing.T) {
 		"probe_url": "https://probe.example.com/ip",
 		"session_ttl_hours": 48,
 		"secure_cookies": "always",
+		"trust_proxy_client": true,
 		"default_relay_label": "Entry",
 		"default_exit_label": "Egress"
 	}`, customDataDir)
@@ -104,8 +105,8 @@ func TestLoadStrictJSONAndUnknownFieldsRejected(t *testing.T) {
 	if cfg.SubBaseURL != "https://sub.example.com" {
 		t.Fatalf("expected trimmed SubBaseURL, got %q", cfg.SubBaseURL)
 	}
-	if cfg.DefaultRelayLabel != "Entry" || cfg.DefaultExitLabel != "Egress" {
-		t.Fatalf("unexpected custom labels: %q / %q", cfg.DefaultRelayLabel, cfg.DefaultExitLabel)
+	if cfg.DefaultRelayLabel != "Entry" || cfg.DefaultExitLabel != "Egress" || !cfg.TrustProxyClient {
+		t.Fatalf("unexpected custom labels/proxy: %q / %q / trustProxy=%v", cfg.DefaultRelayLabel, cfg.DefaultExitLabel, cfg.TrustProxyClient)
 	}
 
 	// Unknown top-level field rejected.
@@ -580,6 +581,7 @@ func TestEnvironmentVariableOverrides(t *testing.T) {
 		"WAYGATE_PROBE_URL":                 "https://probe.example.com/ip",
 		"WAYGATE_SESSION_TTL_HOURS":         "12",
 		"WAYGATE_SECURE_COOKIES":            "never",
+		"WAYGATE_TRUST_PROXY_CLIENT":        "true",
 		"WAYGATE_DEFAULT_RELAY_LABEL":       "RelayEnv",
 		"WAYGATE_DEFAULT_EXIT_LABEL":        "ExitEnv",
 		"WAYGATE_TELEGRAM_ENABLED":          "true",
@@ -611,16 +613,43 @@ func TestEnvironmentVariableOverrides(t *testing.T) {
 	if cfg.MetricsIntervalSec != 25 || cfg.MetricsRetentionDays != 21 || cfg.IPCheckIntervalSec != 90 || cfg.AgentTimeoutSec != 12 {
 		t.Fatalf("unexpected interval overrides: %+v", cfg)
 	}
-	if cfg.SessionTTLHours != 12 || cfg.SecureCookies != "never" || cfg.DefaultRelayLabel != "RelayEnv" || cfg.DefaultExitLabel != "ExitEnv" {
+	if cfg.SessionTTLHours != 12 || cfg.SecureCookies != "never" || !cfg.TrustProxyClient || cfg.DefaultRelayLabel != "RelayEnv" || cfg.DefaultExitLabel != "ExitEnv" {
 		t.Fatalf("unexpected misc overrides: %+v", cfg)
 	}
 	if !cfg.Telegram.Enabled || len(cfg.Telegram.AllowedChatIDs) != 3 || cfg.Telegram.AllowedChatIDs[1] != -222 || cfg.Telegram.APIBaseURL != "https://tg.example.com" || cfg.Telegram.BotToken() != "test-env-override-bot-token" {
 		t.Fatalf("unexpected telegram overrides: %+v", cfg.Telegram)
 	}
 
+	// Verify env WAYGATE_TRUST_PROXY_CLIENT=false overrides JSON trust_proxy_client=true and formatting includes field.
+	jsonTruePath := filepath.Join(dir, "trust-proxy-true.json")
+	if err := os.WriteFile(jsonTruePath, []byte(`{"trust_proxy_client": true}`), 0o600); err != nil {
+		t.Fatalf("write trust-proxy-true.json: %v", err)
+	}
+	overrideFalse, err := LoadWithEnv(jsonTruePath, func(k string) (string, bool) {
+		if k == "WAYGATE_TRUST_PROXY_CLIENT" {
+			return "false", true
+		}
+		return "", false
+	})
+	if err != nil {
+		t.Fatalf("LoadWithEnv trust_proxy_client=false override failed: %v", err)
+	}
+	if overrideFalse.TrustProxyClient {
+		t.Fatalf("expected WAYGATE_TRUST_PROXY_CLIENT=false to override JSON true")
+	}
+	if !strings.Contains(cfg.String(), "TrustProxyClient:true") {
+		t.Fatalf("Config.String() missing TrustProxyClient: %s", cfg.String())
+	}
+	var logBuf bytes.Buffer
+	slog.New(slog.NewTextHandler(&logBuf, nil)).Info("cfg", "config", cfg)
+	if !strings.Contains(logBuf.String(), "trust_proxy_client=true") {
+		t.Fatalf("Config.LogValue() missing trust_proxy_client=true: %s", logBuf.String())
+	}
+
 	// Invalid env integer/bool/chat IDs fail closed.
 	for key, badVal := range map[string]string{
 		"WAYGATE_METRICS_INTERVAL_SEC":      "not-a-number",
+		"WAYGATE_TRUST_PROXY_CLIENT":        "maybe",
 		"WAYGATE_TELEGRAM_ENABLED":          "maybe",
 		"WAYGATE_TELEGRAM_ALLOWED_CHAT_IDS": "123,abc",
 		"WAYGATE_ADMIN_LISTEN":              "0.0.0.0:8090",

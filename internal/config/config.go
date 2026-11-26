@@ -134,8 +134,9 @@ type Config struct {
 	AgentTimeoutSec      int    `json:"agent_timeout_sec"`
 	ProbeURL             string `json:"probe_url"`
 
-	SessionTTLHours int    `json:"session_ttl_hours"`
-	SecureCookies   string `json:"secure_cookies"`
+	SessionTTLHours  int    `json:"session_ttl_hours"`
+	SecureCookies    string `json:"secure_cookies"`
+	TrustProxyClient bool   `json:"trust_proxy_client"`
 
 	DefaultRelayLabel string `json:"default_relay_label"`
 	DefaultExitLabel  string `json:"default_exit_label"`
@@ -161,6 +162,7 @@ func Default() Config {
 		ProbeURL:             DefaultProbeURL,
 		SessionTTLHours:      DefaultSessionTTLHours,
 		SecureCookies:        DefaultSecureCookies,
+		TrustProxyClient:     false,
 		DefaultRelayLabel:    DefaultRelayLabel,
 		DefaultExitLabel:     DefaultExitLabel,
 		Telegram: TelegramConfig{
@@ -326,13 +328,13 @@ func (c Config) String() string {
 		subPrefixDisplay = redactedValue
 	}
 	return fmt.Sprintf(
-		"Config{DataDir:%q, DBPath:%q, MasterKeyPath:%q, PKIDir:%q, AdminListen:%q, SubListen:%q, SubBaseURL:%q, SubPrefix:%q, ProfileTitle:%q, ProfileUpdateHours:%d, MetricsIntervalSec:%d, MetricsRetentionDays:%d, IPCheckIntervalSec:%d, AgentTimeoutSec:%d, ProbeURL:%q, SessionTTLHours:%d, SecureCookies:%q, DefaultRelayLabel:%q, DefaultExitLabel:%q, Telegram:%s}",
+		"Config{DataDir:%q, DBPath:%q, MasterKeyPath:%q, PKIDir:%q, AdminListen:%q, SubListen:%q, SubBaseURL:%q, SubPrefix:%q, ProfileTitle:%q, ProfileUpdateHours:%d, MetricsIntervalSec:%d, MetricsRetentionDays:%d, IPCheckIntervalSec:%d, AgentTimeoutSec:%d, ProbeURL:%q, SessionTTLHours:%d, SecureCookies:%q, TrustProxyClient:%t, DefaultRelayLabel:%q, DefaultExitLabel:%q, Telegram:%s}",
 		c.DataDir, c.DBPath, c.MasterKeyPath, c.PKIDir,
 		c.AdminListen, c.SubListen, c.SubBaseURL, subPrefixDisplay,
 		c.ProfileTitle, c.ProfileUpdateHours,
 		c.MetricsIntervalSec, c.MetricsRetentionDays, c.IPCheckIntervalSec,
 		c.AgentTimeoutSec, c.ProbeURL,
-		c.SessionTTLHours, c.SecureCookies,
+		c.SessionTTLHours, c.SecureCookies, c.TrustProxyClient,
 		c.DefaultRelayLabel, c.DefaultExitLabel,
 		c.Telegram.String(),
 	)
@@ -362,6 +364,7 @@ func (c Config) LogValue() slog.Value {
 		slog.String("probe_url", c.ProbeURL),
 		slog.Int("session_ttl_hours", c.SessionTTLHours),
 		slog.String("secure_cookies", c.SecureCookies),
+		slog.Bool("trust_proxy_client", c.TrustProxyClient),
 		slog.Any("telegram", c.Telegram),
 	)
 }
@@ -416,6 +419,7 @@ type rawConfig struct {
 	ProbeURL             *string            `json:"probe_url"`
 	SessionTTLHours      *int               `json:"session_ttl_hours"`
 	SecureCookies        *string            `json:"secure_cookies"`
+	TrustProxyClient     *bool              `json:"trust_proxy_client"`
 	DefaultRelayLabel    *string            `json:"default_relay_label"`
 	DefaultExitLabel     *string            `json:"default_exit_label"`
 	Telegram             *rawTelegramConfig `json:"telegram"`
@@ -492,6 +496,13 @@ func applyEnvOverrides(raw *rawConfig, lookup func(string) (string, bool)) error
 	}
 	if err := setInt("WAYGATE_SESSION_TTL_HOURS", &raw.SessionTTLHours); err != nil {
 		return err
+	}
+	if v, ok := lookup("WAYGATE_TRUST_PROXY_CLIENT"); ok {
+		b, err := strconv.ParseBool(strings.TrimSpace(v))
+		if err != nil {
+			return fmt.Errorf("%w: invalid boolean in WAYGATE_TRUST_PROXY_CLIENT", ErrInvalidConfig)
+		}
+		raw.TrustProxyClient = &b
 	}
 
 	ensureTG := func() *rawTelegramConfig {
@@ -605,6 +616,9 @@ func materializeConfig(raw rawConfig) Config {
 	}
 	if raw.SecureCookies != nil {
 		cfg.SecureCookies = *raw.SecureCookies
+	}
+	if raw.TrustProxyClient != nil {
+		cfg.TrustProxyClient = *raw.TrustProxyClient
 	}
 	if raw.DefaultRelayLabel != nil {
 		cfg.DefaultRelayLabel = *raw.DefaultRelayLabel

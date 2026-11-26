@@ -2,6 +2,7 @@ package sync
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"math"
 	"strings"
@@ -87,6 +88,9 @@ func (s *ClusterSyncer) applyTrafficAndQuotasLocked(ctx context.Context, deltaBy
 		// 1. Process scheduled quota resets before applying new traffic deltas.
 		if shouldResetTraffic(u, now) {
 			if err := s.store.ResetUserTraffic(ctx, u.ID, now); err != nil {
+				if errors.Is(err, store.ErrNotFound) {
+					continue
+				}
 				return false, fmt.Errorf("sync: reset traffic for user %q: %w", u.Username, err)
 			}
 			u.TrafficUsedBytes = 0
@@ -103,6 +107,9 @@ func (s *ClusterSyncer) applyTrafficAndQuotasLocked(ctx context.Context, deltaBy
 			}
 			if safeDelta > 0 {
 				if err := s.store.AddUserTraffic(ctx, u.ID, safeDelta); err != nil {
+					if errors.Is(err, store.ErrNotFound) {
+						continue
+					}
 					return false, fmt.Errorf("sync: add traffic for user %q: %w", u.Username, err)
 				}
 				u.TrafficUsedBytes += safeDelta
@@ -112,15 +119,34 @@ func (s *ClusterSyncer) applyTrafficAndQuotasLocked(ctx context.Context, deltaBy
 		// 3. Evaluate automatic status transitions (never auto-enable manually disabled users).
 		targetStatus := evaluateQuotaStatus(u, now, resetApplied)
 		if targetStatus != prevStatus {
+			if s.beforeStatusReloadHook != nil {
+				s.beforeStatusReloadHook(u.ID)
+			}
 			fresh, err := s.store.GetUserByID(ctx, u.ID)
 			if err != nil {
+				if errors.Is(err, store.ErrNotFound) {
+					continue
+				}
 				return false, fmt.Errorf("sync: reload user %q for status update: %w", u.Username, err)
 			}
-			fresh.Status = targetStatus
+			// Never overwrite a concurrent administrative "disabled" status transition.
+			if fresh.Status == xray.UserStatusDisabled {
+				continue
+			}
+			// Re-evaluate against the freshly reloaded record in case limits/expiry/status changed concurrently.
+			freshTarget := evaluateQuotaStatus(*fresh, now, resetApplied)
+			if freshTarget == fresh.Status {
+				continue
+			}
+			prevFreshStatus := fresh.Status
+			fresh.Status = freshTarget
 			if err := s.store.UpdateUser(ctx, fresh); err != nil {
+				if errors.Is(err, store.ErrNotFound) {
+					continue
+				}
 				return false, fmt.Errorf("sync: update status for user %q: %w", u.Username, err)
 			}
-			if (prevStatus == xray.UserStatusActive) != (targetStatus == xray.UserStatusActive) {
+			if (prevFreshStatus == xray.UserStatusActive) != (freshTarget == xray.UserStatusActive) {
 				activeStatusChanged = true
 			}
 		}

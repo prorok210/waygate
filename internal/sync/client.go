@@ -2,6 +2,8 @@ package sync
 
 import (
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"errors"
 	"fmt"
 	"net"
@@ -11,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/prorok210/waygate/internal/crypto"
 	"github.com/prorok210/waygate/internal/pki"
 	"github.com/prorok210/waygate/internal/proto"
 	"github.com/prorok210/waygate/internal/store"
@@ -38,37 +41,38 @@ var (
 )
 
 // MTLSClientFactory builds and caches strict TLS 1.3 mTLS proto.AgentClient instances
-// backed by internal/pki client certificates.
+// backed by pre-parsed internal/pki client credentials without retaining raw key PEM bytes.
 type MTLSClientFactory struct {
-	caCertPEM     []byte
-	clientCertPEM []byte
-	clientKeyPEM  []byte
-	timeout       time.Duration
+	timeout time.Duration
 
-	mu      sync.Mutex
-	clients map[string]*proto.AgentClient
+	mu         sync.Mutex
+	caPool     *x509.CertPool
+	clientCert tls.Certificate
+	clients    map[string]*proto.AgentClient
 }
 
-// NewMTLSClientFactory validates PEM material by constructing a test ClientTLSConfig
-// and returns a factory that connects strictly to loopback or private management node addresses.
+// NewMTLSClientFactory validates and parses PEM material via pki.ParseClientCertificate
+// (zeroing its internal private key PEM copy) and returns a factory that connects
+// strictly to loopback or private management node addresses.
 func NewMTLSClientFactory(caCertPEM, clientCertPEM, clientKeyPEM []byte, timeout time.Duration) (*MTLSClientFactory, error) {
-	if _, err := pki.ClientTLSConfig(caCertPEM, clientCertPEM, clientKeyPEM, ""); err != nil {
+	caPool, clientCert, err := pki.ParseClientCertificate(caCertPEM, clientCertPEM, clientKeyPEM)
+	if err != nil {
 		return nil, fmt.Errorf("sync: invalid mTLS client credentials: %w", err)
 	}
 	if timeout <= 0 {
 		timeout = proto.DefaultClientTimeout
 	}
 	return &MTLSClientFactory{
-		caCertPEM:     append([]byte(nil), caCertPEM...),
-		clientCertPEM: append([]byte(nil), clientCertPEM...),
-		clientKeyPEM:  append([]byte(nil), clientKeyPEM...),
-		timeout:       timeout,
-		clients:       make(map[string]*proto.AgentClient),
+		timeout:    timeout,
+		caPool:     caPool,
+		clientCert: clientCert,
+		clients:    make(map[string]*proto.AgentClient),
 	}, nil
 }
 
 // NewMTLSClientFactoryFromFiles loads CA and client cert/key PEM files safely via
-// internal/pki (refusing symlinks and private key permissions > 0600).
+// internal/pki (refusing symlinks and private key permissions > 0600), parses them,
+// and securely zeroes the raw key PEM buffer before returning.
 func NewMTLSClientFactoryFromFiles(caCertPath, clientCertPath, clientKeyPath string, timeout time.Duration) (*MTLSClientFactory, error) {
 	caPEM, err := pki.LoadCertPEM(caCertPath)
 	if err != nil {
@@ -82,6 +86,7 @@ func NewMTLSClientFactoryFromFiles(caCertPath, clientCertPath, clientKeyPath str
 	if err != nil {
 		return nil, fmt.Errorf("sync: load client key: %w", err)
 	}
+	defer crypto.SecureZero(keyPEM)
 	return NewMTLSClientFactory(caPEM, certPEM, keyPEM, timeout)
 }
 
@@ -101,11 +106,11 @@ func (f *MTLSClientFactory) ClientForNode(node store.Node) (AgentClient, error) 
 	if existing, ok := f.clients[baseURL]; ok {
 		return existing, nil
 	}
-
-	tlsCfg, err := pki.ClientTLSConfig(f.caCertPEM, f.clientCertPEM, f.clientKeyPEM, serverName)
-	if err != nil {
-		return nil, fmt.Errorf("sync: build mTLS config for node %q: %w", node.Name, err)
+	if f.caPool == nil {
+		return nil, fmt.Errorf("%w: mTLS client credentials are not loaded", ErrInvalidConfig)
 	}
+
+	tlsCfg := pki.ClientTLSConfigFromParsed(f.caPool, f.clientCert, serverName)
 	client, err := proto.NewAgentClient(baseURL, tlsCfg, f.timeout)
 	if err != nil {
 		return nil, fmt.Errorf("sync: create agent client for node %q: %w", node.Name, err)
@@ -114,17 +119,96 @@ func (f *MTLSClientFactory) ClientForNode(node store.Node) (AgentClient, error) 
 	return client, nil
 }
 
-// Close releases idle keep-alive connections across all cached agent clients.
-func (f *MTLSClientFactory) Close() {
+// Evict closes idle connections and removes any cached agent client for addr
+// (accepting either raw node agent_addr or normalized https:// base URL).
+func (f *MTLSClientFactory) Evict(addr string) {
+	if f == nil {
+		return
+	}
+	trimmed := strings.TrimSpace(addr)
+	if trimmed == "" {
+		return
+	}
+	var keys []string
+	if baseURL, _, err := normalizeAgentAddr(trimmed); err == nil {
+		keys = append(keys, baseURL)
+	}
+	keys = append(keys, trimmed)
+
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, k := range keys {
+		if c, ok := f.clients[k]; ok {
+			c.CloseIdleConnections()
+			delete(f.clients, k)
+		}
+	}
+}
+
+// Reset closes idle connections and clears all cached agent clients while keeping
+// the currently loaded TLS credentials intact.
+func (f *MTLSClientFactory) Reset() {
 	if f == nil {
 		return
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	f.resetClientsLocked()
+}
+
+func (f *MTLSClientFactory) resetClientsLocked() {
 	for k, c := range f.clients {
 		c.CloseIdleConnections()
 		delete(f.clients, k)
 	}
+}
+
+// Reload validates and parses rotated CA and client cert/key PEM bytes, swaps the
+// cached TLS credentials atomically, and resets all cached agent clients so future
+// connections present the rotated credentials.
+func (f *MTLSClientFactory) Reload(caCertPEM, clientCertPEM, clientKeyPEM []byte) error {
+	if f == nil {
+		return fmt.Errorf("%w: mTLS client factory is nil", ErrInvalidConfig)
+	}
+	caPool, clientCert, err := pki.ParseClientCertificate(caCertPEM, clientCertPEM, clientKeyPEM)
+	if err != nil {
+		return fmt.Errorf("sync: reload mTLS client credentials: %w", err)
+	}
+
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.caPool = caPool
+	f.clientCert = clientCert
+	f.resetClientsLocked()
+	return nil
+}
+
+// ReloadFromFiles reloads rotated CA and client cert/key PEM files safely from disk
+// (refusing symlinks and key permissions > 0600), securely zeroes the raw key PEM
+// bytes, swaps the parsed TLS credentials, and evicts all cached clients.
+func (f *MTLSClientFactory) ReloadFromFiles(caCertPath, clientCertPath, clientKeyPath string) error {
+	if f == nil {
+		return fmt.Errorf("%w: mTLS client factory is nil", ErrInvalidConfig)
+	}
+	caPEM, err := pki.LoadCertPEM(caCertPath)
+	if err != nil {
+		return fmt.Errorf("sync: reload CA cert: %w", err)
+	}
+	certPEM, err := pki.LoadCertPEM(clientCertPath)
+	if err != nil {
+		return fmt.Errorf("sync: reload client cert: %w", err)
+	}
+	keyPEM, err := pki.LoadKeyPEM(clientKeyPath)
+	if err != nil {
+		return fmt.Errorf("sync: reload client key: %w", err)
+	}
+	defer crypto.SecureZero(keyPEM)
+	return f.Reload(caPEM, certPEM, keyPEM)
+}
+
+// Close releases idle keep-alive connections across all cached agent clients.
+func (f *MTLSClientFactory) Close() {
+	f.Reset()
 }
 
 // normalizeAgentAddr validates a node's agent_addr fail-closed.
