@@ -9,6 +9,8 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/netip"
+	"net/url"
 	"strings"
 	"time"
 )
@@ -123,6 +125,8 @@ type DNSProvider interface {
 	UpdateRecords(ctx context.Context, req DNSUpdateRequest) ([]DNSRecordChange, error)
 }
 
+type lookupNetIPFunc func(ctx context.Context, network, host string) ([]netip.Addr, error)
+
 // providerOptions collects functional options passed to NewProvider.
 type providerOptions struct {
 	baseURL            string
@@ -130,6 +134,7 @@ type providerOptions struct {
 	timeout            time.Duration
 	maxResponseBytes   int64
 	sprintboxEndpoints *SprintboxEndpoints
+	lookupNetIP        lookupNetIPFunc
 }
 
 // ProviderOption customizes provider construction (e.g. BaseURL/HTTP client for tests).
@@ -143,9 +148,9 @@ func WithBaseURL(baseURL string) ProviderOption {
 	}
 }
 
-// WithHTTPClient supplies a custom http.Client (e.g. from httptest.NewTLSServer).
-// Redirects are still disabled on the cloned client so Authorization headers
-// are never forwarded across hosts.
+// WithHTTPClient supplies a custom http.Client (e.g. shared hardened client from
+// NewHTTPClient or httptest.NewTLSServer). Redirects are still disabled on the
+// cloned client so Authorization headers are never forwarded across hosts.
 func WithHTTPClient(client *http.Client) ProviderOption {
 	return func(o *providerOptions) {
 		o.httpClient = client
@@ -174,6 +179,22 @@ func WithSprintboxEndpoints(endpoints SprintboxEndpoints) ProviderOption {
 	}
 }
 
+// NewHTTPClient returns a reusable hardened *http.Client suitable for sharing
+// across multiple providers via WithHTTPClient. It disables environment proxies
+// (Proxy: nil), enforces TLS >= 1.2, refuses redirects, and performs dial-time
+// DNS resolution verifying every resolved IP passes ValidatePublicIP before
+// dialing the validated IP directly (preserving TLS ServerName).
+func NewHTTPClient(timeout time.Duration) *http.Client {
+	if timeout <= 0 {
+		timeout = DefaultHTTPTimeout
+	}
+	return &http.Client{
+		Timeout:       timeout,
+		Transport:     newHardenedTransport(false, nil),
+		CheckRedirect: refuseRedirect,
+	}
+}
+
 // NewProvider instantiates and validates a provider by kind ("manual",
 // "hetzner", "cloudflare", or "sprintbox").
 func NewProvider(kind string, cfg map[string]string, opts ...ProviderOption) (Provider, error) {
@@ -199,7 +220,8 @@ func NewProvider(kind string, cfg map[string]string, opts ...ProviderOption) (Pr
 }
 
 // apiClient wraps net/http with strict timeouts, TLS >= 1.2, disabled redirects,
-// bounded response reads, and guaranteed secret scrubbing in errors.
+// disabled environment proxy, dial-time public IP validation, bounded response
+// reads, and guaranteed secret scrubbing in errors.
 type apiClient struct {
 	baseURL    string
 	httpClient *http.Client
@@ -231,25 +253,10 @@ func newAPIClient(baseURL, authHeader, authValue string, secrets []string, opts 
 		cloned.CheckRedirect = refuseRedirect
 		client = &cloned
 	} else {
-		transport := &http.Transport{
-			Proxy: http.ProxyFromEnvironment,
-			DialContext: (&net.Dialer{
-				Timeout:   5 * time.Second,
-				KeepAlive: 30 * time.Second,
-			}).DialContext,
-			ForceAttemptHTTP2:     true,
-			MaxIdleConns:          10,
-			IdleConnTimeout:       30 * time.Second,
-			TLSHandshakeTimeout:   5 * time.Second,
-			ResponseHeaderTimeout: 10 * time.Second,
-			ExpectContinueTimeout: 1 * time.Second,
-			TLSClientConfig: &tls.Config{
-				MinVersion: tls.VersionTLS12,
-			},
-		}
+		allowLoopback := opts.baseURL != "" && isLoopbackURL(baseURL)
 		client = &http.Client{
 			Timeout:       timeout,
-			Transport:     transport,
+			Transport:     newHardenedTransport(allowLoopback, opts.lookupNetIP),
 			CheckRedirect: refuseRedirect,
 		}
 	}
@@ -262,6 +269,127 @@ func newAPIClient(baseURL, authHeader, authValue string, secrets []string, opts 
 		authValue:  authValue,
 		secrets:    secrets,
 	}, nil
+}
+
+// CloseIdleConnections releases any idle keep-alive connections held by the underlying HTTP transport.
+func (c *apiClient) CloseIdleConnections() {
+	if c == nil || c.httpClient == nil {
+		return
+	}
+	c.httpClient.CloseIdleConnections()
+}
+
+func isLoopbackURL(raw string) bool {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return false
+	}
+	return isLoopbackHost(u.Hostname())
+}
+
+func newHardenedTransport(allowLoopback bool, lookup lookupNetIPFunc) *http.Transport {
+	return &http.Transport{
+		Proxy:                 nil,
+		DialContext:           newSafeDialContext(allowLoopback, lookup),
+		ForceAttemptHTTP2:     true,
+		MaxIdleConns:          10,
+		IdleConnTimeout:       30 * time.Second,
+		TLSHandshakeTimeout:   5 * time.Second,
+		ResponseHeaderTimeout: 10 * time.Second,
+		ExpectContinueTimeout: 1 * time.Second,
+		TLSClientConfig: &tls.Config{
+			MinVersion: tls.VersionTLS12,
+		},
+	}
+}
+
+func newSafeDialContext(allowLoopback bool, lookup lookupNetIPFunc) func(ctx context.Context, network, addr string) (net.Conn, error) {
+	if lookup == nil {
+		lookup = net.DefaultResolver.LookupNetIP
+	}
+	dialer := &net.Dialer{
+		Timeout:   5 * time.Second,
+		KeepAlive: 30 * time.Second,
+	}
+	return func(ctx context.Context, network, addr string) (net.Conn, error) {
+		host, portStr, err := net.SplitHostPort(addr)
+		if err != nil {
+			return nil, fmt.Errorf("%w: malformed dial target", ErrInvalidConfig)
+		}
+		if _, err := parseStrictPort(portStr); err != nil {
+			return nil, fmt.Errorf("%w: invalid dial port", ErrInvalidConfig)
+		}
+
+		if ip, parseErr := netip.ParseAddr(host); parseErr == nil {
+			if ip.Zone() != "" {
+				return nil, fmt.Errorf("%w: zoned dial IP rejected", ErrInvalidIP)
+			}
+			if allowLoopback && ip.IsLoopback() {
+				return dialer.DialContext(ctx, network, net.JoinHostPort(ip.String(), portStr))
+			}
+			if _, _, err := ValidatePublicIP(ip.String()); err != nil {
+				return nil, err
+			}
+			return dialer.DialContext(ctx, network, net.JoinHostPort(ip.String(), portStr))
+		}
+
+		ipNet := "ip"
+		switch network {
+		case "tcp4", "udp4", "ip4":
+			ipNet = "ip4"
+		case "tcp6", "udp6", "ip6":
+			ipNet = "ip6"
+		}
+
+		if allowLoopback && strings.EqualFold(host, "localhost") {
+			ips, err := lookup(ctx, ipNet, host)
+			if err != nil || len(ips) == 0 {
+				return nil, fmt.Errorf("%w: loopback DNS resolution failed", ErrInvalidIP)
+			}
+			for _, ip := range ips {
+				if !ip.IsValid() || ip.Zone() != "" || !ip.IsLoopback() {
+					return nil, fmt.Errorf("%w: localhost resolved to non-loopback address", ErrInvalidIP)
+				}
+			}
+			return dialValidatedIPs(ctx, dialer, network, portStr, ips)
+		}
+
+		if _, err := ValidateFQDN(host); err != nil {
+			return nil, err
+		}
+		ips, err := lookup(ctx, ipNet, host)
+		if err != nil || len(ips) == 0 {
+			return nil, fmt.Errorf("%w: DNS resolution failed", ErrInvalidIP)
+		}
+		// Verify EVERY resolved IP passes ValidatePublicIP BEFORE dialing any IP (anti-DNS-rebinding).
+		for _, ip := range ips {
+			if !ip.IsValid() || ip.Zone() != "" {
+				return nil, fmt.Errorf("%w: invalid resolved IP", ErrInvalidIP)
+			}
+			if _, _, err := ValidatePublicIP(ip.String()); err != nil {
+				return nil, fmt.Errorf("resolved host IP rejected: %w", err)
+			}
+		}
+		return dialValidatedIPs(ctx, dialer, network, portStr, ips)
+	}
+}
+
+func dialValidatedIPs(ctx context.Context, dialer *net.Dialer, network, portStr string, ips []netip.Addr) (net.Conn, error) {
+	var lastErr error
+	for _, ip := range ips {
+		conn, err := dialer.DialContext(ctx, network, net.JoinHostPort(ip.String(), portStr))
+		if err == nil {
+			return conn, nil
+		}
+		lastErr = err
+		if ctx.Err() != nil {
+			break
+		}
+	}
+	if lastErr == nil {
+		return nil, fmt.Errorf("%w: no reachable validated IP", ErrInvalidIP)
+	}
+	return nil, lastErr
 }
 
 func refuseRedirect(_ *http.Request, _ []*http.Request) error {

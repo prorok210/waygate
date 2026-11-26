@@ -50,15 +50,18 @@ var forbiddenPrefixes = []netip.Prefix{
 	netip.MustParsePrefix("240.0.0.0/4"),    // Reserved + limited broadcast 255.255.255.255/32
 
 	// IPv6 non-public / special-use ranges (RFC 3849 2001:db8::/32 intentionally allowed).
-	netip.MustParsePrefix("::/96"),          // Deprecated IPv4-compatible IPv6 & :: / ::1
-	netip.MustParsePrefix("::ffff:0:0/96"),  // IPv4-mapped IPv6
-	netip.MustParsePrefix("64:ff9b::/96"),   // NAT64 well-known prefix (RFC 6052)
-	netip.MustParsePrefix("64:ff9b:1::/48"), // NAT64 local-use prefix (RFC 8215)
-	netip.MustParsePrefix("100::/64"),       // Discard-only (RFC 6666)
-	netip.MustParsePrefix("fc00::/7"),       // ULA (RFC 4193)
-	netip.MustParsePrefix("fe80::/10"),      // Link-local
-	netip.MustParsePrefix("fec0::/10"),      // Deprecated site-local
-	netip.MustParsePrefix("ff00::/8"),       // Multicast
+	netip.MustParsePrefix("::/96"),           // Deprecated IPv4-compatible IPv6 & :: / ::1
+	netip.MustParsePrefix("::ffff:0:0/96"),   // IPv4-mapped IPv6
+	netip.MustParsePrefix("::ffff:0:0:0/96"), // IPv4-translated SIIT (RFC 2765)
+	netip.MustParsePrefix("64:ff9b::/96"),    // NAT64 well-known prefix (RFC 6052)
+	netip.MustParsePrefix("64:ff9b:1::/48"),  // NAT64 local-use prefix (RFC 8215)
+	netip.MustParsePrefix("100::/64"),        // Discard-only (RFC 6666)
+	netip.MustParsePrefix("2001::/32"),       // Teredo (RFC 4380)
+	netip.MustParsePrefix("2002::/16"),       // 6to4 (RFC 3056)
+	netip.MustParsePrefix("fc00::/7"),        // ULA (RFC 4193)
+	netip.MustParsePrefix("fe80::/10"),       // Link-local
+	netip.MustParsePrefix("fec0::/10"),       // Deprecated site-local
+	netip.MustParsePrefix("ff00::/8"),        // Multicast
 }
 
 // ValidatePublicIP parses and validates an IPv4 or IPv6 address fail-closed.
@@ -131,8 +134,29 @@ func ValidatePort(port int) error {
 	return nil
 }
 
+// parseStrictPort parses a canonical base-10 TCP/UDP port string in 1..65535,
+// rejecting leading '+'/'-'/'0', whitespace, and non-ASCII digits.
+func parseStrictPort(raw string) (int, error) {
+	if raw == "" || len(raw) > 5 || raw[0] == '0' {
+		return 0, fmt.Errorf("%w: port must be a canonical integer in [1..65535]", ErrInvalidConfig)
+	}
+	for i := 0; i < len(raw); i++ {
+		if raw[i] < '0' || raw[i] > '9' {
+			return 0, fmt.Errorf("%w: port must be numeric", ErrInvalidConfig)
+		}
+	}
+	p, err := strconv.Atoi(raw)
+	if err != nil || ValidatePort(p) != nil {
+		return 0, fmt.Errorf("%w: port out of range [1..65535]", ErrInvalidConfig)
+	}
+	return p, nil
+}
+
 // ValidateFQDN validates and normalizes a DNS hostname (lowercase, no trailing dot).
-// It rejects empty names, raw IP addresses, localhost, .local, .internal, and invalid labels.
+// It rejects empty names, raw IP addresses, non-canonical numeric/octal/hex IPv4
+// obfuscations (e.g. 127.1, 0177.0.0.1, 0x7f.0.0.1), non-alphabetic/non-punycode TLDs,
+// localhost, ip6-localhost, ip6-loopback, .localhost, .local, .localdomain, .internal,
+// .home.arpa, .arpa, and invalid RFC 1123 labels.
 func ValidateFQDN(raw string) (string, error) {
 	name := strings.ToLower(strings.TrimSpace(raw))
 	name = strings.TrimSuffix(name, ".")
@@ -143,15 +167,21 @@ func ValidateFQDN(raw string) (string, error) {
 		return "", fmt.Errorf("%w: FQDN must not be a raw IP address", ErrInvalidConfig)
 	}
 	if name == "localhost" ||
+		name == "ip6-localhost" ||
+		name == "ip6-loopback" ||
 		strings.HasSuffix(name, ".localhost") ||
 		strings.HasSuffix(name, ".local") ||
-		strings.HasSuffix(name, ".internal") {
+		strings.HasSuffix(name, ".localdomain") ||
+		strings.HasSuffix(name, ".internal") ||
+		strings.HasSuffix(name, ".home.arpa") ||
+		strings.HasSuffix(name, ".arpa") {
 		return "", fmt.Errorf("%w: forbidden local/internal hostname %q", ErrInvalidConfig, name)
 	}
 	labels := strings.Split(name, ".")
 	if len(labels) < 2 {
 		return "", fmt.Errorf("%w: FQDN must contain at least two labels", ErrInvalidConfig)
 	}
+	allNumeric := true
 	for _, label := range labels {
 		if len(label) == 0 || len(label) > 63 {
 			return "", fmt.Errorf("%w: invalid DNS label length in %q", ErrInvalidConfig, name)
@@ -165,8 +195,57 @@ func ValidateFQDN(raw string) (string, error) {
 				return "", fmt.Errorf("%w: invalid character in DNS name", ErrInvalidConfig)
 			}
 		}
+		if _, err := strconv.ParseUint(label, 0, 64); err != nil {
+			allNumeric = false
+		}
+	}
+	if allNumeric {
+		return "", fmt.Errorf("%w: numeric IP-like hostname %q is forbidden", ErrInvalidConfig, name)
+	}
+	tld := labels[len(labels)-1]
+	if _, err := strconv.ParseUint(tld, 0, 64); err == nil {
+		return "", fmt.Errorf("%w: numeric TLD in %q is forbidden", ErrInvalidConfig, name)
+	}
+	if !isValidPublicTLD(tld) {
+		return "", fmt.Errorf("%w: invalid top-level domain in %q", ErrInvalidConfig, name)
 	}
 	return name, nil
+}
+
+func isValidPublicTLD(tld string) bool {
+	if strings.HasPrefix(tld, "xn--") {
+		return len(tld) >= 6 && len(tld) <= 63
+	}
+	if len(tld) < 2 || len(tld) > 63 {
+		return false
+	}
+	for i := 0; i < len(tld); i++ {
+		if tld[i] < 'a' || tld[i] > 'z' {
+			return false
+		}
+	}
+	return true
+}
+
+func hasControlChars(s string) bool {
+	for _, r := range s {
+		if r < 0x20 || r == 0x7f {
+			return true
+		}
+	}
+	return false
+}
+
+func hasPathTraversal(p string) bool {
+	if p == "" {
+		return false
+	}
+	lower := strings.ToLower(p)
+	return strings.Contains(lower, "..") ||
+		strings.Contains(lower, "%2e") ||
+		strings.Contains(lower, "\\") ||
+		strings.Contains(lower, "%5c") ||
+		strings.Contains(lower, "%00")
 }
 
 // ValidateBaseURL validates a provider API base URL fail-closed against SSRF
@@ -178,8 +257,8 @@ func ValidateFQDN(raw string) (string, error) {
 // fragment components are always rejected.
 func ValidateBaseURL(raw string, allowLoopbackHTTP bool) (string, error) {
 	trimmed := strings.TrimSpace(raw)
-	if trimmed == "" {
-		return "", fmt.Errorf("%w: empty base_url", ErrInvalidConfig)
+	if trimmed == "" || len(trimmed) > 2048 || hasControlChars(trimmed) {
+		return "", fmt.Errorf("%w: empty or malformed base_url", ErrInvalidConfig)
 	}
 	u, err := url.Parse(trimmed)
 	if err != nil {
@@ -191,7 +270,7 @@ func ValidateBaseURL(raw string, allowLoopbackHTTP bool) (string, error) {
 	if u.RawQuery != "" || u.Fragment != "" {
 		return "", fmt.Errorf("%w: base_url must not contain query or fragment", ErrInvalidConfig)
 	}
-	if strings.Contains(u.Path, "..") || strings.Contains(u.EscapedPath(), "..") || strings.Contains(strings.ToLower(u.RawPath), "%2e") {
+	if hasPathTraversal(u.Path) || hasPathTraversal(u.EscapedPath()) || hasPathTraversal(u.RawPath) {
 		return "", fmt.Errorf("%w: base_url path must not contain traversal segments", ErrInvalidConfig)
 	}
 	host := u.Hostname()
@@ -199,8 +278,7 @@ func ValidateBaseURL(raw string, allowLoopbackHTTP bool) (string, error) {
 		return "", fmt.Errorf("%w: base_url missing host", ErrInvalidConfig)
 	}
 	if portStr := u.Port(); portStr != "" {
-		portNum, convErr := strconv.Atoi(portStr)
-		if convErr != nil || ValidatePort(portNum) != nil {
+		if _, err := parseStrictPort(portStr); err != nil {
 			return "", fmt.Errorf("%w: invalid base_url port %q", ErrInvalidConfig, portStr)
 		}
 	}
@@ -221,6 +299,9 @@ func ValidateBaseURL(raw string, allowLoopbackHTTP bool) (string, error) {
 			return "", fmt.Errorf("%w: base_url host rejected: %v", ErrInvalidConfig, err)
 		}
 	} else {
+		if strings.ContainsAny(host, ":%[]") {
+			return "", fmt.Errorf("%w: malformed base_url host", ErrInvalidConfig)
+		}
 		if _, err := ValidateFQDN(host); err != nil {
 			return "", fmt.Errorf("%w: base_url host rejected: %v", ErrInvalidConfig, err)
 		}
@@ -233,7 +314,7 @@ func isLoopbackHost(host string) bool {
 		return true
 	}
 	addr, err := netip.ParseAddr(host)
-	if err != nil {
+	if err != nil || addr.Zone() != "" {
 		return false
 	}
 	return addr.IsLoopback()

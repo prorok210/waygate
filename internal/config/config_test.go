@@ -454,6 +454,8 @@ func TestSubPrefixProbeURLAndOtherFieldValidation(t *testing.T) {
 		"https://[fe80::1]/ip",
 		"https://[fec0::1]/ip",
 		"https://[64:ff9b::198.51.100.1]/ip",
+		"https://[2001::1]/ip",
+		"https://[2002:c000:0201::1]/ip",
 		"http://127.1/ip",
 		"http://0177.0.0.1/ip",
 		"http://0x7f.0.0.1/ip",
@@ -518,6 +520,8 @@ func TestSubPrefixProbeURLAndOtherFieldValidation(t *testing.T) {
 		{"ip_check_high", func(c *Config) { c.IPCheckIntervalSec = 3601 }},
 		{"agent_timeout_low", func(c *Config) { c.AgentTimeoutSec = 0 }},
 		{"agent_timeout_high", func(c *Config) { c.AgentTimeoutSec = 61 }},
+		{"agent_timeout_gt_metrics_interval_default", func(c *Config) { c.MetricsIntervalSec = 15; c.AgentTimeoutSec = 20 }},
+		{"agent_timeout_gt_metrics_interval_low_poll", func(c *Config) { c.MetricsIntervalSec = 10; c.AgentTimeoutSec = 15 }},
 		{"session_ttl_low", func(c *Config) { c.SessionTTLHours = 0 }},
 		{"session_ttl_high", func(c *Config) { c.SessionTTLHours = 721 }},
 		{"profile_update_low", func(c *Config) { c.ProfileUpdateHours = 0 }},
@@ -531,6 +535,16 @@ func TestSubPrefixProbeURLAndOtherFieldValidation(t *testing.T) {
 		tc.mutate(&c)
 		if err := c.Validate(); !errors.Is(err, ErrInvalidConfig) {
 			t.Fatalf("%s: expected ErrInvalidConfig, got %v", tc.name, err)
+		}
+	}
+
+	// Valid aligned boundary combinations for metrics_interval_sec (5..300) and agent_timeout_sec (<= metrics_interval_sec).
+	for _, pair := range [][2]int{{5, 5}, {15, 15}, {60, 15}, {300, 60}} {
+		c := Default()
+		c.MetricsIntervalSec = pair[0]
+		c.AgentTimeoutSec = pair[1]
+		if err := c.Validate(); err != nil {
+			t.Fatalf("valid timing pair (metrics=%d, timeout=%d) rejected: %v", pair[0], pair[1], err)
 		}
 	}
 }

@@ -461,13 +461,11 @@ func startRealMTLSAgent(
 
 func TestNormalizeAgentAddrAndMTLSFactoryFromFiles(t *testing.T) {
 	allowed := map[string][2]string{
-		"127.0.0.1:9223":         {"https://127.0.0.1:9223", "127.0.0.1"},
-		"https://127.0.0.1:9223": {"https://127.0.0.1:9223", "127.0.0.1"},
-		"[::1]:9223":             {"https://[::1]:9223", "::1"},
-		"https://[::1]:9223":     {"https://[::1]:9223", "::1"},
-		"10.250.0.2:9223":        {"https://10.250.0.2:9223", "10.250.0.2"},
-		"172.28.240.3:9223":      {"https://172.28.240.3:9223", "172.28.240.3"},
-		"[fd00:db8::2]:9223":     {"https://[fd00:db8::2]:9223", "fd00:db8::2"},
+		"127.0.0.1:9223":     {"https://127.0.0.1:9223", "127.0.0.1"},
+		"[::1]:9223":         {"https://[::1]:9223", "::1"},
+		"10.250.0.2:9223":    {"https://10.250.0.2:9223", "10.250.0.2"},
+		"172.28.240.3:9223":  {"https://172.28.240.3:9223", "172.28.240.3"},
+		"[fd00:db8::2]:9223": {"https://[fd00:db8::2]:9223", "fd00:db8::2"},
 	}
 	for input, want := range allowed {
 		base, sni, err := normalizeAgentAddr(input)
@@ -482,6 +480,8 @@ func TestNormalizeAgentAddrAndMTLSFactoryFromFiles(t *testing.T) {
 	rejected := []string{
 		"",
 		"http://127.0.0.1:9223",
+		"https://127.0.0.1:9223",
+		"https://[::1]:9223",
 		"0.0.0.0:9223",
 		"[::]:9223",
 		"198.51.100.10:9223",
@@ -491,12 +491,18 @@ func TestNormalizeAgentAddrAndMTLSFactoryFromFiles(t *testing.T) {
 		"100.64.0.1:9223",
 		"[fe80::1]:9223",
 		"[::1%lo0]:9223",
+		"[::ffff:127.0.0.1]:9223",
+		"[::ffff:10.250.0.1]:9223",
+		"[127.0.0.1]:9223",
+		"localhost:9223",
 		"exit.example.com:9223",
 		"https://user:pass@127.0.0.1:9223",
 		"https://127.0.0.1:9223/extra",
 		"https://127.0.0.1:9223?x=1",
 		"127.0.0.1:0",
 		"127.0.0.1:09223",
+		"127.0.0.1:+9223",
+		"127.0.0.1:-9223",
 		"127.0.0.1:70000",
 	}
 	for _, input := range rejected {
@@ -506,7 +512,7 @@ func TestNormalizeAgentAddrAndMTLSFactoryFromFiles(t *testing.T) {
 	}
 
 	// Verify NewMTLSClientFactoryFromFiles enforces PKI key permissions and symlinks.
-	dir := t.TempDir()
+	dir := filepath.Join(t.TempDir(), "pki")
 	ca, err := pki.InitCA()
 	if err != nil {
 		t.Fatalf("InitCA: %v", err)
@@ -885,14 +891,15 @@ func TestClusterSyncerEndToEndMTLS(t *testing.T) {
 	}
 
 	// === 5. ProbeUpstreamOnExit & ProbeOutbound (upstream.ExitProber) ===
-	probeResp, err := syncer.ProbeUpstreamOnExit(ctx, json.RawMessage(`{"protocol":"freedom"}`), probeTarget.URL, 5*time.Second)
+	probeOutbound := json.RawMessage(`{"protocol":"socks","settings":{"servers":[{"address":"203.0.113.50","port":1080}]}}`)
+	probeResp, err := syncer.ProbeUpstreamOnExit(ctx, probeOutbound, probeTarget.URL, 5*time.Second)
 	if err != nil {
 		t.Fatalf("ProbeUpstreamOnExit: %v", err)
 	}
 	if !probeResp.OK || probeResp.EgressIP != "198.51.100.88" || probeResp.StatusCode != http.StatusOK {
 		t.Fatalf("unexpected ProbeUpstreamResponse: %+v", probeResp)
 	}
-	upProbeRes, err := syncer.ProbeOutbound(ctx, json.RawMessage(`{"protocol":"freedom"}`), probeTarget.URL, 5*time.Second)
+	upProbeRes, err := syncer.ProbeOutbound(ctx, probeOutbound, probeTarget.URL, 5*time.Second)
 	if err != nil || !upProbeRes.OK || upProbeRes.EgressIP != "198.51.100.88" {
 		t.Fatalf("unexpected ProbeOutbound result: (%+v, %v)", upProbeRes, err)
 	}
@@ -1333,7 +1340,7 @@ func TestFailClosedSecretErrorsAndSubProviderStatuses(t *testing.T) {
 	t.Cleanup(syncer.Close)
 
 	// ProbeUpstreamOnExit with no enabled exit nodes returns ErrNoEnabledExitNode.
-	if _, err := syncer.ProbeUpstreamOnExit(ctx, json.RawMessage(`{"protocol":"freedom"}`), "", 5*time.Second); !errors.Is(err, ErrNoEnabledExitNode) {
+	if _, err := syncer.ProbeUpstreamOnExit(ctx, json.RawMessage(`{"protocol":"socks","settings":{"servers":[{"address":"203.0.113.50","port":1080}]}}`), "", 5*time.Second); !errors.Is(err, ErrNoEnabledExitNode) {
 		t.Fatalf("expected ErrNoEnabledExitNode, got %v", err)
 	}
 
@@ -1416,5 +1423,239 @@ func TestFailClosedSecretErrorsAndSubProviderStatuses(t *testing.T) {
 	}
 	if _, err := NewSubProvider(SubProviderConfig{Store: st, SubBaseURL: "https://sub.example.com/extra"}); err == nil {
 		t.Fatalf("expected error for SubBaseURL with path")
+	}
+}
+
+func TestEvaluateIPHealthyIgnoresRetiredIPsAfterRotation(t *testing.T) {
+	ctx := context.Background()
+	st := openTestStore(t)
+	box := testCryptoBox(t)
+
+	ca, _ := pki.InitCA()
+	cliCert, _ := pki.IssueClientCert(ca)
+	factory, err := NewMTLSClientFactory(ca.CertPEM, cliCert.CertPEM, cliCert.KeyPEM, 5*time.Second)
+	if err != nil {
+		t.Fatalf("NewMTLSClientFactory: %v", err)
+	}
+	syncer, err := NewClusterSyncer(SyncerConfig{
+		Store:         st,
+		Box:           box,
+		ClientFactory: factory,
+	})
+	if err != nil {
+		t.Fatalf("NewClusterSyncer: %v", err)
+	}
+	t.Cleanup(syncer.Close)
+
+	priv, pub, sid := testRealityKeyPair(t)
+	privEnc, _ := box.EncryptString(priv)
+	node := &store.Node{
+		Name:                 "relay-rot",
+		Role:                 "relay",
+		AgentAddr:            "127.0.0.1:19991",
+		PublicIPv4:           "192.0.2.10",
+		PublicIPv6:           "2001:db8::10",
+		RealityMode:          "self_steal",
+		RealitySNI:           "rot.example.com",
+		CoverTLSPort:         9443,
+		RealityPrivateKeyEnc: privEnc,
+		RealityPublicKey:     pub,
+		RealityShortID:       sid,
+		Enabled:              true,
+	}
+	if err := st.CreateNode(ctx, node); err != nil {
+		t.Fatalf("CreateNode: %v", err)
+	}
+
+	t0 := time.Date(2026, 11, 25, 10, 0, 0, 0, time.UTC)
+	// Active IPv4 fails check -> node is unhealthy.
+	if err := st.InsertIPCheck(ctx, &store.IPCheck{
+		NodeID:    node.ID,
+		IP:        "192.0.2.10",
+		Family:    "ipv4",
+		Port:      443,
+		OK:        false,
+		Detail:    "tcp timeout",
+		CheckedAt: t0,
+	}); err != nil {
+		t.Fatalf("InsertIPCheck old v4: %v", err)
+	}
+	if syncer.evaluateIPHealthy(ctx, node) {
+		t.Fatal("expected evaluateIPHealthy=false while active IPv4 check is failed")
+	}
+
+	// Rotate node to new active IPv4 (192.0.2.20); retired 192.0.2.10 keeps its old ok=false row!
+	node.PublicIPv4 = "192.0.2.20"
+	if err := st.UpdateNode(ctx, node); err != nil {
+		t.Fatalf("UpdateNode rotate v4: %v", err)
+	}
+	// Even before a check runs for 192.0.2.20, retired bad IP must not hold ip_unhealthy forever.
+	if !syncer.evaluateIPHealthy(ctx, node) {
+		t.Fatal("retired IPv4 failed check should not keep evaluateIPHealthy=false after rotation")
+	}
+	// Record passing check for new active IPv4 and expanded IPv6 form.
+	if err := st.InsertIPCheck(ctx, &store.IPCheck{
+		NodeID:    node.ID,
+		IP:        "192.0.2.20",
+		Family:    "ipv4",
+		Port:      443,
+		OK:        true,
+		CheckedAt: t0.Add(time.Minute),
+	}); err != nil {
+		t.Fatalf("InsertIPCheck new v4: %v", err)
+	}
+	if !syncer.evaluateIPHealthy(ctx, node) {
+		t.Fatal("expected evaluateIPHealthy=true when active IPv4 is healthy and only retired IP failed")
+	}
+
+	// Active IPv6 fails check (stored in non-compressed canonical equivalent) -> must return false.
+	if err := st.InsertIPCheck(ctx, &store.IPCheck{
+		NodeID:    node.ID,
+		IP:        "2001:0db8::0010",
+		Family:    "ipv6",
+		Port:      443,
+		OK:        false,
+		Detail:    "ipv6 unreachable",
+		CheckedAt: t0.Add(2 * time.Minute),
+	}); err != nil {
+		t.Fatalf("InsertIPCheck active v6 fail: %v", err)
+	}
+	if syncer.evaluateIPHealthy(ctx, node) {
+		t.Fatal("expected evaluateIPHealthy=false when active IPv6 check fails")
+	}
+
+	// Clearing node's PublicIPv6 retires the old IPv6 -> node becomes healthy again.
+	node.PublicIPv6 = ""
+	if err := st.UpdateNode(ctx, node); err != nil {
+		t.Fatalf("UpdateNode clear v6: %v", err)
+	}
+	if !syncer.evaluateIPHealthy(ctx, node) {
+		t.Fatal("retired IPv6 failed check should not keep evaluateIPHealthy=false after clearing PublicIPv6")
+	}
+}
+
+type staticSnapshotFetcher struct {
+	nodes []metrics.NodeTarget
+	snaps map[int64]metrics.NodeSnapshot
+}
+
+func (f *staticSnapshotFetcher) ListNodes(context.Context) ([]metrics.NodeTarget, error) {
+	return f.nodes, nil
+}
+
+func (f *staticSnapshotFetcher) FetchSnapshot(_ context.Context, node metrics.NodeTarget) (metrics.NodeSnapshot, error) {
+	return f.snaps[node.ID], nil
+}
+
+type noopSampleStore struct{}
+
+func (noopSampleStore) InsertSample(context.Context, metrics.Sample) error { return nil }
+func (noopSampleStore) ListSamples(context.Context, int64, int64, int64) ([]metrics.Sample, error) {
+	return nil, nil
+}
+func (noopSampleStore) DeleteSamplesBefore(context.Context, int64) (int64, error) { return 0, nil }
+
+func TestCollectorWithClusterSyncerResetsLimitedAndExpiresIdleOnZeroTraffic(t *testing.T) {
+	ctx := context.Background()
+	st := openTestStore(t)
+	box := testCryptoBox(t)
+
+	ca, _ := pki.InitCA()
+	cliCert, _ := pki.IssueClientCert(ca)
+	factory, err := NewMTLSClientFactory(ca.CertPEM, cliCert.CertPEM, cliCert.KeyPEM, 5*time.Second)
+	if err != nil {
+		t.Fatalf("NewMTLSClientFactory: %v", err)
+	}
+
+	day1 := time.Date(2026, 11, 25, 12, 0, 0, 0, time.UTC)
+	day2 := time.Date(2026, 11, 26, 0, 5, 0, 0, time.UTC)
+	expireAt := day1.Add(6 * time.Hour)
+
+	limitedUser := &store.User{
+		Username:             "limited-idle",
+		VLESSUUID:            testUUID(t),
+		SubToken:             testSubToken(t),
+		Status:               "limited",
+		TrafficLimitBytes:    1000,
+		TrafficUsedBytes:     1200,
+		TrafficResetStrategy: "day",
+		LastResetAt:          &day1,
+		CreatedAt:            day1,
+	}
+	idleExpiringUser := &store.User{
+		Username:             "expiring-idle",
+		VLESSUUID:            testUUID(t),
+		SubToken:             testSubToken(t),
+		Status:               "active",
+		TrafficResetStrategy: "none",
+		ExpireAt:             &expireAt,
+		CreatedAt:            day1,
+	}
+	for _, u := range []*store.User{limitedUser, idleExpiringUser} {
+		if err := st.CreateUser(ctx, u); err != nil {
+			t.Fatalf("CreateUser(%s): %v", u.Username, err)
+		}
+	}
+
+	syncer, err := NewClusterSyncer(SyncerConfig{
+		Store:         st,
+		Box:           box,
+		ClientFactory: factory,
+		Clock:         func() time.Time { return day2 },
+	})
+	if err != nil {
+		t.Fatalf("NewClusterSyncer: %v", err)
+	}
+	t.Cleanup(syncer.Close)
+
+	fetcher := &staticSnapshotFetcher{
+		nodes: []metrics.NodeTarget{{ID: 1, Name: "exit-1", Role: "exit", Enabled: true}},
+		snaps: map[int64]metrics.NodeSnapshot{
+			1: {
+				NodeID:      1,
+				NodeName:    "exit-1",
+				Timestamp:   day2.Unix(),
+				Reachable:   true,
+				XrayUp:      true,
+				TransitOK:   true,
+				IPHealthy:   true,
+				UserTraffic: nil, // 0 traffic deltas!
+			},
+		},
+	}
+
+	collector, err := metrics.NewCollector(
+		metrics.CollectorConfig{
+			PollInterval: 15 * time.Second,
+			NodeTimeout:  5 * time.Second,
+			Clock:        func() time.Time { return day2 },
+		},
+		fetcher,
+		noopSampleStore{},
+		syncer,
+		nil,
+	)
+	if err != nil {
+		t.Fatalf("metrics.NewCollector: %v", err)
+	}
+
+	if _, err := collector.CollectOnce(ctx); err != nil {
+		t.Fatalf("CollectOnce: %v", err)
+	}
+
+	gotLimited, err := st.GetUserByID(ctx, limitedUser.ID)
+	if err != nil {
+		t.Fatalf("GetUserByID(limited-idle): %v", err)
+	}
+	if gotLimited.Status != "active" || gotLimited.TrafficUsedBytes != 0 {
+		t.Fatalf("limited user must auto-reset to active with 0 bytes even on 0-traffic poll, got %+v", gotLimited)
+	}
+
+	gotExpired, err := st.GetUserByID(ctx, idleExpiringUser.ID)
+	if err != nil {
+		t.Fatalf("GetUserByID(expiring-idle): %v", err)
+	}
+	if gotExpired.Status != "expired" {
+		t.Fatalf("idle user past expire_at must transition to expired even on 0-traffic poll, got %+v", gotExpired)
 	}
 }

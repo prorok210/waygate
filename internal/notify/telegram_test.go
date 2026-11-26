@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"net/url"
 	"strings"
 	"sync"
@@ -80,6 +81,31 @@ func TestTelegramConfigValidation(t *testing.T) {
 		{"token_with_space", TelegramConfig{Token: "bad token"}},
 		{"token_with_query", TelegramConfig{Token: "bad?token"}},
 		{"non_loopback_http", TelegramConfig{Token: testBotToken, BaseURL: "http://api.example.com"}},
+		{"non_loopback_http_even_with_allow_loopback", TelegramConfig{Token: testBotToken, BaseURL: "http://api.example.com", AllowLoopbackHTTP: true}},
+		{"loopback_http_default_rejected", TelegramConfig{Token: testBotToken, BaseURL: "http://127.0.0.1:8080"}},
+		{"loopback_https_default_rejected", TelegramConfig{Token: testBotToken, BaseURL: "https://127.0.0.1"}},
+		{"loopback_v6_https_default_rejected", TelegramConfig{Token: testBotToken, BaseURL: "https://[::1]"}},
+		{"metadata_https_rejected", TelegramConfig{Token: testBotToken, BaseURL: "https://169.254.169.254"}},
+		{"metadata_https_rejected_even_with_allow_loopback", TelegramConfig{Token: testBotToken, BaseURL: "https://169.254.169.254", AllowLoopbackHTTP: true}},
+		{"rfc1918_https_rejected", TelegramConfig{Token: testBotToken, BaseURL: "https://10.250.0.1"}},
+		{"ula_https_rejected", TelegramConfig{Token: testBotToken, BaseURL: "https://[fd00:db8::1]"}},
+		{"v4_compat_https_rejected", TelegramConfig{Token: testBotToken, BaseURL: "https://[::127.0.0.1]"}},
+		{"v4_mapped_https_rejected", TelegramConfig{Token: testBotToken, BaseURL: "https://[::ffff:127.0.0.1]"}},
+		{"6to4_https_rejected", TelegramConfig{Token: testBotToken, BaseURL: "https://[2002:c000:0201::1]"}},
+		{"teredo_https_rejected", TelegramConfig{Token: testBotToken, BaseURL: "https://[2001::1]"}},
+		{"obfuscated_short_loopback", TelegramConfig{Token: testBotToken, BaseURL: "https://127.1"}},
+		{"obfuscated_octal_loopback", TelegramConfig{Token: testBotToken, BaseURL: "https://0177.0.0.1"}},
+		{"obfuscated_hex_loopback", TelegramConfig{Token: testBotToken, BaseURL: "https://0x7f.0.0.1"}},
+		{"obfuscated_metadata", TelegramConfig{Token: testBotToken, BaseURL: "https://169.254.43518"}},
+		{"obfuscated_rfc1918", TelegramConfig{Token: testBotToken, BaseURL: "https://10.1"}},
+		{"localhost_https_rejected", TelegramConfig{Token: testBotToken, BaseURL: "https://localhost"}},
+		{"internal_suffix_rejected", TelegramConfig{Token: testBotToken, BaseURL: "https://tg.internal"}},
+		{"localdomain_suffix_rejected", TelegramConfig{Token: testBotToken, BaseURL: "https://tg.localdomain"}},
+		{"home_arpa_suffix_rejected", TelegramConfig{Token: testBotToken, BaseURL: "https://tg.home.arpa"}},
+		{"arpa_suffix_rejected", TelegramConfig{Token: testBotToken, BaseURL: "https://1.0.0.127.in-addr.arpa"}},
+		{"port_leading_plus", TelegramConfig{Token: testBotToken, BaseURL: "https://api.example.com:+443"}},
+		{"port_leading_zero", TelegramConfig{Token: testBotToken, BaseURL: "https://api.example.com:0443"}},
+		{"path_traversal", TelegramConfig{Token: testBotToken, BaseURL: "https://api.example.com/../secret"}},
 		{"userinfo_in_url", TelegramConfig{Token: testBotToken, BaseURL: "https://user:pass@api.example.com"}},
 		{"query_in_url", TelegramConfig{Token: testBotToken, BaseURL: "https://api.example.com?a=1"}},
 		{"bad_scheme", TelegramConfig{Token: testBotToken, BaseURL: "file:///etc/passwd"}},
@@ -98,12 +124,15 @@ func TestTelegramConfigValidation(t *testing.T) {
 		})
 	}
 
-	// Valid defaults and loopback HTTP for tests.
+	// Valid defaults, public RFC 5737/3849 HTTPS, and explicit loopback HTTP for tests.
 	if _, err := NewTelegramBot(TelegramConfig{Token: testBotToken}, nil); err != nil {
 		t.Fatalf("default config rejected: %v", err)
 	}
-	if _, err := NewTelegramBot(TelegramConfig{Token: testBotToken, BaseURL: "http://127.0.0.1:8080"}, nil); err != nil {
-		t.Fatalf("loopback http config rejected: %v", err)
+	if _, err := NewTelegramBot(TelegramConfig{Token: testBotToken, BaseURL: "https://198.51.100.10:8443"}, nil); err != nil {
+		t.Fatalf("public RFC 5737 HTTPS config rejected: %v", err)
+	}
+	if _, err := NewTelegramBot(TelegramConfig{Token: testBotToken, BaseURL: "http://127.0.0.1:8080", AllowLoopbackHTTP: true}, nil); err != nil {
+		t.Fatalf("loopback http config with AllowLoopbackHTTP=true rejected: %v", err)
 	}
 }
 
@@ -137,10 +166,11 @@ func TestSendAlertFormattingEscapingAndInt64Timestamps(t *testing.T) {
 
 	// Include a negative 64-bit supergroup chat ID and a standard chat ID, unsorted with duplicate.
 	bot, err := NewTelegramBot(TelegramConfig{
-		Token:          testBotToken,
-		BaseURL:        srv.URL,
-		AllowedChatIDs: []int64{424242, -1001987654321, 424242},
-		HTTPTimeout:    2 * time.Second,
+		Token:             testBotToken,
+		BaseURL:           srv.URL,
+		AllowLoopbackHTTP: true,
+		AllowedChatIDs:    []int64{424242, -1001987654321, 424242},
+		HTTPTimeout:       2 * time.Second,
 	}, nil)
 	if err != nil {
 		t.Fatalf("NewTelegramBot error: %v", err)
@@ -229,7 +259,7 @@ func TestSendAlertFormattingEscapingAndInt64Timestamps(t *testing.T) {
 	}
 
 	// Empty AllowedChatIDs fails closed.
-	emptyBot, err := NewTelegramBot(TelegramConfig{Token: testBotToken, BaseURL: srv.URL}, nil)
+	emptyBot, err := NewTelegramBot(TelegramConfig{Token: testBotToken, BaseURL: srv.URL, AllowLoopbackHTTP: true}, nil)
 	if err != nil {
 		t.Fatalf("empty allowlist bot init error: %v", err)
 	}
@@ -297,11 +327,12 @@ func TestHandleUpdateCommandsAuthorizationAndReadOnly(t *testing.T) {
 	const unauthorizedChat int64 = 999888777
 
 	bot, err := NewTelegramBot(TelegramConfig{
-		Token:          testBotToken,
-		BaseURL:        srv.URL,
-		BotUsername:    "waygate_test_bot",
-		AllowedChatIDs: []int64{allowedChat},
-		HTTPTimeout:    2 * time.Second,
+		Token:             testBotToken,
+		BaseURL:           srv.URL,
+		AllowLoopbackHTTP: true,
+		BotUsername:       "waygate_test_bot",
+		AllowedChatIDs:    []int64{allowedChat},
+		HTTPTimeout:       2 * time.Second,
 	}, provider)
 	if err != nil {
 		t.Fatalf("NewTelegramBot error: %v", err)
@@ -500,12 +531,13 @@ func TestRunLongPollingInt64AndCleanShutdown(t *testing.T) {
 		bgErrors []error
 	)
 	bot, err := NewTelegramBot(TelegramConfig{
-		Token:          testBotToken,
-		BaseURL:        srv.URL,
-		AllowedChatIDs: []int64{allowedChat},
-		HTTPTimeout:    2 * time.Second,
-		PollTimeout:    1 * time.Second,
-		ErrorBackoff:   10 * time.Millisecond,
+		Token:             testBotToken,
+		BaseURL:           srv.URL,
+		AllowLoopbackHTTP: true,
+		AllowedChatIDs:    []int64{allowedChat},
+		HTTPTimeout:       2 * time.Second,
+		PollTimeout:       1 * time.Second,
+		ErrorBackoff:      10 * time.Millisecond,
 		OnError: func(e error) {
 			errMu.Lock()
 			bgErrors = append(bgErrors, e)
@@ -612,10 +644,11 @@ func TestBotTokenNeverLeaked(t *testing.T) {
 	closedSrv.Close()
 
 	closedBot, err := NewTelegramBot(TelegramConfig{
-		Token:          testBotToken,
-		BaseURL:        closedURL,
-		AllowedChatIDs: []int64{100},
-		HTTPTimeout:    2 * time.Second,
+		Token:             testBotToken,
+		BaseURL:           closedURL,
+		AllowLoopbackHTTP: true,
+		AllowedChatIDs:    []int64{100},
+		HTTPTimeout:       2 * time.Second,
 	}, nil)
 	if err != nil {
 		t.Fatalf("closedBot init: %v", err)
@@ -633,10 +666,11 @@ func TestBotTokenNeverLeaked(t *testing.T) {
 	defer slowSrv.Close()
 
 	slowBot, err := NewTelegramBot(TelegramConfig{
-		Token:          testBotToken,
-		BaseURL:        slowSrv.URL,
-		AllowedChatIDs: []int64{100},
-		HTTPTimeout:    50 * time.Millisecond,
+		Token:             testBotToken,
+		BaseURL:           slowSrv.URL,
+		AllowLoopbackHTTP: true,
+		AllowedChatIDs:    []int64{100},
+		HTTPTimeout:       50 * time.Millisecond,
 	}, nil)
 	if err != nil {
 		t.Fatalf("slowBot init: %v", err)
@@ -651,10 +685,11 @@ func TestBotTokenNeverLeaked(t *testing.T) {
 	defer redirSrv.Close()
 
 	redirBot, err := NewTelegramBot(TelegramConfig{
-		Token:          testBotToken,
-		BaseURL:        redirSrv.URL,
-		AllowedChatIDs: []int64{100},
-		HTTPTimeout:    2 * time.Second,
+		Token:             testBotToken,
+		BaseURL:           redirSrv.URL,
+		AllowLoopbackHTTP: true,
+		AllowedChatIDs:    []int64{100},
+		HTTPTimeout:       2 * time.Second,
 	}, nil)
 	if err != nil {
 		t.Fatalf("redirBot init: %v", err)
@@ -671,10 +706,11 @@ func TestBotTokenNeverLeaked(t *testing.T) {
 	defer echoSrv.Close()
 
 	echoBot, err := NewTelegramBot(TelegramConfig{
-		Token:          testBotToken,
-		BaseURL:        echoSrv.URL,
-		AllowedChatIDs: []int64{100},
-		HTTPTimeout:    2 * time.Second,
+		Token:             testBotToken,
+		BaseURL:           echoSrv.URL,
+		AllowLoopbackHTTP: true,
+		AllowedChatIDs:    []int64{100},
+		HTTPTimeout:       2 * time.Second,
 	}, nil)
 	if err != nil {
 		t.Fatalf("echoBot init: %v", err)
@@ -690,10 +726,11 @@ func TestBotTokenNeverLeaked(t *testing.T) {
 	defer bigSrv.Close()
 
 	bigBot, err := NewTelegramBot(TelegramConfig{
-		Token:          testBotToken,
-		BaseURL:        bigSrv.URL,
-		AllowedChatIDs: []int64{100},
-		HTTPTimeout:    2 * time.Second,
+		Token:             testBotToken,
+		BaseURL:           bigSrv.URL,
+		AllowLoopbackHTTP: true,
+		AllowedChatIDs:    []int64{100},
+		HTTPTimeout:       2 * time.Second,
 	}, nil)
 	if err != nil {
 		t.Fatalf("bigBot init: %v", err)
@@ -731,11 +768,12 @@ func TestGetUpdatesInt64PrecisionAndLongListTruncation(t *testing.T) {
 	defer srv.Close()
 
 	bot, err := NewTelegramBot(TelegramConfig{
-		Token:          testBotToken,
-		BaseURL:        srv.URL,
-		AllowedChatIDs: []int64{wantChatID},
-		HTTPTimeout:    2 * time.Second,
-		PollTimeout:    1 * time.Second,
+		Token:             testBotToken,
+		BaseURL:           srv.URL,
+		AllowLoopbackHTTP: true,
+		AllowedChatIDs:    []int64{wantChatID},
+		HTTPTimeout:       2 * time.Second,
+		PollTimeout:       1 * time.Second,
 	}, nil)
 	if err != nil {
 		t.Fatalf("NewTelegramBot error: %v", err)
@@ -792,5 +830,96 @@ func TestGetUpdatesInt64PrecisionAndLongListTruncation(t *testing.T) {
 	alertsOut := formatAlerts(manyAlerts)
 	if len([]rune(alertsOut)) > maxTelegramMessageRunes || !strings.Contains(alertsOut, "more alert(s)") {
 		t.Fatalf("alerts truncation failed: runes=%d", len([]rune(alertsOut)))
+	}
+}
+
+func TestTelegramTransportNoProxyAndDialTimeDNSRebindingGuard(t *testing.T) {
+	t.Parallel()
+
+	// 1. Both apiClient and pollClient transports MUST disable environment proxies (Proxy == nil).
+	bot, err := NewTelegramBot(TelegramConfig{
+		Token:          testBotToken,
+		BaseURL:        "https://api.example.com",
+		AllowedChatIDs: []int64{100},
+	}, nil)
+	if err != nil {
+		t.Fatalf("NewTelegramBot: %v", err)
+	}
+	defer bot.CloseIdleConnections()
+
+	apiTr, ok := bot.apiClient.Transport.(*http.Transport)
+	if !ok || apiTr.Proxy != nil {
+		t.Fatalf("apiClient transport Proxy must be nil")
+	}
+	pollTr, ok := bot.pollClient.Transport.(*http.Transport)
+	if !ok || pollTr.Proxy != nil {
+		t.Fatalf("pollClient transport Proxy must be nil")
+	}
+
+	// 2. Dial-time DNS rebinding: ANY resolved non-public IP MUST fail closed before dialing!
+	rebindCases := []struct {
+		name string
+		ips  []netip.Addr
+	}{
+		{"loopback_v4", []netip.Addr{netip.MustParseAddr("127.0.0.1")}},
+		{"metadata_v4", []netip.Addr{netip.MustParseAddr("169.254.169.254")}},
+		{"rfc1918_v4", []netip.Addr{netip.MustParseAddr("10.250.0.1")}},
+		{"ula_v6", []netip.Addr{netip.MustParseAddr("fd00:db8::1")}},
+		{"mixed_public_and_loopback", []netip.Addr{netip.MustParseAddr("198.51.100.10"), netip.MustParseAddr("127.0.0.1")}},
+		{"v4_mapped_loopback", []netip.Addr{netip.MustParseAddr("::ffff:127.0.0.1")}},
+		{"siit_v4_translated", []netip.Addr{netip.MustParseAddr("::ffff:0:192.0.2.1")}},
+		{"6to4_v6", []netip.Addr{netip.MustParseAddr("2002:c000:0201::1")}},
+		{"teredo_v6", []netip.Addr{netip.MustParseAddr("2001::1")}},
+		{"empty_dns", nil},
+	}
+
+	for _, tc := range rebindCases {
+		t.Run("rebind_"+tc.name, func(t *testing.T) {
+			t.Parallel()
+			dialFn := newSafeDialContext(false, func(_ context.Context, _, _ string) ([]netip.Addr, error) {
+				return tc.ips, nil
+			})
+			conn, err := dialFn(context.Background(), "tcp", "rebind.example.com:443")
+			if conn != nil {
+				_ = conn.Close()
+			}
+			if err == nil {
+				t.Fatalf("case %s: expected dial-time SSRF rejection, got nil error", tc.name)
+			}
+		})
+	}
+
+	// 3. End-to-end SendMessage against a public FQDN whose DNS rebinds to loopback MUST fail closed
+	// without hitting loopback or leaking the bot token.
+	var hits atomic.Int32
+	localSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer localSrv.Close()
+
+	rebindBot, err := NewTelegramBot(TelegramConfig{
+		Token:          testBotToken,
+		BaseURL:        "https://rebind.example.com",
+		AllowedChatIDs: []int64{100},
+		HTTPTimeout:    2 * time.Second,
+		lookupNetIP: func(_ context.Context, _, _ string) ([]netip.Addr, error) {
+			return []netip.Addr{netip.MustParseAddr("127.0.0.1")}, nil
+		},
+	}, nil)
+	if err != nil {
+		t.Fatalf("NewTelegramBot(rebind): %v", err)
+	}
+	defer rebindBot.CloseIdleConnections()
+
+	sendErr := rebindBot.SendMessage(context.Background(), 100, "hello")
+	if sendErr == nil {
+		t.Fatal("expected DNS-rebound SendMessage to fail closed")
+	}
+	if strings.Contains(sendErr.Error(), testBotToken) {
+		t.Fatalf("rebind error leaked bot token: %v", sendErr)
+	}
+	if hits.Load() != 0 {
+		t.Fatalf("rebound request hit local server %d times, want 0", hits.Load())
 	}
 }

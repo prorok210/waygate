@@ -175,6 +175,13 @@ func (p *SprintboxProvider) String() string {
 	return fmt.Sprintf("sprintboxProvider{baseURL=%q, serverID=%q}", p.baseURL, p.serverID)
 }
 
+// CloseIdleConnections releases any idle HTTP connections held by this provider.
+func (p *SprintboxProvider) CloseIdleConnections() {
+	if p != nil && p.client != nil {
+		p.client.CloseIdleConnections()
+	}
+}
+
 func resolveSprintboxServerConfig(cfg map[string]string) (string, error) {
 	srv := strings.TrimSpace(cfg["server_id"])
 	vds := strings.TrimSpace(cfg["vds_id"])

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/netip"
 	"slices"
 	"sort"
 	"strings"
@@ -591,7 +592,7 @@ func (s *ClusterSyncer) FetchNodeSnapshot(ctx context.Context, target metrics.No
 	}
 
 	transitOK := evaluateTransitOK(node.Role, health)
-	ipHealthy := s.evaluateIPHealthy(ctx, node.ID)
+	ipHealthy := s.evaluateIPHealthy(ctx, node)
 
 	return metrics.NodeSnapshot{
 		NodeID:        node.ID,
@@ -693,17 +694,58 @@ func evaluateTransitOK(role string, health *proto.HealthResponse) bool {
 	}
 }
 
-func (s *ClusterSyncer) evaluateIPHealthy(ctx context.Context, nodeID int64) bool {
-	checks, err := s.store.GetLatestIPChecks(ctx, nodeID)
+func (s *ClusterSyncer) evaluateIPHealthy(ctx context.Context, node *store.Node) bool {
+	if node == nil {
+		return true
+	}
+	activeV4, hasV4 := parseCanonicalIP(node.PublicIPv4)
+	activeV6, hasV6 := parseCanonicalIP(node.PublicIPv6)
+	if !hasV4 && !hasV6 {
+		return true
+	}
+	checks, err := s.store.GetLatestIPChecks(ctx, node.ID)
 	if err != nil || len(checks) == 0 {
 		return true
 	}
 	for _, c := range checks {
+		if !ipCheckMatchesActiveNodeIP(c, activeV4, hasV4, activeV6, hasV6) {
+			continue
+		}
 		if !c.OK {
 			return false
 		}
 	}
 	return true
+}
+
+func parseCanonicalIP(raw string) (netip.Addr, bool) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return netip.Addr{}, false
+	}
+	addr, err := netip.ParseAddr(trimmed)
+	if err != nil || !addr.IsValid() || addr.Zone() != "" {
+		return netip.Addr{}, false
+	}
+	return addr.Unmap(), true
+}
+
+func ipCheckMatchesActiveNodeIP(c store.IPCheck, activeV4 netip.Addr, hasV4 bool, activeV6 netip.Addr, hasV6 bool) bool {
+	checkIP, ok := parseCanonicalIP(c.IP)
+	if !ok {
+		return false
+	}
+	fam := strings.ToLower(strings.TrimSpace(c.Family))
+	switch fam {
+	case "ipv4":
+		return hasV4 && checkIP == activeV4
+	case "ipv6":
+		return hasV6 && checkIP == activeV6
+	case "":
+		return (hasV4 && checkIP == activeV4) || (hasV6 && checkIP == activeV6)
+	default:
+		return false
+	}
 }
 
 // canonicalWireConfig normalizes raw Xray JSON to the exact compact wire encoding
