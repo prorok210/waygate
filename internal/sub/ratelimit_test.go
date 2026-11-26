@@ -5,11 +5,13 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strconv"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestHandler_RateLimitInvalidOptionsFailClosed(t *testing.T) {
@@ -23,9 +25,8 @@ func TestHandler_RateLimitInvalidOptionsFailClosed(t *testing.T) {
 		{60, 0},
 		{60, -5},
 	} {
-		if _, err := NewHandler("/s", prov, WithRateLimit(tc.maxPerMin, tc.burst)); err == nil {
-			t.Errorf("WithRateLimit(%d, %d) expected error, got nil", tc.maxPerMin, tc.burst)
-		}
+		_, err := NewHandler("/s", prov, WithRateLimit(tc.maxPerMin, tc.burst))
+		require.Errorf(t, err, "WithRateLimit(%d, %d)", tc.maxPerMin, tc.burst)
 	}
 }
 
@@ -50,9 +51,7 @@ func TestHandler_RateLimitEnforcedWithoutHittingProviderAndHealthzExempt(t *test
 		WithClock(clock),
 		WithRateLimit(60, 3),
 	)
-	if err != nil {
-		t.Fatalf("NewHandler failed: %v", err)
-	}
+	require.NoError(t, err, "NewHandler")
 
 	makeReq := func(path string) *httptest.ResponseRecorder {
 		req := httptest.NewRequest(http.MethodGet, path, nil)
@@ -65,34 +64,23 @@ func TestHandler_RateLimitEnforcedWithoutHittingProviderAndHealthzExempt(t *test
 	// First 3 requests consume burst and hit provider.
 	for i := 0; i < 3; i++ {
 		rec := makeReq("/s/" + p.SubToken + "?format=vless")
-		if rec.Code != http.StatusOK {
-			t.Fatalf("request %d status = %d, want 200", i+1, rec.Code)
-		}
+		require.Equalf(t, http.StatusOK, rec.Code, "request %d", i+1)
 	}
-	if got := prov.calls.Load(); got != 3 {
-		t.Fatalf("provider calls = %d, want 3", got)
-	}
+	require.Equal(t, int64(3), prov.calls.Load())
 
 	// 4th and 5th requests must be rejected with 429 + Retry-After WITHOUT calling Provider.
 	for i := 0; i < 2; i++ {
 		rec := makeReq("/s/" + p.SubToken + "?format=vless")
-		if rec.Code != http.StatusTooManyRequests {
-			t.Fatalf("throttled request %d status = %d, want 429", i+1, rec.Code)
-		}
+		require.Equalf(t, http.StatusTooManyRequests, rec.Code, "throttled request %d", i+1)
 		ra, err := strconv.Atoi(rec.Header().Get("Retry-After"))
-		if err != nil || ra < 1 {
-			t.Errorf("invalid Retry-After header %q (err=%v)", rec.Header().Get("Retry-After"), err)
-		}
-		if rec.Header().Get("Cache-Control") != "no-store" || rec.Header().Get("X-Content-Type-Options") != "nosniff" {
-			t.Errorf("missing security headers on 429 response: %v", rec.Header())
-		}
-		if strings.Contains(rec.Body.String(), p.SubToken) || strings.Contains(rec.Body.String(), p.VLESSUUID) {
-			t.Errorf("429 response leaked token or UUID: %q", rec.Body.String())
-		}
+		require.NoError(t, err, "Retry-After header")
+		assert.GreaterOrEqual(t, ra, 1)
+		assert.Equal(t, "no-store", rec.Header().Get("Cache-Control"))
+		assert.Equal(t, "nosniff", rec.Header().Get("X-Content-Type-Options"))
+		assert.NotContains(t, rec.Body.String(), p.SubToken, "429 response leaked token")
+		assert.NotContains(t, rec.Body.String(), p.VLESSUUID, "429 response leaked UUID")
 	}
-	if got := prov.calls.Load(); got != 3 {
-		t.Fatalf("provider calls increased during rate limiting: got %d, want 3", got)
-	}
+	require.Equal(t, int64(3), prov.calls.Load(), "provider calls increased during rate limiting")
 
 	// /healthz remains exempt from rate limiting for the same throttled IP.
 	for _, method := range []string{http.MethodGet, http.MethodHead} {
@@ -100,22 +88,14 @@ func TestHandler_RateLimitEnforcedWithoutHittingProviderAndHealthzExempt(t *test
 		req.RemoteAddr = "198.51.100.42:54321"
 		rec := httptest.NewRecorder()
 		h.ServeHTTP(rec, req)
-		if rec.Code != http.StatusOK {
-			t.Fatalf("%s /healthz from throttled IP status = %d, want 200", method, rec.Code)
-		}
+		require.Equalf(t, http.StatusOK, rec.Code, "%s /healthz from throttled IP", method)
 	}
 
 	// Advance 1s at 60 req/min (1 token/sec): exactly 1 request succeeds, next is 429.
 	advance(time.Second)
-	if rec := makeReq("/s/" + p.SubToken + "?format=vless"); rec.Code != http.StatusOK {
-		t.Fatalf("after 1s refill status = %d, want 200", rec.Code)
-	}
-	if got := prov.calls.Load(); got != 4 {
-		t.Fatalf("provider calls after refill = %d, want 4", got)
-	}
-	if rec := makeReq("/s/" + p.SubToken + "?format=vless"); rec.Code != http.StatusTooManyRequests {
-		t.Fatalf("immediate follow-up after 1s refill status = %d, want 429", rec.Code)
-	}
+	require.Equal(t, http.StatusOK, makeReq("/s/"+p.SubToken+"?format=vless").Code)
+	require.Equal(t, int64(4), prov.calls.Load())
+	require.Equal(t, http.StatusTooManyRequests, makeReq("/s/"+p.SubToken+"?format=vless").Code)
 }
 
 func TestHandler_RateLimitIPv6Prefix64Bucketing(t *testing.T) {
@@ -127,9 +107,7 @@ func TestHandler_RateLimitIPv6Prefix64Bucketing(t *testing.T) {
 		WithClock(func() time.Time { return now }),
 		WithRateLimit(60, 2),
 	)
-	if err != nil {
-		t.Fatalf("NewHandler failed: %v", err)
-	}
+	require.NoError(t, err, "NewHandler")
 
 	sendFrom := func(remoteAddr string) int {
 		req := httptest.NewRequest(http.MethodGet, "/s/"+p.SubToken+"?format=vless", nil)
@@ -140,34 +118,18 @@ func TestHandler_RateLimitIPv6Prefix64Bucketing(t *testing.T) {
 	}
 
 	// Distinct host addresses in the SAME /64 share one bucket.
-	if code := sendFrom("[2001:db8:abcd:1234::1]:1111"); code != http.StatusOK {
-		t.Fatalf("ipv6 #1 status = %d, want 200", code)
-	}
-	if code := sendFrom("[2001:db8:abcd:1234:dead:beef:cafe:1]:2222"); code != http.StatusOK {
-		t.Fatalf("ipv6 #2 status = %d, want 200", code)
-	}
-	if code := sendFrom("[2001:db8:abcd:1234:ffff::99]:3333"); code != http.StatusTooManyRequests {
-		t.Fatalf("ipv6 #3 in same /64 status = %d, want 429", code)
-	}
+	require.Equal(t, http.StatusOK, sendFrom("[2001:db8:abcd:1234::1]:1111"))
+	require.Equal(t, http.StatusOK, sendFrom("[2001:db8:abcd:1234:dead:beef:cafe:1]:2222"))
+	require.Equal(t, http.StatusTooManyRequests, sendFrom("[2001:db8:abcd:1234:ffff::99]:3333"))
 
 	// A different /64 prefix gets an independent bucket.
-	if code := sendFrom("[2001:db8:abcd:5678::1]:4444"); code != http.StatusOK {
-		t.Fatalf("ipv6 in different /64 status = %d, want 200", code)
-	}
+	require.Equal(t, http.StatusOK, sendFrom("[2001:db8:abcd:5678::1]:4444"))
 
 	// IPv4-mapped IPv6 addresses unmap to individual IPv4 buckets (not ::/64).
-	if code := sendFrom("[::ffff:203.0.113.10]:1111"); code != http.StatusOK {
-		t.Fatalf("v4-mapped #1 status = %d, want 200", code)
-	}
-	if code := sendFrom("203.0.113.10:2222"); code != http.StatusOK {
-		t.Fatalf("v4 direct #2 status = %d, want 200", code)
-	}
-	if code := sendFrom("[::ffff:203.0.113.10]:3333"); code != http.StatusTooManyRequests {
-		t.Fatalf("v4-mapped #3 same IPv4 status = %d, want 429", code)
-	}
-	if code := sendFrom("[::ffff:203.0.113.11]:4444"); code != http.StatusOK {
-		t.Fatalf("v4-mapped different IPv4 status = %d, want 200", code)
-	}
+	require.Equal(t, http.StatusOK, sendFrom("[::ffff:203.0.113.10]:1111"))
+	require.Equal(t, http.StatusOK, sendFrom("203.0.113.10:2222"))
+	require.Equal(t, http.StatusTooManyRequests, sendFrom("[::ffff:203.0.113.10]:3333"))
+	require.Equal(t, http.StatusOK, sendFrom("[::ffff:203.0.113.11]:4444"))
 }
 
 func TestHandler_RateLimitTrustProxyLoopbackOnly(t *testing.T) {
@@ -181,9 +143,7 @@ func TestHandler_RateLimitTrustProxyLoopbackOnly(t *testing.T) {
 			WithClock(func() time.Time { return now }),
 			WithRateLimit(60, 1),
 		)
-		if err != nil {
-			t.Fatalf("NewHandler failed: %v", err)
-		}
+		require.NoError(t, err, "NewHandler")
 		for i, spoof := range []string{"198.51.100.1", "198.51.100.2"} {
 			req := httptest.NewRequest(http.MethodGet, "/s/"+p.SubToken, nil)
 			req.RemoteAddr = "127.0.0.1:40000"
@@ -195,9 +155,7 @@ func TestHandler_RateLimitTrustProxyLoopbackOnly(t *testing.T) {
 			if i == 1 {
 				want = http.StatusTooManyRequests
 			}
-			if rec.Code != want {
-				t.Fatalf("req %d status = %d, want %d", i+1, rec.Code, want)
-			}
+			require.Equalf(t, want, rec.Code, "req %d", i+1)
 		}
 	})
 
@@ -208,9 +166,7 @@ func TestHandler_RateLimitTrustProxyLoopbackOnly(t *testing.T) {
 			WithRateLimit(60, 1),
 			WithTrustProxy(true),
 		)
-		if err != nil {
-			t.Fatalf("NewHandler failed: %v", err)
-		}
+		require.NoError(t, err, "NewHandler")
 		for i, spoof := range []string{"203.0.113.1", "203.0.113.2"} {
 			req := httptest.NewRequest(http.MethodGet, "/s/"+p.SubToken, nil)
 			req.RemoteAddr = "198.51.100.99:40000"
@@ -222,9 +178,7 @@ func TestHandler_RateLimitTrustProxyLoopbackOnly(t *testing.T) {
 			if i == 1 {
 				want = http.StatusTooManyRequests
 			}
-			if rec.Code != want {
-				t.Fatalf("non-loopback req %d status = %d, want %d", i+1, rec.Code, want)
-			}
+			require.Equalf(t, want, rec.Code, "non-loopback req %d", i+1)
 		}
 	})
 
@@ -236,9 +190,7 @@ func TestHandler_RateLimitTrustProxyLoopbackOnly(t *testing.T) {
 			WithRateLimit(60, 1),
 			WithTrustProxy(true),
 		)
-		if err != nil {
-			t.Fatalf("NewHandler failed: %v", err)
-		}
+		require.NoError(t, err, "NewHandler")
 
 		// X-Real-IP wins over spoofed X-Forwarded-For.
 		req1 := httptest.NewRequest(http.MethodGet, "/s/"+p.SubToken, nil)
@@ -247,9 +199,7 @@ func TestHandler_RateLimitTrustProxyLoopbackOnly(t *testing.T) {
 		req1.Header.Set("X-Forwarded-For", "203.0.113.1")
 		rec1 := httptest.NewRecorder()
 		h.ServeHTTP(rec1, req1)
-		if rec1.Code != http.StatusOK {
-			t.Fatalf("req1 status = %d, want 200", rec1.Code)
-		}
+		require.Equal(t, http.StatusOK, rec1.Code)
 
 		// Same X-Real-IP with different spoofed XFF must hit the same bucket -> 429.
 		req2 := httptest.NewRequest(http.MethodGet, "/s/"+p.SubToken, nil)
@@ -258,9 +208,7 @@ func TestHandler_RateLimitTrustProxyLoopbackOnly(t *testing.T) {
 		req2.Header.Set("X-Forwarded-For", "203.0.113.99")
 		rec2 := httptest.NewRecorder()
 		h.ServeHTTP(rec2, req2)
-		if rec2.Code != http.StatusTooManyRequests {
-			t.Fatalf("req2 same X-Real-IP status = %d, want 429", rec2.Code)
-		}
+		require.Equal(t, http.StatusTooManyRequests, rec2.Code)
 
 		// Fallback to rightmost valid IP across multiple X-Forwarded-For header lines.
 		req3 := httptest.NewRequest(http.MethodGet, "/s/"+p.SubToken, nil)
@@ -269,9 +217,7 @@ func TestHandler_RateLimitTrustProxyLoopbackOnly(t *testing.T) {
 		req3.Header.Add("X-Forwarded-For", "192.0.2.2, 2001:db8:cafe:1::10")
 		rec3 := httptest.NewRecorder()
 		h.ServeHTTP(rec3, req3)
-		if rec3.Code != http.StatusOK {
-			t.Fatalf("req3 XFF IPv6 status = %d, want 200", rec3.Code)
-		}
+		require.Equal(t, http.StatusOK, rec3.Code)
 
 		// Another address in same /64 via X-Real-IP shares bucket -> 429.
 		req4 := httptest.NewRequest(http.MethodGet, "/s/"+p.SubToken, nil)
@@ -279,9 +225,7 @@ func TestHandler_RateLimitTrustProxyLoopbackOnly(t *testing.T) {
 		req4.Header.Set("X-Real-IP", "2001:db8:cafe:1:abcd::99")
 		rec4 := httptest.NewRecorder()
 		h.ServeHTTP(rec4, req4)
-		if rec4.Code != http.StatusTooManyRequests {
-			t.Fatalf("req4 same IPv6 /64 via X-Real-IP status = %d, want 429", rec4.Code)
-		}
+		require.Equal(t, http.StatusTooManyRequests, rec4.Code)
 	})
 }
 
@@ -294,41 +238,32 @@ func TestSubRateLimiter_BoundedEvictionProtectsThrottledBuckets(t *testing.T) {
 
 	// Exhaust abuser IP so it becomes actively throttled.
 	abuser := "198.51.100.1"
-	if ok, _ := rl.Allow(abuser); !ok {
-		t.Fatalf("abuser req 1 denied")
-	}
-	if ok, _ := rl.Allow(abuser); !ok {
-		t.Fatalf("abuser req 2 denied")
-	}
-	if ok, retryAfter := rl.Allow(abuser); ok || retryAfter < time.Second {
-		t.Fatalf("abuser req 3 got ok=%v retryAfter=%v, want denied", ok, retryAfter)
-	}
+	ok, _ := rl.Allow(abuser)
+	require.True(t, ok, "abuser req 1")
+	ok, _ = rl.Allow(abuser)
+	require.True(t, ok, "abuser req 2")
+	ok, retryAfter := rl.Allow(abuser)
+	require.False(t, ok, "abuser req 3 should be denied")
+	require.GreaterOrEqual(t, retryAfter, time.Second)
 
 	// Flood with 20 distinct one-shot IPs (non-throttled) to attempt eviction attack.
 	for i := 1; i <= 20; i++ {
 		cur = cur.Add(10 * time.Millisecond) // total +200ms < 1s refill so abuser remains throttled
 		key := fmt.Sprintf("203.0.113.%d", i)
-		if ok, _ := rl.Allow(key); !ok {
-			t.Fatalf("fresh key %s unexpectedly denied", key)
-		}
-		if gotLen := rl.Len(); gotLen > maxEntries {
-			t.Fatalf("bucket count %d exceeded maxEntries %d", gotLen, maxEntries)
-		}
+		ok, _ = rl.Allow(key)
+		require.Truef(t, ok, "fresh key %s unexpectedly denied", key)
+		require.LessOrEqual(t, rl.Len(), maxEntries, "bucket count exceeded maxEntries")
 	}
 
 	// Abuser must STILL be tracked and denied (non-throttled entries evicted first).
-	if ok, _ := rl.Allow(abuser); ok {
-		t.Fatalf("actively throttled abuser bucket was evicted by non-throttled flood")
-	}
+	ok, _ = rl.Allow(abuser)
+	require.False(t, ok, "actively throttled abuser bucket was evicted by non-throttled flood")
 
 	// Advance past full burst refill window: Pass 1 cleans up all fully-refilled buckets.
 	cur = cur.Add(5 * time.Second)
-	if ok, _ := rl.Allow("192.0.2.200"); !ok {
-		t.Fatalf("fresh key after refill window denied")
-	}
-	if gotLen := rl.Len(); gotLen != 1 {
-		t.Fatalf("expected Pass 1 to drop all fully-refilled buckets leaving 1 entry, got %d", gotLen)
-	}
+	ok, _ = rl.Allow("192.0.2.200")
+	require.True(t, ok, "fresh key after refill window denied")
+	assert.Equal(t, 1, rl.Len(), "expected Pass 1 to drop all fully-refilled buckets leaving 1 entry")
 }
 
 func TestSubRateLimiter_ConcurrentRaceFree(t *testing.T) {
@@ -361,12 +296,8 @@ func TestSubRateLimiter_ConcurrentRaceFree(t *testing.T) {
 	}
 	wg.Wait()
 
-	if got := allowedHot.Load(); got != 5 {
-		t.Errorf("hot key allowed count = %d, want exact burst 5", got)
-	}
-	if gotLen := rl.Len(); gotLen > maxEntries {
-		t.Errorf("concurrent bucket count %d exceeded maxEntries %d", gotLen, maxEntries)
-	}
+	assert.Equal(t, int64(5), allowedHot.Load(), "hot key allowed count should match exact burst 5")
+	assert.LessOrEqual(t, rl.Len(), maxEntries, "concurrent bucket count exceeded maxEntries")
 }
 
 func TestHandler_DefaultRateLimitActiveOutOfTheBox(t *testing.T) {
@@ -375,28 +306,20 @@ func TestHandler_DefaultRateLimitActiveOutOfTheBox(t *testing.T) {
 	prov := &stubProvider{profiles: map[string]*Profile{p.SubToken: p}}
 
 	h, err := NewHandler("/s", prov, WithClock(func() time.Time { return now }))
-	if err != nil {
-		t.Fatalf("NewHandler failed: %v", err)
-	}
+	require.NoError(t, err, "NewHandler")
 
 	for i := 0; i < DefaultRateLimitBurst; i++ {
 		req := httptest.NewRequest(http.MethodGet, "/s/"+p.SubToken+"?format=vless", nil)
 		req.RemoteAddr = "198.51.100.77:12345"
 		rec := httptest.NewRecorder()
 		h.ServeHTTP(rec, req)
-		if rec.Code != http.StatusOK {
-			t.Fatalf("default burst req %d status = %d, want 200", i+1, rec.Code)
-		}
+		require.Equalf(t, http.StatusOK, rec.Code, "default burst req %d", i+1)
 	}
 
 	reqOver := httptest.NewRequest(http.MethodGet, "/s/"+p.SubToken+"?format=vless", nil)
 	reqOver.RemoteAddr = "198.51.100.77:12345"
 	recOver := httptest.NewRecorder()
 	h.ServeHTTP(recOver, reqOver)
-	if recOver.Code != http.StatusTooManyRequests {
-		t.Fatalf("request %d exceeding default burst status = %d, want 429", DefaultRateLimitBurst+1, recOver.Code)
-	}
-	if prov.calls.Load() != int64(DefaultRateLimitBurst) {
-		t.Fatalf("provider calls = %d, want %d", prov.calls.Load(), DefaultRateLimitBurst)
-	}
+	require.Equal(t, http.StatusTooManyRequests, recOver.Code)
+	assert.Equal(t, int64(DefaultRateLimitBurst), prov.calls.Load())
 }

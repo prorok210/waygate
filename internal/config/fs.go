@@ -46,6 +46,7 @@ func readFileNoSymlink(path string, maxBytes int64, requirePrivateMode bool) ([]
 		return nil, err
 	}
 
+	//nolint:gosec // G304: path is validated, cleaned, symlink-checked across all components, and opened with O_NOFOLLOW.
 	f, err := os.OpenFile(clean, os.O_RDONLY|openNoFollow, 0)
 	if err != nil {
 		if isSymlinkOpenErr(err) {
@@ -53,7 +54,7 @@ func readFileNoSymlink(path string, maxBytes int64, requirePrivateMode bool) ([]
 		}
 		return nil, err
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 
 	fi, err := f.Stat()
 	if err != nil {

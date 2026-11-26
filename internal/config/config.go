@@ -210,23 +210,45 @@ func (c *Config) Validate() error {
 	if c == nil {
 		return fmt.Errorf("%w: config is nil", ErrInvalidConfig)
 	}
+	if err := c.validatePaths(); err != nil {
+		return err
+	}
+	if err := c.validateListeners(); err != nil {
+		return err
+	}
+	if err := c.validateSubscriptionAndProfile(); err != nil {
+		return err
+	}
+	if err := c.validatePollingAndProbe(); err != nil {
+		return err
+	}
+	if err := c.validateAuthAndLabels(); err != nil {
+		return err
+	}
+	return c.validateTelegram()
+}
 
-	if err := validateConfigPathField("data_dir", c.DataDir); err != nil {
-		return err
-	}
-	if err := validateConfigPathField("db_path", c.DBPath); err != nil {
-		return err
-	}
-	if err := validateConfigPathField("master_key_path", c.MasterKeyPath); err != nil {
-		return err
-	}
-	if err := validateConfigPathField("pki_dir", c.PKIDir); err != nil {
-		return err
+func (c *Config) validatePaths() error {
+	for _, field := range []struct {
+		name string
+		val  string
+	}{
+		{"data_dir", c.DataDir},
+		{"db_path", c.DBPath},
+		{"master_key_path", c.MasterKeyPath},
+		{"pki_dir", c.PKIDir},
+	} {
+		if err := validateConfigPathField(field.name, field.val); err != nil {
+			return err
+		}
 	}
 	if filepath.Clean(c.DBPath) == filepath.Clean(c.MasterKeyPath) {
 		return fmt.Errorf("%w: db_path and master_key_path must differ", ErrInvalidConfig)
 	}
+	return nil
+}
 
+func (c *Config) validateListeners() error {
 	adminAddr, err := parsePrivateListenAddr(c.AdminListen)
 	if err != nil {
 		return fmt.Errorf("admin_listen: %w", err)
@@ -238,7 +260,10 @@ func (c *Config) Validate() error {
 	if adminAddr == subAddr {
 		return fmt.Errorf("%w: admin_listen and sub_listen must be distinct listeners", ErrInvalidListenAddr)
 	}
+	return nil
+}
 
+func (c *Config) validateSubscriptionAndProfile() error {
 	if c.SubBaseURL != "" {
 		if err := validatePublicHTTPSOrigin(c.SubBaseURL); err != nil {
 			return fmt.Errorf("sub_base_url: %w", err)
@@ -250,25 +275,24 @@ func (c *Config) Validate() error {
 			return err
 		}
 	}
+	if err := validatePrintableText("profile_title", c.ProfileTitle, 128); err != nil {
+		return err
+	}
+	return validateIntRange("profile_update_hours", c.ProfileUpdateHours, MinProfileUpdateHours, MaxProfileUpdateHours)
+}
 
-	if strings.TrimSpace(c.ProfileTitle) == "" || containsControl(c.ProfileTitle) || utf8.RuneCountInString(c.ProfileTitle) > 128 {
-		return fmt.Errorf("%w: profile_title must be 1..128 printable characters", ErrInvalidConfig)
+func (c *Config) validatePollingAndProbe() error {
+	if err := validateIntRange("metrics_interval_sec", c.MetricsIntervalSec, MinMetricsIntervalSec, MaxMetricsIntervalSec); err != nil {
+		return err
 	}
-	if c.ProfileUpdateHours < MinProfileUpdateHours || c.ProfileUpdateHours > MaxProfileUpdateHours {
-		return fmt.Errorf("%w: profile_update_hours must be between %d and %d", ErrInvalidConfig, MinProfileUpdateHours, MaxProfileUpdateHours)
+	if err := validateIntRange("metrics_retention_days", c.MetricsRetentionDays, MinMetricsRetentionDays, MaxMetricsRetentionDays); err != nil {
+		return err
 	}
-
-	if c.MetricsIntervalSec < MinMetricsIntervalSec || c.MetricsIntervalSec > MaxMetricsIntervalSec {
-		return fmt.Errorf("%w: metrics_interval_sec must be between %d and %d", ErrInvalidConfig, MinMetricsIntervalSec, MaxMetricsIntervalSec)
+	if err := validateIntRange("ip_check_interval_sec", c.IPCheckIntervalSec, MinIPCheckIntervalSec, MaxIPCheckIntervalSec); err != nil {
+		return err
 	}
-	if c.MetricsRetentionDays < MinMetricsRetentionDays || c.MetricsRetentionDays > MaxMetricsRetentionDays {
-		return fmt.Errorf("%w: metrics_retention_days must be between %d and %d", ErrInvalidConfig, MinMetricsRetentionDays, MaxMetricsRetentionDays)
-	}
-	if c.IPCheckIntervalSec < MinIPCheckIntervalSec || c.IPCheckIntervalSec > MaxIPCheckIntervalSec {
-		return fmt.Errorf("%w: ip_check_interval_sec must be between %d and %d", ErrInvalidConfig, MinIPCheckIntervalSec, MaxIPCheckIntervalSec)
-	}
-	if c.AgentTimeoutSec < MinAgentTimeoutSec || c.AgentTimeoutSec > MaxAgentTimeoutSec {
-		return fmt.Errorf("%w: agent_timeout_sec must be between %d and %d", ErrInvalidConfig, MinAgentTimeoutSec, MaxAgentTimeoutSec)
+	if err := validateIntRange("agent_timeout_sec", c.AgentTimeoutSec, MinAgentTimeoutSec, MaxAgentTimeoutSec); err != nil {
+		return err
 	}
 	if err := validateAgentTimeoutVsMetricsInterval(c.AgentTimeoutSec, c.MetricsIntervalSec); err != nil {
 		return err
@@ -276,9 +300,12 @@ func (c *Config) Validate() error {
 	if err := ValidatePublicURL(c.ProbeURL); err != nil {
 		return fmt.Errorf("probe_url: %w", err)
 	}
+	return nil
+}
 
-	if c.SessionTTLHours < MinSessionTTLHours || c.SessionTTLHours > MaxSessionTTLHours {
-		return fmt.Errorf("%w: session_ttl_hours must be between %d and %d", ErrInvalidConfig, MinSessionTTLHours, MaxSessionTTLHours)
+func (c *Config) validateAuthAndLabels() error {
+	if err := validateIntRange("session_ttl_hours", c.SessionTTLHours, MinSessionTTLHours, MaxSessionTTLHours); err != nil {
+		return err
 	}
 	c.SecureCookies = strings.ToLower(strings.TrimSpace(c.SecureCookies))
 	switch c.SecureCookies {
@@ -286,14 +313,13 @@ func (c *Config) Validate() error {
 	default:
 		return fmt.Errorf("%w: secure_cookies must be auto, always, or never", ErrInvalidConfig)
 	}
-
-	if strings.TrimSpace(c.DefaultRelayLabel) == "" || containsControl(c.DefaultRelayLabel) || utf8.RuneCountInString(c.DefaultRelayLabel) > 64 {
-		return fmt.Errorf("%w: default_relay_label must be 1..64 printable characters", ErrInvalidConfig)
+	if err := validatePrintableText("default_relay_label", c.DefaultRelayLabel, 64); err != nil {
+		return err
 	}
-	if strings.TrimSpace(c.DefaultExitLabel) == "" || containsControl(c.DefaultExitLabel) || utf8.RuneCountInString(c.DefaultExitLabel) > 64 {
-		return fmt.Errorf("%w: default_exit_label must be 1..64 printable characters", ErrInvalidConfig)
-	}
+	return validatePrintableText("default_exit_label", c.DefaultExitLabel, 64)
+}
 
+func (c *Config) validateTelegram() error {
 	if c.Telegram.APIBaseURL == "" {
 		c.Telegram.APIBaseURL = DefaultTelegramAPIBaseURL
 	}
@@ -302,22 +328,33 @@ func (c *Config) Validate() error {
 	}
 	c.Telegram.APIBaseURL = strings.TrimRight(c.Telegram.APIBaseURL, "/")
 
-	if c.Telegram.Enabled {
-		if len(c.Telegram.AllowedChatIDs) == 0 {
-			return fmt.Errorf("%w: telegram.allowed_chat_ids must have at least one chat ID when telegram is enabled", ErrInvalidConfig)
-		}
-		for _, id := range c.Telegram.AllowedChatIDs {
-			if id == 0 {
-				return fmt.Errorf("%w: telegram.allowed_chat_ids must not contain 0", ErrInvalidConfig)
-			}
-		}
-		if _, err := c.Telegram.LoadBotToken(); err != nil {
-			return err
-		}
-	} else {
+	if !c.Telegram.Enabled {
 		c.Telegram.botToken = ""
+		return nil
 	}
+	if len(c.Telegram.AllowedChatIDs) == 0 {
+		return fmt.Errorf("%w: telegram.allowed_chat_ids must have at least one chat ID when telegram is enabled", ErrInvalidConfig)
+	}
+	for _, id := range c.Telegram.AllowedChatIDs {
+		if id == 0 {
+			return fmt.Errorf("%w: telegram.allowed_chat_ids must not contain 0", ErrInvalidConfig)
+		}
+	}
+	_, err := c.Telegram.LoadBotToken()
+	return err
+}
 
+func validateIntRange(name string, val, minVal, maxVal int) error {
+	if val < minVal || val > maxVal {
+		return fmt.Errorf("%w: %s must be between %d and %d", ErrInvalidConfig, name, minVal, maxVal)
+	}
+	return nil
+}
+
+func validatePrintableText(name, val string, maxRunes int) error {
+	if strings.TrimSpace(val) == "" || containsControl(val) || utf8.RuneCountInString(val) > maxRunes {
+		return fmt.Errorf("%w: %s must be 1..%d printable characters", ErrInvalidConfig, name, maxRunes)
+	}
 	return nil
 }
 
@@ -436,7 +473,7 @@ func decodeStrictJSON(data []byte, dst *rawConfig) error {
 	dec := json.NewDecoder(bytes.NewReader(trimmed))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(dst); err != nil {
-		return fmt.Errorf("%w: decode JSON: %v", ErrInvalidConfig, err)
+		return fmt.Errorf("%w: decode JSON: %w", ErrInvalidConfig, err)
 	}
 	var trailing any
 	if err := dec.Decode(&trailing); !errors.Is(err, io.EOF) {
@@ -446,65 +483,83 @@ func decodeStrictJSON(data []byte, dst *rawConfig) error {
 }
 
 func applyEnvOverrides(raw *rawConfig, lookup func(string) (string, bool)) error {
-	setStr := func(env string, target **string) {
-		if v, ok := lookup(env); ok {
+	applyStringEnvOverrides(raw, lookup)
+	if err := applyIntEnvOverrides(raw, lookup); err != nil {
+		return err
+	}
+	if err := applyBoolEnvOverride("WAYGATE_TRUST_PROXY_CLIENT", &raw.TrustProxyClient, lookup); err != nil {
+		return err
+	}
+	return applyTelegramEnvOverrides(raw, lookup)
+}
+
+func applyStringEnvOverrides(raw *rawConfig, lookup func(string) (string, bool)) {
+	bindings := []struct {
+		env    string
+		target **string
+	}{
+		{"WAYGATE_DATA_DIR", &raw.DataDir},
+		{"WAYGATE_DB_PATH", &raw.DBPath},
+		{"WAYGATE_MASTER_KEY_PATH", &raw.MasterKeyPath},
+		{"WAYGATE_PKI_DIR", &raw.PKIDir},
+		{"WAYGATE_ADMIN_LISTEN", &raw.AdminListen},
+		{"WAYGATE_SUB_LISTEN", &raw.SubListen},
+		{"WAYGATE_SUB_BASE_URL", &raw.SubBaseURL},
+		{"WAYGATE_SUB_PREFIX", &raw.SubPrefix},
+		{"WAYGATE_PROFILE_TITLE", &raw.ProfileTitle},
+		{"WAYGATE_PROBE_URL", &raw.ProbeURL},
+		{"WAYGATE_SECURE_COOKIES", &raw.SecureCookies},
+		{"WAYGATE_DEFAULT_RELAY_LABEL", &raw.DefaultRelayLabel},
+		{"WAYGATE_DEFAULT_EXIT_LABEL", &raw.DefaultExitLabel},
+	}
+	for _, b := range bindings {
+		if v, ok := lookup(b.env); ok {
 			val := v
-			*target = &val
+			*b.target = &val
 		}
 	}
-	setInt := func(env string, target **int) error {
-		v, ok := lookup(env)
+}
+
+func applyIntEnvOverrides(raw *rawConfig, lookup func(string) (string, bool)) error {
+	bindings := []struct {
+		env    string
+		target **int
+	}{
+		{"WAYGATE_PROFILE_UPDATE_HOURS", &raw.ProfileUpdateHours},
+		{"WAYGATE_METRICS_INTERVAL_SEC", &raw.MetricsIntervalSec},
+		{"WAYGATE_METRICS_RETENTION_DAYS", &raw.MetricsRetentionDays},
+		{"WAYGATE_IP_CHECK_INTERVAL_SEC", &raw.IPCheckIntervalSec},
+		{"WAYGATE_AGENT_TIMEOUT_SEC", &raw.AgentTimeoutSec},
+		{"WAYGATE_SESSION_TTL_HOURS", &raw.SessionTTLHours},
+	}
+	for _, b := range bindings {
+		v, ok := lookup(b.env)
 		if !ok {
-			return nil
+			continue
 		}
 		n, err := strconv.Atoi(strings.TrimSpace(v))
 		if err != nil {
-			return fmt.Errorf("%w: invalid integer in %s", ErrInvalidConfig, env)
+			return fmt.Errorf("%w: invalid integer in %s", ErrInvalidConfig, b.env)
 		}
-		*target = &n
+		*b.target = &n
+	}
+	return nil
+}
+
+func applyBoolEnvOverride(env string, target **bool, lookup func(string) (string, bool)) error {
+	v, ok := lookup(env)
+	if !ok {
 		return nil
 	}
+	b, err := strconv.ParseBool(strings.TrimSpace(v))
+	if err != nil {
+		return fmt.Errorf("%w: invalid boolean in %s", ErrInvalidConfig, env)
+	}
+	*target = &b
+	return nil
+}
 
-	setStr("WAYGATE_DATA_DIR", &raw.DataDir)
-	setStr("WAYGATE_DB_PATH", &raw.DBPath)
-	setStr("WAYGATE_MASTER_KEY_PATH", &raw.MasterKeyPath)
-	setStr("WAYGATE_PKI_DIR", &raw.PKIDir)
-	setStr("WAYGATE_ADMIN_LISTEN", &raw.AdminListen)
-	setStr("WAYGATE_SUB_LISTEN", &raw.SubListen)
-	setStr("WAYGATE_SUB_BASE_URL", &raw.SubBaseURL)
-	setStr("WAYGATE_SUB_PREFIX", &raw.SubPrefix)
-	setStr("WAYGATE_PROFILE_TITLE", &raw.ProfileTitle)
-	setStr("WAYGATE_PROBE_URL", &raw.ProbeURL)
-	setStr("WAYGATE_SECURE_COOKIES", &raw.SecureCookies)
-	setStr("WAYGATE_DEFAULT_RELAY_LABEL", &raw.DefaultRelayLabel)
-	setStr("WAYGATE_DEFAULT_EXIT_LABEL", &raw.DefaultExitLabel)
-
-	if err := setInt("WAYGATE_PROFILE_UPDATE_HOURS", &raw.ProfileUpdateHours); err != nil {
-		return err
-	}
-	if err := setInt("WAYGATE_METRICS_INTERVAL_SEC", &raw.MetricsIntervalSec); err != nil {
-		return err
-	}
-	if err := setInt("WAYGATE_METRICS_RETENTION_DAYS", &raw.MetricsRetentionDays); err != nil {
-		return err
-	}
-	if err := setInt("WAYGATE_IP_CHECK_INTERVAL_SEC", &raw.IPCheckIntervalSec); err != nil {
-		return err
-	}
-	if err := setInt("WAYGATE_AGENT_TIMEOUT_SEC", &raw.AgentTimeoutSec); err != nil {
-		return err
-	}
-	if err := setInt("WAYGATE_SESSION_TTL_HOURS", &raw.SessionTTLHours); err != nil {
-		return err
-	}
-	if v, ok := lookup("WAYGATE_TRUST_PROXY_CLIENT"); ok {
-		b, err := strconv.ParseBool(strings.TrimSpace(v))
-		if err != nil {
-			return fmt.Errorf("%w: invalid boolean in WAYGATE_TRUST_PROXY_CLIENT", ErrInvalidConfig)
-		}
-		raw.TrustProxyClient = &b
-	}
-
+func applyTelegramEnvOverrides(raw *rawConfig, lookup func(string) (string, bool)) error {
 	ensureTG := func() *rawTelegramConfig {
 		if raw.Telegram == nil {
 			raw.Telegram = &rawTelegramConfig{}
@@ -529,11 +584,10 @@ func applyEnvOverrides(raw *rawConfig, lookup func(string) (string, bool)) error
 	if v, ok := lookup("WAYGATE_TELEGRAM_ALLOWED_CHAT_IDS"); ok {
 		ids, err := parseChatIDList(v)
 		if err != nil {
-			return fmt.Errorf("%w: invalid WAYGATE_TELEGRAM_ALLOWED_CHAT_IDS: %v", ErrInvalidConfig, err)
+			return fmt.Errorf("%w: invalid WAYGATE_TELEGRAM_ALLOWED_CHAT_IDS: %w", ErrInvalidConfig, err)
 		}
 		ensureTG().AllowedChatIDs = &ids
 	}
-
 	return nil
 }
 
@@ -558,6 +612,12 @@ func parseChatIDList(raw string) ([]int64, error) {
 	return ids, nil
 }
 
+func applyOpt[T any](dst *T, src *T) {
+	if src != nil {
+		*dst = *src
+	}
+}
+
 func materializeConfig(raw rawConfig) Config {
 	cfg := Default()
 
@@ -568,79 +628,37 @@ func materializeConfig(raw rawConfig) Config {
 		cfg.MasterKeyPath = filepath.Join(cfg.DataDir, "master.key")
 		cfg.PKIDir = filepath.Join(cfg.DataDir, "pki")
 	}
-	if raw.DBPath != nil {
-		cfg.DBPath = *raw.DBPath
-	}
-	if raw.MasterKeyPath != nil {
-		cfg.MasterKeyPath = *raw.MasterKeyPath
-	}
-	if raw.PKIDir != nil {
-		cfg.PKIDir = *raw.PKIDir
-	}
-
-	if raw.AdminListen != nil {
-		cfg.AdminListen = *raw.AdminListen
-	}
-	if raw.SubListen != nil {
-		cfg.SubListen = *raw.SubListen
-	}
-	if raw.SubBaseURL != nil {
-		cfg.SubBaseURL = *raw.SubBaseURL
-	}
-	if raw.SubPrefix != nil {
-		cfg.SubPrefix = *raw.SubPrefix
-	}
-	if raw.ProfileTitle != nil {
-		cfg.ProfileTitle = *raw.ProfileTitle
-	}
-	if raw.ProfileUpdateHours != nil {
-		cfg.ProfileUpdateHours = *raw.ProfileUpdateHours
-	}
-	if raw.MetricsIntervalSec != nil {
-		cfg.MetricsIntervalSec = *raw.MetricsIntervalSec
-	}
-	if raw.MetricsRetentionDays != nil {
-		cfg.MetricsRetentionDays = *raw.MetricsRetentionDays
-	}
-	if raw.IPCheckIntervalSec != nil {
-		cfg.IPCheckIntervalSec = *raw.IPCheckIntervalSec
-	}
-	if raw.AgentTimeoutSec != nil {
-		cfg.AgentTimeoutSec = *raw.AgentTimeoutSec
-	}
-	if raw.ProbeURL != nil {
-		cfg.ProbeURL = *raw.ProbeURL
-	}
-	if raw.SessionTTLHours != nil {
-		cfg.SessionTTLHours = *raw.SessionTTLHours
-	}
-	if raw.SecureCookies != nil {
-		cfg.SecureCookies = *raw.SecureCookies
-	}
-	if raw.TrustProxyClient != nil {
-		cfg.TrustProxyClient = *raw.TrustProxyClient
-	}
-	if raw.DefaultRelayLabel != nil {
-		cfg.DefaultRelayLabel = *raw.DefaultRelayLabel
-	}
-	if raw.DefaultExitLabel != nil {
-		cfg.DefaultExitLabel = *raw.DefaultExitLabel
-	}
+	applyOpt(&cfg.DBPath, raw.DBPath)
+	applyOpt(&cfg.MasterKeyPath, raw.MasterKeyPath)
+	applyOpt(&cfg.PKIDir, raw.PKIDir)
+	applyOpt(&cfg.AdminListen, raw.AdminListen)
+	applyOpt(&cfg.SubListen, raw.SubListen)
+	applyOpt(&cfg.SubBaseURL, raw.SubBaseURL)
+	applyOpt(&cfg.SubPrefix, raw.SubPrefix)
+	applyOpt(&cfg.ProfileTitle, raw.ProfileTitle)
+	applyOpt(&cfg.ProfileUpdateHours, raw.ProfileUpdateHours)
+	applyOpt(&cfg.MetricsIntervalSec, raw.MetricsIntervalSec)
+	applyOpt(&cfg.MetricsRetentionDays, raw.MetricsRetentionDays)
+	applyOpt(&cfg.IPCheckIntervalSec, raw.IPCheckIntervalSec)
+	applyOpt(&cfg.AgentTimeoutSec, raw.AgentTimeoutSec)
+	applyOpt(&cfg.ProbeURL, raw.ProbeURL)
+	applyOpt(&cfg.SessionTTLHours, raw.SessionTTLHours)
+	applyOpt(&cfg.SecureCookies, raw.SecureCookies)
+	applyOpt(&cfg.TrustProxyClient, raw.TrustProxyClient)
+	applyOpt(&cfg.DefaultRelayLabel, raw.DefaultRelayLabel)
+	applyOpt(&cfg.DefaultExitLabel, raw.DefaultExitLabel)
 
 	if raw.Telegram != nil {
-		if raw.Telegram.Enabled != nil {
-			cfg.Telegram.Enabled = *raw.Telegram.Enabled
-		}
-		if raw.Telegram.BotTokenFile != nil {
-			cfg.Telegram.BotTokenFile = *raw.Telegram.BotTokenFile
-		}
-		if raw.Telegram.AllowedChatIDs != nil {
-			cfg.Telegram.AllowedChatIDs = append([]int64(nil), (*raw.Telegram.AllowedChatIDs)...)
-		}
-		if raw.Telegram.APIBaseURL != nil {
-			cfg.Telegram.APIBaseURL = *raw.Telegram.APIBaseURL
-		}
+		applyTelegramRaw(&cfg.Telegram, raw.Telegram)
 	}
-
 	return cfg
+}
+
+func applyTelegramRaw(dst *TelegramConfig, src *rawTelegramConfig) {
+	applyOpt(&dst.Enabled, src.Enabled)
+	applyOpt(&dst.BotTokenFile, src.BotTokenFile)
+	if src.AllowedChatIDs != nil {
+		dst.AllowedChatIDs = append([]int64(nil), (*src.AllowedChatIDs)...)
+	}
+	applyOpt(&dst.APIBaseURL, src.APIBaseURL)
 }

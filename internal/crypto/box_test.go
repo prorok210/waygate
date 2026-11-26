@@ -4,29 +4,28 @@ import (
 	"bytes"
 	"crypto/rand"
 	"encoding/base64"
-	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func randomKey(t *testing.T) []byte {
 	t.Helper()
 	k := make([]byte, KeySize)
-	if _, err := rand.Read(k); err != nil {
-		t.Fatalf("rand.Read: %v", err)
-	}
+	_, err := rand.Read(k)
+	require.NoError(t, err, "rand.Read")
 	return k
 }
 
 func TestBoxEncryptDecryptRoundTrip(t *testing.T) {
 	key := randomKey(t)
 	box, err := NewBox(key)
-	if err != nil {
-		t.Fatalf("NewBox: %v", err)
-	}
+	require.NoError(t, err, "NewBox")
 
 	// Mutating caller slice after NewBox must not affect Box.
 	SecureZero(key)
@@ -44,96 +43,64 @@ func TestBoxEncryptDecryptRoundTrip(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			ct1, err := box.Encrypt(tc.data)
-			if err != nil {
-				t.Fatalf("Encrypt: %v", err)
-			}
+			require.NoError(t, err, "Encrypt")
 			ct2, err := box.Encrypt(tc.data)
-			if err != nil {
-				t.Fatalf("Encrypt second: %v", err)
-			}
-			if bytes.Equal(ct1, ct2) {
-				t.Fatalf("expected unique random nonces across encryptions")
-			}
+			require.NoError(t, err, "Encrypt second")
+			assert.NotEqual(t, ct1, ct2, "expected unique random nonces across encryptions")
 
 			got, err := box.Decrypt(ct1)
-			if err != nil {
-				t.Fatalf("Decrypt: %v", err)
-			}
-			if !bytes.Equal(got, tc.data) {
-				t.Fatalf("round-trip mismatch: got %q, want %q", got, tc.data)
-			}
+			require.NoError(t, err, "Decrypt")
+			assert.Equal(t, tc.data, got)
 		})
 	}
 }
 
 func TestBoxEncryptDecryptString(t *testing.T) {
 	box, err := NewBox(randomKey(t))
-	if err != nil {
-		t.Fatalf("NewBox: %v", err)
-	}
+	require.NoError(t, err, "NewBox")
 
 	for _, plain := range []string{"", "secret-config-value", "unicode-ключ-🔑"} {
 		enc, err := box.EncryptString(plain)
-		if err != nil {
-			t.Fatalf("EncryptString(%q): %v", plain, err)
-		}
-		if !strings.HasPrefix(enc, VersionPrefix) {
-			t.Fatalf("expected %q prefix, got %q", VersionPrefix, enc)
-		}
-		if _, err := base64.StdEncoding.DecodeString(strings.TrimPrefix(enc, VersionPrefix)); err != nil {
-			t.Fatalf("encoded payload is not valid standard base64: %v", err)
-		}
+		require.NoErrorf(t, err, "EncryptString(%q)", plain)
+		assert.Truef(t, strings.HasPrefix(enc, VersionPrefix), "expected %q prefix, got %q", VersionPrefix, enc)
+		_, err = base64.StdEncoding.DecodeString(strings.TrimPrefix(enc, VersionPrefix))
+		require.NoError(t, err, "encoded payload is not valid standard base64")
 
 		dec, err := box.DecryptString(enc)
-		if err != nil {
-			t.Fatalf("DecryptString: %v", err)
-		}
-		if dec != plain {
-			t.Fatalf("got %q, want %q", dec, plain)
-		}
+		require.NoError(t, err, "DecryptString")
+		assert.Equal(t, plain, dec)
 	}
 }
 
 func TestBoxTamperWrongKeyAndInvalidInputs(t *testing.T) {
 	box1, err := NewBox(randomKey(t))
-	if err != nil {
-		t.Fatalf("NewBox 1: %v", err)
-	}
+	require.NoError(t, err, "NewBox 1")
 	box2, err := NewBox(randomKey(t))
-	if err != nil {
-		t.Fatalf("NewBox 2: %v", err)
-	}
+	require.NoError(t, err, "NewBox 2")
 
-	if _, err := NewBox(make([]byte, 16)); !errors.Is(err, ErrInvalidKey) {
-		t.Fatalf("expected ErrInvalidKey for 16-byte key, got %v", err)
-	}
-	if _, err := NewBox(make([]byte, 33)); !errors.Is(err, ErrInvalidKey) {
-		t.Fatalf("expected ErrInvalidKey for 33-byte key, got %v", err)
-	}
+	_, err = NewBox(make([]byte, 16))
+	require.ErrorIs(t, err, ErrInvalidKey, "16-byte key")
+	_, err = NewBox(make([]byte, 33))
+	require.ErrorIs(t, err, ErrInvalidKey, "33-byte key")
 
 	ct, err := box1.Encrypt([]byte("sensitive-payload"))
-	if err != nil {
-		t.Fatalf("Encrypt: %v", err)
-	}
+	require.NoError(t, err, "Encrypt")
 
 	// Wrong key must fail.
-	if _, err := box2.Decrypt(ct); !errors.Is(err, ErrInvalidCiphertext) {
-		t.Fatalf("wrong key: expected ErrInvalidCiphertext, got %v", err)
-	}
+	_, err = box2.Decrypt(ct)
+	require.ErrorIs(t, err, ErrInvalidCiphertext, "wrong key")
 
 	// Flipping any byte (nonce, ciphertext, or tag) must fail authentication.
 	for i := range ct {
 		tampered := append([]byte(nil), ct...)
 		tampered[i] ^= 0x01
-		if _, err := box1.Decrypt(tampered); !errors.Is(err, ErrInvalidCiphertext) {
-			t.Fatalf("tampered byte %d: expected ErrInvalidCiphertext, got %v", i, err)
-		}
+		_, err = box1.Decrypt(tampered)
+		require.ErrorIsf(t, err, ErrInvalidCiphertext, "tampered byte %d", i)
 	}
 
 	// Truncated ciphertext must fail.
-	if _, err := box1.Decrypt(ct[:10]); !errors.Is(err, ErrInvalidCiphertext) {
-		t.Fatalf("truncated: expected ErrInvalidCiphertext, got %v", err)
-	}
+	_, err = box1.Decrypt(ct[:10])
+	require.ErrorIs(t, err, ErrInvalidCiphertext, "truncated")
 
 	// Invalid string formats must fail.
 	badStrings := []string{
@@ -143,26 +110,21 @@ func TestBoxTamperWrongKeyAndInvalidInputs(t *testing.T) {
 		"v1:" + base64.StdEncoding.EncodeToString([]byte("short")),
 	}
 	for _, s := range badStrings {
-		if _, err := box1.DecryptString(s); !errors.Is(err, ErrInvalidCiphertext) {
-			t.Fatalf("DecryptString(%q): expected ErrInvalidCiphertext, got %v", s, err)
-		}
+		_, err = box1.DecryptString(s)
+		require.ErrorIsf(t, err, ErrInvalidCiphertext, "DecryptString(%q)", s)
 	}
 
 	// Nil Box fails closed.
 	var nilBox *Box
-	if _, err := nilBox.Encrypt([]byte("x")); !errors.Is(err, ErrInvalidKey) {
-		t.Fatalf("nil Encrypt: expected ErrInvalidKey, got %v", err)
-	}
-	if _, err := nilBox.Decrypt(ct); !errors.Is(err, ErrInvalidKey) {
-		t.Fatalf("nil Decrypt: expected ErrInvalidKey, got %v", err)
-	}
+	_, err = nilBox.Encrypt([]byte("x"))
+	require.ErrorIs(t, err, ErrInvalidKey, "nil Encrypt")
+	_, err = nilBox.Decrypt(ct)
+	require.ErrorIs(t, err, ErrInvalidKey, "nil Decrypt")
 }
 
 func TestBoxConcurrentUse(t *testing.T) {
 	box, err := NewBox(randomKey(t))
-	if err != nil {
-		t.Fatalf("NewBox: %v", err)
-	}
+	require.NoError(t, err, "NewBox")
 
 	var wg sync.WaitGroup
 	for i := range 16 {
@@ -171,13 +133,14 @@ func TestBoxConcurrentUse(t *testing.T) {
 			defer wg.Done()
 			for range 50 {
 				enc, err := box.EncryptString("concurrent-payload")
-				if err != nil {
-					t.Errorf("goroutine %d EncryptString: %v", id, err)
+				if !assert.NoErrorf(t, err, "goroutine %d EncryptString", id) {
 					return
 				}
 				dec, err := box.DecryptString(enc)
-				if err != nil || dec != "concurrent-payload" {
-					t.Errorf("goroutine %d DecryptString: %q, %v", id, dec, err)
+				if !assert.NoErrorf(t, err, "goroutine %d DecryptString", id) {
+					return
+				}
+				if !assert.Equalf(t, "concurrent-payload", dec, "goroutine %d DecryptString", id) {
 					return
 				}
 			}
@@ -192,143 +155,91 @@ func TestLoadOrCreateKeyAndPermissions(t *testing.T) {
 	keyPath := filepath.Join(keyDir, "master.key")
 
 	key1, err := LoadOrCreateKey(keyPath)
-	if err != nil {
-		t.Fatalf("LoadOrCreateKey create: %v", err)
-	}
-	if len(key1) != KeySize {
-		t.Fatalf("expected %d-byte key, got %d", KeySize, len(key1))
-	}
+	require.NoError(t, err, "LoadOrCreateKey create")
+	require.Len(t, key1, KeySize)
 
 	// Check directory mode 0700 and file mode 0600.
 	dirInfo, err := os.Stat(keyDir)
-	if err != nil {
-		t.Fatalf("stat dir: %v", err)
-	}
-	if dirInfo.Mode().Perm() != 0o700 {
-		t.Fatalf("dir mode = %04o, want 0700", dirInfo.Mode().Perm())
-	}
+	require.NoError(t, err, "stat dir")
+	assert.Equal(t, os.FileMode(0o700), dirInfo.Mode().Perm())
 	fileInfo, err := os.Stat(keyPath)
-	if err != nil {
-		t.Fatalf("stat key: %v", err)
-	}
-	if fileInfo.Mode().Perm() != 0o600 {
-		t.Fatalf("key mode = %04o, want 0600", fileInfo.Mode().Perm())
-	}
+	require.NoError(t, err, "stat key")
+	assert.Equal(t, os.FileMode(0o600), fileInfo.Mode().Perm())
 
 	// Calling LoadOrCreateKey again must return the exact same key.
 	key2, err := LoadOrCreateKey(keyPath)
-	if err != nil {
-		t.Fatalf("LoadOrCreateKey reload: %v", err)
-	}
-	if !bytes.Equal(key1, key2) {
-		t.Fatalf("LoadOrCreateKey returned a different key on reload")
-	}
+	require.NoError(t, err, "LoadOrCreateKey reload")
+	assert.Equal(t, key1, key2, "LoadOrCreateKey returned a different key on reload")
 
 	// LoadKey also returns the exact same key, and 0400 is accepted.
-	if err := os.Chmod(keyPath, 0o400); err != nil {
-		t.Fatalf("chmod 0400: %v", err)
-	}
+	require.NoError(t, os.Chmod(keyPath, 0o400), "chmod 0400")
 	key3, err := LoadKey(keyPath)
-	if err != nil {
-		t.Fatalf("LoadKey 0400: %v", err)
-	}
-	if !bytes.Equal(key1, key3) {
-		t.Fatalf("LoadKey mismatch")
-	}
+	require.NoError(t, err, "LoadKey 0400")
+	assert.Equal(t, key1, key3, "LoadKey mismatch")
 
 	// Overly permissive modes (> 0600) must be rejected.
 	for _, badMode := range []os.FileMode{0o640, 0o644, 0o660, 0o700} {
-		if err := os.Chmod(keyPath, badMode); err != nil {
-			t.Fatalf("chmod %04o: %v", badMode, err)
-		}
-		if _, err := LoadKey(keyPath); !errors.Is(err, ErrInsecurePermissions) {
-			t.Fatalf("LoadKey mode %04o: expected ErrInsecurePermissions, got %v", badMode, err)
-		}
-		if _, err := LoadOrCreateKey(keyPath); !errors.Is(err, ErrInsecurePermissions) {
-			t.Fatalf("LoadOrCreateKey mode %04o: expected ErrInsecurePermissions, got %v", badMode, err)
-		}
+		require.NoErrorf(t, os.Chmod(keyPath, badMode), "chmod %04o", badMode)
+		_, err = LoadKey(keyPath)
+		require.ErrorIsf(t, err, ErrInsecurePermissions, "LoadKey mode %04o", badMode)
+		_, err = LoadOrCreateKey(keyPath)
+		require.ErrorIsf(t, err, ErrInsecurePermissions, "LoadOrCreateKey mode %04o", badMode)
 	}
 	_ = os.Chmod(keyPath, 0o600)
 
 	// Invalid key length must fail.
 	badLenPath := filepath.Join(base, "badlen.key")
-	if err := os.WriteFile(badLenPath, make([]byte, 16), 0o600); err != nil {
-		t.Fatalf("write badlen: %v", err)
-	}
-	if _, err := LoadKey(badLenPath); !errors.Is(err, ErrInvalidKey) {
-		t.Fatalf("bad key length: expected ErrInvalidKey, got %v", err)
-	}
+	require.NoError(t, os.WriteFile(badLenPath, make([]byte, 16), 0o600), "write badlen")
+	_, err = LoadKey(badLenPath)
+	require.ErrorIs(t, err, ErrInvalidKey, "bad key length")
 
 	// Pre-existing leaf secret directory with mode looser than 0700 must be rejected.
 	for _, badDirMode := range []os.FileMode{0o750, 0o755} {
 		looseDir := filepath.Join(base, "loose-"+badDirMode.String())
-		if err := os.Mkdir(looseDir, 0o700); err != nil {
-			t.Fatalf("mkdir loose: %v", err)
-		}
-		if err := os.Chmod(looseDir, badDirMode); err != nil {
-			t.Fatalf("chmod loose %04o: %v", badDirMode, err)
-		}
-		if _, err := LoadOrCreateKey(filepath.Join(looseDir, "master.key")); !errors.Is(err, ErrInsecurePermissions) {
-			t.Fatalf("LoadOrCreateKey(dir mode %04o) err = %v, want ErrInsecurePermissions", badDirMode, err)
-		}
+		require.NoError(t, os.Mkdir(looseDir, 0o700), "mkdir loose")
+		require.NoErrorf(t, os.Chmod(looseDir, badDirMode), "chmod loose %04o", badDirMode)
+		_, err = LoadOrCreateKey(filepath.Join(looseDir, "master.key"))
+		require.ErrorIsf(t, err, ErrInsecurePermissions, "LoadOrCreateKey(dir mode %04o)", badDirMode)
 	}
 
 	// Existing 0600 key inside a directory later broadened to 0755 must also be rejected by LoadOrCreateKey.
-	if err := os.Chmod(keyDir, 0o755); err != nil {
-		t.Fatalf("chmod keyDir 0755: %v", err)
-	}
-	if _, err := LoadOrCreateKey(keyPath); !errors.Is(err, ErrInsecurePermissions) {
-		t.Fatalf("LoadOrCreateKey(broadened dir 0755) err = %v, want ErrInsecurePermissions", err)
-	}
+	require.NoError(t, os.Chmod(keyDir, 0o755), "chmod keyDir 0755")
+	_, err = LoadOrCreateKey(keyPath)
+	require.ErrorIs(t, err, ErrInsecurePermissions, "LoadOrCreateKey(broadened dir 0755)")
 	_ = os.Chmod(keyDir, 0o700)
 }
 
 func TestKeyFileSymlinkRejection(t *testing.T) {
 	base := t.TempDir()
 	realDir := filepath.Join(base, "real")
-	if err := os.Mkdir(realDir, 0o700); err != nil {
-		t.Fatalf("mkdir: %v", err)
-	}
+	require.NoError(t, os.Mkdir(realDir, 0o700), "mkdir")
 	realKey := filepath.Join(realDir, "master.key")
-	if _, err := LoadOrCreateKey(realKey); err != nil {
-		t.Fatalf("create real key: %v", err)
-	}
+	_, err := LoadOrCreateKey(realKey)
+	require.NoError(t, err, "create real key")
 
 	// 1. Target file is a symlink to an existing valid key.
 	linkKey := filepath.Join(base, "link.key")
-	if err := os.Symlink(realKey, linkKey); err != nil {
-		t.Fatalf("symlink file: %v", err)
-	}
-	if _, err := LoadKey(linkKey); !errors.Is(err, ErrSymlink) {
-		t.Fatalf("LoadKey symlink target: expected ErrSymlink, got %v", err)
-	}
-	if _, err := LoadOrCreateKey(linkKey); !errors.Is(err, ErrSymlink) {
-		t.Fatalf("LoadOrCreateKey symlink target: expected ErrSymlink, got %v", err)
-	}
+	require.NoError(t, os.Symlink(realKey, linkKey), "symlink file")
+	_, err = LoadKey(linkKey)
+	require.ErrorIs(t, err, ErrSymlink, "LoadKey symlink target")
+	_, err = LoadOrCreateKey(linkKey)
+	require.ErrorIs(t, err, ErrSymlink, "LoadOrCreateKey symlink target")
 
 	// 2. Target file is a dangling symlink.
 	danglingLink := filepath.Join(base, "dangling.key")
-	if err := os.Symlink(filepath.Join(base, "nonexistent.key"), danglingLink); err != nil {
-		t.Fatalf("symlink dangling: %v", err)
-	}
-	if _, err := LoadOrCreateKey(danglingLink); !errors.Is(err, ErrSymlink) {
-		t.Fatalf("LoadOrCreateKey dangling symlink: expected ErrSymlink, got %v", err)
-	}
-	if _, err := os.Lstat(filepath.Join(base, "nonexistent.key")); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("dangling symlink target should not have been created")
-	}
+	require.NoError(t, os.Symlink(filepath.Join(base, "nonexistent.key"), danglingLink), "symlink dangling")
+	_, err = LoadOrCreateKey(danglingLink)
+	require.ErrorIs(t, err, ErrSymlink, "LoadOrCreateKey dangling symlink")
+	_, err = os.Lstat(filepath.Join(base, "nonexistent.key"))
+	require.ErrorIs(t, err, os.ErrNotExist, "dangling symlink target should not have been created")
 
 	// 3. Parent directory is a symlink.
 	linkDir := filepath.Join(base, "linkdir")
-	if err := os.Symlink(realDir, linkDir); err != nil {
-		t.Fatalf("symlink dir: %v", err)
-	}
-	if _, err := LoadKey(filepath.Join(linkDir, "master.key")); !errors.Is(err, ErrSymlink) {
-		t.Fatalf("LoadKey symlink parent: expected ErrSymlink, got %v", err)
-	}
-	if _, err := LoadOrCreateKey(filepath.Join(linkDir, "new.key")); !errors.Is(err, ErrSymlink) {
-		t.Fatalf("LoadOrCreateKey symlink parent: expected ErrSymlink, got %v", err)
-	}
+	require.NoError(t, os.Symlink(realDir, linkDir), "symlink dir")
+	_, err = LoadKey(filepath.Join(linkDir, "master.key"))
+	require.ErrorIs(t, err, ErrSymlink, "LoadKey symlink parent")
+	_, err = LoadOrCreateKey(filepath.Join(linkDir, "new.key"))
+	require.ErrorIs(t, err, ErrSymlink, "LoadOrCreateKey symlink parent")
 }
 
 func TestLoadOrCreateKeyConcurrent(t *testing.T) {
@@ -351,15 +262,9 @@ func TestLoadOrCreateKeyConcurrent(t *testing.T) {
 	wg.Wait()
 
 	for i := range workers {
-		if errs[i] != nil {
-			t.Fatalf("worker %d failed: %v", i, errs[i])
-		}
-		if len(results[i]) != KeySize {
-			t.Fatalf("worker %d got key len %d", i, len(results[i]))
-		}
-		if !bytes.Equal(results[0], results[i]) {
-			t.Fatalf("worker %d observed different key than worker 0", i)
-		}
+		require.NoErrorf(t, errs[i], "worker %d failed", i)
+		require.Lenf(t, results[i], KeySize, "worker %d key len", i)
+		assert.Equalf(t, results[0], results[i], "worker %d observed different key than worker 0", i)
 	}
 }
 
@@ -367,57 +272,39 @@ func TestSecureZeroAndRandomToken(t *testing.T) {
 	buf := []byte{1, 2, 3, 4, 5, 6, 7, 8}
 	SecureZero(buf)
 	for i, b := range buf {
-		if b != 0 {
-			t.Fatalf("SecureZero left non-zero byte at %d: %d", i, b)
-		}
+		assert.Zerof(t, b, "SecureZero left non-zero byte at %d", i)
 	}
 
 	// 16 bytes -> 22 base64url chars without padding (128-bit sub_token).
 	tok1, err := RandomToken(16)
-	if err != nil {
-		t.Fatalf("RandomToken(16): %v", err)
-	}
+	require.NoError(t, err, "RandomToken(16)")
 	tok2, err := RandomToken(16)
-	if err != nil {
-		t.Fatalf("RandomToken(16) second: %v", err)
-	}
-	if tok1 == tok2 {
-		t.Fatalf("RandomToken returned identical values")
-	}
-	if strings.Contains(tok1, "=") || strings.ContainsAny(tok1, "+/") {
-		t.Fatalf("RandomToken must be URL-safe base64 without padding, got %q", tok1)
-	}
+	require.NoError(t, err, "RandomToken(16) second")
+	assert.NotEqual(t, tok1, tok2, "RandomToken returned identical values")
+	assert.NotContains(t, tok1, "=", "RandomToken must be URL-safe base64 without padding")
+	assert.Falsef(t, strings.ContainsAny(tok1, "+/"), "RandomToken must be URL-safe base64 without padding, got %q", tok1)
 	decoded, err := base64.RawURLEncoding.DecodeString(tok1)
-	if err != nil || len(decoded) != 16 {
-		t.Fatalf("RandomToken decoded len=%d err=%v", len(decoded), err)
-	}
+	require.NoError(t, err)
+	assert.Len(t, decoded, 16)
 
 	// 32 bytes -> 43 base64url chars (session token).
 	sess, err := RandomToken(32)
-	if err != nil {
-		t.Fatalf("RandomToken(32): %v", err)
-	}
-	if decodedSess, err := base64.RawURLEncoding.DecodeString(sess); err != nil || len(decodedSess) != 32 {
-		t.Fatalf("RandomToken(32) decoded len=%d err=%v", len(decodedSess), err)
-	}
+	require.NoError(t, err, "RandomToken(32)")
+	decodedSess, err := base64.RawURLEncoding.DecodeString(sess)
+	require.NoError(t, err)
+	assert.Len(t, decodedSess, 32)
 
-	if _, err := RandomToken(0); err == nil {
-		t.Fatalf("RandomToken(0) should fail")
-	}
-	if _, err := RandomToken(-5); err == nil {
-		t.Fatalf("RandomToken(-5) should fail")
-	}
+	_, err = RandomToken(0)
+	require.Error(t, err, "RandomToken(0) should fail")
+	_, err = RandomToken(-5)
+	require.Error(t, err, "RandomToken(-5) should fail")
 }
 
 func TestBoxAADEncryptDecryptAndDomainSeparation(t *testing.T) {
 	box1, err := NewBox(randomKey(t))
-	if err != nil {
-		t.Fatalf("NewBox 1: %v", err)
-	}
+	require.NoError(t, err, "NewBox 1")
 	box2, err := NewBox(randomKey(t))
-	if err != nil {
-		t.Fatalf("NewBox 2: %v", err)
-	}
+	require.NoError(t, err, "NewBox 2")
 
 	// Raw byte AAD round-trip across empty, short, binary, and large inputs.
 	byteCases := []struct {
@@ -434,33 +321,22 @@ func TestBoxAADEncryptDecryptAndDomainSeparation(t *testing.T) {
 	for _, tc := range byteCases {
 		t.Run(tc.name, func(t *testing.T) {
 			ct, err := box1.EncryptWithAAD(tc.data, tc.aad)
-			if err != nil {
-				t.Fatalf("EncryptWithAAD: %v", err)
-			}
+			require.NoError(t, err, "EncryptWithAAD")
 			got, err := box1.DecryptWithAAD(ct, tc.aad)
-			if err != nil {
-				t.Fatalf("DecryptWithAAD: %v", err)
-			}
-			if !bytes.Equal(got, tc.data) {
-				t.Fatalf("round-trip mismatch: got %q, want %q", got, tc.data)
-			}
-			if _, err := box1.DecryptWithAAD(ct, append(append([]byte(nil), tc.aad...), 'x')); !errors.Is(err, ErrInvalidCiphertext) {
-				t.Fatalf("wrong AAD expected ErrInvalidCiphertext, got %v", err)
-			}
-			if _, err := box2.DecryptWithAAD(ct, tc.aad); !errors.Is(err, ErrInvalidCiphertext) {
-				t.Fatalf("wrong key expected ErrInvalidCiphertext, got %v", err)
-			}
+			require.NoError(t, err, "DecryptWithAAD")
+			assert.Equal(t, tc.data, got)
+			_, err = box1.DecryptWithAAD(ct, append(append([]byte(nil), tc.aad...), 'x'))
+			require.ErrorIs(t, err, ErrInvalidCiphertext, "wrong AAD")
+			_, err = box2.DecryptWithAAD(ct, tc.aad)
+			require.ErrorIs(t, err, ErrInvalidCiphertext, "wrong key")
 		})
 	}
 
 	// Legacy Encrypt (nil AAD) must fail DecryptWithAAD when non-empty AAD is required.
 	legacyCT, err := box1.Encrypt([]byte("legacy-secret"))
-	if err != nil {
-		t.Fatalf("Encrypt: %v", err)
-	}
-	if _, err := box1.DecryptWithAAD(legacyCT, []byte("domain")); !errors.Is(err, ErrInvalidCiphertext) {
-		t.Fatalf("legacy ciphertext with non-empty AAD: expected ErrInvalidCiphertext, got %v", err)
-	}
+	require.NoError(t, err, "Encrypt")
+	_, err = box1.DecryptWithAAD(legacyCT, []byte("domain"))
+	require.ErrorIs(t, err, ErrInvalidCiphertext, "legacy ciphertext with non-empty AAD")
 
 	// String AAD helpers authenticate "v1:" + aad and isolate from legacy EncryptString/DecryptString.
 	for _, tc := range []struct {
@@ -472,57 +348,39 @@ func TestBoxAADEncryptDecryptAndDomainSeparation(t *testing.T) {
 		{"unicode-секрет", ""},
 	} {
 		enc, err := box1.EncryptStringWithAAD(tc.plain, tc.aad)
-		if err != nil {
-			t.Fatalf("EncryptStringWithAAD(%q, %q): %v", tc.plain, tc.aad, err)
-		}
-		if !strings.HasPrefix(enc, VersionPrefix) {
-			t.Fatalf("expected %q prefix, got %q", VersionPrefix, enc)
-		}
+		require.NoErrorf(t, err, "EncryptStringWithAAD(%q, %q)", tc.plain, tc.aad)
+		assert.Truef(t, strings.HasPrefix(enc, VersionPrefix), "expected %q prefix, got %q", VersionPrefix, enc)
 		dec, err := box1.DecryptStringWithAAD(enc, tc.aad)
-		if err != nil {
-			t.Fatalf("DecryptStringWithAAD: %v", err)
-		}
-		if dec != tc.plain {
-			t.Fatalf("got %q, want %q", dec, tc.plain)
-		}
+		require.NoError(t, err, "DecryptStringWithAAD")
+		assert.Equal(t, tc.plain, dec)
 		// Wrong AAD fails closed.
-		if _, err := box1.DecryptStringWithAAD(enc, tc.aad+"-other"); !errors.Is(err, ErrInvalidCiphertext) {
-			t.Fatalf("wrong string AAD expected ErrInvalidCiphertext, got %v", err)
-		}
+		_, err = box1.DecryptStringWithAAD(enc, tc.aad+"-other")
+		require.ErrorIs(t, err, ErrInvalidCiphertext, "wrong string AAD")
 		// Legacy DecryptString (no AAD) MUST reject EncryptStringWithAAD even when aad == ""
 		// because EncryptStringWithAAD authenticates VersionPrefix ("v1:").
-		if _, err := box1.DecryptString(enc); !errors.Is(err, ErrInvalidCiphertext) {
-			t.Fatalf("DecryptString on AAD ciphertext expected ErrInvalidCiphertext, got %v", err)
-		}
+		_, err = box1.DecryptString(enc)
+		require.ErrorIs(t, err, ErrInvalidCiphertext, "DecryptString on AAD ciphertext")
 		// Tampered version prefix fails closed.
-		if _, err := box1.DecryptStringWithAAD("v2:"+strings.TrimPrefix(enc, VersionPrefix), tc.aad); !errors.Is(err, ErrInvalidCiphertext) {
-			t.Fatalf("tampered prefix expected ErrInvalidCiphertext, got %v", err)
-		}
+		_, err = box1.DecryptStringWithAAD("v2:"+strings.TrimPrefix(enc, VersionPrefix), tc.aad)
+		require.ErrorIs(t, err, ErrInvalidCiphertext, "tampered prefix")
 	}
 
 	// Legacy EncryptString ciphertext must fail DecryptStringWithAAD even with empty AAD.
 	legacyEnc, err := box1.EncryptString("legacy-string")
-	if err != nil {
-		t.Fatalf("EncryptString: %v", err)
-	}
-	if _, err := box1.DecryptStringWithAAD(legacyEnc, ""); !errors.Is(err, ErrInvalidCiphertext) {
-		t.Fatalf("DecryptStringWithAAD on legacy string expected ErrInvalidCiphertext, got %v", err)
-	}
+	require.NoError(t, err, "EncryptString")
+	_, err = box1.DecryptStringWithAAD(legacyEnc, "")
+	require.ErrorIs(t, err, ErrInvalidCiphertext, "DecryptStringWithAAD on legacy string")
 
 	// Nil Box fails closed on AAD methods.
 	var nilBox *Box
-	if _, err := nilBox.EncryptWithAAD([]byte("x"), []byte("a")); !errors.Is(err, ErrInvalidKey) {
-		t.Fatalf("nil EncryptWithAAD: expected ErrInvalidKey, got %v", err)
-	}
-	if _, err := nilBox.DecryptWithAAD(legacyCT, []byte("a")); !errors.Is(err, ErrInvalidKey) {
-		t.Fatalf("nil DecryptWithAAD: expected ErrInvalidKey, got %v", err)
-	}
-	if _, err := nilBox.EncryptStringWithAAD("x", "a"); !errors.Is(err, ErrInvalidKey) {
-		t.Fatalf("nil EncryptStringWithAAD: expected ErrInvalidKey, got %v", err)
-	}
-	if _, err := nilBox.DecryptStringWithAAD(legacyEnc, "a"); !errors.Is(err, ErrInvalidKey) {
-		t.Fatalf("nil DecryptStringWithAAD: expected ErrInvalidKey, got %v", err)
-	}
+	_, err = nilBox.EncryptWithAAD([]byte("x"), []byte("a"))
+	require.ErrorIs(t, err, ErrInvalidKey, "nil EncryptWithAAD")
+	_, err = nilBox.DecryptWithAAD(legacyCT, []byte("a"))
+	require.ErrorIs(t, err, ErrInvalidKey, "nil DecryptWithAAD")
+	_, err = nilBox.EncryptStringWithAAD("x", "a")
+	require.ErrorIs(t, err, ErrInvalidKey, "nil EncryptStringWithAAD")
+	_, err = nilBox.DecryptStringWithAAD(legacyEnc, "a")
+	require.ErrorIs(t, err, ErrInvalidKey, "nil DecryptStringWithAAD")
 
 	// Concurrent -race safety for AAD string helpers.
 	var wg sync.WaitGroup
@@ -533,13 +391,14 @@ func TestBoxAADEncryptDecryptAndDomainSeparation(t *testing.T) {
 			aad := "domain:worker"
 			for range 30 {
 				enc, err := box1.EncryptStringWithAAD("concurrent-aad-secret", aad)
-				if err != nil {
-					t.Errorf("worker %d EncryptStringWithAAD: %v", id, err)
+				if !assert.NoErrorf(t, err, "worker %d EncryptStringWithAAD", id) {
 					return
 				}
 				dec, err := box1.DecryptStringWithAAD(enc, aad)
-				if err != nil || dec != "concurrent-aad-secret" {
-					t.Errorf("worker %d DecryptStringWithAAD: %q, %v", id, dec, err)
+				if !assert.NoErrorf(t, err, "worker %d DecryptStringWithAAD", id) {
+					return
+				}
+				if !assert.Equalf(t, "concurrent-aad-secret", dec, "worker %d DecryptStringWithAAD", id) {
 					return
 				}
 			}

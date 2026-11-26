@@ -23,7 +23,7 @@ func ServerTLSConfig(caCertPEM, serverCertPEM, serverKeyPEM []byte, allowedClien
 	if allowedClientCN == "" {
 		allowedClientCN = DefaultClientCN
 	} else if err := validateName(allowedClientCN); err != nil {
-		return nil, fmt.Errorf("%w: invalid allowedClientCN: %v", ErrInvalidConfig, err)
+		return nil, fmt.Errorf("%w: invalid allowedClientCN: %w", ErrInvalidConfig, err)
 	}
 
 	caPool, err := parseCAPool(caCertPEM)
@@ -97,7 +97,7 @@ func ClientTLSConfig(caCertPEM, clientCertPEM, clientKeyPEM []byte, serverName s
 
 	if serverName != "" {
 		if err := validateName(serverName); err != nil {
-			return nil, fmt.Errorf("%w: invalid serverName: %v", ErrInvalidConfig, err)
+			return nil, fmt.Errorf("%w: invalid serverName: %w", ErrInvalidConfig, err)
 		}
 	}
 

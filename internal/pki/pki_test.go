@@ -1,7 +1,6 @@
 package pki
 
 import (
-	"bytes"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
@@ -16,43 +15,31 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
-	"slices"
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/prorok210/waygate/internal/crypto"
 )
 
 func TestInitCAAndIssueCerts(t *testing.T) {
 	ca, err := InitCA()
-	if err != nil {
-		t.Fatalf("InitCA: %v", err)
-	}
-	if !ca.Cert.IsCA || !ca.Cert.BasicConstraintsValid || !ca.Cert.MaxPathLenZero || ca.Cert.MaxPathLen != 0 {
-		t.Fatalf("unexpected CA basic constraints: IsCA=%v MaxPathLen=%d MaxPathLenZero=%v",
-			ca.Cert.IsCA, ca.Cert.MaxPathLen, ca.Cert.MaxPathLenZero)
-	}
-	if ca.Key.Curve != elliptic.P256() {
-		t.Fatalf("CA key curve = %v, want P-256", ca.Key.Curve)
-	}
+	require.NoError(t, err, "InitCA")
+	assert.True(t, ca.Cert.IsCA)
+	assert.True(t, ca.Cert.BasicConstraintsValid)
+	assert.True(t, ca.Cert.MaxPathLenZero)
+	assert.Equal(t, 0, ca.Cert.MaxPathLen)
+	assert.Equal(t, elliptic.P256(), ca.Key.Curve)
 
 	client, err := IssueClientCert(ca)
-	if err != nil {
-		t.Fatalf("IssueClientCert: %v", err)
-	}
-	if client.Cert.Subject.CommonName != DefaultClientCN {
-		t.Fatalf("client CN = %q, want %q", client.Cert.Subject.CommonName, DefaultClientCN)
-	}
-	if !slices.Contains(client.Cert.DNSNames, DefaultClientCN) {
-		t.Fatalf("client DNSNames = %v, expected %q", client.Cert.DNSNames, DefaultClientCN)
-	}
-	if client.Cert.IsCA {
-		t.Fatalf("client cert must not be a CA")
-	}
-	if !slices.Contains(client.Cert.ExtKeyUsage, x509.ExtKeyUsageClientAuth) {
-		t.Fatalf("client cert missing ClientAuth EKU")
-	}
+	require.NoError(t, err, "IssueClientCert")
+	assert.Equal(t, DefaultClientCN, client.Cert.Subject.CommonName)
+	assert.Contains(t, client.Cert.DNSNames, DefaultClientCN)
+	assert.False(t, client.Cert.IsCA, "client cert must not be a CA")
+	assert.Contains(t, client.Cert.ExtKeyUsage, x509.ExtKeyUsageClientAuth)
 
 	wgIP := netip.MustParseAddr("10.250.0.1")
 	ulaIP := netip.MustParseAddr("fd00:db8::1")
@@ -63,56 +50,38 @@ func TestInitCAAndIssueCerts(t *testing.T) {
 		[]netip.Addr{wgIP, ulaIP, loopbackIP, loopbackIP},
 		[]string{"exit-1.example.com", "EXIT-1.EXAMPLE.COM"},
 	)
-	if err != nil {
-		t.Fatalf("IssueNodeCert: %v", err)
-	}
-	if node.Cert.Subject.CommonName != "exit-1" {
-		t.Fatalf("node CN = %q, want exit-1", node.Cert.Subject.CommonName)
-	}
-	if node.Cert.IsCA {
-		t.Fatalf("node cert must not be a CA")
-	}
-	if !slices.Contains(node.Cert.ExtKeyUsage, x509.ExtKeyUsageServerAuth) {
-		t.Fatalf("node cert missing ServerAuth EKU")
-	}
-	if len(node.Cert.IPAddresses) != 3 {
-		t.Fatalf("expected 3 deduplicated IP SANs, got %d (%v)", len(node.Cert.IPAddresses), node.Cert.IPAddresses)
-	}
-	if len(node.Cert.DNSNames) != 1 || node.Cert.DNSNames[0] != "exit-1.example.com" {
-		t.Fatalf("unexpected DNS SANs: %v", node.Cert.DNSNames)
-	}
+	require.NoError(t, err, "IssueNodeCert")
+	assert.Equal(t, "exit-1", node.Cert.Subject.CommonName)
+	assert.False(t, node.Cert.IsCA, "node cert must not be a CA")
+	assert.Contains(t, node.Cert.ExtKeyUsage, x509.ExtKeyUsageServerAuth)
+	assert.Len(t, node.Cert.IPAddresses, 3)
+	assert.Equal(t, []string{"exit-1.example.com"}, node.Cert.DNSNames)
 
 	// Verify node cert against CA for both IP and DNS SANs.
 	roots := x509.NewCertPool()
 	roots.AddCert(ca.Cert)
 	for _, host := range []string{"10.250.0.1", "fd00:db8::1", "127.0.0.1", "exit-1.example.com"} {
-		if _, err := node.Cert.Verify(x509.VerifyOptions{
+		_, err := node.Cert.Verify(x509.VerifyOptions{
 			Roots:     roots,
 			DNSName:   host,
 			KeyUsages: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
-		}); err != nil {
-			t.Fatalf("node cert failed verify for %q: %v", host, err)
-		}
+		})
+		require.NoErrorf(t, err, "node cert failed verify for %q", host)
 	}
 
 	// Missing SANs must fail closed.
-	if _, err := IssueNodeCert(ca, "exit-1", nil, nil); !errors.Is(err, ErrInvalidConfig) {
-		t.Fatalf("expected ErrInvalidConfig when no SANs provided, got %v", err)
-	}
-	if _, err := IssueNodeCert(ca, "", []netip.Addr{loopbackIP}, nil); !errors.Is(err, ErrInvalidConfig) {
-		t.Fatalf("expected ErrInvalidConfig for empty node name, got %v", err)
-	}
-	if _, err := IssueNodeCert(ca, "exit-1", []netip.Addr{{}}, nil); !errors.Is(err, ErrInvalidConfig) {
-		t.Fatalf("expected ErrInvalidConfig for invalid netip.Addr, got %v", err)
-	}
+	_, err = IssueNodeCert(ca, "exit-1", nil, nil)
+	require.ErrorIs(t, err, ErrInvalidConfig, "no SANs provided")
+	_, err = IssueNodeCert(ca, "", []netip.Addr{loopbackIP}, nil)
+	require.ErrorIs(t, err, ErrInvalidConfig, "empty node name")
+	_, err = IssueNodeCert(ca, "exit-1", []netip.Addr{{}}, nil)
+	require.ErrorIs(t, err, ErrInvalidConfig, "invalid netip.Addr")
 }
 
 func startMTLSServer(t *testing.T, srvCfg *tls.Config) (string, func()) {
 	t.Helper()
 	ln, err := tls.Listen("tcp", "127.0.0.1:0", srvCfg)
-	if err != nil {
-		t.Fatalf("tls.Listen: %v", err)
-	}
+	require.NoError(t, err, "tls.Listen")
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
@@ -122,9 +91,12 @@ func startMTLSServer(t *testing.T, srvCfg *tls.Config) (string, func()) {
 				return
 			}
 			go func(c net.Conn) {
-				defer c.Close()
+				defer func() { _ = c.Close() }()
 				_ = c.SetDeadline(time.Now().Add(3 * time.Second))
-				tlsConn := c.(*tls.Conn)
+				tlsConn, ok := c.(*tls.Conn)
+				if !ok {
+					return
+				}
 				if err := tlsConn.Handshake(); err != nil {
 					return
 				}
@@ -144,7 +116,7 @@ func dialMTLS(addr string, cfg *tls.Config) (tls.ConnectionState, error) {
 	if err != nil {
 		return tls.ConnectionState{}, err
 	}
-	defer conn.Close()
+	defer func() { _ = conn.Close() }()
 	_ = conn.SetDeadline(time.Now().Add(3 * time.Second))
 	buf := make([]byte, 8)
 	n, err := conn.Read(buf)
@@ -159,13 +131,9 @@ func dialMTLS(addr string, cfg *tls.Config) (tls.ConnectionState, error) {
 
 func TestMTLSHandshakePolicies(t *testing.T) {
 	ca, err := InitCA()
-	if err != nil {
-		t.Fatalf("InitCA: %v", err)
-	}
+	require.NoError(t, err, "InitCA")
 	otherCA, err := InitCA(WithCommonName("untrusted-ca"))
-	if err != nil {
-		t.Fatalf("InitCA other: %v", err)
-	}
+	require.NoError(t, err, "InitCA other")
 
 	nodeCert, err := IssueNodeCert(
 		ca,
@@ -173,75 +141,50 @@ func TestMTLSHandshakePolicies(t *testing.T) {
 		[]netip.Addr{netip.MustParseAddr("127.0.0.1")},
 		[]string{"relay-1.example.com"},
 	)
-	if err != nil {
-		t.Fatalf("IssueNodeCert: %v", err)
-	}
+	require.NoError(t, err, "IssueNodeCert")
 	validClient, err := IssueClientCert(ca)
-	if err != nil {
-		t.Fatalf("IssueClientCert valid: %v", err)
-	}
+	require.NoError(t, err, "IssueClientCert valid")
 	wrongCNClient, err := IssueClientCert(ca, WithCommonName("not-waygated"))
-	if err != nil {
-		t.Fatalf("IssueClientCert wrong CN: %v", err)
-	}
+	require.NoError(t, err, "IssueClientCert wrong CN")
 	untrustedClient, err := IssueClientCert(otherCA)
-	if err != nil {
-		t.Fatalf("IssueClientCert untrusted: %v", err)
-	}
+	require.NoError(t, err, "IssueClientCert untrusted")
 
 	srvCfg, err := ServerTLSConfig(ca.CertPEM, nodeCert.CertPEM, nodeCert.KeyPEM, "")
-	if err != nil {
-		t.Fatalf("ServerTLSConfig: %v", err)
-	}
+	require.NoError(t, err, "ServerTLSConfig")
 	addr, stop := startMTLSServer(t, srvCfg)
 	defer stop()
 
 	// 1. Valid client accepted over IP SAN & TLS 1.3.
 	t.Run("valid_client_ip_san", func(t *testing.T) {
 		cliCfg, err := ClientTLSConfig(ca.CertPEM, validClient.CertPEM, validClient.KeyPEM, "127.0.0.1")
-		if err != nil {
-			t.Fatalf("ClientTLSConfig: %v", err)
-		}
+		require.NoError(t, err, "ClientTLSConfig")
 		state, err := dialMTLS(addr, cliCfg)
-		if err != nil {
-			t.Fatalf("valid mTLS handshake failed: %v", err)
-		}
-		if state.Version != tls.VersionTLS13 {
-			t.Fatalf("negotiated TLS version 0x%04x, want TLS 1.3", state.Version)
-		}
+		require.NoError(t, err, "valid mTLS handshake failed")
+		assert.Equal(t, uint16(tls.VersionTLS13), state.Version)
 	})
 
 	// 2. Valid client accepted over DNS SAN.
 	t.Run("valid_client_dns_san", func(t *testing.T) {
 		cliCfg, err := ClientTLSConfig(ca.CertPEM, validClient.CertPEM, validClient.KeyPEM, "relay-1.example.com")
-		if err != nil {
-			t.Fatalf("ClientTLSConfig: %v", err)
-		}
-		if _, err := dialMTLS(addr, cliCfg); err != nil {
-			t.Fatalf("valid mTLS DNS SAN handshake failed: %v", err)
-		}
+		require.NoError(t, err, "ClientTLSConfig")
+		_, err = dialMTLS(addr, cliCfg)
+		require.NoError(t, err, "valid mTLS DNS SAN handshake failed")
 	})
 
 	// 3. Valid CA-signed client with wrong CN rejected.
 	t.Run("wrong_cn_rejected", func(t *testing.T) {
 		cliCfg, err := ClientTLSConfig(ca.CertPEM, wrongCNClient.CertPEM, wrongCNClient.KeyPEM, "127.0.0.1")
-		if err != nil {
-			t.Fatalf("ClientTLSConfig: %v", err)
-		}
-		if _, err := dialMTLS(addr, cliCfg); err == nil {
-			t.Fatalf("expected handshake with wrong client CN to fail")
-		}
+		require.NoError(t, err, "ClientTLSConfig")
+		_, err = dialMTLS(addr, cliCfg)
+		require.Error(t, err, "expected handshake with wrong client CN to fail")
 	})
 
 	// 4. Client signed by untrusted CA (even with CN=waygated) rejected.
 	t.Run("untrusted_ca_client_rejected", func(t *testing.T) {
 		cliCfg, err := ClientTLSConfig(ca.CertPEM, untrustedClient.CertPEM, untrustedClient.KeyPEM, "127.0.0.1")
-		if err != nil {
-			t.Fatalf("ClientTLSConfig: %v", err)
-		}
-		if _, err := dialMTLS(addr, cliCfg); err == nil {
-			t.Fatalf("expected handshake with untrusted client CA to fail")
-		}
+		require.NoError(t, err, "ClientTLSConfig")
+		_, err = dialMTLS(addr, cliCfg)
+		require.Error(t, err, "expected handshake with untrusted client CA to fail")
 	})
 
 	// 5. Client without any client cert rejected.
@@ -253,54 +196,42 @@ func TestMTLSHandshakePolicies(t *testing.T) {
 			RootCAs:    caPool,
 			ServerName: "127.0.0.1",
 		}
-		if _, err := dialMTLS(addr, cliCfg); err == nil {
-			t.Fatalf("expected handshake without client cert to fail")
-		}
+		_, err := dialMTLS(addr, cliCfg)
+		require.Error(t, err, "expected handshake without client cert to fail")
 	})
 
 	// 6. Client attempting TLS 1.2 (below TLS 1.3) rejected.
 	t.Run("tls12_rejected", func(t *testing.T) {
 		cliCfg, err := ClientTLSConfig(ca.CertPEM, validClient.CertPEM, validClient.KeyPEM, "127.0.0.1")
-		if err != nil {
-			t.Fatalf("ClientTLSConfig: %v", err)
-		}
+		require.NoError(t, err, "ClientTLSConfig")
 		cliCfg.MinVersion = tls.VersionTLS12
 		cliCfg.MaxVersion = tls.VersionTLS12
-		if _, err := dialMTLS(addr, cliCfg); err == nil {
-			t.Fatalf("expected TLS 1.2 handshake to be rejected")
-		}
+		_, err = dialMTLS(addr, cliCfg)
+		require.Error(t, err, "expected TLS 1.2 handshake to be rejected")
 	})
 
 	// 7. Spoofed mismatched CN vs DNS SAN rejected.
 	t.Run("mismatched_cn_san_rejected", func(t *testing.T) {
 		spoofed := issueCustomClientCert(t, ca, "waygated", []string{"attacker.example.com"})
 		cliCfg, err := ClientTLSConfig(ca.CertPEM, spoofed.CertPEM, spoofed.KeyPEM, "127.0.0.1")
-		if err != nil {
-			t.Fatalf("ClientTLSConfig: %v", err)
-		}
-		if _, err := dialMTLS(addr, cliCfg); err == nil {
-			t.Fatalf("expected mismatched CN/SAN cert to be rejected")
-		}
+		require.NoError(t, err, "ClientTLSConfig")
+		_, err = dialMTLS(addr, cliCfg)
+		require.Error(t, err, "expected mismatched CN/SAN cert to be rejected")
 	})
 
 	// 8. Client rejects server signed by wrong CA.
 	t.Run("untrusted_server_rejected", func(t *testing.T) {
 		cliCfg, err := ClientTLSConfig(otherCA.CertPEM, untrustedClient.CertPEM, untrustedClient.KeyPEM, "127.0.0.1")
-		if err != nil {
-			t.Fatalf("ClientTLSConfig: %v", err)
-		}
-		if _, err := dialMTLS(addr, cliCfg); err == nil {
-			t.Fatalf("expected client to reject server signed by untrusted CA")
-		}
+		require.NoError(t, err, "ClientTLSConfig")
+		_, err = dialMTLS(addr, cliCfg)
+		require.Error(t, err, "expected client to reject server signed by untrusted CA")
 	})
 }
 
 func issueCustomClientCert(t *testing.T, ca *CA, cn string, dnsSANs []string) *CertKey {
 	t.Helper()
 	priv, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	if err != nil {
-		t.Fatalf("generate key: %v", err)
-	}
+	require.NoError(t, err, "generate key")
 	tmpl := &x509.Certificate{
 		SerialNumber:          big.NewInt(42),
 		Subject:               pkix.Name{CommonName: cn},
@@ -312,13 +243,9 @@ func issueCustomClientCert(t *testing.T, ca *CA, cn string, dnsSANs []string) *C
 		BasicConstraintsValid: true,
 	}
 	der, err := x509.CreateCertificate(rand.Reader, tmpl, ca.Cert, &priv.PublicKey, ca.Key)
-	if err != nil {
-		t.Fatalf("create cert: %v", err)
-	}
+	require.NoError(t, err, "create cert")
 	keyPEM, err := marshalECDSAPrivateKeyPEM(priv)
-	if err != nil {
-		t.Fatalf("marshal key: %v", err)
-	}
+	require.NoError(t, err, "marshal key")
 	return &CertKey{
 		CertPEM: pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}),
 		KeyPEM:  keyPEM,
@@ -330,17 +257,11 @@ func TestPersistencePermissionsAndSymlinkRejection(t *testing.T) {
 	pkiDir := filepath.Join(base, "pki")
 
 	ca, err := InitCA()
-	if err != nil {
-		t.Fatalf("InitCA: %v", err)
-	}
+	require.NoError(t, err, "InitCA")
 	client, err := IssueClientCert(ca)
-	if err != nil {
-		t.Fatalf("IssueClientCert: %v", err)
-	}
+	require.NoError(t, err, "IssueClientCert")
 	node, err := IssueNodeCert(ca, "exit-1", []netip.Addr{netip.MustParseAddr("127.0.0.1")}, []string{"exit-1.example.com"})
-	if err != nil {
-		t.Fatalf("IssueNodeCert: %v", err)
-	}
+	require.NoError(t, err, "IssueNodeCert")
 
 	caCertPath := filepath.Join(pkiDir, "ca.crt")
 	caKeyPath := filepath.Join(pkiDir, "ca.key")
@@ -349,196 +270,119 @@ func TestPersistencePermissionsAndSymlinkRejection(t *testing.T) {
 	nodeCertPath := filepath.Join(pkiDir, "exit-1.crt")
 	nodeKeyPath := filepath.Join(pkiDir, "exit-1.key")
 
-	if err := SaveCA(caCertPath, caKeyPath, ca); err != nil {
-		t.Fatalf("SaveCA: %v", err)
-	}
-	if err := SaveCertKey(clientCertPath, clientKeyPath, client); err != nil {
-		t.Fatalf("SaveCertKey client: %v", err)
-	}
-	if err := SaveCertKey(nodeCertPath, nodeKeyPath, node); err != nil {
-		t.Fatalf("SaveCertKey node: %v", err)
-	}
+	require.NoError(t, SaveCA(caCertPath, caKeyPath, ca), "SaveCA")
+	require.NoError(t, SaveCertKey(clientCertPath, clientKeyPath, client), "SaveCertKey client")
+	require.NoError(t, SaveCertKey(nodeCertPath, nodeKeyPath, node), "SaveCertKey node")
 
 	// Verify 0700 directory and 0600 files.
 	dirInfo, err := os.Stat(pkiDir)
-	if err != nil {
-		t.Fatalf("stat dir: %v", err)
-	}
-	if dirInfo.Mode().Perm() != 0o700 {
-		t.Fatalf("pki dir mode = %04o, want 0700", dirInfo.Mode().Perm())
-	}
+	require.NoError(t, err, "stat dir")
+	assert.Equal(t, os.FileMode(0o700), dirInfo.Mode().Perm())
 	for _, p := range []string{caCertPath, caKeyPath, clientCertPath, clientKeyPath, nodeCertPath, nodeKeyPath} {
 		fi, err := os.Stat(p)
-		if err != nil {
-			t.Fatalf("stat %s: %v", p, err)
-		}
-		if fi.Mode().Perm() != 0o600 {
-			t.Fatalf("file %s mode = %04o, want 0600", filepath.Base(p), fi.Mode().Perm())
-		}
+		require.NoErrorf(t, err, "stat %s", p)
+		assert.Equalf(t, os.FileMode(0o600), fi.Mode().Perm(), "file %s", filepath.Base(p))
 	}
 
 	// Round-trip reload from disk and build TLS configs from files.
 	reloadedCA, err := LoadCA(caCertPath, caKeyPath)
-	if err != nil {
-		t.Fatalf("LoadCA: %v", err)
-	}
-	if reloadedCA.Cert.SerialNumber.Cmp(ca.Cert.SerialNumber) != 0 {
-		t.Fatalf("reloaded CA serial mismatch")
-	}
+	require.NoError(t, err, "LoadCA")
+	assert.Zero(t, reloadedCA.Cert.SerialNumber.Cmp(ca.Cert.SerialNumber), "reloaded CA serial mismatch")
 	reloadedClient, err := LoadCertKey(clientCertPath, clientKeyPath)
-	if err != nil {
-		t.Fatalf("LoadCertKey: %v", err)
-	}
-	if reloadedClient.Cert.SerialNumber.Cmp(client.Cert.SerialNumber) != 0 {
-		t.Fatalf("reloaded client serial mismatch")
-	}
+	require.NoError(t, err, "LoadCertKey")
+	assert.Zero(t, reloadedClient.Cert.SerialNumber.Cmp(client.Cert.SerialNumber), "reloaded client serial mismatch")
 
 	srvCfg, err := ServerTLSConfigFromFiles(caCertPath, nodeCertPath, nodeKeyPath, DefaultClientCN)
-	if err != nil {
-		t.Fatalf("ServerTLSConfigFromFiles: %v", err)
-	}
+	require.NoError(t, err, "ServerTLSConfigFromFiles")
 	cliCfg, err := ClientTLSConfigFromFiles(caCertPath, clientCertPath, clientKeyPath, "127.0.0.1")
-	if err != nil {
-		t.Fatalf("ClientTLSConfigFromFiles: %v", err)
-	}
+	require.NoError(t, err, "ClientTLSConfigFromFiles")
 	addr, stop := startMTLSServer(t, srvCfg)
 	defer stop()
-	if _, err := dialMTLS(addr, cliCfg); err != nil {
-		t.Fatalf("mTLS from disk files failed: %v", err)
-	}
+	_, err = dialMTLS(addr, cliCfg)
+	require.NoError(t, err, "mTLS from disk files failed")
 
 	// Overly permissive private key modes (> 0600) must be rejected.
 	for _, badMode := range []os.FileMode{0o640, 0o644, 0o660, 0o700} {
-		if err := os.Chmod(nodeKeyPath, badMode); err != nil {
-			t.Fatalf("chmod %04o: %v", badMode, err)
-		}
-		if _, err := LoadKeyPEM(nodeKeyPath); !errors.Is(err, ErrInsecurePermissions) {
-			t.Fatalf("LoadKeyPEM mode %04o: expected ErrInsecurePermissions, got %v", badMode, err)
-		}
-		if _, err := ServerTLSConfigFromFiles(caCertPath, nodeCertPath, nodeKeyPath, DefaultClientCN); !errors.Is(err, ErrInsecurePermissions) {
-			t.Fatalf("ServerTLSConfigFromFiles mode %04o: expected ErrInsecurePermissions, got %v", badMode, err)
-		}
+		require.NoErrorf(t, os.Chmod(nodeKeyPath, badMode), "chmod %04o", badMode)
+		_, err = LoadKeyPEM(nodeKeyPath)
+		require.ErrorIsf(t, err, ErrInsecurePermissions, "LoadKeyPEM mode %04o", badMode)
+		_, err = ServerTLSConfigFromFiles(caCertPath, nodeCertPath, nodeKeyPath, DefaultClientCN)
+		require.ErrorIsf(t, err, ErrInsecurePermissions, "ServerTLSConfigFromFiles mode %04o", badMode)
 	}
 	_ = os.Chmod(nodeKeyPath, 0o600)
 
 	// Symlink target rejected on load and write.
 	linkKey := filepath.Join(base, "link.key")
-	if err := os.Symlink(nodeKeyPath, linkKey); err != nil {
-		t.Fatalf("symlink key: %v", err)
-	}
-	if _, err := LoadKeyPEM(linkKey); !errors.Is(err, ErrSymlink) {
-		t.Fatalf("LoadKeyPEM symlink: expected ErrSymlink, got %v", err)
-	}
-	if err := WriteSecretFile(linkKey, []byte("test")); !errors.Is(err, ErrSymlink) {
-		t.Fatalf("WriteSecretFile symlink: expected ErrSymlink, got %v", err)
-	}
+	require.NoError(t, os.Symlink(nodeKeyPath, linkKey), "symlink key")
+	_, err = LoadKeyPEM(linkKey)
+	require.ErrorIs(t, err, ErrSymlink, "LoadKeyPEM symlink")
+	require.ErrorIs(t, WriteSecretFile(linkKey, []byte("test")), ErrSymlink, "WriteSecretFile symlink")
 
 	// Dangling symlink rejected on write.
 	dangling := filepath.Join(base, "dangling.key")
-	if err := os.Symlink(filepath.Join(base, "nowhere.key"), dangling); err != nil {
-		t.Fatalf("symlink dangling: %v", err)
-	}
-	if err := WriteSecretFile(dangling, []byte("test")); !errors.Is(err, ErrSymlink) {
-		t.Fatalf("WriteSecretFile dangling symlink: expected ErrSymlink, got %v", err)
-	}
+	require.NoError(t, os.Symlink(filepath.Join(base, "nowhere.key"), dangling), "symlink dangling")
+	require.ErrorIs(t, WriteSecretFile(dangling, []byte("test")), ErrSymlink, "WriteSecretFile dangling symlink")
 
 	// Symlink parent directory rejected on load and write.
 	linkDir := filepath.Join(base, "linkdir")
-	if err := os.Symlink(pkiDir, linkDir); err != nil {
-		t.Fatalf("symlink dir: %v", err)
-	}
-	if _, err := LoadCertPEM(filepath.Join(linkDir, "ca.crt")); !errors.Is(err, ErrSymlink) {
-		t.Fatalf("LoadCertPEM symlink parent: expected ErrSymlink, got %v", err)
-	}
-	if err := WriteSecretFile(filepath.Join(linkDir, "new.key"), []byte("test")); !errors.Is(err, ErrSymlink) {
-		t.Fatalf("WriteSecretFile symlink parent: expected ErrSymlink, got %v", err)
-	}
+	require.NoError(t, os.Symlink(pkiDir, linkDir), "symlink dir")
+	_, err = LoadCertPEM(filepath.Join(linkDir, "ca.crt"))
+	require.ErrorIs(t, err, ErrSymlink, "LoadCertPEM symlink parent")
+	require.ErrorIs(t, WriteSecretFile(filepath.Join(linkDir, "new.key"), []byte("test")), ErrSymlink, "WriteSecretFile symlink parent")
 
 	// Pre-existing leaf secret directories looser than 0700 must be rejected.
 	for _, badDirMode := range []os.FileMode{0o750, 0o755} {
 		looseDir := filepath.Join(base, "loose-pki-"+badDirMode.String())
-		if err := os.Mkdir(looseDir, 0o700); err != nil {
-			t.Fatalf("mkdir loose pki: %v", err)
-		}
-		if err := os.Chmod(looseDir, badDirMode); err != nil {
-			t.Fatalf("chmod loose pki %04o: %v", badDirMode, err)
-		}
-		if err := EnsureDir(looseDir); !errors.Is(err, ErrInsecurePermissions) {
-			t.Fatalf("EnsureDir(%04o) err = %v, want ErrInsecurePermissions", badDirMode, err)
-		}
-		if err := WriteSecretFile(filepath.Join(looseDir, "secret.pem"), []byte("x")); !errors.Is(err, ErrInsecurePermissions) {
-			t.Fatalf("WriteSecretFile(%04o dir) err = %v, want ErrInsecurePermissions", badDirMode, err)
-		}
-		if err := SaveCA(filepath.Join(looseDir, "ca.crt"), filepath.Join(looseDir, "ca.key"), ca); !errors.Is(err, ErrInsecurePermissions) {
-			t.Fatalf("SaveCA(%04o dir) err = %v, want ErrInsecurePermissions", badDirMode, err)
-		}
-		if err := SaveCertKey(filepath.Join(looseDir, "node.crt"), filepath.Join(looseDir, "node.key"), node); !errors.Is(err, ErrInsecurePermissions) {
-			t.Fatalf("SaveCertKey(%04o dir) err = %v, want ErrInsecurePermissions", badDirMode, err)
-		}
+		require.NoError(t, os.Mkdir(looseDir, 0o700), "mkdir loose pki")
+		require.NoErrorf(t, os.Chmod(looseDir, badDirMode), "chmod loose pki %04o", badDirMode)
+		require.ErrorIsf(t, EnsureDir(looseDir), ErrInsecurePermissions, "EnsureDir(%04o)", badDirMode)
+		require.ErrorIsf(t, WriteSecretFile(filepath.Join(looseDir, "secret.pem"), []byte("x")), ErrInsecurePermissions, "WriteSecretFile(%04o dir)", badDirMode)
+		require.ErrorIsf(t, SaveCA(filepath.Join(looseDir, "ca.crt"), filepath.Join(looseDir, "ca.key"), ca), ErrInsecurePermissions, "SaveCA(%04o dir)", badDirMode)
+		require.ErrorIsf(t, SaveCertKey(filepath.Join(looseDir, "node.crt"), filepath.Join(looseDir, "node.key"), node), ErrInsecurePermissions, "SaveCertKey(%04o dir)", badDirMode)
 	}
 }
 
 func TestNegativeCAAndTLSConfigInputs(t *testing.T) {
 	past := time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC)
 	expiredCA, err := InitCA(WithClock(func() time.Time { return past }), WithValidity(time.Hour))
-	if err != nil {
-		t.Fatalf("InitCA expired: %v", err)
-	}
-	if _, err := IssueClientCert(expiredCA); !errors.Is(err, ErrInvalidConfig) {
-		t.Fatalf("expired CA IssueClientCert: expected ErrInvalidConfig, got %v", err)
-	}
-	if _, err := IssueNodeCert(expiredCA, "exit-1", []netip.Addr{netip.MustParseAddr("127.0.0.1")}, nil); !errors.Is(err, ErrInvalidConfig) {
-		t.Fatalf("expired CA IssueNodeCert: expected ErrInvalidConfig, got %v", err)
-	}
+	require.NoError(t, err, "InitCA expired")
+	_, err = IssueClientCert(expiredCA)
+	require.ErrorIs(t, err, ErrInvalidConfig, "expired CA IssueClientCert")
+	_, err = IssueNodeCert(expiredCA, "exit-1", []netip.Addr{netip.MustParseAddr("127.0.0.1")}, nil)
+	require.ErrorIs(t, err, ErrInvalidConfig, "expired CA IssueNodeCert")
 
 	ca, err := InitCA()
-	if err != nil {
-		t.Fatalf("InitCA: %v", err)
-	}
+	require.NoError(t, err, "InitCA")
 	client, err := IssueClientCert(ca)
-	if err != nil {
-		t.Fatalf("IssueClientCert: %v", err)
-	}
+	require.NoError(t, err, "IssueClientCert")
 	node, err := IssueNodeCert(ca, "exit-1", []netip.Addr{netip.MustParseAddr("127.0.0.1")}, nil)
-	if err != nil {
-		t.Fatalf("IssueNodeCert: %v", err)
-	}
+	require.NoError(t, err, "IssueNodeCert")
 
 	// Non-CA certificate passed as CA bundle must fail closed.
-	if _, err := ServerTLSConfig(client.CertPEM, node.CertPEM, node.KeyPEM, DefaultClientCN); !errors.Is(err, ErrInvalidConfig) {
-		t.Fatalf("non-CA in ServerTLSConfig: expected ErrInvalidConfig, got %v", err)
-	}
-	if _, err := ClientTLSConfig(node.CertPEM, client.CertPEM, client.KeyPEM, "127.0.0.1"); !errors.Is(err, ErrInvalidConfig) {
-		t.Fatalf("non-CA in ClientTLSConfig: expected ErrInvalidConfig, got %v", err)
-	}
+	_, err = ServerTLSConfig(client.CertPEM, node.CertPEM, node.KeyPEM, DefaultClientCN)
+	require.ErrorIs(t, err, ErrInvalidConfig, "non-CA in ServerTLSConfig")
+	_, err = ClientTLSConfig(node.CertPEM, client.CertPEM, client.KeyPEM, "127.0.0.1")
+	require.ErrorIs(t, err, ErrInvalidConfig, "non-CA in ClientTLSConfig")
 	// Mismatched cert and key must fail.
-	if _, err := ServerTLSConfig(ca.CertPEM, node.CertPEM, client.KeyPEM, DefaultClientCN); !errors.Is(err, ErrInvalidPEM) {
-		t.Fatalf("mismatched key pair: expected ErrInvalidPEM, got %v", err)
-	}
+	_, err = ServerTLSConfig(ca.CertPEM, node.CertPEM, client.KeyPEM, DefaultClientCN)
+	require.ErrorIs(t, err, ErrInvalidPEM, "mismatched key pair")
 	// Malformed PEM must fail.
-	if _, err := ClientTLSConfig([]byte("not-a-pem"), client.CertPEM, client.KeyPEM, "127.0.0.1"); !errors.Is(err, ErrInvalidPEM) {
-		t.Fatalf("malformed CA PEM: expected ErrInvalidPEM, got %v", err)
-	}
+	_, err = ClientTLSConfig([]byte("not-a-pem"), client.CertPEM, client.KeyPEM, "127.0.0.1")
+	require.ErrorIs(t, err, ErrInvalidPEM, "malformed CA PEM")
 }
 
 func TestParseClientCertificateAndClientTLSConfigFromParsed(t *testing.T) {
 	ca, err := InitCA()
-	if err != nil {
-		t.Fatalf("InitCA: %v", err)
-	}
+	require.NoError(t, err, "InitCA")
 	nodeCert, err := IssueNodeCert(
 		ca,
 		"exit-1",
 		[]netip.Addr{netip.MustParseAddr("127.0.0.1")},
 		[]string{"exit-1.example.com"},
 	)
-	if err != nil {
-		t.Fatalf("IssueNodeCert: %v", err)
-	}
+	require.NoError(t, err, "IssueNodeCert")
 	clientCert, err := IssueClientCert(ca)
-	if err != nil {
-		t.Fatalf("IssueClientCert: %v", err)
-	}
+	require.NoError(t, err, "IssueClientCert")
 
 	// Keep a local copy of key PEM to verify ParseClientCertificate does not mutate
 	// caller memory and that cached parsed creds work even after caller zeroes raw PEM.
@@ -546,28 +390,19 @@ func TestParseClientCertificateAndClientTLSConfigFromParsed(t *testing.T) {
 	keyBuf := append([]byte(nil), clientCert.KeyPEM...)
 
 	caPool, parsedCert, err := ParseClientCertificate(ca.CertPEM, clientCert.CertPEM, keyBuf)
-	if err != nil {
-		t.Fatalf("ParseClientCertificate: %v", err)
-	}
-	if !bytes.Equal(keyBuf, origKey) {
-		t.Fatal("ParseClientCertificate mutated caller keyPEM slice")
-	}
-	if parsedCert.Leaf == nil || parsedCert.Leaf.Subject.CommonName != DefaultClientCN {
-		t.Fatalf("parsed leaf CN = %v, want %q", parsedCert.Leaf, DefaultClientCN)
-	}
+	require.NoError(t, err, "ParseClientCertificate")
+	assert.Equal(t, origKey, keyBuf, "ParseClientCertificate mutated caller keyPEM slice")
+	require.NotNil(t, parsedCert.Leaf)
+	assert.Equal(t, DefaultClientCN, parsedCert.Leaf.Subject.CommonName)
 
 	// Caller can now immediately wipe raw private key PEM bytes from heap.
 	crypto.SecureZero(keyBuf)
 	for i, b := range keyBuf {
-		if b != 0 {
-			t.Fatalf("keyBuf byte %d not zeroed", i)
-		}
+		assert.Zerof(t, b, "keyBuf byte %d not zeroed", i)
 	}
 
 	srvCfg, err := ServerTLSConfig(ca.CertPEM, nodeCert.CertPEM, nodeCert.KeyPEM, DefaultClientCN)
-	if err != nil {
-		t.Fatalf("ServerTLSConfig: %v", err)
-	}
+	require.NoError(t, err, "ServerTLSConfig")
 	addr, stop := startMTLSServer(t, srvCfg)
 	defer stop()
 
@@ -581,30 +416,25 @@ func TestParseClientCertificateAndClientTLSConfigFromParsed(t *testing.T) {
 			defer wg.Done()
 			sni := serverNames[idx%len(serverNames)]
 			cfg := ClientTLSConfigFromParsed(caPool, parsedCert, sni)
-			if cfg.MinVersion != tls.VersionTLS13 || cfg.InsecureSkipVerify || cfg.ServerName != sni {
-				t.Errorf("unexpected TLS config for %s: min=0x%04x skip=%v sni=%q", sni, cfg.MinVersion, cfg.InsecureSkipVerify, cfg.ServerName)
+			if !assert.Equalf(t, uint16(tls.VersionTLS13), cfg.MinVersion, "MinVersion for %s", sni) ||
+				!assert.Falsef(t, cfg.InsecureSkipVerify, "InsecureSkipVerify for %s", sni) ||
+				!assert.Equalf(t, sni, cfg.ServerName, "ServerName for %s", sni) {
 				return
 			}
 			state, err := dialMTLS(addr, cfg)
-			if err != nil {
-				t.Errorf("dialMTLS(%s): %v", sni, err)
+			if !assert.NoErrorf(t, err, "dialMTLS(%s)", sni) {
 				return
 			}
-			if state.Version != tls.VersionTLS13 {
-				t.Errorf("negotiated TLS version 0x%04x, want TLS 1.3", state.Version)
-			}
+			assert.Equal(t, uint16(tls.VersionTLS13), state.Version)
 		}(i)
 	}
 	wg.Wait()
 
 	// Negative validation on ParseClientCertificate.
-	if _, _, err := ParseClientCertificate(nodeCert.CertPEM, clientCert.CertPEM, clientCert.KeyPEM); !errors.Is(err, ErrInvalidConfig) {
-		t.Fatalf("non-CA bundle: expected ErrInvalidConfig, got %v", err)
-	}
-	if _, _, err := ParseClientCertificate(ca.CertPEM, clientCert.CertPEM, nodeCert.KeyPEM); !errors.Is(err, ErrInvalidPEM) {
-		t.Fatalf("mismatched key pair: expected ErrInvalidPEM, got %v", err)
-	}
-	if _, _, err := ParseClientCertificate(ca.CertPEM, clientCert.CertPEM, nil); !errors.Is(err, ErrInvalidPEM) {
-		t.Fatalf("empty key PEM: expected ErrInvalidPEM, got %v", err)
-	}
+	_, _, err = ParseClientCertificate(nodeCert.CertPEM, clientCert.CertPEM, clientCert.KeyPEM)
+	require.ErrorIs(t, err, ErrInvalidConfig, "non-CA bundle")
+	_, _, err = ParseClientCertificate(ca.CertPEM, clientCert.CertPEM, nodeCert.KeyPEM)
+	require.ErrorIs(t, err, ErrInvalidPEM, "mismatched key pair")
+	_, _, err = ParseClientCertificate(ca.CertPEM, clientCert.CertPEM, nil)
+	require.ErrorIs(t, err, ErrInvalidPEM, "empty key PEM")
 }

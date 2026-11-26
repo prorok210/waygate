@@ -42,35 +42,57 @@ func BuildSubscriptionEndpointsWithOptions(
 		return nil
 	}
 
-	xhttpPath := opts.XHTTPPath
-	if xhttpPath == "" {
-		xhttpPath = DefaultXHTTPPath
-	}
-	xhttpMode := opts.XHTTPMode
-	if xhttpMode == "" {
-		xhttpMode = DefaultXHTTPMode
-	}
-	xPadding := opts.XPaddingBytes
-	if xPadding == "" {
-		xPadding = DefaultXPaddingBytes
-	}
-	fp := opts.Fingerprint
-	if fp == "" {
-		fp = DefaultFingerprint
-	}
-
+	resolvedOpts := resolveSubscriptionOptions(opts)
 	slotByNum := make(map[int]EgressSlot, len(slots))
 	for _, s := range slots {
 		slotByNum[s.Slot] = s
 	}
 
-	var relays []NodeConfig
-	var exits []NodeConfig
-	for _, n := range nodes {
-		if !n.Enabled {
-			continue
+	relays, exits := partitionSubscriptionNodes(nodes)
+	var endpoints []SubscriptionEndpoint
+
+	// 1. Relay endpoints for the user's assigned slot (only if slot exists and is active).
+	if assignedSlot, ok := slotByNum[user.AssignedSlot]; ok && isActiveSlotMode(assignedSlot.Mode) {
+		eligibleRelays := selectEligibleRelaysForSlot(nodes, relays, user.AssignedSlot)
+		for idx, r := range eligibleRelays {
+			port := relayPortForSlot(r, user.AssignedSlot)
+			label := formatHostLabel(r.HostLabelBase, DefaultRelayLabelBase, idx+1, len(eligibleRelays))
+			endpoints = append(endpoints, buildNodeEndpoints(r, label, port, user.AssignedSlot, resolvedOpts)...)
 		}
-		if n.PublicIPv4 == "" && n.PublicIPv6 == "" {
+	}
+
+	// 2. Direct exit endpoints when user.AllowDirect is true.
+	if user.AllowDirect && canPublishDirectExits(slotByNum, user.AssignedSlot) {
+		for idx, e := range exits {
+			// Public port is always 443 (both when exit_sni_mux=true behind sni_mux:443
+			// and when exit_sni_mux=false directly on :443).
+			label := formatHostLabel(e.HostLabelBase, DefaultExitLabelBase, idx+1, len(exits))
+			endpoints = append(endpoints, buildNodeEndpoints(e, label, DefaultPublicPort, user.AssignedSlot, resolvedOpts)...)
+		}
+	}
+
+	return endpoints
+}
+
+func resolveSubscriptionOptions(opts SubscriptionOptions) SubscriptionOptions {
+	if opts.XHTTPPath == "" {
+		opts.XHTTPPath = DefaultXHTTPPath
+	}
+	if opts.XHTTPMode == "" {
+		opts.XHTTPMode = DefaultXHTTPMode
+	}
+	if opts.XPaddingBytes == "" {
+		opts.XPaddingBytes = DefaultXPaddingBytes
+	}
+	if opts.Fingerprint == "" {
+		opts.Fingerprint = DefaultFingerprint
+	}
+	return opts
+}
+
+func partitionSubscriptionNodes(nodes []NodeConfig) (relays, exits []NodeConfig) {
+	for _, n := range nodes {
+		if !n.Enabled || (n.PublicIPv4 == "" && n.PublicIPv6 == "") {
 			continue
 		}
 		if _, err := NormalizeClientTransport(n.ClientTransport); err != nil {
@@ -85,58 +107,43 @@ func BuildSubscriptionEndpointsWithOptions(
 	}
 	sort.Slice(relays, func(i, j int) bool { return relays[i].Name < relays[j].Name })
 	sort.Slice(exits, func(i, j int) bool { return exits[i].Name < exits[j].Name })
+	return relays, exits
+}
 
-	var endpoints []SubscriptionEndpoint
-
-	// 1. Relay endpoints for the user's assigned slot (only if slot exists and is active).
-	if assignedSlot, ok := slotByNum[user.AssignedSlot]; ok && isActiveSlotMode(assignedSlot.Mode) {
-		// Keep only relays that have a valid port for the user's assigned slot and
-		// resolve to an enabled target/primary exit node with at least one public IP.
-		var eligibleRelays []NodeConfig
-		for _, r := range relays {
-			if relayPortForSlot(r, user.AssignedSlot) <= 0 {
-				continue
-			}
-			targetExit, err := selectExitNodeForRelay(nodes, r)
-			if err != nil {
-				continue
-			}
-			if strings.TrimSpace(targetExit.PublicIPv4) == "" && strings.TrimSpace(targetExit.PublicIPv6) == "" {
-				continue
-			}
-			eligibleRelays = append(eligibleRelays, r)
+// selectEligibleRelaysForSlot keeps only relays that have a valid port for slot and
+// resolve to an enabled target/primary exit node with at least one public IP.
+func selectEligibleRelaysForSlot(allNodes, relays []NodeConfig, slot int) []NodeConfig {
+	var eligible []NodeConfig
+	for _, r := range relays {
+		if relayPortForSlot(r, slot) <= 0 {
+			continue
 		}
-		for idx, r := range eligibleRelays {
-			port := relayPortForSlot(r, user.AssignedSlot)
-			label := formatHostLabel(r.HostLabelBase, DefaultRelayLabelBase, idx+1, len(eligibleRelays))
-			endpoints = append(endpoints, buildNodeEndpoints(r, label, port, user.AssignedSlot, xhttpPath, xhttpMode, xPadding, fp)...)
+		targetExit, err := selectExitNodeForRelay(allNodes, r)
+		if err != nil {
+			continue
 		}
+		if strings.TrimSpace(targetExit.PublicIPv4) == "" && strings.TrimSpace(targetExit.PublicIPv6) == "" {
+			continue
+		}
+		eligible = append(eligible, r)
 	}
+	return eligible
+}
 
-	// 2. Direct exit endpoints when user.AllowDirect is true:
-	//    - AssignedSlot == 0: publish when slot 0 is absent or not blackhole (existing behavior).
-	//    - AssignedSlot >= 1: publish ONLY if assignedSlot exists in slots and is active (not blackhole).
-	//    - AssignedSlot < 0: fail closed (never publish).
-	if user.AllowDirect {
-		allowDirect := false
-		if user.AssignedSlot == 0 {
-			slot0, hasSlot0 := slotByNum[0]
-			allowDirect = !hasSlot0 || slot0.Mode != SlotModeBlackhole
-		} else if user.AssignedSlot >= 1 {
-			assignedSlot, hasAssigned := slotByNum[user.AssignedSlot]
-			allowDirect = hasAssigned && isActiveSlotMode(assignedSlot.Mode)
-		}
-		if allowDirect {
-			for idx, e := range exits {
-				// Public port is always 443 (both when exit_sni_mux=true behind sni_mux:443
-				// and when exit_sni_mux=false directly on :443).
-				label := formatHostLabel(e.HostLabelBase, DefaultExitLabelBase, idx+1, len(exits))
-				endpoints = append(endpoints, buildNodeEndpoints(e, label, DefaultPublicPort, user.AssignedSlot, xhttpPath, xhttpMode, xPadding, fp)...)
-			}
-		}
+// canPublishDirectExits evaluates direct exit eligibility:
+//   - AssignedSlot == 0: publish when slot 0 is absent or not blackhole (existing behavior).
+//   - AssignedSlot >= 1: publish ONLY if assignedSlot exists in slots and is active (not blackhole).
+//   - AssignedSlot < 0: fail closed (never publish).
+func canPublishDirectExits(slotByNum map[int]EgressSlot, assignedSlot int) bool {
+	if assignedSlot == 0 {
+		slot0, hasSlot0 := slotByNum[0]
+		return !hasSlot0 || slot0.Mode != SlotModeBlackhole
 	}
-
-	return endpoints
+	if assignedSlot >= 1 {
+		slot, hasAssigned := slotByNum[assignedSlot]
+		return hasAssigned && isActiveSlotMode(slot.Mode)
+	}
+	return false
 }
 
 func isActiveSlotMode(mode string) bool {
@@ -170,13 +177,13 @@ func buildNodeEndpoints(
 	baseLabel string,
 	port int,
 	slot int,
-	xhttpPath, xhttpMode, xPadding, fp string,
+	opts SubscriptionOptions,
 ) []SubscriptionEndpoint {
 	transport := ClientTransportXHTTP
 	flow := ""
-	epXHTTPPath := xhttpPath
-	epXHTTPMode := xhttpMode
-	epXPadding := xPadding
+	epXHTTPPath := opts.XHTTPPath
+	epXHTTPMode := opts.XHTTPMode
+	epXPadding := opts.XPaddingBytes
 	if node.ClientTransport == ClientTransportVision {
 		transport = "tcp"
 		flow = VLESSFlowVision
@@ -197,7 +204,7 @@ func buildNodeEndpoints(
 			SNI:           node.RealitySNI,
 			PublicKey:     node.RealityPublicKey,
 			ShortID:       node.RealityShortID,
-			Fingerprint:   fp,
+			Fingerprint:   opts.Fingerprint,
 			Transport:     transport,
 			Flow:          flow,
 			XHTTPPath:     epXHTTPPath,
@@ -221,7 +228,7 @@ func buildNodeEndpoints(
 			SNI:           node.RealitySNI,
 			PublicKey:     node.RealityPublicKey,
 			ShortID:       node.RealityShortID,
-			Fingerprint:   fp,
+			Fingerprint:   opts.Fingerprint,
 			Transport:     transport,
 			Flow:          flow,
 			XHTTPPath:     epXHTTPPath,

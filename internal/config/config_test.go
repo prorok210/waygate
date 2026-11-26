@@ -2,61 +2,46 @@ package config
 
 import (
 	"bytes"
-	"errors"
 	"fmt"
 	"log/slog"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestDefaultConfigValid(t *testing.T) {
 	cfg := Default()
-	if err := cfg.Validate(); err != nil {
-		t.Fatalf("Default().Validate() failed: %v", err)
-	}
+	require.NoError(t, cfg.Validate(), "Default().Validate()")
 
-	if cfg.DataDir != DefaultDataDir {
-		t.Fatalf("DataDir = %q, want %q", cfg.DataDir, DefaultDataDir)
-	}
-	if cfg.DBPath != filepath.Join(DefaultDataDir, "waygate.db") {
-		t.Fatalf("DBPath = %q", cfg.DBPath)
-	}
-	if cfg.MasterKeyPath != filepath.Join(DefaultDataDir, "master.key") {
-		t.Fatalf("MasterKeyPath = %q", cfg.MasterKeyPath)
-	}
-	if cfg.PKIDir != filepath.Join(DefaultDataDir, "pki") {
-		t.Fatalf("PKIDir = %q", cfg.PKIDir)
-	}
-	if cfg.AdminListen != "127.0.0.1:8090" || cfg.SubListen != "127.0.0.1:8091" {
-		t.Fatalf("unexpected listen defaults: admin=%q sub=%q", cfg.AdminListen, cfg.SubListen)
-	}
-	if cfg.MetricsInterval() != 15*time.Second || cfg.MetricsRetention() != 14*24*time.Hour {
-		t.Fatalf("unexpected metrics durations: interval=%v retention=%v", cfg.MetricsInterval(), cfg.MetricsRetention())
-	}
-	if cfg.IPCheckInterval() != 60*time.Second || cfg.AgentTimeout() != 15*time.Second || cfg.SessionTTL() != 24*time.Hour {
-		t.Fatalf("unexpected durations: ip=%v agent=%v sess=%v", cfg.IPCheckInterval(), cfg.AgentTimeout(), cfg.SessionTTL())
-	}
-	if cfg.ProbeURL != "https://api.ipify.org" || cfg.SecureCookies != "auto" || cfg.TrustProxyClient {
-		t.Fatalf("unexpected defaults: probe=%q cookies=%q trustProxy=%v", cfg.ProbeURL, cfg.SecureCookies, cfg.TrustProxyClient)
-	}
-	if cfg.DefaultRelayLabel != "Relay" || cfg.DefaultExitLabel != "Exit" {
-		t.Fatalf("unexpected labels: relay=%q exit=%q", cfg.DefaultRelayLabel, cfg.DefaultExitLabel)
-	}
-	if cfg.Telegram.Enabled || cfg.Telegram.APIBaseURL != "https://api.telegram.org" || cfg.Telegram.BotToken() != "" {
-		t.Fatalf("unexpected telegram defaults: %+v", cfg.Telegram)
-	}
+	assert.Equal(t, DefaultDataDir, cfg.DataDir)
+	assert.Equal(t, filepath.Join(DefaultDataDir, "waygate.db"), cfg.DBPath)
+	assert.Equal(t, filepath.Join(DefaultDataDir, "master.key"), cfg.MasterKeyPath)
+	assert.Equal(t, filepath.Join(DefaultDataDir, "pki"), cfg.PKIDir)
+	assert.Equal(t, "127.0.0.1:8090", cfg.AdminListen)
+	assert.Equal(t, "127.0.0.1:8091", cfg.SubListen)
+	assert.Equal(t, 15*time.Second, cfg.MetricsInterval())
+	assert.Equal(t, 14*24*time.Hour, cfg.MetricsRetention())
+	assert.Equal(t, 60*time.Second, cfg.IPCheckInterval())
+	assert.Equal(t, 15*time.Second, cfg.AgentTimeout())
+	assert.Equal(t, 24*time.Hour, cfg.SessionTTL())
+	assert.Equal(t, "https://api.ipify.org", cfg.ProbeURL)
+	assert.Equal(t, "auto", cfg.SecureCookies)
+	assert.False(t, cfg.TrustProxyClient)
+	assert.Equal(t, "Relay", cfg.DefaultRelayLabel)
+	assert.Equal(t, "Exit", cfg.DefaultExitLabel)
+	assert.False(t, cfg.Telegram.Enabled)
+	assert.Equal(t, "https://api.telegram.org", cfg.Telegram.APIBaseURL)
+	assert.Empty(t, cfg.Telegram.BotToken())
 
 	// Load with empty path and empty env returns valid defaults.
 	loaded, err := LoadWithEnv("", func(string) (string, bool) { return "", false })
-	if err != nil {
-		t.Fatalf("LoadWithEnv empty failed: %v", err)
-	}
-	if loaded.AdminListen != DefaultAdminListen || loaded.SubListen != DefaultSubListen {
-		t.Fatalf("unexpected loaded defaults: %+v", loaded)
-	}
+	require.NoError(t, err, "LoadWithEnv empty")
+	assert.Equal(t, DefaultAdminListen, loaded.AdminListen)
+	assert.Equal(t, DefaultSubListen, loaded.SubListen)
 }
 
 func TestLoadStrictJSONAndUnknownFieldsRejected(t *testing.T) {
@@ -85,47 +70,29 @@ func TestLoadStrictJSONAndUnknownFieldsRejected(t *testing.T) {
 		"default_relay_label": "Entry",
 		"default_exit_label": "Egress"
 	}`, customDataDir)
-	if err := os.WriteFile(validPath, []byte(validJSON), 0o600); err != nil {
-		t.Fatalf("write config: %v", err)
-	}
+	require.NoError(t, os.WriteFile(validPath, []byte(validJSON), 0o600), "write config")
 
 	cfg, err := LoadWithEnv(validPath, noEnv)
-	if err != nil {
-		t.Fatalf("LoadWithEnv valid JSON failed: %v", err)
-	}
-	if cfg.DBPath != filepath.Join(customDataDir, "waygate.db") {
-		t.Fatalf("expected derived DBPath under custom data_dir, got %q", cfg.DBPath)
-	}
-	if cfg.MasterKeyPath != filepath.Join(customDataDir, "master.key") {
-		t.Fatalf("expected derived MasterKeyPath, got %q", cfg.MasterKeyPath)
-	}
-	if cfg.PKIDir != filepath.Join(customDataDir, "pki") {
-		t.Fatalf("expected derived PKIDir, got %q", cfg.PKIDir)
-	}
-	if cfg.SubBaseURL != "https://sub.example.com" {
-		t.Fatalf("expected trimmed SubBaseURL, got %q", cfg.SubBaseURL)
-	}
-	if cfg.DefaultRelayLabel != "Entry" || cfg.DefaultExitLabel != "Egress" || !cfg.TrustProxyClient {
-		t.Fatalf("unexpected custom labels/proxy: %q / %q / trustProxy=%v", cfg.DefaultRelayLabel, cfg.DefaultExitLabel, cfg.TrustProxyClient)
-	}
+	require.NoError(t, err, "LoadWithEnv valid JSON")
+	assert.Equal(t, filepath.Join(customDataDir, "waygate.db"), cfg.DBPath)
+	assert.Equal(t, filepath.Join(customDataDir, "master.key"), cfg.MasterKeyPath)
+	assert.Equal(t, filepath.Join(customDataDir, "pki"), cfg.PKIDir)
+	assert.Equal(t, "https://sub.example.com", cfg.SubBaseURL)
+	assert.Equal(t, "Entry", cfg.DefaultRelayLabel)
+	assert.Equal(t, "Egress", cfg.DefaultExitLabel)
+	assert.True(t, cfg.TrustProxyClient)
 
 	// Unknown top-level field rejected.
 	badUnknown := filepath.Join(dir, "unknown.json")
-	if err := os.WriteFile(badUnknown, []byte(`{"unknown_option": true}`), 0o600); err != nil {
-		t.Fatalf("write unknown.json: %v", err)
-	}
-	if _, err := LoadWithEnv(badUnknown, noEnv); !errors.Is(err, ErrInvalidConfig) {
-		t.Fatalf("expected ErrInvalidConfig for unknown field, got %v", err)
-	}
+	require.NoError(t, os.WriteFile(badUnknown, []byte(`{"unknown_option": true}`), 0o600), "write unknown.json")
+	_, err = LoadWithEnv(badUnknown, noEnv)
+	require.ErrorIs(t, err, ErrInvalidConfig, "unknown field")
 
 	// Unknown nested telegram field rejected.
 	badNested := filepath.Join(dir, "unknown-tg.json")
-	if err := os.WriteFile(badNested, []byte(`{"telegram": {"bot_token": "inline-secret"}}`), 0o600); err != nil {
-		t.Fatalf("write unknown-tg.json: %v", err)
-	}
-	if _, err := LoadWithEnv(badNested, noEnv); !errors.Is(err, ErrInvalidConfig) {
-		t.Fatalf("expected ErrInvalidConfig for unknown nested field, got %v", err)
-	}
+	require.NoError(t, os.WriteFile(badNested, []byte(`{"telegram": {"bot_token": "inline-secret"}}`), 0o600), "write unknown-tg.json")
+	_, err = LoadWithEnv(badNested, noEnv)
+	require.ErrorIs(t, err, ErrInvalidConfig, "unknown nested field")
 
 	// Trailing data, empty, null, array rejected.
 	for name, body := range map[string]string{
@@ -135,23 +102,17 @@ func TestLoadStrictJSONAndUnknownFieldsRejected(t *testing.T) {
 		"array":    `[]`,
 	} {
 		p := filepath.Join(dir, name+".json")
-		if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
-			t.Fatalf("write %s: %v", name, err)
-		}
-		if _, err := LoadWithEnv(p, noEnv); !errors.Is(err, ErrInvalidConfig) {
-			t.Fatalf("case %s: expected ErrInvalidConfig, got %v", name, err)
-		}
+		require.NoErrorf(t, os.WriteFile(p, []byte(body), 0o600), "write %s", name)
+		_, err = LoadWithEnv(p, noEnv)
+		require.ErrorIsf(t, err, ErrInvalidConfig, "case %s", name)
 	}
 
 	// Oversized config file (> 1 MiB) rejected.
 	oversized := filepath.Join(dir, "huge.json")
 	hugePayload := bytes.Repeat([]byte(" "), int(MaxConfigFileBytes)+2)
-	if err := os.WriteFile(oversized, hugePayload, 0o600); err != nil {
-		t.Fatalf("write huge.json: %v", err)
-	}
-	if _, err := LoadWithEnv(oversized, noEnv); !errors.Is(err, ErrFileTooLarge) {
-		t.Fatalf("expected ErrFileTooLarge for >1MiB config, got %v", err)
-	}
+	require.NoError(t, os.WriteFile(oversized, hugePayload, 0o600), "write huge.json")
+	_, err = LoadWithEnv(oversized, noEnv)
+	require.ErrorIs(t, err, ErrFileTooLarge, ">1MiB config")
 }
 
 func TestSymlinkAndBotTokenPermissionEnforcement(t *testing.T) {
@@ -160,52 +121,34 @@ func TestSymlinkAndBotTokenPermissionEnforcement(t *testing.T) {
 
 	// 1. Symlink config file rejected.
 	realCfg := filepath.Join(dir, "real-config.json")
-	if err := os.WriteFile(realCfg, []byte(`{}`), 0o600); err != nil {
-		t.Fatalf("write real-config: %v", err)
-	}
+	require.NoError(t, os.WriteFile(realCfg, []byte(`{}`), 0o600), "write real-config")
 	symCfg := filepath.Join(dir, "sym-config.json")
-	if err := os.Symlink(realCfg, symCfg); err != nil {
-		t.Fatalf("symlink config: %v", err)
-	}
-	if _, err := LoadWithEnv(symCfg, noEnv); !errors.Is(err, ErrSymlink) {
-		t.Fatalf("expected ErrSymlink for symlink config file, got %v", err)
-	}
+	require.NoError(t, os.Symlink(realCfg, symCfg), "symlink config")
+	_, err := LoadWithEnv(symCfg, noEnv)
+	require.ErrorIs(t, err, ErrSymlink, "symlink config file")
 
 	// 2. Symlink parent dir for config file rejected.
 	realSubDir := filepath.Join(dir, "realdir")
-	if err := os.Mkdir(realSubDir, 0o700); err != nil {
-		t.Fatalf("mkdir realdir: %v", err)
-	}
+	require.NoError(t, os.Mkdir(realSubDir, 0o700), "mkdir realdir")
 	nestedCfg := filepath.Join(realSubDir, "config.json")
-	if err := os.WriteFile(nestedCfg, []byte(`{}`), 0o600); err != nil {
-		t.Fatalf("write nested config: %v", err)
-	}
+	require.NoError(t, os.WriteFile(nestedCfg, []byte(`{}`), 0o600), "write nested config")
 	symDir := filepath.Join(dir, "symdir")
-	if err := os.Symlink(realSubDir, symDir); err != nil {
-		t.Fatalf("symlink dir: %v", err)
-	}
-	if _, err := LoadWithEnv(filepath.Join(symDir, "config.json"), noEnv); !errors.Is(err, ErrSymlink) {
-		t.Fatalf("expected ErrSymlink for symlink parent dir, got %v", err)
-	}
+	require.NoError(t, os.Symlink(realSubDir, symDir), "symlink dir")
+	_, err = LoadWithEnv(filepath.Join(symDir, "config.json"), noEnv)
+	require.ErrorIs(t, err, ErrSymlink, "symlink parent dir")
 
 	// 3. Valid 0600 bot token file succeeds and is redacted in String/GoString/LogValue.
 	secretToken := "test-bot-token-not-real-value"
 	tokenPath := filepath.Join(dir, "tg.token")
-	if err := os.WriteFile(tokenPath, []byte(secretToken+"\n"), 0o600); err != nil {
-		t.Fatalf("write token: %v", err)
-	}
+	require.NoError(t, os.WriteFile(tokenPath, []byte(secretToken+"\n"), 0o600), "write token")
 
 	cfg := Default()
 	cfg.SubPrefix = "super-secret-sub-prefix"
 	cfg.Telegram.Enabled = true
 	cfg.Telegram.BotTokenFile = tokenPath
 	cfg.Telegram.AllowedChatIDs = []int64{10001, -1001234567890}
-	if err := cfg.Validate(); err != nil {
-		t.Fatalf("Validate with valid 0600 bot token failed: %v", err)
-	}
-	if cfg.Telegram.BotToken() != secretToken {
-		t.Fatalf("BotToken mismatch: got len=%d want len=%d", len(cfg.Telegram.BotToken()), len(secretToken))
-	}
+	require.NoError(t, cfg.Validate(), "Validate with valid 0600 bot token")
+	assert.Equal(t, secretToken, cfg.Telegram.BotToken())
 
 	// Verify bot token and sub prefix never leak in formatted outputs or slog records.
 	outputs := []string{
@@ -221,102 +164,73 @@ func TestSymlinkAndBotTokenPermissionEnforcement(t *testing.T) {
 	outputs = append(outputs, logBuf.String())
 
 	for i, out := range outputs {
-		if strings.Contains(out, secretToken) {
-			t.Fatalf("output[%d] leaked bot token: %s", i, out)
-		}
-		if i < 3 && strings.Contains(out, cfg.SubPrefix) {
-			t.Fatalf("output[%d] leaked sub_prefix: %s", i, out)
+		assert.NotContainsf(t, out, secretToken, "output[%d] leaked bot token", i)
+		if i < 3 {
+			assert.NotContainsf(t, out, cfg.SubPrefix, "output[%d] leaked sub_prefix", i)
 		}
 	}
 
 	// 4. Mode 0400 bot token file is allowed (<= 0600).
 	token0400 := filepath.Join(dir, "tg-0400.token")
-	if err := os.WriteFile(token0400, []byte(secretToken), 0o400); err != nil {
-		t.Fatalf("write 0400 token: %v", err)
-	}
+	require.NoError(t, os.WriteFile(token0400, []byte(secretToken), 0o400), "write 0400 token")
 	cfg0400 := Default()
 	cfg0400.Telegram.Enabled = true
 	cfg0400.Telegram.BotTokenFile = token0400
 	cfg0400.Telegram.AllowedChatIDs = []int64{42}
-	if err := cfg0400.Validate(); err != nil {
-		t.Fatalf("expected 0400 token file to be accepted, got %v", err)
-	}
+	require.NoError(t, cfg0400.Validate(), "expected 0400 token file to be accepted")
 
 	// 5. Overly permissive modes (0644, 0640, 0660, 0700) strictly rejected.
 	for _, perm := range []os.FileMode{0o644, 0o640, 0o660, 0o700} {
 		badPermPath := filepath.Join(dir, fmt.Sprintf("tg-%04o.token", perm))
-		if err := os.WriteFile(badPermPath, []byte(secretToken), 0o600); err != nil {
-			t.Fatalf("write token: %v", err)
-		}
-		if err := os.Chmod(badPermPath, perm); err != nil {
-			t.Fatalf("chmod %04o: %v", perm, err)
-		}
+		require.NoError(t, os.WriteFile(badPermPath, []byte(secretToken), 0o600), "write token")
+		require.NoErrorf(t, os.Chmod(badPermPath, perm), "chmod %04o", perm)
 		c := Default()
 		c.Telegram.Enabled = true
 		c.Telegram.BotTokenFile = badPermPath
 		c.Telegram.AllowedChatIDs = []int64{42}
 		err := c.Validate()
-		if !errors.Is(err, ErrInsecurePermissions) {
-			t.Fatalf("mode %04o: expected ErrInsecurePermissions, got %v", perm, err)
-		}
-		if strings.Contains(err.Error(), secretToken) {
-			t.Fatalf("error leaked token: %v", err)
-		}
+		require.ErrorIsf(t, err, ErrInsecurePermissions, "mode %04o", perm)
+		assert.NotContains(t, err.Error(), secretToken, "error leaked token")
 	}
 
 	// 6. Symlink bot token file rejected.
 	symToken := filepath.Join(dir, "sym-tg.token")
-	if err := os.Symlink(tokenPath, symToken); err != nil {
-		t.Fatalf("symlink token: %v", err)
-	}
+	require.NoError(t, os.Symlink(tokenPath, symToken), "symlink token")
 	cSym := Default()
 	cSym.Telegram.Enabled = true
 	cSym.Telegram.BotTokenFile = symToken
 	cSym.Telegram.AllowedChatIDs = []int64{42}
-	if err := cSym.Validate(); !errors.Is(err, ErrSymlink) {
-		t.Fatalf("expected ErrSymlink for symlink bot token file, got %v", err)
-	}
+	require.ErrorIs(t, cSym.Validate(), ErrSymlink, "symlink bot token file")
 
 	// 7. Malformed bot token content must not leak token value in error.
 	badTokenVal := "test-bad/token?secret"
 	badTokenFile := filepath.Join(dir, "bad-token.txt")
-	if err := os.WriteFile(badTokenFile, []byte(badTokenVal), 0o600); err != nil {
-		t.Fatalf("write bad token: %v", err)
-	}
+	require.NoError(t, os.WriteFile(badTokenFile, []byte(badTokenVal), 0o600), "write bad token")
 	cBad := Default()
 	cBad.Telegram.Enabled = true
 	cBad.Telegram.BotTokenFile = badTokenFile
 	cBad.Telegram.AllowedChatIDs = []int64{42}
-	err := cBad.Validate()
-	if !errors.Is(err, ErrInvalidConfig) {
-		t.Fatalf("expected ErrInvalidConfig for bad token content, got %v", err)
-	}
-	if strings.Contains(err.Error(), badTokenVal) || strings.Contains(err.Error(), "secret") {
-		t.Fatalf("validation error leaked token content: %v", err)
-	}
+	err = cBad.Validate()
+	require.ErrorIs(t, err, ErrInvalidConfig, "bad token content")
+	assert.NotContains(t, err.Error(), badTokenVal, "validation error leaked token content")
+	assert.NotContains(t, err.Error(), "secret", "validation error leaked token content")
 
 	// 8. Telegram enabled without bot_token_file or allowed_chat_ids fails closed.
 	cNoChats := Default()
 	cNoChats.Telegram.Enabled = true
 	cNoChats.Telegram.BotTokenFile = tokenPath
-	if err := cNoChats.Validate(); !errors.Is(err, ErrInvalidConfig) {
-		t.Fatalf("expected ErrInvalidConfig when allowed_chat_ids empty, got %v", err)
-	}
+	require.ErrorIs(t, cNoChats.Validate(), ErrInvalidConfig, "allowed_chat_ids empty")
 
 	cNoFile := Default()
 	cNoFile.Telegram.Enabled = true
 	cNoFile.Telegram.AllowedChatIDs = []int64{42}
-	if err := cNoFile.Validate(); !errors.Is(err, ErrInvalidConfig) {
-		t.Fatalf("expected ErrInvalidConfig when bot_token_file empty, got %v", err)
-	}
+	require.ErrorIs(t, cNoFile.Validate(), ErrInvalidConfig, "bot_token_file empty")
 
 	cZeroChat := Default()
 	cZeroChat.Telegram.Enabled = true
 	cZeroChat.Telegram.BotTokenFile = tokenPath
 	cZeroChat.Telegram.AllowedChatIDs = []int64{0}
-	if err := cZeroChat.Validate(); !errors.Is(err, ErrInvalidConfig) {
-		t.Fatalf("expected ErrInvalidConfig when allowed_chat_ids contains 0, got %v", err)
-	}
+	require.ErrorIs(t, cZeroChat.Validate(), ErrInvalidConfig, "allowed_chat_ids contains 0")
 }
 
 func TestListenAddrValidationAndListenerIsolation(t *testing.T) {
@@ -330,9 +244,7 @@ func TestListenAddrValidationAndListenerIsolation(t *testing.T) {
 		"[fd00:db8::1]:8090",
 	}
 	for _, addr := range allowed {
-		if err := ValidateListenAddr(addr); err != nil {
-			t.Fatalf("ValidateListenAddr(%q) failed unexpectedly: %v", addr, err)
-		}
+		require.NoErrorf(t, ValidateListenAddr(addr), "ValidateListenAddr(%q)", addr)
 	}
 
 	rejected := []string{
@@ -358,19 +270,13 @@ func TestListenAddrValidationAndListenerIsolation(t *testing.T) {
 		" 127.0.0.1:8090",
 	}
 	for _, addr := range rejected {
-		if err := ValidateListenAddr(addr); !errors.Is(err, ErrInvalidListenAddr) {
-			t.Fatalf("ValidateListenAddr(%q) = %v, want ErrInvalidListenAddr", addr, err)
-		}
+		require.ErrorIsf(t, ValidateListenAddr(addr), ErrInvalidListenAddr, "ValidateListenAddr(%q)", addr)
 		c1 := Default()
 		c1.AdminListen = addr
-		if err := c1.Validate(); !errors.Is(err, ErrInvalidListenAddr) {
-			t.Fatalf("AdminListen=%q expected ErrInvalidListenAddr, got %v", addr, err)
-		}
+		require.ErrorIsf(t, c1.Validate(), ErrInvalidListenAddr, "AdminListen=%q", addr)
 		c2 := Default()
 		c2.SubListen = addr
-		if err := c2.Validate(); !errors.Is(err, ErrInvalidListenAddr) {
-			t.Fatalf("SubListen=%q expected ErrInvalidListenAddr, got %v", addr, err)
-		}
+		require.ErrorIsf(t, c2.Validate(), ErrInvalidListenAddr, "SubListen=%q", addr)
 	}
 
 	// Strict physical listener isolation: equal listeners rejected (including canonical forms).
@@ -384,9 +290,7 @@ func TestListenAddrValidationAndListenerIsolation(t *testing.T) {
 		c := Default()
 		c.AdminListen = pair[0]
 		c.SubListen = pair[1]
-		if err := c.Validate(); !errors.Is(err, ErrInvalidListenAddr) {
-			t.Fatalf("equal listeners (%q, %q): expected ErrInvalidListenAddr, got %v", pair[0], pair[1], err)
-		}
+		require.ErrorIsf(t, c.Validate(), ErrInvalidListenAddr, "equal listeners (%q, %q)", pair[0], pair[1])
 	}
 }
 
@@ -395,9 +299,7 @@ func TestSubPrefixProbeURLAndOtherFieldValidation(t *testing.T) {
 	for _, p := range []string{"", "sub-secret-01", "/sub-secret-01", "v1/sub_secret"} {
 		c := Default()
 		c.SubPrefix = p
-		if err := c.Validate(); err != nil {
-			t.Fatalf("SubPrefix=%q expected valid, got %v", p, err)
-		}
+		require.NoErrorf(t, c.Validate(), "SubPrefix=%q", p)
 	}
 	// Rejected SubPrefix values.
 	for _, p := range []string{
@@ -415,9 +317,7 @@ func TestSubPrefixProbeURLAndOtherFieldValidation(t *testing.T) {
 	} {
 		c := Default()
 		c.SubPrefix = p
-		if err := c.Validate(); !errors.Is(err, ErrInvalidConfig) {
-			t.Fatalf("SubPrefix=%q expected ErrInvalidConfig, got %v", p, err)
-		}
+		require.ErrorIsf(t, c.Validate(), ErrInvalidConfig, "SubPrefix=%q", p)
 	}
 
 	// Valid ProbeURL values.
@@ -430,9 +330,7 @@ func TestSubPrefixProbeURLAndOtherFieldValidation(t *testing.T) {
 	} {
 		c := Default()
 		c.ProbeURL = u
-		if err := c.Validate(); err != nil {
-			t.Fatalf("ProbeURL=%q expected valid, got %v", u, err)
-		}
+		require.NoErrorf(t, c.Validate(), "ProbeURL=%q", u)
 	}
 	// Rejected ProbeURL values (SSRF, loopback, private, reserved, obfuscated IPs, traversal).
 	for _, u := range []string{
@@ -471,9 +369,7 @@ func TestSubPrefixProbeURLAndOtherFieldValidation(t *testing.T) {
 	} {
 		c := Default()
 		c.ProbeURL = u
-		if err := c.Validate(); !errors.Is(err, ErrInvalidConfig) {
-			t.Fatalf("ProbeURL=%q expected ErrInvalidConfig, got %v", u, err)
-		}
+		require.ErrorIsf(t, c.Validate(), ErrInvalidConfig, "ProbeURL=%q", u)
 	}
 
 	// SubBaseURL and Telegram APIBaseURL SSRF / HTTPS enforcement.
@@ -488,9 +384,7 @@ func TestSubPrefixProbeURLAndOtherFieldValidation(t *testing.T) {
 	} {
 		c := Default()
 		c.SubBaseURL = bad
-		if err := c.Validate(); !errors.Is(err, ErrInvalidConfig) {
-			t.Fatalf("SubBaseURL=%q expected ErrInvalidConfig, got %v", bad, err)
-		}
+		require.ErrorIsf(t, c.Validate(), ErrInvalidConfig, "SubBaseURL=%q", bad)
 	}
 	for _, bad := range []string{
 		"http://api.telegram.org",
@@ -503,9 +397,7 @@ func TestSubPrefixProbeURLAndOtherFieldValidation(t *testing.T) {
 	} {
 		c := Default()
 		c.Telegram.APIBaseURL = bad
-		if err := c.Validate(); !errors.Is(err, ErrInvalidConfig) {
-			t.Fatalf("Telegram.APIBaseURL=%q expected ErrInvalidConfig, got %v", bad, err)
-		}
+		require.ErrorIsf(t, c.Validate(), ErrInvalidConfig, "Telegram.APIBaseURL=%q", bad)
 	}
 
 	// Numeric range boundaries & secure_cookies.
@@ -534,9 +426,7 @@ func TestSubPrefixProbeURLAndOtherFieldValidation(t *testing.T) {
 	for _, tc := range invalidMutators {
 		c := Default()
 		tc.mutate(&c)
-		if err := c.Validate(); !errors.Is(err, ErrInvalidConfig) {
-			t.Fatalf("%s: expected ErrInvalidConfig, got %v", tc.name, err)
-		}
+		require.ErrorIsf(t, c.Validate(), ErrInvalidConfig, "case %s", tc.name)
 	}
 
 	// Valid aligned boundary combinations for metrics_interval_sec (5..300) and agent_timeout_sec (<= metrics_interval_sec).
@@ -544,26 +434,20 @@ func TestSubPrefixProbeURLAndOtherFieldValidation(t *testing.T) {
 		c := Default()
 		c.MetricsIntervalSec = pair[0]
 		c.AgentTimeoutSec = pair[1]
-		if err := c.Validate(); err != nil {
-			t.Fatalf("valid timing pair (metrics=%d, timeout=%d) rejected: %v", pair[0], pair[1], err)
-		}
+		require.NoErrorf(t, c.Validate(), "valid timing pair (metrics=%d, timeout=%d)", pair[0], pair[1])
 	}
 }
 
 func TestEnvironmentVariableOverrides(t *testing.T) {
 	dir := t.TempDir()
 	tokenPath := filepath.Join(dir, "bot.token")
-	if err := os.WriteFile(tokenPath, []byte("test-env-override-bot-token\n"), 0o600); err != nil {
-		t.Fatalf("write token: %v", err)
-	}
+	require.NoError(t, os.WriteFile(tokenPath, []byte("test-env-override-bot-token\n"), 0o600), "write token")
 	cfgPath := filepath.Join(dir, "waygated.json")
-	if err := os.WriteFile(cfgPath, []byte(`{
+	require.NoError(t, os.WriteFile(cfgPath, []byte(`{
 		"admin_listen": "127.0.0.1:8090",
 		"sub_listen": "127.0.0.1:8091",
 		"metrics_interval_sec": 20
-	}`), 0o600); err != nil {
-		t.Fatalf("write config: %v", err)
-	}
+	}`), 0o600), "write config")
 
 	envDataDir := filepath.Join(dir, "env-data")
 	env := map[string]string{
@@ -595,56 +479,48 @@ func TestEnvironmentVariableOverrides(t *testing.T) {
 	}
 
 	cfg, err := LoadWithEnv(cfgPath, lookup)
-	if err != nil {
-		t.Fatalf("LoadWithEnv with overrides failed: %v", err)
-	}
-	if cfg.DataDir != envDataDir || cfg.DBPath != filepath.Join(envDataDir, "waygate.db") || cfg.MasterKeyPath != filepath.Join(envDataDir, "master.key") || cfg.PKIDir != filepath.Join(envDataDir, "pki") {
-		t.Fatalf("unexpected derived paths from WAYGATE_DATA_DIR: %+v", cfg)
-	}
-	if cfg.AdminListen != "10.250.0.10:9090" || cfg.SubListen != "10.250.0.10:9091" {
-		t.Fatalf("unexpected listen overrides: %q / %q", cfg.AdminListen, cfg.SubListen)
-	}
-	if cfg.SubBaseURL != "https://sub.example.com" || cfg.SubPrefix != "env-secret-prefix" {
-		t.Fatalf("unexpected sub overrides: %q / %q", cfg.SubBaseURL, cfg.SubPrefix)
-	}
-	if cfg.ProfileTitle != "Env Profile" || cfg.ProfileUpdateHours != 8 {
-		t.Fatalf("unexpected profile overrides: %q / %d", cfg.ProfileTitle, cfg.ProfileUpdateHours)
-	}
-	if cfg.MetricsIntervalSec != 25 || cfg.MetricsRetentionDays != 21 || cfg.IPCheckIntervalSec != 90 || cfg.AgentTimeoutSec != 12 {
-		t.Fatalf("unexpected interval overrides: %+v", cfg)
-	}
-	if cfg.SessionTTLHours != 12 || cfg.SecureCookies != "never" || !cfg.TrustProxyClient || cfg.DefaultRelayLabel != "RelayEnv" || cfg.DefaultExitLabel != "ExitEnv" {
-		t.Fatalf("unexpected misc overrides: %+v", cfg)
-	}
-	if !cfg.Telegram.Enabled || len(cfg.Telegram.AllowedChatIDs) != 3 || cfg.Telegram.AllowedChatIDs[1] != -222 || cfg.Telegram.APIBaseURL != "https://tg.example.com" || cfg.Telegram.BotToken() != "test-env-override-bot-token" {
-		t.Fatalf("unexpected telegram overrides: %+v", cfg.Telegram)
-	}
+	require.NoError(t, err, "LoadWithEnv with overrides")
+	assert.Equal(t, envDataDir, cfg.DataDir)
+	assert.Equal(t, filepath.Join(envDataDir, "waygate.db"), cfg.DBPath)
+	assert.Equal(t, filepath.Join(envDataDir, "master.key"), cfg.MasterKeyPath)
+	assert.Equal(t, filepath.Join(envDataDir, "pki"), cfg.PKIDir)
+	assert.Equal(t, "10.250.0.10:9090", cfg.AdminListen)
+	assert.Equal(t, "10.250.0.10:9091", cfg.SubListen)
+	assert.Equal(t, "https://sub.example.com", cfg.SubBaseURL)
+	assert.Equal(t, "env-secret-prefix", cfg.SubPrefix)
+	assert.Equal(t, "Env Profile", cfg.ProfileTitle)
+	assert.Equal(t, 8, cfg.ProfileUpdateHours)
+	assert.Equal(t, 25, cfg.MetricsIntervalSec)
+	assert.Equal(t, 21, cfg.MetricsRetentionDays)
+	assert.Equal(t, 90, cfg.IPCheckIntervalSec)
+	assert.Equal(t, 12, cfg.AgentTimeoutSec)
+	assert.Equal(t, 12, cfg.SessionTTLHours)
+	assert.Equal(t, "never", cfg.SecureCookies)
+	assert.True(t, cfg.TrustProxyClient)
+	assert.Equal(t, "RelayEnv", cfg.DefaultRelayLabel)
+	assert.Equal(t, "ExitEnv", cfg.DefaultExitLabel)
+	assert.True(t, cfg.Telegram.Enabled)
+	require.Len(t, cfg.Telegram.AllowedChatIDs, 3)
+	assert.Equal(t, int64(-222), cfg.Telegram.AllowedChatIDs[1])
+	assert.Equal(t, "https://tg.example.com", cfg.Telegram.APIBaseURL)
+	assert.Equal(t, "test-env-override-bot-token", cfg.Telegram.BotToken())
 
 	// Verify env WAYGATE_TRUST_PROXY_CLIENT=false overrides JSON trust_proxy_client=true and formatting includes field.
 	jsonTruePath := filepath.Join(dir, "trust-proxy-true.json")
-	if err := os.WriteFile(jsonTruePath, []byte(`{"trust_proxy_client": true}`), 0o600); err != nil {
-		t.Fatalf("write trust-proxy-true.json: %v", err)
-	}
+	require.NoError(t, os.WriteFile(jsonTruePath, []byte(`{"trust_proxy_client": true}`), 0o600), "write trust-proxy-true.json")
 	overrideFalse, err := LoadWithEnv(jsonTruePath, func(k string) (string, bool) {
 		if k == "WAYGATE_TRUST_PROXY_CLIENT" {
 			return "false", true
 		}
 		return "", false
 	})
-	if err != nil {
-		t.Fatalf("LoadWithEnv trust_proxy_client=false override failed: %v", err)
-	}
-	if overrideFalse.TrustProxyClient {
-		t.Fatalf("expected WAYGATE_TRUST_PROXY_CLIENT=false to override JSON true")
-	}
-	if !strings.Contains(cfg.String(), "TrustProxyClient:true") {
-		t.Fatalf("Config.String() missing TrustProxyClient: %s", cfg.String())
-	}
+	require.NoError(t, err, "LoadWithEnv trust_proxy_client=false override")
+	assert.False(t, overrideFalse.TrustProxyClient, "expected WAYGATE_TRUST_PROXY_CLIENT=false to override JSON true")
+	assert.Contains(t, cfg.String(), "TrustProxyClient:true")
+
 	var logBuf bytes.Buffer
 	slog.New(slog.NewTextHandler(&logBuf, nil)).Info("cfg", "config", cfg)
-	if !strings.Contains(logBuf.String(), "trust_proxy_client=true") {
-		t.Fatalf("Config.LogValue() missing trust_proxy_client=true: %s", logBuf.String())
-	}
+	assert.Contains(t, logBuf.String(), "trust_proxy_client=true")
 
 	// Invalid env integer/bool/chat IDs fail closed.
 	for key, badVal := range map[string]string{
@@ -660,8 +536,7 @@ func TestEnvironmentVariableOverrides(t *testing.T) {
 			}
 			return "", false
 		}
-		if _, err := LoadWithEnv("", badLookup); err == nil {
-			t.Fatalf("expected error for invalid %s=%q", key, badVal)
-		}
+		_, err := LoadWithEnv("", badLookup)
+		require.Errorf(t, err, "expected error for invalid %s=%q", key, badVal)
 	}
 }

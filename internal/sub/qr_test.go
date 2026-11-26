@@ -3,10 +3,12 @@ package sub
 import (
 	"bytes"
 	"encoding/xml"
-	"errors"
 	"fmt"
 	"strings"
 	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestQR_VersionTablesMatchMatrixCapacity(t *testing.T) {
@@ -24,10 +26,7 @@ func TestQR_VersionTablesMatchMatrixCapacity(t *testing.T) {
 		}
 		gotCW := freeBits / 8
 		wantCW := spec.totalDataCW() + spec.totalBlocks()*spec.ecPerBlock
-		if gotCW != wantCW {
-			t.Errorf("version %d: matrix free codewords = %d (%d bits), table total = %d",
-				spec.version, gotCW, freeBits, wantCW)
-		}
+		assert.Equalf(t, wantCW, gotCW, "version %d matrix free codewords (%d bits)", spec.version, freeBits)
 	}
 }
 
@@ -36,13 +35,9 @@ func TestQR_GF256AndReedSolomonISOAnnexA(t *testing.T) {
 	// x^10 + a^251 x^9 + a^67 x^8 + a^46 x^7 + a^61 x^6 + a^118 x^5 + a^70 x^4 + a^64 x^3 + a^94 x^2 + a^32 x + a^45
 	wantExp := []byte{251, 67, 46, 61, 118, 70, 64, 94, 32, 45}
 	gen := rsGeneratorPoly(10)
-	if len(gen) != len(wantExp) {
-		t.Fatalf("rsGeneratorPoly(10) len = %d, want 10", len(gen))
-	}
+	require.Len(t, gen, len(wantExp))
 	for i, exp := range wantExp {
-		if gen[i] != gfExp[exp] {
-			t.Errorf("gen[%d] = %d (a^%d), want %d (a^%d)", i, gen[i], gfLog[gen[i]], gfExp[exp], exp)
-		}
+		assert.Equalf(t, gfExp[exp], gen[i], "gen[%d] (a^%d vs a^%d)", i, gfLog[gen[i]], exp)
 	}
 
 	// Verify RS syndromes == 0 for arbitrary data block and non-zero upon corruption.
@@ -50,9 +45,7 @@ func TestQR_GF256AndReedSolomonISOAnnexA(t *testing.T) {
 	ec := rsRemainder(msg, 16)
 	codeword := append(append([]byte(nil), msg...), ec...)
 	for rootIdx := 0; rootIdx < 16; rootIdx++ {
-		if s := evalPolyGF256(codeword, gfExp[rootIdx]); s != 0 {
-			t.Fatalf("RS syndrome at alpha^%d = %d, want 0", rootIdx, s)
-		}
+		assert.Zerof(t, evalPolyGF256(codeword, gfExp[rootIdx]), "RS syndrome at alpha^%d", rootIdx)
 	}
 
 	// Corrupt one byte and verify at least one syndrome becomes non-zero.
@@ -64,9 +57,7 @@ func TestQR_GF256AndReedSolomonISOAnnexA(t *testing.T) {
 			break
 		}
 	}
-	if !nonZero {
-		t.Fatal("expected non-zero RS syndrome after byte corruption")
-	}
+	assert.True(t, nonZero, "expected non-zero RS syndrome after byte corruption")
 }
 
 func TestQR_FormatAndVersionBCHReferenceVectors(t *testing.T) {
@@ -76,9 +67,7 @@ func TestQR_FormatAndVersionBCHReferenceVectors(t *testing.T) {
 		0x45f9, 0x40ce, 0x4f97, 0x4aa0,
 	}
 	for mask, want := range wantFormatM {
-		if got := computeFormatBits(qrECLevelMBits, mask); got != want {
-			t.Errorf("formatBits(M, mask=%d) = 0x%04x, want 0x%04x", mask, got, want)
-		}
+		assert.Equalf(t, want, computeFormatBits(qrECLevelMBits, mask), "formatBits(M, mask=%d)", mask)
 	}
 
 	// ISO/IEC 18004 Table D.1: Version Information BCH(18,6) vectors.
@@ -90,9 +79,7 @@ func TestQR_FormatAndVersionBCHReferenceVectors(t *testing.T) {
 		20: 0x149a6,
 	}
 	for ver, want := range wantVersions {
-		if got := computeVersionBits(ver); got != want {
-			t.Errorf("versionBits(%d) = 0x%05x, want 0x%05x", ver, got, want)
-		}
+		assert.Equalf(t, want, computeVersionBits(ver), "versionBits(%d)", ver)
 	}
 }
 
@@ -119,22 +106,13 @@ func TestQR_FullISO18004RoundTripDecodeAndVerification(t *testing.T) {
 	for _, tc := range payloads {
 		t.Run(tc.name, func(t *testing.T) {
 			qr, err := EncodeQR(tc.data)
-			if err != nil {
-				t.Fatalf("EncodeQR failed: %v", err)
-			}
-			if qr.Version != tc.wantVer {
-				t.Errorf("Version = %d, want %d", qr.Version, tc.wantVer)
-			}
-			if qr.Size != 17+4*qr.Version {
-				t.Fatalf("Size = %d, want %d", qr.Size, 17+4*qr.Version)
-			}
+			require.NoError(t, err, "EncodeQR")
+			assert.Equal(t, tc.wantVer, qr.Version)
+			require.Equal(t, 17+4*qr.Version, qr.Size)
 
 			verifyQRStructuralPatterns(t, qr)
 			decoded := decodeAndVerifyQR(t, qr)
-			if !bytes.Equal(decoded, tc.data) {
-				t.Fatalf("round-trip decoded payload mismatch:\ngot len=%d:  %q\nwant len=%d: %q",
-					len(decoded), string(decoded), len(tc.data), string(tc.data))
-			}
+			assert.Equal(t, tc.data, decoded, "round-trip decoded payload mismatch")
 		})
 	}
 }
@@ -142,21 +120,15 @@ func TestQR_FullISO18004RoundTripDecodeAndVerification(t *testing.T) {
 func TestQR_SVGWellFormedAndExactModuleCoverage(t *testing.T) {
 	urlStr := "https://sub.example.com/s/test_sub_token_00001"
 	qr, err := EncodeQR([]byte(urlStr))
-	if err != nil {
-		t.Fatalf("EncodeQR failed: %v", err)
-	}
+	require.NoError(t, err, "EncodeQR")
 	svg := qr.SVG()
 
-	if !strings.HasPrefix(svg, "<svg ") || !strings.HasSuffix(svg, "</svg>") {
-		t.Fatalf("SVG missing root tags: %q", svg)
-	}
+	require.Truef(t, strings.HasPrefix(svg, "<svg "), "SVG missing root opening tag: %q", svg)
+	require.Truef(t, strings.HasSuffix(svg, "</svg>"), "SVG missing root closing tag: %q", svg)
 	wantVB := fmt.Sprintf(`viewBox="0 0 %d %d"`, qr.Size+8, qr.Size+8)
-	if !strings.Contains(svg, wantVB) {
-		t.Errorf("SVG missing 4-module quiet zone %s", wantVB)
-	}
-	if strings.Contains(svg, "<script") || strings.Contains(svg, "http://example") {
-		t.Errorf("SVG contains unexpected script or external reference")
-	}
+	assert.Contains(t, svg, wantVB, "SVG missing 4-module quiet zone")
+	assert.NotContains(t, svg, "<script")
+	assert.NotContains(t, svg, "http://example")
 
 	// Verify SVG parses cleanly as XML.
 	var parsed struct {
@@ -170,32 +142,23 @@ func TestQR_SVGWellFormedAndExactModuleCoverage(t *testing.T) {
 			D    string `xml:"d,attr"`
 		} `xml:"path"`
 	}
-	if err := xml.Unmarshal([]byte(svg), &parsed); err != nil {
-		t.Fatalf("SVG failed XML unmarshal: %v", err)
-	}
-	if parsed.Rect.Fill != "#ffffff" || parsed.Path.Fill != "#000000" {
-		t.Errorf("unexpected SVG fills: rect=%q path=%q", parsed.Rect.Fill, parsed.Path.Fill)
-	}
-	if parsed.Path.D == "" {
-		t.Fatal("SVG path data is empty")
-	}
+	require.NoError(t, xml.Unmarshal([]byte(svg), &parsed), "SVG XML unmarshal")
+	assert.Equal(t, "#ffffff", parsed.Rect.Fill)
+	assert.Equal(t, "#000000", parsed.Path.Fill)
+	require.NotEmpty(t, parsed.Path.D, "SVG path data is empty")
 }
 
 func TestQR_ErrorCases(t *testing.T) {
-	if _, err := EncodeQR(nil); err == nil {
-		t.Fatal("expected error for empty payload")
-	}
-	if _, err := EncodeQR(bytes.Repeat([]byte("x"), 667)); !errors.Is(err, ErrQRDataTooLong) {
-		t.Fatalf("expected ErrQRDataTooLong for 667-byte payload, got %v", err)
-	}
+	_, err := EncodeQR(nil)
+	require.Error(t, err, "expected error for empty payload")
+	_, err = EncodeQR(bytes.Repeat([]byte("x"), 667))
+	require.ErrorIs(t, err, ErrQRDataTooLong, "667-byte payload")
 }
 
 func TestQR_MaskPenaltySelectionIsOptimal(t *testing.T) {
 	data := []byte("https://sub.example.com/s/test_sub_token_00001")
 	qr, err := EncodeQR(data)
-	if err != nil {
-		t.Fatalf("EncodeQR failed: %v", err)
-	}
+	require.NoError(t, err, "EncodeQR")
 	chosenPenalty := evaluateMaskPenalty(qr.modules, qr.Size)
 
 	// Recompute all 8 masks independently and assert chosen mask has minimum penalty.
@@ -212,9 +175,7 @@ func TestQR_MaskPenaltySelectionIsOptimal(t *testing.T) {
 		applyMask(cand, isFunc, qr.Size, mask)
 		writeFormatBits(cand, qr.Size, qrECLevelMBits, mask)
 		p := evaluateMaskPenalty(cand, qr.Size)
-		if p < chosenPenalty {
-			t.Fatalf("mask %d has lower penalty %d than chosen mask %d (%d)", mask, p, qr.Mask, chosenPenalty)
-		}
+		assert.GreaterOrEqualf(t, p, chosenPenalty, "mask %d has lower penalty than chosen mask %d", mask, qr.Mask)
 	}
 }
 
@@ -244,9 +205,7 @@ func verifyQRStructuralPatterns(t *testing.T, qr *QRCode) {
 				onBorder := dr == 0 || dr == 6 || dc == 0 || dc == 6
 				inCenter := dr >= 2 && dr <= 4 && dc >= 2 && dc <= 4
 				want := inOuter && (onBorder || inCenter)
-				if qr.At(r, c) != want {
-					t.Fatalf("finder mismatch at (%d,%d) for corner (%d,%d): got %v want %v", r, c, top, left, qr.At(r, c), want)
-				}
+				require.Equalf(t, want, qr.At(r, c), "finder mismatch at (%d,%d) for corner (%d,%d)", r, c, top, left)
 			}
 		}
 	}
@@ -254,18 +213,12 @@ func verifyQRStructuralPatterns(t *testing.T, qr *QRCode) {
 	// Check timing patterns.
 	for i := 8; i < n-8; i++ {
 		want := i%2 == 0
-		if qr.At(6, i) != want {
-			t.Fatalf("horizontal timing mismatch at (6,%d): got %v want %v", i, qr.At(6, i), want)
-		}
-		if qr.At(i, 6) != want {
-			t.Fatalf("vertical timing mismatch at (%d,6): got %v want %v", i, qr.At(i, 6), want)
-		}
+		require.Equalf(t, want, qr.At(6, i), "horizontal timing mismatch at (6,%d)", i)
+		require.Equalf(t, want, qr.At(i, 6), "vertical timing mismatch at (%d,6)", i)
 	}
 
 	// Check dark module at (4*v+9, 8).
-	if !qr.At(4*qr.Version+9, 8) {
-		t.Fatalf("dark module at (%d, 8) is light", 4*qr.Version+9)
-	}
+	require.Truef(t, qr.At(4*qr.Version+9, 8), "dark module at (%d, 8) is light", 4*qr.Version+9)
 
 	// Check alignment patterns.
 	spec := qrVersionsM[qr.Version-1]
@@ -288,9 +241,7 @@ func verifyQRStructuralPatterns(t *testing.T, qr *QRCode) {
 						d = ac
 					}
 					want := d == 0 || d == 2
-					if qr.At(cr+dr, cc+dc) != want {
-						t.Fatalf("alignment mismatch at (%d,%d) center (%d,%d)", cr+dr, cc+dc, cr, cc)
-					}
+					require.Equalf(t, want, qr.At(cr+dr, cc+dc), "alignment mismatch at (%d,%d) center (%d,%d)", cr+dr, cc+dc, cr, cc)
 				}
 			}
 		}
@@ -323,21 +274,13 @@ func decodeAndVerifyQR(t *testing.T, qr *QRCode) []byte {
 	for i := 0; i < 8; i++ {
 		fmt2 |= readBit(8, n-8+i) << uint(7-i)
 	}
-	if fmt1 != fmt2 {
-		t.Fatalf("format info copies differ: copy1=0x%04x copy2=0x%04x", fmt1, fmt2)
-	}
+	require.Equalf(t, fmt1, fmt2, "format info copies differ: copy1=0x%04x copy2=0x%04x", fmt1, fmt2)
 	unmaskedFmt := fmt1 ^ 0x5412
 	ecBits := int((unmaskedFmt >> 13) & 0x3)
 	mask := int((unmaskedFmt >> 10) & 0x7)
-	if ecBits != qrECLevelMBits {
-		t.Fatalf("decoded EC level bits = %d, want M (%d)", ecBits, qrECLevelMBits)
-	}
-	if mask != qr.Mask {
-		t.Fatalf("decoded mask = %d, want %d", mask, qr.Mask)
-	}
-	if computeFormatBits(ecBits, mask) != fmt1 {
-		t.Fatalf("format BCH check failed: got 0x%04x", fmt1)
-	}
+	require.Equal(t, qrECLevelMBits, ecBits, "decoded EC level bits")
+	require.Equal(t, qr.Mask, mask, "decoded mask")
+	require.Equalf(t, fmt1, computeFormatBits(ecBits, mask), "format BCH check failed: 0x%04x", fmt1)
 
 	// For Version >= 7, verify both 18-bit version info blocks.
 	if qr.Version >= 7 {
@@ -352,15 +295,9 @@ func decodeAndVerifyQR(t *testing.T, qr *QRCode) []byte {
 				ver2 |= 1 << uint(i)
 			}
 		}
-		if ver1 != ver2 {
-			t.Fatalf("version info blocks differ: 0x%05x vs 0x%05x", ver1, ver2)
-		}
-		if int(ver1>>12) != qr.Version {
-			t.Fatalf("decoded version = %d, want %d", ver1>>12, qr.Version)
-		}
-		if computeVersionBits(qr.Version) != ver1 {
-			t.Fatalf("version BCH check failed: 0x%05x", ver1)
-		}
+		require.Equalf(t, ver1, ver2, "version info blocks differ: 0x%05x vs 0x%05x", ver1, ver2)
+		require.Equal(t, qr.Version, int(ver1>>12), "decoded version")
+		require.Equalf(t, ver1, computeVersionBits(qr.Version), "version BCH check failed: 0x%05x", ver1)
 	}
 
 	// Build function mask and read zig-zag unmasked bits.
@@ -441,9 +378,7 @@ func decodeAndVerifyQR(t *testing.T, qr *QRCode) []byte {
 	for b := 0; b < numBlocks; b++ {
 		blockFull := append(append([]byte(nil), dataBlocks[b]...), ecBlocks[b]...)
 		for root := 0; root < spec.ecPerBlock; root++ {
-			if syn := evalPolyGF256(blockFull, gfExp[root]); syn != 0 {
-				t.Fatalf("block %d RS syndrome at alpha^%d = %d, want 0", b, root, syn)
-			}
+			require.Zerof(t, evalPolyGF256(blockFull, gfExp[root]), "block %d RS syndrome at alpha^%d", b, root)
 		}
 		allData = append(allData, dataBlocks[b]...)
 	}
@@ -462,9 +397,7 @@ func decodeAndVerifyQR(t *testing.T, qr *QRCode) []byte {
 	}
 
 	mode := readBits(4)
-	if mode != 0x4 {
-		t.Fatalf("mode indicator = 0x%x, want 0x4 (byte mode)", mode)
-	}
+	require.Equal(t, uint32(0x4), mode, "mode indicator (byte mode)")
 	length := int(readBits(spec.charCountBits()))
 	decoded := make([]byte, length)
 	for i := 0; i < length; i++ {
@@ -477,13 +410,11 @@ func decodeAndVerifyQR(t *testing.T, qr *QRCode) []byte {
 	if term > 4 {
 		term = 4
 	}
-	if term > 0 && readBits(term) != 0 {
-		t.Fatalf("non-zero terminator bits")
+	if term > 0 {
+		require.Zero(t, readBits(term), "non-zero terminator bits")
 	}
 	if padAlign := cursor % 8; padAlign != 0 {
-		if readBits(8-padAlign) != 0 {
-			t.Fatalf("non-zero bit padding")
-		}
+		require.Zero(t, readBits(8-padAlign), "non-zero bit padding")
 	}
 	padIdx := 0
 	for cursor < len(allData)*8 {
@@ -492,9 +423,7 @@ func decodeAndVerifyQR(t *testing.T, qr *QRCode) []byte {
 		if padIdx&1 == 1 {
 			wantPad = 0x11
 		}
-		if gotPad != wantPad {
-			t.Fatalf("pad codeword %d = 0x%02x, want 0x%02x", padIdx, gotPad, wantPad)
-		}
+		require.Equalf(t, wantPad, gotPad, "pad codeword %d", padIdx)
 		padIdx++
 	}
 

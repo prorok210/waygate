@@ -1,12 +1,14 @@
 package sub
 
 import (
-	"errors"
 	"fmt"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestRenderClash_ValidStructureAndIPv6Quoting(t *testing.T) {
@@ -14,43 +16,23 @@ func TestRenderClash_ValidStructureAndIPv6Quoting(t *testing.T) {
 	p := sampleActiveProfile(now)
 
 	yamlOut, err := RenderClashAt(p, now)
-	if err != nil {
-		t.Fatalf("RenderClashAt failed: %v", err)
-	}
+	require.NoError(t, err, "RenderClashAt")
 
 	parsed, err := parseStrictClashYAML(yamlOut)
-	if err != nil {
-		t.Fatalf("generated Clash YAML failed strict parse: %v\n%s", err, yamlOut)
-	}
+	require.NoErrorf(t, err, "generated Clash YAML failed strict parse:\n%s", yamlOut)
 
-	if len(parsed.proxies) != 2 {
-		t.Fatalf("expected 2 proxies, got %d", len(parsed.proxies))
-	}
-	if parsed.proxies[0]["name"] != "Relay 1" {
-		t.Errorf("proxy[0].name = %q, want Relay 1", parsed.proxies[0]["name"])
-	}
-	if parsed.proxies[0]["server"] != "198.51.100.10" {
-		t.Errorf("proxy[0].server = %q, want 198.51.100.10", parsed.proxies[0]["server"])
-	}
-	if parsed.proxies[1]["server"] != "2001:db8::10" {
-		t.Errorf("proxy[1].server = %q, want unbracketed 2001:db8::10", parsed.proxies[1]["server"])
-	}
-	if !strings.Contains(yamlOut, `server: "2001:db8::10"`) {
-		t.Errorf("expected IPv6 server to be double-quoted in YAML")
-	}
+	require.Len(t, parsed.proxies, 2)
+	assert.Equal(t, "Relay 1", parsed.proxies[0]["name"])
+	assert.Equal(t, "198.51.100.10", parsed.proxies[0]["server"])
+	assert.Equal(t, "2001:db8::10", parsed.proxies[1]["server"])
+	assert.Contains(t, yamlOut, `server: "2001:db8::10"`, "expected IPv6 server to be double-quoted in YAML")
 
-	if len(parsed.groups) != 2 {
-		t.Fatalf("expected 2 proxy-groups (Waygate, Auto), got %d", len(parsed.groups))
-	}
-	if parsed.groups[0].name != "Waygate" || parsed.groups[0].kind != "select" {
-		t.Errorf("group[0] = %+v, want Waygate/select", parsed.groups[0])
-	}
-	if parsed.groups[1].name != "Auto" || parsed.groups[1].kind != "url-test" {
-		t.Errorf("group[1] = %+v, want Auto/url-test", parsed.groups[1])
-	}
-	if len(parsed.rules) < 2 {
-		t.Errorf("expected at least 2 rules, got %v", parsed.rules)
-	}
+	require.Len(t, parsed.groups, 2)
+	assert.Equal(t, "Waygate", parsed.groups[0].name)
+	assert.Equal(t, "select", parsed.groups[0].kind)
+	assert.Equal(t, "Auto", parsed.groups[1].name)
+	assert.Equal(t, "url-test", parsed.groups[1].kind)
+	assert.GreaterOrEqual(t, len(parsed.rules), 2)
 }
 
 func TestRenderClash_ZeroYAMLInjectionViaLabelsAndSNIs(t *testing.T) {
@@ -76,26 +58,16 @@ func TestRenderClash_ZeroYAMLInjectionViaLabelsAndSNIs(t *testing.T) {
 			p.Endpoints[0].Label = lbl
 
 			yamlOut, err := RenderClashAt(p, now)
-			if err != nil {
-				t.Fatalf("RenderClashAt failed: %v", err)
-			}
+			require.NoError(t, err, "RenderClashAt")
 
 			parsed, err := parseStrictClashYAML(yamlOut)
-			if err != nil {
-				t.Fatalf("strict YAML parse failed for label %q: %v\n%s", lbl, err, yamlOut)
-			}
+			require.NoErrorf(t, err, "strict YAML parse failed for label %q:\n%s", lbl, yamlOut)
 
 			// Exactly 1 proxy must exist — injection must never spawn another entry.
-			if len(parsed.proxies) != 1 {
-				t.Fatalf("YAML injection created %d proxies (want 1) for label %q:\n%s", len(parsed.proxies), lbl, yamlOut)
-			}
+			require.Lenf(t, parsed.proxies, 1, "YAML injection for label %q:\n%s", lbl, yamlOut)
 			// Round-tripped decoded scalar must equal exact original label.
-			if parsed.proxies[0]["name"] != lbl {
-				t.Errorf("decoded label mismatch:\ngot:  %q\nwant: %q", parsed.proxies[0]["name"], lbl)
-			}
-			if _, hasInjected := parsed.proxies[0]["pwned"]; hasInjected {
-				t.Fatalf("unexpected injected key in proxy map")
-			}
+			assert.Equal(t, lbl, parsed.proxies[0]["name"])
+			assert.NotContains(t, parsed.proxies[0], "pwned", "unexpected injected key in proxy map")
 		})
 	}
 
@@ -106,19 +78,11 @@ func TestRenderClash_ZeroYAMLInjectionViaLabelsAndSNIs(t *testing.T) {
 		p.Endpoints[0].SNI = `evil.example.com":true#comment`
 
 		yamlOut, err := RenderClashAt(p, now)
-		if err != nil {
-			t.Fatalf("RenderClashAt failed: %v", err)
-		}
+		require.NoError(t, err, "RenderClashAt")
 		parsed, err := parseStrictClashYAML(yamlOut)
-		if err != nil {
-			t.Fatalf("strict YAML parse failed: %v\n%s", err, yamlOut)
-		}
-		if len(parsed.proxies) != 1 {
-			t.Fatalf("expected 1 proxy, got %d", len(parsed.proxies))
-		}
-		if parsed.proxies[0]["servername"] != p.Endpoints[0].SNI {
-			t.Errorf("servername = %q, want %q", parsed.proxies[0]["servername"], p.Endpoints[0].SNI)
-		}
+		require.NoErrorf(t, err, "strict YAML parse failed:\n%s", yamlOut)
+		require.Len(t, parsed.proxies, 1)
+		assert.Equal(t, p.Endpoints[0].SNI, parsed.proxies[0]["servername"])
 	})
 
 	t.Run("sni_newline_rejected_fail_closed", func(t *testing.T) {
@@ -126,9 +90,8 @@ func TestRenderClash_ZeroYAMLInjectionViaLabelsAndSNIs(t *testing.T) {
 		p.Endpoints = p.Endpoints[:1]
 		p.Endpoints[0].SNI = "relay.example.com\n  - name: pwned"
 
-		if _, err := RenderClashAt(p, now); !errors.Is(err, ErrInvalidProfile) {
-			t.Fatalf("expected ErrInvalidProfile for newline in SNI, got %v", err)
-		}
+		_, err := RenderClashAt(p, now)
+		require.ErrorIs(t, err, ErrInvalidProfile, "newline in SNI")
 	})
 }
 
@@ -138,18 +101,14 @@ func TestRenderClash_InactiveAndEmpty(t *testing.T) {
 	pEmpty := sampleActiveProfile(now)
 	pEmpty.Endpoints = nil
 	out, err := RenderClashAt(pEmpty, now)
-	if err != nil {
-		t.Fatalf("empty active profile failed: %v", err)
-	}
-	if !strings.Contains(out, "proxies: []\n") {
-		t.Errorf("expected proxies: [] for empty endpoints, got:\n%s", out)
-	}
+	require.NoError(t, err, "empty active profile")
+	assert.Contains(t, out, "proxies: []\n")
 
 	pExpired := sampleActiveProfile(now)
 	pExpired.Status = StatusExpired
-	if out, err := RenderClashAt(pExpired, now); !errors.Is(err, ErrProfileInactive) || out != "" {
-		t.Fatalf("expected ErrProfileInactive, got err=%v out=%q", err, out)
-	}
+	out, err = RenderClashAt(pExpired, now)
+	require.ErrorIs(t, err, ErrProfileInactive)
+	assert.Empty(t, out)
 }
 
 func TestRenderClash_VisionAndTCPTransport(t *testing.T) {
@@ -159,33 +118,17 @@ func TestRenderClash_VisionAndTCPTransport(t *testing.T) {
 	p.Endpoints[1].Transport = TransportTCP
 
 	yamlOut, err := RenderClashAt(p, now)
-	if err != nil {
-		t.Fatalf("RenderClashAt(vision) failed: %v", err)
-	}
+	require.NoError(t, err, "RenderClashAt(vision)")
 
 	parsed, err := parseStrictClashYAML(yamlOut)
-	if err != nil {
-		t.Fatalf("strict Clash YAML parse failed: %v\n%s", err, yamlOut)
-	}
-	if len(parsed.proxies) != 2 {
-		t.Fatalf("expected 2 proxies, got %d", len(parsed.proxies))
-	}
-	if strings.Contains(yamlOut, "xhttp-opts:") {
-		t.Errorf("vision/tcp Clash YAML must omit xhttp-opts:\n%s", yamlOut)
-	}
+	require.NoErrorf(t, err, "strict Clash YAML parse failed:\n%s", yamlOut)
+	require.Len(t, parsed.proxies, 2)
+	assert.NotContains(t, yamlOut, "xhttp-opts:", "vision/tcp Clash YAML must omit xhttp-opts")
 	for i, px := range parsed.proxies {
-		if px["network"] != "tcp" {
-			t.Errorf("proxy[%d].network = %q, want tcp", i, px["network"])
-		}
-		if px["flow"] != "xtls-rprx-vision" {
-			t.Errorf("proxy[%d].flow = %q, want xtls-rprx-vision", i, px["flow"])
-		}
-		if _, hasPath := px["xhttp-opts.path"]; hasPath {
-			t.Errorf("proxy[%d] unexpectedly emitted xhttp-opts.path", i)
-		}
-		if px["reality-opts.public-key"] == "" {
-			t.Errorf("proxy[%d] missing reality-opts.public-key", i)
-		}
+		assert.Equalf(t, "tcp", px["network"], "proxy[%d].network", i)
+		assert.Equalf(t, "xtls-rprx-vision", px["flow"], "proxy[%d].flow", i)
+		assert.NotContainsf(t, px, "xhttp-opts.path", "proxy[%d] unexpectedly emitted xhttp-opts.path", i)
+		assert.NotEmptyf(t, px["reality-opts.public-key"], "proxy[%d] missing reality-opts.public-key", i)
 	}
 
 	// Flow with YAML injection characters (newline) must fail closed.
@@ -193,9 +136,8 @@ func TestRenderClash_VisionAndTCPTransport(t *testing.T) {
 	pBad.Endpoints = pBad.Endpoints[:1]
 	pBad.Endpoints[0].Transport = TransportVision
 	pBad.Endpoints[0].Flow = "xtls-rprx-vision\n  - name: pwned"
-	if _, err := RenderClashAt(pBad, now); !errors.Is(err, ErrInvalidProfile) {
-		t.Fatalf("expected ErrInvalidProfile for newline in flow, got %v", err)
-	}
+	_, err = RenderClashAt(pBad, now)
+	require.ErrorIs(t, err, ErrInvalidProfile, "newline in flow")
 }
 
 // Minimal strict YAML parser for the emitted Clash document structure.
@@ -255,7 +197,8 @@ func parseStrictClashYAML(src string) (*parsedClashDoc, error) {
 
 		switch section {
 		case "proxies":
-			if indent == 2 && strings.HasPrefix(trimmed, "- ") {
+			switch {
+			case indent == 2 && strings.HasPrefix(trimmed, "- "):
 				subSection = ""
 				curProxy = make(map[string]string)
 				doc.proxies = append(doc.proxies, curProxy)
@@ -265,7 +208,7 @@ func parseStrictClashYAML(src string) (*parsedClashDoc, error) {
 					return nil, fmt.Errorf("line %d: %w", lineNo+1, err)
 				}
 				curProxy[k] = v
-			} else if indent == 4 && curProxy != nil {
+			case indent == 4 && curProxy != nil:
 				if strings.HasSuffix(trimmed, ":") {
 					subSection = strings.TrimSuffix(trimmed, ":")
 					continue
@@ -276,18 +219,19 @@ func parseStrictClashYAML(src string) (*parsedClashDoc, error) {
 					return nil, fmt.Errorf("line %d: %w", lineNo+1, err)
 				}
 				curProxy[k] = v
-			} else if indent == 6 && curProxy != nil && subSection != "" {
+			case indent == 6 && curProxy != nil && subSection != "":
 				k, v, err := parseYAMLKV(trimmed)
 				if err != nil {
 					return nil, fmt.Errorf("line %d: %w", lineNo+1, err)
 				}
 				curProxy[subSection+"."+k] = v
-			} else {
+			default:
 				return nil, fmt.Errorf("line %d: unexpected line in proxies: %q", lineNo+1, line)
 			}
 
 		case "proxy-groups":
-			if indent == 2 && strings.HasPrefix(trimmed, "- ") {
+			switch {
+			case indent == 2 && strings.HasPrefix(trimmed, "- "):
 				subSection = ""
 				doc.groups = append(doc.groups, parsedClashGroup{})
 				curGroup = &doc.groups[len(doc.groups)-1]
@@ -298,7 +242,7 @@ func parseStrictClashYAML(src string) (*parsedClashDoc, error) {
 				if k == "name" {
 					curGroup.name = v
 				}
-			} else if indent == 4 && curGroup != nil {
+			case indent == 4 && curGroup != nil:
 				if trimmed == "proxies:" {
 					subSection = "proxies"
 					continue
@@ -311,13 +255,13 @@ func parseStrictClashYAML(src string) (*parsedClashDoc, error) {
 				if k == "type" {
 					curGroup.kind = v
 				}
-			} else if indent == 6 && curGroup != nil && subSection == "proxies" && strings.HasPrefix(trimmed, "- ") {
+			case indent == 6 && curGroup != nil && subSection == "proxies" && strings.HasPrefix(trimmed, "- "):
 				v, err := parseYAMLScalar(strings.TrimSpace(strings.TrimPrefix(trimmed, "- ")))
 				if err != nil {
 					return nil, fmt.Errorf("line %d: %w", lineNo+1, err)
 				}
 				curGroup.proxies = append(curGroup.proxies, v)
-			} else {
+			default:
 				return nil, fmt.Errorf("line %d: unexpected line in proxy-groups: %q", lineNo+1, line)
 			}
 
