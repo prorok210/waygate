@@ -45,13 +45,20 @@ func newTestPassword(t *testing.T) string {
 	return "Wp!" + tok
 }
 
-func newTestManager(t *testing.T, clock *time.Time) (*Manager, *store.Store, *crypto.Box) {
+func openTestStore(t *testing.T) *store.Store {
 	t.Helper()
-	st, err := store.Open(":memory:")
+	dbPath := filepath.Join(t.TempDir(), "data", "test.db")
+	st, err := store.Open(dbPath)
 	if err != nil {
 		t.Fatalf("open store: %v", err)
 	}
 	t.Cleanup(func() { _ = st.Close() })
+	return st
+}
+
+func newTestManager(t *testing.T, clock *time.Time) (*Manager, *store.Store, *crypto.Box) {
+	t.Helper()
+	st := openTestStore(t)
 
 	box := newTestBox(t)
 	var mu sync.Mutex
@@ -610,11 +617,7 @@ func TestRateLimiterBoundsAndEviction(t *testing.T) {
 }
 
 func TestAuditRedaction(t *testing.T) {
-	st, err := store.Open(":memory:")
-	if err != nil {
-		t.Fatalf("open store: %v", err)
-	}
-	defer st.Close()
+	st := openTestStore(t)
 
 	logger := NewAuditLogger(st, nil)
 	ctx := context.Background()
@@ -624,7 +627,7 @@ func TestAuditRedaction(t *testing.T) {
 	secretEnc := "v1:ciphertextpayloadshouldneverappear"
 	secretURI := "vless://11111111-2222-4333-8444-555555555555@198.51.100.5:443?security=reality#test"
 
-	err = logger.Record(ctx, "admin", "test.redact", "user", "42", map[string]any{
+	err := logger.Record(ctx, "admin", "test.redact", "user", "42", map[string]any{
 		"username":       "alice",
 		"password":       secretPwd,
 		"token":          secretTok,
@@ -1002,11 +1005,7 @@ func TestArgon2ConcurrencySemaphoreAndErrAuthBusy(t *testing.T) {
 
 	// Manager-level bounded concurrency semaphore propagates ErrAuthBusy across
 	// Login (known + unknown user), CreateAdmin, ResetAdminPassword, and DisableTOTP.
-	st, err := store.Open(":memory:")
-	if err != nil {
-		t.Fatalf("open store: %v", err)
-	}
-	defer st.Close()
+	st := openTestStore(t)
 	now := time.Date(2026, 5, 1, 10, 0, 0, 0, time.UTC)
 	mgr, err := NewManager(ManagerConfig{
 		Store:                st,
@@ -1105,11 +1104,7 @@ func TestArgon2ConcurrencySemaphoreAndErrAuthBusy(t *testing.T) {
 
 func TestArgon2DefaultAcquireTimeoutEnforcesErrAuthBusy(t *testing.T) {
 	ctx := context.Background()
-	st, err := store.Open(":memory:")
-	if err != nil {
-		t.Fatalf("open store: %v", err)
-	}
-	defer st.Close()
+	st := openTestStore(t)
 
 	now := time.Date(2026, 5, 10, 12, 0, 0, 0, time.UTC)
 	box := newTestBox(t)
@@ -1332,11 +1327,7 @@ type nonPersistentAuthStore struct {
 
 func TestTOTPReplayFallbackWithoutPersistentStore(t *testing.T) {
 	ctx := context.Background()
-	st, err := store.Open(":memory:")
-	if err != nil {
-		t.Fatalf("open store: %v", err)
-	}
-	defer st.Close()
+	st := openTestStore(t)
 
 	now := time.Date(2026, 6, 10, 12, 0, 0, 0, time.UTC)
 	mgr, err := NewManager(ManagerConfig{
@@ -1991,11 +1982,7 @@ func (h *hookAuthStore) DeleteExpiredSessions(ctx context.Context, now time.Time
 
 func TestPasswordChangeAndResetTOCTOUProtection(t *testing.T) {
 	ctx := context.Background()
-	st, err := store.Open(":memory:")
-	if err != nil {
-		t.Fatalf("open store: %v", err)
-	}
-	t.Cleanup(func() { _ = st.Close() })
+	st := openTestStore(t)
 
 	hs := &hookAuthStore{Store: st}
 	var clockMu sync.Mutex
@@ -2119,11 +2106,7 @@ func TestPasswordChangeAndResetTOCTOUProtection(t *testing.T) {
 
 func TestConcurrentLoginAndTOTPCompletionVsPasswordRotationRace(t *testing.T) {
 	ctx := context.Background()
-	st, err := store.Open(":memory:")
-	if err != nil {
-		t.Fatalf("open store: %v", err)
-	}
-	t.Cleanup(func() { _ = st.Close() })
+	st := openTestStore(t)
 
 	var clockMu sync.Mutex
 	now := time.Date(2026, 11, 23, 12, 0, 0, 0, time.UTC)

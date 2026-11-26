@@ -39,14 +39,21 @@ type testEnv struct {
 	adminPwd string
 }
 
-func newTestEnv(t *testing.T, opts ...func(*Config)) *testEnv {
+func openTestStore(t *testing.T) *store.Store {
 	t.Helper()
-
-	st, err := store.Open(":memory:")
+	dbPath := filepath.Join(t.TempDir(), "data", "test.db")
+	st, err := store.Open(dbPath)
 	if err != nil {
 		t.Fatalf("open store: %v", err)
 	}
 	t.Cleanup(func() { _ = st.Close() })
+	return st
+}
+
+func newTestEnv(t *testing.T, opts ...func(*Config)) *testEnv {
+	t.Helper()
+
+	st := openTestStore(t)
 
 	key := make([]byte, crypto.KeySize)
 	if _, err := rand.Read(key); err != nil {
@@ -1272,11 +1279,7 @@ func TestSPAFallbackVsAPI404(t *testing.T) {
 
 func TestSecureCookiesPolicyAndTrustedProxy(t *testing.T) {
 	// Invalid SecureCookies policy fails closed in server.New.
-	st, err := store.Open(":memory:")
-	if err != nil {
-		t.Fatalf("open store: %v", err)
-	}
-	defer st.Close()
+	st := openTestStore(t)
 	if _, err := New(Config{Store: st, SecureCookies: "lax"}); err == nil {
 		t.Fatal("expected error for invalid SecureCookies policy")
 	}
@@ -1942,11 +1945,7 @@ func TestWriteUpstreamErrorNoRawLeak(t *testing.T) {
 }
 
 func TestAuthBusyMapsTo503WithRetryAfter(t *testing.T) {
-	st, err := store.Open(":memory:")
-	if err != nil {
-		t.Fatalf("open store: %v", err)
-	}
-	t.Cleanup(func() { _ = st.Close() })
+	st := openTestStore(t)
 
 	key := make([]byte, crypto.KeySize)
 	if _, err := rand.Read(key); err != nil {
