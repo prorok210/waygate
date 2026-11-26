@@ -261,6 +261,8 @@ func (s *Server) handlePatchNode(w http.ResponseWriter, r *http.Request, ac *aut
 		return
 	}
 	prevAgentAddr := node.AgentAddr
+	prevIPv4 := canonicalMonitorIP(node.PublicIPv4)
+	prevIPv6 := canonicalMonitorIP(node.PublicIPv6)
 
 	if req.Name != nil {
 		node.Name = strings.TrimSpace(*req.Name)
@@ -347,6 +349,18 @@ func (s *Server) handlePatchNode(w http.ResponseWriter, r *http.Request, ac *aut
 	if !node.Enabled {
 		s.maybeEvictNodeClient(node.AgentAddr)
 	}
+	curIPv4 := canonicalMonitorIP(node.PublicIPv4)
+	curIPv6 := canonicalMonitorIP(node.PublicIPv6)
+	if prevIPv4 != "" && prevIPv4 != curIPv4 {
+		s.maybeResetMonitorTarget(node.ID, prevIPv4)
+	}
+	if prevIPv6 != "" && prevIPv6 != curIPv6 {
+		s.maybeResetMonitorTarget(node.ID, prevIPv6)
+	}
+	if !node.Enabled {
+		s.maybeResetMonitorTarget(node.ID, curIPv4)
+		s.maybeResetMonitorTarget(node.ID, curIPv6)
+	}
 
 	_ = s.auth.Audit().Record(r.Context(), ac.Admin.Username, "node.update", "node", strconv.FormatInt(node.ID, 10), map[string]any{
 		"name":         node.Name,
@@ -368,6 +382,8 @@ func (s *Server) handleDeleteNode(w http.ResponseWriter, r *http.Request, ac *au
 		return
 	}
 	s.maybeEvictNodeClient(existing.AgentAddr)
+	s.maybeResetMonitorTarget(existing.ID, existing.PublicIPv4)
+	s.maybeResetMonitorTarget(existing.ID, existing.PublicIPv6)
 	_ = s.auth.Audit().Record(r.Context(), ac.Admin.Username, "node.delete", "node", strconv.FormatInt(id, 10), nil)
 	writeJSON(w, http.StatusOK, OKResponse{OK: true})
 }
@@ -753,6 +769,28 @@ func (s *Server) maybeEvictNodeClient(addr string) {
 	if evictor, ok := s.nodes.(nodeClientEvictor); ok {
 		evictor.EvictNodeClient(addr)
 	}
+}
+
+func (s *Server) maybeResetMonitorTarget(nodeID int64, ip string) {
+	if s.resetMonitorTarget == nil || nodeID <= 0 {
+		return
+	}
+	canon := canonicalMonitorIP(ip)
+	if canon == "" {
+		return
+	}
+	s.resetMonitorTarget(nodeID, canon)
+}
+
+func canonicalMonitorIP(raw string) string {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return ""
+	}
+	if addr, err := netip.ParseAddr(trimmed); err == nil && addr.IsValid() && addr.Zone() == "" {
+		return addr.Unmap().String()
+	}
+	return trimmed
 }
 
 func reevaluateUserQuotaStatus(u *store.User, now time.Time) string {

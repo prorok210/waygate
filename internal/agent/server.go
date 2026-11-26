@@ -331,6 +331,15 @@ func (s *Server) handleMetrics(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if s.xray != nil && !s.xray.Status(r.Context()).XrayRunning {
+		proto.WriteJSON(w, http.StatusOK, proto.MetricsResponse{
+			Timestamp:   s.clock().UTC().Unix(),
+			System:      sys,
+			UserTraffic: []proto.UserTrafficDelta{},
+		})
+		return
+	}
+
 	s.trafficPollMu.Lock()
 	defer s.trafficPollMu.Unlock()
 
@@ -343,6 +352,14 @@ func (s *Server) handleMetrics(w http.ResponseWriter, r *http.Request) {
 
 	totals, terr := s.grpcClient.QueryUserTraffic(r.Context(), false)
 	if terr != nil {
+		if s.xray != nil && !s.xray.Status(r.Context()).XrayRunning {
+			proto.WriteJSON(w, http.StatusOK, proto.MetricsResponse{
+				Timestamp:   s.clock().UTC().Unix(),
+				System:      sys,
+				UserTraffic: []proto.UserTrafficDelta{},
+			})
+			return
+		}
 		s.errorLog.Printf("metrics: xray QueryUserTraffic failed: %s", SanitizeError(terr))
 		proto.WriteError(w, http.StatusBadGateway, "xray_grpc_error", "failed to query xray traffic stats")
 		return

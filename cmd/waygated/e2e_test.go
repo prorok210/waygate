@@ -63,6 +63,7 @@ type e2eXrayRunner struct {
 	running    bool
 	version    string
 	instanceID string
+	restarts   int
 	lastCfg    []byte
 }
 
@@ -83,9 +84,16 @@ func (r *e2eXrayRunner) TestConfig(_ context.Context, configPath string) error {
 
 func (r *e2eXrayRunner) Restart(_ context.Context) error {
 	r.mu.Lock()
+	r.restarts++
 	r.running = true
 	r.mu.Unlock()
 	return nil
+}
+
+func (r *e2eXrayRunner) RestartCount() int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.restarts
 }
 
 func (r *e2eXrayRunner) IsRunning(_ context.Context) (bool, error) {
@@ -2763,6 +2771,68 @@ func TestWaygatedWaveBHardeningE2E(t *testing.T) {
 		if strings.Contains(tc.raw, `"will-disable"`) || strings.Contains(tc.raw, `"will-delete"`) {
 			t.Fatalf("%s config after ReconcileDriftOnce resurrected revoked user", tc.name)
 		}
+	}
+
+	// =========================================================================
+	// 4b. User create + disable + App.ReconcileDriftOnce persists updated config.json
+	//     on disk across BOTH agents with ZERO Xray restarts!
+	// =========================================================================
+	exitRestartsBeforeUserCRUD := exitAgent2.runner.RestartCount()
+	relayRestartsBeforeUserCRUD := relayAgent.runner.RestartCount()
+
+	var zeroRestartUser server.UserDTO
+	mustProxyJSON(http.MethodPost, "/api/v1/users", map[string]any{
+		"username":      "zero-restart-user",
+		"assigned_slot": 0,
+		"allow_direct":  true,
+	}, http.StatusCreated, &zeroRestartUser)
+	mustProxyJSON(http.MethodPatch, fmt.Sprintf("/api/v1/users/%d", liveOnly.ID), map[string]any{
+		"status": "disabled",
+	}, http.StatusOK, &liveOnly)
+
+	if err := app.ReconcileDriftOnce(appCtx); err != nil {
+		t.Fatalf("App.ReconcileDriftOnce (user-only drift): %v", err)
+	}
+	if exitAgent2.runner.RestartCount() != exitRestartsBeforeUserCRUD || relayAgent.runner.RestartCount() != relayRestartsBeforeUserCRUD {
+		t.Fatalf("user-only ReconcileDriftOnce must trigger 0 Xray restarts: exit=%d/%d relay=%d/%d",
+			exitAgent2.runner.RestartCount(), exitRestartsBeforeUserCRUD,
+			relayAgent.runner.RestartCount(), relayRestartsBeforeUserCRUD)
+	}
+	for _, tc := range []struct {
+		name string
+		raw  string
+	}{
+		{"exit2-norestart", string(exitAgent2.runner.LastConfig())},
+		{"relay-norestart", string(relayAgent.runner.LastConfig())},
+	} {
+		if !strings.Contains(tc.raw, `"zero-restart-user"`) || !strings.Contains(tc.raw, `"stay-active"`) {
+			t.Fatalf("%s on-disk config missing active users after zero-restart drift persist", tc.name)
+		}
+		if strings.Contains(tc.raw, `"live-only"`) {
+			t.Fatalf("%s on-disk config still contains disabled user after zero-restart drift persist", tc.name)
+		}
+	}
+
+	// =========================================================================
+	// 4c. Manual PATCH node IP edit resets retired target in ipmgmt.Monitor
+	// =========================================================================
+	// Seed a failure on relayNode's IPv4 by probing an unreachable IP/target via CheckNode on a bad port.
+	_, _ = app.IPMonitor().CheckNode(appCtx, ipmgmt.MonitoredNode{
+		ID:         relayNode.ID,
+		Name:       relayNode.Name,
+		PublicIPv4: relayNode.PublicIPv4,
+		Port:       99999, // invalid port fails immediately without network I/O
+		Enabled:    true,
+	})
+	if app.IPMonitor().ConsecutiveFailures(relayNode.ID, relayNode.PublicIPv4) == 0 {
+		t.Fatalf("expected non-zero consecutive failures seeded for relay IPv4 before PATCH")
+	}
+	oldRelayV4 := relayNode.PublicIPv4
+	mustProxyJSON(http.MethodPatch, fmt.Sprintf("/api/v1/nodes/%d", relayNode.ID), map[string]any{
+		"public_ipv4": "198.51.100.25",
+	}, http.StatusOK, &relayNode)
+	if got := app.IPMonitor().ConsecutiveFailures(relayNode.ID, oldRelayV4); got != 0 {
+		t.Fatalf("expected manual PATCH public_ipv4 to reset retired monitor target %s, got %d failures", oldRelayV4, got)
 	}
 
 	// =========================================================================

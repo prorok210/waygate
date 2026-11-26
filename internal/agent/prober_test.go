@@ -358,6 +358,20 @@ func TestProberValidationAndURLGuard(t *testing.T) {
 		`{"protocol":"vless","streamSettings":{"tlsSettings":{"certificates":[{"certificateFile":"/etc/waygate/agent.crt"}]}},"settings":{"vnext":[{"address":"203.0.113.10","port":443}]}}`,
 		`{"protocol":"vless","streamSettings":{"tlsSettings":{"certificates":[{"keyFile":"/etc/waygate/agent.key"}]}},"settings":{"vnext":[{"address":"203.0.113.10","port":443}]}}`,
 		`{"protocol":"vless","streamSettings":{"tlsSettings":{"certificates":[{"\u212aeyFile":"/etc/waygate/agent.key"}]}},"settings":{"vnext":[{"address":"203.0.113.10","port":443}]}}`,
+		`{"protocol":"vless","streamSettings":{"tlsSettings":{"masterKeyLog":"/tmp/leaked.log"}},"settings":{"vnext":[{"address":"203.0.113.10","port":443}]}}`,
+		`{"protocol":"vless","streamSettings":{"tlsSettings":{"MasterKeyLog":"/tmp/leaked.log"}},"settings":{"vnext":[{"address":"203.0.113.10","port":443}]}}`,
+		`{"protocol":"vless","streamSettings":{"tlsSettings":{"master\u212aeyLog":"/tmp/leaked.log"}},"settings":{"vnext":[{"address":"203.0.113.10","port":443}]}}`,
+		`{"protocol":"vless","streamSettings":{"dsSettings":{"path":"/run/xray.sock"}},"settings":{"vnext":[{"address":"203.0.113.10","port":443}]}}`,
+		`{"protocol":"vless","streamSettings":{"d\u017fSettings":{"path":"/run/xray.sock"}},"settings":{"vnext":[{"address":"203.0.113.10","port":443}]}}`,
+		`{"protocol":"vless","streamSettings":{"network":"domainsocket"},"settings":{"vnext":[{"address":"203.0.113.10","port":443}]}}`,
+		`{"protocol":"vless","streamSettings":{"network":"ds"},"settings":{"vnext":[{"address":"203.0.113.10","port":443}]}}`,
+		`{"protocol":"vless","streamSettings":{"Network":"DOMAINSOCKET"},"settings":{"vnext":[{"address":"203.0.113.10","port":443}]}}`,
+		`{"protocol":"vless","streamSettings":{"network":"unix"},"settings":{"vnext":[{"address":"203.0.113.10","port":443}]}}`,
+		`{"protocol":"vless","streamSettings":{"network":" tcp "},"settings":{"vnext":[{"address":"203.0.113.10","port":443}]}}`,
+		`{"protocol":"vless","streamSettings":{"network":123},"settings":{"vnext":[{"address":"203.0.113.10","port":443}]}}`,
+		`{"protocol":"vless","streamSettings":{"network":"tcp","Network":"domainsocket"},"settings":{"vnext":[{"address":"203.0.113.10","port":443}]}}`,
+		`{"protocol":"vless","streamSettings":{"network":"tcp"},"StreamSettings":{"network":"domainsocket"},"settings":{"vnext":[{"address":"203.0.113.10","port":443}]}}`,
+		`{"protocol":"vless","streamSettings":"not-an-object","settings":{"vnext":[{"address":"203.0.113.10","port":443}]}}`,
 		`{"protocol":"vless","tag":"a","Tag":"b","settings":{"vnext":[{"address":"203.0.113.10","port":443}]}}`,
 		`{"protocol":"vless","settings":{"vnext":[{"address":"127.0.0.1","port":443}]}}`,
 		`{"protocol":"vless","settings":{"vnext":[{"address":"127.1","port":443}]}}`,
@@ -414,6 +428,14 @@ func TestProberValidationAndURLGuard(t *testing.T) {
 	for _, raw := range validOutbounds {
 		if _, err := parseAndValidateOutboundJSON(json.RawMessage(raw), false); err != nil {
 			t.Fatalf("valid outbound %q unexpectedly failed: %v", raw, err)
+		}
+	}
+
+	// All 11 allowlisted streamSettings.network transports (plus empty string) pass validation.
+	for _, netName := range []string{"", "tcp", "raw", "ws", "grpc", "xhttp", "splithttp", "http", "h2", "httpupgrade", "kcp", "quic", "XHTTP"} {
+		raw := `{"protocol":"vless","streamSettings":{"network":"` + netName + `"},"settings":{"vnext":[{"address":"203.0.113.50","port":443}]}}`
+		if _, err := parseAndValidateOutboundJSON(json.RawMessage(raw), false); err != nil {
+			t.Fatalf("allowlisted streamSettings.network %q unexpectedly failed: %v", netName, err)
 		}
 	}
 

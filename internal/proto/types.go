@@ -60,6 +60,7 @@ type UserTrafficDelta struct {
 type ApplyConfigRequest struct {
 	ConfigJSON   json.RawMessage `json:"config_json"`
 	ExpectedHash string          `json:"expected_hash"`
+	NoRestart    bool            `json:"no_restart,omitempty"`
 }
 
 // ApplyConfigResponse is returned by PUT /agent/v1/xray/config.

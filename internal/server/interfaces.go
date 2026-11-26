@@ -115,5 +115,10 @@ type Config struct {
 	// validation stays syntactic with zero network I/O.
 	ResolveIPs func(ctx context.Context, host string) ([]netip.Addr, error)
 
+	// ResetMonitorTarget is an optional hook (wired to ipmgmt.Monitor.ResetTarget)
+	// invoked when a node's public IPv4/IPv6 changes, or when a node is disabled or deleted,
+	// so retired (node_id, ip) failure counters are cleared immediately.
+	ResetMonitorTarget func(nodeID int64, ip string)
+
 	Now func() time.Time
 }

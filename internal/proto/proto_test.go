@@ -352,6 +352,36 @@ func TestAgentClientAllEndpointsOverMTLS(t *testing.T) {
 	if _, err := client.ProbeUpstream(ctx, &ProbeUpstreamRequest{OutboundJSON: json.RawMessage(`{}`), TimeoutSec: 11}); !errors.Is(err, ErrInvalidRequest) {
 		t.Fatalf("timeout_sec > 10 should fail, got %v", err)
 	}
+
+	// ApplyConfigRequest.NoRestart round-trips strictly and omits false via omitempty.
+	rawDefault, err := json.Marshal(ApplyConfigRequest{
+		ConfigJSON:   json.RawMessage(`{"inbounds":[]}`),
+		ExpectedHash: "sha256-default",
+	})
+	if err != nil {
+		t.Fatalf("marshal default ApplyConfigRequest: %v", err)
+	}
+	if strings.Contains(string(rawDefault), "no_restart") {
+		t.Fatalf("expected no_restart omitted when false, got %s", string(rawDefault))
+	}
+	rawNoRestart, err := json.Marshal(ApplyConfigRequest{
+		ConfigJSON:   json.RawMessage(`{"inbounds":[]}`),
+		ExpectedHash: "sha256-norestart",
+		NoRestart:    true,
+	})
+	if err != nil {
+		t.Fatalf("marshal no_restart ApplyConfigRequest: %v", err)
+	}
+	if !strings.Contains(string(rawNoRestart), `"no_restart":true`) {
+		t.Fatalf("expected no_restart:true in payload, got %s", string(rawNoRestart))
+	}
+	var decodedNoRestart ApplyConfigRequest
+	if err := DecodeStrict(bytes.NewReader(rawNoRestart), &decodedNoRestart, DefaultMaxBodyBytes); err != nil {
+		t.Fatalf("DecodeStrict ApplyConfigRequest(NoRestart): %v", err)
+	}
+	if !decodedNoRestart.NoRestart || decodedNoRestart.ExpectedHash != "sha256-norestart" {
+		t.Fatalf("unexpected decoded ApplyConfigRequest: %+v", decodedNoRestart)
+	}
 }
 
 func TestAgentClientErrorSanitizationAndStrictness(t *testing.T) {

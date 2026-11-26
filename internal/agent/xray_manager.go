@@ -472,8 +472,14 @@ func (m *XrayManager) Status(ctx context.Context) XrayStatus {
 }
 
 // ApplyConfig validates ExpectedHash and JSON syntax, runs `xray run -test` on a 0600 temp file,
-// atomically swaps the active config, restarts Xray, verifies health, and automatically rolls
-// back to last-good.json if any post-swap step fails.
+// atomically swaps the active config, and by default restarts Xray, verifies health, and
+// automatically rolls back to last-good.json if any post-swap step fails.
+//
+// When req.NoRestart is true, ApplyConfig verifies that Xray is currently running, validates
+// the candidate config via `xray run -test`, atomically persists config.json and last-good.json,
+// and updates tracked config hash/inbounds WITHOUT restarting Xray or firing OnConfigApplied
+// listeners (preserving active VPN connections, live UserSyncer state, and TrafficDeltaTracker
+// baselines). If Xray is not running, NoRestart fails closed without modifying disk state.
 //
 // Validation/request errors (invalid JSON, hash mismatch) return a non-nil error wrapping
 // ErrInvalidXrayConfig so the HTTP handler can respond with HTTP 400.
@@ -512,6 +518,24 @@ func (m *XrayManager) ApplyConfig(ctx context.Context, req proto.ApplyConfigRequ
 	}
 
 	prevHash, prevInbounds := m.snapshotState()
+
+	if req.NoRestart {
+		running, rerr := m.runner.IsRunning(ctx)
+		if rerr != nil || !running {
+			ver, _ := m.runner.Version(ctx)
+			msg := "no_restart apply refused: xray is not running"
+			if rerr != nil {
+				msg = SanitizeText(msg+": "+SanitizeError(rerr), 200)
+			}
+			return proto.ApplyConfigResponse{
+				Applied:     false,
+				ConfigHash:  prevHash,
+				XrayVersion: ver,
+				RolledBack:  false,
+				Error:       msg,
+			}, nil
+		}
+	}
 
 	tmpPath, err := writeTempFileWithMode(filepath.Dir(m.configPath), filepath.Base(m.configPath), rawConfig, m.dirPerm, m.filePerm)
 	if err != nil {
@@ -552,34 +576,38 @@ func (m *XrayManager) ApplyConfig(ctx context.Context, req proto.ApplyConfigRequ
 	}
 	tmpPath = ""
 
-	// Step 3: reload/restart Xray and verify running health.
-	applyErr := m.runner.Restart(ctx)
-	if applyErr == nil {
-		applyErr = m.verifyRunning(ctx)
-	}
-	if applyErr != nil {
-		rolledBack, rbHash, rbErr := m.rollback(ctx, prevHash, prevInbounds)
-		verCtx, verCancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
-		ver, _ := m.runner.Version(verCtx)
-		verCancel()
-		msg := "apply failed: " + SanitizeError(applyErr)
-		if rbErr != nil {
-			msg = SanitizeText(msg+"; rollback failed: "+SanitizeError(rbErr), 200)
+	// Step 3: reload/restart Xray and verify running health unless NoRestart was requested.
+	if !req.NoRestart {
+		applyErr := m.runner.Restart(ctx)
+		if applyErr == nil {
+			applyErr = m.verifyRunning(ctx)
 		}
-		return proto.ApplyConfigResponse{
-			Applied:     false,
-			ConfigHash:  rbHash,
-			XrayVersion: ver,
-			RolledBack:  rolledBack,
-			Error:       msg,
-		}, nil
+		if applyErr != nil {
+			rolledBack, rbHash, rbErr := m.rollback(ctx, prevHash, prevInbounds)
+			verCtx, verCancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
+			ver, _ := m.runner.Version(verCtx)
+			verCancel()
+			msg := "apply failed: " + SanitizeError(applyErr)
+			if rbErr != nil {
+				msg = SanitizeText(msg+"; rollback failed: "+SanitizeError(rbErr), 200)
+			}
+			return proto.ApplyConfigResponse{
+				Applied:     false,
+				ConfigHash:  rbHash,
+				XrayVersion: ver,
+				RolledBack:  rolledBack,
+				Error:       msg,
+			}, nil
+		}
 	}
 
 	// Step 4: persist new last-good.json and update tracked state.
 	if err := writeFileAtomicWithMode(m.lastGoodPath, rawConfig, m.dirPerm, m.filePerm); err != nil {
-		// Active Xray is already running the validated config; report sanitized warning.
+		// Active config has already been swapped; update tracked metadata and report sanitized warning.
 		m.setState(actualHash, newInbounds)
-		m.notifyConfigApplied(newUsersByTag)
+		if !req.NoRestart {
+			m.notifyConfigApplied(newUsersByTag)
+		}
 		ver, _ := m.runner.Version(ctx)
 		return proto.ApplyConfigResponse{
 			Applied:     true,
@@ -590,7 +618,9 @@ func (m *XrayManager) ApplyConfig(ctx context.Context, req proto.ApplyConfigRequ
 	}
 
 	m.setState(actualHash, newInbounds)
-	m.notifyConfigApplied(newUsersByTag)
+	if !req.NoRestart {
+		m.notifyConfigApplied(newUsersByTag)
+	}
 	ver, _ := m.runner.Version(ctx)
 	return proto.ApplyConfigResponse{
 		Applied:     true,
