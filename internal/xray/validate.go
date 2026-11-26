@@ -1,6 +1,7 @@
 package xray
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net"
@@ -8,6 +9,9 @@ import (
 	"strconv"
 	"strings"
 )
+
+// IPResolver resolves a validated DNS hostname to its IP addresses for SSRF/loop protection.
+type IPResolver func(ctx context.Context, host string) ([]netip.Addr, error)
 
 var (
 	// ErrInvalidExternalDest is returned when an external REALITY destination fails fail-closed validation.
@@ -58,41 +62,83 @@ var (
 //   - localhost, *.localhost, *.local, *.internal, single-label hosts, or numeric/hex IP obfuscations
 //   - any IP address belonging to clusterIPs
 func ValidateExternalDest(dest string, clusterIPs []netip.Addr) error {
+	_, _, err := validateExternalDestSyntax(dest, clusterIPs)
+	return err
+}
+
+// ValidateExternalDestWithResolver runs syntactic ValidateExternalDest and, when
+// dest uses a DNS hostname and resolve is non-nil, resolves the hostname fail-closed
+// and verifies that every resolved IP address is public/allowed and not in clusterIPs.
+func ValidateExternalDestWithResolver(
+	ctx context.Context,
+	dest string,
+	clusterIPs []netip.Addr,
+	resolve IPResolver,
+) error {
+	host, isIP, err := validateExternalDestSyntax(dest, clusterIPs)
+	if err != nil {
+		return err
+	}
+	if isIP || resolve == nil {
+		return nil
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if err := ctx.Err(); err != nil {
+		return fmt.Errorf("%w: DNS resolution canceled: %w", ErrInvalidExternalDest, err)
+	}
+	addrs, err := resolve(ctx, strings.ToLower(host))
+	if err != nil {
+		return fmt.Errorf("%w: hostname resolution failed: %w", ErrInvalidExternalDest, err)
+	}
+	if len(addrs) == 0 {
+		return fmt.Errorf("%w: hostname resolved to no IP addresses", ErrInvalidExternalDest)
+	}
+	for _, addr := range addrs {
+		if err := validateExternalIP(addr, clusterIPs); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func validateExternalDestSyntax(dest string, clusterIPs []netip.Addr) (host string, isIP bool, err error) {
 	if dest == "" || strings.TrimSpace(dest) != dest {
-		return fmt.Errorf("%w: destination must be non-empty without surrounding whitespace", ErrInvalidExternalDest)
+		return "", false, fmt.Errorf("%w: destination must be non-empty without surrounding whitespace", ErrInvalidExternalDest)
 	}
 	if strings.ContainsAny(dest, " \t\r\n/\\@?#") || strings.Contains(dest, "://") {
-		return fmt.Errorf("%w: destination must be host:port without scheme or path", ErrInvalidExternalDest)
+		return "", false, fmt.Errorf("%w: destination must be host:port without scheme or path", ErrInvalidExternalDest)
 	}
 
 	host, portStr, err := net.SplitHostPort(dest)
 	if err != nil {
-		return fmt.Errorf("%w: invalid host:port format", ErrInvalidExternalDest)
+		return "", false, fmt.Errorf("%w: invalid host:port format", ErrInvalidExternalDest)
 	}
 	if err := validatePortString(portStr); err != nil {
-		return fmt.Errorf("%w: %v", ErrInvalidExternalDest, err)
+		return "", false, fmt.Errorf("%w: %v", ErrInvalidExternalDest, err)
 	}
 	if host == "" {
-		return fmt.Errorf("%w: host must not be empty", ErrInvalidExternalDest)
+		return "", false, fmt.Errorf("%w: host must not be empty", ErrInvalidExternalDest)
 	}
 
 	// Reject any IPv6 zone identifier immediately.
 	if strings.ContainsRune(host, '%') {
-		return fmt.Errorf("%w: scoped IP zones are not permitted", ErrInvalidExternalDest)
+		return "", false, fmt.Errorf("%w: scoped IP zones are not permitted", ErrInvalidExternalDest)
 	}
 
 	if addr, parseErr := netip.ParseAddr(host); parseErr == nil {
 		if err := validateExternalIP(addr, clusterIPs); err != nil {
-			return err
+			return "", false, err
 		}
-		return nil
+		return host, true, nil
 	}
 
 	// Not a literal IP: must be a valid public multi-label DNS hostname.
 	if err := validateExternalHostname(host); err != nil {
-		return err
+		return "", false, err
 	}
-	return nil
+	return host, false, nil
 }
 
 func validatePortString(portStr string) error {
