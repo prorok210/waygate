@@ -1,9 +1,11 @@
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import type { WaygateApiClient } from "../api/client";
 import type {
   AdminDTO,
   ChangePasswordInput,
   SessionInfoDTO,
+  TOTPDisableResponse,
+  TOTPEnableResponse,
   TOTPSetupResponse
 } from "../api/types";
 import {
@@ -263,10 +265,37 @@ export function buildChangePasswordPayload(
     new_password: values.newPassword
   };
   const trimmedCode = values.totpCode.trim();
-  if (values.totpEnabled && trimmedCode) {
+  if (values.totpEnabled) {
+    if (!trimmedCode) {
+      return {
+        payload: null,
+        error: "Введите код 2FA (TOTP или recovery) для смены пароля."
+      };
+    }
     payload.totp_code = trimmedCode;
   }
   return { payload, error: null };
+}
+
+export async function enableTotpAndRefreshSessions(
+  api: WaygateApiClient,
+  code: string,
+  refreshSessions: () => Promise<void> | void
+): Promise<TOTPEnableResponse> {
+  const res = await api.totpEnable(code.trim());
+  void Promise.resolve(refreshSessions()).catch(() => undefined);
+  return res;
+}
+
+export async function disableTotpAndRefreshSessions(
+  api: WaygateApiClient,
+  password: string,
+  code: string,
+  refreshSessions: () => Promise<void> | void
+): Promise<TOTPDisableResponse> {
+  const res = await api.totpDisable(password, code.trim());
+  void Promise.resolve(refreshSessions()).catch(() => undefined);
+  return res;
 }
 
 export async function submitChangePassword(
@@ -329,23 +358,36 @@ export function SecuritySettingsModal({
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
+  const sessionsReqRef = useRef(0);
+
   const loadSessions = useCallback(async () => {
+    const reqId = ++sessionsReqRef.current;
     setSessionsLoading(true);
     setSessionsError(null);
     try {
       const res = await api.listSessions();
+      if (sessionsReqRef.current !== reqId) {
+        return;
+      }
       setSessions(res.items);
     } catch (err) {
+      if (sessionsReqRef.current !== reqId) {
+        return;
+      }
       setSessionsError(
         err instanceof Error ? err.message : "Не удалось загрузить активные сессии"
       );
     } finally {
-      setSessionsLoading(false);
+      if (sessionsReqRef.current === reqId) {
+        setSessionsLoading(false);
+      }
     }
   }, [api]);
 
   useEffect(() => {
     if (!open) {
+      sessionsReqRef.current += 1;
+      setSessionsLoading(false);
       setCurrentPassword("");
       setNewPassword("");
       setConfirmPassword("");
@@ -361,37 +403,19 @@ export function SecuritySettingsModal({
       return;
     }
     if (initialSessions !== undefined) {
+      sessionsReqRef.current += 1;
       setSessions(initialSessions);
       return;
     }
-    let cancelled = false;
-    setSessionsLoading(true);
-    setSessionsError(null);
-    api
-      .listSessions()
-      .then((res) => {
-        if (!cancelled) {
-          setSessions(res.items);
-        }
-      })
-      .catch((err: unknown) => {
-        if (!cancelled) {
-          setSessionsError(
-            err instanceof Error ? err.message : "Не удалось загрузить активные сессии"
-          );
-        }
-      })
-      .finally(() => {
-        if (!cancelled) {
-          setSessionsLoading(false);
-        }
-      });
+    void loadSessions();
     return () => {
-      cancelled = true;
+      sessionsReqRef.current += 1;
     };
-  }, [api, initialSessions, initialSetupData, open]);
+  }, [initialSessions, initialSetupData, loadSessions, open]);
 
   function handleClose() {
+    sessionsReqRef.current += 1;
+    setSessionsLoading(false);
     setSetupData(null);
     setEnableCode("");
     setRecoveryCodes(null);
@@ -429,7 +453,9 @@ export function SecuritySettingsModal({
     setBusy(true);
     setError(null);
     try {
-      const res = await api.totpEnable(enableCode.trim());
+      const res = await enableTotpAndRefreshSessions(api, enableCode, () =>
+        loadSessions()
+      );
       setRecoveryCodes(res.recovery_codes);
       setSetupData(null);
       setEnableCode("");
@@ -447,7 +473,12 @@ export function SecuritySettingsModal({
     setBusy(true);
     setError(null);
     try {
-      const res = await api.totpDisable(disablePassword, disableCode.trim());
+      const res = await disableTotpAndRefreshSessions(
+        api,
+        disablePassword,
+        disableCode,
+        () => loadSessions()
+      );
       setDisablePassword("");
       setDisableCode("");
       onAdminUpdated({ ...admin, totp_enabled: res.totp_enabled });
@@ -763,6 +794,7 @@ export function SecuritySettingsModal({
                   className="wg-input wg-mono"
                   type="text"
                   autoComplete="one-time-code"
+                  required
                   value={changePasswordTotp}
                   onChange={(e) => setChangePasswordTotp(e.target.value)}
                   placeholder="123456 или XXXX-XXXX-XXXX-XXXX"

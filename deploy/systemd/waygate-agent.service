@@ -57,7 +57,8 @@ MemoryDenyWriteExecute=yes
 SystemCallArchitectures=native
 CapabilityBoundingSet=
 AmbientCapabilities=
-MemoryMax=128M
+# Headroom for concurrent temporary xray probe subprocesses and xray run -test
+MemoryMax=256M
 ReadWritePaths=/etc/xray /var/lib/waygate-agent
 ReadOnlyPaths=/etc/waygate-agent
 

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { ApiError, type WaygateApiClient } from "../api/client";
 import type {
   AuditLogDTO,
@@ -226,6 +226,82 @@ export function buildNodePayload(
   return payload;
 }
 
+export interface NodeModalControllerBindings {
+  sessionRef: { current: number };
+  setModalOpen: (open: boolean) => void;
+  setEditingOriginalNode: (node: NodeDTO | null) => void;
+  setNodeForm: (
+    updater: NodeFormState | ((prev: NodeFormState) => NodeFormState)
+  ) => void;
+  setKeygenBusy: (busy: boolean) => void;
+  setModalError: (msg: string | null) => void;
+  setModalNotice: (msg: string | null) => void;
+}
+
+export function createNodeModalController(
+  api: WaygateApiClient,
+  bindings: NodeModalControllerBindings
+) {
+  return {
+    openCreateNode() {
+      bindings.sessionRef.current += 1;
+      bindings.setKeygenBusy(false);
+      bindings.setEditingOriginalNode(null);
+      bindings.setNodeForm(emptyNodeForm());
+      bindings.setModalError(null);
+      bindings.setModalNotice(null);
+      bindings.setModalOpen(true);
+    },
+    openEditNode(node: NodeDTO) {
+      bindings.sessionRef.current += 1;
+      bindings.setKeygenBusy(false);
+      bindings.setEditingOriginalNode(node);
+      bindings.setNodeForm(nodeToFormState(node));
+      bindings.setModalError(null);
+      bindings.setModalNotice(null);
+      bindings.setModalOpen(true);
+    },
+    closeNodeModal() {
+      bindings.sessionRef.current += 1;
+      bindings.setModalOpen(false);
+      bindings.setKeygenBusy(false);
+      bindings.setEditingOriginalNode(null);
+      bindings.setNodeForm(emptyNodeForm());
+      bindings.setModalError(null);
+      bindings.setModalNotice(null);
+    },
+    async handleGenerateRealityKeys() {
+      const session = bindings.sessionRef.current;
+      bindings.setKeygenBusy(true);
+      bindings.setModalError(null);
+      bindings.setModalNotice(null);
+      try {
+        const pair = await api.generateRealityKeypair();
+        if (bindings.sessionRef.current !== session) {
+          return;
+        }
+        bindings.setNodeForm((prev) => applyRealityKeypairToForm(prev, pair));
+        bindings.setModalNotice(
+          "Ключи REALITY сгенерированы. Нажмите «Сохранить», чтобы применить."
+        );
+      } catch (err) {
+        if (bindings.sessionRef.current !== session) {
+          return;
+        }
+        bindings.setModalError(
+          err instanceof Error
+            ? err.message
+            : "Не удалось сгенерировать ключи REALITY"
+        );
+      } finally {
+        if (bindings.sessionRef.current === session) {
+          bindings.setKeygenBusy(false);
+        }
+      }
+    }
+  };
+}
+
 export function NodesAuditPage({
   api,
   initialNodes,
@@ -256,6 +332,23 @@ export function NodesAuditPage({
   const [keygenBusy, setKeygenBusy] = useState(false);
   const [modalError, setModalError] = useState<string | null>(null);
   const [modalNotice, setModalNotice] = useState<string | null>(null);
+  const modalSessionRef = useRef(0);
+
+  useEffect(() => {
+    return () => {
+      modalSessionRef.current += 1;
+    };
+  }, []);
+
+  const modalController = createNodeModalController(api, {
+    sessionRef: modalSessionRef,
+    setModalOpen,
+    setEditingOriginalNode,
+    setNodeForm,
+    setKeygenBusy,
+    setModalError,
+    setModalNotice
+  });
 
   const loadAll = useCallback(async () => {
     setLoading(true);
@@ -287,42 +380,19 @@ export function NodesAuditPage({
   }, [initialAudit, initialNodes, loadAll]);
 
   function openCreateNode() {
-    setEditingOriginalNode(null);
-    setNodeForm(emptyNodeForm());
-    setModalError(null);
-    setModalNotice(null);
-    setModalOpen(true);
+    modalController.openCreateNode();
   }
 
   function openEditNode(node: NodeDTO) {
-    setEditingOriginalNode(node);
-    setNodeForm(nodeToFormState(node));
-    setModalError(null);
-    setModalNotice(null);
-    setModalOpen(true);
+    modalController.openEditNode(node);
   }
 
   function closeNodeModal() {
-    setModalOpen(false);
-    setModalError(null);
-    setModalNotice(null);
+    modalController.closeNodeModal();
   }
 
   async function handleGenerateRealityKeys() {
-    setKeygenBusy(true);
-    setModalError(null);
-    setModalNotice(null);
-    try {
-      const pair = await api.generateRealityKeypair();
-      setNodeForm((prev) => applyRealityKeypairToForm(prev, pair));
-      setModalNotice("Ключи REALITY сгенерированы. Нажмите «Сохранить», чтобы применить.");
-    } catch (err) {
-      setModalError(
-        err instanceof Error ? err.message : "Не удалось сгенерировать ключи REALITY"
-      );
-    } finally {
-      setKeygenBusy(false);
-    }
+    await modalController.handleGenerateRealityKeys();
   }
 
   async function handleTestTelegram() {
@@ -393,6 +463,7 @@ export function NodesAuditPage({
       (nodeForm.id !== null ? nodes.find((n) => n.id === nodeForm.id) ?? null : null);
     const payload = buildNodePayload(nodeForm, parsedRelayPorts, previousNode);
 
+    const session = modalSessionRef.current;
     setBusyKey("save-node");
     try {
       if (nodeForm.id === null) {
@@ -403,15 +474,19 @@ export function NodesAuditPage({
         await api.updateNode(nodeForm.id, patchPayload);
         setNotice(`Узел «${payload.name}» обновлён.`);
       }
-      closeNodeModal();
-      setEditingOriginalNode(null);
-      setNodeForm(emptyNodeForm());
+      if (modalSessionRef.current === session) {
+        closeNodeModal();
+      }
       await loadAll();
     } catch (err) {
       const msg = err instanceof Error ? err.message : "Не удалось сохранить узел";
-      setModalError(msg);
+      if (modalSessionRef.current === session) {
+        setModalError(msg);
+      } else {
+        setError(msg);
+      }
     } finally {
-      setBusyKey(null);
+      setBusyKey((prev) => (prev === "save-node" ? null : prev));
     }
   }
 
@@ -1032,6 +1107,7 @@ export function NodesAuditPage({
               id="wg-node-privkey"
               className="wg-input wg-mono"
               type="password"
+              autoComplete="new-password"
               value={nodeForm.reality_private_key}
               onChange={(e) =>
                 setNodeForm({ ...nodeForm, reality_private_key: e.target.value })
