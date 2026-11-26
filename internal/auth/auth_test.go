@@ -1969,3 +1969,352 @@ func TestChangePasswordFlowsAndSecurity(t *testing.T) {
 		t.Fatalf("auth.password.change audit count = %d, want 4", changeCount)
 	}
 }
+
+// hookAuthStore embeds *store.Store (preserving optional passwordRotateStore & totpReplayStore)
+// and allows deterministic synchronization right after Argon2id verification in LoginWithUserAgent.
+type hookAuthStore struct {
+	*store.Store
+	mu                      sync.Mutex
+	onDeleteExpiredSessions func()
+}
+
+func (h *hookAuthStore) DeleteExpiredSessions(ctx context.Context, now time.Time) (int64, error) {
+	h.mu.Lock()
+	fn := h.onDeleteExpiredSessions
+	h.onDeleteExpiredSessions = nil
+	h.mu.Unlock()
+	if fn != nil {
+		fn()
+	}
+	return h.Store.DeleteExpiredSessions(ctx, now)
+}
+
+func TestPasswordChangeAndResetTOCTOUProtection(t *testing.T) {
+	ctx := context.Background()
+	st, err := store.Open(":memory:")
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+
+	hs := &hookAuthStore{Store: st}
+	var clockMu sync.Mutex
+	now := time.Date(2026, 11, 22, 10, 0, 0, 0, time.UTC)
+	nowFn := func() time.Time {
+		clockMu.Lock()
+		defer clockMu.Unlock()
+		return now
+	}
+	mgr, err := NewManager(ManagerConfig{
+		Store:        hs,
+		Cipher:       newTestBox(t),
+		SessionTTL:   time.Hour,
+		ChallengeTTL: 5 * time.Minute,
+		Now:          nowFn,
+	})
+	if err != nil {
+		t.Fatalf("NewManager: %v", err)
+	}
+
+	pwd1 := newTestPassword(t)
+	pwd2 := newTestPassword(t)
+	pwd3 := newTestPassword(t)
+	admin, err := mgr.CreateAdmin(ctx, "toctou-admin", pwd1)
+	if err != nil {
+		t.Fatalf("CreateAdmin: %v", err)
+	}
+
+	// 1. Deterministic TOCTOU: ChangePassword runs AFTER LoginWithUserAgent verifies pwd1
+	// (Argon2id) and BEFORE LoginWithUserAgent acquires totpMu to issue a session.
+	// Login MUST fail closed with ErrInvalidCredentials and leave only ChangePassword's session.
+	var changeRes *LoginResult
+	var changeErr error
+	hs.mu.Lock()
+	hs.onDeleteExpiredSessions = func() {
+		changeRes, changeErr = mgr.ChangePassword(ctx, admin.ID, pwd1, pwd2, "", "Changer-UA")
+	}
+	hs.mu.Unlock()
+
+	if loginRes, err := mgr.LoginWithUserAgent(ctx, "toctou-admin", pwd1, "192.0.2.10", "StaleLogin-UA"); !errors.Is(err, ErrInvalidCredentials) || loginRes != nil {
+		t.Fatalf("stale LoginWithUserAgent after concurrent ChangePassword = (%+v, %v), want (nil, ErrInvalidCredentials)", loginRes, err)
+	}
+	if changeErr != nil || changeRes == nil || !changeRes.Authenticated {
+		t.Fatalf("ChangePassword during hook = (%+v, %v)", changeRes, changeErr)
+	}
+	sessions, err := st.ListSessionsByAdminID(ctx, admin.ID)
+	if err != nil || len(sessions) != 1 || sessions[0].TokenHash != HashToken(changeRes.SessionToken) {
+		t.Fatalf("expected only ChangePassword session to survive, got %+v err=%v", sessions, err)
+	}
+
+	// 2. Deterministic TOCTOU: ResetAdminPassword runs AFTER LoginWithUserAgent verifies pwd2
+	// and BEFORE LoginWithUserAgent acquires totpMu. Login MUST fail closed and 0 sessions survive.
+	var resetErr error
+	hs.mu.Lock()
+	hs.onDeleteExpiredSessions = func() {
+		resetErr = mgr.ResetAdminPassword(ctx, admin.ID, pwd3)
+	}
+	hs.mu.Unlock()
+
+	if loginRes, err := mgr.LoginWithUserAgent(ctx, "toctou-admin", pwd2, "192.0.2.11", "StaleLogin2-UA"); !errors.Is(err, ErrInvalidCredentials) || loginRes != nil {
+		t.Fatalf("stale LoginWithUserAgent after concurrent ResetAdminPassword = (%+v, %v), want (nil, ErrInvalidCredentials)", loginRes, err)
+	}
+	if resetErr != nil {
+		t.Fatalf("ResetAdminPassword during hook: %v", resetErr)
+	}
+	sessions, err = st.ListSessionsByAdminID(ctx, admin.ID)
+	if err != nil || len(sessions) != 0 {
+		t.Fatalf("expected 0 sessions after ResetAdminPassword, got %d err=%v", len(sessions), err)
+	}
+
+	// 3. Deterministic TOCTOU: EnableTOTP runs AFTER LoginWithUserAgent verifies pwd3 (when 2FA
+	// was disabled) and BEFORE LoginWithUserAgent acquires totpMu. Login MUST observe newly
+	// enabled TOTP and return a challenge instead of issuing a 1FA session!
+	setup, err := mgr.BeginTOTPSetup(ctx, admin.ID)
+	if err != nil {
+		t.Fatalf("BeginTOTPSetup: %v", err)
+	}
+	setupCode, _ := GenerateTOTPCode(setup.Secret, nowFn())
+	var enableErr error
+	hs.mu.Lock()
+	hs.onDeleteExpiredSessions = func() {
+		_, enableErr = mgr.EnableTOTP(ctx, admin.ID, setupCode)
+	}
+	hs.mu.Unlock()
+
+	chRes, err := mgr.LoginWithUserAgent(ctx, "toctou-admin", pwd3, "192.0.2.12", "Race2FA-UA")
+	if enableErr != nil {
+		t.Fatalf("EnableTOTP during hook: %v", enableErr)
+	}
+	if err != nil || chRes == nil || chRes.Authenticated || !chRes.TOTPRequired || chRes.ChallengeToken == "" {
+		t.Fatalf("LoginWithUserAgent after concurrent EnableTOTP = (%+v, %v), want TOTP challenge without session", chRes, err)
+	}
+	sessions, err = st.ListSessionsByAdminID(ctx, admin.ID)
+	if err != nil || len(sessions) != 0 {
+		t.Fatalf("expected 0 sessions issued when TOTP enabled concurrently, got %d err=%v", len(sessions), err)
+	}
+
+	// 4. Verify fallback path on mock AuthStore without passwordRotateStore.
+	fallbackMgr, err := NewManager(ManagerConfig{
+		Store:  nonPersistentAuthStore{AuthStore: st},
+		Cipher: mgr.cipher,
+		Now:    nowFn,
+	})
+	if err != nil {
+		t.Fatalf("NewManager fallback: %v", err)
+	}
+	pwd4 := newTestPassword(t)
+	if err := fallbackMgr.ResetAdminPassword(ctx, admin.ID, pwd4); err != nil {
+		t.Fatalf("fallback ResetAdminPassword: %v", err)
+	}
+	clockMu.Lock()
+	now = now.Add(30 * time.Second)
+	clockMu.Unlock()
+	stepCode, _ := GenerateTOTPCode(setup.Secret, nowFn())
+	pwd5 := newTestPassword(t)
+	fbFresh, err := fallbackMgr.ChangePassword(ctx, admin.ID, pwd4, pwd5, stepCode, "Fallback-UA")
+	if err != nil || !fbFresh.Authenticated {
+		t.Fatalf("fallback ChangePassword = (%+v, %v)", fbFresh, err)
+	}
+}
+
+func TestConcurrentLoginAndTOTPCompletionVsPasswordRotationRace(t *testing.T) {
+	ctx := context.Background()
+	st, err := store.Open(":memory:")
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+
+	var clockMu sync.Mutex
+	now := time.Date(2026, 11, 23, 12, 0, 0, 0, time.UTC)
+	nowFn := func() time.Time {
+		clockMu.Lock()
+		defer clockMu.Unlock()
+		return now
+	}
+	mgr, err := NewManager(ManagerConfig{
+		Store:                st,
+		Cipher:               newTestBox(t),
+		SessionTTL:           time.Hour,
+		ChallengeTTL:         5 * time.Minute,
+		Now:                  nowFn,
+		Argon2MaxConcurrency: 8,
+	})
+	if err != nil {
+		t.Fatalf("NewManager: %v", err)
+	}
+
+	// Part A: Concurrent LoginWithUserAgent vs ChangePassword and ResetAdminPassword (no TOTP).
+	curPwd := newTestPassword(t)
+	adminA, err := mgr.CreateAdmin(ctx, "race-nototp", curPwd)
+	if err != nil {
+		t.Fatalf("CreateAdmin race-nototp: %v", err)
+	}
+
+	for iter := 0; iter < 4; iter++ {
+		nextPwd := newTestPassword(t)
+		oldPwd := curPwd
+
+		var wg sync.WaitGroup
+		loginResults := make([]*LoginResult, 3)
+		for i := 0; i < 3; i++ {
+			wg.Add(1)
+			go func(idx int) {
+				defer wg.Done()
+				res, lerr := mgr.LoginWithUserAgent(ctx, "race-nototp", oldPwd, "192.0.2.20", fmt.Sprintf("RaceLogin-%d", idx))
+				if lerr == nil {
+					loginResults[idx] = res
+				}
+			}(i)
+		}
+
+		if iter%2 == 0 {
+			var cpRes *LoginResult
+			var cpErr error
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				cpRes, cpErr = mgr.ChangePassword(ctx, adminA.ID, oldPwd, nextPwd, "", "RaceChanger-UA")
+			}()
+			wg.Wait()
+			if cpErr != nil || cpRes == nil || !cpRes.Authenticated {
+				t.Fatalf("iter %d ChangePassword failed: res=%+v err=%v", iter, cpRes, cpErr)
+			}
+			// Invariant: ONLY cpRes's session may survive; every concurrent old-password login session is revoked.
+			active, err := st.ListSessionsByAdminID(ctx, adminA.ID)
+			if err != nil {
+				t.Fatalf("ListSessionsByAdminID: %v", err)
+			}
+			if len(active) != 1 || active[0].TokenHash != HashToken(cpRes.SessionToken) {
+				t.Fatalf("iter %d surviving sessions = %d, want only ChangePassword session", iter, len(active))
+			}
+			for idx, lr := range loginResults {
+				if lr == nil || lr.SessionToken == "" {
+					continue
+				}
+				req := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:8090/api/v1/auth/me", nil)
+				req.AddCookie(&http.Cookie{Name: SessionCookieName, Value: lr.SessionToken})
+				if _, authErr := mgr.AuthenticateRequest(ctx, req); !errors.Is(authErr, ErrUnauthenticated) {
+					t.Fatalf("iter %d login[%d] session bypassed ChangePassword revocation! err=%v", iter, idx, authErr)
+				}
+			}
+		} else {
+			var rErr error
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				rErr = mgr.ResetAdminPassword(ctx, adminA.ID, nextPwd)
+			}()
+			wg.Wait()
+			if rErr != nil {
+				t.Fatalf("iter %d ResetAdminPassword failed: %v", iter, rErr)
+			}
+			// Invariant: ZERO sessions may survive ResetAdminPassword.
+			active, err := st.ListSessionsByAdminID(ctx, adminA.ID)
+			if err != nil {
+				t.Fatalf("ListSessionsByAdminID: %v", err)
+			}
+			if len(active) != 0 {
+				t.Fatalf("iter %d surviving sessions after ResetAdminPassword = %d, want 0", iter, len(active))
+			}
+		}
+		curPwd = nextPwd
+	}
+
+	// Part B: Concurrent CompleteTOTPWithUserAgent vs ChangePassword and ResetAdminPassword (TOTP enabled).
+	curPwdB := newTestPassword(t)
+	adminB, err := mgr.CreateAdmin(ctx, "race-totp", curPwdB)
+	if err != nil {
+		t.Fatalf("CreateAdmin race-totp: %v", err)
+	}
+	setup, err := mgr.BeginTOTPSetup(ctx, adminB.ID)
+	if err != nil {
+		t.Fatalf("BeginTOTPSetup: %v", err)
+	}
+	enableCode, _ := GenerateTOTPCode(setup.Secret, nowFn())
+	recoveryCodes, err := mgr.EnableTOTP(ctx, adminB.ID, enableCode)
+	if err != nil {
+		t.Fatalf("EnableTOTP: %v", err)
+	}
+
+	for iter := 0; iter < 4; iter++ {
+		clockMu.Lock()
+		now = now.Add(30 * time.Second)
+		clockMu.Unlock()
+
+		ch, err := mgr.LoginWithUserAgent(ctx, "race-totp", curPwdB, "198.51.100.30", "PreTOTP-UA")
+		if err != nil || !ch.TOTPRequired {
+			t.Fatalf("iter %d Login challenge = (%+v, %v)", iter, ch, err)
+		}
+		totpCode, _ := GenerateTOTPCode(setup.Secret, nowFn())
+		nextPwd := newTestPassword(t)
+
+		var (
+			wg        sync.WaitGroup
+			totpRes   *LoginResult
+			cpRes     *LoginResult
+			cpErr     error
+			resetErr  error
+			startGate = make(chan struct{})
+		)
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			<-startGate
+			res, terr := mgr.CompleteTOTPWithUserAgent(ctx, ch.ChallengeToken, totpCode, "198.51.100.30", "RaceTOTP-UA")
+			if terr == nil {
+				totpRes = res
+			}
+		}()
+
+		if iter%2 == 0 {
+			rc := recoveryCodes[iter/2]
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				<-startGate
+				cpRes, cpErr = mgr.ChangePassword(ctx, adminB.ID, curPwdB, nextPwd, rc, "RaceTOTPChanger-UA")
+			}()
+			close(startGate)
+			wg.Wait()
+			if cpErr != nil || cpRes == nil || !cpRes.Authenticated {
+				t.Fatalf("iter %d TOTP ChangePassword failed: res=%+v err=%v", iter, cpRes, cpErr)
+			}
+			active, err := st.ListSessionsByAdminID(ctx, adminB.ID)
+			if err != nil {
+				t.Fatalf("ListSessionsByAdminID: %v", err)
+			}
+			if len(active) != 1 || active[0].TokenHash != HashToken(cpRes.SessionToken) {
+				t.Fatalf("iter %d surviving sessions = %d, want only ChangePassword session", iter, len(active))
+			}
+		} else {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				<-startGate
+				resetErr = mgr.ResetAdminPassword(ctx, adminB.ID, nextPwd)
+			}()
+			close(startGate)
+			wg.Wait()
+			if resetErr != nil {
+				t.Fatalf("iter %d TOTP ResetAdminPassword failed: %v", iter, resetErr)
+			}
+			active, err := st.ListSessionsByAdminID(ctx, adminB.ID)
+			if err != nil {
+				t.Fatalf("ListSessionsByAdminID: %v", err)
+			}
+			if len(active) != 0 {
+				t.Fatalf("iter %d surviving sessions after ResetAdminPassword = %d, want 0", iter, len(active))
+			}
+		}
+
+		if totpRes != nil && totpRes.SessionToken != "" {
+			req := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:8090/api/v1/auth/me", nil)
+			req.AddCookie(&http.Cookie{Name: SessionCookieName, Value: totpRes.SessionToken})
+			if _, authErr := mgr.AuthenticateRequest(ctx, req); !errors.Is(authErr, ErrUnauthenticated) {
+				t.Fatalf("iter %d CompleteTOTP session bypassed password rotation! err=%v", iter, authErr)
+			}
+		}
+		curPwdB = nextPwd
+	}
+}

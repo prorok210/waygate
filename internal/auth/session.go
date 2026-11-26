@@ -285,6 +285,14 @@ func (c *challengeStore) acquire(token string, now time.Time) (tokenHash string,
 	return hash, entry.adminID, nil
 }
 
+// exists reports whether tokenHash is still pending (not revoked or consumed).
+func (c *challengeStore) exists(tokenHash string) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	_, ok := c.entries[tokenHash]
+	return ok
+}
+
 // consume permanently removes a redeemed challenge (enforcing single-use).
 // It returns false if the challenge was already revoked (e.g. via password reset or TOTP disable).
 func (c *challengeStore) consume(tokenHash string) bool {

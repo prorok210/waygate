@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -216,12 +217,17 @@ func (s *Server) handleCreateNode(w http.ResponseWriter, r *http.Request, ac *au
 		return
 	}
 
-	if req.RealityPrivateKey != "" {
+	privKey, err := validateAndApplyRealityPrivateKey(req.RealityPrivateKey, node.RealityPublicKey != "", node)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
+		return
+	}
+	if privKey != "" {
 		if s.cipher == nil {
 			writeServiceUnavailable(w, "encryption key is not configured for private key storage")
 			return
 		}
-		enc, err := s.cipher.EncryptString(req.RealityPrivateKey)
+		enc, err := s.cipher.EncryptString(privKey)
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, "internal_error", "failed to encrypt reality private key")
 			return
@@ -309,6 +315,7 @@ func (s *Server) handlePatchNode(w http.ResponseWriter, r *http.Request, ac *aut
 		writeStoreError(w, err, "node not found", "")
 		return
 	}
+	prevRole := node.Role
 	prevAgentAddr := node.AgentAddr
 	prevIPv4 := canonicalMonitorIP(node.PublicIPv4)
 	prevIPv6 := canonicalMonitorIP(node.PublicIPv6)
@@ -391,12 +398,46 @@ func (s *Server) handlePatchNode(w http.ResponseWriter, r *http.Request, ac *aut
 		return
 	}
 
-	if req.RealityPrivateKey != nil && *req.RealityPrivateKey != "" {
+	var privKey string
+	if req.RealityPrivateKey != nil {
+		var keyErr error
+		privKey, keyErr = validateAndApplyRealityPrivateKey(*req.RealityPrivateKey, req.RealityPublicKey != nil, node)
+		if keyErr != nil {
+			writeError(w, http.StatusBadRequest, "bad_request", keyErr.Error())
+			return
+		}
+	}
+	if privKey == "" && req.RealityPublicKey != nil && node.RealityPublicKey != "" && node.RealityPrivateKeyEnc != "" && s.cipher != nil {
+		if storedPriv, decErr := s.cipher.DecryptString(node.RealityPrivateKeyEnc); decErr == nil {
+			if derivedPub, deriveErr := xray.DeriveRealityPublicKey(strings.TrimSpace(storedPriv)); deriveErr == nil && node.RealityPublicKey != derivedPub {
+				writeError(w, http.StatusBadRequest, "bad_request", "reality_public_key does not match reality_private_key")
+				return
+			}
+		}
+	}
+
+	if prevRole == xray.RoleExit && (!node.Enabled || node.Role != xray.RoleExit) {
+		pinning, listErr := s.findPinningEnabledRelays(r.Context(), node.ID)
+		if listErr != nil {
+			writeStoreError(w, listErr, "", "")
+			return
+		}
+		if len(pinning) > 0 {
+			action := "disable exit node"
+			if node.Role != xray.RoleExit {
+				action = "change exit node role"
+			}
+			writeError(w, http.StatusConflict, "conflict", fmt.Sprintf("cannot %s while enabled relay(s) pin it: %s", action, strings.Join(pinning, ", ")))
+			return
+		}
+	}
+
+	if privKey != "" {
 		if s.cipher == nil {
 			writeServiceUnavailable(w, "encryption key is not configured for private key storage")
 			return
 		}
-		enc, err := s.cipher.EncryptString(*req.RealityPrivateKey)
+		enc, err := s.cipher.EncryptString(privKey)
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, "internal_error", "failed to encrypt reality private key")
 			return
@@ -1057,6 +1098,9 @@ func (s *Server) validateNodeModel(ctx context.Context, n *store.Node) error {
 		if targetNode.Role != xray.RoleExit {
 			return errors.New("target_exit_node_id must reference an exit node")
 		}
+		if n.Enabled && !targetNode.Enabled {
+			return errors.New("target_exit_node_id references a disabled exit node")
+		}
 	}
 	if n.RealityMode == xray.RealityModeExternal {
 		if n.RealityDest == "" {
@@ -1071,6 +1115,41 @@ func (s *Server) validateNodeModel(ctx context.Context, n *store.Node) error {
 		}
 	}
 	return nil
+}
+
+func validateAndApplyRealityPrivateKey(privKeyRaw string, pubKeyProvided bool, node *store.Node) (string, error) {
+	privKey := strings.TrimSpace(privKeyRaw)
+	if privKey == "" {
+		return "", nil
+	}
+	derivedPub, err := xray.DeriveRealityPublicKey(privKey)
+	if err != nil {
+		return "", errors.New("invalid reality_private_key: must be a 43-character raw base64url X25519 private key")
+	}
+	if !pubKeyProvided || node.RealityPublicKey == "" {
+		node.RealityPublicKey = derivedPub
+	} else if node.RealityPublicKey != derivedPub {
+		return "", errors.New("reality_public_key does not match reality_private_key")
+	}
+	return privKey, nil
+}
+
+func (s *Server) findPinningEnabledRelays(ctx context.Context, exitNodeID int64) ([]string, error) {
+	relays, err := s.store.ListNodes(ctx, store.NodeFilter{
+		Role:        xray.RoleRelay,
+		EnabledOnly: true,
+	})
+	if err != nil {
+		return nil, err
+	}
+	var pinning []string
+	for _, r := range relays {
+		if r.TargetExitNodeID != nil && *r.TargetExitNodeID == exitNodeID {
+			pinning = append(pinning, r.Name)
+		}
+	}
+	sort.Strings(pinning)
+	return pinning, nil
 }
 
 func (s *Server) collectClusterIPs(ctx context.Context, extra *store.Node) ([]netip.Addr, error) {

@@ -483,7 +483,11 @@ func TestNodesUsersAndSubscriptionsAPI(t *testing.T) {
 	envNil := newTestEnv(t)
 	sessNil := envNil.login(t)
 
-	privKey, _ := crypto.RandomToken(32)
+	exitKP, err := xray.GenerateRealityKeypair()
+	if err != nil {
+		t.Fatalf("GenerateRealityKeypair exit: %v", err)
+	}
+	privKey := exitKP.PrivateKey
 	rec := envNil.doReq(http.MethodPost, "/api/v1/nodes", map[string]any{
 		"name":                "exit-1",
 		"role":                "exit",
@@ -495,7 +499,7 @@ func TestNodesUsersAndSubscriptionsAPI(t *testing.T) {
 		"cover_tls_port":      9443,
 		"exit_sni_mux":        true,
 		"reality_private_key": privKey,
-		"reality_public_key":  "pubkey-example",
+		"reality_public_key":  exitKP.PublicKey,
 		"reality_short_id":    "a1b2c3d4",
 		"host_label_base":     "Exit",
 	}, sessNil)
@@ -550,6 +554,10 @@ func TestNodesUsersAndSubscriptionsAPI(t *testing.T) {
 	}
 
 	// Create valid relay node with relay_slot_ports and reality_private_key.
+	relayKP, err := xray.GenerateRealityKeypair()
+	if err != nil {
+		t.Fatalf("GenerateRealityKeypair relay: %v", err)
+	}
 	rec = env.doReq(http.MethodPost, "/api/v1/nodes", map[string]any{
 		"name":                "relay-1",
 		"role":                "relay",
@@ -559,14 +567,14 @@ func TestNodesUsersAndSubscriptionsAPI(t *testing.T) {
 		"reality_sni":         "cdn.example.com",
 		"reality_dest":        "cdn.example.com:443",
 		"relay_slot_ports":    map[int]int{1: 4443},
-		"reality_private_key": privKey,
-		"reality_public_key":  "pub-relay",
+		"reality_private_key": relayKP.PrivateKey,
+		"reality_public_key":  relayKP.PublicKey,
 		"reality_short_id":    "deadbeef",
 	}, sess)
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("create relay node failed: %d %s", rec.Code, rec.Body.String())
 	}
-	assertNoSecretLeak(t, "create relay", rec.Body.String(), privKey)
+	assertNoSecretLeak(t, "create relay", rec.Body.String(), relayKP.PrivateKey)
 	var relay NodeDTO
 	_ = json.Unmarshal(rec.Body.Bytes(), &relay)
 	if relay.RelaySlotPorts[1] != 4443 {
@@ -3272,11 +3280,11 @@ func TestNodesRealityKeygenTransportAndTargetExit(t *testing.T) {
 		t.Fatalf("expected 400 when relay targets itself, got %d", rec.Code)
 	}
 
-	// Reject PATCH exit-1 switching to relay while relay-1 references it.
+	// Reject PATCH exit-1 switching to relay while enabled relay-1 pins it (409 conflict naming relay-1).
 	if rec := env.doReq(http.MethodPatch, "/api/v1/nodes/"+exit1IDStr, map[string]any{
 		"role": "relay",
-	}, sess); rec.Code != http.StatusBadRequest {
-		t.Fatalf("expected 400 when switching referenced exit to relay, got %d %s", rec.Code, rec.Body.String())
+	}, sess); rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "relay-1") {
+		t.Fatalf("expected 409 naming relay-1 when switching pinned exit to relay, got %d %s", rec.Code, rec.Body.String())
 	}
 
 	// PATCH relay-1 without target_exit_node_id preserves existing binding.
@@ -3645,5 +3653,276 @@ func TestSystemBackupEndpoint(t *testing.T) {
 	sessLoose := envLoose.login(t)
 	if recLoose := envLoose.doReq(http.MethodPost, "/api/v1/system/backup", nil, sessLoose); recLoose.Code != http.StatusInternalServerError {
 		t.Fatalf("expected 500 fail-closed for loose-permission BackupDir, got %d", recLoose.Code)
+	}
+}
+
+func TestNodeDisabledExitPinningAndRealityKeyValidation(t *testing.T) {
+	env := newTestEnv(t)
+	sess := env.login(t)
+
+	// 1. Setup one enabled exit, one backup enabled exit, and one disabled exit.
+	createNode := func(payload map[string]any) NodeDTO {
+		t.Helper()
+		rec := env.doReq(http.MethodPost, "/api/v1/nodes", payload, sess)
+		if rec.Code != http.StatusCreated {
+			t.Fatalf("create node %v failed: %d %s", payload["name"], rec.Code, rec.Body.String())
+		}
+		var dto NodeDTO
+		if err := json.Unmarshal(rec.Body.Bytes(), &dto); err != nil {
+			t.Fatalf("decode node %v: %v", payload["name"], err)
+		}
+		return dto
+	}
+
+	exitOn := createNode(map[string]any{
+		"name":        "exit-on",
+		"role":        "exit",
+		"agent_addr":  "10.250.0.30:9223",
+		"public_ipv4": "198.51.100.30",
+		"enabled":     true,
+	})
+	exitBackup := createNode(map[string]any{
+		"name":        "exit-backup",
+		"role":        "exit",
+		"agent_addr":  "10.250.0.31:9223",
+		"public_ipv4": "198.51.100.31",
+		"enabled":     true,
+	})
+	exitOff := createNode(map[string]any{
+		"name":        "exit-off",
+		"role":        "exit",
+		"agent_addr":  "10.250.0.32:9223",
+		"public_ipv4": "198.51.100.32",
+		"enabled":     false,
+	})
+
+	// Creating an enabled relay pinned to a disabled exit fails closed with 400.
+	rec := env.doReq(http.MethodPost, "/api/v1/nodes", map[string]any{
+		"name":                "relay-bad-disabled-exit",
+		"role":                "relay",
+		"agent_addr":          "10.250.0.40:9223",
+		"public_ipv4":         "203.0.113.40",
+		"target_exit_node_id": exitOff.ID,
+		"enabled":             true,
+	}, sess)
+	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "target_exit_node_id references a disabled exit node") {
+		t.Fatalf("expected 400 for enabled relay targeting disabled exit, got %d %s", rec.Code, rec.Body.String())
+	}
+
+	// Creating a disabled relay referencing a disabled exit succeeds, but enabling it fails with 400.
+	relayOff := createNode(map[string]any{
+		"name":                "relay-off",
+		"role":                "relay",
+		"agent_addr":          "10.250.0.41:9223",
+		"public_ipv4":         "203.0.113.41",
+		"target_exit_node_id": exitOff.ID,
+		"enabled":             false,
+	})
+	rec = env.doReq(http.MethodPatch, "/api/v1/nodes/"+strconv.FormatInt(relayOff.ID, 10), map[string]any{
+		"enabled": true,
+	}, sess)
+	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "target_exit_node_id references a disabled exit node") {
+		t.Fatalf("expected 400 when enabling relay targeting disabled exit, got %d %s", rec.Code, rec.Body.String())
+	}
+
+	// Create two enabled relays pinned to exit-on.
+	relayPinA := createNode(map[string]any{
+		"name":                "relay-pin-a",
+		"role":                "relay",
+		"agent_addr":          "10.250.0.42:9223",
+		"public_ipv4":         "203.0.113.42",
+		"target_exit_node_id": exitOn.ID,
+		"enabled":             true,
+	})
+	relayPinB := createNode(map[string]any{
+		"name":                "relay-pin-b",
+		"role":                "relay",
+		"agent_addr":          "10.250.0.43:9223",
+		"public_ipv4":         "203.0.113.43",
+		"target_exit_node_id": exitOn.ID,
+		"enabled":             true,
+	})
+
+	// Repointing an enabled relay to a disabled exit fails closed with 400.
+	rec = env.doReq(http.MethodPatch, "/api/v1/nodes/"+strconv.FormatInt(relayPinA.ID, 10), map[string]any{
+		"target_exit_node_id": exitOff.ID,
+	}, sess)
+	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "target_exit_node_id references a disabled exit node") {
+		t.Fatalf("expected 400 repointing enabled relay to disabled exit, got %d %s", rec.Code, rec.Body.String())
+	}
+
+	// Disabling exit-on while enabled relays pin it fails with 409 naming both relays.
+	exitOnIDStr := strconv.FormatInt(exitOn.ID, 10)
+	rec = env.doReq(http.MethodPatch, "/api/v1/nodes/"+exitOnIDStr, map[string]any{
+		"enabled": false,
+	}, sess)
+	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "relay-pin-a") || !strings.Contains(rec.Body.String(), "relay-pin-b") {
+		t.Fatalf("expected 409 naming relay-pin-a and relay-pin-b when disabling pinned exit, got %d %s", rec.Code, rec.Body.String())
+	}
+
+	// Switching exit-on role to relay while enabled relays pin it also fails with 409 naming them.
+	rec = env.doReq(http.MethodPatch, "/api/v1/nodes/"+exitOnIDStr, map[string]any{
+		"role": "relay",
+	}, sess)
+	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "relay-pin-a") || !strings.Contains(rec.Body.String(), "relay-pin-b") {
+		t.Fatalf("expected 409 naming pinning relays when changing pinned exit role, got %d %s", rec.Code, rec.Body.String())
+	}
+
+	// Disable relay-pin-a and repoint relay-pin-b to exit-backup; disabling exit-on must now succeed (200).
+	if r := env.doReq(http.MethodPatch, "/api/v1/nodes/"+strconv.FormatInt(relayPinA.ID, 10), map[string]any{
+		"enabled": false,
+	}, sess); r.Code != http.StatusOK {
+		t.Fatalf("disable relay-pin-a failed: %d %s", r.Code, r.Body.String())
+	}
+	if r := env.doReq(http.MethodPatch, "/api/v1/nodes/"+strconv.FormatInt(relayPinB.ID, 10), map[string]any{
+		"target_exit_node_id": exitBackup.ID,
+	}, sess); r.Code != http.StatusOK {
+		t.Fatalf("repoint relay-pin-b failed: %d %s", r.Code, r.Body.String())
+	}
+	rec = env.doReq(http.MethodPatch, "/api/v1/nodes/"+exitOnIDStr, map[string]any{
+		"enabled": false,
+	}, sess)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 disabling exit-on after unpinning/disabling relays, got %d %s", rec.Code, rec.Body.String())
+	}
+	var disabledExit NodeDTO
+	_ = json.Unmarshal(rec.Body.Bytes(), &disabledExit)
+	if disabledExit.Enabled {
+		t.Fatalf("expected exit-on enabled=false, got %+v", disabledExit)
+	}
+
+	// Also verify clearing target_exit_node_id to null allows disabling exit-backup.
+	if r := env.doReq(http.MethodPatch, "/api/v1/nodes/"+strconv.FormatInt(relayPinB.ID, 10), `{"target_exit_node_id":null}`, sess); r.Code != http.StatusOK {
+		t.Fatalf("clear relay-pin-b target_exit_node_id failed: %d %s", r.Code, r.Body.String())
+	}
+	if r := env.doReq(http.MethodPatch, "/api/v1/nodes/"+strconv.FormatInt(exitBackup.ID, 10), map[string]any{
+		"enabled": false,
+	}, sess); r.Code != http.StatusOK {
+		t.Fatalf("expected 200 disabling exit-backup after clearing relay pin, got %d %s", r.Code, r.Body.String())
+	}
+
+	// 2. REALITY private/public key trimming, validation, mismatch rejection, and auto-derivation.
+	kp1, err := xray.GenerateRealityKeypair()
+	if err != nil {
+		t.Fatalf("GenerateRealityKeypair kp1: %v", err)
+	}
+	kp2, err := xray.GenerateRealityKeypair()
+	if err != nil {
+		t.Fatalf("GenerateRealityKeypair kp2: %v", err)
+	}
+	kp3, err := xray.GenerateRealityKeypair()
+	if err != nil {
+		t.Fatalf("GenerateRealityKeypair kp3: %v", err)
+	}
+
+	// Malformed reality_private_key rejected on POST -> 400.
+	for _, badKey := range []string{"not-valid-key", "AAAA====", strings.Repeat("a", 42), strings.Repeat("a", 44)} {
+		r := env.doReq(http.MethodPost, "/api/v1/nodes", map[string]any{
+			"name":                "bad-key-node",
+			"role":                "exit",
+			"agent_addr":          "10.250.0.50:9223",
+			"reality_private_key": badKey,
+		}, sess)
+		if r.Code != http.StatusBadRequest {
+			t.Fatalf("POST with malformed reality_private_key %q status = %d, want 400", badKey, r.Code)
+		}
+	}
+
+	// Mismatched reality_public_key rejected on POST -> 400.
+	rec = env.doReq(http.MethodPost, "/api/v1/nodes", map[string]any{
+		"name":                "mismatch-key-node",
+		"role":                "exit",
+		"agent_addr":          "10.250.0.51:9223",
+		"reality_private_key": kp1.PrivateKey,
+		"reality_public_key":  kp2.PublicKey,
+	}, sess)
+	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "reality_public_key does not match reality_private_key") {
+		t.Fatalf("POST mismatched keypair = %d %s, want 400 mismatch", rec.Code, rec.Body.String())
+	}
+
+	// POST with whitespace-padded reality_private_key and omitted reality_public_key auto-derives pubkey & stores trimmed privkey.
+	rec = env.doReq(http.MethodPost, "/api/v1/nodes", map[string]any{
+		"name":                "autoderive-exit",
+		"role":                "exit",
+		"agent_addr":          "10.250.0.52:9223",
+		"public_ipv4":         "198.51.100.52",
+		"reality_private_key": "  " + kp1.PrivateKey + "\n",
+	}, sess)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("POST auto-derive node failed: %d %s", rec.Code, rec.Body.String())
+	}
+	assertNoSecretLeak(t, "POST auto-derive", rec.Body.String(), kp1.PrivateKey)
+	var autoNode NodeDTO
+	_ = json.Unmarshal(rec.Body.Bytes(), &autoNode)
+	if autoNode.RealityPublicKey != kp1.PublicKey {
+		t.Fatalf("auto-derived reality_public_key = %q, want %q", autoNode.RealityPublicKey, kp1.PublicKey)
+	}
+	storedNode, err := env.st.GetNodeByID(context.Background(), autoNode.ID)
+	if err != nil {
+		t.Fatalf("GetNodeByID: %v", err)
+	}
+	decPriv, err := env.box.DecryptString(storedNode.RealityPrivateKeyEnc)
+	if err != nil || decPriv != kp1.PrivateKey {
+		t.Fatalf("stored decrypted private key = (%q, %v), want trimmed %q", decPriv, err, kp1.PrivateKey)
+	}
+
+	autoNodeIDStr := strconv.FormatInt(autoNode.ID, 10)
+
+	// PATCH with malformed reality_private_key -> 400.
+	if r := env.doReq(http.MethodPatch, "/api/v1/nodes/"+autoNodeIDStr, map[string]any{
+		"reality_private_key": "invalid!base64!key",
+	}, sess); r.Code != http.StatusBadRequest {
+		t.Fatalf("PATCH malformed reality_private_key = %d, want 400", r.Code)
+	}
+
+	// PATCH with mismatched reality_private_key + reality_public_key -> 400.
+	if r := env.doReq(http.MethodPatch, "/api/v1/nodes/"+autoNodeIDStr, map[string]any{
+		"reality_private_key": kp2.PrivateKey,
+		"reality_public_key":  kp1.PublicKey,
+	}, sess); r.Code != http.StatusBadRequest || !strings.Contains(r.Body.String(), "reality_public_key does not match reality_private_key") {
+		t.Fatalf("PATCH mismatched keypair = %d %s, want 400 mismatch", r.Code, r.Body.String())
+	}
+
+	// PATCH changing only reality_public_key to mismatch stored encrypted private key -> 400.
+	if r := env.doReq(http.MethodPatch, "/api/v1/nodes/"+autoNodeIDStr, map[string]any{
+		"reality_public_key": kp2.PublicKey,
+	}, sess); r.Code != http.StatusBadRequest || !strings.Contains(r.Body.String(), "reality_public_key does not match reality_private_key") {
+		t.Fatalf("PATCH mismatched public key against stored private key = %d %s, want 400 mismatch", r.Code, r.Body.String())
+	}
+
+	// PATCH with trimmed reality_private_key and omitted reality_public_key auto-derives new public key.
+	rec = env.doReq(http.MethodPatch, "/api/v1/nodes/"+autoNodeIDStr, map[string]any{
+		"reality_private_key": "\t" + kp2.PrivateKey + "  ",
+	}, sess)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("PATCH auto-derive failed: %d %s", rec.Code, rec.Body.String())
+	}
+	assertNoSecretLeak(t, "PATCH auto-derive", rec.Body.String(), kp2.PrivateKey)
+	var patchedAuto NodeDTO
+	_ = json.Unmarshal(rec.Body.Bytes(), &patchedAuto)
+	if patchedAuto.RealityPublicKey != kp2.PublicKey {
+		t.Fatalf("PATCH auto-derived reality_public_key = %q, want %q", patchedAuto.RealityPublicKey, kp2.PublicKey)
+	}
+	storedNode, err = env.st.GetNodeByID(context.Background(), autoNode.ID)
+	if err != nil {
+		t.Fatalf("GetNodeByID after PATCH: %v", err)
+	}
+	decPriv, err = env.box.DecryptString(storedNode.RealityPrivateKeyEnc)
+	if err != nil || decPriv != kp2.PrivateKey {
+		t.Fatalf("stored decrypted private key after PATCH = (%q, %v), want trimmed %q", decPriv, err, kp2.PrivateKey)
+	}
+
+	// PATCH with matching kp3 pair succeeds cleanly.
+	rec = env.doReq(http.MethodPatch, "/api/v1/nodes/"+autoNodeIDStr, map[string]any{
+		"reality_private_key": kp3.PrivateKey,
+		"reality_public_key":  kp3.PublicKey,
+	}, sess)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("PATCH matching kp3 failed: %d %s", rec.Code, rec.Body.String())
+	}
+	var patchedMatch NodeDTO
+	_ = json.Unmarshal(rec.Body.Bytes(), &patchedMatch)
+	if patchedMatch.RealityPublicKey != kp3.PublicKey {
+		t.Fatalf("PATCH matching reality_public_key = %q, want %q", patchedMatch.RealityPublicKey, kp3.PublicKey)
 	}
 }
