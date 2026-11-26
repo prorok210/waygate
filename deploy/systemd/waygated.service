@@ -1,0 +1,53 @@
+# Waygate Control Plane (waygated) hardened systemd unit template.
+#
+# Expected host layout before enabling:
+#   - Dedicated system user/group: waygate:waygate
+#   - Binary:  /usr/local/bin/waygated (0755 root:root)
+#   - Config:  /etc/waygate/ (0750 root:waygate),
+#              /etc/waygate/waygated.json (0640 root:waygate or 0600 waygate:waygate)
+#   - Secrets: /etc/waygate/telegram.token (strictly 0600 waygate:waygate when Telegram is enabled)
+#   - State:   /var/lib/waygate (0700 waygate:waygate; stores SQLite WAL DB, master.key, and PKI)
+#
+# SIGHUP (ExecReload) triggers a hot-reload of mTLS PKI certificates without dropping listeners.
+
+[Unit]
+Description=Waygate Control Plane (waygated)
+Documentation=https://github.com/prorok210/waygate
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=waygate
+Group=waygate
+ExecStart=/usr/local/bin/waygated serve --config /etc/waygate/waygated.json
+ExecReload=/bin/kill -HUP $MAINPID
+Restart=on-failure
+RestartSec=5s
+TimeoutStopSec=20s
+LimitNOFILE=65536
+
+# Process and filesystem hardening
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+CapabilityBoundingSet=
+AmbientCapabilities=
+MemoryMax=256M
+ReadWritePaths=/var/lib/waygate
+ReadOnlyPaths=/etc/waygate
+
+[Install]
+WantedBy=multi-user.target
