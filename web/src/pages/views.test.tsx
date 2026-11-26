@@ -19,6 +19,8 @@ import type {
 } from "../api/types";
 import {
   buildChangePasswordPayload,
+  disableTotpAndRefreshSessions,
+  enableTotpAndRefreshSessions,
   LoginScreen,
   revokeOtherSessionsAndRefresh,
   revokeSessionAndRefresh,
@@ -52,13 +54,15 @@ import {
 import {
   applyRealityKeypairToForm,
   buildNodePayload,
+  createNodeModalController,
   downloadAndSaveBackup,
   emptyNodeForm,
   generateAndApplyRealityKeypair,
   NodesAuditPage,
   nodeToFormState,
   sendTelegramTestNotification,
-  triggerBlobDownload
+  triggerBlobDownload,
+  type NodeFormState
 } from "./NodesAuditPage";
 import { UpstreamsPage } from "./UpstreamsPage";
 import { UsersPage } from "./UsersPage";
@@ -293,6 +297,9 @@ describe("Auth views (Login & Security 2FA modal)", () => {
       />
     );
     expect(withTotpHtml).toContain('id="wg-pwd-totp"');
+    const pwdTotpInput = withTotpHtml.match(/<input[^>]*id="wg-pwd-totp"[^>]*>/);
+    expect(pwdTotpInput).not.toBeNull();
+    expect(pwdTotpInput?.[0]).toContain("required");
     // No non-current sessions -> no per-row "Завершить" button
     expect(withTotpHtml.match(/>Завершить<\/button>/g)).toBeNull();
 
@@ -359,6 +366,44 @@ describe("Auth views (Login & Security 2FA modal)", () => {
     expect(mismatchResult.ok).toBe(false);
     expect(calls).toHaveLength(0);
 
+    // Blank / whitespace-only TOTP code must be blocked client-side when 2FA is enabled
+    for (const blankCode of ["", "   \t  "]) {
+      const missingTotp = buildChangePasswordPayload({
+        currentPassword: "old-example-password",
+        newPassword: "new-example-password",
+        confirmPassword: "new-example-password",
+        totpEnabled: true,
+        totpCode: blankCode
+      });
+      expect(missingTotp.payload).toBeNull();
+      expect(missingTotp.error).toContain("2FA");
+
+      const blockedResult = await submitChangePassword(mockApi, {
+        currentPassword: "old-example-password",
+        newPassword: "new-example-password",
+        confirmPassword: "new-example-password",
+        totpEnabled: true,
+        totpCode: blankCode
+      });
+      expect(blockedResult.ok).toBe(false);
+      expect(blockedResult.error).toContain("2FA");
+    }
+    expect(calls).toHaveLength(0);
+
+    // When 2FA is disabled, empty TOTP code remains valid and omits totp_code
+    const noTotpPayload = buildChangePasswordPayload({
+      currentPassword: "old-example-password",
+      newPassword: "new-example-password",
+      confirmPassword: "new-example-password",
+      totpEnabled: false,
+      totpCode: ""
+    });
+    expect(noTotpPayload.error).toBeNull();
+    expect(noTotpPayload.payload).toEqual({
+      current_password: "old-example-password",
+      new_password: "new-example-password"
+    });
+
     // Valid password change with 2FA submits payload and rotates CSRF token
     const okResult = await submitChangePassword(mockApi, {
       currentPassword: "old-example-password",
@@ -394,6 +439,133 @@ describe("Auth views (Login & Security 2FA modal)", () => {
     expect(afterRevokeOthers.revoked).toBe(2);
     expect(afterRevokeOthers.sessions).toHaveLength(1);
     expect(afterRevokeOthers.sessions[0].id).toBe(1);
+  });
+
+  it("refreshes active sessions after TOTP enable/disable succeed and skips refresh on error", async () => {
+    let sessionsOnServer: SessionInfoDTO[] = [
+      {
+        id: 1,
+        current: true,
+        user_agent: "Mozilla/5.0 Primary/1.0",
+        created_at: "2026-05-01T08:00:00Z",
+        last_seen_at: "2026-05-01T12:00:00Z",
+        expires_at: "2026-05-08T08:00:00Z"
+      },
+      {
+        id: 2,
+        current: false,
+        user_agent: "Mozilla/5.0 StaleDevice/1.0",
+        created_at: "2026-05-01T07:00:00Z",
+        last_seen_at: "2026-05-01T09:00:00Z",
+        expires_at: "2026-05-08T07:00:00Z"
+      }
+    ];
+    let failNextTotp = false;
+    const totpApi = new WaygateApiClient({
+      fetchImpl: async (input, init) => {
+        const url = typeof input === "string" ? input : input.toString();
+        const method = (init?.method ?? "GET").toUpperCase();
+        if (url === "/api/v1/auth/totp/enable" && method === "POST") {
+          if (failNextTotp) {
+            return new Response(
+              JSON.stringify({ code: "invalid_totp", error: "bad totp" }),
+              { status: 400, headers: { "content-type": "application/json" } }
+            );
+          }
+          // Backend revokes other sessions and rotates current session ID on enable
+          sessionsOnServer = [
+            { ...sessionsOnServer[0], id: 10, current: true }
+          ];
+          return new Response(
+            JSON.stringify({
+              totp_enabled: true,
+              recovery_codes: ["AAAA-BBBB-CCCC-DDDD"],
+              csrf_token: "csrf-after-totp-enable"
+            }),
+            { status: 200, headers: { "content-type": "application/json" } }
+          );
+        }
+        if (url === "/api/v1/auth/totp/disable" && method === "POST") {
+          if (failNextTotp) {
+            return new Response(
+              JSON.stringify({ code: "invalid_totp", error: "bad totp" }),
+              { status: 400, headers: { "content-type": "application/json" } }
+            );
+          }
+          // Backend rotates session ID again on disable
+          sessionsOnServer = [
+            { ...sessionsOnServer[0], id: 20, current: true }
+          ];
+          return new Response(
+            JSON.stringify({
+              totp_enabled: false,
+              csrf_token: "csrf-after-totp-disable"
+            }),
+            { status: 200, headers: { "content-type": "application/json" } }
+          );
+        }
+        if (url === "/api/v1/auth/sessions" && method === "GET") {
+          return new Response(JSON.stringify({ items: sessionsOnServer }), {
+            status: 200,
+            headers: { "content-type": "application/json" }
+          });
+        }
+        return new Response("{}", { status: 404 });
+      }
+    });
+    totpApi.setCsrfToken("csrf-initial");
+
+    let displayedSessions = [...sessionsOnServer];
+    const refreshPromises: Array<Promise<void>> = [];
+    const loadSessionsSpy = vi.fn(() => {
+      const p = totpApi.listSessions().then((res) => {
+        displayedSessions = res.items;
+      });
+      refreshPromises.push(p);
+      return p;
+    });
+
+    // Enable TOTP refreshes sessions so revoked/rotated entries stay accurate
+    const enableRes = await enableTotpAndRefreshSessions(
+      totpApi,
+      " 123456 ",
+      loadSessionsSpy
+    );
+    await Promise.all(refreshPromises);
+    expect(enableRes.totp_enabled).toBe(true);
+    expect(totpApi.getCsrfToken()).toBe("csrf-after-totp-enable");
+    expect(loadSessionsSpy).toHaveBeenCalledTimes(1);
+    expect(displayedSessions).toHaveLength(1);
+    expect(displayedSessions[0].id).toBe(10);
+
+    // Disable TOTP also refreshes sessions
+    const disableRes = await disableTotpAndRefreshSessions(
+      totpApi,
+      "example-password",
+      " 654321 ",
+      loadSessionsSpy
+    );
+    await Promise.all(refreshPromises);
+    expect(disableRes.totp_enabled).toBe(false);
+    expect(totpApi.getCsrfToken()).toBe("csrf-after-totp-disable");
+    expect(loadSessionsSpy).toHaveBeenCalledTimes(2);
+    expect(displayedSessions).toHaveLength(1);
+    expect(displayedSessions[0].id).toBe(20);
+
+    // Failed enable/disable must NOT invoke loadSessions
+    failNextTotp = true;
+    await expect(
+      enableTotpAndRefreshSessions(totpApi, "000000", loadSessionsSpy)
+    ).rejects.toThrow("bad totp");
+    await expect(
+      disableTotpAndRefreshSessions(
+        totpApi,
+        "example-password",
+        "000000",
+        loadSessionsSpy
+      )
+    ).rejects.toThrow("bad totp");
+    expect(loadSessionsSpy).toHaveBeenCalledTimes(2);
   });
 });
 
@@ -1336,6 +1508,170 @@ describe("NodesAuditPage", () => {
         writable: true
       });
     }
+  });
+
+  it("sets autoComplete=new-password on #wg-node-privkey, clears plaintext key on cancel, and ignores stale in-flight keygen races", async () => {
+    // 1. #wg-node-privkey renders password input with autocomplete="new-password"
+    const modalHtml = renderToStaticMarkup(
+      <NodesAuditPage
+        api={stubApi}
+        initialNodes={SAMPLE_NODES}
+        initialAudit={[]}
+        initialModalOpen={true}
+      />
+    );
+    const privKeyInput = modalHtml.match(/<input[^>]*id="wg-node-privkey"[^>]*>/);
+    expect(privKeyInput).not.toBeNull();
+    expect(privKeyInput?.[0]).toContain('type="password"');
+    expect(privKeyInput?.[0]).toMatch(/autocomplete="new-password"/i);
+
+    // 2. Controller state hygiene & async keygen race protection
+    type DeferredResponse = {
+      resolve: (res: Response) => void;
+      reject: (err: unknown) => void;
+    };
+    const pendingRequests: DeferredResponse[] = [];
+    const raceApi = new WaygateApiClient({
+      fetchImpl: (input, init) => {
+        const url = typeof input === "string" ? input : input.toString();
+        const method = (init?.method ?? "GET").toUpperCase();
+        if (url === "/api/v1/nodes/reality-keygen" && method === "POST") {
+          return new Promise<Response>((resolve, reject) => {
+            pendingRequests.push({ resolve, reject });
+          });
+        }
+        return Promise.resolve(new Response("{}", { status: 404 }));
+      }
+    });
+    raceApi.setCsrfToken("csrf-race");
+
+    const sessionRef = { current: 0 };
+    let modalOpen = false;
+    let editingOriginalNode: NodeDTO | null = null;
+    let nodeForm: NodeFormState = emptyNodeForm();
+    let keygenBusy = false;
+    let modalError: string | null = null;
+    let modalNotice: string | null = null;
+
+    const controller = createNodeModalController(raceApi, {
+      sessionRef,
+      setModalOpen: (next) => {
+        modalOpen = next;
+      },
+      setEditingOriginalNode: (next) => {
+        editingOriginalNode = next;
+      },
+      setNodeForm: (updater) => {
+        nodeForm = typeof updater === "function" ? updater(nodeForm) : updater;
+      },
+      setKeygenBusy: (next) => {
+        keygenBusy = next;
+      },
+      setModalError: (next) => {
+        modalError = next;
+      },
+      setModalNotice: (next) => {
+        modalNotice = next;
+      }
+    });
+
+    // Scenario A: Generating keys and then cancelling MUST clear reality_private_key and editingOriginalNode
+    controller.openEditNode(SAMPLE_NODES[0]);
+    expect(modalOpen).toBe(true);
+    expect(editingOriginalNode).toEqual(SAMPLE_NODES[0]);
+    const firstGen = controller.handleGenerateRealityKeys();
+    expect(keygenBusy).toBe(true);
+    pendingRequests[0].resolve(
+      new Response(
+        JSON.stringify({
+          private_key: "fixture-secret-key-a",
+          public_key: "fixture-pub-a",
+          short_id: "aabb1122"
+        }),
+        { status: 200, headers: { "content-type": "application/json" } }
+      )
+    );
+    await firstGen;
+    expect(nodeForm.reality_private_key).toBe("fixture-secret-key-a");
+    expect(keygenBusy).toBe(false);
+
+    controller.closeNodeModal();
+    expect(modalOpen).toBe(false);
+    expect(editingOriginalNode).toBeNull();
+    expect(nodeForm).toEqual(emptyNodeForm());
+    expect(nodeForm.reality_private_key).toBe("");
+    expect(modalNotice).toBeNull();
+    expect(modalError).toBeNull();
+
+    // Scenario B: In-flight keygen resolving AFTER close + reopen MUST NOT leak into the reopened modal
+    controller.openEditNode(SAMPLE_NODES[0]);
+    const staleGen = controller.handleGenerateRealityKeys();
+    expect(keygenBusy).toBe(true);
+    expect(pendingRequests).toHaveLength(2);
+
+    controller.closeNodeModal();
+    expect(keygenBusy).toBe(false);
+    expect(nodeForm.reality_private_key).toBe("");
+
+    controller.openCreateNode();
+    expect(modalOpen).toBe(true);
+    expect(nodeForm.reality_private_key).toBe("");
+    expect(nodeForm.reality_public_key).toBe("");
+    expect(nodeForm.reality_short_id).toBe("");
+
+    pendingRequests[1].resolve(
+      new Response(
+        JSON.stringify({
+          private_key: "fixture-stale-priv-leak",
+          public_key: "fixture-stale-pub-leak",
+          short_id: "deadbeef"
+        }),
+        { status: 200, headers: { "content-type": "application/json" } }
+      )
+    );
+    await staleGen;
+    expect(nodeForm.reality_private_key).toBe("");
+    expect(nodeForm.reality_public_key).toBe("");
+    expect(nodeForm.reality_short_id).toBe("");
+    expect(modalNotice).toBeNull();
+    expect(modalError).toBeNull();
+
+    // Scenario C: Stale keygen finishing/failing while a newer modal session's keygen is in-flight
+    // MUST NOT clear keygenBusy or overwrite modalError of the active session
+    const slowOldGen = controller.handleGenerateRealityKeys();
+    expect(keygenBusy).toBe(true);
+    expect(pendingRequests).toHaveLength(3);
+
+    controller.openEditNode(SAMPLE_NODES[1]);
+    expect(keygenBusy).toBe(false);
+    const activeNewGen = controller.handleGenerateRealityKeys();
+    expect(keygenBusy).toBe(true);
+    expect(pendingRequests).toHaveLength(4);
+
+    pendingRequests[2].reject(new Error("stale network failure"));
+    await slowOldGen;
+    expect(keygenBusy).toBe(true);
+    expect(modalError).toBeNull();
+    expect(nodeForm.reality_private_key).toBe("");
+
+    pendingRequests[3].resolve(
+      new Response(
+        JSON.stringify({
+          private_key: "fixture-fresh-priv-c",
+          public_key: "fixture-fresh-pub-c",
+          short_id: "cafe3344"
+        }),
+        { status: 200, headers: { "content-type": "application/json" } }
+      )
+    );
+    await activeNewGen;
+    expect(keygenBusy).toBe(false);
+    expect(modalError).toBeNull();
+    expect(nodeForm.id).toBe(SAMPLE_NODES[1].id);
+    expect(nodeForm.reality_private_key).toBe("fixture-fresh-priv-c");
+    expect(nodeForm.reality_public_key).toBe("fixture-fresh-pub-c");
+    expect(nodeForm.reality_short_id).toBe("cafe3344");
+    expect(modalNotice).toContain("Ключи REALITY сгенерированы");
   });
 });
 

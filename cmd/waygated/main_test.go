@@ -1585,7 +1585,59 @@ func TestPKIRotateNodeCLI(t *testing.T) {
 		}
 	}
 
-	// 2. Rotate with explicit SAN override & --days 0 (pki.DefaultLeafValidity = 3y).
+	// 2a. Rotate passing only --dns: preserves existing management IP SANs while updating DNS SANs.
+	out.Reset()
+	errBuf.Reset()
+	if code := run([]string{
+		"pki", "rotate-node",
+		"--pki-dir", pkiDir,
+		"--out-dir", outDir,
+		"--name", "exit-1",
+		"--dns", "updated.example.com",
+	}, nil, &out, &errBuf, noEnv); code != 0 {
+		t.Fatalf("pki rotate-node (--dns only) failed (%d): %s", code, errBuf.String())
+	}
+	dnsOnlyInfo, err := pki.InspectCertFile(certPath, time.Now().UTC())
+	if err != nil {
+		t.Fatalf("InspectCertFile(dns-only): %v", err)
+	}
+	if dnsOnlyInfo.SerialHex == rotInfo.SerialHex {
+		t.Fatalf("expected new serial on --dns-only rotation")
+	}
+	if len(dnsOnlyInfo.IPAddresses) != 2 || dnsOnlyInfo.IPAddresses[0] != "10.250.0.1" || dnsOnlyInfo.IPAddresses[1] != "fd00:db8::1" {
+		t.Fatalf("--dns-only rotation stripped IP SANs: got %v, want [10.250.0.1 fd00:db8::1]", dnsOnlyInfo.IPAddresses)
+	}
+	if len(dnsOnlyInfo.DNSNames) != 1 || dnsOnlyInfo.DNSNames[0] != "updated.example.com" {
+		t.Fatalf("--dns-only rotation DNS SANs = %v, want [updated.example.com]", dnsOnlyInfo.DNSNames)
+	}
+
+	// 2b. Rotate passing only --ip: preserves existing DNS SANs while updating IP SANs.
+	out.Reset()
+	errBuf.Reset()
+	if code := run([]string{
+		"pki", "rotate-node",
+		"--pki-dir", pkiDir,
+		"--out-dir", outDir,
+		"--name", "exit-1",
+		"--ip", "10.250.0.9",
+	}, nil, &out, &errBuf, noEnv); code != 0 {
+		t.Fatalf("pki rotate-node (--ip only) failed (%d): %s", code, errBuf.String())
+	}
+	ipOnlyInfo, err := pki.InspectCertFile(certPath, time.Now().UTC())
+	if err != nil {
+		t.Fatalf("InspectCertFile(ip-only): %v", err)
+	}
+	if ipOnlyInfo.SerialHex == dnsOnlyInfo.SerialHex {
+		t.Fatalf("expected new serial on --ip-only rotation")
+	}
+	if len(ipOnlyInfo.IPAddresses) != 1 || ipOnlyInfo.IPAddresses[0] != "10.250.0.9" {
+		t.Fatalf("--ip-only rotation IP SANs = %v, want [10.250.0.9]", ipOnlyInfo.IPAddresses)
+	}
+	if len(ipOnlyInfo.DNSNames) != 1 || ipOnlyInfo.DNSNames[0] != "updated.example.com" {
+		t.Fatalf("--ip-only rotation stripped DNS SANs: got %v, want [updated.example.com]", ipOnlyInfo.DNSNames)
+	}
+
+	// 2c. Rotate with explicit SAN override & --days 0 (pki.DefaultLeafValidity = 3y).
 	out.Reset()
 	errBuf.Reset()
 	if code := run([]string{
@@ -1603,7 +1655,7 @@ func TestPKIRotateNodeCLI(t *testing.T) {
 	if err != nil {
 		t.Fatalf("InspectCertFile(override): %v", err)
 	}
-	if overrideInfo.SerialHex == rotInfo.SerialHex {
+	if overrideInfo.SerialHex == ipOnlyInfo.SerialHex {
 		t.Fatalf("expected new serial on explicit override rotation")
 	}
 	if len(overrideInfo.IPAddresses) != 1 || overrideInfo.IPAddresses[0] != "10.250.0.99" ||
@@ -1613,6 +1665,23 @@ func TestPKIRotateNodeCLI(t *testing.T) {
 	if overrideInfo.DaysRemaining < 1090 || overrideInfo.DaysRemaining > 1096 {
 		t.Fatalf("default validity days = %.2f, want ~1095", overrideInfo.DaysRemaining)
 	}
+
+	// 2d. Corrupt existing .crt fails closed when either --ip or --dns is omitted (must not silently drop SANs).
+	corruptCertPath := filepath.Join(outDir, "corrupt-node.crt")
+	if err := os.WriteFile(corruptCertPath, []byte("not-a-valid-pem-cert"), 0o600); err != nil {
+		t.Fatalf("write corrupt cert: %v", err)
+	}
+	for _, partialArgs := range [][]string{
+		{"pki", "rotate-node", "--pki-dir", pkiDir, "--out-dir", outDir, "--name", "corrupt-node", "--dns", "updated.example.com"},
+		{"pki", "rotate-node", "--pki-dir", pkiDir, "--out-dir", outDir, "--name", "corrupt-node", "--ip", "10.250.0.10"},
+	} {
+		out.Reset()
+		errBuf.Reset()
+		if code := run(partialArgs, nil, &out, &errBuf, noEnv); code != 1 {
+			t.Fatalf("corrupt existing cert %v exited %d, want 1 (stderr=%q)", partialArgs, code, errBuf.String())
+		}
+	}
+	_ = os.Remove(corruptCertPath)
 
 	// 3. Usage errors: missing existing cert with no SANs, out-of-range --days, bad IP, bad node name.
 	for _, badArgs := range [][]string{
@@ -1649,6 +1718,23 @@ func TestPKIRotateNodeCLI(t *testing.T) {
 	gotSentinel, _ := os.ReadFile(sentinel)
 	if string(gotSentinel) != "untouched" {
 		t.Fatalf("symlink sentinel was modified: %q", string(gotSentinel))
+	}
+
+	symCert := filepath.Join(outDir, "sym-cert-node.crt")
+	if err := os.Symlink(sentinel, symCert); err != nil {
+		t.Fatalf("symlink symCert: %v", err)
+	}
+	out.Reset()
+	errBuf.Reset()
+	if code := run([]string{
+		"pki", "rotate-node", "--pki-dir", pkiDir, "--out-dir", outDir,
+		"--name", "sym-cert-node", "--dns", "updated.example.com",
+	}, nil, &out, &errBuf, noEnv); code != 1 {
+		t.Fatalf("expected symlink cert target to fail with exit 1, got %d", code)
+	}
+	gotSentinel, _ = os.ReadFile(sentinel)
+	if string(gotSentinel) != "untouched" {
+		t.Fatalf("symlink cert sentinel was modified: %q", string(gotSentinel))
 	}
 
 	symOut := filepath.Join(dir, "sym-out")

@@ -296,7 +296,7 @@ func TestSystemdUnitTemplates(t *testing.T) {
 			wantUser:      "waygate-agent",
 			wantGroup:     "xray",
 			wantExecStart: "/usr/local/bin/waygate-agent serve --config /etc/waygate-agent/agent.json",
-			wantMemoryMax: "128M",
+			wantMemoryMax: "256M",
 			wantRWPaths:   []string{"/etc/xray", "/var/lib/waygate-agent"},
 			wantROPaths:   []string{"/etc/waygate-agent"},
 			mustContainDirs: []string{

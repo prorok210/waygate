@@ -453,8 +453,8 @@ func runPKIRotateNode(args []string, stdout, stderr io.Writer, lookupEnv func(st
 	fs.StringVar(&pkiDirFlag, "pki-dir", "", "Directory containing CA cert/key (ca.crt, ca.key)")
 	fs.StringVar(&outDir, "out-dir", "", "Output directory for <node>.crt and <node>.key (default: <pki-dir>/nodes)")
 	fs.StringVar(&nodeName, "name", "", "Node name (CN and output filename stem)")
-	fs.Var(&ipFlags, "ip", "Node IP SAN(s), comma-separated or repeated (preserves existing SANs if omitted)")
-	fs.Var(&dnsFlags, "dns", "Optional node DNS SAN(s), comma-separated or repeated (preserves existing SANs if omitted)")
+	fs.Var(&ipFlags, "ip", "Node IP SAN(s), comma-separated or repeated (preserves existing IP SANs if omitted)")
+	fs.Var(&dnsFlags, "dns", "Optional node DNS SAN(s), comma-separated or repeated (preserves existing DNS SANs if omitted)")
 	fs.IntVar(&days, "days", 0, "Certificate validity in days (0 = default 3 years, or 1..3650)")
 
 	if err := fs.Parse(args); err != nil {
@@ -521,32 +521,33 @@ func runPKIRotateNode(args []string, stdout, stderr io.Writer, lookupEnv func(st
 	}
 
 	var (
-		ipSANs  []netip.Addr
-		dnsSANs []string
+		ipSANs  = parsedIPFlags
+		dnsSANs = append([]string(nil), dnsFlags...)
 	)
-	if len(ipFlags) == 0 && len(dnsFlags) == 0 {
+	if len(ipFlags) == 0 || len(dnsFlags) == 0 {
 		if _, lerr := os.Lstat(certPath); lerr == nil {
 			existing, ierr := pki.InspectCertFile(certPath, time.Now().UTC())
 			if ierr != nil {
 				return fmt.Errorf("inspect existing node certificate: %w", ierr)
 			}
-			for _, rawIP := range existing.IPAddresses {
-				addr, perr := netip.ParseAddr(rawIP)
-				if perr != nil || !addr.IsValid() || addr.Zone() != "" {
-					return fmt.Errorf("existing certificate has invalid IP SAN %q", rawIP)
+			if len(ipFlags) == 0 {
+				for _, rawIP := range existing.IPAddresses {
+					addr, perr := netip.ParseAddr(rawIP)
+					if perr != nil || !addr.IsValid() || addr.Zone() != "" {
+						return fmt.Errorf("existing certificate has invalid IP SAN %q", rawIP)
+					}
+					ipSANs = append(ipSANs, addr.Unmap())
 				}
-				ipSANs = append(ipSANs, addr.Unmap())
 			}
-			dnsSANs = append(dnsSANs, existing.DNSNames...)
+			if len(dnsFlags) == 0 {
+				dnsSANs = append(dnsSANs, existing.DNSNames...)
+			}
 		} else if !errors.Is(lerr, os.ErrNotExist) {
 			return lerr
 		}
-		if len(ipSANs) == 0 && len(dnsSANs) == 0 {
-			return usageError{errors.New("at least one --ip or --dns SAN is required (or an existing node certificate with SANs)")}
-		}
-	} else {
-		ipSANs = parsedIPFlags
-		dnsSANs = append([]string(nil), dnsFlags...)
+	}
+	if len(ipSANs) == 0 && len(dnsSANs) == 0 {
+		return usageError{errors.New("at least one --ip or --dns SAN is required (or an existing node certificate with SANs)")}
 	}
 
 	ca, err := pki.LoadCA(filepath.Join(cleanPKIDir, "ca.crt"), filepath.Join(cleanPKIDir, "ca.key"))
