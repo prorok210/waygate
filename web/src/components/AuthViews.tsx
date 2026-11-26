@@ -4,6 +4,7 @@ import type { AdminDTO, TOTPSetupResponse } from "../api/types";
 import { copyTextToClipboard, type ThemeMode } from "../utils/format";
 import { CopyIcon, LockIcon, MoonIcon, ShieldIcon, SunIcon } from "./Icons";
 import { Modal } from "./Modal";
+import { SafeQrImage } from "./SafeQrImage";
 
 interface LoginScreenProps {
   api: WaygateApiClient;
@@ -213,6 +214,7 @@ interface SecurityModalProps {
   api: WaygateApiClient;
   onClose: () => void;
   onAdminUpdated: (admin: AdminDTO) => void;
+  initialSetupData?: TOTPSetupResponse | null;
 }
 
 export function SecuritySettingsModal({
@@ -220,9 +222,10 @@ export function SecuritySettingsModal({
   admin,
   api,
   onClose,
-  onAdminUpdated
+  onAdminUpdated,
+  initialSetupData = null
 }: SecurityModalProps) {
-  const [setupData, setSetupData] = useState<TOTPSetupResponse | null>(null);
+  const [setupData, setSetupData] = useState<TOTPSetupResponse | null>(initialSetupData);
   const [enableCode, setEnableCode] = useState("");
   const [recoveryCodes, setRecoveryCodes] = useState<string[] | null>(null);
   const [disablePassword, setDisablePassword] = useState("");
@@ -371,6 +374,12 @@ export function SecuritySettingsModal({
             </div>
           ) : (
             <form className="wg-form" onSubmit={handleEnableTotp}>
+              {setupData.qr_svg ? (
+                <div className="wg-field">
+                  <label>QR-код для приложения-аутентификатора</label>
+                  <SafeQrImage qrSvg={setupData.qr_svg} alt="TOTP QR" />
+                </div>
+              ) : null}
               <div className="wg-field">
                 <label>Секретный ключ (Base32)</label>
                 <div className="wg-btn-group">

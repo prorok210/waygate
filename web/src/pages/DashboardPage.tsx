@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import type { WaygateApiClient } from "../api/client";
 import type {
   AlertEventDTO,
@@ -76,6 +76,70 @@ function emptyRuleForm(): RuleFormState {
   };
 }
 
+export function isRuleMuted(
+  rule: Pick<AlertRuleDTO, "muted_until">,
+  nowMs: number = Date.now()
+): boolean {
+  if (!rule.muted_until) {
+    return false;
+  }
+  const mutedUntilMs = Date.parse(rule.muted_until);
+  return Number.isFinite(mutedUntilMs) && mutedUntilMs > nowMs;
+}
+
+export interface DashboardRefreshResult {
+  summary: MetricsSummaryDTO;
+  rules: AlertRuleDTO[];
+  events: AlertEventDTO[];
+  nextNodeId: number | null;
+  timeseries: MetricsTimeseriesDTO | null;
+  timeseriesError: string | null;
+}
+
+export async function refreshDashboardWithSeries(
+  api: WaygateApiClient,
+  options: {
+    eventStateFilter: string;
+    selectedNodeId: number | null;
+    range: TimeseriesRange;
+  }
+): Promise<DashboardRefreshResult> {
+  const [summary, rulesRes, eventsRes] = await Promise.all([
+    api.getMetricsSummary(),
+    api.listAlertRules(),
+    api.listAlertEvents({
+      state: options.eventStateFilter === "all" ? undefined : options.eventStateFilter,
+      limit: 50
+    })
+  ]);
+
+  const nextNodeId =
+    options.selectedNodeId !== null &&
+    summary.nodes.some((n) => n.node_id === options.selectedNodeId)
+      ? options.selectedNodeId
+      : (summary.nodes[0]?.node_id ?? null);
+
+  let timeseries: MetricsTimeseriesDTO | null = null;
+  let timeseriesError: string | null = null;
+  if (nextNodeId !== null) {
+    try {
+      timeseries = await api.getMetricsTimeseries(nextNodeId, options.range);
+    } catch (err) {
+      timeseriesError =
+        err instanceof Error ? err.message : "Не удалось загрузить временные ряды";
+    }
+  }
+
+  return {
+    summary,
+    rules: rulesRes.items,
+    events: eventsRes.items,
+    nextNodeId,
+    timeseries,
+    timeseriesError
+  };
+}
+
 export function DashboardPage({
   api,
   initialSummary = null,
@@ -104,6 +168,9 @@ export function DashboardPage({
   const [ruleModalOpen, setRuleModalOpen] = useState(false);
   const [ruleForm, setRuleForm] = useState<RuleFormState>(emptyRuleForm());
   const [savingRule, setSavingRule] = useState(false);
+  const skipSeriesEffectKeyRef = useRef<string | null>(
+    initialTimeseries ? `${initialTimeseries.node_id}:${initialTimeseries.range}` : null
+  );
 
   const loadDashboard = useCallback(async () => {
     setLoading(true);
@@ -148,6 +215,39 @@ export function DashboardPage({
     [api]
   );
 
+  const handleRefresh = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const result = await refreshDashboardWithSeries(api, {
+        eventStateFilter,
+        selectedNodeId,
+        range
+      });
+      setSummary(result.summary);
+      onAlertCountChange?.(result.summary.active_alerts_count);
+      setRules(result.rules);
+      setEvents(result.events);
+      if (result.nextNodeId !== selectedNodeId) {
+        skipSeriesEffectKeyRef.current =
+          result.nextNodeId !== null ? `${result.nextNodeId}:${range}` : null;
+      }
+      setSelectedNodeId(result.nextNodeId);
+      if (result.nextNodeId === null) {
+        setTimeseries(null);
+      } else if (result.timeseries) {
+        setTimeseries(result.timeseries);
+      }
+      if (result.timeseriesError) {
+        setError(result.timeseriesError);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Не удалось загрузить мониторинг");
+    } finally {
+      setLoading(false);
+    }
+  }, [api, eventStateFilter, onAlertCountChange, range, selectedNodeId]);
+
   useEffect(() => {
     if (!initialSummary) {
       void loadDashboard();
@@ -156,17 +256,16 @@ export function DashboardPage({
 
   useEffect(() => {
     if (selectedNodeId === null) {
+      setTimeseries(null);
       return;
     }
-    if (
-      initialTimeseries &&
-      initialTimeseries.node_id === selectedNodeId &&
-      initialTimeseries.range === range
-    ) {
+    const key = `${selectedNodeId}:${range}`;
+    if (skipSeriesEffectKeyRef.current === key) {
+      skipSeriesEffectKeyRef.current = null;
       return;
     }
     void loadSeries(selectedNodeId, range);
-  }, [selectedNodeId, range, initialTimeseries, loadSeries]);
+  }, [selectedNodeId, range, loadSeries]);
 
   function openCreateRule() {
     setRuleForm(emptyRuleForm());
@@ -183,7 +282,7 @@ export function DashboardPage({
       duration_sec: String(rule.duration_sec),
       severity: rule.severity,
       enabled: rule.enabled,
-      muted_until: toDatetimeLocalValue(rule.muted_until)
+      muted_until: isRuleMuted(rule) ? toDatetimeLocalValue(rule.muted_until) : ""
     });
     setRuleModalOpen(true);
   }
@@ -346,7 +445,7 @@ export function DashboardPage({
             type="button"
             className="wg-btn wg-btn-sm"
             disabled={loading}
-            onClick={() => void loadDashboard()}
+            onClick={() => void handleRefresh()}
           >
             <RefreshIcon size={14} />
             {loading ? "Обновление…" : "Обновить"}
@@ -629,65 +728,66 @@ export function DashboardPage({
                   </tr>
                 </thead>
                 <tbody>
-                  {rules.map((rule) => (
-                    <tr key={rule.id}>
-                      <td>
-                        <strong>{rule.name}</strong>
-                        <div className="wg-small wg-muted">
-                          {rule.severity} · {rule.duration_sec}s
-                          {rule.muted_until
-                            ? ` · mute до ${formatDateTime(rule.muted_until)}`
-                            : ""}
-                        </div>
-                      </td>
-                      <td className="wg-mono wg-small">
-                        {rule.metric} {rule.operator} {rule.threshold}
-                      </td>
-                      <td>
-                        <span
-                          className={`wg-badge ${
-                            rule.enabled ? "wg-badge-ok" : "wg-badge-warn"
-                          }`}
-                        >
-                          {rule.enabled ? "Вкл" : "Выкл"}
-                        </span>
-                      </td>
-                      <td>
-                        <div className="wg-btn-group">
-                          <button
-                            type="button"
-                            className="wg-btn wg-btn-sm"
-                            onClick={() => openEditRule(rule)}
+                  {rules.map((rule) => {
+                    const muted = isRuleMuted(rule);
+                    return (
+                      <tr key={rule.id}>
+                        <td>
+                          <strong>{rule.name}</strong>
+                          <div className="wg-small wg-muted">
+                            {rule.severity} · {rule.duration_sec}s
+                            {muted && rule.muted_until
+                              ? ` · mute до ${formatDateTime(rule.muted_until)}`
+                              : ""}
+                          </div>
+                        </td>
+                        <td className="wg-mono wg-small">
+                          {rule.metric} {rule.operator} {rule.threshold}
+                        </td>
+                        <td>
+                          <span
+                            className={`wg-badge ${
+                              rule.enabled ? "wg-badge-ok" : "wg-badge-warn"
+                            }`}
                           >
-                            Изм.
-                          </button>
-                          <button
-                            type="button"
-                            className="wg-btn wg-btn-sm"
-                            onClick={() =>
-                              void handleQuickMute(rule, rule.muted_until ? 0 : 1)
-                            }
-                          >
-                            {rule.muted_until ? "Unmute" : "Mute 1ч"}
-                          </button>
-                          <button
-                            type="button"
-                            className="wg-btn wg-btn-sm"
-                            onClick={() => void handleToggleRuleEnabled(rule)}
-                          >
-                            {rule.enabled ? "Выкл" : "Вкл"}
-                          </button>
-                          <button
-                            type="button"
-                            className="wg-btn wg-btn-danger wg-btn-sm"
-                            onClick={() => void handleDeleteRule(rule)}
-                          >
-                            Удалить
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
+                            {rule.enabled ? "Вкл" : "Выкл"}
+                          </span>
+                        </td>
+                        <td>
+                          <div className="wg-btn-group">
+                            <button
+                              type="button"
+                              className="wg-btn wg-btn-sm"
+                              onClick={() => openEditRule(rule)}
+                            >
+                              Изм.
+                            </button>
+                            <button
+                              type="button"
+                              className="wg-btn wg-btn-sm"
+                              onClick={() => void handleQuickMute(rule, muted ? 0 : 1)}
+                            >
+                              {muted ? "Unmute" : "Mute 1ч"}
+                            </button>
+                            <button
+                              type="button"
+                              className="wg-btn wg-btn-sm"
+                              onClick={() => void handleToggleRuleEnabled(rule)}
+                            >
+                              {rule.enabled ? "Выкл" : "Вкл"}
+                            </button>
+                            <button
+                              type="button"
+                              className="wg-btn wg-btn-danger wg-btn-sm"
+                              onClick={() => void handleDeleteRule(rule)}
+                            >
+                              Удалить
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>

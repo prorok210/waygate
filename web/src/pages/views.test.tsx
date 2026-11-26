@@ -18,14 +18,20 @@ import type {
 } from "../api/types";
 import { LoginScreen, SecuritySettingsModal } from "../components/AuthViews";
 import { SafeQrImage } from "../components/SafeQrImage";
-import { DashboardPage } from "./DashboardPage";
+import { DashboardPage, isRuleMuted, refreshDashboardWithSeries } from "./DashboardPage";
 import {
+  buildLatestByNodeFamily,
   buildRotationPlanPayload,
   canCutoverRotation,
   canGateRotation,
   canRollbackRotation,
   canVerifyRotation,
+  fetchIpChecksHistory,
+  fetchLatestIpChecksForNodes,
+  IP_CHECKS_HISTORY_LIMIT,
+  IP_CHECKS_LATEST_GLOBAL_LIMIT,
   IpProvidersPage,
+  parseFilterNodeId,
   PROVIDER_FIELDS
 } from "./IpProvidersPage";
 import {
@@ -136,6 +142,69 @@ describe("Auth views (Login & Security 2FA modal)", () => {
     );
     expect(enabledHtml).toContain("2FA включена");
     expect(enabledHtml).toContain("Отключить 2FA");
+  });
+
+  it("renders SafeQrImage safely during TOTP setup when qr_svg is provided, blocks unsafe SVG, and stays backwards-compatible when absent", () => {
+    const validQrSvg =
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 29 29"><rect width="100%" height="100%" fill="#ffffff"/><path fill="#000000" d="M2 2h5v5h-5z"/></svg>';
+
+    const withQrHtml = renderToStaticMarkup(
+      <SecuritySettingsModal
+        open={true}
+        admin={{ id: 1, username: "operator", totp_enabled: false }}
+        api={stubApi}
+        onClose={() => undefined}
+        onAdminUpdated={() => undefined}
+        initialSetupData={{
+          secret: "AAAA2222BBBB3333",
+          otpauth_uri: "otpauth://totp/waygate:operator?secret=AAAA2222BBBB3333&issuer=waygate",
+          qr_svg: validQrSvg
+        }}
+      />
+    );
+    expect(withQrHtml).toContain("AAAA2222BBBB3333");
+    expect(withQrHtml).toContain(
+      "otpauth://totp/waygate:operator?secret=AAAA2222BBBB3333&amp;issuer=waygate"
+    );
+    expect(withQrHtml).toContain('alt="TOTP QR"');
+    expect(withQrHtml).toContain("data:image/svg+xml;charset=utf-8,");
+
+    const maliciousQrHtml = renderToStaticMarkup(
+      <SecuritySettingsModal
+        open={true}
+        admin={{ id: 1, username: "operator", totp_enabled: false }}
+        api={stubApi}
+        onClose={() => undefined}
+        onAdminUpdated={() => undefined}
+        initialSetupData={{
+          secret: "AAAA2222BBBB3333",
+          otpauth_uri: "otpauth://totp/waygate:operator?secret=AAAA2222BBBB3333&issuer=waygate",
+          qr_svg: '<svg><script>alert("xss")</script></svg>'
+        }}
+      />
+    );
+    expect(maliciousQrHtml).not.toContain("<script");
+    expect(maliciousQrHtml).not.toContain("data:image/svg+xml");
+    expect(maliciousQrHtml).toContain("отклонён проверкой безопасности");
+    expect(maliciousQrHtml).toContain("AAAA2222BBBB3333");
+
+    const withoutQrHtml = renderToStaticMarkup(
+      <SecuritySettingsModal
+        open={true}
+        admin={{ id: 1, username: "operator", totp_enabled: false }}
+        api={stubApi}
+        onClose={() => undefined}
+        onAdminUpdated={() => undefined}
+        initialSetupData={{
+          secret: "AAAA2222BBBB3333",
+          otpauth_uri: "otpauth://totp/waygate:operator?secret=AAAA2222BBBB3333&issuer=waygate"
+        }}
+      />
+    );
+    expect(withoutQrHtml).toContain("AAAA2222BBBB3333");
+    expect(withoutQrHtml).not.toContain('alt="TOTP QR"');
+    expect(withoutQrHtml).not.toContain("wg-qr-box");
+    expect(withoutQrHtml).not.toContain("отклонён проверкой безопасности");
   });
 });
 
@@ -268,6 +337,161 @@ describe("DashboardPage (Metrics, Charts, Alerts)", () => {
     expect(html).toContain("High CPU");
     expect(html).toContain("firing · critical");
     expect(html).toContain("Mute 1ч");
+  });
+
+  it("treats expired muted_until as unmuted and active future muted_until as muted", () => {
+    const fixedNow = Date.parse("2026-06-01T12:00:00Z");
+    expect(isRuleMuted({ muted_until: null }, fixedNow)).toBe(false);
+    expect(isRuleMuted({ muted_until: "" }, fixedNow)).toBe(false);
+    expect(isRuleMuted({ muted_until: "not-a-timestamp" }, fixedNow)).toBe(false);
+    expect(isRuleMuted({ muted_until: "2026-06-01T11:59:59Z" }, fixedNow)).toBe(false);
+    expect(isRuleMuted({ muted_until: "2026-06-01T12:00:00Z" }, fixedNow)).toBe(false);
+    expect(isRuleMuted({ muted_until: "2026-06-01T12:00:01Z" }, fixedNow)).toBe(true);
+
+    const expiredRule: AlertRuleDTO = {
+      id: 11,
+      name: "Expired Mute Rule",
+      metric: "cpu_pct",
+      operator: ">=",
+      threshold: 90,
+      duration_sec: 60,
+      severity: "warning",
+      enabled: true,
+      muted_until: "2020-01-01T00:00:00Z"
+    };
+    const expiredHtml = renderToStaticMarkup(
+      <DashboardPage
+        api={stubApi}
+        initialSummary={{ nodes: [], active_alerts_count: 0, total_users: 0, active_users: 0 }}
+        initialRules={[expiredRule]}
+        initialEvents={[]}
+      />
+    );
+    expect(expiredHtml).toContain("Expired Mute Rule");
+    expect(expiredHtml).toContain("Mute 1ч");
+    expect(expiredHtml).not.toContain("Unmute");
+    expect(expiredHtml).not.toContain("mute до 2020-01-01");
+
+    const activeMuteRule: AlertRuleDTO = {
+      ...expiredRule,
+      id: 12,
+      name: "Active Mute Rule",
+      muted_until: "2099-01-01T00:00:00Z"
+    };
+    const activeMuteHtml = renderToStaticMarkup(
+      <DashboardPage
+        api={stubApi}
+        initialSummary={{ nodes: [], active_alerts_count: 0, total_users: 0, active_users: 0 }}
+        initialRules={[activeMuteRule]}
+        initialEvents={[]}
+      />
+    );
+    expect(activeMuteHtml).toContain("Active Mute Rule");
+    expect(activeMuteHtml).toContain("Unmute");
+    expect(activeMuteHtml).toContain("mute до 2099-01-01 00:00:00 UTC");
+    expect(activeMuteHtml).not.toContain("Mute 1ч");
+  });
+
+  it("refreshes both dashboard data and active node timeseries on Refresh", async () => {
+    const requestedUrls: string[] = [];
+    const mockApi = new WaygateApiClient({
+      fetchImpl: async (input) => {
+        const url = typeof input === "string" ? input : input.toString();
+        requestedUrls.push(url);
+        if (url === "/api/v1/metrics/summary") {
+          return new Response(
+            JSON.stringify({
+              nodes: [
+                {
+                  node_id: 2,
+                  name: "exit-1",
+                  role: "exit",
+                  enabled: true,
+                  xray_up: true,
+                  active_users: 5,
+                  cpu_pct: 15,
+                  mem_used_bytes: 256,
+                  mem_total_bytes: 1024,
+                  net_rx_bps: 100,
+                  net_tx_bps: 200,
+                  disk_used_pct: 20,
+                  load1: 0.2,
+                  last_seen_at: "2026-06-01T12:00:00Z",
+                  last_xray_version: "25.3.6",
+                  last_error: ""
+                }
+              ],
+              active_alerts_count: 0,
+              total_users: 5,
+              active_users: 5
+            }),
+            { status: 200, headers: { "content-type": "application/json" } }
+          );
+        }
+        if (url === "/api/v1/alerts/rules") {
+          return new Response(JSON.stringify({ items: [] }), {
+            status: 200,
+            headers: { "content-type": "application/json" }
+          });
+        }
+        if (url.startsWith("/api/v1/alerts/events")) {
+          return new Response(JSON.stringify({ items: [] }), {
+            status: 200,
+            headers: { "content-type": "application/json" }
+          });
+        }
+        if (url.startsWith("/api/v1/metrics/timeseries")) {
+          return new Response(
+            JSON.stringify({
+              node_id: 2,
+              range: "24h",
+              points: [
+                {
+                  ts: 1714560000,
+                  cpu_pct: 15,
+                  mem_used_bytes: 256,
+                  mem_total_bytes: 1024,
+                  net_rx_bps: 100,
+                  net_tx_bps: 200,
+                  disk_used_pct: 20,
+                  load1: 0.2,
+                  xray_up_ratio: 1,
+                  active_users: 5
+                }
+              ]
+            }),
+            { status: 200, headers: { "content-type": "application/json" } }
+          );
+        }
+        return new Response("{}", { status: 404 });
+      }
+    });
+
+    const refreshed = await refreshDashboardWithSeries(mockApi, {
+      eventStateFilter: "firing",
+      selectedNodeId: 2,
+      range: "24h"
+    });
+
+    expect(requestedUrls).toContain("/api/v1/metrics/summary");
+    expect(requestedUrls).toContain("/api/v1/alerts/rules");
+    expect(requestedUrls).toContain("/api/v1/alerts/events?state=firing&limit=50");
+    expect(requestedUrls).toContain("/api/v1/metrics/timeseries?node_id=2&range=24h");
+    expect(refreshed.nextNodeId).toBe(2);
+    expect(refreshed.timeseries?.node_id).toBe(2);
+    expect(refreshed.timeseries?.range).toBe("24h");
+    expect(refreshed.timeseries?.points).toHaveLength(1);
+    expect(refreshed.timeseriesError).toBeNull();
+
+    // When a previously selected node no longer exists, Refresh falls back to first available node.
+    requestedUrls.length = 0;
+    const fallbackRefreshed = await refreshDashboardWithSeries(mockApi, {
+      eventStateFilter: "all",
+      selectedNodeId: 999,
+      range: "24h"
+    });
+    expect(fallbackRefreshed.nextNodeId).toBe(2);
+    expect(requestedUrls).toContain("/api/v1/metrics/timeseries?node_id=2&range=24h");
   });
 });
 
@@ -929,5 +1153,105 @@ describe("IpProvidersPage (IP Health, Providers, Rotation Wizard)", () => {
     );
     expect(hetznerModalHtml).toContain('id="wg-prov-key-home_location"');
     expect(hetznerModalHtml).toContain("Home Location");
+  });
+
+  it("forwards node_id to listIpChecks and fetches latest per-node status reliably beyond row 50", async () => {
+    expect(parseFilterNodeId("all")).toBeUndefined();
+    expect(parseFilterNodeId("")).toBeUndefined();
+    expect(parseFilterNodeId("0")).toBeUndefined();
+    expect(parseFilterNodeId("abc")).toBeUndefined();
+    expect(parseFilterNodeId("2")).toBe(2);
+
+    const requestedUrls: string[] = [];
+    const node2Check: IPCheckDTO = {
+      id: 700,
+      node_id: 2,
+      node_name: "exit-1",
+      ip: "203.0.113.20",
+      family: "ipv4",
+      port: 443,
+      ok: true,
+      rtt_ms: 22,
+      detail: "tls ok",
+      checked_at: "2026-06-01T10:00:00Z"
+    };
+    const node2V6Check: IPCheckDTO = {
+      id: 701,
+      node_id: 2,
+      node_name: "exit-1",
+      ip: "2001:db8::20",
+      family: "ipv6",
+      port: 443,
+      ok: true,
+      rtt_ms: 25,
+      detail: "tls ok",
+      checked_at: "2026-06-01T10:00:01Z"
+    };
+    const saturatedNode1Checks: IPCheckDTO[] = Array.from(
+      { length: IP_CHECKS_LATEST_GLOBAL_LIMIT },
+      (_, idx) => ({
+        id: 2000 - idx,
+        node_id: 1,
+        node_name: "relay-1",
+        ip: idx % 2 === 0 ? "198.51.100.10" : "2001:db8::10",
+        family: idx % 2 === 0 ? "ipv4" : "ipv6",
+        port: 443,
+        ok: true,
+        rtt_ms: 14,
+        detail: "tls ok",
+        checked_at: "2026-06-01T12:00:00Z"
+      })
+    );
+
+    const mockApi = new WaygateApiClient({
+      fetchImpl: async (input) => {
+        const url = typeof input === "string" ? input : input.toString();
+        requestedUrls.push(url);
+        if (url === `/api/v1/ip/checks?node_id=2&limit=${IP_CHECKS_HISTORY_LIMIT}`) {
+          return new Response(JSON.stringify({ items: [node2V6Check, node2Check] }), {
+            status: 200,
+            headers: { "content-type": "application/json" }
+          });
+        }
+        if (url === `/api/v1/ip/checks?limit=${IP_CHECKS_HISTORY_LIMIT}`) {
+          return new Response(
+            JSON.stringify({ items: saturatedNode1Checks.slice(0, IP_CHECKS_HISTORY_LIMIT) }),
+            { status: 200, headers: { "content-type": "application/json" } }
+          );
+        }
+        if (url === `/api/v1/ip/checks?limit=${IP_CHECKS_LATEST_GLOBAL_LIMIT}`) {
+          return new Response(JSON.stringify({ items: saturatedNode1Checks }), {
+            status: 200,
+            headers: { "content-type": "application/json" }
+          });
+        }
+        return new Response(JSON.stringify({ items: [] }), {
+          status: 200,
+          headers: { "content-type": "application/json" }
+        });
+      }
+    });
+
+    // Filtering by node_id forwards node_id & limit=100 to GET /api/v1/ip/checks.
+    const node2History = await fetchIpChecksHistory(mockApi, 2);
+    expect(requestedUrls[0]).toBe("/api/v1/ip/checks?node_id=2&limit=100");
+    expect(node2History).toHaveLength(2);
+
+    // Unfiltered history queries global limit=100 without node_id.
+    const allHistory = await fetchIpChecksHistory(mockApi, undefined);
+    expect(requestedUrls[1]).toBe("/api/v1/ip/checks?limit=100");
+    expect(allHistory).toHaveLength(100);
+
+    // Even when node 1 saturates all 500 global rows, node 2's latest IPv4 & IPv6 checks are recovered!
+    requestedUrls.length = 0;
+    const latest = await fetchLatestIpChecksForNodes(mockApi, SAMPLE_NODES, allHistory, true);
+    expect(requestedUrls).toContain(`/api/v1/ip/checks?limit=${IP_CHECKS_LATEST_GLOBAL_LIMIT}`);
+    expect(requestedUrls).toContain(`/api/v1/ip/checks?node_id=2&limit=${IP_CHECKS_HISTORY_LIMIT}`);
+
+    const latestMap = buildLatestByNodeFamily(latest);
+    expect(latestMap.get("1:ipv4")?.ip).toBe("198.51.100.10");
+    expect(latestMap.get("1:ipv6")?.ip).toBe("2001:db8::10");
+    expect(latestMap.get("2:ipv4")?.ip).toBe("203.0.113.20");
+    expect(latestMap.get("2:ipv6")?.ip).toBe("2001:db8::20");
   });
 });
