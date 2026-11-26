@@ -9,6 +9,10 @@ const (
 	RealityModeSelfSteal = "self_steal"
 	RealityModeExternal  = "external"
 
+	ClientTransportXHTTP  = "xhttp"
+	ClientTransportVision = "vision"
+	VLESSFlowVision       = "xtls-rprx-vision"
+
 	SlotModeDirect    = "direct"
 	SlotModeUpstream  = "upstream"
 	SlotModeBlackhole = "blackhole"
@@ -52,6 +56,8 @@ type NodeConfig struct {
 	RealityPublicKey  string
 	RealityShortID    string
 	HostLabelBase     string
+	ClientTransport   string // "xhttp" (default) | "vision"
+	TargetExitNodeID  int64  // optional explicit exit node ID for relay nodes (0 = auto primary exit)
 	Enabled           bool
 }
 
@@ -97,6 +103,8 @@ type SubscriptionEndpoint struct {
 	PublicKey     string `json:"public_key"`
 	ShortID       string `json:"short_id"`
 	Fingerprint   string `json:"fingerprint"`
+	Transport     string `json:"transport,omitempty"`
+	Flow          string `json:"flow,omitempty"`
 	XHTTPPath     string `json:"xhttp_path"`
 	XHTTPMode     string `json:"xhttp_mode"`
 	XPaddingBytes string `json:"x_padding_bytes"`
@@ -187,6 +195,7 @@ type VLESSClient struct {
 	ID    string `json:"id"`
 	Email string `json:"email"`
 	Level int    `json:"level"`
+	Flow  string `json:"flow,omitempty"`
 }
 
 // StreamSettings configures XHTTP + REALITY transport and socket options.

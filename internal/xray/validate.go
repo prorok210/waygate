@@ -326,3 +326,17 @@ func validateNodeIPs(node NodeConfig) (bool, bool, error) {
 	}
 	return hasV4, hasV6, nil
 }
+
+// NormalizeClientTransport validates and normalizes a node's client_transport mode.
+// Empty string defaults to ClientTransportXHTTP ("xhttp"); only "xhttp" and "vision"
+// are accepted and any other value fails closed.
+func NormalizeClientTransport(transport string) (string, error) {
+	switch transport {
+	case "", ClientTransportXHTTP:
+		return ClientTransportXHTTP, nil
+	case ClientTransportVision:
+		return ClientTransportVision, nil
+	default:
+		return "", fmt.Errorf("xray: unsupported client_transport %q (allowed: %q, %q)", transport, ClientTransportXHTTP, ClientTransportVision)
+	}
+}
