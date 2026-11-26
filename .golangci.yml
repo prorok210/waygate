@@ -50,6 +50,7 @@ linters:
       - comments
     paths:
       - 'mock_.*_test\.go$'
+      - '^web/node_modules/'
     rules:
       - path: '_test\.go$'
         linters:
@@ -71,6 +72,7 @@ formatters:
     generated: strict
     paths:
       - 'mock_.*_test\.go$'
+      - '^web/node_modules/'
 
 issues:
   max-issues-per-linter: 0

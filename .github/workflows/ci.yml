@@ -19,7 +19,7 @@ jobs:
   check:
     name: Check (Web UI, Go, gitleaks)
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -32,6 +32,9 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
+          cache-dependency-path: |
+            go.sum
+            tools/go.sum
 
       - name: Set up Node.js
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
@@ -79,6 +82,48 @@ jobs:
       - name: Run full verification gate
         run: make check
 
+      - name: Verify mockery mocks have zero drift
+        run: make generate-check
+
+      - name: Verify production binary dependency hygiene
+        run: |
+          set -euo pipefail
+          forbidden='testify|objx|kin-openapi|mockery|golangci'
+          if go list -deps ./cmd/waygated ./cmd/waygate-agent | grep -E "${forbidden}"; then
+            echo "Forbidden test/dev dependency found in production binary dependency graph" >&2
+            exit 1
+          fi
+          if go list -tags embedweb -deps ./cmd/waygated | grep -E "${forbidden}"; then
+            echo "Forbidden test/dev dependency found in embedweb production binary dependency graph" >&2
+            exit 1
+          fi
+
+      - name: Run coverage and write step summary
+        # Once the repository becomes public, wire Codecov upload (pinned by full commit SHA)
+        # for coverage.out and web/coverage/lcov.info and enable a dynamic coverage badge in README.md.
+        run: |
+          set -euo pipefail
+          make coverage
+          go_total="$(go tool cover -func=coverage.out | awk '/^total:/ {print $NF}')"
+          web_rows="$(node -e '
+            const fs = require("node:fs");
+            const summary = JSON.parse(fs.readFileSync("web/coverage/coverage-summary.json", "utf8"));
+            const t = summary.total;
+            const fmt = (m) => `${Number(m.pct).toFixed(2)}% (${m.covered}/${m.total})`;
+            console.log(`| Web UI (Lines) | ${fmt(t.lines)} |`);
+            console.log(`| Web UI (Statements) | ${fmt(t.statements)} |`);
+            console.log(`| Web UI (Branches) | ${fmt(t.branches)} |`);
+            console.log(`| Web UI (Functions) | ${fmt(t.functions)} |`);
+          ')"
+          {
+            echo "## Test Coverage Summary"
+            echo ""
+            echo "| Suite | Coverage |"
+            echo "| --- | --- |"
+            echo "| Go (Statements) | ${go_total} |"
+            echo "${web_rows}"
+          } >> "${GITHUB_STEP_SUMMARY}"
+
   build-linux:
     name: Build static Linux binaries
     needs: check
@@ -96,6 +141,9 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
+          cache-dependency-path: |
+            go.sum
+            tools/go.sum
 
       - name: Set up Node.js
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0

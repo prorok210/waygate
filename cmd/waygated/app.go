@@ -204,22 +204,97 @@ type App struct {
 	errCh     chan error
 }
 
+type appDefaults struct {
+	logger                 *slog.Logger
+	clock                  func() time.Time
+	sessionCleanupInterval time.Duration
+	driftReconcileInterval time.Duration
+	resolveIPs             func(ctx context.Context, host string) ([]netip.Addr, error)
+}
+
 // NewApp validates cfg fail-closed and initializes all control plane dependencies
 // without yet opening listening sockets or spawning background goroutines.
 func NewApp(cfg *config.Config, opts ...AppOption) (*App, error) {
-	if cfg == nil {
-		return nil, errors.New("waygated: config is required")
+	o := collectAppOptions(opts)
+	cfgCopy, err := normalizeAppConfig(cfg, &o)
+	if err != nil {
+		return nil, err
+	}
+	defaults := resolveAppDefaults(cfgCopy, &o)
+
+	a := &App{
+		cfg:                    cfgCopy,
+		logger:                 defaults.logger,
+		clock:                  defaults.clock,
+		preAdminLn:             o.adminLn,
+		preSubLn:               o.subLn,
+		sessionCleanupInterval: defaults.sessionCleanupInterval,
+		driftReconcileInterval: defaults.driftReconcileInterval,
+		errCh:                  make(chan error, 2),
 	}
 
+	var cleanups []func()
+	ok := false
+	defer func() {
+		if ok {
+			return
+		}
+		for i := len(cleanups) - 1; i >= 0; i-- {
+			cleanups[i]()
+		}
+	}()
+
+	if err := a.initCoreStorage(); err != nil {
+		return nil, err
+	}
+	cleanups = append(cleanups, func() { _ = a.store.Close() })
+
+	if err := a.initSyncAndUpstreams(&o, defaults.resolveIPs); err != nil {
+		return nil, err
+	}
+	cleanups = append(cleanups, func() { a.syncer.Close() })
+
+	notifier, err := a.initTelegramBot(&o)
+	if err != nil {
+		return nil, err
+	}
+	if a.telegramBot != nil {
+		cleanups = append(cleanups, func() { a.telegramBot.CloseIdleConnections() })
+	}
+
+	if err := a.initMetricsAndAlerts(notifier); err != nil {
+		return nil, err
+	}
+
+	if err := a.initIPSubsystems(&o); err != nil {
+		return nil, err
+	}
+	cleanups = append(cleanups, func() { a.providerHTTPClient.CloseIdleConnections() })
+
+	if err := a.initHTTPServers(&o, defaults.resolveIPs); err != nil {
+		return nil, err
+	}
+
+	ok = true
+	return a, nil
+}
+
+func collectAppOptions(opts []AppOption) appOptions {
 	var o appOptions
 	for _, opt := range opts {
 		if opt != nil {
 			opt(&o)
 		}
 	}
+	return o
+}
 
+func normalizeAppConfig(cfg *config.Config, o *appOptions) (config.Config, error) {
+	if cfg == nil {
+		return config.Config{}, errors.New("waygated: config is required")
+	}
 	if (o.adminLn != nil) != (o.subLn != nil) {
-		return nil, errors.New("waygated: both admin and subscription listeners must be provided together")
+		return config.Config{}, errors.New("waygated: both admin and subscription listeners must be provided together")
 	}
 
 	cfgCopy := *cfg
@@ -229,25 +304,35 @@ func NewApp(cfg *config.Config, opts ...AppOption) (*App, error) {
 	if o.adminLn != nil && o.subLn != nil {
 		aAddr := o.adminLn.Addr().String()
 		sAddr := o.subLn.Addr().String()
-		if err := config.ValidateListenAddr(aAddr); err != nil {
-			return nil, fmt.Errorf("waygated: admin listener address: %w", err)
-		}
-		if err := server.ValidateAdminListenAddr(aAddr); err != nil {
-			return nil, fmt.Errorf("waygated: admin listener address: %w", err)
-		}
-		if err := config.ValidateListenAddr(sAddr); err != nil {
-			return nil, fmt.Errorf("waygated: subscription listener address: %w", err)
-		}
-		if aAddr == sAddr {
-			return nil, errors.New("waygated: admin and subscription listeners must be distinct")
+		if err := validatePreboundListeners(aAddr, sAddr); err != nil {
+			return config.Config{}, err
 		}
 		cfgCopy.AdminListen = aAddr
 		cfgCopy.SubListen = sAddr
 	}
 	if err := cfgCopy.Validate(); err != nil {
-		return nil, err
+		return config.Config{}, err
 	}
+	return cfgCopy, nil
+}
 
+func validatePreboundListeners(adminAddr, subAddr string) error {
+	if err := config.ValidateListenAddr(adminAddr); err != nil {
+		return fmt.Errorf("waygated: admin listener address: %w", err)
+	}
+	if err := server.ValidateAdminListenAddr(adminAddr); err != nil {
+		return fmt.Errorf("waygated: admin listener address: %w", err)
+	}
+	if err := config.ValidateListenAddr(subAddr); err != nil {
+		return fmt.Errorf("waygated: subscription listener address: %w", err)
+	}
+	if adminAddr == subAddr {
+		return errors.New("waygated: admin and subscription listeners must be distinct")
+	}
+	return nil
+}
+
+func resolveAppDefaults(cfgCopy config.Config, o *appOptions) appDefaults {
 	logger := o.logger
 	if logger == nil {
 		logger = slog.New(slog.NewTextHandler(io.Discard, nil))
@@ -262,297 +347,311 @@ func NewApp(cfg *config.Config, opts ...AppOption) (*App, error) {
 	}
 	driftReconcileInterval := o.driftReconcileInterval
 	if driftReconcileInterval <= 0 {
-		driftReconcileInterval = cfgCopy.MetricsInterval() * 4
-		if driftReconcileInterval < defaultMinDriftReconcileInterval {
-			driftReconcileInterval = defaultMinDriftReconcileInterval
-		}
+		driftReconcileInterval = max(cfgCopy.MetricsInterval()*4, defaultMinDriftReconcileInterval)
 	}
 	resolveIPs := o.resolveIPs
 	if resolveIPs == nil {
 		resolveIPs = clustersync.NewBoundedDNSResolver(defaultDNSResolveTimeout)
 	}
-
-	// Track resources to close on partial initialization failure.
-	var cleanups []func()
-	cleanupAll := func() {
-		for i := len(cleanups) - 1; i >= 0; i-- {
-			cleanups[i]()
-		}
+	return appDefaults{
+		logger:                 logger,
+		clock:                  clock,
+		sessionCleanupInterval: sessionCleanupInterval,
+		driftReconcileInterval: driftReconcileInterval,
+		resolveIPs:             resolveIPs,
 	}
-	ok := false
-	defer func() {
-		if !ok {
-			cleanupAll()
-		}
-	}()
+}
 
-	// 1. Load or atomically create master.key (0600 in 0700 dir, symlink-safe).
-	masterKey, err := crypto.LoadOrCreateKey(cfgCopy.MasterKeyPath)
+func (a *App) initCoreStorage() error {
+	masterKey, err := crypto.LoadOrCreateKey(a.cfg.MasterKeyPath)
 	if err != nil {
-		return nil, fmt.Errorf("waygated: load master key: %w", err)
+		return fmt.Errorf("waygated: load master key: %w", err)
 	}
 	box, err := crypto.NewBox(masterKey)
 	crypto.SecureZero(masterKey)
 	if err != nil {
-		return nil, fmt.Errorf("waygated: initialize crypto box: %w", err)
+		return fmt.Errorf("waygated: initialize crypto box: %w", err)
 	}
 
-	// 2. Open SQLite WAL and run schema migrations + seed default egress slot 0.
-	st, err := store.Open(cfgCopy.DBPath)
+	st, err := store.Open(a.cfg.DBPath)
 	if err != nil {
-		return nil, fmt.Errorf("waygated: open store: %w", err)
+		return fmt.Errorf("waygated: open store: %w", err)
 	}
-	cleanups = append(cleanups, func() { _ = st.Close() })
-
-	if err := ensureDefaultEgressSlot(context.Background(), st, clock()); err != nil {
-		return nil, err
+	if err := ensureDefaultEgressSlot(context.Background(), st, a.clock()); err != nil {
+		_ = st.Close()
+		return err
 	}
 
-	// 3. Initialize authentication & session manager.
 	authMgr, err := auth.NewManager(auth.ManagerConfig{
 		Store:      st,
 		Cipher:     box,
-		SessionTTL: cfgCopy.SessionTTL(),
-		Now:        clock,
+		SessionTTL: a.cfg.SessionTTL(),
+		Now:        a.clock,
 	})
 	if err != nil {
-		return nil, fmt.Errorf("waygated: init auth manager: %w", err)
+		_ = st.Close()
+		return fmt.Errorf("waygated: init auth manager: %w", err)
 	}
 
-	// 4. Initialize mTLS agent client factory & ClusterSyncer.
-	var (
-		clientFactory = o.agentClientFactory
-		pkiFactory    *reloadableAgentClientFactory
-	)
+	a.box = box
+	a.store = st
+	a.authMgr = authMgr
+	return nil
+}
+
+func (a *App) initSyncAndUpstreams(o *appOptions, resolveIPs func(context.Context, string) ([]netip.Addr, error)) error {
+	clientFactory := o.agentClientFactory
 	if clientFactory == nil {
-		f, err := loadAgentClientFactory(cfgCopy.PKIDir, cfgCopy.AgentTimeout(), logger)
+		f, err := loadAgentClientFactory(a.cfg.PKIDir, a.cfg.AgentTimeout(), a.logger)
 		if err != nil {
-			return nil, err
+			return err
 		}
-		pkiFactory = f
+		a.pkiFactory = f
 		clientFactory = f
 	}
+	a.agentClientFactory = clientFactory
 
 	syncer, err := clustersync.NewClusterSyncer(clustersync.SyncerConfig{
-		Store:             st,
-		Box:               box,
+		Store:             a.store,
+		Box:               a.box,
 		ClientFactory:     clientFactory,
-		DefaultProbeURL:   cfgCopy.ProbeURL,
-		AgentTimeout:      cfgCopy.AgentTimeout(),
-		Clock:             clock,
-		DefaultRelayLabel: cfgCopy.DefaultRelayLabel,
-		DefaultExitLabel:  cfgCopy.DefaultExitLabel,
+		DefaultProbeURL:   a.cfg.ProbeURL,
+		AgentTimeout:      a.cfg.AgentTimeout(),
+		Clock:             a.clock,
+		DefaultRelayLabel: a.cfg.DefaultRelayLabel,
+		DefaultExitLabel:  a.cfg.DefaultExitLabel,
 		ResolveIPs:        resolveIPs,
 	})
 	if err != nil {
-		return nil, fmt.Errorf("waygated: init cluster syncer: %w", err)
+		return fmt.Errorf("waygated: init cluster syncer: %w", err)
 	}
-	cleanups = append(cleanups, func() { syncer.Close() })
+	a.syncer = syncer
 
-	// 5. Initialize upstream lifecycle manager.
-	upstreamRepo := &upstreamRepoAdapter{store: st}
 	upstreamMgr, err := upstream.NewManager(upstream.ManagerConfig{
-		Repo:       upstreamRepo,
-		Cipher:     box,
+		Repo:       &upstreamRepoAdapter{store: a.store},
+		Cipher:     a.box,
 		Prober:     syncer,
 		Reconciler: syncer,
-		Audit:      authMgr.Audit(),
+		Audit:      a.authMgr.Audit(),
 		ClusterIPsFunc: func(ctx context.Context) ([]netip.Addr, error) {
-			return collectClusterIPs(ctx, st)
+			return collectClusterIPs(ctx, a.store)
 		},
 		ResolveIPs: func(host string) ([]netip.Addr, error) {
 			rCtx, cancel := context.WithTimeout(context.Background(), defaultDNSResolveTimeout)
 			defer cancel()
 			return resolveIPs(rCtx, host)
 		},
-		DefaultProbeURL: cfgCopy.ProbeURL,
-		Now:             clock,
+		DefaultProbeURL: a.cfg.ProbeURL,
+		Now:             a.clock,
 	})
 	if err != nil {
-		return nil, fmt.Errorf("waygated: init upstream manager: %w", err)
+		syncer.Close()
+		a.syncer = nil
+		return fmt.Errorf("waygated: init upstream manager: %w", err)
 	}
+	a.upstreamMgr = upstreamMgr
+	return nil
+}
 
-	// 6. Initialize Telegram bot when enabled (token already loaded symlink-safely with mode <= 0600).
-	var (
-		telegramBot *notify.TelegramBot
-		notifier    metrics.Notifier
-	)
-	if cfgCopy.Telegram.Enabled {
-		token := cfgCopy.Telegram.BotToken()
-		if token == "" {
-			var tErr error
-			token, tErr = cfgCopy.Telegram.LoadBotToken()
-			if tErr != nil {
-				return nil, fmt.Errorf("waygated: load telegram bot token: %w", tErr)
-			}
-		}
-		tgBaseURL := cfgCopy.Telegram.APIBaseURL
-		if o.telegramBaseURL != "" {
-			tgBaseURL = o.telegramBaseURL
-		}
-		statusProvider := &telegramStatusProvider{store: st, now: clock}
-		bot, err := notify.NewTelegramBot(notify.TelegramConfig{
-			Token:             token,
-			BaseURL:           tgBaseURL,
-			AllowLoopbackHTTP: o.telegramBaseURL != "",
-			AllowedChatIDs:    cfgCopy.Telegram.AllowedChatIDs,
-			PollTimeout:       o.telegramPollTimeout,
-			OnError: func(bgErr error) {
-				logger.Warn("telegram bot error", "error", bgErr.Error())
-			},
-		}, statusProvider)
+func (a *App) initTelegramBot(o *appOptions) (metrics.Notifier, error) {
+	if !a.cfg.Telegram.Enabled {
+		return nil, nil
+	}
+	token := a.cfg.Telegram.BotToken()
+	if token == "" {
+		var err error
+		token, err = a.cfg.Telegram.LoadBotToken()
 		if err != nil {
-			return nil, fmt.Errorf("waygated: init telegram bot: %w", err)
+			return nil, fmt.Errorf("waygated: load telegram bot token: %w", err)
 		}
-		telegramBot = bot
-		notifier = bot
-		cleanups = append(cleanups, func() { bot.CloseIdleConnections() })
 	}
-
-	// 7. Initialize AlertEngine & Metrics Collector.
-	metricsAdapter := &metricsStoreAdapter{store: st}
-	alertEngine, err := metrics.NewAlertEngine(metricsAdapter, notifier, metrics.WithClock(clock))
+	tgBaseURL := a.cfg.Telegram.APIBaseURL
+	if o.telegramBaseURL != "" {
+		tgBaseURL = o.telegramBaseURL
+	}
+	bot, err := notify.NewTelegramBot(notify.TelegramConfig{
+		Token:             token,
+		BaseURL:           tgBaseURL,
+		AllowLoopbackHTTP: o.telegramBaseURL != "",
+		AllowedChatIDs:    a.cfg.Telegram.AllowedChatIDs,
+		PollTimeout:       o.telegramPollTimeout,
+		OnError: func(bgErr error) {
+			a.logger.Warn("telegram bot error", "error", bgErr.Error())
+		},
+	}, &telegramStatusProvider{store: a.store, now: a.clock})
 	if err != nil {
-		return nil, fmt.Errorf("waygated: init alert engine: %w", err)
+		return nil, fmt.Errorf("waygated: init telegram bot: %w", err)
+	}
+	a.telegramBot = bot
+	return bot, nil
+}
+
+func (a *App) initMetricsAndAlerts(notifier metrics.Notifier) error {
+	metricsAdapter := &metricsStoreAdapter{store: a.store}
+	alertEngine, err := metrics.NewAlertEngine(metricsAdapter, notifier, metrics.WithClock(a.clock))
+	if err != nil {
+		return fmt.Errorf("waygated: init alert engine: %w", err)
 	}
 
-	pollInterval := clampDuration(cfgCopy.MetricsInterval(), metrics.MinPollInterval, metrics.MaxPollInterval)
-	nodeTimeout := cfgCopy.AgentTimeout()
-	if nodeTimeout > pollInterval {
-		nodeTimeout = pollInterval
-	}
+	pollInterval := clampDuration(a.cfg.MetricsInterval(), metrics.MinPollInterval, metrics.MaxPollInterval)
+	nodeTimeout := min(a.cfg.AgentTimeout(), pollInterval)
 	collector, err := metrics.NewCollector(
 		metrics.CollectorConfig{
 			PollInterval: pollInterval,
 			NodeTimeout:  nodeTimeout,
-			Retention:    cfgCopy.MetricsRetention(),
-			Clock:        clock,
+			Retention:    a.cfg.MetricsRetention(),
+			Clock:        a.clock,
 			OnError: func(bgErr error) {
-				logger.Warn("metrics collection error", "error", bgErr.Error())
+				a.logger.Warn("metrics collection error", "error", bgErr.Error())
 			},
 		},
-		syncer,
+		a.syncer,
 		metricsAdapter,
-		syncer,
+		a.syncer,
 		alertEngine,
 	)
 	if err != nil {
-		return nil, fmt.Errorf("waygated: init metrics collector: %w", err)
+		return fmt.Errorf("waygated: init metrics collector: %w", err)
 	}
 
-	// 8. Initialize IP Health Monitor & Rotation Manager.
+	a.alertEngine = alertEngine
+	a.collector = collector
+	return nil
+}
+
+func (a *App) initIPSubsystems(o *appOptions) error {
 	ipProber := o.ipProber
 	if ipProber == nil {
 		p, err := ipmgmt.NewNetProber(ipmgmt.NetProberConfig{
 			Timeout: ipmgmt.DefaultProbeTimeout,
-			Now:     clock,
+			Now:     a.clock,
 		})
 		if err != nil {
-			return nil, fmt.Errorf("waygated: init ip prober: %w", err)
+			return fmt.Errorf("waygated: init ip prober: %w", err)
 		}
 		ipProber = p
 	}
 	ipMonitor, err := ipmgmt.NewMonitor(ipmgmt.MonitorConfig{
 		Prober:   ipProber,
-		Store:    &ipCheckStoreAdapter{store: st},
-		Interval: cfgCopy.IPCheckInterval(),
+		Store:    &ipCheckStoreAdapter{store: a.store},
+		Interval: a.cfg.IPCheckInterval(),
 		OnDegradation: func(_ context.Context, ev ipmgmt.DegradationEvent) {
 			if ev.Degraded {
-				logger.Warn("node IP degraded", "node_id", ev.NodeID, "node", ev.NodeName, "ip", ev.IP, "failures", ev.ConsecutiveFailures)
+				a.logger.Warn("node IP degraded", "node_id", ev.NodeID, "node", ev.NodeName, "ip", ev.IP, "failures", ev.ConsecutiveFailures)
 			} else {
-				logger.Info("node IP recovered", "node_id", ev.NodeID, "node", ev.NodeName, "ip", ev.IP)
+				a.logger.Info("node IP recovered", "node_id", ev.NodeID, "node", ev.NodeName, "ip", ev.IP)
 			}
 		},
 	})
 	if err != nil {
-		return nil, fmt.Errorf("waygated: init ip monitor: %w", err)
+		return fmt.Errorf("waygated: init ip monitor: %w", err)
 	}
 
 	providerHTTPClient := ipmgmt.NewHTTPClient(ipmgmt.DefaultHTTPTimeout)
-	cleanups = append(cleanups, func() { providerHTTPClient.CloseIdleConnections() })
-
 	rotationMgr, err := ipmgmt.NewRotationManager(ipmgmt.RotationManagerConfig{
-		Store:      &ipRotationStoreAdapter{store: st},
-		Nodes:      &ipNodeUpdaterAdapter{store: st, monitor: ipMonitor},
-		Reconciler: syncer,
+		Store:      &ipRotationStoreAdapter{store: a.store},
+		Nodes:      &ipNodeUpdaterAdapter{store: a.store, monitor: ipMonitor},
+		Reconciler: a.syncer,
 		Prober:     ipProber,
 		Providers: &ipProviderResolverAdapter{
-			store:      st,
-			box:        box,
+			store:      a.store,
+			box:        a.box,
 			httpClient: providerHTTPClient,
 			opts:       append([]ipmgmt.ProviderOption(nil), o.providerOpts...),
 		},
-		Audit: authMgr.Audit(),
-		Now:   clock,
+		Audit: a.authMgr.Audit(),
+		Now:   a.clock,
 	})
 	if err != nil {
-		return nil, fmt.Errorf("waygated: init ip rotation manager: %w", err)
+		providerHTTPClient.CloseIdleConnections()
+		return fmt.Errorf("waygated: init ip rotation manager: %w", err)
 	}
 
-	// 9. Resolve canonical subscription prefix and embedded Web UI FS.
-	subPrefix := strings.TrimSpace(cfgCopy.SubPrefix)
+	a.ipMonitor = ipMonitor
+	a.providerHTTPClient = providerHTTPClient
+	a.rotationMgr = rotationMgr
+	return nil
+}
+
+func resolveWebAssets(o *appOptions) (fs.FS, bool, error) {
+	if o.hasWebFS {
+		return o.webFS, o.webEmbedded, nil
+	}
+	if web.Embedded() {
+		d, err := web.DistFS()
+		if err != nil {
+			return nil, false, fmt.Errorf("waygated: load embedded web assets: %w", err)
+		}
+		return d, true, nil
+	}
+	if d, err := web.DistFS(); err == nil {
+		return d, true, nil
+	}
+	return nil, false, nil
+}
+
+func (a *App) initHTTPServers(o *appOptions, resolveIPs func(context.Context, string) ([]netip.Addr, error)) error {
+	subPrefix := strings.TrimSpace(a.cfg.SubPrefix)
 	if subPrefix == "" {
 		subPrefix = "sub"
 	}
 
-	var webFS fs.FS
-	webEmbedded := web.Embedded()
-	if o.hasWebFS {
-		webFS = o.webFS
-		webEmbedded = o.webEmbedded
-	} else if webEmbedded {
-		d, err := web.DistFS()
-		if err != nil {
-			return nil, fmt.Errorf("waygated: load embedded web assets: %w", err)
-		}
-		webFS = d
-	} else if d, err := web.DistFS(); err == nil {
-		webFS = d
-		webEmbedded = true
+	adminHTTPServer, err := a.initAdminHTTPServer(o, subPrefix, resolveIPs)
+	if err != nil {
+		return err
+	}
+	subHTTPServer, err := a.initSubHTTPServer(o, subPrefix)
+	if err != nil {
+		return err
+	}
+	a.adminServer = adminHTTPServer
+	a.subServer = subHTTPServer
+	return nil
+}
+
+func (a *App) initAdminHTTPServer(o *appOptions, subPrefix string, resolveIPs func(context.Context, string) ([]netip.Addr, error)) (*http.Server, error) {
+	webFS, webEmbedded, err := resolveWebAssets(o)
+	if err != nil {
+		return nil, err
 	}
 
-	// 10. Wire Admin/UI HTTP server (/api/v1/* + embedded SPA).
-	subPreviewer := subPreviewerAdapter{
-		baseURL: cfgCopy.SubBaseURL,
-		prefix:  subPrefix,
-	}
 	var notifyTester server.NotifyTester
-	if telegramBot != nil {
-		notifyTester = telegramBot
+	if a.telegramBot != nil {
+		notifyTester = a.telegramBot
 	}
 	adminSrv, err := server.New(server.Config{
-		Store:            st,
-		Auth:             authMgr,
-		Cipher:           box,
-		TrustProxyClient: cfgCopy.TrustProxyClient,
-		SecureCookies:    cfgCopy.SecureCookies,
-		Nodes:            &nodeControllerAdapter{syncer: syncer},
+		Store:            a.store,
+		Auth:             a.authMgr,
+		Cipher:           a.box,
+		TrustProxyClient: a.cfg.TrustProxyClient,
+		SecureCookies:    a.cfg.SecureCookies,
+		Nodes:            &nodeControllerAdapter{syncer: a.syncer},
 		Upstreams: &upstreamServiceAdapter{
-			mgr:   upstreamMgr,
-			store: st,
-			audit: authMgr.Audit(),
+			mgr:   a.upstreamMgr,
+			store: a.store,
+			audit: a.authMgr.Audit(),
 		},
 		IP: &ipServiceAdapter{
-			store:    st,
-			monitor:  ipMonitor,
-			rotation: rotationMgr,
+			store:    a.store,
+			monitor:  a.ipMonitor,
+			rotation: a.rotationMgr,
 		},
 		Notify:             notifyTester,
-		BackupDir:          filepath.Join(cfgCopy.DataDir, "backups"),
-		SubPreviewer:       subPreviewer,
-		SubBaseURL:         cfgCopy.SubBaseURL,
+		BackupDir:          filepath.Join(a.cfg.DataDir, "backups"),
+		SubPreviewer:       subPreviewerAdapter{baseURL: a.cfg.SubBaseURL, prefix: subPrefix},
+		SubBaseURL:         a.cfg.SubBaseURL,
 		SubPrefix:          subPrefix,
 		WebFS:              webFS,
 		WebEmbedded:        &webEmbedded,
 		ResolveIPs:         resolveIPs,
-		ResetMonitorTarget: ipMonitor.ResetTarget,
-		Now:                clock,
+		ResetMonitorTarget: a.ipMonitor.ResetTarget,
+		Now:                a.clock,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("waygated: init admin server: %w", err)
 	}
 
-	adminListen := cfgCopy.AdminListen
+	adminListen := a.cfg.AdminListen
 	if o.adminLn != nil {
 		adminListen = o.adminLn.Addr().String()
 	}
@@ -560,44 +659,46 @@ func NewApp(cfg *config.Config, opts ...AppOption) (*App, error) {
 	if err != nil {
 		return nil, fmt.Errorf("waygated: configure admin HTTP server: %w", err)
 	}
-	adminHTTPServer.ErrorLog = slogErrorLogger(logger, "admin_http")
+	adminHTTPServer.ErrorLog = slogErrorLogger(a.logger, "admin_http")
+	return adminHTTPServer, nil
+}
 
-	// 11. Wire physically isolated Subscription HTTP server (ONLY /<prefix>/<token> + /healthz).
+func (a *App) initSubHTTPServer(o *appOptions, subPrefix string) (*http.Server, error) {
 	subProvider, err := clustersync.NewSubProvider(clustersync.SubProviderConfig{
-		Store:              st,
-		SubBaseURL:         cfgCopy.SubBaseURL,
+		Store:              a.store,
+		SubBaseURL:         a.cfg.SubBaseURL,
 		SubPrefix:          subPrefix,
-		ProfileTitle:       cfgCopy.ProfileTitle,
-		ProfileUpdateHours: cfgCopy.ProfileUpdateHours,
-		DefaultRelayLabel:  cfgCopy.DefaultRelayLabel,
-		DefaultExitLabel:   cfgCopy.DefaultExitLabel,
-		Clock:              clock,
+		ProfileTitle:       a.cfg.ProfileTitle,
+		ProfileUpdateHours: a.cfg.ProfileUpdateHours,
+		DefaultRelayLabel:  a.cfg.DefaultRelayLabel,
+		DefaultExitLabel:   a.cfg.DefaultExitLabel,
+		Clock:              a.clock,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("waygated: init subscription provider: %w", err)
 	}
 
 	subOpts := []sub.Option{
-		sub.WithClock(clock),
-		sub.WithLogger(logger),
-		sub.WithTrustProxy(cfgCopy.TrustProxyClient),
+		sub.WithClock(a.clock),
+		sub.WithLogger(a.logger),
+		sub.WithTrustProxy(a.cfg.TrustProxyClient),
 	}
 	if o.strictSingBoxTransport {
 		subOpts = append(subOpts, sub.WithStrictSingBoxTransport(true))
 	}
-	if cfgCopy.SubBaseURL != "" {
-		subOpts = append(subOpts, sub.WithBaseURL(cfgCopy.SubBaseURL))
+	if a.cfg.SubBaseURL != "" {
+		subOpts = append(subOpts, sub.WithBaseURL(a.cfg.SubBaseURL))
 	}
 	subHandler, err := sub.NewHandler(subPrefix, subProvider, subOpts...)
 	if err != nil {
 		return nil, fmt.Errorf("waygated: init subscription handler: %w", err)
 	}
 
-	subListen := cfgCopy.SubListen
+	subListen := a.cfg.SubListen
 	if o.subLn != nil {
 		subListen = o.subLn.Addr().String()
 	}
-	subHTTPServer := &http.Server{
+	return &http.Server{
 		Addr:              subListen,
 		Handler:           subHandler,
 		ReadHeaderTimeout: defaultSubReadHeaderTimeout,
@@ -605,34 +706,7 @@ func NewApp(cfg *config.Config, opts ...AppOption) (*App, error) {
 		WriteTimeout:      defaultSubWriteTimeout,
 		IdleTimeout:       defaultSubIdleTimeout,
 		MaxHeaderBytes:    defaultSubMaxHeaderBytes,
-		ErrorLog:          slogErrorLogger(logger, "sub_http"),
-	}
-
-	ok = true
-	return &App{
-		cfg:                    cfgCopy,
-		logger:                 logger,
-		clock:                  clock,
-		store:                  st,
-		box:                    box,
-		authMgr:                authMgr,
-		pkiFactory:             pkiFactory,
-		agentClientFactory:     clientFactory,
-		syncer:                 syncer,
-		upstreamMgr:            upstreamMgr,
-		alertEngine:            alertEngine,
-		collector:              collector,
-		telegramBot:            telegramBot,
-		ipMonitor:              ipMonitor,
-		rotationMgr:            rotationMgr,
-		providerHTTPClient:     providerHTTPClient,
-		adminServer:            adminHTTPServer,
-		subServer:              subHTTPServer,
-		preAdminLn:             o.adminLn,
-		preSubLn:               o.subLn,
-		sessionCleanupInterval: sessionCleanupInterval,
-		driftReconcileInterval: driftReconcileInterval,
-		errCh:                  make(chan error, 2),
+		ErrorLog:          slogErrorLogger(a.logger, "sub_http"),
 	}, nil
 }
 
@@ -650,36 +724,9 @@ func (a *App) Start(ctx context.Context) error {
 		return errors.New("waygated: app is already started")
 	}
 
-	var (
-		adminLn net.Listener
-		subLn   net.Listener
-		err     error
-	)
-	if a.preAdminLn != nil {
-		adminLn = a.preAdminLn
-		a.preAdminLn = nil
-	} else {
-		adminLn, err = net.Listen("tcp", a.adminServer.Addr)
-		if err != nil {
-			return fmt.Errorf("waygated: listen admin %s: %w", a.adminServer.Addr, err)
-		}
-	}
-
-	if a.preSubLn != nil {
-		subLn = a.preSubLn
-		a.preSubLn = nil
-	} else {
-		subLn, err = net.Listen("tcp", a.subServer.Addr)
-		if err != nil {
-			_ = adminLn.Close()
-			return fmt.Errorf("waygated: listen sub %s: %w", a.subServer.Addr, err)
-		}
-	}
-
-	if adminLn.Addr().String() == subLn.Addr().String() {
-		_ = adminLn.Close()
-		_ = subLn.Close()
-		return errors.New("waygated: admin and subscription listeners bound to identical address")
+	adminLn, subLn, err := a.bindListeners(ctx)
+	if err != nil {
+		return err
 	}
 
 	a.adminAddr = adminLn.Addr().String()
@@ -688,61 +735,7 @@ func (a *App) Start(ctx context.Context) error {
 	runCtx, cancel := context.WithCancel(ctx)
 	a.cancel = cancel
 	a.started = true
-
-	// Serve Admin/UI HTTP.
-	a.wg.Add(1)
-	go func() {
-		defer a.wg.Done()
-		if sErr := a.adminServer.Serve(adminLn); sErr != nil && !errors.Is(sErr, http.ErrServerClosed) {
-			a.reportFatal(fmt.Errorf("admin server: %w", sErr))
-		}
-	}()
-
-	// Serve isolated Subscription HTTP.
-	a.wg.Add(1)
-	go func() {
-		defer a.wg.Done()
-		if sErr := a.subServer.Serve(subLn); sErr != nil && !errors.Is(sErr, http.ErrServerClosed) {
-			a.reportFatal(fmt.Errorf("subscription server: %w", sErr))
-		}
-	}()
-
-	// Background loop 1: Metrics collection + alert evaluation + retention cleanup.
-	a.wg.Add(1)
-	go func() {
-		defer a.wg.Done()
-		_ = a.collector.Run(runCtx)
-	}()
-
-	// Background loop 2: Periodic IPv4/IPv6 health monitoring.
-	a.wg.Add(1)
-	go func() {
-		defer a.wg.Done()
-		_ = a.ipMonitor.Run(runCtx, a.listMonitoredNodes)
-	}()
-
-	// Background loop 3: Periodic expired-session & IP-check retention cleanup.
-	a.wg.Add(1)
-	go func() {
-		defer a.wg.Done()
-		a.runSessionCleanupLoop(runCtx)
-	}()
-
-	// Background loop 4: Periodic config & live-user drift reconciliation.
-	a.wg.Add(1)
-	go func() {
-		defer a.wg.Done()
-		a.runDriftReconcileLoop(runCtx)
-	}()
-
-	// Background loop 5: Telegram read-only command polling (when enabled).
-	if a.telegramBot != nil {
-		a.wg.Add(1)
-		go func() {
-			defer a.wg.Done()
-			_ = a.telegramBot.Run(runCtx)
-		}()
-	}
+	a.launchBackgroundLoops(runCtx, adminLn, subLn)
 
 	a.logger.Info("waygated started",
 		"admin_addr", a.adminAddr,
@@ -750,6 +743,70 @@ func (a *App) Start(ctx context.Context) error {
 		"telegram_enabled", a.telegramBot != nil,
 	)
 	return nil
+}
+
+func (a *App) bindListeners(ctx context.Context) (net.Listener, net.Listener, error) {
+	var (
+		lc      net.ListenConfig
+		adminLn net.Listener
+		subLn   net.Listener
+		err     error
+	)
+	if a.preAdminLn != nil {
+		adminLn = a.preAdminLn
+		a.preAdminLn = nil
+	} else {
+		adminLn, err = lc.Listen(ctx, "tcp", a.adminServer.Addr)
+		if err != nil {
+			return nil, nil, fmt.Errorf("waygated: listen admin %s: %w", a.adminServer.Addr, err)
+		}
+	}
+
+	if a.preSubLn != nil {
+		subLn = a.preSubLn
+		a.preSubLn = nil
+	} else {
+		subLn, err = lc.Listen(ctx, "tcp", a.subServer.Addr)
+		if err != nil {
+			_ = adminLn.Close()
+			return nil, nil, fmt.Errorf("waygated: listen sub %s: %w", a.subServer.Addr, err)
+		}
+	}
+
+	if adminLn.Addr().String() == subLn.Addr().String() {
+		_ = adminLn.Close()
+		_ = subLn.Close()
+		return nil, nil, errors.New("waygated: admin and subscription listeners bound to identical address")
+	}
+	return adminLn, subLn, nil
+}
+
+func (a *App) spawnLoop(fn func()) {
+	a.wg.Add(1)
+	go func() {
+		defer a.wg.Done()
+		fn()
+	}()
+}
+
+func (a *App) launchBackgroundLoops(runCtx context.Context, adminLn, subLn net.Listener) {
+	a.spawnLoop(func() {
+		if sErr := a.adminServer.Serve(adminLn); sErr != nil && !errors.Is(sErr, http.ErrServerClosed) {
+			a.reportFatal(fmt.Errorf("admin server: %w", sErr))
+		}
+	})
+	a.spawnLoop(func() {
+		if sErr := a.subServer.Serve(subLn); sErr != nil && !errors.Is(sErr, http.ErrServerClosed) {
+			a.reportFatal(fmt.Errorf("subscription server: %w", sErr))
+		}
+	})
+	a.spawnLoop(func() { _ = a.collector.Run(runCtx) })
+	a.spawnLoop(func() { _ = a.ipMonitor.Run(runCtx, a.listMonitoredNodes) })
+	a.spawnLoop(func() { a.runSessionCleanupLoop(runCtx) })
+	a.spawnLoop(func() { a.runDriftReconcileLoop(runCtx) })
+	if a.telegramBot != nil {
+		a.spawnLoop(func() { _ = a.telegramBot.Run(runCtx) })
+	}
 }
 
 // Close gracefully stops background loops, shuts down both HTTP servers, waits for
@@ -772,33 +829,47 @@ func (a *App) Close(ctx context.Context) error {
 	if cancel != nil {
 		cancel()
 	}
+	closeIfNonNil(preAdminLn)
+	closeIfNonNil(preSubLn)
 
 	var errs []error
-	if preAdminLn != nil {
-		_ = preAdminLn.Close()
-	}
-	if preSubLn != nil {
-		_ = preSubLn.Close()
-	}
-
 	if started {
-		shutCtx := ctx
-		var shutCancel context.CancelFunc
-		if shutCtx == nil || shutCtx.Err() != nil {
-			shutCtx, shutCancel = context.WithTimeout(context.Background(), defaultShutdownTimeout)
-			defer shutCancel()
-		}
-		if err := a.adminServer.Shutdown(shutCtx); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			errs = append(errs, fmt.Errorf("shutdown admin server: %w", err))
-			_ = a.adminServer.Close()
-		}
-		if err := a.subServer.Shutdown(shutCtx); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			errs = append(errs, fmt.Errorf("shutdown sub server: %w", err))
-			_ = a.subServer.Close()
-		}
+		errs = append(errs, a.shutdownHTTPServers(ctx)...)
 		a.wg.Wait()
 	}
+	if err := a.closeResources(); err != nil {
+		errs = append(errs, err)
+	}
+	return errors.Join(errs...)
+}
 
+func closeIfNonNil(c io.Closer) {
+	if c != nil {
+		_ = c.Close()
+	}
+}
+
+func (a *App) shutdownHTTPServers(ctx context.Context) []error {
+	shutCtx := ctx
+	if shutCtx == nil || shutCtx.Err() != nil {
+		var shutCancel context.CancelFunc
+		shutCtx, shutCancel = context.WithTimeout(context.Background(), defaultShutdownTimeout)
+		defer shutCancel()
+	}
+
+	var errs []error
+	if err := a.adminServer.Shutdown(shutCtx); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		errs = append(errs, fmt.Errorf("shutdown admin server: %w", err))
+		_ = a.adminServer.Close()
+	}
+	if err := a.subServer.Shutdown(shutCtx); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		errs = append(errs, fmt.Errorf("shutdown sub server: %w", err))
+		_ = a.subServer.Close()
+	}
+	return errs
+}
+
+func (a *App) closeResources() error {
 	if a.syncer != nil {
 		a.syncer.Close()
 	}
@@ -810,10 +881,10 @@ func (a *App) Close(ctx context.Context) error {
 	}
 	if a.store != nil {
 		if err := a.store.Close(); err != nil {
-			errs = append(errs, fmt.Errorf("close store: %w", err))
+			return fmt.Errorf("close store: %w", err)
 		}
 	}
-	return errors.Join(errs...)
+	return nil
 }
 
 // AdminAddr returns the bound Admin/UI TCP listener address once started.

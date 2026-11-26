@@ -1,4 +1,4 @@
-.PHONY: help web-install web-build web-check test lint generate coverage build build-linux gitleaks check hooks clean
+.PHONY: help web-install web-build web-check test lint generate generate-check coverage build build-linux gitleaks check hooks clean
 
 GO ?= go
 NPM ?= npm
@@ -8,9 +8,10 @@ COMMIT ?= $(shell git rev-parse --short=12 HEAD 2>/dev/null || echo none)
 BUILD_DATE ?= $(shell date -u +%Y-%m-%dT%H:%M:%SZ)
 PKG_VERSION := github.com/prorok210/waygate/internal/version
 LDFLAGS := -s -w -X $(PKG_VERSION).Version=$(VERSION) -X $(PKG_VERSION).Commit=$(COMMIT) -X $(PKG_VERSION).BuildDate=$(BUILD_DATE)
+EMBEDWEB_PKGS := ./web ./internal/server ./cmd/waygated
 
 help: ## Show available targets
-	@awk 'BEGIN {FS = ":.*##"} /^[a-zA-Z0-9_-]+:.*##/ {printf "  %-14s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
+	@awk 'BEGIN {FS = ":.*##"} /^[a-zA-Z0-9_-]+:.*##/ {printf "  %-16s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
 
 web-install: ## Install frontend dependencies from package-lock.json
 	$(NPM) --prefix web ci
@@ -19,14 +20,17 @@ web-build: ## Build production TypeScript SPA into web/dist
 	@if [ ! -d web/node_modules ]; then $(NPM) --prefix web ci; fi
 	$(NPM) --prefix web run build
 
-web-check: ## Run TypeScript typecheck, unit tests, and production bundle build
+web-check: ## Run Web UI lint, format check, OpenAPI drift check, typecheck, tests, and build
 	@if [ ! -d web/node_modules ]; then $(NPM) --prefix web ci; fi
+	$(NPM) --prefix web run lint
+	$(NPM) --prefix web run format:check
+	$(NPM) --prefix web run api:check
 	$(NPM) --prefix web run typecheck
 	$(NPM) --prefix web run test
 	$(NPM) --prefix web run build
 
-test: ## Run gofmt check, go vet, and go test -race (plus embedweb when web/dist exists)
-	@unformatted="$$(gofmt -l cmd internal web)"; \
+test: ## Run gofmt check, go vet, and go test -race (plus embedweb on affected packages)
+	@unformatted="$$(gofmt -l cmd internal $(wildcard web/*.go))"; \
 	if [ -n "$$unformatted" ]; then \
 		echo "Unformatted Go files:"; \
 		echo "$$unformatted"; \
@@ -35,8 +39,8 @@ test: ## Run gofmt check, go vet, and go test -race (plus embedweb when web/dist
 	$(GO) vet ./...
 	$(GO) test -race ./...
 	@if [ -f web/dist/index.html ]; then \
-		$(GO) vet -tags embedweb ./...; \
-		$(GO) test -tags embedweb -race ./...; \
+		$(GO) vet -tags embedweb $(EMBEDWEB_PKGS); \
+		$(GO) test -tags embedweb -race $(EMBEDWEB_PKGS); \
 	fi
 
 lint: ## Run golangci-lint across Go packages (plus embedweb when web/dist exists)
@@ -48,9 +52,18 @@ lint: ## Run golangci-lint across Go packages (plus embedweb when web/dist exist
 generate: ## Generate test mocks with mockery
 	$(GO) tool -modfile=tools/go.mod mockery
 
-coverage: ## Run Go tests with atomic coverage and print total percentage
+generate-check: ## Verify mockery-generated mocks have zero uncommitted drift
+	$(GO) tool -modfile=tools/go.mod mockery
+	@if [ -n "$$(git status --porcelain -- 'internal/**/mock_*_test.go')" ] || ! git diff --exit-code -- 'internal/**/mock_*_test.go'; then \
+		echo "Generated mocks are out of date; run 'make generate' and commit the changes." >&2; \
+		exit 1; \
+	fi
+
+coverage: ## Run Go atomic race coverage and Web UI Vitest coverage
 	$(GO) test -race -coverprofile=coverage.out -covermode=atomic ./...
 	@$(GO) tool cover -func=coverage.out | tail -n 1
+	@if [ ! -d web/node_modules ]; then $(NPM) --prefix web ci; fi
+	$(NPM) --prefix web run test:coverage
 
 build: web-build ## Build local waygated (with embedded SPA) and waygate-agent binaries
 	@mkdir -p bin
@@ -71,7 +84,7 @@ gitleaks: ## Scan full git history for secrets
 	@command -v gitleaks >/dev/null 2>&1 || { echo "gitleaks is required in PATH" >&2; exit 1; }
 	gitleaks git --log-opts=--all --redact --no-banner .
 
-check: web-check test gitleaks ## Run the full local verification gate
+check: web-check lint test gitleaks ## Run the full local verification gate
 
 hooks: ## Install local pre-commit hook (blocks direct commits to main + runs gitleaks)
 	@hook_path="$$(git rev-parse --git-path hooks/pre-commit)"; \
@@ -80,5 +93,5 @@ hooks: ## Install local pre-commit hook (blocks direct commits to main + runs gi
 	chmod +x "$$hook_path"; \
 	echo "Installed pre-commit hook at $$hook_path"
 
-clean: ## Remove generated binaries and build outputs
-	rm -rf bin dist web/dist coverage.out coverage.html
+clean: ## Remove generated binaries, build outputs, and coverage reports
+	rm -rf bin dist web/dist web/coverage coverage.out coverage.html

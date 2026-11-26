@@ -13,19 +13,18 @@ import (
 	"unsafe"
 )
 
+func ioctlTermios(fd, req uintptr, t *syscall.Termios) syscall.Errno {
+	//nolint:gosec // G103: ioctl requires pointer to stack-allocated syscall.Termios for TTY echo control.
+	_, _, errno := syscall.Syscall6(syscall.SYS_IOCTL, fd, req, uintptr(unsafe.Pointer(t)), 0, 0, 0)
+	return errno
+}
+
 func isTerminalFile(f *os.File) bool {
 	if f == nil {
 		return false
 	}
 	var termios syscall.Termios
-	_, _, errno := syscall.Syscall6(
-		syscall.SYS_IOCTL,
-		f.Fd(),
-		uintptr(syscall.TCGETS),
-		uintptr(unsafe.Pointer(&termios)),
-		0, 0, 0,
-	)
-	return errno == 0
+	return ioctlTermios(f.Fd(), uintptr(syscall.TCGETS), &termios) == 0
 }
 
 func readPasswordFromTTY(f *os.File, promptOut io.Writer, prompt string) (string, error) {
@@ -33,35 +32,17 @@ func readPasswordFromTTY(f *os.File, promptOut io.Writer, prompt string) (string
 		return "", errors.New("stdin is not a terminal")
 	}
 	var orig syscall.Termios
-	if _, _, errno := syscall.Syscall6(
-		syscall.SYS_IOCTL,
-		f.Fd(),
-		uintptr(syscall.TCGETS),
-		uintptr(unsafe.Pointer(&orig)),
-		0, 0, 0,
-	); errno != 0 {
+	if errno := ioctlTermios(f.Fd(), uintptr(syscall.TCGETS), &orig); errno != 0 {
 		return "", fmt.Errorf("read terminal state: %w", errno)
 	}
 
 	noEcho := orig
 	noEcho.Lflag &^= syscall.ECHO
-	if _, _, errno := syscall.Syscall6(
-		syscall.SYS_IOCTL,
-		f.Fd(),
-		uintptr(syscall.TCSETS),
-		uintptr(unsafe.Pointer(&noEcho)),
-		0, 0, 0,
-	); errno != 0 {
+	if errno := ioctlTermios(f.Fd(), uintptr(syscall.TCSETS), &noEcho); errno != 0 {
 		return "", fmt.Errorf("disable terminal echo: %w", errno)
 	}
 	defer func() {
-		_, _, _ = syscall.Syscall6(
-			syscall.SYS_IOCTL,
-			f.Fd(),
-			uintptr(syscall.TCSETS),
-			uintptr(unsafe.Pointer(&orig)),
-			0, 0, 0,
-		)
+		_ = ioctlTermios(f.Fd(), uintptr(syscall.TCSETS), &orig)
 	}()
 
 	if promptOut != nil {

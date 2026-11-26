@@ -1,5 +1,12 @@
 # waygate
 
+[![CI](https://github.com/prorok210/waygate/actions/workflows/ci.yml/badge.svg)](https://github.com/prorok210/waygate/actions/workflows/ci.yml)
+![Go 1.27](https://img.shields.io/badge/Go-1.27-00ADD8?logo=go&logoColor=white)
+![Static CGO_ENABLED=0](https://img.shields.io/badge/Static-CGO__ENABLED%3D0-2ea44f)
+[![OpenAPI 3.0.3](https://img.shields.io/badge/OpenAPI-3.0.3-6BA539?logo=openapiinitiative&logoColor=white)](docs/openapi.yaml)
+![Web UI React + TypeScript](https://img.shields.io/badge/Web%20UI-React%20%2B%20TypeScript-3178C6?logo=typescript&logoColor=white)
+![gitleaks](https://img.shields.io/badge/gitleaks-enabled-1f6feb)
+
 Лёгкий self-hosted control plane (`waygated`) и node-агент (`waygate-agent`) на Go для управления двухзвенным Xray-стеком (`client -> relay -> exit -> egress/upstreams`) со встроенным TypeScript Web UI (`go:embed`) и SQLite (WAL).
 
 ## Ключевые принципы
@@ -159,23 +166,36 @@ waygate-agent serve [--config <path>] [--listen <ip:port>] [--role exit|relay] \
 ```sh
 make help                          # список всех команд
 make web-install                   # установить зависимости web/ (npm ci)
-make check                         # web-check + gofmt/vet/test (-race и -tags embedweb -race) + gitleaks
+make web-check                     # ESLint + Prettier + OpenAPI drift + tsc + Vitest + vite build
+make lint                          # golangci-lint (default и --build-tags embedweb)
+make test                          # gofmt + go vet + go test -race (и -tags embedweb на web/server/waygated)
+make generate                      # перегенерировать тестовые моки через mockery (tools/go.mod)
+make generate-check                # проверить отсутствие дрейфа сгенерированных моков
+make coverage                      # Go atomic race coverage (coverage.out) + Web UI Vitest coverage
+make check                         # единый гейт: web-check + lint + test + gitleaks
 make build                         # собрать локальные bin/waygated (с embedded SPA) и bin/waygate-agent
 make build-linux GOARCH=amd64      # статическая кросс-сборка Linux amd64 + dist/SHA256SUMS
 make build-linux GOARCH=arm64      # статическая кросс-сборка Linux arm64 + dist/SHA256SUMS
-make clean                         # удалить bin/, dist/ и web/dist/
+make clean                         # удалить bin/, dist/, web/dist/, web/coverage/ и coverage.out
 make hooks                         # установить локальный pre-commit hook (защита main + gitleaks)
 ```
 
-В репозитории также настроен CI-workflow [`.github/workflows/ci.yml`](.github/workflows/ci.yml): на PR и push в `main` он прогоняет `make check` и статическую кросс-сборку `make build-linux` для `amd64`/`arm64` с проверкой `dist/SHA256SUMS`, а на тегах `v*` публикует артефакты в GitHub Releases. Локально те же проверки выполняются командами `make check` и `make build-linux`.
+Инженерный тулчейн репозитория изолирован от production-бинарников:
+
+- **Go-инструменты (`tools/go.mod`):** `golangci-lint` и `mockery` подключаются через директиву `tool` в отдельном модуле `tools/go.mod`, не попадая в граф зависимостей `waygated` и `waygate-agent`.
+- **Spec-first OpenAPI 3.0.3 ([`docs/openapi.yaml`](docs/openapi.yaml)):** единый источник истины для Admin API; фронтенд генерирует и проверяет типы через `openapi-typescript` (`npm --prefix web run api:check`), а Go-контрактные тесты на `kin-openapi` проверяют 100% соответствие маршрутов, методов и схем.
+- **Встроенные SQL-миграции:** схема SQLite хранится в версионированных `.sql`-файлах `internal/store/migrations/` и встраивается в бинарник через `go:embed`.
+- **Фронтенд-гейты (`web/`):** ESLint 9, Prettier, TypeScript `tsc --noEmit`, Vitest с отчётами покрытия (`@vitest/coverage-v8` в `web/coverage/`) и сборка `vite build`.
+
+В репозитории настроен CI-workflow [`.github/workflows/ci.yml`](.github/workflows/ci.yml): на PR и push в `main` он прогоняет `make check`, `make generate-check`, проверяет чистоту графа зависимостей production-бинарников (`go list -deps` без `testify`/`objx`/`kin-openapi`/`mockery`/`golangci`), собирает метрики покрытия `make coverage` в GitHub Actions Step Summary и выполняет статическую кросс-сборку `make build-linux` для `amd64`/`arm64` с проверкой `dist/SHA256SUMS`, а на тегах `v*` публикует артефакты в GitHub Releases. Динамический бейдж покрытия (например, через Codecov) будет включён после перевода репозитория в публичный режим. Локально те же проверки выполняются командами `make check`, `make generate-check`, `make coverage` и `make build-linux`.
 
 ## Границы проверки: локальные тесты vs. живой Linux-стенд
 
 Статические проверки и автоматические тесты репозитория **не заменяют** проверку на живых Linux-хостах:
 
-- **Проверяется локально (`make check`, `make build-linux`):**
-  - TypeScript typecheck, Vitest unit-тесты и production-сборка встроенного SPA (`web/`);
-  - `gofmt`, `go vet`, `go test -race ./...` и `go test -tags embedweb -race ./...` по всем Go-пакетам;
+- **Проверяется локально (`make check`, `make generate-check`, `make coverage`, `make build-linux`):**
+  - Web UI (`web/`): ESLint, Prettier (`format:check`), проверка отсутствия дрейфа OpenAPI-типов (`api:check` против `docs/openapi.yaml`), TypeScript `typecheck`, Vitest unit-тесты с покрытием (`test:coverage`) и production-сборка встроенного SPA;
+  - Go-качество и контракты: `golangci-lint` (по умолчанию и с `--build-tags embedweb`), `gofmt`, `go vet`, `go test -race ./...`, повторный `-tags embedweb -race` по затронутым пакетам (`./web`, `./internal/server`, `./cmd/waygated`), `kin-openapi` контрактные тесты `docs/openapi.yaml`, проверка отсутствия дрейфа `mockery`-моков (`make generate-check`), встроенные `.sql` миграции SQLite и проверка чистоты зависимостей production-бинарников;
   - in-process E2E (`cmd/waygated/e2e_test.go`) с реальным `waygated` (SQLite WAL, разделённые Admin и Sub HTTP-серверы, Argon2id/TOTP/CSRF/SecureCookies, управление сессиями и смена пароля, REALITY keygen, live user sync, квоты и истечение при нулевых дельтах, активные проверки транзита `relay -> exit` и `cert_expiry_days` с горячей ротацией, тестовая отправка в Telegram и онлайн-скачивание SQLite-бэкапа, транспорт `vision` для `sing-box 1.12+`/VLESS/Clash, маршрутизация слотов на standalone `exit` и привязка `relay` к конкретному `exit`, проба/применение/откат upstream, планирование/cutover/rollback IP-ротации) и реальными TLS 1.3 mTLS серверами `waygate-agent` (с тестовыми двойниками `XrayRunner`, `GRPCClient`, SOCKS5-пробы и локальными mock HTTP/TLS-серверами);
   - статическая кросс-сборка `CGO_ENABLED=0` под Linux `amd64` и `arm64`, а также `gitleaks` по всей Git-истории.
 - **Требует проверки на одноразовом 2-VM Linux-стенде с `prorok210/vpn-stack`:**
@@ -190,5 +210,6 @@ make hooks                         # установить локальный pre
 - [AGENTS.md](AGENTS.md) — инженерные и security-правила репозитория.
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — архитектура, схема БД, протокол `waygated <-> waygate-agent` и модель безопасности.
 - [docs/API_CONTRACT.md](docs/API_CONTRACT.md) — HTTP/JSON-контракт Admin API (`/api/v1/*`) и встроенного SPA.
+- [docs/openapi.yaml](docs/openapi.yaml) — спецификация Admin API в формате OpenAPI 3.0.3 (единый источник истины для `openapi-typescript` и контрактных тестов `kin-openapi`).
 - [docs/ROADMAP.md](docs/ROADMAP.md) — пофазный план реализации.
 - [docs/SWARM_PLAYBOOK.md](docs/SWARM_PLAYBOOK.md) — регламент параллельной разработки и независимого двухстороннего ревью.

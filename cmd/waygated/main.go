@@ -47,10 +47,10 @@ func run(
 	switch args[0] {
 	case "version", "--version", "-v":
 		if len(args) > 1 {
-			fmt.Fprintln(stderr, "waygated version: unexpected arguments")
+			writeLine(stderr, "waygated version: unexpected arguments")
 			return 2
 		}
-		fmt.Fprintf(stdout, "%s (web_embedded=%t)\n", version.String("waygated"), web.Embedded())
+		writef(stdout, "%s (web_embedded=%t)\n", version.String("waygated"), web.Embedded())
 		return 0
 
 	case "pki":
@@ -65,14 +65,7 @@ func run(
 	case "backup":
 		ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 		defer stop()
-		if err := runBackup(ctx, args[1:], stdout, stderr, lookupEnv); err != nil {
-			if errors.Is(err, flag.ErrHelp) {
-				return 0
-			}
-			fmt.Fprintf(stderr, "waygated backup: %v\n", err)
-			return exitCodeForError(err)
-		}
-		return 0
+		return handleSubcommandError(stderr, "waygated backup", runBackup(ctx, args[1:], stdout, stderr, lookupEnv))
 
 	case "serve":
 		ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
@@ -90,7 +83,26 @@ func run(
 }
 
 func printRootUsage(w io.Writer) {
-	fmt.Fprintln(w, "usage: waygated <version|pki|reality|admin|backup|serve>")
+	writeLine(w, "usage: waygated <version|pki|reality|admin|backup|serve>")
+}
+
+func writeLine(w io.Writer, msg string) {
+	_, _ = fmt.Fprintln(w, msg)
+}
+
+func writef(w io.Writer, format string, args ...any) {
+	_, _ = fmt.Fprintf(w, format, args...)
+}
+
+func handleSubcommandError(stderr io.Writer, prefix string, err error) int {
+	if err == nil {
+		return 0
+	}
+	if errors.Is(err, flag.ErrHelp) {
+		return 0
+	}
+	writef(stderr, "%s: %v\n", prefix, err)
+	return exitCodeForError(err)
 }
 
 // stringSliceFlag collects repeated and comma-separated CLI flag values.
@@ -113,69 +125,34 @@ func (s *stringSliceFlag) Set(val string) error {
 
 func runPKI(args []string, stdout, stderr io.Writer, lookupEnv func(string) (string, bool)) int {
 	if len(args) == 0 {
-		fmt.Fprintln(stderr, "usage: waygated pki <init|issue-node|rotate-node|status>")
+		writeLine(stderr, "usage: waygated pki <init|issue-node|rotate-node|status>")
 		return 2
 	}
 	switch args[0] {
 	case "init":
-		if err := runPKIInit(args[1:], stdout, stderr, lookupEnv); err != nil {
-			if errors.Is(err, flag.ErrHelp) {
-				return 0
-			}
-			fmt.Fprintf(stderr, "waygated pki init: %v\n", err)
-			return exitCodeForError(err)
-		}
-		return 0
+		return handleSubcommandError(stderr, "waygated pki init", runPKIInit(args[1:], stdout, stderr, lookupEnv))
 	case "issue-node":
-		if err := runPKIIssueNode(args[1:], stdout, stderr, lookupEnv); err != nil {
-			if errors.Is(err, flag.ErrHelp) {
-				return 0
-			}
-			fmt.Fprintf(stderr, "waygated pki issue-node: %v\n", err)
-			return exitCodeForError(err)
-		}
-		return 0
+		return handleSubcommandError(stderr, "waygated pki issue-node", runPKIIssueNode(args[1:], stdout, stderr, lookupEnv))
 	case "rotate-node":
-		if err := runPKIRotateNode(args[1:], stdout, stderr, lookupEnv); err != nil {
-			if errors.Is(err, flag.ErrHelp) {
-				return 0
-			}
-			fmt.Fprintf(stderr, "waygated pki rotate-node: %v\n", err)
-			return exitCodeForError(err)
-		}
-		return 0
+		return handleSubcommandError(stderr, "waygated pki rotate-node", runPKIRotateNode(args[1:], stdout, stderr, lookupEnv))
 	case "status":
-		if err := runPKIStatus(args[1:], stdout, stderr, lookupEnv); err != nil {
-			if errors.Is(err, flag.ErrHelp) {
-				return 0
-			}
-			fmt.Fprintf(stderr, "waygated pki status: %v\n", err)
-			return exitCodeForError(err)
-		}
-		return 0
+		return handleSubcommandError(stderr, "waygated pki status", runPKIStatus(args[1:], stdout, stderr, lookupEnv))
 	default:
-		fmt.Fprintln(stderr, "usage: waygated pki <init|issue-node|rotate-node|status>")
+		writeLine(stderr, "usage: waygated pki <init|issue-node|rotate-node|status>")
 		return 2
 	}
 }
 
 func runReality(args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
-		fmt.Fprintln(stderr, "usage: waygated reality <keygen>")
+		writeLine(stderr, "usage: waygated reality <keygen>")
 		return 2
 	}
 	switch args[0] {
 	case "keygen":
-		if err := runRealityKeygen(args[1:], stdout, stderr); err != nil {
-			if errors.Is(err, flag.ErrHelp) {
-				return 0
-			}
-			fmt.Fprintf(stderr, "waygated reality keygen: %v\n", err)
-			return exitCodeForError(err)
-		}
-		return 0
+		return handleSubcommandError(stderr, "waygated reality keygen", runRealityKeygen(args[1:], stdout, stderr))
 	default:
-		fmt.Fprintln(stderr, "usage: waygated reality <keygen>")
+		writeLine(stderr, "usage: waygated reality <keygen>")
 		return 2
 	}
 }
@@ -202,12 +179,13 @@ func runRealityKeygen(args []string, stdout, stderr io.Writer) error {
 	if jsonOut {
 		enc := json.NewEncoder(stdout)
 		enc.SetEscapeHTML(false)
+		//nolint:gosec // G117: reality keygen CLI explicitly outputs the generated X25519 private_key to stdout on --json.
 		return enc.Encode(kp)
 	}
 
-	fmt.Fprintf(stdout, "private_key: %s\n", kp.PrivateKey)
-	fmt.Fprintf(stdout, "public_key:  %s\n", kp.PublicKey)
-	fmt.Fprintf(stdout, "short_id:    %s\n", kp.ShortID)
+	writef(stdout, "private_key: %s\n", kp.PrivateKey)
+	writef(stdout, "public_key:  %s\n", kp.PublicKey)
+	writef(stdout, "short_id:    %s\n", kp.ShortID)
 	return nil
 }
 
@@ -263,34 +241,74 @@ func resolvePKIDir(cfgFlag string, cfgFlagSet bool, pkiDirFlag string, pkiDirSet
 	return strings.TrimSpace(pkiDirFlag), nil
 }
 
-func runPKIInit(args []string, stdout, stderr io.Writer, lookupEnv func(string) (string, bool)) error {
+type pkiInitFlags struct {
+	configPath string
+	pkiDirFlag string
+	force      bool
+	setFlags   map[string]bool
+}
+
+func parsePKIInitFlags(args []string, stderr io.Writer) (pkiInitFlags, error) {
 	fs := flag.NewFlagSet("pki init", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 
-	var (
-		configPath string
-		pkiDirFlag string
-		force      bool
-	)
-	fs.StringVar(&configPath, "config", "", "Path to waygated JSON config file")
-	fs.StringVar(&pkiDirFlag, "pki-dir", "", "Directory to store CA and waygated mTLS credentials")
-	fs.BoolVar(&force, "force", false, "Overwrite existing CA and client credentials")
+	var v pkiInitFlags
+	fs.StringVar(&v.configPath, "config", "", "Path to waygated JSON config file")
+	fs.StringVar(&v.pkiDirFlag, "pki-dir", "", "Directory to store CA and waygated mTLS credentials")
+	fs.BoolVar(&v.force, "force", false, "Overwrite existing CA and client credentials")
 
 	if err := fs.Parse(args); err != nil {
-		return usageError{err}
+		return pkiInitFlags{}, usageError{err}
 	}
 	if fs.NArg() > 0 {
-		return usageError{fmt.Errorf("unexpected positional arguments: %v", fs.Args())}
+		return pkiInitFlags{}, usageError{fmt.Errorf("unexpected positional arguments: %v", fs.Args())}
 	}
+	v.setFlags = collectSetFlags(fs)
+	return v, nil
+}
 
+func collectSetFlags(fs *flag.FlagSet) map[string]bool {
 	setFlags := make(map[string]bool)
 	fs.Visit(func(f *flag.Flag) { setFlags[f.Name] = true })
+	return setFlags
+}
 
-	pkiDir, err := resolvePKIDir(configPath, setFlags["config"], pkiDirFlag, setFlags["pki-dir"], lookupEnv)
+func checkNoSymlinkFiles(paths []string) error {
+	for _, p := range paths {
+		info, err := os.Lstat(p)
+		if err != nil {
+			if errors.Is(err, os.ErrNotExist) {
+				continue
+			}
+			return err
+		}
+		if info.Mode()&os.ModeSymlink != 0 {
+			return fmt.Errorf("%w: %s", errSymlinkPath, filepath.Base(p))
+		}
+	}
+	return nil
+}
+
+func ensureCAAbsent(caPaths []string) error {
+	for _, p := range caPaths {
+		if _, err := os.Lstat(p); err == nil {
+			return fmt.Errorf("CA already exists at %s (pass --force to overwrite)", p)
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+	}
+	return nil
+}
+
+func runPKIInit(args []string, stdout, stderr io.Writer, lookupEnv func(string) (string, bool)) error {
+	v, err := parsePKIInitFlags(args, stderr)
 	if err != nil {
 		return err
 	}
-
+	pkiDir, err := resolvePKIDir(v.configPath, v.setFlags["config"], v.pkiDirFlag, v.setFlags["pki-dir"], lookupEnv)
+	if err != nil {
+		return err
+	}
 	if err := checkNoSymlinkComponents(filepath.Clean(pkiDir), true); err != nil {
 		return err
 	}
@@ -301,26 +319,14 @@ func runPKIInit(args []string, stdout, stderr io.Writer, lookupEnv func(string) 
 	clientKeyPath := filepath.Join(pkiDir, "waygated.key")
 
 	// Always check existing paths with Lstat to refuse symlinks and protect against accidental overwrite.
-	for _, p := range []string{caCertPath, caKeyPath, clientCertPath, clientKeyPath} {
-		if info, lerr := os.Lstat(p); lerr == nil {
-			if info.Mode()&os.ModeSymlink != 0 {
-				return fmt.Errorf("%w: %s", errSymlinkPath, filepath.Base(p))
-			}
-		} else if !errors.Is(lerr, os.ErrNotExist) {
-			return lerr
+	if err := checkNoSymlinkFiles([]string{caCertPath, caKeyPath, clientCertPath, clientKeyPath}); err != nil {
+		return err
+	}
+	if !v.force {
+		if err := ensureCAAbsent([]string{caCertPath, caKeyPath}); err != nil {
+			return err
 		}
 	}
-
-	if !force {
-		for _, p := range []string{caCertPath, caKeyPath} {
-			if _, lerr := os.Lstat(p); lerr == nil {
-				return fmt.Errorf("CA already exists at %s (pass --force to overwrite)", p)
-			} else if !errors.Is(lerr, os.ErrNotExist) {
-				return lerr
-			}
-		}
-	}
-
 	if err := pki.EnsureDir(pkiDir); err != nil {
 		return err
 	}
@@ -345,62 +351,89 @@ func runPKIInit(args []string, stdout, stderr io.Writer, lookupEnv func(string) 
 	crypto.SecureZero(ca.KeyPEM)
 	crypto.SecureZero(clientCK.KeyPEM)
 
-	fmt.Fprintf(stdout, "initialized mTLS PKI in %s\n", pkiDir)
-	fmt.Fprintf(stdout, "  ca_cert:     %s (expires %s)\n", caCertPath, ca.Cert.NotAfter.UTC().Format(time.RFC3339))
-	fmt.Fprintf(stdout, "  client_cert: %s (cn=%s, expires %s)\n", clientCertPath, clientCK.Cert.Subject.CommonName, clientCK.Cert.NotAfter.UTC().Format(time.RFC3339))
+	writef(stdout, "initialized mTLS PKI in %s\n", pkiDir)
+	writef(stdout, "  ca_cert:     %s (expires %s)\n", caCertPath, ca.Cert.NotAfter.UTC().Format(time.RFC3339))
+	writef(stdout, "  client_cert: %s (cn=%s, expires %s)\n", clientCertPath, clientCK.Cert.Subject.CommonName, clientCK.Cert.NotAfter.UTC().Format(time.RFC3339))
 	return nil
 }
 
-func runPKIIssueNode(args []string, stdout, stderr io.Writer, lookupEnv func(string) (string, bool)) error {
+type pkiNodeFlags struct {
+	configPath string
+	pkiDirFlag string
+	outDir     string
+	cleanName  string
+	ipSANs     []netip.Addr
+	dnsFlags   []string
+	days       int
+	setFlags   map[string]bool
+}
+
+func parseIPSANList(rawIPs []string) ([]netip.Addr, error) {
+	if len(rawIPs) == 0 {
+		return nil, nil
+	}
+	out := make([]netip.Addr, 0, len(rawIPs))
+	for _, rawIP := range rawIPs {
+		addr, err := netip.ParseAddr(rawIP)
+		if err != nil || !addr.IsValid() || addr.Zone() != "" {
+			return nil, fmt.Errorf("invalid IP SAN %q", rawIP)
+		}
+		out = append(out, addr.Unmap())
+	}
+	return out, nil
+}
+
+func parsePKIIssueNodeFlags(args []string, stderr io.Writer) (pkiNodeFlags, error) {
 	fs := flag.NewFlagSet("pki issue-node", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 
 	var (
-		configPath string
-		pkiDirFlag string
-		outDir     string
-		nodeName   string
-		ipFlags    stringSliceFlag
-		dnsFlags   stringSliceFlag
+		v        pkiNodeFlags
+		nodeName string
+		ipFlags  stringSliceFlag
+		dnsFlags stringSliceFlag
 	)
-	fs.StringVar(&configPath, "config", "", "Path to waygated JSON config file")
-	fs.StringVar(&pkiDirFlag, "pki-dir", "", "Directory containing CA cert/key (ca.crt, ca.key)")
-	fs.StringVar(&outDir, "out-dir", "", "Output directory for <node>.crt and <node>.key (default: <pki-dir>/nodes)")
+	fs.StringVar(&v.configPath, "config", "", "Path to waygated JSON config file")
+	fs.StringVar(&v.pkiDirFlag, "pki-dir", "", "Directory containing CA cert/key (ca.crt, ca.key)")
+	fs.StringVar(&v.outDir, "out-dir", "", "Output directory for <node>.crt and <node>.key (default: <pki-dir>/nodes)")
 	fs.StringVar(&nodeName, "name", "", "Node name (CN and output filename stem)")
 	fs.Var(&ipFlags, "ip", "Node IP SAN(s), comma-separated or repeated (wg0 / loopback)")
 	fs.Var(&dnsFlags, "dns", "Optional node DNS SAN(s), comma-separated or repeated")
 
 	if err := fs.Parse(args); err != nil {
-		return usageError{err}
+		return pkiNodeFlags{}, usageError{err}
 	}
 	if fs.NArg() > 0 {
-		return usageError{fmt.Errorf("unexpected positional arguments: %v", fs.Args())}
+		return pkiNodeFlags{}, usageError{fmt.Errorf("unexpected positional arguments: %v", fs.Args())}
 	}
-
 	cleanName, err := validateNodeFileName(nodeName)
 	if err != nil {
-		return usageError{err}
+		return pkiNodeFlags{}, usageError{err}
 	}
 	if len(ipFlags) == 0 && len(dnsFlags) == 0 {
-		return usageError{errors.New("at least one --ip or --dns SAN is required")}
+		return pkiNodeFlags{}, usageError{errors.New("at least one --ip or --dns SAN is required")}
 	}
-
-	ipSANs := make([]netip.Addr, 0, len(ipFlags))
-	for _, rawIP := range ipFlags {
-		addr, perr := netip.ParseAddr(rawIP)
-		if perr != nil || !addr.IsValid() || addr.Zone() != "" {
-			return usageError{fmt.Errorf("invalid IP SAN %q", rawIP)}
-		}
-		ipSANs = append(ipSANs, addr.Unmap())
+	ipSANs, err := parseIPSANList(ipFlags)
+	if err != nil {
+		return pkiNodeFlags{}, usageError{err}
 	}
+	v.cleanName = cleanName
+	v.ipSANs = ipSANs
+	v.dnsFlags = dnsFlags
+	v.setFlags = collectSetFlags(fs)
+	return v, nil
+}
 
-	setFlags := make(map[string]bool)
-	fs.Visit(func(f *flag.Flag) { setFlags[f.Name] = true })
-
-	pkiDir, err := resolvePKIDir(configPath, setFlags["config"], pkiDirFlag, setFlags["pki-dir"], lookupEnv)
+func runPKIIssueNode(args []string, stdout, stderr io.Writer, lookupEnv func(string) (string, bool)) error {
+	v, err := parsePKIIssueNodeFlags(args, stderr)
 	if err != nil {
 		return err
 	}
+	pkiDir, err := resolvePKIDir(v.configPath, v.setFlags["config"], v.pkiDirFlag, v.setFlags["pki-dir"], lookupEnv)
+	if err != nil {
+		return err
+	}
+	outDir := v.outDir
 	if strings.TrimSpace(outDir) == "" {
 		outDir = filepath.Join(pkiDir, "nodes")
 	}
@@ -413,81 +446,137 @@ func runPKIIssueNode(args []string, stdout, stderr io.Writer, lookupEnv func(str
 		return err
 	}
 	defer crypto.SecureZero(ca.KeyPEM)
-	nodeCK, err := pki.IssueNodeCert(ca, cleanName, ipSANs, dnsFlags)
+	nodeCK, err := pki.IssueNodeCert(ca, v.cleanName, v.ipSANs, v.dnsFlags)
 	if err != nil {
 		return err
 	}
 	defer crypto.SecureZero(nodeCK.KeyPEM)
 
-	certPath := filepath.Join(outDir, cleanName+".crt")
-	keyPath := filepath.Join(outDir, cleanName+".key")
+	certPath := filepath.Join(outDir, v.cleanName+".crt")
+	keyPath := filepath.Join(outDir, v.cleanName+".key")
 	if err := pki.SaveCertKey(certPath, keyPath, nodeCK); err != nil {
 		return err
 	}
 	crypto.SecureZero(nodeCK.KeyPEM)
 	crypto.SecureZero(ca.KeyPEM)
 
-	fmt.Fprintf(stdout, "issued node mTLS certificate for %s\n", cleanName)
-	fmt.Fprintf(stdout, "  cert:    %s\n", certPath)
-	fmt.Fprintf(stdout, "  key:     %s\n", keyPath)
-	fmt.Fprintf(stdout, "  expires: %s\n", nodeCK.Cert.NotAfter.UTC().Format(time.RFC3339))
+	writef(stdout, "issued node mTLS certificate for %s\n", v.cleanName)
+	writef(stdout, "  cert:    %s\n", certPath)
+	writef(stdout, "  key:     %s\n", keyPath)
+	writef(stdout, "  expires: %s\n", nodeCK.Cert.NotAfter.UTC().Format(time.RFC3339))
 	return nil
 }
 
 const maxNodeCertValidityDays = 3650
 
-func runPKIRotateNode(args []string, stdout, stderr io.Writer, lookupEnv func(string) (string, bool)) error {
+func parsePKIRotateNodeFlags(args []string, stderr io.Writer) (pkiNodeFlags, error) {
 	fs := flag.NewFlagSet("pki rotate-node", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 
 	var (
-		configPath string
-		pkiDirFlag string
-		outDir     string
-		nodeName   string
-		ipFlags    stringSliceFlag
-		dnsFlags   stringSliceFlag
-		days       int
+		v        pkiNodeFlags
+		nodeName string
+		ipFlags  stringSliceFlag
+		dnsFlags stringSliceFlag
 	)
-	fs.StringVar(&configPath, "config", "", "Path to waygated JSON config file")
-	fs.StringVar(&pkiDirFlag, "pki-dir", "", "Directory containing CA cert/key (ca.crt, ca.key)")
-	fs.StringVar(&outDir, "out-dir", "", "Output directory for <node>.crt and <node>.key (default: <pki-dir>/nodes)")
+	fs.StringVar(&v.configPath, "config", "", "Path to waygated JSON config file")
+	fs.StringVar(&v.pkiDirFlag, "pki-dir", "", "Directory containing CA cert/key (ca.crt, ca.key)")
+	fs.StringVar(&v.outDir, "out-dir", "", "Output directory for <node>.crt and <node>.key (default: <pki-dir>/nodes)")
 	fs.StringVar(&nodeName, "name", "", "Node name (CN and output filename stem)")
 	fs.Var(&ipFlags, "ip", "Node IP SAN(s), comma-separated or repeated (preserves existing IP SANs if omitted)")
 	fs.Var(&dnsFlags, "dns", "Optional node DNS SAN(s), comma-separated or repeated (preserves existing DNS SANs if omitted)")
-	fs.IntVar(&days, "days", 0, "Certificate validity in days (0 = default 3 years, or 1..3650)")
+	fs.IntVar(&v.days, "days", 0, "Certificate validity in days (0 = default 3 years, or 1..3650)")
 
 	if err := fs.Parse(args); err != nil {
-		return usageError{err}
+		return pkiNodeFlags{}, usageError{err}
 	}
 	if fs.NArg() > 0 {
-		return usageError{fmt.Errorf("unexpected positional arguments: %v", fs.Args())}
+		return pkiNodeFlags{}, usageError{fmt.Errorf("unexpected positional arguments: %v", fs.Args())}
 	}
-
 	cleanName, err := validateNodeFileName(nodeName)
 	if err != nil {
-		return usageError{err}
+		return pkiNodeFlags{}, usageError{err}
 	}
-	if days < 0 || days > maxNodeCertValidityDays {
-		return usageError{fmt.Errorf("--days must be 0 (default) or between 1 and %d", maxNodeCertValidityDays)}
+	if v.days < 0 || v.days > maxNodeCertValidityDays {
+		return pkiNodeFlags{}, usageError{fmt.Errorf("--days must be 0 (default) or between 1 and %d", maxNodeCertValidityDays)}
 	}
+	ipSANs, err := parseIPSANList(ipFlags)
+	if err != nil {
+		return pkiNodeFlags{}, usageError{err}
+	}
+	v.cleanName = cleanName
+	v.ipSANs = ipSANs
+	v.dnsFlags = append([]string(nil), dnsFlags...)
+	v.setFlags = collectSetFlags(fs)
+	return v, nil
+}
 
-	var parsedIPFlags []netip.Addr
-	if len(ipFlags) > 0 {
-		parsedIPFlags = make([]netip.Addr, 0, len(ipFlags))
-		for _, rawIP := range ipFlags {
-			addr, perr := netip.ParseAddr(rawIP)
-			if perr != nil || !addr.IsValid() || addr.Zone() != "" {
-				return usageError{fmt.Errorf("invalid IP SAN %q", rawIP)}
+func validateExistingRegularFiles(paths ...string) error {
+	for _, p := range paths {
+		info, err := os.Lstat(p)
+		if err != nil {
+			if errors.Is(err, os.ErrNotExist) {
+				continue
 			}
-			parsedIPFlags = append(parsedIPFlags, addr.Unmap())
+			return err
+		}
+		if info.Mode()&os.ModeSymlink != 0 {
+			return fmt.Errorf("%w: %s", errSymlinkPath, filepath.Base(p))
+		}
+		if !info.Mode().IsRegular() {
+			return fmt.Errorf("%s is not a regular file", filepath.Base(p))
 		}
 	}
+	return nil
+}
 
-	setFlags := make(map[string]bool)
-	fs.Visit(func(f *flag.Flag) { setFlags[f.Name] = true })
+func resolveRotateNodeSANs(certPath string, ipFlags []netip.Addr, dnsFlags []string) ([]netip.Addr, []string, error) {
+	ipSANs := ipFlags
+	dnsSANs := append([]string(nil), dnsFlags...)
+	if len(ipFlags) == 0 || len(dnsFlags) == 0 {
+		existing, err := inspectOptionalExistingCert(certPath)
+		if err != nil {
+			return nil, nil, err
+		}
+		if existing != nil {
+			if len(ipFlags) == 0 {
+				parsed, perr := parseIPSANList(existing.IPAddresses)
+				if perr != nil {
+					return nil, nil, fmt.Errorf("existing certificate has %w", perr)
+				}
+				ipSANs = parsed
+			}
+			if len(dnsFlags) == 0 {
+				dnsSANs = append(dnsSANs, existing.DNSNames...)
+			}
+		}
+	}
+	if len(ipSANs) == 0 && len(dnsSANs) == 0 {
+		return nil, nil, usageError{errors.New("at least one --ip or --dns SAN is required (or an existing node certificate with SANs)")}
+	}
+	return ipSANs, dnsSANs, nil
+}
 
-	pkiDir, err := resolvePKIDir(configPath, setFlags["config"], pkiDirFlag, setFlags["pki-dir"], lookupEnv)
+func inspectOptionalExistingCert(certPath string) (*pki.CertInfo, error) {
+	if _, err := os.Lstat(certPath); err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	info, err := pki.InspectCertFile(certPath, time.Now().UTC())
+	if err != nil {
+		return nil, fmt.Errorf("inspect existing node certificate: %w", err)
+	}
+	return info, nil
+}
+
+func runPKIRotateNode(args []string, stdout, stderr io.Writer, lookupEnv func(string) (string, bool)) error {
+	v, err := parsePKIRotateNodeFlags(args, stderr)
+	if err != nil {
+		return err
+	}
+	pkiDir, err := resolvePKIDir(v.configPath, v.setFlags["config"], v.pkiDirFlag, v.setFlags["pki-dir"], lookupEnv)
 	if err != nil {
 		return err
 	}
@@ -496,7 +585,7 @@ func runPKIRotateNode(args []string, stdout, stderr io.Writer, lookupEnv func(st
 		return err
 	}
 
-	outDir = strings.TrimSpace(outDir)
+	outDir := strings.TrimSpace(v.outDir)
 	if outDir == "" {
 		outDir = filepath.Join(cleanPKIDir, "nodes")
 	}
@@ -505,49 +594,14 @@ func runPKIRotateNode(args []string, stdout, stderr io.Writer, lookupEnv func(st
 		return err
 	}
 
-	certPath := filepath.Join(cleanOutDir, cleanName+".crt")
-	keyPath := filepath.Join(cleanOutDir, cleanName+".key")
-	for _, p := range []string{certPath, keyPath} {
-		if info, lerr := os.Lstat(p); lerr == nil {
-			if info.Mode()&os.ModeSymlink != 0 {
-				return fmt.Errorf("%w: %s", errSymlinkPath, filepath.Base(p))
-			}
-			if !info.Mode().IsRegular() {
-				return fmt.Errorf("%s is not a regular file", filepath.Base(p))
-			}
-		} else if !errors.Is(lerr, os.ErrNotExist) {
-			return lerr
-		}
+	certPath := filepath.Join(cleanOutDir, v.cleanName+".crt")
+	keyPath := filepath.Join(cleanOutDir, v.cleanName+".key")
+	if err := validateExistingRegularFiles(certPath, keyPath); err != nil {
+		return err
 	}
-
-	var (
-		ipSANs  = parsedIPFlags
-		dnsSANs = append([]string(nil), dnsFlags...)
-	)
-	if len(ipFlags) == 0 || len(dnsFlags) == 0 {
-		if _, lerr := os.Lstat(certPath); lerr == nil {
-			existing, ierr := pki.InspectCertFile(certPath, time.Now().UTC())
-			if ierr != nil {
-				return fmt.Errorf("inspect existing node certificate: %w", ierr)
-			}
-			if len(ipFlags) == 0 {
-				for _, rawIP := range existing.IPAddresses {
-					addr, perr := netip.ParseAddr(rawIP)
-					if perr != nil || !addr.IsValid() || addr.Zone() != "" {
-						return fmt.Errorf("existing certificate has invalid IP SAN %q", rawIP)
-					}
-					ipSANs = append(ipSANs, addr.Unmap())
-				}
-			}
-			if len(dnsFlags) == 0 {
-				dnsSANs = append(dnsSANs, existing.DNSNames...)
-			}
-		} else if !errors.Is(lerr, os.ErrNotExist) {
-			return lerr
-		}
-	}
-	if len(ipSANs) == 0 && len(dnsSANs) == 0 {
-		return usageError{errors.New("at least one --ip or --dns SAN is required (or an existing node certificate with SANs)")}
+	ipSANs, dnsSANs, err := resolveRotateNodeSANs(certPath, v.ipSANs, v.dnsFlags)
+	if err != nil {
+		return err
 	}
 
 	ca, err := pki.LoadCA(filepath.Join(cleanPKIDir, "ca.crt"), filepath.Join(cleanPKIDir, "ca.key"))
@@ -557,10 +611,10 @@ func runPKIRotateNode(args []string, stdout, stderr io.Writer, lookupEnv func(st
 	defer crypto.SecureZero(ca.KeyPEM)
 
 	var issueOpts []pki.Option
-	if days > 0 {
-		issueOpts = append(issueOpts, pki.WithValidity(time.Duration(days)*24*time.Hour))
+	if v.days > 0 {
+		issueOpts = append(issueOpts, pki.WithValidity(time.Duration(v.days)*24*time.Hour))
 	}
-	nodeCK, err := pki.IssueNodeCert(ca, cleanName, ipSANs, dnsSANs, issueOpts...)
+	nodeCK, err := pki.IssueNodeCert(ca, v.cleanName, ipSANs, dnsSANs, issueOpts...)
 	if err != nil {
 		return err
 	}
@@ -576,11 +630,11 @@ func runPKIRotateNode(args []string, stdout, stderr io.Writer, lookupEnv func(st
 	if nodeCK.Cert.SerialNumber != nil {
 		serialHex = fmt.Sprintf("%x", nodeCK.Cert.SerialNumber)
 	}
-	fmt.Fprintf(stdout, "rotated node mTLS certificate for %s\n", cleanName)
-	fmt.Fprintf(stdout, "  cert:    %s\n", certPath)
-	fmt.Fprintf(stdout, "  key:     %s\n", keyPath)
-	fmt.Fprintf(stdout, "  serial:  %s\n", serialHex)
-	fmt.Fprintf(stdout, "  expires: %s\n", nodeCK.Cert.NotAfter.UTC().Format(time.RFC3339))
+	writef(stdout, "rotated node mTLS certificate for %s\n", v.cleanName)
+	writef(stdout, "  cert:    %s\n", certPath)
+	writef(stdout, "  key:     %s\n", keyPath)
+	writef(stdout, "  serial:  %s\n", serialHex)
+	writef(stdout, "  expires: %s\n", nodeCK.Cert.NotAfter.UTC().Format(time.RFC3339))
 	return nil
 }
 
@@ -634,34 +688,33 @@ func formatCertSANs(ips, dns []string) string {
 	return strings.Join(parts, ",")
 }
 
-func runPKIStatus(args []string, stdout, stderr io.Writer, lookupEnv func(string) (string, bool)) error {
+type pkiStatusFlags struct {
+	configPath string
+	pkiDirFlag string
+	jsonOut    bool
+	setFlags   map[string]bool
+}
+
+func parsePKIStatusFlags(args []string, stderr io.Writer) (pkiStatusFlags, error) {
 	fs := flag.NewFlagSet("pki status", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 
-	var (
-		configPath string
-		pkiDirFlag string
-		jsonOut    bool
-	)
-	fs.StringVar(&configPath, "config", "", "Path to waygated JSON config file")
-	fs.StringVar(&pkiDirFlag, "pki-dir", "", "Directory containing CA and mTLS certificates")
-	fs.BoolVar(&jsonOut, "json", false, "Output certificate status as JSON")
+	var v pkiStatusFlags
+	fs.StringVar(&v.configPath, "config", "", "Path to waygated JSON config file")
+	fs.StringVar(&v.pkiDirFlag, "pki-dir", "", "Directory containing CA and mTLS certificates")
+	fs.BoolVar(&v.jsonOut, "json", false, "Output certificate status as JSON")
 
 	if err := fs.Parse(args); err != nil {
-		return usageError{err}
+		return pkiStatusFlags{}, usageError{err}
 	}
 	if fs.NArg() > 0 {
-		return usageError{fmt.Errorf("unexpected positional arguments: %v", fs.Args())}
+		return pkiStatusFlags{}, usageError{fmt.Errorf("unexpected positional arguments: %v", fs.Args())}
 	}
+	v.setFlags = collectSetFlags(fs)
+	return v, nil
+}
 
-	setFlags := make(map[string]bool)
-	fs.Visit(func(f *flag.Flag) { setFlags[f.Name] = true })
-
-	pkiDir, err := resolvePKIDir(configPath, setFlags["config"], pkiDirFlag, setFlags["pki-dir"], lookupEnv)
-	if err != nil {
-		return err
-	}
-	cleanPKIDir := filepath.Clean(pkiDir)
+func validatePKIStatusDir(cleanPKIDir string) error {
 	if err := checkNoSymlinkComponents(cleanPKIDir, false); err != nil {
 		return err
 	}
@@ -675,72 +728,68 @@ func runPKIStatus(args []string, stdout, stderr io.Writer, lookupEnv func(string
 	if !dirInfo.IsDir() {
 		return fmt.Errorf("pki directory %s is not a directory", cleanPKIDir)
 	}
+	return nil
+}
 
-	now := time.Now().UTC()
-	var certs []pkiCertStatus
-
-	caCertPath := filepath.Join(cleanPKIDir, "ca.crt")
-	if caInfoStat, lerr := os.Lstat(caCertPath); lerr != nil {
-		return fmt.Errorf("ca certificate: %w", lerr)
-	} else if caInfoStat.Mode()&os.ModeSymlink != 0 {
-		return fmt.Errorf("%w: %s", errSymlinkPath, filepath.Base(caCertPath))
-	}
-	caInfo, err := pki.InspectCertFile(caCertPath, now)
+func inspectPKICertStatus(role, name, certPath, label string, required bool, now time.Time) (*pkiCertStatus, error) {
+	infoStat, err := os.Lstat(certPath)
 	if err != nil {
-		return fmt.Errorf("inspect ca certificate: %w", err)
+		if !required && errors.Is(err, os.ErrNotExist) {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("%s: %w", label, err)
 	}
-	certs = append(certs, certInfoToStatus("ca", "ca", caCertPath, caInfo))
-
-	clientCertPath := filepath.Join(cleanPKIDir, "waygated.crt")
-	if clStat, lerr := os.Lstat(clientCertPath); lerr == nil {
-		if clStat.Mode()&os.ModeSymlink != 0 {
-			return fmt.Errorf("%w: %s", errSymlinkPath, filepath.Base(clientCertPath))
-		}
-		clientInfo, ierr := pki.InspectCertFile(clientCertPath, now)
-		if ierr != nil {
-			return fmt.Errorf("inspect client certificate: %w", ierr)
-		}
-		certs = append(certs, certInfoToStatus("client", "waygated", clientCertPath, clientInfo))
-	} else if !errors.Is(lerr, os.ErrNotExist) {
-		return fmt.Errorf("stat client certificate: %w", lerr)
+	if infoStat.Mode()&os.ModeSymlink != 0 {
+		return nil, fmt.Errorf("%w: %s", errSymlinkPath, filepath.Base(certPath))
 	}
+	certInfo, err := pki.InspectCertFile(certPath, now)
+	if err != nil {
+		return nil, fmt.Errorf("inspect %s: %w", label, err)
+	}
+	status := certInfoToStatus(role, name, certPath, certInfo)
+	return &status, nil
+}
 
-	nodesDir := filepath.Join(cleanPKIDir, "nodes")
-	if nStat, nerr := os.Lstat(nodesDir); nerr == nil {
-		if nStat.Mode()&os.ModeSymlink != 0 {
-			return fmt.Errorf("%w: %s", errSymlinkPath, filepath.Base(nodesDir))
+func collectNodeCertStatuses(nodesDir string, now time.Time) ([]pkiCertStatus, error) {
+	nStat, err := os.Lstat(nodesDir)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil, nil
 		}
-		if !nStat.IsDir() {
-			return fmt.Errorf("nodes path %s is not a directory", nodesDir)
-		}
-		entries, rerr := os.ReadDir(nodesDir)
-		if rerr != nil {
-			return fmt.Errorf("read nodes directory: %w", rerr)
-		}
-		var certFiles []string
-		for _, entry := range entries {
-			if strings.HasSuffix(entry.Name(), ".crt") {
-				certFiles = append(certFiles, entry.Name())
-			}
-		}
-		sort.Strings(certFiles)
-		for _, fname := range certFiles {
-			p := filepath.Join(nodesDir, fname)
-			if fStat, lerr := os.Lstat(p); lerr != nil {
-				return fmt.Errorf("stat node certificate %s: %w", fname, lerr)
-			} else if fStat.Mode()&os.ModeSymlink != 0 {
-				return fmt.Errorf("%w: %s", errSymlinkPath, fname)
-			}
-			nodeInfo, ierr := pki.InspectCertFile(p, now)
-			if ierr != nil {
-				return fmt.Errorf("inspect node certificate %s: %w", fname, ierr)
-			}
-			certs = append(certs, certInfoToStatus("node", strings.TrimSuffix(fname, ".crt"), p, nodeInfo))
-		}
-	} else if !errors.Is(nerr, os.ErrNotExist) {
-		return fmt.Errorf("stat nodes directory: %w", nerr)
+		return nil, fmt.Errorf("stat nodes directory: %w", err)
+	}
+	if nStat.Mode()&os.ModeSymlink != 0 {
+		return nil, fmt.Errorf("%w: %s", errSymlinkPath, filepath.Base(nodesDir))
+	}
+	if !nStat.IsDir() {
+		return nil, fmt.Errorf("nodes path %s is not a directory", nodesDir)
 	}
 
+	entries, err := os.ReadDir(nodesDir)
+	if err != nil {
+		return nil, fmt.Errorf("read nodes directory: %w", err)
+	}
+	var certFiles []string
+	for _, entry := range entries {
+		if strings.HasSuffix(entry.Name(), ".crt") {
+			certFiles = append(certFiles, entry.Name())
+		}
+	}
+	sort.Strings(certFiles)
+
+	certs := make([]pkiCertStatus, 0, len(certFiles))
+	for _, fname := range certFiles {
+		p := filepath.Join(nodesDir, fname)
+		st, err := inspectPKICertStatus("node", strings.TrimSuffix(fname, ".crt"), p, "node certificate "+fname, true, now)
+		if err != nil {
+			return nil, err
+		}
+		certs = append(certs, *st)
+	}
+	return certs, nil
+}
+
+func writePKIStatusOutput(stdout io.Writer, cleanPKIDir string, now time.Time, certs []pkiCertStatus, jsonOut bool) error {
 	if jsonOut {
 		enc := json.NewEncoder(stdout)
 		enc.SetEscapeHTML(false)
@@ -750,10 +799,9 @@ func runPKIStatus(args []string, stdout, stderr io.Writer, lookupEnv func(string
 			Certificates: certs,
 		})
 	}
-
-	fmt.Fprintf(stdout, "pki_dir: %s\n", cleanPKIDir)
+	writef(stdout, "pki_dir: %s\n", cleanPKIDir)
 	for _, c := range certs {
-		fmt.Fprintf(
+		writef(
 			stdout,
 			"%s/%s: cn=%s serial=%s expires=%s days_remaining=%.1f sans=%s\n",
 			c.Role,
@@ -768,32 +816,55 @@ func runPKIStatus(args []string, stdout, stderr io.Writer, lookupEnv func(string
 	return nil
 }
 
+func runPKIStatus(args []string, stdout, stderr io.Writer, lookupEnv func(string) (string, bool)) error {
+	v, err := parsePKIStatusFlags(args, stderr)
+	if err != nil {
+		return err
+	}
+	pkiDir, err := resolvePKIDir(v.configPath, v.setFlags["config"], v.pkiDirFlag, v.setFlags["pki-dir"], lookupEnv)
+	if err != nil {
+		return err
+	}
+	cleanPKIDir := filepath.Clean(pkiDir)
+	if err := validatePKIStatusDir(cleanPKIDir); err != nil {
+		return err
+	}
+
+	now := time.Now().UTC()
+	caCert, err := inspectPKICertStatus("ca", "ca", filepath.Join(cleanPKIDir, "ca.crt"), "ca certificate", true, now)
+	if err != nil {
+		return err
+	}
+	certs := []pkiCertStatus{*caCert}
+
+	clientCert, err := inspectPKICertStatus("client", "waygated", filepath.Join(cleanPKIDir, "waygated.crt"), "client certificate", false, now)
+	if err != nil {
+		return err
+	}
+	if clientCert != nil {
+		certs = append(certs, *clientCert)
+	}
+
+	nodeCerts, err := collectNodeCertStatuses(filepath.Join(cleanPKIDir, "nodes"), now)
+	if err != nil {
+		return err
+	}
+	certs = append(certs, nodeCerts...)
+	return writePKIStatusOutput(stdout, cleanPKIDir, now, certs, v.jsonOut)
+}
+
 func runAdmin(args []string, stdin io.Reader, stdout, stderr io.Writer, lookupEnv func(string) (string, bool)) int {
 	if len(args) == 0 {
-		fmt.Fprintln(stderr, "usage: waygated admin <init|reset-password>")
+		writeLine(stderr, "usage: waygated admin <init|reset-password>")
 		return 2
 	}
 	switch args[0] {
 	case "init":
-		if err := runAdminInit(args[1:], stdin, stdout, stderr, lookupEnv); err != nil {
-			if errors.Is(err, flag.ErrHelp) {
-				return 0
-			}
-			fmt.Fprintf(stderr, "waygated admin init: %v\n", err)
-			return exitCodeForError(err)
-		}
-		return 0
+		return handleSubcommandError(stderr, "waygated admin init", runAdminInit(args[1:], stdin, stdout, stderr, lookupEnv))
 	case "reset-password":
-		if err := runAdminResetPassword(args[1:], stdin, stdout, stderr, lookupEnv); err != nil {
-			if errors.Is(err, flag.ErrHelp) {
-				return 0
-			}
-			fmt.Fprintf(stderr, "waygated admin reset-password: %v\n", err)
-			return exitCodeForError(err)
-		}
-		return 0
+		return handleSubcommandError(stderr, "waygated admin reset-password", runAdminResetPassword(args[1:], stdin, stdout, stderr, lookupEnv))
 	default:
-		fmt.Fprintln(stderr, "usage: waygated admin <init|reset-password>")
+		writeLine(stderr, "usage: waygated admin <init|reset-password>")
 		return 2
 	}
 }
@@ -944,7 +1015,7 @@ func runAdminInit(args []string, stdin io.Reader, stdout, stderr io.Writer, look
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(stdout, "created admin %q (id=%d)\n", admin.Username, admin.ID)
+	writef(stdout, "created admin %q (id=%d)\n", admin.Username, admin.ID)
 	return nil
 }
 
@@ -984,7 +1055,7 @@ func runAdminResetPassword(args []string, stdin io.Reader, stdout, stderr io.Wri
 	if err := mgr.ResetAdminPassword(ctx, admin.ID, password); err != nil {
 		return err
 	}
-	fmt.Fprintf(stdout, "reset password and revoked active sessions for admin %q\n", admin.Username)
+	writef(stdout, "reset password and revoked active sessions for admin %q\n", admin.Username)
 	return nil
 }
 
@@ -1015,80 +1086,102 @@ func resolveBackupDBPath(cfgFlag string, cfgFlagSet bool, dbFlag string, dbFlagS
 	return strings.TrimSpace(dbFlag), nil
 }
 
-func runBackup(ctx context.Context, args []string, stdout, stderr io.Writer, lookupEnv func(string) (string, bool)) error {
+type backupFlags struct {
+	configPath string
+	dbPathFlag string
+	outPath    string
+	setFlags   map[string]bool
+}
+
+func parseBackupFlags(args []string, stderr io.Writer) (backupFlags, error) {
 	fs := flag.NewFlagSet("backup", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 
-	var (
-		configPath string
-		dbPathFlag string
-		outPath    string
-	)
-	fs.StringVar(&configPath, "config", "", "Path to waygated JSON config file")
-	fs.StringVar(&dbPathFlag, "db", "", "Path to SQLite database file (overrides db_path from config)")
-	fs.StringVar(&outPath, "out", "", "Destination file path for atomic SQLite backup snapshot")
+	var v backupFlags
+	fs.StringVar(&v.configPath, "config", "", "Path to waygated JSON config file")
+	fs.StringVar(&v.dbPathFlag, "db", "", "Path to SQLite database file (overrides db_path from config)")
+	fs.StringVar(&v.outPath, "out", "", "Destination file path for atomic SQLite backup snapshot")
 
 	if err := fs.Parse(args); err != nil {
-		return usageError{err}
+		return backupFlags{}, usageError{err}
 	}
 	if fs.NArg() > 0 {
-		return usageError{fmt.Errorf("unexpected positional arguments: %v", fs.Args())}
+		return backupFlags{}, usageError{fmt.Errorf("unexpected positional arguments: %v", fs.Args())}
 	}
-	if strings.TrimSpace(outPath) == "" {
-		return usageError{errors.New("--out is required")}
+	if strings.TrimSpace(v.outPath) == "" {
+		return backupFlags{}, usageError{errors.New("--out is required")}
 	}
-	if strings.TrimSpace(outPath) == ":memory:" {
-		return usageError{errors.New("--out must be a file path")}
+	if strings.TrimSpace(v.outPath) == ":memory:" {
+		return backupFlags{}, usageError{errors.New("--out must be a file path")}
 	}
+	v.setFlags = collectSetFlags(fs)
+	return v, nil
+}
 
-	setFlags := make(map[string]bool)
-	fs.Visit(func(f *flag.Flag) { setFlags[f.Name] = true })
-
-	dbPath, err := resolveBackupDBPath(configPath, setFlags["config"], dbPathFlag, setFlags["db"], lookupEnv)
-	if err != nil {
-		return err
-	}
+func validateBackupSourceDB(dbPath string) (string, error) {
 	if strings.TrimSpace(dbPath) == ":memory:" {
-		return usageError{errors.New("--db must be a file path")}
+		return "", usageError{errors.New("--db must be a file path")}
 	}
-
 	cleanDB, err := validateRegularFilePath(dbPath)
 	if err != nil {
-		return fmt.Errorf("source database path: %w", err)
+		return "", fmt.Errorf("source database path: %w", err)
 	}
 	absDB, err := filepath.Abs(cleanDB)
 	if err != nil {
-		return fmt.Errorf("resolve source database path: %w", err)
+		return "", fmt.Errorf("resolve source database path: %w", err)
 	}
 	absDB = filepath.Clean(absDB)
 	if err := checkNoSymlinkComponents(absDB, false); err != nil {
-		return fmt.Errorf("source database: %w", err)
+		return "", fmt.Errorf("source database: %w", err)
 	}
 	dbInfo, err := os.Lstat(absDB)
 	if err != nil {
-		return fmt.Errorf("stat source database: %w", err)
+		return "", fmt.Errorf("stat source database: %w", err)
 	}
 	if dbInfo.Mode()&os.ModeSymlink != 0 {
-		return fmt.Errorf("source database: %w: %s", errSymlinkPath, filepath.Base(absDB))
+		return "", fmt.Errorf("source database: %w: %s", errSymlinkPath, filepath.Base(absDB))
 	}
 	if !dbInfo.Mode().IsRegular() {
-		return fmt.Errorf("source database %s is not a regular file", filepath.Base(absDB))
+		return "", fmt.Errorf("source database %s is not a regular file", filepath.Base(absDB))
 	}
+	return absDB, nil
+}
 
+func validateBackupDestination(outPath, absDB string) (string, string, error) {
 	cleanOut, err := validateRegularFilePath(outPath)
 	if err != nil {
-		return fmt.Errorf("backup destination path: %w", err)
+		return "", "", fmt.Errorf("backup destination path: %w", err)
 	}
 	absOut, err := filepath.Abs(cleanOut)
 	if err != nil {
-		return fmt.Errorf("resolve backup destination path: %w", err)
+		return "", "", fmt.Errorf("resolve backup destination path: %w", err)
 	}
 	absOut = filepath.Clean(absOut)
 	if absOut == absDB {
-		return errors.New("backup destination must differ from source database path")
+		return "", "", errors.New("backup destination must differ from source database path")
 	}
 	if err := checkNoSymlinkComponents(absOut, true); err != nil {
-		return fmt.Errorf("backup destination: %w", err)
+		return "", "", fmt.Errorf("backup destination: %w", err)
+	}
+	return cleanOut, absOut, nil
+}
+
+func runBackup(ctx context.Context, args []string, stdout, stderr io.Writer, lookupEnv func(string) (string, bool)) error {
+	v, err := parseBackupFlags(args, stderr)
+	if err != nil {
+		return err
+	}
+	dbPath, err := resolveBackupDBPath(v.configPath, v.setFlags["config"], v.dbPathFlag, v.setFlags["db"], lookupEnv)
+	if err != nil {
+		return err
+	}
+	absDB, err := validateBackupSourceDB(dbPath)
+	if err != nil {
+		return err
+	}
+	cleanOut, absOut, err := validateBackupDestination(v.outPath, absDB)
+	if err != nil {
+		return err
 	}
 
 	st, err := store.Open(absDB)
@@ -1104,7 +1197,6 @@ func runBackup(ctx context.Context, args []string, stdout, stderr io.Writer, loo
 	if err := st.Backup(ctx, absOut); err != nil {
 		return err
 	}
-
 	outInfo, err := os.Lstat(absOut)
 	if err != nil {
 		return fmt.Errorf("stat backup output: %w", err)
@@ -1119,7 +1211,7 @@ func runBackup(ctx context.Context, args []string, stdout, stderr io.Writer, loo
 		return fmt.Errorf("close database: %w", closeErr)
 	}
 
-	fmt.Fprintf(stdout, "backed up database to %s (%d bytes)\n", cleanOut, outInfo.Size())
+	writef(stdout, "backed up database to %s (%d bytes)\n", cleanOut, outInfo.Size())
 	return nil
 }
 
@@ -1137,34 +1229,29 @@ func runServe(ctx context.Context, args []string, stdout, stderr io.Writer, look
 		return 2
 	}
 	if fs.NArg() > 0 {
-		fmt.Fprintf(stderr, "waygated serve: unexpected positional arguments: %v\n", fs.Args())
+		writef(stderr, "waygated serve: unexpected positional arguments: %v\n", fs.Args())
 		return 2
 	}
 
-	cfgSet := false
-	fs.Visit(func(f *flag.Flag) {
-		if f.Name == "config" {
-			cfgSet = true
-		}
-	})
-	resolvedCfgPath := resolveConfigPath(configPath, cfgSet, lookupEnv)
+	setFlags := collectSetFlags(fs)
+	resolvedCfgPath := resolveConfigPath(configPath, setFlags["config"], lookupEnv)
 
 	cfg, err := config.LoadWithEnv(resolvedCfgPath, lookupEnv)
 	if err != nil {
-		fmt.Fprintf(stderr, "waygated serve: %v\n", err)
+		writef(stderr, "waygated serve: %v\n", err)
 		return 1
 	}
 
 	logger := slog.New(slog.NewTextHandler(stdout, &slog.HandlerOptions{Level: slog.LevelInfo}))
 	app, err := NewApp(cfg, WithLogger(logger))
 	if err != nil {
-		fmt.Fprintf(stderr, "waygated serve: %v\n", err)
+		writef(stderr, "waygated serve: %v\n", err)
 		return 1
 	}
 
 	if err := app.Start(ctx); err != nil {
 		_ = app.Close(context.Background())
-		fmt.Fprintf(stderr, "waygated serve: %v\n", err)
+		writef(stderr, "waygated serve: %v\n", err)
 		return 1
 	}
 
@@ -1194,11 +1281,11 @@ serveLoop:
 	closeErr := app.Close(shutCtx)
 
 	if runErr != nil {
-		fmt.Fprintf(stderr, "waygated serve: %v\n", runErr)
+		writef(stderr, "waygated serve: %v\n", runErr)
 		return 1
 	}
 	if closeErr != nil {
-		fmt.Fprintf(stderr, "waygated serve: shutdown error: %v\n", closeErr)
+		writef(stderr, "waygated serve: shutdown error: %v\n", closeErr)
 		return 1
 	}
 	return 0
