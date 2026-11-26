@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/subtle"
 	"encoding/base64"
@@ -10,6 +11,8 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
+	"time"
 	"unicode/utf8"
 
 	"golang.org/x/crypto/argon2"
@@ -24,6 +27,10 @@ const (
 	Argon2Threads uint8  = 2
 	Argon2KeyLen  uint32 = 32
 	Argon2SaltLen        = 16
+
+	// DefaultArgon2MaxConcurrency bounds simultaneous 64 MiB Argon2id derivations
+	// to prevent memory-exhaustion (OOM) DoS under concurrent authentication bursts.
+	DefaultArgon2MaxConcurrency = 4
 
 	// Password policy boundaries.
 	MinPasswordLength = 12
@@ -47,7 +54,60 @@ var (
 	ErrWeakPassword = errors.New("auth: password does not meet strength requirements")
 	// ErrInvalidHash indicates a malformed or unsupported PHC password hash.
 	ErrInvalidHash = errors.New("auth: invalid password hash format")
+	// ErrAuthBusy indicates the Argon2id concurrency semaphore was saturated or the caller's context expired.
+	ErrAuthBusy = errors.New("auth: authentication busy, retry later")
 )
+
+var defaultArgon2Sem atomic.Pointer[chan struct{}]
+
+func init() {
+	sem := make(chan struct{}, DefaultArgon2MaxConcurrency)
+	defaultArgon2Sem.Store(&sem)
+}
+
+func getDefaultArgon2Sem() chan struct{} {
+	return *defaultArgon2Sem.Load()
+}
+
+// SetArgon2MaxConcurrency updates the default package-level Argon2id concurrency limit
+// (primarily for tests) and returns a restore function that reinstates the previous semaphore.
+// Values <= 0 restore DefaultArgon2MaxConcurrency.
+func SetArgon2MaxConcurrency(limit int) func() {
+	if limit <= 0 {
+		limit = DefaultArgon2MaxConcurrency
+	}
+	sem := make(chan struct{}, limit)
+	prev := defaultArgon2Sem.Swap(&sem)
+	return func() {
+		defaultArgon2Sem.Store(prev)
+	}
+}
+
+func acquireArgon2Slot(ctx context.Context, sem chan struct{}, timeout time.Duration) (func(), error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrAuthBusy, err)
+	}
+	if sem == nil {
+		sem = getDefaultArgon2Sem()
+	}
+
+	waitCtx := ctx
+	var cancel context.CancelFunc
+	if timeout > 0 {
+		waitCtx, cancel = context.WithTimeout(ctx, timeout)
+		defer cancel()
+	}
+
+	select {
+	case sem <- struct{}{}:
+		return func() { <-sem }, nil
+	case <-waitCtx.Done():
+		return nil, fmt.Errorf("%w: %w", ErrAuthBusy, waitCtx.Err())
+	}
+}
 
 // ValidatePasswordStrength enforces minimum admin password requirements fail-closed.
 func ValidatePasswordStrength(password string) error {
@@ -69,9 +129,25 @@ func ValidatePasswordStrength(password string) error {
 // HashPassword validates password strength and returns an Argon2id PHC string:
 // $argon2id$v=19$m=65536,t=3,p=2$<b64salt>$<b64hash>.
 func HashPassword(password string) (string, error) {
+	return HashPasswordContext(context.Background(), password)
+}
+
+// HashPasswordContext validates password strength, acquires a bounded Argon2id concurrency slot
+// respecting ctx (returning ErrAuthBusy on cancellation/saturation), and returns a PHC hash string.
+func HashPasswordContext(ctx context.Context, password string) (string, error) {
+	return hashPasswordWithSem(ctx, password, getDefaultArgon2Sem(), 0)
+}
+
+func hashPasswordWithSem(ctx context.Context, password string, sem chan struct{}, timeout time.Duration) (string, error) {
 	if err := ValidatePasswordStrength(password); err != nil {
 		return "", err
 	}
+
+	release, err := acquireArgon2Slot(ctx, sem, timeout)
+	if err != nil {
+		return "", err
+	}
+	defer release()
 
 	salt := make([]byte, Argon2SaltLen)
 	defer crypto.SecureZero(salt)
@@ -98,6 +174,16 @@ func HashPassword(password string) (string, error) {
 
 // VerifyPassword verifies a plaintext password against a PHC Argon2id hash in constant time.
 func VerifyPassword(password, encodedHash string) (bool, error) {
+	return VerifyPasswordContext(context.Background(), password, encodedHash)
+}
+
+// VerifyPasswordContext verifies a plaintext password against a PHC Argon2id hash in constant time
+// while guarding Argon2id memory allocation behind the bounded concurrency semaphore.
+func VerifyPasswordContext(ctx context.Context, password, encodedHash string) (bool, error) {
+	return verifyPasswordWithSem(ctx, password, encodedHash, getDefaultArgon2Sem(), 0)
+}
+
+func verifyPasswordWithSem(ctx context.Context, password, encodedHash string, sem chan struct{}, timeout time.Duration) (bool, error) {
 	if password == "" || len(password) > MaxPasswordBytes || strings.ContainsRune(password, '\x00') {
 		return false, nil
 	}
@@ -108,6 +194,12 @@ func VerifyPassword(password, encodedHash string) (bool, error) {
 	}
 	defer crypto.SecureZero(salt)
 	defer crypto.SecureZero(expectedHash)
+
+	release, err := acquireArgon2Slot(ctx, sem, timeout)
+	if err != nil {
+		return false, err
+	}
+	defer release()
 
 	pwdBytes := []byte(password)
 	defer crypto.SecureZero(pwdBytes)
@@ -204,21 +296,43 @@ var (
 	dummyHashVal  string
 )
 
-// verifyDummyPassword runs an Argon2id derivation against a lazily generated dummy hash
-// so invalid-username login attempts take comparable CPU time to valid-username attempts.
-func verifyDummyPassword(password string) {
+// ensureDummyHash initializes the runtime dummy Argon2id hash once.
+// NewManager invokes it eagerly so the first unknown-username login performs a single
+// Argon2id derivation instead of paying a 2x timing anomaly.
+func ensureDummyHash() (hash string, initializedNow bool) {
 	dummyHashOnce.Do(func() {
 		// Dynamically generated at runtime; never hardcoded in source.
 		rnd, err := crypto.RandomToken(24)
 		if err != nil {
 			return
 		}
-		h, err := HashPassword(rnd)
+		h, err := HashPasswordContext(context.Background(), rnd)
 		if err == nil {
 			dummyHashVal = h
+			initializedNow = true
 		}
 	})
-	if dummyHashVal != "" {
-		_, _ = VerifyPassword(password, dummyHashVal)
+	return dummyHashVal, initializedNow
+}
+
+// verifyDummyPasswordWithSem runs a single Argon2id derivation against the runtime dummy hash
+// so invalid-username login attempts take comparable CPU time to valid-username attempts
+// while respecting the concurrency semaphore and caller context.
+func verifyDummyPasswordWithSem(ctx context.Context, password string, sem chan struct{}, timeout time.Duration) error {
+	if password == "" || len(password) > MaxPasswordBytes || strings.ContainsRune(password, '\x00') {
+		return nil
 	}
+	if ctx != nil {
+		if err := ctx.Err(); err != nil {
+			return fmt.Errorf("%w: %w", ErrAuthBusy, err)
+		}
+	}
+	h, initializedNow := ensureDummyHash()
+	if initializedNow || h == "" {
+		// If lazy initialization ran during this call, a full Argon2id derivation
+		// already executed; return immediately without paying a second derivation.
+		return nil
+	}
+	_, err := verifyPasswordWithSem(ctx, password, h, sem, timeout)
+	return err
 }

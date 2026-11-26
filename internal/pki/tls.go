@@ -8,12 +8,17 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+
+	"github.com/prorok210/waygate/internal/crypto"
 )
 
 // ServerTLSConfig builds a strict TLS 1.3 mTLS server configuration requiring
 // client certificates signed by caCertPEM whose identity (CN/SAN) matches
 // allowedClientCN (defaulting to "waygated" when empty).
 func ServerTLSConfig(caCertPEM, serverCertPEM, serverKeyPEM []byte, allowedClientCN string) (*tls.Config, error) {
+	keyCopy := append([]byte(nil), serverKeyPEM...)
+	defer crypto.SecureZero(keyCopy)
+
 	if allowedClientCN == "" {
 		allowedClientCN = DefaultClientCN
 	} else if err := validateName(allowedClientCN); err != nil {
@@ -24,7 +29,7 @@ func ServerTLSConfig(caCertPEM, serverCertPEM, serverKeyPEM []byte, allowedClien
 	if err != nil {
 		return nil, err
 	}
-	serverCert, err := parseTLSKeyPair(serverCertPEM, serverKeyPEM)
+	serverCert, err := parseTLSKeyPair(serverCertPEM, keyCopy)
 	if err != nil {
 		return nil, err
 	}
@@ -51,31 +56,53 @@ func ServerTLSConfig(caCertPEM, serverCertPEM, serverKeyPEM []byte, allowedClien
 	}, nil
 }
 
+// ParseClientCertificate validates and parses a CA bundle and client cert/key PEM pair
+// so callers can cache parsed TLS credentials and zero raw private key PEM slices immediately.
+func ParseClientCertificate(caCertPEM, clientCertPEM, clientKeyPEM []byte) (*x509.CertPool, tls.Certificate, error) {
+	keyCopy := append([]byte(nil), clientKeyPEM...)
+	defer crypto.SecureZero(keyCopy)
+
+	caPool, err := parseCAPool(caCertPEM)
+	if err != nil {
+		return nil, tls.Certificate{}, err
+	}
+	clientCert, err := parseTLSKeyPair(clientCertPEM, keyCopy)
+	if err != nil {
+		return nil, tls.Certificate{}, err
+	}
+	return caPool, clientCert, nil
+}
+
+// ClientTLSConfigFromParsed builds a strict TLS 1.3 mTLS client configuration from a
+// pre-parsed CA pool and client certificate without retaining raw private key PEM bytes.
+func ClientTLSConfigFromParsed(caPool *x509.CertPool, cert tls.Certificate, serverName string) *tls.Config {
+	return &tls.Config{
+		MinVersion:         tls.VersionTLS13,
+		RootCAs:            caPool,
+		Certificates:       []tls.Certificate{cert},
+		ServerName:         serverName,
+		InsecureSkipVerify: false,
+	}
+}
+
 // ClientTLSConfig builds a strict TLS 1.3 mTLS client configuration that verifies
 // the remote agent server certificate against caCertPEM and presents the client cert.
 func ClientTLSConfig(caCertPEM, clientCertPEM, clientKeyPEM []byte, serverName string) (*tls.Config, error) {
+	keyCopy := append([]byte(nil), clientKeyPEM...)
+	defer crypto.SecureZero(keyCopy)
+
 	if serverName != "" {
 		if err := validateName(serverName); err != nil {
 			return nil, fmt.Errorf("%w: invalid serverName: %v", ErrInvalidConfig, err)
 		}
 	}
 
-	caPool, err := parseCAPool(caCertPEM)
-	if err != nil {
-		return nil, err
-	}
-	clientCert, err := parseTLSKeyPair(clientCertPEM, clientKeyPEM)
+	caPool, clientCert, err := ParseClientCertificate(caCertPEM, clientCertPEM, keyCopy)
 	if err != nil {
 		return nil, err
 	}
 
-	return &tls.Config{
-		MinVersion:         tls.VersionTLS13,
-		RootCAs:            caPool,
-		Certificates:       []tls.Certificate{clientCert},
-		ServerName:         serverName,
-		InsecureSkipVerify: false,
-	}, nil
+	return ClientTLSConfigFromParsed(caPool, clientCert, serverName), nil
 }
 
 // ServerTLSConfigFromFiles loads CA and server cert/key PEM files safely from disk
@@ -93,6 +120,7 @@ func ServerTLSConfigFromFiles(caCertPath, serverCertPath, serverKeyPath, allowed
 	if err != nil {
 		return nil, fmt.Errorf("pki: load server key: %w", err)
 	}
+	defer crypto.SecureZero(keyPEM)
 	return ServerTLSConfig(caPEM, certPEM, keyPEM, allowedClientCN)
 }
 
@@ -111,6 +139,7 @@ func ClientTLSConfigFromFiles(caCertPath, clientCertPath, clientKeyPath, serverN
 	if err != nil {
 		return nil, fmt.Errorf("pki: load client key: %w", err)
 	}
+	defer crypto.SecureZero(keyPEM)
 	return ClientTLSConfig(caPEM, certPEM, keyPEM, serverName)
 }
 
@@ -144,7 +173,10 @@ func parseTLSKeyPair(certPEM, keyPEM []byte) (tls.Certificate, error) {
 	if len(certPEM) == 0 || len(keyPEM) == 0 {
 		return tls.Certificate{}, fmt.Errorf("%w: empty certificate or key PEM", ErrInvalidPEM)
 	}
-	cert, err := tls.X509KeyPair(certPEM, keyPEM)
+	keyCopy := append([]byte(nil), keyPEM...)
+	defer crypto.SecureZero(keyCopy)
+
+	cert, err := tls.X509KeyPair(certPEM, keyCopy)
 	if err != nil {
 		return tls.Certificate{}, fmt.Errorf("%w: invalid certificate/key pair", ErrInvalidPEM)
 	}

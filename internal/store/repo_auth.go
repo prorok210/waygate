@@ -44,6 +44,7 @@ func (s *Store) CreateAdmin(ctx context.Context, a *Admin) error {
 		return fmt.Errorf("store: create admin last insert id: %w", err)
 	}
 	a.ID = id
+	a.TOTPLastStep = -1
 	return nil
 }
 
@@ -56,7 +57,7 @@ func scanAdmin(scanner interface{ Scan(...any) error }) (*Admin, error) {
 	)
 	if err := scanner.Scan(
 		&a.ID, &a.Username, &a.PasswordHash, &a.TOTPSecretEnc, &totpInt,
-		&a.RecoveryHashesJSON, &createdRaw, &updatedRaw,
+		&a.TOTPLastStep, &a.RecoveryHashesJSON, &createdRaw, &updatedRaw,
 	); err != nil {
 		return nil, err
 	}
@@ -75,7 +76,7 @@ func scanAdmin(scanner interface{ Scan(...any) error }) (*Admin, error) {
 func (s *Store) GetAdminByID(ctx context.Context, id int64) (*Admin, error) {
 	row := s.db.QueryRowContext(ctx, `
 		SELECT id, username, password_hash, totp_secret_enc, totp_enabled,
-		       recovery_hashes_json, created_at, updated_at
+		       totp_last_step, recovery_hashes_json, created_at, updated_at
 		FROM admins WHERE id = ?`, id)
 	a, err := scanAdmin(row)
 	if err != nil {
@@ -88,7 +89,7 @@ func (s *Store) GetAdminByID(ctx context.Context, id int64) (*Admin, error) {
 func (s *Store) GetAdminByUsername(ctx context.Context, username string) (*Admin, error) {
 	row := s.db.QueryRowContext(ctx, `
 		SELECT id, username, password_hash, totp_secret_enc, totp_enabled,
-		       recovery_hashes_json, created_at, updated_at
+		       totp_last_step, recovery_hashes_json, created_at, updated_at
 		FROM admins WHERE username = ?`, username)
 	a, err := scanAdmin(row)
 	if err != nil {
@@ -101,7 +102,7 @@ func (s *Store) GetAdminByUsername(ctx context.Context, username string) (*Admin
 func (s *Store) ListAdmins(ctx context.Context) ([]Admin, error) {
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT id, username, password_hash, totp_secret_enc, totp_enabled,
-		       recovery_hashes_json, created_at, updated_at
+		       totp_last_step, recovery_hashes_json, created_at, updated_at
 		FROM admins ORDER BY id ASC`)
 	if err != nil {
 		return nil, mapDBError("store: list admins", err)
@@ -137,19 +138,48 @@ func (s *Store) UpdateAdminPassword(ctx context.Context, id int64, passwordHash 
 }
 
 // UpdateAdminTOTP updates an admin's encrypted TOTP secret, enabled flag, and recovery code hashes.
+// When enabled is false (new setup or TOTP disable), totp_last_step is reset to -1 so fresh
+// enrollment with a new secret is never blocked by an older secret's time-step watermark.
 func (s *Store) UpdateAdminTOTP(ctx context.Context, id int64, secretEnc string, enabled bool, recoveryHashesJSON string) error {
 	if recoveryHashesJSON == "" {
 		recoveryHashesJSON = "[]"
 	}
+	enabledInt := boolToInt(enabled)
 	res, err := s.db.ExecContext(ctx, `
 		UPDATE admins
-		SET totp_secret_enc = ?, totp_enabled = ?, recovery_hashes_json = ?, updated_at = ?
+		SET totp_secret_enc = ?,
+		    totp_enabled = ?,
+		    recovery_hashes_json = ?,
+		    totp_last_step = CASE WHEN ? = 0 THEN -1 ELSE totp_last_step END,
+		    updated_at = ?
 		WHERE id = ?`,
-		secretEnc, boolToInt(enabled), recoveryHashesJSON, formatTime(nowUTC()), id)
+		secretEnc, enabledInt, recoveryHashesJSON, enabledInt, formatTime(nowUTC()), id)
 	if err != nil {
 		return mapDBError("store: update admin totp", err)
 	}
 	return requireAffected(res)
+}
+
+// AdvanceAdminTOTPLastStep atomically advances an admin's last accepted TOTP time step
+// iff step is strictly greater than the persisted totp_last_step. It returns true when
+// the step advanced (rowsAffected == 1) and false on replay or unknown admin.
+func (s *Store) AdvanceAdminTOTPLastStep(ctx context.Context, adminID, step int64) (bool, error) {
+	if adminID <= 0 || step < 0 {
+		return false, fmt.Errorf("%w: admin id must be > 0 and step must be >= 0", ErrInvalidInput)
+	}
+	res, err := s.db.ExecContext(ctx, `
+		UPDATE admins
+		SET totp_last_step = ?, updated_at = ?
+		WHERE id = ? AND totp_last_step < ?`,
+		step, formatTime(nowUTC()), adminID, step)
+	if err != nil {
+		return false, mapDBError("store: advance admin totp last step", err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return false, fmt.Errorf("store: advance admin totp last step rows affected: %w", err)
+	}
+	return n == 1, nil
 }
 
 // DeleteAdmin deletes an admin by ID (cascading to sessions).

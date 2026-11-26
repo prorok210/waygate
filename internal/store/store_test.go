@@ -3,12 +3,15 @@ package store
 import (
 	"context"
 	"crypto/rand"
+	"database/sql"
 	"encoding/hex"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -210,8 +213,8 @@ func TestMigrationsSchemaAll15TablesAndReopenIdempotency(t *testing.T) {
 	if err != nil {
 		t.Fatalf("SchemaVersion: %v", err)
 	}
-	if ver != 1 {
-		t.Fatalf("SchemaVersion = %d, want 1", ver)
+	if ver != 2 {
+		t.Fatalf("SchemaVersion = %d, want 2", ver)
 	}
 
 	expectedTables := []string{
@@ -252,19 +255,28 @@ func TestMigrationsSchemaAll15TablesAndReopenIdempotency(t *testing.T) {
 		}
 	}
 
-	// Verify metric_samples(node_id, ts) index exists.
-	var idxCount int
-	if err := s1.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM sqlite_master WHERE type = 'index' AND name = 'idx_metric_samples_node_ts'`).Scan(&idxCount); err != nil {
-		t.Fatalf("check metric index: %v", err)
-	}
-	if idxCount != 1 {
-		t.Fatalf("idx_metric_samples_node_ts missing")
+	// Verify metric_samples(node_id, ts) and v2 ip_checks composite indexes exist.
+	for _, idxName := range []string{
+		"idx_metric_samples_node_ts",
+		"idx_ip_checks_node_ip_family_time",
+		"idx_ip_checks_checked_at",
+	} {
+		var idxCount int
+		if err := s1.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM sqlite_master WHERE type = 'index' AND name = ?`, idxName).Scan(&idxCount); err != nil {
+			t.Fatalf("check index %s: %v", idxName, err)
+		}
+		if idxCount != 1 {
+			t.Fatalf("index %s missing", idxName)
+		}
 	}
 
 	// Insert a record, close, reopen, verify idempotency and persistence.
 	admin := &Admin{Username: "operator", PasswordHash: "argon2id$test-hash-value"}
 	if err := s1.CreateAdmin(ctx, admin); err != nil {
 		t.Fatalf("CreateAdmin: %v", err)
+	}
+	if admin.TOTPLastStep != -1 {
+		t.Fatalf("newly created admin TOTPLastStep = %d, want -1", admin.TOTPLastStep)
 	}
 	if err := s1.Close(); err != nil {
 		t.Fatalf("Close #1: %v", err)
@@ -278,15 +290,15 @@ func TestMigrationsSchemaAll15TablesAndReopenIdempotency(t *testing.T) {
 	if err != nil {
 		t.Fatalf("SchemaVersion #2: %v", err)
 	}
-	if gotVer != 1 {
-		t.Fatalf("SchemaVersion after reopen = %d, want 1", gotVer)
+	if gotVer != 2 {
+		t.Fatalf("SchemaVersion after reopen = %d, want 2", gotVer)
 	}
 	gotAdmin, err := s2.GetAdminByUsername(ctx, "operator")
 	if err != nil {
 		t.Fatalf("GetAdminByUsername after reopen: %v", err)
 	}
-	if gotAdmin.ID != admin.ID {
-		t.Fatalf("admin ID = %d, want %d", gotAdmin.ID, admin.ID)
+	if gotAdmin.ID != admin.ID || gotAdmin.TOTPLastStep != -1 {
+		t.Fatalf("admin after reopen = %+v, want ID=%d TOTPLastStep=-1", gotAdmin, admin.ID)
 	}
 
 	// Simulate a future migration version and ensure Open fails closed.
@@ -970,5 +982,422 @@ func TestGetLatestMetricSample(t *testing.T) {
 	}
 	if latest2.ID != sOther.ID || latest2.TS != 9000 || latest2.XrayUp {
 		t.Fatalf("unexpected latest2: %+v, want %+v", latest2, sOther)
+	}
+}
+
+func TestMigrationV1ToV2UpgradeAndAdvanceAdminTOTPLastStep(t *testing.T) {
+	ctx := context.Background()
+	dbDir := filepath.Join(t.TempDir(), "upgrade")
+	if err := os.MkdirAll(dbDir, 0o700); err != nil {
+		t.Fatalf("mkdir: %v", err)
+	}
+	dbPath := filepath.Join(dbDir, "v1.db")
+
+	// Bootstrap a v1-only SQLite database to verify clean live upgrade from v1 -> v2.
+	rawDB, err := sql.Open("sqlite", dbPath)
+	if err != nil {
+		t.Fatalf("sql.Open v1: %v", err)
+	}
+	if _, err := rawDB.Exec(`CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL);`); err != nil {
+		t.Fatalf("create schema_migrations: %v", err)
+	}
+	for i, stmt := range migrations[0].statements {
+		if _, err := rawDB.Exec(stmt); err != nil {
+			t.Fatalf("v1 stmt %d: %v", i, err)
+		}
+	}
+	nowStr := formatTime(nowUTC())
+	if _, err := rawDB.Exec(`INSERT INTO schema_migrations(version, applied_at) VALUES(1, ?)`, nowStr); err != nil {
+		t.Fatalf("record v1: %v", err)
+	}
+	if _, err := rawDB.Exec(
+		`INSERT INTO admins(username, password_hash, totp_secret_enc, totp_enabled, recovery_hashes_json, created_at, updated_at) VALUES('legacy', 'argon2id$test', 'v1:sec', 1, '[]', ?, ?)`,
+		nowStr, nowStr,
+	); err != nil {
+		t.Fatalf("insert v1 admin: %v", err)
+	}
+	if err := rawDB.Close(); err != nil {
+		t.Fatalf("close raw v1 db: %v", err)
+	}
+	if err := os.Chmod(dbPath, 0o600); err != nil {
+		t.Fatalf("chmod v1 db: %v", err)
+	}
+
+	s, err := Open(dbPath)
+	if err != nil {
+		t.Fatalf("Open(v1 db): %v", err)
+	}
+	defer s.Close()
+
+	ver, err := s.SchemaVersion(ctx)
+	if err != nil || ver != 2 {
+		t.Fatalf("SchemaVersion after upgrade = (%d, %v), want (2, nil)", ver, err)
+	}
+	adm, err := s.GetAdminByUsername(ctx, "legacy")
+	if err != nil {
+		t.Fatalf("GetAdminByUsername(legacy): %v", err)
+	}
+	if adm.TOTPLastStep != -1 {
+		t.Fatalf("upgraded admin TOTPLastStep = %d, want -1", adm.TOTPLastStep)
+	}
+
+	// Input validation & unknown admin checks.
+	if _, err := s.AdvanceAdminTOTPLastStep(ctx, 0, 10); !errors.Is(err, ErrInvalidInput) {
+		t.Fatalf("adminID=0 err = %v, want ErrInvalidInput", err)
+	}
+	if _, err := s.AdvanceAdminTOTPLastStep(ctx, adm.ID, -1); !errors.Is(err, ErrInvalidInput) {
+		t.Fatalf("step=-1 err = %v, want ErrInvalidInput", err)
+	}
+	if ok, err := s.AdvanceAdminTOTPLastStep(ctx, 99999, 10); err != nil || ok {
+		t.Fatalf("unknown admin = (%v, %v), want (false, nil)", ok, err)
+	}
+
+	// Step 0 advances from -1; replay of 0 fails; step 500 advances; replay of 500 or 499 fails.
+	if ok, err := s.AdvanceAdminTOTPLastStep(ctx, adm.ID, 0); err != nil || !ok {
+		t.Fatalf("advance to 0 = (%v, %v), want (true, nil)", ok, err)
+	}
+	if ok, err := s.AdvanceAdminTOTPLastStep(ctx, adm.ID, 0); err != nil || ok {
+		t.Fatalf("replay 0 = (%v, %v), want (false, nil)", ok, err)
+	}
+	if ok, err := s.AdvanceAdminTOTPLastStep(ctx, adm.ID, 500); err != nil || !ok {
+		t.Fatalf("advance to 500 = (%v, %v), want (true, nil)", ok, err)
+	}
+	if ok, err := s.AdvanceAdminTOTPLastStep(ctx, adm.ID, 500); err != nil || ok {
+		t.Fatalf("replay 500 = (%v, %v), want (false, nil)", ok, err)
+	}
+	if ok, err := s.AdvanceAdminTOTPLastStep(ctx, adm.ID, 499); err != nil || ok {
+		t.Fatalf("earlier step 499 = (%v, %v), want (false, nil)", ok, err)
+	}
+
+	// Concurrent race on the same step: strictly ONE caller may succeed.
+	const workers = 10
+	var wins atomic.Int32
+	var wg sync.WaitGroup
+	start := make(chan struct{})
+	for range workers {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			<-start
+			ok, err := s.AdvanceAdminTOTPLastStep(ctx, adm.ID, 600)
+			if err != nil {
+				t.Errorf("concurrent AdvanceAdminTOTPLastStep: %v", err)
+				return
+			}
+			if ok {
+				wins.Add(1)
+			}
+		}()
+	}
+	close(start)
+	wg.Wait()
+	if wins.Load() != 1 {
+		t.Fatalf("concurrent wins for step 600 = %d, want exactly 1", wins.Load())
+	}
+
+	// UpdateAdminTOTP with enabled=true preserves totp_last_step; enabled=false resets it to -1.
+	if err := s.UpdateAdminTOTP(ctx, adm.ID, "v1:sec", true, "v1:hashes"); err != nil {
+		t.Fatalf("UpdateAdminTOTP enabled=true: %v", err)
+	}
+	afterKeep, err := s.GetAdminByID(ctx, adm.ID)
+	if err != nil || afterKeep.TOTPLastStep != 600 {
+		t.Fatalf("TOTPLastStep after enabled=true update = %d (err=%v), want 600", afterKeep.TOTPLastStep, err)
+	}
+	if err := s.UpdateAdminTOTP(ctx, adm.ID, "", false, "[]"); err != nil {
+		t.Fatalf("UpdateAdminTOTP enabled=false: %v", err)
+	}
+	afterReset, err := s.GetAdminByID(ctx, adm.ID)
+	if err != nil || afterReset.TOTPLastStep != -1 {
+		t.Fatalf("TOTPLastStep after enabled=false update = %d (err=%v), want -1", afterReset.TOTPLastStep, err)
+	}
+}
+
+func TestNodeTargetedStatusAndErrorUpdates(t *testing.T) {
+	ctx := context.Background()
+	s := openMemoryStore(t)
+
+	node := &Node{
+		Name:            "exit-target",
+		Role:            "exit",
+		AgentAddr:       "10.250.0.50:9223",
+		PublicIPv4:      "198.51.100.50",
+		PublicIPv6:      "2001:db8::50",
+		RealitySNI:      "target.example.com",
+		Enabled:         true,
+		LastXrayVersion: "25.0.0",
+		LastConfigHash:  "hash-v1",
+		LastError:       "initial-error",
+	}
+	if err := s.CreateNode(ctx, node); err != nil {
+		t.Fatalf("CreateNode: %v", err)
+	}
+
+	// UpdateNodeRuntimeStatus must update runtime metadata WITHOUT touching last_error or admin config.
+	seenAt := time.Date(2026, 8, 1, 12, 0, 0, 0, time.UTC)
+	if err := s.UpdateNodeRuntimeStatus(ctx, node.ID, seenAt, "25.2.0", "hash-v2"); err != nil {
+		t.Fatalf("UpdateNodeRuntimeStatus: %v", err)
+	}
+	got, err := s.GetNodeByID(ctx, node.ID)
+	if err != nil {
+		t.Fatalf("GetNodeByID: %v", err)
+	}
+	if got.LastSeenAt == nil || !got.LastSeenAt.Equal(seenAt) || got.LastXrayVersion != "25.2.0" || got.LastConfigHash != "hash-v2" {
+		t.Fatalf("runtime fields not updated: %+v", got)
+	}
+	if got.LastError != "initial-error" {
+		t.Fatalf("UpdateNodeRuntimeStatus clobbered last_error: got %q, want %q", got.LastError, "initial-error")
+	}
+	if got.PublicIPv4 != "198.51.100.50" || got.RealitySNI != "target.example.com" || !got.Enabled {
+		t.Fatalf("UpdateNodeRuntimeStatus modified admin config columns: %+v", got)
+	}
+
+	// UpdateNodeLastError must update ONLY last_error without touching runtime or admin columns.
+	if err := s.UpdateNodeLastError(ctx, node.ID, "dial tcp 10.250.0.50:9223: timeout"); err != nil {
+		t.Fatalf("UpdateNodeLastError set: %v", err)
+	}
+	got, err = s.GetNodeByID(ctx, node.ID)
+	if err != nil {
+		t.Fatalf("GetNodeByID after error: %v", err)
+	}
+	if got.LastError != "dial tcp 10.250.0.50:9223: timeout" {
+		t.Fatalf("LastError = %q", got.LastError)
+	}
+	if got.LastSeenAt == nil || !got.LastSeenAt.Equal(seenAt) || got.LastXrayVersion != "25.2.0" || got.LastConfigHash != "hash-v2" || !got.Enabled {
+		t.Fatalf("UpdateNodeLastError clobbered runtime/config fields: %+v", got)
+	}
+
+	// Clearing last_error works cleanly.
+	if err := s.UpdateNodeLastError(ctx, node.ID, ""); err != nil {
+		t.Fatalf("UpdateNodeLastError clear: %v", err)
+	}
+	got, err = s.GetNodeByID(ctx, node.ID)
+	if err != nil || got.LastError != "" || got.LastConfigHash != "hash-v2" {
+		t.Fatalf("after clear: node=%+v err=%v", got, err)
+	}
+
+	// Non-existent node ID fails closed with ErrNotFound.
+	if err := s.UpdateNodeLastError(ctx, 99999, "err"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("UpdateNodeLastError missing err = %v, want ErrNotFound", err)
+	}
+	if err := s.UpdateNodeRuntimeStatus(ctx, 99999, seenAt, "25.2.0", "h"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("UpdateNodeRuntimeStatus missing err = %v, want ErrNotFound", err)
+	}
+}
+
+func TestListAllIPChecksAndLatestIndexPlan(t *testing.T) {
+	ctx := context.Background()
+	s := openMemoryStore(t)
+
+	n1 := &Node{Name: "exit-ip1", Role: "exit", AgentAddr: "10.250.0.61:9223", PublicIPv4: "198.51.100.61", Enabled: true}
+	n2 := &Node{Name: "exit-ip2", Role: "exit", AgentAddr: "10.250.0.62:9223", PublicIPv4: "198.51.100.62", Enabled: true}
+	if err := s.CreateNode(ctx, n1); err != nil {
+		t.Fatalf("CreateNode n1: %v", err)
+	}
+	if err := s.CreateNode(ctx, n2); err != nil {
+		t.Fatalf("CreateNode n2: %v", err)
+	}
+
+	base := time.Date(2026, 9, 1, 10, 0, 0, 0, time.UTC)
+	seed := []IPCheck{
+		{NodeID: n1.ID, IP: "198.51.100.61", Family: "ipv4", Port: 443, OK: false, RTTMs: 0, Detail: "old", CheckedAt: base},
+		{NodeID: n1.ID, IP: "198.51.100.61", Family: "ipv4", Port: 443, OK: true, RTTMs: 11, Detail: "tie-first", CheckedAt: base.Add(time.Minute)},
+		{NodeID: n1.ID, IP: "198.51.100.61", Family: "ipv4", Port: 443, OK: true, RTTMs: 12, Detail: "tie-winner", CheckedAt: base.Add(time.Minute)},
+		{NodeID: n1.ID, IP: "2001:db8::61", Family: "ipv6", Port: 443, OK: true, RTTMs: 25, Detail: "v6-ok", CheckedAt: base.Add(30 * time.Second)},
+		{NodeID: n2.ID, IP: "198.51.100.62", Family: "ipv4", Port: 443, OK: false, RTTMs: 0, Detail: "n2-fail", CheckedAt: base.Add(2 * time.Minute)},
+	}
+	for i := range seed {
+		if err := s.InsertIPCheck(ctx, &seed[i]); err != nil {
+			t.Fatalf("InsertIPCheck[%d]: %v", i, err)
+		}
+	}
+
+	// Verify GetLatestIPChecks tie-breaks by (checked_at DESC, id DESC) and orders by (family ASC, ip ASC).
+	latest, err := s.GetLatestIPChecks(ctx, n1.ID)
+	if err != nil || len(latest) != 2 {
+		t.Fatalf("GetLatestIPChecks = (%+v, %v), want 2", latest, err)
+	}
+	if latest[0].Family != "ipv4" || latest[0].Detail != "tie-winner" || latest[0].RTTMs != 12 {
+		t.Fatalf("latest[0] = %+v, want ipv4 tie-winner rtt=12", latest[0])
+	}
+	if latest[1].Family != "ipv6" || latest[1].IP != "2001:db8::61" {
+		t.Fatalf("latest[1] = %+v, want ipv6 2001:db8::61", latest[1])
+	}
+
+	// Verify SQLite query planner uses idx_ip_checks_node_ip_family_time for GetLatestIPChecks.
+	rows, err := s.db.QueryContext(ctx, `
+		EXPLAIN QUERY PLAN
+		SELECT c.id, c.node_id, c.ip, c.family, c.port, c.ok, c.rtt_ms, c.detail, c.checked_at
+		FROM (
+			SELECT DISTINCT ip, family FROM ip_checks WHERE node_id = ?
+		) AS keys
+		JOIN ip_checks AS c
+		  ON c.id = (
+			SELECT ic.id FROM ip_checks AS ic
+			WHERE ic.node_id = ? AND ic.ip = keys.ip AND ic.family = keys.family
+			ORDER BY ic.checked_at DESC, ic.id DESC
+			LIMIT 1
+		  )
+		ORDER BY c.family ASC, c.ip ASC`, n1.ID, n1.ID)
+	if err != nil {
+		t.Fatalf("EXPLAIN QUERY PLAN: %v", err)
+	}
+	var planLines []string
+	for rows.Next() {
+		var id, parent, notused int
+		var detail string
+		if err := rows.Scan(&id, &parent, &notused, &detail); err != nil {
+			_ = rows.Close()
+			t.Fatalf("scan query plan: %v", err)
+		}
+		planLines = append(planLines, detail)
+	}
+	_ = rows.Close()
+	joinedPlan := strings.Join(planLines, "\n")
+	if !strings.Contains(joinedPlan, "idx_ip_checks_node_ip_family_time") {
+		t.Fatalf("expected GetLatestIPChecks plan to use idx_ip_checks_node_ip_family_time, got:\n%s", joinedPlan)
+	}
+
+	// Verify ListAllIPChecks returns rows across ALL nodes sorted by (checked_at DESC, id DESC).
+	allTop3, err := s.ListAllIPChecks(ctx, 3)
+	if err != nil || len(allTop3) != 3 {
+		t.Fatalf("ListAllIPChecks(3) = (%d, %v), want 3", len(allTop3), err)
+	}
+	if allTop3[0].NodeID != n2.ID || allTop3[0].Detail != "n2-fail" {
+		t.Fatalf("allTop3[0] = %+v, want n2-fail", allTop3[0])
+	}
+	if allTop3[1].Detail != "tie-winner" || allTop3[2].Detail != "tie-first" {
+		t.Fatalf("unexpected tie order in ListAllIPChecks: [1]=%+v [2]=%+v", allTop3[1], allTop3[2])
+	}
+	allDefault, err := s.ListAllIPChecks(ctx, 0)
+	if err != nil || len(allDefault) != 5 {
+		t.Fatalf("ListAllIPChecks(0) = (%d, %v), want 5", len(allDefault), err)
+	}
+}
+
+func TestWALReadOnlyPoolAndConcurrentSubscriptionReads(t *testing.T) {
+	ctx := context.Background()
+
+	// In-memory store falls back cleanly to primary db connection.
+	memStore := openMemoryStore(t)
+	if memStore.readDB != nil || memStore.reader() != memStore.db {
+		t.Fatal(":memory: store should fall back to primary db without separate readDB")
+	}
+
+	// File-backed WAL store opens a dedicated read-only connection pool.
+	dbPath := filepath.Join(t.TempDir(), "walpool", "waygate.db")
+	s, err := Open(dbPath)
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	if s.readDB == nil || s.readDB == s.db || s.reader() != s.readDB {
+		_ = s.Close()
+		t.Fatal("file-backed WAL store must open dedicated readDB pool")
+	}
+
+	// Attempting any write on readDB must fail closed (mode=ro + query_only=ON).
+	if _, err := s.readDB.ExecContext(ctx, `INSERT INTO audit_log(actor, action, target_kind, target_id, meta_json, created_at) VALUES('x','y','','','{}','2026-01-01T00:00:00.000000000Z')`); err == nil {
+		_ = s.Close()
+		t.Fatal("expected write through readDB to fail")
+	}
+
+	// Seed records through writer and confirm immediate WAL read-after-write visibility through readDB.
+	node := &Node{Name: "exit-wal", Role: "exit", AgentAddr: "10.250.0.70:9223", PublicIPv4: "198.51.100.70", Enabled: true}
+	if err := s.CreateNode(ctx, node); err != nil {
+		_ = s.Close()
+		t.Fatalf("CreateNode: %v", err)
+	}
+	user := &User{Username: "subreader", VLESSUUID: testUUID(t), SubToken: testHex(t, 16), Status: "active"}
+	if err := s.CreateUser(ctx, user); err != nil {
+		_ = s.Close()
+		t.Fatalf("CreateUser: %v", err)
+	}
+	if err := s.UpsertEgressSlot(ctx, &EgressSlot{Slot: 0, Mode: "direct", TransitUUID: testUUID(t), Label: "Direct"}); err != nil {
+		_ = s.Close()
+		t.Fatalf("UpsertEgressSlot: %v", err)
+	}
+	if err := s.InsertMetricSample(ctx, &MetricSample{NodeID: node.ID, TS: 3000, CPUPct: 15, XrayUp: true}); err != nil {
+		_ = s.Close()
+		t.Fatalf("InsertMetricSample: %v", err)
+	}
+	if err := s.InsertIPCheck(ctx, &IPCheck{NodeID: node.ID, IP: "198.51.100.70", Family: "ipv4", Port: 443, OK: true, RTTMs: 10}); err != nil {
+		_ = s.Close()
+		t.Fatalf("InsertIPCheck: %v", err)
+	}
+
+	// Stress concurrent reads through readDB alongside concurrent writes on db under -race.
+	var wg sync.WaitGroup
+	errCh := make(chan error, 64)
+
+	for w := range 2 {
+		wg.Add(1)
+		go func(id int) {
+			defer wg.Done()
+			for i := range 20 {
+				if err := s.AddUserTraffic(ctx, user.ID, 100); err != nil {
+					errCh <- err
+					return
+				}
+				if err := s.InsertMetricSample(ctx, &MetricSample{NodeID: node.ID, TS: int64(3001 + id*100 + i), CPUPct: 20, XrayUp: true}); err != nil {
+					errCh <- err
+					return
+				}
+				if err := s.InsertIPCheck(ctx, &IPCheck{NodeID: node.ID, IP: "198.51.100.70", Family: "ipv4", Port: 443, OK: true, RTTMs: int64(10 + i)}); err != nil {
+					errCh <- err
+					return
+				}
+			}
+		}(w)
+	}
+
+	for range 6 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for range 25 {
+				u, err := s.GetUserBySubToken(ctx, user.SubToken)
+				if err != nil || u.Username != "subreader" {
+					errCh <- fmt.Errorf("GetUserBySubToken: %v", err)
+					return
+				}
+				if nodes, err := s.ListNodes(ctx, NodeFilter{EnabledOnly: true}); err != nil || len(nodes) != 1 {
+					errCh <- fmt.Errorf("ListNodes: len=%d err=%v", len(nodes), err)
+					return
+				}
+				if slots, err := s.ListEgressSlots(ctx); err != nil || len(slots) != 1 {
+					errCh <- fmt.Errorf("ListEgressSlots: len=%d err=%v", len(slots), err)
+					return
+				}
+				if _, err := s.GetLatestMetricSample(ctx, node.ID); err != nil {
+					errCh <- fmt.Errorf("GetLatestMetricSample: %v", err)
+					return
+				}
+				if checks, err := s.GetLatestIPChecks(ctx, node.ID); err != nil || len(checks) != 1 {
+					errCh <- fmt.Errorf("GetLatestIPChecks: len=%d err=%v", len(checks), err)
+					return
+				}
+				if all, err := s.ListAllIPChecks(ctx, 10); err != nil || len(all) == 0 {
+					errCh <- fmt.Errorf("ListAllIPChecks: len=%d err=%v", len(all), err)
+					return
+				}
+			}
+		}()
+	}
+
+	wg.Wait()
+	close(errCh)
+	for err := range errCh {
+		_ = s.Close()
+		t.Fatalf("concurrent WAL pool error: %v", err)
+	}
+
+	// Close must cleanly close both readDB and db.
+	if err := s.Close(); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+	if err := s.Ping(ctx); err == nil {
+		t.Fatal("expected Ping after Close to fail")
+	}
+	if err := s.readDB.PingContext(ctx); err == nil {
+		t.Fatal("expected readDB.Ping after Close to fail")
 	}
 }

@@ -32,9 +32,11 @@ const (
 	TOTPSecretLen = 20 // 160-bit secret per RFC 4226/6238 for HMAC-SHA1
 
 	// Recovery code settings.
-	RecoveryCodeCount = 8
-	recoverySaltLen   = 16
-	// Unambiguous Base32-like alphabet (32 symbols = 5 bits/char => 40 bits per 8-char code).
+	RecoveryCodeCount        = 8
+	RecoveryCodeLength       = 16
+	legacyRecoveryCodeLength = 8
+	recoverySaltLen          = 16
+	// Unambiguous Base32-like alphabet (32 symbols = 5 bits/char => 80 bits per 16-char code).
 	recoveryAlphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 )
 
@@ -196,29 +198,32 @@ type recoveryHashEntry struct {
 	Hash string `json:"hash"`
 }
 
-// GenerateRecoveryCodes generates RecoveryCodeCount (8) one-time recovery codes
-// formatted as "XXXX-XXXX", along with their salted SHA-256 JSON representation.
+// GenerateRecoveryCodes generates RecoveryCodeCount (8) one-time 80-bit recovery codes
+// formatted as "XXXX-XXXX-XXXX-XXXX", along with their salted SHA-256 JSON representation.
 func GenerateRecoveryCodes() ([]string, string, error) {
 	codes := make([]string, 0, RecoveryCodeCount)
 	entries := make([]recoveryHashEntry, 0, RecoveryCodeCount)
 	alphaLen := big.NewInt(int64(len(recoveryAlphabet)))
 
 	for i := 0; i < RecoveryCodeCount; i++ {
-		var raw [8]byte
-		for j := 0; j < 8; j++ {
+		var raw [RecoveryCodeLength]byte
+		for j := 0; j < RecoveryCodeLength; j++ {
 			n, err := rand.Int(rand.Reader, alphaLen)
 			if err != nil {
+				crypto.SecureZero(raw[:])
 				return nil, "", fmt.Errorf("auth: generate recovery code: %w", err)
 			}
 			raw[j] = recoveryAlphabet[n.Int64()]
 		}
-		formatted := string(raw[:4]) + "-" + string(raw[4:])
+		formatted := string(raw[0:4]) + "-" + string(raw[4:8]) + "-" + string(raw[8:12]) + "-" + string(raw[12:16])
 
 		salt := make([]byte, recoverySaltLen)
 		if _, err := io.ReadFull(rand.Reader, salt); err != nil {
+			crypto.SecureZero(raw[:])
 			return nil, "", fmt.Errorf("auth: generate recovery salt: %w", err)
 		}
 		digest := hashRecoveryCode(salt, string(raw[:]))
+		crypto.SecureZero(raw[:])
 		entries = append(entries, recoveryHashEntry{
 			Salt: base64.RawStdEncoding.EncodeToString(salt),
 			Hash: hex.EncodeToString(digest[:]),
@@ -286,7 +291,7 @@ func ConsumeRecoveryCode(hashesJSON, candidate string) (string, bool, error) {
 func normalizeRecoveryCode(raw string) (string, bool) {
 	trimmed := strings.ToUpper(strings.TrimSpace(raw))
 	cleaned := strings.NewReplacer("-", "", " ", "").Replace(trimmed)
-	if len(cleaned) != 8 {
+	if len(cleaned) != RecoveryCodeLength && len(cleaned) != legacyRecoveryCodeLength {
 		return "", false
 	}
 	for i := 0; i < len(cleaned); i++ {

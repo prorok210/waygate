@@ -3,13 +3,14 @@ package store
 import "time"
 
 // Admin represents a row in the admins table.
-// TOTPSecretEnc is stored as an opaque encrypted string ("v1:<base64>").
+// TOTPSecretEnc and RecoveryHashesJSON are stored as opaque encrypted strings ("v1:<base64>").
 type Admin struct {
 	ID                 int64
 	Username           string
 	PasswordHash       string
 	TOTPSecretEnc      string
 	TOTPEnabled        bool
+	TOTPLastStep       int64
 	RecoveryHashesJSON string
 	CreatedAt          time.Time
 	UpdatedAt          time.Time

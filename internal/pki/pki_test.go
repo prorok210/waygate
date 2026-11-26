@@ -1,6 +1,7 @@
 package pki
 
 import (
+	"bytes"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
@@ -16,8 +17,11 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"sync"
 	"testing"
 	"time"
+
+	"github.com/prorok210/waygate/internal/crypto"
 )
 
 func TestInitCAAndIssueCerts(t *testing.T) {
@@ -514,5 +518,93 @@ func TestNegativeCAAndTLSConfigInputs(t *testing.T) {
 	// Malformed PEM must fail.
 	if _, err := ClientTLSConfig([]byte("not-a-pem"), client.CertPEM, client.KeyPEM, "127.0.0.1"); !errors.Is(err, ErrInvalidPEM) {
 		t.Fatalf("malformed CA PEM: expected ErrInvalidPEM, got %v", err)
+	}
+}
+
+func TestParseClientCertificateAndClientTLSConfigFromParsed(t *testing.T) {
+	ca, err := InitCA()
+	if err != nil {
+		t.Fatalf("InitCA: %v", err)
+	}
+	nodeCert, err := IssueNodeCert(
+		ca,
+		"exit-1",
+		[]netip.Addr{netip.MustParseAddr("127.0.0.1")},
+		[]string{"exit-1.example.com"},
+	)
+	if err != nil {
+		t.Fatalf("IssueNodeCert: %v", err)
+	}
+	clientCert, err := IssueClientCert(ca)
+	if err != nil {
+		t.Fatalf("IssueClientCert: %v", err)
+	}
+
+	// Keep a local copy of key PEM to verify ParseClientCertificate does not mutate
+	// caller memory and that cached parsed creds work even after caller zeroes raw PEM.
+	origKey := append([]byte(nil), clientCert.KeyPEM...)
+	keyBuf := append([]byte(nil), clientCert.KeyPEM...)
+
+	caPool, parsedCert, err := ParseClientCertificate(ca.CertPEM, clientCert.CertPEM, keyBuf)
+	if err != nil {
+		t.Fatalf("ParseClientCertificate: %v", err)
+	}
+	if !bytes.Equal(keyBuf, origKey) {
+		t.Fatal("ParseClientCertificate mutated caller keyPEM slice")
+	}
+	if parsedCert.Leaf == nil || parsedCert.Leaf.Subject.CommonName != DefaultClientCN {
+		t.Fatalf("parsed leaf CN = %v, want %q", parsedCert.Leaf, DefaultClientCN)
+	}
+
+	// Caller can now immediately wipe raw private key PEM bytes from heap.
+	crypto.SecureZero(keyBuf)
+	for i, b := range keyBuf {
+		if b != 0 {
+			t.Fatalf("keyBuf byte %d not zeroed", i)
+		}
+	}
+
+	srvCfg, err := ServerTLSConfig(ca.CertPEM, nodeCert.CertPEM, nodeCert.KeyPEM, DefaultClientCN)
+	if err != nil {
+		t.Fatalf("ServerTLSConfig: %v", err)
+	}
+	addr, stop := startMTLSServer(t, srvCfg)
+	defer stop()
+
+	// Concurrent TLS 1.3 mTLS handshakes reusing the single parsed CA pool + cert
+	// across distinct server names after raw PEM wipe must be completely race-free.
+	var wg sync.WaitGroup
+	serverNames := []string{"127.0.0.1", "exit-1.example.com"}
+	for i := range 8 {
+		wg.Add(1)
+		go func(idx int) {
+			defer wg.Done()
+			sni := serverNames[idx%len(serverNames)]
+			cfg := ClientTLSConfigFromParsed(caPool, parsedCert, sni)
+			if cfg.MinVersion != tls.VersionTLS13 || cfg.InsecureSkipVerify || cfg.ServerName != sni {
+				t.Errorf("unexpected TLS config for %s: min=0x%04x skip=%v sni=%q", sni, cfg.MinVersion, cfg.InsecureSkipVerify, cfg.ServerName)
+				return
+			}
+			state, err := dialMTLS(addr, cfg)
+			if err != nil {
+				t.Errorf("dialMTLS(%s): %v", sni, err)
+				return
+			}
+			if state.Version != tls.VersionTLS13 {
+				t.Errorf("negotiated TLS version 0x%04x, want TLS 1.3", state.Version)
+			}
+		}(i)
+	}
+	wg.Wait()
+
+	// Negative validation on ParseClientCertificate.
+	if _, _, err := ParseClientCertificate(nodeCert.CertPEM, clientCert.CertPEM, clientCert.KeyPEM); !errors.Is(err, ErrInvalidConfig) {
+		t.Fatalf("non-CA bundle: expected ErrInvalidConfig, got %v", err)
+	}
+	if _, _, err := ParseClientCertificate(ca.CertPEM, clientCert.CertPEM, nodeCert.KeyPEM); !errors.Is(err, ErrInvalidPEM) {
+		t.Fatalf("mismatched key pair: expected ErrInvalidPEM, got %v", err)
+	}
+	if _, _, err := ParseClientCertificate(ca.CertPEM, clientCert.CertPEM, nil); !errors.Is(err, ErrInvalidPEM) {
+		t.Fatalf("empty key PEM: expected ErrInvalidPEM, got %v", err)
 	}
 }

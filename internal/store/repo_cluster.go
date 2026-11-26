@@ -140,7 +140,7 @@ func (s *Store) ListNodes(ctx context.Context, filter NodeFilter) ([]Node, error
 	}
 	query += ` ORDER BY name ASC, id ASC`
 
-	rows, err := s.db.QueryContext(ctx, query, args...)
+	rows, err := s.reader().QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, mapDBError("store: list nodes", err)
 	}
@@ -204,6 +204,37 @@ func (s *Store) UpdateNodeStatus(ctx context.Context, id int64, seenAt time.Time
 		formatTime(seenAt), xrayVersion, configHash, lastErr, formatTime(nowUTC()), id)
 	if err != nil {
 		return mapDBError("store: update node status", err)
+	}
+	return requireAffected(res)
+}
+
+// UpdateNodeLastError updates only last_error and updated_at for a node without
+// overwriting administrative configuration or runtime status columns.
+func (s *Store) UpdateNodeLastError(ctx context.Context, id int64, lastError string) error {
+	res, err := s.db.ExecContext(ctx, `
+		UPDATE nodes
+		SET last_error = ?, updated_at = ?
+		WHERE id = ?`,
+		lastError, formatTime(nowUTC()), id)
+	if err != nil {
+		return mapDBError("store: update node last error", err)
+	}
+	return requireAffected(res)
+}
+
+// UpdateNodeRuntimeStatus updates only last_seen_at, last_xray_version, last_config_hash,
+// and updated_at for a node without touching last_error or administrative configuration columns.
+func (s *Store) UpdateNodeRuntimeStatus(ctx context.Context, id int64, lastSeenAt time.Time, xrayVersion, configHash string) error {
+	if lastSeenAt.IsZero() {
+		lastSeenAt = nowUTC()
+	}
+	res, err := s.db.ExecContext(ctx, `
+		UPDATE nodes
+		SET last_seen_at = ?, last_xray_version = ?, last_config_hash = ?, updated_at = ?
+		WHERE id = ?`,
+		formatTime(lastSeenAt), xrayVersion, configHash, formatTime(nowUTC()), id)
+	if err != nil {
+		return mapDBError("store: update node runtime status", err)
 	}
 	return requireAffected(res)
 }
@@ -332,7 +363,7 @@ func (s *Store) GetUserByUsername(ctx context.Context, username string) (*User, 
 
 // GetUserBySubToken fetches a user by unique subscription token.
 func (s *Store) GetUserBySubToken(ctx context.Context, subToken string) (*User, error) {
-	row := s.db.QueryRowContext(ctx, `SELECT `+userSelectColumns+` FROM users WHERE sub_token = ?`, subToken)
+	row := s.reader().QueryRowContext(ctx, `SELECT `+userSelectColumns+` FROM users WHERE sub_token = ?`, subToken)
 	u, err := scanUser(row)
 	if err != nil {
 		return nil, mapDBError("store: get user by sub_token", err)
@@ -544,7 +575,7 @@ func (s *Store) GetEgressSlot(ctx context.Context, slot int) (*EgressSlot, error
 
 // ListEgressSlots returns all egress slots ordered by slot ASC.
 func (s *Store) ListEgressSlots(ctx context.Context) ([]EgressSlot, error) {
-	rows, err := s.db.QueryContext(ctx, `
+	rows, err := s.reader().QueryContext(ctx, `
 		SELECT slot, mode, active_upstream_id, transit_uuid, label, updated_at
 		FROM egress_slots ORDER BY slot ASC`)
 	if err != nil {

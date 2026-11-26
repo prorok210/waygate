@@ -67,14 +67,13 @@ func NewRateLimiter(cfg RateLimiterConfig) *RateLimiter {
 }
 
 // Allow checks whether key is allowed to make a request at the current time.
+// IPv6 address keys are normalized to their /64 prefix so /64 address rotation cannot bypass limits.
 // When denied, retryAfter indicates how long the caller must wait.
 func (rl *RateLimiter) Allow(key string) (allowed bool, retryAfter time.Duration) {
 	if rl == nil {
 		return true, 0
 	}
-	if key == "" {
-		key = "unknown"
-	}
+	key = normalizeRateLimitKey(key)
 
 	now := rl.now()
 	cutoff := now.Add(-rl.window)
@@ -125,64 +124,112 @@ func (rl *RateLimiter) Len() int {
 	return len(rl.entries)
 }
 
+func activeTimestampCount(e *rateWindowEntry, cutoff time.Time) int {
+	n := 0
+	for _, ts := range e.timestamps {
+		if ts.After(cutoff) {
+			n++
+		}
+	}
+	return n
+}
+
 func (rl *RateLimiter) evictLocked(cutoff time.Time) {
-	// First pass: remove all entries whose latest activity is outside the active window.
+	// First pass: remove all entries whose active timestamps have expired.
 	for k, e := range rl.entries {
-		if !e.lastSeen.After(cutoff) {
+		if !e.lastSeen.After(cutoff) || activeTimestampCount(e, cutoff) == 0 {
 			delete(rl.entries, k)
 		}
 	}
-	// Second pass: if still at capacity, evict the single least-recently-seen entry.
+	// Second pass: if still at capacity, prefer evicting non-throttled lowest-count
+	// buckets before evicting actively rate-limited buckets (breaking ties by oldest lastSeen).
 	for len(rl.entries) >= rl.maxEntries {
-		var oldestKey string
-		var oldestSeen time.Time
-		first := true
+		var (
+			victimKey       string
+			victimThrottled bool
+			victimCount     int
+			victimLastSeen  time.Time
+			found           bool
+		)
 		for k, e := range rl.entries {
-			if first || e.lastSeen.Before(oldestSeen) {
-				oldestKey = k
-				oldestSeen = e.lastSeen
-				first = false
+			cnt := activeTimestampCount(e, cutoff)
+			throttled := cnt >= rl.limit
+			if !found ||
+				(!throttled && victimThrottled) ||
+				(throttled == victimThrottled && (cnt < victimCount ||
+					(cnt == victimCount && (e.lastSeen.Before(victimLastSeen) ||
+						(e.lastSeen.Equal(victimLastSeen) && k < victimKey))))) {
+				victimKey = k
+				victimThrottled = throttled
+				victimCount = cnt
+				victimLastSeen = e.lastSeen
+				found = true
 			}
 		}
-		if first {
+		if !found {
 			break
 		}
-		delete(rl.entries, oldestKey)
+		delete(rl.entries, victimKey)
 	}
 }
 
 // ClientIP extracts a normalized client IP key for rate limiting.
-// By default (trustProxy=false), X-Forwarded-For / X-Real-IP headers are ignored
+// IPv6 addresses are bucketed to their /64 prefix so /64 address rotation cannot bypass limits.
+// By default (trustProxy=false), X-Real-IP / X-Forwarded-For headers are ignored
 // so callers cannot spoof arbitrary IPs to bypass rate limiting.
-// When trustProxy=true and RemoteAddr is loopback, X-Forwarded-For is scanned
-// backwards across all header lines and comma-separated tokens (taking the rightmost
-// valid IP from the last header line) so multiple header lines cannot be spoofed.
+// When trustProxy=true and RemoteAddr is loopback, a valid proxy-overwritten X-Real-IP
+// header is preferred first (last header line wins) before falling back to rightmost
+// X-Forwarded-For across all header lines and comma-separated tokens.
 func ClientIP(r *http.Request, trustProxy bool) string {
 	if r == nil {
 		return "unknown"
 	}
 	remoteIP := parseRemoteIP(r.RemoteAddr)
 	if trustProxy && remoteIP.IsValid() && remoteIP.IsLoopback() {
+		xriVals := r.Header.Values("X-Real-IP")
+		for h := len(xriVals) - 1; h >= 0; h-- {
+			if ip, err := netip.ParseAddr(strings.TrimSpace(xriVals[h])); err == nil && ip.IsValid() && ip.Zone() == "" {
+				return formatClientIPKey(ip)
+			}
+		}
 		xffVals := r.Header.Values("X-Forwarded-For")
 		for h := len(xffVals) - 1; h >= 0; h-- {
 			parts := strings.Split(xffVals[h], ",")
 			for i := len(parts) - 1; i >= 0; i-- {
 				if ip, err := netip.ParseAddr(strings.TrimSpace(parts[i])); err == nil && ip.IsValid() && ip.Zone() == "" {
-					return ip.Unmap().String()
+					return formatClientIPKey(ip)
 				}
-			}
-		}
-		xriVals := r.Header.Values("X-Real-IP")
-		for h := len(xriVals) - 1; h >= 0; h-- {
-			if ip, err := netip.ParseAddr(strings.TrimSpace(xriVals[h])); err == nil && ip.IsValid() && ip.Zone() == "" {
-				return ip.Unmap().String()
 			}
 		}
 	}
 	if remoteIP.IsValid() {
-		return remoteIP.Unmap().String()
+		return formatClientIPKey(remoteIP)
 	}
 	return "unknown"
+}
+
+func formatClientIPKey(ip netip.Addr) string {
+	ip = ip.Unmap()
+	if !ip.IsValid() {
+		return "unknown"
+	}
+	if ip.Is6() {
+		if p, err := ip.Prefix(64); err == nil {
+			return p.Masked().String()
+		}
+	}
+	return ip.String()
+}
+
+func normalizeRateLimitKey(key string) string {
+	trimmed := strings.TrimSpace(key)
+	if trimmed == "" {
+		return "unknown"
+	}
+	if ip, err := netip.ParseAddr(trimmed); err == nil && ip.IsValid() && ip.Zone() == "" {
+		return formatClientIPKey(ip)
+	}
+	return trimmed
 }
 
 func isLoopbackRemote(remoteAddr string) bool {

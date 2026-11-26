@@ -241,10 +241,26 @@ func (c *challengeStore) acquire(token string, now time.Time) (tokenHash string,
 }
 
 // consume permanently removes a redeemed challenge (enforcing single-use).
-func (c *challengeStore) consume(tokenHash string) {
+// It returns false if the challenge was already revoked (e.g. via password reset or TOTP disable).
+func (c *challengeStore) consume(tokenHash string) bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if _, ok := c.entries[tokenHash]; !ok {
+		return false
+	}
 	delete(c.entries, tokenHash)
+	return true
+}
+
+// revokeAdmin invalidates all pending TOTP login challenges belonging to adminID.
+func (c *challengeStore) revokeAdmin(adminID int64) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for k, e := range c.entries {
+		if e.adminID == adminID {
+			delete(c.entries, k)
+		}
+	}
 }
 
 // releaseAfterFailure releases an in-flight lock after a bad TOTP code and

@@ -215,6 +215,14 @@ var migrations = []migration{
 			`CREATE INDEX idx_audit_log_target ON audit_log(target_kind, target_id);`,
 		},
 	},
+	{
+		version: 2,
+		statements: []string{
+			`ALTER TABLE admins ADD COLUMN totp_last_step INTEGER NOT NULL DEFAULT -1;`,
+			`CREATE INDEX idx_ip_checks_node_ip_family_time ON ip_checks(node_id, ip, family, checked_at DESC, id DESC);`,
+			`CREATE INDEX idx_ip_checks_checked_at ON ip_checks(checked_at DESC, id DESC);`,
+		},
+	},
 }
 
 func (s *Store) migrate() error {
