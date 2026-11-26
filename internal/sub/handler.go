@@ -324,6 +324,12 @@ func (h *subHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		profileCopy.SubscriptionURL = h.baseURL + h.routePrefix + token
 	}
 
+	format, err = ResolveFormatForProfile(r, &profileCopy)
+	if err != nil {
+		writePlainError(w, r, http.StatusBadRequest, "invalid format\n")
+		return
+	}
+
 	status := EffectiveStatus(&profileCopy, now)
 	if status != StatusActive {
 		if format == FormatHTML {

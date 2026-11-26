@@ -32,6 +32,10 @@ const (
 	// to prevent memory-exhaustion (OOM) DoS under concurrent authentication bursts.
 	DefaultArgon2MaxConcurrency = 4
 
+	// DefaultArgon2AcquireTimeout is the default maximum duration Manager waits to
+	// acquire an Argon2id semaphore slot before failing fast with ErrAuthBusy.
+	DefaultArgon2AcquireTimeout = 2 * time.Second
+
 	// Password policy boundaries.
 	MinPasswordLength = 12
 	MaxPasswordBytes  = 1024
