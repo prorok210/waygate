@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/ecdh"
 	"crypto/rand"
+	"crypto/tls"
 	"encoding/base64"
 	"encoding/binary"
 	"encoding/hex"
@@ -11,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -20,6 +22,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -170,6 +173,7 @@ type grpcCall struct {
 	tag   string
 	email string
 	uuid  string
+	flow  string
 }
 
 type mockAgentGRPC struct {
@@ -182,7 +186,7 @@ type mockAgentGRPC struct {
 func (m *mockAgentGRPC) AddUser(_ context.Context, tag string, user proto.XrayUser) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.calls = append(m.calls, grpcCall{op: "add", tag: tag, email: user.Email, uuid: user.UUID})
+	m.calls = append(m.calls, grpcCall{op: "add", tag: tag, email: user.Email, uuid: user.UUID, flow: user.Flow})
 	return nil
 }
 
@@ -2898,5 +2902,998 @@ func TestReconcileDriftNoRestartOnUserOnlyChangesAndFullRestartOnStructuralOrDow
 	if exitAgent.runner.restartCount() != exitRestarts+1 || relayAgent.runner.restartCount() != relayRestarts+1 {
 		t.Fatalf("cold-boot unknown drifted baseline must fail closed with full restart: exit=%d/%d relay=%d/%d",
 			exitAgent.runner.restartCount(), exitRestarts+1, relayAgent.runner.restartCount(), relayRestarts+1)
+	}
+}
+
+type realMTLSAgentOptions struct {
+	transitProber agent.TransitProber
+	certExpiryFn  func() *float64
+}
+
+func startRealMTLSAgentWithOptions(
+	t *testing.T,
+	ca *pki.CA,
+	nodeName string,
+	role string,
+	clock func() time.Time,
+	opts realMTLSAgentOptions,
+) *liveAgentInstance {
+	t.Helper()
+
+	nodeCert, err := pki.IssueNodeCert(
+		ca,
+		nodeName,
+		[]netip.Addr{netip.MustParseAddr("127.0.0.1")},
+		[]string{nodeName + ".example.com"},
+	)
+	if err != nil {
+		t.Fatalf("IssueNodeCert(%s): %v", nodeName, err)
+	}
+	srvTLS, err := pki.ServerTLSConfig(ca.CertPEM, nodeCert.CertPEM, nodeCert.KeyPEM, pki.DefaultClientCN)
+	if err != nil {
+		t.Fatalf("ServerTLSConfig(%s): %v", nodeName, err)
+	}
+
+	runner := &recordingXrayRunner{
+		nodeName: nodeName,
+		running:  true,
+		version:  "25.1.1",
+	}
+	stateDir := filepath.Join(t.TempDir(), nodeName+"-state")
+	xrayMgr, err := agent.NewXrayManager(agent.XrayManagerConfig{
+		ConfigPath:          filepath.Join(stateDir, "config.json"),
+		Runner:              runner,
+		HealthCheckAttempts: 2,
+		HealthCheckInterval: time.Millisecond,
+	})
+	if err != nil {
+		t.Fatalf("NewXrayManager(%s): %v", nodeName, err)
+	}
+
+	mockGRPC := &mockAgentGRPC{}
+	userSyncer, err := agent.NewUserSyncer(mockGRPC)
+	if err != nil {
+		t.Fatalf("NewUserSyncer(%s): %v", nodeName, err)
+	}
+
+	procDir := t.TempDir()
+	writeProcFixtures(t, procDir)
+	sysMetrics := agent.NewSysMetricsCollector(agent.SysMetricsConfig{
+		ProcRoot: procDir,
+		Clock:    clock,
+		DiskStatFunc: func(string) (uint64, uint64, error) {
+			return 12 << 30, 60 << 30, nil
+		},
+	})
+
+	srv, err := agent.NewServer(agent.ServerConfig{
+		ListenAddr:    "127.0.0.1:9223",
+		Role:          role,
+		AgentVersion:  "0.3.0-test",
+		TLSConfig:     srvTLS,
+		XrayManager:   xrayMgr,
+		GRPCClient:    mockGRPC,
+		UserSyncer:    userSyncer,
+		SysMetrics:    sysMetrics,
+		TransitProber: opts.transitProber,
+		CertExpiryFn:  opts.certExpiryFn,
+		Clock:         clock,
+	})
+	if err != nil {
+		t.Fatalf("agent.NewServer(%s): %v", nodeName, err)
+	}
+
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("net.Listen(%s): %v", nodeName, err)
+	}
+	srvCtx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() {
+		done <- srv.Serve(srvCtx, ln)
+	}()
+	t.Cleanup(func() {
+		cancel()
+		if serr := <-done; serr != nil {
+			t.Errorf("agent server %s exited with error: %v", nodeName, serr)
+		}
+	})
+
+	return &liveAgentInstance{
+		addr:   ln.Addr().String(),
+		runner: runner,
+		grpc:   mockGRPC,
+		syncer: userSyncer,
+	}
+}
+
+func startLocalTLS13Listener(t *testing.T, ca *pki.CA, sni string) string {
+	t.Helper()
+
+	leaf, err := pki.IssueNodeCert(
+		ca,
+		sni,
+		[]netip.Addr{netip.MustParseAddr("127.0.0.1")},
+		[]string{sni},
+	)
+	if err != nil {
+		t.Fatalf("IssueNodeCert(%s): %v", sni, err)
+	}
+	cert, err := tls.X509KeyPair(leaf.CertPEM, leaf.KeyPEM)
+	if err != nil {
+		t.Fatalf("X509KeyPair: %v", err)
+	}
+	tlsCfg := &tls.Config{
+		MinVersion:   tls.VersionTLS13,
+		Certificates: []tls.Certificate{cert},
+	}
+	ln, err := tls.Listen("tcp", "127.0.0.1:0", tlsCfg)
+	if err != nil {
+		t.Fatalf("tls.Listen: %v", err)
+	}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for {
+			conn, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			go func(c net.Conn) {
+				defer c.Close()
+				_ = c.SetDeadline(time.Now().Add(2 * time.Second))
+				if tc, ok := c.(*tls.Conn); ok {
+					_ = tc.Handshake()
+				}
+			}(conn)
+		}
+	}()
+	t.Cleanup(func() {
+		_ = ln.Close()
+		<-done
+	})
+	return ln.Addr().String()
+}
+
+func TestStructuralHashDirectSlotRoutingAndVisionTargetExitPropagation(t *testing.T) {
+	ctx := context.Background()
+	st := openTestStore(t)
+	box := testCryptoBox(t)
+	now := time.Date(2026, 11, 26, 17, 0, 0, 0, time.UTC)
+	clock := func() time.Time { return now }
+
+	ca, err := pki.InitCA()
+	if err != nil {
+		t.Fatalf("InitCA: %v", err)
+	}
+	cliCert, err := pki.IssueClientCert(ca)
+	if err != nil {
+		t.Fatalf("IssueClientCert: %v", err)
+	}
+
+	exit1Agent := startRealMTLSAgent(t, ca, "exit-1", "exit", nil, nil, "", clock)
+	exit2Agent := startRealMTLSAgent(t, ca, "exit-2", "exit", nil, nil, "", clock)
+	relayAgent := startRealMTLSAgent(t, ca, "relay-vision", "relay", nil, nil, "", clock)
+
+	e1Priv, e1Pub, e1SID := testRealityKeyPair(t)
+	e1PrivEnc, _ := box.EncryptString(e1Priv)
+	e2Priv, e2Pub, e2SID := testRealityKeyPair(t)
+	e2PrivEnc, _ := box.EncryptString(e2Priv)
+	rPriv, rPub, rSID := testRealityKeyPair(t)
+	rPrivEnc, _ := box.EncryptString(rPriv)
+
+	exit1 := &store.Node{
+		Name:                 "exit-1",
+		Role:                 "exit",
+		AgentAddr:            exit1Agent.addr,
+		PublicIPv4:           "198.51.100.10",
+		RealityMode:          "self_steal",
+		RealitySNI:           "exit1.example.com",
+		CoverTLSPort:         9443,
+		ExitSNIMux:           true,
+		DirectPort:           8443,
+		TransitPort:          8444,
+		ClientTransport:      "xhttp",
+		RealityPrivateKeyEnc: e1PrivEnc,
+		RealityPublicKey:     e1Pub,
+		RealityShortID:       e1SID,
+		Enabled:              true,
+	}
+	if err := st.CreateNode(ctx, exit1); err != nil {
+		t.Fatalf("CreateNode(exit-1): %v", err)
+	}
+
+	exit2 := &store.Node{
+		Name:                 "exit-2",
+		Role:                 "exit",
+		AgentAddr:            exit2Agent.addr,
+		PublicIPv4:           "198.51.100.20",
+		RealityMode:          "self_steal",
+		RealitySNI:           "exit2.example.com",
+		CoverTLSPort:         9443,
+		ExitSNIMux:           true,
+		DirectPort:           8443,
+		TransitPort:          8445,
+		ClientTransport:      "vision",
+		RealityPrivateKeyEnc: e2PrivEnc,
+		RealityPublicKey:     e2Pub,
+		RealityShortID:       e2SID,
+		Enabled:              true,
+	}
+	if err := st.CreateNode(ctx, exit2); err != nil {
+		t.Fatalf("CreateNode(exit-2): %v", err)
+	}
+
+	targetExit2 := exit2.ID
+	relayNode := &store.Node{
+		Name:                 "relay-vision",
+		Role:                 "relay",
+		AgentAddr:            relayAgent.addr,
+		PublicIPv4:           "192.0.2.10",
+		RealityMode:          "self_steal",
+		RealitySNI:           "relay.example.com",
+		CoverTLSPort:         9443,
+		RelaySlotPortsJSON:   `{"1":8446}`,
+		ClientTransport:      "vision",
+		TargetExitNodeID:     &targetExit2,
+		RealityPrivateKeyEnc: rPrivEnc,
+		RealityPublicKey:     rPub,
+		RealityShortID:       rSID,
+		Enabled:              true,
+	}
+	if err := st.CreateNode(ctx, relayNode); err != nil {
+		t.Fatalf("CreateNode(relay-vision): %v", err)
+	}
+
+	if err := st.UpsertEgressSlot(ctx, &store.EgressSlot{Slot: 0, Mode: "direct", TransitUUID: testUUID(t), Label: "Direct"}); err != nil {
+		t.Fatalf("UpsertEgressSlot(0): %v", err)
+	}
+	if err := st.UpsertEgressSlot(ctx, &store.EgressSlot{Slot: 1, Mode: "direct", TransitUUID: testUUID(t), Label: "Slot1"}); err != nil {
+		t.Fatalf("UpsertEgressSlot(1): %v", err)
+	}
+	if err := st.UpsertEgressSlot(ctx, &store.EgressSlot{Slot: 2, Mode: "blackhole", TransitUUID: testUUID(t), Label: "Blocked"}); err != nil {
+		t.Fatalf("UpsertEgressSlot(2): %v", err)
+	}
+
+	alice := &store.User{
+		Username:     "alice",
+		VLESSUUID:    testUUID(t),
+		SubToken:     testSubToken(t),
+		Status:       "active",
+		AssignedSlot: 0,
+		AllowDirect:  true,
+		CreatedAt:    now,
+	}
+	if err := st.CreateUser(ctx, alice); err != nil {
+		t.Fatalf("CreateUser(alice): %v", err)
+	}
+
+	factory, err := NewMTLSClientFactory(ca.CertPEM, cliCert.CertPEM, cliCert.KeyPEM, 5*time.Second)
+	if err != nil {
+		t.Fatalf("NewMTLSClientFactory: %v", err)
+	}
+	syncer, err := NewClusterSyncer(SyncerConfig{
+		Store:         st,
+		Box:           box,
+		ClientFactory: factory,
+		Clock:         clock,
+	})
+	if err != nil {
+		t.Fatalf("NewClusterSyncer: %v", err)
+	}
+	t.Cleanup(syncer.Close)
+
+	// 1. Initial reconcile verifies Vision transport and explicit TargetExitNodeID propagation.
+	if err := syncer.ReconcileCluster(ctx); err != nil {
+		t.Fatalf("ReconcileCluster: %v", err)
+	}
+	relayCfg := string(relayAgent.runner.lastConfig())
+	if !strings.Contains(relayCfg, `"network":"tcp"`) || !strings.Contains(relayCfg, `"flow":"xtls-rprx-vision"`) {
+		t.Fatalf("relay vision config missing tcp/vision flow: %s", relayCfg)
+	}
+	if !strings.Contains(relayCfg, `"198.51.100.20"`) || !strings.Contains(relayCfg, `"exit2.example.com"`) || strings.Contains(relayCfg, `"198.51.100.10"`) {
+		t.Fatalf("relay did not honor TargetExitNodeID=exit-2: %s", relayCfg)
+	}
+	exit2Cfg := string(exit2Agent.runner.lastConfig())
+	if !strings.Contains(exit2Cfg, `"network":"tcp"`) || !strings.Contains(exit2Cfg, `"flow":"xtls-rprx-vision"`) {
+		t.Fatalf("exit-2 vision config missing tcp/vision flow: %s", exit2Cfg)
+	}
+
+	exit1Restarts := exit1Agent.runner.restartCount()
+	exit2Restarts := exit2Agent.runner.restartCount()
+	relayRestarts := relayAgent.runner.restartCount()
+
+	// 2. Adding a slot==0 direct user AND a slot==1 relay-only (AllowDirect=false) user MUST keep
+	//    structuralHash IDENTICAL across all nodes -> 0 restarts!
+	bob := &store.User{
+		Username:     "bob",
+		VLESSUUID:    testUUID(t),
+		SubToken:     testSubToken(t),
+		Status:       "active",
+		AssignedSlot: 0,
+		AllowDirect:  true,
+		CreatedAt:    now,
+	}
+	relayOnlySlot1 := &store.User{
+		Username:     "relayonly",
+		VLESSUUID:    testUUID(t),
+		SubToken:     testSubToken(t),
+		Status:       "active",
+		AssignedSlot: 1,
+		AllowDirect:  false,
+		CreatedAt:    now,
+	}
+	if err := st.CreateUser(ctx, bob); err != nil {
+		t.Fatalf("CreateUser(bob): %v", err)
+	}
+	if err := st.CreateUser(ctx, relayOnlySlot1); err != nil {
+		t.Fatalf("CreateUser(relayonly): %v", err)
+	}
+
+	if err := syncer.ReconcileDrift(ctx); err != nil {
+		t.Fatalf("ReconcileDrift(slot0 + relayonly): %v", err)
+	}
+	if exit1Agent.runner.restartCount() != exit1Restarts ||
+		exit2Agent.runner.restartCount() != exit2Restarts ||
+		relayAgent.runner.restartCount() != relayRestarts {
+		t.Fatalf("slot==0 direct & relay-only user changes must trigger 0 restarts: exit1=%d/%d exit2=%d/%d relay=%d/%d",
+			exit1Agent.runner.restartCount(), exit1Restarts,
+			exit2Agent.runner.restartCount(), exit2Restarts,
+			relayAgent.runner.restartCount(), relayRestarts)
+	}
+	// Verify Vision live user sync passes xtls-rprx-vision flow to relay & exit-2.
+	foundVisionLiveFlow := false
+	for _, call := range relayAgent.grpc.snapshotCalls() {
+		if call.op == "add" && call.email == "bob" && call.flow == xray.VLESSFlowVision {
+			foundVisionLiveFlow = true
+			break
+		}
+	}
+	if !foundVisionLiveFlow {
+		t.Fatalf("expected SyncUsersLive to pass flow=%q on vision relay, calls=%+v", xray.VLESSFlowVision, relayAgent.grpc.snapshotCalls())
+	}
+
+	// 3. Adding a direct user with AssignedSlot >= 1 MUST change structuralHash on exit nodes
+	//    (because routing.rules gained a per-slot user rule -> requires restart) while keeping
+	//    relay structuralHash identical (0 restarts on relay)!
+	carol := &store.User{
+		Username:     "carol",
+		VLESSUUID:    testUUID(t),
+		SubToken:     testSubToken(t),
+		Status:       "active",
+		AssignedSlot: 1,
+		AllowDirect:  true,
+		CreatedAt:    now,
+	}
+	if err := st.CreateUser(ctx, carol); err != nil {
+		t.Fatalf("CreateUser(carol): %v", err)
+	}
+
+	loadedBefore, err := syncer.loadClusterState(ctx, true, 0)
+	if err != nil {
+		t.Fatalf("loadClusterState: %v", err)
+	}
+	_, _, exitStructWithCarol, err := renderNodeConfig(loadedBefore.state, "exit-1")
+	if err != nil {
+		t.Fatalf("renderNodeConfig(exit-1 with carol): %v", err)
+	}
+	_, _, relayStructWithCarol, err := renderNodeConfig(loadedBefore.state, "relay-vision")
+	if err != nil {
+		t.Fatalf("renderNodeConfig(relay with carol): %v", err)
+	}
+
+	// Directly compare structuralHash with vs without carol.
+	stateWithoutCarol := loadedBefore.state
+	stateWithoutCarol.Users = slices.DeleteFunc(append([]xray.UserEntry(nil), loadedBefore.state.Users...), func(u xray.UserEntry) bool {
+		return u.Username == "carol"
+	})
+	_, _, exitStructWithoutCarol, err := renderNodeConfig(stateWithoutCarol, "exit-1")
+	if err != nil {
+		t.Fatalf("renderNodeConfig(exit-1 without carol): %v", err)
+	}
+	_, _, relayStructWithoutCarol, err := renderNodeConfig(stateWithoutCarol, "relay-vision")
+	if err != nil {
+		t.Fatalf("renderNodeConfig(relay without carol): %v", err)
+	}
+	if exitStructWithCarol == exitStructWithoutCarol {
+		t.Fatalf("exit structuralHash MUST change when adding direct user on AssignedSlot>=1")
+	}
+	if relayStructWithCarol != relayStructWithoutCarol {
+		t.Fatalf("relay structuralHash MUST stay identical on user changes: %s vs %s", relayStructWithCarol, relayStructWithoutCarol)
+	}
+
+	if err := syncer.ReconcileDrift(ctx); err != nil {
+		t.Fatalf("ReconcileDrift(direct slot>=1 add): %v", err)
+	}
+	if exit1Agent.runner.restartCount() != exit1Restarts+1 || exit2Agent.runner.restartCount() != exit2Restarts+1 {
+		t.Fatalf("adding direct user on AssignedSlot>=1 must restart exit nodes: exit1=%d/%d exit2=%d/%d",
+			exit1Agent.runner.restartCount(), exit1Restarts+1,
+			exit2Agent.runner.restartCount(), exit2Restarts+1)
+	}
+	if relayAgent.runner.restartCount() != relayRestarts {
+		t.Fatalf("relay must NOT restart when adding user on AssignedSlot>=1: got %d want %d",
+			relayAgent.runner.restartCount(), relayRestarts)
+	}
+	if !strings.Contains(string(exit1Agent.runner.lastConfig()), `"carol"`) ||
+		!strings.Contains(string(exit1Agent.runner.lastConfig()), `"outboundTag":"egress-1"`) {
+		t.Fatalf("exit-1 config missing per-slot routing rule for carol: %s", string(exit1Agent.runner.lastConfig()))
+	}
+	exit1Restarts = exit1Agent.runner.restartCount()
+	exit2Restarts = exit2Agent.runner.restartCount()
+
+	// Reassigning carol from slot 1 back to slot 0 also removes the routing rule -> triggers exit restart, 0 relay restarts!
+	carol.AssignedSlot = 0
+	if err := st.UpdateUser(ctx, carol); err != nil {
+		t.Fatalf("UpdateUser(carol->slot0): %v", err)
+	}
+	if err := syncer.ReconcileDrift(ctx); err != nil {
+		t.Fatalf("ReconcileDrift(carol slot1->slot0): %v", err)
+	}
+	if exit1Agent.runner.restartCount() != exit1Restarts+1 || exit2Agent.runner.restartCount() != exit2Restarts+1 {
+		t.Fatalf("reassigning direct user out of AssignedSlot>=1 must restart exit nodes: exit1=%d/%d exit2=%d/%d",
+			exit1Agent.runner.restartCount(), exit1Restarts+1,
+			exit2Agent.runner.restartCount(), exit2Restarts+1)
+	}
+	if relayAgent.runner.restartCount() != relayRestarts {
+		t.Fatalf("relay must NOT restart on user slot reassignment: got %d want %d",
+			relayAgent.runner.restartCount(), relayRestarts)
+	}
+
+	// Restore carol to slot 1 and create a blackhole-slot direct user to verify SubProvider!
+	carol.AssignedSlot = 1
+	if err := st.UpdateUser(ctx, carol); err != nil {
+		t.Fatalf("UpdateUser(carol->slot1): %v", err)
+	}
+	blackholeUser := &store.User{
+		Username:     "blackholed",
+		VLESSUUID:    testUUID(t),
+		SubToken:     testSubToken(t),
+		Status:       "active",
+		AssignedSlot: 2,
+		AllowDirect:  true,
+		CreatedAt:    now,
+	}
+	if err := st.CreateUser(ctx, blackholeUser); err != nil {
+		t.Fatalf("CreateUser(blackholed): %v", err)
+	}
+
+	subProv, err := NewSubProvider(SubProviderConfig{
+		Store:      st,
+		SubBaseURL: "https://sub.example.com",
+		Clock:      clock,
+	})
+	if err != nil {
+		t.Fatalf("NewSubProvider: %v", err)
+	}
+
+	// Carol (AssignedSlot=1, AllowDirect=true): gets relay-vision (tcp/vision on :8446), exit-1 (xhttp on :443), exit-2 (tcp/vision on :443)!
+	carolProf, err := subProv.GetProfileByToken(ctx, carol.SubToken)
+	if err != nil {
+		t.Fatalf("GetProfileByToken(carol): %v", err)
+	}
+	if len(carolProf.Endpoints) != 3 {
+		t.Fatalf("expected 3 endpoints for carol (slot-1 relay + 2 direct exits), got %d: %+v", len(carolProf.Endpoints), carolProf.Endpoints)
+	}
+	byHost := make(map[string]sub.Endpoint, len(carolProf.Endpoints))
+	for _, ep := range carolProf.Endpoints {
+		byHost[ep.Host] = ep
+	}
+	if ep := byHost["192.0.2.10"]; ep.Transport != "tcp" || ep.Flow != xray.VLESSFlowVision || ep.Port != 8446 || ep.Slot != 1 {
+		t.Fatalf("vision relay endpoint mismatch: %+v", ep)
+	}
+	if ep := byHost["198.51.100.10"]; ep.Transport != "xhttp" || ep.Flow != "" || ep.Port != 443 || ep.Slot != 1 {
+		t.Fatalf("xhttp exit-1 endpoint mismatch: %+v", ep)
+	}
+	if ep := byHost["198.51.100.20"]; ep.Transport != "tcp" || ep.Flow != xray.VLESSFlowVision || ep.Port != 443 || ep.Slot != 1 {
+		t.Fatalf("vision exit-2 endpoint mismatch: %+v", ep)
+	}
+
+	// Verify VLESS subscription output actually emits type=tcp and flow=xtls-rprx-vision for vision endpoints.
+	subHandler, err := sub.NewHandler("sub-vision", subProv, sub.WithClock(clock), sub.WithBaseURL("https://sub.example.com"))
+	if err != nil {
+		t.Fatalf("sub.NewHandler: %v", err)
+	}
+	rec := httptest.NewRecorder()
+	subHandler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/sub-vision/"+carol.SubToken+"?format=vless", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("subHandler status = %d, want 200", rec.Code)
+	}
+	rawVLESS, err := base64.StdEncoding.DecodeString(strings.TrimSpace(rec.Body.String()))
+	if err != nil {
+		t.Fatalf("decode vless sub: %v", err)
+	}
+	if !strings.Contains(string(rawVLESS), "type=tcp") || !strings.Contains(string(rawVLESS), "flow=xtls-rprx-vision") {
+		t.Fatalf("VLESS subscription missing Vision params: %s", string(rawVLESS))
+	}
+
+	// Blackhole slot direct user MUST get 0 endpoints (fail closed).
+	bhProf, err := subProv.GetProfileByToken(ctx, blackholeUser.SubToken)
+	if err != nil {
+		t.Fatalf("GetProfileByToken(blackholed): %v", err)
+	}
+	if len(bhProf.Endpoints) != 0 {
+		t.Fatalf("blackhole slot direct user must get 0 endpoints, got %+v", bhProf.Endpoints)
+	}
+}
+
+func TestActiveRelayTransitProbeAndAlertEngine(t *testing.T) {
+	ctx := context.Background()
+	st := openTestStore(t)
+	box := testCryptoBox(t)
+	now := time.Date(2026, 11, 26, 18, 0, 0, 0, time.UTC)
+	clock := func() time.Time { return now }
+
+	ca, err := pki.InitCA()
+	if err != nil {
+		t.Fatalf("InitCA: %v", err)
+	}
+	cliCert, err := pki.IssueClientCert(ca)
+	if err != nil {
+		t.Fatalf("IssueClientCert: %v", err)
+	}
+
+	// Start a real in-memory TLS 1.3 listener representing exit-b's transit port.
+	exitBListenAddr := startLocalTLS13Listener(t, ca, "exit-b.example.com")
+
+	var exitBReachable atomic.Bool
+	exitBReachable.Store(false)
+
+	var (
+		probedMu    sync.Mutex
+		probedAddrs []string
+	)
+	transitProber := agent.NewTransitProber(agent.TransitProberConfig{
+		DefaultTimeout: 2 * time.Second,
+		DialContext: func(dialCtx context.Context, network, addr string) (net.Conn, error) {
+			probedMu.Lock()
+			probedAddrs = append(probedAddrs, addr)
+			probedMu.Unlock()
+
+			if addr == "198.51.100.20:9444" && exitBReachable.Load() {
+				return (&net.Dialer{Timeout: 2 * time.Second}).DialContext(dialCtx, network, exitBListenAddr)
+			}
+			return nil, errors.New("connection refused")
+		},
+	})
+
+	exitAAgent := startRealMTLSAgent(t, ca, "exit-a", "exit", nil, nil, "", clock)
+	exitBAgent := startRealMTLSAgent(t, ca, "exit-b", "exit", nil, nil, "", clock)
+	relayAgent := startRealMTLSAgentWithOptions(t, ca, "relay-1", "relay", clock, realMTLSAgentOptions{
+		transitProber: transitProber,
+	})
+
+	eaPriv, eaPub, eaSID := testRealityKeyPair(t)
+	eaPrivEnc, _ := box.EncryptString(eaPriv)
+	ebPriv, ebPub, ebSID := testRealityKeyPair(t)
+	ebPrivEnc, _ := box.EncryptString(ebPriv)
+	rPriv, rPub, rSID := testRealityKeyPair(t)
+	rPrivEnc, _ := box.EncryptString(rPriv)
+
+	exitA := &store.Node{
+		Name:                 "exit-a",
+		Role:                 "exit",
+		AgentAddr:            exitAAgent.addr,
+		PublicIPv4:           "198.51.100.10",
+		RealityMode:          "self_steal",
+		RealitySNI:           "exit-a.example.com",
+		CoverTLSPort:         9443,
+		TransitPort:          8444,
+		RealityPrivateKeyEnc: eaPrivEnc,
+		RealityPublicKey:     eaPub,
+		RealityShortID:       eaSID,
+		Enabled:              true,
+	}
+	if err := st.CreateNode(ctx, exitA); err != nil {
+		t.Fatalf("CreateNode(exit-a): %v", err)
+	}
+	exitB := &store.Node{
+		Name:                 "exit-b",
+		Role:                 "exit",
+		AgentAddr:            exitBAgent.addr,
+		PublicIPv4:           "198.51.100.20",
+		RealityMode:          "self_steal",
+		RealitySNI:           "exit-b.example.com",
+		CoverTLSPort:         9443,
+		TransitPort:          9444,
+		RealityPrivateKeyEnc: ebPrivEnc,
+		RealityPublicKey:     ebPub,
+		RealityShortID:       ebSID,
+		Enabled:              true,
+	}
+	if err := st.CreateNode(ctx, exitB); err != nil {
+		t.Fatalf("CreateNode(exit-b): %v", err)
+	}
+	targetExitB := exitB.ID
+	relayNode := &store.Node{
+		Name:                 "relay-1",
+		Role:                 "relay",
+		AgentAddr:            relayAgent.addr,
+		PublicIPv4:           "192.0.2.10",
+		RealityMode:          "self_steal",
+		RealitySNI:           "relay.example.com",
+		CoverTLSPort:         9443,
+		TargetExitNodeID:     &targetExitB,
+		RealityPrivateKeyEnc: rPrivEnc,
+		RealityPublicKey:     rPub,
+		RealityShortID:       rSID,
+		Enabled:              true,
+	}
+	if err := st.CreateNode(ctx, relayNode); err != nil {
+		t.Fatalf("CreateNode(relay-1): %v", err)
+	}
+	if err := st.UpsertEgressSlot(ctx, &store.EgressSlot{Slot: 0, Mode: "direct", TransitUUID: testUUID(t)}); err != nil {
+		t.Fatalf("UpsertEgressSlot(0): %v", err)
+	}
+
+	factory, err := NewMTLSClientFactory(ca.CertPEM, cliCert.CertPEM, cliCert.KeyPEM, 5*time.Second)
+	if err != nil {
+		t.Fatalf("NewMTLSClientFactory: %v", err)
+	}
+	syncer, err := NewClusterSyncer(SyncerConfig{
+		Store:         st,
+		Box:           box,
+		ClientFactory: factory,
+		AgentTimeout:  5 * time.Second,
+		Clock:         clock,
+	})
+	if err != nil {
+		t.Fatalf("NewClusterSyncer: %v", err)
+	}
+	t.Cleanup(syncer.Close)
+
+	// Reconcile so relay has active slot-0-v4 inbound (passive transit check is true).
+	if err := syncer.ReconcileCluster(ctx); err != nil {
+		t.Fatalf("ReconcileCluster: %v", err)
+	}
+
+	alertStore := &alertCaptureStore{
+		rules: []metrics.AlertRule{
+			{ID: 1, Name: "Node Down", Metric: metrics.MetricNodeDown, Operator: metrics.OpEQ, Threshold: 1, DurationSec: 0, Severity: "critical", Enabled: true},
+			{ID: 2, Name: "Xray Down", Metric: metrics.MetricXrayDown, Operator: metrics.OpEQ, Threshold: 1, DurationSec: 0, Severity: "critical", Enabled: true},
+			{ID: 3, Name: "Transit Down", Metric: metrics.MetricTransitDown, Operator: metrics.OpEQ, Threshold: 1, DurationSec: 0, Severity: "critical", Enabled: true},
+		},
+	}
+	alertEngine, err := metrics.NewAlertEngine(alertStore, nil, metrics.WithClock(clock))
+	if err != nil {
+		t.Fatalf("NewAlertEngine: %v", err)
+	}
+
+	target := metrics.NodeTarget{ID: relayNode.ID, Name: relayNode.Name, Role: relayNode.Role, Enabled: true}
+
+	// 1. Exit-b transit port is unreachable -> TransitOK=false and AlertEngine fires transit_down!
+	snapDown, err := syncer.FetchNodeSnapshot(ctx, target)
+	if err != nil {
+		t.Fatalf("FetchNodeSnapshot(unreachable transit): %v", err)
+	}
+	if !snapDown.Reachable || !snapDown.XrayUp || snapDown.TransitOK {
+		t.Fatalf("expected Reachable=true XrayUp=true TransitOK=false, got %+v", snapDown)
+	}
+	probedMu.Lock()
+	gotAddrs := append([]string(nil), probedAddrs...)
+	probedAddrs = nil
+	probedMu.Unlock()
+	if !slices.Equal(gotAddrs, []string{"198.51.100.20:9444"}) {
+		t.Fatalf("expected relay to probe target exit-b (198.51.100.20:9444), got %v", gotAddrs)
+	}
+
+	transitions, err := alertEngine.Evaluate(ctx, []metrics.NodeSnapshot{snapDown})
+	if err != nil {
+		t.Fatalf("AlertEngine.Evaluate(down): %v", err)
+	}
+	if len(transitions) != 1 || transitions[0].RuleID != 3 || transitions[0].State != metrics.AlertStateFiring {
+		t.Fatalf("expected ONLY transit_down firing transition, got %+v", transitions)
+	}
+
+	// 2. Exit-b transit port becomes reachable -> TransitOK=true and AlertEngine resolves transit_down!
+	exitBReachable.Store(true)
+	snapUp, err := syncer.FetchNodeSnapshot(ctx, target)
+	if err != nil {
+		t.Fatalf("FetchNodeSnapshot(reachable transit): %v", err)
+	}
+	if !snapUp.Reachable || !snapUp.XrayUp || !snapUp.TransitOK {
+		t.Fatalf("expected Reachable=true XrayUp=true TransitOK=true, got %+v", snapUp)
+	}
+	transitions, err = alertEngine.Evaluate(ctx, []metrics.NodeSnapshot{snapUp})
+	if err != nil {
+		t.Fatalf("AlertEngine.Evaluate(recovered): %v", err)
+	}
+	if len(transitions) != 1 || transitions[0].RuleID != 3 || transitions[0].State != metrics.AlertStateResolved {
+		t.Fatalf("expected transit_down resolved transition, got %+v", transitions)
+	}
+
+	// 3. Disabling the relay's explicit TargetExitNodeID (exit-b) MUST fail closed (TransitOK=false)
+	//    even though primary exit-a is still enabled!
+	exitB.Enabled = false
+	if err := st.UpdateNode(ctx, exitB); err != nil {
+		t.Fatalf("UpdateNode(disable exit-b): %v", err)
+	}
+	snapDisabledTarget, err := syncer.FetchNodeSnapshot(ctx, target)
+	if err != nil {
+		t.Fatalf("FetchNodeSnapshot(disabled target exit): %v", err)
+	}
+	if snapDisabledTarget.TransitOK {
+		t.Fatalf("expected fail-closed TransitOK=false when relay TargetExitNodeID is disabled")
+	}
+
+	// 4. Verify address family selection & cross-family fallback (matching BuildRelayConfig).
+	if got := selectTransitProbeTargets(
+		&store.Node{PublicIPv4: "192.0.2.10", PublicIPv6: "2001:db8::10"},
+		&store.Node{PublicIPv4: "198.51.100.10", PublicIPv6: "2001:db8::20"},
+	); !slices.Equal(got, []string{"198.51.100.10", "2001:db8::20"}) {
+		t.Fatalf("dual-stack targets = %v, want [198.51.100.10 2001:db8::20]", got)
+	}
+	if got := selectTransitProbeTargets(
+		&store.Node{PublicIPv4: "192.0.2.10"},
+		&store.Node{PublicIPv6: "2001:db8::20"},
+	); !slices.Equal(got, []string{"2001:db8::20"}) {
+		t.Fatalf("v4->v6 cross-family fallback = %v, want [2001:db8::20]", got)
+	}
+	if got := selectTransitProbeTargets(
+		&store.Node{PublicIPv4: "192.0.2.10", PublicIPv6: "2001:db8::10"},
+		&store.Node{PublicIPv4: "198.51.100.10"},
+	); !slices.Equal(got, []string{"198.51.100.10"}) {
+		t.Fatalf("dual-stack relay -> v4-only exit should deduplicate: %v", got)
+	}
+	if got := selectTransitProbeTargets(
+		&store.Node{PublicIPv4: "not-an-ip", PublicIPv6: "2001:db8::10"},
+		&store.Node{PublicIPv4: "198.51.100.10", PublicIPv6: "2001:db8::20"},
+	); len(got) != 0 {
+		t.Fatalf("malformed configured IP must fail closed, got %v", got)
+	}
+}
+
+func TestMTLSClientFactoryReloaderGenerationRefreshAndCertExpiryDays(t *testing.T) {
+	ctx := context.Background()
+	st := openTestStore(t)
+	box := testCryptoBox(t)
+
+	// Fail closed on nil or uninitialized ClientTLSReloader.
+	if _, err := NewMTLSClientFactoryFromReloader(nil, 5*time.Second); !errors.Is(err, ErrInvalidConfig) {
+		t.Fatalf("NewMTLSClientFactoryFromReloader(nil) = %v, want ErrInvalidConfig", err)
+	}
+	if _, err := NewMTLSClientFactoryFromReloader(&pki.ClientTLSReloader{}, 5*time.Second); !errors.Is(err, ErrInvalidConfig) {
+		t.Fatalf("NewMTLSClientFactoryFromReloader(zero) = %v, want ErrInvalidConfig", err)
+	}
+
+	pkiDir := filepath.Join(t.TempDir(), "pki")
+	caPath := filepath.Join(pkiDir, "ca.crt")
+	caKeyPath := filepath.Join(pkiDir, "ca.key")
+	certPath := filepath.Join(pkiDir, "waygated.crt")
+	keyPath := filepath.Join(pkiDir, "waygated.key")
+
+	ca1, err := pki.InitCA()
+	if err != nil {
+		t.Fatalf("InitCA 1: %v", err)
+	}
+	cli1, err := pki.IssueClientCert(ca1)
+	if err != nil {
+		t.Fatalf("IssueClientCert 1: %v", err)
+	}
+	if err := pki.SaveCA(caPath, caKeyPath, ca1); err != nil {
+		t.Fatalf("SaveCA 1: %v", err)
+	}
+	if err := pki.SaveCertKey(certPath, keyPath, cli1); err != nil {
+		t.Fatalf("SaveCertKey 1: %v", err)
+	}
+
+	ca2, err := pki.InitCA()
+	if err != nil {
+		t.Fatalf("InitCA 2: %v", err)
+	}
+	cli2, err := pki.IssueClientCert(ca2)
+	if err != nil {
+		t.Fatalf("IssueClientCert 2: %v", err)
+	}
+
+	var nowMu sync.Mutex
+	curNow := time.Now().UTC()
+	clock := func() time.Time {
+		nowMu.Lock()
+		defer nowMu.Unlock()
+		return curNow
+	}
+
+	var agentCertExpiry atomic.Pointer[float64]
+	setAgentExpiry := func(v *float64) {
+		agentCertExpiry.Store(v)
+	}
+	initAgentDays := 12.5
+	setAgentExpiry(&initAgentDays)
+
+	agent1 := startRealMTLSAgentWithOptions(t, ca1, "exit-ca1", "exit", clock, realMTLSAgentOptions{
+		certExpiryFn: func() *float64 { return agentCertExpiry.Load() },
+	})
+	agent2 := startRealMTLSAgentWithOptions(t, ca2, "exit-ca2", "exit", clock, realMTLSAgentOptions{
+		certExpiryFn: func() *float64 { return agentCertExpiry.Load() },
+	})
+
+	reloader, err := pki.NewClientTLSReloader(caPath, certPath, keyPath)
+	if err != nil {
+		t.Fatalf("NewClientTLSReloader: %v", err)
+	}
+	factory, err := NewMTLSClientFactoryFromReloader(reloader, 5*time.Second)
+	if err != nil {
+		t.Fatalf("NewMTLSClientFactoryFromReloader: %v", err)
+	}
+	defer factory.Close()
+
+	node1 := &store.Node{
+		Name:                 "exit-ca1",
+		Role:                 "exit",
+		AgentAddr:            agent1.addr,
+		PublicIPv4:           "198.51.100.11",
+		RealityMode:          "self_steal",
+		RealitySNI:           "exit1.example.com",
+		CoverTLSPort:         9443,
+		RealityPrivateKeyEnc: "unused",
+		RealityPublicKey:     "unused",
+		Enabled:              true,
+	}
+	if err := st.CreateNode(ctx, node1); err != nil {
+		t.Fatalf("CreateNode(node1): %v", err)
+	}
+	node2 := store.Node{Name: "exit-ca2", AgentAddr: agent2.addr}
+
+	// 1. Initial client works against agent1 and is cached across calls.
+	c1a, err := factory.ClientForNode(*node1)
+	if err != nil {
+		t.Fatalf("ClientForNode(node1) initial: %v", err)
+	}
+	c1b, err := factory.ClientForNode(*node1)
+	if err != nil {
+		t.Fatalf("ClientForNode(node1) cached: %v", err)
+	}
+	if c1a != c1b {
+		t.Fatal("expected ClientForNode to reuse cached client while reloader generation is unchanged")
+	}
+	if _, err := c1a.Health(ctx); err != nil {
+		t.Fatalf("agent1 Health with CA1 failed: %v", err)
+	}
+
+	// 2. FetchNodeSnapshot propagates minimum CertExpiryDays between agent health & client/CA cert!
+	syncer, err := NewClusterSyncer(SyncerConfig{
+		Store:         st,
+		Box:           box,
+		ClientFactory: factory,
+		Clock:         clock,
+	})
+	if err != nil {
+		t.Fatalf("NewClusterSyncer: %v", err)
+	}
+	t.Cleanup(syncer.Close)
+
+	target1 := metrics.NodeTarget{ID: node1.ID, Name: node1.Name, Role: node1.Role, Enabled: true}
+	snap1, err := syncer.FetchNodeSnapshot(ctx, target1)
+	if err != nil {
+		t.Fatalf("FetchNodeSnapshot(agent expiry < client expiry): %v", err)
+	}
+	if snap1.CertExpiryDays == nil || math.Abs(*snap1.CertExpiryDays-12.5) > 0.01 {
+		t.Fatalf("expected CertExpiryDays=12.5 from agent health, got %v", snap1.CertExpiryDays)
+	}
+
+	// When agent reports nil CertExpiryDays, fall back to factory.MinExpiryDays(now).
+	setAgentExpiry(nil)
+	snapFallback, err := syncer.FetchNodeSnapshot(ctx, target1)
+	if err != nil {
+		t.Fatalf("FetchNodeSnapshot(nil agent expiry): %v", err)
+	}
+	factoryDays := factory.MinExpiryDays(clock())
+	if factoryDays == nil || snapFallback.CertExpiryDays == nil || math.Abs(*snapFallback.CertExpiryDays-*factoryDays) > 0.01 {
+		t.Fatalf("expected CertExpiryDays fallback to client/CA expiry %v, got %v", factoryDays, snapFallback.CertExpiryDays)
+	}
+
+	// When client cert is closer to expiry than agent cert, use client cert expiry and verify AlertEngine fires cert_expiry_days!
+	highAgentDays := 25.0
+	setAgentExpiry(&highAgentDays)
+	nowMu.Lock()
+	// Advance clock so client cert (DefaultLeafValidity) has ~5 days remaining (< 14d threshold and < 25d agent cert).
+	curNow = curNow.Add(pki.DefaultLeafValidity - 5*24*time.Hour)
+	nowMu.Unlock()
+
+	snapClientExpiring, err := syncer.FetchNodeSnapshot(ctx, target1)
+	if err != nil {
+		t.Fatalf("FetchNodeSnapshot(client expiring sooner): %v", err)
+	}
+	if snapClientExpiring.CertExpiryDays == nil {
+		t.Fatalf("expected non-nil CertExpiryDays when client cert is expiring")
+	}
+	if *snapClientExpiring.CertExpiryDays >= 14.0 || *snapClientExpiring.CertExpiryDays <= 0 {
+		t.Fatalf("expected client cert expiry (~5d) in (0, 14), got %.2f", *snapClientExpiring.CertExpiryDays)
+	}
+	alertStore := &alertCaptureStore{
+		rules: []metrics.AlertRule{
+			{ID: 10, Name: "Cert Expiring", Metric: metrics.MetricCertExpiryDays, Operator: metrics.OpLT, Threshold: 14, DurationSec: 0, Severity: "warning", Enabled: true},
+		},
+	}
+	alertEngine, err := metrics.NewAlertEngine(alertStore, nil, metrics.WithClock(clock))
+	if err != nil {
+		t.Fatalf("NewAlertEngine: %v", err)
+	}
+	transitions, err := alertEngine.Evaluate(ctx, []metrics.NodeSnapshot{snapClientExpiring})
+	if err != nil {
+		t.Fatalf("AlertEngine.Evaluate(cert_expiry_days): %v", err)
+	}
+	if len(transitions) != 1 || transitions[0].RuleID != 10 || transitions[0].State != metrics.AlertStateFiring {
+		t.Fatalf("expected cert_expiry_days alert to fire, got %+v", transitions)
+	}
+
+	// Reset clock to current time before rotating certs.
+	nowMu.Lock()
+	curNow = time.Now().UTC()
+	nowMu.Unlock()
+
+	// 3. Rotate PEM files on disk to CA2 and call reloader.Reload() directly -> ClientForNode detects
+	//    generation bump automatically, evicts cached CA1 clients, connects to agent2, and rejects agent1!
+	if err := pki.SaveCA(caPath, caKeyPath, ca2); err != nil {
+		t.Fatalf("SaveCA 2: %v", err)
+	}
+	if err := pki.SaveCertKey(certPath, keyPath, cli2); err != nil {
+		t.Fatalf("SaveCertKey 2: %v", err)
+	}
+	if err := reloader.Reload(); err != nil {
+		t.Fatalf("reloader.Reload(CA2): %v", err)
+	}
+
+	c1AfterGenBump, err := factory.ClientForNode(*node1)
+	if err != nil {
+		t.Fatalf("ClientForNode(node1) after generation bump: %v", err)
+	}
+	if c1AfterGenBump == c1a {
+		t.Fatal("expected ClientForNode to evict and rebuild cached client after reloader generation increment")
+	}
+	if _, err := c1AfterGenBump.Health(ctx); err == nil {
+		t.Fatal("expected agent1 (CA1) Health to fail after reloader rotated to CA2")
+	}
+
+	c2, err := factory.ClientForNode(node2)
+	if err != nil {
+		t.Fatalf("ClientForNode(node2) after CA2 reload: %v", err)
+	}
+	if _, err := c2.Health(ctx); err != nil {
+		t.Fatalf("agent2 (CA2) Health failed after reloader rotation: %v", err)
+	}
+
+	// 4. ReloadReloader() fails closed on corrupt PEM while keeping active CA2 credentials working,
+	//    then cleanly rotates back to CA1.
+	if err := os.WriteFile(certPath, []byte("not-a-pem"), 0o600); err != nil {
+		t.Fatalf("write corrupt cert: %v", err)
+	}
+	if err := factory.ReloadReloader(); err == nil {
+		t.Fatal("expected ReloadReloader with corrupt cert to fail closed")
+	}
+	if _, err := c2.Health(ctx); err != nil {
+		t.Fatalf("working CA2 client must stay intact after failed ReloadReloader: %v", err)
+	}
+
+	if err := pki.SaveCA(caPath, caKeyPath, ca1); err != nil {
+		t.Fatalf("SaveCA 1 restore: %v", err)
+	}
+	if err := pki.SaveCertKey(certPath, keyPath, cli1); err != nil {
+		t.Fatalf("SaveCertKey 1 restore: %v", err)
+	}
+	if err := factory.ReloadReloader(); err != nil {
+		t.Fatalf("ReloadReloader(CA1 restore): %v", err)
+	}
+	c1Restored, err := factory.ClientForNode(*node1)
+	if err != nil {
+		t.Fatalf("ClientForNode(node1) restored: %v", err)
+	}
+	if _, err := c1Restored.Health(ctx); err != nil {
+		t.Fatalf("agent1 (CA1) Health after ReloadReloader restore failed: %v", err)
+	}
+
+	// Also verify static NewMTLSClientFactory MinExpiryDays returns a positive finite value.
+	staticFactory, err := NewMTLSClientFactory(ca1.CertPEM, cli1.CertPEM, cli1.KeyPEM, 5*time.Second)
+	if err != nil {
+		t.Fatalf("NewMTLSClientFactory: %v", err)
+	}
+	defer staticFactory.Close()
+	if err := staticFactory.ReloadReloader(); err != nil {
+		t.Fatalf("staticFactory.ReloadReloader() should be a safe no-op, got %v", err)
+	}
+	staticDays := staticFactory.MinExpiryDays(clock())
+	wantStaticDays := pki.DefaultLeafValidity.Hours() / 24.0
+	if staticDays == nil || math.Abs(*staticDays-wantStaticDays) > 1.0 {
+		t.Fatalf("expected staticFactory.MinExpiryDays ~%.1fd, got %v", wantStaticDays, staticDays)
 	}
 }

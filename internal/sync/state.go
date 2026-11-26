@@ -87,6 +87,8 @@ func (s *ClusterSyncer) loadClusterState(ctx context.Context, decryptSecrets boo
 			DirectPort:        n.DirectPort,
 			TransitPort:       n.TransitPort,
 			RelaySlotPorts:    slotPorts,
+			ClientTransport:   n.ClientTransport,
+			TargetExitNodeID:  derefInt64(n.TargetExitNodeID),
 			RealityPrivateKey: privKey,
 			RealityPublicKey:  n.RealityPublicKey,
 			RealityShortID:    n.RealityShortID,
@@ -301,4 +303,11 @@ func firstNonEmpty(a, b string) string {
 		return a
 	}
 	return b
+}
+
+func derefInt64(p *int64) int64 {
+	if p == nil {
+		return 0
+	}
+	return *p
 }

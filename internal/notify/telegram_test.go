@@ -923,3 +923,159 @@ func TestTelegramTransportNoProxyAndDialTimeDNSRebindingGuard(t *testing.T) {
 		t.Fatalf("rebound request hit local server %d times, want 0", hits.Load())
 	}
 }
+
+func TestSendTestNotificationMultiChatEmptyAndFailure(t *testing.T) {
+	t.Parallel()
+
+	// 1. Success across multiple chats (including negative 64-bit supergroup ID, sorted deterministic order).
+	var (
+		mu   sync.Mutex
+		sent []sentMessageRecord
+	)
+	okSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/bot"+testBotToken+"/sendMessage" {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		var rec sentMessageRecord
+		if err := json.NewDecoder(r.Body).Decode(&rec); err != nil {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		mu.Lock()
+		sent = append(sent, rec)
+		mu.Unlock()
+
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"ok":true,"result":{"message_id":101,"date":2500000000,"chat":{"id":42}}}`))
+	}))
+	defer okSrv.Close()
+
+	bot, err := NewTelegramBot(TelegramConfig{
+		Token:             testBotToken,
+		BaseURL:           okSrv.URL,
+		AllowLoopbackHTTP: true,
+		AllowedChatIDs:    []int64{424242, -1001987654321, 424242},
+		HTTPTimeout:       2 * time.Second,
+	}, nil)
+	if err != nil {
+		t.Fatalf("NewTelegramBot: %v", err)
+	}
+	defer bot.CloseIdleConnections()
+
+	count, err := bot.SendTestNotification(context.Background())
+	if err != nil {
+		t.Fatalf("SendTestNotification success case returned error: %v", err)
+	}
+	if count != 2 {
+		t.Fatalf("SendTestNotification sentCount = %d, want 2", count)
+	}
+
+	mu.Lock()
+	if len(sent) != 2 {
+		mu.Unlock()
+		t.Fatalf("expected 2 delivered messages, got %d", len(sent))
+	}
+	if sent[0].ChatID != -1001987654321 || sent[1].ChatID != 424242 {
+		mu.Unlock()
+		t.Fatalf("unexpected chat order: %+v", sent)
+	}
+	wantText := "<b>Waygate</b>\nTest notification: Telegram alerts are configured and reachable."
+	for _, rec := range sent {
+		if rec.Text != wantText || rec.ParseMode != "HTML" || !rec.DisableWebPagePreview {
+			mu.Unlock()
+			t.Fatalf("unexpected test notification payload: %+v", rec)
+		}
+	}
+	mu.Unlock()
+
+	// 2. Empty allowlist fails closed with (0, ErrNoAllowedChats).
+	emptyBot, err := NewTelegramBot(TelegramConfig{
+		Token:             testBotToken,
+		BaseURL:           okSrv.URL,
+		AllowLoopbackHTTP: true,
+	}, nil)
+	if err != nil {
+		t.Fatalf("NewTelegramBot(empty): %v", err)
+	}
+	defer emptyBot.CloseIdleConnections()
+
+	if n, err := emptyBot.SendTestNotification(context.Background()); n != 0 || !errors.Is(err, ErrNoAllowedChats) {
+		t.Fatalf("empty allowlist SendTestNotification = (%d, %v), want (0, ErrNoAllowedChats)", n, err)
+	}
+	var nilBot *TelegramBot
+	if n, err := nilBot.SendTestNotification(context.Background()); n != 0 || !errors.Is(err, ErrNoAllowedChats) {
+		t.Fatalf("nil bot SendTestNotification = (%d, %v), want (0, ErrNoAllowedChats)", n, err)
+	}
+
+	// 3. Partial and complete delivery failures return accurate sentCount and sanitized errors (no token leak).
+	partialSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var rec sentMessageRecord
+		if err := json.NewDecoder(r.Body).Decode(&rec); err != nil {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		if rec.ChatID == 200 {
+			w.WriteHeader(http.StatusForbidden)
+			_, _ = w.Write([]byte(`{"ok":false,"error_code":403,"description":"Forbidden: bot was blocked by user /bot` + testBotToken + `"}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"ok":true,"result":{"message_id":102,"date":2500000000,"chat":{"id":100}}}`))
+	}))
+	defer partialSrv.Close()
+
+	partialBot, err := NewTelegramBot(TelegramConfig{
+		Token:             testBotToken,
+		BaseURL:           partialSrv.URL,
+		AllowLoopbackHTTP: true,
+		AllowedChatIDs:    []int64{100, 200},
+		HTTPTimeout:       2 * time.Second,
+	}, nil)
+	if err != nil {
+		t.Fatalf("NewTelegramBot(partial): %v", err)
+	}
+	defer partialBot.CloseIdleConnections()
+
+	partialCount, partialErr := partialBot.SendTestNotification(context.Background())
+	if partialCount != 1 || partialErr == nil {
+		t.Fatalf("partial delivery SendTestNotification = (%d, %v), want (1, non-nil error)", partialCount, partialErr)
+	}
+	if strings.Contains(partialErr.Error(), testBotToken) {
+		t.Fatalf("delivery failure error leaked bot token: %v", partialErr)
+	}
+
+	// Complete delivery failure (unreachable server).
+	failSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusInternalServerError)
+	}))
+	failURL := failSrv.URL
+	failSrv.Close()
+
+	failBot, err := NewTelegramBot(TelegramConfig{
+		Token:             testBotToken,
+		BaseURL:           failURL,
+		AllowLoopbackHTTP: true,
+		AllowedChatIDs:    []int64{100, 200},
+		HTTPTimeout:       time.Second,
+	}, nil)
+	if err != nil {
+		t.Fatalf("NewTelegramBot(fail): %v", err)
+	}
+	defer failBot.CloseIdleConnections()
+
+	failCount, failErr := failBot.SendTestNotification(context.Background())
+	if failCount != 0 || failErr == nil {
+		t.Fatalf("complete failure SendTestNotification = (%d, %v), want (0, non-nil error)", failCount, failErr)
+	}
+	if strings.Contains(failErr.Error(), testBotToken) {
+		t.Fatalf("complete failure error leaked bot token: %v", failErr)
+	}
+
+	// Canceled context fails closed cleanly.
+	canceledCtx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if n, err := bot.SendTestNotification(canceledCtx); n != 0 || !errors.Is(err, context.Canceled) {
+		t.Fatalf("canceled SendTestNotification = (%d, %v), want (0, context.Canceled)", n, err)
+	}
+}

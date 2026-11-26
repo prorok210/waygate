@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"net"
 	"net/netip"
 	"slices"
@@ -267,11 +268,17 @@ type renderedNodeConfig struct {
 	structuralHash string
 }
 
-// renderNodeConfig builds both the full canonical Xray config and its structural hash
-// (rendered with an empty user list, excluding live-synced client lists while preserving
-// all node, port, REALITY, slot, upstream, transit, and routing configuration).
+// renderNodeConfig builds both the full canonical Xray config and its structural hash.
+// The structural hash strips ONLY live-synced client lists from non-transit client
+// inbounds (slot-*, direct-*) while preserving routing.rules (including per-slot direct
+// user routing rules on exit nodes) and static transit-* clients, so changes that cannot
+// be applied via live gRPC HandlerService trigger a real Xray restart.
 func renderNodeConfig(state xray.ClusterState, nodeName string) (wireRaw []byte, wireHash string, structuralHash string, err error) {
-	raw, _, err := xray.GenerateNodeConfig(state, nodeName)
+	cfg, err := xray.BuildNodeConfig(state, nodeName)
+	if err != nil {
+		return nil, "", "", err
+	}
+	raw, err := xray.MarshalDeterministic(cfg)
 	if err != nil {
 		return nil, "", "", err
 	}
@@ -279,9 +286,27 @@ func renderNodeConfig(state xray.ClusterState, nodeName string) (wireRaw []byte,
 	if err != nil {
 		return nil, "", "", err
 	}
-	structState := state
-	structState.Users = nil
-	structRaw, _, err := xray.GenerateNodeConfig(structState, nodeName)
+
+	structCfg := *cfg
+	structCfg.Inbounds = make([]xray.InboundConfig, len(cfg.Inbounds))
+	for i, inb := range cfg.Inbounds {
+		if isLiveClientInboundTag(inb.Tag) {
+			switch st := inb.Settings.(type) {
+			case xray.VLESSInboundSettings:
+				st.Clients = []xray.VLESSClient{}
+				inb.Settings = st
+			case *xray.VLESSInboundSettings:
+				if st != nil {
+					copied := *st
+					copied.Clients = []xray.VLESSClient{}
+					inb.Settings = &copied
+				}
+			}
+		}
+		structCfg.Inbounds[i] = inb
+	}
+
+	structRaw, err := xray.MarshalDeterministic(&structCfg)
 	if err != nil {
 		return nil, "", "", err
 	}
@@ -290,6 +315,14 @@ func renderNodeConfig(state xray.ClusterState, nodeName string) (wireRaw []byte,
 		return nil, "", "", err
 	}
 	return wireRaw, wireHash, structuralHash, nil
+}
+
+func isLiveClientInboundTag(tag string) bool {
+	if isProtectedInboundTag(tag) {
+		return false
+	}
+	lower := strings.ToLower(strings.TrimSpace(tag))
+	return strings.HasPrefix(lower, "slot-") || strings.HasPrefix(lower, "direct-")
 }
 
 // ReconcileCluster loads enabled nodes, users, egress slots, and active upstreams
@@ -898,25 +931,32 @@ func (s *ClusterSyncer) FetchNodeSnapshot(ctx context.Context, target metrics.No
 	}
 
 	transitOK := evaluateTransitOK(node.Role, health)
+	if node.Role == xray.RoleRelay && transitOK {
+		if prober, ok := client.(TransitProbeClient); ok {
+			transitOK = s.probeRelayTransit(ctx, node, prober)
+		}
+	}
 	ipHealthy := s.evaluateIPHealthy(ctx, node)
+	certExpiryDays := resolveCertExpiryDays(health, s.clientFactory, now)
 
 	return metrics.NodeSnapshot{
-		NodeID:        node.ID,
-		NodeName:      node.Name,
-		Timestamp:     ts,
-		Reachable:     true,
-		XrayUp:        health.XrayRunning,
-		TransitOK:     transitOK,
-		IPHealthy:     ipHealthy,
-		ActiveUsers:   activeUsers,
-		CPUPct:        mresp.System.CPUPct,
-		MemUsedBytes:  mresp.System.MemUsedBytes,
-		MemTotalBytes: mresp.System.MemTotalBytes,
-		NetRxBps:      mresp.System.NetRxBps,
-		NetTxBps:      mresp.System.NetTxBps,
-		DiskUsedPct:   mresp.System.DiskUsedPct,
-		Load1:         mresp.System.Load1,
-		UserTraffic:   traffic,
+		NodeID:         node.ID,
+		NodeName:       node.Name,
+		Timestamp:      ts,
+		Reachable:      true,
+		XrayUp:         health.XrayRunning,
+		TransitOK:      transitOK,
+		IPHealthy:      ipHealthy,
+		ActiveUsers:    activeUsers,
+		CPUPct:         mresp.System.CPUPct,
+		MemUsedBytes:   mresp.System.MemUsedBytes,
+		MemTotalBytes:  mresp.System.MemTotalBytes,
+		NetRxBps:       mresp.System.NetRxBps,
+		NetTxBps:       mresp.System.NetTxBps,
+		DiskUsedPct:    mresp.System.DiskUsedPct,
+		Load1:          mresp.System.Load1,
+		CertExpiryDays: certExpiryDays,
+		UserTraffic:    traffic,
 	}, nil
 }
 
@@ -1000,6 +1040,166 @@ func evaluateTransitOK(role string, health *proto.HealthResponse) bool {
 	default:
 		return false
 	}
+}
+
+func (s *ClusterSyncer) probeRelayTransit(ctx context.Context, relay *store.Node, prober TransitProbeClient) bool {
+	if relay == nil || prober == nil {
+		return false
+	}
+	if relay.TargetExitNodeID != nil && *relay.TargetExitNodeID < 0 {
+		return false
+	}
+
+	exits, err := s.store.ListNodes(ctx, store.NodeFilter{Role: xray.RoleExit, EnabledOnly: true})
+	if err != nil || len(exits) == 0 {
+		return false
+	}
+	sortNodesDeterministic(exits)
+
+	var exitNode store.Node
+	if relay.TargetExitNodeID != nil && *relay.TargetExitNodeID > 0 {
+		found := false
+		for _, e := range exits {
+			if e.ID == *relay.TargetExitNodeID {
+				exitNode = e
+				found = true
+				break
+			}
+		}
+		if !found {
+			return false
+		}
+	} else {
+		exitNode = exits[0]
+	}
+
+	transitPort := exitNode.TransitPort
+	if transitPort == 0 {
+		transitPort = xray.DefaultTransitPort
+	}
+	if transitPort < 1 || transitPort > 65535 {
+		return false
+	}
+	sni := strings.TrimSpace(exitNode.RealitySNI)
+	if sni == "" {
+		return false
+	}
+
+	targetIPs := selectTransitProbeTargets(relay, &exitNode)
+	if len(targetIPs) == 0 {
+		return false
+	}
+
+	timeoutSec := s.transitProbeTimeoutSec(ctx)
+	probeTimeout := time.Duration(timeoutSec)*time.Second + 2*time.Second
+	if s.agentTimeout > 0 && s.agentTimeout < probeTimeout {
+		probeTimeout = s.agentTimeout
+	}
+	for _, ip := range targetIPs {
+		if ctx.Err() != nil {
+			return false
+		}
+		probeCtx, cancel := context.WithTimeout(ctx, probeTimeout)
+		resp, err := prober.ProbeTransit(probeCtx, proto.ProbeTransitRequest{
+			TargetIP:   ip,
+			Port:       transitPort,
+			SNI:        sni,
+			TimeoutSec: timeoutSec,
+		})
+		cancel()
+		if err != nil || resp == nil || !resp.OK {
+			return false
+		}
+	}
+	return true
+}
+
+func selectTransitProbeTargets(relay, exitNode *store.Node) []string {
+	if relay == nil || exitNode == nil {
+		return nil
+	}
+	relayV4, relayHasV4 := parseCanonicalIP(relay.PublicIPv4)
+	if strings.TrimSpace(relay.PublicIPv4) != "" && (!relayHasV4 || !relayV4.Is4()) {
+		return nil
+	}
+	relayV6, relayHasV6 := parseCanonicalIP(relay.PublicIPv6)
+	if strings.TrimSpace(relay.PublicIPv6) != "" && (!relayHasV6 || !relayV6.Is6()) {
+		return nil
+	}
+	exitV4, exitHasV4 := parseCanonicalIP(exitNode.PublicIPv4)
+	if strings.TrimSpace(exitNode.PublicIPv4) != "" && (!exitHasV4 || !exitV4.Is4()) {
+		return nil
+	}
+	exitV6, exitHasV6 := parseCanonicalIP(exitNode.PublicIPv6)
+	if strings.TrimSpace(exitNode.PublicIPv6) != "" && (!exitHasV6 || !exitV6.Is6()) {
+		return nil
+	}
+
+	var targets []string
+	add := func(ip string) {
+		if !slices.Contains(targets, ip) {
+			targets = append(targets, ip)
+		}
+	}
+	if relayHasV4 {
+		if exitHasV4 {
+			add(exitV4.String())
+		} else if exitHasV6 {
+			add(exitV6.String())
+		}
+	}
+	if relayHasV6 {
+		if exitHasV6 {
+			add(exitV6.String())
+		} else if exitHasV4 {
+			add(exitV4.String())
+		}
+	}
+	return targets
+}
+
+func (s *ClusterSyncer) transitProbeTimeoutSec(ctx context.Context) int {
+	effective := s.agentTimeout
+	if effective <= 0 {
+		effective = proto.DefaultClientTimeout
+	}
+	if deadline, ok := ctx.Deadline(); ok {
+		if rem := time.Until(deadline); rem > 0 && rem < effective {
+			effective = rem
+		}
+	}
+	sec := int(effective / time.Second)
+	if sec < 1 {
+		sec = 1
+	}
+	if sec > proto.MaxProbeTimeoutSec {
+		sec = proto.MaxProbeTimeoutSec
+	}
+	return sec
+}
+
+type certExpiryReporter interface {
+	MinExpiryDays(now time.Time) *float64
+}
+
+func resolveCertExpiryDays(health *proto.HealthResponse, factory AgentClientFactory, now time.Time) *float64 {
+	var minDays *float64
+	consider := func(v *float64) {
+		if v == nil || math.IsNaN(*v) || math.IsInf(*v, 0) {
+			return
+		}
+		val := *v
+		if minDays == nil || val < *minDays {
+			minDays = &val
+		}
+	}
+	if health != nil {
+		consider(health.CertExpiryDays)
+	}
+	if reporter, ok := factory.(certExpiryReporter); ok && reporter != nil {
+		consider(reporter.MinExpiryDays(now))
+	}
+	return minDays
 }
 
 func (s *ClusterSyncer) evaluateIPHealthy(ctx context.Context, node *store.Node) bool {
