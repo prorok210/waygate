@@ -3,6 +3,7 @@ import type { WaygateApiClient } from "../api/client";
 import type { ProbeResultDTO, SlotDTO } from "../api/types";
 import { PlusIcon, RefreshIcon } from "../components/Icons";
 import { StatusBanners } from "../components/StatusBanners";
+import { useI18n } from "../i18n";
 import { formatRtt } from "../utils/format";
 import { AddUpstreamModal, SlotCard } from "./UpstreamsSections";
 
@@ -12,6 +13,7 @@ interface UpstreamsPageProps {
 }
 
 function useUpstreamsState(api: WaygateApiClient, initialSlots?: SlotDTO[]) {
+  const { t } = useI18n();
   const [slots, setSlots] = useState<SlotDTO[]>(initialSlots ?? []);
   const [loading, setLoading] = useState(false);
   const [busyKey, setBusyKey] = useState<string | null>(null);
@@ -25,11 +27,11 @@ function useUpstreamsState(api: WaygateApiClient, initialSlots?: SlotDTO[]) {
     try {
       setSlots((await api.listSlots()).items);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Не удалось загрузить egress-слоты");
+      setError(err instanceof Error ? err.message : t("upstreams.loadError"));
     } finally {
       setLoading(false);
     }
-  }, [api]);
+  }, [api, t]);
 
   useEffect(() => {
     if (initialSlots) {
@@ -44,14 +46,14 @@ function useUpstreamsState(api: WaygateApiClient, initialSlots?: SlotDTO[]) {
         }
       } catch (err) {
         if (!cancelled) {
-          setError(err instanceof Error ? err.message : "Не удалось загрузить egress-слоты");
+          setError(err instanceof Error ? err.message : t("upstreams.loadError"));
         }
       }
     })();
     return () => {
       cancelled = true;
     };
-  }, [api, initialSlots]);
+  }, [api, initialSlots, t]);
 
   const runBusyAction = useCallback(
     async (key: string, action: () => Promise<string>, fallbackErr: string) => {
@@ -89,14 +91,27 @@ function useSlotActions(
   state: ReturnType<typeof useUpstreamsState>,
   runProbeOnApply: boolean
 ) {
+  const { t } = useI18n();
+
+  async function handleRenameLabel(slotNum: number, label: string) {
+    await state.runBusyAction(
+      `label-${slotNum}`,
+      async () => {
+        await api.updateSlotLabel(slotNum, label);
+        return t("upstreams.labelUpdated");
+      },
+      t("upstreams.labelUpdateError")
+    );
+  }
+
   function handleSwitchMode(slotNum: number, mode: "direct" | "blackhole") {
     void state.runBusyAction(
       `mode-${slotNum}-${mode}`,
       async () => {
         await api.applySlot(slotNum, { mode });
-        return `Слот ${slotNum} переведён в режим ${mode}.`;
+        return t("upstreams.switchedNotice", { slot: slotNum, mode });
       },
-      `Не удалось переключить слот ${slotNum}`
+      t("upstreams.loadError")
     );
   }
 
@@ -105,9 +120,9 @@ function useSlotActions(
       `rollback-${slotNum}`,
       async () => {
         await api.rollbackSlot(slotNum);
-        return `Слот ${slotNum} откачен к предыдущей версии.`;
+        return t("upstreams.rolledBackNotice", { slot: slotNum });
       },
-      `Ошибка отката слота ${slotNum}`
+      t("upstreams.loadError")
     );
   }
 
@@ -118,10 +133,13 @@ function useSlotActions(
         const result = await api.probeUpstream(slotNum, upId);
         state.setProbeMap((prev) => ({ ...prev, [upId]: result }));
         return result.ok
-          ? `Probe OK: ${formatRtt(result.rtt_ms)}, egress IP ${result.egress_ip || "—"}`
-          : `Probe ошибка: ${result.error || "failed"}`;
+          ? t("upstreams.probeOkNotice", {
+              rtt: formatRtt(result.rtt_ms),
+              ip: result.egress_ip || "—"
+            })
+          : t("upstreams.probeFailNotice", { error: result.error || "failed" });
       },
-      "Ошибка проверки upstream"
+      t("upstreams.loadError")
     );
   }
 
@@ -134,9 +152,9 @@ function useSlotActions(
           upstream_id: upId,
           run_probe: runProbeOnApply
         });
-        return `Слот ${slotNum} переключён на upstream #${upId}.`;
+        return t("upstreams.appliedNotice", { id: upId, slot: slotNum });
       },
-      "Не удалось применить upstream"
+      t("upstreams.loadError")
     );
   }
 
@@ -145,16 +163,24 @@ function useSlotActions(
       `del-${upId}`,
       async () => {
         await api.deleteUpstream(slotNum, upId);
-        return `Upstream #${upId} удалён из слота ${slotNum}.`;
+        return t("upstreams.deletedNotice", { id: upId });
       },
-      "Не удалось удалить upstream"
+      t("upstreams.loadError")
     );
   }
 
-  return { handleSwitchMode, handleRollback, handleProbe, handleApply, handleDelete };
+  return {
+    handleRenameLabel,
+    handleSwitchMode,
+    handleRollback,
+    handleProbe,
+    handleApply,
+    handleDelete
+  };
 }
 
 export function UpstreamsPage({ api, initialSlots }: UpstreamsPageProps) {
+  const { t } = useI18n();
   const state = useUpstreamsState(api, initialSlots);
   const [addOpen, setAddOpen] = useState(false);
   const [targetSlot, setTargetSlot] = useState("1");
@@ -174,9 +200,7 @@ export function UpstreamsPage({ api, initialSlots }: UpstreamsPageProps) {
     event.preventDefault();
     const slotNum = Number(targetSlot);
     if (!Number.isInteger(slotNum) || slotNum < 1) {
-      state.setError(
-        "Слот upstream должен быть целым числом >= 1 (слот 0 зарезервирован для Direct)."
-      );
+      state.setError(t("upstreams.slotNumberError"));
       return;
     }
     await state.runBusyAction(
@@ -189,9 +213,12 @@ export function UpstreamsPage({ api, initialSlots }: UpstreamsPageProps) {
         setRawConfig("");
         setUpstreamName("");
         setAddOpen(false);
-        return `Upstream «${created.name}» (${created.protocol}) добавлен в слот ${slotNum}.`;
+        return t("upstreams.createdNotice", {
+          name: created.name,
+          protocol: created.protocol
+        });
       },
-      "Ошибка добавления upstream"
+      t("upstreams.loadError")
     );
   }
 
@@ -204,14 +231,11 @@ export function UpstreamsPage({ api, initialSlots }: UpstreamsPageProps) {
         onDismissNotice={() => state.setNotice(null)}
       />
 
-      <section className="wg-card" aria-label="Управление выходами и Upstreams">
+      <section className="wg-card" aria-label={t("upstreams.title")}>
         <div className="wg-card-header">
           <div>
-            <h2 className="wg-card-title">Выходы (Egress Slots) и Upstreams</h2>
-            <p className="wg-card-subtitle">
-              Слот 0 — прямой выход (Direct). Слоты 1..N — внешние прокси/VPN-цепочки с
-              изолированной пробой и откатом в 1 клик.
-            </p>
+            <h2 className="wg-card-title">{t("upstreams.title")}</h2>
+            <p className="wg-card-subtitle">{t("upstreams.subtitle")}</p>
           </div>
           <div className="wg-btn-group">
             <label className="wg-checkbox wg-small">
@@ -220,7 +244,7 @@ export function UpstreamsPage({ api, initialSlots }: UpstreamsPageProps) {
                 checked={runProbeOnApply}
                 onChange={(e) => setRunProbeOnApply(e.target.checked)}
               />
-              Probe перед Apply
+              {t("upstreams.probeBeforeApply")}
             </label>
             <button
               type="button"
@@ -229,7 +253,7 @@ export function UpstreamsPage({ api, initialSlots }: UpstreamsPageProps) {
               onClick={() => void state.loadSlots()}
             >
               <RefreshIcon size={14} />
-              Обновить
+              {t("common.refresh")}
             </button>
             <button
               type="button"
@@ -237,13 +261,13 @@ export function UpstreamsPage({ api, initialSlots }: UpstreamsPageProps) {
               onClick={() => openAddUpstream(1)}
             >
               <PlusIcon size={14} />
-              Добавить upstream
+              {t("upstreams.addUpstream")}
             </button>
           </div>
         </div>
 
         {state.slots.length === 0 ? (
-          <div className="wg-empty">Egress-слоты не найдены.</div>
+          <div className="wg-empty">{t("upstreams.noSlots")}</div>
         ) : (
           <div className="wg-form">
             {state.slots.map((slot) => (
@@ -252,6 +276,7 @@ export function UpstreamsPage({ api, initialSlots }: UpstreamsPageProps) {
                 slot={slot}
                 probeMap={state.probeMap}
                 busyKey={state.busyKey}
+                onRenameLabel={actions.handleRenameLabel}
                 onAddUpstream={openAddUpstream}
                 onSwitchMode={actions.handleSwitchMode}
                 onRollback={actions.handleRollback}

@@ -4,17 +4,20 @@ import type {
   IPCheckDTO,
   IPRotationDTO,
   NodeDTO,
+  ProviderCategory,
   ProviderDTO,
   ProviderKind
 } from "../api/types";
 import { StatusBanners } from "../components/StatusBanners";
+import { useI18n } from "../i18n";
 import {
   buildLatestByNodeFamily,
   buildRotationPlanPayload,
   fetchIpChecksHistory,
   fetchLatestIpChecksForNodes,
   isCloudIpAllocator,
-  parseFilterNodeId
+  parseFilterNodeId,
+  providerCategoryForKind
 } from "./ipProvidersHelpers";
 import {
   ActiveRotationCard,
@@ -35,36 +38,50 @@ interface IpProvidersPageProps {
   initialPlanDnsProviderId?: number | null;
   initialProviderModalOpen?: boolean;
   initialProviderKind?: ProviderKind;
+  initialProviderTab?: ProviderCategory;
 }
 
 async function fetchIpProvidersBundle(api: WaygateApiClient, filterNodeId?: number) {
-  const [nodesRes, historyItems, providersRes, rotationsRes] = await Promise.all([
-    api.listNodes(),
-    fetchIpChecksHistory(api, filterNodeId),
-    api.listProviders(),
-    api.listIpRotations()
-  ]);
+  const [nodesRes, historyItems, vmProvidersRes, dnsProvidersRes, rotationsRes] =
+    await Promise.all([
+      api.listNodes(),
+      fetchIpChecksHistory(api, filterNodeId),
+      api.listProviders({ category: "vm" }),
+      api.listProviders({ category: "dns" }),
+      api.listIpRotations()
+    ]);
   const latestItems = await fetchLatestIpChecksForNodes(
     api,
     nodesRes.items,
     historyItems,
     filterNodeId === undefined
   );
+  const vmProviders = vmProvidersRes.items.filter((p) => p.category !== "dns");
+  const dnsProviders = dnsProvidersRes.items.filter(
+    (p) => p.category === "dns" || p.kind === "cloudflare"
+  );
   return {
     nodes: nodesRes.items,
     historyItems,
     latestItems,
-    providers: providersRes.items,
+    vmProviders,
+    dnsProviders,
     rotations: rotationsRes.items
   };
 }
 
 function useIpProvidersState(props: IpProvidersPageProps) {
+  const { t } = useI18n();
   const { api, initialNodes, initialChecks, initialProviders, initialRotations } = props;
   const [nodes, setNodes] = useState<NodeDTO[]>(initialNodes ?? []);
   const [checks, setChecks] = useState<IPCheckDTO[]>(initialChecks ?? []);
   const [latestChecks, setLatestChecks] = useState<IPCheckDTO[]>(initialChecks ?? []);
-  const [providers, setProviders] = useState<ProviderDTO[]>(initialProviders ?? []);
+  const [vmProviders, setVmProviders] = useState<ProviderDTO[]>(
+    () => initialProviders?.filter((p) => p.category !== "dns") ?? []
+  );
+  const [dnsProviders, setDnsProviders] = useState<ProviderDTO[]>(
+    () => initialProviders?.filter((p) => p.category === "dns") ?? []
+  );
   const [rotations, setRotations] = useState<IPRotationDTO[]>(initialRotations ?? []);
   const [activeRotationId, setActiveRotationId] = useState<number | null>(
     initialRotations?.[0]?.id ?? null
@@ -85,7 +102,8 @@ function useIpProvidersState(props: IpProvidersPageProps) {
         setChecks(data.historyItems);
       }
       setLatestChecks(data.latestItems);
-      setProviders(data.providers);
+      setVmProviders(data.vmProviders);
+      setDnsProviders(data.dnsProviders);
       setRotations(data.rotations);
       setPlanNodeId((prev) => prev || (data.nodes[0] ? String(data.nodes[0].id) : ""));
       setActiveRotationId((prev) =>
@@ -105,13 +123,11 @@ function useIpProvidersState(props: IpProvidersPageProps) {
       const filterNodeId = parseFilterNodeId(checkNodeFilterRef.current);
       applyBundle(requestId, await fetchIpProvidersBundle(api, filterNodeId));
     } catch (err) {
-      setError(
-        err instanceof Error ? err.message : "Не удалось загрузить состояние IP и провайдеров"
-      );
+      setError(err instanceof Error ? err.message : t("ip.loadError"));
     } finally {
       setLoading(false);
     }
-  }, [api, applyBundle]);
+  }, [api, applyBundle, t]);
 
   useEffect(() => {
     if (initialNodes || initialChecks || initialProviders || initialRotations) {
@@ -128,18 +144,14 @@ function useIpProvidersState(props: IpProvidersPageProps) {
         }
       } catch (err) {
         if (!cancelled) {
-          setError(
-            err instanceof Error
-              ? err.message
-              : "Не удалось загрузить состояние IP и провайдеров"
-          );
+          setError(err instanceof Error ? err.message : t("ip.loadError"));
         }
       }
     })();
     return () => {
       cancelled = true;
     };
-  }, [api, applyBundle, initialChecks, initialNodes, initialProviders, initialRotations]);
+  }, [api, applyBundle, initialChecks, initialNodes, initialProviders, initialRotations, t]);
 
   const handleCheckNodeFilterChange = useCallback(
     async (nextFilter: string) => {
@@ -157,20 +169,19 @@ function useIpProvidersState(props: IpProvidersPageProps) {
         }
       } catch (err) {
         if (historyRequestIdRef.current === requestId) {
-          setError(
-            err instanceof Error ? err.message : "Не удалось загрузить историю проверок IP"
-          );
+          setError(err instanceof Error ? err.message : t("ip.historyError"));
         }
       }
     },
-    [api]
+    [api, t]
   );
 
   return {
     nodes,
     checks,
     latestChecks,
-    providers,
+    vmProviders,
+    dnsProviders,
     rotations,
     setRotations,
     activeRotationId,
@@ -194,6 +205,7 @@ function useRotationPlanForm(
   initialPlanProviderId: number | null,
   initialPlanDnsProviderId: number | null
 ) {
+  const { t } = useI18n();
   const [planProviderId, setPlanProviderId] = useState<string>(
     initialPlanProviderId !== null ? String(initialPlanProviderId) : ""
   );
@@ -206,23 +218,15 @@ function useRotationPlanForm(
   const [planAllocateIpv6, setPlanAllocateIpv6] = useState(false);
   const [planDomain, setPlanDomain] = useState("");
 
-  const ipProviders = useMemo(
-    () => state.providers.filter((p) => p.kind !== "cloudflare"),
-    [state.providers]
-  );
-  const dnsProviders = useMemo(
-    () => state.providers.filter((p) => p.kind === "cloudflare"),
-    [state.providers]
-  );
   const selectedIpProvider = useMemo(
-    () => ipProviders.find((p) => String(p.id) === planProviderId) ?? null,
-    [ipProviders, planProviderId]
+    () => state.vmProviders.find((p) => String(p.id) === planProviderId) ?? null,
+    [state.vmProviders, planProviderId]
   );
   const canAllocateCloudIp = isCloudIpAllocator(selectedIpProvider?.kind);
 
   function handleSelectIpProvider(nextId: string) {
     setPlanProviderId(nextId);
-    const nextProv = ipProviders.find((p) => String(p.id) === nextId);
+    const nextProv = state.vmProviders.find((p) => String(p.id) === nextId);
     if (!isCloudIpAllocator(nextProv?.kind)) {
       setPlanAllocateIpv4(false);
       setPlanAllocateIpv6(false);
@@ -233,7 +237,7 @@ function useRotationPlanForm(
     event.preventDefault();
     const nodeId = Number(state.planNodeId);
     if (!Number.isInteger(nodeId) || nodeId <= 0) {
-      state.setError("Выберите целевой узел для ротации IP.");
+      state.setError(t("ip.selectNodeRequired"));
       return;
     }
     await runBusy(
@@ -259,15 +263,18 @@ function useRotationPlanForm(
         setPlanAllocateIpv4(false);
         setPlanAllocateIpv6(false);
         setPlanDomain("");
-        setNotice(`План замены IP #${created.id} создан (${created.state}).`);
+        setNotice(
+          t("ip.planCreated", {
+            id: created.id,
+            state: t(`ip.stateLabels.${created.state}`)
+          })
+        );
       },
-      "Не удалось создать план ротации"
+      t("ip.planError")
     );
   }
 
   return {
-    ipProviders,
-    dnsProviders,
     planProviderId,
     setPlanProviderId,
     planDnsProviderId,
@@ -296,10 +303,22 @@ function useProviderModal(
   initialOpen: boolean,
   initialKind: ProviderKind
 ) {
+  const { t } = useI18n();
   const [providerModalOpen, setProviderModalOpen] = useState(initialOpen);
+  const [modalCategory, setModalCategory] = useState<ProviderCategory>(
+    providerCategoryForKind(initialKind)
+  );
   const [providerName, setProviderName] = useState("");
   const [providerKind, setProviderKind] = useState<ProviderKind>(initialKind);
   const [providerConfig, setProviderConfig] = useState<Record<string, string>>({});
+
+  function openForCategory(category: ProviderCategory) {
+    setModalCategory(category);
+    setProviderName("");
+    setProviderKind(category === "dns" ? "cloudflare" : "hetzner");
+    setProviderConfig({});
+    setProviderModalOpen(true);
+  }
 
   async function handleCreateProvider(event: FormEvent) {
     event.preventDefault();
@@ -320,22 +339,24 @@ function useProviderModal(
         setProviderName("");
         setProviderConfig({});
         setProviderModalOpen(false);
-        setNotice(`Провайдер «${created.name}» (${created.kind}) добавлен.`);
+        setNotice(t("ip.providerAdded", { name: created.name }));
         await loadAll();
       },
-      "Ошибка добавления провайдера"
+      t("ip.providerSaveError")
     );
   }
 
   return {
     providerModalOpen,
     setProviderModalOpen,
+    modalCategory,
     providerName,
     setProviderName,
     providerKind,
     setProviderKind,
     providerConfig,
     setProviderConfig,
+    openForCategory,
     handleCreateProvider
   };
 }
@@ -347,15 +368,17 @@ function useIpOpsHandlers(
   runBusy: (key: string, fn: () => Promise<void>, fallbackErr: string) => Promise<void>,
   setNotice: (msg: string | null) => void
 ) {
+  const { t } = useI18n();
+
   function handleRunChecks(nodeId?: number) {
     void runBusy(
       nodeId ? `check-${nodeId}` : "check-all",
       async () => {
         const res = await api.runIpChecks(nodeId);
-        setNotice(`Выполнено проверок IP: ${res.items.length}.`);
+        setNotice(t("ip.checksComplete", { count: res.items.length }));
         await state.loadAll();
       },
-      "Не удалось запустить проверку IP"
+      t("ip.checkError")
     );
   }
 
@@ -377,9 +400,14 @@ function useIpOpsHandlers(
           prev.map((item) => (item.id === updated.id ? updated : item))
         );
         state.setActiveRotationId(updated.id);
-        setNotice(`Ротация #${updated.id}: шаг ${action} -> состояние ${updated.state}.`);
+        setNotice(
+          t("ip.rotationActionNotice", {
+            id: updated.id,
+            state: t(`ip.stateLabels.${updated.state}`)
+          })
+        );
       },
-      `Ошибка шага ${action}`
+      t("ip.planError")
     );
   }
 
@@ -396,17 +424,23 @@ function useIpOpsHandlers(
         if (plan.planDnsProviderId === String(provider.id)) {
           plan.setPlanDnsProviderId("");
         }
-        setNotice(`Провайдер «${provider.name}» удалён.`);
+        setNotice(t("ip.providerDeleted", { name: provider.name }));
         await state.loadAll();
       },
-      "Не удалось удалить провайдер"
+      t("ip.providerDeleteError")
     );
   }
 
   return { handleRunChecks, handleRotationAction, handleDeleteProvider };
 }
 
-function RotationWizardSection(props: {
+function RotationWizardSection({
+  state,
+  plan,
+  activeRotation,
+  busyKey,
+  onRotationAction
+}: {
   state: ReturnType<typeof useIpProvidersState>;
   plan: ReturnType<typeof useRotationPlanForm>;
   activeRotation: IPRotationDTO | null;
@@ -416,21 +450,19 @@ function RotationWizardSection(props: {
     action: "gate" | "cutover" | "verify" | "rollback"
   ) => void;
 }) {
-  const { state, plan, activeRotation, busyKey, onRotationAction } = props;
+  const { t } = useI18n();
   return (
-    <section className="wg-card" aria-label="Мастер замены IP">
+    <section className="wg-card" aria-label={t("ip.wizardTitle")}>
       <div className="wg-card-header">
         <div>
-          <h2 className="wg-card-title">Пошаговый мастер замены IP</h2>
-          <p className="wg-card-subtitle">
-            Plan → Gate pre-check → Cutover → Verify → Completed (с откатом на каждом шаге)
-          </p>
+          <h2 className="wg-card-title">{t("ip.wizardTitle")}</h2>
+          <p className="wg-card-subtitle">{t("ip.wizardSubtitle")}</p>
         </div>
       </div>
       <RotationPlanForm
         nodes={state.nodes}
-        ipProviders={plan.ipProviders}
-        dnsProviders={plan.dnsProviders}
+        ipProviders={state.vmProviders}
+        dnsProviders={state.dnsProviders}
         planNodeId={state.planNodeId}
         planProviderId={plan.planProviderId}
         planDnsProviderId={plan.planDnsProviderId}
@@ -482,13 +514,16 @@ export function IpProvidersPage(props: IpProvidersPageProps) {
     initialPlanProviderId = null,
     initialPlanDnsProviderId = null,
     initialProviderModalOpen = false,
-    initialProviderKind = "manual"
+    initialProviderKind = "hetzner",
+    initialProviderTab = "vm"
   } = props;
 
   const state = useIpProvidersState(props);
   const { setError } = state;
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [activeProviderTab, setActiveProviderTab] =
+    useState<ProviderCategory>(initialProviderTab);
 
   const runBusy = useCallback(
     async (key: string, fn: () => Promise<void>, fallbackErr: string) => {
@@ -569,19 +604,18 @@ export function IpProvidersPage(props: IpProvidersPageProps) {
       />
 
       <ProvidersSection
-        providers={state.providers}
+        vmProviders={state.vmProviders}
+        dnsProviders={state.dnsProviders}
+        activeProviderTab={activeProviderTab}
         busyKey={busyKey}
-        onOpenCreate={() => {
-          provModal.setProviderName("");
-          provModal.setProviderKind("manual");
-          provModal.setProviderConfig({});
-          provModal.setProviderModalOpen(true);
-        }}
+        onTabChange={setActiveProviderTab}
+        onOpenCreate={provModal.openForCategory}
         onDelete={ops.handleDeleteProvider}
       />
 
       <ProviderModal
         open={provModal.providerModalOpen}
+        category={provModal.modalCategory}
         providerName={provModal.providerName}
         providerKind={provModal.providerKind}
         providerConfig={provModal.providerConfig}

@@ -4,44 +4,51 @@ import type {
   IPRotationPlanInput,
   IPRotationState,
   NodeDTO,
+  ProviderCategory,
   ProviderKind
 } from "../api/types";
 
+export const VM_PROVIDER_KINDS: ProviderKind[] = ["manual", "hetzner", "sprintbox"];
+export const DNS_PROVIDER_KINDS: ProviderKind[] = ["cloudflare"];
+
 export const PROVIDER_FIELDS: Record<
   ProviderKind,
-  Array<{ key: string; label: string; secret?: boolean }>
+  Array<{
+    key:
+      | "api_token"
+      | "server_id"
+      | "zone_id"
+      | "ip_type"
+      | "datacenter"
+      | "home_location"
+      | "base_url"
+      | "label"
+      | "notes";
+    secret?: boolean;
+  }>
 > = {
-  manual: [
-    { key: "label", label: "Метка (label)" },
-    { key: "notes", label: "Заметки (notes)" }
-  ],
+  manual: [{ key: "label" }, { key: "notes" }],
   hetzner: [
-    { key: "api_token", label: "API Token", secret: true },
-    { key: "ip_type", label: "IP Type (primary / floating)" },
-    { key: "server_id", label: "Server ID" },
-    { key: "datacenter", label: "Datacenter (опционально)" },
-    {
-      key: "home_location",
-      label: "Home Location (для floating IP без Server ID, опционально)"
-    }
+    { key: "api_token", secret: true },
+    { key: "ip_type" },
+    { key: "server_id" },
+    { key: "datacenter" },
+    { key: "home_location" }
   ],
-  cloudflare: [
-    { key: "api_token", label: "API Token", secret: true },
-    { key: "zone_id", label: "Zone ID" }
-  ],
-  sprintbox: [
-    { key: "api_token", label: "API Token", secret: true },
-    { key: "server_id", label: "Server ID" },
-    { key: "base_url", label: "API Base URL (опционально, HTTPS)" }
-  ]
+  cloudflare: [{ key: "api_token", secret: true }, { key: "zone_id" }],
+  sprintbox: [{ key: "api_token", secret: true }, { key: "server_id" }, { key: "base_url" }]
 };
 
-export const WIZARD_STEPS: Array<{ key: string; label: string }> = [
-  { key: "planned", label: "1. Plan" },
-  { key: "gated", label: "2. Gate" },
-  { key: "cutting_over", label: "3. Cutover" },
-  { key: "verifying", label: "4. Verify" },
-  { key: "completed", label: "5. Completed" }
+export function providerCategoryForKind(kind: ProviderKind): ProviderCategory {
+  return kind === "cloudflare" ? "dns" : "vm";
+}
+
+export const WIZARD_STEPS: Array<{ key: IPRotationState }> = [
+  { key: "planned" },
+  { key: "gated" },
+  { key: "cutting_over" },
+  { key: "verifying" },
+  { key: "completed" }
 ];
 
 export function rotationStepRank(state: IPRotationState): number {

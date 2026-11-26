@@ -7,6 +7,7 @@ import type {
   RealityKeypairDTO,
   RealityMode
 } from "../api/types";
+import { translate, type TranslateFn } from "../i18n";
 
 export interface NodeFormState {
   id: number | null;
@@ -145,12 +146,19 @@ export async function downloadAndSaveBackup(
   return filename;
 }
 
-export async function sendTelegramTestNotification(api: WaygateApiClient): Promise<string> {
+export async function sendTelegramTestNotification(api: WaygateApiClient): Promise<number> {
   const res = await api.sendTestNotification();
-  return `Тестовое уведомление отправлено (чатов: ${res.sent_to})`;
+  return res.sent_to;
 }
 
-export function parseRelaySlotPortsInput(rawText: string): {
+function fallbackTranslate(): TranslateFn {
+  return (key, vars) => translate("en", key, vars);
+}
+
+export function parseRelaySlotPortsInput(
+  rawText: string,
+  t: TranslateFn = fallbackTranslate()
+): {
   ports?: Record<string, number>;
   error: string | null;
 } {
@@ -158,12 +166,15 @@ export function parseRelaySlotPortsInput(rawText: string): {
     return { ports: undefined, error: null };
   }
   try {
-    const raw = JSON.parse(rawText) as Record<string, unknown>;
+    const raw: unknown = JSON.parse(rawText);
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+      throw new Error(t("nodes.slotPortsJsonError"));
+    }
     const parsed: Record<string, number> = {};
-    for (const [k, v] of Object.entries(raw)) {
+    for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
       const num = Number(v);
       if (!Number.isInteger(num) || num <= 0 || num > 65535) {
-        throw new Error(`Некорректный порт для слота ${k}`);
+        throw new Error(t("nodes.slotPortRangeError", { slot: k }));
       }
       parsed[k] = num;
     }
@@ -171,10 +182,7 @@ export function parseRelaySlotPortsInput(rawText: string): {
   } catch (err) {
     return {
       ports: undefined,
-      error:
-        err instanceof Error
-          ? `Ошибка в relay_slot_ports JSON: ${err.message}`
-          : "Некорректный JSON в relay_slot_ports"
+      error: err instanceof Error ? err.message : t("nodes.slotPortsJsonError")
     };
   }
 }
@@ -240,12 +248,14 @@ export interface NodeModalControllerBindings {
   setKeygenBusy: (busy: boolean) => void;
   setModalError: (msg: string | null) => void;
   setModalNotice: (msg: string | null) => void;
+  t?: TranslateFn;
 }
 
 export function createNodeModalController(
   api: WaygateApiClient,
   bindings: NodeModalControllerBindings
 ) {
+  const tr = bindings.t ?? fallbackTranslate();
   return {
     openCreateNode() {
       bindings.sessionRef.current += 1;
@@ -285,16 +295,12 @@ export function createNodeModalController(
           return;
         }
         bindings.setNodeForm((prev) => applyRealityKeypairToForm(prev, pair));
-        bindings.setModalNotice(
-          "Ключи REALITY сгенерированы. Нажмите «Сохранить», чтобы применить."
-        );
+        bindings.setModalNotice(tr("nodes.keysGenerated"));
       } catch (err) {
         if (bindings.sessionRef.current !== session) {
           return;
         }
-        bindings.setModalError(
-          err instanceof Error ? err.message : "Не удалось сгенерировать ключи REALITY"
-        );
+        bindings.setModalError(err instanceof Error ? err.message : tr("nodes.keysGenError"));
       } finally {
         if (bindings.sessionRef.current === session) {
           bindings.setKeygenBusy(false);

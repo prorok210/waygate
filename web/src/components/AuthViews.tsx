@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import type { WaygateApiClient } from "../api/client";
 import type { AdminDTO, SessionInfoDTO, TOTPSetupResponse } from "../api/types";
+import { LangSwitcher, useI18n } from "../i18n";
 import { copyTextToClipboard, type ThemeMode } from "../utils/format";
 import {
   buildChangePasswordPayload,
@@ -10,13 +11,13 @@ import {
   revokeSessionAndRefresh
 } from "./authHelpers";
 import { LockIcon, MoonIcon, ShieldIcon, SunIcon } from "./Icons";
-import { Modal } from "./Modal";
 import {
   ActiveSessionsCard,
   PasswordChangeCard,
   RecoveryCodesCard,
   TotpSection
 } from "./SecuritySections";
+import { StatusBanners } from "./StatusBanners";
 
 interface LoginScreenProps {
   api: WaygateApiClient;
@@ -35,10 +36,11 @@ function LoginCredentialsForm(props: {
   onPasswordChange: (value: string) => void;
   onSubmit: (event: FormEvent) => void;
 }) {
+  const { t } = useI18n();
   return (
     <form className="wg-form" onSubmit={props.onSubmit}>
       <div className="wg-field">
-        <label htmlFor="wg-login-username">Логин администратора</label>
+        <label htmlFor="wg-login-username">{t("auth.usernameLabel")}</label>
         <input
           id="wg-login-username"
           className="wg-input"
@@ -47,11 +49,11 @@ function LoginCredentialsForm(props: {
           required
           value={props.username}
           onChange={(e) => props.onUsernameChange(e.target.value)}
-          placeholder="admin"
+          placeholder={t("auth.usernamePlaceholder")}
         />
       </div>
       <div className="wg-field">
-        <label htmlFor="wg-login-password">Пароль</label>
+        <label htmlFor="wg-login-password">{t("auth.passwordLabel")}</label>
         <input
           id="wg-login-password"
           className="wg-input"
@@ -60,12 +62,16 @@ function LoginCredentialsForm(props: {
           required
           value={props.password}
           onChange={(e) => props.onPasswordChange(e.target.value)}
-          placeholder="••••••••••••"
+          placeholder={t("auth.passwordPlaceholder")}
         />
       </div>
-      <button type="submit" className="wg-btn wg-btn-primary" disabled={props.submitting}>
+      <button
+        type="submit"
+        className="wg-btn wg-btn-primary wg-btn-block"
+        disabled={props.submitting}
+      >
         <LockIcon size={16} />
-        {props.submitting ? "Выполняется вход…" : "Войти"}
+        {props.submitting ? t("auth.signingIn") : t("auth.signIn")}
       </button>
     </form>
   );
@@ -78,10 +84,11 @@ function TotpChallengeForm(props: {
   onBack: () => void;
   onSubmit: (event: FormEvent) => void;
 }) {
+  const { t } = useI18n();
   return (
     <form className="wg-form" onSubmit={props.onSubmit}>
       <div className="wg-field">
-        <label htmlFor="wg-login-totp">Код 2FA (TOTP или recovery)</label>
+        <label htmlFor="wg-login-totp">{t("auth.totpLabel")}</label>
         <input
           id="wg-login-totp"
           className="wg-input wg-mono"
@@ -91,15 +98,15 @@ function TotpChallengeForm(props: {
           required
           value={props.totpCode}
           onChange={(e) => props.onTotpCodeChange(e.target.value)}
-          placeholder="123456 или XXXX-XXXX-XXXX-XXXX"
+          placeholder={t("auth.totpPlaceholder")}
         />
       </div>
       <div className="wg-btn-group">
         <button type="submit" className="wg-btn wg-btn-primary" disabled={props.submitting}>
-          {props.submitting ? "Проверка…" : "Подтвердить 2FA"}
+          {props.submitting ? t("auth.verifying") : t("auth.verifyTotp")}
         </button>
         <button type="button" className="wg-btn" onClick={props.onBack}>
-          Назад
+          {t("auth.back")}
         </button>
       </div>
     </form>
@@ -114,6 +121,7 @@ export function LoginScreen({
   initialMessage,
   initialChallengeToken = null
 }: LoginScreenProps) {
+  const { lang, setLang, t } = useI18n();
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [challengeToken, setChallengeToken] = useState<string | null>(initialChallengeToken);
@@ -137,9 +145,9 @@ export function LoginScreen({
         onAuthenticated(res.admin);
         return;
       }
-      setError("Не удалось завершить вход. Проверьте ответ сервера.");
+      setError(t("auth.loginFailed"));
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Ошибка аутентификации");
+      setError(err instanceof Error ? err.message : t("auth.authError"));
     } finally {
       setSubmitting(false);
     }
@@ -160,9 +168,9 @@ export function LoginScreen({
         onAuthenticated(res.admin);
         return;
       }
-      setError("Неверный код подтверждения 2FA.");
+      setError(t("auth.totpInvalid"));
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Ошибка проверки TOTP");
+      setError(err instanceof Error ? err.message : t("auth.totpError"));
     } finally {
       setSubmitting(false);
     }
@@ -171,39 +179,31 @@ export function LoginScreen({
   return (
     <main className="wg-auth-shell">
       <div className="wg-auth-topbar">
-        <span className="wg-badge wg-badge-ok">
-          <ShieldIcon size={14} />
-          Embedded TypeScript SPA
-        </span>
+        <LangSwitcher lang={lang} onChange={setLang} />
         <button
           type="button"
           className="wg-btn wg-btn-sm"
           onClick={onToggleTheme}
-          aria-label="Переключить тему"
+          aria-label={theme === "dark" ? t("common.switchToLight") : t("common.switchToDark")}
         >
           {theme === "dark" ? <SunIcon size={15} /> : <MoonIcon size={15} />}
-          {theme === "dark" ? "Светлая тема" : "Тёмная тема"}
+          {theme === "dark" ? t("common.themeLight") : t("common.themeDark")}
         </button>
       </div>
 
-      <section className="wg-auth-card" aria-label="Waygate Control Plane">
-        <div
-          className="wg-brand"
-          style={{ borderBottom: "none", padding: 0, marginBottom: 10 }}
-        >
+      <section className="wg-auth-card" aria-label={t("auth.title")}>
+        <div className="wg-brand wg-brand-auth">
           <span className="wg-brand-mark">
             <ShieldIcon size={20} />
           </span>
           <div>
-            <h1 style={{ margin: 0 }}>waygate</h1>
-            <div className="wg-brand-sub">Control Plane &amp; Xray Fleet Console</div>
+            <h1 className="wg-auth-heading">{t("auth.title")}</h1>
+            <div className="wg-brand-sub">{t("auth.subtitle")}</div>
           </div>
         </div>
 
         <p className="wg-auth-subtitle">
-          {challengeToken
-            ? "Введите 6-значный TOTP-код из приложения-аутентификатора или одноразовый recovery-код."
-            : "Вход для оператора. Сессия защищена HttpOnly-cookie и X-Waygate-CSRF."}
+          {challengeToken ? t("auth.totpPrompt") : t("auth.loginPrompt")}
         </p>
 
         {error ? (
@@ -234,34 +234,16 @@ export function LoginScreen({
             onSubmit={(event) => void handleTotpSubmit(event)}
           />
         )}
-
-        <div className="wg-auth-meta">
-          <div>
-            Статический фронтенд встроен в <code>waygated</code> через <code>go:embed</code>{" "}
-            без Node.js в рантайме.
-          </div>
-          <ul>
-            <li>Admin UI &amp; API isolated on loopback / WireGuard overlay</li>
-            <li>Read-only Subscription listener separated from Admin routes</li>
-            <li>Mutual mTLS between control plane and node agents</li>
-          </ul>
-        </div>
       </section>
     </main>
   );
 }
 
-interface SecurityModalProps {
-  open: boolean;
-  admin: AdminDTO;
-  api: WaygateApiClient;
-  onClose: () => void;
-  onAdminUpdated: (admin: AdminDTO) => void;
-  initialSetupData?: TOTPSetupResponse | null;
-  initialSessions?: SessionInfoDTO[];
-}
-
-function useSecuritySessions(api: WaygateApiClient, initialSessions?: SessionInfoDTO[]) {
+function useSecuritySessions(
+  api: WaygateApiClient,
+  loadErrMsg: string,
+  initialSessions?: SessionInfoDTO[]
+) {
   const [sessions, setSessions] = useState<SessionInfoDTO[]>(initialSessions ?? []);
   const [sessionsLoading, setSessionsLoading] = useState(initialSessions === undefined);
   const [sessionsError, setSessionsError] = useState<string | null>(null);
@@ -278,16 +260,14 @@ function useSecuritySessions(api: WaygateApiClient, initialSessions?: SessionInf
       }
     } catch (err) {
       if (sessionsReqRef.current === reqId) {
-        setSessionsError(
-          err instanceof Error ? err.message : "Не удалось загрузить активные сессии"
-        );
+        setSessionsError(err instanceof Error ? err.message : loadErrMsg);
       }
     } finally {
       if (sessionsReqRef.current === reqId) {
         setSessionsLoading(false);
       }
     }
-  }, [api]);
+  }, [api, loadErrMsg]);
 
   useEffect(() => {
     if (initialSessions !== undefined) {
@@ -303,9 +283,7 @@ function useSecuritySessions(api: WaygateApiClient, initialSessions?: SessionInf
         }
       } catch (err) {
         if (sessionsReqRef.current === reqId) {
-          setSessionsError(
-            err instanceof Error ? err.message : "Не удалось загрузить активные сессии"
-          );
+          setSessionsError(err instanceof Error ? err.message : loadErrMsg);
         }
       } finally {
         if (sessionsReqRef.current === reqId) {
@@ -316,7 +294,7 @@ function useSecuritySessions(api: WaygateApiClient, initialSessions?: SessionInf
     return () => {
       sessionsReqRef.current += 1;
     };
-  }, [api, initialSessions]);
+  }, [api, initialSessions, loadErrMsg]);
 
   return {
     sessions,
@@ -337,6 +315,7 @@ function useTotpState(
   setError: (msg: string | null) => void,
   setNotice: (msg: string | null) => void
 ) {
+  const { t } = useI18n();
   const [setupData, setSetupData] = useState<TOTPSetupResponse | null>(initialSetupData);
   const [enableCode, setEnableCode] = useState("");
   const [recoveryCodes, setRecoveryCodes] = useState<string[] | null>(null);
@@ -351,7 +330,7 @@ function useTotpState(
     try {
       setSetupData(await api.totpSetup());
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Не удалось инициировать TOTP");
+      setError(err instanceof Error ? err.message : t("settings.security.totpSetupErr"));
     } finally {
       setBusy(false);
     }
@@ -370,9 +349,9 @@ function useTotpState(
       setSetupData(null);
       setEnableCode("");
       onAdminUpdated({ ...admin, totp_enabled: res.totp_enabled });
-      setNotice("Двухфакторная аутентификация включена. Сохраните recovery-коды.");
+      setNotice(t("settings.security.totpEnabledNotice"));
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Не удалось включить 2FA");
+      setError(err instanceof Error ? err.message : t("settings.security.totpEnableErr"));
     } finally {
       setBusy(false);
     }
@@ -392,9 +371,9 @@ function useTotpState(
       setDisablePassword("");
       setDisableCode("");
       onAdminUpdated({ ...admin, totp_enabled: res.totp_enabled });
-      setNotice("Двухфакторная аутентификация отключена.");
+      setNotice(t("settings.security.totpDisabledNotice"));
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Не удалось отключить 2FA");
+      setError(err instanceof Error ? err.message : t("settings.security.totpDisableErr"));
     } finally {
       setBusy(false);
     }
@@ -425,6 +404,7 @@ function usePasswordAndSessionActions(
   setError: (msg: string | null) => void,
   setNotice: (msg: string | null) => void
 ) {
+  const { t } = useI18n();
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
@@ -437,15 +417,18 @@ function usePasswordAndSessionActions(
     event.preventDefault();
     setError(null);
     setNotice(null);
-    const { payload, error: validationError } = buildChangePasswordPayload({
-      currentPassword,
-      newPassword,
-      confirmPassword,
-      totpEnabled: admin.totp_enabled,
-      totpCode: changePasswordTotp
-    });
+    const { payload, error: validationError } = buildChangePasswordPayload(
+      {
+        currentPassword,
+        newPassword,
+        confirmPassword,
+        totpEnabled: admin.totp_enabled,
+        totpCode: changePasswordTotp
+      },
+      t
+    );
     if (validationError || !payload) {
-      setError(validationError ?? "Проверьте поля смены пароля.");
+      setError(validationError ?? t("settings.security.pwdErrGeneric"));
       return;
     }
 
@@ -456,14 +439,14 @@ function usePasswordAndSessionActions(
       setNewPassword("");
       setConfirmPassword("");
       setChangePasswordTotp("");
-      setNotice("Пароль успешно изменён.");
+      setNotice(t("settings.security.pwdSuccess"));
       try {
         setSessions((await api.listSessions()).items);
       } catch {
         // Keep password-change confirmation even if secondary session refresh fails.
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Не удалось изменить пароль");
+      setError(err instanceof Error ? err.message : t("settings.security.pwdErrGeneric"));
     } finally {
       setChangingPassword(false);
     }
@@ -476,9 +459,9 @@ function usePasswordAndSessionActions(
     setSessionsError(null);
     try {
       setSessions(await revokeSessionAndRefresh(api, sessionId));
-      setNotice("Сессия завершена.");
+      setNotice(t("settings.security.sessionRevokedNotice"));
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Не удалось завершить сессию");
+      setError(err instanceof Error ? err.message : t("settings.security.sessionRevokeErr"));
     } finally {
       setRevokingSessionId(null);
     }
@@ -492,9 +475,9 @@ function usePasswordAndSessionActions(
     try {
       const result = await revokeOtherSessionsAndRefresh(api);
       setSessions(result.sessions);
-      setNotice(`Завершено остальных сессий: ${result.revoked}.`);
+      setNotice(t("settings.security.sessionsRevokedOthersNotice", { count: result.revoked }));
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Не удалось завершить остальные сессии");
+      setError(err instanceof Error ? err.message : t("settings.security.sessionRevokeErr"));
     } finally {
       setRevokingOthers(false);
     }
@@ -518,22 +501,29 @@ function usePasswordAndSessionActions(
   };
 }
 
-function SecuritySettingsBody({
-  admin,
-  api,
-  onAdminUpdated,
-  initialSetupData,
-  initialSessions
-}: {
+export interface SecuritySettingsPanelProps {
   admin: AdminDTO;
   api: WaygateApiClient;
   onAdminUpdated: (admin: AdminDTO) => void;
-  initialSetupData: TOTPSetupResponse | null;
+  initialSetupData?: TOTPSetupResponse | null;
   initialSessions?: SessionInfoDTO[];
-}) {
+}
+
+export function SecuritySettingsPanel({
+  admin,
+  api,
+  onAdminUpdated,
+  initialSetupData = null,
+  initialSessions
+}: SecuritySettingsPanelProps) {
+  const { t } = useI18n();
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const sess = useSecuritySessions(api, initialSessions);
+  const sess = useSecuritySessions(
+    api,
+    t("settings.security.sessionsLoadErr"),
+    initialSessions
+  );
   const totp = useTotpState(
     api,
     admin,
@@ -554,31 +544,28 @@ function SecuritySettingsBody({
 
   async function handleCopy(text: string, label: string) {
     const ok = await copyTextToClipboard(text);
-    setNotice(ok ? `${label} скопировано в буфер обмена.` : "Не удалось скопировать.");
+    setNotice(ok ? t("common.copied", { label }) : t("common.copyFailed"));
   }
 
   return (
     <div className="wg-form">
       <div className="wg-banner wg-banner-info">
         <span>
-          Учётная запись: <strong>{admin.username}</strong>
+          {t("settings.security.accountLabel")}: <strong>{admin.username}</strong>
         </span>
         <span className={`wg-badge ${admin.totp_enabled ? "wg-badge-ok" : "wg-badge-warn"}`}>
-          {admin.totp_enabled ? "2FA включена" : "2FA отключена"}
+          {admin.totp_enabled
+            ? t("settings.security.twoFaEnabled")
+            : t("settings.security.twoFaDisabled")}
         </span>
       </div>
 
-      {error ? (
-        <div className="wg-banner wg-banner-error" role="alert">
-          <span>{error}</span>
-        </div>
-      ) : null}
-
-      {notice ? (
-        <div className="wg-banner wg-banner-ok" role="status">
-          <span>{notice}</span>
-        </div>
-      ) : null}
+      <StatusBanners
+        error={error}
+        notice={notice}
+        onDismissError={() => setError(null)}
+        onDismissNotice={() => setNotice(null)}
+      />
 
       {totp.recoveryCodes ? (
         <RecoveryCodesCard
@@ -631,27 +618,5 @@ function SecuritySettingsBody({
         onRevokeSession={(id) => void actions.handleRevokeSession(id)}
       />
     </div>
-  );
-}
-
-export function SecuritySettingsModal({
-  open,
-  admin,
-  api,
-  onClose,
-  onAdminUpdated,
-  initialSetupData = null,
-  initialSessions
-}: SecurityModalProps) {
-  return (
-    <Modal open={open} title="Безопасность аккаунта и TOTP 2FA" onClose={onClose}>
-      <SecuritySettingsBody
-        admin={admin}
-        api={api}
-        onAdminUpdated={onAdminUpdated}
-        initialSetupData={initialSetupData}
-        initialSessions={initialSessions}
-      />
-    </Modal>
   );
 }
