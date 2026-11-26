@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"crypto/tls"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -22,15 +23,18 @@ import (
 	"testing"
 	"time"
 
+	"github.com/prorok210/waygate/internal/agent"
 	"github.com/prorok210/waygate/internal/auth"
 	"github.com/prorok210/waygate/internal/config"
 	"github.com/prorok210/waygate/internal/crypto"
 	"github.com/prorok210/waygate/internal/ipmgmt"
+	"github.com/prorok210/waygate/internal/metrics"
 	"github.com/prorok210/waygate/internal/pki"
 	"github.com/prorok210/waygate/internal/proto"
 	"github.com/prorok210/waygate/internal/store"
 	clustersync "github.com/prorok210/waygate/internal/sync"
 	"github.com/prorok210/waygate/internal/upstream"
+	"github.com/prorok210/waygate/internal/xray"
 	"github.com/prorok210/waygate/web"
 )
 
@@ -79,7 +83,7 @@ func TestVersionSubcommand(t *testing.T) {
 	if code := run(nil, nil, &out, &errBuf, noEnv); code != 2 {
 		t.Fatalf("empty args exited %d, want 2", code)
 	}
-	if !strings.Contains(errBuf.String(), "usage: waygated <version|pki|admin|backup|serve>") {
+	if !strings.Contains(errBuf.String(), "usage: waygated <version|pki|reality|admin|backup|serve>") {
 		t.Fatalf("unexpected usage string: %q", errBuf.String())
 	}
 	if code := run([]string{"unknown-cmd"}, nil, &out, &errBuf, noEnv); code != 2 {
@@ -1275,4 +1279,602 @@ func TestWaveBAdaptersAndRetentionLoops(t *testing.T) {
 			t.Fatalf("expected periodic drift reconciliation ticker to invoke agent Health RPC, got %d calls", factory.healthCalls.Load())
 		}
 	})
+}
+
+func TestRealityKeygenCLI(t *testing.T) {
+	// Usage / error paths.
+	var out, errBuf bytes.Buffer
+	if code := run([]string{"reality"}, nil, &out, &errBuf, noEnv); code != 2 {
+		t.Fatalf("reality with no subcommand exited %d, want 2", code)
+	}
+	if !strings.Contains(errBuf.String(), "usage: waygated reality <keygen>") {
+		t.Fatalf("unexpected reality usage: %q", errBuf.String())
+	}
+	out.Reset()
+	errBuf.Reset()
+	if code := run([]string{"reality", "unknown"}, nil, &out, &errBuf, noEnv); code != 2 {
+		t.Fatalf("reality unknown exited %d, want 2", code)
+	}
+	out.Reset()
+	errBuf.Reset()
+	if code := run([]string{"reality", "keygen", "--help"}, nil, &out, &errBuf, noEnv); code != 0 {
+		t.Fatalf("reality keygen --help exited %d, want 0", code)
+	}
+	out.Reset()
+	errBuf.Reset()
+	if code := run([]string{"reality", "keygen", "extra"}, nil, &out, &errBuf, noEnv); code != 2 {
+		t.Fatalf("reality keygen extra exited %d, want 2", code)
+	}
+
+	// Human key/value output.
+	out.Reset()
+	errBuf.Reset()
+	if code := run([]string{"reality", "keygen"}, nil, &out, &errBuf, noEnv); code != 0 {
+		t.Fatalf("reality keygen failed (%d): %s", code, errBuf.String())
+	}
+	if errBuf.Len() != 0 {
+		t.Fatalf("expected empty stderr for reality keygen, got %q", errBuf.String())
+	}
+	kv := make(map[string]string)
+	for _, line := range strings.Split(strings.TrimSpace(out.String()), "\n") {
+		parts := strings.SplitN(line, ":", 2)
+		if len(parts) != 2 {
+			t.Fatalf("unexpected keygen line format: %q", line)
+		}
+		kv[strings.TrimSpace(parts[0])] = strings.TrimSpace(parts[1])
+	}
+	priv1, pub1, sid1 := kv["private_key"], kv["public_key"], kv["short_id"]
+	if len(priv1) != 43 || len(pub1) != 43 {
+		t.Fatalf("human keygen key lengths = (%d, %d), want (43, 43)", len(priv1), len(pub1))
+	}
+	derived1, err := xray.DeriveRealityPublicKey(priv1)
+	if err != nil || derived1 != pub1 {
+		t.Fatalf("DeriveRealityPublicKey(human) = (%q, %v), want %q", derived1, err, pub1)
+	}
+	if len(sid1) != 16 {
+		t.Fatalf("human short_id len = %d, want 16 (%q)", len(sid1), sid1)
+	}
+	if _, err := hex.DecodeString(sid1); err != nil {
+		t.Fatalf("human short_id %q is not valid hex: %v", sid1, err)
+	}
+
+	// JSON output.
+	out.Reset()
+	errBuf.Reset()
+	if code := run([]string{"reality", "keygen", "--json"}, nil, &out, &errBuf, noEnv); code != 0 {
+		t.Fatalf("reality keygen --json failed (%d): %s", code, errBuf.String())
+	}
+	if errBuf.Len() != 0 {
+		t.Fatalf("expected empty stderr for reality keygen --json, got %q", errBuf.String())
+	}
+	var kp xray.RealityKeypair
+	if err := json.Unmarshal(out.Bytes(), &kp); err != nil {
+		t.Fatalf("unmarshal keygen json: %v (raw=%q)", err, out.String())
+	}
+	if len(kp.PrivateKey) != 43 || len(kp.PublicKey) != 43 {
+		t.Fatalf("json keygen key lengths = (%d, %d), want (43, 43)", len(kp.PrivateKey), len(kp.PublicKey))
+	}
+	derived2, err := xray.DeriveRealityPublicKey(kp.PrivateKey)
+	if err != nil || derived2 != kp.PublicKey {
+		t.Fatalf("DeriveRealityPublicKey(json) = (%q, %v), want %q", derived2, err, kp.PublicKey)
+	}
+	if len(kp.ShortID) != 16 {
+		t.Fatalf("json short_id len = %d, want 16 (%q)", len(kp.ShortID), kp.ShortID)
+	}
+	if _, err := hex.DecodeString(kp.ShortID); err != nil {
+		t.Fatalf("json short_id %q is not valid hex: %v", kp.ShortID, err)
+	}
+	if kp.PrivateKey == priv1 || kp.PublicKey == pub1 {
+		t.Fatalf("expected distinct keypairs across invocations")
+	}
+}
+
+func TestPKIStatusCLI(t *testing.T) {
+	dir := t.TempDir()
+	pkiDir := filepath.Join(dir, "pki")
+
+	// Usage check on missing subcommand.
+	var out, errBuf bytes.Buffer
+	if code := run([]string{"pki"}, nil, &out, &errBuf, noEnv); code != 2 {
+		t.Fatalf("pki with no subcmd exited %d, want 2", code)
+	}
+	if !strings.Contains(errBuf.String(), "usage: waygated pki <init|issue-node|rotate-node|status>") {
+		t.Fatalf("unexpected pki usage: %q", errBuf.String())
+	}
+
+	// Fails closed (exit 1) when PKI directory or ca.crt is missing.
+	out.Reset()
+	errBuf.Reset()
+	if code := run([]string{"pki", "status", "--pki-dir", pkiDir}, nil, &out, &errBuf, noEnv); code != 1 {
+		t.Fatalf("pki status on missing dir exited %d, want 1", code)
+	}
+	if err := os.MkdirAll(pkiDir, 0o700); err != nil {
+		t.Fatalf("mkdir empty pkiDir: %v", err)
+	}
+	out.Reset()
+	errBuf.Reset()
+	if code := run([]string{"pki", "status", "--pki-dir", pkiDir}, nil, &out, &errBuf, noEnv); code != 1 {
+		t.Fatalf("pki status with missing ca.crt exited %d, want 1", code)
+	}
+
+	// Initialize PKI and issue two node certs in reverse alphabetical order to verify sorting.
+	if code := run([]string{"pki", "init", "--pki-dir", pkiDir}, nil, &out, &errBuf, noEnv); code != 0 {
+		t.Fatalf("pki init failed (%d): %s", code, errBuf.String())
+	}
+	if code := run([]string{
+		"pki", "issue-node", "--pki-dir", pkiDir, "--name", "relay-1",
+		"--ip", "10.250.0.2", "--dns", "relay-1.example.com",
+	}, nil, &out, &errBuf, noEnv); code != 0 {
+		t.Fatalf("pki issue-node relay-1 failed (%d): %s", code, errBuf.String())
+	}
+	if code := run([]string{
+		"pki", "issue-node", "--pki-dir", pkiDir, "--name", "exit-1",
+		"--ip", "10.250.0.1,fd00:db8::1", "--dns", "exit-1.example.com",
+	}, nil, &out, &errBuf, noEnv); code != 0 {
+		t.Fatalf("pki issue-node exit-1 failed (%d): %s", code, errBuf.String())
+	}
+
+	// Human output.
+	out.Reset()
+	errBuf.Reset()
+	if code := run([]string{"pki", "status", "--pki-dir", pkiDir}, nil, &out, &errBuf, noEnv); code != 0 {
+		t.Fatalf("pki status human failed (%d): %s", code, errBuf.String())
+	}
+	human := out.String()
+	if strings.Contains(human, "PRIVATE KEY") {
+		t.Fatalf("pki status leaked private key material")
+	}
+	for _, want := range []string{
+		"ca/ca:", "cn=waygate-internal-ca",
+		"client/waygated:", "cn=waygated",
+		"node/exit-1:", "ip:10.250.0.1", "ip:fd00:db8::1", "dns:exit-1.example.com",
+		"node/relay-1:", "ip:10.250.0.2", "dns:relay-1.example.com",
+		"serial=", "expires=", "days_remaining=",
+	} {
+		if !strings.Contains(human, want) {
+			t.Fatalf("pki status human output missing %q:\n%s", want, human)
+		}
+	}
+	if strings.Index(human, "node/exit-1:") > strings.Index(human, "node/relay-1:") {
+		t.Fatalf("expected sorted node order (exit-1 before relay-1):\n%s", human)
+	}
+
+	// JSON output.
+	out.Reset()
+	errBuf.Reset()
+	if code := run([]string{"pki", "status", "--pki-dir", pkiDir, "--json"}, nil, &out, &errBuf, noEnv); code != 0 {
+		t.Fatalf("pki status --json failed (%d): %s", code, errBuf.String())
+	}
+	var report pkiStatusReport
+	if err := json.Unmarshal(out.Bytes(), &report); err != nil {
+		t.Fatalf("decode pki status json: %v; body=%s", err, out.String())
+	}
+	if len(report.Certificates) != 4 {
+		t.Fatalf("status certs count = %d, want 4 (%+v)", len(report.Certificates), report.Certificates)
+	}
+	if report.Certificates[0].Role != "ca" || !report.Certificates[0].IsCA ||
+		report.Certificates[1].Role != "client" || report.Certificates[1].Name != "waygated" ||
+		report.Certificates[2].Role != "node" || report.Certificates[2].Name != "exit-1" ||
+		report.Certificates[3].Role != "node" || report.Certificates[3].Name != "relay-1" {
+		t.Fatalf("unexpected certificate ordering/roles: %+v", report.Certificates)
+	}
+	for _, c := range report.Certificates {
+		if c.SerialHex == "" || c.DaysRemaining <= 0 {
+			t.Fatalf("invalid serial/expiry in cert status: %+v", c)
+		}
+		if _, err := time.Parse(time.RFC3339, c.NotAfter); err != nil {
+			t.Fatalf("cert %s not_after=%q is not RFC3339: %v", c.Name, c.NotAfter, err)
+		}
+	}
+
+	// Symlink refusals (pkiDir symlink, ca.crt symlink, nodes/*.crt symlink).
+	symPKI := filepath.Join(dir, "sym-pki")
+	if err := os.Symlink(pkiDir, symPKI); err != nil {
+		t.Fatalf("symlink pkiDir: %v", err)
+	}
+	out.Reset()
+	errBuf.Reset()
+	if code := run([]string{"pki", "status", "--pki-dir", symPKI}, nil, &out, &errBuf, noEnv); code != 1 {
+		t.Fatalf("expected symlink pki-dir to fail with exit 1, got %d", code)
+	}
+
+	symNodeCert := filepath.Join(pkiDir, "nodes", "sym-node.crt")
+	if err := os.Symlink(filepath.Join(pkiDir, "nodes", "exit-1.crt"), symNodeCert); err != nil {
+		t.Fatalf("symlink node cert: %v", err)
+	}
+	out.Reset()
+	errBuf.Reset()
+	if code := run([]string{"pki", "status", "--pki-dir", pkiDir}, nil, &out, &errBuf, noEnv); code != 1 {
+		t.Fatalf("expected symlink node cert to fail with exit 1, got %d", code)
+	}
+	_ = os.Remove(symNodeCert)
+
+	// Dangling symlink for waygated.crt must also fail closed.
+	clientCertPath := filepath.Join(pkiDir, "waygated.crt")
+	origClientBytes, err := os.ReadFile(clientCertPath)
+	if err != nil {
+		t.Fatalf("read waygated.crt: %v", err)
+	}
+	if err := os.Remove(clientCertPath); err != nil {
+		t.Fatalf("remove waygated.crt: %v", err)
+	}
+	if err := os.Symlink(filepath.Join(dir, "nonexistent.crt"), clientCertPath); err != nil {
+		t.Fatalf("symlink waygated.crt: %v", err)
+	}
+	out.Reset()
+	errBuf.Reset()
+	if code := run([]string{"pki", "status", "--pki-dir", pkiDir}, nil, &out, &errBuf, noEnv); code != 1 {
+		t.Fatalf("expected dangling symlink waygated.crt to fail with exit 1, got %d", code)
+	}
+	_ = os.Remove(clientCertPath)
+	_ = os.WriteFile(clientCertPath, origClientBytes, 0o600)
+}
+
+func TestPKIRotateNodeCLI(t *testing.T) {
+	dir := t.TempDir()
+	pkiDir := filepath.Join(dir, "pki")
+	outDir := filepath.Join(dir, "nodes-out")
+
+	var out, errBuf bytes.Buffer
+	if code := run([]string{"pki", "init", "--pki-dir", pkiDir}, nil, &out, &errBuf, noEnv); code != 0 {
+		t.Fatalf("pki init failed (%d): %s", code, errBuf.String())
+	}
+	if code := run([]string{
+		"pki", "issue-node",
+		"--pki-dir", pkiDir,
+		"--out-dir", outDir,
+		"--name", "exit-1",
+		"--ip", "10.250.0.1,fd00:db8::1",
+		"--dns", "exit-1.example.com",
+	}, nil, &out, &errBuf, noEnv); code != 0 {
+		t.Fatalf("pki issue-node failed (%d): %s", code, errBuf.String())
+	}
+
+	certPath := filepath.Join(outDir, "exit-1.crt")
+	keyPath := filepath.Join(outDir, "exit-1.key")
+	origInfo, err := pki.InspectCertFile(certPath, time.Now().UTC())
+	if err != nil {
+		t.Fatalf("InspectCertFile(initial): %v", err)
+	}
+
+	// 1. Rotate omitting --ip and --dns: automatically preserves existing IP & DNS SANs, uses --days 90.
+	out.Reset()
+	errBuf.Reset()
+	if code := run([]string{
+		"pki", "rotate-node",
+		"--pki-dir", pkiDir,
+		"--out-dir", outDir,
+		"--name", "exit-1",
+		"--days", "90",
+	}, nil, &out, &errBuf, noEnv); code != 0 {
+		t.Fatalf("pki rotate-node (preserve SANs) failed (%d): %s", code, errBuf.String())
+	}
+	if strings.Contains(out.String(), "PRIVATE KEY") {
+		t.Fatalf("rotate-node output leaked private key")
+	}
+	if !strings.Contains(out.String(), certPath) || !strings.Contains(out.String(), "serial:") || !strings.Contains(out.String(), "expires:") {
+		t.Fatalf("rotate-node stdout missing expected metadata: %q", out.String())
+	}
+
+	rotInfo, err := pki.InspectCertFile(certPath, time.Now().UTC())
+	if err != nil {
+		t.Fatalf("InspectCertFile(rotated): %v", err)
+	}
+	if rotInfo.SerialHex == "" || rotInfo.SerialHex == origInfo.SerialHex {
+		t.Fatalf("expected rotated cert serial to change: old=%s new=%s", origInfo.SerialHex, rotInfo.SerialHex)
+	}
+	if rotInfo.SubjectCN != "exit-1" {
+		t.Fatalf("rotated CN = %q, want exit-1", rotInfo.SubjectCN)
+	}
+	if len(rotInfo.IPAddresses) != 2 || rotInfo.IPAddresses[0] != "10.250.0.1" || rotInfo.IPAddresses[1] != "fd00:db8::1" {
+		t.Fatalf("preserved IP SANs = %v, want [10.250.0.1 fd00:db8::1]", rotInfo.IPAddresses)
+	}
+	if len(rotInfo.DNSNames) != 1 || rotInfo.DNSNames[0] != "exit-1.example.com" {
+		t.Fatalf("preserved DNS SANs = %v, want [exit-1.example.com]", rotInfo.DNSNames)
+	}
+	if rotInfo.DaysRemaining < 88 || rotInfo.DaysRemaining > 91 {
+		t.Fatalf("rotated validity = %.2f days, want ~90", rotInfo.DaysRemaining)
+	}
+	for _, p := range []string{certPath, keyPath} {
+		fi, err := os.Lstat(p)
+		if err != nil {
+			t.Fatalf("lstat %s: %v", p, err)
+		}
+		if fi.Mode().Perm() != 0o600 {
+			t.Fatalf("%s mode = %04o, want 0600", p, fi.Mode().Perm())
+		}
+	}
+
+	// 2. Rotate with explicit SAN override & --days 0 (pki.DefaultLeafValidity = 3y).
+	out.Reset()
+	errBuf.Reset()
+	if code := run([]string{
+		"pki", "rotate-node",
+		"--pki-dir", pkiDir,
+		"--out-dir", outDir,
+		"--name", "exit-1",
+		"--ip", "10.250.0.99",
+		"--dns", "exit-override.example.com",
+		"--days", "0",
+	}, nil, &out, &errBuf, noEnv); code != 0 {
+		t.Fatalf("pki rotate-node (explicit SAN override) failed (%d): %s", code, errBuf.String())
+	}
+	overrideInfo, err := pki.InspectCertFile(certPath, time.Now().UTC())
+	if err != nil {
+		t.Fatalf("InspectCertFile(override): %v", err)
+	}
+	if overrideInfo.SerialHex == rotInfo.SerialHex {
+		t.Fatalf("expected new serial on explicit override rotation")
+	}
+	if len(overrideInfo.IPAddresses) != 1 || overrideInfo.IPAddresses[0] != "10.250.0.99" ||
+		len(overrideInfo.DNSNames) != 1 || overrideInfo.DNSNames[0] != "exit-override.example.com" {
+		t.Fatalf("override SANs = ips:%v dns:%v", overrideInfo.IPAddresses, overrideInfo.DNSNames)
+	}
+	if overrideInfo.DaysRemaining < 1090 || overrideInfo.DaysRemaining > 1096 {
+		t.Fatalf("default validity days = %.2f, want ~1095", overrideInfo.DaysRemaining)
+	}
+
+	// 3. Usage errors: missing existing cert with no SANs, out-of-range --days, bad IP, bad node name.
+	for _, badArgs := range [][]string{
+		{"pki", "rotate-node", "--pki-dir", pkiDir, "--out-dir", outDir, "--name", "brand-new-node"},
+		{"pki", "rotate-node", "--pki-dir", pkiDir, "--out-dir", outDir, "--name", "exit-1", "--days", "-1"},
+		{"pki", "rotate-node", "--pki-dir", pkiDir, "--out-dir", outDir, "--name", "exit-1", "--days", "3651"},
+		{"pki", "rotate-node", "--pki-dir", pkiDir, "--out-dir", outDir, "--name", "exit-1", "--ip", "not-an-ip"},
+		{"pki", "rotate-node", "--pki-dir", pkiDir, "--out-dir", outDir, "--name", "../escape", "--ip", "10.250.0.1"},
+	} {
+		out.Reset()
+		errBuf.Reset()
+		if code := run(badArgs, nil, &out, &errBuf, noEnv); code != 2 {
+			t.Fatalf("rotate-node %v exited %d, want 2 (stderr=%q)", badArgs, code, errBuf.String())
+		}
+	}
+
+	// 4. Symlink refusal on target .crt, target .key, and out-dir.
+	sentinel := filepath.Join(dir, "sentinel.txt")
+	if err := os.WriteFile(sentinel, []byte("untouched"), 0o600); err != nil {
+		t.Fatalf("write sentinel: %v", err)
+	}
+	symKey := filepath.Join(outDir, "sym-node.key")
+	if err := os.Symlink(sentinel, symKey); err != nil {
+		t.Fatalf("symlink symKey: %v", err)
+	}
+	out.Reset()
+	errBuf.Reset()
+	if code := run([]string{
+		"pki", "rotate-node", "--pki-dir", pkiDir, "--out-dir", outDir,
+		"--name", "sym-node", "--ip", "10.250.0.5",
+	}, nil, &out, &errBuf, noEnv); code != 1 {
+		t.Fatalf("expected symlink key target to fail with exit 1, got %d", code)
+	}
+	gotSentinel, _ := os.ReadFile(sentinel)
+	if string(gotSentinel) != "untouched" {
+		t.Fatalf("symlink sentinel was modified: %q", string(gotSentinel))
+	}
+
+	symOut := filepath.Join(dir, "sym-out")
+	if err := os.Symlink(outDir, symOut); err != nil {
+		t.Fatalf("symlink symOut: %v", err)
+	}
+	out.Reset()
+	errBuf.Reset()
+	if code := run([]string{
+		"pki", "rotate-node", "--pki-dir", pkiDir, "--out-dir", symOut,
+		"--name", "exit-1",
+	}, nil, &out, &errBuf, noEnv); code != 1 {
+		t.Fatalf("expected symlink out-dir to fail with exit 1, got %d", code)
+	}
+}
+
+func TestAppReloadPKILiveHotReload(t *testing.T) {
+	baseDir := t.TempDir()
+	dataDir := filepath.Join(baseDir, "data")
+	pkiDir := filepath.Join(dataDir, "pki")
+	nodeDir := filepath.Join(baseDir, "node-pki")
+
+	var out, errBuf bytes.Buffer
+	if code := run([]string{"pki", "init", "--pki-dir", pkiDir}, nil, &out, &errBuf, noEnv); code != 0 {
+		t.Fatalf("pki init failed (%d): %s", code, errBuf.String())
+	}
+	if code := run([]string{
+		"pki", "issue-node", "--pki-dir", pkiDir, "--out-dir", nodeDir,
+		"--name", "exit-hot", "--ip", "127.0.0.1",
+	}, nil, &out, &errBuf, noEnv); code != 0 {
+		t.Fatalf("pki issue-node failed (%d): %s", code, errBuf.String())
+	}
+
+	caCertPath := filepath.Join(pkiDir, "ca.crt")
+	caKeyPath := filepath.Join(pkiDir, "ca.key")
+	clientCertPath := filepath.Join(pkiDir, "waygated.crt")
+	clientKeyPath := filepath.Join(pkiDir, "waygated.key")
+
+	initialClientInfo, err := pki.InspectCertFile(clientCertPath, time.Now().UTC())
+	if err != nil {
+		t.Fatalf("InspectCertFile(initial client): %v", err)
+	}
+
+	// Start a real loopback mTLS agent.Server recording presented client certificate serials.
+	serverTLS, err := pki.ServerTLSConfigFromFiles(
+		caCertPath,
+		filepath.Join(nodeDir, "exit-hot.crt"),
+		filepath.Join(nodeDir, "exit-hot.key"),
+		pki.DefaultClientCN,
+	)
+	if err != nil {
+		t.Fatalf("ServerTLSConfigFromFiles: %v", err)
+	}
+	origVerify := serverTLS.VerifyConnection
+	var seenSerial atomic.Value
+	serverTLS.VerifyConnection = func(cs tls.ConnectionState) error {
+		if err := origVerify(cs); err != nil {
+			return err
+		}
+		if len(cs.PeerCertificates) > 0 && cs.PeerCertificates[0].SerialNumber != nil {
+			seenSerial.Store(fmt.Sprintf("%x", cs.PeerCertificates[0].SerialNumber))
+		}
+		return nil
+	}
+
+	xrayDir := filepath.Join(baseDir, "agent-xray")
+	xrayMgr, err := agent.NewXrayManager(agent.XrayManagerConfig{
+		ConfigPath:          filepath.Join(xrayDir, "config.json"),
+		LastGoodPath:        filepath.Join(xrayDir, "last-good.json"),
+		Runner:              &e2eXrayRunner{running: true, version: "25.3.6", instanceID: "inst-hot"},
+		HealthCheckAttempts: 1,
+		HealthCheckInterval: 5 * time.Millisecond,
+	})
+	if err != nil {
+		t.Fatalf("NewXrayManager: %v", err)
+	}
+	sysMetrics := agent.NewSysMetricsCollector(agent.SysMetricsConfig{
+		ProcRoot: writeProcFixture(t, "0.25"),
+		DiskPath: xrayDir,
+		DiskStatFunc: func(_ string) (uint64, uint64, error) {
+			return 20 << 30, 100 << 30, nil
+		},
+	})
+	agentLn, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen agent: %v", err)
+	}
+	agentSrv, err := agent.NewServer(agent.ServerConfig{
+		ListenAddr:  agentLn.Addr().String(),
+		Role:        "exit",
+		TLSConfig:   serverTLS,
+		XrayManager: xrayMgr,
+		SysMetrics:  sysMetrics,
+	})
+	if err != nil {
+		_ = agentLn.Close()
+		t.Fatalf("agent.NewServer: %v", err)
+	}
+	agentCtx, agentCancel := context.WithCancel(context.Background())
+	agentDone := make(chan struct{})
+	go func() {
+		defer close(agentDone)
+		_ = agentSrv.Serve(agentCtx, agentLn)
+	}()
+	t.Cleanup(func() {
+		agentCancel()
+		<-agentDone
+	})
+
+	// Boot real App backed by pki.ClientTLSReloader.
+	cfg := config.Default()
+	cfg.DataDir = dataDir
+	cfg.DBPath = filepath.Join(dataDir, "waygate.db")
+	cfg.MasterKeyPath = filepath.Join(dataDir, "master.key")
+	cfg.PKIDir = pkiDir
+	adminLn, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen admin: %v", err)
+	}
+	subLn, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		_ = adminLn.Close()
+		t.Fatalf("listen sub: %v", err)
+	}
+	app, err := NewApp(&cfg, WithListeners(adminLn, subLn))
+	if err != nil {
+		t.Fatalf("NewApp: %v", err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	if err := app.Start(ctx); err != nil {
+		cancel()
+		_ = app.Close(context.Background())
+		t.Fatalf("App.Start: %v", err)
+	}
+	t.Cleanup(func() {
+		cancel()
+		_ = app.Close(context.Background())
+	})
+
+	node := &store.Node{
+		Name:        "exit-hot",
+		Role:        "exit",
+		AgentAddr:   agentLn.Addr().String(),
+		PublicIPv4:  "198.51.100.10",
+		RealityMode: "self_steal",
+		RealitySNI:  "exit.example.com",
+		Enabled:     true,
+	}
+	if err := app.Store().CreateNode(ctx, node); err != nil {
+		t.Fatalf("CreateNode: %v", err)
+	}
+
+	// 1. Initial call presents initial client cert serial.
+	if _, err := app.Syncer().FetchNodeSnapshot(ctx, metrics.NodeTarget{ID: node.ID, Name: node.Name, Role: node.Role, Enabled: true}); err != nil {
+		t.Fatalf("initial FetchNodeSnapshot: %v", err)
+	}
+	if got, _ := seenSerial.Load().(string); got != initialClientInfo.SerialHex {
+		t.Fatalf("initial client cert serial seen by agent = %q, want %q", got, initialClientInfo.SerialHex)
+	}
+
+	// 2. Rotate waygated client cert on disk and hot-reload via App.ReloadPKI() without restarting App.
+	ca, err := pki.LoadCA(caCertPath, caKeyPath)
+	if err != nil {
+		t.Fatalf("LoadCA: %v", err)
+	}
+	defer crypto.SecureZero(ca.KeyPEM)
+	rotatedClient, err := pki.IssueClientCert(ca)
+	if err != nil {
+		t.Fatalf("IssueClientCert: %v", err)
+	}
+	defer crypto.SecureZero(rotatedClient.KeyPEM)
+	if err := pki.SaveCertKey(clientCertPath, clientKeyPath, rotatedClient); err != nil {
+		t.Fatalf("SaveCertKey(rotated client): %v", err)
+	}
+	rotatedSerial := fmt.Sprintf("%x", rotatedClient.Cert.SerialNumber)
+	if rotatedSerial == initialClientInfo.SerialHex {
+		t.Fatalf("expected rotated client cert serial to differ from initial")
+	}
+
+	if err := app.ReloadPKI(); err != nil {
+		t.Fatalf("App.ReloadPKI: %v", err)
+	}
+	if _, err := app.Syncer().FetchNodeSnapshot(ctx, metrics.NodeTarget{ID: node.ID, Name: node.Name, Role: node.Role, Enabled: true}); err != nil {
+		t.Fatalf("post-reload FetchNodeSnapshot: %v", err)
+	}
+	if got, _ := seenSerial.Load().(string); got != rotatedSerial {
+		t.Fatalf("post-reload client cert serial seen by agent = %q, want %q", got, rotatedSerial)
+	}
+
+	// 3. Corrupted cert on disk causes ReloadPKI() to fail while keeping existing credentials active!
+	if err := os.WriteFile(clientCertPath, []byte("corrupted-pem"), 0o600); err != nil {
+		t.Fatalf("corrupt client cert: %v", err)
+	}
+	if err := app.ReloadPKI(); err == nil {
+		t.Fatalf("expected ReloadPKI to fail on corrupted cert")
+	}
+	if _, err := app.Syncer().FetchNodeSnapshot(ctx, metrics.NodeTarget{ID: node.ID, Name: node.Name, Role: node.Role, Enabled: true}); err != nil {
+		t.Fatalf("FetchNodeSnapshot should continue working with cached credentials after failed reload: %v", err)
+	}
+	if got, _ := seenSerial.Load().(string); got != rotatedSerial {
+		t.Fatalf("expected cached serial %q to remain active, got %q", rotatedSerial, got)
+	}
+
+	// 4. Uninitialized PKI at startup can be activated later via App.ReloadPKI() after pki init.
+	uninitData := filepath.Join(baseDir, "uninit-data")
+	uninitPKI := filepath.Join(uninitData, "pki")
+	uninitCfg := config.Default()
+	uninitCfg.DataDir = uninitData
+	uninitCfg.DBPath = filepath.Join(uninitData, "waygate.db")
+	uninitCfg.MasterKeyPath = filepath.Join(uninitData, "master.key")
+	uninitCfg.PKIDir = uninitPKI
+	uninitApp, err := NewApp(&uninitCfg)
+	if err != nil {
+		t.Fatalf("NewApp(uninitialized PKI): %v", err)
+	}
+	t.Cleanup(func() { _ = uninitApp.Close(context.Background()) })
+
+	if err := uninitApp.ReloadPKI(); err == nil {
+		t.Fatalf("expected ReloadPKI to fail while PKI files are still absent")
+	}
+	out.Reset()
+	errBuf.Reset()
+	if code := run([]string{"pki", "init", "--pki-dir", uninitPKI}, nil, &out, &errBuf, noEnv); code != 0 {
+		t.Fatalf("pki init(uninitPKI) failed (%d): %s", code, errBuf.String())
+	}
+	if err := uninitApp.ReloadPKI(); err != nil {
+		t.Fatalf("expected ReloadPKI to activate freshly initialized PKI: %v", err)
+	}
 }

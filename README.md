@@ -10,7 +10,7 @@
   - изолированный Admin/UI listener (`127.0.0.1` / `wg0`) с Argon2id, `HttpOnly`/`SameSite=Strict` сессиями, ротацией сессий при смене TOTP, настраиваемым `secure_cookies`, CSRF-защитой (`Origin`/`Sec-Fetch-Site` + `X-Waygate-CSRF`), rate-limiting и TOTP 2FA;
   - отдельный read-only Subscription listener за `cp_proxy` / `sni_mux :443` без админских маршрутов;
   - fail-closed валидация Xray-конфигов (`xray run -test`) с автооткатом на агенте, SSRF/DNS-rebinding защита внешних провайдеров и Telegram-клиента, запрет symlinks и права `0700`/`0600` для секретов и БД.
-- **Один UI для всей эксплуатации:** мониторинг CPU/RAM/сети/трафика + квоты/автосброс/истечение + алерты и read-only команды в Telegram, мультиформатные подписки (VLESS base64, Sing-box, Clash/Mihomo, HTML+QR), управление `exit`-upstreams (probe → apply → rollback), мониторинг и замена IP (универсальный режим + Hetzner/Sprintbox + Cloudflare DNS).
+- **Один UI для всей эксплуатации:** мониторинг CPU/RAM/сети/трафика + квоты/автосброс/истечение + активные проверки транзита `relay -> exit` (`transit_down`) и сроков действия mTLS-сертификатов (`cert_expiry_days`) + алерты, тестовая отправка и read-only команды в Telegram, управление сессиями администратора и смена пароля, онлайн-скачивание SQLite-бэкапа, генерация REALITY X25519 ключей, мультиформатные подписки (VLESS base64, Sing-box 1.12+, Clash/Mihomo, HTML+QR), выбор клиентского транспорта (`xhttp` / `vision`), маршрутизация слотов на standalone `exit` и привязка `relay` к конкретному `exit`, управление `exit`-upstreams (probe → apply → rollback), мониторинг и замена IP (универсальный режим + Hetzner/Sprintbox + Cloudflare DNS).
 - **Инфраструктура отдельно:** системный hardening, WireGuard overlay, `cover_site`, `sni_mux` на `:443` и Ansible-деплой остаются в `prorok210/vpn-stack` (через дополнительную роль).
 
 ## CLI-команды
@@ -21,6 +21,9 @@
 waygated version
 waygated pki init [--config <path>] [--pki-dir <dir>] [--force]
 waygated pki issue-node --name <node> --ip <ip1,ip2> [--dns <fqdn>] [--config <path>] [--pki-dir <dir>] [--out-dir <dir>]
+waygated pki rotate-node --name <node> [--ip <ip1,ip2>] [--dns <fqdn>] [--days <0|1..3650>] [--config <path>] [--pki-dir <dir>] [--out-dir <dir>]
+waygated pki status [--config <path>] [--pki-dir <dir>] [--json]
+waygated reality keygen [--json]
 waygated admin init --username <user> [--password-stdin | --password-file <0600-path>] [--config <path>]
 waygated admin reset-password --username <user> [--password-stdin | --password-file <0600-path>] [--config <path>]
 waygated backup [--config <path>] [--db <path>] --out <path>
@@ -30,9 +33,12 @@ waygated serve [--config <path>]
 - `version` (`--version`, `-v`) — версия, коммит, дата сборки и флаг `web_embedded=true|false`.
 - `pki init` — создаёт внутренний ECDSA P-256 CA (`ca.crt`, `ca.key`) и клиентский mTLS-сертификат `waygated` (`0700`/`0600`, отказ от перезаписи без `--force`, отказ следовать symlinks).
 - `pki issue-node` — выпускает серверный mTLS-сертификат и ключ (`<name>.crt`, `<name>.key`, `0600`) с IP SAN (`wg0` / loopback) и опциональными DNS SAN.
+- `pki rotate-node` — атомарно перевыпускает серверный mTLS-сертификат и ключ (`0600`, с занулением ключевого материала после записи) и печатает путь, новый serial и дату истечения. Если `--ip` и `--dns` не переданы, а `<out-dir>/<name>.crt` уже существует, существующие IP/DNS SAN сохраняются автоматически; `--days` задаёт срок действия (`0` = 3 года по умолчанию, иначе `1..3650`).
+- `pki status` — symlink-безопасно инспектирует `ca.crt`, `waygated.crt` и все `*.crt` в `<pki-dir>/nodes/` (в отсортированном порядке) и выводит роль/имя, CN, serial, `NotAfter` (RFC 3339), остаток дней и SAN (текстом или в JSON при `--json`).
+- `reality keygen` — генерирует пару ключей X25519 REALITY (43-символьный raw base64url) и 16-символьный hex `short_id` на чистом Go (`crypto/ecdh`) без вызова бинарника `xray`; печатает `private_key`/`public_key`/`short_id` в `stdout` (или JSON при `--json`) и никогда не логирует `private_key` в `stderr`/логи.
 - `admin init` / `admin reset-password` — создаёт администратора или меняет пароль с немедленным отзывом всех активных сессий (интерактивный TTY-ввод без эха либо `--password-stdin` / `--password-file` с правами `<= 0600`; небезопасный флаг `--password` намеренно отсутствует).
 - `backup` — создаёт атомарный консистентный снимок SQLite через `VACUUM INTO` (`0600` в каталоге `0700`, с отказом следовать symlinks и проверкой отличия `--out` от живой БД).
-- `serve` — запускает два физически разделённых HTTP-сервера (`admin_listen` и `sub_listen`), фоновый сбор метрик/квот/алертов, периодическую сверку дрейфа конфигов и пользователей, мониторинг IP, очистку истёкших сессий и старых IP-проверок, а также (при включении) Telegram-бота.
+- `serve` — запускает два физически разделённых HTTP-сервера (`admin_listen` и `sub_listen`), фоновый сбор метрик/квот/алертов (включая активные проверки транзита `relay -> exit` и `cert_expiry_days`), периодическую сверку дрейфа конфигов и пользователей, мониторинг IP, очистку истёкших сессий и старых IP-проверок, а также (при включении) Telegram-бота. По сигналу `SIGHUP` (`systemctl reload waygated`) выполняется горячая перезагрузка клиентских mTLS-сертификатов и CA без разрыва активных HTTP-слушателей; при ошибке перезагрузки сохраняются предыдущие валидные учётные данные.
 
 Пример первичной инициализации (RFC 1918 / ULA / `example.com`):
 
@@ -42,8 +48,19 @@ waygated pki issue-node --config /etc/waygate/waygated.json \
   --name exit-1 --ip 10.250.0.1,fd00:db8::1 --dns exit-1.example.com
 waygated pki issue-node --config /etc/waygate/waygated.json \
   --name relay-1 --ip 10.250.0.2,fd00:db8::2 --dns relay-1.example.com
+waygated pki status --config /etc/waygate/waygated.json
+waygated reality keygen --json
 waygated admin init --config /etc/waygate/waygated.json --username admin --password-file /etc/waygate/admin.pass
 waygated serve --config /etc/waygate/waygated.json
+```
+
+Ротация сертификата узла и горячая перезагрузка без простоя (`SIGHUP`):
+
+```sh
+waygated pki rotate-node --config /etc/waygate/waygated.json --name exit-1 --days 365
+# после доставки новых exit-1.crt / exit-1.key (0600) на узел:
+systemctl reload waygate-agent   # отправляет SIGHUP агенту
+systemctl reload waygated        # отправляет SIGHUP control plane (при ротации CA / waygated.crt)
 ```
 
 ### `waygate-agent` (Node Agent)
@@ -63,8 +80,22 @@ waygate-agent serve [--config <path>] [--listen <ip:port>] [--role exit|relay] \
 - `listen_addr` принимает только loopback (`127.0.0.0/8`, `::1`) или приватный оверлей (RFC 1918 / ULA `fc00::/7`, по умолчанию `127.0.0.1:9223`).
 - `xray_grpc_addr` принимает только loopback (по умолчанию `127.0.0.1:10085`).
 - `--xray-group-readable` (`xray_group_readable` / `WAYGATE_AGENT_XRAY_GROUP_READABLE`, по умолчанию `false`) — разрешает права `0750`/`0640` для каталога и файлов конфигурации Xray при разделении привилегий `root:xray` (по умолчанию строго `0700`/`0600`).
+- По сигналу `SIGHUP` (`systemctl reload waygate-agent`) агент горячо перезагружает серверные mTLS-сертификаты и CA без разрыва активного слушателя и сообщает актуальный `cert_expiry_days` через `/agent/v1/health`.
 
-## Конфигурация
+## Клиентский транспорт, standalone `exit` и мульти-`exit` топологии
+
+- **Клиентский транспорт (`client_transport`):** на каждом узле можно выбрать `xhttp` (по умолчанию — VLESS + XHTTP + REALITY) или `vision` (VLESS + TCP + `xtls-rprx-vision` + REALITY). В режиме `vision` подписки отдают нативный `sing-box 1.12+` JSON (`flow: "xtls-rprx-vision"` без предупреждения `X-Waygate-Format-Warning`), VLESS URI (`flow=xtls-rprx-vision&type=tcp`) и Clash/Mihomo YAML (`network: "tcp"`, `flow: "xtls-rprx-vision"`). Межузловой транзит `relay -> exit` всегда остаётся строго на XHTTP + REALITY.
+- **Standalone `exit` (без `relay`):** если в кластере нет ни одного `relay`, можно работать на одиночном `exit`-узле. Пользователи с `allow_direct: true` и `assigned_slot >= 1` маршрутизируются на `direct-v4`/`direct-v6` напрямую в соответствующий outbound `egress-<slot>` (либо `block` для слота в режиме `blackhole`), а подписка отдаёт прямой endpoint `exit`-узла.
+- **Привязка `relay` к конкретному `exit` (`target_exit_node_id`):** при наличии нескольких `exit`-узлов для каждого `relay` можно явно указать `target_exit_node_id` (через Admin API / Web UI); генератор конфигов и активная проверка транзита `relay -> exit` будут использовать выбранный `exit` вместо выбора первого доступного `exit` по умолчанию.
+
+## Конфигурация, примеры и systemd-юниты
+
+В репозитории поставляются готовые проверенные шаблоны конфигураций и hardened `systemd`-юнитов (с использованием RFC 1918 / RFC 5737 / `example.com`):
+
+- [`configs/waygated.example.json`](configs/waygated.example.json) — эталонная конфигурация `waygated`.
+- [`configs/waygate-agent.example.json`](configs/waygate-agent.example.json) — эталонная конфигурация `waygate-agent`.
+- [`deploy/systemd/waygated.service`](deploy/systemd/waygated.service) — hardened unit для `waygated` (`UMask=0077`, `ProtectSystem=strict`, `NoNewPrivileges=yes`, `ReadWritePaths=/var/lib/waygate`, `ExecReload=/bin/kill -HUP $MAINPID`).
+- [`deploy/systemd/waygate-agent.service`](deploy/systemd/waygate-agent.service) — hardened unit для `waygate-agent` (`User=waygate-agent`, `Group=xray`, `ReadWritePaths=/etc/xray /var/lib/waygate-agent`, `ExecReload=/bin/kill -HUP $MAINPID`, перезапуск `xray.service` через узко ограниченное правило polkit).
 
 ### `waygated` (JSON + `WAYGATE_*`)
 
@@ -145,7 +176,7 @@ make hooks                         # установить локальный pre
 - **Проверяется локально (`make check`, `make build-linux`):**
   - TypeScript typecheck, Vitest unit-тесты и production-сборка встроенного SPA (`web/`);
   - `gofmt`, `go vet`, `go test -race ./...` и `go test -tags embedweb -race ./...` по всем Go-пакетам;
-  - in-process E2E (`cmd/waygated/e2e_test.go`) с реальным `waygated` (SQLite WAL, разделённые Admin и Sub HTTP-серверы, Argon2id/TOTP/CSRF/SecureCookies, live user sync, квоты и истечение при нулевых дельтах, проба/применение/откат upstream, планирование/cutover/rollback IP-ротации) и реальными TLS 1.3 mTLS серверами `waygate-agent` (с тестовыми двойниками `XrayRunner`, `GRPCClient`, SOCKS5-пробы и локальными mock HTTP-серверами провайдеров/Telegram);
+  - in-process E2E (`cmd/waygated/e2e_test.go`) с реальным `waygated` (SQLite WAL, разделённые Admin и Sub HTTP-серверы, Argon2id/TOTP/CSRF/SecureCookies, управление сессиями и смена пароля, REALITY keygen, live user sync, квоты и истечение при нулевых дельтах, активные проверки транзита `relay -> exit` и `cert_expiry_days` с горячей ротацией, тестовая отправка в Telegram и онлайн-скачивание SQLite-бэкапа, транспорт `vision` для `sing-box 1.12+`/VLESS/Clash, маршрутизация слотов на standalone `exit` и привязка `relay` к конкретному `exit`, проба/применение/откат upstream, планирование/cutover/rollback IP-ротации) и реальными TLS 1.3 mTLS серверами `waygate-agent` (с тестовыми двойниками `XrayRunner`, `GRPCClient`, SOCKS5-пробы и локальными mock HTTP/TLS-серверами);
   - статическая кросс-сборка `CGO_ENABLED=0` под Linux `amd64` и `arm64`, а также `gitleaks` по всей Git-истории.
 - **Требует проверки на одноразовом 2-VM Linux-стенде с `prorok210/vpn-stack`:**
   - установка и управление через `systemd` на живых `relay` + `exit` VM;

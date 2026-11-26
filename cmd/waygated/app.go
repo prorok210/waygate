@@ -23,6 +23,7 @@ import (
 	"github.com/prorok210/waygate/internal/ipmgmt"
 	"github.com/prorok210/waygate/internal/metrics"
 	"github.com/prorok210/waygate/internal/notify"
+	"github.com/prorok210/waygate/internal/pki"
 	"github.com/prorok210/waygate/internal/server"
 	"github.com/prorok210/waygate/internal/store"
 	"github.com/prorok210/waygate/internal/sub"
@@ -59,6 +60,7 @@ type appOptions struct {
 	webFS                  fs.FS
 	webEmbedded            bool
 	hasWebFS               bool
+	strictSingBoxTransport bool
 }
 
 // AppOption customizes waygated App wiring (primarily for logging and tests).
@@ -153,6 +155,15 @@ func WithWebFS(fsys fs.FS, embedded bool) AppOption {
 	}
 }
 
+// WithStrictSingBoxTransport configures strict sing-box transport enforcement on the
+// isolated subscription listener (rejecting XHTTP endpoints with 422 while serving
+// native Vision endpoints with 200 and no compatibility warning).
+func WithStrictSingBoxTransport(strict bool) AppOption {
+	return func(o *appOptions) {
+		o.strictSingBoxTransport = strict
+	}
+}
+
 // App encapsulates the complete waygated control plane: storage, crypto, auth,
 // mTLS cluster sync, upstreams, metrics/alerts, Telegram bot, IP management,
 // and the two physically isolated Admin/UI and Subscription HTTP servers.
@@ -164,6 +175,8 @@ type App struct {
 	store              *store.Store
 	box                *crypto.Box
 	authMgr            *auth.Manager
+	pkiFactory         *reloadableAgentClientFactory
+	agentClientFactory clustersync.AgentClientFactory
 	syncer             *clustersync.ClusterSyncer
 	upstreamMgr        *upstream.Manager
 	alertEngine        *metrics.AlertEngine
@@ -307,12 +320,16 @@ func NewApp(cfg *config.Config, opts ...AppOption) (*App, error) {
 	}
 
 	// 4. Initialize mTLS agent client factory & ClusterSyncer.
-	clientFactory := o.agentClientFactory
+	var (
+		clientFactory = o.agentClientFactory
+		pkiFactory    *reloadableAgentClientFactory
+	)
 	if clientFactory == nil {
 		f, err := loadAgentClientFactory(cfgCopy.PKIDir, cfgCopy.AgentTimeout(), logger)
 		if err != nil {
 			return nil, err
 		}
+		pkiFactory = f
 		clientFactory = f
 	}
 
@@ -499,6 +516,10 @@ func NewApp(cfg *config.Config, opts ...AppOption) (*App, error) {
 		baseURL: cfgCopy.SubBaseURL,
 		prefix:  subPrefix,
 	}
+	var notifyTester server.NotifyTester
+	if telegramBot != nil {
+		notifyTester = telegramBot
+	}
 	adminSrv, err := server.New(server.Config{
 		Store:            st,
 		Auth:             authMgr,
@@ -516,6 +537,8 @@ func NewApp(cfg *config.Config, opts ...AppOption) (*App, error) {
 			monitor:  ipMonitor,
 			rotation: rotationMgr,
 		},
+		Notify:             notifyTester,
+		BackupDir:          filepath.Join(cfgCopy.DataDir, "backups"),
 		SubPreviewer:       subPreviewer,
 		SubBaseURL:         cfgCopy.SubBaseURL,
 		SubPrefix:          subPrefix,
@@ -559,6 +582,9 @@ func NewApp(cfg *config.Config, opts ...AppOption) (*App, error) {
 		sub.WithLogger(logger),
 		sub.WithTrustProxy(cfgCopy.TrustProxyClient),
 	}
+	if o.strictSingBoxTransport {
+		subOpts = append(subOpts, sub.WithStrictSingBoxTransport(true))
+	}
 	if cfgCopy.SubBaseURL != "" {
 		subOpts = append(subOpts, sub.WithBaseURL(cfgCopy.SubBaseURL))
 	}
@@ -590,6 +616,8 @@ func NewApp(cfg *config.Config, opts ...AppOption) (*App, error) {
 		store:                  st,
 		box:                    box,
 		authMgr:                authMgr,
+		pkiFactory:             pkiFactory,
+		agentClientFactory:     clientFactory,
 		syncer:                 syncer,
 		upstreamMgr:            upstreamMgr,
 		alertEngine:            alertEngine,
@@ -834,6 +862,28 @@ func (a *App) ReconcileDriftOnce(ctx context.Context) error {
 	return a.syncer.ReconcileDrift(ctx)
 }
 
+// ReloadPKI hot-reloads mTLS CA and client credentials from pki_dir without
+// interrupting active listeners. On reload failure, previously valid credentials
+// remain active and the error is returned to the caller.
+func (a *App) ReloadPKI() error {
+	if a == nil {
+		return errors.New("waygated: app is not initialized")
+	}
+	a.mu.Lock()
+	closed := a.closed
+	a.mu.Unlock()
+	if closed {
+		return errors.New("waygated: app is closed")
+	}
+	if a.pkiFactory != nil {
+		return a.pkiFactory.Reload()
+	}
+	if reloader, ok := a.agentClientFactory.(interface{ ReloadReloader() error }); ok {
+		return reloader.ReloadReloader()
+	}
+	return errors.New("waygated: mTLS PKI reload is unavailable for custom agent client factory")
+}
+
 func (a *App) reportFatal(err error) {
 	select {
 	case a.errCh <- err:
@@ -896,7 +946,7 @@ func (a *App) runDriftReconcileLoop(ctx context.Context) {
 	}
 }
 
-func loadAgentClientFactory(pkiDir string, timeout time.Duration, logger *slog.Logger) (clustersync.AgentClientFactory, error) {
+func loadAgentClientFactory(pkiDir string, timeout time.Duration, logger *slog.Logger) (*reloadableAgentClientFactory, error) {
 	if err := checkNoSymlinkComponents(filepath.Clean(pkiDir), true); err != nil {
 		return nil, fmt.Errorf("waygated: pki_dir: %w", err)
 	}
@@ -913,14 +963,18 @@ func loadAgentClientFactory(pkiDir string, timeout time.Duration, logger *slog.L
 	}
 	if missingCount == 3 {
 		logger.Warn("mTLS PKI not initialized; agent operations will fail closed until 'waygated pki init' is run", "pki_dir", pkiDir)
-		return uninitializedPKIClientFactory{}, nil
+		return newReloadableAgentClientFactory(pkiDir, timeout, nil), nil
 	}
 
-	factory, err := clustersync.NewMTLSClientFactoryFromFiles(caPath, certPath, keyPath, timeout)
+	reloader, err := pki.NewClientTLSReloader(caPath, certPath, keyPath)
 	if err != nil {
 		return nil, fmt.Errorf("waygated: load mTLS PKI from %s: %w", pkiDir, err)
 	}
-	return factory, nil
+	factory, err := clustersync.NewMTLSClientFactoryFromReloader(reloader, timeout)
+	if err != nil {
+		return nil, fmt.Errorf("waygated: init mTLS client factory from %s: %w", pkiDir, err)
+	}
+	return newReloadableAgentClientFactory(pkiDir, timeout, factory), nil
 }
 
 func clampDuration(d, minVal, maxVal time.Duration) time.Duration {
