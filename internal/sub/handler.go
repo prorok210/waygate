@@ -34,6 +34,14 @@ var reservedPrefixSegments = map[string]struct{}{
 	"assets":  {},
 }
 
+// DynamicHandlerConfig provides runtime-updatable settings for the subscription
+// HTTP handler without restarting the listener.
+type DynamicHandlerConfig struct {
+	BaseURL    string
+	Prefix     string
+	PageConfig *PageConfig
+}
+
 // Option configures the isolated subscription HTTP handler.
 type Option func(*handlerConfig) error
 
@@ -46,6 +54,7 @@ type handlerConfig struct {
 	rateLimitMaxEntries    int
 	trustProxy             bool
 	strictSingBoxTransport bool
+	dynamicConfig          func() DynamicHandlerConfig
 }
 
 // WithClock overrides the clock used for expiry checks (defaults to time.Now).
@@ -63,25 +72,45 @@ func WithClock(fn func() time.Time) Option {
 // used to derive Profile.SubscriptionURL when a Provider leaves it empty.
 func WithBaseURL(baseURL string) Option {
 	return func(cfg *handlerConfig) error {
-		trimmed := strings.TrimRight(strings.TrimSpace(baseURL), "/")
-		if trimmed == "" {
-			return errors.New("base url must not be empty")
-		}
-		if err := validateNoControl(trimmed, "base_url"); err != nil {
+		normalized, err := validateBaseURL(baseURL)
+		if err != nil {
 			return err
 		}
-		u, err := url.Parse(trimmed)
-		if err != nil {
-			return errors.New("invalid base url")
+		cfg.baseURL = normalized
+		return nil
+	}
+}
+
+func validateBaseURL(baseURL string) (string, error) {
+	trimmed := strings.TrimRight(strings.TrimSpace(baseURL), "/")
+	if trimmed == "" {
+		return "", errors.New("base url must not be empty")
+	}
+	if err := validateNoControl(trimmed, "base_url"); err != nil {
+		return "", err
+	}
+	u, err := url.Parse(trimmed)
+	if err != nil {
+		return "", errors.New("invalid base url")
+	}
+	scheme := strings.ToLower(u.Scheme)
+	if (scheme != "http" && scheme != "https") || u.Host == "" {
+		return "", errors.New("base url must have http/https scheme and host")
+	}
+	if u.User != nil || u.RawQuery != "" || u.Fragment != "" || (u.Path != "" && u.Path != "/") {
+		return "", errors.New("base url must contain only scheme and host")
+	}
+	return scheme + "://" + u.Host, nil
+}
+
+// WithDynamicConfig attaches a callback evaluated on each subscription request to
+// supply live-updated BaseURL, Prefix, and PageConfig without restarting the listener.
+func WithDynamicConfig(fn func() DynamicHandlerConfig) Option {
+	return func(cfg *handlerConfig) error {
+		if fn == nil {
+			return errors.New("dynamic config function must not be nil")
 		}
-		scheme := strings.ToLower(u.Scheme)
-		if (scheme != "http" && scheme != "https") || u.Host == "" {
-			return errors.New("base url must have http/https scheme and host")
-		}
-		if u.User != nil || u.RawQuery != "" || u.Fragment != "" || (u.Path != "" && u.Path != "/") {
-			return errors.New("base url must contain only scheme and host")
-		}
-		cfg.baseURL = scheme + "://" + u.Host
+		cfg.dynamicConfig = fn
 		return nil
 	}
 }
@@ -200,6 +229,7 @@ type subHandler struct {
 	limiter                *subRateLimiter
 	trustProxy             bool
 	strictSingBoxTransport bool
+	dynamicConfig          func() DynamicHandlerConfig
 }
 
 // NewHandler creates a strictly isolated read-only HTTP handler serving ONLY
@@ -238,7 +268,52 @@ func NewHandler(prefix string, provider Provider, opts ...Option) (http.Handler,
 		limiter:                newSubRateLimiter(cfg.rateLimitPerMin, cfg.rateLimitBurst, cfg.rateLimitMaxEntries, cfg.clock),
 		trustProxy:             cfg.trustProxy,
 		strictSingBoxTransport: cfg.strictSingBoxTransport,
+		dynamicConfig:          cfg.dynamicConfig,
 	}, nil
+}
+
+type resolvedRuntimeConfig struct {
+	routePrefix string
+	baseURL     string
+	pageConfig  *PageConfig
+}
+
+func (h *subHandler) resolveRuntimeConfig(w http.ResponseWriter, r *http.Request) (resolvedRuntimeConfig, bool) {
+	resolved := resolvedRuntimeConfig{
+		routePrefix: h.routePrefix,
+		baseURL:     h.baseURL,
+	}
+	if h.dynamicConfig == nil {
+		return resolved, true
+	}
+
+	dyn := h.dynamicConfig()
+	if dyn.Prefix != "" {
+		normPrefix, err := ValidatePrefix(dyn.Prefix)
+		if err != nil {
+			h.logEvent(r.Context(), slog.LevelError, "subscription_dynamic_prefix_invalid")
+			writePlainError(w, r, http.StatusInternalServerError, "internal server error\n")
+			return resolvedRuntimeConfig{}, false
+		}
+		resolved.routePrefix = "/" + normPrefix + "/"
+	}
+	if strings.TrimSpace(dyn.BaseURL) != "" {
+		normBase, err := validateBaseURL(dyn.BaseURL)
+		if err != nil {
+			h.logEvent(r.Context(), slog.LevelError, "subscription_dynamic_base_url_invalid")
+			writePlainError(w, r, http.StatusInternalServerError, "internal server error\n")
+			return resolvedRuntimeConfig{}, false
+		}
+		resolved.baseURL = normBase
+	}
+	if dyn.PageConfig != nil {
+		cp := *dyn.PageConfig
+		if len(dyn.PageConfig.EnabledApps) > 0 {
+			cp.EnabledApps = append([]string(nil), dyn.PageConfig.EnabledApps...)
+		}
+		resolved.pageConfig = &cp
+	}
+	return resolved, true
 }
 
 func (h *subHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -255,7 +330,12 @@ func (h *subHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	token, format, ok := h.validateSubscriptionRequest(w, r)
+	runtimeCfg, ok := h.resolveRuntimeConfig(w, r)
+	if !ok {
+		return
+	}
+
+	token, format, ok := h.validateSubscriptionRequest(w, r, runtimeCfg.routePrefix)
 	if !ok {
 		return
 	}
@@ -268,8 +348,11 @@ func (h *subHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	now := h.clock()
 	// Copy the Profile struct by value to avoid mutating provider-owned memory.
 	profileCopy := *profile
-	if profileCopy.SubscriptionURL == "" && h.baseURL != "" {
-		profileCopy.SubscriptionURL = h.baseURL + h.routePrefix + token
+	if profileCopy.SubscriptionURL == "" && runtimeCfg.baseURL != "" {
+		profileCopy.SubscriptionURL = runtimeCfg.baseURL + runtimeCfg.routePrefix + token
+	}
+	if profileCopy.PageConfig == nil && runtimeCfg.pageConfig != nil {
+		profileCopy.PageConfig = runtimeCfg.pageConfig
 	}
 
 	format, err := ResolveFormatForProfile(r, &profileCopy)
@@ -313,14 +396,14 @@ func (h *subHandler) allowRequest(w http.ResponseWriter, r *http.Request) bool {
 	return false
 }
 
-func (h *subHandler) validateSubscriptionRequest(w http.ResponseWriter, r *http.Request) (string, Format, bool) {
+func (h *subHandler) validateSubscriptionRequest(w http.ResponseWriter, r *http.Request, routePrefix string) (string, Format, bool) {
 	path := r.URL.Path
-	if !strings.HasPrefix(path, h.routePrefix) {
+	if !strings.HasPrefix(path, routePrefix) {
 		writePlainError(w, r, http.StatusNotFound, "not found\n")
 		return "", "", false
 	}
 
-	token := path[len(h.routePrefix):]
+	token := path[len(routePrefix):]
 	if token == "" || strings.Contains(token, "/") {
 		writePlainError(w, r, http.StatusNotFound, "not found\n")
 		return "", "", false
@@ -362,15 +445,26 @@ func (h *subHandler) lookupProfile(w http.ResponseWriter, r *http.Request, token
 
 func (h *subHandler) serveInactiveProfile(w http.ResponseWriter, r *http.Request, profile *Profile, format Format, now time.Time) {
 	if format == FormatHTML {
-		htmlBody, renderErr := RenderHTMLAt(profile, now)
+		htmlBody, csp, renderErr := RenderHTMLWithCSP(profile, now, r.Header.Get("Accept-Language"))
 		if renderErr != nil {
 			h.logEvent(r.Context(), slog.LevelError, "subscription_render_failed", "format", string(format))
 			writePlainError(w, r, http.StatusInternalServerError, "internal server error\n")
 			return
 		}
 		setSubscriptionHeaders(w.Header(), profile)
-		setHTMLSecurityHeaders(w.Header())
+		setHTMLSecurityHeaders(w.Header(), csp)
 		writeBytesResponse(w, r, http.StatusOK, "text/html; charset=utf-8", []byte(htmlBody))
+		return
+	}
+	if format == FormatJSON {
+		jsonBody, renderErr := RenderJSONAt(profile, now)
+		if renderErr != nil {
+			h.logEvent(r.Context(), slog.LevelError, "subscription_render_failed", "format", string(format))
+			writePlainError(w, r, http.StatusInternalServerError, "internal server error\n")
+			return
+		}
+		setSubscriptionHeaders(w.Header(), profile)
+		writeBytesResponse(w, r, http.StatusOK, "application/json; charset=utf-8", jsonBody)
 		return
 	}
 
@@ -379,7 +473,7 @@ func (h *subHandler) serveInactiveProfile(w http.ResponseWriter, r *http.Request
 }
 
 func (h *subHandler) serveActiveProfile(w http.ResponseWriter, r *http.Request, profile *Profile, format Format, now time.Time) {
-	body, contentType, formatWarning, isHTML, ok := h.renderActiveFormat(w, r, profile, format, now)
+	body, contentType, formatWarning, csp, ok := h.renderActiveFormat(w, r, profile, format, now)
 	if !ok {
 		return
 	}
@@ -387,8 +481,8 @@ func (h *subHandler) serveActiveProfile(w http.ResponseWriter, r *http.Request, 
 	if formatWarning != "" {
 		w.Header().Set(HeaderFormatWarning, formatWarning)
 	}
-	if isHTML {
-		setHTMLSecurityHeaders(w.Header())
+	if csp != "" {
+		setHTMLSecurityHeaders(w.Header(), csp)
 	}
 	writeBytesResponse(w, r, http.StatusOK, contentType, body)
 }
@@ -399,15 +493,15 @@ func (h *subHandler) renderActiveFormat(
 	profile *Profile,
 	format Format,
 	now time.Time,
-) (body []byte, contentType, formatWarning string, isHTML, ok bool) {
+) (body []byte, contentType, formatWarning, csp string, ok bool) {
 	switch format {
 	case FormatVLESS:
 		out, err := RenderVLESSAt(profile, now)
 		if err != nil {
 			h.writeRenderError(w, r, format)
-			return nil, "", "", false, false
+			return nil, "", "", "", false
 		}
-		return []byte(out), "text/plain; charset=utf-8", "", false, true
+		return []byte(out), "text/plain; charset=utf-8", "", "", true
 
 	case FormatSingBox:
 		return h.renderActiveSingBox(w, r, profile, now)
@@ -416,21 +510,29 @@ func (h *subHandler) renderActiveFormat(
 		out, err := RenderClashAt(profile, now)
 		if err != nil {
 			h.writeRenderError(w, r, format)
-			return nil, "", "", false, false
+			return nil, "", "", "", false
 		}
-		return []byte(out), "application/yaml; charset=utf-8", "", false, true
+		return []byte(out), "application/yaml; charset=utf-8", "", "", true
 
 	case FormatHTML:
-		out, err := RenderHTMLAt(profile, now)
+		out, htmlCSP, err := RenderHTMLWithCSP(profile, now, r.Header.Get("Accept-Language"))
 		if err != nil {
 			h.writeRenderError(w, r, format)
-			return nil, "", "", false, false
+			return nil, "", "", "", false
 		}
-		return []byte(out), "text/html; charset=utf-8", "", true, true
+		return []byte(out), "text/html; charset=utf-8", "", htmlCSP, true
+
+	case FormatJSON:
+		out, err := RenderJSONAt(profile, now)
+		if err != nil {
+			h.writeRenderError(w, r, format)
+			return nil, "", "", "", false
+		}
+		return out, "application/json; charset=utf-8", "", "", true
 
 	default:
 		writePlainError(w, r, http.StatusBadRequest, "invalid format\n")
-		return nil, "", "", false, false
+		return nil, "", "", "", false
 	}
 }
 
@@ -439,23 +541,23 @@ func (h *subHandler) renderActiveSingBox(
 	r *http.Request,
 	profile *Profile,
 	now time.Time,
-) (body []byte, contentType, formatWarning string, isHTML, ok bool) {
+) (body []byte, contentType, formatWarning, csp string, ok bool) {
 	hasXHTTP := HasXHTTPEndpoints(profile)
 	if hasXHTTP && h.strictSingBoxTransport {
 		w.Header().Set(HeaderFormatWarning, WarningSingBoxXHTTPUnsupported)
 		h.logEvent(r.Context(), slog.LevelWarn, "subscription_singbox_xhttp_rejected")
 		writePlainError(w, r, http.StatusUnprocessableEntity, "sing-box format does not support Xray XHTTP transport; use format=vless or format=clash\n")
-		return nil, "", "", false, false
+		return nil, "", "", "", false
 	}
 	out, err := RenderSingBoxAt(profile, now)
 	if err != nil {
 		h.writeRenderError(w, r, FormatSingBox)
-		return nil, "", "", false, false
+		return nil, "", "", "", false
 	}
 	if hasXHTTP {
 		formatWarning = WarningSingBoxXHTTPUnsupported
 	}
-	return out, "application/json; charset=utf-8", formatWarning, false, true
+	return out, "application/json; charset=utf-8", formatWarning, "", true
 }
 
 func (h *subHandler) writeRenderError(w http.ResponseWriter, r *http.Request, format Format) {
@@ -502,8 +604,11 @@ func setBaseSecurityHeaders(h http.Header) {
 	h.Set("Referrer-Policy", "no-referrer")
 }
 
-func setHTMLSecurityHeaders(h http.Header) {
-	h.Set("Content-Security-Policy", HTMLContentSecurityPolicy())
+func setHTMLSecurityHeaders(h http.Header, csp string) {
+	if csp == "" {
+		csp = HTMLContentSecurityPolicy()
+	}
+	h.Set("Content-Security-Policy", csp)
 	h.Set("X-Frame-Options", "DENY")
 }
 

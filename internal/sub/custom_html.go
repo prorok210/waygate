@@ -1,0 +1,246 @@
+package sub
+
+import (
+	"bytes"
+	"fmt"
+	"html/template"
+	"regexp"
+	"strings"
+	"time"
+)
+
+// HTMLFormatLinks contains relative subscription download links by format.
+type HTMLFormatLinks struct {
+	VLESS   string `json:"vless"`
+	SingBox string `json:"singbox"`
+	Clash   string `json:"clash"`
+	HTML    string `json:"html"`
+	JSON    string `json:"json"`
+}
+
+// HTMLDeepLink represents a client application deep-link entry.
+type HTMLDeepLink struct {
+	ID   string       `json:"id"`
+	Name string       `json:"name"`
+	URL  template.URL `json:"url"`
+}
+
+// HTMLTemplateData is the sanitized view model exposed to custom HTML templates.
+type HTMLTemplateData struct {
+	Title             string
+	Subtitle          string
+	SupportURL        template.URL
+	Announcement      string
+	Username          string
+	OwnerDisplayName  string
+	SubscriptionName  string
+	Status            string
+	IsActive          bool
+	InactiveNotice    string
+	TrafficUsedBytes  int64
+	TrafficLimitBytes int64
+	TrafficSummary    string
+	HasTrafficLimit   bool
+	TrafficPercent    int
+	ExpirySummary     string
+	SubscriptionURL   string
+	QRSVG             template.HTML
+	DeepLinks         []HTMLDeepLink
+	EndpointLabels    []string
+	HasXHTTP          bool
+	Lang              string
+	Theme             string
+	Formats           HTMLFormatLinks
+}
+
+var (
+	customStyleBlockRe  = regexp.MustCompile(`(?is)<style(?:\s[^>]*)?>(.*?)</style>`)
+	customScriptBlockRe = regexp.MustCompile(`(?is)<script(?:\s[^>]*)?>(.*?)</script>`)
+)
+
+// ValidateCustomTemplate validates a user-provided Go html/template override fail-closed:
+// size <= 256 KiB, non-empty, no NUL bytes, valid Go html/template syntax, and executes
+// cleanly against RFC 5737 / example.com active and inactive sample data.
+func ValidateCustomTemplate(raw string) error {
+	if len(raw) > MaxCustomTemplateBytes {
+		return fmt.Errorf("%w: template exceeds %d bytes", ErrInvalidCustomTemplate, MaxCustomTemplateBytes)
+	}
+	if strings.TrimSpace(raw) == "" {
+		return fmt.Errorf("%w: template must not be empty", ErrInvalidCustomTemplate)
+	}
+	if strings.ContainsRune(raw, 0) {
+		return fmt.Errorf("%w: template contains NUL byte", ErrInvalidCustomTemplate)
+	}
+
+	tmpl, err := template.New("custom-subscription").Option("missingkey=error").Parse(raw)
+	if err != nil {
+		return fmt.Errorf("%w: parse: %w", ErrInvalidCustomTemplate, err)
+	}
+
+	activeSample := sampleTemplateData(true)
+	if err := executeBoundedTemplate(tmpl, activeSample); err != nil {
+		return fmt.Errorf("%w: active sample execution: %w", ErrInvalidCustomTemplate, err)
+	}
+	inactiveSample := sampleTemplateData(false)
+	if err := executeBoundedTemplate(tmpl, inactiveSample); err != nil {
+		return fmt.Errorf("%w: inactive sample execution: %w", ErrInvalidCustomTemplate, err)
+	}
+	return nil
+}
+
+func executeBoundedTemplate(tmpl *template.Template, data HTMLTemplateData) error {
+	var buf bytes.Buffer
+	if err := tmpl.Execute(&buf, data); err != nil {
+		return err
+	}
+	if buf.Len() > MaxCustomTemplateBytes*4 {
+		return fmt.Errorf("rendered output exceeds safety limit")
+	}
+	return nil
+}
+
+func sampleTemplateData(active bool) HTMLTemplateData {
+	data := HTMLTemplateData{
+		Title:             "Waygate",
+		Subtitle:          "Personal VPN Access",
+		SupportURL:        "https://support.example.com",
+		Announcement:      "Maintenance window on Sunday 02:00 UTC.",
+		Username:          "preview-user",
+		OwnerDisplayName:  "Preview User",
+		SubscriptionName:  "Primary Device",
+		Status:            string(StatusActive),
+		IsActive:          active,
+		TrafficUsedBytes:  25 * 1024 * 1024 * 1024,
+		TrafficLimitBytes: 100 * 1024 * 1024 * 1024,
+		TrafficSummary:    "25.00 GiB / 100.00 GiB",
+		HasTrafficLimit:   true,
+		TrafficPercent:    25,
+		ExpirySummary:     "2026-05-31 12:00 UTC",
+		Lang:              LangEN,
+		Theme:             ThemeSystem,
+	}
+	if !active {
+		data.Status = string(StatusDisabled)
+		data.InactiveNotice = inactiveStatusNotice(StatusDisabled, LangEN)
+		return data
+	}
+
+	sampleURL := "https://sub.example.com/sub/preview-token-example"
+	svg, _ := RenderQRSVG(sampleURL)
+	data.SubscriptionURL = sampleURL
+	//nolint:gosec // G203: svg is generated strictly from QR integer module geometry with no embedded user markup.
+	data.QRSVG = template.HTML(svg)
+	data.DeepLinks = buildClientDeepLinks(sampleURL, data.Title, AllSupportedApps())
+	data.EndpointLabels = []string{"Relay 1", "Exit IPv6"}
+	data.HasXHTTP = true
+	data.Formats = defaultHTMLFormatLinks()
+	return data
+}
+
+func renderCustomHTML(raw string, data HTMLTemplateData) (string, string, error) {
+	if err := ValidateCustomTemplate(raw); err != nil {
+		return "", "", err
+	}
+	tmpl, err := template.New("custom-subscription").Option("missingkey=error").Parse(raw)
+	if err != nil {
+		return "", "", fmt.Errorf("%w: parse: %w", ErrInvalidCustomTemplate, err)
+	}
+	var buf bytes.Buffer
+	if err := tmpl.Execute(&buf, data); err != nil {
+		return "", "", fmt.Errorf("%w: execute: %w", ErrInvalidCustomTemplate, err)
+	}
+	if buf.Len() > MaxCustomTemplateBytes*4 {
+		return "", "", fmt.Errorf("%w: rendered output exceeds safety limit", ErrInvalidCustomTemplate)
+	}
+	rendered := buf.String()
+	return rendered, buildCustomHTMLCSP(rendered), nil
+}
+
+func buildCustomHTMLCSP(renderedHTML string) string {
+	styleSrc := collectCSPHashes(customStyleBlockRe, renderedHTML)
+	scriptSrc := collectCSPHashes(customScriptBlockRe, renderedHTML)
+	return fmt.Sprintf(
+		"default-src 'none'; style-src %s; script-src %s; img-src 'self' data:; connect-src 'none'; font-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+		styleSrc,
+		scriptSrc,
+	)
+}
+
+func collectCSPHashes(re *regexp.Regexp, html string) string {
+	matches := re.FindAllStringSubmatch(html, -1)
+	if len(matches) == 0 {
+		return "'none'"
+	}
+	seen := make(map[string]struct{}, len(matches))
+	hashes := make([]string, 0, len(matches))
+	for _, m := range matches {
+		if len(m) < 2 {
+			continue
+		}
+		token := "'sha256-" + cspSHA256(m[1]) + "'"
+		if _, dup := seen[token]; dup {
+			continue
+		}
+		seen[token] = struct{}{}
+		hashes = append(hashes, token)
+	}
+	if len(hashes) == 0 {
+		return "'none'"
+	}
+	return strings.Join(hashes, " ")
+}
+
+// RenderPreviewHTML renders a safe subscription page preview using strictly
+// RFC 5737 / example.com sample data and the provided PageConfig.
+func RenderPreviewHTML(cfg PageConfig, sampleURL string) (string, string, error) {
+	normalized, err := ValidatePageConfig(cfg)
+	if err != nil {
+		return "", "", err
+	}
+
+	targetURL := strings.TrimSpace(sampleURL)
+	if targetURL == "" {
+		targetURL = "https://sub.example.com/sub/preview-token-example"
+	} else {
+		targetURL, err = validateSubscriptionURL(targetURL)
+		if err != nil {
+			return "", "", fmt.Errorf("%w: %w", ErrInvalidPageConfig, err)
+		}
+	}
+
+	now := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
+	exp := now.Add(30 * 24 * time.Hour)
+	sampleProfile := &Profile{
+		Username:            "preview-user",
+		OwnerDisplayName:    "Preview User",
+		SubscriptionName:    "Primary Device",
+		VLESSUUID:           "00000000-0000-4000-8000-000000000001",
+		Status:              StatusActive,
+		TrafficUsedBytes:    25 * 1024 * 1024 * 1024,
+		TrafficLimitBytes:   100 * 1024 * 1024 * 1024,
+		ExpireAt:            &exp,
+		ProfileTitle:        defaultProfileTitle,
+		UpdateIntervalHours: defaultUpdateIntervalHours,
+		SubscriptionURL:     targetURL,
+		PageConfig:          &normalized,
+		Endpoints: []Endpoint{
+			{
+				Label:  "Relay 1",
+				Role:   "relay",
+				Host:   "198.51.100.10",
+				Port:   443,
+				SNI:    "relay.example.com",
+				Family: "ipv4",
+			},
+			{
+				Label:  "Exit IPv6",
+				Role:   "exit",
+				Host:   "2001:db8::10",
+				Port:   443,
+				SNI:    "exit.example.com",
+				Family: "ipv6",
+			},
+		},
+	}
+	return RenderHTMLWithCSP(sampleProfile, now, "")
+}

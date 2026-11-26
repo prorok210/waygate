@@ -6,6 +6,7 @@
   "sub_prefix": "sub",
   "profile_title": "Waygate",
   "profile_update_hours": 12,
+  "sub_page_template_file": "",
   "metrics_interval_sec": 15,
   "metrics_retention_days": 14,
   "ip_check_interval_sec": 60,

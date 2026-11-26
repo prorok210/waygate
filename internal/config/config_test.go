@@ -540,3 +540,58 @@ func TestEnvironmentVariableOverrides(t *testing.T) {
 		require.Errorf(t, err, "expected error for invalid %s=%q", key, badVal)
 	}
 }
+
+func TestSubPageTemplateFileValidationAndLoading(t *testing.T) {
+	dir := t.TempDir()
+
+	// Empty SubPageTemplateFile succeeds and LoadSubPageTemplate returns empty.
+	emptyCfg := Default()
+	tpl, err := emptyCfg.LoadSubPageTemplate()
+	require.NoError(t, err)
+	assert.Empty(t, tpl)
+
+	// Valid custom template file loads via JSON & WAYGATE_SUB_PAGE_TEMPLATE_FILE.
+	validTpl := "<!DOCTYPE html><html><head><title>{{.Title}}</title></head><body>{{if .IsActive}}{{.SubscriptionURL}}{{else}}{{.InactiveNotice}}{{end}}</body></html>"
+	tplPath := filepath.Join(dir, "sub-page.html")
+	require.NoError(t, os.WriteFile(tplPath, []byte(validTpl), 0o600))
+
+	cfg, err := LoadWithEnv("", func(k string) (string, bool) {
+		if k == "WAYGATE_SUB_PAGE_TEMPLATE_FILE" {
+			return tplPath, true
+		}
+		return "", false
+	})
+	require.NoError(t, err)
+	assert.Equal(t, tplPath, cfg.SubPageTemplateFile)
+	loaded, err := cfg.LoadSubPageTemplate()
+	require.NoError(t, err)
+	assert.Equal(t, validTpl, loaded)
+
+	// Symlink template file rejected fail-closed.
+	symPath := filepath.Join(dir, "sym-sub-page.html")
+	require.NoError(t, os.Symlink(tplPath, symPath))
+	symCfg := Default()
+	symCfg.SubPageTemplateFile = symPath
+	require.ErrorIs(t, symCfg.Validate(), ErrSymlink)
+
+	// Oversized template file (> 256 KiB) rejected fail-closed.
+	hugePath := filepath.Join(dir, "huge-sub-page.html")
+	require.NoError(t, os.WriteFile(hugePath, bytes.Repeat([]byte("a"), int(MaxSubPageTemplateBytes)+1), 0o600))
+	hugeCfg := Default()
+	hugeCfg.SubPageTemplateFile = hugePath
+	require.ErrorIs(t, hugeCfg.Validate(), ErrFileTooLarge)
+
+	// Invalid Go html/template rejected fail-closed.
+	badTplPath := filepath.Join(dir, "bad-sub-page.html")
+	require.NoError(t, os.WriteFile(badTplPath, []byte("<html>{{.UnknownField}}</html>"), 0o600))
+	badTplCfg := Default()
+	badTplCfg.SubPageTemplateFile = badTplPath
+	require.ErrorIs(t, badTplCfg.Validate(), ErrInvalidConfig)
+
+	// Control characters / NUL in path rejected fail-closed.
+	for _, badPath := range []string{"/tmp/bad\x00.html", "/tmp/bad\n.html", " /tmp/leadingspace.html"} {
+		c := Default()
+		c.SubPageTemplateFile = badPath
+		require.ErrorIs(t, c.Validate(), ErrInvalidConfig)
+	}
+}

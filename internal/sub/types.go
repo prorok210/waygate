@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
+	"net/url"
 	"strings"
 	"time"
 	"unicode"
@@ -39,16 +40,58 @@ const (
 	defaultXHTTPPath           = "/xhttp"
 	defaultXHTTPMode           = "stream-one"
 	defaultXPaddingBytes       = "100-1000"
+
+	// MaxCustomTemplateBytes bounds custom subscription page HTML templates to 256 KiB.
+	MaxCustomTemplateBytes = 256 * 1024
+
+	// Default subscription page language and theme values.
+	LangEN      = "en"
+	LangRU      = "ru"
+	ThemeSystem = "system"
+	ThemeDark   = "dark"
+	ThemeLight  = "light"
+
+	// Supported subscription client app identifiers for PageConfig.EnabledApps.
+	AppHapp         = "happ"
+	AppV2RayNG      = "v2rayng"
+	AppHiddify      = "hiddify"
+	AppStreisand    = "streisand"
+	AppShadowrocket = "shadowrocket"
+	AppClash        = "clash"
 )
+
+var defaultEnabledApps = []string{
+	AppHapp,
+	AppV2RayNG,
+	AppHiddify,
+	AppStreisand,
+	AppShadowrocket,
+	AppClash,
+}
 
 // Sentinel errors returned by the subscription package.
 var (
-	ErrNotFound        = errors.New("subscription not found")
-	ErrProfileInactive = errors.New("subscription profile inactive")
-	ErrInvalidPrefix   = errors.New("invalid subscription prefix")
-	ErrInvalidFormat   = errors.New("invalid subscription format")
-	ErrInvalidProfile  = errors.New("invalid subscription profile")
+	ErrNotFound              = errors.New("subscription not found")
+	ErrProfileInactive       = errors.New("subscription profile inactive")
+	ErrInvalidPrefix         = errors.New("invalid subscription prefix")
+	ErrInvalidFormat         = errors.New("invalid subscription format")
+	ErrInvalidProfile        = errors.New("invalid subscription profile")
+	ErrInvalidPageConfig     = errors.New("invalid subscription page config")
+	ErrInvalidCustomTemplate = errors.New("invalid custom subscription template")
 )
+
+// PageConfig customizes the subscription landing page and metadata output.
+type PageConfig struct {
+	Title                 string   `json:"title,omitempty"`
+	Subtitle              string   `json:"subtitle,omitempty"`
+	SupportURL            string   `json:"support_url,omitempty"`
+	Announcement          string   `json:"announcement,omitempty"`
+	DefaultLang           string   `json:"default_lang,omitempty"`
+	DefaultTheme          string   `json:"default_theme,omitempty"`
+	EnabledApps           []string `json:"enabled_apps,omitempty"`
+	CustomTemplateEnabled bool     `json:"custom_template_enabled,omitempty"`
+	CustomTemplateHTML    string   `json:"custom_template_html,omitempty"`
+}
 
 // Profile holds all subscription metadata and proxy endpoints for a user.
 type Profile struct {
@@ -60,9 +103,179 @@ type Profile struct {
 	TrafficUsedBytes    int64
 	ExpireAt            *time.Time
 	ProfileTitle        string
+	SubscriptionName    string
+	OwnerDisplayName    string
+	PageConfig          *PageConfig
 	UpdateIntervalHours int
 	SubscriptionURL     string
 	Endpoints           []Endpoint
+}
+
+// AllSupportedApps returns a copy of all supported client app identifiers.
+func AllSupportedApps() []string {
+	out := make([]string, len(defaultEnabledApps))
+	copy(out, defaultEnabledApps)
+	return out
+}
+
+// ValidatePageConfig normalizes defaults and validates PageConfig fail-closed.
+func ValidatePageConfig(cfg PageConfig) (PageConfig, error) {
+	out := PageConfig{
+		Title:                 strings.TrimSpace(cfg.Title),
+		Subtitle:              strings.TrimSpace(cfg.Subtitle),
+		Announcement:          strings.TrimSpace(cfg.Announcement),
+		CustomTemplateEnabled: cfg.CustomTemplateEnabled,
+		CustomTemplateHTML:    cfg.CustomTemplateHTML,
+	}
+
+	if err := validatePageTextFields(out); err != nil {
+		return PageConfig{}, err
+	}
+
+	supportURL, err := validateSupportURL(strings.TrimSpace(cfg.SupportURL))
+	if err != nil {
+		return PageConfig{}, err
+	}
+	out.SupportURL = supportURL
+
+	lang, err := normalizePageLang(cfg.DefaultLang)
+	if err != nil {
+		return PageConfig{}, err
+	}
+	out.DefaultLang = lang
+
+	theme, err := normalizePageTheme(cfg.DefaultTheme)
+	if err != nil {
+		return PageConfig{}, err
+	}
+	out.DefaultTheme = theme
+
+	apps, err := normalizeEnabledApps(cfg.EnabledApps)
+	if err != nil {
+		return PageConfig{}, err
+	}
+	out.EnabledApps = apps
+
+	if out.CustomTemplateEnabled || out.CustomTemplateHTML != "" {
+		if err := ValidateCustomTemplate(out.CustomTemplateHTML); err != nil {
+			return PageConfig{}, fmt.Errorf("%w: %w", ErrInvalidPageConfig, err)
+		}
+	}
+	return out, nil
+}
+
+func validatePageTextFields(cfg PageConfig) error {
+	for _, f := range []struct {
+		val  string
+		name string
+	}{
+		{cfg.Title, "title"},
+		{cfg.Subtitle, "subtitle"},
+		{cfg.Announcement, "announcement"},
+	} {
+		if err := validateNoControl(f.val, f.name); err != nil {
+			return fmt.Errorf("%w: %w", ErrInvalidPageConfig, err)
+		}
+	}
+	return nil
+}
+
+func validateSupportURL(raw string) (string, error) {
+	if raw == "" {
+		return "", nil
+	}
+	if err := validateNoControl(raw, "support_url"); err != nil {
+		return "", fmt.Errorf("%w: %w", ErrInvalidPageConfig, err)
+	}
+	if strings.ContainsAny(raw, " \t\"'<>\\`") {
+		return "", fmt.Errorf("%w: support_url contains forbidden characters", ErrInvalidPageConfig)
+	}
+	u, err := url.Parse(raw)
+	if err != nil {
+		return "", fmt.Errorf("%w: invalid support_url", ErrInvalidPageConfig)
+	}
+	if u.User != nil {
+		return "", fmt.Errorf("%w: support_url must not contain userinfo", ErrInvalidPageConfig)
+	}
+	scheme := strings.ToLower(u.Scheme)
+	switch scheme {
+	case "http", "https", "tg":
+	default:
+		return "", fmt.Errorf("%w: support_url must use http, https, or tg scheme", ErrInvalidPageConfig)
+	}
+	if u.Host == "" {
+		return "", fmt.Errorf("%w: support_url missing host", ErrInvalidPageConfig)
+	}
+	return u.String(), nil
+}
+
+func normalizePageLang(raw string) (string, error) {
+	lang := strings.ToLower(strings.TrimSpace(raw))
+	if lang == "" {
+		return LangEN, nil
+	}
+	switch lang {
+	case LangEN, LangRU:
+		return lang, nil
+	default:
+		return "", fmt.Errorf("%w: unsupported default_lang %q", ErrInvalidPageConfig, raw)
+	}
+}
+
+func normalizePageTheme(raw string) (string, error) {
+	theme := strings.ToLower(strings.TrimSpace(raw))
+	if theme == "" {
+		return ThemeSystem, nil
+	}
+	switch theme {
+	case ThemeSystem, ThemeDark, ThemeLight:
+		return theme, nil
+	default:
+		return "", fmt.Errorf("%w: unsupported default_theme %q", ErrInvalidPageConfig, raw)
+	}
+}
+
+func normalizeEnabledApps(raw []string) ([]string, error) {
+	if len(raw) == 0 {
+		return AllSupportedApps(), nil
+	}
+	seen := make(map[string]struct{}, len(raw))
+	out := make([]string, 0, len(raw))
+	for _, item := range raw {
+		app := strings.ToLower(strings.TrimSpace(item))
+		if !isSupportedApp(app) {
+			return nil, fmt.Errorf("%w: unsupported app %q", ErrInvalidPageConfig, item)
+		}
+		if _, dup := seen[app]; dup {
+			continue
+		}
+		seen[app] = struct{}{}
+		out = append(out, app)
+	}
+	return out, nil
+}
+
+func isSupportedApp(app string) bool {
+	for _, allowed := range defaultEnabledApps {
+		if app == allowed {
+			return true
+		}
+	}
+	return false
+}
+
+func effectivePageConfig(p *Profile) (PageConfig, error) {
+	if p != nil && p.PageConfig != nil {
+		return ValidatePageConfig(*p.PageConfig)
+	}
+	return ValidatePageConfig(PageConfig{})
+}
+
+func effectivePageTitle(p *Profile, cfg PageConfig) string {
+	if cfg.Title != "" {
+		return cfg.Title
+	}
+	return effectiveProfileTitle(p)
 }
 
 // Endpoint describes a single published VLESS + REALITY proxy node.
