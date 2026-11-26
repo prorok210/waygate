@@ -88,7 +88,7 @@ jobs:
       - name: Verify production binary dependency hygiene
         run: |
           set -euo pipefail
-          forbidden='testify|objx|kin-openapi|mockery|golangci'
+          forbidden='testify|objx|kin-openapi|gorilla/mux|jsonschema|mockery|golangci'
           if go list -deps ./cmd/waygated ./cmd/waygate-agent | grep -E "${forbidden}"; then
             echo "Forbidden test/dev dependency found in production binary dependency graph" >&2
             exit 1

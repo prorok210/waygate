@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { defaultApiClient, type WaygateApiClient } from "./api/client";
 import type { AdminDTO, HealthResponse } from "./api/types";
 import { LoginScreen, SecuritySettingsModal } from "./components/AuthViews";
@@ -226,7 +226,8 @@ export function App({
   const [activeAlertsCount, setActiveAlertsCount] = useState(0);
   const [theme, setTheme] = useState<ThemeMode>(() => initialTheme ?? detectInitialTheme());
 
-  const session = useAppSession(api, initialAdmin, () => setSecurityOpen(false));
+  const handleUnauthorized = useCallback(() => setSecurityOpen(false), []);
+  const session = useAppSession(api, initialAdmin, handleUnauthorized);
 
   useEffect(() => {
     applyTheme(theme);

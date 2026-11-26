@@ -30,7 +30,7 @@ web-check: ## Run Web UI lint, format check, OpenAPI drift check, typecheck, tes
 	$(NPM) --prefix web run build
 
 test: ## Run gofmt check, go vet, and go test -race (plus embedweb on affected packages)
-	@unformatted="$$(gofmt -l cmd internal $(wildcard web/*.go))"; \
+	@unformatted="$$(gofmt -l cmd configs internal $(wildcard web/*.go))"; \
 	if [ -n "$$unformatted" ]; then \
 		echo "Unformatted Go files:"; \
 		echo "$$unformatted"; \

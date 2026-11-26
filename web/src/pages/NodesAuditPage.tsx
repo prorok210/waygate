@@ -73,6 +73,7 @@ function useNodesAuditData(
       try {
         const [nodesRes, auditRes] = await fetchSnapshot();
         if (!cancelled) {
+          setError(null);
           setNodes(nodesRes.items);
           setAudit(auditRes.items);
         }

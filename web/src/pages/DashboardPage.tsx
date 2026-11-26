@@ -177,6 +177,7 @@ function useDashboardEffects(
           })
         ]);
         if (!cancelled) {
+          setError(null);
           applySnapshot(sumRes, rulesRes.items, eventsRes.items);
         }
       } catch (err) {
@@ -204,6 +205,7 @@ function useDashboardEffects(
       try {
         const tsRes = await api.getMetricsTimeseries(selectedNodeId, range);
         if (!cancelled) {
+          setError(null);
           setTimeseries(tsRes);
         }
       } catch (err) {

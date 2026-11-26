@@ -221,3 +221,46 @@ func TestValidateTargetHost_ClusterIPRejection(t *testing.T) {
 	_, err = ParseAndValidate("socks5://ok.example.com:1080", optsWithDNS)
 	require.NoError(t, err)
 }
+
+func TestSanitizeName_ControlAndWhitespaceParity(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name     string
+		raw      string
+		fallback string
+		want     string
+	}{
+		{
+			name:     "strip_vertical_tab_form_feed_and_nel",
+			raw:      "alpha\vbeta\fgamma\u0085delta",
+			fallback: "fallback",
+			want:     "alphabetagammadelta",
+		},
+		{
+			name:     "preserve_single_space_collapse_across_control_space",
+			raw:      "alpha \v beta",
+			fallback: "fallback",
+			want:     "alpha beta",
+		},
+		{
+			name:     "collapse_tab_newlines_and_non_control_unicode_space",
+			raw:      "  alpha\t\n\rbeta\u00a0gamma  ",
+			fallback: "fallback",
+			want:     "alpha beta gamma",
+		},
+		{
+			name:     "only_stripped_controls_returns_fallback",
+			raw:      "\v\f\u0085\x00",
+			fallback: "fallback",
+			want:     "fallback",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, tc.want, sanitizeName(tc.raw, tc.fallback))
+		})
+	}
+}
