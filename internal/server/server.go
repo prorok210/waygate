@@ -24,11 +24,12 @@ type Server struct {
 	trustProxyClient bool
 	secureCookies    string
 
-	nodes        NodeController
-	upstreams    UpstreamService
-	ip           IPService
-	subPreviewer SubPreviewer
-	resolveIPs   func(ctx context.Context, host string) ([]netip.Addr, error)
+	nodes              NodeController
+	upstreams          UpstreamService
+	ip                 IPService
+	subPreviewer       SubPreviewer
+	resolveIPs         func(ctx context.Context, host string) ([]netip.Addr, error)
+	resetMonitorTarget func(nodeID int64, ip string)
 
 	webEmbedded bool
 	now         func() time.Time
@@ -99,21 +100,22 @@ func New(cfg Config) (*Server, error) {
 	}
 
 	s := &Server{
-		store:            cfg.Store,
-		auth:             authMgr,
-		cipher:           cfg.Cipher,
-		rateLimiter:      rl,
-		trustProxyClient: cfg.TrustProxyClient,
-		secureCookies:    secureCookies,
-		nodes:            cfg.Nodes,
-		upstreams:        cfg.Upstreams,
-		ip:               cfg.IP,
-		subPreviewer:     subPrev,
-		resolveIPs:       cfg.ResolveIPs,
-		webEmbedded:      embedded,
-		now:              nowFn,
-		apiMux:           http.NewServeMux(),
-		spa:              newSPAHandler(fsys),
+		store:              cfg.Store,
+		auth:               authMgr,
+		cipher:             cfg.Cipher,
+		rateLimiter:        rl,
+		trustProxyClient:   cfg.TrustProxyClient,
+		secureCookies:      secureCookies,
+		nodes:              cfg.Nodes,
+		upstreams:          cfg.Upstreams,
+		ip:                 cfg.IP,
+		subPreviewer:       subPrev,
+		resolveIPs:         cfg.ResolveIPs,
+		resetMonitorTarget: cfg.ResetMonitorTarget,
+		webEmbedded:        embedded,
+		now:                nowFn,
+		apiMux:             http.NewServeMux(),
+		spa:                newSPAHandler(fsys),
 	}
 
 	s.registerRoutes()

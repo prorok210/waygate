@@ -677,3 +677,112 @@ func TestParseSystemdInstanceIDAndExecRunnerInstanceID(t *testing.T) {
 		t.Fatalf("InstanceID = %q, want inv-42:1337:777", id)
 	}
 }
+
+func TestXrayManagerApplyConfigNoRestart(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "xray-norestart")
+	cfgPath := filepath.Join(dir, "config.json")
+	lastGoodPath := filepath.Join(dir, "last-good.json")
+
+	runner := &mockXrayRunner{running: true, version: "25.3.0"}
+	callbackCount := 0
+	mgr, err := NewXrayManager(XrayManagerConfig{
+		ConfigPath:          cfgPath,
+		LastGoodPath:        lastGoodPath,
+		Runner:              runner,
+		HealthCheckAttempts: 1,
+		HealthCheckInterval: time.Millisecond,
+		OnConfigApplied: func(map[string][]proto.XrayUser) {
+			callbackCount++
+		},
+	})
+	if err != nil {
+		t.Fatalf("NewXrayManager: %v", err)
+	}
+
+	ctx := context.Background()
+	cfg1 := sampleConfigV1()
+	hash1 := sha256Hex(cfg1)
+
+	// 1. Initial full apply restarts once and fires OnConfigApplied.
+	resp1, err := mgr.ApplyConfig(ctx, proto.ApplyConfigRequest{
+		ConfigJSON:   json.RawMessage(cfg1),
+		ExpectedHash: hash1,
+	})
+	if err != nil || !resp1.Applied {
+		t.Fatalf("initial ApplyConfig = (%+v, %v)", resp1, err)
+	}
+	if runner.restartCalls != 1 || callbackCount != 1 {
+		t.Fatalf("initial apply restarts=%d callbacks=%d, want 1/1", runner.restartCalls, callbackCount)
+	}
+
+	// 2. NoRestart apply validates via TestConfig, swaps config.json & last-good.json,
+	// updates Status(), does NOT restart Xray, and does NOT invoke OnConfigApplied.
+	cfg2 := sampleConfigV2()
+	hash2 := sha256Hex(cfg2)
+	prevTests := runner.testCalls
+	resp2, err := mgr.ApplyConfig(ctx, proto.ApplyConfigRequest{
+		ConfigJSON:   json.RawMessage(cfg2),
+		ExpectedHash: hash2,
+		NoRestart:    true,
+	})
+	if err != nil || !resp2.Applied || resp2.RolledBack || resp2.ConfigHash != hash2 {
+		t.Fatalf("ApplyConfig(NoRestart) = (%+v, %v)", resp2, err)
+	}
+	if runner.testCalls != prevTests+1 {
+		t.Fatalf("NoRestart apply must run TestConfig, calls=%d want %d", runner.testCalls, prevTests+1)
+	}
+	if runner.restartCalls != 1 {
+		t.Fatalf("NoRestart apply must NOT call Restart, got %d", runner.restartCalls)
+	}
+	if callbackCount != 1 {
+		t.Fatalf("NoRestart apply must NOT fire OnConfigApplied listeners, got %d", callbackCount)
+	}
+	for _, p := range []string{cfgPath, lastGoodPath} {
+		data, rerr := os.ReadFile(p)
+		if rerr != nil || string(data) != string(cfg2) {
+			t.Fatalf("%s not updated by NoRestart apply (err=%v)", p, rerr)
+		}
+		fi, serr := os.Stat(p)
+		if serr != nil || fi.Mode().Perm() != 0o600 {
+			t.Fatalf("%s mode = %04o (err=%v), want 0600", p, fi.Mode().Perm(), serr)
+		}
+	}
+	st := mgr.Status(ctx)
+	if st.ConfigHash != hash2 || len(st.ActiveInbounds) != 2 || st.ActiveInbounds[0] != "direct-v4" || st.ActiveInbounds[1] != "direct-v6" {
+		t.Fatalf("unexpected Status after NoRestart apply: %+v", st)
+	}
+
+	// 3. TestConfig rejection on NoRestart leaves config.json, last-good.json, and hash untouched.
+	runner.testErr = errors.New("bad syntax")
+	respBadTest, err := mgr.ApplyConfig(ctx, proto.ApplyConfigRequest{
+		ConfigJSON:   json.RawMessage(cfg1),
+		ExpectedHash: hash1,
+		NoRestart:    true,
+	})
+	if err != nil || respBadTest.Applied || respBadTest.ConfigHash != hash2 {
+		t.Fatalf("NoRestart TestConfig failure = (%+v, %v)", respBadTest, err)
+	}
+	if onDisk, _ := os.ReadFile(cfgPath); string(onDisk) != string(cfg2) {
+		t.Fatalf("config.json changed despite TestConfig failure")
+	}
+	runner.testErr = nil
+
+	// 4. When Xray is NOT running, NoRestart fails closed without touching disk or running TestConfig.
+	runner.running = false
+	prevTests = runner.testCalls
+	respStopped, err := mgr.ApplyConfig(ctx, proto.ApplyConfigRequest{
+		ConfigJSON:   json.RawMessage(cfg1),
+		ExpectedHash: hash1,
+		NoRestart:    true,
+	})
+	if err != nil || respStopped.Applied || respStopped.RolledBack || respStopped.ConfigHash != hash2 || respStopped.Error == "" {
+		t.Fatalf("NoRestart while stopped = (%+v, %v), want Applied=false with prev hash", respStopped, err)
+	}
+	if runner.testCalls != prevTests || runner.restartCalls != 1 {
+		t.Fatalf("NoRestart while stopped should fail fast before TestConfig/Restart: tests=%d/%d restarts=%d",
+			runner.testCalls, prevTests, runner.restartCalls)
+	}
+	if onDisk, _ := os.ReadFile(cfgPath); string(onDisk) != string(cfg2) {
+		t.Fatalf("config.json changed despite stopped-Xray NoRestart refusal")
+	}
+}

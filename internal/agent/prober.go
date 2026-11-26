@@ -52,6 +52,20 @@ var (
 		"wireguard":   {},
 	}
 
+	allowedProbeStreamNetworks = map[string]struct{}{
+		"tcp":         {},
+		"raw":         {},
+		"ws":          {},
+		"grpc":        {},
+		"xhttp":       {},
+		"splithttp":   {},
+		"http":        {},
+		"h2":          {},
+		"httpupgrade": {},
+		"kcp":         {},
+		"quic":        {},
+	}
+
 	probeBlockedCIDRs = []string{
 		"0.0.0.0/8",
 		"10.0.0.0/8",
@@ -418,6 +432,9 @@ func parseAndValidateOutboundJSON(raw json.RawMessage, allowPrivateTargets bool)
 	if key, found := findForbiddenProxyChainKey(obj); found {
 		return nil, fmt.Errorf("%w: outbound_json must not contain forbidden key %q", ErrInvalidProbeRequest, SanitizeText(key, 64))
 	}
+	if err := validateOutboundStreamNetwork(obj); err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrInvalidProbeRequest, err)
+	}
 	if _, _, _, err := lookupMapKeyCI(obj, "tag"); err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrInvalidProbeRequest, err)
 	}
@@ -427,6 +444,46 @@ func parseAndValidateOutboundJSON(raw json.RawMessage, allowPrivateTargets bool)
 		}
 	}
 	return obj, nil
+}
+
+func validateOutboundStreamNetwork(obj map[string]any) error {
+	_, rawStream, foundStream, err := lookupMapKeyCI(obj, "streamSettings")
+	if err != nil {
+		return err
+	}
+	if !foundStream || rawStream == nil {
+		return nil
+	}
+	stream, ok := rawStream.(map[string]any)
+	if !ok {
+		return errors.New("outbound streamSettings must be an object")
+	}
+	netKey, rawNet, foundNet, err := lookupMapKeyCI(stream, "network")
+	if err != nil {
+		return err
+	}
+	if !foundNet || rawNet == nil {
+		return nil
+	}
+	netVal, ok := rawNet.(string)
+	if !ok {
+		return errors.New("outbound streamSettings.network must be a string")
+	}
+	if netVal == "" {
+		return nil
+	}
+	if strings.TrimSpace(netVal) != netVal || containsControl(netVal) || len(netVal) > 32 {
+		return errors.New("outbound streamSettings.network is malformed")
+	}
+	netLower := strings.ToLower(netVal)
+	if _, allowed := allowedProbeStreamNetworks[netLower]; !allowed {
+		return fmt.Errorf("unsupported outbound streamSettings.network %q", SanitizeText(netVal, 32))
+	}
+	if netKey != "network" {
+		delete(stream, netKey)
+	}
+	stream["network"] = netLower
+	return nil
 }
 
 func lookupMapKeyCI(m map[string]any, target string) (string, any, bool, error) {
@@ -643,7 +700,9 @@ func isForbiddenOutboundKey(k string) bool {
 		strings.EqualFold(trimmed, "dialerProxy") ||
 		strings.EqualFold(trimmed, "downloadSettings") ||
 		strings.EqualFold(trimmed, "certificateFile") ||
-		strings.EqualFold(trimmed, "keyFile")
+		strings.EqualFold(trimmed, "keyFile") ||
+		strings.EqualFold(trimmed, "masterKeyLog") ||
+		strings.EqualFold(trimmed, "dsSettings")
 }
 
 func findForbiddenProxyChainKey(v any) (string, bool) {

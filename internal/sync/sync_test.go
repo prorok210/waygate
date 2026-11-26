@@ -94,16 +94,17 @@ func openTestStore(t *testing.T) *store.Store {
 
 // recordingXrayRunner implements agent.XrayRunner while recording cross-node apply ordering.
 type recordingXrayRunner struct {
-	nodeName   string
-	orderMu    *sync.Mutex
-	applyOrder *[]string
-	mu         sync.Mutex
-	running    bool
-	version    string
-	testErr    error
-	restartErr error
-	restarts   int
-	lastRawCfg []byte
+	nodeName         string
+	orderMu          *sync.Mutex
+	applyOrder       *[]string
+	mu               sync.Mutex
+	running          bool
+	recoverOnRestart bool
+	version          string
+	testErr          error
+	restartErr       error
+	restarts         int
+	lastRawCfg       []byte
 }
 
 func (r *recordingXrayRunner) TestConfig(_ context.Context, configPath string) error {
@@ -128,6 +129,9 @@ func (r *recordingXrayRunner) Restart(_ context.Context) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.restarts++
+	if r.restartErr == nil && r.recoverOnRestart {
+		r.running = true
+	}
 	return r.restartErr
 }
 
@@ -155,6 +159,12 @@ func (r *recordingXrayRunner) restartCount() int {
 	return r.restarts
 }
 
+func (r *recordingXrayRunner) setRunning(running bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.running = running
+}
+
 type grpcCall struct {
 	op    string
 	tag   string
@@ -163,9 +173,10 @@ type grpcCall struct {
 }
 
 type mockAgentGRPC struct {
-	mu      sync.Mutex
-	calls   []grpcCall
-	traffic []proto.UserTrafficDelta
+	mu         sync.Mutex
+	calls      []grpcCall
+	traffic    []proto.UserTrafficDelta
+	trafficErr error
 }
 
 func (m *mockAgentGRPC) AddUser(_ context.Context, tag string, user proto.XrayUser) error {
@@ -185,11 +196,20 @@ func (m *mockAgentGRPC) RemoveUser(_ context.Context, tag, email string) error {
 func (m *mockAgentGRPC) QueryUserTraffic(_ context.Context, reset bool) ([]proto.UserTrafficDelta, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if m.trafficErr != nil {
+		return nil, m.trafficErr
+	}
 	out := append([]proto.UserTrafficDelta(nil), m.traffic...)
 	if reset {
 		m.traffic = nil
 	}
 	return out, nil
+}
+
+func (m *mockAgentGRPC) setTrafficErr(err error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.trafficErr = err
 }
 
 func (m *mockAgentGRPC) snapshotCalls() []grpcCall {
@@ -2465,5 +2485,418 @@ func TestMTLSClientFactoryParsedCertEvictResetAndReload(t *testing.T) {
 	}
 	if _, err := c1After.Health(context.Background()); err == nil {
 		t.Fatal("expected agent1 Health to fail after factory rotated to CA2")
+	}
+}
+
+type alertCaptureStore struct {
+	mu     sync.Mutex
+	rules  []metrics.AlertRule
+	events []metrics.AlertEvent
+	nextID int64
+}
+
+func (s *alertCaptureStore) ListAlertRules(context.Context) ([]metrics.AlertRule, error) {
+	return append([]metrics.AlertRule(nil), s.rules...), nil
+}
+
+func (s *alertCaptureStore) ListActiveAlertEvents(context.Context) ([]metrics.AlertEvent, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var active []metrics.AlertEvent
+	for _, ev := range s.events {
+		if ev.State == metrics.AlertStateFiring {
+			active = append(active, ev)
+		}
+	}
+	return active, nil
+}
+
+func (s *alertCaptureStore) CreateAlertEvent(_ context.Context, event metrics.AlertEvent) (int64, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.nextID++
+	event.ID = s.nextID
+	s.events = append(s.events, event)
+	return event.ID, nil
+}
+
+func (s *alertCaptureStore) ResolveAlertEvent(_ context.Context, eventID int64, resolvedAt time.Time, _ float64, _ string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i := range s.events {
+		if s.events[i].ID == eventID {
+			s.events[i].State = metrics.AlertStateResolved
+			ts := resolvedAt
+			s.events[i].ResolvedAt = &ts
+		}
+	}
+	return nil
+}
+
+func TestFetchNodeSnapshotStoppedXrayKeepsHostTelemetryAndOnlyFiresXrayDown(t *testing.T) {
+	ctx := context.Background()
+	st := openTestStore(t)
+	box := testCryptoBox(t)
+	now := time.Date(2026, 11, 26, 15, 0, 0, 0, time.UTC)
+	clock := func() time.Time { return now }
+
+	ca, err := pki.InitCA()
+	if err != nil {
+		t.Fatalf("InitCA: %v", err)
+	}
+	cliCert, err := pki.IssueClientCert(ca)
+	if err != nil {
+		t.Fatalf("IssueClientCert: %v", err)
+	}
+
+	exitAgent := startRealMTLSAgent(t, ca, "exit-crashed", "exit", nil, nil, "", clock)
+
+	exitPriv, exitPub, exitSID := testRealityKeyPair(t)
+	exitPrivEnc, _ := box.EncryptString(exitPriv)
+	exitNode := &store.Node{
+		Name:                 "exit-crashed",
+		Role:                 "exit",
+		AgentAddr:            exitAgent.addr,
+		PublicIPv4:           "198.51.100.10",
+		RealityMode:          "self_steal",
+		RealitySNI:           "exit.example.com",
+		CoverTLSPort:         9443,
+		RealityPrivateKeyEnc: exitPrivEnc,
+		RealityPublicKey:     exitPub,
+		RealityShortID:       exitSID,
+		Enabled:              true,
+	}
+	if err := st.CreateNode(ctx, exitNode); err != nil {
+		t.Fatalf("CreateNode: %v", err)
+	}
+
+	factory, err := NewMTLSClientFactory(ca.CertPEM, cliCert.CertPEM, cliCert.KeyPEM, 5*time.Second)
+	if err != nil {
+		t.Fatalf("NewMTLSClientFactory: %v", err)
+	}
+	syncer, err := NewClusterSyncer(SyncerConfig{
+		Store:         st,
+		Box:           box,
+		ClientFactory: factory,
+		Clock:         clock,
+	})
+	if err != nil {
+		t.Fatalf("NewClusterSyncer: %v", err)
+	}
+	t.Cleanup(syncer.Close)
+
+	// Simulate an Xray crash: systemd reports not running and loopback gRPC refuses connections.
+	exitAgent.runner.setRunning(false)
+	exitAgent.grpc.setTrafficErr(errors.New("dial tcp 127.0.0.1:10085: connection refused"))
+
+	snap, err := syncer.FetchNodeSnapshot(ctx, metrics.NodeTarget{
+		ID:      exitNode.ID,
+		Name:    exitNode.Name,
+		Role:    exitNode.Role,
+		Enabled: true,
+	})
+	if err != nil {
+		t.Fatalf("FetchNodeSnapshot with stopped Xray failed: %v", err)
+	}
+	if !snap.Reachable {
+		t.Fatalf("expected Reachable=true when agent is up and only Xray is stopped, got %+v", snap)
+	}
+	if snap.XrayUp {
+		t.Fatalf("expected XrayUp=false when Xray is stopped, got %+v", snap)
+	}
+	if snap.TransitOK {
+		t.Fatalf("expected TransitOK=false when Xray is stopped, got %+v", snap)
+	}
+	if !snap.IPHealthy {
+		t.Fatalf("expected IPHealthy=true when active IP has no failed checks, got %+v", snap)
+	}
+	if snap.MemTotalBytes == 0 || snap.MemUsedBytes == 0 || snap.DiskUsedPct <= 0 || snap.Load1 <= 0 {
+		t.Fatalf("expected real host CPU/RAM/Disk/Load metrics preserved during Xray crash, got %+v", snap)
+	}
+	if len(snap.UserTraffic) != 0 {
+		t.Fatalf("expected empty UserTraffic when Xray is stopped, got %+v", snap.UserTraffic)
+	}
+
+	// Verify Collector + AlertEngine fires ONLY xray_down (NOT false node_down or ip_unhealthy).
+	alertStore := &alertCaptureStore{
+		rules: []metrics.AlertRule{
+			{ID: 1, Name: "Node Down", Metric: metrics.MetricNodeDown, Operator: metrics.OpEQ, Threshold: 1, DurationSec: 0, Severity: "critical", Enabled: true},
+			{ID: 2, Name: "Xray Down", Metric: metrics.MetricXrayDown, Operator: metrics.OpEQ, Threshold: 1, DurationSec: 0, Severity: "critical", Enabled: true},
+			{ID: 3, Name: "IP Unhealthy", Metric: metrics.MetricIPUnhealthy, Operator: metrics.OpEQ, Threshold: 1, DurationSec: 0, Severity: "warning", Enabled: true},
+		},
+	}
+	alertEngine, err := metrics.NewAlertEngine(alertStore, nil, metrics.WithClock(clock))
+	if err != nil {
+		t.Fatalf("NewAlertEngine: %v", err)
+	}
+	collector, err := metrics.NewCollector(
+		metrics.CollectorConfig{PollInterval: 15 * time.Second, NodeTimeout: 5 * time.Second, Clock: clock},
+		syncer,
+		noopSampleStore{},
+		syncer,
+		alertEngine,
+	)
+	if err != nil {
+		t.Fatalf("NewCollector: %v", err)
+	}
+	if _, err := collector.CollectOnce(ctx); err != nil {
+		t.Fatalf("CollectOnce: %v", err)
+	}
+
+	activeAlerts, _ := alertStore.ListActiveAlertEvents(ctx)
+	if len(activeAlerts) != 1 || activeAlerts[0].RuleID != 2 {
+		t.Fatalf("expected ONLY xray_down (rule 2) to fire during Xray crash, got %+v", activeAlerts)
+	}
+
+	// When Xray IS running and gRPC fails, FetchNodeSnapshot MUST fail (502 preserved).
+	exitAgent.runner.setRunning(true)
+	if _, err := syncer.FetchNodeSnapshot(ctx, metrics.NodeTarget{
+		ID:      exitNode.ID,
+		Name:    exitNode.Name,
+		Role:    exitNode.Role,
+		Enabled: true,
+	}); err == nil {
+		t.Fatal("expected FetchNodeSnapshot error when Xray is running but gRPC QueryUserTraffic fails")
+	}
+}
+
+func TestReconcileDriftNoRestartOnUserOnlyChangesAndFullRestartOnStructuralOrDown(t *testing.T) {
+	ctx := context.Background()
+	st := openTestStore(t)
+	box := testCryptoBox(t)
+	now := time.Date(2026, 11, 26, 16, 0, 0, 0, time.UTC)
+	clock := func() time.Time { return now }
+
+	ca, err := pki.InitCA()
+	if err != nil {
+		t.Fatalf("InitCA: %v", err)
+	}
+	cliCert, err := pki.IssueClientCert(ca)
+	if err != nil {
+		t.Fatalf("IssueClientCert: %v", err)
+	}
+
+	exitAgent := startRealMTLSAgent(t, ca, "exit-1", "exit", nil, nil, "", clock)
+	relayAgent := startRealMTLSAgent(t, ca, "relay-1", "relay", nil, nil, "", clock)
+
+	exitPriv, exitPub, exitSID := testRealityKeyPair(t)
+	exitPrivEnc, _ := box.EncryptString(exitPriv)
+	relayPriv, relayPub, relaySID := testRealityKeyPair(t)
+	relayPrivEnc, _ := box.EncryptString(relayPriv)
+
+	exitNode := &store.Node{
+		Name:                 "exit-1",
+		Role:                 "exit",
+		AgentAddr:            exitAgent.addr,
+		PublicIPv4:           "198.51.100.10",
+		RealityMode:          "self_steal",
+		RealitySNI:           "exit.example.com",
+		CoverTLSPort:         9443,
+		ExitSNIMux:           true,
+		DirectPort:           8443,
+		TransitPort:          8444,
+		RealityPrivateKeyEnc: exitPrivEnc,
+		RealityPublicKey:     exitPub,
+		RealityShortID:       exitSID,
+		Enabled:              true,
+	}
+	relayNode := &store.Node{
+		Name:                 "relay-1",
+		Role:                 "relay",
+		AgentAddr:            relayAgent.addr,
+		PublicIPv4:           "192.0.2.10",
+		RealityMode:          "self_steal",
+		RealitySNI:           "relay.example.com",
+		CoverTLSPort:         9443,
+		RealityPrivateKeyEnc: relayPrivEnc,
+		RealityPublicKey:     relayPub,
+		RealityShortID:       relaySID,
+		Enabled:              true,
+	}
+	if err := st.CreateNode(ctx, exitNode); err != nil {
+		t.Fatalf("CreateNode exit: %v", err)
+	}
+	if err := st.CreateNode(ctx, relayNode); err != nil {
+		t.Fatalf("CreateNode relay: %v", err)
+	}
+	if err := st.UpsertEgressSlot(ctx, &store.EgressSlot{Slot: 0, Mode: "direct", TransitUUID: testUUID(t), Label: "Direct"}); err != nil {
+		t.Fatalf("UpsertEgressSlot: %v", err)
+	}
+
+	alice := &store.User{
+		Username:    "alice",
+		VLESSUUID:   testUUID(t),
+		SubToken:    testSubToken(t),
+		Status:      "active",
+		AllowDirect: true,
+		CreatedAt:   now,
+	}
+	if err := st.CreateUser(ctx, alice); err != nil {
+		t.Fatalf("CreateUser(alice): %v", err)
+	}
+
+	factory, err := NewMTLSClientFactory(ca.CertPEM, cliCert.CertPEM, cliCert.KeyPEM, 5*time.Second)
+	if err != nil {
+		t.Fatalf("NewMTLSClientFactory: %v", err)
+	}
+	syncer, err := NewClusterSyncer(SyncerConfig{
+		Store:         st,
+		Box:           box,
+		ClientFactory: factory,
+		Clock:         clock,
+	})
+	if err != nil {
+		t.Fatalf("NewClusterSyncer: %v", err)
+	}
+	t.Cleanup(syncer.Close)
+
+	// Initial full ReconcileCluster establishes baseline (1 restart per node).
+	if err := syncer.ReconcileCluster(ctx); err != nil {
+		t.Fatalf("ReconcileCluster: %v", err)
+	}
+	exitRestarts := exitAgent.runner.restartCount()
+	relayRestarts := relayAgent.runner.restartCount()
+
+	// 1. User create + disable + ReconcileDrift MUST update on-disk config.json & live users with 0 Xray restarts!
+	bob := &store.User{
+		Username:    "bob",
+		VLESSUUID:   testUUID(t),
+		SubToken:    testSubToken(t),
+		Status:      "active",
+		AllowDirect: true,
+		CreatedAt:   now,
+	}
+	if err := st.CreateUser(ctx, bob); err != nil {
+		t.Fatalf("CreateUser(bob): %v", err)
+	}
+	alice.Status = "disabled"
+	if err := st.UpdateUser(ctx, alice); err != nil {
+		t.Fatalf("UpdateUser(alice disabled): %v", err)
+	}
+	if err := syncer.SyncUsersLive(ctx); err != nil {
+		t.Fatalf("SyncUsersLive: %v", err)
+	}
+
+	if err := syncer.ReconcileDrift(ctx); err != nil {
+		t.Fatalf("ReconcileDrift (user CRUD): %v", err)
+	}
+	if exitAgent.runner.restartCount() != exitRestarts || relayAgent.runner.restartCount() != relayRestarts {
+		t.Fatalf("user-only ReconcileDrift must trigger 0 restarts: exit=%d/%d relay=%d/%d",
+			exitAgent.runner.restartCount(), exitRestarts, relayAgent.runner.restartCount(), relayRestarts)
+	}
+	for _, tc := range []struct {
+		name string
+		raw  string
+	}{
+		{"exit", string(exitAgent.runner.lastConfig())},
+		{"relay", string(relayAgent.runner.lastConfig())},
+	} {
+		if !strings.Contains(tc.raw, `"bob"`) || strings.Contains(tc.raw, `"alice"`) {
+			t.Fatalf("%s on-disk config not updated for user-only drift: %s", tc.name, tc.raw)
+		}
+	}
+	if _, ok := exitAgent.syncer.Snapshot()["direct-v4"]["bob"]; !ok {
+		t.Fatalf("expected bob active in exit live user syncer")
+	}
+	if _, ok := exitAgent.syncer.Snapshot()["direct-v4"]["alice"]; ok {
+		t.Fatalf("expected disabled alice absent in exit live user syncer")
+	}
+
+	// 2. Cold-boot syncer (empty in-memory structural hash cache):
+	//    - First ReconcileDrift sees matching config_hash -> seeds baseline with 0 restarts!
+	//    - Subsequent user addition + ReconcileDrift ALSO triggers 0 restarts!
+	coldSyncer, err := NewClusterSyncer(SyncerConfig{
+		Store:         st,
+		Box:           box,
+		ClientFactory: factory,
+		Clock:         clock,
+	})
+	if err != nil {
+		t.Fatalf("NewClusterSyncer(cold): %v", err)
+	}
+	if err := coldSyncer.ReconcileDrift(ctx); err != nil {
+		t.Fatalf("coldSyncer.ReconcileDrift(steady): %v", err)
+	}
+	carol := &store.User{
+		Username:    "carol",
+		VLESSUUID:   testUUID(t),
+		SubToken:    testSubToken(t),
+		Status:      "active",
+		AllowDirect: true,
+		CreatedAt:   now,
+	}
+	if err := st.CreateUser(ctx, carol); err != nil {
+		t.Fatalf("CreateUser(carol): %v", err)
+	}
+	if err := coldSyncer.ReconcileDrift(ctx); err != nil {
+		t.Fatalf("coldSyncer.ReconcileDrift(user add): %v", err)
+	}
+	if exitAgent.runner.restartCount() != exitRestarts || relayAgent.runner.restartCount() != relayRestarts {
+		t.Fatalf("cold-boot seeded user-only ReconcileDrift must trigger 0 restarts: exit=%d/%d relay=%d/%d",
+			exitAgent.runner.restartCount(), exitRestarts, relayAgent.runner.restartCount(), relayRestarts)
+	}
+	if !strings.Contains(string(exitAgent.runner.lastConfig()), `"carol"`) || !strings.Contains(string(relayAgent.runner.lastConfig()), `"carol"`) {
+		t.Fatalf("expected carol persisted on disk without restart")
+	}
+
+	// 3. Structural change (relay CoverTLSPort changed) MUST trigger full ApplyConfig with restart on relay ONLY!
+	relayNode.CoverTLSPort = 9444
+	if err := st.UpdateNode(ctx, relayNode); err != nil {
+		t.Fatalf("UpdateNode relay CoverTLSPort: %v", err)
+	}
+	if err := coldSyncer.ReconcileDrift(ctx); err != nil {
+		t.Fatalf("coldSyncer.ReconcileDrift(structural): %v", err)
+	}
+	if exitAgent.runner.restartCount() != exitRestarts {
+		t.Fatalf("exit must not restart when only relay structural config changed: %d vs %d", exitAgent.runner.restartCount(), exitRestarts)
+	}
+	if relayAgent.runner.restartCount() != relayRestarts+1 {
+		t.Fatalf("relay must restart once on structural config change: got %d want %d", relayAgent.runner.restartCount(), relayRestarts+1)
+	}
+	relayRestarts = relayAgent.runner.restartCount()
+
+	// 4. Stopped Xray MUST trigger full ApplyConfig with restart even when structural & full config match!
+	exitAgent.runner.mu.Lock()
+	exitAgent.runner.running = false
+	exitAgent.runner.recoverOnRestart = true
+	exitAgent.runner.mu.Unlock()
+	if err := coldSyncer.ReconcileDrift(ctx); err != nil {
+		t.Fatalf("coldSyncer.ReconcileDrift(stopped xray): %v", err)
+	}
+	if exitAgent.runner.restartCount() != exitRestarts+1 {
+		t.Fatalf("stopped Xray must trigger full restart: got %d want %d", exitAgent.runner.restartCount(), exitRestarts+1)
+	}
+	if relayAgent.runner.restartCount() != relayRestarts {
+		t.Fatalf("healthy relay must not restart when only exit Xray was stopped: got %d want %d", relayAgent.runner.restartCount(), relayRestarts)
+	}
+	exitRestarts = exitAgent.runner.restartCount()
+
+	// 5. Cold boot with drifted disk hash (unknown structural baseline) must fail closed with full restart!
+	dave := &store.User{
+		Username:    "dave",
+		VLESSUUID:   testUUID(t),
+		SubToken:    testSubToken(t),
+		Status:      "active",
+		AllowDirect: true,
+		CreatedAt:   now,
+	}
+	if err := st.CreateUser(ctx, dave); err != nil {
+		t.Fatalf("CreateUser(dave): %v", err)
+	}
+	coldDriftedSyncer, err := NewClusterSyncer(SyncerConfig{
+		Store:         st,
+		Box:           box,
+		ClientFactory: factory,
+		Clock:         clock,
+	})
+	if err != nil {
+		t.Fatalf("NewClusterSyncer(coldDrifted): %v", err)
+	}
+	if err := coldDriftedSyncer.ReconcileDrift(ctx); err != nil {
+		t.Fatalf("coldDriftedSyncer.ReconcileDrift: %v", err)
+	}
+	if exitAgent.runner.restartCount() != exitRestarts+1 || relayAgent.runner.restartCount() != relayRestarts+1 {
+		t.Fatalf("cold-boot unknown drifted baseline must fail closed with full restart: exit=%d/%d relay=%d/%d",
+			exitAgent.runner.restartCount(), exitRestarts+1, relayAgent.runner.restartCount(), relayRestarts+1)
 	}
 }

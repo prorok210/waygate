@@ -123,6 +123,15 @@ type ClusterSyncer struct {
 
 	syncMu  sync.Mutex
 	quotaMu sync.Mutex
+
+	nodeStateMu  sync.Mutex
+	appliedNodes map[int64]nodeAppliedConfig
+}
+
+type nodeAppliedConfig struct {
+	agentAddr      string
+	fullHash       string
+	structuralHash string
 }
 
 // NewClusterSyncer validates cfg fail-closed and constructs a ClusterSyncer.
@@ -159,6 +168,7 @@ func NewClusterSyncer(cfg SyncerConfig) (*ClusterSyncer, error) {
 		defaultRelayLabel: cfg.DefaultRelayLabel,
 		defaultExitLabel:  cfg.DefaultExitLabel,
 		resolveIPs:        cfg.ResolveIPs,
+		appliedNodes:      make(map[int64]nodeAppliedConfig),
 	}, nil
 }
 
@@ -173,9 +183,14 @@ func (s *ClusterSyncer) Close() {
 }
 
 // EvictNodeClient evicts any cached mTLS agent client for addr when the underlying
-// client factory supports eviction (e.g. after node address update or deletion).
+// client factory supports eviction (e.g. after node address update or deletion),
+// and drops tracked per-node structural hash state for that address.
 func (s *ClusterSyncer) EvictNodeClient(addr string) {
-	if s == nil || s.clientFactory == nil || strings.TrimSpace(addr) == "" {
+	if s == nil || strings.TrimSpace(addr) == "" {
+		return
+	}
+	s.evictAppliedConfigByAddr(addr)
+	if s.clientFactory == nil {
 		return
 	}
 	if evictor, ok := s.clientFactory.(interface{ Evict(string) }); ok {
@@ -183,10 +198,98 @@ func (s *ClusterSyncer) EvictNodeClient(addr string) {
 	}
 }
 
+func (s *ClusterSyncer) recordAppliedConfig(nodeID int64, agentAddr, fullHash, structuralHash string) {
+	if s == nil || nodeID <= 0 || fullHash == "" || structuralHash == "" {
+		return
+	}
+	s.nodeStateMu.Lock()
+	if s.appliedNodes == nil {
+		s.appliedNodes = make(map[int64]nodeAppliedConfig)
+	}
+	s.appliedNodes[nodeID] = nodeAppliedConfig{
+		agentAddr:      strings.TrimSpace(agentAddr),
+		fullHash:       strings.ToLower(strings.TrimSpace(fullHash)),
+		structuralHash: strings.ToLower(strings.TrimSpace(structuralHash)),
+	}
+	s.nodeStateMu.Unlock()
+}
+
+func (s *ClusterSyncer) getAppliedConfig(nodeID int64) (nodeAppliedConfig, bool) {
+	if s == nil || nodeID <= 0 {
+		return nodeAppliedConfig{}, false
+	}
+	s.nodeStateMu.Lock()
+	defer s.nodeStateMu.Unlock()
+	st, ok := s.appliedNodes[nodeID]
+	return st, ok
+}
+
+func (s *ClusterSyncer) clearAppliedConfig(nodeID int64) {
+	if s == nil || nodeID <= 0 {
+		return
+	}
+	s.nodeStateMu.Lock()
+	delete(s.appliedNodes, nodeID)
+	s.nodeStateMu.Unlock()
+}
+
+func (s *ClusterSyncer) evictAppliedConfigByAddr(addr string) {
+	trimmed := strings.TrimSpace(addr)
+	if trimmed == "" {
+		return
+	}
+	s.nodeStateMu.Lock()
+	for id, st := range s.appliedNodes {
+		if st.agentAddr == trimmed {
+			delete(s.appliedNodes, id)
+		}
+	}
+	s.nodeStateMu.Unlock()
+}
+
+func (s *ClusterSyncer) isUserOnlyDrift(nodeID int64, agentAddr, reportedHash, desiredStructuralHash string) bool {
+	if nodeID <= 0 || reportedHash == "" || desiredStructuralHash == "" {
+		return false
+	}
+	prev, ok := s.getAppliedConfig(nodeID)
+	if !ok {
+		return false
+	}
+	return prev.agentAddr == strings.TrimSpace(agentAddr) &&
+		strings.EqualFold(prev.fullHash, reportedHash) &&
+		strings.EqualFold(prev.structuralHash, desiredStructuralHash)
+}
+
 type renderedNodeConfig struct {
-	node store.Node
-	raw  []byte
-	hash string
+	node           store.Node
+	raw            []byte
+	hash           string
+	structuralHash string
+}
+
+// renderNodeConfig builds both the full canonical Xray config and its structural hash
+// (rendered with an empty user list, excluding live-synced client lists while preserving
+// all node, port, REALITY, slot, upstream, transit, and routing configuration).
+func renderNodeConfig(state xray.ClusterState, nodeName string) (wireRaw []byte, wireHash string, structuralHash string, err error) {
+	raw, _, err := xray.GenerateNodeConfig(state, nodeName)
+	if err != nil {
+		return nil, "", "", err
+	}
+	wireRaw, wireHash, err = canonicalWireConfig(raw)
+	if err != nil {
+		return nil, "", "", err
+	}
+	structState := state
+	structState.Users = nil
+	structRaw, _, err := xray.GenerateNodeConfig(structState, nodeName)
+	if err != nil {
+		return nil, "", "", err
+	}
+	_, structuralHash, err = canonicalWireConfig(structRaw)
+	if err != nil {
+		return nil, "", "", err
+	}
+	return wireRaw, wireHash, structuralHash, nil
 }
 
 // ReconcileCluster loads enabled nodes, users, egress slots, and active upstreams
@@ -232,33 +335,25 @@ func (s *ClusterSyncer) ReconcileCluster(ctx context.Context) error {
 	// Build and validate every enabled node's Xray JSON BEFORE pushing to any node (fail-closed).
 	renderedExits := make([]renderedNodeConfig, 0, len(exits))
 	for _, n := range exits {
-		raw, _, err := xray.GenerateNodeConfig(loaded.state, n.Name)
+		wireRaw, wireHash, structHash, err := renderNodeConfig(loaded.state, n.Name)
 		if err != nil {
 			return fmt.Errorf("sync: build exit config for %q: %w", n.Name, err)
 		}
-		wireRaw, wireHash, err := canonicalWireConfig(raw)
-		if err != nil {
-			return fmt.Errorf("sync: canonicalize exit config for %q: %w", n.Name, err)
-		}
-		renderedExits = append(renderedExits, renderedNodeConfig{node: n, raw: wireRaw, hash: wireHash})
+		renderedExits = append(renderedExits, renderedNodeConfig{node: n, raw: wireRaw, hash: wireHash, structuralHash: structHash})
 	}
 	renderedRelays := make([]renderedNodeConfig, 0, len(relays))
 	for _, n := range relays {
-		raw, _, err := xray.GenerateNodeConfig(loaded.state, n.Name)
+		wireRaw, wireHash, structHash, err := renderNodeConfig(loaded.state, n.Name)
 		if err != nil {
 			return fmt.Errorf("sync: build relay config for %q: %w", n.Name, err)
 		}
-		wireRaw, wireHash, err := canonicalWireConfig(raw)
-		if err != nil {
-			return fmt.Errorf("sync: canonicalize relay config for %q: %w", n.Name, err)
-		}
-		renderedRelays = append(renderedRelays, renderedNodeConfig{node: n, raw: wireRaw, hash: wireHash})
+		renderedRelays = append(renderedRelays, renderedNodeConfig{node: n, raw: wireRaw, hash: wireHash, structuralHash: structHash})
 	}
 
 	// Push ALL exit nodes BEFORE any relay node. Abort before relays if any exit fails.
 	var exitErrs []error
 	for _, item := range renderedExits {
-		if err := s.pushNodeConfig(ctx, item.node, item.raw, item.hash); err != nil {
+		if err := s.pushNodeConfigWithOptions(ctx, item.node, item.raw, item.hash, item.structuralHash, false); err != nil {
 			exitErrs = append(exitErrs, err)
 		}
 	}
@@ -268,7 +363,7 @@ func (s *ClusterSyncer) ReconcileCluster(ctx context.Context) error {
 
 	var relayErrs []error
 	for _, item := range renderedRelays {
-		if err := s.pushNodeConfig(ctx, item.node, item.raw, item.hash); err != nil {
+		if err := s.pushNodeConfigWithOptions(ctx, item.node, item.raw, item.hash, item.structuralHash, false); err != nil {
 			relayErrs = append(relayErrs, err)
 		}
 	}
@@ -300,15 +395,11 @@ func (s *ClusterSyncer) SyncNode(ctx context.Context, nodeID int64) (string, err
 	if err != nil {
 		return "", err
 	}
-	raw, _, err := xray.GenerateNodeConfig(loaded.state, node.Name)
+	wireRaw, wireHash, structHash, err := renderNodeConfig(loaded.state, node.Name)
 	if err != nil {
 		return "", fmt.Errorf("sync: build config for node %q: %w", node.Name, err)
 	}
-	wireRaw, wireHash, err := canonicalWireConfig(raw)
-	if err != nil {
-		return "", fmt.Errorf("sync: canonicalize config for node %q: %w", node.Name, err)
-	}
-	if err := s.pushNodeConfig(ctx, *node, wireRaw, wireHash); err != nil {
+	if err := s.pushNodeConfigWithOptions(ctx, *node, wireRaw, wireHash, structHash, false); err != nil {
 		return "", err
 	}
 	return wireHash, nil
@@ -467,27 +558,19 @@ func (s *ClusterSyncer) ReconcileDrift(ctx context.Context) error {
 	// Build and validate every enabled node's Xray JSON BEFORE querying/pushing any node (fail-closed).
 	renderedExits := make([]renderedNodeConfig, 0, len(exits))
 	for _, n := range exits {
-		raw, _, err := xray.GenerateNodeConfig(loaded.state, n.Name)
+		wireRaw, wireHash, structHash, err := renderNodeConfig(loaded.state, n.Name)
 		if err != nil {
 			return fmt.Errorf("sync: build exit config for %q: %w", n.Name, err)
 		}
-		wireRaw, wireHash, err := canonicalWireConfig(raw)
-		if err != nil {
-			return fmt.Errorf("sync: canonicalize exit config for %q: %w", n.Name, err)
-		}
-		renderedExits = append(renderedExits, renderedNodeConfig{node: n, raw: wireRaw, hash: wireHash})
+		renderedExits = append(renderedExits, renderedNodeConfig{node: n, raw: wireRaw, hash: wireHash, structuralHash: structHash})
 	}
 	renderedRelays := make([]renderedNodeConfig, 0, len(relays))
 	for _, n := range relays {
-		raw, _, err := xray.GenerateNodeConfig(loaded.state, n.Name)
+		wireRaw, wireHash, structHash, err := renderNodeConfig(loaded.state, n.Name)
 		if err != nil {
 			return fmt.Errorf("sync: build relay config for %q: %w", n.Name, err)
 		}
-		wireRaw, wireHash, err := canonicalWireConfig(raw)
-		if err != nil {
-			return fmt.Errorf("sync: canonicalize relay config for %q: %w", n.Name, err)
-		}
-		renderedRelays = append(renderedRelays, renderedNodeConfig{node: n, raw: wireRaw, hash: wireHash})
+		renderedRelays = append(renderedRelays, renderedNodeConfig{node: n, raw: wireRaw, hash: wireHash, structuralHash: structHash})
 	}
 
 	// Reconcile ALL exit nodes strictly BEFORE any relay node.
@@ -536,17 +619,34 @@ func (s *ClusterSyncer) reconcileNodeDriftLocked(ctx context.Context, loaded *lo
 	reportedHash := firstNonEmpty(health.ConfigHash, item.node.LastConfigHash)
 	_ = s.store.UpdateNodeRuntimeStatus(ctx, item.node.ID, now, ver, reportedHash)
 
-	hashDrifted := !strings.EqualFold(strings.TrimSpace(health.ConfigHash), item.hash)
+	healthHash := strings.TrimSpace(health.ConfigHash)
+	hashDrifted := !strings.EqualFold(healthHash, item.hash)
 	xrayDown := !health.XrayRunning
-	clearErrOnLive := true
-	if xrayDown || hashDrifted {
-		if err := s.pushNodeConfig(ctx, item.node, item.raw, item.hash); err != nil {
+
+	if !xrayDown && !hashDrifted {
+		// Disk config matches desired config and Xray is running: seed/refresh tracked
+		// structural baseline (e.g. after waygated cold boot) and reconcile live users only.
+		s.recordAppliedConfig(item.node.ID, item.node.AgentAddr, item.hash, item.structuralHash)
+		return s.pushNodeUsersLiveLocked(ctx, loaded, item.node, true)
+	}
+
+	// When Xray is running and structural configuration is unchanged (only live-synced
+	// client lists drifted since the last known disk hash), reconcile live users via gRPC
+	// and persist the updated config.json on disk with NoRestart: true so user CRUD and
+	// quota transitions never trigger disruptive Xray restarts.
+	if !xrayDown && hashDrifted && s.isUserOnlyDrift(item.node.ID, item.node.AgentAddr, healthHash, item.structuralHash) {
+		if err := s.pushNodeUsersLiveLocked(ctx, loaded, item.node, false); err != nil {
 			return err
 		}
-		// pushNodeConfig already persisted exact last_error ("" or apply warning).
-		clearErrOnLive = false
+		return s.pushNodeConfigWithOptions(ctx, item.node, item.raw, item.hash, item.structuralHash, true)
 	}
-	return s.pushNodeUsersLiveLocked(ctx, loaded, item.node, clearErrOnLive)
+
+	// Xray is stopped, structural config changed, or disk baseline is unknown: push full config with restart.
+	if err := s.pushNodeConfigWithOptions(ctx, item.node, item.raw, item.hash, item.structuralHash, false); err != nil {
+		return err
+	}
+	// pushNodeConfigWithOptions already persisted exact last_error ("" or apply warning).
+	return s.pushNodeUsersLiveLocked(ctx, loaded, item.node, false)
 }
 
 // RestartNode triggers POST /agent/v1/xray/restart on the specified node serialized under
@@ -820,7 +920,7 @@ func (s *ClusterSyncer) FetchNodeSnapshot(ctx context.Context, target metrics.No
 	}, nil
 }
 
-func (s *ClusterSyncer) pushNodeConfig(ctx context.Context, node store.Node, rawCfg []byte, cfgHash string) error {
+func (s *ClusterSyncer) pushNodeConfigWithOptions(ctx context.Context, node store.Node, rawCfg []byte, cfgHash, structuralHash string, noRestart bool) error {
 	client, err := s.clientFactory.ClientForNode(node)
 	if err != nil {
 		_ = s.recordNodeTransportError(ctx, node, err)
@@ -831,6 +931,7 @@ func (s *ClusterSyncer) pushNodeConfig(ctx context.Context, node store.Node, raw
 	resp, err := client.ApplyConfig(rpcCtx, &proto.ApplyConfigRequest{
 		ConfigJSON:   json.RawMessage(rawCfg),
 		ExpectedHash: cfgHash,
+		NoRestart:    noRestart,
 	})
 	cancel()
 	if err != nil {
@@ -843,6 +944,9 @@ func (s *ClusterSyncer) pushNodeConfig(ctx context.Context, node store.Node, raw
 	appliedHash := firstNonEmpty(resp.ConfigHash, node.LastConfigHash)
 
 	if !resp.Applied {
+		if prev, ok := s.getAppliedConfig(node.ID); ok && !strings.EqualFold(prev.fullHash, strings.TrimSpace(resp.ConfigHash)) {
+			s.clearAppliedConfig(node.ID)
+		}
 		msg := sanitizeSyncText(resp.Error)
 		if msg == "" {
 			msg = "agent rejected xray config"
@@ -851,10 +955,13 @@ func (s *ClusterSyncer) pushNodeConfig(ctx context.Context, node store.Node, raw
 		return fmt.Errorf("%w: node %q (rolled_back=%t): %s", ErrConfigApplyFailed, node.Name, resp.RolledBack, msg)
 	}
 	if !strings.EqualFold(resp.ConfigHash, cfgHash) {
+		s.clearAppliedConfig(node.ID)
 		msg := "agent applied config hash mismatch"
 		_ = s.store.UpdateNodeStatus(ctx, node.ID, now, ver, appliedHash, msg)
 		return fmt.Errorf("%w: node %q: %s", ErrConfigApplyFailed, node.Name, msg)
 	}
+
+	s.recordAppliedConfig(node.ID, node.AgentAddr, cfgHash, structuralHash)
 
 	warnErr := sanitizeSyncText(resp.Error)
 	if err := s.store.UpdateNodeStatus(ctx, node.ID, now, ver, cfgHash, warnErr); err != nil {

@@ -678,3 +678,175 @@ func TestServerMetricsMonotonicDeltaErrorAndFailedWrite(t *testing.T) {
 		t.Fatalf("expected empty UserTraffic when grpc is nil, got %+v", nilResp.UserTraffic)
 	}
 }
+
+func TestServerMetricsStoppedXrayAndNoRestartPreservesTrafficBaseline(t *testing.T) {
+	bundle := makeTestPKIBundle(t)
+	now := time.Date(2026, 11, 26, 12, 0, 0, 0, time.UTC)
+
+	procDir := t.TempDir()
+	writeProcFixtures(
+		t,
+		procDir,
+		"cpu  200 0 100 700 0 0 0 0\n",
+		"MemTotal: 4096000 kB\nMemAvailable: 1024000 kB\n",
+		"h1\nh2\neth0: 4096 10 0 0 0 0 0 0 8192 10 0 0 0 0 0 0\n",
+		"0.75 0.50 0.25 1/80 123\n",
+		"3600.0 7000.0\n",
+	)
+	sysMetrics := NewSysMetricsCollector(SysMetricsConfig{
+		ProcRoot: procDir,
+		Clock:    func() time.Time { return now },
+		DiskStatFunc: func(string) (uint64, uint64, error) {
+			return 20 << 30, 100 << 30, nil
+		},
+	})
+
+	runner := &inspectableMockXrayRunner{
+		mockXrayRunner: mockXrayRunner{running: true, version: "25.2.0"},
+		instanceID:     "inv-1:100:10",
+	}
+	xrayMgr, err := NewXrayManager(XrayManagerConfig{
+		ConfigPath:          filepath.Join(t.TempDir(), "state", "config.json"),
+		Runner:              runner,
+		HealthCheckAttempts: 1,
+		HealthCheckInterval: time.Millisecond,
+	})
+	if err != nil {
+		t.Fatalf("NewXrayManager: %v", err)
+	}
+
+	mockGRPC := &mockGRPCClient{
+		traffic: []proto.UserTrafficDelta{
+			{Email: "alice@example.com", UplinkBytes: 1000, DownlinkBytes: 2000},
+		},
+	}
+
+	srv, err := NewServer(ServerConfig{
+		ListenAddr:  "127.0.0.1:9223",
+		Role:        "exit",
+		TLSConfig:   bundle.serverTLS,
+		XrayManager: xrayMgr,
+		GRPCClient:  mockGRPC,
+		SysMetrics:  sysMetrics,
+		Clock:       func() time.Time { return now },
+	})
+	if err != nil {
+		t.Fatalf("NewServer: %v", err)
+	}
+
+	getMetrics := func() (*httptest.ResponseRecorder, proto.MetricsResponse) {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodGet, proto.PathMetrics, nil)
+		rec := httptest.NewRecorder()
+		srv.Handler().ServeHTTP(rec, req)
+		var resp proto.MetricsResponse
+		if rec.Code == http.StatusOK {
+			if err := proto.DecodeStrict(rec.Body, &resp, 64<<10); err != nil {
+				t.Fatalf("decode metrics response: %v", err)
+			}
+		}
+		return rec, resp
+	}
+
+	// 1. Seed initial config and record initial traffic baseline.
+	cfg1 := sampleConfigV1()
+	applyReq1, _ := json.Marshal(proto.ApplyConfigRequest{
+		ConfigJSON:   json.RawMessage(cfg1),
+		ExpectedHash: sha256Hex(cfg1),
+	})
+	recApply1 := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(recApply1, httptest.NewRequest(http.MethodPut, proto.PathXrayConfig, bytes.NewReader(applyReq1)))
+	if recApply1.Code != http.StatusOK {
+		t.Fatalf("ApplyConfig v1 status = %d body=%s", recApply1.Code, recApply1.Body.String())
+	}
+
+	rec, resp := getMetrics()
+	if rec.Code != http.StatusOK || len(resp.UserTraffic) != 1 || resp.UserTraffic[0].UplinkBytes != 1000 {
+		t.Fatalf("initial metrics poll = (%d, %+v)", rec.Code, resp)
+	}
+
+	// 2. ApplyConfig with NoRestart: true MUST NOT restart Xray and MUST NOT reset trafficTracker!
+	runner.mu.Lock()
+	restartsBefore := runner.restartCalls
+	runner.mu.Unlock()
+
+	cfg2 := sampleConfigV2()
+	applyReq2, _ := json.Marshal(proto.ApplyConfigRequest{
+		ConfigJSON:   json.RawMessage(cfg2),
+		ExpectedHash: sha256Hex(cfg2),
+		NoRestart:    true,
+	})
+	recApply2 := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(recApply2, httptest.NewRequest(http.MethodPut, proto.PathXrayConfig, bytes.NewReader(applyReq2)))
+	if recApply2.Code != http.StatusOK {
+		t.Fatalf("ApplyConfig(NoRestart) status = %d body=%s", recApply2.Code, recApply2.Body.String())
+	}
+	var applyResp2 proto.ApplyConfigResponse
+	if err := proto.DecodeStrict(recApply2.Body, &applyResp2, 64<<10); err != nil {
+		t.Fatalf("decode ApplyConfig(NoRestart): %v", err)
+	}
+	if !applyResp2.Applied || applyResp2.ConfigHash != sha256Hex(cfg2) {
+		t.Fatalf("unexpected ApplyConfig(NoRestart) response: %+v", applyResp2)
+	}
+	runner.mu.Lock()
+	restartsAfter := runner.restartCalls
+	runner.mu.Unlock()
+	if restartsAfter != restartsBefore {
+		t.Fatalf("NoRestart apply restarted Xray: before=%d after=%d", restartsBefore, restartsAfter)
+	}
+
+	// Cumulative counters advance by +250/+300; because trafficTracker was NOT reset, delta must be exact (250, 300), not (1250, 2300)!
+	mockGRPC.mu.Lock()
+	mockGRPC.traffic = []proto.UserTrafficDelta{
+		{Email: "alice@example.com", UplinkBytes: 1250, DownlinkBytes: 2300},
+	}
+	mockGRPC.mu.Unlock()
+
+	rec, resp = getMetrics()
+	if rec.Code != http.StatusOK || len(resp.UserTraffic) != 1 || resp.UserTraffic[0].UplinkBytes != 250 || resp.UserTraffic[0].DownlinkBytes != 300 {
+		t.Fatalf("metrics after NoRestart apply = (%d, %+v), want delta (250, 300)", rec.Code, resp)
+	}
+
+	// 3. When Xray is stopped (!XrayRunning), /metrics skips gRPC entirely and returns 200 OK with real host telemetry.
+	runner.mu.Lock()
+	runner.running = false
+	runner.mu.Unlock()
+	mockGRPC.mu.Lock()
+	mockGRPC.trafficErr = errors.New("dial tcp 127.0.0.1:10085: connection refused")
+	callsBeforeStopped := mockGRPC.queryCalls
+	mockGRPC.mu.Unlock()
+
+	rec, resp = getMetrics()
+	if rec.Code != http.StatusOK {
+		t.Fatalf("stopped Xray /metrics status = %d, want 200; body=%s", rec.Code, rec.Body.String())
+	}
+	if resp.System.MemTotalBytes == 0 || resp.System.MemUsedBytes == 0 || resp.System.DiskUsedPct <= 0 || resp.System.Load1 != 0.75 {
+		t.Fatalf("stopped Xray /metrics missing real host telemetry: %+v", resp.System)
+	}
+	if len(resp.UserTraffic) != 0 {
+		t.Fatalf("stopped Xray /metrics expected empty UserTraffic, got %+v", resp.UserTraffic)
+	}
+	mockGRPC.mu.Lock()
+	callsAfterStopped := mockGRPC.queryCalls
+	mockGRPC.mu.Unlock()
+	if callsAfterStopped != callsBeforeStopped {
+		t.Fatalf("stopped Xray /metrics must skip gRPC call, queryCalls went %d -> %d", callsBeforeStopped, callsAfterStopped)
+	}
+
+	// 4. When Xray IS running and gRPC still fails, /metrics MUST continue returning 502 xray_grpc_error.
+	runner.mu.Lock()
+	runner.running = true
+	runner.mu.Unlock()
+
+	rec, _ = getMetrics()
+	if rec.Code != http.StatusBadGateway {
+		t.Fatalf("running Xray with failing gRPC status = %d, want 502; body=%s", rec.Code, rec.Body.String())
+	}
+	var errEnv proto.ErrorResponse
+	if err := proto.DecodeStrict(rec.Body, &errEnv, 4096); err != nil {
+		t.Fatalf("decode 502 ErrorResponse: %v", err)
+	}
+	if errEnv.Code != "xray_grpc_error" {
+		t.Fatalf("expected xray_grpc_error, got %+v", errEnv)
+	}
+}

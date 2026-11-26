@@ -516,13 +516,14 @@ func NewApp(cfg *config.Config, opts ...AppOption) (*App, error) {
 			monitor:  ipMonitor,
 			rotation: rotationMgr,
 		},
-		SubPreviewer: subPreviewer,
-		SubBaseURL:   cfgCopy.SubBaseURL,
-		SubPrefix:    subPrefix,
-		WebFS:        webFS,
-		WebEmbedded:  &webEmbedded,
-		ResolveIPs:   resolveIPs,
-		Now:          clock,
+		SubPreviewer:       subPreviewer,
+		SubBaseURL:         cfgCopy.SubBaseURL,
+		SubPrefix:          subPrefix,
+		WebFS:              webFS,
+		WebEmbedded:        &webEmbedded,
+		ResolveIPs:         resolveIPs,
+		ResetMonitorTarget: ipMonitor.ResetTarget,
+		Now:                clock,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("waygated: init admin server: %w", err)

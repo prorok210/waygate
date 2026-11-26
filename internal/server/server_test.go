@@ -2509,3 +2509,77 @@ func TestRouteIPChecksMultiNodeSortedAndFiltered(t *testing.T) {
 		t.Fatalf("unexpected filtered checks: %+v", filtResp.Items)
 	}
 }
+
+func TestNodePatchDisableAndDeleteResetMonitorTargets(t *testing.T) {
+	type resetCall struct {
+		nodeID int64
+		ip     string
+	}
+	var resets []resetCall
+	env := newTestEnv(t, func(cfg *Config) {
+		cfg.ResetMonitorTarget = func(nodeID int64, ip string) {
+			resets = append(resets, resetCall{nodeID: nodeID, ip: ip})
+		}
+	})
+	sess := env.login(t)
+
+	rec := env.doReq(http.MethodPost, "/api/v1/nodes", map[string]any{
+		"name":        "exit-mon",
+		"role":        "exit",
+		"agent_addr":  "10.250.0.21:9223",
+		"public_ipv4": "198.51.100.10",
+		"public_ipv6": "2001:db8::10",
+	}, sess)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create node: %d %s", rec.Code, rec.Body.String())
+	}
+	var node NodeDTO
+	_ = json.Unmarshal(rec.Body.Bytes(), &node)
+	idStr := strconv.FormatInt(node.ID, 10)
+
+	// 1. Non-IP patch while enabled must NOT reset monitor targets.
+	if r := env.doReq(http.MethodPatch, "/api/v1/nodes/"+idStr, map[string]any{"host_label_base": "Renamed"}, sess); r.Code != http.StatusOK {
+		t.Fatalf("patch label: %d %s", r.Code, r.Body.String())
+	}
+	if len(resets) != 0 {
+		t.Fatalf("expected no monitor reset on label-only patch, got %+v", resets)
+	}
+
+	// 2. Changing public_ipv4 resets the retired IPv4 only.
+	if r := env.doReq(http.MethodPatch, "/api/v1/nodes/"+idStr, map[string]any{"public_ipv4": "198.51.100.20"}, sess); r.Code != http.StatusOK {
+		t.Fatalf("patch public_ipv4: %d %s", r.Code, r.Body.String())
+	}
+	if len(resets) != 1 || resets[0] != (resetCall{nodeID: node.ID, ip: "198.51.100.10"}) {
+		t.Fatalf("expected retired IPv4 reset, got %+v", resets)
+	}
+
+	// 3. Changing public_ipv6 resets the retired IPv6 only.
+	if r := env.doReq(http.MethodPatch, "/api/v1/nodes/"+idStr, map[string]any{"public_ipv6": "2001:db8::20"}, sess); r.Code != http.StatusOK {
+		t.Fatalf("patch public_ipv6: %d %s", r.Code, r.Body.String())
+	}
+	if len(resets) != 2 || resets[1] != (resetCall{nodeID: node.ID, ip: "2001:db8::10"}) {
+		t.Fatalf("expected retired IPv6 reset, got %+v", resets)
+	}
+
+	// 4. Disabling node resets both active public IPs.
+	resets = nil
+	if r := env.doReq(http.MethodPatch, "/api/v1/nodes/"+idStr, map[string]any{"enabled": false}, sess); r.Code != http.StatusOK {
+		t.Fatalf("patch enabled=false: %d %s", r.Code, r.Body.String())
+	}
+	wantDisable := []resetCall{
+		{nodeID: node.ID, ip: "198.51.100.20"},
+		{nodeID: node.ID, ip: "2001:db8::20"},
+	}
+	if len(resets) != len(wantDisable) || resets[0] != wantDisable[0] || resets[1] != wantDisable[1] {
+		t.Fatalf("expected both active IPs reset on disable, got %+v", resets)
+	}
+
+	// 5. Deleting node resets both public IPs.
+	resets = nil
+	if r := env.doReq(http.MethodDelete, "/api/v1/nodes/"+idStr, nil, sess); r.Code != http.StatusOK {
+		t.Fatalf("delete node: %d %s", r.Code, r.Body.String())
+	}
+	if len(resets) != len(wantDisable) || resets[0] != wantDisable[0] || resets[1] != wantDisable[1] {
+		t.Fatalf("expected both IPs reset on delete, got %+v", resets)
+	}
+}
