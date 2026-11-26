@@ -8,8 +8,10 @@ import (
 	"math"
 	"net/http"
 	"net/netip"
+	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/prorok210/waygate/internal/auth"
@@ -17,6 +19,7 @@ import (
 	"github.com/prorok210/waygate/internal/ipmgmt"
 	"github.com/prorok210/waygate/internal/metrics"
 	"github.com/prorok210/waygate/internal/notify"
+	"github.com/prorok210/waygate/internal/pki"
 	"github.com/prorok210/waygate/internal/server"
 	"github.com/prorok210/waygate/internal/store"
 	"github.com/prorok210/waygate/internal/sub"
@@ -38,17 +41,19 @@ var (
 	_ interface {
 		SetSlotModeWithOptions(context.Context, string, int, string, upstream.SetModeOptions) (*store.EgressSlot, error)
 	} = (*upstreamServiceAdapter)(nil)
-	_ server.IPService         = (*ipServiceAdapter)(nil)
-	_ upstream.Repository      = (*upstreamRepoAdapter)(nil)
-	_ metrics.SampleStore      = (*metricsStoreAdapter)(nil)
-	_ metrics.AlertStore       = (*metricsStoreAdapter)(nil)
-	_ notify.StatusProvider    = (*telegramStatusProvider)(nil)
-	_ ipmgmt.CheckStore        = (*ipCheckStoreAdapter)(nil)
-	_ ipmgmt.RotationStore     = (*ipRotationStoreAdapter)(nil)
-	_ ipmgmt.RotationLister    = (*ipRotationStoreAdapter)(nil)
-	_ ipmgmt.NodeUpdater       = (*ipNodeUpdaterAdapter)(nil)
-	_ ipmgmt.ProviderResolver  = (*ipProviderResolverAdapter)(nil)
-	_ ipmgmt.ClusterReconciler = (*clustersync.ClusterSyncer)(nil)
+	_ server.IPService               = (*ipServiceAdapter)(nil)
+	_ server.NotifyTester            = (*notify.TelegramBot)(nil)
+	_ clustersync.AgentClientFactory = (*reloadableAgentClientFactory)(nil)
+	_ upstream.Repository            = (*upstreamRepoAdapter)(nil)
+	_ metrics.SampleStore            = (*metricsStoreAdapter)(nil)
+	_ metrics.AlertStore             = (*metricsStoreAdapter)(nil)
+	_ notify.StatusProvider          = (*telegramStatusProvider)(nil)
+	_ ipmgmt.CheckStore              = (*ipCheckStoreAdapter)(nil)
+	_ ipmgmt.RotationStore           = (*ipRotationStoreAdapter)(nil)
+	_ ipmgmt.RotationLister          = (*ipRotationStoreAdapter)(nil)
+	_ ipmgmt.NodeUpdater             = (*ipNodeUpdaterAdapter)(nil)
+	_ ipmgmt.ProviderResolver        = (*ipProviderResolverAdapter)(nil)
+	_ ipmgmt.ClusterReconciler       = (*clustersync.ClusterSyncer)(nil)
 )
 
 // nodeControllerAdapter bridges ClusterSyncer to server.NodeController and exposes
@@ -87,6 +92,114 @@ type uninitializedPKIClientFactory struct{}
 
 func (uninitializedPKIClientFactory) ClientForNode(_ store.Node) (clustersync.AgentClient, error) {
 	return nil, errPKINotInitialized
+}
+
+// reloadableAgentClientFactory wraps an optional MTLSClientFactory backed by
+// pki.ClientTLSReloader so SIGHUP hot-reload can atomically rotate credentials
+// or activate freshly initialized PKI without dropping active listeners.
+type reloadableAgentClientFactory struct {
+	pkiDir  string
+	timeout time.Duration
+
+	reloadMu sync.Mutex
+	mu       sync.RWMutex
+	factory  *clustersync.MTLSClientFactory
+}
+
+func newReloadableAgentClientFactory(pkiDir string, timeout time.Duration, initial *clustersync.MTLSClientFactory) *reloadableAgentClientFactory {
+	return &reloadableAgentClientFactory{
+		pkiDir:  filepath.Clean(pkiDir),
+		timeout: timeout,
+		factory: initial,
+	}
+}
+
+func (r *reloadableAgentClientFactory) ClientForNode(node store.Node) (clustersync.AgentClient, error) {
+	if r == nil {
+		return nil, errPKINotInitialized
+	}
+	r.mu.RLock()
+	f := r.factory
+	r.mu.RUnlock()
+	if f == nil {
+		return nil, errPKINotInitialized
+	}
+	return f.ClientForNode(node)
+}
+
+func (r *reloadableAgentClientFactory) Evict(addr string) {
+	if r == nil {
+		return
+	}
+	r.mu.RLock()
+	f := r.factory
+	r.mu.RUnlock()
+	if f != nil {
+		f.Evict(addr)
+	}
+}
+
+func (r *reloadableAgentClientFactory) Close() {
+	if r == nil {
+		return
+	}
+	r.mu.RLock()
+	f := r.factory
+	r.mu.RUnlock()
+	if f != nil {
+		f.Close()
+	}
+}
+
+func (r *reloadableAgentClientFactory) MinExpiryDays(now time.Time) *float64 {
+	if r == nil {
+		return nil
+	}
+	r.mu.RLock()
+	f := r.factory
+	r.mu.RUnlock()
+	if f == nil {
+		return nil
+	}
+	return f.MinExpiryDays(now)
+}
+
+func (r *reloadableAgentClientFactory) Reload() error {
+	if r == nil {
+		return errors.New("waygated: reloadable PKI factory is nil")
+	}
+	r.reloadMu.Lock()
+	defer r.reloadMu.Unlock()
+
+	if err := checkNoSymlinkComponents(r.pkiDir, false); err != nil {
+		return fmt.Errorf("waygated: pki_dir: %w", err)
+	}
+
+	r.mu.RLock()
+	cur := r.factory
+	r.mu.RUnlock()
+
+	if cur != nil {
+		return cur.ReloadReloader()
+	}
+
+	caPath := filepath.Join(r.pkiDir, "ca.crt")
+	certPath := filepath.Join(r.pkiDir, "waygated.crt")
+	keyPath := filepath.Join(r.pkiDir, "waygated.key")
+
+	reloader, err := pki.NewClientTLSReloader(caPath, certPath, keyPath)
+	if err != nil {
+		return fmt.Errorf("waygated: load mTLS PKI from %s: %w", r.pkiDir, err)
+	}
+	nextFactory, err := clustersync.NewMTLSClientFactoryFromReloader(reloader, r.timeout)
+	if err != nil {
+		return fmt.Errorf("waygated: init mTLS client factory: %w", err)
+	}
+
+	r.mu.Lock()
+	r.factory = nextFactory
+	r.mu.Unlock()
+	return nil
 }
 
 // subPreviewerAdapter builds canonical subscription URLs and renders inline SVG QR codes.

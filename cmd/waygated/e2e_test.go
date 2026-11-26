@@ -29,6 +29,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 	"unicode/utf8"
@@ -37,9 +38,11 @@ import (
 	"github.com/prorok210/waygate/internal/auth"
 	"github.com/prorok210/waygate/internal/config"
 	"github.com/prorok210/waygate/internal/ipmgmt"
+	"github.com/prorok210/waygate/internal/metrics"
 	"github.com/prorok210/waygate/internal/pki"
 	"github.com/prorok210/waygate/internal/proto"
 	"github.com/prorok210/waygate/internal/server"
+	"github.com/prorok210/waygate/internal/store"
 	"github.com/prorok210/waygate/internal/sub"
 	"github.com/prorok210/waygate/internal/xray"
 	"github.com/prorok210/waygate/web"
@@ -507,9 +510,15 @@ type e2eAgentInstance struct {
 	runner   *e2eXrayRunner
 	grpc     *e2eGRPCClient
 	launcher *e2eSOCKSProbeLauncher
+	reloader *pki.ServerTLSReloader
 	cancel   context.CancelFunc
 	done     chan struct{}
 	serveErr error
+}
+
+type e2eAgentOptions struct {
+	transitProber agent.TransitProber
+	useReloader   bool
 }
 
 func startE2EAgent(
@@ -520,9 +529,39 @@ func startE2EAgent(
 	load1 string,
 ) *e2eAgentInstance {
 	t.Helper()
-	tlsCfg, err := pki.ServerTLSConfigFromFiles(caCertPath, certPath, keyPath, pki.DefaultClientCN)
-	if err != nil {
-		t.Fatalf("agent(%s) ServerTLSConfigFromFiles: %v", role, err)
+	return startE2EAgentWithOpts(t, role, caCertPath, certPath, keyPath, probeTargetAddr, load1, e2eAgentOptions{})
+}
+
+func startE2EAgentWithOpts(
+	t *testing.T,
+	role string,
+	caCertPath, certPath, keyPath string,
+	probeTargetAddr string,
+	load1 string,
+	opts e2eAgentOptions,
+) *e2eAgentInstance {
+	t.Helper()
+	var (
+		tlsCfg       *tls.Config
+		reloader     *pki.ServerTLSReloader
+		certExpiryFn func() *float64
+		err          error
+	)
+	if opts.useReloader {
+		reloader, err = pki.NewServerTLSReloader(caCertPath, certPath, keyPath, pki.DefaultClientCN)
+		if err != nil {
+			t.Fatalf("agent(%s) NewServerTLSReloader: %v", role, err)
+		}
+		tlsCfg = reloader.TLSConfig()
+		certExpiryFn = func() *float64 {
+			d := reloader.MinExpiryDays(time.Now().UTC())
+			return &d
+		}
+	} else {
+		tlsCfg, err = pki.ServerTLSConfigFromFiles(caCertPath, certPath, keyPath, pki.DefaultClientCN)
+		if err != nil {
+			t.Fatalf("agent(%s) ServerTLSConfigFromFiles: %v", role, err)
+		}
 	}
 	runner := &e2eXrayRunner{running: true, version: "25.3.6", instanceID: "inst-1"}
 	xrayDir := filepath.Join(t.TempDir(), "xray")
@@ -561,13 +600,15 @@ func startE2EAgent(
 		t.Fatalf("agent(%s) listen: %v", role, err)
 	}
 	srv, err := agent.NewServer(agent.ServerConfig{
-		ListenAddr:  ln.Addr().String(),
-		Role:        role,
-		TLSConfig:   tlsCfg,
-		XrayManager: xrayMgr,
-		GRPCClient:  grpcMock,
-		SysMetrics:  sysMetrics,
-		Prober:      prober,
+		ListenAddr:    ln.Addr().String(),
+		Role:          role,
+		TLSConfig:     tlsCfg,
+		XrayManager:   xrayMgr,
+		GRPCClient:    grpcMock,
+		SysMetrics:    sysMetrics,
+		Prober:        prober,
+		TransitProber: opts.transitProber,
+		CertExpiryFn:  certExpiryFn,
 	})
 	if err != nil {
 		_ = ln.Close()
@@ -581,6 +622,7 @@ func startE2EAgent(
 		runner:   runner,
 		grpc:     grpcMock,
 		launcher: launcher,
+		reloader: reloader,
 		cancel:   cancel,
 		done:     done,
 	}
@@ -667,6 +709,7 @@ type apiClient struct {
 	baseURL   string
 	http      *http.Client
 	csrfToken string
+	userAgent string
 }
 
 func newAPIClient(t *testing.T, adminAddr string) *apiClient {
@@ -701,6 +744,9 @@ func (c *apiClient) do(method, path string, body any, sendCSRF bool) (*http.Resp
 	}
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
+	}
+	if c.userAgent != "" {
+		req.Header.Set("User-Agent", c.userAgent)
 	}
 	if sendCSRF && c.csrfToken != "" {
 		req.Header.Set(auth.CSRFHeaderName, c.csrfToken)
@@ -2964,4 +3010,1055 @@ func assertNoProtectedInboundTouched(t *testing.T, g *e2eGRPCClient) {
 			t.Fatalf("protected transit/api inbound was illegally modified by live sync: %+v", c)
 		}
 	}
+}
+
+// startControllableTLS13Listener starts a local TLS 1.3 listener for sni that can be
+// stopped and restarted dynamically to test active transit probe firing and recovery.
+type controllableTLS13Listener struct {
+	t      *testing.T
+	tlsCfg *tls.Config
+
+	mu   sync.Mutex
+	ln   net.Listener
+	addr string
+	done chan struct{}
+}
+
+func newControllableTLS13Listener(t *testing.T, sni string) *controllableTLS13Listener {
+	t.Helper()
+	priv, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatalf("generate transit TLS key: %v", err)
+	}
+	tmpl := &x509.Certificate{
+		SerialNumber:          big.NewInt(1),
+		Subject:               pkix.Name{CommonName: sni},
+		DNSNames:              []string{sni},
+		NotBefore:             time.Now().Add(-time.Hour),
+		NotAfter:              time.Now().Add(24 * time.Hour),
+		KeyUsage:              x509.KeyUsageDigitalSignature,
+		ExtKeyUsage:           []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+		BasicConstraintsValid: true,
+	}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &priv.PublicKey, priv)
+	if err != nil {
+		t.Fatalf("create transit TLS cert: %v", err)
+	}
+	c := &controllableTLS13Listener{
+		t: t,
+		tlsCfg: &tls.Config{
+			MinVersion: tls.VersionTLS13,
+			Certificates: []tls.Certificate{{
+				Certificate: [][]byte{der},
+				PrivateKey:  priv,
+			}},
+		},
+	}
+	c.Start()
+	t.Cleanup(c.Stop)
+	return c
+}
+
+func (c *controllableTLS13Listener) Start() {
+	c.t.Helper()
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.ln != nil {
+		return
+	}
+	rawLn, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		c.t.Fatalf("listen transit TLS: %v", err)
+	}
+	tlsLn := tls.NewListener(rawLn, c.tlsCfg.Clone())
+	done := make(chan struct{})
+	c.ln = tlsLn
+	c.addr = rawLn.Addr().String()
+	c.done = done
+	go func() {
+		defer close(done)
+		for {
+			conn, err := tlsLn.Accept()
+			if err != nil {
+				return
+			}
+			go func(cc net.Conn) {
+				defer cc.Close()
+				if tc, ok := cc.(*tls.Conn); ok {
+					_ = tc.Handshake()
+				}
+			}(conn)
+		}
+	}()
+}
+
+func (c *controllableTLS13Listener) Stop() {
+	c.mu.Lock()
+	ln := c.ln
+	done := c.done
+	c.ln = nil
+	c.done = nil
+	c.mu.Unlock()
+	if ln != nil {
+		_ = ln.Close()
+		if done != nil {
+			<-done
+		}
+	}
+}
+
+func (c *controllableTLS13Listener) Addr() string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.addr
+}
+
+type waveCTestEnv struct {
+	app        *App
+	appCtx     context.Context
+	appCancel  context.CancelFunc
+	api        *apiClient
+	adminPwd   string
+	pkiDir     string
+	nodeDir    string
+	subPrefix  string
+	mockTG     *mockTelegramServer
+	probeSrv   *httptest.Server
+	allowedTID int64
+}
+
+func startWaveCTestEnv(t *testing.T, enableTelegram bool, extraAppOpts ...AppOption) *waveCTestEnv {
+	t.Helper()
+
+	baseDir := t.TempDir()
+	dataDir := filepath.Join(baseDir, "data")
+	pkiDir := filepath.Join(dataDir, "pki")
+	nodeDir := filepath.Join(baseDir, "node-certs")
+	subPrefix := "edge-sub-wavec"
+
+	var out, errBuf bytes.Buffer
+	if code := run([]string{"pki", "init", "--pki-dir", pkiDir}, nil, &out, &errBuf, noEnv); code != 0 {
+		t.Fatalf("pki init failed (%d): %s", code, errBuf.String())
+	}
+
+	probeSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/ip" {
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte("203.0.113.50\n"))
+			return
+		}
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	t.Cleanup(probeSrv.Close)
+
+	cfgMap := map[string]any{
+		"data_dir":             dataDir,
+		"sub_base_url":         "https://sub.example.com",
+		"sub_prefix":           subPrefix,
+		"probe_url":            "http://198.51.100.99/ip",
+		"metrics_interval_sec": 300,
+	}
+
+	var (
+		mockTG     *mockTelegramServer
+		allowedTID int64 = 77002233
+	)
+	if enableTelegram {
+		tgToken := "test-wavec-token-" + strconv.FormatInt(time.Now().UnixNano(), 10)
+		tgTokenFile := filepath.Join(baseDir, "telegram.token")
+		if err := os.WriteFile(tgTokenFile, []byte(tgToken+"\n"), 0o600); err != nil {
+			t.Fatalf("write telegram token: %v", err)
+		}
+		mockTG = newMockTelegramServer(t, tgToken)
+		cfgMap["telegram"] = map[string]any{
+			"enabled":          true,
+			"bot_token_file":   tgTokenFile,
+			"allowed_chat_ids": []int64{allowedTID},
+		}
+	}
+
+	cfgPath := writeTestConfigFile(t, baseDir, cfgMap)
+	adminPwd := randomTestPassword(t)
+	out.Reset()
+	errBuf.Reset()
+	if code := run([]string{
+		"admin", "init", "--config", cfgPath, "--username", "admin", "--password-stdin",
+	}, strings.NewReader(adminPwd+"\n"), &out, &errBuf, noEnv); code != 0 {
+		t.Fatalf("admin init failed (%d): %s", code, errBuf.String())
+	}
+
+	cfg, err := config.LoadWithEnv(cfgPath, noEnv)
+	if err != nil {
+		t.Fatalf("config.LoadWithEnv: %v", err)
+	}
+	adminLn, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen admin: %v", err)
+	}
+	subLn, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		_ = adminLn.Close()
+		t.Fatalf("listen sub: %v", err)
+	}
+
+	opts := []AppOption{
+		WithListeners(adminLn, subLn),
+		WithIPProber(startTLSProbeTarget(t)),
+		WithResolveIPs(offlineTestResolver),
+		WithDriftReconcileInterval(10 * time.Minute),
+	}
+	if enableTelegram {
+		opts = append(opts, WithTelegramBaseURL(mockTG.srv.URL), WithTelegramPollTimeout(time.Second))
+	}
+	opts = append(opts, extraAppOpts...)
+
+	app, err := NewApp(cfg, opts...)
+	if err != nil {
+		t.Fatalf("NewApp: %v", err)
+	}
+
+	appCtx, appCancel := context.WithCancel(context.Background())
+	if err := app.Start(appCtx); err != nil {
+		appCancel()
+		_ = app.Close(context.Background())
+		t.Fatalf("App.Start: %v", err)
+	}
+	t.Cleanup(func() {
+		appCancel()
+		if err := app.Close(context.Background()); err != nil {
+			t.Errorf("App.Close: %v", err)
+		}
+	})
+
+	api := newAPIClient(t, app.AdminAddr())
+	var loginRes server.LoginResponse
+	api.mustJSON(http.MethodPost, "/api/v1/auth/login", map[string]string{
+		"username": "admin",
+		"password": adminPwd,
+	}, http.StatusOK, &loginRes)
+	if !loginRes.Authenticated {
+		t.Fatalf("expected authenticated login, got %+v", loginRes)
+	}
+
+	return &waveCTestEnv{
+		app:        app,
+		appCtx:     appCtx,
+		appCancel:  appCancel,
+		api:        api,
+		adminPwd:   adminPwd,
+		pkiDir:     pkiDir,
+		nodeDir:    nodeDir,
+		subPrefix:  subPrefix,
+		mockTG:     mockTG,
+		probeSrv:   probeSrv,
+		allowedTID: allowedTID,
+	}
+}
+
+func TestWaveCTransitProbeAndCertExpiryAlertsE2E(t *testing.T) {
+	t.Run("active_transit_probe_alert_lifecycle", func(t *testing.T) {
+		env := startWaveCTestEnv(t, true)
+
+		var out, errBuf bytes.Buffer
+		for _, nodeName := range []string{"exit-1", "relay-1"} {
+			if code := run([]string{
+				"pki", "issue-node", "--pki-dir", env.pkiDir, "--out-dir", env.nodeDir,
+				"--name", nodeName, "--ip", "127.0.0.1",
+			}, nil, &out, &errBuf, noEnv); code != 0 {
+				t.Fatalf("issue-node %s failed (%d): %s", nodeName, code, errBuf.String())
+			}
+		}
+
+		transitTLS := newControllableTLS13Listener(t, "exit.example.com")
+		var probeAttempts atomic.Int32
+		transitProber := agent.NewTransitProber(agent.TransitProberConfig{
+			AllowPrivateForTest: true,
+			DefaultTimeout:      2 * time.Second,
+			DialContext: func(ctx context.Context, network, _ string) (net.Conn, error) {
+				probeAttempts.Add(1)
+				return (&net.Dialer{Timeout: 500 * time.Millisecond}).DialContext(ctx, network, transitTLS.Addr())
+			},
+		})
+
+		caCertPath := filepath.Join(env.pkiDir, "ca.crt")
+		exitAgent := startE2EAgent(
+			t, "exit", caCertPath,
+			filepath.Join(env.nodeDir, "exit-1.crt"),
+			filepath.Join(env.nodeDir, "exit-1.key"),
+			env.probeSrv.Listener.Addr().String(), "0.20",
+		)
+		relayAgent := startE2EAgentWithOpts(
+			t, "relay", caCertPath,
+			filepath.Join(env.nodeDir, "relay-1.crt"),
+			filepath.Join(env.nodeDir, "relay-1.key"),
+			env.probeSrv.Listener.Addr().String(), "0.20",
+			e2eAgentOptions{transitProber: transitProber},
+		)
+
+		exitPriv, exitPub, exitSID := generateTestRealityKeyPair(t)
+		relayPriv, relayPub, relaySID := generateTestRealityKeyPair(t)
+
+		var exitNode, relayNode server.NodeDTO
+		env.api.mustJSON(http.MethodPost, "/api/v1/nodes", map[string]any{
+			"name":                "exit-1",
+			"role":                "exit",
+			"agent_addr":          exitAgent.addr,
+			"public_ipv4":         "198.51.100.10",
+			"reality_mode":        "self_steal",
+			"reality_sni":         "exit.example.com",
+			"cover_tls_port":      9443,
+			"direct_port":         8443,
+			"transit_port":        8444,
+			"reality_private_key": exitPriv,
+			"reality_public_key":  exitPub,
+			"reality_short_id":    exitSID,
+			"enabled":             true,
+		}, http.StatusCreated, &exitNode)
+		env.api.mustJSON(http.MethodPost, "/api/v1/nodes", map[string]any{
+			"name":                "relay-1",
+			"role":                "relay",
+			"agent_addr":          relayAgent.addr,
+			"public_ipv4":         "198.51.100.20",
+			"reality_mode":        "self_steal",
+			"reality_sni":         "relay.example.com",
+			"cover_tls_port":      9443,
+			"reality_private_key": relayPriv,
+			"reality_public_key":  relayPub,
+			"reality_short_id":    relaySID,
+			"enabled":             true,
+		}, http.StatusCreated, &relayNode)
+
+		env.api.mustJSON(http.MethodPost, fmt.Sprintf("/api/v1/nodes/%d/sync", exitNode.ID), map[string]any{}, http.StatusOK, nil)
+		env.api.mustJSON(http.MethodPost, fmt.Sprintf("/api/v1/nodes/%d/sync", relayNode.ID), map[string]any{}, http.StatusOK, nil)
+
+		var transitRule server.AlertRuleDTO
+		env.api.mustJSON(http.MethodPost, "/api/v1/alerts/rules", map[string]any{
+			"name":         "Relay Transit Down",
+			"metric":       metrics.MetricTransitDown,
+			"operator":     metrics.OpEQ,
+			"threshold":    1,
+			"duration_sec": 0,
+			"severity":     metrics.SeverityCritical,
+			"enabled":      true,
+		}, http.StatusCreated, &transitRule)
+
+		// 1. Healthy transit listener: collector tick probes relay -> exit and fires NO transit_down alert.
+		if _, err := env.app.Collector().CollectOnce(env.appCtx); err != nil {
+			t.Fatalf("CollectOnce(healthy): %v", err)
+		}
+		if probeAttempts.Load() < 1 {
+			t.Fatalf("expected active transit probe to be invoked during CollectOnce")
+		}
+		var firingList struct {
+			Items []server.AlertEventDTO `json:"items"`
+		}
+		env.api.mustJSON(http.MethodGet, "/api/v1/alerts/events?state=firing", nil, http.StatusOK, &firingList)
+		if len(firingList.Items) != 0 {
+			t.Fatalf("expected 0 firing alerts while transit listener is up, got %+v", firingList.Items)
+		}
+
+		// 2. Stop transit listener -> next tick fires transit_down AND sends Telegram alert!
+		transitTLS.Stop()
+		if _, err := env.app.Collector().CollectOnce(env.appCtx); err != nil {
+			t.Fatalf("CollectOnce(transit down): %v", err)
+		}
+		env.api.mustJSON(http.MethodGet, "/api/v1/alerts/events?state=firing", nil, http.StatusOK, &firingList)
+		if len(firingList.Items) != 1 || firingList.Items[0].RuleID != transitRule.ID || firingList.Items[0].NodeName != "relay-1" {
+			t.Fatalf("expected firing transit_down alert on relay-1, got %+v", firingList.Items)
+		}
+		env.mockTG.WaitForMessage(t, 3*time.Second, func(m mockTelegramMessage) bool {
+			return m.ChatID == env.allowedTID && strings.Contains(m.Text, "Relay Transit Down") && strings.Contains(m.Text, "relay-1")
+		})
+
+		// 3. Restart transit listener -> next tick resolves transit_down AND sends Telegram recovery!
+		transitTLS.Start()
+		if _, err := env.app.Collector().CollectOnce(env.appCtx); err != nil {
+			t.Fatalf("CollectOnce(transit recovered): %v", err)
+		}
+		env.api.mustJSON(http.MethodGet, "/api/v1/alerts/events?state=firing", nil, http.StatusOK, &firingList)
+		if len(firingList.Items) != 0 {
+			t.Fatalf("expected 0 firing alerts after transit recovery, got %+v", firingList.Items)
+		}
+		var resolvedList struct {
+			Items []server.AlertEventDTO `json:"items"`
+		}
+		env.api.mustJSON(http.MethodGet, "/api/v1/alerts/events?state=resolved", nil, http.StatusOK, &resolvedList)
+		if len(resolvedList.Items) == 0 || resolvedList.Items[0].RuleID != transitRule.ID {
+			t.Fatalf("expected resolved transit_down alert event, got %+v", resolvedList.Items)
+		}
+		env.mockTG.WaitForMessage(t, 3*time.Second, func(m mockTelegramMessage) bool {
+			return m.ChatID == env.allowedTID && strings.Contains(strings.ToLower(m.Text), "resolved") && strings.Contains(m.Text, "Relay Transit Down")
+		})
+	})
+
+	t.Run("cert_expiry_days_alert_and_hot_reload", func(t *testing.T) {
+		env := startWaveCTestEnv(t, true)
+
+		// Issue short-lived (~5 days) node cert using waygated pki rotate-node --days 5.
+		var out, errBuf bytes.Buffer
+		if code := run([]string{
+			"pki", "rotate-node",
+			"--pki-dir", env.pkiDir,
+			"--out-dir", env.nodeDir,
+			"--name", "exit-cert",
+			"--ip", "127.0.0.1",
+			"--days", "5",
+		}, nil, &out, &errBuf, noEnv); code != 0 {
+			t.Fatalf("rotate-node 5d failed (%d): %s", code, errBuf.String())
+		}
+
+		caCertPath := filepath.Join(env.pkiDir, "ca.crt")
+		exitAgent := startE2EAgentWithOpts(
+			t, "exit", caCertPath,
+			filepath.Join(env.nodeDir, "exit-cert.crt"),
+			filepath.Join(env.nodeDir, "exit-cert.key"),
+			env.probeSrv.Listener.Addr().String(), "0.20",
+			e2eAgentOptions{useReloader: true},
+		)
+
+		exitPriv, exitPub, exitSID := generateTestRealityKeyPair(t)
+		var exitNode server.NodeDTO
+		env.api.mustJSON(http.MethodPost, "/api/v1/nodes", map[string]any{
+			"name":                "exit-cert",
+			"role":                "exit",
+			"agent_addr":          exitAgent.addr,
+			"public_ipv4":         "198.51.100.30",
+			"reality_mode":        "self_steal",
+			"reality_sni":         "exit.example.com",
+			"cover_tls_port":      9443,
+			"direct_port":         8443,
+			"transit_port":        8444,
+			"reality_private_key": exitPriv,
+			"reality_public_key":  exitPub,
+			"reality_short_id":    exitSID,
+			"enabled":             true,
+		}, http.StatusCreated, &exitNode)
+
+		var certRule server.AlertRuleDTO
+		env.api.mustJSON(http.MethodPost, "/api/v1/alerts/rules", map[string]any{
+			"name":         "Cert Expiring Soon",
+			"metric":       metrics.MetricCertExpiryDays,
+			"operator":     metrics.OpLT,
+			"threshold":    30,
+			"duration_sec": 0,
+			"severity":     metrics.SeverityWarning,
+			"enabled":      true,
+		}, http.StatusCreated, &certRule)
+
+		// 1. Short-lived cert (~5 days < 30) fires cert_expiry_days alert!
+		if _, err := env.app.Collector().CollectOnce(env.appCtx); err != nil {
+			t.Fatalf("CollectOnce(short-lived cert): %v", err)
+		}
+		var firingList struct {
+			Items []server.AlertEventDTO `json:"items"`
+		}
+		env.api.mustJSON(http.MethodGet, "/api/v1/alerts/events?state=firing", nil, http.StatusOK, &firingList)
+		if len(firingList.Items) != 1 || firingList.Items[0].RuleID != certRule.ID {
+			t.Fatalf("expected firing cert_expiry_days alert, got %+v", firingList.Items)
+		}
+		if firingList.Items[0].Value <= 0 || firingList.Items[0].Value >= 6 {
+			t.Fatalf("expected fired cert_expiry_days value ~5, got %.2f", firingList.Items[0].Value)
+		}
+
+		// 2. Rotate node cert to 365 days (preserving existing 127.0.0.1 SAN) and hot-reload agent.
+		out.Reset()
+		errBuf.Reset()
+		if code := run([]string{
+			"pki", "rotate-node",
+			"--pki-dir", env.pkiDir,
+			"--out-dir", env.nodeDir,
+			"--name", "exit-cert",
+			"--days", "365",
+		}, nil, &out, &errBuf, noEnv); code != 0 {
+			t.Fatalf("rotate-node 365d failed (%d): %s", code, errBuf.String())
+		}
+		if err := exitAgent.reloader.Reload(); err != nil {
+			t.Fatalf("agent reloader.Reload: %v", err)
+		}
+
+		// 3. Next collector tick observes ~365 days remaining and resolves the alert!
+		if _, err := env.app.Collector().CollectOnce(env.appCtx); err != nil {
+			t.Fatalf("CollectOnce(rotated cert): %v", err)
+		}
+		env.api.mustJSON(http.MethodGet, "/api/v1/alerts/events?state=firing", nil, http.StatusOK, &firingList)
+		if len(firingList.Items) != 0 {
+			t.Fatalf("expected 0 firing alerts after cert rotation, got %+v", firingList.Items)
+		}
+		var resolvedList struct {
+			Items []server.AlertEventDTO `json:"items"`
+		}
+		env.api.mustJSON(http.MethodGet, "/api/v1/alerts/events?state=resolved", nil, http.StatusOK, &resolvedList)
+		if len(resolvedList.Items) == 0 || resolvedList.Items[0].RuleID != certRule.ID {
+			t.Fatalf("expected resolved cert_expiry_days alert event, got %+v", resolvedList.Items)
+		}
+	})
+}
+
+func TestWaveCAdminKeygenSessionsOpsE2E(t *testing.T) {
+	env := startWaveCTestEnv(t, true)
+
+	// =========================================================================
+	// #39: POST /api/v1/nodes/reality-keygen + secret-free audit log
+	// =========================================================================
+	kgResp, kgRaw := env.api.do(http.MethodPost, "/api/v1/nodes/reality-keygen", map[string]any{}, true)
+	if kgResp.StatusCode != http.StatusOK {
+		t.Fatalf("POST /api/v1/nodes/reality-keygen status = %d, want 200; body=%s", kgResp.StatusCode, string(kgRaw))
+	}
+	if !strings.Contains(strings.ToLower(kgResp.Header.Get("Cache-Control")), "no-store") {
+		t.Fatalf("expected Cache-Control: no-store on reality-keygen, got %q", kgResp.Header.Get("Cache-Control"))
+	}
+	var kp server.RealityKeypairDTO
+	if err := json.Unmarshal(kgRaw, &kp); err != nil {
+		t.Fatalf("decode reality-keygen response: %v", err)
+	}
+	if len(kp.PrivateKey) != 43 || len(kp.PublicKey) != 43 || len(kp.ShortID) != 16 {
+		t.Fatalf("invalid keypair dimensions: priv=%d pub=%d sid=%d", len(kp.PrivateKey), len(kp.PublicKey), len(kp.ShortID))
+	}
+	derivedPub, err := xray.DeriveRealityPublicKey(kp.PrivateKey)
+	if err != nil || derivedPub != kp.PublicKey {
+		t.Fatalf("DeriveRealityPublicKey mismatch: got (%q, %v), want %q", derivedPub, err, kp.PublicKey)
+	}
+	auditRaw := env.api.mustJSON(http.MethodGet, "/api/v1/audit?action=node.reality_keygen", nil, http.StatusOK, nil)
+	if !strings.Contains(string(auditRaw), kp.PublicKey) || !strings.Contains(string(auditRaw), kp.ShortID) {
+		t.Fatalf("audit log missing keygen public metadata: %s", string(auditRaw))
+	}
+	if strings.Contains(string(auditRaw), kp.PrivateKey) || strings.Contains(string(auditRaw), "private_key") {
+		t.Fatalf("audit log leaked private_key material: %s", string(auditRaw))
+	}
+
+	// =========================================================================
+	// #40: Admin sessions listing, revoke-others, and change-password
+	// =========================================================================
+	// Revoke initial setup session by starting two cleanly labeled sessions with distinct User-Agents.
+	clientA := newAPIClient(t, env.app.AdminAddr())
+	clientA.userAgent = "WaygateAdmin-Desktop/1.0"
+	clientA.mustJSON(http.MethodPost, "/api/v1/auth/login", map[string]string{
+		"username": "admin",
+		"password": env.adminPwd,
+	}, http.StatusOK, nil)
+	// Clean out the env.api setup session first so we verify exact count of 2 labeled sessions.
+	env.api.mustJSON(http.MethodPost, "/api/v1/auth/logout", map[string]any{}, http.StatusOK, nil)
+
+	clientB := newAPIClient(t, env.app.AdminAddr())
+	clientB.userAgent = "WaygateAdmin-Mobile/2.0"
+	clientB.mustJSON(http.MethodPost, "/api/v1/auth/login", map[string]string{
+		"username": "admin",
+		"password": env.adminPwd,
+	}, http.StatusOK, nil)
+
+	var sessList struct {
+		Items []auth.SessionInfo `json:"items"`
+	}
+	sessRaw := clientA.mustJSON(http.MethodGet, "/api/v1/auth/sessions", nil, http.StatusOK, &sessList)
+	if len(sessList.Items) != 2 {
+		t.Fatalf("expected 2 active sessions, got %d (%+v)", len(sessList.Items), sessList.Items)
+	}
+	for _, secret := range []string{"token_hash", "csrf_token", clientA.sessionCookieValue(), clientB.sessionCookieValue(), clientA.csrfToken, clientB.csrfToken} {
+		if secret != "" && strings.Contains(string(sessRaw), secret) {
+			t.Fatalf("GET /api/v1/auth/sessions leaked forbidden value %q", secret)
+		}
+	}
+	var sawDesktopCurrent, sawMobileOther bool
+	for _, s := range sessList.Items {
+		if s.UserAgent == "WaygateAdmin-Desktop/1.0" && s.Current {
+			sawDesktopCurrent = true
+		}
+		if s.UserAgent == "WaygateAdmin-Mobile/2.0" && !s.Current {
+			sawMobileOther = true
+		}
+	}
+	if !sawDesktopCurrent || !sawMobileOther {
+		t.Fatalf("unexpected sessions list: %+v", sessList.Items)
+	}
+
+	var revRes server.RevokeOtherSessionsResponse
+	clientA.mustJSON(http.MethodPost, "/api/v1/auth/sessions/revoke-others", map[string]any{}, http.StatusOK, &revRes)
+	if revRes.Revoked != 1 {
+		t.Fatalf("revoke-others revoked = %d, want 1", revRes.Revoked)
+	}
+	if respB, _ := clientB.do(http.MethodGet, "/api/v1/auth/me", nil, false); respB.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("revoked clientB GET /api/v1/auth/me status = %d, want 401", respB.StatusCode)
+	}
+	clientA.mustJSON(http.MethodGet, "/api/v1/auth/sessions", nil, http.StatusOK, &sessList)
+	if len(sessList.Items) != 1 || !sessList.Items[0].Current {
+		t.Fatalf("expected only current session after revoke-others, got %+v", sessList.Items)
+	}
+
+	// Change password rotates session + CSRF and invalidates old password.
+	oldSessCookie := clientA.sessionCookieValue()
+	oldCSRF := clientA.csrfToken
+	newPwd := randomTestPassword(t)
+	var chPwdRes server.ChangePasswordResponse
+	clientA.mustJSON(http.MethodPost, "/api/v1/auth/change-password", map[string]string{
+		"current_password": env.adminPwd,
+		"new_password":     newPwd,
+	}, http.StatusOK, &chPwdRes)
+	if !chPwdRes.OK || chPwdRes.CSRFToken == "" || chPwdRes.CSRFToken == oldCSRF {
+		t.Fatalf("expected rotated CSRF token on change-password: %+v", chPwdRes)
+	}
+	if clientA.sessionCookieValue() == "" || clientA.sessionCookieValue() == oldSessCookie {
+		t.Fatalf("expected rotated session cookie on change-password")
+	}
+	clientA.mustJSON(http.MethodGet, "/api/v1/auth/me", nil, http.StatusOK, nil)
+
+	// Old password must fail; new password must succeed.
+	checkClient := newAPIClient(t, env.app.AdminAddr())
+	if oldResp, _ := checkClient.do(http.MethodPost, "/api/v1/auth/login", map[string]string{
+		"username": "admin",
+		"password": env.adminPwd,
+	}, false); oldResp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("login with old password status = %d, want 401", oldResp.StatusCode)
+	}
+	checkClient.mustJSON(http.MethodPost, "/api/v1/auth/login", map[string]string{
+		"username": "admin",
+		"password": newPwd,
+	}, http.StatusOK, nil)
+
+	// =========================================================================
+	// #42: POST /api/v1/notify/test (200 enabled, 503 disabled) & /api/v1/system/backup
+	// =========================================================================
+	var notifyRes server.NotifyTestResponse
+	clientA.mustJSON(http.MethodPost, "/api/v1/notify/test", map[string]any{}, http.StatusOK, &notifyRes)
+	if !notifyRes.OK || notifyRes.SentTo != 1 {
+		t.Fatalf("notify/test response = %+v, want {OK:true SentTo:1}", notifyRes)
+	}
+	env.mockTG.WaitForMessage(t, 3*time.Second, func(m mockTelegramMessage) bool {
+		return m.ChatID == env.allowedTID && strings.Contains(m.Text, "Test notification")
+	})
+
+	// Seed a node & user before downloading SQLite backup (disabled node avoids live dial to non-running agent).
+	clientA.mustJSON(http.MethodPost, "/api/v1/nodes", map[string]any{
+		"name":                "backup-exit-1",
+		"role":                "exit",
+		"agent_addr":          "10.250.0.10:9223",
+		"public_ipv4":         "198.51.100.40",
+		"reality_mode":        "self_steal",
+		"reality_sni":         "exit.example.com",
+		"reality_private_key": kp.PrivateKey,
+		"reality_public_key":  kp.PublicKey,
+		"reality_short_id":    kp.ShortID,
+		"enabled":             false,
+	}, http.StatusCreated, nil)
+	clientA.mustJSON(http.MethodPost, "/api/v1/users", map[string]any{
+		"username":      "backup-bob",
+		"assigned_slot": 0,
+		"allow_direct":  true,
+	}, http.StatusCreated, nil)
+
+	bkpResp, bkpBytes := clientA.do(http.MethodPost, "/api/v1/system/backup", map[string]any{}, true)
+	if bkpResp.StatusCode != http.StatusOK {
+		t.Fatalf("POST /api/v1/system/backup status = %d, want 200; body=%s", bkpResp.StatusCode, string(bkpBytes))
+	}
+	if !strings.Contains(bkpResp.Header.Get("Content-Type"), "application/octet-stream") {
+		t.Fatalf("unexpected backup Content-Type: %q", bkpResp.Header.Get("Content-Type"))
+	}
+	if !strings.Contains(strings.ToLower(bkpResp.Header.Get("Cache-Control")), "no-store") {
+		t.Fatalf("expected Cache-Control: no-store on backup response, got %q", bkpResp.Header.Get("Cache-Control"))
+	}
+	if len(bkpBytes) < 16 || !strings.HasPrefix(string(bkpBytes), "SQLite format 3\x00") {
+		t.Fatalf("downloaded backup does not start with SQLite header (len=%d)", len(bkpBytes))
+	}
+	stagedBackupDir := filepath.Join(env.app.cfg.DataDir, "backups")
+	if bInfo, sErr := os.Lstat(stagedBackupDir); sErr != nil {
+		t.Fatalf("expected wired BackupDir %s to exist: %v", stagedBackupDir, sErr)
+	} else if bInfo.Mode().Perm() != 0o700 {
+		t.Fatalf("BackupDir mode = %04o, want 0700", bInfo.Mode().Perm())
+	}
+	if leftovers, rErr := os.ReadDir(stagedBackupDir); rErr != nil || len(leftovers) != 0 {
+		t.Fatalf("expected zero leftover staging files in %s, got %v (err=%v)", stagedBackupDir, leftovers, rErr)
+	}
+	bkpDir := filepath.Join(t.TempDir(), "restored")
+	if err := os.MkdirAll(bkpDir, 0o700); err != nil {
+		t.Fatalf("mkdir bkpDir: %v", err)
+	}
+	bkpFile := filepath.Join(bkpDir, "downloaded.db")
+	if err := os.WriteFile(bkpFile, bkpBytes, 0o600); err != nil {
+		t.Fatalf("write downloaded backup: %v", err)
+	}
+	restored, err := store.Open(bkpFile)
+	if err != nil {
+		t.Fatalf("store.Open(downloaded backup): %v", err)
+	}
+	defer func() { _ = restored.Close() }()
+	if _, err := restored.GetNodeByName(context.Background(), "backup-exit-1"); err != nil {
+		t.Fatalf("downloaded backup missing persisted node backup-exit-1: %v", err)
+	}
+	if _, err := restored.GetUserByUsername(context.Background(), "backup-bob"); err != nil {
+		t.Fatalf("downloaded backup missing persisted user backup-bob: %v", err)
+	}
+
+	// Verify POST /api/v1/notify/test returns 503 cleanly when Telegram is disabled (no typed-nil interface!).
+	disabledEnv := startWaveCTestEnv(t, false)
+	disResp, disRaw := disabledEnv.api.do(http.MethodPost, "/api/v1/notify/test", map[string]any{}, true)
+	if disResp.StatusCode != http.StatusServiceUnavailable {
+		t.Fatalf("notify/test with Telegram disabled status = %d, want 503; body=%s", disResp.StatusCode, string(disRaw))
+	}
+}
+
+func TestWaveCVisionStandaloneAndMultiExitE2E(t *testing.T) {
+	t.Run("vision_transport_subscriptions", func(t *testing.T) {
+		env := startWaveCTestEnv(t, false, WithStrictSingBoxTransport(true))
+
+		var out, errBuf bytes.Buffer
+		if code := run([]string{
+			"pki", "issue-node", "--pki-dir", env.pkiDir, "--out-dir", env.nodeDir,
+			"--name", "exit-vision", "--ip", "127.0.0.1",
+		}, nil, &out, &errBuf, noEnv); code != 0 {
+			t.Fatalf("issue-node exit-vision failed (%d): %s", code, errBuf.String())
+		}
+		exitAgent := startE2EAgent(
+			t, "exit", filepath.Join(env.pkiDir, "ca.crt"),
+			filepath.Join(env.nodeDir, "exit-vision.crt"),
+			filepath.Join(env.nodeDir, "exit-vision.key"),
+			env.probeSrv.Listener.Addr().String(), "0.20",
+		)
+
+		priv, pub, sid := generateTestRealityKeyPair(t)
+		var exitNode server.NodeDTO
+		env.api.mustJSON(http.MethodPost, "/api/v1/nodes", map[string]any{
+			"name":                "exit-vision",
+			"role":                "exit",
+			"agent_addr":          exitAgent.addr,
+			"public_ipv4":         "198.51.100.50",
+			"reality_mode":        "self_steal",
+			"reality_sni":         "exit.example.com",
+			"cover_tls_port":      9443,
+			"direct_port":         8443,
+			"transit_port":        8444,
+			"client_transport":    xray.ClientTransportVision,
+			"reality_private_key": priv,
+			"reality_public_key":  pub,
+			"reality_short_id":    sid,
+			"enabled":             true,
+		}, http.StatusCreated, &exitNode)
+		if exitNode.ClientTransport != xray.ClientTransportVision {
+			t.Fatalf("node client_transport = %q, want vision", exitNode.ClientTransport)
+		}
+
+		var usr server.UserDTO
+		env.api.mustJSON(http.MethodPost, "/api/v1/users", map[string]any{
+			"username":      "vision-alice",
+			"assigned_slot": 0,
+			"allow_direct":  true,
+		}, http.StatusCreated, &usr)
+
+		env.api.mustJSON(http.MethodPost, fmt.Sprintf("/api/v1/nodes/%d/sync", exitNode.ID), map[string]any{}, http.StatusOK, nil)
+
+		// Verify generated Xray config uses tcp + xtls-rprx-vision on direct-v4 while transit-v4 stays xhttp.
+		var rendered xray.Config
+		if err := json.Unmarshal(exitAgent.runner.LastConfig(), &rendered); err != nil {
+			t.Fatalf("unmarshal vision exit xray config: %v", err)
+		}
+		var checkedDirect, checkedTransit bool
+		for _, inb := range rendered.Inbounds {
+			if inb.Tag == "direct-v4" {
+				checkedDirect = true
+				if inb.StreamSettings == nil || inb.StreamSettings.Network != "tcp" {
+					t.Fatalf("direct-v4 network = %+v, want tcp for vision", inb.StreamSettings)
+				}
+				settingsRaw, mErr := json.Marshal(inb.Settings)
+				if mErr != nil {
+					t.Fatalf("marshal direct-v4 settings: %v", mErr)
+				}
+				if !strings.Contains(string(settingsRaw), `"flow":"xtls-rprx-vision"`) {
+					t.Fatalf("direct-v4 missing xtls-rprx-vision client flow: %s", string(settingsRaw))
+				}
+			}
+			if inb.Tag == "transit-v4" {
+				checkedTransit = true
+				if inb.StreamSettings == nil || inb.StreamSettings.Network != "xhttp" {
+					t.Fatalf("transit-v4 must remain xhttp, got %+v", inb.StreamSettings)
+				}
+			}
+		}
+		if !checkedDirect || !checkedTransit {
+			t.Fatalf("expected both direct-v4 and transit-v4 inbounds in exit config")
+		}
+
+		subHTTP := &http.Client{Timeout: 5 * time.Second}
+		t.Cleanup(subHTTP.CloseIdleConnections)
+		subBase := fmt.Sprintf("http://%s/%s/%s", env.app.SubAddr(), env.subPrefix, usr.SubToken)
+
+		// 1. sing-box strict mode: 200 native sing-box 1.12+ JSON, flow=xtls-rprx-vision, ZERO warning header.
+		sbResp, sbBody := httpGet(t, subHTTP, subBase+"?format=singbox&strict=1")
+		if sbResp.StatusCode != http.StatusOK {
+			t.Fatalf("GET singbox&strict=1 status = %d, want 200; body=%s", sbResp.StatusCode, string(sbBody))
+		}
+		if warn := sbResp.Header.Get(sub.HeaderFormatWarning); warn != "" {
+			t.Fatalf("expected zero %s header for vision node, got %q", sub.HeaderFormatWarning, warn)
+		}
+		var sbDoc struct {
+			Outbounds []map[string]any `json:"outbounds"`
+		}
+		if err := json.Unmarshal(sbBody, &sbDoc); err != nil {
+			t.Fatalf("decode singbox json: %v; body=%s", err, string(sbBody))
+		}
+		foundVisionOB := false
+		for _, ob := range sbDoc.Outbounds {
+			if ob["type"] == "vless" {
+				foundVisionOB = true
+				if ob["flow"] != "xtls-rprx-vision" {
+					t.Fatalf("singbox vless outbound flow = %v, want xtls-rprx-vision", ob["flow"])
+				}
+				if _, hasTransport := ob["transport"]; hasTransport {
+					t.Fatalf("singbox vision outbound must omit transport field, got %v", ob["transport"])
+				}
+			}
+		}
+		if !foundVisionOB {
+			t.Fatalf("singbox config missing vless vision outbound: %s", string(sbBody))
+		}
+
+		// Also verify User-Agent: sing-box/1.12.0 auto-detection returns native sing-box JSON without warning.
+		uaReq, err := http.NewRequest(http.MethodGet, subBase, nil)
+		if err != nil {
+			t.Fatalf("NewRequest singbox UA: %v", err)
+		}
+		uaReq.Header.Set("User-Agent", "sing-box/1.12.0")
+		uaResp, err := subHTTP.Do(uaReq)
+		if err != nil {
+			t.Fatalf("GET with sing-box UA: %v", err)
+		}
+		uaBody, _ := io.ReadAll(uaResp.Body)
+		_ = uaResp.Body.Close()
+		if uaResp.StatusCode != http.StatusOK || uaResp.Header.Get(sub.HeaderFormatWarning) != "" || !strings.Contains(string(uaBody), `"xtls-rprx-vision"`) {
+			t.Fatalf("sing-box UA response unexpected: status=%d warn=%q body=%s", uaResp.StatusCode, uaResp.Header.Get(sub.HeaderFormatWarning), string(uaBody))
+		}
+
+		// 2. VLESS subscription URI contains flow=xtls-rprx-vision and type=tcp.
+		vlessResp, vlessBody := httpGet(t, subHTTP, subBase+"?format=vless")
+		if vlessResp.StatusCode != http.StatusOK {
+			t.Fatalf("GET format=vless status = %d, want 200", vlessResp.StatusCode)
+		}
+		decodedVLESS, err := base64.StdEncoding.DecodeString(strings.TrimSpace(string(vlessBody)))
+		if err != nil {
+			t.Fatalf("base64 decode vless sub: %v", err)
+		}
+		vlessText := string(decodedVLESS)
+		if !strings.Contains(vlessText, "flow=xtls-rprx-vision") || !strings.Contains(vlessText, "type=tcp") {
+			t.Fatalf("vless URI missing vision params (flow=xtls-rprx-vision & type=tcp): %s", vlessText)
+		}
+
+		// 3. Clash YAML contains network: "tcp" and flow: "xtls-rprx-vision".
+		clashResp, clashBody := httpGet(t, subHTTP, subBase+"?format=clash")
+		if clashResp.StatusCode != http.StatusOK {
+			t.Fatalf("GET format=clash status = %d, want 200", clashResp.StatusCode)
+		}
+		clashText := string(clashBody)
+		if !strings.Contains(clashText, `network: "tcp"`) || !strings.Contains(clashText, `flow: "xtls-rprx-vision"`) {
+			t.Fatalf("clash YAML missing vision tcp/flow fields:\n%s", clashText)
+		}
+	})
+
+	t.Run("standalone_exit_slot_routing", func(t *testing.T) {
+		env := startWaveCTestEnv(t, false)
+
+		var out, errBuf bytes.Buffer
+		if code := run([]string{
+			"pki", "issue-node", "--pki-dir", env.pkiDir, "--out-dir", env.nodeDir,
+			"--name", "exit-solo", "--ip", "127.0.0.1",
+		}, nil, &out, &errBuf, noEnv); code != 0 {
+			t.Fatalf("issue-node exit-solo failed (%d): %s", code, errBuf.String())
+		}
+		exitAgent := startE2EAgent(
+			t, "exit", filepath.Join(env.pkiDir, "ca.crt"),
+			filepath.Join(env.nodeDir, "exit-solo.crt"),
+			filepath.Join(env.nodeDir, "exit-solo.key"),
+			env.probeSrv.Listener.Addr().String(), "0.15",
+		)
+
+		priv, pub, sid := generateTestRealityKeyPair(t)
+		var exitNode server.NodeDTO
+		env.api.mustJSON(http.MethodPost, "/api/v1/nodes", map[string]any{
+			"name":                "exit-solo",
+			"role":                "exit",
+			"agent_addr":          exitAgent.addr,
+			"public_ipv4":         "198.51.100.60",
+			"public_ipv6":         "2001:db8::60",
+			"reality_mode":        "self_steal",
+			"reality_sni":         "exit.example.com",
+			"cover_tls_port":      9443,
+			"direct_port":         8443,
+			"transit_port":        8444,
+			"reality_private_key": priv,
+			"reality_public_key":  pub,
+			"reality_short_id":    sid,
+			"enabled":             true,
+		}, http.StatusCreated, &exitNode)
+
+		// Configure slot 1 upstream (0 relays exist in cluster!).
+		var up server.UpstreamDTO
+		env.api.mustJSON(http.MethodPost, "/api/v1/slots/1/upstreams", map[string]string{
+			"name":       "solo-socks",
+			"raw_config": "socks5://203.0.113.50:1080#solo-socks",
+		}, http.StatusCreated, &up)
+		env.api.mustJSON(http.MethodPost, fmt.Sprintf("/api/v1/slots/1/upstreams/%d/probe", up.ID), map[string]string{
+			"probe_url": "http://198.51.100.99/ip",
+		}, http.StatusOK, nil)
+		env.api.mustJSON(http.MethodPost, "/api/v1/slots/1/apply", map[string]any{
+			"mode":        "upstream",
+			"upstream_id": up.ID,
+			"label":       "Solo Upstream",
+		}, http.StatusOK, nil)
+
+		var soloUser server.UserDTO
+		env.api.mustJSON(http.MethodPost, "/api/v1/users", map[string]any{
+			"username":      "solo-alice",
+			"assigned_slot": 1,
+			"allow_direct":  true,
+		}, http.StatusCreated, &soloUser)
+
+		env.api.mustJSON(http.MethodPost, fmt.Sprintf("/api/v1/nodes/%d/sync", exitNode.ID), map[string]any{}, http.StatusOK, nil)
+
+		var exitCfg xray.Config
+		if err := json.Unmarshal(exitAgent.runner.LastConfig(), &exitCfg); err != nil {
+			t.Fatalf("unmarshal standalone exit config: %v", err)
+		}
+		foundEgress1Rule := false
+		egress1RuleIdx := -1
+		directDefaultIdx := -1
+		for idx, rule := range exitCfg.Routing.Rules {
+			hasDirectInb := false
+			for _, tag := range rule.InboundTag {
+				if tag == "direct-v4" || tag == "direct-v6" {
+					hasDirectInb = true
+				}
+			}
+			if !hasDirectInb {
+				continue
+			}
+			if rule.OutboundTag == "egress-1" && len(rule.User) > 0 {
+				for _, u := range rule.User {
+					if u == "solo-alice" {
+						foundEgress1Rule = true
+						egress1RuleIdx = idx
+					}
+				}
+			}
+			if rule.OutboundTag == "egress-0" && len(rule.User) == 0 {
+				directDefaultIdx = idx
+			}
+		}
+		if !foundEgress1Rule {
+			t.Fatalf("standalone exit config missing direct-v4/v6 routing rule for solo-alice -> egress-1: %+v", exitCfg.Routing.Rules)
+		}
+		if directDefaultIdx >= 0 && egress1RuleIdx > directDefaultIdx {
+			t.Fatalf("per-user slot 1 rule (idx=%d) must precede default direct->egress-0 rule (idx=%d)", egress1RuleIdx, directDefaultIdx)
+		}
+
+		// Verify subscription serves standalone direct exit endpoint for solo-alice.
+		subHTTP := &http.Client{Timeout: 5 * time.Second}
+		t.Cleanup(subHTTP.CloseIdleConnections)
+		subResp, subBody := httpGet(t, subHTTP, fmt.Sprintf("http://%s/%s/%s?format=vless", env.app.SubAddr(), env.subPrefix, soloUser.SubToken))
+		if subResp.StatusCode != http.StatusOK {
+			t.Fatalf("standalone exit subscription status = %d, want 200", subResp.StatusCode)
+		}
+		decoded, err := base64.StdEncoding.DecodeString(strings.TrimSpace(string(subBody)))
+		if err != nil {
+			t.Fatalf("base64 decode standalone sub: %v", err)
+		}
+		if !strings.Contains(string(decoded), "198.51.100.60:443") {
+			t.Fatalf("standalone subscription missing direct exit endpoint 198.51.100.60:443: %s", string(decoded))
+		}
+	})
+
+	t.Run("multi_exit_per_relay_binding", func(t *testing.T) {
+		env := startWaveCTestEnv(t, false)
+
+		var out, errBuf bytes.Buffer
+		for _, nodeName := range []string{"exit-1", "exit-2", "relay-bound"} {
+			if code := run([]string{
+				"pki", "issue-node", "--pki-dir", env.pkiDir, "--out-dir", env.nodeDir,
+				"--name", nodeName, "--ip", "127.0.0.1",
+			}, nil, &out, &errBuf, noEnv); code != 0 {
+				t.Fatalf("issue-node %s failed (%d): %s", nodeName, code, errBuf.String())
+			}
+		}
+
+		caCertPath := filepath.Join(env.pkiDir, "ca.crt")
+		exit1Agent := startE2EAgent(
+			t, "exit", caCertPath,
+			filepath.Join(env.nodeDir, "exit-1.crt"),
+			filepath.Join(env.nodeDir, "exit-1.key"),
+			env.probeSrv.Listener.Addr().String(), "0.10",
+		)
+		exit2Agent := startE2EAgent(
+			t, "exit", caCertPath,
+			filepath.Join(env.nodeDir, "exit-2.crt"),
+			filepath.Join(env.nodeDir, "exit-2.key"),
+			env.probeSrv.Listener.Addr().String(), "0.10",
+		)
+		relayAgent := startE2EAgent(
+			t, "relay", caCertPath,
+			filepath.Join(env.nodeDir, "relay-bound.crt"),
+			filepath.Join(env.nodeDir, "relay-bound.key"),
+			env.probeSrv.Listener.Addr().String(), "0.10",
+		)
+
+		exit1Priv, exit1Pub, exit1SID := generateTestRealityKeyPair(t)
+		exit2Priv, exit2Pub, exit2SID := generateTestRealityKeyPair(t)
+		relayPriv, relayPub, relaySID := generateTestRealityKeyPair(t)
+
+		var exit1Node, exit2Node, relayNode server.NodeDTO
+		env.api.mustJSON(http.MethodPost, "/api/v1/nodes", map[string]any{
+			"name":                "exit-1",
+			"role":                "exit",
+			"agent_addr":          exit1Agent.addr,
+			"public_ipv4":         "198.51.100.11",
+			"reality_mode":        "self_steal",
+			"reality_sni":         "exit1.example.com",
+			"cover_tls_port":      9443,
+			"direct_port":         8443,
+			"transit_port":        8444,
+			"reality_private_key": exit1Priv,
+			"reality_public_key":  exit1Pub,
+			"reality_short_id":    exit1SID,
+			"enabled":             true,
+		}, http.StatusCreated, &exit1Node)
+		env.api.mustJSON(http.MethodPost, "/api/v1/nodes", map[string]any{
+			"name":                "exit-2",
+			"role":                "exit",
+			"agent_addr":          exit2Agent.addr,
+			"public_ipv4":         "198.51.100.12",
+			"reality_mode":        "self_steal",
+			"reality_sni":         "exit2.example.com",
+			"cover_tls_port":      9443,
+			"direct_port":         8443,
+			"transit_port":        8445,
+			"reality_private_key": exit2Priv,
+			"reality_public_key":  exit2Pub,
+			"reality_short_id":    exit2SID,
+			"enabled":             true,
+		}, http.StatusCreated, &exit2Node)
+
+		env.api.mustJSON(http.MethodPost, "/api/v1/nodes", map[string]any{
+			"name":                "relay-bound",
+			"role":                "relay",
+			"agent_addr":          relayAgent.addr,
+			"public_ipv4":         "198.51.100.22",
+			"reality_mode":        "self_steal",
+			"reality_sni":         "relay.example.com",
+			"cover_tls_port":      9443,
+			"target_exit_node_id": exit2Node.ID,
+			"reality_private_key": relayPriv,
+			"reality_public_key":  relayPub,
+			"reality_short_id":    relaySID,
+			"enabled":             true,
+		}, http.StatusCreated, &relayNode)
+		if relayNode.TargetExitNodeID == nil || *relayNode.TargetExitNodeID != exit2Node.ID {
+			t.Fatalf("relay target_exit_node_id = %v, want %d", relayNode.TargetExitNodeID, exit2Node.ID)
+		}
+
+		env.api.mustJSON(http.MethodPost, fmt.Sprintf("/api/v1/nodes/%d/sync", exit1Node.ID), map[string]any{}, http.StatusOK, nil)
+		env.api.mustJSON(http.MethodPost, fmt.Sprintf("/api/v1/nodes/%d/sync", exit2Node.ID), map[string]any{}, http.StatusOK, nil)
+		env.api.mustJSON(http.MethodPost, fmt.Sprintf("/api/v1/nodes/%d/sync", relayNode.ID), map[string]any{}, http.StatusOK, nil)
+
+		relayCfgRaw := string(relayAgent.runner.LastConfig())
+		if !strings.Contains(relayCfgRaw, `"198.51.100.12"`) || !strings.Contains(relayCfgRaw, `"exit2.example.com"`) || !strings.Contains(relayCfgRaw, exit2Pub) {
+			t.Fatalf("relay-bound config did not target exit-2 (198.51.100.12 / exit2.example.com):\n%s", relayCfgRaw)
+		}
+		if strings.Contains(relayCfgRaw, `"198.51.100.11"`) || strings.Contains(relayCfgRaw, `"exit1.example.com"`) || strings.Contains(relayCfgRaw, exit1Pub) {
+			t.Fatalf("relay-bound config unexpectedly referenced exit-1 instead of bound exit-2:\n%s", relayCfgRaw)
+		}
+	})
 }
