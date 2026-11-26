@@ -3,16 +3,60 @@ package store
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
 )
+
+func normalizeAndValidateClientTransport(transport string) (string, error) {
+	if transport == "" {
+		return "xhttp", nil
+	}
+	if transport != "xhttp" && transport != "vision" {
+		return "", fmt.Errorf("%w: client_transport must be 'xhttp' or 'vision'", ErrInvalidInput)
+	}
+	return transport, nil
+}
+
+func validateTargetExitNodeTx(ctx context.Context, tx *sql.Tx, nodeID int64, role string, targetExitID *int64) error {
+	if targetExitID == nil {
+		return nil
+	}
+	if role != "relay" {
+		return fmt.Errorf("%w: target_exit_node_id is only allowed for relay nodes", ErrInvalidInput)
+	}
+	tid := *targetExitID
+	if tid <= 0 {
+		return fmt.Errorf("%w: target_exit_node_id must be > 0", ErrInvalidInput)
+	}
+	if nodeID > 0 && tid == nodeID {
+		return fmt.Errorf("%w: target_exit_node_id cannot reference the node itself", ErrInvalidInput)
+	}
+	var targetRole string
+	if err := tx.QueryRowContext(ctx, `SELECT role FROM nodes WHERE id = ?`, tid).Scan(&targetRole); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return fmt.Errorf("%w: target_exit_node_id %d does not exist", ErrInvalidInput, tid)
+		}
+		return mapDBError("store: lookup target exit node", err)
+	}
+	if targetRole != "exit" {
+		return fmt.Errorf("%w: target_exit_node_id %d must reference an exit node", ErrInvalidInput, tid)
+	}
+	return nil
+}
 
 // CreateNode inserts a new cluster node (relay or exit).
 func (s *Store) CreateNode(ctx context.Context, n *Node) error {
 	if n == nil || n.Name == "" || n.Role == "" || n.AgentAddr == "" {
 		return fmt.Errorf("%w: node name, role, and agent_addr are required", ErrInvalidInput)
 	}
+	clientTransport, err := normalizeAndValidateClientTransport(n.ClientTransport)
+	if err != nil {
+		return err
+	}
+	n.ClientTransport = clientTransport
+
 	now := nowUTC()
 	if n.CreatedAt.IsZero() {
 		n.CreatedAt = now
@@ -33,18 +77,35 @@ func (s *Store) CreateNode(ctx context.Context, n *Node) error {
 		n.TransitPort = 8444
 	}
 
-	res, err := s.db.ExecContext(ctx, `
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("store: begin create node: %w", err)
+	}
+	committed := false
+	defer func() {
+		if !committed {
+			_ = tx.Rollback()
+		}
+	}()
+
+	if err := validateTargetExitNodeTx(ctx, tx, 0, n.Role, n.TargetExitNodeID); err != nil {
+		return err
+	}
+
+	res, err := tx.ExecContext(ctx, `
 		INSERT INTO nodes(
 			name, role, agent_addr, public_ipv4, public_ipv6,
 			reality_mode, reality_sni, reality_dest, cover_tls_port,
 			exit_sni_mux, direct_port, transit_port, relay_slot_ports_json,
+			client_transport, target_exit_node_id,
 			reality_private_key_enc, reality_public_key, reality_short_id,
 			host_label_base, enabled, last_seen_at, last_xray_version,
 			last_config_hash, last_error, created_at, updated_at
-		) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		n.Name, n.Role, n.AgentAddr, n.PublicIPv4, n.PublicIPv6,
 		n.RealityMode, n.RealitySNI, n.RealityDest, n.CoverTLSPort,
 		boolToInt(n.ExitSNIMux), n.DirectPort, n.TransitPort, n.RelaySlotPortsJSON,
+		n.ClientTransport, nullInt64(n.TargetExitNodeID),
 		n.RealityPrivateKeyEnc, n.RealityPublicKey, n.RealityShortID,
 		n.HostLabelBase, boolToInt(n.Enabled), formatNullTime(n.LastSeenAt), n.LastXrayVersion,
 		n.LastConfigHash, n.LastError, formatTime(n.CreatedAt), formatTime(n.UpdatedAt),
@@ -56,6 +117,10 @@ func (s *Store) CreateNode(ctx context.Context, n *Node) error {
 	if err != nil {
 		return fmt.Errorf("store: create node last insert id: %w", err)
 	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("store: commit create node: %w", err)
+	}
+	committed = true
 	n.ID = id
 	return nil
 }
@@ -64,23 +129,26 @@ const nodeSelectColumns = `
 	id, name, role, agent_addr, public_ipv4, public_ipv6,
 	reality_mode, reality_sni, reality_dest, cover_tls_port,
 	exit_sni_mux, direct_port, transit_port, relay_slot_ports_json,
+	client_transport, target_exit_node_id,
 	reality_private_key_enc, reality_public_key, reality_short_id,
 	host_label_base, enabled, last_seen_at, last_xray_version,
 	last_config_hash, last_error, created_at, updated_at`
 
 func scanNode(scanner interface{ Scan(...any) error }) (*Node, error) {
 	var (
-		n          Node
-		muxInt     int
-		enabledInt int
-		seenNS     sql.NullString
-		createdRaw string
-		updatedRaw string
+		n            Node
+		muxInt       int
+		targetExitID sql.NullInt64
+		enabledInt   int
+		seenNS       sql.NullString
+		createdRaw   string
+		updatedRaw   string
 	)
 	if err := scanner.Scan(
 		&n.ID, &n.Name, &n.Role, &n.AgentAddr, &n.PublicIPv4, &n.PublicIPv6,
 		&n.RealityMode, &n.RealitySNI, &n.RealityDest, &n.CoverTLSPort,
 		&muxInt, &n.DirectPort, &n.TransitPort, &n.RelaySlotPortsJSON,
+		&n.ClientTransport, &targetExitID,
 		&n.RealityPrivateKeyEnc, &n.RealityPublicKey, &n.RealityShortID,
 		&n.HostLabelBase, &enabledInt, &seenNS, &n.LastXrayVersion,
 		&n.LastConfigHash, &n.LastError, &createdRaw, &updatedRaw,
@@ -89,6 +157,7 @@ func scanNode(scanner interface{ Scan(...any) error }) (*Node, error) {
 	}
 	var err error
 	n.ExitSNIMux = intToBool(muxInt)
+	n.TargetExitNodeID = ptrInt64(targetExitID)
 	n.Enabled = intToBool(enabledInt)
 	if n.LastSeenAt, err = parseNullTime(seenNS); err != nil {
 		return nil, err
@@ -165,16 +234,46 @@ func (s *Store) UpdateNode(ctx context.Context, n *Node) error {
 	if n == nil || n.ID <= 0 {
 		return fmt.Errorf("%w: node id is required", ErrInvalidInput)
 	}
+	clientTransport, err := normalizeAndValidateClientTransport(n.ClientTransport)
+	if err != nil {
+		return err
+	}
+	n.ClientTransport = clientTransport
 	if n.RelaySlotPortsJSON == "" {
 		n.RelaySlotPortsJSON = "{}"
 	}
 	n.UpdatedAt = nowUTC()
 
-	res, err := s.db.ExecContext(ctx, `
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("store: begin update node: %w", err)
+	}
+	committed := false
+	defer func() {
+		if !committed {
+			_ = tx.Rollback()
+		}
+	}()
+
+	if err := validateTargetExitNodeTx(ctx, tx, n.ID, n.Role, n.TargetExitNodeID); err != nil {
+		return err
+	}
+	if n.Role != "exit" {
+		var refCount int
+		if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM nodes WHERE target_exit_node_id = ?`, n.ID).Scan(&refCount); err != nil {
+			return mapDBError("store: check target exit references", err)
+		}
+		if refCount > 0 {
+			return fmt.Errorf("%w: cannot change role of exit node while %d relay(s) reference it", ErrInvalidInput, refCount)
+		}
+	}
+
+	res, err := tx.ExecContext(ctx, `
 		UPDATE nodes SET
 			name = ?, role = ?, agent_addr = ?, public_ipv4 = ?, public_ipv6 = ?,
 			reality_mode = ?, reality_sni = ?, reality_dest = ?, cover_tls_port = ?,
 			exit_sni_mux = ?, direct_port = ?, transit_port = ?, relay_slot_ports_json = ?,
+			client_transport = ?, target_exit_node_id = ?,
 			reality_private_key_enc = ?, reality_public_key = ?, reality_short_id = ?,
 			host_label_base = ?, enabled = ?, last_seen_at = ?, last_xray_version = ?,
 			last_config_hash = ?, last_error = ?, updated_at = ?
@@ -182,6 +281,7 @@ func (s *Store) UpdateNode(ctx context.Context, n *Node) error {
 		n.Name, n.Role, n.AgentAddr, n.PublicIPv4, n.PublicIPv6,
 		n.RealityMode, n.RealitySNI, n.RealityDest, n.CoverTLSPort,
 		boolToInt(n.ExitSNIMux), n.DirectPort, n.TransitPort, n.RelaySlotPortsJSON,
+		n.ClientTransport, nullInt64(n.TargetExitNodeID),
 		n.RealityPrivateKeyEnc, n.RealityPublicKey, n.RealityShortID,
 		n.HostLabelBase, boolToInt(n.Enabled), formatNullTime(n.LastSeenAt), n.LastXrayVersion,
 		n.LastConfigHash, n.LastError, formatTime(n.UpdatedAt), n.ID,
@@ -189,7 +289,14 @@ func (s *Store) UpdateNode(ctx context.Context, n *Node) error {
 	if err != nil {
 		return mapDBError("store: update node", err)
 	}
-	return requireAffected(res)
+	if err := requireAffected(res); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("store: commit update node: %w", err)
+	}
+	committed = true
+	return nil
 }
 
 // UpdateNodeStatus updates runtime health and sync metadata for a node.

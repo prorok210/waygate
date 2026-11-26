@@ -41,11 +41,16 @@ type AuthStore interface {
 
 	CreateSession(ctx context.Context, sess *store.Session) error
 	GetSessionByTokenHash(ctx context.Context, tokenHash string) (*store.Session, error)
+	ListActiveSessionsByAdminID(ctx context.Context, adminID int64, now time.Time) ([]store.Session, error)
 	TouchSession(ctx context.Context, id int64, seenAt time.Time) error
+	DeleteSessionByIDForAdmin(ctx context.Context, sessionID, adminID int64) error
 	DeleteSessionByTokenHash(ctx context.Context, tokenHash string) error
 	DeleteSessionsByAdminID(ctx context.Context, adminID int64) (int64, error)
+	DeleteOtherSessionsByAdminID(ctx context.Context, adminID, keepSessionID int64) (int64, error)
 	DeleteExpiredSessions(ctx context.Context, now time.Time) (int64, error)
 }
+
+var _ AuthStore = (*store.Store)(nil)
 
 // totpReplayStore is an optional extension interface satisfied by *store.Store
 // to persist TOTP replay watermarks in SQLite across process restarts.
@@ -226,6 +231,12 @@ func (m *Manager) ResetAdminPassword(ctx context.Context, adminID int64, newPass
 // Login validates credentials. If TOTP is disabled, it issues a full SQLite session.
 // If TOTP is enabled, it returns a short-lived single-use challenge token without issuing a session.
 func (m *Manager) Login(ctx context.Context, username, password, clientIP string) (*LoginResult, error) {
+	return m.LoginWithUserAgent(ctx, username, password, clientIP, "")
+}
+
+// LoginWithUserAgent behaves like Login while persisting a sanitized User-Agent on the
+// issued SQLite session when TOTP is disabled.
+func (m *Manager) LoginWithUserAgent(ctx context.Context, username, password, clientIP, userAgent string) (*LoginResult, error) {
 	cleanUser := strings.TrimSpace(username)
 	if cleanUser == "" || password == "" {
 		if err := verifyDummyPasswordWithSem(ctx, password, m.hashSem, m.hashAcquireTimeout); errors.Is(err, ErrAuthBusy) {
@@ -290,7 +301,7 @@ func (m *Manager) Login(ctx context.Context, username, password, clientIP string
 		}, nil
 	}
 
-	res, err := m.issueSession(ctx, admin)
+	res, err := m.issueSession(ctx, admin, userAgent)
 	if err != nil {
 		return nil, err
 	}
@@ -304,6 +315,12 @@ func (m *Manager) Login(ctx context.Context, username, password, clientIP string
 // CompleteTOTP verifies a pending login challenge with either a live TOTP code (with replay guard)
 // or a single-use recovery code, then consumes the challenge and issues a full session.
 func (m *Manager) CompleteTOTP(ctx context.Context, challengeToken, code, clientIP string) (*LoginResult, error) {
+	return m.CompleteTOTPWithUserAgent(ctx, challengeToken, code, clientIP, "")
+}
+
+// CompleteTOTPWithUserAgent behaves like CompleteTOTP while persisting a sanitized User-Agent
+// on the issued SQLite session.
+func (m *Manager) CompleteTOTPWithUserAgent(ctx context.Context, challengeToken, code, clientIP, userAgent string) (*LoginResult, error) {
 	if m.cipher == nil {
 		return nil, ErrEncryptionRequired
 	}
@@ -344,7 +361,7 @@ func (m *Manager) CompleteTOTP(ctx context.Context, challengeToken, code, client
 		return nil, ErrInvalidChallenge
 	}
 
-	res, err := m.issueSession(ctx, admin)
+	res, err := m.issueSession(ctx, admin, userAgent)
 	if err != nil {
 		return nil, err
 	}
@@ -420,6 +437,150 @@ func (m *Manager) CleanupExpiredSessions(ctx context.Context) (int64, error) {
 	return m.store.DeleteExpiredSessions(ctx, m.Now())
 }
 
+// ListSessions returns active (non-expired) sessions for adminID ordered by most recently seen,
+// marking the session matching currentSessionID as Current=true. Never exposes token_hash or csrf_token.
+func (m *Manager) ListSessions(ctx context.Context, adminID, currentSessionID int64) ([]SessionInfo, error) {
+	sessions, err := m.store.ListActiveSessionsByAdminID(ctx, adminID, m.Now())
+	if err != nil {
+		return nil, err
+	}
+	out := make([]SessionInfo, 0, len(sessions))
+	for _, s := range sessions {
+		out = append(out, SessionInfo{
+			ID:         s.ID,
+			Current:    currentSessionID > 0 && s.ID == currentSessionID,
+			UserAgent:  s.UserAgent,
+			CreatedAt:  s.CreatedAt,
+			LastSeenAt: s.LastSeenAt,
+			ExpiresAt:  s.ExpiresAt,
+		})
+	}
+	return out, nil
+}
+
+// RevokeSession deletes a specific session owned by adminID and records an audit entry.
+// Returns store.ErrNotFound when the session does not exist or belongs to a different admin.
+func (m *Manager) RevokeSession(ctx context.Context, adminID int64, actor string, sessionID int64) error {
+	if err := m.store.DeleteSessionByIDForAdmin(ctx, sessionID, adminID); err != nil {
+		return err
+	}
+	_ = m.audit.Record(ctx, actor, "auth.session.revoke", "session", strconv.FormatInt(sessionID, 10), map[string]any{
+		"admin_id": adminID,
+	})
+	return nil
+}
+
+// RevokeOtherSessions revokes all sessions for adminID except currentSessionID and records an audit entry.
+func (m *Manager) RevokeOtherSessions(ctx context.Context, adminID, currentSessionID int64, actor string) (int64, error) {
+	revoked, err := m.store.DeleteOtherSessionsByAdminID(ctx, adminID, currentSessionID)
+	if err != nil {
+		return 0, err
+	}
+	_ = m.audit.Record(ctx, actor, "auth.sessions.revoke_others", "admin", strconv.FormatInt(adminID, 10), map[string]any{
+		"revoked":         revoked,
+		"kept_session_id": currentSessionID,
+	})
+	return revoked, nil
+}
+
+// ChangePassword validates newPassword strength, verifies currentPassword (and TOTP/recovery
+// code when 2FA is enabled), updates the Argon2id password hash, revokes all pending TOTP
+// challenges and existing sessions, issues a fresh session + CSRF pair with sanitized userAgent,
+// and records a secret-free audit entry.
+func (m *Manager) ChangePassword(ctx context.Context, adminID int64, currentPassword, newPassword, totpCode, userAgent string) (*LoginResult, error) {
+	if err := ValidatePasswordStrength(newPassword); err != nil {
+		return nil, err
+	}
+
+	admin, err := m.store.GetAdminByID(ctx, adminID)
+	if err != nil {
+		return nil, err
+	}
+	if admin.TOTPEnabled && m.cipher == nil {
+		return nil, ErrEncryptionRequired
+	}
+
+	pwdOK, err := verifyPasswordWithSem(ctx, currentPassword, admin.PasswordHash, m.hashSem, m.hashAcquireTimeout)
+	if err != nil {
+		if errors.Is(err, ErrAuthBusy) {
+			return nil, err
+		}
+		_ = m.audit.Record(ctx, admin.Username, "auth.password.change.failed", "admin", strconv.FormatInt(admin.ID, 10), map[string]any{
+			"reason": "invalid_password",
+		})
+		return nil, ErrInvalidCredentials
+	}
+	if !pwdOK {
+		_ = m.audit.Record(ctx, admin.Username, "auth.password.change.failed", "admin", strconv.FormatInt(admin.ID, 10), map[string]any{
+			"reason": "invalid_password",
+		})
+		return nil, ErrInvalidCredentials
+	}
+	if admin.TOTPEnabled && strings.TrimSpace(totpCode) == "" {
+		_ = m.audit.Record(ctx, admin.Username, "auth.password.change.failed", "admin", strconv.FormatInt(admin.ID, 10), map[string]any{
+			"reason": "invalid_code",
+		})
+		return nil, ErrInvalidTOTPCode
+	}
+
+	// Hash the new password before acquiring m.totpMu or consuming any single-use TOTP/recovery
+	// code so ErrAuthBusy or context cancellation cannot burn a recovery code or replay step.
+	newHash, err := hashPasswordWithSem(ctx, newPassword, m.hashSem, m.hashAcquireTimeout)
+	if err != nil {
+		return nil, err
+	}
+
+	m.totpMu.Lock()
+	defer m.totpMu.Unlock()
+
+	currentAdmin, err := m.store.GetAdminByID(ctx, adminID)
+	if err != nil {
+		return nil, err
+	}
+	if currentAdmin.PasswordHash != admin.PasswordHash {
+		_ = m.audit.Record(ctx, currentAdmin.Username, "auth.password.change.failed", "admin", strconv.FormatInt(currentAdmin.ID, 10), map[string]any{
+			"reason": "invalid_password",
+		})
+		return nil, ErrInvalidCredentials
+	}
+
+	method := "password"
+	if currentAdmin.TOTPEnabled {
+		if m.cipher == nil {
+			return nil, ErrEncryptionRequired
+		}
+		secondFactor, verifyErr := m.verifySecondFactorLocked(ctx, currentAdmin, totpCode, m.Now())
+		if verifyErr != nil {
+			_ = m.audit.Record(ctx, currentAdmin.Username, "auth.password.change.failed", "admin", strconv.FormatInt(currentAdmin.ID, 10), map[string]any{
+				"reason": "invalid_code",
+			})
+			return nil, verifyErr
+		}
+		method = "password+" + secondFactor
+	}
+
+	if err := m.store.UpdateAdminPassword(ctx, currentAdmin.ID, newHash); err != nil {
+		return nil, err
+	}
+	m.challenges.revokeAdmin(currentAdmin.ID)
+
+	revoked, err := m.store.DeleteSessionsByAdminID(ctx, currentAdmin.ID)
+	if err != nil {
+		return nil, fmt.Errorf("auth: revoke sessions on password change: %w", err)
+	}
+
+	freshSession, err := m.issueSession(ctx, currentAdmin, userAgent)
+	if err != nil {
+		return nil, err
+	}
+
+	_ = m.audit.Record(ctx, currentAdmin.Username, "auth.password.change", "admin", strconv.FormatInt(currentAdmin.ID, 10), map[string]any{
+		"method":           method,
+		"sessions_revoked": revoked,
+	})
+	return freshSession, nil
+}
+
 // BeginTOTPSetup generates a new TOTP secret, encrypts it with Cipher, stores it as
 // pending (totp_enabled=false), and returns the secret + otpauth:// URI.
 func (m *Manager) BeginTOTPSetup(ctx context.Context, adminID int64) (*TOTPSetupResult, error) {
@@ -462,17 +623,23 @@ func (m *Manager) BeginTOTPSetup(ctx context.Context, adminID int64) (*TOTPSetup
 // generates 8 recovery codes (stored as salted SHA-256), and returns the plaintext
 // recovery codes ONCE.
 func (m *Manager) EnableTOTP(ctx context.Context, adminID int64, code string) ([]string, error) {
-	codes, _, err := m.enableTOTP(ctx, adminID, code, false)
+	codes, _, err := m.enableTOTP(ctx, adminID, code, false, "")
 	return codes, err
 }
 
 // EnableTOTPAndRotateSession enables TOTP, revokes all existing sessions for the admin,
 // and atomically issues a fresh session + CSRF token pair for the current caller.
 func (m *Manager) EnableTOTPAndRotateSession(ctx context.Context, adminID int64, code string) ([]string, *LoginResult, error) {
-	return m.enableTOTP(ctx, adminID, code, true)
+	return m.EnableTOTPAndRotateSessionWithUserAgent(ctx, adminID, code, "")
 }
 
-func (m *Manager) enableTOTP(ctx context.Context, adminID int64, code string, rotateSession bool) ([]string, *LoginResult, error) {
+// EnableTOTPAndRotateSessionWithUserAgent behaves like EnableTOTPAndRotateSession while
+// persisting a sanitized User-Agent on the freshly issued session.
+func (m *Manager) EnableTOTPAndRotateSessionWithUserAgent(ctx context.Context, adminID int64, code, userAgent string) ([]string, *LoginResult, error) {
+	return m.enableTOTP(ctx, adminID, code, true, userAgent)
+}
+
+func (m *Manager) enableTOTP(ctx context.Context, adminID int64, code string, rotateSession bool, userAgent string) ([]string, *LoginResult, error) {
 	if m.cipher == nil {
 		return nil, nil, ErrEncryptionRequired
 	}
@@ -525,7 +692,7 @@ func (m *Manager) enableTOTP(ctx context.Context, adminID int64, code string, ro
 
 	var freshSession *LoginResult
 	if rotateSession {
-		freshSession, err = m.issueSession(ctx, admin)
+		freshSession, err = m.issueSession(ctx, admin, userAgent)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -541,17 +708,23 @@ func (m *Manager) enableTOTP(ctx context.Context, adminID int64, code string, ro
 // DisableTOTP verifies the admin's current password AND a valid live TOTP or recovery code,
 // clears the TOTP secret and recovery hashes, and revokes all existing sessions for that admin.
 func (m *Manager) DisableTOTP(ctx context.Context, adminID int64, currentPassword, code string) error {
-	_, err := m.disableTOTP(ctx, adminID, currentPassword, code, false)
+	_, err := m.disableTOTP(ctx, adminID, currentPassword, code, false, "")
 	return err
 }
 
 // DisableTOTPAndRotateSession disables TOTP, revokes all existing sessions for the admin,
 // and atomically issues a fresh session + CSRF token pair for the current caller.
 func (m *Manager) DisableTOTPAndRotateSession(ctx context.Context, adminID int64, currentPassword, code string) (*LoginResult, error) {
-	return m.disableTOTP(ctx, adminID, currentPassword, code, true)
+	return m.DisableTOTPAndRotateSessionWithUserAgent(ctx, adminID, currentPassword, code, "")
 }
 
-func (m *Manager) disableTOTP(ctx context.Context, adminID int64, currentPassword, code string, rotateSession bool) (*LoginResult, error) {
+// DisableTOTPAndRotateSessionWithUserAgent behaves like DisableTOTPAndRotateSession while
+// persisting a sanitized User-Agent on the freshly issued session.
+func (m *Manager) DisableTOTPAndRotateSessionWithUserAgent(ctx context.Context, adminID int64, currentPassword, code, userAgent string) (*LoginResult, error) {
+	return m.disableTOTP(ctx, adminID, currentPassword, code, true, userAgent)
+}
+
+func (m *Manager) disableTOTP(ctx context.Context, adminID int64, currentPassword, code string, rotateSession bool, userAgent string) (*LoginResult, error) {
 	if m.cipher == nil {
 		return nil, ErrEncryptionRequired
 	}
@@ -605,7 +778,7 @@ func (m *Manager) disableTOTP(ctx context.Context, adminID int64, currentPasswor
 
 	var freshSession *LoginResult
 	if rotateSession {
-		freshSession, err = m.issueSession(ctx, admin)
+		freshSession, err = m.issueSession(ctx, admin, userAgent)
 		if err != nil {
 			return nil, err
 		}
@@ -701,7 +874,7 @@ func (m *Manager) decodeRecoveryHashes(stored string) (string, error) {
 	return trimmed, nil
 }
 
-func (m *Manager) issueSession(ctx context.Context, admin *store.Admin) (*LoginResult, error) {
+func (m *Manager) issueSession(ctx context.Context, admin *store.Admin, userAgent string) (*LoginResult, error) {
 	sessionToken, err := crypto.RandomToken(SessionTokenBytes)
 	if err != nil {
 		return nil, fmt.Errorf("auth: generate session token: %w", err)
@@ -717,6 +890,7 @@ func (m *Manager) issueSession(ctx context.Context, admin *store.Admin) (*LoginR
 		AdminID:    admin.ID,
 		TokenHash:  HashToken(sessionToken),
 		CSRFToken:  csrfToken,
+		UserAgent:  SanitizeUserAgent(userAgent),
 		ExpiresAt:  expiresAt,
 		LastSeenAt: now,
 		CreatedAt:  now,

@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	"github.com/prorok210/waygate/internal/crypto"
 )
@@ -29,9 +30,53 @@ const (
 	ChallengeTokenBytes  = 32
 	DefaultSessionTTL    = 24 * time.Hour
 	DefaultChallengeTTL  = 5 * time.Minute
+	MaxUserAgentRunes    = 256
 	maxPendingChallenges = 1024
 	maxChallengeAttempts = 5
 )
+
+// SessionInfo is the secret-free representation of an active admin session.
+// It never exposes TokenHash or CSRFToken.
+type SessionInfo struct {
+	ID         int64     `json:"id"`
+	Current    bool      `json:"current"`
+	UserAgent  string    `json:"user_agent"`
+	CreatedAt  time.Time `json:"created_at"`
+	LastSeenAt time.Time `json:"last_seen_at"`
+	ExpiresAt  time.Time `json:"expires_at"`
+}
+
+// SanitizeUserAgent trims whitespace, strips control characters (including CR/LF
+// and Unicode line/paragraph separators), and caps the result to MaxUserAgentRunes runes.
+func SanitizeUserAgent(ua string) string {
+	trimmed := strings.TrimSpace(ua)
+	if trimmed == "" {
+		return ""
+	}
+	capHint := len(trimmed)
+	if capHint > MaxUserAgentRunes {
+		capHint = MaxUserAgentRunes
+	}
+	var b strings.Builder
+	b.Grow(capHint)
+	count := 0
+	started := false
+	for _, r := range trimmed {
+		if unicode.IsControl(r) || r == '\u2028' || r == '\u2029' {
+			continue
+		}
+		if !started && unicode.IsSpace(r) {
+			continue
+		}
+		if count >= MaxUserAgentRunes {
+			break
+		}
+		started = true
+		b.WriteRune(r)
+		count++
+	}
+	return strings.TrimRightFunc(b.String(), unicode.IsSpace)
+}
 
 // CookieOptions controls how session and CSRF cookie Secure flags are computed.
 type CookieOptions struct {

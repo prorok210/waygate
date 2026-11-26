@@ -22,6 +22,7 @@ type Session struct {
 	AdminID    int64
 	TokenHash  string
 	CSRFToken  string
+	UserAgent  string
 	ExpiresAt  time.Time
 	LastSeenAt time.Time
 	CreatedAt  time.Time
@@ -44,6 +45,8 @@ type Node struct {
 	DirectPort           int
 	TransitPort          int
 	RelaySlotPortsJSON   string
+	ClientTransport      string // "xhttp" | "vision"
+	TargetExitNodeID     *int64
 	RealityPrivateKeyEnc string
 	RealityPublicKey     string
 	RealityShortID       string
