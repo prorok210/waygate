@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"mime"
 	"net/http"
+	"net/url"
 	"path"
 	"strings"
 )
@@ -37,18 +38,11 @@ func (h *spaHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if h.fsys == nil {
-		w.Header().Set("Cache-Control", "no-store")
-		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-		w.WriteHeader(http.StatusServiceUnavailable)
-		if r.Method == http.MethodGet {
-			_, _ = w.Write([]byte("Web UI assets are not embedded in this build.\n"))
-		}
+		writeSPAMissingAssets(w, r)
 		return
 	}
 
-	// Reject raw and encoded traversal attempts explicitly.
-	if strings.Contains(r.URL.Path, "..") || strings.ContainsRune(r.URL.Path, '\\') || strings.ContainsRune(r.URL.Path, '\x00') ||
-		strings.Contains(r.URL.RawPath, "..") || strings.Contains(strings.ToLower(r.URL.RawPath), "%2e") || strings.Contains(strings.ToLower(r.URL.RawPath), "%5c") {
+	if hasSPAPathTraversal(r.URL) {
 		http.NotFound(w, r)
 		return
 	}
@@ -70,12 +64,29 @@ func (h *spaHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	h.serveIndex(w, r)
 }
 
+func writeSPAMissingAssets(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	w.WriteHeader(http.StatusServiceUnavailable)
+	if r.Method == http.MethodGet {
+		_, _ = w.Write([]byte("Web UI assets are not embedded in this build.\n"))
+	}
+}
+
+func hasSPAPathTraversal(u *url.URL) bool {
+	if strings.Contains(u.Path, "..") || strings.ContainsRune(u.Path, '\\') || strings.ContainsRune(u.Path, '\x00') {
+		return true
+	}
+	rawLower := strings.ToLower(u.RawPath)
+	return strings.Contains(u.RawPath, "..") || strings.Contains(rawLower, "%2e") || strings.Contains(rawLower, "%5c")
+}
+
 func (h *spaHandler) tryServeFile(w http.ResponseWriter, r *http.Request, rel string) bool {
 	f, err := h.fsys.Open(rel)
 	if err != nil {
 		return false
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 
 	info, err := f.Stat()
 	if err != nil || info.IsDir() {
@@ -111,7 +122,7 @@ func (h *spaHandler) serveIndex(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 
 	info, err := f.Stat()
 	if err != nil || info.IsDir() {
