@@ -1,5 +1,7 @@
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import fs from "node:fs";
+import type { IncomingMessage } from "node:http";
+import https from "node:https";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
@@ -12,11 +14,59 @@ export interface WaygateInstance {
   subPort: number;
   adminUsername: string;
   adminPassword: string;
+  configPath: string;
+  pkiDir: string;
+  binPath: string;
   stop: () => Promise<void>;
 }
 
 export interface StartWaygatedOptions {
   withExamplePlugin?: boolean;
+}
+
+export interface MockAgentPeerOptions {
+  nodeName: string;
+  upstreamProbeResult?: {
+    ok: boolean;
+    rtt_ms?: number;
+    egress_ip?: string;
+    status_code?: number;
+    error?: string;
+  };
+  transitProbeResult?: {
+    ok: boolean;
+    rtt_ms?: number;
+    error?: string;
+  };
+}
+
+export interface MockAgentPeer {
+  addr: string;
+  port: number;
+  requests: Array<{ method: string; path: string; body: unknown }>;
+  stop: () => Promise<void>;
+}
+
+export type ConsoleErrorMatcher =
+  ((msg: ConsoleMessage) => boolean) | { status: number; urlIncludes?: string };
+
+const expectedConsoleMatchers = new WeakMap<Page, Array<(msg: ConsoleMessage) => boolean>>();
+const instanceCleanupHooks = new WeakMap<WaygateInstance, Set<() => Promise<void>>>();
+
+export function allowExpectedConsoleError(page: Page, matcher: ConsoleErrorMatcher): void {
+  const list = expectedConsoleMatchers.get(page) ?? [];
+  if (typeof matcher === "function") {
+    list.push(matcher);
+  } else {
+    const statusRe = new RegExp(`\\bstatus of ${matcher.status}\\b`);
+    list.push((msg) => {
+      const textMatch = statusRe.test(msg.text());
+      const urlMatch =
+        !matcher.urlIncludes || msg.location().url.includes(matcher.urlIncludes);
+      return textMatch && urlMatch;
+    });
+  }
+  expectedConsoleMatchers.set(page, list);
 }
 
 const ADMIN_USERNAME = "admin";
@@ -214,26 +264,221 @@ export async function startWaygatedInstance(
     const subBaseUrl = `http://127.0.0.1:${subPort}`;
     await waitForHealth(adminBaseUrl, child, logs);
 
-    return {
+    const cleanupHooks = new Set<() => Promise<void>>();
+    const instance: WaygateInstance = {
       adminBaseUrl,
       subBaseUrl,
       adminPort,
       subPort,
       adminUsername: ADMIN_USERNAME,
       adminPassword: ADMIN_PASSWORD,
+      configPath,
+      pkiDir,
+      binPath,
       stop: async () => {
         try {
+          for (const hook of [...cleanupHooks]) {
+            await hook().catch(() => undefined);
+          }
           await stopProcess(child);
         } finally {
           fs.rmSync(rootDir, { recursive: true, force: true });
         }
       }
     };
+    instanceCleanupHooks.set(instance, cleanupHooks);
+    return instance;
   } catch (err) {
     if (proc) {
       await stopProcess(proc);
     }
     fs.rmSync(rootDir, { recursive: true, force: true });
+    throw err;
+  }
+}
+
+function readJsonBody(req: IncomingMessage): Promise<unknown> {
+  return new Promise((resolve, reject) => {
+    const chunks: Buffer[] = [];
+    req.on("data", (chunk: Buffer) => chunks.push(chunk));
+    req.on("end", () => {
+      const raw = Buffer.concat(chunks).toString("utf8").trim();
+      if (!raw) {
+        resolve({});
+        return;
+      }
+      try {
+        resolve(JSON.parse(raw));
+      } catch (err) {
+        reject(err instanceof Error ? err : new Error(String(err)));
+      }
+    });
+    req.on("error", (err) => {
+      reject(err instanceof Error ? err : new Error(String(err)));
+    });
+  });
+}
+
+export async function startMockAgentPeer(
+  waygate: WaygateInstance,
+  opts: MockAgentPeerOptions
+): Promise<MockAgentPeer> {
+  const rawTmp = fs.mkdtempSync(path.join(os.tmpdir(), "waygate-e2e-agent-"));
+  const certDir = fs.realpathSync(rawTmp);
+  fs.chmodSync(certDir, 0o700);
+
+  const requests: Array<{ method: string; path: string; body: unknown }> = [];
+  let server: https.Server | null = null;
+  let stopped = false;
+
+  try {
+    runWaygatedCli(waygate.binPath, [
+      "pki",
+      "issue-node",
+      "--config",
+      waygate.configPath,
+      "--name",
+      opts.nodeName,
+      "--ip",
+      "127.0.0.1",
+      "--out-dir",
+      certDir
+    ]);
+
+    const ca = fs.readFileSync(path.join(waygate.pkiDir, "ca.crt"));
+    const cert = fs.readFileSync(path.join(certDir, `${opts.nodeName}.crt`));
+    const key = fs.readFileSync(path.join(certDir, `${opts.nodeName}.key`));
+
+    server = https.createServer(
+      {
+        ca,
+        cert,
+        key,
+        minVersion: "TLSv1.3",
+        requestCert: true,
+        rejectUnauthorized: true
+      },
+      (req, res) => {
+        void (async () => {
+          const reqPath = new URL(req.url ?? "/", "https://127.0.0.1").pathname;
+          const method = (req.method ?? "GET").toUpperCase();
+          let body: unknown = {};
+          try {
+            body = await readJsonBody(req);
+          } catch {
+            res.writeHead(400, { "Content-Type": "application/json" });
+            res.end(JSON.stringify({ code: "bad_request", error: "invalid json" }));
+            return;
+          }
+          requests.push({ method, path: reqPath, body });
+
+          res.setHeader("Content-Type", "application/json");
+          if (method === "PUT" && reqPath === "/agent/v1/xray/config") {
+            const payload = (body && typeof body === "object" ? body : {}) as {
+              expected_hash?: string;
+            };
+            res.writeHead(200);
+            res.end(
+              JSON.stringify({
+                applied: true,
+                config_hash: payload.expected_hash ?? "",
+                xray_version: "1.8.24"
+              })
+            );
+            return;
+          }
+          if (method === "POST" && reqPath === "/agent/v1/xray/users/sync") {
+            const payload = (body && typeof body === "object" ? body : {}) as {
+              inbounds?: Array<{ users?: unknown[] }>;
+            };
+            const added = Array.isArray(payload.inbounds)
+              ? payload.inbounds.reduce(
+                  (acc, inb) => acc + (Array.isArray(inb.users) ? inb.users.length : 0),
+                  0
+                )
+              : 0;
+            res.writeHead(200);
+            res.end(
+              JSON.stringify({
+                added,
+                removed: 0,
+                unchanged: 0
+              })
+            );
+            return;
+          }
+          if (method === "POST" && reqPath === "/agent/v1/probe/upstream") {
+            const result = opts.upstreamProbeResult ?? {
+              ok: true,
+              rtt_ms: 14,
+              egress_ip: "203.0.113.55",
+              status_code: 204
+            };
+            res.writeHead(200);
+            res.end(JSON.stringify(result));
+            return;
+          }
+          if (method === "POST" && reqPath === "/agent/v1/probe/transit") {
+            const result = opts.transitProbeResult ?? {
+              ok: true,
+              rtt_ms: 8
+            };
+            res.writeHead(200);
+            res.end(JSON.stringify(result));
+            return;
+          }
+
+          res.writeHead(404);
+          res.end(JSON.stringify({ code: "not_found", error: "endpoint not found" }));
+        })();
+      }
+    );
+
+    const activeServer = server;
+    await new Promise<void>((resolve, reject) => {
+      activeServer.once("error", reject);
+      activeServer.listen(0, "127.0.0.1", () => {
+        activeServer.off("error", reject);
+        resolve();
+      });
+    });
+
+    const address = activeServer.address();
+    if (!address || typeof address === "string") {
+      throw new Error("Failed to resolve mock agent peer address");
+    }
+    const port = address.port;
+    const stop = async () => {
+      if (stopped) {
+        return;
+      }
+      stopped = true;
+      try {
+        await new Promise<void>((resolve) => {
+          activeServer.close(() => resolve());
+          activeServer.closeAllConnections();
+        });
+      } finally {
+        fs.rmSync(certDir, { recursive: true, force: true });
+      }
+    };
+    instanceCleanupHooks.get(waygate)?.add(stop);
+
+    return {
+      addr: `127.0.0.1:${port}`,
+      port,
+      requests,
+      stop
+    };
+  } catch (err) {
+    if (server) {
+      const s = server;
+      await new Promise<void>((resolve) => {
+        s.close(() => resolve());
+        s.closeAllConnections();
+      });
+    }
+    fs.rmSync(certDir, { recursive: true, force: true });
     throw err;
   }
 }
@@ -263,6 +508,14 @@ function isExpectedBrowserProbeConsoleError(msg: ConsoleMessage): boolean {
   return false;
 }
 
+function isAllowlistedConsoleError(page: Page, msg: ConsoleMessage): boolean {
+  const matchers = expectedConsoleMatchers.get(page);
+  if (!matchers || matchers.length === 0) {
+    return false;
+  }
+  return matchers.some((fn) => fn(msg));
+}
+
 export const test = base.extend<E2EFixtures>({
   waygate: async ({}, use) => {
     const instance = await startWaygatedInstance();
@@ -277,7 +530,11 @@ export const test = base.extend<E2EFixtures>({
       const consoleErrors: string[] = [];
       const pageErrors: string[] = [];
       const onConsole = (msg: ConsoleMessage) => {
-        if (msg.type() === "error" && !isExpectedBrowserProbeConsoleError(msg)) {
+        if (
+          msg.type() === "error" &&
+          !isExpectedBrowserProbeConsoleError(msg) &&
+          !isAllowlistedConsoleError(page, msg)
+        ) {
           consoleErrors.push(`${msg.text()} (${msg.location().url || "unknown"})`);
         }
       };
@@ -291,6 +548,7 @@ export const test = base.extend<E2EFixtures>({
       } finally {
         page.off("console", onConsole);
         page.off("pageerror", onPageError);
+        expectedConsoleMatchers.delete(page);
         expect(consoleErrors, `Unexpected console.error: ${consoleErrors.join("; ")}`).toEqual(
           []
         );
