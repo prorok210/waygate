@@ -29,11 +29,14 @@ type createNodeRequest struct {
 	PublicIPv4        string      `json:"public_ipv4"`
 	PublicIPv6        string      `json:"public_ipv6"`
 	PublicDomain      string      `json:"public_domain"`
+	PublishIPv6       *bool       `json:"publish_ipv6"`
+	WGIP              string      `json:"wg_ip"`
 	RealityMode       string      `json:"reality_mode"`
 	RealitySNI        string      `json:"reality_sni"`
 	RealityDest       string      `json:"reality_dest"`
 	CoverTLSPort      *int        `json:"cover_tls_port"`
 	ExitSNIMux        *bool       `json:"exit_sni_mux"`
+	BehindSNIMux      *bool       `json:"behind_sni_mux"`
 	DirectPort        *int        `json:"direct_port"`
 	TransitPort       *int        `json:"transit_port"`
 	RelaySlotPorts    map[int]int `json:"relay_slot_ports"`
@@ -53,11 +56,14 @@ type patchNodeRequest struct {
 	PublicIPv4        *string       `json:"public_ipv4"`
 	PublicIPv6        *string       `json:"public_ipv6"`
 	PublicDomain      *string       `json:"public_domain"`
+	PublishIPv6       *bool         `json:"publish_ipv6"`
+	WGIP              *string       `json:"wg_ip"`
 	RealityMode       *string       `json:"reality_mode"`
 	RealitySNI        *string       `json:"reality_sni"`
 	RealityDest       *string       `json:"reality_dest"`
 	CoverTLSPort      *int          `json:"cover_tls_port"`
 	ExitSNIMux        *bool         `json:"exit_sni_mux"`
+	BehindSNIMux      *bool         `json:"behind_sni_mux"`
 	DirectPort        *int          `json:"direct_port"`
 	TransitPort       *int          `json:"transit_port"`
 	RelaySlotPorts    map[int]int   `json:"relay_slot_ports"`
@@ -78,6 +84,7 @@ type subscriptionSpec struct {
 	ExpireAt             OptionalTime `json:"expire_at"`
 	AssignedSlot         int          `json:"assigned_slot"`
 	AllowDirect          *bool        `json:"allow_direct"`
+	ChainIDs             []int64      `json:"chain_ids"`
 	Note                 string       `json:"note"`
 }
 
@@ -115,7 +122,7 @@ func (s *Server) routeNodes(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleListNodes(w http.ResponseWriter, r *http.Request) {
 	role := strings.TrimSpace(r.URL.Query().Get("role"))
-	if role != "" && role != xray.RoleExit && role != xray.RoleRelay {
+	if role != "" && role != xray.RoleNode && role != xray.RoleExit && role != xray.RoleRelay {
 		writeError(w, http.StatusBadRequest, "bad_request", "invalid role filter")
 		return
 	}
@@ -190,22 +197,31 @@ func applyPtrValue[T any](dst, src *T) {
 }
 
 func buildNodeFromCreateRequest(req createNodeRequest) (*store.Node, error) {
+	if req.BehindSNIMux != nil && req.ExitSNIMux != nil && *req.BehindSNIMux != *req.ExitSNIMux {
+		return nil, errors.New("behind_sni_mux and exit_sni_mux cannot have conflicting values")
+	}
 	portsJSON, err := encodeRelaySlotPorts(req.RelaySlotPorts)
 	if err != nil {
 		return nil, err
 	}
+	sniMux := defaultBoolPtr(req.ExitSNIMux, false)
+	if req.BehindSNIMux != nil {
+		sniMux = *req.BehindSNIMux
+	}
 	return &store.Node{
 		Name:               strings.TrimSpace(req.Name),
-		Role:               strings.TrimSpace(req.Role),
+		Role:               defaultTrimmedString(req.Role, xray.RoleNode),
 		AgentAddr:          strings.TrimSpace(req.AgentAddr),
 		PublicIPv4:         strings.TrimSpace(req.PublicIPv4),
 		PublicIPv6:         strings.TrimSpace(req.PublicIPv6),
 		PublicDomain:       req.PublicDomain,
+		PublishIPv6:        defaultBoolPtr(req.PublishIPv6, false),
+		WGIP:               strings.TrimSpace(req.WGIP),
 		RealityMode:        defaultTrimmedString(req.RealityMode, xray.RealityModeSelfSteal),
 		RealitySNI:         strings.TrimSpace(req.RealitySNI),
 		RealityDest:        strings.TrimSpace(req.RealityDest),
 		CoverTLSPort:       defaultIntPtr(req.CoverTLSPort, 9443),
-		ExitSNIMux:         defaultBoolPtr(req.ExitSNIMux, false),
+		ExitSNIMux:         sniMux,
 		DirectPort:         defaultIntPtr(req.DirectPort, xray.DefaultDirectPort),
 		TransitPort:        defaultIntPtr(req.TransitPort, xray.DefaultTransitPort),
 		RelaySlotPortsJSON: portsJSON,
@@ -338,12 +354,20 @@ func (s *Server) routeNodeByID(w http.ResponseWriter, r *http.Request) {
 }
 
 func applyPatchNodeFields(node *store.Node, req patchNodeRequest) error {
+	if req.BehindSNIMux != nil && req.ExitSNIMux != nil && *req.BehindSNIMux != *req.ExitSNIMux {
+		return errors.New("behind_sni_mux and exit_sni_mux cannot have conflicting values")
+	}
+	if req.Role != nil && strings.TrimSpace(*req.Role) == "" {
+		return errors.New("role must be 'node', 'exit', or 'relay'")
+	}
 	applyTrimmedString(&node.Name, req.Name)
 	applyTrimmedString(&node.Role, req.Role)
 	applyTrimmedString(&node.AgentAddr, req.AgentAddr)
 	applyTrimmedString(&node.PublicIPv4, req.PublicIPv4)
 	applyTrimmedString(&node.PublicIPv6, req.PublicIPv6)
 	applyPtrValue(&node.PublicDomain, req.PublicDomain)
+	applyPtrValue(&node.PublishIPv6, req.PublishIPv6)
+	applyTrimmedString(&node.WGIP, req.WGIP)
 	applyTrimmedString(&node.RealityMode, req.RealityMode)
 	applyTrimmedString(&node.RealitySNI, req.RealitySNI)
 	applyTrimmedString(&node.RealityDest, req.RealityDest)
@@ -352,6 +376,7 @@ func applyPatchNodeFields(node *store.Node, req patchNodeRequest) error {
 	applyTrimmedString(&node.HostLabelBase, req.HostLabelBase)
 	applyPtrValue(&node.CoverTLSPort, req.CoverTLSPort)
 	applyPtrValue(&node.ExitSNIMux, req.ExitSNIMux)
+	applyPtrValue(&node.ExitSNIMux, req.BehindSNIMux)
 	applyPtrValue(&node.DirectPort, req.DirectPort)
 	applyPtrValue(&node.TransitPort, req.TransitPort)
 	applyPtrValue(&node.Enabled, req.Enabled)
@@ -475,6 +500,9 @@ func (s *Server) handlePatchNode(w http.ResponseWriter, r *http.Request, ac *aut
 	if !s.ensureExitUnpinned(w, r, prevRole, node) {
 		return
 	}
+	if !s.ensureNodeChainsCompatible(w, r, node) {
+		return
+	}
 	if enc, ok := s.encryptRealityPrivateKey(w, privKey); !ok {
 		return
 	} else if enc != "" {
@@ -491,14 +519,72 @@ func (s *Server) handlePatchNode(w http.ResponseWriter, r *http.Request, ac *aut
 	writeJSON(w, http.StatusOK, nodeToDTO(*node))
 }
 
+func (s *Server) ensureNodeChainsCompatible(w http.ResponseWriter, r *http.Request, node *store.Node) bool {
+	chains, err := s.store.ListChainsUsingNode(r.Context(), node.ID, true)
+	if err != nil {
+		writeStoreError(w, err, "", "")
+		return false
+	}
+	if len(chains) == 0 {
+		return true
+	}
+	if !node.Enabled {
+		writeError(w, http.StatusConflict, "conflict", fmt.Sprintf("cannot disable node while enabled chain %q uses it", chains[0].Name))
+		return false
+	}
+	for _, c := range chains {
+		for _, h := range c.Hops {
+			if h.NodeID != node.ID {
+				continue
+			}
+			if reason := checkNodeHopAddressConflict(node, c.Name, h); reason != "" {
+				writeError(w, http.StatusConflict, "conflict", reason)
+				return false
+			}
+		}
+	}
+	return true
+}
+
+func checkNodeHopAddressConflict(node *store.Node, chainName string, h store.ChainHop) string {
+	if h.HopOrder == 0 {
+		if node.PublicIPv4 == "" && node.PublicIPv6 == "" {
+			return fmt.Sprintf("cannot remove all public IPs while node is entry hop of enabled chain %q", chainName)
+		}
+		return ""
+	}
+	switch h.TransitFamily {
+	case "", xray.TransitFamilyIPv4:
+		if node.PublicIPv4 == "" {
+			return fmt.Sprintf("cannot remove public_ipv4 while enabled chain %q uses ipv4 transit", chainName)
+		}
+	case xray.TransitFamilyIPv6:
+		if node.PublicIPv6 == "" {
+			return fmt.Sprintf("cannot remove public_ipv6 while enabled chain %q uses ipv6 transit", chainName)
+		}
+	case xray.TransitFamilyWG0:
+		if node.WGIP == "" {
+			return fmt.Sprintf("cannot remove wg_ip while enabled chain %q uses wg0 transit", chainName)
+		}
+	}
+	return ""
+}
+
 func (s *Server) handleDeleteNode(w http.ResponseWriter, r *http.Request, ac *auth.AuthContext, id int64) {
 	existing, err := s.store.GetNodeByID(r.Context(), id)
 	if err != nil {
 		writeStoreError(w, err, "node not found", "")
 		return
 	}
+	if chains, cErr := s.store.ListChainsUsingNode(r.Context(), id, false); cErr != nil {
+		writeStoreError(w, cErr, "", "")
+		return
+	} else if len(chains) > 0 {
+		writeError(w, http.StatusConflict, "conflict", fmt.Sprintf("cannot delete node while referenced by chain %q", chains[0].Name))
+		return
+	}
 	if err := s.store.DeleteNode(r.Context(), id); err != nil {
-		writeStoreError(w, err, "node not found", "")
+		writeStoreError(w, err, "node not found", "cannot delete node referenced by existing chain")
 		return
 	}
 	s.maybeEvictNodeClient(existing.AgentAddr)
@@ -732,23 +818,20 @@ func (s *Server) handleCreateUser(w http.ResponseWriter, r *http.Request, ac *au
 	}
 
 	ctx := r.Context()
-	var subSpec *store.Subscription
-	if req.InitialSubscription != nil {
-		subSpec, err = buildSubscriptionFromSpec(*req.InitialSubscription)
-		if err != nil {
-			writeError(w, http.StatusBadRequest, "bad_request", err.Error())
-			return
-		}
-		if err := s.populateSubscriptionCredentials(r, user, subSpec); err != nil {
-			writeError(w, http.StatusInternalServerError, "internal_error", err.Error())
-			return
-		}
+	subSpec, explicitChainIDs, chainByID, ok := s.prepareInitialSubscriptionForUser(w, r, user, req.InitialSubscription)
+	if !ok {
+		return
+	}
+	if subSpec != nil {
 		err = s.store.CreateUserWithSubscription(ctx, user, subSpec)
 	} else {
 		err = s.store.CreateUser(ctx, user)
 	}
 	if err != nil {
 		writeStoreError(w, err, "", "user with this username already exists")
+		return
+	}
+	if !s.finalizeInitialSubscriptionChains(ctx, w, subSpec, req.InitialSubscription, explicitChainIDs, chainByID) {
 		return
 	}
 
@@ -768,6 +851,63 @@ func (s *Server) handleCreateUser(w http.ResponseWriter, r *http.Request, ac *au
 	}
 	_ = s.auth.Audit().Record(ctx, ac.Admin.Username, "user.create", "user", strconv.FormatInt(user.ID, 10), auditMeta)
 	writeJSON(w, http.StatusCreated, detail)
+}
+
+func (s *Server) prepareInitialSubscriptionForUser(
+	w http.ResponseWriter,
+	r *http.Request,
+	user *store.User,
+	spec *subscriptionSpec,
+) (*store.Subscription, []int64, map[int64]store.Chain, bool) {
+	if spec == nil {
+		return nil, nil, nil, true
+	}
+	subSpec, err := buildSubscriptionFromSpec(*spec)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
+		return nil, nil, nil, false
+	}
+	var (
+		explicitChainIDs []int64
+		chainByID        map[int64]store.Chain
+	)
+	if spec.ChainIDs != nil {
+		explicitChainIDs, chainByID, err = s.validateExplicitChainIDs(r.Context(), spec.ChainIDs)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "bad_request", err.Error())
+			return nil, nil, nil, false
+		}
+	}
+	if err := s.populateSubscriptionCredentials(r, user, subSpec); err != nil {
+		writeError(w, http.StatusInternalServerError, "internal_error", err.Error())
+		return nil, nil, nil, false
+	}
+	return subSpec, explicitChainIDs, chainByID, true
+}
+
+func (s *Server) finalizeInitialSubscriptionChains(
+	ctx context.Context,
+	w http.ResponseWriter,
+	subSpec *store.Subscription,
+	spec *subscriptionSpec,
+	explicitChainIDs []int64,
+	chainByID map[int64]store.Chain,
+) bool {
+	if subSpec == nil {
+		return true
+	}
+	if spec.ChainIDs != nil {
+		if err := s.applyExplicitSubscriptionChains(ctx, subSpec, explicitChainIDs, chainByID); err != nil {
+			writeStoreError(w, err, "", "")
+			return false
+		}
+		return true
+	}
+	if _, err := s.syncLegacySubscriptionChains(ctx, subSpec); err != nil {
+		writeStoreError(w, err, "", "")
+		return false
+	}
+	return true
 }
 
 func (s *Server) routeUserByID(w http.ResponseWriter, r *http.Request) {
@@ -806,11 +946,13 @@ func (s *Server) buildUserDetailDTO(ctx context.Context, userID int64) (UserDeta
 	if err != nil {
 		return UserDetailDTO{}, err
 	}
-	subDTOs := make([]SubscriptionDTO, 0, len(subs))
+	subDTOs, err := s.hydrateSubscriptionDTOs(ctx, subs)
+	if err != nil {
+		return UserDetailDTO{}, err
+	}
 	var activeCount int
 	var totalUsed, totalLimit int64
 	for _, subRec := range subs {
-		subDTOs = append(subDTOs, subscriptionToDTO(subRec, s.subPreviewer))
 		if u.Status == xray.UserStatusActive && subRec.Status == xray.UserStatusActive {
 			activeCount++
 		}
@@ -1038,8 +1180,8 @@ func validateNodeBasics(n *store.Node) error {
 	if _, err := validateSafeName(n.Name, 128, "name"); err != nil {
 		return err
 	}
-	if n.Role != xray.RoleExit && n.Role != xray.RoleRelay {
-		return errors.New("role must be 'exit' or 'relay'")
+	if n.Role != xray.RoleNode && n.Role != xray.RoleExit && n.Role != xray.RoleRelay {
+		return errors.New("role must be 'node', 'exit', or 'relay'")
 	}
 	canonAddr, err := validateAgentAddr(n.AgentAddr)
 	if err != nil {
@@ -1081,6 +1223,9 @@ func validateNodePublicIPs(n *store.Node) error {
 			return errors.New("invalid public_domain")
 		}
 		n.PublicDomain = domain
+	}
+	if err := xray.ValidateWGIP(n.WGIP); err != nil {
+		return errors.New("invalid wg_ip")
 	}
 	return nil
 }

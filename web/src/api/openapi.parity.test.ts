@@ -13,10 +13,23 @@ import type {
   AlertRuleInput,
   AlertSeverity,
   AuditLogDTO,
+  ChainCreateInput,
+  ChainDTO,
+  ChainEgressMode,
+  ChainHopDTO,
+  ChainHopInput,
+  ChainHopProbeResultDTO,
+  ChainPatchInput,
+  ChainProbeInput,
+  ChainProbeResultDTO,
   ChangePasswordInput,
   ChangePasswordResponse,
   ClientTransport,
   ErrorEnvelope,
+  GatewayCreateInput,
+  GatewayDTO,
+  GatewayPatchInput,
+  GatewayProbeInput,
   GeneralSettingsDTO,
   GeneralSettingsInput,
   HealthResponse,
@@ -58,6 +71,7 @@ import type {
   SlotDTO,
   SlotMode,
   SubscriptionCreateInput,
+  SubscriptionChainDTO,
   SubscriptionDTO,
   SubscriptionPagePreviewDTO,
   SubscriptionPageSettingsDTO,
@@ -72,6 +86,7 @@ import type {
   TimeseriesPointDTO,
   TimeseriesRange,
   TrafficResetStrategy,
+  TransitFamily,
   UpstreamCreateInput,
   UpstreamDTO,
   UpstreamHistoryDTO,
@@ -318,7 +333,34 @@ type ParityChecks = [
 
   // Audit DTOs
   AssertParity<AuditLogDTO, Schemas["AuditDTO"], "AuditDTO">,
-  AssertParity<ListEnvelope<AuditLogDTO>, Schemas["AuditListResponse"], "AuditListResponse">
+  AssertParity<ListEnvelope<AuditLogDTO>, Schemas["AuditListResponse"], "AuditListResponse">,
+
+  // Gateways & Chains DTOs
+  AssertParity<TransitFamily, Schemas["TransitFamily"], "TransitFamily">,
+  AssertParity<ChainEgressMode, Schemas["ChainEgressMode"], "ChainEgressMode">,
+  AssertParity<SubscriptionChainDTO, Schemas["SubscriptionChainDTO"], "SubscriptionChainDTO">,
+  AssertParity<GatewayDTO, Schemas["GatewayDTO"], "GatewayDTO">,
+  AssertParity<
+    ListEnvelope<GatewayDTO>,
+    Schemas["GatewayListResponse"],
+    "GatewayListResponse"
+  >,
+  AssertParity<GatewayCreateInput, Schemas["CreateGatewayRequest"], "CreateGatewayRequest">,
+  AssertParity<GatewayPatchInput, Schemas["PatchGatewayRequest"], "PatchGatewayRequest">,
+  AssertParity<GatewayProbeInput, Schemas["ProbeGatewayRequest"], "ProbeGatewayRequest">,
+  AssertParity<ChainHopDTO, Schemas["ChainHopDTO"], "ChainHopDTO">,
+  AssertParity<ChainHopInput, Schemas["ChainHopInput"], "ChainHopInput">,
+  AssertParity<ChainDTO, Schemas["ChainDTO"], "ChainDTO">,
+  AssertParity<ListEnvelope<ChainDTO>, Schemas["ChainListResponse"], "ChainListResponse">,
+  AssertParity<ChainCreateInput, Schemas["CreateChainRequest"], "CreateChainRequest">,
+  AssertParity<ChainPatchInput, Schemas["PatchChainRequest"], "PatchChainRequest">,
+  AssertParity<ChainProbeInput, Schemas["ProbeChainRequest"], "ProbeChainRequest">,
+  AssertParity<
+    ChainHopProbeResultDTO,
+    Schemas["ChainHopProbeResultDTO"],
+    "ChainHopProbeResultDTO"
+  >,
+  AssertParity<ChainProbeResultDTO, Schemas["ChainProbeResultDTO"], "ChainProbeResultDTO">
 ];
 
 const ALL_PARITY_CHECKS_VERIFIED: AssertAllTrue<ParityChecks> = true;

@@ -293,6 +293,9 @@ func TestOpenAPIContractAllAdminResources(t *testing.T) {
 	t.Run("SlotsAndUpstreams", func(t *testing.T) {
 		testOpenAPISlotsAndUpstreams(t, h)
 	})
+	t.Run("GatewaysAndChains", func(t *testing.T) {
+		testOpenAPIGatewaysAndChains(t, h)
+	})
 	t.Run("IPProvidersAndRotations", func(t *testing.T) {
 		testOpenAPIIPProvidersAndRotations(t, h)
 	})
@@ -1021,4 +1024,236 @@ func testOpenAPIOpsAuditAndErrors(t *testing.T, h *contractHarness) {
 	// 409 Conflict (duplicate username)
 	h.do(env, http.MethodPost, "/api/v1/users", map[string]any{"username": "dup-user"}, sess, http.StatusCreated)
 	h.do(env, http.MethodPost, "/api/v1/users", map[string]any{"username": "dup-user"}, sess, http.StatusConflict)
+}
+
+func testOpenAPIGatewaysAndChains(t *testing.T, h *contractHarness) {
+	t.Helper()
+	mockGW := NewMockGatewayService(t)
+	mockChains := NewMockChainService(t)
+	mockNC := NewMockNodeController(t)
+	env := newTestEnv(t, func(cfg *Config) {
+		cfg.Gateways = mockGW
+		cfg.Chains = mockChains
+		cfg.Nodes = mockNC
+	})
+	sess := env.fastLogin(t)
+	ctx := context.Background()
+
+	// Create two universal nodes (omitting role so default "node" is tested, plus publish_ipv6/wg_ip/behind_sni_mux).
+	n1Rec := h.do(env, http.MethodPost, "/api/v1/nodes", map[string]any{
+		"name":           "contract-u-1",
+		"agent_addr":     "10.250.0.41:9223",
+		"public_ipv4":    "198.51.100.41",
+		"public_ipv6":    "2001:db8::41",
+		"publish_ipv6":   true,
+		"wg_ip":          "10.250.0.41",
+		"behind_sni_mux": false,
+		"enabled":        true,
+	}, sess, http.StatusCreated)
+	var n1 NodeDTO
+	require.NoError(t, json.Unmarshal(n1Rec.Body.Bytes(), &n1))
+	assert.Equal(t, xray.RoleNode, n1.Role)
+
+	n2Rec := h.do(env, http.MethodPost, "/api/v1/nodes", map[string]any{
+		"name":        "contract-u-2",
+		"role":        "node",
+		"agent_addr":  "10.250.0.42:9223",
+		"public_ipv4": "203.0.113.42",
+		"wg_ip":       "10.250.0.42",
+		"enabled":     true,
+	}, sess, http.StatusCreated)
+	var n2 NodeDTO
+	require.NoError(t, json.Unmarshal(n2Rec.Body.Bytes(), &n2))
+
+	// POST /api/v1/gateways
+	const rawGW = "vless://11111111-2222-4333-8444-555555555555@203.0.113.55:443?type=tcp&security=tls&sni=up.example.com#ContractGW"
+	mockGW.EXPECT().CreateGateway(mock.Anything, "admin", "contract-gw", rawGW).
+		RunAndReturn(func(callCtx context.Context, _ string, name, raw string) (*store.ExternalGateway, error) {
+			parsed, err := upstream.ParseAndValidate(raw, upstream.ValidateOptions{})
+			if err != nil {
+				return nil, err
+			}
+			enc, err := env.box.EncryptString(parsed.NormalizedConfig)
+			if err != nil {
+				return nil, err
+			}
+			sum, err := json.Marshal(parsed.Summary)
+			if err != nil {
+				return nil, err
+			}
+			gw := &store.ExternalGateway{
+				Name:        name,
+				Protocol:    parsed.Protocol,
+				ConfigEnc:   enc,
+				SummaryJSON: string(sum),
+			}
+			if err := env.st.CreateExternalGateway(callCtx, gw); err != nil {
+				return nil, err
+			}
+			return gw, nil
+		}).Once()
+	gwRec := h.do(env, http.MethodPost, "/api/v1/gateways", map[string]any{
+		"name":       "contract-gw",
+		"raw_config": rawGW,
+	}, sess, http.StatusCreated)
+	var gwDTO GatewayDTO
+	require.NoError(t, json.Unmarshal(gwRec.Body.Bytes(), &gwDTO))
+	gwIDStr := strconv.FormatInt(gwDTO.ID, 10)
+
+	// GET /api/v1/gateways & GET /api/v1/gateways/{id}
+	mockGW.EXPECT().ListGateways(mock.Anything).
+		RunAndReturn(func(callCtx context.Context) ([]store.ExternalGateway, error) {
+			return env.st.ListExternalGateways(callCtx)
+		}).Once()
+	h.do(env, http.MethodGet, "/api/v1/gateways", nil, sess, http.StatusOK)
+
+	mockGW.EXPECT().GetGateway(mock.Anything, gwDTO.ID).
+		RunAndReturn(func(callCtx context.Context, id int64) (*store.ExternalGateway, error) {
+			return env.st.GetExternalGatewayByID(callCtx, id)
+		}).Once()
+	h.do(env, http.MethodGet, "/api/v1/gateways/"+gwIDStr, nil, sess, http.StatusOK)
+
+	// PATCH /api/v1/gateways/{id}
+	mockGW.EXPECT().UpdateGateway(mock.Anything, "admin", gwDTO.ID, mock.Anything).
+		RunAndReturn(func(callCtx context.Context, _ string, id int64, req UpdateGatewayRequest) (*store.ExternalGateway, error) {
+			cur, err := env.st.GetExternalGatewayByID(callCtx, id)
+			if err != nil {
+				return nil, err
+			}
+			if req.Name != nil {
+				cur.Name = *req.Name
+			}
+			if err := env.st.UpdateExternalGateway(callCtx, cur); err != nil {
+				return nil, err
+			}
+			return cur, nil
+		}).Once()
+	h.do(env, http.MethodPatch, "/api/v1/gateways/"+gwIDStr, map[string]any{
+		"name": "contract-gw-renamed",
+	}, sess, http.StatusOK)
+
+	// POST /api/v1/gateways/{id}/probe
+	mockGW.EXPECT().ProbeGateway(mock.Anything, "admin", gwDTO.ID, n1.ID, "https://probe.example.com/generate_204").
+		Return(upstream.ProbeResult{
+			OK:       true,
+			RTTMs:    24,
+			EgressIP: "198.51.100.77",
+			ProbedAt: env.currentTime(),
+		}, nil).Once()
+	h.do(env, http.MethodPost, "/api/v1/gateways/"+gwIDStr+"/probe", map[string]any{
+		"node_id":   n1.ID,
+		"probe_url": "https://probe.example.com/generate_204",
+	}, sess, http.StatusOK)
+
+	// POST /api/v1/chains
+	mockChains.EXPECT().CreateChain(mock.Anything, "admin", mock.Anything).
+		RunAndReturn(func(callCtx context.Context, _ string, c *store.Chain) (*store.Chain, error) {
+			c.Hops[1].TransitUUID = "11111111-2222-4333-8444-555555555555"
+			if err := env.st.CreateChain(callCtx, c); err != nil {
+				return nil, err
+			}
+			return env.st.GetChainByID(callCtx, c.ID)
+		}).Once()
+	chRec := h.do(env, http.MethodPost, "/api/v1/chains", map[string]any{
+		"name":        "contract-chain-1",
+		"label":       "Contract Route",
+		"entry_port":  443,
+		"egress_mode": "gateway",
+		"gateway_id":  gwDTO.ID,
+		"enabled":     true,
+		"hops": []map[string]any{
+			{"node_id": n1.ID},
+			{"node_id": n2.ID, "transit_family": "wg0"},
+		},
+	}, sess, http.StatusCreated)
+	var chainDTO ChainDTO
+	require.NoError(t, json.Unmarshal(chRec.Body.Bytes(), &chainDTO))
+	chainIDStr := strconv.FormatInt(chainDTO.ID, 10)
+
+	// GET /api/v1/chains & GET /api/v1/chains/{id}
+	mockChains.EXPECT().ListChains(mock.Anything).
+		RunAndReturn(func(callCtx context.Context) ([]store.Chain, error) {
+			return env.st.ListChains(callCtx)
+		}).Once()
+	h.do(env, http.MethodGet, "/api/v1/chains", nil, sess, http.StatusOK)
+
+	mockChains.EXPECT().GetChain(mock.Anything, chainDTO.ID).
+		RunAndReturn(func(callCtx context.Context, id int64) (*store.Chain, error) {
+			return env.st.GetChainByID(callCtx, id)
+		}).Once()
+	h.do(env, http.MethodGet, "/api/v1/chains/"+chainIDStr, nil, sess, http.StatusOK)
+
+	// PATCH /api/v1/chains/{id}
+	mockChains.EXPECT().GetChain(mock.Anything, chainDTO.ID).
+		RunAndReturn(func(callCtx context.Context, id int64) (*store.Chain, error) {
+			return env.st.GetChainByID(callCtx, id)
+		}).Once()
+	mockChains.EXPECT().UpdateChain(mock.Anything, "admin", mock.Anything).
+		RunAndReturn(func(callCtx context.Context, _ string, c *store.Chain) (*store.Chain, error) {
+			if err := env.st.UpdateChain(callCtx, c); err != nil {
+				return nil, err
+			}
+			return env.st.GetChainByID(callCtx, c.ID)
+		}).Once()
+	h.do(env, http.MethodPatch, "/api/v1/chains/"+chainIDStr, map[string]any{
+		"label": "Updated Route",
+	}, sess, http.StatusOK)
+
+	// POST /api/v1/chains/{id}/probe
+	mockChains.EXPECT().ProbeChain(mock.Anything, "admin", chainDTO.ID, "").
+		Return(&ChainProbeResult{
+			ChainID: chainDTO.ID,
+			OK:      true,
+			Hops: []ChainHopProbeResult{
+				{
+					HopOrder:      1,
+					FromNodeID:    n1.ID,
+					FromNodeName:  n1.Name,
+					ToNodeID:      n2.ID,
+					ToNodeName:    n2.Name,
+					TransitFamily: "wg0",
+					Target:        "10.250.0.42:8444",
+					OK:            true,
+					RTTMs:         0,
+					Skipped:       true,
+				},
+			},
+			GatewayProbe: &upstream.ProbeResult{
+				OK:       true,
+				RTTMs:    31,
+				EgressIP: "198.51.100.77",
+				ProbedAt: env.currentTime(),
+			},
+		}, nil).Once()
+	h.do(env, http.MethodPost, "/api/v1/chains/"+chainIDStr+"/probe", map[string]any{}, sess, http.StatusOK)
+
+	// Bind chain via subscription create & patch to verify OpenAPI contract for chain_ids/chains.
+	uRec := h.do(env, http.MethodPost, "/api/v1/users", map[string]any{
+		"username": "contract-chain-user",
+		"initial_subscription": map[string]any{
+			"chain_ids": []int64{chainDTO.ID},
+		},
+	}, sess, http.StatusCreated)
+	var uDetail UserDetailDTO
+	require.NoError(t, json.Unmarshal(uRec.Body.Bytes(), &uDetail))
+	require.Len(t, uDetail.Subscriptions, 1)
+	assert.Equal(t, []int64{chainDTO.ID}, uDetail.Subscriptions[0].ChainIDs)
+
+	h.do(env, http.MethodPatch, "/api/v1/subscriptions/"+strconv.FormatInt(uDetail.Subscriptions[0].ID, 10), map[string]any{
+		"chain_ids": []int64{},
+	}, sess, http.StatusOK)
+
+	// DELETE /api/v1/chains/{id} & DELETE /api/v1/gateways/{id}
+	mockChains.EXPECT().DeleteChain(mock.Anything, "admin", chainDTO.ID).
+		RunAndReturn(func(callCtx context.Context, _ string, id int64) error {
+			return env.st.DeleteChain(callCtx, id)
+		}).Once()
+	h.do(env, http.MethodDelete, "/api/v1/chains/"+chainIDStr, nil, sess, http.StatusOK)
+
+	mockGW.EXPECT().DeleteGateway(mock.Anything, "admin", gwDTO.ID).
+		RunAndReturn(func(callCtx context.Context, _ string, id int64) error {
+			return env.st.DeleteExternalGateway(callCtx, id)
+		}).Once()
+	h.do(env, http.MethodDelete, "/api/v1/gateways/"+gwIDStr, nil, sess, http.StatusOK)
+	_ = ctx
 }

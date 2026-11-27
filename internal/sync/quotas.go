@@ -49,6 +49,12 @@ func (s *ClusterSyncer) ApplyTrafficAndQuotas(ctx context.Context, deltas []metr
 		if email == "" || isProtectedTransitUser(email) {
 			continue
 		}
+		if baseEmail, _, ok := xray.ParseChainUserEmail(email); ok {
+			email = baseEmail
+		}
+		if isProtectedTransitUser(email) {
+			continue
+		}
 		var total int64
 		if d.UploadBytes > 0 {
 			total = saturatingAddInt64(total, d.UploadBytes)

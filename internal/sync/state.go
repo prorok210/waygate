@@ -42,6 +42,10 @@ func (s *ClusterSyncer) loadClusterState(ctx context.Context, decryptSecrets boo
 	if err != nil {
 		return nil, fmt.Errorf("sync: list egress slots: %w", err)
 	}
+	chains, err := s.store.ListChains(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("sync: list chains: %w", err)
+	}
 
 	nodeConfigs, err := s.buildClusterNodeConfigs(allNodes, decryptSecrets, onlyNodeID)
 	if err != nil {
@@ -60,11 +64,25 @@ func (s *ClusterSyncer) loadClusterState(ctx context.Context, decryptSecrets boo
 		return nil, err
 	}
 
+	now := s.now().UTC()
+	var (
+		chainConfigs []xray.ChainConfig
+		bindings     []xray.SubscriptionBinding
+	)
+	if len(chains) > 0 {
+		chainConfigs, bindings, err = s.loadGraphChainState(ctx, chains, subs, clusterIPs, decryptSecrets, now)
+		if err != nil {
+			return nil, err
+		}
+	}
+
 	return &loadedCluster{
 		state: xray.ClusterState{
 			Nodes:         nodeConfigs,
-			Users:         buildUserEntries(subs, s.now().UTC()),
+			Users:         buildUserEntries(subs, now),
 			Slots:         slotConfigs,
+			Chains:        chainConfigs,
+			Bindings:      bindings,
 			APIPort:       s.apiPort,
 			XHTTPPath:     s.xhttpPath,
 			XHTTPMode:     s.xhttpMode,
@@ -73,6 +91,147 @@ func (s *ClusterSyncer) loadClusterState(ctx context.Context, decryptSecrets boo
 		},
 		storeNodes: allNodes,
 	}, nil
+}
+
+func (s *ClusterSyncer) loadGraphChainState(
+	ctx context.Context,
+	chains []store.Chain,
+	subs []store.Subscription,
+	clusterIPs []netip.Addr,
+	decryptSecrets bool,
+	now time.Time,
+) ([]xray.ChainConfig, []xray.SubscriptionBinding, error) {
+	gateways, err := s.store.ListExternalGateways(ctx)
+	if err != nil {
+		return nil, nil, fmt.Errorf("sync: list external gateways: %w", err)
+	}
+	subChains, err := s.store.ListAllSubscriptionChains(ctx)
+	if err != nil {
+		return nil, nil, fmt.Errorf("sync: list subscription chains: %w", err)
+	}
+	chainConfigs, err := s.buildClusterChainConfigs(ctx, chains, gateways, clusterIPs, decryptSecrets)
+	if err != nil {
+		return nil, nil, err
+	}
+	return chainConfigs, buildSubscriptionBindings(subs, subChains, now), nil
+}
+
+func (s *ClusterSyncer) buildClusterChainConfigs(
+	ctx context.Context,
+	chains []store.Chain,
+	gateways []store.ExternalGateway,
+	clusterIPs []netip.Addr,
+	decryptSecrets bool,
+) ([]xray.ChainConfig, error) {
+	gwByID := make(map[int64]store.ExternalGateway, len(gateways))
+	for _, gw := range gateways {
+		gwByID[gw.ID] = gw
+	}
+	parsedByGW := make(map[int64]*upstream.ParsedUpstream)
+
+	out := make([]xray.ChainConfig, 0, len(chains))
+	for _, c := range chains {
+		cc := xray.ChainConfig{
+			ID:         c.ID,
+			Name:       c.Name,
+			Label:      c.Label,
+			EntryPort:  c.EntryPort,
+			EgressMode: c.EgressMode,
+			GatewayID:  derefInt64(c.GatewayID),
+			Enabled:    c.Enabled,
+			Hops:       make([]xray.ChainHopConfig, len(c.Hops)),
+		}
+		for i, h := range c.Hops {
+			cc.Hops[i] = xray.ChainHopConfig{
+				HopOrder:      h.HopOrder,
+				NodeID:        h.NodeID,
+				TransitFamily: h.TransitFamily,
+				TransitUUID:   h.TransitUUID,
+			}
+		}
+		if decryptSecrets && c.Enabled && c.EgressMode == xray.ChainModeGateway {
+			outboundJSON, err := s.resolveChainGatewayOutbound(ctx, c, gwByID, parsedByGW, clusterIPs)
+			if err != nil {
+				return nil, err
+			}
+			cc.GatewayOutbound = outboundJSON
+		}
+		out = append(out, cc)
+	}
+	return out, nil
+}
+
+func (s *ClusterSyncer) resolveChainGatewayOutbound(
+	ctx context.Context,
+	c store.Chain,
+	gwByID map[int64]store.ExternalGateway,
+	parsedByGW map[int64]*upstream.ParsedUpstream,
+	clusterIPs []netip.Addr,
+) (json.RawMessage, error) {
+	if c.GatewayID == nil || *c.GatewayID <= 0 {
+		return nil, fmt.Errorf("sync: chain %d in gateway mode has no gateway_id", c.ID)
+	}
+	gw, ok := gwByID[*c.GatewayID]
+	if !ok {
+		return nil, fmt.Errorf("sync: chain %d references missing gateway %d", c.ID, *c.GatewayID)
+	}
+	parsed, cached := parsedByGW[gw.ID]
+	if !cached {
+		if gw.ConfigEnc == "" {
+			return nil, fmt.Errorf("sync: gateway %d for chain %d missing encrypted config", gw.ID, c.ID)
+		}
+		plainCfg, err := s.box.DecryptString(gw.ConfigEnc)
+		if err != nil {
+			return nil, fmt.Errorf("sync: decrypt gateway %d config for chain %d failed", gw.ID, c.ID)
+		}
+		valOpts := upstream.ValidateOptions{ClusterIPs: clusterIPs}
+		if s.resolveIPs != nil {
+			valOpts.ResolveIPs = func(host string) ([]netip.Addr, error) {
+				return s.resolveIPs(ctx, host)
+			}
+		}
+		parsed, err = upstream.ParseNormalized(plainCfg, valOpts)
+		if err != nil {
+			return nil, fmt.Errorf("sync: validate gateway %d for chain %d: %w", gw.ID, c.ID, err)
+		}
+		if gw.Protocol != "" && parsed.Protocol != gw.Protocol {
+			return nil, fmt.Errorf("sync: gateway %d protocol mismatch", gw.ID)
+		}
+		parsedByGW[gw.ID] = parsed
+	}
+	outboundJSON, err := parsed.BuildXrayOutbound(fmt.Sprintf("egress-c%d", c.ID))
+	if err != nil {
+		return nil, fmt.Errorf("sync: build gateway outbound for chain %d: %w", c.ID, err)
+	}
+	return outboundJSON, nil
+}
+
+func buildSubscriptionBindings(subs []store.Subscription, subChains []store.SubscriptionChain, now time.Time) []xray.SubscriptionBinding {
+	subByID := make(map[int64]store.Subscription, len(subs))
+	for _, sub := range subs {
+		subByID[sub.ID] = sub
+	}
+	out := make([]xray.SubscriptionBinding, 0, len(subChains))
+	for _, sc := range subChains {
+		sub, ok := subByID[sc.SubscriptionID]
+		if !ok {
+			continue
+		}
+		email := strings.TrimSpace(sub.XrayEmail)
+		if email == "" || isProtectedTransitUser(email) {
+			continue
+		}
+		status := effectiveSubscriptionStatus(sub, now)
+		out = append(out, xray.SubscriptionBinding{
+			XrayEmail:  email,
+			SubToken:   sub.SubToken,
+			ChainID:    sc.ChainID,
+			ClientUUID: sc.ClientUUID,
+			Status:     status,
+			Enabled:    status == xray.UserStatusActive,
+		})
+	}
+	return out
 }
 
 func (s *ClusterSyncer) buildClusterNodeConfigs(allNodes []store.Node, decryptSecrets bool, onlyNodeID int64) ([]xray.NodeConfig, error) {
@@ -94,6 +253,9 @@ func (s *ClusterSyncer) buildClusterNodeConfigs(allNodes []store.Node, decryptSe
 			Role:              n.Role,
 			PublicIPv4:        n.PublicIPv4,
 			PublicIPv6:        n.PublicIPv6,
+			PublicDomain:      n.PublicDomain,
+			PublishIPv6:       n.PublishIPv6,
+			WGIP:              n.WGIP,
 			RealityMode:       n.RealityMode,
 			RealitySNI:        n.RealitySNI,
 			RealityDest:       n.RealityDest,
@@ -276,8 +438,10 @@ func effectiveSubscriptionStatus(sub store.Subscription, now time.Time) string {
 func FormatSubscriptionXrayEmail(username, subName string) string {
 	cleanUser := sanitizeXrayEmailSegment(username, "user")
 	lowerUser := strings.ToLower(cleanUser)
-	if lowerUser == "transit" || lowerUser == "egress" ||
-		strings.HasPrefix(lowerUser, "transit-") || strings.HasPrefix(lowerUser, "egress-") {
+	if lowerUser == "transit" || lowerUser == "egress" || lowerUser == "chain" ||
+		strings.HasPrefix(lowerUser, "transit-") ||
+		strings.HasPrefix(lowerUser, "egress-") ||
+		strings.HasPrefix(lowerUser, "chain-") {
 		cleanUser = "u-" + cleanUser
 	}
 	cleanSub := sanitizeXrayEmailSegment(subName, "sub")
@@ -383,16 +547,14 @@ func parseRelaySlotPorts(raw string) (map[int]int, error) {
 
 func isProtectedInboundTag(tag string) bool {
 	lower := strings.ToLower(strings.TrimSpace(tag))
-	return lower == "transit" ||
-		lower == "transit-v4" ||
-		lower == "transit-v6" ||
-		strings.HasPrefix(lower, "transit-") ||
-		lower == "api"
+	return strings.HasPrefix(lower, "transit") || lower == "api"
 }
 
 func isProtectedTransitUser(email string) bool {
 	lower := strings.ToLower(strings.TrimSpace(email))
-	return strings.HasPrefix(lower, "egress-") || strings.HasPrefix(lower, "transit-")
+	return strings.HasPrefix(lower, "egress-") ||
+		strings.HasPrefix(lower, "transit-") ||
+		strings.HasPrefix(lower, "chain-")
 }
 
 func sanitizeSyncError(err error) string {

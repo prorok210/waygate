@@ -28,6 +28,8 @@ packages:
     interfaces:
       NodeController:
       UpstreamService:
+      GatewayService:
+      ChainService:
       IPService:
       NotifyTester:
       SubPreviewer:

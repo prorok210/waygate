@@ -1,0 +1,451 @@
+package server
+
+import (
+	"errors"
+	"net/http"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/prorok210/waygate/internal/auth"
+	"github.com/prorok210/waygate/internal/store"
+	"github.com/prorok210/waygate/internal/upstream"
+	"github.com/prorok210/waygate/internal/xray"
+)
+
+type chainHopInput struct {
+	HopOrder      *int   `json:"hop_order"`
+	NodeID        int64  `json:"node_id"`
+	TransitFamily string `json:"transit_family"`
+	TransitUUID   string `json:"transit_uuid"`
+}
+
+type createChainRequest struct {
+	Name       string          `json:"name"`
+	Label      string          `json:"label"`
+	EntryPort  int             `json:"entry_port"`
+	EgressMode string          `json:"egress_mode"`
+	GatewayID  *int64          `json:"gateway_id"`
+	Enabled    *bool           `json:"enabled"`
+	Hops       []chainHopInput `json:"hops"`
+}
+
+type patchChainRequest struct {
+	Name       *string         `json:"name"`
+	Label      *string         `json:"label"`
+	EntryPort  *int            `json:"entry_port"`
+	EgressMode *string         `json:"egress_mode"`
+	GatewayID  OptionalInt64   `json:"gateway_id"`
+	Enabled    *bool           `json:"enabled"`
+	Hops       []chainHopInput `json:"hops"`
+}
+
+type probeChainRequest struct {
+	ProbeURL string `json:"probe_url"`
+}
+
+func (s *Server) routeChains(w http.ResponseWriter, r *http.Request) {
+	ac, ok := s.requireAuth(w, r)
+	if !ok {
+		return
+	}
+	switch r.Method {
+	case http.MethodGet:
+		s.handleListChains(w, r)
+	case http.MethodPost:
+		s.handleCreateChain(w, r, ac)
+	default:
+		writeMethodNotAllowed(w, http.MethodGet, http.MethodPost)
+	}
+}
+
+func (s *Server) handleListChains(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	var (
+		chains []store.Chain
+		err    error
+	)
+	if s.chains != nil {
+		chains, err = s.chains.ListChains(ctx)
+	} else {
+		chains, err = s.store.ListChains(ctx)
+	}
+	if err != nil {
+		writeChainError(w, err)
+		return
+	}
+	nodeNames := s.nodeNameMap(ctx)
+	items := make([]ChainDTO, 0, len(chains))
+	for _, c := range chains {
+		items = append(items, chainToDTO(c, nodeNames))
+	}
+	writeList(w, items)
+}
+
+func (s *Server) handleCreateChain(w http.ResponseWriter, r *http.Request, ac *auth.AuthContext) {
+	var req createChainRequest
+	if err := decodeStrictJSON(w, r, &req, false); err != nil {
+		handleDecodeError(w, err)
+		return
+	}
+	chain, err := buildChainFromCreateRequest(req)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
+		return
+	}
+	if s.chains == nil {
+		writeServiceUnavailable(w, "chain service is not configured")
+		return
+	}
+	ctx := r.Context()
+	created, err := s.chains.CreateChain(ctx, ac.Admin.Username, chain)
+	if err != nil {
+		writeChainError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, chainToDTO(*created, s.nodeNameMap(ctx)))
+}
+
+func (s *Server) routeChainByID(w http.ResponseWriter, r *http.Request) {
+	ac, ok := s.requireAuth(w, r)
+	if !ok {
+		return
+	}
+	id, err := parsePositiveID(r.PathValue("id"))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "bad_request", "invalid chain id")
+		return
+	}
+	switch r.Method {
+	case http.MethodGet:
+		s.handleGetChain(w, r, id)
+	case http.MethodPatch:
+		s.handlePatchChain(w, r, ac, id)
+	case http.MethodDelete:
+		s.handleDeleteChain(w, r, ac, id)
+	default:
+		writeMethodNotAllowed(w, http.MethodGet, http.MethodPatch, http.MethodDelete)
+	}
+}
+
+func (s *Server) handleGetChain(w http.ResponseWriter, r *http.Request, id int64) {
+	ctx := r.Context()
+	var (
+		c   *store.Chain
+		err error
+	)
+	if s.chains != nil {
+		c, err = s.chains.GetChain(ctx, id)
+	} else {
+		c, err = s.store.GetChainByID(ctx, id)
+	}
+	if err != nil {
+		writeChainError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, chainToDTO(*c, s.nodeNameMap(ctx)))
+}
+
+func (s *Server) handlePatchChain(w http.ResponseWriter, r *http.Request, ac *auth.AuthContext, id int64) {
+	var req patchChainRequest
+	if err := decodeStrictJSON(w, r, &req, false); err != nil {
+		handleDecodeError(w, err)
+		return
+	}
+	if s.chains == nil {
+		writeServiceUnavailable(w, "chain service is not configured")
+		return
+	}
+	ctx := r.Context()
+	existing, err := s.chains.GetChain(ctx, id)
+	if err != nil {
+		writeChainError(w, err)
+		return
+	}
+	if err := applyPatchChainRequest(existing, req); err != nil {
+		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
+		return
+	}
+	updated, err := s.chains.UpdateChain(ctx, ac.Admin.Username, existing)
+	if err != nil {
+		writeChainError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, chainToDTO(*updated, s.nodeNameMap(ctx)))
+}
+
+func (s *Server) handleDeleteChain(w http.ResponseWriter, r *http.Request, ac *auth.AuthContext, id int64) {
+	if s.chains == nil {
+		writeServiceUnavailable(w, "chain service is not configured")
+		return
+	}
+	if err := s.chains.DeleteChain(r.Context(), ac.Admin.Username, id); err != nil {
+		writeChainError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, OKResponse{OK: true})
+}
+
+func (s *Server) routeChainProbe(w http.ResponseWriter, r *http.Request) {
+	ac, ok := s.requireAuth(w, r)
+	if !ok {
+		return
+	}
+	if r.Method != http.MethodPost {
+		writeMethodNotAllowed(w, http.MethodPost)
+		return
+	}
+	id, err := parsePositiveID(r.PathValue("id"))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "bad_request", "invalid chain id")
+		return
+	}
+	var req probeChainRequest
+	if err := decodeStrictJSON(w, r, &req, true); err != nil {
+		handleDecodeError(w, err)
+		return
+	}
+	if s.chains == nil {
+		writeServiceUnavailable(w, "chain probe service is not configured")
+		return
+	}
+	res, err := s.chains.ProbeChain(r.Context(), ac.Admin.Username, id, strings.TrimSpace(req.ProbeURL))
+	if err != nil {
+		writeChainProbeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+func buildChainFromCreateRequest(req createChainRequest) (*store.Chain, error) {
+	name, err := validateSafeName(req.Name, 128, "name")
+	if err != nil {
+		return nil, err
+	}
+	label, err := validateChainLabel(req.Label)
+	if err != nil {
+		return nil, err
+	}
+	if req.EntryPort < 0 || req.EntryPort > 65535 {
+		return nil, errors.New("entry_port must be between 0 and 65535")
+	}
+	mode := strings.ToLower(strings.TrimSpace(req.EgressMode))
+	if mode == "" {
+		mode = xray.ChainModeDirect
+	}
+	if err := validateChainEgressInput(mode, req.GatewayID); err != nil {
+		return nil, err
+	}
+	hops, err := parseChainHopInputs(req.Hops, nil)
+	if err != nil {
+		return nil, err
+	}
+	return &store.Chain{
+		Name:       name,
+		Label:      label,
+		EntryPort:  req.EntryPort,
+		EgressMode: mode,
+		GatewayID:  cloneInt64Ptr(req.GatewayID),
+		Enabled:    defaultBoolPtr(req.Enabled, true),
+		Hops:       hops,
+	}, nil
+}
+
+func applyPatchChainRequest(c *store.Chain, req patchChainRequest) error {
+	if err := applyPatchChainMeta(c, req); err != nil {
+		return err
+	}
+	if err := applyPatchChainEgress(c, req); err != nil {
+		return err
+	}
+	if req.Hops != nil {
+		hops, err := parseChainHopInputs(req.Hops, c.Hops)
+		if err != nil {
+			return err
+		}
+		c.Hops = hops
+	}
+	return nil
+}
+
+func applyPatchChainMeta(c *store.Chain, req patchChainRequest) error {
+	if req.Name != nil {
+		name, err := validateSafeName(*req.Name, 128, "name")
+		if err != nil {
+			return err
+		}
+		c.Name = name
+	}
+	if req.Label != nil {
+		label, err := validateChainLabel(*req.Label)
+		if err != nil {
+			return err
+		}
+		c.Label = label
+	}
+	if req.EntryPort != nil {
+		if *req.EntryPort < 0 || *req.EntryPort > 65535 {
+			return errors.New("entry_port must be between 0 and 65535")
+		}
+		c.EntryPort = *req.EntryPort
+	}
+	if req.Enabled != nil {
+		c.Enabled = *req.Enabled
+	}
+	return nil
+}
+
+func applyPatchChainEgress(c *store.Chain, req patchChainRequest) error {
+	if req.EgressMode != nil {
+		c.EgressMode = strings.ToLower(strings.TrimSpace(*req.EgressMode))
+		if c.EgressMode != xray.ChainModeGateway && !req.GatewayID.Set {
+			c.GatewayID = nil
+		}
+	}
+	if req.GatewayID.Set {
+		c.GatewayID = cloneInt64Ptr(req.GatewayID.Value)
+	}
+	return validateChainEgressInput(c.EgressMode, c.GatewayID)
+}
+
+func validateChainLabel(raw string) (string, error) {
+	trimmed := strings.TrimSpace(raw)
+	if utf8.RuneCountInString(trimmed) > 64 || hasControlChars(trimmed) || strings.ContainsAny(trimmed, "\r\n\t") {
+		return "", errors.New("label must be <= 64 printable characters")
+	}
+	return trimmed, nil
+}
+
+func validateChainEgressInput(mode string, gatewayID *int64) error {
+	switch mode {
+	case xray.ChainModeDirect, xray.ChainModeBlackhole:
+		if gatewayID != nil {
+			return errors.New("gateway_id is only allowed when egress_mode is 'gateway'")
+		}
+		return nil
+	case xray.ChainModeGateway:
+		if gatewayID == nil || *gatewayID <= 0 {
+			return errors.New("gateway_id > 0 is required when egress_mode is 'gateway'")
+		}
+		return nil
+	default:
+		return errors.New("egress_mode must be 'direct', 'gateway', or 'blackhole'")
+	}
+}
+
+func parseChainHopInputs(raw []chainHopInput, existing []store.ChainHop) ([]store.ChainHop, error) {
+	if len(raw) < 1 || len(raw) > 4 {
+		return nil, errors.New("hops must contain between 1 and 4 entries")
+	}
+	existingUUIDByEdge := make(map[int]string, len(existing))
+	existingNodeByOrder := make(map[int]int64, len(existing))
+	for _, eh := range existing {
+		existingUUIDByEdge[eh.HopOrder] = eh.TransitUUID
+		existingNodeByOrder[eh.HopOrder] = eh.NodeID
+	}
+
+	seenNodes := make(map[int64]bool, len(raw))
+	out := make([]store.ChainHop, len(raw))
+	for i, in := range raw {
+		hop, err := parseSingleChainHop(i, in, seenNodes, existingUUIDByEdge, existingNodeByOrder)
+		if err != nil {
+			return nil, err
+		}
+		out[i] = hop
+	}
+	return out, nil
+}
+
+func parseSingleChainHop(
+	idx int,
+	in chainHopInput,
+	seenNodes map[int64]bool,
+	existingUUIDByEdge map[int]string,
+	existingNodeByOrder map[int]int64,
+) (store.ChainHop, error) {
+	if in.HopOrder != nil && *in.HopOrder != idx {
+		return store.ChainHop{}, errors.New("hops must have contiguous hop_order 0..N-1")
+	}
+	if in.NodeID <= 0 {
+		return store.ChainHop{}, errors.New("hop node_id must be > 0")
+	}
+	if seenNodes[in.NodeID] {
+		return store.ChainHop{}, errors.New("chain hops must not contain duplicate node_id values")
+	}
+	seenNodes[in.NodeID] = true
+
+	tf, err := parseChainHopTransitFamily(in.TransitFamily)
+	if err != nil {
+		return store.ChainHop{}, err
+	}
+	tuuid, err := parseChainHopTransitUUID(idx, in.NodeID, in.TransitUUID, existingUUIDByEdge, existingNodeByOrder)
+	if err != nil {
+		return store.ChainHop{}, err
+	}
+	return store.ChainHop{
+		HopOrder:      idx,
+		NodeID:        in.NodeID,
+		TransitFamily: tf,
+		TransitUUID:   tuuid,
+	}, nil
+}
+
+func parseChainHopTransitFamily(raw string) (string, error) {
+	tf := strings.ToLower(strings.TrimSpace(raw))
+	if tf == "" {
+		return xray.TransitFamilyIPv4, nil
+	}
+	if tf != xray.TransitFamilyIPv4 && tf != xray.TransitFamilyIPv6 && tf != xray.TransitFamilyWG0 {
+		return "", errors.New("transit_family must be 'ipv4', 'ipv6', or 'wg0'")
+	}
+	return tf, nil
+}
+
+func parseChainHopTransitUUID(
+	order int,
+	nodeID int64,
+	raw string,
+	existingUUIDByEdge map[int]string,
+	existingNodeByOrder map[int]int64,
+) (string, error) {
+	if order == 0 {
+		return "", nil
+	}
+	tuuid := strings.TrimSpace(raw)
+	if tuuid != "" && (hasControlChars(tuuid) || strings.ContainsAny(tuuid, " \t\r\n")) {
+		return "", errors.New("invalid transit_uuid")
+	}
+	if tuuid == "" && existingNodeByOrder[order] == nodeID {
+		return existingUUIDByEdge[order], nil
+	}
+	return tuuid, nil
+}
+
+func writeChainError(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		writeError(w, http.StatusNotFound, "not_found", "chain not found")
+	case errors.Is(err, store.ErrConflict):
+		writeError(w, http.StatusConflict, "conflict", "chain with this name already exists")
+	case errors.Is(err, ErrChainRevertFailed):
+		writeError(w, http.StatusBadGateway, "reconcile_failed", "cluster reconcile failed and automatic rollback failed")
+	case errors.Is(err, ErrChainReconcileFailed):
+		writeError(w, http.StatusBadGateway, "reconcile_failed", "cluster reconcile failed")
+	case errors.Is(err, store.ErrInvalidInput):
+		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
+	case isUpstreamValidationError(err):
+		writeUpstreamError(w, err)
+	default:
+		writeError(w, http.StatusInternalServerError, "internal_error", "chain operation failed")
+	}
+}
+
+func writeChainProbeError(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, store.ErrNotFound), errors.Is(err, upstream.ErrNotFound):
+		writeError(w, http.StatusNotFound, "not_found", "chain not found")
+	case isUpstreamValidationError(err):
+		writeUpstreamError(w, err)
+	default:
+		writeError(w, http.StatusBadGateway, "bad_gateway", "chain probe failed")
+	}
+}

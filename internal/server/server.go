@@ -28,6 +28,8 @@ type Server struct {
 
 	nodes              NodeController
 	upstreams          UpstreamService
+	gateways           GatewayService
+	chains             ChainService
 	ip                 IPService
 	notify             NotifyTester
 	backupDir          string
@@ -105,6 +107,8 @@ func New(cfg Config) (*Server, error) {
 		secureCookies:      secureCookies,
 		nodes:              cfg.Nodes,
 		upstreams:          cfg.Upstreams,
+		gateways:           cfg.Gateways,
+		chains:             cfg.Chains,
 		ip:                 cfg.IP,
 		notify:             cfg.Notify,
 		backupDir:          strings.TrimSpace(cfg.BackupDir),
@@ -249,6 +253,13 @@ func (s *Server) registerOpsAndSettingsRoutes(m *http.ServeMux) {
 	m.HandleFunc("/api/v1/slots/{slot}/upstreams/{id}/probe", s.routeSlotUpstreamProbe)
 	m.HandleFunc("/api/v1/slots/{slot}/apply", s.routeSlotApply)
 	m.HandleFunc("/api/v1/slots/{slot}/rollback", s.routeSlotRollback)
+
+	m.HandleFunc("/api/v1/gateways", s.routeGateways)
+	m.HandleFunc("/api/v1/gateways/{id}", s.routeGatewayByID)
+	m.HandleFunc("/api/v1/gateways/{id}/probe", s.routeGatewayProbe)
+	m.HandleFunc("/api/v1/chains", s.routeChains)
+	m.HandleFunc("/api/v1/chains/{id}", s.routeChainByID)
+	m.HandleFunc("/api/v1/chains/{id}/probe", s.routeChainProbe)
 
 	m.HandleFunc("/api/v1/ip/checks", s.routeIPChecks)
 	m.HandleFunc("/api/v1/ip/checks/run", s.routeIPChecksRun)

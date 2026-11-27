@@ -151,7 +151,7 @@ func indexActiveChainsForSub(chains []ChainConfig, nodesByID map[int64]validated
 		if c.EgressMode != ChainModeDirect && c.EgressMode != ChainModeGateway {
 			continue
 		}
-		vc, err := validateActiveChain(c, nodesByID)
+		vc, err := validateActiveChain(c, nodesByID, false)
 		if err != nil {
 			continue
 		}

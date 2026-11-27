@@ -1,0 +1,384 @@
+package server
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/netip"
+	"strconv"
+	"strings"
+
+	"github.com/prorok210/waygate/internal/auth"
+	"github.com/prorok210/waygate/internal/store"
+	clustersync "github.com/prorok210/waygate/internal/sync"
+	"github.com/prorok210/waygate/internal/upstream"
+)
+
+type createGatewayRequest struct {
+	Name      string `json:"name"`
+	RawConfig string `json:"raw_config"`
+}
+
+type patchGatewayRequest struct {
+	Name      *string `json:"name"`
+	RawConfig *string `json:"raw_config"`
+}
+
+type probeGatewayRequest struct {
+	NodeID   int64  `json:"node_id"`
+	ProbeURL string `json:"probe_url"`
+}
+
+func (s *Server) routeGateways(w http.ResponseWriter, r *http.Request) {
+	ac, ok := s.requireAuth(w, r)
+	if !ok {
+		return
+	}
+	switch r.Method {
+	case http.MethodGet:
+		s.handleListGateways(w, r)
+	case http.MethodPost:
+		s.handleCreateGateway(w, r, ac)
+	default:
+		writeMethodNotAllowed(w, http.MethodGet, http.MethodPost)
+	}
+}
+
+func (s *Server) handleListGateways(w http.ResponseWriter, r *http.Request) {
+	var (
+		gateways []store.ExternalGateway
+		err      error
+	)
+	if s.gateways != nil {
+		gateways, err = s.gateways.ListGateways(r.Context())
+	} else {
+		gateways, err = s.store.ListExternalGateways(r.Context())
+	}
+	if err != nil {
+		writeGatewayError(w, err)
+		return
+	}
+	items := make([]GatewayDTO, 0, len(gateways))
+	for _, gw := range gateways {
+		items = append(items, gatewayToDTO(gw))
+	}
+	writeList(w, items)
+}
+
+func (s *Server) handleCreateGateway(w http.ResponseWriter, r *http.Request, ac *auth.AuthContext) {
+	var req createGatewayRequest
+	if err := decodeStrictJSON(w, r, &req, false); err != nil {
+		handleDecodeError(w, err)
+		return
+	}
+	if strings.TrimSpace(req.RawConfig) == "" {
+		writeError(w, http.StatusBadRequest, "bad_request", "raw_config is required")
+		return
+	}
+
+	if s.gateways != nil {
+		created, err := s.gateways.CreateGateway(r.Context(), ac.Admin.Username, req.Name, req.RawConfig)
+		if err != nil {
+			writeGatewayError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusCreated, gatewayToDTO(*created))
+		return
+	}
+	s.handleCreateGatewayFallback(w, r, ac, req)
+}
+
+func (s *Server) handleCreateGatewayFallback(w http.ResponseWriter, r *http.Request, ac *auth.AuthContext, req createGatewayRequest) {
+	ctx := r.Context()
+	if s.cipher == nil {
+		writeServiceUnavailable(w, "encryption key is not configured for gateway storage")
+		return
+	}
+	parsed, err := s.parseAndValidateGatewayConfig(ctx, req.RawConfig)
+	if err != nil {
+		writeGatewayError(w, err)
+		return
+	}
+	name, err := resolveUpstreamName(req.Name, parsed)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
+		return
+	}
+	enc, err := s.cipher.EncryptString(parsed.NormalizedConfig)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "internal_error", "failed to encrypt gateway config")
+		return
+	}
+	summaryBytes, err := json.Marshal(parsed.Summary)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "internal_error", "failed to serialize gateway summary")
+		return
+	}
+
+	now := s.now()
+	gw := &store.ExternalGateway{
+		Name:        name,
+		Protocol:    parsed.Protocol,
+		ConfigEnc:   enc,
+		SummaryJSON: string(summaryBytes),
+		CreatedAt:   now,
+		UpdatedAt:   now,
+	}
+	if err := s.store.CreateExternalGateway(ctx, gw); err != nil {
+		writeStoreError(w, err, "", "gateway with this name already exists")
+		return
+	}
+	_ = s.auth.Audit().Record(ctx, ac.Admin.Username, "gateway.create", "gateway", strconv.FormatInt(gw.ID, 10), gatewaySummaryAuditMeta(gw.Name, parsed.Summary))
+	writeJSON(w, http.StatusCreated, gatewayToDTO(*gw))
+}
+
+func (s *Server) parseAndValidateGatewayConfig(ctx context.Context, rawConfig string) (*upstream.ParsedUpstream, error) {
+	clusterIPs, err := s.collectClusterIPs(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	valOpts := upstream.ValidateOptions{ClusterIPs: clusterIPs}
+	if s.resolveIPs != nil {
+		valOpts.ResolveIPs = func(host string) ([]netip.Addr, error) {
+			return s.resolveIPs(ctx, host)
+		}
+	}
+	return upstream.ParseAndValidate(rawConfig, valOpts)
+}
+
+func gatewaySummaryAuditMeta(name string, summary upstream.Summary) map[string]any {
+	meta := map[string]any{
+		"name":     name,
+		"protocol": summary.Protocol,
+		"host":     summary.Host,
+		"port":     summary.Port,
+	}
+	if summary.Transport != "" {
+		meta["transport"] = summary.Transport
+	}
+	if summary.Security != "" {
+		meta["security"] = summary.Security
+	}
+	if summary.SNI != "" {
+		meta["sni"] = summary.SNI
+	}
+	return meta
+}
+
+func (s *Server) routeGatewayByID(w http.ResponseWriter, r *http.Request) {
+	ac, ok := s.requireAuth(w, r)
+	if !ok {
+		return
+	}
+	id, err := parsePositiveID(r.PathValue("id"))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "bad_request", "invalid gateway id")
+		return
+	}
+	switch r.Method {
+	case http.MethodGet:
+		s.handleGetGateway(w, r, id)
+	case http.MethodPatch:
+		s.handlePatchGateway(w, r, ac, id)
+	case http.MethodDelete:
+		s.handleDeleteGateway(w, r, ac, id)
+	default:
+		writeMethodNotAllowed(w, http.MethodGet, http.MethodPatch, http.MethodDelete)
+	}
+}
+
+func (s *Server) handleGetGateway(w http.ResponseWriter, r *http.Request, id int64) {
+	var (
+		gw  *store.ExternalGateway
+		err error
+	)
+	if s.gateways != nil {
+		gw, err = s.gateways.GetGateway(r.Context(), id)
+	} else {
+		gw, err = s.store.GetExternalGatewayByID(r.Context(), id)
+	}
+	if err != nil {
+		writeGatewayError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, gatewayToDTO(*gw))
+}
+
+func (s *Server) handlePatchGateway(w http.ResponseWriter, r *http.Request, ac *auth.AuthContext, id int64) {
+	var req patchGatewayRequest
+	if err := decodeStrictJSON(w, r, &req, false); err != nil {
+		handleDecodeError(w, err)
+		return
+	}
+	if req.Name == nil && req.RawConfig == nil {
+		writeError(w, http.StatusBadRequest, "bad_request", "at least one field must be provided")
+		return
+	}
+	if req.Name != nil {
+		clean := strings.TrimSpace(*req.Name)
+		if clean == "" || len(clean) > upstream.MaxNameRunes || hasControlChars(clean) {
+			writeError(w, http.StatusBadRequest, "bad_request", "invalid gateway name")
+			return
+		}
+		req.Name = &clean
+	}
+	if req.RawConfig != nil && strings.TrimSpace(*req.RawConfig) == "" {
+		writeError(w, http.StatusBadRequest, "bad_request", "raw_config must not be empty")
+		return
+	}
+
+	if s.gateways != nil {
+		updated, err := s.gateways.UpdateGateway(r.Context(), ac.Admin.Username, id, UpdateGatewayRequest(req))
+		if err != nil {
+			writeGatewayError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, gatewayToDTO(*updated))
+		return
+	}
+	s.handlePatchGatewayFallback(w, r, ac, id, req)
+}
+
+func (s *Server) handlePatchGatewayFallback(w http.ResponseWriter, r *http.Request, ac *auth.AuthContext, id int64, req patchGatewayRequest) {
+	ctx := r.Context()
+	gw, err := s.store.GetExternalGatewayByID(ctx, id)
+	if err != nil {
+		writeGatewayError(w, err)
+		return
+	}
+	if req.Name != nil {
+		gw.Name = *req.Name
+	}
+	if req.RawConfig != nil {
+		if s.cipher == nil {
+			writeServiceUnavailable(w, "encryption key is not configured for gateway storage")
+			return
+		}
+		parsed, err := s.parseAndValidateGatewayConfig(ctx, *req.RawConfig)
+		if err != nil {
+			writeGatewayError(w, err)
+			return
+		}
+		enc, err := s.cipher.EncryptString(parsed.NormalizedConfig)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "internal_error", "failed to encrypt gateway config")
+			return
+		}
+		summaryBytes, err := json.Marshal(parsed.Summary)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "internal_error", "failed to serialize gateway summary")
+			return
+		}
+		gw.Protocol = parsed.Protocol
+		gw.ConfigEnc = enc
+		gw.SummaryJSON = string(summaryBytes)
+	}
+	if err := s.store.UpdateExternalGateway(ctx, gw); err != nil {
+		writeStoreError(w, err, "gateway not found", "gateway with this name already exists")
+		return
+	}
+	_ = s.auth.Audit().Record(ctx, ac.Admin.Username, "gateway.update", "gateway", strconv.FormatInt(id, 10), map[string]any{
+		"name":     gw.Name,
+		"protocol": gw.Protocol,
+	})
+	writeJSON(w, http.StatusOK, gatewayToDTO(*gw))
+}
+
+func (s *Server) handleDeleteGateway(w http.ResponseWriter, r *http.Request, ac *auth.AuthContext, id int64) {
+	ctx := r.Context()
+	if s.gateways != nil {
+		if err := s.gateways.DeleteGateway(ctx, ac.Admin.Username, id); err != nil {
+			writeGatewayError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, OKResponse{OK: true})
+		return
+	}
+	if err := s.store.DeleteExternalGateway(ctx, id); err != nil {
+		writeStoreError(w, err, "gateway not found", "gateway is referenced by existing chain(s)")
+		return
+	}
+	_ = s.auth.Audit().Record(ctx, ac.Admin.Username, "gateway.delete", "gateway", strconv.FormatInt(id, 10), nil)
+	writeJSON(w, http.StatusOK, OKResponse{OK: true})
+}
+
+func (s *Server) routeGatewayProbe(w http.ResponseWriter, r *http.Request) {
+	ac, ok := s.requireAuth(w, r)
+	if !ok {
+		return
+	}
+	if r.Method != http.MethodPost {
+		writeMethodNotAllowed(w, http.MethodPost)
+		return
+	}
+	id, err := parsePositiveID(r.PathValue("id"))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "bad_request", "invalid gateway id")
+		return
+	}
+	var req probeGatewayRequest
+	if err := decodeStrictJSON(w, r, &req, true); err != nil {
+		handleDecodeError(w, err)
+		return
+	}
+	if req.NodeID < 0 {
+		writeError(w, http.StatusBadRequest, "bad_request", "node_id must be >= 0")
+		return
+	}
+	if s.gateways == nil {
+		writeServiceUnavailable(w, "gateway probe service is not configured")
+		return
+	}
+
+	res, err := s.gateways.ProbeGateway(r.Context(), ac.Admin.Username, id, req.NodeID, strings.TrimSpace(req.ProbeURL))
+	if err != nil && !errors.Is(err, upstream.ErrProbeFailed) {
+		writeGatewayProbeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+func writeGatewayError(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, store.ErrNotFound), errors.Is(err, upstream.ErrNotFound):
+		writeError(w, http.StatusNotFound, "not_found", "gateway not found")
+	case errors.Is(err, store.ErrConflict):
+		writeError(w, http.StatusConflict, "conflict", "gateway conflict")
+	case errors.Is(err, ErrChainRevertFailed), errors.Is(err, upstream.ErrRevertFailed):
+		writeError(w, http.StatusBadGateway, "reconcile_failed", "cluster reconcile failed and rollback failed")
+	case errors.Is(err, ErrChainReconcileFailed), errors.Is(err, upstream.ErrReconcileFailed):
+		writeError(w, http.StatusBadGateway, "reconcile_failed", "cluster reconcile failed")
+	case isUpstreamValidationError(err):
+		writeUpstreamError(w, err)
+	default:
+		writeError(w, http.StatusInternalServerError, "internal_error", "gateway operation failed")
+	}
+}
+
+func writeGatewayProbeError(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, store.ErrNotFound), errors.Is(err, upstream.ErrNotFound):
+		writeError(w, http.StatusNotFound, "not_found", "gateway or node not found")
+	case errors.Is(err, clustersync.ErrNodeDisabled):
+		writeError(w, http.StatusConflict, "conflict", "selected probe node is disabled")
+	case errors.Is(err, clustersync.ErrNoEnabledExitNode):
+		writeError(w, http.StatusConflict, "conflict", "no enabled node available for probing")
+	case isUpstreamValidationError(err):
+		writeUpstreamError(w, err)
+	default:
+		writeError(w, http.StatusBadGateway, "bad_gateway", "gateway probe failed")
+	}
+}
+
+func isUpstreamValidationError(err error) bool {
+	return errors.Is(err, store.ErrInvalidInput) ||
+		errors.Is(err, upstream.ErrUnsupportedProtocol) ||
+		errors.Is(err, upstream.ErrForbiddenAddress) ||
+		errors.Is(err, upstream.ErrClusterIPForbidden) ||
+		errors.Is(err, upstream.ErrNestedProxyChain) ||
+		errors.Is(err, upstream.ErrInvalidCredentials) ||
+		errors.Is(err, upstream.ErrInvalidPort) ||
+		errors.Is(err, upstream.ErrInvalidTag) ||
+		errors.Is(err, upstream.ErrInvalidConfig)
+}

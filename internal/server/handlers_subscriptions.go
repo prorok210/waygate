@@ -1,8 +1,10 @@
 package server
 
 import (
+	"context"
 	"errors"
 	"net/http"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -23,6 +25,7 @@ type createSubscriptionRequest struct {
 	ExpireAt             OptionalTime `json:"expire_at"`
 	AssignedSlot         int          `json:"assigned_slot"`
 	AllowDirect          *bool        `json:"allow_direct"`
+	ChainIDs             []int64      `json:"chain_ids"`
 	Note                 string       `json:"note"`
 }
 
@@ -34,6 +37,7 @@ type patchSubscriptionRequest struct {
 	ExpireAt             OptionalTime `json:"expire_at"`
 	AssignedSlot         *int         `json:"assigned_slot"`
 	AllowDirect          *bool        `json:"allow_direct"`
+	ChainIDs             *[]int64     `json:"chain_ids"`
 	Note                 *string      `json:"note"`
 	ResetTraffic         bool         `json:"reset_traffic"`
 }
@@ -64,9 +68,10 @@ func (s *Server) handleListSubscriptions(w http.ResponseWriter, r *http.Request)
 		writeStoreError(w, err, "", "")
 		return
 	}
-	items := make([]SubscriptionDTO, 0, len(subs))
-	for _, subRec := range subs {
-		items = append(items, subscriptionToDTO(subRec, s.subPreviewer))
+	items, err := s.hydrateSubscriptionDTOs(r.Context(), subs)
+	if err != nil {
+		writeStoreError(w, err, "", "")
+		return
 	}
 	writeList(w, items)
 }
@@ -129,6 +134,18 @@ func (s *Server) handleCreateSubscription(w http.ResponseWriter, r *http.Request
 		return
 	}
 
+	var (
+		explicitChainIDs []int64
+		chainByID        map[int64]store.Chain
+	)
+	if req.ChainIDs != nil {
+		explicitChainIDs, chainByID, err = s.validateExplicitChainIDs(ctx, req.ChainIDs)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "bad_request", err.Error())
+			return
+		}
+	}
+
 	if err := s.populateSubscriptionCredentials(r, owner, subSpec); err != nil {
 		writeError(w, http.StatusInternalServerError, "internal_error", err.Error())
 		return
@@ -138,9 +155,24 @@ func (s *Server) handleCreateSubscription(w http.ResponseWriter, r *http.Request
 		return
 	}
 
+	if req.ChainIDs != nil {
+		if err := s.applyExplicitSubscriptionChains(ctx, subSpec, explicitChainIDs, chainByID); err != nil {
+			writeStoreError(w, err, "subscription not found", "")
+			return
+		}
+	} else if _, err := s.syncLegacySubscriptionChains(ctx, subSpec); err != nil {
+		writeStoreError(w, err, "subscription not found", "")
+		return
+	}
+
 	created, err := s.store.GetSubscriptionByID(ctx, subSpec.ID)
 	if err != nil {
 		writeStoreError(w, err, "subscription not found", "")
+		return
+	}
+	dto, err := s.hydrateSubscriptionDTO(ctx, *created)
+	if err != nil {
+		writeStoreError(w, err, "", "")
 		return
 	}
 
@@ -149,7 +181,7 @@ func (s *Server) handleCreateSubscription(w http.ResponseWriter, r *http.Request
 		s.maybeSyncUsersLive(w, r, "subscription.create", created.ID, auditMeta)
 	}
 	_ = s.auth.Audit().Record(ctx, ac.Admin.Username, "subscription.create", "subscription", strconv.FormatInt(created.ID, 10), auditMeta)
-	writeJSON(w, http.StatusCreated, subscriptionToDTO(*created, s.subPreviewer))
+	writeJSON(w, http.StatusCreated, dto)
 }
 
 func (s *Server) populateSubscriptionCredentials(r *http.Request, owner *store.User, subSpec *store.Subscription) error {
@@ -189,7 +221,12 @@ func (s *Server) routeSubscriptionByID(w http.ResponseWriter, r *http.Request) {
 			writeStoreError(w, err, "subscription not found", "")
 			return
 		}
-		writeJSON(w, http.StatusOK, subscriptionToDTO(*subRec, s.subPreviewer))
+		dto, err := s.hydrateSubscriptionDTO(r.Context(), *subRec)
+		if err != nil {
+			writeStoreError(w, err, "", "")
+			return
+		}
+		writeJSON(w, http.StatusOK, dto)
 	case http.MethodPatch:
 		s.handlePatchSubscription(w, r, ac, id)
 	case http.MethodDelete:
@@ -205,34 +242,98 @@ func (s *Server) handlePatchSubscription(w http.ResponseWriter, r *http.Request,
 		handleDecodeError(w, err)
 		return
 	}
-	subRec, err := s.store.GetSubscriptionByID(r.Context(), id)
+	ctx := r.Context()
+	subRec, err := s.store.GetSubscriptionByID(ctx, id)
 	if err != nil {
 		writeStoreError(w, err, "subscription not found", "")
 		return
 	}
 	prev := *subRec
 
+	explicitChainIDs, chainByID, ok := s.validatePatchChainIDs(ctx, w, req.ChainIDs)
+	if !ok {
+		return
+	}
+
 	if err := applyPatchSubscriptionFields(subRec, req, s.now().UTC()); err != nil {
 		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
 		return
 	}
-	if err := s.store.UpdateSubscription(r.Context(), subRec); err != nil {
+	if err := s.store.UpdateSubscription(ctx, subRec); err != nil {
 		writeStoreError(w, err, "subscription not found", "subscription with this name already exists for user")
 		return
 	}
-	updated, err := s.store.GetSubscriptionByID(r.Context(), id)
+
+	bindingsChanged, ok := s.updateSubscriptionBindingsOnPatch(ctx, w, subRec, req, explicitChainIDs, chainByID)
+	if !ok {
+		return
+	}
+
+	updated, err := s.store.GetSubscriptionByID(ctx, id)
 	if err != nil {
 		writeStoreError(w, err, "subscription not found", "")
+		return
+	}
+	dto, err := s.hydrateSubscriptionDTO(ctx, *updated)
+	if err != nil {
+		writeStoreError(w, err, "", "")
 		return
 	}
 
 	auditMeta := subscriptionAuditMeta(updated)
 	auditMeta["reset_traffic"] = req.ResetTraffic
-	if subscriptionPatchAffectsLiveSync(prev, updated) {
+	if subscriptionPatchAffectsLiveSync(prev, updated) || (bindingsChanged && isEffectiveActiveSubscription(updated)) {
 		s.maybeSyncUsersLive(w, r, "subscription.update", updated.ID, auditMeta)
 	}
-	_ = s.auth.Audit().Record(r.Context(), ac.Admin.Username, "subscription.update", "subscription", strconv.FormatInt(updated.ID, 10), auditMeta)
-	writeJSON(w, http.StatusOK, subscriptionToDTO(*updated, s.subPreviewer))
+	_ = s.auth.Audit().Record(ctx, ac.Admin.Username, "subscription.update", "subscription", strconv.FormatInt(updated.ID, 10), auditMeta)
+	writeJSON(w, http.StatusOK, dto)
+}
+
+func (s *Server) validatePatchChainIDs(
+	ctx context.Context,
+	w http.ResponseWriter,
+	chainIDs *[]int64,
+) ([]int64, map[int64]store.Chain, bool) {
+	if chainIDs == nil {
+		return nil, nil, true
+	}
+	if *chainIDs == nil {
+		writeError(w, http.StatusBadRequest, "bad_request", "chain_ids must be an array")
+		return nil, nil, false
+	}
+	ids, byID, err := s.validateExplicitChainIDs(ctx, *chainIDs)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
+		return nil, nil, false
+	}
+	return ids, byID, true
+}
+
+func (s *Server) updateSubscriptionBindingsOnPatch(
+	ctx context.Context,
+	w http.ResponseWriter,
+	subRec *store.Subscription,
+	req patchSubscriptionRequest,
+	explicitChainIDs []int64,
+	chainByID map[int64]store.Chain,
+) (bool, bool) {
+	if req.ChainIDs != nil {
+		changed, err := s.syncExplicitSubscriptionChains(ctx, subRec, explicitChainIDs, chainByID)
+		if err != nil {
+			writeStoreError(w, err, "subscription not found", "")
+			return false, false
+		}
+		return changed, true
+	}
+	if req.AssignedSlot != nil || req.AllowDirect != nil {
+		changed, err := s.syncLegacySubscriptionChains(ctx, subRec)
+		if err != nil {
+			writeStoreError(w, err, "subscription not found", "")
+			return false, false
+		}
+		return changed, true
+	}
+	return false, true
 }
 
 func applyPatchSubscriptionFields(subRec *store.Subscription, req patchSubscriptionRequest, now time.Time) error {
@@ -349,11 +450,16 @@ func (s *Server) routeSubscriptionRotateToken(w http.ResponseWriter, r *http.Req
 		writeStoreError(w, err, "subscription not found", "")
 		return
 	}
+	dto, err := s.hydrateSubscriptionDTO(r.Context(), *subRec)
+	if err != nil {
+		writeStoreError(w, err, "", "")
+		return
+	}
 	_ = s.auth.Audit().Record(r.Context(), ac.Admin.Username, "subscription.rotate_token", "subscription", strconv.FormatInt(id, 10), map[string]any{
 		"user_id":    subRec.UserID,
 		"xray_email": subRec.XrayEmail,
 	})
-	writeJSON(w, http.StatusOK, subscriptionToDTO(*subRec, s.subPreviewer))
+	writeJSON(w, http.StatusOK, dto)
 }
 
 func (s *Server) routeSubscriptionLinks(w http.ResponseWriter, r *http.Request) {
@@ -440,4 +546,276 @@ func subscriptionAuditMeta(s *store.Subscription) map[string]any {
 		"assigned_slot": s.AssignedSlot,
 		"allow_direct":  s.AllowDirect,
 	}
+}
+
+func (s *Server) validateExplicitChainIDs(ctx context.Context, rawIDs []int64) ([]int64, map[int64]store.Chain, error) {
+	seen := make(map[int64]bool, len(rawIDs))
+	ordered := make([]int64, 0, len(rawIDs))
+	for _, cid := range rawIDs {
+		if cid <= 0 {
+			return nil, nil, errors.New("chain_ids must contain positive integers")
+		}
+		if seen[cid] {
+			return nil, nil, errors.New("chain_ids must not contain duplicates")
+		}
+		seen[cid] = true
+		ordered = append(ordered, cid)
+	}
+	chains, err := s.store.ListChains(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	byID := make(map[int64]store.Chain, len(chains))
+	for _, c := range chains {
+		byID[c.ID] = c
+	}
+	for _, cid := range ordered {
+		if _, ok := byID[cid]; !ok {
+			return nil, nil, errors.New("chain_ids references unknown chain")
+		}
+	}
+	return ordered, byID, nil
+}
+
+func (s *Server) applyExplicitSubscriptionChains(ctx context.Context, sub *store.Subscription, orderedIDs []int64, chainByID map[int64]store.Chain) error {
+	bindings, err := allocateSubscriptionChainBindings(sub, orderedIDs, chainByID, nil)
+	if err != nil {
+		return err
+	}
+	return s.store.SetSubscriptionChains(ctx, sub.ID, bindings)
+}
+
+func (s *Server) syncExplicitSubscriptionChains(ctx context.Context, sub *store.Subscription, orderedIDs []int64, chainByID map[int64]store.Chain) (bool, error) {
+	existing, err := s.store.ListSubscriptionChains(ctx, sub.ID)
+	if err != nil {
+		return false, err
+	}
+	next, err := allocateSubscriptionChainBindings(sub, orderedIDs, chainByID, existing)
+	if err != nil {
+		return false, err
+	}
+	if subscriptionBindingsEqual(existing, next) {
+		return false, nil
+	}
+	if err := s.store.SetSubscriptionChains(ctx, sub.ID, next); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+func (s *Server) syncLegacySubscriptionChains(ctx context.Context, sub *store.Subscription) (bool, error) {
+	chains, err := s.store.ListChains(ctx)
+	if err != nil {
+		return false, err
+	}
+	if len(chains) == 0 {
+		return false, nil
+	}
+	chainByID := make(map[int64]store.Chain, len(chains))
+	var orderedIDs []int64
+	for _, c := range chains {
+		chainByID[c.ID] = c
+		matchSlot := c.LegacySlot != nil && *c.LegacySlot == sub.AssignedSlot
+		matchDirect := sub.AllowDirect && c.LegacySlot == nil && len(c.Hops) == 1
+		if matchSlot || matchDirect {
+			orderedIDs = append(orderedIDs, c.ID)
+		}
+	}
+	sort.Slice(orderedIDs, func(i, j int) bool { return orderedIDs[i] < orderedIDs[j] })
+
+	existing, err := s.store.ListSubscriptionChains(ctx, sub.ID)
+	if err != nil {
+		return false, err
+	}
+	next, err := allocateSubscriptionChainBindings(sub, orderedIDs, chainByID, existing)
+	if err != nil {
+		return false, err
+	}
+	if subscriptionBindingsEqual(existing, next) {
+		return false, nil
+	}
+	if err := s.store.SetSubscriptionChains(ctx, sub.ID, next); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+type entryPortKey struct {
+	nodeID int64
+	port   int
+}
+
+func chainEntryPortKey(c store.Chain) (entryPortKey, bool) {
+	if len(c.Hops) == 0 {
+		return entryPortKey{}, false
+	}
+	port := c.EntryPort
+	if port == 0 {
+		port = xray.DefaultPublicPort
+	}
+	return entryPortKey{nodeID: c.Hops[0].NodeID, port: port}, true
+}
+
+type entryPortTracker map[entryPortKey]map[string]bool
+
+func (t entryPortTracker) isUsed(k entryPortKey, uuid string) bool {
+	return t[k][uuid]
+}
+
+func (t entryPortTracker) markUsed(k entryPortKey, uuid string) {
+	if t[k] == nil {
+		t[k] = make(map[string]bool)
+	}
+	t[k][uuid] = true
+}
+
+func allocateSubscriptionChainBindings(
+	sub *store.Subscription,
+	orderedIDs []int64,
+	chainByID map[int64]store.Chain,
+	existing []store.SubscriptionChain,
+) ([]store.SubscriptionChain, error) {
+	existingByChain := indexBindingsByChain(existing)
+	tracker := make(entryPortTracker)
+	assignedUUID := preserveExistingChainUUIDs(orderedIDs, chainByID, existingByChain, tracker)
+
+	out := make([]store.SubscriptionChain, 0, len(orderedIDs))
+	for _, cid := range orderedIDs {
+		uuid, err := allocateOrReuseBindingUUID(sub.VLESSUUID, cid, chainByID[cid], assignedUUID, tracker)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, store.SubscriptionChain{
+			SubscriptionID: sub.ID,
+			ChainID:        cid,
+			ClientUUID:     uuid,
+		})
+	}
+	return out, nil
+}
+
+func indexBindingsByChain(existing []store.SubscriptionChain) map[int64]store.SubscriptionChain {
+	out := make(map[int64]store.SubscriptionChain, len(existing))
+	for _, sc := range existing {
+		out[sc.ChainID] = sc
+	}
+	return out
+}
+
+func preserveExistingChainUUIDs(
+	orderedIDs []int64,
+	chainByID map[int64]store.Chain,
+	existingByChain map[int64]store.SubscriptionChain,
+	tracker entryPortTracker,
+) map[int64]string {
+	assigned := make(map[int64]string, len(orderedIDs))
+	for _, cid := range orderedIDs {
+		prev, ok := existingByChain[cid]
+		if !ok || strings.TrimSpace(prev.ClientUUID) == "" {
+			continue
+		}
+		k, hasKey := chainEntryPortKey(chainByID[cid])
+		if hasKey && tracker.isUsed(k, prev.ClientUUID) {
+			continue
+		}
+		assigned[cid] = prev.ClientUUID
+		if hasKey {
+			tracker.markUsed(k, prev.ClientUUID)
+		}
+	}
+	return assigned
+}
+
+func allocateOrReuseBindingUUID(
+	defaultUUID string,
+	chainID int64,
+	chain store.Chain,
+	assigned map[int64]string,
+	tracker entryPortTracker,
+) (string, error) {
+	if uuid, ok := assigned[chainID]; ok {
+		return uuid, nil
+	}
+	k, hasKey := chainEntryPortKey(chain)
+	uuid := defaultUUID
+	if uuid == "" || (hasKey && tracker.isUsed(k, uuid)) {
+		fresh, err := generateUUIDv4()
+		if err != nil {
+			return "", err
+		}
+		uuid = fresh
+	}
+	if hasKey {
+		tracker.markUsed(k, uuid)
+	}
+	return uuid, nil
+}
+
+func subscriptionBindingsEqual(a, b []store.SubscriptionChain) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	mapA := make(map[int64]string, len(a))
+	for _, sc := range a {
+		mapA[sc.ChainID] = sc.ClientUUID
+	}
+	for _, sc := range b {
+		if uuid, ok := mapA[sc.ChainID]; !ok || uuid != sc.ClientUUID {
+			return false
+		}
+	}
+	return true
+}
+
+func (s *Server) hydrateSubscriptionDTO(ctx context.Context, subRec store.Subscription) (SubscriptionDTO, error) {
+	items, err := s.hydrateSubscriptionDTOs(ctx, []store.Subscription{subRec})
+	if err != nil {
+		return SubscriptionDTO{}, err
+	}
+	return items[0], nil
+}
+
+func (s *Server) hydrateSubscriptionDTOs(ctx context.Context, subs []store.Subscription) ([]SubscriptionDTO, error) {
+	items := make([]SubscriptionDTO, 0, len(subs))
+	if len(subs) == 0 {
+		return items, nil
+	}
+	chains, err := s.store.ListChains(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var allBindings []store.SubscriptionChain
+	if len(subs) == 1 {
+		allBindings, err = s.store.ListSubscriptionChains(ctx, subs[0].ID)
+	} else {
+		allBindings, err = s.store.ListAllSubscriptionChains(ctx)
+	}
+	if err != nil {
+		return nil, err
+	}
+
+	chainByID := make(map[int64]store.Chain, len(chains))
+	for _, c := range chains {
+		chainByID[c.ID] = c
+	}
+	bindingsBySub := make(map[int64][]store.SubscriptionChain)
+	for _, b := range allBindings {
+		bindingsBySub[b.SubscriptionID] = append(bindingsBySub[b.SubscriptionID], b)
+	}
+
+	for _, subRec := range subs {
+		dto := subscriptionToDTO(subRec, s.subPreviewer)
+		for _, b := range bindingsBySub[subRec.ID] {
+			c := chainByID[b.ChainID]
+			dto.ChainIDs = append(dto.ChainIDs, b.ChainID)
+			dto.Chains = append(dto.Chains, SubscriptionChainDTO{
+				ChainID:    b.ChainID,
+				ChainName:  c.Name,
+				ChainLabel: c.Label,
+				ClientUUID: b.ClientUUID,
+			})
+		}
+		items = append(items, dto)
+	}
+	return items, nil
 }
