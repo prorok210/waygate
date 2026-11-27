@@ -21,6 +21,7 @@ import (
 	"testing"
 	"testing/fstest"
 	"time"
+	"unicode/utf8"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
@@ -3418,6 +3419,81 @@ func TestSystemBackupEndpoint(t *testing.T) {
 	require.Equal(t, http.StatusInternalServerError, envLoose.doReq(http.MethodPost, "/api/v1/system/backup", nil, sessLoose).Code)
 }
 
+func TestSystemBackupTCPStreamingNoLeftoverStagingFiles(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "db", "waygate.db")
+	st, err := store.Open(dbPath)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = st.Close() })
+
+	backupBaseDir := filepath.Join(t.TempDir(), "backups")
+	now := time.Date(2026, 4, 1, 12, 0, 0, 0, time.UTC)
+	nowFn := func() time.Time { return now }
+
+	key := make([]byte, crypto.KeySize)
+	_, err = rand.Read(key)
+	require.NoError(t, err)
+	box, err := crypto.NewBox(key)
+	require.NoError(t, err)
+
+	srv, err := New(Config{
+		Store:     st,
+		Cipher:    box,
+		BackupDir: backupBaseDir,
+		RateLimiter: auth.NewRateLimiter(auth.RateLimiterConfig{
+			Limit:      20,
+			Window:     time.Minute,
+			MaxEntries: 64,
+			Now:        nowFn,
+		}),
+		Now: nowFn,
+	})
+	require.NoError(t, err)
+
+	adminPwd, adminHash := getCachedTestAdminCreds(t)
+	admin := &store.Admin{
+		Username:           "admin",
+		PasswordHash:       adminHash,
+		RecoveryHashesJSON: "[]",
+		CreatedAt:          now,
+		UpdatedAt:          now,
+	}
+	require.NoError(t, st.CreateAdmin(context.Background(), admin))
+	env := &testEnv{srv: srv, st: st, box: box, now: now, adminID: admin.ID, adminPwd: adminPwd}
+	sess := env.fastLogin(t)
+
+	ts := httptest.NewServer(srv)
+	t.Cleanup(ts.Close)
+
+	client := ts.Client()
+	const sqliteMagic = "SQLite format 3\x00"
+
+	for i := range 10 {
+		req, reqErr := http.NewRequest(http.MethodPost, ts.URL+"/api/v1/system/backup", strings.NewReader("{}"))
+		require.NoError(t, reqErr)
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Accept", "application/octet-stream, application/json")
+		req.Header.Set("Origin", ts.URL)
+		req.Header.Set("Sec-Fetch-Site", "same-origin")
+		req.Header.Set(auth.CSRFHeaderName, sess.csrf)
+		for _, c := range sess.cookies {
+			req.AddCookie(c)
+		}
+
+		resp, doErr := client.Do(req)
+		require.NoError(t, doErr, "attempt %d", i)
+		bodyBytes, readErr := io.ReadAll(resp.Body)
+		_ = resp.Body.Close()
+		require.NoError(t, readErr, "attempt %d", i)
+		require.Equal(t, http.StatusOK, resp.StatusCode, "attempt %d: body=%s", i, string(bodyBytes))
+		assert.Equal(t, strconv.Itoa(len(bodyBytes)), resp.Header.Get("Content-Length"), "attempt %d", i)
+		require.True(t, bytes.HasPrefix(bodyBytes, []byte(sqliteMagic)), "attempt %d: invalid sqlite magic", i)
+
+		entries, dirErr := os.ReadDir(backupBaseDir)
+		require.NoError(t, dirErr, "attempt %d", i)
+		assert.Empty(t, entries, "attempt %d: expected zero leftover staging files", i)
+	}
+}
+
 func TestNodeDisabledExitPinningAndRealityKeyValidation(t *testing.T) {
 	env := newTestEnv(t)
 	sess := env.fastLogin(t)
@@ -4113,4 +4189,249 @@ func TestProvidersCatalogAndPluginProviderFlow(t *testing.T) {
 		"kind": "no-such-plugin",
 	}, sess)
 	require.Equal(t, http.StatusBadRequest, unknownRec.Code)
+}
+
+func TestUTF8RuneCountValidationBoundaries(t *testing.T) {
+	env := newTestEnv(t)
+	sess := env.fastLogin(t)
+
+	cyrillic := func(n int) string { return strings.Repeat("Б", n) } // 2 bytes per rune
+	cjk := func(n int) string { return strings.Repeat("中", n) }      // 3 bytes per rune
+
+	rawVLESS := "vless://11111111-2222-4333-8444-555555555555@203.0.113.55:443?type=tcp&security=tls&sni=up.example.com"
+
+	// 1. Gateway create (fallback) & patch: MaxNameRunes = 128.
+	gwBadCreate := env.doReq(http.MethodPost, "/api/v1/gateways", map[string]any{
+		"name":       cyrillic(129),
+		"raw_config": rawVLESS,
+	}, sess)
+	assert.Equal(t, http.StatusBadRequest, gwBadCreate.Code)
+
+	gwCreate := env.doReq(http.MethodPost, "/api/v1/gateways", map[string]any{
+		"name":       cyrillic(128),
+		"raw_config": rawVLESS,
+	}, sess)
+	require.Equal(t, http.StatusCreated, gwCreate.Code, gwCreate.Body.String())
+	var gwDTO GatewayDTO
+	require.NoError(t, json.Unmarshal(gwCreate.Body.Bytes(), &gwDTO))
+	assert.Equal(t, 128, utf8.RuneCountInString(gwDTO.Name))
+	assert.Equal(t, cyrillic(128), gwDTO.Name)
+
+	gwPath := "/api/v1/gateways/" + strconv.FormatInt(gwDTO.ID, 10)
+	assert.Equal(t, http.StatusBadRequest, env.doReq(http.MethodPatch, gwPath, map[string]any{
+		"name": cjk(129),
+	}, sess).Code)
+	gwPatch := env.doReq(http.MethodPatch, gwPath, map[string]any{
+		"name": cjk(128),
+	}, sess)
+	require.Equal(t, http.StatusOK, gwPatch.Code, gwPatch.Body.String())
+	require.NoError(t, json.Unmarshal(gwPatch.Body.Bytes(), &gwDTO))
+	assert.Equal(t, cjk(128), gwDTO.Name)
+
+	// 2. Upstream create (fallback): MaxNameRunes = 128.
+	assert.Equal(t, http.StatusBadRequest, env.doReq(http.MethodPost, "/api/v1/slots/1/upstreams", map[string]any{
+		"name":       cyrillic(129),
+		"raw_config": rawVLESS,
+	}, sess).Code)
+	upCreate := env.doReq(http.MethodPost, "/api/v1/slots/1/upstreams", map[string]any{
+		"name":       cyrillic(128),
+		"raw_config": rawVLESS,
+	}, sess)
+	require.Equal(t, http.StatusCreated, upCreate.Code, upCreate.Body.String())
+	var upDTO UpstreamDTO
+	require.NoError(t, json.Unmarshal(upCreate.Body.Bytes(), &upDTO))
+	assert.Equal(t, cyrillic(128), upDTO.Name)
+
+	// 3. Alert rule create & patch: 128 runes.
+	assert.Equal(t, http.StatusBadRequest, env.doReq(http.MethodPost, "/api/v1/alerts/rules", map[string]any{
+		"name":         cyrillic(129),
+		"metric":       "cpu_pct",
+		"operator":     ">=",
+		"threshold":    85.0,
+		"duration_sec": 60,
+		"severity":     "critical",
+	}, sess).Code)
+	ruleCreate := env.doReq(http.MethodPost, "/api/v1/alerts/rules", map[string]any{
+		"name":         cyrillic(128),
+		"metric":       "cpu_pct",
+		"operator":     ">=",
+		"threshold":    85.0,
+		"duration_sec": 60,
+		"severity":     "critical",
+	}, sess)
+	require.Equal(t, http.StatusCreated, ruleCreate.Code, ruleCreate.Body.String())
+	var ruleDTO AlertRuleDTO
+	require.NoError(t, json.Unmarshal(ruleCreate.Body.Bytes(), &ruleDTO))
+	assert.Equal(t, cyrillic(128), ruleDTO.Name)
+
+	rulePath := "/api/v1/alerts/rules/" + strconv.FormatInt(ruleDTO.ID, 10)
+	assert.Equal(t, http.StatusBadRequest, env.doReq(http.MethodPatch, rulePath, map[string]any{
+		"name": cjk(129),
+	}, sess).Code)
+	rulePatch := env.doReq(http.MethodPatch, rulePath, map[string]any{
+		"name": cjk(128),
+	}, sess)
+	require.Equal(t, http.StatusOK, rulePatch.Code, rulePatch.Body.String())
+	require.NoError(t, json.Unmarshal(rulePatch.Body.Bytes(), &ruleDTO))
+	assert.Equal(t, cjk(128), ruleDTO.Name)
+
+	// 4. User create & patch: display_name (128), telegram_id (64), note (512),
+	// plus initial_subscription name (64) & note (512).
+	for _, tc := range []struct {
+		label   string
+		payload map[string]any
+	}{
+		{
+			label: "display_name_129",
+			payload: map[string]any{
+				"username":     "utf8-bad-dn",
+				"display_name": cyrillic(129),
+			},
+		},
+		{
+			label: "telegram_id_65",
+			payload: map[string]any{
+				"username":    "utf8-bad-tg",
+				"telegram_id": cyrillic(65),
+			},
+		},
+		{
+			label: "note_513",
+			payload: map[string]any{
+				"username": "utf8-bad-note",
+				"note":     cyrillic(513),
+			},
+		},
+		{
+			label: "initial_sub_name_65",
+			payload: map[string]any{
+				"username": "utf8-bad-subname",
+				"initial_subscription": map[string]any{
+					"name": cyrillic(65),
+				},
+			},
+		},
+		{
+			label: "initial_sub_note_513",
+			payload: map[string]any{
+				"username": "utf8-bad-subnote",
+				"initial_subscription": map[string]any{
+					"name": "sub",
+					"note": cyrillic(513),
+				},
+			},
+		},
+	} {
+		rec := env.doReq(http.MethodPost, "/api/v1/users", tc.payload, sess)
+		assert.Equal(t, http.StatusBadRequest, rec.Code, "%s: %s", tc.label, rec.Body.String())
+	}
+
+	userCreate := env.doReq(http.MethodPost, "/api/v1/users", map[string]any{
+		"username":     "utf8-user",
+		"display_name": cyrillic(128),
+		"telegram_id":  cyrillic(64),
+		"note":         cyrillic(512),
+		"initial_subscription": map[string]any{
+			"name": cyrillic(64),
+			"note": cyrillic(512),
+		},
+	}, sess)
+	require.Equal(t, http.StatusCreated, userCreate.Code, userCreate.Body.String())
+	var userDetail UserDetailDTO
+	require.NoError(t, json.Unmarshal(userCreate.Body.Bytes(), &userDetail))
+	assert.Equal(t, cyrillic(128), userDetail.DisplayName)
+	assert.Equal(t, cyrillic(64), userDetail.TelegramID)
+	assert.Equal(t, cyrillic(512), userDetail.Note)
+	require.Len(t, userDetail.Subscriptions, 1)
+	assert.Equal(t, cyrillic(64), userDetail.Subscriptions[0].Name)
+	assert.Equal(t, cyrillic(512), userDetail.Subscriptions[0].Note)
+
+	userPath := "/api/v1/users/" + strconv.FormatInt(userDetail.ID, 10)
+	for _, bad := range []map[string]any{
+		{"display_name": cjk(129)},
+		{"telegram_id": cjk(65)},
+		{"note": cjk(513)},
+	} {
+		assert.Equal(t, http.StatusBadRequest, env.doReq(http.MethodPatch, userPath, bad, sess).Code)
+	}
+	userPatch := env.doReq(http.MethodPatch, userPath, map[string]any{
+		"display_name": cjk(128),
+		"telegram_id":  cjk(64),
+		"note":         cjk(512),
+	}, sess)
+	require.Equal(t, http.StatusOK, userPatch.Code, userPatch.Body.String())
+	var patchedUser UserDTO
+	require.NoError(t, json.Unmarshal(userPatch.Body.Bytes(), &patchedUser))
+	assert.Equal(t, cjk(128), patchedUser.DisplayName)
+	assert.Equal(t, cjk(64), patchedUser.TelegramID)
+	assert.Equal(t, cjk(512), patchedUser.Note)
+
+	// 5. Node create & patch: host_label_base (64 runes).
+	assert.Equal(t, http.StatusBadRequest, env.doReq(http.MethodPost, "/api/v1/nodes", map[string]any{
+		"name":            "utf8-bad-node",
+		"role":            "node",
+		"agent_addr":      "10.250.0.15:9223",
+		"public_ipv4":     "198.51.100.15",
+		"host_label_base": cyrillic(65),
+	}, sess).Code)
+	nodeCreate := env.doReq(http.MethodPost, "/api/v1/nodes", map[string]any{
+		"name":            "utf8-good-node",
+		"role":            "node",
+		"agent_addr":      "10.250.0.16:9223",
+		"public_ipv4":     "198.51.100.16",
+		"host_label_base": cyrillic(64),
+	}, sess)
+	require.Equal(t, http.StatusCreated, nodeCreate.Code, nodeCreate.Body.String())
+	var nodeDTO NodeDTO
+	require.NoError(t, json.Unmarshal(nodeCreate.Body.Bytes(), &nodeDTO))
+	assert.Equal(t, cyrillic(64), nodeDTO.HostLabelBase)
+
+	nodePath := "/api/v1/nodes/" + strconv.FormatInt(nodeDTO.ID, 10)
+	assert.Equal(t, http.StatusBadRequest, env.doReq(http.MethodPatch, nodePath, map[string]any{
+		"host_label_base": cjk(65),
+	}, sess).Code)
+	nodePatch := env.doReq(http.MethodPatch, nodePath, map[string]any{
+		"host_label_base": cjk(64),
+	}, sess)
+	require.Equal(t, http.StatusOK, nodePatch.Code, nodePatch.Body.String())
+	require.NoError(t, json.Unmarshal(nodePatch.Body.Bytes(), &nodeDTO))
+	assert.Equal(t, cjk(64), nodeDTO.HostLabelBase)
+
+	// 6. Subscription create & patch: name (64 runes) & note (512 runes, trimmed before length check).
+	assert.Equal(t, http.StatusBadRequest, env.doReq(http.MethodPost, "/api/v1/subscriptions", map[string]any{
+		"user_id": userDetail.ID,
+		"name":    cyrillic(65),
+	}, sess).Code)
+	assert.Equal(t, http.StatusBadRequest, env.doReq(http.MethodPost, "/api/v1/subscriptions", map[string]any{
+		"user_id": userDetail.ID,
+		"name":    "sub-bad-note",
+		"note":    cyrillic(513),
+	}, sess).Code)
+	subCreate := env.doReq(http.MethodPost, "/api/v1/subscriptions", map[string]any{
+		"user_id": userDetail.ID,
+		"name":    "Ж" + cyrillic(63),
+		"note":    cyrillic(512),
+	}, sess)
+	require.Equal(t, http.StatusCreated, subCreate.Code, subCreate.Body.String())
+	var subDTO SubscriptionDTO
+	require.NoError(t, json.Unmarshal(subCreate.Body.Bytes(), &subDTO))
+	assert.Equal(t, "Ж"+cyrillic(63), subDTO.Name)
+	assert.Equal(t, cyrillic(512), subDTO.Note)
+
+	subPath := "/api/v1/subscriptions/" + strconv.FormatInt(subDTO.ID, 10)
+	assert.Equal(t, http.StatusBadRequest, env.doReq(http.MethodPatch, subPath, map[string]any{
+		"name": cjk(65),
+	}, sess).Code)
+	assert.Equal(t, http.StatusBadRequest, env.doReq(http.MethodPatch, subPath, map[string]any{
+		"note": cjk(513),
+	}, sess).Code)
+	subPatch := env.doReq(http.MethodPatch, subPath, map[string]any{
+		"name": cjk(64),
+		"note": "  " + cyrillic(512) + "  ",
+	}, sess)
+	require.Equal(t, http.StatusOK, subPatch.Code, subPatch.Body.String())
+	require.NoError(t, json.Unmarshal(subPatch.Body.Bytes(), &subDTO))
+	assert.Equal(t, cjk(64), subDTO.Name)
+	assert.Equal(t, cyrillic(512), subDTO.Note)
+	assert.Equal(t, 512, utf8.RuneCountInString(subDTO.Note))
 }

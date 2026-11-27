@@ -359,10 +359,11 @@ func applyPatchSubscriptionFields(subRec *store.Subscription, req patchSubscript
 	}
 	applyPtrValue(&subRec.AllowDirect, req.AllowDirect)
 	if req.Note != nil {
-		if len(*req.Note) > 512 || hasControlChars(*req.Note) {
-			return errors.New("invalid note")
+		note, err := validateOptionalText(*req.Note, 512, "note")
+		if err != nil {
+			return err
 		}
-		subRec.Note = strings.TrimSpace(*req.Note)
+		subRec.Note = note
 	}
 	return applyPatchSubscriptionQuota(subRec, req, now)
 }
