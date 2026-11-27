@@ -183,7 +183,7 @@ func TestMigrationsSchemaAllTablesAndReopenIdempotency(t *testing.T) {
 
 	ver, err := s1.SchemaVersion(ctx)
 	require.NoError(t, err)
-	require.Equal(t, 6, ver)
+	require.Equal(t, 7, ver)
 
 	expectedTables := []string{
 		"schema_migrations",
@@ -196,6 +196,10 @@ func TestMigrationsSchemaAllTablesAndReopenIdempotency(t *testing.T) {
 		"egress_slots",
 		"upstreams",
 		"upstream_history",
+		"external_gateways",
+		"chains",
+		"chain_hops",
+		"subscription_chains",
 		"metric_samples",
 		"alert_rules",
 		"alert_events",
@@ -220,8 +224,9 @@ func TestMigrationsSchemaAllTablesAndReopenIdempotency(t *testing.T) {
 		assert.True(t, existing[tbl], "missing expected table %q", tbl)
 	}
 
-	// Verify metric_samples(node_id, ts), v2 ip_checks, and v4 users/subscriptions indexes exist.
+	// Verify metric_samples(node_id, ts), v2 ip_checks, v4 users/subscriptions, and v7 chains indexes exist.
 	for _, idxName := range []string{
+		"idx_nodes_role_enabled",
 		"idx_metric_samples_node_ts",
 		"idx_ip_checks_node_ip_family_time",
 		"idx_ip_checks_checked_at",
@@ -229,6 +234,10 @@ func TestMigrationsSchemaAllTablesAndReopenIdempotency(t *testing.T) {
 		"idx_subscriptions_user_id",
 		"idx_subscriptions_status",
 		"idx_subscriptions_assigned_slot",
+		"idx_chains_enabled",
+		"idx_chains_legacy_slot",
+		"idx_chain_hops_node_id",
+		"idx_subscription_chains_chain_id",
 	} {
 		var idxCount int
 		require.NoError(t, s1.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM sqlite_master WHERE type = 'index' AND name = ?`, idxName).Scan(&idxCount))
@@ -245,7 +254,7 @@ func TestMigrationsSchemaAllTablesAndReopenIdempotency(t *testing.T) {
 	require.NoError(t, err)
 	gotVer, err := s2.SchemaVersion(ctx)
 	require.NoError(t, err)
-	require.Equal(t, 6, gotVer)
+	require.Equal(t, 7, gotVer)
 	gotAdmin, err := s2.GetAdminByUsername(ctx, "operator")
 	require.NoError(t, err)
 	require.Equal(t, admin.ID, gotAdmin.ID)
@@ -842,7 +851,7 @@ func TestMigrationV1ToV2UpgradeAndAdvanceAdminTOTPLastStep(t *testing.T) {
 
 	ver, err := s.SchemaVersion(ctx)
 	require.NoError(t, err)
-	require.Equal(t, 6, ver)
+	require.Equal(t, 7, ver)
 
 	adm, err := s.GetAdminByUsername(ctx, "legacy")
 	require.NoError(t, err)
@@ -1219,7 +1228,7 @@ func TestMigrationV2ToV3UpgradePreservesRowsAndDefaults(t *testing.T) {
 
 	ver, err := s.SchemaVersion(ctx)
 	require.NoError(t, err)
-	require.Equal(t, 6, ver)
+	require.Equal(t, 7, ver)
 
 	// Verify existing session row preserved with default user_agent == "".
 	gotSess, err := s.GetSessionByTokenHash(ctx, tokHash)
@@ -1246,6 +1255,15 @@ func TestMigrationV2ToV3UpgradePreservesRowsAndDefaults(t *testing.T) {
 	gotRelay.TargetExitNodeID = &gotExit.ID
 	gotRelay.ClientTransport = "vision"
 	require.NoError(t, s.UpdateNode(ctx, gotRelay))
+
+	// Migration 0007 created a 1-hop chain referencing gotExit; deleting gotExit fails with ErrConflict
+	// until chains referencing it are removed, after which ON DELETE SET NULL clears target_exit_node_id.
+	require.ErrorIs(t, s.DeleteNode(ctx, gotExit.ID), ErrConflict)
+	exitChains, err := s.ListChainsUsingNode(ctx, gotExit.ID, false)
+	require.NoError(t, err)
+	for _, ch := range exitChains {
+		require.NoError(t, s.DeleteChain(ctx, ch.ID))
+	}
 	require.NoError(t, s.DeleteNode(ctx, gotExit.ID))
 
 	reloadedRelay, err := s.GetNodeByID(ctx, gotRelay.ID)
@@ -1676,6 +1694,7 @@ func TestEmbeddedSQLMigrationsDiscoveryOrderingAndValidation(t *testing.T) {
 		{4, "0004_users_subscriptions_settings.sql"},
 		{5, "0005_provider_categories_and_plugins.sql"},
 		{6, "0006_node_public_domain.sql"},
+		{7, "0007_universal_nodes_and_chains.sql"},
 	}
 	require.Len(t, migs, len(wantFiles))
 	for i, want := range wantFiles {
@@ -1690,7 +1709,7 @@ func TestEmbeddedSQLMigrationsDiscoveryOrderingAndValidation(t *testing.T) {
 	require.NoError(t, err)
 	latest := migs[len(migs)-1].version
 	require.Equal(t, latest, ver)
-	require.Equal(t, 6, ver)
+	require.Equal(t, 7, ver)
 
 	// Verify deterministic sorting on synthetic FS.
 	validFS := fstest.MapFS{
@@ -1783,8 +1802,8 @@ func TestEmbeddedSQLMigrationsDiscoveryOrderingAndValidation(t *testing.T) {
 
 func (s *StoreSuite) TestApplyMigrationTransactionAtomicity() {
 	badMig := migration{
-		version: 7,
-		name:    "0007_broken.sql",
+		version: 8,
+		name:    "0008_broken.sql",
 		sql:     "CREATE TABLE tmp_atomic_rollback (id INTEGER PRIMARY KEY);\nNOT VALID SQLITE SYNTAX;",
 	}
 	s.Require().Error(s.store.applyMigration(badMig))
@@ -1794,10 +1813,10 @@ func (s *StoreSuite) TestApplyMigrationTransactionAtomicity() {
 	s.Require().NoError(s.store.db.QueryRowContext(s.ctx, `SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'tmp_atomic_rollback'`).Scan(&tblCount))
 	s.Zero(tblCount)
 
-	// SchemaVersion must remain at 6.
+	// SchemaVersion must remain at 7.
 	ver, err := s.store.SchemaVersion(s.ctx)
 	s.Require().NoError(err)
-	s.Equal(6, ver)
+	s.Equal(7, ver)
 }
 
 func TestMigrationV3ToV4LosslessUpgrade(t *testing.T) {
@@ -1893,7 +1912,7 @@ func TestMigrationV3ToV4LosslessUpgrade(t *testing.T) {
 
 	ver, err := st.SchemaVersion(ctx)
 	require.NoError(t, err)
-	require.Equal(t, 6, ver)
+	require.Equal(t, 7, ver)
 
 	for _, f := range fixtures {
 		u, err := st.GetUserByID(ctx, f.id)
@@ -2134,7 +2153,7 @@ func TestMigrationV4ToV5PreservesProviderReferences(t *testing.T) {
 
 	ver, err := st.SchemaVersion(ctx)
 	require.NoError(t, err)
-	require.Equal(t, 6, ver)
+	require.Equal(t, 7, ver)
 
 	// Verify zero foreign-key violations and zero leftover *_legacy tables.
 	fkRows, err := st.db.QueryContext(ctx, `PRAGMA foreign_key_check`)
@@ -2250,7 +2269,7 @@ func TestMigrationV5ToV6PreservesNodesAndDefaultsPublicDomain(t *testing.T) {
 
 	ver, err := st.SchemaVersion(ctx)
 	require.NoError(t, err)
-	require.Equal(t, 6, ver)
+	require.Equal(t, 7, ver)
 
 	node, err := st.GetNodeByID(ctx, 21)
 	require.NoError(t, err)
