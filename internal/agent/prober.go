@@ -68,6 +68,8 @@ var (
 		"quic":        {},
 	}
 
+	// Note: ::ffff:0:0/96 is intentionally omitted because Xray-core unmaps
+	// IPv4-mapped addresses before CIDR matching and rejects prefix > 32.
 	probeBlockedCIDRs = []string{
 		"0.0.0.0/8",
 		"10.0.0.0/8",
@@ -82,7 +84,6 @@ var (
 		"224.0.0.0/4",
 		"240.0.0.0/4",
 		"::/96",
-		"::ffff:0:0/96",
 		"::ffff:0:0:0/96",
 		"64:ff9b::/96",
 		"64:ff9b:1::/48",

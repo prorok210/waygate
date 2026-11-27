@@ -116,6 +116,8 @@ func TestXrayManagerApplyValidateAndRollback(t *testing.T) {
 	assert.False(t, resp.RolledBack)
 	assert.Equal(t, hash1, resp.ConfigHash)
 	assert.Equal(t, "25.1.1", resp.XrayVersion)
+	assert.Equal(t, ".json", filepath.Ext(runner.lastTestPath))
+	assert.True(t, strings.HasPrefix(filepath.Base(runner.lastTestPath), ".config.tmp-"))
 
 	// Verify 0600 permissions on config.json and last-good.json.
 	for _, p := range []string{cfgPath, lastGoodPath} {
@@ -654,4 +656,23 @@ func TestXrayManagerApplyConfigNoRestart(t *testing.T) {
 	onDisk, err = os.ReadFile(cfgPath)
 	require.NoError(t, err)
 	assert.Equal(t, string(cfg2), string(onDisk))
+}
+
+func TestBuildRandomTempPathPreservesExtension(t *testing.T) {
+	dir := t.TempDir()
+
+	pJSON, err := buildRandomTempPath(dir, "config.json")
+	require.NoError(t, err)
+	assert.Equal(t, ".json", filepath.Ext(pJSON))
+	assert.True(t, strings.HasPrefix(filepath.Base(pJSON), ".config.tmp-"))
+
+	pNoExt, err := buildRandomTempPath(dir, "config")
+	require.NoError(t, err)
+	assert.False(t, strings.HasSuffix(pNoExt, ".json"))
+	assert.True(t, strings.HasPrefix(filepath.Base(pNoExt), ".config.tmp-"))
+	assert.Len(t, strings.TrimPrefix(filepath.Base(pNoExt), ".config.tmp-"), 24)
+
+	pEmpty, err := buildRandomTempPath(dir, ".")
+	require.NoError(t, err)
+	assert.True(t, strings.HasPrefix(filepath.Base(pEmpty), ".file.tmp-"))
 }

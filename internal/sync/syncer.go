@@ -389,7 +389,9 @@ func isLiveClientInboundTag(tag string) bool {
 		return false
 	}
 	lower := strings.ToLower(strings.TrimSpace(tag))
-	return strings.HasPrefix(lower, "slot-") || strings.HasPrefix(lower, "direct-")
+	return strings.HasPrefix(lower, "slot-") ||
+		strings.HasPrefix(lower, "direct-") ||
+		strings.HasPrefix(lower, "client-")
 }
 
 func partitionEnabledNodes(nodes []store.Node) (exits, relays []store.Node, err error) {

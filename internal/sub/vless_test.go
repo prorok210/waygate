@@ -272,3 +272,97 @@ func TestRenderVLESS_VisionAndTCPTransport(t *testing.T) {
 		}
 	}
 }
+
+func TestPerEndpointClientUUIDAcrossFormats(t *testing.T) {
+	now := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
+	uuidChain1 := "11111111-1111-4111-8111-111111111111"
+	uuidChain2 := "22222222-2222-4222-8222-222222222222"
+
+	p := sampleActiveProfile(now)
+	p.Endpoints = []Endpoint{
+		{
+			Label:       "Chain Direct",
+			Role:        "node",
+			Host:        "198.51.100.10",
+			Port:        443,
+			SNI:         "node.example.com",
+			PublicKey:   "test-reality-pubkey-example-0001",
+			ShortID:     "01020304",
+			Fingerprint: "chrome",
+			ClientUUID:  uuidChain1,
+		},
+		{
+			Label:       "Chain Gateway",
+			Role:        "node",
+			Host:        "198.51.100.10",
+			Port:        443,
+			SNI:         "node.example.com",
+			PublicKey:   "test-reality-pubkey-example-0001",
+			ShortID:     "01020304",
+			Fingerprint: "chrome",
+			ClientUUID:  uuidChain2,
+		},
+		{
+			Label:       "Chain Fallback",
+			Role:        "node",
+			Host:        "198.51.100.20",
+			Port:        443,
+			SNI:         "node2.example.com",
+			PublicKey:   "test-reality-pubkey-example-0002",
+			ShortID:     "05060708",
+			Fingerprint: "chrome",
+		},
+	}
+
+	// 1. VLESS URIs use distinct ClientUUIDs and fall back to p.VLESSUUID when empty.
+	uris, err := BuildVLESSURIsAt(p, now)
+	require.NoError(t, err)
+	require.Len(t, uris, 3)
+	u0, err := url.Parse(uris[0])
+	require.NoError(t, err)
+	u1, err := url.Parse(uris[1])
+	require.NoError(t, err)
+	u2, err := url.Parse(uris[2])
+	require.NoError(t, err)
+	assert.Equal(t, uuidChain1, u0.User.Username())
+	assert.Equal(t, uuidChain2, u1.User.Username())
+	assert.Equal(t, p.VLESSUUID, u2.User.Username())
+
+	// 2. sing-box JSON uses distinct per-endpoint UUIDs.
+	sbRaw, err := RenderSingBoxAt(p, now)
+	require.NoError(t, err)
+	var sbDoc map[string]any
+	require.NoError(t, json.Unmarshal(sbRaw, &sbDoc))
+	sbOuts := requireSubSlice(t, sbDoc["outbounds"])
+	foundUUIDs := make(map[string]string)
+	for _, item := range sbOuts {
+		m := requireSubMap(t, item)
+		if m["type"] == "vless" {
+			foundUUIDs[requireSubString(t, m["tag"])] = requireSubString(t, m["uuid"])
+		}
+	}
+	assert.Equal(t, uuidChain1, foundUUIDs["Chain Direct"])
+	assert.Equal(t, uuidChain2, foundUUIDs["Chain Gateway"])
+	assert.Equal(t, p.VLESSUUID, foundUUIDs["Chain Fallback"])
+
+	// 3. Clash YAML uses distinct per-endpoint UUIDs.
+	clashOut, err := RenderClashAt(p, now)
+	require.NoError(t, err)
+	assert.Contains(t, clashOut, `uuid: "`+uuidChain1+`"`)
+	assert.Contains(t, clashOut, `uuid: "`+uuidChain2+`"`)
+	assert.Contains(t, clashOut, `uuid: "`+p.VLESSUUID+`"`)
+
+	// 4. Invalid per-endpoint ClientUUID fails closed across all renderers.
+	pBad := sampleActiveProfile(now)
+	pBad.Endpoints[0].ClientUUID = "not-a-valid-uuid"
+	_, err = RenderVLESSAt(pBad, now)
+	require.ErrorIs(t, err, ErrInvalidProfile)
+	_, err = RenderSingBoxAt(pBad, now)
+	require.ErrorIs(t, err, ErrInvalidProfile)
+	_, err = RenderClashAt(pBad, now)
+	require.ErrorIs(t, err, ErrInvalidProfile)
+	_, err = RenderJSONAt(pBad, now)
+	require.ErrorIs(t, err, ErrInvalidProfile)
+	_, err = RenderHTMLAt(pBad, now)
+	require.ErrorIs(t, err, ErrInvalidProfile)
+}

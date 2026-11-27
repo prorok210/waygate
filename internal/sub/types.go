@@ -297,6 +297,7 @@ type Endpoint struct {
 	XPaddingBytes string
 	Slot          int
 	Family        string
+	ClientUUID    string
 }
 
 // HasXHTTPEndpoints reports whether profile p contains at least one endpoint using
@@ -388,6 +389,7 @@ type normalizedEndpoint struct {
 	xPaddingBytes string
 	slot          int
 	family        string
+	clientUUID    string
 }
 
 func normalizeProfileEndpoints(p *Profile, now time.Time) ([]normalizedEndpoint, error) {
@@ -400,7 +402,7 @@ func normalizeProfileEndpoints(p *Profile, now time.Time) ([]normalizedEndpoint,
 	if len(p.Endpoints) == 0 {
 		return nil, nil
 	}
-	if !isValidUUID(p.VLESSUUID) {
+	if p.VLESSUUID != "" && !isValidUUID(p.VLESSUUID) {
 		return nil, fmt.Errorf("%w: invalid vless uuid", ErrInvalidProfile)
 	}
 
@@ -409,6 +411,12 @@ func normalizeProfileEndpoints(p *Profile, now time.Time) ([]normalizedEndpoint,
 		ne, err := normalizeEndpoint(ep, i)
 		if err != nil {
 			return nil, fmt.Errorf("%w: endpoint %d: %w", ErrInvalidProfile, i, err)
+		}
+		if ne.clientUUID == "" {
+			if !isValidUUID(p.VLESSUUID) {
+				return nil, fmt.Errorf("%w: invalid vless uuid", ErrInvalidProfile)
+			}
+			ne.clientUUID = p.VLESSUUID
 		}
 		out = append(out, ne)
 	}
@@ -451,6 +459,9 @@ func normalizeEndpoint(ep Endpoint, idx int) (normalizedEndpoint, error) {
 	if label == "" {
 		label = fallbackEndpointLabel(ep.Role, idx)
 	}
+	if ep.ClientUUID != "" && !isValidUUID(ep.ClientUUID) {
+		return normalizedEndpoint{}, errors.New("invalid client uuid")
+	}
 
 	return normalizedEndpoint{
 		label:         label,
@@ -469,6 +480,7 @@ func normalizeEndpoint(ep Endpoint, idx int) (normalizedEndpoint, error) {
 		xPaddingBytes: xPadding,
 		slot:          ep.Slot,
 		family:        ep.Family,
+		clientUUID:    ep.ClientUUID,
 	}, nil
 }
 

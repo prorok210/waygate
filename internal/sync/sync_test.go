@@ -4191,3 +4191,30 @@ func TestThreeEntityModelAndDynamicSubProvider(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "https://sub-dyn.example.com/sub/"+subPhone.SubToken, profFallback.SubscriptionURL)
 }
+
+func TestIsLiveClientInboundTag(t *testing.T) {
+	for _, liveTag := range []string{
+		"client-v4",
+		"client-v6",
+		"client-p4443-v4",
+		"client-p4443-v6",
+		"CLIENT-P2053-V4",
+		"slot-0-v4",
+		"direct-v4",
+		"direct-v6",
+	} {
+		assert.Truef(t, isLiveClientInboundTag(liveTag), "expected %q to be live client inbound tag", liveTag)
+	}
+
+	for _, protectedOrOther := range []string{
+		"transit-v4",
+		"transit-v6",
+		"transit-wg",
+		"transit-c1-h1",
+		"api",
+		"other",
+		"",
+	} {
+		assert.Falsef(t, isLiveClientInboundTag(protectedOrOther), "expected %q NOT to be live client inbound tag", protectedOrOther)
+	}
+}

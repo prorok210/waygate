@@ -347,12 +347,9 @@ func isHexChar(c byte) bool {
 	return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')
 }
 
-func validateNodeIPs(node NodeConfig) (bool, bool, error) {
+func validateOptionalNodeIPs(node NodeConfig) (bool, bool, error) {
 	hasV4 := node.PublicIPv4 != ""
 	hasV6 := node.PublicIPv6 != ""
-	if !hasV4 && !hasV6 {
-		return false, false, fmt.Errorf("xray: node %q must have at least one public IPv4 or IPv6 address", node.Name)
-	}
 	if hasV4 {
 		a, err := netip.ParseAddr(node.PublicIPv4)
 		if err != nil || !a.Is4() {
@@ -366,6 +363,51 @@ func validateNodeIPs(node NodeConfig) (bool, bool, error) {
 		}
 	}
 	return hasV4, hasV6, nil
+}
+
+func validateNodeIPs(node NodeConfig) (bool, bool, error) {
+	hasV4, hasV6, err := validateOptionalNodeIPs(node)
+	if err != nil {
+		return false, false, err
+	}
+	if !hasV4 && !hasV6 {
+		return false, false, fmt.Errorf("xray: node %q must have at least one public IPv4 or IPv6 address", node.Name)
+	}
+	return hasV4, hasV6, nil
+}
+
+var wgIPAllowedPrefixes = []netip.Prefix{
+	netip.MustParsePrefix("10.0.0.0/8"),
+	netip.MustParsePrefix("172.16.0.0/12"),
+	netip.MustParsePrefix("192.168.0.0/16"),
+	netip.MustParsePrefix("100.64.0.0/10"),
+	netip.MustParsePrefix("fd00::/8"),
+}
+
+// ValidateWGIP validates an optional WireGuard wg0 overlay IP address fail-closed.
+// An empty string is allowed; any non-empty value must be a valid IP literal without
+// a zone inside strictly private/CGNAT/ULA ranges (10.0.0.0/8, 172.16.0.0/12,
+// 192.168.0.0/16, 100.64.0.0/10, fd00::/8).
+func ValidateWGIP(raw string) error {
+	if raw == "" {
+		return nil
+	}
+	if strings.TrimSpace(raw) != raw || strings.ContainsRune(raw, '%') {
+		return errors.New("xray: wg_ip must be a plain IP literal without whitespace or zone")
+	}
+	addr, err := netip.ParseAddr(raw)
+	if err != nil || !addr.IsValid() || addr.Zone() != "" || addr.Is4In6() {
+		return errors.New("xray: wg_ip is not a valid IPv4 or IPv6 address")
+	}
+	if addr.IsUnspecified() || addr.IsLoopback() || addr.IsLinkLocalUnicast() || addr.IsLinkLocalMulticast() || addr.IsMulticast() {
+		return errors.New("xray: wg_ip must not be unspecified, loopback, link-local, or multicast")
+	}
+	for _, pfx := range wgIPAllowedPrefixes {
+		if pfx.Contains(addr) {
+			return nil
+		}
+	}
+	return errors.New("xray: wg_ip must lie in private, CGNAT, or ULA range")
 }
 
 // NormalizeClientTransport validates and normalizes a node's client_transport mode.

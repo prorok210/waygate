@@ -153,6 +153,31 @@ func TestServerMTLSAllEndpointsAndSecurity(t *testing.T) {
 	})
 	require.ErrorIs(t, err, ErrInvalidServerConfig)
 
+	// Universal role defaults to "node", accepts "node"|"exit"|"relay", and rejects unknown roles.
+	srvNodeDefault, err := NewServer(ServerConfig{
+		ListenAddr:  "127.0.0.1:9223",
+		TLSConfig:   bundle.serverTLS,
+		XrayManager: xrayMgr,
+	})
+	require.NoError(t, err)
+	assert.Equal(t, "node", srvNodeDefault.role)
+
+	_, err = NewServer(ServerConfig{
+		ListenAddr:  "127.0.0.1:9223",
+		Role:        "node",
+		TLSConfig:   bundle.serverTLS,
+		XrayManager: xrayMgr,
+	})
+	require.NoError(t, err)
+
+	_, err = NewServer(ServerConfig{
+		ListenAddr:  "127.0.0.1:9223",
+		Role:        "invalid-role",
+		TLSConfig:   bundle.serverTLS,
+		XrayManager: xrayMgr,
+	})
+	require.ErrorIs(t, err, ErrInvalidServerConfig)
+
 	// Prepare fixture /proc metrics + mock gRPC + isolated SOCKS5 prober.
 	procDir := t.TempDir()
 	writeProcFixtures(
