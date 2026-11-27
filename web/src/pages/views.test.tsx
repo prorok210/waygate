@@ -1098,7 +1098,10 @@ describe("UsersPage (1:N Users & Subscriptions) and DropdownMenu", () => {
         initialLinksModal={{ subscription: SAMPLE_SUBSCRIPTIONS[0], data: subData }}
       />
     );
-    expect(allSubsHtml).toContain("Device / Subscription");
+    expect(allSubsHtml).toContain("Profile");
+    expect(allSubsHtml).toContain("Profile Name");
+    expect(allSubsHtml).not.toContain("Device / Profile Name");
+    expect(allSubsHtml).not.toContain("Device / Subscription");
     expect(allSubsHtml).toContain("Egress Route");
     expect(allSubsHtml).toContain("Direct Exit");
     expect(allSubsHtml).toContain("Create first subscription");
@@ -1536,8 +1539,8 @@ describe("IpProvidersPage (IP Health, Rotation Wizard, Separated VM/DNS Provider
     updated_at: "2026-05-01T12:01:00Z"
   };
 
-  it("renders IP health without ip_checks jargon, collapsible technical details, and separated VM vs DNS provider tabs", () => {
-    const vmHtml = renderToStaticMarkup(
+  it("renders IP tabs with Rotation above the fold, Check History without ip_checks jargon, and separated VM vs DNS providers", () => {
+    const rotationHtml = renderToStaticMarkup(
       <IpProvidersPage
         api={stubApi}
         initialNodes={SAMPLE_NODES}
@@ -1545,21 +1548,50 @@ describe("IpProvidersPage (IP Health, Rotation Wizard, Separated VM/DNS Provider
         initialProviders={providers}
         initialRotations={[rotation]}
         initialPlanProviderId={2}
+      />
+    );
+    expect(rotationHtml).toContain("Current Node IPs");
+    expect(rotationHtml).toContain("IP Rotation Wizard");
+    expect(rotationHtml).toContain("Technical details");
+    expect(rotationHtml).toContain("IP Rotation");
+    expect(rotationHtml).toContain("Providers");
+    expect(rotationHtml).toContain("Reachability &amp; History");
+    expect(rotationHtml).not.toContain("ip_checks");
+    expect(rotationHtml).not.toContain("configured_keys");
+    expect(rotationHtml).not.toContain("allocate_ipv4");
+
+    const healthHtml = renderToStaticMarkup(
+      <IpProvidersPage
+        api={stubApi}
+        initialNodes={SAMPLE_NODES}
+        initialChecks={checks}
+        initialProviders={providers}
+        initialRotations={[rotation]}
+        initialSection="health"
+      />
+    );
+    expect(healthHtml).toContain("IP Reachability &amp; Health");
+    expect(healthHtml).toContain("Check History");
+    expect(healthHtml).not.toContain("ip_checks");
+
+    const vmHtml = renderToStaticMarkup(
+      <IpProvidersPage
+        api={stubApi}
+        initialNodes={SAMPLE_NODES}
+        initialChecks={checks}
+        initialProviders={providers}
+        initialRotations={[rotation]}
+        initialSection="providers"
         initialProviderTab="vm"
       />
     );
-    expect(vmHtml).toContain("IP Reachability &amp; Health");
-    expect(vmHtml).toContain("Check History");
-    expect(vmHtml).toContain("Technical details");
     expect(vmHtml).toContain("VM / Cloud Providers (1)");
     expect(vmHtml).toContain("DNS Providers (1)");
     expect(vmHtml).toContain("Add VM / Cloud Provider");
     expect(vmHtml).toContain("hetzner-eu");
     expect(vmHtml).toContain("API Token ready");
     expect(vmHtml).toContain("Home Location ready");
-    expect(vmHtml).not.toContain("ip_checks");
     expect(vmHtml).not.toContain("configured_keys");
-    expect(vmHtml).not.toContain("allocate_ipv4");
 
     const dnsHtml = renderToStaticMarkup(
       <IpProvidersPage
@@ -1568,6 +1600,7 @@ describe("IpProvidersPage (IP Health, Rotation Wizard, Separated VM/DNS Provider
         initialChecks={checks}
         initialProviders={providers}
         initialRotations={[rotation]}
+        initialSection="providers"
         initialProviderTab="dns"
         initialProviderModalOpen={true}
         initialProviderKind="cloudflare"
@@ -1584,6 +1617,7 @@ describe("IpProvidersPage (IP Health, Rotation Wizard, Separated VM/DNS Provider
         initialChecks={checks}
         initialProviders={providers}
         initialRotations={[]}
+        initialSection="providers"
         initialProviderModalOpen={true}
         initialProviderKind="hetzner"
       />
@@ -1803,6 +1837,7 @@ describe("IpProvidersPage (IP Health, Rotation Wizard, Separated VM/DNS Provider
         initialCatalog={customCatalog}
         initialRotations={[]}
         initialPlanProviderId={3}
+        initialSection="providers"
         initialProviderTab="vm"
         initialProviderModalOpen={true}
         initialProviderKind="example-vm"
@@ -1823,8 +1858,21 @@ describe("IpProvidersPage (IP Health, Rotation Wizard, Separated VM/DNS Provider
     expect(vmPluginHtml).toContain('placeholder="https://api.example.com"');
     expect(vmPluginHtml).toContain("required");
     expect(vmPluginHtml).toContain("Region ready");
-    expect(vmPluginHtml).toContain('id="wg-rot-alloc-v4"');
-    expect(vmPluginHtml).toContain('id="wg-rot-alloc-v6"');
+
+    const rotationPluginHtml = renderToStaticMarkup(
+      <IpProvidersPage
+        api={stubApi}
+        initialNodes={SAMPLE_NODES}
+        initialChecks={checks}
+        initialProviders={pluginProviders}
+        initialCatalog={customCatalog}
+        initialRotations={[]}
+        initialPlanProviderId={3}
+        initialSection="rotation"
+      />
+    );
+    expect(rotationPluginHtml).toContain('id="wg-rot-alloc-v4"');
+    expect(rotationPluginHtml).toContain('id="wg-rot-alloc-v6"');
 
     const dnsPluginHtml = renderToStaticMarkup(
       <IpProvidersPage
@@ -1834,6 +1882,7 @@ describe("IpProvidersPage (IP Health, Rotation Wizard, Separated VM/DNS Provider
         initialProviders={pluginProviders}
         initialCatalog={customCatalog}
         initialRotations={[]}
+        initialSection="providers"
         initialProviderTab="dns"
         initialProviderModalOpen={true}
         initialProviderKind="example-dns"

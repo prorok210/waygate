@@ -14,7 +14,13 @@ import { Modal } from "../components/Modal";
 import { Select, type SelectOption } from "../components/Select";
 import { TimeSeriesChart } from "../components/TimeSeriesChart";
 import { useI18n, type TranslateFn } from "../i18n";
-import { formatBps, formatBytes, formatDateTime, formatPercent } from "../utils/format";
+import {
+  formatBps,
+  formatBytes,
+  formatDateTime,
+  formatLocalClock,
+  formatPercent
+} from "../utils/format";
 import {
   computeClusterLoadSummary,
   formatAlertSeverity,
@@ -322,16 +328,48 @@ function NodeLoadBreakdownTable({
   );
 }
 
+function LiveStatusPill({
+  liveEnabled,
+  lastUpdatedAt,
+  onToggleLive
+}: {
+  liveEnabled: boolean;
+  lastUpdatedAt: number | null;
+  onToggleLive: () => void;
+}) {
+  const { t } = useI18n();
+  const clock = formatLocalClock(lastUpdatedAt);
+  return (
+    <button
+      type="button"
+      className={`wg-live-pill ${liveEnabled ? "is-live" : ""}`}
+      aria-pressed={liveEnabled}
+      aria-label={t("monitoring.liveToggleAria")}
+      onClick={onToggleLive}
+    >
+      <span className="wg-live-dot" aria-hidden="true" />
+      <span>{liveEnabled ? t("monitoring.liveOn") : t("monitoring.livePaused")}</span>
+      {clock ? <span className="wg-live-time wg-mono wg-tabular">{clock}</span> : null}
+    </button>
+  );
+}
+
 export function ClusterLoadOverviewCard({
   nodes,
   selectedNodeId,
   loading,
+  liveEnabled,
+  lastUpdatedAt,
+  onToggleLive,
   onRefresh,
   onSelectNode
 }: {
   nodes: NodeSummaryMetric[];
   selectedNodeId: MonitoringNodeSelection;
   loading: boolean;
+  liveEnabled: boolean;
+  lastUpdatedAt: number | null;
+  onToggleLive: () => void;
   onRefresh: () => void;
   onSelectNode: (selection: MonitoringNodeSelection) => void;
 }) {
@@ -349,15 +387,22 @@ export function ClusterLoadOverviewCard({
           </div>
           <p className="wg-card-subtitle">{t("monitoring.overviewSubtitle")}</p>
         </div>
-        <button
-          type="button"
-          className="wg-btn wg-btn-sm"
-          disabled={loading}
-          onClick={onRefresh}
-        >
-          <RefreshIcon size={14} />
-          {loading ? t("common.refreshing") : t("common.refresh")}
-        </button>
+        <div className="wg-btn-group">
+          <LiveStatusPill
+            liveEnabled={liveEnabled}
+            lastUpdatedAt={lastUpdatedAt}
+            onToggleLive={onToggleLive}
+          />
+          <button
+            type="button"
+            className="wg-btn wg-btn-sm"
+            disabled={loading}
+            onClick={onRefresh}
+          >
+            <RefreshIcon size={14} />
+            {loading ? t("common.refreshing") : t("common.refresh")}
+          </button>
+        </div>
       </div>
 
       <ClusterLoadKpiRow load={load} />
@@ -377,6 +422,7 @@ interface MonitoringChartsSectionProps {
   timeseries: MetricsTimeseriesDTO | null;
   clusterTimeseries: ClusterTimeseriesData | null;
   loading: boolean;
+  seriesLoading?: boolean;
   onRefresh: () => void;
   onSelectNode: (selection: MonitoringNodeSelection) => void;
   onSelectRange: (range: TimeseriesRange) => void;
@@ -457,6 +503,7 @@ export function MonitoringChartsSection({
   timeseries,
   clusterTimeseries,
   loading,
+  seriesLoading = false,
   onRefresh,
   onSelectNode,
   onSelectRange
@@ -480,6 +527,7 @@ export function MonitoringChartsSection({
 
   const { timestamps, cpuSeries, ramValues, rxValues, txValues, diskSeries } =
     buildMonitoringChartSeries(isClusterMode, timeseries, clusterTimeseries, t);
+  const chartsBusy = loading || seriesLoading;
 
   return (
     <section className="wg-card" aria-label={t("monitoring.chartsTitle")}>
@@ -511,6 +559,7 @@ export function MonitoringChartsSection({
               <button
                 key={r}
                 type="button"
+                aria-pressed={range === r}
                 className={range === r ? "is-active" : ""}
                 onClick={() => onSelectRange(r)}
               >
@@ -536,6 +585,7 @@ export function MonitoringChartsSection({
           timestamps={timestamps}
           range={range}
           fixedMax={100}
+          loading={chartsBusy}
           yFormatter={formatPercent}
           series={cpuSeries}
         />
@@ -544,6 +594,7 @@ export function MonitoringChartsSection({
           timestamps={timestamps}
           range={range}
           fixedMax={100}
+          loading={chartsBusy}
           yFormatter={formatPercent}
           series={[
             { id: "ram", label: t("dashboard.ram"), color: "var(--purple)", values: ramValues }
@@ -553,6 +604,7 @@ export function MonitoringChartsSection({
           title={t("monitoring.chartNet")}
           timestamps={timestamps}
           range={range}
+          loading={chartsBusy}
           yFormatter={formatBps}
           series={[
             {
@@ -574,6 +626,7 @@ export function MonitoringChartsSection({
           timestamps={timestamps}
           range={range}
           fixedMax={100}
+          loading={chartsBusy}
           yFormatter={formatPercent}
           series={diskSeries}
         />
