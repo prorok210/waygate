@@ -676,7 +676,6 @@ func TestRoutingIPOnDemandBlocklistsAndOrdering(t *testing.T) {
 		"224.0.0.0/4",
 		"240.0.0.0/4",
 		"::/96",
-		"::ffff:0:0/96",
 		"::ffff:0:0:0/96",
 		"64:ff9b::/96",
 		"64:ff9b:1::/48",
@@ -796,11 +795,15 @@ func TestRoutingIPOnDemandBlocklistsAndOrdering(t *testing.T) {
 				assert.Falsef(t, strings.HasPrefix(cidr, "geoip:"), "%s IP block rule must not depend on geoip.dat (found %q)", nodeName, cidr)
 				pfx, err := netip.ParsePrefix(cidr)
 				require.NoErrorf(t, err, "%s invalid CIDR %q in IP block rule", nodeName, cidr)
+				if stdIP := net.ParseIP(pfx.Addr().String()); stdIP != nil && stdIP.To4() != nil {
+					assert.LessOrEqualf(t, pfx.Bits(), 32, "%s CIDR %q is rejected by Xray common/geodata (IPv4-mapped prefix > 32)", nodeName, cidr)
+				}
 				prefixes = append(prefixes, pfx)
 			}
 
 			for _, rawIP := range mustBlockIPs {
-				addr := netip.MustParseAddr(rawIP)
+				// Xray-core's common/geodata unmaps IPv4-mapped IPv6 addresses to IPv4 before CIDR matching.
+				addr := netip.MustParseAddr(rawIP).Unmap()
 				matched := false
 				for _, pfx := range prefixes {
 					if pfx.Contains(addr) {

@@ -548,7 +548,6 @@ func TestBuildIsolatedProbeConfigPrivateIPBlockRule(t *testing.T) {
 		"224.0.0.0/4",
 		"240.0.0.0/4",
 		"::/96",
-		"::ffff:0:0/96",
 		"::ffff:0:0:0/96",
 		"64:ff9b::/96",
 		"64:ff9b:1::/48",
@@ -562,6 +561,13 @@ func TestBuildIsolatedProbeConfigPrivateIPBlockRule(t *testing.T) {
 	}
 	for _, cidr := range requiredCIDRs {
 		assert.True(t, ipSet[cidr], "probe block rule missing required CIDR %q", cidr)
+	}
+	for cidr := range ipSet {
+		pfx, perr := netip.ParsePrefix(cidr)
+		require.NoErrorf(t, perr, "invalid probe CIDR %q", cidr)
+		if stdIP := net.ParseIP(pfx.Addr().String()); stdIP != nil && stdIP.To4() != nil {
+			assert.LessOrEqualf(t, pfx.Bits(), 32, "probe CIDR %q is rejected by Xray common/geodata (IPv4-mapped prefix > 32)", cidr)
+		}
 	}
 	assert.False(t, ipSet["203.0.113.0/24"], "probe block rule must not block RFC 5737 test range")
 	assert.False(t, ipSet["2001:db8::/32"], "probe block rule must not block RFC 3849 test range")

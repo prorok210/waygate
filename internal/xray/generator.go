@@ -27,8 +27,11 @@ var (
 	}
 
 	// blockedPrivateCIDRs is an explicit, geoip.dat-independent list of private,
-	// loopback, link-local/IMDS, CGNAT, NAT64, IPv4-mapped/translated, ULA,
+	// loopback, link-local/IMDS, CGNAT, NAT64, IPv4-translated, ULA,
 	// multicast, and reserved IPv4/IPv6 ranges.
+	// Note: IPv4-mapped IPv6 addresses (::ffff:a.b.c.d) are unmapped to IPv4 by
+	// Xray-core's common/geodata matcher and covered by the IPv4 rules below;
+	// literal "::ffff:0:0/96" is rejected by Xray-core ("prefix length 96 exceeds max 32").
 	blockedPrivateCIDRs = []string{
 		"0.0.0.0/8",
 		"10.0.0.0/8",
@@ -43,7 +46,6 @@ var (
 		"224.0.0.0/4",
 		"240.0.0.0/4",
 		"::/96",
-		"::ffff:0:0/96",
 		"::ffff:0:0:0/96",
 		"64:ff9b::/96",
 		"64:ff9b:1::/48",
