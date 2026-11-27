@@ -15,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/prorok210/waygate/internal/auth"
 	"github.com/prorok210/waygate/internal/ipmgmt"
@@ -731,9 +732,9 @@ func matchesUserSearch(u store.UserSummary, search string) bool {
 		strings.Contains(strings.ToLower(u.TelegramID), q)
 }
 
-func validateOptionalText(raw string, maxLen int, field string) (string, error) {
+func validateOptionalText(raw string, maxRunes int, field string) (string, error) {
 	trimmed := strings.TrimSpace(raw)
-	if len(trimmed) > maxLen || hasControlChars(trimmed) {
+	if utf8.RuneCountInString(trimmed) > maxRunes || hasControlChars(trimmed) {
 		return "", fmt.Errorf("invalid %s", field)
 	}
 	return trimmed, nil
@@ -1191,7 +1192,7 @@ func validateNodeBasics(n *store.Node) error {
 	if !isValidOptionalPort(n.CoverTLSPort) || !isValidOptionalPort(n.DirectPort) || !isValidOptionalPort(n.TransitPort) {
 		return errors.New("node ports must be within 0..65535")
 	}
-	if len(n.HostLabelBase) > 64 || hasControlChars(n.HostLabelBase) {
+	if utf8.RuneCountInString(n.HostLabelBase) > 64 || hasControlChars(n.HostLabelBase) {
 		return errors.New("invalid host_label_base")
 	}
 	clientTransport, err := xray.NormalizeClientTransport(n.ClientTransport)
@@ -1500,7 +1501,7 @@ func validateSubscriptionName(raw string) (string, error) {
 	if trimmed == "" {
 		return "default", nil
 	}
-	if len(trimmed) > 64 || hasControlChars(trimmed) || strings.ContainsAny(trimmed, "/\\") {
+	if utf8.RuneCountInString(trimmed) > 64 || hasControlChars(trimmed) || strings.ContainsAny(trimmed, "/\\") {
 		return "", errors.New("invalid subscription name")
 	}
 	return trimmed, nil

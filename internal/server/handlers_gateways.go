@@ -8,6 +8,7 @@ import (
 	"net/netip"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/prorok210/waygate/internal/auth"
 	"github.com/prorok210/waygate/internal/store"
@@ -217,7 +218,7 @@ func (s *Server) handlePatchGateway(w http.ResponseWriter, r *http.Request, ac *
 	}
 	if req.Name != nil {
 		clean := strings.TrimSpace(*req.Name)
-		if clean == "" || len(clean) > upstream.MaxNameRunes || hasControlChars(clean) {
+		if clean == "" || utf8.RuneCountInString(clean) > upstream.MaxNameRunes || hasControlChars(clean) {
 			writeError(w, http.StatusBadRequest, "bad_request", "invalid gateway name")
 			return
 		}

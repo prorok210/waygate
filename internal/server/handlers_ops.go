@@ -609,7 +609,7 @@ func resolveUpstreamName(reqName string, parsed *upstream.ParsedUpstream) (strin
 	if name == "" {
 		name = parsed.Protocol + "-" + parsed.Summary.Host
 	}
-	if len(name) > upstream.MaxNameRunes || hasControlChars(name) {
+	if utf8.RuneCountInString(name) > upstream.MaxNameRunes || hasControlChars(name) {
 		return "", errors.New("invalid upstream name")
 	}
 	return name, nil
@@ -1565,22 +1565,36 @@ func (s *Server) routeSystemBackup(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "internal_error", errMsg)
 		return
 	}
-	defer func() {
-		_ = os.RemoveAll(tmpDir)
-	}()
+	var stagingCleaned bool
+	cleanupStaging := func() {
+		if stagingCleaned {
+			return
+		}
+		if removeErr := os.RemoveAll(tmpDir); removeErr == nil {
+			stagingCleaned = true
+		}
+	}
+	defer cleanupStaging()
 
 	backupPath := filepath.Join(tmpDir, "waygate-backup.db")
 	if err := s.store.Backup(r.Context(), backupPath); err != nil {
+		cleanupStaging()
 		writeError(w, http.StatusInternalServerError, "internal_error", "failed to create database backup")
 		return
 	}
 
 	f, size, err := openBackupFileNoFollow(backupPath)
 	if err != nil {
+		cleanupStaging()
 		writeError(w, http.StatusInternalServerError, "internal_error", "failed to open database backup")
 		return
 	}
 	defer func() { _ = f.Close() }()
+
+	// Remove the staging directory before writing response headers/body so
+	// clients reading Content-Length over TCP never observe leftover temp dirs
+	// while the handler finishes returning. The open fd continues streaming.
+	cleanupStaging()
 
 	_ = s.auth.Audit().Record(r.Context(), ac.Admin.Username, "system.backup", "system", "sqlite", map[string]any{
 		"bytes": size,
@@ -1803,7 +1817,7 @@ func (s *Server) nodeNameMap(ctx context.Context) map[int64]string {
 }
 
 func validateAlertRuleModel(r *store.AlertRule) error {
-	if r.Name == "" || len(r.Name) > 128 {
+	if r.Name == "" || utf8.RuneCountInString(r.Name) > 128 {
 		return errors.New("alert rule name must be 1..128 characters")
 	}
 	for _, ch := range r.Name {
