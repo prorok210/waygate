@@ -308,6 +308,8 @@ export interface paths {
          * Partially update a cluster node
          * @description Partially updates node fields. Passing `"target_exit_node_id": null` clears an explicit relay exit binding.
          *     Disabling or changing the role of an exit node pinned by enabled relays fails closed with `409 conflict`.
+         *     Disabling a node or clearing/removing required `public_ipv4`, `public_ipv6`, or `wg_ip` addresses needed by
+         *     enabled chains also fails closed with `409 conflict`.
          */
         patch: operations["updateNode"];
         trace?: never;
@@ -933,8 +935,9 @@ export interface paths {
          * Create a resumable IP rotation plan
          * @description Creates a planned IP rotation in state `planned`. Requires at least one of `new_ipv4`,
          *     `new_ipv6`, `allocate_ipv4`, or `allocate_ipv6`. Explicit IP and allocate flag for the same
-         *     family are mutually exclusive. Allocation requires a cloud IP provider (`hetzner` or `sprintbox`),
-         *     and `dns_provider_id` must reference a `cloudflare` provider.
+         *     family are mutually exclusive. Allocation requires a configured built-in or plugin provider
+         *     whose catalog capabilities include `can_allocate_ip`, and `dns_provider_id` must reference a
+         *     built-in or plugin provider whose catalog capabilities include `can_manage_dns`.
          */
         post: operations["planIPRotation"];
         delete?: never;
@@ -1583,6 +1586,7 @@ export interface components {
         CreateNodeRequest: {
             /** @example exit-1 */
             name: string;
+            /** @description Node role (defaults to `"node"` when omitted; `"exit"` and `"relay"` remain supported for legacy compat). */
             role?: components["schemas"]["NodeRole"];
             /**
              * @description Canonical literal loopback (`127.0.0.0/8`, `::1`) or RFC 1918 / ULA (`fc00::/7`) `ip:port`.
@@ -1598,9 +1602,15 @@ export interface components {
              * @example exit.example.com
              */
             public_domain?: string;
-            /** @example false */
+            /**
+             * @description Advertise `public_ipv6` in client subscriptions (defaults to `false`).
+             * @example false
+             */
             publish_ipv6?: boolean;
-            /** @example 10.250.0.1 */
+            /**
+             * @description Optional WireGuard `wg0` overlay IP in RFC 1918 (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`), CGNAT (`100.64.0.0/10`), or ULA (`fd00::/8`).
+             * @example 10.250.0.1
+             */
             wg_ip?: string;
             reality_mode?: components["schemas"]["RealityMode"];
             /** @example exit.example.com */
@@ -1610,15 +1620,30 @@ export interface components {
              * @example
              */
             reality_dest?: string;
-            /** @example 9443 */
+            /**
+             * @description Local cover-site TLS port for `self_steal` mode (defaults to `9443`).
+             * @example 9443
+             */
             cover_tls_port?: number;
-            /** @example false */
+            /**
+             * @description Legacy alias for `behind_sni_mux`; providing both with conflicting values returns `400 bad_request`.
+             * @example false
+             */
             exit_sni_mux?: boolean;
-            /** @example false */
+            /**
+             * @description Whether client entry is fronted by `sni_mux` (`acceptProxyProtocol`); defaults to `false` and takes precedence over `exit_sni_mux` when values match (`400` on conflict).
+             * @example false
+             */
             behind_sni_mux?: boolean;
-            /** @example 8443 */
+            /**
+             * @description Local Xray client/direct listen port behind `sni_mux` (defaults to `8443`).
+             * @example 8443
+             */
             direct_port?: number;
-            /** @example 8444 */
+            /**
+             * @description Inter-node transit listen port (defaults to `8444`).
+             * @example 8444
+             */
             transit_port?: number;
             /**
              * @description Mapping of egress slot index (`>= 1`) to relay TCP listen port (`1..65535`).
@@ -1657,15 +1682,22 @@ export interface components {
             public_ipv4?: string;
             public_ipv6?: string;
             public_domain?: string;
+            /** @description Advertise `public_ipv6` in client subscriptions. */
             publish_ipv6?: boolean;
+            /** @description Optional WireGuard `wg0` overlay IP in RFC 1918 (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`), CGNAT (`100.64.0.0/10`), or ULA (`fd00::/8`). */
             wg_ip?: string;
             reality_mode?: components["schemas"]["RealityMode"];
             reality_sni?: string;
             reality_dest?: string;
+            /** @description Local cover-site TLS port for `self_steal` mode (default `9443`). */
             cover_tls_port?: number;
+            /** @description Legacy alias for `behind_sni_mux`; providing both with conflicting values returns `400 bad_request`. */
             exit_sni_mux?: boolean;
+            /** @description Whether client entry is fronted by `sni_mux`; takes precedence over `exit_sni_mux` when values match (`400` on conflict). */
             behind_sni_mux?: boolean;
+            /** @description Local Xray client/direct listen port behind `sni_mux` (default `8443`). */
             direct_port?: number;
+            /** @description Inter-node transit listen port (default `8444`). */
             transit_port?: number;
             relay_slot_ports?: {
                 [key: string]: number;
@@ -1836,7 +1868,10 @@ export interface components {
             items: components["schemas"]["SubscriptionDTO"][];
         };
         InitialSubscriptionRequest: {
-            /** @example default */
+            /**
+             * @description Device/subscription label (max 64 bytes, no `/` or `\`; empty or whitespace-only normalizes to `"default"`).
+             * @example default
+             */
             name?: string;
             status?: components["schemas"]["SubscriptionStatus"];
             /**
@@ -1861,7 +1896,7 @@ export interface components {
         };
         CreateUserRequest: {
             /**
-             * @description Safe VPN user handle.
+             * @description Safe VPN user handle (`[A-Za-z0-9_.-@]`). Reserved transit names/prefixes (`egress`, `egress-*`, `transit`, `transit-*`, `chain`, `chain-*`, case-insensitive) are rejected with `400 bad_request`.
              * @example alice
              */
             username: string;
@@ -1875,6 +1910,7 @@ export interface components {
             initial_subscription?: components["schemas"]["InitialSubscriptionRequest"];
         };
         PatchUserRequest: {
+            /** @description Safe VPN user handle (`[A-Za-z0-9_.-@]`). Reserved transit names/prefixes (`egress`, `egress-*`, `transit`, `transit-*`, `chain`, `chain-*`, case-insensitive) are rejected with `400 bad_request`. */
             username?: string;
             display_name?: string;
             telegram_id?: string;
@@ -1887,7 +1923,10 @@ export interface components {
              * @example 1
              */
             user_id: number;
-            /** @example phone */
+            /**
+             * @description Device/subscription label (max 64 bytes, no `/` or `\`; empty or whitespace-only normalizes to `"default"`).
+             * @example phone
+             */
             name?: string;
             status?: components["schemas"]["SubscriptionStatus"];
             /**
@@ -1911,6 +1950,7 @@ export interface components {
             note?: string;
         };
         PatchSubscriptionRequest: {
+            /** @description Device/subscription label (max 64 bytes, no `/` or `\`; empty or whitespace-only normalizes to `"default"`). */
             name?: string;
             status?: components["schemas"]["SubscriptionStatus"];
             /** Format: int64 */
@@ -2292,7 +2332,7 @@ export interface components {
              */
             name?: string;
             /**
-             * @description Proxy URI (`vless://`, `vmess://`, `trojan://`, `ss://`, `socks5://`, `http://`, `https://`) or WireGuard INI configuration.
+             * @description Proxy URI (`vless://`, `vmess://`, `trojan://`, `ss://`, `socks5://`, `socks://`, `http://`, `https://`) or WireGuard INI configuration.
              * @example vless://11111111-2222-4333-8444-555555555555@203.0.113.55:443?type=tcp&security=tls&sni=up.example.com#EU-Proxy
              */
             raw_config: string;
@@ -2538,13 +2578,13 @@ export interface components {
             node_id: number;
             /**
              * Format: int64
-             * @description Optional IP provider ID (required when `allocate_ipv4` or `allocate_ipv6` is `true`, and must be `hetzner` or `sprintbox`).
+             * @description Optional IP provider ID (required when `allocate_ipv4` or `allocate_ipv6` is `true`, and must reference a built-in or plugin provider whose catalog capabilities include `can_allocate_ip`).
              * @example 1
              */
             provider_id?: number | null;
             /**
              * Format: int64
-             * @description Optional DNS provider ID (must reference a `cloudflare` provider).
+             * @description Optional DNS provider ID (must reference a built-in or plugin provider whose catalog capabilities include `can_manage_dns`).
              * @example 2
              */
             dns_provider_id?: number | null;
@@ -2714,14 +2754,22 @@ export interface components {
             using_template_file: boolean;
         };
         UpdateSubscriptionPageSettingsRequest: {
+            /** @description Page title (trimmed; control characters other than `\n`/`\t` rejected). */
             title?: string;
+            /** @description Page subtitle (trimmed; control characters other than `\n`/`\t` rejected). */
             subtitle?: string;
+            /** @description Optional support link (`http`, `https`, or `tg` URL with host, no userinfo or control/unsafe characters). */
             support_url?: string;
+            /** @description Optional announcement banner (trimmed; control characters other than `\n`/`\t` rejected). */
             announcement?: string;
+            /** @description Default landing page language (`""` defaults to `"en"`; allowed values `"en"`, `"ru"`). */
             default_lang?: string;
+            /** @description Default landing page theme (`""` defaults to `"system"`; allowed values `"system"`, `"dark"`, `"light"`). */
             default_theme?: string;
+            /** @description Enabled client app cards (`happ`, `v2rayng`, `hiddify`, `streisand`, `shadowrocket`, `clash`); passing `[]` resets to all 6 apps. */
             enabled_apps?: string[];
             custom_template_enabled?: boolean;
+            /** @description Custom Go HTML template (max 262144 bytes; required non-empty when `custom_template_enabled` is `true`). */
             custom_template_html?: string;
         };
         SubscriptionPagePreviewResponse: {
@@ -2771,7 +2819,7 @@ export interface components {
         CreateGatewayRequest: {
             /** @description Optional display name (derived from URI fragment or protocol/host when omitted). */
             name?: string;
-            /** @description Proxy URI (`vless://`, `vmess://`, `trojan://`, `ss://`, `socks5://`, `http://`, `https://`) or WireGuard INI configuration. */
+            /** @description Proxy URI (`vless://`, `vmess://`, `trojan://`, `ss://`, `socks5://`, `socks://`, `http://`, `https://`) or WireGuard INI configuration. */
             raw_config: string;
         };
         PatchGatewayRequest: {
@@ -3446,7 +3494,7 @@ export interface operations {
     listNodes: {
         parameters: {
             query?: {
-                /** @description Filter nodes by role (`exit` or `relay`). */
+                /** @description Filter nodes by role (`node`, `exit`, or `relay`). */
                 role?: components["schemas"]["NodeRole"];
                 /** @description Filter nodes by enabled flag (`true` or `false`). */
                 enabled?: boolean;
@@ -3556,6 +3604,7 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
             500: components["responses"]["InternalError"];
         };
     };
@@ -4344,7 +4393,6 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
-            409: components["responses"]["Conflict"];
             500: components["responses"]["InternalError"];
             502: components["responses"]["BadGateway"];
         };
@@ -4564,7 +4612,6 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
-            409: components["responses"]["Conflict"];
             500: components["responses"]["InternalError"];
         };
     };
@@ -5276,7 +5323,6 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
-            409: components["responses"]["Conflict"];
             500: components["responses"]["InternalError"];
         };
     };

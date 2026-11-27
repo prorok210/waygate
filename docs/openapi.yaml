@@ -472,7 +472,7 @@ paths:
         - name: role
           in: query
           required: false
-          description: Filter nodes by role (`exit` or `relay`).
+          description: Filter nodes by role (`node`, `exit`, or `relay`).
           schema:
             $ref: "#/components/schemas/NodeRole"
         - name: enabled
@@ -570,6 +570,8 @@ paths:
       description: |
         Partially updates node fields. Passing `"target_exit_node_id": null` clears an explicit relay exit binding.
         Disabling or changing the role of an exit node pinned by enabled relays fails closed with `409 conflict`.
+        Disabling a node or clearing/removing required `public_ipv4`, `public_ipv6`, or `wg_ip` addresses needed by
+        enabled chains also fails closed with `409 conflict`.
       security:
         - sessionCookie: []
           csrfHeader: []
@@ -628,6 +630,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
         "500":
           $ref: "#/components/responses/InternalError"
 
@@ -1472,8 +1476,6 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
-        "409":
-          $ref: "#/components/responses/Conflict"
         "500":
           $ref: "#/components/responses/InternalError"
         "502":
@@ -1753,8 +1755,6 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
-        "409":
-          $ref: "#/components/responses/Conflict"
         "500":
           $ref: "#/components/responses/InternalError"
 
@@ -2230,8 +2230,9 @@ paths:
       description: |
         Creates a planned IP rotation in state `planned`. Requires at least one of `new_ipv4`,
         `new_ipv6`, `allocate_ipv4`, or `allocate_ipv6`. Explicit IP and allocate flag for the same
-        family are mutually exclusive. Allocation requires a cloud IP provider (`hetzner` or `sprintbox`),
-        and `dns_provider_id` must reference a `cloudflare` provider.
+        family are mutually exclusive. Allocation requires a configured built-in or plugin provider
+        whose catalog capabilities include `can_allocate_ip`, and `dns_provider_id` must reference a
+        built-in or plugin provider whose catalog capabilities include `can_manage_dns`.
       security:
         - sessionCookie: []
           csrfHeader: []
@@ -2516,8 +2517,6 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
-        "409":
-          $ref: "#/components/responses/Conflict"
         "500":
           $ref: "#/components/responses/InternalError"
 
@@ -3727,7 +3726,9 @@ components:
           maxLength: 128
           example: exit-1
         role:
-          $ref: "#/components/schemas/NodeRole"
+          allOf:
+            - $ref: "#/components/schemas/NodeRole"
+          description: Node role (defaults to `"node"` when omitted; `"exit"` and `"relay"` remain supported for legacy compat).
         agent_addr:
           type: string
           description: Canonical literal loopback (`127.0.0.0/8`, `::1`) or RFC 1918 / ULA (`fc00::/7`) `ip:port`.
@@ -3744,9 +3745,11 @@ components:
           example: exit.example.com
         publish_ipv6:
           type: boolean
+          description: Advertise `public_ipv6` in client subscriptions (defaults to `false`).
           example: false
         wg_ip:
           type: string
+          description: Optional WireGuard `wg0` overlay IP in RFC 1918 (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`), CGNAT (`100.64.0.0/10`), or ULA (`fd00::/8`).
           example: 10.250.0.1
         reality_mode:
           $ref: "#/components/schemas/RealityMode"
@@ -3761,22 +3764,27 @@ components:
           type: integer
           minimum: 0
           maximum: 65535
+          description: Local cover-site TLS port for `self_steal` mode (defaults to `9443`).
           example: 9443
         exit_sni_mux:
           type: boolean
+          description: Legacy alias for `behind_sni_mux`; providing both with conflicting values returns `400 bad_request`.
           example: false
         behind_sni_mux:
           type: boolean
+          description: Whether client entry is fronted by `sni_mux` (`acceptProxyProtocol`); defaults to `false` and takes precedence over `exit_sni_mux` when values match (`400` on conflict).
           example: false
         direct_port:
           type: integer
           minimum: 0
           maximum: 65535
+          description: Local Xray client/direct listen port behind `sni_mux` (defaults to `8443`).
           example: 8443
         transit_port:
           type: integer
           minimum: 0
           maximum: 65535
+          description: Inter-node transit listen port (defaults to `8444`).
           example: 8444
         relay_slot_ports:
           type: object
@@ -3834,8 +3842,10 @@ components:
           type: string
         publish_ipv6:
           type: boolean
+          description: Advertise `public_ipv6` in client subscriptions.
         wg_ip:
           type: string
+          description: Optional WireGuard `wg0` overlay IP in RFC 1918 (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`), CGNAT (`100.64.0.0/10`), or ULA (`fd00::/8`).
         reality_mode:
           $ref: "#/components/schemas/RealityMode"
         reality_sni:
@@ -3846,18 +3856,23 @@ components:
           type: integer
           minimum: 0
           maximum: 65535
+          description: Local cover-site TLS port for `self_steal` mode (default `9443`).
         exit_sni_mux:
           type: boolean
+          description: Legacy alias for `behind_sni_mux`; providing both with conflicting values returns `400 bad_request`.
         behind_sni_mux:
           type: boolean
+          description: Whether client entry is fronted by `sni_mux`; takes precedence over `exit_sni_mux` when values match (`400` on conflict).
         direct_port:
           type: integer
           minimum: 0
           maximum: 65535
+          description: Local Xray client/direct listen port behind `sni_mux` (default `8443`).
         transit_port:
           type: integer
           minimum: 0
           maximum: 65535
+          description: Inter-node transit listen port (default `8444`).
         relay_slot_ports:
           type: object
           additionalProperties:
@@ -4141,8 +4156,8 @@ components:
       properties:
         name:
           type: string
-          minLength: 1
           maxLength: 64
+          description: Device/subscription label (max 64 bytes, no `/` or `\`; empty or whitespace-only normalizes to `"default"`).
           example: default
         status:
           $ref: "#/components/schemas/SubscriptionStatus"
@@ -4186,7 +4201,7 @@ components:
           type: string
           minLength: 1
           maxLength: 64
-          description: Safe VPN user handle.
+          description: Safe VPN user handle (`[A-Za-z0-9_.-@]`). Reserved transit names/prefixes (`egress`, `egress-*`, `transit`, `transit-*`, `chain`, `chain-*`, case-insensitive) are rejected with `400 bad_request`.
           example: alice
         display_name:
           type: string
@@ -4213,6 +4228,7 @@ components:
           type: string
           minLength: 1
           maxLength: 64
+          description: Safe VPN user handle (`[A-Za-z0-9_.-@]`). Reserved transit names/prefixes (`egress`, `egress-*`, `transit`, `transit-*`, `chain`, `chain-*`, case-insensitive) are rejected with `400 bad_request`.
         display_name:
           type: string
           maxLength: 128
@@ -4237,8 +4253,8 @@ components:
           example: 1
         name:
           type: string
-          minLength: 1
           maxLength: 64
+          description: Device/subscription label (max 64 bytes, no `/` or `\`; empty or whitespace-only normalizes to `"default"`).
           example: phone
         status:
           $ref: "#/components/schemas/SubscriptionStatus"
@@ -4279,8 +4295,8 @@ components:
       properties:
         name:
           type: string
-          minLength: 1
           maxLength: 64
+          description: Device/subscription label (max 64 bytes, no `/` or `\`; empty or whitespace-only normalizes to `"default"`).
         status:
           $ref: "#/components/schemas/SubscriptionStatus"
         traffic_limit_bytes:
@@ -4876,7 +4892,7 @@ components:
         raw_config:
           type: string
           minLength: 1
-          description: Proxy URI (`vless://`, `vmess://`, `trojan://`, `ss://`, `socks5://`, `http://`, `https://`) or WireGuard INI configuration.
+          description: Proxy URI (`vless://`, `vmess://`, `trojan://`, `ss://`, `socks5://`, `socks://`, `http://`, `https://`) or WireGuard INI configuration.
           example: "vless://11111111-2222-4333-8444-555555555555@203.0.113.55:443?type=tcp&security=tls&sni=up.example.com#EU-Proxy"
 
     ProbeUpstreamRequest:
@@ -5229,14 +5245,14 @@ components:
           format: int64
           minimum: 1
           nullable: true
-          description: Optional IP provider ID (required when `allocate_ipv4` or `allocate_ipv6` is `true`, and must be `hetzner` or `sprintbox`).
+          description: Optional IP provider ID (required when `allocate_ipv4` or `allocate_ipv6` is `true`, and must reference a built-in or plugin provider whose catalog capabilities include `can_allocate_ip`).
           example: 1
         dns_provider_id:
           type: integer
           format: int64
           minimum: 1
           nullable: true
-          description: Optional DNS provider ID (must reference a `cloudflare` provider).
+          description: Optional DNS provider ID (must reference a built-in or plugin provider whose catalog capabilities include `can_manage_dns`).
           example: 2
         new_ipv4:
           type: string
@@ -5558,24 +5574,33 @@ components:
       properties:
         title:
           type: string
+          description: Page title (trimmed; control characters other than `\n`/`\t` rejected).
         subtitle:
           type: string
+          description: Page subtitle (trimmed; control characters other than `\n`/`\t` rejected).
         support_url:
           type: string
+          description: Optional support link (`http`, `https`, or `tg` URL with host, no userinfo or control/unsafe characters).
         announcement:
           type: string
+          description: Optional announcement banner (trimmed; control characters other than `\n`/`\t` rejected).
         default_lang:
           type: string
+          description: Default landing page language (`""` defaults to `"en"`; allowed values `"en"`, `"ru"`).
         default_theme:
           type: string
+          description: Default landing page theme (`""` defaults to `"system"`; allowed values `"system"`, `"dark"`, `"light"`).
         enabled_apps:
           type: array
+          description: Enabled client app cards (`happ`, `v2rayng`, `hiddify`, `streisand`, `shadowrocket`, `clash`); passing `[]` resets to all 6 apps.
           items:
             type: string
         custom_template_enabled:
           type: boolean
         custom_template_html:
           type: string
+          maxLength: 262144
+          description: Custom Go HTML template (max 262144 bytes; required non-empty when `custom_template_enabled` is `true`).
 
     SubscriptionPagePreviewResponse:
       type: object
@@ -5664,7 +5689,7 @@ components:
         raw_config:
           type: string
           minLength: 1
-          description: Proxy URI (`vless://`, `vmess://`, `trojan://`, `ss://`, `socks5://`, `http://`, `https://`) or WireGuard INI configuration.
+          description: Proxy URI (`vless://`, `vmess://`, `trojan://`, `ss://`, `socks5://`, `socks://`, `http://`, `https://`) or WireGuard INI configuration.
 
     PatchGatewayRequest:
       type: object
