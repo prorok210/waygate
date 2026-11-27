@@ -244,14 +244,14 @@ func TestUserSyncerDiffAndTransitProtection(t *testing.T) {
 	u2 := proto.XrayUser{UUID: "00000000-0000-4000-8000-000000000002", Email: "bob@example.com"}
 	u2Rotated := proto.XrayUser{UUID: "00000000-0000-4000-8000-000000000009", Email: "bob@example.com"}
 
-	// Protected transit/api inbounds and egress-*/transit-* users MUST be rejected fail-closed with 0 RPCs.
-	for _, protectedTag := range []string{"transit-v4", "transit-v6", "transit-wg", "transit-extra", "api"} {
+	// Protected transit*/api inbounds and egress-*/transit-*/chain-* users MUST be rejected fail-closed with 0 RPCs.
+	for _, protectedTag := range []string{"transit", "transit0", "TRANSIT99", "transit-v4", "transit-v6", "transit-wg", "transit-extra", "api"} {
 		_, err := syncer.Sync(ctx, proto.SyncUsersRequest{
 			Inbounds: []proto.InboundUsers{{Tag: protectedTag, Users: []proto.XrayUser{u1}}},
 		})
 		require.ErrorIs(t, err, ErrProtectedInbound, "tag %q", protectedTag)
 	}
-	for _, protectedEmail := range []string{"egress-0", "EGRESS-1", "transit-c1-h1", "TRANSIT-C2-H3"} {
+	for _, protectedEmail := range []string{"egress-0", "EGRESS-1", "transit-c1-h1", "TRANSIT-C2-H3", "chain-1-hop-1", "CHAIN-9"} {
 		_, err = syncer.Sync(ctx, proto.SyncUsersRequest{
 			Inbounds: []proto.InboundUsers{{
 				Tag: "client-v4",
@@ -265,6 +265,26 @@ func TestUserSyncerDiffAndTransitProtection(t *testing.T) {
 	}
 	assert.Empty(t, mock.added)
 	assert.Empty(t, mock.removed)
+
+	// ResetFromConfig / setStateLocked must also ignore transit* inbounds and egress-/transit-/chain- users.
+	syncer.ResetFromConfig(map[string][]proto.XrayUser{
+		"transit0":   {u1},
+		"transit-wg": {u1},
+		"api":        {u1},
+		"client-v4": {
+			u1,
+			{UUID: "00000000-0000-4000-8000-000000000091", Email: "egress-0"},
+			{UUID: "00000000-0000-4000-8000-000000000092", Email: "transit-c1-h1"},
+			{UUID: "00000000-0000-4000-8000-000000000093", Email: "chain-1-hop-1"},
+		},
+	})
+	snap := syncer.Snapshot()
+	assert.NotContains(t, snap, "transit0")
+	assert.NotContains(t, snap, "transit-wg")
+	assert.NotContains(t, snap, "api")
+	require.Len(t, snap["client-v4"], 1)
+	assert.Contains(t, snap["client-v4"], u1.Email)
+	syncer.Invalidate()
 
 	// Universal node client inbound tags (client-v4, client-v6, client-p4443-v4) work cleanly.
 	respClientTags, err := syncer.Sync(ctx, proto.SyncUsersRequest{

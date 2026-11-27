@@ -472,8 +472,8 @@ func (s *UserSyncer) Snapshot() map[string]map[string]proto.XrayUser {
 }
 
 // Sync reconciles desired users per inbound tag against tracked state via gRPC AddUser/RemoveUser.
-// Validation fails closed before any gRPC call is made. Protected transit inbounds (transit-v4,
-// transit-v6, transit-wg, transit-*, api) and static egress-*/transit-* transit users are strictly rejected.
+// Validation fails closed before any gRPC call is made. Protected transit inbounds (transit*, api)
+// and static egress-*/transit-*/chain-* transit users are strictly rejected.
 // Idempotent Xray responses ("already exists" on AddUser, user "not found" on RemoveUser)
 // are treated as converged rather than hard errors.
 func (s *UserSyncer) Sync(ctx context.Context, req proto.SyncUsersRequest) (proto.SyncUsersResponse, error) {
@@ -652,16 +652,14 @@ func isUserNotFoundErr(err error) bool {
 
 func isProtectedInboundTag(tag string) bool {
 	lower := strings.ToLower(strings.TrimSpace(tag))
-	return lower == "transit" ||
-		lower == "transit-v4" ||
-		lower == "transit-v6" ||
-		strings.HasPrefix(lower, "transit-") ||
-		lower == "api"
+	return strings.HasPrefix(lower, "transit") || lower == "api"
 }
 
 func isProtectedUserEmail(email string) bool {
 	lower := strings.ToLower(strings.TrimSpace(email))
-	return strings.HasPrefix(lower, "egress-") || strings.HasPrefix(lower, "transit-")
+	return strings.HasPrefix(lower, "egress-") ||
+		strings.HasPrefix(lower, "transit-") ||
+		strings.HasPrefix(lower, "chain-")
 }
 
 func validateSyncRequest(req proto.SyncUsersRequest) error {

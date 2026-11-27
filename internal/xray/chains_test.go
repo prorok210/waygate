@@ -910,3 +910,46 @@ func TestGraphDisabledStagingNodeAndWG0OnlyDownstreamHop(t *testing.T) {
 		{XrayEmail: "alice", ChainID: 2, ClientUUID: clientUUID, Status: UserStatusActive},
 	}, SubscriptionOptions{}))
 }
+
+func TestGraphRejectsReservedBindingEmailPrefixes(t *testing.T) {
+	entry := makeUniversalNode(t, 1, "entry", "192.0.2.10", "")
+	chains := []ChainConfig{
+		{
+			ID:         1,
+			Name:       "c1",
+			EgressMode: ChainModeDirect,
+			Enabled:    true,
+			Hops:       []ChainHopConfig{{HopOrder: 0, NodeID: 1}},
+		},
+	}
+
+	for _, reservedEmail := range []string{
+		"egress-0",
+		"EGRESS-1",
+		"transit-c1-h1",
+		"TRANSIT-c2-h3",
+		"chain-1-hop-1",
+		"CHAIN-9-HOP-2",
+	} {
+		state := ClusterState{
+			Nodes:  []NodeConfig{entry},
+			Chains: chains,
+			Bindings: []SubscriptionBinding{
+				{
+					XrayEmail:  reservedEmail,
+					ChainID:    1,
+					ClientUUID: genUUID(t),
+					Status:     UserStatusActive,
+				},
+			},
+		}
+
+		_, err := BuildNodeConfig(state, "entry")
+		require.Error(t, err, "BuildNodeConfig should reject reserved email %q", reservedEmail)
+		assert.Contains(t, err.Error(), "reserved prefix")
+
+		_, err = BuildInboundUsers(state, "entry")
+		require.Error(t, err, "BuildInboundUsers should reject reserved email %q", reservedEmail)
+		assert.Contains(t, err.Error(), "reserved prefix")
+	}
+}
