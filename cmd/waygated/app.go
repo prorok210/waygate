@@ -651,6 +651,7 @@ func (a *App) initAdminHTTPServer(o *appOptions, subPrefix string, resolveIPs fu
 		return nil, err
 	}
 
+	reconcileMu := &sync.Mutex{}
 	adminSrv, err := server.New(server.Config{
 		Store:            a.store,
 		Auth:             a.authMgr,
@@ -662,6 +663,30 @@ func (a *App) initAdminHTTPServer(o *appOptions, subPrefix string, resolveIPs fu
 			mgr:   a.upstreamMgr,
 			store: a.store,
 			audit: a.authMgr.Audit(),
+		},
+		Gateways: &gatewayServiceAdapter{
+			store:           a.store,
+			cipher:          a.box,
+			syncer:          a.syncer,
+			audit:           a.authMgr.Audit(),
+			resolveIPs:      resolveIPs,
+			defaultProbeURL: a.cfg.ProbeURL,
+			probeTimeout:    upstream.DefaultProbeTimeout,
+			revertTimeout:   upstream.DefaultRevertTimeout,
+			now:             a.clock,
+			reconcileMu:     reconcileMu,
+		},
+		Chains: &chainServiceAdapter{
+			store:           a.store,
+			cipher:          a.box,
+			syncer:          a.syncer,
+			audit:           a.authMgr.Audit(),
+			resolveIPs:      resolveIPs,
+			defaultProbeURL: a.cfg.ProbeURL,
+			probeTimeout:    upstream.DefaultProbeTimeout,
+			revertTimeout:   upstream.DefaultRevertTimeout,
+			now:             a.clock,
+			reconcileMu:     reconcileMu,
 		},
 		IP: &ipServiceAdapter{
 			store:    a.store,

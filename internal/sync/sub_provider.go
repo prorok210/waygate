@@ -253,29 +253,54 @@ func (p *SubProvider) buildProfileEndpoints(ctx context.Context, s *store.Subscr
 	if err != nil {
 		return nil, fmt.Errorf("sync: list enabled nodes for subscription: %w", err)
 	}
-	slots, err := p.store.ListEgressSlots(ctx)
+	chains, err := p.store.ListChains(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("sync: list egress slots for subscription: %w", err)
+		return nil, fmt.Errorf("sync: list chains for subscription: %w", err)
 	}
 
 	nodeConfigs, err := buildSubNodeConfigs(nodes, gs.DefaultRelayLabel, gs.DefaultExitLabel)
 	if err != nil {
 		return nil, err
 	}
-	slotConfigs := buildSubSlotConfigs(slots)
 
-	xrayEps := xray.BuildSubscriptionEndpointsWithOptions(
-		nodeConfigs,
-		slotConfigs,
-		xray.UserEntry{
-			Username:     s.XrayEmail,
-			VLESSUUID:    s.VLESSUUID,
-			Status:       xray.UserStatusActive,
-			AssignedSlot: s.AssignedSlot,
-			AllowDirect:  s.AllowDirect,
-		},
-		p.xrayOpts,
-	)
+	var xrayEps []xray.SubscriptionEndpoint
+	if len(chains) > 0 {
+		subChains, scErr := p.store.ListSubscriptionChains(ctx, s.ID)
+		if scErr != nil {
+			return nil, fmt.Errorf("sync: list subscription chains: %w", scErr)
+		}
+		chainConfigs := buildSubChainConfigs(chains)
+		bindings := make([]xray.SubscriptionBinding, 0, len(subChains))
+		for _, sc := range subChains {
+			bindings = append(bindings, xray.SubscriptionBinding{
+				XrayEmail:  s.XrayEmail,
+				SubToken:   s.SubToken,
+				ChainID:    sc.ChainID,
+				ClientUUID: sc.ClientUUID,
+				Status:     xray.UserStatusActive,
+				Enabled:    true,
+			})
+		}
+		xrayEps = xray.BuildSubscriptionEndpointsFromChains(nodeConfigs, chainConfigs, bindings, p.xrayOpts)
+	} else {
+		slots, slErr := p.store.ListEgressSlots(ctx)
+		if slErr != nil {
+			return nil, fmt.Errorf("sync: list egress slots for subscription: %w", slErr)
+		}
+		slotConfigs := buildSubSlotConfigs(slots)
+		xrayEps = xray.BuildSubscriptionEndpointsWithOptions(
+			nodeConfigs,
+			slotConfigs,
+			xray.UserEntry{
+				Username:     s.XrayEmail,
+				VLESSUUID:    s.VLESSUUID,
+				Status:       xray.UserStatusActive,
+				AssignedSlot: s.AssignedSlot,
+				AllowDirect:  s.AllowDirect,
+			},
+			p.xrayOpts,
+		)
+	}
 
 	eps := make([]sub.Endpoint, 0, len(xrayEps))
 	for _, ep := range xrayEps {
@@ -295,9 +320,40 @@ func (p *SubProvider) buildProfileEndpoints(ctx context.Context, s *store.Subscr
 			XPaddingBytes: ep.XPaddingBytes,
 			Slot:          ep.Slot,
 			Family:        ep.Family,
+			ClientUUID:    ep.ClientUUID,
 		})
 	}
 	return eps, nil
+}
+
+func buildSubChainConfigs(chains []store.Chain) []xray.ChainConfig {
+	out := make([]xray.ChainConfig, 0, len(chains))
+	for _, c := range chains {
+		var gwID int64
+		if c.GatewayID != nil {
+			gwID = *c.GatewayID
+		}
+		cc := xray.ChainConfig{
+			ID:         c.ID,
+			Name:       c.Name,
+			Label:      c.Label,
+			EntryPort:  c.EntryPort,
+			EgressMode: c.EgressMode,
+			GatewayID:  gwID,
+			Enabled:    c.Enabled,
+			Hops:       make([]xray.ChainHopConfig, len(c.Hops)),
+		}
+		for i, h := range c.Hops {
+			cc.Hops[i] = xray.ChainHopConfig{
+				HopOrder:      h.HopOrder,
+				NodeID:        h.NodeID,
+				TransitFamily: h.TransitFamily,
+				TransitUUID:   h.TransitUUID,
+			}
+		}
+		out = append(out, cc)
+	}
+	return out
 }
 
 func buildSubNodeConfigs(nodes []store.Node, defaultRelayLabel, defaultExitLabel string) ([]xray.NodeConfig, error) {
@@ -323,6 +379,8 @@ func buildSubNodeConfigs(nodes []store.Node, defaultRelayLabel, defaultExitLabel
 			PublicIPv4:       n.PublicIPv4,
 			PublicIPv6:       n.PublicIPv6,
 			PublicDomain:     n.PublicDomain,
+			PublishIPv6:      n.PublishIPv6,
+			WGIP:             n.WGIP,
 			RealitySNI:       n.RealitySNI,
 			ExitSNIMux:       n.ExitSNIMux,
 			DirectPort:       n.DirectPort,

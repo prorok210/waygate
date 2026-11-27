@@ -694,6 +694,117 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/gateways": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List external gateways
+         * @description Returns secret-free metadata summaries and last probe state for all external gateways.
+         */
+        get: operations["listGateways"];
+        put?: never;
+        /** Create an external gateway */
+        post: operations["createGateway"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/gateways/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get an external gateway by ID */
+        get: operations["getGateway"];
+        put?: never;
+        post?: never;
+        /** Delete an unused external gateway */
+        delete: operations["deleteGateway"];
+        options?: never;
+        head?: never;
+        /** Update an external gateway */
+        patch: operations["updateGateway"];
+        trace?: never;
+    };
+    "/api/v1/gateways/{id}/probe": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Probe an external gateway from a cluster node */
+        post: operations["probeGateway"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/chains": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List routing chains */
+        get: operations["listChains"];
+        put?: never;
+        /** Create a routing chain */
+        post: operations["createChain"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/chains/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get a routing chain by ID */
+        get: operations["getChain"];
+        put?: never;
+        post?: never;
+        /** Delete a routing chain */
+        delete: operations["deleteChain"];
+        options?: never;
+        head?: never;
+        /** Update a routing chain */
+        patch: operations["updateChain"];
+        trace?: never;
+    };
+    "/api/v1/chains/{id}/probe": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Probe transit hops and optional gateway egress for a routing chain */
+        post: operations["probeChain"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/ip/checks": {
         parameters: {
             query?: never;
@@ -1112,7 +1223,11 @@ export interface components {
         /** @enum {string} */
         TimeseriesRange: "1h" | "6h" | "24h" | "7d";
         /** @enum {string} */
-        NodeRole: "exit" | "relay";
+        NodeRole: "node" | "exit" | "relay";
+        /** @enum {string} */
+        TransitFamily: "ipv4" | "ipv6" | "wg0";
+        /** @enum {string} */
+        ChainEgressMode: "direct" | "gateway" | "blackhole";
         /** @enum {string} */
         RealityMode: "self_steal" | "external";
         /** @enum {string} */
@@ -1390,6 +1505,16 @@ export interface components {
              * @example exit.example.com
              */
             public_domain: string;
+            /**
+             * @description Whether client subscriptions emit an IPv6 endpoint when `public_ipv6` is configured.
+             * @example false
+             */
+            publish_ipv6?: boolean;
+            /**
+             * @description Optional WireGuard overlay IP (RFC 1918 / ULA / CGNAT) used for `wg0` inter-hop transit.
+             * @example 10.250.0.1
+             */
+            wg_ip?: string;
             reality_mode: components["schemas"]["RealityMode"];
             /** @example exit.example.com */
             reality_sni: string;
@@ -1399,6 +1524,11 @@ export interface components {
             cover_tls_port: number;
             /** @example true */
             exit_sni_mux: boolean;
+            /**
+             * @description Canonical alias of `exit_sni_mux` indicating the node sits behind an SNI multiplexer.
+             * @example true
+             */
+            behind_sni_mux?: boolean;
             /** @example 8443 */
             direct_port: number;
             /** @example 8444 */
@@ -1453,7 +1583,7 @@ export interface components {
         CreateNodeRequest: {
             /** @example exit-1 */
             name: string;
-            role: components["schemas"]["NodeRole"];
+            role?: components["schemas"]["NodeRole"];
             /**
              * @description Canonical literal loopback (`127.0.0.0/8`, `::1`) or RFC 1918 / ULA (`fc00::/7`) `ip:port`.
              * @example 10.250.0.1:9223
@@ -1468,6 +1598,10 @@ export interface components {
              * @example exit.example.com
              */
             public_domain?: string;
+            /** @example false */
+            publish_ipv6?: boolean;
+            /** @example 10.250.0.1 */
+            wg_ip?: string;
             reality_mode?: components["schemas"]["RealityMode"];
             /** @example exit.example.com */
             reality_sni?: string;
@@ -1480,6 +1614,8 @@ export interface components {
             cover_tls_port?: number;
             /** @example false */
             exit_sni_mux?: boolean;
+            /** @example false */
+            behind_sni_mux?: boolean;
             /** @example 8443 */
             direct_port?: number;
             /** @example 8444 */
@@ -1521,11 +1657,14 @@ export interface components {
             public_ipv4?: string;
             public_ipv6?: string;
             public_domain?: string;
+            publish_ipv6?: boolean;
+            wg_ip?: string;
             reality_mode?: components["schemas"]["RealityMode"];
             reality_sni?: string;
             reality_dest?: string;
             cover_tls_port?: number;
             exit_sni_mux?: boolean;
+            behind_sni_mux?: boolean;
             direct_port?: number;
             transit_port?: number;
             relay_slot_ports?: {
@@ -1605,6 +1744,19 @@ export interface components {
              */
             updated_at: string;
         };
+        SubscriptionChainDTO: {
+            /**
+             * Format: int64
+             * @example 1
+             */
+            chain_id: number;
+            /** @example eu-direct */
+            chain_name: string;
+            /** @example Direct */
+            chain_label: string;
+            /** @example 11111111-2222-4333-8444-555555555555 */
+            client_uuid: string;
+        };
         SubscriptionDTO: {
             /**
              * Format: int64
@@ -1657,6 +1809,10 @@ export interface components {
             assigned_slot: number;
             /** @example true */
             allow_direct: boolean;
+            /** @description Bound routing chain IDs ordered by chain ID. */
+            chain_ids?: number[];
+            /** @description Resolved chain bindings including per-chain `client_uuid`. */
+            chains?: components["schemas"]["SubscriptionChainDTO"][];
             /** @example  */
             note: string;
             /**
@@ -1698,6 +1854,8 @@ export interface components {
             assigned_slot?: number;
             /** @example true */
             allow_direct?: boolean;
+            /** @description Optional explicit routing chain IDs. */
+            chain_ids?: number[];
             /** @example  */
             note?: string;
         };
@@ -1747,6 +1905,8 @@ export interface components {
             assigned_slot?: number;
             /** @example true */
             allow_direct?: boolean;
+            /** @description Optional explicit routing chain IDs. */
+            chain_ids?: number[];
             /** @example  */
             note?: string;
         };
@@ -1763,6 +1923,8 @@ export interface components {
             expire_at?: string | null;
             assigned_slot?: number;
             allow_direct?: boolean;
+            /** @description Replaces explicit routing chain bindings when provided (`[]` unbinds all chains). */
+            chain_ids?: number[];
             note?: string;
             /** @description When `true`, resets `traffic_used_bytes` to `0` and updates `last_reset_at`. */
             reset_traffic?: boolean;
@@ -2566,6 +2728,174 @@ export interface components {
             html: string;
             csp: string;
         };
+        GatewayDTO: {
+            /**
+             * Format: int64
+             * @example 1
+             */
+            id: number;
+            /** @example eu-gateway */
+            name: string;
+            protocol: components["schemas"]["UpstreamProtocol"];
+            summary: components["schemas"]["UpstreamSummaryDTO"];
+            /** @example true */
+            last_probe_ok: boolean | null;
+            /**
+             * Format: int64
+             * @example 42
+             */
+            last_probe_rtt_ms: number;
+            /** @example 198.51.100.77 */
+            last_probe_egress_ip: string;
+            /**
+             * Format: date-time
+             * @example 2026-01-01T00:05:00Z
+             */
+            last_probe_at: string | null;
+            /** @example  */
+            last_probe_error: string;
+            /**
+             * Format: date-time
+             * @example 2026-01-01T00:00:00Z
+             */
+            created_at: string;
+            /**
+             * Format: date-time
+             * @example 2026-01-01T00:00:00Z
+             */
+            updated_at: string;
+        };
+        GatewayListResponse: {
+            items: components["schemas"]["GatewayDTO"][];
+        };
+        CreateGatewayRequest: {
+            /** @description Optional display name (derived from URI fragment or protocol/host when omitted). */
+            name?: string;
+            /** @description Proxy URI (`vless://`, `vmess://`, `trojan://`, `ss://`, `socks5://`, `http://`, `https://`) or WireGuard INI configuration. */
+            raw_config: string;
+        };
+        PatchGatewayRequest: {
+            name?: string;
+            raw_config?: string;
+        };
+        ProbeGatewayRequest: {
+            /**
+             * Format: int64
+             * @description Optional enabled node ID to probe through (`0` picks the default enabled exit/node).
+             */
+            node_id?: number;
+            probe_url?: string;
+        };
+        ChainHopDTO: {
+            /**
+             * Format: int64
+             * @example 1
+             */
+            id: number;
+            /** @example 0 */
+            hop_order: number;
+            /**
+             * Format: int64
+             * @example 1
+             */
+            node_id: number;
+            /** @example relay-1 */
+            node_name: string;
+            transit_family: components["schemas"]["TransitFamily"];
+            /** @example  */
+            transit_uuid: string;
+        };
+        ChainHopInput: {
+            hop_order?: number;
+            /** Format: int64 */
+            node_id: number;
+            transit_family?: components["schemas"]["TransitFamily"];
+            transit_uuid?: string;
+        };
+        ChainDTO: {
+            /**
+             * Format: int64
+             * @example 1
+             */
+            id: number;
+            /** @example edge-to-exit */
+            name: string;
+            /** @example EU Route */
+            label: string;
+            /** @example 443 */
+            entry_port: number;
+            egress_mode: components["schemas"]["ChainEgressMode"];
+            /**
+             * Format: int64
+             * @example null
+             */
+            gateway_id: number | null;
+            /** @example true */
+            enabled: boolean;
+            /** @example null */
+            legacy_slot: number | null;
+            hops: components["schemas"]["ChainHopDTO"][];
+            /**
+             * Format: date-time
+             * @example 2026-01-01T00:00:00Z
+             */
+            created_at: string;
+            /**
+             * Format: date-time
+             * @example 2026-01-01T00:00:00Z
+             */
+            updated_at: string;
+        };
+        ChainListResponse: {
+            items: components["schemas"]["ChainDTO"][];
+        };
+        CreateChainRequest: {
+            name: string;
+            label?: string;
+            entry_port?: number;
+            egress_mode?: components["schemas"]["ChainEgressMode"];
+            /** Format: int64 */
+            gateway_id?: number | null;
+            enabled?: boolean;
+            hops: components["schemas"]["ChainHopInput"][];
+        };
+        PatchChainRequest: {
+            name?: string;
+            label?: string;
+            entry_port?: number;
+            egress_mode?: components["schemas"]["ChainEgressMode"];
+            /** Format: int64 */
+            gateway_id?: number | null;
+            enabled?: boolean;
+            hops?: components["schemas"]["ChainHopInput"][];
+        };
+        ProbeChainRequest: {
+            probe_url?: string;
+        };
+        ChainHopProbeResultDTO: {
+            hop_order: number;
+            /** Format: int64 */
+            from_node_id: number;
+            from_node_name: string;
+            /** Format: int64 */
+            to_node_id: number;
+            to_node_name: string;
+            transit_family: components["schemas"]["TransitFamily"];
+            target: string;
+            ok: boolean;
+            /** Format: int64 */
+            rtt_ms: number;
+            skipped?: boolean;
+            error?: string;
+        };
+        ChainProbeResultDTO: {
+            /** Format: int64 */
+            chain_id: number;
+            ok: boolean;
+            hops: components["schemas"]["ChainHopProbeResultDTO"][];
+            gateway_probe?: components["schemas"]["ProbeResultDTO"];
+            error?: string;
+        };
     };
     responses: {
         /** @description Validation error, malformed JSON, unknown field, or invalid parameter. */
@@ -2755,6 +3085,10 @@ export interface components {
         SlotIndex: number;
         /** @description Positive numeric upstream candidate ID. */
         UpstreamId: number;
+        /** @description Positive numeric external gateway ID. */
+        GatewayId: number;
+        /** @description Positive numeric routing chain ID. */
+        ChainId: number;
         /** @description Positive numeric cloud/DNS provider ID. */
         ProviderId: number;
         /** @description Positive numeric IP rotation ID. */
@@ -4119,6 +4453,369 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            500: components["responses"]["InternalError"];
+            502: components["responses"]["BadGateway"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    listGateways: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description List of external gateways. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GatewayListResponse"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    createGateway: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateGatewayRequest"];
+            };
+        };
+        responses: {
+            /** @description External gateway created. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GatewayDTO"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    getGateway: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Positive numeric external gateway ID. */
+                id: components["parameters"]["GatewayId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description External gateway metadata. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GatewayDTO"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    deleteGateway: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Positive numeric external gateway ID. */
+                id: components["parameters"]["GatewayId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description External gateway deleted. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OKResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    updateGateway: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Positive numeric external gateway ID. */
+                id: components["parameters"]["GatewayId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PatchGatewayRequest"];
+            };
+        };
+        responses: {
+            /** @description External gateway updated. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GatewayDTO"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            500: components["responses"]["InternalError"];
+            502: components["responses"]["BadGateway"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    probeGateway: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Positive numeric external gateway ID. */
+                id: components["parameters"]["GatewayId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["ProbeGatewayRequest"];
+            };
+        };
+        responses: {
+            /** @description Isolated gateway probe outcome. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProbeResultDTO"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            500: components["responses"]["InternalError"];
+            502: components["responses"]["BadGateway"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    listChains: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description List of routing chains and their ordered hops. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChainListResponse"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    createChain: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateChainRequest"];
+            };
+        };
+        responses: {
+            /** @description Chain created and cluster reconciled. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChainDTO"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            500: components["responses"]["InternalError"];
+            502: components["responses"]["BadGateway"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    getChain: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Positive numeric routing chain ID. */
+                id: components["parameters"]["ChainId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Routing chain details. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChainDTO"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    deleteChain: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Positive numeric routing chain ID. */
+                id: components["parameters"]["ChainId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Routing chain deleted and cluster reconciled. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OKResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalError"];
+            502: components["responses"]["BadGateway"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    updateChain: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Positive numeric routing chain ID. */
+                id: components["parameters"]["ChainId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PatchChainRequest"];
+            };
+        };
+        responses: {
+            /** @description Routing chain updated and cluster reconciled. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChainDTO"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            500: components["responses"]["InternalError"];
+            502: components["responses"]["BadGateway"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    probeChain: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Positive numeric routing chain ID. */
+                id: components["parameters"]["ChainId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["ProbeChainRequest"];
+            };
+        };
+        responses: {
+            /** @description Chain hop and gateway probe results. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChainProbeResultDTO"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
             413: components["responses"]["PayloadTooLarge"];
             500: components["responses"]["InternalError"];
             502: components["responses"]["BadGateway"];

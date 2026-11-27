@@ -84,11 +84,14 @@ type NodeDTO struct {
 	PublicIPv4       string      `json:"public_ipv4"`
 	PublicIPv6       string      `json:"public_ipv6"`
 	PublicDomain     string      `json:"public_domain"`
+	PublishIPv6      bool        `json:"publish_ipv6"`
+	WGIP             string      `json:"wg_ip"`
 	RealityMode      string      `json:"reality_mode"`
 	RealitySNI       string      `json:"reality_sni"`
 	RealityDest      string      `json:"reality_dest"`
 	CoverTLSPort     int         `json:"cover_tls_port"`
 	ExitSNIMux       bool        `json:"exit_sni_mux"`
+	BehindSNIMux     bool        `json:"behind_sni_mux"`
 	DirectPort       int         `json:"direct_port"`
 	TransitPort      int         `json:"transit_port"`
 	RelaySlotPorts   map[int]int `json:"relay_slot_ports"`
@@ -142,29 +145,39 @@ type UserDetailDTO struct {
 	Subscriptions []SubscriptionDTO `json:"subscriptions"`
 }
 
+// SubscriptionChainDTO describes one chain binding attached to a SubscriptionDTO.
+type SubscriptionChainDTO struct {
+	ChainID    int64  `json:"chain_id"`
+	ChainName  string `json:"chain_name"`
+	ChainLabel string `json:"chain_label"`
+	ClientUUID string `json:"client_uuid"`
+}
+
 // SubscriptionDTO represents a single VPN device subscription profile.
 type SubscriptionDTO struct {
-	ID                   int64      `json:"id"`
-	UserID               int64      `json:"user_id"`
-	Username             string     `json:"username"`
-	UserDisplayName      string     `json:"user_display_name"`
-	UserStatus           string     `json:"user_status"`
-	Name                 string     `json:"name"`
-	XrayEmail            string     `json:"xray_email"`
-	VLESSUUID            string     `json:"vless_uuid"`
-	SubToken             string     `json:"sub_token"`
-	SubURL               string     `json:"sub_url"`
-	Status               string     `json:"status"`
-	TrafficLimitBytes    int64      `json:"traffic_limit_bytes"`
-	TrafficUsedBytes     int64      `json:"traffic_used_bytes"`
-	TrafficResetStrategy string     `json:"traffic_reset_strategy"`
-	LastResetAt          *time.Time `json:"last_reset_at"`
-	ExpireAt             *time.Time `json:"expire_at"`
-	AssignedSlot         int        `json:"assigned_slot"`
-	AllowDirect          bool       `json:"allow_direct"`
-	Note                 string     `json:"note"`
-	CreatedAt            time.Time  `json:"created_at"`
-	UpdatedAt            time.Time  `json:"updated_at"`
+	ID                   int64                  `json:"id"`
+	UserID               int64                  `json:"user_id"`
+	Username             string                 `json:"username"`
+	UserDisplayName      string                 `json:"user_display_name"`
+	UserStatus           string                 `json:"user_status"`
+	Name                 string                 `json:"name"`
+	XrayEmail            string                 `json:"xray_email"`
+	VLESSUUID            string                 `json:"vless_uuid"`
+	SubToken             string                 `json:"sub_token"`
+	SubURL               string                 `json:"sub_url"`
+	Status               string                 `json:"status"`
+	TrafficLimitBytes    int64                  `json:"traffic_limit_bytes"`
+	TrafficUsedBytes     int64                  `json:"traffic_used_bytes"`
+	TrafficResetStrategy string                 `json:"traffic_reset_strategy"`
+	LastResetAt          *time.Time             `json:"last_reset_at"`
+	ExpireAt             *time.Time             `json:"expire_at"`
+	AssignedSlot         int                    `json:"assigned_slot"`
+	AllowDirect          bool                   `json:"allow_direct"`
+	ChainIDs             []int64                `json:"chain_ids"`
+	Chains               []SubscriptionChainDTO `json:"chains"`
+	Note                 string                 `json:"note"`
+	CreatedAt            time.Time              `json:"created_at"`
+	UpdatedAt            time.Time              `json:"updated_at"`
 }
 
 // SubscriptionFormatsDTO lists direct format-specific subscription links.
@@ -335,6 +348,46 @@ type UpstreamHistoryDTO struct {
 	AppliedAt  time.Time `json:"applied_at"`
 }
 
+// GatewayDTO represents an external gateway without encrypted config or credentials.
+type GatewayDTO struct {
+	ID                int64           `json:"id"`
+	Name              string          `json:"name"`
+	Protocol          string          `json:"protocol"`
+	Summary           json.RawMessage `json:"summary"`
+	LastProbeOK       *bool           `json:"last_probe_ok"`
+	LastProbeRTTMs    int64           `json:"last_probe_rtt_ms"`
+	LastProbeEgressIP string          `json:"last_probe_egress_ip"`
+	LastProbeAt       *time.Time      `json:"last_probe_at"`
+	LastProbeError    string          `json:"last_probe_error"`
+	CreatedAt         time.Time       `json:"created_at"`
+	UpdatedAt         time.Time       `json:"updated_at"`
+}
+
+// ChainHopDTO represents one ordered hop within a ChainDTO.
+type ChainHopDTO struct {
+	ID            int64  `json:"id"`
+	HopOrder      int    `json:"hop_order"`
+	NodeID        int64  `json:"node_id"`
+	NodeName      string `json:"node_name"`
+	TransitFamily string `json:"transit_family"`
+	TransitUUID   string `json:"transit_uuid"`
+}
+
+// ChainDTO represents a multi-hop proxy chain and its ordered hops.
+type ChainDTO struct {
+	ID         int64         `json:"id"`
+	Name       string        `json:"name"`
+	Label      string        `json:"label"`
+	EntryPort  int           `json:"entry_port"`
+	EgressMode string        `json:"egress_mode"`
+	GatewayID  *int64        `json:"gateway_id"`
+	Enabled    bool          `json:"enabled"`
+	LegacySlot *int          `json:"legacy_slot"`
+	Hops       []ChainHopDTO `json:"hops"`
+	CreatedAt  time.Time     `json:"created_at"`
+	UpdatedAt  time.Time     `json:"updated_at"`
+}
+
 // SlotDTO represents an egress slot along with its candidate upstreams and rollback history.
 type SlotDTO struct {
 	Slot             int                  `json:"slot"`
@@ -452,11 +505,14 @@ func nodeToDTO(n store.Node) NodeDTO {
 		PublicIPv4:       n.PublicIPv4,
 		PublicIPv6:       n.PublicIPv6,
 		PublicDomain:     n.PublicDomain,
+		PublishIPv6:      n.PublishIPv6,
+		WGIP:             n.WGIP,
 		RealityMode:      n.RealityMode,
 		RealitySNI:       n.RealitySNI,
 		RealityDest:      n.RealityDest,
 		CoverTLSPort:     n.CoverTLSPort,
 		ExitSNIMux:       n.ExitSNIMux,
+		BehindSNIMux:     n.ExitSNIMux,
 		DirectPort:       n.DirectPort,
 		TransitPort:      n.TransitPort,
 		RelaySlotPorts:   ports,
@@ -516,9 +572,64 @@ func subscriptionToDTO(s store.Subscription, subPreviewer SubPreviewer) Subscrip
 		ExpireAt:             s.ExpireAt,
 		AssignedSlot:         s.AssignedSlot,
 		AllowDirect:          s.AllowDirect,
+		ChainIDs:             []int64{},
+		Chains:               []SubscriptionChainDTO{},
 		Note:                 s.Note,
 		CreatedAt:            s.CreatedAt,
 		UpdatedAt:            s.UpdatedAt,
+	}
+}
+
+func gatewayToDTO(gw store.ExternalGateway) GatewayDTO {
+	return GatewayDTO{
+		ID:                gw.ID,
+		Name:              gw.Name,
+		Protocol:          gw.Protocol,
+		Summary:           rawJSONObjectOrEmpty(gw.SummaryJSON),
+		LastProbeOK:       gw.LastProbeOK,
+		LastProbeRTTMs:    gw.LastProbeRTTMs,
+		LastProbeEgressIP: gw.LastProbeEgressIP,
+		LastProbeAt:       gw.LastProbeAt,
+		LastProbeError:    gw.LastProbeError,
+		CreatedAt:         gw.CreatedAt,
+		UpdatedAt:         gw.UpdatedAt,
+	}
+}
+
+func chainToDTO(c store.Chain, nodeNames map[int64]string) ChainDTO {
+	hops := make([]ChainHopDTO, 0, len(c.Hops))
+	for _, h := range c.Hops {
+		hops = append(hops, ChainHopDTO{
+			ID:            h.ID,
+			HopOrder:      h.HopOrder,
+			NodeID:        h.NodeID,
+			NodeName:      nodeNames[h.NodeID],
+			TransitFamily: h.TransitFamily,
+			TransitUUID:   h.TransitUUID,
+		})
+	}
+	var gwID *int64
+	if c.GatewayID != nil {
+		v := *c.GatewayID
+		gwID = &v
+	}
+	var legacySlot *int
+	if c.LegacySlot != nil {
+		v := *c.LegacySlot
+		legacySlot = &v
+	}
+	return ChainDTO{
+		ID:         c.ID,
+		Name:       c.Name,
+		Label:      c.Label,
+		EntryPort:  c.EntryPort,
+		EgressMode: c.EgressMode,
+		GatewayID:  gwID,
+		Enabled:    c.Enabled,
+		LegacySlot: legacySlot,
+		Hops:       hops,
+		CreatedAt:  c.CreatedAt,
+		UpdatedAt:  c.UpdatedAt,
 	}
 }
 

@@ -1,5 +1,7 @@
 export type TimeseriesRange = "1h" | "6h" | "24h" | "7d";
-export type NodeRole = "exit" | "relay";
+export type NodeRole = "node" | "exit" | "relay";
+export type TransitFamily = "ipv4" | "ipv6" | "wg0";
+export type ChainEgressMode = "direct" | "gateway" | "blackhole";
 export type RealityMode = "self_steal" | "external";
 export type ClientTransport = "xhttp" | "vision";
 export type UserStatus = "active" | "disabled";
@@ -138,11 +140,14 @@ export interface NodeDTO {
   public_ipv4: string;
   public_ipv6: string;
   public_domain: string;
+  publish_ipv6?: boolean;
+  wg_ip?: string;
   reality_mode: RealityMode;
   reality_sni: string;
   reality_dest: string;
   cover_tls_port: number;
   exit_sni_mux: boolean;
+  behind_sni_mux?: boolean;
   direct_port: number;
   transit_port: number;
   relay_slot_ports: Record<string, number>;
@@ -162,16 +167,19 @@ export interface NodeDTO {
 
 export interface NodeCreateInput {
   name: string;
-  role: NodeRole;
+  role?: NodeRole;
   agent_addr: string;
   public_ipv4?: string;
   public_ipv6?: string;
   public_domain?: string;
+  publish_ipv6?: boolean;
+  wg_ip?: string;
   reality_mode?: RealityMode;
   reality_sni?: string;
   reality_dest?: string;
   cover_tls_port?: number;
   exit_sni_mux?: boolean;
+  behind_sni_mux?: boolean;
   direct_port?: number;
   transit_port?: number;
   relay_slot_ports?: Record<string, number>;
@@ -213,6 +221,13 @@ export interface UserDTO {
   updated_at: string;
 }
 
+export interface SubscriptionChainDTO {
+  chain_id: number;
+  chain_name: string;
+  chain_label: string;
+  client_uuid: string;
+}
+
 export interface SubscriptionDTO {
   id: number;
   user_id: number;
@@ -232,6 +247,8 @@ export interface SubscriptionDTO {
   expire_at: string | null;
   assigned_slot: number;
   allow_direct: boolean;
+  chain_ids?: number[];
+  chains?: SubscriptionChainDTO[];
   note: string;
   created_at: string;
   updated_at: string;
@@ -249,6 +266,7 @@ export interface InitialSubscriptionInput {
   expire_at?: string | null;
   assigned_slot?: number;
   allow_direct?: boolean;
+  chain_ids?: number[];
   note?: string;
 }
 
@@ -278,6 +296,7 @@ export interface SubscriptionCreateInput {
   expire_at?: string | null;
   assigned_slot?: number;
   allow_direct?: boolean;
+  chain_ids?: number[];
   note?: string;
 }
 
@@ -289,6 +308,7 @@ export interface SubscriptionPatchInput {
   expire_at?: string | null;
   assigned_slot?: number;
   allow_direct?: boolean;
+  chain_ids?: number[];
   note?: string;
   reset_traffic?: boolean;
 }
@@ -637,4 +657,109 @@ export interface AuditFilterParams {
   target_id?: string;
   limit?: number;
   offset?: number;
+}
+
+export interface GatewayDTO {
+  id: number;
+  name: string;
+  protocol: UpstreamProtocol;
+  summary: UpstreamSummaryDTO | null;
+  last_probe_ok: boolean | null;
+  last_probe_rtt_ms: number;
+  last_probe_egress_ip: string;
+  last_probe_at: string | null;
+  last_probe_error: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface GatewayCreateInput {
+  name?: string;
+  raw_config: string;
+}
+
+export interface GatewayPatchInput {
+  name?: string;
+  raw_config?: string;
+}
+
+export interface GatewayProbeInput {
+  node_id?: number;
+  probe_url?: string;
+}
+
+export interface ChainHopDTO {
+  id: number;
+  hop_order: number;
+  node_id: number;
+  node_name: string;
+  transit_family: TransitFamily;
+  transit_uuid: string;
+}
+
+export interface ChainHopInput {
+  hop_order?: number;
+  node_id: number;
+  transit_family?: TransitFamily;
+  transit_uuid?: string;
+}
+
+export interface ChainDTO {
+  id: number;
+  name: string;
+  label: string;
+  entry_port: number;
+  egress_mode: ChainEgressMode;
+  gateway_id: number | null;
+  enabled: boolean;
+  legacy_slot: number | null;
+  hops: ChainHopDTO[];
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ChainCreateInput {
+  name: string;
+  label?: string;
+  entry_port?: number;
+  egress_mode?: ChainEgressMode;
+  gateway_id?: number | null;
+  enabled?: boolean;
+  hops: ChainHopInput[];
+}
+
+export interface ChainPatchInput {
+  name?: string;
+  label?: string;
+  entry_port?: number;
+  egress_mode?: ChainEgressMode;
+  gateway_id?: number | null;
+  enabled?: boolean;
+  hops?: ChainHopInput[];
+}
+
+export interface ChainProbeInput {
+  probe_url?: string;
+}
+
+export interface ChainHopProbeResultDTO {
+  hop_order: number;
+  from_node_id: number;
+  from_node_name: string;
+  to_node_id: number;
+  to_node_name: string;
+  transit_family: TransitFamily;
+  target: string;
+  ok: boolean;
+  rtt_ms: number;
+  skipped?: boolean;
+  error?: string;
+}
+
+export interface ChainProbeResultDTO {
+  chain_id: number;
+  ok: boolean;
+  hops: ChainHopProbeResultDTO[];
+  gateway_probe?: ProbeResultDTO;
+  error?: string;
 }

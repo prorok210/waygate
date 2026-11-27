@@ -42,6 +42,8 @@ var (
 		SetSlotModeWithOptions(context.Context, string, int, string, upstream.SetModeOptions) (*store.EgressSlot, error)
 	} = (*upstreamServiceAdapter)(nil)
 	_ server.IPService               = (*ipServiceAdapter)(nil)
+	_ server.GatewayService          = (*gatewayServiceAdapter)(nil)
+	_ server.ChainService            = (*chainServiceAdapter)(nil)
 	_ server.NotifyTester            = (*notify.TelegramBot)(nil)
 	_ clustersync.AgentClientFactory = (*reloadableAgentClientFactory)(nil)
 	_ upstream.Repository            = (*upstreamRepoAdapter)(nil)
@@ -259,14 +261,161 @@ func (r *upstreamRepoAdapter) UpsertSlot(ctx context.Context, s upstream.Slot) e
 		}
 	}
 
-	return r.store.UpsertEgressSlot(ctx, &store.EgressSlot{
+	if err := r.store.UpsertEgressSlot(ctx, &store.EgressSlot{
 		Slot:             s.Slot,
 		Mode:             s.Mode,
 		ActiveUpstreamID: cloneInt64Ptr(s.ActiveUpstreamID),
 		TransitUUID:      transitUUID,
 		Label:            label,
 		UpdatedAt:        s.UpdatedAt,
-	})
+	}); err != nil {
+		return err
+	}
+	return r.syncLegacyChainsForSlot(ctx, s)
+}
+
+func (r *upstreamRepoAdapter) syncLegacyChainsForSlot(ctx context.Context, s upstream.Slot) error {
+	chains, err := r.store.ListChains(ctx)
+	if err != nil {
+		return err
+	}
+	if len(chains) == 0 {
+		return nil
+	}
+
+	var exitNodeIDs map[int64]bool
+	if s.Slot == 0 {
+		nodes, err := r.store.ListNodes(ctx, store.NodeFilter{})
+		if err != nil {
+			return err
+		}
+		exitNodeIDs = make(map[int64]bool, len(nodes))
+		for _, n := range nodes {
+			if n.Role == xray.RoleExit {
+				exitNodeIDs[n.ID] = true
+			}
+		}
+	}
+
+	var targets []*store.Chain
+	for i := range chains {
+		c := chains[i]
+		if chainMatchesLegacySlot(c, s.Slot, exitNodeIDs) {
+			cp := c
+			targets = append(targets, &cp)
+		}
+	}
+	if len(targets) == 0 {
+		return nil
+	}
+
+	egressMode, gatewayID, err := r.resolveChainEgressForSlot(ctx, s)
+	if err != nil {
+		return err
+	}
+	for _, c := range targets {
+		if c.EgressMode == egressMode && equalInt64Ptr(c.GatewayID, gatewayID) {
+			continue
+		}
+		c.EgressMode = egressMode
+		c.GatewayID = cloneInt64Ptr(gatewayID)
+		if err := r.store.UpdateChain(ctx, c); err != nil {
+			return fmt.Errorf("sync legacy slot %d chain %d: %w", s.Slot, c.ID, err)
+		}
+	}
+	return nil
+}
+
+func chainMatchesLegacySlot(c store.Chain, slot int, exitNodeIDs map[int64]bool) bool {
+	if c.LegacySlot != nil {
+		return *c.LegacySlot == slot
+	}
+	return slot == 0 && len(c.Hops) == 1 && exitNodeIDs[c.Hops[0].NodeID]
+}
+
+func (r *upstreamRepoAdapter) resolveChainEgressForSlot(ctx context.Context, s upstream.Slot) (string, *int64, error) {
+	switch s.Mode {
+	case xray.SlotModeDirect:
+		return xray.ChainModeDirect, nil, nil
+	case xray.SlotModeBlackhole:
+		return xray.ChainModeBlackhole, nil, nil
+	case xray.SlotModeUpstream:
+		if s.ActiveUpstreamID == nil || *s.ActiveUpstreamID <= 0 {
+			return xray.ChainModeBlackhole, nil, nil
+		}
+		up, err := r.store.GetUpstreamByID(ctx, *s.ActiveUpstreamID)
+		if err != nil {
+			return "", nil, fmt.Errorf("sync legacy slot %d upstream %d: %w", s.Slot, *s.ActiveUpstreamID, err)
+		}
+		gwID, err := r.ensureExternalGatewayForUpstream(ctx, *up)
+		if err != nil {
+			return "", nil, err
+		}
+		return xray.ChainModeGateway, &gwID, nil
+	default:
+		return "", nil, fmt.Errorf("unsupported slot mode %q", s.Mode)
+	}
+}
+
+func (r *upstreamRepoAdapter) ensureExternalGatewayForUpstream(ctx context.Context, up store.Upstream) (int64, error) {
+	if gw, err := r.store.GetExternalGatewayByID(ctx, up.ID); err == nil {
+		if gw.ConfigEnc == up.ConfigEnc && gw.Protocol == up.Protocol {
+			return gw.ID, nil
+		}
+	} else if !errors.Is(err, store.ErrNotFound) {
+		return 0, err
+	}
+
+	compatName := fmt.Sprintf("slot-%d-upstream-%d", up.Slot, up.ID)
+	if id, found, err := r.findOrSyncCompatGateway(ctx, compatName, up, true); err != nil || found {
+		return id, err
+	}
+	if id, found, err := r.findOrSyncCompatGateway(ctx, up.Name, up, false); err != nil || found {
+		return id, err
+	}
+
+	gw := &store.ExternalGateway{
+		Name:        compatName,
+		Protocol:    up.Protocol,
+		ConfigEnc:   up.ConfigEnc,
+		SummaryJSON: up.SummaryJSON,
+	}
+	if err := r.store.CreateExternalGateway(ctx, gw); err != nil {
+		return 0, err
+	}
+	return gw.ID, nil
+}
+
+func (r *upstreamRepoAdapter) findOrSyncCompatGateway(ctx context.Context, name string, up store.Upstream, syncIfChanged bool) (int64, bool, error) {
+	gw, err := r.store.GetExternalGatewayByName(ctx, name)
+	if err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			return 0, false, nil
+		}
+		return 0, false, err
+	}
+	if !syncIfChanged {
+		if gw.ConfigEnc == up.ConfigEnc && gw.Protocol == up.Protocol {
+			return gw.ID, true, nil
+		}
+		return 0, false, nil
+	}
+	if gw.ConfigEnc != up.ConfigEnc || gw.Protocol != up.Protocol || gw.SummaryJSON != up.SummaryJSON {
+		gw.Protocol = up.Protocol
+		gw.ConfigEnc = up.ConfigEnc
+		gw.SummaryJSON = up.SummaryJSON
+		if uErr := r.store.UpdateExternalGateway(ctx, gw); uErr != nil {
+			return 0, false, uErr
+		}
+	}
+	return gw.ID, true, nil
+}
+
+func equalInt64Ptr(a, b *int64) bool {
+	if a == nil || b == nil {
+		return a == nil && b == nil
+	}
+	return *a == *b
 }
 
 func (r *upstreamRepoAdapter) GetUpstream(ctx context.Context, id int64) (upstream.Upstream, error) {

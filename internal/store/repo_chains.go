@@ -650,6 +650,54 @@ func (s *Store) DeleteChain(ctx context.Context, id int64) error {
 	return requireAffected(res)
 }
 
+// RestoreChainWithBindings atomically re-inserts a previously deleted Chain with its
+// original ID, hops, and subscription bindings (used for fail-closed delete rollback).
+func (s *Store) RestoreChainWithBindings(ctx context.Context, c *Chain, bindings []SubscriptionChain) error {
+	if err := validateAndPrepareChain(c, true); err != nil {
+		return err
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("store: begin restore chain: %w", err)
+	}
+	committed := false
+	defer func() {
+		if !committed {
+			_ = tx.Rollback()
+		}
+	}()
+
+	if _, err := tx.ExecContext(ctx, `
+		INSERT INTO chains(id, name, label, entry_port, egress_mode, gateway_id, enabled, legacy_slot, created_at, updated_at)
+		VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		c.ID, c.Name, c.Label, c.EntryPort, c.EgressMode, nullInt64(c.GatewayID),
+		boolToInt(c.Enabled), nullIntPtr(c.LegacySlot), formatTime(c.CreatedAt), formatTime(c.UpdatedAt),
+	); err != nil {
+		return mapDBError("store: restore chain", err)
+	}
+	if err := insertChainHopsTx(ctx, tx, c.ID, c.Hops); err != nil {
+		return err
+	}
+	for i := range bindings {
+		created := bindings[i].CreatedAt
+		if created.IsZero() {
+			created = nowUTC()
+		}
+		if _, err := tx.ExecContext(ctx, `
+			INSERT OR IGNORE INTO subscription_chains(subscription_id, chain_id, client_uuid, created_at)
+			VALUES(?, ?, ?, ?)`,
+			bindings[i].SubscriptionID, c.ID, bindings[i].ClientUUID, formatTime(created),
+		); err != nil {
+			return mapDBError("store: restore subscription chain binding", err)
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("store: commit restore chain: %w", err)
+	}
+	committed = true
+	return nil
+}
+
 func validateSubscriptionBindings(subID int64, bindings []SubscriptionChain) error {
 	if subID <= 0 {
 		return fmt.Errorf("%w: subscription_id must be > 0", ErrInvalidInput)

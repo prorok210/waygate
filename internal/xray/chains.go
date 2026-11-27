@@ -155,7 +155,7 @@ func ComputeNodeChainRoutingSig(state ClusterState, nodeName string) string {
 	if err != nil || !node.Enabled {
 		return ""
 	}
-	compiled, err := compileClusterChains(state)
+	compiled, err := compileClusterChains(state, false)
 	if err != nil {
 		return ""
 	}
@@ -241,7 +241,7 @@ func validateNodeRecord(n NodeConfig) (validatedNode, error) {
 	}, nil
 }
 
-func compileClusterChains(state ClusterState) (compiledCluster, error) {
+func compileClusterChains(state ClusterState, requireGatewayOutbound bool) (compiledCluster, error) {
 	td, err := resolveTransportDefaults(state)
 	if err != nil {
 		return compiledCluster{}, err
@@ -262,7 +262,7 @@ func compileClusterChains(state ClusterState) (compiledCluster, error) {
 		nodesByID[n.ID] = vn
 	}
 
-	activeChains, activeChainIDs, err := validateEnabledChains(state.Chains, nodesByID)
+	activeChains, activeChainIDs, err := validateEnabledChains(state.Chains, nodesByID, requireGatewayOutbound)
 	if err != nil {
 		return compiledCluster{}, err
 	}
@@ -280,7 +280,7 @@ func compileClusterChains(state ClusterState) (compiledCluster, error) {
 	}, nil
 }
 
-func validateEnabledChains(rawChains []ChainConfig, nodesByID map[int64]validatedNode) ([]validatedChain, map[int64]struct{}, error) {
+func validateEnabledChains(rawChains []ChainConfig, nodesByID map[int64]validatedNode, requireGatewayOutbound bool) ([]validatedChain, map[int64]struct{}, error) {
 	seenChainIDs := make(map[int64]struct{}, len(rawChains))
 	activeChainIDs := make(map[int64]struct{}, len(rawChains))
 	var activeChains []validatedChain
@@ -305,7 +305,7 @@ func validateEnabledChains(rawChains []ChainConfig, nodesByID map[int64]validate
 			return nil, nil, fmt.Errorf("xray: chain %d (%q) has invalid egress_mode %q", c.ID, c.Name, c.EgressMode)
 		}
 
-		vc, err := validateActiveChain(c, nodesByID)
+		vc, err := validateActiveChain(c, nodesByID, requireGatewayOutbound)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -319,7 +319,7 @@ func validateEnabledChains(rawChains []ChainConfig, nodesByID map[int64]validate
 	return activeChains, activeChainIDs, nil
 }
 
-func validateActiveChain(c ChainConfig, nodesByID map[int64]validatedNode) (validatedChain, error) {
+func validateActiveChain(c ChainConfig, nodesByID map[int64]validatedNode, requireGatewayOutbound bool) (validatedChain, error) {
 	if c.EntryPort < 0 || c.EntryPort > 65535 {
 		return validatedChain{}, fmt.Errorf("xray: chain %d has invalid entry_port %d", c.ID, c.EntryPort)
 	}
@@ -341,9 +341,13 @@ func validateActiveChain(c ChainConfig, nodesByID map[int64]validatedNode) (vali
 	}
 
 	if c.EgressMode == ChainModeGateway {
-		tag := fmt.Sprintf("egress-c%d", c.ID)
-		if _, err := canonicalizeUpstreamOutbound(tag, c.GatewayOutbound); err != nil {
-			return validatedChain{}, fmt.Errorf("xray: chain %d gateway outbound: %w", c.ID, err)
+		if requireGatewayOutbound {
+			tag := fmt.Sprintf("egress-c%d", c.ID)
+			if _, err := canonicalizeUpstreamOutbound(tag, c.GatewayOutbound); err != nil {
+				return validatedChain{}, fmt.Errorf("xray: chain %d gateway outbound: %w", c.ID, err)
+			}
+		} else if c.GatewayID <= 0 && len(c.GatewayOutbound) == 0 {
+			return validatedChain{}, fmt.Errorf("xray: chain %d in gateway mode requires gateway_id", c.ID)
 		}
 	}
 
@@ -606,7 +610,7 @@ func buildGraphInboundUsers(state ClusterState, nodeName string) ([]InboundUserL
 	if err != nil {
 		return nil, err
 	}
-	compiled, err := compileClusterChains(state)
+	compiled, err := compileClusterChains(state, false)
 	if err != nil {
 		return nil, err
 	}
@@ -647,7 +651,7 @@ func buildGraphNodeConfig(state ClusterState, nodeName string) (*Config, error) 
 	if err != nil {
 		return nil, err
 	}
-	compiled, err := compileClusterChains(state)
+	compiled, err := compileClusterChains(state, true)
 	if err != nil {
 		return nil, err
 	}

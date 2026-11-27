@@ -531,6 +531,11 @@ func validateTag(tag string) error {
 	return nil
 }
 
+// ValidateProbeURL validates a probe destination URL fail-closed.
+func ValidateProbeURL(raw string, opts ValidateOptions) (string, error) {
+	return validateProbeURL(raw, opts)
+}
+
 // validateProbeURL validates a probe destination URL fail-closed.
 func validateProbeURL(raw string, opts ValidateOptions) (string, error) {
 	trimmed := strings.TrimSpace(raw)

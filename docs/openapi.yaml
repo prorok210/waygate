@@ -46,6 +46,10 @@ tags:
     description: Threshold alert rules and firing/resolved alert events.
   - name: Slots & Upstreams
     description: Egress slots, slot labels, candidate upstreams, isolated exit probes, apply, and rollback.
+  - name: Gateways
+    description: Standalone external proxy gateways (`vless`, `vmess`, `trojan`, `shadowsocks`, `socks`, `http`, `wireguard`) with isolated node probing.
+  - name: Chains
+    description: Multi-hop proxy routing chains (1..4 hops over IPv4, IPv6, or wg0) with fail-closed cluster reconciliation and edge probing.
   - name: IP Management
     description: Public IPv4/IPv6 health probes and resumable fail-closed IP rotations.
   - name: Providers
@@ -1607,6 +1611,385 @@ paths:
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
 
+  /api/v1/gateways:
+    get:
+      tags: [Gateways]
+      operationId: listGateways
+      summary: List external gateways
+      description: Returns secret-free metadata summaries and last probe state for all external gateways.
+      security:
+        - sessionCookie: []
+      responses:
+        "200":
+          description: List of external gateways.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GatewayListResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    post:
+      tags: [Gateways]
+      operationId: createGateway
+      summary: Create an external gateway
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateGatewayRequest"
+      responses:
+        "201":
+          description: External gateway created.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GatewayDTO"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /api/v1/gateways/{id}:
+    get:
+      tags: [Gateways]
+      operationId: getGateway
+      summary: Get an external gateway by ID
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/GatewayId"
+      responses:
+        "200":
+          description: External gateway metadata.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GatewayDTO"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    patch:
+      tags: [Gateways]
+      operationId: updateGateway
+      summary: Update an external gateway
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      parameters:
+        - $ref: "#/components/parameters/GatewayId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PatchGatewayRequest"
+      responses:
+        "200":
+          description: External gateway updated.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GatewayDTO"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "502":
+          $ref: "#/components/responses/BadGateway"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+    delete:
+      tags: [Gateways]
+      operationId: deleteGateway
+      summary: Delete an unused external gateway
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      parameters:
+        - $ref: "#/components/parameters/GatewayId"
+      responses:
+        "200":
+          description: External gateway deleted.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OKResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/v1/gateways/{id}/probe:
+    post:
+      tags: [Gateways]
+      operationId: probeGateway
+      summary: Probe an external gateway from a cluster node
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      parameters:
+        - $ref: "#/components/parameters/GatewayId"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ProbeGatewayRequest"
+      responses:
+        "200":
+          description: Isolated gateway probe outcome.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProbeResultDTO"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "502":
+          $ref: "#/components/responses/BadGateway"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /api/v1/chains:
+    get:
+      tags: [Chains]
+      operationId: listChains
+      summary: List routing chains
+      security:
+        - sessionCookie: []
+      responses:
+        "200":
+          description: List of routing chains and their ordered hops.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChainListResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    post:
+      tags: [Chains]
+      operationId: createChain
+      summary: Create a routing chain
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateChainRequest"
+      responses:
+        "201":
+          description: Chain created and cluster reconciled.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChainDTO"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "502":
+          $ref: "#/components/responses/BadGateway"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /api/v1/chains/{id}:
+    get:
+      tags: [Chains]
+      operationId: getChain
+      summary: Get a routing chain by ID
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/ChainId"
+      responses:
+        "200":
+          description: Routing chain details.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChainDTO"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    patch:
+      tags: [Chains]
+      operationId: updateChain
+      summary: Update a routing chain
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      parameters:
+        - $ref: "#/components/parameters/ChainId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PatchChainRequest"
+      responses:
+        "200":
+          description: Routing chain updated and cluster reconciled.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChainDTO"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "502":
+          $ref: "#/components/responses/BadGateway"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+    delete:
+      tags: [Chains]
+      operationId: deleteChain
+      summary: Delete a routing chain
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      parameters:
+        - $ref: "#/components/parameters/ChainId"
+      responses:
+        "200":
+          description: Routing chain deleted and cluster reconciled.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OKResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "502":
+          $ref: "#/components/responses/BadGateway"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /api/v1/chains/{id}/probe:
+    post:
+      tags: [Chains]
+      operationId: probeChain
+      summary: Probe transit hops and optional gateway egress for a routing chain
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      parameters:
+        - $ref: "#/components/parameters/ChainId"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ProbeChainRequest"
+      responses:
+        "200":
+          description: Chain hop and gateway probe results.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChainProbeResultDTO"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "502":
+          $ref: "#/components/responses/BadGateway"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
   /api/v1/ip/checks:
     get:
       tags: [IP Management]
@@ -2629,6 +3012,24 @@ components:
         type: integer
         format: int64
         minimum: 1
+    GatewayId:
+      name: id
+      in: path
+      required: true
+      description: Positive numeric external gateway ID.
+      schema:
+        type: integer
+        format: int64
+        minimum: 1
+    ChainId:
+      name: id
+      in: path
+      required: true
+      description: Positive numeric routing chain ID.
+      schema:
+        type: integer
+        format: int64
+        minimum: 1
     ProviderId:
       name: id
       in: path
@@ -2773,7 +3174,15 @@ components:
 
     NodeRole:
       type: string
-      enum: ["exit", "relay"]
+      enum: ["node", "exit", "relay"]
+
+    TransitFamily:
+      type: string
+      enum: ["ipv4", "ipv6", "wg0"]
+
+    ChainEgressMode:
+      type: string
+      enum: ["direct", "gateway", "blackhole"]
 
     RealityMode:
       type: string
@@ -3209,6 +3618,14 @@ components:
           type: string
           description: Optional public DNS hostname used as the subscription endpoint host instead of raw IP addresses when set.
           example: exit.example.com
+        publish_ipv6:
+          type: boolean
+          description: Whether client subscriptions emit an IPv6 endpoint when `public_ipv6` is configured.
+          example: false
+        wg_ip:
+          type: string
+          description: Optional WireGuard overlay IP (RFC 1918 / ULA / CGNAT) used for `wg0` inter-hop transit.
+          example: 10.250.0.1
         reality_mode:
           $ref: "#/components/schemas/RealityMode"
         reality_sni:
@@ -3224,6 +3641,10 @@ components:
           example: 9443
         exit_sni_mux:
           type: boolean
+          example: true
+        behind_sni_mux:
+          type: boolean
+          description: Canonical alias of `exit_sni_mux` indicating the node sits behind an SNI multiplexer.
           example: true
         direct_port:
           type: integer
@@ -3298,7 +3719,7 @@ components:
     CreateNodeRequest:
       type: object
       additionalProperties: false
-      required: [name, role, agent_addr]
+      required: [name, agent_addr]
       properties:
         name:
           type: string
@@ -3321,6 +3742,12 @@ components:
           type: string
           description: Optional public DNS hostname used as the subscription endpoint host instead of raw IP addresses.
           example: exit.example.com
+        publish_ipv6:
+          type: boolean
+          example: false
+        wg_ip:
+          type: string
+          example: 10.250.0.1
         reality_mode:
           $ref: "#/components/schemas/RealityMode"
         reality_sni:
@@ -3336,6 +3763,9 @@ components:
           maximum: 65535
           example: 9443
         exit_sni_mux:
+          type: boolean
+          example: false
+        behind_sni_mux:
           type: boolean
           example: false
         direct_port:
@@ -3402,6 +3832,10 @@ components:
           type: string
         public_domain:
           type: string
+        publish_ipv6:
+          type: boolean
+        wg_ip:
+          type: string
         reality_mode:
           $ref: "#/components/schemas/RealityMode"
         reality_sni:
@@ -3413,6 +3847,8 @@ components:
           minimum: 0
           maximum: 65535
         exit_sni_mux:
+          type: boolean
+        behind_sni_mux:
           type: boolean
         direct_port:
           type: integer
@@ -3542,6 +3978,24 @@ components:
           format: date-time
           example: "2026-01-01T00:00:00Z"
 
+    SubscriptionChainDTO:
+      type: object
+      required: [chain_id, chain_name, chain_label, client_uuid]
+      properties:
+        chain_id:
+          type: integer
+          format: int64
+          example: 1
+        chain_name:
+          type: string
+          example: eu-direct
+        chain_label:
+          type: string
+          example: Direct
+        client_uuid:
+          type: string
+          example: 11111111-2222-4333-8444-555555555555
+
     SubscriptionDTO:
       type: object
       required:
@@ -3629,6 +4083,17 @@ components:
         allow_direct:
           type: boolean
           example: true
+        chain_ids:
+          type: array
+          description: Bound routing chain IDs ordered by chain ID.
+          items:
+            type: integer
+            format: int64
+        chains:
+          type: array
+          description: Resolved chain bindings including per-chain `client_uuid`.
+          items:
+            $ref: "#/components/schemas/SubscriptionChainDTO"
         note:
           type: string
           example: ""
@@ -3700,6 +4165,13 @@ components:
         allow_direct:
           type: boolean
           example: true
+        chain_ids:
+          type: array
+          description: Optional explicit routing chain IDs.
+          items:
+            type: integer
+            format: int64
+            minimum: 1
         note:
           type: string
           maxLength: 512
@@ -3789,6 +4261,13 @@ components:
         allow_direct:
           type: boolean
           example: true
+        chain_ids:
+          type: array
+          description: Optional explicit routing chain IDs.
+          items:
+            type: integer
+            format: int64
+            minimum: 1
         note:
           type: string
           maxLength: 512
@@ -3820,6 +4299,13 @@ components:
           minimum: 0
         allow_direct:
           type: boolean
+        chain_ids:
+          type: array
+          description: Replaces explicit routing chain bindings when provided (`[]` unbinds all chains).
+          items:
+            type: integer
+            format: int64
+            minimum: 1
         note:
           type: string
           maxLength: 512
@@ -5098,4 +5584,343 @@ components:
         html:
           type: string
         csp:
+          type: string
+
+    # -------------------------------------------------------------------------
+    # Gateways & Chains
+    # -------------------------------------------------------------------------
+    GatewayDTO:
+      type: object
+      required:
+        - id
+        - name
+        - protocol
+        - summary
+        - last_probe_ok
+        - last_probe_rtt_ms
+        - last_probe_egress_ip
+        - last_probe_at
+        - last_probe_error
+        - created_at
+        - updated_at
+      properties:
+        id:
+          type: integer
+          format: int64
+          example: 1
+        name:
+          type: string
+          example: eu-gateway
+        protocol:
+          $ref: "#/components/schemas/UpstreamProtocol"
+        summary:
+          $ref: "#/components/schemas/UpstreamSummaryDTO"
+        last_probe_ok:
+          type: boolean
+          nullable: true
+          example: true
+        last_probe_rtt_ms:
+          type: integer
+          format: int64
+          example: 42
+        last_probe_egress_ip:
+          type: string
+          example: 198.51.100.77
+        last_probe_at:
+          type: string
+          format: date-time
+          nullable: true
+          example: "2026-01-01T00:05:00Z"
+        last_probe_error:
+          type: string
+          example: ""
+        created_at:
+          type: string
+          format: date-time
+          example: "2026-01-01T00:00:00Z"
+        updated_at:
+          type: string
+          format: date-time
+          example: "2026-01-01T00:00:00Z"
+
+    GatewayListResponse:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/GatewayDTO"
+
+    CreateGatewayRequest:
+      type: object
+      additionalProperties: false
+      required: [raw_config]
+      properties:
+        name:
+          type: string
+          maxLength: 128
+          description: Optional display name (derived from URI fragment or protocol/host when omitted).
+        raw_config:
+          type: string
+          minLength: 1
+          description: Proxy URI (`vless://`, `vmess://`, `trojan://`, `ss://`, `socks5://`, `http://`, `https://`) or WireGuard INI configuration.
+
+    PatchGatewayRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 128
+        raw_config:
+          type: string
+          minLength: 1
+
+    ProbeGatewayRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        node_id:
+          type: integer
+          format: int64
+          minimum: 0
+          description: Optional enabled node ID to probe through (`0` picks the default enabled exit/node).
+        probe_url:
+          type: string
+
+    ChainHopDTO:
+      type: object
+      required: [id, hop_order, node_id, node_name, transit_family, transit_uuid]
+      properties:
+        id:
+          type: integer
+          format: int64
+          example: 1
+        hop_order:
+          type: integer
+          minimum: 0
+          maximum: 3
+          example: 0
+        node_id:
+          type: integer
+          format: int64
+          example: 1
+        node_name:
+          type: string
+          example: relay-1
+        transit_family:
+          $ref: "#/components/schemas/TransitFamily"
+        transit_uuid:
+          type: string
+          example: ""
+
+    ChainHopInput:
+      type: object
+      additionalProperties: false
+      required: [node_id]
+      properties:
+        hop_order:
+          type: integer
+          minimum: 0
+          maximum: 3
+        node_id:
+          type: integer
+          format: int64
+          minimum: 1
+        transit_family:
+          $ref: "#/components/schemas/TransitFamily"
+        transit_uuid:
+          type: string
+
+    ChainDTO:
+      type: object
+      required:
+        - id
+        - name
+        - label
+        - entry_port
+        - egress_mode
+        - gateway_id
+        - enabled
+        - legacy_slot
+        - hops
+        - created_at
+        - updated_at
+      properties:
+        id:
+          type: integer
+          format: int64
+          example: 1
+        name:
+          type: string
+          example: edge-to-exit
+        label:
+          type: string
+          example: EU Route
+        entry_port:
+          type: integer
+          minimum: 0
+          maximum: 65535
+          example: 443
+        egress_mode:
+          $ref: "#/components/schemas/ChainEgressMode"
+        gateway_id:
+          type: integer
+          format: int64
+          nullable: true
+          example: null
+        enabled:
+          type: boolean
+          example: true
+        legacy_slot:
+          type: integer
+          nullable: true
+          example: null
+        hops:
+          type: array
+          items:
+            $ref: "#/components/schemas/ChainHopDTO"
+        created_at:
+          type: string
+          format: date-time
+          example: "2026-01-01T00:00:00Z"
+        updated_at:
+          type: string
+          format: date-time
+          example: "2026-01-01T00:00:00Z"
+
+    ChainListResponse:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/ChainDTO"
+
+    CreateChainRequest:
+      type: object
+      additionalProperties: false
+      required: [name, hops]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 128
+        label:
+          type: string
+          maxLength: 64
+        entry_port:
+          type: integer
+          minimum: 0
+          maximum: 65535
+        egress_mode:
+          $ref: "#/components/schemas/ChainEgressMode"
+        gateway_id:
+          type: integer
+          format: int64
+          nullable: true
+        enabled:
+          type: boolean
+        hops:
+          type: array
+          minItems: 1
+          maxItems: 4
+          items:
+            $ref: "#/components/schemas/ChainHopInput"
+
+    PatchChainRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 128
+        label:
+          type: string
+          maxLength: 64
+        entry_port:
+          type: integer
+          minimum: 0
+          maximum: 65535
+        egress_mode:
+          $ref: "#/components/schemas/ChainEgressMode"
+        gateway_id:
+          type: integer
+          format: int64
+          nullable: true
+        enabled:
+          type: boolean
+        hops:
+          type: array
+          minItems: 1
+          maxItems: 4
+          items:
+            $ref: "#/components/schemas/ChainHopInput"
+
+    ProbeChainRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        probe_url:
+          type: string
+
+    ChainHopProbeResultDTO:
+      type: object
+      required:
+        - hop_order
+        - from_node_id
+        - from_node_name
+        - to_node_id
+        - to_node_name
+        - transit_family
+        - target
+        - ok
+        - rtt_ms
+      properties:
+        hop_order:
+          type: integer
+        from_node_id:
+          type: integer
+          format: int64
+        from_node_name:
+          type: string
+        to_node_id:
+          type: integer
+          format: int64
+        to_node_name:
+          type: string
+        transit_family:
+          $ref: "#/components/schemas/TransitFamily"
+        target:
+          type: string
+        ok:
+          type: boolean
+        rtt_ms:
+          type: integer
+          format: int64
+        skipped:
+          type: boolean
+        error:
+          type: string
+
+    ChainProbeResultDTO:
+      type: object
+      required: [chain_id, ok, hops]
+      properties:
+        chain_id:
+          type: integer
+          format: int64
+        ok:
+          type: boolean
+        hops:
+          type: array
+          items:
+            $ref: "#/components/schemas/ChainHopProbeResultDTO"
+        gateway_probe:
+          $ref: "#/components/schemas/ProbeResultDTO"
+        error:
           type: string

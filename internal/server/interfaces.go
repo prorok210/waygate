@@ -18,6 +18,12 @@ import (
 // ErrNotifyDisabled indicates Telegram test delivery was invoked while notifications are disabled.
 var ErrNotifyDisabled = errors.New("server: notifications are disabled")
 
+// ErrChainReconcileFailed indicates cluster reconciliation failed after a chain mutation (and DB state was rolled back).
+var ErrChainReconcileFailed = errors.New("server: chain reconcile failed")
+
+// ErrChainRevertFailed indicates both cluster reconciliation and automatic DB rollback failed.
+var ErrChainRevertFailed = errors.New("server: chain reconcile and rollback failed")
+
 // NodeController abstracts runtime agent sync, restart, and cluster reconciliation
 // wired in Layer 2 (waygated). When nil, agent-dependent node actions fail closed with 503.
 type NodeController interface {
@@ -37,6 +43,56 @@ type UpstreamService interface {
 	SetSlotMode(ctx context.Context, actor string, slot int, mode string) (*store.EgressSlot, error)
 	SetSlotModeWithOptions(ctx context.Context, actor string, slot int, mode string, opts upstream.SetModeOptions) (*store.EgressSlot, error)
 	RollbackSlot(ctx context.Context, actor string, slot int) (*store.EgressSlot, error)
+}
+
+// UpdateGatewayRequest carries optional mutable fields for GatewayService.UpdateGateway.
+type UpdateGatewayRequest struct {
+	Name      *string
+	RawConfig *string
+}
+
+// GatewayService abstracts external gateway lifecycle operations (CRUD + probe).
+type GatewayService interface {
+	CreateGateway(ctx context.Context, actor string, name, rawConfig string) (*store.ExternalGateway, error)
+	GetGateway(ctx context.Context, id int64) (*store.ExternalGateway, error)
+	ListGateways(ctx context.Context) ([]store.ExternalGateway, error)
+	UpdateGateway(ctx context.Context, actor string, id int64, req UpdateGatewayRequest) (*store.ExternalGateway, error)
+	DeleteGateway(ctx context.Context, actor string, id int64) error
+	ProbeGateway(ctx context.Context, actor string, id int64, nodeID int64, probeURL string) (upstream.ProbeResult, error)
+}
+
+// ChainHopProbeResult captures the probe outcome for a single inter-hop transit edge.
+type ChainHopProbeResult struct {
+	HopOrder      int    `json:"hop_order"`
+	FromNodeID    int64  `json:"from_node_id"`
+	FromNodeName  string `json:"from_node_name"`
+	ToNodeID      int64  `json:"to_node_id"`
+	ToNodeName    string `json:"to_node_name"`
+	TransitFamily string `json:"transit_family"`
+	Target        string `json:"target"`
+	OK            bool   `json:"ok"`
+	RTTMs         int64  `json:"rtt_ms"`
+	Skipped       bool   `json:"skipped,omitempty"`
+	Error         string `json:"error,omitempty"`
+}
+
+// ChainProbeResult captures the full probe result across chain hops and optional final gateway.
+type ChainProbeResult struct {
+	ChainID      int64                 `json:"chain_id"`
+	OK           bool                  `json:"ok"`
+	Hops         []ChainHopProbeResult `json:"hops"`
+	GatewayProbe *upstream.ProbeResult `json:"gateway_probe,omitempty"`
+	Error        string                `json:"error,omitempty"`
+}
+
+// ChainService abstracts multi-hop proxy chain lifecycle operations with fail-closed cluster reconciliation.
+type ChainService interface {
+	CreateChain(ctx context.Context, actor string, chain *store.Chain) (*store.Chain, error)
+	GetChain(ctx context.Context, id int64) (*store.Chain, error)
+	ListChains(ctx context.Context) ([]store.Chain, error)
+	UpdateChain(ctx context.Context, actor string, chain *store.Chain) (*store.Chain, error)
+	DeleteChain(ctx context.Context, actor string, id int64) error
+	ProbeChain(ctx context.Context, actor string, id int64, probeURL string) (*ChainProbeResult, error)
 }
 
 // PlanRotationRequest carries parameters for POST /api/v1/ip/rotations/plan.
@@ -131,6 +187,8 @@ type Config struct {
 
 	Nodes           NodeController
 	Upstreams       UpstreamService
+	Gateways        GatewayService
+	Chains          ChainService
 	IP              IPService
 	Notify          NotifyTester
 	SubPreviewer    SubPreviewer
