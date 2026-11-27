@@ -3801,15 +3801,17 @@ func TestWaveEThreeEntityAdminsSlotsProvidersAndSettings(t *testing.T) {
 	require.NoError(t, json.Unmarshal(genGet.Body.Bytes(), &genDTO))
 	assert.True(t, genDTO.SubBaseURLPlaceholder, "example.com must be detected as placeholder")
 
-	// Reject reserved /api prefix and non-HTTPS sub_base_url fail-closed (RFC 5737 & example.com).
-	require.Equal(t, http.StatusBadRequest, env.doReq(http.MethodPut, "/api/v1/settings/general", map[string]any{
-		"profile_title":        "Prod",
-		"profile_update_hours": 12,
-		"sub_base_url":         "https://198.51.100.10",
-		"sub_prefix":           "/api/sub",
-		"default_relay_label":  "Relay",
-		"default_exit_label":   "Exit",
-	}, sess).Code)
+	// Reject reserved /api prefix, empty/whitespace sub_prefix, and non-HTTPS sub_base_url fail-closed (RFC 5737 & example.com).
+	for _, badPrefix := range []string{"/api/sub", "", "   "} {
+		require.Equal(t, http.StatusBadRequest, env.doReq(http.MethodPut, "/api/v1/settings/general", map[string]any{
+			"profile_title":        "Prod",
+			"profile_update_hours": 12,
+			"sub_base_url":         "https://198.51.100.10",
+			"sub_prefix":           badPrefix,
+			"default_relay_label":  "Relay",
+			"default_exit_label":   "Exit",
+		}, sess).Code, "expected 400 for sub_prefix=%q", badPrefix)
+	}
 	for _, badBaseURL := range []string{"http://127.0.0.1:8091", "http://198.51.100.10", "http://sub.example.com"} {
 		require.Equal(t, http.StatusBadRequest, env.doReq(http.MethodPut, "/api/v1/settings/general", map[string]any{
 			"profile_title":        "Prod",

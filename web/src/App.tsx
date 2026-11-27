@@ -67,20 +67,24 @@ const PAGE_TITLE_KEYS: Record<NavTab, I18nKey> = {
 };
 
 function AppSidebar({
+  admin,
   health,
   activeTab,
   activeAlertsCount,
   drawerOpen,
   collapsed,
   onSelectTab,
+  onOpenAccountSecurity,
   onLogout
 }: {
+  admin: AdminDTO;
   health: HealthResponse | null;
   activeTab: NavTab;
   activeAlertsCount: number;
   drawerOpen: boolean;
   collapsed: boolean;
   onSelectTab: (tab: NavTab) => void;
+  onOpenAccountSecurity: () => void;
   onLogout: () => void;
 }) {
   const { t } = useI18n();
@@ -125,6 +129,18 @@ function AppSidebar({
       </nav>
 
       <div className="wg-sidebar-footer">
+        <button
+          type="button"
+          className="wg-btn wg-btn-sm wg-sidebar-account-btn"
+          title={t("nav.accountButtonTitle")}
+          onClick={onOpenAccountSecurity}
+        >
+          <LockIcon size={14} />
+          <span className="wg-admin-name">{admin.username}</span>
+          <span className={`wg-badge ${admin.totp_enabled ? "wg-badge-ok" : "wg-badge-warn"}`}>
+            {admin.totp_enabled ? t("nav.twoFaOn") : t("nav.twoFaOff")}
+          </span>
+        </button>
         <button
           type="button"
           className="wg-btn wg-btn-sm wg-logout-btn"
@@ -415,6 +431,7 @@ function AppShell({
       />
 
       <AppSidebar
+        admin={session.admin}
         health={session.health}
         activeTab={activeTab}
         activeAlertsCount={activeAlertsCount}
@@ -424,6 +441,7 @@ function AppShell({
           setActiveTab(tab);
           setDrawerOpen(false);
         }}
+        onOpenAccountSecurity={() => openSettings("security")}
         onLogout={() => void handleLogout()}
       />
 

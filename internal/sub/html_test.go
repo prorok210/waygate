@@ -46,6 +46,12 @@ func TestRenderHTML_ActiveSelfContainedPage(t *testing.T) {
 		assert.Contains(t, htmlOut, want)
 	}
 
+	assert.Contains(t, htmlOut, ">Install one of the recommended apps for iOS.</li>")
+	assert.NotContains(t, htmlOut, ">1. ")
+	assert.NotContains(t, htmlOut, ">2. ")
+	assert.NotContains(t, htmlOut, ">3. ")
+	assert.Contains(t, htmlOut, "white-space:nowrap")
+
 	assert.NotContains(t, htmlOut, "v2rayng://install-config", "HTML must use v2rayng://install-sub?url=, not legacy v2rayng://install-config")
 
 	// Ensure html/template did not mangle custom deep-link schemes.

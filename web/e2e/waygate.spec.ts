@@ -147,6 +147,10 @@ test.describe("Waygate Control Plane Chromium E2E", () => {
     await expect
       .poll(async () => (await sidebar.boundingBox())?.x ?? 0)
       .toBeLessThanOrEqual(-200);
+    const titleFits = await page
+      .locator("h1.wg-topbar-title")
+      .evaluate((el) => el.scrollWidth <= el.clientWidth);
+    expect(titleFits).toBe(true);
     await assertNoHorizontalOverflow(page, "mobile Dashboard");
 
     await saveNamedScreenshot(page, testInfo, "mobile-375.png");
@@ -260,7 +264,7 @@ test.describe("Waygate Control Plane Chromium E2E", () => {
     await expect(page.getByText('User "alice" created.')).toBeVisible();
 
     const aliceRow = page.locator("tbody tr").filter({ hasText: "@alice" }).first();
-    await aliceRow.getByRole("button", { name: "+ Subscription" }).click();
+    await aliceRow.getByRole("button", { name: "Subscription", exact: true }).click();
     await page.locator("#wg-sub-name").fill("laptop");
     await page.getByRole("button", { name: "Save" }).click();
     await expect(page.getByText('Subscription "laptop" created.')).toBeVisible();
@@ -344,6 +348,15 @@ test.describe("Waygate Control Plane Chromium E2E", () => {
     await expect(page.locator("body")).toContainText("alice");
     await expect(page.locator("body")).toContainText("iphone");
     await expect(page.getByRole("heading", { name: "Quick Setup" })).toBeVisible();
+    await expect(page.locator(".os-panel:visible ol.steps li").first()).not.toContainText(
+      /^1\.\s/
+    );
+    const formatHeights = await page
+      .locator("section", { has: page.getByRole("heading", { name: "Download Formats" }) })
+      .locator(".btn-grid a.btn")
+      .evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().height)));
+    expect(formatHeights).toHaveLength(4);
+    expect(new Set(formatHeights).size).toBe(1);
 
     // Verify OS setup tabs switch platforms
     const androidTab = page.locator("button.os-tab[data-os='android']");

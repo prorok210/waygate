@@ -325,6 +325,12 @@ textarea:focus-visible {
   gap: 8px;
 }
 
+.wg-sidebar .wg-sidebar-account-btn {
+  display: none;
+  width: 100%;
+  justify-content: flex-start;
+}
+
 .wg-logout-btn {
   width: 100%;
   justify-content: flex-start;
@@ -1268,8 +1274,11 @@ textarea:focus-visible {
     bottom: 0;
     width: 268px;
     transform: translateX(-105%);
-    transition: transform 0.2s ease;
-    box-shadow: var(--shadow);
+    transition:
+      transform 0.2s ease,
+      visibility 0.2s ease;
+    box-shadow: none;
+    visibility: hidden;
   }
 
   .wg-sidebar.is-collapsed .wg-brand {
@@ -1291,6 +1300,8 @@ textarea:focus-visible {
 
   .wg-sidebar.is-open {
     transform: translateX(0);
+    box-shadow: var(--shadow);
+    visibility: visible;
   }
 
   .wg-drawer-backdrop.is-open {
@@ -1320,12 +1331,37 @@ textarea:focus-visible {
   }
 }
 
+@media (max-width: 640px) {
+  .wg-topbar {
+    padding: 9px 12px;
+    gap: 8px;
+  }
+
+  .wg-topbar-left {
+    gap: 8px;
+  }
+
+  .wg-topbar-title {
+    font-size: 16px;
+  }
+
+  .wg-topbar-actions {
+    gap: 6px;
+    flex-shrink: 0;
+  }
+
+  .wg-hide-xs,
+  .wg-account-btn {
+    display: none;
+  }
+
+  .wg-sidebar .wg-sidebar-account-btn {
+    display: inline-flex;
+  }
+}
+
 @media (max-width: 520px) {
   .wg-grid-4 {
     grid-template-columns: minmax(0, 1fr);
-  }
-
-  .wg-hide-xs {
-    display: none;
   }
 }

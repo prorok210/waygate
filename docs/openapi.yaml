@@ -4848,6 +4848,7 @@ components:
           example: https://sub.example.com
         sub_prefix:
           type: string
+          minLength: 1
           maxLength: 128
           example: /sub
         default_relay_label:

@@ -15,6 +15,8 @@ import { TimeSeriesChart } from "../components/TimeSeriesChart";
 import { useI18n } from "../i18n";
 import { formatBps, formatDateTime, formatPercent } from "../utils/format";
 import {
+  formatAlertSeverity,
+  formatAlertState,
   isRuleMuted,
   METRIC_OPTIONS,
   OPERATOR_OPTIONS,
@@ -224,10 +226,7 @@ export function AlertEventsCard({
                           : "wg-badge-ok"
                       }`}
                     >
-                      {ev.state === "firing"
-                        ? t("monitoring.stateFiring")
-                        : t("monitoring.stateResolved")}{" "}
-                      · {ev.severity}
+                      {formatAlertState(ev.state, t)} · {formatAlertSeverity(ev.severity, t)}
                     </span>
                   </td>
                   <td className="wg-mono">{ev.value}</td>
@@ -291,7 +290,7 @@ export function AlertRulesCard({
                     <td>
                       <strong>{rule.name}</strong>
                       <div className="wg-small wg-muted">
-                        {rule.severity} · {rule.duration_sec}s
+                        {formatAlertSeverity(rule.severity, t)} · {rule.duration_sec}s
                         {muted && rule.muted_until
                           ? ` · ${t("monitoring.muteUntil", { time: formatDateTime(rule.muted_until) })}`
                           : ""}
@@ -447,11 +446,7 @@ function AlertRuleFormFields({
           >
             {SEVERITY_OPTIONS.map((sev) => (
               <option key={sev} value={sev}>
-                {sev === "info"
-                  ? t("monitoring.severityInfo")
-                  : sev === "warning"
-                    ? t("monitoring.severityWarning")
-                    : t("monitoring.severityCritical")}
+                {formatAlertSeverity(sev, t)}
               </option>
             ))}
           </select>

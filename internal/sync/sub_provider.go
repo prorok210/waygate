@@ -161,7 +161,9 @@ func (p *SubProvider) resolveGeneralSettings() (GeneralSettings, error) {
 		return GeneralSettings{}, err
 	}
 	gs.SubBaseURL = baseURL
-	gs.SubPrefix = prefix
+	if prefix != "" {
+		gs.SubPrefix = prefix
+	}
 	if title := strings.TrimSpace(dyn.ProfileTitle); title != "" {
 		gs.ProfileTitle = title
 	}
@@ -353,11 +355,8 @@ func buildSubSlotConfigs(slots []store.EgressSlot) []xray.EgressSlot {
 }
 
 func buildSubscriptionURL(baseURL, prefix, subToken string) string {
-	if baseURL == "" {
+	if baseURL == "" || prefix == "" {
 		return ""
-	}
-	if prefix == "" {
-		return baseURL + "/" + subToken
 	}
 	return baseURL + "/" + prefix + "/" + subToken
 }

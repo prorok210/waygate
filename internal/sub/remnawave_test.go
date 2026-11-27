@@ -113,6 +113,8 @@ func TestRenderHTML_RemnawaveFeaturesAndLocalization(t *testing.T) {
 	assert.NotContains(t, htmlEN, "streisand://")
 	assert.NotContains(t, htmlEN, "shadowrocket://")
 	assert.NotContains(t, htmlEN, "ZgotmplZ")
+	assert.Contains(t, htmlEN, ">Install one of the recommended apps for iOS.</li>")
+	assert.NotContains(t, htmlEN, ">1. ")
 
 	// 2. Accept-Language: ru-RU switches server-rendered copy to Russian.
 	htmlRU, _, err := RenderHTMLWithCSP(p, now, "fr-FR;q=0.9, ru-RU,ru;q=0.8, en;q=0.5")
@@ -121,6 +123,8 @@ func TestRenderHTML_RemnawaveFeaturesAndLocalization(t *testing.T) {
 	assert.Contains(t, htmlRU, "Быстрая настройка")
 	assert.Contains(t, htmlRU, "Поддержка")
 	assert.Contains(t, htmlRU, "Активна")
+	assert.Contains(t, htmlRU, ">Установите одно из рекомендуемых приложений для iOS.</li>")
+	assert.NotContains(t, htmlRU, ">1. ")
 
 	// 3. Accept-Language fallback to PageConfig.DefaultLang when header has unsupported languages.
 	p.PageConfig.DefaultLang = LangRU

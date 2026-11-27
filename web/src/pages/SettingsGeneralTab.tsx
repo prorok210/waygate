@@ -46,7 +46,7 @@ function GeneralSettingsForm({
             className="wg-input"
             type="number"
             min={1}
-            max={168}
+            max={720}
             required
             value={form.profile_update_hours}
             onChange={(e) =>
