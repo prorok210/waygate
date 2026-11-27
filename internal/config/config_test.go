@@ -595,3 +595,34 @@ func TestSubPageTemplateFileValidationAndLoading(t *testing.T) {
 		require.ErrorIs(t, c.Validate(), ErrInvalidConfig)
 	}
 }
+
+func TestProvidersDirValidationAndEnvOverride(t *testing.T) {
+	dir := t.TempDir()
+	providersPath := filepath.Join(dir, "providers.d")
+
+	cfg, err := LoadWithEnv("", func(k string) (string, bool) {
+		if k == "WAYGATE_PROVIDERS_DIR" {
+			return providersPath + "/", true
+		}
+		return "", false
+	})
+	require.NoError(t, err)
+	assert.Equal(t, filepath.Clean(providersPath), cfg.ProvidersDir)
+	assert.Contains(t, cfg.String(), "ProvidersDir:")
+
+	var logBuf bytes.Buffer
+	slog.New(slog.NewTextHandler(&logBuf, nil)).Info("cfg", "config", cfg)
+	assert.Contains(t, logBuf.String(), "providers_dir=")
+
+	jsonCfgPath := filepath.Join(dir, "providers-dir.json")
+	require.NoError(t, os.WriteFile(jsonCfgPath, []byte(fmt.Sprintf(`{"providers_dir": %q}`, providersPath)), 0o600))
+	fromJSON, err := LoadWithEnv(jsonCfgPath, func(string) (string, bool) { return "", false })
+	require.NoError(t, err)
+	assert.Equal(t, filepath.Clean(providersPath), fromJSON.ProvidersDir)
+
+	for _, bad := range []string{"/tmp/bad\x00dir", "/tmp/bad\ndir", " /tmp/leading-space", "/tmp/trailing-space "} {
+		c := Default()
+		c.ProvidersDir = bad
+		require.ErrorIs(t, c.Validate(), ErrInvalidConfig, "bad providers_dir=%q", bad)
+	}
+}

@@ -32,6 +32,7 @@ import type {
   ProviderCategory,
   ProviderCreateInput,
   ProviderDTO,
+  ProviderDescriptorDTO,
   RealityKeypairDTO,
   RevokeOtherSessionsResponse,
   SessionInfoDTO,
@@ -660,6 +661,15 @@ export class WaygateApiClient {
       "POST",
       "/api/v1/ip/checks/run",
       nodeId !== undefined ? { node_id: nodeId } : {}
+    );
+  }
+
+  getProviderCatalog(params?: {
+    category?: ProviderCategory;
+  }): Promise<ListEnvelope<ProviderDescriptorDTO>> {
+    return this.request<ListEnvelope<ProviderDescriptorDTO>>(
+      "GET",
+      `/api/v1/providers/catalog${buildQuery({ category: params?.category })}`
     );
   }
 

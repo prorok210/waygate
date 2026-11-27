@@ -17,6 +17,7 @@ import (
 	"net/netip"
 	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -1542,4 +1543,67 @@ func TestAppReloadPKILiveHotReload(t *testing.T) {
 	errBuf.Reset()
 	require.Equal(t, 0, run([]string{"pki", "init", "--pki-dir", uninitPKI}, nil, &out, &errBuf, noEnv), "stderr=%s", errBuf.String())
 	require.NoError(t, uninitApp.ReloadPKI(), "ReloadPKI must activate freshly initialized PKI")
+}
+
+func TestAppLoadsProvidersDirAndResolvesPlugins(t *testing.T) {
+	baseDir := t.TempDir()
+	dataDir := filepath.Join(baseDir, "data")
+	pkiDir := filepath.Join(baseDir, "pki")
+	pluginDir := filepath.Join(baseDir, "providers.d")
+	require.NoError(t, os.MkdirAll(dataDir, 0o700))
+	require.NoError(t, os.MkdirAll(pluginDir, 0o750))
+	var outBuf, errBuf bytes.Buffer
+	require.Equal(t, 0, run([]string{"pki", "init", "--pki-dir", pkiDir}, nil, &outBuf, &errBuf, noEnv), "stderr=%s", errBuf.String())
+
+	vmBin := filepath.Join(pluginDir, "example-vm")
+	buildCmd := exec.Command("go", "build", "-o", vmBin, "../../cmd/waygate-provider-example")
+	out, err := buildCmd.CombinedOutput()
+	require.NoError(t, err, "build waygate-provider-example: %s", string(out))
+	require.NoError(t, os.Chmod(vmBin, 0o750))
+	warmCmd := exec.Command(vmBin)
+	warmCmd.Stdin = strings.NewReader(`{"protocol_version":1,"action":"manifest"}`)
+	warmOut, warmErr := warmCmd.CombinedOutput()
+	require.NoError(t, warmErr, "warm waygate-provider-example: %s", string(warmOut))
+
+	cfg := config.Default()
+	cfg.DataDir = dataDir
+	cfg.DBPath = filepath.Join(dataDir, "waygate.db")
+	cfg.MasterKeyPath = filepath.Join(dataDir, "master.key")
+	cfg.PKIDir = pkiDir
+	cfg.ProvidersDir = pluginDir
+
+	adminLn, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	subLn, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		_ = adminLn.Close()
+		require.NoError(t, err)
+	}
+
+	app, err := NewApp(&cfg, WithListeners(adminLn, subLn))
+	require.NoError(t, err)
+	defer func() { _ = app.Close(context.Background()) }()
+
+	desc, ok := app.providerRegistry.GetDescriptor("example-vm")
+	require.True(t, ok)
+	assert.Equal(t, ipmgmt.SourcePlugin, desc.Source)
+	assert.Equal(t, ipmgmt.CategoryVM, desc.Category)
+
+	// Unsafe symlink providers_dir fails NewApp closed.
+	symDir := filepath.Join(baseDir, "sym-providers")
+	require.NoError(t, os.Symlink(pluginDir, symDir))
+	badCfg := cfg
+	badCfg.DataDir = filepath.Join(baseDir, "data2")
+	badCfg.DBPath = filepath.Join(badCfg.DataDir, "waygate.db")
+	badCfg.MasterKeyPath = filepath.Join(badCfg.DataDir, "master.key")
+	badCfg.ProvidersDir = symDir
+	badAdminLn, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	badSubLn, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		_ = badAdminLn.Close()
+		require.NoError(t, err)
+	}
+	_, err = NewApp(&badCfg, WithListeners(badAdminLn, badSubLn))
+	require.Error(t, err)
 }

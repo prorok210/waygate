@@ -1,0 +1,239 @@
+# External Provider Plugins (`providers_dir` / JSON-over-stdio v1)
+
+## Context & Architectural Decision (ADR)
+
+`waygated` ships built-in adapters for `manual`, `hetzner`, `sprintbox`, and `cloudflare`. Operators using other VPS hosters or DNS providers need a way to integrate custom IP allocation and DNS record management without forking `waygated` or sacrificing static binary builds (`CGO_ENABLED=0`).
+
+### Decision
+
+`waygated` loads external provider executables from an optional `providers_dir` (`WAYGATE_PROVIDERS_DIR`) and communicates with them over a versioned **JSON-over-stdio protocol (`protocol_version: 1`)**.
+
+Alternatives considered and rejected:
+- **Go `plugin` (`.so`)**: requires `CGO_ENABLED=1`, exact Go toolchain/dependency parity, and runs untrusted third-party code in-process.
+- **Embedded scripting/WASM runtime**: adds runtime dependencies to `waygated` and limits ecosystem tooling.
+- **Daemonized gRPC/HTTP plugins**: complicates systemd unit lifecycle and secret isolation.
+
+Standalone executables with one-shot JSON-over-stdio invocations keep `waygated` static (`CGO_ENABLED=0`), isolate crashes/timeouts at the OS process-group boundary, and allow plugins to be written in Go or any other language.
+
+---
+
+## Discovery & Security Invariants
+
+When `providers_dir` is configured (`""` disables plugin loading; a non-existent directory loads zero plugins unless an ancestor is unsafe):
+
+1. **Symlink-Free Directory & Entries**:
+   - Every ancestor component of `providers_dir` and `providers_dir` itself is walked and checked via `os.Lstat` (refusing symlinks; only macOS OS root symlinks `/var`, `/tmp`, `/etc` are exempted on `darwin`).
+   - Every entry inside `providers_dir` is inspected via `os.Lstat`. Any symlink entry or non-regular special file (FIFO, socket, device) fails discovery closed.
+   - Subdirectories and non-executable regular files (such as `.md` or `.txt` files) are ignored.
+2. **File & Directory Permissions**:
+   - `providers_dir` must not be world-writable (`mode & 0002 == 0`).
+   - Executable plugins must be regular files with at least one execute bit (`mode & 0111 != 0`) and must not be world-writable (`mode & 0002 == 0`).
+3. **No Shell Execution & Minimal Environment**:
+   - Plugins are executed directly via `exec.CommandContext` (never via `sh -c`).
+   - `cmd.Env` is stripped to `["PATH=/usr/local/bin:/usr/bin:/bin"]`.
+4. **Stdin-Only Secrets & Scrubbing**:
+   - Provider configuration (including tokens/secrets) is passed strictly in the JSON request body on `stdin`, never in `argv` or environment variables.
+   - Values of fields marked `secret: true` (or `type: "password"`) are scrubbed (`[REDACTED]`) from all error messages and logs.
+5. **Process-Group Isolation & Bounded I/O**:
+   - On Unix, each plugin runs in its own process group (`Setpgid: true`). On context cancellation or timeout (`<= 5s` for `manifest`, bounded operation timeout for runtime actions), `waygated` kills the entire process group (`SIGKILL` to `-pid`) so orphan child processes cannot linger.
+   - `stdout` is bounded to `1 MiB` and `stderr` to `64 KiB`.
+6. **Fail-Closed Validation & Kind Uniqueness**:
+   - `protocol_version` must equal `1`.
+   - `kind` must match `^[a-z][a-z0-9_-]{1,31}$` and must not collide with built-in kinds (`manual`, `hetzner`, `sprintbox`, `cloudflare`) or another loaded plugin.
+   - `category` must be `"vm"` or `"dns"`.
+   - `fields` is capped at `32` descriptors with unique keys and `type` in `("text", "password", "select")`.
+   - All IP addresses returned by `allocate_ip` and DNS changes returned by `update_records` are validated by `waygated` (`ValidatePublicIPFamily`, `ValidateFQDN`) before persistence.
+
+---
+
+## Protocol v1 Specification
+
+Every invocation sends a single JSON object on `stdin` and expects a single JSON object on `stdout` before exiting with code `0`.
+
+### Request Envelope
+
+```json
+{
+  "protocol_version": 1,
+  "action": "manifest | validate | allocate_ip | assign_ip | release_ip | update_records",
+  "config": {
+    "api_token": "example-token"
+  },
+  "payload": {}
+}
+```
+
+### Response Envelope
+
+Success:
+
+```json
+{
+  "ok": true,
+  "result": {}
+}
+```
+
+Failure:
+
+```json
+{
+  "ok": false,
+  "error": "human-readable error without echoing secrets"
+}
+```
+
+### Action Contracts
+
+#### 1. `manifest` (startup discovery, timeout <= 5s)
+
+Request `config` and `payload` are empty. Response `result`:
+
+```json
+{
+  "protocol_version": 1,
+  "kind": "example-vm",
+  "category": "vm",
+  "display_name": "Example Cloud VM",
+  "description": "Allocates and attaches public IPs via Example Cloud.",
+  "capabilities": {
+    "can_allocate_ip": true,
+    "can_manage_dns": false,
+    "requires_manual_ip": false
+  },
+  "fields": [
+    {
+      "key": "api_token",
+      "label": "API Token",
+      "type": "password",
+      "secret": true,
+      "required": true,
+      "placeholder": "example-api-token"
+    },
+    {
+      "key": "region",
+      "label": "Region",
+      "type": "select",
+      "secret": false,
+      "required": false,
+      "options": ["eu-central", "us-east"]
+    }
+  ]
+}
+```
+
+#### 2. `validate`
+
+Request includes `config` (operator-supplied key/value pairs). Response on success:
+
+```json
+{
+  "ok": true,
+  "result": {
+    "valid": true
+  }
+}
+```
+
+#### 3. `allocate_ip` (`category: "vm"` with `can_allocate_ip: true`)
+
+Request `payload`:
+
+```json
+{
+  "family": "ipv4",
+  "name": "exit-1-rot",
+  "server_id": "srv-100",
+  "datacenter": "eu-central",
+  "ip_type": "primary"
+}
+```
+
+Response `result` (RFC 5737 / RFC 3849 example IP):
+
+```json
+{
+  "id": "ip-200",
+  "ip": "203.0.113.200",
+  "family": "ipv4",
+  "ip_type": "primary",
+  "assigned": false,
+  "server_id": "srv-100"
+}
+```
+
+#### 4. `assign_ip` (`category: "vm"` with `can_allocate_ip: true`)
+
+Request `payload`:
+
+```json
+{
+  "ip_id": "ip-200",
+  "ip": "203.0.113.200",
+  "ip_type": "primary",
+  "server_id": "srv-100"
+}
+```
+
+Response: `{ "ok": true, "result": { "assigned": true } }`.
+
+#### 5. `release_ip` (`category: "vm"` with `can_allocate_ip: true`)
+
+Request `payload`:
+
+```json
+{
+  "ip_id": "ip-200"
+}
+```
+
+Response: `{ "ok": true, "result": { "released": true } }`.
+
+#### 6. `update_records` (`category: "dns"` with `can_manage_dns: true`)
+
+Request `payload`:
+
+```json
+{
+  "zone_id": "zone-example-001",
+  "records": [
+    {
+      "type": "A",
+      "name": "edge.example.com",
+      "content": "203.0.113.200",
+      "ttl": 120
+    }
+  ]
+}
+```
+
+Response `result` (includes prior state for fail-closed rollback):
+
+```json
+{
+  "changes": [
+    {
+      "zone_id": "zone-example-001",
+      "record_id": "rec-1",
+      "type": "A",
+      "name": "edge.example.com",
+      "created": false,
+      "deleted": false,
+      "previous_content": "198.51.100.10",
+      "previous_ttl": 120,
+      "previous_proxied": false,
+      "new_content": "203.0.113.200",
+      "new_ttl": 120,
+      "new_proxied": false
+    }
+  ]
+}
+```
+
+On partial failure, a DNS plugin may return `"ok": false, "error": "..."` along with `"result": { "changes": [...] }` containing any mutations already applied so `RotationManager` can roll them back cleanly.
+
+---
+
+## Reference Implementation
+
+See `cmd/waygate-provider-example/main.go` for a standalone, zero-dependency Go reference plugin supporting both VM (`example-vm`) and DNS (`example-dns`) modes.

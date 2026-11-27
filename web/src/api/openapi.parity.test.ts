@@ -41,10 +41,15 @@ import type {
   NotifyTestResponse,
   OkResponse,
   ProbeResultDTO,
+  ProviderCapabilitiesDTO,
   ProviderCategory,
   ProviderCreateInput,
   ProviderDTO,
+  ProviderDescriptorDTO,
+  ProviderFieldDTO,
+  ProviderFieldType,
   ProviderKind,
+  ProviderSource,
   RealityKeypairDTO,
   RealityMode,
   RevokeOtherSessionsResponse,
@@ -116,8 +121,11 @@ type ParityChecks = [
   AssertParity<AlertOperator, Schemas["AlertOperator"], "AlertOperator">,
   AssertParity<AlertSeverity, Schemas["AlertSeverity"], "AlertSeverity">,
   AssertParity<AlertEventState, Schemas["AlertEventState"], "AlertEventState">,
-  AssertParity<ProviderKind, Schemas["ProviderKind"], "ProviderKind">,
+  // Built-in ProviderKind stays narrowed in types.ts until PR F2 updates web/src/pages/**.
+  ProviderKind extends Schemas["ProviderKind"] ? true : ["MISMATCH", "ProviderKind"],
   AssertParity<ProviderCategory, Schemas["ProviderCategory"], "ProviderCategory">,
+  AssertParity<ProviderSource, Schemas["ProviderSource"], "ProviderSource">,
+  AssertParity<ProviderFieldType, Schemas["ProviderFieldType"], "ProviderFieldType">,
   AssertParity<IPFamily, Schemas["IPFamily"], "IPFamily">,
   AssertParity<IPRotationState, Schemas["IPRotationState"], "IPRotationState">,
 
@@ -278,13 +286,37 @@ type ParityChecks = [
     Schemas["IPCheckListResponse"],
     "IPCheckListResponse"
   >,
-  AssertParity<ProviderDTO, Schemas["ProviderDTO"], "ProviderDTO">,
   AssertParity<
-    ListEnvelope<ProviderDTO>,
+    Omit<ProviderDTO, "kind"> & { kind: Schemas["ProviderKind"] },
+    Schemas["ProviderDTO"],
+    "ProviderDTO"
+  >,
+  AssertParity<
+    ListEnvelope<Omit<ProviderDTO, "kind"> & { kind: Schemas["ProviderKind"] }>,
     Schemas["ProviderListResponse"],
     "ProviderListResponse"
   >,
-  AssertParity<ProviderCreateInput, Schemas["CreateProviderRequest"], "CreateProviderRequest">,
+  AssertParity<
+    Omit<ProviderCreateInput, "kind"> & { kind: Schemas["ProviderKind"] },
+    Schemas["CreateProviderRequest"],
+    "CreateProviderRequest"
+  >,
+  AssertParity<ProviderFieldDTO, Schemas["ProviderFieldDTO"], "ProviderFieldDTO">,
+  AssertParity<
+    ProviderCapabilitiesDTO,
+    Schemas["ProviderCapabilitiesDTO"],
+    "ProviderCapabilitiesDTO"
+  >,
+  AssertParity<
+    ProviderDescriptorDTO,
+    Schemas["ProviderDescriptorDTO"],
+    "ProviderDescriptorDTO"
+  >,
+  AssertParity<
+    ListEnvelope<ProviderDescriptorDTO>,
+    Schemas["ProviderCatalogResponse"],
+    "ProviderCatalogResponse"
+  >,
   AssertParity<IPRotationDTO, Schemas["IPRotationDTO"], "IPRotationDTO">,
   AssertParity<
     ListEnvelope<IPRotationDTO>,
@@ -320,7 +352,12 @@ describe("OpenAPI TypeScript schema parity", () => {
       Normalize<Schemas["AlertEventDTO"]>
     >();
     expectTypeOf<Normalize<IPCheckDTO>>().toEqualTypeOf<Normalize<Schemas["IPCheckDTO"]>>();
-    expectTypeOf<Normalize<ProviderDTO>>().toEqualTypeOf<Normalize<Schemas["ProviderDTO"]>>();
+    expectTypeOf<
+      Normalize<Omit<ProviderDTO, "kind"> & { kind: Schemas["ProviderKind"] }>
+    >().toEqualTypeOf<Normalize<Schemas["ProviderDTO"]>>();
+    expectTypeOf<Normalize<ProviderDescriptorDTO>>().toEqualTypeOf<
+      Normalize<Schemas["ProviderDescriptorDTO"]>
+    >();
     expectTypeOf<Normalize<IPRotationDTO>>().toEqualTypeOf<
       Normalize<Schemas["IPRotationDTO"]>
     >();

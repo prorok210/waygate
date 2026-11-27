@@ -1683,6 +1683,33 @@ paths:
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
 
+  /api/v1/providers/catalog:
+    get:
+      tags: [Providers]
+      operationId: listProviderCatalog
+      summary: List available built-in and plugin provider descriptors
+      description: Returns schema metadata, capabilities, and field descriptors for all registered built-in and external plugin providers.
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: category
+          in: query
+          required: false
+          description: Filter catalog descriptors by category (`vm` or `dns`).
+          schema:
+            $ref: "#/components/schemas/ProviderCategory"
+      responses:
+        "200":
+          description: Provider catalog descriptors.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProviderCatalogResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
   /api/v1/providers:
     get:
       tags: [Providers]
@@ -2805,11 +2832,22 @@ components:
 
     ProviderKind:
       type: string
-      enum: ["manual", "hetzner", "cloudflare", "sprintbox"]
+      minLength: 2
+      maxLength: 32
+      pattern: "^[a-z][a-z0-9_-]{1,31}$"
+      description: Built-in (`manual`, `hetzner`, `cloudflare`, `sprintbox`) or external plugin provider kind identifier.
 
     ProviderCategory:
       type: string
       enum: ["vm", "dns"]
+
+    ProviderSource:
+      type: string
+      enum: ["builtin", "plugin"]
+
+    ProviderFieldType:
+      type: string
+      enum: ["text", "password", "select"]
 
     IPFamily:
       type: string
@@ -4503,6 +4541,79 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/ProviderDTO"
+
+    ProviderFieldDTO:
+      type: object
+      required: [key, label, type, secret, required]
+      properties:
+        key:
+          type: string
+          example: api_token
+        label:
+          type: string
+          example: API Token
+        type:
+          $ref: "#/components/schemas/ProviderFieldType"
+        secret:
+          type: boolean
+          example: true
+        required:
+          type: boolean
+          example: true
+        placeholder:
+          type: string
+          example: example-token
+        options:
+          type: array
+          items:
+            type: string
+          example: [primary, floating]
+
+    ProviderCapabilitiesDTO:
+      type: object
+      required: [can_allocate_ip, can_manage_dns, requires_manual_ip]
+      properties:
+        can_allocate_ip:
+          type: boolean
+          example: true
+        can_manage_dns:
+          type: boolean
+          example: false
+        requires_manual_ip:
+          type: boolean
+          example: false
+
+    ProviderDescriptorDTO:
+      type: object
+      required: [kind, category, display_name, description, source, capabilities, fields]
+      properties:
+        kind:
+          $ref: "#/components/schemas/ProviderKind"
+        category:
+          $ref: "#/components/schemas/ProviderCategory"
+        display_name:
+          type: string
+          example: Hetzner Cloud
+        description:
+          type: string
+          example: Hetzner Cloud REST API v1 Primary and Floating IP allocation.
+        source:
+          $ref: "#/components/schemas/ProviderSource"
+        capabilities:
+          $ref: "#/components/schemas/ProviderCapabilitiesDTO"
+        fields:
+          type: array
+          items:
+            $ref: "#/components/schemas/ProviderFieldDTO"
+
+    ProviderCatalogResponse:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/ProviderDescriptorDTO"
 
     CreateProviderRequest:
       type: object

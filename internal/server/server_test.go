@@ -13,6 +13,7 @@ import (
 	"net/http/httptest"
 	"net/netip"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -40,7 +41,55 @@ var (
 	cachedTestAdminPwd  string
 	cachedTestAdminHash string
 	cachedTestAdminErr  error
+
+	serverPluginOnce sync.Once
+	serverPluginDir  string
+	serverPluginErr  error
 )
+
+func TestMain(m *testing.M) {
+	code := m.Run()
+	if serverPluginDir != "" {
+		_ = os.RemoveAll(serverPluginDir)
+	}
+	os.Exit(code)
+}
+
+func sharedServerPluginsDir(t *testing.T) string {
+	t.Helper()
+	serverPluginOnce.Do(func() {
+		dir, err := os.MkdirTemp("", "waygate-server-plugins-*")
+		if err != nil {
+			serverPluginErr = err
+			return
+		}
+		if err := os.Chmod(dir, 0o750); err != nil {
+			serverPluginErr = err
+			return
+		}
+		for _, name := range []string{"example-vm", "example-dns"} {
+			binPath := filepath.Join(dir, name)
+			cmd := exec.Command("go", "build", "-o", binPath, "../../cmd/waygate-provider-example")
+			if out, bErr := cmd.CombinedOutput(); bErr != nil {
+				serverPluginErr = fmt.Errorf("build %s: %w: %s", name, bErr, string(out))
+				return
+			}
+			if err := os.Chmod(binPath, 0o750); err != nil {
+				serverPluginErr = err
+				return
+			}
+			warm := exec.Command(binPath)
+			warm.Stdin = strings.NewReader(`{"protocol_version":1,"action":"manifest"}`)
+			if out, wErr := warm.CombinedOutput(); wErr != nil {
+				serverPluginErr = fmt.Errorf("warm %s: %w: %s", name, wErr, string(out))
+				return
+			}
+		}
+		serverPluginDir = dir
+	})
+	require.NoError(t, serverPluginErr)
+	return serverPluginDir
+}
 
 // getCachedTestAdminCreds computes a genuine 64 MiB Argon2id password hash once per
 // go test process so newTestEnv can seed SQLite without repeating Argon2id on every test.
@@ -3915,4 +3964,74 @@ func TestWaveEThreeEntityAdminsSlotsProvidersAndSettings(t *testing.T) {
 	require.NoError(t, json.Unmarshal(resetRec.Body.Bytes(), &spDTO))
 	assert.True(t, spDTO.UsingTemplateFile)
 	assert.Empty(t, spDTO.CustomTemplateHTML)
+}
+
+func TestProvidersCatalogAndPluginProviderFlow(t *testing.T) {
+	pluginDir := sharedServerPluginsDir(t)
+
+	reg := ipmgmt.NewRegistry()
+	require.NoError(t, reg.LoadPluginsDir(context.Background(), pluginDir))
+
+	env := newTestEnv(t, func(cfg *Config) {
+		cfg.ProviderCatalog = reg
+	})
+	sess := env.fastLogin(t)
+
+	// Unauthenticated catalog access fails closed.
+	require.Equal(t, http.StatusUnauthorized, env.doReq(http.MethodGet, "/api/v1/providers/catalog", nil, nil).Code)
+	require.Equal(t, http.StatusMethodNotAllowed, env.doReq(http.MethodPost, "/api/v1/providers/catalog", map[string]any{}, sess).Code)
+	require.Equal(t, http.StatusBadRequest, env.doReq(http.MethodGet, "/api/v1/providers/catalog?category=bad", nil, sess).Code)
+
+	catRec := env.doReq(http.MethodGet, "/api/v1/providers/catalog", nil, sess)
+	require.Equal(t, http.StatusOK, catRec.Code)
+	var cat ListEnvelope[ProviderDescriptorDTO]
+	require.NoError(t, json.Unmarshal(catRec.Body.Bytes(), &cat))
+	require.Len(t, cat.Items, 6)
+
+	dnsCatRec := env.doReq(http.MethodGet, "/api/v1/providers/catalog?category=dns", nil, sess)
+	require.Equal(t, http.StatusOK, dnsCatRec.Code)
+	var dnsCat ListEnvelope[ProviderDescriptorDTO]
+	require.NoError(t, json.Unmarshal(dnsCatRec.Body.Bytes(), &dnsCat))
+	require.Len(t, dnsCat.Items, 2)
+
+	// Create VM and DNS plugin providers and verify secret values are never leaked.
+	vmSecret := "super-secret-plugin-vm-token"
+	vmRec := env.doReq(http.MethodPost, "/api/v1/providers", map[string]any{
+		"name":   "my-example-vm",
+		"kind":   "example-vm",
+		"config": map[string]string{"api_token": vmSecret, "region": "eu-central"},
+	}, sess)
+	require.Equal(t, http.StatusCreated, vmRec.Code)
+	assertNoSecretLeak(t, "POST plugin vm provider", vmRec.Body.String(), vmSecret)
+
+	var vmDTO ProviderDTO
+	require.NoError(t, json.Unmarshal(vmRec.Body.Bytes(), &vmDTO))
+	assert.Equal(t, "example-vm", vmDTO.Kind)
+	assert.Equal(t, "vm", vmDTO.Category)
+	assert.Equal(t, []string{"api_token", "region"}, vmDTO.ConfiguredKeys)
+
+	dnsRec := env.doReq(http.MethodPost, "/api/v1/providers", map[string]any{
+		"name":   "my-example-dns",
+		"kind":   "example-dns",
+		"config": map[string]string{"api_token": "dns-tok", "zone_id": "zone-1"},
+	}, sess)
+	require.Equal(t, http.StatusCreated, dnsRec.Code)
+	var dnsDTO ProviderDTO
+	require.NoError(t, json.Unmarshal(dnsRec.Body.Bytes(), &dnsDTO))
+	assert.Equal(t, "dns", dnsDTO.Category)
+
+	// Invalid config rejected by plugin validate action fails closed with 400.
+	badRec := env.doReq(http.MethodPost, "/api/v1/providers", map[string]any{
+		"name":   "bad-example-vm",
+		"kind":   "example-vm",
+		"config": map[string]string{"api_token": "invalid-token"},
+	}, sess)
+	require.Equal(t, http.StatusBadRequest, badRec.Code)
+
+	// Unknown kind fails closed with 400.
+	unknownRec := env.doReq(http.MethodPost, "/api/v1/providers", map[string]any{
+		"name": "unknown-prov",
+		"kind": "no-such-plugin",
+	}, sess)
+	require.Equal(t, http.StatusBadRequest, unknownRec.Code)
 }

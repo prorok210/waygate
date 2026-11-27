@@ -27,6 +27,7 @@ import (
 
 	"github.com/prorok210/waygate/internal/auth"
 	"github.com/prorok210/waygate/internal/crypto"
+	"github.com/prorok210/waygate/internal/ipmgmt"
 	"github.com/prorok210/waygate/internal/store"
 	"github.com/prorok210/waygate/internal/upstream"
 	"github.com/prorok210/waygate/internal/xray"
@@ -756,12 +757,39 @@ func testOpenAPISlotsAndUpstreams(t *testing.T, h *contractHarness) {
 
 func testOpenAPIIPProvidersAndRotations(t *testing.T, h *contractHarness) {
 	t.Helper()
+	reg := ipmgmt.NewRegistry()
+	require.NoError(t, reg.LoadPluginsDir(context.Background(), sharedServerPluginsDir(t)))
+
 	mockIP := NewMockIPService(t)
 	env := newTestEnv(t, func(cfg *Config) {
 		cfg.IP = mockIP
+		cfg.ProviderCatalog = reg
 	})
 	sess := env.fastLogin(t)
 	ctx := context.Background()
+
+	// GET /api/v1/providers/catalog
+	catRec := h.do(env, http.MethodGet, "/api/v1/providers/catalog", nil, sess, http.StatusOK)
+	var catResp ListEnvelope[ProviderDescriptorDTO]
+	require.NoError(t, json.Unmarshal(catRec.Body.Bytes(), &catResp))
+	assert.GreaterOrEqual(t, len(catResp.Items), 5)
+
+	h.do(env, http.MethodGet, "/api/v1/providers/catalog?category=vm", nil, sess, http.StatusOK)
+
+	// POST /api/v1/providers (external plugin provider)
+	pluginProvRec := h.do(env, http.MethodPost, "/api/v1/providers", map[string]any{
+		"name": "contract-plugin-vm",
+		"kind": "example-vm",
+		"config": map[string]string{
+			"api_token": "example-plugin-contract-token",
+			"region":    "eu-central",
+		},
+	}, sess, http.StatusCreated)
+	var pluginProv ProviderDTO
+	require.NoError(t, json.Unmarshal(pluginProvRec.Body.Bytes(), &pluginProv))
+	assert.Equal(t, "example-vm", pluginProv.Kind)
+	assert.Equal(t, "vm", pluginProv.Category)
+	h.do(env, http.MethodDelete, "/api/v1/providers/"+strconv.FormatInt(pluginProv.ID, 10), nil, sess, http.StatusOK)
 
 	node := &store.Node{
 		Name:       "ip-exit-1",

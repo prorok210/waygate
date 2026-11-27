@@ -731,6 +731,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/providers/catalog": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List available built-in and plugin provider descriptors
+         * @description Returns schema metadata, capabilities, and field descriptors for all registered built-in and external plugin providers.
+         */
+        get: operations["listProviderCatalog"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/providers": {
         parameters: {
             query?: never;
@@ -1115,10 +1135,14 @@ export interface components {
         AlertSeverity: "info" | "warning" | "critical";
         /** @enum {string} */
         AlertEventState: "firing" | "resolved";
-        /** @enum {string} */
-        ProviderKind: "manual" | "hetzner" | "cloudflare" | "sprintbox";
+        /** @description Built-in (`manual`, `hetzner`, `cloudflare`, `sprintbox`) or external plugin provider kind identifier. */
+        ProviderKind: string;
         /** @enum {string} */
         ProviderCategory: "vm" | "dns";
+        /** @enum {string} */
+        ProviderSource: "builtin" | "plugin";
+        /** @enum {string} */
+        ProviderFieldType: "text" | "password" | "select";
         /** @enum {string} */
         IPFamily: "ipv4" | "ipv6";
         /** @enum {string} */
@@ -2224,6 +2248,48 @@ export interface components {
         };
         ProviderListResponse: {
             items: components["schemas"]["ProviderDTO"][];
+        };
+        ProviderFieldDTO: {
+            /** @example api_token */
+            key: string;
+            /** @example API Token */
+            label: string;
+            type: components["schemas"]["ProviderFieldType"];
+            /** @example true */
+            secret: boolean;
+            /** @example true */
+            required: boolean;
+            /** @example example-token */
+            placeholder?: string;
+            /**
+             * @example [
+             *       "primary",
+             *       "floating"
+             *     ]
+             */
+            options?: string[];
+        };
+        ProviderCapabilitiesDTO: {
+            /** @example true */
+            can_allocate_ip: boolean;
+            /** @example false */
+            can_manage_dns: boolean;
+            /** @example false */
+            requires_manual_ip: boolean;
+        };
+        ProviderDescriptorDTO: {
+            kind: components["schemas"]["ProviderKind"];
+            category: components["schemas"]["ProviderCategory"];
+            /** @example Hetzner Cloud */
+            display_name: string;
+            /** @example Hetzner Cloud REST API v1 Primary and Floating IP allocation. */
+            description: string;
+            source: components["schemas"]["ProviderSource"];
+            capabilities: components["schemas"]["ProviderCapabilitiesDTO"];
+            fields: components["schemas"]["ProviderFieldDTO"][];
+        };
+        ProviderCatalogResponse: {
+            items: components["schemas"]["ProviderDescriptorDTO"][];
         };
         CreateProviderRequest: {
             /** @example hetzner-main */
@@ -4106,6 +4172,31 @@ export interface operations {
             500: components["responses"]["InternalError"];
             502: components["responses"]["BadGateway"];
             503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    listProviderCatalog: {
+        parameters: {
+            query?: {
+                /** @description Filter catalog descriptors by category (`vm` or `dns`). */
+                category?: components["schemas"]["ProviderCategory"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Provider catalog descriptors. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProviderCatalogResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
         };
     };
     listProviders: {

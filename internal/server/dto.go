@@ -371,6 +371,35 @@ type ProviderDTO struct {
 	UpdatedAt      time.Time `json:"updated_at"`
 }
 
+// ProviderFieldDTO describes a single configurable field in a provider schema.
+type ProviderFieldDTO struct {
+	Key         string   `json:"key"`
+	Label       string   `json:"label"`
+	Type        string   `json:"type"`
+	Secret      bool     `json:"secret"`
+	Required    bool     `json:"required"`
+	Placeholder string   `json:"placeholder,omitempty"`
+	Options     []string `json:"options,omitempty"`
+}
+
+// ProviderCapabilitiesDTO describes automated capabilities advertised by a provider.
+type ProviderCapabilitiesDTO struct {
+	CanAllocateIP    bool `json:"can_allocate_ip"`
+	CanManageDNS     bool `json:"can_manage_dns"`
+	RequiresManualIP bool `json:"requires_manual_ip"`
+}
+
+// ProviderDescriptorDTO describes a built-in or external plugin provider from the catalog.
+type ProviderDescriptorDTO struct {
+	Kind         string                  `json:"kind"`
+	Category     string                  `json:"category"`
+	DisplayName  string                  `json:"display_name"`
+	Description  string                  `json:"description"`
+	Source       string                  `json:"source"`
+	Capabilities ProviderCapabilitiesDTO `json:"capabilities"`
+	Fields       []ProviderFieldDTO      `json:"fields"`
+}
+
 // IPRotationDTO represents a resumable IP rotation state machine record.
 type IPRotationDTO struct {
 	ID         int64           `json:"id"`
@@ -597,6 +626,38 @@ func providerCategory(kind string) string {
 	}
 }
 
+func providerDescriptorToDTO(d ipmgmt.ProviderDescriptor) ProviderDescriptorDTO {
+	fields := make([]ProviderFieldDTO, 0, len(d.Fields))
+	for _, f := range d.Fields {
+		var opts []string
+		if len(f.Options) > 0 {
+			opts = append([]string(nil), f.Options...)
+		}
+		fields = append(fields, ProviderFieldDTO{
+			Key:         f.Key,
+			Label:       f.Label,
+			Type:        string(f.Type),
+			Secret:      f.Secret,
+			Required:    f.Required,
+			Placeholder: f.Placeholder,
+			Options:     opts,
+		})
+	}
+	return ProviderDescriptorDTO{
+		Kind:        d.Kind,
+		Category:    string(d.Category),
+		DisplayName: d.DisplayName,
+		Description: d.Description,
+		Source:      string(d.Source),
+		Capabilities: ProviderCapabilitiesDTO{
+			CanAllocateIP:    d.Capabilities.CanAllocateIP,
+			CanManageDNS:     d.Capabilities.CanManageDNS,
+			RequiresManualIP: d.Capabilities.RequiresManualIP,
+		},
+		Fields: fields,
+	}
+}
+
 // providerToDTO extracts ONLY sorted key names from encrypted config without ever
 // exposing secret config values.
 func providerToDTO(p store.Provider, cipher auth.Cipher) ProviderDTO {
@@ -615,11 +676,15 @@ func providerToDTO(p store.Provider, cipher auth.Cipher) ProviderDTO {
 			crypto.SecureZero(buf)
 		}
 	}
+	category := p.Category
+	if category == "" {
+		category = providerCategory(p.Kind)
+	}
 	return ProviderDTO{
 		ID:             p.ID,
 		Name:           p.Name,
 		Kind:           p.Kind,
-		Category:       providerCategory(p.Kind),
+		Category:       category,
 		ConfiguredKeys: keys,
 		CreatedAt:      p.CreatedAt,
 		UpdatedAt:      p.UpdatedAt,
