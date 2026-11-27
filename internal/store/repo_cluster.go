@@ -46,10 +46,26 @@ func validateTargetExitNodeTx(ctx context.Context, tx *sql.Tx, nodeID int64, rol
 	return nil
 }
 
-func prepareNewNode(n *Node) error {
-	if n == nil || n.Name == "" || n.Role == "" || n.AgentAddr == "" {
-		return fmt.Errorf("%w: node name, role, and agent_addr are required", ErrInvalidInput)
+func normalizeAndValidateNodeRole(role string) (string, error) {
+	if role == "" {
+		return "node", nil
 	}
+	if role != "node" && role != "exit" && role != "relay" {
+		return "", fmt.Errorf("%w: node role must be 'node', 'exit', or 'relay'", ErrInvalidInput)
+	}
+	return role, nil
+}
+
+func prepareNewNode(n *Node) error {
+	if n == nil || n.Name == "" || n.AgentAddr == "" {
+		return fmt.Errorf("%w: node name and agent_addr are required", ErrInvalidInput)
+	}
+	role, err := normalizeAndValidateNodeRole(n.Role)
+	if err != nil {
+		return err
+	}
+	n.Role = role
+
 	clientTransport, err := normalizeAndValidateClientTransport(n.ClientTransport)
 	if err != nil {
 		return err
@@ -82,14 +98,16 @@ func insertNodeTx(ctx context.Context, tx *sql.Tx, n *Node) (int64, error) {
 	res, err := tx.ExecContext(ctx, `
 		INSERT INTO nodes(
 			name, role, agent_addr, public_ipv4, public_ipv6, public_domain,
+			publish_ipv6, wg_ip,
 			reality_mode, reality_sni, reality_dest, cover_tls_port,
 			exit_sni_mux, direct_port, transit_port, relay_slot_ports_json,
 			client_transport, target_exit_node_id,
 			reality_private_key_enc, reality_public_key, reality_short_id,
 			host_label_base, enabled, last_seen_at, last_xray_version,
 			last_config_hash, last_error, created_at, updated_at
-		) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		n.Name, n.Role, n.AgentAddr, n.PublicIPv4, n.PublicIPv6, n.PublicDomain,
+		boolToInt(n.PublishIPv6), n.WGIP,
 		n.RealityMode, n.RealitySNI, n.RealityDest, n.CoverTLSPort,
 		boolToInt(n.ExitSNIMux), n.DirectPort, n.TransitPort, n.RelaySlotPortsJSON,
 		n.ClientTransport, nullInt64(n.TargetExitNodeID),
@@ -141,6 +159,7 @@ func (s *Store) CreateNode(ctx context.Context, n *Node) error {
 
 const nodeSelectColumns = `
 	id, name, role, agent_addr, public_ipv4, public_ipv6, public_domain,
+	publish_ipv6, wg_ip,
 	reality_mode, reality_sni, reality_dest, cover_tls_port,
 	exit_sni_mux, direct_port, transit_port, relay_slot_ports_json,
 	client_transport, target_exit_node_id,
@@ -151,6 +170,7 @@ const nodeSelectColumns = `
 func scanNode(scanner interface{ Scan(...any) error }) (*Node, error) {
 	var (
 		n            Node
+		pubV6Int     int
 		muxInt       int
 		targetExitID sql.NullInt64
 		enabledInt   int
@@ -160,6 +180,7 @@ func scanNode(scanner interface{ Scan(...any) error }) (*Node, error) {
 	)
 	if err := scanner.Scan(
 		&n.ID, &n.Name, &n.Role, &n.AgentAddr, &n.PublicIPv4, &n.PublicIPv6, &n.PublicDomain,
+		&pubV6Int, &n.WGIP,
 		&n.RealityMode, &n.RealitySNI, &n.RealityDest, &n.CoverTLSPort,
 		&muxInt, &n.DirectPort, &n.TransitPort, &n.RelaySlotPortsJSON,
 		&n.ClientTransport, &targetExitID,
@@ -170,6 +191,7 @@ func scanNode(scanner interface{ Scan(...any) error }) (*Node, error) {
 		return nil, err
 	}
 	var err error
+	n.PublishIPv6 = intToBool(pubV6Int)
 	n.ExitSNIMux = intToBool(muxInt)
 	n.TargetExitNodeID = ptrInt64(targetExitID)
 	n.Enabled = intToBool(enabledInt)
@@ -259,6 +281,12 @@ func (s *Store) UpdateNode(ctx context.Context, n *Node) error {
 	if n == nil || n.ID <= 0 {
 		return fmt.Errorf("%w: node id is required", ErrInvalidInput)
 	}
+	role, err := normalizeAndValidateNodeRole(n.Role)
+	if err != nil {
+		return err
+	}
+	n.Role = role
+
 	clientTransport, err := normalizeAndValidateClientTransport(n.ClientTransport)
 	if err != nil {
 		return err
@@ -292,6 +320,7 @@ func (s *Store) UpdateNode(ctx context.Context, n *Node) error {
 	res, err := tx.ExecContext(ctx, `
 		UPDATE nodes SET
 			name = ?, role = ?, agent_addr = ?, public_ipv4 = ?, public_ipv6 = ?, public_domain = ?,
+			publish_ipv6 = ?, wg_ip = ?,
 			reality_mode = ?, reality_sni = ?, reality_dest = ?, cover_tls_port = ?,
 			exit_sni_mux = ?, direct_port = ?, transit_port = ?, relay_slot_ports_json = ?,
 			client_transport = ?, target_exit_node_id = ?,
@@ -300,6 +329,7 @@ func (s *Store) UpdateNode(ctx context.Context, n *Node) error {
 			last_config_hash = ?, last_error = ?, updated_at = ?
 		WHERE id = ?`,
 		n.Name, n.Role, n.AgentAddr, n.PublicIPv4, n.PublicIPv6, n.PublicDomain,
+		boolToInt(n.PublishIPv6), n.WGIP,
 		n.RealityMode, n.RealitySNI, n.RealityDest, n.CoverTLSPort,
 		boolToInt(n.ExitSNIMux), n.DirectPort, n.TransitPort, n.RelaySlotPortsJSON,
 		n.ClientTransport, nullInt64(n.TargetExitNodeID),
@@ -378,13 +408,39 @@ func (s *Store) UpdateNodeIPs(ctx context.Context, id int64, ipv4, ipv6 string) 
 	return requireAffected(res)
 }
 
-// DeleteNode removes a node by ID.
+// DeleteNode removes a node by ID, returning ErrConflict if referenced by any chain hop.
 func (s *Store) DeleteNode(ctx context.Context, id int64) error {
-	res, err := s.db.ExecContext(ctx, `DELETE FROM nodes WHERE id = ?`, id)
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("store: begin delete node: %w", err)
+	}
+	committed := false
+	defer func() {
+		if !committed {
+			_ = tx.Rollback()
+		}
+	}()
+
+	var hopCount int
+	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM chain_hops WHERE node_id = ?`, id).Scan(&hopCount); err != nil {
+		return mapDBError("store: check node chain references", err)
+	}
+	if hopCount > 0 {
+		return fmt.Errorf("store: delete node: %w: node is referenced by %d chain hop(s)", ErrConflict, hopCount)
+	}
+
+	res, err := tx.ExecContext(ctx, `DELETE FROM nodes WHERE id = ?`, id)
 	if err != nil {
 		return mapDBError("store: delete node", err)
 	}
-	return requireAffected(res)
+	if err := requireAffected(res); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("store: commit delete node: %w", err)
+	}
+	committed = true
+	return nil
 }
 
 func prepareNewUser(u *User) error {

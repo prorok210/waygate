@@ -33,11 +33,13 @@ type Session struct {
 type Node struct {
 	ID                   int64
 	Name                 string
-	Role                 string // "exit" | "relay"
+	Role                 string // "node" | "exit" | "relay"
 	AgentAddr            string
 	PublicIPv4           string
 	PublicIPv6           string
 	PublicDomain         string
+	PublishIPv6          bool
+	WGIP                 string
 	RealityMode          string // "self_steal" | "external"
 	RealitySNI           string
 	RealityDest          string
@@ -63,7 +65,7 @@ type Node struct {
 
 // NodeFilter restricts ListNodes results.
 type NodeFilter struct {
-	Role        string // optional: "exit" | "relay"
+	Role        string // optional: "node" | "exit" | "relay"
 	EnabledOnly bool
 }
 
@@ -288,4 +290,54 @@ type AuditLogFilter struct {
 	TargetID   string
 	Limit      int
 	Offset     int
+}
+
+// ExternalGateway represents a row in the external_gateways table.
+// ConfigEnc is stored as an opaque encrypted string ("v1:<base64>").
+type ExternalGateway struct {
+	ID                int64
+	Name              string
+	Protocol          string // "vless" | "vmess" | "trojan" | "shadowsocks" | "socks" | "http" | "wireguard"
+	ConfigEnc         string
+	SummaryJSON       string
+	LastProbeOK       *bool
+	LastProbeRTTMs    int64
+	LastProbeEgressIP string
+	LastProbeAt       *time.Time
+	LastProbeError    string
+	CreatedAt         time.Time
+	UpdatedAt         time.Time
+}
+
+// Chain represents a row in the chains table with its ordered hops.
+type Chain struct {
+	ID         int64
+	Name       string
+	Label      string
+	EntryPort  int
+	EgressMode string // "direct" | "gateway" | "blackhole"
+	GatewayID  *int64
+	Enabled    bool
+	LegacySlot *int
+	Hops       []ChainHop
+	CreatedAt  time.Time
+	UpdatedAt  time.Time
+}
+
+// ChainHop represents a single hop in a Chain (hop_order 0..3).
+type ChainHop struct {
+	ID            int64
+	ChainID       int64
+	HopOrder      int
+	NodeID        int64
+	TransitFamily string // "ipv4" | "ipv6" | "wg0"
+	TransitUUID   string
+}
+
+// SubscriptionChain binds a Subscription to a Chain with a per-chain client UUID.
+type SubscriptionChain struct {
+	SubscriptionID int64
+	ChainID        int64
+	ClientUUID     string
+	CreatedAt      time.Time
 }
