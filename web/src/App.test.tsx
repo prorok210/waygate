@@ -50,7 +50,7 @@ describe("App shell & i18n", () => {
     }
   });
 
-  it("renders authenticated workspace shell with all 7 navigation tabs, EN/RU switch, theme toggle, and account button", () => {
+  it("renders authenticated workspace shell with all 8 navigation tabs, EN/RU switch, theme toggle, and account button", () => {
     const enHtml = renderToStaticMarkup(
       <App
         api={noopApi}
@@ -66,6 +66,7 @@ describe("App shell & i18n", () => {
     expect(enHtml).toContain("Egress &amp; Upstreams");
     expect(enHtml).toContain("Nodes");
     expect(enHtml).toContain("IP &amp; Providers");
+    expect(enHtml).toContain("Audit Log");
     expect(enHtml).toContain("Settings");
     expect(enHtml).toContain("wg-menu-toggle");
     expect(enHtml).toContain("Light");
@@ -76,13 +77,13 @@ describe("App shell & i18n", () => {
       <App
         api={noopApi}
         initialAdmin={{ id: 1, username: "admin", totp_enabled: false }}
-        initialTab="ip"
+        initialTab="audit"
         initialTheme="light"
         initialLang="ru"
         initialSidebarCollapsed={true}
       />
     );
-    expect(ruHtml).toContain("IP-адреса и провайдеры");
+    expect(ruHtml).toContain("Журнал аудита");
     expect(ruHtml).toContain("Тёмная");
     expect(ruHtml).toContain("без 2FA");
     expect(ruHtml).toContain("is-collapsed");

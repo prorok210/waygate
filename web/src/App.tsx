@@ -4,6 +4,7 @@ import type { AdminDTO, HealthResponse } from "./api/types";
 import { LoginScreen } from "./components/AuthViews";
 import {
   ActivityIcon,
+  ClipboardListIcon,
   DashboardIcon,
   GlobeIcon,
   LockIcon,
@@ -18,6 +19,7 @@ import {
   UsersIcon
 } from "./components/Icons";
 import { I18nProvider, LangSwitcher, useI18n, type I18nKey, type Lang } from "./i18n";
+import { AuditLogPage } from "./pages/AuditLogPage";
 import { DashboardPage } from "./pages/DashboardPage";
 import { IpProvidersPage } from "./pages/IpProvidersPage";
 import { MonitoringPage } from "./pages/MonitoringPage";
@@ -34,7 +36,7 @@ import {
 } from "./utils/format";
 
 export type NavTab =
-  "dashboard" | "monitoring" | "users" | "upstreams" | "nodes" | "ip" | "settings";
+  "dashboard" | "monitoring" | "users" | "upstreams" | "nodes" | "ip" | "audit" | "settings";
 
 export interface AppProps {
   api?: WaygateApiClient;
@@ -53,6 +55,7 @@ const NAV_ITEMS: Array<{ id: NavTab; labelKey: I18nKey; icon: ReactNode }> = [
   { id: "upstreams", labelKey: "nav.upstreams", icon: <RouteIcon size={18} /> },
   { id: "nodes", labelKey: "nav.nodes", icon: <ServerIcon size={18} /> },
   { id: "ip", labelKey: "nav.ip", icon: <GlobeIcon size={18} /> },
+  { id: "audit", labelKey: "nav.audit", icon: <ClipboardListIcon size={18} /> },
   { id: "settings", labelKey: "nav.settings", icon: <SettingsIcon size={18} /> }
 ];
 
@@ -63,6 +66,7 @@ const PAGE_TITLE_KEYS: Record<NavTab, I18nKey> = {
   upstreams: "pageTitles.upstreams",
   nodes: "pageTitles.nodes",
   ip: "pageTitles.ip",
+  audit: "pageTitles.audit",
   settings: "pageTitles.settings"
 };
 
@@ -307,8 +311,8 @@ function AppMainContent({
             toUpstreams: () => onSelectTab("upstreams"),
             toNodes: () => onSelectTab("nodes"),
             toIp: () => onSelectTab("ip"),
-            toSettingsGeneral: () => onOpenSettings("general"),
-            toSettingsAudit: () => onOpenSettings("backup-audit")
+            toAudit: () => onSelectTab("audit"),
+            toSettingsGeneral: () => onOpenSettings("general")
           }}
         />
       ) : null}
@@ -319,6 +323,7 @@ function AppMainContent({
       {activeTab === "upstreams" ? <UpstreamsPage api={api} /> : null}
       {activeTab === "nodes" ? <NodesPage api={api} /> : null}
       {activeTab === "ip" ? <IpProvidersPage api={api} /> : null}
+      {activeTab === "audit" ? <AuditLogPage api={api} /> : null}
       {activeTab === "settings" ? (
         <SettingsPage
           api={api}

@@ -798,3 +798,73 @@ func TestResolveFormatForProfile(t *testing.T) {
 	_, err = ResolveFormatForProfile(reqBad, xhttpProf)
 	require.ErrorIs(t, err, ErrInvalidFormat)
 }
+
+func TestHandler_AutoDerivesBaseURLWhenUnconfigured(t *testing.T) {
+	now := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
+	p := sampleActiveProfile(now)
+	p.SubscriptionURL = ""
+	prov := &stubProvider{profiles: map[string]*Profile{p.SubToken: p}}
+
+	hTrusted, err := NewHandler("/sub", prov,
+		WithClock(func() time.Time { return now }),
+		WithTrustProxy(true),
+	)
+	require.NoError(t, err)
+
+	// 1. Trusted loopback reverse proxy supplies X-Forwarded-Proto + X-Forwarded-Host.
+	reqProxy := httptest.NewRequest(http.MethodGet, "/sub/"+p.SubToken+"?format=html", nil)
+	reqProxy.RemoteAddr = "127.0.0.1:45678"
+	reqProxy.Host = "127.0.0.1:8081"
+	reqProxy.Header.Set("X-Forwarded-Proto", "https")
+	reqProxy.Header.Set("X-Forwarded-Host", "edge.example.com")
+	recProxy := httptest.NewRecorder()
+	hTrusted.ServeHTTP(recProxy, reqProxy)
+	require.Equal(t, http.StatusOK, recProxy.Code)
+	assert.Contains(t, recProxy.Body.String(), "https://edge.example.com/sub/"+p.SubToken)
+
+	// 2. Non-loopback peer cannot spoof X-Forwarded-Host even with trustProxy=true.
+	reqUntrusted := httptest.NewRequest(http.MethodGet, "/sub/"+p.SubToken+"?format=html", nil)
+	reqUntrusted.RemoteAddr = "198.51.100.77:54321"
+	reqUntrusted.Host = "direct.example.com"
+	reqUntrusted.Header.Set("X-Forwarded-Proto", "https")
+	reqUntrusted.Header.Set("X-Forwarded-Host", "spoof.example.com")
+	recUntrusted := httptest.NewRecorder()
+	hTrusted.ServeHTTP(recUntrusted, reqUntrusted)
+	require.Equal(t, http.StatusOK, recUntrusted.Code)
+	assert.Contains(t, recUntrusted.Body.String(), "http://direct.example.com/sub/"+p.SubToken)
+	assert.NotContains(t, recUntrusted.Body.String(), "spoof.example.com")
+
+	// 3. Malformed Host fails closed without injecting unsafe URL into HTML.
+	reqBadHost := httptest.NewRequest(http.MethodGet, "/sub/"+p.SubToken+"?format=html", nil)
+	reqBadHost.Host = "bad host/inject"
+	recBadHost := httptest.NewRecorder()
+	hTrusted.ServeHTTP(recBadHost, reqBadHost)
+	require.Equal(t, http.StatusOK, recBadHost.Code)
+	assert.NotContains(t, recBadHost.Body.String(), "bad host")
+	assert.NotContains(t, recBadHost.Body.String(), `id="sub-url-input"`)
+
+	// 4. Clearing BaseURL via WithDynamicConfig overrides static startup WithBaseURL and enables request auto-derivation.
+	hDynamicClear, err := NewHandler("/sub", prov,
+		WithClock(func() time.Time { return now }),
+		WithBaseURL("https://static-startup.example.com"),
+		WithTrustProxy(true),
+		WithDynamicConfig(func() DynamicHandlerConfig {
+			return DynamicHandlerConfig{
+				BaseURL: "",
+				Prefix:  "sub",
+			}
+		}),
+	)
+	require.NoError(t, err)
+
+	reqCleared := httptest.NewRequest(http.MethodGet, "/sub/"+p.SubToken+"?format=html", nil)
+	reqCleared.RemoteAddr = "127.0.0.1:45679"
+	reqCleared.Host = "127.0.0.1:8091"
+	reqCleared.Header.Set("X-Forwarded-Proto", "https")
+	reqCleared.Header.Set("X-Forwarded-Host", "derived-live.example.com")
+	recCleared := httptest.NewRecorder()
+	hDynamicClear.ServeHTTP(recCleared, reqCleared)
+	require.Equal(t, http.StatusOK, recCleared.Code)
+	assert.Contains(t, recCleared.Body.String(), "https://derived-live.example.com/sub/"+p.SubToken)
+	assert.NotContains(t, recCleared.Body.String(), "static-startup.example.com")
+}

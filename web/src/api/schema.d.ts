@@ -1385,6 +1385,11 @@ export interface components {
              * @example 2001:db8::10
              */
             public_ipv6: string;
+            /**
+             * @description Optional public DNS hostname used as the subscription endpoint host instead of raw IP addresses when set.
+             * @example exit.example.com
+             */
+            public_domain: string;
             reality_mode: components["schemas"]["RealityMode"];
             /** @example exit.example.com */
             reality_sni: string;
@@ -1458,6 +1463,11 @@ export interface components {
             public_ipv4?: string;
             /** @example 2001:db8::10 */
             public_ipv6?: string;
+            /**
+             * @description Optional public DNS hostname used as the subscription endpoint host instead of raw IP addresses.
+             * @example exit.example.com
+             */
+            public_domain?: string;
             reality_mode?: components["schemas"]["RealityMode"];
             /** @example exit.example.com */
             reality_sni?: string;
@@ -1510,6 +1520,7 @@ export interface components {
             agent_addr?: string;
             public_ipv4?: string;
             public_ipv6?: string;
+            public_domain?: string;
             reality_mode?: components["schemas"]["RealityMode"];
             reality_sni?: string;
             reality_dest?: string;

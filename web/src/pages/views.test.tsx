@@ -32,7 +32,10 @@ import { DropdownMenu } from "../components/DropdownMenu";
 import { SafeQrImage } from "../components/SafeQrImage";
 import { I18nProvider, translate, type TranslateFn } from "../i18n";
 import {
+  aggregateClusterTimeseries,
   ALERT_METRIC_LABELS,
+  computeClusterLoadSummary,
+  fetchClusterTimeseries,
   isRuleMuted,
   METRIC_OPTIONS,
   refreshDashboardWithSeries,
@@ -74,6 +77,7 @@ import {
 } from "./nodesAuditHelpers";
 import { NodesPage } from "./NodesPage";
 import { UpstreamsPage } from "./UpstreamsPage";
+import { computeNextProfileSlot } from "./upstreamsHelpers";
 import {
   buildCreateUserPayload,
   buildSubscriptionCreatePayload,
@@ -105,6 +109,7 @@ const SAMPLE_NODES: NodeDTO[] = [
     agent_addr: "10.250.0.2:9223",
     public_ipv4: "198.51.100.10",
     public_ipv6: "2001:db8::10",
+    public_domain: "relay.example.com",
     reality_mode: "self_steal",
     reality_sni: "relay.example.com",
     reality_dest: "",
@@ -133,6 +138,7 @@ const SAMPLE_NODES: NodeDTO[] = [
     agent_addr: "10.250.0.1:9223",
     public_ipv4: "203.0.113.20",
     public_ipv6: "2001:db8::20",
+    public_domain: "",
     reality_mode: "external",
     reality_sni: "exit.example.com",
     reality_dest: "example.com:443",
@@ -683,6 +689,29 @@ describe("DashboardPage (Executive Overview) & MonitoringPage", () => {
     expect(htmlWithWarn).toContain("user.create");
     expect(htmlWithWarn).toContain("Quick Actions");
     expect(htmlWithWarn).not.toContain("/proc");
+
+    // Empty sub_base_url (auto-detect mode) must not trigger false placeholder warning on Dashboard.
+    const htmlAutoDetect = renderToStaticMarkup(
+      <DashboardPage
+        api={stubApi}
+        initialSummary={summary}
+        initialTimeseries={ts}
+        initialEvents={events}
+        initialAudit={audit}
+        initialGeneralSettings={{
+          profile_title: "Waygate",
+          profile_update_hours: 12,
+          sub_base_url: "",
+          sub_base_url_placeholder: true,
+          sub_prefix: "edge-sub",
+          default_relay_label: "Relay",
+          default_exit_label: "Exit"
+        }}
+      />
+    );
+    expect(htmlAutoDetect).not.toContain(
+      "Subscription base URL is still set to a placeholder."
+    );
   });
 
   it("renders MonitoringPage with 4 SVG charts, alert events, rules, mute helper, and cert_expiry_days", async () => {
@@ -709,6 +738,7 @@ describe("DashboardPage (Executive Overview) & MonitoringPage", () => {
         initialRuleModalOpen={true}
       />
     );
+    expect(html).toContain("Cluster System Load");
     expect(html).toContain("Performance Telemetry");
     expect(html).toContain("CPU Usage %");
     expect(html).toContain("Memory Usage %");
@@ -717,6 +747,7 @@ describe("DashboardPage (Executive Overview) & MonitoringPage", () => {
     expect(html).toContain("Alert Events");
     expect(html).toContain("Alert Rules");
     expect(html).toContain("Firing · Warning");
+    expect(html).not.toContain("<select");
 
     const ruDashHtml = renderToStaticMarkup(
       <I18nProvider initialLang="ru">
@@ -788,6 +819,214 @@ describe("DashboardPage (Executive Overview) & MonitoringPage", () => {
     });
     expect(refreshed.timeseries).toEqual(ts);
     expect(resolveRefreshedTimeseries(ts, 99, { nextNodeId: 2, timeseries: null })).toBeNull();
+  });
+
+  it("computes cluster load summary and aggregates multi-node timeseries accurately across edge cases", () => {
+    const emptyLoad = computeClusterLoadSummary([]);
+    expect(emptyLoad.totalNodes).toBe(0);
+    expect(emptyLoad.overallStatus).toBe("offline");
+    expect(emptyLoad.clusterMemPct).toBe(0);
+
+    const twoNodeSummary: MetricsSummaryDTO = {
+      ...summary,
+      nodes: [
+        summary.nodes[0],
+        {
+          node_id: 2,
+          name: "exit-1",
+          role: "exit",
+          enabled: true,
+          xray_up: true,
+          active_users: 8,
+          cpu_pct: 78.5,
+          mem_used_bytes: 512 * 1024 * 1024,
+          mem_total_bytes: 1024 * 1024 * 1024,
+          net_rx_bps: 1024 * 300,
+          net_tx_bps: 1024 * 400,
+          disk_used_pct: 64.0,
+          load1: 1.55,
+          last_seen_at: "2026-05-01T12:00:00Z",
+          last_xray_version: "25.3.6",
+          last_error: ""
+        }
+      ]
+    };
+    const load = computeClusterLoadSummary(twoNodeSummary.nodes);
+    expect(load.totalNodes).toBe(2);
+    expect(load.onlineNodes).toBe(2);
+    expect(load.activeDevices).toBe(20);
+    expect(load.avgCpuPct).toBeCloseTo(51.5, 1);
+    expect(load.peakCpuPct).toBeCloseTo(78.5, 1);
+    expect(load.peakCpuNodeName).toBe("exit-1");
+    expect(load.clusterMemPct).toBeCloseTo(31.25, 2);
+    expect(load.totalRxBps).toBe(1024 * 800);
+    expect(load.totalTxBps).toBe(1024 * 1300);
+    expect(load.overallStatus).toBe("elevated");
+
+    // Aggregate timeseries across 2 nodes with slightly skewed timestamps inside the same 60s bucket
+    // plus duplicate samples from node 1 to ensure no double-counting.
+    const agg = aggregateClusterTimeseries(
+      [
+        {
+          node_id: 1,
+          range: "1h",
+          points: [
+            {
+              ts: 1714560005,
+              cpu_pct: 20,
+              mem_used_bytes: 200,
+              mem_total_bytes: 1000,
+              net_rx_bps: 100,
+              net_tx_bps: 300,
+              disk_used_pct: 30,
+              load1: 0.2,
+              xray_up_ratio: 1,
+              active_users: 5
+            },
+            {
+              ts: 1714560025,
+              cpu_pct: 40,
+              mem_used_bytes: 400,
+              mem_total_bytes: 1000,
+              net_rx_bps: 200,
+              net_tx_bps: 500,
+              disk_used_pct: 30,
+              load1: 0.3,
+              xray_up_ratio: 1,
+              active_users: 5
+            }
+          ]
+        },
+        {
+          node_id: 2,
+          range: "1h",
+          points: [
+            {
+              ts: 1714560012,
+              cpu_pct: 70,
+              mem_used_bytes: 500,
+              mem_total_bytes: 1000,
+              net_rx_bps: 350,
+              net_tx_bps: 600,
+              disk_used_pct: 60,
+              load1: 1.1,
+              xray_up_ratio: 1,
+              active_users: 8
+            }
+          ]
+        }
+      ],
+      "1h"
+    );
+    expect(agg.points).toHaveLength(1);
+    expect(agg.points[0].avg_cpu_pct).toBeCloseTo(50, 5); // avg of node1(30) and node2(70)
+    expect(agg.points[0].peak_cpu_pct).toBeCloseTo(70, 5);
+    expect(agg.points[0].mem_used_bytes).toBeCloseTo(800, 5); // node1(300) + node2(500)
+    expect(agg.points[0].mem_total_bytes).toBeCloseTo(2000, 5);
+    expect(agg.points[0].net_rx_bps).toBeCloseTo(500, 5); // node1(150) + node2(350)
+    expect(agg.points[0].net_tx_bps).toBeCloseTo(1000, 5); // node1(400) + node2(600)
+
+    const clusterHtml = renderToStaticMarkup(
+      <MonitoringPage
+        api={stubApi}
+        initialSummary={twoNodeSummary}
+        initialClusterTimeseries={agg}
+        initialRules={[]}
+        initialEvents={[]}
+      />
+    );
+    expect(clusterHtml).toContain("Cluster System Load");
+    expect(clusterHtml).toContain("Elevated");
+    expect(clusterHtml).toContain("All nodes (Cluster aggregate)");
+    expect(clusterHtml).toContain("Avg CPU");
+    expect(clusterHtml).toContain("Peak CPU");
+    expect(clusterHtml).toContain("Total Rx");
+
+    // Disabled node with stale metrics must NOT mark a healthy cluster as high load or inflate live traffic.
+    const withDisabledNode = computeClusterLoadSummary([
+      {
+        ...summary.nodes[0],
+        cpu_pct: 18,
+        mem_used_bytes: 256 * 1024 * 1024,
+        mem_total_bytes: 1024 * 1024 * 1024,
+        net_rx_bps: 1000,
+        net_tx_bps: 2000,
+        active_users: 4
+      },
+      {
+        ...summary.nodes[0],
+        node_id: 3,
+        name: "spare-disabled",
+        enabled: false,
+        xray_up: false,
+        cpu_pct: 99,
+        mem_used_bytes: 900 * 1024 * 1024,
+        mem_total_bytes: 1024 * 1024 * 1024,
+        net_rx_bps: 999999,
+        net_tx_bps: 999999,
+        active_users: 50
+      }
+    ]);
+    expect(withDisabledNode.enabledNodes).toBe(1);
+    expect(withDisabledNode.disabledNodes).toBe(1);
+    expect(withDisabledNode.onlineNodes).toBe(1);
+    expect(withDisabledNode.overallStatus).toBe("healthy");
+    expect(withDisabledNode.totalRxBps).toBe(1000);
+    expect(withDisabledNode.activeDevices).toBe(4);
+
+    // Small overloaded RAM node must raise cluster status to "high" even when a large idle node lowers the total ratio.
+    const skewedRamLoad = computeClusterLoadSummary([
+      {
+        ...summary.nodes[0],
+        node_id: 1,
+        name: "big-idle",
+        cpu_pct: 10,
+        mem_used_bytes: 1600 * 1024 * 1024,
+        mem_total_bytes: 16000 * 1024 * 1024
+      },
+      {
+        ...summary.nodes[0],
+        node_id: 2,
+        name: "small-oom",
+        cpu_pct: 20,
+        mem_used_bytes: 950 * 1024 * 1024,
+        mem_total_bytes: 1000 * 1024 * 1024
+      }
+    ]);
+    expect(skewedRamLoad.clusterMemPct).toBeLessThan(20);
+    expect(skewedRamLoad.peakMemPct).toBeCloseTo(95, 1);
+    expect(skewedRamLoad.peakMemNodeName).toBe("small-oom");
+    expect(skewedRamLoad.overallStatus).toBe("high");
+  });
+
+  it("reports partial cluster timeseries failure instead of silently swallowing node errors", async () => {
+    const partialApi = new WaygateApiClient({
+      fetchImpl: (input) => {
+        const url = requestInputToUrl(input);
+        if (url.includes("node_id=2")) {
+          return Promise.resolve(
+            new Response(
+              JSON.stringify({ code: "internal_error", message: "node 2 failed" }),
+              {
+                status: 500,
+                headers: { "content-type": "application/json" }
+              }
+            )
+          );
+        }
+        return Promise.resolve(
+          new Response(JSON.stringify(ts), {
+            status: 200,
+            headers: { "content-type": "application/json" }
+          })
+        );
+      }
+    });
+    const res = await fetchClusterTimeseries(partialApi, [1, 2], "1h");
+    expect(res.data.points).toHaveLength(1);
+    expect(res.failedCount).toBe(1);
+    expect(res.totalCount).toBe(2);
+    expect(res.error).toContain("1 of 2");
   });
 });
 
@@ -916,13 +1155,36 @@ describe("UsersPage (1:N Users & Subscriptions) and DropdownMenu", () => {
       <SafeQrImage qrSvg={'<svg onload="alert(1)"></svg>'} alt="bad" />
     );
     expect(badQrHtml).not.toContain("data:image/svg+xml");
+
+    // Relative subscription URL warns the operator that Subscription Base URL is not set.
+    const relativeLinksHtml = renderToStaticMarkup(
+      <UsersPage
+        api={stubApi}
+        initialUsers={SAMPLE_USERS}
+        initialSubscriptions={SAMPLE_SUBSCRIPTIONS}
+        initialSlots={SAMPLE_SLOTS}
+        initialLinksModal={{
+          subscription: SAMPLE_SUBSCRIPTIONS[0],
+          data: {
+            ...subData,
+            sub_url: "/edge-sub/token-7"
+          }
+        }}
+      />
+    );
+    expect(relativeLinksHtml).toContain("Subscription Base URL is not set");
   });
 });
 
 describe("UpstreamsPage & NodesPage", () => {
-  it("renders UpstreamsPage with slot labels, rename action, probe telemetry, and rollback", () => {
+  it("renders UpstreamsPage with slot labels, auto-profile modal, probe telemetry, and rollback", () => {
+    expect(computeNextProfileSlot([])).toBe(1);
+    expect(computeNextProfileSlot([SAMPLE_SLOTS[0]])).toBe(1);
+    expect(computeNextProfileSlot(SAMPLE_SLOTS)).toBe(2);
+    expect(computeNextProfileSlot([SAMPLE_SLOTS[0], { ...SAMPLE_SLOTS[1], slot: 4 }])).toBe(5);
+
     const html = renderToStaticMarkup(
-      <UpstreamsPage api={stubApi} initialSlots={SAMPLE_SLOTS} />
+      <UpstreamsPage api={stubApi} initialSlots={SAMPLE_SLOTS} initialAddModalOpen={true} />
     );
     expect(html).toContain("Direct (Server IP)");
     expect(html).toContain("NL Residential");
@@ -931,11 +1193,14 @@ describe("UpstreamsPage & NodesPage", () => {
     expect(html).toContain("42 ms");
     expect(html).toContain("198.51.100.44");
     expect(html).toContain("Rollback");
+    expect(html).toContain("+ Create new egress profile");
+    expect(html).toContain('id="wg-up-profile-name"');
+    expect(html).not.toContain("Egress Profile (&gt;= 1)");
     expect(html).not.toContain("Slot 0");
     expect(html).not.toContain("Slot 1");
   });
 
-  it("renders NodesPage without Telegram/Backup buttons or Audit log, and handles REALITY keygen", async () => {
+  it("renders NodesPage with public_domain field, no Telegram/Backup/Audit, and handles REALITY keygen", async () => {
     const html = renderToStaticMarkup(
       <NodesPage
         api={stubApi}
@@ -945,6 +1210,8 @@ describe("UpstreamsPage & NodesPage", () => {
     );
     expect(html).toContain("Cluster Nodes");
     expect(html).toContain("relay-1");
+    expect(html).toContain("relay.example.com");
+    expect(html).toContain('id="wg-node-domain"');
     expect(html).toContain("exit-1");
     expect(html).toContain("Sync");
     expect(html).toContain("Restart");
@@ -952,11 +1219,15 @@ describe("UpstreamsPage & NodesPage", () => {
     expect(html).not.toContain("Download Backup");
     expect(html).not.toContain("Test Telegram");
     expect(html).not.toContain("Audit Log");
+    expect(html).not.toContain("<select");
 
     const draft = nodeToFormState(SAMPLE_NODES[0]);
+    expect(draft.public_domain).toBe("relay.example.com");
+    draft.public_domain = "";
     draft.reality_dest = "";
     draft.target_exit_node_id = "";
     const patchPayload = buildNodePayload(draft, { "1": 8446 }, SAMPLE_NODES[0]);
+    expect(patchPayload.public_domain).toBe("");
     expect(patchPayload.reality_dest).toBe("");
     expect(patchPayload.target_exit_node_id).toBeNull();
 
@@ -1545,8 +1816,9 @@ describe("IpProvidersPage (IP Health, Rotation Wizard, Separated VM/DNS Provider
     expect(vmPluginHtml).toContain('id="wg-prov-key-api_token"');
     expect(vmPluginHtml).toContain('type="password"');
     expect(vmPluginHtml).toContain('id="wg-prov-key-region"');
-    expect(vmPluginHtml).toContain('<option value="eu-central">eu-central</option>');
-    expect(vmPluginHtml).toContain('<option value="us-east">us-east</option>');
+    expect(vmPluginHtml).toContain('role="option" data-value="eu-central"');
+    expect(vmPluginHtml).toContain('role="option" data-value="us-east"');
+    expect(vmPluginHtml).not.toContain("<select");
     expect(vmPluginHtml).toContain('id="wg-prov-key-endpoint"');
     expect(vmPluginHtml).toContain('placeholder="https://api.example.com"');
     expect(vmPluginHtml).toContain("required");

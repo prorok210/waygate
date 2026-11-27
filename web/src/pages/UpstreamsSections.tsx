@@ -2,7 +2,9 @@ import { useState, type FormEvent } from "react";
 import type { ProbeResultDTO, SlotDTO, SlotMode, UpstreamDTO } from "../api/types";
 import { EditIcon, PlusIcon, UndoIcon } from "../components/Icons";
 import { Modal } from "../components/Modal";
+import { Select, type SelectOption } from "../components/Select";
 import { useI18n } from "../i18n";
+import { NEW_PROFILE_VALUE } from "./upstreamsHelpers";
 import { formatDateTime, formatRtt } from "../utils/format";
 
 function slotModeBadge(mode: SlotMode): string {
@@ -391,11 +393,14 @@ export function SlotCard({
 
 interface AddUpstreamModalProps {
   open: boolean;
-  targetSlot: string;
+  slots: SlotDTO[];
+  targetProfile: string;
+  profileName: string;
   upstreamName: string;
   rawConfig: string;
   submitting: boolean;
-  onTargetSlotChange: (val: string) => void;
+  onTargetProfileChange: (val: string) => void;
+  onProfileNameChange: (val: string) => void;
   onUpstreamNameChange: (val: string) => void;
   onRawConfigChange: (val: string) => void;
   onClose: () => void;
@@ -404,33 +409,77 @@ interface AddUpstreamModalProps {
 
 export function AddUpstreamModal({
   open,
-  targetSlot,
+  slots,
+  targetProfile,
+  profileName,
   upstreamName,
   rawConfig,
   submitting,
-  onTargetSlotChange,
+  onTargetProfileChange,
+  onProfileNameChange,
   onUpstreamNameChange,
   onRawConfigChange,
   onClose,
   onSubmit
 }: AddUpstreamModalProps) {
   const { t } = useI18n();
+  const customSlots = slots.filter((s) => s.slot >= 1).sort((a, b) => a.slot - b.slot);
+  const isNewProfile = targetProfile === NEW_PROFILE_VALUE;
+
+  const profileOptions: SelectOption[] = [
+    {
+      value: NEW_PROFILE_VALUE,
+      label: t("upstreams.createNewProfileOption"),
+      badge: t("upstreams.createNewProfileBadge")
+    },
+    ...customSlots.map((slot) => ({
+      value: String(slot.slot),
+      label: slot.label.trim() || t("upstreams.defaultProfileTitle", { slot: slot.slot }),
+      badge: `#${slot.slot}`
+    }))
+  ];
+
   return (
     <Modal open={open} title={t("upstreams.modalTitle")} onClose={onClose}>
       <form className="wg-form" onSubmit={onSubmit}>
-        <div className="wg-form-row">
-          <div className="wg-field">
-            <label htmlFor="wg-up-slot">{t("upstreams.fieldSlotNumber")}</label>
-            <input
-              id="wg-up-slot"
-              className="wg-input"
-              type="number"
-              min={1}
-              required
-              value={targetSlot}
-              onChange={(e) => onTargetSlotChange(e.target.value)}
-            />
+        <div className="wg-field">
+          <label htmlFor="wg-up-slot">{t("upstreams.fieldTargetProfile")}</label>
+          <Select
+            id="wg-up-slot"
+            value={targetProfile}
+            options={profileOptions}
+            onChange={onTargetProfileChange}
+          />
+          {isNewProfile ? (
+            <span className="wg-field-hint">{t("upstreams.fieldProfileNameHint")}</span>
+          ) : null}
+        </div>
+
+        {isNewProfile ? (
+          <div className="wg-form-row">
+            <div className="wg-field">
+              <label htmlFor="wg-up-profile-name">{t("upstreams.fieldProfileName")}</label>
+              <input
+                id="wg-up-profile-name"
+                className="wg-input"
+                maxLength={64}
+                value={profileName}
+                onChange={(e) => onProfileNameChange(e.target.value)}
+                placeholder={t("upstreams.fieldProfileNamePlaceholder")}
+              />
+            </div>
+            <div className="wg-field">
+              <label htmlFor="wg-up-name">{t("upstreams.fieldName")}</label>
+              <input
+                id="wg-up-name"
+                className="wg-input"
+                value={upstreamName}
+                onChange={(e) => onUpstreamNameChange(e.target.value)}
+                placeholder={t("upstreams.fieldNamePlaceholder")}
+              />
+            </div>
           </div>
+        ) : (
           <div className="wg-field">
             <label htmlFor="wg-up-name">{t("upstreams.fieldName")}</label>
             <input
@@ -441,7 +490,7 @@ export function AddUpstreamModal({
               placeholder={t("upstreams.fieldNamePlaceholder")}
             />
           </div>
-        </div>
+        )}
 
         <div className="wg-field">
           <label htmlFor="wg-up-raw">{t("upstreams.fieldRawConfig")}</label>

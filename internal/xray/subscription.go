@@ -92,7 +92,7 @@ func resolveSubscriptionOptions(opts SubscriptionOptions) SubscriptionOptions {
 
 func partitionSubscriptionNodes(nodes []NodeConfig) (relays, exits []NodeConfig) {
 	for _, n := range nodes {
-		if !n.Enabled || (n.PublicIPv4 == "" && n.PublicIPv6 == "") {
+		if !n.Enabled || (n.PublicIPv4 == "" && n.PublicIPv6 == "" && strings.TrimSpace(n.PublicDomain) == "") {
 			continue
 		}
 		if _, err := NormalizeClientTransport(n.ClientTransport); err != nil {
@@ -179,64 +179,51 @@ func buildNodeEndpoints(
 	slot int,
 	opts SubscriptionOptions,
 ) []SubscriptionEndpoint {
-	transport := ClientTransportXHTTP
-	flow := ""
-	epXHTTPPath := opts.XHTTPPath
-	epXHTTPMode := opts.XHTTPMode
-	epXPadding := opts.XPaddingBytes
+	base := SubscriptionEndpoint{
+		Label:         baseLabel,
+		NodeName:      node.Name,
+		Role:          node.Role,
+		Port:          port,
+		SNI:           node.RealitySNI,
+		PublicKey:     node.RealityPublicKey,
+		ShortID:       node.RealityShortID,
+		Fingerprint:   opts.Fingerprint,
+		Transport:     ClientTransportXHTTP,
+		XHTTPPath:     opts.XHTTPPath,
+		XHTTPMode:     opts.XHTTPMode,
+		XPaddingBytes: opts.XPaddingBytes,
+		Slot:          slot,
+	}
 	if node.ClientTransport == ClientTransportVision {
-		transport = "tcp"
-		flow = VLESSFlowVision
-		epXHTTPPath = ""
-		epXHTTPMode = ""
-		epXPadding = ""
+		base.Transport = "tcp"
+		base.Flow = VLESSFlowVision
+		base.XHTTPPath = ""
+		base.XHTTPMode = ""
+		base.XPaddingBytes = ""
+	}
+
+	if domain := strings.TrimSpace(node.PublicDomain); domain != "" {
+		ep := base
+		ep.Host = domain
+		return []SubscriptionEndpoint{ep}
 	}
 
 	dualStack := node.PublicIPv4 != "" && node.PublicIPv6 != ""
 	var out []SubscriptionEndpoint
 	if node.PublicIPv4 != "" {
-		out = append(out, SubscriptionEndpoint{
-			Label:         baseLabel,
-			NodeName:      node.Name,
-			Role:          node.Role,
-			Host:          node.PublicIPv4,
-			Port:          port,
-			SNI:           node.RealitySNI,
-			PublicKey:     node.RealityPublicKey,
-			ShortID:       node.RealityShortID,
-			Fingerprint:   opts.Fingerprint,
-			Transport:     transport,
-			Flow:          flow,
-			XHTTPPath:     epXHTTPPath,
-			XHTTPMode:     epXHTTPMode,
-			XPaddingBytes: epXPadding,
-			Slot:          slot,
-			Family:        "ipv4",
-		})
+		ep := base
+		ep.Host = node.PublicIPv4
+		ep.Family = "ipv4"
+		out = append(out, ep)
 	}
 	if node.PublicIPv6 != "" {
-		v6Label := baseLabel
+		ep := base
 		if dualStack {
-			v6Label = baseLabel + " (IPv6)"
+			ep.Label = baseLabel + " (IPv6)"
 		}
-		out = append(out, SubscriptionEndpoint{
-			Label:         v6Label,
-			NodeName:      node.Name,
-			Role:          node.Role,
-			Host:          node.PublicIPv6,
-			Port:          port,
-			SNI:           node.RealitySNI,
-			PublicKey:     node.RealityPublicKey,
-			ShortID:       node.RealityShortID,
-			Fingerprint:   opts.Fingerprint,
-			Transport:     transport,
-			Flow:          flow,
-			XHTTPPath:     epXHTTPPath,
-			XHTTPMode:     epXHTTPMode,
-			XPaddingBytes: epXPadding,
-			Slot:          slot,
-			Family:        "ipv6",
-		})
+		ep.Host = node.PublicIPv6
+		ep.Family = "ipv6"
+		out = append(out, ep)
 	}
 	return out
 }

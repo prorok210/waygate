@@ -2,6 +2,7 @@ import type { Dispatch, FormEvent, SetStateAction } from "react";
 import type { ClientTransport, NodeDTO, NodeRole, RealityMode } from "../api/types";
 import { KeyIcon, PlusIcon, RefreshIcon } from "../components/Icons";
 import { Modal } from "../components/Modal";
+import { Select } from "../components/Select";
 import { useI18n } from "../i18n";
 import { formatDateTime, shortHash } from "../utils/format";
 import type { NodeFormState } from "./nodesAuditHelpers";
@@ -67,6 +68,11 @@ function NodeTableRow({
       </td>
       <td className="wg-small wg-mono">
         <div>{node.agent_addr}</div>
+        {node.public_domain ? (
+          <div>
+            <span className="wg-badge wg-badge-info">{node.public_domain}</span>
+          </div>
+        ) : null}
         {node.public_ipv4 ? <div>v4: {node.public_ipv4}</div> : null}
         {node.public_ipv6 ? <div>v6: {node.public_ipv6}</div> : null}
       </td>
@@ -220,94 +226,21 @@ interface NodeFormFieldsProps {
   hasUnknownSelectedExit: boolean;
 }
 
-function NodeIdentityAndNetworkFields({
+function NodeNetworkAddressFields({
   nodeForm,
-  setNodeForm,
-  selectableExitNodes,
-  hasUnknownSelectedExit
-}: NodeFormFieldsProps) {
+  setNodeForm
+}: {
+  nodeForm: NodeFormState;
+  setNodeForm: Dispatch<SetStateAction<NodeFormState>>;
+}) {
   const { t } = useI18n();
+  const canCopySni =
+    nodeForm.reality_mode === "self_steal" &&
+    Boolean(nodeForm.reality_sni.trim()) &&
+    nodeForm.public_domain.trim() !== nodeForm.reality_sni.trim();
+
   return (
     <>
-      <div className="wg-form-row">
-        <div className="wg-field">
-          <label htmlFor="wg-node-name">{t("nodes.fieldName")}</label>
-          <input
-            id="wg-node-name"
-            className="wg-input"
-            required
-            value={nodeForm.name}
-            onChange={(e) => setNodeForm({ ...nodeForm, name: e.target.value })}
-            placeholder={t("nodes.fieldNamePlaceholder")}
-          />
-        </div>
-        <div className="wg-field">
-          <label htmlFor="wg-node-role">{t("nodes.fieldRole")}</label>
-          <select
-            id="wg-node-role"
-            className="wg-select"
-            value={nodeForm.role}
-            onChange={(e) => {
-              const nextRole = e.target.value as NodeRole;
-              setNodeForm((prev) => ({
-                ...prev,
-                role: nextRole,
-                target_exit_node_id: nextRole === "exit" ? "" : prev.target_exit_node_id
-              }));
-            }}
-          >
-            <option value="relay">{t("nodes.roleRelay")}</option>
-            <option value="exit">{t("nodes.roleExit")}</option>
-          </select>
-        </div>
-      </div>
-
-      <div className="wg-form-row">
-        <div className="wg-field">
-          <label htmlFor="wg-node-transport">{t("nodes.fieldTransport")}</label>
-          <select
-            id="wg-node-transport"
-            className="wg-select"
-            value={nodeForm.client_transport}
-            onChange={(e) =>
-              setNodeForm({
-                ...nodeForm,
-                client_transport: e.target.value as ClientTransport
-              })
-            }
-          >
-            <option value="xhttp">{t("nodes.transportXhttp")}</option>
-            <option value="vision">{t("nodes.transportVision")}</option>
-          </select>
-        </div>
-        {nodeForm.role === "relay" ? (
-          <div className="wg-field">
-            <label htmlFor="wg-node-target-exit">{t("nodes.fieldTargetExit")}</label>
-            <select
-              id="wg-node-target-exit"
-              className="wg-select"
-              value={nodeForm.target_exit_node_id}
-              onChange={(e) =>
-                setNodeForm({ ...nodeForm, target_exit_node_id: e.target.value })
-              }
-            >
-              <option value="">{t("nodes.targetExitAuto")}</option>
-              {selectableExitNodes.map((exitNode) => (
-                <option key={exitNode.id} value={String(exitNode.id)}>
-                  {exitNode.name}
-                  {exitNode.enabled ? "" : ` (${t("common.disabled")})`}
-                </option>
-              ))}
-              {hasUnknownSelectedExit ? (
-                <option value={nodeForm.target_exit_node_id}>
-                  Exit #{nodeForm.target_exit_node_id}
-                </option>
-              ) : null}
-            </select>
-          </div>
-        ) : null}
-      </div>
-
       <div className="wg-field">
         <label htmlFor="wg-node-agent">{t("nodes.fieldAgentAddr")}</label>
         <input
@@ -342,6 +275,124 @@ function NodeIdentityAndNetworkFields({
           />
         </div>
       </div>
+
+      <div className="wg-field">
+        <label htmlFor="wg-node-domain">{t("nodes.fieldPublicDomain")}</label>
+        <div className="wg-field-inline">
+          <input
+            id="wg-node-domain"
+            className="wg-input wg-mono"
+            value={nodeForm.public_domain}
+            onChange={(e) => setNodeForm({ ...nodeForm, public_domain: e.target.value })}
+            placeholder={t("nodes.fieldPublicDomainPlaceholder")}
+          />
+          {canCopySni ? (
+            <button
+              type="button"
+              className="wg-btn wg-btn-sm"
+              onClick={() =>
+                setNodeForm({ ...nodeForm, public_domain: nodeForm.reality_sni.trim() })
+              }
+            >
+              {t("nodes.copyFromSni")}
+            </button>
+          ) : null}
+        </div>
+        <span className="wg-field-hint">{t("nodes.fieldPublicDomainHint")}</span>
+      </div>
+    </>
+  );
+}
+
+function NodeIdentityAndNetworkFields({
+  nodeForm,
+  setNodeForm,
+  selectableExitNodes,
+  hasUnknownSelectedExit
+}: NodeFormFieldsProps) {
+  const { t } = useI18n();
+  return (
+    <>
+      <div className="wg-form-row">
+        <div className="wg-field">
+          <label htmlFor="wg-node-name">{t("nodes.fieldName")}</label>
+          <input
+            id="wg-node-name"
+            className="wg-input"
+            required
+            value={nodeForm.name}
+            onChange={(e) => setNodeForm({ ...nodeForm, name: e.target.value })}
+            placeholder={t("nodes.fieldNamePlaceholder")}
+          />
+        </div>
+        <div className="wg-field">
+          <label htmlFor="wg-node-role">{t("nodes.fieldRole")}</label>
+          <Select
+            id="wg-node-role"
+            value={nodeForm.role}
+            options={[
+              { value: "relay", label: t("nodes.roleRelay") },
+              { value: "exit", label: t("nodes.roleExit") }
+            ]}
+            onChange={(val) => {
+              const nextRole = val as NodeRole;
+              setNodeForm((prev) => ({
+                ...prev,
+                role: nextRole,
+                target_exit_node_id: nextRole === "exit" ? "" : prev.target_exit_node_id
+              }));
+            }}
+          />
+        </div>
+      </div>
+
+      <div className="wg-form-row">
+        <div className="wg-field">
+          <label htmlFor="wg-node-transport">{t("nodes.fieldTransport")}</label>
+          <Select
+            id="wg-node-transport"
+            value={nodeForm.client_transport}
+            options={[
+              { value: "xhttp", label: t("nodes.transportXhttp") },
+              { value: "vision", label: t("nodes.transportVision") }
+            ]}
+            onChange={(val) =>
+              setNodeForm({
+                ...nodeForm,
+                client_transport: val as ClientTransport
+              })
+            }
+          />
+        </div>
+        {nodeForm.role === "relay" ? (
+          <div className="wg-field">
+            <label htmlFor="wg-node-target-exit">{t("nodes.fieldTargetExit")}</label>
+            <Select
+              id="wg-node-target-exit"
+              value={nodeForm.target_exit_node_id}
+              options={[
+                { value: "", label: t("nodes.targetExitAuto") },
+                ...selectableExitNodes.map((exitNode) => ({
+                  value: String(exitNode.id),
+                  label: exitNode.name,
+                  badge: exitNode.enabled ? undefined : t("common.disabled")
+                })),
+                ...(hasUnknownSelectedExit
+                  ? [
+                      {
+                        value: nodeForm.target_exit_node_id,
+                        label: `Exit #${nodeForm.target_exit_node_id}`
+                      }
+                    ]
+                  : [])
+              ]}
+              onChange={(val) => setNodeForm({ ...nodeForm, target_exit_node_id: val })}
+            />
+          </div>
+        ) : null}
+      </div>
+
+      <NodeNetworkAddressFields nodeForm={nodeForm} setNodeForm={setNodeForm} />
     </>
   );
 }
@@ -365,17 +416,15 @@ function NodeRealityAndPortsFields({
       <div className="wg-form-row">
         <div className="wg-field">
           <label htmlFor="wg-node-rmode">{t("nodes.fieldRealityMode")}</label>
-          <select
+          <Select
             id="wg-node-rmode"
-            className="wg-select"
             value={nodeForm.reality_mode}
-            onChange={(e) =>
-              setNodeForm({ ...nodeForm, reality_mode: e.target.value as RealityMode })
-            }
-          >
-            <option value="self_steal">{t("nodes.realitySelfSteal")}</option>
-            <option value="external">{t("nodes.realityExternal")}</option>
-          </select>
+            options={[
+              { value: "self_steal", label: t("nodes.realitySelfSteal") },
+              { value: "external", label: t("nodes.realityExternal") }
+            ]}
+            onChange={(val) => setNodeForm({ ...nodeForm, reality_mode: val as RealityMode })}
+          />
         </div>
         <div className="wg-field">
           <label htmlFor="wg-node-sni">{t("nodes.fieldRealitySni")}</label>

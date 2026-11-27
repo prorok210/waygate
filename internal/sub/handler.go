@@ -103,6 +103,53 @@ func validateBaseURL(baseURL string) (string, error) {
 	return scheme + "://" + u.Host, nil
 }
 
+// deriveRequestBaseURL infers a validated http(s)://host origin from the incoming
+// subscription request when no explicit SubBaseURL is configured. Forwarded proxy
+// headers are honored strictly when trustProxy is enabled and the immediate peer
+// RemoteAddr is loopback.
+func deriveRequestBaseURL(r *http.Request, trustProxy bool) string {
+	if r == nil {
+		return ""
+	}
+	scheme := "http"
+	if r.TLS != nil {
+		scheme = "https"
+	}
+	host := strings.TrimSpace(r.Host)
+
+	remoteIP := parseRemoteIP(r.RemoteAddr)
+	if trustProxy && remoteIP.IsValid() && remoteIP.IsLoopback() {
+		if proto := firstCSVToken(r.Header.Get("X-Forwarded-Proto")); proto != "" {
+			lowerProto := strings.ToLower(proto)
+			if lowerProto == "https" || lowerProto == "http" {
+				scheme = lowerProto
+			}
+		}
+		if fwdHost := firstCSVToken(r.Header.Get("X-Forwarded-Host")); fwdHost != "" {
+			host = fwdHost
+		}
+	}
+
+	if host == "" {
+		return ""
+	}
+	normalized, err := validateBaseURL(scheme + "://" + host)
+	if err != nil {
+		return ""
+	}
+	return normalized
+}
+
+func firstCSVToken(raw string) string {
+	if raw == "" {
+		return ""
+	}
+	if idx := strings.IndexByte(raw, ','); idx >= 0 {
+		raw = raw[:idx]
+	}
+	return strings.TrimSpace(raw)
+}
+
 // WithDynamicConfig attaches a callback evaluated on each subscription request to
 // supply live-updated BaseURL, Prefix, and PageConfig without restarting the listener.
 func WithDynamicConfig(fn func() DynamicHandlerConfig) Option {
@@ -305,6 +352,10 @@ func (h *subHandler) resolveRuntimeConfig(w http.ResponseWriter, r *http.Request
 			return resolvedRuntimeConfig{}, false
 		}
 		resolved.baseURL = normBase
+	} else {
+		// Dynamic config is authoritative: clearing BaseURL at runtime disables any
+		// static startup WithBaseURL so prepareProfileCopy derives from the request.
+		resolved.baseURL = ""
 	}
 	if dyn.PageConfig != nil {
 		cp := *dyn.PageConfig
@@ -314,6 +365,29 @@ func (h *subHandler) resolveRuntimeConfig(w http.ResponseWriter, r *http.Request
 		resolved.pageConfig = &cp
 	}
 	return resolved, true
+}
+
+func (h *subHandler) prepareProfileCopy(
+	r *http.Request,
+	profile *Profile,
+	runtimeCfg resolvedRuntimeConfig,
+	token string,
+) Profile {
+	// Copy the Profile struct by value to avoid mutating provider-owned memory.
+	profileCopy := *profile
+	if profileCopy.SubscriptionURL == "" {
+		effectiveBase := runtimeCfg.baseURL
+		if effectiveBase == "" {
+			effectiveBase = deriveRequestBaseURL(r, h.trustProxy)
+		}
+		if effectiveBase != "" {
+			profileCopy.SubscriptionURL = effectiveBase + runtimeCfg.routePrefix + token
+		}
+	}
+	if profileCopy.PageConfig == nil && runtimeCfg.pageConfig != nil {
+		profileCopy.PageConfig = runtimeCfg.pageConfig
+	}
+	return profileCopy
 }
 
 func (h *subHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -346,14 +420,7 @@ func (h *subHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	now := h.clock()
-	// Copy the Profile struct by value to avoid mutating provider-owned memory.
-	profileCopy := *profile
-	if profileCopy.SubscriptionURL == "" && runtimeCfg.baseURL != "" {
-		profileCopy.SubscriptionURL = runtimeCfg.baseURL + runtimeCfg.routePrefix + token
-	}
-	if profileCopy.PageConfig == nil && runtimeCfg.pageConfig != nil {
-		profileCopy.PageConfig = runtimeCfg.pageConfig
-	}
+	profileCopy := h.prepareProfileCopy(r, profile, runtimeCfg, token)
 
 	format, err := ResolveFormatForProfile(r, &profileCopy)
 	if err != nil {

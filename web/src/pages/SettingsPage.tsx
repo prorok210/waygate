@@ -3,7 +3,6 @@ import type { WaygateApiClient } from "../api/client";
 import type {
   AdminAccountDTO,
   AdminDTO,
-  AuditLogDTO,
   GeneralSettingsDTO,
   HealthResponse,
   SessionInfoDTO,
@@ -14,13 +13,13 @@ import type {
 import { SecuritySettingsPanel } from "../components/AuthViews";
 import { useI18n } from "../i18n";
 import { SettingsAdminsTab } from "./SettingsAdminsTab";
-import { SettingsBackupAuditTab } from "./SettingsBackupAuditTab";
+import { SettingsBackupTab } from "./SettingsBackupTab";
 import { SettingsGeneralTab } from "./SettingsGeneralTab";
 import { SettingsSubPageTab } from "./SettingsSubPageTab";
 import { SettingsTelegramTab } from "./SettingsTelegramTab";
 
 export type SettingsTab =
-  "general" | "telegram" | "subscription-page" | "admins" | "security" | "backup-audit";
+  "general" | "telegram" | "subscription-page" | "admins" | "security" | "backup";
 
 interface SettingsPageProps {
   api: WaygateApiClient;
@@ -36,7 +35,6 @@ interface SettingsPageProps {
   initialAdmins?: AdminAccountDTO[];
   initialSetupData?: TOTPSetupResponse | null;
   initialSessions?: SessionInfoDTO[];
-  initialAudit?: AuditLogDTO[];
 }
 
 export function SettingsPage(props: SettingsPageProps) {
@@ -55,7 +53,7 @@ export function SettingsPage(props: SettingsPageProps) {
     { id: "subscription-page", label: t("settings.tabs.subscriptionPage") },
     { id: "admins", label: t("settings.tabs.admins") },
     { id: "security", label: t("settings.tabs.security") },
-    { id: "backup-audit", label: t("settings.tabs.backupAudit") }
+    { id: "backup", label: t("settings.tabs.backup") }
   ];
 
   return (
@@ -113,9 +111,7 @@ export function SettingsPage(props: SettingsPageProps) {
         />
       ) : null}
 
-      {currentTab === "backup-audit" ? (
-        <SettingsBackupAuditTab api={props.api} initialAudit={props.initialAudit} />
-      ) : null}
+      {currentTab === "backup" ? <SettingsBackupTab api={props.api} /> : null}
     </div>
   );
 }

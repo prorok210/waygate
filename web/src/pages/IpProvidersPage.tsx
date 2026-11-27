@@ -251,7 +251,18 @@ function useRotationPlanForm(
   const [planNewIpv6, setPlanNewIpv6] = useState("");
   const [planAllocateIpv4, setPlanAllocateIpv4] = useState(false);
   const [planAllocateIpv6, setPlanAllocateIpv6] = useState(false);
-  const [planDomain, setPlanDomain] = useState("");
+  const [planDomain, setPlanDomain] = useState(
+    () => state.nodes.find((n) => String(n.id) === state.planNodeId)?.public_domain ?? ""
+  );
+
+  function handleSelectPlanNode(nextNodeId: string) {
+    const prevNode = state.nodes.find((n) => String(n.id) === state.planNodeId);
+    const nextNode = state.nodes.find((n) => String(n.id) === nextNodeId);
+    state.setPlanNodeId(nextNodeId);
+    if (!planDomain.trim() || planDomain.trim() === (prevNode?.public_domain ?? "")) {
+      setPlanDomain(nextNode?.public_domain ?? "");
+    }
+  }
 
   const selectedIpProvider = useMemo(
     () => state.vmProviders.find((p) => String(p.id) === planProviderId) ?? null,
@@ -327,6 +338,7 @@ function useRotationPlanForm(
     planDomain,
     setPlanDomain,
     canAllocateCloudIp,
+    handleSelectPlanNode,
     handleSelectIpProvider,
     handlePlanRotation
   };
@@ -504,7 +516,7 @@ function RotationWizardSection({
         planDomain={plan.planDomain}
         canAllocateCloudIp={plan.canAllocateCloudIp}
         submitting={busyKey === "rot-plan"}
-        onPlanNodeIdChange={state.setPlanNodeId}
+        onPlanNodeIdChange={plan.handleSelectPlanNode}
         onPlanProviderIdChange={plan.handleSelectIpProvider}
         onPlanDnsProviderIdChange={plan.setPlanDnsProviderId}
         onPlanNewIpv4Change={plan.setPlanNewIpv4}

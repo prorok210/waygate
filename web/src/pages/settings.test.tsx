@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { WaygateApiClient } from "../api/client";
 import type { AdminAccountDTO, AdminDTO, AuditLogDTO } from "../api/types";
 import { I18nProvider } from "../i18n";
+import { AuditLogPage } from "./AuditLogPage";
 import { SettingsPage } from "./SettingsPage";
 
 const stubApi = new WaygateApiClient({
@@ -68,12 +69,36 @@ describe("SettingsPage (all 6 tabs)", () => {
     expect(html).toContain("Waygate Edge");
     expect(html).toContain('max="720"');
     expect(html).toContain("placeholder");
+    expect(html).toContain("Use current URL");
     expect(html).toContain("1.4.0");
     expect(html).toContain("abc1234");
+    expect(html).not.toContain('id="wg-gen-url" class="wg-input wg-mono" required');
+
+    // Empty sub_base_url shows calm auto-detect info instead of placeholder warning.
+    const autoDetectHtml = renderToStaticMarkup(
+      <SettingsPage
+        api={stubApi}
+        admin={CURRENT_ADMIN}
+        health={null}
+        onAdminUpdated={() => undefined}
+        activeSubTab="general"
+        initialGeneralSettings={{
+          profile_title: "Waygate Edge",
+          profile_update_hours: 12,
+          sub_base_url: "",
+          sub_base_url_placeholder: true,
+          sub_prefix: "edge-sub",
+          default_relay_label: "Relay",
+          default_exit_label: "Exit"
+        }}
+      />
+    );
+    expect(autoDetectHtml).toContain("Auto-detect mode is active");
+    expect(autoDetectHtml).not.toContain("Subscription base URL is currently a placeholder");
   });
 
-  it("renders Telegram tab with configured token badge, clear token toggle, and Send Test Message", () => {
-    const html = renderToStaticMarkup(
+  it("renders Telegram tab with configured token badge, collapsed advanced URL for default API, and open advanced section for custom URL", () => {
+    const defaultApiHtml = renderToStaticMarkup(
       <SettingsPage
         api={stubApi}
         admin={CURRENT_ADMIN}
@@ -88,14 +113,61 @@ describe("SettingsPage (all 6 tabs)", () => {
         }}
       />
     );
-    expect(html).toContain("Telegram Notifications &amp; Bot");
-    expect(html).toContain("Configured");
-    expect(html).toContain("Clear stored bot token");
-    expect(html).toContain("123456789");
-    expect(html).toContain("Send Test Message");
+    expect(defaultApiHtml).toContain("Telegram Notifications &amp; Bot");
+    expect(defaultApiHtml).toContain("Configured");
+    expect(defaultApiHtml).toContain("Clear stored bot token");
+    expect(defaultApiHtml).toContain("123456789");
+    expect(defaultApiHtml).toContain("Advanced settings");
+    expect(defaultApiHtml).toContain('<details class="wg-details">');
+    expect(defaultApiHtml).toContain("Send Test Message");
+
+    const customApiHtml = renderToStaticMarkup(
+      <SettingsPage
+        api={stubApi}
+        admin={CURRENT_ADMIN}
+        health={null}
+        onAdminUpdated={() => undefined}
+        activeSubTab="telegram"
+        initialTelegramSettings={{
+          enabled: true,
+          bot_token_configured: true,
+          allowed_chat_ids: [123456789],
+          api_base_url: "https://tg-proxy.example.com"
+        }}
+      />
+    );
+    expect(customApiHtml).toContain('<details class="wg-details" open="">');
+    expect(customApiHtml).toContain("https://tg-proxy.example.com");
   });
 
-  it("renders Subscription Page tab with branding fields, app checkboxes, template chips, and sandboxed preview iframe", () => {
+  it("renders Subscription Page tab with progressive disclosure for custom HTML and custom Select controls", () => {
+    const disabledCustomHtml = renderToStaticMarkup(
+      <SettingsPage
+        api={stubApi}
+        admin={CURRENT_ADMIN}
+        health={null}
+        onAdminUpdated={() => undefined}
+        activeSubTab="subscription-page"
+        initialSubPageSettings={{
+          title: "My VPN",
+          subtitle: "Fast private access",
+          support_url: "https://t.me/support",
+          announcement: "",
+          default_lang: "en",
+          default_theme: "system",
+          enabled_apps: ["happ", "v2rayng"],
+          custom_template_enabled: false,
+          custom_template_html: "",
+          using_template_file: false
+        }}
+      />
+    );
+    expect(disabledCustomHtml).toContain("Quick-Import Buttons");
+    expect(disabledCustomHtml).toContain("Does not block or restrict any VPN app");
+    expect(disabledCustomHtml).not.toContain('id="wg-sp-html"');
+    expect(disabledCustomHtml).not.toContain("Load starter template");
+    expect(disabledCustomHtml).not.toContain("<select");
+
     const html = renderToStaticMarkup(
       <SettingsPage
         api={stubApi}
@@ -121,10 +193,37 @@ describe("SettingsPage (all 6 tabs)", () => {
     expect(html).toContain("Subscription Page Branding");
     expect(html).toContain("My VPN");
     expect(html).toContain("Clash / Mihomo");
+    expect(html).toContain("Load starter template");
     expect(html).toContain("{{.Title}}");
     expect(html).toContain("{{.QRSVG}}");
+    expect(html).toContain('id="wg-sp-html"');
     expect(html).toContain('<iframe class="wg-preview-frame" sandbox=""');
     expect(html).toContain("Reset to Default");
+
+    // Server-side template file notice + last remaining quick-import button lock.
+    const lockedAppHtml = renderToStaticMarkup(
+      <SettingsPage
+        api={stubApi}
+        admin={CURRENT_ADMIN}
+        health={null}
+        onAdminUpdated={() => undefined}
+        activeSubTab="subscription-page"
+        initialSubPageSettings={{
+          title: "My VPN",
+          subtitle: "",
+          support_url: "",
+          announcement: "",
+          default_lang: "en",
+          default_theme: "system",
+          enabled_apps: ["happ"],
+          custom_template_enabled: false,
+          custom_template_html: "",
+          using_template_file: true
+        }}
+      />
+    );
+    expect(lockedAppHtml).toContain("server-side HTML template file is currently active");
+    expect(lockedAppHtml).toContain("wg-app-pill is-checked is-locked");
   });
 
   it("renders Admins tab disabling self-deletion and enabling deletion for other admins", () => {
@@ -146,7 +245,7 @@ describe("SettingsPage (all 6 tabs)", () => {
     expect(html).toContain("Cannot delete your own active account");
   });
 
-  it("renders Account & Security and Backup & Audit tabs cleanly in RU as well as EN", () => {
+  it("renders Account & Security, Backup tab, and standalone AuditLogPage cleanly in RU and EN", () => {
     const secHtml = renderToStaticMarkup(
       <I18nProvider initialLang="ru">
         <SettingsPage
@@ -170,14 +269,21 @@ describe("SettingsPage (all 6 tabs)", () => {
           admin={CURRENT_ADMIN}
           health={null}
           onAdminUpdated={() => undefined}
-          activeSubTab="backup-audit"
-          initialAudit={AUDIT_ENTRIES}
+          activeSubTab="backup"
         />
       </I18nProvider>
     );
     expect(backupHtml).toContain("Database Backup");
     expect(backupHtml).toContain("Download Backup");
-    expect(backupHtml).toContain("Audit Log");
-    expect(backupHtml).toContain("settings.general.update");
+    expect(backupHtml).not.toContain("Backup &amp; Audit");
+
+    const auditHtml = renderToStaticMarkup(
+      <I18nProvider initialLang="en">
+        <AuditLogPage api={stubApi} initialAudit={AUDIT_ENTRIES} />
+      </I18nProvider>
+    );
+    expect(auditHtml).toContain("Audit Log");
+    expect(auditHtml).toContain("settings.general.update");
+    expect(auditHtml).toContain("admin");
   });
 });

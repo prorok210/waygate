@@ -16,6 +16,23 @@ async function saveNamedScreenshot(
   await page.screenshot({ path: targetPath, fullPage: true });
 }
 
+async function selectCustomOption(
+  page: Page,
+  triggerSelector: string,
+  target: { value?: string; text?: string | RegExp }
+): Promise<void> {
+  const trigger = page.locator(triggerSelector);
+  await trigger.click();
+  const popover = page.locator(".wg-select-popover");
+  await expect(popover).toBeVisible();
+  const option =
+    target.value !== undefined
+      ? popover.locator(`[role="option"][data-value="${target.value}"]`)
+      : popover.locator('[role="option"]', { hasText: target.text });
+  await option.click();
+  await expect(popover).toBeHidden();
+}
+
 async function assertNoHorizontalOverflow(page: Page, label: string): Promise<void> {
   const dims = await page.evaluate(() => ({
     scrollWidth: document.documentElement.scrollWidth,
@@ -110,6 +127,7 @@ test.describe("Waygate Control Plane Chromium E2E", () => {
       "Egress & Upstreams",
       "Nodes",
       "IP & Providers",
+      "Audit Log",
       "Settings"
     ];
     for (const label of desktopNavLabels) {
@@ -207,8 +225,8 @@ test.describe("Waygate Control Plane Chromium E2E", () => {
     await expect(page.getByText('Administrator "operator" deleted.')).toBeVisible();
     await expect(page.locator("tbody tr")).toHaveCount(1);
 
-    // Settings -> Backup & Audit: download SQLite backup + verify Audit Log
-    await page.getByRole("tab", { name: "Backup & Audit" }).click();
+    // Settings -> Backup: download SQLite backup (Audit Log is now a dedicated top-level section)
+    await page.getByRole("tab", { name: "Backup", exact: true }).click();
     const downloadPromise = page.waitForEvent("download");
     await page.getByRole("button", { name: "Download Backup" }).click();
     const download = await downloadPromise;
@@ -219,10 +237,18 @@ test.describe("Waygate Control Plane Chromium E2E", () => {
       expect(header.startsWith("SQLite format 3")).toBe(true);
     }
 
+    // Standalone Audit Log top-level section
+    await page.locator("aside.wg-sidebar").getByRole("button", { name: "Audit Log" }).click();
+    await expect(page.locator("h1.wg-topbar-title")).toHaveText("Audit Log");
     const auditRows = page.locator("table.wg-table tbody tr");
     await expect(auditRows.first()).toBeVisible();
     const auditText = await page.locator("table.wg-table").innerText();
     expect(auditText).toContain("admin");
+
+    // Dashboard "View full log" navigates directly to Audit Log
+    await page.locator("aside.wg-sidebar").getByRole("button", { name: "Dashboard" }).click();
+    await page.getByRole("button", { name: "View full log" }).click();
+    await expect(page.locator("h1.wg-topbar-title")).toHaveText("Audit Log");
   });
 
   test("4. Users & Subscriptions (1:N), dropdown actions & egress slot labels", async ({
@@ -342,11 +368,14 @@ test.describe("Waygate Control Plane Chromium E2E", () => {
     const parsedSubUrl = new URL(subUrlValue);
     const liveSubUrl = `${waygate.subBaseUrl}${parsedSubUrl.pathname}`;
 
-    // Visit live Remnawave subscription page in Chromium
+    // Visit live subscription page in Chromium
     await page.goto(liveSubUrl);
     await expect(page.locator("h1")).toBeVisible();
+    await expect(page.locator("body")).toContainText("Account:");
     await expect(page.locator("body")).toContainText("alice");
+    await expect(page.locator("body")).toContainText("Device:");
     await expect(page.locator("body")).toContainText("iphone");
+    await expect(page.locator("body")).not.toContainText("Available Nodes");
     await expect(page.getByRole("heading", { name: "Quick Setup" })).toBeVisible();
     await expect(page.locator(".os-panel:visible ol.steps li").first()).not.toContainText(
       /^1\.\s/
@@ -395,7 +424,10 @@ test.describe("Waygate Control Plane Chromium E2E", () => {
     await page.getByRole("tab", { name: "Subscription Page" }).click();
 
     await page.locator("#wg-sp-title").fill("Atlas");
+    await expect(page.locator("#wg-sp-html")).toHaveCount(0);
     await page.getByLabel("Use Custom HTML Template Override").check();
+    await expect(page.locator("#wg-sp-html")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Load starter template" })).toBeVisible();
     await page
       .locator("#wg-sp-html")
       .fill("<h1>Custom Atlas {{.Username}} - {{.SubscriptionName}}</h1>");
@@ -449,7 +481,7 @@ test.describe("Waygate Control Plane Chromium E2E", () => {
     // Create manual VM provider
     await page.getByRole("button", { name: "Add VM / Cloud Provider" }).click();
     await page.locator("#wg-prov-name").fill("manual-vm-1");
-    await page.locator("#wg-prov-kind").selectOption("manual");
+    await selectCustomOption(page, "#wg-prov-kind", { value: "manual" });
     await page.getByRole("button", { name: "Save Provider" }).click();
     await expect(page.getByText('Provider "manual-vm-1" added.')).toBeVisible();
 
@@ -490,15 +522,23 @@ test.describe("Waygate Control Plane Chromium E2E", () => {
 
       await page.getByRole("button", { name: "Add VM / Cloud Provider" }).click();
       const kindSelect = page.locator("#wg-prov-kind");
-      await expect(kindSelect.locator('option[value="hetzner"]')).toHaveText(/Hetzner Cloud/);
-      await expect(kindSelect.locator('option[value="example-vm"]')).toHaveText(
+      await kindSelect.click();
+      const kindPopover = page.locator(".wg-select-popover");
+      await expect(kindPopover).toBeVisible();
+      await expect(kindPopover.locator('[role="option"][data-value="hetzner"]')).toHaveText(
+        /Hetzner Cloud/
+      );
+      await expect(kindPopover.locator('[role="option"][data-value="example-vm"]')).toHaveText(
         /Example Cloud VM Plugin.*Plugin/
       );
 
-      await kindSelect.selectOption("example-vm");
+      await kindPopover.locator('[role="option"][data-value="example-vm"]').click();
+      await expect(kindPopover).toBeHidden();
       const modal = page.locator(".wg-modal");
       await expect(modal).toContainText("Example Cloud VM Plugin");
-      await expect(modal.locator(".wg-badge", { hasText: "Plugin" })).toBeVisible();
+      await expect(
+        modal.locator(".wg-nested-panel .wg-badge", { hasText: "Plugin" })
+      ).toBeVisible();
 
       const apiTokenInput = page.locator("#wg-prov-key-api_token");
       const regionSelect = page.locator("#wg-prov-key-region");
@@ -510,7 +550,7 @@ test.describe("Waygate Control Plane Chromium E2E", () => {
 
       await page.locator("#wg-prov-name").fill("example-vm-1");
       await apiTokenInput.fill("example-vm-token-001");
-      await regionSelect.selectOption("eu-central");
+      await selectCustomOption(page, "#wg-prov-key-region", { value: "eu-central" });
       await endpointInput.fill("https://api.example.com");
       await page.getByRole("button", { name: "Save Provider" }).click();
 
@@ -531,13 +571,243 @@ test.describe("Waygate Control Plane Chromium E2E", () => {
       await expect(providersSection).not.toContainText("example-vm-1");
 
       // Selecting external VM plugin in Rotation Wizard unlocks cloud IP allocation checkboxes
-      await page
-        .locator("#wg-rot-prov")
-        .selectOption({ label: "example-vm-1 (Example Cloud VM Plugin)" });
+      await selectCustomOption(page, "#wg-rot-prov", {
+        text: /example-vm-1/
+      });
       await expect(page.locator("#wg-rot-alloc-v4")).toBeVisible();
       await expect(page.locator("#wg-rot-alloc-v6")).toBeVisible();
     } finally {
       await waygate.stop();
     }
+  });
+
+  test("8. Monitoring cluster load overview, auto-assigned egress profile & node public_domain", async ({
+    page,
+    waygate
+  }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await loginAsAdmin(page, waygate);
+
+    // Monitoring displays Cluster System Load overview card
+    await page.locator("aside.wg-sidebar").getByRole("button", { name: "Monitoring" }).click();
+    await expect(page.getByRole("heading", { name: "Cluster System Load" })).toBeVisible();
+    await expect(page.getByText("Cluster CPU Load")).toBeVisible();
+    await expect(page.getByText("Cluster Memory")).toBeVisible();
+    await expect(page.getByText("Total Traffic")).toBeVisible();
+
+    // Upstreams: create a new named egress profile without manual slot numbering
+    await page
+      .locator("aside.wg-sidebar")
+      .getByRole("button", { name: "Egress & Upstreams" })
+      .click();
+    await page.getByRole("button", { name: "Add Upstream" }).click();
+    await expect(page.locator("#wg-up-profile-name")).toBeVisible();
+    await page.locator("#wg-up-profile-name").fill("NL Residential");
+    await page.locator("#wg-up-name").fill("NL Exit 1");
+    await page.locator("#wg-up-raw").fill("socks5://user:pass@198.51.100.50:1080#nl-exit");
+    await page.getByRole("button", { name: "Save Upstream" }).click();
+    await expect(page.getByText('Upstream "NL Exit 1" (socks) added.')).toBeVisible();
+    await expect(page.locator("article.wg-card", { hasText: "NL Residential" })).toBeVisible();
+
+    // Nodes: configure an exit node + a relay node with public_domain,
+    // and verify Escape on open Select does not close the modal
+    await page.locator("aside.wg-sidebar").getByRole("button", { name: "Nodes" }).click();
+    await page.getByRole("button", { name: "Add Node" }).click();
+    await page.locator("#wg-node-role").click();
+    await expect(page.locator(".wg-select-popover")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.locator(".wg-select-popover")).toBeHidden();
+    await expect(page.locator(".wg-modal")).toBeVisible();
+
+    await selectCustomOption(page, "#wg-node-role", { value: "exit" });
+    await page.locator("#wg-node-name").fill("exit-dom");
+    await page.locator("#wg-node-agent").fill("127.0.0.1:19991");
+    await page.locator("#wg-node-ipv4").fill("203.0.113.20");
+    await page.locator("#wg-node-sni").fill("exit.example.com");
+    await page.getByRole("button", { name: "Generate Keys" }).click();
+    await expect(page.locator("#wg-node-pubkey")).not.toHaveValue("");
+    await page.getByRole("button", { name: "Save" }).click();
+    await expect(page.getByText('Node "exit-dom" created.')).toBeVisible();
+
+    await page.getByRole("button", { name: "Add Node" }).click();
+    await page.locator("#wg-node-name").fill("relay-dom");
+    await page.locator("#wg-node-agent").fill("127.0.0.1:19992");
+    await page.locator("#wg-node-ipv4").fill("198.51.100.10");
+    await page.locator("#wg-node-sni").fill("relay.example.com");
+    await page.locator("#wg-node-domain").fill("relay.example.com");
+    await page.getByRole("button", { name: "Generate Keys" }).click();
+    await expect(page.locator("#wg-node-pubkey")).not.toHaveValue("");
+    await page.getByRole("button", { name: "Save" }).click();
+    await expect(page.getByText('Node "relay-dom" created.')).toBeVisible();
+    await expect(page.locator("table.wg-table")).toContainText("relay.example.com");
+
+    // Revisit Monitoring with 2 nodes: verify cluster aggregate option and node load breakdown rows
+    await page.locator("aside.wg-sidebar").getByRole("button", { name: "Monitoring" }).click();
+    await expect(page.getByRole("heading", { name: "Cluster System Load" })).toBeVisible();
+    await expect(page.locator("tr.wg-node-load-row")).toHaveCount(2);
+    await expect(page.getByRole("combobox", { name: "Select node for charts" })).toContainText(
+      "All nodes (Cluster aggregate)"
+    );
+
+    // Verify generated VLESS subscription uses node public_domain instead of raw IP
+    await page
+      .locator("aside.wg-sidebar")
+      .getByRole("button", { name: "Users & Subscriptions" })
+      .click();
+    await page.getByRole("button", { name: "Create User" }).click();
+    await page.locator("#wg-u-username").fill("domuser");
+    await page.locator("#wg-user-init-sub-name").fill("macbook");
+    await page.getByRole("button", { name: "Save" }).click();
+    await expect(page.getByText('User "domuser" created.')).toBeVisible();
+    await page.getByRole("button", { name: "Show devices (domuser)" }).click();
+    await page
+      .locator("table.wg-table-nested tbody tr")
+      .filter({ hasText: "macbook" })
+      .first()
+      .getByRole("button", { name: "QR / Links" })
+      .click();
+    const domSubUrl = await page
+      .locator(".wg-modal input.wg-input.wg-mono")
+      .first()
+      .inputValue();
+    await page.keyboard.press("Escape");
+    const domSubPath = new URL(domSubUrl).pathname;
+    const vlessResp = await page.request.get(
+      `${waygate.subBaseUrl}${domSubPath}?format=vless`
+    );
+    expect(vlessResp.status()).toBe(200);
+    const decodedVless = Buffer.from((await vlessResp.text()).trim(), "base64").toString(
+      "utf8"
+    );
+    expect(decodedVless).toContain("@relay.example.com:");
+    expect(decodedVless).not.toContain("@198.51.100.10:");
+
+    // Telegram settings hides API Base URL inside collapsed Advanced settings
+    await page.locator("aside.wg-sidebar").getByRole("button", { name: "Settings" }).click();
+    await page.getByRole("tab", { name: "Telegram" }).click();
+    await expect(page.locator("#wg-tg-api")).toBeHidden();
+    await page.getByText("Advanced settings").click();
+    await expect(page.locator("#wg-tg-api")).toBeVisible();
+  });
+
+  test("9. Edge-case hardening: empty sub_base_url auto-derive & preview, Telegram details, SubPage guards & Select scroll/validation", async ({
+    page,
+    waygate
+  }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await loginAsAdmin(page, waygate);
+
+    // Create a user to obtain a live subscription path
+    await page
+      .locator("aside.wg-sidebar")
+      .getByRole("button", { name: "Users & Subscriptions" })
+      .click();
+    await page.getByRole("button", { name: "Create User" }).click();
+    await page.locator("#wg-u-username").fill("autourl");
+    await page.getByRole("button", { name: "Save" }).click();
+    await expect(page.getByText('User "autourl" created.')).toBeVisible();
+    await page.getByRole("button", { name: "Show devices (autourl)" }).click();
+    await page
+      .locator("table.wg-table-nested tbody tr")
+      .first()
+      .getByRole("button", { name: "QR / Links" })
+      .click();
+    const initialSubUrl = await page
+      .locator(".wg-modal input.wg-input.wg-mono")
+      .first()
+      .inputValue();
+    const subPath = new URL(initialSubUrl).pathname;
+    await page.keyboard.press("Escape");
+
+    // 1. Clear sub_base_url to "": shows auto-detect info (not placeholder warn), preview succeeds, and live sub server derives request Host
+    await page.locator("aside.wg-sidebar").getByRole("button", { name: "Settings" }).click();
+    await page.locator("#wg-gen-url").fill("");
+    await page.getByRole("button", { name: "Save" }).click();
+    await expect(page.getByText("General settings saved.")).toBeVisible();
+    await expect(page.getByText(/Auto-detect mode is active/i)).toBeVisible();
+    await expect(page.locator(".wg-banner-warn")).toHaveCount(0);
+
+    // Dashboard also avoids false placeholder warning when sub_base_url is intentionally empty
+    await page.locator("aside.wg-sidebar").getByRole("button", { name: "Dashboard" }).click();
+    await expect(page.locator(".wg-banner-warn")).toHaveCount(0);
+
+    // Users QR / Links modal warns clearly when links are relative
+    await page
+      .locator("aside.wg-sidebar")
+      .getByRole("button", { name: "Users & Subscriptions" })
+      .click();
+    await page.getByRole("button", { name: "Show devices (autourl)" }).click();
+    await page
+      .locator("table.wg-table-nested tbody tr")
+      .first()
+      .getByRole("button", { name: "QR / Links" })
+      .click();
+    await expect(page.getByText(/Subscription Base URL is not set/i)).toBeVisible();
+    await page.keyboard.press("Escape");
+
+    // Live subscription server must derive request Host instead of stale startup sub.example.com
+    const liveHtmlResp = await page.request.get(`${waygate.subBaseUrl}${subPath}?format=html`);
+    expect(liveHtmlResp.status()).toBe(200);
+    const liveHtml = await liveHtmlResp.text();
+    expect(liveHtml).toContain(`${waygate.subBaseUrl}${subPath}`);
+    expect(liveHtml).not.toContain("https://sub.example.com");
+
+    // Subscription Page Preview must succeed even with empty sub_base_url
+    await page.locator("aside.wg-sidebar").getByRole("button", { name: "Settings" }).click();
+    await page.getByRole("tab", { name: "Subscription Page" }).click();
+    await page.getByRole("button", { name: "Preview" }).click();
+    await expect(page.locator("iframe.wg-preview-frame")).toBeVisible();
+
+    // 2. SubPage: enabling custom HTML pre-fills valid starter template; unchecking with invalid draft still saves; last app button stays locked
+    await page.getByLabel("Use Custom HTML Template Override").check();
+    await expect(page.locator("#wg-sp-html")).toHaveValue(/\{\{if \.IsActive\}\}/);
+    await page.locator("#wg-sp-html").fill("<html>{{.BrokenField}}</html>");
+    await page.getByLabel("Use Custom HTML Template Override").uncheck();
+    for (const app of ["v2rayNG", "Hiddify", "Streisand", "Shadowrocket", "Clash / Mihomo"]) {
+      await page.getByLabel(app).uncheck();
+    }
+    await expect(page.getByLabel("Happ")).toBeDisabled();
+    await page.getByRole("button", { name: "Save" }).click();
+    await expect(page.getByText("Subscription page settings saved.")).toBeVisible();
+    await expect(page.locator(".wg-app-pill input:checked")).toHaveCount(1);
+
+    // 3. Telegram: Advanced settings <details> remains open when clearing a custom URL
+    await page.getByRole("tab", { name: "Telegram" }).click();
+    await page.getByText("Advanced settings").click();
+    await expect(page.locator("#wg-tg-api")).toBeVisible();
+    await page.locator("#wg-tg-api").fill("https://tg-proxy.example.com");
+    await page.locator("#wg-tg-api").fill("");
+    await expect(page.locator("#wg-tg-api")).toBeVisible();
+
+    // 4. Select required validation forwards focus to combobox trigger and marks aria-invalid
+    await page
+      .locator("aside.wg-sidebar")
+      .getByRole("button", { name: "IP & Providers" })
+      .click();
+    await page.getByRole("button", { name: "Create Rotation Plan" }).click();
+    await expect(page.locator("#wg-rot-node")).toBeFocused();
+    await expect(page.locator("#wg-rot-node")).toHaveAttribute("aria-invalid", "true");
+
+    // 5. Select Cyrillic type-ahead in RU mode (real Russian keyboard dispatches keydown with Cyrillic key)
+    await page.getByRole("button", { name: "RU" }).click();
+    await page.locator("aside.wg-sidebar").getByRole("button", { name: "Узлы" }).click();
+    await page.getByRole("button", { name: "Добавить узел" }).click();
+    await page.locator("#wg-node-rmode").focus();
+    await page.locator("#wg-node-rmode").dispatchEvent("keydown", { key: "в", bubbles: true });
+    await expect(page.locator(".wg-select-popover")).toBeVisible();
+    await expect(
+      page.locator('.wg-select-option.is-highlighted[data-value="external"]')
+    ).toBeVisible();
+    await page.keyboard.press("Escape");
+
+    // 6. Mobile 375x667 modal scroll: scrolling open Select trigger out of view closes popover cleanly
+    await page.setViewportSize({ width: 375, height: 667 });
+    await page.locator("#wg-node-transport").scrollIntoViewIfNeeded();
+    await page.locator("#wg-node-transport").click();
+    await expect(page.locator(".wg-select-popover")).toBeVisible();
+    await page.locator(".wg-modal").evaluate((el) => {
+      el.scrollTop = el.scrollHeight;
+    });
+    await expect(page.locator(".wg-select-popover")).toBeHidden();
   });
 });

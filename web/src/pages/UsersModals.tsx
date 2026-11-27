@@ -8,9 +8,10 @@ import type {
   UserStatus,
   UserSubscriptionDTO
 } from "../api/types";
-import { CopyIcon, ExternalLinkIcon } from "../components/Icons";
+import { AlertIcon, CopyIcon, ExternalLinkIcon } from "../components/Icons";
 import { Modal } from "../components/Modal";
 import { SafeQrImage } from "../components/SafeQrImage";
+import { Select } from "../components/Select";
 import { useI18n } from "../i18n";
 import { addDaysISO, toDatetimeLocalValue, toSafeHttpUrl } from "../utils/format";
 import {
@@ -68,18 +69,15 @@ function EgressRouteSelect({
     new Set([0, ...slots.map((s) => s.slot), Number(value) || 0])
   ).sort((a, b) => a - b);
   return (
-    <select
+    <Select
       id={id}
-      className="wg-select"
       value={value}
-      onChange={(e) => onChange(e.target.value)}
-    >
-      {slotNumbers.map((num) => (
-        <option key={num} value={String(num)}>
-          {resolveEgressRouteLabel(num, slots, t)}
-        </option>
-      ))}
-    </select>
+      options={slotNumbers.map((num) => ({
+        value: String(num),
+        label: resolveEgressRouteLabel(num, slots, t)
+      }))}
+      onChange={onChange}
+    />
   );
 }
 
@@ -132,22 +130,22 @@ function InitialSubscriptionFields({
         </div>
         <div className="wg-field">
           <label htmlFor="wg-user-init-sub-reset">{t("users.fieldResetStrategy")}</label>
-          <select
+          <Select
             id="wg-user-init-sub-reset"
-            className="wg-select"
             value={form.trafficResetStrategy}
-            onChange={(e) =>
+            options={[
+              { value: "none", label: t("users.cadence_none") },
+              { value: "day", label: t("users.cadence_day") },
+              { value: "week", label: t("users.cadence_week") },
+              { value: "month", label: t("users.cadence_month") }
+            ]}
+            onChange={(val) =>
               onChange({
                 ...form,
-                trafficResetStrategy: e.target.value as TrafficResetStrategy
+                trafficResetStrategy: val as TrafficResetStrategy
               })
             }
-          >
-            <option value="none">{t("users.cadence_none")}</option>
-            <option value="day">{t("users.cadence_day")}</option>
-            <option value="week">{t("users.cadence_week")}</option>
-            <option value="month">{t("users.cadence_month")}</option>
-          </select>
+          />
         </div>
       </div>
 
@@ -219,15 +217,15 @@ export function UserAccountModal({
           </div>
           <div className="wg-field">
             <label htmlFor="wg-u-status">{t("users.fieldStatus")}</label>
-            <select
+            <Select
               id="wg-u-status"
-              className="wg-select"
               value={form.status}
-              onChange={(e) => onChange({ ...form, status: e.target.value as UserStatus })}
-            >
-              <option value="active">{t("users.status_active")}</option>
-              <option value="disabled">{t("users.status_disabled")}</option>
-            </select>
+              options={[
+                { value: "active", label: t("users.status_active") },
+                { value: "disabled", label: t("users.status_disabled") }
+              ]}
+              onChange={(val) => onChange({ ...form, status: val as UserStatus })}
+            />
           </div>
         </div>
 
@@ -311,21 +309,21 @@ function SubscriptionIdentityFields({
       {isCreate ? (
         <div className="wg-field">
           <label htmlFor="wg-sub-user">{t("users.fieldOwnerUser")}</label>
-          <select
+          <Select
             id="wg-sub-user"
-            className="wg-select"
             required
             disabled={form.userLocked}
+            placeholder={t("users.fieldSelectUser")}
             value={form.userId}
-            onChange={(e) => onChange({ ...form, userId: e.target.value })}
-          >
-            <option value="">{t("users.fieldSelectUser")}</option>
-            {users.map((u) => (
-              <option key={u.id} value={String(u.id)}>
-                {u.display_name ? `${u.display_name} (@${u.username})` : u.username}
-              </option>
-            ))}
-          </select>
+            options={[
+              { value: "", label: t("users.fieldSelectUser") },
+              ...users.map((u) => ({
+                value: String(u.id),
+                label: u.display_name ? `${u.display_name} (@${u.username})` : u.username
+              }))
+            ]}
+            onChange={(val) => onChange({ ...form, userId: val })}
+          />
         </div>
       ) : null}
 
@@ -343,19 +341,17 @@ function SubscriptionIdentityFields({
         </div>
         <div className="wg-field">
           <label htmlFor="wg-sub-status">{t("users.fieldStatus")}</label>
-          <select
+          <Select
             id="wg-sub-status"
-            className="wg-select"
             value={form.status}
-            onChange={(e) =>
-              onChange({ ...form, status: e.target.value as SubscriptionStatus })
-            }
-          >
-            <option value="active">{t("users.status_active")}</option>
-            <option value="disabled">{t("users.status_disabled")}</option>
-            <option value="expired">{t("users.status_expired")}</option>
-            <option value="limited">{t("users.status_limited")}</option>
-          </select>
+            options={[
+              { value: "active", label: t("users.status_active") },
+              { value: "disabled", label: t("users.status_disabled") },
+              { value: "expired", label: t("users.status_expired") },
+              { value: "limited", label: t("users.status_limited") }
+            ]}
+            onChange={(val) => onChange({ ...form, status: val as SubscriptionStatus })}
+          />
         </div>
       </div>
     </>
@@ -412,22 +408,22 @@ function SubscriptionFormFields({
       <div className="wg-form-row">
         <div className="wg-field">
           <label htmlFor="wg-sub-reset">{t("users.fieldResetStrategy")}</label>
-          <select
+          <Select
             id="wg-sub-reset"
-            className="wg-select"
             value={form.trafficResetStrategy}
-            onChange={(e) =>
+            options={[
+              { value: "none", label: t("users.cadence_none") },
+              { value: "day", label: t("users.cadence_day") },
+              { value: "week", label: t("users.cadence_week") },
+              { value: "month", label: t("users.cadence_month") }
+            ]}
+            onChange={(val) =>
               onChange({
                 ...form,
-                trafficResetStrategy: e.target.value as TrafficResetStrategy
+                trafficResetStrategy: val as TrafficResetStrategy
               })
             }
-          >
-            <option value="none">{t("users.cadence_none")}</option>
-            <option value="day">{t("users.cadence_day")}</option>
-            <option value="week">{t("users.cadence_week")}</option>
-            <option value="month">{t("users.cadence_month")}</option>
-          </select>
+          />
         </div>
         <div className="wg-field">
           <label htmlFor="wg-sub-note">{t("users.fieldNote")}</label>
@@ -536,6 +532,7 @@ export function SubscriptionLinksModal({
 }) {
   const { t } = useI18n();
   const activeFormatUrl = subData ? subData.formats[subTab] : "";
+  const isRelativeSubUrl = Boolean(subData?.sub_url.startsWith("/"));
   const safeSubHref = toSafeHttpUrl(subData?.sub_url);
   const safeFormatHref = toSafeHttpUrl(activeFormatUrl);
   const titleName = subscription
@@ -560,6 +557,14 @@ export function SubscriptionLinksModal({
         <div className="wg-empty">{t("common.loading")}</div>
       ) : subData ? (
         <div className="wg-form">
+          {isRelativeSubUrl ? (
+            <div className="wg-banner wg-banner-warn" role="status">
+              <div className="wg-banner-content">
+                <AlertIcon size={16} />
+                <span>{t("users.subRelativeUrlWarn")}</span>
+              </div>
+            </div>
+          ) : null}
           <div className="wg-field">
             <label>{t("users.subLinkLabel")}</label>
             <div className="wg-btn-group">

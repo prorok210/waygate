@@ -16,6 +16,7 @@ export interface NodeFormState {
   agent_addr: string;
   public_ipv4: string;
   public_ipv6: string;
+  public_domain: string;
   reality_mode: RealityMode;
   reality_sni: string;
   reality_dest: string;
@@ -41,6 +42,7 @@ export function emptyNodeForm(): NodeFormState {
     agent_addr: "10.250.0.2:9223",
     public_ipv4: "",
     public_ipv6: "",
+    public_domain: "",
     reality_mode: "self_steal",
     reality_sni: "",
     reality_dest: "",
@@ -67,6 +69,7 @@ export function nodeToFormState(node: NodeDTO): NodeFormState {
     agent_addr: node.agent_addr,
     public_ipv4: node.public_ipv4,
     public_ipv6: node.public_ipv6,
+    public_domain: node.public_domain ?? "",
     reality_mode: node.reality_mode,
     reality_sni: node.reality_sni,
     reality_dest: node.reality_dest,
@@ -204,6 +207,7 @@ export function buildNodePayload(
     agent_addr: nodeForm.agent_addr.trim(),
     public_ipv4: optStr(nodeForm.public_ipv4),
     public_ipv6: optStr(nodeForm.public_ipv6),
+    public_domain: optStr(nodeForm.public_domain),
     reality_mode: nodeForm.reality_mode,
     reality_sni: nodeForm.reality_sni.trim(),
     reality_dest:

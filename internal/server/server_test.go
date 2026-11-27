@@ -3964,6 +3964,23 @@ func TestWaveEThreeEntityAdminsSlotsProvidersAndSettings(t *testing.T) {
 	require.NoError(t, json.Unmarshal(resetRec.Body.Bytes(), &spDTO))
 	assert.True(t, spDTO.UsingTemplateFile)
 	assert.Empty(t, spDTO.CustomTemplateHTML)
+
+	// Clearing sub_base_url to empty string must keep Subscription Page preview working with live sub_prefix.
+	clearGenRec := env.doReq(http.MethodPut, "/api/v1/settings/general", map[string]any{
+		"profile_title":        "Waygate Auto",
+		"profile_update_hours": 12,
+		"sub_base_url":         "",
+		"sub_prefix":           "/join",
+		"default_relay_label":  "R",
+		"default_exit_label":   "E",
+	}, sess)
+	require.Equal(t, http.StatusOK, clearGenRec.Code)
+	emptyBasePrevRec := env.doReq(http.MethodPost, "/api/v1/settings/subscription-page/preview", map[string]any{}, sess)
+	require.Equal(t, http.StatusOK, emptyBasePrevRec.Code)
+	var emptyBasePrev SubscriptionPagePreviewResponse
+	require.NoError(t, json.Unmarshal(emptyBasePrevRec.Body.Bytes(), &emptyBasePrev))
+	assert.Contains(t, emptyBasePrev.HTML, "https://sub.example.com/join/sample-preview-token")
+	assert.NotEmpty(t, emptyBasePrev.CSP)
 }
 
 func TestProvidersCatalogAndPluginProviderFlow(t *testing.T) {

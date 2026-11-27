@@ -12,6 +12,7 @@ import type {
 } from "../api/types";
 import { PlusIcon, RefreshIcon, UndoIcon } from "../components/Icons";
 import { Modal } from "../components/Modal";
+import { Select, type SelectOption } from "../components/Select";
 import { useI18n, type TranslateFn } from "../i18n";
 import { formatDateTime, formatRtt } from "../utils/format";
 import {
@@ -129,19 +130,16 @@ export function IpHealthSection({
 
       <div className="wg-card-header" style={{ marginBottom: 8 }}>
         <h3 className="wg-card-title">{t("ip.historyTitle")}</h3>
-        <select
-          aria-label={t("ip.filterNodeAria")}
-          className="wg-select wg-select-auto"
+        <Select
+          ariaLabel={t("ip.filterNodeAria")}
+          autoWidth
           value={checkNodeFilter}
-          onChange={(e) => onFilterChange(e.target.value)}
-        >
-          <option value="all">{t("ip.allNodes")}</option>
-          {nodes.map((n) => (
-            <option key={n.id} value={String(n.id)}>
-              {n.name}
-            </option>
-          ))}
-        </select>
+          options={[
+            { value: "all", label: t("ip.allNodes") },
+            ...nodes.map((n) => ({ value: String(n.id), label: n.name }))
+          ]}
+          onChange={onFilterChange}
+        />
       </div>
       {filteredChecks.length === 0 ? (
         <div className="wg-empty">{t("ip.noCheckHistory")}</div>
@@ -186,26 +184,23 @@ export function IpHealthSection({
   );
 }
 
-function ProviderSelectOptions({
-  providers,
-  catalog
-}: {
-  providers: ProviderDTO[];
-  catalog: ProviderDescriptorDTO[];
-}) {
-  const { t } = useI18n();
-  return (
-    <>
-      {providers.map((p) => {
-        const meta = resolveProviderMeta(p.kind, catalog, t);
-        return (
-          <option key={p.id} value={String(p.id)}>
-            {p.name} ({meta.displayName})
-          </option>
-        );
-      })}
-    </>
-  );
+function buildProviderOptions(
+  providers: ProviderDTO[],
+  catalog: ProviderDescriptorDTO[],
+  emptyLabel: string,
+  t: TranslateFn
+): SelectOption[] {
+  return [
+    { value: "", label: emptyLabel },
+    ...providers.map((p) => {
+      const meta = resolveProviderMeta(p.kind, catalog, t);
+      return {
+        value: String(p.id),
+        label: p.name,
+        badge: meta.displayName
+      };
+    })
+  ];
 }
 
 export function RotationPlanForm(props: {
@@ -235,37 +230,49 @@ export function RotationPlanForm(props: {
 }) {
   const { t } = useI18n();
   const catalog = props.catalog ?? BUILTIN_PROVIDER_CATALOG;
+  const nodeOptions: SelectOption[] = [
+    { value: "", label: t("ip.selectNode") },
+    ...props.nodes.map((n) => ({
+      value: String(n.id),
+      label: n.name,
+      badge: n.role
+    }))
+  ];
+  const vmProviderOptions = buildProviderOptions(
+    props.ipProviders,
+    catalog,
+    t("ip.manualNoProvider"),
+    t
+  );
+  const dnsProviderOptions = buildProviderOptions(
+    props.dnsProviders,
+    catalog,
+    t("ip.noDnsProvider"),
+    t
+  );
+
   return (
     <form className="wg-form" onSubmit={props.onSubmit} style={{ marginBottom: 16 }}>
       <div className="wg-grid-4">
         <div className="wg-field">
           <label htmlFor="wg-rot-node">{t("ip.fieldNode")}</label>
-          <select
+          <Select
             id="wg-rot-node"
-            className="wg-select"
-            value={props.planNodeId}
-            onChange={(e) => props.onPlanNodeIdChange(e.target.value)}
             required
-          >
-            <option value="">{t("ip.selectNode")}</option>
-            {props.nodes.map((n) => (
-              <option key={n.id} value={String(n.id)}>
-                {n.name} ({n.role})
-              </option>
-            ))}
-          </select>
+            placeholder={t("ip.selectNode")}
+            value={props.planNodeId}
+            options={nodeOptions}
+            onChange={props.onPlanNodeIdChange}
+          />
         </div>
         <div className="wg-field">
           <label htmlFor="wg-rot-prov">{t("ip.fieldVmProvider")}</label>
-          <select
+          <Select
             id="wg-rot-prov"
-            className="wg-select"
             value={props.planProviderId}
-            onChange={(e) => props.onPlanProviderIdChange(e.target.value)}
-          >
-            <option value="">{t("ip.manualNoProvider")}</option>
-            <ProviderSelectOptions providers={props.ipProviders} catalog={catalog} />
-          </select>
+            options={vmProviderOptions}
+            onChange={props.onPlanProviderIdChange}
+          />
         </div>
         <div className="wg-field">
           <label htmlFor="wg-rot-ipv4">{t("ip.fieldNewIpv4")}</label>
@@ -315,16 +322,14 @@ export function RotationPlanForm(props: {
       ) : null}
 
       <div className="wg-filters">
-        <select
+        <Select
           id="wg-rot-dns-prov"
-          aria-label={t("ip.fieldDnsProvider")}
-          className="wg-select"
+          ariaLabel={t("ip.fieldDnsProvider")}
+          autoWidth
           value={props.planDnsProviderId}
-          onChange={(e) => props.onPlanDnsProviderIdChange(e.target.value)}
-        >
-          <option value="">{t("ip.noDnsProvider")}</option>
-          <ProviderSelectOptions providers={props.dnsProviders} catalog={catalog} />
-        </select>
+          options={dnsProviderOptions}
+          onChange={props.onPlanDnsProviderIdChange}
+        />
         <input
           aria-label={t("ip.fieldDomain")}
           className="wg-input wg-mono"
@@ -750,20 +755,17 @@ function DynamicProviderField({
     return (
       <div className="wg-field">
         <label htmlFor={inputId}>{fieldLabel}</label>
-        <select
+        <Select
           id={inputId}
-          className="wg-select"
           required={field.required}
+          placeholder={t("ip.selectOption")}
           value={value}
-          onChange={(e) => onChange(e.target.value)}
-        >
-          <option value="">{t("ip.selectOption")}</option>
-          {(field.options ?? []).map((opt) => (
-            <option key={opt} value={opt}>
-              {opt}
-            </option>
-          ))}
-        </select>
+          options={[
+            { value: "", label: t("ip.selectOption") },
+            ...(field.options ?? []).map((opt) => ({ value: opt, label: opt }))
+          ]}
+          onChange={onChange}
+        />
       </div>
     );
   }
@@ -842,25 +844,19 @@ export function ProviderModal({
           </div>
           <div className="wg-field">
             <label htmlFor="wg-prov-kind">{t("ip.fieldProviderKind")}</label>
-            <select
+            <Select
               id="wg-prov-kind"
-              className="wg-select"
               value={selectedKind}
-              onChange={(e) => {
-                onKindChange(e.target.value);
+              options={categoryCatalog.map((desc) => ({
+                value: desc.kind,
+                label: desc.display_name,
+                badge: desc.source === "plugin" ? t("ip.sourcePlugin") : t("ip.sourceBuiltin")
+              }))}
+              onChange={(val) => {
+                onKindChange(val);
                 setProviderConfig({});
               }}
-            >
-              {categoryCatalog.map((desc) => {
-                const sourceLabel =
-                  desc.source === "plugin" ? t("ip.sourcePlugin") : t("ip.sourceBuiltin");
-                return (
-                  <option key={desc.kind} value={desc.kind}>
-                    {desc.display_name} ({sourceLabel})
-                  </option>
-                );
-              })}
-            </select>
+            />
           </div>
         </div>
 

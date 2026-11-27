@@ -6,16 +6,18 @@ import { StatusBanners } from "../components/StatusBanners";
 import { useI18n } from "../i18n";
 import { formatRtt } from "../utils/format";
 import { AddUpstreamModal, SlotCard } from "./UpstreamsSections";
+import { computeNextProfileSlot, NEW_PROFILE_VALUE } from "./upstreamsHelpers";
 
 interface UpstreamsPageProps {
   api: WaygateApiClient;
   initialSlots?: SlotDTO[];
+  initialAddModalOpen?: boolean;
 }
 
 function useUpstreamsState(api: WaygateApiClient, initialSlots?: SlotDTO[]) {
   const { t } = useI18n();
   const [slots, setSlots] = useState<SlotDTO[]>(initialSlots ?? []);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(!initialSlots);
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -47,6 +49,10 @@ function useUpstreamsState(api: WaygateApiClient, initialSlots?: SlotDTO[]) {
       } catch (err) {
         if (!cancelled) {
           setError(err instanceof Error ? err.message : t("upstreams.loadError"));
+        }
+      } finally {
+        if (!cancelled) {
+          setLoading(false);
         }
       }
     })();
@@ -179,18 +185,67 @@ function useSlotActions(
   };
 }
 
-export function UpstreamsPage({ api, initialSlots }: UpstreamsPageProps) {
+async function createUpstreamInProfile(
+  api: WaygateApiClient,
+  params: {
+    isNewProfile: boolean;
+    targetProfile: string;
+    knownSlots: SlotDTO[];
+    profileName: string;
+    upstreamName: string;
+    rawConfig: string;
+  }
+) {
+  let slotNum = Number(params.targetProfile);
+  if (params.isNewProfile) {
+    let currentSlots = params.knownSlots;
+    try {
+      currentSlots = (await api.listSlots()).items;
+    } catch {
+      // Fall back to loaded slots if pre-check refresh fails.
+    }
+    slotNum = computeNextProfileSlot(currentSlots);
+  }
+  const created = await api.createUpstream(slotNum, {
+    name: params.upstreamName.trim() || undefined,
+    raw_config: params.rawConfig.trim()
+  });
+  let labelFailed = false;
+  if (params.isNewProfile) {
+    const autoLabel = (
+      params.profileName.trim() ||
+      params.upstreamName.trim() ||
+      created.name
+    ).slice(0, 64);
+    if (autoLabel) {
+      try {
+        await api.updateSlotLabel(slotNum, autoLabel);
+      } catch {
+        labelFailed = true;
+      }
+    }
+  }
+  return { created, labelFailed };
+}
+
+export function UpstreamsPage({
+  api,
+  initialSlots,
+  initialAddModalOpen = false
+}: UpstreamsPageProps) {
   const { t } = useI18n();
   const state = useUpstreamsState(api, initialSlots);
-  const [addOpen, setAddOpen] = useState(false);
-  const [targetSlot, setTargetSlot] = useState("1");
+  const [addOpen, setAddOpen] = useState(initialAddModalOpen);
+  const [targetProfile, setTargetProfile] = useState(NEW_PROFILE_VALUE);
+  const [profileName, setProfileName] = useState("");
   const [upstreamName, setUpstreamName] = useState("");
   const [rawConfig, setRawConfig] = useState("");
   const [runProbeOnApply, setRunProbeOnApply] = useState(true);
   const actions = useSlotActions(api, state, runProbeOnApply);
 
   function openAddUpstream(slotNum?: number) {
-    setTargetSlot(String(slotNum && slotNum > 0 ? slotNum : 1));
+    setTargetProfile(slotNum && slotNum > 0 ? String(slotNum) : NEW_PROFILE_VALUE);
+    setProfileName("");
     setUpstreamName("");
     setRawConfig("");
     setAddOpen(true);
@@ -198,22 +253,30 @@ export function UpstreamsPage({ api, initialSlots }: UpstreamsPageProps) {
 
   async function handleAddUpstream(event: FormEvent) {
     event.preventDefault();
-    const slotNum = Number(targetSlot);
-    if (!Number.isInteger(slotNum) || slotNum < 1) {
-      state.setError(t("upstreams.slotNumberError"));
-      return;
+    const isNewProfile = targetProfile === NEW_PROFILE_VALUE;
+    if (!isNewProfile) {
+      const targetNum = Number(targetProfile);
+      if (!Number.isInteger(targetNum) || targetNum < 1) {
+        state.setError(t("upstreams.slotNumberError"));
+        return;
+      }
     }
     await state.runBusyAction(
       "create",
       async () => {
-        const created = await api.createUpstream(slotNum, {
-          name: upstreamName.trim() || undefined,
-          raw_config: rawConfig.trim()
+        const { created, labelFailed } = await createUpstreamInProfile(api, {
+          isNewProfile,
+          targetProfile,
+          knownSlots: state.slots,
+          profileName,
+          upstreamName,
+          rawConfig
         });
+        setProfileName("");
         setRawConfig("");
         setUpstreamName("");
         setAddOpen(false);
-        return t("upstreams.createdNotice", {
+        return t(labelFailed ? "upstreams.createdLabelWarn" : "upstreams.createdNotice", {
           name: created.name,
           protocol: created.protocol
         });
@@ -258,7 +321,8 @@ export function UpstreamsPage({ api, initialSlots }: UpstreamsPageProps) {
             <button
               type="button"
               className="wg-btn wg-btn-primary wg-btn-sm"
-              onClick={() => openAddUpstream(1)}
+              disabled={state.loading}
+              onClick={() => openAddUpstream()}
             >
               <PlusIcon size={14} />
               {t("upstreams.addUpstream")}
@@ -291,11 +355,14 @@ export function UpstreamsPage({ api, initialSlots }: UpstreamsPageProps) {
 
       <AddUpstreamModal
         open={addOpen}
-        targetSlot={targetSlot}
+        slots={state.slots}
+        targetProfile={targetProfile}
+        profileName={profileName}
         upstreamName={upstreamName}
         rawConfig={rawConfig}
         submitting={state.busyKey === "create"}
-        onTargetSlotChange={setTargetSlot}
+        onTargetProfileChange={setTargetProfile}
+        onProfileNameChange={setProfileName}
         onUpstreamNameChange={setUpstreamName}
         onRawConfigChange={setRawConfig}
         onClose={() => setAddOpen(false)}

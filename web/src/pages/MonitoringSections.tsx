@@ -11,10 +11,12 @@ import type {
 } from "../api/types";
 import { AlertIcon, PlusIcon, RefreshIcon } from "../components/Icons";
 import { Modal } from "../components/Modal";
+import { Select, type SelectOption } from "../components/Select";
 import { TimeSeriesChart } from "../components/TimeSeriesChart";
-import { useI18n } from "../i18n";
-import { formatBps, formatDateTime, formatPercent } from "../utils/format";
+import { useI18n, type TranslateFn } from "../i18n";
+import { formatBps, formatBytes, formatDateTime, formatPercent } from "../utils/format";
 import {
+  computeClusterLoadSummary,
   formatAlertSeverity,
   formatAlertState,
   isRuleMuted,
@@ -22,18 +24,440 @@ import {
   OPERATOR_OPTIONS,
   RANGES,
   SEVERITY_OPTIONS,
+  type ClusterLoadStatus,
+  type ClusterTimeseriesData,
+  type MonitoringNodeSelection,
   type RuleFormState
 } from "./dashboardHelpers";
 
-interface MonitoringChartsSectionProps {
+function meterTone(pct: number): string {
+  if (pct >= 90) {
+    return "is-danger";
+  }
+  if (pct >= 75) {
+    return "is-warn";
+  }
+  return "";
+}
+
+function loadStatusBadge(
+  status: ClusterLoadStatus,
+  t: TranslateFn
+): {
+  cls: string;
+  label: string;
+} {
+  switch (status) {
+    case "healthy":
+      return { cls: "wg-badge-ok", label: t("monitoring.loadStatusHealthy") };
+    case "elevated":
+      return { cls: "wg-badge-warn", label: t("monitoring.loadStatusElevated") };
+    case "high":
+      return { cls: "wg-badge-danger", label: t("monitoring.loadStatusHigh") };
+    case "offline":
+      return { cls: "wg-badge-danger", label: t("monitoring.loadStatusOffline") };
+  }
+}
+
+function ClusterLoadKpiRow({ nodes }: { nodes: NodeSummaryMetric[] }) {
+  const { t } = useI18n();
+  const load = computeClusterLoadSummary(nodes);
+  const memTonePct = Math.max(load.clusterMemPct, load.peakMemPct);
+
+  return (
+    <div className="wg-grid-4" style={{ marginBottom: 14 }}>
+      <div className="wg-kpi">
+        <span className="wg-kpi-label">{t("monitoring.kpiFleetStatus")}</span>
+        <span className="wg-kpi-value wg-tabular">
+          {load.onlineNodes} / {load.enabledNodes}
+        </span>
+        <span className="wg-kpi-sub">
+          {t("monitoring.kpiFleetOnlineSub", {
+            online: load.onlineNodes,
+            total: load.enabledNodes,
+            devices: load.activeDevices
+          })}
+          {load.disabledNodes > 0
+            ? ` · ${t("monitoring.kpiFleetDisabledSub", { disabled: load.disabledNodes })}`
+            : ""}
+        </span>
+      </div>
+
+      <div className="wg-kpi">
+        <span className="wg-kpi-label">{t("monitoring.kpiClusterCpu")}</span>
+        <span className="wg-kpi-value wg-tabular">{formatPercent(load.avgCpuPct)}</span>
+        <div className="wg-progress">
+          <div
+            className={`wg-progress-bar ${meterTone(Math.max(load.avgCpuPct, load.peakCpuPct))}`}
+            style={{ width: `${Math.min(100, load.avgCpuPct)}%` }}
+          />
+        </div>
+        <span className="wg-kpi-sub">
+          {load.peakCpuNodeName
+            ? t("monitoring.kpiClusterCpuSub", {
+                peak: formatPercent(load.peakCpuPct),
+                node: load.peakCpuNodeName
+              })
+            : t("common.noData")}
+        </span>
+      </div>
+
+      <div className="wg-kpi">
+        <span className="wg-kpi-label">{t("monitoring.kpiClusterRam")}</span>
+        <span className="wg-kpi-value wg-tabular">{formatPercent(load.clusterMemPct)}</span>
+        <div className="wg-progress">
+          <div
+            className={`wg-progress-bar ${meterTone(memTonePct)}`}
+            style={{ width: `${Math.min(100, load.clusterMemPct)}%` }}
+          />
+        </div>
+        <span className="wg-kpi-sub wg-tabular">
+          {t("monitoring.kpiClusterRamSub", {
+            used: formatBytes(load.totalMemUsedBytes),
+            total: formatBytes(load.totalMemTotalBytes)
+          })}
+          {load.peakMemNodeName
+            ? ` · ${t("monitoring.kpiClusterRamPeakSub", {
+                peak: formatPercent(load.peakMemPct),
+                node: load.peakMemNodeName
+              })}`
+            : ""}
+        </span>
+      </div>
+
+      <div className="wg-kpi">
+        <span className="wg-kpi-label">{t("monitoring.kpiClusterTraffic")}</span>
+        <span className="wg-kpi-value wg-kpi-value-compact wg-tabular">
+          {formatBps(load.totalTrafficBps)}
+        </span>
+        <span className="wg-kpi-sub wg-mono wg-tabular">
+          {t("monitoring.kpiClusterTrafficSub", {
+            rx: formatBps(load.totalRxBps),
+            tx: formatBps(load.totalTxBps)
+          })}
+        </span>
+      </div>
+    </div>
+  );
+}
+
+function NodeLoadRow({
+  node,
+  canSwitchNodes,
+  isSelected,
+  onActivate
+}: {
+  node: NodeSummaryMetric;
+  canSwitchNodes: boolean;
+  isSelected: boolean;
+  onActivate: (nodeId: number) => void;
+}) {
+  const { t } = useI18n();
+  const ramPct =
+    node.mem_total_bytes > 0 ? (node.mem_used_bytes / node.mem_total_bytes) * 100 : 0;
+
+  return (
+    <tr
+      tabIndex={canSwitchNodes ? 0 : undefined}
+      className={canSwitchNodes ? `wg-node-load-row ${isSelected ? "is-selected" : ""}` : ""}
+      data-selected={isSelected ? "true" : undefined}
+      onClick={canSwitchNodes ? () => onActivate(node.node_id) : undefined}
+      onKeyDown={
+        canSwitchNodes
+          ? (event) => {
+              if (event.key === "Enter" || event.key === " ") {
+                event.preventDefault();
+                onActivate(node.node_id);
+              }
+            }
+          : undefined
+      }
+    >
+      <td>
+        <div className="wg-kv">
+          <strong>{node.name}</strong>
+          <span className="wg-badge wg-badge-info">{node.role}</span>
+          {!node.enabled ? (
+            <span className="wg-badge wg-badge-warn">{t("common.disabled")}</span>
+          ) : (
+            <span className={`wg-badge ${node.xray_up ? "wg-badge-ok" : "wg-badge-danger"}`}>
+              {node.xray_up ? t("dashboard.xrayUp") : t("dashboard.xrayDown")}
+            </span>
+          )}
+        </div>
+      </td>
+      <td>
+        <div className="wg-load-meter">
+          <div className="wg-load-meter-head wg-tabular">
+            <strong>{formatPercent(node.cpu_pct)}</strong>
+            <span className="wg-small wg-muted">L {node.load1.toFixed(2)}</span>
+          </div>
+          <div className="wg-progress">
+            <div
+              className={`wg-progress-bar ${meterTone(node.cpu_pct)}`}
+              style={{ width: `${Math.min(100, node.cpu_pct)}%` }}
+            />
+          </div>
+        </div>
+      </td>
+      <td>
+        <div className="wg-load-meter">
+          <div className="wg-load-meter-head wg-tabular">
+            <strong>{formatPercent(ramPct)}</strong>
+            <span className="wg-small wg-muted">
+              {formatBytes(node.mem_used_bytes)} / {formatBytes(node.mem_total_bytes)}
+            </span>
+          </div>
+          <div className="wg-progress">
+            <div
+              className={`wg-progress-bar ${meterTone(ramPct)}`}
+              style={{ width: `${Math.min(100, ramPct)}%` }}
+            />
+          </div>
+        </div>
+      </td>
+      <td>
+        <div className="wg-load-meter">
+          <div className="wg-load-meter-head wg-tabular">
+            <strong>{formatPercent(node.disk_used_pct)}</strong>
+          </div>
+          <div className="wg-progress">
+            <div
+              className={`wg-progress-bar ${meterTone(node.disk_used_pct)}`}
+              style={{ width: `${Math.min(100, node.disk_used_pct)}%` }}
+            />
+          </div>
+        </div>
+      </td>
+      <td className="wg-mono wg-small wg-tabular">
+        <div>↓ {formatBps(node.net_rx_bps)}</div>
+        <div className="wg-muted">↑ {formatBps(node.net_tx_bps)}</div>
+      </td>
+      <td className="wg-mono wg-tabular">
+        <strong>{node.active_users}</strong>
+      </td>
+    </tr>
+  );
+}
+
+function NodeLoadBreakdownTable({
+  nodes,
+  selectedNodeId,
+  onSelectNode
+}: {
   nodes: NodeSummaryMetric[];
-  selectedNodeId: number | null;
-  range: TimeseriesRange;
-  timeseries: MetricsTimeseriesDTO | null;
+  selectedNodeId: MonitoringNodeSelection;
+  onSelectNode: (selection: MonitoringNodeSelection) => void;
+}) {
+  const { t } = useI18n();
+  if (nodes.length === 0) {
+    return <div className="wg-empty">{t("monitoring.noNodesSummary")}</div>;
+  }
+
+  const canSwitchNodes = nodes.length > 1;
+
+  function handleActivateNode(nodeId: number) {
+    if (!canSwitchNodes) {
+      return;
+    }
+    if (selectedNodeId === nodeId) {
+      onSelectNode("all");
+      return;
+    }
+    onSelectNode(nodeId);
+  }
+
+  return (
+    <>
+      <div className="wg-table-wrap">
+        <table className="wg-table">
+          <thead>
+            <tr>
+              <th>{t("monitoring.colNode")}</th>
+              <th>{t("monitoring.colCpu")}</th>
+              <th>{t("monitoring.colMemory")}</th>
+              <th>{t("monitoring.colDisk")}</th>
+              <th>{t("monitoring.colTraffic")}</th>
+              <th>{t("monitoring.colDevices")}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {nodes.map((node) => (
+              <NodeLoadRow
+                key={node.node_id}
+                node={node}
+                canSwitchNodes={canSwitchNodes}
+                isSelected={canSwitchNodes && selectedNodeId === node.node_id}
+                onActivate={handleActivateNode}
+              />
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {canSwitchNodes ? (
+        <div
+          className="wg-field-hint"
+          style={{
+            marginTop: 8,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: 8,
+            flexWrap: "wrap"
+          }}
+        >
+          <span>{t("monitoring.clickNodeHint")}</span>
+          {selectedNodeId !== "all" ? (
+            <button
+              type="button"
+              className="wg-btn wg-btn-sm"
+              onClick={() => onSelectNode("all")}
+            >
+              {t("monitoring.showAllNodesBtn")}
+            </button>
+          ) : null}
+        </div>
+      ) : null}
+    </>
+  );
+}
+
+export function ClusterLoadOverviewCard({
+  nodes,
+  selectedNodeId,
+  loading,
+  onRefresh,
+  onSelectNode
+}: {
+  nodes: NodeSummaryMetric[];
+  selectedNodeId: MonitoringNodeSelection;
   loading: boolean;
   onRefresh: () => void;
-  onSelectNode: (nodeId: number) => void;
+  onSelectNode: (selection: MonitoringNodeSelection) => void;
+}) {
+  const { t } = useI18n();
+  const load = computeClusterLoadSummary(nodes);
+  const badge = loadStatusBadge(load.overallStatus, t);
+
+  return (
+    <section className="wg-card" aria-label={t("monitoring.overviewTitle")}>
+      <div className="wg-card-header">
+        <div>
+          <div className="wg-kv">
+            <h2 className="wg-card-title">{t("monitoring.overviewTitle")}</h2>
+            <span className={`wg-badge ${badge.cls}`}>{badge.label}</span>
+          </div>
+          <p className="wg-card-subtitle">{t("monitoring.overviewSubtitle")}</p>
+        </div>
+        <button
+          type="button"
+          className="wg-btn wg-btn-sm"
+          disabled={loading}
+          onClick={onRefresh}
+        >
+          <RefreshIcon size={14} />
+          {loading ? t("common.refreshing") : t("common.refresh")}
+        </button>
+      </div>
+
+      <ClusterLoadKpiRow nodes={nodes} />
+      <NodeLoadBreakdownTable
+        nodes={nodes}
+        selectedNodeId={selectedNodeId}
+        onSelectNode={onSelectNode}
+      />
+    </section>
+  );
+}
+
+interface MonitoringChartsSectionProps {
+  nodes: NodeSummaryMetric[];
+  selectedNodeId: MonitoringNodeSelection;
+  range: TimeseriesRange;
+  timeseries: MetricsTimeseriesDTO | null;
+  clusterTimeseries: ClusterTimeseriesData | null;
+  loading: boolean;
+  onRefresh: () => void;
+  onSelectNode: (selection: MonitoringNodeSelection) => void;
   onSelectRange: (range: TimeseriesRange) => void;
+}
+
+function buildMonitoringChartSeries(
+  isClusterMode: boolean,
+  timeseries: MetricsTimeseriesDTO | null,
+  clusterTimeseries: ClusterTimeseriesData | null,
+  t: TranslateFn
+) {
+  const clusterPoints = clusterTimeseries?.points ?? [];
+  const nodePoints = timeseries?.points ?? [];
+  const timestamps = isClusterMode
+    ? clusterPoints.map((p) => p.ts)
+    : nodePoints.map((p) => p.ts);
+
+  const cpuSeries = isClusterMode
+    ? [
+        {
+          id: "avg-cpu",
+          label: t("monitoring.seriesAvgCpu"),
+          color: "var(--info)",
+          values: clusterPoints.map((p) => p.avg_cpu_pct)
+        },
+        {
+          id: "peak-cpu",
+          label: t("monitoring.seriesPeakCpu"),
+          color: "var(--warn)",
+          values: clusterPoints.map((p) => p.peak_cpu_pct)
+        }
+      ]
+    : [
+        {
+          id: "cpu",
+          label: t("dashboard.cpu"),
+          color: "var(--info)",
+          values: nodePoints.map((p) => p.cpu_pct)
+        }
+      ];
+
+  const ramValues = isClusterMode
+    ? clusterPoints.map((p) =>
+        p.mem_total_bytes > 0 ? (p.mem_used_bytes / p.mem_total_bytes) * 100 : 0
+      )
+    : nodePoints.map((p) =>
+        p.mem_total_bytes > 0 ? (p.mem_used_bytes / p.mem_total_bytes) * 100 : 0
+      );
+
+  const rxValues = isClusterMode
+    ? clusterPoints.map((p) => p.net_rx_bps)
+    : nodePoints.map((p) => p.net_rx_bps);
+  const txValues = isClusterMode
+    ? clusterPoints.map((p) => p.net_tx_bps)
+    : nodePoints.map((p) => p.net_tx_bps);
+
+  const diskSeries = isClusterMode
+    ? [
+        {
+          id: "avg-disk",
+          label: t("monitoring.seriesAvgDisk"),
+          color: "var(--danger)",
+          values: clusterPoints.map((p) => p.avg_disk_used_pct)
+        },
+        {
+          id: "peak-disk",
+          label: t("monitoring.seriesPeakDisk"),
+          color: "var(--warn)",
+          values: clusterPoints.map((p) => p.peak_disk_used_pct)
+        }
+      ]
+    : [
+        {
+          id: "disk",
+          label: t("monitoring.chartDisk"),
+          color: "var(--danger)",
+          values: nodePoints.map((p) => p.disk_used_pct)
+        }
+      ];
+
+  return { timestamps, cpuSeries, ramValues, rxValues, txValues, diskSeries };
 }
 
 export function MonitoringChartsSection({
@@ -41,21 +465,31 @@ export function MonitoringChartsSection({
   selectedNodeId,
   range,
   timeseries,
+  clusterTimeseries,
   loading,
   onRefresh,
   onSelectNode,
   onSelectRange
 }: MonitoringChartsSectionProps) {
   const { t } = useI18n();
-  const points = timeseries?.points ?? [];
-  const timestamps = points.map((p) => p.ts);
-  const cpuValues = points.map((p) => p.cpu_pct);
-  const ramValues = points.map((p) =>
-    p.mem_total_bytes > 0 ? (p.mem_used_bytes / p.mem_total_bytes) * 100 : 0
-  );
-  const rxValues = points.map((p) => p.net_rx_bps);
-  const txValues = points.map((p) => p.net_tx_bps);
-  const diskValues = points.map((p) => p.disk_used_pct);
+  const isClusterMode = selectedNodeId === "all";
+
+  const nodeOptions: SelectOption[] =
+    nodes.length === 0
+      ? [{ value: "", label: t("monitoring.noNodesOption"), disabled: true }]
+      : [
+          ...(nodes.length > 1
+            ? [{ value: "all", label: t("monitoring.allNodesOption") }]
+            : []),
+          ...nodes.map((n) => ({
+            value: String(n.node_id),
+            label: n.name,
+            badge: n.role
+          }))
+        ];
+
+  const { timestamps, cpuSeries, ramValues, rxValues, txValues, diskSeries } =
+    buildMonitoringChartSeries(isClusterMode, timeseries, clusterTimeseries, t);
 
   return (
     <section className="wg-card" aria-label={t("monitoring.chartsTitle")}>
@@ -65,26 +499,23 @@ export function MonitoringChartsSection({
           <p className="wg-card-subtitle">{t("monitoring.chartsSubtitle")}</p>
         </div>
         <div className="wg-filters">
-          <select
-            aria-label={t("monitoring.selectNode")}
-            className="wg-select"
-            value={selectedNodeId ?? ""}
-            onChange={(e) => {
-              const nextId = Number(e.target.value);
+          <Select
+            ariaLabel={t("monitoring.selectNode")}
+            autoWidth
+            value={selectedNodeId === null ? "" : String(selectedNodeId)}
+            options={nodeOptions}
+            disabled={nodes.length === 0}
+            onChange={(val) => {
+              if (val === "all") {
+                onSelectNode("all");
+                return;
+              }
+              const nextId = Number(val);
               if (Number.isFinite(nextId) && nextId > 0) {
                 onSelectNode(nextId);
               }
             }}
-          >
-            {nodes.length === 0 ? (
-              <option value="">{t("monitoring.noNodesOption")}</option>
-            ) : null}
-            {nodes.map((n) => (
-              <option key={n.node_id} value={n.node_id}>
-                {n.name} ({n.role})
-              </option>
-            ))}
-          </select>
+          />
           <div className="wg-segmented" role="group" aria-label={t("monitoring.rangeLabel")}>
             {RANGES.map((r) => (
               <button
@@ -116,9 +547,7 @@ export function MonitoringChartsSection({
           range={range}
           fixedMax={100}
           yFormatter={formatPercent}
-          series={[
-            { id: "cpu", label: t("dashboard.cpu"), color: "var(--info)", values: cpuValues }
-          ]}
+          series={cpuSeries}
         />
         <TimeSeriesChart
           title={t("monitoring.chartRam")}
@@ -136,8 +565,18 @@ export function MonitoringChartsSection({
           range={range}
           yFormatter={formatBps}
           series={[
-            { id: "rx", label: "Rx", color: "var(--accent)", values: rxValues },
-            { id: "tx", label: "Tx", color: "var(--warn)", values: txValues }
+            {
+              id: "rx",
+              label: isClusterMode ? t("monitoring.seriesTotalRx") : "Rx",
+              color: "var(--accent)",
+              values: rxValues
+            },
+            {
+              id: "tx",
+              label: isClusterMode ? t("monitoring.seriesTotalTx") : "Tx",
+              color: "var(--warn)",
+              values: txValues
+            }
           ]}
         />
         <TimeSeriesChart
@@ -146,14 +585,7 @@ export function MonitoringChartsSection({
           range={range}
           fixedMax={100}
           yFormatter={formatPercent}
-          series={[
-            {
-              id: "disk",
-              label: t("monitoring.chartDisk"),
-              color: "var(--danger)",
-              values: diskValues
-            }
-          ]}
+          series={diskSeries}
         />
       </div>
     </section>
@@ -183,16 +615,17 @@ export function AlertEventsCard({
           </h2>
           <p className="wg-card-subtitle">{t("monitoring.alertEventsSubtitle")}</p>
         </div>
-        <select
-          aria-label={t("monitoring.alertStateFilter")}
-          className="wg-select wg-select-auto"
+        <Select
+          ariaLabel={t("monitoring.alertStateFilter")}
+          autoWidth
           value={eventStateFilter}
-          onChange={(e) => onFilterChange(e.target.value)}
-        >
-          <option value="all">{t("monitoring.stateAll")}</option>
-          <option value="firing">{t("monitoring.stateFiring")}</option>
-          <option value="resolved">{t("monitoring.stateResolved")}</option>
-        </select>
+          options={[
+            { value: "all", label: t("monitoring.stateAll") },
+            { value: "firing", label: t("monitoring.stateFiring") },
+            { value: "resolved", label: t("monitoring.stateResolved") }
+          ]}
+          onChange={onFilterChange}
+        />
       </div>
       {visibleEvents.length === 0 ? (
         <div className="wg-empty">{t("monitoring.noAlertEvents")}</div>
@@ -376,35 +809,24 @@ function AlertRuleFormFields({
       <div className="wg-form-row">
         <div className="wg-field">
           <label htmlFor="wg-rule-metric">{t("monitoring.ruleMetric")}</label>
-          <select
+          <Select
             id="wg-rule-metric"
-            className="wg-select"
             value={ruleForm.metric}
-            onChange={(e) => onChange({ ...ruleForm, metric: e.target.value as AlertMetric })}
-          >
-            {METRIC_OPTIONS.map((opt) => (
-              <option key={opt.value} value={opt.value}>
-                {t(`monitoring.metrics.${opt.value}`)}
-              </option>
-            ))}
-          </select>
+            options={METRIC_OPTIONS.map((opt) => ({
+              value: opt.value,
+              label: t(`monitoring.metrics.${opt.value}`)
+            }))}
+            onChange={(val) => onChange({ ...ruleForm, metric: val as AlertMetric })}
+          />
         </div>
         <div className="wg-field">
           <label htmlFor="wg-rule-op">{t("monitoring.ruleOperator")}</label>
-          <select
+          <Select
             id="wg-rule-op"
-            className="wg-select"
             value={ruleForm.operator}
-            onChange={(e) =>
-              onChange({ ...ruleForm, operator: e.target.value as AlertOperator })
-            }
-          >
-            {OPERATOR_OPTIONS.map((op) => (
-              <option key={op} value={op}>
-                {op}
-              </option>
-            ))}
-          </select>
+            options={OPERATOR_OPTIONS.map((op) => ({ value: op, label: op }))}
+            onChange={(val) => onChange({ ...ruleForm, operator: val as AlertOperator })}
+          />
         </div>
       </div>
       <div className="wg-form-row">
@@ -436,20 +858,15 @@ function AlertRuleFormFields({
       <div className="wg-form-row">
         <div className="wg-field">
           <label htmlFor="wg-rule-severity">{t("monitoring.ruleSeverity")}</label>
-          <select
+          <Select
             id="wg-rule-severity"
-            className="wg-select"
             value={ruleForm.severity}
-            onChange={(e) =>
-              onChange({ ...ruleForm, severity: e.target.value as AlertSeverity })
-            }
-          >
-            {SEVERITY_OPTIONS.map((sev) => (
-              <option key={sev} value={sev}>
-                {formatAlertSeverity(sev, t)}
-              </option>
-            ))}
-          </select>
+            options={SEVERITY_OPTIONS.map((sev) => ({
+              value: sev,
+              label: formatAlertSeverity(sev, t)
+            }))}
+            onChange={(val) => onChange({ ...ruleForm, severity: val as AlertSeverity })}
+          />
         </div>
         <div className="wg-field">
           <label htmlFor="wg-rule-muted">{t("monitoring.ruleMutedUntil")}</label>

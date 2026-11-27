@@ -325,6 +325,7 @@ func buildSubNodeConfigs(nodes []store.Node, defaultRelayLabel, defaultExitLabel
 			Role:             n.Role,
 			PublicIPv4:       n.PublicIPv4,
 			PublicIPv6:       n.PublicIPv6,
+			PublicDomain:     n.PublicDomain,
 			RealitySNI:       n.RealitySNI,
 			ExitSNIMux:       n.ExitSNIMux,
 			DirectPort:       n.DirectPort,

@@ -5,6 +5,20 @@ import { SendIcon } from "../components/Icons";
 import { StatusBanners } from "../components/StatusBanners";
 import { useI18n } from "../i18n";
 
+function isCustomTelegramApiUrl(raw: string): boolean {
+  const trimmed = raw.trim().replace(/\/+$/, "");
+  if (!trimmed) {
+    return false;
+  }
+  try {
+    const parsed = new URL(trimmed);
+    const normalizedPath = parsed.pathname.replace(/\/+$/, "");
+    return parsed.hostname.toLowerCase() !== "api.telegram.org" || normalizedPath !== "";
+  } catch {
+    return trimmed.toLowerCase() !== "api.telegram.org";
+  }
+}
+
 function parseChatIdsInput(raw: string): { ids: number[]; valid: boolean } {
   const parts = raw
     .split(",")
@@ -31,6 +45,7 @@ function TelegramSettingsForm({
   clearToken,
   chatIdsText,
   apiBaseUrl,
+  advancedOpen,
   saving,
   testing,
   onEnabledChange,
@@ -38,6 +53,7 @@ function TelegramSettingsForm({
   onClearTokenChange,
   onChatIdsChange,
   onApiBaseUrlChange,
+  onAdvancedToggle,
   onSubmit,
   onSendTest
 }: {
@@ -47,6 +63,7 @@ function TelegramSettingsForm({
   clearToken: boolean;
   chatIdsText: string;
   apiBaseUrl: string;
+  advancedOpen: boolean;
   saving: boolean;
   testing: boolean;
   onEnabledChange: (val: boolean) => void;
@@ -54,6 +71,7 @@ function TelegramSettingsForm({
   onClearTokenChange: (val: boolean) => void;
   onChatIdsChange: (val: string) => void;
   onApiBaseUrlChange: (val: string) => void;
+  onAdvancedToggle: (open: boolean) => void;
   onSubmit: (event: FormEvent) => void;
   onSendTest: () => void;
 }) {
@@ -99,28 +117,39 @@ function TelegramSettingsForm({
         </label>
       ) : null}
 
-      <div className="wg-form-row">
-        <div className="wg-field">
-          <label htmlFor="wg-tg-chats">{t("settings.telegram.allowedChatIdsLabel")}</label>
-          <input
-            id="wg-tg-chats"
-            className="wg-input wg-mono"
-            value={chatIdsText}
-            onChange={(e) => onChatIdsChange(e.target.value)}
-            placeholder={t("settings.telegram.allowedChatIdsPlaceholder")}
-          />
-        </div>
-        <div className="wg-field">
-          <label htmlFor="wg-tg-api">{t("settings.telegram.apiBaseUrlLabel")}</label>
-          <input
-            id="wg-tg-api"
-            className="wg-input wg-mono"
-            value={apiBaseUrl}
-            onChange={(e) => onApiBaseUrlChange(e.target.value)}
-            placeholder={t("settings.telegram.apiBaseUrlPlaceholder")}
-          />
-        </div>
+      <div className="wg-field">
+        <label htmlFor="wg-tg-chats">{t("settings.telegram.allowedChatIdsLabel")}</label>
+        <input
+          id="wg-tg-chats"
+          className="wg-input wg-mono"
+          value={chatIdsText}
+          onChange={(e) => onChatIdsChange(e.target.value)}
+          placeholder={t("settings.telegram.allowedChatIdsPlaceholder")}
+        />
       </div>
+
+      <details
+        className="wg-details"
+        open={advancedOpen}
+        onToggle={(e) => onAdvancedToggle(e.currentTarget.open)}
+      >
+        <summary className="wg-details-summary">
+          {t("settings.telegram.advancedTitle")}
+        </summary>
+        <div className="wg-details-body">
+          <div className="wg-field">
+            <label htmlFor="wg-tg-api">{t("settings.telegram.apiBaseUrlLabel")}</label>
+            <input
+              id="wg-tg-api"
+              className="wg-input wg-mono"
+              value={apiBaseUrl}
+              onChange={(e) => onApiBaseUrlChange(e.target.value)}
+              placeholder={t("settings.telegram.apiBaseUrlPlaceholder")}
+            />
+            <span className="wg-field-hint">{t("settings.telegram.apiBaseUrlHint")}</span>
+          </div>
+        </div>
+      </details>
 
       <div className="wg-btn-group">
         <button type="submit" className="wg-btn wg-btn-primary" disabled={saving}>
@@ -150,6 +179,9 @@ function useTelegramState(
     initialSettings?.allowed_chat_ids.join(", ") ?? ""
   );
   const [apiBaseUrl, setApiBaseUrl] = useState(initialSettings?.api_base_url ?? "");
+  const [advancedOpen, setAdvancedOpen] = useState(() =>
+    isCustomTelegramApiUrl(initialSettings?.api_base_url ?? "")
+  );
   const [loading, setLoading] = useState(!initialSettings);
   const [error, setError] = useState<string | null>(null);
 
@@ -166,6 +198,9 @@ function useTelegramState(
           setTokenConfigured(res.bot_token_configured);
           setChatIdsText(res.allowed_chat_ids.join(", "));
           setApiBaseUrl(res.api_base_url);
+          if (isCustomTelegramApiUrl(res.api_base_url)) {
+            setAdvancedOpen(true);
+          }
           setError(null);
         }
       } catch (err) {
@@ -196,6 +231,8 @@ function useTelegramState(
     setChatIdsText,
     apiBaseUrl,
     setApiBaseUrl,
+    advancedOpen,
+    setAdvancedOpen,
     loading,
     error,
     setError
@@ -297,6 +334,7 @@ export function SettingsTelegramTab({
             clearToken={st.clearToken}
             chatIdsText={st.chatIdsText}
             apiBaseUrl={st.apiBaseUrl}
+            advancedOpen={st.advancedOpen}
             saving={saving}
             testing={testing}
             onEnabledChange={st.setEnabled}
@@ -304,6 +342,7 @@ export function SettingsTelegramTab({
             onClearTokenChange={st.setClearToken}
             onChatIdsChange={st.setChatIdsText}
             onApiBaseUrlChange={st.setApiBaseUrl}
+            onAdvancedToggle={st.setAdvancedOpen}
             onSubmit={(e) => void handleSubmit(e)}
             onSendTest={() => void handleSendTest()}
           />

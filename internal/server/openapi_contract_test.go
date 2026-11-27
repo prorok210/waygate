@@ -451,6 +451,7 @@ func testOpenAPINodes(t *testing.T, h *contractHarness) {
 		"agent_addr":          "10.250.0.10:9223",
 		"public_ipv4":         "198.51.100.10",
 		"public_ipv6":         "2001:db8::10",
+		"public_domain":       "exit.example.com",
 		"reality_mode":        "self_steal",
 		"reality_sni":         "exit.example.com",
 		"cover_tls_port":      9443,
@@ -464,6 +465,7 @@ func testOpenAPINodes(t *testing.T, h *contractHarness) {
 	}, sess, http.StatusCreated)
 	var exitNode NodeDTO
 	require.NoError(t, json.Unmarshal(exitRec.Body.Bytes(), &exitNode))
+	assert.Equal(t, "exit.example.com", exitNode.PublicDomain)
 
 	relayRec := h.do(env, http.MethodPost, "/api/v1/nodes", map[string]any{
 		"name":                "contract-relay-1",
@@ -485,6 +487,7 @@ func testOpenAPINodes(t *testing.T, h *contractHarness) {
 	// PATCH /api/v1/nodes/{id}
 	relayIDStr := strconv.FormatInt(relayNode.ID, 10)
 	h.do(env, http.MethodPatch, "/api/v1/nodes/"+relayIDStr, map[string]any{
+		"public_domain":       "relay.example.com",
 		"host_label_base":     "Relay-Updated",
 		"target_exit_node_id": nil,
 	}, sess, http.StatusOK)

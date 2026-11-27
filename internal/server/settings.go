@@ -735,7 +735,13 @@ func (m *RuntimeSettingsManager) PreviewSubscriptionPage(_ context.Context, over
 		cfg = *m.CurrentPageConfig()
 	}
 
-	sampleURL := m.BuildSubURL("sample-preview-token")
+	gs := m.CurrentGeneralSettings()
+	sampleURL := ""
+	if strings.TrimSpace(gs.SubBaseURL) != "" {
+		sampleURL = m.BuildSubURL("sample-preview-token")
+	} else if prefix := strings.Trim(strings.TrimSpace(gs.SubPrefix), "/"); prefix != "" {
+		sampleURL = "https://sub.example.com/" + prefix + "/sample-preview-token"
+	}
 	html, csp, err := sub.RenderPreviewHTML(cfg, sampleURL)
 	if err != nil {
 		return SubscriptionPagePreviewResponse{}, fmt.Errorf("%w: %w", errSettingsValidation, err)

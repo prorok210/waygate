@@ -37,6 +37,7 @@ type Node struct {
 	AgentAddr            string
 	PublicIPv4           string
 	PublicIPv6           string
+	PublicDomain         string
 	RealityMode          string // "self_steal" | "external"
 	RealitySNI           string
 	RealityDest          string

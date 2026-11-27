@@ -83,6 +83,7 @@ type NodeDTO struct {
 	AgentAddr        string      `json:"agent_addr"`
 	PublicIPv4       string      `json:"public_ipv4"`
 	PublicIPv6       string      `json:"public_ipv6"`
+	PublicDomain     string      `json:"public_domain"`
 	RealityMode      string      `json:"reality_mode"`
 	RealitySNI       string      `json:"reality_sni"`
 	RealityDest      string      `json:"reality_dest"`
@@ -450,6 +451,7 @@ func nodeToDTO(n store.Node) NodeDTO {
 		AgentAddr:        n.AgentAddr,
 		PublicIPv4:       n.PublicIPv4,
 		PublicIPv6:       n.PublicIPv6,
+		PublicDomain:     n.PublicDomain,
 		RealityMode:      n.RealityMode,
 		RealitySNI:       n.RealitySNI,
 		RealityDest:      n.RealityDest,
