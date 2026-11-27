@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
@@ -19,6 +20,7 @@ import (
 	"github.com/prorok210/waygate/internal/agent"
 	"github.com/prorok210/waygate/internal/auth"
 	"github.com/prorok210/waygate/internal/crypto"
+	"github.com/prorok210/waygate/internal/metrics"
 	"github.com/prorok210/waygate/internal/pki"
 	"github.com/prorok210/waygate/internal/server"
 	"github.com/prorok210/waygate/internal/store"
@@ -148,6 +150,7 @@ func TestGatewayAndChainAdaptersReconcileRollbackAndSlotCompat(t *testing.T) {
 	})
 	require.NoError(t, err)
 
+	mu := &sync.Mutex{}
 	upMgr, err := upstream.NewManager(upstream.ManagerConfig{
 		Repo:            &upstreamRepoAdapter{store: st},
 		Cipher:          box,
@@ -155,10 +158,10 @@ func TestGatewayAndChainAdaptersReconcileRollbackAndSlotCompat(t *testing.T) {
 		Reconciler:      syncer,
 		Audit:           authMgr.Audit(),
 		DefaultProbeURL: "http://198.51.100.99/ip",
+		ReconcileMu:     mu,
 	})
 	require.NoError(t, err)
 
-	mu := &sync.Mutex{}
 	gwSvc := &gatewayServiceAdapter{
 		store:           st,
 		cipher:          box,
@@ -297,4 +300,196 @@ func TestGatewayAndChainAdaptersReconcileRollbackAndSlotCompat(t *testing.T) {
 	assert.Equal(t, createdChain.ID, bindings[0].ChainID)
 
 	_ = os.RemoveAll(tmpDir)
+}
+
+func TestDeleteLastChainOneToZeroRoleNode(t *testing.T) {
+	ctx := context.Background()
+	tmpDir := t.TempDir()
+	st, err := store.Open(filepath.Join(tmpDir, "data", "waygate.db"))
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = st.Close() })
+
+	key := make([]byte, crypto.KeySize)
+	box, err := crypto.NewBox(key)
+	require.NoError(t, err)
+	authMgr, err := auth.NewManager(auth.ManagerConfig{Store: st, Cipher: box})
+	require.NoError(t, err)
+
+	pkiDir := filepath.Join(tmpDir, "pki")
+	ca, err := pki.InitCA()
+	require.NoError(t, err)
+	caCert := filepath.Join(pkiDir, "ca.crt")
+	caKey := filepath.Join(pkiDir, "ca.key")
+	require.NoError(t, pki.SaveCA(caCert, caKey, ca))
+	cli, err := pki.IssueClientCert(ca)
+	require.NoError(t, err)
+	cliCert := filepath.Join(pkiDir, "cli.crt")
+	cliKey := filepath.Join(pkiDir, "cli.key")
+	require.NoError(t, pki.SaveCertKey(cliCert, cliKey, cli))
+
+	issueNode := func(name string) (string, string) {
+		nc, iErr := pki.IssueNodeCert(ca, name, []netip.Addr{netip.MustParseAddr("127.0.0.1")}, []string{name + ".example.com"})
+		require.NoError(t, iErr)
+		cp := filepath.Join(pkiDir, name+".crt")
+		kp := filepath.Join(pkiDir, name+".key")
+		require.NoError(t, pki.SaveCertKey(cp, kp, nc))
+		return cp, kp
+	}
+	probeSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte("198.51.100.77\n"))
+	}))
+	t.Cleanup(probeSrv.Close)
+
+	c1, k1 := issueNode("node-entry")
+	c2, k2 := issueNode("node-wg0")
+	ag1 := startE2EAgentWithOpts(t, xray.RoleNode, caCert, c1, k1, probeSrv.Listener.Addr().String(), "0.10", e2eAgentOptions{})
+	ag2 := startE2EAgentWithOpts(t, xray.RoleNode, caCert, c2, k2, probeSrv.Listener.Addr().String(), "0.10", e2eAgentOptions{})
+
+	kp1, err := xray.GenerateRealityKeypair()
+	require.NoError(t, err)
+	kp2, err := xray.GenerateRealityKeypair()
+	require.NoError(t, err)
+	enc1, err := box.EncryptString(kp1.PrivateKey)
+	require.NoError(t, err)
+	enc2, err := box.EncryptString(kp2.PrivateKey)
+	require.NoError(t, err)
+
+	n1 := &store.Node{
+		Name:                 "node-entry",
+		Role:                 xray.RoleNode,
+		AgentAddr:            ag1.addr,
+		PublicIPv4:           "198.51.100.11",
+		WGIP:                 "10.250.0.11",
+		RealityMode:          xray.RealityModeSelfSteal,
+		RealitySNI:           "node-entry.example.com",
+		CoverTLSPort:         9443,
+		DirectPort:           8443,
+		TransitPort:          8444,
+		RealityPrivateKeyEnc: enc1,
+		RealityPublicKey:     kp1.PublicKey,
+		RealityShortID:       kp1.ShortID,
+		Enabled:              true,
+	}
+	n2 := &store.Node{
+		Name:                 "node-wg0",
+		Role:                 xray.RoleNode,
+		AgentAddr:            ag2.addr,
+		WGIP:                 "10.250.0.12",
+		RealityMode:          xray.RealityModeSelfSteal,
+		RealitySNI:           "node-wg0.example.com",
+		CoverTLSPort:         9443,
+		DirectPort:           8443,
+		TransitPort:          8444,
+		RealityPrivateKeyEnc: enc2,
+		RealityPublicKey:     kp2.PublicKey,
+		RealityShortID:       kp2.ShortID,
+		Enabled:              true,
+	}
+	require.NoError(t, st.CreateNode(ctx, n1))
+	require.NoError(t, st.CreateNode(ctx, n2))
+
+	mtlsFactory, err := clustersync.NewMTLSClientFactoryFromFiles(caCert, cliCert, cliKey, 5*time.Second)
+	require.NoError(t, err)
+	t.Cleanup(mtlsFactory.Close)
+
+	toggleFactory := &failingReconcilerAgentFactory{inner: mtlsFactory}
+	syncer, err := clustersync.NewClusterSyncer(clustersync.SyncerConfig{
+		Store:           st,
+		Box:             box,
+		ClientFactory:   toggleFactory,
+		DefaultProbeURL: "http://198.51.100.99/ip",
+	})
+	require.NoError(t, err)
+
+	chSvc := &chainServiceAdapter{
+		store:           st,
+		cipher:          box,
+		syncer:          syncer,
+		audit:           authMgr.Audit(),
+		defaultProbeURL: "http://198.51.100.99/ip",
+		reconcileMu:     &sync.Mutex{},
+	}
+
+	// 1. Create single chain (0 -> 1): entry node receives client-v4 inbound.
+	ch, err := chSvc.CreateChain(ctx, "admin", &store.Chain{
+		Name:       "only-chain",
+		EntryPort:  443,
+		EgressMode: xray.ChainModeDirect,
+		Enabled:    true,
+		Hops: []store.ChainHop{
+			{HopOrder: 0, NodeID: n1.ID, TransitFamily: xray.TransitFamilyIPv4},
+			{HopOrder: 1, NodeID: n2.ID, TransitFamily: xray.TransitFamilyWG0},
+		},
+	})
+	require.NoError(t, err)
+
+	u := &store.User{Username: "alice", Status: xray.UserStatusActive}
+	require.NoError(t, st.CreateUser(ctx, u))
+	subRec := &store.Subscription{
+		UserID:    u.ID,
+		Name:      "phone",
+		XrayEmail: "alice/phone",
+		VLESSUUID: "11111111-2222-4333-8444-555555555555",
+		SubToken:  "sub-one-to-zero",
+		Status:    xray.UserStatusActive,
+	}
+	require.NoError(t, st.CreateSubscription(ctx, subRec))
+	require.NoError(t, st.SetSubscriptionChains(ctx, subRec.ID, []store.SubscriptionChain{
+		{ChainID: ch.ID, ClientUUID: subRec.VLESSUUID},
+	}))
+
+	var cfgBefore xray.Config
+	require.NoError(t, json.Unmarshal(ag1.runner.LastConfig(), &cfgBefore))
+	require.Greater(t, len(cfgBefore.Inbounds), 1, "active chain must configure non-API inbounds on node-entry")
+
+	// 2. Fail-closed 1 -> 0 rollback when RoleNode agent fails during DeleteChain.
+	toggleFactory.failRemaining.Store(1)
+	err = chSvc.DeleteChain(ctx, "admin", ch.ID)
+	require.ErrorIs(t, err, server.ErrChainReconcileFailed)
+	restored, err := st.GetChainByID(ctx, ch.ID)
+	require.NoError(t, err)
+	assert.Equal(t, ch.ID, restored.ID)
+	restoredBindings, err := st.ListSubscriptionChains(ctx, subRec.ID)
+	require.NoError(t, err)
+	require.Len(t, restoredBindings, 1)
+	assert.Equal(t, ch.ID, restoredBindings[0].ChainID)
+
+	// 3. Delete last chain (1 -> 0) succeeds and pushes minimal fail-closed config to both RoleNode agents.
+	require.NoError(t, chSvc.DeleteChain(ctx, "admin", ch.ID))
+
+	chains, err := st.ListChains(ctx)
+	require.NoError(t, err)
+	assert.Empty(t, chains)
+
+	var cfgAfter1, cfgAfter2 xray.Config
+	require.NoError(t, json.Unmarshal(ag1.runner.LastConfig(), &cfgAfter1))
+	require.NoError(t, json.Unmarshal(ag2.runner.LastConfig(), &cfgAfter2))
+	require.Len(t, cfgAfter1.Inbounds, 1)
+	assert.Equal(t, "api", cfgAfter1.Inbounds[0].Tag)
+	require.Len(t, cfgAfter2.Inbounds, 1)
+	assert.Equal(t, "api", cfgAfter2.Inbounds[0].Tag)
+
+	rawDisabled1, _, err := xray.GenerateNodeConfig(xray.ClusterState{
+		Nodes: []xray.NodeConfig{{ID: n1.ID, Name: n1.Name, Role: xray.RoleNode, PublicIPv4: n1.PublicIPv4, WGIP: n1.WGIP, Enabled: true}},
+		Chains: []xray.ChainConfig{{
+			ID: 1, Name: "disabled-ref", EgressMode: xray.ChainModeDirect, Enabled: false,
+			Hops: []xray.ChainHopConfig{{HopOrder: 0, NodeID: n1.ID}},
+		}},
+	}, n1.Name)
+	require.NoError(t, err)
+	wireDisabled1, err := json.Marshal(json.RawMessage(rawDisabled1))
+	require.NoError(t, err)
+	gotN1, err := st.GetNodeByID(ctx, n1.ID)
+	require.NoError(t, err)
+	assert.Equal(t, xray.ConfigHash(wireDisabled1), gotN1.LastConfigHash)
+
+	require.NoError(t, syncer.SyncUsersLive(ctx))
+	require.NoError(t, syncer.ReconcileDrift(ctx))
+	snap1, err := syncer.FetchNodeSnapshot(ctx, metrics.NodeTarget{ID: n1.ID, Name: n1.Name, Role: n1.Role, Enabled: true})
+	require.NoError(t, err)
+	assert.True(t, snap1.TransitOK)
+	snap2, err := syncer.FetchNodeSnapshot(ctx, metrics.NodeTarget{ID: n2.ID, Name: n2.Name, Role: n2.Role, Enabled: true})
+	require.NoError(t, err)
+	assert.True(t, snap2.TransitOK)
 }

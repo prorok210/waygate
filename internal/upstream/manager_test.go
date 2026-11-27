@@ -753,3 +753,76 @@ func TestManager_SlotInitializationTransitUUIDAndLabelSupport(t *testing.T) {
 	_, err = validateUUID(s5.TransitUUID)
 	require.NoError(t, err)
 }
+
+func TestManager_SharedReconcileMuAndNilDefault(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+
+	// 1. Nil ReconcileMu remains backward compatible and allocates an internal mutex.
+	nilMuMgr, err := NewManager(ManagerConfig{
+		Repo:       newMemRepo(),
+		Cipher:     mockCipher{},
+		Prober:     &mockProber{},
+		Reconciler: &mockReconciler{},
+		Audit:      &mockAudit{},
+	})
+	require.NoError(t, err)
+	require.NotNil(t, nilMuMgr.reconcileMu)
+
+	// 2. Explicit ReconcileMu serializes Create (ensureSlotExists), Apply, SetSlotMode, and Rollback.
+	sharedMu := &sync.Mutex{}
+	repo := newMemRepo()
+	prober := &mockProber{}
+	reconciler := &mockReconciler{}
+	audit := &mockAudit{}
+
+	mgr, err := NewManager(ManagerConfig{
+		Repo:        repo,
+		Cipher:      mockCipher{},
+		Prober:      prober,
+		Reconciler:  reconciler,
+		Audit:       audit,
+		ReconcileMu: sharedMu,
+	})
+	require.NoError(t, err)
+	assert.Same(t, sharedMu, mgr.reconcileMu)
+
+	assertSerializedBySharedMu := func(opName string, fn func() error) {
+		t.Helper()
+		sharedMu.Lock()
+		done := make(chan error, 1)
+		go func() {
+			done <- fn()
+		}()
+		select {
+		case err := <-done:
+			sharedMu.Unlock()
+			t.Fatalf("%s completed while caller held shared ReconcileMu (err=%v)", opName, err)
+		case <-time.After(35 * time.Millisecond):
+		}
+		sharedMu.Unlock()
+		require.NoError(t, <-done, "%s failed after releasing shared ReconcileMu", opName)
+	}
+
+	var u1 Upstream
+	assertSerializedBySharedMu("Create/ensureSlotExists", func() error {
+		var cErr error
+		u1, cErr = mgr.Create(ctx, "admin", 1, "SharedMuUp", "socks5://203.0.113.10:1080")
+		return cErr
+	})
+	_, err = mgr.Probe(ctx, 1, u1.ID, "https://probe.example.com/ip")
+	require.NoError(t, err)
+
+	assertSerializedBySharedMu("Apply", func() error {
+		_, aErr := mgr.Apply(ctx, "admin", 1, u1.ID, ApplyOptions{})
+		return aErr
+	})
+	assertSerializedBySharedMu("SetSlotMode", func() error {
+		_, sErr := mgr.SetSlotMode(ctx, "admin", 1, SlotModeDirect)
+		return sErr
+	})
+	assertSerializedBySharedMu("Rollback", func() error {
+		_, rErr := mgr.Rollback(ctx, "admin", 1)
+		return rErr
+	})
+}

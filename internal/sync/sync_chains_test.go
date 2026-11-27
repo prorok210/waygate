@@ -3,6 +3,7 @@ package sync
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/url"
 	"strings"
@@ -11,6 +12,7 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
 	"github.com/prorok210/waygate/internal/agent"
@@ -386,4 +388,240 @@ func parseHostPortForTest(addr string) (string, string, error) {
 		return "", "", err
 	}
 	return u.Hostname(), u.Port(), nil
+}
+
+func TestZeroChainRoleNodeReconcileSyncDriftAndSnapshot(t *testing.T) {
+	ctx := context.Background()
+	st := openTestStore(t)
+	box := testCryptoBox(t)
+	ca, factory := newTestPKIFactory(t)
+	clock := func() time.Time { return time.Date(2026, 4, 2, 12, 0, 0, 0, time.UTC) }
+
+	aNode1 := startRealMTLSAgent(t, ca, "node-dual", xray.RoleNode, nil, nil, "", clock)
+	aNode2 := startRealMTLSAgent(t, ca, "node-wg0", xray.RoleNode, nil, nil, "", clock)
+
+	n1 := seedChainNode(t, st, box, "node-dual", xray.RoleNode, aNode1.addr, "198.51.100.1", "2001:db8::1", "10.250.0.1", true)
+	n2 := seedChainNode(t, st, box, "node-wg0", xray.RoleNode, aNode2.addr, "", "", "10.250.0.2", false)
+
+	// Disabled exit node with 0 chains must be ignored cleanly.
+	nDisabled := seedChainNode(t, st, box, "exit-disabled", xray.RoleExit, "127.0.0.1:19999", "203.0.113.99", "", "", false)
+	nDisabled.Enabled = false
+	require.NoError(t, st.UpdateNode(ctx, nDisabled))
+
+	u := &store.User{Username: "alice", Status: xray.UserStatusActive}
+	require.NoError(t, st.CreateUser(ctx, u))
+	subRec := &store.Subscription{
+		UserID:    u.ID,
+		Name:      "laptop",
+		XrayEmail: "alice/laptop",
+		VLESSUUID: testUUID(t),
+		SubToken:  testSubToken(t),
+		Status:    xray.UserStatusActive,
+	}
+	require.NoError(t, st.CreateSubscription(ctx, subRec))
+
+	syncer, err := NewClusterSyncer(SyncerConfig{
+		Store:           st,
+		Box:             box,
+		ClientFactory:   factory,
+		DefaultProbeURL: "http://198.51.100.99/ip",
+		Clock:           clock,
+	})
+	require.NoError(t, err)
+
+	// ReconcileCluster, SyncNode, SyncUsersLive, RestartNode, ReconcileDrift must all succeed with 0 chains.
+	require.NoError(t, syncer.ReconcileCluster(ctx))
+
+	gotN1, err := st.GetNodeByID(ctx, n1.ID)
+	require.NoError(t, err)
+	assert.NotEmpty(t, gotN1.LastConfigHash)
+	assert.Empty(t, gotN1.LastError)
+
+	gotN2, err := st.GetNodeByID(ctx, n2.ID)
+	require.NoError(t, err)
+	assert.NotEmpty(t, gotN2.LastConfigHash)
+	assert.Empty(t, gotN2.LastError)
+
+	// Verify 0-chain config hash matches 1-disabled-chain config hash byte-for-byte.
+	loaded, err := syncer.loadClusterState(ctx, true, 0)
+	require.NoError(t, err)
+	disabledChainState := loaded.state
+	disabledChainState.Chains = []xray.ChainConfig{
+		{
+			ID:         99,
+			Name:       "disabled",
+			EgressMode: xray.ChainModeDirect,
+			Enabled:    false,
+			Hops:       []xray.ChainHopConfig{{HopOrder: 0, NodeID: n1.ID}},
+		},
+	}
+	_, expectedHashN1, _, err := renderNodeConfig(disabledChainState, n1.Name)
+	require.NoError(t, err)
+	_, expectedHashN2, _, err := renderNodeConfig(disabledChainState, n2.Name)
+	require.NoError(t, err)
+	assert.Equal(t, expectedHashN1, gotN1.LastConfigHash)
+	assert.Equal(t, expectedHashN2, gotN2.LastConfigHash)
+
+	syncedHash, err := syncer.SyncNode(ctx, n2.ID)
+	require.NoError(t, err)
+	assert.Equal(t, expectedHashN2, syncedHash)
+
+	require.NoError(t, syncer.SyncUsersLive(ctx))
+	_, err = syncer.RestartNode(ctx, n2.ID)
+	require.NoError(t, err)
+	require.NoError(t, syncer.ReconcileDrift(ctx))
+
+	// Snapshot reports TransitOK=true while Xray is running, TransitOK=false when stopped.
+	snap1, err := syncer.FetchNodeSnapshot(ctx, metrics.NodeTarget{ID: n1.ID, Name: n1.Name, Role: n1.Role, Enabled: true})
+	require.NoError(t, err)
+	assert.True(t, snap1.XrayUp)
+	assert.True(t, snap1.TransitOK)
+
+	aNode2.runner.setRunning(false)
+	snap2Down, err := syncer.FetchNodeSnapshot(ctx, metrics.NodeTarget{ID: n2.ID, Name: n2.Name, Role: n2.Role, Enabled: true})
+	require.NoError(t, err)
+	assert.False(t, snap2Down.XrayUp)
+	assert.False(t, snap2Down.TransitOK)
+
+	// Drift recovers stopped Xray cleanly.
+	aNode2.runner.recoverOnRestart = true
+	require.NoError(t, syncer.ReconcileDrift(ctx))
+	snap2Recovered, err := syncer.FetchNodeSnapshot(ctx, metrics.NodeTarget{ID: n2.ID, Name: n2.Name, Role: n2.Role, Enabled: true})
+	require.NoError(t, err)
+	assert.True(t, snap2Recovered.XrayUp)
+	assert.True(t, snap2Recovered.TransitOK)
+
+	// SubProvider emits 0 endpoints at 0 chains with only RoleNode nodes.
+	provider, err := NewSubProvider(SubProviderConfig{
+		Store:      st,
+		SubBaseURL: "https://sub.example.com",
+		SubPrefix:  "sub",
+	})
+	require.NoError(t, err)
+	profile, err := provider.GetProfileByToken(ctx, subRec.SubToken)
+	require.NoError(t, err)
+	assert.Empty(t, profile.Endpoints)
+}
+
+func TestZeroChainMixedRolesDeterministicOrderingAndDriftIsolation(t *testing.T) {
+	t.Run("collectSortedEnabledNodes strict weak ordering across 3 roles", func(t *testing.T) {
+		nodes := []store.Node{
+			{ID: 10, Name: "u-b", Role: xray.RoleNode, Enabled: true},
+			{ID: 11, Name: "r-b", Role: xray.RoleRelay, Enabled: true},
+			{ID: 12, Name: "u-empty", Role: "", Enabled: true},
+			{ID: 13, Name: "e-b", Role: xray.RoleExit, Enabled: true},
+			{ID: 14, Name: "disabled", Role: xray.RoleExit, Enabled: false},
+			{ID: 15, Name: "u-a", Role: xray.RoleNode, Enabled: true},
+			{ID: 16, Name: "r-a", Role: xray.RoleRelay, Enabled: true},
+			{ID: 17, Name: "e-a", Role: xray.RoleExit, Enabled: true},
+			{ID: 18, Name: "u-a", Role: xray.RoleNode, Enabled: true},
+		}
+		sorted := collectSortedEnabledNodes(nodes)
+		var gotNames []string
+		for _, n := range sorted {
+			gotNames = append(gotNames, fmt.Sprintf("%s:%s:%d", n.Role, n.Name, n.ID))
+		}
+		assert.Equal(t, []string{
+			"exit:e-a:17",
+			"exit:e-b:13",
+			"relay:r-a:16",
+			"relay:r-b:11",
+			"node:u-a:15",
+			"node:u-a:18",
+			"node:u-b:10",
+			":u-empty:12",
+		}, gotNames)
+	})
+
+	t.Run("ReconcileCluster pushes exit -> relay -> node and aborts cleanly on failure", func(t *testing.T) {
+		ctx := context.Background()
+		st := openTestStore(t)
+		box := testCryptoBox(t)
+		exitNode, relayNode := seedMockClusterNodes(t, st, box)
+		universalNode := seedChainNode(t, st, box, "node-mock", xray.RoleNode, "127.0.0.1:19225", "", "", "10.250.0.9", false)
+
+		factory := NewMockAgentClientFactory(t)
+		exitClient := NewMockAgentClient(t)
+		relayClient := NewMockAgentClient(t)
+		nodeClient := NewMockAgentClient(t)
+
+		var order []string
+		factory.EXPECT().ClientForNode(mock.MatchedBy(func(n store.Node) bool { return n.ID == exitNode.ID })).Return(exitClient, nil).Twice()
+		factory.EXPECT().ClientForNode(mock.MatchedBy(func(n store.Node) bool { return n.ID == relayNode.ID })).Return(relayClient, nil).Twice()
+		factory.EXPECT().ClientForNode(mock.MatchedBy(func(n store.Node) bool { return n.ID == universalNode.ID })).Return(nodeClient, nil).Once()
+
+		// First run: all 3 succeed in order exit -> relay -> node.
+		exitClient.EXPECT().ApplyConfig(mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, req *proto.ApplyConfigRequest) (*proto.ApplyConfigResponse, error) {
+			order = append(order, "exit")
+			return &proto.ApplyConfigResponse{Applied: true, ConfigHash: req.ExpectedHash}, nil
+		}).Twice()
+		relayClient.EXPECT().ApplyConfig(mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, req *proto.ApplyConfigRequest) (*proto.ApplyConfigResponse, error) {
+			order = append(order, "relay")
+			if len(order) > 3 {
+				return &proto.ApplyConfigResponse{Applied: false, Error: "relay failed"}, nil
+			}
+			return &proto.ApplyConfigResponse{Applied: true, ConfigHash: req.ExpectedHash}, nil
+		}).Twice()
+		nodeClient.EXPECT().ApplyConfig(mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, req *proto.ApplyConfigRequest) (*proto.ApplyConfigResponse, error) {
+			order = append(order, "node")
+			return &proto.ApplyConfigResponse{Applied: true, ConfigHash: req.ExpectedHash}, nil
+		}).Once()
+
+		syncer, err := NewClusterSyncer(SyncerConfig{Store: st, Box: box, ClientFactory: factory})
+		require.NoError(t, err)
+
+		require.NoError(t, syncer.ReconcileCluster(ctx))
+		assert.Equal(t, []string{"exit", "relay", "node"}, order)
+
+		// Second run: relay fails -> must abort before pushing universalNode!
+		err = syncer.ReconcileCluster(ctx)
+		require.ErrorIs(t, err, ErrConfigApplyFailed)
+		assert.Equal(t, []string{"exit", "relay", "node", "exit", "relay"}, order)
+	})
+
+	t.Run("ReconcileDrift isolates relay failure from universal node recovery", func(t *testing.T) {
+		ctx := context.Background()
+		st := openTestStore(t)
+		box := testCryptoBox(t)
+		exitNode, relayNode := seedMockClusterNodes(t, st, box)
+		universalNode := seedChainNode(t, st, box, "node-drift", xray.RoleNode, "127.0.0.1:19226", "", "", "10.250.0.10", false)
+
+		factory := NewMockAgentClientFactory(t)
+		exitClient := NewMockAgentClient(t)
+		relayClient := NewMockAgentClient(t)
+		nodeClient := NewMockAgentClient(t)
+
+		factory.EXPECT().ClientForNode(mock.MatchedBy(func(n store.Node) bool { return n.ID == exitNode.ID })).Return(exitClient, nil).Twice()
+		factory.EXPECT().ClientForNode(mock.MatchedBy(func(n store.Node) bool { return n.ID == relayNode.ID })).Return(relayClient, nil).Once()
+		factory.EXPECT().ClientForNode(mock.MatchedBy(func(n store.Node) bool { return n.ID == universalNode.ID })).Return(nodeClient, nil).Twice()
+
+		syncer, err := NewClusterSyncer(SyncerConfig{Store: st, Box: box, ClientFactory: factory})
+		require.NoError(t, err)
+
+		loaded, err := syncer.loadClusterState(ctx, true, 0)
+		require.NoError(t, err)
+		_, exitHash, _, err := renderNodeConfig(loaded.state, exitNode.Name)
+		require.NoError(t, err)
+		_, nodeHash, _, err := renderNodeConfig(loaded.state, universalNode.Name)
+		require.NoError(t, err)
+
+		exitClient.EXPECT().Health(mock.Anything).Return(&proto.HealthResponse{XrayRunning: true, ConfigHash: exitHash}, nil).Once()
+		exitClient.EXPECT().SyncUsers(mock.Anything, mock.Anything).Return(&proto.SyncUsersResponse{}, nil).Once()
+
+		relayErr := errors.New("relay agent unreachable")
+		relayClient.EXPECT().Health(mock.Anything).Return(nil, relayErr).Once()
+
+		nodeClient.EXPECT().Health(mock.Anything).Return(&proto.HealthResponse{XrayRunning: true, ConfigHash: "stale-hash"}, nil).Once()
+		nodeClient.EXPECT().ApplyConfig(mock.Anything, mock.MatchedBy(func(req *proto.ApplyConfigRequest) bool {
+			return req.ExpectedHash == nodeHash
+		})).Return(&proto.ApplyConfigResponse{Applied: true, ConfigHash: nodeHash}, nil).Once()
+
+		err = syncer.ReconcileDrift(ctx)
+		require.Error(t, err)
+		require.ErrorIs(t, err, relayErr)
+
+		gotNode, err := st.GetNodeByID(ctx, universalNode.ID)
+		require.NoError(t, err)
+		assert.Equal(t, nodeHash, gotNode.LastConfigHash, "universal node must still recover even if relay drift fails")
+	})
 }

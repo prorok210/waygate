@@ -114,6 +114,15 @@ func BuildNodeConfig(state ClusterState, nodeName string) (*Config, error) {
 		return nil, err
 	}
 	switch node.Role {
+	case RoleNode, "":
+		if _, err := validateNodeRecord(node); err != nil {
+			return nil, err
+		}
+		td, err := resolveTransportDefaults(state)
+		if err != nil {
+			return nil, err
+		}
+		return buildMinimalFailClosedConfig(td.apiPort)
 	case RoleRelay:
 		return BuildRelayConfig(state, nodeName)
 	case RoleExit:
@@ -689,6 +698,12 @@ func BuildInboundUsers(state ClusterState, nodeName string) ([]InboundUserList, 
 	node, err := findNode(state.Nodes, nodeName)
 	if err != nil {
 		return nil, err
+	}
+	if node.Role == RoleNode || node.Role == "" {
+		if _, err := validateNodeRecord(node); err != nil {
+			return nil, err
+		}
+		return []InboundUserList{}, nil
 	}
 	hasV4, hasV6, err := validateNodeIPs(node)
 	if err != nil {

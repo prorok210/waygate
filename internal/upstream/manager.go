@@ -34,6 +34,7 @@ type ManagerConfig struct {
 	ProbeTimeout    time.Duration
 	RevertTimeout   time.Duration
 	Now             func() time.Time
+	ReconcileMu     *sync.Mutex
 }
 
 // Manager orchestrates fail-closed upstream creation, isolated probing,
@@ -53,7 +54,7 @@ type Manager struct {
 	revertTimeout   time.Duration
 	now             func() time.Time
 
-	reconcileMu sync.Mutex
+	reconcileMu *sync.Mutex
 }
 
 // NewManager validates dependencies and constructs a Manager.
@@ -105,6 +106,11 @@ func NewManager(cfg ManagerConfig) (*Manager, error) {
 		nowFn = func() time.Time { return time.Now().UTC() }
 	}
 
+	reconcileMu := cfg.ReconcileMu
+	if reconcileMu == nil {
+		reconcileMu = &sync.Mutex{}
+	}
+
 	return &Manager{
 		repo:            cfg.Repo,
 		cipher:          cfg.Cipher,
@@ -118,7 +124,16 @@ func NewManager(cfg ManagerConfig) (*Manager, error) {
 		probeTimeout:    probeTimeout,
 		revertTimeout:   revertTimeout,
 		now:             nowFn,
+		reconcileMu:     reconcileMu,
 	}, nil
+}
+
+func (m *Manager) lockReconcile() func() {
+	if m == nil || m.reconcileMu == nil {
+		return func() {}
+	}
+	m.reconcileMu.Lock()
+	return m.reconcileMu.Unlock
 }
 
 // Create parses and validates rawInput fail-closed, encrypts the canonical
@@ -353,8 +368,8 @@ func (m *Manager) Apply(ctx context.Context, actor string, slot int, upstreamID 
 		return Slot{}, err
 	}
 
-	m.reconcileMu.Lock()
-	defer m.reconcileMu.Unlock()
+	unlock := m.lockReconcile()
+	defer unlock()
 
 	// Re-verify upstream under lock before mutating slot state.
 	u, err = m.repo.GetUpstream(ctx, upstreamID)
@@ -458,8 +473,8 @@ func (m *Manager) Rollback(ctx context.Context, actor string, slot int) (Slot, e
 		return Slot{}, err
 	}
 
-	m.reconcileMu.Lock()
-	defer m.reconcileMu.Unlock()
+	unlock := m.lockReconcile()
+	defer unlock()
 
 	prevSlot, prevExisted, err := m.getSlotOrMissing(ctx, slot)
 	if err != nil {
@@ -575,8 +590,8 @@ func (m *Manager) SetSlotModeWithOptions(ctx context.Context, actor string, slot
 		hasLabel = true
 	}
 
-	m.reconcileMu.Lock()
-	defer m.reconcileMu.Unlock()
+	unlock := m.lockReconcile()
+	defer unlock()
 
 	prevSlot, prevExisted, err := m.getSlotOrMissing(ctx, slot)
 	if err != nil {
@@ -744,8 +759,8 @@ func (m *Manager) seedBaselineHistoryIfEmpty(ctx context.Context, prevSlot, next
 }
 
 func (m *Manager) ensureSlotExists(ctx context.Context, slot int) error {
-	m.reconcileMu.Lock()
-	defer m.reconcileMu.Unlock()
+	unlock := m.lockReconcile()
+	defer unlock()
 
 	existing, existed, err := m.getSlotOrMissing(ctx, slot)
 	if err != nil {
