@@ -23,7 +23,8 @@ export type AlertMetric =
 export type AlertOperator = ">" | ">=" | "<" | "<=" | "==";
 export type AlertSeverity = "info" | "warning" | "critical";
 export type AlertEventState = "firing" | "resolved";
-export type ProviderKind = "manual" | "hetzner" | "cloudflare" | "sprintbox";
+export type ProviderKind = string;
+export type BuiltinProviderKind = "manual" | "hetzner" | "cloudflare" | "sprintbox";
 export type ProviderCategory = "vm" | "dns";
 export type ProviderSource = "builtin" | "plugin";
 export type ProviderFieldType = "text" | "password" | "select";

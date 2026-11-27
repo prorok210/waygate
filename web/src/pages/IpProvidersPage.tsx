@@ -6,15 +6,19 @@ import type {
   NodeDTO,
   ProviderCategory,
   ProviderDTO,
+  ProviderDescriptorDTO,
   ProviderKind
 } from "../api/types";
 import { StatusBanners } from "../components/StatusBanners";
 import { useI18n } from "../i18n";
 import {
+  BUILTIN_PROVIDER_CATALOG,
   buildLatestByNodeFamily,
+  buildProviderCreatePayload,
   buildRotationPlanPayload,
+  defaultKindForCategory,
   fetchIpChecksHistory,
-  fetchLatestIpChecksForNodes,
+  fetchIpProvidersBundle,
   isCloudIpAllocator,
   parseFilterNodeId,
   providerCategoryForKind
@@ -33,6 +37,7 @@ interface IpProvidersPageProps {
   initialNodes?: NodeDTO[];
   initialChecks?: IPCheckDTO[];
   initialProviders?: ProviderDTO[];
+  initialCatalog?: ProviderDescriptorDTO[];
   initialRotations?: IPRotationDTO[];
   initialPlanProviderId?: number | null;
   initialPlanDnsProviderId?: number | null;
@@ -41,38 +46,79 @@ interface IpProvidersPageProps {
   initialProviderTab?: ProviderCategory;
 }
 
-async function fetchIpProvidersBundle(api: WaygateApiClient, filterNodeId?: number) {
-  const [nodesRes, historyItems, vmProvidersRes, dnsProvidersRes, rotationsRes] =
-    await Promise.all([
-      api.listNodes(),
-      fetchIpChecksHistory(api, filterNodeId),
-      api.listProviders({ category: "vm" }),
-      api.listProviders({ category: "dns" }),
-      api.listIpRotations()
-    ]);
-  const latestItems = await fetchLatestIpChecksForNodes(
+function useInitialIpProvidersLoad(
+  props: IpProvidersPageProps,
+  checkNodeFilterRef: { current: string },
+  historyRequestIdRef: { current: number },
+  applyBundle: (
+    requestId: number,
+    data: Awaited<ReturnType<typeof fetchIpProvidersBundle>>
+  ) => void,
+  setError: (err: string | null) => void
+) {
+  const { t } = useI18n();
+  const {
     api,
-    nodesRes.items,
-    historyItems,
-    filterNodeId === undefined
-  );
-  const vmProviders = vmProvidersRes.items.filter((p) => p.category !== "dns");
-  const dnsProviders = dnsProvidersRes.items.filter(
-    (p) => p.category === "dns" || p.kind === "cloudflare"
-  );
-  return {
-    nodes: nodesRes.items,
-    historyItems,
-    latestItems,
-    vmProviders,
-    dnsProviders,
-    rotations: rotationsRes.items
-  };
+    initialNodes,
+    initialChecks,
+    initialProviders,
+    initialCatalog,
+    initialRotations
+  } = props;
+
+  useEffect(() => {
+    if (
+      initialNodes ||
+      initialChecks ||
+      initialProviders ||
+      initialRotations ||
+      initialCatalog
+    ) {
+      return;
+    }
+    let cancelled = false;
+    const requestId = ++historyRequestIdRef.current;
+    void (async () => {
+      try {
+        const filterNodeId = parseFilterNodeId(checkNodeFilterRef.current);
+        const data = await fetchIpProvidersBundle(api, filterNodeId);
+        if (!cancelled) {
+          applyBundle(requestId, data);
+        }
+      } catch (err) {
+        if (!cancelled) {
+          setError(err instanceof Error ? err.message : t("ip.loadError"));
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    api,
+    applyBundle,
+    checkNodeFilterRef,
+    historyRequestIdRef,
+    initialCatalog,
+    initialChecks,
+    initialNodes,
+    initialProviders,
+    initialRotations,
+    setError,
+    t
+  ]);
 }
 
 function useIpProvidersState(props: IpProvidersPageProps) {
   const { t } = useI18n();
-  const { api, initialNodes, initialChecks, initialProviders, initialRotations } = props;
+  const {
+    api,
+    initialNodes,
+    initialChecks,
+    initialProviders,
+    initialCatalog,
+    initialRotations
+  } = props;
   const [nodes, setNodes] = useState<NodeDTO[]>(initialNodes ?? []);
   const [checks, setChecks] = useState<IPCheckDTO[]>(initialChecks ?? []);
   const [latestChecks, setLatestChecks] = useState<IPCheckDTO[]>(initialChecks ?? []);
@@ -81,6 +127,9 @@ function useIpProvidersState(props: IpProvidersPageProps) {
   );
   const [dnsProviders, setDnsProviders] = useState<ProviderDTO[]>(
     () => initialProviders?.filter((p) => p.category === "dns") ?? []
+  );
+  const [catalog, setCatalog] = useState<ProviderDescriptorDTO[]>(
+    () => initialCatalog ?? BUILTIN_PROVIDER_CATALOG
   );
   const [rotations, setRotations] = useState<IPRotationDTO[]>(initialRotations ?? []);
   const [activeRotationId, setActiveRotationId] = useState<number | null>(
@@ -104,6 +153,7 @@ function useIpProvidersState(props: IpProvidersPageProps) {
       setLatestChecks(data.latestItems);
       setVmProviders(data.vmProviders);
       setDnsProviders(data.dnsProviders);
+      setCatalog(data.catalog);
       setRotations(data.rotations);
       setPlanNodeId((prev) => prev || (data.nodes[0] ? String(data.nodes[0].id) : ""));
       setActiveRotationId((prev) =>
@@ -129,29 +179,13 @@ function useIpProvidersState(props: IpProvidersPageProps) {
     }
   }, [api, applyBundle, t]);
 
-  useEffect(() => {
-    if (initialNodes || initialChecks || initialProviders || initialRotations) {
-      return;
-    }
-    let cancelled = false;
-    const requestId = ++historyRequestIdRef.current;
-    void (async () => {
-      try {
-        const filterNodeId = parseFilterNodeId(checkNodeFilterRef.current);
-        const data = await fetchIpProvidersBundle(api, filterNodeId);
-        if (!cancelled) {
-          applyBundle(requestId, data);
-        }
-      } catch (err) {
-        if (!cancelled) {
-          setError(err instanceof Error ? err.message : t("ip.loadError"));
-        }
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [api, applyBundle, initialChecks, initialNodes, initialProviders, initialRotations, t]);
+  useInitialIpProvidersLoad(
+    props,
+    checkNodeFilterRef,
+    historyRequestIdRef,
+    applyBundle,
+    setError
+  );
 
   const handleCheckNodeFilterChange = useCallback(
     async (nextFilter: string) => {
@@ -182,6 +216,7 @@ function useIpProvidersState(props: IpProvidersPageProps) {
     latestChecks,
     vmProviders,
     dnsProviders,
+    catalog,
     rotations,
     setRotations,
     activeRotationId,
@@ -222,12 +257,12 @@ function useRotationPlanForm(
     () => state.vmProviders.find((p) => String(p.id) === planProviderId) ?? null,
     [state.vmProviders, planProviderId]
   );
-  const canAllocateCloudIp = isCloudIpAllocator(selectedIpProvider?.kind);
+  const canAllocateCloudIp = isCloudIpAllocator(selectedIpProvider?.kind, state.catalog);
 
   function handleSelectIpProvider(nextId: string) {
     setPlanProviderId(nextId);
     const nextProv = state.vmProviders.find((p) => String(p.id) === nextId);
-    if (!isCloudIpAllocator(nextProv?.kind)) {
+    if (!isCloudIpAllocator(nextProv?.kind, state.catalog)) {
       setPlanAllocateIpv4(false);
       setPlanAllocateIpv6(false);
     }
@@ -248,6 +283,8 @@ function useRotationPlanForm(
             nodeId,
             providerId: planProviderId,
             providerKind: selectedIpProvider?.kind ?? null,
+            canAllocateIp: canAllocateCloudIp,
+            catalog: state.catalog,
             dnsProviderId: planDnsProviderId,
             newIpv4: planNewIpv4,
             newIpv6: planNewIpv6,
@@ -297,6 +334,7 @@ function useRotationPlanForm(
 
 function useProviderModal(
   api: WaygateApiClient,
+  catalog: ProviderDescriptorDTO[],
   loadAll: () => Promise<void>,
   runBusy: (key: string, fn: () => Promise<void>, fallbackErr: string) => Promise<void>,
   setNotice: (msg: string | null) => void,
@@ -306,7 +344,7 @@ function useProviderModal(
   const { t } = useI18n();
   const [providerModalOpen, setProviderModalOpen] = useState(initialOpen);
   const [modalCategory, setModalCategory] = useState<ProviderCategory>(
-    providerCategoryForKind(initialKind)
+    providerCategoryForKind(initialKind, catalog)
   );
   const [providerName, setProviderName] = useState("");
   const [providerKind, setProviderKind] = useState<ProviderKind>(initialKind);
@@ -315,27 +353,19 @@ function useProviderModal(
   function openForCategory(category: ProviderCategory) {
     setModalCategory(category);
     setProviderName("");
-    setProviderKind(category === "dns" ? "cloudflare" : "hetzner");
+    setProviderKind(defaultKindForCategory(catalog, category));
     setProviderConfig({});
     setProviderModalOpen(true);
   }
 
   async function handleCreateProvider(event: FormEvent) {
     event.preventDefault();
-    const cleanedConfig: Record<string, string> = {};
-    for (const [k, v] of Object.entries(providerConfig)) {
-      if (v.trim()) {
-        cleanedConfig[k] = v.trim();
-      }
-    }
     await runBusy(
       "create-provider",
       async () => {
-        const created = await api.createProvider({
-          name: providerName.trim(),
-          kind: providerKind,
-          config: cleanedConfig
-        });
+        const created = await api.createProvider(
+          buildProviderCreatePayload(providerName, providerKind, providerConfig)
+        );
         setProviderName("");
         setProviderConfig({});
         setProviderModalOpen(false);
@@ -463,6 +493,7 @@ function RotationWizardSection({
         nodes={state.nodes}
         ipProviders={state.vmProviders}
         dnsProviders={state.dnsProviders}
+        catalog={state.catalog}
         planNodeId={state.planNodeId}
         planProviderId={plan.planProviderId}
         planDnsProviderId={plan.planDnsProviderId}
@@ -550,6 +581,7 @@ export function IpProvidersPage(props: IpProvidersPageProps) {
   );
   const provModal = useProviderModal(
     api,
+    state.catalog,
     state.loadAll,
     runBusy,
     setNotice,
@@ -606,6 +638,7 @@ export function IpProvidersPage(props: IpProvidersPageProps) {
       <ProvidersSection
         vmProviders={state.vmProviders}
         dnsProviders={state.dnsProviders}
+        catalog={state.catalog}
         activeProviderTab={activeProviderTab}
         busyKey={busyKey}
         onTabChange={setActiveProviderTab}
@@ -616,6 +649,7 @@ export function IpProvidersPage(props: IpProvidersPageProps) {
       <ProviderModal
         open={provModal.providerModalOpen}
         category={provModal.modalCategory}
+        catalog={state.catalog}
         providerName={provModal.providerName}
         providerKind={provModal.providerKind}
         providerConfig={provModal.providerConfig}

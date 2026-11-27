@@ -121,8 +121,7 @@ type ParityChecks = [
   AssertParity<AlertOperator, Schemas["AlertOperator"], "AlertOperator">,
   AssertParity<AlertSeverity, Schemas["AlertSeverity"], "AlertSeverity">,
   AssertParity<AlertEventState, Schemas["AlertEventState"], "AlertEventState">,
-  // Built-in ProviderKind stays narrowed in types.ts until PR F2 updates web/src/pages/**.
-  ProviderKind extends Schemas["ProviderKind"] ? true : ["MISMATCH", "ProviderKind"],
+  AssertParity<ProviderKind, Schemas["ProviderKind"], "ProviderKind">,
   AssertParity<ProviderCategory, Schemas["ProviderCategory"], "ProviderCategory">,
   AssertParity<ProviderSource, Schemas["ProviderSource"], "ProviderSource">,
   AssertParity<ProviderFieldType, Schemas["ProviderFieldType"], "ProviderFieldType">,
@@ -286,21 +285,13 @@ type ParityChecks = [
     Schemas["IPCheckListResponse"],
     "IPCheckListResponse"
   >,
+  AssertParity<ProviderDTO, Schemas["ProviderDTO"], "ProviderDTO">,
   AssertParity<
-    Omit<ProviderDTO, "kind"> & { kind: Schemas["ProviderKind"] },
-    Schemas["ProviderDTO"],
-    "ProviderDTO"
-  >,
-  AssertParity<
-    ListEnvelope<Omit<ProviderDTO, "kind"> & { kind: Schemas["ProviderKind"] }>,
+    ListEnvelope<ProviderDTO>,
     Schemas["ProviderListResponse"],
     "ProviderListResponse"
   >,
-  AssertParity<
-    Omit<ProviderCreateInput, "kind"> & { kind: Schemas["ProviderKind"] },
-    Schemas["CreateProviderRequest"],
-    "CreateProviderRequest"
-  >,
+  AssertParity<ProviderCreateInput, Schemas["CreateProviderRequest"], "CreateProviderRequest">,
   AssertParity<ProviderFieldDTO, Schemas["ProviderFieldDTO"], "ProviderFieldDTO">,
   AssertParity<
     ProviderCapabilitiesDTO,
@@ -352,9 +343,7 @@ describe("OpenAPI TypeScript schema parity", () => {
       Normalize<Schemas["AlertEventDTO"]>
     >();
     expectTypeOf<Normalize<IPCheckDTO>>().toEqualTypeOf<Normalize<Schemas["IPCheckDTO"]>>();
-    expectTypeOf<
-      Normalize<Omit<ProviderDTO, "kind"> & { kind: Schemas["ProviderKind"] }>
-    >().toEqualTypeOf<Normalize<Schemas["ProviderDTO"]>>();
+    expectTypeOf<Normalize<ProviderDTO>>().toEqualTypeOf<Normalize<Schemas["ProviderDTO"]>>();
     expectTypeOf<Normalize<ProviderDescriptorDTO>>().toEqualTypeOf<
       Normalize<Schemas["ProviderDescriptorDTO"]>
     >();

@@ -20,7 +20,7 @@
 - **Единая консоль эксплуатации (EN / RU):**
   - обзор кластера, телеметрия CPU/RAM/сети/диска, правила алертов и уведомления/команды в Telegram;
   - модель пользователей и подписок 1:N (пользователь -> устройства/подписки) с квотами трафика, расписанием сброса и сроками действия;
-  - мультиформатные подписки (VLESS, Sing-box 1.12+, Clash/Mihomo, настраиваемая веб-страница с QR и JSON-метаданные), транспорт `xhttp` / `vision`, именованные маршруты выхода (`egress` / upstreams с probe → apply → rollback), управление IP-ротацией (ручной режим + Hetzner / Sprintbox + Cloudflare DNS), управление администраторами, бэкап БД и журнал аудита.
+  - мультиформатные подписки (VLESS, Sing-box 1.12+, Clash/Mihomo, настраиваемая веб-страница с QR и JSON-метаданные), транспорт `xhttp` / `vision`, именованные маршруты выхода (`egress` / upstreams с probe → apply → rollback), управление IP-ротацией (ручной режим + Hetzner / Sprintbox + Cloudflare DNS + внешние VM/DNS-плагины), управление администраторами, бэкап БД и журнал аудита.
 - **Инфраструктурный деплой:** системный hardening, WireGuard overlay, `cover_site`, `cp_proxy` и `sni_mux` на `:443` вынесены в `prorok210/vpn-stack`.
 
 ## CLI-команды
@@ -109,6 +109,7 @@ waygate-agent serve [--config <path>] [--listen <ip:port>] [--role exit|relay] \
 ```json
 {
   "data_dir": "/var/lib/waygate",
+  "providers_dir": "",
   "admin_listen": "127.0.0.1:8090",
   "sub_listen": "127.0.0.1:8091",
   "sub_base_url": "https://sub.example.com",
@@ -138,6 +139,7 @@ waygate-agent serve [--config <path>] [--listen <ip:port>] [--role exit|relay] \
 - `metrics_interval_sec`: `5..300`; `agent_timeout_sec`: `1..60` и `<= metrics_interval_sec`.
 - `secure_cookies`: `auto`, `always` или `never`.
 - `trust_proxy_client`: при `true` доверяет заголовкам `X-Real-IP` / `X-Forwarded-For` и `X-Forwarded-Proto` только от loopback-подключений.
+- `providers_dir` (`WAYGATE_PROVIDERS_DIR`): необязательный каталог внешних VM- и DNS-провайдеров; при запуске `waygated` проверяет отсутствие symlinks и небезопасных прав (`<= 0755`, не world-writable), опрашивает исполняемые плагины по JSON-over-stdio (`protocol_version: 1`) и динамически публикует их в разделе **IP & Providers** и мастере ротации (секреты передаются только через `stdin`). Подробнее — в [`docs/PROVIDER_PLUGINS.md`](docs/PROVIDER_PLUGINS.md) и эталонном примере [`cmd/waygate-provider-example`](cmd/waygate-provider-example/main.go).
 
 ### `waygate-agent` (JSON + `WAYGATE_AGENT_*`)
 
@@ -197,5 +199,6 @@ make hooks                         # установить локальный pre
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — архитектура, схема БД и модель безопасности.
 - [docs/API_CONTRACT.md](docs/API_CONTRACT.md) — контракт Admin API (`/api/v1/*`).
 - [docs/openapi.yaml](docs/openapi.yaml) — спецификация OpenAPI 3.0.3.
+- [docs/PROVIDER_PLUGINS.md](docs/PROVIDER_PLUGINS.md) — протокол и требования безопасности для внешних VM/DNS-плагинов (`providers_dir`).
 - [docs/ROADMAP.md](docs/ROADMAP.md) — план реализации.
 - [docs/SWARM_PLAYBOOK.md](docs/SWARM_PLAYBOOK.md) — регламент разработки и ревью.
