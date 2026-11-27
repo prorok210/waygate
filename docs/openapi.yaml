@@ -1476,6 +1476,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
         "500":
           $ref: "#/components/responses/InternalError"
         "502":
@@ -1735,6 +1737,7 @@ paths:
       tags: [Gateways]
       operationId: deleteGateway
       summary: Delete an unused external gateway
+      description: Deletes an external gateway. Returns `409 conflict` if the gateway is referenced by any chain.
       security:
         - sessionCookie: []
           csrfHeader: []
@@ -1755,6 +1758,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
         "500":
           $ref: "#/components/responses/InternalError"
 
@@ -2517,6 +2522,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
         "500":
           $ref: "#/components/responses/InternalError"
 
@@ -5574,16 +5581,16 @@ components:
       properties:
         title:
           type: string
-          description: Page title (trimmed; control characters other than `\n`/`\t` rejected).
+          description: Page title (trimmed; all ASCII control characters `< 0x20` or `0x7f`, including `\n` and `\t`, rejected).
         subtitle:
           type: string
-          description: Page subtitle (trimmed; control characters other than `\n`/`\t` rejected).
+          description: Page subtitle (trimmed; all ASCII control characters `< 0x20` or `0x7f`, including `\n` and `\t`, rejected).
         support_url:
           type: string
           description: Optional support link (`http`, `https`, or `tg` URL with host, no userinfo or control/unsafe characters).
         announcement:
           type: string
-          description: Optional announcement banner (trimmed; control characters other than `\n`/`\t` rejected).
+          description: Optional announcement banner (trimmed; all ASCII control characters `< 0x20` or `0x7f`, including `\n` and `\t`, rejected).
         default_lang:
           type: string
           description: Default landing page language (`""` defaults to `"en"`; allowed values `"en"`, `"ru"`).

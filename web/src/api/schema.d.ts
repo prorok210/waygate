@@ -728,7 +728,10 @@ export interface paths {
         get: operations["getGateway"];
         put?: never;
         post?: never;
-        /** Delete an unused external gateway */
+        /**
+         * Delete an unused external gateway
+         * @description Deletes an external gateway. Returns `409 conflict` if the gateway is referenced by any chain.
+         */
         delete: operations["deleteGateway"];
         options?: never;
         head?: never;
@@ -2754,13 +2757,13 @@ export interface components {
             using_template_file: boolean;
         };
         UpdateSubscriptionPageSettingsRequest: {
-            /** @description Page title (trimmed; control characters other than `\n`/`\t` rejected). */
+            /** @description Page title (trimmed; all ASCII control characters `< 0x20` or `0x7f`, including `\n` and `\t`, rejected). */
             title?: string;
-            /** @description Page subtitle (trimmed; control characters other than `\n`/`\t` rejected). */
+            /** @description Page subtitle (trimmed; all ASCII control characters `< 0x20` or `0x7f`, including `\n` and `\t`, rejected). */
             subtitle?: string;
             /** @description Optional support link (`http`, `https`, or `tg` URL with host, no userinfo or control/unsafe characters). */
             support_url?: string;
-            /** @description Optional announcement banner (trimmed; control characters other than `\n`/`\t` rejected). */
+            /** @description Optional announcement banner (trimmed; all ASCII control characters `< 0x20` or `0x7f`, including `\n` and `\t`, rejected). */
             announcement?: string;
             /** @description Default landing page language (`""` defaults to `"en"`; allowed values `"en"`, `"ru"`). */
             default_lang?: string;
@@ -4393,6 +4396,7 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
             500: components["responses"]["InternalError"];
             502: components["responses"]["BadGateway"];
         };
@@ -4612,6 +4616,7 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
             500: components["responses"]["InternalError"];
         };
     };
@@ -5323,6 +5328,7 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
             500: components["responses"]["InternalError"];
         };
     };
