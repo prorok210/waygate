@@ -3,8 +3,17 @@ package xray
 import "encoding/json"
 
 const (
+	RoleNode  = "node"
 	RoleRelay = "relay"
 	RoleExit  = "exit"
+
+	TransitFamilyIPv4 = "ipv4"
+	TransitFamilyIPv6 = "ipv6"
+	TransitFamilyWG0  = "wg0"
+
+	ChainModeDirect    = "direct"
+	ChainModeGateway   = "gateway"
+	ChainModeBlackhole = "blackhole"
 
 	RealityModeSelfSteal = "self_steal"
 	RealityModeExternal  = "external"
@@ -41,10 +50,12 @@ const (
 type NodeConfig struct {
 	ID                int64
 	Name              string
-	Role              string // "relay" | "exit"
+	Role              string // "node" | "relay" | "exit"
 	PublicIPv4        string
 	PublicIPv6        string
 	PublicDomain      string
+	PublishIPv6       bool
+	WGIP              string
 	RealityMode       string // "self_steal" (default) | "external"
 	RealitySNI        string
 	RealityDest       string
@@ -80,12 +91,45 @@ type EgressSlot struct {
 	UpstreamOutbound json.RawMessage
 }
 
+// ChainHopConfig describes a single hop in a multi-hop chain (hop_order 0..3).
+type ChainHopConfig struct {
+	HopOrder      int
+	NodeID        int64
+	TransitFamily string // "ipv4" | "ipv6" | "wg0"
+	TransitUUID   string
+}
+
+// ChainConfig describes an ordered 1..4-hop proxy chain and its egress mode.
+type ChainConfig struct {
+	ID              int64
+	Name            string
+	Label           string
+	EntryPort       int
+	EgressMode      string // "direct" | "gateway" | "blackhole"
+	GatewayID       int64
+	GatewayOutbound json.RawMessage
+	Enabled         bool
+	Hops            []ChainHopConfig
+}
+
+// SubscriptionBinding binds a subscription to a chain with a per-chain client UUID.
+type SubscriptionBinding struct {
+	XrayEmail  string
+	SubToken   string
+	ChainID    int64
+	ClientUUID string
+	Status     string // "active" | "disabled" | "expired" | "limited"
+	Enabled    bool
+}
+
 // ClusterState aggregates all cluster inputs needed to deterministically render
 // any node's Xray configuration.
 type ClusterState struct {
 	Nodes         []NodeConfig
 	Users         []UserEntry
 	Slots         []EgressSlot
+	Chains        []ChainConfig
+	Bindings      []SubscriptionBinding
 	APIPort       int
 	XHTTPPath     string
 	XHTTPMode     string
@@ -111,6 +155,9 @@ type SubscriptionEndpoint struct {
 	XPaddingBytes string `json:"x_padding_bytes"`
 	Slot          int    `json:"slot"`
 	Family        string `json:"family"` // "ipv4" | "ipv6"
+	ClientUUID    string `json:"client_uuid,omitempty"`
+	ChainID       int64  `json:"chain_id,omitempty"`
+	ChainLabel    string `json:"chain_label,omitempty"`
 }
 
 // InboundUser describes a single VLESS client entry for live Xray gRPC HandlerService sync.

@@ -120,7 +120,11 @@ func buildSingBoxOutbounds(vlessUUID string, eps []normalizedEndpoint, tags []st
 		})
 
 		for i, ep := range eps {
-			outbounds = append(outbounds, buildSingBoxVLESSOutbound(tags[i], vlessUUID, ep))
+			uuid := ep.clientUUID
+			if uuid == "" {
+				uuid = vlessUUID
+			}
+			outbounds = append(outbounds, buildSingBoxVLESSOutbound(tags[i], uuid, ep))
 		}
 	} else {
 		outbounds = append(outbounds, singBoxMap{

@@ -548,7 +548,6 @@ func TestBuildIsolatedProbeConfigPrivateIPBlockRule(t *testing.T) {
 		"224.0.0.0/4",
 		"240.0.0.0/4",
 		"::/96",
-		"::ffff:0:0/96",
 		"::ffff:0:0:0/96",
 		"64:ff9b::/96",
 		"64:ff9b:1::/48",
@@ -562,6 +561,25 @@ func TestBuildIsolatedProbeConfigPrivateIPBlockRule(t *testing.T) {
 	}
 	for _, cidr := range requiredCIDRs {
 		assert.True(t, ipSet[cidr], "probe block rule missing required CIDR %q", cidr)
+	}
+	assert.False(t, ipSet["::ffff:0:0/96"], "probe block rule must not contain IPv4-mapped CIDR with prefix > 32")
+	var prefixes []netip.Prefix
+	for cidr := range ipSet {
+		pfx, err := netip.ParsePrefix(cidr)
+		require.NoError(t, err, "invalid CIDR %q in probe block rule", cidr)
+		assert.Falsef(t, pfx.Addr().Is4In6() && pfx.Bits() > 32, "CIDR %q is IPv4-mapped with prefix > 32 (rejected by Xray-core)", cidr)
+		prefixes = append(prefixes, pfx)
+	}
+	for _, mappedPrivate := range []string{"::ffff:127.0.0.1", "::ffff:169.254.169.254", "::ffff:10.250.0.1"} {
+		unmapped := netip.MustParseAddr(mappedPrivate).Unmap()
+		matched := false
+		for _, pfx := range prefixes {
+			if pfx.Contains(unmapped) {
+				matched = true
+				break
+			}
+		}
+		assert.Truef(t, matched, "probe block CIDRs do not cover unmapped %s", mappedPrivate)
 	}
 	assert.False(t, ipSet["203.0.113.0/24"], "probe block rule must not block RFC 5737 test range")
 	assert.False(t, ipSet["2001:db8::/32"], "probe block rule must not block RFC 3849 test range")

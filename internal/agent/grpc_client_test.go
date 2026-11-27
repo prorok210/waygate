@@ -244,25 +244,39 @@ func TestUserSyncerDiffAndTransitProtection(t *testing.T) {
 	u2 := proto.XrayUser{UUID: "00000000-0000-4000-8000-000000000002", Email: "bob@example.com"}
 	u2Rotated := proto.XrayUser{UUID: "00000000-0000-4000-8000-000000000009", Email: "bob@example.com"}
 
-	// Protected transit/api inbounds and egress-* users MUST be rejected fail-closed with 0 RPCs.
-	for _, protectedTag := range []string{"transit-v4", "transit-v6", "transit-extra", "api"} {
+	// Protected transit/api inbounds and egress-*/transit-* users MUST be rejected fail-closed with 0 RPCs.
+	for _, protectedTag := range []string{"transit-v4", "transit-v6", "transit-wg", "transit-extra", "api"} {
 		_, err := syncer.Sync(ctx, proto.SyncUsersRequest{
 			Inbounds: []proto.InboundUsers{{Tag: protectedTag, Users: []proto.XrayUser{u1}}},
 		})
 		require.ErrorIs(t, err, ErrProtectedInbound, "tag %q", protectedTag)
 	}
-	_, err = syncer.Sync(ctx, proto.SyncUsersRequest{
-		Inbounds: []proto.InboundUsers{{
-			Tag: "direct-v4",
-			Users: []proto.XrayUser{{
-				UUID:  "00000000-0000-4000-8000-000000000099",
-				Email: "egress-0",
+	for _, protectedEmail := range []string{"egress-0", "EGRESS-1", "transit-c1-h1", "TRANSIT-C2-H3"} {
+		_, err = syncer.Sync(ctx, proto.SyncUsersRequest{
+			Inbounds: []proto.InboundUsers{{
+				Tag: "client-v4",
+				Users: []proto.XrayUser{{
+					UUID:  "00000000-0000-4000-8000-000000000099",
+					Email: protectedEmail,
+				}},
 			}},
-		}},
-	})
-	require.ErrorIs(t, err, ErrProtectedInbound)
+		})
+		require.ErrorIsf(t, err, ErrProtectedInbound, "protected email %q", protectedEmail)
+	}
 	assert.Empty(t, mock.added)
 	assert.Empty(t, mock.removed)
+
+	// Universal node client inbound tags (client-v4, client-v6, client-p4443-v4) work cleanly.
+	respClientTags, err := syncer.Sync(ctx, proto.SyncUsersRequest{
+		Inbounds: []proto.InboundUsers{
+			{Tag: "client-v4", Users: []proto.XrayUser{u1}},
+			{Tag: "client-p4443-v6", Users: []proto.XrayUser{u2}},
+		},
+	})
+	require.NoError(t, err)
+	assert.Equal(t, 2, respClientTags.Added)
+	mock.added = nil
+	syncer.Invalidate()
 
 	// Invalid UUID or duplicate tag fails closed.
 	_, err = syncer.Sync(ctx, proto.SyncUsersRequest{

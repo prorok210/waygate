@@ -38,7 +38,11 @@ func BuildVLESSURIsAt(p *Profile, now time.Time) ([]string, error) {
 	}
 	uris := make([]string, 0, len(eps))
 	for _, ep := range eps {
-		uri, err := buildNormalizedVLESSURI(p.VLESSUUID, ep)
+		uuid := ep.clientUUID
+		if uuid == "" {
+			uuid = p.VLESSUUID
+		}
+		uri, err := buildNormalizedVLESSURI(uuid, ep)
 		if err != nil {
 			return nil, err
 		}
@@ -49,14 +53,21 @@ func BuildVLESSURIsAt(p *Profile, now time.Time) ([]string, error) {
 
 // BuildVLESSURI builds a single VLESS + XHTTP + REALITY URI.
 func BuildVLESSURI(vlessUUID string, ep Endpoint) (string, error) {
-	if !isValidUUID(vlessUUID) {
+	if vlessUUID != "" && !isValidUUID(vlessUUID) {
 		return "", ErrInvalidProfile
 	}
 	ne, err := normalizeEndpoint(ep, 0)
 	if err != nil {
 		return "", err
 	}
-	return buildNormalizedVLESSURI(vlessUUID, ne)
+	uuid := ne.clientUUID
+	if uuid == "" {
+		if !isValidUUID(vlessUUID) {
+			return "", ErrInvalidProfile
+		}
+		uuid = vlessUUID
+	}
+	return buildNormalizedVLESSURI(uuid, ne)
 }
 
 func buildNormalizedVLESSURI(vlessUUID string, ep normalizedEndpoint) (string, error) {

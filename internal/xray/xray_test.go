@@ -676,7 +676,6 @@ func TestRoutingIPOnDemandBlocklistsAndOrdering(t *testing.T) {
 		"224.0.0.0/4",
 		"240.0.0.0/4",
 		"::/96",
-		"::ffff:0:0/96",
 		"::ffff:0:0:0/96",
 		"64:ff9b::/96",
 		"64:ff9b:1::/48",
@@ -796,11 +795,12 @@ func TestRoutingIPOnDemandBlocklistsAndOrdering(t *testing.T) {
 				assert.Falsef(t, strings.HasPrefix(cidr, "geoip:"), "%s IP block rule must not depend on geoip.dat (found %q)", nodeName, cidr)
 				pfx, err := netip.ParsePrefix(cidr)
 				require.NoErrorf(t, err, "%s invalid CIDR %q in IP block rule", nodeName, cidr)
+				assert.Falsef(t, pfx.Addr().Is4In6() && pfx.Bits() > 32, "%s CIDR %q is IPv4-mapped with prefix > 32 (rejected by Xray-core)", nodeName, cidr)
 				prefixes = append(prefixes, pfx)
 			}
 
 			for _, rawIP := range mustBlockIPs {
-				addr := netip.MustParseAddr(rawIP)
+				addr := netip.MustParseAddr(rawIP).Unmap()
 				matched := false
 				for _, pfx := range prefixes {
 					if pfx.Contains(addr) {
@@ -812,7 +812,7 @@ func TestRoutingIPOnDemandBlocklistsAndOrdering(t *testing.T) {
 			}
 
 			for _, rawIP := range mustAllowPublicIPs {
-				addr := netip.MustParseAddr(rawIP)
+				addr := netip.MustParseAddr(rawIP).Unmap()
 				for _, pfx := range prefixes {
 					assert.Falsef(t, pfx.Contains(addr), "%s blocked CIDR %s unexpectedly blocks public test IP %s", nodeName, pfx, rawIP)
 				}

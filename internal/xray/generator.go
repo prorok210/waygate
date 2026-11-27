@@ -27,8 +27,11 @@ var (
 	}
 
 	// blockedPrivateCIDRs is an explicit, geoip.dat-independent list of private,
-	// loopback, link-local/IMDS, CGNAT, NAT64, IPv4-mapped/translated, ULA,
+	// loopback, link-local/IMDS, CGNAT, NAT64, IPv4-translated (SIIT), ULA,
 	// multicast, and reserved IPv4/IPv6 ranges.
+	// Note: ::ffff:0:0/96 (IPv4-mapped IPv6) is intentionally omitted because
+	// Xray-core unmaps IPv4-mapped addresses to IPv4 before CIDR matching and
+	// rejects IPv4-mapped CIDRs with prefix length > 32.
 	blockedPrivateCIDRs = []string{
 		"0.0.0.0/8",
 		"10.0.0.0/8",
@@ -43,7 +46,6 @@ var (
 		"224.0.0.0/4",
 		"240.0.0.0/4",
 		"::/96",
-		"::ffff:0:0/96",
 		"::ffff:0:0:0/96",
 		"64:ff9b::/96",
 		"64:ff9b:1::/48",
@@ -101,8 +103,12 @@ func GenerateNodeConfig(state ClusterState, nodeName string) ([]byte, string, er
 	return raw, ConfigHash(raw), nil
 }
 
-// BuildNodeConfig builds the Xray Config for nodeName, dispatching by node role ("relay" or "exit").
+// BuildNodeConfig builds the Xray Config for nodeName, dispatching to the graph
+// chain compiler when state.Chains is populated or legacy role-based synthesis otherwise.
 func BuildNodeConfig(state ClusterState, nodeName string) (*Config, error) {
+	if len(state.Chains) > 0 {
+		return buildGraphNodeConfig(state, nodeName)
+	}
 	node, err := findNode(state.Nodes, nodeName)
 	if err != nil {
 		return nil, err
@@ -675,8 +681,11 @@ func buildDirectSlotRoutingRules(slotByNum map[int]EgressSlot, directUsers []Use
 
 // BuildInboundUsers returns the expected live client users per inbound tag for nodeName
 // so waygated can synchronize users via Xray gRPC HandlerService without touching static
-// transit-v4/transit-v6 clients.
+// transit-v4/transit-v6/transit-wg clients.
 func BuildInboundUsers(state ClusterState, nodeName string) ([]InboundUserList, error) {
+	if len(state.Chains) > 0 {
+		return buildGraphInboundUsers(state, nodeName)
+	}
 	node, err := findNode(state.Nodes, nodeName)
 	if err != nil {
 		return nil, err

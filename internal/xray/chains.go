@@ -1,0 +1,1098 @@
+package xray
+
+import (
+	"encoding/json"
+	"fmt"
+	"net/netip"
+	"sort"
+	"strconv"
+	"strings"
+)
+
+// FormatChainUserEmail formats a subscription's Xray user email for a specific chain entry hop
+// ("<xrayEmail>#c<chainID>") so traffic counters are attributed per-chain without double counting.
+func FormatChainUserEmail(xrayEmail string, chainID int64) string {
+	return fmt.Sprintf("%s#c%d", xrayEmail, chainID)
+}
+
+// ParseChainUserEmail splits a chain-scoped Xray user email ("<baseEmail>#c<chainID>")
+// back into its base subscription email and positive chain ID.
+func ParseChainUserEmail(email string) (baseEmail string, chainID int64, ok bool) {
+	idx := strings.LastIndex(email, "#c")
+	if idx <= 0 {
+		return "", 0, false
+	}
+	idStr := email[idx+2:]
+	if len(idStr) == 0 || idStr[0] < '1' || idStr[0] > '9' {
+		return "", 0, false
+	}
+	for i := 0; i < len(idStr); i++ {
+		if idStr[i] < '0' || idStr[i] > '9' {
+			return "", 0, false
+		}
+	}
+	id, err := strconv.ParseInt(idStr, 10, 64)
+	if err != nil || id <= 0 {
+		return "", 0, false
+	}
+	return email[:idx], id, true
+}
+
+// TopologicalNodeOrder returns nodes ordered in reverse topological order across enabled
+// non-blackhole chains: downstream hops with higher hop_order appear before upstream hops,
+// with ties broken deterministically by Name ASC, ID ASC.
+func TopologicalNodeOrder(nodes []NodeConfig, chains []ChainConfig) []NodeConfig {
+	n := len(nodes)
+	if n == 0 {
+		return nil
+	}
+
+	adj, inDegree := buildReverseTopoGraph(nodes, chains)
+	cmpIdx := func(a, b int) bool {
+		if nodes[a].Name != nodes[b].Name {
+			return nodes[a].Name < nodes[b].Name
+		}
+		return nodes[a].ID < nodes[b].ID
+	}
+
+	used := make([]bool, n)
+	ready := make([]int, 0, n)
+	for i := 0; i < n; i++ {
+		if inDegree[i] == 0 {
+			ready = append(ready, i)
+		}
+	}
+
+	out := make([]NodeConfig, 0, n)
+	for len(out) < n {
+		if len(ready) == 0 {
+			ready = append(ready, pickCycleBreakerNode(used, inDegree, cmpIdx))
+		}
+		sort.Slice(ready, func(i, j int) bool { return cmpIdx(ready[i], ready[j]) })
+		cur := ready[0]
+		ready = ready[1:]
+		if used[cur] {
+			continue
+		}
+		used[cur] = true
+		out = append(out, nodes[cur])
+
+		for next := range adj[cur] {
+			if !used[next] {
+				inDegree[next]--
+				if inDegree[next] == 0 {
+					ready = append(ready, next)
+				}
+			}
+		}
+	}
+	return out
+}
+
+func buildReverseTopoGraph(nodes []NodeConfig, chains []ChainConfig) ([]map[int]struct{}, []int) {
+	n := len(nodes)
+	idxByNodeID := make(map[int64]int, n)
+	for i, nd := range nodes {
+		if nd.ID > 0 {
+			if _, exists := idxByNodeID[nd.ID]; !exists {
+				idxByNodeID[nd.ID] = i
+			}
+		}
+	}
+
+	adj := make([]map[int]struct{}, n)
+	inDegree := make([]int, n)
+	for i := range adj {
+		adj[i] = make(map[int]struct{})
+	}
+
+	for _, c := range chains {
+		if !c.Enabled || c.EgressMode == ChainModeBlackhole || len(c.Hops) < 2 {
+			continue
+		}
+		addChainReverseEdges(c.Hops, idxByNodeID, adj, inDegree)
+	}
+	return adj, inDegree
+}
+
+func addChainReverseEdges(rawHops []ChainHopConfig, idxByNodeID map[int64]int, adj []map[int]struct{}, inDegree []int) {
+	hops := make([]ChainHopConfig, len(rawHops))
+	copy(hops, rawHops)
+	sort.Slice(hops, func(i, j int) bool {
+		return hops[i].HopOrder < hops[j].HopOrder
+	})
+	for i := 0; i < len(hops)-1; i++ {
+		upIdx, okUp := idxByNodeID[hops[i].NodeID]
+		downIdx, okDown := idxByNodeID[hops[i+1].NodeID]
+		if !okUp || !okDown || upIdx == downIdx {
+			continue
+		}
+		if _, exists := adj[downIdx][upIdx]; !exists {
+			adj[downIdx][upIdx] = struct{}{}
+			inDegree[upIdx]++
+		}
+	}
+}
+
+func pickCycleBreakerNode(used []bool, inDegree []int, cmpIdx func(a, b int) bool) int {
+	best := -1
+	for i := range used {
+		if used[i] {
+			continue
+		}
+		if best == -1 || inDegree[i] < inDegree[best] || (inDegree[i] == inDegree[best] && cmpIdx(i, best)) {
+			best = i
+		}
+	}
+	return best
+}
+
+// ComputeNodeChainRoutingSig computes a deterministic signature covering the secondary-chain
+// user lists on multi-chain (node, port) pairs for nodeName. Changes to secondary-chain user
+// lists alter Xray routing.rules and therefore require a node restart instead of live user sync.
+func ComputeNodeChainRoutingSig(state ClusterState, nodeName string) string {
+	node, err := findNode(state.Nodes, nodeName)
+	if err != nil || !node.Enabled {
+		return ""
+	}
+	compiled, err := compileClusterChains(state)
+	if err != nil {
+		return ""
+	}
+
+	portKeys, byPort := groupEntryChainsForNode(compiled.chains, node.ID)
+	if len(portKeys) == 0 {
+		return ""
+	}
+
+	var b strings.Builder
+	for _, portKey := range portKeys {
+		chainsOnPort := byPort[portKey]
+		if len(chainsOnPort) <= 1 {
+			continue
+		}
+		// Chains #2..K (index 1..) generate per-User routing rules when they have active users.
+		for _, c := range chainsOnPort[1:] {
+			users := compiled.usersByChain[c.cfg.ID]
+			if len(users) == 0 {
+				continue
+			}
+			target := clientChainTargetTag(c.cfg)
+			fmt.Fprintf(&b, "%d:%d:%s:", portKey, c.cfg.ID, target)
+			for _, u := range users {
+				fmt.Fprintf(&b, "%d:%s;", len(u.Email), u.Email)
+			}
+		}
+	}
+	return b.String()
+}
+
+type validatedNode struct {
+	cfg             NodeConfig
+	hasV4           bool
+	hasV6           bool
+	clientTransport string
+}
+
+type validatedChain struct {
+	cfg  ChainConfig
+	hops []ChainHopConfig // sorted by HopOrder 0..len-1
+}
+
+type compiledCluster struct {
+	nodesByID    map[int64]validatedNode
+	chains       []validatedChain // enabled, non-blackhole chains sorted by ID ASC
+	usersByChain map[int64][]VLESSClient
+	defaults     transportDefaults
+}
+
+func validateUniversalNodeRole(node NodeConfig) error {
+	switch node.Role {
+	case "", RoleNode, RoleExit, RoleRelay:
+		return nil
+	default:
+		return fmt.Errorf("xray: unsupported node role %q", node.Role)
+	}
+}
+
+func validateNodeRecord(n NodeConfig) (validatedNode, error) {
+	if err := validateUniversalNodeRole(n); err != nil {
+		return validatedNode{}, err
+	}
+	hasV4, hasV6, err := validateNodeIPs(n)
+	if err != nil {
+		return validatedNode{}, err
+	}
+	if err := ValidateWGIP(n.WGIP); err != nil {
+		return validatedNode{}, fmt.Errorf("xray: node %q: %w", n.Name, err)
+	}
+	ct, err := NormalizeClientTransport(n.ClientTransport)
+	if err != nil {
+		return validatedNode{}, fmt.Errorf("xray: node %q: %w", n.Name, err)
+	}
+	return validatedNode{
+		cfg:             n,
+		hasV4:           hasV4,
+		hasV6:           hasV6,
+		clientTransport: ct,
+	}, nil
+}
+
+func compileClusterChains(state ClusterState) (compiledCluster, error) {
+	td, err := resolveTransportDefaults(state)
+	if err != nil {
+		return compiledCluster{}, err
+	}
+
+	nodesByID := make(map[int64]validatedNode, len(state.Nodes))
+	for _, n := range state.Nodes {
+		if n.ID <= 0 {
+			return compiledCluster{}, fmt.Errorf("xray: node %q has invalid id %d", n.Name, n.ID)
+		}
+		if _, dup := nodesByID[n.ID]; dup {
+			return compiledCluster{}, fmt.Errorf("xray: duplicate node id %d", n.ID)
+		}
+		vn, err := validateNodeRecord(n)
+		if err != nil {
+			return compiledCluster{}, err
+		}
+		nodesByID[n.ID] = vn
+	}
+
+	activeChains, activeChainIDs, err := validateEnabledChains(state.Chains, nodesByID)
+	if err != nil {
+		return compiledCluster{}, err
+	}
+
+	usersByChain, err := collectActiveChainBindings(state.Bindings, activeChainIDs)
+	if err != nil {
+		return compiledCluster{}, err
+	}
+
+	return compiledCluster{
+		nodesByID:    nodesByID,
+		chains:       activeChains,
+		usersByChain: usersByChain,
+		defaults:     td,
+	}, nil
+}
+
+func validateEnabledChains(rawChains []ChainConfig, nodesByID map[int64]validatedNode) ([]validatedChain, map[int64]struct{}, error) {
+	seenChainIDs := make(map[int64]struct{}, len(rawChains))
+	activeChainIDs := make(map[int64]struct{}, len(rawChains))
+	var activeChains []validatedChain
+
+	for _, c := range rawChains {
+		if c.ID <= 0 {
+			return nil, nil, fmt.Errorf("xray: chain %q has invalid id %d", c.Name, c.ID)
+		}
+		if _, dup := seenChainIDs[c.ID]; dup {
+			return nil, nil, fmt.Errorf("xray: duplicate chain id %d", c.ID)
+		}
+		seenChainIDs[c.ID] = struct{}{}
+
+		if !c.Enabled {
+			continue
+		}
+		switch c.EgressMode {
+		case ChainModeDirect, ChainModeGateway:
+		case ChainModeBlackhole:
+			continue
+		default:
+			return nil, nil, fmt.Errorf("xray: chain %d (%q) has invalid egress_mode %q", c.ID, c.Name, c.EgressMode)
+		}
+
+		vc, err := validateActiveChain(c, nodesByID)
+		if err != nil {
+			return nil, nil, err
+		}
+		activeChainIDs[c.ID] = struct{}{}
+		activeChains = append(activeChains, vc)
+	}
+
+	sort.Slice(activeChains, func(i, j int) bool {
+		return activeChains[i].cfg.ID < activeChains[j].cfg.ID
+	})
+	return activeChains, activeChainIDs, nil
+}
+
+func validateActiveChain(c ChainConfig, nodesByID map[int64]validatedNode) (validatedChain, error) {
+	if c.EntryPort < 0 || c.EntryPort > 65535 {
+		return validatedChain{}, fmt.Errorf("xray: chain %d has invalid entry_port %d", c.ID, c.EntryPort)
+	}
+	if len(c.Hops) < 1 || len(c.Hops) > 4 {
+		return validatedChain{}, fmt.Errorf("xray: chain %d must have 1..4 hops (got %d)", c.ID, len(c.Hops))
+	}
+
+	hops := make([]ChainHopConfig, len(c.Hops))
+	copy(hops, c.Hops)
+	sort.Slice(hops, func(i, j int) bool {
+		return hops[i].HopOrder < hops[j].HopOrder
+	})
+
+	seenNodes := make(map[int64]struct{}, len(hops))
+	for i := range hops {
+		h := &hops[i]
+		if h.HopOrder != i {
+			return validatedChain{}, fmt.Errorf("xray: chain %d hops must have contiguous hop_order 0..%d", c.ID, len(hops)-1)
+		}
+		if _, dup := seenNodes[h.NodeID]; dup {
+			return validatedChain{}, fmt.Errorf("xray: chain %d contains duplicate node_id %d", c.ID, h.NodeID)
+		}
+		seenNodes[h.NodeID] = struct{}{}
+
+		vn, exists := nodesByID[h.NodeID]
+		if !exists {
+			return validatedChain{}, fmt.Errorf("xray: chain %d hop %d references missing node_id %d", c.ID, h.HopOrder, h.NodeID)
+		}
+		if !vn.cfg.Enabled {
+			return validatedChain{}, fmt.Errorf("xray: chain %d hop %d references disabled node %q", c.ID, h.HopOrder, vn.cfg.Name)
+		}
+
+		tf, err := normalizeChainTransitFamily(h.TransitFamily)
+		if err != nil {
+			return validatedChain{}, fmt.Errorf("xray: chain %d hop %d: %w", c.ID, h.HopOrder, err)
+		}
+		h.TransitFamily = tf
+
+		if h.HopOrder > 0 {
+			if err := validateChainTransitHop(*h, vn.cfg, c.ID); err != nil {
+				return validatedChain{}, err
+			}
+		}
+	}
+
+	if c.EgressMode == ChainModeGateway {
+		tag := fmt.Sprintf("egress-c%d", c.ID)
+		if _, err := canonicalizeUpstreamOutbound(tag, c.GatewayOutbound); err != nil {
+			return validatedChain{}, fmt.Errorf("xray: chain %d gateway outbound: %w", c.ID, err)
+		}
+	}
+
+	return validatedChain{cfg: c, hops: hops}, nil
+}
+
+func normalizeChainTransitFamily(family string) (string, error) {
+	switch family {
+	case "", TransitFamilyIPv4:
+		return TransitFamilyIPv4, nil
+	case TransitFamilyIPv6:
+		return TransitFamilyIPv6, nil
+	case TransitFamilyWG0:
+		return TransitFamilyWG0, nil
+	default:
+		return "", fmt.Errorf("invalid transit_family %q", family)
+	}
+}
+
+func validateChainTransitHop(h ChainHopConfig, hopNode NodeConfig, chainID int64) error {
+	if strings.TrimSpace(h.TransitUUID) == "" || strings.TrimSpace(h.TransitUUID) != h.TransitUUID || containsAnyControl(h.TransitUUID) {
+		return fmt.Errorf("xray: chain %d hop %d missing valid transit_uuid", chainID, h.HopOrder)
+	}
+	switch h.TransitFamily {
+	case TransitFamilyIPv4:
+		if hopNode.PublicIPv4 == "" {
+			return fmt.Errorf("xray: chain %d hop %d requires public_ipv4 on node %q for ipv4 transit", chainID, h.HopOrder, hopNode.Name)
+		}
+	case TransitFamilyIPv6:
+		if hopNode.PublicIPv6 == "" {
+			return fmt.Errorf("xray: chain %d hop %d requires public_ipv6 on node %q for ipv6 transit", chainID, h.HopOrder, hopNode.Name)
+		}
+	case TransitFamilyWG0:
+		if hopNode.WGIP == "" {
+			return fmt.Errorf("xray: chain %d hop %d requires wg_ip on node %q for wg0 transit", chainID, h.HopOrder, hopNode.Name)
+		}
+	}
+	return nil
+}
+
+func collectActiveChainBindings(bindings []SubscriptionBinding, activeChainIDs map[int64]struct{}) (map[int64][]VLESSClient, error) {
+	usersByChain := make(map[int64][]VLESSClient)
+	seenEmailPerChain := make(map[int64]map[string]struct{})
+
+	for _, b := range bindings {
+		if !isBindingActive(b) {
+			continue
+		}
+		if _, ok := activeChainIDs[b.ChainID]; !ok {
+			continue
+		}
+		email, uuid, err := validateActiveBindingFields(b)
+		if err != nil {
+			return nil, err
+		}
+		if seenEmailPerChain[b.ChainID] == nil {
+			seenEmailPerChain[b.ChainID] = make(map[string]struct{})
+		}
+		if _, dup := seenEmailPerChain[b.ChainID][email]; dup {
+			return nil, fmt.Errorf("xray: duplicate active binding for %q on chain %d", email, b.ChainID)
+		}
+		seenEmailPerChain[b.ChainID][email] = struct{}{}
+
+		usersByChain[b.ChainID] = append(usersByChain[b.ChainID], VLESSClient{
+			ID:    uuid,
+			Email: FormatChainUserEmail(email, b.ChainID),
+			Level: 0,
+		})
+	}
+
+	for cid, list := range usersByChain {
+		sort.Slice(list, func(i, j int) bool {
+			if list[i].Email != list[j].Email {
+				return list[i].Email < list[j].Email
+			}
+			return list[i].ID < list[j].ID
+		})
+		usersByChain[cid] = list
+	}
+	return usersByChain, nil
+}
+
+func validateActiveBindingFields(b SubscriptionBinding) (string, string, error) {
+	email := strings.TrimSpace(b.XrayEmail)
+	uuid := strings.TrimSpace(b.ClientUUID)
+	if email == "" || email != b.XrayEmail || containsAnyControl(email) {
+		return "", "", fmt.Errorf("xray: active chain binding for chain %d requires valid xray_email", b.ChainID)
+	}
+	if uuid == "" || uuid != b.ClientUUID || containsAnyControl(uuid) {
+		return "", "", fmt.Errorf("xray: active chain binding %q for chain %d requires valid client_uuid", email, b.ChainID)
+	}
+	lowerEmail := strings.ToLower(email)
+	if strings.HasPrefix(lowerEmail, "egress-") || strings.HasPrefix(lowerEmail, "transit-") {
+		return "", "", fmt.Errorf("xray: binding email %q uses reserved prefix", email)
+	}
+	return email, uuid, nil
+}
+
+func isBindingActive(b SubscriptionBinding) bool {
+	if b.Status != "" {
+		return b.Status == UserStatusActive
+	}
+	return b.Enabled
+}
+
+func containsAnyControl(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if s[i] < 0x20 || s[i] == 0x7f {
+			return true
+		}
+	}
+	return false
+}
+
+func groupEntryChainsForNode(chains []validatedChain, nodeID int64) ([]int, map[int][]validatedChain) {
+	byPort := make(map[int][]validatedChain)
+	for _, c := range chains {
+		if c.hops[0].NodeID != nodeID {
+			continue
+		}
+		portKey := c.cfg.EntryPort
+		byPort[portKey] = append(byPort[portKey], c)
+	}
+	portKeys := make([]int, 0, len(byPort))
+	for k := range byPort {
+		portKeys = append(portKeys, k)
+		sort.Slice(byPort[k], func(i, j int) bool {
+			return byPort[k][i].cfg.ID < byPort[k][j].cfg.ID
+		})
+	}
+	sort.Ints(portKeys)
+	return portKeys, byPort
+}
+
+type transitEdge struct {
+	chain validatedChain
+	hop   ChainHopConfig
+}
+
+func collectTransitEdgesForNode(chains []validatedChain, nodeID int64) []transitEdge {
+	var edges []transitEdge
+	for _, c := range chains {
+		for _, h := range c.hops {
+			if h.HopOrder > 0 && h.NodeID == nodeID {
+				edges = append(edges, transitEdge{chain: c, hop: h})
+				break
+			}
+		}
+	}
+	sort.Slice(edges, func(i, j int) bool {
+		if edges[i].chain.cfg.ID != edges[j].chain.cfg.ID {
+			return edges[i].chain.cfg.ID < edges[j].chain.cfg.ID
+		}
+		return edges[i].hop.HopOrder < edges[j].hop.HopOrder
+	})
+	return edges
+}
+
+func clientChainTargetTag(c ChainConfig) string {
+	if len(c.Hops) == 1 {
+		return fmt.Sprintf("egress-c%d", c.ID)
+	}
+	return fmt.Sprintf("hop-c%d-h1", c.ID)
+}
+
+func effectiveTransitPort(node NodeConfig) (int, error) {
+	p := node.TransitPort
+	if p == 0 {
+		p = DefaultTransitPort
+	}
+	if p < 1 || p > 65535 {
+		return 0, fmt.Errorf("xray: node %q has invalid transit_port %d", node.Name, p)
+	}
+	return p, nil
+}
+
+func resolveClientPortListen(node NodeConfig, portKey int) (tagV4, tagV6, listenV4, listenV6 string, port int, acceptProxy bool, err error) {
+	if portKey == 0 {
+		tagV4 = "client-v4"
+		tagV6 = "client-v6"
+		if node.ExitSNIMux {
+			p := node.DirectPort
+			if p == 0 {
+				p = DefaultDirectPort
+			}
+			if p < 1 || p > 65535 {
+				return "", "", "", "", 0, false, fmt.Errorf("xray: node %q has invalid direct_port %d", node.Name, p)
+			}
+			return tagV4, tagV6, "127.0.0.1", "::1", p, true, nil
+		}
+		return tagV4, tagV6, "0.0.0.0", "::", DefaultPublicPort, false, nil
+	}
+	tagV4 = fmt.Sprintf("client-p%d-v4", portKey)
+	tagV6 = fmt.Sprintf("client-p%d-v6", portKey)
+	return tagV4, tagV6, "0.0.0.0", "::", portKey, false, nil
+}
+
+func mergePortClients(chainsOnPort []validatedChain, usersByChain map[int64][]VLESSClient, flow, nodeName string, portKey int) ([]VLESSClient, error) {
+	seenUUIDs := make(map[string]int64)
+	var clients []VLESSClient
+	for _, c := range chainsOnPort {
+		for _, u := range usersByChain[c.cfg.ID] {
+			if prevChainID, dup := seenUUIDs[u.ID]; dup {
+				return nil, fmt.Errorf("xray: duplicate client_uuid on node %q port %d between chains %d and %d", nodeName, portKey, prevChainID, c.cfg.ID)
+			}
+			seenUUIDs[u.ID] = c.cfg.ID
+			u.Flow = flow
+			clients = append(clients, u)
+		}
+	}
+	sort.Slice(clients, func(i, j int) bool {
+		if clients[i].Email != clients[j].Email {
+			return clients[i].Email < clients[j].Email
+		}
+		return clients[i].ID < clients[j].ID
+	})
+	return clients, nil
+}
+
+func buildGraphInboundUsers(state ClusterState, nodeName string) ([]InboundUserList, error) {
+	node, err := findNode(state.Nodes, nodeName)
+	if err != nil {
+		return nil, err
+	}
+	compiled, err := compileClusterChains(state)
+	if err != nil {
+		return nil, err
+	}
+	vn := compiled.nodesByID[node.ID]
+	flow := clientFlowForTransport(vn.clientTransport)
+
+	portKeys, byPort := groupEntryChainsForNode(compiled.chains, node.ID)
+	if len(portKeys) == 0 {
+		return []InboundUserList{}, nil
+	}
+
+	var out []InboundUserList
+	for _, portKey := range portKeys {
+		tagV4, tagV6, _, _, _, _, err := resolveClientPortListen(vn.cfg, portKey)
+		if err != nil {
+			return nil, err
+		}
+		clients, err := mergePortClients(byPort[portKey], compiled.usersByChain, flow, vn.cfg.Name, portKey)
+		if err != nil {
+			return nil, err
+		}
+		iu := make([]InboundUser, len(clients))
+		for i, c := range clients {
+			iu[i] = InboundUser{UUID: c.ID, Email: c.Email, Flow: c.Flow}
+		}
+		if vn.hasV4 {
+			out = append(out, InboundUserList{Tag: tagV4, Users: iu})
+		}
+		if vn.hasV6 {
+			out = append(out, InboundUserList{Tag: tagV6, Users: iu})
+		}
+	}
+	return out, nil
+}
+
+func buildGraphNodeConfig(state ClusterState, nodeName string) (*Config, error) {
+	node, err := findNode(state.Nodes, nodeName)
+	if err != nil {
+		return nil, err
+	}
+	compiled, err := compileClusterChains(state)
+	if err != nil {
+		return nil, err
+	}
+	vn := compiled.nodesByID[node.ID]
+
+	portKeys, byPort := groupEntryChainsForNode(compiled.chains, node.ID)
+	transitEdges := collectTransitEdgesForNode(compiled.chains, node.ID)
+
+	// Unused node: minimal fail-closed config (api inbound + block outbound + base rules + catch-all).
+	if len(portKeys) == 0 && len(transitEdges) == 0 {
+		return buildMinimalFailClosedConfig(compiled.defaults.apiPort)
+	}
+
+	b := &graphNodeBuilder{
+		state:        state,
+		compiled:     compiled,
+		vn:           vn,
+		portKeys:     portKeys,
+		byPort:       byPort,
+		transitEdges: transitEdges,
+		usedPorts:    map[int]string{compiled.defaults.apiPort: "api"},
+		inbounds:     []InboundConfig{buildAPIInbound(compiled.defaults.apiPort)},
+		rules:        baseRoutingRules(),
+		seenOutTags:  make(map[string]struct{}),
+	}
+	return b.build()
+}
+
+func buildMinimalFailClosedConfig(apiPort int) (*Config, error) {
+	blockRaw, err := marshalBlackholeOutbound("block")
+	if err != nil {
+		return nil, err
+	}
+	rules := baseRoutingRules()
+	rules = append(rules, RoutingRule{
+		Type:        "field",
+		Network:     "tcp,udp",
+		OutboundTag: "block",
+	})
+	return assembleConfig([]InboundConfig{buildAPIInbound(apiPort)}, []json.RawMessage{blockRaw}, rules), nil
+}
+
+type graphNodeBuilder struct {
+	state        ClusterState
+	compiled     compiledCluster
+	vn           validatedNode
+	portKeys     []int
+	byPort       map[int][]validatedChain
+	transitEdges []transitEdge
+	usedPorts    map[int]string
+	inbounds     []InboundConfig
+	outbounds    []json.RawMessage
+	rules        []RoutingRule
+	seenOutTags  map[string]struct{}
+}
+
+func (b *graphNodeBuilder) build() (*Config, error) {
+	transitPort, err := effectiveTransitPort(b.vn.cfg)
+	if err != nil {
+		return nil, err
+	}
+
+	needV4Transit, needV6Transit, needWG0Transit := inspectTransitFamilies(b.transitEdges)
+	realityDest, err := b.prepareRealityAndTransitPorts(transitPort, needV4Transit, needV6Transit)
+	if err != nil {
+		return nil, err
+	}
+
+	if err := b.appendClientSections(realityDest, transitPort); err != nil {
+		return nil, err
+	}
+	if err := b.appendTransitSections(realityDest, transitPort, needV4Transit, needV6Transit, needWG0Transit); err != nil {
+		return nil, err
+	}
+
+	blockRaw, err := marshalBlackholeOutbound("block")
+	if err != nil {
+		return nil, err
+	}
+	b.outbounds = append(b.outbounds, blockRaw)
+	b.rules = append(b.rules, RoutingRule{
+		Type:        "field",
+		Network:     "tcp,udp",
+		OutboundTag: "block",
+	})
+	return assembleConfig(b.inbounds, b.outbounds, b.rules), nil
+}
+
+func (b *graphNodeBuilder) prepareRealityAndTransitPorts(transitPort int, needV4Transit, needV6Transit bool) (string, error) {
+	var realityDest string
+	if len(b.portKeys) > 0 || needV4Transit || needV6Transit {
+		var err error
+		realityDest, err = resolveRealityDest(b.vn.cfg, CollectClusterIPs(b.state.Nodes))
+		if err != nil {
+			return "", err
+		}
+		if err := validateServerRealityParams(b.vn.cfg); err != nil {
+			return "", err
+		}
+		if err := b.checkSelfStealCoverPort(b.compiled.defaults.apiPort, "api"); err != nil {
+			return "", err
+		}
+	}
+
+	if len(b.transitEdges) > 0 {
+		if prev, exists := b.usedPorts[transitPort]; exists {
+			return "", fmt.Errorf("xray: node %q port %d collision between %s and transit", b.vn.cfg.Name, transitPort, prev)
+		}
+		b.usedPorts[transitPort] = "transit"
+		if needV4Transit || needV6Transit {
+			if err := b.checkSelfStealCoverPort(transitPort, "transit_port"); err != nil {
+				return "", err
+			}
+		}
+	}
+	return realityDest, nil
+}
+
+func (b *graphNodeBuilder) checkSelfStealCoverPort(port int, label string) error {
+	mode := b.vn.cfg.RealityMode
+	if mode != "" && mode != RealityModeSelfSteal {
+		return nil
+	}
+	if b.vn.cfg.CoverTLSPort == port {
+		return fmt.Errorf("xray: node %q cover_tls_port (%d) must not equal %s (%d)", b.vn.cfg.Name, b.vn.cfg.CoverTLSPort, label, port)
+	}
+	return nil
+}
+
+func (b *graphNodeBuilder) appendClientSections(realityDest string, transitPort int) error {
+	flow := clientFlowForTransport(b.vn.clientTransport)
+	td := b.compiled.defaults
+
+	for _, portKey := range b.portKeys {
+		chainsOnPort := b.byPort[portKey]
+		tagV4, tagV6, listenV4, listenV6, listenPort, acceptProxy, err := resolveClientPortListen(b.vn.cfg, portKey)
+		if err != nil {
+			return err
+		}
+		if prev, exists := b.usedPorts[listenPort]; exists {
+			return fmt.Errorf("xray: node %q port %d collision between %s and client port %d", b.vn.cfg.Name, listenPort, prev, portKey)
+		}
+		if listenPort == transitPort {
+			return fmt.Errorf("xray: node %q client port %d collides with transit_port (%d)", b.vn.cfg.Name, listenPort, transitPort)
+		}
+		if err := b.checkSelfStealCoverPort(listenPort, fmt.Sprintf("client port %d", listenPort)); err != nil {
+			return err
+		}
+		b.usedPorts[listenPort] = fmt.Sprintf("client-%d", portKey)
+
+		clients, err := mergePortClients(chainsOnPort, b.compiled.usersByChain, flow, b.vn.cfg.Name, portKey)
+		if err != nil {
+			return err
+		}
+
+		var clientTags []string
+		if b.vn.hasV4 {
+			var sockopt *SockoptSettings
+			if acceptProxy {
+				sockopt = &SockoptSettings{AcceptProxyProtocol: true}
+			}
+			b.inbounds = append(b.inbounds, buildVLESSInbound(
+				tagV4, listenV4, listenPort, clients, b.vn.clientTransport,
+				realityDest, b.vn.cfg.RealitySNI, b.vn.cfg.RealityPrivateKey, b.vn.cfg.RealityShortID,
+				td.xhttpMode, td.xhttpPath, td.xPadding, sockopt,
+			))
+			clientTags = append(clientTags, tagV4)
+		}
+		if b.vn.hasV6 {
+			sockopt := &SockoptSettings{V6Only: true, AcceptProxyProtocol: acceptProxy}
+			b.inbounds = append(b.inbounds, buildVLESSInbound(
+				tagV6, listenV6, listenPort, clients, b.vn.clientTransport,
+				realityDest, b.vn.cfg.RealitySNI, b.vn.cfg.RealityPrivateKey, b.vn.cfg.RealityShortID,
+				td.xhttpMode, td.xhttpPath, td.xPadding, sockopt,
+			))
+			clientTags = append(clientTags, tagV6)
+		}
+
+		for _, c := range chainsOnPort {
+			if err := b.appendChainTargetOutbound(c, 0); err != nil {
+				return err
+			}
+		}
+
+		b.appendClientPortRoutingRules(chainsOnPort, clientTags)
+	}
+	return nil
+}
+
+func (b *graphNodeBuilder) appendClientPortRoutingRules(chainsOnPort []validatedChain, clientTags []string) {
+	if len(chainsOnPort) == 1 {
+		b.rules = append(b.rules, RoutingRule{
+			Type:        "field",
+			InboundTag:  append([]string(nil), clientTags...),
+			OutboundTag: clientChainTargetTag(chainsOnPort[0].cfg),
+		})
+		return
+	}
+
+	// Chains #2..K (ordered by ID ASC) get per-User routing rules ahead of primary chain #1,
+	// ONLY when they have at least 1 active user (never emit empty User: []!).
+	for _, c := range chainsOnPort[1:] {
+		users := b.compiled.usersByChain[c.cfg.ID]
+		if len(users) == 0 {
+			continue
+		}
+		emails := make([]string, len(users))
+		for i, u := range users {
+			emails[i] = u.Email
+		}
+		b.rules = append(b.rules, RoutingRule{
+			Type:        "field",
+			InboundTag:  append([]string(nil), clientTags...),
+			User:        emails,
+			OutboundTag: clientChainTargetTag(c.cfg),
+		})
+	}
+	b.rules = append(b.rules, RoutingRule{
+		Type:        "field",
+		InboundTag:  append([]string(nil), clientTags...),
+		OutboundTag: clientChainTargetTag(chainsOnPort[0].cfg),
+	})
+}
+
+func (b *graphNodeBuilder) appendTransitSections(realityDest string, transitPort int, needV4, needV6, needWG0 bool) error {
+	if len(b.transitEdges) == 0 {
+		return nil
+	}
+	td := b.compiled.defaults
+
+	transitClients := make([]VLESSClient, 0, len(b.transitEdges))
+	seenTransitUUIDs := make(map[string]struct{}, len(b.transitEdges))
+	for _, edge := range b.transitEdges {
+		if _, dup := seenTransitUUIDs[edge.hop.TransitUUID]; dup {
+			return fmt.Errorf("xray: duplicate transit_uuid on node %q", b.vn.cfg.Name)
+		}
+		seenTransitUUIDs[edge.hop.TransitUUID] = struct{}{}
+		transitClients = append(transitClients, VLESSClient{
+			ID:    edge.hop.TransitUUID,
+			Email: fmt.Sprintf("transit-c%d-h%d", edge.chain.cfg.ID, edge.hop.HopOrder),
+			Level: 0,
+		})
+	}
+
+	var transitTags []string
+	if needV4 {
+		b.inbounds = append(b.inbounds, buildVLESSInbound(
+			"transit-v4", "0.0.0.0", transitPort, transitClients, ClientTransportXHTTP,
+			realityDest, b.vn.cfg.RealitySNI, b.vn.cfg.RealityPrivateKey, b.vn.cfg.RealityShortID,
+			td.xhttpMode, td.xhttpPath, td.xPadding, nil,
+		))
+		transitTags = append(transitTags, "transit-v4")
+	}
+	if needV6 {
+		b.inbounds = append(b.inbounds, buildVLESSInbound(
+			"transit-v6", "::", transitPort, transitClients, ClientTransportXHTTP,
+			realityDest, b.vn.cfg.RealitySNI, b.vn.cfg.RealityPrivateKey, b.vn.cfg.RealityShortID,
+			td.xhttpMode, td.xhttpPath, td.xPadding, &SockoptSettings{V6Only: true},
+		))
+		transitTags = append(transitTags, "transit-v6")
+	}
+	if needWG0 {
+		b.inbounds = append(b.inbounds, buildWG0TransitInbound(
+			"transit-wg", b.vn.cfg.WGIP, transitPort, transitClients,
+			td.xhttpMode, td.xhttpPath, td.xPadding,
+		))
+		transitTags = append(transitTags, "transit-wg")
+	}
+
+	for _, edge := range b.transitEdges {
+		if err := b.appendChainTargetOutbound(edge.chain, edge.hop.HopOrder); err != nil {
+			return err
+		}
+		userEmail := fmt.Sprintf("transit-c%d-h%d", edge.chain.cfg.ID, edge.hop.HopOrder)
+		var outTag string
+		if edge.hop.HopOrder == len(edge.chain.hops)-1 {
+			outTag = fmt.Sprintf("egress-c%d", edge.chain.cfg.ID)
+		} else {
+			outTag = fmt.Sprintf("hop-c%d-h%d", edge.chain.cfg.ID, edge.hop.HopOrder+1)
+		}
+		b.rules = append(b.rules, RoutingRule{
+			Type:        "field",
+			InboundTag:  append([]string(nil), transitTags...),
+			User:        []string{userEmail},
+			OutboundTag: outTag,
+		})
+	}
+	return nil
+}
+
+func (b *graphNodeBuilder) appendChainTargetOutbound(c validatedChain, curHopOrder int) error {
+	var raw json.RawMessage
+	var tag string
+	var err error
+
+	if curHopOrder == len(c.hops)-1 {
+		tag = fmt.Sprintf("egress-c%d", c.cfg.ID)
+		switch c.cfg.EgressMode {
+		case ChainModeDirect:
+			raw, err = marshalFreedomOutbound(tag)
+		case ChainModeGateway:
+			raw, err = canonicalizeUpstreamOutbound(tag, c.cfg.GatewayOutbound)
+		default:
+			return fmt.Errorf("xray: chain %d unsupported egress_mode %q", c.cfg.ID, c.cfg.EgressMode)
+		}
+	} else {
+		nextHop := c.hops[curHopOrder+1]
+		nextNode := b.compiled.nodesByID[nextHop.NodeID].cfg
+		tag = fmt.Sprintf("hop-c%d-h%d", c.cfg.ID, nextHop.HopOrder)
+		raw, err = b.buildNextHopOutbound(tag, nextHop, nextNode)
+	}
+	if err != nil {
+		return err
+	}
+	if _, exists := b.seenOutTags[tag]; exists {
+		return fmt.Errorf("xray: duplicate outbound tag %q on node %q", tag, b.vn.cfg.Name)
+	}
+	b.seenOutTags[tag] = struct{}{}
+	b.outbounds = append(b.outbounds, raw)
+	return nil
+}
+
+func (b *graphNodeBuilder) buildNextHopOutbound(tag string, nextHop ChainHopConfig, nextNode NodeConfig) (json.RawMessage, error) {
+	nextPort, err := effectiveTransitPort(nextNode)
+	if err != nil {
+		return nil, err
+	}
+	td := b.compiled.defaults
+
+	switch nextHop.TransitFamily {
+	case TransitFamilyIPv4, TransitFamilyIPv6:
+		if err := ValidateSNI(nextNode.RealitySNI); err != nil {
+			return nil, fmt.Errorf("xray: next hop node %q: %w", nextNode.Name, err)
+		}
+		if strings.TrimSpace(nextNode.RealityPublicKey) == "" {
+			return nil, fmt.Errorf("xray: next hop node %q missing reality_public_key", nextNode.Name)
+		}
+		if err := validateShortID(nextNode.RealityShortID); err != nil {
+			return nil, fmt.Errorf("xray: next hop node %q: %w", nextNode.Name, err)
+		}
+		addr := nextNode.PublicIPv4
+		if nextHop.TransitFamily == TransitFamilyIPv6 {
+			addr = nextNode.PublicIPv6
+		}
+		return marshalTransitOutbound(
+			tag, addr, nextPort, nextHop.TransitUUID,
+			td.fp, nextNode.RealitySNI, nextNode.RealityPublicKey, nextNode.RealityShortID,
+			td.xhttpMode, td.xhttpPath, td.xPadding,
+		)
+	case TransitFamilyWG0:
+		return marshalWG0TransitOutbound(
+			tag, nextNode.WGIP, nextPort, nextHop.TransitUUID,
+			td.xhttpMode, td.xhttpPath, td.xPadding,
+		)
+	default:
+		return nil, fmt.Errorf("xray: invalid transit_family %q", nextHop.TransitFamily)
+	}
+}
+
+func inspectTransitFamilies(edges []transitEdge) (needV4, needV6, needWG0 bool) {
+	for _, e := range edges {
+		switch e.hop.TransitFamily {
+		case TransitFamilyIPv4:
+			needV4 = true
+		case TransitFamilyIPv6:
+			needV6 = true
+		case TransitFamilyWG0:
+			needWG0 = true
+		}
+	}
+	return needV4, needV6, needWG0
+}
+
+func buildWG0TransitInbound(
+	tag, listen string,
+	port int,
+	clients []VLESSClient,
+	xhttpMode, xhttpPath, xPadding string,
+) InboundConfig {
+	if clients == nil {
+		clients = []VLESSClient{}
+	}
+	var sockopt *SockoptSettings
+	if addr, err := netip.ParseAddr(listen); err == nil && addr.Is6() {
+		sockopt = &SockoptSettings{V6Only: true}
+	}
+	return InboundConfig{
+		Tag:      tag,
+		Listen:   listen,
+		Port:     port,
+		Protocol: "vless",
+		Settings: VLESSInboundSettings{
+			Clients:    clients,
+			Decryption: "none",
+		},
+		StreamSettings: &StreamSettings{
+			Network:  "xhttp",
+			Security: "none",
+			XHTTPSettings: &XHTTPSettings{
+				Mode:          xhttpMode,
+				Path:          xhttpPath,
+				XPaddingBytes: xPadding,
+			},
+			Sockopt: sockopt,
+		},
+		Sniffing: &SniffingConfig{
+			Enabled:      true,
+			DestOverride: []string{"http", "tls", "quic"},
+		},
+	}
+}
+
+func marshalWG0TransitOutbound(
+	tag, address string,
+	port int,
+	transitUUID string,
+	xhttpMode, xhttpPath, xPadding string,
+) (json.RawMessage, error) {
+	type vnextUser struct {
+		ID         string `json:"id"`
+		Encryption string `json:"encryption"`
+	}
+	type vnextEntry struct {
+		Address string      `json:"address"`
+		Port    int         `json:"port"`
+		Users   []vnextUser `json:"users"`
+	}
+	type vlessOutboundSettings struct {
+		Vnext []vnextEntry `json:"vnext"`
+	}
+	obj := struct {
+		Tag            string                  `json:"tag"`
+		Protocol       string                  `json:"protocol"`
+		Settings       vlessOutboundSettings   `json:"settings"`
+		StreamSettings *OutboundStreamSettings `json:"streamSettings"`
+	}{
+		Tag:      tag,
+		Protocol: "vless",
+		Settings: vlessOutboundSettings{
+			Vnext: []vnextEntry{
+				{
+					Address: address,
+					Port:    port,
+					Users: []vnextUser{
+						{
+							ID:         transitUUID,
+							Encryption: "none",
+						},
+					},
+				},
+			},
+		},
+		StreamSettings: &OutboundStreamSettings{
+			Network:  "xhttp",
+			Security: "none",
+			XHTTPSettings: &XHTTPSettings{
+				Mode:          xhttpMode,
+				Path:          xhttpPath,
+				XPaddingBytes: xPadding,
+			},
+		},
+	}
+	return json.Marshal(obj)
+}

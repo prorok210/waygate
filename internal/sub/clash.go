@@ -67,7 +67,11 @@ func writeClashProxies(y *yamlBuilder, vlessUUID string, eps []normalizedEndpoin
 	}
 	y.section(0, "proxies")
 	for i, ep := range eps {
-		writeClashProxy(y, names[i], vlessUUID, ep)
+		uuid := ep.clientUUID
+		if uuid == "" {
+			uuid = vlessUUID
+		}
+		writeClashProxy(y, names[i], uuid, ep)
 	}
 }
 

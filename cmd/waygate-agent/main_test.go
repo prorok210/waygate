@@ -125,6 +125,27 @@ func TestParseServeConfigPrecedenceAndStrictJSON(t *testing.T) {
 		return ""
 	}, &errBuf)
 	require.Error(t, err, "expected invalid WAYGATE_AGENT_XRAY_GROUP_READABLE to fail")
+
+	// Default role when omitted is "node"; explicit "node" passes; invalid role fails closed.
+	noRoleCfgFile := filepath.Join(dir, "agent-norole.json")
+	noRoleJSON := `{
+		"listen_addr": "127.0.0.1:9223",
+		"ca_cert_path": "/tmp/ca.crt",
+		"server_cert_path": "/tmp/node.crt",
+		"server_key_path": "/tmp/node.key",
+		"xray_config_path": "/tmp/xray.json"
+	}`
+	require.NoError(t, os.WriteFile(noRoleCfgFile, []byte(noRoleJSON), 0o600))
+	parsedNoRole, err := parseServeConfig([]string{"--config", noRoleCfgFile}, func(string) string { return "" }, &errBuf)
+	require.NoError(t, err)
+	assert.Equal(t, "node", parsedNoRole.Role)
+
+	parsedNodeRole, err := parseServeConfig([]string{"--config", noRoleCfgFile, "--role", "node"}, func(string) string { return "" }, &errBuf)
+	require.NoError(t, err)
+	assert.Equal(t, "node", parsedNodeRole.Role)
+
+	_, err = parseServeConfig([]string{"--config", noRoleCfgFile, "--role", "bogus"}, func(string) string { return "" }, &errBuf)
+	require.Error(t, err)
 }
 
 func TestRunServeMTLSAndGracefulShutdown(t *testing.T) {

@@ -148,10 +148,10 @@ func validateServerBasics(cfg ServerConfig) (string, string, error) {
 
 	role := strings.ToLower(strings.TrimSpace(cfg.Role))
 	if role == "" {
-		role = "exit"
+		role = "node"
 	}
-	if role != "exit" && role != "relay" {
-		return "", "", fmt.Errorf("%w: role must be exit or relay", ErrInvalidServerConfig)
+	if role != "node" && role != "exit" && role != "relay" {
+		return "", "", fmt.Errorf("%w: role must be node, exit, or relay", ErrInvalidServerConfig)
 	}
 
 	if err := validateServerTLSConfig(cfg.TLSConfig); err != nil {

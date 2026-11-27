@@ -46,7 +46,7 @@ type AgentConfig struct {
 func defaultConfig() AgentConfig {
 	return AgentConfig{
 		ListenAddr:      agent.DefaultListenAddr,
-		Role:            "exit",
+		Role:            "node",
 		AllowedClientCN: pki.DefaultClientCN,
 		XrayConfigPath:  "/etc/xray/config.json",
 		XrayBin:         "xray",
@@ -132,7 +132,7 @@ func parseServeFlags(args []string, stderr io.Writer) (AgentConfig, string, map[
 
 	fs.StringVar(&configPath, "config", "", "Path to JSON config file")
 	fs.StringVar(&vals.ListenAddr, "listen", "", "mTLS listen address (loopback or wg0 private IP)")
-	fs.StringVar(&vals.Role, "role", "", "Node role (exit or relay)")
+	fs.StringVar(&vals.Role, "role", "", "Node role (node, exit, or relay)")
 	fs.StringVar(&vals.CACertPath, "ca-cert", "", "Path to internal CA certificate PEM")
 	fs.StringVar(&vals.ServerCertPath, "cert", "", "Path to agent server certificate PEM")
 	fs.StringVar(&vals.ServerKeyPath, "key", "", "Path to agent server private key PEM (0600)")
@@ -284,8 +284,8 @@ func validateAgentConfig(cfg AgentConfig) error {
 		return errors.New("xray_config_path is required")
 	}
 	role := strings.ToLower(strings.TrimSpace(cfg.Role))
-	if role != "exit" && role != "relay" {
-		return errors.New("role must be exit or relay")
+	if role != "node" && role != "exit" && role != "relay" {
+		return errors.New("role must be node, exit, or relay")
 	}
 	return nil
 }

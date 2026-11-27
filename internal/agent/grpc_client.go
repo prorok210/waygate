@@ -473,7 +473,7 @@ func (s *UserSyncer) Snapshot() map[string]map[string]proto.XrayUser {
 
 // Sync reconciles desired users per inbound tag against tracked state via gRPC AddUser/RemoveUser.
 // Validation fails closed before any gRPC call is made. Protected transit inbounds (transit-v4,
-// transit-v6, transit-*, api) and static egress-* transit users are strictly rejected.
+// transit-v6, transit-wg, transit-*, api) and static egress-*/transit-* transit users are strictly rejected.
 // Idempotent Xray responses ("already exists" on AddUser, user "not found" on RemoveUser)
 // are treated as converged rather than hard errors.
 func (s *UserSyncer) Sync(ctx context.Context, req proto.SyncUsersRequest) (proto.SyncUsersResponse, error) {
@@ -661,7 +661,7 @@ func isProtectedInboundTag(tag string) bool {
 
 func isProtectedUserEmail(email string) bool {
 	lower := strings.ToLower(strings.TrimSpace(email))
-	return strings.HasPrefix(lower, "egress-")
+	return strings.HasPrefix(lower, "egress-") || strings.HasPrefix(lower, "transit-")
 }
 
 func validateSyncRequest(req proto.SyncUsersRequest) error {
