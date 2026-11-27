@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import type { Page, TestInfo } from "@playwright/test";
-import { expect, loginAsAdmin, test } from "./fixture";
+import { expect, loginAsAdmin, startWaygatedInstance, test } from "./fixture";
 
 async function saveNamedScreenshot(
   page: Page,
@@ -471,5 +471,73 @@ test.describe("Waygate Control Plane Chromium E2E", () => {
     await expect(page.locator("#wg-rot-ipv6")).toBeVisible();
     await expect(page.locator("#wg-rot-dns-prov")).toBeVisible();
     await expect(page.getByRole("button", { name: "Create Rotation Plan" })).toBeVisible();
+  });
+
+  test("7. External VM provider plugin via dynamic catalog", async ({ page }) => {
+    const waygate = await startWaygatedInstance({ withExamplePlugin: true });
+    try {
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await loginAsAdmin(page, waygate);
+
+      await page
+        .locator("aside.wg-sidebar")
+        .getByRole("button", { name: "IP & Providers" })
+        .click();
+      await expect(page.locator("h1.wg-topbar-title")).toHaveText("IP & Providers");
+
+      const vmTab = page.getByRole("tab", { name: /VM \/ Cloud Providers/ });
+      const dnsTab = page.getByRole("tab", { name: /DNS Providers/ });
+
+      await page.getByRole("button", { name: "Add VM / Cloud Provider" }).click();
+      const kindSelect = page.locator("#wg-prov-kind");
+      await expect(kindSelect.locator('option[value="hetzner"]')).toHaveText(/Hetzner Cloud/);
+      await expect(kindSelect.locator('option[value="example-vm"]')).toHaveText(
+        /Example Cloud VM Plugin.*Plugin/
+      );
+
+      await kindSelect.selectOption("example-vm");
+      const modal = page.locator(".wg-modal");
+      await expect(modal).toContainText("Example Cloud VM Plugin");
+      await expect(modal.locator(".wg-badge", { hasText: "Plugin" })).toBeVisible();
+
+      const apiTokenInput = page.locator("#wg-prov-key-api_token");
+      const regionSelect = page.locator("#wg-prov-key-region");
+      const endpointInput = page.locator("#wg-prov-key-endpoint");
+      await expect(apiTokenInput).toHaveAttribute("type", "password");
+      await expect(apiTokenInput).toHaveAttribute("required", "");
+      await expect(regionSelect).toBeVisible();
+      await expect(endpointInput).toBeVisible();
+
+      await page.locator("#wg-prov-name").fill("example-vm-1");
+      await apiTokenInput.fill("example-vm-token-001");
+      await regionSelect.selectOption("eu-central");
+      await endpointInput.fill("https://api.example.com");
+      await page.getByRole("button", { name: "Save Provider" }).click();
+
+      await expect(page.getByText('Provider "example-vm-1" added.')).toBeVisible();
+      const providersSection = page.locator("section").filter({ has: vmTab });
+      await expect(providersSection.locator("table.wg-table")).toContainText("example-vm-1");
+      await expect(providersSection.locator("table.wg-table")).toContainText(
+        "Example Cloud VM Plugin"
+      );
+      await expect(providersSection.locator("table.wg-table")).toContainText("Plugin");
+
+      // Does NOT appear under DNS tab
+      await dnsTab.click();
+      await expect(dnsTab).toHaveAttribute("aria-selected", "true");
+      await expect(
+        providersSection.getByText("No DNS providers configured yet.")
+      ).toBeVisible();
+      await expect(providersSection).not.toContainText("example-vm-1");
+
+      // Selecting external VM plugin in Rotation Wizard unlocks cloud IP allocation checkboxes
+      await page
+        .locator("#wg-rot-prov")
+        .selectOption({ label: "example-vm-1 (Example Cloud VM Plugin)" });
+      await expect(page.locator("#wg-rot-alloc-v4")).toBeVisible();
+      await expect(page.locator("#wg-rot-alloc-v6")).toBeVisible();
+    } finally {
+      await waygate.stop();
+    }
   });
 });

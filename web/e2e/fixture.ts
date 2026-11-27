@@ -15,6 +15,10 @@ export interface WaygateInstance {
   stop: () => Promise<void>;
 }
 
+export interface StartWaygatedOptions {
+  withExamplePlugin?: boolean;
+}
+
 const ADMIN_USERNAME = "admin";
 const ADMIN_PASSWORD = "waygate-e2e-admin-pass-1";
 const HEALTH_TIMEOUT_MS = 12_000;
@@ -107,7 +111,9 @@ async function stopProcess(proc: ChildProcess): Promise<void> {
   });
 }
 
-export async function startWaygatedInstance(): Promise<WaygateInstance> {
+export async function startWaygatedInstance(
+  opts: StartWaygatedOptions = {}
+): Promise<WaygateInstance> {
   const binPath = path.resolve(import.meta.dirname, "../../bin/waygated");
   if (!fs.existsSync(binPath)) {
     throw new Error(`Missing built binary at ${binPath}. Run 'make build' first.`);
@@ -126,6 +132,30 @@ export async function startWaygatedInstance(): Promise<WaygateInstance> {
     fs.mkdirSync(pkiDir, { mode: 0o700 });
     fs.chmodSync(pkiDir, 0o700);
 
+    let providersDir = "";
+    if (opts.withExamplePlugin) {
+      providersDir = path.join(rootDir, "providers.d");
+      fs.mkdirSync(providersDir, { mode: 0o700 });
+      fs.chmodSync(providersDir, 0o700);
+
+      const repoRoot = path.resolve(import.meta.dirname, "../..");
+      const pluginBinPath = path.join(providersDir, "example-vm");
+      const buildRes = spawnSync(
+        "go",
+        ["build", "-o", pluginBinPath, "./cmd/waygate-provider-example"],
+        {
+          cwd: repoRoot,
+          encoding: "utf8"
+        }
+      );
+      if (buildRes.status !== 0) {
+        throw new Error(
+          `Failed to build waygate-provider-example (status=${String(buildRes.status)}):\nstdout: ${buildRes.stdout}\nstderr: ${buildRes.stderr}`
+        );
+      }
+      fs.chmodSync(pluginBinPath, 0o755);
+    }
+
     const { adminPort, subPort } = await allocateTwoPorts();
     const configPath = path.join(rootDir, "waygated.json");
     const configPayload = {
@@ -133,6 +163,7 @@ export async function startWaygatedInstance(): Promise<WaygateInstance> {
       db_path: path.join(dataDir, "waygate.db"),
       master_key_path: path.join(dataDir, "master.key"),
       pki_dir: pkiDir,
+      ...(providersDir ? { providers_dir: providersDir } : {}),
       admin_listen: `127.0.0.1:${adminPort}`,
       sub_listen: `127.0.0.1:${subPort}`,
       sub_base_url: "https://sub.example.com",

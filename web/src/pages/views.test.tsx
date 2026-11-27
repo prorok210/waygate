@@ -12,6 +12,7 @@ import type {
   MetricsTimeseriesDTO,
   NodeDTO,
   ProviderDTO,
+  ProviderDescriptorDTO,
   SessionInfoDTO,
   SlotDTO,
   SubscriptionDTO,
@@ -39,16 +40,20 @@ import {
 } from "./dashboardHelpers";
 import { DashboardPage } from "./DashboardPage";
 import {
+  BUILTIN_PROVIDER_CATALOG,
   buildLatestByNodeFamily,
+  buildProviderCreatePayload,
   buildRotationPlanPayload,
   canCutoverRotation,
   canGateRotation,
   canRollbackRotation,
   canVerifyRotation,
   fetchIpChecksHistory,
+  fetchIpProvidersBundle,
   fetchLatestIpChecksForNodes,
   IP_CHECKS_HISTORY_LIMIT,
   IP_CHECKS_LATEST_GLOBAL_LIMIT,
+  isCloudIpAllocator,
   parseFilterNodeId,
   PROVIDER_FIELDS
 } from "./ipProvidersHelpers";
@@ -1421,5 +1426,265 @@ describe("IpProvidersPage (IP Health, Rotation Wizard, Separated VM/DNS Provider
     );
     const latestMap = buildLatestByNodeFamily(latest);
     expect(latestMap.get("2:ipv4")?.ip).toBe("203.0.113.20");
+  });
+
+  it("renders dynamic external VM and DNS plugins from catalog, unlocks cloud allocation, and falls back gracefully", async () => {
+    const customCatalog: ProviderDescriptorDTO[] = [
+      ...BUILTIN_PROVIDER_CATALOG,
+      {
+        kind: "example-vm",
+        category: "vm",
+        display_name: "Example Cloud VM Plugin",
+        description: "Reference standalone JSON-over-stdio VM IP provider plugin.",
+        source: "plugin",
+        capabilities: {
+          can_allocate_ip: true,
+          can_manage_dns: false,
+          requires_manual_ip: false
+        },
+        fields: [
+          {
+            key: "api_token",
+            label: "API Token",
+            type: "password",
+            secret: true,
+            required: true,
+            placeholder: "example-vm-token"
+          },
+          {
+            key: "region",
+            label: "Region",
+            type: "select",
+            secret: false,
+            required: true,
+            options: ["eu-central", "us-east"]
+          },
+          {
+            key: "endpoint",
+            label: "Endpoint",
+            type: "text",
+            secret: false,
+            required: false,
+            placeholder: "https://api.example.com"
+          }
+        ]
+      },
+      {
+        kind: "example-dns",
+        category: "dns",
+        display_name: "Example DNS Plugin",
+        description: "Reference standalone JSON-over-stdio DNS provider plugin.",
+        source: "plugin",
+        capabilities: {
+          can_allocate_ip: false,
+          can_manage_dns: true,
+          requires_manual_ip: false
+        },
+        fields: [
+          {
+            key: "api_token",
+            label: "API Token",
+            type: "password",
+            secret: true,
+            required: true,
+            placeholder: "example-dns-token"
+          },
+          {
+            key: "zone_id",
+            label: "Zone ID",
+            type: "text",
+            secret: false,
+            required: true,
+            placeholder: "zone-example-001"
+          }
+        ]
+      }
+    ];
+
+    const pluginProviders: ProviderDTO[] = [
+      ...providers,
+      {
+        id: 3,
+        name: "example-vm-1",
+        kind: "example-vm",
+        category: "vm",
+        configured_keys: ["api_token", "region"],
+        created_at: "2026-05-01T00:00:00Z",
+        updated_at: "2026-05-01T00:00:00Z"
+      },
+      {
+        id: 4,
+        name: "example-dns-1",
+        kind: "example-dns",
+        category: "dns",
+        configured_keys: ["api_token", "zone_id"],
+        created_at: "2026-05-01T00:00:00Z",
+        updated_at: "2026-05-01T00:00:00Z"
+      }
+    ];
+
+    const vmPluginHtml = renderToStaticMarkup(
+      <IpProvidersPage
+        api={stubApi}
+        initialNodes={SAMPLE_NODES}
+        initialChecks={checks}
+        initialProviders={pluginProviders}
+        initialCatalog={customCatalog}
+        initialRotations={[]}
+        initialPlanProviderId={3}
+        initialProviderTab="vm"
+        initialProviderModalOpen={true}
+        initialProviderKind="example-vm"
+      />
+    );
+    expect(vmPluginHtml).toContain("Example Cloud VM Plugin");
+    expect(vmPluginHtml).toContain("Plugin");
+    expect(vmPluginHtml).toContain("Built-in");
+    expect(vmPluginHtml).toContain('value="example-vm"');
+    expect(vmPluginHtml).not.toContain('value="example-dns"');
+    expect(vmPluginHtml).toContain('id="wg-prov-key-api_token"');
+    expect(vmPluginHtml).toContain('type="password"');
+    expect(vmPluginHtml).toContain('id="wg-prov-key-region"');
+    expect(vmPluginHtml).toContain('<option value="eu-central">eu-central</option>');
+    expect(vmPluginHtml).toContain('<option value="us-east">us-east</option>');
+    expect(vmPluginHtml).toContain('id="wg-prov-key-endpoint"');
+    expect(vmPluginHtml).toContain('placeholder="https://api.example.com"');
+    expect(vmPluginHtml).toContain("required");
+    expect(vmPluginHtml).toContain("Region ready");
+    expect(vmPluginHtml).toContain('id="wg-rot-alloc-v4"');
+    expect(vmPluginHtml).toContain('id="wg-rot-alloc-v6"');
+
+    const dnsPluginHtml = renderToStaticMarkup(
+      <IpProvidersPage
+        api={stubApi}
+        initialNodes={SAMPLE_NODES}
+        initialChecks={checks}
+        initialProviders={pluginProviders}
+        initialCatalog={customCatalog}
+        initialRotations={[]}
+        initialProviderTab="dns"
+        initialProviderModalOpen={true}
+        initialProviderKind="example-dns"
+      />
+    );
+    expect(dnsPluginHtml).toContain("Cloudflare DNS (Built-in)");
+    expect(dnsPluginHtml).toContain("Example DNS Plugin (Plugin)");
+    expect(dnsPluginHtml).not.toContain('value="example-vm"');
+    expect(dnsPluginHtml).toContain('id="wg-prov-key-zone_id"');
+
+    // Catalog capabilities unlock cloud IP allocation cleanly
+    expect(isCloudIpAllocator("example-vm", customCatalog)).toBe(true);
+    expect(isCloudIpAllocator("example-vm", BUILTIN_PROVIDER_CATALOG)).toBe(false);
+    expect(
+      buildRotationPlanPayload({
+        nodeId: 1,
+        providerId: "3",
+        providerKind: "example-vm",
+        catalog: customCatalog,
+        dnsProviderId: "4",
+        newIpv4: "",
+        newIpv6: "",
+        allocateIpv4: true,
+        allocateIpv6: false,
+        domain: "relay.example.com"
+      })
+    ).toEqual({
+      node_id: 1,
+      provider_id: 3,
+      dns_provider_id: 4,
+      new_ipv4: undefined,
+      new_ipv6: undefined,
+      allocate_ipv4: true,
+      allocate_ipv6: false,
+      domain: "relay.example.com"
+    });
+
+    // Dynamic provider creation payload and API submission
+    const createPayload = buildProviderCreatePayload("example-vm-1", "example-vm", {
+      api_token: " example-token ",
+      region: "eu-central",
+      endpoint: "   "
+    });
+    expect(createPayload).toEqual({
+      name: "example-vm-1",
+      kind: "example-vm",
+      config: {
+        api_token: "example-token",
+        region: "eu-central"
+      }
+    });
+
+    const recordedCalls: Array<{ url: string; method: string; body?: unknown }> = [];
+    const catalogApi = new WaygateApiClient({
+      fetchImpl: (input, init) => {
+        const url = requestInputToUrl(input);
+        const method = (init?.method ?? "GET").toUpperCase();
+        const body: unknown =
+          typeof init?.body === "string" ? (JSON.parse(init.body) as unknown) : undefined;
+        recordedCalls.push({ url, method, body });
+        if (url === "/api/v1/providers/catalog") {
+          return Promise.resolve(
+            new Response(JSON.stringify({ items: customCatalog }), {
+              status: 200,
+              headers: { "content-type": "application/json" }
+            })
+          );
+        }
+        if (url === "/api/v1/providers" && method === "POST") {
+          return Promise.resolve(
+            new Response(
+              JSON.stringify({
+                id: 9,
+                name: "example-vm-1",
+                kind: "example-vm",
+                category: "vm",
+                configured_keys: ["api_token", "region"],
+                created_at: "2026-05-01T00:00:00Z",
+                updated_at: "2026-05-01T00:00:00Z"
+              }),
+              { status: 201, headers: { "content-type": "application/json" } }
+            )
+          );
+        }
+        return Promise.resolve(
+          new Response(JSON.stringify({ items: [] }), {
+            status: 200,
+            headers: { "content-type": "application/json" }
+          })
+        );
+      }
+    });
+    catalogApi.setCsrfToken("csrf-plugin-test");
+
+    const bundle = await fetchIpProvidersBundle(catalogApi);
+    expect(bundle.catalog).toEqual(customCatalog);
+    const createdProv = await catalogApi.createProvider(createPayload);
+    expect(createdProv.kind).toBe("example-vm");
+    expect(
+      recordedCalls.find((c) => c.url === "/api/v1/providers" && c.method === "POST")?.body
+    ).toEqual(createPayload);
+
+    // Graceful fallback to built-in catalog when catalog endpoint is unavailable
+    const fallbackApi = new WaygateApiClient({
+      fetchImpl: (input) => {
+        const url = requestInputToUrl(input);
+        if (url === "/api/v1/providers/catalog") {
+          return Promise.resolve(
+            new Response(JSON.stringify({ code: "not_found", error: "missing" }), {
+              status: 404,
+              headers: { "content-type": "application/json" }
+            })
+          );
+        }
+        return Promise.resolve(
+          new Response(JSON.stringify({ items: [] }), {
+            status: 200,
+            headers: { "content-type": "application/json" }
+          })
+        );
+      }
+    });
+    const fallbackBundle = await fetchIpProvidersBundle(fallbackApi);
+    expect(fallbackBundle.catalog).toEqual(BUILTIN_PROVIDER_CATALOG);
   });
 });

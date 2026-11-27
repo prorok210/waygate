@@ -6,6 +6,8 @@ import type {
   NodeDTO,
   ProviderCategory,
   ProviderDTO,
+  ProviderDescriptorDTO,
+  ProviderFieldDTO,
   ProviderKind
 } from "../api/types";
 import { PlusIcon, RefreshIcon, UndoIcon } from "../components/Icons";
@@ -13,16 +15,19 @@ import { Modal } from "../components/Modal";
 import { useI18n, type TranslateFn } from "../i18n";
 import { formatDateTime, formatRtt } from "../utils/format";
 import {
+  BUILTIN_PROVIDER_CATALOG,
   canCutoverRotation,
   canGateRotation,
   canRollbackRotation,
   canVerifyRotation,
-  DNS_PROVIDER_KINDS,
+  catalogForCategory,
+  findProviderDescriptor,
   IP_CHECKS_HISTORY_LIMIT,
-  PROVIDER_FIELDS,
+  resolveCredentialChipLabel,
+  resolveProviderFieldLabel,
+  resolveProviderMeta,
   rotationBadgeClass,
   rotationStepRank,
-  VM_PROVIDER_KINDS,
   WIZARD_STEPS
 } from "./ipProvidersHelpers";
 
@@ -181,10 +186,33 @@ export function IpHealthSection({
   );
 }
 
+function ProviderSelectOptions({
+  providers,
+  catalog
+}: {
+  providers: ProviderDTO[];
+  catalog: ProviderDescriptorDTO[];
+}) {
+  const { t } = useI18n();
+  return (
+    <>
+      {providers.map((p) => {
+        const meta = resolveProviderMeta(p.kind, catalog, t);
+        return (
+          <option key={p.id} value={String(p.id)}>
+            {p.name} ({meta.displayName})
+          </option>
+        );
+      })}
+    </>
+  );
+}
+
 export function RotationPlanForm(props: {
   nodes: NodeDTO[];
   ipProviders: ProviderDTO[];
   dnsProviders: ProviderDTO[];
+  catalog?: ProviderDescriptorDTO[];
   planNodeId: string;
   planProviderId: string;
   planDnsProviderId: string;
@@ -206,6 +234,7 @@ export function RotationPlanForm(props: {
   onSubmit: (event: FormEvent) => void;
 }) {
   const { t } = useI18n();
+  const catalog = props.catalog ?? BUILTIN_PROVIDER_CATALOG;
   return (
     <form className="wg-form" onSubmit={props.onSubmit} style={{ marginBottom: 16 }}>
       <div className="wg-grid-4">
@@ -235,11 +264,7 @@ export function RotationPlanForm(props: {
             onChange={(e) => props.onPlanProviderIdChange(e.target.value)}
           >
             <option value="">{t("ip.manualNoProvider")}</option>
-            {props.ipProviders.map((p) => (
-              <option key={p.id} value={String(p.id)}>
-                {p.name} ({p.kind})
-              </option>
-            ))}
+            <ProviderSelectOptions providers={props.ipProviders} catalog={catalog} />
           </select>
         </div>
         <div className="wg-field">
@@ -298,11 +323,7 @@ export function RotationPlanForm(props: {
           onChange={(e) => props.onPlanDnsProviderIdChange(e.target.value)}
         >
           <option value="">{t("ip.noDnsProvider")}</option>
-          {props.dnsProviders.map((p) => (
-            <option key={p.id} value={String(p.id)}>
-              {p.name} ({p.kind})
-            </option>
-          ))}
+          <ProviderSelectOptions providers={props.dnsProviders} catalog={catalog} />
         </select>
         <input
           aria-label={t("ip.fieldDomain")}
@@ -547,43 +568,15 @@ export function RotationsHistoryTable({
   );
 }
 
-function providerKindLabel(kind: ProviderKind, t: TranslateFn): string {
-  switch (kind) {
-    case "manual":
-      return t("ip.kindManual");
-    case "hetzner":
-      return t("ip.kindHetzner");
-    case "sprintbox":
-      return t("ip.kindSprintbox");
-    case "cloudflare":
-      return t("ip.kindCloudflare");
-  }
-}
-
-function credentialChipLabel(key: string, t: TranslateFn): string {
-  const map: Record<string, string> = {
-    api_token: t("ip.credKeys.api_token"),
-    server_id: t("ip.credKeys.server_id"),
-    zone_id: t("ip.credKeys.zone_id"),
-    account_id: t("ip.credKeys.account_id"),
-    api_key: t("ip.credKeys.api_key"),
-    ip_type: t("ip.credKeys.ip_type"),
-    datacenter: t("ip.credKeys.datacenter"),
-    home_location: t("ip.credKeys.home_location"),
-    base_url: t("ip.credKeys.base_url"),
-    label: t("ip.credKeys.label"),
-    notes: t("ip.credKeys.notes")
-  };
-  return t("ip.credConfigured", { key: map[key] ?? key });
-}
-
 function ProviderTable({
   providers,
+  catalog,
   emptyLabel,
   busyKey,
   onDelete
 }: {
   providers: ProviderDTO[];
+  catalog: ProviderDescriptorDTO[];
   emptyLabel: string;
   busyKey: string | null;
   onDelete: (provider: ProviderDTO) => void;
@@ -605,42 +598,53 @@ function ProviderTable({
           </tr>
         </thead>
         <tbody>
-          {providers.map((prov) => (
-            <tr key={prov.id}>
-              <td>
-                <strong>{prov.name}</strong>
-              </td>
-              <td>
-                <span className="wg-badge wg-badge-info">
-                  {providerKindLabel(prov.kind, t)}
-                </span>
-              </td>
-              <td>
-                <div className="wg-kv">
-                  {prov.configured_keys.length === 0 ? (
-                    <span className="wg-badge">{t("ip.noCredentialsNeeded")}</span>
-                  ) : (
-                    prov.configured_keys.map((k) => (
-                      <span key={k} className="wg-badge wg-badge-ok">
-                        {credentialChipLabel(k, t)}
-                      </span>
-                    ))
-                  )}
-                </div>
-              </td>
-              <td className="wg-small wg-muted">{formatDateTime(prov.created_at)}</td>
-              <td>
-                <button
-                  type="button"
-                  className="wg-btn wg-btn-danger wg-btn-sm"
-                  disabled={busyKey === `del-prov-${prov.id}`}
-                  onClick={() => onDelete(prov)}
-                >
-                  {t("common.delete")}
-                </button>
-              </td>
-            </tr>
-          ))}
+          {providers.map((prov) => {
+            const meta = resolveProviderMeta(prov.kind, catalog, t);
+            const descriptor = findProviderDescriptor(catalog, prov.kind);
+            return (
+              <tr key={prov.id}>
+                <td>
+                  <strong>{prov.name}</strong>
+                </td>
+                <td>
+                  <div className="wg-kv">
+                    <span className="wg-badge">{meta.displayName}</span>
+                    <span
+                      className={
+                        meta.source === "plugin" ? "wg-badge wg-badge-info" : "wg-badge"
+                      }
+                    >
+                      {meta.sourceLabel}
+                    </span>
+                  </div>
+                </td>
+                <td>
+                  <div className="wg-kv">
+                    {prov.configured_keys.length === 0 ? (
+                      <span className="wg-badge">{t("ip.noCredentialsNeeded")}</span>
+                    ) : (
+                      prov.configured_keys.map((k) => (
+                        <span key={k} className="wg-badge wg-badge-ok">
+                          {resolveCredentialChipLabel(k, t, descriptor)}
+                        </span>
+                      ))
+                    )}
+                  </div>
+                </td>
+                <td className="wg-small wg-muted">{formatDateTime(prov.created_at)}</td>
+                <td>
+                  <button
+                    type="button"
+                    className="wg-btn wg-btn-danger wg-btn-sm"
+                    disabled={busyKey === `del-prov-${prov.id}`}
+                    onClick={() => onDelete(prov)}
+                  >
+                    {t("common.delete")}
+                  </button>
+                </td>
+              </tr>
+            );
+          })}
         </tbody>
       </table>
     </div>
@@ -650,6 +654,7 @@ function ProviderTable({
 export function ProvidersSection({
   vmProviders,
   dnsProviders,
+  catalog,
   activeProviderTab,
   busyKey,
   onTabChange,
@@ -658,6 +663,7 @@ export function ProvidersSection({
 }: {
   vmProviders: ProviderDTO[];
   dnsProviders: ProviderDTO[];
+  catalog: ProviderDescriptorDTO[];
   activeProviderTab: ProviderCategory;
   busyKey: string | null;
   onTabChange: (tab: ProviderCategory) => void;
@@ -709,6 +715,7 @@ export function ProvidersSection({
       {isVm ? (
         <ProviderTable
           providers={vmProviders}
+          catalog={catalog}
           emptyLabel={t("ip.noVmProviders")}
           busyKey={busyKey}
           onDelete={onDelete}
@@ -716,6 +723,7 @@ export function ProvidersSection({
       ) : (
         <ProviderTable
           providers={dnsProviders}
+          catalog={catalog}
           emptyLabel={t("ip.noDnsProviders")}
           busyKey={busyKey}
           onDelete={onDelete}
@@ -725,9 +733,63 @@ export function ProvidersSection({
   );
 }
 
+function DynamicProviderField({
+  field,
+  value,
+  onChange
+}: {
+  field: ProviderFieldDTO;
+  value: string;
+  onChange: (nextVal: string) => void;
+}) {
+  const { t } = useI18n();
+  const inputId = `wg-prov-key-${field.key}`;
+  const fieldLabel = resolveProviderFieldLabel(field, t);
+
+  if (field.type === "select") {
+    return (
+      <div className="wg-field">
+        <label htmlFor={inputId}>{fieldLabel}</label>
+        <select
+          id={inputId}
+          className="wg-select"
+          required={field.required}
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+        >
+          <option value="">{t("ip.selectOption")}</option>
+          {(field.options ?? []).map((opt) => (
+            <option key={opt} value={opt}>
+              {opt}
+            </option>
+          ))}
+        </select>
+      </div>
+    );
+  }
+
+  const isPassword = field.type === "password" || field.secret;
+  return (
+    <div className="wg-field">
+      <label htmlFor={inputId}>{fieldLabel}</label>
+      <input
+        id={inputId}
+        className="wg-input wg-mono"
+        type={isPassword ? "password" : "text"}
+        autoComplete={isPassword ? "new-password" : undefined}
+        required={field.required}
+        placeholder={field.placeholder ?? ""}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+      />
+    </div>
+  );
+}
+
 export function ProviderModal({
   open,
   category,
+  catalog,
   providerName,
   providerKind,
   providerConfig,
@@ -740,6 +802,7 @@ export function ProviderModal({
 }: {
   open: boolean;
   category: ProviderCategory;
+  catalog: ProviderDescriptorDTO[];
   providerName: string;
   providerKind: ProviderKind;
   providerConfig: Record<string, string>;
@@ -751,7 +814,12 @@ export function ProviderModal({
   onSubmit: (event: FormEvent) => void;
 }) {
   const { t } = useI18n();
-  const allowedKinds = category === "dns" ? DNS_PROVIDER_KINDS : VM_PROVIDER_KINDS;
+  const categoryCatalog = catalogForCategory(catalog, category);
+  const selectedDescriptor =
+    categoryCatalog.find((d) => d.kind === providerKind) ?? categoryCatalog[0];
+  const selectedKind = selectedDescriptor?.kind ?? providerKind;
+  const selectedSourceLabel =
+    selectedDescriptor?.source === "plugin" ? t("ip.sourcePlugin") : t("ip.sourceBuiltin");
 
   return (
     <Modal
@@ -777,41 +845,60 @@ export function ProviderModal({
             <select
               id="wg-prov-kind"
               className="wg-select"
-              value={providerKind}
+              value={selectedKind}
               onChange={(e) => {
-                onKindChange(e.target.value as ProviderKind);
+                onKindChange(e.target.value);
                 setProviderConfig({});
               }}
             >
-              {allowedKinds.map((kind) => (
-                <option key={kind} value={kind}>
-                  {providerKindLabel(kind, t)}
-                </option>
-              ))}
+              {categoryCatalog.map((desc) => {
+                const sourceLabel =
+                  desc.source === "plugin" ? t("ip.sourcePlugin") : t("ip.sourceBuiltin");
+                return (
+                  <option key={desc.kind} value={desc.kind}>
+                    {desc.display_name} ({sourceLabel})
+                  </option>
+                );
+              })}
             </select>
           </div>
         </div>
 
-        {PROVIDER_FIELDS[providerKind].map((field) => {
-          const fieldLabel = t(`ip.providerFieldLabels.${field.key}`);
-          return (
-            <div key={field.key} className="wg-field">
-              <label htmlFor={`wg-prov-key-${field.key}`}>{fieldLabel}</label>
-              <input
-                id={`wg-prov-key-${field.key}`}
-                className="wg-input wg-mono"
-                type={field.secret ? "password" : "text"}
-                value={providerConfig[field.key] ?? ""}
-                onChange={(e) =>
-                  setProviderConfig((prev) => ({
-                    ...prev,
-                    [field.key]: e.target.value
-                  }))
+        {selectedDescriptor ? (
+          <div className="wg-nested-panel">
+            <div className="wg-kv">
+              <strong>{selectedDescriptor.display_name}</strong>
+              <span
+                className={
+                  selectedDescriptor.source === "plugin"
+                    ? "wg-badge wg-badge-info"
+                    : "wg-badge"
                 }
-              />
+              >
+                {selectedSourceLabel}
+              </span>
             </div>
-          );
-        })}
+            {selectedDescriptor.description ? (
+              <p className="wg-card-subtitle" style={{ marginTop: 6 }}>
+                {selectedDescriptor.description}
+              </p>
+            ) : null}
+          </div>
+        ) : null}
+
+        {(selectedDescriptor?.fields ?? []).map((field) => (
+          <DynamicProviderField
+            key={field.key}
+            field={field}
+            value={providerConfig[field.key] ?? ""}
+            onChange={(nextVal) =>
+              setProviderConfig((prev) => ({
+                ...prev,
+                [field.key]: nextVal
+              }))
+            }
+          />
+        ))}
 
         <div className="wg-modal-footer">
           <button type="button" className="wg-btn" onClick={onClose}>
