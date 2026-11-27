@@ -44,6 +44,72 @@ function NodeIpBadge({ check }: { check?: IPCheckDTO }) {
   );
 }
 
+export function NodeIpStatusStrip({
+  nodes,
+  latestByNodeFamily,
+  checksCount,
+  busyKey,
+  onRunChecks,
+  onOpenHistory
+}: {
+  nodes: NodeDTO[];
+  latestByNodeFamily: Map<string, IPCheckDTO>;
+  checksCount: number;
+  busyKey: string | null;
+  onRunChecks: (nodeId?: number) => void;
+  onOpenHistory: () => void;
+}) {
+  const { t } = useI18n();
+  return (
+    <section className="wg-card wg-card-compact" aria-label={t("ip.nodeStatusStripTitle")}>
+      <div className="wg-card-header" style={{ marginBottom: nodes.length > 0 ? 10 : 0 }}>
+        <div className="wg-kv">
+          <h2 className="wg-card-title">{t("ip.nodeStatusStripTitle")}</h2>
+          <span className="wg-badge">{nodes.length}</span>
+        </div>
+        <div className="wg-btn-group">
+          <button
+            type="button"
+            className="wg-btn wg-btn-sm"
+            disabled={busyKey === "check-all"}
+            onClick={() => onRunChecks()}
+          >
+            <RefreshIcon size={13} />
+            {busyKey === "check-all" ? t("ip.checking") : t("ip.runChecksAll")}
+          </button>
+          <button type="button" className="wg-btn wg-btn-sm" onClick={onOpenHistory}>
+            {t("ip.viewHistoryBtn")} ({checksCount})
+          </button>
+        </div>
+      </div>
+      {nodes.length === 0 ? (
+        <div className="wg-small wg-muted">{t("ip.noNodes")}</div>
+      ) : (
+        <div className="wg-ip-strip">
+          {nodes.map((node) => (
+            <div key={node.id} className="wg-ip-chip">
+              <div className="wg-ip-chip-head">
+                <strong>{node.name}</strong>
+                <span className="wg-badge wg-badge-info">{node.role}</span>
+              </div>
+              <div className="wg-ip-chip-row">
+                <span className="wg-small wg-mono">{node.public_ipv4 || "—"}</span>
+                <NodeIpBadge check={latestByNodeFamily.get(`${node.id}:ipv4`)} />
+              </div>
+              {node.public_ipv6 ? (
+                <div className="wg-ip-chip-row">
+                  <span className="wg-small wg-mono">{node.public_ipv6}</span>
+                  <NodeIpBadge check={latestByNodeFamily.get(`${node.id}:ipv6`)} />
+                </div>
+              ) : null}
+            </div>
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}
+
 export function IpHealthSection({
   nodes,
   latestByNodeFamily,

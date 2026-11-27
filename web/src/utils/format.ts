@@ -111,14 +111,43 @@ export function formatShortTime(unixSeconds: number, range: string): string {
     return "";
   }
   const d = new Date(unixSeconds * 1000);
-  const hh = String(d.getUTCHours()).padStart(2, "0");
-  const mm = String(d.getUTCMinutes()).padStart(2, "0");
+  const hh = String(d.getHours()).padStart(2, "0");
+  const mm = String(d.getMinutes()).padStart(2, "0");
   if (range === "7d") {
-    const mon = String(d.getUTCMonth() + 1).padStart(2, "0");
-    const day = String(d.getUTCDate()).padStart(2, "0");
+    const mon = String(d.getMonth() + 1).padStart(2, "0");
+    const day = String(d.getDate()).padStart(2, "0");
     return `${mon}-${day} ${hh}:00`;
   }
   return `${hh}:${mm}`;
+}
+
+export function formatChartTooltipTime(unixSeconds: number, range: string): string {
+  if (!Number.isFinite(unixSeconds) || unixSeconds <= 0) {
+    return "";
+  }
+  const d = new Date(unixSeconds * 1000);
+  const hh = String(d.getHours()).padStart(2, "0");
+  const mm = String(d.getMinutes()).padStart(2, "0");
+  if (range === "7d" || range === "24h") {
+    const mon = String(d.getMonth() + 1).padStart(2, "0");
+    const day = String(d.getDate()).padStart(2, "0");
+    return `${day}.${mon} ${hh}:${mm}`;
+  }
+  return `${hh}:${mm}`;
+}
+
+export function formatLocalClock(timestampMs?: number | null): string {
+  if (!timestampMs || !Number.isFinite(timestampMs)) {
+    return "";
+  }
+  const d = new Date(timestampMs);
+  if (Number.isNaN(d.getTime())) {
+    return "";
+  }
+  const hh = String(d.getHours()).padStart(2, "0");
+  const mm = String(d.getMinutes()).padStart(2, "0");
+  const ss = String(d.getSeconds()).padStart(2, "0");
+  return `${hh}:${mm}:${ss}`;
 }
 
 export function formatRtt(ms?: number | null): string {

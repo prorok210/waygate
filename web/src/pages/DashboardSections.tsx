@@ -3,14 +3,27 @@ import type {
   AuditLogDTO,
   MetricsSummaryDTO,
   MetricsTimeseriesDTO,
-  NodeSummaryMetric
+  NodeSummaryMetric,
+  TimeseriesRange
 } from "../api/types";
 import { AlertIcon, RefreshIcon, SettingsIcon } from "../components/Icons";
-import { Select } from "../components/Select";
+import { Select, type SelectOption } from "../components/Select";
 import { TimeSeriesChart } from "../components/TimeSeriesChart";
 import { useI18n } from "../i18n";
-import { formatBps, formatBytes, formatDateTime, formatPercent } from "../utils/format";
-import { formatAlertSeverity, formatAlertState } from "./dashboardHelpers";
+import {
+  formatBps,
+  formatBytes,
+  formatDateTime,
+  formatLocalClock,
+  formatPercent
+} from "../utils/format";
+import {
+  formatAlertSeverity,
+  formatAlertState,
+  RANGES,
+  type ClusterTimeseriesData,
+  type MonitoringNodeSelection
+} from "./dashboardHelpers";
 
 function progressTone(pct: number): string {
   if (pct >= 90) {
@@ -174,13 +187,20 @@ function CompactNodeCard({ node }: { node: NodeSummaryMetric }) {
 export function CompactNodesGrid({
   nodes,
   loading,
+  liveEnabled = true,
+  lastUpdatedAt = null,
+  onToggleLive,
   onRefresh
 }: {
   nodes: NodeSummaryMetric[];
   loading: boolean;
+  liveEnabled?: boolean;
+  lastUpdatedAt?: number | null;
+  onToggleLive?: () => void;
   onRefresh: () => void;
 }) {
   const { t } = useI18n();
+  const clock = formatLocalClock(lastUpdatedAt);
   return (
     <section className="wg-card" aria-label={t("dashboard.clusterNodesTitle")}>
       <div className="wg-card-header">
@@ -188,15 +208,30 @@ export function CompactNodesGrid({
           <h2 className="wg-card-title">{t("dashboard.clusterNodesTitle")}</h2>
           <p className="wg-card-subtitle">{t("dashboard.clusterNodesSubtitle")}</p>
         </div>
-        <button
-          type="button"
-          className="wg-btn wg-btn-sm"
-          disabled={loading}
-          onClick={onRefresh}
-        >
-          <RefreshIcon size={14} />
-          {loading ? t("common.refreshing") : t("common.refresh")}
-        </button>
+        <div className="wg-btn-group">
+          {onToggleLive ? (
+            <button
+              type="button"
+              className={`wg-live-pill ${liveEnabled ? "is-live" : ""}`}
+              aria-pressed={liveEnabled}
+              aria-label={t("monitoring.liveToggleAria")}
+              onClick={onToggleLive}
+            >
+              <span className="wg-live-dot" aria-hidden="true" />
+              <span>{liveEnabled ? t("monitoring.liveOn") : t("monitoring.livePaused")}</span>
+              {clock ? <span className="wg-live-time wg-mono wg-tabular">{clock}</span> : null}
+            </button>
+          ) : null}
+          <button
+            type="button"
+            className="wg-btn wg-btn-sm"
+            disabled={loading}
+            onClick={onRefresh}
+          >
+            <RefreshIcon size={14} />
+            {loading ? t("common.refreshing") : t("common.refresh")}
+          </button>
+        </div>
       </div>
       {nodes.length === 0 ? (
         <div className="wg-empty">{t("dashboard.noNodes")}</div>
@@ -214,19 +249,39 @@ export function CompactNodesGrid({
 export function SummaryTrafficCard({
   nodes,
   selectedNodeId,
+  range = "1h",
+  loading = false,
   timeseries,
-  onSelectNode
+  clusterTimeseries = null,
+  onSelectNode,
+  onSelectRange
 }: {
   nodes: NodeSummaryMetric[];
-  selectedNodeId: number | null;
+  selectedNodeId: MonitoringNodeSelection;
+  range?: TimeseriesRange;
+  loading?: boolean;
   timeseries: MetricsTimeseriesDTO | null;
-  onSelectNode: (nodeId: number) => void;
+  clusterTimeseries?: ClusterTimeseriesData | null;
+  onSelectNode: (nodeId: MonitoringNodeSelection) => void;
+  onSelectRange?: (range: TimeseriesRange) => void;
 }) {
   const { t } = useI18n();
-  const points = timeseries?.points ?? [];
-  const timestamps = points.map((p) => p.ts);
-  const rxValues = points.map((p) => p.net_rx_bps);
-  const txValues = points.map((p) => p.net_tx_bps);
+  const isCluster = selectedNodeId === "all";
+  const activePoints = isCluster
+    ? (clusterTimeseries?.points ?? [])
+    : (timeseries?.points ?? []);
+  const timestamps = activePoints.map((p) => p.ts);
+  const rxValues = activePoints.map((p) => p.net_rx_bps);
+  const txValues = activePoints.map((p) => p.net_tx_bps);
+
+  const nodeOptions: SelectOption[] = [
+    ...(nodes.length > 1 ? [{ value: "all", label: t("monitoring.allNodesOption") }] : []),
+    ...nodes.map((n) => ({
+      value: String(n.node_id),
+      label: n.name,
+      badge: n.role
+    }))
+  ];
 
   return (
     <section className="wg-card" aria-label={t("dashboard.trafficChartTitle")}>
@@ -235,33 +290,61 @@ export function SummaryTrafficCard({
           <h2 className="wg-card-title">{t("dashboard.trafficChartTitle")}</h2>
           <p className="wg-card-subtitle">{t("dashboard.trafficChartSubtitle")}</p>
         </div>
-        {nodes.length > 0 ? (
-          <Select
-            ariaLabel={t("monitoring.selectNode")}
-            autoWidth
-            value={selectedNodeId !== null ? String(selectedNodeId) : ""}
-            options={nodes.map((n) => ({
-              value: String(n.node_id),
-              label: n.name,
-              badge: n.role
-            }))}
-            onChange={(val) => {
-              const id = Number(val);
-              if (Number.isFinite(id) && id > 0) {
-                onSelectNode(id);
-              }
-            }}
-          />
-        ) : null}
+        <div className="wg-filters">
+          {nodes.length > 0 ? (
+            <Select
+              ariaLabel={t("monitoring.selectNode")}
+              autoWidth
+              value={selectedNodeId !== null ? String(selectedNodeId) : ""}
+              options={nodeOptions}
+              onChange={(val) => {
+                if (val === "all") {
+                  onSelectNode("all");
+                  return;
+                }
+                const id = Number(val);
+                if (Number.isFinite(id) && id > 0) {
+                  onSelectNode(id);
+                }
+              }}
+            />
+          ) : null}
+          {onSelectRange ? (
+            <div className="wg-segmented" role="group" aria-label={t("monitoring.rangeLabel")}>
+              {RANGES.map((r) => (
+                <button
+                  key={r}
+                  type="button"
+                  aria-pressed={range === r}
+                  className={range === r ? "is-active" : ""}
+                  onClick={() => onSelectRange(r)}
+                >
+                  {r}
+                </button>
+              ))}
+            </div>
+          ) : null}
+        </div>
       </div>
       <TimeSeriesChart
         title={t("monitoring.chartNet")}
         timestamps={timestamps}
-        range="1h"
+        range={range}
+        loading={loading}
         yFormatter={formatBps}
         series={[
-          { id: "rx", label: "Rx", color: "var(--accent)", values: rxValues },
-          { id: "tx", label: "Tx", color: "var(--warn)", values: txValues }
+          {
+            id: "rx",
+            label: isCluster ? t("monitoring.seriesTotalRx") : "Rx",
+            color: "var(--accent)",
+            values: rxValues
+          },
+          {
+            id: "tx",
+            label: isCluster ? t("monitoring.seriesTotalTx") : "Tx",
+            color: "var(--warn)",
+            values: txValues
+          }
         ]}
       />
     </section>

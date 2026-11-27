@@ -48,6 +48,10 @@ describe("App shell & i18n", () => {
     for (const term of forbiddenJargon) {
       expect(html).not.toContain(term);
     }
+
+    const bootHtml = renderToStaticMarkup(<App initialAuthChecked={false} />);
+    expect(bootHtml).toContain("wg-boot-shell");
+    expect(bootHtml).not.toContain("Sign in");
   });
 
   it("renders authenticated workspace shell with all 8 navigation tabs, EN/RU switch, theme toggle, and account button", () => {

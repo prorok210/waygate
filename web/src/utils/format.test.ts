@@ -8,7 +8,9 @@ import {
   detectSidebarCollapsed,
   formatBps,
   formatBytes,
+  formatChartTooltipTime,
   formatDateTime,
+  formatLocalClock,
   formatPercent,
   formatRtt,
   formatShortTime,
@@ -46,6 +48,16 @@ describe("formatting helpers", () => {
     expect(formatDateTime(null)).toBe("—");
     expect(formatShortTime(1700000000, "1h")).toMatch(/^\d{2}:\d{2}$/);
     expect(formatShortTime(1700000000, "7d")).toMatch(/^\d{2}-\d{2} \d{2}:00$/);
+
+    const localSample = new Date(1700000000 * 1000);
+    const expectedLocalHm = `${String(localSample.getHours()).padStart(2, "0")}:${String(
+      localSample.getMinutes()
+    ).padStart(2, "0")}`;
+    expect(formatShortTime(1700000000, "1h")).toBe(expectedLocalHm);
+    expect(formatChartTooltipTime(1700000000, "1h")).toBe(expectedLocalHm);
+    expect(formatChartTooltipTime(1700000000, "24h")).toMatch(/^\d{2}\.\d{2} \d{2}:\d{2}$/);
+    expect(formatLocalClock(localSample.getTime())).toMatch(/^\d{2}:\d{2}:\d{2}$/);
+    expect(formatLocalClock(null)).toBe("");
   });
 
   it("converts datetime-local and adds expiry days", () => {

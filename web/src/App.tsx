@@ -41,6 +41,7 @@ export type NavTab =
 export interface AppProps {
   api?: WaygateApiClient;
   initialAdmin?: AdminDTO | null;
+  initialAuthChecked?: boolean;
   initialTab?: NavTab;
   initialSettingsTab?: SettingsTab;
   initialTheme?: ThemeMode;
@@ -48,15 +49,90 @@ export interface AppProps {
   initialSidebarCollapsed?: boolean;
 }
 
-const NAV_ITEMS: Array<{ id: NavTab; labelKey: I18nKey; icon: ReactNode }> = [
-  { id: "dashboard", labelKey: "nav.dashboard", icon: <DashboardIcon size={18} /> },
-  { id: "monitoring", labelKey: "nav.monitoring", icon: <ActivityIcon size={18} /> },
-  { id: "users", labelKey: "nav.users", icon: <UsersIcon size={18} /> },
-  { id: "upstreams", labelKey: "nav.upstreams", icon: <RouteIcon size={18} /> },
-  { id: "nodes", labelKey: "nav.nodes", icon: <ServerIcon size={18} /> },
-  { id: "ip", labelKey: "nav.ip", icon: <GlobeIcon size={18} /> },
-  { id: "audit", labelKey: "nav.audit", icon: <ClipboardListIcon size={18} /> },
-  { id: "settings", labelKey: "nav.settings", icon: <SettingsIcon size={18} /> }
+const VALID_NAV_TABS = new Set<NavTab>([
+  "dashboard",
+  "monitoring",
+  "users",
+  "upstreams",
+  "nodes",
+  "ip",
+  "audit",
+  "settings"
+]);
+
+const VALID_SETTINGS_TABS = new Set<SettingsTab>([
+  "general",
+  "telegram",
+  "subscription-page",
+  "admins",
+  "security",
+  "backup"
+]);
+
+function parseRouteHash(): { tab: NavTab | null; settingsTab: SettingsTab | null } {
+  if (typeof window === "undefined") {
+    return { tab: null, settingsTab: null };
+  }
+  const raw = (window.location?.hash ?? "").replace(/^#\/?/, "").trim();
+  if (!raw) {
+    return { tab: null, settingsTab: null };
+  }
+  const [first, second] = raw.split("/");
+  if (!VALID_NAV_TABS.has(first as NavTab)) {
+    return { tab: null, settingsTab: null };
+  }
+  const tab = first as NavTab;
+  const settingsTab =
+    tab === "settings" && VALID_SETTINGS_TABS.has(second as SettingsTab)
+      ? (second as SettingsTab)
+      : null;
+  return { tab, settingsTab };
+}
+
+function writeRouteHash(tab: NavTab, settingsTab: SettingsTab): void {
+  if (typeof window === "undefined" || typeof window.history?.replaceState !== "function") {
+    return;
+  }
+  const nextHash = tab === "settings" ? `#settings/${settingsTab}` : `#${tab}`;
+  if (window.location?.hash === nextHash) {
+    return;
+  }
+  try {
+    window.history.replaceState(null, "", nextHash);
+  } catch {
+    // Ignore SecurityError under restricted History API environments.
+  }
+}
+
+interface NavGroup {
+  id: string;
+  items: Array<{ id: NavTab; labelKey: I18nKey; icon: ReactNode }>;
+}
+
+const NAV_GROUPS: NavGroup[] = [
+  {
+    id: "overview",
+    items: [
+      { id: "dashboard", labelKey: "nav.dashboard", icon: <DashboardIcon size={17} /> },
+      { id: "monitoring", labelKey: "nav.monitoring", icon: <ActivityIcon size={17} /> }
+    ]
+  },
+  {
+    id: "network",
+    items: [
+      { id: "users", labelKey: "nav.users", icon: <UsersIcon size={17} /> },
+      { id: "upstreams", labelKey: "nav.upstreams", icon: <RouteIcon size={17} /> },
+      { id: "nodes", labelKey: "nav.nodes", icon: <ServerIcon size={17} /> },
+      { id: "ip", labelKey: "nav.ip", icon: <GlobeIcon size={17} /> }
+    ]
+  },
+  {
+    id: "system",
+    items: [
+      { id: "audit", labelKey: "nav.audit", icon: <ClipboardListIcon size={17} /> },
+      { id: "settings", labelKey: "nav.settings", icon: <SettingsIcon size={17} /> }
+    ]
+  }
 ];
 
 const PAGE_TITLE_KEYS: Record<NavTab, I18nKey> = {
@@ -69,6 +145,25 @@ const PAGE_TITLE_KEYS: Record<NavTab, I18nKey> = {
   audit: "pageTitles.audit",
   settings: "pageTitles.settings"
 };
+
+function SessionBootScreen() {
+  const { t } = useI18n();
+  return (
+    <div
+      className="wg-boot-shell"
+      role="status"
+      aria-live="polite"
+      aria-label={t("common.loading")}
+    >
+      <div className="wg-boot-mark">
+        <ShieldIcon size={24} />
+      </div>
+      <div className="wg-boot-bar" aria-hidden="true">
+        <div className="wg-boot-bar-fill" />
+      </div>
+    </div>
+  );
+}
 
 function AppSidebar({
   admin,
@@ -99,7 +194,7 @@ function AppSidebar({
     >
       <div className="wg-brand">
         <span className="wg-brand-mark">
-          <ShieldIcon size={20} />
+          <ShieldIcon size={19} />
         </span>
         <div className="wg-brand-copy">
           <div className="wg-brand-title">{t("common.brandName")}</div>
@@ -110,26 +205,33 @@ function AppSidebar({
       </div>
 
       <nav className="wg-nav" aria-label={t("nav.sectionsLabel")}>
-        {NAV_ITEMS.map((item) => {
-          const label = t(item.labelKey);
-          return (
-            <button
-              key={item.id}
-              type="button"
-              className={`wg-nav-btn ${activeTab === item.id ? "is-active" : ""}`}
-              aria-current={activeTab === item.id ? "page" : undefined}
-              aria-label={label}
-              title={collapsed ? label : undefined}
-              onClick={() => onSelectTab(item.id)}
-            >
-              <span className="wg-nav-icon">{item.icon}</span>
-              <span className="wg-nav-label">{label}</span>
-              {item.id === "monitoring" && activeAlertsCount > 0 ? (
-                <span className="wg-nav-pill">{activeAlertsCount}</span>
-              ) : null}
-            </button>
-          );
-        })}
+        {NAV_GROUPS.map((group, groupIndex) => (
+          <div
+            key={group.id}
+            className={groupIndex > 0 ? "wg-nav-group" : "wg-nav-group-first"}
+          >
+            {group.items.map((item) => {
+              const label = t(item.labelKey);
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  className={`wg-nav-btn ${activeTab === item.id ? "is-active" : ""}`}
+                  aria-current={activeTab === item.id ? "page" : undefined}
+                  aria-label={label}
+                  title={collapsed ? label : undefined}
+                  onClick={() => onSelectTab(item.id)}
+                >
+                  <span className="wg-nav-icon">{item.icon}</span>
+                  <span className="wg-nav-label">{label}</span>
+                  {item.id === "monitoring" && activeAlertsCount > 0 ? (
+                    <span className="wg-nav-pill">{activeAlertsCount}</span>
+                  ) : null}
+                </button>
+              );
+            })}
+          </div>
+        ))}
       </nav>
 
       <div className="wg-sidebar-footer">
@@ -224,17 +326,21 @@ function AppTopbar({
 function useAppSession(
   api: WaygateApiClient,
   initialAdmin: AdminDTO | null,
+  initialAuthChecked: boolean | undefined,
   onUnauthorized: () => void
 ) {
   const { t } = useI18n();
   const [admin, setAdmin] = useState<AdminDTO | null>(initialAdmin);
-  const [authChecked, setAuthChecked] = useState<boolean>(initialAdmin !== null);
+  const [authChecked, setAuthChecked] = useState<boolean>(
+    () => initialAuthChecked ?? (initialAdmin !== null || typeof window === "undefined")
+  );
   const [authNotice, setAuthNotice] = useState<string | null>(null);
   const [health, setHealth] = useState<HealthResponse | null>(null);
 
   useEffect(() => {
     api.setUnauthorizedHandler(() => {
       setAdmin(null);
+      setAuthChecked(true);
       onUnauthorized();
       setAuthNotice(t("auth.sessionExpired"));
     });
@@ -338,16 +444,53 @@ function AppMainContent({
   );
 }
 
+function useHashRouteSync(
+  isAuthenticated: boolean,
+  activeTab: NavTab,
+  settingsTab: SettingsTab,
+  onSelectTab: (tab: NavTab) => void,
+  onSelectSettingsTab: (tab: SettingsTab) => void
+) {
+  useEffect(() => {
+    if (!isAuthenticated) {
+      return;
+    }
+    writeRouteHash(activeTab, settingsTab);
+  }, [isAuthenticated, activeTab, settingsTab]);
+
+  useEffect(() => {
+    if (typeof window === "undefined") {
+      return;
+    }
+    const onHashChange = () => {
+      const parsed = parseRouteHash();
+      if (parsed.tab) {
+        onSelectTab(parsed.tab);
+      }
+      if (parsed.settingsTab) {
+        onSelectSettingsTab(parsed.settingsTab);
+      }
+    };
+    window.addEventListener("hashchange", onHashChange);
+    return () => window.removeEventListener("hashchange", onHashChange);
+  }, [onSelectTab, onSelectSettingsTab]);
+}
+
 function AppShell({
   api = defaultApiClient,
   initialAdmin = null,
-  initialTab = "dashboard",
-  initialSettingsTab = "general",
+  initialAuthChecked,
+  initialTab,
+  initialSettingsTab,
   initialTheme,
   initialSidebarCollapsed
 }: AppProps) {
-  const [activeTab, setActiveTab] = useState<NavTab>(initialTab);
-  const [settingsTab, setSettingsTab] = useState<SettingsTab>(initialSettingsTab);
+  const [activeTab, setActiveTab] = useState<NavTab>(
+    () => initialTab ?? parseRouteHash().tab ?? "dashboard"
+  );
+  const [settingsTab, setSettingsTab] = useState<SettingsTab>(
+    () => initialSettingsTab ?? parseRouteHash().settingsTab ?? "general"
+  );
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(
     () => initialSidebarCollapsed ?? detectSidebarCollapsed()
@@ -356,11 +499,19 @@ function AppShell({
   const [theme, setTheme] = useState<ThemeMode>(() => initialTheme ?? detectInitialTheme());
 
   const handleUnauthorized = useCallback(() => setDrawerOpen(false), []);
-  const session = useAppSession(api, initialAdmin, handleUnauthorized);
+  const session = useAppSession(api, initialAdmin, initialAuthChecked, handleUnauthorized);
 
   useEffect(() => {
     applyTheme(theme);
   }, [theme]);
+
+  useHashRouteSync(
+    session.admin !== null,
+    activeTab,
+    settingsTab,
+    setActiveTab,
+    setSettingsTab
+  );
 
   useEffect(() => {
     if (!drawerOpen || typeof window === "undefined") {
@@ -413,12 +564,15 @@ function AppShell({
   }
 
   if (!session.admin) {
+    if (!session.authChecked) {
+      return <SessionBootScreen />;
+    }
     return (
       <LoginScreen
         api={api}
         theme={theme}
         onToggleTheme={toggleTheme}
-        initialMessage={session.authChecked ? session.authNotice : null}
+        initialMessage={session.authNotice}
         onAuthenticated={(loggedInAdmin) => {
           session.setAdmin(loggedInAdmin);
           session.setAuthChecked(true);

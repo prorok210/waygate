@@ -26,11 +26,14 @@ import {
 import {
   ActiveRotationCard,
   IpHealthSection,
+  NodeIpStatusStrip,
   ProviderModal,
   ProvidersSection,
   RotationPlanForm,
   RotationsHistoryTable
 } from "./IpProvidersSections";
+
+export type IpSectionTab = "rotation" | "providers" | "health";
 
 interface IpProvidersPageProps {
   api: WaygateApiClient;
@@ -44,6 +47,7 @@ interface IpProvidersPageProps {
   initialProviderModalOpen?: boolean;
   initialProviderKind?: ProviderKind;
   initialProviderTab?: ProviderCategory;
+  initialSection?: IpSectionTab;
 }
 
 function useInitialIpProvidersLoad(
@@ -539,6 +543,122 @@ function RotationWizardSection({
   );
 }
 
+function IpSectionTabsBar({
+  activeSection,
+  rotationsCount,
+  providersCount,
+  checksCount,
+  onSelect
+}: {
+  activeSection: IpSectionTab;
+  rotationsCount: number;
+  providersCount: number;
+  checksCount: number;
+  onSelect: (tab: IpSectionTab) => void;
+}) {
+  const { t } = useI18n();
+  const tabs: Array<{ id: IpSectionTab; label: string; count: number }> = [
+    { id: "rotation", label: t("ip.tabRotation"), count: rotationsCount },
+    { id: "providers", label: t("ip.tabProviders"), count: providersCount },
+    { id: "health", label: t("ip.tabHealth"), count: checksCount }
+  ];
+
+  return (
+    <div className="wg-tabs" role="tablist" aria-label={t("ip.tabsAria")}>
+      {tabs.map((tab) => (
+        <button
+          key={tab.id}
+          type="button"
+          role="tab"
+          aria-selected={activeSection === tab.id}
+          className={`wg-tab-btn ${activeSection === tab.id ? "is-active" : ""}`}
+          onClick={() => onSelect(tab.id)}
+        >
+          <span>{tab.label}</span>
+          {tab.count > 0 ? <span className="wg-tab-count wg-tabular">{tab.count}</span> : null}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function IpSectionContent({
+  activeSection,
+  activeProviderTab,
+  state,
+  plan,
+  ops,
+  provModal,
+  latestByNodeFamily,
+  filteredChecks,
+  activeRotation,
+  busyKey,
+  onSelectSection,
+  onSelectProviderTab
+}: {
+  activeSection: IpSectionTab;
+  activeProviderTab: ProviderCategory;
+  state: ReturnType<typeof useIpProvidersState>;
+  plan: ReturnType<typeof useRotationPlanForm>;
+  ops: ReturnType<typeof useIpOpsHandlers>;
+  provModal: ReturnType<typeof useProviderModal>;
+  latestByNodeFamily: Map<string, IPCheckDTO>;
+  filteredChecks: IPCheckDTO[];
+  activeRotation: IPRotationDTO | null;
+  busyKey: string | null;
+  onSelectSection: (tab: IpSectionTab) => void;
+  onSelectProviderTab: (tab: ProviderCategory) => void;
+}) {
+  if (activeSection === "providers") {
+    return (
+      <ProvidersSection
+        vmProviders={state.vmProviders}
+        dnsProviders={state.dnsProviders}
+        catalog={state.catalog}
+        activeProviderTab={activeProviderTab}
+        busyKey={busyKey}
+        onTabChange={onSelectProviderTab}
+        onOpenCreate={provModal.openForCategory}
+        onDelete={ops.handleDeleteProvider}
+      />
+    );
+  }
+  if (activeSection === "health") {
+    return (
+      <IpHealthSection
+        nodes={state.nodes}
+        latestByNodeFamily={latestByNodeFamily}
+        filteredChecks={filteredChecks}
+        checkNodeFilter={state.checkNodeFilter}
+        loading={state.loading}
+        busyKey={busyKey}
+        onRunChecks={ops.handleRunChecks}
+        onRefresh={() => void state.loadAll()}
+        onFilterChange={(next) => void state.handleCheckNodeFilterChange(next)}
+      />
+    );
+  }
+  return (
+    <>
+      <NodeIpStatusStrip
+        nodes={state.nodes}
+        latestByNodeFamily={latestByNodeFamily}
+        checksCount={state.checks.length}
+        busyKey={busyKey}
+        onRunChecks={ops.handleRunChecks}
+        onOpenHistory={() => onSelectSection("health")}
+      />
+      <RotationWizardSection
+        state={state}
+        plan={plan}
+        activeRotation={activeRotation}
+        busyKey={busyKey}
+        onRotationAction={ops.handleRotationAction}
+      />
+    </>
+  );
+}
+
 export function IpProvidersPage(props: IpProvidersPageProps) {
   const {
     api,
@@ -546,13 +666,15 @@ export function IpProvidersPage(props: IpProvidersPageProps) {
     initialPlanDnsProviderId = null,
     initialProviderModalOpen = false,
     initialProviderKind = "hetzner",
-    initialProviderTab = "vm"
+    initialProviderTab = "vm",
+    initialSection = "rotation"
   } = props;
 
   const state = useIpProvidersState(props);
   const { setError } = state;
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [activeSection, setActiveSection] = useState<IpSectionTab>(initialSection);
   const [activeProviderTab, setActiveProviderTab] =
     useState<ProviderCategory>(initialProviderTab);
 
@@ -615,35 +737,27 @@ export function IpProvidersPage(props: IpProvidersPageProps) {
         onDismissNotice={() => setNotice(null)}
       />
 
-      <IpHealthSection
-        nodes={state.nodes}
-        latestByNodeFamily={latestByNodeFamily}
-        filteredChecks={filteredChecks}
-        checkNodeFilter={state.checkNodeFilter}
-        loading={state.loading}
-        busyKey={busyKey}
-        onRunChecks={ops.handleRunChecks}
-        onRefresh={() => void state.loadAll()}
-        onFilterChange={(next) => void state.handleCheckNodeFilterChange(next)}
+      <IpSectionTabsBar
+        activeSection={activeSection}
+        rotationsCount={state.rotations.length}
+        providersCount={state.vmProviders.length + state.dnsProviders.length}
+        checksCount={state.checks.length}
+        onSelect={setActiveSection}
       />
 
-      <RotationWizardSection
+      <IpSectionContent
+        activeSection={activeSection}
+        activeProviderTab={activeProviderTab}
         state={state}
         plan={plan}
+        ops={ops}
+        provModal={provModal}
+        latestByNodeFamily={latestByNodeFamily}
+        filteredChecks={filteredChecks}
         activeRotation={activeRotation}
         busyKey={busyKey}
-        onRotationAction={ops.handleRotationAction}
-      />
-
-      <ProvidersSection
-        vmProviders={state.vmProviders}
-        dnsProviders={state.dnsProviders}
-        catalog={state.catalog}
-        activeProviderTab={activeProviderTab}
-        busyKey={busyKey}
-        onTabChange={setActiveProviderTab}
-        onOpenCreate={provModal.openForCategory}
-        onDelete={ops.handleDeleteProvider}
+        onSelectSection={setActiveSection}
+        onSelectProviderTab={setActiveProviderTab}
       />
 
       <ProviderModal

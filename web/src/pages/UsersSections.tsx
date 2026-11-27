@@ -5,6 +5,7 @@ import {
   ChevronDownIcon,
   ChevronRightIcon,
   CopyIcon,
+  EditIcon,
   PlusIcon,
   QrIcon
 } from "../components/Icons";
@@ -153,7 +154,7 @@ function SubscriptionRow({
           {t(`users.status_${sub.status}`)}
         </span>
       </td>
-      <td style={{ minWidth: 165 }}>
+      <td style={{ minWidth: 132 }}>
         <div className="wg-small wg-mono">
           {formatBytes(sub.traffic_used_bytes)} /{" "}
           {sub.traffic_limit_bytes > 0 ? formatBytes(sub.traffic_limit_bytes) : "∞"}
@@ -181,8 +182,8 @@ function SubscriptionRow({
           {sub.allow_direct ? t("users.directExitAllowed") : t("users.directExitRelayOnly")}
         </span>
       </td>
-      <td>
-        <div className="wg-btn-group">
+      <td className="wg-col-actions">
+        <div className="wg-row-actions">
           <button
             type="button"
             className="wg-btn wg-btn-info wg-btn-sm"
@@ -201,6 +202,15 @@ function SubscriptionRow({
               {t("users.actionCopyUrl")}
             </button>
           ) : null}
+          <button
+            type="button"
+            className="wg-btn wg-btn-sm wg-btn-icon"
+            aria-label={`${t("users.actionEdit")} (${sub.name})`}
+            title={t("users.actionEdit")}
+            onClick={() => handlers.onEditSub(sub)}
+          >
+            <EditIcon size={14} />
+          </button>
           <DropdownMenu
             items={menuItems}
             ariaLabel={`${t("common.moreActions")} (${sub.name})`}
@@ -235,7 +245,7 @@ export function AllSubscriptionsTable({
             <th>{t("users.colExpires")}</th>
             <th>{t("users.colEgressRoute")}</th>
             <th>{t("users.colDirectExit")}</th>
-            <th>{t("users.colActions")}</th>
+            <th className="wg-col-actions-head">{t("users.colActions")}</th>
           </tr>
         </thead>
         <tbody>
@@ -283,7 +293,7 @@ function UserNestedSubscriptionsRow({
                     <th>{t("users.colExpires")}</th>
                     <th>{t("users.colEgressRoute")}</th>
                     <th>{t("users.colDirectExit")}</th>
-                    <th>{t("users.colActions")}</th>
+                    <th className="wg-col-actions-head">{t("users.colActions")}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -390,7 +400,7 @@ function UserRowWithDevices({
             })}
           </button>
         </td>
-        <td style={{ minWidth: 165 }}>
+        <td style={{ minWidth: 132 }}>
           <div className="wg-small wg-mono">
             {formatBytes(user.total_traffic_used_bytes)} /{" "}
             {user.total_traffic_limit_bytes > 0
@@ -406,8 +416,8 @@ function UserRowWithDevices({
             </div>
           ) : null}
         </td>
-        <td>
-          <div className="wg-btn-group">
+        <td className="wg-col-actions">
+          <div className="wg-row-actions">
             <button
               type="button"
               className="wg-btn wg-btn-sm"
@@ -415,6 +425,15 @@ function UserRowWithDevices({
             >
               <PlusIcon size={13} />
               {t("users.addSubscriptionShort")}
+            </button>
+            <button
+              type="button"
+              className="wg-btn wg-btn-sm wg-btn-icon"
+              aria-label={`${t("users.actionEditUser")} (${user.username})`}
+              title={t("users.actionEditUser")}
+              onClick={() => userHandlers.onEditUser(user)}
+            >
+              <EditIcon size={14} />
             </button>
             <DropdownMenu
               items={userMenuItems}
@@ -466,7 +485,7 @@ export function UsersByUserTable({
             <th>{t("users.colStatus")}</th>
             <th>{t("users.colSubscriptions")}</th>
             <th>{t("users.colTraffic")}</th>
-            <th>{t("users.colActions")}</th>
+            <th className="wg-col-actions-head">{t("users.colActions")}</th>
           </tr>
         </thead>
         <tbody>

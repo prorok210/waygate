@@ -299,7 +299,7 @@ test.describe("Waygate Control Plane Chromium E2E", () => {
     await expect(aliceRow).toContainText("0 B / ∞");
 
     // Expand alice's nested subscriptions
-    await page.getByRole("button", { name: "Show devices (alice)" }).click();
+    await page.getByRole("button", { name: "Show profiles (alice)" }).click();
     const nestedTable = page.locator("table.wg-table-nested");
     await expect(nestedTable).toBeVisible();
     await expect(nestedTable.locator("thead")).toContainText("Egress Route");
@@ -355,7 +355,7 @@ test.describe("Waygate Control Plane Chromium E2E", () => {
     await expect(page.getByText('User "alice" created.')).toBeVisible();
 
     // Extract live sub_token via QR / Links modal
-    await page.getByRole("button", { name: "Show devices (alice)" }).click();
+    await page.getByRole("button", { name: "Show profiles (alice)" }).click();
     const iphoneRow = page
       .locator("table.wg-table-nested tbody tr")
       .filter({ hasText: "iphone" })
@@ -462,7 +462,7 @@ test.describe("Waygate Control Plane Chromium E2E", () => {
   test("6. Separated VM/Cloud & DNS providers + IP Rotation Wizard", async ({
     page,
     waygate
-  }) => {
+  }, testInfo) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await loginAsAdmin(page, waygate);
 
@@ -472,6 +472,22 @@ test.describe("Waygate Control Plane Chromium E2E", () => {
       .click();
     await expect(page.locator("h1.wg-topbar-title")).toHaveText("IP & Providers");
 
+    // IP Rotation Wizard must be immediately visible above the fold on the default tab
+    const wizardHeading = page.getByRole("heading", { name: "IP Rotation Wizard" });
+    await expect(wizardHeading).toBeVisible();
+    const wizardBox = await wizardHeading.boundingBox();
+    expect(wizardBox).not.toBeNull();
+    expect(wizardBox?.y ?? 9999).toBeLessThan(600);
+    await expect(page.locator("#wg-rot-node")).toBeVisible();
+    await expect(page.locator("#wg-rot-prov")).toBeVisible();
+    await expect(page.locator("#wg-rot-ipv4")).toBeVisible();
+    await expect(page.locator("#wg-rot-ipv6")).toBeVisible();
+    await expect(page.locator("#wg-rot-dns-prov")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Create Rotation Plan" })).toBeVisible();
+    await saveNamedScreenshot(page, testInfo, "ip-rotation.png");
+
+    // Switch to Providers tab
+    await page.getByRole("tab", { name: /^Providers/ }).click();
     const vmTab = page.getByRole("tab", { name: /VM \/ Cloud Providers/ });
     const dnsTab = page.getByRole("tab", { name: /DNS Providers/ });
     await expect(vmTab).toBeVisible();
@@ -495,14 +511,12 @@ test.describe("Waygate Control Plane Chromium E2E", () => {
     await expect(providersSection.getByText("No DNS providers configured yet.")).toBeVisible();
     await expect(providersSection).not.toContainText("manual-vm-1");
 
-    // Verify IP Rotation Wizard form renders cleanly
-    await expect(page.getByRole("heading", { name: "IP Rotation Wizard" })).toBeVisible();
-    await expect(page.locator("#wg-rot-node")).toBeVisible();
-    await expect(page.locator("#wg-rot-prov")).toBeVisible();
-    await expect(page.locator("#wg-rot-ipv4")).toBeVisible();
-    await expect(page.locator("#wg-rot-ipv6")).toBeVisible();
-    await expect(page.locator("#wg-rot-dns-prov")).toBeVisible();
-    await expect(page.getByRole("button", { name: "Create Rotation Plan" })).toBeVisible();
+    // Reachability & History tab holds full check history
+    await page.getByRole("tab", { name: /Reachability & History/ }).click();
+    await expect(
+      page.getByRole("heading", { name: "IP Reachability & Health" })
+    ).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Check History" })).toBeVisible();
   });
 
   test("7. External VM provider plugin via dynamic catalog", async ({ page }) => {
@@ -517,6 +531,7 @@ test.describe("Waygate Control Plane Chromium E2E", () => {
         .click();
       await expect(page.locator("h1.wg-topbar-title")).toHaveText("IP & Providers");
 
+      await page.getByRole("tab", { name: /^Providers/ }).click();
       const vmTab = page.getByRole("tab", { name: /VM \/ Cloud Providers/ });
       const dnsTab = page.getByRole("tab", { name: /DNS Providers/ });
 
@@ -571,6 +586,7 @@ test.describe("Waygate Control Plane Chromium E2E", () => {
       await expect(providersSection).not.toContainText("example-vm-1");
 
       // Selecting external VM plugin in Rotation Wizard unlocks cloud IP allocation checkboxes
+      await page.getByRole("tab", { name: /^IP Rotation/ }).click();
       await selectCustomOption(page, "#wg-rot-prov", {
         text: /example-vm-1/
       });
@@ -683,7 +699,7 @@ test.describe("Waygate Control Plane Chromium E2E", () => {
     await page.locator("#wg-user-init-sub-name").fill("macbook");
     await page.getByRole("button", { name: "Save" }).click();
     await expect(page.getByText('User "domuser" created.')).toBeVisible();
-    await page.getByRole("button", { name: "Show devices (domuser)" }).click();
+    await page.getByRole("button", { name: "Show profiles (domuser)" }).click();
     await page
       .locator("table.wg-table-nested tbody tr")
       .filter({ hasText: "macbook" })
@@ -730,7 +746,7 @@ test.describe("Waygate Control Plane Chromium E2E", () => {
     await page.locator("#wg-u-username").fill("autourl");
     await page.getByRole("button", { name: "Save" }).click();
     await expect(page.getByText('User "autourl" created.')).toBeVisible();
-    await page.getByRole("button", { name: "Show devices (autourl)" }).click();
+    await page.getByRole("button", { name: "Show profiles (autourl)" }).click();
     await page
       .locator("table.wg-table-nested tbody tr")
       .first()
@@ -760,7 +776,7 @@ test.describe("Waygate Control Plane Chromium E2E", () => {
       .locator("aside.wg-sidebar")
       .getByRole("button", { name: "Users & Subscriptions" })
       .click();
-    await page.getByRole("button", { name: "Show devices (autourl)" }).click();
+    await page.getByRole("button", { name: "Show profiles (autourl)" }).click();
     await page
       .locator("table.wg-table-nested tbody tr")
       .first()
@@ -855,5 +871,161 @@ test.describe("Waygate Control Plane Chromium E2E", () => {
       el.scrollTop = el.scrollHeight;
     });
     await expect(page.locator(".wg-select-popover")).toBeHidden();
+  });
+
+  test("10. UI bug regressions: modal focus, portaled user actions, zero auth flash on reload, and live charts", async ({
+    page,
+    waygate
+  }, testInfo) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await loginAsAdmin(page, waygate);
+
+    // 1. Modal focus never drops when typing char-by-char or clicking buttons inside modal
+    await page
+      .locator("aside.wg-sidebar")
+      .getByRole("button", { name: "Users & Subscriptions" })
+      .click();
+    await page.getByRole("button", { name: "Create User" }).click();
+
+    const modal = page.locator(".wg-modal");
+    await expect(modal).toBeVisible();
+    await expect(modal.locator('label[for="wg-user-init-sub-name"]')).toHaveText(
+      "Profile Name"
+    );
+
+    const usernameInput = page.locator("#wg-u-username");
+    await usernameInput.click();
+    await page.keyboard.type("focususer");
+    await expect(usernameInput).toBeFocused();
+    await expect(usernameInput).toHaveValue("focususer");
+
+    // Click preset button inside modal, then type into Profile Name without focus breaking
+    await modal.getByRole("button", { name: "+30d" }).click();
+    const profileInput = page.locator("#wg-user-init-sub-name");
+    await profileInput.click();
+    await profileInput.fill("");
+    await page.keyboard.type("work-profile");
+    await expect(profileInput).toBeFocused();
+    await expect(profileInput).toHaveValue("work-profile");
+
+    await modal.getByRole("button", { name: "Save" }).click();
+    await expect(page.getByText('User "focususer" created.')).toBeVisible();
+
+    // 2. Portaled user & subscription actions menus + inline Edit render cleanly without clipping
+    const userRow = page.locator("tbody tr").filter({ hasText: "@focususer" }).first();
+    await expect(userRow.getByRole("button", { name: "Edit User (focususer)" })).toBeVisible();
+    await userRow.getByRole("button", { name: "More actions (focususer)" }).click();
+
+    const menu = page.locator('body > .wg-dropdown-menu[role="menu"]');
+    await expect(menu).toBeVisible();
+    const menuBox = await menu.boundingBox();
+    expect(menuBox).not.toBeNull();
+    expect(menuBox?.height ?? 0).toBeGreaterThan(80);
+    expect(menuBox?.y ?? -1).toBeGreaterThan(0);
+    expect((menuBox?.x ?? 0) + (menuBox?.width ?? 0)).toBeLessThanOrEqual(1440);
+    await saveNamedScreenshot(page, testInfo, "users-actions-open.png");
+
+    await menu.getByRole("menuitem", { name: "Edit User" }).click();
+    await expect(page.getByRole("heading", { name: "Edit User" })).toBeVisible();
+    await page.keyboard.press("Escape");
+
+    // Verify inline Edit & portaled DropdownMenu on expanded nested profile row and All Subscriptions
+    await page.getByRole("button", { name: "Show profiles (focususer)" }).click();
+    const nestedRow = page
+      .locator("table.wg-table-nested tbody tr")
+      .filter({ hasText: "work-profile" })
+      .first();
+    await expect(nestedRow.getByRole("button", { name: "Edit (work-profile)" })).toBeVisible();
+    await nestedRow.getByRole("button", { name: "More actions (work-profile)" }).click();
+    await expect(menu).toBeVisible();
+    await page.keyboard.press("Escape");
+
+    await page.getByRole("button", { name: "All Subscriptions" }).click();
+    const allSubsRow = page
+      .locator("table.wg-table tbody tr")
+      .filter({ hasText: "work-profile" })
+      .first();
+    await expect(
+      allSubsRow.getByRole("button", { name: "Edit (work-profile)" })
+    ).toBeVisible();
+
+    // Verify long RU menu labels stay within viewport right edge
+    await page.getByRole("button", { name: "RU" }).click();
+    await page.getByRole("button", { name: "По пользователям" }).click();
+    const ruUserRow = page.locator("tbody tr").filter({ hasText: "@focususer" }).first();
+    await ruUserRow
+      .getByRole("button", { name: /Дополнительные действия \(focususer\)/ })
+      .click();
+    await expect(menu).toBeVisible();
+    const ruMenuBox = await menu.boundingBox();
+    expect(ruMenuBox).not.toBeNull();
+    expect((ruMenuBox?.x ?? 0) + (ruMenuBox?.width ?? 0)).toBeLessThanOrEqual(1440);
+    await page.keyboard.press("Escape");
+    await page.getByRole("button", { name: "EN" }).click();
+
+    // 3. Reloading while authenticated NEVER flashes LoginScreen and preserves active route hash
+    await page.addInitScript(() => {
+      const win = window as unknown as {
+        __sawLoginFlash?: boolean;
+        __observerAttached?: boolean;
+        __observedMutations?: number;
+      };
+      win.__sawLoginFlash = false;
+      win.__observerAttached = false;
+      win.__observedMutations = 0;
+      const check = () => {
+        if (document.querySelector(".wg-auth-card")) {
+          win.__sawLoginFlash = true;
+        }
+      };
+      const obs = new MutationObserver(() => {
+        win.__observedMutations = (win.__observedMutations ?? 0) + 1;
+        check();
+      });
+      obs.observe(document, { childList: true, subtree: true });
+      win.__observerAttached = true;
+      document.addEventListener("DOMContentLoaded", check);
+    });
+    await page.reload();
+    await expect(page.locator("h1.wg-topbar-title")).toHaveText("Users & Subscriptions");
+    const reloadProbe = await page.evaluate(() => {
+      const win = window as unknown as {
+        __sawLoginFlash?: boolean;
+        __observerAttached?: boolean;
+        __observedMutations?: number;
+      };
+      return {
+        sawLoginFlash: win.__sawLoginFlash ?? false,
+        observerAttached: win.__observerAttached ?? false,
+        observedMutations: win.__observedMutations ?? 0
+      };
+    });
+    expect(reloadProbe.observerAttached).toBe(true);
+    expect(reloadProbe.observedMutations).toBeGreaterThan(0);
+    expect(reloadProbe.sawLoginFlash).toBe(false);
+
+    // 4. Dashboard & Monitoring live toggles and range buttons
+    await page.locator("aside.wg-sidebar").getByRole("button", { name: "Dashboard" }).click();
+    const dashLivePill = page.getByRole("button", { name: "Toggle live updates" });
+    await expect(dashLivePill).toHaveAttribute("aria-pressed", "true");
+    await dashLivePill.click();
+    await expect(dashLivePill).toHaveAttribute("aria-pressed", "false");
+
+    await page.locator("aside.wg-sidebar").getByRole("button", { name: "Monitoring" }).click();
+    await expect(page.locator("h1.wg-topbar-title")).toHaveText("Monitoring & Alerts");
+    const livePill = page.getByRole("button", { name: "Toggle live updates" });
+    await expect(livePill).toBeVisible();
+    await expect(livePill).toHaveAttribute("aria-pressed", "true");
+    await livePill.click();
+    await expect(livePill).toHaveAttribute("aria-pressed", "false");
+    await livePill.click();
+    await expect(livePill).toHaveAttribute("aria-pressed", "true");
+
+    await page.getByRole("button", { name: "6h", exact: true }).click();
+    await expect(page.getByRole("button", { name: "6h", exact: true })).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    );
+    await saveNamedScreenshot(page, testInfo, "monitoring.png");
   });
 });
