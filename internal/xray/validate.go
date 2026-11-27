@@ -283,6 +283,11 @@ func ValidateSNI(sni string) error {
 // ValidatePublicDomain checks that an optional node public_domain is a clean DNS hostname
 // (never an IP literal, scheme, port, path, or control characters) and returns the normalized lowercase domain.
 func ValidatePublicDomain(raw string) (string, error) {
+	for i := 0; i < len(raw); i++ {
+		if raw[i] < 0x20 || raw[i] == 0x7f {
+			return "", errors.New("xray: invalid public_domain: contains control character")
+		}
+	}
 	domain := strings.ToLower(strings.TrimSpace(raw))
 	if domain == "" {
 		return "", nil

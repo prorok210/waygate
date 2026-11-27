@@ -142,6 +142,14 @@ function computePopoverCoords(triggerEl: HTMLElement, optionCount: number): Popo
   };
 }
 
+function isAssociatedLabelTarget(target: Node, triggerEl: HTMLButtonElement | null): boolean {
+  if (!triggerEl || !(target instanceof Element)) {
+    return false;
+  }
+  const label = target.closest("label");
+  return label !== null && label.control === triggerEl;
+}
+
 function useSelectPopoverEffects(
   open: boolean,
   optionCount: number,
@@ -157,7 +165,11 @@ function useSelectPopoverEffects(
     }
     const handlePointerDown = (event: PointerEvent) => {
       const target = event.target as Node;
-      if (triggerRef.current?.contains(target) || popoverRef.current?.contains(target)) {
+      if (
+        triggerRef.current?.contains(target) ||
+        popoverRef.current?.contains(target) ||
+        isAssociatedLabelTarget(target, triggerRef.current)
+      ) {
         return;
       }
       onClose(false);
@@ -613,6 +625,38 @@ function SelectMenuPortal({
   );
 }
 
+function useSelectState(disabled: boolean, value: string) {
+  const [open, setOpen] = useState(false);
+  const [invalid, setInvalid] = useState(false);
+  const [prevDisabled, setPrevDisabled] = useState(disabled);
+  const [prevValue, setPrevValue] = useState(value);
+  const [highlightedIndex, setHighlightedIndex] = useState(-1);
+  const [coords, setCoords] = useState<PopoverCoords | null>(null);
+
+  if (disabled !== prevDisabled) {
+    setPrevDisabled(disabled);
+    if (disabled) {
+      setOpen(false);
+      setCoords(null);
+    }
+  }
+  if (value !== prevValue) {
+    setPrevValue(value);
+    setInvalid(false);
+  }
+
+  return {
+    open,
+    setOpen,
+    invalid,
+    setInvalid,
+    highlightedIndex,
+    setHighlightedIndex,
+    coords,
+    setCoords
+  };
+}
+
 export function Select(props: SelectProps) {
   const {
     id,
@@ -626,10 +670,16 @@ export function Select(props: SelectProps) {
     autoWidth = false,
     className = ""
   } = props;
-  const [open, setOpen] = useState(false);
-  const [invalid, setInvalid] = useState(false);
-  const [highlightedIndex, setHighlightedIndex] = useState(-1);
-  const [coords, setCoords] = useState<PopoverCoords | null>(null);
+  const {
+    open,
+    setOpen,
+    invalid,
+    setInvalid,
+    highlightedIndex,
+    setHighlightedIndex,
+    coords,
+    setCoords
+  } = useSelectState(disabled, value);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const popoverRef = useRef<HTMLDivElement | null>(null);
   const listboxId = useId();
@@ -644,13 +694,16 @@ export function Select(props: SelectProps) {
   const activeOptionId =
     isOpen && highlightedIndex >= 0 ? `${listboxId}-opt-${highlightedIndex}` : undefined;
 
-  const closeMenu = useCallback((restoreFocus = false) => {
-    setOpen(false);
-    setCoords(null);
-    if (restoreFocus) {
-      triggerRef.current?.focus();
-    }
-  }, []);
+  const closeMenu = useCallback(
+    (restoreFocus = false) => {
+      setOpen(false);
+      setCoords(null);
+      if (restoreFocus) {
+        triggerRef.current?.focus();
+      }
+    },
+    [setCoords, setOpen]
+  );
 
   const openMenu = useCallback(
     (preferIndex?: number) => {
@@ -661,7 +714,7 @@ export function Select(props: SelectProps) {
       setCoords(computePopoverCoords(triggerRef.current, options.length));
       setOpen(true);
     },
-    [disabled, options, selectedIndex]
+    [disabled, options, selectedIndex, setCoords, setHighlightedIndex, setOpen]
   );
 
   const selectOption = useCallback(
@@ -675,7 +728,7 @@ export function Select(props: SelectProps) {
       onChange(opt.value);
       closeMenu(true);
     },
-    [closeMenu, onChange]
+    [closeMenu, onChange, setInvalid]
   );
 
   useSelectPopoverEffects(

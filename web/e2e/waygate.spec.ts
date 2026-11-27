@@ -641,13 +641,29 @@ test.describe("Waygate Control Plane Chromium E2E", () => {
     await expect(page.getByText('Node "relay-dom" created.')).toBeVisible();
     await expect(page.locator("table.wg-table")).toContainText("relay.example.com");
 
-    // Revisit Monitoring with 2 nodes: verify cluster aggregate option and node load breakdown rows
+    // Revisit Monitoring with 2 nodes: verify cluster aggregate option, node load breakdown rows,
+    // and Refresh -> 6h -> 1h refetch (no stale skipSeriesEffectKeyRef)
     await page.locator("aside.wg-sidebar").getByRole("button", { name: "Monitoring" }).click();
     await expect(page.getByRole("heading", { name: "Cluster System Load" })).toBeVisible();
     await expect(page.locator("tr.wg-node-load-row")).toHaveCount(2);
     await expect(page.getByRole("combobox", { name: "Select node for charts" })).toContainText(
       "All nodes (Cluster aggregate)"
     );
+    await page.getByRole("button", { name: "Refresh" }).first().click();
+    const seenRanges: string[] = [];
+    page.on("request", (req) => {
+      if (req.url().includes("/api/v1/metrics/timeseries")) {
+        const u = new URL(req.url());
+        const r = u.searchParams.get("range");
+        if (r) {
+          seenRanges.push(r);
+        }
+      }
+    });
+    await page.getByRole("button", { name: "6h", exact: true }).click();
+    await expect.poll(() => seenRanges.includes("6h")).toBe(true);
+    await page.getByRole("button", { name: "1h", exact: true }).click();
+    await expect.poll(() => seenRanges.includes("1h")).toBe(true);
 
     // Verify generated VLESS subscription uses node public_domain instead of raw IP
     await page
@@ -799,8 +815,30 @@ test.describe("Waygate Control Plane Chromium E2E", () => {
       page.locator('.wg-select-option.is-highlighted[data-value="external"]')
     ).toBeVisible();
     await page.keyboard.press("Escape");
+    await page.keyboard.press("Escape");
+    await expect(page.locator(".wg-modal")).toBeHidden();
 
-    // 6. Mobile 375x667 modal scroll: scrolling open Select trigger out of view closes popover cleanly
+    // 6. General Settings: typing a real URL from auto-detect mode must not flash placeholder warning
+    await page.getByRole("button", { name: "EN" }).click();
+    await page.locator("aside.wg-sidebar").getByRole("button", { name: "Settings" }).click();
+    await page.getByRole("tab", { name: "General" }).click();
+    await page.locator("#wg-gen-url").fill("https://198.51.100.10");
+    await expect(
+      page.getByText("Subscription base URL is currently a placeholder")
+    ).toBeHidden();
+    await page.locator("#wg-gen-url").fill("");
+
+    // 7. Select <label htmlFor> click cleanly toggles open -> closed
+    await page.getByRole("tab", { name: "Subscription Page" }).click();
+    await page.locator('label[for="wg-sp-lang"]').click();
+    await expect(page.locator(".wg-select-popover")).toBeVisible();
+    await page.locator('label[for="wg-sp-lang"]').click();
+    await expect(page.locator(".wg-select-popover")).toBeHidden();
+
+    // 8. Mobile 375x667 modal scroll: scrolling open Select trigger out of view closes popover cleanly
+    await page.getByRole("button", { name: "RU" }).click();
+    await page.locator("aside.wg-sidebar").getByRole("button", { name: "Узлы" }).click();
+    await page.getByRole("button", { name: "Добавить узел" }).click();
     await page.setViewportSize({ width: 375, height: 667 });
     await page.locator("#wg-node-transport").scrollIntoViewIfNeeded();
     await page.locator("#wg-node-transport").click();

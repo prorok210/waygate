@@ -13,7 +13,12 @@ function isCustomTelegramApiUrl(raw: string): boolean {
   try {
     const parsed = new URL(trimmed);
     const normalizedPath = parsed.pathname.replace(/\/+$/, "");
-    return parsed.hostname.toLowerCase() !== "api.telegram.org" || normalizedPath !== "";
+    return (
+      parsed.protocol !== "https:" ||
+      parsed.hostname.toLowerCase() !== "api.telegram.org" ||
+      (parsed.port !== "" && parsed.port !== "443") ||
+      normalizedPath !== ""
+    );
   } catch {
     return trimmed.toLowerCase() !== "api.telegram.org";
   }

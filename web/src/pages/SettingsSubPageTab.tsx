@@ -316,7 +316,7 @@ function useSubPageLoader(
 
 function stripPreviewScripts(html: string): string {
   // Scripts never execute inside sandbox=""; stripping inert <script> blocks avoids noisy browser sandbox errors.
-  return html.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, "");
+  return html.replace(/<script\b[^>]*>[\s\S]*?<\/script\s*>/gi, "");
 }
 
 function SubPagePreviewCard({

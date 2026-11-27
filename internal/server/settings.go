@@ -438,11 +438,12 @@ func generalToDTO(gs clustersync.GeneralSettings) GeneralSettingsDTO {
 	}
 }
 
-// IsPlaceholderSubBaseURL reports whether subBaseURL is empty or uses a documentation/placeholder domain.
+// IsPlaceholderSubBaseURL reports whether a non-empty subBaseURL uses a documentation/placeholder domain.
+// Empty subBaseURL is intentional auto-detect mode and is not treated as a placeholder.
 func IsPlaceholderSubBaseURL(subBaseURL string) bool {
 	trimmed := strings.TrimSpace(subBaseURL)
 	if trimmed == "" {
-		return true
+		return false
 	}
 	u, err := url.Parse(trimmed)
 	if err != nil {

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"math"
+	"net"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -100,13 +101,93 @@ func validateBaseURL(baseURL string) (string, error) {
 	if u.User != nil || u.RawQuery != "" || u.Fragment != "" || (u.Path != "" && u.Path != "/") {
 		return "", errors.New("base url must contain only scheme and host")
 	}
-	return scheme + "://" + u.Host, nil
+	cleanHost, err := parseCleanOriginHostPort(u.Host)
+	if err != nil {
+		return "", errors.New("invalid base url host")
+	}
+	return scheme + "://" + cleanHost, nil
 }
 
-// deriveRequestBaseURL infers a validated http(s)://host origin from the incoming
-// subscription request when no explicit SubBaseURL is configured. Forwarded proxy
-// headers are honored strictly when trustProxy is enabled and the immediate peer
-// RemoteAddr is loopback.
+func parseCleanOriginHostPort(rawHost string) (string, error) {
+	if rawHost == "" {
+		return "", errors.New("empty origin host")
+	}
+	for i := 0; i < len(rawHost); i++ {
+		if rawHost[i] <= 0x20 || rawHost[i] >= 0x7f {
+			return "", errors.New("origin host contains non-ascii or control character")
+		}
+	}
+	if strings.ContainsAny(rawHost, "/\\?#@%'\"<>`&;$") {
+		return "", errors.New("origin host contains forbidden character")
+	}
+	hostPart, portPart, err := splitOriginHostPort(rawHost)
+	if err != nil {
+		return "", err
+	}
+	if portPart != "" {
+		if err := validateOriginPort(portPart); err != nil {
+			return "", err
+		}
+	}
+	cleanHost, isIPv6, err := parseCleanHost(hostPart)
+	if err != nil {
+		return "", err
+	}
+	cleanHost = strings.ToLower(cleanHost)
+	if portPart != "" {
+		return net.JoinHostPort(cleanHost, portPart), nil
+	}
+	if isIPv6 {
+		return "[" + cleanHost + "]", nil
+	}
+	return cleanHost, nil
+}
+
+func splitOriginHostPort(rawHost string) (string, string, error) {
+	if strings.HasPrefix(rawHost, "[") {
+		if strings.HasSuffix(rawHost, "]") {
+			return rawHost, "", nil
+		}
+		host, port, err := net.SplitHostPort(rawHost)
+		if err != nil || port == "" {
+			return "", "", errors.New("invalid bracketed host:port")
+		}
+		return "[" + host + "]", port, nil
+	}
+	if strings.ContainsRune(rawHost, ':') {
+		if strings.Count(rawHost, ":") > 1 {
+			return "", "", errors.New("ipv6 host must be bracketed")
+		}
+		host, port, err := net.SplitHostPort(rawHost)
+		if err != nil || port == "" {
+			return "", "", errors.New("invalid host:port")
+		}
+		return host, port, nil
+	}
+	return rawHost, "", nil
+}
+
+func validateOriginPort(port string) error {
+	if len(port) == 0 || len(port) > 5 || port[0] == '0' {
+		return errors.New("invalid origin port")
+	}
+	for i := 0; i < len(port); i++ {
+		if port[i] < '0' || port[i] > '9' {
+			return errors.New("origin port must be numeric")
+		}
+	}
+	n, err := strconv.Atoi(port)
+	if err != nil || n < 1 || n > 65535 {
+		return errors.New("origin port out of range")
+	}
+	return nil
+}
+
+// deriveRequestBaseURL infers a validated http(s)://host[:port] origin from the
+// incoming subscription request when no explicit SubBaseURL is configured.
+// Forwarded proxy headers (rightmost comma-separated token of the last non-empty
+// header entry) are honored strictly when trustProxy is enabled and the immediate
+// peer RemoteAddr is loopback.
 func deriveRequestBaseURL(r *http.Request, trustProxy bool) string {
 	if r == nil {
 		return ""
@@ -119,35 +200,34 @@ func deriveRequestBaseURL(r *http.Request, trustProxy bool) string {
 
 	remoteIP := parseRemoteIP(r.RemoteAddr)
 	if trustProxy && remoteIP.IsValid() && remoteIP.IsLoopback() {
-		if proto := firstCSVToken(r.Header.Get("X-Forwarded-Proto")); proto != "" {
+		if proto := lastCSVToken(r.Header.Values("X-Forwarded-Proto")); proto != "" {
 			lowerProto := strings.ToLower(proto)
 			if lowerProto == "https" || lowerProto == "http" {
 				scheme = lowerProto
 			}
 		}
-		if fwdHost := firstCSVToken(r.Header.Get("X-Forwarded-Host")); fwdHost != "" {
+		if fwdHost := lastCSVToken(r.Header.Values("X-Forwarded-Host")); fwdHost != "" {
 			host = fwdHost
 		}
 	}
 
-	if host == "" {
-		return ""
-	}
-	normalized, err := validateBaseURL(scheme + "://" + host)
+	cleanHost, err := parseCleanOriginHostPort(host)
 	if err != nil {
 		return ""
 	}
-	return normalized
+	return scheme + "://" + cleanHost
 }
 
-func firstCSVToken(raw string) string {
-	if raw == "" {
-		return ""
+func lastCSVToken(values []string) string {
+	for i := len(values) - 1; i >= 0; i-- {
+		parts := strings.Split(values[i], ",")
+		for j := len(parts) - 1; j >= 0; j-- {
+			if tok := strings.TrimSpace(parts[j]); tok != "" {
+				return tok
+			}
+		}
 	}
-	if idx := strings.IndexByte(raw, ','); idx >= 0 {
-		raw = raw[:idx]
-	}
-	return strings.TrimSpace(raw)
+	return ""
 }
 
 // WithDynamicConfig attaches a callback evaluated on each subscription request to
@@ -184,9 +264,12 @@ func WithRateLimit(maxPerMin, burst int) Option {
 	}
 }
 
-// WithTrustProxy enables trusting X-Real-IP (preferred) or rightmost X-Forwarded-For
-// headers for rate-limiting ONLY when the immediate peer RemoteAddr is loopback.
-// Defaults to false so untrusted callers cannot spoof client IPs.
+// WithTrustProxy enables trusting rightmost proxy headers ONLY when the immediate
+// peer RemoteAddr is loopback: X-Real-IP (preferred) or rightmost X-Forwarded-For
+// for rate-limiting, and rightmost X-Forwarded-Proto / X-Forwarded-Host for request
+// origin auto-detection when SubBaseURL is unset (requires the reverse proxy to
+// overwrite or strip client-supplied X-Forwarded-Host). Defaults to false so
+// untrusted callers cannot spoof client IPs or subscription origins.
 func WithTrustProxy(trust bool) Option {
 	return func(cfg *handlerConfig) error {
 		cfg.trustProxy = trust

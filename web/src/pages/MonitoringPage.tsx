@@ -133,6 +133,7 @@ function useMonitoringData(props: MonitoringPageProps) {
     setLoading(true);
     setError(null);
     try {
+      const currentClusterKey = selectClusterTimeseriesNodeIds(summary?.nodes ?? []).join(",");
       const result = await refreshDashboardWithSeries(api, {
         eventStateFilter,
         selectedNodeId,
@@ -141,11 +142,18 @@ function useMonitoringData(props: MonitoringPageProps) {
           t("monitoring.partialTimeseriesError", { failed, total })
       });
       const nextClusterKey = selectClusterTimeseriesNodeIds(result.summary.nodes).join(",");
-      if (result.nextNodeId === "all") {
-        skipSeriesEffectKeyRef.current = `all:${range}:${nextClusterKey}`;
-      } else if (result.nextNodeId !== selectedNodeId) {
+      const selectionChanged = result.nextNodeId !== selectedNodeId;
+      const clusterChanged =
+        result.nextNodeId === "all" && nextClusterKey !== currentClusterKey;
+      if (selectionChanged || clusterChanged) {
         skipSeriesEffectKeyRef.current =
-          result.nextNodeId !== null ? `${result.nextNodeId}:${range}` : null;
+          result.nextNodeId === "all"
+            ? `all:${range}:${nextClusterKey}`
+            : result.nextNodeId !== null
+              ? `${result.nextNodeId}:${range}`
+              : null;
+      } else {
+        skipSeriesEffectKeyRef.current = null;
       }
       setSummary(result.summary);
       onAlertCountChange?.(result.summary.active_alerts_count);
@@ -164,7 +172,7 @@ function useMonitoringData(props: MonitoringPageProps) {
     } finally {
       setLoading(false);
     }
-  }, [api, eventStateFilter, onAlertCountChange, range, selectedNodeId, t]);
+  }, [api, eventStateFilter, onAlertCountChange, range, selectedNodeId, summary, t]);
 
   return {
     summary,
@@ -242,12 +250,14 @@ function useMonitoringEffects(
 
   useEffect(() => {
     if (selectedNodeId === null) {
+      skipSeriesEffectKeyRef.current = null;
       return;
     }
     const key =
       selectedNodeId === "all" ? `all:${range}:${nodeIdsKey}` : `${selectedNodeId}:${range}`;
-    if (skipSeriesEffectKeyRef.current === key) {
-      skipSeriesEffectKeyRef.current = null;
+    const skipKey = skipSeriesEffectKeyRef.current;
+    skipSeriesEffectKeyRef.current = null;
+    if (skipKey === key) {
       return;
     }
     let cancelled = false;

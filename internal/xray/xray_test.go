@@ -613,7 +613,7 @@ func TestBuildSubscriptionEndpointsNamingBlackholeAndSNIMux(t *testing.T) {
 	emptyDom, err := ValidatePublicDomain("   ")
 	require.NoError(t, err)
 	assert.Empty(t, emptyDom)
-	for _, bad := range []string{"198.51.100.10", "2001:db8::1", "https://relay.example.com", "relay.example.com:443", "localhost", "bad domain.com"} {
+	for _, bad := range []string{"198.51.100.10", "2001:db8::1", "https://relay.example.com", "relay.example.com:443", "localhost", "bad domain.example.com", "\r\nrelay.example.com", "relay.example.com\t"} {
 		_, err := ValidatePublicDomain(bad)
 		require.Errorf(t, err, "ValidatePublicDomain(%q)", bad)
 	}

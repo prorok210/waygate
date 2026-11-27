@@ -151,7 +151,7 @@ describe("SettingsPage (all 6 tabs)", () => {
         initialSubPageSettings={{
           title: "My VPN",
           subtitle: "Fast private access",
-          support_url: "https://t.me/support",
+          support_url: "https://support.example.com",
           announcement: "",
           default_lang: "en",
           default_theme: "system",
@@ -178,7 +178,7 @@ describe("SettingsPage (all 6 tabs)", () => {
         initialSubPageSettings={{
           title: "My VPN",
           subtitle: "Fast private access",
-          support_url: "https://t.me/support",
+          support_url: "https://support.example.com",
           announcement: "Maintenance on Sunday",
           default_lang: "en",
           default_theme: "dark",

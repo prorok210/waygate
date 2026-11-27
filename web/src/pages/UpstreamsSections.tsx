@@ -439,6 +439,19 @@ export function AddUpstreamModal({
     }))
   ];
 
+  const upstreamNameField = (
+    <div className="wg-field">
+      <label htmlFor="wg-up-name">{t("upstreams.fieldName")}</label>
+      <input
+        id="wg-up-name"
+        className="wg-input"
+        value={upstreamName}
+        onChange={(e) => onUpstreamNameChange(e.target.value)}
+        placeholder={t("upstreams.fieldNamePlaceholder")}
+      />
+    </div>
+  );
+
   return (
     <Modal open={open} title={t("upstreams.modalTitle")} onClose={onClose}>
       <form className="wg-form" onSubmit={onSubmit}>
@@ -468,28 +481,10 @@ export function AddUpstreamModal({
                 placeholder={t("upstreams.fieldProfileNamePlaceholder")}
               />
             </div>
-            <div className="wg-field">
-              <label htmlFor="wg-up-name">{t("upstreams.fieldName")}</label>
-              <input
-                id="wg-up-name"
-                className="wg-input"
-                value={upstreamName}
-                onChange={(e) => onUpstreamNameChange(e.target.value)}
-                placeholder={t("upstreams.fieldNamePlaceholder")}
-              />
-            </div>
+            {upstreamNameField}
           </div>
         ) : (
-          <div className="wg-field">
-            <label htmlFor="wg-up-name">{t("upstreams.fieldName")}</label>
-            <input
-              id="wg-up-name"
-              className="wg-input"
-              value={upstreamName}
-              onChange={(e) => onUpstreamNameChange(e.target.value)}
-              placeholder={t("upstreams.fieldNamePlaceholder")}
-            />
-          </div>
+          upstreamNameField
         )}
 
         <div className="wg-field">

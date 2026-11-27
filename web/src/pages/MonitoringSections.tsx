@@ -25,6 +25,7 @@ import {
   RANGES,
   SEVERITY_OPTIONS,
   type ClusterLoadStatus,
+  type ClusterLoadSummary,
   type ClusterTimeseriesData,
   type MonitoringNodeSelection,
   type RuleFormState
@@ -59,9 +60,8 @@ function loadStatusBadge(
   }
 }
 
-function ClusterLoadKpiRow({ nodes }: { nodes: NodeSummaryMetric[] }) {
+function ClusterLoadKpiRow({ load }: { load: ClusterLoadSummary }) {
   const { t } = useI18n();
-  const load = computeClusterLoadSummary(nodes);
   const memTonePct = Math.max(load.clusterMemPct, load.peakMemPct);
 
   return (
@@ -360,7 +360,7 @@ export function ClusterLoadOverviewCard({
         </button>
       </div>
 
-      <ClusterLoadKpiRow nodes={nodes} />
+      <ClusterLoadKpiRow load={load} />
       <NodeLoadBreakdownTable
         nodes={nodes}
         selectedNodeId={selectedNodeId}
@@ -390,9 +390,8 @@ function buildMonitoringChartSeries(
 ) {
   const clusterPoints = clusterTimeseries?.points ?? [];
   const nodePoints = timeseries?.points ?? [];
-  const timestamps = isClusterMode
-    ? clusterPoints.map((p) => p.ts)
-    : nodePoints.map((p) => p.ts);
+  const activePoints = isClusterMode ? clusterPoints : nodePoints;
+  const timestamps = activePoints.map((p) => p.ts);
 
   const cpuSeries = isClusterMode
     ? [
@@ -418,20 +417,11 @@ function buildMonitoringChartSeries(
         }
       ];
 
-  const ramValues = isClusterMode
-    ? clusterPoints.map((p) =>
-        p.mem_total_bytes > 0 ? (p.mem_used_bytes / p.mem_total_bytes) * 100 : 0
-      )
-    : nodePoints.map((p) =>
-        p.mem_total_bytes > 0 ? (p.mem_used_bytes / p.mem_total_bytes) * 100 : 0
-      );
-
-  const rxValues = isClusterMode
-    ? clusterPoints.map((p) => p.net_rx_bps)
-    : nodePoints.map((p) => p.net_rx_bps);
-  const txValues = isClusterMode
-    ? clusterPoints.map((p) => p.net_tx_bps)
-    : nodePoints.map((p) => p.net_tx_bps);
+  const ramValues = activePoints.map((p) =>
+    p.mem_total_bytes > 0 ? (p.mem_used_bytes / p.mem_total_bytes) * 100 : 0
+  );
+  const rxValues = activePoints.map((p) => p.net_rx_bps);
+  const txValues = activePoints.map((p) => p.net_tx_bps);
 
   const diskSeries = isClusterMode
     ? [

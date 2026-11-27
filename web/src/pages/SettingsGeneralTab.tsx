@@ -7,11 +7,13 @@ import { useI18n } from "../i18n";
 
 function GeneralSettingsForm({
   form,
+  savedSubBaseUrl,
   saving,
   onChange,
   onSubmit
 }: {
   form: GeneralSettingsDTO;
+  savedSubBaseUrl: string;
   saving: boolean;
   onChange: (next: GeneralSettingsDTO) => void;
   onSubmit: (event: FormEvent) => void;
@@ -22,9 +24,12 @@ function GeneralSettingsForm({
       ? window.location.origin
       : "";
 
+  const trimmedSubBaseUrl = form.sub_base_url.trim();
   const isExplicitPlaceholder =
-    form.sub_base_url_placeholder && form.sub_base_url.trim() !== "";
-  const isAutoDetectMode = form.sub_base_url.trim() === "";
+    form.sub_base_url_placeholder &&
+    trimmedSubBaseUrl !== "" &&
+    trimmedSubBaseUrl === savedSubBaseUrl.trim();
+  const isAutoDetectMode = trimmedSubBaseUrl === "";
 
   return (
     <form className="wg-form" onSubmit={onSubmit}>
@@ -168,6 +173,7 @@ export function SettingsGeneralTab({
       default_exit_label: "Exit"
     }
   );
+  const [savedSubBaseUrl, setSavedSubBaseUrl] = useState(initialSettings?.sub_base_url ?? "");
   const [loading, setLoading] = useState(!initialSettings);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -183,6 +189,7 @@ export function SettingsGeneralTab({
         const res = await api.getGeneralSettings();
         if (!cancelled) {
           setForm(res);
+          setSavedSubBaseUrl(res.sub_base_url);
           setError(null);
         }
       } catch (err) {
@@ -215,6 +222,7 @@ export function SettingsGeneralTab({
         default_exit_label: form.default_exit_label.trim()
       });
       setForm(updated);
+      setSavedSubBaseUrl(updated.sub_base_url);
       setNotice(t("settings.general.saveSuccess"));
     } catch (err) {
       setError(err instanceof Error ? err.message : t("settings.general.saveError"));
@@ -244,6 +252,7 @@ export function SettingsGeneralTab({
         ) : (
           <GeneralSettingsForm
             form={form}
+            savedSubBaseUrl={savedSubBaseUrl}
             saving={saving}
             onChange={setForm}
             onSubmit={(e) => void handleSubmit(e)}

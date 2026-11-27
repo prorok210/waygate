@@ -88,6 +88,50 @@ function AuditFiltersForm({
   );
 }
 
+function AuditLogTable({ audit, loading }: { audit: AuditLogDTO[]; loading: boolean }) {
+  const { t } = useI18n();
+  if (loading && audit.length === 0) {
+    return <div className="wg-empty">{t("common.loading")}</div>;
+  }
+  if (audit.length === 0) {
+    return <div className="wg-empty">{t("audit.noAudit")}</div>;
+  }
+  return (
+    <div className="wg-table-wrap">
+      <table className="wg-table">
+        <thead>
+          <tr>
+            <th>{t("audit.colTime")}</th>
+            <th>{t("audit.colActor")}</th>
+            <th>{t("audit.colAction")}</th>
+            <th>{t("audit.colTarget")}</th>
+            <th>{t("audit.colDetails")}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {audit.map((entry) => (
+            <tr key={entry.id}>
+              <td className="wg-small wg-muted wg-tabular">
+                {formatDateTime(entry.created_at)}
+              </td>
+              <td className="wg-mono">{entry.actor}</td>
+              <td>
+                <span className="wg-badge">{entry.action}</span>
+              </td>
+              <td className="wg-mono wg-small">
+                {entry.target_kind}:{entry.target_id}
+              </td>
+              <td className="wg-mono wg-small">
+                {entry.meta ? JSON.stringify(entry.meta) : "—"}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
 export function AuditLogPage({
   api,
   initialAudit
@@ -101,26 +145,31 @@ export function AuditLogPage({
   const [loading, setLoading] = useState(!initialAudit);
   const [error, setError] = useState<string | null>(null);
 
+  const requestAudit = useCallback(
+    (activeFilters: AuditFilters) =>
+      api.listAudit({
+        actor: activeFilters.actor.trim() || undefined,
+        action: activeFilters.action.trim() || undefined,
+        target_kind: activeFilters.targetKind.trim() || undefined,
+        target_id: activeFilters.targetId.trim() || undefined,
+        limit: 100
+      }),
+    [api]
+  );
+
   const fetchAudit = useCallback(
     async (activeFilters: AuditFilters) => {
       setLoading(true);
       setError(null);
       try {
-        const res = await api.listAudit({
-          actor: activeFilters.actor.trim() || undefined,
-          action: activeFilters.action.trim() || undefined,
-          target_kind: activeFilters.targetKind.trim() || undefined,
-          target_id: activeFilters.targetId.trim() || undefined,
-          limit: 100
-        });
-        setAudit(res.items);
+        setAudit((await requestAudit(activeFilters)).items);
       } catch (err) {
         setError(err instanceof Error ? err.message : t("audit.loadError"));
       } finally {
         setLoading(false);
       }
     },
-    [api, t]
+    [requestAudit, t]
   );
 
   useEffect(() => {
@@ -128,27 +177,27 @@ export function AuditLogPage({
       return;
     }
     let cancelled = false;
-    void (async () => {
-      try {
-        const res = await api.listAudit({ limit: 100 });
+    void requestAudit(EMPTY_FILTERS)
+      .then((res) => {
         if (!cancelled) {
           setAudit(res.items);
           setError(null);
         }
-      } catch (err) {
+      })
+      .catch((err: unknown) => {
         if (!cancelled) {
           setError(err instanceof Error ? err.message : t("audit.loadError"));
         }
-      } finally {
+      })
+      .finally(() => {
         if (!cancelled) {
           setLoading(false);
         }
-      }
-    })();
+      });
     return () => {
       cancelled = true;
     };
-  }, [api, initialAudit, t]);
+  }, [initialAudit, requestAudit, t]);
 
   function handleReset() {
     setFilters(EMPTY_FILTERS);
@@ -192,44 +241,7 @@ export function AuditLogPage({
           }}
         />
 
-        {loading && audit.length === 0 ? (
-          <div className="wg-empty">{t("common.loading")}</div>
-        ) : audit.length === 0 ? (
-          <div className="wg-empty">{t("audit.noAudit")}</div>
-        ) : (
-          <div className="wg-table-wrap">
-            <table className="wg-table">
-              <thead>
-                <tr>
-                  <th>{t("audit.colTime")}</th>
-                  <th>{t("audit.colActor")}</th>
-                  <th>{t("audit.colAction")}</th>
-                  <th>{t("audit.colTarget")}</th>
-                  <th>{t("audit.colDetails")}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {audit.map((entry) => (
-                  <tr key={entry.id}>
-                    <td className="wg-small wg-muted wg-tabular">
-                      {formatDateTime(entry.created_at)}
-                    </td>
-                    <td className="wg-mono">{entry.actor}</td>
-                    <td>
-                      <span className="wg-badge">{entry.action}</span>
-                    </td>
-                    <td className="wg-mono wg-small">
-                      {entry.target_kind}:{entry.target_id}
-                    </td>
-                    <td className="wg-mono wg-small">
-                      {entry.meta ? JSON.stringify(entry.meta) : "—"}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
+        <AuditLogTable audit={audit} loading={loading} />
       </section>
     </div>
   );

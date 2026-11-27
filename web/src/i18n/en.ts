@@ -680,7 +680,7 @@ export const en = {
       subBaseUrl: "Subscription Base URL",
       subBaseUrlPlaceholder: "sub.example.com (optional)",
       subBaseUrlHint:
-        "Public HTTPS URL used to generate client links, QR codes, and Telegram bot links. If left blank, the subscription server derives it from the incoming request Host header.",
+        "Public HTTPS URL used to generate client subscription links and QR codes. If left blank, the subscription server derives it from the incoming request Host header.",
       subBaseUrlAutoInfo:
         "Auto-detect mode is active: the subscription endpoint derives its URL from each incoming request. Set an explicit public HTTPS URL if you need full links and scannable QR codes in the Admin panel.",
       useCurrentOrigin: "Use current URL",
