@@ -73,33 +73,51 @@ func (g *gatewayServiceAdapter) ListGateways(ctx context.Context) ([]store.Exter
 }
 
 func (g *gatewayServiceAdapter) UpdateGateway(ctx context.Context, actor string, id int64, req server.UpdateGatewayRequest) (*store.ExternalGateway, error) {
-	gw, err := g.store.GetExternalGatewayByID(ctx, id)
-	if err != nil {
-		return nil, err
-	}
-	prev := *gw
-	var parsed *upstream.ParsedUpstream
-
+	var (
+		hasName   bool
+		cleanName string
+		parsed    *upstream.ParsedUpstream
+		enc       string
+		sumJSON   string
+	)
 	if req.Name != nil {
-		cleanName, nErr := normalizeGatewayName(*req.Name)
+		n, nErr := normalizeGatewayName(*req.Name)
 		if nErr != nil {
 			return nil, nErr
 		}
-		gw.Name = cleanName
+		cleanName = n
+		hasName = true
 	}
 	if req.RawConfig != nil {
 		p, err := parseAndValidateGateway(ctx, g.store, g.resolveIPs, *req.RawConfig)
 		if err != nil {
 			return nil, err
 		}
-		enc, summaryJSON, err := encryptAndSummarizeGateway(g.cipher, p)
+		e, sJSON, err := encryptAndSummarizeGateway(g.cipher, p)
 		if err != nil {
 			return nil, err
 		}
-		gw.Protocol = p.Protocol
-		gw.ConfigEnc = enc
-		gw.SummaryJSON = summaryJSON
 		parsed = p
+		enc = e
+		sumJSON = sJSON
+	}
+
+	unlock := g.lockReconcile()
+	defer unlock()
+
+	gw, err := g.store.GetExternalGatewayByID(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	prev := *gw
+
+	if hasName {
+		gw.Name = cleanName
+	}
+	if parsed != nil {
+		gw.Protocol = parsed.Protocol
+		gw.ConfigEnc = enc
+		gw.SummaryJSON = sumJSON
 	}
 
 	needReconcile := false
@@ -111,7 +129,7 @@ func (g *gatewayServiceAdapter) UpdateGateway(ctx context.Context, actor string,
 		needReconcile = len(usedByEnabled) > 0
 	}
 
-	if err := g.persistGatewayWithOptionalReconcile(ctx, gw, &prev, needReconcile); err != nil {
+	if err := g.persistGatewayWithOptionalReconcileLocked(ctx, gw, &prev, needReconcile); err != nil {
 		return nil, err
 	}
 
@@ -123,15 +141,12 @@ func (g *gatewayServiceAdapter) UpdateGateway(ctx context.Context, actor string,
 	return g.store.GetExternalGatewayByID(ctx, id)
 }
 
-func (g *gatewayServiceAdapter) persistGatewayWithOptionalReconcile(ctx context.Context, gw, prev *store.ExternalGateway, needReconcile bool) error {
-	if !needReconcile {
-		return g.store.UpdateExternalGateway(ctx, gw)
-	}
-	unlock := g.lockReconcile()
-	defer unlock()
-
+func (g *gatewayServiceAdapter) persistGatewayWithOptionalReconcileLocked(ctx context.Context, gw, prev *store.ExternalGateway, needReconcile bool) error {
 	if err := g.store.UpdateExternalGateway(ctx, gw); err != nil {
 		return err
+	}
+	if !needReconcile {
+		return nil
 	}
 	if err := g.syncer.ReconcileCluster(ctx); err != nil {
 		revertCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), g.effectiveRevertTimeout())
@@ -229,27 +244,38 @@ type chainServiceAdapter struct {
 }
 
 func (c *chainServiceAdapter) CreateChain(ctx context.Context, actor string, chain *store.Chain) (*store.Chain, error) {
+	unlock := c.lockReconcile()
+	defer unlock()
+
 	if err := c.prepareAndValidateChain(ctx, chain); err != nil {
 		return nil, err
 	}
-	unlock := c.lockReconcile()
-	defer unlock()
 
 	if err := c.store.CreateChain(ctx, chain); err != nil {
 		return nil, err
 	}
 	if chain.Enabled && c.syncer != nil {
 		if err := c.syncer.ReconcileCluster(ctx); err != nil {
-			revertCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), c.effectiveRevertTimeout())
-			defer cancel()
-			if rbErr := c.store.DeleteChain(revertCtx, chain.ID); rbErr != nil {
-				return nil, fmt.Errorf("%w: %w (rollback delete: %w)", server.ErrChainRevertFailed, err, rbErr)
+			if rbErr := c.rollbackCreatedChain(ctx, chain.ID); rbErr != nil {
+				return nil, fmt.Errorf("%w: %w (%w)", server.ErrChainRevertFailed, err, rbErr)
 			}
 			return nil, fmt.Errorf("%w: %w", server.ErrChainReconcileFailed, err)
 		}
 	}
 	c.recordAudit(ctx, actor, "chain.create", chain.ID, chainAuditMeta(chain))
 	return c.store.GetChainByID(ctx, chain.ID)
+}
+
+func (c *chainServiceAdapter) rollbackCreatedChain(ctx context.Context, chainID int64) error {
+	revertCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), c.effectiveRevertTimeout())
+	defer cancel()
+	if err := c.store.DeleteChain(revertCtx, chainID); err != nil {
+		return fmt.Errorf("rollback delete: %w", err)
+	}
+	if err := c.syncer.ReconcileCluster(revertCtx); err != nil {
+		return fmt.Errorf("reconcile rollback: %w", err)
+	}
+	return nil
 }
 
 func (c *chainServiceAdapter) GetChain(ctx context.Context, id int64) (*store.Chain, error) {
@@ -261,6 +287,13 @@ func (c *chainServiceAdapter) ListChains(ctx context.Context) ([]store.Chain, er
 }
 
 func (c *chainServiceAdapter) UpdateChain(ctx context.Context, actor string, chain *store.Chain) (*store.Chain, error) {
+	if chain == nil {
+		return nil, fmt.Errorf("%w: chain is required", store.ErrInvalidInput)
+	}
+
+	unlock := c.lockReconcile()
+	defer unlock()
+
 	prev, err := c.store.GetChainByID(ctx, chain.ID)
 	if err != nil {
 		return nil, err
@@ -268,9 +301,6 @@ func (c *chainServiceAdapter) UpdateChain(ctx context.Context, actor string, cha
 	if err := c.prepareAndValidateChain(ctx, chain); err != nil {
 		return nil, err
 	}
-
-	unlock := c.lockReconcile()
-	defer unlock()
 
 	if err := c.store.UpdateChain(ctx, chain); err != nil {
 		return nil, err

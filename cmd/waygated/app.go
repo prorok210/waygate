@@ -196,14 +196,15 @@ type App struct {
 	sessionCleanupInterval time.Duration
 	driftReconcileInterval time.Duration
 
-	mu        sync.Mutex
-	started   bool
-	closed    bool
-	adminAddr string
-	subAddr   string
-	cancel    context.CancelFunc
-	wg        sync.WaitGroup
-	errCh     chan error
+	mu          sync.Mutex
+	reconcileMu *sync.Mutex
+	started     bool
+	closed      bool
+	adminAddr   string
+	subAddr     string
+	cancel      context.CancelFunc
+	wg          sync.WaitGroup
+	errCh       chan error
 }
 
 type appDefaults struct {
@@ -228,6 +229,7 @@ func NewApp(cfg *config.Config, opts ...AppOption) (*App, error) {
 		cfg:                    cfgCopy,
 		logger:                 defaults.logger,
 		clock:                  defaults.clock,
+		reconcileMu:            &sync.Mutex{},
 		preAdminLn:             o.adminLn,
 		preSubLn:               o.subLn,
 		sessionCleanupInterval: defaults.sessionCleanupInterval,
@@ -443,6 +445,7 @@ func (a *App) initSyncAndUpstreams(o *appOptions, resolveIPs func(context.Contex
 		},
 		DefaultProbeURL: a.cfg.ProbeURL,
 		Now:             a.clock,
+		ReconcileMu:     a.sharedReconcileMu(),
 	})
 	if err != nil {
 		syncer.Close()
@@ -645,13 +648,20 @@ func (a *App) initHTTPServers(o *appOptions, resolveIPs func(context.Context, st
 	return nil
 }
 
+func (a *App) sharedReconcileMu() *sync.Mutex {
+	if a.reconcileMu == nil {
+		a.reconcileMu = &sync.Mutex{}
+	}
+	return a.reconcileMu
+}
+
 func (a *App) initAdminHTTPServer(o *appOptions, subPrefix string, resolveIPs func(context.Context, string) ([]netip.Addr, error)) (*http.Server, error) {
 	webFS, webEmbedded, err := resolveWebAssets(o)
 	if err != nil {
 		return nil, err
 	}
 
-	reconcileMu := &sync.Mutex{}
+	reconcileMu := a.sharedReconcileMu()
 	adminSrv, err := server.New(server.Config{
 		Store:            a.store,
 		Auth:             a.authMgr,

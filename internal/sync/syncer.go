@@ -462,7 +462,7 @@ func sortedChainHops(raw []xray.ChainHopConfig) []xray.ChainHopConfig {
 	return hops
 }
 
-func partitionEnabledNodes(nodes []store.Node) (exits, relays []store.Node, err error) {
+func partitionEnabledNodes(nodes []store.Node) (exits, relays, universal []store.Node, err error) {
 	for _, n := range nodes {
 		if !n.Enabled {
 			continue
@@ -472,13 +472,16 @@ func partitionEnabledNodes(nodes []store.Node) (exits, relays []store.Node, err 
 			exits = append(exits, n)
 		case xray.RoleRelay:
 			relays = append(relays, n)
+		case xray.RoleNode, "":
+			universal = append(universal, n)
 		default:
-			return nil, nil, fmt.Errorf("sync: node %q has unsupported role %q", n.Name, n.Role)
+			return nil, nil, nil, fmt.Errorf("sync: node %q has unsupported role %q", n.Name, n.Role)
 		}
 	}
 	sortNodesDeterministic(exits)
 	sortNodesDeterministic(relays)
-	return exits, relays, nil
+	sortNodesDeterministic(universal)
+	return exits, relays, universal, nil
 }
 
 func renderNodesForRole(state xray.ClusterState, nodes []store.Node, roleLabel, directSlotSig string) ([]renderedNodeConfig, error) {
@@ -547,11 +550,11 @@ func (s *ClusterSyncer) ReconcileCluster(ctx context.Context) error {
 		return s.pushTopoConfigsLocked(ctx, rendered)
 	}
 
-	exits, relays, err := partitionEnabledNodes(loaded.storeNodes)
+	exits, relays, universal, err := partitionEnabledNodes(loaded.storeNodes)
 	if err != nil {
 		return err
 	}
-	if len(exits) == 0 && len(relays) == 0 {
+	if len(exits) == 0 && len(relays) == 0 && len(universal) == 0 {
 		return nil
 	}
 
@@ -564,12 +567,19 @@ func (s *ClusterSyncer) ReconcileCluster(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	renderedUniversal, err := renderNodesForRole(loaded.state, universal, "node", "")
+	if err != nil {
+		return err
+	}
 
-	// Push ALL exit nodes BEFORE any relay node. Abort before relays if any exit fails.
+	// Push ALL exit nodes BEFORE any relay node, and abort cleanly before subsequent roles on error.
 	if err := s.pushConfigBatchLocked(ctx, renderedExits); err != nil {
 		return err
 	}
-	return s.pushConfigBatchLocked(ctx, renderedRelays)
+	if err := s.pushConfigBatchLocked(ctx, renderedRelays); err != nil {
+		return err
+	}
+	return s.pushConfigBatchLocked(ctx, renderedUniversal)
 }
 
 // SyncNode builds and pushes the Xray configuration for a single enabled node
@@ -626,6 +636,19 @@ func (s *ClusterSyncer) SyncUsersLive(ctx context.Context) error {
 	return s.syncUsersLiveLocked(ctx)
 }
 
+func roleSortRank(role string) int {
+	switch role {
+	case xray.RoleExit:
+		return 0
+	case xray.RoleRelay:
+		return 1
+	case xray.RoleNode, "":
+		return 2
+	default:
+		return 3
+	}
+}
+
 func collectSortedEnabledNodes(nodes []store.Node) []store.Node {
 	var enabled []store.Node
 	for _, n := range nodes {
@@ -633,10 +656,11 @@ func collectSortedEnabledNodes(nodes []store.Node) []store.Node {
 			enabled = append(enabled, n)
 		}
 	}
-	// Sync exits before relays in deterministic name order.
+	// Sync exits before relays before universal nodes in deterministic name order.
 	sort.Slice(enabled, func(i, j int) bool {
-		if enabled[i].Role != enabled[j].Role {
-			return enabled[i].Role == xray.RoleExit
+		ri, rj := roleSortRank(enabled[i].Role), roleSortRank(enabled[j].Role)
+		if ri != rj {
+			return ri < rj
 		}
 		if enabled[i].Name != enabled[j].Name {
 			return enabled[i].Name < enabled[j].Name
@@ -803,11 +827,11 @@ func (s *ClusterSyncer) ReconcileDrift(ctx context.Context) error {
 		return s.reconcileGraphDriftLocked(ctx, loaded)
 	}
 
-	exits, relays, err := partitionEnabledNodes(loaded.storeNodes)
+	exits, relays, universal, err := partitionEnabledNodes(loaded.storeNodes)
 	if err != nil {
 		return err
 	}
-	if len(exits) == 0 && len(relays) == 0 {
+	if len(exits) == 0 && len(relays) == 0 && len(universal) == 0 {
 		return nil
 	}
 
@@ -820,12 +844,24 @@ func (s *ClusterSyncer) ReconcileDrift(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	renderedUniversal, err := renderNodesForRole(loaded.state, universal, "node", "")
+	if err != nil {
+		return err
+	}
 
 	// Reconcile ALL exit nodes strictly BEFORE any relay node.
 	if err := s.reconcileDriftBatchLocked(ctx, loaded, renderedExits); err != nil {
 		return err
 	}
-	return s.reconcileDriftBatchLocked(ctx, loaded, renderedRelays)
+	relayErr := s.reconcileDriftBatchLocked(ctx, loaded, renderedRelays)
+	if errors.Is(relayErr, ErrProtectedInbound) {
+		return relayErr
+	}
+	nodeErr := s.reconcileDriftBatchLocked(ctx, loaded, renderedUniversal)
+	if errors.Is(nodeErr, ErrProtectedInbound) {
+		return nodeErr
+	}
+	return errors.Join(relayErr, nodeErr)
 }
 
 func (s *ClusterSyncer) reconcileGraphDriftLocked(ctx context.Context, loaded *loadedCluster) error {
@@ -1602,6 +1638,8 @@ func evaluateTransitOK(role string, health *proto.HealthResponse) bool {
 			}
 		}
 		return false
+	case xray.RoleNode, "":
+		return true
 	default:
 		return false
 	}
