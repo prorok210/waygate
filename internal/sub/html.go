@@ -18,7 +18,7 @@ const htmlPageCSS = `:root{color-scheme:light dark;--bg:#f3f5f9;--bg-accent:#e8e
 @media (prefers-color-scheme:dark){:root[data-theme="system"],:root:not([data-theme]){color-scheme:dark;--bg:#0b1120;--bg-accent:#111c36;--card:#111827;--surface:#1e293b;--text:#f8fafc;--muted:#94a3b8;--border:#293548;--accent:#3b82f6;--accent-hover:#60a5fa;--accent-text:#ffffff;--ok-bg:#052e16;--ok-fg:#86efac;--warn-bg:#451a03;--warn-fg:#fcd34d;--err-bg:#450a0a;--err-fg:#fca5a5;--banner-bg:#172554;--banner-fg:#bfdbfe;--banner-border:#1d4ed8}}
 *{box-sizing:border-box}
 body{margin:0;padding:24px 16px 40px;font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;background:radial-gradient(circle at top,var(--bg-accent) 0%,var(--bg) 55%);color:var(--text);line-height:1.5;min-height:100vh}
-.wrap{max-width:780px;margin:0 auto;display:grid;gap:16px}
+.wrap{max-width:800px;margin:0 auto;display:grid;gap:16px}
 .topbar{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap}
 .brand{display:grid;gap:4px}
 .brand-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
@@ -48,12 +48,12 @@ progress{width:100%;height:10px;margin-top:10px;accent-color:var(--accent)}
 .sub-actions{display:grid;gap:12px;min-width:0}
 .copy-row{display:flex;gap:8px;flex-wrap:wrap}
 .url-input{flex:1 1 220px;min-width:0;padding:10px 12px;border:1px solid var(--border);border-radius:10px;background:var(--surface);color:var(--text);font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:0.84rem}
-.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:9px 14px;border-radius:10px;border:1px solid var(--border);background:var(--surface);color:var(--text);text-decoration:none;font-size:0.88rem;font-weight:500;cursor:pointer;transition:border-color 0.15s ease,background 0.15s ease}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:9px 14px;border-radius:10px;border:1px solid var(--border);background:var(--surface);color:var(--text);text-decoration:none;font-size:0.88rem;font-weight:500;white-space:nowrap;cursor:pointer;transition:border-color 0.15s ease,background 0.15s ease}
 .btn:hover{border-color:var(--accent)}
 .btn-sm{padding:6px 10px;font-size:0.8rem;border-radius:8px}
 .btn-primary{background:var(--accent);border-color:var(--accent);color:var(--accent-text)}
 .btn-primary:hover{background:var(--accent-hover);border-color:var(--accent-hover)}
-.btn-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:8px}
+.btn-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:8px}
 .os-tabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:14px}
 .os-tab{padding:7px 13px;border-radius:999px;border:1px solid var(--border);background:var(--surface);color:var(--muted);font-size:0.85rem;font-weight:600;cursor:pointer}
 .os-tab.is-active{background:var(--accent);border-color:var(--accent);color:var(--accent-text)}
@@ -708,12 +708,12 @@ func buildOSTabs(deepLinks []HTMLDeepLink, enabledApps []string, lang string) []
 			ID:      spec.id,
 			Label:   spec.label,
 			Apps:    apps,
-			Step1EN: "1. Install one of the recommended apps for " + spec.label + ".",
-			Step1RU: "1. Установите одно из рекомендуемых приложений для " + spec.label + ".",
-			Step2EN: "2. Tap the app button above to import your subscription, or paste the copied link manually.",
-			Step2RU: "2. Нажмите кнопку приложения выше для импорта подписки или вставьте скопированную ссылку вручную.",
-			Step3EN: "3. Select a node and turn on the connection.",
-			Step3RU: "3. Выберите узел и включите подключение.",
+			Step1EN: "Install one of the recommended apps for " + spec.label + ".",
+			Step1RU: "Установите одно из рекомендуемых приложений для " + spec.label + ".",
+			Step2EN: "Tap the app button above to import your subscription, or paste the copied link manually.",
+			Step2RU: "Нажмите кнопку приложения выше для импорта подписки или вставьте скопированную ссылку вручную.",
+			Step3EN: "Select a node and turn on the connection.",
+			Step3RU: "Выберите узел и включите подключение.",
 		}
 		if lang == LangRU {
 			tab.Step1, tab.Step2, tab.Step3 = tab.Step1RU, tab.Step2RU, tab.Step3RU

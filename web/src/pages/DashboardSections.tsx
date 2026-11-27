@@ -9,6 +9,7 @@ import { AlertIcon, RefreshIcon, SettingsIcon } from "../components/Icons";
 import { TimeSeriesChart } from "../components/TimeSeriesChart";
 import { useI18n } from "../i18n";
 import { formatBps, formatBytes, formatDateTime, formatPercent } from "../utils/format";
+import { formatAlertSeverity, formatAlertState } from "./dashboardHelpers";
 
 function progressTone(pct: number): string {
   if (pct >= 90) {
@@ -316,7 +317,7 @@ export function DashboardAlertsAndAudit({
                       : "wg-badge-ok"
                   }`}
                 >
-                  {ev.state}
+                  {formatAlertState(ev.state, t)} · {formatAlertSeverity(ev.severity, t)}
                 </span>
               </li>
             ))}

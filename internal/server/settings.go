@@ -189,11 +189,15 @@ func (m *RuntimeSettingsManager) loadPersistedGeneral(ctx context.Context) error
 	if err := json.Unmarshal([]byte(row.ValueJSON), &saved); err != nil {
 		return fmt.Errorf("decode general app setting: %w", err)
 	}
+	subPrefix := saved.SubPrefix
+	if strings.TrimSpace(subPrefix) == "" {
+		subPrefix = m.general.SubPrefix
+	}
 	m.general = clustersync.GeneralSettings{
 		ProfileTitle:       saved.ProfileTitle,
 		ProfileUpdateHours: saved.ProfileUpdateHours,
 		SubBaseURL:         saved.SubBaseURL,
-		SubPrefix:          saved.SubPrefix,
+		SubPrefix:          subPrefix,
 		DefaultRelayLabel:  saved.DefaultRelayLabel,
 		DefaultExitLabel:   saved.DefaultExitLabel,
 	}
@@ -379,6 +383,9 @@ func validateGeneralSettingsRequest(req UpdateGeneralSettingsRequest) (clustersy
 		if err := validatePublicHTTPSOrigin(baseURL); err != nil {
 			return clustersync.GeneralSettings{}, fmt.Errorf("invalid sub_base_url: %w", err)
 		}
+	}
+	if strings.TrimSpace(req.SubPrefix) == "" {
+		return clustersync.GeneralSettings{}, errors.New("sub_prefix is required")
 	}
 	prefix, err := clustersync.NormalizeSubPrefix(req.SubPrefix)
 	if err != nil {

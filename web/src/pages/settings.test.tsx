@@ -66,6 +66,7 @@ describe("SettingsPage (all 6 tabs)", () => {
     );
     expect(html).toContain("General Settings");
     expect(html).toContain("Waygate Edge");
+    expect(html).toContain('max="720"');
     expect(html).toContain("placeholder");
     expect(html).toContain("1.4.0");
     expect(html).toContain("abc1234");

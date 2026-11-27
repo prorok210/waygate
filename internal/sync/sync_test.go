@@ -4172,4 +4172,22 @@ func TestThreeEntityModelAndDynamicSubProvider(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, sub.StatusDisabled, profDisabled.Status)
 	assert.Empty(t, profDisabled.Endpoints)
+
+	// Empty dynamic SubPrefix preserves static fallback prefix instead of emitting prefix-less URLs.
+	subProvFallback, err := NewSubProvider(SubProviderConfig{
+		Store:      st,
+		SubBaseURL: "https://sub-static.example.com",
+		SubPrefix:  "/sub",
+		Clock:      clock,
+		GeneralSettingsFunc: func() GeneralSettings {
+			return GeneralSettings{
+				SubBaseURL: "https://sub-dyn.example.com",
+				SubPrefix:  "",
+			}
+		},
+	})
+	require.NoError(t, err)
+	profFallback, err := subProvFallback.GetProfileByToken(ctx, subPhone.SubToken)
+	require.NoError(t, err)
+	assert.Equal(t, "https://sub-dyn.example.com/sub/"+subPhone.SubToken, profFallback.SubscriptionURL)
 }

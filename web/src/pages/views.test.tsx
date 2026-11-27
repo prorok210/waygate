@@ -711,6 +711,35 @@ describe("DashboardPage (Executive Overview) & MonitoringPage", () => {
     expect(html).toContain("Disk Usage %");
     expect(html).toContain("Alert Events");
     expect(html).toContain("Alert Rules");
+    expect(html).toContain("Firing · Warning");
+
+    const ruDashHtml = renderToStaticMarkup(
+      <I18nProvider initialLang="ru">
+        <DashboardPage
+          api={stubApi}
+          initialSummary={summary}
+          initialTimeseries={ts}
+          initialEvents={events}
+          initialAudit={audit}
+        />
+      </I18nProvider>
+    );
+    expect(ruDashHtml).toContain("Активен · Предупреждение");
+    expect(ruDashHtml).not.toContain(">firing<");
+
+    const ruMonHtml = renderToStaticMarkup(
+      <I18nProvider initialLang="ru">
+        <MonitoringPage
+          api={stubApi}
+          initialSummary={summary}
+          initialTimeseries={ts}
+          initialRules={rules}
+          initialEvents={events}
+        />
+      </I18nProvider>
+    );
+    expect(ruMonHtml).toContain("Активен · Предупреждение");
+    expect(ruMonHtml).not.toContain("· warning");
     expect(html).toContain('value="cert_expiry_days"');
     expect(ALERT_METRIC_LABELS.cert_expiry_days).toContain("Certificate");
     expect(METRIC_OPTIONS.some((opt) => opt.value === "cert_expiry_days")).toBe(true);

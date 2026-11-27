@@ -11,6 +11,31 @@ import type {
   TimeseriesRange
 } from "../api/types";
 import { fromDatetimeLocalValue, toDatetimeLocalValue } from "../utils/format";
+import type { TranslateFn } from "../i18n";
+
+export function formatAlertState(state: AlertEventDTO["state"], t: TranslateFn): string {
+  switch (state) {
+    case "firing":
+      return t("monitoring.state_firing");
+    case "resolved":
+      return t("monitoring.state_resolved");
+    default:
+      return state;
+  }
+}
+
+export function formatAlertSeverity(severity: AlertSeverity, t: TranslateFn): string {
+  switch (severity) {
+    case "info":
+      return t("monitoring.severity_info");
+    case "warning":
+      return t("monitoring.severity_warning");
+    case "critical":
+      return t("monitoring.severity_critical");
+    default:
+      return severity;
+  }
+}
 
 export const RANGES: TimeseriesRange[] = ["1h", "6h", "24h", "7d"];
 
