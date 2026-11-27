@@ -9,73 +9,73 @@
 - Приватный репозиторий `prorok210/waygate`, ветка `main`.
 - `AGENTS.md`, `README.md`, `docs/ARCHITECTURE.md`, `docs/ROADMAP.md`, `docs/SWARM_PLAYBOOK.md`.
 - Базовый компилируемый каркас Go (`cmd/waygated`, `cmd/waygate-agent`, `internal/version`) и TypeScript SPA (`web/` на React + TypeScript + Vite + `go:embed`).
-- Рабочий `Makefile` (`test`, `web-install`, `web-check`, `build`, `build-linux`, `gitleaks`, `check`, `hooks`) и `.gitleaks.toml`.
+- Рабочий `Makefile` (`help`, `web-install`, `web-build`, `web-check`, `web-e2e`, `test`, `lint`, `generate`, `generate-check`, `coverage`, `build`, `build-linux`, `gitleaks`, `check`, `hooks`, `clean`) и `.gitleaks.toml`.
 
 ---
 
-## Фаза 1 — Ядро Control Plane и Node Agent (замена Remnawave)
+## Фаза 1 — Ядро Control Plane и Node Agent *(выполнено — локально и в in-memory E2E)*
 
 **Цель:** полностью работающий backend + mTLS node-agent + нативная генерация Xray-конфигов + мультиформатные подписки (проверяется in-memory e2e-тестами `waygated <-> waygate-agent`).
 
 ### Параллельные workstreams (нулевое пересечение файлов)
 
-1. **`w1-proto-pki`** — `internal/proto/**`, `internal/pki/**`, `internal/crypto/**`
-   - Общие типы JSON-контракта `waygated <-> waygate-agent` (строгий `DisallowUnknownFields`, без утечек секретов).
-   - Внутренний ECDSA P-256 CA + выпуск/валидация mTLS-сертификатов (`waygated pki init`, генерация node cert с SAN `wg0`/loopback).
-   - Симметричное шифрование секретных столбцов SQLite (`XChaCha20-Poly1305` / `AES-256-GCM` + `0600` key file).
+1. **`w1-proto-pki`** — `internal/proto/**`, `internal/pki/**`, `internal/crypto/**` *(выполнено)*
+   - Общие типы JSON-контракта `waygated <-> waygate-agent` (строгий `DisallowUnknownFields`, без утечек секретов), включая `POST /agent/v1/probe/transit`.
+   - Внутренний ECDSA P-256 CA + выпуск/ротация/проверка mTLS-сертификатов (`waygated pki <init|issue-node|rotate-node|status>`, `SIGHUP` reload, `waygated reality keygen`).
+   - Симметричное шифрование секретных столбцов SQLite (`AES-256-GCM`, `v1:<base64>` + `0600` key file).
    - Unit-тесты + `-race`.
 
-2. **`w1-store-xray`** — `internal/store/**`, `internal/xray/**`
-   - SQLite WAL (`modernc.org/sqlite`) + версионированные миграции для всех таблиц из `docs/ARCHITECTURE.md` + атомарный бэкап (`VACUUM INTO`) + CRUD-репозитории (admins, sessions, nodes, users, slots, upstreams, metrics, alerts, ip_checks, providers, rotations, audit).
-   - Нативный генератор Xray-конфигов (`relay`, `exit` с `transit-v4/v6`, `exit_sni_mux` + `acceptProxyProtocol`, `self_steal` + `external` SNI с полной валидацией, конфигурируемые имена `Relay`/`Exit` + нумерация `1..N`, loopback gRPC API `127.0.0.1:10085`).
+2. **`w1-store-xray`** — `internal/store/**`, `internal/xray/**` *(выполнено)*
+   - SQLite WAL (`modernc.org/sqlite`) + версионированные миграции (`0001`–`0007`) + атомарный бэкап (`VACUUM INTO`) + CRUD-репозитории (admins, sessions, users/subscriptions 1:N, app_settings, nodes, external_gateways, chains/chain_hops/subscription_chains, legacy slots/upstreams, metrics, alerts, ip_checks, providers, rotations, audit).
+   - Нативный генератор Xray-конфигов (`node` + совместимость с `relay`/`exit`, `xhttp` и `vision`, `transit-v4/v6` и граф цепочек, `exit_sni_mux` + `acceptProxyProtocol`, `self_steal` + `external` SNI с полной валидацией, явная блокировка приватных CIDR/доменов без `geoip.dat`, loopback gRPC API `127.0.0.1:10085`).
    - Unit-тесты + `-race` (проверка fail-closed маршрутизации, запрета `blackhole` в подписках, валидации `external` dest, миграций и CRUD).
 
-3. **`w1-sub-formats`** — `internal/sub/**`
-   - Генератор подписок: `VLESS base64` (+ `Subscription-Userinfo`, `Profile-Title`, `Profile-Update-Interval`), `sing-box` JSON, `Clash / Mihomo` YAML, HTML-страница с встроенным SVG QR-кодом и кнопками импорта (Happ, v2rayNG, Hiddify, Streisand — без внешних ресурсов!).
+3. **`w1-sub-formats`** — `internal/sub/**` *(выполнено)*
+   - Генератор подписок: `VLESS base64` (+ `Subscription-Userinfo`, `Profile-Title`, `Profile-Update-Interval`), `sing-box` JSON (с авто-fallback в `vless` для XHTTP и заголовком `X-Waygate-Format-Warning` при явном `?format=singbox`), `Clash / Mihomo` YAML, `json` и настраиваемая HTML-страница (`sub_page_template_file`, встроенный SVG QR-код и кнопки импорта без внешних ресурсов).
    - Автоопределение формата по `User-Agent` / `Accept` + явный `?format=...`, обработка статусов (`disabled`, `expired`, `limited`).
-   - Изолированный HTTP handler для Subscription listener (`127.0.0.1:8091`, zero admin routes).
+   - Изолированный HTTP handler для Subscription listener (`127.0.0.1:8091`, zero admin routes, `GET`/`HEAD`, per-IP rate limit).
    - Unit-тесты всех форматов и security-границ.
 
-4. **`w1-agent`** — `internal/agent/**`, `cmd/waygate-agent/**`
-   - mTLS HTTP-сервер на `wg0`/loopback (TLS 1.3, `RequireAndVerifyClientCert`).
-   - Менеджер `xray`: `xray run -test`, атомарная подмена конфига, автооткат на `last-good.json`, клиент к Xray gRPC (`HandlerService` live add/remove users + `StatsService` трафик) с mockable интерфейсом для unit-тестов.
+4. **`w1-agent`** — `internal/agent/**`, `cmd/waygate-agent/**` *(выполнено)*
+   - mTLS HTTP-сервер на `wg0`/loopback (TLS 1.3, `RequireAndVerifyClientCert`, `--role node|exit|relay`, по умолчанию `node`).
+   - Менеджер `xray`: `xray run -test`, атомарная подмена конфига, автооткат на `xray-last-good.json` (fallback `last-good.json`, если `xray_last_good_path` не задан), клиент к Xray gRPC (`HandlerService` live add/remove users + `StatsService` трафик) с mockable интерфейсом для unit-тестов.
    - Сборщик системных метрик из `/proc` и `/sys` (CPU %, RAM, Net Rx/Tx, Disk, LoadAvg, Uptime) с unit-тестами на фикстурах `/proc`.
-   - On-demand upstream prober в изолированном временном процессе.
+   - On-demand upstream prober и межузловой transit prober (`POST /agent/v1/probe/transit`) в изолированном режиме.
 
-5. **Интеграция Фазы 1 (`w1-server-core`, после мержа #1–#4):** `internal/sync/**`, `internal/config/**`, `cmd/waygated/**`
-   - Связка `waygated`: загрузка конфига, синхронизатор с агентами (push config + live user sync + опрос трафика и сброс квот), запуск изолированного Subscription listener'а, CLI `waygated pki init` / `admin init` / `serve`.
+5. **Интеграция Фазы 1 (`w1-server-core`, после мержа #1–#4):** `internal/sync/**`, `internal/config/**`, `cmd/waygated/**` *(выполнено)*
+   - Связка `waygated`: загрузка конфига, синхронизатор с агентами (push config + live user sync + опрос трафика и сброс квот), запуск изолированного Subscription listener'а, CLI `waygated pki` / `reality` / `admin <init|reset-password>` / `backup` / `serve` + `SIGHUP` hot-reload.
    - Сквозной in-memory интеграционный тест `waygated <-> mTLS waygate-agent` (с mock Xray runner).
 
 ---
 
-## Фаза 2 — Безопасная авторизация, TypeScript Web UI, Мониторинг, Telegram и Upstreams
+## Фаза 2 — Безопасная авторизация, TypeScript Web UI, Мониторинг, Telegram и Upstreams *(выполнено — локально и в Playwright E2E)*
 
 **Цель:** полноценный единый приватный Web UI (`go:embed`) со всеми повседневными операциями + системный мониторинг и Telegram-алерты + управление `exit`-upstreams.
 
 ### Параллельные workstreams
 
-1. **`w2-auth-api`** — `internal/auth/**`, `internal/server/**`
-   - Argon2id пароли, сессии в SQLite (SHA-256 токены, `HttpOnly`/`SameSite=Strict`), CSRF-защита, rate-limiter логина, TOTP 2FA (RFC 6238 + recovery-коды), аудит-лог.
-   - Полный Admin REST API `/api/v1/*`: auth/2FA, nodes, users/subscriptions, metrics/timeseries, alert rules/events, upstreams/slots (probe/apply/rollback), audit log, health.
+1. **`w2-auth-api`** — `internal/auth/**`, `internal/server/**`, `docs/openapi.yaml` *(выполнено)*
+   - Argon2id пароли, сессии в SQLite (SHA-256 токены, `HttpOnly`/`SameSite=Strict`), CSRF-защита, rate-limiter логина, TOTP 2FA (RFC 6238 + recovery-коды), управление администраторами, runtime `app_settings`, аудит-лог.
+   - Полный Admin REST API `/api/v1/*` (63 пути в `docs/openapi.yaml` с контрактными тестами `kin-openapi` и проверкой типов `openapi-typescript`).
    - Интеграция `web.DistFS` (`go:embed`) на Admin listener (`127.0.0.1:8090`).
 
-2. **`w2-metrics-notify`** — `internal/metrics/**`, `internal/notify/**`
+2. **`w2-metrics-notify`** — `internal/metrics/**`, `internal/notify/**` *(выполнено)*
    - Фоновый коллектор системных метрик с агентов в `metric_samples` + retention cleanup.
-   - Движок пороговых алертов (CPU, RAM, сеть, диск, недоступность ноды/Xray, сбой транзита) с `duration_sec`, дедупликацией и mute.
+   - Движок пороговых алертов (CPU, RAM, сеть, диск, `node_down`, `xray_down`, `transit_down`, `ip_unhealthy`, `cert_expiry_days`) с `duration_sec`, дедупликацией и `muted_until`.
    - Telegram-бот (корректный парсинг Unix timestamp `int64`, алерты firing/resolved, read-only команды `/start`, `/help`, `/status`, `/nodes`, `/alerts`).
 
-3. **`w2-upstreams`** — `internal/upstream/**`
+3. **`w2-upstreams`** — `internal/upstream/**` *(выполнено)*
    - Парсер и fail-closed валидатор URI (`vless://`, `vmess://`, `trojan://`, `ss://`, `socks5://`, `http://`) и WireGuard-конфига (запрет loopback/private/вложенных цепочек).
-   - Оркестрация live-пробы через `exit`-агент, атомарное переключение слота `egress-1..N` с пересборкой `exit`/`relay` конфигов и откатом к предыдущей версии в 1 клик.
+   - Оркестрация live-пробы через агент, атомарное переключение и откат.
 
-4. **`w2-web-ui`** — `web/**`
-   - Чистый, быстрый TypeScript SPA (React + TypeScript + Vite) с тёмной/светлой темой, адаптивной версткой (удобно и с десктопа, и с телефона через VPN), без тяжёлых внешних зависимостей:
+4. **`w2-web-ui`** — `web/**` *(выполнено)*
+   - Чистый, быстрый TypeScript SPA (React + TypeScript + Vite) с тёмной/светлой темой, адаптивной версткой (EN/RU), без тяжёлых внешних runtime-зависимостей (`react`, `react-dom`):
      - Login + TOTP 2FA + настройка 2FA;
      - **Dashboard / Мониторинг:** карточки узлов + графики CPU / RAM / Network Rx-Tx / Disk (`1h`/`6h`/`24h`/`7d`) + активные алерты и редактирование порогов;
-     - **Пользователи и подписки:** таблица, быстрое создание/продление/лимит/отключение, мгновенная копия ссылки + QR-код + превью форматов;
-     - **Выходы / Upstreams:** список слотов, вставка URI или форма, кнопка «Проверить (probe)», «Применить», «Откатить»;
-     - **Узлы и аудит:** статус узлов, версия Xray, принудительный sync/restart, журнал действий.
-   - Unit/component тесты (`vitest`) + `tsc --noEmit` + `vite build`.
+     - **Пользователи и подписки:** модель 1:N, быстрое создание/продление/лимит/отключение, мгновенная копия ссылки + QR-код + превью форматов;
+     - **Шлюзы / Цепочки / Upstreams:** управление внешними шлюзами, визуальный конструктор цепочек и compat-вкладка слотов;
+     - **Узлы, Настройки и Аудит:** статус узлов, версия Xray, принудительный sync/restart, настройки страницы подписок/Telegram/админов/бэкапов, журнал действий.
+   - Unit/component тесты (`vitest`) + `tsc --noEmit` + `vite build` + Playwright Chromium E2E (`web/e2e/waygate.spec.ts`, 15 сценариев против собранного `bin/waygated`).
 
 ---
 
@@ -85,16 +85,24 @@
 
 ### Workstreams
 
-1. **`w3-ipmgmt-providers`** — `internal/ipmgmt/**`
-   - Мониторинг здоровья IPv4/IPv6 узлов (TCP/TLS/REALITY пробы, история в `ip_checks`, алерты при деградации).
-   - Единый интерфейс `Provider` + реализации:
-     - `manual` (универсальный режим для любого VPS-хостера);
-     - `hetzner` (Hetzner Cloud API);
-     - `cloudflare` (Cloudflare DNS A/AAAA);
-     - `sprintbox` (по официальной API-спецификации из `cp.sprintbox.ru`).
+1. **`w3-ipmgmt-providers`** — `internal/ipmgmt/**`, `cmd/waygate-provider-example/**` *(выполнено в репозитории; живые вызовы внешних API требуют проверки на стенде)*
+   - Мониторинг здоровья IPv4/IPv6 узлов (TCP/TLS/REALITY пробы, история в `ip_checks`, алерты `ip_unhealthy`).
+   - Единый интерфейс `Provider` (категории `vm` и `dns`) + встроенные реализации (`manual`, `hetzner`, `cloudflare`, `sprintbox` с настраиваемыми эндпоинтами) + загрузка внешних исполняемых плагинов из `providers_dir` по протоколу JSON-over-stdio v1 ([`docs/PROVIDER_PLUGINS.md`](PROVIDER_PLUGINS.md), пример `cmd/waygate-provider-example/main.go`).
    - Возобновляемый state-machine замены IP (`plan` → `gate` → `cutover` → `verify` / `rollback`) с персистенцией в `ip_rotations`.
-2. **`w3-web-ip-ui`** — `web/src/pages/IpManagement*`, `internal/server/ip_*`
-   - Вкладка «IP и провайдеры» в Web UI: статус каждого IP, история проверок, пошаговый мастер замены IP с предпросмотром плана и кнопкой отката.
-3. **`w3-vpn-stack-role`** *(в репозитории `prorok210/vpn-stack`, отдельный PR)*
+2. **`w3-web-ip-ui`** — `web/src/pages/IpProvidersPage.tsx`, `web/src/pages/IpProvidersSections.tsx`, `internal/server/handlers_ops.go` *(выполнено в репозитории)*
+   - Вкладка «IP и провайдеры» в Web UI: статус каждого IP, история проверок, управление `vm`/`dns`-провайдерами (включая плагины), пошаговый мастер замены IP с предпросмотром плана и кнопкой отката.
+3. **`w3-vpn-stack-role`** *(в процессе / во внешнем репозитории `prorok210/vpn-stack` и на 2-VM стенде)*
    - Дополнительная Ansible-роль `ansible/roles/waygate/` + `playbooks/waygate.yml` (деплой `waygated` + `waygate-agent` + нативный `xray` по `SHA256SUMS`, systemd hardening, стыковка с `base`, `overlay`, `cover_site`, `cp_proxy`, `sni_mux` и `verify`, без поломки существующего Remnawave-стека).
    - Живая runtime-обкатка на одноразовом 2-VM стенде.
+
+---
+
+## Фаза 4 — Универсальные узлы, многозвенные цепочки и дальнейшие шаги
+
+1. **Универсальные узлы, внешние шлюзы и многозвенные цепочки (`docs/CHAINS_ARCHITECTURE.md`, фазы 1–2)** *(выполнено в репозитории)*
+   - Миграция `0007_universal_nodes_and_chains.sql` (`role = 'node'`, `publish_ipv6`, `wg_ip`, `external_gateways`, `chains`, `chain_hops`, `subscription_chains`) с сохранением compat-слоя Phase 1.
+   - Графовый генератор `internal/xray/chains.go` (`1..4` хопа, `transit_family`: `ipv4`/`ipv6`/`wg0`, реверсный топологический порядок reconcile, учёт `#c<chainID>` строго на `hop_order = 0`).
+   - API `/api/v1/gateways*`, `/api/v1/chains*` (+ compat `/api/v1/slots*`), UI (`GatewaysPage.tsx`, `ChainsPage.tsx`) и Playwright E2E.
+2. **Оставшиеся задачи (дальнейшие шаги):**
+   - **Фаза 3 из [`docs/CHAINS_ARCHITECTURE.md`](CHAINS_ARCHITECTURE.md):** удаление compat-слоя `/api/v1/slots*` и legacy-таблиц/колонок (`upstreams`, `egress_slots`, `upstream_history`, `nodes.target_exit_node_id`, `nodes.relay_slot_ports_json`, `subscriptions.assigned_slot`, `subscriptions.allow_direct`) в отдельной очищающей миграции.
+   - **Внешний деплой и runtime-проверка на 2-VM стенде:** публикация роли в `prorok210/vpn-stack` и сквозная проверка с реальным `systemd`, бинарником `xray` + gRPC, `/proc`/`/sys`, `wg0`, `sni_mux :443` и живыми внешними API.
