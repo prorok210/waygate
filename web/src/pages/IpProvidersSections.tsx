@@ -15,6 +15,7 @@ import { Modal } from "../components/Modal";
 import { Select, type SelectOption } from "../components/Select";
 import { useI18n, type TranslateFn } from "../i18n";
 import { formatDateTime, formatRtt } from "../utils/format";
+import { formatNodeRole } from "./nodesAuditHelpers";
 import {
   BUILTIN_PROVIDER_CATALOG,
   canCutoverRotation,
@@ -90,7 +91,7 @@ export function NodeIpStatusStrip({
             <div key={node.id} className="wg-ip-chip">
               <div className="wg-ip-chip-head">
                 <strong>{node.name}</strong>
-                <span className="wg-badge wg-badge-info">{node.role}</span>
+                <span className="wg-badge wg-badge-info">{formatNodeRole(node.role, t)}</span>
               </div>
               <div className="wg-ip-chip-row">
                 <span className="wg-small wg-mono">{node.public_ipv4 || "—"}</span>
@@ -168,7 +169,7 @@ export function IpHealthSection({
             <article key={node.id} className="wg-card wg-card-compact">
               <div className="wg-card-header" style={{ marginBottom: 8 }}>
                 <strong>
-                  {node.name} ({node.role})
+                  {node.name} ({formatNodeRole(node.role, t)})
                 </strong>
                 <button
                   type="button"
@@ -301,7 +302,7 @@ export function RotationPlanForm(props: {
     ...props.nodes.map((n) => ({
       value: String(n.id),
       label: n.name,
-      badge: n.role
+      badge: formatNodeRole(n.role, t)
     }))
   ];
   const vmProviderOptions = buildProviderOptions(
@@ -862,6 +863,7 @@ export function ProviderModal({
   providerKind,
   providerConfig,
   submitting,
+  modalError = null,
   onNameChange,
   onKindChange,
   setProviderConfig,
@@ -875,6 +877,7 @@ export function ProviderModal({
   providerKind: ProviderKind;
   providerConfig: Record<string, string>;
   submitting: boolean;
+  modalError?: string | null;
   onNameChange: (val: string) => void;
   onKindChange: (kind: ProviderKind) => void;
   setProviderConfig: Dispatch<SetStateAction<Record<string, string>>>;
@@ -896,6 +899,11 @@ export function ProviderModal({
       onClose={onClose}
     >
       <form className="wg-form" onSubmit={onSubmit}>
+        {modalError ? (
+          <div className="wg-banner wg-banner-error" role="alert">
+            <span>{modalError}</span>
+          </div>
+        ) : null}
         <div className="wg-form-row">
           <div className="wg-field">
             <label htmlFor="wg-prov-name">{t("ip.fieldProviderName")}</label>

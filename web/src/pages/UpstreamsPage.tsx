@@ -228,6 +228,88 @@ async function createUpstreamInProfile(
   return { created, labelFailed };
 }
 
+function useAddUpstreamModal(
+  api: WaygateApiClient,
+  state: ReturnType<typeof useUpstreamsState>,
+  initialAddModalOpen: boolean
+) {
+  const { t } = useI18n();
+  const [addOpen, setAddOpen] = useState(initialAddModalOpen);
+  const [addModalError, setAddModalError] = useState<string | null>(null);
+  const [targetProfile, setTargetProfile] = useState(NEW_PROFILE_VALUE);
+  const [profileName, setProfileName] = useState("");
+  const [upstreamName, setUpstreamName] = useState("");
+  const [rawConfig, setRawConfig] = useState("");
+  const [creating, setCreating] = useState(false);
+
+  function openAddUpstream(slotNum?: number) {
+    setTargetProfile(slotNum && slotNum > 0 ? String(slotNum) : NEW_PROFILE_VALUE);
+    setProfileName("");
+    setUpstreamName("");
+    setRawConfig("");
+    setAddModalError(null);
+    setAddOpen(true);
+  }
+
+  async function handleAddUpstream(event: FormEvent) {
+    event.preventDefault();
+    setAddModalError(null);
+    const isNewProfile = targetProfile === NEW_PROFILE_VALUE;
+    if (!isNewProfile) {
+      const targetNum = Number(targetProfile);
+      if (!Number.isInteger(targetNum) || targetNum < 1) {
+        setAddModalError(t("upstreams.slotNumberError"));
+        return;
+      }
+    }
+    setCreating(true);
+    state.setError(null);
+    try {
+      const { created, labelFailed } = await createUpstreamInProfile(api, {
+        isNewProfile,
+        targetProfile,
+        knownSlots: state.slots,
+        profileName,
+        upstreamName,
+        rawConfig
+      });
+      setProfileName("");
+      setRawConfig("");
+      setUpstreamName("");
+      setAddOpen(false);
+      state.setNotice(
+        t(labelFailed ? "upstreams.createdLabelWarn" : "upstreams.createdNotice", {
+          name: created.name,
+          protocol: created.protocol
+        })
+      );
+      await state.loadSlots();
+    } catch (err) {
+      setAddModalError(err instanceof Error ? err.message : t("upstreams.loadError"));
+    } finally {
+      setCreating(false);
+    }
+  }
+
+  return {
+    addOpen,
+    setAddOpen,
+    addModalError,
+    setAddModalError,
+    targetProfile,
+    setTargetProfile,
+    profileName,
+    setProfileName,
+    upstreamName,
+    setUpstreamName,
+    rawConfig,
+    setRawConfig,
+    creating,
+    openAddUpstream,
+    handleAddUpstream
+  };
+}
+
 export function UpstreamsPage({
   api,
   initialSlots,
@@ -235,55 +317,9 @@ export function UpstreamsPage({
 }: UpstreamsPageProps) {
   const { t } = useI18n();
   const state = useUpstreamsState(api, initialSlots);
-  const [addOpen, setAddOpen] = useState(initialAddModalOpen);
-  const [targetProfile, setTargetProfile] = useState(NEW_PROFILE_VALUE);
-  const [profileName, setProfileName] = useState("");
-  const [upstreamName, setUpstreamName] = useState("");
-  const [rawConfig, setRawConfig] = useState("");
   const [runProbeOnApply, setRunProbeOnApply] = useState(true);
   const actions = useSlotActions(api, state, runProbeOnApply);
-
-  function openAddUpstream(slotNum?: number) {
-    setTargetProfile(slotNum && slotNum > 0 ? String(slotNum) : NEW_PROFILE_VALUE);
-    setProfileName("");
-    setUpstreamName("");
-    setRawConfig("");
-    setAddOpen(true);
-  }
-
-  async function handleAddUpstream(event: FormEvent) {
-    event.preventDefault();
-    const isNewProfile = targetProfile === NEW_PROFILE_VALUE;
-    if (!isNewProfile) {
-      const targetNum = Number(targetProfile);
-      if (!Number.isInteger(targetNum) || targetNum < 1) {
-        state.setError(t("upstreams.slotNumberError"));
-        return;
-      }
-    }
-    await state.runBusyAction(
-      "create",
-      async () => {
-        const { created, labelFailed } = await createUpstreamInProfile(api, {
-          isNewProfile,
-          targetProfile,
-          knownSlots: state.slots,
-          profileName,
-          upstreamName,
-          rawConfig
-        });
-        setProfileName("");
-        setRawConfig("");
-        setUpstreamName("");
-        setAddOpen(false);
-        return t(labelFailed ? "upstreams.createdLabelWarn" : "upstreams.createdNotice", {
-          name: created.name,
-          protocol: created.protocol
-        });
-      },
-      t("upstreams.loadError")
-    );
-  }
+  const modal = useAddUpstreamModal(api, state, initialAddModalOpen);
 
   return (
     <>
@@ -322,7 +358,7 @@ export function UpstreamsPage({
               type="button"
               className="wg-btn wg-btn-primary wg-btn-sm"
               disabled={state.loading}
-              onClick={() => openAddUpstream()}
+              onClick={() => modal.openAddUpstream()}
             >
               <PlusIcon size={14} />
               {t("upstreams.addUpstream")}
@@ -341,7 +377,7 @@ export function UpstreamsPage({
                 probeMap={state.probeMap}
                 busyKey={state.busyKey}
                 onRenameLabel={actions.handleRenameLabel}
-                onAddUpstream={openAddUpstream}
+                onAddUpstream={modal.openAddUpstream}
                 onSwitchMode={actions.handleSwitchMode}
                 onRollback={actions.handleRollback}
                 onProbe={actions.handleProbe}
@@ -354,19 +390,23 @@ export function UpstreamsPage({
       </section>
 
       <AddUpstreamModal
-        open={addOpen}
+        open={modal.addOpen}
         slots={state.slots}
-        targetProfile={targetProfile}
-        profileName={profileName}
-        upstreamName={upstreamName}
-        rawConfig={rawConfig}
-        submitting={state.busyKey === "create"}
-        onTargetProfileChange={setTargetProfile}
-        onProfileNameChange={setProfileName}
-        onUpstreamNameChange={setUpstreamName}
-        onRawConfigChange={setRawConfig}
-        onClose={() => setAddOpen(false)}
-        onSubmit={(event) => void handleAddUpstream(event)}
+        targetProfile={modal.targetProfile}
+        profileName={modal.profileName}
+        upstreamName={modal.upstreamName}
+        rawConfig={modal.rawConfig}
+        submitting={modal.creating || state.busyKey === "create"}
+        modalError={modal.addModalError}
+        onTargetProfileChange={modal.setTargetProfile}
+        onProfileNameChange={modal.setProfileName}
+        onUpstreamNameChange={modal.setUpstreamName}
+        onRawConfigChange={modal.setRawConfig}
+        onClose={() => {
+          modal.setAddModalError(null);
+          modal.setAddOpen(false);
+        }}
+        onSubmit={(event) => void modal.handleAddUpstream(event)}
       />
     </>
   );

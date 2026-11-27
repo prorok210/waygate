@@ -489,12 +489,14 @@ function useAlertRuleActions(
   const { t } = useI18n();
   const [ruleModalOpen, setRuleModalOpen] = useState(initialRuleModalOpen);
   const [ruleForm, setRuleForm] = useState<RuleFormState>(emptyRuleForm());
+  const [ruleModalError, setRuleModalError] = useState<string | null>(null);
   const [savingRule, setSavingRule] = useState(false);
 
   async function handleSaveRule(event: FormEvent) {
     event.preventDefault();
     setSavingRule(true);
     setError(null);
+    setRuleModalError(null);
     const payload = buildAlertRulePayload(ruleForm);
     try {
       if (ruleForm.id === null) {
@@ -507,7 +509,7 @@ function useAlertRuleActions(
       setRuleModalOpen(false);
       await loadMonitoring();
     } catch (err) {
-      setError(err instanceof Error ? err.message : t("monitoring.ruleSaveError"));
+      setRuleModalError(err instanceof Error ? err.message : t("monitoring.ruleSaveError"));
     } finally {
       setSavingRule(false);
     }
@@ -556,6 +558,8 @@ function useAlertRuleActions(
     setRuleModalOpen,
     ruleForm,
     setRuleForm,
+    ruleModalError,
+    setRuleModalError,
     savingRule,
     handleSaveRule,
     handleQuickMute,
@@ -636,10 +640,12 @@ export function MonitoringPage(props: MonitoringPageProps) {
           rules={state.rules}
           onCreate={() => {
             ruleActions.setRuleForm(emptyRuleForm());
+            ruleActions.setRuleModalError(null);
             ruleActions.setRuleModalOpen(true);
           }}
           onEdit={(rule) => {
             ruleActions.setRuleForm(ruleToFormState(rule));
+            ruleActions.setRuleModalError(null);
             ruleActions.setRuleModalOpen(true);
           }}
           onQuickMute={(rule, hours) => void ruleActions.handleQuickMute(rule, hours)}
@@ -652,8 +658,12 @@ export function MonitoringPage(props: MonitoringPageProps) {
         open={ruleActions.ruleModalOpen}
         ruleForm={ruleActions.ruleForm}
         saving={ruleActions.savingRule}
+        modalError={ruleActions.ruleModalError}
         onChange={ruleActions.setRuleForm}
-        onClose={() => ruleActions.setRuleModalOpen(false)}
+        onClose={() => {
+          ruleActions.setRuleModalError(null);
+          ruleActions.setRuleModalOpen(false);
+        }}
         onSubmit={(event) => void ruleActions.handleSaveRule(event)}
       />
     </>

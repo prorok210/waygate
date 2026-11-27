@@ -7,9 +7,18 @@ import type {
   AlertRuleInput,
   AuditFilterParams,
   AuditLogDTO,
+  ChainCreateInput,
+  ChainDTO,
+  ChainPatchInput,
+  ChainProbeInput,
+  ChainProbeResultDTO,
   ChangePasswordInput,
   ChangePasswordResponse,
   ErrorEnvelope,
+  GatewayCreateInput,
+  GatewayDTO,
+  GatewayPatchInput,
+  GatewayProbeInput,
   GeneralSettingsDTO,
   GeneralSettingsInput,
   HealthResponse,
@@ -25,6 +34,7 @@ import type {
   NodeDTO,
   NodePatchInput,
   NodeRestartResponse,
+  NodeRole,
   NodeSyncResponse,
   NotifyTestResponse,
   OkResponse,
@@ -75,6 +85,17 @@ export interface ApiClientOptions {
   baseUrl?: string;
   fetchImpl?: typeof fetch;
   onUnauthorized?: () => void;
+  onSyncWarning?: (warning: string) => void;
+}
+
+export interface ApiRequestOptions {
+  skipAuthRedirect?: boolean;
+  onSyncWarning?: (warning: string) => void;
+}
+
+export interface ApiMutationResult<T> {
+  data: T;
+  syncWarning: string | null;
 }
 
 const UNSAFE_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
@@ -189,7 +210,9 @@ export function readCookie(name: string, cookieSource?: string): string | null {
   return null;
 }
 
-function buildQuery(params: Record<string, string | number | undefined | null>): string {
+function buildQuery(
+  params: Record<string, string | number | boolean | undefined | null>
+): string {
   const qs = new URLSearchParams();
   for (const [k, v] of Object.entries(params)) {
     if (v !== undefined && v !== null && v !== "") {
@@ -204,16 +227,22 @@ export class WaygateApiClient {
   private readonly baseUrl: string;
   private readonly fetchImpl: typeof fetch;
   private onUnauthorized?: () => void;
+  private onSyncWarning?: (warning: string) => void;
   private csrfToken: string | null = null;
 
   constructor(options: ApiClientOptions = {}) {
     this.baseUrl = (options.baseUrl ?? "").replace(/\/$/, "");
     this.fetchImpl = options.fetchImpl ?? ((...args) => globalThis.fetch(...args));
     this.onUnauthorized = options.onUnauthorized;
+    this.onSyncWarning = options.onSyncWarning;
   }
 
   setUnauthorizedHandler(handler?: () => void): void {
     this.onUnauthorized = handler;
+  }
+
+  setSyncWarningHandler(handler?: (warning: string) => void): void {
+    this.onSyncWarning = handler;
   }
 
   setCsrfToken(token: string | null): void {
@@ -259,21 +288,40 @@ export class WaygateApiClient {
     return { code, message };
   }
 
-  private async request<T>(
+  private extractSyncWarning(response: Response, opts?: ApiRequestOptions): string | null {
+    const rawSyncWarning = response.headers?.get?.("X-Waygate-Sync-Warning")?.trim() ?? "";
+    const syncWarning = rawSyncWarning || null;
+    if (syncWarning) {
+      opts?.onSyncWarning?.(syncWarning);
+      this.onSyncWarning?.(syncWarning);
+    }
+    return syncWarning;
+  }
+
+  private async readResponsePayload(response: Response): Promise<unknown> {
+    const contentType = response.headers.get("content-type") ?? "";
+    if (contentType.includes("application/json")) {
+      try {
+        return await response.json();
+      } catch {
+        return null;
+      }
+    }
+    const text = await response.text();
+    return text ? { error: text } : null;
+  }
+
+  private async requestWithMeta<T>(
     method: string,
     path: string,
     body?: unknown,
-    opts?: { skipAuthRedirect?: boolean }
-  ): Promise<T> {
+    opts?: ApiRequestOptions
+  ): Promise<ApiMutationResult<T>> {
     const upperMethod = method.toUpperCase();
-    const headers: Record<string, string> = {
-      Accept: "application/json"
-    };
-
+    const headers: Record<string, string> = { Accept: "application/json" };
     if (body !== undefined || JSON_BODY_METHODS.has(upperMethod)) {
       headers["Content-Type"] = "application/json";
     }
-
     if (UNSAFE_METHODS.has(upperMethod)) {
       const csrf = this.getCsrfToken();
       if (csrf) {
@@ -288,10 +336,6 @@ export class WaygateApiClient {
       body: body !== undefined ? JSON.stringify(body) : undefined
     });
 
-    if (response.status === 204) {
-      return undefined as T;
-    }
-
     if (!response.ok) {
       const { code, message } = await this.parseErrorResponse(response);
       if (response.status === 401 && !opts?.skipAuthRedirect) {
@@ -301,21 +345,22 @@ export class WaygateApiClient {
       throw new ApiError(response.status, code, message);
     }
 
-    const contentType = response.headers.get("content-type") ?? "";
-    const isJson = contentType.includes("application/json");
-    let payload: unknown = null;
-    if (isJson) {
-      try {
-        payload = await response.json();
-      } catch {
-        payload = null;
-      }
-    } else {
-      const text = await response.text();
-      payload = text ? { error: text } : null;
+    const syncWarning = this.extractSyncWarning(response, opts);
+    if (response.status === 204) {
+      return { data: undefined as T, syncWarning };
     }
+    const payload = await this.readResponsePayload(response);
+    return { data: payload as T, syncWarning };
+  }
 
-    return payload as T;
+  private async request<T>(
+    method: string,
+    path: string,
+    body?: unknown,
+    opts?: ApiRequestOptions
+  ): Promise<T> {
+    const res = await this.requestWithMeta<T>(method, path, body, opts);
+    return res.data;
   }
 
   // Health & Auth
@@ -472,16 +517,41 @@ export class WaygateApiClient {
     return this.request<UserDetailDTO>("GET", `/api/v1/users/${id}`);
   }
 
-  createUser(input: UserCreateInput): Promise<UserDetailDTO> {
-    return this.request<UserDetailDTO>("POST", "/api/v1/users", input);
+  createUser(
+    input: UserCreateInput,
+    opts?: { onSyncWarning?: (warning: string) => void }
+  ): Promise<UserDetailDTO> {
+    return this.request<UserDetailDTO>("POST", "/api/v1/users", input, opts);
   }
 
-  updateUser(id: number, input: UserPatchInput): Promise<UserDetailDTO> {
-    return this.request<UserDetailDTO>("PATCH", `/api/v1/users/${id}`, input);
+  createUserWithMeta(input: UserCreateInput): Promise<ApiMutationResult<UserDetailDTO>> {
+    return this.requestWithMeta<UserDetailDTO>("POST", "/api/v1/users", input);
   }
 
-  deleteUser(id: number): Promise<OkResponse> {
-    return this.request<OkResponse>("DELETE", `/api/v1/users/${id}`);
+  updateUser(
+    id: number,
+    input: UserPatchInput,
+    opts?: { onSyncWarning?: (warning: string) => void }
+  ): Promise<UserDetailDTO> {
+    return this.request<UserDetailDTO>("PATCH", `/api/v1/users/${id}`, input, opts);
+  }
+
+  updateUserWithMeta(
+    id: number,
+    input: UserPatchInput
+  ): Promise<ApiMutationResult<UserDetailDTO>> {
+    return this.requestWithMeta<UserDetailDTO>("PATCH", `/api/v1/users/${id}`, input);
+  }
+
+  deleteUser(
+    id: number,
+    opts?: { onSyncWarning?: (warning: string) => void }
+  ): Promise<OkResponse> {
+    return this.request<OkResponse>("DELETE", `/api/v1/users/${id}`, undefined, opts);
+  }
+
+  deleteUserWithMeta(id: number): Promise<ApiMutationResult<OkResponse>> {
+    return this.requestWithMeta<OkResponse>("DELETE", `/api/v1/users/${id}`);
   }
 
   listSubscriptions(params?: {
@@ -503,16 +573,47 @@ export class WaygateApiClient {
     return this.request<SubscriptionDTO>("GET", `/api/v1/subscriptions/${id}`);
   }
 
-  createSubscription(input: SubscriptionCreateInput): Promise<SubscriptionDTO> {
-    return this.request<SubscriptionDTO>("POST", "/api/v1/subscriptions", input);
+  createSubscription(
+    input: SubscriptionCreateInput,
+    opts?: { onSyncWarning?: (warning: string) => void }
+  ): Promise<SubscriptionDTO> {
+    return this.request<SubscriptionDTO>("POST", "/api/v1/subscriptions", input, opts);
   }
 
-  updateSubscription(id: number, input: SubscriptionPatchInput): Promise<SubscriptionDTO> {
-    return this.request<SubscriptionDTO>("PATCH", `/api/v1/subscriptions/${id}`, input);
+  createSubscriptionWithMeta(
+    input: SubscriptionCreateInput
+  ): Promise<ApiMutationResult<SubscriptionDTO>> {
+    return this.requestWithMeta<SubscriptionDTO>("POST", "/api/v1/subscriptions", input);
   }
 
-  deleteSubscription(id: number): Promise<OkResponse> {
-    return this.request<OkResponse>("DELETE", `/api/v1/subscriptions/${id}`);
+  updateSubscription(
+    id: number,
+    input: SubscriptionPatchInput,
+    opts?: { onSyncWarning?: (warning: string) => void }
+  ): Promise<SubscriptionDTO> {
+    return this.request<SubscriptionDTO>("PATCH", `/api/v1/subscriptions/${id}`, input, opts);
+  }
+
+  updateSubscriptionWithMeta(
+    id: number,
+    input: SubscriptionPatchInput
+  ): Promise<ApiMutationResult<SubscriptionDTO>> {
+    return this.requestWithMeta<SubscriptionDTO>(
+      "PATCH",
+      `/api/v1/subscriptions/${id}`,
+      input
+    );
+  }
+
+  deleteSubscription(
+    id: number,
+    opts?: { onSyncWarning?: (warning: string) => void }
+  ): Promise<OkResponse> {
+    return this.request<OkResponse>("DELETE", `/api/v1/subscriptions/${id}`, undefined, opts);
+  }
+
+  deleteSubscriptionWithMeta(id: number): Promise<ApiMutationResult<OkResponse>> {
+    return this.requestWithMeta<OkResponse>("DELETE", `/api/v1/subscriptions/${id}`);
   }
 
   rotateSubscriptionToken(id: number): Promise<SubscriptionDTO> {
@@ -533,6 +634,10 @@ export class WaygateApiClient {
   // Slots & Upstreams
   listSlots(): Promise<ListEnvelope<SlotDTO>> {
     return this.request<ListEnvelope<SlotDTO>>("GET", "/api/v1/slots");
+  }
+
+  getSlot(slot: number): Promise<SlotDTO> {
+    return this.request<SlotDTO>("GET", `/api/v1/slots/${slot}`);
   }
 
   updateSlotLabel(slot: number, label: string): Promise<SlotDTO> {
@@ -563,9 +668,73 @@ export class WaygateApiClient {
     return this.request<SlotDTO>("POST", `/api/v1/slots/${slot}/rollback`, {});
   }
 
+  // External Gateways
+  listGateways(): Promise<ListEnvelope<GatewayDTO>> {
+    return this.request<ListEnvelope<GatewayDTO>>("GET", "/api/v1/gateways");
+  }
+
+  getGateway(id: number): Promise<GatewayDTO> {
+    return this.request<GatewayDTO>("GET", `/api/v1/gateways/${id}`);
+  }
+
+  createGateway(input: GatewayCreateInput): Promise<GatewayDTO> {
+    return this.request<GatewayDTO>("POST", "/api/v1/gateways", input);
+  }
+
+  updateGateway(id: number, input: GatewayPatchInput): Promise<GatewayDTO> {
+    return this.request<GatewayDTO>("PATCH", `/api/v1/gateways/${id}`, input);
+  }
+
+  deleteGateway(id: number): Promise<OkResponse> {
+    return this.request<OkResponse>("DELETE", `/api/v1/gateways/${id}`);
+  }
+
+  probeGateway(id: number, input?: GatewayProbeInput): Promise<ProbeResultDTO> {
+    return this.request<ProbeResultDTO>("POST", `/api/v1/gateways/${id}/probe`, input ?? {});
+  }
+
+  // Multi-Hop Chains
+  listChains(): Promise<ListEnvelope<ChainDTO>> {
+    return this.request<ListEnvelope<ChainDTO>>("GET", "/api/v1/chains");
+  }
+
+  getChain(id: number): Promise<ChainDTO> {
+    return this.request<ChainDTO>("GET", `/api/v1/chains/${id}`);
+  }
+
+  createChain(input: ChainCreateInput): Promise<ChainDTO> {
+    return this.request<ChainDTO>("POST", "/api/v1/chains", input);
+  }
+
+  updateChain(id: number, input: ChainPatchInput): Promise<ChainDTO> {
+    return this.request<ChainDTO>("PATCH", `/api/v1/chains/${id}`, input);
+  }
+
+  deleteChain(id: number): Promise<OkResponse> {
+    return this.request<OkResponse>("DELETE", `/api/v1/chains/${id}`);
+  }
+
+  probeChain(id: number, input?: ChainProbeInput): Promise<ChainProbeResultDTO> {
+    return this.request<ChainProbeResultDTO>(
+      "POST",
+      `/api/v1/chains/${id}/probe`,
+      input ?? {}
+    );
+  }
+
   // Nodes & Audit
-  listNodes(): Promise<ListEnvelope<NodeDTO>> {
-    return this.request<ListEnvelope<NodeDTO>>("GET", "/api/v1/nodes");
+  listNodes(params?: { role?: NodeRole; enabled?: boolean }): Promise<ListEnvelope<NodeDTO>> {
+    return this.request<ListEnvelope<NodeDTO>>(
+      "GET",
+      `/api/v1/nodes${buildQuery({
+        role: params?.role,
+        enabled: params?.enabled
+      })}`
+    );
+  }
+
+  getNode(id: number): Promise<NodeDTO> {
+    return this.request<NodeDTO>("GET", `/api/v1/nodes/${id}`);
   }
 
   createNode(input: NodeCreateInput): Promise<NodeDTO> {
@@ -688,8 +857,17 @@ export class WaygateApiClient {
     return this.request<OkResponse>("DELETE", `/api/v1/providers/${id}`);
   }
 
-  listIpRotations(): Promise<ListEnvelope<IPRotationDTO>> {
-    return this.request<ListEnvelope<IPRotationDTO>>("GET", "/api/v1/ip/rotations");
+  listIpRotations(params?: {
+    node_id?: number;
+    limit?: number;
+  }): Promise<ListEnvelope<IPRotationDTO>> {
+    return this.request<ListEnvelope<IPRotationDTO>>(
+      "GET",
+      `/api/v1/ip/rotations${buildQuery({
+        node_id: params?.node_id,
+        limit: params?.limit
+      })}`
+    );
   }
 
   planIpRotation(input: IPRotationPlanInput): Promise<IPRotationDTO> {

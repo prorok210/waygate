@@ -3578,11 +3578,14 @@ components:
         - public_ipv4
         - public_ipv6
         - public_domain
+        - publish_ipv6
+        - wg_ip
         - reality_mode
         - reality_sni
         - reality_dest
         - cover_tls_port
         - exit_sni_mux
+        - behind_sni_mux
         - direct_port
         - transit_port
         - relay_slot_ports
@@ -4039,6 +4042,8 @@ components:
         - expire_at
         - assigned_slot
         - allow_direct
+        - chain_ids
+        - chains
         - note
         - created_at
         - updated_at
@@ -5536,6 +5541,10 @@ components:
           maxLength: 2048
           example: https://telegram.example.com
 
+    SubPageAppId:
+      type: string
+      enum: ["happ", "v2rayng", "hiddify", "streisand", "shadowrocket", "clash"]
+
     SubscriptionPageSettingsDTO:
       type: object
       required:
@@ -5567,7 +5576,7 @@ components:
         enabled_apps:
           type: array
           items:
-            type: string
+            $ref: "#/components/schemas/SubPageAppId"
         custom_template_enabled:
           type: boolean
         custom_template_html:
@@ -5593,15 +5602,17 @@ components:
           description: Optional announcement banner (trimmed; all ASCII control characters `< 0x20` or `0x7f`, including `\n` and `\t`, rejected).
         default_lang:
           type: string
+          enum: ["", "en", "ru"]
           description: Default landing page language (`""` defaults to `"en"`; allowed values `"en"`, `"ru"`).
         default_theme:
           type: string
+          enum: ["", "system", "dark", "light"]
           description: Default landing page theme (`""` defaults to `"system"`; allowed values `"system"`, `"dark"`, `"light"`).
         enabled_apps:
           type: array
           description: Enabled client app cards (`happ`, `v2rayng`, `hiddify`, `streisand`, `shadowrocket`, `clash`); passing `[]` resets to all 6 apps.
           items:
-            type: string
+            $ref: "#/components/schemas/SubPageAppId"
         custom_template_enabled:
           type: boolean
         custom_template_html:

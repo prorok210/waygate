@@ -70,6 +70,7 @@ import type {
   SlotApplyInput,
   SlotDTO,
   SlotMode,
+  SubPageAppId,
   SubscriptionCreateInput,
   SubscriptionChainDTO,
   SubscriptionDTO,
@@ -142,6 +143,7 @@ type ParityChecks = [
   AssertParity<ProviderFieldType, Schemas["ProviderFieldType"], "ProviderFieldType">,
   AssertParity<IPFamily, Schemas["IPFamily"], "IPFamily">,
   AssertParity<IPRotationState, Schemas["IPRotationState"], "IPRotationState">,
+  AssertParity<SubPageAppId, Schemas["SubPageAppId"], "SubPageAppId">,
 
   // Common & Auth DTOs
   AssertParity<ErrorEnvelope, Schemas["ErrorEnvelope"], "ErrorEnvelope">,

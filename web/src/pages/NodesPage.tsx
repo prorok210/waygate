@@ -9,6 +9,7 @@ import {
   createNodeModalController,
   emptyNodeForm,
   nodeToFormState,
+  parseOptionalNodePort,
   parseRelaySlotPortsInput,
   type NodeFormState
 } from "./nodesAuditHelpers";
@@ -127,6 +128,23 @@ function useNodeModalAndActions(
     event.preventDefault();
     data.setError(null);
     setModalError(null);
+    const portChecks: Array<{ label: string; raw: string }> = [
+      { label: t("nodes.fieldDirectPort"), raw: nodeForm.direct_port },
+      { label: t("nodes.fieldTransitPort"), raw: nodeForm.transit_port }
+    ];
+    if (nodeForm.reality_mode !== "external") {
+      portChecks.unshift({ label: t("nodes.fieldCoverPort"), raw: nodeForm.cover_tls_port });
+    }
+    for (const check of portChecks) {
+      const parsedPort = parseOptionalNodePort(check.raw);
+      if (
+        parsedPort !== undefined &&
+        (!Number.isInteger(parsedPort) || parsedPort < 1 || parsedPort > 65535)
+      ) {
+        setModalError(t("nodes.portRangeError", { field: check.label }));
+        return;
+      }
+    }
     const parsed = parseRelaySlotPortsInput(nodeForm.relay_slot_ports, t);
     if (parsed.error) {
       setModalError(t("nodes.slotPortsInvalid", { detail: parsed.error }));

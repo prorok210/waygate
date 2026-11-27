@@ -10,17 +10,25 @@ const noopApi = new WaygateApiClient({
   fetchImpl: () => Promise.resolve(new Response("{}", { status: 200 }))
 });
 
-function collectLeafKeys(obj: Record<string, unknown>, prefix = ""): string[] {
-  const keys: string[] = [];
-  for (const [k, v] of Object.entries(obj)) {
+function collectLeafValues(obj: object, prefix = ""): Array<{ key: string; value: string }> {
+  const entries: Array<{ key: string; value: string }> = [];
+  for (const [k, v] of Object.entries(obj) as Array<[string, unknown]>) {
     const full = prefix ? `${prefix}.${k}` : k;
     if (typeof v === "string") {
-      keys.push(full);
+      entries.push({ key: full, value: v });
     } else if (typeof v === "object" && v !== null) {
-      keys.push(...collectLeafKeys(v as Record<string, unknown>, full));
+      entries.push(...collectLeafValues(v, full));
     }
   }
-  return keys.sort();
+  return entries.sort((a, b) => a.key.localeCompare(b.key));
+}
+
+function collectLeafKeys(obj: object, prefix = ""): string[] {
+  return collectLeafValues(obj, prefix).map((e) => e.key);
+}
+
+function extractPlaceholders(text: string): string[] {
+  return Array.from(text.matchAll(/\{\{[^}]+\}\}/g), (m) => m[0]).sort();
 }
 
 describe("App shell & i18n", () => {
@@ -67,6 +75,8 @@ describe("App shell & i18n", () => {
     expect(enHtml).toContain("Dashboard");
     expect(enHtml).toContain("Monitoring");
     expect(enHtml).toContain("Users &amp; Subscriptions");
+    expect(enHtml).toContain("Gateways");
+    expect(enHtml).toContain("Chains");
     expect(enHtml).toContain("Egress &amp; Upstreams");
     expect(enHtml).toContain("Nodes");
     expect(enHtml).toContain("IP &amp; Providers");
@@ -88,6 +98,8 @@ describe("App shell & i18n", () => {
       />
     );
     expect(ruHtml).toContain("Журнал аудита");
+    expect(ruHtml).toContain("Шлюзы");
+    expect(ruHtml).toContain("Цепочки");
     expect(ruHtml).toContain("Тёмная");
     expect(ruHtml).toContain("без 2FA");
     expect(ruHtml).toContain("is-collapsed");
@@ -96,9 +108,14 @@ describe("App shell & i18n", () => {
   });
 
   it("keeps EN and RU translation dictionaries 100% aligned and persists language in localStorage", () => {
-    expect(collectLeafKeys(en as unknown as Record<string, unknown>)).toEqual(
-      collectLeafKeys(ru as unknown as Record<string, unknown>)
-    );
+    expect(collectLeafKeys(en)).toEqual(collectLeafKeys(ru));
+    const enLeaves = collectLeafValues(en);
+    const ruMap = new Map(collectLeafValues(ru).map((e) => [e.key, e.value]));
+    for (const item of enLeaves) {
+      expect(extractPlaceholders(ruMap.get(item.key) ?? ""), item.key).toEqual(
+        extractPlaceholders(item.value)
+      );
+    }
     expect(translate("en", "users.subsCountPill", { active: 2, total: 3 })).toBe(
       "2 / 3 active"
     );

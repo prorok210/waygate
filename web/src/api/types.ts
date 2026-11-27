@@ -40,6 +40,8 @@ export type IPRotationState =
   | "rolling_back"
   | "rolled_back"
   | "failed";
+export type SubPageAppId =
+  "happ" | "v2rayng" | "hiddify" | "streisand" | "shadowrocket" | "clash";
 
 export interface ErrorEnvelope {
   code: string;
@@ -140,14 +142,14 @@ export interface NodeDTO {
   public_ipv4: string;
   public_ipv6: string;
   public_domain: string;
-  publish_ipv6?: boolean;
-  wg_ip?: string;
+  publish_ipv6: boolean;
+  wg_ip: string;
   reality_mode: RealityMode;
   reality_sni: string;
   reality_dest: string;
   cover_tls_port: number;
   exit_sni_mux: boolean;
-  behind_sni_mux?: boolean;
+  behind_sni_mux: boolean;
   direct_port: number;
   transit_port: number;
   relay_slot_ports: Record<string, number>;
@@ -247,8 +249,8 @@ export interface SubscriptionDTO {
   expire_at: string | null;
   assigned_slot: number;
   allow_direct: boolean;
-  chain_ids?: number[];
-  chains?: SubscriptionChainDTO[];
+  chain_ids: number[];
+  chains: SubscriptionChainDTO[];
   note: string;
   created_at: string;
   updated_at: string;
@@ -385,7 +387,7 @@ export interface SubscriptionPageSettingsDTO {
   announcement: string;
   default_lang: "en" | "ru";
   default_theme: "system" | "dark" | "light";
-  enabled_apps: string[];
+  enabled_apps: SubPageAppId[];
   custom_template_enabled: boolean;
   custom_template_html: string;
   using_template_file: boolean;
@@ -396,9 +398,9 @@ export interface SubscriptionPageSettingsInput {
   subtitle?: string;
   support_url?: string;
   announcement?: string;
-  default_lang?: string;
-  default_theme?: string;
-  enabled_apps?: string[];
+  default_lang?: "" | "en" | "ru";
+  default_theme?: "" | "system" | "dark" | "light";
+  enabled_apps?: SubPageAppId[];
   custom_template_enabled?: boolean;
   custom_template_html?: string;
 }

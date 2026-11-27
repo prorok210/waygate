@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import type { WaygateApiClient } from "../api/client";
 import type {
+  ChainDTO,
   SlotDTO,
   SubscriptionDTO,
   SubscriptionStatus,
@@ -8,7 +9,7 @@ import type {
   UserStatus,
   UserSubscriptionDTO
 } from "../api/types";
-import { PlusIcon, RefreshIcon } from "../components/Icons";
+import { AlertIcon, PlusIcon, RefreshIcon } from "../components/Icons";
 import { StatusBanners } from "../components/StatusBanners";
 import { useI18n } from "../i18n";
 import { addDaysISO, copyTextToClipboard } from "../utils/format";
@@ -19,6 +20,7 @@ import {
   buildSubscriptionPatchPayload,
   emptySubscriptionForm,
   emptyUserAccountForm,
+  filterUsersAndSubscriptions,
   subscriptionToFormState,
   userAccountToFormState,
   type SubFormatKey,
@@ -38,6 +40,7 @@ interface UsersPageProps {
   initialUsers?: UserDTO[];
   initialSubscriptions?: SubscriptionDTO[];
   initialSlots?: SlotDTO[];
+  initialChains?: ChainDTO[];
   initialViewMode?: UsersViewMode;
   initialExpandedUserIds?: number[];
   initialLinksModal?: {
@@ -46,16 +49,18 @@ interface UsersPageProps {
   } | null;
   initialEditingSub?: SubscriptionDTO | null;
   initialUserModalOpen?: boolean;
+  initialSyncWarning?: string | null;
 }
 
 function useUsersData(props: UsersPageProps) {
   const { t } = useI18n();
-  const { api, initialUsers, initialSubscriptions, initialSlots } = props;
+  const { api, initialUsers, initialSubscriptions, initialSlots, initialChains } = props;
   const [users, setUsers] = useState<UserDTO[]>(initialUsers ?? []);
   const [subscriptions, setSubscriptions] = useState<SubscriptionDTO[]>(
     initialSubscriptions ?? []
   );
   const [slots, setSlots] = useState<SlotDTO[]>(initialSlots ?? []);
+  const [chains, setChains] = useState<ChainDTO[]>(initialChains ?? []);
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [slotFilter, setSlotFilter] = useState<string>("all");
@@ -66,14 +71,16 @@ function useUsersData(props: UsersPageProps) {
     setLoading(true);
     setError(null);
     try {
-      const [usersRes, subsRes, slotsRes] = await Promise.all([
+      const [usersRes, subsRes, slotsRes, chainsRes] = await Promise.all([
         api.listUsers(),
         api.listSubscriptions(),
-        api.listSlots()
+        api.listSlots(),
+        api.listChains()
       ]);
       setUsers(usersRes.items);
       setSubscriptions(subsRes.items);
       setSlots(slotsRes.items);
+      setChains(chainsRes.items);
     } catch (err) {
       setError(err instanceof Error ? err.message : t("users.loadError"));
     } finally {
@@ -88,15 +95,17 @@ function useUsersData(props: UsersPageProps) {
     let cancelled = false;
     void (async () => {
       try {
-        const [usersRes, subsRes, slotsRes] = await Promise.all([
+        const [usersRes, subsRes, slotsRes, chainsRes] = await Promise.all([
           api.listUsers(),
           api.listSubscriptions(),
-          api.listSlots()
+          api.listSlots(),
+          api.listChains()
         ]);
         if (!cancelled) {
           setUsers(usersRes.items);
           setSubscriptions(subsRes.items);
           setSlots(slotsRes.items);
+          setChains(chainsRes.items);
           setError(null);
         }
       } catch (err) {
@@ -121,64 +130,16 @@ function useUsersData(props: UsersPageProps) {
     return Array.from(set).sort((a, b) => a - b);
   }, [slots, subscriptions]);
 
-  const filteredSubscriptions = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return subscriptions.filter((sub) => {
-      if (statusFilter !== "all" && sub.status !== statusFilter) {
-        return false;
-      }
-      if (slotFilter !== "all" && String(sub.assigned_slot) !== slotFilter) {
-        return false;
-      }
-      if (!q) {
-        return true;
-      }
-      return (
-        sub.name.toLowerCase().includes(q) ||
-        sub.username.toLowerCase().includes(q) ||
-        sub.user_display_name.toLowerCase().includes(q) ||
-        sub.note.toLowerCase().includes(q)
-      );
-    });
-  }, [search, slotFilter, statusFilter, subscriptions]);
-
-  const subsByUserId = useMemo(() => {
-    const map = new Map<number, SubscriptionDTO[]>();
-    for (const sub of filteredSubscriptions) {
-      const list = map.get(sub.user_id) ?? [];
-      list.push(sub);
-      map.set(sub.user_id, list);
-    }
-    return map;
-  }, [filteredSubscriptions]);
-
-  const filteredUsers = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return users.filter((u) => {
-      const hasMatchingSubs = (subsByUserId.get(u.id)?.length ?? 0) > 0;
-      if (slotFilter !== "all" && !hasMatchingSubs) {
-        return false;
-      }
-      if (statusFilter !== "all" && u.status !== statusFilter && !hasMatchingSubs) {
-        return false;
-      }
-      if (!q) {
-        return true;
-      }
-      return (
-        u.username.toLowerCase().includes(q) ||
-        u.display_name.toLowerCase().includes(q) ||
-        u.telegram_id.toLowerCase().includes(q) ||
-        u.note.toLowerCase().includes(q) ||
-        hasMatchingSubs
-      );
-    });
-  }, [search, slotFilter, statusFilter, subsByUserId, users]);
+  const { filteredSubscriptions, subsByUserId, filteredUsers } = useMemo(
+    () => filterUsersAndSubscriptions(users, subscriptions, search, statusFilter, slotFilter),
+    [search, slotFilter, statusFilter, subscriptions, users]
+  );
 
   return {
     users,
     subscriptions,
     slots,
+    chains,
     search,
     setSearch,
     statusFilter,
@@ -243,6 +204,7 @@ function useUsersActionHandlers(
   loadAll: () => Promise<void>,
   setError: (msg: string | null) => void,
   setNotice: (msg: string | null) => void,
+  setSyncWarning: (msg: string | null) => void,
   onOpenUserModal: (form: UserAccountFormState) => void,
   onOpenSubModal: (form: SubscriptionFormState) => void,
   onOpenLinks: (sub: SubscriptionDTO) => Promise<void>
@@ -251,6 +213,7 @@ function useUsersActionHandlers(
 
   async function runAction(action: () => Promise<unknown>, okMsg: string, errMsg: string) {
     setError(null);
+    setSyncWarning(null);
     try {
       await action();
       setNotice(okMsg);
@@ -411,22 +374,27 @@ function useUserAndSubForms(
   loadAll: () => Promise<void>,
   setError: (msg: string | null) => void,
   setNotice: (msg: string | null) => void,
+  setSyncWarning: (msg: string | null) => void,
   initialUserModalOpen?: boolean,
   initialEditingSub?: SubscriptionDTO | null
 ) {
   const { t } = useI18n();
   const [userModalOpen, setUserModalOpen] = useState(Boolean(initialUserModalOpen));
   const [userForm, setUserForm] = useState<UserAccountFormState>(emptyUserAccountForm());
+  const [userModalError, setUserModalError] = useState<string | null>(null);
   const [subModalOpen, setSubModalOpen] = useState(Boolean(initialEditingSub));
   const [subForm, setSubForm] = useState<SubscriptionFormState>(
     initialEditingSub ? subscriptionToFormState(initialEditingSub) : emptySubscriptionForm()
   );
+  const [subModalError, setSubModalError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
   async function handleSubmitUser(event: FormEvent) {
     event.preventDefault();
     setSaving(true);
     setError(null);
+    setUserModalError(null);
+    setSyncWarning(null);
     try {
       if (userForm.id === null) {
         const created = await api.createUser(buildCreateUserPayload(userForm));
@@ -438,7 +406,7 @@ function useUserAndSubForms(
       setUserModalOpen(false);
       await loadAll();
     } catch (err) {
-      setError(err instanceof Error ? err.message : t("users.userSaveError"));
+      setUserModalError(err instanceof Error ? err.message : t("users.userSaveError"));
     } finally {
       setSaving(false);
     }
@@ -448,6 +416,8 @@ function useUserAndSubForms(
     event.preventDefault();
     setSaving(true);
     setError(null);
+    setSubModalError(null);
+    setSyncWarning(null);
     try {
       if (subForm.id === null) {
         const created = await api.createSubscription(buildSubscriptionCreatePayload(subForm));
@@ -462,7 +432,7 @@ function useUserAndSubForms(
       setSubModalOpen(false);
       await loadAll();
     } catch (err) {
-      setError(err instanceof Error ? err.message : t("users.subSaveError"));
+      setSubModalError(err instanceof Error ? err.message : t("users.subSaveError"));
     } finally {
       setSaving(false);
     }
@@ -473,10 +443,14 @@ function useUserAndSubForms(
     setUserModalOpen,
     userForm,
     setUserForm,
+    userModalError,
+    setUserModalError,
     subModalOpen,
     setSubModalOpen,
     subForm,
     setSubForm,
+    subModalError,
+    setSubModalError,
     saving,
     handleSubmitUser,
     handleSubmitSub
@@ -485,16 +459,28 @@ function useUserAndSubForms(
 
 export function UsersPage(props: UsersPageProps) {
   const [notice, setNotice] = useState<string | null>(null);
+  const [syncWarning, setSyncWarning] = useState<string | null>(
+    props.initialSyncWarning ?? null
+  );
   const [viewMode, setViewMode] = useState<UsersViewMode>(props.initialViewMode ?? "by-user");
   const [expandedUserIds, setExpandedUserIds] = useState<Set<number>>(
     () => new Set(props.initialExpandedUserIds ?? [])
   );
   const data = useUsersData(props);
+
+  useEffect(() => {
+    props.api.setSyncWarningHandler((warning) => setSyncWarning(warning));
+    return () => {
+      props.api.setSyncWarningHandler(undefined);
+    };
+  }, [props.api]);
+
   const forms = useUserAndSubForms(
     props.api,
     data.loadAll,
     data.setError,
     setNotice,
+    setSyncWarning,
     props.initialUserModalOpen,
     props.initialEditingSub
   );
@@ -508,12 +494,15 @@ export function UsersPage(props: UsersPageProps) {
     data.loadAll,
     data.setError,
     setNotice,
+    setSyncWarning,
     (form) => {
       forms.setUserForm(form);
+      forms.setUserModalError(null);
       forms.setUserModalOpen(true);
     },
     (form) => {
       forms.setSubForm(form);
+      forms.setSubModalError(null);
       forms.setSubModalOpen(true);
     },
     linksModal.handleOpenLinks
@@ -536,6 +525,7 @@ export function UsersPage(props: UsersPageProps) {
       viewMode={viewMode}
       expandedUserIds={expandedUserIds}
       notice={notice}
+      syncWarning={syncWarning}
       data={data}
       forms={forms}
       linksModal={linksModal}
@@ -543,8 +533,33 @@ export function UsersPage(props: UsersPageProps) {
       onViewModeChange={setViewMode}
       onToggleExpand={handleToggleExpand}
       onClearNotice={() => setNotice(null)}
+      onClearSyncWarning={() => setSyncWarning(null)}
       onSetNotice={setNotice}
     />
+  );
+}
+
+function UsersSyncWarningBanner({
+  syncWarning,
+  onDismiss
+}: {
+  syncWarning: string | null;
+  onDismiss: () => void;
+}) {
+  const { t } = useI18n();
+  if (!syncWarning) {
+    return null;
+  }
+  return (
+    <div id="wg-users-sync-warning" className="wg-banner wg-banner-warn" role="status">
+      <div className="wg-banner-content">
+        <AlertIcon size={16} />
+        <span>{t("users.syncWarningBanner", { detail: syncWarning })}</span>
+      </div>
+      <button type="button" className="wg-btn wg-btn-sm" onClick={onDismiss}>
+        {t("common.dismiss")}
+      </button>
+    </div>
   );
 }
 
@@ -552,6 +567,7 @@ function UsersPageBody({
   viewMode,
   expandedUserIds,
   notice,
+  syncWarning,
   data,
   forms,
   linksModal,
@@ -559,11 +575,13 @@ function UsersPageBody({
   onViewModeChange,
   onToggleExpand,
   onClearNotice,
+  onClearSyncWarning,
   onSetNotice
 }: {
   viewMode: UsersViewMode;
   expandedUserIds: Set<number>;
   notice: string | null;
+  syncWarning: string | null;
   data: ReturnType<typeof useUsersData>;
   forms: ReturnType<typeof useUserAndSubForms>;
   linksModal: ReturnType<typeof useSubscriptionLinksModal>;
@@ -571,6 +589,7 @@ function UsersPageBody({
   onViewModeChange: (mode: UsersViewMode) => void;
   onToggleExpand: (userId: number) => void;
   onClearNotice: () => void;
+  onClearSyncWarning: () => void;
   onSetNotice: (msg: string | null) => void;
 }) {
   const { t } = useI18n();
@@ -582,6 +601,8 @@ function UsersPageBody({
         onDismissError={() => data.setError(null)}
         onDismissNotice={onClearNotice}
       />
+
+      <UsersSyncWarningBanner syncWarning={syncWarning} onDismiss={onClearSyncWarning} />
 
       <section className="wg-card" aria-label={t("users.title")}>
         <UsersHeaderBar
@@ -597,10 +618,12 @@ function UsersPageBody({
           onRefresh={() => void data.loadAll()}
           onNewSub={() => {
             forms.setSubForm(emptySubscriptionForm());
+            forms.setSubModalError(null);
             forms.setSubModalOpen(true);
           }}
           onNewUser={() => {
             forms.setUserForm(emptyUserAccountForm());
+            forms.setUserModalError(null);
             forms.setUserModalOpen(true);
           }}
         />
@@ -637,9 +660,14 @@ function UsersPageBody({
         open={forms.userModalOpen}
         form={forms.userForm}
         slots={data.slots}
+        chains={data.chains}
         saving={forms.saving}
+        modalError={forms.userModalError}
         onChange={forms.setUserForm}
-        onClose={() => forms.setUserModalOpen(false)}
+        onClose={() => {
+          forms.setUserModalError(null);
+          forms.setUserModalOpen(false);
+        }}
         onSubmit={(e) => void forms.handleSubmitUser(e)}
       />
       <SubscriptionFormModal
@@ -647,9 +675,14 @@ function UsersPageBody({
         form={forms.subForm}
         users={data.users}
         slots={data.slots}
+        chains={data.chains}
         saving={forms.saving}
+        modalError={forms.subModalError}
         onChange={forms.setSubForm}
-        onClose={() => forms.setSubModalOpen(false)}
+        onClose={() => {
+          forms.setSubModalError(null);
+          forms.setSubModalOpen(false);
+        }}
         onSubmit={(e) => void forms.handleSubmitSub(e)}
       />
       <SubscriptionLinksModal

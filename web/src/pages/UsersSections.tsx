@@ -175,7 +175,14 @@ function SubscriptionRow({
         {sub.expire_at ? formatDateTime(sub.expire_at) : t("users.noExpiry")}
       </td>
       <td>
-        <span className="wg-badge wg-badge-info">{routeLabel}</span>
+        <div className="wg-kv">
+          <span className="wg-badge wg-badge-info">{routeLabel}</span>
+          {sub.chains.map((chain) => (
+            <span key={chain.chain_id} className="wg-badge">
+              {chain.chain_label || chain.chain_name}
+            </span>
+          ))}
+        </div>
       </td>
       <td>
         <span className={`wg-badge ${sub.allow_direct ? "wg-badge-ok" : ""}`}>

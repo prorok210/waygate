@@ -291,6 +291,8 @@ export function PasswordChangeCard({
               type="password"
               autoComplete="new-password"
               required
+              minLength={12}
+              maxLength={1024}
               value={newPassword}
               onChange={(e) => onNewPasswordChange(e.target.value)}
             />
@@ -303,6 +305,8 @@ export function PasswordChangeCard({
               type="password"
               autoComplete="new-password"
               required
+              minLength={12}
+              maxLength={1024}
               value={confirmPassword}
               onChange={(e) => onConfirmPasswordChange(e.target.value)}
             />

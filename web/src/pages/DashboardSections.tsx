@@ -24,6 +24,7 @@ import {
   type ClusterTimeseriesData,
   type MonitoringNodeSelection
 } from "./dashboardHelpers";
+import { formatNodeRole } from "./nodesAuditHelpers";
 
 function progressTone(pct: number): string {
   if (pct >= 90) {
@@ -130,7 +131,7 @@ function CompactNodeCard({ node }: { node: NodeSummaryMetric }) {
       <div className="wg-card-header" style={{ marginBottom: 8 }}>
         <div className="wg-kv">
           <strong>{node.name}</strong>
-          <span className="wg-badge wg-badge-info">{node.role}</span>
+          <span className="wg-badge wg-badge-info">{formatNodeRole(node.role, t)}</span>
         </div>
         <span className={`wg-badge ${node.xray_up ? "wg-badge-ok" : "wg-badge-danger"}`}>
           {node.xray_up ? t("dashboard.xrayUp") : t("dashboard.xrayDown")}
@@ -279,7 +280,7 @@ export function SummaryTrafficCard({
     ...nodes.map((n) => ({
       value: String(n.node_id),
       label: n.name,
-      badge: n.role
+      badge: formatNodeRole(n.role, t)
     }))
   ];
 

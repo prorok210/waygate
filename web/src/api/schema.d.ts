@@ -1515,12 +1515,12 @@ export interface components {
              * @description Whether client subscriptions emit an IPv6 endpoint when `public_ipv6` is configured.
              * @example false
              */
-            publish_ipv6?: boolean;
+            publish_ipv6: boolean;
             /**
              * @description Optional WireGuard overlay IP (RFC 1918 / ULA / CGNAT) used for `wg0` inter-hop transit.
              * @example 10.250.0.1
              */
-            wg_ip?: string;
+            wg_ip: string;
             reality_mode: components["schemas"]["RealityMode"];
             /** @example exit.example.com */
             reality_sni: string;
@@ -1534,7 +1534,7 @@ export interface components {
              * @description Canonical alias of `exit_sni_mux` indicating the node sits behind an SNI multiplexer.
              * @example true
              */
-            behind_sni_mux?: boolean;
+            behind_sni_mux: boolean;
             /** @example 8443 */
             direct_port: number;
             /** @example 8444 */
@@ -1845,9 +1845,9 @@ export interface components {
             /** @example true */
             allow_direct: boolean;
             /** @description Bound routing chain IDs ordered by chain ID. */
-            chain_ids?: number[];
+            chain_ids: number[];
             /** @description Resolved chain bindings including per-chain `client_uuid`. */
-            chains?: components["schemas"]["SubscriptionChainDTO"][];
+            chains: components["schemas"]["SubscriptionChainDTO"][];
             /** @example  */
             note: string;
             /**
@@ -2742,6 +2742,8 @@ export interface components {
             /** @example https://telegram.example.com */
             api_base_url: string;
         };
+        /** @enum {string} */
+        SubPageAppId: "happ" | "v2rayng" | "hiddify" | "streisand" | "shadowrocket" | "clash";
         SubscriptionPageSettingsDTO: {
             title: string;
             subtitle: string;
@@ -2751,7 +2753,7 @@ export interface components {
             default_lang: "en" | "ru";
             /** @enum {string} */
             default_theme: "system" | "dark" | "light";
-            enabled_apps: string[];
+            enabled_apps: components["schemas"]["SubPageAppId"][];
             custom_template_enabled: boolean;
             custom_template_html: string;
             using_template_file: boolean;
@@ -2765,12 +2767,18 @@ export interface components {
             support_url?: string;
             /** @description Optional announcement banner (trimmed; all ASCII control characters `< 0x20` or `0x7f`, including `\n` and `\t`, rejected). */
             announcement?: string;
-            /** @description Default landing page language (`""` defaults to `"en"`; allowed values `"en"`, `"ru"`). */
-            default_lang?: string;
-            /** @description Default landing page theme (`""` defaults to `"system"`; allowed values `"system"`, `"dark"`, `"light"`). */
-            default_theme?: string;
+            /**
+             * @description Default landing page language (`""` defaults to `"en"`; allowed values `"en"`, `"ru"`).
+             * @enum {string}
+             */
+            default_lang?: "" | "en" | "ru";
+            /**
+             * @description Default landing page theme (`""` defaults to `"system"`; allowed values `"system"`, `"dark"`, `"light"`).
+             * @enum {string}
+             */
+            default_theme?: "" | "system" | "dark" | "light";
             /** @description Enabled client app cards (`happ`, `v2rayng`, `hiddify`, `streisand`, `shadowrocket`, `clash`); passing `[]` resets to all 6 apps. */
-            enabled_apps?: string[];
+            enabled_apps?: components["schemas"]["SubPageAppId"][];
             custom_template_enabled?: boolean;
             /** @description Custom Go HTML template (max 262144 bytes; required non-empty when `custom_template_enabled` is `true`). */
             custom_template_html?: string;

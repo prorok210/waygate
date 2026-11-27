@@ -5,6 +5,9 @@ import type {
   AlertEventDTO,
   AlertRuleDTO,
   AuditLogDTO,
+  ChainDTO,
+  ChainProbeResultDTO,
+  GatewayDTO,
   IPCheckDTO,
   IPRotationDTO,
   IPRotationState,
@@ -41,7 +44,25 @@ import {
   refreshDashboardWithSeries,
   resolveRefreshedTimeseries
 } from "./dashboardHelpers";
+import {
+  buildChainCreatePayload,
+  buildChainPatchPayload,
+  chainToFormState,
+  emptyChainForm,
+  missingTransitIpField,
+  validateChainForm
+} from "./chainsHelpers";
+import { ChainsPage } from "./ChainsPage";
+import { ChainFormModal } from "./ChainsSections";
 import { DashboardPage } from "./DashboardPage";
+import {
+  buildGatewayCreatePayload,
+  buildGatewayPatchPayload,
+  emptyGatewayForm,
+  gatewayToFormState
+} from "./gatewaysHelpers";
+import { GatewaysPage } from "./GatewaysPage";
+import { GatewayFormModal } from "./GatewaysSections";
 import {
   BUILTIN_PROVIDER_CATALOG,
   buildLatestByNodeFamily,
@@ -61,15 +82,19 @@ import {
   PROVIDER_FIELDS
 } from "./ipProvidersHelpers";
 import { IpProvidersPage } from "./IpProvidersPage";
+import { ProviderModal } from "./IpProvidersSections";
 import { MonitoringPage } from "./MonitoringPage";
+import { AlertRuleModal } from "./MonitoringSections";
 import {
   applyRealityKeypairToForm,
   buildNodePayload,
   createNodeModalController,
   downloadAndSaveBackup,
   emptyNodeForm,
+  formatNodeRole,
   generateAndApplyRealityKeypair,
   nodeToFormState,
+  parseOptionalNodePort,
   parseRelaySlotPortsInput,
   sendTelegramTestNotification,
   triggerBlobDownload,
@@ -77,14 +102,18 @@ import {
 } from "./nodesAuditHelpers";
 import { NodesPage } from "./NodesPage";
 import { UpstreamsPage } from "./UpstreamsPage";
-import { computeNextProfileSlot } from "./upstreamsHelpers";
+import { AddUpstreamModal } from "./UpstreamsSections";
+import { computeNextProfileSlot, NEW_PROFILE_VALUE } from "./upstreamsHelpers";
 import {
   buildCreateUserPayload,
   buildSubscriptionCreatePayload,
   buildSubscriptionPatchPayload,
+  emptySubscriptionForm,
   emptyUserAccountForm,
-  resolveEgressRouteLabel
+  resolveEgressRouteLabel,
+  subscriptionToFormState
 } from "./usersHelpers";
+import { SubscriptionFormModal, UserAccountModal } from "./UsersModals";
 import { UsersPage } from "./UsersPage";
 
 function requestInputToUrl(input: RequestInfo | URL): string {
@@ -110,11 +139,14 @@ const SAMPLE_NODES: NodeDTO[] = [
     public_ipv4: "198.51.100.10",
     public_ipv6: "2001:db8::10",
     public_domain: "relay.example.com",
+    publish_ipv6: false,
+    wg_ip: "",
     reality_mode: "self_steal",
     reality_sni: "relay.example.com",
     reality_dest: "",
     cover_tls_port: 8445,
     exit_sni_mux: false,
+    behind_sni_mux: false,
     direct_port: 443,
     transit_port: 8444,
     relay_slot_ports: { "1": 8446 },
@@ -139,11 +171,14 @@ const SAMPLE_NODES: NodeDTO[] = [
     public_ipv4: "203.0.113.20",
     public_ipv6: "2001:db8::20",
     public_domain: "",
+    publish_ipv6: false,
+    wg_ip: "",
     reality_mode: "external",
     reality_sni: "exit.example.com",
     reality_dest: "example.com:443",
     cover_tls_port: 8445,
     exit_sni_mux: true,
+    behind_sni_mux: true,
     direct_port: 8443,
     transit_port: 8444,
     relay_slot_ports: {},
@@ -251,6 +286,8 @@ const SAMPLE_SUBSCRIPTIONS: SubscriptionDTO[] = [
     expire_at: "2026-06-01T00:00:00Z",
     assigned_slot: 1,
     allow_direct: false,
+    chain_ids: [],
+    chains: [],
     note: "Primary phone",
     created_at: "2026-04-01T00:00:00Z",
     updated_at: "2026-05-01T00:00:00Z"
@@ -1135,6 +1172,8 @@ describe("UsersPage (1:N Users & Subscriptions) and DropdownMenu", () => {
         expireAt: "",
         assignedSlot: "1",
         allowDirect: true,
+        chainIds: [],
+        chainsTouched: false,
         note: ""
       }).user_id
     ).toBe(1);
@@ -1150,6 +1189,8 @@ describe("UsersPage (1:N Users & Subscriptions) and DropdownMenu", () => {
         expireAt: "",
         assignedSlot: "1",
         allowDirect: false,
+        chainIds: [],
+        chainsTouched: false,
         note: "updated"
       }).name
     ).toBe("iphone-pro");
@@ -2007,5 +2048,542 @@ describe("IpProvidersPage (IP Health, Rotation Wizard, Separated VM/DNS Provider
     });
     const fallbackBundle = await fetchIpProvidersBundle(fallbackApi);
     expect(fallbackBundle.catalog).toEqual(BUILTIN_PROVIDER_CATALOG);
+  });
+});
+
+describe("M2 Sync: Universal Nodes, Gateways, Chains, Users/Subs & Inline Modal Errors", () => {
+  const SAMPLE_GATEWAYS: GatewayDTO[] = [
+    {
+      id: 1,
+      name: "nl-socks-gw",
+      protocol: "socks",
+      summary: {
+        protocol: "socks",
+        host: "198.51.100.77",
+        port: 1080,
+        transport: "tcp",
+        security: "none"
+      },
+      last_probe_ok: true,
+      last_probe_rtt_ms: 28,
+      last_probe_egress_ip: "198.51.100.77",
+      last_probe_at: "2026-05-01T12:00:00Z",
+      last_probe_error: "",
+      created_at: "2026-04-10T00:00:00Z",
+      updated_at: "2026-05-01T12:00:00Z"
+    }
+  ];
+
+  const UNIVERSAL_NODE: NodeDTO = {
+    ...SAMPLE_NODES[0],
+    id: 3,
+    name: "edge-node-3",
+    role: "node",
+    agent_addr: "10.250.0.3:9223",
+    public_ipv4: "198.51.100.30",
+    public_ipv6: "2001:db8::30",
+    publish_ipv6: true,
+    wg_ip: "10.250.0.3",
+    behind_sni_mux: false,
+    exit_sni_mux: false
+  };
+
+  const SAMPLE_CHAINS: ChainDTO[] = [
+    {
+      id: 10,
+      name: "eu-nl-chain",
+      label: "EU -> NL",
+      entry_port: 8443,
+      egress_mode: "gateway",
+      gateway_id: 1,
+      enabled: true,
+      legacy_slot: null,
+      hops: [
+        {
+          id: 100,
+          hop_order: 0,
+          node_id: 3,
+          node_name: "edge-node-3",
+          transit_family: "ipv4",
+          transit_uuid: ""
+        },
+        {
+          id: 101,
+          hop_order: 1,
+          node_id: 2,
+          node_name: "exit-1",
+          transit_family: "wg0",
+          transit_uuid: "22222222-3333-4444-8555-666666666666"
+        }
+      ],
+      created_at: "2026-04-15T00:00:00Z",
+      updated_at: "2026-05-01T12:00:00Z"
+    }
+  ];
+
+  it("supports Universal Nodes defaults, wg_ip, publish_ipv6, behind_sni_mux, port bounds, and localized role badges", () => {
+    const enT: TranslateFn = (key, vars) => translate("en", key, vars);
+    const ruT: TranslateFn = (key, vars) => translate("ru", key, vars);
+
+    const fresh = emptyNodeForm();
+    expect(fresh.role).toBe("node");
+    expect(fresh.publish_ipv6).toBe(false);
+    expect(fresh.wg_ip).toBe("");
+    expect(fresh.behind_sni_mux).toBe(false);
+
+    // Role formatting across EN/RU
+    expect(formatNodeRole("node", enT)).toBe("Node");
+    expect(formatNodeRole("node", ruT)).toBe("Узел");
+    expect(formatNodeRole("exit", enT)).toBe("Exit");
+    expect(formatNodeRole("relay", enT)).toBe("Relay");
+
+    // parseRelaySlotPortsInput strictly checks positive integer keys >= 1 and integer port values
+    expect(parseRelaySlotPortsInput('{"0": 8446}', enT).error).toContain("positive integer");
+    expect(parseRelaySlotPortsInput('{"abc": 8446}', enT).error).toContain("positive integer");
+    expect(parseRelaySlotPortsInput('{"1": true}', enT).error).toContain("Invalid port");
+    expect(parseRelaySlotPortsInput('{"1": 8446}', enT)).toEqual({
+      ports: { "1": 8446 },
+      error: null
+    });
+
+    // Port parsing preserves explicit "0" (never silently drops to undefined via || undefined)
+    expect(parseOptionalNodePort("")).toBeUndefined();
+    expect(parseOptionalNodePort("0")).toBe(0);
+    expect(parseOptionalNodePort("abc")).toBeNaN();
+    expect(parseOptionalNodePort("8443")).toBe(8443);
+
+    const createDraft = emptyNodeForm();
+    createDraft.name = "node-zero";
+    createDraft.wg_ip = "10.250.0.9";
+    createDraft.publish_ipv6 = true;
+    createDraft.cover_tls_port = "0";
+    const createPayload = buildNodePayload(createDraft);
+    expect(createPayload.role).toBe("node");
+    expect(createPayload.wg_ip).toBe("10.250.0.9");
+    expect(createPayload.publish_ipv6).toBe(true);
+    expect(createPayload.behind_sni_mux).toBe(false);
+    expect("exit_sni_mux" in createPayload).toBe(false);
+    expect(createPayload.cover_tls_port).toBe(0);
+
+    // Render NodesPage with universal node and modal (external reality_mode requires dest; sni optional)
+    const nodesHtml = renderToStaticMarkup(
+      <NodesPage
+        api={stubApi}
+        initialNodes={[UNIVERSAL_NODE, SAMPLE_NODES[1]]}
+        initialEditingNode={SAMPLE_NODES[1]}
+      />
+    );
+    expect(nodesHtml).toContain("wg: 10.250.0.3");
+    expect(nodesHtml).toContain("IPv6 published");
+    expect(nodesHtml).toContain('data-value="node"');
+    expect(nodesHtml).toContain('id="wg-node-wgip"');
+    expect(nodesHtml).toContain('id="wg-node-publish-ipv6"');
+    expect(nodesHtml).toContain('id="wg-node-sni-mux"');
+    expect(nodesHtml).toContain('id="wg-node-enabled"');
+    expect(nodesHtml).toMatch(/id="wg-node-dest"[^>]*required=""/i);
+    expect(nodesHtml).not.toMatch(/id="wg-node-sni"[^>]*required=""/i);
+    expect(nodesHtml).toMatch(/id="wg-node-direct"[^>]*min="1"[^>]*max="65535"/i);
+
+    // Localized node role badges on Dashboard, Monitoring, and IP Providers in RU
+    const metricsNodes = [
+      {
+        node_id: 3,
+        name: "edge-node-3",
+        role: "node" as const,
+        enabled: true,
+        xray_up: true,
+        cpu_pct: 12,
+        mem_used_bytes: 100,
+        mem_total_bytes: 1000,
+        disk_used_pct: 20,
+        net_rx_bps: 100,
+        net_tx_bps: 100,
+        load1: 0.1,
+        active_users: 1,
+        last_seen_at: "2026-05-01T12:00:00Z",
+        last_xray_version: "25.3.6",
+        last_error: ""
+      }
+    ];
+    const dashRu = renderToStaticMarkup(
+      <I18nProvider initialLang="ru">
+        <DashboardPage
+          api={stubApi}
+          initialSummary={{
+            nodes: metricsNodes,
+            active_users: 1,
+            total_users: 1,
+            active_subscriptions: 1,
+            total_subscriptions: 1,
+            active_alerts_count: 0
+          }}
+          initialTimeseries={{ node_id: 3, range: "1h", points: [] }}
+        />
+      </I18nProvider>
+    );
+    expect(dashRu).toContain(">Узел<");
+
+    const monRu = renderToStaticMarkup(
+      <I18nProvider initialLang="ru">
+        <MonitoringPage
+          api={stubApi}
+          initialSummary={{
+            nodes: metricsNodes,
+            active_users: 1,
+            total_users: 1,
+            active_alerts_count: 0,
+            active_subscriptions: 1,
+            total_subscriptions: 1
+          }}
+          initialTimeseries={{ node_id: 3, range: "1h", points: [] }}
+        />
+      </I18nProvider>
+    );
+    expect(monRu).toContain(">Узел<");
+
+    const ipRu = renderToStaticMarkup(
+      <I18nProvider initialLang="ru">
+        <IpProvidersPage
+          api={stubApi}
+          initialNodes={[UNIVERSAL_NODE]}
+          initialChecks={[]}
+          initialProviders={[]}
+          initialRotations={[]}
+          initialSection="health"
+        />
+      </I18nProvider>
+    );
+    expect(ipRu).toContain("edge-node-3 (Узел)");
+  });
+
+  it("renders GatewaysPage and ChainsPage with hop validation, gateway_id: null clearing, transit_uuid preservation, and probe card", () => {
+    const enT: TranslateFn = (key, vars) => translate("en", key, vars);
+
+    // Gateway payload builders
+    const gwCreate = emptyGatewayForm();
+    gwCreate.raw_config = "socks://198.51.100.77:1080";
+    expect(buildGatewayCreatePayload(gwCreate)).toEqual({
+      name: undefined,
+      raw_config: "socks://198.51.100.77:1080"
+    });
+    const gwEdit = gatewayToFormState(SAMPLE_GATEWAYS[0]);
+    expect(buildGatewayPatchPayload(gwEdit)).toEqual({ name: "nl-socks-gw" });
+
+    const gwHtml = renderToStaticMarkup(
+      <GatewaysPage
+        api={stubApi}
+        initialGateways={SAMPLE_GATEWAYS}
+        initialNodes={[UNIVERSAL_NODE, SAMPLE_NODES[1]]}
+        initialModalOpen={true}
+      />
+    );
+    expect(gwHtml).toContain("nl-socks-gw");
+    expect(gwHtml).toContain("198.51.100.77:1080");
+    expect(gwHtml).toContain('id="wg-gw-probe-node"');
+    expect(gwHtml).toContain('id="wg-gw-add-btn"');
+    expect(gwHtml).toContain('id="wg-gw-name"');
+    expect(gwHtml).toContain('id="wg-gw-raw"');
+    expect(gwHtml).toContain("socks://");
+    expect(gwHtml).toContain("https://");
+
+    // Chain validation & payloads
+    const invalidDup = emptyChainForm();
+    invalidDup.name = "bad-chain";
+    invalidDup.hops = [
+      { node_id: "3", transit_family: "ipv4", transit_uuid: "" },
+      { node_id: "3", transit_family: "ipv4", transit_uuid: "" }
+    ];
+    expect(validateChainForm(invalidDup, enT)).toContain("distinct node");
+
+    const invalidGw = emptyChainForm();
+    invalidGw.name = "gw-missing";
+    invalidGw.egress_mode = "gateway";
+    invalidGw.hops = [{ node_id: "3", transit_family: "ipv4", transit_uuid: "" }];
+    expect(validateChainForm(invalidGw, enT)).toContain("external gateway");
+
+    expect(missingTransitIpField(SAMPLE_NODES[1], "wg0")).toBe("wg_ip");
+    expect(missingTransitIpField(UNIVERSAL_NODE, "wg0")).toBeNull();
+
+    // Preserves transit_uuid for unchanged hop node_id; sends gateway_id: null when switching away from gateway
+    const editChain = chainToFormState(SAMPLE_CHAINS[0]);
+    editChain.egress_mode = "direct";
+    editChain.gateway_id = "";
+    const patchSameHop = buildChainPatchPayload(editChain, SAMPLE_CHAINS[0]);
+    expect(patchSameHop.gateway_id).toBeNull();
+    expect(patchSameHop.hops?.[1]).toEqual({
+      hop_order: 1,
+      node_id: 2,
+      transit_family: "wg0",
+      transit_uuid: "22222222-3333-4444-8555-666666666666"
+    });
+
+    // Changed hop node_id drops stale transit_uuid
+    editChain.hops[1] = { node_id: "1", transit_family: "ipv4", transit_uuid: "" };
+    const patchChangedHop = buildChainPatchPayload(editChain, SAMPLE_CHAINS[0]);
+    expect(patchChangedHop.hops?.[1]).toEqual({
+      hop_order: 1,
+      node_id: 1,
+      transit_family: "ipv4"
+    });
+
+    const createChain = emptyChainForm();
+    createChain.name = "simple-direct";
+    createChain.entry_port = "8443";
+    createChain.hops = [{ node_id: "3", transit_family: "ipv4", transit_uuid: "" }];
+    expect(buildChainCreatePayload(createChain)).toEqual({
+      name: "simple-direct",
+      label: undefined,
+      entry_port: 8443,
+      egress_mode: "direct",
+      enabled: true,
+      hops: [{ hop_order: 0, node_id: 3, transit_family: "ipv4" }]
+    });
+
+    const probeResult: ChainProbeResultDTO = {
+      chain_id: 10,
+      ok: true,
+      hops: [
+        {
+          hop_order: 1,
+          from_node_id: 3,
+          from_node_name: "edge-node-3",
+          to_node_id: 2,
+          to_node_name: "exit-1",
+          transit_family: "wg0",
+          target: "10.250.0.1:8444",
+          ok: true,
+          rtt_ms: 0,
+          skipped: true
+        }
+      ],
+      gateway_probe: {
+        ok: true,
+        rtt_ms: 33,
+        egress_ip: "198.51.100.77",
+        error: ""
+      }
+    };
+
+    const chainHtml = renderToStaticMarkup(
+      <ChainsPage
+        api={stubApi}
+        initialChains={SAMPLE_CHAINS}
+        initialNodes={[UNIVERSAL_NODE, SAMPLE_NODES[1]]}
+        initialGateways={SAMPLE_GATEWAYS}
+        initialEditingChain={SAMPLE_CHAINS[0]}
+        initialProbeResult={probeResult}
+      />
+    );
+    expect(chainHtml).toContain("eu-nl-chain");
+    expect(chainHtml).toContain("EU -&gt; NL");
+    expect(chainHtml).toContain("Skipped (wg0)");
+    expect(chainHtml).toContain('id="wg-chain-probe-result"');
+    expect(chainHtml).toContain('id="wg-chain-name"');
+    expect(chainHtml).toContain('id="wg-chain-entry-port"');
+    expect(chainHtml).toContain('id="wg-chain-egress-mode"');
+    expect(chainHtml).toContain('id="wg-chain-gateway"');
+    expect(chainHtml).toContain('id="wg-chain-hop-0-node"');
+    expect(chainHtml).toContain('id="wg-chain-hop-1-node"');
+    expect(chainHtml).toContain('id="wg-chain-hop-1-family"');
+    expect(chainHtml).toContain("has no wg_ip configured");
+  });
+
+  it("syncs UsersPage chains, X-Waygate-Sync-Warning banner, subStatus/subNote, optional #wg-sub-name, and inline modal error banners", () => {
+    const subWithChains: SubscriptionDTO = {
+      ...SAMPLE_SUBSCRIPTIONS[0],
+      chain_ids: [10],
+      chains: [
+        {
+          chain_id: 10,
+          chain_name: "eu-nl-chain",
+          chain_label: "EU -> NL",
+          client_uuid: "33333333-4444-4555-8666-777777777777"
+        }
+      ]
+    };
+
+    const usersHtml = renderToStaticMarkup(
+      <UsersPage
+        api={stubApi}
+        initialUsers={SAMPLE_USERS}
+        initialSubscriptions={[subWithChains]}
+        initialSlots={SAMPLE_SLOTS}
+        initialChains={SAMPLE_CHAINS}
+        initialViewMode="all-subscriptions"
+        initialUserModalOpen={true}
+        initialEditingSub={subWithChains}
+        initialSyncWarning="live user sync failed"
+      />
+    );
+    expect(usersHtml).toContain('id="wg-users-sync-warning"');
+    expect(usersHtml).toContain("wg-banner-warn");
+    expect(usersHtml).toContain("live user sync failed");
+    expect(usersHtml).toContain("EU -&gt; NL");
+    expect(usersHtml).toContain('id="wg-user-init-sub-status"');
+    expect(usersHtml).toContain('id="wg-user-init-sub-note"');
+    expect(usersHtml).toContain('id="wg-user-init-sub-chain-10"');
+    expect(usersHtml).toContain('id="wg-sub-chain-10"');
+    expect(usersHtml).toMatch(/id="wg-u-username"[^>]*maxLength="64"/i);
+    expect(usersHtml).toContain("transit*");
+    expect(usersHtml).toContain("chain*");
+    expect(usersHtml).not.toMatch(/id="wg-sub-name"[^>]*required=""/i);
+    expect(usersHtml).toMatch(/id="wg-sub-name"[^>]*placeholder="default"/i);
+
+    // Payload builders respect chainsTouched and blank sub name -> "default"
+    const subFormUntouched = subscriptionToFormState(subWithChains);
+    expect(subFormUntouched.chainIds).toEqual([10]);
+    expect(buildSubscriptionPatchPayload(subFormUntouched).chain_ids).toBeUndefined();
+
+    const subFormCleared = {
+      ...subFormUntouched,
+      name: "   ",
+      chainIds: [],
+      chainsTouched: true
+    };
+    const clearedPatch = buildSubscriptionPatchPayload(subFormCleared);
+    expect(clearedPatch.name).toBe("default");
+    expect(clearedPatch.chain_ids).toEqual([]);
+
+    const userCreateWithChains = emptyUserAccountForm();
+    userCreateWithChains.username = "carol";
+    userCreateWithChains.subStatus = "disabled";
+    userCreateWithChains.subNote = "VIP";
+    userCreateWithChains.chainIds = [10];
+    userCreateWithChains.chainsTouched = true;
+    const createdUserPayload = buildCreateUserPayload(userCreateWithChains);
+    expect(createdUserPayload.initial_subscription?.status).toBe("disabled");
+    expect(createdUserPayload.initial_subscription?.note).toBe("VIP");
+    expect(createdUserPayload.initial_subscription?.chain_ids).toEqual([10]);
+
+    // Inline error banners inside all modals
+    const modalErrors = [
+      renderToStaticMarkup(
+        <I18nProvider initialLang="en">
+          <UserAccountModal
+            open={true}
+            form={emptyUserAccountForm()}
+            slots={SAMPLE_SLOTS}
+            chains={SAMPLE_CHAINS}
+            saving={false}
+            modalError="reserved username"
+            onChange={() => undefined}
+            onClose={() => undefined}
+            onSubmit={() => undefined}
+          />
+        </I18nProvider>
+      ),
+      renderToStaticMarkup(
+        <I18nProvider initialLang="en">
+          <SubscriptionFormModal
+            open={true}
+            form={emptySubscriptionForm(1)}
+            users={SAMPLE_USERS}
+            slots={SAMPLE_SLOTS}
+            chains={SAMPLE_CHAINS}
+            saving={false}
+            modalError="duplicate subscription"
+            onChange={() => undefined}
+            onClose={() => undefined}
+            onSubmit={() => undefined}
+          />
+        </I18nProvider>
+      ),
+      renderToStaticMarkup(
+        <I18nProvider initialLang="en">
+          <AddUpstreamModal
+            open={true}
+            slots={SAMPLE_SLOTS}
+            targetProfile={NEW_PROFILE_VALUE}
+            profileName=""
+            upstreamName=""
+            rawConfig=""
+            submitting={false}
+            modalError="invalid upstream URI"
+            onTargetProfileChange={() => undefined}
+            onProfileNameChange={() => undefined}
+            onUpstreamNameChange={() => undefined}
+            onRawConfigChange={() => undefined}
+            onClose={() => undefined}
+            onSubmit={() => undefined}
+          />
+        </I18nProvider>
+      ),
+      renderToStaticMarkup(
+        <I18nProvider initialLang="en">
+          <ProviderModal
+            open={true}
+            category="vm"
+            catalog={BUILTIN_PROVIDER_CATALOG}
+            providerName=""
+            providerKind="hetzner"
+            providerConfig={{}}
+            submitting={false}
+            modalError="provider name taken"
+            onNameChange={() => undefined}
+            onKindChange={() => undefined}
+            setProviderConfig={() => undefined}
+            onClose={() => undefined}
+            onSubmit={() => undefined}
+          />
+        </I18nProvider>
+      ),
+      renderToStaticMarkup(
+        <I18nProvider initialLang="en">
+          <AlertRuleModal
+            open={true}
+            ruleForm={{
+              id: null,
+              name: "",
+              metric: "cpu_pct",
+              operator: ">",
+              threshold: "90",
+              duration_sec: "60",
+              severity: "warning",
+              enabled: true,
+              muted_until: ""
+            }}
+            saving={false}
+            modalError="invalid alert rule"
+            onChange={() => undefined}
+            onClose={() => undefined}
+            onSubmit={() => undefined}
+          />
+        </I18nProvider>
+      ),
+      renderToStaticMarkup(
+        <I18nProvider initialLang="en">
+          <GatewayFormModal
+            open={true}
+            form={emptyGatewayForm()}
+            saving={false}
+            modalError="forbidden gateway IP"
+            onChange={() => undefined}
+            onClose={() => undefined}
+            onSubmit={() => undefined}
+          />
+        </I18nProvider>
+      ),
+      renderToStaticMarkup(
+        <I18nProvider initialLang="en">
+          <ChainFormModal
+            open={true}
+            form={emptyChainForm()}
+            nodes={[UNIVERSAL_NODE]}
+            gateways={SAMPLE_GATEWAYS}
+            saving={false}
+            modalError="duplicate chain name"
+            onChange={() => undefined}
+            onClose={() => undefined}
+            onSubmit={() => undefined}
+          />
+        </I18nProvider>
+      )
+    ];
+
+    for (const html of modalErrors) {
+      expect(html).toContain('class="wg-banner wg-banner-error" role="alert"');
+    }
+    expect(modalErrors[2]).toContain("socks://");
+    expect(modalErrors[2]).toContain("https://");
   });
 });
