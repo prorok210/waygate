@@ -655,3 +655,11 @@ func TestXrayManagerApplyConfigNoRestart(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, string(cfg2), string(onDisk))
 }
+
+func TestBuildRandomTempPathPreservesExtension(t *testing.T) {
+	p, err := buildRandomTempPath("/etc/xray", "config.json")
+	require.NoError(t, err)
+	base := filepath.Base(p)
+	assert.True(t, strings.HasPrefix(base, ".config.tmp-"), "unexpected temp prefix: %s", base)
+	assert.Equal(t, ".json", filepath.Ext(base), "temp file must preserve .json extension for xray run -test")
+}

@@ -139,7 +139,14 @@ func buildRandomTempPath(cleanDir, base string) (string, error) {
 	if safeBase == "" || safeBase == "." || safeBase == ".." || safeBase == string(filepath.Separator) {
 		safeBase = "file"
 	}
-	return filepath.Join(cleanDir, "."+safeBase+".tmp-"+hex.EncodeToString(randBuf[:])), nil
+	ext := filepath.Ext(safeBase)
+	stem := strings.TrimSuffix(safeBase, ext)
+	if stem == "" {
+		stem = "file"
+	}
+	// Preserve the original extension (e.g. ".json") at the end of the temp
+	// filename so external tools like `xray run -test -c <tmp>` detect the format.
+	return filepath.Join(cleanDir, "."+stem+".tmp-"+hex.EncodeToString(randBuf[:])+ext), nil
 }
 
 func writeTempFileWithMode(dir, base string, data []byte, maxDirPerm, perm os.FileMode) (string, error) {
