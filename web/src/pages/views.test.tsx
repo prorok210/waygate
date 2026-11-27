@@ -106,14 +106,21 @@ import { AddUpstreamModal } from "./UpstreamsSections";
 import { computeNextProfileSlot, NEW_PROFILE_VALUE } from "./upstreamsHelpers";
 import {
   buildCreateUserPayload,
+  buildPatchUserPayload,
   buildSubscriptionCreatePayload,
   buildSubscriptionPatchPayload,
   emptySubscriptionForm,
   emptyUserAccountForm,
+  filterUsersAndSubscriptions,
   resolveEgressRouteLabel,
-  subscriptionToFormState
+  subscriptionToFormState,
+  userAccountToFormState
 } from "./usersHelpers";
-import { SubscriptionFormModal, UserAccountModal } from "./UsersModals";
+import {
+  SubscriptionFormModal,
+  SubscriptionLinksModal,
+  UserAccountModal
+} from "./UsersModals";
 import { UsersPage } from "./UsersPage";
 
 function requestInputToUrl(input: RequestInfo | URL): string {
@@ -2585,5 +2592,324 @@ describe("M2 Sync: Universal Nodes, Gateways, Chains, Users/Subs & Inline Modal 
     }
     expect(modalErrors[2]).toContain("socks://");
     expect(modalErrors[2]).toContain("https://");
+  });
+
+  it("clears relay_slot_ports on node PATCH when empty while keeping create undefined (#112)", () => {
+    const emptyParsed = parseRelaySlotPortsInput("");
+    expect(emptyParsed).toEqual({ ports: undefined, error: null });
+
+    const createDraft = emptyNodeForm();
+    createDraft.name = "new-relay";
+    createDraft.role = "relay";
+    const createPayload = buildNodePayload(createDraft, emptyParsed.ports);
+    expect(createPayload.relay_slot_ports).toBeUndefined();
+
+    const editForm = nodeToFormState({
+      ...UNIVERSAL_NODE,
+      id: 42,
+      role: "relay",
+      relay_slot_ports: { "1": 8445 }
+    });
+    editForm.relay_slot_ports = "   ";
+    const clearedParsed = parseRelaySlotPortsInput(editForm.relay_slot_ports);
+    expect(clearedParsed).toEqual({ ports: undefined, error: null });
+    const patchCleared = buildNodePayload(editForm, clearedParsed.ports, UNIVERSAL_NODE);
+    expect(patchCleared.relay_slot_ports).toEqual({});
+
+    const explicitParsed = parseRelaySlotPortsInput('{"1": 8446}');
+    expect(explicitParsed).toEqual({ ports: { "1": 8446 }, error: null });
+    const patchExplicit = buildNodePayload(editForm, explicitParsed.ports, UNIVERSAL_NODE);
+    expect(patchExplicit.relay_slot_ports).toEqual({ "1": 8446 });
+  });
+
+  it("enforces maxLength=512 on UsersModals note fields and preserves explicit chains on subscription PATCH (#112)", () => {
+    const userModalHtml = renderToStaticMarkup(
+      <I18nProvider initialLang="en">
+        <UserAccountModal
+          open={true}
+          form={emptyUserAccountForm()}
+          slots={[]}
+          chains={[]}
+          saving={false}
+          onChange={() => undefined}
+          onClose={() => undefined}
+          onSubmit={() => undefined}
+        />
+      </I18nProvider>
+    );
+    expect(userModalHtml).toMatch(/id="wg-user-init-sub-note"[^>]*maxLength="512"/i);
+    expect(userModalHtml).toMatch(/id="wg-u-note"[^>]*maxLength="512"/i);
+
+    const subModalHtml = renderToStaticMarkup(
+      <I18nProvider initialLang="en">
+        <SubscriptionFormModal
+          open={true}
+          form={emptySubscriptionForm(1)}
+          users={[]}
+          slots={[]}
+          chains={[]}
+          saving={false}
+          onChange={() => undefined}
+          onClose={() => undefined}
+          onSubmit={() => undefined}
+        />
+      </I18nProvider>
+    );
+    expect(subModalHtml).toMatch(/id="wg-sub-note"[^>]*maxLength="512"/i);
+
+    const subWithChains: SubscriptionDTO = {
+      id: 77,
+      user_id: 5,
+      username: "alice",
+      user_display_name: "Alice",
+      user_status: "active",
+      name: "laptop",
+      xray_email: "alice-laptop@example.com",
+      vless_uuid: "00000000-0000-4000-8000-000000000077",
+      sub_token: "tok",
+      status: "active",
+      traffic_limit_bytes: 10 * 1024 * 1024 * 1024,
+      traffic_used_bytes: 0,
+      traffic_reset_strategy: "month",
+      last_reset_at: null,
+      expire_at: "2026-06-01T00:00:00Z",
+      assigned_slot: 2,
+      allow_direct: false,
+      chain_ids: [10, 12],
+      chains: [
+        {
+          chain_id: 10,
+          chain_name: "eu-nl",
+          chain_label: "EU -> NL",
+          client_uuid: "00000000-0000-4000-8000-000000000010"
+        }
+      ],
+      note: "original",
+      sub_url: "/sub/tok",
+      created_at: "2026-05-01T00:00:00Z",
+      updated_at: "2026-05-01T00:00:00Z"
+    };
+
+    // Editing unrelated note leaves assigned_slot, allow_direct, and chain_ids undefined
+    const untouchedForm = subscriptionToFormState(subWithChains);
+    const noteOnlyPatch = buildSubscriptionPatchPayload({
+      ...untouchedForm,
+      note: "updated note"
+    });
+    expect(noteOnlyPatch.assigned_slot).toBeUndefined();
+    expect(noteOnlyPatch.allow_direct).toBeUndefined();
+    expect(noteOnlyPatch.chain_ids).toBeUndefined();
+    expect(noteOnlyPatch.note).toBe("updated note");
+
+    // Intentionally editing assignedSlot sends assigned_slot while omitting allow_direct
+    const slotEditedPatch = buildSubscriptionPatchPayload({
+      ...untouchedForm,
+      assignedSlot: "3",
+      assignedSlotTouched: true
+    });
+    expect(slotEditedPatch.assigned_slot).toBe(3);
+    expect(slotEditedPatch.allow_direct).toBeUndefined();
+    expect(slotEditedPatch.chain_ids).toBeUndefined();
+
+    // Intentionally editing allowDirect sends allow_direct while omitting assigned_slot
+    const directEditedPatch = buildSubscriptionPatchPayload({
+      ...untouchedForm,
+      allowDirect: true,
+      allowDirectTouched: true
+    });
+    expect(directEditedPatch.assigned_slot).toBeUndefined();
+    expect(directEditedPatch.allow_direct).toBe(true);
+    expect(directEditedPatch.chain_ids).toBeUndefined();
+
+    // Editing chainIds sends chain_ids while keeping untouched legacy fields undefined
+    const chainsEditedPatch = buildSubscriptionPatchPayload({
+      ...untouchedForm,
+      chainIds: [10],
+      chainsTouched: true
+    });
+    expect(chainsEditedPatch.assigned_slot).toBeUndefined();
+    expect(chainsEditedPatch.allow_direct).toBeUndefined();
+    expect(chainsEditedPatch.chain_ids).toEqual([10]);
+  });
+
+  it("covers usersHelpers filtering, user patch payloads, UsersPage views, AuthViews, and SecuritySettingsPanel", () => {
+    const users: UserDTO[] = [
+      {
+        id: 1,
+        username: "alice",
+        display_name: "Alice Smith",
+        telegram_id: "111222",
+        status: "active",
+        note: "vip",
+        subscriptions_count: 1,
+        active_subscriptions_count: 1,
+        total_traffic_used_bytes: 100,
+        total_traffic_limit_bytes: 1000,
+        created_at: "2026-05-01T00:00:00Z",
+        updated_at: "2026-05-01T00:00:00Z"
+      },
+      {
+        id: 2,
+        username: "bob",
+        display_name: "",
+        telegram_id: "",
+        status: "disabled",
+        note: "",
+        subscriptions_count: 0,
+        active_subscriptions_count: 0,
+        total_traffic_used_bytes: 0,
+        total_traffic_limit_bytes: 0,
+        created_at: "2026-05-01T00:00:00Z",
+        updated_at: "2026-05-01T00:00:00Z"
+      }
+    ];
+    const subs: SubscriptionDTO[] = [
+      {
+        id: 10,
+        user_id: 1,
+        username: "alice",
+        user_display_name: "Alice Smith",
+        user_status: "active",
+        name: "phone",
+        xray_email: "alice-phone@example.com",
+        vless_uuid: "00000000-0000-4000-8000-000000000010",
+        sub_token: "t1",
+        status: "active",
+        traffic_limit_bytes: 1000,
+        traffic_used_bytes: 100,
+        traffic_reset_strategy: "month",
+        last_reset_at: null,
+        expire_at: null,
+        assigned_slot: 1,
+        allow_direct: true,
+        chain_ids: [],
+        chains: [],
+        note: "ios",
+        sub_url: "https://sub.example.com/s/t1",
+        created_at: "2026-05-01T00:00:00Z",
+        updated_at: "2026-05-01T00:00:00Z"
+      }
+    ];
+
+    const filteredBySlot = filterUsersAndSubscriptions(users, subs, "", "all", "1");
+    expect(filteredBySlot.filteredUsers.map((u) => u.username)).toEqual(["alice"]);
+    expect(filteredBySlot.filteredSubscriptions).toHaveLength(1);
+
+    const filteredBySearch = filterUsersAndSubscriptions(users, subs, "ios", "active", "all");
+    expect(filteredBySearch.filteredUsers.map((u) => u.username)).toEqual(["alice"]);
+
+    const patchUser = buildPatchUserPayload({
+      ...userAccountToFormState(users[0]),
+      displayName: " Alice Updated ",
+      note: " trimmed "
+    });
+    expect(patchUser.display_name).toBe("Alice Updated");
+    expect(patchUser.note).toBe("trimmed");
+
+    const allSubsHtml = renderToStaticMarkup(
+      <I18nProvider initialLang="en">
+        <UsersPage
+          api={stubApi}
+          initialUsers={users}
+          initialSubscriptions={subs}
+          initialSlots={[]}
+          initialChains={[]}
+          initialViewMode="all-subscriptions"
+          initialSyncWarning="node-2 offline"
+        />
+      </I18nProvider>
+    );
+    expect(allSubsHtml).toContain("wg-users-sync-warning");
+    expect(allSubsHtml).toContain("node-2 offline");
+    expect(allSubsHtml).toContain("phone");
+
+    const linksLoadingHtml = renderToStaticMarkup(
+      <I18nProvider initialLang="en">
+        <SubscriptionLinksModal
+          subscription={subs[0]}
+          subData={null}
+          loading={true}
+          subTab="vless"
+          onTabChange={() => undefined}
+          onCopy={() => undefined}
+          onClose={() => undefined}
+        />
+      </I18nProvider>
+    );
+    expect(linksLoadingHtml).toContain("Loading…");
+
+    const linksEmptyHtml = renderToStaticMarkup(
+      <I18nProvider initialLang="en">
+        <SubscriptionLinksModal
+          subscription={subs[0]}
+          subData={null}
+          loading={false}
+          subTab="vless"
+          onTabChange={() => undefined}
+          onCopy={() => undefined}
+          onClose={() => undefined}
+        />
+      </I18nProvider>
+    );
+    expect(linksEmptyHtml).toContain("No subscription details available.");
+
+    const loginHtml = renderToStaticMarkup(
+      <I18nProvider initialLang="ru">
+        <LoginScreen
+          api={stubApi}
+          theme="dark"
+          onToggleTheme={() => undefined}
+          initialMessage="Сессия истекла"
+          onAuthenticated={() => undefined}
+        />
+      </I18nProvider>
+    );
+    expect(loginHtml).toContain("Сессия истекла");
+
+    const sessions: SessionInfoDTO[] = [
+      {
+        id: 1,
+        user_agent: "Mozilla/5.0",
+        current: true,
+        created_at: "2026-05-01T10:00:00Z",
+        last_seen_at: "2026-05-01T12:00:00Z",
+        expires_at: "2026-05-08T10:00:00Z"
+      },
+      {
+        id: 2,
+        user_agent: "curl/8.0",
+        current: false,
+        created_at: "2026-05-01T09:00:00Z",
+        last_seen_at: "2026-05-01T11:00:00Z",
+        expires_at: "2026-05-08T09:00:00Z"
+      }
+    ];
+    const secEnabledHtml = renderToStaticMarkup(
+      <I18nProvider initialLang="en">
+        <SecuritySettingsPanel
+          api={stubApi}
+          admin={{ id: 1, username: "admin", totp_enabled: true }}
+          onAdminUpdated={() => undefined}
+          initialSessions={sessions}
+        />
+      </I18nProvider>
+    );
+    expect(secEnabledHtml).toContain("Mozilla/5.0");
+    expect(secEnabledHtml).toContain("curl/8.0");
+    expect(secEnabledHtml).toContain("Current");
+    expect(secEnabledHtml).toContain("Revoke Other Sessions");
+    expect(secEnabledHtml).toContain("Disable 2FA");
+
+    const secDisabledHtml = renderToStaticMarkup(
+      <I18nProvider initialLang="en">
+        <SecuritySettingsPanel
+          api={stubApi}
+          admin={{ id: 1, username: "admin", totp_enabled: false }}
+          onAdminUpdated={() => undefined}
+          initialSessions={sessions}
+        />
+      </I18nProvider>
+    );
+    expect(secDisabledHtml).toContain("Set Up TOTP 2FA");
   });
 });

@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import type { WaygateApiClient } from "../api/client";
 import type { ChainDTO, ChainProbeResultDTO, GatewayDTO, NodeDTO } from "../api/types";
+import { ConfirmModal } from "../components/ConfirmModal";
+import { executeConfirmedDelete } from "../components/confirmHelpers";
 import { StatusBanners } from "../components/StatusBanners";
 import { useI18n } from "../i18n";
 import {
@@ -210,6 +212,7 @@ export function ChainsPage({
   initialEditingChain = null,
   initialProbeResult = null
 }: ChainsPageProps) {
+  const { t } = useI18n();
   const data = useChainsData(api, initialChains, initialNodes, initialGateways);
   const act = useChainsActions(
     api,
@@ -218,6 +221,7 @@ export function ChainsPage({
     initialEditingChain,
     initialProbeResult
   );
+  const [pendingDeleteChain, setPendingDeleteChain] = useState<ChainDTO | null>(null);
 
   return (
     <>
@@ -253,7 +257,7 @@ export function ChainsPage({
           act.setModalError(null);
           act.setModalOpen(true);
         }}
-        onDelete={(chain) => void act.handleDelete(chain)}
+        onDelete={setPendingDeleteChain}
       />
 
       <ChainFormModal
@@ -269,6 +273,25 @@ export function ChainsPage({
           act.setModalOpen(false);
         }}
         onSubmit={(event) => void act.handleSave(event)}
+      />
+
+      <ConfirmModal
+        open={pendingDeleteChain !== null}
+        title={t("chains.deleteConfirmTitle")}
+        message={
+          pendingDeleteChain
+            ? t("chains.deleteConfirmMessage", { name: pendingDeleteChain.name })
+            : ""
+        }
+        busy={pendingDeleteChain !== null && act.busyKey === `del-${pendingDeleteChain.id}`}
+        onClose={() => setPendingDeleteChain(null)}
+        onConfirm={() =>
+          void executeConfirmedDelete(
+            pendingDeleteChain,
+            () => setPendingDeleteChain(null),
+            act.handleDelete
+          )
+        }
       />
     </>
   );

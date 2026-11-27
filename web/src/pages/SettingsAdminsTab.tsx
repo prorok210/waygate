@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import type { WaygateApiClient } from "../api/client";
 import type { AdminAccountDTO, AdminDTO } from "../api/types";
+import { ConfirmModal } from "../components/ConfirmModal";
+import { executeConfirmedDelete } from "../components/confirmHelpers";
 import { PlusIcon } from "../components/Icons";
 import { Modal } from "../components/Modal";
 import { StatusBanners } from "../components/StatusBanners";
@@ -447,6 +449,7 @@ export function SettingsAdminsTab({
   const { t } = useI18n();
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [pendingDeleteAdmin, setPendingDeleteAdmin] = useState<AdminAccountDTO | null>(null);
   const { admins, loading, loadAdmins } = useAdminsState(api, initialAdmins, setError);
   const {
     busyKey,
@@ -495,7 +498,7 @@ export function SettingsAdminsTab({
             setResetModalError(null);
             modals.openResetModal(item);
           }}
-          onDelete={(item) => void handleDeleteAdmin(item)}
+          onDelete={setPendingDeleteAdmin}
         />
       </section>
       <CreateAdminModal
@@ -528,6 +531,24 @@ export function SettingsAdminsTab({
           modals.setResetTarget(null);
         }}
         onSubmit={(e) => void handleResetPassword(e)}
+      />
+      <ConfirmModal
+        open={pendingDeleteAdmin !== null}
+        title={t("settings.admins.deleteConfirmTitle")}
+        message={
+          pendingDeleteAdmin
+            ? t("settings.admins.deleteConfirmMessage", { name: pendingDeleteAdmin.username })
+            : ""
+        }
+        busy={pendingDeleteAdmin !== null && busyKey === `del-${pendingDeleteAdmin.id}`}
+        onClose={() => setPendingDeleteAdmin(null)}
+        onConfirm={() =>
+          void executeConfirmedDelete(
+            pendingDeleteAdmin,
+            () => setPendingDeleteAdmin(null),
+            handleDeleteAdmin
+          )
+        }
       />
     </div>
   );

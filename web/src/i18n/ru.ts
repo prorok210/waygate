@@ -260,6 +260,9 @@ export const ru: I18nMessages = {
     ruleMuteError: "Не удалось обновить приглушение.",
     ruleToggleError: "Не удалось переключить правило.",
     ruleDeleteError: "Не удалось удалить правило.",
+    deleteRuleConfirmTitle: "Удалить правило алерта?",
+    deleteRuleConfirmMessage:
+      "Удалить правило алерта «{{name}}»? История срабатываний сохранится, но дальнейшие проверки будут остановлены.",
     severityInfo: "Инфо",
     severityWarning: "Предупреждение",
     severityCritical: "Критично",
@@ -336,10 +339,16 @@ export const ru: I18nMessages = {
     userCreated: "Пользователь «{{name}}» создан.",
     userUpdated: "Пользователь «{{name}}» обновлён.",
     userDeleted: "Пользователь «{{name}}» удалён.",
+    deleteUserConfirmTitle: "Удалить пользователя?",
+    deleteUserConfirmMessage:
+      "Удалить пользователя «{{name}}» и все его подписки? Клиентские ссылки сразу перестанут работать.",
     userToggled: "Пользователь «{{name}}» {{state}}.",
     subCreated: "Подписка «{{name}}» создана.",
     subUpdated: "Подписка «{{name}}» обновлена.",
     subDeleted: "Подписка «{{name}}» удалена.",
+    deleteSubConfirmTitle: "Удалить подписку?",
+    deleteSubConfirmMessage:
+      "Удалить подписку «{{name}}» пользователя @{{username}}? Доступ по этому профилю будет сразу отозван.",
     subExtended: "Срок действия «{{name}}» продлён на 30 дней.",
     subTrafficReset: "Счётчик трафика «{{name}}» сброшен.",
     subToggled: "Подписка «{{name}}» {{state}}.",
@@ -441,6 +450,9 @@ export const ru: I18nMessages = {
     probeFailNotice: "Ошибка проверки: {{error}}.",
     appliedNotice: "Upstream #{{id}} применён к маршруту #{{slot}}.",
     deletedNotice: "Upstream #{{id}} удалён.",
+    deleteConfirmTitle: "Удалить upstream?",
+    deleteConfirmMessage:
+      "Удалить upstream «{{name}}» из маршрута #{{slot}}? Это действие нельзя отменить.",
     createdNotice: "Upstream «{{name}}» ({{protocol}}) добавлен.",
     createdLabelWarn:
       "Upstream «{{name}}» ({{protocol}}) добавлен, но не удалось задать имя профиля — его можно переименовать на карточке.",
@@ -482,6 +494,9 @@ export const ru: I18nMessages = {
     createSuccess: "Узел «{{name}}» создан.",
     updateSuccess: "Узел «{{name}}» обновлён.",
     deleteSuccess: "Узел «{{name}}» удалён.",
+    deleteConfirmTitle: "Удалить узел?",
+    deleteConfirmMessage:
+      "Удалить узел «{{name}}»? Если он используется в цепочках, предварительно уберите его оттуда.",
     syncError: "Ошибка синхронизации узла.",
     restartError: "Ошибка перезапуска сервиса.",
     saveError: "Не удалось сохранить узел.",
@@ -557,6 +572,9 @@ export const ru: I18nMessages = {
     createSuccess: "Шлюз «{{name}}» создан.",
     updateSuccess: "Шлюз «{{name}}» обновлён.",
     deleteSuccess: "Шлюз «{{name}}» удалён.",
+    deleteConfirmTitle: "Удалить шлюз?",
+    deleteConfirmMessage:
+      "Удалить внешний шлюз «{{name}}»? Цепочки, использующие его, нужно обновить заранее.",
     saveError: "Не удалось сохранить шлюз.",
     deleteError: "Не удалось удалить шлюз.",
     modalCreate: "Добавить внешний шлюз",
@@ -600,6 +618,9 @@ export const ru: I18nMessages = {
     createSuccess: "Цепочка «{{name}}» создана.",
     updateSuccess: "Цепочка «{{name}}» обновлена.",
     deleteSuccess: "Цепочка «{{name}}» удалена.",
+    deleteConfirmTitle: "Удалить цепочку?",
+    deleteConfirmMessage:
+      "Удалить многохоповую цепочку «{{name}}»? Конфигурация активных узлов будет сразу пересобрана.",
     saveError: "Не удалось сохранить цепочку.",
     deleteError: "Не удалось удалить цепочку.",
     modalCreate: "Создать цепочку",
@@ -753,6 +774,9 @@ export const ru: I18nMessages = {
     saveProvider: "Сохранить провайдер",
     providerAdded: "Провайдер «{{name}}» добавлен.",
     providerDeleted: "Провайдер «{{name}}» удалён.",
+    deleteProviderConfirmTitle: "Удалить провайдер?",
+    deleteProviderConfirmMessage:
+      "Удалить IP/DNS-провайдер «{{name}}»? Сохранённые учётные данные будут безвозвратно удалены.",
     providerSaveError: "Не удалось добавить провайдер.",
     providerDeleteError: "Не удалось удалить провайдер.",
     kindManual: "Ручной режим",
@@ -805,6 +829,8 @@ export const ru: I18nMessages = {
       subtitle: "Название профиля, публичный домен подписок и подписи узлов по умолчанию",
       profileTitle: "Название профиля",
       profileUpdateHours: "Интервал обновления у клиентов (часы)",
+      profileUpdateHoursError:
+        "Интервал обновления должен быть целым числом от 1 до 720 часов.",
       subBaseUrl: "Базовый URL подписок",
       subBaseUrlPlaceholder: "sub.example.com (опционально)",
       subBaseUrlHint:
@@ -920,6 +946,9 @@ export const ru: I18nMessages = {
       createdNotice: "Администратор «{{name}}» создан.",
       resetNotice: "Пароль для «{{name}}» обновлён.",
       deletedNotice: "Администратор «{{name}}» удалён.",
+      deleteConfirmTitle: "Удалить администратора?",
+      deleteConfirmMessage:
+        "Удалить администратора «{{name}}»? Все его активные сессии будут немедленно завершены.",
       loadError: "Не удалось загрузить список администраторов.",
       saveError: "Не удалось создать администратора.",
       resetError: "Не удалось сбросить пароль.",

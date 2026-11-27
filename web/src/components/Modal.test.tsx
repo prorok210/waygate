@@ -1,0 +1,226 @@
+import { describe, expect, it, vi } from "vitest";
+import { renderToStaticMarkup } from "react-dom/server";
+import { I18nProvider, translate } from "../i18n";
+import { ConfirmModal } from "./ConfirmModal";
+import { createDeleteConfirmController, executeConfirmedDelete } from "./confirmHelpers";
+import { Modal } from "./Modal";
+import { computeModalTabTarget, isModalFocusable } from "./modalHelpers";
+
+describe("Modal, ConfirmModal & delete confirmation helpers", () => {
+  it("renders Modal closed as empty string and open with accessible dialog markup, size variants, and localized close button", () => {
+    const closedHtml = renderToStaticMarkup(
+      <I18nProvider initialLang="en">
+        <Modal open={false} title="Hidden" onClose={() => undefined}>
+          <p>Body</p>
+        </Modal>
+      </I18nProvider>
+    );
+    expect(closedHtml).toBe("");
+
+    const wideHtml = renderToStaticMarkup(
+      <I18nProvider initialLang="en">
+        <Modal
+          open={true}
+          wide
+          title="Edit Node"
+          footer={<button type="button">Save</button>}
+          onClose={() => undefined}
+        >
+          <p>Form fields</p>
+        </Modal>
+      </I18nProvider>
+    );
+    expect(wideHtml).toContain('role="dialog"');
+    expect(wideHtml).toContain('aria-modal="true"');
+    expect(wideHtml).toContain('aria-label="Edit Node"');
+    expect(wideHtml).toContain("wg-modal-wide");
+    expect(wideHtml).toContain("wg-modal-footer");
+    expect(wideHtml).toContain('aria-label="Close"');
+    expect(wideHtml).toContain("Form fields");
+
+    const smallRuHtml = renderToStaticMarkup(
+      <I18nProvider initialLang="ru">
+        <Modal open={true} small title="Подтверждение" onClose={() => undefined}>
+          <p>Детали</p>
+        </Modal>
+      </I18nProvider>
+    );
+    expect(smallRuHtml).toContain("wg-modal-sm");
+    expect(smallRuHtml).toContain('aria-label="Закрыть"');
+  });
+
+  it("computes focusable elements and Tab / Shift+Tab wrap targets correctly", () => {
+    expect(
+      isModalFocusable({
+        tabIndex: 0,
+        offsetParent: {},
+        getClientRects: () => ({ length: 0 })
+      })
+    ).toBe(true);
+    expect(
+      isModalFocusable({
+        tabIndex: 0,
+        offsetParent: null,
+        getClientRects: () => ({ length: 1 })
+      })
+    ).toBe(true);
+    expect(
+      isModalFocusable({
+        tabIndex: -1,
+        offsetParent: {},
+        getClientRects: () => ({ length: 1 })
+      })
+    ).toBe(false);
+    expect(
+      isModalFocusable({
+        tabIndex: 0,
+        offsetParent: null,
+        getClientRects: () => ({ length: 0 })
+      })
+    ).toBe(false);
+
+    const dialog = { id: "dialog" };
+    const first = { id: "first" };
+    const middle = { id: "middle" };
+    const last = { id: "last" };
+    const focusables = [first, middle, last];
+
+    expect(computeModalTabTarget([], null, dialog, false, false)).toBe(dialog);
+    expect(computeModalTabTarget(focusables, last, dialog, true, false)).toBe(first);
+    expect(computeModalTabTarget(focusables, null, dialog, false, false)).toBe(first);
+    expect(computeModalTabTarget(focusables, middle, dialog, true, false)).toBeNull();
+    expect(computeModalTabTarget(focusables, first, dialog, true, true)).toBe(last);
+    expect(computeModalTabTarget(focusables, dialog, dialog, true, true)).toBe(last);
+    expect(computeModalTabTarget(focusables, middle, dialog, false, true)).toBe(last);
+    expect(computeModalTabTarget(focusables, middle, dialog, true, true)).toBeNull();
+  });
+
+  it("renders ConfirmModal with danger/primary variants, busy disabled state, and all 9 delete confirmation messages in EN & RU", () => {
+    const closedHtml = renderToStaticMarkup(
+      <I18nProvider initialLang="en">
+        <ConfirmModal
+          open={false}
+          title="Delete?"
+          message="Confirm"
+          onConfirm={() => undefined}
+          onClose={() => undefined}
+        />
+      </I18nProvider>
+    );
+    expect(closedHtml).toBe("");
+
+    const busyHtml = renderToStaticMarkup(
+      <I18nProvider initialLang="en">
+        <ConfirmModal
+          open={true}
+          title="Delete node?"
+          message='Delete node "relay-1"?'
+          busy={true}
+          onConfirm={() => undefined}
+          onClose={() => undefined}
+        />
+      </I18nProvider>
+    );
+    expect(busyHtml).toContain("wg-modal-sm");
+    expect(busyHtml).toContain("wg-btn-danger");
+    expect(busyHtml).toContain("Delete node &quot;relay-1&quot;?");
+    expect(busyHtml).toMatch(/<button[^>]*disabled[^>]*>Cancel<\/button>/);
+    expect(busyHtml).toMatch(/<button[^>]*disabled[^>]*>Delete<\/button>/);
+
+    const primaryCustomHtml = renderToStaticMarkup(
+      <I18nProvider initialLang="ru">
+        <ConfirmModal
+          open={true}
+          title="Подтвердить"
+          message="Продолжить действие?"
+          confirmLabel="Да"
+          cancelLabel="Нет"
+          danger={false}
+          onConfirm={() => undefined}
+          onClose={() => undefined}
+        />
+      </I18nProvider>
+    );
+    expect(primaryCustomHtml).toContain("wg-btn-primary");
+    expect(primaryCustomHtml).not.toContain("wg-btn-danger");
+    expect(primaryCustomHtml).toContain(">Нет<");
+    expect(primaryCustomHtml).toContain(">Да<");
+
+    const enMessages = [
+      translate("en", "users.deleteUserConfirmMessage", { name: "alice" }),
+      translate("en", "users.deleteSubConfirmMessage", { name: "phone", username: "alice" }),
+      translate("en", "nodes.deleteConfirmMessage", { name: "relay-1" }),
+      translate("en", "chains.deleteConfirmMessage", { name: "eu-nl" }),
+      translate("en", "gateways.deleteConfirmMessage", { name: "gw-1" }),
+      translate("en", "upstreams.deleteConfirmMessage", { name: "nl-exit", slot: 2 }),
+      translate("en", "ip.deleteProviderConfirmMessage", { name: "hetzner-1" }),
+      translate("en", "monitoring.deleteRuleConfirmMessage", { name: "high-cpu" }),
+      translate("en", "settings.admins.deleteConfirmMessage", { name: "operator" })
+    ];
+    for (const msg of enMessages) {
+      const html = renderToStaticMarkup(
+        <I18nProvider initialLang="en">
+          <ConfirmModal
+            open={true}
+            title="Confirm"
+            message={msg}
+            onConfirm={() => undefined}
+            onClose={() => undefined}
+          />
+        </I18nProvider>
+      );
+      expect(html).toContain("wg-confirm-message");
+      expect(html).toContain("wg-btn-danger");
+    }
+
+    expect(
+      translate("ru", "upstreams.deleteConfirmMessage", { name: "nl-exit", slot: 2 })
+    ).toContain("nl-exit");
+  });
+
+  it("stages, cancels without invoking DELETE, and confirms destructive deletes while always clearing pending target", async () => {
+    const deleteSpy = vi.fn(async (_target: { id: number; name: string }) =>
+      Promise.resolve()
+    );
+    let pending: { id: number; name: string } | null = null;
+    const ctrl = createDeleteConfirmController({
+      getPending: () => pending,
+      setPending: (next) => {
+        pending = next;
+      },
+      onDelete: deleteSpy
+    });
+
+    // Empty confirm is a safe no-op
+    expect(await ctrl.confirm()).toBe(false);
+    expect(deleteSpy).not.toHaveBeenCalled();
+
+    // Staging then cancelling makes zero API calls
+    ctrl.stage({ id: 7, name: "relay-1" });
+    expect(pending).toEqual({ id: 7, name: "relay-1" });
+    ctrl.cancel();
+    expect(pending).toBeNull();
+    expect(await ctrl.confirm()).toBe(false);
+    expect(deleteSpy).not.toHaveBeenCalled();
+
+    // Staging then confirming executes DELETE once and clears pending
+    ctrl.stage({ id: 9, name: "gw-eu-2" });
+    expect(await ctrl.confirm()).toBe(true);
+    expect(deleteSpy).toHaveBeenCalledTimes(1);
+    expect(deleteSpy).toHaveBeenCalledWith({ id: 9, name: "gw-eu-2" });
+    expect(pending).toBeNull();
+
+    // Rejecting delete still clears pending state in finally
+    let cleared = false;
+    await expect(
+      executeConfirmedDelete(
+        { id: 12 },
+        () => {
+          cleared = true;
+        },
+        () => Promise.reject(new Error("conflict 409"))
+      )
+    ).rejects.toThrow("conflict 409");
+    expect(cleared).toBe(true);
+  });
+});

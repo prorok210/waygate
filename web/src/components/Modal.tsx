@@ -2,6 +2,11 @@ import { useEffect, useRef, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useI18n } from "../i18n";
 import { CloseIcon } from "./Icons";
+import {
+  computeModalTabTarget,
+  isModalFocusable,
+  MODAL_FOCUSABLE_SELECTOR
+} from "./modalHelpers";
 
 interface ModalProps {
   open: boolean;
@@ -10,24 +15,16 @@ interface ModalProps {
   children: ReactNode;
   footer?: ReactNode;
   wide?: boolean;
+  small?: boolean;
 }
 
-const FOCUSABLE_SELECTOR = [
-  "a[href]",
-  "button:not([disabled])",
-  "input:not([disabled]):not([type='hidden'])",
-  "select:not([disabled])",
-  "textarea:not([disabled])",
-  "[tabindex]:not([tabindex='-1'])"
-].join(",");
-
 function getFocusableElements(container: HTMLElement): HTMLElement[] {
-  return Array.from(container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter(
-    (el) => el.tabIndex >= 0 && (el.offsetParent !== null || el.getClientRects().length > 0)
+  return Array.from(container.querySelectorAll<HTMLElement>(MODAL_FOCUSABLE_SELECTOR)).filter(
+    isModalFocusable
   );
 }
 
-export function Modal({ open, title, onClose, children, footer, wide }: ModalProps) {
+export function Modal({ open, title, onClose, children, footer, wide, small }: ModalProps) {
   const { t } = useI18n();
   const dialogRef = useRef<HTMLDivElement | null>(null);
   const onCloseRef = useRef(onClose);
@@ -62,27 +59,17 @@ export function Modal({ open, title, onClose, children, footer, wide }: ModalPro
         return;
       }
       const focusables = getFocusableElements(dialogRef.current);
-      if (focusables.length === 0) {
-        event.preventDefault();
-        dialogRef.current.focus();
-        return;
-      }
-      const first = focusables[0];
-      const last = focusables[focusables.length - 1];
       const active = document.activeElement as HTMLElement | null;
-      if (event.shiftKey) {
-        if (
-          !active ||
-          active === first ||
-          active === dialogRef.current ||
-          !dialogRef.current.contains(active)
-        ) {
-          event.preventDefault();
-          last.focus();
-        }
-      } else if (!active || active === last || !dialogRef.current.contains(active)) {
+      const nextTarget = computeModalTabTarget(
+        focusables,
+        active,
+        dialogRef.current,
+        Boolean(active && dialogRef.current.contains(active)),
+        event.shiftKey
+      );
+      if (nextTarget) {
         event.preventDefault();
-        first.focus();
+        nextTarget.focus();
       }
     };
     window.addEventListener("keydown", onKeyDown);
@@ -96,6 +83,8 @@ export function Modal({ open, title, onClose, children, footer, wide }: ModalPro
     return null;
   }
 
+  const sizeClass = wide ? "wg-modal-wide" : small ? "wg-modal-sm" : "";
+
   const content = (
     <div
       className="wg-modal-backdrop"
@@ -108,7 +97,7 @@ export function Modal({ open, title, onClose, children, footer, wide }: ModalPro
         }
       }}
     >
-      <div ref={dialogRef} tabIndex={-1} className={`wg-modal ${wide ? "wg-modal-wide" : ""}`}>
+      <div ref={dialogRef} tabIndex={-1} className={`wg-modal ${sizeClass}`.trim()}>
         <div className="wg-modal-header">
           <h2>{title}</h2>
           <button

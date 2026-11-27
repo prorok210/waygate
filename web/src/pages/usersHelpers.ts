@@ -49,6 +49,10 @@ export interface SubscriptionFormState {
   expireAt: string;
   assignedSlot: string;
   allowDirect: boolean;
+  assignedSlotTouched?: boolean;
+  allowDirectTouched?: boolean;
+  initialAssignedSlot?: string;
+  initialAllowDirect?: boolean;
   chainIds: number[];
   chainsTouched: boolean;
   note: string;
@@ -101,6 +105,8 @@ export function emptySubscriptionForm(userId?: number): SubscriptionFormState {
     expireAt: toDatetimeLocalValue(addDaysISO(null, 30)),
     assignedSlot: "0",
     allowDirect: true,
+    assignedSlotTouched: false,
+    allowDirectTouched: false,
     chainIds: [],
     chainsTouched: false,
     note: ""
@@ -122,6 +128,10 @@ export function subscriptionToFormState(sub: SubscriptionDTO): SubscriptionFormS
     expireAt: toDatetimeLocalValue(sub.expire_at),
     assignedSlot: String(sub.assigned_slot),
     allowDirect: sub.allow_direct,
+    assignedSlotTouched: false,
+    allowDirectTouched: false,
+    initialAssignedSlot: String(sub.assigned_slot),
+    initialAllowDirect: sub.allow_direct,
     chainIds: sub.chain_ids ?? sub.chains?.map((c) => c.chain_id) ?? [],
     chainsTouched: false,
     note: sub.note
@@ -220,6 +230,12 @@ export function buildSubscriptionPatchPayload(
   form: SubscriptionFormState
 ): SubscriptionPatchInput {
   const limitGiB = Number(form.trafficLimitGiB);
+  const slotEdited =
+    form.assignedSlotTouched === true ||
+    (form.initialAssignedSlot !== undefined && form.assignedSlot !== form.initialAssignedSlot);
+  const directEdited =
+    form.allowDirectTouched === true ||
+    (form.initialAllowDirect !== undefined && form.allowDirect !== form.initialAllowDirect);
   return {
     name: form.name.trim() || "default",
     status: form.status,
@@ -227,8 +243,10 @@ export function buildSubscriptionPatchPayload(
       Number.isFinite(limitGiB) && limitGiB > 0 ? Math.round(limitGiB * GIB) : 0,
     traffic_reset_strategy: form.trafficResetStrategy,
     expire_at: fromDatetimeLocalValue(form.expireAt),
-    assigned_slot: Math.max(0, Math.round(Number(form.assignedSlot) || 0)),
-    allow_direct: form.allowDirect,
+    assigned_slot: slotEdited
+      ? Math.max(0, Math.round(Number(form.assignedSlot) || 0))
+      : undefined,
+    allow_direct: directEdited ? form.allowDirect : undefined,
     chain_ids: form.chainsTouched ? form.chainIds : undefined,
     note: form.note.trim()
   };
@@ -288,21 +306,4 @@ export function filterUsersAndSubscriptions(
   });
 
   return { filteredSubscriptions, subsByUserId, filteredUsers };
-}
-
-export function buildUserListParams(
-  statusFilter: string,
-  slotFilter: string
-): { status?: string; slot?: number } {
-  const params: { status?: string; slot?: number } = {};
-  if (statusFilter !== "all") {
-    params.status = statusFilter;
-  }
-  if (slotFilter !== "all") {
-    const parsed = Number(slotFilter);
-    if (Number.isInteger(parsed) && parsed >= 0) {
-      params.slot = parsed;
-    }
-  }
-  return params;
 }

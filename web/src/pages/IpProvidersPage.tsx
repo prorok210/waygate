@@ -9,6 +9,8 @@ import type {
   ProviderDescriptorDTO,
   ProviderKind
 } from "../api/types";
+import { ConfirmModal } from "../components/ConfirmModal";
+import { executeConfirmedDelete } from "../components/confirmHelpers";
 import { StatusBanners } from "../components/StatusBanners";
 import { useI18n } from "../i18n";
 import {
@@ -17,11 +19,13 @@ import {
   buildProviderCreatePayload,
   buildRotationPlanPayload,
   defaultKindForCategory,
+  executeRotationAction,
   fetchIpChecksHistory,
   fetchIpProvidersBundle,
   isCloudIpAllocator,
   parseFilterNodeId,
-  providerCategoryForKind
+  providerCategoryForKind,
+  type IpRotationActionKind
 } from "./ipProvidersHelpers";
 import {
   ActiveRotationCard,
@@ -425,37 +429,24 @@ function useIpOpsHandlers(
     );
   }
 
-  function handleRotationAction(
-    rot: IPRotationDTO,
-    action: "gate" | "cutover" | "verify" | "rollback"
-  ) {
-    const runners = {
-      gate: () => api.gateIpRotation(rot.id),
-      cutover: () => api.cutoverIpRotation(rot.id),
-      verify: () => api.verifyIpRotation(rot.id),
-      rollback: () => api.rollbackIpRotation(rot.id)
-    };
+  function handleRotationAction(rot: IPRotationDTO, action: IpRotationActionKind) {
     void runBusy(
       `rot-${action}-${rot.id}`,
       async () => {
-        const updated = await runners[action]();
-        state.setRotations((prev) =>
-          prev.map((item) => (item.id === updated.id ? updated : item))
-        );
-        state.setActiveRotationId(updated.id);
-        setNotice(
-          t("ip.rotationActionNotice", {
-            id: updated.id,
-            state: t(`ip.stateLabels.${updated.state}`)
-          })
-        );
+        await executeRotationAction(api, rot, action, {
+          setRotations: state.setRotations,
+          setActiveRotationId: state.setActiveRotationId,
+          setNotice,
+          loadAll: state.loadAll,
+          t
+        });
       },
       t("ip.planError")
     );
   }
 
-  function handleDeleteProvider(provider: ProviderDTO) {
-    void runBusy(
+  function handleDeleteProvider(provider: ProviderDTO): Promise<void> {
+    return runBusy(
       `del-prov-${provider.id}`,
       async () => {
         await api.deleteProvider(provider.id);
@@ -603,7 +594,8 @@ function IpSectionContent({
   activeRotation,
   busyKey,
   onSelectSection,
-  onSelectProviderTab
+  onSelectProviderTab,
+  onRequestDeleteProvider
 }: {
   activeSection: IpSectionTab;
   activeProviderTab: ProviderCategory;
@@ -617,6 +609,7 @@ function IpSectionContent({
   busyKey: string | null;
   onSelectSection: (tab: IpSectionTab) => void;
   onSelectProviderTab: (tab: ProviderCategory) => void;
+  onRequestDeleteProvider: (provider: ProviderDTO) => void;
 }) {
   if (activeSection === "providers") {
     return (
@@ -628,7 +621,7 @@ function IpSectionContent({
         busyKey={busyKey}
         onTabChange={onSelectProviderTab}
         onOpenCreate={provModal.openForCategory}
-        onDelete={ops.handleDeleteProvider}
+        onDelete={onRequestDeleteProvider}
       />
     );
   }
@@ -679,10 +672,12 @@ export function IpProvidersPage(props: IpProvidersPageProps) {
     initialSection = "rotation"
   } = props;
 
+  const { t } = useI18n();
   const state = useIpProvidersState(props);
   const { setError } = state;
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [pendingDeleteProvider, setPendingDeleteProvider] = useState<ProviderDTO | null>(null);
   const [activeSection, setActiveSection] = useState<IpSectionTab>(initialSection);
   const [activeProviderTab, setActiveProviderTab] =
     useState<ProviderCategory>(initialProviderTab);
@@ -767,6 +762,7 @@ export function IpProvidersPage(props: IpProvidersPageProps) {
         busyKey={busyKey}
         onSelectSection={setActiveSection}
         onSelectProviderTab={setActiveProviderTab}
+        onRequestDeleteProvider={setPendingDeleteProvider}
       />
 
       <ProviderModal
@@ -787,6 +783,27 @@ export function IpProvidersPage(props: IpProvidersPageProps) {
           provModal.setProviderModalOpen(false);
         }}
         onSubmit={(event) => void provModal.handleCreateProvider(event)}
+      />
+
+      <ConfirmModal
+        open={pendingDeleteProvider !== null}
+        title={t("ip.deleteProviderConfirmTitle")}
+        message={
+          pendingDeleteProvider
+            ? t("ip.deleteProviderConfirmMessage", { name: pendingDeleteProvider.name })
+            : ""
+        }
+        busy={
+          pendingDeleteProvider !== null && busyKey === `del-prov-${pendingDeleteProvider.id}`
+        }
+        onClose={() => setPendingDeleteProvider(null)}
+        onConfirm={() =>
+          void executeConfirmedDelete(
+            pendingDeleteProvider,
+            () => setPendingDeleteProvider(null),
+            ops.handleDeleteProvider
+          )
+        }
       />
     </>
   );

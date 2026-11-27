@@ -40,6 +40,25 @@ async function selectCustomOption(
   await expect(popover).toBeHidden();
 }
 
+async function waitForLazyRouteContent(page: Page): Promise<void> {
+  await expect(
+    page.locator('main.wg-content > section[role="status"][aria-label="Loading…"]')
+  ).toHaveCount(0);
+  await expect(
+    page.locator("main.wg-content h2, main.wg-content .wg-tabs").first()
+  ).toBeVisible();
+}
+
+async function confirmDeleteModal(page: Page, expectedText?: string): Promise<void> {
+  const modal = page.locator(".wg-modal");
+  await expect(modal).toBeVisible();
+  if (expectedText) {
+    await expect(modal).toContainText(expectedText);
+  }
+  await modal.getByRole("button", { name: "Delete" }).click();
+  await expect(modal).toBeHidden();
+}
+
 async function assertNoHorizontalOverflow(page: Page, label: string): Promise<void> {
   const dims = await page.evaluate(() => ({
     scrollWidth: document.documentElement.scrollWidth,
@@ -188,6 +207,7 @@ test.describe("Waygate Control Plane Chromium E2E", () => {
     ];
     for (const label of desktopNavLabels) {
       await page.locator("aside.wg-sidebar").getByRole("button", { name: label }).click();
+      await waitForLazyRouteContent(page);
       await assertNoHorizontalOverflow(page, `desktop ${label}`);
     }
 
@@ -206,6 +226,7 @@ test.describe("Waygate Control Plane Chromium E2E", () => {
     await expect
       .poll(async () => (await sidebar.boundingBox())?.x ?? 0)
       .toBeLessThanOrEqual(-200);
+    await waitForLazyRouteContent(page);
     await assertNoHorizontalOverflow(page, "tablet Users & Subscriptions");
 
     // Mobile 375x812: mobile drawer + 0 horizontal overflow
@@ -225,6 +246,7 @@ test.describe("Waygate Control Plane Chromium E2E", () => {
       .locator("h1.wg-topbar-title")
       .evaluate((el) => el.scrollWidth <= el.clientWidth);
     expect(titleFits).toBe(true);
+    await waitForLazyRouteContent(page);
     await assertNoHorizontalOverflow(page, "mobile Dashboard");
 
     await saveNamedScreenshot(page, testInfo, "mobile-375.png");
@@ -278,6 +300,15 @@ test.describe("Waygate Control Plane Chromium E2E", () => {
     const operatorRow = page.locator("tbody tr").filter({ hasText: "operator" }).first();
     await expect(operatorRow.getByRole("button", { name: "Delete" })).toBeEnabled();
     await operatorRow.getByRole("button", { name: "Delete" }).click();
+    const confirmAdminModal = page.locator(".wg-modal");
+    await expect(confirmAdminModal).toBeVisible();
+    await expect(confirmAdminModal).toContainText("operator");
+    await confirmAdminModal.getByRole("button", { name: "Cancel" }).click();
+    await expect(confirmAdminModal).toBeHidden();
+    await expect(page.locator("tbody tr")).toHaveCount(2);
+
+    await operatorRow.getByRole("button", { name: "Delete" }).click();
+    await confirmDeleteModal(page, "operator");
     await expect(page.getByText('Administrator "operator" deleted.')).toBeVisible();
     await expect(page.locator("tbody tr")).toHaveCount(1);
 
@@ -1261,6 +1292,7 @@ test.describe("Waygate Control Plane Chromium E2E", () => {
 
     // Delete gateway
     await page.getByRole("button", { name: "Delete (gw-eu-2)" }).click();
+    await confirmDeleteModal(page, "gw-eu-2");
     await expect(page.getByText('Gateway "gw-eu-2" deleted.')).toBeVisible();
     await expect(page.getByText("No external gateways configured yet.")).toBeVisible();
   });
@@ -1373,6 +1405,7 @@ test.describe("Waygate Control Plane Chromium E2E", () => {
         .filter({ hasText: "hop-no-wg" })
         .first();
       await noWgRow.getByRole("button", { name: "Delete" }).click();
+      await confirmDeleteModal(page, "hop-no-wg");
       await expect(page.getByText('Node "hop-no-wg" deleted.')).toBeVisible();
       await page.locator("aside.wg-sidebar").getByRole("button", { name: "Chains" }).click();
 
@@ -1425,8 +1458,10 @@ test.describe("Waygate Control Plane Chromium E2E", () => {
 
       // Delete enabled chain (reconciles both mTLS peers cleanly), then delete disabled chain
       await page.getByRole("button", { name: "Delete (chain-test)" }).click();
+      await confirmDeleteModal(page, "chain-test");
       await expect(page.getByText('Chain "chain-test" deleted.')).toBeVisible();
       await page.getByRole("button", { name: "Delete (chain-gw-disabled)" }).click();
+      await confirmDeleteModal(page, "chain-gw-disabled");
       await expect(page.getByText('Chain "chain-gw-disabled" deleted.')).toBeVisible();
       await expect(page.getByText("No multi-hop chains configured yet.")).toBeVisible();
     } finally {

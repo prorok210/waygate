@@ -65,7 +65,7 @@ interface UpstreamRowProps {
   busyKey: string | null;
   onProbe: (slotNum: number, upstreamId: number) => void;
   onApply: (slotNum: number, upstreamId: number) => void;
-  onDelete: (slotNum: number, upstreamId: number) => void;
+  onDelete: (slotNum: number, upstream: UpstreamDTO) => void;
 }
 
 function UpstreamRow({
@@ -141,7 +141,7 @@ function UpstreamRow({
             type="button"
             className="wg-btn wg-btn-danger wg-btn-sm"
             disabled={isActive || busyKey === `del-${upstream.id}`}
-            onClick={() => onDelete(slotNum, upstream.id)}
+            onClick={() => onDelete(slotNum, upstream)}
           >
             {t("common.delete")}
           </button>
@@ -161,7 +161,7 @@ interface SlotCardProps {
   onRollback: (slotNum: number) => void;
   onProbe: (slotNum: number, upstreamId: number) => void;
   onApply: (slotNum: number, upstreamId: number) => void;
-  onDelete: (slotNum: number, upstreamId: number) => void;
+  onDelete: (slotNum: number, upstream: UpstreamDTO) => void;
 }
 
 function SlotHistoryBadges({ history }: { history: SlotDTO["history"] }) {

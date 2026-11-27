@@ -1912,6 +1912,16 @@ textarea:focus-visible {
   max-width: 780px;
 }
 
+.wg-modal-sm {
+  max-width: 440px;
+}
+
+.wg-confirm-message {
+  margin: 0;
+  color: var(--text);
+  line-height: 1.5;
+}
+
 .wg-modal-header {
   display: flex;
   align-items: center;
