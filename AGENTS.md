@@ -11,14 +11,20 @@
 ## Реальные команды репозитория
 
 - `make help` — список доступных команд.
-- `make test` — `gofmt`, `go vet ./...` и `go test -race ./...` (без сети).
 - `make web-install` — установка npm-зависимостей `web/` (`npm ci`).
-- `make web-check` — `npm --prefix web run typecheck`, `npm --prefix web run test` и `npm --prefix web run build` (собирает `web/dist` для `go:embed`).
-- `make build` — локальная сборка `bin/waygated` и `bin/waygate-agent` (с встроенным `web/dist`).
-- `make build-linux` — статическая кросс-сборка (`CGO_ENABLED=0 GOOS=linux GOARCH=$(GOARCH)`, по умолчанию `amd64`) в `dist/` + `dist/SHA256SUMS`.
+- `make web-build` — сборка production TypeScript SPA в `web/dist` (при отсутствии `web/node_modules` предварительно запускает `npm --prefix web ci`).
+- `make web-check` — при отсутствии `web/node_modules` запускает `npm --prefix web ci`, затем последовательно выполняет `lint`, `format:check`, `api:check`, `typecheck` (включая `e2e/tsconfig.json`), `test` (Vitest) и `build` (собирает `web/dist` для `go:embed`).
+- `make web-e2e` — Playwright Chromium UI/UX E2E-тесты против собранного `bin/waygated` (зависит от `build`).
+- `make lint` — `golangci-lint run ./...` (через `tools/go.mod`) и дополнительно `golangci-lint run --build-tags embedweb ./...` при наличии `web/dist/index.html`.
+- `make test` — `gofmt`, `go vet ./...` и `go test -race ./...` (без сети), а при наличии `web/dist/index.html` — дополнительно `go vet -tags embedweb` и `go test -tags embedweb -race` для `./web`, `./internal/server` и `./cmd/waygated`.
+- `make generate` / `make generate-check` — перегенерация тестовых моков через `mockery` и проверка отсутствия незакоммиченного дрейфа (`internal/**/mock_*_test.go`).
+- `make coverage` — покрытие Go (`-race -covermode=atomic`) и Web UI (`vitest run --coverage`).
+- `make build` — локальная сборка `bin/waygated` (с `-tags embedweb`) и `bin/waygate-agent` (зависит от `web-build`).
+- `make build-linux` — статическая кросс-сборка (`CGO_ENABLED=0 GOOS=linux GOARCH=$(GOARCH)`, по умолчанию `amd64`) в `dist/` + `dist/SHA256SUMS` (зависит от `web-build`).
 - `make gitleaks` — сканирование всей Git-истории (`gitleaks git --log-opts=--all --redact --no-banner .`).
-- `make check` — единый локальный гейт (`web-check` + `test` + `gitleaks`).
+- `make check` — единый локальный гейт (`web-check` + `lint` + `test` + `gitleaks`).
 - `make hooks` — установка локального `pre-commit` hook (запрещает прямые коммиты в `main` и прогоняет `gitleaks protect --staged`).
+- `make clean` — удаление `bin/`, `dist/`, `web/dist/`, `web/coverage/`, `web/test-results/`, `web/playwright-report/`, `coverage.out` и `coverage.html`.
 
 ## Ветки, PR и ревью
 
