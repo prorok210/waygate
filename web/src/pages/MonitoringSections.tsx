@@ -14,6 +14,7 @@ import { Modal } from "../components/Modal";
 import { Select, type SelectOption } from "../components/Select";
 import { TimeSeriesChart } from "../components/TimeSeriesChart";
 import { useI18n, type TranslateFn } from "../i18n";
+import { formatNodeRole } from "./nodesAuditHelpers";
 import {
   formatBps,
   formatBytes,
@@ -182,7 +183,7 @@ function NodeLoadRow({
       <td>
         <div className="wg-kv">
           <strong>{node.name}</strong>
-          <span className="wg-badge wg-badge-info">{node.role}</span>
+          <span className="wg-badge wg-badge-info">{formatNodeRole(node.role, t)}</span>
           {!node.enabled ? (
             <span className="wg-badge wg-badge-warn">{t("common.disabled")}</span>
           ) : (
@@ -521,7 +522,7 @@ export function MonitoringChartsSection({
           ...nodes.map((n) => ({
             value: String(n.node_id),
             label: n.name,
-            badge: n.role
+            badge: formatNodeRole(n.role, t)
           }))
         ];
 
@@ -938,6 +939,7 @@ export function AlertRuleModal({
   open,
   ruleForm,
   saving,
+  modalError = null,
   onChange,
   onClose,
   onSubmit
@@ -945,6 +947,7 @@ export function AlertRuleModal({
   open: boolean;
   ruleForm: RuleFormState;
   saving: boolean;
+  modalError?: string | null;
   onChange: (next: RuleFormState) => void;
   onClose: () => void;
   onSubmit: (event: FormEvent) => void;
@@ -959,6 +962,11 @@ export function AlertRuleModal({
       onClose={onClose}
     >
       <form className="wg-form" onSubmit={onSubmit}>
+        {modalError ? (
+          <div className="wg-banner wg-banner-error" role="alert">
+            <span>{modalError}</span>
+          </div>
+        ) : null}
         <AlertRuleFormFields ruleForm={ruleForm} onChange={onChange} />
         <div className="wg-modal-footer">
           <button type="button" className="wg-btn" onClick={onClose}>

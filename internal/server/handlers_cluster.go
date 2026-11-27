@@ -1350,7 +1350,9 @@ func validateVPNUsername(raw string) (string, error) {
 		return "", err
 	}
 	lower := strings.ToLower(u)
-	if lower == "egress" || strings.HasPrefix(lower, "egress-") {
+	if lower == "egress" || strings.HasPrefix(lower, "egress-") ||
+		lower == "transit" || strings.HasPrefix(lower, "transit-") ||
+		lower == "chain" || strings.HasPrefix(lower, "chain-") {
 		return "", errors.New("username is reserved for transit accounts")
 	}
 	return u, nil

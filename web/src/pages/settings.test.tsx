@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
-import { WaygateApiClient } from "../api/client";
+import { ApiError, WaygateApiClient } from "../api/client";
 import type { AdminAccountDTO, AdminDTO, AuditLogDTO } from "../api/types";
-import { I18nProvider } from "../i18n";
+import { I18nProvider, translate } from "../i18n";
 import { AuditLogPage } from "./AuditLogPage";
+import { formatTelegramTestError } from "./nodesAuditHelpers";
+import { CreateAdminModal, ResetAdminPasswordModal } from "./SettingsAdminsTab";
 import { SettingsPage } from "./SettingsPage";
 
 const stubApi = new WaygateApiClient({
@@ -285,5 +287,108 @@ describe("SettingsPage (all 6 tabs)", () => {
     expect(auditHtml).toContain("Audit Log");
     expect(auditHtml).toContain("settings.general.update");
     expect(auditHtml).toContain("admin");
+  });
+
+  it("enforces admin/security/general validation bounds, inline admin modal errors, and Telegram 503 localization", () => {
+    const createModalHtml = renderToStaticMarkup(
+      <I18nProvider initialLang="en">
+        <CreateAdminModal
+          open={true}
+          username="op"
+          password="example-password-123"
+          busy={false}
+          modalError="username already exists"
+          onUsername={() => undefined}
+          onPassword={() => undefined}
+          onClose={() => undefined}
+          onSubmit={() => undefined}
+        />
+      </I18nProvider>
+    );
+    expect(createModalHtml).toContain('role="alert"');
+    expect(createModalHtml).toContain("username already exists");
+    expect(createModalHtml).toMatch(/id="wg-adm-new-user"[^>]*minLength="2"/i);
+    expect(createModalHtml).toMatch(/id="wg-adm-new-user"[^>]*maxLength="64"/i);
+    expect(createModalHtml).toMatch(/id="wg-adm-new-pwd"[^>]*minLength="12"/i);
+    expect(createModalHtml).toMatch(/id="wg-adm-new-pwd"[^>]*maxLength="1024"/i);
+
+    const resetModalHtml = renderToStaticMarkup(
+      <I18nProvider initialLang="en">
+        <ResetAdminPasswordModal
+          target={ADMINS_LIST[1]}
+          newPwd=""
+          currentPwd=""
+          totpCode=""
+          currentAdminTotp={false}
+          busy={false}
+          modalError="current password is incorrect"
+          onNewPwd={() => undefined}
+          onCurrentPwd={() => undefined}
+          onTotpCode={() => undefined}
+          onClose={() => undefined}
+          onSubmit={() => undefined}
+        />
+      </I18nProvider>
+    );
+    expect(resetModalHtml).toContain('role="alert"');
+    expect(resetModalHtml).toContain("current password is incorrect");
+    expect(resetModalHtml).toMatch(/id="wg-adm-reset-new"[^>]*minLength="12"/i);
+    expect(resetModalHtml).toMatch(/id="wg-adm-reset-new"[^>]*maxLength="1024"/i);
+
+    const secHtml = renderToStaticMarkup(
+      <I18nProvider initialLang="en">
+        <SettingsPage
+          api={stubApi}
+          admin={CURRENT_ADMIN}
+          health={null}
+          onAdminUpdated={() => undefined}
+          activeSubTab="security"
+          initialSessions={[]}
+        />
+      </I18nProvider>
+    );
+    expect(secHtml).toMatch(/id="wg-pwd-new"[^>]*minLength="12"/i);
+    expect(secHtml).toMatch(/id="wg-pwd-new"[^>]*maxLength="1024"/i);
+    expect(secHtml).toMatch(/id="wg-pwd-confirm"[^>]*minLength="12"/i);
+    expect(secHtml).toMatch(/id="wg-pwd-confirm"[^>]*maxLength="1024"/i);
+
+    const genHtml = renderToStaticMarkup(
+      <SettingsPage
+        api={stubApi}
+        admin={CURRENT_ADMIN}
+        health={null}
+        onAdminUpdated={() => undefined}
+        activeSubTab="general"
+        initialGeneralSettings={{
+          profile_title: "Waygate",
+          profile_update_hours: 12,
+          sub_base_url: "",
+          sub_base_url_placeholder: false,
+          sub_prefix: "edge-sub",
+          default_relay_label: "Relay",
+          default_exit_label: "Exit"
+        }}
+      />
+    );
+    expect(genHtml).toMatch(/id="wg-gen-title"[^>]*maxLength="128"/i);
+    expect(genHtml).toMatch(/id="wg-gen-prefix"[^>]*maxLength="128"/i);
+    expect(genHtml).toMatch(/id="wg-gen-relay"[^>]*maxLength="64"/i);
+    expect(genHtml).toMatch(/id="wg-gen-exit"[^>]*maxLength="64"/i);
+
+    const err503 = new ApiError(
+      503,
+      "service_unavailable",
+      "telegram notifications are not enabled"
+    );
+    expect(formatTelegramTestError(err503, (k, v) => translate("en", k, v))).toBe(
+      translate("en", "settings.telegram.testDisabledError")
+    );
+    expect(formatTelegramTestError(err503, (k, v) => translate("ru", k, v))).toBe(
+      translate("ru", "settings.telegram.testDisabledError")
+    );
+    const err502 = new ApiError(502, "bad_gateway", "telegram API timeout");
+    expect(formatTelegramTestError(err502, (k, v) => translate("en", k, v))).toBe(
+      "telegram API timeout"
+    );
   });
 });

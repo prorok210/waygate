@@ -399,6 +399,7 @@ interface AddUpstreamModalProps {
   upstreamName: string;
   rawConfig: string;
   submitting: boolean;
+  modalError?: string | null;
   onTargetProfileChange: (val: string) => void;
   onProfileNameChange: (val: string) => void;
   onUpstreamNameChange: (val: string) => void;
@@ -415,6 +416,7 @@ export function AddUpstreamModal({
   upstreamName,
   rawConfig,
   submitting,
+  modalError = null,
   onTargetProfileChange,
   onProfileNameChange,
   onUpstreamNameChange,
@@ -455,6 +457,11 @@ export function AddUpstreamModal({
   return (
     <Modal open={open} title={t("upstreams.modalTitle")} onClose={onClose}>
       <form className="wg-form" onSubmit={onSubmit}>
+        {modalError ? (
+          <div className="wg-banner wg-banner-error" role="alert">
+            <span>{modalError}</span>
+          </div>
+        ) : null}
         <div className="wg-field">
           <label htmlFor="wg-up-slot">{t("upstreams.fieldTargetProfile")}</label>
           <Select

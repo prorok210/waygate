@@ -1,4 +1,4 @@
-import type { WaygateApiClient } from "../api/client";
+import { ApiError, type WaygateApiClient } from "../api/client";
 import type {
   ClientTransport,
   NodeCreateInput,
@@ -17,11 +17,13 @@ export interface NodeFormState {
   public_ipv4: string;
   public_ipv6: string;
   public_domain: string;
+  publish_ipv6: boolean;
+  wg_ip: string;
   reality_mode: RealityMode;
   reality_sni: string;
   reality_dest: string;
   cover_tls_port: string;
-  exit_sni_mux: boolean;
+  behind_sni_mux: boolean;
   direct_port: string;
   transit_port: string;
   relay_slot_ports: string;
@@ -34,20 +36,33 @@ export interface NodeFormState {
   enabled: boolean;
 }
 
+export function formatNodeRole(role: NodeRole, t: TranslateFn): string {
+  switch (role) {
+    case "node":
+      return t("nodes.roleNode");
+    case "exit":
+      return t("nodes.roleExit");
+    case "relay":
+      return t("nodes.roleRelay");
+  }
+}
+
 export function emptyNodeForm(): NodeFormState {
   return {
     id: null,
     name: "",
-    role: "relay",
+    role: "node",
     agent_addr: "10.250.0.2:9223",
     public_ipv4: "",
     public_ipv6: "",
     public_domain: "",
+    publish_ipv6: false,
+    wg_ip: "",
     reality_mode: "self_steal",
     reality_sni: "",
     reality_dest: "",
     cover_tls_port: "9443",
-    exit_sni_mux: true,
+    behind_sni_mux: false,
     direct_port: "8443",
     transit_port: "8444",
     relay_slot_ports: "{}",
@@ -70,11 +85,13 @@ export function nodeToFormState(node: NodeDTO): NodeFormState {
     public_ipv4: node.public_ipv4,
     public_ipv6: node.public_ipv6,
     public_domain: node.public_domain ?? "",
+    publish_ipv6: node.publish_ipv6 ?? false,
+    wg_ip: node.wg_ip ?? "",
     reality_mode: node.reality_mode,
     reality_sni: node.reality_sni,
     reality_dest: node.reality_dest,
     cover_tls_port: String(node.cover_tls_port),
-    exit_sni_mux: node.exit_sni_mux,
+    behind_sni_mux: node.behind_sni_mux ?? node.exit_sni_mux,
     direct_port: String(node.direct_port),
     transit_port: String(node.transit_port),
     relay_slot_ports: JSON.stringify(node.relay_slot_ports ?? {}),
@@ -154,6 +171,13 @@ export async function sendTelegramTestNotification(api: WaygateApiClient): Promi
   return res.sent_to;
 }
 
+export function formatTelegramTestError(err: unknown, t: TranslateFn): string {
+  if (err instanceof ApiError && (err.status === 503 || err.code === "service_unavailable")) {
+    return t("settings.telegram.testDisabledError");
+  }
+  return err instanceof Error ? err.message : t("settings.telegram.testDisabledError");
+}
+
 function fallbackTranslate(): TranslateFn {
   return (key, vars) => translate("en", key, vars);
 }
@@ -175,11 +199,13 @@ export function parseRelaySlotPortsInput(
     }
     const parsed: Record<string, number> = {};
     for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
-      const num = Number(v);
-      if (!Number.isInteger(num) || num <= 0 || num > 65535) {
+      if (!/^[1-9]\d*$/.test(k)) {
+        throw new Error(t("nodes.slotPortsKeyError", { slot: k }));
+      }
+      if (typeof v !== "number" || !Number.isInteger(v) || v <= 0 || v > 65535) {
         throw new Error(t("nodes.slotPortRangeError", { slot: k }));
       }
-      parsed[k] = num;
+      parsed[k] = v;
     }
     return { ports: parsed, error: null };
   } catch (err) {
@@ -188,6 +214,14 @@ export function parseRelaySlotPortsInput(
       error: err instanceof Error ? err.message : t("nodes.slotPortsJsonError")
     };
   }
+}
+
+export function parseOptionalNodePort(raw: string): number | undefined {
+  const trimmed = raw.trim();
+  if (trimmed === "") {
+    return undefined;
+  }
+  return /^\d+$/.test(trimmed) ? Number(trimmed) : Number.NaN;
 }
 
 export function buildNodePayload(
@@ -208,18 +242,20 @@ export function buildNodePayload(
     public_ipv4: optStr(nodeForm.public_ipv4),
     public_ipv6: optStr(nodeForm.public_ipv6),
     public_domain: optStr(nodeForm.public_domain),
+    publish_ipv6: nodeForm.publish_ipv6,
+    wg_ip: optStr(nodeForm.wg_ip),
     reality_mode: nodeForm.reality_mode,
-    reality_sni: nodeForm.reality_sni.trim(),
+    reality_sni: optStr(nodeForm.reality_sni),
     reality_dest:
       nodeForm.reality_mode === "external"
         ? optStr(nodeForm.reality_dest)
         : isPatch
           ? ""
           : undefined,
-    cover_tls_port: Number(nodeForm.cover_tls_port) || undefined,
-    exit_sni_mux: nodeForm.exit_sni_mux,
-    direct_port: Number(nodeForm.direct_port) || undefined,
-    transit_port: Number(nodeForm.transit_port) || undefined,
+    cover_tls_port: parseOptionalNodePort(nodeForm.cover_tls_port),
+    behind_sni_mux: nodeForm.behind_sni_mux,
+    direct_port: parseOptionalNodePort(nodeForm.direct_port),
+    transit_port: parseOptionalNodePort(nodeForm.transit_port),
     relay_slot_ports: parsedRelayPorts,
     reality_public_key: optStr(nodeForm.reality_public_key),
     reality_short_id: optStr(nodeForm.reality_short_id),

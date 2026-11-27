@@ -340,7 +340,7 @@ function useProviderModal(
   api: WaygateApiClient,
   catalog: ProviderDescriptorDTO[],
   loadAll: () => Promise<void>,
-  runBusy: (key: string, fn: () => Promise<void>, fallbackErr: string) => Promise<void>,
+  setError: (msg: string | null) => void,
   setNotice: (msg: string | null) => void,
   initialOpen: boolean,
   initialKind: ProviderKind
@@ -353,31 +353,37 @@ function useProviderModal(
   const [providerName, setProviderName] = useState("");
   const [providerKind, setProviderKind] = useState<ProviderKind>(initialKind);
   const [providerConfig, setProviderConfig] = useState<Record<string, string>>({});
+  const [providerModalError, setProviderModalError] = useState<string | null>(null);
+  const [providerSubmitting, setProviderSubmitting] = useState(false);
 
   function openForCategory(category: ProviderCategory) {
     setModalCategory(category);
     setProviderName("");
     setProviderKind(defaultKindForCategory(catalog, category));
     setProviderConfig({});
+    setProviderModalError(null);
     setProviderModalOpen(true);
   }
 
   async function handleCreateProvider(event: FormEvent) {
     event.preventDefault();
-    await runBusy(
-      "create-provider",
-      async () => {
-        const created = await api.createProvider(
-          buildProviderCreatePayload(providerName, providerKind, providerConfig)
-        );
-        setProviderName("");
-        setProviderConfig({});
-        setProviderModalOpen(false);
-        setNotice(t("ip.providerAdded", { name: created.name }));
-        await loadAll();
-      },
-      t("ip.providerSaveError")
-    );
+    setProviderSubmitting(true);
+    setProviderModalError(null);
+    setError(null);
+    try {
+      const created = await api.createProvider(
+        buildProviderCreatePayload(providerName, providerKind, providerConfig)
+      );
+      setProviderName("");
+      setProviderConfig({});
+      setProviderModalOpen(false);
+      setNotice(t("ip.providerAdded", { name: created.name }));
+      await loadAll();
+    } catch (err) {
+      setProviderModalError(err instanceof Error ? err.message : t("ip.providerSaveError"));
+    } finally {
+      setProviderSubmitting(false);
+    }
   }
 
   return {
@@ -390,6 +396,9 @@ function useProviderModal(
     setProviderKind,
     providerConfig,
     setProviderConfig,
+    providerModalError,
+    setProviderModalError,
+    providerSubmitting,
     openForCategory,
     handleCreateProvider
   };
@@ -705,7 +714,7 @@ export function IpProvidersPage(props: IpProvidersPageProps) {
     api,
     state.catalog,
     state.loadAll,
-    runBusy,
+    state.setError,
     setNotice,
     initialProviderModalOpen,
     initialProviderKind
@@ -767,12 +776,14 @@ export function IpProvidersPage(props: IpProvidersPageProps) {
         providerName={provModal.providerName}
         providerKind={provModal.providerKind}
         providerConfig={provModal.providerConfig}
-        submitting={busyKey === "create-provider"}
+        submitting={provModal.providerSubmitting || busyKey === "create-provider"}
+        modalError={provModal.providerModalError}
         onNameChange={provModal.setProviderName}
         onKindChange={provModal.setProviderKind}
         setProviderConfig={provModal.setProviderConfig}
         onClose={() => {
           provModal.setProviderConfig({});
+          provModal.setProviderModalError(null);
           provModal.setProviderModalOpen(false);
         }}
         onSubmit={(event) => void provModal.handleCreateProvider(event)}

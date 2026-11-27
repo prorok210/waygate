@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState, type FormEvent, type RefObject } from "react";
 import type { WaygateApiClient } from "../api/client";
-import type { SubscriptionPageSettingsDTO } from "../api/types";
+import type { SubPageAppId, SubscriptionPageSettingsDTO } from "../api/types";
 import { AlertIcon, EyeIcon, UndoIcon } from "../components/Icons";
 import { Select } from "../components/Select";
 import { StatusBanners } from "../components/StatusBanners";
 import { useI18n, type I18nKey } from "../i18n";
 
-const SUPPORTED_APPS: Array<{ id: string; label: string }> = [
+const SUPPORTED_APPS: Array<{ id: SubPageAppId; label: string }> = [
   { id: "happ", label: "Happ" },
   { id: "v2rayng", label: "v2rayNG" },
   { id: "hiddify", label: "Hiddify" },
@@ -74,7 +74,7 @@ function SubPageBrandingFields({
 }: {
   form: SubscriptionPageSettingsDTO;
   onChange: (next: SubscriptionPageSettingsDTO) => void;
-  onToggleApp: (appId: string) => void;
+  onToggleApp: (appId: SubPageAppId) => void;
 }) {
   const { t } = useI18n();
   return (
@@ -416,7 +416,7 @@ export function SettingsSubPageTab({
   const [notice, setNotice] = useState<string | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
 
-  function toggleApp(appId: string) {
+  function toggleApp(appId: SubPageAppId) {
     setForm((prev) => {
       if (prev.enabled_apps.includes(appId)) {
         if (prev.enabled_apps.length <= 1) {

@@ -1,5 +1,6 @@
 import type { FormEvent } from "react";
 import type {
+  ChainDTO,
   SlotDTO,
   SubscriptionDTO,
   SubscriptionStatus,
@@ -81,13 +82,65 @@ function EgressRouteSelect({
   );
 }
 
+function ChainSelectionCheckboxes({
+  idPrefix,
+  chains,
+  selectedChainIds,
+  onToggle
+}: {
+  idPrefix: string;
+  chains: ChainDTO[];
+  selectedChainIds: number[];
+  onToggle: (chainId: number, checked: boolean) => void;
+}) {
+  const { t } = useI18n();
+  return (
+    <div className="wg-field">
+      <span>{t("users.fieldChains")}</span>
+      {chains.length === 0 ? (
+        <span className="wg-field-hint">{t("users.noChainsAvailable")}</span>
+      ) : (
+        <div className="wg-btn-group">
+          {chains.map((chain) => {
+            const checked = selectedChainIds.includes(chain.id);
+            return (
+              <label key={chain.id} className="wg-checkbox wg-chip-check">
+                <input
+                  id={`${idPrefix}${chain.id}`}
+                  type="checkbox"
+                  checked={checked}
+                  onChange={(e) => onToggle(chain.id, e.target.checked)}
+                />
+                <span>{chain.label || chain.name}</span>
+                {!chain.enabled ? (
+                  <span className="wg-badge wg-badge-warn">{t("common.disabled")}</span>
+                ) : null}
+              </label>
+            );
+          })}
+        </div>
+      )}
+      <span className="wg-field-hint">{t("users.fieldChainsHint")}</span>
+    </div>
+  );
+}
+
+function toggleChainSelection(current: number[], chainId: number, checked: boolean): number[] {
+  if (checked) {
+    return current.includes(chainId) ? current : [...current, chainId];
+  }
+  return current.filter((id) => id !== chainId);
+}
+
 function InitialSubscriptionFields({
   form,
   slots,
+  chains,
   onChange
 }: {
   form: UserAccountFormState;
   slots: SlotDTO[];
+  chains: ChainDTO[];
   onChange: (next: UserAccountFormState) => void;
 }) {
   const { t } = useI18n();
@@ -99,11 +152,29 @@ function InitialSubscriptionFields({
           <input
             id="wg-user-init-sub-name"
             className="wg-input"
+            maxLength={64}
             value={form.subName}
             onChange={(e) => onChange({ ...form, subName: e.target.value })}
             placeholder="default"
           />
         </div>
+        <div className="wg-field">
+          <label htmlFor="wg-user-init-sub-status">{t("users.fieldStatus")}</label>
+          <Select
+            id="wg-user-init-sub-status"
+            value={form.subStatus}
+            options={[
+              { value: "active", label: t("users.status_active") },
+              { value: "disabled", label: t("users.status_disabled") },
+              { value: "expired", label: t("users.status_expired") },
+              { value: "limited", label: t("users.status_limited") }
+            ]}
+            onChange={(val) => onChange({ ...form, subStatus: val as SubscriptionStatus })}
+          />
+        </div>
+      </div>
+
+      <div className="wg-form-row">
         <div className="wg-field">
           <label htmlFor="wg-user-init-sub-slot">{t("users.fieldEgressRoute")}</label>
           <EgressRouteSelect
@@ -111,6 +182,17 @@ function InitialSubscriptionFields({
             value={form.assignedSlot}
             slots={slots}
             onChange={(assignedSlot) => onChange({ ...form, assignedSlot })}
+          />
+        </div>
+        <div className="wg-field">
+          <label htmlFor="wg-user-init-sub-note">{t("users.fieldNote")}</label>
+          <input
+            id="wg-user-init-sub-note"
+            className="wg-input"
+            maxLength={500}
+            value={form.subNote}
+            onChange={(e) => onChange({ ...form, subNote: e.target.value })}
+            placeholder={t("users.fieldNotePlaceholder")}
           />
         </div>
       </div>
@@ -164,6 +246,19 @@ function InitialSubscriptionFields({
         />
       </div>
 
+      <ChainSelectionCheckboxes
+        idPrefix="wg-user-init-sub-chain-"
+        chains={chains}
+        selectedChainIds={form.chainIds}
+        onToggle={(chainId, checked) =>
+          onChange({
+            ...form,
+            chainIds: toggleChainSelection(form.chainIds, chainId, checked),
+            chainsTouched: true
+          })
+        }
+      />
+
       <label className="wg-checkbox">
         <input
           type="checkbox"
@@ -180,7 +275,9 @@ export function UserAccountModal({
   open,
   form,
   slots,
+  chains = [],
   saving,
+  modalError = null,
   onChange,
   onClose,
   onSubmit
@@ -188,7 +285,9 @@ export function UserAccountModal({
   open: boolean;
   form: UserAccountFormState;
   slots: SlotDTO[];
+  chains?: ChainDTO[];
   saving: boolean;
+  modalError?: string | null;
   onChange: (next: UserAccountFormState) => void;
   onClose: () => void;
   onSubmit: (event: FormEvent) => void;
@@ -203,6 +302,12 @@ export function UserAccountModal({
       onClose={onClose}
     >
       <form className="wg-form" onSubmit={onSubmit}>
+        {modalError ? (
+          <div className="wg-banner wg-banner-error" role="alert">
+            <span>{modalError}</span>
+          </div>
+        ) : null}
+
         <div className="wg-form-row">
           <div className="wg-field">
             <label htmlFor="wg-u-username">{t("users.fieldUsername")}</label>
@@ -210,10 +315,12 @@ export function UserAccountModal({
               id="wg-u-username"
               className="wg-input"
               required
+              maxLength={64}
               value={form.username}
               onChange={(e) => onChange({ ...form, username: e.target.value })}
               placeholder={t("users.fieldUsernamePlaceholder")}
             />
+            <span className="wg-field-hint">{t("users.fieldUsernameHint")}</span>
           </div>
           <div className="wg-field">
             <label htmlFor="wg-u-status">{t("users.fieldStatus")}</label>
@@ -274,7 +381,12 @@ export function UserAccountModal({
               {t("users.createFirstSubToggle")}
             </label>
             {form.createFirstSub ? (
-              <InitialSubscriptionFields form={form} slots={slots} onChange={onChange} />
+              <InitialSubscriptionFields
+                form={form}
+                slots={slots}
+                chains={chains}
+                onChange={onChange}
+              />
             ) : null}
           </>
         ) : null}
@@ -333,10 +445,10 @@ function SubscriptionIdentityFields({
           <input
             id="wg-sub-name"
             className="wg-input"
-            required
+            maxLength={64}
             value={form.name}
             onChange={(e) => onChange({ ...form, name: e.target.value })}
-            placeholder={t("users.fieldDevicePlaceholder")}
+            placeholder="default"
           />
         </div>
         <div className="wg-field">
@@ -362,12 +474,14 @@ function SubscriptionFormFields({
   form,
   users,
   slots,
+  chains,
   isCreate,
   onChange
 }: {
   form: SubscriptionFormState;
   users: UserDTO[];
   slots: SlotDTO[];
+  chains: ChainDTO[];
   isCreate: boolean;
   onChange: (next: SubscriptionFormState) => void;
 }) {
@@ -452,6 +566,19 @@ function SubscriptionFormFields({
         />
       </div>
 
+      <ChainSelectionCheckboxes
+        idPrefix="wg-sub-chain-"
+        chains={chains}
+        selectedChainIds={form.chainIds}
+        onToggle={(chainId, checked) =>
+          onChange({
+            ...form,
+            chainIds: toggleChainSelection(form.chainIds, chainId, checked),
+            chainsTouched: true
+          })
+        }
+      />
+
       <label className="wg-checkbox">
         <input
           type="checkbox"
@@ -469,7 +596,9 @@ export function SubscriptionFormModal({
   form,
   users,
   slots,
+  chains = [],
   saving,
+  modalError = null,
   onChange,
   onClose,
   onSubmit
@@ -478,7 +607,9 @@ export function SubscriptionFormModal({
   form: SubscriptionFormState;
   users: UserDTO[];
   slots: SlotDTO[];
+  chains?: ChainDTO[];
   saving: boolean;
+  modalError?: string | null;
   onChange: (next: SubscriptionFormState) => void;
   onClose: () => void;
   onSubmit: (event: FormEvent) => void;
@@ -493,10 +624,17 @@ export function SubscriptionFormModal({
       onClose={onClose}
     >
       <form className="wg-form" onSubmit={onSubmit}>
+        {modalError ? (
+          <div className="wg-banner wg-banner-error" role="alert">
+            <span>{modalError}</span>
+          </div>
+        ) : null}
+
         <SubscriptionFormFields
           form={form}
           users={users}
           slots={slots}
+          chains={chains}
           isCreate={isCreate}
           onChange={onChange}
         />

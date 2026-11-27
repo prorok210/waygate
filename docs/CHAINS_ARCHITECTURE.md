@@ -84,7 +84,7 @@ During migration `0007` and Phase 1 compatibility:
 ### 3.1. Per-Chain `client_uuid` & `#c<chainID>` Traffic Accounting (No Double Counting)
 - `subscription_chains(subscription_id, chain_id)` stores a per-chain `client_uuid` (migrated subscriptions preserve `subscriptions.vless_uuid`; newly bound chains may share or isolate UUIDs).
 - On a chain's **entry hop (`hop_order = 0`)**, each enabled client inbound registers the user with Xray email `<xray_email>#c<chainID>` (for example `alice/phone#c12`).
-- **Intermediate and final transit hops (`hop_order > 0`)** authenticate the previous hop exclusively via the per-hop `transit_uuid` (`chain-<chainID>-hop-<hop_order>`), **not** per-user identities.
+- **Intermediate and final transit hops (`hop_order > 0`)** authenticate the previous hop exclusively via the per-hop `transit_uuid` (`transit-c<chainID>-h<hop_order>` — protected alongside `egress-*` and `chain-*` prefixes), **not** per-user identities.
 - When `waygated` polls Xray `StatsService` (`user>>><email>>>>traffic>>>uplink|downlink`), it strips `#c<chainID>` to attribute bytes to the owning `subscription`. Because user-tagged accounting exists solely on `hop_order = 0`, multi-hop traffic is counted **exactly once** regardless of chain length (`1..4` hops).
 
 ### 3.2. Reverse Topological Reconcile Order
@@ -93,5 +93,5 @@ During migration `0007` and Phase 1 compatibility:
 
 ### 3.3. Fail-Closed Validation
 1. **Store layer (`internal/store`):** enforces `1 <= len(Hops) <= 4`, contiguous `HopOrder 0..len-1`, unique `NodeID`s, valid `TransitFamily`, non-empty `TransitUUID` for `HopOrder > 0`, `GatewayID != nil` iff `EgressMode == "gateway"`, `ON DELETE RESTRICT` conflicts (`ErrConflict`) on nodes/gateways in use, and atomic transactional replacement for hops and subscription bindings.
-2. **Graph / Xray compiler (`internal/xray`, subsequent PR):** fails closed if any hop node is disabled/missing required address for `transit_family` (`public_ipv4`, `public_ipv6`, or `wg_ip`), if `entry_port` conflicts on the same node, or if a chain references an invalid/missing gateway.
+2. **Graph / Xray compiler (`internal/xray/chains.go`):** fails closed if any hop node is disabled/missing required address for `transit_family` (`public_ipv4`, `public_ipv6`, or `wg_ip`), if `entry_port` conflicts on the same node, or if a chain references an invalid/missing gateway.
 3. **Agent apply (`waygate-agent`):** writes config atomically (`0600`), validates with `xray run -test -c <tmp.json>`, checks process health after reload, and rolls back to `last-good.json` on failure.

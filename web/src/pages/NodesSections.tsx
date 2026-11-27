@@ -5,7 +5,7 @@ import { Modal } from "../components/Modal";
 import { Select } from "../components/Select";
 import { useI18n } from "../i18n";
 import { formatDateTime, shortHash } from "../utils/format";
-import type { NodeFormState } from "./nodesAuditHelpers";
+import { formatNodeRole, type NodeFormState } from "./nodesAuditHelpers";
 
 interface NodesTableSectionProps {
   nodes: NodeDTO[];
@@ -17,6 +17,30 @@ interface NodesTableSectionProps {
   onRestart: (node: NodeDTO) => void;
   onEdit: (node: NodeDTO) => void;
   onDelete: (node: NodeDTO) => void;
+}
+
+function NodeAddressesCell({ node }: { node: NodeDTO }) {
+  const { t } = useI18n();
+  return (
+    <td className="wg-small wg-mono">
+      <div>{node.agent_addr}</div>
+      {node.public_domain ? (
+        <div>
+          <span className="wg-badge wg-badge-info">{node.public_domain}</span>
+        </div>
+      ) : null}
+      {node.public_ipv4 ? <div>v4: {node.public_ipv4}</div> : null}
+      {node.public_ipv6 ? (
+        <div>
+          v6: {node.public_ipv6}{" "}
+          {node.publish_ipv6 ? (
+            <span className="wg-badge wg-badge-ok">{t("nodes.publishIpv6Badge")}</span>
+          ) : null}
+        </div>
+      ) : null}
+      {node.wg_ip ? <div>wg: {node.wg_ip}</div> : null}
+    </td>
+  );
 }
 
 function NodeTableRow({
@@ -48,9 +72,7 @@ function NodeTableRow({
       <td>
         <div className="wg-kv">
           <strong>{node.name}</strong>
-          <span className="wg-badge wg-badge-info">
-            {node.role === "relay" ? t("nodes.roleRelay") : t("nodes.roleExit")}
-          </span>
+          <span className="wg-badge wg-badge-info">{formatNodeRole(node.role, t)}</span>
           <span className={`wg-badge ${node.enabled ? "wg-badge-ok" : "wg-badge-warn"}`}>
             {node.enabled ? t("common.enabled") : t("common.disabled")}
           </span>
@@ -66,16 +88,7 @@ function NodeTableRow({
           </div>
         ) : null}
       </td>
-      <td className="wg-small wg-mono">
-        <div>{node.agent_addr}</div>
-        {node.public_domain ? (
-          <div>
-            <span className="wg-badge wg-badge-info">{node.public_domain}</span>
-          </div>
-        ) : null}
-        {node.public_ipv4 ? <div>v4: {node.public_ipv4}</div> : null}
-        {node.public_ipv6 ? <div>v6: {node.public_ipv6}</div> : null}
-      </td>
+      <NodeAddressesCell node={node} />
       <td className="wg-small">
         <div className="wg-kv">
           <span className="wg-badge">
@@ -276,30 +289,52 @@ function NodeNetworkAddressFields({
         </div>
       </div>
 
-      <div className="wg-field">
-        <label htmlFor="wg-node-domain">{t("nodes.fieldPublicDomain")}</label>
-        <div className="wg-field-inline">
+      <div className="wg-form-row">
+        <div className="wg-field">
+          <label htmlFor="wg-node-wgip">{t("nodes.fieldWgIp")}</label>
           <input
-            id="wg-node-domain"
+            id="wg-node-wgip"
             className="wg-input wg-mono"
-            value={nodeForm.public_domain}
-            onChange={(e) => setNodeForm({ ...nodeForm, public_domain: e.target.value })}
-            placeholder={t("nodes.fieldPublicDomainPlaceholder")}
+            value={nodeForm.wg_ip}
+            onChange={(e) => setNodeForm({ ...nodeForm, wg_ip: e.target.value })}
+            placeholder="10.250.0.2"
           />
-          {canCopySni ? (
-            <button
-              type="button"
-              className="wg-btn wg-btn-sm"
-              onClick={() =>
-                setNodeForm({ ...nodeForm, public_domain: nodeForm.reality_sni.trim() })
-              }
-            >
-              {t("nodes.copyFromSni")}
-            </button>
-          ) : null}
         </div>
-        <span className="wg-field-hint">{t("nodes.fieldPublicDomainHint")}</span>
+        <div className="wg-field">
+          <label htmlFor="wg-node-domain">{t("nodes.fieldPublicDomain")}</label>
+          <div className="wg-field-inline">
+            <input
+              id="wg-node-domain"
+              className="wg-input wg-mono"
+              value={nodeForm.public_domain}
+              onChange={(e) => setNodeForm({ ...nodeForm, public_domain: e.target.value })}
+              placeholder={t("nodes.fieldPublicDomainPlaceholder")}
+            />
+            {canCopySni ? (
+              <button
+                type="button"
+                className="wg-btn wg-btn-sm"
+                onClick={() =>
+                  setNodeForm({ ...nodeForm, public_domain: nodeForm.reality_sni.trim() })
+                }
+              >
+                {t("nodes.copyFromSni")}
+              </button>
+            ) : null}
+          </div>
+          <span className="wg-field-hint">{t("nodes.fieldPublicDomainHint")}</span>
+        </div>
       </div>
+
+      <label className="wg-checkbox">
+        <input
+          id="wg-node-publish-ipv6"
+          type="checkbox"
+          checked={nodeForm.publish_ipv6}
+          onChange={(e) => setNodeForm({ ...nodeForm, publish_ipv6: e.target.checked })}
+        />
+        {t("nodes.fieldPublishIpv6")}
+      </label>
     </>
   );
 }
@@ -331,6 +366,7 @@ function NodeIdentityAndNetworkFields({
             id="wg-node-role"
             value={nodeForm.role}
             options={[
+              { value: "node", label: t("nodes.roleNode") },
               { value: "relay", label: t("nodes.roleRelay") },
               { value: "exit", label: t("nodes.roleExit") }
             ]}
@@ -339,7 +375,7 @@ function NodeIdentityAndNetworkFields({
               setNodeForm((prev) => ({
                 ...prev,
                 role: nextRole,
-                target_exit_node_id: nextRole === "exit" ? "" : prev.target_exit_node_id
+                target_exit_node_id: nextRole !== "relay" ? "" : prev.target_exit_node_id
               }));
             }}
           />
@@ -431,7 +467,6 @@ function NodeRealityAndPortsFields({
           <input
             id="wg-node-sni"
             className="wg-input wg-mono"
-            required
             value={nodeForm.reality_sni}
             onChange={(e) => setNodeForm({ ...nodeForm, reality_sni: e.target.value })}
             placeholder="relay.example.com"
@@ -446,6 +481,7 @@ function NodeRealityAndPortsFields({
             <input
               id="wg-node-dest"
               className="wg-input wg-mono"
+              required={nodeForm.reality_mode === "external"}
               value={nodeForm.reality_dest}
               onChange={(e) => setNodeForm({ ...nodeForm, reality_dest: e.target.value })}
               placeholder="example.com:443"
@@ -458,6 +494,9 @@ function NodeRealityAndPortsFields({
               id="wg-node-cover"
               className="wg-input"
               type="number"
+              min={1}
+              max={65535}
+              step={1}
               value={nodeForm.cover_tls_port}
               onChange={(e) => setNodeForm({ ...nodeForm, cover_tls_port: e.target.value })}
             />
@@ -482,6 +521,9 @@ function NodeRealityAndPortsFields({
             id="wg-node-direct"
             className="wg-input"
             type="number"
+            min={1}
+            max={65535}
+            step={1}
             value={nodeForm.direct_port}
             onChange={(e) => setNodeForm({ ...nodeForm, direct_port: e.target.value })}
           />
@@ -492,6 +534,9 @@ function NodeRealityAndPortsFields({
             id="wg-node-transit"
             className="wg-input"
             type="number"
+            min={1}
+            max={65535}
+            step={1}
             value={nodeForm.transit_port}
             onChange={(e) => setNodeForm({ ...nodeForm, transit_port: e.target.value })}
           />
@@ -632,14 +677,16 @@ export function NodeFormModal({
         <div className="wg-btn-group">
           <label className="wg-checkbox">
             <input
+              id="wg-node-sni-mux"
               type="checkbox"
-              checked={nodeForm.exit_sni_mux}
-              onChange={(e) => setNodeForm({ ...nodeForm, exit_sni_mux: e.target.checked })}
+              checked={nodeForm.behind_sni_mux}
+              onChange={(e) => setNodeForm({ ...nodeForm, behind_sni_mux: e.target.checked })}
             />
-            {t("nodes.fieldExitSniMux")}
+            {t("nodes.fieldBehindSniMux")}
           </label>
           <label className="wg-checkbox">
             <input
+              id="wg-node-enabled"
               type="checkbox"
               checked={nodeForm.enabled}
               onChange={(e) => setNodeForm({ ...nodeForm, enabled: e.target.checked })}

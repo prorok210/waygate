@@ -20,7 +20,13 @@ function requestInputToUrl(input: RequestInfo | URL): string {
   return input.url;
 }
 
-function createMockFetch(handler: (call: CapturedCall) => { status: number; body?: unknown }) {
+function createMockFetch(
+  handler: (call: CapturedCall) => {
+    status: number;
+    body?: unknown;
+    headers?: Record<string, string>;
+  }
+) {
   const calls: CapturedCall[] = [];
   const fetchImpl: typeof fetch = (input, init) => {
     const url = requestInputToUrl(input);
@@ -41,7 +47,7 @@ function createMockFetch(handler: (call: CapturedCall) => { status: number; body
     return Promise.resolve(
       new Response(res.status === 204 ? null : jsonText, {
         status: res.status,
-        headers: { "content-type": "application/json" }
+        headers: { "content-type": "application/json", ...(res.headers ?? {}) }
       })
     );
   };
@@ -667,5 +673,209 @@ describe("WaygateApiClient", () => {
     });
     expect(onUnauthorized).toHaveBeenCalledTimes(1);
     expect(unauthClient.getCsrfToken()).toBeNull();
+  });
+
+  it("supports gateways, chains, query filters (nodes/rotations), single-item getters, and X-Waygate-Sync-Warning", async () => {
+    const { fetchImpl, calls } = createMockFetch((call) => {
+      if (call.url === "/api/v1/gateways" && call.method === "GET") {
+        return { status: 200, body: { items: [{ id: 1, name: "gw-1" }] } };
+      }
+      if (call.url === "/api/v1/gateways" && call.method === "POST") {
+        return { status: 201, body: { id: 2, name: "gw-2" } };
+      }
+      if (call.url === "/api/v1/gateways/2" && call.method === "GET") {
+        return { status: 200, body: { id: 2, name: "gw-2" } };
+      }
+      if (call.url === "/api/v1/gateways/2" && call.method === "PATCH") {
+        return { status: 200, body: { id: 2, name: "gw-2-updated" } };
+      }
+      if (call.url === "/api/v1/gateways/2/probe" && call.method === "POST") {
+        return {
+          status: 200,
+          body: { ok: true, rtt_ms: 42, egress_ip: "203.0.113.5", error: "" }
+        };
+      }
+      if (call.url === "/api/v1/gateways/2" && call.method === "DELETE") {
+        return { status: 200, body: { ok: true } };
+      }
+      if (call.url === "/api/v1/chains" && call.method === "GET") {
+        return { status: 200, body: { items: [{ id: 10, name: "chain-1" }] } };
+      }
+      if (call.url === "/api/v1/chains" && call.method === "POST") {
+        return { status: 201, body: { id: 11, name: "chain-2" } };
+      }
+      if (call.url === "/api/v1/chains/11" && call.method === "GET") {
+        return { status: 200, body: { id: 11, name: "chain-2" } };
+      }
+      if (call.url === "/api/v1/chains/11" && call.method === "PATCH") {
+        return { status: 200, body: { id: 11, name: "chain-2-updated" } };
+      }
+      if (call.url === "/api/v1/chains/11/probe" && call.method === "POST") {
+        return {
+          status: 200,
+          body: { chain_id: 11, ok: true, error: "", hops: [] }
+        };
+      }
+      if (call.url === "/api/v1/chains/11" && call.method === "DELETE") {
+        return { status: 200, body: { ok: true } };
+      }
+      if (call.url === "/api/v1/users" && call.method === "POST") {
+        return {
+          status: 201,
+          body: { id: 5, username: "alice", subscriptions: [] },
+          headers: { "X-Waygate-Sync-Warning": "live user sync failed" }
+        };
+      }
+      if (call.url === "/api/v1/users/5" && call.method === "PATCH") {
+        return {
+          status: 200,
+          body: { id: 5, username: "alice", status: "disabled", subscriptions: [] },
+          headers: { "X-Waygate-Sync-Warning": "live user sync failed" }
+        };
+      }
+      if (call.url === "/api/v1/users/5" && call.method === "DELETE") {
+        return {
+          status: 200,
+          body: { ok: true },
+          headers: { "X-Waygate-Sync-Warning": "live user sync failed" }
+        };
+      }
+      if (call.url === "/api/v1/subscriptions" && call.method === "POST") {
+        return {
+          status: 201,
+          body: { id: 7, name: "default" },
+          headers: { "X-Waygate-Sync-Warning": "live user sync failed" }
+        };
+      }
+      if (call.url === "/api/v1/subscriptions/7" && call.method === "PATCH") {
+        return {
+          status: 200,
+          body: { id: 7, name: "mobile" },
+          headers: { "X-Waygate-Sync-Warning": "live user sync failed" }
+        };
+      }
+      if (call.url === "/api/v1/subscriptions/7" && call.method === "DELETE") {
+        return {
+          status: 200,
+          body: { ok: true },
+          headers: { "X-Waygate-Sync-Warning": "live user sync failed" }
+        };
+      }
+      return { status: 200, body: { ok: true, items: [] } };
+    });
+
+    const warnings: string[] = [];
+    const client = new WaygateApiClient({
+      fetchImpl,
+      onSyncWarning: (w) => warnings.push(`ctor:${w}`)
+    });
+    client.setCsrfToken("csrf-gw-chain");
+
+    // Gateways CRUD + probe
+    expect((await client.listGateways()).items).toHaveLength(1);
+    await client.createGateway({ name: "gw-2", raw_config: "socks5://198.51.100.1:1080" });
+    await client.getGateway(2);
+    await client.updateGateway(2, { name: "gw-2-updated" });
+    await client.probeGateway(2);
+    await client.probeGateway(2, { node_id: 3, probe_url: "https://example.com" });
+    await client.deleteGateway(2);
+
+    // Chains CRUD + probe
+    expect((await client.listChains()).items).toHaveLength(1);
+    await client.createChain({
+      name: "chain-2",
+      egress_mode: "direct",
+      hops: [{ node_id: 1, transit_family: "ipv4" }]
+    });
+    await client.getChain(11);
+    await client.updateChain(11, {
+      label: "EU Chain",
+      egress_mode: "blackhole",
+      gateway_id: null
+    });
+    await client.probeChain(11);
+    await client.probeChain(11, { probe_url: "https://example.com" });
+    await client.deleteChain(11);
+
+    // Query filters & single-item getters
+    await client.listNodes({ role: "node", enabled: false });
+    await client.getNode(3);
+    await client.getSlot(1);
+    await client.listIpRotations({ node_id: 3, limit: 25 });
+
+    // Verify gateway/chain/filter calls
+    const gwProbeDefault = calls.find(
+      (c) => c.url === "/api/v1/gateways/2/probe" && Object.keys(c.body as object).length === 0
+    );
+    expect(gwProbeDefault).toBeDefined();
+    expect(gwProbeDefault?.body).toEqual({});
+
+    const gwProbeExplicit = calls.find(
+      (c) =>
+        c.url === "/api/v1/gateways/2/probe" && (c.body as { node_id?: number }).node_id === 3
+    );
+    expect(gwProbeExplicit?.body).toEqual({ node_id: 3, probe_url: "https://example.com" });
+
+    const chainProbeDefault = calls.find(
+      (c) => c.url === "/api/v1/chains/11/probe" && Object.keys(c.body as object).length === 0
+    );
+    expect(chainProbeDefault).toBeDefined();
+    expect(chainProbeDefault?.body).toEqual({});
+
+    const chainPatch = calls.find(
+      (c) => c.url === "/api/v1/chains/11" && c.method === "PATCH"
+    );
+    expect(chainPatch?.body).toEqual({
+      label: "EU Chain",
+      egress_mode: "blackhole",
+      gateway_id: null
+    });
+
+    expect(calls.some((c) => c.url === "/api/v1/nodes?role=node&enabled=false")).toBe(true);
+    expect(calls.some((c) => c.url === "/api/v1/nodes/3")).toBe(true);
+    expect(calls.some((c) => c.url === "/api/v1/slots/1")).toBe(true);
+    expect(calls.some((c) => c.url === "/api/v1/ip/rotations?node_id=3&limit=25")).toBe(true);
+
+    // X-Waygate-Sync-Warning via constructor handler + per-call handler + pure DTO preservation
+    const perCallWarnings: string[] = [];
+    const createdUser = await client.createUser(
+      { username: "alice" },
+      { onSyncWarning: (w) => perCallWarnings.push(w) }
+    );
+    expect(createdUser).toEqual({ id: 5, username: "alice", subscriptions: [] });
+    expect("syncWarning" in createdUser).toBe(false);
+    expect(perCallWarnings).toEqual(["live user sync failed"]);
+    expect(warnings).toEqual(["ctor:live user sync failed"]);
+
+    // setSyncWarningHandler overrides constructor handler and *WithMeta surfaces warning cleanly
+    const setterWarnings: string[] = [];
+    client.setSyncWarningHandler((w) => setterWarnings.push(w));
+
+    const userPatchMeta = await client.updateUserWithMeta(5, { status: "disabled" });
+    expect(userPatchMeta).toEqual({
+      data: { id: 5, username: "alice", status: "disabled", subscriptions: [] },
+      syncWarning: "live user sync failed"
+    });
+    const userDelMeta = await client.deleteUserWithMeta(5);
+    expect(userDelMeta).toEqual({
+      data: { ok: true },
+      syncWarning: "live user sync failed"
+    });
+    const subCreateMeta = await client.createSubscriptionWithMeta({ user_id: 5 });
+    expect(subCreateMeta).toEqual({
+      data: { id: 7, name: "default" },
+      syncWarning: "live user sync failed"
+    });
+    const subPatchMeta = await client.updateSubscriptionWithMeta(7, { name: "mobile" });
+    expect(subPatchMeta).toEqual({
+      data: { id: 7, name: "mobile" },
+      syncWarning: "live user sync failed"
+    });
+    const subDelMeta = await client.deleteSubscriptionWithMeta(7);
+    expect(subDelMeta).toEqual({
+      data: { ok: true },
+      syncWarning: "live user sync failed"
+    });
+    expect(setterWarnings).toHaveLength(5);
   });
 });

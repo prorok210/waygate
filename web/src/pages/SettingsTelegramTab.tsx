@@ -1,9 +1,10 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { ApiError, type WaygateApiClient } from "../api/client";
+import type { WaygateApiClient } from "../api/client";
 import type { TelegramSettingsDTO } from "../api/types";
 import { SendIcon } from "../components/Icons";
 import { StatusBanners } from "../components/StatusBanners";
 import { useI18n } from "../i18n";
+import { formatTelegramTestError } from "./nodesAuditHelpers";
 
 function isCustomTelegramApiUrl(raw: string): boolean {
   const trimmed = raw.trim().replace(/\/+$/, "");
@@ -297,13 +298,7 @@ export function SettingsTelegramTab({
       const res = await api.sendTestNotification();
       setNotice(t("settings.telegram.testSent", { count: res.sent_to }));
     } catch (err) {
-      if (err instanceof ApiError && err.status === 503 && err.message === "HTTP 503") {
-        st.setError(t("settings.telegram.testDisabledError"));
-      } else {
-        st.setError(
-          err instanceof Error ? err.message : t("settings.telegram.testDisabledError")
-        );
-      }
+      st.setError(formatTelegramTestError(err, t));
     } finally {
       setTesting(false);
     }

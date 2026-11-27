@@ -7,10 +7,12 @@ import {
   ClipboardListIcon,
   DashboardIcon,
   GlobeIcon,
+  LinkIcon,
   LockIcon,
   LogOutIcon,
   MenuIcon,
   MoonIcon,
+  NetworkIcon,
   RouteIcon,
   ServerIcon,
   SettingsIcon,
@@ -20,7 +22,9 @@ import {
 } from "./components/Icons";
 import { I18nProvider, LangSwitcher, useI18n, type I18nKey, type Lang } from "./i18n";
 import { AuditLogPage } from "./pages/AuditLogPage";
+import { ChainsPage } from "./pages/ChainsPage";
 import { DashboardPage } from "./pages/DashboardPage";
+import { GatewaysPage } from "./pages/GatewaysPage";
 import { IpProvidersPage } from "./pages/IpProvidersPage";
 import { MonitoringPage } from "./pages/MonitoringPage";
 import { NodesPage } from "./pages/NodesPage";
@@ -36,7 +40,16 @@ import {
 } from "./utils/format";
 
 export type NavTab =
-  "dashboard" | "monitoring" | "users" | "upstreams" | "nodes" | "ip" | "audit" | "settings";
+  | "dashboard"
+  | "monitoring"
+  | "users"
+  | "nodes"
+  | "gateways"
+  | "chains"
+  | "upstreams"
+  | "ip"
+  | "audit"
+  | "settings";
 
 export interface AppProps {
   api?: WaygateApiClient;
@@ -53,8 +66,10 @@ const VALID_NAV_TABS = new Set<NavTab>([
   "dashboard",
   "monitoring",
   "users",
-  "upstreams",
   "nodes",
+  "gateways",
+  "chains",
+  "upstreams",
   "ip",
   "audit",
   "settings"
@@ -121,8 +136,10 @@ const NAV_GROUPS: NavGroup[] = [
     id: "network",
     items: [
       { id: "users", labelKey: "nav.users", icon: <UsersIcon size={17} /> },
-      { id: "upstreams", labelKey: "nav.upstreams", icon: <RouteIcon size={17} /> },
       { id: "nodes", labelKey: "nav.nodes", icon: <ServerIcon size={17} /> },
+      { id: "gateways", labelKey: "nav.gateways", icon: <LinkIcon size={17} /> },
+      { id: "chains", labelKey: "nav.chains", icon: <NetworkIcon size={17} /> },
+      { id: "upstreams", labelKey: "nav.upstreams", icon: <RouteIcon size={17} /> },
       { id: "ip", labelKey: "nav.ip", icon: <GlobeIcon size={17} /> }
     ]
   },
@@ -139,8 +156,10 @@ const PAGE_TITLE_KEYS: Record<NavTab, I18nKey> = {
   dashboard: "pageTitles.dashboard",
   monitoring: "pageTitles.monitoring",
   users: "pageTitles.users",
-  upstreams: "pageTitles.upstreams",
   nodes: "pageTitles.nodes",
+  gateways: "pageTitles.gateways",
+  chains: "pageTitles.chains",
+  upstreams: "pageTitles.upstreams",
   ip: "pageTitles.ip",
   audit: "pageTitles.audit",
   settings: "pageTitles.settings"
@@ -426,8 +445,10 @@ function AppMainContent({
         <MonitoringPage api={api} onAlertCountChange={onSetAlertsCount} />
       ) : null}
       {activeTab === "users" ? <UsersPage api={api} /> : null}
-      {activeTab === "upstreams" ? <UpstreamsPage api={api} /> : null}
       {activeTab === "nodes" ? <NodesPage api={api} /> : null}
+      {activeTab === "gateways" ? <GatewaysPage api={api} /> : null}
+      {activeTab === "chains" ? <ChainsPage api={api} /> : null}
+      {activeTab === "upstreams" ? <UpstreamsPage api={api} /> : null}
       {activeTab === "ip" ? <IpProvidersPage api={api} /> : null}
       {activeTab === "audit" ? <AuditLogPage api={api} /> : null}
       {activeTab === "settings" ? (

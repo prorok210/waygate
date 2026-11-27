@@ -1,7 +1,14 @@
 import fs from "node:fs";
 import path from "node:path";
 import type { Page, TestInfo } from "@playwright/test";
-import { expect, loginAsAdmin, startWaygatedInstance, test } from "./fixture";
+import {
+  allowExpectedConsoleError,
+  expect,
+  loginAsAdmin,
+  startMockAgentPeer,
+  startWaygatedInstance,
+  test
+} from "./fixture";
 
 async function saveNamedScreenshot(
   page: Page,
@@ -42,6 +49,53 @@ async function assertNoHorizontalOverflow(page: Page, label: string): Promise<vo
     dims.scrollWidth,
     `Horizontal overflow detected on ${label}: scrollWidth=${dims.scrollWidth} > innerWidth=${dims.innerWidth}`
   ).toBeLessThanOrEqual(dims.innerWidth);
+}
+
+interface CreateNodeOptions {
+  name: string;
+  agentAddr: string;
+  role?: "node" | "relay" | "exit";
+  ipv4?: string;
+  ipv6?: string;
+  wgIp?: string;
+  publishIpv6?: boolean;
+  behindSniMux?: boolean;
+  sni: string;
+  enabled?: boolean;
+}
+
+async function createNodeViaUI(page: Page, opts: CreateNodeOptions): Promise<void> {
+  await page.locator("aside.wg-sidebar").getByRole("button", { name: "Nodes" }).click();
+  await expect(page.locator("h1.wg-topbar-title")).toHaveText("Nodes");
+  await page.getByRole("button", { name: "Add Node" }).click();
+  if (opts.role) {
+    await selectCustomOption(page, "#wg-node-role", { value: opts.role });
+  }
+  await page.locator("#wg-node-name").fill(opts.name);
+  await page.locator("#wg-node-agent").fill(opts.agentAddr);
+  if (opts.ipv4 !== undefined) {
+    await page.locator("#wg-node-ipv4").fill(opts.ipv4);
+  }
+  if (opts.ipv6 !== undefined) {
+    await page.locator("#wg-node-ipv6").fill(opts.ipv6);
+  }
+  if (opts.wgIp !== undefined) {
+    await page.locator("#wg-node-wgip").fill(opts.wgIp);
+  }
+  if (opts.publishIpv6) {
+    await page.locator("#wg-node-publish-ipv6").check();
+  }
+  if (opts.behindSniMux) {
+    await page.locator("#wg-node-sni-mux").check();
+  }
+  if (opts.enabled === false) {
+    await page.locator("#wg-node-enabled").uncheck();
+  }
+  await page.locator("#wg-node-sni").fill(opts.sni);
+  await page.getByRole("button", { name: "Generate Keys" }).click();
+  await expect(page.locator("#wg-node-pubkey")).not.toHaveValue("");
+  await page.getByRole("button", { name: "Save" }).click();
+  await expect(page.getByText(`Node "${opts.name}" created.`)).toBeVisible();
 }
 
 test.describe("Waygate Control Plane Chromium E2E", () => {
@@ -124,6 +178,8 @@ test.describe("Waygate Control Plane Chromium E2E", () => {
       "Dashboard",
       "Monitoring",
       "Users & Subscriptions",
+      "Gateways",
+      "Chains",
       "Egress & Upstreams",
       "Nodes",
       "IP & Providers",
@@ -646,6 +702,7 @@ test.describe("Waygate Control Plane Chromium E2E", () => {
     await expect(page.getByText('Node "exit-dom" created.')).toBeVisible();
 
     await page.getByRole("button", { name: "Add Node" }).click();
+    await selectCustomOption(page, "#wg-node-role", { value: "relay" });
     await page.locator("#wg-node-name").fill("relay-dom");
     await page.locator("#wg-node-agent").fill("127.0.0.1:19992");
     await page.locator("#wg-node-ipv4").fill("198.51.100.10");
@@ -1027,5 +1084,557 @@ test.describe("Waygate Control Plane Chromium E2E", () => {
       "true"
     );
     await saveNamedScreenshot(page, testInfo, "monitoring.png");
+  });
+
+  test("11. Universal Nodes: default role, wg_ip, publish_ipv6, behind_sni_mux, slot port validation & EN/RU badges", async ({
+    page,
+    waygate
+  }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await loginAsAdmin(page, waygate);
+
+    await page.locator("aside.wg-sidebar").getByRole("button", { name: "Nodes" }).click();
+    await expect(page.locator("h1.wg-topbar-title")).toHaveText("Nodes");
+    await page.getByRole("button", { name: "Add Node" }).click();
+
+    const modal = page.locator(".wg-modal");
+    await expect(modal).toBeVisible();
+    await expect(page.locator("#wg-node-role")).toContainText("Node");
+
+    // External REALITY mode requires #wg-node-dest
+    await selectCustomOption(page, "#wg-node-rmode", { value: "external" });
+    await expect(page.locator("#wg-node-dest")).toHaveAttribute("required", "");
+    await selectCustomOption(page, "#wg-node-rmode", { value: "self_steal" });
+
+    await page.locator("#wg-node-name").fill("uni-node-1");
+    await page.locator("#wg-node-agent").fill("127.0.0.1:19991");
+    await page.locator("#wg-node-ipv4").fill("198.51.100.31");
+    await page.locator("#wg-node-ipv6").fill("2001:db8::31");
+    await page.locator("#wg-node-wgip").fill("10.250.0.31");
+    await page.locator("#wg-node-publish-ipv6").check();
+    await page.locator("#wg-node-sni-mux").check();
+    await page.locator("#wg-node-sni").fill("uni1.example.com");
+    await page.getByRole("button", { name: "Generate Keys" }).click();
+    await expect(page.locator("#wg-node-pubkey")).not.toHaveValue("");
+
+    // Client-side invalid relay_slot_ports key ("0") renders inline modal error
+    await page.locator("#wg-node-slotports").fill('{"0": 8445}');
+    await modal.getByRole("button", { name: "Save" }).click();
+    const modalError = modal.locator('.wg-banner.wg-banner-error[role="alert"]');
+    await expect(modalError).toBeVisible();
+    await expect(modalError).toContainText("Route key 0 must be a positive integer");
+
+    // Backend 400 on invalid wg_ip also renders inside modal
+    allowExpectedConsoleError(page, { status: 400, urlIncludes: "/api/v1/nodes" });
+    await page.locator("#wg-node-slotports").fill("{}");
+    await page.locator("#wg-node-wgip").fill("198.51.100.99");
+    await modal.getByRole("button", { name: "Save" }).click();
+    await expect(modalError).toBeVisible();
+    await expect(modalError).toContainText("wg_ip");
+
+    // Fix wg_ip and save valid universal node
+    await page.locator("#wg-node-wgip").fill("10.250.0.31");
+    await modal.getByRole("button", { name: "Save" }).click();
+    await expect(modal).toBeHidden();
+    await expect(page.getByText('Node "uni-node-1" created.')).toBeVisible();
+
+    const row = page
+      .locator("table.wg-table tbody tr")
+      .filter({ hasText: "uni-node-1" })
+      .first();
+    await expect(row).toContainText("Node");
+    await expect(row).toContainText("wg: 10.250.0.31");
+    await expect(row).toContainText("IPv6 published");
+
+    // Verify RU localization of role & IPv6 published badge
+    await page.getByRole("button", { name: "RU" }).click();
+    await expect(row).toContainText("Узел");
+    await expect(row).toContainText("IPv6 в подписке");
+    await page.getByRole("button", { name: "EN" }).click();
+  });
+
+  test("12. External Gateways: inline 400 modal error, CRUD, blank raw_config preservation & offline/live Probe", async ({
+    page,
+    waygate
+  }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await loginAsAdmin(page, waygate);
+
+    await page.locator("aside.wg-sidebar").getByRole("button", { name: "Gateways" }).click();
+    await expect(page.locator("h1.wg-topbar-title")).toHaveText("External Gateways");
+    await expect(page).toHaveURL(/#gateways$/);
+
+    // Inline backend 400 modal error (loopback raw_config rejected by SSRF validator)
+    allowExpectedConsoleError(page, { status: 400, urlIncludes: "/api/v1/gateways" });
+    await page.locator("#wg-gw-add-btn").click();
+    const modal = page.locator(".wg-modal");
+    await expect(modal).toBeVisible();
+    await page.locator("#wg-gw-name").fill("bad-gw");
+    await page.locator("#wg-gw-raw").fill("socks5://127.0.0.1:1080");
+    await modal.getByRole("button", { name: "Save Gateway" }).click();
+    const modalError = modal.locator('.wg-banner.wg-banner-error[role="alert"]');
+    await expect(modalError).toBeVisible();
+    await expect(modalError).toContainText("forbidden");
+
+    // Create valid Gateway with RFC 5737 literal IP
+    await page.locator("#wg-gw-name").fill("gw-eu-1");
+    await page.locator("#wg-gw-raw").fill("socks5://user:pass@203.0.113.50:1080#gw-eu");
+    await modal.getByRole("button", { name: "Save Gateway" }).click();
+    await expect(modal).toBeHidden();
+    await expect(page.getByText('Gateway "gw-eu-1" created.')).toBeVisible();
+
+    const gwRow1 = page
+      .locator("table.wg-table tbody tr")
+      .filter({ hasText: "gw-eu-1" })
+      .first();
+    await expect(gwRow1).toContainText("socks");
+    await expect(gwRow1).toContainText("203.0.113.50:1080");
+    await expect(gwRow1).toContainText("Not probed");
+
+    // Edit name with blank raw_config -> preserves encrypted upstream config
+    await page.getByRole("button", { name: "Edit (gw-eu-1)" }).click();
+    await expect(page.locator("#wg-gw-raw")).toHaveValue("");
+    await page.locator("#wg-gw-name").fill("gw-eu-2");
+    await page.locator(".wg-modal").getByRole("button", { name: "Save Gateway" }).click();
+    await expect(page.getByText('Gateway "gw-eu-2" updated.')).toBeVisible();
+    const gwRow2 = page
+      .locator("table.wg-table tbody tr")
+      .filter({ hasText: "gw-eu-2" })
+      .first();
+    await expect(gwRow2).toContainText("203.0.113.50:1080");
+
+    // Probe with 0 enabled nodes -> real 409 error banner
+    allowExpectedConsoleError(page, { status: 409, urlIncludes: "/api/v1/gateways/" });
+    await page.getByRole("button", { name: "Probe (gw-eu-2)" }).click();
+    await expect(page.locator('.wg-banner.wg-banner-error[role="alert"]')).toContainText(
+      "no enabled node available for probing"
+    );
+
+    // Create offline enabled node -> Probe returns real 502 error banner
+    await createNodeViaUI(page, {
+      name: "gw-probe-offline",
+      agentAddr: "127.0.0.1:19991",
+      ipv4: "198.51.100.40",
+      sni: "gw-off.example.com"
+    });
+    await page.locator("aside.wg-sidebar").getByRole("button", { name: "Gateways" }).click();
+    await selectCustomOption(page, "#wg-gw-probe-node", { text: /gw-probe-offline/ });
+    allowExpectedConsoleError(page, { status: 502, urlIncludes: "/api/v1/gateways/" });
+    await page.getByRole("button", { name: "Probe (gw-eu-2)" }).click();
+    await expect(page.locator('.wg-banner.wg-banner-error[role="alert"]')).toContainText(
+      "gateway probe failed"
+    );
+
+    // Probe via live mTLS agent peer -> 200 OK status & egress IP in table
+    const peerLive = await startMockAgentPeer(waygate, {
+      nodeName: "gw-probe-live",
+      upstreamProbeResult: {
+        ok: true,
+        rtt_ms: 17,
+        egress_ip: "203.0.113.55",
+        status_code: 204
+      }
+    });
+    try {
+      await createNodeViaUI(page, {
+        name: "gw-probe-live",
+        agentAddr: peerLive.addr,
+        ipv4: "198.51.100.41",
+        sni: "gw-live.example.com"
+      });
+      await page.locator("aside.wg-sidebar").getByRole("button", { name: "Gateways" }).click();
+      await selectCustomOption(page, "#wg-gw-probe-node", { text: /gw-probe-live/ });
+      await page.getByRole("button", { name: "Probe (gw-eu-2)" }).click();
+      await expect(
+        page.getByText("Gateway probe succeeded: 17 ms, egress IP 203.0.113.55.")
+      ).toBeVisible();
+      await expect(gwRow2).toContainText("OK · 17 ms");
+      await expect(gwRow2).toContainText("203.0.113.55");
+      expect(
+        peerLive.requests.some(
+          (r) => r.method === "POST" && r.path === "/agent/v1/probe/upstream"
+        )
+      ).toBe(true);
+    } finally {
+      await peerLive.stop();
+    }
+
+    // Delete gateway
+    await page.getByRole("button", { name: "Delete (gw-eu-2)" }).click();
+    await expect(page.getByText('Gateway "gw-eu-2" deleted.')).toBeVisible();
+    await expect(page.getByText("No external gateways configured yet.")).toBeVisible();
+  });
+
+  test("13. Multi-Hop Chains: hop builder, duplicate/missing-IP/502 errors, disabled wg0 probe & enabled 2-hop CRUD + probe", async ({
+    page,
+    waygate
+  }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await loginAsAdmin(page, waygate);
+
+    const peerA = await startMockAgentPeer(waygate, {
+      nodeName: "hop-a",
+      transitProbeResult: { ok: true, rtt_ms: 9 }
+    });
+    const peerB = await startMockAgentPeer(waygate, {
+      nodeName: "hop-b",
+      transitProbeResult: { ok: true, rtt_ms: 11 }
+    });
+
+    try {
+      await createNodeViaUI(page, {
+        name: "hop-no-wg",
+        agentAddr: "127.0.0.1:19999",
+        ipv4: "198.51.100.41",
+        sni: "nowg.example.com"
+      });
+      await createNodeViaUI(page, {
+        name: "hop-a",
+        agentAddr: peerA.addr,
+        ipv4: "198.51.100.42",
+        wgIp: "10.250.0.42",
+        sni: "hopa.example.com"
+      });
+      await createNodeViaUI(page, {
+        name: "hop-b",
+        agentAddr: peerB.addr,
+        ipv4: "203.0.113.43",
+        wgIp: "10.250.0.43",
+        sni: "hopb.example.com"
+      });
+
+      await page.locator("aside.wg-sidebar").getByRole("button", { name: "Chains" }).click();
+      await expect(page.locator("h1.wg-topbar-title")).toHaveText("Multi-Hop Chains");
+      await expect(page).toHaveURL(/#chains$/);
+
+      await page.locator("#wg-chain-add-btn").click();
+      const modal = page.locator(".wg-modal");
+      await expect(modal).toBeVisible();
+
+      await page.locator("#wg-chain-name").fill("chain-test");
+      await page.locator("#wg-chain-label").fill("EU -> NL");
+      await page.locator("#wg-chain-entry-port").fill("8445");
+      await selectCustomOption(page, "#wg-chain-egress-mode", { value: "direct" });
+      await selectCustomOption(page, "#wg-chain-hop-0-node", { text: /hop-a/ });
+      await page.locator("#wg-chain-add-hop").click();
+
+      // Duplicate hop node client validation error
+      await selectCustomOption(page, "#wg-chain-hop-1-node", { text: /hop-a/ });
+      await modal.getByRole("button", { name: "Save Chain" }).click();
+      const modalError = modal.locator('.wg-banner.wg-banner-error[role="alert"]');
+      await expect(modalError).toBeVisible();
+      await expect(modalError).toContainText("Each hop in a chain must use a distinct node.");
+
+      // Missing wg_ip warning when selecting node without wg_ip and family=wg0
+      await selectCustomOption(page, "#wg-chain-hop-1-node", { text: /hop-no-wg/ });
+      await selectCustomOption(page, "#wg-chain-hop-1-family", { value: "wg0" });
+      await expect(modal.locator('.wg-banner.wg-banner-warn[role="status"]')).toContainText(
+        "Selected node has no wg_ip configured; saving an enabled chain will fail."
+      );
+
+      // Fail-closed 502 when enabled: true tries to reconcile an offline node
+      await selectCustomOption(page, "#wg-chain-hop-1-family", { value: "ipv4" });
+      allowExpectedConsoleError(page, { status: 502, urlIncludes: "/api/v1/chains" });
+      await modal.getByRole("button", { name: "Save Chain" }).click();
+      await expect(modalError).toBeVisible();
+      await expect(modalError).toContainText("cluster reconcile failed");
+
+      // Create disabled chain (wg0) -> persists without reconcile, ProbeChain returns 200 Skipped (wg0)
+      await selectCustomOption(page, "#wg-chain-hop-1-node", { text: /hop-b/ });
+      await selectCustomOption(page, "#wg-chain-hop-1-family", { value: "wg0" });
+      await page.locator("#wg-chain-enabled").uncheck();
+      await modal.getByRole("button", { name: "Save Chain" }).click();
+      await expect(modal).toBeHidden();
+      await expect(page.getByText('Chain "chain-test" created.')).toBeVisible();
+
+      const chainRow = page
+        .locator("table.wg-table tbody tr")
+        .filter({ hasText: "chain-test" })
+        .first();
+      await expect(chainRow).toContainText("Disabled");
+      await expect(chainRow).toContainText("EU -> NL");
+      await expect(chainRow).toContainText("wg0");
+      await expect(chainRow).toContainText("Port 8445");
+
+      await page.getByRole("button", { name: "Probe (chain-test)" }).click();
+      const probeCard = page.locator("#wg-chain-probe-result");
+      await expect(probeCard).toBeVisible();
+      await expect(probeCard).toContainText("Chain Probe Result: chain-test");
+      await expect(probeCard).toContainText("OK");
+      await expect(probeCard).toContainText("Skipped (wg0)");
+      await expect(probeCard).toContainText("10.250.0.43:8444");
+      await probeCard.getByRole("button", { name: "Close" }).click();
+      await expect(probeCard).toBeHidden();
+
+      // Remove offline node hop-no-wg so cluster reconcile only targets live peers
+      await page.locator("aside.wg-sidebar").getByRole("button", { name: "Nodes" }).click();
+      const noWgRow = page
+        .locator("table.wg-table tbody tr")
+        .filter({ hasText: "hop-no-wg" })
+        .first();
+      await noWgRow.getByRole("button", { name: "Delete" }).click();
+      await expect(page.getByText('Node "hop-no-wg" deleted.')).toBeVisible();
+      await page.locator("aside.wg-sidebar").getByRole("button", { name: "Chains" }).click();
+
+      // Edit chain: switch to ipv4, enable chain -> reconciles both mTLS peers & probes OK
+      await page.getByRole("button", { name: "Edit (chain-test)" }).click();
+      await expect(modal).toBeVisible();
+      await page.locator("#wg-chain-label").fill("EU -> NL Live");
+      await selectCustomOption(page, "#wg-chain-hop-1-family", { value: "ipv4" });
+      await page.locator("#wg-chain-enabled").check();
+      await modal.getByRole("button", { name: "Save Chain" }).click();
+      await expect(modal).toBeHidden();
+      await expect(page.getByText('Chain "chain-test" updated.')).toBeVisible();
+      await expect(chainRow).toContainText("Enabled");
+      await expect(chainRow).toContainText("EU -> NL Live");
+      await expect(chainRow).toContainText("ipv4");
+
+      expect(
+        peerA.requests.some((r) => r.method === "PUT" && r.path === "/agent/v1/xray/config")
+      ).toBe(true);
+      expect(
+        peerB.requests.some((r) => r.method === "PUT" && r.path === "/agent/v1/xray/config")
+      ).toBe(true);
+
+      await page.getByRole("button", { name: "Probe (chain-test)" }).click();
+      await expect(probeCard).toBeVisible();
+      await expect(probeCard).toContainText("OK · 9 ms");
+      await expect(probeCard).toContainText("203.0.113.43:8444");
+      expect(
+        peerA.requests.some((r) => r.method === "POST" && r.path === "/agent/v1/probe/transit")
+      ).toBe(true);
+
+      // Create a disabled gateway-egress chain so gateway selector is covered and deleting the enabled chain reconciles in graph mode
+      await page.locator("aside.wg-sidebar").getByRole("button", { name: "Gateways" }).click();
+      await page.locator("#wg-gw-add-btn").click();
+      await page.locator("#wg-gw-name").fill("chain-gw");
+      await page.locator("#wg-gw-raw").fill("socks5://user:pass@203.0.113.56:1080#cgw");
+      await page.locator(".wg-modal").getByRole("button", { name: "Save Gateway" }).click();
+      await expect(page.getByText('Gateway "chain-gw" created.')).toBeVisible();
+
+      await page.locator("aside.wg-sidebar").getByRole("button", { name: "Chains" }).click();
+      await page.locator("#wg-chain-add-btn").click();
+      await page.locator("#wg-chain-name").fill("chain-gw-disabled");
+      await selectCustomOption(page, "#wg-chain-egress-mode", { value: "gateway" });
+      await expect(page.locator("#wg-chain-gateway")).toBeVisible();
+      await selectCustomOption(page, "#wg-chain-gateway", { text: /chain-gw/ });
+      await selectCustomOption(page, "#wg-chain-hop-0-node", { text: /hop-a/ });
+      await page.locator("#wg-chain-enabled").uncheck();
+      await page.locator(".wg-modal").getByRole("button", { name: "Save Chain" }).click();
+      await expect(page.getByText('Chain "chain-gw-disabled" created.')).toBeVisible();
+
+      // Delete enabled chain (reconciles both mTLS peers cleanly), then delete disabled chain
+      await page.getByRole("button", { name: "Delete (chain-test)" }).click();
+      await expect(page.getByText('Chain "chain-test" deleted.')).toBeVisible();
+      await page.getByRole("button", { name: "Delete (chain-gw-disabled)" }).click();
+      await expect(page.getByText('Chain "chain-gw-disabled" deleted.')).toBeVisible();
+      await expect(page.getByText("No multi-hop chains configured yet.")).toBeVisible();
+    } finally {
+      await peerA.stop();
+      await peerB.stop();
+    }
+  });
+
+  test("14. Users & Subscriptions: reserved names, chain_ids/chains, VLESS output, duplicate modal error & X-Waygate-Sync-Warning", async ({
+    page,
+    waygate
+  }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await loginAsAdmin(page, waygate);
+
+    const peer1 = await startMockAgentPeer(waygate, { nodeName: "sub-n1" });
+    const peer2 = await startMockAgentPeer(waygate, { nodeName: "sub-n2" });
+
+    try {
+      await createNodeViaUI(page, {
+        name: "sub-n1",
+        agentAddr: peer1.addr,
+        ipv4: "198.51.100.61",
+        wgIp: "10.250.0.61",
+        sni: "sub1.example.com"
+      });
+      await createNodeViaUI(page, {
+        name: "sub-n2",
+        agentAddr: peer2.addr,
+        ipv4: "203.0.113.62",
+        wgIp: "10.250.0.62",
+        sni: "sub2.example.com"
+      });
+
+      // Create enabled 2-hop chain
+      await page.locator("aside.wg-sidebar").getByRole("button", { name: "Chains" }).click();
+      await page.locator("#wg-chain-add-btn").click();
+      await page.locator("#wg-chain-name").fill("sub-chain");
+      await page.locator("#wg-chain-label").fill("EU -> NL");
+      await page.locator("#wg-chain-entry-port").fill("8445");
+      await selectCustomOption(page, "#wg-chain-hop-0-node", { text: /sub-n1/ });
+      await page.locator("#wg-chain-add-hop").click();
+      await selectCustomOption(page, "#wg-chain-hop-1-node", { text: /sub-n2/ });
+      await selectCustomOption(page, "#wg-chain-hop-1-family", { value: "wg0" });
+      await page.locator(".wg-modal").getByRole("button", { name: "Save Chain" }).click();
+      await expect(page.getByText('Chain "sub-chain" created.')).toBeVisible();
+
+      // Navigate to Users & Subscriptions
+      await page
+        .locator("aside.wg-sidebar")
+        .getByRole("button", { name: "Users & Subscriptions" })
+        .click();
+      await expect(page.locator("h1.wg-topbar-title")).toHaveText("Users & Subscriptions");
+
+      // Reserved usernames transit-0 & chain-1 rejected (400) inside UserAccountModal
+      allowExpectedConsoleError(page, { status: 400, urlIncludes: "/api/v1/users" });
+      await page.getByRole("button", { name: "Create User" }).click();
+      const modal = page.locator(".wg-modal");
+      const modalError = modal.locator('.wg-banner.wg-banner-error[role="alert"]');
+
+      for (const reserved of ["transit-0", "chain-1"]) {
+        await page.locator("#wg-u-username").fill(reserved);
+        await modal.getByRole("button", { name: "Save" }).click();
+        await expect(modalError).toBeVisible();
+        await expect(modalError).toContainText("reserved");
+      }
+
+      // Create user + initial subscription with chain_ids, status, note
+      await page.locator("#wg-u-username").fill("chainuser");
+      await page.locator("#wg-user-init-sub-name").fill("pixel");
+      await selectCustomOption(page, "#wg-user-init-sub-status", { value: "active" });
+      await page.locator("#wg-user-init-sub-note").fill("chain-route-note");
+      await page.locator('input[id^="wg-user-init-sub-chain-"]').first().check();
+      await modal.getByRole("button", { name: "Save" }).click();
+      await expect(modal).toBeHidden();
+      await expect(page.getByText('User "chainuser" created.')).toBeVisible();
+
+      // Standalone subscription with blank #wg-sub-name ("default") + #wg-sub-chain-*
+      const userRow = page.locator("tbody tr").filter({ hasText: "@chainuser" }).first();
+      await userRow.getByRole("button", { name: "Subscription", exact: true }).click();
+      await expect(page.locator("#wg-sub-name")).toHaveAttribute("placeholder", "default");
+      await expect(page.locator("#wg-sub-name")).toHaveValue("");
+      await page.locator('input[id^="wg-sub-chain-"]').first().check();
+      await modal.getByRole("button", { name: "Save" }).click();
+      await expect(modal).toBeHidden();
+      await expect(page.getByText('Subscription "default" created.')).toBeVisible();
+
+      // Duplicate blank name ("default") triggers inline 409 modal error in SubscriptionFormModal
+      allowExpectedConsoleError(page, { status: 409, urlIncludes: "/api/v1/subscriptions" });
+      await userRow.getByRole("button", { name: "Subscription", exact: true }).click();
+      await modal.getByRole("button", { name: "Save" }).click();
+      await expect(modalError).toBeVisible();
+      await expect(modalError).toContainText("already exists");
+      await modal.getByRole("button", { name: "Cancel" }).click();
+      await expect(modal).toBeHidden();
+
+      // Verify chain badge in Egress Route column
+      await page.getByRole("button", { name: "Show profiles (chainuser)" }).click();
+      const nestedTable = page.locator("table.wg-table-nested");
+      await expect(nestedTable.locator("tbody tr").filter({ hasText: "pixel" })).toContainText(
+        "EU -> NL"
+      );
+      await expect(
+        nestedTable.locator("tbody tr").filter({ hasText: "default" })
+      ).toContainText("EU -> NL");
+
+      // Fetch ?format=json and ?format=vless from live subscription listener
+      await nestedTable
+        .locator("tbody tr")
+        .filter({ hasText: "pixel" })
+        .first()
+        .getByRole("button", { name: "QR / Links" })
+        .click();
+      const subUrlValue = await page
+        .locator(".wg-modal input.wg-input.wg-mono")
+        .first()
+        .inputValue();
+      const subPath = new URL(subUrlValue).pathname;
+      await page.keyboard.press("Escape");
+
+      const jsonResp = await page.request.get(`${waygate.subBaseUrl}${subPath}?format=json`);
+      expect(jsonResp.status()).toBe(200);
+      const jsonBody = (await jsonResp.json()) as Record<string, unknown>;
+      expect(jsonBody.username).toBe("chainuser");
+      expect(jsonBody.subscription_name).toBe("pixel");
+      expect(jsonBody.is_active).toBe(true);
+
+      const vlessResp = await page.request.get(`${waygate.subBaseUrl}${subPath}?format=vless`);
+      expect(vlessResp.status()).toBe(200);
+      const decodedVless = Buffer.from((await vlessResp.text()).trim(), "base64").toString(
+        "utf8"
+      );
+      expect(decodedVless).toContain("@198.51.100.61:8445?");
+      expect(decodedVless).toContain("#EU%20-%3E%20NL");
+
+      // Stop entry node agent peer -> mutation triggers real X-Waygate-Sync-Warning banner
+      await peer1.stop();
+      await page.getByRole("button", { name: "Create User" }).click();
+      await page.locator("#wg-u-username").fill("syncwarnuser");
+      await page.locator("#wg-user-init-sub-name").fill("laptop");
+      await page.locator('input[id^="wg-user-init-sub-chain-"]').first().check();
+      await modal.getByRole("button", { name: "Save" }).click();
+      await expect(modal).toBeHidden();
+      await expect(page.getByText('User "syncwarnuser" created.')).toBeVisible();
+
+      const syncWarnBanner = page.locator("#wg-users-sync-warning");
+      await expect(syncWarnBanner).toBeVisible();
+      await expect(syncWarnBanner).toHaveClass(/wg-banner-warn/);
+      await expect(syncWarnBanner).toHaveAttribute("role", "status");
+      await expect(syncWarnBanner).toContainText("Live node sync warning:");
+      await syncWarnBanner.getByRole("button", { name: "Dismiss" }).click();
+      await expect(syncWarnBanner).toBeHidden();
+    } finally {
+      await peer1.stop();
+      await peer2.stop();
+    }
+  });
+
+  test("15. Telegram 503 EN/RU localization & inline modal errors across Upstreams/Admins", async ({
+    page,
+    waygate
+  }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await loginAsAdmin(page, waygate);
+
+    // Settings -> Telegram: real 503 localized error in EN & RU
+    await page.locator("aside.wg-sidebar").getByRole("button", { name: "Settings" }).click();
+    await page.getByRole("tab", { name: "Telegram" }).click();
+
+    allowExpectedConsoleError(page, { status: 503, urlIncludes: "/api/v1/notify/test" });
+    await page.getByRole("button", { name: "Send Test Message" }).click();
+    const pageErrorBanner = page.locator('.wg-banner.wg-banner-error[role="alert"]');
+    await expect(pageErrorBanner).toBeVisible();
+    await expect(pageErrorBanner).toContainText(
+      "Telegram notifications are currently disabled or not configured."
+    );
+
+    await page.getByRole("button", { name: "RU" }).click();
+    await page.getByRole("button", { name: "Отправить тестовое сообщение" }).click();
+    await expect(pageErrorBanner).toBeVisible();
+    await expect(pageErrorBanner).toContainText(
+      "Интеграция Telegram отключена или не настроена."
+    );
+    await page.getByRole("button", { name: "EN" }).click();
+
+    // Settings -> Admins: CreateAdminModal inline 409 error on duplicate "admin"
+    await page.getByRole("tab", { name: "Admins" }).click();
+    allowExpectedConsoleError(page, { status: 409, urlIncludes: "/api/v1/admins" });
+    await page.getByRole("button", { name: "Create Admin" }).click();
+    const modal = page.locator(".wg-modal");
+    const modalError = modal.locator('.wg-banner.wg-banner-error[role="alert"]');
+    await page.locator("#wg-adm-new-user").fill("admin");
+    await page.locator("#wg-adm-new-pwd").fill("waygate-e2e-duplicate-pass");
+    await modal.getByRole("button", { name: "Create", exact: true }).click();
+    await expect(modalError).toBeVisible();
+    await modal.getByRole("button", { name: "Cancel" }).click();
+    await expect(modal).toBeHidden();
+
+    // Egress & Upstreams: AddUpstreamModal inline 400 error on loopback raw_config
+    await page
+      .locator("aside.wg-sidebar")
+      .getByRole("button", { name: "Egress & Upstreams" })
+      .click();
+    allowExpectedConsoleError(page, { status: 400, urlIncludes: "/upstreams" });
+    await page.getByRole("button", { name: "Add Upstream" }).click();
+    await page.locator("#wg-up-raw").fill("socks5://127.0.0.1:1080");
+    await modal.getByRole("button", { name: "Save Upstream" }).click();
+    await expect(modalError).toBeVisible();
+    await expect(modalError).toContainText("forbidden");
   });
 });

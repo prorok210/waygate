@@ -699,8 +699,12 @@ func TestNodesUsersAndSubscriptionsAPI(t *testing.T) {
 	require.Equal(t, http.StatusOK, restartRec.Code, "restart node failed: %s", restartRec.Body.String())
 	assert.Contains(t, restartRec.Body.String(), "25.1.1")
 
-	// Reserved transit usernames (egress / egress-*) must be rejected on create and patch.
-	for _, reserved := range []string{"egress", "egress-0", "egress-1", "EGRESS-2"} {
+	// Reserved transit usernames (egress / egress-*, transit / transit-*, chain / chain-*) must be rejected on create and patch.
+	for _, reserved := range []string{
+		"egress", "egress-0", "egress-1", "EGRESS-2",
+		"transit", "transit-0", "TRANSIT-c1",
+		"chain", "chain-1", "CHAIN-9",
+	} {
 		r := env.doReq(http.MethodPost, "/api/v1/users", map[string]any{"username": reserved}, sess)
 		require.Equal(t, http.StatusBadRequest, r.Code, "expected 400 for reserved username %q on create", reserved)
 	}
@@ -750,7 +754,11 @@ func TestNodesUsersAndSubscriptionsAPI(t *testing.T) {
 	assert.Len(t, detailGot.Subscriptions, 1)
 
 	// Patch user rejects reserved transit usernames.
-	for _, reserved := range []string{"egress", "egress-0", "EGRESS-1"} {
+	for _, reserved := range []string{
+		"egress", "egress-0", "EGRESS-1",
+		"transit", "transit-0", "TRANSIT-c1",
+		"chain", "chain-1", "CHAIN-9",
+	} {
 		r := env.doReq(http.MethodPatch, "/api/v1/users/"+uidStr, map[string]any{"username": reserved}, sess)
 		require.Equal(t, http.StatusBadRequest, r.Code, "expected 400 for reserved username %q on patch", reserved)
 	}

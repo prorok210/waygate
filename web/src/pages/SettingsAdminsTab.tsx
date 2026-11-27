@@ -99,11 +99,12 @@ function AdminsTable({
   );
 }
 
-function CreateAdminModal({
+export function CreateAdminModal({
   open,
   username,
   password,
   busy,
+  modalError,
   onUsername,
   onPassword,
   onClose,
@@ -113,6 +114,7 @@ function CreateAdminModal({
   username: string;
   password: string;
   busy: boolean;
+  modalError: string | null;
   onUsername: (val: string) => void;
   onPassword: (val: string) => void;
   onClose: () => void;
@@ -122,12 +124,19 @@ function CreateAdminModal({
   return (
     <Modal open={open} title={t("settings.admins.modalCreateTitle")} onClose={onClose}>
       <form className="wg-form" onSubmit={onSubmit}>
+        {modalError ? (
+          <div className="wg-banner wg-banner-error" role="alert">
+            <span>{modalError}</span>
+          </div>
+        ) : null}
         <div className="wg-field">
           <label htmlFor="wg-adm-new-user">{t("settings.admins.fieldUsername")}</label>
           <input
             id="wg-adm-new-user"
             className="wg-input"
             required
+            minLength={2}
+            maxLength={64}
             value={username}
             onChange={(e) => onUsername(e.target.value)}
           />
@@ -140,6 +149,8 @@ function CreateAdminModal({
             type="password"
             autoComplete="new-password"
             required
+            minLength={12}
+            maxLength={1024}
             value={password}
             onChange={(e) => onPassword(e.target.value)}
           />
@@ -157,13 +168,14 @@ function CreateAdminModal({
   );
 }
 
-function ResetAdminPasswordModal({
+export function ResetAdminPasswordModal({
   target,
   newPwd,
   currentPwd,
   totpCode,
   currentAdminTotp,
   busy,
+  modalError,
   onNewPwd,
   onCurrentPwd,
   onTotpCode,
@@ -176,6 +188,7 @@ function ResetAdminPasswordModal({
   totpCode: string;
   currentAdminTotp: boolean;
   busy: boolean;
+  modalError: string | null;
   onNewPwd: (val: string) => void;
   onCurrentPwd: (val: string) => void;
   onTotpCode: (val: string) => void;
@@ -190,6 +203,11 @@ function ResetAdminPasswordModal({
       onClose={onClose}
     >
       <form className="wg-form" onSubmit={onSubmit}>
+        {modalError ? (
+          <div className="wg-banner wg-banner-error" role="alert">
+            <span>{modalError}</span>
+          </div>
+        ) : null}
         <div className="wg-field">
           <label htmlFor="wg-adm-reset-new">{t("settings.admins.fieldNewPassword")}</label>
           <input
@@ -198,6 +216,8 @@ function ResetAdminPasswordModal({
             type="password"
             autoComplete="new-password"
             required
+            minLength={12}
+            maxLength={1024}
             value={newPwd}
             onChange={(e) => onNewPwd(e.target.value)}
           />
@@ -327,26 +347,24 @@ function useAdminModalsState() {
   };
 }
 
-export function SettingsAdminsTab({
-  api,
-  currentAdmin,
-  initialAdmins
-}: {
-  api: WaygateApiClient;
-  currentAdmin: AdminDTO;
-  initialAdmins?: AdminAccountDTO[];
-}) {
+function useAdminActions(
+  api: WaygateApiClient,
+  currentAdmin: AdminDTO,
+  loadAdmins: () => Promise<void>,
+  setError: (msg: string | null) => void,
+  setNotice: (msg: string | null) => void
+) {
   const { t } = useI18n();
   const [busyKey, setBusyKey] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
-  const { admins, loading, loadAdmins } = useAdminsState(api, initialAdmins, setError);
+  const [createModalError, setCreateModalError] = useState<string | null>(null);
+  const [resetModalError, setResetModalError] = useState<string | null>(null);
   const modals = useAdminModalsState();
 
   async function handleCreateAdmin(event: FormEvent) {
     event.preventDefault();
     setBusyKey("create");
     setError(null);
+    setCreateModalError(null);
     setNotice(null);
     try {
       const created = await api.createAdmin({
@@ -359,7 +377,7 @@ export function SettingsAdminsTab({
       setNotice(t("settings.admins.createdNotice", { name: created.username }));
       await loadAdmins();
     } catch (err) {
-      setError(err instanceof Error ? err.message : t("settings.admins.saveError"));
+      setCreateModalError(err instanceof Error ? err.message : t("settings.admins.saveError"));
     } finally {
       setBusyKey(null);
     }
@@ -372,6 +390,7 @@ export function SettingsAdminsTab({
     }
     setBusyKey("reset");
     setError(null);
+    setResetModalError(null);
     setNotice(null);
     try {
       await api.resetAdminPassword(modals.resetTarget.id, {
@@ -382,7 +401,7 @@ export function SettingsAdminsTab({
       setNotice(t("settings.admins.resetNotice", { name: modals.resetTarget.username }));
       modals.setResetTarget(null);
     } catch (err) {
-      setError(err instanceof Error ? err.message : t("settings.admins.resetError"));
+      setResetModalError(err instanceof Error ? err.message : t("settings.admins.resetError"));
     } finally {
       setBusyKey(null);
     }
@@ -403,6 +422,44 @@ export function SettingsAdminsTab({
     }
   }
 
+  return {
+    busyKey,
+    createModalError,
+    setCreateModalError,
+    resetModalError,
+    setResetModalError,
+    modals,
+    handleCreateAdmin,
+    handleResetPassword,
+    handleDeleteAdmin
+  };
+}
+
+export function SettingsAdminsTab({
+  api,
+  currentAdmin,
+  initialAdmins
+}: {
+  api: WaygateApiClient;
+  currentAdmin: AdminDTO;
+  initialAdmins?: AdminAccountDTO[];
+}) {
+  const { t } = useI18n();
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const { admins, loading, loadAdmins } = useAdminsState(api, initialAdmins, setError);
+  const {
+    busyKey,
+    createModalError,
+    setCreateModalError,
+    resetModalError,
+    setResetModalError,
+    modals,
+    handleCreateAdmin,
+    handleResetPassword,
+    handleDeleteAdmin
+  } = useAdminActions(api, currentAdmin, loadAdmins, setError, setNotice);
+
   return (
     <div className="wg-form">
       <StatusBanners
@@ -420,7 +477,10 @@ export function SettingsAdminsTab({
           <button
             type="button"
             className="wg-btn wg-btn-primary wg-btn-sm"
-            onClick={() => modals.setCreateOpen(true)}
+            onClick={() => {
+              setCreateModalError(null);
+              modals.setCreateOpen(true);
+            }}
           >
             <PlusIcon size={14} />
             {t("settings.admins.addAdmin")}
@@ -431,7 +491,10 @@ export function SettingsAdminsTab({
           currentAdmin={currentAdmin}
           loading={loading}
           busyKey={busyKey}
-          onOpenReset={modals.openResetModal}
+          onOpenReset={(item) => {
+            setResetModalError(null);
+            modals.openResetModal(item);
+          }}
           onDelete={(item) => void handleDeleteAdmin(item)}
         />
       </section>
@@ -440,9 +503,13 @@ export function SettingsAdminsTab({
         username={modals.newUsername}
         password={modals.newPassword}
         busy={busyKey === "create"}
+        modalError={createModalError}
         onUsername={modals.setNewUsername}
         onPassword={modals.setNewPassword}
-        onClose={() => modals.setCreateOpen(false)}
+        onClose={() => {
+          setCreateModalError(null);
+          modals.setCreateOpen(false);
+        }}
         onSubmit={(e) => void handleCreateAdmin(e)}
       />
       <ResetAdminPasswordModal
@@ -452,10 +519,14 @@ export function SettingsAdminsTab({
         totpCode={modals.resetTotpCode}
         currentAdminTotp={currentAdmin.totp_enabled}
         busy={busyKey === "reset"}
+        modalError={resetModalError}
         onNewPwd={modals.setResetNewPwd}
         onCurrentPwd={modals.setResetCurrentPwd}
         onTotpCode={modals.setResetTotpCode}
-        onClose={() => modals.setResetTarget(null)}
+        onClose={() => {
+          setResetModalError(null);
+          modals.setResetTarget(null);
+        }}
         onSubmit={(e) => void handleResetPassword(e)}
       />
     </div>

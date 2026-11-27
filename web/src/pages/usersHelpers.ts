@@ -33,6 +33,8 @@ export interface UserAccountFormState {
   expireAt: string;
   assignedSlot: string;
   allowDirect: boolean;
+  chainIds: number[];
+  chainsTouched: boolean;
   subNote: string;
 }
 
@@ -47,6 +49,8 @@ export interface SubscriptionFormState {
   expireAt: string;
   assignedSlot: string;
   allowDirect: boolean;
+  chainIds: number[];
+  chainsTouched: boolean;
   note: string;
 }
 
@@ -66,6 +70,8 @@ export function emptyUserAccountForm(): UserAccountFormState {
     expireAt: toDatetimeLocalValue(addDaysISO(null, 30)),
     assignedSlot: "0",
     allowDirect: true,
+    chainIds: [],
+    chainsTouched: false,
     subNote: ""
   };
 }
@@ -95,6 +101,8 @@ export function emptySubscriptionForm(userId?: number): SubscriptionFormState {
     expireAt: toDatetimeLocalValue(addDaysISO(null, 30)),
     assignedSlot: "0",
     allowDirect: true,
+    chainIds: [],
+    chainsTouched: false,
     note: ""
   };
 }
@@ -114,6 +122,8 @@ export function subscriptionToFormState(sub: SubscriptionDTO): SubscriptionFormS
     expireAt: toDatetimeLocalValue(sub.expire_at),
     assignedSlot: String(sub.assigned_slot),
     allowDirect: sub.allow_direct,
+    chainIds: sub.chain_ids ?? sub.chains?.map((c) => c.chain_id) ?? [],
+    chainsTouched: false,
     note: sub.note
   };
 }
@@ -169,6 +179,7 @@ export function buildCreateUserPayload(form: UserAccountFormState): UserCreateIn
       expire_at: fromDatetimeLocalValue(form.expireAt),
       assigned_slot: Math.max(0, Math.round(Number(form.assignedSlot) || 0)),
       allow_direct: form.allowDirect,
+      chain_ids: form.chainsTouched || form.chainIds.length > 0 ? form.chainIds : undefined,
       note: form.subNote.trim() || undefined
     };
     payload.initial_subscription = initialSub;
@@ -200,6 +211,7 @@ export function buildSubscriptionCreatePayload(
     expire_at: fromDatetimeLocalValue(form.expireAt),
     assigned_slot: Math.max(0, Math.round(Number(form.assignedSlot) || 0)),
     allow_direct: form.allowDirect,
+    chain_ids: form.chainsTouched || form.chainIds.length > 0 ? form.chainIds : undefined,
     note: form.note.trim()
   };
 }
@@ -209,7 +221,7 @@ export function buildSubscriptionPatchPayload(
 ): SubscriptionPatchInput {
   const limitGiB = Number(form.trafficLimitGiB);
   return {
-    name: form.name.trim() || undefined,
+    name: form.name.trim() || "default",
     status: form.status,
     traffic_limit_bytes:
       Number.isFinite(limitGiB) && limitGiB > 0 ? Math.round(limitGiB * GIB) : 0,
@@ -217,8 +229,65 @@ export function buildSubscriptionPatchPayload(
     expire_at: fromDatetimeLocalValue(form.expireAt),
     assigned_slot: Math.max(0, Math.round(Number(form.assignedSlot) || 0)),
     allow_direct: form.allowDirect,
+    chain_ids: form.chainsTouched ? form.chainIds : undefined,
     note: form.note.trim()
   };
+}
+
+export function filterUsersAndSubscriptions(
+  users: UserDTO[],
+  subscriptions: SubscriptionDTO[],
+  search: string,
+  statusFilter: string,
+  slotFilter: string
+) {
+  const q = search.trim().toLowerCase();
+  const filteredSubscriptions = subscriptions.filter((sub) => {
+    if (statusFilter !== "all" && sub.status !== statusFilter) {
+      return false;
+    }
+    if (slotFilter !== "all" && String(sub.assigned_slot) !== slotFilter) {
+      return false;
+    }
+    if (!q) {
+      return true;
+    }
+    return (
+      sub.name.toLowerCase().includes(q) ||
+      sub.username.toLowerCase().includes(q) ||
+      sub.user_display_name.toLowerCase().includes(q) ||
+      sub.note.toLowerCase().includes(q)
+    );
+  });
+
+  const subsByUserId = new Map<number, SubscriptionDTO[]>();
+  for (const sub of filteredSubscriptions) {
+    const list = subsByUserId.get(sub.user_id) ?? [];
+    list.push(sub);
+    subsByUserId.set(sub.user_id, list);
+  }
+
+  const filteredUsers = users.filter((u) => {
+    const hasMatchingSubs = (subsByUserId.get(u.id)?.length ?? 0) > 0;
+    if (slotFilter !== "all" && !hasMatchingSubs) {
+      return false;
+    }
+    if (statusFilter !== "all" && u.status !== statusFilter && !hasMatchingSubs) {
+      return false;
+    }
+    if (!q) {
+      return true;
+    }
+    return (
+      u.username.toLowerCase().includes(q) ||
+      u.display_name.toLowerCase().includes(q) ||
+      u.telegram_id.toLowerCase().includes(q) ||
+      u.note.toLowerCase().includes(q) ||
+      hasMatchingSubs
+    );
+  });
+
+  return { filteredSubscriptions, subsByUserId, filteredUsers };
 }
 
 export function buildUserListParams(

@@ -568,12 +568,43 @@ func testOpenAPIUsersAndSubscriptions(t *testing.T, h *contractHarness) {
 	// GET /api/v1/subscriptions/{id}
 	h.do(env, http.MethodGet, "/api/v1/subscriptions/"+sidStr, nil, sess, http.StatusOK)
 
-	// PATCH /api/v1/subscriptions/{id}
-	h.do(env, http.MethodPatch, "/api/v1/subscriptions/"+sidStr, map[string]any{
+	// PATCH /api/v1/subscriptions/{id} (including normalizing empty name -> "default")
+	patchSubRec := h.do(env, http.MethodPatch, "/api/v1/subscriptions/"+sidStr, map[string]any{
+		"name":          "",
 		"expire_at":     nil,
 		"reset_traffic": true,
 		"note":          "updated device",
 	}, sess, http.StatusOK)
+	var patchedSub SubscriptionDTO
+	require.NoError(t, json.Unmarshal(patchSubRec.Body.Bytes(), &patchedSub))
+	assert.Equal(t, "default", patchedSub.Name)
+
+	// Empty subscription name normalizes to "default" on initial_subscription and POST /api/v1/subscriptions.
+	emptyInitUserRec := h.do(env, http.MethodPost, "/api/v1/users", map[string]any{
+		"username": "contract-empty-init",
+		"initial_subscription": map[string]any{
+			"name": "",
+		},
+	}, sess, http.StatusCreated)
+	var emptyInitUser UserDetailDTO
+	require.NoError(t, json.Unmarshal(emptyInitUserRec.Body.Bytes(), &emptyInitUser))
+	require.Len(t, emptyInitUser.Subscriptions, 1)
+	assert.Equal(t, "default", emptyInitUser.Subscriptions[0].Name)
+	h.do(env, http.MethodDelete, "/api/v1/users/"+strconv.FormatInt(emptyInitUser.ID, 10), nil, sess, http.StatusOK)
+
+	emptySubUserRec := h.do(env, http.MethodPost, "/api/v1/users", map[string]any{
+		"username": "contract-empty-sub",
+	}, sess, http.StatusCreated)
+	var emptySubUser UserDetailDTO
+	require.NoError(t, json.Unmarshal(emptySubUserRec.Body.Bytes(), &emptySubUser))
+	emptySubRec := h.do(env, http.MethodPost, "/api/v1/subscriptions", map[string]any{
+		"user_id": emptySubUser.ID,
+		"name":    "",
+	}, sess, http.StatusCreated)
+	var emptySub SubscriptionDTO
+	require.NoError(t, json.Unmarshal(emptySubRec.Body.Bytes(), &emptySub))
+	assert.Equal(t, "default", emptySub.Name)
+	h.do(env, http.MethodDelete, "/api/v1/users/"+strconv.FormatInt(emptySubUser.ID, 10), nil, sess, http.StatusOK)
 
 	// POST /api/v1/subscriptions/{id}/rotate-token
 	h.do(env, http.MethodPost, "/api/v1/subscriptions/"+sidStr+"/rotate-token", nil, sess, http.StatusOK)
@@ -722,6 +753,9 @@ func testOpenAPISlotsAndUpstreams(t *testing.T, h *contractHarness) {
 		"upstream_id": up.ID,
 		"label":       "EU Exit",
 	}, sess, http.StatusOK)
+
+	// DELETE /api/v1/slots/{slot}/upstreams/{id} returns 409 conflict while active.
+	h.do(env, http.MethodDelete, "/api/v1/slots/1/upstreams/"+upIDStr, nil, sess, http.StatusConflict)
 
 	// GET /api/v1/slots
 	h.do(env, http.MethodGet, "/api/v1/slots", nil, sess, http.StatusOK)
@@ -910,7 +944,13 @@ func testOpenAPIAdminsAndSettings(t *testing.T, h *contractHarness) {
 	sess := env.fastLogin(t)
 
 	// GET /api/v1/admins
-	h.do(env, http.MethodGet, "/api/v1/admins", nil, sess, http.StatusOK)
+	admRec := h.do(env, http.MethodGet, "/api/v1/admins", nil, sess, http.StatusOK)
+	var admList ListEnvelope[AdminDTO]
+	require.NoError(t, json.Unmarshal(admRec.Body.Bytes(), &admList))
+	require.NotEmpty(t, admList.Items)
+
+	// DELETE /api/v1/admins/{selfID} returns 409 conflict on self-deletion.
+	h.do(env, http.MethodDelete, "/api/v1/admins/"+strconv.FormatInt(admList.Items[0].ID, 10), nil, sess, http.StatusConflict)
 
 	// POST /api/v1/admins
 	tok1, err := crypto.RandomToken(12)
@@ -970,6 +1010,9 @@ func testOpenAPIAdminsAndSettings(t *testing.T, h *contractHarness) {
 		"custom_template_html":    "<!DOCTYPE html><html><body>{{.Title}}</body></html>",
 	}, sess, http.StatusOK)
 	h.do(env, http.MethodPost, "/api/v1/settings/subscription-page/preview", map[string]any{}, sess, http.StatusOK)
+	h.do(env, http.MethodPut, "/api/v1/settings/subscription-page", map[string]any{
+		"title": "Bad\nTitle",
+	}, sess, http.StatusBadRequest)
 	h.do(env, http.MethodPost, "/api/v1/settings/subscription-page/reset", map[string]any{}, sess, http.StatusOK)
 }
 
@@ -1242,6 +1285,19 @@ func testOpenAPIGatewaysAndChains(t *testing.T, h *contractHarness) {
 	h.do(env, http.MethodPatch, "/api/v1/subscriptions/"+strconv.FormatInt(uDetail.Subscriptions[0].ID, 10), map[string]any{
 		"chain_ids": []int64{},
 	}, sess, http.StatusOK)
+
+	// DELETE /api/v1/nodes/{id} & PATCH /api/v1/nodes/{id} return 409 conflict while referenced by an enabled chain.
+	h.do(env, http.MethodDelete, "/api/v1/nodes/"+strconv.FormatInt(n1.ID, 10), nil, sess, http.StatusConflict)
+	h.do(env, http.MethodPatch, "/api/v1/nodes/"+strconv.FormatInt(n1.ID, 10), map[string]any{
+		"enabled": false,
+	}, sess, http.StatusConflict)
+
+	// DELETE /api/v1/gateways/{id} returns 409 conflict while referenced by a chain.
+	mockGW.EXPECT().DeleteGateway(mock.Anything, "admin", gwDTO.ID).
+		RunAndReturn(func(callCtx context.Context, _ string, id int64) error {
+			return env.st.DeleteExternalGateway(callCtx, id)
+		}).Once()
+	h.do(env, http.MethodDelete, "/api/v1/gateways/"+gwIDStr, nil, sess, http.StatusConflict)
 
 	// DELETE /api/v1/chains/{id} & DELETE /api/v1/gateways/{id}
 	mockChains.EXPECT().DeleteChain(mock.Anything, "admin", chainDTO.ID).
