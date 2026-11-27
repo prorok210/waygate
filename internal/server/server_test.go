@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/tls"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -1852,26 +1853,28 @@ func TestWriteUpstreamErrorNoRawLeak(t *testing.T) {
 		err        error
 		wantStatus int
 		wantCode   string
+		wantError  string
 	}{
-		{"not_found", fmt.Errorf("%w: %s", upstream.ErrNotFound, canary), http.StatusNotFound, "not_found"},
-		{"invalid_config", fmt.Errorf("%w: %s", upstream.ErrInvalidConfig, canary), http.StatusBadRequest, "bad_request"},
-		{"unsupported_protocol", fmt.Errorf("%w: %s", upstream.ErrUnsupportedProtocol, canary), http.StatusBadRequest, "bad_request"},
-		{"forbidden_addr", fmt.Errorf("%w: %s", upstream.ErrForbiddenAddress, canary), http.StatusBadRequest, "bad_request"},
-		{"cluster_ip", fmt.Errorf("%w: %s", upstream.ErrClusterIPForbidden, canary), http.StatusBadRequest, "bad_request"},
-		{"nested_chain", fmt.Errorf("%w: %s", upstream.ErrNestedProxyChain, canary), http.StatusBadRequest, "bad_request"},
-		{"invalid_creds", fmt.Errorf("%w: %s", upstream.ErrInvalidCredentials, canary), http.StatusBadRequest, "bad_request"},
-		{"invalid_port", fmt.Errorf("%w: %s", upstream.ErrInvalidPort, canary), http.StatusBadRequest, "bad_request"},
-		{"invalid_tag", fmt.Errorf("%w: %s", upstream.ErrInvalidTag, canary), http.StatusBadRequest, "bad_request"},
-		{"reserved_slot", fmt.Errorf("%w: %s", upstream.ErrReservedSlot, canary), http.StatusBadRequest, "bad_request"},
-		{"invalid_slot_mode", fmt.Errorf("%w: %s", upstream.ErrInvalidSlotMode, canary), http.StatusBadRequest, "bad_request"},
-		{"slot_mismatch", fmt.Errorf("%w: %s", upstream.ErrSlotMismatch, canary), http.StatusBadRequest, "bad_request"},
-		{"probe_required", fmt.Errorf("%w: %s", upstream.ErrProbeRequired, canary), http.StatusConflict, "conflict"},
-		{"probe_failed", fmt.Errorf("%w: %s", upstream.ErrProbeFailed, canary), http.StatusConflict, "conflict"},
-		{"probe_stale", fmt.Errorf("%w: %s", upstream.ErrProbeStale, canary), http.StatusConflict, "conflict"},
-		{"no_rollback", fmt.Errorf("%w: %s", upstream.ErrNoRollbackTarget, canary), http.StatusConflict, "conflict"},
-		{"reconcile_failed", fmt.Errorf("%w: %s", upstream.ErrReconcileFailed, canary), http.StatusBadGateway, "reconcile_failed"},
-		{"revert_failed", fmt.Errorf("%w: %w: %s", upstream.ErrReconcileFailed, upstream.ErrRevertFailed, canary), http.StatusBadGateway, "reconcile_failed"},
-		{"unknown", errors.New(canary), http.StatusInternalServerError, "internal_error"},
+		{"not_found", fmt.Errorf("%w: %s", upstream.ErrNotFound, canary), http.StatusNotFound, "not_found", ""},
+		{"invalid_config", fmt.Errorf("%w: %s", upstream.ErrInvalidConfig, canary), http.StatusBadRequest, "bad_request", ""},
+		{"unsupported_protocol", fmt.Errorf("%w: %s", upstream.ErrUnsupportedProtocol, canary), http.StatusBadRequest, "bad_request", ""},
+		{"forbidden_addr", fmt.Errorf("%w: %s", upstream.ErrForbiddenAddress, canary), http.StatusBadRequest, "bad_request", ""},
+		{"cluster_ip", fmt.Errorf("%w: %s", upstream.ErrClusterIPForbidden, canary), http.StatusBadRequest, "bad_request", ""},
+		{"nested_chain", fmt.Errorf("%w: %s", upstream.ErrNestedProxyChain, canary), http.StatusBadRequest, "bad_request", ""},
+		{"insecure_tls", fmt.Errorf("%w (%w): %s", upstream.ErrInsecureTLS, upstream.ErrInvalidConfig, canary), http.StatusBadRequest, "bad_request", "insecure TLS certificate verification bypass is forbidden"},
+		{"invalid_creds", fmt.Errorf("%w: %s", upstream.ErrInvalidCredentials, canary), http.StatusBadRequest, "bad_request", ""},
+		{"invalid_port", fmt.Errorf("%w: %s", upstream.ErrInvalidPort, canary), http.StatusBadRequest, "bad_request", ""},
+		{"invalid_tag", fmt.Errorf("%w: %s", upstream.ErrInvalidTag, canary), http.StatusBadRequest, "bad_request", ""},
+		{"reserved_slot", fmt.Errorf("%w: %s", upstream.ErrReservedSlot, canary), http.StatusBadRequest, "bad_request", ""},
+		{"invalid_slot_mode", fmt.Errorf("%w: %s", upstream.ErrInvalidSlotMode, canary), http.StatusBadRequest, "bad_request", ""},
+		{"slot_mismatch", fmt.Errorf("%w: %s", upstream.ErrSlotMismatch, canary), http.StatusBadRequest, "bad_request", ""},
+		{"probe_required", fmt.Errorf("%w: %s", upstream.ErrProbeRequired, canary), http.StatusConflict, "conflict", ""},
+		{"probe_failed", fmt.Errorf("%w: %s", upstream.ErrProbeFailed, canary), http.StatusConflict, "conflict", ""},
+		{"probe_stale", fmt.Errorf("%w: %s", upstream.ErrProbeStale, canary), http.StatusConflict, "conflict", ""},
+		{"no_rollback", fmt.Errorf("%w: %s", upstream.ErrNoRollbackTarget, canary), http.StatusConflict, "conflict", ""},
+		{"reconcile_failed", fmt.Errorf("%w: %s", upstream.ErrReconcileFailed, canary), http.StatusBadGateway, "reconcile_failed", ""},
+		{"revert_failed", fmt.Errorf("%w: %w: %s", upstream.ErrReconcileFailed, upstream.ErrRevertFailed, canary), http.StatusBadGateway, "reconcile_failed", ""},
+		{"unknown", errors.New(canary), http.StatusInternalServerError, "internal_error", ""},
 	}
 
 	for _, tc := range cases {
@@ -1887,6 +1890,9 @@ func TestWriteUpstreamErrorNoRawLeak(t *testing.T) {
 			var env ErrorEnvelope
 			if err := json.Unmarshal(rec.Body.Bytes(), &env); err != nil || env.Code != tc.wantCode || env.Error == "" {
 				t.Fatalf("unexpected error envelope: %s", rec.Body.String())
+			}
+			if tc.wantError != "" && env.Error != tc.wantError {
+				t.Fatalf("error=%q, want %q", env.Error, tc.wantError)
 			}
 		})
 	}
@@ -4434,4 +4440,58 @@ func TestUTF8RuneCountValidationBoundaries(t *testing.T) {
 	assert.Equal(t, cjk(64), subDTO.Name)
 	assert.Equal(t, cyrillic(512), subDTO.Note)
 	assert.Equal(t, 512, utf8.RuneCountInString(subDTO.Note))
+}
+
+func TestGatewaysVMessSkipCertVerifyValidation(t *testing.T) {
+	env := newTestEnv(t)
+	sess := env.fastLogin(t)
+
+	const testUUID = "11111111-2222-4333-8444-555555555555"
+	makeVMess := func(skipCertVerify bool) string {
+		payload, err := json.Marshal(map[string]any{
+			"v":                "2",
+			"ps":               "Example VMess",
+			"add":              "203.0.113.25",
+			"port":             "1270",
+			"id":               testUUID,
+			"aid":              "0",
+			"scy":              "auto",
+			"net":              "tcp",
+			"type":             "none",
+			"host":             "",
+			"path":             "",
+			"tls":              "tls",
+			"sni":              "node.example.com",
+			"alpn":             "",
+			"skip-cert-verify": skipCertVerify,
+		})
+		require.NoError(t, err)
+		return "vmess://" + base64.StdEncoding.EncodeToString(payload)
+	}
+
+	rec := env.doReq(http.MethodPost, "/api/v1/gateways", map[string]any{
+		"name":       "vmess-insecure",
+		"raw_config": makeVMess(true),
+	}, sess)
+	require.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
+	var errEnv ErrorEnvelope
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &errEnv))
+	assert.Equal(t, "bad_request", errEnv.Code)
+	assert.Equal(t, "insecure TLS certificate verification bypass is forbidden", errEnv.Error)
+	assert.NotContains(t, rec.Body.String(), testUUID)
+
+	rec = env.doReq(http.MethodPost, "/api/v1/gateways", map[string]any{
+		"name":       "vmess-safe",
+		"raw_config": makeVMess(false),
+	}, sess)
+	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
+	assert.NotContains(t, rec.Body.String(), testUUID)
+	var gw GatewayDTO
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &gw))
+	assert.Equal(t, "vmess", gw.Protocol)
+	var summary upstream.Summary
+	require.NoError(t, json.Unmarshal(gw.Summary, &summary))
+	assert.Equal(t, "tls", summary.Security)
+	assert.Equal(t, "tcp", summary.Transport)
+	assert.Equal(t, "node.example.com", summary.SNI)
 }

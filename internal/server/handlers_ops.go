@@ -1857,6 +1857,7 @@ var upstreamErrorMappings = []errorHTTPMapping{
 	{upstream.ErrForbiddenAddress, http.StatusBadRequest, "bad_request", "upstream target address is forbidden"},
 	{upstream.ErrClusterIPForbidden, http.StatusBadRequest, "bad_request", "upstream target cannot point to a cluster node IP"},
 	{upstream.ErrNestedProxyChain, http.StatusBadRequest, "bad_request", "nested proxy chains are forbidden"},
+	{upstream.ErrInsecureTLS, http.StatusBadRequest, "bad_request", "insecure TLS certificate verification bypass is forbidden"},
 	{upstream.ErrInvalidCredentials, http.StatusBadRequest, "bad_request", "invalid upstream credentials"},
 	{upstream.ErrInvalidPort, http.StatusBadRequest, "bad_request", "invalid upstream port"},
 	{upstream.ErrInvalidTag, http.StatusBadRequest, "bad_request", "invalid upstream tag"},
