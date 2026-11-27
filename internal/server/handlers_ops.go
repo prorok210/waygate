@@ -1016,6 +1016,30 @@ func (s *Server) routeIPChecksRun(w http.ResponseWriter, r *http.Request) {
 	writeList(w, items)
 }
 
+func (s *Server) routeProvidersCatalog(w http.ResponseWriter, r *http.Request) {
+	if _, ok := s.requireAuth(w, r); !ok {
+		return
+	}
+	if r.Method != http.MethodGet {
+		writeMethodNotAllowed(w, http.MethodGet)
+		return
+	}
+	category := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("category")))
+	if category != "" && category != "vm" && category != "dns" {
+		writeError(w, http.StatusBadRequest, "bad_request", "category must be 'vm' or 'dns'")
+		return
+	}
+	descriptors := s.catalog.ListDescriptors()
+	items := make([]ProviderDescriptorDTO, 0, len(descriptors))
+	for _, d := range descriptors {
+		if category != "" && string(d.Category) != category {
+			continue
+		}
+		items = append(items, providerDescriptorToDTO(d))
+	}
+	writeList(w, items)
+}
+
 func (s *Server) routeProviders(w http.ResponseWriter, r *http.Request) {
 	ac, ok := s.requireAuth(w, r)
 	if !ok {
@@ -1049,7 +1073,7 @@ func (s *Server) routeProviders(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func validateAndCleanProviderConfig(kind string, raw map[string]string) (map[string]string, []string, error) {
+func validateAndCleanProviderConfig(catalog ProviderCatalog, kind string, raw map[string]string) (map[string]string, []string, error) {
 	if len(raw) > 32 {
 		return nil, nil, errors.New("too many provider config keys")
 	}
@@ -1068,8 +1092,8 @@ func validateAndCleanProviderConfig(kind string, raw map[string]string) (map[str
 	}
 	sort.Strings(configuredKeys)
 
-	// Fail-closed validation of provider kind, keys, URLs, tokens, and IDs via internal/ipmgmt.
-	if _, err := ipmgmt.NewProvider(kind, cleanCfg); err != nil {
+	// Fail-closed validation of provider kind, keys, URLs, tokens, and IDs via catalog.
+	if _, err := catalog.NewProvider(kind, cleanCfg); err != nil {
 		return nil, nil, errors.New("invalid provider configuration")
 	}
 	return cleanCfg, configuredKeys, nil
@@ -1110,11 +1134,12 @@ func (s *Server) handleCreateProvider(w http.ResponseWriter, r *http.Request, ac
 		return
 	}
 	kind := strings.ToLower(strings.TrimSpace(req.Kind))
-	if !isValidProviderKind(kind) {
-		writeError(w, http.StatusBadRequest, "bad_request", "kind must be manual, hetzner, sprintbox, or cloudflare")
+	desc, ok := s.catalog.GetDescriptor(kind)
+	if !ok {
+		writeError(w, http.StatusBadRequest, "bad_request", "unsupported provider kind")
 		return
 	}
-	cleanCfg, configuredKeys, err := validateAndCleanProviderConfig(kind, req.Config)
+	cleanCfg, configuredKeys, err := validateAndCleanProviderConfig(s.catalog, kind, req.Config)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
 		return
@@ -1127,6 +1152,7 @@ func (s *Server) handleCreateProvider(w http.ResponseWriter, r *http.Request, ac
 	p := &store.Provider{
 		Name:      name,
 		Kind:      kind,
+		Category:  string(desc.Category),
 		ConfigEnc: configEnc,
 	}
 	if err := s.store.CreateProvider(r.Context(), p); err != nil {
@@ -1137,14 +1163,14 @@ func (s *Server) handleCreateProvider(w http.ResponseWriter, r *http.Request, ac
 	_ = s.auth.Audit().Record(r.Context(), ac.Admin.Username, "provider.create", "provider", strconv.FormatInt(p.ID, 10), map[string]any{
 		"name":            p.Name,
 		"kind":            p.Kind,
-		"category":        providerCategory(p.Kind),
+		"category":        p.Category,
 		"configured_keys": configuredKeys,
 	})
 	writeJSON(w, http.StatusCreated, ProviderDTO{
 		ID:             p.ID,
 		Name:           p.Name,
 		Kind:           p.Kind,
-		Category:       providerCategory(p.Kind),
+		Category:       p.Category,
 		ConfiguredKeys: configuredKeys,
 		CreatedAt:      p.CreatedAt,
 		UpdatedAt:      p.UpdatedAt,
@@ -1282,8 +1308,7 @@ func (s *Server) verifyPlanRotationRefs(ctx context.Context, w http.ResponseWrit
 			writeStoreError(w, err, "provider not found", "")
 			return false
 		}
-		if (req.AllocateIPv4 || req.AllocateIPv6) &&
-			(ipProv.Kind == ipmgmt.ProviderKindManual || ipProv.Kind == ipmgmt.ProviderKindCloudflare) {
+		if (req.AllocateIPv4 || req.AllocateIPv6) && !s.providerCanAllocateIP(*ipProv) {
 			writeError(w, http.StatusBadRequest, "bad_request", "provider_id must reference an IP allocation provider")
 			return false
 		}
@@ -1294,12 +1319,26 @@ func (s *Server) verifyPlanRotationRefs(ctx context.Context, w http.ResponseWrit
 			writeStoreError(w, err, "DNS provider not found", "")
 			return false
 		}
-		if dnsProv.Kind != ipmgmt.ProviderKindCloudflare {
-			writeError(w, http.StatusBadRequest, "bad_request", "dns_provider_id must reference a cloudflare provider")
+		if !s.providerCanManageDNS(*dnsProv) {
+			writeError(w, http.StatusBadRequest, "bad_request", "dns_provider_id must reference a DNS provider")
 			return false
 		}
 	}
 	return true
+}
+
+func (s *Server) providerCanAllocateIP(p store.Provider) bool {
+	if desc, ok := s.catalog.GetDescriptor(p.Kind); ok {
+		return desc.Capabilities.CanAllocateIP
+	}
+	return p.Kind != ipmgmt.ProviderKindManual && p.Kind != ipmgmt.ProviderKindCloudflare && p.Category != "dns"
+}
+
+func (s *Server) providerCanManageDNS(p store.Provider) bool {
+	if desc, ok := s.catalog.GetDescriptor(p.Kind); ok {
+		return desc.Capabilities.CanManageDNS
+	}
+	return p.Kind == ipmgmt.ProviderKindCloudflare || p.Category == "dns"
 }
 
 func (s *Server) routeIPRotationsPlan(w http.ResponseWriter, r *http.Request) {
@@ -1788,15 +1827,6 @@ func validateAlertRuleModel(r *store.AlertRule) error {
 		return errors.New("severity must be info, warning, or critical")
 	}
 	return nil
-}
-
-func isValidProviderKind(kind string) bool {
-	switch kind {
-	case "manual", "hetzner", "sprintbox", "cloudflare":
-		return true
-	default:
-		return false
-	}
 }
 
 type errorHTTPMapping struct {

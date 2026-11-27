@@ -25,6 +25,8 @@ export type AlertSeverity = "info" | "warning" | "critical";
 export type AlertEventState = "firing" | "resolved";
 export type ProviderKind = "manual" | "hetzner" | "cloudflare" | "sprintbox";
 export type ProviderCategory = "vm" | "dns";
+export type ProviderSource = "builtin" | "plugin";
+export type ProviderFieldType = "text" | "password" | "select";
 export type IPFamily = "ipv4" | "ipv6";
 export type IPRotationState =
   | "planned"
@@ -559,6 +561,32 @@ export interface ProviderCreateInput {
   name: string;
   kind: ProviderKind;
   config?: Record<string, string>;
+}
+
+export interface ProviderFieldDTO {
+  key: string;
+  label: string;
+  type: ProviderFieldType;
+  secret: boolean;
+  required: boolean;
+  placeholder?: string;
+  options?: string[];
+}
+
+export interface ProviderCapabilitiesDTO {
+  can_allocate_ip: boolean;
+  can_manage_dns: boolean;
+  requires_manual_ip: boolean;
+}
+
+export interface ProviderDescriptorDTO {
+  kind: string;
+  category: ProviderCategory;
+  display_name: string;
+  description: string;
+  source: ProviderSource;
+  capabilities: ProviderCapabilitiesDTO;
+  fields: ProviderFieldDTO[];
 }
 
 export interface IPRotationDTO {

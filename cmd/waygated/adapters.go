@@ -765,6 +765,7 @@ func resetRetiredMonitorTargets(monitor *ipmgmt.Monitor, nodeID int64, oldIPv4, 
 type ipProviderResolverAdapter struct {
 	store      *store.Store
 	box        *crypto.Box
+	registry   *ipmgmt.Registry
 	httpClient *http.Client
 	opts       []ipmgmt.ProviderOption
 }
@@ -796,6 +797,9 @@ func (a *ipProviderResolverAdapter) ResolveProvider(ctx context.Context, provide
 		opts = append(opts, ipmgmt.WithHTTPClient(a.httpClient))
 	}
 	opts = append(opts, a.opts...)
+	if a.registry != nil {
+		return a.registry.NewProviderContext(ctx, p.Kind, cfgMap, opts...)
+	}
 	return ipmgmt.NewProvider(p.Kind, cfgMap, opts...)
 }
 
@@ -804,6 +808,7 @@ type ipServiceAdapter struct {
 	store    *store.Store
 	monitor  *ipmgmt.Monitor
 	rotation *ipmgmt.RotationManager
+	registry *ipmgmt.Registry
 }
 
 func (s *ipServiceAdapter) RunChecks(ctx context.Context, nodeID int64) ([]store.IPCheck, error) {
@@ -897,18 +902,36 @@ func (s *ipServiceAdapter) applyPlanProviderDefaults(ctx context.Context, req se
 		}
 		return err
 	}
-	switch prov.Kind {
-	case ipmgmt.ProviderKindCloudflare:
-		// Backwards-compatible shorthand when a Cloudflare provider is supplied in
+	isDNS, canAlloc := s.classifyProvider(*prov)
+	if isDNS {
+		// Backwards-compatible shorthand when a DNS provider is supplied in
 		// provider_id without explicit dns_provider_id or cloud IP allocation.
 		if planReq.DNSProviderID == nil && !planReq.AllocateIPv4 && !planReq.AllocateIPv6 {
 			planReq.DNSProviderID = cloneInt64Ptr(req.ProviderID)
 			planReq.ProviderID = nil
 		}
-	case ipmgmt.ProviderKindHetzner, ipmgmt.ProviderKindSprintbox:
+		return nil
+	}
+	if canAlloc {
 		return s.applyCloudAllocateDefaults(ctx, req.NodeID, planReq)
 	}
 	return nil
+}
+
+func (s *ipServiceAdapter) classifyProvider(prov store.Provider) (isDNS bool, canAllocate bool) {
+	if s.registry != nil {
+		if desc, ok := s.registry.GetDescriptor(prov.Kind); ok {
+			return desc.Capabilities.CanManageDNS || desc.Category == ipmgmt.CategoryDNS, desc.Capabilities.CanAllocateIP
+		}
+	}
+	switch prov.Kind {
+	case ipmgmt.ProviderKindCloudflare:
+		return true, false
+	case ipmgmt.ProviderKindHetzner, ipmgmt.ProviderKindSprintbox:
+		return false, true
+	default:
+		return prov.Category == "dns", false
+	}
 }
 
 func (s *ipServiceAdapter) applyCloudAllocateDefaults(ctx context.Context, nodeID int64, planReq *ipmgmt.PlanRequest) error {
@@ -960,13 +983,18 @@ func (s *ipServiceAdapter) findCloudflareProviderID(ctx context.Context) *int64 
 	if err != nil {
 		return nil
 	}
+	var fallbackDNS *int64
 	for _, p := range providers {
 		if p.Kind == ipmgmt.ProviderKindCloudflare {
 			id := p.ID
 			return &id
 		}
+		if fallbackDNS == nil && p.Category == "dns" {
+			id := p.ID
+			fallbackDNS = &id
+		}
 	}
-	return nil
+	return fallbackDNS
 }
 
 func (s *ipServiceAdapter) GateRotation(ctx context.Context, actor string, rotationID int64) (*store.IPRotation, error) {

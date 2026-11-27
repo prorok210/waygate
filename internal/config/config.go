@@ -121,6 +121,7 @@ type Config struct {
 	DBPath        string `json:"db_path"`
 	MasterKeyPath string `json:"master_key_path"`
 	PKIDir        string `json:"pki_dir"`
+	ProvidersDir  string `json:"providers_dir"`
 
 	AdminListen string `json:"admin_listen"`
 	SubListen   string `json:"sub_listen"`
@@ -244,6 +245,12 @@ func (c *Config) validatePaths() error {
 		if err := validateConfigPathField(field.name, field.val); err != nil {
 			return err
 		}
+	}
+	if c.ProvidersDir != "" {
+		if err := validateConfigPathField("providers_dir", c.ProvidersDir); err != nil {
+			return err
+		}
+		c.ProvidersDir = filepath.Clean(c.ProvidersDir)
 	}
 	if filepath.Clean(c.DBPath) == filepath.Clean(c.MasterKeyPath) {
 		return fmt.Errorf("%w: db_path and master_key_path must differ", ErrInvalidConfig)
@@ -400,8 +407,8 @@ func (c Config) String() string {
 		subPrefixDisplay = redactedValue
 	}
 	return fmt.Sprintf(
-		"Config{DataDir:%q, DBPath:%q, MasterKeyPath:%q, PKIDir:%q, AdminListen:%q, SubListen:%q, SubBaseURL:%q, SubPrefix:%q, ProfileTitle:%q, ProfileUpdateHours:%d, SubPageTemplateFile:%q, MetricsIntervalSec:%d, MetricsRetentionDays:%d, IPCheckIntervalSec:%d, AgentTimeoutSec:%d, ProbeURL:%q, SessionTTLHours:%d, SecureCookies:%q, TrustProxyClient:%t, DefaultRelayLabel:%q, DefaultExitLabel:%q, Telegram:%s}",
-		c.DataDir, c.DBPath, c.MasterKeyPath, c.PKIDir,
+		"Config{DataDir:%q, DBPath:%q, MasterKeyPath:%q, PKIDir:%q, ProvidersDir:%q, AdminListen:%q, SubListen:%q, SubBaseURL:%q, SubPrefix:%q, ProfileTitle:%q, ProfileUpdateHours:%d, SubPageTemplateFile:%q, MetricsIntervalSec:%d, MetricsRetentionDays:%d, IPCheckIntervalSec:%d, AgentTimeoutSec:%d, ProbeURL:%q, SessionTTLHours:%d, SecureCookies:%q, TrustProxyClient:%t, DefaultRelayLabel:%q, DefaultExitLabel:%q, Telegram:%s}",
+		c.DataDir, c.DBPath, c.MasterKeyPath, c.PKIDir, c.ProvidersDir,
 		c.AdminListen, c.SubListen, c.SubBaseURL, subPrefixDisplay,
 		c.ProfileTitle, c.ProfileUpdateHours, c.SubPageTemplateFile,
 		c.MetricsIntervalSec, c.MetricsRetentionDays, c.IPCheckIntervalSec,
@@ -425,6 +432,7 @@ func (c Config) LogValue() slog.Value {
 	}
 	return slog.GroupValue(
 		slog.String("data_dir", c.DataDir),
+		slog.String("providers_dir", c.ProvidersDir),
 		slog.String("admin_listen", c.AdminListen),
 		slog.String("sub_listen", c.SubListen),
 		slog.String("sub_base_url", c.SubBaseURL),
@@ -479,6 +487,7 @@ type rawConfig struct {
 	DBPath               *string            `json:"db_path"`
 	MasterKeyPath        *string            `json:"master_key_path"`
 	PKIDir               *string            `json:"pki_dir"`
+	ProvidersDir         *string            `json:"providers_dir"`
 	AdminListen          *string            `json:"admin_listen"`
 	SubListen            *string            `json:"sub_listen"`
 	SubBaseURL           *string            `json:"sub_base_url"`
@@ -539,6 +548,7 @@ func applyStringEnvOverrides(raw *rawConfig, lookup func(string) (string, bool))
 		{"WAYGATE_DB_PATH", &raw.DBPath},
 		{"WAYGATE_MASTER_KEY_PATH", &raw.MasterKeyPath},
 		{"WAYGATE_PKI_DIR", &raw.PKIDir},
+		{"WAYGATE_PROVIDERS_DIR", &raw.ProvidersDir},
 		{"WAYGATE_ADMIN_LISTEN", &raw.AdminListen},
 		{"WAYGATE_SUB_LISTEN", &raw.SubListen},
 		{"WAYGATE_SUB_BASE_URL", &raw.SubBaseURL},
@@ -669,6 +679,7 @@ func materializeConfig(raw rawConfig) Config {
 	applyOpt(&cfg.DBPath, raw.DBPath)
 	applyOpt(&cfg.MasterKeyPath, raw.MasterKeyPath)
 	applyOpt(&cfg.PKIDir, raw.PKIDir)
+	applyOpt(&cfg.ProvidersDir, raw.ProvidersDir)
 	applyOpt(&cfg.AdminListen, raw.AdminListen)
 	applyOpt(&cfg.SubListen, raw.SubListen)
 	applyOpt(&cfg.SubBaseURL, raw.SubBaseURL)

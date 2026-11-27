@@ -183,7 +183,7 @@ func TestMigrationsSchemaAllTablesAndReopenIdempotency(t *testing.T) {
 
 	ver, err := s1.SchemaVersion(ctx)
 	require.NoError(t, err)
-	require.Equal(t, 4, ver)
+	require.Equal(t, 5, ver)
 
 	expectedTables := []string{
 		"schema_migrations",
@@ -245,7 +245,7 @@ func TestMigrationsSchemaAllTablesAndReopenIdempotency(t *testing.T) {
 	require.NoError(t, err)
 	gotVer, err := s2.SchemaVersion(ctx)
 	require.NoError(t, err)
-	require.Equal(t, 4, gotVer)
+	require.Equal(t, 5, gotVer)
 	gotAdmin, err := s2.GetAdminByUsername(ctx, "operator")
 	require.NoError(t, err)
 	require.Equal(t, admin.ID, gotAdmin.ID)
@@ -679,7 +679,21 @@ func (s *StoreSuite) TestMetricsAlertsIPChecksProvidersRotationsAndAuditCRUD() {
 		ConfigEnc: "v1:opaque-provider-config",
 	}
 	s.Require().NoError(s.store.CreateProvider(s.ctx, prov))
-	s.Require().ErrorIs(s.store.CreateProvider(s.ctx, &Provider{Name: "bad", Kind: "unknown"}), ErrInvalidInput)
+	s.Equal("dns", prov.Category)
+	s.Require().ErrorIs(s.store.CreateProvider(s.ctx, &Provider{Name: "bad-cat", Kind: "custom-vm", Category: "invalid"}), ErrInvalidInput)
+	s.Require().ErrorIs(s.store.CreateProvider(s.ctx, &Provider{Name: "bad-len", Kind: "x"}), ErrInvalidInput)
+	s.Require().ErrorIs(s.store.CreateProvider(s.ctx, &Provider{Name: "bad-fmt", Kind: "Bad_Kind"}), ErrInvalidInput)
+	pluginProv := &Provider{
+		Name:      "plugin-vm",
+		Kind:      "example-vm",
+		Category:  "vm",
+		ConfigEnc: "v1:opaque-plugin-config",
+	}
+	s.Require().NoError(s.store.CreateProvider(s.ctx, pluginProv))
+	gotPlugin, err := s.store.GetProviderByID(s.ctx, pluginProv.ID)
+	s.Require().NoError(err)
+	s.Equal("vm", gotPlugin.Category)
+	s.Equal("example-vm", gotPlugin.Kind)
 	prov.ConfigEnc = "v1:opaque-provider-config-v2"
 	s.Require().NoError(s.store.UpdateProvider(s.ctx, prov))
 
@@ -828,7 +842,7 @@ func TestMigrationV1ToV2UpgradeAndAdvanceAdminTOTPLastStep(t *testing.T) {
 
 	ver, err := s.SchemaVersion(ctx)
 	require.NoError(t, err)
-	require.Equal(t, 4, ver)
+	require.Equal(t, 5, ver)
 
 	adm, err := s.GetAdminByUsername(ctx, "legacy")
 	require.NoError(t, err)
@@ -1205,7 +1219,7 @@ func TestMigrationV2ToV3UpgradePreservesRowsAndDefaults(t *testing.T) {
 
 	ver, err := s.SchemaVersion(ctx)
 	require.NoError(t, err)
-	require.Equal(t, 4, ver)
+	require.Equal(t, 5, ver)
 
 	// Verify existing session row preserved with default user_agent == "".
 	gotSess, err := s.GetSessionByTokenHash(ctx, tokHash)
@@ -1660,6 +1674,7 @@ func TestEmbeddedSQLMigrationsDiscoveryOrderingAndValidation(t *testing.T) {
 		{2, "0002_totp_replay_and_ip_indexes.sql"},
 		{3, "0003_sessions_ua_and_node_transport.sql"},
 		{4, "0004_users_subscriptions_settings.sql"},
+		{5, "0005_provider_categories_and_plugins.sql"},
 	}
 	require.Len(t, migs, len(wantFiles))
 	for i, want := range wantFiles {
@@ -1674,7 +1689,7 @@ func TestEmbeddedSQLMigrationsDiscoveryOrderingAndValidation(t *testing.T) {
 	require.NoError(t, err)
 	latest := migs[len(migs)-1].version
 	require.Equal(t, latest, ver)
-	require.Equal(t, 4, ver)
+	require.Equal(t, 5, ver)
 
 	// Verify deterministic sorting on synthetic FS.
 	validFS := fstest.MapFS{
@@ -1767,8 +1782,8 @@ func TestEmbeddedSQLMigrationsDiscoveryOrderingAndValidation(t *testing.T) {
 
 func (s *StoreSuite) TestApplyMigrationTransactionAtomicity() {
 	badMig := migration{
-		version: 5,
-		name:    "0005_broken.sql",
+		version: 6,
+		name:    "0006_broken.sql",
 		sql:     "CREATE TABLE tmp_atomic_rollback (id INTEGER PRIMARY KEY);\nNOT VALID SQLITE SYNTAX;",
 	}
 	s.Require().Error(s.store.applyMigration(badMig))
@@ -1778,10 +1793,10 @@ func (s *StoreSuite) TestApplyMigrationTransactionAtomicity() {
 	s.Require().NoError(s.store.db.QueryRowContext(s.ctx, `SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'tmp_atomic_rollback'`).Scan(&tblCount))
 	s.Zero(tblCount)
 
-	// SchemaVersion must remain at 4.
+	// SchemaVersion must remain at 5.
 	ver, err := s.store.SchemaVersion(s.ctx)
 	s.Require().NoError(err)
-	s.Equal(4, ver)
+	s.Equal(5, ver)
 }
 
 func TestMigrationV3ToV4LosslessUpgrade(t *testing.T) {
@@ -1877,7 +1892,7 @@ func TestMigrationV3ToV4LosslessUpgrade(t *testing.T) {
 
 	ver, err := st.SchemaVersion(ctx)
 	require.NoError(t, err)
-	require.Equal(t, 4, ver)
+	require.Equal(t, 5, ver)
 
 	for _, f := range fixtures {
 		u, err := st.GetUserByID(ctx, f.id)
@@ -2023,4 +2038,173 @@ func (s *StoreSuite) TestUsersSubscriptionsAggregatesSettingsSlotLabelAndLastAdm
 	s.Require().NoError(s.store.DeleteUser(s.ctx, u.ID))
 	_, err = s.store.GetSubscriptionByID(s.ctx, sub1.ID)
 	s.Require().ErrorIs(err, ErrNotFound)
+}
+
+func TestMigrationV4ToV5PreservesProviderReferences(t *testing.T) {
+	ctx := context.Background()
+	dbPath := filepath.Join(t.TempDir(), "upgrade", "v4.db")
+	require.NoError(t, ensureSecureParentDir(filepath.Dir(dbPath)))
+
+	rawDB, err := sql.Open("sqlite", dbPath)
+	require.NoError(t, err)
+	_, err = rawDB.ExecContext(ctx, "PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;")
+	require.NoError(t, err)
+	_, err = rawDB.ExecContext(ctx, `CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL);`)
+	require.NoError(t, err)
+
+	allMigs, err := loadEmbeddedMigrations()
+	require.NoError(t, err)
+	for _, m := range allMigs {
+		if m.version >= 5 {
+			continue
+		}
+		_, err := rawDB.ExecContext(ctx, m.sql)
+		require.NoError(t, err, "apply v%d", m.version)
+		_, err = rawDB.ExecContext(ctx, `INSERT INTO schema_migrations(version, applied_at) VALUES(?, ?)`, m.version, "2026-01-01T00:00:00.000000000Z")
+		require.NoError(t, err)
+	}
+
+	ts1 := "2026-04-01T10:00:00.000000000Z"
+	ts2 := "2026-04-02T11:30:00.000000000Z"
+	_, err = rawDB.ExecContext(ctx, `
+		INSERT INTO nodes(id, name, role, agent_addr, public_ipv4, enabled, created_at, updated_at)
+		VALUES(10, 'exit-v4', 'exit', '10.250.0.10:9223', '198.51.100.10', 1, ?, ?)`,
+		ts1, ts1,
+	)
+	require.NoError(t, err)
+
+	type legacyProv struct {
+		id           int64
+		name         string
+		kind         string
+		configEnc    string
+		wantCategory string
+	}
+	provFixtures := []legacyProv{
+		{id: 2, name: "manual-main", kind: "manual", configEnc: "v1:man", wantCategory: "vm"},
+		{id: 4, name: "hetzner-eu", kind: "hetzner", configEnc: "v1:hz", wantCategory: "vm"},
+		{id: 7, name: "sprintbox-ru", kind: "sprintbox", configEnc: "v1:sb", wantCategory: "vm"},
+		{id: 11, name: "cloudflare-dns", kind: "cloudflare", configEnc: "v1:cf", wantCategory: "dns"},
+	}
+	for _, pf := range provFixtures {
+		_, err := rawDB.ExecContext(ctx, `
+			INSERT INTO providers(id, name, kind, config_enc, created_at, updated_at)
+			VALUES(?, ?, ?, ?, ?, ?)`,
+			pf.id, pf.name, pf.kind, pf.configEnc, ts1, ts2,
+		)
+		require.NoError(t, err)
+	}
+
+	type legacyRot struct {
+		id         int64
+		providerID *int64
+		state      string
+		oldIPv4    string
+		newIPv4    string
+		planJSON   string
+		rbJSON     string
+		errText    string
+	}
+	p2, p4, p11 := int64(2), int64(4), int64(11)
+	rotFixtures := []legacyRot{
+		{id: 3, providerID: &p2, state: "completed", oldIPv4: "198.51.100.10", newIPv4: "203.0.113.10", planJSON: `{"p":1}`, rbJSON: `{"r":1}`},
+		{id: 8, providerID: &p4, state: "planned", oldIPv4: "203.0.113.10", newIPv4: "203.0.113.11", planJSON: `{"p":2}`, rbJSON: `{}`},
+		{id: 12, providerID: &p11, state: "failed", oldIPv4: "203.0.113.10", newIPv4: "203.0.113.12", planJSON: `{"p":3}`, rbJSON: `{"r":3}`, errText: "timeout"},
+		{id: 15, providerID: nil, state: "rolled_back", oldIPv4: "203.0.113.10", newIPv4: "203.0.113.13", planJSON: `{}`, rbJSON: `{}`},
+	}
+	for _, rf := range rotFixtures {
+		_, err := rawDB.ExecContext(ctx, `
+			INSERT INTO ip_rotations(
+				id, node_id, provider_id, state, old_ipv4, new_ipv4, old_ipv6, new_ipv6,
+				plan_json, rollback_json, error, created_at, updated_at
+			) VALUES(?, 10, ?, ?, ?, ?, '', '', ?, ?, ?, ?, ?)`,
+			rf.id, rf.providerID, rf.state, rf.oldIPv4, rf.newIPv4,
+			rf.planJSON, rf.rbJSON, rf.errText, ts1, ts2,
+		)
+		require.NoError(t, err)
+	}
+	require.NoError(t, rawDB.Close())
+	require.NoError(t, os.Chmod(dbPath, 0o600))
+
+	// Open with Store to run v4 -> v5 migration with PRAGMA foreign_keys = ON.
+	st, err := Open(dbPath)
+	require.NoError(t, err)
+	defer func() { _ = st.Close() }()
+
+	ver, err := st.SchemaVersion(ctx)
+	require.NoError(t, err)
+	require.Equal(t, 5, ver)
+
+	// Verify zero foreign-key violations and zero leftover *_legacy tables.
+	fkRows, err := st.db.QueryContext(ctx, `PRAGMA foreign_key_check`)
+	require.NoError(t, err)
+	require.False(t, fkRows.Next(), "expected zero foreign_key_check violations")
+	require.NoError(t, fkRows.Err())
+	require.NoError(t, fkRows.Close())
+
+	for _, legacyTbl := range []string{"providers_legacy", "ip_rotations_legacy"} {
+		var cnt int
+		require.NoError(t, st.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = ?`, legacyTbl).Scan(&cnt))
+		assert.Zero(t, cnt, "legacy table %s should have been dropped", legacyTbl)
+	}
+	for _, idxName := range []string{"idx_ip_rotations_node_state", "idx_ip_rotations_created_at"} {
+		var cnt int
+		require.NoError(t, st.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM sqlite_master WHERE type = 'index' AND name = ?`, idxName).Scan(&cnt))
+		assert.Equal(t, 1, cnt, "index %s should be recreated", idxName)
+	}
+
+	// Verify all providers preserved IDs, names, kinds, encrypted configs, timestamps, and backfilled categories.
+	for _, pf := range provFixtures {
+		got, gErr := st.GetProviderByID(ctx, pf.id)
+		require.NoError(t, gErr)
+		assert.Equal(t, pf.id, got.ID)
+		assert.Equal(t, pf.name, got.Name)
+		assert.Equal(t, pf.kind, got.Kind)
+		assert.Equal(t, pf.wantCategory, got.Category)
+		assert.Equal(t, pf.configEnc, got.ConfigEnc)
+		assert.Equal(t, ts1, formatTime(got.CreatedAt))
+		assert.Equal(t, ts2, formatTime(got.UpdatedAt))
+	}
+
+	// Verify all ip_rotations preserved IDs and provider_id foreign keys losslessly.
+	for _, rf := range rotFixtures {
+		gotRot, rErr := st.GetIPRotationByID(ctx, rf.id)
+		require.NoError(t, rErr)
+		assert.Equal(t, rf.id, gotRot.ID)
+		assert.Equal(t, int64(10), gotRot.NodeID)
+		assert.Equal(t, rf.providerID, gotRot.ProviderID)
+		assert.Equal(t, rf.state, gotRot.State)
+		assert.Equal(t, rf.oldIPv4, gotRot.OldIPv4)
+		assert.Equal(t, rf.newIPv4, gotRot.NewIPv4)
+		assert.Equal(t, rf.planJSON, gotRot.PlanJSON)
+		assert.Equal(t, rf.rbJSON, gotRot.RollbackJSON)
+		assert.Equal(t, rf.errText, gotRot.Error)
+		assert.Equal(t, ts1, formatTime(gotRot.CreatedAt))
+		assert.Equal(t, ts2, formatTime(gotRot.UpdatedAt))
+	}
+
+	// Verify new plugin kinds persist cleanly above max legacy ID and ON DELETE SET NULL still works.
+	pluginProv := &Provider{
+		Name:      "example-plugin",
+		Kind:      "example-vm",
+		Category:  "vm",
+		ConfigEnc: "v1:plugin",
+	}
+	require.NoError(t, st.CreateProvider(ctx, pluginProv))
+	assert.Greater(t, pluginProv.ID, int64(11))
+
+	pluginRot := &IPRotation{
+		NodeID:     10,
+		ProviderID: &pluginProv.ID,
+		State:      "planned",
+		OldIPv4:    "198.51.100.10",
+		NewIPv4:    "203.0.113.200",
+	}
+	require.NoError(t, st.CreateIPRotation(ctx, pluginRot))
+	assert.Greater(t, pluginRot.ID, int64(15))
+
+	require.NoError(t, st.DeleteProvider(ctx, pluginProv.ID))
+	reloadedRot, err := st.GetIPRotationByID(ctx, pluginRot.ID)
+	require.NoError(t, err)
+	assert.Nil(t, reloadedRot.ProviderID)
 }

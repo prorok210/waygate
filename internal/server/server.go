@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/prorok210/waygate/internal/auth"
+	"github.com/prorok210/waygate/internal/ipmgmt"
 	"github.com/prorok210/waygate/internal/store"
 	clustersync "github.com/prorok210/waygate/internal/sync"
 	"github.com/prorok210/waygate/web"
@@ -32,6 +33,7 @@ type Server struct {
 	backupDir          string
 	subPreviewer       SubPreviewer
 	settings           SettingsService
+	catalog            ProviderCatalog
 	resolveIPs         func(ctx context.Context, host string) ([]netip.Addr, error)
 	resetMonitorTarget func(nodeID int64, ip string)
 
@@ -89,6 +91,10 @@ func New(cfg Config) (*Server, error) {
 	}
 
 	fsys, embedded := resolveServerWebFS(cfg)
+	catalog := cfg.ProviderCatalog
+	if catalog == nil {
+		catalog = ipmgmt.DefaultCatalog()
+	}
 
 	s := &Server{
 		store:              cfg.Store,
@@ -104,6 +110,7 @@ func New(cfg Config) (*Server, error) {
 		backupDir:          strings.TrimSpace(cfg.BackupDir),
 		subPreviewer:       subPrev,
 		settings:           settingsSvc,
+		catalog:            catalog,
 		resolveIPs:         cfg.ResolveIPs,
 		resetMonitorTarget: cfg.ResetMonitorTarget,
 		webEmbedded:        embedded,
@@ -246,6 +253,7 @@ func (s *Server) registerOpsAndSettingsRoutes(m *http.ServeMux) {
 	m.HandleFunc("/api/v1/ip/checks", s.routeIPChecks)
 	m.HandleFunc("/api/v1/ip/checks/run", s.routeIPChecksRun)
 	m.HandleFunc("/api/v1/providers", s.routeProviders)
+	m.HandleFunc("/api/v1/providers/catalog", s.routeProvidersCatalog)
 	m.HandleFunc("/api/v1/providers/{id}", s.routeProviderByID)
 	m.HandleFunc("/api/v1/ip/rotations", s.routeIPRotations)
 	m.HandleFunc("/api/v1/ip/rotations/plan", s.routeIPRotationsPlan)

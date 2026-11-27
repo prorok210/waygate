@@ -244,7 +244,8 @@ type IPCheck struct {
 type Provider struct {
 	ID        int64
 	Name      string
-	Kind      string // "manual" | "hetzner" | "sprintbox" | "cloudflare"
+	Kind      string // built-in or external plugin kind
+	Category  string // "vm" | "dns"
 	ConfigEnc string
 	CreatedAt time.Time
 	UpdatedAt time.Time

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/prorok210/waygate/internal/auth"
+	"github.com/prorok210/waygate/internal/ipmgmt"
 	"github.com/prorok210/waygate/internal/store"
 	"github.com/prorok210/waygate/internal/sub"
 	"github.com/prorok210/waygate/internal/upstream"
@@ -110,6 +111,14 @@ type SettingsService interface {
 	ResetSubscriptionPageSettings(ctx context.Context) (SubscriptionPageSettingsDTO, error)
 }
 
+// ProviderCatalog exposes built-in and plugin provider descriptors and validates/constructs
+// provider instances by kind.
+type ProviderCatalog interface {
+	ListDescriptors() []ipmgmt.ProviderDescriptor
+	GetDescriptor(kind string) (ipmgmt.ProviderDescriptor, bool)
+	NewProvider(kind string, cfg map[string]string, opts ...ipmgmt.ProviderOption) (ipmgmt.Provider, error)
+}
+
 // Config configures the Admin/UI HTTP Server.
 type Config struct {
 	Store            *store.Store
@@ -120,12 +129,13 @@ type Config struct {
 	// SecureCookies controls cookie Secure flag policy: "auto" (default), "always", or "never".
 	SecureCookies string
 
-	Nodes        NodeController
-	Upstreams    UpstreamService
-	IP           IPService
-	Notify       NotifyTester
-	SubPreviewer SubPreviewer
-	Settings     SettingsService
+	Nodes           NodeController
+	Upstreams       UpstreamService
+	IP              IPService
+	Notify          NotifyTester
+	SubPreviewer    SubPreviewer
+	Settings        SettingsService
+	ProviderCatalog ProviderCatalog
 
 	// BackupDir is an optional base directory for atomic 0700 SQLite backup staging.
 	// When empty, os.TempDir() is used via os.MkdirTemp with 0700 permissions and cleanup.

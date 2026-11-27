@@ -185,6 +185,7 @@ type App struct {
 	collector          *metrics.Collector
 	ipMonitor          *ipmgmt.Monitor
 	rotationMgr        *ipmgmt.RotationManager
+	providerRegistry   *ipmgmt.Registry
 	providerHTTPClient *http.Client
 
 	adminServer *http.Server
@@ -573,6 +574,13 @@ func (a *App) initIPSubsystems(o *appOptions) error {
 		return fmt.Errorf("waygated: init ip monitor: %w", err)
 	}
 
+	providerRegistry := ipmgmt.NewRegistry()
+	if a.cfg.ProvidersDir != "" {
+		if err := providerRegistry.LoadPluginsDir(context.Background(), a.cfg.ProvidersDir); err != nil {
+			return fmt.Errorf("waygated: load provider plugins: %w", err)
+		}
+	}
+
 	providerHTTPClient := ipmgmt.NewHTTPClient(ipmgmt.DefaultHTTPTimeout)
 	rotationMgr, err := ipmgmt.NewRotationManager(ipmgmt.RotationManagerConfig{
 		Store:      &ipRotationStoreAdapter{store: a.store},
@@ -582,6 +590,7 @@ func (a *App) initIPSubsystems(o *appOptions) error {
 		Providers: &ipProviderResolverAdapter{
 			store:      a.store,
 			box:        a.box,
+			registry:   providerRegistry,
 			httpClient: providerHTTPClient,
 			opts:       append([]ipmgmt.ProviderOption(nil), o.providerOpts...),
 		},
@@ -594,6 +603,7 @@ func (a *App) initIPSubsystems(o *appOptions) error {
 	}
 
 	a.ipMonitor = ipMonitor
+	a.providerRegistry = providerRegistry
 	a.providerHTTPClient = providerHTTPClient
 	a.rotationMgr = rotationMgr
 	return nil
@@ -657,11 +667,13 @@ func (a *App) initAdminHTTPServer(o *appOptions, subPrefix string, resolveIPs fu
 			store:    a.store,
 			monitor:  a.ipMonitor,
 			rotation: a.rotationMgr,
+			registry: a.providerRegistry,
 		},
 		Notify:             a.telegramMgr,
 		BackupDir:          filepath.Join(a.cfg.DataDir, "backups"),
 		SubPreviewer:       a.settingsMgr,
 		Settings:           a.settingsMgr,
+		ProviderCatalog:    a.providerRegistry,
 		SubBaseURL:         a.cfg.SubBaseURL,
 		SubPrefix:          subPrefix,
 		ProfileTitle:       a.cfg.ProfileTitle,

@@ -577,11 +577,31 @@ func (s *Store) PruneIPChecks(ctx context.Context, before time.Time) (int64, err
 	return res.RowsAffected()
 }
 
+func normalizeProviderCategory(kind, category string) (string, error) {
+	cat := strings.ToLower(strings.TrimSpace(category))
+	if cat == "" {
+		if strings.EqualFold(strings.TrimSpace(kind), "cloudflare") {
+			return "dns", nil
+		}
+		return "vm", nil
+	}
+	if cat != "vm" && cat != "dns" {
+		return "", fmt.Errorf("%w: provider category must be 'vm' or 'dns'", ErrInvalidInput)
+	}
+	return cat, nil
+}
+
 // CreateProvider inserts a new IP/DNS provider configuration.
 func (s *Store) CreateProvider(ctx context.Context, p *Provider) error {
 	if p == nil || p.Name == "" || p.Kind == "" {
 		return fmt.Errorf("%w: provider name and kind are required", ErrInvalidInput)
 	}
+	category, err := normalizeProviderCategory(p.Kind, p.Category)
+	if err != nil {
+		return err
+	}
+	p.Category = category
+
 	now := nowUTC()
 	if p.CreatedAt.IsZero() {
 		p.CreatedAt = now
@@ -591,9 +611,9 @@ func (s *Store) CreateProvider(ctx context.Context, p *Provider) error {
 	}
 
 	res, err := s.db.ExecContext(ctx, `
-		INSERT INTO providers(name, kind, config_enc, created_at, updated_at)
-		VALUES(?, ?, ?, ?, ?)`,
-		p.Name, p.Kind, p.ConfigEnc, formatTime(p.CreatedAt), formatTime(p.UpdatedAt),
+		INSERT INTO providers(name, kind, category, config_enc, created_at, updated_at)
+		VALUES(?, ?, ?, ?, ?, ?)`,
+		p.Name, p.Kind, p.Category, p.ConfigEnc, formatTime(p.CreatedAt), formatTime(p.UpdatedAt),
 	)
 	if err != nil {
 		return mapDBError("store: create provider", err)
@@ -612,7 +632,7 @@ func scanProvider(scanner interface{ Scan(...any) error }) (*Provider, error) {
 		createdRaw string
 		updatedRaw string
 	)
-	if err := scanner.Scan(&p.ID, &p.Name, &p.Kind, &p.ConfigEnc, &createdRaw, &updatedRaw); err != nil {
+	if err := scanner.Scan(&p.ID, &p.Name, &p.Kind, &p.Category, &p.ConfigEnc, &createdRaw, &updatedRaw); err != nil {
 		return nil, err
 	}
 	var err error
@@ -628,7 +648,7 @@ func scanProvider(scanner interface{ Scan(...any) error }) (*Provider, error) {
 // GetProviderByID fetches a provider by ID.
 func (s *Store) GetProviderByID(ctx context.Context, id int64) (*Provider, error) {
 	row := s.db.QueryRowContext(ctx, `
-		SELECT id, name, kind, config_enc, created_at, updated_at
+		SELECT id, name, kind, category, config_enc, created_at, updated_at
 		FROM providers WHERE id = ?`, id)
 	p, err := scanProvider(row)
 	if err != nil {
@@ -640,7 +660,7 @@ func (s *Store) GetProviderByID(ctx context.Context, id int64) (*Provider, error
 // GetProviderByName fetches a provider by unique name.
 func (s *Store) GetProviderByName(ctx context.Context, name string) (*Provider, error) {
 	row := s.db.QueryRowContext(ctx, `
-		SELECT id, name, kind, config_enc, created_at, updated_at
+		SELECT id, name, kind, category, config_enc, created_at, updated_at
 		FROM providers WHERE name = ?`, name)
 	p, err := scanProvider(row)
 	if err != nil {
@@ -652,7 +672,7 @@ func (s *Store) GetProviderByName(ctx context.Context, name string) (*Provider, 
 // ListProviders returns all providers ordered by name ASC.
 func (s *Store) ListProviders(ctx context.Context) ([]Provider, error) {
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT id, name, kind, config_enc, created_at, updated_at
+		SELECT id, name, kind, category, config_enc, created_at, updated_at
 		FROM providers ORDER BY name ASC, id ASC`)
 	if err != nil {
 		return nil, mapDBError("store: list providers", err)
@@ -673,15 +693,20 @@ func (s *Store) ListProviders(ctx context.Context) ([]Provider, error) {
 	return out, nil
 }
 
-// UpdateProvider updates an existing provider's name, kind, and encrypted config.
+// UpdateProvider updates an existing provider's name, kind, category, and encrypted config.
 func (s *Store) UpdateProvider(ctx context.Context, p *Provider) error {
-	if p == nil || p.ID <= 0 {
-		return fmt.Errorf("%w: provider id is required", ErrInvalidInput)
+	if p == nil || p.ID <= 0 || p.Name == "" || p.Kind == "" {
+		return fmt.Errorf("%w: provider id, name, and kind are required", ErrInvalidInput)
 	}
+	category, err := normalizeProviderCategory(p.Kind, p.Category)
+	if err != nil {
+		return err
+	}
+	p.Category = category
 	p.UpdatedAt = nowUTC()
 	res, err := s.db.ExecContext(ctx, `
-		UPDATE providers SET name = ?, kind = ?, config_enc = ?, updated_at = ? WHERE id = ?`,
-		p.Name, p.Kind, p.ConfigEnc, formatTime(p.UpdatedAt), p.ID)
+		UPDATE providers SET name = ?, kind = ?, category = ?, config_enc = ?, updated_at = ? WHERE id = ?`,
+		p.Name, p.Kind, p.Category, p.ConfigEnc, formatTime(p.UpdatedAt), p.ID)
 	if err != nil {
 		return mapDBError("store: update provider", err)
 	}
