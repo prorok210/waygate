@@ -6,106 +6,25 @@ import {
   useState,
   type CSSProperties,
   type KeyboardEvent as ReactKeyboardEvent,
-  type ReactNode,
   type RefObject
 } from "react";
 import { createPortal } from "react-dom";
 import { useI18n } from "../i18n";
+import {
+  computeMenuCoords,
+  findNextEnabledItem,
+  handleDropdownMenuKeyDown,
+  type DropdownMenuItem,
+  type MenuCoords
+} from "./dropdownMenuHelpers";
 import { MoreHorizontalIcon } from "./Icons";
 
-export interface DropdownMenuItem {
-  id: string;
-  label: string;
-  icon?: ReactNode;
-  onSelect: () => void;
-  danger?: boolean;
-  disabled?: boolean;
-  dividerBefore?: boolean;
-}
+export type { DropdownMenuItem };
 
 interface DropdownMenuProps {
   items: DropdownMenuItem[];
   ariaLabel?: string;
   defaultOpen?: boolean;
-}
-
-interface MenuCoords {
-  top?: number;
-  bottom?: number;
-  left?: number;
-  right?: number;
-  minWidth: number;
-  maxHeight: number;
-  openUpward: boolean;
-}
-
-const MENU_MIN_WIDTH = 196;
-
-function computeMenuCoords(triggerEl: HTMLElement, itemCount: number): MenuCoords {
-  const rect = triggerEl.getBoundingClientRect();
-  const viewportW = window.innerWidth;
-  const viewportH = window.innerHeight;
-  const margin = 8;
-  const gap = 6;
-  const estHeight = Math.min(320, Math.max(48, itemCount * 36 + 16));
-  const spaceBelow = Math.max(0, viewportH - rect.bottom - margin - gap);
-  const spaceAbove = Math.max(0, rect.top - margin - gap);
-  const openUpward = spaceBelow < estHeight && spaceAbove > spaceBelow;
-  const availSpace = openUpward ? spaceAbove : spaceBelow;
-  const maxHeight = Math.max(88, Math.min(340, availSpace));
-
-  // Right-align to trigger when there is room on the left so wider localized labels never overflow right.
-  const canAnchorRight = rect.right >= MENU_MIN_WIDTH + margin;
-  const horizontal = canAnchorRight
-    ? { right: Math.max(margin, viewportW - rect.right) }
-    : { left: Math.max(margin, Math.min(rect.left, viewportW - MENU_MIN_WIDTH - margin)) };
-
-  if (openUpward) {
-    return {
-      bottom: Math.max(margin, viewportH - rect.top + gap),
-      ...horizontal,
-      minWidth: MENU_MIN_WIDTH,
-      maxHeight,
-      openUpward: true
-    };
-  }
-  return {
-    top: Math.max(margin, rect.bottom + gap),
-    ...horizontal,
-    minWidth: MENU_MIN_WIDTH,
-    maxHeight,
-    openUpward: false
-  };
-}
-
-function findNextEnabledItem(
-  items: DropdownMenuItem[],
-  startIndex: number,
-  step: 1 | -1
-): number {
-  const len = items.length;
-  if (len === 0) {
-    return -1;
-  }
-  for (let offset = 1; offset <= len; offset += 1) {
-    const idx = (startIndex + step * offset + len) % len;
-    if (!items[idx].disabled) {
-      return idx;
-    }
-  }
-  return -1;
-}
-
-function findEdgeEnabledItem(items: DropdownMenuItem[], fromEnd: boolean): number {
-  if (fromEnd) {
-    for (let i = items.length - 1; i >= 0; i -= 1) {
-      if (!items[i].disabled) {
-        return i;
-      }
-    }
-    return -1;
-  }
-  return items.findIndex((item) => !item.disabled);
 }
 
 function useDropdownPortalEffects(
@@ -123,7 +42,14 @@ function useDropdownPortalEffects(
 
     const updatePosition = () => {
       if (triggerRef.current) {
-        onCoords(computeMenuCoords(triggerRef.current, itemCount));
+        onCoords(
+          computeMenuCoords(
+            triggerRef.current.getBoundingClientRect(),
+            itemCount,
+            window.innerWidth,
+            window.innerHeight
+          )
+        );
       }
     };
     updatePosition();
@@ -284,7 +210,14 @@ export function DropdownMenu({ items, ariaLabel, defaultOpen = false }: Dropdown
 
   const openMenu = useCallback(() => {
     if (triggerRef.current && typeof window !== "undefined") {
-      setCoords(computeMenuCoords(triggerRef.current, items.length));
+      setCoords(
+        computeMenuCoords(
+          triggerRef.current.getBoundingClientRect(),
+          items.length,
+          window.innerWidth,
+          window.innerHeight
+        )
+      );
     }
     setHighlightedIndex(findNextEnabledItem(items, -1, 1));
     setOpen(true);
@@ -317,26 +250,13 @@ export function DropdownMenu({ items, ariaLabel, defaultOpen = false }: Dropdown
   }
 
   function handleMenuKeyDown(event: ReactKeyboardEvent<HTMLDivElement>) {
-    if (event.key === "ArrowDown") {
-      event.preventDefault();
-      setHighlightedIndex((prev) => findNextEnabledItem(items, prev, 1));
-    } else if (event.key === "ArrowUp") {
-      event.preventDefault();
-      setHighlightedIndex((prev) => findNextEnabledItem(items, prev < 0 ? 0 : prev, -1));
-    } else if (event.key === "Home") {
-      event.preventDefault();
-      setHighlightedIndex(findEdgeEnabledItem(items, false));
-    } else if (event.key === "End") {
-      event.preventDefault();
-      setHighlightedIndex(findEdgeEnabledItem(items, true));
-    } else if (event.key === "Enter" || event.key === " ") {
-      event.preventDefault();
-      if (highlightedIndex >= 0 && items[highlightedIndex]) {
-        handleSelectItem(items[highlightedIndex]);
-      }
-    } else if (event.key === "Tab") {
-      closeMenu(true);
-    }
+    handleDropdownMenuKeyDown(event, {
+      items,
+      highlightedIndex,
+      setHighlightedIndex,
+      onSelectItem: handleSelectItem,
+      closeMenu
+    });
   }
 
   return (

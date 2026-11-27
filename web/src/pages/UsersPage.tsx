@@ -9,6 +9,8 @@ import type {
   UserStatus,
   UserSubscriptionDTO
 } from "../api/types";
+import { ConfirmModal } from "../components/ConfirmModal";
+import { executeConfirmedDelete } from "../components/confirmHelpers";
 import { AlertIcon, PlusIcon, RefreshIcon } from "../components/Icons";
 import { StatusBanners } from "../components/StatusBanners";
 import { useI18n } from "../i18n";
@@ -199,6 +201,9 @@ function useSubscriptionLinksModal(
   };
 }
 
+type PendingUsersDelete =
+  { kind: "user"; user: UserDTO } | { kind: "sub"; sub: SubscriptionDTO };
+
 function useUsersActionHandlers(
   api: WaygateApiClient,
   loadAll: () => Promise<void>,
@@ -207,7 +212,9 @@ function useUsersActionHandlers(
   setSyncWarning: (msg: string | null) => void,
   onOpenUserModal: (form: UserAccountFormState) => void,
   onOpenSubModal: (form: SubscriptionFormState) => void,
-  onOpenLinks: (sub: SubscriptionDTO) => Promise<void>
+  onOpenLinks: (sub: SubscriptionDTO) => Promise<void>,
+  onRequestDelete: (target: PendingUsersDelete) => void,
+  setDeleting: (busy: boolean) => void
 ) {
   const { t } = useI18n();
 
@@ -220,6 +227,27 @@ function useUsersActionHandlers(
       await loadAll();
     } catch (err) {
       setError(err instanceof Error ? err.message : errMsg);
+    }
+  }
+
+  async function executeDeleteTarget(target: PendingUsersDelete) {
+    setDeleting(true);
+    try {
+      if (target.kind === "user") {
+        await runAction(
+          () => api.deleteUser(target.user.id),
+          t("users.userDeleted", { name: target.user.username }),
+          t("users.deleteError")
+        );
+      } else {
+        await runAction(
+          () => api.deleteSubscription(target.sub.id),
+          t("users.subDeleted", { name: target.sub.name }),
+          t("users.deleteError")
+        );
+      }
+    } finally {
+      setDeleting(false);
     }
   }
 
@@ -237,12 +265,7 @@ function useUsersActionHandlers(
         t("users.toggleError")
       );
     },
-    onDeleteUser: (user: UserDTO) =>
-      void runAction(
-        () => api.deleteUser(user.id),
-        t("users.userDeleted", { name: user.username }),
-        t("users.deleteError")
-      )
+    onDeleteUser: (user: UserDTO) => onRequestDelete({ kind: "user", user })
   };
 
   const subHandlers = {
@@ -289,15 +312,10 @@ function useUsersActionHandlers(
         t("users.subTokenRotated", { name: sub.name }),
         t("users.rotateError")
       ),
-    onDeleteSub: (sub: SubscriptionDTO) =>
-      void runAction(
-        () => api.deleteSubscription(sub.id),
-        t("users.subDeleted", { name: sub.name }),
-        t("users.deleteError")
-      )
+    onDeleteSub: (sub: SubscriptionDTO) => onRequestDelete({ kind: "sub", sub })
   };
 
-  return { userHandlers, subHandlers };
+  return { userHandlers, subHandlers, executeDeleteTarget };
 }
 
 function UsersHeaderBar({
@@ -458,10 +476,13 @@ function useUserAndSubForms(
 }
 
 export function UsersPage(props: UsersPageProps) {
+  const { t } = useI18n();
   const [notice, setNotice] = useState<string | null>(null);
   const [syncWarning, setSyncWarning] = useState<string | null>(
     props.initialSyncWarning ?? null
   );
+  const [pendingDelete, setPendingDelete] = useState<PendingUsersDelete | null>(null);
+  const [deleting, setDeleting] = useState(false);
   const [viewMode, setViewMode] = useState<UsersViewMode>(props.initialViewMode ?? "by-user");
   const [expandedUserIds, setExpandedUserIds] = useState<Set<number>>(
     () => new Set(props.initialExpandedUserIds ?? [])
@@ -505,7 +526,9 @@ export function UsersPage(props: UsersPageProps) {
       forms.setSubModalError(null);
       forms.setSubModalOpen(true);
     },
-    linksModal.handleOpenLinks
+    linksModal.handleOpenLinks,
+    setPendingDelete,
+    setDeleting
   );
 
   function handleToggleExpand(userId: number) {
@@ -521,21 +544,50 @@ export function UsersPage(props: UsersPageProps) {
   }
 
   return (
-    <UsersPageBody
-      viewMode={viewMode}
-      expandedUserIds={expandedUserIds}
-      notice={notice}
-      syncWarning={syncWarning}
-      data={data}
-      forms={forms}
-      linksModal={linksModal}
-      handlers={handlers}
-      onViewModeChange={setViewMode}
-      onToggleExpand={handleToggleExpand}
-      onClearNotice={() => setNotice(null)}
-      onClearSyncWarning={() => setSyncWarning(null)}
-      onSetNotice={setNotice}
-    />
+    <>
+      <UsersPageBody
+        viewMode={viewMode}
+        expandedUserIds={expandedUserIds}
+        notice={notice}
+        syncWarning={syncWarning}
+        data={data}
+        forms={forms}
+        linksModal={linksModal}
+        handlers={handlers}
+        onViewModeChange={setViewMode}
+        onToggleExpand={handleToggleExpand}
+        onClearNotice={() => setNotice(null)}
+        onClearSyncWarning={() => setSyncWarning(null)}
+        onSetNotice={setNotice}
+      />
+      <ConfirmModal
+        open={pendingDelete !== null}
+        title={
+          pendingDelete?.kind === "user"
+            ? t("users.deleteUserConfirmTitle")
+            : t("users.deleteSubConfirmTitle")
+        }
+        message={
+          pendingDelete?.kind === "user"
+            ? t("users.deleteUserConfirmMessage", { name: pendingDelete.user.username })
+            : pendingDelete?.kind === "sub"
+              ? t("users.deleteSubConfirmMessage", {
+                  name: pendingDelete.sub.name,
+                  username: pendingDelete.sub.username
+                })
+              : ""
+        }
+        busy={deleting}
+        onClose={() => setPendingDelete(null)}
+        onConfirm={() =>
+          void executeConfirmedDelete(
+            pendingDelete,
+            () => setPendingDelete(null),
+            handlers.executeDeleteTarget
+          )
+        }
+      />
+    </>
   );
 }
 

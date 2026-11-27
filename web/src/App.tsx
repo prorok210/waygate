@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { lazy, Suspense, useCallback, useEffect, useState, type ReactNode } from "react";
 import { defaultApiClient, type WaygateApiClient } from "./api/client";
 import type { AdminDTO, HealthResponse } from "./api/types";
 import { LoginScreen } from "./components/AuthViews";
@@ -21,16 +21,8 @@ import {
   UsersIcon
 } from "./components/Icons";
 import { I18nProvider, LangSwitcher, useI18n, type I18nKey, type Lang } from "./i18n";
-import { AuditLogPage } from "./pages/AuditLogPage";
-import { ChainsPage } from "./pages/ChainsPage";
-import { DashboardPage } from "./pages/DashboardPage";
-import { GatewaysPage } from "./pages/GatewaysPage";
-import { IpProvidersPage } from "./pages/IpProvidersPage";
-import { MonitoringPage } from "./pages/MonitoringPage";
-import { NodesPage } from "./pages/NodesPage";
-import { SettingsPage, type SettingsTab } from "./pages/SettingsPage";
-import { UpstreamsPage } from "./pages/UpstreamsPage";
-import { UsersPage } from "./pages/UsersPage";
+import type { SettingsTab } from "./pages/SettingsPage";
+import { parseRouteHash, writeRouteHash, type NavTab } from "./appRouteHelpers";
 import {
   applySidebarCollapsed,
   applyTheme,
@@ -39,17 +31,38 @@ import {
   type ThemeMode
 } from "./utils/format";
 
-export type NavTab =
-  | "dashboard"
-  | "monitoring"
-  | "users"
-  | "nodes"
-  | "gateways"
-  | "chains"
-  | "upstreams"
-  | "ip"
-  | "audit"
-  | "settings";
+export type { NavTab };
+
+const AuditLogPage = lazy(() =>
+  import("./pages/AuditLogPage").then((m) => ({ default: m.AuditLogPage }))
+);
+const ChainsPage = lazy(() =>
+  import("./pages/ChainsPage").then((m) => ({ default: m.ChainsPage }))
+);
+const DashboardPage = lazy(() =>
+  import("./pages/DashboardPage").then((m) => ({ default: m.DashboardPage }))
+);
+const GatewaysPage = lazy(() =>
+  import("./pages/GatewaysPage").then((m) => ({ default: m.GatewaysPage }))
+);
+const IpProvidersPage = lazy(() =>
+  import("./pages/IpProvidersPage").then((m) => ({ default: m.IpProvidersPage }))
+);
+const MonitoringPage = lazy(() =>
+  import("./pages/MonitoringPage").then((m) => ({ default: m.MonitoringPage }))
+);
+const NodesPage = lazy(() =>
+  import("./pages/NodesPage").then((m) => ({ default: m.NodesPage }))
+);
+const SettingsPage = lazy(() =>
+  import("./pages/SettingsPage").then((m) => ({ default: m.SettingsPage }))
+);
+const UpstreamsPage = lazy(() =>
+  import("./pages/UpstreamsPage").then((m) => ({ default: m.UpstreamsPage }))
+);
+const UsersPage = lazy(() =>
+  import("./pages/UsersPage").then((m) => ({ default: m.UsersPage }))
+);
 
 export interface AppProps {
   api?: WaygateApiClient;
@@ -60,63 +73,6 @@ export interface AppProps {
   initialTheme?: ThemeMode;
   initialLang?: Lang;
   initialSidebarCollapsed?: boolean;
-}
-
-const VALID_NAV_TABS = new Set<NavTab>([
-  "dashboard",
-  "monitoring",
-  "users",
-  "nodes",
-  "gateways",
-  "chains",
-  "upstreams",
-  "ip",
-  "audit",
-  "settings"
-]);
-
-const VALID_SETTINGS_TABS = new Set<SettingsTab>([
-  "general",
-  "telegram",
-  "subscription-page",
-  "admins",
-  "security",
-  "backup"
-]);
-
-function parseRouteHash(): { tab: NavTab | null; settingsTab: SettingsTab | null } {
-  if (typeof window === "undefined") {
-    return { tab: null, settingsTab: null };
-  }
-  const raw = (window.location?.hash ?? "").replace(/^#\/?/, "").trim();
-  if (!raw) {
-    return { tab: null, settingsTab: null };
-  }
-  const [first, second] = raw.split("/");
-  if (!VALID_NAV_TABS.has(first as NavTab)) {
-    return { tab: null, settingsTab: null };
-  }
-  const tab = first as NavTab;
-  const settingsTab =
-    tab === "settings" && VALID_SETTINGS_TABS.has(second as SettingsTab)
-      ? (second as SettingsTab)
-      : null;
-  return { tab, settingsTab };
-}
-
-function writeRouteHash(tab: NavTab, settingsTab: SettingsTab): void {
-  if (typeof window === "undefined" || typeof window.history?.replaceState !== "function") {
-    return;
-  }
-  const nextHash = tab === "settings" ? `#settings/${settingsTab}` : `#${tab}`;
-  if (window.location?.hash === nextHash) {
-    return;
-  }
-  try {
-    window.history.replaceState(null, "", nextHash);
-  } catch {
-    // Ignore SecurityError under restricted History API environments.
-  }
 }
 
 interface NavGroup {
@@ -403,6 +359,20 @@ function useAppSession(
   return { admin, setAdmin, authChecked, setAuthChecked, authNotice, setAuthNotice, health };
 }
 
+function PageLoadingFallback() {
+  const { t } = useI18n();
+  return (
+    <section
+      className="wg-card"
+      role="status"
+      aria-live="polite"
+      aria-label={t("common.loading")}
+    >
+      <div className="wg-empty">{t("common.loading")}</div>
+    </section>
+  );
+}
+
 function AppMainContent({
   api,
   admin,
@@ -426,41 +396,43 @@ function AppMainContent({
 }) {
   return (
     <main className="wg-content">
-      {activeTab === "dashboard" ? (
-        <DashboardPage
-          api={api}
-          onAlertCountChange={onSetAlertsCount}
-          onNavigate={{
-            toMonitoring: () => onSelectTab("monitoring"),
-            toUsers: () => onSelectTab("users"),
-            toUpstreams: () => onSelectTab("upstreams"),
-            toNodes: () => onSelectTab("nodes"),
-            toIp: () => onSelectTab("ip"),
-            toAudit: () => onSelectTab("audit"),
-            toSettingsGeneral: () => onOpenSettings("general")
-          }}
-        />
-      ) : null}
-      {activeTab === "monitoring" ? (
-        <MonitoringPage api={api} onAlertCountChange={onSetAlertsCount} />
-      ) : null}
-      {activeTab === "users" ? <UsersPage api={api} /> : null}
-      {activeTab === "nodes" ? <NodesPage api={api} /> : null}
-      {activeTab === "gateways" ? <GatewaysPage api={api} /> : null}
-      {activeTab === "chains" ? <ChainsPage api={api} /> : null}
-      {activeTab === "upstreams" ? <UpstreamsPage api={api} /> : null}
-      {activeTab === "ip" ? <IpProvidersPage api={api} /> : null}
-      {activeTab === "audit" ? <AuditLogPage api={api} /> : null}
-      {activeTab === "settings" ? (
-        <SettingsPage
-          api={api}
-          admin={admin}
-          health={health}
-          activeSubTab={settingsTab}
-          onSubTabChange={onOpenSettings}
-          onAdminUpdated={onAdminUpdated}
-        />
-      ) : null}
+      <Suspense fallback={<PageLoadingFallback />}>
+        {activeTab === "dashboard" ? (
+          <DashboardPage
+            api={api}
+            onAlertCountChange={onSetAlertsCount}
+            onNavigate={{
+              toMonitoring: () => onSelectTab("monitoring"),
+              toUsers: () => onSelectTab("users"),
+              toUpstreams: () => onSelectTab("upstreams"),
+              toNodes: () => onSelectTab("nodes"),
+              toIp: () => onSelectTab("ip"),
+              toAudit: () => onSelectTab("audit"),
+              toSettingsGeneral: () => onOpenSettings("general")
+            }}
+          />
+        ) : null}
+        {activeTab === "monitoring" ? (
+          <MonitoringPage api={api} onAlertCountChange={onSetAlertsCount} />
+        ) : null}
+        {activeTab === "users" ? <UsersPage api={api} /> : null}
+        {activeTab === "nodes" ? <NodesPage api={api} /> : null}
+        {activeTab === "gateways" ? <GatewaysPage api={api} /> : null}
+        {activeTab === "chains" ? <ChainsPage api={api} /> : null}
+        {activeTab === "upstreams" ? <UpstreamsPage api={api} /> : null}
+        {activeTab === "ip" ? <IpProvidersPage api={api} /> : null}
+        {activeTab === "audit" ? <AuditLogPage api={api} /> : null}
+        {activeTab === "settings" ? (
+          <SettingsPage
+            api={api}
+            admin={admin}
+            health={health}
+            activeSubTab={settingsTab}
+            onSubTabChange={onOpenSettings}
+            onAdminUpdated={onAdminUpdated}
+          />
+        ) : null}
+      </Suspense>
     </main>
   );
 }

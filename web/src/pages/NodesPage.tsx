@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import type { WaygateApiClient } from "../api/client";
 import type { NodeDTO, NodePatchInput } from "../api/types";
+import { ConfirmModal } from "../components/ConfirmModal";
+import { executeConfirmedDelete } from "../components/confirmHelpers";
 import { StatusBanners } from "../components/StatusBanners";
 import { useI18n } from "../i18n";
 import { shortHash } from "../utils/format";
@@ -206,6 +208,7 @@ export function NodesPage({
   const { t } = useI18n();
   const data = useNodesData(api, initialNodes);
   const actions = useNodeModalAndActions(api, data, initialEditingNode, initialModalOpen);
+  const [pendingDeleteNode, setPendingDeleteNode] = useState<NodeDTO | null>(null);
 
   return (
     <>
@@ -249,16 +252,7 @@ export function NodesPage({
           )
         }
         onEdit={(node) => actions.getController().openEditNode(node)}
-        onDelete={(node) =>
-          void actions.runNodeAction(
-            `del-${node.id}`,
-            async () => {
-              await api.deleteNode(node.id);
-              return t("nodes.deleteSuccess", { name: node.name });
-            },
-            t("nodes.deleteError")
-          )
-        }
+        onDelete={setPendingDeleteNode}
       />
 
       <NodeFormModal
@@ -273,6 +267,33 @@ export function NodesPage({
         onGenerateKeys={() => void actions.getController().handleGenerateRealityKeys()}
         onClose={() => actions.getController().closeNodeModal()}
         onSubmit={(event) => void actions.handleSaveNode(event)}
+      />
+
+      <ConfirmModal
+        open={pendingDeleteNode !== null}
+        title={t("nodes.deleteConfirmTitle")}
+        message={
+          pendingDeleteNode
+            ? t("nodes.deleteConfirmMessage", { name: pendingDeleteNode.name })
+            : ""
+        }
+        busy={pendingDeleteNode !== null && actions.busyKey === `del-${pendingDeleteNode.id}`}
+        onClose={() => setPendingDeleteNode(null)}
+        onConfirm={() =>
+          void executeConfirmedDelete(
+            pendingDeleteNode,
+            () => setPendingDeleteNode(null),
+            (node) =>
+              actions.runNodeAction(
+                `del-${node.id}`,
+                async () => {
+                  await api.deleteNode(node.id);
+                  return t("nodes.deleteSuccess", { name: node.name });
+                },
+                t("nodes.deleteError")
+              )
+          )
+        }
       />
     </>
   );

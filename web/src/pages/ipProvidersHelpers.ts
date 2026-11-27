@@ -2,6 +2,7 @@ import { ApiError, type WaygateApiClient } from "../api/client";
 import type {
   BuiltinProviderKind,
   IPCheckDTO,
+  IPRotationDTO,
   IPRotationPlanInput,
   IPRotationState,
   NodeDTO,
@@ -652,4 +653,39 @@ export async function fetchIpProvidersBundle(
     rotations: rotationsRes.items,
     catalog
   };
+}
+
+export type IpRotationActionKind = "gate" | "cutover" | "verify" | "rollback";
+
+export async function executeRotationAction(
+  api: WaygateApiClient,
+  rot: IPRotationDTO,
+  action: IpRotationActionKind,
+  callbacks: {
+    setRotations: (updater: (prev: IPRotationDTO[]) => IPRotationDTO[]) => void;
+    setActiveRotationId: (id: number | null) => void;
+    setNotice: (msg: string | null) => void;
+    loadAll: () => Promise<void>;
+    t: TranslateFn;
+  }
+): Promise<IPRotationDTO> {
+  const runners: Record<IpRotationActionKind, () => Promise<IPRotationDTO>> = {
+    gate: () => api.gateIpRotation(rot.id),
+    cutover: () => api.cutoverIpRotation(rot.id),
+    verify: () => api.verifyIpRotation(rot.id),
+    rollback: () => api.rollbackIpRotation(rot.id)
+  };
+  const updated = await runners[action]();
+  callbacks.setRotations((prev) =>
+    prev.map((item) => (item.id === updated.id ? updated : item))
+  );
+  callbacks.setActiveRotationId(updated.id);
+  callbacks.setNotice(
+    callbacks.t("ip.rotationActionNotice", {
+      id: updated.id,
+      state: callbacks.t(`ip.stateLabels.${updated.state}`)
+    })
+  );
+  await callbacks.loadAll();
+  return updated;
 }

@@ -2,7 +2,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { WaygateApiClient } from "./api/client";
 import { App } from "./App";
-import { applyLang, detectInitialLang, translate } from "./i18n";
+import { parseRouteHash, writeRouteHash } from "./appRouteHelpers";
+import { applyLang, detectInitialLang, LangSwitcher, translate } from "./i18n";
 import { en } from "./i18n/en";
 import { ru } from "./i18n/ru";
 
@@ -138,5 +139,90 @@ describe("App shell & i18n", () => {
     expect(store.get("waygate.lang")).toBe("ru");
     expect(docEl.lang).toBe("ru");
     expect(detectInitialLang()).toBe("ru");
+  });
+
+  it("renders lazy Suspense loading fallback inside main.wg-content, renders LangSwitcher, and handles hash routes", () => {
+    const lazyTabs = [
+      "dashboard",
+      "monitoring",
+      "users",
+      "nodes",
+      "gateways",
+      "chains",
+      "upstreams",
+      "ip",
+      "audit",
+      "settings"
+    ] as const;
+
+    for (const tab of lazyTabs) {
+      const html = renderToStaticMarkup(
+        <App
+          api={noopApi}
+          initialAdmin={{ id: 1, username: "admin", totp_enabled: false }}
+          initialTab={tab}
+          initialLang="en"
+        />
+      );
+      expect(html).toContain('<main class="wg-content">');
+      expect(html).toContain('role="status"');
+      expect(html).toContain("Loading…");
+    }
+
+    const ruSettingsHtml = renderToStaticMarkup(
+      <App
+        api={noopApi}
+        initialAdmin={{ id: 1, username: "admin", totp_enabled: false }}
+        initialTab="settings"
+        initialSettingsTab="admins"
+        initialLang="ru"
+      />
+    );
+    expect(ruSettingsHtml).toContain("Загрузка…");
+
+    const switcherHtml = renderToStaticMarkup(
+      <LangSwitcher lang="ru" onChange={() => undefined} />
+    );
+    expect(switcherHtml).toContain('aria-pressed="true"');
+    expect(switcherHtml).toContain(">RU<");
+
+    expect(translate("en", "users.subsCountPill", { active: 1 })).toContain("{{total}}");
+
+    // Hash route parsing and writing
+    const replaceState = vi.fn();
+    vi.stubGlobal("window", {
+      location: { hash: "#/settings/security" },
+      history: { replaceState }
+    });
+    expect(parseRouteHash()).toEqual({ tab: "settings", settingsTab: "security" });
+
+    vi.stubGlobal("window", {
+      location: { hash: "#settings/not-a-subtab" },
+      history: { replaceState }
+    });
+    expect(parseRouteHash()).toEqual({ tab: "settings", settingsTab: null });
+
+    vi.stubGlobal("window", {
+      location: { hash: "#invalid-tab" },
+      history: { replaceState }
+    });
+    expect(parseRouteHash()).toEqual({ tab: null, settingsTab: null });
+
+    writeRouteHash("settings", "admins");
+    expect(replaceState).toHaveBeenCalledWith(null, "", "#settings/admins");
+    writeRouteHash("nodes", "general");
+    expect(replaceState).toHaveBeenCalledWith(null, "", "#nodes");
+
+    // Same hash is a no-op; restricted History API SecurityError is ignored
+    vi.stubGlobal("window", {
+      location: { hash: "#nodes" },
+      history: {
+        replaceState: () => {
+          throw new Error("SecurityError");
+        }
+      }
+    });
+    writeRouteHash("nodes", "general");
+    writeRouteHash("chains", "general");
   });
 });

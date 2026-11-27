@@ -258,6 +258,9 @@ export const en = {
     ruleMuteError: "Failed to update mute state.",
     ruleToggleError: "Failed to toggle alert rule.",
     ruleDeleteError: "Failed to delete alert rule.",
+    deleteRuleConfirmTitle: "Delete alert rule?",
+    deleteRuleConfirmMessage:
+      'Delete alert rule "{{name}}"? Existing alert history is preserved, but future evaluations stop immediately.',
     severityInfo: "Info",
     severityWarning: "Warning",
     severityCritical: "Critical",
@@ -334,10 +337,16 @@ export const en = {
     userCreated: 'User "{{name}}" created.',
     userUpdated: 'User "{{name}}" updated.',
     userDeleted: 'User "{{name}}" deleted.',
+    deleteUserConfirmTitle: "Delete user?",
+    deleteUserConfirmMessage:
+      'Delete user "{{name}}" and all of their subscriptions? Client links will stop working immediately.',
     userToggled: 'User "{{name}}" {{state}}.',
     subCreated: 'Subscription "{{name}}" created.',
     subUpdated: 'Subscription "{{name}}" updated.',
     subDeleted: 'Subscription "{{name}}" deleted.',
+    deleteSubConfirmTitle: "Delete subscription?",
+    deleteSubConfirmMessage:
+      'Delete subscription "{{name}}" for @{{username}}? Client access for this profile will be revoked immediately.',
     subExtended: 'Extended "{{name}}" by 30 days.',
     subTrafficReset: 'Traffic counter reset for "{{name}}".',
     subToggled: 'Subscription "{{name}}" {{state}}.',
@@ -439,6 +448,9 @@ export const en = {
     probeFailNotice: "Probe failed: {{error}}.",
     appliedNotice: "Upstream #{{id}} applied to profile #{{slot}}.",
     deletedNotice: "Upstream #{{id}} removed.",
+    deleteConfirmTitle: "Delete upstream?",
+    deleteConfirmMessage:
+      'Delete upstream "{{name}}" from egress profile #{{slot}}? This action cannot be undone.',
     createdNotice: 'Upstream "{{name}}" ({{protocol}}) added.',
     createdLabelWarn:
       'Upstream "{{name}}" ({{protocol}}) added, but naming the profile failed — you can rename it on the card.',
@@ -480,6 +492,9 @@ export const en = {
     createSuccess: 'Node "{{name}}" created.',
     updateSuccess: 'Node "{{name}}" updated.',
     deleteSuccess: 'Node "{{name}}" deleted.',
+    deleteConfirmTitle: "Delete node?",
+    deleteConfirmMessage:
+      'Delete node "{{name}}"? Remove it from any active chains before deleting if still referenced.',
     syncError: "Failed to sync node.",
     restartError: "Failed to restart engine.",
     saveError: "Failed to save node.",
@@ -555,6 +570,9 @@ export const en = {
     createSuccess: 'Gateway "{{name}}" created.',
     updateSuccess: 'Gateway "{{name}}" updated.',
     deleteSuccess: 'Gateway "{{name}}" deleted.',
+    deleteConfirmTitle: "Delete gateway?",
+    deleteConfirmMessage:
+      'Delete external gateway "{{name}}"? Chains referencing it must be updated first.',
     saveError: "Failed to save gateway.",
     deleteError: "Failed to delete gateway.",
     modalCreate: "Add External Gateway",
@@ -597,6 +615,9 @@ export const en = {
     createSuccess: 'Chain "{{name}}" created.',
     updateSuccess: 'Chain "{{name}}" updated.',
     deleteSuccess: 'Chain "{{name}}" deleted.',
+    deleteConfirmTitle: "Delete chain?",
+    deleteConfirmMessage:
+      'Delete multi-hop chain "{{name}}"? Active nodes will be reconciled immediately.',
     saveError: "Failed to save chain.",
     deleteError: "Failed to delete chain.",
     modalCreate: "Create Multi-Hop Chain",
@@ -749,6 +770,9 @@ export const en = {
     saveProvider: "Save Provider",
     providerAdded: 'Provider "{{name}}" added.',
     providerDeleted: 'Provider "{{name}}" deleted.',
+    deleteProviderConfirmTitle: "Delete provider?",
+    deleteProviderConfirmMessage:
+      'Delete IP/DNS provider "{{name}}"? Stored credentials for this provider will be permanently removed.',
     providerSaveError: "Failed to add provider.",
     providerDeleteError: "Failed to delete provider.",
     kindManual: "Manual",
@@ -801,6 +825,8 @@ export const en = {
       subtitle: "Global subscription naming, public URL, and default node display labels",
       profileTitle: "Profile Title",
       profileUpdateHours: "Client Refresh Interval (hours)",
+      profileUpdateHoursError:
+        "Client refresh interval must be an integer between 1 and 720 hours.",
       subBaseUrl: "Subscription Base URL",
       subBaseUrlPlaceholder: "sub.example.com (optional)",
       subBaseUrlHint:
@@ -916,6 +942,9 @@ export const en = {
       createdNotice: 'Administrator "{{name}}" created.',
       resetNotice: 'Password updated for "{{name}}".',
       deletedNotice: 'Administrator "{{name}}" deleted.',
+      deleteConfirmTitle: "Delete administrator?",
+      deleteConfirmMessage:
+        'Delete administrator "{{name}}"? Their active sessions will be invalidated immediately.',
       loadError: "Failed to load administrators.",
       saveError: "Failed to create administrator.",
       resetError: "Failed to reset password.",

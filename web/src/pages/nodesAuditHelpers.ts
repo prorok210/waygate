@@ -256,7 +256,7 @@ export function buildNodePayload(
     behind_sni_mux: nodeForm.behind_sni_mux,
     direct_port: parseOptionalNodePort(nodeForm.direct_port),
     transit_port: parseOptionalNodePort(nodeForm.transit_port),
-    relay_slot_ports: parsedRelayPorts,
+    relay_slot_ports: parsedRelayPorts ?? (isPatch ? {} : undefined),
     reality_public_key: optStr(nodeForm.reality_public_key),
     reality_short_id: optStr(nodeForm.reality_short_id),
     host_label_base: optStr(nodeForm.host_label_base),

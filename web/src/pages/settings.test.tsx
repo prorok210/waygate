@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { ApiError, WaygateApiClient } from "../api/client";
 import type { AdminAccountDTO, AdminDTO, AuditLogDTO } from "../api/types";
@@ -6,6 +6,7 @@ import { I18nProvider, translate } from "../i18n";
 import { AuditLogPage } from "./AuditLogPage";
 import { formatTelegramTestError } from "./nodesAuditHelpers";
 import { CreateAdminModal, ResetAdminPasswordModal } from "./SettingsAdminsTab";
+import { parseProfileUpdateHours, submitGeneralSettingsForm } from "./settingsHelpers";
 import { SettingsPage } from "./SettingsPage";
 
 const stubApi = new WaygateApiClient({
@@ -390,5 +391,145 @@ describe("SettingsPage (all 6 tabs)", () => {
     expect(formatTelegramTestError(err502, (k, v) => translate("en", k, v))).toBe(
       "telegram API timeout"
     );
+  });
+
+  it("validates profile_update_hours in 1..720 without coercing invalid values to 12 (#112)", async () => {
+    expect(parseProfileUpdateHours("1")).toBe(1);
+    expect(parseProfileUpdateHours("12")).toBe(12);
+    expect(parseProfileUpdateHours("720")).toBe(720);
+    expect(parseProfileUpdateHours(" 24 ")).toBe(24);
+
+    for (const invalid of ["", "   ", "0", "-5", "721", "1.5", "abc", "Infinity"]) {
+      expect(parseProfileUpdateHours(invalid), invalid).toBeNull();
+    }
+
+    const fetchSpy = vi.fn(async () =>
+      Promise.resolve(
+        new Response(
+          JSON.stringify({
+            profile_title: "Waygate Edge",
+            profile_update_hours: 48,
+            sub_base_url: "https://sub.example.com",
+            sub_base_url_placeholder: false,
+            sub_prefix: "edge-sub",
+            default_relay_label: "Relay",
+            default_exit_label: "Exit"
+          }),
+          { status: 200 }
+        )
+      )
+    );
+    const api = new WaygateApiClient({ fetchImpl: fetchSpy });
+    const baseForm = {
+      profile_title: " Waygate Edge ",
+      profile_update_hours: 12,
+      sub_base_url: " https://sub.example.com ",
+      sub_base_url_placeholder: false,
+      sub_prefix: " edge-sub ",
+      default_relay_label: " Relay ",
+      default_exit_label: " Exit "
+    };
+
+    const invalidEn = await submitGeneralSettingsForm(api, baseForm, "0", (k, v) =>
+      translate("en", k, v)
+    );
+    expect(invalidEn).toEqual({
+      ok: false,
+      error: translate("en", "settings.general.profileUpdateHoursError")
+    });
+    expect(fetchSpy).not.toHaveBeenCalled();
+
+    const invalidRu = await submitGeneralSettingsForm(api, baseForm, "1.5", (k, v) =>
+      translate("ru", k, v)
+    );
+    expect(invalidRu).toEqual({
+      ok: false,
+      error: translate("ru", "settings.general.profileUpdateHoursError")
+    });
+    expect(fetchSpy).not.toHaveBeenCalled();
+
+    const validRes = await submitGeneralSettingsForm(api, baseForm, "48", (k, v) =>
+      translate("en", k, v)
+    );
+    expect(validRes.ok).toBe(true);
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    const [, init] = fetchSpy.mock.calls[0] as unknown as [string, RequestInit];
+    expect(typeof init.body).toBe("string");
+    expect(JSON.parse(init.body as string)).toEqual({
+      profile_title: "Waygate Edge",
+      profile_update_hours: 48,
+      sub_base_url: "https://sub.example.com",
+      sub_prefix: "edge-sub",
+      default_relay_label: "Relay",
+      default_exit_label: "Exit"
+    });
+  });
+
+  it("renders loading, empty, and single-admin disabled states across Settings tabs and AuditLogPage", () => {
+    const genLoadingHtml = renderToStaticMarkup(
+      <SettingsPage
+        api={stubApi}
+        admin={CURRENT_ADMIN}
+        health={null}
+        onAdminUpdated={() => undefined}
+        activeSubTab="general"
+      />
+    );
+    expect(genLoadingHtml).toContain("Loading…");
+
+    const tgLoadingHtml = renderToStaticMarkup(
+      <SettingsPage
+        api={stubApi}
+        admin={CURRENT_ADMIN}
+        health={null}
+        onAdminUpdated={() => undefined}
+        activeSubTab="telegram"
+      />
+    );
+    expect(tgLoadingHtml).toContain("Loading…");
+
+    const spLoadingHtml = renderToStaticMarkup(
+      <I18nProvider initialLang="ru">
+        <SettingsPage
+          api={stubApi}
+          admin={CURRENT_ADMIN}
+          health={null}
+          onAdminUpdated={() => undefined}
+          activeSubTab="subscription-page"
+        />
+      </I18nProvider>
+    );
+    expect(spLoadingHtml).toContain("Загрузка…");
+
+    const singleAdminHtml = renderToStaticMarkup(
+      <SettingsPage
+        api={stubApi}
+        admin={{ id: 2, username: "ops-2", totp_enabled: false }}
+        health={null}
+        onAdminUpdated={() => undefined}
+        activeSubTab="admins"
+        initialAdmins={[ADMINS_LIST[0]]}
+      />
+    );
+    expect(singleAdminHtml).toContain("Cannot delete the last remaining administrator");
+
+    const emptyAdminsHtml = renderToStaticMarkup(
+      <SettingsPage
+        api={stubApi}
+        admin={CURRENT_ADMIN}
+        health={null}
+        onAdminUpdated={() => undefined}
+        activeSubTab="admins"
+        initialAdmins={[]}
+      />
+    );
+    expect(emptyAdminsHtml).toContain("No administrators found.");
+
+    const emptyAuditHtml = renderToStaticMarkup(
+      <I18nProvider initialLang="ru">
+        <AuditLogPage api={stubApi} initialAudit={[]} />
+      </I18nProvider>
+    );
+    expect(emptyAuditHtml).toContain("Журнал аудита");
   });
 });

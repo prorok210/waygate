@@ -4,6 +4,7 @@ import type { GeneralSettingsDTO, HealthResponse } from "../api/types";
 import { AlertIcon } from "../components/Icons";
 import { StatusBanners } from "../components/StatusBanners";
 import { useI18n } from "../i18n";
+import { parseProfileUpdateHours, submitGeneralSettingsForm } from "./settingsHelpers";
 
 function SubBaseUrlBanner({
   form,
@@ -237,25 +238,22 @@ export function SettingsGeneralTab({
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
-    setSaving(true);
     setError(null);
     setNotice(null);
+    if (parseProfileUpdateHours(hoursText) === null) {
+      setError(t("settings.general.profileUpdateHoursError"));
+      return;
+    }
+    setSaving(true);
     try {
-      const parsedHours = Number(hoursText.trim());
-      const updated = await api.updateGeneralSettings({
-        profile_title: form.profile_title.trim(),
-        profile_update_hours:
-          Number.isInteger(parsedHours) && parsedHours >= 1 && parsedHours <= 720
-            ? parsedHours
-            : 12,
-        sub_base_url: form.sub_base_url.trim(),
-        sub_prefix: form.sub_prefix.trim(),
-        default_relay_label: form.default_relay_label.trim(),
-        default_exit_label: form.default_exit_label.trim()
-      });
-      setForm(updated);
-      setHoursText(String(updated.profile_update_hours));
-      setSavedSubBaseUrl(updated.sub_base_url);
+      const result = await submitGeneralSettingsForm(api, form, hoursText, t);
+      if (!result.ok) {
+        setError(result.error);
+        return;
+      }
+      setForm(result.updated);
+      setHoursText(String(result.updated.profile_update_hours));
+      setSavedSubBaseUrl(result.updated.sub_base_url);
       setNotice(t("settings.general.saveSuccess"));
     } catch (err) {
       setError(err instanceof Error ? err.message : t("settings.general.saveError"));

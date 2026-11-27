@@ -189,7 +189,7 @@ function InitialSubscriptionFields({
           <input
             id="wg-user-init-sub-note"
             className="wg-input"
-            maxLength={500}
+            maxLength={512}
             value={form.subNote}
             onChange={(e) => onChange({ ...form, subNote: e.target.value })}
             placeholder={t("users.fieldNotePlaceholder")}
@@ -364,6 +364,7 @@ export function UserAccountModal({
           <input
             id="wg-u-note"
             className="wg-input"
+            maxLength={512}
             value={form.note}
             onChange={(e) => onChange({ ...form, note: e.target.value })}
             placeholder={t("users.fieldNotePlaceholder")}
@@ -502,7 +503,9 @@ function SubscriptionFormFields({
             id="wg-sub-slot"
             value={form.assignedSlot}
             slots={slots}
-            onChange={(assignedSlot) => onChange({ ...form, assignedSlot })}
+            onChange={(assignedSlot) =>
+              onChange({ ...form, assignedSlot, assignedSlotTouched: true })
+            }
           />
         </div>
         <div className="wg-field">
@@ -544,6 +547,7 @@ function SubscriptionFormFields({
           <input
             id="wg-sub-note"
             className="wg-input"
+            maxLength={512}
             value={form.note}
             onChange={(e) => onChange({ ...form, note: e.target.value })}
             placeholder={t("users.fieldNotePlaceholder")}
@@ -583,7 +587,9 @@ function SubscriptionFormFields({
         <input
           type="checkbox"
           checked={form.allowDirect}
-          onChange={(e) => onChange({ ...form, allowDirect: e.target.checked })}
+          onChange={(e) =>
+            onChange({ ...form, allowDirect: e.target.checked, allowDirectTouched: true })
+          }
         />
         {t("users.fieldDirectExit")}
       </label>

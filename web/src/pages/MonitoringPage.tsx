@@ -8,6 +8,8 @@ import type {
   NodeSummaryMetric,
   TimeseriesRange
 } from "../api/types";
+import { ConfirmModal } from "../components/ConfirmModal";
+import { executeConfirmedDelete } from "../components/confirmHelpers";
 import { StatusBanners } from "../components/StatusBanners";
 import { useI18n } from "../i18n";
 import {
@@ -491,6 +493,7 @@ function useAlertRuleActions(
   const [ruleForm, setRuleForm] = useState<RuleFormState>(emptyRuleForm());
   const [ruleModalError, setRuleModalError] = useState<string | null>(null);
   const [savingRule, setSavingRule] = useState(false);
+  const [deletingRule, setDeletingRule] = useState(false);
 
   async function handleSaveRule(event: FormEvent) {
     event.preventDefault();
@@ -543,6 +546,7 @@ function useAlertRuleActions(
   }
 
   async function handleDeleteRule(rule: AlertRuleDTO) {
+    setDeletingRule(true);
     setError(null);
     try {
       await api.deleteAlertRule(rule.id);
@@ -550,6 +554,8 @@ function useAlertRuleActions(
       await loadMonitoring();
     } catch (err) {
       setError(err instanceof Error ? err.message : t("monitoring.ruleDeleteError"));
+    } finally {
+      setDeletingRule(false);
     }
   }
 
@@ -561,6 +567,7 @@ function useAlertRuleActions(
     ruleModalError,
     setRuleModalError,
     savingRule,
+    deletingRule,
     handleSaveRule,
     handleQuickMute,
     handleToggleRuleEnabled,
@@ -572,6 +579,7 @@ export function MonitoringPage(props: MonitoringPageProps) {
   const { t } = useI18n();
   const { api, initialSummary = null, initialRuleModalOpen = false } = props;
   const [notice, setNotice] = useState<string | null>(null);
+  const [pendingDeleteRule, setPendingDeleteRule] = useState<AlertRuleDTO | null>(null);
   const state = useMonitoringData(props);
   const handleRefresh = useMonitoringRefresh(api, state, props.onAlertCountChange);
   useMonitoringEffects(api, initialSummary, state, handleRefresh);
@@ -650,7 +658,7 @@ export function MonitoringPage(props: MonitoringPageProps) {
           }}
           onQuickMute={(rule, hours) => void ruleActions.handleQuickMute(rule, hours)}
           onToggleEnabled={(rule) => void ruleActions.handleToggleRuleEnabled(rule)}
-          onDelete={(rule) => void ruleActions.handleDeleteRule(rule)}
+          onDelete={setPendingDeleteRule}
         />
       </section>
 
@@ -665,6 +673,25 @@ export function MonitoringPage(props: MonitoringPageProps) {
           ruleActions.setRuleModalOpen(false);
         }}
         onSubmit={(event) => void ruleActions.handleSaveRule(event)}
+      />
+
+      <ConfirmModal
+        open={pendingDeleteRule !== null}
+        title={t("monitoring.deleteRuleConfirmTitle")}
+        message={
+          pendingDeleteRule
+            ? t("monitoring.deleteRuleConfirmMessage", { name: pendingDeleteRule.name })
+            : ""
+        }
+        busy={ruleActions.deletingRule}
+        onClose={() => setPendingDeleteRule(null)}
+        onConfirm={() =>
+          void executeConfirmedDelete(
+            pendingDeleteRule,
+            () => setPendingDeleteRule(null),
+            ruleActions.handleDeleteRule
+          )
+        }
       />
     </>
   );

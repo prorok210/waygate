@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import type { WaygateApiClient } from "../api/client";
-import type { ProbeResultDTO, SlotDTO } from "../api/types";
+import type { ProbeResultDTO, SlotDTO, UpstreamDTO } from "../api/types";
+import { ConfirmModal } from "../components/ConfirmModal";
+import { executeConfirmedDelete } from "../components/confirmHelpers";
 import { PlusIcon, RefreshIcon } from "../components/Icons";
 import { StatusBanners } from "../components/StatusBanners";
 import { useI18n } from "../i18n";
@@ -164,8 +166,8 @@ function useSlotActions(
     );
   }
 
-  function handleDelete(slotNum: number, upId: number) {
-    void state.runBusyAction(
+  function handleDelete(slotNum: number, upId: number): Promise<void> {
+    return state.runBusyAction(
       `del-${upId}`,
       async () => {
         await api.deleteUpstream(slotNum, upId);
@@ -318,6 +320,10 @@ export function UpstreamsPage({
   const { t } = useI18n();
   const state = useUpstreamsState(api, initialSlots);
   const [runProbeOnApply, setRunProbeOnApply] = useState(true);
+  const [pendingDeleteUpstream, setPendingDeleteUpstream] = useState<{
+    slotNum: number;
+    upstream: UpstreamDTO;
+  } | null>(null);
   const actions = useSlotActions(api, state, runProbeOnApply);
   const modal = useAddUpstreamModal(api, state, initialAddModalOpen);
 
@@ -382,7 +388,9 @@ export function UpstreamsPage({
                 onRollback={actions.handleRollback}
                 onProbe={actions.handleProbe}
                 onApply={actions.handleApply}
-                onDelete={actions.handleDelete}
+                onDelete={(slotNum, upstream) =>
+                  setPendingDeleteUpstream({ slotNum, upstream })
+                }
               />
             ))}
           </div>
@@ -407,6 +415,33 @@ export function UpstreamsPage({
           modal.setAddOpen(false);
         }}
         onSubmit={(event) => void modal.handleAddUpstream(event)}
+      />
+
+      <ConfirmModal
+        open={pendingDeleteUpstream !== null}
+        title={t("upstreams.deleteConfirmTitle")}
+        message={
+          pendingDeleteUpstream
+            ? t("upstreams.deleteConfirmMessage", {
+                name:
+                  pendingDeleteUpstream.upstream.name ||
+                  `#${pendingDeleteUpstream.upstream.id}`,
+                slot: pendingDeleteUpstream.slotNum
+              })
+            : ""
+        }
+        busy={
+          pendingDeleteUpstream !== null &&
+          state.busyKey === `del-${pendingDeleteUpstream.upstream.id}`
+        }
+        onClose={() => setPendingDeleteUpstream(null)}
+        onConfirm={() =>
+          void executeConfirmedDelete(
+            pendingDeleteUpstream,
+            () => setPendingDeleteUpstream(null),
+            (target) => actions.handleDelete(target.slotNum, target.upstream.id)
+          )
+        }
       />
     </>
   );
