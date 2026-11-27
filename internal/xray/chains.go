@@ -478,7 +478,9 @@ func validateActiveBindingFields(b SubscriptionBinding) (string, string, error) 
 		return "", "", fmt.Errorf("xray: active chain binding %q for chain %d requires valid client_uuid", email, b.ChainID)
 	}
 	lowerEmail := strings.ToLower(email)
-	if strings.HasPrefix(lowerEmail, "egress-") || strings.HasPrefix(lowerEmail, "transit-") {
+	if strings.HasPrefix(lowerEmail, "egress-") ||
+		strings.HasPrefix(lowerEmail, "transit-") ||
+		strings.HasPrefix(lowerEmail, "chain-") {
 		return "", "", fmt.Errorf("xray: binding email %q uses reserved prefix", email)
 	}
 	return email, uuid, nil
