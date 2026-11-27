@@ -135,10 +135,16 @@ func validateExternalURL(raw string, requireHTTPS bool, originOnly bool) error {
 	if err := validateExternalURLStructure(u, requireHTTPS, originOnly); err != nil {
 		return err
 	}
+	if strings.HasSuffix(u.Host, ":") {
+		return fmt.Errorf("%w: URL host has empty port", ErrInvalidConfig)
+	}
 	if portStr := u.Port(); portStr != "" {
 		if _, err := parseStrictPort(portStr); err != nil {
 			return fmt.Errorf("%w: URL %w", ErrInvalidConfig, err)
 		}
+	}
+	if originOnly && strings.HasSuffix(u.Hostname(), ".") {
+		return fmt.Errorf("%w: origin host must not have trailing dot", ErrInvalidConfig)
 	}
 	return validateExternalURLHost(u.Hostname())
 }

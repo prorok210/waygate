@@ -144,6 +144,7 @@ export function AuditLogPage({
   const [filters, setFilters] = useState<AuditFilters>(EMPTY_FILTERS);
   const [loading, setLoading] = useState(!initialAudit);
   const [error, setError] = useState<string | null>(null);
+  const [loadFailedFallback, setLoadFailedFallback] = useState(false);
 
   const requestAudit = useCallback(
     (activeFilters: AuditFilters) =>
@@ -161,15 +162,20 @@ export function AuditLogPage({
     async (activeFilters: AuditFilters) => {
       setLoading(true);
       setError(null);
+      setLoadFailedFallback(false);
       try {
         setAudit((await requestAudit(activeFilters)).items);
       } catch (err) {
-        setError(err instanceof Error ? err.message : t("audit.loadError"));
+        if (err instanceof Error) {
+          setError(err.message);
+        } else {
+          setLoadFailedFallback(true);
+        }
       } finally {
         setLoading(false);
       }
     },
-    [requestAudit, t]
+    [requestAudit]
   );
 
   useEffect(() => {
@@ -182,11 +188,16 @@ export function AuditLogPage({
         if (!cancelled) {
           setAudit(res.items);
           setError(null);
+          setLoadFailedFallback(false);
         }
       })
       .catch((err: unknown) => {
         if (!cancelled) {
-          setError(err instanceof Error ? err.message : t("audit.loadError"));
+          if (err instanceof Error) {
+            setError(err.message);
+          } else {
+            setLoadFailedFallback(true);
+          }
         }
       })
       .finally(() => {
@@ -197,19 +208,24 @@ export function AuditLogPage({
     return () => {
       cancelled = true;
     };
-  }, [initialAudit, requestAudit, t]);
+  }, [initialAudit, requestAudit]);
 
   function handleReset() {
     setFilters(EMPTY_FILTERS);
     void fetchAudit(EMPTY_FILTERS);
   }
 
+  const displayError = error ?? (loadFailedFallback ? t("audit.loadError") : null);
+
   return (
     <div className="wg-form">
       <StatusBanners
-        error={error}
+        error={displayError}
         notice={null}
-        onDismissError={() => setError(null)}
+        onDismissError={() => {
+          setError(null);
+          setLoadFailedFallback(false);
+        }}
         onDismissNotice={() => undefined}
       />
 

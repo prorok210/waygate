@@ -811,28 +811,27 @@ func TestHandler_AutoDerivesBaseURLWhenUnconfigured(t *testing.T) {
 	)
 	require.NoError(t, err)
 
-	// 1. Trusted loopback reverse proxy supplies X-Forwarded-Proto + X-Forwarded-Host.
+	// 1. Trusted loopback reverse proxy supplies Host + X-Forwarded-Proto (X-Forwarded-Host is ignored to prevent spoofing).
 	reqProxy := httptest.NewRequest(http.MethodGet, "/sub/"+p.SubToken+"?format=html", nil)
 	reqProxy.RemoteAddr = "127.0.0.1:45678"
-	reqProxy.Host = "127.0.0.1:8081"
+	reqProxy.Host = "edge.example.com"
 	reqProxy.Header.Set("X-Forwarded-Proto", "https")
-	reqProxy.Header.Set("X-Forwarded-Host", "edge.example.com")
+	reqProxy.Header.Set("X-Forwarded-Host", "spoofed-xfh.example.com")
 	recProxy := httptest.NewRecorder()
 	hTrusted.ServeHTTP(recProxy, reqProxy)
 	require.Equal(t, http.StatusOK, recProxy.Code)
 	assert.Contains(t, recProxy.Body.String(), "https://edge.example.com/sub/"+p.SubToken)
+	assert.NotContains(t, recProxy.Body.String(), "spoofed-xfh.example.com")
 
-	// 2. Non-loopback peer cannot spoof X-Forwarded-Host even with trustProxy=true.
+	// 2. Non-loopback peer cannot spoof X-Forwarded-Proto even with trustProxy=true.
 	reqUntrusted := httptest.NewRequest(http.MethodGet, "/sub/"+p.SubToken+"?format=html", nil)
 	reqUntrusted.RemoteAddr = "198.51.100.77:54321"
 	reqUntrusted.Host = "direct.example.com"
 	reqUntrusted.Header.Set("X-Forwarded-Proto", "https")
-	reqUntrusted.Header.Set("X-Forwarded-Host", "spoof.example.com")
 	recUntrusted := httptest.NewRecorder()
 	hTrusted.ServeHTTP(recUntrusted, reqUntrusted)
 	require.Equal(t, http.StatusOK, recUntrusted.Code)
 	assert.Contains(t, recUntrusted.Body.String(), "http://direct.example.com/sub/"+p.SubToken)
-	assert.NotContains(t, recUntrusted.Body.String(), "spoof.example.com")
 
 	// 3. Malformed Host fails closed without injecting unsafe URL into HTML.
 	reqBadHost := httptest.NewRequest(http.MethodGet, "/sub/"+p.SubToken+"?format=html", nil)
@@ -859,9 +858,8 @@ func TestHandler_AutoDerivesBaseURLWhenUnconfigured(t *testing.T) {
 
 	reqCleared := httptest.NewRequest(http.MethodGet, "/sub/"+p.SubToken+"?format=html", nil)
 	reqCleared.RemoteAddr = "127.0.0.1:45679"
-	reqCleared.Host = "127.0.0.1:8091"
+	reqCleared.Host = "derived-live.example.com"
 	reqCleared.Header.Set("X-Forwarded-Proto", "https")
-	reqCleared.Header.Set("X-Forwarded-Host", "derived-live.example.com")
 	recCleared := httptest.NewRecorder()
 	hDynamicClear.ServeHTTP(recCleared, reqCleared)
 	require.Equal(t, http.StatusOK, recCleared.Code)
@@ -878,38 +876,34 @@ func TestHandler_AutoDerivesBaseURLWhenUnconfigured(t *testing.T) {
 	reqLoopbackNoTrust.RemoteAddr = "127.0.0.1:45680"
 	reqLoopbackNoTrust.Host = "local.example.com:8091"
 	reqLoopbackNoTrust.Header.Set("X-Forwarded-Proto", "https")
-	reqLoopbackNoTrust.Header.Set("X-Forwarded-Host", "spoofed.example.com")
 	recLoopbackNoTrust := httptest.NewRecorder()
 	hUntrustedProxy.ServeHTTP(recLoopbackNoTrust, reqLoopbackNoTrust)
 	require.Equal(t, http.StatusOK, recLoopbackNoTrust.Code)
 	assert.Contains(t, recLoopbackNoTrust.Body.String(), "http://local.example.com:8091/sub/"+p.SubToken)
-	assert.NotContains(t, recLoopbackNoTrust.Body.String(), "spoofed.example.com")
 
-	// 6. Rightmost non-empty CSV token from the last header wins against client-spoofed prefix values.
+	// 6. Rightmost non-empty CSV token from the last X-Forwarded-Proto header wins against client-spoofed prefix values.
 	reqMultiHdr := httptest.NewRequest(http.MethodGet, "/sub/"+p.SubToken+"?format=html", nil)
 	reqMultiHdr.RemoteAddr = "127.0.0.1:45681"
-	reqMultiHdr.Host = "127.0.0.1:8091"
+	reqMultiHdr.Host = "real-edge.example.com:8443"
+	reqMultiHdr.Header.Add("X-Forwarded-Proto", "")
 	reqMultiHdr.Header.Add("X-Forwarded-Proto", "http")
 	reqMultiHdr.Header.Add("X-Forwarded-Proto", "http, https")
-	reqMultiHdr.Header.Add("X-Forwarded-Host", "")
-	reqMultiHdr.Header.Add("X-Forwarded-Host", "evil.example.com, real-edge.example.com:8443")
 	recMultiHdr := httptest.NewRecorder()
 	hTrusted.ServeHTTP(recMultiHdr, reqMultiHdr)
 	require.Equal(t, http.StatusOK, recMultiHdr.Code)
 	assert.Contains(t, recMultiHdr.Body.String(), "https://real-edge.example.com:8443/sub/"+p.SubToken)
-	assert.NotContains(t, recMultiHdr.Body.String(), "evil.example.com")
 
 	// 7. Valid bracketed IPv6 host with port is preserved cleanly.
 	reqIPv6 := httptest.NewRequest(http.MethodGet, "/sub/"+p.SubToken+"?format=html", nil)
 	reqIPv6.RemoteAddr = "127.0.0.1:45682"
+	reqIPv6.Host = "[2001:db8::10]:8443"
 	reqIPv6.Header.Set("X-Forwarded-Proto", "https")
-	reqIPv6.Header.Set("X-Forwarded-Host", "[2001:db8::10]:8443")
 	recIPv6 := httptest.NewRecorder()
 	hTrusted.ServeHTTP(recIPv6, reqIPv6)
 	require.Equal(t, http.StatusOK, recIPv6.Code)
 	assert.Contains(t, recIPv6.Body.String(), "https://[2001:db8::10]:8443/sub/"+p.SubToken)
 
-	// 8. Crafted Host / X-Forwarded-Host values fail closed (HTTP 200 with SubscriptionURL omitted, never 500 or injection).
+	// 8. Crafted Host values fail closed (HTTP 200 with SubscriptionURL omitted, never 500 or injection).
 	craftedHosts := []string{
 		"a'b.example.com",
 		`a"b.example.com`,
@@ -922,6 +916,7 @@ func TestHandler_AutoDerivesBaseURLWhenUnconfigured(t *testing.T) {
 		"a.example.com:0",
 		"a.example.com:0443",
 		"a.example.com:",
+		"a.example.com.",
 		"a.example.com///",
 		"[fe80::1%25eth0]",
 		"[fe80::1%2525eth0]",
@@ -933,7 +928,6 @@ func TestHandler_AutoDerivesBaseURLWhenUnconfigured(t *testing.T) {
 			reqCrafted.RemoteAddr = "127.0.0.1:45683"
 			reqCrafted.Host = crafted
 			reqCrafted.Header.Set("X-Forwarded-Proto", "https")
-			reqCrafted.Header.Set("X-Forwarded-Host", crafted)
 			recCrafted := httptest.NewRecorder()
 			hTrusted.ServeHTTP(recCrafted, reqCrafted)
 			require.Equalf(t, http.StatusOK, recCrafted.Code, "crafted=%q format=%s", crafted, format)

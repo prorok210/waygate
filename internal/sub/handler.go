@@ -82,13 +82,20 @@ func WithBaseURL(baseURL string) Option {
 	}
 }
 
+// ValidateBaseURL validates and normalizes an external http(s)://host[:port] origin
+// fail-closed, rejecting control characters, whitespace, credentials, queries,
+// fragments, non-root paths, trailing empty ports, and invalid hostnames.
+func ValidateBaseURL(baseURL string) (string, error) {
+	return validateBaseURL(baseURL)
+}
+
 func validateBaseURL(baseURL string) (string, error) {
+	if err := validateNoControl(baseURL, "base_url"); err != nil {
+		return "", err
+	}
 	trimmed := strings.TrimRight(strings.TrimSpace(baseURL), "/")
 	if trimmed == "" {
 		return "", errors.New("base url must not be empty")
-	}
-	if err := validateNoControl(trimmed, "base_url"); err != nil {
-		return "", err
 	}
 	u, err := url.Parse(trimmed)
 	if err != nil {
@@ -184,10 +191,10 @@ func validateOriginPort(port string) error {
 }
 
 // deriveRequestBaseURL infers a validated http(s)://host[:port] origin from the
-// incoming subscription request when no explicit SubBaseURL is configured.
-// Forwarded proxy headers (rightmost comma-separated token of the last non-empty
-// header entry) are honored strictly when trustProxy is enabled and the immediate
-// peer RemoteAddr is loopback.
+// incoming subscription request's Host header when no explicit SubBaseURL is configured.
+// The scheme honors rightmost X-Forwarded-Proto strictly when trustProxy is enabled
+// and the immediate peer RemoteAddr is loopback; X-Forwarded-Host is intentionally
+// ignored to avoid client origin-spoofing behind standard proxies that only set Host.
 func deriveRequestBaseURL(r *http.Request, trustProxy bool) string {
 	if r == nil {
 		return ""
@@ -205,9 +212,6 @@ func deriveRequestBaseURL(r *http.Request, trustProxy bool) string {
 			if lowerProto == "https" || lowerProto == "http" {
 				scheme = lowerProto
 			}
-		}
-		if fwdHost := lastCSVToken(r.Header.Values("X-Forwarded-Host")); fwdHost != "" {
-			host = fwdHost
 		}
 	}
 
@@ -266,10 +270,9 @@ func WithRateLimit(maxPerMin, burst int) Option {
 
 // WithTrustProxy enables trusting rightmost proxy headers ONLY when the immediate
 // peer RemoteAddr is loopback: X-Real-IP (preferred) or rightmost X-Forwarded-For
-// for rate-limiting, and rightmost X-Forwarded-Proto / X-Forwarded-Host for request
-// origin auto-detection when SubBaseURL is unset (requires the reverse proxy to
-// overwrite or strip client-supplied X-Forwarded-Host). Defaults to false so
-// untrusted callers cannot spoof client IPs or subscription origins.
+// for rate-limiting, and rightmost X-Forwarded-Proto for request scheme detection
+// when SubBaseURL is unset (the host is always taken from the HTTP Host header).
+// Defaults to false so untrusted callers cannot spoof client IPs or schemes.
 func WithTrustProxy(trust bool) Option {
 	return func(cfg *handlerConfig) error {
 		cfg.trustProxy = trust

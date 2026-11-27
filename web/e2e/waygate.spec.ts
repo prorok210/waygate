@@ -649,21 +649,29 @@ test.describe("Waygate Control Plane Chromium E2E", () => {
     await expect(page.getByRole("combobox", { name: "Select node for charts" })).toContainText(
       "All nodes (Cluster aggregate)"
     );
-    await page.getByRole("button", { name: "Refresh" }).first().click();
-    const seenRanges: string[] = [];
-    page.on("request", (req) => {
-      if (req.url().includes("/api/v1/metrics/timeseries")) {
-        const u = new URL(req.url());
-        const r = u.searchParams.get("range");
-        if (r) {
-          seenRanges.push(r);
-        }
-      }
-    });
-    await page.getByRole("button", { name: "6h", exact: true }).click();
-    await expect.poll(() => seenRanges.includes("6h")).toBe(true);
-    await page.getByRole("button", { name: "1h", exact: true }).click();
-    await expect.poll(() => seenRanges.includes("1h")).toBe(true);
+    const refreshBtn = page.getByRole("button", { name: "Refresh" }).first();
+    await Promise.all([
+      page.waitForResponse(
+        (res) =>
+          res.url().includes("/api/v1/metrics/timeseries") && res.url().includes("range=1h")
+      ),
+      refreshBtn.click()
+    ]);
+    await expect(refreshBtn).toBeEnabled();
+    await Promise.all([
+      page.waitForRequest(
+        (req) =>
+          req.url().includes("/api/v1/metrics/timeseries") && req.url().includes("range=6h")
+      ),
+      page.getByRole("button", { name: "6h", exact: true }).click()
+    ]);
+    await Promise.all([
+      page.waitForRequest(
+        (req) =>
+          req.url().includes("/api/v1/metrics/timeseries") && req.url().includes("range=1h")
+      ),
+      page.getByRole("button", { name: "1h", exact: true }).click()
+    ]);
 
     // Verify generated VLESS subscription uses node public_domain instead of raw IP
     await page
