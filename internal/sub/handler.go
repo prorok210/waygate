@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"math"
+	"net"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -81,13 +82,20 @@ func WithBaseURL(baseURL string) Option {
 	}
 }
 
+// ValidateBaseURL validates and normalizes an external http(s)://host[:port] origin
+// fail-closed, rejecting control characters, whitespace, credentials, queries,
+// fragments, non-root paths, trailing empty ports, and invalid hostnames.
+func ValidateBaseURL(baseURL string) (string, error) {
+	return validateBaseURL(baseURL)
+}
+
 func validateBaseURL(baseURL string) (string, error) {
+	if err := validateNoControl(baseURL, "base_url"); err != nil {
+		return "", err
+	}
 	trimmed := strings.TrimRight(strings.TrimSpace(baseURL), "/")
 	if trimmed == "" {
 		return "", errors.New("base url must not be empty")
-	}
-	if err := validateNoControl(trimmed, "base_url"); err != nil {
-		return "", err
 	}
 	u, err := url.Parse(trimmed)
 	if err != nil {
@@ -100,7 +108,130 @@ func validateBaseURL(baseURL string) (string, error) {
 	if u.User != nil || u.RawQuery != "" || u.Fragment != "" || (u.Path != "" && u.Path != "/") {
 		return "", errors.New("base url must contain only scheme and host")
 	}
-	return scheme + "://" + u.Host, nil
+	cleanHost, err := parseCleanOriginHostPort(u.Host)
+	if err != nil {
+		return "", errors.New("invalid base url host")
+	}
+	return scheme + "://" + cleanHost, nil
+}
+
+func parseCleanOriginHostPort(rawHost string) (string, error) {
+	if rawHost == "" {
+		return "", errors.New("empty origin host")
+	}
+	for i := 0; i < len(rawHost); i++ {
+		if rawHost[i] <= 0x20 || rawHost[i] >= 0x7f {
+			return "", errors.New("origin host contains non-ascii or control character")
+		}
+	}
+	if strings.ContainsAny(rawHost, "/\\?#@%'\"<>`&;$") {
+		return "", errors.New("origin host contains forbidden character")
+	}
+	hostPart, portPart, err := splitOriginHostPort(rawHost)
+	if err != nil {
+		return "", err
+	}
+	if portPart != "" {
+		if err := validateOriginPort(portPart); err != nil {
+			return "", err
+		}
+	}
+	cleanHost, isIPv6, err := parseCleanHost(hostPart)
+	if err != nil {
+		return "", err
+	}
+	cleanHost = strings.ToLower(cleanHost)
+	if portPart != "" {
+		return net.JoinHostPort(cleanHost, portPart), nil
+	}
+	if isIPv6 {
+		return "[" + cleanHost + "]", nil
+	}
+	return cleanHost, nil
+}
+
+func splitOriginHostPort(rawHost string) (string, string, error) {
+	if strings.HasPrefix(rawHost, "[") {
+		if strings.HasSuffix(rawHost, "]") {
+			return rawHost, "", nil
+		}
+		host, port, err := net.SplitHostPort(rawHost)
+		if err != nil || port == "" {
+			return "", "", errors.New("invalid bracketed host:port")
+		}
+		return "[" + host + "]", port, nil
+	}
+	if strings.ContainsRune(rawHost, ':') {
+		if strings.Count(rawHost, ":") > 1 {
+			return "", "", errors.New("ipv6 host must be bracketed")
+		}
+		host, port, err := net.SplitHostPort(rawHost)
+		if err != nil || port == "" {
+			return "", "", errors.New("invalid host:port")
+		}
+		return host, port, nil
+	}
+	return rawHost, "", nil
+}
+
+func validateOriginPort(port string) error {
+	if len(port) == 0 || len(port) > 5 || port[0] == '0' {
+		return errors.New("invalid origin port")
+	}
+	for i := 0; i < len(port); i++ {
+		if port[i] < '0' || port[i] > '9' {
+			return errors.New("origin port must be numeric")
+		}
+	}
+	n, err := strconv.Atoi(port)
+	if err != nil || n < 1 || n > 65535 {
+		return errors.New("origin port out of range")
+	}
+	return nil
+}
+
+// deriveRequestBaseURL infers a validated http(s)://host[:port] origin from the
+// incoming subscription request's Host header when no explicit SubBaseURL is configured.
+// The scheme honors rightmost X-Forwarded-Proto strictly when trustProxy is enabled
+// and the immediate peer RemoteAddr is loopback; X-Forwarded-Host is intentionally
+// ignored to avoid client origin-spoofing behind standard proxies that only set Host.
+func deriveRequestBaseURL(r *http.Request, trustProxy bool) string {
+	if r == nil {
+		return ""
+	}
+	scheme := "http"
+	if r.TLS != nil {
+		scheme = "https"
+	}
+	host := strings.TrimSpace(r.Host)
+
+	remoteIP := parseRemoteIP(r.RemoteAddr)
+	if trustProxy && remoteIP.IsValid() && remoteIP.IsLoopback() {
+		if proto := lastCSVToken(r.Header.Values("X-Forwarded-Proto")); proto != "" {
+			lowerProto := strings.ToLower(proto)
+			if lowerProto == "https" || lowerProto == "http" {
+				scheme = lowerProto
+			}
+		}
+	}
+
+	cleanHost, err := parseCleanOriginHostPort(host)
+	if err != nil {
+		return ""
+	}
+	return scheme + "://" + cleanHost
+}
+
+func lastCSVToken(values []string) string {
+	for i := len(values) - 1; i >= 0; i-- {
+		parts := strings.Split(values[i], ",")
+		for j := len(parts) - 1; j >= 0; j-- {
+			if tok := strings.TrimSpace(parts[j]); tok != "" {
+				return tok
+			}
+		}
+	}
+	return ""
 }
 
 // WithDynamicConfig attaches a callback evaluated on each subscription request to
@@ -137,9 +268,11 @@ func WithRateLimit(maxPerMin, burst int) Option {
 	}
 }
 
-// WithTrustProxy enables trusting X-Real-IP (preferred) or rightmost X-Forwarded-For
-// headers for rate-limiting ONLY when the immediate peer RemoteAddr is loopback.
-// Defaults to false so untrusted callers cannot spoof client IPs.
+// WithTrustProxy enables trusting rightmost proxy headers ONLY when the immediate
+// peer RemoteAddr is loopback: X-Real-IP (preferred) or rightmost X-Forwarded-For
+// for rate-limiting, and rightmost X-Forwarded-Proto for request scheme detection
+// when SubBaseURL is unset (the host is always taken from the HTTP Host header).
+// Defaults to false so untrusted callers cannot spoof client IPs or schemes.
 func WithTrustProxy(trust bool) Option {
 	return func(cfg *handlerConfig) error {
 		cfg.trustProxy = trust
@@ -305,6 +438,10 @@ func (h *subHandler) resolveRuntimeConfig(w http.ResponseWriter, r *http.Request
 			return resolvedRuntimeConfig{}, false
 		}
 		resolved.baseURL = normBase
+	} else {
+		// Dynamic config is authoritative: clearing BaseURL at runtime disables any
+		// static startup WithBaseURL so prepareProfileCopy derives from the request.
+		resolved.baseURL = ""
 	}
 	if dyn.PageConfig != nil {
 		cp := *dyn.PageConfig
@@ -314,6 +451,29 @@ func (h *subHandler) resolveRuntimeConfig(w http.ResponseWriter, r *http.Request
 		resolved.pageConfig = &cp
 	}
 	return resolved, true
+}
+
+func (h *subHandler) prepareProfileCopy(
+	r *http.Request,
+	profile *Profile,
+	runtimeCfg resolvedRuntimeConfig,
+	token string,
+) Profile {
+	// Copy the Profile struct by value to avoid mutating provider-owned memory.
+	profileCopy := *profile
+	if profileCopy.SubscriptionURL == "" {
+		effectiveBase := runtimeCfg.baseURL
+		if effectiveBase == "" {
+			effectiveBase = deriveRequestBaseURL(r, h.trustProxy)
+		}
+		if effectiveBase != "" {
+			profileCopy.SubscriptionURL = effectiveBase + runtimeCfg.routePrefix + token
+		}
+	}
+	if profileCopy.PageConfig == nil && runtimeCfg.pageConfig != nil {
+		profileCopy.PageConfig = runtimeCfg.pageConfig
+	}
+	return profileCopy
 }
 
 func (h *subHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -346,14 +506,7 @@ func (h *subHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	now := h.clock()
-	// Copy the Profile struct by value to avoid mutating provider-owned memory.
-	profileCopy := *profile
-	if profileCopy.SubscriptionURL == "" && runtimeCfg.baseURL != "" {
-		profileCopy.SubscriptionURL = runtimeCfg.baseURL + runtimeCfg.routePrefix + token
-	}
-	if profileCopy.PageConfig == nil && runtimeCfg.pageConfig != nil {
-		profileCopy.PageConfig = runtimeCfg.pageConfig
-	}
+	profileCopy := h.prepareProfileCopy(r, profile, runtimeCfg, token)
 
 	format, err := ResolveFormatForProfile(r, &profileCopy)
 	if err != nil {

@@ -280,6 +280,27 @@ func ValidateSNI(sni string) error {
 	return nil
 }
 
+// ValidatePublicDomain checks that an optional node public_domain is a clean DNS hostname
+// (never an IP literal, scheme, port, path, or control characters) and returns the normalized lowercase domain.
+func ValidatePublicDomain(raw string) (string, error) {
+	for i := 0; i < len(raw); i++ {
+		if raw[i] < 0x20 || raw[i] == 0x7f {
+			return "", errors.New("xray: invalid public_domain: contains control character")
+		}
+	}
+	domain := strings.ToLower(strings.TrimSpace(raw))
+	if domain == "" {
+		return "", nil
+	}
+	if _, err := netip.ParseAddr(domain); err == nil {
+		return "", errors.New("xray: public_domain must be a domain name, not an IP literal")
+	}
+	if err := validateExternalHostname(domain); err != nil {
+		return "", fmt.Errorf("xray: invalid public_domain: %w", err)
+	}
+	return domain, nil
+}
+
 // CollectClusterIPs extracts all valid public IPv4/IPv6 addresses from cluster nodes
 // (unmapped and deduplicated) for external REALITY destination validation.
 func CollectClusterIPs(nodes []NodeConfig) []netip.Addr {

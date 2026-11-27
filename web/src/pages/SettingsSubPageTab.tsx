@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState, type FormEvent, type RefObject } from "react";
 import type { WaygateApiClient } from "../api/client";
 import type { SubscriptionPageSettingsDTO } from "../api/types";
-import { EyeIcon, UndoIcon } from "../components/Icons";
+import { AlertIcon, EyeIcon, UndoIcon } from "../components/Icons";
+import { Select } from "../components/Select";
 import { StatusBanners } from "../components/StatusBanners";
-import { useI18n } from "../i18n";
+import { useI18n, type I18nKey } from "../i18n";
 
 const SUPPORTED_APPS: Array<{ id: string; label: string }> = [
   { id: "happ", label: "Happ" },
@@ -14,15 +15,42 @@ const SUPPORTED_APPS: Array<{ id: string; label: string }> = [
   { id: "clash", label: "Clash / Mihomo" }
 ];
 
-const TEMPLATE_VARIABLES = [
-  "{{.Title}}",
-  "{{.Username}}",
-  "{{.SubscriptionName}}",
-  "{{.TrafficSummary}}",
-  "{{.ExpirySummary}}",
-  "{{.SubscriptionURL}}",
-  "{{.QRSVG}}"
+const TEMPLATE_VARIABLES: Array<{ token: string; labelKey: I18nKey }> = [
+  { token: "{{.Title}}", labelKey: "settings.subPage.varTitle" },
+  { token: "{{.Username}}", labelKey: "settings.subPage.varUsername" },
+  { token: "{{.SubscriptionName}}", labelKey: "settings.subPage.varSubscriptionName" },
+  { token: "{{.TrafficSummary}}", labelKey: "settings.subPage.varTrafficSummary" },
+  { token: "{{.ExpirySummary}}", labelKey: "settings.subPage.varExpirySummary" },
+  { token: "{{.SubscriptionURL}}", labelKey: "settings.subPage.varSubscriptionUrl" },
+  { token: "{{.QRSVG}}", labelKey: "settings.subPage.varQrSvg" }
 ];
+
+const STARTER_HTML_TEMPLATE = `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>{{.Title}}</title>
+  <style>
+    body { font-family: system-ui, sans-serif; max-width: 560px; margin: 32px auto; padding: 0 16px; }
+    .card { border: 1px solid #cbd5e1; border-radius: 12px; padding: 20px; }
+    code { word-break: break-all; }
+  </style>
+</head>
+<body>
+  <main class="card">
+    <h1>{{.Title}}</h1>
+    <p>{{.Username}} · {{.SubscriptionName}}</p>
+    <p>Traffic: {{.TrafficSummary}} · Expiry: {{.ExpirySummary}}</p>
+    {{if .IsActive}}
+    <p><code>{{.SubscriptionURL}}</code></p>
+    <div>{{.QRSVG}}</div>
+    {{else}}
+    <p>{{.InactiveNotice}}</p>
+    {{end}}
+  </main>
+</body>
+</html>`;
 
 function emptySubPageSettings(): SubscriptionPageSettingsDTO {
   return {
@@ -98,51 +126,60 @@ function SubPageBrandingFields({
       <div className="wg-form-row">
         <div className="wg-field">
           <label htmlFor="wg-sp-lang">{t("settings.subPage.defaultLang")}</label>
-          <select
+          <Select
             id="wg-sp-lang"
-            className="wg-select"
             value={form.default_lang}
-            onChange={(e) =>
-              onChange({ ...form, default_lang: e.target.value as "en" | "ru" })
-            }
-          >
-            <option value="en">English</option>
-            <option value="ru">Русский</option>
-          </select>
+            options={[
+              { value: "en", label: "English" },
+              { value: "ru", label: "Русский" }
+            ]}
+            onChange={(val) => onChange({ ...form, default_lang: val as "en" | "ru" })}
+          />
         </div>
         <div className="wg-field">
           <label htmlFor="wg-sp-theme">{t("settings.subPage.defaultTheme")}</label>
-          <select
+          <Select
             id="wg-sp-theme"
-            className="wg-select"
             value={form.default_theme}
-            onChange={(e) =>
+            options={[
+              { value: "system", label: t("settings.subPage.themeSystem") },
+              { value: "dark", label: t("settings.subPage.themeDark") },
+              { value: "light", label: t("settings.subPage.themeLight") }
+            ]}
+            onChange={(val) =>
               onChange({
                 ...form,
-                default_theme: e.target.value as "system" | "dark" | "light"
+                default_theme: val as "system" | "dark" | "light"
               })
             }
-          >
-            <option value="system">{t("settings.subPage.themeSystem")}</option>
-            <option value="dark">{t("settings.subPage.themeDark")}</option>
-            <option value="light">{t("settings.subPage.themeLight")}</option>
-          </select>
+          />
         </div>
       </div>
 
-      <div className="wg-field">
-        <label>{t("settings.subPage.enabledApps")}</label>
-        <div className="wg-btn-group">
-          {SUPPORTED_APPS.map((app) => (
-            <label key={app.id} className="wg-checkbox wg-chip-check">
-              <input
-                type="checkbox"
-                checked={form.enabled_apps.includes(app.id)}
-                onChange={() => onToggleApp(app.id)}
-              />
-              {app.label}
-            </label>
-          ))}
+      <div className="wg-subpage-section">
+        <div className="wg-field">
+          <h4 className="wg-subpage-section-title">{t("settings.subPage.enabledApps")}</h4>
+          <span className="wg-field-hint">{t("settings.subPage.enabledAppsHint")}</span>
+        </div>
+        <div className="wg-app-grid">
+          {SUPPORTED_APPS.map((app) => {
+            const checked = form.enabled_apps.includes(app.id);
+            const isLastChecked = checked && form.enabled_apps.length <= 1;
+            return (
+              <label
+                key={app.id}
+                className={`wg-checkbox wg-app-pill ${checked ? "is-checked" : ""} ${isLastChecked ? "is-locked" : ""}`.trim()}
+              >
+                <input
+                  type="checkbox"
+                  checked={checked}
+                  disabled={isLastChecked}
+                  onChange={() => onToggleApp(app.id)}
+                />
+                {app.label}
+              </label>
+            );
+          })}
         </div>
       </div>
     </>
@@ -162,42 +199,77 @@ function SubPageTemplateEditor({
 }) {
   const { t } = useI18n();
   return (
-    <>
+    <div className="wg-subpage-section">
+      <h4 className="wg-subpage-section-title">{t("settings.subPage.sectionCustomHtml")}</h4>
+      {form.using_template_file ? (
+        <div className="wg-banner wg-banner-info" role="status">
+          <div className="wg-banner-content">
+            <AlertIcon size={16} />
+            <span>{t("settings.subPage.usingTemplateFileInfo")}</span>
+          </div>
+        </div>
+      ) : null}
       <label className="wg-checkbox">
         <input
           type="checkbox"
           checked={form.custom_template_enabled}
-          onChange={(e) => onChange({ ...form, custom_template_enabled: e.target.checked })}
+          onChange={(e) => {
+            const nextEnabled = e.target.checked;
+            onChange({
+              ...form,
+              custom_template_enabled: nextEnabled,
+              custom_template_html:
+                nextEnabled && !form.custom_template_html.trim()
+                  ? STARTER_HTML_TEMPLATE
+                  : form.custom_template_html
+            });
+          }}
         />
         {t("settings.subPage.customTemplateToggle")}
       </label>
+      <span className="wg-field-hint">{t("settings.subPage.customTemplateDesc")}</span>
 
-      <div className="wg-field">
-        <div className="wg-small wg-muted" style={{ marginBottom: 4 }}>
-          {t("settings.subPage.customTemplateHint")}
-        </div>
-        <div className="wg-kv" style={{ marginBottom: 6 }}>
-          {TEMPLATE_VARIABLES.map((varName) => (
+      {form.custom_template_enabled ? (
+        <div className="wg-field" style={{ marginTop: 4 }}>
+          <div className="wg-template-toolbar">
+            <span className="wg-small wg-muted">
+              {t("settings.subPage.customTemplateHint")}
+            </span>
             <button
-              key={varName}
               type="button"
-              className="wg-btn wg-btn-sm wg-mono"
-              onClick={() => onInsertVariable(varName)}
+              className="wg-btn wg-btn-sm"
+              onClick={() =>
+                onChange({ ...form, custom_template_html: STARTER_HTML_TEMPLATE })
+              }
             >
-              {varName}
+              {t("settings.subPage.loadStarterBtn")}
             </button>
-          ))}
+          </div>
+          <div className="wg-var-chips" style={{ marginBottom: 4 }}>
+            {TEMPLATE_VARIABLES.map((v) => (
+              <button
+                key={v.token}
+                type="button"
+                className="wg-var-btn"
+                title={v.token}
+                onClick={() => onInsertVariable(v.token)}
+              >
+                <span>{t(v.labelKey)}</span>
+                <code>{v.token}</code>
+              </button>
+            ))}
+          </div>
+          <label htmlFor="wg-sp-html">{t("settings.subPage.customTemplateLabel")}</label>
+          <textarea
+            ref={textareaRef}
+            id="wg-sp-html"
+            className="wg-textarea wg-mono wg-code-editor"
+            value={form.custom_template_html}
+            onChange={(e) => onChange({ ...form, custom_template_html: e.target.value })}
+          />
         </div>
-        <label htmlFor="wg-sp-html">{t("settings.subPage.customTemplateLabel")}</label>
-        <textarea
-          ref={textareaRef}
-          id="wg-sp-html"
-          className="wg-textarea wg-mono wg-code-editor"
-          value={form.custom_template_html}
-          onChange={(e) => onChange({ ...form, custom_template_html: e.target.value })}
-        />
-      </div>
-    </>
+      ) : null}
+    </div>
   );
 }
 
@@ -242,6 +314,11 @@ function useSubPageLoader(
   return { form, setForm, loading, error, setError };
 }
 
+function stripPreviewScripts(html: string): string {
+  // Scripts never execute inside sandbox=""; stripping inert <script> blocks avoids noisy browser sandbox errors.
+  return html.replace(/<script\b[^>]*>[\s\S]*?<\/script\s*>/gi, "");
+}
+
 function SubPagePreviewCard({
   previewHtml,
   onClose
@@ -264,7 +341,7 @@ function SubPagePreviewCard({
       <iframe
         className="wg-preview-frame"
         sandbox=""
-        srcDoc={previewHtml}
+        srcDoc={stripPreviewScripts(previewHtml)}
         title={t("settings.subPage.previewTitle")}
       />
     </section>
@@ -317,7 +394,7 @@ function buildSubPagePayload(form: SubscriptionPageSettingsDTO) {
     default_theme: form.default_theme,
     enabled_apps: form.enabled_apps,
     custom_template_enabled: form.custom_template_enabled,
-    custom_template_html: form.custom_template_html
+    custom_template_html: form.custom_template_enabled ? form.custom_template_html : ""
   };
 }
 
@@ -340,12 +417,21 @@ export function SettingsSubPageTab({
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
 
   function toggleApp(appId: string) {
-    setForm((prev) => ({
-      ...prev,
-      enabled_apps: prev.enabled_apps.includes(appId)
-        ? prev.enabled_apps.filter((id) => id !== appId)
-        : [...prev.enabled_apps, appId]
-    }));
+    setForm((prev) => {
+      if (prev.enabled_apps.includes(appId)) {
+        if (prev.enabled_apps.length <= 1) {
+          return prev;
+        }
+        return {
+          ...prev,
+          enabled_apps: prev.enabled_apps.filter((id) => id !== appId)
+        };
+      }
+      return {
+        ...prev,
+        enabled_apps: [...prev.enabled_apps, appId]
+      };
+    });
   }
 
   function insertVariable(token: string) {
@@ -359,6 +445,7 @@ export function SettingsSubPageTab({
     }
     const start = el.selectionStart;
     const end = el.selectionEnd;
+    const nextCursor = start + token.length;
     setForm((prev) => ({
       ...prev,
       custom_template_html:
@@ -366,6 +453,12 @@ export function SettingsSubPageTab({
         token +
         prev.custom_template_html.slice(end)
     }));
+    if (typeof requestAnimationFrame === "function") {
+      requestAnimationFrame(() => {
+        el.focus();
+        el.setSelectionRange(nextCursor, nextCursor);
+      });
+    }
   }
 
   async function handleSave(event: FormEvent) {

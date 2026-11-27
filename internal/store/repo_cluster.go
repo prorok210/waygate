@@ -81,15 +81,15 @@ func prepareNewNode(n *Node) error {
 func insertNodeTx(ctx context.Context, tx *sql.Tx, n *Node) (int64, error) {
 	res, err := tx.ExecContext(ctx, `
 		INSERT INTO nodes(
-			name, role, agent_addr, public_ipv4, public_ipv6,
+			name, role, agent_addr, public_ipv4, public_ipv6, public_domain,
 			reality_mode, reality_sni, reality_dest, cover_tls_port,
 			exit_sni_mux, direct_port, transit_port, relay_slot_ports_json,
 			client_transport, target_exit_node_id,
 			reality_private_key_enc, reality_public_key, reality_short_id,
 			host_label_base, enabled, last_seen_at, last_xray_version,
 			last_config_hash, last_error, created_at, updated_at
-		) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		n.Name, n.Role, n.AgentAddr, n.PublicIPv4, n.PublicIPv6,
+		) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		n.Name, n.Role, n.AgentAddr, n.PublicIPv4, n.PublicIPv6, n.PublicDomain,
 		n.RealityMode, n.RealitySNI, n.RealityDest, n.CoverTLSPort,
 		boolToInt(n.ExitSNIMux), n.DirectPort, n.TransitPort, n.RelaySlotPortsJSON,
 		n.ClientTransport, nullInt64(n.TargetExitNodeID),
@@ -140,7 +140,7 @@ func (s *Store) CreateNode(ctx context.Context, n *Node) error {
 }
 
 const nodeSelectColumns = `
-	id, name, role, agent_addr, public_ipv4, public_ipv6,
+	id, name, role, agent_addr, public_ipv4, public_ipv6, public_domain,
 	reality_mode, reality_sni, reality_dest, cover_tls_port,
 	exit_sni_mux, direct_port, transit_port, relay_slot_ports_json,
 	client_transport, target_exit_node_id,
@@ -159,7 +159,7 @@ func scanNode(scanner interface{ Scan(...any) error }) (*Node, error) {
 		updatedRaw   string
 	)
 	if err := scanner.Scan(
-		&n.ID, &n.Name, &n.Role, &n.AgentAddr, &n.PublicIPv4, &n.PublicIPv6,
+		&n.ID, &n.Name, &n.Role, &n.AgentAddr, &n.PublicIPv4, &n.PublicIPv6, &n.PublicDomain,
 		&n.RealityMode, &n.RealitySNI, &n.RealityDest, &n.CoverTLSPort,
 		&muxInt, &n.DirectPort, &n.TransitPort, &n.RelaySlotPortsJSON,
 		&n.ClientTransport, &targetExitID,
@@ -291,7 +291,7 @@ func (s *Store) UpdateNode(ctx context.Context, n *Node) error {
 
 	res, err := tx.ExecContext(ctx, `
 		UPDATE nodes SET
-			name = ?, role = ?, agent_addr = ?, public_ipv4 = ?, public_ipv6 = ?,
+			name = ?, role = ?, agent_addr = ?, public_ipv4 = ?, public_ipv6 = ?, public_domain = ?,
 			reality_mode = ?, reality_sni = ?, reality_dest = ?, cover_tls_port = ?,
 			exit_sni_mux = ?, direct_port = ?, transit_port = ?, relay_slot_ports_json = ?,
 			client_transport = ?, target_exit_node_id = ?,
@@ -299,7 +299,7 @@ func (s *Store) UpdateNode(ctx context.Context, n *Node) error {
 			host_label_base = ?, enabled = ?, last_seen_at = ?, last_xray_version = ?,
 			last_config_hash = ?, last_error = ?, updated_at = ?
 		WHERE id = ?`,
-		n.Name, n.Role, n.AgentAddr, n.PublicIPv4, n.PublicIPv6,
+		n.Name, n.Role, n.AgentAddr, n.PublicIPv4, n.PublicIPv6, n.PublicDomain,
 		n.RealityMode, n.RealitySNI, n.RealityDest, n.CoverTLSPort,
 		boolToInt(n.ExitSNIMux), n.DirectPort, n.TransitPort, n.RelaySlotPortsJSON,
 		n.ClientTransport, nullInt64(n.TargetExitNodeID),

@@ -105,9 +105,9 @@ func sampleTemplateData(active bool) HTMLTemplateData {
 		Subtitle:          "Personal VPN Access",
 		SupportURL:        "https://support.example.com",
 		Announcement:      "Maintenance window on Sunday 02:00 UTC.",
-		Username:          "preview-user",
-		OwnerDisplayName:  "Preview User",
-		SubscriptionName:  "Primary Device",
+		Username:          "alex",
+		OwnerDisplayName:  "Alex",
+		SubscriptionName:  "iPhone",
 		Status:            string(StatusActive),
 		IsActive:          active,
 		TrafficUsedBytes:  25 * 1024 * 1024 * 1024,
@@ -211,9 +211,9 @@ func RenderPreviewHTML(cfg PageConfig, sampleURL string) (string, string, error)
 	now := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
 	exp := now.Add(30 * 24 * time.Hour)
 	sampleProfile := &Profile{
-		Username:            "preview-user",
-		OwnerDisplayName:    "Preview User",
-		SubscriptionName:    "Primary Device",
+		Username:            "alex",
+		OwnerDisplayName:    "Alex",
+		SubscriptionName:    "iPhone",
 		VLESSUUID:           "00000000-0000-4000-8000-000000000001",
 		Status:              StatusActive,
 		TrafficUsedBytes:    25 * 1024 * 1024 * 1024,

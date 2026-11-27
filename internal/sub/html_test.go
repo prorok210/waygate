@@ -39,12 +39,15 @@ func TestRenderHTML_ActiveSelfContainedPage(t *testing.T) {
 		`href="streisand://import/https://sub.example.com/s/test_sub_token_00001"`,
 		`href="shadowrocket://add/sub://`,
 		"Happ, v2rayNG, Hiddify, Streisand, and Mihomo/Clash",
-		"Relay 1",
-		"Exit IPv6",
+		`data-en="Account:"`,
 	}
 	for _, want := range requiredSnippets {
 		assert.Contains(t, htmlOut, want)
 	}
+
+	// Default subscription page must not expose the noisy Available Nodes list.
+	assert.NotContains(t, htmlOut, "Available Nodes")
+	assert.NotContains(t, htmlOut, "Доступные узлы")
 
 	assert.Contains(t, htmlOut, ">Install one of the recommended apps for iOS.</li>")
 	assert.NotContains(t, htmlOut, ">1. ")

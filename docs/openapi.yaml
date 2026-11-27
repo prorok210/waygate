@@ -3162,6 +3162,7 @@ components:
         - agent_addr
         - public_ipv4
         - public_ipv6
+        - public_domain
         - reality_mode
         - reality_sni
         - reality_dest
@@ -3204,6 +3205,10 @@ components:
           type: string
           description: Public IPv6 address or empty string when unset.
           example: "2001:db8::10"
+        public_domain:
+          type: string
+          description: Optional public DNS hostname used as the subscription endpoint host instead of raw IP addresses when set.
+          example: exit.example.com
         reality_mode:
           $ref: "#/components/schemas/RealityMode"
         reality_sni:
@@ -3312,6 +3317,10 @@ components:
         public_ipv6:
           type: string
           example: "2001:db8::10"
+        public_domain:
+          type: string
+          description: Optional public DNS hostname used as the subscription endpoint host instead of raw IP addresses.
+          example: exit.example.com
         reality_mode:
           $ref: "#/components/schemas/RealityMode"
         reality_sni:
@@ -3390,6 +3399,8 @@ components:
         public_ipv4:
           type: string
         public_ipv6:
+          type: string
+        public_domain:
           type: string
         reality_mode:
           $ref: "#/components/schemas/RealityMode"

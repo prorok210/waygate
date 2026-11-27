@@ -8,6 +8,7 @@ import {
   PlusIcon,
   QrIcon
 } from "../components/Icons";
+import { Select } from "../components/Select";
 import { useI18n } from "../i18n";
 import { calcUsagePercent, formatBytes, formatDateTime } from "../utils/format";
 import {
@@ -55,31 +56,32 @@ export function UsersFilterBar(props: {
         onChange={(e) => props.onSearchChange(e.target.value)}
         placeholder={t("users.searchPlaceholder")}
       />
-      <select
-        aria-label={t("users.filterStatusAria")}
-        className="wg-select"
+      <Select
+        ariaLabel={t("users.filterStatusAria")}
+        autoWidth
         value={props.statusFilter}
-        onChange={(e) => props.onStatusChange(e.target.value)}
-      >
-        <option value="all">{t("users.allStatuses")}</option>
-        <option value="active">{t("users.status_active")}</option>
-        <option value="disabled">{t("users.status_disabled")}</option>
-        <option value="expired">{t("users.status_expired")}</option>
-        <option value="limited">{t("users.status_limited")}</option>
-      </select>
-      <select
-        aria-label={t("users.filterEgressAria")}
-        className="wg-select"
+        options={[
+          { value: "all", label: t("users.allStatuses") },
+          { value: "active", label: t("users.status_active") },
+          { value: "disabled", label: t("users.status_disabled") },
+          { value: "expired", label: t("users.status_expired") },
+          { value: "limited", label: t("users.status_limited") }
+        ]}
+        onChange={props.onStatusChange}
+      />
+      <Select
+        ariaLabel={t("users.filterEgressAria")}
+        autoWidth
         value={props.slotFilter}
-        onChange={(e) => props.onSlotChange(e.target.value)}
-      >
-        <option value="all">{t("users.allRoutes")}</option>
-        {props.availableSlots.map((slotNum) => (
-          <option key={slotNum} value={String(slotNum)}>
-            {resolveEgressRouteLabel(slotNum, props.slots, t)}
-          </option>
-        ))}
-      </select>
+        options={[
+          { value: "all", label: t("users.allRoutes") },
+          ...props.availableSlots.map((slotNum) => ({
+            value: String(slotNum),
+            label: resolveEgressRouteLabel(slotNum, props.slots, t)
+          }))
+        ]}
+        onChange={props.onSlotChange}
+      />
     </div>
   );
 }

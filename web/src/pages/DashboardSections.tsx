@@ -6,6 +6,7 @@ import type {
   NodeSummaryMetric
 } from "../api/types";
 import { AlertIcon, RefreshIcon, SettingsIcon } from "../components/Icons";
+import { Select } from "../components/Select";
 import { TimeSeriesChart } from "../components/TimeSeriesChart";
 import { useI18n } from "../i18n";
 import { formatBps, formatBytes, formatDateTime, formatPercent } from "../utils/format";
@@ -235,23 +236,22 @@ export function SummaryTrafficCard({
           <p className="wg-card-subtitle">{t("dashboard.trafficChartSubtitle")}</p>
         </div>
         {nodes.length > 0 ? (
-          <select
-            aria-label={t("monitoring.selectNode")}
-            className="wg-select wg-select-auto"
-            value={selectedNodeId ?? ""}
-            onChange={(e) => {
-              const id = Number(e.target.value);
+          <Select
+            ariaLabel={t("monitoring.selectNode")}
+            autoWidth
+            value={selectedNodeId !== null ? String(selectedNodeId) : ""}
+            options={nodes.map((n) => ({
+              value: String(n.node_id),
+              label: n.name,
+              badge: n.role
+            }))}
+            onChange={(val) => {
+              const id = Number(val);
               if (Number.isFinite(id) && id > 0) {
                 onSelectNode(id);
               }
             }}
-          >
-            {nodes.map((n) => (
-              <option key={n.node_id} value={n.node_id}>
-                {n.name} ({n.role})
-              </option>
-            ))}
-          </select>
+          />
         ) : null}
       </div>
       <TimeSeriesChart

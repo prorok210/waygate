@@ -3861,7 +3861,15 @@ func TestWaveEThreeEntityAdminsSlotsProvidersAndSettings(t *testing.T) {
 			"default_exit_label":   "Exit",
 		}, sess).Code, "expected 400 for sub_prefix=%q", badPrefix)
 	}
-	for _, badBaseURL := range []string{"http://127.0.0.1:8091", "http://198.51.100.10", "http://sub.example.com"} {
+	for _, badBaseURL := range []string{
+		"http://127.0.0.1:8091",
+		"http://198.51.100.10",
+		"http://sub.example.com",
+		"https://sub.example.com:",
+		"https://sub.example.com.",
+		"https://[2001:db8::10]:",
+		"\r\nhttps://sub.example.com",
+	} {
 		require.Equal(t, http.StatusBadRequest, env.doReq(http.MethodPut, "/api/v1/settings/general", map[string]any{
 			"profile_title":        "Prod",
 			"profile_update_hours": 12,
@@ -3869,7 +3877,7 @@ func TestWaveEThreeEntityAdminsSlotsProvidersAndSettings(t *testing.T) {
 			"sub_prefix":           "/s",
 			"default_relay_label":  "Relay",
 			"default_exit_label":   "Exit",
-		}, sess).Code, "expected 400 for sub_base_url=%s", badBaseURL)
+		}, sess).Code, "expected 400 for sub_base_url=%q", badBaseURL)
 	}
 
 	genPut := env.doReq(http.MethodPut, "/api/v1/settings/general", map[string]any{
@@ -3964,6 +3972,69 @@ func TestWaveEThreeEntityAdminsSlotsProvidersAndSettings(t *testing.T) {
 	require.NoError(t, json.Unmarshal(resetRec.Body.Bytes(), &spDTO))
 	assert.True(t, spDTO.UsingTemplateFile)
 	assert.Empty(t, spDTO.CustomTemplateHTML)
+
+	// Clearing sub_base_url to empty string switches to auto-detect (not placeholder) and keeps Subscription Page preview working.
+	clearGenRec := env.doReq(http.MethodPut, "/api/v1/settings/general", map[string]any{
+		"profile_title":        "Waygate Auto",
+		"profile_update_hours": 12,
+		"sub_base_url":         "",
+		"sub_prefix":           "/join",
+		"default_relay_label":  "R",
+		"default_exit_label":   "E",
+	}, sess)
+	require.Equal(t, http.StatusOK, clearGenRec.Code)
+	require.NoError(t, json.Unmarshal(clearGenRec.Body.Bytes(), &genDTO))
+	assert.False(t, genDTO.SubBaseURLPlaceholder, "empty sub_base_url is auto-detect mode, not a placeholder")
+	emptyBasePrevRec := env.doReq(http.MethodPost, "/api/v1/settings/subscription-page/preview", map[string]any{}, sess)
+	require.Equal(t, http.StatusOK, emptyBasePrevRec.Code)
+	var emptyBasePrev SubscriptionPagePreviewResponse
+	require.NoError(t, json.Unmarshal(emptyBasePrevRec.Body.Bytes(), &emptyBasePrev))
+	assert.Contains(t, emptyBasePrev.HTML, "https://sub.example.com/join/sample-preview-token")
+	assert.NotEmpty(t, emptyBasePrev.CSP)
+
+	// Node public_domain validation rejects IPs, schemes, ports, control chars, and invalid hostnames on POST and PATCH.
+	for _, badDomain := range []string{"198.51.100.10", "https://relay.example.com", "relay.example.com:443", "localhost", "\r\nrelay.example.com", "relay.example.com\t"} {
+		badCreate := env.doReq(http.MethodPost, "/api/v1/nodes", map[string]any{
+			"name":          "bad-domain-node",
+			"role":          "relay",
+			"agent_addr":    "10.250.0.50:9223",
+			"public_ipv4":   "198.51.100.50",
+			"public_domain": badDomain,
+			"reality_sni":   "relay.example.com",
+		}, sess)
+		require.Equalf(t, http.StatusBadRequest, badCreate.Code, "expected 400 on POST node with public_domain=%q", badDomain)
+	}
+	goodNodeRec := env.doReq(http.MethodPost, "/api/v1/nodes", map[string]any{
+		"name":          "domain-valid-node",
+		"role":          "relay",
+		"agent_addr":    "10.250.0.51:9223",
+		"public_ipv4":   "198.51.100.51",
+		"public_domain": "Relay.Example.COM",
+		"reality_sni":   "relay.example.com",
+	}, sess)
+	require.Equal(t, http.StatusCreated, goodNodeRec.Code)
+	var goodNode NodeDTO
+	require.NoError(t, json.Unmarshal(goodNodeRec.Body.Bytes(), &goodNode))
+	assert.Equal(t, "relay.example.com", goodNode.PublicDomain)
+	for _, badPatchDomain := range []string{"198.51.100.51", "\r\nrelay.example.com", "relay.example.com\t"} {
+		badPatch := env.doReq(http.MethodPatch, "/api/v1/nodes/"+strconv.FormatInt(goodNode.ID, 10), map[string]any{
+			"public_domain": badPatchDomain,
+		}, sess)
+		require.Equalf(t, http.StatusBadRequest, badPatch.Code, "expected 400 on PATCH node with public_domain=%q", badPatchDomain)
+	}
+	// Round-trip parity: any non-empty sub_base_url accepted by PUT /api/v1/settings/general must pass sub.ValidateBaseURL.
+	validSubBaseRec := env.doReq(http.MethodPut, "/api/v1/settings/general", map[string]any{
+		"profile_title":        "Waygate Parity",
+		"profile_update_hours": 12,
+		"sub_base_url":         "https://sub.example.com:8443/",
+		"sub_prefix":           "/join",
+		"default_relay_label":  "R",
+		"default_exit_label":   "E",
+	}, sess)
+	require.Equal(t, http.StatusOK, validSubBaseRec.Code)
+	require.NoError(t, json.Unmarshal(validSubBaseRec.Body.Bytes(), &genDTO))
+	_, subBaseErr := sub.ValidateBaseURL(genDTO.SubBaseURL)
+	require.NoError(t, subBaseErr)
 }
 
 func TestProvidersCatalogAndPluginProviderFlow(t *testing.T) {

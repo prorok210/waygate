@@ -29,6 +29,7 @@ h2{margin:0 0 12px;font-size:1.02rem}
 .muted{color:var(--muted);font-size:0.9rem}
 .meta-row{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
 .pill{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:999px;background:var(--surface);border:1px solid var(--border);font-size:0.82rem;color:var(--muted)}
+.pill strong{color:var(--text);font-weight:600}
 .badge{display:inline-flex;align-items:center;padding:5px 11px;border-radius:999px;font-size:0.78rem;font-weight:700;text-transform:uppercase;letter-spacing:0.04em}
 .badge-active{background:var(--ok-bg);color:var(--ok-fg)}
 .badge-disabled,.badge-expired{background:var(--err-bg);color:var(--err-fg)}
@@ -59,7 +60,6 @@ progress{width:100%;height:10px;margin-top:10px;accent-color:var(--accent)}
 .os-tab.is-active{background:var(--accent);border-color:var(--accent);color:var(--accent-text)}
 .os-panel[hidden]{display:none}
 .steps{margin:12px 0 0;padding-left:20px;display:grid;gap:6px;font-size:0.9rem;color:var(--muted)}
-.endpoints{margin:0;padding-left:18px;display:grid;gap:4px;font-size:0.9rem;color:var(--muted)}
 .compat-note{margin:12px 0 0;font-size:0.85rem;color:var(--muted)}
 .support-row{margin-top:14px;display:flex;justify-content:flex-end}
 `
@@ -93,14 +93,11 @@ const htmlPageTemplate = `<!DOCTYPE html>
         {{- end}}
         {{- if or .OwnerDisplayName .Username .SubscriptionName}}
         <div class="meta-row">
-          {{- if .OwnerDisplayName}}
-          <span class="pill">{{.OwnerDisplayName}}</span>
-          {{- end}}
-          {{- if .Username}}
-          <span class="pill">{{.Username}}</span>
+          {{- if or .OwnerDisplayName .Username}}
+          <span class="pill"><span data-en="Account:" data-ru="Аккаунт:">{{if eq .Lang "ru"}}Аккаунт:{{else}}Account:{{end}}</span> <strong>{{- if and .OwnerDisplayName .Username (ne .OwnerDisplayName .Username)}}{{.OwnerDisplayName}} (@{{.Username}}){{- else if .OwnerDisplayName}}{{.OwnerDisplayName}}{{- else}}{{.Username}}{{- end}}</strong></span>
           {{- end}}
           {{- if .SubscriptionName}}
-          <span class="pill">{{.SubscriptionName}}</span>
+          <span class="pill"><span data-en="Device:" data-ru="Устройство:">{{if eq .Lang "ru"}}Устройство:{{else}}Device:{{end}}</span> <strong>{{.SubscriptionName}}</strong></span>
           {{- end}}
         </div>
         {{- end}}
@@ -202,17 +199,6 @@ const htmlPageTemplate = `<!DOCTYPE html>
     <p class="compat-note" data-en="Note: XHTTP profiles work best with Happ, v2rayNG, Hiddify, Streisand, and Mihomo/Clash. Upstream sing-box does not natively support Xray XHTTP." data-ru="Примечание: профили XHTTP лучше всего работают в Happ, v2rayNG, Hiddify, Streisand и Mihomo/Clash. Оригинальный sing-box не поддерживает Xray XHTTP.">{{if eq .Lang "ru"}}Примечание: профили XHTTP лучше всего работают в Happ, v2rayNG, Hiddify, Streisand и Mihomo/Clash. Оригинальный sing-box не поддерживает Xray XHTTP.{{else}}Note: XHTTP profiles work best with Happ, v2rayNG, Hiddify, Streisand, and Mihomo/Clash. Upstream sing-box does not natively support Xray XHTTP.{{end}}</p>
     {{- end}}
   </section>
-
-  {{- if .EndpointLabels}}
-  <section class="card">
-    <h2 data-en="Available Nodes ({{len .EndpointLabels}})" data-ru="Доступные узлы ({{len .EndpointLabels}})">{{if eq .Lang "ru"}}Доступные узлы ({{len .EndpointLabels}}){{else}}Available Nodes ({{len .EndpointLabels}}){{end}}</h2>
-    <ul class="endpoints">
-      {{- range .EndpointLabels}}
-      <li>{{.}}</li>
-      {{- end}}
-    </ul>
-  </section>
-  {{- end}}
   {{- else}}
   <section class="card">
     <div class="notice{{if eq .Status "limited"}} notice-limited{{end}}" role="status" data-en="{{.InactiveNoticeEN}}" data-ru="{{.InactiveNoticeRU}}">{{.InactiveNotice}}</div>

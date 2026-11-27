@@ -28,6 +28,7 @@ type createNodeRequest struct {
 	AgentAddr         string      `json:"agent_addr"`
 	PublicIPv4        string      `json:"public_ipv4"`
 	PublicIPv6        string      `json:"public_ipv6"`
+	PublicDomain      string      `json:"public_domain"`
 	RealityMode       string      `json:"reality_mode"`
 	RealitySNI        string      `json:"reality_sni"`
 	RealityDest       string      `json:"reality_dest"`
@@ -51,6 +52,7 @@ type patchNodeRequest struct {
 	AgentAddr         *string       `json:"agent_addr"`
 	PublicIPv4        *string       `json:"public_ipv4"`
 	PublicIPv6        *string       `json:"public_ipv6"`
+	PublicDomain      *string       `json:"public_domain"`
 	RealityMode       *string       `json:"reality_mode"`
 	RealitySNI        *string       `json:"reality_sni"`
 	RealityDest       *string       `json:"reality_dest"`
@@ -198,6 +200,7 @@ func buildNodeFromCreateRequest(req createNodeRequest) (*store.Node, error) {
 		AgentAddr:          strings.TrimSpace(req.AgentAddr),
 		PublicIPv4:         strings.TrimSpace(req.PublicIPv4),
 		PublicIPv6:         strings.TrimSpace(req.PublicIPv6),
+		PublicDomain:       req.PublicDomain,
 		RealityMode:        defaultTrimmedString(req.RealityMode, xray.RealityModeSelfSteal),
 		RealitySNI:         strings.TrimSpace(req.RealitySNI),
 		RealityDest:        strings.TrimSpace(req.RealityDest),
@@ -222,6 +225,9 @@ func nodeAuditMeta(node *store.Node) map[string]any {
 		"reality_mode":     node.RealityMode,
 		"client_transport": node.ClientTransport,
 		"enabled":          node.Enabled,
+	}
+	if node.PublicDomain != "" {
+		meta["public_domain"] = node.PublicDomain
 	}
 	if node.TargetExitNodeID != nil {
 		meta["target_exit_node_id"] = *node.TargetExitNodeID
@@ -337,6 +343,7 @@ func applyPatchNodeFields(node *store.Node, req patchNodeRequest) error {
 	applyTrimmedString(&node.AgentAddr, req.AgentAddr)
 	applyTrimmedString(&node.PublicIPv4, req.PublicIPv4)
 	applyTrimmedString(&node.PublicIPv6, req.PublicIPv6)
+	applyPtrValue(&node.PublicDomain, req.PublicDomain)
 	applyTrimmedString(&node.RealityMode, req.RealityMode)
 	applyTrimmedString(&node.RealitySNI, req.RealitySNI)
 	applyTrimmedString(&node.RealityDest, req.RealityDest)
@@ -1067,6 +1074,13 @@ func validateNodePublicIPs(n *store.Node) error {
 			return errors.New("invalid public_ipv6")
 		}
 		n.PublicIPv6 = ip.String()
+	}
+	if n.PublicDomain != "" {
+		domain, err := xray.ValidatePublicDomain(n.PublicDomain)
+		if err != nil {
+			return errors.New("invalid public_domain")
+		}
+		n.PublicDomain = domain
 	}
 	return nil
 }

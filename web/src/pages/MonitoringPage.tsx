@@ -12,15 +12,21 @@ import { useI18n } from "../i18n";
 import {
   buildAlertRulePayload,
   emptyRuleForm,
+  fetchClusterTimeseries,
   refreshDashboardWithSeries,
+  resolveNextMonitoringSelection,
   resolveRefreshedTimeseries,
   ruleToFormState,
+  selectClusterTimeseriesNodeIds,
+  type ClusterTimeseriesData,
+  type MonitoringNodeSelection,
   type RuleFormState
 } from "./dashboardHelpers";
 import {
   AlertEventsCard,
   AlertRuleModal,
   AlertRulesCard,
+  ClusterLoadOverviewCard,
   MonitoringChartsSection
 } from "./MonitoringSections";
 
@@ -28,10 +34,29 @@ interface MonitoringPageProps {
   api: WaygateApiClient;
   initialSummary?: MetricsSummaryDTO | null;
   initialTimeseries?: MetricsTimeseriesDTO | null;
+  initialClusterTimeseries?: ClusterTimeseriesData | null;
   initialRules?: AlertRuleDTO[];
   initialEvents?: AlertEventDTO[];
   initialRuleModalOpen?: boolean;
   onAlertCountChange?: (count: number) => void;
+}
+
+function initialNodeSelection(
+  initialSummary: MetricsSummaryDTO | null,
+  initialTimeseries: MetricsTimeseriesDTO | null,
+  initialClusterTimeseries: ClusterTimeseriesData | null
+): MonitoringNodeSelection {
+  if (initialClusterTimeseries) {
+    return "all";
+  }
+  if (initialTimeseries) {
+    return initialTimeseries.node_id;
+  }
+  const nodes = initialSummary?.nodes ?? [];
+  if (nodes.length > 1) {
+    return "all";
+  }
+  return nodes[0]?.node_id ?? null;
 }
 
 function useMonitoringData(props: MonitoringPageProps) {
@@ -40,24 +65,37 @@ function useMonitoringData(props: MonitoringPageProps) {
     api,
     initialSummary = null,
     initialTimeseries = null,
+    initialClusterTimeseries = null,
     initialRules = [],
     initialEvents = [],
     onAlertCountChange
   } = props;
 
   const [summary, setSummary] = useState<MetricsSummaryDTO | null>(initialSummary);
-  const [selectedNodeId, setSelectedNodeId] = useState<number | null>(
-    initialTimeseries?.node_id ?? initialSummary?.nodes[0]?.node_id ?? null
+  const [selectedNodeId, setSelectedNodeId] = useState<MonitoringNodeSelection>(() =>
+    initialNodeSelection(initialSummary, initialTimeseries, initialClusterTimeseries)
   );
-  const [range, setRange] = useState<TimeseriesRange>(initialTimeseries?.range ?? "1h");
+  const [range, setRange] = useState<TimeseriesRange>(
+    initialClusterTimeseries?.range ?? initialTimeseries?.range ?? "1h"
+  );
   const [timeseries, setTimeseries] = useState<MetricsTimeseriesDTO | null>(initialTimeseries);
+  const [clusterTimeseries, setClusterTimeseries] = useState<ClusterTimeseriesData | null>(
+    initialClusterTimeseries
+  );
   const [rules, setRules] = useState<AlertRuleDTO[]>(initialRules);
   const [events, setEvents] = useState<AlertEventDTO[]>(initialEvents);
   const [eventStateFilter, setEventStateFilter] = useState<string>("all");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const initialClusterIdsKey = selectClusterTimeseriesNodeIds(
+    initialSummary?.nodes ?? []
+  ).join(",");
   const skipSeriesEffectKeyRef = useRef<string | null>(
-    initialTimeseries ? `${initialTimeseries.node_id}:${initialTimeseries.range}` : null
+    initialClusterTimeseries
+      ? `all:${initialClusterTimeseries.range}:${initialClusterIdsKey}`
+      : initialTimeseries
+        ? `${initialTimeseries.node_id}:${initialTimeseries.range}`
+        : null
   );
 
   const applySnapshot = useCallback(
@@ -66,11 +104,7 @@ function useMonitoringData(props: MonitoringPageProps) {
       onAlertCountChange?.(sumRes.active_alerts_count);
       setRules(nextRules);
       setEvents(nextEvents);
-      setSelectedNodeId((prev) =>
-        prev !== null && sumRes.nodes.some((n) => n.node_id === prev)
-          ? prev
-          : (sumRes.nodes[0]?.node_id ?? null)
-      );
+      setSelectedNodeId((prev) => resolveNextMonitoringSelection(prev, sumRes.nodes));
     },
     [onAlertCountChange]
   );
@@ -99,21 +133,37 @@ function useMonitoringData(props: MonitoringPageProps) {
     setLoading(true);
     setError(null);
     try {
+      const currentClusterKey = selectClusterTimeseriesNodeIds(summary?.nodes ?? []).join(",");
       const result = await refreshDashboardWithSeries(api, {
         eventStateFilter,
         selectedNodeId,
-        range
+        range,
+        formatPartialError: (failed, total) =>
+          t("monitoring.partialTimeseriesError", { failed, total })
       });
+      const nextClusterKey = selectClusterTimeseriesNodeIds(result.summary.nodes).join(",");
+      const selectionChanged = result.nextNodeId !== selectedNodeId;
+      const clusterChanged =
+        result.nextNodeId === "all" && nextClusterKey !== currentClusterKey;
+      if (selectionChanged || clusterChanged) {
+        skipSeriesEffectKeyRef.current =
+          result.nextNodeId === "all"
+            ? `all:${range}:${nextClusterKey}`
+            : result.nextNodeId !== null
+              ? `${result.nextNodeId}:${range}`
+              : null;
+      } else {
+        skipSeriesEffectKeyRef.current = null;
+      }
       setSummary(result.summary);
       onAlertCountChange?.(result.summary.active_alerts_count);
       setRules(result.rules);
       setEvents(result.events);
-      if (result.nextNodeId !== selectedNodeId) {
-        skipSeriesEffectKeyRef.current =
-          result.nextNodeId !== null ? `${result.nextNodeId}:${range}` : null;
-      }
       setSelectedNodeId(result.nextNodeId);
       setTimeseries((prev) => resolveRefreshedTimeseries(prev, selectedNodeId, result));
+      if (result.nextNodeId === "all") {
+        setClusterTimeseries(result.clusterTimeseries);
+      }
       if (result.timeseriesError) {
         setError(result.timeseriesError);
       }
@@ -122,7 +172,7 @@ function useMonitoringData(props: MonitoringPageProps) {
     } finally {
       setLoading(false);
     }
-  }, [api, eventStateFilter, onAlertCountChange, range, selectedNodeId, t]);
+  }, [api, eventStateFilter, onAlertCountChange, range, selectedNodeId, summary, t]);
 
   return {
     summary,
@@ -132,6 +182,8 @@ function useMonitoringData(props: MonitoringPageProps) {
     setRange,
     timeseries,
     setTimeseries,
+    clusterTimeseries,
+    setClusterTimeseries,
     rules,
     events,
     eventStateFilter,
@@ -157,10 +209,14 @@ function useMonitoringEffects(
     eventStateFilter,
     range,
     selectedNodeId,
+    setClusterTimeseries,
     setError,
     setTimeseries,
-    skipSeriesEffectKeyRef
+    skipSeriesEffectKeyRef,
+    summary
   } = state;
+
+  const nodeIdsKey = selectClusterTimeseriesNodeIds(summary?.nodes ?? []).join(",");
 
   useEffect(() => {
     if (initialSummary) {
@@ -194,16 +250,35 @@ function useMonitoringEffects(
 
   useEffect(() => {
     if (selectedNodeId === null) {
+      skipSeriesEffectKeyRef.current = null;
       return;
     }
-    const key = `${selectedNodeId}:${range}`;
-    if (skipSeriesEffectKeyRef.current === key) {
-      skipSeriesEffectKeyRef.current = null;
+    const key =
+      selectedNodeId === "all" ? `all:${range}:${nodeIdsKey}` : `${selectedNodeId}:${range}`;
+    const skipKey = skipSeriesEffectKeyRef.current;
+    skipSeriesEffectKeyRef.current = null;
+    if (skipKey === key) {
       return;
     }
     let cancelled = false;
     void (async () => {
       try {
+        if (selectedNodeId === "all") {
+          const ids = nodeIdsKey
+            ? nodeIdsKey
+                .split(",")
+                .map((s) => Number(s))
+                .filter((n) => Number.isFinite(n))
+            : [];
+          const res = await fetchClusterTimeseries(api, ids, range, (failed, total) =>
+            t("monitoring.partialTimeseriesError", { failed, total })
+          );
+          if (!cancelled) {
+            setClusterTimeseries(res.data);
+            setError(res.error);
+          }
+          return;
+        }
         const tsRes = await api.getMetricsTimeseries(selectedNodeId, range);
         if (!cancelled) {
           setError(null);
@@ -218,7 +293,17 @@ function useMonitoringEffects(
     return () => {
       cancelled = true;
     };
-  }, [api, range, selectedNodeId, setError, setTimeseries, skipSeriesEffectKeyRef, t]);
+  }, [
+    api,
+    nodeIdsKey,
+    range,
+    selectedNodeId,
+    setClusterTimeseries,
+    setError,
+    setTimeseries,
+    skipSeriesEffectKeyRef,
+    t
+  ]);
 }
 
 function useAlertRuleActions(
@@ -321,7 +406,10 @@ export function MonitoringPage(props: MonitoringPageProps) {
   );
 
   const nodes = state.summary?.nodes ?? [];
-  const effectiveTimeseries = state.selectedNodeId === null ? null : state.timeseries;
+  const effectiveTimeseries =
+    typeof state.selectedNodeId === "number" ? state.timeseries : null;
+  const effectiveClusterTimeseries =
+    state.selectedNodeId === "all" ? state.clusterTimeseries : null;
 
   return (
     <>
@@ -332,11 +420,20 @@ export function MonitoringPage(props: MonitoringPageProps) {
         onDismissNotice={() => setNotice(null)}
       />
 
+      <ClusterLoadOverviewCard
+        nodes={nodes}
+        selectedNodeId={state.selectedNodeId}
+        loading={state.loading}
+        onRefresh={() => void state.handleRefresh()}
+        onSelectNode={state.setSelectedNodeId}
+      />
+
       <MonitoringChartsSection
         nodes={nodes}
         selectedNodeId={state.selectedNodeId}
         range={state.range}
         timeseries={effectiveTimeseries}
+        clusterTimeseries={effectiveClusterTimeseries}
         loading={state.loading}
         onRefresh={() => void state.handleRefresh()}
         onSelectNode={state.setSelectedNodeId}

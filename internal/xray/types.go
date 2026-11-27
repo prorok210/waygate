@@ -44,6 +44,7 @@ type NodeConfig struct {
 	Role              string // "relay" | "exit"
 	PublicIPv4        string
 	PublicIPv6        string
+	PublicDomain      string
 	RealityMode       string // "self_steal" (default) | "external"
 	RealitySNI        string
 	RealityDest       string

@@ -137,6 +137,7 @@ export interface NodeDTO {
   agent_addr: string;
   public_ipv4: string;
   public_ipv6: string;
+  public_domain: string;
   reality_mode: RealityMode;
   reality_sni: string;
   reality_dest: string;
@@ -165,6 +166,7 @@ export interface NodeCreateInput {
   agent_addr: string;
   public_ipv4?: string;
   public_ipv6?: string;
+  public_domain?: string;
   reality_mode?: RealityMode;
   reality_sni?: string;
   reality_dest?: string;

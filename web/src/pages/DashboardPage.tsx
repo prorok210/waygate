@@ -24,8 +24,8 @@ export interface DashboardNavigateActions {
   toUpstreams: () => void;
   toNodes: () => void;
   toIp: () => void;
+  toAudit: () => void;
   toSettingsGeneral: () => void;
-  toSettingsAudit: () => void;
 }
 
 interface DashboardPageProps {
@@ -190,7 +190,8 @@ export function DashboardPage(props: DashboardPageProps) {
         onDismissNotice={() => setNotice(null)}
       />
 
-      {data.generalSettings?.sub_base_url_placeholder ? (
+      {data.generalSettings?.sub_base_url_placeholder &&
+      data.generalSettings.sub_base_url.trim() !== "" ? (
         <PlaceholderUrlBanner onOpenGeneralSettings={() => nav?.toSettingsGeneral?.()} />
       ) : null}
 
@@ -213,7 +214,7 @@ export function DashboardPage(props: DashboardPageProps) {
         events={data.events}
         audit={data.audit}
         onOpenMonitoring={() => nav?.toMonitoring?.()}
-        onOpenAudit={() => nav?.toSettingsAudit?.()}
+        onOpenAudit={() => nav?.toAudit?.()}
       />
 
       <QuickActionsRow

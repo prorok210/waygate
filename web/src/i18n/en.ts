@@ -58,6 +58,7 @@ export const en = {
     upstreams: "Egress & Upstreams",
     nodes: "Nodes",
     ip: "IP & Providers",
+    audit: "Audit Log",
     settings: "Settings",
     logout: "Sign out",
     twoFaOn: "2FA",
@@ -71,7 +72,25 @@ export const en = {
     upstreams: "Egress & Upstreams",
     nodes: "Nodes",
     ip: "IP & Providers",
+    audit: "Audit Log",
     settings: "Settings"
+  },
+  audit: {
+    title: "Audit Log",
+    subtitle: "Chronological record of operator and automated configuration changes",
+    filterActor: "Actor",
+    filterAction: "Action",
+    filterTargetKind: "Target kind",
+    filterTargetId: "Target ID",
+    applyFilters: "Apply",
+    resetFilters: "Reset",
+    noAudit: "No audit records match the current filters.",
+    loadError: "Failed to load audit log.",
+    colTime: "Time",
+    colActor: "Actor",
+    colAction: "Action",
+    colTarget: "Target",
+    colDetails: "Details"
   },
   auth: {
     title: "Waygate",
@@ -143,6 +162,39 @@ export const en = {
   monitoring: {
     loadError: "Failed to load monitoring data.",
     timeseriesError: "Failed to load time-series metrics.",
+    overviewTitle: "Cluster System Load",
+    overviewSubtitle: "Aggregated CPU, memory, and traffic load across all cluster nodes",
+    kpiFleetStatus: "Fleet Status",
+    kpiFleetOnlineSub: "{{online}} of {{total}} nodes healthy · {{devices}} active devices",
+    kpiFleetDisabledSub: "{{disabled}} disabled",
+    kpiClusterCpu: "Cluster CPU Load",
+    kpiClusterCpuSub: "Peak {{peak}} ({{node}})",
+    kpiClusterRam: "Cluster Memory",
+    kpiClusterRamSub: "{{used}} of {{total}} used",
+    kpiClusterRamPeakSub: "Peak {{peak}} ({{node}})",
+    kpiClusterTraffic: "Total Traffic",
+    kpiClusterTrafficSub: "↓ {{rx}} · ↑ {{tx}}",
+    allNodesOption: "All nodes (Cluster aggregate)",
+    showAllNodesBtn: "Show all nodes",
+    clickNodeHint: "Click a node row to inspect its detailed telemetry charts below",
+    partialTimeseriesError:
+      "Partial cluster telemetry: failed to load {{failed}} of {{total}} nodes.",
+    colCpu: "CPU",
+    colMemory: "Memory",
+    colDisk: "Disk",
+    colTraffic: "Traffic (Rx / Tx)",
+    colDevices: "Devices",
+    loadStatusHealthy: "Normal",
+    loadStatusElevated: "Elevated",
+    loadStatusHigh: "High",
+    loadStatusOffline: "Offline",
+    seriesAvgCpu: "Avg CPU",
+    seriesPeakCpu: "Peak CPU",
+    seriesAvgDisk: "Avg Disk",
+    seriesPeakDisk: "Peak Disk",
+    seriesTotalRx: "Total Rx",
+    seriesTotalTx: "Total Tx",
+    noNodesSummary: "No cluster nodes registered yet.",
     chartsTitle: "Performance Telemetry",
     chartsSubtitle:
       "Select a node and time window to inspect CPU, memory, network, and disk usage",
@@ -326,6 +378,8 @@ export const en = {
     subFormatJson: "JSON Info",
     subQrAlt: "Subscription QR code for {{name}}",
     subQrUnavailable: "QR code unavailable or failed safety validation.",
+    subRelativeUrlWarn:
+      "Subscription Base URL is not set in Settings → General. Links below are relative paths and QR codes will not open in VPN apps until an explicit public HTTPS URL is configured.",
     subNoData: "No subscription details available."
   },
   upstreams: {
@@ -370,10 +424,17 @@ export const en = {
     appliedNotice: "Upstream #{{id}} applied to profile #{{slot}}.",
     deletedNotice: "Upstream #{{id}} removed.",
     createdNotice: 'Upstream "{{name}}" ({{protocol}}) added.',
+    createdLabelWarn:
+      'Upstream "{{name}}" ({{protocol}}) added, but naming the profile failed — you can rename it on the card.',
     slotNumberError: "Target profile number must be >= 1.",
     modalTitle: "Add Upstream Candidate",
-    fieldSlotNumber: "Egress Profile (>= 1)",
-    fieldName: "Name (optional)",
+    fieldTargetProfile: "Egress Profile",
+    createNewProfileOption: "+ Create new egress profile",
+    createNewProfileBadge: "Auto",
+    fieldProfileName: "Profile Name",
+    fieldProfileNamePlaceholder: "e.g. NL Residential",
+    fieldProfileNameHint: "Internal route ID is assigned automatically.",
+    fieldName: "Upstream Name (optional)",
     fieldNamePlaceholder: "NL Residential Exit",
     fieldRawConfig:
       "Connection URI (vless://, vmess://, trojan://, ss://, socks5://, http://) or WireGuard INI",
@@ -419,6 +480,11 @@ export const en = {
     fieldAgentAddr: "Agent Address (Overlay / Loopback)",
     fieldIpv4: "Public IPv4",
     fieldIpv6: "Public IPv6",
+    fieldPublicDomain: "Subscription Domain (optional)",
+    fieldPublicDomainPlaceholder: "relay.example.com",
+    fieldPublicDomainHint:
+      "If set, client subscriptions use this domain as the server host instead of raw IP addresses (point its DNS A/AAAA record to this node).",
+    copyFromSni: "Use SNI",
     fieldRealityMode: "REALITY Mode",
     realitySelfSteal: "Self-steal (Local cover)",
     realityExternal: "External destination",
@@ -604,7 +670,7 @@ export const en = {
       subscriptionPage: "Subscription Page",
       admins: "Admins",
       security: "Account & Security",
-      backupAudit: "Backup & Audit"
+      backup: "Backup"
     },
     general: {
       title: "General Settings",
@@ -612,7 +678,13 @@ export const en = {
       profileTitle: "Profile Title",
       profileUpdateHours: "Client Refresh Interval (hours)",
       subBaseUrl: "Subscription Base URL",
-      subBaseUrlPlaceholder: "sub.example.com",
+      subBaseUrlPlaceholder: "sub.example.com (optional)",
+      subBaseUrlHint:
+        "Public HTTPS URL used to generate client subscription links and QR codes. If left blank, the subscription server derives it from the incoming request Host header.",
+      subBaseUrlAutoInfo:
+        "Auto-detect mode is active: the subscription endpoint derives its URL from each incoming request. Set an explicit public HTTPS URL if you need full links and scannable QR codes in the Admin panel.",
+      useCurrentOrigin: "Use current URL",
+      useCurrentOriginHint: "Only available when the panel is opened over HTTPS.",
       subBaseUrlWarn:
         "Subscription base URL is currently a placeholder. Update it to your public HTTPS endpoint.",
       subPrefix: "Subscription Path Prefix",
@@ -637,8 +709,11 @@ export const en = {
       allowedChatIdsLabel: "Allowed Chat IDs (comma-separated)",
       allowedChatIdsPlaceholder: "123456789, -100987654321",
       allowedChatIdsError: "Allowed Chat IDs must be comma-separated integers.",
+      advancedTitle: "Advanced settings",
       apiBaseUrlLabel: "Telegram API Base URL",
       apiBaseUrlPlaceholder: "api.telegram.org",
+      apiBaseUrlHint:
+        "Leave blank to use the official Telegram API (api.telegram.org). Only needed for a self-hosted Bot API server or HTTPS reverse proxy.",
       sendTest: "Send Test Message",
       sendingTest: "Sending…",
       testSent: "Test notification sent to {{count}} chat(s).",
@@ -650,7 +725,8 @@ export const en = {
     subPage: {
       title: "Subscription Page Branding",
       subtitle:
-        "Customize the public subscription landing page, client apps, and optional HTML template",
+        "Customize the public subscription landing page, client import buttons, and optional HTML template",
+      sectionCustomHtml: "Custom HTML Template",
       pageTitle: "Page Title",
       pageSubtitle: "Subtitle",
       supportUrl: "Support Link",
@@ -662,10 +738,24 @@ export const en = {
       themeSystem: "System",
       themeDark: "Dark",
       themeLight: "Light",
-      enabledApps: "Visible Client Apps",
+      enabledApps: "Quick-Import Buttons",
+      enabledAppsHint:
+        "Controls which one-click import buttons appear on the HTML subscription page. Does not block or restrict any VPN app. At least one button remains active.",
+      usingTemplateFileInfo:
+        "A server-side HTML template file is currently active from config. Enabling Custom HTML below overrides it.",
       customTemplateToggle: "Use Custom HTML Template Override",
-      customTemplateHint: "Insert template variables into your custom HTML:",
+      customTemplateDesc:
+        "Replace the built-in subscription page with your own Go HTML template. Standard responsive layout is used when disabled.",
+      customTemplateHint: "Click a variable to insert it at the cursor:",
+      loadStarterBtn: "Load starter template",
       customTemplateLabel: "Custom HTML Template",
+      varTitle: "Page title",
+      varUsername: "Username",
+      varSubscriptionName: "Device name",
+      varTrafficSummary: "Traffic",
+      varExpirySummary: "Expiry",
+      varSubscriptionUrl: "Sub URL",
+      varQrSvg: "QR code",
       previewBtn: "Preview",
       previewing: "Rendering preview…",
       previewTitle: "Subscription Page Preview",
@@ -773,28 +863,13 @@ export const en = {
       sessionsRevokedOthersNotice: "Revoked {{count}} other session(s).",
       sessionRevokeErr: "Failed to revoke session."
     },
-    backupAudit: {
-      backupTitle: "Database Backup",
-      backupSubtitle:
-        "Download a consistent point-in-time snapshot of the control plane database",
+    backup: {
+      title: "Database Backup",
+      subtitle: "Download a consistent point-in-time snapshot of the control plane database",
       downloadBackup: "Download Backup",
       preparingBackup: "Preparing…",
       backupSuccess: "Backup downloaded ({{filename}}).",
-      backupError: "Failed to download database backup.",
-      auditTitle: "Audit Log",
-      auditSubtitle: "Chronological record of operator and automated configuration changes",
-      filterActor: "Actor",
-      filterAction: "Action",
-      filterTargetKind: "Target kind",
-      filterTargetId: "Target ID",
-      applyFilters: "Apply",
-      noAudit: "No audit records match the current filters.",
-      loadError: "Failed to load audit log.",
-      colTime: "Time",
-      colActor: "Actor",
-      colAction: "Action",
-      colTarget: "Target",
-      colDetails: "Details"
+      backupError: "Failed to download database backup."
     }
   }
 };

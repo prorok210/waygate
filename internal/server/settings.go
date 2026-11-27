@@ -438,11 +438,12 @@ func generalToDTO(gs clustersync.GeneralSettings) GeneralSettingsDTO {
 	}
 }
 
-// IsPlaceholderSubBaseURL reports whether subBaseURL is empty or uses a documentation/placeholder domain.
+// IsPlaceholderSubBaseURL reports whether a non-empty subBaseURL uses a documentation/placeholder domain.
+// Empty subBaseURL is intentional auto-detect mode and is not treated as a placeholder.
 func IsPlaceholderSubBaseURL(subBaseURL string) bool {
 	trimmed := strings.TrimSpace(subBaseURL)
 	if trimmed == "" {
-		return true
+		return false
 	}
 	u, err := url.Parse(trimmed)
 	if err != nil {
@@ -735,7 +736,13 @@ func (m *RuntimeSettingsManager) PreviewSubscriptionPage(_ context.Context, over
 		cfg = *m.CurrentPageConfig()
 	}
 
-	sampleURL := m.BuildSubURL("sample-preview-token")
+	gs := m.CurrentGeneralSettings()
+	sampleURL := ""
+	if strings.TrimSpace(gs.SubBaseURL) != "" {
+		sampleURL = m.BuildSubURL("sample-preview-token")
+	} else if prefix := strings.Trim(strings.TrimSpace(gs.SubPrefix), "/"); prefix != "" {
+		sampleURL = "https://sub.example.com/" + prefix + "/sample-preview-token"
+	}
 	html, csp, err := sub.RenderPreviewHTML(cfg, sampleURL)
 	if err != nil {
 		return SubscriptionPagePreviewResponse{}, fmt.Errorf("%w: %w", errSettingsValidation, err)

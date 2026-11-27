@@ -60,6 +60,7 @@ export const ru: I18nMessages = {
     upstreams: "Маршруты и Upstreams",
     nodes: "Узлы",
     ip: "IP и провайдеры",
+    audit: "Журнал аудита",
     settings: "Настройки",
     logout: "Выйти",
     twoFaOn: "2FA",
@@ -73,7 +74,25 @@ export const ru: I18nMessages = {
     upstreams: "Маршруты выхода и Upstreams",
     nodes: "Узлы кластера",
     ip: "IP-адреса и провайдеры",
+    audit: "Журнал аудита",
     settings: "Настройки"
+  },
+  audit: {
+    title: "Журнал аудита",
+    subtitle: "Хронология действий операторов и автоматических изменений конфигурации",
+    filterActor: "Оператор",
+    filterAction: "Действие",
+    filterTargetKind: "Тип объекта",
+    filterTargetId: "ID объекта",
+    applyFilters: "Применить",
+    resetFilters: "Сбросить",
+    noAudit: "Подходящие записи аудита не найдены.",
+    loadError: "Не удалось загрузить журнал аудита.",
+    colTime: "Время",
+    colActor: "Оператор",
+    colAction: "Действие",
+    colTarget: "Объект",
+    colDetails: "Детали"
   },
   auth: {
     title: "Waygate",
@@ -145,6 +164,40 @@ export const ru: I18nMessages = {
   monitoring: {
     loadError: "Не удалось загрузить данные мониторинга.",
     timeseriesError: "Не удалось загрузить графики метрик.",
+    overviewTitle: "Общая нагрузка системы",
+    overviewSubtitle: "Сводная загрузка CPU, памяти и трафика по всем узлам кластера",
+    kpiFleetStatus: "Состояние узлов",
+    kpiFleetOnlineSub:
+      "{{online}} из {{total}} узлов в работе · {{devices}} активных устройств",
+    kpiFleetDisabledSub: "отключено: {{disabled}}",
+    kpiClusterCpu: "Нагрузка CPU",
+    kpiClusterCpuSub: "Пик {{peak}} ({{node}})",
+    kpiClusterRam: "Использование памяти",
+    kpiClusterRamSub: "Занято {{used}} из {{total}}",
+    kpiClusterRamPeakSub: "Пик {{peak}} ({{node}})",
+    kpiClusterTraffic: "Суммарный трафик",
+    kpiClusterTrafficSub: "↓ {{rx}} · ↑ {{tx}}",
+    allNodesOption: "Все узлы (сводно по кластеру)",
+    showAllNodesBtn: "Показать все узлы",
+    clickNodeHint: "Нажмите на строку узла, чтобы открыть его графики телеметрии ниже",
+    partialTimeseriesError:
+      "Неполные данные телеметрии: не удалось загрузить {{failed}} из {{total}} узлов.",
+    colCpu: "CPU",
+    colMemory: "Память",
+    colDisk: "Диск",
+    colTraffic: "Трафик (Вх / Исх)",
+    colDevices: "Устройства",
+    loadStatusHealthy: "Норма",
+    loadStatusElevated: "Повышена",
+    loadStatusHigh: "Высокая",
+    loadStatusOffline: "Офлайн",
+    seriesAvgCpu: "Средний CPU",
+    seriesPeakCpu: "Пик CPU",
+    seriesAvgDisk: "Средний диск",
+    seriesPeakDisk: "Пик диска",
+    seriesTotalRx: "Всего Вх",
+    seriesTotalTx: "Всего Исх",
+    noNodesSummary: "Узлы кластера пока не добавлены.",
     chartsTitle: "Телеметрия производительности",
     chartsSubtitle: "Выберите узел и период для просмотра загрузки CPU, памяти, сети и диска",
     selectNode: "Выбор узла для графиков",
@@ -327,6 +380,8 @@ export const ru: I18nMessages = {
     subFormatJson: "JSON инфо",
     subQrAlt: "QR-код подписки для {{name}}",
     subQrUnavailable: "QR-код недоступен или отклонён проверкой безопасности.",
+    subRelativeUrlWarn:
+      "Базовый URL подписок не задан в «Настройки → Общие». Ссылки ниже относительные, а QR-код не откроется в VPN-приложениях, пока не указан публичный HTTPS-адрес.",
     subNoData: "Данные подписки отсутствуют."
   },
   upstreams: {
@@ -371,10 +426,17 @@ export const ru: I18nMessages = {
     appliedNotice: "Upstream #{{id}} применён к маршруту #{{slot}}.",
     deletedNotice: "Upstream #{{id}} удалён.",
     createdNotice: "Upstream «{{name}}» ({{protocol}}) добавлен.",
+    createdLabelWarn:
+      "Upstream «{{name}}» ({{protocol}}) добавлен, но не удалось задать имя профиля — его можно переименовать на карточке.",
     slotNumberError: "Номер маршрута должен быть целым числом >= 1.",
     modalTitle: "Добавить Upstream",
-    fieldSlotNumber: "Номер маршрута (>= 1)",
-    fieldName: "Название (опционально)",
+    fieldTargetProfile: "Профиль выхода",
+    createNewProfileOption: "+ Создать новый профиль выхода",
+    createNewProfileBadge: "Авто",
+    fieldProfileName: "Название профиля",
+    fieldProfileNamePlaceholder: "напр. Нидерланды (резидентский)",
+    fieldProfileNameHint: "Внутренний номер маршрута назначается автоматически.",
+    fieldName: "Название upstream (опционально)",
     fieldNamePlaceholder: "NL Residential Exit",
     fieldRawConfig:
       "Ссылка (vless://, vmess://, trojan://, ss://, socks5://, http://) или WireGuard INI",
@@ -420,6 +482,11 @@ export const ru: I18nMessages = {
     fieldAgentAddr: "Адрес агента (приватная сеть)",
     fieldIpv4: "Публичный IPv4",
     fieldIpv6: "Публичный IPv6",
+    fieldPublicDomain: "Домен для подписки (опционально)",
+    fieldPublicDomainPlaceholder: "relay.example.com",
+    fieldPublicDomainHint:
+      "Если указан, в клиентских подписках вместо IP-адреса используется этот домен (направьте его DNS A/AAAA-запись на IP узла).",
+    copyFromSni: "Взять из SNI",
     fieldRealityMode: "Режим REALITY",
     realitySelfSteal: "Локальное прикрытие",
     realityExternal: "Внешний домен",
@@ -606,7 +673,7 @@ export const ru: I18nMessages = {
       subscriptionPage: "Страница подписки",
       admins: "Администраторы",
       security: "Аккаунт и безопасность",
-      backupAudit: "Бэкап и аудит"
+      backup: "Бэкап"
     },
     general: {
       title: "Общие настройки",
@@ -614,7 +681,13 @@ export const ru: I18nMessages = {
       profileTitle: "Название профиля",
       profileUpdateHours: "Интервал обновления у клиентов (часы)",
       subBaseUrl: "Базовый URL подписок",
-      subBaseUrlPlaceholder: "sub.example.com",
+      subBaseUrlPlaceholder: "sub.example.com (опционально)",
+      subBaseUrlHint:
+        "Публичный HTTPS-адрес для генерации клиентских ссылок подписки и QR-кодов. Если оставить пустым, сервер подписок возьмёт домен из заголовка Host входящего запроса.",
+      subBaseUrlAutoInfo:
+        "Включено автоопределение: сервер подписок сам подставит домен из входящего запроса. Укажите явный HTTPS-адрес, если нужны полные ссылки и сканируемые QR-коды в админке.",
+      useCurrentOrigin: "Взять текущий URL",
+      useCurrentOriginHint: "Доступно только при открытии панели по HTTPS.",
       subBaseUrlWarn:
         "Сейчас указан адрес-заглушка. Укажите ваш реальный публичный домен для подписок.",
       subPrefix: "Префикс пути подписки",
@@ -639,8 +712,11 @@ export const ru: I18nMessages = {
       allowedChatIdsLabel: "Разрешённые Chat ID (через запятую)",
       allowedChatIdsPlaceholder: "123456789, -100987654321",
       allowedChatIdsError: "Chat ID должны быть целыми числами через запятую.",
+      advancedTitle: "Дополнительные настройки",
       apiBaseUrlLabel: "Базовый URL API Telegram",
       apiBaseUrlPlaceholder: "api.telegram.org",
+      apiBaseUrlHint:
+        "Оставьте пустым для стандартного Telegram API (api.telegram.org). Меняйте только при использовании локального Bot API-сервера или HTTPS-прокси.",
       sendTest: "Отправить тестовое сообщение",
       sendingTest: "Отправка…",
       testSent: "Тестовое сообщение отправлено (чатов: {{count}}).",
@@ -652,7 +728,8 @@ export const ru: I18nMessages = {
     subPage: {
       title: "Оформление страницы подписки",
       subtitle:
-        "Настройка публичной страницы подписки, доступных приложений и собственного HTML-шаблона",
+        "Настройка публичной страницы подписки, кнопок быстрого импорта и собственного HTML-шаблона",
+      sectionCustomHtml: "Собственный HTML-шаблон",
       pageTitle: "Заголовок страницы",
       pageSubtitle: "Подзаголовок",
       supportUrl: "Ссылка на поддержку",
@@ -664,10 +741,24 @@ export const ru: I18nMessages = {
       themeSystem: "Системная",
       themeDark: "Тёмная",
       themeLight: "Светлая",
-      enabledApps: "Доступные клиентские приложения",
+      enabledApps: "Кнопки быстрого импорта",
+      enabledAppsHint:
+        "Определяет, какие кнопки импорта в один клик показаны на HTML-странице подписки. Не ограничивает работу самих VPN-клиентов. Как минимум одна кнопка остаётся активной.",
+      usingTemplateFileInfo:
+        "Сейчас активен серверный файл HTML-шаблона из конфигурации. Включение собственного HTML ниже переопределит его.",
       customTemplateToggle: "Использовать собственный HTML-шаблон",
-      customTemplateHint: "Нажмите на переменную для вставки в шаблон:",
+      customTemplateDesc:
+        "Полностью заменяет встроенную страницу подписки вашим Go HTML-шаблоном. Если выключено, используется стандартная адаптивная страница.",
+      customTemplateHint: "Нажмите на переменную для вставки в позицию курсора:",
+      loadStarterBtn: "Загрузить базовый шаблон",
       customTemplateLabel: "Собственный HTML-шаблон",
+      varTitle: "Заголовок",
+      varUsername: "Логин",
+      varSubscriptionName: "Устройство",
+      varTrafficSummary: "Трафик",
+      varExpirySummary: "Срок действия",
+      varSubscriptionUrl: "Ссылка подписки",
+      varQrSvg: "QR-код",
       previewBtn: "Предпросмотр",
       previewing: "Формирование…",
       previewTitle: "Предпросмотр страницы подписки",
@@ -777,27 +868,13 @@ export const ru: I18nMessages = {
       sessionsRevokedOthersNotice: "Завершено остальных сессий: {{count}}.",
       sessionRevokeErr: "Не удалось завершить сессию."
     },
-    backupAudit: {
-      backupTitle: "Резервная копия базы данных",
-      backupSubtitle: "Скачивание консистентного снимка базы данных панели управления",
+    backup: {
+      title: "Резервная копия базы данных",
+      subtitle: "Скачивание консистентного снимка базы данных панели управления",
       downloadBackup: "Скачать бэкап",
       preparingBackup: "Подготовка…",
       backupSuccess: "Резервная копия сохранена ({{filename}}).",
-      backupError: "Не удалось скачать резервную копию.",
-      auditTitle: "Журнал аудита",
-      auditSubtitle: "Хронология действий операторов и автоматических изменений конфигурации",
-      filterActor: "Оператор",
-      filterAction: "Действие",
-      filterTargetKind: "Тип объекта",
-      filterTargetId: "ID объекта",
-      applyFilters: "Применить",
-      noAudit: "Подходящие записи аудита не найдены.",
-      loadError: "Не удалось загрузить журнал аудита.",
-      colTime: "Время",
-      colActor: "Оператор",
-      colAction: "Действие",
-      colTarget: "Объект",
-      colDetails: "Детали"
+      backupError: "Не удалось скачать резервную копию."
     }
   }
 };

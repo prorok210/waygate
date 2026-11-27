@@ -591,6 +591,32 @@ func TestBuildSubscriptionEndpointsNamingBlackholeAndSNIMux(t *testing.T) {
 	assert.Equal(t, "ipv4", dualEps[0].Family)
 	assert.Equal(t, "Relay (IPv6)", dualEps[1].Label)
 	assert.Equal(t, "ipv6", dualEps[1].Family)
+
+	// When PublicDomain is configured on a node, subscriptions use the domain instead of raw IPv4/IPv6.
+	domainNodes := []NodeConfig{
+		{Name: "relay-dom", Role: RoleRelay, PublicIPv4: "192.0.2.40", PublicIPv6: "2001:db8::40", PublicDomain: "relay.example.com", RealitySNI: "sni.example.com", RealityPublicKey: "pk", Enabled: true},
+		{Name: "exit-dom", Role: RoleExit, PublicIPv4: "198.51.100.40", PublicDomain: "exit.example.com", RealitySNI: "exit-sni.example.com", RealityPublicKey: "pk", Enabled: true},
+	}
+	domEps := BuildSubscriptionEndpoints(domainNodes, slots, activeUser)
+	require.Len(t, domEps, 2)
+	assert.Equal(t, "Relay", domEps[0].Label)
+	assert.Equal(t, "relay.example.com", domEps[0].Host)
+	assert.Empty(t, domEps[0].Family)
+	assert.Equal(t, "Exit", domEps[1].Label)
+	assert.Equal(t, "exit.example.com", domEps[1].Host)
+	assert.Empty(t, domEps[1].Family)
+
+	// ValidatePublicDomain accepts clean hostnames and rejects IPs, schemes, ports, and invalid labels.
+	normDom, err := ValidatePublicDomain("  Relay.Example.COM ")
+	require.NoError(t, err)
+	assert.Equal(t, "relay.example.com", normDom)
+	emptyDom, err := ValidatePublicDomain("   ")
+	require.NoError(t, err)
+	assert.Empty(t, emptyDom)
+	for _, bad := range []string{"198.51.100.10", "2001:db8::1", "https://relay.example.com", "relay.example.com:443", "localhost", "bad domain.example.com", "\r\nrelay.example.com", "relay.example.com\t"} {
+		_, err := ValidatePublicDomain(bad)
+		require.Errorf(t, err, "ValidatePublicDomain(%q)", bad)
+	}
 }
 
 func TestDeterministicSerializationAndConfigHash(t *testing.T) {

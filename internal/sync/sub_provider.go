@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net/url"
 	"strings"
 	"time"
 
@@ -99,25 +98,23 @@ func NewSubProvider(cfg SubProviderConfig) (*SubProvider, error) {
 
 // NormalizeSubBaseURL validates and normalizes an http/https origin without path,
 // query, fragment, userinfo, or control characters (allowing empty string).
+// Delegates non-empty validation to sub.ValidateBaseURL so Admin/config writes and
+// the subscription listener stay strictly aligned.
 func NormalizeSubBaseURL(raw string) (string, error) {
-	baseURL := strings.TrimRight(strings.TrimSpace(raw), "/")
-	if baseURL == "" {
-		return "", nil
-	}
-	for _, r := range baseURL {
+	for _, r := range raw {
 		if r < 0x20 || r == 0x7f {
 			return "", fmt.Errorf("%w: sub_base_url contains control characters", ErrInvalidConfig)
 		}
 	}
-	u, err := url.Parse(baseURL)
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return "", nil
+	}
+	normalized, err := sub.ValidateBaseURL(trimmed)
 	if err != nil {
-		return "", fmt.Errorf("%w: invalid sub_base_url", ErrInvalidConfig)
+		return "", fmt.Errorf("%w: %w", ErrInvalidConfig, err)
 	}
-	scheme := strings.ToLower(u.Scheme)
-	if (scheme != "http" && scheme != "https") || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || (u.Path != "" && u.Path != "/") {
-		return "", fmt.Errorf("%w: sub_base_url must be a clean http/https origin", ErrInvalidConfig)
-	}
-	return scheme + "://" + u.Host, nil
+	return normalized, nil
 }
 
 // NormalizeSubPrefix validates and normalizes a subscription URL prefix fail-closed,
@@ -325,6 +322,7 @@ func buildSubNodeConfigs(nodes []store.Node, defaultRelayLabel, defaultExitLabel
 			Role:             n.Role,
 			PublicIPv4:       n.PublicIPv4,
 			PublicIPv6:       n.PublicIPv6,
+			PublicDomain:     n.PublicDomain,
 			RealitySNI:       n.RealitySNI,
 			ExitSNIMux:       n.ExitSNIMux,
 			DirectPort:       n.DirectPort,

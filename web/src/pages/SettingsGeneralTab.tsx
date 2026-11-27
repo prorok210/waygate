@@ -7,23 +7,44 @@ import { useI18n } from "../i18n";
 
 function GeneralSettingsForm({
   form,
+  savedSubBaseUrl,
   saving,
   onChange,
   onSubmit
 }: {
   form: GeneralSettingsDTO;
+  savedSubBaseUrl: string;
   saving: boolean;
   onChange: (next: GeneralSettingsDTO) => void;
   onSubmit: (event: FormEvent) => void;
 }) {
   const { t } = useI18n();
+  const currentHttpsOrigin =
+    typeof window !== "undefined" && window.location?.protocol === "https:"
+      ? window.location.origin
+      : "";
+
+  const trimmedSubBaseUrl = form.sub_base_url.trim();
+  const isExplicitPlaceholder =
+    form.sub_base_url_placeholder &&
+    trimmedSubBaseUrl !== "" &&
+    trimmedSubBaseUrl === savedSubBaseUrl.trim();
+  const isAutoDetectMode = trimmedSubBaseUrl === "";
+
   return (
     <form className="wg-form" onSubmit={onSubmit}>
-      {form.sub_base_url_placeholder ? (
+      {isExplicitPlaceholder ? (
         <div className="wg-banner wg-banner-warn" role="status">
           <div className="wg-banner-content">
             <AlertIcon size={16} />
             <span>{t("settings.general.subBaseUrlWarn")}</span>
+          </div>
+        </div>
+      ) : isAutoDetectMode ? (
+        <div className="wg-banner wg-banner-info" role="status">
+          <div className="wg-banner-content">
+            <AlertIcon size={16} />
+            <span>{t("settings.general.subBaseUrlAutoInfo")}</span>
           </div>
         </div>
       ) : null}
@@ -59,14 +80,33 @@ function GeneralSettingsForm({
       <div className="wg-form-row">
         <div className="wg-field">
           <label htmlFor="wg-gen-url">{t("settings.general.subBaseUrl")}</label>
-          <input
-            id="wg-gen-url"
-            className="wg-input wg-mono"
-            required
-            value={form.sub_base_url}
-            onChange={(e) => onChange({ ...form, sub_base_url: e.target.value })}
-            placeholder={t("settings.general.subBaseUrlPlaceholder")}
-          />
+          <div className="wg-field-inline">
+            <input
+              id="wg-gen-url"
+              className="wg-input wg-mono"
+              value={form.sub_base_url}
+              onChange={(e) => onChange({ ...form, sub_base_url: e.target.value })}
+              placeholder={t("settings.general.subBaseUrlPlaceholder")}
+            />
+            <button
+              type="button"
+              className="wg-btn wg-btn-sm"
+              disabled={!currentHttpsOrigin}
+              title={
+                currentHttpsOrigin
+                  ? currentHttpsOrigin
+                  : t("settings.general.useCurrentOriginHint")
+              }
+              onClick={() => {
+                if (currentHttpsOrigin) {
+                  onChange({ ...form, sub_base_url: currentHttpsOrigin });
+                }
+              }}
+            >
+              {t("settings.general.useCurrentOrigin")}
+            </button>
+          </div>
+          <span className="wg-field-hint">{t("settings.general.subBaseUrlHint")}</span>
         </div>
         <div className="wg-field">
           <label htmlFor="wg-gen-prefix">{t("settings.general.subPrefix")}</label>
@@ -133,6 +173,7 @@ export function SettingsGeneralTab({
       default_exit_label: "Exit"
     }
   );
+  const [savedSubBaseUrl, setSavedSubBaseUrl] = useState(initialSettings?.sub_base_url ?? "");
   const [loading, setLoading] = useState(!initialSettings);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -148,6 +189,7 @@ export function SettingsGeneralTab({
         const res = await api.getGeneralSettings();
         if (!cancelled) {
           setForm(res);
+          setSavedSubBaseUrl(res.sub_base_url);
           setError(null);
         }
       } catch (err) {
@@ -180,6 +222,7 @@ export function SettingsGeneralTab({
         default_exit_label: form.default_exit_label.trim()
       });
       setForm(updated);
+      setSavedSubBaseUrl(updated.sub_base_url);
       setNotice(t("settings.general.saveSuccess"));
     } catch (err) {
       setError(err instanceof Error ? err.message : t("settings.general.saveError"));
@@ -209,6 +252,7 @@ export function SettingsGeneralTab({
         ) : (
           <GeneralSettingsForm
             form={form}
+            savedSubBaseUrl={savedSubBaseUrl}
             saving={saving}
             onChange={setForm}
             onSubmit={(e) => void handleSubmit(e)}

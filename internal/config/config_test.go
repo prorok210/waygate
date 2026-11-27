@@ -381,6 +381,9 @@ func TestSubPrefixProbeURLAndOtherFieldValidation(t *testing.T) {
 		"https://admin.internal",
 		"https://sub.example.com/extra",
 		"https://user:pass@sub.example.com",
+		"https://sub.example.com:",
+		"https://sub.example.com.",
+		"https://[2001:db8::10]:",
 	} {
 		c := Default()
 		c.SubBaseURL = bad
