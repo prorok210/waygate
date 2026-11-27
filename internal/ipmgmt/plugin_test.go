@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -16,31 +17,59 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func buildExamplePluginBinaries(t *testing.T, dir string) {
-	t.Helper()
-	vmBin := filepath.Join(dir, "example-vm")
-	cmd := exec.Command("go", "build", "-o", vmBin, "../../cmd/waygate-provider-example")
-	out, err := cmd.CombinedOutput()
-	require.NoError(t, err, "build waygate-provider-example: %s", string(out))
-	require.NoError(t, os.Chmod(vmBin, 0o750))
+var (
+	examplePluginOnce sync.Once
+	examplePluginDir  string
+	examplePluginErr  error
+)
 
-	data, err := os.ReadFile(vmBin)
-	require.NoError(t, err)
-	dnsBin := filepath.Join(dir, "example-dns")
-	require.NoError(t, os.WriteFile(dnsBin, data, 0o750))
-	require.NoError(t, os.Chmod(dnsBin, 0o750))
+func TestMain(m *testing.M) {
+	code := m.Run()
+	if examplePluginDir != "" {
+		_ = os.RemoveAll(examplePluginDir)
+	}
+	os.Exit(code)
+}
+
+func sharedExamplePluginsDir(t *testing.T) string {
+	t.Helper()
+	examplePluginOnce.Do(func() {
+		dir, err := os.MkdirTemp("", "waygate-ipmgmt-plugins-*")
+		if err != nil {
+			examplePluginErr = err
+			return
+		}
+		if err := os.Chmod(dir, 0o750); err != nil {
+			examplePluginErr = err
+			return
+		}
+		for _, name := range []string{"example-vm", "example-dns"} {
+			binPath := filepath.Join(dir, name)
+			cmd := exec.Command("go", "build", "-o", binPath, "../../cmd/waygate-provider-example")
+			if out, bErr := cmd.CombinedOutput(); bErr != nil {
+				examplePluginErr = fmt.Errorf("build %s: %w: %s", name, bErr, string(out))
+				return
+			}
+			if err := os.Chmod(binPath, 0o750); err != nil {
+				examplePluginErr = err
+				return
+			}
+			warm := exec.Command(binPath)
+			warm.Stdin = strings.NewReader(`{"protocol_version":1,"action":"manifest"}`)
+			if out, wErr := warm.CombinedOutput(); wErr != nil {
+				examplePluginErr = fmt.Errorf("warm %s: %w: %s", name, wErr, string(out))
+				return
+			}
+		}
+		examplePluginDir = dir
+	})
+	require.NoError(t, examplePluginErr)
+	return examplePluginDir
 }
 
 func TestRegistryBuiltinsAndPluginLifecycle(t *testing.T) {
 	ctx := context.Background()
-	pluginDir := filepath.Join(t.TempDir(), "providers.d")
-	require.NoError(t, os.MkdirAll(pluginDir, 0o750))
-
-	// Non-executable files and subdirectories inside providers_dir must be ignored cleanly.
-	require.NoError(t, os.WriteFile(filepath.Join(pluginDir, "README.md"), []byte("# docs"), 0o640))
-	require.NoError(t, os.MkdirAll(filepath.Join(pluginDir, "nested-dir"), 0o750))
-
-	buildExamplePluginBinaries(t, pluginDir)
+	pluginDir := sharedExamplePluginsDir(t)
 
 	reg := NewRegistry()
 	require.NoError(t, reg.LoadPluginsDir(ctx, pluginDir))
@@ -120,9 +149,7 @@ func TestRegistryBuiltinsAndPluginLifecycle(t *testing.T) {
 
 func TestRotationManagerWithVMAndDNSPluginsEndToEnd(t *testing.T) {
 	ctx := context.Background()
-	pluginDir := filepath.Join(t.TempDir(), "providers.d")
-	require.NoError(t, os.MkdirAll(pluginDir, 0o750))
-	buildExamplePluginBinaries(t, pluginDir)
+	pluginDir := sharedExamplePluginsDir(t)
 
 	reg := NewRegistry()
 	require.NoError(t, reg.LoadPluginsDir(ctx, pluginDir))
@@ -254,6 +281,20 @@ func TestPluginLoaderSecurityAndCollisions(t *testing.T) {
 		require.ErrorIs(t, NewRegistry().LoadPluginsDir(ctx, dir), ErrInvalidConfig)
 	})
 
+	t.Run("ignores non-executable files and subdirectories", func(t *testing.T) {
+		dirIgnore := filepath.Join(t.TempDir(), "ignore")
+		require.NoError(t, os.MkdirAll(dirIgnore, 0o750))
+		require.NoError(t, os.WriteFile(filepath.Join(dirIgnore, "README.md"), []byte("# docs"), 0o640))
+		require.NoError(t, os.MkdirAll(filepath.Join(dirIgnore, "nested-dir"), 0o750))
+		script := `#!/bin/sh
+echo '{"ok":true,"result":{"protocol_version":1,"kind":"custom-vm","category":"vm","display_name":"Custom VM","capabilities":{"can_allocate_ip":true},"fields":[]}}'
+`
+		require.NoError(t, os.WriteFile(filepath.Join(dirIgnore, "custom-vm"), []byte(script), 0o750))
+		reg := NewRegistry()
+		require.NoError(t, reg.LoadPluginsDir(ctx, dirIgnore))
+		assert.Len(t, reg.ListDescriptors(), 5)
+	})
+
 	t.Run("rejects built-in kind collision and duplicate plugin kind", func(t *testing.T) {
 		dirCollision := filepath.Join(t.TempDir(), "collision")
 		require.NoError(t, os.MkdirAll(dirCollision, 0o750))
@@ -265,10 +306,11 @@ echo '{"ok":true,"result":{"protocol_version":1,"kind":"hetzner","category":"vm"
 
 		dirDup := filepath.Join(t.TempDir(), "dup")
 		require.NoError(t, os.MkdirAll(dirDup, 0o750))
-		buildExamplePluginBinaries(t, dirDup)
-		vmData, err := os.ReadFile(filepath.Join(dirDup, "example-vm"))
-		require.NoError(t, err)
-		require.NoError(t, os.WriteFile(filepath.Join(dirDup, "example-vm-copy"), vmData, 0o750))
+		dupScript := `#!/bin/sh
+echo '{"ok":true,"result":{"protocol_version":1,"kind":"dup-plugin","category":"vm","display_name":"Dup","capabilities":{"can_allocate_ip":true},"fields":[]}}'
+`
+		require.NoError(t, os.WriteFile(filepath.Join(dirDup, "dup-a"), []byte(dupScript), 0o750))
+		require.NoError(t, os.WriteFile(filepath.Join(dirDup, "dup-b"), []byte(dupScript), 0o750))
 		require.ErrorIs(t, NewRegistry().LoadPluginsDir(ctx, dirDup), ErrInvalidConfig)
 	})
 }

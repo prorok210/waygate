@@ -10,8 +10,6 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -759,16 +757,8 @@ func testOpenAPISlotsAndUpstreams(t *testing.T, h *contractHarness) {
 
 func testOpenAPIIPProvidersAndRotations(t *testing.T, h *contractHarness) {
 	t.Helper()
-	pluginDir := filepath.Join(t.TempDir(), "providers.d")
-	require.NoError(t, os.MkdirAll(pluginDir, 0o750))
-	pluginBin := filepath.Join(pluginDir, "example-vm")
-	buildCmd := exec.Command("go", "build", "-o", pluginBin, "../../cmd/waygate-provider-example")
-	out, buildErr := buildCmd.CombinedOutput()
-	require.NoError(t, buildErr, "build example plugin: %s", string(out))
-	require.NoError(t, os.Chmod(pluginBin, 0o750))
-
 	reg := ipmgmt.NewRegistry()
-	require.NoError(t, reg.LoadPluginsDir(context.Background(), pluginDir))
+	require.NoError(t, reg.LoadPluginsDir(context.Background(), sharedServerPluginsDir(t)))
 
 	mockIP := NewMockIPService(t)
 	env := newTestEnv(t, func(cfg *Config) {

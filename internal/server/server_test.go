@@ -41,7 +41,55 @@ var (
 	cachedTestAdminPwd  string
 	cachedTestAdminHash string
 	cachedTestAdminErr  error
+
+	serverPluginOnce sync.Once
+	serverPluginDir  string
+	serverPluginErr  error
 )
+
+func TestMain(m *testing.M) {
+	code := m.Run()
+	if serverPluginDir != "" {
+		_ = os.RemoveAll(serverPluginDir)
+	}
+	os.Exit(code)
+}
+
+func sharedServerPluginsDir(t *testing.T) string {
+	t.Helper()
+	serverPluginOnce.Do(func() {
+		dir, err := os.MkdirTemp("", "waygate-server-plugins-*")
+		if err != nil {
+			serverPluginErr = err
+			return
+		}
+		if err := os.Chmod(dir, 0o750); err != nil {
+			serverPluginErr = err
+			return
+		}
+		for _, name := range []string{"example-vm", "example-dns"} {
+			binPath := filepath.Join(dir, name)
+			cmd := exec.Command("go", "build", "-o", binPath, "../../cmd/waygate-provider-example")
+			if out, bErr := cmd.CombinedOutput(); bErr != nil {
+				serverPluginErr = fmt.Errorf("build %s: %w: %s", name, bErr, string(out))
+				return
+			}
+			if err := os.Chmod(binPath, 0o750); err != nil {
+				serverPluginErr = err
+				return
+			}
+			warm := exec.Command(binPath)
+			warm.Stdin = strings.NewReader(`{"protocol_version":1,"action":"manifest"}`)
+			if out, wErr := warm.CombinedOutput(); wErr != nil {
+				serverPluginErr = fmt.Errorf("warm %s: %w: %s", name, wErr, string(out))
+				return
+			}
+		}
+		serverPluginDir = dir
+	})
+	require.NoError(t, serverPluginErr)
+	return serverPluginDir
+}
 
 // getCachedTestAdminCreds computes a genuine 64 MiB Argon2id password hash once per
 // go test process so newTestEnv can seed SQLite without repeating Argon2id on every test.
@@ -3919,19 +3967,7 @@ func TestWaveEThreeEntityAdminsSlotsProvidersAndSettings(t *testing.T) {
 }
 
 func TestProvidersCatalogAndPluginProviderFlow(t *testing.T) {
-	pluginDir := filepath.Join(t.TempDir(), "providers.d")
-	require.NoError(t, os.MkdirAll(pluginDir, 0o750))
-	vmBin := filepath.Join(pluginDir, "example-vm")
-	buildCmd := exec.Command("go", "build", "-o", vmBin, "../../cmd/waygate-provider-example")
-	out, err := buildCmd.CombinedOutput()
-	require.NoError(t, err, "build example plugin: %s", string(out))
-	require.NoError(t, os.Chmod(vmBin, 0o750))
-
-	binBytes, err := os.ReadFile(vmBin)
-	require.NoError(t, err)
-	dnsBin := filepath.Join(pluginDir, "example-dns")
-	require.NoError(t, os.WriteFile(dnsBin, binBytes, 0o750))
-	require.NoError(t, os.Chmod(dnsBin, 0o750))
+	pluginDir := sharedServerPluginsDir(t)
 
 	reg := ipmgmt.NewRegistry()
 	require.NoError(t, reg.LoadPluginsDir(context.Background(), pluginDir))

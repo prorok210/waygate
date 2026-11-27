@@ -1560,6 +1560,10 @@ func TestAppLoadsProvidersDirAndResolvesPlugins(t *testing.T) {
 	out, err := buildCmd.CombinedOutput()
 	require.NoError(t, err, "build waygate-provider-example: %s", string(out))
 	require.NoError(t, os.Chmod(vmBin, 0o750))
+	warmCmd := exec.Command(vmBin)
+	warmCmd.Stdin = strings.NewReader(`{"protocol_version":1,"action":"manifest"}`)
+	warmOut, warmErr := warmCmd.CombinedOutput()
+	require.NoError(t, warmErr, "warm waygate-provider-example: %s", string(warmOut))
 
 	cfg := config.Default()
 	cfg.DataDir = dataDir
