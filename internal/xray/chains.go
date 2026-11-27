@@ -216,10 +216,13 @@ func validateUniversalNodeRole(node NodeConfig) error {
 }
 
 func validateNodeRecord(n NodeConfig) (validatedNode, error) {
+	if !n.Enabled {
+		return validatedNode{cfg: n}, nil
+	}
 	if err := validateUniversalNodeRole(n); err != nil {
 		return validatedNode{}, err
 	}
-	hasV4, hasV6, err := validateNodeIPs(n)
+	hasV4, hasV6, err := validateOptionalNodeIPs(n)
 	if err != nil {
 		return validatedNode{}, err
 	}
@@ -332,33 +335,8 @@ func validateActiveChain(c ChainConfig, nodesByID map[int64]validatedNode) (vali
 
 	seenNodes := make(map[int64]struct{}, len(hops))
 	for i := range hops {
-		h := &hops[i]
-		if h.HopOrder != i {
-			return validatedChain{}, fmt.Errorf("xray: chain %d hops must have contiguous hop_order 0..%d", c.ID, len(hops)-1)
-		}
-		if _, dup := seenNodes[h.NodeID]; dup {
-			return validatedChain{}, fmt.Errorf("xray: chain %d contains duplicate node_id %d", c.ID, h.NodeID)
-		}
-		seenNodes[h.NodeID] = struct{}{}
-
-		vn, exists := nodesByID[h.NodeID]
-		if !exists {
-			return validatedChain{}, fmt.Errorf("xray: chain %d hop %d references missing node_id %d", c.ID, h.HopOrder, h.NodeID)
-		}
-		if !vn.cfg.Enabled {
-			return validatedChain{}, fmt.Errorf("xray: chain %d hop %d references disabled node %q", c.ID, h.HopOrder, vn.cfg.Name)
-		}
-
-		tf, err := normalizeChainTransitFamily(h.TransitFamily)
-		if err != nil {
-			return validatedChain{}, fmt.Errorf("xray: chain %d hop %d: %w", c.ID, h.HopOrder, err)
-		}
-		h.TransitFamily = tf
-
-		if h.HopOrder > 0 {
-			if err := validateChainTransitHop(*h, vn.cfg, c.ID); err != nil {
-				return validatedChain{}, err
-			}
+		if err := validateChainHopEntry(c.ID, i, len(hops), &hops[i], seenNodes, nodesByID); err != nil {
+			return validatedChain{}, err
 		}
 	}
 
@@ -370,6 +348,44 @@ func validateActiveChain(c ChainConfig, nodesByID map[int64]validatedNode) (vali
 	}
 
 	return validatedChain{cfg: c, hops: hops}, nil
+}
+
+func validateChainHopEntry(
+	chainID int64,
+	idx, totalHops int,
+	h *ChainHopConfig,
+	seenNodes map[int64]struct{},
+	nodesByID map[int64]validatedNode,
+) error {
+	if h.HopOrder != idx {
+		return fmt.Errorf("xray: chain %d hops must have contiguous hop_order 0..%d", chainID, totalHops-1)
+	}
+	if _, dup := seenNodes[h.NodeID]; dup {
+		return fmt.Errorf("xray: chain %d contains duplicate node_id %d", chainID, h.NodeID)
+	}
+	seenNodes[h.NodeID] = struct{}{}
+
+	vn, exists := nodesByID[h.NodeID]
+	if !exists {
+		return fmt.Errorf("xray: chain %d hop %d references missing node_id %d", chainID, h.HopOrder, h.NodeID)
+	}
+	if !vn.cfg.Enabled {
+		return fmt.Errorf("xray: chain %d hop %d references disabled node %q", chainID, h.HopOrder, vn.cfg.Name)
+	}
+
+	tf, err := normalizeChainTransitFamily(h.TransitFamily)
+	if err != nil {
+		return fmt.Errorf("xray: chain %d hop %d: %w", chainID, h.HopOrder, err)
+	}
+	h.TransitFamily = tf
+
+	if h.HopOrder == 0 && !vn.hasV4 && !vn.hasV6 {
+		return fmt.Errorf("xray: chain %d hop 0 node %q must have at least one public IPv4 or IPv6 address", chainID, vn.cfg.Name)
+	}
+	if h.HopOrder > 0 {
+		return validateChainTransitHop(*h, vn.cfg, chainID)
+	}
+	return nil
 }
 
 func normalizeChainTransitFamily(family string) (string, error) {

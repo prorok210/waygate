@@ -809,3 +809,104 @@ func TestBuildSubscriptionEndpointsFromChains(t *testing.T) {
 		assert.NotContains(t, cidr, "::ffff:0:0/")
 	}
 }
+
+func TestGraphDisabledStagingNodeAndWG0OnlyDownstreamHop(t *testing.T) {
+	entry := makeUniversalNode(t, 1, "entry", "192.0.2.10", "")
+	entry.WGIP = "10.250.0.1"
+
+	// Enabled wg0-only downstream hop: NO public IPv4/IPv6, only WGIP.
+	wgOnlyExit := NodeConfig{
+		ID:          2,
+		Name:        "wg-exit",
+		Role:        RoleNode,
+		WGIP:        "10.250.0.2",
+		TransitPort: 8444,
+		Enabled:     true,
+	}
+
+	// Disabled staging node without public IPs (and unused) must NOT break healthy cluster nodes.
+	disabledStaging := NodeConfig{
+		ID:      3,
+		Name:    "staging-disabled",
+		Role:    RoleNode,
+		Enabled: false,
+	}
+
+	// Enabled unused node without public IPs (and valid WGIP) also succeeds with minimal fail-closed config.
+	unusedWG := NodeConfig{
+		ID:      4,
+		Name:    "unused-wg",
+		Role:    RoleNode,
+		WGIP:    "10.250.0.4",
+		Enabled: true,
+	}
+
+	clientUUID := genUUID(t)
+	transitUUID := genUUID(t)
+	state := ClusterState{
+		Nodes: []NodeConfig{entry, wgOnlyExit, disabledStaging, unusedWG},
+		Chains: []ChainConfig{
+			{
+				ID:         1,
+				Name:       "wg0-chain",
+				Label:      "WG Chain",
+				EgressMode: ChainModeDirect,
+				Enabled:    true,
+				Hops: []ChainHopConfig{
+					{HopOrder: 0, NodeID: 1},
+					{HopOrder: 1, NodeID: 2, TransitFamily: TransitFamilyWG0, TransitUUID: transitUUID},
+				},
+			},
+		},
+		Bindings: []SubscriptionBinding{
+			{XrayEmail: "alice", ChainID: 1, ClientUUID: clientUUID, Status: UserStatusActive},
+		},
+	}
+
+	// Entry node and wg0-only exit node compile cleanly despite disabledStaging and no public IPs on wg-exit.
+	entryCfg, err := BuildNodeConfig(state, "entry")
+	require.NoError(t, err)
+	assert.Contains(t, inboundMap(entryCfg), "client-v4")
+	assert.Contains(t, outboundJSONMap(t, entryCfg), "hop-c1-h1")
+
+	exitCfg, err := BuildNodeConfig(state, "wg-exit")
+	require.NoError(t, err)
+	exitInbs := inboundMap(exitCfg)
+	assert.Contains(t, exitInbs, "transit-wg")
+	assert.NotContains(t, exitInbs, "transit-v4")
+	assert.NotContains(t, exitInbs, "transit-v6")
+	assert.Equal(t, "10.250.0.2", exitInbs["transit-wg"].Listen)
+	assert.Equal(t, "none", exitInbs["transit-wg"].StreamSettings.Security)
+
+	iuEntry, err := BuildInboundUsers(state, "entry")
+	require.NoError(t, err)
+	require.Len(t, iuEntry, 1)
+	assert.Equal(t, "client-v4", iuEntry[0].Tag)
+	assert.Equal(t, "alice#c1", iuEntry[0].Users[0].Email)
+
+	iuExit, err := BuildInboundUsers(state, "wg-exit")
+	require.NoError(t, err)
+	assert.Empty(t, iuExit)
+
+	eps := BuildSubscriptionEndpointsFromChains(state.Nodes, state.Chains, state.Bindings, SubscriptionOptions{})
+	require.Len(t, eps, 1)
+	assert.Equal(t, "192.0.2.10", eps[0].Host)
+	assert.Equal(t, clientUUID, eps[0].ClientUUID)
+
+	// Entry hop (hop_order == 0) WITHOUT public IPv4/IPv6 MUST still fail closed!
+	badEntryState := state
+	badEntryState.Chains = []ChainConfig{
+		{
+			ID:         2,
+			Name:       "no-public-entry",
+			EgressMode: ChainModeDirect,
+			Enabled:    true,
+			Hops:       []ChainHopConfig{{HopOrder: 0, NodeID: 2}},
+		},
+	}
+	_, err = BuildNodeConfig(badEntryState, "wg-exit")
+	require.Error(t, err)
+	assert.Empty(t, BuildSubscriptionEndpointsFromChains(badEntryState.Nodes, badEntryState.Chains, []SubscriptionBinding{
+		{XrayEmail: "alice", ChainID: 2, ClientUUID: clientUUID, Status: UserStatusActive},
+	}, SubscriptionOptions{}))
+}

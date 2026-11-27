@@ -347,12 +347,9 @@ func isHexChar(c byte) bool {
 	return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')
 }
 
-func validateNodeIPs(node NodeConfig) (bool, bool, error) {
+func validateOptionalNodeIPs(node NodeConfig) (bool, bool, error) {
 	hasV4 := node.PublicIPv4 != ""
 	hasV6 := node.PublicIPv6 != ""
-	if !hasV4 && !hasV6 {
-		return false, false, fmt.Errorf("xray: node %q must have at least one public IPv4 or IPv6 address", node.Name)
-	}
 	if hasV4 {
 		a, err := netip.ParseAddr(node.PublicIPv4)
 		if err != nil || !a.Is4() {
@@ -364,6 +361,17 @@ func validateNodeIPs(node NodeConfig) (bool, bool, error) {
 		if err != nil || !a.Is6() || a.Is4In6() || a.Zone() != "" {
 			return false, false, fmt.Errorf("xray: node %q has invalid public_ipv6", node.Name)
 		}
+	}
+	return hasV4, hasV6, nil
+}
+
+func validateNodeIPs(node NodeConfig) (bool, bool, error) {
+	hasV4, hasV6, err := validateOptionalNodeIPs(node)
+	if err != nil {
+		return false, false, err
+	}
+	if !hasV4 && !hasV6 {
+		return false, false, fmt.Errorf("xray: node %q must have at least one public IPv4 or IPv6 address", node.Name)
 	}
 	return hasV4, hasV6, nil
 }
