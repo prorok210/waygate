@@ -704,13 +704,56 @@ func (s *Store) UpdateProvider(ctx context.Context, p *Provider) error {
 	}
 	p.Category = category
 	p.UpdatedAt = nowUTC()
-	res, err := s.db.ExecContext(ctx, `
+
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("store: begin update provider: %w", err)
+	}
+	committed := false
+	defer func() {
+		if !committed {
+			_ = tx.Rollback()
+		}
+	}()
+
+	var existingCategory string
+	if err := tx.QueryRowContext(ctx, `SELECT category FROM providers WHERE id = ?`, p.ID).Scan(&existingCategory); err != nil {
+		return mapDBError("store: update provider lookup", err)
+	}
+	if existingCategory != p.Category {
+		var refCount int
+		if err := tx.QueryRowContext(
+			ctx,
+			`SELECT COUNT(*) FROM nodes WHERE ip_provider_id = ? OR dns_provider_id = ?`,
+			p.ID, p.ID,
+		).Scan(&refCount); err != nil {
+			return mapDBError("store: update provider ref check", err)
+		}
+		if refCount > 0 {
+			return fmt.Errorf(
+				"store: update provider: %w: cannot change category from %q to %q while referenced by %d node(s)",
+				ErrConflict,
+				existingCategory,
+				p.Category,
+				refCount,
+			)
+		}
+	}
+
+	res, err := tx.ExecContext(ctx, `
 		UPDATE providers SET name = ?, kind = ?, category = ?, config_enc = ?, updated_at = ? WHERE id = ?`,
 		p.Name, p.Kind, p.Category, p.ConfigEnc, formatTime(p.UpdatedAt), p.ID)
 	if err != nil {
 		return mapDBError("store: update provider", err)
 	}
-	return requireAffected(res)
+	if err := requireAffected(res); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("store: commit update provider: %w", err)
+	}
+	committed = true
+	return nil
 }
 
 // DeleteProvider deletes a provider by ID.

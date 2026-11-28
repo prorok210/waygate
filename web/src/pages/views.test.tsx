@@ -152,6 +152,10 @@ const SAMPLE_NODES: NodeDTO[] = [
     reality_short_id: "01020304",
     host_label_base: "Relay",
     client_transport: "xhttp",
+    ip_provider_id: null,
+    ip_provider_meta: {},
+    dns_provider_id: null,
+    dns_provider_meta: {},
     enabled: true,
     last_seen_at: "2026-05-01T12:00:00Z",
     last_xray_version: "25.3.6",
@@ -181,6 +185,10 @@ const SAMPLE_NODES: NodeDTO[] = [
     reality_short_id: "aabbccdd",
     host_label_base: "Exit",
     client_transport: "xhttp",
+    ip_provider_id: null,
+    ip_provider_meta: {},
+    dns_provider_id: null,
+    dns_provider_meta: {},
     enabled: true,
     last_seen_at: "2026-05-01T12:00:00Z",
     last_xray_version: "25.3.6",
@@ -1744,7 +1752,9 @@ describe("IpProvidersPage (IP Health, Rotation Wizard, Separated VM/DNS Provider
         capabilities: {
           can_allocate_ip: true,
           can_manage_dns: false,
-          requires_manual_ip: false
+          requires_manual_ip: false,
+          can_rotate_ip: false,
+          can_reboot_server: false
         },
         fields: [
           {
@@ -1782,7 +1792,9 @@ describe("IpProvidersPage (IP Health, Rotation Wizard, Separated VM/DNS Provider
         capabilities: {
           can_allocate_ip: false,
           can_manage_dns: true,
-          requires_manual_ip: false
+          requires_manual_ip: false,
+          can_rotate_ip: false,
+          can_reboot_server: false
         },
         fields: [
           {

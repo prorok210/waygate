@@ -185,6 +185,7 @@ type App struct {
 	ipMonitor          *ipmgmt.Monitor
 	rotationMgr        *ipmgmt.RotationManager
 	providerRegistry   *ipmgmt.Registry
+	providerResolver   *ipProviderResolverAdapter
 	providerHTTPClient *http.Client
 
 	adminServer *http.Server
@@ -551,20 +552,21 @@ func (a *App) initIPSubsystems(o *appOptions) error {
 	}
 
 	providerHTTPClient := ipmgmt.NewHTTPClient(ipmgmt.DefaultHTTPTimeout)
+	providerResolver := &ipProviderResolverAdapter{
+		store:      a.store,
+		box:        a.box,
+		registry:   providerRegistry,
+		httpClient: providerHTTPClient,
+		opts:       append([]ipmgmt.ProviderOption(nil), o.providerOpts...),
+	}
 	rotationMgr, err := ipmgmt.NewRotationManager(ipmgmt.RotationManagerConfig{
 		Store:      &ipRotationStoreAdapter{store: a.store},
 		Nodes:      &ipNodeUpdaterAdapter{store: a.store, monitor: ipMonitor},
 		Reconciler: a.syncer,
 		Prober:     ipProber,
-		Providers: &ipProviderResolverAdapter{
-			store:      a.store,
-			box:        a.box,
-			registry:   providerRegistry,
-			httpClient: providerHTTPClient,
-			opts:       append([]ipmgmt.ProviderOption(nil), o.providerOpts...),
-		},
-		Audit: a.authMgr.Audit(),
-		Now:   a.clock,
+		Providers:  providerResolver,
+		Audit:      a.authMgr.Audit(),
+		Now:        a.clock,
 	})
 	if err != nil {
 		providerHTTPClient.CloseIdleConnections()
@@ -573,6 +575,7 @@ func (a *App) initIPSubsystems(o *appOptions) error {
 
 	a.ipMonitor = ipMonitor
 	a.providerRegistry = providerRegistry
+	a.providerResolver = providerResolver
 	a.providerHTTPClient = providerHTTPClient
 	a.rotationMgr = rotationMgr
 	return nil
@@ -660,16 +663,22 @@ func (a *App) initAdminHTTPServer(o *appOptions, subPrefix string, resolveIPs fu
 			reconcileMu:     reconcileMu,
 		},
 		IP: &ipServiceAdapter{
-			store:    a.store,
-			monitor:  a.ipMonitor,
-			rotation: a.rotationMgr,
-			registry: a.providerRegistry,
+			store:     a.store,
+			box:       a.box,
+			monitor:   a.ipMonitor,
+			rotation:  a.rotationMgr,
+			registry:  a.providerRegistry,
+			providers: a.providerResolver,
+			syncer:    a.syncer,
+			audit:     a.authMgr.Audit(),
 		},
 		Notify:             a.telegramMgr,
 		BackupDir:          filepath.Join(a.cfg.DataDir, "backups"),
 		SubPreviewer:       a.settingsMgr,
 		Settings:           a.settingsMgr,
 		ProviderCatalog:    a.providerRegistry,
+		ProviderResolver:   &serverProviderResolverAdapter{inner: a.providerResolver},
+		PKIDir:             a.cfg.PKIDir,
 		SubBaseURL:         a.cfg.SubBaseURL,
 		SubPrefix:          subPrefix,
 		ProfileTitle:       a.cfg.ProfileTitle,

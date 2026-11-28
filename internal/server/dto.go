@@ -2,12 +2,15 @@ package server
 
 import (
 	"encoding/json"
+	"slices"
 	"sort"
 	"time"
 
 	"github.com/prorok210/waygate/internal/auth"
 	"github.com/prorok210/waygate/internal/crypto"
 	"github.com/prorok210/waygate/internal/ipmgmt"
+	"github.com/prorok210/waygate/internal/pki"
+	"github.com/prorok210/waygate/internal/proto"
 	"github.com/prorok210/waygate/internal/store"
 	"github.com/prorok210/waygate/internal/xray"
 )
@@ -77,33 +80,139 @@ type RealityKeypairDTO = xray.RealityKeypair
 
 // NodeDTO represents a cluster node without any encrypted private keys.
 type NodeDTO struct {
-	ID               int64      `json:"id"`
-	Name             string     `json:"name"`
-	AgentAddr        string     `json:"agent_addr"`
-	PublicIPv4       string     `json:"public_ipv4"`
-	PublicIPv6       string     `json:"public_ipv6"`
-	PublicDomain     string     `json:"public_domain"`
-	PublishIPv6      bool       `json:"publish_ipv6"`
-	WGIP             string     `json:"wg_ip"`
-	RealityMode      string     `json:"reality_mode"`
-	RealitySNI       string     `json:"reality_sni"`
-	RealityDest      string     `json:"reality_dest"`
-	CoverTLSPort     int        `json:"cover_tls_port"`
-	ExitSNIMux       bool       `json:"exit_sni_mux"`
-	BehindSNIMux     bool       `json:"behind_sni_mux"`
-	DirectPort       int        `json:"direct_port"`
-	TransitPort      int        `json:"transit_port"`
-	RealityPublicKey string     `json:"reality_public_key"`
-	RealityShortID   string     `json:"reality_short_id"`
-	HostLabelBase    string     `json:"host_label_base"`
-	ClientTransport  string     `json:"client_transport"`
-	Enabled          bool       `json:"enabled"`
-	LastSeenAt       *time.Time `json:"last_seen_at"`
-	LastXrayVersion  string     `json:"last_xray_version"`
-	LastConfigHash   string     `json:"last_config_hash"`
-	LastError        string     `json:"last_error"`
-	CreatedAt        time.Time  `json:"created_at"`
-	UpdatedAt        time.Time  `json:"updated_at"`
+	ID               int64             `json:"id"`
+	Name             string            `json:"name"`
+	AgentAddr        string            `json:"agent_addr"`
+	PublicIPv4       string            `json:"public_ipv4"`
+	PublicIPv6       string            `json:"public_ipv6"`
+	PublicDomain     string            `json:"public_domain"`
+	PublishIPv6      bool              `json:"publish_ipv6"`
+	WGIP             string            `json:"wg_ip"`
+	RealityMode      string            `json:"reality_mode"`
+	RealitySNI       string            `json:"reality_sni"`
+	RealityDest      string            `json:"reality_dest"`
+	CoverTLSPort     int               `json:"cover_tls_port"`
+	ExitSNIMux       bool              `json:"exit_sni_mux"`
+	BehindSNIMux     bool              `json:"behind_sni_mux"`
+	DirectPort       int               `json:"direct_port"`
+	TransitPort      int               `json:"transit_port"`
+	RealityPublicKey string            `json:"reality_public_key"`
+	RealityShortID   string            `json:"reality_short_id"`
+	HostLabelBase    string            `json:"host_label_base"`
+	ClientTransport  string            `json:"client_transport"`
+	IPProviderID     *int64            `json:"ip_provider_id"`
+	IPProviderMeta   map[string]string `json:"ip_provider_meta"`
+	DNSProviderID    *int64            `json:"dns_provider_id"`
+	DNSProviderMeta  map[string]string `json:"dns_provider_meta"`
+	Enabled          bool              `json:"enabled"`
+	LastSeenAt       *time.Time        `json:"last_seen_at"`
+	LastXrayVersion  string            `json:"last_xray_version"`
+	LastConfigHash   string            `json:"last_config_hash"`
+	LastError        string            `json:"last_error"`
+	CreatedAt        time.Time         `json:"created_at"`
+	UpdatedAt        time.Time         `json:"updated_at"`
+}
+
+// NodeHostInfoDTO is returned by GET /api/v1/nodes/{id}/hostinfo.
+type NodeHostInfoDTO struct {
+	NodeID        int64                     `json:"node_id"`
+	Timestamp     int64                     `json:"timestamp"`
+	Hostname      string                    `json:"hostname"`
+	OS            string                    `json:"os"`
+	Distro        string                    `json:"distro"`
+	DistroID      string                    `json:"distro_id,omitempty"`
+	Kernel        string                    `json:"kernel"`
+	Arch          string                    `json:"arch"`
+	UptimeSec     uint64                    `json:"uptime_sec"`
+	CPU           proto.HostCPUInfo         `json:"cpu"`
+	Memory        proto.HostMemoryInfo      `json:"memory"`
+	Disks         []proto.HostDiskInfo      `json:"disks"`
+	Interfaces    []proto.HostInterfaceInfo `json:"interfaces"`
+	TCPCongestion string                    `json:"tcp_congestion"`
+	Connections   proto.HostConnectionsInfo `json:"connections"`
+}
+
+// NodeBoundProviderDTO represents a provider bound to a node with live capabilities and per-node metadata.
+type NodeBoundProviderDTO struct {
+	ID             int64                   `json:"id"`
+	Name           string                  `json:"name"`
+	Kind           string                  `json:"kind"`
+	Category       string                  `json:"category"`
+	ConfiguredKeys []string                `json:"configured_keys"`
+	Capabilities   ProviderCapabilitiesDTO `json:"capabilities"`
+	Meta           map[string]string       `json:"meta"`
+}
+
+// NodeXrayStatusDTO summarizes a node's Xray runtime state for the node detail view.
+type NodeXrayStatusDTO struct {
+	XrayUp          bool       `json:"xray_up"`
+	LastSeenAt      *time.Time `json:"last_seen_at"`
+	LastXrayVersion string     `json:"last_xray_version"`
+	LastConfigHash  string     `json:"last_config_hash"`
+	LastError       string     `json:"last_error"`
+	ActiveUsers     int        `json:"active_users"`
+}
+
+// NodeMTLSCertDTO summarizes the node's mTLS certificate expiry and status.
+type NodeMTLSCertDTO struct {
+	Status    string     `json:"status"`
+	SubjectCN string     `json:"subject_cn,omitempty"`
+	Serial    string     `json:"serial,omitempty"`
+	NotBefore *time.Time `json:"not_before,omitempty"`
+	NotAfter  *time.Time `json:"not_after,omitempty"`
+	DaysLeft  *float64   `json:"days_left,omitempty"`
+}
+
+// NodeLatestMetricsDTO captures the latest persisted telemetry snapshot for a node.
+type NodeLatestMetricsDTO struct {
+	TS            int64   `json:"ts"`
+	CPUPct        float64 `json:"cpu_pct"`
+	MemUsedBytes  int64   `json:"mem_used_bytes"`
+	MemTotalBytes int64   `json:"mem_total_bytes"`
+	NetRxBps      int64   `json:"net_rx_bps"`
+	NetTxBps      int64   `json:"net_tx_bps"`
+	DiskUsedPct   float64 `json:"disk_used_pct"`
+	Load1         float64 `json:"load1"`
+	XrayUp        bool    `json:"xray_up"`
+	ActiveUsers   int     `json:"active_users"`
+}
+
+// NodeDetailDTO is returned by GET /api/v1/nodes/{id}/detail.
+type NodeDetailDTO struct {
+	Node           NodeDTO               `json:"node"`
+	IPProvider     *NodeBoundProviderDTO `json:"ip_provider"`
+	DNSProvider    *NodeBoundProviderDTO `json:"dns_provider"`
+	XrayStatus     NodeXrayStatusDTO     `json:"xray_status"`
+	MTLSCert       NodeMTLSCertDTO       `json:"mtls_cert"`
+	Chains         []ChainDTO            `json:"chains"`
+	LatestMetrics  *NodeLatestMetricsDTO `json:"latest_metrics"`
+	LatestIPChecks []IPCheckDTO          `json:"latest_ip_checks"`
+}
+
+// NodeRotateIPResponse is returned by POST /api/v1/nodes/{id}/rotate-ip.
+type NodeRotateIPResponse struct {
+	OK             bool     `json:"ok"`
+	NodeID         int64    `json:"node_id"`
+	Family         string   `json:"family"`
+	OldIP          string   `json:"old_ip"`
+	NewIP          string   `json:"new_ip"`
+	StepsCompleted []string `json:"steps_completed"`
+	DNSUpdated     bool     `json:"dns_updated"`
+	DNSDomain      string   `json:"dns_domain,omitempty"`
+	DNSError       string   `json:"dns_error,omitempty"`
+	Reconciled     bool     `json:"reconciled"`
+	ReconcileError string   `json:"reconcile_error,omitempty"`
+	Node           NodeDTO  `json:"node"`
+}
+
+// NodeRebootResponse is returned by POST /api/v1/nodes/{id}/reboot.
+type NodeRebootResponse struct {
+	OK       bool   `json:"ok"`
+	NodeID   int64  `json:"node_id"`
+	ServerID string `json:"server_id"`
+	ActionID string `json:"action_id,omitempty"`
+	Status   string `json:"status,omitempty"`
+	Rebooted bool   `json:"rebooted"`
 }
 
 // NodeSyncResponse is returned by POST /api/v1/nodes/{id}/sync.
@@ -392,9 +501,12 @@ type ProviderFieldDTO struct {
 
 // ProviderCapabilitiesDTO describes automated capabilities advertised by a provider.
 type ProviderCapabilitiesDTO struct {
-	CanAllocateIP    bool `json:"can_allocate_ip"`
-	CanManageDNS     bool `json:"can_manage_dns"`
-	RequiresManualIP bool `json:"requires_manual_ip"`
+	CanAllocateIP    bool     `json:"can_allocate_ip"`
+	CanManageDNS     bool     `json:"can_manage_dns"`
+	RequiresManualIP bool     `json:"requires_manual_ip"`
+	CanRotateIP      bool     `json:"can_rotate_ip"`
+	CanRebootServer  bool     `json:"can_reboot_server"`
+	RotationFlow     []string `json:"rotation_flow,omitempty"`
 }
 
 // ProviderDescriptorDTO describes a built-in or external plugin provider from the catalog.
@@ -437,7 +549,20 @@ type AuditDTO struct {
 	CreatedAt  time.Time       `json:"created_at"`
 }
 
+func parseProviderMetaOrEmpty(raw string) map[string]string {
+	m, err := ipmgmt.ParseProviderMetaJSON(raw)
+	if err != nil || m == nil {
+		return map[string]string{}
+	}
+	return m
+}
+
 func nodeToDTO(n store.Node) NodeDTO {
+	return NodeToDTO(n)
+}
+
+// NodeToDTO maps a store.Node into its public API NodeDTO representation.
+func NodeToDTO(n store.Node) NodeDTO {
 	clientTransport := n.ClientTransport
 	if clientTransport == "" {
 		clientTransport = xray.ClientTransportXHTTP
@@ -463,6 +588,10 @@ func nodeToDTO(n store.Node) NodeDTO {
 		RealityShortID:   n.RealityShortID,
 		HostLabelBase:    n.HostLabelBase,
 		ClientTransport:  clientTransport,
+		IPProviderID:     cloneInt64Ptr(n.IPProviderID),
+		IPProviderMeta:   parseProviderMetaOrEmpty(n.IPProviderMetaJSON),
+		DNSProviderID:    cloneInt64Ptr(n.DNSProviderID),
+		DNSProviderMeta:  parseProviderMetaOrEmpty(n.DNSProviderMetaJSON),
 		Enabled:          n.Enabled,
 		LastSeenAt:       n.LastSeenAt,
 		LastXrayVersion:  n.LastXrayVersion,
@@ -470,6 +599,66 @@ func nodeToDTO(n store.Node) NodeDTO {
 		LastError:        n.LastError,
 		CreatedAt:        n.CreatedAt,
 		UpdatedAt:        n.UpdatedAt,
+	}
+}
+
+func hostInfoToDTO(nodeID int64, resp *proto.HostInfoResponse) NodeHostInfoDTO {
+	if resp == nil {
+		return NodeHostInfoDTO{
+			NodeID:     nodeID,
+			Disks:      []proto.HostDiskInfo{},
+			Interfaces: []proto.HostInterfaceInfo{},
+		}
+	}
+	disks := make([]proto.HostDiskInfo, len(resp.Disks))
+	copy(disks, resp.Disks)
+
+	ifaces := make([]proto.HostInterfaceInfo, len(resp.Interfaces))
+	for i, iface := range resp.Interfaces {
+		ipv4 := []string{}
+		if len(iface.IPv4) > 0 {
+			ipv4 = slices.Clone(iface.IPv4)
+		}
+		ipv6 := []string{}
+		if len(iface.IPv6) > 0 {
+			ipv6 = slices.Clone(iface.IPv6)
+		}
+		iface.IPv4 = ipv4
+		iface.IPv6 = ipv6
+		ifaces[i] = iface
+	}
+
+	return NodeHostInfoDTO{
+		NodeID:        nodeID,
+		Timestamp:     resp.Timestamp,
+		Hostname:      resp.Hostname,
+		OS:            resp.OS,
+		Distro:        resp.Distro,
+		DistroID:      resp.DistroID,
+		Kernel:        resp.Kernel,
+		Arch:          resp.Arch,
+		UptimeSec:     resp.UptimeSec,
+		CPU:           resp.CPU,
+		Memory:        resp.Memory,
+		Disks:         disks,
+		Interfaces:    ifaces,
+		TCPCongestion: resp.TCPCongestion,
+		Connections:   resp.Connections,
+	}
+}
+
+func certStatusToDTO(st pki.CertStatus) NodeMTLSCertDTO {
+	status := st.Status
+	if status == "" {
+		status = pki.CertStatusUnavailable
+	}
+	return NodeMTLSCertDTO{
+		Status:    status,
+		SubjectCN: st.SubjectCN,
+		Serial:    st.Serial,
+		NotBefore: st.NotBefore,
+		NotAfter:  st.NotAfter,
+		DaysLeft:  st.DaysLeft,
 	}
 }
 
@@ -646,6 +835,21 @@ func providerCategory(kind string) string {
 	}
 }
 
+func capabilitiesToDTO(c ipmgmt.Capabilities) ProviderCapabilitiesDTO {
+	var flow []string
+	if len(c.RotationFlow) > 0 {
+		flow = slices.Clone(c.RotationFlow)
+	}
+	return ProviderCapabilitiesDTO{
+		CanAllocateIP:    c.CanAllocateIP,
+		CanManageDNS:     c.CanManageDNS,
+		RequiresManualIP: c.RequiresManualIP,
+		CanRotateIP:      c.CanRotateIP,
+		CanRebootServer:  c.CanRebootServer,
+		RotationFlow:     flow,
+	}
+}
+
 func providerDescriptorToDTO(d ipmgmt.ProviderDescriptor) ProviderDescriptorDTO {
 	fields := make([]ProviderFieldDTO, 0, len(d.Fields))
 	for _, f := range d.Fields {
@@ -664,17 +868,13 @@ func providerDescriptorToDTO(d ipmgmt.ProviderDescriptor) ProviderDescriptorDTO 
 		})
 	}
 	return ProviderDescriptorDTO{
-		Kind:        d.Kind,
-		Category:    string(d.Category),
-		DisplayName: d.DisplayName,
-		Description: d.Description,
-		Source:      string(d.Source),
-		Capabilities: ProviderCapabilitiesDTO{
-			CanAllocateIP:    d.Capabilities.CanAllocateIP,
-			CanManageDNS:     d.Capabilities.CanManageDNS,
-			RequiresManualIP: d.Capabilities.RequiresManualIP,
-		},
-		Fields: fields,
+		Kind:         d.Kind,
+		Category:     string(d.Category),
+		DisplayName:  d.DisplayName,
+		Description:  d.Description,
+		Source:       string(d.Source),
+		Capabilities: capabilitiesToDTO(d.Capabilities),
+		Fields:       fields,
 	}
 }
 

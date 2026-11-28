@@ -26,7 +26,9 @@ export const BUILTIN_PROVIDER_CATALOG: ProviderDescriptorDTO[] = [
     capabilities: {
       can_allocate_ip: false,
       can_manage_dns: false,
-      requires_manual_ip: true
+      requires_manual_ip: true,
+      can_rotate_ip: false,
+      can_reboot_server: false
     },
     fields: [
       {
@@ -72,7 +74,17 @@ export const BUILTIN_PROVIDER_CATALOG: ProviderDescriptorDTO[] = [
     capabilities: {
       can_allocate_ip: true,
       can_manage_dns: false,
-      requires_manual_ip: false
+      requires_manual_ip: false,
+      can_rotate_ip: true,
+      can_reboot_server: true,
+      rotation_flow: [
+        "poweroff",
+        "unassign_primary_ip",
+        "delete_primary_ip",
+        "create_primary_ip",
+        "assign_primary_ip",
+        "poweron"
+      ]
     },
     fields: [
       { key: "api_token", label: "API Token", type: "password", secret: true, required: true },
@@ -126,7 +138,9 @@ export const BUILTIN_PROVIDER_CATALOG: ProviderDescriptorDTO[] = [
     capabilities: {
       can_allocate_ip: true,
       can_manage_dns: false,
-      requires_manual_ip: false
+      requires_manual_ip: false,
+      can_rotate_ip: false,
+      can_reboot_server: false
     },
     fields: [
       { key: "api_token", label: "API Token", type: "password", secret: true, required: true },
@@ -200,7 +214,9 @@ export const BUILTIN_PROVIDER_CATALOG: ProviderDescriptorDTO[] = [
     capabilities: {
       can_allocate_ip: false,
       can_manage_dns: true,
-      requires_manual_ip: false
+      requires_manual_ip: false,
+      can_rotate_ip: false,
+      can_reboot_server: false
     },
     fields: [
       { key: "api_token", label: "API Token", type: "password", secret: true, required: true },

@@ -13,11 +13,13 @@ import (
 	"sync"
 	"time"
 
+	"github.com/prorok210/waygate/internal/auth"
 	"github.com/prorok210/waygate/internal/crypto"
 	"github.com/prorok210/waygate/internal/ipmgmt"
 	"github.com/prorok210/waygate/internal/metrics"
 	"github.com/prorok210/waygate/internal/notify"
 	"github.com/prorok210/waygate/internal/pki"
+	"github.com/prorok210/waygate/internal/proto"
 	"github.com/prorok210/waygate/internal/server"
 	"github.com/prorok210/waygate/internal/store"
 	"github.com/prorok210/waygate/internal/sub"
@@ -47,6 +49,7 @@ var (
 	_ ipmgmt.RotationLister          = (*ipRotationStoreAdapter)(nil)
 	_ ipmgmt.NodeUpdater             = (*ipNodeUpdaterAdapter)(nil)
 	_ ipmgmt.ProviderResolver        = (*ipProviderResolverAdapter)(nil)
+	_ server.ProviderResolver        = (*serverProviderResolverAdapter)(nil)
 	_ ipmgmt.ClusterReconciler       = (*clustersync.ClusterSyncer)(nil)
 )
 
@@ -67,6 +70,10 @@ func (a *nodeControllerAdapter) RestartNode(ctx context.Context, nodeID int64) (
 
 func (a *nodeControllerAdapter) ReconcileCluster(ctx context.Context) error {
 	return a.syncer.ReconcileCluster(ctx)
+}
+
+func (a *nodeControllerAdapter) GetNodeHostInfo(ctx context.Context, nodeID int64) (*proto.HostInfoResponse, error) {
+	return a.syncer.GetNodeHostInfo(ctx, nodeID)
 }
 
 func (a *nodeControllerAdapter) SyncUsersLive(ctx context.Context) error {
@@ -569,9 +576,15 @@ func (a *ipProviderResolverAdapter) ResolveProvider(ctx context.Context, provide
 		}
 		return nil, err
 	}
+	return a.ResolveProviderRecord(ctx, *p)
+}
 
+func (a *ipProviderResolverAdapter) ResolveProviderRecord(ctx context.Context, p store.Provider) (ipmgmt.Provider, error) {
 	cfgMap := map[string]string{}
 	if p.ConfigEnc != "" {
+		if a.box == nil {
+			return nil, fmt.Errorf("waygated: encryption box is required to decrypt provider %d config", p.ID)
+		}
 		plain, err := a.box.DecryptString(p.ConfigEnc)
 		if err != nil {
 			return nil, fmt.Errorf("waygated: decrypt provider %d config failed", p.ID)
@@ -594,12 +607,30 @@ func (a *ipProviderResolverAdapter) ResolveProvider(ctx context.Context, provide
 	return ipmgmt.NewProvider(p.Kind, cfgMap, opts...)
 }
 
+type serverProviderResolverAdapter struct {
+	inner *ipProviderResolverAdapter
+}
+
+func (a *serverProviderResolverAdapter) ResolveProvider(ctx context.Context, p store.Provider) (ipmgmt.Provider, error) {
+	if a == nil || a.inner == nil {
+		return nil, errors.New("waygated: provider resolver is not configured")
+	}
+	return a.inner.ResolveProviderRecord(ctx, p)
+}
+
 // ipServiceAdapter implements internal/server.IPService backed by ipmgmt.Monitor & RotationManager.
 type ipServiceAdapter struct {
-	store    *store.Store
-	monitor  *ipmgmt.Monitor
-	rotation *ipmgmt.RotationManager
-	registry *ipmgmt.Registry
+	store     *store.Store
+	box       *crypto.Box
+	monitor   *ipmgmt.Monitor
+	rotation  *ipmgmt.RotationManager
+	registry  *ipmgmt.Registry
+	providers *ipProviderResolverAdapter
+	syncer    *clustersync.ClusterSyncer
+	audit     *auth.AuditLogger
+
+	nodeOpsMu sync.Mutex
+	nodeBusy  map[int64]bool
 }
 
 func (s *ipServiceAdapter) RunChecks(ctx context.Context, nodeID int64) ([]store.IPCheck, error) {
@@ -660,6 +691,14 @@ func (s *ipServiceAdapter) RunChecks(ctx context.Context, nodeID int64) ([]store
 }
 
 func (s *ipServiceAdapter) PlanRotation(ctx context.Context, actor string, req server.PlanRotationRequest) (*store.IPRotation, error) {
+	if req.NodeID > 0 {
+		release, err := s.acquireNodeOp(req.NodeID)
+		if err != nil {
+			return nil, err
+		}
+		defer release()
+	}
+
 	planReq := ipmgmt.PlanRequest{
 		NodeID:        req.NodeID,
 		ProviderID:    cloneInt64Ptr(req.ProviderID),
@@ -789,6 +828,12 @@ func (s *ipServiceAdapter) findCloudflareProviderID(ctx context.Context) *int64 
 }
 
 func (s *ipServiceAdapter) GateRotation(ctx context.Context, actor string, rotationID int64) (*store.IPRotation, error) {
+	release, err := s.acquireRotationNodeOp(ctx, rotationID)
+	if err != nil {
+		return nil, err
+	}
+	defer release()
+
 	res, err := s.rotation.Gate(ctx, actor, rotationID)
 	if err != nil {
 		return nil, err
@@ -797,6 +842,12 @@ func (s *ipServiceAdapter) GateRotation(ctx context.Context, actor string, rotat
 }
 
 func (s *ipServiceAdapter) CutoverRotation(ctx context.Context, actor string, rotationID int64) (*store.IPRotation, error) {
+	release, err := s.acquireRotationNodeOp(ctx, rotationID)
+	if err != nil {
+		return nil, err
+	}
+	defer release()
+
 	rot, err := s.rotation.Cutover(ctx, actor, rotationID)
 	if err != nil {
 		return nil, err
@@ -805,6 +856,12 @@ func (s *ipServiceAdapter) CutoverRotation(ctx context.Context, actor string, ro
 }
 
 func (s *ipServiceAdapter) VerifyRotation(ctx context.Context, actor string, rotationID int64) (*store.IPRotation, error) {
+	release, err := s.acquireRotationNodeOp(ctx, rotationID)
+	if err != nil {
+		return nil, err
+	}
+	defer release()
+
 	res, err := s.rotation.Verify(ctx, actor, rotationID)
 	if res != nil && res.Rotation != nil && s.monitor != nil {
 		rot := res.Rotation
@@ -827,6 +884,12 @@ func (s *ipServiceAdapter) VerifyRotation(ctx context.Context, actor string, rot
 }
 
 func (s *ipServiceAdapter) RollbackRotation(ctx context.Context, actor string, rotationID int64) (*store.IPRotation, error) {
+	release, err := s.acquireRotationNodeOp(ctx, rotationID)
+	if err != nil {
+		return nil, err
+	}
+	defer release()
+
 	rot, err := s.rotation.Rollback(ctx, actor, rotationID)
 	if err != nil {
 		return nil, err

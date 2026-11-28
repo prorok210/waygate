@@ -10,6 +10,7 @@ import (
 
 	"github.com/prorok210/waygate/internal/auth"
 	"github.com/prorok210/waygate/internal/ipmgmt"
+	"github.com/prorok210/waygate/internal/proto"
 	"github.com/prorok210/waygate/internal/store"
 	"github.com/prorok210/waygate/internal/sub"
 	"github.com/prorok210/waygate/internal/upstream"
@@ -24,12 +25,13 @@ var ErrChainReconcileFailed = errors.New("server: chain reconcile failed")
 // ErrChainRevertFailed indicates both cluster reconciliation and automatic DB rollback failed.
 var ErrChainRevertFailed = errors.New("server: chain reconcile and rollback failed")
 
-// NodeController abstracts runtime agent sync, restart, and cluster reconciliation
-// wired in Layer 2 (waygated). When nil, agent-dependent node actions fail closed with 503.
+// NodeController abstracts runtime agent sync, restart, hostinfo inspection, and cluster
+// reconciliation wired in Layer 2 (waygated). When nil, agent-dependent node actions fail closed with 503.
 type NodeController interface {
 	SyncNode(ctx context.Context, nodeID int64) (configHash string, err error)
 	RestartNode(ctx context.Context, nodeID int64) (xrayVersion string, err error)
 	ReconcileCluster(ctx context.Context) error
+	GetNodeHostInfo(ctx context.Context, nodeID int64) (*proto.HostInfoResponse, error)
 }
 
 // UpdateGatewayRequest carries optional mutable fields for GatewayService.UpdateGateway.
@@ -94,7 +96,8 @@ type PlanRotationRequest struct {
 	Domain        string `json:"domain,omitempty"`
 }
 
-// IPService abstracts on-demand IP health probes and resumable IP rotation state transitions.
+// IPService abstracts on-demand IP health probes, resumable IP rotation state transitions,
+// and node-bound provider operations (IP rotation & VPS reboot).
 // When nil, read/provider endpoints work out of the box while live probe/rotation mutations fail closed with 503.
 type IPService interface {
 	RunChecks(ctx context.Context, nodeID int64) ([]store.IPCheck, error)
@@ -103,6 +106,8 @@ type IPService interface {
 	CutoverRotation(ctx context.Context, actor string, rotationID int64) (*store.IPRotation, error)
 	VerifyRotation(ctx context.Context, actor string, rotationID int64) (*store.IPRotation, error)
 	RollbackRotation(ctx context.Context, actor string, rotationID int64) (*store.IPRotation, error)
+	RotateNodeIP(ctx context.Context, actor string, nodeID int64, family string) (*NodeRotateIPResponse, error)
+	RebootNode(ctx context.Context, actor string, nodeID int64) (*NodeRebootResponse, error)
 }
 
 // NotifyTester abstracts sending an on-demand test notification through configured
@@ -162,6 +167,11 @@ type ProviderCatalog interface {
 	NewProvider(kind string, cfg map[string]string, opts ...ipmgmt.ProviderOption) (ipmgmt.Provider, error)
 }
 
+// ProviderResolver decrypts and instantiates configured providers from persisted store records.
+type ProviderResolver interface {
+	ResolveProvider(ctx context.Context, p store.Provider) (ipmgmt.Provider, error)
+}
+
 // Config configures the Admin/UI HTTP Server.
 type Config struct {
 	Store            *store.Store
@@ -172,14 +182,18 @@ type Config struct {
 	// SecureCookies controls cookie Secure flag policy: "auto" (default), "always", or "never".
 	SecureCookies string
 
-	Nodes           NodeController
-	Gateways        GatewayService
-	Chains          ChainService
-	IP              IPService
-	Notify          NotifyTester
-	SubPreviewer    SubPreviewer
-	Settings        SettingsService
-	ProviderCatalog ProviderCatalog
+	Nodes            NodeController
+	Gateways         GatewayService
+	Chains           ChainService
+	IP               IPService
+	Notify           NotifyTester
+	SubPreviewer     SubPreviewer
+	Settings         SettingsService
+	ProviderCatalog  ProviderCatalog
+	ProviderResolver ProviderResolver
+
+	// PKIDir is the root directory containing node mTLS certificates (<pki_dir>/nodes/<name>.crt).
+	PKIDir string
 
 	// BackupDir is an optional base directory for atomic 0700 SQLite backup staging.
 	// When empty, os.TempDir() is used via os.MkdirTemp with 0700 permissions and cleanup.

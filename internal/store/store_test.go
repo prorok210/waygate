@@ -1884,3 +1884,72 @@ func (s *StoreSuite) TestUsersSubscriptionsAggregatesSettingsAndLastAdmin() {
 	_, err = s.store.GetSubscriptionByID(s.ctx, sub1.ID)
 	s.Require().ErrorIs(err, ErrNotFound)
 }
+
+func (s *StoreSuite) TestUpdateProviderCategoryGuard() {
+	vmProv := &Provider{
+		Name:      "guard-vm",
+		Kind:      "example-vm",
+		Category:  "vm",
+		ConfigEnc: "v1:vm-cfg",
+	}
+	dnsProv := &Provider{
+		Name:      "guard-dns",
+		Kind:      "example-dns",
+		Category:  "dns",
+		ConfigEnc: "v1:dns-cfg",
+	}
+	s.Require().NoError(s.store.CreateProvider(s.ctx, vmProv))
+	s.Require().NoError(s.store.CreateProvider(s.ctx, dnsProv))
+
+	// Updating unknown provider returns ErrNotFound.
+	s.Require().ErrorIs(s.store.UpdateProvider(s.ctx, &Provider{
+		ID:       999999,
+		Name:     "missing",
+		Kind:     "example-vm",
+		Category: "vm",
+	}), ErrNotFound)
+
+	node := &Node{
+		Name:          "guard-node",
+		AgentAddr:     "10.250.0.44:9223",
+		PublicIPv4:    "198.51.100.44",
+		IPProviderID:  &vmProv.ID,
+		DNSProviderID: &dnsProv.ID,
+		Enabled:       true,
+	}
+	s.Require().NoError(s.store.CreateNode(s.ctx, node))
+
+	// Same-category updates succeed while referenced.
+	vmProv.Name = "guard-vm-renamed"
+	vmProv.ConfigEnc = "v1:vm-cfg-2"
+	s.Require().NoError(s.store.UpdateProvider(s.ctx, vmProv))
+
+	dnsProv.Name = "guard-dns-renamed"
+	dnsProv.ConfigEnc = "v1:dns-cfg-2"
+	s.Require().NoError(s.store.UpdateProvider(s.ctx, dnsProv))
+
+	// Cross-category mutation fails with ErrConflict while referenced via ip_provider_id or dns_provider_id.
+	vmToDNS := *vmProv
+	vmToDNS.Category = "dns"
+	s.Require().ErrorIs(s.store.UpdateProvider(s.ctx, &vmToDNS), ErrConflict)
+
+	dnsToVM := *dnsProv
+	dnsToVM.Category = "vm"
+	s.Require().ErrorIs(s.store.UpdateProvider(s.ctx, &dnsToVM), ErrConflict)
+
+	// Verify DB categories were not mutated.
+	gotVM, err := s.store.GetProviderByID(s.ctx, vmProv.ID)
+	s.Require().NoError(err)
+	s.Equal("vm", gotVM.Category)
+	gotDNS, err := s.store.GetProviderByID(s.ctx, dnsProv.ID)
+	s.Require().NoError(err)
+	s.Equal("dns", gotDNS.Category)
+
+	// Unbind both providers from the node -> cross-category updates now succeed.
+	node.IPProviderID = nil
+	node.DNSProviderID = nil
+	s.Require().NoError(s.store.UpdateNode(s.ctx, node))
+
+	s.Require().NoError(s.store.UpdateProvider(s.ctx, &vmToDNS))
+	s.Require().NoError(s.store.UpdateProvider(s.ctx, &dnsToVM))
+}

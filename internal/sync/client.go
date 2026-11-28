@@ -25,6 +25,7 @@ import (
 type AgentClient interface {
 	Health(ctx context.Context) (*proto.HealthResponse, error)
 	Metrics(ctx context.Context) (*proto.MetricsResponse, error)
+	GetHostInfo(ctx context.Context) (*proto.HostInfoResponse, error)
 	ApplyConfig(ctx context.Context, req *proto.ApplyConfigRequest) (*proto.ApplyConfigResponse, error)
 	SyncUsers(ctx context.Context, req *proto.SyncUsersRequest) (*proto.SyncUsersResponse, error)
 	ProbeUpstream(ctx context.Context, req *proto.ProbeUpstreamRequest) (*proto.ProbeUpstreamResponse, error)

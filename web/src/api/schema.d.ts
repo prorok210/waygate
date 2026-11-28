@@ -313,6 +313,79 @@ export interface paths {
         patch: operations["updateNode"];
         trace?: never;
     };
+    "/api/v1/nodes/{id}/hostinfo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Query live host telemetry from a node's mTLS agent */
+        get: operations["getNodeHostInfo"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/nodes/{id}/detail": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get aggregated node detail view (providers, Xray status, mTLS cert, chains, metrics) */
+        get: operations["getNodeDetail"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/nodes/{id}/rotate-ip": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Rotate a node's public IP via its bound IP provider
+         * @description Executes a fail-closed IP rotation on the node's bound `ip_provider_id` (`can_rotate_ip: true`),
+         *     updates `public_ipv4`/`public_ipv6`, optionally updates DNS records via `dns_provider_id`,
+         *     triggers cluster reconciliation, and records an audit log entry.
+         */
+        post: operations["rotateNodeIP"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/nodes/{id}/reboot": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Reboot the VPS backing a node via its bound IP provider */
+        post: operations["rebootNode"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/nodes/{id}/sync": {
         parameters: {
             query?: never;
@@ -1407,6 +1480,30 @@ export interface components {
             /** @example Exit */
             host_label_base: string;
             client_transport: components["schemas"]["ClientTransport"];
+            /**
+             * Format: int64
+             * @example null
+             */
+            ip_provider_id: number | null;
+            /**
+             * @description Non-secret per-node IP provider metadata (e.g. `server_id`, `location`, `primary_ip_id`).
+             * @example {}
+             */
+            ip_provider_meta: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @example null
+             */
+            dns_provider_id: number | null;
+            /**
+             * @description Non-secret per-node DNS provider metadata (e.g. `zone_id`, `record_name`).
+             * @example {}
+             */
+            dns_provider_meta: {
+                [key: string]: string;
+            };
             /** @example true */
             enabled: boolean;
             /**
@@ -1506,6 +1603,30 @@ export interface components {
             /** @example Exit */
             host_label_base?: string;
             client_transport?: components["schemas"]["ClientTransport"];
+            /**
+             * Format: int64
+             * @example null
+             */
+            ip_provider_id?: number | null;
+            /**
+             * @description Non-secret per-node IP provider metadata (e.g. `server_id`, `location`, `primary_ip_id`).
+             * @example {}
+             */
+            ip_provider_meta?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @example null
+             */
+            dns_provider_id?: number | null;
+            /**
+             * @description Non-secret per-node DNS provider metadata (e.g. `zone_id`, `record_name`).
+             * @example {}
+             */
+            dns_provider_meta?: {
+                [key: string]: string;
+            };
             /** @example true */
             enabled?: boolean;
         };
@@ -1537,6 +1658,30 @@ export interface components {
             reality_short_id?: string;
             host_label_base?: string;
             client_transport?: components["schemas"]["ClientTransport"];
+            /**
+             * Format: int64
+             * @example null
+             */
+            ip_provider_id?: number | null;
+            /**
+             * @description Non-secret per-node IP provider metadata (e.g. `server_id`, `location`, `primary_ip_id`).
+             * @example {}
+             */
+            ip_provider_meta?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @example null
+             */
+            dns_provider_id?: number | null;
+            /**
+             * @description Non-secret per-node DNS provider metadata (e.g. `zone_id`, `record_name`).
+             * @example {}
+             */
+            dns_provider_meta?: {
+                [key: string]: string;
+            };
             enabled?: boolean;
         };
         NodeSyncResponse: {
@@ -1560,6 +1705,171 @@ export interface components {
             node_id: number;
             /** @example 25.1.1 */
             xray_version: string;
+        };
+        HostCPUInfoDTO: {
+            /** @example AMD EPYC 7763 */
+            model: string;
+            /** @example 4 */
+            cores: number;
+        };
+        HostMemoryInfoDTO: {
+            /** Format: int64 */
+            ram_total_bytes: number;
+            /** Format: int64 */
+            ram_used_bytes: number;
+            /** Format: int64 */
+            ram_avail_bytes: number;
+            /** Format: int64 */
+            swap_total_bytes: number;
+            /** Format: int64 */
+            swap_avail_bytes: number;
+            /** Format: int64 */
+            swap_used_bytes: number;
+        };
+        HostDiskInfoDTO: {
+            /** @example / */
+            mountpoint: string;
+            /** @example /dev/sda1 */
+            device: string;
+            /** @example ext4 */
+            fs_type: string;
+            /** Format: int64 */
+            total_bytes: number;
+            /** Format: int64 */
+            used_bytes: number;
+            /** Format: int64 */
+            avail_bytes: number;
+            /** Format: double */
+            used_pct: number;
+        };
+        HostInterfaceInfoDTO: {
+            /** @example eth0 */
+            name: string;
+            ipv4: string[];
+            ipv6: string[];
+            /** @example 1500 */
+            mtu: number;
+            /** @example up */
+            state: string;
+            /** @example 02:00:00:00:00:01 */
+            mac?: string;
+        };
+        HostConnectionsInfoDTO: {
+            tcp: number;
+            udp: number;
+            tcp_time_wait?: number;
+            total: number;
+        };
+        NodeHostInfoDTO: {
+            /** Format: int64 */
+            node_id: number;
+            /** Format: int64 */
+            timestamp: number;
+            hostname: string;
+            os: string;
+            distro: string;
+            distro_id?: string;
+            kernel: string;
+            arch: string;
+            /** Format: int64 */
+            uptime_sec: number;
+            cpu: components["schemas"]["HostCPUInfoDTO"];
+            memory: components["schemas"]["HostMemoryInfoDTO"];
+            disks: components["schemas"]["HostDiskInfoDTO"][];
+            interfaces: components["schemas"]["HostInterfaceInfoDTO"][];
+            tcp_congestion: string;
+            connections: components["schemas"]["HostConnectionsInfoDTO"];
+        };
+        NodeBoundProviderDTO: {
+            /** Format: int64 */
+            id: number;
+            name: string;
+            kind: components["schemas"]["ProviderKind"];
+            category: components["schemas"]["ProviderCategory"];
+            configured_keys: string[];
+            capabilities: components["schemas"]["ProviderCapabilitiesDTO"];
+            meta: {
+                [key: string]: string;
+            };
+        };
+        NodeXrayStatusDTO: {
+            xray_up: boolean;
+            /** Format: date-time */
+            last_seen_at: string | null;
+            last_xray_version: string;
+            last_config_hash: string;
+            last_error: string;
+            active_users: number;
+        };
+        /** @enum {string} */
+        NodeMTLSCertStatus: "valid" | "expiring_soon" | "expired" | "unavailable";
+        NodeMTLSCertDTO: {
+            status: components["schemas"]["NodeMTLSCertStatus"];
+            subject_cn?: string;
+            serial?: string;
+            /** Format: date-time */
+            not_before?: string;
+            /** Format: date-time */
+            not_after?: string;
+            /** Format: double */
+            days_left?: number;
+        };
+        NodeLatestMetricsDTO: {
+            /** Format: int64 */
+            ts: number;
+            /** Format: double */
+            cpu_pct: number;
+            /** Format: int64 */
+            mem_used_bytes: number;
+            /** Format: int64 */
+            mem_total_bytes: number;
+            /** Format: int64 */
+            net_rx_bps: number;
+            /** Format: int64 */
+            net_tx_bps: number;
+            /** Format: double */
+            disk_used_pct: number;
+            /** Format: double */
+            load1: number;
+            xray_up: boolean;
+            active_users: number;
+        };
+        NodeDetailDTO: {
+            node: components["schemas"]["NodeDTO"];
+            ip_provider: components["schemas"]["NodeBoundProviderDTO"] | null;
+            dns_provider: components["schemas"]["NodeBoundProviderDTO"] | null;
+            xray_status: components["schemas"]["NodeXrayStatusDTO"];
+            mtls_cert: components["schemas"]["NodeMTLSCertDTO"];
+            chains: components["schemas"]["ChainDTO"][];
+            latest_metrics: components["schemas"]["NodeLatestMetricsDTO"] | null;
+            latest_ip_checks: components["schemas"]["IPCheckDTO"][];
+        };
+        NodeRotateIPRequest: {
+            family?: components["schemas"]["IPFamily"];
+        };
+        NodeRotateIPResponse: {
+            ok: boolean;
+            /** Format: int64 */
+            node_id: number;
+            family: components["schemas"]["IPFamily"];
+            old_ip: string;
+            new_ip: string;
+            steps_completed: string[];
+            dns_updated: boolean;
+            dns_domain?: string;
+            dns_error?: string;
+            reconciled: boolean;
+            reconcile_error?: string;
+            node: components["schemas"]["NodeDTO"];
+        };
+        NodeRebootResponse: {
+            ok: boolean;
+            /** Format: int64 */
+            node_id: number;
+            server_id: string;
+            action_id?: string;
+            status?: string;
+            rebooted: boolean;
         };
         UserDTO: {
             /**
@@ -2176,6 +2486,21 @@ export interface components {
             can_manage_dns: boolean;
             /** @example false */
             requires_manual_ip: boolean;
+            /** @example true */
+            can_rotate_ip: boolean;
+            /** @example true */
+            can_reboot_server: boolean;
+            /**
+             * @example [
+             *       "poweroff",
+             *       "unassign_primary_ip",
+             *       "delete_primary_ip",
+             *       "create_primary_ip",
+             *       "assign_primary_ip",
+             *       "poweron"
+             *     ]
+             */
+            rotation_flow?: string[];
         };
         ProviderDescriptorDTO: {
             kind: components["schemas"]["ProviderKind"];
@@ -3315,6 +3640,133 @@ export interface operations {
             409: components["responses"]["Conflict"];
             413: components["responses"]["PayloadTooLarge"];
             500: components["responses"]["InternalError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    getNodeHostInfo: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Positive numeric cluster node ID. */
+                id: components["parameters"]["NodeId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Live host OS, CPU, memory, disk, interface, and connection telemetry. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NodeHostInfoDTO"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalError"];
+            502: components["responses"]["BadGateway"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    getNodeDetail: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Positive numeric cluster node ID. */
+                id: components["parameters"]["NodeId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Aggregated node detail card payload. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NodeDetailDTO"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    rotateNodeIP: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Positive numeric cluster node ID. */
+                id: components["parameters"]["NodeId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["NodeRotateIPRequest"];
+            };
+        };
+        responses: {
+            /** @description Node IP rotated. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NodeRotateIPResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            500: components["responses"]["InternalError"];
+            502: components["responses"]["BadGateway"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    rebootNode: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Positive numeric cluster node ID. */
+                id: components["parameters"]["NodeId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["EmptyObject"];
+            };
+        };
+        responses: {
+            /** @description Node reboot triggered. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NodeRebootResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            413: components["responses"]["PayloadTooLarge"];
+            500: components["responses"]["InternalError"];
+            502: components["responses"]["BadGateway"];
             503: components["responses"]["ServiceUnavailable"];
         };
     };

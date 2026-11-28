@@ -737,6 +737,42 @@ func (s *ClusterSyncer) RestartNode(ctx context.Context, nodeID int64) (string, 
 	return ver, nil
 }
 
+// GetNodeHostInfo queries GET /agent/v1/hostinfo on the target node's mTLS agent
+// without locking syncMu or overwriting node.LastError.
+func (s *ClusterSyncer) GetNodeHostInfo(ctx context.Context, nodeID int64) (*proto.HostInfoResponse, error) {
+	if s == nil || s.store == nil || s.clientFactory == nil {
+		return nil, fmt.Errorf("%w: cluster syncer is not configured", ErrInvalidConfig)
+	}
+	if nodeID <= 0 {
+		return nil, fmt.Errorf("%w: nodeID must be positive", ErrInvalidConfig)
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+
+	node, err := s.store.GetNodeByID(ctx, nodeID)
+	if err != nil {
+		return nil, fmt.Errorf("sync: load node %d: %w", nodeID, err)
+	}
+
+	client, err := s.clientFactory.ClientForNode(*node)
+	if err != nil {
+		return nil, fmt.Errorf("sync: client for node %q: %w", node.Name, err)
+	}
+
+	rpcCtx, cancel := s.withAgentTimeout(ctx)
+	defer cancel()
+
+	resp, err := client.GetHostInfo(rpcCtx)
+	if err != nil {
+		return nil, fmt.Errorf("sync: get hostinfo node %q: %w", node.Name, err)
+	}
+	if resp == nil {
+		return nil, fmt.Errorf("sync: get hostinfo node %q: empty response", node.Name)
+	}
+	return resp, nil
+}
+
 // ProbeUpstreamOnNode selects nodeID (if > 0, verifying it is enabled) or, when
 // nodeID == 0, picks the deterministic first enabled node,
 // and executes POST /agent/v1/probe/upstream with outboundJSON.

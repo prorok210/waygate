@@ -4383,3 +4383,187 @@ func TestIsLiveClientInboundTag(t *testing.T) {
 		assert.Falsef(t, isLiveClientInboundTag(protectedOrOther), "expected %q NOT to be live client inbound tag", protectedOrOther)
 	}
 }
+
+func TestClusterSyncerGetNodeHostInfo(t *testing.T) {
+	ctx := context.Background()
+	st := openTestStore(t)
+	box := testCryptoBox(t)
+	now := time.Date(2026, 11, 28, 12, 0, 0, 0, time.UTC)
+	clock := func() time.Time { return now }
+
+	// Nil/unconfigured syncer and invalid nodeID fail closed.
+	var nilSyncer *ClusterSyncer
+	_, err := nilSyncer.GetNodeHostInfo(ctx, 1)
+	require.ErrorIs(t, err, ErrInvalidConfig)
+
+	ca, err := pki.InitCA()
+	require.NoError(t, err)
+	cliCert, err := pki.IssueClientCert(ca)
+	require.NoError(t, err)
+
+	var orderMu sync.Mutex
+	var applyOrder []string
+	liveAgent := startRealMTLSAgent(t, ca, "hostinfo-node", &orderMu, &applyOrder, "", clock)
+
+	node := &store.Node{
+		Name:       "hostinfo-node",
+		AgentAddr:  liveAgent.addr,
+		PublicIPv4: "198.51.100.31",
+		LastError:  "preserve-this-error",
+		Enabled:    true,
+	}
+	require.NoError(t, st.CreateNode(ctx, node))
+
+	factory, err := NewMTLSClientFactory(ca.CertPEM, cliCert.CertPEM, cliCert.KeyPEM, 5*time.Second)
+	require.NoError(t, err)
+	syncer, err := NewClusterSyncer(SyncerConfig{
+		Store:         st,
+		Box:           box,
+		ClientFactory: factory,
+		Clock:         clock,
+	})
+	require.NoError(t, err)
+	t.Cleanup(syncer.Close)
+
+	// Invalid nodeID & missing node.
+	_, err = syncer.GetNodeHostInfo(ctx, 0)
+	require.ErrorIs(t, err, ErrInvalidConfig)
+	_, err = syncer.GetNodeHostInfo(ctx, 999999)
+	require.ErrorIs(t, err, store.ErrNotFound)
+
+	// Real mTLS GET /agent/v1/hostinfo succeeds.
+	info, err := syncer.GetNodeHostInfo(ctx, node.ID)
+	require.NoError(t, err)
+	require.NotNil(t, info)
+	assert.NotEmpty(t, info.OS)
+
+	// Agent error must NOT overwrite node.LastError.
+	mockFactory := NewMockAgentClientFactory(t)
+	mockClient := NewMockAgentClient(t)
+	mockFactory.EXPECT().ClientForNode(mock.Anything).Return(mockClient, nil).Once()
+	mockClient.EXPECT().GetHostInfo(mock.Anything).Return(nil, errors.New("dial tcp 10.250.0.99:9223: connection refused")).Once()
+
+	mockSyncer, err := NewClusterSyncer(SyncerConfig{
+		Store:         st,
+		Box:           box,
+		ClientFactory: mockFactory,
+		Clock:         clock,
+	})
+	require.NoError(t, err)
+	_, err = mockSyncer.GetNodeHostInfo(ctx, node.ID)
+	require.Error(t, err)
+
+	gotNode, err := st.GetNodeByID(ctx, node.ID)
+	require.NoError(t, err)
+	assert.Equal(t, "preserve-this-error", gotNode.LastError)
+}
+
+func TestClusterSyncerGetNodeHostInfoDoesNotBlockOnSyncMu(t *testing.T) {
+	ctx := context.Background()
+	st := openTestStore(t)
+	box := testCryptoBox(t)
+	now := time.Date(2026, 11, 28, 12, 0, 0, 0, time.UTC)
+	clock := func() time.Time { return now }
+
+	priv, pub, sid := testRealityKeyPair(t)
+	privEnc, err := box.EncryptString(priv)
+	require.NoError(t, err)
+
+	node := &store.Node{
+		Name:                 "concurrent-hostinfo-node",
+		AgentAddr:            "10.250.0.41:9223",
+		PublicIPv4:           "198.51.100.41",
+		RealityMode:          "self_steal",
+		RealitySNI:           "concurrent.example.com",
+		CoverTLSPort:         9443,
+		RealityPrivateKeyEnc: privEnc,
+		RealityPublicKey:     pub,
+		RealityShortID:       sid,
+		Enabled:              true,
+	}
+	require.NoError(t, st.CreateNode(ctx, node))
+
+	mockFactory := NewMockAgentClientFactory(t)
+	mockClient := NewMockAgentClient(t)
+	mockFactory.EXPECT().ClientForNode(mock.Anything).Return(mockClient, nil).Twice()
+
+	syncStarted := make(chan struct{})
+	releaseSync := make(chan struct{})
+	t.Cleanup(func() {
+		select {
+		case <-releaseSync:
+		default:
+			close(releaseSync)
+		}
+	})
+
+	mockClient.EXPECT().ApplyConfig(mock.Anything, mock.Anything).RunAndReturn(
+		func(callCtx context.Context, req *proto.ApplyConfigRequest) (*proto.ApplyConfigResponse, error) {
+			close(syncStarted)
+			select {
+			case <-releaseSync:
+			case <-callCtx.Done():
+				return nil, callCtx.Err()
+			}
+			return &proto.ApplyConfigResponse{
+				Applied:     true,
+				ConfigHash:  req.ExpectedHash,
+				XrayVersion: "25.1.1",
+			}, nil
+		},
+	).Once()
+
+	mockClient.EXPECT().GetHostInfo(mock.Anything).Return(&proto.HostInfoResponse{
+		Timestamp: 1700000100,
+		Hostname:  "concurrent-host",
+		OS:        "linux",
+	}, nil).Once()
+
+	syncer, err := NewClusterSyncer(SyncerConfig{
+		Store:         st,
+		Box:           box,
+		ClientFactory: mockFactory,
+		AgentTimeout:  5 * time.Second,
+		Clock:         clock,
+	})
+	require.NoError(t, err)
+	t.Cleanup(syncer.Close)
+
+	syncDone := make(chan error, 1)
+	go func() {
+		_, sErr := syncer.SyncNode(ctx, node.ID)
+		syncDone <- sErr
+	}()
+
+	select {
+	case <-syncStarted:
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for SyncNode to hold syncMu inside ApplyConfig")
+	}
+
+	// GetNodeHostInfo must complete while SyncNode is still blocked holding syncMu.
+	hostInfoDone := make(chan struct{})
+	var info *proto.HostInfoResponse
+	var infoErr error
+	go func() {
+		info, infoErr = syncer.GetNodeHostInfo(ctx, node.ID)
+		close(hostInfoDone)
+	}()
+
+	select {
+	case <-hostInfoDone:
+	case <-time.After(3 * time.Second):
+		t.Fatal("GetNodeHostInfo blocked while ClusterSyncer.syncMu was held by SyncNode")
+	}
+	require.NoError(t, infoErr)
+	require.NotNil(t, info)
+	assert.Equal(t, "concurrent-host", info.Hostname)
+
+	close(releaseSync)
+	select {
+	case sErr := <-syncDone:
+		require.NoError(t, sErr)
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for SyncNode to finish")
+	}
+}

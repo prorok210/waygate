@@ -28,6 +28,7 @@ import (
 	"github.com/prorok210/waygate/internal/auth"
 	"github.com/prorok210/waygate/internal/crypto"
 	"github.com/prorok210/waygate/internal/ipmgmt"
+	"github.com/prorok210/waygate/internal/proto"
 	"github.com/prorok210/waygate/internal/store"
 	"github.com/prorok210/waygate/internal/upstream"
 )
@@ -433,17 +434,38 @@ func testOpenAPIHealthAndAuth(t *testing.T, h *contractHarness) {
 func testOpenAPINodes(t *testing.T, h *contractHarness) {
 	t.Helper()
 	nc := NewMockNodeController(t)
+	ipSvc := NewMockIPService(t)
 	env := newTestEnv(t, func(cfg *Config) {
 		cfg.Nodes = nc
+		cfg.IP = ipSvc
 	})
 	sess := env.fastLogin(t)
+
+	// Create VM and DNS providers for node-binding contract validation.
+	vmProvRec := h.do(env, http.MethodPost, "/api/v1/providers", map[string]any{
+		"name": "contract-vm-prov",
+		"kind": "manual",
+	}, sess, http.StatusCreated)
+	var vmProv ProviderDTO
+	require.NoError(t, json.Unmarshal(vmProvRec.Body.Bytes(), &vmProv))
+
+	dnsProvRec := h.do(env, http.MethodPost, "/api/v1/providers", map[string]any{
+		"name": "contract-dns-prov",
+		"kind": "cloudflare",
+		"config": map[string]any{
+			"api_token": "cf-contract-token-value",
+			"zone_id":   "zone-contract-1",
+		},
+	}, sess, http.StatusCreated)
+	var dnsProv ProviderDTO
+	require.NoError(t, json.Unmarshal(dnsProvRec.Body.Bytes(), &dnsProv))
 
 	// POST /api/v1/nodes/reality-keygen
 	kgRec := h.do(env, http.MethodPost, "/api/v1/nodes/reality-keygen", nil, sess, http.StatusOK)
 	var kp RealityKeypairDTO
 	require.NoError(t, json.Unmarshal(kgRec.Body.Bytes(), &kp))
 
-	// POST /api/v1/nodes (universal nodes)
+	// POST /api/v1/nodes (universal nodes with provider bindings)
 	node1Rec := h.do(env, http.MethodPost, "/api/v1/nodes", map[string]any{
 		"name":                "contract-node-1",
 		"agent_addr":          "10.250.0.10:9223",
@@ -459,11 +481,17 @@ func testOpenAPINodes(t *testing.T, h *contractHarness) {
 		"reality_short_id":    kp.ShortID,
 		"host_label_base":     "Edge",
 		"client_transport":    "xhttp",
+		"ip_provider_id":      vmProv.ID,
+		"ip_provider_meta":    map[string]any{"server_id": "srv-1", "location": "fsn1"},
+		"dns_provider_id":     dnsProv.ID,
+		"dns_provider_meta":   map[string]any{"record_name": "edge1.example.com"},
 		"enabled":             true,
 	}, sess, http.StatusCreated)
 	var node1 NodeDTO
 	require.NoError(t, json.Unmarshal(node1Rec.Body.Bytes(), &node1))
 	assert.Equal(t, "edge1.example.com", node1.PublicDomain)
+	require.NotNil(t, node1.IPProviderID)
+	assert.Equal(t, vmProv.ID, *node1.IPProviderID)
 
 	node2Rec := h.do(env, http.MethodPost, "/api/v1/nodes", map[string]any{
 		"name":             "contract-node-2",
@@ -479,12 +507,67 @@ func testOpenAPINodes(t *testing.T, h *contractHarness) {
 	h.do(env, http.MethodGet, "/api/v1/nodes", nil, sess, http.StatusOK)
 	h.do(env, http.MethodGet, "/api/v1/nodes?enabled=true", nil, sess, http.StatusOK)
 
-	// PATCH /api/v1/nodes/{id}
+	// PATCH /api/v1/nodes/{id} (including setting and clearing provider bindings)
+	node1IDStr := strconv.FormatInt(node1.ID, 10)
 	node2IDStr := strconv.FormatInt(node2.ID, 10)
 	h.do(env, http.MethodPatch, "/api/v1/nodes/"+node2IDStr, map[string]any{
 		"public_domain":   "edge2.example.com",
 		"host_label_base": "Edge-Updated",
+		"ip_provider_id":  vmProv.ID,
 	}, sess, http.StatusOK)
+	h.do(env, http.MethodPatch, "/api/v1/nodes/"+node2IDStr, map[string]any{
+		"ip_provider_id":   nil,
+		"ip_provider_meta": map[string]any{},
+	}, sess, http.StatusOK)
+
+	// GET /api/v1/nodes/{id}/detail
+	h.do(env, http.MethodGet, "/api/v1/nodes/"+node1IDStr+"/detail", nil, sess, http.StatusOK)
+
+	// GET /api/v1/nodes/{id}/hostinfo
+	nc.EXPECT().GetNodeHostInfo(mock.Anything, node1.ID).Return(&proto.HostInfoResponse{
+		Timestamp:     1700000000,
+		Hostname:      "edge-host-1",
+		OS:            "linux",
+		Distro:        "Debian 12",
+		Kernel:        "6.1.0",
+		Arch:          "amd64",
+		UptimeSec:     3600,
+		CPU:           proto.HostCPUInfo{Model: "AMD EPYC", Cores: 2},
+		Memory:        proto.HostMemoryInfo{RAMTotalBytes: 2 << 30, RAMUsedBytes: 1 << 30, RAMAvailBytes: 1 << 30},
+		Disks:         []proto.HostDiskInfo{{Mountpoint: "/", Device: "/dev/sda1", FSType: "ext4", TotalBytes: 20 << 30, UsedBytes: 5 << 30, AvailBytes: 15 << 30, UsedPct: 25.0}},
+		Interfaces:    []proto.HostInterfaceInfo{{Name: "eth0", IPv4: []string{"198.51.100.10"}, IPv6: []string{"2001:db8::10"}, MTU: 1500, State: "up"}},
+		TCPCongestion: "bbr",
+		Connections:   proto.HostConnectionsInfo{TCP: 12, UDP: 4, Total: 16},
+	}, nil).Once()
+	h.do(env, http.MethodGet, "/api/v1/nodes/"+node1IDStr+"/hostinfo", nil, sess, http.StatusOK)
+
+	// POST /api/v1/nodes/{id}/rotate-ip
+	rotatedNode := node1
+	rotatedNode.PublicIPv4 = "203.0.113.55"
+	ipSvc.EXPECT().RotateNodeIP(mock.Anything, mock.Anything, node1.ID, "ipv4").Return(&NodeRotateIPResponse{
+		OK:             true,
+		NodeID:         node1.ID,
+		Family:         "ipv4",
+		OldIP:          "198.51.100.10",
+		NewIP:          "203.0.113.55",
+		StepsCompleted: []string{"poweroff", "unassign_primary_ip", "delete_primary_ip", "create_primary_ip", "assign_primary_ip", "poweron"},
+		DNSUpdated:     true,
+		DNSDomain:      "edge1.example.com",
+		Reconciled:     true,
+		Node:           rotatedNode,
+	}, nil).Once()
+	h.do(env, http.MethodPost, "/api/v1/nodes/"+node1IDStr+"/rotate-ip", map[string]any{"family": "ipv4"}, sess, http.StatusOK)
+
+	// POST /api/v1/nodes/{id}/reboot
+	ipSvc.EXPECT().RebootNode(mock.Anything, mock.Anything, node1.ID).Return(&NodeRebootResponse{
+		OK:       true,
+		NodeID:   node1.ID,
+		ServerID: "srv-1",
+		ActionID: "act-42",
+		Status:   "running",
+		Rebooted: true,
+	}, nil).Once()
+	h.do(env, http.MethodPost, "/api/v1/nodes/"+node1IDStr+"/reboot", nil, sess, http.StatusOK)
 
 	// POST /api/v1/nodes/{id}/sync & /restart
 	nc.EXPECT().SyncNode(mock.Anything, node2.ID).Return("sha256:contract123", nil).Once()
@@ -495,7 +578,9 @@ func testOpenAPINodes(t *testing.T, h *contractHarness) {
 
 	// DELETE /api/v1/nodes/{id}
 	h.do(env, http.MethodDelete, "/api/v1/nodes/"+node2IDStr, nil, sess, http.StatusOK)
-	h.do(env, http.MethodDelete, "/api/v1/nodes/"+strconv.FormatInt(node1.ID, 10), nil, sess, http.StatusOK)
+	h.do(env, http.MethodDelete, "/api/v1/nodes/"+node1IDStr, nil, sess, http.StatusOK)
+	h.do(env, http.MethodDelete, "/api/v1/providers/"+strconv.FormatInt(vmProv.ID, 10), nil, sess, http.StatusOK)
+	h.do(env, http.MethodDelete, "/api/v1/providers/"+strconv.FormatInt(dnsProv.ID, 10), nil, sess, http.StatusOK)
 }
 
 func testOpenAPIUsersAndSubscriptions(t *testing.T, h *contractHarness) {
