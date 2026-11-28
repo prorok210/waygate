@@ -3,7 +3,7 @@ import type { WaygateApiClient } from "../api/client";
 import type { NodeDTO, NodePatchInput } from "../api/types";
 import { ConfirmModal } from "../components/ConfirmModal";
 import { executeConfirmedDelete } from "../components/confirmHelpers";
-import { StatusBanners } from "../components/StatusBanners";
+import { useToast } from "../components/toastContext";
 import { useI18n } from "../i18n";
 import { shortHash } from "../utils/format";
 import {
@@ -25,21 +25,23 @@ interface NodesPageProps {
 
 function useNodesData(api: WaygateApiClient, initialNodes?: NodeDTO[]) {
   const { t } = useI18n();
+  const toast = useToast();
   const [nodes, setNodes] = useState<NodeDTO[]>(initialNodes ?? []);
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
 
   const loadNodes = useCallback(async () => {
     setLoading(true);
-    setError(null);
+    toast.dismiss("nodes-load");
     try {
       setNodes((await api.listNodes()).items);
     } catch (err) {
-      setError(err instanceof Error ? err.message : t("nodes.loadError"));
+      toast.error(err instanceof Error ? err.message : t("nodes.loadError"), {
+        id: "nodes-load"
+      });
     } finally {
       setLoading(false);
     }
-  }, [api, t]);
+  }, [api, t, toast]);
 
   useEffect(() => {
     if (initialNodes) {
@@ -51,20 +53,22 @@ function useNodesData(api: WaygateApiClient, initialNodes?: NodeDTO[]) {
         const res = await api.listNodes();
         if (!cancelled) {
           setNodes(res.items);
-          setError(null);
+          toast.dismiss("nodes-load");
         }
       } catch (err) {
         if (!cancelled) {
-          setError(err instanceof Error ? err.message : t("nodes.loadError"));
+          toast.error(err instanceof Error ? err.message : t("nodes.loadError"), {
+            id: "nodes-load"
+          });
         }
       }
     })();
     return () => {
       cancelled = true;
     };
-  }, [api, initialNodes, t]);
+  }, [api, initialNodes, t, toast]);
 
-  return { nodes, loading, error, setError, loadNodes };
+  return { nodes, loading, loadNodes };
 }
 
 function useNodeModalAndActions(
@@ -74,8 +78,8 @@ function useNodeModalAndActions(
   initialModalOpen?: boolean
 ) {
   const { t } = useI18n();
+  const toast = useToast();
   const [busyKey, setBusyKey] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
   const [modalOpen, setModalOpen] = useState(initialModalOpen ?? initialEditingNode !== null);
   const [, setEditingOriginalNode] = useState<NodeDTO | null>(initialEditingNode);
   const [nodeForm, setNodeForm] = useState<NodeFormState>(
@@ -111,13 +115,11 @@ function useNodeModalAndActions(
     fallbackErr: string
   ) {
     setBusyKey(key);
-    data.setError(null);
-    setNotice(null);
     try {
-      setNotice(await action());
+      toast.success(await action());
       await data.loadNodes();
     } catch (err) {
-      data.setError(err instanceof Error ? err.message : fallbackErr);
+      toast.error(err instanceof Error ? err.message : fallbackErr);
     } finally {
       setBusyKey(null);
     }
@@ -125,7 +127,6 @@ function useNodeModalAndActions(
 
   async function handleSaveNode(event: FormEvent) {
     event.preventDefault();
-    data.setError(null);
     setModalError(null);
     const portChecks: Array<{ label: string; raw: string }> = [
       { label: t("nodes.fieldDirectPort"), raw: nodeForm.direct_port },
@@ -150,11 +151,11 @@ function useNodeModalAndActions(
     try {
       if (nodeForm.id === null) {
         await api.createNode(payload);
-        setNotice(t("nodes.createSuccess", { name: payload.name }));
+        toast.success(t("nodes.createSuccess", { name: payload.name }));
       } else {
         const patchPayload: NodePatchInput = payload;
         await api.updateNode(nodeForm.id, patchPayload);
-        setNotice(t("nodes.updateSuccess", { name: payload.name }));
+        toast.success(t("nodes.updateSuccess", { name: payload.name }));
       }
       if (modalSessionRef.current === session) {
         getController().closeNodeModal();
@@ -165,7 +166,7 @@ function useNodeModalAndActions(
       if (modalSessionRef.current === session) {
         setModalError(msg);
       } else {
-        data.setError(msg);
+        toast.error(msg);
       }
     } finally {
       setBusyKey((prev) => (prev === "save-node" ? null : prev));
@@ -174,8 +175,6 @@ function useNodeModalAndActions(
 
   return {
     busyKey,
-    notice,
-    setNotice,
     modalOpen,
     nodeForm,
     setNodeForm,
@@ -201,13 +200,6 @@ export function NodesPage({
 
   return (
     <>
-      <StatusBanners
-        error={data.error}
-        notice={actions.notice}
-        onDismissError={() => data.setError(null)}
-        onDismissNotice={() => actions.setNotice(null)}
-      />
-
       <NodesTableSection
         nodes={data.nodes}
         loading={data.loading}

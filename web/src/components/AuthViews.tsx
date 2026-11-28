@@ -17,7 +17,7 @@ import {
   RecoveryCodesCard,
   TotpSection
 } from "./SecuritySections";
-import { StatusBanners } from "./StatusBanners";
+import { useToast } from "./toastContext";
 
 interface LoginScreenProps {
   api: WaygateApiClient;
@@ -311,11 +311,10 @@ function useTotpState(
   admin: AdminDTO,
   initialSetupData: TOTPSetupResponse | null,
   onAdminUpdated: (admin: AdminDTO) => void,
-  loadSessions: () => Promise<void>,
-  setError: (msg: string | null) => void,
-  setNotice: (msg: string | null) => void
+  loadSessions: () => Promise<void>
 ) {
   const { t } = useI18n();
+  const toast = useToast();
   const [setupData, setSetupData] = useState<TOTPSetupResponse | null>(initialSetupData);
   const [enableCode, setEnableCode] = useState("");
   const [recoveryCodes, setRecoveryCodes] = useState<string[] | null>(null);
@@ -325,12 +324,10 @@ function useTotpState(
 
   async function handleStartSetup() {
     setBusy(true);
-    setError(null);
-    setNotice(null);
     try {
       setSetupData(await api.totpSetup());
     } catch (err) {
-      setError(err instanceof Error ? err.message : t("settings.security.totpSetupErr"));
+      toast.error(err instanceof Error ? err.message : t("settings.security.totpSetupErr"));
     } finally {
       setBusy(false);
     }
@@ -342,16 +339,15 @@ function useTotpState(
       return;
     }
     setBusy(true);
-    setError(null);
     try {
       const res = await enableTotpAndRefreshSessions(api, enableCode, loadSessions);
       setRecoveryCodes(res.recovery_codes);
       setSetupData(null);
       setEnableCode("");
       onAdminUpdated({ ...admin, totp_enabled: res.totp_enabled });
-      setNotice(t("settings.security.totpEnabledNotice"));
+      toast.success(t("settings.security.totpEnabledNotice"));
     } catch (err) {
-      setError(err instanceof Error ? err.message : t("settings.security.totpEnableErr"));
+      toast.error(err instanceof Error ? err.message : t("settings.security.totpEnableErr"));
     } finally {
       setBusy(false);
     }
@@ -360,7 +356,6 @@ function useTotpState(
   async function handleDisableTotp(event: FormEvent) {
     event.preventDefault();
     setBusy(true);
-    setError(null);
     try {
       const res = await disableTotpAndRefreshSessions(
         api,
@@ -371,9 +366,9 @@ function useTotpState(
       setDisablePassword("");
       setDisableCode("");
       onAdminUpdated({ ...admin, totp_enabled: res.totp_enabled });
-      setNotice(t("settings.security.totpDisabledNotice"));
+      toast.success(t("settings.security.totpDisabledNotice"));
     } catch (err) {
-      setError(err instanceof Error ? err.message : t("settings.security.totpDisableErr"));
+      toast.error(err instanceof Error ? err.message : t("settings.security.totpDisableErr"));
     } finally {
       setBusy(false);
     }
@@ -400,11 +395,10 @@ function usePasswordAndSessionActions(
   api: WaygateApiClient,
   admin: AdminDTO,
   setSessions: (items: SessionInfoDTO[]) => void,
-  setSessionsError: (msg: string | null) => void,
-  setError: (msg: string | null) => void,
-  setNotice: (msg: string | null) => void
+  setSessionsError: (msg: string | null) => void
 ) {
   const { t } = useI18n();
+  const toast = useToast();
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
@@ -415,8 +409,6 @@ function usePasswordAndSessionActions(
 
   async function handleChangePassword(event: FormEvent) {
     event.preventDefault();
-    setError(null);
-    setNotice(null);
     const { payload, error: validationError } = buildChangePasswordPayload(
       {
         currentPassword,
@@ -428,7 +420,7 @@ function usePasswordAndSessionActions(
       t
     );
     if (validationError || !payload) {
-      setError(validationError ?? t("settings.security.pwdErrGeneric"));
+      toast.error(validationError ?? t("settings.security.pwdErrGeneric"));
       return;
     }
 
@@ -439,14 +431,14 @@ function usePasswordAndSessionActions(
       setNewPassword("");
       setConfirmPassword("");
       setChangePasswordTotp("");
-      setNotice(t("settings.security.pwdSuccess"));
+      toast.success(t("settings.security.pwdSuccess"));
       try {
         setSessions((await api.listSessions()).items);
       } catch {
         // Keep password-change confirmation even if secondary session refresh fails.
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : t("settings.security.pwdErrGeneric"));
+      toast.error(err instanceof Error ? err.message : t("settings.security.pwdErrGeneric"));
     } finally {
       setChangingPassword(false);
     }
@@ -454,14 +446,14 @@ function usePasswordAndSessionActions(
 
   async function handleRevokeSession(sessionId: number) {
     setRevokingSessionId(sessionId);
-    setError(null);
-    setNotice(null);
     setSessionsError(null);
     try {
       setSessions(await revokeSessionAndRefresh(api, sessionId));
-      setNotice(t("settings.security.sessionRevokedNotice"));
+      toast.success(t("settings.security.sessionRevokedNotice"));
     } catch (err) {
-      setError(err instanceof Error ? err.message : t("settings.security.sessionRevokeErr"));
+      toast.error(
+        err instanceof Error ? err.message : t("settings.security.sessionRevokeErr")
+      );
     } finally {
       setRevokingSessionId(null);
     }
@@ -469,15 +461,17 @@ function usePasswordAndSessionActions(
 
   async function handleRevokeOtherSessions() {
     setRevokingOthers(true);
-    setError(null);
-    setNotice(null);
     setSessionsError(null);
     try {
       const result = await revokeOtherSessionsAndRefresh(api);
       setSessions(result.sessions);
-      setNotice(t("settings.security.sessionsRevokedOthersNotice", { count: result.revoked }));
+      toast.success(
+        t("settings.security.sessionsRevokedOthersNotice", { count: result.revoked })
+      );
     } catch (err) {
-      setError(err instanceof Error ? err.message : t("settings.security.sessionRevokeErr"));
+      toast.error(
+        err instanceof Error ? err.message : t("settings.security.sessionRevokeErr")
+      );
     } finally {
       setRevokingOthers(false);
     }
@@ -517,34 +511,27 @@ export function SecuritySettingsPanel({
   initialSessions
 }: SecuritySettingsPanelProps) {
   const { t } = useI18n();
-  const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const toast = useToast();
   const sess = useSecuritySessions(
     api,
     t("settings.security.sessionsLoadErr"),
     initialSessions
   );
-  const totp = useTotpState(
-    api,
-    admin,
-    initialSetupData,
-    onAdminUpdated,
-    sess.loadSessions,
-    setError,
-    setNotice
-  );
+  const totp = useTotpState(api, admin, initialSetupData, onAdminUpdated, sess.loadSessions);
   const actions = usePasswordAndSessionActions(
     api,
     admin,
     sess.setSessions,
-    sess.setSessionsError,
-    setError,
-    setNotice
+    sess.setSessionsError
   );
 
   async function handleCopy(text: string, label: string) {
     const ok = await copyTextToClipboard(text);
-    setNotice(ok ? t("common.copied", { label }) : t("common.copyFailed"));
+    if (ok) {
+      toast.success(t("common.copied", { label }));
+    } else {
+      toast.warning(t("common.copyFailed"));
+    }
   }
 
   return (
@@ -559,13 +546,6 @@ export function SecuritySettingsPanel({
             : t("settings.security.twoFaDisabled")}
         </span>
       </div>
-
-      <StatusBanners
-        error={error}
-        notice={notice}
-        onDismissError={() => setError(null)}
-        onDismissNotice={() => setNotice(null)}
-      />
 
       {totp.recoveryCodes ? (
         <RecoveryCodesCard

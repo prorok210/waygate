@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState, type FormEvent } from "react";
 import type { WaygateApiClient } from "../api/client";
 import type { AuditLogDTO } from "../api/types";
 import { RefreshIcon } from "../components/Icons";
-import { StatusBanners } from "../components/StatusBanners";
+import { useToast } from "../components/toastContext";
 import { useI18n } from "../i18n";
 import { formatDateTime } from "../utils/format";
 
@@ -140,11 +140,10 @@ export function AuditLogPage({
   initialAudit?: AuditLogDTO[];
 }) {
   const { t } = useI18n();
+  const toast = useToast();
   const [audit, setAudit] = useState<AuditLogDTO[]>(initialAudit ?? []);
   const [filters, setFilters] = useState<AuditFilters>(EMPTY_FILTERS);
   const [loading, setLoading] = useState(!initialAudit);
-  const [error, setError] = useState<string | null>(null);
-  const [loadFailedFallback, setLoadFailedFallback] = useState(false);
 
   const requestAudit = useCallback(
     (activeFilters: AuditFilters) =>
@@ -161,21 +160,18 @@ export function AuditLogPage({
   const fetchAudit = useCallback(
     async (activeFilters: AuditFilters) => {
       setLoading(true);
-      setError(null);
-      setLoadFailedFallback(false);
+      toast.dismiss("audit-load");
       try {
         setAudit((await requestAudit(activeFilters)).items);
       } catch (err) {
-        if (err instanceof Error) {
-          setError(err.message);
-        } else {
-          setLoadFailedFallback(true);
-        }
+        toast.error(err instanceof Error ? err.message : t("audit.loadError"), {
+          id: "audit-load"
+        });
       } finally {
         setLoading(false);
       }
     },
-    [requestAudit]
+    [requestAudit, t, toast]
   );
 
   useEffect(() => {
@@ -187,17 +183,14 @@ export function AuditLogPage({
       .then((res) => {
         if (!cancelled) {
           setAudit(res.items);
-          setError(null);
-          setLoadFailedFallback(false);
+          toast.dismiss("audit-load");
         }
       })
       .catch((err: unknown) => {
         if (!cancelled) {
-          if (err instanceof Error) {
-            setError(err.message);
-          } else {
-            setLoadFailedFallback(true);
-          }
+          toast.error(err instanceof Error ? err.message : t("audit.loadError"), {
+            id: "audit-load"
+          });
         }
       })
       .finally(() => {
@@ -208,27 +201,15 @@ export function AuditLogPage({
     return () => {
       cancelled = true;
     };
-  }, [initialAudit, requestAudit]);
+  }, [initialAudit, requestAudit, t, toast]);
 
   function handleReset() {
     setFilters(EMPTY_FILTERS);
     void fetchAudit(EMPTY_FILTERS);
   }
 
-  const displayError = error ?? (loadFailedFallback ? t("audit.loadError") : null);
-
   return (
     <div className="wg-form">
-      <StatusBanners
-        error={displayError}
-        notice={null}
-        onDismissError={() => {
-          setError(null);
-          setLoadFailedFallback(false);
-        }}
-        onDismissNotice={() => undefined}
-      />
-
       <section className="wg-card" aria-label={t("audit.title")}>
         <div className="wg-card-header">
           <div>

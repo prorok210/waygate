@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import type { WaygateApiClient } from "../api/client";
 import type { TelegramSettingsDTO } from "../api/types";
 import { SendIcon } from "../components/Icons";
-import { StatusBanners } from "../components/StatusBanners";
+import { useToast } from "../components/toastContext";
 import { useI18n } from "../i18n";
 import { formatTelegramTestError } from "./nodesAuditHelpers";
 
@@ -175,6 +175,7 @@ function useTelegramState(
   initialSettings?: TelegramSettingsDTO | null
 ) {
   const { t } = useI18n();
+  const toast = useToast();
   const [enabled, setEnabled] = useState(initialSettings?.enabled ?? false);
   const [tokenConfigured, setTokenConfigured] = useState(
     initialSettings?.bot_token_configured ?? false
@@ -189,7 +190,6 @@ function useTelegramState(
     isCustomTelegramApiUrl(initialSettings?.api_base_url ?? "")
   );
   const [loading, setLoading] = useState(!initialSettings);
-  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     if (initialSettings) {
@@ -207,11 +207,13 @@ function useTelegramState(
           if (isCustomTelegramApiUrl(res.api_base_url)) {
             setAdvancedOpen(true);
           }
-          setError(null);
+          toast.dismiss("settings-telegram-load");
         }
       } catch (err) {
         if (!cancelled) {
-          setError(err instanceof Error ? err.message : t("settings.telegram.loadError"));
+          toast.error(err instanceof Error ? err.message : t("settings.telegram.loadError"), {
+            id: "settings-telegram-load"
+          });
         }
       } finally {
         if (!cancelled) {
@@ -222,7 +224,7 @@ function useTelegramState(
     return () => {
       cancelled = true;
     };
-  }, [api, initialSettings, t]);
+  }, [api, initialSettings, t, toast]);
 
   return {
     enabled,
@@ -239,9 +241,7 @@ function useTelegramState(
     setApiBaseUrl,
     advancedOpen,
     setAdvancedOpen,
-    loading,
-    error,
-    setError
+    loading
   };
 }
 
@@ -253,18 +253,16 @@ export function SettingsTelegramTab({
   initialSettings?: TelegramSettingsDTO | null;
 }) {
   const { t } = useI18n();
+  const toast = useToast();
   const st = useTelegramState(api, initialSettings);
   const [saving, setSaving] = useState(false);
   const [testing, setTesting] = useState(false);
-  const [notice, setNotice] = useState<string | null>(null);
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
-    st.setError(null);
-    setNotice(null);
     const parsedIds = parseChatIdsInput(st.chatIdsText);
     if (!parsedIds.valid) {
-      st.setError(t("settings.telegram.allowedChatIdsError"));
+      toast.error(t("settings.telegram.allowedChatIdsError"));
       return;
     }
     setSaving(true);
@@ -282,9 +280,9 @@ export function SettingsTelegramTab({
       st.setApiBaseUrl(updated.api_base_url);
       st.setBotToken("");
       st.setClearToken(false);
-      setNotice(t("settings.telegram.saveSuccess"));
+      toast.success(t("settings.telegram.saveSuccess"));
     } catch (err) {
-      st.setError(err instanceof Error ? err.message : t("settings.telegram.saveError"));
+      toast.error(err instanceof Error ? err.message : t("settings.telegram.saveError"));
     } finally {
       setSaving(false);
     }
@@ -292,13 +290,11 @@ export function SettingsTelegramTab({
 
   async function handleSendTest() {
     setTesting(true);
-    st.setError(null);
-    setNotice(null);
     try {
       const res = await api.sendTestNotification();
-      setNotice(t("settings.telegram.testSent", { count: res.sent_to }));
+      toast.success(t("settings.telegram.testSent", { count: res.sent_to }));
     } catch (err) {
-      st.setError(formatTelegramTestError(err, t));
+      toast.error(formatTelegramTestError(err, t));
     } finally {
       setTesting(false);
     }
@@ -306,12 +302,6 @@ export function SettingsTelegramTab({
 
   return (
     <div className="wg-form">
-      <StatusBanners
-        error={st.error}
-        notice={notice}
-        onDismissError={() => st.setError(null)}
-        onDismissNotice={() => setNotice(null)}
-      />
       <section className="wg-card" aria-label={t("settings.telegram.title")}>
         <div className="wg-card-header">
           <div>

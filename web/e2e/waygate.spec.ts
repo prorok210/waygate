@@ -254,7 +254,36 @@ test.describe("Waygate Control Plane Chromium E2E", () => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await loginAsAdmin(page, waygate);
 
+    // Dashboard has no Quick Actions block, KPI cards & status panels are clickable (mouse + keyboard)
+    await expect(page.getByText("Quick Actions")).toHaveCount(0);
+    await expect(page.locator(".wg-kpi.wg-kpi-interactive")).toHaveCount(4);
+
+    // Clicking Nodes Online KPI navigates to #nodes
+    await page.locator(".wg-kpi.wg-kpi-interactive").first().click();
+    await expect(page.locator("h1.wg-topbar-title")).toHaveText("Nodes");
+    await expect(page).toHaveURL(/#nodes$/);
+
+    // Keyboard Enter on Users & Subscriptions KPI navigates to #users
+    await page.locator("aside.wg-sidebar").getByRole("button", { name: "Dashboard" }).click();
+    const usersKpi = page
+      .locator(".wg-kpi.wg-kpi-interactive")
+      .filter({ hasText: "Users & Subscriptions" });
+    await usersKpi.focus();
+    await page.keyboard.press("Enter");
+    await expect(page.locator("h1.wg-topbar-title")).toHaveText("Users & Subscriptions");
+    await expect(page).toHaveURL(/#users$/);
+
+    // Clicking Live Bandwidth KPI navigates to #monitoring
+    await page.locator("aside.wg-sidebar").getByRole("button", { name: "Dashboard" }).click();
+    await page
+      .locator(".wg-kpi.wg-kpi-interactive")
+      .filter({ hasText: "Live Bandwidth" })
+      .click();
+    await expect(page.locator("h1.wg-topbar-title")).toHaveText("Monitoring & Alerts");
+    await expect(page).toHaveURL(/#monitoring$/);
+
     // Placeholder banner visible on Dashboard
+    await page.locator("aside.wg-sidebar").getByRole("button", { name: "Dashboard" }).click();
     await expect(
       page.getByText("Subscription base URL is still set to a placeholder.")
     ).toBeVisible();
@@ -327,7 +356,12 @@ test.describe("Waygate Control Plane Chromium E2E", () => {
     const auditText = await page.locator("table.wg-table").innerText();
     expect(auditText).toContain("admin");
 
-    // Dashboard "View full log" navigates directly to Audit Log
+    // Dashboard "View full log" and clickable audit rows navigate directly to Audit Log
+    await page.locator("aside.wg-sidebar").getByRole("button", { name: "Dashboard" }).click();
+    const auditBtn = page.locator(".wg-activity-btn").first();
+    await expect(auditBtn).toBeVisible();
+    await auditBtn.click();
+    await expect(page.locator("h1.wg-topbar-title")).toHaveText("Audit Log");
     await page.locator("aside.wg-sidebar").getByRole("button", { name: "Dashboard" }).click();
     await page.getByRole("button", { name: "View full log" }).click();
     await expect(page.locator("h1.wg-topbar-title")).toHaveText("Audit Log");
@@ -346,20 +380,41 @@ test.describe("Waygate Control Plane Chromium E2E", () => {
     await page.getByRole("button", { name: "Save" }).click();
     await expect(page.getByText("General settings saved.")).toBeVisible();
 
-    // Users & Subscriptions: create alice + iphone, then add laptop
+    // Users & Subscriptions: create alice + iphone with default ∞ Never expires
     await page
       .locator("aside.wg-sidebar")
       .getByRole("button", { name: "Users & Subscriptions" })
       .click();
     await page.getByRole("button", { name: "Create User" }).click();
+    await expect(page.getByRole("button", { name: "∞ Never expires" })).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    );
+    await expect(page.locator("#wg-user-init-sub-expire")).toHaveCount(0);
     await page.locator("#wg-u-username").fill("alice");
     await page.locator("#wg-u-display").fill("Alice Johnson");
     await page.locator("#wg-user-init-sub-name").fill("iphone");
     await page.getByRole("button", { name: "Save" }).click();
     await expect(page.getByText('User "alice" created.')).toBeVisible();
 
+    // New Subscription modal also defaults to ∞ Never expires and supports all presets (+7d/+30d/+90d/+1y/custom)
     const aliceRow = page.locator("tbody tr").filter({ hasText: "@alice" }).first();
     await aliceRow.getByRole("button", { name: "Subscription", exact: true }).click();
+    const subModal = page.locator(".wg-modal");
+    await expect(subModal.getByRole("button", { name: "∞ Never expires" })).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    );
+    await subModal.getByRole("button", { name: "+7d" }).click();
+    await expect(page.locator("#wg-sub-expire")).not.toHaveValue("");
+    await subModal.getByRole("button", { name: "+90d" }).click();
+    await expect(page.locator("#wg-sub-expire")).not.toHaveValue("");
+    await subModal.getByRole("button", { name: "+1y" }).click();
+    await expect(page.locator("#wg-sub-expire")).not.toHaveValue("");
+    await subModal.getByRole("button", { name: "Custom date" }).click();
+    await expect(page.locator("#wg-sub-expire")).toBeVisible();
+    await subModal.getByRole("button", { name: "∞ Never expires" }).click();
+    await expect(page.locator("#wg-sub-expire")).toHaveCount(0);
     await page.locator("#wg-sub-name").fill("laptop");
     await page.getByRole("button", { name: "Save" }).click();
     await expect(page.getByText('Subscription "laptop" created.')).toBeVisible();
@@ -367,7 +422,7 @@ test.describe("Waygate Control Plane Chromium E2E", () => {
     await expect(aliceRow).toContainText("2 / 2 active");
     await expect(aliceRow).toContainText("0 B / ∞");
 
-    // Expand alice's nested subscriptions
+    // Expand alice's nested subscriptions and verify ∞ badge with accessible tooltip
     await page.getByRole("button", { name: "Show profiles (alice)" }).click();
     const nestedTable = page.locator("table.wg-table-nested");
     await expect(nestedTable).toBeVisible();
@@ -376,6 +431,7 @@ test.describe("Waygate Control Plane Chromium E2E", () => {
 
     const iphoneRow = nestedTable.locator("tbody tr").filter({ hasText: "iphone" }).first();
     await expect(iphoneRow).toContainText("None");
+    await expect(iphoneRow.locator('[aria-label="Never expires (∞)"]')).toHaveText("∞");
     await saveNamedScreenshot(page, testInfo, "users-1n.png");
 
     // Switch to All Subscriptions view and verify Chains & Actions columns
@@ -1121,6 +1177,15 @@ test.describe("Waygate Control Plane Chromium E2E", () => {
     await expect(page.locator("#wg-node-role")).toHaveCount(0);
     await expect(page.locator("#wg-node-slotports")).toHaveCount(0);
 
+    // R4: public_domain is prominent near the top of the modal (above IPv4 & wg_ip) with IP-resilience hint
+    await expect(modal).toContainText("Recommended");
+    await expect(modal).toContainText("rotating the server IP will not break client links");
+    const domainBox = await page.locator("#wg-node-domain").boundingBox();
+    const ipv4Box = await page.locator("#wg-node-ipv4").boundingBox();
+    expect(domainBox).not.toBeNull();
+    expect(ipv4Box).not.toBeNull();
+    expect(domainBox?.y ?? 9999).toBeLessThan(ipv4Box?.y ?? 0);
+
     // External REALITY mode requires #wg-node-dest
     await selectCustomOption(page, "#wg-node-rmode", { value: "external" });
     await expect(page.locator("#wg-node-dest")).toHaveAttribute("required", "");
@@ -1155,11 +1220,13 @@ test.describe("Waygate Control Plane Chromium E2E", () => {
       .locator("table.wg-table tbody tr")
       .filter({ hasText: "uni-node-1" })
       .first();
+    await expect(row).toContainText("Sub: Fallback IP");
     await expect(row).toContainText("wg: 10.250.0.31");
     await expect(row).toContainText("IPv6 published");
 
-    // Verify RU localization of IPv6 published badge
+    // Verify RU localization of fallback IP & IPv6 published badges
     await page.getByRole("button", { name: "RU" }).click();
+    await expect(row).toContainText("Подписка: Fallback IP");
     await expect(row).toContainText("IPv6 в подписке");
     await page.getByRole("button", { name: "EN" }).click();
   });
@@ -1214,14 +1281,15 @@ test.describe("Waygate Control Plane Chromium E2E", () => {
       .first();
     await expect(gwRow2).toContainText("203.0.113.50:1080");
 
-    // Probe with 0 enabled nodes -> real 409 error banner
+    // Probe with 0 enabled nodes -> real 409 error toast
     allowExpectedConsoleError(page, { status: 409, urlIncludes: "/api/v1/gateways/" });
     await page.getByRole("button", { name: "Probe (gw-eu-2)" }).click();
-    await expect(page.locator('.wg-banner.wg-banner-error[role="alert"]')).toContainText(
-      "no enabled node available for probing"
-    );
+    const errorToast409 = page.locator('.wg-toast.wg-toast-error[role="alert"]');
+    await expect(errorToast409).toContainText("no enabled node available for probing");
+    await errorToast409.getByRole("button", { name: "Close notification" }).click();
+    await expect(errorToast409).toHaveCount(0);
 
-    // Create offline enabled node -> Probe returns real 502 error banner
+    // Create offline enabled node -> Probe returns real 502 error toast
     await createNodeViaUI(page, {
       name: "gw-probe-offline",
       agentAddr: "127.0.0.1:19991",
@@ -1232,7 +1300,7 @@ test.describe("Waygate Control Plane Chromium E2E", () => {
     await selectCustomOption(page, "#wg-gw-probe-node", { text: /gw-probe-offline/ });
     allowExpectedConsoleError(page, { status: 502, urlIncludes: "/api/v1/gateways/" });
     await page.getByRole("button", { name: "Probe (gw-eu-2)" }).click();
-    await expect(page.locator('.wg-banner.wg-banner-error[role="alert"]')).toContainText(
+    await expect(page.locator('.wg-toast.wg-toast-error[role="alert"]')).toContainText(
       "gateway probe failed"
     );
 
@@ -1613,18 +1681,21 @@ test.describe("Waygate Control Plane Chromium E2E", () => {
 
     allowExpectedConsoleError(page, { status: 503, urlIncludes: "/api/v1/notify/test" });
     await page.getByRole("button", { name: "Send Test Message" }).click();
-    const pageErrorBanner = page.locator('.wg-banner.wg-banner-error[role="alert"]');
-    await expect(pageErrorBanner).toBeVisible();
-    await expect(pageErrorBanner).toContainText(
+    const pageErrorToast = page.locator('.wg-toast.wg-toast-error[role="alert"]');
+    await expect(pageErrorToast).toBeVisible();
+    await expect(pageErrorToast).toContainText(
       "Telegram notifications are currently disabled or not configured."
     );
+    await pageErrorToast.getByRole("button", { name: "Close notification" }).click();
+    await expect(pageErrorToast).toHaveCount(0);
 
     await page.getByRole("button", { name: "RU" }).click();
     await page.getByRole("button", { name: "Отправить тестовое сообщение" }).click();
-    await expect(pageErrorBanner).toBeVisible();
-    await expect(pageErrorBanner).toContainText(
+    await expect(pageErrorToast).toBeVisible();
+    await expect(pageErrorToast).toContainText(
       "Интеграция Telegram отключена или не настроена."
     );
+    await pageErrorToast.getByRole("button", { name: "Закрыть уведомление" }).click();
     await page.getByRole("button", { name: "EN" }).click();
 
     // Settings -> Admins: CreateAdminModal inline 409 error on duplicate "admin"
@@ -1639,5 +1710,104 @@ test.describe("Waygate Control Plane Chromium E2E", () => {
     await expect(modalError).toBeVisible();
     await modal.getByRole("button", { name: "Cancel" }).click();
     await expect(modal).toBeHidden();
+  });
+
+  test("16. Overlay Toast system: portal, zero layout shift, above modal, hover pause, auto-dismiss, persistent error & copy", async ({
+    page,
+    waygate
+  }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await loginAsAdmin(page, waygate);
+
+    await page.locator("aside.wg-sidebar").getByRole("button", { name: "Settings" }).click();
+    await page.getByRole("tab", { name: "General" }).click();
+
+    const mainContent = page.locator("main.wg-content");
+    const boxBefore = await mainContent.boundingBox();
+    expect(boxBefore).not.toBeNull();
+
+    await page.locator("#wg-gen-url").fill("https://198.51.100.10");
+    await page.getByRole("button", { name: "Save" }).click();
+
+    const successToast = page.locator('.wg-toast.wg-toast-success[role="status"]');
+    await expect(successToast).toBeVisible();
+    await expect(successToast).toContainText("General settings saved.");
+
+    // Zero layout shift + portal fixed positioning above modals
+    const boxDuring = await mainContent.boundingBox();
+    expect(boxDuring?.y).toBe(boxBefore?.y);
+
+    const toastMetrics = await page.locator("body > .wg-toast-viewport").evaluate((el) => {
+      const cs = window.getComputedStyle(el);
+      return { position: cs.position, zIndex: Number(cs.zIndex) };
+    });
+    expect(toastMetrics.position).toBe("fixed");
+    expect(toastMetrics.zIndex).toBeGreaterThanOrEqual(100);
+
+    // Auto-dismisses after ~4s when not hovered
+    await expect(successToast).toBeHidden({ timeout: 7000 });
+
+    // Hover pauses progress animation and holds toast open longer, then auto-dismisses after mouse leaves
+    await page.getByRole("button", { name: "Save" }).click();
+    await expect(successToast).toBeVisible();
+    await successToast.hover();
+    const pausedState = await successToast
+      .locator(".wg-toast-progress")
+      .evaluate((el) => window.getComputedStyle(el).animationPlayState);
+    expect(pausedState).toBe("paused");
+    await page.mouse.move(10, 10);
+    await expect(successToast).toBeHidden({ timeout: 7000 });
+
+    // Toast renders cleanly above open modal (copy inside SubscriptionLinksModal)
+    await page
+      .locator("aside.wg-sidebar")
+      .getByRole("button", { name: "Users & Subscriptions" })
+      .click();
+    await page.getByRole("button", { name: "Create User" }).click();
+    await page.locator("#wg-u-username").fill("toastuser");
+    await page.locator("#wg-user-init-sub-name").fill("phone");
+    await page.getByRole("button", { name: "Save" }).click();
+    await expect(page.getByText('User "toastuser" created.')).toBeVisible();
+    await page.getByRole("button", { name: "Show profiles (toastuser)" }).click();
+    await page.getByRole("button", { name: "QR / Links" }).click();
+    const linksModal = page.locator(".wg-modal");
+    await expect(linksModal).toBeVisible();
+    await linksModal.getByRole("button", { name: "Copy" }).first().click();
+    const copyToast = page.locator(".wg-toast").last();
+    await expect(copyToast).toBeVisible();
+    const modalZ = await page
+      .locator(".wg-modal-backdrop")
+      .evaluate((el) => Number(window.getComputedStyle(el).zIndex));
+    expect(toastMetrics.zIndex).toBeGreaterThan(modalZ);
+    await linksModal.getByRole("button", { name: "Close" }).click();
+
+    // Error toast persists without auto-dismiss and provides Copy error + manual close
+    await page.locator("aside.wg-sidebar").getByRole("button", { name: "Settings" }).click();
+    await page.getByRole("tab", { name: "Telegram" }).click();
+    allowExpectedConsoleError(page, { status: 503, urlIncludes: "/api/v1/notify/test" });
+    await page.getByRole("button", { name: "Send Test Message" }).click();
+    const errToast = page.locator('.wg-toast.wg-toast-error[role="alert"]');
+    await expect(errToast).toBeVisible();
+    await expect(errToast.locator(".wg-toast-progress")).toHaveCount(0);
+    await errToast.getByRole("button", { name: "Copy error" }).click();
+    await errToast.getByRole("button", { name: "Close notification" }).click();
+    await expect(errToast).toHaveCount(0);
+
+    // Dismissing a toast without options.id and re-triggering same variant + message within < 180ms
+    // cancels the armed exit timer so the revived toast stays visible past > 250ms (R2-EXIT-TIMER-RACE)
+    const chatIdsInput = page.locator("#wg-tg-chats");
+    await chatIdsInput.fill("not-a-number");
+    const tgSaveBtn = page.getByRole("button", { name: "Save", exact: true });
+    await tgSaveBtn.click();
+    await expect(errToast).toBeVisible();
+    await errToast.getByRole("button", { name: "Close notification" }).click();
+    await tgSaveBtn.click();
+    await page.waitForTimeout(300);
+    await expect(errToast).toHaveCount(1);
+    await expect(errToast).toBeVisible();
+    await expect(errToast).not.toHaveClass(/is-closing/);
+    await errToast.getByRole("button", { name: "Close notification" }).click();
+    await expect(errToast).toHaveCount(0);
+    await chatIdsInput.fill("");
   });
 });

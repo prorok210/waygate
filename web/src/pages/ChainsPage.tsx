@@ -3,7 +3,7 @@ import type { WaygateApiClient } from "../api/client";
 import type { ChainDTO, ChainProbeResultDTO, GatewayDTO, NodeDTO } from "../api/types";
 import { ConfirmModal } from "../components/ConfirmModal";
 import { executeConfirmedDelete } from "../components/confirmHelpers";
-import { StatusBanners } from "../components/StatusBanners";
+import { useToast } from "../components/toastContext";
 import { useI18n } from "../i18n";
 import {
   buildChainCreatePayload,
@@ -32,15 +32,15 @@ function useChainsData(
   initialGateways?: GatewayDTO[]
 ) {
   const { t } = useI18n();
+  const toast = useToast();
   const [chains, setChains] = useState<ChainDTO[]>(initialChains ?? []);
   const [nodes, setNodes] = useState<NodeDTO[]>(initialNodes ?? []);
   const [gateways, setGateways] = useState<GatewayDTO[]>(initialGateways ?? []);
   const [loading, setLoading] = useState(!initialChains);
-  const [error, setError] = useState<string | null>(null);
 
   const loadAll = useCallback(async () => {
     setLoading(true);
-    setError(null);
+    toast.dismiss("chains-load");
     try {
       const [chainsRes, nodesRes, gwRes] = await Promise.all([
         api.listChains(),
@@ -51,11 +51,13 @@ function useChainsData(
       setNodes(nodesRes.items);
       setGateways(gwRes.items);
     } catch (err) {
-      setError(err instanceof Error ? err.message : t("chains.loadError"));
+      toast.error(err instanceof Error ? err.message : t("chains.loadError"), {
+        id: "chains-load"
+      });
     } finally {
       setLoading(false);
     }
-  }, [api, t]);
+  }, [api, t, toast]);
 
   useEffect(() => {
     if (initialChains && initialNodes && initialGateways) {
@@ -73,11 +75,13 @@ function useChainsData(
           setChains(chainsRes.items);
           setNodes(nodesRes.items);
           setGateways(gwRes.items);
-          setError(null);
+          toast.dismiss("chains-load");
         }
       } catch (err) {
         if (!cancelled) {
-          setError(err instanceof Error ? err.message : t("chains.loadError"));
+          toast.error(err instanceof Error ? err.message : t("chains.loadError"), {
+            id: "chains-load"
+          });
         }
       } finally {
         if (!cancelled) {
@@ -88,9 +92,9 @@ function useChainsData(
     return () => {
       cancelled = true;
     };
-  }, [api, initialChains, initialGateways, initialNodes, t]);
+  }, [api, initialChains, initialGateways, initialNodes, t, toast]);
 
-  return { chains, nodes, gateways, loading, error, setError, loadAll };
+  return { chains, nodes, gateways, loading, loadAll };
 }
 
 function useChainsActions(
@@ -101,8 +105,8 @@ function useChainsActions(
   initialProbeResult: ChainProbeResultDTO | null
 ) {
   const { t } = useI18n();
+  const toast = useToast();
   const [busyKey, setBusyKey] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
   const [probeResult, setProbeResult] = useState<ChainProbeResultDTO | null>(
     initialProbeResult
   );
@@ -118,7 +122,6 @@ function useChainsActions(
   async function handleSave(event: FormEvent) {
     event.preventDefault();
     setModalError(null);
-    data.setError(null);
     const validationErr = validateChainForm(form, t);
     if (validationErr) {
       setModalError(validationErr);
@@ -128,7 +131,7 @@ function useChainsActions(
     try {
       if (form.id === null) {
         const created = await api.createChain(buildChainCreatePayload(form));
-        setNotice(t("chains.createSuccess", { name: created.name }));
+        toast.success(t("chains.createSuccess", { name: created.name }));
       } else {
         const previousChain =
           editingOriginalChain ?? data.chains.find((c) => c.id === form.id) ?? null;
@@ -136,7 +139,7 @@ function useChainsActions(
           form.id,
           buildChainPatchPayload(form, previousChain)
         );
-        setNotice(t("chains.updateSuccess", { name: updated.name }));
+        toast.success(t("chains.updateSuccess", { name: updated.name }));
       }
       setModalOpen(false);
       await data.loadAll();
@@ -149,18 +152,18 @@ function useChainsActions(
 
   async function handleProbe(chain: ChainDTO) {
     setBusyKey(`probe-${chain.id}`);
-    data.setError(null);
-    setNotice(null);
     try {
       const res = await api.probeChain(chain.id);
       setProbeResult(res);
-      setNotice(
-        res.ok
-          ? t("chains.probeSuccessNotice", { name: chain.name })
-          : t("chains.probeFailNotice", { name: chain.name, error: res.error || "failed" })
-      );
+      if (res.ok) {
+        toast.success(t("chains.probeSuccessNotice", { name: chain.name }));
+      } else {
+        toast.warning(
+          t("chains.probeFailNotice", { name: chain.name, error: res.error || "failed" })
+        );
+      }
     } catch (err) {
-      data.setError(err instanceof Error ? err.message : t("chains.probeError"));
+      toast.error(err instanceof Error ? err.message : t("chains.probeError"));
     } finally {
       setBusyKey(null);
     }
@@ -168,17 +171,15 @@ function useChainsActions(
 
   async function handleDelete(chain: ChainDTO) {
     setBusyKey(`del-${chain.id}`);
-    data.setError(null);
-    setNotice(null);
     try {
       await api.deleteChain(chain.id);
       if (probeResult?.chain_id === chain.id) {
         setProbeResult(null);
       }
-      setNotice(t("chains.deleteSuccess", { name: chain.name }));
+      toast.success(t("chains.deleteSuccess", { name: chain.name }));
       await data.loadAll();
     } catch (err) {
-      data.setError(err instanceof Error ? err.message : t("chains.deleteError"));
+      toast.error(err instanceof Error ? err.message : t("chains.deleteError"));
     } finally {
       setBusyKey(null);
     }
@@ -186,8 +187,6 @@ function useChainsActions(
 
   return {
     busyKey,
-    notice,
-    setNotice,
     probeResult,
     setProbeResult,
     modalOpen,
@@ -225,13 +224,6 @@ export function ChainsPage({
 
   return (
     <>
-      <StatusBanners
-        error={data.error}
-        notice={act.notice}
-        onDismissError={() => data.setError(null)}
-        onDismissNotice={() => act.setNotice(null)}
-      />
-
       <ChainProbeResultCard
         result={act.probeResult}
         chains={data.chains}

@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import type { WaygateApiClient } from "../api/client";
 import type { GeneralSettingsDTO, HealthResponse } from "../api/types";
 import { AlertIcon } from "../components/Icons";
-import { StatusBanners } from "../components/StatusBanners";
+import { useToast } from "../components/toastContext";
 import { useI18n } from "../i18n";
 import { parseProfileUpdateHours, submitGeneralSettingsForm } from "./settingsHelpers";
 
@@ -162,6 +162,7 @@ export function SettingsGeneralTab({
   initialSettings?: GeneralSettingsDTO | null;
 }) {
   const { t } = useI18n();
+  const toast = useToast();
   const [form, setForm] = useState<GeneralSettingsDTO>(
     initialSettings ?? {
       profile_title: "Waygate",
@@ -177,8 +178,6 @@ export function SettingsGeneralTab({
   const [savedSubBaseUrl, setSavedSubBaseUrl] = useState(initialSettings?.sub_base_url ?? "");
   const [loading, setLoading] = useState(!initialSettings);
   const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
 
   useEffect(() => {
     if (initialSettings) {
@@ -192,11 +191,13 @@ export function SettingsGeneralTab({
           setForm(res);
           setHoursText(String(res.profile_update_hours));
           setSavedSubBaseUrl(res.sub_base_url);
-          setError(null);
+          toast.dismiss("settings-general-load");
         }
       } catch (err) {
         if (!cancelled) {
-          setError(err instanceof Error ? err.message : t("settings.general.loadError"));
+          toast.error(err instanceof Error ? err.message : t("settings.general.loadError"), {
+            id: "settings-general-load"
+          });
         }
       } finally {
         if (!cancelled) {
@@ -207,29 +208,27 @@ export function SettingsGeneralTab({
     return () => {
       cancelled = true;
     };
-  }, [api, initialSettings, t]);
+  }, [api, initialSettings, t, toast]);
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
-    setError(null);
-    setNotice(null);
     if (parseProfileUpdateHours(hoursText) === null) {
-      setError(t("settings.general.profileUpdateHoursError"));
+      toast.error(t("settings.general.profileUpdateHoursError"));
       return;
     }
     setSaving(true);
     try {
       const result = await submitGeneralSettingsForm(api, form, hoursText, t);
       if (!result.ok) {
-        setError(result.error);
+        toast.error(result.error);
         return;
       }
       setForm(result.updated);
       setHoursText(String(result.updated.profile_update_hours));
       setSavedSubBaseUrl(result.updated.sub_base_url);
-      setNotice(t("settings.general.saveSuccess"));
+      toast.success(t("settings.general.saveSuccess"));
     } catch (err) {
-      setError(err instanceof Error ? err.message : t("settings.general.saveError"));
+      toast.error(err instanceof Error ? err.message : t("settings.general.saveError"));
     } finally {
       setSaving(false);
     }
@@ -237,13 +236,6 @@ export function SettingsGeneralTab({
 
   return (
     <div className="wg-form">
-      <StatusBanners
-        error={error}
-        notice={notice}
-        onDismissError={() => setError(null)}
-        onDismissNotice={() => setNotice(null)}
-      />
-
       <section className="wg-card" aria-label={t("settings.general.title")}>
         <div className="wg-card-header">
           <div>

@@ -1,25 +1,22 @@
 import { useState } from "react";
 import type { WaygateApiClient } from "../api/client";
 import { DownloadIcon } from "../components/Icons";
-import { StatusBanners } from "../components/StatusBanners";
+import { useToast } from "../components/toastContext";
 import { useI18n } from "../i18n";
 import { downloadAndSaveBackup } from "./nodesAuditHelpers";
 
 export function SettingsBackupTab({ api }: { api: WaygateApiClient }) {
   const { t } = useI18n();
+  const toast = useToast();
   const [downloading, setDownloading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
 
   async function handleDownloadBackup() {
     setDownloading(true);
-    setError(null);
-    setNotice(null);
     try {
       const filename = await downloadAndSaveBackup(api);
-      setNotice(t("settings.backup.backupSuccess", { filename }));
+      toast.success(t("settings.backup.backupSuccess", { filename }));
     } catch (err) {
-      setError(err instanceof Error ? err.message : t("settings.backup.backupError"));
+      toast.error(err instanceof Error ? err.message : t("settings.backup.backupError"));
     } finally {
       setDownloading(false);
     }
@@ -27,13 +24,6 @@ export function SettingsBackupTab({ api }: { api: WaygateApiClient }) {
 
   return (
     <div className="wg-form">
-      <StatusBanners
-        error={error}
-        notice={notice}
-        onDismissError={() => setError(null)}
-        onDismissNotice={() => setNotice(null)}
-      />
-
       <section className="wg-card" aria-label={t("settings.backup.title")}>
         <div className="wg-card-header" style={{ marginBottom: 0 }}>
           <div>

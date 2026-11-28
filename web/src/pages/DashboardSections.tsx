@@ -6,7 +6,7 @@ import type {
   NodeSummaryMetric,
   TimeseriesRange
 } from "../api/types";
-import { AlertIcon, RefreshIcon, SettingsIcon } from "../components/Icons";
+import { AlertIcon, ChevronRightIcon, RefreshIcon, SettingsIcon } from "../components/Icons";
 import { Select, type SelectOption } from "../components/Select";
 import { TimeSeriesChart } from "../components/TimeSeriesChart";
 import { useI18n } from "../i18n";
@@ -62,7 +62,17 @@ export function PlaceholderUrlBanner({
   );
 }
 
-export function ExecutiveKpiGrid({ summary }: { summary: MetricsSummaryDTO | null }) {
+export function ExecutiveKpiGrid({
+  summary,
+  onOpenNodes,
+  onOpenUsers,
+  onOpenMonitoring
+}: {
+  summary: MetricsSummaryDTO | null;
+  onOpenNodes?: () => void;
+  onOpenUsers?: () => void;
+  onOpenMonitoring?: () => void;
+}) {
   const { t } = useI18n();
   const nodes = summary?.nodes ?? [];
   const onlineNodes = nodes.filter((n) => n.enabled && n.xray_up).length;
@@ -72,17 +82,35 @@ export function ExecutiveKpiGrid({ summary }: { summary: MetricsSummaryDTO | nul
 
   return (
     <section className="wg-grid-4" aria-label={t("dashboard.kpiNodesOnline")}>
-      <div className="wg-kpi">
-        <span className="wg-kpi-label">{t("dashboard.kpiNodesOnline")}</span>
+      <button
+        type="button"
+        className="wg-kpi wg-kpi-interactive"
+        onClick={() => onOpenNodes?.()}
+      >
+        <span className="wg-kpi-head">
+          <span className="wg-kpi-label">{t("dashboard.kpiNodesOnline")}</span>
+          <span className="wg-kpi-chevron" aria-hidden="true">
+            <ChevronRightIcon size={14} />
+          </span>
+        </span>
         <span className="wg-kpi-value">
           {onlineNodes} / {nodes.length}
         </span>
         <span className="wg-kpi-sub">
           {t("dashboard.kpiNodesOnlineSub", { active: onlineNodes, total: nodes.length })}
         </span>
-      </div>
-      <div className="wg-kpi">
-        <span className="wg-kpi-label">{t("dashboard.kpiUsersSubs")}</span>
+      </button>
+      <button
+        type="button"
+        className="wg-kpi wg-kpi-interactive"
+        onClick={() => onOpenUsers?.()}
+      >
+        <span className="wg-kpi-head">
+          <span className="wg-kpi-label">{t("dashboard.kpiUsersSubs")}</span>
+          <span className="wg-kpi-chevron" aria-hidden="true">
+            <ChevronRightIcon size={14} />
+          </span>
+        </span>
         <span className="wg-kpi-value">
           {summary?.active_subscriptions ?? 0} / {summary?.total_subscriptions ?? 0}
         </span>
@@ -94,16 +122,34 @@ export function ExecutiveKpiGrid({ summary }: { summary: MetricsSummaryDTO | nul
             totalSubs: summary?.total_subscriptions ?? 0
           })}
         </span>
-      </div>
-      <div className="wg-kpi">
-        <span className="wg-kpi-label">{t("dashboard.kpiBandwidth")}</span>
+      </button>
+      <button
+        type="button"
+        className="wg-kpi wg-kpi-interactive"
+        onClick={() => onOpenMonitoring?.()}
+      >
+        <span className="wg-kpi-head">
+          <span className="wg-kpi-label">{t("dashboard.kpiBandwidth")}</span>
+          <span className="wg-kpi-chevron" aria-hidden="true">
+            <ChevronRightIcon size={14} />
+          </span>
+        </span>
         <span className="wg-kpi-value wg-kpi-value-compact">↓ {formatBps(totalRx)}</span>
         <span className="wg-kpi-sub">
           {t("dashboard.kpiBandwidthSub", { tx: formatBps(totalTx) })}
         </span>
-      </div>
-      <div className="wg-kpi">
-        <span className="wg-kpi-label">{t("dashboard.kpiActiveAlerts")}</span>
+      </button>
+      <button
+        type="button"
+        className="wg-kpi wg-kpi-interactive"
+        onClick={() => onOpenMonitoring?.()}
+      >
+        <span className="wg-kpi-head">
+          <span className="wg-kpi-label">{t("dashboard.kpiActiveAlerts")}</span>
+          <span className="wg-kpi-chevron" aria-hidden="true">
+            <ChevronRightIcon size={14} />
+          </span>
+        </span>
         <span
           className="wg-kpi-value"
           style={{ color: activeAlerts > 0 ? "var(--danger)" : "var(--accent)" }}
@@ -115,71 +161,81 @@ export function ExecutiveKpiGrid({ summary }: { summary: MetricsSummaryDTO | nul
             ? t("dashboard.kpiActiveAlertsSubWarn")
             : t("dashboard.kpiActiveAlertsSub")}
         </span>
-      </div>
+      </button>
     </section>
   );
 }
 
-function CompactNodeCard({ node }: { node: NodeSummaryMetric }) {
+function CompactNodeCard({
+  node,
+  onOpenNodes
+}: {
+  node: NodeSummaryMetric;
+  onOpenNodes?: () => void;
+}) {
   const { t } = useI18n();
   const ramPct =
     node.mem_total_bytes > 0 ? (node.mem_used_bytes / node.mem_total_bytes) * 100 : 0;
 
   return (
-    <article className="wg-card wg-card-compact">
-      <div className="wg-card-header" style={{ marginBottom: 8 }}>
-        <div className="wg-kv">
+    <button
+      type="button"
+      className="wg-card wg-card-compact wg-card-interactive"
+      onClick={() => onOpenNodes?.()}
+    >
+      <span className="wg-card-header" style={{ marginBottom: 8 }}>
+        <span className="wg-kv">
           <strong>{node.name}</strong>
-        </div>
+        </span>
         <span className={`wg-badge ${node.xray_up ? "wg-badge-ok" : "wg-badge-danger"}`}>
           {node.xray_up ? t("dashboard.xrayUp") : t("dashboard.xrayDown")}
         </span>
-      </div>
-      <div className="wg-small wg-muted">
+      </span>
+      <span className="wg-small wg-muted">
         {t("dashboard.activeDevices")}: <strong>{node.active_users}</strong> ·{" "}
         <span className="wg-mono">↓ {formatBps(node.net_rx_bps)}</span> ·{" "}
         <span className="wg-mono">↑ {formatBps(node.net_tx_bps)}</span>
-      </div>
+      </span>
 
-      <div className="wg-metric-grid">
-        <div className="wg-metric-item">
-          <div className="wg-metric-head">
+      <span className="wg-metric-grid">
+        <span className="wg-metric-item">
+          <span className="wg-metric-head">
             <span className="wg-metric-label">{t("dashboard.cpu")}</span>
             <strong>{formatPercent(node.cpu_pct)}</strong>
-          </div>
-          <div className="wg-progress">
-            <div
+          </span>
+          <span className="wg-progress">
+            <span
               className={`wg-progress-bar ${progressTone(node.cpu_pct)}`}
-              style={{ width: `${Math.min(100, node.cpu_pct)}%` }}
+              style={{ display: "block", width: `${Math.min(100, node.cpu_pct)}%` }}
             />
-          </div>
-        </div>
+          </span>
+        </span>
 
-        <div className="wg-metric-item">
-          <div className="wg-metric-head">
+        <span className="wg-metric-item">
+          <span className="wg-metric-head">
             <span className="wg-metric-label">{t("dashboard.ram")}</span>
             <strong>
               {formatBytes(node.mem_used_bytes)} / {formatBytes(node.mem_total_bytes)}
             </strong>
-          </div>
-          <div className="wg-progress">
-            <div
+          </span>
+          <span className="wg-progress">
+            <span
               className={`wg-progress-bar ${progressTone(ramPct)}`}
-              style={{ width: `${Math.min(100, ramPct)}%` }}
+              style={{ display: "block", width: `${Math.min(100, ramPct)}%` }}
             />
-          </div>
-        </div>
-      </div>
+          </span>
+        </span>
+      </span>
 
       {node.last_error ? (
-        <div
+        <span
           className="wg-banner wg-banner-error wg-small"
-          style={{ marginTop: 10, padding: "6px 9px" }}
+          style={{ marginTop: 10, padding: "6px 9px", width: "100%" }}
         >
           {node.last_error}
-        </div>
+        </span>
       ) : null}
-    </article>
+    </button>
   );
 }
 
@@ -189,7 +245,8 @@ export function CompactNodesGrid({
   liveEnabled = true,
   lastUpdatedAt = null,
   onToggleLive,
-  onRefresh
+  onRefresh,
+  onOpenNodes
 }: {
   nodes: NodeSummaryMetric[];
   loading: boolean;
@@ -197,6 +254,7 @@ export function CompactNodesGrid({
   lastUpdatedAt?: number | null;
   onToggleLive?: () => void;
   onRefresh: () => void;
+  onOpenNodes?: () => void;
 }) {
   const { t } = useI18n();
   const clock = formatLocalClock(lastUpdatedAt);
@@ -230,6 +288,11 @@ export function CompactNodesGrid({
             <RefreshIcon size={14} />
             {loading ? t("common.refreshing") : t("common.refresh")}
           </button>
+          {onOpenNodes ? (
+            <button type="button" className="wg-btn wg-btn-sm" onClick={onOpenNodes}>
+              {t("dashboard.viewNodes")}
+            </button>
+          ) : null}
         </div>
       </div>
       {nodes.length === 0 ? (
@@ -237,7 +300,7 @@ export function CompactNodesGrid({
       ) : (
         <div className="wg-grid-3">
           {nodes.map((node) => (
-            <CompactNodeCard key={node.node_id} node={node} />
+            <CompactNodeCard key={node.node_id} node={node} onOpenNodes={onOpenNodes} />
           ))}
         </div>
       )}
@@ -253,7 +316,8 @@ export function SummaryTrafficCard({
   timeseries,
   clusterTimeseries = null,
   onSelectNode,
-  onSelectRange
+  onSelectRange,
+  onOpenMonitoring
 }: {
   nodes: NodeSummaryMetric[];
   selectedNodeId: MonitoringNodeSelection;
@@ -263,6 +327,7 @@ export function SummaryTrafficCard({
   clusterTimeseries?: ClusterTimeseriesData | null;
   onSelectNode: (nodeId: MonitoringNodeSelection) => void;
   onSelectRange?: (range: TimeseriesRange) => void;
+  onOpenMonitoring?: () => void;
 }) {
   const { t } = useI18n();
   const isCluster = selectedNodeId === "all";
@@ -322,6 +387,11 @@ export function SummaryTrafficCard({
                 </button>
               ))}
             </div>
+          ) : null}
+          {onOpenMonitoring ? (
+            <button type="button" className="wg-btn wg-btn-sm" onClick={onOpenMonitoring}>
+              {t("dashboard.viewMonitoring")}
+            </button>
           ) : null}
         </div>
       </div>
@@ -383,24 +453,30 @@ export function DashboardAlertsAndAudit({
         ) : (
           <ul className="wg-activity-list">
             {shownEvents.map((ev) => (
-              <li key={ev.id} className="wg-activity-item">
-                <div>
-                  <strong>{ev.rule_name}</strong>
-                  <div className="wg-small wg-muted">
-                    {ev.node_name || t("monitoring.clusterTarget")} · {ev.message}
-                  </div>
-                </div>
-                <span
-                  className={`wg-badge ${
-                    ev.state === "firing"
-                      ? ev.severity === "critical"
-                        ? "wg-badge-danger"
-                        : "wg-badge-warn"
-                      : "wg-badge-ok"
-                  }`}
+              <li key={ev.id}>
+                <button
+                  type="button"
+                  className="wg-activity-item wg-activity-btn"
+                  onClick={onOpenMonitoring}
                 >
-                  {formatAlertState(ev.state, t)} · {formatAlertSeverity(ev.severity, t)}
-                </span>
+                  <span className="wg-activity-main">
+                    <strong>{ev.rule_name}</strong>
+                    <span className="wg-small wg-muted">
+                      {ev.node_name || t("monitoring.clusterTarget")} · {ev.message}
+                    </span>
+                  </span>
+                  <span
+                    className={`wg-badge ${
+                      ev.state === "firing"
+                        ? ev.severity === "critical"
+                          ? "wg-badge-danger"
+                          : "wg-badge-warn"
+                        : "wg-badge-ok"
+                    }`}
+                  >
+                    {formatAlertState(ev.state, t)} · {formatAlertSeverity(ev.severity, t)}
+                  </span>
+                </button>
               </li>
             ))}
           </ul>
@@ -422,69 +498,31 @@ export function DashboardAlertsAndAudit({
         ) : (
           <ul className="wg-activity-list">
             {recentAudit.map((entry) => (
-              <li key={entry.id} className="wg-activity-item">
-                <div>
-                  <div className="wg-kv">
-                    <span className="wg-badge">{entry.action}</span>
-                    <span className="wg-small wg-mono">
-                      {entry.target_kind}:{entry.target_id}
+              <li key={entry.id}>
+                <button
+                  type="button"
+                  className="wg-activity-item wg-activity-btn"
+                  onClick={onOpenAudit}
+                >
+                  <span className="wg-activity-main">
+                    <span className="wg-kv">
+                      <span className="wg-badge">{entry.action}</span>
+                      <span className="wg-small wg-mono">
+                        {entry.target_kind}:{entry.target_id}
+                      </span>
                     </span>
-                  </div>
-                  <div className="wg-small wg-muted" style={{ marginTop: 3 }}>
-                    {entry.actor} · {formatDateTime(entry.created_at)}
-                  </div>
-                </div>
+                    <span className="wg-small wg-muted" style={{ marginTop: 3 }}>
+                      {entry.actor} · {formatDateTime(entry.created_at)}
+                    </span>
+                  </span>
+                  <span className="wg-kpi-chevron" aria-hidden="true">
+                    <ChevronRightIcon size={14} />
+                  </span>
+                </button>
               </li>
             ))}
           </ul>
         )}
-      </div>
-    </section>
-  );
-}
-
-export function QuickActionsRow({
-  onOpenUsers,
-  onOpenNodes,
-  onOpenChains,
-  onOpenIp,
-  onOpenSettings
-}: {
-  onOpenUsers: () => void;
-  onOpenNodes: () => void;
-  onOpenChains: () => void;
-  onOpenIp: () => void;
-  onOpenSettings: () => void;
-}) {
-  const { t } = useI18n();
-  return (
-    <section className="wg-card" aria-label={t("dashboard.quickActionsTitle")}>
-      <div className="wg-card-header" style={{ marginBottom: 10 }}>
-        <div>
-          <h2 className="wg-card-title">{t("dashboard.quickActionsTitle")}</h2>
-          <p className="wg-card-subtitle">{t("dashboard.quickActionsSubtitle")}</p>
-        </div>
-      </div>
-      <div className="wg-btn-group">
-        <button
-          type="button"
-          className="wg-btn wg-btn-primary wg-btn-sm"
-          onClick={onOpenUsers}
-        >
-          {t("dashboard.qaManageUsers")}
-        </button>
-        <button type="button" className="wg-btn wg-btn-sm" onClick={onOpenNodes}>
-          {t("dashboard.qaManageNodes")}
-        </button>
-        <button type="button" className="wg-btn wg-btn-sm" onClick={onOpenChains}>
-          {t("dashboard.qaManageChains")}
-        </button>
-        <button type="button" className="wg-btn wg-btn-sm" onClick={onOpenIp}>
-          {t("dashboard.qaManageIp")}
-        </button>
-        <button type="button" className="wg-btn wg-btn-sm" onClick={onOpenSettings}>
-          {t("dashboard.qaOpenSettings")}
-        </button>
       </div>
     </section>
   );

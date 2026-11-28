@@ -1,4 +1,4 @@
-import type { FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import type {
   ChainDTO,
   SubscriptionDTO,
@@ -20,34 +20,104 @@ import type {
   UserAccountFormState
 } from "./usersHelpers";
 
-function ExpiryPresets({
-  currentExpireAt,
-  onSelect
+const EXPIRY_PRESETS = [
+  { days: 7, key: "users.preset7d" as const },
+  { days: 30, key: "users.preset30d" as const },
+  { days: 90, key: "users.preset90d" as const },
+  { days: 365, key: "users.preset1y" as const }
+];
+
+function ExpiryField({
+  inputId,
+  expireAt,
+  onChange
 }: {
-  currentExpireAt: string;
-  onSelect: (nextIsoLocal: string) => void;
+  inputId: string;
+  expireAt: string;
+  onChange: (nextIsoLocal: string) => void;
 }) {
   const { t } = useI18n();
-  const baseIso = currentExpireAt ? `${currentExpireAt}:00Z` : null;
+  const [customMode, setCustomMode] = useState(false);
+  const [selectedDays, setSelectedDays] = useState<number | null>(null);
+  const inputRef = useRef<HTMLInputElement | null>(null);
+  const isNever = expireAt === "" && !customMode;
+  const showDateInput = customMode || expireAt !== "";
+
+  function handleSelectNever() {
+    setCustomMode(false);
+    setSelectedDays(null);
+    onChange("");
+  }
+
+  function handleSelectPreset(days: number) {
+    setCustomMode(false);
+    setSelectedDays(days);
+    onChange(toDatetimeLocalValue(addDaysISO(null, days)));
+  }
+
+  function handleSelectCustom() {
+    setCustomMode(true);
+    setSelectedDays(null);
+    if (typeof requestAnimationFrame === "function") {
+      requestAnimationFrame(() => inputRef.current?.focus());
+    }
+  }
+
   return (
-    <div className="wg-btn-group" style={{ marginTop: 4 }}>
-      {[
-        { label: t("users.preset7d"), days: 7 },
-        { label: t("users.preset30d"), days: 30 },
-        { label: t("users.preset90d"), days: 90 }
-      ].map((preset) => (
+    <div className="wg-field">
+      {showDateInput ? (
+        <label htmlFor={inputId}>{t("users.fieldExpiresAt")}</label>
+      ) : (
+        <span className="wg-small" style={{ fontWeight: 600, color: "var(--text-secondary)" }}>
+          {t("users.fieldExpiresAt")}
+        </span>
+      )}
+      <div className="wg-btn-group">
         <button
-          key={preset.days}
           type="button"
-          className="wg-btn wg-btn-sm"
-          onClick={() => onSelect(toDatetimeLocalValue(addDaysISO(baseIso, preset.days)))}
+          className={`wg-btn wg-btn-sm ${isNever ? "is-active" : ""}`.trim()}
+          aria-pressed={isNever}
+          onClick={handleSelectNever}
         >
-          {preset.label}
+          {t("users.presetNever")}
         </button>
-      ))}
-      <button type="button" className="wg-btn wg-btn-sm" onClick={() => onSelect("")}>
-        {t("users.presetClear")}
-      </button>
+        {EXPIRY_PRESETS.map((preset) => {
+          const active = selectedDays === preset.days && expireAt !== "";
+          return (
+            <button
+              key={preset.days}
+              type="button"
+              className={`wg-btn wg-btn-sm ${active ? "is-active" : ""}`.trim()}
+              aria-pressed={active}
+              onClick={() => handleSelectPreset(preset.days)}
+            >
+              {t(preset.key)}
+            </button>
+          );
+        })}
+        <button
+          type="button"
+          className={`wg-btn wg-btn-sm ${showDateInput && selectedDays === null ? "is-active" : ""}`.trim()}
+          aria-pressed={showDateInput && selectedDays === null}
+          onClick={handleSelectCustom}
+        >
+          {t("users.presetCustom")}
+        </button>
+      </div>
+      {showDateInput ? (
+        <input
+          ref={inputRef}
+          id={inputId}
+          className="wg-input"
+          type="datetime-local"
+          value={expireAt}
+          onChange={(e) => {
+            setSelectedDays(null);
+            setCustomMode(true);
+            onChange(e.target.value);
+          }}
+        />
+      ) : null}
     </div>
   );
 }
@@ -188,20 +258,11 @@ function InitialSubscriptionFields({
         </div>
       </div>
 
-      <div className="wg-field">
-        <label htmlFor="wg-user-init-sub-expire">{t("users.fieldExpiresAt")}</label>
-        <input
-          id="wg-user-init-sub-expire"
-          className="wg-input"
-          type="datetime-local"
-          value={form.expireAt}
-          onChange={(e) => onChange({ ...form, expireAt: e.target.value })}
-        />
-        <ExpiryPresets
-          currentExpireAt={form.expireAt}
-          onSelect={(expireAt) => onChange({ ...form, expireAt })}
-        />
-      </div>
+      <ExpiryField
+        inputId="wg-user-init-sub-expire"
+        expireAt={form.expireAt}
+        onChange={(expireAt) => onChange({ ...form, expireAt })}
+      />
 
       <ChainSelectionCheckboxes
         idPrefix="wg-user-init-sub-chain-"
@@ -481,20 +542,11 @@ function SubscriptionFormFields({
         />
       </div>
 
-      <div className="wg-field">
-        <label htmlFor="wg-sub-expire">{t("users.fieldExpiresAt")}</label>
-        <input
-          id="wg-sub-expire"
-          className="wg-input"
-          type="datetime-local"
-          value={form.expireAt}
-          onChange={(e) => onChange({ ...form, expireAt: e.target.value })}
-        />
-        <ExpiryPresets
-          currentExpireAt={form.expireAt}
-          onSelect={(expireAt) => onChange({ ...form, expireAt })}
-        />
-      </div>
+      <ExpiryField
+        inputId="wg-sub-expire"
+        expireAt={form.expireAt}
+        onChange={(expireAt) => onChange({ ...form, expireAt })}
+      />
 
       <ChainSelectionCheckboxes
         idPrefix="wg-sub-chain-"

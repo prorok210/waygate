@@ -21,14 +21,32 @@ interface NodesTableSectionProps {
 
 function NodeAddressesCell({ node }: { node: NodeDTO }) {
   const { t } = useI18n();
+  const hasPublicIp = Boolean(node.public_ipv4 || node.public_ipv6);
   return (
     <td className="wg-small wg-mono">
       <div>{node.agent_addr}</div>
-      {node.public_domain ? (
-        <div>
-          <span className="wg-badge wg-badge-info">{node.public_domain}</span>
-        </div>
-      ) : null}
+      <div className="wg-sub-endpoint-row">
+        {node.public_domain ? (
+          <>
+            <span className="wg-muted">{t("nodes.subEndpointDomainLabel")}</span>
+            <span
+              className="wg-badge wg-badge-info"
+              title={t("nodes.subEndpointDomainTooltip")}
+            >
+              {node.public_domain}
+            </span>
+          </>
+        ) : hasPublicIp ? (
+          <span
+            className="wg-badge wg-badge-warn"
+            title={t("nodes.subEndpointFallbackIpTooltip")}
+          >
+            {t("nodes.subEndpointFallbackIp")}
+          </span>
+        ) : (
+          <span className="wg-badge">{t("nodes.subEndpointUnset")}</span>
+        )}
+      </div>
       {node.public_ipv4 ? <div>v4: {node.public_ipv4}</div> : null}
       {node.public_ipv6 ? (
         <div>
@@ -236,16 +254,56 @@ function NodeNetworkAddressFields({
 
   return (
     <>
-      <div className="wg-field">
-        <label htmlFor="wg-node-agent">{t("nodes.fieldAgentAddr")}</label>
-        <input
-          id="wg-node-agent"
-          className="wg-input wg-mono"
-          required
-          value={nodeForm.agent_addr}
-          onChange={(e) => setNodeForm({ ...nodeForm, agent_addr: e.target.value })}
-          placeholder="10.250.0.2:9223"
-        />
+      <div className="wg-domain-callout">
+        <div className="wg-field-label-row">
+          <label htmlFor="wg-node-domain">{t("nodes.fieldPublicDomain")}</label>
+          <span className="wg-badge wg-badge-info">{t("nodes.domainRecommendedBadge")}</span>
+        </div>
+        <div className="wg-field-inline">
+          <input
+            id="wg-node-domain"
+            className="wg-input wg-mono"
+            value={nodeForm.public_domain}
+            onChange={(e) => setNodeForm({ ...nodeForm, public_domain: e.target.value })}
+            placeholder={t("nodes.fieldPublicDomainPlaceholder")}
+          />
+          {canCopySni ? (
+            <button
+              type="button"
+              className="wg-btn wg-btn-sm"
+              onClick={() =>
+                setNodeForm({ ...nodeForm, public_domain: nodeForm.reality_sni.trim() })
+              }
+            >
+              {t("nodes.copyFromSni")}
+            </button>
+          ) : null}
+        </div>
+        <span className="wg-field-hint">{t("nodes.fieldPublicDomainHint")}</span>
+      </div>
+
+      <div className="wg-form-row">
+        <div className="wg-field">
+          <label htmlFor="wg-node-agent">{t("nodes.fieldAgentAddr")}</label>
+          <input
+            id="wg-node-agent"
+            className="wg-input wg-mono"
+            required
+            value={nodeForm.agent_addr}
+            onChange={(e) => setNodeForm({ ...nodeForm, agent_addr: e.target.value })}
+            placeholder="10.250.0.2:9223"
+          />
+        </div>
+        <div className="wg-field">
+          <label htmlFor="wg-node-wgip">{t("nodes.fieldWgIp")}</label>
+          <input
+            id="wg-node-wgip"
+            className="wg-input wg-mono"
+            value={nodeForm.wg_ip}
+            onChange={(e) => setNodeForm({ ...nodeForm, wg_ip: e.target.value })}
+            placeholder="10.250.0.2"
+          />
+        </div>
       </div>
 
       <div className="wg-form-row">
@@ -268,43 +326,6 @@ function NodeNetworkAddressFields({
             onChange={(e) => setNodeForm({ ...nodeForm, public_ipv6: e.target.value })}
             placeholder="2001:db8::10"
           />
-        </div>
-      </div>
-
-      <div className="wg-form-row">
-        <div className="wg-field">
-          <label htmlFor="wg-node-wgip">{t("nodes.fieldWgIp")}</label>
-          <input
-            id="wg-node-wgip"
-            className="wg-input wg-mono"
-            value={nodeForm.wg_ip}
-            onChange={(e) => setNodeForm({ ...nodeForm, wg_ip: e.target.value })}
-            placeholder="10.250.0.2"
-          />
-        </div>
-        <div className="wg-field">
-          <label htmlFor="wg-node-domain">{t("nodes.fieldPublicDomain")}</label>
-          <div className="wg-field-inline">
-            <input
-              id="wg-node-domain"
-              className="wg-input wg-mono"
-              value={nodeForm.public_domain}
-              onChange={(e) => setNodeForm({ ...nodeForm, public_domain: e.target.value })}
-              placeholder={t("nodes.fieldPublicDomainPlaceholder")}
-            />
-            {canCopySni ? (
-              <button
-                type="button"
-                className="wg-btn wg-btn-sm"
-                onClick={() =>
-                  setNodeForm({ ...nodeForm, public_domain: nodeForm.reality_sni.trim() })
-                }
-              >
-                {t("nodes.copyFromSni")}
-              </button>
-            ) : null}
-          </div>
-          <span className="wg-field-hint">{t("nodes.fieldPublicDomainHint")}</span>
         </div>
       </div>
 

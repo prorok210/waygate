@@ -48,6 +48,16 @@ export const ru: I18nMessages = {
     langSwitcher: "Язык интерфейса",
     utcHint: "UTC"
   },
+  toast: {
+    regionLabel: "Уведомления",
+    copyError: "Копировать ошибку",
+    copied: "Скопировано",
+    dismiss: "Закрыть уведомление",
+    variant_success: "Успешно",
+    variant_info: "Информация",
+    variant_warning: "Предупреждение",
+    variant_error: "Ошибка"
+  },
   nav: {
     mainNavigation: "Основная навигация",
     sectionsLabel: "Разделы панели",
@@ -154,14 +164,8 @@ export const ru: I18nMessages = {
     recentAuditTitle: "Недавние события аудита",
     recentAuditSubtitle: "Последние 5 действий операторов и системы",
     viewFullAudit: "Весь журнал",
-    noAuditEntries: "Записей аудита пока нет.",
-    quickActionsTitle: "Быстрые действия",
-    quickActionsSubtitle: "Быстрый переход к ключевым разделам",
-    qaManageUsers: "Пользователи",
-    qaManageNodes: "Узлы",
-    qaManageChains: "Цепочки",
-    qaManageIp: "IP и провайдеры",
-    qaOpenSettings: "Настройки"
+    viewNodes: "Открыть узлы",
+    noAuditEntries: "Записей аудита пока нет."
   },
   monitoring: {
     loadError: "Не удалось загрузить данные мониторинга.",
@@ -311,6 +315,7 @@ export const ru: I18nMessages = {
     subsCountPill: "{{active}} / {{total}} акт.",
     noChainsBound: "Нет",
     noExpiry: "Бессрочно",
+    noExpiryTooltip: "Бессрочная подписка (∞)",
     resetCadence: "Сброс: {{cadence}}",
     cadence_none: "Не сбрасывается",
     cadence_day: "Ежедневно",
@@ -375,10 +380,13 @@ export const ru: I18nMessages = {
     fieldDevicePlaceholder: "main",
     fieldTrafficLimit: "Лимит трафика (GiB, 0 = безлимит)",
     fieldResetStrategy: "Период сброса трафика",
-    fieldExpiresAt: "Срок действия (UTC, пусто = бессрочно)",
+    fieldExpiresAt: "Срок действия (UTC)",
+    presetNever: "∞ Бессрочно",
     preset7d: "+7д",
     preset30d: "+30д",
     preset90d: "+90д",
+    preset1y: "+1г",
+    presetCustom: "Произвольная дата",
     presetClear: "Бессрочно",
     fieldChains: "Многохоповые цепочки",
     fieldChainsHint: "Опционально. Выберите многохоповые цепочки, доступные по этой подписке.",
@@ -438,10 +446,18 @@ export const ru: I18nMessages = {
     fieldWgIp: "WireGuard IP (wg0)",
     fieldPublishIpv6: "Публиковать IPv6 в подписках",
     publishIpv6Badge: "IPv6 в подписке",
-    fieldPublicDomain: "Домен для подписки (опционально)",
+    fieldPublicDomain: "Домен для подписки",
+    domainRecommendedBadge: "Рекомендуется",
     fieldPublicDomainPlaceholder: "node.example.com",
     fieldPublicDomainHint:
-      "Если указан, в клиентских подписках вместо IP-адреса используется этот домен (направьте его DNS A/AAAA-запись на IP узла).",
+      "Клиентские подписки используют этот домен вместо IP-адреса — смена или ротация IP сервера не сломает ссылки клиентов (направьте DNS A/AAAA на узел). Если не задан, используется публичный IP узла как fallback.",
+    subEndpointDomainLabel: "Подписка:",
+    subEndpointDomainTooltip:
+      "Клиентские подписки используют этот домен (устойчиво к смене IP сервера)",
+    subEndpointFallbackIp: "Подписка: Fallback IP",
+    subEndpointFallbackIpTooltip:
+      "Домен не задан — подписки используют IP-адрес и перестанут работать при смене IP",
+    subEndpointUnset: "Подписка: Нет адреса",
     copyFromSni: "Взять из SNI",
     fieldRealityMode: "Режим REALITY",
     realitySelfSteal: "Локальное прикрытие",

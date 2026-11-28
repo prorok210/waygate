@@ -589,6 +589,85 @@ textarea:focus-visible {
   box-shadow: var(--shadow-sm);
 }
 
+.wg-kpi-interactive {
+  width: 100%;
+  text-align: left;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  transition:
+    background 0.14s ease,
+    border-color 0.14s ease,
+    transform 0.14s ease,
+    box-shadow 0.14s ease;
+}
+
+.wg-kpi-interactive:hover {
+  background: var(--surface-hover);
+  border-color: var(--border-strong);
+  transform: translateY(-1px);
+  box-shadow: var(--shadow);
+}
+
+.wg-kpi-interactive:active {
+  transform: translateY(0);
+}
+
+.wg-kpi-head {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.wg-kpi-chevron {
+  color: var(--muted);
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  transition:
+    transform 0.14s ease,
+    color 0.14s ease;
+}
+
+.wg-kpi-interactive:hover .wg-kpi-chevron,
+.wg-kpi-interactive:focus-visible .wg-kpi-chevron {
+  color: var(--text);
+  transform: translateX(2px);
+}
+
+.wg-card-interactive {
+  width: 100%;
+  text-align: left;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  transition:
+    background 0.14s ease,
+    border-color 0.14s ease,
+    transform 0.14s ease,
+    box-shadow 0.14s ease;
+}
+
+.wg-card-interactive:hover {
+  background: var(--surface-hover);
+  border-color: var(--border-strong);
+  transform: translateY(-1px);
+  box-shadow: var(--shadow);
+}
+
+.wg-card-interactive > span,
+.wg-card-interactive > .wg-card-header {
+  width: 100%;
+}
+
+.wg-card-interactive .wg-metric-grid {
+  width: 100%;
+}
+
 .wg-kpi-label {
   font-size: 11.5px;
   font-weight: 600;
@@ -1678,6 +1757,69 @@ textarea:focus-visible {
   background: var(--bg-elevated);
 }
 
+.wg-activity-btn {
+  width: 100%;
+  text-align: left;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  transition:
+    background 0.14s ease,
+    border-color 0.14s ease;
+}
+
+.wg-activity-btn:hover {
+  background: var(--surface-hover);
+  border-color: var(--border-strong);
+}
+
+.wg-activity-main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.wg-expiry-never {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--info);
+  background: var(--info-soft);
+  border-color: rgba(56, 189, 248, 0.38);
+}
+
+.wg-domain-callout {
+  padding: 12px 14px;
+  border-radius: 10px;
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  background: var(--bg-elevated);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.wg-field-label-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.wg-field-label-row label {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.wg-sub-endpoint-row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+  margin-top: 2px;
+}
+
 /* Progress bars */
 .wg-progress {
   width: 100%;
@@ -2078,8 +2220,197 @@ textarea:focus-visible {
   .wg-boot-bar-fill,
   .wg-live-pill.is-live .wg-live-dot,
   .wg-dropdown-menu,
-  .wg-modal {
+  .wg-modal,
+  .wg-toast,
+  .wg-toast.is-closing,
+  .wg-toast-progress {
     animation: none !important;
+  }
+
+  .wg-kpi-interactive:hover,
+  .wg-card-interactive:hover {
+    transform: none !important;
+  }
+}
+
+/* Overlay Toast Notifications */
+.wg-toast-viewport {
+  position: fixed;
+  top: 16px;
+  right: 16px;
+  z-index: 110;
+  width: min(390px, calc(100vw - 32px));
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  pointer-events: none;
+}
+
+.wg-toast {
+  pointer-events: auto;
+  position: relative;
+  overflow: hidden;
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: 11px;
+  box-shadow: var(--shadow);
+  backdrop-filter: blur(12px);
+  color: var(--text);
+  animation: wg-toast-in 0.18s cubic-bezier(0.2, 0.8, 0.2, 1) forwards;
+}
+
+.wg-toast.is-closing {
+  animation: wg-toast-out 0.18s ease-in forwards;
+}
+
+.wg-toast-success {
+  border-color: rgba(34, 197, 94, 0.45);
+}
+
+.wg-toast-info {
+  border-color: rgba(56, 189, 248, 0.45);
+}
+
+.wg-toast-warning {
+  border-color: rgba(245, 158, 11, 0.45);
+}
+
+.wg-toast-error {
+  border-color: rgba(248, 113, 113, 0.5);
+}
+
+.wg-toast-body {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 12px 12px 13px;
+}
+
+.wg-toast-icon {
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+
+.wg-toast-success .wg-toast-icon {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.wg-toast-info .wg-toast-icon {
+  background: var(--info-soft);
+  color: var(--info);
+}
+
+.wg-toast-warning .wg-toast-icon {
+  background: var(--warn-soft);
+  color: var(--warn);
+}
+
+.wg-toast-error .wg-toast-icon {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+.wg-toast-content {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.wg-toast-message {
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.42;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.wg-toast-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.wg-toast-copy-btn {
+  padding: 3px 9px;
+  font-size: 11.5px;
+}
+
+.wg-toast-close {
+  padding: 4px;
+  flex-shrink: 0;
+  color: var(--muted);
+}
+
+.wg-toast-close:hover {
+  color: var(--text);
+}
+
+.wg-toast-progress {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2.5px;
+  transform-origin: left center;
+  animation-name: wg-toast-countdown;
+  animation-timing-function: linear;
+  animation-fill-mode: forwards;
+}
+
+.wg-toast-success .wg-toast-progress {
+  background: var(--accent);
+}
+
+.wg-toast-info .wg-toast-progress {
+  background: var(--info);
+}
+
+.wg-toast-warning .wg-toast-progress {
+  background: var(--warn);
+}
+
+.wg-toast:hover .wg-toast-progress,
+.wg-toast:focus-within .wg-toast-progress {
+  animation-play-state: paused;
+}
+
+@keyframes wg-toast-in {
+  from {
+    opacity: 0;
+    transform: translate3d(18px, 0, 0) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes wg-toast-out {
+  from {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translate3d(18px, 0, 0) scale(0.98);
+  }
+}
+
+@keyframes wg-toast-countdown {
+  from {
+    transform: scaleX(1);
+  }
+  to {
+    transform: scaleX(0);
   }
 }
 
@@ -2190,6 +2521,13 @@ textarea:focus-visible {
 
   .wg-sidebar .wg-sidebar-account-btn {
     display: inline-flex;
+  }
+
+  .wg-toast-viewport {
+    top: 10px;
+    right: 10px;
+    left: 10px;
+    width: auto;
   }
 }
 

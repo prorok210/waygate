@@ -11,7 +11,7 @@ import type {
 } from "../api/types";
 import { ConfirmModal } from "../components/ConfirmModal";
 import { executeConfirmedDelete } from "../components/confirmHelpers";
-import { StatusBanners } from "../components/StatusBanners";
+import { useToast } from "../components/toastContext";
 import { useI18n } from "../i18n";
 import {
   BUILTIN_PROVIDER_CATALOG,
@@ -62,7 +62,7 @@ function useInitialIpProvidersLoad(
     requestId: number,
     data: Awaited<ReturnType<typeof fetchIpProvidersBundle>>
   ) => void,
-  setError: (err: string | null) => void
+  onError: (err: string) => void
 ) {
   const { t } = useI18n();
   const {
@@ -95,7 +95,7 @@ function useInitialIpProvidersLoad(
         }
       } catch (err) {
         if (!cancelled) {
-          setError(err instanceof Error ? err.message : t("ip.loadError"));
+          onError(err instanceof Error ? err.message : t("ip.loadError"));
         }
       }
     })();
@@ -112,13 +112,14 @@ function useInitialIpProvidersLoad(
     initialNodes,
     initialProviders,
     initialRotations,
-    setError,
+    onError,
     t
   ]);
 }
 
 function useIpProvidersState(props: IpProvidersPageProps) {
   const { t } = useI18n();
+  const toast = useToast();
   const {
     api,
     initialNodes,
@@ -150,10 +151,15 @@ function useIpProvidersState(props: IpProvidersPageProps) {
   const checkNodeFilterRef = useRef<string>("all");
   const historyRequestIdRef = useRef(0);
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+
+  const reportLoadError = useCallback(
+    (msg: string) => toast.error(msg, { id: "ip-load" }),
+    [toast]
+  );
 
   const applyBundle = useCallback(
     (requestId: number, data: Awaited<ReturnType<typeof fetchIpProvidersBundle>>) => {
+      toast.dismiss("ip-load");
       setNodes(data.nodes);
       if (historyRequestIdRef.current === requestId) {
         setChecks(data.historyItems);
@@ -170,29 +176,29 @@ function useIpProvidersState(props: IpProvidersPageProps) {
           : (data.rotations[0]?.id ?? null)
       );
     },
-    []
+    [toast]
   );
 
   const loadAll = useCallback(async () => {
     setLoading(true);
-    setError(null);
+    toast.dismiss("ip-load");
     const requestId = ++historyRequestIdRef.current;
     try {
       const filterNodeId = parseFilterNodeId(checkNodeFilterRef.current);
       applyBundle(requestId, await fetchIpProvidersBundle(api, filterNodeId));
     } catch (err) {
-      setError(err instanceof Error ? err.message : t("ip.loadError"));
+      toast.error(err instanceof Error ? err.message : t("ip.loadError"), { id: "ip-load" });
     } finally {
       setLoading(false);
     }
-  }, [api, applyBundle, t]);
+  }, [api, applyBundle, t, toast]);
 
   useInitialIpProvidersLoad(
     props,
     checkNodeFilterRef,
     historyRequestIdRef,
     applyBundle,
-    setError
+    reportLoadError
   );
 
   const handleCheckNodeFilterChange = useCallback(
@@ -200,7 +206,7 @@ function useIpProvidersState(props: IpProvidersPageProps) {
       checkNodeFilterRef.current = nextFilter;
       setCheckNodeFilter(nextFilter);
       const requestId = ++historyRequestIdRef.current;
-      setError(null);
+      toast.dismiss("ip-history");
       try {
         const items = await fetchIpChecksHistory(api, parseFilterNodeId(nextFilter));
         if (historyRequestIdRef.current === requestId) {
@@ -211,11 +217,13 @@ function useIpProvidersState(props: IpProvidersPageProps) {
         }
       } catch (err) {
         if (historyRequestIdRef.current === requestId) {
-          setError(err instanceof Error ? err.message : t("ip.historyError"));
+          toast.error(err instanceof Error ? err.message : t("ip.historyError"), {
+            id: "ip-history"
+          });
         }
       }
     },
-    [api, t]
+    [api, t, toast]
   );
 
   return {
@@ -233,8 +241,6 @@ function useIpProvidersState(props: IpProvidersPageProps) {
     setPlanNodeId,
     checkNodeFilter,
     loading,
-    error,
-    setError,
     loadAll,
     handleCheckNodeFilterChange
   };
@@ -244,11 +250,11 @@ function useRotationPlanForm(
   api: WaygateApiClient,
   state: ReturnType<typeof useIpProvidersState>,
   runBusy: (key: string, fn: () => Promise<void>, fallbackErr: string) => Promise<void>,
-  setNotice: (msg: string | null) => void,
   initialPlanProviderId: number | null,
   initialPlanDnsProviderId: number | null
 ) {
   const { t } = useI18n();
+  const toast = useToast();
   const [planProviderId, setPlanProviderId] = useState<string>(
     initialPlanProviderId !== null ? String(initialPlanProviderId) : ""
   );
@@ -280,7 +286,7 @@ function useRotationPlanForm(
     event.preventDefault();
     const nodeId = Number(state.planNodeId);
     if (!Number.isInteger(nodeId) || nodeId <= 0) {
-      state.setError(t("ip.selectNodeRequired"));
+      toast.warning(t("ip.selectNodeRequired"));
       return;
     }
     await runBusy(
@@ -308,7 +314,7 @@ function useRotationPlanForm(
         setPlanAllocateIpv4(false);
         setPlanAllocateIpv6(false);
         setPlanDomain("");
-        setNotice(
+        toast.success(
           t("ip.planCreated", {
             id: created.id,
             state: t(`ip.stateLabels.${created.state}`)
@@ -344,12 +350,11 @@ function useProviderModal(
   api: WaygateApiClient,
   catalog: ProviderDescriptorDTO[],
   loadAll: () => Promise<void>,
-  setError: (msg: string | null) => void,
-  setNotice: (msg: string | null) => void,
   initialOpen: boolean,
   initialKind: ProviderKind
 ) {
   const { t } = useI18n();
+  const toast = useToast();
   const [providerModalOpen, setProviderModalOpen] = useState(initialOpen);
   const [modalCategory, setModalCategory] = useState<ProviderCategory>(
     providerCategoryForKind(initialKind, catalog)
@@ -373,7 +378,6 @@ function useProviderModal(
     event.preventDefault();
     setProviderSubmitting(true);
     setProviderModalError(null);
-    setError(null);
     try {
       const created = await api.createProvider(
         buildProviderCreatePayload(providerName, providerKind, providerConfig)
@@ -381,7 +385,7 @@ function useProviderModal(
       setProviderName("");
       setProviderConfig({});
       setProviderModalOpen(false);
-      setNotice(t("ip.providerAdded", { name: created.name }));
+      toast.success(t("ip.providerAdded", { name: created.name }));
       await loadAll();
     } catch (err) {
       setProviderModalError(err instanceof Error ? err.message : t("ip.providerSaveError"));
@@ -412,17 +416,17 @@ function useIpOpsHandlers(
   api: WaygateApiClient,
   state: ReturnType<typeof useIpProvidersState>,
   plan: ReturnType<typeof useRotationPlanForm>,
-  runBusy: (key: string, fn: () => Promise<void>, fallbackErr: string) => Promise<void>,
-  setNotice: (msg: string | null) => void
+  runBusy: (key: string, fn: () => Promise<void>, fallbackErr: string) => Promise<void>
 ) {
   const { t } = useI18n();
+  const toast = useToast();
 
   function handleRunChecks(nodeId?: number) {
     void runBusy(
       nodeId ? `check-${nodeId}` : "check-all",
       async () => {
         const res = await api.runIpChecks(nodeId);
-        setNotice(t("ip.checksComplete", { count: res.items.length }));
+        toast.success(t("ip.checksComplete", { count: res.items.length }));
         await state.loadAll();
       },
       t("ip.checkError")
@@ -436,7 +440,11 @@ function useIpOpsHandlers(
         await executeRotationAction(api, rot, action, {
           setRotations: state.setRotations,
           setActiveRotationId: state.setActiveRotationId,
-          setNotice,
+          setNotice: (msg) => {
+            if (msg) {
+              toast.success(msg);
+            }
+          },
           loadAll: state.loadAll,
           t
         });
@@ -458,7 +466,7 @@ function useIpOpsHandlers(
         if (plan.planDnsProviderId === String(provider.id)) {
           plan.setPlanDnsProviderId("");
         }
-        setNotice(t("ip.providerDeleted", { name: provider.name }));
+        toast.success(t("ip.providerDeleted", { name: provider.name }));
         await state.loadAll();
       },
       t("ip.providerDeleteError")
@@ -673,10 +681,9 @@ export function IpProvidersPage(props: IpProvidersPageProps) {
   } = props;
 
   const { t } = useI18n();
+  const toast = useToast();
   const state = useIpProvidersState(props);
-  const { setError } = state;
   const [busyKey, setBusyKey] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
   const [pendingDeleteProvider, setPendingDeleteProvider] = useState<ProviderDTO | null>(null);
   const [activeSection, setActiveSection] = useState<IpSectionTab>(initialSection);
   const [activeProviderTab, setActiveProviderTab] =
@@ -685,23 +692,21 @@ export function IpProvidersPage(props: IpProvidersPageProps) {
   const runBusy = useCallback(
     async (key: string, fn: () => Promise<void>, fallbackErr: string) => {
       setBusyKey(key);
-      setError(null);
       try {
         await fn();
       } catch (err) {
-        setError(err instanceof Error ? err.message : fallbackErr);
+        toast.error(err instanceof Error ? err.message : fallbackErr);
       } finally {
         setBusyKey(null);
       }
     },
-    [setError]
+    [toast]
   );
 
   const plan = useRotationPlanForm(
     api,
     state,
     runBusy,
-    setNotice,
     initialPlanProviderId,
     initialPlanDnsProviderId
   );
@@ -709,12 +714,10 @@ export function IpProvidersPage(props: IpProvidersPageProps) {
     api,
     state.catalog,
     state.loadAll,
-    state.setError,
-    setNotice,
     initialProviderModalOpen,
     initialProviderKind
   );
-  const ops = useIpOpsHandlers(api, state, plan, runBusy, setNotice);
+  const ops = useIpOpsHandlers(api, state, plan, runBusy);
 
   const latestByNodeFamily = useMemo(
     () => buildLatestByNodeFamily(state.latestChecks),
@@ -734,13 +737,6 @@ export function IpProvidersPage(props: IpProvidersPageProps) {
 
   return (
     <>
-      <StatusBanners
-        error={state.error}
-        notice={notice}
-        onDismissError={() => state.setError(null)}
-        onDismissNotice={() => setNotice(null)}
-      />
-
       <IpSectionTabsBar
         activeSection={activeSection}
         rotationsCount={state.rotations.length}
