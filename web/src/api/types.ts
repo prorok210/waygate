@@ -153,6 +153,10 @@ export interface NodeDTO {
   reality_short_id: string;
   host_label_base: string;
   client_transport: ClientTransport;
+  ip_provider_id: number | null;
+  ip_provider_meta: Record<string, string>;
+  dns_provider_id: number | null;
+  dns_provider_meta: Record<string, string>;
   enabled: boolean;
   last_seen_at: string | null;
   last_xray_version: string;
@@ -183,6 +187,10 @@ export interface NodeCreateInput {
   reality_short_id?: string;
   host_label_base?: string;
   client_transport?: ClientTransport;
+  ip_provider_id?: number | null;
+  ip_provider_meta?: Record<string, string>;
+  dns_provider_id?: number | null;
+  dns_provider_meta?: Record<string, string>;
   enabled?: boolean;
 }
 
@@ -198,6 +206,146 @@ export interface NodeRestartResponse {
   ok: boolean;
   node_id: number;
   xray_version: string;
+}
+
+export interface HostCPUInfoDTO {
+  model: string;
+  cores: number;
+}
+
+export interface HostMemoryInfoDTO {
+  ram_total_bytes: number;
+  ram_used_bytes: number;
+  ram_avail_bytes: number;
+  swap_total_bytes: number;
+  swap_avail_bytes: number;
+  swap_used_bytes: number;
+}
+
+export interface HostDiskInfoDTO {
+  mountpoint: string;
+  device: string;
+  fs_type: string;
+  total_bytes: number;
+  used_bytes: number;
+  avail_bytes: number;
+  used_pct: number;
+}
+
+export interface HostInterfaceInfoDTO {
+  name: string;
+  ipv4: string[];
+  ipv6: string[];
+  mtu: number;
+  state: string;
+  mac?: string;
+}
+
+export interface HostConnectionsInfoDTO {
+  tcp: number;
+  udp: number;
+  tcp_time_wait?: number;
+  total: number;
+}
+
+export interface NodeHostInfoDTO {
+  node_id: number;
+  timestamp: number;
+  hostname: string;
+  os: string;
+  distro: string;
+  distro_id?: string;
+  kernel: string;
+  arch: string;
+  uptime_sec: number;
+  cpu: HostCPUInfoDTO;
+  memory: HostMemoryInfoDTO;
+  disks: HostDiskInfoDTO[];
+  interfaces: HostInterfaceInfoDTO[];
+  tcp_congestion: string;
+  connections: HostConnectionsInfoDTO;
+}
+
+export interface NodeBoundProviderDTO {
+  id: number;
+  name: string;
+  kind: ProviderKind;
+  category: ProviderCategory;
+  configured_keys: string[];
+  capabilities: ProviderCapabilitiesDTO;
+  meta: Record<string, string>;
+}
+
+export interface NodeXrayStatusDTO {
+  xray_up: boolean;
+  last_seen_at: string | null;
+  last_xray_version: string;
+  last_config_hash: string;
+  last_error: string;
+  active_users: number;
+}
+
+export type NodeMTLSCertStatus = "valid" | "expiring_soon" | "expired" | "unavailable";
+
+export interface NodeMTLSCertDTO {
+  status: NodeMTLSCertStatus;
+  subject_cn?: string;
+  serial?: string;
+  not_before?: string;
+  not_after?: string;
+  days_left?: number;
+}
+
+export interface NodeLatestMetricsDTO {
+  ts: number;
+  cpu_pct: number;
+  mem_used_bytes: number;
+  mem_total_bytes: number;
+  net_rx_bps: number;
+  net_tx_bps: number;
+  disk_used_pct: number;
+  load1: number;
+  xray_up: boolean;
+  active_users: number;
+}
+
+export interface NodeDetailDTO {
+  node: NodeDTO;
+  ip_provider: NodeBoundProviderDTO | null;
+  dns_provider: NodeBoundProviderDTO | null;
+  xray_status: NodeXrayStatusDTO;
+  mtls_cert: NodeMTLSCertDTO;
+  chains: ChainDTO[];
+  latest_metrics: NodeLatestMetricsDTO | null;
+  latest_ip_checks: IPCheckDTO[];
+}
+
+export interface NodeRotateIPInput {
+  family?: IPFamily;
+}
+
+export interface NodeRotateIPResponse {
+  ok: boolean;
+  node_id: number;
+  family: IPFamily;
+  old_ip: string;
+  new_ip: string;
+  steps_completed: string[];
+  dns_updated: boolean;
+  dns_domain?: string;
+  dns_error?: string;
+  reconciled: boolean;
+  reconcile_error?: string;
+  node: NodeDTO;
+}
+
+export interface NodeRebootResponse {
+  ok: boolean;
+  node_id: number;
+  server_id: string;
+  action_id?: string;
+  status?: string;
+  rebooted: boolean;
 }
 
 export interface UserDTO {
@@ -534,6 +682,9 @@ export interface ProviderCapabilitiesDTO {
   can_allocate_ip: boolean;
   can_manage_dns: boolean;
   requires_manual_ip: boolean;
+  can_rotate_ip: boolean;
+  can_reboot_server: boolean;
+  rotation_flow?: string[];
 }
 
 export interface ProviderDescriptorDTO {

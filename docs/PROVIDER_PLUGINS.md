@@ -42,7 +42,8 @@ When `providers_dir` is configured (`""` disables plugin loading; a non-existent
    - `kind` must match `^[a-z][a-z0-9_-]{1,31}$` and must not collide with built-in kinds (`manual`, `hetzner`, `sprintbox`, `cloudflare`) or another loaded plugin.
    - `category` must be `"vm"` or `"dns"`.
    - `fields` is capped at `32` descriptors with unique keys and `type` in `("text", "password", "select")`.
-   - All IP addresses returned by `allocate_ip` and DNS changes returned by `update_records` are validated by `waygated` (`ValidatePublicIPFamily`, `ValidateFQDN`) before persistence.
+   - `rotation_flow` (optional for `category: "vm"` when `can_rotate_ip: true`) is capped at `16` non-empty steps (`<= 128` runes each, no control characters). `category: "dns"` plugins must not set `can_rotate_ip`, `can_reboot_server`, or `rotation_flow`.
+   - All IP addresses returned by `allocate_ip` and `rotate_ip`, and DNS changes returned by `update_records`, are validated by `waygated` (`ValidatePublicIPFamily`, `ValidateFQDN`) before persistence.
 
 ---
 
@@ -55,7 +56,7 @@ Every invocation sends a single JSON object on `stdin` and expects a single JSON
 ```json
 {
   "protocol_version": 1,
-  "action": "manifest | validate | allocate_ip | assign_ip | release_ip | update_records",
+  "action": "manifest | validate | allocate_ip | assign_ip | release_ip | reboot_server | rotate_ip | update_records",
   "config": {
     "api_token": "example-token"
   },
@@ -99,7 +100,10 @@ Request `config` and `payload` are empty. Response `result`:
   "capabilities": {
     "can_allocate_ip": true,
     "can_manage_dns": false,
-    "requires_manual_ip": false
+    "requires_manual_ip": false,
+    "can_rotate_ip": true,
+    "can_reboot_server": true,
+    "rotation_flow": ["allocate_ip", "assign_ip", "release_ip"]
   },
   "fields": [
     {
@@ -231,6 +235,57 @@ Response `result` (includes prior state for fail-closed rollback):
 ```
 
 On partial failure, a DNS plugin may return `"ok": false, "error": "..."` along with `"result": { "changes": [...] }` containing any mutations already applied so `RotationManager` can roll them back cleanly.
+
+#### 7. `reboot_server` (optional, `category: "vm"` with `can_reboot_server: true`)
+
+`can_reboot_server`, `can_rotate_ip`, and `rotation_flow` are **optional** in `protocol_version: 1` manifests for strict backward compatibility — existing v1 manifests that omit them default to `false`, `false`, and empty (`[]`).
+
+Request `payload`:
+
+```json
+{
+  "server_id": "srv-100"
+}
+```
+
+Response `result`:
+
+```json
+{
+  "server_id": "srv-100",
+  "action_id": "act-reboot-1",
+  "status": "success",
+  "rebooted": true
+}
+```
+
+#### 8. `rotate_ip` (optional, `category: "vm"` with `can_rotate_ip: true`)
+
+Used for provider-driven, server-bound IP replacement when the plugin advertises `can_rotate_ip: true` (optionally describing its ordered steps via `rotation_flow` in `manifest`).
+
+Request `payload`:
+
+```json
+{
+  "family": "ipv4",
+  "server_id": "srv-100",
+  "primary_ip_id": "ip-100"
+}
+```
+
+Response `result` (RFC 5737 / RFC 3849 example IPs only):
+
+```json
+{
+  "old_ip_id": "ip-100",
+  "old_ip": "198.51.100.10",
+  "new_ip_id": "ip-200",
+  "new_ip": "203.0.113.200",
+  "family": "ipv4",
+  "server_id": "srv-100",
+  "steps_completed": ["allocate_ip", "assign_ip", "release_ip"]
+}
+```
 
 ---
 

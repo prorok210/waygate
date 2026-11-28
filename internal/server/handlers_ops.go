@@ -1361,6 +1361,8 @@ func writeIPServiceError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, store.ErrNotFound), errors.Is(err, ipmgmt.ErrNotFound):
 		writeError(w, http.StatusNotFound, "not_found", "resource not found")
+	case errors.Is(err, ipmgmt.ErrUnsupported):
+		writeError(w, http.StatusBadRequest, "bad_request", "operation not supported by provider")
 	case errors.Is(err, store.ErrInvalidInput), errors.Is(err, ipmgmt.ErrInvalidIP), errors.Is(err, ipmgmt.ErrInvalidConfig):
 		writeError(w, http.StatusBadRequest, "bad_request", "invalid rotation input")
 	case errors.Is(err, store.ErrConflict), errors.Is(err, ipmgmt.ErrInvalidTransition), errors.Is(err, ipmgmt.ErrRotationBusy), errors.Is(err, ipmgmt.ErrGateFailed):

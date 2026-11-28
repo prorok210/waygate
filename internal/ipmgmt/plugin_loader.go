@@ -25,6 +25,8 @@ const (
 
 	// MaxPluginFields limits the number of config fields a plugin manifest may declare.
 	MaxPluginFields = 32
+	// MaxPluginRotationFlowSteps limits the number of rotation_flow steps a VM plugin may declare.
+	MaxPluginRotationFlowSteps = 16
 	// MaxPluginStdoutBytes caps plugin stdout reads (1 MiB).
 	MaxPluginStdoutBytes int64 = 1 << 20
 	// MaxPluginStderrBytes caps plugin stderr reads (64 KiB).
@@ -270,7 +272,7 @@ func validatePluginManifest(m *pluginManifest) error {
 		return fmt.Errorf("%w: plugin kind %q collides with built-in provider", ErrInvalidConfig, m.Kind)
 	}
 	m.Category = strings.ToLower(strings.TrimSpace(m.Category))
-	if err := validatePluginCategoryAndCaps(m.Category, m.Capabilities); err != nil {
+	if err := validatePluginCategoryAndCaps(m.Category, &m.Capabilities); err != nil {
 		return err
 	}
 	m.DisplayName = strings.TrimSpace(m.DisplayName)
@@ -284,7 +286,7 @@ func validatePluginManifest(m *pluginManifest) error {
 	return validatePluginFields(m.Fields)
 }
 
-func validatePluginCategoryAndCaps(category string, caps Capabilities) error {
+func validatePluginCategoryAndCaps(category string, caps *Capabilities) error {
 	switch ProviderCategory(category) {
 	case CategoryVM:
 		if caps.CanManageDNS {
@@ -293,15 +295,36 @@ func validatePluginCategoryAndCaps(category string, caps Capabilities) error {
 		if !caps.CanAllocateIP && !caps.RequiresManualIP {
 			return fmt.Errorf("%w: vm plugin must set can_allocate_ip or requires_manual_ip", ErrInvalidConfig)
 		}
-		return nil
+		return validatePluginRotationFlow(caps)
 	case CategoryDNS:
-		if !caps.CanManageDNS || caps.CanAllocateIP || caps.RequiresManualIP {
+		if !caps.CanManageDNS || caps.CanAllocateIP || caps.RequiresManualIP ||
+			caps.CanRotateIP || caps.CanRebootServer || len(caps.RotationFlow) > 0 {
 			return fmt.Errorf("%w: dns plugin must only set can_manage_dns", ErrInvalidConfig)
 		}
 		return nil
 	default:
 		return fmt.Errorf("%w: invalid plugin category %q", ErrInvalidConfig, category)
 	}
+}
+
+func validatePluginRotationFlow(caps *Capabilities) error {
+	if len(caps.RotationFlow) == 0 {
+		return nil
+	}
+	if !caps.CanRotateIP {
+		return fmt.Errorf("%w: vm plugin must not define rotation_flow without can_rotate_ip", ErrInvalidConfig)
+	}
+	if len(caps.RotationFlow) > MaxPluginRotationFlowSteps {
+		return fmt.Errorf("%w: plugin rotation_flow declares %d steps (max %d)", ErrInvalidConfig, len(caps.RotationFlow), MaxPluginRotationFlowSteps)
+	}
+	for i, step := range caps.RotationFlow {
+		trimmed := strings.TrimSpace(step)
+		if trimmed == "" || utf8.RuneCountInString(trimmed) > 128 || hasControlChars(trimmed) {
+			return fmt.Errorf("%w: invalid step in plugin rotation_flow", ErrInvalidConfig)
+		}
+		caps.RotationFlow[i] = trimmed
+	}
+	return nil
 }
 
 func validatePluginFields(fields []FieldDescriptor) error {

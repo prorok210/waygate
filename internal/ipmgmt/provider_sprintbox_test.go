@@ -71,6 +71,9 @@ func TestSprintboxProvider_FullLifecycleAndCustomEndpoints(t *testing.T) {
 	assert.Equal(t, ProviderKindSprintbox, prov.Kind())
 	assert.True(t, prov.Capabilities().CanAllocateIP)
 	assert.False(t, prov.Capabilities().CanManageDNS)
+	assert.False(t, prov.Capabilities().CanRotateIP)
+	assert.False(t, prov.Capabilities().CanRebootServer)
+	assert.Empty(t, prov.Capabilities().RotationFlow)
 
 	sb, ok := prov.(*SprintboxProvider)
 	require.True(t, ok)

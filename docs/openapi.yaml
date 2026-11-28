@@ -626,6 +626,146 @@ paths:
         "500":
           $ref: "#/components/responses/InternalError"
 
+  /api/v1/nodes/{id}/hostinfo:
+    get:
+      tags: [Nodes]
+      operationId: getNodeHostInfo
+      summary: Query live host telemetry from a node's mTLS agent
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/NodeId"
+      responses:
+        "200":
+          description: Live host OS, CPU, memory, disk, interface, and connection telemetry.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NodeHostInfoDTO"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "502":
+          $ref: "#/components/responses/BadGateway"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /api/v1/nodes/{id}/detail:
+    get:
+      tags: [Nodes]
+      operationId: getNodeDetail
+      summary: Get aggregated node detail view (providers, Xray status, mTLS cert, chains, metrics)
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/NodeId"
+      responses:
+        "200":
+          description: Aggregated node detail card payload.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NodeDetailDTO"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/v1/nodes/{id}/rotate-ip:
+    post:
+      tags: [Nodes]
+      operationId: rotateNodeIP
+      summary: Rotate a node's public IP via its bound IP provider
+      description: |
+        Executes a fail-closed IP rotation on the node's bound `ip_provider_id` (`can_rotate_ip: true`),
+        updates `public_ipv4`/`public_ipv6`, optionally updates DNS records via `dns_provider_id`,
+        triggers cluster reconciliation, and records an audit log entry.
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      parameters:
+        - $ref: "#/components/parameters/NodeId"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NodeRotateIPRequest"
+      responses:
+        "200":
+          description: Node IP rotated.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NodeRotateIPResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "502":
+          $ref: "#/components/responses/BadGateway"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /api/v1/nodes/{id}/reboot:
+    post:
+      tags: [Nodes]
+      operationId: rebootNode
+      summary: Reboot the VPS backing a node via its bound IP provider
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      parameters:
+        - $ref: "#/components/parameters/NodeId"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EmptyObject"
+      responses:
+        "200":
+          description: Node reboot triggered.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NodeRebootResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "502":
+          $ref: "#/components/responses/BadGateway"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
   /api/v1/nodes/{id}/sync:
     post:
       tags: [Nodes]
@@ -3280,6 +3420,10 @@ components:
         - reality_short_id
         - host_label_base
         - client_transport
+        - ip_provider_id
+        - ip_provider_meta
+        - dns_provider_id
+        - dns_provider_meta
         - enabled
         - last_seen_at
         - last_xray_version
@@ -3360,6 +3504,32 @@ components:
           example: Exit
         client_transport:
           $ref: "#/components/schemas/ClientTransport"
+        ip_provider_id:
+          type: integer
+          format: int64
+          nullable: true
+          example: null
+        ip_provider_meta:
+          type: object
+          maxProperties: 32
+          description: Non-secret per-node IP provider metadata (e.g. `server_id`, `location`, `primary_ip_id`).
+          additionalProperties:
+            type: string
+            maxLength: 512
+          example: {}
+        dns_provider_id:
+          type: integer
+          format: int64
+          nullable: true
+          example: null
+        dns_provider_meta:
+          type: object
+          maxProperties: 32
+          description: Non-secret per-node DNS provider metadata (e.g. `zone_id`, `record_name`).
+          additionalProperties:
+            type: string
+            maxLength: 512
+          example: {}
         enabled:
           type: boolean
           example: true
@@ -3479,6 +3649,32 @@ components:
           example: Exit
         client_transport:
           $ref: "#/components/schemas/ClientTransport"
+        ip_provider_id:
+          type: integer
+          format: int64
+          nullable: true
+          example: null
+        ip_provider_meta:
+          type: object
+          maxProperties: 32
+          description: Non-secret per-node IP provider metadata (e.g. `server_id`, `location`, `primary_ip_id`).
+          additionalProperties:
+            type: string
+            maxLength: 512
+          example: {}
+        dns_provider_id:
+          type: integer
+          format: int64
+          nullable: true
+          example: null
+        dns_provider_meta:
+          type: object
+          maxProperties: 32
+          description: Non-secret per-node DNS provider metadata (e.g. `zone_id`, `record_name`).
+          additionalProperties:
+            type: string
+            maxLength: 512
+          example: {}
         enabled:
           type: boolean
           example: true
@@ -3544,6 +3740,32 @@ components:
           maxLength: 64
         client_transport:
           $ref: "#/components/schemas/ClientTransport"
+        ip_provider_id:
+          type: integer
+          format: int64
+          nullable: true
+          example: null
+        ip_provider_meta:
+          type: object
+          maxProperties: 32
+          description: Non-secret per-node IP provider metadata (e.g. `server_id`, `location`, `primary_ip_id`).
+          additionalProperties:
+            type: string
+            maxLength: 512
+          example: {}
+        dns_provider_id:
+          type: integer
+          format: int64
+          nullable: true
+          example: null
+        dns_provider_meta:
+          type: object
+          maxProperties: 32
+          description: Non-secret per-node DNS provider metadata (e.g. `zone_id`, `record_name`).
+          additionalProperties:
+            type: string
+            maxLength: 512
+          example: {}
         enabled:
           type: boolean
 
@@ -3576,6 +3798,381 @@ components:
         xray_version:
           type: string
           example: "25.1.1"
+
+    HostCPUInfoDTO:
+      type: object
+      required: [model, cores]
+      properties:
+        model:
+          type: string
+          example: AMD EPYC 7763
+        cores:
+          type: integer
+          example: 4
+
+    HostMemoryInfoDTO:
+      type: object
+      required:
+        - ram_total_bytes
+        - ram_used_bytes
+        - ram_avail_bytes
+        - swap_total_bytes
+        - swap_avail_bytes
+        - swap_used_bytes
+      properties:
+        ram_total_bytes:
+          type: integer
+          format: int64
+        ram_used_bytes:
+          type: integer
+          format: int64
+        ram_avail_bytes:
+          type: integer
+          format: int64
+        swap_total_bytes:
+          type: integer
+          format: int64
+        swap_avail_bytes:
+          type: integer
+          format: int64
+        swap_used_bytes:
+          type: integer
+          format: int64
+
+    HostDiskInfoDTO:
+      type: object
+      required: [mountpoint, device, fs_type, total_bytes, used_bytes, avail_bytes, used_pct]
+      properties:
+        mountpoint:
+          type: string
+          example: /
+        device:
+          type: string
+          example: /dev/sda1
+        fs_type:
+          type: string
+          example: ext4
+        total_bytes:
+          type: integer
+          format: int64
+        used_bytes:
+          type: integer
+          format: int64
+        avail_bytes:
+          type: integer
+          format: int64
+        used_pct:
+          type: number
+          format: double
+
+    HostInterfaceInfoDTO:
+      type: object
+      required: [name, ipv4, ipv6, mtu, state]
+      properties:
+        name:
+          type: string
+          example: eth0
+        ipv4:
+          type: array
+          items:
+            type: string
+        ipv6:
+          type: array
+          items:
+            type: string
+        mtu:
+          type: integer
+          example: 1500
+        state:
+          type: string
+          example: up
+        mac:
+          type: string
+          example: "02:00:00:00:00:01"
+
+    HostConnectionsInfoDTO:
+      type: object
+      required: [tcp, udp, total]
+      properties:
+        tcp:
+          type: integer
+        udp:
+          type: integer
+        tcp_time_wait:
+          type: integer
+        total:
+          type: integer
+
+    NodeHostInfoDTO:
+      type: object
+      required:
+        - node_id
+        - timestamp
+        - hostname
+        - os
+        - distro
+        - kernel
+        - arch
+        - uptime_sec
+        - cpu
+        - memory
+        - disks
+        - interfaces
+        - tcp_congestion
+        - connections
+      properties:
+        node_id:
+          type: integer
+          format: int64
+        timestamp:
+          type: integer
+          format: int64
+        hostname:
+          type: string
+        os:
+          type: string
+        distro:
+          type: string
+        distro_id:
+          type: string
+        kernel:
+          type: string
+        arch:
+          type: string
+        uptime_sec:
+          type: integer
+          format: int64
+        cpu:
+          $ref: "#/components/schemas/HostCPUInfoDTO"
+        memory:
+          $ref: "#/components/schemas/HostMemoryInfoDTO"
+        disks:
+          type: array
+          items:
+            $ref: "#/components/schemas/HostDiskInfoDTO"
+        interfaces:
+          type: array
+          items:
+            $ref: "#/components/schemas/HostInterfaceInfoDTO"
+        tcp_congestion:
+          type: string
+        connections:
+          $ref: "#/components/schemas/HostConnectionsInfoDTO"
+
+    NodeBoundProviderDTO:
+      type: object
+      required: [id, name, kind, category, configured_keys, capabilities, meta]
+      properties:
+        id:
+          type: integer
+          format: int64
+        name:
+          type: string
+        kind:
+          $ref: "#/components/schemas/ProviderKind"
+        category:
+          $ref: "#/components/schemas/ProviderCategory"
+        configured_keys:
+          type: array
+          items:
+            type: string
+        capabilities:
+          $ref: "#/components/schemas/ProviderCapabilitiesDTO"
+        meta:
+          type: object
+          additionalProperties:
+            type: string
+
+    NodeXrayStatusDTO:
+      type: object
+      required: [xray_up, last_seen_at, last_xray_version, last_config_hash, last_error, active_users]
+      properties:
+        xray_up:
+          type: boolean
+        last_seen_at:
+          type: string
+          format: date-time
+          nullable: true
+        last_xray_version:
+          type: string
+        last_config_hash:
+          type: string
+        last_error:
+          type: string
+        active_users:
+          type: integer
+
+    NodeMTLSCertStatus:
+      type: string
+      enum: [valid, expiring_soon, expired, unavailable]
+
+    NodeMTLSCertDTO:
+      type: object
+      required: [status]
+      properties:
+        status:
+          $ref: "#/components/schemas/NodeMTLSCertStatus"
+        subject_cn:
+          type: string
+        serial:
+          type: string
+        not_before:
+          type: string
+          format: date-time
+        not_after:
+          type: string
+          format: date-time
+        days_left:
+          type: number
+          format: double
+
+    NodeLatestMetricsDTO:
+      type: object
+      required:
+        - ts
+        - cpu_pct
+        - mem_used_bytes
+        - mem_total_bytes
+        - net_rx_bps
+        - net_tx_bps
+        - disk_used_pct
+        - load1
+        - xray_up
+        - active_users
+      properties:
+        ts:
+          type: integer
+          format: int64
+        cpu_pct:
+          type: number
+          format: double
+        mem_used_bytes:
+          type: integer
+          format: int64
+        mem_total_bytes:
+          type: integer
+          format: int64
+        net_rx_bps:
+          type: integer
+          format: int64
+        net_tx_bps:
+          type: integer
+          format: int64
+        disk_used_pct:
+          type: number
+          format: double
+        load1:
+          type: number
+          format: double
+        xray_up:
+          type: boolean
+        active_users:
+          type: integer
+
+    NodeDetailDTO:
+      type: object
+      required:
+        - node
+        - ip_provider
+        - dns_provider
+        - xray_status
+        - mtls_cert
+        - chains
+        - latest_metrics
+        - latest_ip_checks
+      properties:
+        node:
+          $ref: "#/components/schemas/NodeDTO"
+        ip_provider:
+          allOf:
+            - $ref: "#/components/schemas/NodeBoundProviderDTO"
+          nullable: true
+        dns_provider:
+          allOf:
+            - $ref: "#/components/schemas/NodeBoundProviderDTO"
+          nullable: true
+        xray_status:
+          $ref: "#/components/schemas/NodeXrayStatusDTO"
+        mtls_cert:
+          $ref: "#/components/schemas/NodeMTLSCertDTO"
+        chains:
+          type: array
+          items:
+            $ref: "#/components/schemas/ChainDTO"
+        latest_metrics:
+          allOf:
+            - $ref: "#/components/schemas/NodeLatestMetricsDTO"
+          nullable: true
+        latest_ip_checks:
+          type: array
+          items:
+            $ref: "#/components/schemas/IPCheckDTO"
+
+    NodeRotateIPRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        family:
+          $ref: "#/components/schemas/IPFamily"
+
+    NodeRotateIPResponse:
+      type: object
+      required:
+        - ok
+        - node_id
+        - family
+        - old_ip
+        - new_ip
+        - steps_completed
+        - dns_updated
+        - reconciled
+        - node
+      properties:
+        ok:
+          type: boolean
+        node_id:
+          type: integer
+          format: int64
+        family:
+          $ref: "#/components/schemas/IPFamily"
+        old_ip:
+          type: string
+        new_ip:
+          type: string
+        steps_completed:
+          type: array
+          items:
+            type: string
+        dns_updated:
+          type: boolean
+        dns_domain:
+          type: string
+        dns_error:
+          type: string
+        reconciled:
+          type: boolean
+        reconcile_error:
+          type: string
+        node:
+          $ref: "#/components/schemas/NodeDTO"
+
+    NodeRebootResponse:
+      type: object
+      required: [ok, node_id, server_id, rebooted]
+      properties:
+        ok:
+          type: boolean
+        node_id:
+          type: integer
+          format: int64
+        server_id:
+          type: string
+        action_id:
+          type: string
+        status:
+          type: string
+        rebooted:
+          type: boolean
 
     # -------------------------------------------------------------------------
     # Users & Subscriptions
@@ -4519,7 +5116,12 @@ components:
 
     ProviderCapabilitiesDTO:
       type: object
-      required: [can_allocate_ip, can_manage_dns, requires_manual_ip]
+      required:
+        - can_allocate_ip
+        - can_manage_dns
+        - requires_manual_ip
+        - can_rotate_ip
+        - can_reboot_server
       properties:
         can_allocate_ip:
           type: boolean
@@ -4530,6 +5132,17 @@ components:
         requires_manual_ip:
           type: boolean
           example: false
+        can_rotate_ip:
+          type: boolean
+          example: true
+        can_reboot_server:
+          type: boolean
+          example: true
+        rotation_flow:
+          type: array
+          items:
+            type: string
+          example: [poweroff, unassign_primary_ip, delete_primary_ip, create_primary_ip, assign_primary_ip, poweron]
 
     ProviderDescriptorDTO:
       type: object

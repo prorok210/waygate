@@ -1,11 +1,13 @@
 package ipmgmt
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 )
 
 const (
@@ -16,7 +18,23 @@ const (
 	HetznerIPTypePrimary = "primary"
 	// HetznerIPTypeFloating selects Hetzner Cloud Floating IPs (/floating_ips).
 	HetznerIPTypeFloating = "floating"
+
+	defaultHetznerPollInterval  = 2 * time.Second
+	defaultHetznerActionTimeout = 2 * time.Minute
 )
+
+// HetznerPrimaryRotationFlow returns the ordered human-readable steps executed
+// by HetznerProvider.RotatePrimaryIP.
+func HetznerPrimaryRotationFlow() []string {
+	return []string{
+		"Power off server",
+		"Unassign old Primary IP",
+		"Delete old Primary IP",
+		"Create new Primary IP",
+		"Assign new Primary IP",
+		"Power on server",
+	}
+}
 
 var hetznerAllowedKeys = map[string]struct{}{
 	"api_token":     {},
@@ -27,17 +45,25 @@ var hetznerAllowedKeys = map[string]struct{}{
 	"base_url":      {},
 }
 
-// HetznerProvider implements IPProvider for the Hetzner Cloud REST API v1
-// supporting both Primary IPs and Floating IPs.
+// HetznerProvider implements IPProvider, PrimaryIPRotator, and ServerRebooter
+// for the Hetzner Cloud REST API v1 supporting both Primary IPs and Floating IPs.
 type HetznerProvider struct {
-	client       *apiClient
-	apiToken     string
-	baseURL      string
-	ipType       string
-	serverID     int64
-	datacenter   string
-	homeLocation string
+	client        *apiClient
+	apiToken      string
+	baseURL       string
+	ipType        string
+	serverID      int64
+	datacenter    string
+	homeLocation  string
+	pollInterval  time.Duration
+	actionTimeout time.Duration
 }
+
+var (
+	_ IPProvider       = (*HetznerProvider)(nil)
+	_ PrimaryIPRotator = (*HetznerProvider)(nil)
+	_ ServerRebooter   = (*HetznerProvider)(nil)
+)
 
 func newHetznerProvider(cfg map[string]string, opts providerOptions) (*HetznerProvider, error) {
 	p := &HetznerProvider{}
@@ -77,6 +103,15 @@ func newHetznerProvider(cfg map[string]string, opts providerOptions) (*HetznerPr
 		}
 	}
 
+	pollInterval := opts.pollInterval
+	if pollInterval <= 0 {
+		pollInterval = defaultHetznerPollInterval
+	}
+	actionTimeout := opts.actionTimeout
+	if actionTimeout <= 0 {
+		actionTimeout = defaultHetznerActionTimeout
+	}
+
 	p.client = newAPIClient(baseURL, "Bearer "+token, []string{token}, opts)
 	p.apiToken = token
 	p.baseURL = baseURL
@@ -84,6 +119,8 @@ func newHetznerProvider(cfg map[string]string, opts providerOptions) (*HetznerPr
 	p.serverID = serverID
 	p.datacenter = strings.TrimSpace(cfg["datacenter"])
 	p.homeLocation = strings.TrimSpace(cfg["home_location"])
+	p.pollInterval = pollInterval
+	p.actionTimeout = actionTimeout
 	return p, nil
 }
 
@@ -92,12 +129,21 @@ func (p *HetznerProvider) Kind() string {
 	return ProviderKindHetzner
 }
 
-// Capabilities advertises automated IP allocation without DNS management.
+// Capabilities advertises automated IP allocation, server reboot, and (in
+// primary IP mode) server-bound primary IP rotation.
 func (p *HetznerProvider) Capabilities() Capabilities {
+	canRotate := p.ipType == HetznerIPTypePrimary
+	var flow []string
+	if canRotate {
+		flow = HetznerPrimaryRotationFlow()
+	}
 	return Capabilities{
 		CanAllocateIP:    true,
 		CanManageDNS:     false,
 		RequiresManualIP: false,
+		CanRotateIP:      canRotate,
+		CanRebootServer:  true,
+		RotationFlow:     flow,
 	}
 }
 
@@ -432,4 +478,477 @@ func (p *HetznerProvider) ReleaseIP(ctx context.Context, ipID string) error {
 		return apiErr
 	}
 	return nil
+}
+
+type hetznerActionError struct {
+	Code    string `json:"code"`
+	Message string `json:"message"`
+}
+
+type hetznerAction struct {
+	ID     int64               `json:"id"`
+	Status string              `json:"status"`
+	Error  *hetznerActionError `json:"error"`
+}
+
+type hetznerServerPublicIP struct {
+	ID int64  `json:"id"`
+	IP string `json:"ip"`
+}
+
+type hetznerServerInfo struct {
+	ID         int64  `json:"id"`
+	Status     string `json:"status"`
+	Datacenter *struct {
+		Name string `json:"name"`
+	} `json:"datacenter"`
+	PublicNet *struct {
+		IPv4 *hetznerServerPublicIP `json:"ipv4"`
+		IPv6 *hetznerServerPublicIP `json:"ipv6"`
+	} `json:"public_net"`
+}
+
+func (p *HetznerProvider) formatActionError(actionName string, action *hetznerAction) error {
+	var code, msg string
+	if action != nil && action.Error != nil {
+		code = sanitizeString(action.Error.Code, p.apiToken)
+		msg = sanitizeString(action.Error.Message, p.apiToken)
+	}
+	if code != "" || msg != "" {
+		return fmt.Errorf("hetzner %s action %d failed (%s): %s", actionName, action.ID, code, msg)
+	}
+	return fmt.Errorf("hetzner %s action %d failed", actionName, action.ID)
+}
+
+func (p *HetznerProvider) decodeActionEnvelope(body []byte, actionName string) (*hetznerAction, error) {
+	if len(bytes.TrimSpace(body)) == 0 {
+		return nil, nil
+	}
+	var env struct {
+		Action *hetznerAction `json:"action"`
+	}
+	if err := decodeExternalJSON(body, &env); err != nil {
+		return nil, fmt.Errorf("hetzner decode %s action response: %w", actionName, sanitizeError(err, p.apiToken))
+	}
+	return env.Action, nil
+}
+
+func (p *HetznerProvider) actionWaitContext(ctx context.Context) (context.Context, context.CancelFunc) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	timeout := p.actionTimeout
+	if timeout <= 0 {
+		timeout = defaultHetznerActionTimeout
+	}
+	return context.WithTimeout(ctx, timeout)
+}
+
+func (p *HetznerProvider) waitAction(ctx context.Context, action *hetznerAction, actionName string) error {
+	if action == nil || action.ID <= 0 {
+		if action != nil && action.Status == "error" {
+			return p.formatActionError(actionName, action)
+		}
+		return nil
+	}
+	switch action.Status {
+	case "success":
+		return nil
+	case "error":
+		return p.formatActionError(actionName, action)
+	case "", "running":
+	default:
+		return fmt.Errorf("hetzner %s action %d unexpected status %q", actionName, action.ID, sanitizeString(action.Status, p.apiToken))
+	}
+
+	actionCtx, cancel := p.actionWaitContext(ctx)
+	defer cancel()
+
+	for {
+		timer := time.NewTimer(p.pollInterval)
+		select {
+		case <-actionCtx.Done():
+			timer.Stop()
+			return fmt.Errorf("hetzner %s action %d: %w", actionName, action.ID, actionCtx.Err())
+		case <-timer.C:
+		}
+		done, err := p.pollActionOnce(actionCtx, action.ID, actionName)
+		if err != nil {
+			return err
+		}
+		if done {
+			return nil
+		}
+	}
+}
+
+func (p *HetznerProvider) pollActionOnce(ctx context.Context, actionID int64, actionName string) (bool, error) {
+	path := fmt.Sprintf("/actions/%d", actionID)
+	status, body, err := p.client.doJSON(ctx, http.MethodGet, path, nil)
+	if err != nil {
+		return false, err
+	}
+	if status < 200 || status >= 300 {
+		_, apiErr := p.parseAPIError(status, body)
+		return false, apiErr
+	}
+	polled, err := p.decodeActionEnvelope(body, actionName)
+	if err != nil {
+		return false, err
+	}
+	if polled == nil {
+		return false, fmt.Errorf("hetzner %s action %d: missing action in response", actionName, actionID)
+	}
+	switch polled.Status {
+	case "success":
+		return true, nil
+	case "error":
+		return false, p.formatActionError(actionName, polled)
+	case "running", "":
+		return false, nil
+	default:
+		return false, fmt.Errorf("hetzner %s action %d unexpected status %q", actionName, actionID, sanitizeString(polled.Status, p.apiToken))
+	}
+}
+
+func (p *HetznerProvider) getServer(ctx context.Context, serverID int64) (*hetznerServerInfo, error) {
+	path := fmt.Sprintf("/servers/%d", serverID)
+	status, body, err := p.client.doJSON(ctx, http.MethodGet, path, nil)
+	if err != nil {
+		return nil, err
+	}
+	if status < 200 || status >= 300 {
+		_, apiErr := p.parseAPIError(status, body)
+		return nil, apiErr
+	}
+	var env struct {
+		Server *hetznerServerInfo `json:"server"`
+	}
+	if err := decodeExternalJSON(body, &env); err != nil {
+		return nil, fmt.Errorf("hetzner decode server response: %w", sanitizeError(err, p.apiToken))
+	}
+	if env.Server == nil || env.Server.ID <= 0 {
+		return nil, fmt.Errorf("hetzner get server %d: missing server in response", serverID)
+	}
+	return env.Server, nil
+}
+
+// RotatePrimaryIP executes Hetzner Cloud's fail-closed primary IP replacement
+// sequence for a server: poweroff -> unassign -> delete -> create -> assign -> poweron.
+func (p *HetznerProvider) RotatePrimaryIP(ctx context.Context, req RotatePrimaryIPRequest) (RotatePrimaryIPResult, error) {
+	if p.ipType != HetznerIPTypePrimary {
+		return RotatePrimaryIPResult{}, fmt.Errorf("%w: %w: hetzner RotatePrimaryIP requires ip_type=%s", ErrUnsupported, ErrInvalidConfig, HetznerIPTypePrimary)
+	}
+	family := strings.ToLower(strings.TrimSpace(req.Family))
+	if family == "" {
+		family = FamilyIPv4
+	}
+	if err := ValidateFamily(family); err != nil {
+		return RotatePrimaryIPResult{}, err
+	}
+	serverID, err := p.resolveServerID(req.ServerID)
+	if err != nil {
+		return RotatePrimaryIPResult{}, err
+	}
+	if serverID <= 0 {
+		return RotatePrimaryIPResult{}, fmt.Errorf("%w: server_id is required for primary IP rotation", ErrInvalidConfig)
+	}
+
+	result := RotatePrimaryIPResult{
+		Family:   family,
+		ServerID: strconv.FormatInt(serverID, 10),
+	}
+	oldIPID, oldIP, err := p.resolveRotationOldIPID(ctx, serverID, family, req.PrimaryIPID)
+	if err != nil {
+		return result, err
+	}
+	result.OldIPID = strconv.FormatInt(oldIPID, 10)
+	result.OldIP = oldIP
+
+	return p.executePrimaryIPRotationSteps(ctx, req, serverID, oldIPID, result)
+}
+
+func (p *HetznerProvider) resolveRotationOldIPID(ctx context.Context, serverID int64, family, explicitID string) (int64, string, error) {
+	trimmed := strings.TrimSpace(explicitID)
+	if trimmed != "" {
+		if prefix, _, ok := strings.Cut(trimmed, ":"); ok {
+			prefixNorm := strings.ToLower(strings.TrimSpace(prefix))
+			if prefixNorm == HetznerIPTypeFloating {
+				return 0, "", fmt.Errorf("%w: %w: RotatePrimaryIP does not accept floating IP IDs", ErrUnsupported, ErrInvalidConfig)
+			}
+			if prefixNorm != HetznerIPTypePrimary {
+				return 0, "", fmt.Errorf("%w: invalid primary_ip_id prefix %q", ErrInvalidConfig, prefixNorm)
+			}
+		}
+		_, numID, err := p.parseHetznerIPID(trimmed, HetznerIPTypePrimary)
+		if err != nil {
+			return 0, "", err
+		}
+		return numID, "", nil
+	}
+
+	srv, err := p.getServer(ctx, serverID)
+	if err != nil {
+		return 0, "", err
+	}
+	var pub *hetznerServerPublicIP
+	if srv.PublicNet != nil {
+		if family == FamilyIPv6 {
+			pub = srv.PublicNet.IPv6
+		} else {
+			pub = srv.PublicNet.IPv4
+		}
+	}
+	if pub == nil || pub.ID <= 0 {
+		return 0, "", fmt.Errorf("%w: server %d has no primary %s IP assigned", ErrNotFound, serverID, family)
+	}
+	var oldIP string
+	if strings.TrimSpace(pub.IP) != "" {
+		if norm, normErr := normalizeProviderIP(pub.IP, family); normErr == nil {
+			oldIP = norm
+		}
+	}
+	return pub.ID, oldIP, nil
+}
+
+func (p *HetznerProvider) executePrimaryIPRotationSteps(
+	ctx context.Context,
+	req RotatePrimaryIPRequest,
+	serverID, oldIPID int64,
+	result RotatePrimaryIPResult,
+) (RotatePrimaryIPResult, error) {
+	if err := p.powerOffServer(ctx, serverID); err != nil {
+		result.FailedStep = "poweroff"
+		return result, err
+	}
+	result.StepsCompleted = append(result.StepsCompleted, "poweroff")
+
+	if err := p.unassignPrimaryIP(ctx, oldIPID); err != nil {
+		result.FailedStep = "unassign_primary_ip"
+		return result, err
+	}
+	result.StepsCompleted = append(result.StepsCompleted, "unassign_primary_ip")
+
+	if err := p.deletePrimaryIP(ctx, oldIPID); err != nil {
+		result.FailedStep = "delete_primary_ip"
+		return result, err
+	}
+	result.StepsCompleted = append(result.StepsCompleted, "delete_primary_ip")
+
+	newIPID, newIP, assigneeID, createAction, err := p.createPrimaryIPForRotation(ctx, req, result.Family, serverID)
+	if newIPID > 0 {
+		result.NewIPID = strconv.FormatInt(newIPID, 10)
+	}
+	if newIP != "" {
+		result.NewIP = newIP
+	}
+	if err != nil {
+		result.FailedStep = "create_primary_ip"
+		return result, err
+	}
+	if err := p.waitAction(ctx, createAction, "create_primary_ip"); err != nil {
+		result.FailedStep = "create_primary_ip"
+		return result, err
+	}
+	result.StepsCompleted = append(result.StepsCompleted, "create_primary_ip")
+
+	if assigneeID == nil || *assigneeID != serverID {
+		if err := p.assignPrimaryIP(ctx, newIPID, serverID); err != nil {
+			result.FailedStep = "assign_primary_ip"
+			return result, err
+		}
+	}
+	result.StepsCompleted = append(result.StepsCompleted, "assign_primary_ip")
+
+	if err := p.powerOnServer(ctx, serverID); err != nil {
+		result.FailedStep = "poweron"
+		return result, err
+	}
+	result.StepsCompleted = append(result.StepsCompleted, "poweron")
+	return result, nil
+}
+
+func (p *HetznerProvider) powerOffServer(ctx context.Context, serverID int64) error {
+	path := fmt.Sprintf("/servers/%d/actions/poweroff", serverID)
+	status, body, err := p.client.doJSON(ctx, http.MethodPost, path, nil)
+	if err != nil {
+		return err
+	}
+	if status < 200 || status >= 300 {
+		code, apiErr := p.parseAPIError(status, body)
+		if code == "server_already_off" {
+			return nil
+		}
+		return apiErr
+	}
+	action, err := p.decodeActionEnvelope(body, "poweroff")
+	if err != nil {
+		return err
+	}
+	return p.waitAction(ctx, action, "poweroff")
+}
+
+func (p *HetznerProvider) unassignPrimaryIP(ctx context.Context, ipID int64) error {
+	path := fmt.Sprintf("/primary_ips/%d/actions/unassign", ipID)
+	status, body, err := p.client.doJSON(ctx, http.MethodPost, path, nil)
+	if err != nil {
+		return err
+	}
+	if status < 200 || status >= 300 {
+		code, apiErr := p.parseAPIError(status, body)
+		if code == "already_unassigned" || code == "primary_ip_not_assigned" || code == "not_assigned" {
+			return nil
+		}
+		return apiErr
+	}
+	action, err := p.decodeActionEnvelope(body, "unassign_primary_ip")
+	if err != nil {
+		return err
+	}
+	return p.waitAction(ctx, action, "unassign_primary_ip")
+}
+
+func (p *HetznerProvider) deletePrimaryIP(ctx context.Context, ipID int64) error {
+	path := fmt.Sprintf("/primary_ips/%d", ipID)
+	status, body, err := p.client.doJSON(ctx, http.MethodDelete, path, nil)
+	if err != nil {
+		return err
+	}
+	if status < 200 || status >= 300 {
+		_, apiErr := p.parseAPIError(status, body)
+		return apiErr
+	}
+	return nil
+}
+
+func (p *HetznerProvider) createPrimaryIPForRotation(
+	ctx context.Context,
+	req RotatePrimaryIPRequest,
+	family string,
+	serverID int64,
+) (int64, string, *int64, *hetznerAction, error) {
+	name := strings.TrimSpace(req.Name)
+	if name == "" {
+		name = "waygate-" + family
+	}
+	payload := map[string]any{
+		"type":          family,
+		"name":          name,
+		"assignee_type": "server",
+		"assignee_id":   serverID,
+		"auto_delete":   false,
+	}
+	if len(req.Labels) > 0 {
+		payload["labels"] = req.Labels
+	}
+
+	status, body, err := p.client.doJSON(ctx, http.MethodPost, "/primary_ips", payload)
+	if err != nil {
+		return 0, "", nil, nil, err
+	}
+	if status < 200 || status >= 300 {
+		_, apiErr := p.parseAPIError(status, body)
+		return 0, "", nil, nil, apiErr
+	}
+
+	var resp struct {
+		PrimaryIP *struct {
+			ID         int64  `json:"id"`
+			IP         string `json:"ip"`
+			Type       string `json:"type"`
+			AssigneeID *int64 `json:"assignee_id"`
+		} `json:"primary_ip"`
+		Action *hetznerAction `json:"action"`
+	}
+	if err := decodeExternalJSON(body, &resp); err != nil {
+		return 0, "", nil, nil, fmt.Errorf("hetzner decode primary_ip response: %w", sanitizeError(err, p.apiToken))
+	}
+	if resp.PrimaryIP == nil || resp.PrimaryIP.ID <= 0 {
+		return 0, "", nil, nil, fmt.Errorf("hetzner rotate primary_ip: missing primary_ip id in response")
+	}
+	normIP, err := normalizeProviderIP(resp.PrimaryIP.IP, family)
+	if err != nil {
+		return resp.PrimaryIP.ID, "", resp.PrimaryIP.AssigneeID, nil, fmt.Errorf("hetzner rotate primary_ip: %w", err)
+	}
+	return resp.PrimaryIP.ID, normIP, resp.PrimaryIP.AssigneeID, resp.Action, nil
+}
+
+func (p *HetznerProvider) assignPrimaryIP(ctx context.Context, ipID, serverID int64) error {
+	path := fmt.Sprintf("/primary_ips/%d/actions/assign", ipID)
+	payload := map[string]any{
+		"assignee_id":   serverID,
+		"assignee_type": "server",
+	}
+	status, body, err := p.client.doJSON(ctx, http.MethodPost, path, payload)
+	if err != nil {
+		return err
+	}
+	if status < 200 || status >= 300 {
+		_, apiErr := p.parseAPIError(status, body)
+		return apiErr
+	}
+	action, err := p.decodeActionEnvelope(body, "assign_primary_ip")
+	if err != nil {
+		return err
+	}
+	return p.waitAction(ctx, action, "assign_primary_ip")
+}
+
+func (p *HetznerProvider) powerOnServer(ctx context.Context, serverID int64) error {
+	path := fmt.Sprintf("/servers/%d/actions/poweron", serverID)
+	status, body, err := p.client.doJSON(ctx, http.MethodPost, path, nil)
+	if err != nil {
+		return err
+	}
+	if status < 200 || status >= 300 {
+		_, apiErr := p.parseAPIError(status, body)
+		return apiErr
+	}
+	action, err := p.decodeActionEnvelope(body, "poweron")
+	if err != nil {
+		return err
+	}
+	return p.waitAction(ctx, action, "poweron")
+}
+
+// RebootServer triggers a Hetzner Cloud server reboot and waits for the action to finish.
+func (p *HetznerProvider) RebootServer(ctx context.Context, req RebootServerRequest) (RebootServerResult, error) {
+	serverID, err := p.resolveServerID(req.ServerID)
+	if err != nil {
+		return RebootServerResult{}, err
+	}
+	if serverID <= 0 {
+		return RebootServerResult{}, fmt.Errorf("%w: server_id is required to reboot server", ErrInvalidConfig)
+	}
+	serverIDStr := strconv.FormatInt(serverID, 10)
+
+	path := fmt.Sprintf("/servers/%d/actions/reboot", serverID)
+	status, body, err := p.client.doJSON(ctx, http.MethodPost, path, nil)
+	if err != nil {
+		return RebootServerResult{ServerID: serverIDStr}, err
+	}
+	if status < 200 || status >= 300 {
+		_, apiErr := p.parseAPIError(status, body)
+		return RebootServerResult{ServerID: serverIDStr}, apiErr
+	}
+	action, err := p.decodeActionEnvelope(body, "reboot")
+	if err != nil {
+		return RebootServerResult{ServerID: serverIDStr}, err
+	}
+	var actionIDStr string
+	if action != nil && action.ID > 0 {
+		actionIDStr = strconv.FormatInt(action.ID, 10)
+	}
+	if err := p.waitAction(ctx, action, "reboot"); err != nil {
+		return RebootServerResult{
+			ServerID: serverIDStr,
+			ActionID: actionIDStr,
+		}, err
+	}
+	return RebootServerResult{
+		ServerID: serverIDStr,
+		ActionID: actionIDStr,
+		Status:   "success",
+		Rebooted: true,
+	}, nil
 }

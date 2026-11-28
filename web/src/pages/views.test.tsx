@@ -152,6 +152,10 @@ const SAMPLE_NODES: NodeDTO[] = [
     reality_short_id: "01020304",
     host_label_base: "Relay",
     client_transport: "xhttp",
+    ip_provider_id: null,
+    ip_provider_meta: {},
+    dns_provider_id: null,
+    dns_provider_meta: {},
     enabled: true,
     last_seen_at: "2026-05-01T12:00:00Z",
     last_xray_version: "25.3.6",
@@ -181,6 +185,10 @@ const SAMPLE_NODES: NodeDTO[] = [
     reality_short_id: "aabbccdd",
     host_label_base: "Exit",
     client_transport: "xhttp",
+    ip_provider_id: null,
+    ip_provider_meta: {},
+    dns_provider_id: null,
+    dns_provider_meta: {},
     enabled: true,
     last_seen_at: "2026-05-01T12:00:00Z",
     last_xray_version: "25.3.6",
@@ -1744,7 +1752,9 @@ describe("IpProvidersPage (IP Health, Rotation Wizard, Separated VM/DNS Provider
         capabilities: {
           can_allocate_ip: true,
           can_manage_dns: false,
-          requires_manual_ip: false
+          requires_manual_ip: false,
+          can_rotate_ip: false,
+          can_reboot_server: false
         },
         fields: [
           {
@@ -1782,7 +1792,9 @@ describe("IpProvidersPage (IP Health, Rotation Wizard, Separated VM/DNS Provider
         capabilities: {
           can_allocate_ip: false,
           can_manage_dns: true,
-          requires_manual_ip: false
+          requires_manual_ip: false,
+          can_rotate_ip: false,
+          can_reboot_server: false
         },
         fields: [
           {
@@ -2762,5 +2774,150 @@ describe("M2 Sync: Universal Nodes, Gateways, Chains, Users/Subs & Inline Modal 
       </I18nProvider>
     );
     expect(secDisabledHtml).toContain("Set Up TOTP 2FA");
+  });
+
+  it("renders clickable node rows, bound provider badges, and provider selectors in NodeFormModal without native select", () => {
+    const sampleProviders: ProviderDTO[] = [
+      {
+        id: 5,
+        name: "hetzner-eu",
+        kind: "hetzner",
+        category: "vm",
+        configured_keys: ["api_token"],
+        created_at: "2026-04-01T00:00:00Z",
+        updated_at: "2026-05-01T00:00:00Z"
+      },
+      {
+        id: 8,
+        name: "cf-dns",
+        kind: "cloudflare",
+        category: "dns",
+        configured_keys: ["api_token", "zone_id"],
+        created_at: "2026-04-01T00:00:00Z",
+        updated_at: "2026-05-01T00:00:00Z"
+      }
+    ];
+    const boundNode: NodeDTO = {
+      ...SAMPLE_NODES[0],
+      ip_provider_id: 5,
+      ip_provider_meta: {
+        server_id: "123456",
+        location: "fsn1-dc14",
+        primary_ip_id: "987654",
+        ip_type: "primary",
+        primary_ip_id_ipv6: "777888"
+      },
+      dns_provider_id: 8,
+      dns_provider_meta: {
+        zone_id: "zone-abc",
+        record_name: "edge.example.com"
+      }
+    };
+
+    const html = renderToStaticMarkup(
+      <NodesPage
+        api={stubApi}
+        initialNodes={[boundNode]}
+        initialProviders={sampleProviders}
+        initialEditingNode={boundNode}
+      />
+    );
+    expect(html).toContain('class="wg-node-row"');
+    expect(html).toContain('tabindex="0"');
+    expect(html).toContain('aria-label="Inspect node relay-1"');
+    expect(html).toContain("IP: hetzner-eu");
+    expect(html).toContain("DNS: cf-dns");
+    expect(html).toContain('id="wg-node-ip-provider"');
+    expect(html).toContain('id="wg-node-dns-provider"');
+    expect(html).toContain('id="wg-node-ip-server-id"');
+    expect(html).toContain('id="wg-node-ip-location"');
+    expect(html).toContain('id="wg-node-ip-primary-id"');
+    expect(html).toContain('id="wg-node-ip-type"');
+    expect(html).toContain('id="wg-node-dns-zone"');
+    expect(html).toContain('id="wg-node-dns-record"');
+    expect(html).not.toContain("<select");
+    expect(html.indexOf('id="wg-node-domain"')).toBeLessThan(
+      html.indexOf('id="wg-node-ipv4"')
+    );
+    expect(html.indexOf('id="wg-node-domain"')).toBeLessThan(
+      html.indexOf('id="wg-node-wgip"')
+    );
+
+    // Round-trip preserve + clearing sends null + {}
+    const boundForm = nodeToFormState(boundNode);
+    expect(boundForm.ip_provider_id).toBe("5");
+    expect(boundForm.ip_meta_server_id).toBe("123456");
+    expect(boundForm.ip_meta_extra).toEqual({ primary_ip_id_ipv6: "777888" });
+    expect(boundForm.dns_provider_id).toBe("8");
+    expect(boundForm.dns_meta_zone_id).toBe("zone-abc");
+
+    const preservedPayload = buildNodePayload(boundForm);
+    expect(preservedPayload.ip_provider_id).toBe(5);
+    expect(preservedPayload.ip_provider_meta).toEqual({
+      primary_ip_id_ipv6: "777888",
+      server_id: "123456",
+      location: "fsn1-dc14",
+      primary_ip_id: "987654",
+      ip_type: "primary"
+    });
+    expect(preservedPayload.dns_provider_id).toBe(8);
+    expect(preservedPayload.dns_provider_meta).toEqual({
+      zone_id: "zone-abc",
+      record_name: "edge.example.com"
+    });
+
+    const clearedForm = {
+      ...boundForm,
+      ip_provider_id: "",
+      dns_provider_id: ""
+    };
+    const clearedPayload = buildNodePayload(clearedForm);
+    expect(clearedPayload.ip_provider_id).toBeNull();
+    expect(clearedPayload.ip_provider_meta).toEqual({});
+    expect(clearedPayload.dns_provider_id).toBeNull();
+    expect(clearedPayload.dns_provider_meta).toEqual({});
+
+    // Create without providers omits provider fields cleanly
+    const freshCreate = emptyNodeForm();
+    freshCreate.name = "node-fresh";
+    const freshPayload = buildNodePayload(freshCreate);
+    expect("ip_provider_id" in freshPayload).toBe(false);
+    expect("ip_provider_meta" in freshPayload).toBe(false);
+    expect("dns_provider_id" in freshPayload).toBe(false);
+    expect("dns_provider_meta" in freshPayload).toBe(false);
+
+    // Both location and datacenter present: preserve datacenter in ip_meta_extra
+    const dualLocNode: NodeDTO = {
+      ...boundNode,
+      ip_provider_meta: {
+        server_id: "123456",
+        location: "fsn1",
+        datacenter: "fsn1-dc14"
+      }
+    };
+    const dualLocForm = nodeToFormState(dualLocNode);
+    expect(dualLocForm.ip_meta_location).toBe("fsn1");
+    expect(dualLocForm.ip_meta_extra).toEqual({ datacenter: "fsn1-dc14" });
+    expect(buildNodePayload(dualLocForm).ip_provider_meta).toEqual({
+      datacenter: "fsn1-dc14",
+      server_id: "123456",
+      location: "fsn1"
+    });
+
+    // Only datacenter present: treat as location fallback without duplicating
+    const dcOnlyNode: NodeDTO = {
+      ...boundNode,
+      ip_provider_meta: {
+        server_id: "123456",
+        datacenter: "nbg1-dc3"
+      }
+    };
+    const dcOnlyForm = nodeToFormState(dcOnlyNode);
+    expect(dcOnlyForm.ip_meta_location).toBe("nbg1-dc3");
+    expect(dcOnlyForm.ip_meta_extra).toEqual({});
+    expect(buildNodePayload(dcOnlyForm).ip_provider_meta).toEqual({
+      server_id: "123456",
+      location: "nbg1-dc3"
+    });
   });
 });

@@ -43,6 +43,10 @@ func (c *scriptedAgentClient) Metrics(context.Context) (*proto.MetricsResponse, 
 	return &proto.MetricsResponse{}, nil
 }
 
+func (c *scriptedAgentClient) GetHostInfo(context.Context) (*proto.HostInfoResponse, error) {
+	return &proto.HostInfoResponse{}, nil
+}
+
 func (c *scriptedAgentClient) ApplyConfig(ctx context.Context, req *proto.ApplyConfigRequest) (*proto.ApplyConfigResponse, error) {
 	if err := c.ctrl.onApply(ctx, c.node, req); err != nil {
 		return nil, err

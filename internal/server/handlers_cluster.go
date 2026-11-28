@@ -22,51 +22,59 @@ import (
 )
 
 type createNodeRequest struct {
-	Name              string `json:"name"`
-	AgentAddr         string `json:"agent_addr"`
-	PublicIPv4        string `json:"public_ipv4"`
-	PublicIPv6        string `json:"public_ipv6"`
-	PublicDomain      string `json:"public_domain"`
-	PublishIPv6       *bool  `json:"publish_ipv6"`
-	WGIP              string `json:"wg_ip"`
-	RealityMode       string `json:"reality_mode"`
-	RealitySNI        string `json:"reality_sni"`
-	RealityDest       string `json:"reality_dest"`
-	CoverTLSPort      *int   `json:"cover_tls_port"`
-	ExitSNIMux        *bool  `json:"exit_sni_mux"`
-	BehindSNIMux      *bool  `json:"behind_sni_mux"`
-	DirectPort        *int   `json:"direct_port"`
-	TransitPort       *int   `json:"transit_port"`
-	RealityPrivateKey string `json:"reality_private_key"`
-	RealityPublicKey  string `json:"reality_public_key"`
-	RealityShortID    string `json:"reality_short_id"`
-	HostLabelBase     string `json:"host_label_base"`
-	ClientTransport   string `json:"client_transport"`
-	Enabled           *bool  `json:"enabled"`
+	Name              string            `json:"name"`
+	AgentAddr         string            `json:"agent_addr"`
+	PublicIPv4        string            `json:"public_ipv4"`
+	PublicIPv6        string            `json:"public_ipv6"`
+	PublicDomain      string            `json:"public_domain"`
+	PublishIPv6       *bool             `json:"publish_ipv6"`
+	WGIP              string            `json:"wg_ip"`
+	RealityMode       string            `json:"reality_mode"`
+	RealitySNI        string            `json:"reality_sni"`
+	RealityDest       string            `json:"reality_dest"`
+	CoverTLSPort      *int              `json:"cover_tls_port"`
+	ExitSNIMux        *bool             `json:"exit_sni_mux"`
+	BehindSNIMux      *bool             `json:"behind_sni_mux"`
+	DirectPort        *int              `json:"direct_port"`
+	TransitPort       *int              `json:"transit_port"`
+	RealityPrivateKey string            `json:"reality_private_key"`
+	RealityPublicKey  string            `json:"reality_public_key"`
+	RealityShortID    string            `json:"reality_short_id"`
+	HostLabelBase     string            `json:"host_label_base"`
+	ClientTransport   string            `json:"client_transport"`
+	IPProviderID      *int64            `json:"ip_provider_id"`
+	IPProviderMeta    OptionalStringMap `json:"ip_provider_meta"`
+	DNSProviderID     *int64            `json:"dns_provider_id"`
+	DNSProviderMeta   OptionalStringMap `json:"dns_provider_meta"`
+	Enabled           *bool             `json:"enabled"`
 }
 
 type patchNodeRequest struct {
-	Name              *string `json:"name"`
-	AgentAddr         *string `json:"agent_addr"`
-	PublicIPv4        *string `json:"public_ipv4"`
-	PublicIPv6        *string `json:"public_ipv6"`
-	PublicDomain      *string `json:"public_domain"`
-	PublishIPv6       *bool   `json:"publish_ipv6"`
-	WGIP              *string `json:"wg_ip"`
-	RealityMode       *string `json:"reality_mode"`
-	RealitySNI        *string `json:"reality_sni"`
-	RealityDest       *string `json:"reality_dest"`
-	CoverTLSPort      *int    `json:"cover_tls_port"`
-	ExitSNIMux        *bool   `json:"exit_sni_mux"`
-	BehindSNIMux      *bool   `json:"behind_sni_mux"`
-	DirectPort        *int    `json:"direct_port"`
-	TransitPort       *int    `json:"transit_port"`
-	RealityPrivateKey *string `json:"reality_private_key"`
-	RealityPublicKey  *string `json:"reality_public_key"`
-	RealityShortID    *string `json:"reality_short_id"`
-	HostLabelBase     *string `json:"host_label_base"`
-	ClientTransport   *string `json:"client_transport"`
-	Enabled           *bool   `json:"enabled"`
+	Name              *string           `json:"name"`
+	AgentAddr         *string           `json:"agent_addr"`
+	PublicIPv4        *string           `json:"public_ipv4"`
+	PublicIPv6        *string           `json:"public_ipv6"`
+	PublicDomain      *string           `json:"public_domain"`
+	PublishIPv6       *bool             `json:"publish_ipv6"`
+	WGIP              *string           `json:"wg_ip"`
+	RealityMode       *string           `json:"reality_mode"`
+	RealitySNI        *string           `json:"reality_sni"`
+	RealityDest       *string           `json:"reality_dest"`
+	CoverTLSPort      *int              `json:"cover_tls_port"`
+	ExitSNIMux        *bool             `json:"exit_sni_mux"`
+	BehindSNIMux      *bool             `json:"behind_sni_mux"`
+	DirectPort        *int              `json:"direct_port"`
+	TransitPort       *int              `json:"transit_port"`
+	RealityPrivateKey *string           `json:"reality_private_key"`
+	RealityPublicKey  *string           `json:"reality_public_key"`
+	RealityShortID    *string           `json:"reality_short_id"`
+	HostLabelBase     *string           `json:"host_label_base"`
+	ClientTransport   *string           `json:"client_transport"`
+	IPProviderID      OptionalInt64     `json:"ip_provider_id"`
+	IPProviderMeta    OptionalStringMap `json:"ip_provider_meta"`
+	DNSProviderID     OptionalInt64     `json:"dns_provider_id"`
+	DNSProviderMeta   OptionalStringMap `json:"dns_provider_meta"`
+	Enabled           *bool             `json:"enabled"`
 }
 
 type subscriptionSpec struct {
@@ -189,26 +197,38 @@ func buildNodeFromCreateRequest(req createNodeRequest) (*store.Node, error) {
 	if req.BehindSNIMux != nil {
 		sniMux = *req.BehindSNIMux
 	}
+	ipMetaJSON, err := validateAndMarshalProviderMeta(req.IPProviderMeta.Value, "ip_provider_meta")
+	if err != nil {
+		return nil, err
+	}
+	dnsMetaJSON, err := validateAndMarshalProviderMeta(req.DNSProviderMeta.Value, "dns_provider_meta")
+	if err != nil {
+		return nil, err
+	}
 	return &store.Node{
-		Name:             strings.TrimSpace(req.Name),
-		AgentAddr:        strings.TrimSpace(req.AgentAddr),
-		PublicIPv4:       strings.TrimSpace(req.PublicIPv4),
-		PublicIPv6:       strings.TrimSpace(req.PublicIPv6),
-		PublicDomain:     req.PublicDomain,
-		PublishIPv6:      defaultBoolPtr(req.PublishIPv6, false),
-		WGIP:             strings.TrimSpace(req.WGIP),
-		RealityMode:      defaultTrimmedString(req.RealityMode, xray.RealityModeSelfSteal),
-		RealitySNI:       strings.TrimSpace(req.RealitySNI),
-		RealityDest:      strings.TrimSpace(req.RealityDest),
-		CoverTLSPort:     defaultIntPtr(req.CoverTLSPort, 9443),
-		ExitSNIMux:       sniMux,
-		DirectPort:       defaultIntPtr(req.DirectPort, xray.DefaultDirectPort),
-		TransitPort:      defaultIntPtr(req.TransitPort, xray.DefaultTransitPort),
-		ClientTransport:  defaultTrimmedString(req.ClientTransport, xray.ClientTransportXHTTP),
-		RealityPublicKey: strings.TrimSpace(req.RealityPublicKey),
-		RealityShortID:   strings.TrimSpace(req.RealityShortID),
-		HostLabelBase:    strings.TrimSpace(req.HostLabelBase),
-		Enabled:          defaultBoolPtr(req.Enabled, true),
+		Name:                strings.TrimSpace(req.Name),
+		AgentAddr:           strings.TrimSpace(req.AgentAddr),
+		PublicIPv4:          strings.TrimSpace(req.PublicIPv4),
+		PublicIPv6:          strings.TrimSpace(req.PublicIPv6),
+		PublicDomain:        req.PublicDomain,
+		PublishIPv6:         defaultBoolPtr(req.PublishIPv6, false),
+		WGIP:                strings.TrimSpace(req.WGIP),
+		RealityMode:         defaultTrimmedString(req.RealityMode, xray.RealityModeSelfSteal),
+		RealitySNI:          strings.TrimSpace(req.RealitySNI),
+		RealityDest:         strings.TrimSpace(req.RealityDest),
+		CoverTLSPort:        defaultIntPtr(req.CoverTLSPort, 9443),
+		ExitSNIMux:          sniMux,
+		DirectPort:          defaultIntPtr(req.DirectPort, xray.DefaultDirectPort),
+		TransitPort:         defaultIntPtr(req.TransitPort, xray.DefaultTransitPort),
+		ClientTransport:     defaultTrimmedString(req.ClientTransport, xray.ClientTransportXHTTP),
+		RealityPublicKey:    strings.TrimSpace(req.RealityPublicKey),
+		RealityShortID:      strings.TrimSpace(req.RealityShortID),
+		HostLabelBase:       strings.TrimSpace(req.HostLabelBase),
+		IPProviderID:        cloneInt64Ptr(req.IPProviderID),
+		IPProviderMetaJSON:  ipMetaJSON,
+		DNSProviderID:       cloneInt64Ptr(req.DNSProviderID),
+		DNSProviderMetaJSON: dnsMetaJSON,
+		Enabled:             defaultBoolPtr(req.Enabled, true),
 	}, nil
 }
 
@@ -221,6 +241,12 @@ func nodeAuditMeta(node *store.Node) map[string]any {
 	}
 	if node.PublicDomain != "" {
 		meta["public_domain"] = node.PublicDomain
+	}
+	if node.IPProviderID != nil {
+		meta["ip_provider_id"] = *node.IPProviderID
+	}
+	if node.DNSProviderID != nil {
+		meta["dns_provider_id"] = *node.DNSProviderID
 	}
 	return meta
 }
@@ -357,6 +383,26 @@ func applyPatchNodeFields(node *store.Node, req patchNodeRequest) error {
 			return errors.New("client_transport must be 'xhttp' or 'vision'")
 		}
 		node.ClientTransport = ct
+	}
+	if req.IPProviderID.Set {
+		node.IPProviderID = cloneInt64Ptr(req.IPProviderID.Value)
+	}
+	if req.IPProviderMeta.Set {
+		ipMetaJSON, err := validateAndMarshalProviderMeta(req.IPProviderMeta.Value, "ip_provider_meta")
+		if err != nil {
+			return err
+		}
+		node.IPProviderMetaJSON = ipMetaJSON
+	}
+	if req.DNSProviderID.Set {
+		node.DNSProviderID = cloneInt64Ptr(req.DNSProviderID.Value)
+	}
+	if req.DNSProviderMeta.Set {
+		dnsMetaJSON, err := validateAndMarshalProviderMeta(req.DNSProviderMeta.Value, "dns_provider_meta")
+		if err != nil {
+			return err
+		}
+		node.DNSProviderMetaJSON = dnsMetaJSON
 	}
 	return nil
 }
@@ -1088,6 +1134,9 @@ func (s *Server) validateNodeModel(ctx context.Context, n *store.Node) error {
 		return err
 	}
 	if err := validateNodePublicIPs(n); err != nil {
+		return err
+	}
+	if err := s.validateNodeProviderBindings(ctx, n); err != nil {
 		return err
 	}
 	return s.validateNodeReality(ctx, n)

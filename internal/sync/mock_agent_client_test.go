@@ -148,6 +148,68 @@ func (_c *MockAgentClient_CloseIdleConnections_Call) RunAndReturn(run func()) *M
 	return _c
 }
 
+// GetHostInfo provides a mock function for the type MockAgentClient
+func (_mock *MockAgentClient) GetHostInfo(ctx context.Context) (*proto.HostInfoResponse, error) {
+	ret := _mock.Called(ctx)
+
+	if len(ret) == 0 {
+		panic("no return value specified for GetHostInfo")
+	}
+
+	var r0 *proto.HostInfoResponse
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context) (*proto.HostInfoResponse, error)); ok {
+		return returnFunc(ctx)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context) *proto.HostInfoResponse); ok {
+		r0 = returnFunc(ctx)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(*proto.HostInfoResponse)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context) error); ok {
+		r1 = returnFunc(ctx)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockAgentClient_GetHostInfo_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'GetHostInfo'
+type MockAgentClient_GetHostInfo_Call struct {
+	*mock.Call
+}
+
+// GetHostInfo is a helper method to define mock.On call
+//   - ctx context.Context
+func (_e *MockAgentClient_Expecter) GetHostInfo(ctx any) *MockAgentClient_GetHostInfo_Call {
+	return &MockAgentClient_GetHostInfo_Call{Call: _e.mock.On("GetHostInfo", ctx)}
+}
+
+func (_c *MockAgentClient_GetHostInfo_Call) Run(run func(ctx context.Context)) *MockAgentClient_GetHostInfo_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		run(
+			arg0,
+		)
+	})
+	return _c
+}
+
+func (_c *MockAgentClient_GetHostInfo_Call) Return(hostInfoResponse *proto.HostInfoResponse, err error) *MockAgentClient_GetHostInfo_Call {
+	_c.Call.Return(hostInfoResponse, err)
+	return _c
+}
+
+func (_c *MockAgentClient_GetHostInfo_Call) RunAndReturn(run func(ctx context.Context) (*proto.HostInfoResponse, error)) *MockAgentClient_GetHostInfo_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // Health provides a mock function for the type MockAgentClient
 func (_mock *MockAgentClient) Health(ctx context.Context) (*proto.HealthResponse, error) {
 	ret := _mock.Called(ctx)

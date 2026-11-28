@@ -32,8 +32,13 @@ import type {
   MetricsTimeseriesDTO,
   NodeCreateInput,
   NodeDTO,
+  NodeDetailDTO,
+  NodeHostInfoDTO,
   NodePatchInput,
+  NodeRebootResponse,
   NodeRestartResponse,
+  NodeRotateIPInput,
+  NodeRotateIPResponse,
   NodeSyncResponse,
   NotifyTestResponse,
   OkResponse,
@@ -690,6 +695,26 @@ export class WaygateApiClient {
 
   getNode(id: number): Promise<NodeDTO> {
     return this.request<NodeDTO>("GET", `/api/v1/nodes/${id}`);
+  }
+
+  getNodeHostInfo(id: number): Promise<NodeHostInfoDTO> {
+    return this.request<NodeHostInfoDTO>("GET", `/api/v1/nodes/${id}/hostinfo`);
+  }
+
+  getNodeDetail(id: number): Promise<NodeDetailDTO> {
+    return this.request<NodeDetailDTO>("GET", `/api/v1/nodes/${id}/detail`);
+  }
+
+  rotateNodeIP(id: number, input?: NodeRotateIPInput): Promise<NodeRotateIPResponse> {
+    return this.request<NodeRotateIPResponse>(
+      "POST",
+      `/api/v1/nodes/${id}/rotate-ip`,
+      input ?? {}
+    );
+  }
+
+  rebootNode(id: number): Promise<NodeRebootResponse> {
+    return this.request<NodeRebootResponse>("POST", `/api/v1/nodes/${id}/reboot`, {});
   }
 
   createNode(input: NodeCreateInput): Promise<NodeDTO> {

@@ -2,7 +2,9 @@ package server
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
 	"net/http"
 	"net/netip"
@@ -10,6 +12,7 @@ import (
 	"time"
 
 	"github.com/prorok210/waygate/internal/auth"
+	"github.com/prorok210/waygate/internal/crypto"
 	"github.com/prorok210/waygate/internal/ipmgmt"
 	"github.com/prorok210/waygate/internal/store"
 	clustersync "github.com/prorok210/waygate/internal/sync"
@@ -35,6 +38,8 @@ type Server struct {
 	subPreviewer       SubPreviewer
 	settings           SettingsService
 	catalog            ProviderCatalog
+	providerResolver   ProviderResolver
+	pkiDir             string
 	resolveIPs         func(ctx context.Context, host string) ([]netip.Addr, error)
 	resetMonitorTarget func(nodeID int64, ip string)
 
@@ -113,6 +118,8 @@ func New(cfg Config) (*Server, error) {
 		subPreviewer:       subPrev,
 		settings:           settingsSvc,
 		catalog:            catalog,
+		providerResolver:   resolveServerProviderResolver(cfg, catalog),
+		pkiDir:             strings.TrimSpace(cfg.PKIDir),
 		resolveIPs:         cfg.ResolveIPs,
 		resetMonitorTarget: cfg.ResetMonitorTarget,
 		webEmbedded:        embedded,
@@ -123,6 +130,16 @@ func New(cfg Config) (*Server, error) {
 
 	s.registerRoutes()
 	return s, nil
+}
+
+func resolveServerProviderResolver(cfg Config, catalog ProviderCatalog) ProviderResolver {
+	if cfg.ProviderResolver != nil {
+		return cfg.ProviderResolver
+	}
+	return defaultProviderResolver{
+		cipher:  cfg.Cipher,
+		catalog: catalog,
+	}
 }
 
 func resolveServerSettingsAndPreviewer(cfg Config) (SettingsService, SubPreviewer, error) {
@@ -224,6 +241,10 @@ func (s *Server) registerClusterRoutes(m *http.ServeMux) {
 	m.HandleFunc("/api/v1/nodes", s.routeNodes)
 	m.HandleFunc("/api/v1/nodes/reality-keygen", s.routeNodesRealityKeygen)
 	m.HandleFunc("/api/v1/nodes/{id}", s.routeNodeByID)
+	m.HandleFunc("/api/v1/nodes/{id}/hostinfo", s.routeNodeHostInfo)
+	m.HandleFunc("/api/v1/nodes/{id}/detail", s.routeNodeDetail)
+	m.HandleFunc("/api/v1/nodes/{id}/rotate-ip", s.routeNodeRotateIP)
+	m.HandleFunc("/api/v1/nodes/{id}/reboot", s.routeNodeReboot)
 	m.HandleFunc("/api/v1/nodes/{id}/sync", s.routeNodeSync)
 	m.HandleFunc("/api/v1/nodes/{id}/restart", s.routeNodeRestart)
 
@@ -314,4 +335,39 @@ func (s *Server) cookieOptions() auth.CookieOptions {
 		SecurePolicy: s.secureCookies,
 		TrustProxy:   s.trustProxyClient,
 	}
+}
+
+type providerContextCatalog interface {
+	NewProviderContext(ctx context.Context, kind string, cfg map[string]string, opts ...ipmgmt.ProviderOption) (ipmgmt.Provider, error)
+}
+
+type defaultProviderResolver struct {
+	cipher  auth.Cipher
+	catalog ProviderCatalog
+}
+
+func (r defaultProviderResolver) ResolveProvider(ctx context.Context, p store.Provider) (ipmgmt.Provider, error) {
+	if r.catalog == nil {
+		return nil, errors.New("server: provider catalog is not configured")
+	}
+	cfgMap := map[string]string{}
+	if p.ConfigEnc != "" {
+		if r.cipher == nil {
+			return nil, errors.New("server: encryption cipher is not configured")
+		}
+		plain, err := r.cipher.DecryptString(p.ConfigEnc)
+		if err != nil {
+			return nil, fmt.Errorf("server: decrypt provider %d config failed", p.ID)
+		}
+		rawBuf := []byte(plain)
+		uErr := json.Unmarshal(rawBuf, &cfgMap)
+		crypto.SecureZero(rawBuf)
+		if uErr != nil {
+			return nil, fmt.Errorf("server: parse provider %d config failed", p.ID)
+		}
+	}
+	if ctxCat, ok := r.catalog.(providerContextCatalog); ok {
+		return ctxCat.NewProviderContext(ctx, p.Kind, cfgMap)
+	}
+	return r.catalog.NewProvider(p.Kind, cfgMap)
 }

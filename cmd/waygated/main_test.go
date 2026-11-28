@@ -713,6 +713,10 @@ func (c *fakeDriftAgentClient) Metrics(_ context.Context) (*proto.MetricsRespons
 	return &proto.MetricsResponse{Timestamp: time.Now().UTC().Unix()}, nil
 }
 
+func (c *fakeDriftAgentClient) GetHostInfo(_ context.Context) (*proto.HostInfoResponse, error) {
+	return &proto.HostInfoResponse{}, nil
+}
+
 func (c *fakeDriftAgentClient) ApplyConfig(_ context.Context, req *proto.ApplyConfigRequest) (*proto.ApplyConfigResponse, error) {
 	return &proto.ApplyConfigResponse{Applied: true, ConfigHash: req.ExpectedHash, XrayVersion: "25.3.6"}, nil
 }

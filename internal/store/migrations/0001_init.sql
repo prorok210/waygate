@@ -44,6 +44,10 @@ CREATE TABLE nodes (
 	reality_public_key TEXT NOT NULL DEFAULT '',
 	reality_short_id TEXT NOT NULL DEFAULT '',
 	host_label_base TEXT NOT NULL DEFAULT '',
+	ip_provider_id INTEGER NULL REFERENCES providers(id) ON DELETE SET NULL,
+	ip_provider_meta_json TEXT NOT NULL DEFAULT '{}',
+	dns_provider_id INTEGER NULL REFERENCES providers(id) ON DELETE SET NULL,
+	dns_provider_meta_json TEXT NOT NULL DEFAULT '{}',
 	enabled INTEGER NOT NULL DEFAULT 1 CHECK (enabled IN (0, 1)),
 	last_seen_at TEXT NULL,
 	last_xray_version TEXT NOT NULL DEFAULT '',
@@ -52,6 +56,8 @@ CREATE TABLE nodes (
 	created_at TEXT NOT NULL,
 	updated_at TEXT NOT NULL
 );
+CREATE INDEX idx_nodes_ip_provider_id ON nodes(ip_provider_id);
+CREATE INDEX idx_nodes_dns_provider_id ON nodes(dns_provider_id);
 
 CREATE TABLE users (
 	id INTEGER PRIMARY KEY AUTOINCREMENT,

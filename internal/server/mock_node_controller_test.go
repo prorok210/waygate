@@ -7,6 +7,7 @@ package server
 import (
 	"context"
 
+	"github.com/prorok210/waygate/internal/proto"
 	mock "github.com/stretchr/testify/mock"
 )
 
@@ -44,6 +45,74 @@ type MockNodeController_Expecter struct {
 
 func (_m *MockNodeController) EXPECT() *MockNodeController_Expecter {
 	return &MockNodeController_Expecter{mock: &_m.Mock}
+}
+
+// GetNodeHostInfo provides a mock function for the type MockNodeController
+func (_mock *MockNodeController) GetNodeHostInfo(ctx context.Context, nodeID int64) (*proto.HostInfoResponse, error) {
+	ret := _mock.Called(ctx, nodeID)
+
+	if len(ret) == 0 {
+		panic("no return value specified for GetNodeHostInfo")
+	}
+
+	var r0 *proto.HostInfoResponse
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, int64) (*proto.HostInfoResponse, error)); ok {
+		return returnFunc(ctx, nodeID)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, int64) *proto.HostInfoResponse); ok {
+		r0 = returnFunc(ctx, nodeID)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(*proto.HostInfoResponse)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, int64) error); ok {
+		r1 = returnFunc(ctx, nodeID)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockNodeController_GetNodeHostInfo_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'GetNodeHostInfo'
+type MockNodeController_GetNodeHostInfo_Call struct {
+	*mock.Call
+}
+
+// GetNodeHostInfo is a helper method to define mock.On call
+//   - ctx context.Context
+//   - nodeID int64
+func (_e *MockNodeController_Expecter) GetNodeHostInfo(ctx any, nodeID any) *MockNodeController_GetNodeHostInfo_Call {
+	return &MockNodeController_GetNodeHostInfo_Call{Call: _e.mock.On("GetNodeHostInfo", ctx, nodeID)}
+}
+
+func (_c *MockNodeController_GetNodeHostInfo_Call) Run(run func(ctx context.Context, nodeID int64)) *MockNodeController_GetNodeHostInfo_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 int64
+		if args[1] != nil {
+			arg1 = args[1].(int64)
+		}
+		run(
+			arg0,
+			arg1,
+		)
+	})
+	return _c
+}
+
+func (_c *MockNodeController_GetNodeHostInfo_Call) Return(hostInfoResponse *proto.HostInfoResponse, err error) *MockNodeController_GetNodeHostInfo_Call {
+	_c.Call.Return(hostInfoResponse, err)
+	return _c
+}
+
+func (_c *MockNodeController_GetNodeHostInfo_Call) RunAndReturn(run func(ctx context.Context, nodeID int64) (*proto.HostInfoResponse, error)) *MockNodeController_GetNodeHostInfo_Call {
+	_c.Call.Return(run)
+	return _c
 }
 
 // ReconcileCluster provides a mock function for the type MockNodeController

@@ -99,6 +99,35 @@ func (o *OptionalInt64) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
+// OptionalStringMap distinguishes an omitted JSON field from a JSON object replacement.
+// Explicit JSON null and null map values are rejected so Go matches non-nullable OpenAPI map schemas.
+type OptionalStringMap struct {
+	Set   bool
+	Value map[string]string
+}
+
+// UnmarshalJSON parses a non-null JSON object with non-null string values.
+func (o *OptionalStringMap) UnmarshalJSON(data []byte) error {
+	o.Set = true
+	trimmed := bytes.TrimSpace(data)
+	if bytes.Equal(trimmed, []byte("null")) {
+		return errors.New("metadata must be a JSON object")
+	}
+	var raw map[string]*string
+	if err := json.Unmarshal(trimmed, &raw); err != nil {
+		return errors.New("metadata must be a JSON object of strings")
+	}
+	cleaned := make(map[string]string, len(raw))
+	for k, v := range raw {
+		if v == nil {
+			return errors.New("metadata values must be non-null strings")
+		}
+		cleaned[k] = *v
+	}
+	o.Value = cleaned
+	return nil
+}
+
 func setBaseSecurityHeaders(h http.Header) {
 	h.Set("X-Content-Type-Options", "nosniff")
 	h.Set("X-Frame-Options", "DENY")
@@ -197,6 +226,9 @@ func decodeStrictJSON(w http.ResponseWriter, r *http.Request, dst any, allowEmpt
 		if allowEmpty {
 			return nil
 		}
+		return errInvalidJSON
+	}
+	if bytes.Equal(trimmed, []byte("null")) {
 		return errInvalidJSON
 	}
 

@@ -269,6 +269,80 @@ func (_c *MockIPService_PlanRotation_Call) RunAndReturn(run func(ctx context.Con
 	return _c
 }
 
+// RebootNode provides a mock function for the type MockIPService
+func (_mock *MockIPService) RebootNode(ctx context.Context, actor string, nodeID int64) (*NodeRebootResponse, error) {
+	ret := _mock.Called(ctx, actor, nodeID)
+
+	if len(ret) == 0 {
+		panic("no return value specified for RebootNode")
+	}
+
+	var r0 *NodeRebootResponse
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, string, int64) (*NodeRebootResponse, error)); ok {
+		return returnFunc(ctx, actor, nodeID)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, string, int64) *NodeRebootResponse); ok {
+		r0 = returnFunc(ctx, actor, nodeID)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(*NodeRebootResponse)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, string, int64) error); ok {
+		r1 = returnFunc(ctx, actor, nodeID)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockIPService_RebootNode_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'RebootNode'
+type MockIPService_RebootNode_Call struct {
+	*mock.Call
+}
+
+// RebootNode is a helper method to define mock.On call
+//   - ctx context.Context
+//   - actor string
+//   - nodeID int64
+func (_e *MockIPService_Expecter) RebootNode(ctx any, actor any, nodeID any) *MockIPService_RebootNode_Call {
+	return &MockIPService_RebootNode_Call{Call: _e.mock.On("RebootNode", ctx, actor, nodeID)}
+}
+
+func (_c *MockIPService_RebootNode_Call) Run(run func(ctx context.Context, actor string, nodeID int64)) *MockIPService_RebootNode_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 string
+		if args[1] != nil {
+			arg1 = args[1].(string)
+		}
+		var arg2 int64
+		if args[2] != nil {
+			arg2 = args[2].(int64)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
+func (_c *MockIPService_RebootNode_Call) Return(nodeRebootResponse *NodeRebootResponse, err error) *MockIPService_RebootNode_Call {
+	_c.Call.Return(nodeRebootResponse, err)
+	return _c
+}
+
+func (_c *MockIPService_RebootNode_Call) RunAndReturn(run func(ctx context.Context, actor string, nodeID int64) (*NodeRebootResponse, error)) *MockIPService_RebootNode_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // RollbackRotation provides a mock function for the type MockIPService
 func (_mock *MockIPService) RollbackRotation(ctx context.Context, actor string, rotationID int64) (*store.IPRotation, error) {
 	ret := _mock.Called(ctx, actor, rotationID)
@@ -339,6 +413,86 @@ func (_c *MockIPService_RollbackRotation_Call) Return(iPRotation *store.IPRotati
 }
 
 func (_c *MockIPService_RollbackRotation_Call) RunAndReturn(run func(ctx context.Context, actor string, rotationID int64) (*store.IPRotation, error)) *MockIPService_RollbackRotation_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// RotateNodeIP provides a mock function for the type MockIPService
+func (_mock *MockIPService) RotateNodeIP(ctx context.Context, actor string, nodeID int64, family string) (*NodeRotateIPResponse, error) {
+	ret := _mock.Called(ctx, actor, nodeID, family)
+
+	if len(ret) == 0 {
+		panic("no return value specified for RotateNodeIP")
+	}
+
+	var r0 *NodeRotateIPResponse
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, string, int64, string) (*NodeRotateIPResponse, error)); ok {
+		return returnFunc(ctx, actor, nodeID, family)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, string, int64, string) *NodeRotateIPResponse); ok {
+		r0 = returnFunc(ctx, actor, nodeID, family)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(*NodeRotateIPResponse)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, string, int64, string) error); ok {
+		r1 = returnFunc(ctx, actor, nodeID, family)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockIPService_RotateNodeIP_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'RotateNodeIP'
+type MockIPService_RotateNodeIP_Call struct {
+	*mock.Call
+}
+
+// RotateNodeIP is a helper method to define mock.On call
+//   - ctx context.Context
+//   - actor string
+//   - nodeID int64
+//   - family string
+func (_e *MockIPService_Expecter) RotateNodeIP(ctx any, actor any, nodeID any, family any) *MockIPService_RotateNodeIP_Call {
+	return &MockIPService_RotateNodeIP_Call{Call: _e.mock.On("RotateNodeIP", ctx, actor, nodeID, family)}
+}
+
+func (_c *MockIPService_RotateNodeIP_Call) Run(run func(ctx context.Context, actor string, nodeID int64, family string)) *MockIPService_RotateNodeIP_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 string
+		if args[1] != nil {
+			arg1 = args[1].(string)
+		}
+		var arg2 int64
+		if args[2] != nil {
+			arg2 = args[2].(int64)
+		}
+		var arg3 string
+		if args[3] != nil {
+			arg3 = args[3].(string)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+			arg3,
+		)
+	})
+	return _c
+}
+
+func (_c *MockIPService_RotateNodeIP_Call) Return(nodeRotateIPResponse *NodeRotateIPResponse, err error) *MockIPService_RotateNodeIP_Call {
+	_c.Call.Return(nodeRotateIPResponse, err)
+	return _c
+}
+
+func (_c *MockIPService_RotateNodeIP_Call) RunAndReturn(run func(ctx context.Context, actor string, nodeID int64, family string) (*NodeRotateIPResponse, error)) *MockIPService_RotateNodeIP_Call {
 	_c.Call.Return(run)
 	return _c
 }

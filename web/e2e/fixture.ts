@@ -22,6 +22,95 @@ export interface WaygateInstance {
 
 export interface StartWaygatedOptions {
   withExamplePlugin?: boolean;
+  withExampleDnsPlugin?: boolean;
+  metricsIntervalSec?: number;
+}
+
+export interface MockHostInfoResponse {
+  timestamp: number;
+  hostname: string;
+  os: string;
+  distro: string;
+  distro_id?: string;
+  kernel: string;
+  arch: string;
+  uptime_sec: number;
+  cpu: { model: string; cores: number };
+  memory: {
+    ram_total_bytes: number;
+    ram_used_bytes: number;
+    ram_avail_bytes: number;
+    swap_total_bytes: number;
+    swap_avail_bytes: number;
+    swap_used_bytes: number;
+  };
+  disks: Array<{
+    mountpoint: string;
+    device: string;
+    fs_type: string;
+    total_bytes: number;
+    used_bytes: number;
+    avail_bytes: number;
+    used_pct: number;
+  }>;
+  interfaces: Array<{
+    name: string;
+    ipv4: string[];
+    ipv6: string[];
+    mtu: number;
+    state: string;
+    mac?: string;
+  }>;
+  tcp_congestion: string;
+  connections: {
+    tcp: number;
+    udp: number;
+    tcp_time_wait?: number;
+    total: number;
+  };
+}
+
+export interface MockHealthResponse {
+  agent_version: string;
+  xray_version: string;
+  xray_running: boolean;
+  config_hash: string;
+  uptime_sec: number;
+  active_inbounds: string[];
+  role: string;
+  cert_expiry_days?: number;
+}
+
+export interface MockMetricsResponse {
+  timestamp: number;
+  system: {
+    cpu_pct: number;
+    mem_used_bytes: number;
+    mem_total_bytes: number;
+    mem_avail_bytes: number;
+    net_rx_bytes: number;
+    net_tx_bytes: number;
+    net_rx_bps: number;
+    net_tx_bps: number;
+    disk_used_bytes: number;
+    disk_total_bytes: number;
+    disk_used_pct: number;
+    load1: number;
+    load5: number;
+    load15: number;
+    uptime_sec: number;
+  };
+  user_traffic: Array<{
+    email: string;
+    uplink_bytes: number;
+    downlink_bytes: number;
+  }>;
+}
+
+export interface MockRestartResponse {
+  restarted: boolean;
+  xray_version?: string;
+  error?: string;
 }
 
 export interface MockAgentPeerOptions {
@@ -38,12 +127,20 @@ export interface MockAgentPeerOptions {
     rtt_ms?: number;
     error?: string;
   };
+  hostInfoResult?: Partial<MockHostInfoResponse>;
+  healthResult?: Partial<MockHealthResponse>;
+  metricsResult?: Partial<MockMetricsResponse>;
+  restartResult?: MockRestartResponse;
+  offline?: boolean;
+  hostInfoOffline?: boolean;
 }
 
 export interface MockAgentPeer {
   addr: string;
   port: number;
   requests: Array<{ method: string; path: string; body: unknown }>;
+  setOffline: (offline: boolean) => void;
+  setHostInfoOffline: (offline: boolean) => void;
   stop: () => Promise<void>;
 }
 
@@ -183,16 +280,18 @@ export async function startWaygatedInstance(
     fs.chmodSync(pkiDir, 0o700);
 
     let providersDir = "";
-    if (opts.withExamplePlugin) {
+    if (opts.withExamplePlugin || opts.withExampleDnsPlugin) {
       providersDir = path.join(rootDir, "providers.d");
       fs.mkdirSync(providersDir, { mode: 0o700 });
       fs.chmodSync(providersDir, 0o700);
 
       const repoRoot = path.resolve(import.meta.dirname, "../..");
-      const pluginBinPath = path.join(providersDir, "example-vm");
+      const buildTarget = opts.withExamplePlugin
+        ? path.join(providersDir, "example-vm")
+        : path.join(providersDir, "example-dns");
       const buildRes = spawnSync(
         "go",
-        ["build", "-o", pluginBinPath, "./cmd/waygate-provider-example"],
+        ["build", "-o", buildTarget, "./cmd/waygate-provider-example"],
         {
           cwd: repoRoot,
           encoding: "utf8"
@@ -203,8 +302,19 @@ export async function startWaygatedInstance(
           `Failed to build waygate-provider-example (status=${String(buildRes.status)}):\nstdout: ${buildRes.stdout}\nstderr: ${buildRes.stderr}`
         );
       }
-      fs.chmodSync(pluginBinPath, 0o755);
+      fs.chmodSync(buildTarget, 0o755);
+
+      if (opts.withExamplePlugin && opts.withExampleDnsPlugin) {
+        const dnsTarget = path.join(providersDir, "example-dns");
+        fs.copyFileSync(buildTarget, dnsTarget);
+        fs.chmodSync(dnsTarget, 0o755);
+      }
     }
+
+    const metricsIntervalSec =
+      opts.metricsIntervalSec !== undefined
+        ? Math.max(5, Math.min(300, Math.floor(opts.metricsIntervalSec)))
+        : undefined;
 
     const { adminPort, subPort } = await allocateTwoPorts();
     const configPath = path.join(rootDir, "waygated.json");
@@ -214,6 +324,12 @@ export async function startWaygatedInstance(
       master_key_path: path.join(dataDir, "master.key"),
       pki_dir: pkiDir,
       ...(providersDir ? { providers_dir: providersDir } : {}),
+      ...(metricsIntervalSec !== undefined
+        ? {
+            metrics_interval_sec: metricsIntervalSec,
+            agent_timeout_sec: Math.min(5, metricsIntervalSec)
+          }
+        : {}),
       admin_listen: `127.0.0.1:${adminPort}`,
       sub_listen: `127.0.0.1:${subPort}`,
       sub_base_url: "https://sub.example.com",
@@ -330,6 +446,9 @@ export async function startMockAgentPeer(
   const requests: Array<{ method: string; path: string; body: unknown }> = [];
   let server: https.Server | null = null;
   let stopped = false;
+  let peerOffline = opts.offline ?? false;
+  let hostInfoOffline = opts.hostInfoOffline ?? false;
+  let lastConfigHash = "";
 
   try {
     runWaygatedCli(waygate.binPath, [
@@ -346,8 +465,16 @@ export async function startMockAgentPeer(
     ]);
 
     const ca = fs.readFileSync(path.join(waygate.pkiDir, "ca.crt"));
-    const cert = fs.readFileSync(path.join(certDir, `${opts.nodeName}.crt`));
+    const nodeCertPath = path.join(certDir, `${opts.nodeName}.crt`);
+    const cert = fs.readFileSync(nodeCertPath);
     const key = fs.readFileSync(path.join(certDir, `${opts.nodeName}.key`));
+
+    const nodesPkiDir = path.join(waygate.pkiDir, "nodes");
+    fs.mkdirSync(nodesPkiDir, { recursive: true, mode: 0o700 });
+    fs.chmodSync(nodesPkiDir, 0o700);
+    const installedCertPath = path.join(nodesPkiDir, `${opts.nodeName}.crt`);
+    fs.copyFileSync(nodeCertPath, installedCertPath);
+    fs.chmodSync(installedCertPath, 0o600);
 
     server = https.createServer(
       {
@@ -373,15 +500,135 @@ export async function startMockAgentPeer(
           requests.push({ method, path: reqPath, body });
 
           res.setHeader("Content-Type", "application/json");
+          if (
+            peerOffline ||
+            (method === "GET" && reqPath === "/agent/v1/hostinfo" && hostInfoOffline)
+          ) {
+            res.writeHead(503);
+            res.end(JSON.stringify({ code: "agent_offline", error: "simulated offline" }));
+            return;
+          }
+          if (method === "GET" && reqPath === "/agent/v1/hostinfo") {
+            const payload: MockHostInfoResponse = {
+              timestamp: Math.floor(Date.now() / 1000),
+              hostname: opts.nodeName,
+              os: "linux",
+              distro: "Debian GNU/Linux 12 (bookworm)",
+              distro_id: "debian",
+              kernel: "6.8.0-45-generic",
+              arch: "amd64",
+              uptime_sec: 93720,
+              cpu: { model: "AMD EPYC 7763", cores: 4 },
+              memory: {
+                ram_total_bytes: 4294967296,
+                ram_used_bytes: 1610612736,
+                ram_avail_bytes: 2684354560,
+                swap_total_bytes: 1073741824,
+                swap_avail_bytes: 805306368,
+                swap_used_bytes: 268435456
+              },
+              disks: [
+                {
+                  mountpoint: "/",
+                  device: "/dev/vda1",
+                  fs_type: "ext4",
+                  total_bytes: 42949672960,
+                  used_bytes: 12884901888,
+                  avail_bytes: 30064771072,
+                  used_pct: 30.0
+                }
+              ],
+              interfaces: [
+                {
+                  name: "eth0",
+                  ipv4: ["198.51.100.10/24"],
+                  ipv6: ["2001:db8::10/64"],
+                  mtu: 1500,
+                  state: "up",
+                  mac: "02:00:00:00:00:01"
+                },
+                {
+                  name: "wg0",
+                  ipv4: ["10.250.0.2/24"],
+                  ipv6: [],
+                  mtu: 1420,
+                  state: "up"
+                }
+              ],
+              tcp_congestion: "bbr",
+              connections: {
+                tcp: 42,
+                udp: 9,
+                tcp_time_wait: 4,
+                total: 51
+              },
+              ...opts.hostInfoResult
+            };
+            res.writeHead(200);
+            res.end(JSON.stringify(payload));
+            return;
+          }
+          if (method === "GET" && reqPath === "/agent/v1/health") {
+            const payload: MockHealthResponse = {
+              agent_version: "0.1.0",
+              xray_version: "1.8.24",
+              xray_running: true,
+              config_hash: lastConfigHash,
+              uptime_sec: 3600,
+              active_inbounds: ["client"],
+              role: "node",
+              ...opts.healthResult
+            };
+            res.writeHead(200);
+            res.end(JSON.stringify(payload));
+            return;
+          }
+          if (method === "GET" && reqPath === "/agent/v1/metrics") {
+            const payload: MockMetricsResponse = {
+              timestamp: Math.floor(Date.now() / 1000),
+              system: {
+                cpu_pct: 22.5,
+                mem_used_bytes: 1610612736,
+                mem_total_bytes: 4294967296,
+                mem_avail_bytes: 2684354560,
+                net_rx_bytes: 1048576,
+                net_tx_bytes: 2097152,
+                net_rx_bps: 125000,
+                net_tx_bps: 250000,
+                disk_used_bytes: 12884901888,
+                disk_total_bytes: 42949672960,
+                disk_used_pct: 30.0,
+                load1: 0.42,
+                load5: 0.35,
+                load15: 0.28,
+                uptime_sec: 93720
+              },
+              user_traffic: [],
+              ...opts.metricsResult
+            };
+            res.writeHead(200);
+            res.end(JSON.stringify(payload));
+            return;
+          }
+          if (method === "POST" && reqPath === "/agent/v1/xray/restart") {
+            const payload: MockRestartResponse = opts.restartResult ?? {
+              restarted: true,
+              xray_version: "1.8.24"
+            };
+            res.writeHead(200);
+            res.end(JSON.stringify(payload));
+            return;
+          }
           if (method === "PUT" && reqPath === "/agent/v1/xray/config") {
             const payload = (body && typeof body === "object" ? body : {}) as {
               expected_hash?: string;
             };
+            lastConfigHash = payload.expected_hash ?? "";
             res.writeHead(200);
             res.end(
               JSON.stringify({
                 applied: true,
-                config_hash: payload.expected_hash ?? "",
+                config_hash: lastConfigHash,
                 xray_version: "1.8.24"
               })
             );
@@ -468,6 +715,12 @@ export async function startMockAgentPeer(
       addr: `127.0.0.1:${port}`,
       port,
       requests,
+      setOffline: (offline: boolean) => {
+        peerOffline = offline;
+      },
+      setHostInfoOffline: (offline: boolean) => {
+        hostInfoOffline = offline;
+      },
       stop
     };
   } catch (err) {

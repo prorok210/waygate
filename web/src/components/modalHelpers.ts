@@ -40,3 +40,73 @@ export function computeModalTabTarget<T>(
   }
   return null;
 }
+
+export interface DialogElementLike {
+  contains(other: unknown): boolean;
+}
+
+export function isTopmostDialog(
+  dialogs: ArrayLike<DialogElementLike>,
+  dialogContent: unknown
+): boolean {
+  if (!dialogContent || dialogs.length === 0) {
+    return false;
+  }
+  const topmost = dialogs[dialogs.length - 1];
+  return topmost === dialogContent || topmost.contains(dialogContent);
+}
+
+export interface ModalKeyDownEventLike {
+  key: string;
+  shiftKey: boolean;
+  defaultPrevented: boolean;
+  preventDefault: () => void;
+  stopPropagation: () => void;
+}
+
+export function handleModalKeyDown<T>(params: {
+  event: ModalKeyDownEventLike;
+  dialog: T | null;
+  topmost: boolean;
+  getFocusables: () => T[];
+  activeElement: T | null;
+  dialogContainsActive: boolean;
+  onClose: () => void;
+  focusTarget: (target: T) => void;
+}): boolean {
+  const {
+    event,
+    dialog,
+    topmost,
+    getFocusables,
+    activeElement,
+    dialogContainsActive,
+    onClose,
+    focusTarget
+  } = params;
+  if (!topmost) {
+    return false;
+  }
+  if (event.key === "Escape" && !event.defaultPrevented) {
+    event.preventDefault();
+    event.stopPropagation();
+    onClose();
+    return true;
+  }
+  if (event.key !== "Tab" || !dialog) {
+    return false;
+  }
+  const nextTarget = computeModalTabTarget(
+    getFocusables(),
+    activeElement,
+    dialog,
+    dialogContainsActive,
+    event.shiftKey
+  );
+  if (nextTarget) {
+    event.preventDefault();
+    focusTarget(nextTarget);
+    return true;
+  }
+  return false;
+}

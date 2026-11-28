@@ -51,6 +51,10 @@ type Node struct {
 	RealityPublicKey     string
 	RealityShortID       string
 	HostLabelBase        string
+	IPProviderID         *int64
+	IPProviderMetaJSON   string
+	DNSProviderID        *int64
+	DNSProviderMetaJSON  string
 	Enabled              bool
 	LastSeenAt           *time.Time
 	LastXrayVersion      string

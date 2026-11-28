@@ -184,6 +184,7 @@ func (r *Registry) registerPluginEntry(entry registeredPlugin) error {
 
 func cloneDescriptor(d ProviderDescriptor) ProviderDescriptor {
 	out := d
+	out.Capabilities = cloneCapabilities(d.Capabilities)
 	if d.Fields != nil {
 		out.Fields = make([]FieldDescriptor, len(d.Fields))
 		for i, f := range d.Fields {
@@ -223,6 +224,9 @@ func manualDescriptor() ProviderDescriptor {
 			CanAllocateIP:    false,
 			CanManageDNS:     false,
 			RequiresManualIP: true,
+			CanRotateIP:      false,
+			CanRebootServer:  false,
+			RotationFlow:     nil,
 		},
 		Fields: []FieldDescriptor{
 			{Key: "label", Label: "Label", Type: FieldTypeText, Placeholder: "hetzner-manual"},
@@ -244,6 +248,9 @@ func hetznerDescriptor() ProviderDescriptor {
 			CanAllocateIP:    true,
 			CanManageDNS:     false,
 			RequiresManualIP: false,
+			CanRotateIP:      true,
+			CanRebootServer:  true,
+			RotationFlow:     HetznerPrimaryRotationFlow(),
 		},
 		Fields: []FieldDescriptor{
 			{Key: "api_token", Label: "API Token", Type: FieldTypePassword, Secret: true, Required: true},
@@ -267,6 +274,9 @@ func sprintboxDescriptor() ProviderDescriptor {
 			CanAllocateIP:    true,
 			CanManageDNS:     false,
 			RequiresManualIP: false,
+			CanRotateIP:      false,
+			CanRebootServer:  false,
+			RotationFlow:     nil,
 		},
 		Fields: []FieldDescriptor{
 			{Key: "api_token", Label: "API Token", Type: FieldTypePassword, Secret: true, Required: true},
@@ -294,6 +304,9 @@ func cloudflareDescriptor() ProviderDescriptor {
 			CanAllocateIP:    false,
 			CanManageDNS:     true,
 			RequiresManualIP: false,
+			CanRotateIP:      false,
+			CanRebootServer:  false,
+			RotationFlow:     nil,
 		},
 		Fields: []FieldDescriptor{
 			{Key: "api_token", Label: "API Token", Type: FieldTypePassword, Secret: true, Required: true},

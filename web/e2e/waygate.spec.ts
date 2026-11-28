@@ -76,10 +76,19 @@ interface CreateNodeOptions {
   ipv4?: string;
   ipv6?: string;
   wgIp?: string;
+  publicDomain?: string;
   publishIpv6?: boolean;
   behindSniMux?: boolean;
   sni: string;
   enabled?: boolean;
+  ipProviderText?: string | RegExp;
+  ipServerId?: string;
+  ipLocation?: string;
+  ipPrimaryId?: string;
+  ipType?: string;
+  dnsProviderText?: string | RegExp;
+  dnsZoneId?: string;
+  dnsRecordName?: string;
 }
 
 async function createNodeViaUI(page: Page, opts: CreateNodeOptions): Promise<void> {
@@ -88,6 +97,18 @@ async function createNodeViaUI(page: Page, opts: CreateNodeOptions): Promise<voi
   await page.getByRole("button", { name: "Add Node" }).click();
   await page.locator("#wg-node-name").fill(opts.name);
   await page.locator("#wg-node-agent").fill(opts.agentAddr);
+  if (opts.publicDomain !== undefined) {
+    await page.locator("#wg-node-domain").fill(opts.publicDomain);
+  }
+  if (opts.dnsProviderText !== undefined) {
+    await selectCustomOption(page, "#wg-node-dns-provider", { text: opts.dnsProviderText });
+    if (opts.dnsZoneId !== undefined) {
+      await page.locator("#wg-node-dns-zone").fill(opts.dnsZoneId);
+    }
+    if (opts.dnsRecordName !== undefined) {
+      await page.locator("#wg-node-dns-record").fill(opts.dnsRecordName);
+    }
+  }
   if (opts.ipv4 !== undefined) {
     await page.locator("#wg-node-ipv4").fill(opts.ipv4);
   }
@@ -105,6 +126,21 @@ async function createNodeViaUI(page: Page, opts: CreateNodeOptions): Promise<voi
   }
   if (opts.enabled === false) {
     await page.locator("#wg-node-enabled").uncheck();
+  }
+  if (opts.ipProviderText !== undefined) {
+    await selectCustomOption(page, "#wg-node-ip-provider", { text: opts.ipProviderText });
+    if (opts.ipServerId !== undefined) {
+      await page.locator("#wg-node-ip-server-id").fill(opts.ipServerId);
+    }
+    if (opts.ipLocation !== undefined) {
+      await page.locator("#wg-node-ip-location").fill(opts.ipLocation);
+    }
+    if (opts.ipPrimaryId !== undefined) {
+      await page.locator("#wg-node-ip-primary-id").fill(opts.ipPrimaryId);
+    }
+    if (opts.ipType !== undefined) {
+      await selectCustomOption(page, "#wg-node-ip-type", { value: opts.ipType });
+    }
   }
   await page.locator("#wg-node-sni").fill(opts.sni);
   await page.getByRole("button", { name: "Generate Keys" }).click();
@@ -1809,5 +1845,417 @@ test.describe("Waygate Control Plane Chromium E2E", () => {
     await errToast.getByRole("button", { name: "Close notification" }).click();
     await expect(errToast).toHaveCount(0);
     await chatIdsInput.fill("");
+  });
+
+  test("17. Clickable Node detail card, HostInfo telemetry, charts, VPN context & provider-driven IP rotation / reboot", async ({
+    page
+  }) => {
+    const waygate = await startWaygatedInstance({
+      withExamplePlugin: true,
+      withExampleDnsPlugin: true,
+      metricsIntervalSec: 5
+    });
+    const peer = await startMockAgentPeer(waygate, { nodeName: "detail-live" });
+
+    try {
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await loginAsAdmin(page, waygate);
+
+      // 1. Create manual VM provider, example-vm VM provider, and example-dns DNS provider
+      await page
+        .locator("aside.wg-sidebar")
+        .getByRole("button", { name: "IP & Providers" })
+        .click();
+      await page.getByRole("tab", { name: /^Providers/ }).click();
+
+      await page.getByRole("button", { name: "Add VM / Cloud Provider" }).click();
+      await page.locator("#wg-prov-name").fill("manual-vm");
+      await selectCustomOption(page, "#wg-prov-kind", { value: "manual" });
+      await page.getByRole("button", { name: "Save Provider" }).click();
+      await expect(page.getByText('Provider "manual-vm" added.')).toBeVisible();
+
+      await page.getByRole("button", { name: "Add VM / Cloud Provider" }).click();
+      await page.locator("#wg-prov-name").fill("ex-vm");
+      await selectCustomOption(page, "#wg-prov-kind", { value: "example-vm" });
+      await page.locator("#wg-prov-key-api_token").fill("example-vm-token-001");
+      await selectCustomOption(page, "#wg-prov-key-region", { value: "eu-central" });
+      await page.locator("#wg-prov-key-endpoint").fill("https://api.example.com");
+      await page.getByRole("button", { name: "Save Provider" }).click();
+      await expect(page.getByText('Provider "ex-vm" added.')).toBeVisible();
+
+      await page.getByRole("tab", { name: /DNS Providers/ }).click();
+      await page.getByRole("button", { name: "Add DNS Provider" }).click();
+      await page.locator("#wg-prov-name").fill("ex-dns");
+      await selectCustomOption(page, "#wg-prov-kind", { value: "example-dns" });
+      await page.locator("#wg-prov-key-api_token").fill("example-dns-token-001");
+      await page.locator("#wg-prov-key-zone_id").fill("zone-example-001");
+      await page.getByRole("button", { name: "Save Provider" }).click();
+      await expect(page.getByText('Provider "ex-dns" added.')).toBeVisible();
+
+      // 2. Create disabled manual-bound node + live example-vm/example-dns node with metadata
+      await createNodeViaUI(page, {
+        name: "manual-node",
+        agentAddr: "127.0.0.1:19992",
+        ipv4: "198.51.100.20",
+        sni: "manual.example.com",
+        enabled: false,
+        ipProviderText: /manual-vm/
+      });
+
+      await createNodeViaUI(page, {
+        name: "detail-live",
+        agentAddr: peer.addr,
+        ipv4: "198.51.100.10",
+        wgIp: "10.250.0.2",
+        publicDomain: "edge.example.com",
+        sni: "edge.example.com",
+        ipProviderText: /ex-vm/,
+        ipServerId: "123456",
+        ipLocation: "fsn1-dc14",
+        ipPrimaryId: "ex-ipv4-100",
+        ipType: "primary",
+        dnsProviderText: /ex-dns/,
+        dnsZoneId: "zone-example-001",
+        dnsRecordName: "edge.example.com"
+      });
+
+      const manualRow = page
+        .locator("tr.wg-node-row")
+        .filter({ hasText: "manual-node" })
+        .first();
+      await expect(manualRow).toContainText("IP: manual-vm");
+
+      const detailRow = page
+        .locator("tr.wg-node-row")
+        .filter({ hasText: "detail-live" })
+        .first();
+      await expect(detailRow).toContainText("IP: ex-vm");
+      await expect(detailRow).toContainText("DNS: ex-dns");
+
+      // 3. Create an enabled 1-hop chain referencing detail-live for VPN context
+      await page.locator("aside.wg-sidebar").getByRole("button", { name: "Chains" }).click();
+      await page.locator("#wg-chain-add-btn").click();
+      await page.locator("#wg-chain-name").fill("detail-chain");
+      await page.locator("#wg-chain-label").fill("Edge Route");
+      await page.locator("#wg-chain-entry-port").fill("8445");
+      await selectCustomOption(page, "#wg-chain-hop-0-node", { text: /detail-live/ });
+      await page.locator(".wg-modal").getByRole("button", { name: "Save Chain" }).click();
+      await expect(page.getByText('Chain "detail-chain" created.')).toBeVisible();
+
+      // Wait for metrics_interval_sec: 5 collector tick to store at least one sample for detail-live
+      const nodesResp = await page.request.get(`${waygate.adminBaseUrl}/api/v1/nodes`);
+      expect(nodesResp.status()).toBe(200);
+      const nodesData = (await nodesResp.json()) as {
+        items: Array<{ id: number; name: string }>;
+      };
+      const liveNode = nodesData.items.find((n) => n.name === "detail-live");
+      expect(liveNode).toBeDefined();
+      const liveNodeId = liveNode?.id ?? 0;
+
+      await expect
+        .poll(
+          async () => {
+            const tsResp = await page.request.get(
+              `${waygate.adminBaseUrl}/api/v1/metrics/timeseries?node_id=${liveNodeId}&range=1h`
+            );
+            if (tsResp.status() !== 200) {
+              return 0;
+            }
+            const body = (await tsResp.json()) as { points?: unknown[] };
+            return Array.isArray(body.points) ? body.points.length : 0;
+          },
+          { timeout: 15_000, intervals: [500] }
+        )
+        .toBeGreaterThanOrEqual(1);
+
+      // 4. Verify inline row action buttons do NOT open NodeDetailModal (stopPropagation)
+      await page.locator("aside.wg-sidebar").getByRole("button", { name: "Nodes" }).click();
+      await expect(detailRow).toBeVisible();
+      const detailDialog = page.locator(
+        '[role="dialog"][aria-label="Node Details: detail-live"]'
+      );
+
+      await detailRow.getByRole("button", { name: "Sync" }).click();
+      await expect(
+        page
+          .locator(".wg-toast.wg-toast-success")
+          .filter({ hasText: 'Node "detail-live" synced' })
+      ).toBeVisible();
+      await expect(detailDialog).toHaveCount(0);
+
+      await detailRow.getByRole("button", { name: "Restart" }).click();
+      await expect(
+        page
+          .locator(".wg-toast.wg-toast-success")
+          .filter({ hasText: 'Engine on "detail-live" restarted' })
+      ).toBeVisible();
+      await expect(detailDialog).toHaveCount(0);
+
+      await detailRow.getByRole("button", { name: "Edit" }).click();
+      const editDialog = page.locator('[role="dialog"][aria-label="Edit Node: detail-live"]');
+      await expect(editDialog).toBeVisible();
+      await expect(detailDialog).toHaveCount(0);
+      await editDialog.getByRole("button", { name: "Cancel" }).click();
+      await expect(editDialog).toBeHidden();
+
+      await detailRow.getByRole("button", { name: "Delete" }).click();
+      const deleteDialog = page.locator('[role="dialog"][aria-label="Delete node?"]');
+      await expect(deleteDialog).toBeVisible();
+      await expect(detailDialog).toHaveCount(0);
+      await deleteDialog.getByRole("button", { name: "Cancel" }).click();
+      await expect(deleteDialog).toBeHidden();
+
+      // 5. Keyboard accessibility: Enter and Space on focused row open NodeDetailModal
+      await detailRow.focus();
+      await page.keyboard.press("Enter");
+      await expect(detailDialog).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(detailDialog).toBeHidden();
+
+      await detailRow.focus();
+      await page.keyboard.press("Space");
+      await expect(detailDialog).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(detailDialog).toBeHidden();
+
+      // 6. Click row to open NodeDetailModal and verify all sections
+      await detailRow.click();
+      await expect(detailDialog).toBeVisible();
+
+      // Host Telemetry
+      const hostSection = detailDialog.locator('section[aria-label="Host Telemetry"]');
+      await expect(hostSection).toContainText("detail-live");
+      await expect(hostSection).toContainText("Debian GNU/Linux 12 (bookworm) (linux)");
+      await expect(hostSection).toContainText("6.8.0-45-generic");
+      await expect(hostSection).toContainText("amd64");
+      await expect(hostSection).toContainText("AMD EPYC 7763");
+      await expect(hostSection).toContainText("4 cores");
+      await expect(hostSection.locator(".wg-progress .wg-progress-bar").first()).toBeVisible();
+      await expect(hostSection).toContainText("/dev/vda1");
+      await expect(hostSection).toContainText("ext4");
+      await expect(hostSection).toContainText("eth0");
+      await expect(hostSection).toContainText("198.51.100.10/24");
+      await expect(hostSection).toContainText("wg0");
+      await expect(hostSection).toContainText("10.250.0.2/24");
+      await expect(hostSection).toContainText("bbr");
+      await expect(hostSection).toContainText("51 total · TCP 42 · UDP 9");
+
+      const hostInfoHitsBefore = peer.requests.filter(
+        (r) => r.method === "GET" && r.path === "/agent/v1/hostinfo"
+      ).length;
+      await page.locator("#wg-node-detail-refresh-hostinfo").click();
+      await expect
+        .poll(
+          () =>
+            peer.requests.filter((r) => r.method === "GET" && r.path === "/agent/v1/hostinfo")
+              .length
+        )
+        .toBeGreaterThan(hostInfoHitsBefore);
+
+      // Offline HostInfo fallback -> recovery
+      allowExpectedConsoleError(page, { status: 502, urlIncludes: "/hostinfo" });
+      peer.setHostInfoOffline(true);
+      await page.locator("#wg-node-detail-refresh-hostinfo").click();
+      const offlineBanner = hostSection.locator('.wg-banner.wg-banner-warn[role="status"]');
+      await expect(offlineBanner).toBeVisible();
+      await expect(offlineBanner).toContainText("Node agent is offline or unreachable:");
+
+      peer.setHostInfoOffline(false);
+      await page.locator("#wg-node-detail-refresh-hostinfo").click();
+      await expect(offlineBanner).toHaveCount(0);
+      await expect(hostSection).toContainText("AMD EPYC 7763");
+
+      // Mini Load Charts + range switch (6h / 1h)
+      const chartsSection = detailDialog.locator('section[aria-label="Node Load History"]');
+      await expect(chartsSection.locator("svg.wg-chart-svg")).toHaveCount(3);
+      await expect(
+        chartsSection.locator('svg.wg-chart-svg[aria-label="CPU Usage %"]')
+      ).toBeVisible();
+      await expect(
+        chartsSection.locator('svg.wg-chart-svg[aria-label="Memory Usage %"]')
+      ).toBeVisible();
+      await expect(
+        chartsSection.locator('svg.wg-chart-svg[aria-label="Network Rx / Tx"]')
+      ).toBeVisible();
+
+      await Promise.all([
+        page.waitForRequest(
+          (req) =>
+            req.url().includes("/api/v1/metrics/timeseries") && req.url().includes("range=6h")
+        ),
+        chartsSection.getByRole("button", { name: "6h", exact: true }).click()
+      ]);
+      await Promise.all([
+        page.waitForRequest(
+          (req) =>
+            req.url().includes("/api/v1/metrics/timeseries") && req.url().includes("range=1h")
+        ),
+        chartsSection.getByRole("button", { name: "1h", exact: true }).click()
+      ]);
+
+      // VPN & Security Context: Xray Healthy, Valid mTLS cert, and Chain
+      const vpnSection = detailDialog.locator('section[aria-label="VPN & Security Context"]');
+      await expect(vpnSection).toContainText("Healthy");
+      await expect(vpnSection).toContainText("1.8.24");
+      await expect(vpnSection).toContainText("Valid");
+      await expect(vpnSection).toContainText("d left)");
+      await expect(vpnSection).toContainText("detail-live");
+      await expect(vpnSection).toContainText("Serial:");
+      await expect(vpnSection).toContainText("Edge Route");
+      await expect(vpnSection).toContainText(":8445");
+      await expect(vpnSection).toContainText("1 hops · detail-live");
+
+      // Responsive overflow check with NodeDetailModal open (desktop + mobile)
+      await assertNoHorizontalOverflow(page, "NodeDetailModal desktop 1440x900");
+      await page.setViewportSize({ width: 375, height: 812 });
+      await assertNoHorizontalOverflow(page, "NodeDetailModal mobile 375x812");
+      await page.setViewportSize({ width: 1440, height: 900 });
+
+      // Quick Sync & Restart inside NodeDetailModal
+      const configHitsBefore = peer.requests.filter(
+        (r) => r.method === "PUT" && r.path === "/agent/v1/xray/config"
+      ).length;
+      await page.locator("#wg-node-detail-sync").click();
+      await expect
+        .poll(
+          () =>
+            peer.requests.filter(
+              (r) => r.method === "PUT" && r.path === "/agent/v1/xray/config"
+            ).length
+        )
+        .toBeGreaterThan(configHitsBefore);
+      const detailSyncToast = page
+        .locator(".wg-toast.wg-toast-success")
+        .filter({ hasText: 'Node "detail-live" synced' })
+        .last();
+      await expect(detailSyncToast).toBeVisible();
+
+      const restartHitsBefore = peer.requests.filter(
+        (r) => r.method === "POST" && r.path === "/agent/v1/xray/restart"
+      ).length;
+      await page.locator("#wg-node-detail-restart").click();
+      await expect
+        .poll(
+          () =>
+            peer.requests.filter(
+              (r) => r.method === "POST" && r.path === "/agent/v1/xray/restart"
+            ).length
+        )
+        .toBeGreaterThan(restartHitsBefore);
+      const detailRestartToast = page
+        .locator(".wg-toast.wg-toast-success")
+        .filter({ hasText: 'Engine on "detail-live" restarted' })
+        .last();
+      await expect(detailRestartToast).toBeVisible();
+
+      // Bound providers & capability-driven Rotate IP + Reboot VPS
+      const providersSection = detailDialog.locator(
+        'section[aria-label="Bound Providers & Node Operations"]'
+      );
+      await expect(providersSection).toContainText("ex-vm");
+      await expect(providersSection).toContainText("ex-dns");
+      await expect(providersSection).toContainText("server_id=123456");
+      await expect(providersSection).toContainText("location=fsn1-dc14");
+      await expect(providersSection).toContainText("zone_id=zone-example-001");
+
+      // Rotate IP modal + Escape stack safety + confirm rotation
+      await page.locator("#wg-node-detail-rotate-ip").click();
+      const rotateModal = page.locator(
+        '[role="dialog"][aria-label="Rotate Node IP: detail-live"]'
+      );
+      await expect(rotateModal).toBeVisible();
+      const flowSteps = rotateModal.locator("ol.wg-rotation-flow li");
+      await expect(flowSteps).toHaveCount(3);
+      await expect(flowSteps.nth(0)).toContainText("Allocate new IP address");
+      await expect(flowSteps.nth(1)).toContainText("Assign new IP address");
+      await expect(flowSteps.nth(2)).toContainText("Release previous IP address");
+      await expect(rotateModal).toContainText(
+        "Bound DNS provider will automatically update records for edge.example.com."
+      );
+
+      // Escape closes only stacked RotateIPConfirmModal, leaving NodeDetailModal open
+      await page.keyboard.press("Escape");
+      await expect(rotateModal).toBeHidden();
+      await expect(detailDialog).toBeVisible();
+
+      await page.locator("#wg-node-detail-rotate-ip").click();
+      await expect(rotateModal).toBeVisible();
+      await page.locator("#wg-rotate-ip-confirm").click();
+      await expect(rotateModal).toBeHidden();
+      const rotateToast = page
+        .locator(".wg-toast.wg-toast-success")
+        .filter({ hasText: "198.51.100.10 → 203.0.113.200" });
+      await expect(rotateToast).toBeVisible();
+      await expect(rotateToast).toContainText("DNS updated: edge.example.com.");
+      await expect(detailDialog).toContainText("v4: 203.0.113.200");
+
+      // Reboot VPS modal + confirm
+      await page.locator("#wg-node-detail-reboot").click();
+      const rebootModal = page.locator('[role="dialog"][aria-label="Reboot VPS?"]');
+      await expect(rebootModal).toBeVisible();
+      await expect(rebootModal).toContainText("server ID: 123456");
+      await rebootModal.getByRole("button", { name: "Reboot Server" }).click();
+      await expect(rebootModal).toBeHidden();
+      await expect(
+        page
+          .locator(".wg-toast.wg-toast-success")
+          .filter({ hasText: 'VPS reboot initiated for "detail-live" (status: success).' })
+      ).toBeVisible();
+
+      // Close detail modal and verify updated IP in table
+      await page.keyboard.press("Escape");
+      await expect(detailDialog).toBeHidden();
+      await expect(detailRow).toContainText("203.0.113.200");
+
+      // 7. Verify manual-bound node hides Rotate IP and Reboot VPS buttons
+      await manualRow.click();
+      const manualDialog = page.locator(
+        '[role="dialog"][aria-label="Node Details: manual-node"]'
+      );
+      await expect(manualDialog).toBeVisible();
+      await expect(manualDialog).toContainText("Manual / Static");
+      await expect(page.locator("#wg-node-detail-rotate-ip")).toHaveCount(0);
+      await expect(page.locator("#wg-node-detail-reboot")).toHaveCount(0);
+      await page.keyboard.press("Escape");
+      await expect(manualDialog).toBeHidden();
+
+      // 8. Edit detail-live from NodeDetailModal and clear provider bindings
+      await detailRow.click();
+      await expect(detailDialog).toBeVisible();
+      await page.locator("#wg-node-detail-edit").click();
+      await expect(detailDialog).toBeHidden();
+      await expect(editDialog).toBeVisible();
+      await expect(page.locator("#wg-node-ip-server-id")).toHaveValue("123456");
+      await expect(page.locator("#wg-node-ip-location")).toHaveValue("fsn1-dc14");
+
+      await selectCustomOption(page, "#wg-node-ip-provider", { value: "" });
+      await selectCustomOption(page, "#wg-node-dns-provider", { value: "" });
+      await editDialog.getByRole("button", { name: "Save" }).click();
+      await expect(editDialog).toBeHidden();
+      await expect(page.getByText('Node "detail-live" updated.')).toBeVisible();
+      await expect(detailRow).not.toContainText("IP: ex-vm");
+      await expect(detailRow).not.toContainText("DNS: ex-dns");
+
+      await detailRow.click();
+      await expect(detailDialog).toBeVisible();
+      await expect(detailDialog).toContainText("No IP / VPS provider bound to this node.");
+      await expect(detailDialog).toContainText("No DNS provider bound to this node.");
+      await expect(page.locator("#wg-node-detail-rotate-ip")).toHaveCount(0);
+      await expect(page.locator("#wg-node-detail-reboot")).toHaveCount(0);
+      await page.keyboard.press("Escape");
+      await expect(detailDialog).toBeHidden();
+
+      // 9. Audit Log records node.rotate_ip and node.reboot
+      await page
+        .locator("aside.wg-sidebar")
+        .getByRole("button", { name: "Audit Log" })
+        .click();
+      const auditTable = page.locator("table.wg-table");
+      await expect(auditTable).toContainText("node.rotate_ip");
+      await expect(auditTable).toContainText("node.reboot");
+    } finally {
+      await peer.stop();
+      await waygate.stop();
+    }
   });
 });

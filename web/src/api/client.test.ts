@@ -843,4 +843,132 @@ describe("WaygateApiClient", () => {
     });
     expect(setterWarnings).toHaveLength(5);
   });
+
+  it("supports node detail card endpoints (hostinfo, detail, rotate-ip, reboot) and PATCH provider null/{} clearing", async () => {
+    const { fetchImpl, calls } = createMockFetch((call) => {
+      if (call.url === "/api/v1/nodes/3/hostinfo" && call.method === "GET") {
+        return {
+          status: 200,
+          body: {
+            node_id: 3,
+            timestamp: 1700000000,
+            hostname: "edge-3.example.com",
+            os: "linux",
+            distro: "Ubuntu 24.04",
+            kernel: "6.8.0-generic",
+            arch: "x86_64",
+            uptime_sec: 7200,
+            cpu: { model: "AMD EPYC", cores: 4 },
+            memory: {
+              ram_total_bytes: 4294967296,
+              ram_used_bytes: 1073741824,
+              ram_avail_bytes: 3221225472,
+              swap_total_bytes: 0,
+              swap_avail_bytes: 0,
+              swap_used_bytes: 0
+            },
+            disks: [],
+            interfaces: [],
+            tcp_congestion: "bbr",
+            connections: { tcp: 12, udp: 3, total: 15 }
+          }
+        };
+      }
+      if (call.url === "/api/v1/nodes/3/detail" && call.method === "GET") {
+        return { status: 200, body: { node: { id: 3, name: "edge-3" } } };
+      }
+      if (call.url === "/api/v1/nodes/3/rotate-ip" && call.method === "POST") {
+        return {
+          status: 200,
+          body: {
+            ok: true,
+            node_id: 3,
+            family: "ipv6",
+            old_ip: "2001:db8::10",
+            new_ip: "2001:db8::99",
+            steps_completed: ["poweroff", "poweron"],
+            dns_updated: true,
+            dns_domain: "edge-3.example.com",
+            reconciled: true,
+            node: { id: 3, name: "edge-3" }
+          }
+        };
+      }
+      if (call.url === "/api/v1/nodes/3/reboot" && call.method === "POST") {
+        return {
+          status: 200,
+          body: {
+            ok: true,
+            node_id: 3,
+            server_id: "123456",
+            action_id: "99",
+            status: "running",
+            rebooted: true
+          }
+        };
+      }
+      if (call.url === "/api/v1/nodes/3" && call.method === "PATCH") {
+        return { status: 200, body: { id: 3, name: "edge-3" } };
+      }
+      return { status: 404, body: { code: "not_found", error: "unknown route" } };
+    });
+
+    const client = new WaygateApiClient({ fetchImpl });
+    client.setCsrfToken("csrf-node-ops");
+
+    const hostinfo = await client.getNodeHostInfo(3);
+    expect(hostinfo.hostname).toBe("edge-3.example.com");
+    expect(hostinfo.tcp_congestion).toBe("bbr");
+
+    const detail = await client.getNodeDetail(3);
+    expect(detail.node.id).toBe(3);
+
+    await client.rotateNodeIP(3);
+    const rotateV6 = await client.rotateNodeIP(3, { family: "ipv6" });
+    expect(rotateV6.new_ip).toBe("2001:db8::99");
+    expect(rotateV6.dns_updated).toBe(true);
+
+    const rebootRes = await client.rebootNode(3);
+    expect(rebootRes.rebooted).toBe(true);
+    expect(rebootRes.server_id).toBe("123456");
+
+    await client.updateNode(3, {
+      ip_provider_id: null,
+      ip_provider_meta: {},
+      dns_provider_id: null,
+      dns_provider_meta: {}
+    });
+
+    expect(calls[0]).toMatchObject({ method: "GET", url: "/api/v1/nodes/3/hostinfo" });
+    expect(calls[0].headers["X-Waygate-CSRF"]).toBeUndefined();
+    expect(calls[1]).toMatchObject({ method: "GET", url: "/api/v1/nodes/3/detail" });
+    expect(calls[2]).toMatchObject({
+      method: "POST",
+      url: "/api/v1/nodes/3/rotate-ip",
+      body: {}
+    });
+    expect(calls[2].headers["X-Waygate-CSRF"]).toBe("csrf-node-ops");
+    expect(calls[2].headers["Content-Type"]).toBe("application/json");
+    expect(calls[3]).toMatchObject({
+      method: "POST",
+      url: "/api/v1/nodes/3/rotate-ip",
+      body: { family: "ipv6" }
+    });
+    expect(calls[4]).toMatchObject({
+      method: "POST",
+      url: "/api/v1/nodes/3/reboot",
+      body: {}
+    });
+    expect(calls[4].headers["X-Waygate-CSRF"]).toBe("csrf-node-ops");
+    expect(calls[5]).toMatchObject({
+      method: "PATCH",
+      url: "/api/v1/nodes/3",
+      body: {
+        ip_provider_id: null,
+        ip_provider_meta: {},
+        dns_provider_id: null,
+        dns_provider_meta: {}
+      }
+    });
+  });
 });

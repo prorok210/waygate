@@ -3,6 +3,8 @@ package store
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -18,16 +20,73 @@ func normalizeAndValidateClientTransport(transport string) (string, error) {
 	return transport, nil
 }
 
+func normalizeNodeProviderMetaJSON(field, raw string) (string, error) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return "{}", nil
+	}
+	var obj map[string]any
+	if err := json.Unmarshal([]byte(trimmed), &obj); err != nil || obj == nil {
+		return "", fmt.Errorf("%w: %s must be a valid JSON object", ErrInvalidInput, field)
+	}
+	return trimmed, nil
+}
+
+func prepareNodeMutableFields(n *Node) error {
+	clientTransport, err := normalizeAndValidateClientTransport(n.ClientTransport)
+	if err != nil {
+		return err
+	}
+	ipMeta, err := normalizeNodeProviderMetaJSON("ip_provider_meta_json", n.IPProviderMetaJSON)
+	if err != nil {
+		return err
+	}
+	dnsMeta, err := normalizeNodeProviderMetaJSON("dns_provider_meta_json", n.DNSProviderMetaJSON)
+	if err != nil {
+		return err
+	}
+	n.ClientTransport = clientTransport
+	n.IPProviderMetaJSON = ipMeta
+	n.DNSProviderMetaJSON = dnsMeta
+	return nil
+}
+
+func validateNodeProviderBindingTx(ctx context.Context, tx *sql.Tx, field string, providerID *int64, expectedCategory string) error {
+	if providerID == nil {
+		return nil
+	}
+	if *providerID <= 0 {
+		return fmt.Errorf("%w: %s must be a positive provider id", ErrInvalidInput, field)
+	}
+	var category string
+	err := tx.QueryRowContext(ctx, `SELECT category FROM providers WHERE id = ?`, *providerID).Scan(&category)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return fmt.Errorf("%w: %s references unknown provider %d", ErrInvalidInput, field, *providerID)
+		}
+		return mapDBError("store: validate node provider binding", err)
+	}
+	if category != expectedCategory {
+		return fmt.Errorf("%w: %s provider %d has category %q, expected %q", ErrInvalidInput, field, *providerID, category, expectedCategory)
+	}
+	return nil
+}
+
+func validateNodeProviderBindingsTx(ctx context.Context, tx *sql.Tx, n *Node) error {
+	if err := validateNodeProviderBindingTx(ctx, tx, "ip_provider_id", n.IPProviderID, "vm"); err != nil {
+		return err
+	}
+	return validateNodeProviderBindingTx(ctx, tx, "dns_provider_id", n.DNSProviderID, "dns")
+}
+
 func prepareNewNode(n *Node) error {
 	if n == nil || n.Name == "" || n.AgentAddr == "" {
 		return fmt.Errorf("%w: node name and agent_addr are required", ErrInvalidInput)
 	}
 
-	clientTransport, err := normalizeAndValidateClientTransport(n.ClientTransport)
-	if err != nil {
+	if err := prepareNodeMutableFields(n); err != nil {
 		return err
 	}
-	n.ClientTransport = clientTransport
 
 	now := nowUTC()
 	if n.CreatedAt.IsZero() {
@@ -57,16 +116,20 @@ func insertNodeTx(ctx context.Context, tx *sql.Tx, n *Node) (int64, error) {
 			exit_sni_mux, direct_port, transit_port,
 			client_transport,
 			reality_private_key_enc, reality_public_key, reality_short_id,
-			host_label_base, enabled, last_seen_at, last_xray_version,
+			host_label_base, ip_provider_id, ip_provider_meta_json,
+			dns_provider_id, dns_provider_meta_json,
+			enabled, last_seen_at, last_xray_version,
 			last_config_hash, last_error, created_at, updated_at
-		) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		n.Name, n.AgentAddr, n.PublicIPv4, n.PublicIPv6, n.PublicDomain,
 		boolToInt(n.PublishIPv6), n.WGIP,
 		n.RealityMode, n.RealitySNI, n.RealityDest, n.CoverTLSPort,
 		boolToInt(n.ExitSNIMux), n.DirectPort, n.TransitPort,
 		n.ClientTransport,
 		n.RealityPrivateKeyEnc, n.RealityPublicKey, n.RealityShortID,
-		n.HostLabelBase, boolToInt(n.Enabled), formatNullTime(n.LastSeenAt), n.LastXrayVersion,
+		n.HostLabelBase, nullInt64(n.IPProviderID), n.IPProviderMetaJSON,
+		nullInt64(n.DNSProviderID), n.DNSProviderMetaJSON,
+		boolToInt(n.Enabled), formatNullTime(n.LastSeenAt), n.LastXrayVersion,
 		n.LastConfigHash, n.LastError, formatTime(n.CreatedAt), formatTime(n.UpdatedAt),
 	)
 	if err != nil {
@@ -96,6 +159,10 @@ func (s *Store) CreateNode(ctx context.Context, n *Node) error {
 		}
 	}()
 
+	if err := validateNodeProviderBindingsTx(ctx, tx, n); err != nil {
+		return err
+	}
+
 	id, err := insertNodeTx(ctx, tx, n)
 	if err != nil {
 		return err
@@ -115,18 +182,22 @@ const nodeSelectColumns = `
 	exit_sni_mux, direct_port, transit_port,
 	client_transport,
 	reality_private_key_enc, reality_public_key, reality_short_id,
-	host_label_base, enabled, last_seen_at, last_xray_version,
+	host_label_base, ip_provider_id, ip_provider_meta_json,
+	dns_provider_id, dns_provider_meta_json,
+	enabled, last_seen_at, last_xray_version,
 	last_config_hash, last_error, created_at, updated_at`
 
 func scanNode(scanner interface{ Scan(...any) error }) (*Node, error) {
 	var (
-		n          Node
-		pubV6Int   int
-		muxInt     int
-		enabledInt int
-		seenNS     sql.NullString
-		createdRaw string
-		updatedRaw string
+		n             Node
+		ipProviderID  sql.NullInt64
+		dnsProviderID sql.NullInt64
+		pubV6Int      int
+		muxInt        int
+		enabledInt    int
+		seenNS        sql.NullString
+		createdRaw    string
+		updatedRaw    string
 	)
 	if err := scanner.Scan(
 		&n.ID, &n.Name, &n.AgentAddr, &n.PublicIPv4, &n.PublicIPv6, &n.PublicDomain,
@@ -135,12 +206,16 @@ func scanNode(scanner interface{ Scan(...any) error }) (*Node, error) {
 		&muxInt, &n.DirectPort, &n.TransitPort,
 		&n.ClientTransport,
 		&n.RealityPrivateKeyEnc, &n.RealityPublicKey, &n.RealityShortID,
-		&n.HostLabelBase, &enabledInt, &seenNS, &n.LastXrayVersion,
+		&n.HostLabelBase, &ipProviderID, &n.IPProviderMetaJSON,
+		&dnsProviderID, &n.DNSProviderMetaJSON,
+		&enabledInt, &seenNS, &n.LastXrayVersion,
 		&n.LastConfigHash, &n.LastError, &createdRaw, &updatedRaw,
 	); err != nil {
 		return nil, err
 	}
 	var err error
+	n.IPProviderID = ptrInt64(ipProviderID)
+	n.DNSProviderID = ptrInt64(dnsProviderID)
 	n.PublishIPv6 = intToBool(pubV6Int)
 	n.ExitSNIMux = intToBool(muxInt)
 	n.Enabled = intToBool(enabledInt)
@@ -216,11 +291,9 @@ func (s *Store) UpdateNode(ctx context.Context, n *Node) error {
 		return fmt.Errorf("%w: node id is required", ErrInvalidInput)
 	}
 
-	clientTransport, err := normalizeAndValidateClientTransport(n.ClientTransport)
-	if err != nil {
+	if err := prepareNodeMutableFields(n); err != nil {
 		return err
 	}
-	n.ClientTransport = clientTransport
 	n.UpdatedAt = nowUTC()
 
 	tx, err := s.db.BeginTx(ctx, nil)
@@ -234,6 +307,10 @@ func (s *Store) UpdateNode(ctx context.Context, n *Node) error {
 		}
 	}()
 
+	if err := validateNodeProviderBindingsTx(ctx, tx, n); err != nil {
+		return err
+	}
+
 	res, err := tx.ExecContext(ctx, `
 		UPDATE nodes SET
 			name = ?, agent_addr = ?, public_ipv4 = ?, public_ipv6 = ?, public_domain = ?,
@@ -242,7 +319,9 @@ func (s *Store) UpdateNode(ctx context.Context, n *Node) error {
 			exit_sni_mux = ?, direct_port = ?, transit_port = ?,
 			client_transport = ?,
 			reality_private_key_enc = ?, reality_public_key = ?, reality_short_id = ?,
-			host_label_base = ?, enabled = ?, last_seen_at = ?, last_xray_version = ?,
+			host_label_base = ?, ip_provider_id = ?, ip_provider_meta_json = ?,
+			dns_provider_id = ?, dns_provider_meta_json = ?,
+			enabled = ?, last_seen_at = ?, last_xray_version = ?,
 			last_config_hash = ?, last_error = ?, updated_at = ?
 		WHERE id = ?`,
 		n.Name, n.AgentAddr, n.PublicIPv4, n.PublicIPv6, n.PublicDomain,
@@ -251,7 +330,9 @@ func (s *Store) UpdateNode(ctx context.Context, n *Node) error {
 		boolToInt(n.ExitSNIMux), n.DirectPort, n.TransitPort,
 		n.ClientTransport,
 		n.RealityPrivateKeyEnc, n.RealityPublicKey, n.RealityShortID,
-		n.HostLabelBase, boolToInt(n.Enabled), formatNullTime(n.LastSeenAt), n.LastXrayVersion,
+		n.HostLabelBase, nullInt64(n.IPProviderID), n.IPProviderMetaJSON,
+		nullInt64(n.DNSProviderID), n.DNSProviderMetaJSON,
+		boolToInt(n.Enabled), formatNullTime(n.LastSeenAt), n.LastXrayVersion,
 		n.LastConfigHash, n.LastError, formatTime(n.UpdatedAt), n.ID,
 	)
 	if err != nil {

@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 )
@@ -33,9 +34,19 @@ const (
 
 // Capabilities advertises which automated operations a Provider supports.
 type Capabilities struct {
-	CanAllocateIP    bool `json:"can_allocate_ip"`
-	CanManageDNS     bool `json:"can_manage_dns"`
-	RequiresManualIP bool `json:"requires_manual_ip"`
+	CanAllocateIP    bool     `json:"can_allocate_ip"`
+	CanManageDNS     bool     `json:"can_manage_dns"`
+	RequiresManualIP bool     `json:"requires_manual_ip"`
+	CanRotateIP      bool     `json:"can_rotate_ip"`
+	CanRebootServer  bool     `json:"can_reboot_server"`
+	RotationFlow     []string `json:"rotation_flow,omitempty"`
+}
+
+func cloneCapabilities(c Capabilities) Capabilities {
+	if c.RotationFlow != nil {
+		c.RotationFlow = slices.Clone(c.RotationFlow)
+	}
+	return c
 }
 
 // Provider is the unified interface implemented by all IP and DNS providers.
@@ -80,6 +91,55 @@ type IPProvider interface {
 	AllocateIP(ctx context.Context, req AllocateRequest) (*AllocatedIP, error)
 	AssignIP(ctx context.Context, req AssignRequest) error
 	ReleaseIP(ctx context.Context, ipID string) error
+}
+
+// RotatePrimaryIPRequest describes a provider-driven primary IP replacement on a server.
+type RotatePrimaryIPRequest struct {
+	Family      string            `json:"family,omitempty"`        // "ipv4" | "ipv6" (defaults to "ipv4")
+	ServerID    string            `json:"server_id,omitempty"`     // overrides provider default server_id
+	PrimaryIPID string            `json:"primary_ip_id,omitempty"` // optional; auto-discovered from server if empty
+	Datacenter  string            `json:"datacenter,omitempty"`    // optional datacenter override
+	Name        string            `json:"name,omitempty"`          // optional label for newly created IP
+	Labels      map[string]string `json:"labels,omitempty"`
+}
+
+// RotatePrimaryIPResult captures the outcome (and partial checkpoint details on failure)
+// of a primary IP rotation.
+type RotatePrimaryIPResult struct {
+	OldIPID        string   `json:"old_ip_id,omitempty"`
+	OldIP          string   `json:"old_ip,omitempty"`
+	NewIPID        string   `json:"new_ip_id,omitempty"`
+	NewIP          string   `json:"new_ip,omitempty"`
+	Family         string   `json:"family"`
+	ServerID       string   `json:"server_id"`
+	StepsCompleted []string `json:"steps_completed,omitempty"`
+	FailedStep     string   `json:"failed_step,omitempty"`
+}
+
+// PrimaryIPRotator is implemented by VM providers that support automated
+// server-bound primary IP rotation (e.g., Hetzner Cloud Primary IPs).
+type PrimaryIPRotator interface {
+	Provider
+	RotatePrimaryIP(ctx context.Context, req RotatePrimaryIPRequest) (RotatePrimaryIPResult, error)
+}
+
+// RebootServerRequest describes a VPS reboot request.
+type RebootServerRequest struct {
+	ServerID string `json:"server_id,omitempty"` // overrides provider default server_id
+}
+
+// RebootServerResult captures the result of a VPS reboot action.
+type RebootServerResult struct {
+	ServerID string `json:"server_id,omitempty"`
+	ActionID string `json:"action_id,omitempty"`
+	Status   string `json:"status,omitempty"`
+	Rebooted bool   `json:"rebooted"`
+}
+
+// ServerRebooter is implemented by VM providers that support rebooting a server.
+type ServerRebooter interface {
+	Provider
+	RebootServer(ctx context.Context, req RebootServerRequest) (RebootServerResult, error)
 }
 
 // DNSRecord represents a single A or AAAA DNS record mutation.
@@ -132,6 +192,8 @@ type providerOptions struct {
 	baseURL            string
 	httpClient         *http.Client
 	timeout            time.Duration
+	pollInterval       time.Duration
+	actionTimeout      time.Duration
 	maxResponseBytes   int64
 	sprintboxEndpoints *SprintboxEndpoints
 	lookupNetIP        lookupNetIPFunc
@@ -161,6 +223,20 @@ func WithHTTPClient(client *http.Client) ProviderOption {
 func WithTimeout(timeout time.Duration) ProviderOption {
 	return func(o *providerOptions) {
 		o.timeout = timeout
+	}
+}
+
+// WithPollInterval overrides the polling interval for asynchronous provider actions.
+func WithPollInterval(d time.Duration) ProviderOption {
+	return func(o *providerOptions) {
+		o.pollInterval = d
+	}
+}
+
+// WithActionTimeout overrides the overall timeout for asynchronous provider actions.
+func WithActionTimeout(d time.Duration) ProviderOption {
+	return func(o *providerOptions) {
+		o.actionTimeout = d
 	}
 }
 
@@ -420,7 +496,7 @@ func (c *apiClient) doJSON(ctx context.Context, method, path string, reqBody any
 	fullURL := c.baseURL + path
 	req, err := http.NewRequestWithContext(ctx, method, fullURL, bodyReader)
 	if err != nil {
-		return 0, nil, fmt.Errorf("build request: %w", sanitizeError(err, c.secrets...))
+		return 0, nil, fmt.Errorf("build request: %w", sanitizeErrorPreservingSentinels(err, c.secrets...))
 	}
 	req.Header.Set("Accept", "application/json")
 	if reqBody != nil {
@@ -432,14 +508,14 @@ func (c *apiClient) doJSON(ctx context.Context, method, path string, reqBody any
 
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
-		return 0, nil, fmt.Errorf("provider HTTP request failed: %w", sanitizeError(err, c.secrets...))
+		return 0, nil, fmt.Errorf("provider HTTP request failed: %w", sanitizeErrorPreservingSentinels(err, c.secrets...))
 	}
 	defer func() { _ = resp.Body.Close() }()
 
 	limited := io.LimitReader(resp.Body, c.maxBytes+1)
 	raw, err := io.ReadAll(limited)
 	if err != nil {
-		return resp.StatusCode, nil, fmt.Errorf("read provider response: %w", sanitizeError(err, c.secrets...))
+		return resp.StatusCode, nil, fmt.Errorf("read provider response: %w", sanitizeErrorPreservingSentinels(err, c.secrets...))
 	}
 	if int64(len(raw)) > c.maxBytes {
 		return resp.StatusCode, nil, fmt.Errorf("provider response exceeds %d byte limit", c.maxBytes)

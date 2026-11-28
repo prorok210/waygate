@@ -382,3 +382,72 @@ func generateP384LeafCert(t *testing.T, ca *CA) ([]byte, []byte) {
 	keyPEM := pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: keyDER})
 	return certPEM, keyPEM
 }
+
+func TestInspectNodeCertFileAndClassifyCertInfo(t *testing.T) {
+	baseTime := time.Date(2026, 6, 1, 12, 0, 0, 0, time.UTC)
+	ca, err := InitCA(
+		WithClock(func() time.Time { return baseTime }),
+		WithValidity(365*24*time.Hour),
+	)
+	require.NoError(t, err)
+
+	nodeCert, err := IssueNodeCert(
+		ca,
+		"edge-node-1",
+		[]netip.Addr{netip.MustParseAddr("198.51.100.10")},
+		[]string{"edge1.example.com"},
+		WithClock(func() time.Time { return baseTime }),
+		WithValidity(60*24*time.Hour),
+	)
+	require.NoError(t, err)
+
+	pkiDir := filepath.Join(t.TempDir(), "pki")
+	certPath := filepath.Join(pkiDir, "nodes", "edge-node-1.crt")
+	keyPath := filepath.Join(pkiDir, "nodes", "edge-node-1.key")
+	require.NoError(t, SaveCertKey(certPath, keyPath, nodeCert))
+
+	// Valid (> 30 days remaining).
+	validStatus := InspectNodeCertFile(pkiDir, "edge-node-1", baseTime.Add(10*24*time.Hour))
+	assert.Equal(t, CertStatusValid, validStatus.Status)
+	assert.Equal(t, "edge-node-1", validStatus.SubjectCN)
+	assert.Equal(t, fmt.Sprintf("%x", nodeCert.Cert.SerialNumber), validStatus.Serial)
+	require.NotNil(t, validStatus.NotBefore)
+	require.NotNil(t, validStatus.NotAfter)
+	require.NotNil(t, validStatus.DaysLeft)
+	assert.InDelta(t, 50.0, *validStatus.DaysLeft, 1e-6)
+
+	// Expiring soon (<= 30 days remaining, including exact 30.0d boundary).
+	boundaryStatus := InspectNodeCertFile(pkiDir, "edge-node-1", baseTime.Add(30*24*time.Hour))
+	assert.Equal(t, CertStatusExpiringSoon, boundaryStatus.Status)
+	require.NotNil(t, boundaryStatus.DaysLeft)
+	assert.InDelta(t, 30.0, *boundaryStatus.DaysLeft, 1e-6)
+
+	soonStatus := InspectNodeCertFile(pkiDir, "edge-node-1", baseTime.Add(45*24*time.Hour))
+	assert.Equal(t, CertStatusExpiringSoon, soonStatus.Status)
+	require.NotNil(t, soonStatus.DaysLeft)
+	assert.InDelta(t, 15.0, *soonStatus.DaysLeft, 1e-6)
+
+	// Expired (<= 0 days remaining).
+	exactExpired := InspectNodeCertFile(pkiDir, "edge-node-1", baseTime.Add(60*24*time.Hour))
+	assert.Equal(t, CertStatusExpired, exactExpired.Status)
+	pastExpired := InspectNodeCertFile(pkiDir, "edge-node-1", baseTime.Add(70*24*time.Hour))
+	assert.Equal(t, CertStatusExpired, pastExpired.Status)
+	require.NotNil(t, pastExpired.DaysLeft)
+	assert.InDelta(t, -10.0, *pastExpired.DaysLeft, 1e-6)
+
+	// Unavailable: nil CertInfo, empty pkiDir, missing file, unsafe names / traversal, malformed PEM, symlink.
+	assert.Equal(t, CertStatusUnavailable, ClassifyCertInfo(nil, baseTime, DefaultCertExpiringSoonDays).Status)
+	assert.Equal(t, CertStatusUnavailable, InspectNodeCertFile("", "edge-node-1", baseTime).Status)
+	assert.Equal(t, CertStatusUnavailable, InspectNodeCertFile(pkiDir, "missing-node", baseTime).Status)
+	for _, badName := range []string{"", ".", "..", "../evil", "a/b", `a\b`, "bad\x00name", "bad\nname"} {
+		assert.Equal(t, CertStatusUnavailable, InspectNodeCertFile(pkiDir, badName, baseTime).Status, "badName=%q", badName)
+	}
+
+	malformedPath := filepath.Join(pkiDir, "nodes", "broken-node.crt")
+	require.NoError(t, os.WriteFile(malformedPath, []byte("not-a-pem"), 0o600))
+	assert.Equal(t, CertStatusUnavailable, InspectNodeCertFile(pkiDir, "broken-node", baseTime).Status)
+
+	symPath := filepath.Join(pkiDir, "nodes", "symlink-node.crt")
+	require.NoError(t, os.Symlink(certPath, symPath))
+	assert.Equal(t, CertStatusUnavailable, InspectNodeCertFile(pkiDir, "symlink-node", baseTime).Status)
+}
