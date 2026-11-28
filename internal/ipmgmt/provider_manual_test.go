@@ -22,6 +22,9 @@ func TestManualProvider_CapabilitiesAndValidation(t *testing.T) {
 	assert.False(t, caps.CanAllocateIP)
 	assert.False(t, caps.CanManageDNS)
 	assert.True(t, caps.RequiresManualIP)
+	assert.False(t, caps.CanRotateIP)
+	assert.False(t, caps.CanRebootServer)
+	assert.Empty(t, caps.RotationFlow)
 
 	_, isIP := p.(IPProvider)
 	assert.False(t, isIP, "manual provider must not implement IPProvider")

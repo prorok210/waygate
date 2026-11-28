@@ -200,7 +200,8 @@ type pluginProviderBase struct {
 	config map[string]string
 }
 
-// PluginVMProvider wraps an external "vm" plugin executable and implements IPProvider.
+// PluginVMProvider wraps an external "vm" plugin executable and implements IPProvider,
+// PrimaryIPRotator, and ServerRebooter.
 type PluginVMProvider struct {
 	pluginProviderBase
 }
@@ -209,6 +210,13 @@ type PluginVMProvider struct {
 type PluginDNSProvider struct {
 	pluginProviderBase
 }
+
+var (
+	_ IPProvider       = (*PluginVMProvider)(nil)
+	_ PrimaryIPRotator = (*PluginVMProvider)(nil)
+	_ ServerRebooter   = (*PluginVMProvider)(nil)
+	_ DNSProvider      = (*PluginDNSProvider)(nil)
+)
 
 func newPluginProvider(ctx context.Context, entry registeredPlugin, cfg map[string]string, opts ...ProviderOption) (Provider, error) {
 	var o providerOptions
@@ -249,7 +257,7 @@ func (p *pluginProviderBase) Kind() string {
 
 // Capabilities returns the plugin's declared capabilities.
 func (p *pluginProviderBase) Capabilities() Capabilities {
-	return p.entry.descriptor.Capabilities
+	return cloneCapabilities(p.entry.descriptor.Capabilities)
 }
 
 // ValidateConfig validates cfg against the plugin's field descriptors and executes
@@ -368,6 +376,130 @@ func (p *PluginVMProvider) ReleaseIP(ctx context.Context, ipID string) error {
 	}
 	payload := map[string]string{"ip_id": trimmed}
 	return p.runner.runAction(ctx, "release_ip", p.config, payload, nil, p.collectSecrets(nil))
+}
+
+func (p *PluginVMProvider) resolvePluginServerID(override string) (string, error) {
+	serverID := strings.TrimSpace(override)
+	if serverID == "" {
+		serverID = strings.TrimSpace(p.config["server_id"])
+	}
+	if serverID == "" || len(serverID) > 128 || hasControlChars(serverID) {
+		return "", fmt.Errorf("%w: invalid server_id", ErrInvalidConfig)
+	}
+	return serverID, nil
+}
+
+// RebootServer triggers a VPS reboot via the external VM plugin when supported.
+func (p *PluginVMProvider) RebootServer(ctx context.Context, req RebootServerRequest) (RebootServerResult, error) {
+	if !p.Capabilities().CanRebootServer {
+		return RebootServerResult{}, fmt.Errorf("%w: %w: plugin %q does not support server reboot", ErrUnsupported, ErrInvalidConfig, p.Kind())
+	}
+	serverID, err := p.resolvePluginServerID(req.ServerID)
+	if err != nil {
+		return RebootServerResult{}, err
+	}
+
+	var res RebootServerResult
+	if err := p.runner.runAction(ctx, "reboot_server", p.config, RebootServerRequest{ServerID: serverID}, &res, p.collectSecrets(nil)); err != nil {
+		return RebootServerResult{}, err
+	}
+	if hasControlChars(res.ServerID) || hasControlChars(res.ActionID) || hasControlChars(res.Status) {
+		return RebootServerResult{}, fmt.Errorf("%w: plugin %q reboot_server returned control characters", ErrInvalidConfig, p.Kind())
+	}
+	res.ServerID = strings.TrimSpace(res.ServerID)
+	if res.ServerID == "" {
+		res.ServerID = serverID
+	}
+	res.ActionID = strings.TrimSpace(res.ActionID)
+	res.Status = strings.TrimSpace(res.Status)
+	if !res.Rebooted && (strings.EqualFold(res.Status, "error") || strings.EqualFold(res.Status, "failed")) {
+		return RebootServerResult{}, fmt.Errorf("plugin %q reboot_server failed with status %q", p.Kind(), res.Status)
+	}
+	if !res.Rebooted && res.ActionID == "" {
+		return RebootServerResult{}, fmt.Errorf("%w: plugin %q reboot_server returned unconfirmed result", ErrInvalidConfig, p.Kind())
+	}
+	if res.Status == "" && res.Rebooted {
+		res.Status = "success"
+	}
+	return res, nil
+}
+
+// RotatePrimaryIP executes automated server-bound IP rotation via the external VM plugin when supported.
+func (p *PluginVMProvider) RotatePrimaryIP(ctx context.Context, req RotatePrimaryIPRequest) (RotatePrimaryIPResult, error) {
+	if !p.Capabilities().CanRotateIP {
+		return RotatePrimaryIPResult{}, fmt.Errorf("%w: %w: plugin %q does not support automated IP rotation", ErrUnsupported, ErrInvalidConfig, p.Kind())
+	}
+	normReq, err := p.validatePluginRotateRequest(req)
+	if err != nil {
+		return RotatePrimaryIPResult{}, err
+	}
+
+	var res RotatePrimaryIPResult
+	if err := p.runner.runAction(ctx, "rotate_ip", p.config, normReq, &res, p.collectSecrets(nil)); err != nil {
+		return RotatePrimaryIPResult{}, err
+	}
+	return p.validatePluginRotateResult(res, normReq.Family, normReq.ServerID)
+}
+
+func (p *PluginVMProvider) validatePluginRotateRequest(req RotatePrimaryIPRequest) (RotatePrimaryIPRequest, error) {
+	family := strings.ToLower(strings.TrimSpace(req.Family))
+	if family == "" {
+		family = FamilyIPv4
+	}
+	if err := ValidateFamily(family); err != nil {
+		return RotatePrimaryIPRequest{}, err
+	}
+	serverID, err := p.resolvePluginServerID(req.ServerID)
+	if err != nil {
+		return RotatePrimaryIPRequest{}, err
+	}
+	if hasControlChars(req.PrimaryIPID) || hasControlChars(req.Datacenter) || hasControlChars(req.Name) {
+		return RotatePrimaryIPRequest{}, fmt.Errorf("%w: rotate_ip request contains control characters", ErrInvalidConfig)
+	}
+	for k, v := range req.Labels {
+		if hasControlChars(k) || hasControlChars(v) {
+			return RotatePrimaryIPRequest{}, fmt.Errorf("%w: rotate_ip labels contain control characters", ErrInvalidConfig)
+		}
+	}
+	out := req
+	out.Family = family
+	out.ServerID = serverID
+	out.PrimaryIPID = strings.TrimSpace(req.PrimaryIPID)
+	out.Datacenter = strings.TrimSpace(req.Datacenter)
+	out.Name = strings.TrimSpace(req.Name)
+	return out, nil
+}
+
+func (p *PluginVMProvider) validatePluginRotateResult(res RotatePrimaryIPResult, family, serverID string) (RotatePrimaryIPResult, error) {
+	if hasControlChars(res.OldIP) || hasControlChars(res.OldIPID) || hasControlChars(res.NewIPID) ||
+		hasControlChars(res.ServerID) || hasControlChars(res.FailedStep) {
+		return RotatePrimaryIPResult{}, fmt.Errorf("%w: plugin %q rotate_ip returned control characters", ErrInvalidConfig, p.Kind())
+	}
+	for _, step := range res.StepsCompleted {
+		if hasControlChars(step) {
+			return RotatePrimaryIPResult{}, fmt.Errorf("%w: plugin %q rotate_ip returned control characters", ErrInvalidConfig, p.Kind())
+		}
+	}
+	normIP, err := normalizeProviderIP(res.NewIP, family)
+	if err != nil {
+		return RotatePrimaryIPResult{}, fmt.Errorf("plugin %q rotate_ip returned invalid %s address: %w", p.Kind(), family, err)
+	}
+	res.NewIP = normIP
+	res.Family = family
+	res.ServerID = strings.TrimSpace(res.ServerID)
+	if res.ServerID == "" {
+		res.ServerID = serverID
+	}
+	res.OldIPID = strings.TrimSpace(res.OldIPID)
+	res.NewIPID = strings.TrimSpace(res.NewIPID)
+	if res.OldIP != "" {
+		if normOld, oldErr := normalizeProviderIP(res.OldIP, family); oldErr == nil {
+			res.OldIP = normOld
+		} else {
+			res.OldIP = ""
+		}
+	}
+	return res, nil
 }
 
 type pluginDNSUpdateResult struct {

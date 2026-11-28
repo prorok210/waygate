@@ -40,9 +40,12 @@ type response struct {
 }
 
 type capabilities struct {
-	CanAllocateIP    bool `json:"can_allocate_ip"`
-	CanManageDNS     bool `json:"can_manage_dns"`
-	RequiresManualIP bool `json:"requires_manual_ip"`
+	CanAllocateIP    bool     `json:"can_allocate_ip"`
+	CanManageDNS     bool     `json:"can_manage_dns"`
+	RequiresManualIP bool     `json:"requires_manual_ip"`
+	CanRotateIP      bool     `json:"can_rotate_ip"`
+	CanRebootServer  bool     `json:"can_reboot_server"`
+	RotationFlow     []string `json:"rotation_flow,omitempty"`
 }
 
 type fieldDescriptor struct {
@@ -87,6 +90,33 @@ type assignPayload struct {
 
 type releasePayload struct {
 	IPID string `json:"ip_id"`
+}
+
+type rebootPayload struct {
+	ServerID string `json:"server_id"`
+}
+
+type rebootResult struct {
+	ServerID string `json:"server_id"`
+	ActionID string `json:"action_id"`
+	Status   string `json:"status"`
+	Rebooted bool   `json:"rebooted"`
+}
+
+type rotateIPPayload struct {
+	Family      string `json:"family"`
+	ServerID    string `json:"server_id"`
+	PrimaryIPID string `json:"primary_ip_id"`
+}
+
+type rotateIPResult struct {
+	OldIPID        string   `json:"old_ip_id"`
+	OldIP          string   `json:"old_ip"`
+	NewIPID        string   `json:"new_ip_id"`
+	NewIP          string   `json:"new_ip"`
+	Family         string   `json:"family"`
+	ServerID       string   `json:"server_id"`
+	StepsCompleted []string `json:"steps_completed"`
 }
 
 type dnsRecord struct {
@@ -140,6 +170,9 @@ func run(r io.Reader, w io.Writer, dnsMode bool) int {
 	if err := dec.Decode(&req); err != nil {
 		return writeResp(w, response{OK: false, Error: "invalid JSON request"}, 1)
 	}
+	if err := dec.Decode(&struct{}{}); err != io.EOF {
+		return writeResp(w, response{OK: false, Error: "invalid JSON request: unexpected trailing data"}, 1)
+	}
 	if req.ProtocolVersion != protocolVersion {
 		return writeResp(w, response{OK: false, Error: fmt.Sprintf("unsupported protocol_version %d", req.ProtocolVersion)}, 1)
 	}
@@ -175,6 +208,10 @@ func handleAction(req request, dnsMode bool) response {
 		return handleAssignIP(req, dnsMode)
 	case "release_ip":
 		return handleReleaseIP(req, dnsMode)
+	case "reboot_server":
+		return handleRebootServer(req, dnsMode)
+	case "rotate_ip":
+		return handleRotateIP(req, dnsMode)
 	case "update_records":
 		return handleUpdateRecords(req, dnsMode)
 	default:
@@ -203,7 +240,12 @@ func buildManifest(dnsMode bool) manifestResult {
 		Category:        "vm",
 		DisplayName:     "Example Cloud VM Plugin",
 		Description:     "Reference standalone JSON-over-stdio VM IP provider plugin.",
-		Capabilities:    capabilities{CanAllocateIP: true},
+		Capabilities: capabilities{
+			CanAllocateIP:   true,
+			CanRotateIP:     true,
+			CanRebootServer: true,
+			RotationFlow:    []string{"allocate_ip", "assign_ip", "release_ip"},
+		},
 		Fields: []fieldDescriptor{
 			{Key: "api_token", Label: "API Token", Type: "password", Secret: true, Required: true, Placeholder: "example-vm-token"},
 			{Key: "region", Label: "Region", Type: "select", Options: []string{"eu-central", "us-east"}},
@@ -292,6 +334,73 @@ func handleReleaseIP(req request, dnsMode bool) response {
 		return response{OK: false, Error: "ip_id is required"}
 	}
 	return response{OK: true, Result: map[string]bool{"released": true}}
+}
+
+func handleRebootServer(req request, dnsMode bool) response {
+	if dnsMode {
+		return response{OK: false, Error: "reboot_server is not supported in dns mode"}
+	}
+	var p rebootPayload
+	if err := json.Unmarshal(req.Payload, &p); err != nil {
+		return response{OK: false, Error: "invalid reboot_server payload"}
+	}
+	serverID := strings.TrimSpace(p.ServerID)
+	if serverID == "" {
+		return response{OK: false, Error: "server_id is required"}
+	}
+	return response{OK: true, Result: rebootResult{
+		ServerID: serverID,
+		ActionID: "ex-reboot-1",
+		Status:   "success",
+		Rebooted: true,
+	}}
+}
+
+func handleRotateIP(req request, dnsMode bool) response {
+	if dnsMode {
+		return response{OK: false, Error: "rotate_ip is not supported in dns mode"}
+	}
+	var p rotateIPPayload
+	if err := json.Unmarshal(req.Payload, &p); err != nil {
+		return response{OK: false, Error: "invalid rotate_ip payload"}
+	}
+	serverID := strings.TrimSpace(p.ServerID)
+	if serverID == "" {
+		return response{OK: false, Error: "server_id is required"}
+	}
+	family := strings.ToLower(strings.TrimSpace(p.Family))
+	if family == "" {
+		family = "ipv4"
+	}
+	oldIPID := strings.TrimSpace(p.PrimaryIPID)
+	var oldIP, newIP, newIPID string
+	switch family {
+	case "ipv4":
+		if oldIPID == "" {
+			oldIPID = "ex-ipv4-100"
+		}
+		oldIP = prevExampleIPv4
+		newIP = exampleIPv4
+		newIPID = "ex-ipv4-200"
+	case "ipv6":
+		if oldIPID == "" {
+			oldIPID = "ex-ipv6-100"
+		}
+		oldIP = prevExampleIPv6
+		newIP = exampleIPv6
+		newIPID = "ex-ipv6-200"
+	default:
+		return response{OK: false, Error: "family must be ipv4 or ipv6"}
+	}
+	return response{OK: true, Result: rotateIPResult{
+		OldIPID:        oldIPID,
+		OldIP:          oldIP,
+		NewIPID:        newIPID,
+		NewIP:          newIP,
+		Family:         family,
+		ServerID:       serverID,
+		StepsCompleted: []string{"allocate_ip", "assign_ip", "release_ip"},
+	}}
 }
 
 func handleUpdateRecords(req request, dnsMode bool) response {

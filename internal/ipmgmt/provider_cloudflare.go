@@ -74,6 +74,9 @@ func (p *CloudflareProvider) Capabilities() Capabilities {
 		CanAllocateIP:    false,
 		CanManageDNS:     true,
 		RequiresManualIP: false,
+		CanRotateIP:      false,
+		CanRebootServer:  false,
+		RotationFlow:     nil,
 	}
 }
 

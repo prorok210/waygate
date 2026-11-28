@@ -85,12 +85,18 @@ func TestRegistryBuiltinsAndPluginLifecycle(t *testing.T) {
 	assert.Equal(t, SourcePlugin, vmDesc.Source)
 	assert.Equal(t, CategoryVM, vmDesc.Category)
 	assert.True(t, vmDesc.Capabilities.CanAllocateIP)
+	assert.True(t, vmDesc.Capabilities.CanRotateIP)
+	assert.True(t, vmDesc.Capabilities.CanRebootServer)
+	assert.Equal(t, []string{"allocate_ip", "assign_ip", "release_ip"}, vmDesc.Capabilities.RotationFlow)
 
 	dnsDesc, ok := reg.GetDescriptor("example-dns")
 	require.True(t, ok)
 	assert.Equal(t, SourcePlugin, dnsDesc.Source)
 	assert.Equal(t, CategoryDNS, dnsDesc.Category)
 	assert.True(t, dnsDesc.Capabilities.CanManageDNS)
+	assert.False(t, dnsDesc.Capabilities.CanRotateIP)
+	assert.False(t, dnsDesc.Capabilities.CanRebootServer)
+	assert.Empty(t, dnsDesc.Capabilities.RotationFlow)
 
 	// Built-in NewProvider remains backwards compatible.
 	builtinMan, err := NewProvider(ProviderKindManual, nil)
@@ -126,6 +132,26 @@ func TestRegistryBuiltinsAndPluginLifecycle(t *testing.T) {
 
 	require.NoError(t, vmProv.AssignIP(ctx, AssignRequest{IPID: alloc.ID, IP: alloc.IP, ServerID: "srv-42"}))
 	require.NoError(t, vmProv.ReleaseIP(ctx, alloc.ID))
+
+	// Capabilities slice immutability and RebootServer / RotatePrimaryIP actions on example-vm.
+	vmCaps := vmProvAny.Capabilities()
+	vmCaps.RotationFlow[0] = "tampered"
+	assert.Equal(t, []string{"allocate_ip", "assign_ip", "release_ip"}, vmProvAny.Capabilities().RotationFlow)
+
+	rebooter, ok := vmProvAny.(ServerRebooter)
+	require.True(t, ok)
+	rbRes, err := rebooter.RebootServer(ctx, RebootServerRequest{ServerID: "srv-42"})
+	require.NoError(t, err)
+	assert.True(t, rbRes.Rebooted)
+	assert.Equal(t, "srv-42", rbRes.ServerID)
+	assert.Equal(t, "ex-reboot-1", rbRes.ActionID)
+
+	rotator, ok := vmProvAny.(PrimaryIPRotator)
+	require.True(t, ok)
+	rotRes, err := rotator.RotatePrimaryIP(ctx, RotatePrimaryIPRequest{Family: FamilyIPv4, ServerID: "srv-42"})
+	require.NoError(t, err)
+	assert.Equal(t, "203.0.113.200", rotRes.NewIP)
+	assert.Equal(t, "198.51.100.10", rotRes.OldIP)
 
 	// Real DNS plugin subprocess lifecycle: update_records.
 	dnsProvAny, err := reg.NewProvider("example-dns", map[string]string{
@@ -420,4 +446,216 @@ esac
 	_, err = vmProv.AllocateIP(ctx, AllocateRequest{Family: FamilyIPv6})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "exceeds")
+}
+
+func TestPluginV1CompatAndCapabilitiesValidation(t *testing.T) {
+	ctx := context.Background()
+
+	t.Run("v1 plugin omitting new capabilities defaults false and rejects reboot/rotate without exec", func(t *testing.T) {
+		dir := filepath.Join(t.TempDir(), "plugins")
+		require.NoError(t, os.MkdirAll(dir, 0o750))
+		marker := filepath.Join(t.TempDir(), "should-not-exist")
+		script := fmt.Sprintf(`#!/bin/sh
+read -r req
+case "$req" in
+  *'"action":"manifest"'*)
+    echo '{"ok":true,"result":{"protocol_version":1,"kind":"legacy-vm","category":"vm","display_name":"Legacy VM","capabilities":{"can_allocate_ip":true},"fields":[]}}'
+    ;;
+  *'"action":"validate"'*)
+    echo '{"ok":true,"result":{"valid":true}}'
+    ;;
+  *)
+    touch %q
+    echo '{"ok":false,"error":"unexpected action"}'
+    exit 1
+    ;;
+esac
+`, marker)
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "legacy-vm"), []byte(script), 0o750))
+
+		reg := NewRegistry()
+		require.NoError(t, reg.LoadPluginsDir(ctx, dir))
+		provAny, err := reg.NewProvider("legacy-vm", nil)
+		require.NoError(t, err)
+
+		caps := provAny.Capabilities()
+		assert.True(t, caps.CanAllocateIP)
+		assert.False(t, caps.CanRotateIP)
+		assert.False(t, caps.CanRebootServer)
+		assert.Empty(t, caps.RotationFlow)
+
+		rebooter, ok := provAny.(ServerRebooter)
+		require.True(t, ok)
+		_, err = rebooter.RebootServer(ctx, RebootServerRequest{ServerID: "srv-1"})
+		require.ErrorIs(t, err, ErrUnsupported)
+		require.ErrorIs(t, err, ErrInvalidConfig)
+
+		rotator, ok := provAny.(PrimaryIPRotator)
+		require.True(t, ok)
+		_, err = rotator.RotatePrimaryIP(ctx, RotatePrimaryIPRequest{ServerID: "srv-1"})
+		require.ErrorIs(t, err, ErrUnsupported)
+		require.ErrorIs(t, err, ErrInvalidConfig)
+
+		_, statErr := os.Stat(marker)
+		assert.True(t, os.IsNotExist(statErr), "unsupported plugin actions must not spawn subprocess")
+	})
+
+	t.Run("rejects invalid dns capabilities and bad rotation_flow", func(t *testing.T) {
+		badManifests := []string{
+			`{"ok":true,"result":{"protocol_version":1,"kind":"bad-dns-rb","category":"dns","display_name":"Bad DNS","capabilities":{"can_manage_dns":true,"can_reboot_server":true},"fields":[]}}`,
+			`{"ok":true,"result":{"protocol_version":1,"kind":"bad-dns-rot","category":"dns","display_name":"Bad DNS","capabilities":{"can_manage_dns":true,"can_rotate_ip":true},"fields":[]}}`,
+			`{"ok":true,"result":{"protocol_version":1,"kind":"bad-dns-flow","category":"dns","display_name":"Bad DNS","capabilities":{"can_manage_dns":true,"rotation_flow":["step1"]},"fields":[]}}`,
+			`{"ok":true,"result":{"protocol_version":1,"kind":"bad-vm-flow-nocap","category":"vm","display_name":"Bad VM","capabilities":{"can_allocate_ip":true,"rotation_flow":["step1"]},"fields":[]}}`,
+			`{"ok":true,"result":{"protocol_version":1,"kind":"bad-vm-flow-empty","category":"vm","display_name":"Bad VM","capabilities":{"can_allocate_ip":true,"can_rotate_ip":true,"rotation_flow":["   "]},"fields":[]}}`,
+			`{"ok":true,"result":{"protocol_version":1,"kind":"bad-vm-flow-ctrl","category":"vm","display_name":"Bad VM","capabilities":{"can_allocate_ip":true,"can_rotate_ip":true,"rotation_flow":["step\u0007"]},"fields":[]}}`,
+		}
+		for i, payload := range badManifests {
+			dir := filepath.Join(t.TempDir(), "plugins")
+			require.NoError(t, os.MkdirAll(dir, 0o750))
+			script := "#!/bin/sh\necho '" + payload + "'\n"
+			require.NoError(t, os.WriteFile(filepath.Join(dir, fmt.Sprintf("bad-%d", i)), []byte(script), 0o750))
+			err := NewRegistry().LoadPluginsDir(ctx, dir)
+			require.ErrorIs(t, err, ErrInvalidConfig, "manifest %d should be rejected", i)
+		}
+	})
+
+	t.Run("reboot_server scrubs secrets, kills timed out pgid, and rotate_ip rejects private IP", func(t *testing.T) {
+		dir := filepath.Join(t.TempDir(), "plugins")
+		require.NoError(t, os.MkdirAll(dir, 0o750))
+		pidFile := filepath.Join(t.TempDir(), "rb.pid")
+
+		script := fmt.Sprintf(`#!/bin/sh
+read -r req
+case "$req" in
+  *'"action":"manifest"'*)
+    echo '{"ok":true,"result":{"protocol_version":1,"kind":"adv-vm","category":"vm","display_name":"Adv VM","capabilities":{"can_allocate_ip":true,"can_rotate_ip":true,"can_reboot_server":true,"rotation_flow":["step1"]},"fields":[{"key":"api_token","label":"Token","type":"password","secret":true,"required":true}]}}'
+    ;;
+  *'"action":"validate"'*)
+    echo '{"ok":true,"result":{"valid":true}}'
+    ;;
+  *'"action":"reboot_server"'*)
+    if echo "$req" | grep -q 'srv-leak'; then
+      echo 'stderr leak tok-rb-secret-123' >&2
+      echo '{"ok":false,"error":"reboot error tok-rb-secret-123"}'
+      exit 1
+    fi
+    sleep 30 &
+    echo $! > %q
+    wait
+    ;;
+  *'"action":"rotate_ip"'*)
+    echo '{"ok":true,"result":{"old_ip_id":"ip-1","new_ip_id":"ip-2","new_ip":"10.250.0.5","family":"ipv4","server_id":"srv-1"}}'
+    ;;
+esac
+`, pidFile)
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "adv-vm"), []byte(script), 0o750))
+
+		reg := NewRegistry()
+		require.NoError(t, reg.LoadPluginsDir(ctx, dir))
+
+		provAny, err := reg.NewProvider("adv-vm", map[string]string{"api_token": "tok-rb-secret-123"}, WithTimeout(250*time.Millisecond))
+		require.NoError(t, err)
+
+		rebooter, ok := provAny.(ServerRebooter)
+		require.True(t, ok)
+
+		// Secret scrubbed on reboot error.
+		_, err = rebooter.RebootServer(ctx, RebootServerRequest{ServerID: "srv-leak"})
+		require.Error(t, err)
+		assert.NotContains(t, err.Error(), "tok-rb-secret-123")
+		assert.Contains(t, err.Error(), "[REDACTED]")
+
+		// Timeout kills child pgid.
+		rbCtx, cancel := context.WithTimeout(ctx, 300*time.Millisecond)
+		defer cancel()
+		_, err = rebooter.RebootServer(rbCtx, RebootServerRequest{ServerID: "srv-slow"})
+		require.Error(t, err)
+
+		require.FileExists(t, pidFile)
+		rawPID, readErr := os.ReadFile(pidFile)
+		require.NoError(t, readErr)
+		pid, parseErr := strconv.Atoi(strings.TrimSpace(string(rawPID)))
+		require.NoError(t, parseErr)
+		assert.Eventually(t, func() bool {
+			return syscall.Kill(pid, 0) != nil
+		}, 2*time.Second, 25*time.Millisecond)
+
+		// rotate_ip returning private IP rejected fail-closed.
+		rotator, ok := provAny.(PrimaryIPRotator)
+		require.True(t, ok)
+		_, err = rotator.RotatePrimaryIP(ctx, RotatePrimaryIPRequest{Family: FamilyIPv4, ServerID: "srv-1"})
+		require.ErrorIs(t, err, ErrInvalidIP)
+	})
+
+	t.Run("validatePluginRotateResult rejects control chars in old_ip and clears invalid old_ip, and RebootServer fails on error/failed status", func(t *testing.T) {
+		dir := filepath.Join(t.TempDir(), "plugins")
+		require.NoError(t, os.MkdirAll(dir, 0o750))
+
+		script := `#!/bin/sh
+read -r req
+case "$req" in
+  *'"action":"manifest"'*)
+    echo '{"ok":true,"result":{"protocol_version":1,"kind":"edge-vm","category":"vm","display_name":"Edge VM","capabilities":{"can_allocate_ip":true,"can_rotate_ip":true,"can_reboot_server":true,"rotation_flow":["step1"]},"fields":[]}}'
+    ;;
+  *'"action":"validate"'*)
+    echo '{"ok":true,"result":{"valid":true}}'
+    ;;
+  *'"action":"reboot_server"'*)
+    if echo "$req" | grep -q 'srv-status-error'; then
+      echo '{"ok":true,"result":{"server_id":"srv-status-error","action_id":"act-1","status":"error","rebooted":false}}'
+    elif echo "$req" | grep -q 'srv-status-failed'; then
+      echo '{"ok":true,"result":{"server_id":"srv-status-failed","action_id":"act-2","status":"FAILED","rebooted":false}}'
+    else
+      echo '{"ok":true,"result":{"server_id":"srv-status-running","action_id":"act-3","status":"running","rebooted":false}}'
+    fi
+    ;;
+  *'"action":"rotate_ip"'*)
+    if echo "$req" | grep -q 'srv-old-ctrl'; then
+      printf '{"ok":true,"result":{"old_ip_id":"ip-1","old_ip":"198.51.100.10\\nFAKE_AUDIT_LINE","new_ip_id":"ip-2","new_ip":"203.0.113.200","family":"ipv4","server_id":"srv-old-ctrl"}}\n'
+    else
+      echo '{"ok":true,"result":{"old_ip_id":"ip-1","old_ip":"10.250.0.5","new_ip_id":"ip-2","new_ip":"203.0.113.200","family":"ipv4","server_id":"srv-old-priv"}}'
+    fi
+    ;;
+esac
+`
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "edge-vm"), []byte(script), 0o750))
+
+		reg := NewRegistry()
+		require.NoError(t, reg.LoadPluginsDir(ctx, dir))
+		provAny, err := reg.NewProvider("edge-vm", nil)
+		require.NoError(t, err)
+
+		rotator, ok := provAny.(PrimaryIPRotator)
+		require.True(t, ok)
+
+		// Control characters in old_ip must be rejected fail-closed.
+		_, err = rotator.RotatePrimaryIP(ctx, RotatePrimaryIPRequest{Family: FamilyIPv4, ServerID: "srv-old-ctrl"})
+		require.ErrorIs(t, err, ErrInvalidConfig)
+		assert.Contains(t, err.Error(), "control characters")
+
+		// Non-public / invalid old_ip without control chars must be cleared rather than leaked.
+		resPrivOld, err := rotator.RotatePrimaryIP(ctx, RotatePrimaryIPRequest{Family: FamilyIPv4, ServerID: "srv-old-priv"})
+		require.NoError(t, err)
+		assert.Equal(t, "203.0.113.200", resPrivOld.NewIP)
+		assert.Empty(t, resPrivOld.OldIP)
+
+		// RebootServer must fail closed on status="error" or "failed" when rebooted=false, even with action_id set.
+		rebooter, ok := provAny.(ServerRebooter)
+		require.True(t, ok)
+
+		_, err = rebooter.RebootServer(ctx, RebootServerRequest{ServerID: "srv-status-error"})
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "failed with status")
+
+		_, err = rebooter.RebootServer(ctx, RebootServerRequest{ServerID: "srv-status-failed"})
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "failed with status")
+
+		// Non-error async status with action_id remains accepted.
+		rbRunning, err := rebooter.RebootServer(ctx, RebootServerRequest{ServerID: "srv-status-running"})
+		require.NoError(t, err)
+		assert.Equal(t, "act-3", rbRunning.ActionID)
+		assert.Equal(t, "running", rbRunning.Status)
+		assert.False(t, rbRunning.Rebooted)
+	})
 }

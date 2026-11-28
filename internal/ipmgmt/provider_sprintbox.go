@@ -137,6 +137,9 @@ func (p *SprintboxProvider) Capabilities() Capabilities {
 		CanAllocateIP:    true,
 		CanManageDNS:     false,
 		RequiresManualIP: false,
+		CanRotateIP:      false,
+		CanRebootServer:  false,
+		RotationFlow:     nil,
 	}
 }
 

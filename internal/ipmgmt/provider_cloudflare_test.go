@@ -109,6 +109,9 @@ func TestCloudflareProvider_UpdateCreateDeleteAndRollbackCapture(t *testing.T) {
 	assert.Equal(t, ProviderKindCloudflare, prov.Kind())
 	assert.True(t, prov.Capabilities().CanManageDNS)
 	assert.False(t, prov.Capabilities().CanAllocateIP)
+	assert.False(t, prov.Capabilities().CanRotateIP)
+	assert.False(t, prov.Capabilities().CanRebootServer)
+	assert.Empty(t, prov.Capabilities().RotationFlow)
 
 	cfProv, ok := prov.(*CloudflareProvider)
 	require.True(t, ok)

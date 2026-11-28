@@ -4,6 +4,7 @@ package ipmgmt
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -32,6 +33,8 @@ var (
 	ErrInvalidConfig = errors.New("invalid configuration")
 	// ErrNotFound indicates a requested resource was not found.
 	ErrNotFound = errors.New("resource not found")
+	// ErrUnsupported indicates a provider does not support the requested operation.
+	ErrUnsupported = errors.New("operation not supported by provider")
 )
 
 var forbiddenPrefixes = []netip.Prefix{
@@ -461,6 +464,50 @@ func sanitizeError(err error, secrets ...string) error {
 		msg = "sanitized error"
 	}
 	return errors.New(msg)
+}
+
+// sanitizeErrorPreservingSentinels scrubs secrets from err while preserving
+// wrapped sentinel errors (ErrUnsupported, ErrInvalidConfig, ErrInvalidIP,
+// ErrNotFound, context.Canceled, context.DeadlineExceeded).
+func sanitizeErrorPreservingSentinels(err error, secrets ...string) error {
+	if err == nil {
+		return nil
+	}
+	raw := err.Error()
+	scrubbed := sanitizeString(raw, secrets...)
+	if scrubbed == "" {
+		scrubbed = "sanitized error"
+	}
+	// If scrubbing did not change the message (no secrets and no CR/LF), keep original chain intact.
+	if scrubbed == raw {
+		return err
+	}
+	known := []error{
+		ErrUnsupported,
+		ErrInvalidConfig,
+		ErrInvalidIP,
+		ErrNotFound,
+		context.Canceled,
+		context.DeadlineExceeded,
+	}
+	var matched []error
+	for _, s := range known {
+		if errors.Is(err, s) {
+			matched = append(matched, s)
+		}
+	}
+	if len(matched) == 0 {
+		return errors.New(scrubbed)
+	}
+	args := make([]any, 0, len(matched)+1)
+	formatParts := make([]string, 0, len(matched)+1)
+	for _, s := range matched {
+		formatParts = append(formatParts, "%w")
+		args = append(args, s)
+	}
+	formatParts = append(formatParts, "%s")
+	args = append(args, scrubbed)
+	return fmt.Errorf(strings.Join(formatParts, ": "), args...)
 }
 
 // decodeStrictJSON decodes a single JSON object into dst with DisallowUnknownFields

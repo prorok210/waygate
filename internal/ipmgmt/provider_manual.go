@@ -43,6 +43,9 @@ func (p *ManualProvider) Capabilities() Capabilities {
 		CanAllocateIP:    false,
 		CanManageDNS:     false,
 		RequiresManualIP: true,
+		CanRotateIP:      false,
+		CanRebootServer:  false,
+		RotationFlow:     nil,
 	}
 }
 
