@@ -118,11 +118,18 @@ type ProbeUpstreamResponse struct {
 	Error      string `json:"error,omitempty"`
 }
 
+// Transit probe mode values for ProbeTransitRequest.Mode.
+const (
+	TransitProbeModeTLS = "tls"
+	TransitProbeModeTCP = "tcp"
+)
+
 // ProbeTransitRequest is sent to POST /agent/v1/probe/transit.
 type ProbeTransitRequest struct {
 	TargetIP           string            `json:"target_ip"`
 	Port               int               `json:"port"`
 	SNI                string            `json:"sni"`
+	Mode               string            `json:"mode,omitempty"`
 	TimeoutSec         int               `json:"timeout_sec,omitempty"`
 	DialerOutboundJSON json.RawMessage   `json:"dialer_outbound_json,omitempty"`
 	DialerChainJSON    []json.RawMessage `json:"dialer_chain_json,omitempty"`

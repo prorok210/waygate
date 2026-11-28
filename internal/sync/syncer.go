@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/prorok210/waygate/internal/crypto"
+	"github.com/prorok210/waygate/internal/ipmgmt"
 	"github.com/prorok210/waygate/internal/metrics"
 	"github.com/prorok210/waygate/internal/proto"
 	"github.com/prorok210/waygate/internal/store"
@@ -942,8 +943,32 @@ func (s *ClusterSyncer) ProbeTransitEdgeWithDialers(
 	sni string,
 	dialers []json.RawMessage,
 ) (*proto.ProbeTransitResponse, error) {
+	return s.ProbeTransitEdgeWithMode(ctx, fromNode, targetIP, port, sni, "", dialers)
+}
+
+// ProbeTransitEdgeWithMode asks fromNode's agent to probe targetIP:port in the
+// specified mode ("" / "tls" or "tcp"), optionally dialing through ordered
+// gateway outbound(s) in dialers ([G1, ..., Gk]) when in TLS mode.
+func (s *ClusterSyncer) ProbeTransitEdgeWithMode(
+	ctx context.Context,
+	fromNode store.Node,
+	targetIP string,
+	port int,
+	sni string,
+	mode string,
+	dialers []json.RawMessage,
+) (*proto.ProbeTransitResponse, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
+	}
+	switch mode {
+	case "", proto.TransitProbeModeTLS:
+	case proto.TransitProbeModeTCP:
+		if len(dialers) > 0 {
+			return nil, fmt.Errorf("%w: dialers are not supported in tcp transit probe mode", ErrInvalidConfig)
+		}
+	default:
+		return nil, fmt.Errorf("%w: unsupported transit probe mode %q", ErrInvalidConfig, mode)
 	}
 	var cleanDialers []json.RawMessage
 	if len(dialers) > 0 {
@@ -975,6 +1000,7 @@ func (s *ClusterSyncer) ProbeTransitEdgeWithDialers(
 		TargetIP:   targetIP,
 		Port:       port,
 		SNI:        sni,
+		Mode:       mode,
 		TimeoutSec: timeoutSec,
 	}
 	if len(cleanDialers) == 1 {
@@ -1219,6 +1245,7 @@ type transitProbeTarget struct {
 	IP          string
 	Port        int
 	SNI         string
+	Mode        string
 	DialerChain []json.RawMessage
 }
 
@@ -1306,19 +1333,24 @@ func checkGraphNodeInbounds(nodeID int64, chains []store.Chain, activeInbounds [
 
 func hasEntryInboundForPort(activeInbounds []string, entryPort int) bool {
 	if entryPort == 0 {
-		return slices.Contains(activeInbounds, "client-v4") || slices.Contains(activeInbounds, "client-v6")
+		return slices.Contains(activeInbounds, "client") ||
+			slices.Contains(activeInbounds, "client-v4") ||
+			slices.Contains(activeInbounds, "client-v6")
 	}
+	dual := fmt.Sprintf("client-p%d", entryPort)
 	v4 := fmt.Sprintf("client-p%d-v4", entryPort)
 	v6 := fmt.Sprintf("client-p%d-v6", entryPort)
-	return slices.Contains(activeInbounds, v4) || slices.Contains(activeInbounds, v6)
+	return slices.Contains(activeInbounds, dual) ||
+		slices.Contains(activeInbounds, v4) ||
+		slices.Contains(activeInbounds, v6)
 }
 
 func hasTransitInboundForFamily(activeInbounds []string, family string) bool {
 	switch family {
 	case "", xray.TransitFamilyIPv4:
-		return slices.Contains(activeInbounds, "transit-v4")
+		return slices.Contains(activeInbounds, "transit") || slices.Contains(activeInbounds, "transit-v4")
 	case xray.TransitFamilyIPv6:
-		return slices.Contains(activeInbounds, "transit-v6")
+		return slices.Contains(activeInbounds, "transit") || slices.Contains(activeInbounds, "transit-v6")
 	case xray.TransitFamilyWG0:
 		return slices.Contains(activeInbounds, "transit-wg")
 	default:
@@ -1533,11 +1565,11 @@ func buildHopProbeTarget(nextNode store.Node, family string) (transitProbeTarget
 
 	switch family {
 	case xray.TransitFamilyWG0:
-		// wg0 transit uses security:"none" on private WireGuard overlay IPs; skip TLS REALITY SNI probe.
-		if strings.TrimSpace(nextNode.WGIP) == "" {
+		ip := strings.TrimSpace(nextNode.WGIP)
+		if ip == "" {
 			return transitProbeTarget{}, false, false
 		}
-		return transitProbeTarget{}, false, true
+		return transitProbeTarget{IP: ip, Port: transitPort, Mode: proto.TransitProbeModeTCP}, true, true
 	case xray.TransitFamilyIPv4:
 		ip := strings.TrimSpace(nextNode.PublicIPv4)
 		sni := strings.TrimSpace(nextNode.RealitySNI)
@@ -1562,6 +1594,7 @@ func buildTransitProbeRequest(t transitProbeTarget, timeoutSec int) proto.ProbeT
 		TargetIP:   t.IP,
 		Port:       t.Port,
 		SNI:        t.SNI,
+		Mode:       t.Mode,
 		TimeoutSec: timeoutSec,
 	}
 	if len(t.DialerChain) == 1 {
@@ -1665,8 +1698,88 @@ func resolveCertExpiryDays(health *proto.HealthResponse, factory AgentClientFact
 	return minDays
 }
 
+type ipHealthStore interface {
+	ListChainsUsingNode(ctx context.Context, nodeID int64, enabledOnly bool) ([]store.Chain, error)
+	ListIPChecks(ctx context.Context, nodeID int64, limit int) ([]store.IPCheck, error)
+}
+
+type activeIPCheckKey struct {
+	ip     string
+	family string
+	port   int
+}
+
+// ResolveNodeProbePorts returns the deduplicated sorted public entry ports that
+// nodeID exposes across enabled, non-blackhole chains where it serves as hop 0.
+// Chains with entry_port == 0 map to ipmgmt.DefaultProbePort (443) even when the
+// node uses exit_sni_mux, never DirectPort (8443) or TransitPort (8444).
+func ResolveNodeProbePorts(nodeID int64, chains []store.Chain) []int {
+	if nodeID <= 0 || len(chains) == 0 {
+		return nil
+	}
+	seen := make(map[int]struct{})
+	var ports []int
+	for _, c := range chains {
+		port, ok := resolveChainEntryProbePort(c, nodeID)
+		if !ok {
+			continue
+		}
+		if _, exists := seen[port]; exists {
+			continue
+		}
+		seen[port] = struct{}{}
+		ports = append(ports, port)
+	}
+	if len(ports) == 0 {
+		return nil
+	}
+	sort.Ints(ports)
+	return ports
+}
+
+func resolveChainEntryProbePort(c store.Chain, nodeID int64) (int, bool) {
+	if !c.Enabled || strings.EqualFold(strings.TrimSpace(c.EgressMode), xray.ChainModeBlackhole) {
+		return 0, false
+	}
+	isEntry := false
+	for _, h := range c.Hops {
+		if h.HopOrder == 0 && h.IsNode() && h.NodeIDValue() == nodeID {
+			isEntry = true
+			break
+		}
+	}
+	if !isEntry {
+		return 0, false
+	}
+	port := c.EntryPort
+	if port == 0 {
+		port = ipmgmt.DefaultProbePort
+	}
+	if port < 1 || port > 65535 {
+		return 0, false
+	}
+	return port, true
+}
+
+// IsNodeIPHealthy evaluates whether all active (canonical IP, family, entry port)
+// pairs on node have passing latest IP check results. Idle, transit-only,
+// disabled/blackhole-only, or unconfigured-IP nodes return true.
+func IsNodeIPHealthy(ctx context.Context, st *store.Store, node *store.Node) bool {
+	if st == nil {
+		return true
+	}
+	return evaluateIPHealthyWithStore(ctx, st, node)
+}
+
 func (s *ClusterSyncer) evaluateIPHealthy(ctx context.Context, node *store.Node) bool {
-	if node == nil {
+	if s == nil || s.store == nil {
+		return true
+	}
+	return evaluateIPHealthyWithStore(ctx, s.store, node)
+}
+
+func evaluateIPHealthyWithStore(ctx context.Context, st ipHealthStore, node *store.Node) bool {
+	if st == nil || node == nil {
 		return true
 	}
 	activeV4, hasV4 := parseCanonicalIP(node.PublicIPv4)
@@ -1674,19 +1787,60 @@ func (s *ClusterSyncer) evaluateIPHealthy(ctx context.Context, node *store.Node)
 	if !hasV4 && !hasV6 {
 		return true
 	}
-	checks, err := s.store.GetLatestIPChecks(ctx, node.ID)
+
+	var activePorts map[int]struct{}
+	if chains, err := st.ListChainsUsingNode(ctx, node.ID, true); err == nil {
+		ports := ResolveNodeProbePorts(node.ID, chains)
+		if len(ports) == 0 {
+			return true
+		}
+		activePorts = make(map[int]struct{}, len(ports))
+		for _, port := range ports {
+			activePorts[port] = struct{}{}
+		}
+	}
+
+	checks, err := st.ListIPChecks(ctx, node.ID, max(len(activePorts)*20, 200))
 	if err != nil || len(checks) == 0 {
 		return true
 	}
+	return !hasFailingActiveIPCheck(checks, activeV4, hasV4, activeV6, hasV6, activePorts)
+}
+
+func hasFailingActiveIPCheck(
+	checks []store.IPCheck,
+	activeV4 netip.Addr,
+	hasV4 bool,
+	activeV6 netip.Addr,
+	hasV6 bool,
+	activePorts map[int]struct{},
+) bool {
+	latestByKey := make(map[activeIPCheckKey]store.IPCheck)
 	for _, c := range checks {
-		if !ipCheckMatchesActiveNodeIP(c, activeV4, hasV4, activeV6, hasV6) {
+		checkIP, fam, ok := canonicalActiveIPCheckIdentity(c, activeV4, hasV4, activeV6, hasV6)
+		if !ok {
 			continue
 		}
-		if !c.OK {
-			return false
+		if activePorts != nil {
+			if _, active := activePorts[c.Port]; !active {
+				continue
+			}
+		}
+		key := activeIPCheckKey{
+			ip:     checkIP.String(),
+			family: fam,
+			port:   c.Port,
+		}
+		if cur, exists := latestByKey[key]; !exists || isNewerIPCheck(c, cur) {
+			latestByKey[key] = c
 		}
 	}
-	return true
+	for _, latest := range latestByKey {
+		if !latest.OK {
+			return true
+		}
+	}
+	return false
 }
 
 func parseCanonicalIP(raw string) (netip.Addr, bool) {
@@ -1701,22 +1855,47 @@ func parseCanonicalIP(raw string) (netip.Addr, bool) {
 	return addr.Unmap(), true
 }
 
-func ipCheckMatchesActiveNodeIP(c store.IPCheck, activeV4 netip.Addr, hasV4 bool, activeV6 netip.Addr, hasV6 bool) bool {
+func canonicalActiveIPCheckIdentity(
+	c store.IPCheck,
+	activeV4 netip.Addr,
+	hasV4 bool,
+	activeV6 netip.Addr,
+	hasV6 bool,
+) (netip.Addr, string, bool) {
 	checkIP, ok := parseCanonicalIP(c.IP)
 	if !ok {
-		return false
+		return netip.Addr{}, "", false
 	}
 	fam := strings.ToLower(strings.TrimSpace(c.Family))
 	switch fam {
-	case "ipv4":
-		return hasV4 && checkIP == activeV4
-	case "ipv6":
-		return hasV6 && checkIP == activeV6
+	case ipmgmt.FamilyIPv4:
+		if hasV4 && checkIP == activeV4 {
+			return checkIP, fam, true
+		}
+		return netip.Addr{}, "", false
+	case ipmgmt.FamilyIPv6:
+		if hasV6 && checkIP == activeV6 {
+			return checkIP, fam, true
+		}
+		return netip.Addr{}, "", false
 	case "":
-		return (hasV4 && checkIP == activeV4) || (hasV6 && checkIP == activeV6)
+		if hasV4 && checkIP == activeV4 {
+			return checkIP, ipmgmt.FamilyIPv4, true
+		}
+		if hasV6 && checkIP == activeV6 {
+			return checkIP, ipmgmt.FamilyIPv6, true
+		}
+		return netip.Addr{}, "", false
 	default:
-		return false
+		return netip.Addr{}, "", false
 	}
+}
+
+func isNewerIPCheck(candidate, current store.IPCheck) bool {
+	if !candidate.CheckedAt.Equal(current.CheckedAt) {
+		return candidate.CheckedAt.After(current.CheckedAt)
+	}
+	return candidate.ID > current.ID
 }
 
 // canonicalWireConfig normalizes raw Xray JSON to the exact compact wire encoding

@@ -230,11 +230,14 @@ func TestValidateExternalDestStrictFailClosed(t *testing.T) {
 	state.Nodes[1].RealityDest = "www.example.com:443"
 	cfg, err := BuildNodeConfig(state, "node-entry-2")
 	require.NoError(t, err, "BuildNodeConfig(external valid)")
+	foundClient := false
 	for _, inb := range cfg.Inbounds {
-		if inb.Tag == "client-p4443-v4" {
+		if inb.Tag == "client-p4443" {
+			foundClient = true
 			assert.Equal(t, "www.example.com:443", inb.StreamSettings.RealitySettings.Dest)
 		}
 	}
+	require.True(t, foundClient, "expected client-p4443 inbound in node-entry-2 config")
 }
 
 func TestConfigSafetyRejections(t *testing.T) {
@@ -669,17 +672,17 @@ func TestClientTransportVisionAndXHTTP(t *testing.T) {
 	for _, inb := range entryCfg.Inbounds {
 		inboundsByTag[inb.Tag] = inb
 	}
-	for _, tag := range []string{"client-p4443-v4", "client-p4443-v6"} {
+	assert.NotContains(t, inboundsByTag, "client-p4443-v4")
+	assert.NotContains(t, inboundsByTag, "client-p4443-v6")
+	for _, tag := range []string{"client-p4443"} {
 		inb, ok := inboundsByTag[tag]
 		require.Truef(t, ok, "missing entry vision inbound %q", tag)
+		assert.Equal(t, "::", inb.Listen)
+		assert.Nil(t, inb.StreamSettings.Sockopt)
 		assert.Equal(t, "tcp", inb.StreamSettings.Network)
 		assert.Nil(t, inb.StreamSettings.XHTTPSettings)
 		assert.Equal(t, "reality", inb.StreamSettings.Security)
 		assert.NotNil(t, inb.StreamSettings.RealitySettings)
-		if strings.HasSuffix(tag, "-v6") {
-			require.NotNil(t, inb.StreamSettings.Sockopt)
-			assert.True(t, inb.StreamSettings.Sockopt.V6Only)
-		}
 		clients := requireVLESSClients(t, inb)
 		assert.NotEmptyf(t, clients, "%s expected >= 1 client", tag)
 		for _, c := range clients {

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net"
 	"net/netip"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -82,7 +83,9 @@ type MonitoredNode struct {
 	Name       string
 	PublicIPv4 string
 	PublicIPv6 string
-	Port       int    // defaults to DefaultProbePort (443) when 0
+	Port       int    // defaults to DefaultProbePort (443) when 0 and !ChainAware
+	Ports      []int  // chain-aware public probe ports (used when ChainAware == true)
+	ChainAware bool   // when true, probe only deduplicated valid ports in Ports (0 targets if empty)
 	SNI        string // REALITY / TLS SNI (optional; empty performs TCP-only probe)
 	Enabled    bool
 }
@@ -267,6 +270,31 @@ func tlsVersionName(v uint16) string {
 type ipFailureKey struct {
 	nodeID int64
 	ip     string
+	port   int
+}
+
+type nodeIPKey struct {
+	nodeID int64
+	ip     string
+}
+
+type targetEpoch struct {
+	key      ipFailureKey
+	valid    bool
+	nodeEp   uint64
+	ipEp     uint64
+	targetEp uint64
+}
+
+func normalizeMonitorIP(raw string) string {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return ""
+	}
+	if addr, err := netip.ParseAddr(trimmed); err == nil && addr.IsValid() && addr.Zone() == "" {
+		return addr.Unmap().String()
+	}
+	return trimmed
 }
 
 type ipFailureState struct {
@@ -294,8 +322,12 @@ type Monitor struct {
 	failureThreshold int
 	concurrency      int
 
-	mu       sync.Mutex
-	failures map[ipFailureKey]*ipFailureState
+	mu            sync.Mutex
+	failures      map[ipFailureKey]*ipFailureState
+	nodeEpoch     map[int64]uint64
+	ipEpoch       map[nodeIPKey]uint64
+	targetEpoch   map[ipFailureKey]uint64
+	activeTargets map[int64]map[ipFailureKey]struct{}
 }
 
 // NewMonitor constructs a Monitor with fail-closed validation.
@@ -323,33 +355,202 @@ func NewMonitor(cfg MonitorConfig) (*Monitor, error) {
 		failureThreshold: threshold,
 		concurrency:      concurrency,
 		failures:         make(map[ipFailureKey]*ipFailureState),
+		nodeEpoch:        make(map[int64]uint64),
+		ipEpoch:          make(map[nodeIPKey]uint64),
+		targetEpoch:      make(map[ipFailureKey]uint64),
+		activeTargets:    make(map[int64]map[ipFailureKey]struct{}),
 	}, nil
 }
 
-// ConsecutiveFailures returns the current consecutive failure count for (nodeID, ip).
+// ConsecutiveFailures returns the maximum consecutive failure count across probed ports for (nodeID, ip).
 func (m *Monitor) ConsecutiveFailures(nodeID int64, ip string) int {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	st, ok := m.failures[ipFailureKey{nodeID: nodeID, ip: strings.TrimSpace(ip)}]
-	if !ok {
+	canon := normalizeMonitorIP(ip)
+	if canon == "" {
 		return 0
 	}
-	return st.consecutiveFailures
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	maxFailures := 0
+	for k, st := range m.failures {
+		if k.nodeID == nodeID && k.ip == canon && st.consecutiveFailures > maxFailures {
+			maxFailures = st.consecutiveFailures
+		}
+	}
+	return maxFailures
 }
 
-// IsDegraded reports whether (nodeID, ip) is currently in a degraded state.
+// IsDegraded reports whether (nodeID, ip) is currently in a degraded state on any probed port.
 func (m *Monitor) IsDegraded(nodeID int64, ip string) bool {
+	canon := normalizeMonitorIP(ip)
+	if canon == "" {
+		return false
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	st, ok := m.failures[ipFailureKey{nodeID: nodeID, ip: strings.TrimSpace(ip)}]
-	return ok && st.degraded
+	for k, st := range m.failures {
+		if k.nodeID == nodeID && k.ip == canon && st.degraded {
+			return true
+		}
+	}
+	return false
 }
 
-// ResetTarget clears tracked failure state for a retired (nodeID, ip) pair.
+// ResetTarget clears tracked failure state across all ports for a retired (nodeID, ip) pair
+// and fences any in-flight probes for that target.
 func (m *Monitor) ResetTarget(nodeID int64, ip string) {
+	canon := normalizeMonitorIP(ip)
+	if canon == "" {
+		return
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	delete(m.failures, ipFailureKey{nodeID: nodeID, ip: strings.TrimSpace(ip)})
+	for k := range m.failures {
+		if k.nodeID == nodeID && k.ip == canon {
+			delete(m.failures, k)
+		}
+	}
+	m.ipEpoch[nodeIPKey{nodeID: nodeID, ip: canon}]++
+}
+
+// ResetNode clears all tracked failure state across all IPs and ports for nodeID
+// and fences any in-flight probes for that node.
+func (m *Monitor) ResetNode(nodeID int64) {
+	if nodeID <= 0 {
+		return
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for k := range m.failures {
+		if k.nodeID == nodeID {
+			delete(m.failures, k)
+		}
+	}
+	m.nodeEpoch[nodeID]++
+}
+
+// ReconcileTargets prunes retired (nodeID, ip, port) entries and 0-target/disabled nodes
+// for the provided nodeIDs without performing network probes. Nodes absent from the
+// provided slice are left untouched.
+func (m *Monitor) ReconcileTargets(nodes []MonitoredNode) {
+	targets := buildProbeTargets(nodes)
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.reconcileFailuresLocked(nodes, targets)
+}
+
+func targetKeyFromProbeTarget(tgt ProbeTarget) (ipFailureKey, bool) {
+	ip := normalizeMonitorIP(tgt.IP)
+	if tgt.NodeID <= 0 || ip == "" {
+		return ipFailureKey{}, false
+	}
+	port := tgt.Port
+	if port == 0 {
+		port = DefaultProbePort
+	}
+	return ipFailureKey{
+		nodeID: tgt.NodeID,
+		ip:     ip,
+		port:   port,
+	}, true
+}
+
+func (m *Monitor) reconcileFailuresLocked(nodes []MonitoredNode, targets []ProbeTarget) {
+	if len(nodes) == 0 {
+		return
+	}
+	managedNodes := make(map[int64]struct{}, len(nodes))
+	for _, n := range nodes {
+		if n.ID > 0 {
+			managedNodes[n.ID] = struct{}{}
+		}
+	}
+	if len(managedNodes) == 0 {
+		return
+	}
+
+	activeByNode := make(map[int64]map[ipFailureKey]struct{}, len(managedNodes))
+	for _, tgt := range targets {
+		k, ok := targetKeyFromProbeTarget(tgt)
+		if !ok {
+			continue
+		}
+		nodeSet := activeByNode[k.nodeID]
+		if nodeSet == nil {
+			nodeSet = make(map[ipFailureKey]struct{})
+			activeByNode[k.nodeID] = nodeSet
+		}
+		nodeSet[k] = struct{}{}
+	}
+
+	for k := range m.failures {
+		if _, managed := managedNodes[k.nodeID]; !managed {
+			continue
+		}
+		if _, active := activeByNode[k.nodeID][k]; !active {
+			delete(m.failures, k)
+		}
+	}
+
+	for nodeID := range managedNodes {
+		prevSet := m.activeTargets[nodeID]
+		nextSet := activeByNode[nodeID]
+		for k := range prevSet {
+			if _, stillActive := nextSet[k]; !stillActive {
+				m.targetEpoch[k]++
+			}
+		}
+		if len(nextSet) == 0 {
+			delete(m.activeTargets, nodeID)
+		} else {
+			m.activeTargets[nodeID] = nextSet
+		}
+	}
+}
+
+func (m *Monitor) captureTargetEpochsLocked(targets []ProbeTarget) []targetEpoch {
+	epochs := make([]targetEpoch, len(targets))
+	for i, tgt := range targets {
+		k, ok := targetKeyFromProbeTarget(tgt)
+		if !ok {
+			continue
+		}
+		epochs[i] = targetEpoch{
+			key:      k,
+			valid:    true,
+			nodeEp:   m.nodeEpoch[k.nodeID],
+			ipEp:     m.ipEpoch[nodeIPKey{nodeID: k.nodeID, ip: k.ip}],
+			targetEp: m.targetEpoch[k],
+		}
+	}
+	return epochs
+}
+
+func (m *Monitor) reconcileAndCaptureEpochs(nodes []MonitoredNode, targets []ProbeTarget) []targetEpoch {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.reconcileFailuresLocked(nodes, targets)
+	return m.captureTargetEpochsLocked(targets)
+}
+
+func (m *Monitor) captureTargetEpochs(targets []ProbeTarget) []targetEpoch {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.captureTargetEpochsLocked(targets)
+}
+
+func (m *Monitor) isTargetEpochCurrentLocked(ep targetEpoch) bool {
+	if !ep.valid {
+		return true
+	}
+	return m.nodeEpoch[ep.key.nodeID] == ep.nodeEp &&
+		m.ipEpoch[nodeIPKey{nodeID: ep.key.nodeID, ip: ep.key.ip}] == ep.ipEp &&
+		m.targetEpoch[ep.key] == ep.targetEp
+}
+
+func (m *Monitor) isTargetEpochCurrent(ep targetEpoch) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.isTargetEpochCurrentLocked(ep)
 }
 
 // CheckNode probes all configured public IPv4/IPv6 addresses of a single node.
@@ -362,12 +563,19 @@ func (m *Monitor) CheckNode(ctx context.Context, node MonitoredNode) ([]CheckRes
 // invokes DegradationHandler on degradation/recovery transitions.
 func (m *Monitor) RunOnce(ctx context.Context, nodes []MonitoredNode) ([]CheckResult, error) {
 	targets := buildProbeTargets(nodes)
+	var epochs []targetEpoch
+	if ctx.Err() == nil {
+		epochs = m.reconcileAndCaptureEpochs(nodes, targets)
+	}
 	if len(targets) == 0 {
 		return nil, nil
 	}
+	if ctx.Err() != nil {
+		epochs = m.captureTargetEpochs(targets)
+	}
 
 	results, completed := m.probeTargetsConcurrently(ctx, targets)
-	recorded, storeErrs := m.recordProbeResults(ctx, targets, results, completed)
+	recorded, storeErrs := m.recordProbeResults(ctx, targets, epochs, results, completed)
 
 	if len(storeErrs) > 0 {
 		return recorded, errors.Join(storeErrs...)
@@ -409,13 +617,17 @@ func (m *Monitor) probeTargetsConcurrently(ctx context.Context, targets []ProbeT
 	return results, completed
 }
 
-func (m *Monitor) recordProbeResults(ctx context.Context, targets []ProbeTarget, results []CheckResult, completed []bool) ([]CheckResult, []error) {
+func (m *Monitor) recordProbeResults(ctx context.Context, targets []ProbeTarget, epochs []targetEpoch, results []CheckResult, completed []bool) ([]CheckResult, []error) {
 	var (
 		recorded  []CheckResult
 		storeErrs []error
 	)
 	for i, done := range completed {
 		if !done {
+			continue
+		}
+		// Skip stale results for targets retired or reset while probes were in-flight.
+		if !m.isTargetEpochCurrent(epochs[i]) {
 			continue
 		}
 		res := results[i]
@@ -425,7 +637,7 @@ func (m *Monitor) recordProbeResults(ctx context.Context, targets []ProbeTarget,
 				storeErrs = append(storeErrs, fmt.Errorf("record ip check node=%d ip=%s: %w", res.NodeID, res.IP, err))
 			}
 		}
-		if event, shouldNotify := m.updateFailureState(targets[i], res); shouldNotify && m.onDegradation != nil {
+		if event, shouldNotify := m.updateFailureState(targets[i], epochs[i], res); shouldNotify && m.onDegradation != nil {
 			m.onDegradation(ctx, event)
 		}
 	}
@@ -459,14 +671,26 @@ func (m *Monitor) Run(ctx context.Context, listNodes NodeListProvider) error {
 	}
 }
 
-func (m *Monitor) updateFailureState(target ProbeTarget, res CheckResult) (DegradationEvent, bool) {
-	key := ipFailureKey{nodeID: target.NodeID, ip: res.IP}
-	if key.ip == "" {
-		key.ip = strings.TrimSpace(target.IP)
+func (m *Monitor) updateFailureState(target ProbeTarget, ep targetEpoch, res CheckResult) (DegradationEvent, bool) {
+	ip := normalizeMonitorIP(res.IP)
+	if ip == "" {
+		ip = normalizeMonitorIP(target.IP)
 	}
+	port := res.Port
+	if port == 0 {
+		port = target.Port
+	}
+	if port == 0 {
+		port = DefaultProbePort
+	}
+	key := ipFailureKey{nodeID: target.NodeID, ip: ip, port: port}
 
 	m.mu.Lock()
 	defer m.mu.Unlock()
+
+	if !m.isTargetEpochCurrentLocked(ep) {
+		return DegradationEvent{}, false
+	}
 
 	st, ok := m.failures[key]
 	if !ok {
@@ -484,7 +708,7 @@ func (m *Monitor) updateFailureState(target ProbeTarget, res CheckResult) (Degra
 				NodeName:            target.NodeName,
 				IP:                  key.ip,
 				Family:              res.Family,
-				Port:                res.Port,
+				Port:                port,
 				ConsecutiveFailures: 0,
 				Degraded:            false,
 				LastResult:          res,
@@ -501,7 +725,7 @@ func (m *Monitor) updateFailureState(target ProbeTarget, res CheckResult) (Degra
 			NodeName:            target.NodeName,
 			IP:                  key.ip,
 			Family:              res.Family,
-			Port:                res.Port,
+			Port:                port,
 			ConsecutiveFailures: st.consecutiveFailures,
 			Degraded:            true,
 			LastResult:          res,
@@ -510,35 +734,69 @@ func (m *Monitor) updateFailureState(target ProbeTarget, res CheckResult) (Degra
 	return DegradationEvent{}, false
 }
 
+func resolveMonitoredPorts(n MonitoredNode) []int {
+	if !n.ChainAware {
+		port := n.Port
+		if port == 0 {
+			port = DefaultProbePort
+		}
+		return []int{port}
+	}
+	if len(n.Ports) == 0 {
+		return nil
+	}
+	seen := make(map[int]struct{}, len(n.Ports))
+	ports := make([]int, 0, len(n.Ports))
+	for _, p := range n.Ports {
+		if p < 1 || p > 65535 {
+			continue
+		}
+		if _, exists := seen[p]; exists {
+			continue
+		}
+		seen[p] = struct{}{}
+		ports = append(ports, p)
+	}
+	if len(ports) == 0 {
+		return nil
+	}
+	sort.Ints(ports)
+	return ports
+}
+
 func buildProbeTargets(nodes []MonitoredNode) []ProbeTarget {
 	var targets []ProbeTarget
 	for _, n := range nodes {
 		if !n.Enabled {
 			continue
 		}
-		port := n.Port
-		if port == 0 {
-			port = DefaultProbePort
+		ports := resolveMonitoredPorts(n)
+		if len(ports) == 0 {
+			continue
 		}
-		if ip := strings.TrimSpace(n.PublicIPv4); ip != "" {
-			targets = append(targets, ProbeTarget{
-				NodeID:   n.ID,
-				NodeName: n.Name,
-				IP:       ip,
-				Family:   FamilyIPv4,
-				Port:     port,
-				SNI:      n.SNI,
-			})
-		}
-		if ip := strings.TrimSpace(n.PublicIPv6); ip != "" {
-			targets = append(targets, ProbeTarget{
-				NodeID:   n.ID,
-				NodeName: n.Name,
-				IP:       ip,
-				Family:   FamilyIPv6,
-				Port:     port,
-				SNI:      n.SNI,
-			})
+		v4 := strings.TrimSpace(n.PublicIPv4)
+		v6 := strings.TrimSpace(n.PublicIPv6)
+		for _, port := range ports {
+			if v4 != "" {
+				targets = append(targets, ProbeTarget{
+					NodeID:   n.ID,
+					NodeName: n.Name,
+					IP:       v4,
+					Family:   FamilyIPv4,
+					Port:     port,
+					SNI:      n.SNI,
+				})
+			}
+			if v6 != "" {
+				targets = append(targets, ProbeTarget{
+					NodeID:   n.ID,
+					NodeName: n.Name,
+					IP:       v6,
+					Family:   FamilyIPv6,
+					Port:     port,
+					SNI:      n.SNI,
+				})
+			}
 		}
 	}
 	return targets

@@ -1456,7 +1456,7 @@ test.describe("Waygate Control Plane Chromium E2E", () => {
       await expect(modalError).toBeVisible();
       await expect(modalError).toContainText("cluster reconcile failed");
 
-      // Create disabled chain (wg0) -> persists without reconcile, ProbeChain returns 200 Skipped (wg0)
+      // Create disabled chain (wg0) -> persists without reconcile, ProbeChain performs real tcp probe via peerA
       await selectCustomOption(page, "#wg-chain-hop-1-node", { text: /hop-b/ });
       await selectCustomOption(page, "#wg-chain-hop-1-family", { value: "wg0" });
       await page.locator("#wg-chain-enabled").uncheck();
@@ -1477,9 +1477,18 @@ test.describe("Waygate Control Plane Chromium E2E", () => {
       const probeCard = page.locator("#wg-chain-probe-result");
       await expect(probeCard).toBeVisible();
       await expect(probeCard).toContainText("Chain Probe Result: chain-test");
-      await expect(probeCard).toContainText("OK");
-      await expect(probeCard).toContainText("Skipped (wg0)");
+      await expect(probeCard).toContainText("OK · 9 ms");
+      await expect(probeCard).not.toContainText("Skipped (wg0)");
       await expect(probeCard).toContainText("10.250.0.43:8444");
+      expect(
+        peerA.requests.some((r) => {
+          if (r.method !== "POST" || r.path !== "/agent/v1/probe/transit") {
+            return false;
+          }
+          const body = (r.body ?? {}) as { target_ip?: string; port?: number; mode?: string };
+          return body.target_ip === "10.250.0.43" && body.port === 8444 && body.mode === "tcp";
+        })
+      ).toBe(true);
       await probeCard.getByRole("button", { name: "Close" }).click();
       await expect(probeCard).toBeHidden();
 

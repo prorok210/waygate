@@ -708,25 +708,74 @@ func effectiveTransitPort(node NodeConfig) (int, error) {
 	return p, nil
 }
 
-func resolveClientPortListen(node NodeConfig, portKey int) (tagV4, tagV6, listenV4, listenV6 string, port int, acceptProxy bool, err error) {
-	if portKey == 0 {
-		tagV4 = "client-v4"
-		tagV6 = "client-v6"
-		if node.ExitSNIMux {
-			p := node.DirectPort
-			if p == 0 {
-				p = DefaultDirectPort
-			}
-			if p < 1 || p > 65535 {
-				return "", "", "", "", 0, false, fmt.Errorf("xray: node %q has invalid direct_port %d", node.Name, p)
-			}
-			return tagV4, tagV6, "127.0.0.1", "::1", p, true, nil
+type inboundListenerSpec struct {
+	tag     string
+	listen  string
+	port    int
+	sockopt *SockoptSettings
+}
+
+func resolveClientPortListeners(vn validatedNode, portKey int) ([]inboundListenerSpec, int, error) {
+	if portKey == 0 && vn.cfg.ExitSNIMux {
+		p := vn.cfg.DirectPort
+		if p == 0 {
+			p = DefaultDirectPort
 		}
-		return tagV4, tagV6, "0.0.0.0", "::", DefaultPublicPort, false, nil
+		if p < 1 || p > 65535 {
+			return nil, 0, fmt.Errorf("xray: node %q has invalid direct_port %d", vn.cfg.Name, p)
+		}
+		var specs []inboundListenerSpec
+		if vn.hasV4 {
+			specs = append(specs, inboundListenerSpec{
+				tag:     "client-v4",
+				listen:  "127.0.0.1",
+				port:    p,
+				sockopt: &SockoptSettings{AcceptProxyProtocol: true},
+			})
+		}
+		if vn.hasV6 {
+			specs = append(specs, inboundListenerSpec{
+				tag:     "client-v6",
+				listen:  "::1",
+				port:    p,
+				sockopt: &SockoptSettings{V6Only: true, AcceptProxyProtocol: true},
+			})
+		}
+		return specs, p, nil
 	}
-	tagV4 = fmt.Sprintf("client-p%d-v4", portKey)
-	tagV6 = fmt.Sprintf("client-p%d-v6", portKey)
-	return tagV4, tagV6, "0.0.0.0", "::", portKey, false, nil
+
+	port := portKey
+	baseTag := fmt.Sprintf("client-p%d", portKey)
+	if portKey == 0 {
+		port = DefaultPublicPort
+		baseTag = "client"
+	}
+
+	var specs []inboundListenerSpec
+	switch {
+	case vn.hasV4 && vn.hasV6:
+		specs = append(specs, inboundListenerSpec{
+			tag:     baseTag,
+			listen:  "::",
+			port:    port,
+			sockopt: nil,
+		})
+	case vn.hasV4:
+		specs = append(specs, inboundListenerSpec{
+			tag:     baseTag + "-v4",
+			listen:  "0.0.0.0",
+			port:    port,
+			sockopt: nil,
+		})
+	case vn.hasV6:
+		specs = append(specs, inboundListenerSpec{
+			tag:     baseTag + "-v6",
+			listen:  "::",
+			port:    port,
+			sockopt: &SockoptSettings{V6Only: true},
+		})
+	}
+	return specs, port, nil
 }
 
 func mergePortClients(chainsOnPort []validatedChain, usersByChain map[int64][]VLESSClient, flow, nodeName string, portKey int) ([]VLESSClient, error) {
@@ -770,7 +819,7 @@ func buildGraphInboundUsers(state ClusterState, nodeName string) ([]InboundUserL
 
 	var out []InboundUserList
 	for _, portKey := range portKeys {
-		tagV4, tagV6, _, _, _, _, err := resolveClientPortListen(vn.cfg, portKey)
+		specs, _, err := resolveClientPortListeners(vn, portKey)
 		if err != nil {
 			return nil, err
 		}
@@ -782,11 +831,8 @@ func buildGraphInboundUsers(state ClusterState, nodeName string) ([]InboundUserL
 		for i, c := range clients {
 			iu[i] = InboundUser{UUID: c.ID, Email: c.Email, Flow: c.Flow}
 		}
-		if vn.hasV4 {
-			out = append(out, InboundUserList{Tag: tagV4, Users: iu})
-		}
-		if vn.hasV6 {
-			out = append(out, InboundUserList{Tag: tagV6, Users: iu})
+		for _, spec := range specs {
+			out = append(out, InboundUserList{Tag: spec.tag, Users: iu})
 		}
 	}
 	return out, nil
@@ -936,7 +982,7 @@ func (b *graphNodeBuilder) appendClientSections(realityDest string, transitPort 
 
 	for _, portKey := range b.portKeys {
 		chainsOnPort := b.byPort[portKey]
-		tagV4, tagV6, listenV4, listenV6, listenPort, acceptProxy, err := resolveClientPortListen(b.vn.cfg, portKey)
+		specs, listenPort, err := resolveClientPortListeners(b.vn, portKey)
 		if err != nil {
 			return err
 		}
@@ -956,27 +1002,14 @@ func (b *graphNodeBuilder) appendClientSections(realityDest string, transitPort 
 			return err
 		}
 
-		var clientTags []string
-		if b.vn.hasV4 {
-			var sockopt *SockoptSettings
-			if acceptProxy {
-				sockopt = &SockoptSettings{AcceptProxyProtocol: true}
-			}
+		clientTags := make([]string, 0, len(specs))
+		for _, spec := range specs {
 			b.inbounds = append(b.inbounds, buildVLESSInbound(
-				tagV4, listenV4, listenPort, clients, b.vn.clientTransport,
+				spec.tag, spec.listen, spec.port, clients, b.vn.clientTransport,
 				realityDest, b.vn.cfg.RealitySNI, b.vn.cfg.RealityPrivateKey, b.vn.cfg.RealityShortID,
-				td.xhttpMode, td.xhttpPath, td.xPadding, sockopt,
+				td.xhttpMode, td.xhttpPath, td.xPadding, spec.sockopt,
 			))
-			clientTags = append(clientTags, tagV4)
-		}
-		if b.vn.hasV6 {
-			sockopt := &SockoptSettings{V6Only: true, AcceptProxyProtocol: acceptProxy}
-			b.inbounds = append(b.inbounds, buildVLESSInbound(
-				tagV6, listenV6, listenPort, clients, b.vn.clientTransport,
-				realityDest, b.vn.cfg.RealitySNI, b.vn.cfg.RealityPrivateKey, b.vn.cfg.RealityShortID,
-				td.xhttpMode, td.xhttpPath, td.xPadding, sockopt,
-			))
-			clientTags = append(clientTags, tagV6)
+			clientTags = append(clientTags, spec.tag)
 		}
 
 		for _, c := range chainsOnPort {
@@ -1046,15 +1079,22 @@ func (b *graphNodeBuilder) appendTransitSections(realityDest string, transitPort
 	}
 
 	var transitTags []string
-	if needV4 {
+	switch {
+	case needV4 && needV6:
+		b.inbounds = append(b.inbounds, buildVLESSInbound(
+			"transit", "::", transitPort, transitClients, ClientTransportXHTTP,
+			realityDest, b.vn.cfg.RealitySNI, b.vn.cfg.RealityPrivateKey, b.vn.cfg.RealityShortID,
+			td.xhttpMode, td.xhttpPath, td.xPadding, nil,
+		))
+		transitTags = append(transitTags, "transit")
+	case needV4:
 		b.inbounds = append(b.inbounds, buildVLESSInbound(
 			"transit-v4", "0.0.0.0", transitPort, transitClients, ClientTransportXHTTP,
 			realityDest, b.vn.cfg.RealitySNI, b.vn.cfg.RealityPrivateKey, b.vn.cfg.RealityShortID,
 			td.xhttpMode, td.xhttpPath, td.xPadding, nil,
 		))
 		transitTags = append(transitTags, "transit-v4")
-	}
-	if needV6 {
+	case needV6:
 		b.inbounds = append(b.inbounds, buildVLESSInbound(
 			"transit-v6", "::", transitPort, transitClients, ClientTransportXHTTP,
 			realityDest, b.vn.cfg.RealitySNI, b.vn.cfg.RealityPrivateKey, b.vn.cfg.RealityShortID,

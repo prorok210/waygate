@@ -97,8 +97,8 @@ func defaultTransitDialer() *net.Dialer {
 	return &net.Dialer{}
 }
 
-// ProbeTransit validates req fail-closed and performs a TCP dial + TLS 1.3 ClientHello
-// handshake toward req.TargetIP:req.Port using req.SNI.
+// ProbeTransit validates req fail-closed and performs either a TCP dial + TLS 1.3
+// ClientHello handshake ("tls" / "") or a raw TCP dial ("tcp") toward req.TargetIP:req.Port.
 //
 // Validation errors return a non-nil Go error wrapping ErrInvalidTransitProbeRequest (HTTP 400).
 // Network/TLS reachability failures return (&ProbeTransitResponse{OK: false, ...}, nil).
@@ -110,12 +110,42 @@ func (p *ActiveTransitProber) ProbeTransit(ctx context.Context, req proto.ProbeT
 		return nil, fmt.Errorf("%w: context is required", ErrInvalidTransitProbeRequest)
 	}
 
-	ip, err := validateTransitTargetIP(req.TargetIP, p.allowPrivateForTest)
+	mode, err := normalizeTransitProbeMode(req.Mode)
 	if err != nil {
 		return nil, err
 	}
 	if req.Port < 1 || req.Port > 65535 {
 		return nil, fmt.Errorf("%w: port must be between 1 and 65535", ErrInvalidTransitProbeRequest)
+	}
+
+	switch mode {
+	case proto.TransitProbeModeTCP:
+		return p.probeTransitTCP(ctx, req)
+	case proto.TransitProbeModeTLS:
+		return p.probeTransitTLS(ctx, req)
+	default:
+		return nil, fmt.Errorf("%w: unsupported transit probe mode", ErrInvalidTransitProbeRequest)
+	}
+}
+
+func (p *ActiveTransitProber) probeTransitTCP(ctx context.Context, req proto.ProbeTransitRequest) (*proto.ProbeTransitResponse, error) {
+	if len(req.DialerOutboundJSON) > 0 || len(req.DialerChainJSON) > 0 {
+		return nil, fmt.Errorf("%w: dialers are not supported in tcp probe mode", ErrInvalidTransitProbeRequest)
+	}
+	ip, err := validateTCPTransitTargetIP(req.TargetIP, p.allowPrivateForTest)
+	if err != nil {
+		return nil, err
+	}
+	timeout := p.resolveTransitTimeout(req.TimeoutSec)
+	probeCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	return p.probeTransitDirectTCP(probeCtx, ip, req.Port)
+}
+
+func (p *ActiveTransitProber) probeTransitTLS(ctx context.Context, req proto.ProbeTransitRequest) (*proto.ProbeTransitResponse, error) {
+	ip, err := validateTransitTargetIP(req.TargetIP, p.allowPrivateForTest)
+	if err != nil {
+		return nil, err
 	}
 	sni, err := validateTransitSNI(req.SNI)
 	if err != nil {
@@ -134,6 +164,17 @@ func (p *ActiveTransitProber) ProbeTransit(ctx context.Context, req proto.ProbeT
 		return p.probeTransitDirect(probeCtx, ip, req.Port, sni)
 	}
 	return p.probeTransitViaDialers(probeCtx, ip, req.Port, sni, dialers)
+}
+
+func normalizeTransitProbeMode(raw string) (string, error) {
+	switch raw {
+	case "", proto.TransitProbeModeTLS:
+		return proto.TransitProbeModeTLS, nil
+	case proto.TransitProbeModeTCP:
+		return proto.TransitProbeModeTCP, nil
+	default:
+		return "", fmt.Errorf("%w: unsupported transit probe mode", ErrInvalidTransitProbeRequest)
+	}
 }
 
 func (p *ActiveTransitProber) resolveTransitTimeout(timeoutSec int) time.Duration {
@@ -205,6 +246,40 @@ func (p *ActiveTransitProber) probeTransitDirect(
 	defer func() { _ = conn.Close() }()
 
 	return performTransitTLSHandshake(probeCtx, conn, sni, start), nil
+}
+
+func (p *ActiveTransitProber) probeTransitDirectTCP(
+	probeCtx context.Context,
+	ip netip.Addr,
+	port int,
+) (*proto.ProbeTransitResponse, error) {
+	start := time.Now()
+	select {
+	case p.sem <- struct{}{}:
+		defer func() { <-p.sem }()
+	case <-probeCtx.Done():
+		return &proto.ProbeTransitResponse{
+			OK:    false,
+			RTTMs: time.Since(start).Milliseconds(),
+			Error: SanitizeError(probeCtx.Err()),
+		}, nil
+	}
+
+	addr := net.JoinHostPort(ip.String(), strconv.Itoa(port))
+	conn, err := p.dialContext(probeCtx, "tcp", addr)
+	if err != nil {
+		return &proto.ProbeTransitResponse{
+			OK:    false,
+			RTTMs: time.Since(start).Milliseconds(),
+			Error: SanitizeError(err),
+		}, nil
+	}
+	_ = conn.Close()
+
+	return &proto.ProbeTransitResponse{
+		OK:    true,
+		RTTMs: time.Since(start).Milliseconds(),
+	}, nil
 }
 
 func (p *ActiveTransitProber) probeTransitViaDialers(
@@ -319,6 +394,61 @@ func validateTransitTargetIP(raw string, allowPrivateForTest bool) (netip.Addr, 
 		return netip.Addr{}, fmt.Errorf("%w: private, loopback, or reserved target_ip is forbidden", ErrInvalidTransitProbeRequest)
 	}
 	return ip, nil
+}
+
+var allowedTCPTransitPrefixes = []netip.Prefix{
+	netip.MustParsePrefix("10.0.0.0/8"),
+	netip.MustParsePrefix("172.16.0.0/12"),
+	netip.MustParsePrefix("192.168.0.0/16"),
+	netip.MustParsePrefix("100.64.0.0/10"),
+	netip.MustParsePrefix("fc00::/7"),
+}
+
+var ipv4BroadcastAddr = netip.AddrFrom4([4]byte{255, 255, 255, 255})
+
+func validateTCPTransitTargetIP(raw string, allowPrivateForTest bool) (netip.Addr, error) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" || trimmed != raw || containsControl(trimmed) {
+		return netip.Addr{}, fmt.Errorf("%w: target_ip must be a canonical IP literal", ErrInvalidTransitProbeRequest)
+	}
+	ip, err := netip.ParseAddr(trimmed)
+	if err != nil {
+		return netip.Addr{}, fmt.Errorf("%w: target_ip must be a literal IP address", ErrInvalidTransitProbeRequest)
+	}
+	if ip.Zone() != "" {
+		return netip.Addr{}, fmt.Errorf("%w: zoned IP address is forbidden", ErrInvalidTransitProbeRequest)
+	}
+	if ip.Is4In6() {
+		return netip.Addr{}, fmt.Errorf("%w: IPv4-mapped IPv6 address is forbidden", ErrInvalidTransitProbeRequest)
+	}
+	if isDisallowedSpecialTCPIP(ip) {
+		return netip.Addr{}, fmt.Errorf("%w: unspecified, link-local, multicast, or broadcast target_ip is forbidden", ErrInvalidTransitProbeRequest)
+	}
+	if !allowPrivateForTest && (ip.IsLoopback() || !isAllowedTCPTransitOverlayIP(ip)) {
+		return netip.Addr{}, fmt.Errorf("%w: tcp transit target_ip must be a private overlay IP (RFC 1918, CGNAT, or ULA)", ErrInvalidTransitProbeRequest)
+	}
+	return ip, nil
+}
+
+func isDisallowedSpecialTCPIP(ip netip.Addr) bool {
+	return ip.IsUnspecified() ||
+		ip.IsMulticast() ||
+		ip.IsLinkLocalUnicast() ||
+		ip.IsLinkLocalMulticast() ||
+		ip.IsInterfaceLocalMulticast() ||
+		ip == ipv4BroadcastAddr
+}
+
+func isAllowedTCPTransitOverlayIP(ip netip.Addr) bool {
+	if !ip.IsValid() || ip.Zone() != "" || ip.Is4In6() {
+		return false
+	}
+	for _, prefix := range allowedTCPTransitPrefixes {
+		if prefix.Contains(ip) {
+			return true
+		}
+	}
+	return false
 }
 
 func validateTransitSNI(raw string) (string, error) {

@@ -3,6 +3,8 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
@@ -81,9 +83,35 @@ func TestGatewayAndChainAdaptersReconcileRollback(t *testing.T) {
 	}))
 	t.Cleanup(probeSrv.Close)
 
+	wgLn, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	wgDone := make(chan struct{})
+	go func() {
+		defer close(wgDone)
+		for {
+			c, aerr := wgLn.Accept()
+			if aerr != nil {
+				return
+			}
+			_ = c.Close()
+		}
+	}()
+	t.Cleanup(func() {
+		_ = wgLn.Close()
+		<-wgDone
+	})
+
 	eCert, eKey := issueNode("node-2")
 	rCert, rKey := issueNode("node-1")
-	transitProber := agent.NewTransitProber(agent.TransitProberConfig{AllowPrivateForTest: true})
+	transitProber := agent.NewTransitProber(agent.TransitProberConfig{
+		AllowPrivateForTest: true,
+		DialContext: func(dctx context.Context, _, addr string) (net.Conn, error) {
+			if addr == "10.250.0.1:8444" {
+				return (&net.Dialer{}).DialContext(dctx, "tcp", wgLn.Addr().String())
+			}
+			return nil, errors.New("unexpected transit dial target: " + addr)
+		},
+	})
 	node2Ag := startE2EAgentWithOpts(t, "node", caCert, eCert, eKey, probeSrv.Listener.Addr().String(), "0.20", e2eAgentOptions{transitProber: transitProber})
 	node1Ag := startE2EAgentWithOpts(t, "node", caCert, rCert, rKey, probeSrv.Listener.Addr().String(), "0.20", e2eAgentOptions{transitProber: transitProber})
 
@@ -211,7 +239,7 @@ func TestGatewayAndChainAdaptersReconcileRollback(t *testing.T) {
 		{ChainID: createdChain.ID, ClientUUID: subRec.VLESSUUID},
 	}))
 
-	// 3. ProbeChain succeeds on wg0 hop (skipped cleanly without false failure) + gateway mode.
+	// 3. ProbeChain succeeds on wg0 hop via real TCP probe (not skipped) + gateway mode.
 	createdChain.EgressMode = xray.ChainModeGateway
 	createdChain.GatewayID = &gw.ID
 	createdChain, err = chSvc.UpdateChain(ctx, "admin", createdChain)
@@ -221,7 +249,7 @@ func TestGatewayAndChainAdaptersReconcileRollback(t *testing.T) {
 	require.NoError(t, err)
 	assert.True(t, chProbe.OK)
 	require.Len(t, chProbe.Hops, 1)
-	assert.True(t, chProbe.Hops[0].Skipped)
+	assert.False(t, chProbe.Hops[0].Skipped)
 	assert.True(t, chProbe.Hops[0].OK)
 	require.NotNil(t, chProbe.GatewayProbe)
 	assert.True(t, chProbe.GatewayProbe.OK)

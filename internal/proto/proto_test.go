@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"net/netip"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -827,4 +828,107 @@ func TestAgentClientDialerProbeRoundTripAndValidation(t *testing.T) {
 		})
 		require.ErrorIsf(t, err, ErrInvalidRequest, "ProbeUpstream(DialerChainJSON=%+v)", badChain)
 	}
+}
+
+func TestAgentClientProbeTransitModesAndValidation(t *testing.T) {
+	var (
+		mu        sync.Mutex
+		rawBodies []string
+		ret400    bool
+	)
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST "+PathProbeTransit, func(w http.ResponseWriter, r *http.Request) {
+		raw, err := io.ReadAll(r.Body)
+		if err != nil {
+			WriteError(w, http.StatusBadRequest, "read_error", "read failed")
+			return
+		}
+		mu.Lock()
+		rawBodies = append(rawBodies, string(raw))
+		reject400 := ret400
+		mu.Unlock()
+
+		if reject400 {
+			WriteError(w, http.StatusBadRequest, "invalid_json", "unknown field \"mode\"")
+			return
+		}
+		var req ProbeTransitRequest
+		if err := DecodeStrict(bytes.NewReader(raw), &req, DefaultMaxBodyBytes); err != nil {
+			WriteError(w, http.StatusBadRequest, "bad_request", "invalid transit probe request")
+			return
+		}
+		WriteJSON(w, http.StatusOK, ProbeTransitResponse{OK: true, RTTMs: 11})
+	})
+
+	srv, cliTLS, _ := setupMTLSAgentServer(t, mux)
+	client, err := NewAgentClient(srv.URL, cliTLS, 5*time.Second)
+	require.NoError(t, err)
+	defer client.CloseIdleConnections()
+
+	ctx := context.Background()
+
+	// 1. Default Mode=="" omits "mode" on wire for old-agent TLS compatibility.
+	respDefault, err := client.ProbeTransit(ctx, ProbeTransitRequest{
+		TargetIP: "198.51.100.20",
+		Port:     443,
+		SNI:      "transit.example.com",
+	})
+	require.NoError(t, err)
+	assert.True(t, respDefault.OK)
+
+	// 2. Explicit Mode=="tls" sends "mode":"tls".
+	respTLS, err := client.ProbeTransit(ctx, ProbeTransitRequest{
+		TargetIP: "198.51.100.20",
+		Port:     443,
+		SNI:      "transit.example.com",
+		Mode:     TransitProbeModeTLS,
+	})
+	require.NoError(t, err)
+	assert.True(t, respTLS.OK)
+
+	// 3. Mode=="tcp" allows empty SNI and empty DialerChainJSON slice, sends "mode":"tcp".
+	respTCP, err := client.ProbeTransit(ctx, ProbeTransitRequest{
+		TargetIP:        "10.250.0.2",
+		Port:            8444,
+		Mode:            TransitProbeModeTCP,
+		DialerChainJSON: []json.RawMessage{},
+	})
+	require.NoError(t, err)
+	assert.True(t, respTCP.OK)
+
+	mu.Lock()
+	require.Len(t, rawBodies, 3)
+	assert.NotContains(t, rawBodies[0], `"mode"`)
+	assert.Contains(t, rawBodies[1], `"mode":"tls"`)
+	assert.Contains(t, rawBodies[2], `"mode":"tcp"`)
+	mu.Unlock()
+
+	// 4. Fail-closed client validation: unknown/non-canonical modes, missing SNI in TLS, dialers in TCP.
+	for _, bad := range []ProbeTransitRequest{
+		{TargetIP: "198.51.100.20", Port: 443, SNI: "transit.example.com", Mode: "TCP"},
+		{TargetIP: "198.51.100.20", Port: 443, SNI: "transit.example.com", Mode: " tls"},
+		{TargetIP: "198.51.100.20", Port: 443, SNI: "transit.example.com", Mode: "tcp "},
+		{TargetIP: "198.51.100.20", Port: 443, SNI: "transit.example.com", Mode: "http"},
+		{TargetIP: "198.51.100.20", Port: 443, SNI: "", Mode: TransitProbeModeTLS},
+		{TargetIP: "10.250.0.2", Port: 8444, Mode: TransitProbeModeTCP, DialerOutboundJSON: json.RawMessage(`{"protocol":"socks"}`)},
+		{TargetIP: "10.250.0.2", Port: 8444, Mode: TransitProbeModeTCP, DialerOutboundJSON: json.RawMessage(`   `)},
+		{TargetIP: "10.250.0.2", Port: 8444, Mode: TransitProbeModeTCP, DialerChainJSON: []json.RawMessage{json.RawMessage(`{"protocol":"socks"}`)}},
+	} {
+		_, err = client.ProbeTransit(ctx, bad)
+		require.ErrorIsf(t, err, ErrInvalidRequest, "ProbeTransit(%+v)", bad)
+	}
+
+	// 5. Simulated older agent returning HTTP 400 for unknown "mode" yields sanitized *APIError.
+	mu.Lock()
+	ret400 = true
+	mu.Unlock()
+	_, err = client.ProbeTransit(ctx, ProbeTransitRequest{
+		TargetIP: "10.250.0.2",
+		Port:     8444,
+		Mode:     TransitProbeModeTCP,
+	})
+	var apiErr *APIError
+	require.ErrorAs(t, err, &apiErr)
+	assert.Equal(t, http.StatusBadRequest, apiErr.StatusCode)
+	assert.Equal(t, "invalid_json", apiErr.Code)
 }

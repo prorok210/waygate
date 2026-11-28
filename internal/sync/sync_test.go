@@ -772,12 +772,14 @@ func TestClusterSyncerEndToEndMTLS(t *testing.T) {
 	orderMu.Unlock()
 	require.Equal(t, []string{"exit-1", "relay-1"}, gotOrder)
 
-	// Verify rendered exit-1 config contains decrypted socks5 gateway outbound, client-p8445-v4, and transit-v4.
+	// Verify rendered exit-1 config contains decrypted socks5 gateway outbound, client-p443, client-p8445, and transit-v4.
 	exitCfgRaw := exitAgent.runner.lastConfig()
 	assert.Contains(t, string(exitCfgRaw), fmt.Sprintf(`"egress-c%d"`, chainGateway.ID))
 	assert.Contains(t, string(exitCfgRaw), `"203.0.113.55"`)
-	assert.Contains(t, string(exitCfgRaw), `"client-p443-v4"`)
-	assert.Contains(t, string(exitCfgRaw), `"client-p8445-v4"`)
+	assert.Contains(t, string(exitCfgRaw), `"client-p443"`)
+	assert.Contains(t, string(exitCfgRaw), `"client-p8445"`)
+	assert.NotContains(t, string(exitCfgRaw), `"client-p443-v4"`)
+	assert.NotContains(t, string(exitCfgRaw), `"client-p443-v6"`)
 	assert.Contains(t, string(exitCfgRaw), `"transit-v4"`)
 
 	// Verify rendered relay-1 config has client-p443-v4 (:443), and NO client-p8446 (blackhole).
@@ -828,20 +830,15 @@ func TestClusterSyncerEndToEndMTLS(t *testing.T) {
 	frankExitEmail := xray.FormatChainUserEmail("frank", chainExitDirect.ID)
 	frankRelayEmail := xray.FormatChainUserEmail("frank", chainRelayDirect.ID)
 
-	addedOnExitV4 := false
-	addedOnExitV6 := false
+	addedOnExit := false
 	for _, c := range exitCalls {
 		require.Falsef(t, strings.HasPrefix(c.tag, "transit") || c.tag == "api" || strings.HasPrefix(c.email, "egress-") || strings.HasPrefix(c.email, "chain-"),
 			"SyncUsersLive illegally touched protected inbound/user on exit: %+v", c)
-		if c.op == "add" && c.email == frankExitEmail && c.tag == "client-p443-v4" {
-			addedOnExitV4 = true
-		}
-		if c.op == "add" && c.email == frankExitEmail && c.tag == "client-p443-v6" {
-			addedOnExitV6 = true
+		if c.op == "add" && c.email == frankExitEmail && c.tag == "client-p443" {
+			addedOnExit = true
 		}
 	}
-	require.True(t, addedOnExitV4, "expected frank added on exit-1 client-p443-v4")
-	require.True(t, addedOnExitV6, "expected frank added on exit-1 client-p443-v6")
+	require.True(t, addedOnExit, "expected frank added on exit-1 client-p443")
 
 	addedOnRelayV4 := false
 	for _, c := range relayCalls {
@@ -898,8 +895,8 @@ func TestClusterSyncerEndToEndMTLS(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, int64(1100), aliceAfterLimit.TrafficUsedBytes)
 	assert.Equal(t, "limited", aliceAfterLimit.Status)
-	// Verify alice was live-removed from BOTH exit-1 (client-p443-v4) and relay-1 (client-p443-v4).
-	assert.NotContains(t, exitAgent.syncer.Snapshot()["client-p443-v4"], aliceExitEmail)
+	// Verify alice was live-removed from BOTH exit-1 (client-p443) and relay-1 (client-p443-v4).
+	assert.NotContains(t, exitAgent.syncer.Snapshot()["client-p443"], aliceExitEmail)
 	assert.NotContains(t, relayAgent.syncer.Snapshot()["client-p443-v4"], aliceRelayEmail)
 
 	// Advance clock past eve's expiry -> eve auto-marked expired & live-removed.
@@ -920,7 +917,7 @@ func TestClusterSyncerEndToEndMTLS(t *testing.T) {
 	assert.Zero(t, aliceReset.TrafficUsedBytes)
 	assert.Equal(t, "active", aliceReset.Status)
 	assert.NotNil(t, aliceReset.LastResetAt)
-	assert.Contains(t, exitAgent.syncer.Snapshot()["client-p443-v4"], aliceExitEmail)
+	assert.Contains(t, exitAgent.syncer.Snapshot()["client-p443"], aliceExitEmail)
 	assert.Contains(t, relayAgent.syncer.Snapshot()["client-p443-v4"], aliceRelayEmail)
 
 	daveAfterReset, err := st.GetSubscriptionByID(ctx, dave.ID)
@@ -1332,6 +1329,15 @@ func TestEvaluateIPHealthyIgnoresRetiredIPsAfterRotation(t *testing.T) {
 		Enabled:              true,
 	}
 	require.NoError(t, st.CreateNode(ctx, node))
+	require.NoError(t, st.CreateChain(ctx, &store.Chain{
+		Name:       "rot-entry-443",
+		EntryPort:  0,
+		EgressMode: xray.ChainModeDirect,
+		Enabled:    true,
+		Hops: []store.ChainHop{
+			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &node.ID, TransitFamily: xray.TransitFamilyIPv4},
+		},
+	}))
 
 	t0 := time.Date(2026, 11, 25, 10, 0, 0, 0, time.UTC)
 	// Active IPv4 fails check -> node is unhealthy.
@@ -1378,6 +1384,331 @@ func TestEvaluateIPHealthyIgnoresRetiredIPsAfterRotation(t *testing.T) {
 	node.PublicIPv6 = ""
 	require.NoError(t, st.UpdateNode(ctx, node))
 	require.True(t, syncer.evaluateIPHealthy(ctx, node))
+}
+
+func seedSyncIPTestNode(t *testing.T, st *store.Store, box *crypto.Box, name, agentAddr, pubV4, pubV6, sni string, exitSNIMux bool) *store.Node {
+	t.Helper()
+	priv, pub, sid := testRealityKeyPair(t)
+	privEnc, err := box.EncryptString(priv)
+	require.NoError(t, err)
+	node := &store.Node{
+		Name:                 name,
+		AgentAddr:            agentAddr,
+		PublicIPv4:           pubV4,
+		PublicIPv6:           pubV6,
+		RealityMode:          "self_steal",
+		RealitySNI:           sni,
+		CoverTLSPort:         9443,
+		ExitSNIMux:           exitSNIMux,
+		RealityPrivateKeyEnc: privEnc,
+		RealityPublicKey:     pub,
+		RealityShortID:       sid,
+		Enabled:              true,
+	}
+	require.NoError(t, st.CreateNode(context.Background(), node))
+	return node
+}
+
+func TestEvaluateIPHealthyMultiPortAndTransitions(t *testing.T) {
+	ctx := context.Background()
+	st := openTestStore(t)
+	box := testCryptoBox(t)
+
+	factory := NewMockAgentClientFactory(t)
+	entryClient := NewMockAgentClient(t)
+	syncer, err := NewClusterSyncer(SyncerConfig{
+		Store:         st,
+		Box:           box,
+		ClientFactory: factory,
+	})
+	require.NoError(t, err)
+	t.Cleanup(syncer.Close)
+
+	entryNode := seedSyncIPTestNode(t, st, box, "mp-entry", "127.0.0.1:19992", "198.51.100.10", "2001:db8::10", "entry.example.com", false)
+	transitNode := seedSyncIPTestNode(t, st, box, "mp-transit", "127.0.0.1:19993", "198.51.100.11", "", "transit.example.com", true)
+	idleNode := seedSyncIPTestNode(t, st, box, "mp-idle", "127.0.0.1:19994", "198.51.100.12", "", "idle.example.com", false)
+
+	ch443 := &store.Chain{
+		Name:       "mp-entry-443",
+		EntryPort:  0,
+		EgressMode: xray.ChainModeDirect,
+		Enabled:    true,
+		Hops: []store.ChainHop{
+			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &entryNode.ID, TransitFamily: xray.TransitFamilyIPv4},
+			{HopOrder: 1, Kind: store.ChainHopKindNode, NodeID: &transitNode.ID, TransitFamily: xray.TransitFamilyIPv4, TransitUUID: testUUID(t)},
+		},
+	}
+	require.NoError(t, st.CreateChain(ctx, ch443))
+
+	ch4443 := &store.Chain{
+		Name:       "mp-entry-4443",
+		EntryPort:  4443,
+		EgressMode: xray.ChainModeDirect,
+		Enabled:    true,
+		Hops: []store.ChainHop{
+			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &entryNode.ID, TransitFamily: xray.TransitFamilyIPv4},
+		},
+	}
+	require.NoError(t, st.CreateChain(ctx, ch4443))
+
+	// Idle and transit-only (even with exit_sni_mux=true) nodes ignore stale failing ip_checks.
+	t0 := time.Date(2026, 11, 28, 12, 0, 0, 0, time.UTC)
+	require.NoError(t, st.InsertIPCheck(ctx, &store.IPCheck{
+		NodeID: transitNode.ID, IP: transitNode.PublicIPv4, Family: "ipv4", Port: 443,
+		OK: false, Detail: "port closed", CheckedAt: t0,
+	}))
+	require.NoError(t, st.InsertIPCheck(ctx, &store.IPCheck{
+		NodeID: idleNode.ID, IP: idleNode.PublicIPv4, Family: "ipv4", Port: 443,
+		OK: false, Detail: "port closed", CheckedAt: t0,
+	}))
+	require.True(t, syncer.evaluateIPHealthy(ctx, transitNode))
+	require.True(t, syncer.evaluateIPHealthy(ctx, idleNode))
+
+	// Multi-port entry node: :443 fails, then :4443 passes immediately after -> MUST be unhealthy!
+	require.NoError(t, st.InsertIPCheck(ctx, &store.IPCheck{
+		NodeID: entryNode.ID, IP: entryNode.PublicIPv4, Family: "ipv4", Port: 443,
+		OK: false, Detail: "443 timeout", CheckedAt: t0,
+	}))
+	require.NoError(t, st.InsertIPCheck(ctx, &store.IPCheck{
+		NodeID: entryNode.ID, IP: entryNode.PublicIPv4, Family: "ipv4", Port: 4443,
+		OK: true, CheckedAt: t0.Add(time.Second),
+	}))
+	require.False(t, syncer.evaluateIPHealthy(ctx, entryNode))
+
+	// Verify FetchNodeSnapshot propagates IPHealthy=false when :443 fails and :4443 passes.
+	factory.EXPECT().ClientForNode(mock.MatchedBy(func(n store.Node) bool {
+		return n.ID == entryNode.ID
+	})).Return(entryClient, nil).Times(2)
+	entryClient.EXPECT().Health(mock.Anything).Return(&proto.HealthResponse{
+		XrayRunning: true,
+		XrayVersion: "26.11.9",
+		ConfigHash:  "hash-mp",
+	}, nil).Times(2)
+	entryClient.EXPECT().Metrics(mock.Anything).Return(&proto.MetricsResponse{
+		Timestamp: t0.Unix(),
+	}, nil).Times(2)
+
+	snapFail, err := syncer.FetchNodeSnapshot(ctx, metrics.NodeTarget{ID: entryNode.ID, Name: entryNode.Name, Enabled: true})
+	require.NoError(t, err)
+	assert.False(t, snapFail.IPHealthy, "FetchNodeSnapshot must surface :443 failure despite passing :4443")
+
+	// Reverse case: :443 passes, :4443 fails -> MUST still be unhealthy.
+	require.NoError(t, st.InsertIPCheck(ctx, &store.IPCheck{
+		NodeID: entryNode.ID, IP: entryNode.PublicIPv4, Family: "ipv4", Port: 443,
+		OK: true, CheckedAt: t0.Add(2 * time.Second),
+	}))
+	require.NoError(t, st.InsertIPCheck(ctx, &store.IPCheck{
+		NodeID: entryNode.ID, IP: entryNode.PublicIPv4, Family: "ipv4", Port: 4443,
+		OK: false, Detail: "4443 refused", CheckedAt: t0.Add(3 * time.Second),
+	}))
+	require.False(t, syncer.evaluateIPHealthy(ctx, entryNode))
+
+	// Both :443 and :4443 passing -> healthy.
+	require.NoError(t, st.InsertIPCheck(ctx, &store.IPCheck{
+		NodeID: entryNode.ID, IP: entryNode.PublicIPv4, Family: "ipv4", Port: 4443,
+		OK: true, CheckedAt: t0.Add(4 * time.Second),
+	}))
+	require.True(t, syncer.evaluateIPHealthy(ctx, entryNode))
+
+	// Dual-stack IPv6 failure on :4443 while IPv4 passes on both ports -> unhealthy, then recovers.
+	require.NoError(t, st.InsertIPCheck(ctx, &store.IPCheck{
+		NodeID: entryNode.ID, IP: entryNode.PublicIPv6, Family: "ipv6", Port: 4443,
+		OK: false, Detail: "ipv6 4443 down", CheckedAt: t0.Add(4500 * time.Millisecond),
+	}))
+	require.False(t, syncer.evaluateIPHealthy(ctx, entryNode))
+	require.NoError(t, st.InsertIPCheck(ctx, &store.IPCheck{
+		NodeID: entryNode.ID, IP: entryNode.PublicIPv6, Family: "ipv6", Port: 4443,
+		OK: true, CheckedAt: t0.Add(4800 * time.Millisecond),
+	}))
+	require.True(t, syncer.evaluateIPHealthy(ctx, entryNode))
+
+	// Active -> idle/transit-only transition after a failure:
+	// Fail :4443, disable :443 chain, delete :4443 chain -> entryNode has 0 active entry chains -> MUST be healthy.
+	require.NoError(t, st.InsertIPCheck(ctx, &store.IPCheck{
+		NodeID: entryNode.ID, IP: entryNode.PublicIPv4, Family: "ipv4", Port: 4443,
+		OK: false, Detail: "4443 down", CheckedAt: t0.Add(5 * time.Second),
+	}))
+	require.False(t, syncer.evaluateIPHealthy(ctx, entryNode))
+
+	ch443.Enabled = false
+	require.NoError(t, st.UpdateChain(ctx, ch443))
+	require.NoError(t, st.DeleteChain(ctx, ch4443.ID))
+	require.True(t, syncer.evaluateIPHealthy(ctx, entryNode), "disabled remaining chain leaves 0 active entry ports -> healthy")
+
+	snapRecovered, err := syncer.FetchNodeSnapshot(ctx, metrics.NodeTarget{ID: entryNode.ID, Name: entryNode.Name, Enabled: true})
+	require.NoError(t, err)
+	assert.True(t, snapRecovered.IPHealthy, "FetchNodeSnapshot must clear IPHealthy once node becomes idle")
+
+	// Blackhole-only entry chain must also yield IPHealthy=true even with stale failure.
+	require.NoError(t, st.CreateChain(ctx, &store.Chain{
+		Name:       "mp-blackhole",
+		EntryPort:  0,
+		EgressMode: xray.ChainModeBlackhole,
+		Enabled:    true,
+		Hops: []store.ChainHop{
+			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &entryNode.ID, TransitFamily: xray.TransitFamilyIPv4},
+		},
+	}))
+	require.True(t, syncer.evaluateIPHealthy(ctx, entryNode))
+
+	// Active -> transit-only transition after a failure must also yield IPHealthy=true.
+	require.NoError(t, st.CreateChain(ctx, &store.Chain{
+		Name:       "mp-entry-now-transit",
+		EntryPort:  0,
+		EgressMode: xray.ChainModeDirect,
+		Enabled:    true,
+		Hops: []store.ChainHop{
+			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &idleNode.ID, TransitFamily: xray.TransitFamilyIPv4},
+			{HopOrder: 1, Kind: store.ChainHopKindNode, NodeID: &entryNode.ID, TransitFamily: xray.TransitFamilyIPv4, TransitUUID: testUUID(t)},
+		},
+	}))
+	require.True(t, syncer.evaluateIPHealthy(ctx, entryNode), "transit-only node (hop_order > 0) with stale failure must be healthy")
+}
+
+func TestEvaluateIPHealthyCustomEntryPortAndExitSNIMux(t *testing.T) {
+	ctx := context.Background()
+	st := openTestStore(t)
+	box := testCryptoBox(t)
+
+	syncer, err := NewClusterSyncer(SyncerConfig{
+		Store:         st,
+		Box:           box,
+		ClientFactory: NewMockAgentClientFactory(t),
+	})
+	require.NoError(t, err)
+	t.Cleanup(syncer.Close)
+
+	customNode := seedSyncIPTestNode(t, st, box, "custom-entry", "127.0.0.1:19995", "203.0.113.10", "", "custom.example.com", false)
+	muxNode := seedSyncIPTestNode(t, st, box, "mux-entry", "127.0.0.1:19996", "203.0.113.11", "", "mux.example.com", true)
+
+	// Custom entry_port 4443 only.
+	require.NoError(t, st.CreateChain(ctx, &store.Chain{
+		Name:       "custom-4443",
+		EntryPort:  4443,
+		EgressMode: xray.ChainModeDirect,
+		Enabled:    true,
+		Hops: []store.ChainHop{
+			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &customNode.ID, TransitFamily: xray.TransitFamilyIPv4},
+		},
+	}))
+	// ExitSNIMux entry node with entry_port=0 maps to :443.
+	require.NoError(t, st.CreateChain(ctx, &store.Chain{
+		Name:       "mux-default-443",
+		EntryPort:  0,
+		EgressMode: xray.ChainModeDirect,
+		Enabled:    true,
+		Hops: []store.ChainHop{
+			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &muxNode.ID, TransitFamily: xray.TransitFamilyIPv4},
+		},
+	}))
+
+	t0 := time.Date(2026, 11, 28, 13, 0, 0, 0, time.UTC)
+	// Stale failure on :443 must not fail customNode when only :4443 is active and passing.
+	require.NoError(t, st.InsertIPCheck(ctx, &store.IPCheck{
+		NodeID: customNode.ID, IP: customNode.PublicIPv4, Family: "ipv4", Port: 443,
+		OK: false, Detail: "stale 443 failure", CheckedAt: t0,
+	}))
+	require.NoError(t, st.InsertIPCheck(ctx, &store.IPCheck{
+		NodeID: customNode.ID, IP: customNode.PublicIPv4, Family: "ipv4", Port: 4443,
+		OK: true, CheckedAt: t0.Add(time.Second),
+	}))
+	require.True(t, syncer.evaluateIPHealthy(ctx, customNode))
+
+	// Failing on active custom :4443 -> unhealthy.
+	require.NoError(t, st.InsertIPCheck(ctx, &store.IPCheck{
+		NodeID: customNode.ID, IP: customNode.PublicIPv4, Family: "ipv4", Port: 4443,
+		OK: false, Detail: "4443 timeout", CheckedAt: t0.Add(2 * time.Second),
+	}))
+	require.False(t, syncer.evaluateIPHealthy(ctx, customNode))
+
+	// ExitSNIMux node fails on :443 -> unhealthy; recovers on :443 -> healthy.
+	require.NoError(t, st.InsertIPCheck(ctx, &store.IPCheck{
+		NodeID: muxNode.ID, IP: muxNode.PublicIPv4, Family: "ipv4", Port: 443,
+		OK: false, Detail: "mux 443 fail", CheckedAt: t0,
+	}))
+	require.False(t, syncer.evaluateIPHealthy(ctx, muxNode))
+	require.NoError(t, st.InsertIPCheck(ctx, &store.IPCheck{
+		NodeID: muxNode.ID, IP: muxNode.PublicIPv4, Family: "ipv4", Port: 443,
+		OK: true, CheckedAt: t0.Add(time.Second),
+	}))
+	require.True(t, syncer.evaluateIPHealthy(ctx, muxNode))
+}
+
+type stubIPHealthStore struct {
+	chains    []store.Chain
+	chainsErr error
+	checks    []store.IPCheck
+	checksErr error
+}
+
+func (s *stubIPHealthStore) ListChainsUsingNode(context.Context, int64, bool) ([]store.Chain, error) {
+	if s.chainsErr != nil {
+		return nil, s.chainsErr
+	}
+	return s.chains, nil
+}
+
+func (s *stubIPHealthStore) ListIPChecks(context.Context, int64, int) ([]store.IPCheck, error) {
+	if s.checksErr != nil {
+		return nil, s.checksErr
+	}
+	return s.checks, nil
+}
+
+func TestEvaluateIPHealthyStoreErrorsAndTieBreaking(t *testing.T) {
+	ctx := context.Background()
+	node := &store.Node{
+		ID:         7,
+		PublicIPv4: "198.51.100.77",
+		PublicIPv6: "2001:db8::77",
+	}
+	t0 := time.Date(2026, 11, 28, 14, 0, 0, 0, time.UTC)
+
+	// 1. ListChainsUsingNode error fails closed across active IPs (does not suppress failing IP check).
+	assert.False(t, evaluateIPHealthyWithStore(ctx, &stubIPHealthStore{
+		chainsErr: errors.New("sqlite busy"),
+		checks: []store.IPCheck{
+			{ID: 1, NodeID: node.ID, IP: "198.51.100.77", Family: "ipv4", Port: 443, OK: false, CheckedAt: t0},
+			{ID: 2, NodeID: node.ID, IP: "198.51.100.77", Family: "ipv4", Port: 4443, OK: true, CheckedAt: t0.Add(time.Second)},
+		},
+	}, node))
+	assert.True(t, evaluateIPHealthyWithStore(ctx, &stubIPHealthStore{
+		chainsErr: errors.New("sqlite busy"),
+		checks: []store.IPCheck{
+			{ID: 1, NodeID: node.ID, IP: "198.51.100.77", Family: "ipv4", Port: 443, OK: true, CheckedAt: t0},
+		},
+	}, node))
+
+	// 2. ListIPChecks error returns true (no check data available).
+	assert.True(t, evaluateIPHealthyWithStore(ctx, &stubIPHealthStore{
+		chains: []store.Chain{{
+			ID: 1, Enabled: true, EgressMode: xray.ChainModeDirect, EntryPort: 443,
+			Hops: []store.ChainHop{{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &node.ID}},
+		}},
+		checksErr: errors.New("db read error"),
+	}, node))
+
+	// 3. Unsorted rows & equal CheckedAt tie-breaking by higher ID.
+	activeChains := []store.Chain{{
+		ID: 1, Enabled: true, EgressMode: xray.ChainModeDirect, EntryPort: 443,
+		Hops: []store.ChainHop{{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &node.ID}},
+	}}
+	// Older ID=10 failed, newer ID=11 at exact same CheckedAt passed (given out-of-order) -> healthy.
+	assert.True(t, evaluateIPHealthyWithStore(ctx, &stubIPHealthStore{
+		chains: activeChains,
+		checks: []store.IPCheck{
+			{ID: 10, NodeID: node.ID, IP: "198.51.100.77", Family: "ipv4", Port: 443, OK: false, CheckedAt: t0},
+			{ID: 11, NodeID: node.ID, IP: "198.51.100.77", Family: "ipv4", Port: 443, OK: true, CheckedAt: t0},
+		},
+	}, node))
+	// Older ID=10 passed, newer ID=12 at exact same CheckedAt failed -> unhealthy.
+	assert.False(t, evaluateIPHealthyWithStore(ctx, &stubIPHealthStore{
+		chains: activeChains,
+		checks: []store.IPCheck{
+			{ID: 12, NodeID: node.ID, IP: "2001:0db8::0077", Family: "ipv6", Port: 443, OK: false, CheckedAt: t0},
+			{ID: 10, NodeID: node.ID, IP: "2001:db8::77", Family: "ipv6", Port: 443, OK: true, CheckedAt: t0},
+		},
+	}, node))
 }
 
 type staticSnapshotFetcher struct {
@@ -3146,7 +3477,10 @@ func TestActiveChainTransitProbeAndAlertEngine(t *testing.T) {
 		},
 	}, allNodes)
 	require.True(t, ok)
-	assert.Equal(t, []transitProbeTarget{{IP: "2001:db8::20", Port: 9444, SNI: "next-v6.example.com"}}, tgts)
+	assert.Equal(t, []transitProbeTarget{
+		{IP: "2001:db8::20", Port: 9444, SNI: "next-v6.example.com"},
+		{IP: "10.250.0.3", Port: 8444, Mode: proto.TransitProbeModeTCP},
+	}, tgts)
 
 	_, okDisabled := collectGraphOutgoingProbeTargets(1, []store.Chain{
 		{
@@ -3702,6 +4036,70 @@ func TestTransitTargetProbes_ConcurrentDualStackCancelAndBudget(t *testing.T) {
 	default:
 		require.Fail(t, "expected sibling IPv6 probe context to be canceled immediately on IPv4 failure")
 	}
+}
+
+type transitStubAgent struct {
+	*MockAgentClient
+	probeFn func(ctx context.Context, req proto.ProbeTransitRequest) (*proto.ProbeTransitResponse, error)
+}
+
+func (a *transitStubAgent) ProbeTransit(ctx context.Context, req proto.ProbeTransitRequest) (*proto.ProbeTransitResponse, error) {
+	return a.probeFn(ctx, req)
+}
+
+type transitStubFactory struct {
+	client AgentClient
+}
+
+func (f *transitStubFactory) ClientForNode(store.Node) (AgentClient, error) {
+	return f.client, nil
+}
+
+func TestProbeTransitEdgeWithModeAndOldAgentCompat(t *testing.T) {
+	ctx := context.Background()
+	st := openTestStore(t)
+	box := testCryptoBox(t)
+
+	var seenReq proto.ProbeTransitRequest
+	stub := &transitStubAgent{
+		MockAgentClient: &MockAgentClient{},
+		probeFn: func(_ context.Context, req proto.ProbeTransitRequest) (*proto.ProbeTransitResponse, error) {
+			seenReq = req
+			return &proto.ProbeTransitResponse{OK: true, RTTMs: 6}, nil
+		},
+	}
+	syncer, err := NewClusterSyncer(SyncerConfig{
+		Store:         st,
+		Box:           box,
+		ClientFactory: &transitStubFactory{client: stub},
+	})
+	require.NoError(t, err)
+
+	fromNode := store.Node{ID: 1, Name: "relay-1", AgentAddr: "127.0.0.1:19223", Enabled: true}
+
+	// 1. TCP mode forwards Mode="tcp" and allows empty SNI.
+	resp, err := syncer.ProbeTransitEdgeWithMode(ctx, fromNode, "10.250.0.3", 8444, "", proto.TransitProbeModeTCP, nil)
+	require.NoError(t, err)
+	assert.True(t, resp.OK)
+	assert.Equal(t, proto.TransitProbeModeTCP, seenReq.Mode)
+	assert.Equal(t, "10.250.0.3", seenReq.TargetIP)
+	assert.Equal(t, 8444, seenReq.Port)
+	assert.Empty(t, seenReq.SNI)
+
+	// 2. Dialers in TCP mode and unknown modes fail closed.
+	_, err = syncer.ProbeTransitEdgeWithMode(ctx, fromNode, "10.250.0.3", 8444, "", proto.TransitProbeModeTCP, []json.RawMessage{json.RawMessage(`{"protocol":"socks"}`)})
+	require.ErrorIs(t, err, ErrInvalidConfig)
+	_, err = syncer.ProbeTransitEdgeWithMode(ctx, fromNode, "10.250.0.3", 8444, "", "invalid-mode", nil)
+	require.ErrorIs(t, err, ErrInvalidConfig)
+
+	// 3. Old agent returning HTTP 400 *proto.APIError propagates cleanly without panic.
+	stub.probeFn = func(_ context.Context, _ proto.ProbeTransitRequest) (*proto.ProbeTransitResponse, error) {
+		return nil, &proto.APIError{StatusCode: http.StatusBadRequest, Code: "invalid_json", Message: "unknown field \"mode\""}
+	}
+	_, err = syncer.ProbeTransitEdgeWithMode(ctx, fromNode, "10.250.0.3", 8444, "", proto.TransitProbeModeTCP, nil)
+	var apiErr *proto.APIError
+	require.ErrorAs(t, err, &apiErr)
+	assert.Equal(t, http.StatusBadRequest, apiErr.StatusCode)
 }
 
 func seedMockClusterNodes(t *testing.T, st *store.Store, box *crypto.Box) (*store.Node, *store.Node) {
@@ -4361,6 +4759,8 @@ func TestIsLiveClientInboundTag(t *testing.T) {
 		"client",
 		"client-v4",
 		"client-v6",
+		"client-p443",
+		"client-p4443",
 		"client-p4443-v4",
 		"client-p4443-v6",
 		"CLIENT-P2053-V4",
@@ -4369,6 +4769,7 @@ func TestIsLiveClientInboundTag(t *testing.T) {
 	}
 
 	for _, protectedOrOther := range []string{
+		"transit",
 		"transit-v4",
 		"transit-v6",
 		"transit-wg",

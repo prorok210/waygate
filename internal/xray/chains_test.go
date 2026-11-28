@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/netip"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -227,6 +228,8 @@ func TestGraphOneHopDirectAndGatewayWithSNIMux(t *testing.T) {
 
 	outs := outboundJSONMap(t, cfg)
 	assert.Equal(t, "freedom", outs["egress-c1"]["protocol"])
+	assert.Equal(t, map[string]any{}, outs["egress-c1"]["settings"])
+	assert.Equal(t, "UseIP", requireMap(t, requireMap(t, outs["egress-c1"]["streamSettings"])["sockopt"])["domainStrategy"])
 	assert.Equal(t, "blackhole", outs["block"]["protocol"])
 
 	// Base rules 0..3 + client->egress-c1 + catch-all block.
@@ -257,9 +260,12 @@ func TestGraphOneHopDirectAndGatewayWithSNIMux(t *testing.T) {
 	gwCfg, err := BuildNodeConfig(stateGW, "node-1")
 	require.NoError(t, err)
 	gwInbs := inboundMap(gwCfg)
-	assert.Equal(t, "0.0.0.0", gwInbs["client-v4"].Listen)
-	assert.Equal(t, 443, gwInbs["client-v4"].Port)
-	assert.Nil(t, gwInbs["client-v4"].StreamSettings.Sockopt)
+	assert.Contains(t, gwInbs, "client")
+	assert.NotContains(t, gwInbs, "client-v4")
+	assert.NotContains(t, gwInbs, "client-v6")
+	assert.Equal(t, "::", gwInbs["client"].Listen)
+	assert.Equal(t, 443, gwInbs["client"].Port)
+	assert.Nil(t, gwInbs["client"].StreamSettings.Sockopt)
 	gwOuts := outboundJSONMap(t, gwCfg)
 	assert.Equal(t, "socks", gwOuts["egress-c1"]["protocol"])
 	assert.Equal(t, "egress-c1", gwOuts["egress-c1"]["tag"])
@@ -333,7 +339,10 @@ func TestGraphTwoThreeFourHopChainsAndTrafficIsolation(t *testing.T) {
 	cfg4, err := BuildNodeConfig(state, "n4")
 	require.NoError(t, err)
 	assert.Equal(t, "transit-c9-h3", requireVLESSClients(t, inboundMap(cfg4)["transit-v4"])[0].Email)
-	assert.Equal(t, "freedom", outboundJSONMap(t, cfg4)["egress-c9"]["protocol"])
+	egressC9 := outboundJSONMap(t, cfg4)["egress-c9"]
+	assert.Equal(t, "freedom", egressC9["protocol"])
+	assert.Equal(t, map[string]any{}, egressC9["settings"])
+	assert.Equal(t, "UseIP", requireMap(t, requireMap(t, egressC9["streamSettings"])["sockopt"])["domainStrategy"])
 	assert.Equal(t, "egress-c9", cfg4.Routing.Rules[4].OutboundTag)
 
 	// BuildInboundUsers must return empty on transit/exit-only nodes n2, n3, n4.
@@ -411,8 +420,8 @@ func TestGraphIPv6TransitFixesAndWG0Transit(t *testing.T) {
 
 	entryDualCfg, err := BuildNodeConfig(stateV6ToV4, "entry-dual")
 	require.NoError(t, err)
-	// Both client-v4 and client-v6 route to hop-c2-h1 (which dials IPv4 198.51.100.20, NEVER IPv6!).
-	assert.Equal(t, []string{"client-v4", "client-v6"}, entryDualCfg.Routing.Rules[4].InboundTag)
+	// Unified dual-stack client inbound routes to hop-c2-h1 (which dials IPv4 198.51.100.20, NEVER IPv6!).
+	assert.Equal(t, []string{"client"}, entryDualCfg.Routing.Rules[4].InboundTag)
 	assert.Equal(t, "hop-c2-h1", entryDualCfg.Routing.Rules[4].OutboundTag)
 	dialAddr := requireString(t, requireMap(t, requireSlice(t, requireMap(t, outboundJSONMap(t, entryDualCfg)["hop-c2-h1"]["settings"])["vnext"])[0])["address"])
 	assert.Equal(t, "198.51.100.20", dialAddr)
@@ -528,19 +537,24 @@ func TestGraphMultiChainSinglePortCustomPortAndUnusedNode(t *testing.T) {
 	cfg, err := BuildNodeConfig(state, "entry")
 	require.NoError(t, err)
 	inbs := inboundMap(cfg)
-	assert.Contains(t, inbs, "client-v4")
-	assert.Contains(t, inbs, "client-v6")
-	assert.Contains(t, inbs, "client-p4443-v4")
-	assert.Contains(t, inbs, "client-p4443-v6")
-	assert.Equal(t, 4443, inbs["client-p4443-v4"].Port)
-	assert.Equal(t, "0.0.0.0", inbs["client-p4443-v4"].Listen)
-	assert.True(t, inbs["client-p4443-v6"].StreamSettings.Sockopt.V6Only)
+	assert.Contains(t, inbs, "client")
+	assert.NotContains(t, inbs, "client-v4")
+	assert.NotContains(t, inbs, "client-v6")
+	assert.Equal(t, 443, inbs["client"].Port)
+	assert.Equal(t, "::", inbs["client"].Listen)
+	assert.Nil(t, inbs["client"].StreamSettings.Sockopt)
+	assert.Contains(t, inbs, "client-p4443")
+	assert.NotContains(t, inbs, "client-p4443-v4")
+	assert.NotContains(t, inbs, "client-p4443-v6")
+	assert.Equal(t, 4443, inbs["client-p4443"].Port)
+	assert.Equal(t, "::", inbs["client-p4443"].Listen)
+	assert.Nil(t, inbs["client-p4443"].StreamSettings.Sockopt)
 
 	// Verify routing rules:
 	// 0..3: base rules
-	// 4: client-v4, client-v6 User:["bob#c3"] -> hop-c3-h1 (chain 2 has 0 users so NO empty User:[] rule!)
-	// 5: client-v4, client-v6 -> egress-c1 (primary fallback, no User filter)
-	// 6: client-p4443-v4, client-p4443-v6 -> egress-c4
+	// 4: client User:["bob#c3"] -> hop-c3-h1 (chain 2 has 0 users so NO empty User:[] rule!)
+	// 5: client -> egress-c1 (primary fallback, no User filter)
+	// 6: client-p4443 -> egress-c4
 	// 7: catch-all tcp,udp -> block
 	require.Len(t, cfg.Routing.Rules, 8)
 	for _, r := range cfg.Routing.Rules {
@@ -548,11 +562,13 @@ func TestGraphMultiChainSinglePortCustomPortAndUnusedNode(t *testing.T) {
 			assert.NotEmpty(t, r.User, "must never emit empty User slice in routing rule")
 		}
 	}
+	assert.Equal(t, []string{"client"}, cfg.Routing.Rules[4].InboundTag)
 	assert.Equal(t, []string{"bob#c3"}, cfg.Routing.Rules[4].User)
 	assert.Equal(t, "hop-c3-h1", cfg.Routing.Rules[4].OutboundTag)
+	assert.Equal(t, []string{"client"}, cfg.Routing.Rules[5].InboundTag)
 	assert.Empty(t, cfg.Routing.Rules[5].User)
 	assert.Equal(t, "egress-c1", cfg.Routing.Rules[5].OutboundTag)
-	assert.Equal(t, []string{"client-p4443-v4", "client-p4443-v6"}, cfg.Routing.Rules[6].InboundTag)
+	assert.Equal(t, []string{"client-p4443"}, cfg.Routing.Rules[6].InboundTag)
 	assert.Equal(t, "egress-c4", cfg.Routing.Rules[6].OutboundTag)
 
 	// Routing signature sensitivity: adding user on c1 does NOT change sig; adding user on c2/c3 DOES.
@@ -1182,6 +1198,8 @@ func TestPolymorphicGatewayChainCompilation(t *testing.T) {
 		assert.NotContains(t, outsB, "gw-c1-h1")
 		assert.Contains(t, outsB, "egress-c1")
 		assert.Equal(t, "freedom", outsB["egress-c1"]["protocol"])
+		assert.Equal(t, map[string]any{}, outsB["egress-c1"]["settings"])
+		assert.Equal(t, "UseIP", requireMap(t, requireMap(t, outsB["egress-c1"]["streamSettings"])["sockopt"])["domainStrategy"])
 		assert.Equal(t, []string{"transit-c1-h2"}, cfgB.Routing.Rules[4].User)
 		assert.Equal(t, "egress-c1", cfgB.Routing.Rules[4].OutboundTag)
 	})
@@ -1661,4 +1679,232 @@ func TestPolymorphicGatewayRoutingSigAndSubscriptions(t *testing.T) {
 	require.Len(t, eps, 1)
 	assert.Equal(t, int64(2), eps[0].ChainID)
 	assert.Equal(t, "192.0.2.1", eps[0].Host)
+}
+
+func TestDualStackWildcardAndSingleStackListenerSeparation(t *testing.T) {
+	u1 := genUUID(t)
+	t1 := genUUID(t)
+	t2 := genUUID(t)
+	t3 := genUUID(t)
+
+	collectClientTagsFromConfig := func(cfg *Config) []string {
+		var tags []string
+		for _, inb := range cfg.Inbounds {
+			if inb.Tag == "client" || strings.HasPrefix(inb.Tag, "client-") {
+				tags = append(tags, inb.Tag)
+			}
+		}
+		return tags
+	}
+	collectTagsFromUsers := func(lists []InboundUserList) []string {
+		tags := make([]string, len(lists))
+		for i, l := range lists {
+			tags[i] = l.Tag
+		}
+		return tags
+	}
+
+	t.Run("dual-stack non-ExitSNIMux emits unified :: wildcard and matches BuildInboundUsers", func(t *testing.T) {
+		n := makeUniversalNode(t, 1, "dual-wild", "192.0.2.10", "2001:db8::10")
+		n.ExitSNIMux = false
+		state := ClusterState{
+			Nodes: []NodeConfig{n},
+			Chains: []ChainConfig{
+				{ID: 1, Name: "p0", EntryPort: 0, EgressMode: ChainModeDirect, Enabled: true, Hops: []ChainHopConfig{{HopOrder: 0, NodeID: 1}}},
+				{ID: 2, Name: "p4443", EntryPort: 4443, EgressMode: ChainModeDirect, Enabled: true, Hops: []ChainHopConfig{{HopOrder: 0, NodeID: 1}}},
+			},
+			Bindings: []SubscriptionBinding{
+				{XrayEmail: "alice", ChainID: 1, ClientUUID: u1, Status: UserStatusActive},
+				{XrayEmail: "alice", ChainID: 2, ClientUUID: genUUID(t), Status: UserStatusActive},
+			},
+		}
+		cfg, err := BuildNodeConfig(state, "dual-wild")
+		require.NoError(t, err)
+		inbs := inboundMap(cfg)
+		assert.Equal(t, []string{"client", "client-p4443"}, collectClientTagsFromConfig(cfg))
+		assert.Equal(t, "::", inbs["client"].Listen)
+		assert.Equal(t, 443, inbs["client"].Port)
+		assert.Nil(t, inbs["client"].StreamSettings.Sockopt)
+		assert.Equal(t, "::", inbs["client-p4443"].Listen)
+		assert.Equal(t, 4443, inbs["client-p4443"].Port)
+		assert.Nil(t, inbs["client-p4443"].StreamSettings.Sockopt)
+		for _, inb := range cfg.Inbounds {
+			assert.NotEqual(t, n.PublicIPv4, inb.Listen, "must never bind public_ipv4 on 1:1 NAT node")
+		}
+
+		iu, err := BuildInboundUsers(state, "dual-wild")
+		require.NoError(t, err)
+		assert.Equal(t, collectClientTagsFromConfig(cfg), collectTagsFromUsers(iu))
+	})
+
+	t.Run("dual-stack ExitSNIMux keeps 127.0.0.1 + ::1 on port 0 and unifies custom port", func(t *testing.T) {
+		n := makeUniversalNode(t, 1, "dual-mux", "192.0.2.11", "2001:db8::11")
+		n.ExitSNIMux = true
+		n.DirectPort = 8443
+		state := ClusterState{
+			Nodes: []NodeConfig{n},
+			Chains: []ChainConfig{
+				{ID: 1, Name: "p0", EntryPort: 0, EgressMode: ChainModeDirect, Enabled: true, Hops: []ChainHopConfig{{HopOrder: 0, NodeID: 1}}},
+				{ID: 2, Name: "p4443", EntryPort: 4443, EgressMode: ChainModeDirect, Enabled: true, Hops: []ChainHopConfig{{HopOrder: 0, NodeID: 1}}},
+			},
+			Bindings: []SubscriptionBinding{
+				{XrayEmail: "alice", ChainID: 1, ClientUUID: u1, Status: UserStatusActive},
+				{XrayEmail: "alice", ChainID: 2, ClientUUID: genUUID(t), Status: UserStatusActive},
+			},
+		}
+		cfg, err := BuildNodeConfig(state, "dual-mux")
+		require.NoError(t, err)
+		inbs := inboundMap(cfg)
+		assert.Equal(t, []string{"client-v4", "client-v6", "client-p4443"}, collectClientTagsFromConfig(cfg))
+		assert.Equal(t, "127.0.0.1", inbs["client-v4"].Listen)
+		assert.Equal(t, 8443, inbs["client-v4"].Port)
+		require.NotNil(t, inbs["client-v4"].StreamSettings.Sockopt)
+		assert.False(t, inbs["client-v4"].StreamSettings.Sockopt.V6Only)
+		assert.True(t, inbs["client-v4"].StreamSettings.Sockopt.AcceptProxyProtocol)
+
+		assert.Equal(t, "::1", inbs["client-v6"].Listen)
+		assert.Equal(t, 8443, inbs["client-v6"].Port)
+		require.NotNil(t, inbs["client-v6"].StreamSettings.Sockopt)
+		assert.True(t, inbs["client-v6"].StreamSettings.Sockopt.V6Only)
+		assert.True(t, inbs["client-v6"].StreamSettings.Sockopt.AcceptProxyProtocol)
+
+		assert.Equal(t, "::", inbs["client-p4443"].Listen)
+		assert.Equal(t, 4443, inbs["client-p4443"].Port)
+		assert.Nil(t, inbs["client-p4443"].StreamSettings.Sockopt)
+
+		iu, err := BuildInboundUsers(state, "dual-mux")
+		require.NoError(t, err)
+		assert.Equal(t, collectClientTagsFromConfig(cfg), collectTagsFromUsers(iu))
+	})
+
+	t.Run("single-stack IPv4-only and IPv6-only preserve *-v4 / *-v6 with V6Only", func(t *testing.T) {
+		nV4 := makeUniversalNode(t, 1, "v4-only", "192.0.2.12", "")
+		nV6 := makeUniversalNode(t, 2, "v6-only", "", "2001:db8::12")
+		nV6Mux := makeUniversalNode(t, 3, "v6-mux", "", "2001:db8::13")
+		nV6Mux.ExitSNIMux = true
+		nV6Mux.DirectPort = 8443
+
+		state := ClusterState{
+			Nodes: []NodeConfig{nV4, nV6, nV6Mux},
+			Chains: []ChainConfig{
+				{ID: 1, Name: "c-v4-0", EntryPort: 0, EgressMode: ChainModeDirect, Enabled: true, Hops: []ChainHopConfig{{HopOrder: 0, NodeID: 1}}},
+				{ID: 2, Name: "c-v4-p", EntryPort: 4443, EgressMode: ChainModeDirect, Enabled: true, Hops: []ChainHopConfig{{HopOrder: 0, NodeID: 1}}},
+				{ID: 3, Name: "c-v6-0", EntryPort: 0, EgressMode: ChainModeDirect, Enabled: true, Hops: []ChainHopConfig{{HopOrder: 0, NodeID: 2}}},
+				{ID: 4, Name: "c-v6-p", EntryPort: 4443, EgressMode: ChainModeDirect, Enabled: true, Hops: []ChainHopConfig{{HopOrder: 0, NodeID: 2}}},
+				{ID: 5, Name: "c-v6mux", EntryPort: 0, EgressMode: ChainModeDirect, Enabled: true, Hops: []ChainHopConfig{{HopOrder: 0, NodeID: 3}}},
+			},
+			Bindings: []SubscriptionBinding{
+				{XrayEmail: "alice", ChainID: 1, ClientUUID: u1, Status: UserStatusActive},
+			},
+		}
+
+		cfg4, err := BuildNodeConfig(state, "v4-only")
+		require.NoError(t, err)
+		inbs4 := inboundMap(cfg4)
+		assert.Equal(t, []string{"client-v4", "client-p4443-v4"}, collectClientTagsFromConfig(cfg4))
+		assert.Equal(t, "0.0.0.0", inbs4["client-v4"].Listen)
+		assert.Nil(t, inbs4["client-v4"].StreamSettings.Sockopt)
+		assert.Equal(t, "0.0.0.0", inbs4["client-p4443-v4"].Listen)
+		iu4, err := BuildInboundUsers(state, "v4-only")
+		require.NoError(t, err)
+		assert.Equal(t, collectClientTagsFromConfig(cfg4), collectTagsFromUsers(iu4))
+
+		cfg6, err := BuildNodeConfig(state, "v6-only")
+		require.NoError(t, err)
+		inbs6 := inboundMap(cfg6)
+		assert.Equal(t, []string{"client-v6", "client-p4443-v6"}, collectClientTagsFromConfig(cfg6))
+		assert.Equal(t, "::", inbs6["client-v6"].Listen)
+		require.NotNil(t, inbs6["client-v6"].StreamSettings.Sockopt)
+		assert.True(t, inbs6["client-v6"].StreamSettings.Sockopt.V6Only)
+		assert.Equal(t, "::", inbs6["client-p4443-v6"].Listen)
+		require.NotNil(t, inbs6["client-p4443-v6"].StreamSettings.Sockopt)
+		assert.True(t, inbs6["client-p4443-v6"].StreamSettings.Sockopt.V6Only)
+		iu6, err := BuildInboundUsers(state, "v6-only")
+		require.NoError(t, err)
+		assert.Equal(t, collectClientTagsFromConfig(cfg6), collectTagsFromUsers(iu6))
+
+		cfg6Mux, err := BuildNodeConfig(state, "v6-mux")
+		require.NoError(t, err)
+		inbs6Mux := inboundMap(cfg6Mux)
+		assert.Equal(t, []string{"client-v6"}, collectClientTagsFromConfig(cfg6Mux))
+		assert.Equal(t, "::1", inbs6Mux["client-v6"].Listen)
+		require.NotNil(t, inbs6Mux["client-v6"].StreamSettings.Sockopt)
+		assert.True(t, inbs6Mux["client-v6"].StreamSettings.Sockopt.V6Only)
+		assert.True(t, inbs6Mux["client-v6"].StreamSettings.Sockopt.AcceptProxyProtocol)
+		iu6Mux, err := BuildInboundUsers(state, "v6-mux")
+		require.NoError(t, err)
+		assert.Equal(t, collectClientTagsFromConfig(cfg6Mux), collectTagsFromUsers(iu6Mux))
+	})
+
+	t.Run("dual-stack transit emits unified transit on :: without sockopt", func(t *testing.T) {
+		entry := makeUniversalNode(t, 1, "entry", "192.0.2.20", "2001:db8::20")
+		exit := makeUniversalNode(t, 2, "exit", "198.51.100.20", "2001:db8::21")
+		exit.WGIP = "10.250.0.2"
+
+		state := ClusterState{
+			Nodes: []NodeConfig{entry, exit},
+			Chains: []ChainConfig{
+				{
+					ID: 1, Name: "c-v4", EntryPort: 0, EgressMode: ChainModeDirect, Enabled: true,
+					Hops: []ChainHopConfig{
+						{HopOrder: 0, NodeID: 1},
+						{HopOrder: 1, NodeID: 2, TransitFamily: TransitFamilyIPv4, TransitUUID: t1},
+					},
+				},
+				{
+					ID: 2, Name: "c-v6", EntryPort: 4443, EgressMode: ChainModeDirect, Enabled: true,
+					Hops: []ChainHopConfig{
+						{HopOrder: 0, NodeID: 1},
+						{HopOrder: 1, NodeID: 2, TransitFamily: TransitFamilyIPv6, TransitUUID: t2},
+					},
+				},
+			},
+		}
+
+		exitCfg, err := BuildNodeConfig(state, "exit")
+		require.NoError(t, err)
+		exitInbs := inboundMap(exitCfg)
+		assert.Contains(t, exitInbs, "transit")
+		assert.NotContains(t, exitInbs, "transit-v4")
+		assert.NotContains(t, exitInbs, "transit-v6")
+		assert.Equal(t, "::", exitInbs["transit"].Listen)
+		assert.Equal(t, 8444, exitInbs["transit"].Port)
+		assert.Nil(t, exitInbs["transit"].StreamSettings.Sockopt)
+		assert.Equal(t, []string{"transit"}, exitCfg.Routing.Rules[4].InboundTag)
+		assert.Equal(t, []string{"transit"}, exitCfg.Routing.Rules[5].InboundTag)
+
+		// Adding a wg0 edge keeps transit + transit-wg together.
+		state.Chains = append(state.Chains, ChainConfig{
+			ID: 3, Name: "c-wg0", EntryPort: 8445, EgressMode: ChainModeDirect, Enabled: true,
+			Hops: []ChainHopConfig{
+				{HopOrder: 0, NodeID: 1},
+				{HopOrder: 1, NodeID: 2, TransitFamily: TransitFamilyWG0, TransitUUID: t3},
+			},
+		})
+		exitWGCfg, err := BuildNodeConfig(state, "exit")
+		require.NoError(t, err)
+		exitWGInbs := inboundMap(exitWGCfg)
+		assert.Contains(t, exitWGInbs, "transit")
+		assert.Contains(t, exitWGInbs, "transit-wg")
+		assert.NotContains(t, exitWGInbs, "transit-v4")
+		assert.NotContains(t, exitWGInbs, "transit-v6")
+		assert.Equal(t, []string{"transit", "transit-wg"}, exitWGCfg.Routing.Rules[4].InboundTag)
+	})
+}
+
+func TestMarshalFreedomOutboundSchema(t *testing.T) {
+	raw, err := marshalFreedomOutbound("egress-c7")
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"tag":"egress-c7","protocol":"freedom","settings":{},"streamSettings":{"sockopt":{"domainStrategy":"UseIP"}}}`, string(raw))
+
+	var parsed map[string]any
+	require.NoError(t, json.Unmarshal(raw, &parsed))
+	settings := requireMap(t, parsed["settings"])
+	assert.Empty(t, settings, "freedom settings must be empty object without deprecated domainStrategy")
+	ss := requireMap(t, parsed["streamSettings"])
+	assert.NotContains(t, ss, "network")
+	assert.NotContains(t, ss, "security")
+	sockopt := requireMap(t, ss["sockopt"])
+	assert.Equal(t, "UseIP", sockopt["domainStrategy"])
+	assert.Len(t, sockopt, 1)
 }

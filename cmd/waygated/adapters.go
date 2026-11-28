@@ -429,16 +429,11 @@ func (p *telegramStatusProvider) buildNodeSummary(ctx context.Context, n store.N
 }
 
 func (p *telegramStatusProvider) isNodeIPHealthy(ctx context.Context, n store.Node) bool {
-	checks, err := p.store.GetLatestIPChecks(ctx, n.ID)
-	if err != nil || len(checks) == 0 {
-		return true
-	}
-	for _, c := range checks {
-		if matchesNodeActiveIP(n, c) && !c.OK {
-			return false
-		}
-	}
-	return true
+	return isNodeIPHealthyWithStore(ctx, p.store, n)
+}
+
+func isNodeIPHealthyWithStore(ctx context.Context, st *store.Store, n store.Node) bool {
+	return clustersync.IsNodeIPHealthy(ctx, st, &n)
 }
 
 func calcMemUsedPct(sample store.MetricSample, hasSample bool) float64 {
@@ -672,32 +667,44 @@ type ipServiceAdapter struct {
 }
 
 func (s *ipServiceAdapter) RunChecks(ctx context.Context, nodeID int64) ([]store.IPCheck, error) {
-	var (
-		results []ipmgmt.CheckResult
-		err     error
-	)
-	if nodeID > 0 {
-		n, gErr := s.store.GetNodeByID(ctx, nodeID)
-		if gErr != nil {
-			return nil, gErr
-		}
-		results, err = s.monitor.CheckNode(ctx, toMonitoredNode(*n, true))
-	} else {
-		nodes, lErr := s.store.ListNodes(ctx, store.NodeFilter{EnabledOnly: true})
-		if lErr != nil {
-			return nil, lErr
-		}
-		monitored := make([]ipmgmt.MonitoredNode, 0, len(nodes))
-		for _, n := range nodes {
-			monitored = append(monitored, toMonitoredNode(n, false))
-		}
-		results, err = s.monitor.RunOnce(ctx, monitored)
-	}
+	results, err := s.executeIPChecks(ctx, nodeID)
 	if err != nil {
 		return nil, err
 	}
+	return s.attachIPCheckIDs(ctx, results), nil
+}
 
+func (s *ipServiceAdapter) executeIPChecks(ctx context.Context, nodeID int64) ([]ipmgmt.CheckResult, error) {
+	if nodeID > 0 {
+		n, err := s.store.GetNodeByID(ctx, nodeID)
+		if err != nil {
+			return nil, err
+		}
+		chains, err := s.store.ListChainsUsingNode(ctx, nodeID, true)
+		if err != nil {
+			return nil, err
+		}
+		return s.monitor.CheckNode(ctx, toMonitoredNodeWithChains(*n, chains, true))
+	}
+	nodes, err := s.store.ListNodes(ctx, store.NodeFilter{})
+	if err != nil {
+		return nil, err
+	}
+	chains, err := s.store.ListChains(ctx)
+	if err != nil {
+		return nil, err
+	}
+	monitored := make([]ipmgmt.MonitoredNode, 0, len(nodes))
+	for _, n := range nodes {
+		monitored = append(monitored, toMonitoredNodeWithChains(n, chains, false))
+	}
+	return s.monitor.RunOnce(ctx, monitored)
+}
+
+func (s *ipServiceAdapter) attachIPCheckIDs(ctx context.Context, results []ipmgmt.CheckResult) []store.IPCheck {
+	queryLimit := max(len(results)*2, 50)
 	latestByNode := make(map[int64][]store.IPCheck)
+	matchedIDs := make(map[int64]bool, len(results))
 	out := make([]store.IPCheck, 0, len(results))
 	for _, res := range results {
 		row := store.IPCheck{
@@ -712,20 +719,32 @@ func (s *ipServiceAdapter) RunChecks(ctx context.Context, nodeID int64) ([]store
 		}
 		cached, ok := latestByNode[res.NodeID]
 		if !ok {
-			if latest, lErr := s.store.GetLatestIPChecks(ctx, res.NodeID); lErr == nil {
-				cached = latest
+			if recent, lErr := s.store.ListIPChecks(ctx, res.NodeID, queryLimit); lErr == nil {
+				cached = recent
 			}
 			latestByNode[res.NodeID] = cached
 		}
-		for _, c := range cached {
-			if c.IP == row.IP && c.Family == row.Family {
-				row.ID = c.ID
-				break
-			}
+		if matchedID := matchPersistedIPCheckID(cached, matchedIDs, row); matchedID > 0 {
+			row.ID = matchedID
+			matchedIDs[matchedID] = true
 		}
 		out = append(out, row)
 	}
-	return out, nil
+	return out
+}
+
+func matchPersistedIPCheckID(cached []store.IPCheck, matchedIDs map[int64]bool, row store.IPCheck) int64 {
+	for _, c := range cached {
+		if !matchedIDs[c.ID] && c.IP == row.IP && c.Family == row.Family && c.Port == row.Port && c.CheckedAt.Equal(row.CheckedAt) {
+			return c.ID
+		}
+	}
+	for _, c := range cached {
+		if !matchedIDs[c.ID] && c.IP == row.IP && c.Family == row.Family && c.Port == row.Port {
+			return c.ID
+		}
+	}
+	return 0
 }
 
 func (s *ipServiceAdapter) PlanRotation(ctx context.Context, actor string, req server.PlanRotationRequest) (*store.IPRotation, error) {
@@ -1003,25 +1022,6 @@ func listEnrichedFiringAlerts(ctx context.Context, st *store.Store) ([]metrics.A
 	return out, nil
 }
 
-func matchesNodeActiveIP(n store.Node, check store.IPCheck) bool {
-	checkAddr, err := netip.ParseAddr(strings.TrimSpace(check.IP))
-	if err != nil || !checkAddr.IsValid() || checkAddr.Zone() != "" {
-		return false
-	}
-	checkAddr = checkAddr.Unmap()
-
-	switch strings.ToLower(strings.TrimSpace(check.Family)) {
-	case ipmgmt.FamilyIPv4:
-		nodeAddr, err := netip.ParseAddr(strings.TrimSpace(n.PublicIPv4))
-		return err == nil && nodeAddr.IsValid() && nodeAddr.Zone() == "" && checkAddr == nodeAddr.Unmap()
-	case ipmgmt.FamilyIPv6:
-		nodeAddr, err := netip.ParseAddr(strings.TrimSpace(n.PublicIPv6))
-		return err == nil && nodeAddr.IsValid() && nodeAddr.Zone() == "" && checkAddr == nodeAddr.Unmap()
-	default:
-		return false
-	}
-}
-
 func latestNodeMetricSample(ctx context.Context, st *store.Store, nodeID int64) (store.MetricSample, bool) {
 	sample, err := st.GetLatestMetricSample(ctx, nodeID)
 	if err != nil || sample == nil {
@@ -1030,17 +1030,32 @@ func latestNodeMetricSample(ctx context.Context, st *store.Store, nodeID int64) 
 	return *sample, true
 }
 
-func toMonitoredNode(n store.Node, forceEnabled bool) ipmgmt.MonitoredNode {
+// ResolveNodeProbePorts returns the deduplicated sorted public entry ports that
+// nodeID exposes across enabled, non-blackhole chains where it serves as hop 0.
+// Chains with entry_port == 0 map to ipmgmt.DefaultProbePort (443) even when the
+// node uses exit_sni_mux, never DirectPort (8443) or TransitPort (8444).
+func ResolveNodeProbePorts(nodeID int64, chains []store.Chain) []int {
+	return clustersync.ResolveNodeProbePorts(nodeID, chains)
+}
+
+func toMonitoredNodeWithChains(n store.Node, chains []store.Chain, forceEnabled bool) ipmgmt.MonitoredNode {
 	enabled := n.Enabled
 	if forceEnabled {
 		enabled = true
+	}
+	ports := ResolveNodeProbePorts(n.ID, chains)
+	primaryPort := 0
+	if len(ports) > 0 {
+		primaryPort = ports[0]
 	}
 	return ipmgmt.MonitoredNode{
 		ID:         n.ID,
 		Name:       n.Name,
 		PublicIPv4: n.PublicIPv4,
 		PublicIPv6: n.PublicIPv6,
-		Port:       ipmgmt.DefaultProbePort,
+		Port:       primaryPort,
+		Ports:      ports,
+		ChainAware: true,
 		SNI:        n.RealitySNI,
 		Enabled:    enabled,
 	}

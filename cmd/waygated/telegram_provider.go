@@ -32,22 +32,33 @@ func (a *App) wireTelegramControl() {
 		audit = a.authMgr.Audit()
 	}
 	a.telegramMgr.SetControlProvider(&telegramControlProvider{
-		store:       a.store,
-		syncer:      a.syncer,
-		settings:    a.settingsMgr,
-		audit:       audit,
-		reconcileMu: a.sharedReconcileMu(),
-		now:         a.clock,
+		store:           a.store,
+		syncer:          a.syncer,
+		settings:        a.settingsMgr,
+		audit:           audit,
+		reconcileMu:     a.sharedReconcileMu(),
+		onChainsChanged: a.reconcileIPMonitorTargets,
+		now:             a.clock,
 	})
 }
 
 type telegramControlProvider struct {
-	store       *store.Store
-	syncer      *clustersync.ClusterSyncer
-	settings    *server.RuntimeSettingsManager
-	audit       *auth.AuditLogger
-	reconcileMu *sync.Mutex
-	now         func() time.Time
+	store           *store.Store
+	syncer          *clustersync.ClusterSyncer
+	settings        *server.RuntimeSettingsManager
+	audit           *auth.AuditLogger
+	reconcileMu     *sync.Mutex
+	onChainsChanged func(context.Context)
+	now             func() time.Time
+}
+
+func (p *telegramControlProvider) notifyChainsChanged(ctx context.Context) {
+	if p == nil || p.onChainsChanged == nil {
+		return
+	}
+	notifyCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), tgChainRevertTimeout)
+	defer cancel()
+	p.onChainsChanged(notifyCtx)
 }
 
 func (p *telegramControlProvider) ClusterOverview(ctx context.Context) (notify.ClusterOverview, error) {
@@ -426,12 +437,14 @@ func (p *telegramControlProvider) ToggleChain(ctx context.Context, actor notify.
 	if (prev.Enabled || next.Enabled) && p.syncer != nil {
 		if err := p.syncer.ReconcileCluster(ctx); err != nil {
 			if rbErr := p.rollbackChain(ctx, prev); rbErr != nil {
+				p.notifyChainsChanged(ctx)
 				return notify.ChainDetail{}, fmt.Errorf("chain reconcile failed (%w) and rollback failed (%w)", err, rbErr)
 			}
 			return notify.ChainDetail{}, fmt.Errorf("chain reconcile failed (rolled back): %w", err)
 		}
 	}
 
+	p.notifyChainsChanged(ctx)
 	p.recordAudit(ctx, actor, "chain.update", "chain", strconv.FormatInt(chainID, 10), map[string]any{
 		"name":             next.Name,
 		"previous_enabled": prev.Enabled,
@@ -780,18 +793,7 @@ func tgLatestNodeMetricSample(ctx context.Context, st *store.Store, nodeID int64
 }
 
 func tgIsNodeIPHealthy(ctx context.Context, st *store.Store, n store.Node) bool {
-	checks, err := st.GetLatestIPChecks(ctx, n.ID)
-	if err != nil || len(checks) == 0 {
-		return true
-	}
-	for _, c := range checks {
-		matches := (c.Family == "ipv4" && n.PublicIPv4 != "" && c.IP == n.PublicIPv4) ||
-			(c.Family == "ipv6" && n.PublicIPv6 != "" && c.IP == n.PublicIPv6)
-		if matches && !c.OK {
-			return false
-		}
-	}
-	return true
+	return isNodeIPHealthyWithStore(ctx, st, n)
 }
 
 func tgCalcMemUsedPct(sample store.MetricSample, hasSample bool) float64 {
