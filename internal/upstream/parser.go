@@ -154,9 +154,13 @@ func validateAllowedQueryKeys(q map[string]string, allowed map[string]struct{}, 
 		if _, ok := allowed[k]; ok {
 			continue
 		}
-		if strings.EqualFold(k, "allowInsecure") || strings.EqualFold(k, "insecure") {
-			if isTruthyFlag(q[k]) {
-				return fmt.Errorf("%w: insecure TLS bypass is forbidden", ErrInvalidConfig)
+		if isInsecureTLSKey(k) {
+			insecure, _, err := parseFlexibleBoolString(q[k])
+			if err != nil {
+				return fmt.Errorf("%w: invalid TLS verification flag", ErrInvalidConfig)
+			}
+			if insecure {
+				return fmt.Errorf("%w (%w)", ErrInsecureTLS, ErrInvalidConfig)
 			}
 			continue
 		}
@@ -858,24 +862,72 @@ func (f *flexString) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
+// flexBool decodes a JSON boolean, integer (0/1), or boolean string.
+type flexBool struct {
+	Set   bool
+	Value bool
+}
+
+func (f *flexBool) UnmarshalJSON(data []byte) error {
+	data = bytes.TrimSpace(data)
+	if len(data) == 0 || bytes.Equal(data, []byte("null")) {
+		return nil
+	}
+	if data[0] == '"' {
+		var s string
+		if err := json.Unmarshal(data, &s); err != nil {
+			return err
+		}
+		v, set, err := parseFlexibleBoolString(s)
+		if err != nil {
+			return err
+		}
+		f.Set = set
+		f.Value = v
+		return nil
+	}
+	var b bool
+	if err := json.Unmarshal(data, &b); err == nil {
+		f.Set = true
+		f.Value = b
+		return nil
+	}
+	var n int
+	if err := json.Unmarshal(data, &n); err == nil && (n == 0 || n == 1) {
+		f.Set = true
+		f.Value = n == 1
+		return nil
+	}
+	return fmt.Errorf("invalid boolean value")
+}
+
 type vmessPayload struct {
-	V           flexString `json:"v"`
-	PS          string     `json:"ps"`
-	Add         string     `json:"add"`
-	Port        flexInt    `json:"port"`
-	ID          string     `json:"id"`
-	Aid         flexInt    `json:"aid"`
-	Scy         string     `json:"scy"`
-	Net         string     `json:"net"`
-	Type        string     `json:"type"`
-	Host        string     `json:"host"`
-	Path        string     `json:"path"`
-	TLS         string     `json:"tls"`
-	SNI         string     `json:"sni"`
-	FP          string     `json:"fp"`
-	ALPN        string     `json:"alpn"`
-	ServiceName string     `json:"serviceName"`
-	Mode        string     `json:"mode"`
+	V                 flexString `json:"v"`
+	PS                string     `json:"ps"`
+	Add               string     `json:"add"`
+	Port              flexInt    `json:"port"`
+	ID                string     `json:"id"`
+	Aid               flexInt    `json:"aid"`
+	Scy               string     `json:"scy"`
+	Net               string     `json:"net"`
+	Type              string     `json:"type"`
+	Host              string     `json:"host"`
+	Path              string     `json:"path"`
+	TLS               string     `json:"tls"`
+	SNI               string     `json:"sni"`
+	FP                string     `json:"fp"`
+	ALPN              string     `json:"alpn"`
+	ServiceName       string     `json:"serviceName"`
+	Mode              string     `json:"mode"`
+	SkipCertVerify    flexBool   `json:"skip-cert-verify"`
+	SkipCertVerifySnk flexBool   `json:"skip_cert_verify"`
+	AllowInsecure     flexBool   `json:"allowInsecure"`
+	AllowInsecureSnk  flexBool   `json:"allow_insecure"`
+	Insecure          flexBool   `json:"insecure"`
+}
+
+func (p vmessPayload) hasInsecureTLSFlag() bool {
+	return p.SkipCertVerify.Value || p.SkipCertVerifySnk.Value || p.AllowInsecure.Value || p.AllowInsecureSnk.Value || p.Insecure.Value
 }
 
 func parseVMess(raw string, opts ValidateOptions) (*ParsedUpstream, error) {
@@ -942,6 +994,9 @@ func decodeVMessPayload(raw string) (vmessPayload, error) {
 	}
 	if v := strings.TrimSpace(string(p.V)); v != "" && v != "2" {
 		return vmessPayload{}, fmt.Errorf("%w: unsupported vmess version", ErrInvalidConfig)
+	}
+	if p.hasInsecureTLSFlag() {
+		return vmessPayload{}, fmt.Errorf("%w (%w)", ErrInsecureTLS, ErrInvalidConfig)
 	}
 	return p, nil
 }
@@ -1767,12 +1822,25 @@ func ensureJSONEOF(dec *json.Decoder) error {
 	return nil
 }
 
-func isTruthyFlag(v string) bool {
-	switch strings.ToLower(strings.TrimSpace(v)) {
-	case "1", "true", "yes", "on":
+func isInsecureTLSKey(k string) bool {
+	switch normalizeKeyName(k) {
+	case "allowinsecure", "insecure", "skipcertverify":
 		return true
 	default:
 		return false
+	}
+}
+
+func parseFlexibleBoolString(raw string) (bool, bool, error) {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "":
+		return false, false, nil
+	case "0", "false", "no", "off":
+		return false, true, nil
+	case "1", "true", "yes", "on":
+		return true, true, nil
+	default:
+		return false, false, fmt.Errorf("invalid boolean value")
 	}
 }
 

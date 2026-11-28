@@ -378,6 +378,7 @@ func isUpstreamValidationError(err error) bool {
 		errors.Is(err, upstream.ErrForbiddenAddress) ||
 		errors.Is(err, upstream.ErrClusterIPForbidden) ||
 		errors.Is(err, upstream.ErrNestedProxyChain) ||
+		errors.Is(err, upstream.ErrInsecureTLS) ||
 		errors.Is(err, upstream.ErrInvalidCredentials) ||
 		errors.Is(err, upstream.ErrInvalidPort) ||
 		errors.Is(err, upstream.ErrInvalidTag) ||

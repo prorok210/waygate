@@ -626,3 +626,149 @@ func TestParseAndValidate_VLESSXHTTPExtra(t *testing.T) {
 		require.ErrorIs(t, err, ErrInvalidConfig)
 	})
 }
+
+func TestParseAndValidate_InsecureTLSFlags(t *testing.T) {
+	t.Parallel()
+
+	const testUUID = "11111111-2222-4333-8444-555555555555"
+
+	buildVMessURI := func(extra map[string]any) string {
+		payload := map[string]any{
+			"v":    "2",
+			"ps":   "🇦🇹[www.example.com] V2Ray VMess",
+			"add":  "203.0.113.25",
+			"port": "1270",
+			"id":   testUUID,
+			"aid":  "0",
+			"scy":  "auto",
+			"net":  "tcp",
+			"type": "none",
+			"host": "",
+			"path": "",
+			"tls":  "tls",
+			"sni":  "node.example.com",
+			"alpn": "",
+		}
+		for k, v := range extra {
+			payload[k] = v
+		}
+		rawJSON, err := json.Marshal(payload)
+		require.NoError(t, err)
+		return "vmess://" + base64.StdEncoding.EncodeToString(rawJSON)
+	}
+
+	safeVMessCases := []struct {
+		name  string
+		extra map[string]any
+	}{
+		{"skip_cert_verify_false_bool", map[string]any{"skip-cert-verify": false}},
+		{"skip_cert_verify_snake_false_str", map[string]any{"skip_cert_verify": "false"}},
+		{"allow_insecure_zero_int", map[string]any{"allowInsecure": 0}},
+		{"allow_insecure_snake_zero_str", map[string]any{"allow_insecure": "0"}},
+		{"insecure_false_bool", map[string]any{"insecure": false}},
+		{"skip_cert_verify_empty_str", map[string]any{"skip-cert-verify": ""}},
+		{"skip_cert_verify_null", map[string]any{"skip-cert-verify": nil}},
+	}
+
+	for _, tc := range safeVMessCases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			parsed, err := ParseAndValidate(buildVMessURI(tc.extra), ValidateOptions{})
+			require.NoError(t, err)
+			assert.Equal(t, ProtocolVMess, parsed.Protocol)
+			assert.Equal(t, "tls", parsed.Summary.Security)
+			assert.Equal(t, "tcp", parsed.Summary.Transport)
+			assert.Equal(t, "node.example.com", parsed.Summary.SNI)
+			assertNoSecretLeak(t, parsed, testUUID)
+
+			outbound, err := parsed.BuildXrayOutbound("egress-1")
+			require.NoError(t, err)
+			assert.NotContains(t, string(outbound), "allowInsecure")
+		})
+	}
+
+	rejectedVMessCases := []struct {
+		name  string
+		extra map[string]any
+	}{
+		{"skip_cert_verify_true_bool", map[string]any{"skip-cert-verify": true}},
+		{"skip_cert_verify_true_str", map[string]any{"skip-cert-verify": "true"}},
+		{"skip_cert_verify_snake_one_int", map[string]any{"skip_cert_verify": 1}},
+		{"allow_insecure_true_bool", map[string]any{"allowInsecure": true}},
+		{"allow_insecure_snake_one_str", map[string]any{"allow_insecure": "1"}},
+		{"insecure_true_bool", map[string]any{"insecure": true}},
+	}
+
+	for _, tc := range rejectedVMessCases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			_, err := ParseAndValidate(buildVMessURI(tc.extra), ValidateOptions{})
+			require.ErrorIs(t, err, ErrInsecureTLS)
+			require.ErrorIs(t, err, ErrInvalidConfig)
+			assert.NotContains(t, err.Error(), testUUID)
+		})
+	}
+
+	invalidBoolVMessCases := []struct {
+		name  string
+		extra map[string]any
+	}{
+		{"skip_cert_verify_invalid_str", map[string]any{"skip-cert-verify": "maybe"}},
+		{"skip_cert_verify_invalid_int", map[string]any{"skip-cert-verify": 2}},
+	}
+
+	for _, tc := range invalidBoolVMessCases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			_, err := ParseAndValidate(buildVMessURI(tc.extra), ValidateOptions{})
+			require.ErrorIs(t, err, ErrInvalidConfig)
+			require.NotErrorIs(t, err, ErrInsecureTLS)
+			assert.NotContains(t, err.Error(), testUUID)
+		})
+	}
+
+	safeQueryURIs := []struct {
+		name string
+		raw  string
+	}{
+		{"vless_skip_cert_verify_false", fmt.Sprintf("vless://%s@203.0.113.10:443?security=tls&sni=example.com&skip-cert-verify=false", testUUID)},
+		{"trojan_allow_insecure_0", "trojan://trojan-pass-1@203.0.113.10:443?security=tls&sni=example.com&allowInsecure=0"},
+		{"https_insecure_false", "https://proxy.example.com:8443?sni=proxy.example.com&insecure=false"},
+	}
+
+	for _, tc := range safeQueryURIs {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			parsed, err := ParseAndValidate(tc.raw, ValidateOptions{})
+			require.NoError(t, err)
+			outbound, err := parsed.BuildXrayOutbound("egress-1")
+			require.NoError(t, err)
+			assert.NotContains(t, string(outbound), "allowInsecure")
+		})
+	}
+
+	rejectedQueryURIs := []struct {
+		name string
+		raw  string
+	}{
+		{"vless_skip_cert_verify_true", fmt.Sprintf("vless://%s@203.0.113.10:443?security=tls&sni=example.com&skip-cert-verify=true", testUUID)},
+		{"trojan_allow_insecure_1", "trojan://trojan-pass-1@203.0.113.10:443?security=tls&sni=example.com&allowInsecure=1"},
+		{"https_insecure_true", "https://proxy.example.com:8443?sni=proxy.example.com&insecure=true"},
+	}
+
+	for _, tc := range rejectedQueryURIs {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			_, err := ParseAndValidate(tc.raw, ValidateOptions{})
+			require.ErrorIs(t, err, ErrInsecureTLS)
+			require.ErrorIs(t, err, ErrInvalidConfig)
+		})
+	}
+
+	t.Run("query_invalid_bool_rejected", func(t *testing.T) {
+		t.Parallel()
+		_, err := ParseAndValidate(fmt.Sprintf("vless://%s@203.0.113.10:443?security=tls&sni=example.com&skip-cert-verify=maybe", testUUID), ValidateOptions{})
+		require.ErrorIs(t, err, ErrInvalidConfig)
+		require.NotErrorIs(t, err, ErrInsecureTLS)
+	})
+}

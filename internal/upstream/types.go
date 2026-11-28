@@ -50,6 +50,7 @@ var (
 	ErrForbiddenAddress    = errors.New("upstream: forbidden target address")
 	ErrClusterIPForbidden  = errors.New("upstream: target matches cluster node IP")
 	ErrNestedProxyChain    = errors.New("upstream: nested proxy chain is forbidden")
+	ErrInsecureTLS         = errors.New("upstream: insecure TLS bypass is forbidden")
 	ErrInvalidCredentials  = errors.New("upstream: invalid credentials")
 	ErrInvalidPort         = errors.New("upstream: invalid port")
 	ErrInvalidTag          = errors.New("upstream: invalid outbound tag")
