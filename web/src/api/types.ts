@@ -45,6 +45,8 @@ export type IPRotationState =
   | "failed";
 export type SubPageAppId =
   "happ" | "v2rayng" | "hiddify" | "streisand" | "shadowrocket" | "clash";
+export type SSEEventName = "metric_tick" | "node_status" | "alert_transition";
+export type SSEStreamStatus = "live" | "paused" | "reconnecting";
 
 export interface ErrorEnvelope {
   code: string;
@@ -628,6 +630,30 @@ export interface AlertEventDTO {
   meta: Record<string, string>;
   fired_at: string;
   resolved_at: string | null;
+}
+
+export interface SSEMetricTickEvent {
+  ts: number;
+  active_alerts_count: number;
+  nodes: NodeSummaryMetric[];
+}
+
+export interface SSENodeStatusEvent {
+  ts: number;
+  action: string;
+  node_id: number;
+  name: string;
+  enabled: boolean;
+  xray_up: boolean;
+  last_seen_at: string | null;
+  last_xray_version: string;
+  last_error: string;
+}
+
+export interface SSEAlertTransitionEvent {
+  ts: number;
+  active_alerts_count: number;
+  event: AlertEventDTO;
 }
 
 export interface AlertMuteDTO {

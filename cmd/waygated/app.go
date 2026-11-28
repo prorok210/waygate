@@ -187,6 +187,8 @@ type App struct {
 	providerRegistry   *ipmgmt.Registry
 	providerResolver   *ipProviderResolverAdapter
 	providerHTTPClient *http.Client
+	sseHub             *server.SSEHub
+	adminSrv           *server.Server
 
 	adminServer *http.Server
 	subServer   *http.Server
@@ -196,15 +198,17 @@ type App struct {
 	sessionCleanupInterval time.Duration
 	driftReconcileInterval time.Duration
 
-	mu          sync.Mutex
-	reconcileMu *sync.Mutex
-	started     bool
-	closed      bool
-	adminAddr   string
-	subAddr     string
-	cancel      context.CancelFunc
-	wg          sync.WaitGroup
-	errCh       chan error
+	mu              sync.Mutex
+	reconcileMu     *sync.Mutex
+	nodeStatusMu    sync.Mutex
+	nodeStatusState map[int64]trackedNodeStatus
+	started         bool
+	closed          bool
+	adminAddr       string
+	subAddr         string
+	cancel          context.CancelFunc
+	wg              sync.WaitGroup
+	errCh           chan error
 }
 
 type appDefaults struct {
@@ -229,7 +233,9 @@ func NewApp(cfg *config.Config, opts ...AppOption) (*App, error) {
 		cfg:                    cfgCopy,
 		logger:                 defaults.logger,
 		clock:                  defaults.clock,
+		sseHub:                 server.NewSSEHub(server.SSEHubConfig{Now: defaults.clock}),
 		reconcileMu:            &sync.Mutex{},
+		nodeStatusState:        make(map[int64]trackedNodeStatus),
 		preAdminLn:             o.adminLn,
 		preSubLn:               o.subLn,
 		sessionCleanupInterval: defaults.sessionCleanupInterval,
@@ -417,6 +423,7 @@ func (a *App) initSyncAndUpstreams(o *appOptions, resolveIPs func(context.Contex
 		AgentTimeout:    a.cfg.AgentTimeout(),
 		Clock:           a.clock,
 		ResolveIPs:      resolveIPs,
+		OnNodeStatus:    a.handleSyncerNodeStatus,
 	})
 	if err != nil {
 		return fmt.Errorf("waygated: init cluster syncer: %w", err)
@@ -501,6 +508,7 @@ func (a *App) initMetricsAndAlerts(notifier metrics.Notifier) error {
 			OnError: func(bgErr error) {
 				a.logger.Warn("metrics collection error", "error", bgErr.Error())
 			},
+			OnCycleComplete: a.handleCollectorCycle,
 		},
 		a.syncer,
 		metricsAdapter,
@@ -630,8 +638,28 @@ func (a *App) initAdminHTTPServer(o *appOptions, subPrefix string, resolveIPs fu
 		return nil, err
 	}
 
+	adminSrv, err := server.New(a.buildAdminServerConfig(subPrefix, webFS, webEmbedded, resolveIPs))
+	if err != nil {
+		return nil, fmt.Errorf("waygated: init admin server: %w", err)
+	}
+	a.adminSrv = adminSrv
+
+	adminListen := a.cfg.AdminListen
+	if o.adminLn != nil {
+		adminListen = o.adminLn.Addr().String()
+	}
+	adminHTTPServer, err := server.NewHTTPServer(adminListen, adminSrv)
+	if err != nil {
+		return nil, fmt.Errorf("waygated: configure admin HTTP server: %w", err)
+	}
+	adminHTTPServer.ErrorLog = slogErrorLogger(a.logger, "admin_http")
+	adminHTTPServer.RegisterOnShutdown(adminSrv.Close)
+	return adminHTTPServer, nil
+}
+
+func (a *App) buildAdminServerConfig(subPrefix string, webFS fs.FS, webEmbedded bool, resolveIPs func(context.Context, string) ([]netip.Addr, error)) server.Config {
 	reconcileMu := a.sharedReconcileMu()
-	adminSrv, err := server.New(server.Config{
+	return server.Config{
 		Store:            a.store,
 		Auth:             a.authMgr,
 		Cipher:           a.box,
@@ -678,22 +706,9 @@ func (a *App) initAdminHTTPServer(o *appOptions, subPrefix string, resolveIPs fu
 		WebEmbedded:        &webEmbedded,
 		ResolveIPs:         resolveIPs,
 		ResetMonitorTarget: a.ipMonitor.ResetTarget,
+		SSEHub:             a.sseHub,
 		Now:                a.clock,
-	})
-	if err != nil {
-		return nil, fmt.Errorf("waygated: init admin server: %w", err)
 	}
-
-	adminListen := a.cfg.AdminListen
-	if o.adminLn != nil {
-		adminListen = o.adminLn.Addr().String()
-	}
-	adminHTTPServer, err := server.NewHTTPServer(adminListen, adminSrv)
-	if err != nil {
-		return nil, fmt.Errorf("waygated: configure admin HTTP server: %w", err)
-	}
-	adminHTTPServer.ErrorLog = slogErrorLogger(a.logger, "admin_http")
-	return adminHTTPServer, nil
 }
 
 func (a *App) newChainServiceAdapter(reconcileMu *sync.Mutex, resolveIPs func(context.Context, string) ([]netip.Addr, error)) *chainServiceAdapter {
@@ -877,6 +892,9 @@ func (a *App) Close(ctx context.Context) error {
 	if cancel != nil {
 		cancel()
 	}
+	if a.sseHub != nil {
+		a.sseHub.Close()
+	}
 	closeIfNonNil(preAdminLn)
 	closeIfNonNil(preSubLn)
 
@@ -962,6 +980,9 @@ func (a *App) Syncer() *clustersync.ClusterSyncer { return a.syncer }
 
 // Collector returns the metrics collector.
 func (a *App) Collector() *metrics.Collector { return a.collector }
+
+// SSEHub returns the Server-Sent Events broadcaster.
+func (a *App) SSEHub() *server.SSEHub { return a.sseHub }
 
 // AlertEngine returns the threshold alert engine.
 func (a *App) AlertEngine() *metrics.AlertEngine { return a.alertEngine }

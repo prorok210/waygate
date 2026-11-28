@@ -1006,6 +1006,12 @@ textarea:focus-visible {
   color: var(--accent);
 }
 
+.wg-live-pill.is-reconnecting {
+  border-color: rgba(245, 158, 11, 0.35);
+  background: var(--warn-soft);
+  color: var(--warn);
+}
+
 .wg-live-dot {
   width: 7px;
   height: 7px;
@@ -1018,6 +1024,21 @@ textarea:focus-visible {
   background: var(--accent);
   box-shadow: 0 0 0 0 rgba(34, 197, 94, 0.55);
   animation: wg-live-pulse 2s ease-out infinite;
+}
+
+.wg-live-pill.is-reconnecting .wg-live-dot {
+  background: var(--warn);
+  animation: wg-live-reconnect-pulse 1.4s ease-in-out infinite;
+}
+
+@keyframes wg-live-reconnect-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.35;
+  }
 }
 
 @keyframes wg-live-pulse {
@@ -2426,6 +2447,7 @@ textarea:focus-visible {
 
   .wg-boot-bar-fill,
   .wg-live-pill.is-live .wg-live-dot,
+  .wg-live-pill.is-reconnecting .wg-live-dot,
   .wg-dropdown-menu,
   .wg-modal,
   .wg-toast,

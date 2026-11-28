@@ -4,19 +4,15 @@ import type {
   MetricsSummaryDTO,
   MetricsTimeseriesDTO,
   NodeSummaryMetric,
+  SSEStreamStatus,
   TimeseriesRange
 } from "../api/types";
 import { AlertIcon, ChevronRightIcon, RefreshIcon, SettingsIcon } from "../components/Icons";
+import { LiveStatusPill } from "../components/LiveStatusPill";
 import { Select, type SelectOption } from "../components/Select";
 import { TimeSeriesChart } from "../components/TimeSeriesChart";
 import { useI18n } from "../i18n";
-import {
-  formatBps,
-  formatBytes,
-  formatDateTime,
-  formatLocalClock,
-  formatPercent
-} from "../utils/format";
+import { formatBps, formatBytes, formatDateTime, formatPercent } from "../utils/format";
 import { formatAlertSeverity, formatAlertState } from "./alertsHelpers";
 import {
   RANGES,
@@ -244,6 +240,7 @@ export function CompactNodesGrid({
   nodes,
   loading,
   liveEnabled = true,
+  streamStatus,
   lastUpdatedAt = null,
   onToggleLive,
   onRefresh,
@@ -252,13 +249,13 @@ export function CompactNodesGrid({
   nodes: NodeSummaryMetric[];
   loading: boolean;
   liveEnabled?: boolean;
+  streamStatus?: SSEStreamStatus;
   lastUpdatedAt?: number | null;
   onToggleLive?: () => void;
   onRefresh: () => void;
   onOpenNodes?: () => void;
 }) {
   const { t } = useI18n();
-  const clock = formatLocalClock(lastUpdatedAt);
   return (
     <section className="wg-card" aria-label={t("dashboard.clusterNodesTitle")}>
       <div className="wg-card-header">
@@ -268,17 +265,12 @@ export function CompactNodesGrid({
         </div>
         <div className="wg-btn-group">
           {onToggleLive ? (
-            <button
-              type="button"
-              className={`wg-live-pill ${liveEnabled ? "is-live" : ""}`}
-              aria-pressed={liveEnabled}
-              aria-label={t("monitoring.liveToggleAria")}
-              onClick={onToggleLive}
-            >
-              <span className="wg-live-dot" aria-hidden="true" />
-              <span>{liveEnabled ? t("monitoring.liveOn") : t("monitoring.livePaused")}</span>
-              {clock ? <span className="wg-live-time wg-mono wg-tabular">{clock}</span> : null}
-            </button>
+            <LiveStatusPill
+              liveEnabled={liveEnabled}
+              status={streamStatus}
+              lastUpdatedAt={lastUpdatedAt}
+              onToggleLive={onToggleLive}
+            />
           ) : null}
           <button
             type="button"

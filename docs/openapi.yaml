@@ -1619,6 +1619,58 @@ paths:
         "500":
           $ref: "#/components/responses/InternalError"
 
+  /api/v1/events/stream:
+    get:
+      tags: [Metrics, Alerts]
+      operationId: streamEvents
+      summary: Stream real-time metrics, node status, and alert events (SSE)
+      description: |
+        Cookie-authenticated Server-Sent Events (`text/event-stream`) stream on the Admin/UI
+        listener only (strictly absent on the subscription listener). Emits initial `retry: 3000`,
+        periodic `: keepalive` heartbeats, and secret-free named JSON events:
+        - `metric_tick`: `SSEMetricTickEvent`
+        - `node_status`: `SSENodeStatusEvent`
+        - `alert_transition`: `SSEAlertTransitionEvent`
+        Enforces a bounded active-connection limit (`429 rate_limited` + `Retry-After` when full).
+      security:
+        - sessionCookie: []
+      responses:
+        "200":
+          description: Active Server-Sent Events stream.
+          headers:
+            Cache-Control:
+              description: Disables response caching/buffering for live SSE (`no-cache`).
+              required: false
+              schema:
+                type: string
+                example: no-cache
+            X-Accel-Buffering:
+              description: Disables reverse-proxy response buffering (`no`).
+              required: false
+              schema:
+                type: string
+                example: "no"
+          content:
+            text/event-stream:
+              schema:
+                type: string
+                description: |
+                  UTF-8 Server-Sent Events stream with `retry: 3000`, `: connected` / `: keepalive`
+                  comments, and `metric_tick`, `node_status`, and `alert_transition` events.
+                example: |
+                  retry: 3000
+
+                  : connected
+
+                  event: metric_tick
+                  data: {"ts":1700000000,"active_alerts_count":0,"nodes":[]}
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+
   /api/v1/gateways:
     get:
       tags: [Gateways]
@@ -3083,6 +3135,22 @@ components:
           example:
             code: csrf_failed
             error: invalid or missing CSRF token
+    MethodNotAllowed:
+      description: HTTP method is not allowed for this endpoint.
+      headers:
+        Allow:
+          description: Comma-separated list of supported HTTP methods.
+          required: false
+          schema:
+            type: string
+            example: GET
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+          example:
+            code: method_not_allowed
+            error: method not allowed
     NotFound:
       description: Requested resource or endpoint was not found.
       content:
@@ -5138,6 +5206,86 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/AlertEventDTO"
+
+    SSEMetricTickEvent:
+      type: object
+      required: [ts, active_alerts_count, nodes]
+      properties:
+        ts:
+          type: integer
+          format: int64
+          description: Unix timestamp in seconds when the metrics tick was emitted.
+          example: 1700000000
+        active_alerts_count:
+          type: integer
+          minimum: 0
+          example: 2
+        nodes:
+          type: array
+          items:
+            $ref: "#/components/schemas/NodeMetricSummaryDTO"
+
+    SSENodeStatusEvent:
+      type: object
+      required:
+        - ts
+        - action
+        - node_id
+        - name
+        - enabled
+        - xray_up
+        - last_seen_at
+        - last_xray_version
+        - last_error
+      properties:
+        ts:
+          type: integer
+          format: int64
+          example: 1700000000
+        action:
+          type: string
+          description: Lifecycle or status transition action (`created`, `updated`, `deleted`).
+          example: updated
+        node_id:
+          type: integer
+          format: int64
+          example: 1
+        name:
+          type: string
+          example: eu-1
+        enabled:
+          type: boolean
+          example: true
+        xray_up:
+          type: boolean
+          example: true
+        last_seen_at:
+          type: string
+          format: date-time
+          nullable: true
+          description: RFC 3339 timestamp when the node was last seen (`null` if never seen).
+          example: "2026-01-01T00:10:00Z"
+        last_xray_version:
+          type: string
+          example: "1.8.24"
+        last_error:
+          type: string
+          example: ""
+
+    SSEAlertTransitionEvent:
+      type: object
+      required: [ts, active_alerts_count, event]
+      properties:
+        ts:
+          type: integer
+          format: int64
+          example: 1700000000
+        active_alerts_count:
+          type: integer
+          minimum: 0
+          example: 2
+        event:
+          $ref: "#/components/schemas/AlertEventDTO"
 
     AlertMuteDTO:
       type: object

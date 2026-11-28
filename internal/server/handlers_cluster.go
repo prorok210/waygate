@@ -12,6 +12,7 @@ import (
 	"net/netip"
 	"strconv"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -301,6 +302,7 @@ func (s *Server) handleCreateNode(w http.ResponseWriter, r *http.Request, ac *au
 	}
 
 	_ = s.auth.Audit().Record(r.Context(), ac.Admin.Username, "node.create", "node", strconv.FormatInt(node.ID, 10), nodeAuditMeta(node))
+	s.publishNodeStatusFromModel("created", *node, false, "")
 	writeJSON(w, http.StatusCreated, nodeToDTO(*node))
 }
 
@@ -498,6 +500,7 @@ func (s *Server) handlePatchNode(w http.ResponseWriter, r *http.Request, ac *aut
 	s.notifyNodePostUpdate(prevAgentAddr, prevIPv4, prevIPv6, node)
 
 	_ = s.auth.Audit().Record(r.Context(), ac.Admin.Username, "node.update", "node", strconv.FormatInt(node.ID, 10), nodeAuditMeta(node))
+	s.publishPatchedNodeStatus(r.Context(), *node)
 	writeJSON(w, http.StatusOK, nodeToDTO(*node))
 }
 
@@ -573,6 +576,9 @@ func (s *Server) handleDeleteNode(w http.ResponseWriter, r *http.Request, ac *au
 	s.maybeResetMonitorTarget(existing.ID, existing.PublicIPv4)
 	s.maybeResetMonitorTarget(existing.ID, existing.PublicIPv6)
 	_ = s.auth.Audit().Record(r.Context(), ac.Admin.Username, "node.delete", "node", strconv.FormatInt(id, 10), nil)
+	deletedNode := *existing
+	deletedNode.Enabled = false
+	s.publishNodeStatusFromModel("deleted", deletedNode, false, "")
 	writeJSON(w, http.StatusOK, OKResponse{OK: true})
 }
 
@@ -605,6 +611,7 @@ func (s *Server) routeNodeSync(w http.ResponseWriter, r *http.Request) {
 	}
 
 	hash, err := s.nodes.SyncNode(r.Context(), id)
+	s.publishNodeActionStatusIfNeeded(r.Context(), id, err)
 	if err != nil {
 		writeError(w, http.StatusBadGateway, "node_sync_failed", "failed to sync node configuration")
 		return
@@ -648,6 +655,7 @@ func (s *Server) routeNodeRestart(w http.ResponseWriter, r *http.Request) {
 	}
 
 	ver, err := s.nodes.RestartNode(r.Context(), id)
+	s.publishNodeActionStatusIfNeeded(r.Context(), id, err)
 	if err != nil {
 		writeError(w, http.StatusBadGateway, "node_restart_failed", "failed to restart node xray")
 		return
@@ -659,6 +667,65 @@ func (s *Server) routeNodeRestart(w http.ResponseWriter, r *http.Request) {
 		OK:          true,
 		NodeID:      id,
 		XrayVersion: ver,
+	})
+}
+
+type nodeStatusEmitter interface {
+	EmitsNodeStatus() bool
+}
+
+func (s *Server) nodeControllerEmitsStatus() bool {
+	emitter, ok := s.nodes.(nodeStatusEmitter)
+	return ok && emitter != nil && emitter.EmitsNodeStatus()
+}
+
+func (s *Server) publishPatchedNodeStatus(ctx context.Context, node store.Node) {
+	if s.sseHub == nil || s.sseHub.ClientCount() == 0 {
+		return
+	}
+	xrayUp := false
+	if node.Enabled {
+		if latest, ok := s.latestMetricSample(ctx, node.ID, s.now()); ok {
+			xrayUp = latest.XrayUp
+		}
+	}
+	s.publishNodeStatusFromModel("updated", node, xrayUp, node.LastError)
+}
+
+func (s *Server) publishNodeActionStatusIfNeeded(ctx context.Context, nodeID int64, actionErr error) {
+	if s.sseHub == nil || s.sseHub.ClientCount() == 0 || s.nodeControllerEmitsStatus() {
+		return
+	}
+	updated, err := s.store.GetNodeByID(ctx, nodeID)
+	if err != nil || updated == nil {
+		return
+	}
+	errMsg := updated.LastError
+	if actionErr != nil && errMsg == "" {
+		errMsg = actionErr.Error()
+	}
+	s.publishNodeStatusFromModel("updated", *updated, actionErr == nil && updated.Enabled, errMsg)
+}
+
+func (s *Server) publishNodeStatusFromModel(action string, node store.Node, xrayUp bool, lastErr string) {
+	if s.sseHub == nil || s.sseHub.ClientCount() == 0 {
+		return
+	}
+	var lastSeen *time.Time
+	if node.LastSeenAt != nil {
+		t := *node.LastSeenAt
+		lastSeen = &t
+	}
+	s.sseHub.PublishNodeStatus(SSENodeStatusEvent{
+		TS:              s.now().UTC().Unix(),
+		Action:          action,
+		NodeID:          node.ID,
+		Name:            node.Name,
+		Enabled:         node.Enabled,
+		XrayUp:          xrayUp,
+		LastSeenAt:      lastSeen,
+		LastXrayVersion: node.LastXrayVersion,
+		LastError:       SanitizeSSEText(lastErr, defaultSanitizedSSERunes),
 	})
 }
 

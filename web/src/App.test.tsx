@@ -1,11 +1,18 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { WaygateApiClient } from "./api/client";
+import type { AlertEventDTO } from "./api/types";
 import { App } from "./App";
 import { parseRouteHash, writeRouteHash } from "./appRouteHelpers";
 import { applyLang, detectInitialLang, LangSwitcher, translate } from "./i18n";
 import { en } from "./i18n/en";
 import { ru } from "./i18n/ru";
+import {
+  buildAlertToastId,
+  buildAlertTransitionKey,
+  resolveAlertToastPayload,
+  shouldEmitAlertToast
+} from "./pages/alertsHelpers";
 
 const noopApi = new WaygateApiClient({
   fetchImpl: () => Promise.resolve(new Response("{}", { status: 200 }))
@@ -240,5 +247,71 @@ describe("App shell & i18n", () => {
     });
     writeRouteHash("nodes", "general");
     writeRouteHash("chains", "general");
+  });
+
+  it("formats and deduplicates SSE alert transition toasts with finite durations and EN/RU parity", () => {
+    expect(translate("en", "monitoring.liveReconnecting")).toBe("Reconnecting…");
+    expect(translate("ru", "monitoring.liveReconnecting")).toBe("Переподключение…");
+
+    const baseAlert: AlertEventDTO = {
+      id: 77,
+      rule_id: 5,
+      rule_name: "Node Down",
+      node_id: 2,
+      node_name: "eu-2",
+      source: "rule",
+      state: "firing",
+      severity: "critical",
+      value: 1,
+      message: "node unreachable",
+      meta: {},
+      fired_at: "2026-11-28T21:00:00Z",
+      resolved_at: null
+    };
+
+    const critToast = resolveAlertToastPayload(baseAlert, (key, vars) =>
+      translate("en", key, vars)
+    );
+    expect(critToast).toEqual({
+      id: "sse-alert-5-2",
+      variant: "error",
+      durationMs: 8000,
+      message: "Alert firing: Node Down (eu-2)"
+    });
+
+    const warnToast = resolveAlertToastPayload(
+      { ...baseAlert, severity: "warning" },
+      (key, vars) => translate("ru", key, vars)
+    );
+    expect(warnToast.variant).toBe("warning");
+    expect(warnToast.durationMs).toBe(6000);
+    expect(warnToast.message).toBe("Сработал алерт: Node Down (eu-2)");
+
+    const infoToast = resolveAlertToastPayload(
+      { ...baseAlert, severity: "info", rule_id: null, node_id: null, node_name: "" },
+      (key, vars) => translate("en", key, vars)
+    );
+    expect(infoToast.id).toBe("sse-alert-rule-cluster");
+    expect(infoToast.variant).toBe("info");
+    expect(infoToast.durationMs).toBe(5000);
+    expect(infoToast.message).toContain("(Cluster)");
+
+    const resolvedToast = resolveAlertToastPayload(
+      { ...baseAlert, state: "resolved", resolved_at: "2026-11-28T21:02:00Z" },
+      (key, vars) => translate("en", key, vars)
+    );
+    expect(resolvedToast.variant).toBe("success");
+    expect(resolvedToast.durationMs).toBe(4000);
+    expect(resolvedToast.message).toBe("Alert resolved: Node Down (eu-2)");
+
+    const seen = new Map<string, number>();
+    const fireKey = buildAlertTransitionKey(baseAlert);
+    expect(shouldEmitAlertToast(seen, fireKey, 1000, 2)).toBe(true);
+    expect(shouldEmitAlertToast(seen, fireKey, 1001, 2)).toBe(false);
+    expect(shouldEmitAlertToast(seen, "other:firing:", 1002, 2)).toBe(true);
+    expect(shouldEmitAlertToast(seen, "third:firing:", 1003, 2)).toBe(true);
+    expect(seen.size).toBe(2);
+    expect(seen.has(fireKey)).toBe(false);
+    expect(buildAlertToastId(baseAlert)).toBe("sse-alert-5-2");
   });
 });

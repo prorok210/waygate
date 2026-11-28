@@ -87,6 +87,9 @@ import type {
   RealityKeypairDTO,
   RealityMode,
   RevokeOtherSessionsResponse,
+  SSEAlertTransitionEvent,
+  SSEMetricTickEvent,
+  SSENodeStatusEvent,
   SecurityWebhookEventRequest,
   SecurityWebhookEventResponse,
   SecurityWebhookStatusDTO,
@@ -348,6 +351,13 @@ type ParityChecks = [
     Schemas["SecurityWebhookStatusDTO"],
     "SecurityWebhookStatusDTO"
   >,
+  AssertParity<SSEMetricTickEvent, Schemas["SSEMetricTickEvent"], "SSEMetricTickEvent">,
+  AssertParity<SSENodeStatusEvent, Schemas["SSENodeStatusEvent"], "SSENodeStatusEvent">,
+  AssertParity<
+    SSEAlertTransitionEvent,
+    Schemas["SSEAlertTransitionEvent"],
+    "SSEAlertTransitionEvent"
+  >,
 
   // Shared Gateway / Probe DTOs
   AssertParity<UpstreamSummaryDTO | null, Schemas["UpstreamSummaryDTO"], "UpstreamSummaryDTO">,
@@ -466,6 +476,15 @@ describe("OpenAPI TypeScript schema parity", () => {
     expectTypeOf<Normalize<AuditLogDTO>>().toEqualTypeOf<Normalize<Schemas["AuditDTO"]>>();
     expectTypeOf<Normalize<MetricsSummaryDTO>>().toEqualTypeOf<
       Normalize<Schemas["MetricsSummaryResponse"]>
+    >();
+    expectTypeOf<Normalize<SSEMetricTickEvent>>().toEqualTypeOf<
+      Normalize<Schemas["SSEMetricTickEvent"]>
+    >();
+    expectTypeOf<Normalize<SSENodeStatusEvent>>().toEqualTypeOf<
+      Normalize<Schemas["SSENodeStatusEvent"]>
+    >();
+    expectTypeOf<Normalize<SSEAlertTransitionEvent>>().toEqualTypeOf<
+      Normalize<Schemas["SSEAlertTransitionEvent"]>
     >();
   });
 });

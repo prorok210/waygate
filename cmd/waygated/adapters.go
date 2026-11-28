@@ -87,6 +87,10 @@ func (a *nodeControllerAdapter) EvictNodeClient(addr string) {
 	a.syncer.EvictNodeClient(addr)
 }
 
+func (a *nodeControllerAdapter) EmitsNodeStatus() bool {
+	return a != nil && a.syncer != nil
+}
+
 // reloadableAgentClientFactory wraps an optional MTLSClientFactory backed by
 // pki.ClientTLSReloader so SIGHUP hot-reload can atomically rotate credentials
 // or activate freshly initialized PKI without dropping active listeners.

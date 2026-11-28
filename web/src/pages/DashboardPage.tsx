@@ -10,9 +10,16 @@ import type {
   TimeseriesRange
 } from "../api/types";
 import { useToast } from "../components/toastContext";
+import { useEventStreamContext } from "../hooks/eventStreamContext";
+import { useStreamFallbackSync } from "../hooks/useStreamFallbackSync";
 import { useI18n } from "../i18n";
+import { mergeAlertTransitionIntoEvents } from "./alertsHelpers";
 import {
+  applyNodeStatusToSummary,
   fetchClusterTimeseries,
+  mergeMetricTickIntoClusterTimeseries,
+  mergeMetricTickIntoSummary,
+  mergeMetricTickIntoTimeseries,
   resolveNextMonitoringSelection,
   selectClusterTimeseriesNodeIds,
   type ClusterTimeseriesData,
@@ -25,8 +32,6 @@ import {
   PlaceholderUrlBanner,
   SummaryTrafficCard
 } from "./DashboardSections";
-
-const DASHBOARD_POLL_INTERVAL_MS = 15_000;
 
 export interface DashboardNavigateActions {
   toMonitoring: () => void;
@@ -99,7 +104,6 @@ function useOverviewState(props: DashboardPageProps) {
     ? `${initialTimeseries.node_id}:${initialTimeseries.range}`
     : null;
   const [loadedSeriesKey, setLoadedSeriesKey] = useState<string | null>(initialKey);
-  const [liveEnabled, setLiveEnabled] = useState(true);
   const [lastUpdatedAt, setLastUpdatedAt] = useState<number | null>(null);
 
   const mountedRef = useRef(true);
@@ -148,8 +152,6 @@ function useOverviewState(props: DashboardPageProps) {
     setLoading,
     loadedSeriesKey,
     setLoadedSeriesKey,
-    liveEnabled,
-    setLiveEnabled,
     lastUpdatedAt,
     setLastUpdatedAt,
     mountedRef,
@@ -160,9 +162,80 @@ function useOverviewState(props: DashboardPageProps) {
   };
 }
 
+function useOverviewStreamSync(
+  props: DashboardPageProps,
+  stRef: { current: ReturnType<typeof useOverviewState> },
+  loadOverview: (options?: { silent?: boolean }) => Promise<void>
+) {
+  const { initialSummary = null, onAlertCountChange } = props;
+  const eventStream = useEventStreamContext();
+
+  useEffect(() => {
+    if (initialSummary) {
+      return;
+    }
+    return eventStream.subscribe({
+      onMetricTick: (tick) => {
+        const cur = stRef.current;
+        if (!cur.mountedRef.current) {
+          return;
+        }
+        cur.setSummary((prev) => mergeMetricTickIntoSummary(prev, tick));
+        onAlertCountChange?.(tick.active_alerts_count);
+        cur.setSelectedNodeId((prev) => resolveNextMonitoringSelection(prev, tick.nodes));
+        const snap = cur.latestRef.current;
+        if (snap.selectedNodeId === "all") {
+          cur.setClusterTimeseries((prev) =>
+            mergeMetricTickIntoClusterTimeseries(prev, tick, snap.range)
+          );
+        } else if (typeof snap.selectedNodeId === "number") {
+          const targetNodeId = snap.selectedNodeId;
+          cur.setTimeseries((prev) =>
+            mergeMetricTickIntoTimeseries(prev, tick, targetNodeId, snap.range)
+          );
+        }
+        cur.setLastUpdatedAt(Date.now());
+      },
+      onNodeStatus: (statusEvent) => {
+        const cur = stRef.current;
+        if (!cur.mountedRef.current) {
+          return;
+        }
+        cur.setSummary((prev) => {
+          const next = applyNodeStatusToSummary(prev, statusEvent);
+          if (next) {
+            cur.setSelectedNodeId((sel) => resolveNextMonitoringSelection(sel, next.nodes));
+          }
+          return next;
+        });
+        cur.setLastUpdatedAt(Date.now());
+      },
+      onAlertTransition: (alertEvent) => {
+        const cur = stRef.current;
+        if (!cur.mountedRef.current) {
+          return;
+        }
+        cur.setSummary((prev) =>
+          prev ? { ...prev, active_alerts_count: alertEvent.active_alerts_count } : prev
+        );
+        onAlertCountChange?.(alertEvent.active_alerts_count);
+        cur.setEvents((prev) => mergeAlertTransitionIntoEvents(prev, alertEvent.event, 15));
+      }
+    });
+  }, [eventStream, initialSummary, onAlertCountChange, stRef]);
+
+  useStreamFallbackSync({
+    active: !initialSummary,
+    status: eventStream.status,
+    liveEnabled: eventStream.liveEnabled,
+    onSync: () => void loadOverview({ silent: true })
+  });
+}
+
 function useOverviewEffects(
   props: DashboardPageProps,
   st: ReturnType<typeof useOverviewState>,
+  stRef: { current: ReturnType<typeof useOverviewState> },
   loadOverview: (options?: { silent?: boolean }) => Promise<void>,
   applyOverviewResults: (
     results: [
@@ -176,7 +249,6 @@ function useOverviewEffects(
 ) {
   const { api, initialSummary = null, initialTimeseries = null } = props;
   const {
-    liveEnabled,
     range,
     selectedNodeId,
     setClusterTimeseries,
@@ -276,31 +348,7 @@ function useOverviewEffects(
     skipSeriesEffectKeyRef
   ]);
 
-  useEffect(() => {
-    if (initialSummary || !liveEnabled || typeof window === "undefined") {
-      return;
-    }
-    const timer = window.setInterval(() => {
-      if (typeof document !== "undefined" && document.visibilityState !== "visible") {
-        return;
-      }
-      void loadOverview({ silent: true });
-    }, DASHBOARD_POLL_INTERVAL_MS);
-
-    if (typeof document === "undefined") {
-      return () => window.clearInterval(timer);
-    }
-    const onVisibility = () => {
-      if (document.visibilityState === "visible") {
-        void loadOverview({ silent: true });
-      }
-    };
-    document.addEventListener("visibilitychange", onVisibility);
-    return () => {
-      window.clearInterval(timer);
-      document.removeEventListener("visibilitychange", onVisibility);
-    };
-  }, [initialSummary, liveEnabled, loadOverview]);
+  useOverviewStreamSync(props, stRef, loadOverview);
 
   return desiredSeriesKey !== null && st.loadedSeriesKey !== desiredSeriesKey;
 }
@@ -477,14 +525,23 @@ function useOverviewData(props: DashboardPageProps) {
     [api, applyOverviewResults, toast]
   );
 
-  const seriesLoading = useOverviewEffects(props, st, loadOverview, applyOverviewResults);
+  const seriesLoading = useOverviewEffects(
+    props,
+    st,
+    stRef,
+    loadOverview,
+    applyOverviewResults
+  );
   return { ...st, seriesLoading, loadOverview };
 }
 
 export function DashboardPage(props: DashboardPageProps) {
   const data = useOverviewData(props);
+  const eventStream = useEventStreamContext();
   const nav = props.onNavigate;
   const nodes = data.summary?.nodes ?? [];
+  const effectiveLastUpdatedAt =
+    Math.max(data.lastUpdatedAt ?? 0, eventStream.lastEventAt ?? 0) || null;
 
   return (
     <>
@@ -504,9 +561,10 @@ export function DashboardPage(props: DashboardPageProps) {
       <CompactNodesGrid
         nodes={nodes}
         loading={data.loading}
-        liveEnabled={data.liveEnabled}
-        lastUpdatedAt={data.lastUpdatedAt}
-        onToggleLive={() => data.setLiveEnabled((prev) => !prev)}
+        liveEnabled={eventStream.liveEnabled}
+        streamStatus={eventStream.status}
+        lastUpdatedAt={effectiveLastUpdatedAt}
+        onToggleLive={eventStream.toggleLive}
         onRefresh={() => void data.loadOverview()}
         onOpenNodes={() => nav?.toNodes?.()}
       />
