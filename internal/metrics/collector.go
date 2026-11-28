@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
+	"strings"
 	"sync"
 	"time"
 )
@@ -41,6 +43,9 @@ type CollectorConfig struct {
 	TickerFactory func(time.Duration) (<-chan time.Time, func())
 	// OnError receives non-fatal errors encountered during Run cycles.
 	OnError func(error)
+	// OnCycleComplete is an optional hook invoked at the end of each non-canceled
+	// CollectOnce cycle with the cycle timestamp, node snapshots, and alert transitions.
+	OnCycleComplete func(ctx context.Context, ts int64, snapshots []NodeSnapshot, alertTransitions []AlertEvent)
 }
 
 // Collector periodically fetches node snapshots, persists samples, forwards traffic
@@ -164,7 +169,11 @@ func (c *Collector) CollectOnce(ctx context.Context) ([]NodeSnapshot, error) {
 		return snapshots, errors.Join(errs...)
 	}
 
-	errs = append(errs, c.persistAndEvaluateSnapshots(ctx, snapshots, nowUnix)...)
+	transitions, persistErrs := c.persistAndEvaluateSnapshots(ctx, snapshots, nowUnix)
+	errs = append(errs, persistErrs...)
+	if c.cfg.OnCycleComplete != nil && ctx.Err() == nil {
+		c.cfg.OnCycleComplete(ctx, nowUnix, slices.Clone(snapshots), slices.Clone(transitions))
+	}
 	return snapshots, errors.Join(errs...)
 }
 
@@ -245,7 +254,7 @@ func (c *Collector) flushTrafficOnShutdown(ctx context.Context, snapshots []Node
 	return nil
 }
 
-func (c *Collector) persistAndEvaluateSnapshots(ctx context.Context, snapshots []NodeSnapshot, nowUnix int64) []error {
+func (c *Collector) persistAndEvaluateSnapshots(ctx context.Context, snapshots []NodeSnapshot, nowUnix int64) ([]AlertEvent, []error) {
 	var errs []error
 	for _, snap := range snapshots {
 		if err := c.samples.InsertSample(ctx, snap.ToSample()); err != nil {
@@ -255,12 +264,16 @@ func (c *Collector) persistAndEvaluateSnapshots(ctx context.Context, snapshots [
 	if err := c.applyTrafficDeltas(ctx, snapshots, nowUnix); err != nil {
 		errs = append(errs, err)
 	}
+	var transitions []AlertEvent
 	if c.alerts != nil {
-		if _, err := c.alerts.Evaluate(ctx, snapshots); err != nil {
+		evaluated, err := c.alerts.Evaluate(ctx, snapshots)
+		if err != nil {
 			errs = append(errs, fmt.Errorf("evaluate alerts: %w", err))
+		} else {
+			transitions = evaluated
 		}
 	}
-	return errs
+	return transitions, errs
 }
 
 func (c *Collector) applyTrafficDeltas(ctx context.Context, snapshots []NodeSnapshot, nowUnix int64) error {
@@ -402,7 +415,7 @@ func (c *Collector) reportError(err error) {
 func unreachableSnapshot(node NodeTarget, ts int64, err error) NodeSnapshot {
 	msg := ""
 	if err != nil {
-		msg = truncateRunes(err.Error(), maxSnapshotErrorLen)
+		msg = sanitizeSnapshotError(err.Error())
 	}
 	return NodeSnapshot{
 		NodeID:    node.ID,
@@ -414,6 +427,41 @@ func unreachableSnapshot(node NodeTarget, ts int64, err error) NodeSnapshot {
 		IPHealthy: false,
 		Error:     msg,
 	}
+}
+
+func sanitizeSnapshotError(raw string) string {
+	if raw == "" {
+		return ""
+	}
+	upper := strings.ToUpper(raw)
+	if strings.Contains(upper, "-----BEGIN ") ||
+		strings.Contains(upper, "PRIVATE KEY") ||
+		strings.Contains(upper, "PRIVATEKEY") ||
+		strings.Contains(upper, "BEARER ") ||
+		(strings.Contains(upper, "://") && strings.Contains(upper, "@")) {
+		return "[redacted]"
+	}
+	var b strings.Builder
+	prevSpace := false
+	for _, r := range raw {
+		if r < 0x20 || r == 0x7f {
+			if !prevSpace {
+				b.WriteByte(' ')
+				prevSpace = true
+			}
+			continue
+		}
+		if r == ' ' {
+			if prevSpace {
+				continue
+			}
+			prevSpace = true
+		} else {
+			prevSpace = false
+		}
+		b.WriteRune(r)
+	}
+	return truncateRunes(strings.TrimSpace(b.String()), maxSnapshotErrorLen)
 }
 
 func truncateRunes(s string, maxRunes int) string {

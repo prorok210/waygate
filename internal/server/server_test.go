@@ -2284,6 +2284,10 @@ func TestNodePatchDisableAndDeleteResetMonitorTargets(t *testing.T) {
 }
 
 func (e *testEnv) doReqWithHeaders(method, path string, body any, sess *clientSession, extraHeaders map[string]string) *httptest.ResponseRecorder {
+	return e.doReqWithContext(context.Background(), method, path, body, sess, extraHeaders)
+}
+
+func (e *testEnv) doReqWithContext(ctx context.Context, method, path string, body any, sess *clientSession, extraHeaders map[string]string) *httptest.ResponseRecorder {
 	var rBody io.Reader
 	if body != nil {
 		switch v := body.(type) {
@@ -2296,7 +2300,7 @@ func (e *testEnv) doReqWithHeaders(method, path string, body any, sess *clientSe
 			rBody = bytes.NewReader(raw)
 		}
 	}
-	req := httptest.NewRequest(method, "http://127.0.0.1:8090"+path, rBody)
+	req := httptest.NewRequest(method, "http://127.0.0.1:8090"+path, rBody).WithContext(ctx)
 	req.Host = "127.0.0.1:8090"
 	req.RemoteAddr = "192.0.2.50:41234"
 	if body != nil {

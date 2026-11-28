@@ -237,5 +237,9 @@ type Config struct {
 	// so retired (node_id, ip) failure counters are cleared immediately.
 	ResetMonitorTarget func(nodeID int64, ip string)
 
+	// SSEHub is an optional Server-Sent Events hub used by GET /api/v1/events/stream.
+	// When nil, a default SSEHub is constructed automatically.
+	SSEHub *SSEHub
+
 	Now func() time.Time
 }

@@ -99,6 +99,20 @@ type SyncerConfig struct {
 	// validation of external gateway hostnames and external REALITY destinations.
 	// Left nil by default so offline unit tests never perform network I/O.
 	ResolveIPs func(ctx context.Context, host string) ([]netip.Addr, error)
+	// OnNodeStatus is an optional hook invoked when node config sync, restart,
+	// transport error, or live user sync error state changes.
+	OnNodeStatus func(ctx context.Context, update NodeStatusUpdate)
+}
+
+// NodeStatusUpdate describes a sanitized node status transition emitted by ClusterSyncer.
+type NodeStatusUpdate struct {
+	NodeID          int64
+	Name            string
+	Enabled         bool
+	XrayUp          bool
+	LastSeenAt      *time.Time
+	LastXrayVersion string
+	LastError       string
 }
 
 // ClusterSyncer bridges SQLite persistence, encryption, Xray config generation,
@@ -116,6 +130,7 @@ type ClusterSyncer struct {
 	xPaddingBytes   string
 	fingerprint     string
 	resolveIPs      func(ctx context.Context, host string) ([]netip.Addr, error)
+	onNodeStatus    func(ctx context.Context, update NodeStatusUpdate)
 
 	beforeStatusReloadHook func(userID int64) // test-only hook for deterministic TOCTOU tests
 
@@ -165,6 +180,7 @@ func NewClusterSyncer(cfg SyncerConfig) (*ClusterSyncer, error) {
 		xPaddingBytes:   cfg.XPaddingBytes,
 		fingerprint:     cfg.Fingerprint,
 		resolveIPs:      cfg.ResolveIPs,
+		onNodeStatus:    cfg.OnNodeStatus,
 		appliedNodes:    make(map[int64]nodeAppliedConfig),
 	}, nil
 }
@@ -576,11 +592,15 @@ func (s *ClusterSyncer) pushNodeUsersLiveLocked(ctx context.Context, loaded *loa
 	if len(resp.Errors) > 0 {
 		joined := sanitizeSyncText(strings.Join(resp.Errors, "; "))
 		_ = s.store.UpdateNodeLastError(ctx, node.ID, joined)
+		s.emitNodeStatusFromModel(ctx, node, true, node.LastSeenAt, node.LastXrayVersion, joined)
 		return fmt.Errorf("sync: live user sync partial errors on node %q: %s", node.Name, joined)
 	}
 
 	if clearErrorOnSuccess {
 		_ = s.store.UpdateNodeLastError(ctx, node.ID, "")
+		if node.LastError != "" {
+			s.emitNodeStatusFromModel(ctx, node, true, node.LastSeenAt, node.LastXrayVersion, "")
+		}
 	}
 	return nil
 }
@@ -724,6 +744,7 @@ func (s *ClusterSyncer) RestartNode(ctx context.Context, nodeID int64) (string, 
 		}
 		_ = s.store.UpdateNodeRuntimeStatus(ctx, node.ID, now, ver, node.LastConfigHash)
 		_ = s.store.UpdateNodeLastError(ctx, node.ID, msg)
+		s.emitNodeStatusFromModel(ctx, *node, false, &now, ver, msg)
 		return ver, fmt.Errorf("%w: node %q: %s", ErrRestartFailed, node.Name, msg)
 	}
 
@@ -733,6 +754,7 @@ func (s *ClusterSyncer) RestartNode(ctx context.Context, nodeID int64) (string, 
 	if err := s.store.UpdateNodeLastError(ctx, node.ID, ""); err != nil {
 		return ver, fmt.Errorf("sync: clear node %q error after restart: %w", node.Name, err)
 	}
+	s.emitNodeStatusFromModel(ctx, *node, true, &now, ver, "")
 
 	if node.Enabled {
 		loaded, lerr := s.loadClusterState(ctx, false, 0)
@@ -1136,12 +1158,14 @@ func (s *ClusterSyncer) pushNodeConfigWithOptions(ctx context.Context, node stor
 			msg = "agent rejected xray config"
 		}
 		_ = s.store.UpdateNodeStatus(ctx, node.ID, now, ver, appliedHash, msg)
+		s.emitNodeStatusFromModel(ctx, node, false, &now, ver, msg)
 		return fmt.Errorf("%w: node %q (rolled_back=%t): %s", ErrConfigApplyFailed, node.Name, resp.RolledBack, msg)
 	}
 	if !strings.EqualFold(resp.ConfigHash, cfgHash) {
 		s.clearAppliedConfig(node.ID)
 		msg := "agent applied config hash mismatch"
 		_ = s.store.UpdateNodeStatus(ctx, node.ID, now, ver, appliedHash, msg)
+		s.emitNodeStatusFromModel(ctx, node, false, &now, ver, msg)
 		return fmt.Errorf("%w: node %q: %s", ErrConfigApplyFailed, node.Name, msg)
 	}
 
@@ -1151,13 +1175,37 @@ func (s *ClusterSyncer) pushNodeConfigWithOptions(ctx context.Context, node stor
 	if err := s.store.UpdateNodeStatus(ctx, node.ID, now, ver, cfgHash, warnErr); err != nil {
 		return fmt.Errorf("sync: persist status for node %q: %w", node.Name, err)
 	}
+	s.emitNodeStatusFromModel(ctx, node, true, &now, ver, warnErr)
 	return nil
 }
 
 // recordNodeTransportError records last_error on a node without fabricating a fresh
 // last_seen_at timestamp or overwriting concurrent administrative config columns.
 func (s *ClusterSyncer) recordNodeTransportError(ctx context.Context, node store.Node, err error) error {
-	return s.store.UpdateNodeLastError(ctx, node.ID, sanitizeSyncError(err))
+	sanitized := sanitizeSyncError(err)
+	uErr := s.store.UpdateNodeLastError(ctx, node.ID, sanitized)
+	s.emitNodeStatusFromModel(ctx, node, false, node.LastSeenAt, node.LastXrayVersion, sanitized)
+	return uErr
+}
+
+func (s *ClusterSyncer) emitNodeStatusFromModel(ctx context.Context, node store.Node, xrayUp bool, lastSeen *time.Time, xrayVer, lastErr string) {
+	if s == nil || s.onNodeStatus == nil {
+		return
+	}
+	var seenCopy *time.Time
+	if lastSeen != nil {
+		t := *lastSeen
+		seenCopy = &t
+	}
+	s.onNodeStatus(ctx, NodeStatusUpdate{
+		NodeID:          node.ID,
+		Name:            node.Name,
+		Enabled:         node.Enabled,
+		XrayUp:          xrayUp,
+		LastSeenAt:      seenCopy,
+		LastXrayVersion: xrayVer,
+		LastError:       sanitizeSyncText(lastErr),
+	})
 }
 
 func (s *ClusterSyncer) withAgentTimeout(ctx context.Context) (context.Context, context.CancelFunc) {

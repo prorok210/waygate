@@ -40,6 +40,7 @@ var registerOpenAPIBodyDecodersOnce sync.Once
 func ensureOpenAPIBodyDecoders() {
 	registerOpenAPIBodyDecodersOnce.Do(func() {
 		openapi3filter.RegisterBodyDecoder("application/octet-stream", openapi3filter.FileBodyDecoder)
+		openapi3filter.RegisterBodyDecoder("text/event-stream", openapi3filter.PlainBodyDecoder)
 	})
 }
 
@@ -140,7 +141,14 @@ func TestOpenAPISpecValidAndRouteParity(t *testing.T) {
 				}
 			}
 
-			rec := env.doReqWithHeaders(method, concretePath, body, sess, extra)
+			var rec *httptest.ResponseRecorder
+			if tmplPath == "/api/v1/events/stream" && method == http.MethodGet {
+				sseCtx, sseCancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+				rec = env.doReqWithContext(sseCtx, method, concretePath, body, sess, extra)
+				sseCancel()
+			} else {
+				rec = env.doReqWithHeaders(method, concretePath, body, sess, extra)
+			}
 			if documented {
 				assert.NotEqual(t, http.StatusMethodNotAllowed, rec.Code,
 					"documented operation %s %s unexpectedly returned 405", method, tmplPath)
@@ -192,6 +200,19 @@ func (h *contractHarness) doWithHeaders(
 	wantStatus int,
 ) *httptest.ResponseRecorder {
 	h.t.Helper()
+	return h.doWithContext(context.Background(), env, method, path, body, sess, extraHeaders, wantStatus)
+}
+
+func (h *contractHarness) doWithContext(
+	ctx context.Context,
+	env *testEnv,
+	method, path string,
+	body any,
+	sess *clientSession,
+	extraHeaders map[string]string,
+	wantStatus int,
+) *httptest.ResponseRecorder {
+	h.t.Helper()
 
 	var rawBody []byte
 	if body != nil {
@@ -214,7 +235,7 @@ func (h *contractHarness) doWithHeaders(
 		return io.NopCloser(bytes.NewReader(rawBody))
 	}
 
-	req := httptest.NewRequest(method, "http://127.0.0.1:8090"+path, makeBody())
+	req := httptest.NewRequest(method, "http://127.0.0.1:8090"+path, makeBody()).WithContext(ctx)
 	req.Host = "127.0.0.1:8090"
 	req.RemoteAddr = "192.0.2.50:41234"
 	if rawBody != nil {
@@ -339,6 +360,7 @@ func TestOpenAPISecurityRequirements(t *testing.T) {
 	requireSchemes("/api/v1/alerts/mutes", http.MethodGet, "sessionCookie")
 	requireSchemes("/api/v1/alerts/mutes", http.MethodPost, "sessionCookie", "csrfHeader")
 	requireSchemes("/api/v1/alerts/mutes/{id}", http.MethodDelete, "sessionCookie", "csrfHeader")
+	requireSchemes("/api/v1/events/stream", http.MethodGet, "sessionCookie")
 }
 
 func testOpenAPIHealthAndAuth(t *testing.T, h *contractHarness) {
@@ -890,6 +912,30 @@ func testOpenAPIMetricsAndAlerts(t *testing.T, h *contractHarness) {
 	assert.Nil(t, whEventsResp.Items[0].RuleID)
 	assert.Equal(t, store.AlertSourceWebhook, whEventsResp.Items[0].Source)
 	assert.Equal(t, "198.51.100.42", whEventsResp.Items[0].Meta["remote_ip"])
+
+	// GET /api/v1/events/stream (401 unauthenticated, 200 SSE stream, 429 cap exceeded)
+	h.do(env, http.MethodGet, "/api/v1/events/stream", nil, nil, http.StatusUnauthorized)
+	sseCtx, sseCancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer sseCancel()
+	sseRec := h.doWithContext(sseCtx, env, http.MethodGet, "/api/v1/events/stream", nil, sess, map[string]string{
+		"Accept": "text/event-stream",
+	}, http.StatusOK)
+	assert.True(t, strings.HasPrefix(sseRec.Header().Get("Content-Type"), "text/event-stream"))
+	assert.Equal(t, "no-cache", sseRec.Header().Get("Cache-Control"))
+	assert.Equal(t, "no", sseRec.Header().Get("X-Accel-Buffering"))
+	assert.Contains(t, sseRec.Body.String(), "retry: 3000")
+	assert.Contains(t, sseRec.Body.String(), ": connected")
+
+	capHub := NewSSEHub(SSEHubConfig{MaxClients: 1})
+	heldClient, subErr := capHub.Subscribe()
+	require.NoError(t, subErr)
+	defer capHub.Unsubscribe(heldClient)
+	capEnv := newTestEnv(t, func(cfg *Config) {
+		cfg.SSEHub = capHub
+	})
+	capSess := capEnv.fastLogin(t)
+	capRec := h.do(capEnv, http.MethodGet, "/api/v1/events/stream", nil, capSess, http.StatusTooManyRequests)
+	assert.NotEmpty(t, capRec.Header().Get("Retry-After"))
 
 	// DELETE /api/v1/alerts/rules/{id}
 	h.do(env, http.MethodDelete, "/api/v1/alerts/rules/"+ruleIDStr, nil, sess, http.StatusOK)

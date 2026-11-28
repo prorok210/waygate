@@ -2,6 +2,7 @@ package metrics
 
 import (
 	"context"
+	"errors"
 	"runtime"
 	"sync"
 	"sync/atomic"
@@ -478,4 +479,84 @@ func TestCollectorCollectOnceFlushesPartialTrafficOnShutdownCancel(t *testing.T)
 	require.NoError(t, flushCtxErr, "shutdown traffic flush received canceled context")
 	assert.True(t, flushHasDeadline, "expected bounded cleanup deadline on shutdown traffic flush")
 	assert.True(t, flushDeadlineBounds, "expected bounded cleanup deadline within timeout")
+}
+
+func TestCollectorOnCycleCompleteReceivesSnapshotsAndTransitions(t *testing.T) {
+	t.Parallel()
+
+	now := time.Date(2026, 11, 28, 22, 0, 0, 0, time.UTC)
+	alertStore := newMemAlertStore(AlertRule{
+		ID:        1,
+		Name:      "Node unreachable",
+		Metric:    MetricNodeDown,
+		Operator:  OpGTE,
+		Threshold: 1,
+		Severity:  SeverityCritical,
+		Enabled:   true,
+	})
+	engine, err := NewAlertEngine(alertStore, nil, WithClock(func() time.Time { return now }))
+	require.NoError(t, err)
+
+	var failNode atomic.Bool
+	failNode.Store(true)
+	fetcher := &fakeFetcher{
+		nodes: []NodeTarget{{ID: 1, Name: "eu-1", Enabled: true}},
+		fetchFn: func(_ context.Context, node NodeTarget) (NodeSnapshot, error) {
+			if failNode.Load() {
+				return NodeSnapshot{}, errors.New("Bearer leaked-token")
+			}
+			return NodeSnapshot{
+				NodeID:    node.ID,
+				NodeName:  node.Name,
+				Timestamp: now.Unix(),
+				Reachable: true,
+				XrayUp:    true,
+				TransitOK: true,
+				IPHealthy: true,
+			}, nil
+		},
+	}
+
+	type cycleRecord struct {
+		ts          int64
+		snapshots   []NodeSnapshot
+		transitions []AlertEvent
+	}
+	var cycles []cycleRecord
+	col, err := NewCollector(
+		CollectorConfig{
+			PollInterval: 15 * time.Second,
+			NodeTimeout:  2 * time.Second,
+			Clock:        func() time.Time { return now },
+			OnCycleComplete: func(_ context.Context, ts int64, snapshots []NodeSnapshot, transitions []AlertEvent) {
+				cycles = append(cycles, cycleRecord{
+					ts:          ts,
+					snapshots:   snapshots,
+					transitions: transitions,
+				})
+			},
+		},
+		fetcher,
+		&memSampleStore{},
+		nil,
+		engine,
+	)
+	require.NoError(t, err)
+
+	// Cycle 1: unreachable -> error sanitized and firing alert transition delivered.
+	_, err = col.CollectOnce(context.Background())
+	require.Error(t, err)
+	require.Len(t, cycles, 1)
+	assert.Equal(t, now.Unix(), cycles[0].ts)
+	require.Len(t, cycles[0].snapshots, 1)
+	assert.Equal(t, "[redacted]", cycles[0].snapshots[0].Error)
+	require.Len(t, cycles[0].transitions, 1)
+	assert.Equal(t, AlertStateFiring, cycles[0].transitions[0].State)
+
+	// Canceled context must NOT invoke OnCycleComplete.
+	canceledCtx, cancel := context.WithCancel(context.Background())
+	cancel()
+	_, err = col.CollectOnce(canceledCtx)
+	require.ErrorIs(t, err, context.Canceled)
+	assert.Len(t, cycles, 1)
 }

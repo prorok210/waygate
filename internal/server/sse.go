@@ -1,0 +1,341 @@
+package server
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"math"
+	"strings"
+	"sync"
+	"time"
+	"unicode/utf8"
+)
+
+const (
+	// DefaultSSEMaxClients caps concurrent active SSE connections on the Admin listener.
+	DefaultSSEMaxClients = 64
+	// DefaultSSEClientBuffer bounds queued frames per SSE subscriber before eviction.
+	DefaultSSEClientBuffer = 32
+	// DefaultSSEHeartbeatInterval controls periodic SSE keepalive comment cadence.
+	DefaultSSEHeartbeatInterval = 25 * time.Second
+	// DefaultSSERetryMS is advertised to browsers via the initial SSE retry directive.
+	DefaultSSERetryMS = 3000
+	// DefaultSSERetryAfterSec is returned in Retry-After when the SSE client cap is reached.
+	DefaultSSERetryAfterSec = 5
+
+	// SSEEventMetricTick is the event name for periodic metrics ticks.
+	SSEEventMetricTick = "metric_tick"
+	// SSEEventNodeStatus is the event name for node status transitions.
+	SSEEventNodeStatus = "node_status"
+	// SSEEventAlertTransition is the event name for alert rule and webhook transitions.
+	SSEEventAlertTransition = "alert_transition"
+
+	defaultSanitizedSSERunes = 256
+)
+
+var (
+	// ErrSSETooManyClients indicates the bounded active SSE subscriber cap has been reached.
+	ErrSSETooManyClients = errors.New("server: too many active SSE clients")
+	// ErrSSEHubClosed indicates the SSE hub has been closed for shutdown.
+	ErrSSEHubClosed = errors.New("server: SSE hub closed")
+)
+
+// SSEHubConfig configures the thread-safe SSE broadcaster.
+type SSEHubConfig struct {
+	MaxClients        int
+	ClientBuffer      int
+	HeartbeatInterval time.Duration
+	RetryMS           int
+	Now               func() time.Time
+}
+
+// SSEClient represents a single subscribed SSE stream consumer.
+type SSEClient struct {
+	ch        chan []byte
+	evictOnce sync.Once
+	evicted   chan struct{}
+}
+
+func (c *SSEClient) evict() {
+	if c == nil {
+		return
+	}
+	c.evictOnce.Do(func() {
+		close(c.evicted)
+	})
+}
+
+// SSEHub manages bounded, non-blocking fan-out of Server-Sent Events to Admin clients.
+type SSEHub struct {
+	maxClients        int
+	clientBuffer      int
+	heartbeatInterval time.Duration
+	retryMS           int
+	now               func() time.Time
+
+	mu        sync.Mutex
+	clients   map[*SSEClient]struct{}
+	closed    bool
+	closeOnce sync.Once
+	done      chan struct{}
+}
+
+// NewSSEHub constructs an SSEHub with safe normalized defaults.
+func NewSSEHub(cfg SSEHubConfig) *SSEHub {
+	if cfg.MaxClients <= 0 {
+		cfg.MaxClients = DefaultSSEMaxClients
+	}
+	if cfg.ClientBuffer <= 0 {
+		cfg.ClientBuffer = DefaultSSEClientBuffer
+	}
+	if cfg.HeartbeatInterval <= 0 {
+		cfg.HeartbeatInterval = DefaultSSEHeartbeatInterval
+	}
+	if cfg.RetryMS <= 0 {
+		cfg.RetryMS = DefaultSSERetryMS
+	}
+	nowFn := cfg.Now
+	if nowFn == nil {
+		nowFn = func() time.Time { return time.Now().UTC() }
+	}
+	return &SSEHub{
+		maxClients:        cfg.MaxClients,
+		clientBuffer:      cfg.ClientBuffer,
+		heartbeatInterval: cfg.HeartbeatInterval,
+		retryMS:           cfg.RetryMS,
+		now:               nowFn,
+		clients:           make(map[*SSEClient]struct{}),
+		done:              make(chan struct{}),
+	}
+}
+
+// Subscribe registers a new SSE client if the hub is open and under the MaxClients cap.
+func (h *SSEHub) Subscribe() (*SSEClient, error) {
+	if h == nil {
+		return nil, ErrSSEHubClosed
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.closed {
+		return nil, ErrSSEHubClosed
+	}
+	if len(h.clients) >= h.maxClients {
+		return nil, ErrSSETooManyClients
+	}
+	c := &SSEClient{
+		ch:      make(chan []byte, h.clientBuffer),
+		evicted: make(chan struct{}),
+	}
+	h.clients[c] = struct{}{}
+	return c, nil
+}
+
+// Unsubscribe removes a client from the hub without closing its channel,
+// preventing send-on-closed-channel races during concurrent broadcasts.
+func (h *SSEHub) Unsubscribe(c *SSEClient) {
+	if h == nil || c == nil {
+		return
+	}
+	h.mu.Lock()
+	delete(h.clients, c)
+	h.mu.Unlock()
+}
+
+// ClientCount returns the number of currently active SSE subscribers.
+func (h *SSEHub) ClientCount() int {
+	if h == nil {
+		return 0
+	}
+	h.mu.Lock()
+	count := len(h.clients)
+	h.mu.Unlock()
+	return count
+}
+
+// Done is closed when Close() is invoked on the hub.
+func (h *SSEHub) Done() <-chan struct{} {
+	if h == nil {
+		ch := make(chan struct{})
+		close(ch)
+		return ch
+	}
+	return h.done
+}
+
+// HeartbeatInterval returns the configured keepalive comment interval.
+func (h *SSEHub) HeartbeatInterval() time.Duration {
+	if h == nil || h.heartbeatInterval <= 0 {
+		return DefaultSSEHeartbeatInterval
+	}
+	return h.heartbeatInterval
+}
+
+// RetryMS returns the configured browser reconnect delay in milliseconds.
+func (h *SSEHub) RetryMS() int {
+	if h == nil || h.retryMS <= 0 {
+		return DefaultSSERetryMS
+	}
+	return h.retryMS
+}
+
+// Close marks the hub closed, clears all tracked subscribers, and signals active streams to exit.
+func (h *SSEHub) Close() {
+	if h == nil {
+		return
+	}
+	h.closeOnce.Do(func() {
+		h.mu.Lock()
+		h.closed = true
+		clear(h.clients)
+		h.mu.Unlock()
+		close(h.done)
+	})
+}
+
+// Publish marshals payload once and performs a non-blocking broadcast to all connected subscribers.
+// Slow clients whose buffers are full are evicted immediately without blocking publishers or peers.
+func (h *SSEHub) Publish(eventName string, payload any) {
+	if h == nil {
+		return
+	}
+	cleanName := strings.TrimSpace(strings.NewReplacer("\r", "", "\n", "").Replace(eventName))
+	if cleanName == "" {
+		return
+	}
+
+	h.mu.Lock()
+	if h.closed || len(h.clients) == 0 {
+		h.mu.Unlock()
+		return
+	}
+	h.mu.Unlock()
+
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(payload); err != nil {
+		return
+	}
+	jsonBytes := bytes.TrimSuffix(buf.Bytes(), []byte("\n"))
+	frame := []byte(fmt.Sprintf("event: %s\ndata: %s\n\n", cleanName, jsonBytes))
+
+	h.mu.Lock()
+	if h.closed {
+		h.mu.Unlock()
+		return
+	}
+	for c := range h.clients {
+		select {
+		case c.ch <- frame:
+		default:
+			delete(h.clients, c)
+			c.evict()
+		}
+	}
+	h.mu.Unlock()
+}
+
+// PublishMetricTick emits a sanitized metric_tick event.
+func (h *SSEHub) PublishMetricTick(ev SSEMetricTickEvent) {
+	if ev.Nodes == nil {
+		ev.Nodes = []NodeMetricSummaryDTO{}
+	} else {
+		nodes := make([]NodeMetricSummaryDTO, len(ev.Nodes))
+		for i, n := range ev.Nodes {
+			n.CPUPct = FiniteOrZero(n.CPUPct)
+			n.DiskUsedPct = FiniteOrZero(n.DiskUsedPct)
+			n.Load1 = FiniteOrZero(n.Load1)
+			n.LastError = SanitizeSSEText(n.LastError, defaultSanitizedSSERunes)
+			nodes[i] = n
+		}
+		ev.Nodes = nodes
+	}
+	h.Publish(SSEEventMetricTick, ev)
+}
+
+// PublishNodeStatus emits a sanitized node_status event.
+func (h *SSEHub) PublishNodeStatus(ev SSENodeStatusEvent) {
+	ev.LastError = SanitizeSSEText(ev.LastError, defaultSanitizedSSERunes)
+	h.Publish(SSEEventNodeStatus, ev)
+}
+
+// PublishAlertTransition emits a sanitized alert_transition event.
+func (h *SSEHub) PublishAlertTransition(ev SSEAlertTransitionEvent) {
+	if ev.Event.Meta == nil {
+		ev.Event.Meta = map[string]string{}
+	}
+	ev.Event.Value = FiniteOrZero(ev.Event.Value)
+	ev.Event.Message = SanitizeSSEText(ev.Event.Message, 512)
+	h.Publish(SSEEventAlertTransition, ev)
+}
+
+// SanitizeSSEText normalizes control characters, redacts secret-like substrings,
+// and bounds text length for safe inclusion in SSE events.
+func SanitizeSSEText(s string, maxRunes int) string {
+	if s == "" {
+		return ""
+	}
+	if hasSSESecretMarker(s) || isForbiddenMetaValue(s) {
+		return "[redacted]"
+	}
+	var b strings.Builder
+	prevSpace := false
+	for _, r := range s {
+		if r < 0x20 || r == 0x7f {
+			if !prevSpace {
+				b.WriteByte(' ')
+				prevSpace = true
+			}
+			continue
+		}
+		if r == ' ' {
+			if prevSpace {
+				continue
+			}
+			prevSpace = true
+		} else {
+			prevSpace = false
+		}
+		b.WriteRune(r)
+	}
+	cleaned := strings.TrimSpace(b.String())
+	if cleaned == "" {
+		return ""
+	}
+	if hasSSESecretMarker(cleaned) || isForbiddenMetaValue(cleaned) {
+		return "[redacted]"
+	}
+	if maxRunes <= 0 {
+		maxRunes = defaultSanitizedSSERunes
+	}
+	if utf8.RuneCountInString(cleaned) > maxRunes {
+		runes := []rune(cleaned)
+		cleaned = strings.TrimSpace(string(runes[:maxRunes]))
+	}
+	return cleaned
+}
+
+func hasSSESecretMarker(s string) bool {
+	upper := strings.ToUpper(s)
+	return strings.Contains(upper, "-----BEGIN ") ||
+		strings.Contains(upper, "PRIVATE KEY") ||
+		strings.Contains(upper, "PRIVATEKEY") ||
+		strings.Contains(upper, "BEARER ")
+}
+
+// FiniteOrZero replaces NaN or Inf values with 0 so JSON marshaling never fails.
+func FiniteOrZero(v float64) float64 {
+	if math.IsNaN(v) || math.IsInf(v, 0) {
+		return 0
+	}
+	return v
+}
+
+// ClampUint64ToInt64 safely clamps uint64 counters to int64 range.
+func ClampUint64ToInt64(v uint64) int64 {
+	if v > math.MaxInt64 {
+		return math.MaxInt64
+	}
+	return int64(v)
+}
