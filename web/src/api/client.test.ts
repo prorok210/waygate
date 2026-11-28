@@ -1,5 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
-import { ApiError, extractSafeDownloadFilename, readCookie, WaygateApiClient } from "./client";
+import {
+  ApiError,
+  EVENTS_STREAM_PATH,
+  extractSafeDownloadFilename,
+  readCookie,
+  WaygateApiClient
+} from "./client";
 import type { NodeRestartResponse, NodeSyncResponse } from "./types";
 
 interface CapturedCall {
@@ -1106,5 +1112,16 @@ describe("WaygateApiClient", () => {
       url: "/api/v1/alerts/webhook/security/status"
     });
     expect(calls[4].headers["X-Waygate-CSRF"]).toBeUndefined();
+  });
+
+  it("exposes EVENTS_STREAM_PATH and builds SSE stream URLs with or without baseUrl", () => {
+    expect(EVENTS_STREAM_PATH).toBe("/api/v1/events/stream");
+    const defaultClient = new WaygateApiClient();
+    expect(defaultClient.getEventStreamUrl()).toBe("/api/v1/events/stream");
+
+    const prefixedClient = new WaygateApiClient({ baseUrl: "https://panel.example.com/" });
+    expect(prefixedClient.getEventStreamUrl()).toBe(
+      "https://panel.example.com/api/v1/events/stream"
+    );
   });
 });

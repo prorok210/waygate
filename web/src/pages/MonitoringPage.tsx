@@ -7,9 +7,15 @@ import type {
   TimeseriesRange
 } from "../api/types";
 import { useToast } from "../components/toastContext";
+import { useEventStreamContext } from "../hooks/eventStreamContext";
+import { useStreamFallbackSync } from "../hooks/useStreamFallbackSync";
 import { useI18n } from "../i18n";
 import {
+  applyNodeStatusToSummary,
   fetchClusterTimeseries,
+  mergeMetricTickIntoClusterTimeseries,
+  mergeMetricTickIntoSummary,
+  mergeMetricTickIntoTimeseries,
   refreshMonitoringWithSeries,
   resolveNextMonitoringSelection,
   resolveRefreshedTimeseries,
@@ -18,8 +24,6 @@ import {
   type MonitoringNodeSelection
 } from "./dashboardHelpers";
 import { ClusterLoadOverviewCard, MonitoringChartsSection } from "./MonitoringSections";
-
-const LIVE_POLL_INTERVAL_MS = 15_000;
 
 interface MonitoringPageProps {
   api: WaygateApiClient;
@@ -72,7 +76,6 @@ function useMonitoringState(props: MonitoringPageProps) {
     initialClusterTimeseries
   );
   const [loading, setLoading] = useState(false);
-  const [liveEnabled, setLiveEnabled] = useState(true);
   const [lastUpdatedAt, setLastUpdatedAt] = useState<number | null>(null);
   const initialClusterIdsKey = selectClusterTimeseriesNodeIds(
     initialSummary?.nodes ?? []
@@ -123,8 +126,6 @@ function useMonitoringState(props: MonitoringPageProps) {
     setLoading,
     loadedSeriesKey,
     setLoadedSeriesKey,
-    liveEnabled,
-    setLiveEnabled,
     lastUpdatedAt,
     setLastUpdatedAt,
     skipSeriesEffectKeyRef,
@@ -157,7 +158,7 @@ function useMonitoringData(props: MonitoringPageProps) {
     [onAlertCountChange]
   );
 
-  return { ...st, applySnapshot };
+  return { ...st, stRef, applySnapshot };
 }
 
 function buildMonitoringSeriesKey(
@@ -272,49 +273,76 @@ function useMonitoringRefresh(
   );
 }
 
-function useMonitoringLivePolling(
+function useMonitoringStreamSync(
   initialSummary: MetricsSummaryDTO | null | undefined,
-  liveEnabled: boolean,
-  handleRefresh: (options?: { silent?: boolean }) => Promise<void>
+  stRef: ReturnType<typeof useMonitoringData>["stRef"],
+  handleRefresh: (options?: { silent?: boolean }) => Promise<void>,
+  onAlertCountChange?: (count: number) => void
 ) {
+  const eventStream = useEventStreamContext();
+
   useEffect(() => {
-    if (initialSummary || !liveEnabled || typeof window === "undefined") {
+    if (initialSummary) {
       return;
     }
-    const timer = window.setInterval(() => {
-      if (typeof document !== "undefined" && document.visibilityState !== "visible") {
-        return;
+    return eventStream.subscribe({
+      onMetricTick: (tick) => {
+        const cur = stRef.current;
+        if (!cur.mountedRef.current) {
+          return;
+        }
+        cur.setSummary((prev) => mergeMetricTickIntoSummary(prev, tick));
+        onAlertCountChange?.(tick.active_alerts_count);
+        cur.setSelectedNodeId((prev) => resolveNextMonitoringSelection(prev, tick.nodes));
+        const snap = cur.latestRef.current;
+        if (snap.selectedNodeId === "all") {
+          cur.setClusterTimeseries((prev) =>
+            mergeMetricTickIntoClusterTimeseries(prev, tick, snap.range)
+          );
+        } else if (typeof snap.selectedNodeId === "number") {
+          const targetNodeId = snap.selectedNodeId;
+          cur.setTimeseries((prev) =>
+            mergeMetricTickIntoTimeseries(prev, tick, targetNodeId, snap.range)
+          );
+        }
+        cur.setLastUpdatedAt(Date.now());
+      },
+      onNodeStatus: (statusEvent) => {
+        const cur = stRef.current;
+        if (!cur.mountedRef.current) {
+          return;
+        }
+        cur.setSummary((prev) => {
+          const next = applyNodeStatusToSummary(prev, statusEvent);
+          if (next) {
+            cur.setSelectedNodeId((sel) => resolveNextMonitoringSelection(sel, next.nodes));
+          }
+          return next;
+        });
+        cur.setLastUpdatedAt(Date.now());
       }
-      void handleRefresh({ silent: true });
-    }, LIVE_POLL_INTERVAL_MS);
+    });
+  }, [eventStream, initialSummary, onAlertCountChange, stRef]);
 
-    if (typeof document === "undefined") {
-      return () => window.clearInterval(timer);
-    }
-    const onVisibility = () => {
-      if (document.visibilityState === "visible") {
-        void handleRefresh({ silent: true });
-      }
-    };
-    document.addEventListener("visibilitychange", onVisibility);
-    return () => {
-      window.clearInterval(timer);
-      document.removeEventListener("visibilitychange", onVisibility);
-    };
-  }, [initialSummary, liveEnabled, handleRefresh]);
+  useStreamFallbackSync({
+    active: !initialSummary,
+    status: eventStream.status,
+    liveEnabled: eventStream.liveEnabled,
+    onSync: () => void handleRefresh({ silent: true })
+  });
 }
 
 function useMonitoringEffects(
   api: WaygateApiClient,
   initialSummary: MetricsSummaryDTO | null | undefined,
   state: ReturnType<typeof useMonitoringData>,
-  handleRefresh: (options?: { silent?: boolean }) => Promise<void>
+  handleRefresh: (options?: { silent?: boolean }) => Promise<void>,
+  onAlertCountChange?: (count: number) => void
 ) {
   const { t } = useI18n();
   const toast = useToast();
   const {
     applySnapshot,
-    liveEnabled,
     range,
     selectedNodeId,
     setClusterTimeseries,
@@ -322,6 +350,7 @@ function useMonitoringEffects(
     setLoadedSeriesKey,
     setTimeseries,
     skipSeriesEffectKeyRef,
+    stRef,
     summary
   } = state;
 
@@ -422,16 +451,19 @@ function useMonitoringEffects(
     toast
   ]);
 
-  useMonitoringLivePolling(initialSummary, liveEnabled, handleRefresh);
+  useMonitoringStreamSync(initialSummary, stRef, handleRefresh, onAlertCountChange);
 }
 
 export function MonitoringPage(props: MonitoringPageProps) {
   const { api, initialSummary = null } = props;
+  const eventStream = useEventStreamContext();
   const state = useMonitoringData(props);
   const handleRefresh = useMonitoringRefresh(api, state, props.onAlertCountChange);
-  useMonitoringEffects(api, initialSummary, state, handleRefresh);
+  useMonitoringEffects(api, initialSummary, state, handleRefresh, props.onAlertCountChange);
 
   const nodes = state.summary?.nodes ?? [];
+  const effectiveLastUpdatedAt =
+    Math.max(state.lastUpdatedAt ?? 0, eventStream.lastEventAt ?? 0) || null;
   const effectiveTimeseries =
     typeof state.selectedNodeId === "number" ? state.timeseries : null;
   const effectiveClusterTimeseries =
@@ -451,9 +483,10 @@ export function MonitoringPage(props: MonitoringPageProps) {
         nodes={nodes}
         selectedNodeId={state.selectedNodeId}
         loading={state.loading}
-        liveEnabled={state.liveEnabled}
-        lastUpdatedAt={state.lastUpdatedAt}
-        onToggleLive={() => state.setLiveEnabled((prev) => !prev)}
+        liveEnabled={eventStream.liveEnabled}
+        streamStatus={eventStream.status}
+        lastUpdatedAt={effectiveLastUpdatedAt}
+        onToggleLive={eventStream.toggleLive}
         onRefresh={() => void handleRefresh()}
         onSelectNode={state.setSelectedNodeId}
       />

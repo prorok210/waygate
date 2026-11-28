@@ -108,6 +108,7 @@ const JSON_BODY_METHODS = new Set(["POST", "PUT", "PATCH"]);
 const CSRF_COOKIE_NAME = "waygate_csrf";
 const CSRF_HEADER_NAME = "X-Waygate-CSRF";
 const DEFAULT_BACKUP_FILENAME = "waygate-backup.db";
+export const EVENTS_STREAM_PATH = "/api/v1/events/stream";
 
 function hasControlChars(value: string): boolean {
   for (let i = 0; i < value.length; i += 1) {
@@ -248,6 +249,10 @@ export class WaygateApiClient {
 
   setSyncWarningHandler(handler?: (warning: string) => void): void {
     this.onSyncWarning = handler;
+  }
+
+  getEventStreamUrl(): string {
+    return `${this.baseUrl}${EVENTS_STREAM_PATH}`;
   }
 
   setCsrfToken(token: string | null): void {

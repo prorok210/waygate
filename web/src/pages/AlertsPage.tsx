@@ -11,6 +11,8 @@ import type {
 import { ConfirmModal } from "../components/ConfirmModal";
 import { executeConfirmedDelete } from "../components/confirmHelpers";
 import { useToast } from "../components/toastContext";
+import { useEventStreamContext } from "../hooks/eventStreamContext";
+import { useStreamFallbackSync } from "../hooks/useStreamFallbackSync";
 import { useI18n } from "../i18n";
 import { copyTextToClipboard } from "../utils/format";
 import {
@@ -27,12 +29,12 @@ import {
   buildCreateAlertMutePayload,
   emptyMuteForm,
   emptyRuleForm,
+  mergeAlertTransitionIntoActiveEvents,
+  mergeAlertTransitionIntoHistoryEvents,
   ruleToFormState,
   type MuteFormState,
   type RuleFormState
 } from "./alertsHelpers";
-
-const ALERTS_POLL_INTERVAL_MS = 15_000;
 
 function normalizeEventStateFilter(value: string): AlertEventState | undefined {
   return value === "firing" || value === "resolved" ? value : undefined;
@@ -151,6 +153,72 @@ function useAlertsState(props: AlertsPageProps) {
   };
 }
 
+function useAlertsStreamSync(
+  api: WaygateApiClient,
+  hasInitialSnapshot: boolean,
+  stRef: { current: ReturnType<typeof useAlertsState> },
+  loadAlerts: (options?: { silent?: boolean }) => Promise<void>,
+  onAlertCountChange?: (count: number) => void
+) {
+  const eventStream = useEventStreamContext();
+
+  useEffect(() => {
+    if (hasInitialSnapshot) {
+      return;
+    }
+    return eventStream.subscribe({
+      onMetricTick: (tick) => {
+        onAlertCountChange?.(tick.active_alerts_count);
+      },
+      onAlertTransition: (alertEvent) => {
+        const cur = stRef.current;
+        if (!cur.mountedRef.current) {
+          return;
+        }
+        onAlertCountChange?.(alertEvent.active_alerts_count);
+        cur.setActiveEvents((prev) =>
+          mergeAlertTransitionIntoActiveEvents(prev, alertEvent.event, 100)
+        );
+        cur.setHistoryEvents((prev) =>
+          mergeAlertTransitionIntoHistoryEvents(
+            prev,
+            alertEvent.event,
+            cur.stateFilterRef.current,
+            cur.sourceFilterRef.current,
+            100
+          )
+        );
+        if (alertEvent.event.source === "rule" && alertEvent.event.state === "resolved") {
+          void api
+            .listAlertMutes()
+            .then((res) => {
+              if (cur.mountedRef.current) {
+                cur.setMutes(res.items);
+              }
+            })
+            .catch(() => undefined);
+        } else if (alertEvent.event.source === "webhook") {
+          void api
+            .getSecurityWebhookStatus()
+            .then((res) => {
+              if (cur.mountedRef.current) {
+                cur.setWebhookStatus(res);
+              }
+            })
+            .catch(() => undefined);
+        }
+      }
+    });
+  }, [api, eventStream, hasInitialSnapshot, onAlertCountChange, stRef]);
+
+  useStreamFallbackSync({
+    active: !hasInitialSnapshot,
+    status: eventStream.status,
+    liveEnabled: eventStream.liveEnabled,
+    onSync: () => void loadAlerts({ silent: true })
+  });
+}
+
 function useAlertsData(props: AlertsPageProps) {
   const { t } = useI18n();
   const toast = useToast();
@@ -219,31 +287,7 @@ function useAlertsData(props: AlertsPageProps) {
     void loadAlerts();
   }, [hasInitialSnapshot, loadAlerts]);
 
-  useEffect(() => {
-    if (hasInitialSnapshot || typeof window === "undefined") {
-      return;
-    }
-    const timer = window.setInterval(() => {
-      if (typeof document !== "undefined" && document.visibilityState !== "visible") {
-        return;
-      }
-      void loadAlerts({ silent: true });
-    }, ALERTS_POLL_INTERVAL_MS);
-
-    if (typeof document === "undefined") {
-      return () => window.clearInterval(timer);
-    }
-    const onVisibility = () => {
-      if (document.visibilityState === "visible") {
-        void loadAlerts({ silent: true });
-      }
-    };
-    document.addEventListener("visibilitychange", onVisibility);
-    return () => {
-      window.clearInterval(timer);
-      document.removeEventListener("visibilitychange", onVisibility);
-    };
-  }, [hasInitialSnapshot, loadAlerts]);
+  useAlertsStreamSync(api, hasInitialSnapshot, stRef, loadAlerts, onAlertCountChange);
 
   const handleStateFilterChange = useCallback(
     (nextState: string) => {

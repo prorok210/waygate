@@ -12,6 +12,7 @@ import type {
   SecurityWebhookStatusDTO
 } from "../api/types";
 import type { TranslateFn } from "../i18n";
+import type { ToastVariant } from "../components/toastHelpers";
 import { formatDateTime, fromDatetimeLocalValue, toDatetimeLocalValue } from "../utils/format";
 
 export function formatAlertState(state: AlertEventDTO["state"], t: TranslateFn): string {
@@ -458,4 +459,102 @@ export function buildSecurityWebhookCurlSnippet(
     '  -H "Content-Type: application/json" \\',
     '  -d \'{"event_type":"ssh_login","host":"edge-1.example.com","username":"ops","remote_ip":"198.51.100.42","severity":"warning"}\''
   ].join("\n");
+}
+
+export function mergeAlertTransitionIntoEvents(
+  events: readonly AlertEventDTO[],
+  incoming: AlertEventDTO,
+  limit: number = 15
+): AlertEventDTO[] {
+  const filtered = events.filter((ev) => ev.id !== incoming.id);
+  return [incoming, ...filtered].slice(0, Math.max(1, limit));
+}
+
+export function mergeAlertTransitionIntoActiveEvents(
+  events: readonly AlertEventDTO[],
+  incoming: AlertEventDTO,
+  limit: number = 100
+): AlertEventDTO[] {
+  if (incoming.source !== "rule") {
+    return [...events];
+  }
+  const filtered = events.filter((ev) => ev.id !== incoming.id);
+  if (incoming.state === "resolved") {
+    return filtered;
+  }
+  return [incoming, ...filtered].slice(0, Math.max(1, limit));
+}
+
+export function mergeAlertTransitionIntoHistoryEvents(
+  events: readonly AlertEventDTO[],
+  incoming: AlertEventDTO,
+  stateFilter: string,
+  sourceFilter: string,
+  limit: number = 100
+): AlertEventDTO[] {
+  const filtered = events.filter((ev) => ev.id !== incoming.id);
+  const matchesState = stateFilter === "all" || incoming.state === stateFilter;
+  const matchesSource = sourceFilter === "all" || incoming.source === sourceFilter;
+  if (!matchesState || !matchesSource) {
+    return filtered;
+  }
+  return [incoming, ...filtered].slice(0, Math.max(1, limit));
+}
+
+export function buildAlertTransitionKey(event: AlertEventDTO): string {
+  return `${event.id}:${event.state}:${event.resolved_at ?? ""}`;
+}
+
+export function buildAlertToastId(event: AlertEventDTO): string {
+  return `sse-alert-${event.rule_id ?? event.source}-${event.node_id ?? "cluster"}`;
+}
+
+export function shouldEmitAlertToast(
+  seen: Map<string, number>,
+  key: string,
+  nowMs: number = Date.now(),
+  maxEntries: number = 200
+): boolean {
+  if (seen.has(key)) {
+    return false;
+  }
+  while (seen.size >= maxEntries) {
+    const oldest = seen.keys().next().value;
+    if (oldest === undefined) {
+      break;
+    }
+    seen.delete(oldest);
+  }
+  seen.set(key, nowMs);
+  return true;
+}
+
+export function resolveAlertToastPayload(
+  event: AlertEventDTO,
+  t: TranslateFn
+): { id: string; variant: ToastVariant; message: string; durationMs: number } {
+  const id = buildAlertToastId(event);
+  const target = event.node_name || t("alerts.clusterTarget");
+  if (event.state === "resolved") {
+    return {
+      id,
+      variant: "success",
+      durationMs: 4000,
+      message: t("alerts.toastResolved", { rule: event.rule_name, target })
+    };
+  }
+  const variant: ToastVariant =
+    event.severity === "critical"
+      ? "error"
+      : event.severity === "warning"
+        ? "warning"
+        : "info";
+  const durationMs =
+    event.severity === "critical" ? 8000 : event.severity === "warning" ? 6000 : 5000;
+  return {
+    id,
+    variant,
+    durationMs,
+    message: t("alerts.toastFiring", { rule: event.rule_name, target })
+  };
 }
