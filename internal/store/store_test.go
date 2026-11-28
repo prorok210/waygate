@@ -227,6 +227,8 @@ func TestMigrationsSchemaAllTablesAndReopenIdempotency(t *testing.T) {
 	for _, idxName := range []string{
 		"idx_sessions_admin_id",
 		"idx_sessions_expires_at",
+		"idx_nodes_ip_provider_id",
+		"idx_nodes_dns_provider_id",
 		"idx_metric_samples_node_ts",
 		"idx_metric_samples_ts",
 		"idx_alert_events_rule_node_state",
@@ -1265,6 +1267,234 @@ func (s *StoreSuite) TestNodeClientTransportCRUD() {
 	s.Require().NoError(s.store.DeleteNode(s.ctx, node2.ID))
 	_, err = s.store.GetNodeByID(s.ctx, node2.ID)
 	s.Require().ErrorIs(err, ErrNotFound)
+}
+
+func (s *StoreSuite) TestNodeProviderBindingsCRUDAndValidation() {
+	vmProv1 := &Provider{
+		Name:      "hetzner-vm-1",
+		Kind:      "hetzner",
+		Category:  "vm",
+		ConfigEnc: "v1:opaque-vm-1",
+	}
+	vmProv2 := &Provider{
+		Name:      "hetzner-vm-2",
+		Kind:      "hetzner",
+		Category:  "vm",
+		ConfigEnc: "v1:opaque-vm-2",
+	}
+	dnsProv1 := &Provider{
+		Name:      "cf-dns-1",
+		Kind:      "cloudflare",
+		Category:  "dns",
+		ConfigEnc: "v1:opaque-dns-1",
+	}
+	dnsProv2 := &Provider{
+		Name:      "cf-dns-2",
+		Kind:      "cloudflare",
+		Category:  "dns",
+		ConfigEnc: "v1:opaque-dns-2",
+	}
+	s.Require().NoError(s.store.CreateProvider(s.ctx, vmProv1))
+	s.Require().NoError(s.store.CreateProvider(s.ctx, vmProv2))
+	s.Require().NoError(s.store.CreateProvider(s.ctx, dnsProv1))
+	s.Require().NoError(s.store.CreateProvider(s.ctx, dnsProv2))
+
+	// 1. CreateNode without provider bindings defaults metadata to "{}" and IDs to nil.
+	unbound := &Node{
+		Name:         "node-unbound",
+		AgentAddr:    "10.250.0.20:9223",
+		PublicIPv4:   "198.51.100.20",
+		PublicDomain: "unbound.example.com",
+		Enabled:      true,
+	}
+	s.Require().NoError(s.store.CreateNode(s.ctx, unbound))
+	s.Nil(unbound.IPProviderID)
+	s.Nil(unbound.DNSProviderID)
+	s.Equal("{}", unbound.IPProviderMetaJSON)
+	s.Equal("{}", unbound.DNSProviderMetaJSON)
+
+	gotUnbound, err := s.store.GetNodeByID(s.ctx, unbound.ID)
+	s.Require().NoError(err)
+	s.Nil(gotUnbound.IPProviderID)
+	s.Nil(gotUnbound.DNSProviderID)
+	s.Equal("{}", gotUnbound.IPProviderMetaJSON)
+	s.Equal("{}", gotUnbound.DNSProviderMetaJSON)
+
+	byNameUnbound, err := s.store.GetNodeByName(s.ctx, "node-unbound")
+	s.Require().NoError(err)
+	s.Nil(byNameUnbound.IPProviderID)
+	s.Nil(byNameUnbound.DNSProviderID)
+	s.Equal("{}", byNameUnbound.IPProviderMetaJSON)
+	s.Equal("{}", byNameUnbound.DNSProviderMetaJSON)
+
+	// 2. CreateNode with valid vm and dns bindings + JSON object metadata.
+	bound := &Node{
+		Name:                "node-bound",
+		AgentAddr:           "10.250.0.21:9223",
+		PublicIPv4:          "198.51.100.21",
+		PublicDomain:        "bound.example.com",
+		IPProviderID:        &vmProv1.ID,
+		IPProviderMetaJSON:  `  {"server_id":"101","location":"fsn1"}  `,
+		DNSProviderID:       &dnsProv1.ID,
+		DNSProviderMetaJSON: `{"zone_id":"zone-1","record":"bound.example.com"}`,
+		Enabled:             true,
+	}
+	s.Require().NoError(s.store.CreateNode(s.ctx, bound))
+	s.JSONEq(`{"server_id":"101","location":"fsn1"}`, bound.IPProviderMetaJSON)
+	s.Equal(byte('{'), bound.IPProviderMetaJSON[0])
+	s.Equal(byte('}'), bound.IPProviderMetaJSON[len(bound.IPProviderMetaJSON)-1])
+
+	gotBound, err := s.store.GetNodeByID(s.ctx, bound.ID)
+	s.Require().NoError(err)
+	s.Require().NotNil(gotBound.IPProviderID)
+	s.Equal(vmProv1.ID, *gotBound.IPProviderID)
+	s.JSONEq(`{"server_id":"101","location":"fsn1"}`, gotBound.IPProviderMetaJSON)
+	s.Require().NotNil(gotBound.DNSProviderID)
+	s.Equal(dnsProv1.ID, *gotBound.DNSProviderID)
+	s.JSONEq(`{"zone_id":"zone-1","record":"bound.example.com"}`, gotBound.DNSProviderMetaJSON)
+
+	byNameBound, err := s.store.GetNodeByName(s.ctx, "node-bound")
+	s.Require().NoError(err)
+	s.Require().NotNil(byNameBound.IPProviderID)
+	s.Equal(vmProv1.ID, *byNameBound.IPProviderID)
+	s.Require().NotNil(byNameBound.DNSProviderID)
+	s.Equal(dnsProv1.ID, *byNameBound.DNSProviderID)
+
+	listed, err := s.store.ListNodes(s.ctx, NodeFilter{})
+	s.Require().NoError(err)
+	s.Require().Len(listed, 2)
+	s.Equal("node-bound", listed[0].Name)
+	s.Require().NotNil(listed[0].IPProviderID)
+	s.Equal(vmProv1.ID, *listed[0].IPProviderID)
+	s.Require().NotNil(listed[0].DNSProviderID)
+	s.Equal(dnsProv1.ID, *listed[0].DNSProviderID)
+	s.JSONEq(`{"server_id":"101","location":"fsn1"}`, listed[0].IPProviderMetaJSON)
+	s.JSONEq(`{"zone_id":"zone-1","record":"bound.example.com"}`, listed[0].DNSProviderMetaJSON)
+	s.Equal("node-unbound", listed[1].Name)
+	s.Nil(listed[1].IPProviderID)
+	s.Nil(listed[1].DNSProviderID)
+	s.Equal("{}", listed[1].IPProviderMetaJSON)
+	s.Equal("{}", listed[1].DNSProviderMetaJSON)
+
+	// 3. Targeted updates preserve provider bindings & metadata.
+	s.Require().NoError(s.store.UpdateNodeStatus(s.ctx, bound.ID, time.Date(2026, 11, 10, 0, 0, 0, 0, time.UTC), "25.4.0", "hash-1", ""))
+	s.Require().NoError(s.store.UpdateNodeRuntimeStatus(s.ctx, bound.ID, time.Date(2026, 11, 10, 1, 0, 0, 0, time.UTC), "25.4.1", "hash-2"))
+	s.Require().NoError(s.store.UpdateNodeLastError(s.ctx, bound.ID, "transient err"))
+	s.Require().NoError(s.store.UpdateNodeIPs(s.ctx, bound.ID, "203.0.113.21", "2001:db8::21"))
+
+	afterTargeted, err := s.store.GetNodeByID(s.ctx, bound.ID)
+	s.Require().NoError(err)
+	s.Require().NotNil(afterTargeted.IPProviderID)
+	s.Equal(vmProv1.ID, *afterTargeted.IPProviderID)
+	s.JSONEq(`{"server_id":"101","location":"fsn1"}`, afterTargeted.IPProviderMetaJSON)
+	s.Require().NotNil(afterTargeted.DNSProviderID)
+	s.Equal(dnsProv1.ID, *afterTargeted.DNSProviderID)
+	s.JSONEq(`{"zone_id":"zone-1","record":"bound.example.com"}`, afterTargeted.DNSProviderMetaJSON)
+
+	// 4. UpdateNode swaps bindings & metadata, then clears bindings back to nil + "{}".
+	afterTargeted.IPProviderID = &vmProv2.ID
+	afterTargeted.IPProviderMetaJSON = `{"server_id":"202","primary_ip_id":"999"}`
+	afterTargeted.DNSProviderID = &dnsProv2.ID
+	afterTargeted.DNSProviderMetaJSON = `{"record":"edge.example.com"}`
+	s.Require().NoError(s.store.UpdateNode(s.ctx, afterTargeted))
+
+	afterSwap, err := s.store.GetNodeByID(s.ctx, bound.ID)
+	s.Require().NoError(err)
+	s.Require().NotNil(afterSwap.IPProviderID)
+	s.Equal(vmProv2.ID, *afterSwap.IPProviderID)
+	s.JSONEq(`{"server_id":"202","primary_ip_id":"999"}`, afterSwap.IPProviderMetaJSON)
+	s.Require().NotNil(afterSwap.DNSProviderID)
+	s.Equal(dnsProv2.ID, *afterSwap.DNSProviderID)
+	s.JSONEq(`{"record":"edge.example.com"}`, afterSwap.DNSProviderMetaJSON)
+
+	// Clear bindings via UpdateNode.
+	cleared := *afterSwap
+	cleared.IPProviderID = nil
+	cleared.IPProviderMetaJSON = ""
+	cleared.DNSProviderID = nil
+	cleared.DNSProviderMetaJSON = "   "
+	s.Require().NoError(s.store.UpdateNode(s.ctx, &cleared))
+	s.Equal("{}", cleared.IPProviderMetaJSON)
+	s.Equal("{}", cleared.DNSProviderMetaJSON)
+
+	afterClear, err := s.store.GetNodeByID(s.ctx, bound.ID)
+	s.Require().NoError(err)
+	s.Nil(afterClear.IPProviderID)
+	s.Nil(afterClear.DNSProviderID)
+	s.Equal("{}", afterClear.IPProviderMetaJSON)
+	s.Equal("{}", afterClear.DNSProviderMetaJSON)
+
+	// 5. Validation rejections (ErrInvalidInput) on CreateNode and UpdateNode.
+	zeroID := int64(0)
+	negID := int64(-5)
+	missingID := int64(999999)
+
+	badCreateCases := []struct {
+		name string
+		mut  func(*Node)
+	}{
+		{"ip_provider_id zero", func(n *Node) { n.IPProviderID = &zeroID }},
+		{"ip_provider_id negative", func(n *Node) { n.IPProviderID = &negID }},
+		{"ip_provider_id missing", func(n *Node) { n.IPProviderID = &missingID }},
+		{"ip_provider_id wrong category", func(n *Node) { n.IPProviderID = &dnsProv1.ID }},
+		{"dns_provider_id zero", func(n *Node) { n.DNSProviderID = &zeroID }},
+		{"dns_provider_id negative", func(n *Node) { n.DNSProviderID = &negID }},
+		{"dns_provider_id missing", func(n *Node) { n.DNSProviderID = &missingID }},
+		{"dns_provider_id wrong category", func(n *Node) { n.DNSProviderID = &vmProv1.ID }},
+		{"ip_meta malformed", func(n *Node) { n.IPProviderMetaJSON = "{" }},
+		{"ip_meta array", func(n *Node) { n.IPProviderMetaJSON = "[]" }},
+		{"ip_meta null", func(n *Node) { n.IPProviderMetaJSON = "null" }},
+		{"ip_meta number", func(n *Node) { n.IPProviderMetaJSON = "123" }},
+		{"ip_meta string", func(n *Node) { n.IPProviderMetaJSON = `"str"` }},
+		{"dns_meta malformed", func(n *Node) { n.DNSProviderMetaJSON = "{bad" }},
+		{"dns_meta array", func(n *Node) { n.DNSProviderMetaJSON = "[]" }},
+		{"dns_meta null", func(n *Node) { n.DNSProviderMetaJSON = "null" }},
+		{"dns_meta number", func(n *Node) { n.DNSProviderMetaJSON = "123" }},
+		{"dns_meta string", func(n *Node) { n.DNSProviderMetaJSON = `"str"` }},
+	}
+
+	for i, tc := range badCreateCases {
+		cand := &Node{
+			Name:      fmt.Sprintf("bad-create-%d", i),
+			AgentAddr: "10.250.0.99:9223",
+		}
+		tc.mut(cand)
+		s.Require().ErrorIs(s.store.CreateNode(s.ctx, cand), ErrInvalidInput, "CreateNode case: %s", tc.name)
+
+		upd := *afterClear
+		tc.mut(&upd)
+		s.Require().ErrorIs(s.store.UpdateNode(s.ctx, &upd), ErrInvalidInput, "UpdateNode case: %s", tc.name)
+	}
+
+	// Updating non-existent node ID with valid bindings returns ErrNotFound.
+	nonExistent := *afterClear
+	nonExistent.ID = 999999
+	nonExistent.Name = "missing-node"
+	s.Require().ErrorIs(s.store.UpdateNode(s.ctx, &nonExistent), ErrNotFound)
+
+	// 6. DeleteProvider on bound providers sets node FKs to NULL while preserving row & metadata.
+	rebound := *afterClear
+	rebound.IPProviderID = &vmProv1.ID
+	rebound.IPProviderMetaJSON = `{"server_id":"303"}`
+	rebound.DNSProviderID = &dnsProv1.ID
+	rebound.DNSProviderMetaJSON = `{"record":"keep.example.com"}`
+	s.Require().NoError(s.store.UpdateNode(s.ctx, &rebound))
+
+	s.Require().NoError(s.store.DeleteProvider(s.ctx, vmProv1.ID))
+	afterVMDelete, err := s.store.GetNodeByID(s.ctx, rebound.ID)
+	s.Require().NoError(err)
+	s.Nil(afterVMDelete.IPProviderID)
+	s.JSONEq(`{"server_id":"303"}`, afterVMDelete.IPProviderMetaJSON)
+	s.Require().NotNil(afterVMDelete.DNSProviderID)
+	s.Equal(dnsProv1.ID, *afterVMDelete.DNSProviderID)
+
+	s.Require().NoError(s.store.DeleteProvider(s.ctx, dnsProv1.ID))
+	afterDNSDelete, err := s.store.GetNodeByID(s.ctx, rebound.ID)
+	s.Require().NoError(err)
+	s.Nil(afterDNSDelete.IPProviderID)
+	s.Nil(afterDNSDelete.DNSProviderID)
+	s.JSONEq(`{"server_id":"303"}`, afterDNSDelete.IPProviderMetaJSON)
+	s.JSONEq(`{"record":"keep.example.com"}`, afterDNSDelete.DNSProviderMetaJSON)
 }
 
 func (s *StoreSuite) TestChangeAdminPasswordAndRotateSessionAtomicity() {
