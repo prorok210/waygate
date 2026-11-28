@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { WaygateApiClient } from "../api/client";
 import type {
   AlertEventDTO,
+  AlertMuteDTO,
   AlertRuleDTO,
   AuditLogDTO,
   ChainDTO,
@@ -16,6 +17,7 @@ import type {
   NodeDTO,
   ProviderDTO,
   ProviderDescriptorDTO,
+  SecurityWebhookStatusDTO,
   SessionInfoDTO,
   SubscriptionDTO,
   UserDTO,
@@ -34,13 +36,25 @@ import { DropdownMenu } from "../components/DropdownMenu";
 import { SafeQrImage } from "../components/SafeQrImage";
 import { I18nProvider, translate, type TranslateFn } from "../i18n";
 import {
-  aggregateClusterTimeseries,
   ALERT_METRIC_LABELS,
-  computeClusterLoadSummary,
-  fetchClusterTimeseries,
+  buildAlertRulePayload,
+  buildCreateAlertMutePayload,
+  buildSecurityWebhookCurlSnippet,
+  emptyMuteForm,
+  emptyRuleForm,
+  findMatchingMutesForEvent,
+  isAlertEventMuted,
   isRuleMuted,
   METRIC_OPTIONS,
-  refreshDashboardWithSeries,
+  ruleToFormState
+} from "./alertsHelpers";
+import { AlertsPage } from "./AlertsPage";
+import { AlertMuteModal, AlertRuleModal } from "./AlertsSections";
+import {
+  aggregateClusterTimeseries,
+  computeClusterLoadSummary,
+  fetchClusterTimeseries,
+  refreshMonitoringWithSeries,
   resolveRefreshedTimeseries
 } from "./dashboardHelpers";
 import {
@@ -93,7 +107,6 @@ import {
 import { IpProvidersPage } from "./IpProvidersPage";
 import { ProviderModal } from "./IpProvidersSections";
 import { MonitoringPage } from "./MonitoringPage";
-import { AlertRuleModal } from "./MonitoringSections";
 import {
   applyRealityKeypairToForm,
   buildNodePayload,
@@ -631,10 +644,12 @@ describe("DashboardPage (Executive Overview) & MonitoringPage", () => {
       rule_name: "CPU High",
       node_id: 1,
       node_name: "relay-1",
+      source: "rule",
       state: "firing",
       severity: "warning",
       value: 92,
       message: "cpu >= 85",
+      meta: {},
       fired_at: "2026-05-01T11:55:00Z",
       resolved_at: null
     }
@@ -684,6 +699,7 @@ describe("DashboardPage (Executive Overview) & MonitoringPage", () => {
     expect(htmlWithWarn).toContain("wg-activity-item wg-activity-btn");
     expect(htmlWithWarn).toContain("Open Nodes");
     expect(htmlWithWarn).toContain("Open Monitoring");
+    expect(htmlWithWarn).toContain("Open Alerts");
     expect(htmlWithWarn).not.toContain("Quick Actions");
     expect(htmlWithWarn).not.toContain("/proc");
 
@@ -709,29 +725,9 @@ describe("DashboardPage (Executive Overview) & MonitoringPage", () => {
     );
   });
 
-  it("renders MonitoringPage with 4 SVG charts, alert events, rules, mute helper, and cert_expiry_days", async () => {
-    const rules: AlertRuleDTO[] = [
-      {
-        id: 2,
-        name: "CPU High",
-        metric: "cpu_pct",
-        operator: ">=",
-        threshold: 85,
-        duration_sec: 120,
-        severity: "warning",
-        enabled: true,
-        muted_until: null
-      }
-    ];
+  it("renders MonitoringPage as pure telemetry without alert rules/events management", async () => {
     const html = renderToStaticMarkup(
-      <MonitoringPage
-        api={stubApi}
-        initialSummary={summary}
-        initialTimeseries={ts}
-        initialRules={rules}
-        initialEvents={events}
-        initialRuleModalOpen={true}
-      />
+      <MonitoringPage api={stubApi} initialSummary={summary} initialTimeseries={ts} />
     );
     expect(html).toContain("Cluster System Load");
     expect(html).toContain("Performance Telemetry");
@@ -739,9 +735,9 @@ describe("DashboardPage (Executive Overview) & MonitoringPage", () => {
     expect(html).toContain("Memory Usage %");
     expect(html).toContain("Network Rx / Tx");
     expect(html).toContain("Disk Usage %");
-    expect(html).toContain("Alert Events");
-    expect(html).toContain("Alert Rules");
-    expect(html).toContain("Firing · Warning");
+    expect(html).not.toContain("Alert Events");
+    expect(html).not.toContain("Alert Rules");
+    expect(html).not.toContain("Alert History");
     expect(html).not.toContain("<select");
 
     const ruDashHtml = renderToStaticMarkup(
@@ -756,29 +752,17 @@ describe("DashboardPage (Executive Overview) & MonitoringPage", () => {
       </I18nProvider>
     );
     expect(ruDashHtml).toContain("Активен · Предупреждение");
+    expect(ruDashHtml).toContain("Открыть алерты");
     expect(ruDashHtml).not.toContain(">firing<");
 
     const ruMonHtml = renderToStaticMarkup(
       <I18nProvider initialLang="ru">
-        <MonitoringPage
-          api={stubApi}
-          initialSummary={summary}
-          initialTimeseries={ts}
-          initialRules={rules}
-          initialEvents={events}
-        />
+        <MonitoringPage api={stubApi} initialSummary={summary} initialTimeseries={ts} />
       </I18nProvider>
     );
-    expect(ruMonHtml).toContain("Активен · Предупреждение");
-    expect(ruMonHtml).not.toContain("· warning");
-    expect(html).toContain('value="cert_expiry_days"');
-    expect(ALERT_METRIC_LABELS.cert_expiry_days).toContain("Certificate");
-    expect(METRIC_OPTIONS.some((opt) => opt.value === "cert_expiry_days")).toBe(true);
+    expect(ruMonHtml).toContain("Телеметрия производительности");
+    expect(ruMonHtml).not.toContain("Правила алертов");
     expect(html).not.toContain("/proc");
-
-    const nowMs = Date.parse("2026-06-01T12:00:00Z");
-    expect(isRuleMuted({ muted_until: "2026-06-01T11:59:00Z" }, nowMs)).toBe(false);
-    expect(isRuleMuted({ muted_until: "2026-06-01T12:05:00Z" }, nowMs)).toBe(true);
 
     const mockApi = new WaygateApiClient({
       fetchImpl: (input) => {
@@ -807,13 +791,376 @@ describe("DashboardPage (Executive Overview) & MonitoringPage", () => {
         );
       }
     });
-    const refreshed = await refreshDashboardWithSeries(mockApi, {
-      eventStateFilter: "all",
+    const refreshed = await refreshMonitoringWithSeries(mockApi, {
       selectedNodeId: 1,
       range: "1h"
     });
     expect(refreshed.timeseries).toEqual(ts);
     expect(resolveRefreshedTimeseries(ts, 99, { nextNodeId: 2, timeseries: null })).toBeNull();
+  });
+
+  it("renders dedicated AlertsPage with active incidents, flexible mutes, built-in/custom rules, webhook events, and helpers", () => {
+    const rules: AlertRuleDTO[] = [
+      {
+        id: 1,
+        name: "Node unreachable",
+        metric: "node_down",
+        operator: ">",
+        threshold: 0,
+        duration_sec: 60,
+        severity: "critical",
+        enabled: true,
+        is_builtin: true,
+        builtin_key: "node_unreachable",
+        muted_until: null
+      },
+      {
+        id: 2,
+        name: "CPU High",
+        metric: "cpu_pct",
+        operator: ">=",
+        threshold: 85,
+        duration_sec: 120,
+        severity: "warning",
+        enabled: false,
+        is_builtin: false,
+        builtin_key: null,
+        muted_until: null
+      }
+    ];
+    const mutes: AlertMuteDTO[] = [
+      {
+        id: 7,
+        rule_id: 2,
+        rule_name: "CPU High",
+        node_id: 1,
+        node_name: "relay-1",
+        mode: "until_resolved",
+        muted_until: null,
+        reason: "planned maintenance",
+        created_by: "admin",
+        created_at: "2026-05-01T11:56:00Z"
+      }
+    ];
+    const webhookEvent: AlertEventDTO = {
+      id: 99,
+      rule_id: null,
+      rule_name: "ssh_login",
+      node_id: 1,
+      node_name: "relay-1",
+      source: "webhook",
+      state: "firing",
+      severity: "warning",
+      value: 1,
+      message: "SSH login accepted",
+      meta: { username: "ops", remote_ip: "198.51.100.42", event_type: "ssh_login" },
+      fired_at: "2026-05-01T11:57:00Z",
+      resolved_at: null
+    };
+    const webhookStatus: SecurityWebhookStatusDTO = {
+      enabled: true,
+      endpoint_path: "/api/v1/alerts/webhook/security",
+      auth_header: "Authorization: Bearer <token> or X-Waygate-Webhook-Token",
+      rate_limit_per_min: 30,
+      max_body_bytes: 16384
+    };
+
+    const html = renderToStaticMarkup(
+      <AlertsPage
+        api={stubApi}
+        initialRules={rules}
+        initialActiveEvents={events}
+        initialHistoryEvents={[...events, webhookEvent]}
+        initialMutes={mutes}
+        initialWebhookStatus={webhookStatus}
+        initialRuleModalOpen={true}
+      />
+    );
+    expect(html).toContain("Active Incidents");
+    expect(html).toContain("Active Mutes");
+    expect(html).toContain("Alert Rules");
+    expect(html).toContain("Alert History");
+    expect(html).toContain("Inbound Security Webhook");
+    expect(html).toContain("Built-in");
+    expect(html).toContain('role="switch"');
+    expect(html).toContain('aria-checked="true"');
+    expect(html).toContain('aria-checked="false"');
+    expect(html).toContain("Until resolved");
+    expect(html).toContain("planned maintenance");
+    expect(html).toContain("Security Webhook");
+    expect(html).toContain("username: ops");
+    expect(html).toContain("remote_ip: 198.51.100.42");
+    expect(html).toContain("Firing · Warning");
+    expect(html).toContain('value="cert_expiry_days"');
+    expect(html).toContain('id="wg-rule-name"');
+    expect(html).toContain('maxLength="128"');
+    expect(html).toContain('id="wg-rule-duration"');
+    expect(html).toContain('step="1"');
+    expect(html).toContain("30 req/min");
+    expect(html).not.toMatch(/https?:\/\//i);
+
+    const muteModalHtml = renderToStaticMarkup(
+      <I18nProvider initialLang="en">
+        <AlertMuteModal
+          open={true}
+          muteForm={{
+            ...emptyMuteForm({ rule_id: 2, targetLabel: "CPU High" }),
+            preset: "custom"
+          }}
+          saving={false}
+          onChange={() => undefined}
+          onClose={() => undefined}
+          onSubmit={() => undefined}
+        />
+      </I18nProvider>
+    );
+    expect(muteModalHtml).toContain("Mute Alerts");
+    expect(muteModalHtml).toContain("Until resolved");
+    expect(muteModalHtml).toContain("Duration (minutes)");
+    expect(muteModalHtml).toContain('max="43200"');
+    expect(muteModalHtml).toContain('maxLength="256"');
+
+    const ruAlertsHtml = renderToStaticMarkup(
+      <I18nProvider initialLang="ru">
+        <AlertsPage
+          api={stubApi}
+          initialRules={rules}
+          initialActiveEvents={events}
+          initialHistoryEvents={[...events, webhookEvent]}
+          initialMutes={mutes}
+          initialWebhookStatus={{ ...webhookStatus, enabled: false }}
+        />
+      </I18nProvider>
+    );
+    expect(ruAlertsHtml).toContain("Активные инциденты");
+    expect(ruAlertsHtml).toContain("Активные приглушения");
+    expect(ruAlertsHtml).toContain("Правила алертов");
+    expect(ruAlertsHtml).toContain("Встроенное");
+    expect(ruAlertsHtml).toContain("До восстановления");
+    expect(ruAlertsHtml).toContain("Отключён");
+    expect(ruAlertsHtml).not.toContain("· warning");
+
+    expect(ALERT_METRIC_LABELS.cert_expiry_days).toContain("Certificate");
+    expect(METRIC_OPTIONS.some((opt) => opt.value === "cert_expiry_days")).toBe(true);
+
+    const nowMs = Date.parse("2026-06-01T12:00:00Z");
+    expect(isRuleMuted({ muted_until: "2026-06-01T11:59:00Z" }, nowMs)).toBe(false);
+    expect(isRuleMuted({ muted_until: "2026-06-01T12:05:00Z" }, nowMs)).toBe(true);
+    expect(findMatchingMutesForEvent(events[0], mutes, nowMs)).toHaveLength(1);
+    expect(isAlertEventMuted(events[0], undefined, mutes, nowMs)).toBe(true);
+
+    expect(
+      buildCreateAlertMutePayload({
+        ...emptyMuteForm({ rule_id: 2 }),
+        preset: "until_resolved"
+      })
+    ).toEqual({ rule_id: 2, node_id: null, preset: "until_resolved" });
+    expect(
+      buildCreateAlertMutePayload({
+        ...emptyMuteForm({ node_id: 1 }),
+        preset: "custom",
+        customMode: "duration",
+        durationMinutes: "45",
+        reason: "maintenance"
+      })
+    ).toEqual({
+      rule_id: null,
+      node_id: 1,
+      preset: "custom",
+      duration_sec: 2700,
+      reason: "maintenance"
+    });
+    expect(
+      buildCreateAlertMutePayload(
+        {
+          ...emptyMuteForm({ rule_id: 2 }),
+          preset: "custom",
+          customMode: "until",
+          until: "2026-06-01T13:00"
+        },
+        nowMs
+      )
+    ).toEqual({
+      rule_id: 2,
+      node_id: null,
+      preset: "custom",
+      until: "2026-06-01T13:00:00.000Z"
+    });
+    expect(
+      buildCreateAlertMutePayload({
+        ...emptyMuteForm({ rule_id: 2 }),
+        preset: "custom",
+        customMode: "duration",
+        durationMinutes: "0"
+      })
+    ).toBeNull();
+    const snippet = buildSecurityWebhookCurlSnippet(webhookStatus);
+    expect(snippet).toContain("/api/v1/alerts/webhook/security");
+    expect(snippet).not.toMatch(/https?:\/\//i);
+  });
+
+  it("preserves rule-wide alert_mutes when editing rules and enforces rule/mute payload validation bounds", () => {
+    const nowMs = Date.parse("2026-06-01T12:00:00Z");
+    const unmutedRule: AlertRuleDTO = {
+      id: 10,
+      name: "Custom CPU",
+      metric: "cpu_pct",
+      operator: ">=",
+      threshold: 85,
+      duration_sec: 120,
+      severity: "warning",
+      enabled: true,
+      is_builtin: false,
+      builtin_key: null,
+      muted_until: null
+    };
+
+    // 1. Editing a rule with rule.muted_until === null (even if muted via alert_mutes) MUST omit muted_until.
+    const editedUnmutedPayload = buildAlertRulePayload(
+      ruleToFormState(unmutedRule, nowMs),
+      nowMs
+    );
+    expect(editedUnmutedPayload).not.toBeNull();
+    expect(editedUnmutedPayload).toEqual({
+      name: "Custom CPU",
+      metric: "cpu_pct",
+      operator: ">=",
+      threshold: 85,
+      duration_sec: 120,
+      severity: "warning",
+      enabled: true
+    });
+    expect("muted_until" in (editedUnmutedPayload as object)).toBe(false);
+
+    // 2. Editing a rule with an active legacy muted_until emits muted_until: null ONLY when explicitly cleared.
+    const legacyMutedRule: AlertRuleDTO = {
+      ...unmutedRule,
+      muted_until: "2026-06-01T14:00:00Z"
+    };
+    const legacyForm = ruleToFormState(legacyMutedRule, nowMs);
+    expect(legacyForm.muted_until).toBe("2026-06-01T14:00");
+    expect(buildAlertRulePayload(legacyForm, nowMs)?.muted_until).toBe(
+      "2026-06-01T14:00:00.000Z"
+    );
+
+    const clearedForm = { ...legacyForm, muted_until: "" };
+    const clearedPayload = buildAlertRulePayload(clearedForm, nowMs);
+    expect(clearedPayload).not.toBeNull();
+    expect(clearedPayload?.muted_until).toBeNull();
+
+    // 3. Invalid rule form inputs are rejected (return null).
+    expect(buildAlertRulePayload({ ...emptyRuleForm(), name: "   " }, nowMs)).toBeNull();
+    expect(
+      buildAlertRulePayload({ ...emptyRuleForm(), name: "a".repeat(129) }, nowMs)
+    ).toBeNull();
+    expect(
+      buildAlertRulePayload({ ...emptyRuleForm(), name: "bad\u0007rule" }, nowMs)
+    ).toBeNull();
+    expect(buildAlertRulePayload({ ...emptyRuleForm(), threshold: "" }, nowMs)).toBeNull();
+    expect(buildAlertRulePayload({ ...emptyRuleForm(), threshold: "NaN" }, nowMs)).toBeNull();
+    expect(
+      buildAlertRulePayload({ ...emptyRuleForm(), threshold: "Infinity" }, nowMs)
+    ).toBeNull();
+    expect(
+      buildAlertRulePayload({ ...emptyRuleForm(), duration_sec: "-1" }, nowMs)
+    ).toBeNull();
+    expect(
+      buildAlertRulePayload({ ...emptyRuleForm(), duration_sec: "1.5" }, nowMs)
+    ).toBeNull();
+    expect(
+      buildAlertRulePayload(
+        { ...emptyRuleForm(), name: "Valid", muted_until: "not-a-date" },
+        nowMs
+      )
+    ).toBeNull();
+    expect(
+      buildAlertRulePayload(
+        { ...emptyRuleForm(), name: "Valid", muted_until: "2026-06-01T11:00" },
+        nowMs
+      )
+    ).toBeNull();
+
+    // 4. Mute payload bounds: target required, <= 30d (43200m / 2592000s), reason <= 256 without control chars.
+    expect(
+      buildCreateAlertMutePayload({
+        ...emptyMuteForm({ rule_id: null, node_id: null }),
+        preset: "1h"
+      })
+    ).toBeNull();
+    expect(
+      buildCreateAlertMutePayload({
+        ...emptyMuteForm({ rule_id: 2 }),
+        preset: "custom",
+        customMode: "duration",
+        durationMinutes: "43201"
+      })
+    ).toBeNull();
+    expect(
+      buildCreateAlertMutePayload({
+        ...emptyMuteForm({ rule_id: 2 }),
+        preset: "custom",
+        customMode: "duration",
+        durationMinutes: "43200"
+      })
+    ).toEqual({
+      rule_id: 2,
+      node_id: null,
+      preset: "custom",
+      duration_sec: 2592000
+    });
+    expect(
+      buildCreateAlertMutePayload(
+        {
+          ...emptyMuteForm({ rule_id: 2 }),
+          preset: "custom",
+          customMode: "until",
+          until: "2026-07-02T12:00"
+        },
+        nowMs
+      )
+    ).toBeNull();
+    expect(
+      buildCreateAlertMutePayload(
+        {
+          ...emptyMuteForm({ rule_id: 2 }),
+          preset: "custom",
+          customMode: "until",
+          until: "2026-07-01T12:00"
+        },
+        nowMs
+      )
+    ).toEqual({
+      rule_id: 2,
+      node_id: null,
+      preset: "custom",
+      until: "2026-07-01T12:00:00.000Z"
+    });
+    expect(
+      buildCreateAlertMutePayload({
+        ...emptyMuteForm({ rule_id: 2 }),
+        preset: "1h",
+        reason: "r".repeat(257)
+      })
+    ).toBeNull();
+    expect(
+      buildCreateAlertMutePayload({
+        ...emptyMuteForm({ rule_id: 2 }),
+        preset: "1h",
+        reason: "bad\u0000reason"
+      })
+    ).toBeNull();
+    expect(
+      buildCreateAlertMutePayload({
+        ...emptyMuteForm({ rule_id: 2 }),
+        preset: "1h",
+        reason: `  ${"r".repeat(256)}  `
+      })
+    ).toEqual({
+      rule_id: 2,
+      node_id: null,
+      preset: "1h",
+      reason: "r".repeat(256)
+    });
   });
 
   it("computes cluster load summary and aggregates multi-node timeseries accurately across edge cases", () => {
@@ -925,8 +1272,6 @@ describe("DashboardPage (Executive Overview) & MonitoringPage", () => {
         api={stubApi}
         initialSummary={twoNodeSummary}
         initialClusterTimeseries={agg}
-        initialRules={[]}
-        initialEvents={[]}
       />
     );
     expect(clusterHtml).toContain("Cluster System Load");

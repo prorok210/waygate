@@ -30,6 +30,7 @@ const DASHBOARD_POLL_INTERVAL_MS = 15_000;
 
 export interface DashboardNavigateActions {
   toMonitoring: () => void;
+  toAlerts: () => void;
   toUsers: () => void;
   toChains: () => void;
   toNodes: () => void;
@@ -497,6 +498,7 @@ export function DashboardPage(props: DashboardPageProps) {
         onOpenNodes={() => nav?.toNodes?.()}
         onOpenUsers={() => nav?.toUsers?.()}
         onOpenMonitoring={() => nav?.toMonitoring?.()}
+        onOpenAlerts={() => nav?.toAlerts?.()}
       />
 
       <CompactNodesGrid
@@ -524,7 +526,7 @@ export function DashboardPage(props: DashboardPageProps) {
       <DashboardAlertsAndAudit
         events={data.events}
         audit={data.audit}
-        onOpenMonitoring={() => nav?.toMonitoring?.()}
+        onOpenAlerts={() => nav?.toAlerts?.()}
         onOpenAudit={() => nav?.toAudit?.()}
       />
     </>

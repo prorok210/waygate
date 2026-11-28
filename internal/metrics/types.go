@@ -46,6 +46,12 @@ const (
 	AlertStateResolved = "resolved"
 )
 
+// Supported alert mute modes.
+const (
+	MuteModeDuration      = "duration"
+	MuteModeUntilResolved = "until_resolved"
+)
+
 // TimeseriesRange identifies a supported chart lookback window.
 type TimeseriesRange string
 
@@ -209,6 +215,42 @@ type AlertEvent struct {
 	ResolvedAt *time.Time `json:"resolved_at,omitempty"`
 }
 
+// AlertMute represents an active or expired mute targeting a rule, a node, or both.
+type AlertMute struct {
+	ID         int64      `json:"id"`
+	RuleID     *int64     `json:"rule_id,omitempty"`
+	NodeID     *int64     `json:"node_id,omitempty"`
+	Mode       string     `json:"mode"`
+	MutedUntil *time.Time `json:"muted_until,omitempty"`
+}
+
+// IsActive reports whether this mute suppresses notifications at now.
+func (m AlertMute) IsActive(now time.Time) bool {
+	if m.Mode == MuteModeUntilResolved {
+		return true
+	}
+	if m.Mode == MuteModeDuration && m.MutedUntil != nil {
+		return now.Before(*m.MutedUntil)
+	}
+	return false
+}
+
+// Matches reports whether this mute applies to the given ruleID and optional nodeID.
+func (m AlertMute) Matches(ruleID int64, nodeID *int64) bool {
+	if m.RuleID == nil && m.NodeID == nil {
+		return false
+	}
+	if m.RuleID != nil && *m.RuleID != ruleID {
+		return false
+	}
+	if m.NodeID != nil {
+		if nodeID == nil || *m.NodeID != *nodeID {
+			return false
+		}
+	}
+	return true
+}
+
 // SnapshotFetcher lists managed nodes and retrieves point-in-time node snapshots.
 type SnapshotFetcher interface {
 	ListNodes(ctx context.Context) ([]NodeTarget, error)
@@ -228,6 +270,12 @@ type AlertStore interface {
 	ListActiveAlertEvents(ctx context.Context) ([]AlertEvent, error)
 	CreateAlertEvent(ctx context.Context, event AlertEvent) (int64, error)
 	ResolveAlertEvent(ctx context.Context, eventID int64, resolvedAt time.Time, value float64, message string) error
+}
+
+// AlertMuteStore persists flexible alert mutes and clears until_resolved mutes on recovery.
+type AlertMuteStore interface {
+	ListAlertMutes(ctx context.Context) ([]AlertMute, error)
+	ClearUntilResolvedMutes(ctx context.Context, ruleID int64, nodeID *int64) error
 }
 
 // TrafficHandler consumes incremental per-user traffic counters from node snapshots.

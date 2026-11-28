@@ -34,6 +34,7 @@ This document summarizes the non-schema operational, security, CSRF, and listene
 
 - **Public vs. Authenticated routes:**
   - **Public (no session cookie):** `GET /api/v1/health`, `POST /api/v1/auth/login`, `POST /api/v1/auth/totp`.
+  - **Pre-shared token webhook (no session cookie or CSRF):** `POST /api/v1/alerts/webhook/security` is an optional machine-to-machine endpoint on the Admin/internal listener only (strictly absent on `sub_listen`, disabled by default returning `503 service_unavailable`). It authenticates requests via constant-time comparison (`crypto/subtle.ConstantTimeCompare`) against `Authorization: Bearer <secret>` or `X-Waygate-Webhook-Token` (`401 unauthorized`), enforces `Content-Type: application/json` (`415 unsupported_media_type`), bounds bodies to 16 KiB (`413 payload_too_large`), applies a dedicated per-IP rate limit (`429 rate_limited` + `Retry-After`), and validates/sanitizes all fields (`400 bad_request`).
   - **Authenticated:** all other `/api/v1/*` routes return `401 unauthorized` without a valid unexpired session cookie.
 - **Session cookie (`waygate_session`):** `HttpOnly; SameSite=Strict; Path=/`. The `Secure` attribute follows `secure_cookies` (`auto` | `always` | `never`, default `auto`, where `auto` sets `Secure` on direct TLS or when `trust_proxy_client` / `WAYGATE_TRUST_PROXY_CLIENT` is enabled from a loopback peer with rightmost `X-Forwarded-Proto: https`). SQLite stores only `SHA-256(token)` hex.
 - **CSRF cookie (`waygate_csrf`):** `SameSite=Strict; Path=/` (non-HttpOnly), issued/refreshed on login, `GET /api/v1/auth/me`, TOTP enable/disable session rotation, and password change session rotation. The matching token is also returned in JSON (`csrf_token`).
@@ -42,7 +43,7 @@ This document summarizes the non-schema operational, security, CSRF, and listene
   - Every authenticated unsafe route additionally requires header `X-Waygate-CSRF` constant-time matching the session's `csrf_token`.
   - JSON auth POST endpoints (`login`, `totp`, `totp/enable`, `totp/disable`, `change-password`) strictly require `Content-Type: application/json` (`415 unsupported_media_type` on missing or non-JSON media types).
 - **Rate limiting & Argon2id concurrency:**
-  - `POST /api/v1/auth/login`, `POST /api/v1/auth/totp`, `POST /api/v1/auth/totp/enable`, `POST /api/v1/auth/totp/disable`, `POST /api/v1/auth/change-password`, `POST /api/v1/notify/test`, and `POST /api/v1/system/backup` enforce a bounded in-memory sliding-window rate limit keyed by client IP (IPv6 bucketed to `/64`; when `trust_proxy_client` is `true` from loopback, preferring `X-Real-IP` over rightmost `X-Forwarded-For`), returning `429 rate_limited` + `Retry-After`.
+  - `POST /api/v1/auth/login`, `POST /api/v1/auth/totp`, `POST /api/v1/auth/totp/enable`, `POST /api/v1/auth/totp/disable`, `POST /api/v1/auth/change-password`, `POST /api/v1/notify/test`, `POST /api/v1/system/backup`, and `POST /api/v1/alerts/webhook/security` (dedicated `security_webhook.rate_limit_per_min`, default 30/min) enforce a bounded in-memory sliding-window rate limit keyed by client IP (IPv6 bucketed to `/64`; when `trust_proxy_client` is `true` from loopback, preferring `X-Real-IP` over rightmost `X-Forwarded-For`), returning `429 rate_limited` + `Retry-After`.
   - Argon2id password hashing/verification is guarded by a bounded concurrency semaphore returning `503 service_busy` + `Retry-After: 2` when saturated.
 - **Security headers:** all responses include `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, and `Referrer-Policy: no-referrer`; all `/api/*` responses include `Cache-Control: no-store`.
 - **Secret isolation:** `password_hash`, `*_enc` (`totp_secret_enc`, `reality_private_key_enc`, `config_enc`), and plaintext provider secrets are **never** returned in API responses or recorded in `audit_log`.
@@ -58,7 +59,7 @@ Full endpoint definitions, query/path parameters, and field schemas live in [`do
 | **Health & Auth** | `/api/v1/health`, `/api/v1/auth/*` | TOTP enable/disable and password change return `400` (not `401`) on invalid credentials/codes so active UI sessions are not dropped on typos, and rotate session + CSRF cookies on success. |
 | **Nodes** | `/api/v1/nodes*` | Universal nodes without role partitioning; `agent_addr` must be canonical literal loopback or RFC 1918 / ULA `ip:port`; `wg_ip` accepts RFC 1918 / CGNAT (`100.64.0.0/10`) / ULA (`fd00::/8`); `behind_sni_mux` and `exit_sni_mux` are synchronized (`400` on conflict); external `reality_dest` is validated fail-closed; optional `ip_provider_id` (`vm`) and `dns_provider_id` (`dns`) bindings validate category compatibility, reject secret-like keys/values in `*_provider_meta`, and clear on explicit `null` in `PATCH`; `GET /api/v1/nodes/{id}/hostinfo` queries live mTLS host telemetry (`502` when unreachable, `503` if unwired); `GET /api/v1/nodes/{id}/detail` aggregates local node/provider capabilities, Xray status, mTLS cert expiry (`valid`/`expiring_soon`/`expired`/`unavailable`), chains, metrics, and IP checks; `POST /api/v1/nodes/{id}/rotate-ip` executes provider-driven rotation (with per-node lock `409`, DNS auto-update, cluster reconcile, and sanitized audit); `POST /api/v1/nodes/{id}/reboot` triggers provider VPS reboot (`400` if `can_reboot_server: false`); disabling, clearing required IPs/WGIP, or deleting a node referenced by chains returns `409 conflict`; `sync`/`restart` return `503` if `NodeController` is unwired. |
 | **Users & Subscriptions** | `/api/v1/users*`, `/api/v1/subscriptions*` | Accounts (`users`) own 0..N device subscriptions (`subscriptions`); `username` allows `[A-Za-z0-9_.-@]` (1..64 chars) and rejects reserved transit names/prefixes (`egress`, `egress-*`, `transit`, `transit-*`, `chain`, `chain-*`, case-insensitive); subscription `name` (max 64 bytes, no `/` or `\`) normalizes empty/whitespace to `"default"`; `POST /api/v1/users` supports atomic `initial_subscription`; `chain_ids` binds explicit routing chains with per-`(entry_node, entry_port)` `client_uuid` auto-allocation; `xray_email`, `vless_uuid`, and `sub_token` are generated server-side; disabling a user immediately drops all owned subscriptions from Xray fail-closed; user/subscription mutations emit `X-Waygate-Sync-Warning` if live Xray user sync fails; `/api/v1/subscriptions/{id}/rotate-token` rotates `sub_token` independently; `/api/v1/subscriptions/{id}/subscription` returns `vless`, `singbox`, `clash`, `html`, and `json` links. |
-| **Metrics & Alerts** | `/api/v1/metrics/*`, `/api/v1/alerts/*` | Timeseries supports `1h`, `6h`, `24h`, `7d` (default `1h`); `limit` query params are clamped to server maximums. |
+| **Metrics & Alerts** | `/api/v1/metrics/*`, `/api/v1/alerts/*` | Timeseries supports `1h`, `6h`, `24h`, `7d` (default `1h`); `limit` query params are clamped to server maximums. Seven built-in default rules (`Node unreachable`, `Xray down`, `CPU > 90%`, `RAM > 90%`, `Disk > 85%`, `mTLS cert < 14d`, `IP probe failed`) are seeded idempotently, support instant `enabled` toggling (`PATCH`), and reject `DELETE` with `409 conflict`. `GET /api/v1/alerts/events` supports `source=rule\|webhook`, `state`, and `limit` (webhook events serialize `rule_id: null`). `/api/v1/alerts/mutes*` manages rule/node/`(rule,node)` mutes (`15m`, `1h`, `8h`, `24h`, `until_resolved`, `custom`). `GET /api/v1/alerts/webhook/security/status` exposes read-only configuration status with zero secrets. |
 | **Gateways & Chains** | `/api/v1/gateways*`, `/api/v1/chains*` | External gateways store SSRF-validated outbound configs encrypted at rest and return only secret-free summaries (`409 conflict` on delete while referenced by `chains.gateway_id` or `chain_hops.gateway_id`); chains define `1..16` acyclic ordered hops (`hop_order 0..15`) mixing managed `node` hops (`hop 0` always a managed node) and `gateway` hops (`dialerProxy` chaining; `wg0` forbidden immediately after a `gateway` hop), reconcile fail-closed with DB rollback on failure, and probe every transition stepwise (`Node->Node`, `Node->Gateway`, `Gateway->Gateway`, `Gateway->Node`, plus optional trailing `gateway_id`). |
 | **IP Health, Providers & Rotations** | `/api/v1/ip/*`, `/api/v1/providers*` | `GET /api/v1/providers/catalog` exposes built-in and `providers_dir` plugin descriptors (capabilities + field schemas); providers include `category` (`vm` \| `dns`), support `?category=vm\|dns`, accept built-in and plugin kinds, and expose only sorted `configured_keys`; rotations validate `provider_id` (`can_allocate_ip`) and `dns_provider_id` (`can_manage_dns`) by catalog capability and follow crash-resumable fail-closed transitions (`planned` -> `gated` -> `cutting_over` -> `verifying` -> `completed` / `rolled_back` / `failed`). |
 | **Admins** | `/api/v1/admins*` | Multi-admin listing, creation, deletion (`409 conflict` on self-delete or last remaining admin), and password reset requiring acting admin `current_password` (plus `totp_code` when TOTP is enabled on the acting admin). |
@@ -73,3 +74,26 @@ Full endpoint definitions, query/path parameters, and field schemas live in [`do
 - Client-side navigation routes (paths without a static file extension and outside `/assets/`) fall back to `index.html`.
 - Missing static asset paths (`/assets/*` or files with extensions) return `404 Not Found`.
 - Any `/api` or `/api/*` request **never** falls back to `index.html`.
+
+---
+
+## 6. Inbound Security Webhook Example (`pam_exec`)
+
+When `security_webhook.enabled` is `true` in `waygated` (`secret_file` with `0600` permissions, e.g. `/etc/waygate/security-webhook.secret`), hosts on the private overlay network (e.g. control plane `10.250.0.10:8090` or `https://waygate.example.com`) can report SSH login events from `pam_exec` without granting `waygate-agent` root privileges:
+
+```sh
+#!/bin/sh
+# /usr/local/sbin/waygate-pam-webhook.sh (chmod 0700, invoked by pam_exec.so)
+[ "${PAM_TYPE:-}" = "open_session" ] || exit 0
+SECRET_FILE="/etc/waygate/security-webhook.secret"
+[ -r "$SECRET_FILE" ] || exit 0
+TOKEN=$(tr -d '\r\n' < "$SECRET_FILE")
+
+curl -fsS --max-time 3 \
+  -X POST "https://waygate.example.com/api/v1/alerts/webhook/security" \
+  -H "Authorization: Bearer ${TOKEN}" \
+  -H "Content-Type: application/json" \
+  -d "$(printf '{"event_type":"ssh_login","host":"%s","node":"%s","username":"%s","remote_ip":"%s","severity":"warning"}' \
+    "$(hostname -f)" "$(hostname -s)" "${PAM_USER:-unknown}" "${PAM_RHOST:-198.51.100.42}")" \
+  >/dev/null 2>&1 || true
+```

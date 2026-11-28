@@ -3,6 +3,7 @@ import type { SettingsTab } from "./pages/SettingsPage";
 export type NavTab =
   | "dashboard"
   | "monitoring"
+  | "alerts"
   | "users"
   | "nodes"
   | "gateways"
@@ -14,6 +15,7 @@ export type NavTab =
 export const VALID_NAV_TABS = new Set<NavTab>([
   "dashboard",
   "monitoring",
+  "alerts",
   "users",
   "nodes",
   "gateways",

@@ -3064,7 +3064,8 @@ func TestWaveCTransitProbeAndCertExpiryAlertsE2E(t *testing.T) {
 		require.NoError(t, err, "CollectOnce(transit down)")
 		env.api.mustJSON(http.MethodGet, "/api/v1/alerts/events?state=firing", nil, http.StatusOK, &firingList)
 		require.Len(t, firingList.Items, 1)
-		assert.Equal(t, transitRule.ID, firingList.Items[0].RuleID)
+		require.NotNil(t, firingList.Items[0].RuleID)
+		assert.Equal(t, transitRule.ID, *firingList.Items[0].RuleID)
 		assert.Equal(t, "relay-1", firingList.Items[0].NodeName)
 		env.mockTG.WaitForMessage(t, 3*time.Second, func(m mockTelegramMessage) bool {
 			return m.ChatID == env.allowedTID && strings.Contains(m.Text, "Relay Transit Down") && strings.Contains(m.Text, "relay-1")
@@ -3081,7 +3082,8 @@ func TestWaveCTransitProbeAndCertExpiryAlertsE2E(t *testing.T) {
 		}
 		env.api.mustJSON(http.MethodGet, "/api/v1/alerts/events?state=resolved", nil, http.StatusOK, &resolvedList)
 		require.NotEmpty(t, resolvedList.Items)
-		assert.Equal(t, transitRule.ID, resolvedList.Items[0].RuleID)
+		require.NotNil(t, resolvedList.Items[0].RuleID)
+		assert.Equal(t, transitRule.ID, *resolvedList.Items[0].RuleID)
 		env.mockTG.WaitForMessage(t, 3*time.Second, func(m mockTelegramMessage) bool {
 			return m.ChatID == env.allowedTID && strings.Contains(strings.ToLower(m.Text), "resolved") && strings.Contains(m.Text, "Relay Transit Down")
 		})
@@ -3127,6 +3129,23 @@ func TestWaveCTransitProbeAndCertExpiryAlertsE2E(t *testing.T) {
 			"enabled":             true,
 		}, http.StatusCreated, &exitNode)
 
+		// Disable pre-seeded mTLS cert < 14d default rule so this test isolates its custom < 30d rule.
+		var existingRules struct {
+			Items []server.AlertRuleDTO `json:"items"`
+		}
+		env.api.mustJSON(http.MethodGet, "/api/v1/alerts/rules", nil, http.StatusOK, &existingRules)
+		for _, r := range existingRules.Items {
+			if r.Metric == metrics.MetricCertExpiryDays {
+				env.api.mustJSON(
+					http.MethodPatch,
+					"/api/v1/alerts/rules/"+strconv.FormatInt(r.ID, 10),
+					map[string]any{"enabled": false},
+					http.StatusOK,
+					nil,
+				)
+			}
+		}
+
 		var certRule server.AlertRuleDTO
 		env.api.mustJSON(http.MethodPost, "/api/v1/alerts/rules", map[string]any{
 			"name":         "Cert Expiring Soon",
@@ -3146,7 +3165,8 @@ func TestWaveCTransitProbeAndCertExpiryAlertsE2E(t *testing.T) {
 		}
 		env.api.mustJSON(http.MethodGet, "/api/v1/alerts/events?state=firing", nil, http.StatusOK, &firingList)
 		require.Len(t, firingList.Items, 1)
-		assert.Equal(t, certRule.ID, firingList.Items[0].RuleID)
+		require.NotNil(t, firingList.Items[0].RuleID)
+		assert.Equal(t, certRule.ID, *firingList.Items[0].RuleID)
 		assert.Positive(t, firingList.Items[0].Value)
 		assert.Less(t, firingList.Items[0].Value, 6.0)
 
@@ -3172,7 +3192,8 @@ func TestWaveCTransitProbeAndCertExpiryAlertsE2E(t *testing.T) {
 		}
 		env.api.mustJSON(http.MethodGet, "/api/v1/alerts/events?state=resolved", nil, http.StatusOK, &resolvedList)
 		require.NotEmpty(t, resolvedList.Items)
-		assert.Equal(t, certRule.ID, resolvedList.Items[0].RuleID)
+		require.NotNil(t, resolvedList.Items[0].RuleID)
+		assert.Equal(t, certRule.ID, *resolvedList.Items[0].RuleID)
 	})
 }
 
@@ -3782,4 +3803,388 @@ func TestWaveELiveSettingsAndTelegramHotReloadE2E(t *testing.T) {
 
 	env.api.mustJSON(http.MethodPost, "/api/v1/settings/subscription-page/reset", map[string]any{}, http.StatusOK, &spDTO)
 	assert.Empty(t, spDTO.Announcement)
+}
+
+func TestWave5ADefaultRulesEnabledToggleAndFlexibleMutesE2E(t *testing.T) {
+	env := startWaveCTestEnv(t, true)
+
+	// 1. All 7 default built-in rules are seeded on startup and exposed by Admin API.
+	var rulesResp struct {
+		Items []server.AlertRuleDTO `json:"items"`
+	}
+	env.api.mustJSON(http.MethodGet, "/api/v1/alerts/rules", nil, http.StatusOK, &rulesResp)
+	require.Len(t, rulesResp.Items, 7)
+
+	byName := make(map[string]server.AlertRuleDTO, len(rulesResp.Items))
+	for _, r := range rulesResp.Items {
+		assert.True(t, r.Enabled)
+		byName[r.Name] = r
+	}
+	for _, want := range []string{
+		"Node unreachable",
+		"Xray down",
+		"CPU > 90%",
+		"RAM > 90%",
+		"Disk > 85%",
+		"mTLS cert < 14d",
+		"IP probe failed",
+	} {
+		assert.Contains(t, byName, want)
+	}
+
+	// Create a node in store so alert_events / alert_mutes foreign keys resolve to real rows.
+	node := &store.Node{
+		Name:       "edge-m1",
+		AgentAddr:  "10.250.0.88:9223",
+		PublicIPv4: "198.51.100.88",
+		Enabled:    true,
+	}
+	require.NoError(t, env.app.Store().CreateNode(env.appCtx, node))
+
+	// 2. Seeded "mTLS cert < 14d" fires immediately when cert_expiry_days < 14,
+	//    and toggling enabled=false via PATCH auto-resolves and suppresses further breaches.
+	certRule := byName["mTLS cert < 14d"]
+	certDays := 7.0
+	trans, err := env.app.AlertEngine().Evaluate(env.appCtx, []metrics.NodeSnapshot{{
+		NodeID:         node.ID,
+		NodeName:       node.Name,
+		Timestamp:      time.Now().UTC().Unix(),
+		Reachable:      true,
+		XrayUp:         true,
+		TransitOK:      true,
+		IPHealthy:      true,
+		CertExpiryDays: &certDays,
+	}})
+	require.NoError(t, err)
+	require.Len(t, trans, 1)
+	assert.Equal(t, certRule.ID, trans[0].RuleID)
+	assert.Equal(t, metrics.AlertStateFiring, trans[0].State)
+	env.mockTG.WaitForMessage(t, 5*time.Second, func(m mockTelegramMessage) bool {
+		return strings.Contains(m.Text, "[FIRING]") && strings.Contains(m.Text, "mTLS cert &lt; 14d")
+	})
+
+	env.api.mustJSON(
+		http.MethodPatch,
+		"/api/v1/alerts/rules/"+strconv.FormatInt(certRule.ID, 10),
+		map[string]any{"enabled": false},
+		http.StatusOK,
+		nil,
+	)
+
+	trans, err = env.app.AlertEngine().Evaluate(env.appCtx, []metrics.NodeSnapshot{{
+		NodeID:         node.ID,
+		NodeName:       node.Name,
+		Timestamp:      time.Now().UTC().Unix(),
+		Reachable:      true,
+		XrayUp:         true,
+		TransitOK:      true,
+		IPHealthy:      true,
+		CertExpiryDays: &certDays,
+	}})
+	require.NoError(t, err)
+	require.Len(t, trans, 1)
+	assert.Equal(t, metrics.AlertStateResolved, trans[0].State)
+
+	// Evaluating again while disabled must not re-fire.
+	trans, err = env.app.AlertEngine().Evaluate(env.appCtx, []metrics.NodeSnapshot{{
+		NodeID:         node.ID,
+		NodeName:       node.Name,
+		Timestamp:      time.Now().UTC().Unix(),
+		Reachable:      true,
+		XrayUp:         true,
+		TransitOK:      true,
+		IPHealthy:      true,
+		CertExpiryDays: &certDays,
+	}})
+	require.NoError(t, err)
+	assert.Empty(t, trans)
+
+	// 3. Flexible until_resolved node-wide mute suppresses Telegram during firing + recovery,
+	//    then auto-clears from SQLite upon recovery so the next breach notifies normally.
+	env.api.mustJSON(
+		http.MethodPatch,
+		"/api/v1/alerts/rules/"+strconv.FormatInt(certRule.ID, 10),
+		map[string]any{"enabled": true},
+		http.StatusOK,
+		nil,
+	)
+	nodeMute := &store.AlertMute{
+		NodeID:    &node.ID,
+		Mode:      store.AlertMuteModeUntilResolved,
+		Reason:    "planned cert rotation",
+		CreatedBy: "admin",
+	}
+	require.NoError(t, env.app.Store().CreateAlertMute(env.appCtx, nodeMute))
+
+	beforeCount := len(env.mockTG.SentMessages())
+	trans, err = env.app.AlertEngine().Evaluate(env.appCtx, []metrics.NodeSnapshot{{
+		NodeID:         node.ID,
+		NodeName:       node.Name,
+		Timestamp:      time.Now().UTC().Unix(),
+		Reachable:      true,
+		XrayUp:         true,
+		TransitOK:      true,
+		IPHealthy:      true,
+		CertExpiryDays: &certDays,
+	}})
+	require.NoError(t, err)
+	require.Len(t, trans, 1)
+	assert.Equal(t, metrics.AlertStateFiring, trans[0].State)
+	assert.Len(t, env.mockTG.SentMessages(), beforeCount)
+
+	healthyCertDays := 90.0
+	trans, err = env.app.AlertEngine().Evaluate(env.appCtx, []metrics.NodeSnapshot{{
+		NodeID:         node.ID,
+		NodeName:       node.Name,
+		Timestamp:      time.Now().UTC().Unix(),
+		Reachable:      true,
+		XrayUp:         true,
+		TransitOK:      true,
+		IPHealthy:      true,
+		CertExpiryDays: &healthyCertDays,
+	}})
+	require.NoError(t, err)
+	require.Len(t, trans, 1)
+	assert.Equal(t, metrics.AlertStateResolved, trans[0].State)
+	assert.Len(t, env.mockTG.SentMessages(), beforeCount)
+
+	_, err = env.app.Store().GetAlertMuteByID(env.appCtx, nodeMute.ID)
+	require.ErrorIs(t, err, store.ErrNotFound)
+
+	// Next breach after until_resolved cleared MUST notify Telegram.
+	trans, err = env.app.AlertEngine().Evaluate(env.appCtx, []metrics.NodeSnapshot{{
+		NodeID:         node.ID,
+		NodeName:       node.Name,
+		Timestamp:      time.Now().UTC().Unix(),
+		Reachable:      true,
+		XrayUp:         true,
+		TransitOK:      true,
+		IPHealthy:      true,
+		CertExpiryDays: &certDays,
+	}})
+	require.NoError(t, err)
+	require.Len(t, trans, 1)
+	require.Eventually(t, func() bool {
+		msgs := env.mockTG.SentMessages()
+		return len(msgs) > beforeCount && strings.Contains(msgs[len(msgs)-1].Text, "[FIRING]") && strings.Contains(msgs[len(msgs)-1].Text, "mTLS cert &lt; 14d")
+	}, 5*time.Second, 20*time.Millisecond)
+}
+
+func TestWaygatedSecurityWebhookSecretFileLoadAndNewAppE2E(t *testing.T) {
+	baseDir := t.TempDir()
+	require.NoError(t, os.Chmod(baseDir, 0o700))
+	dataDir := filepath.Join(baseDir, "data")
+	secretPath := filepath.Join(baseDir, "security-webhook.secret")
+	const testSecret = "test-webhook-secret-value-for-e2e"
+	require.NoError(t, os.WriteFile(secretPath, []byte(testSecret+"\n"), 0o600))
+
+	cfgPath := writeTestConfigFile(t, baseDir, map[string]any{
+		"data_dir": dataDir,
+		"security_webhook": map[string]any{
+			"enabled":            true,
+			"secret_file":        secretPath,
+			"rate_limit_per_min": 45,
+		},
+	})
+
+	cfg, err := config.LoadWithEnv(cfgPath, noEnv)
+	require.NoError(t, err, "config.LoadWithEnv with security_webhook.secret_file")
+	require.NoError(t, cfg.Validate(), "Config.Validate must remain idempotent after LoadWithEnv")
+
+	adminLn, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err, "listen admin")
+	subLn, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		_ = adminLn.Close()
+		require.NoError(t, err, "listen sub")
+	}
+
+	app, err := NewApp(
+		cfg,
+		WithListeners(adminLn, subLn),
+		WithSessionCleanupInterval(time.Hour),
+		WithDriftReconcileInterval(time.Hour),
+		WithResolveIPs(offlineTestResolver),
+	)
+	require.NoError(t, err, "NewApp must succeed with security_webhook.enabled=true and secret_file")
+	assert.Equal(t, testSecret, app.cfg.SecurityWebhook.Secret())
+	assert.Equal(t, 45, app.cfg.SecurityWebhook.RateLimitPerMin)
+
+	appCtx, appCancel := context.WithCancel(context.Background())
+	if err := app.Start(appCtx); err != nil {
+		appCancel()
+		require.NoError(t, err, "App.Start")
+	}
+	t.Cleanup(func() {
+		appCancel()
+		shutCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		assert.NoError(t, app.Close(shutCtx), "App.Close")
+	})
+
+	httpClient := &http.Client{Timeout: 5 * time.Second}
+	t.Cleanup(httpClient.CloseIdleConnections)
+	healthResp, _ := httpGet(t, httpClient, "http://"+app.AdminAddr()+"/api/v1/health")
+	require.Equal(t, http.StatusOK, healthResp.StatusCode)
+}
+
+func TestWaygatedAlertsMutesAPIAndSecurityWebhookE2E(t *testing.T) {
+	baseDir := t.TempDir()
+	require.NoError(t, os.Chmod(baseDir, 0o700))
+	dataDir := filepath.Join(baseDir, "data")
+	secretPath := filepath.Join(baseDir, "security-webhook.secret")
+	const webhookSecret = "e2e-security-webhook-secret-987654"
+	require.NoError(t, os.WriteFile(secretPath, []byte(webhookSecret+"\n"), 0o600))
+
+	tgToken := "test-webhook-tg-token-" + strconv.FormatInt(time.Now().UnixNano(), 10)
+	tgTokenFile := filepath.Join(baseDir, "telegram.token")
+	require.NoError(t, os.WriteFile(tgTokenFile, []byte(tgToken+"\n"), 0o600))
+	mockTG := newMockTelegramServer(t, tgToken)
+	const allowedTID int64 = 77009911
+
+	cfgPath := writeTestConfigFile(t, baseDir, map[string]any{
+		"data_dir": dataDir,
+		"telegram": map[string]any{
+			"enabled":          true,
+			"bot_token_file":   tgTokenFile,
+			"allowed_chat_ids": []int64{allowedTID},
+		},
+		"security_webhook": map[string]any{
+			"enabled":            true,
+			"secret_file":        secretPath,
+			"rate_limit_per_min": 20,
+		},
+	})
+
+	cfg, err := config.LoadWithEnv(cfgPath, noEnv)
+	require.NoError(t, err)
+
+	adminLn, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	subLn, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		_ = adminLn.Close()
+		require.NoError(t, err)
+	}
+
+	app, err := NewApp(
+		cfg,
+		WithListeners(adminLn, subLn),
+		WithSessionCleanupInterval(time.Hour),
+		WithDriftReconcileInterval(time.Hour),
+		WithResolveIPs(offlineTestResolver),
+		WithTelegramBaseURL(mockTG.srv.URL),
+		WithTelegramPollTimeout(time.Second),
+	)
+	require.NoError(t, err)
+	now := time.Now().UTC()
+	admin, _ := seedCachedTestAdmin(t, app.Store(), now)
+
+	appCtx, appCancel := context.WithCancel(context.Background())
+	if err := app.Start(appCtx); err != nil {
+		appCancel()
+		require.NoError(t, err)
+	}
+	t.Cleanup(func() {
+		appCancel()
+		shutCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		assert.NoError(t, app.Close(shutCtx))
+	})
+
+	api := seedFastAPISession(t, app, admin.ID, now)
+
+	node := &store.Node{
+		Name:       "edge-e2e-wh",
+		AgentAddr:  "10.250.0.91:9223",
+		PublicIPv4: "198.51.100.91",
+		Enabled:    true,
+	}
+	require.NoError(t, app.Store().CreateNode(appCtx, node))
+
+	// 1. Built-in rule cannot be deleted (409) and mutes API works end-to-end.
+	var rulesResp struct {
+		Items []server.AlertRuleDTO `json:"items"`
+	}
+	api.mustJSON(http.MethodGet, "/api/v1/alerts/rules", nil, http.StatusOK, &rulesResp)
+	require.Len(t, rulesResp.Items, 7)
+	assert.True(t, rulesResp.Items[0].IsBuiltin)
+	api.mustJSON(http.MethodDelete, "/api/v1/alerts/rules/"+strconv.FormatInt(rulesResp.Items[0].ID, 10), nil, http.StatusConflict, nil)
+
+	// 2. Status endpoint reports enabled=true without leaking secret.
+	statusResp, statusRaw := api.do(http.MethodGet, "/api/v1/alerts/webhook/security/status", nil, false)
+	require.Equal(t, http.StatusOK, statusResp.StatusCode, string(statusRaw))
+	assert.NotContains(t, string(statusRaw), webhookSecret)
+	var statusDTO server.SecurityWebhookStatusDTO
+	require.NoError(t, json.Unmarshal(statusRaw, &statusDTO))
+	assert.True(t, statusDTO.Enabled)
+
+	// 3. POST /api/v1/alerts/webhook/security on AdminAddr succeeds -> persists event, audit, and notifies Telegram.
+	httpClient := &http.Client{Timeout: 5 * time.Second}
+	t.Cleanup(httpClient.CloseIdleConnections)
+
+	whReq, err := http.NewRequest(
+		http.MethodPost,
+		"http://"+app.AdminAddr()+"/api/v1/alerts/webhook/security",
+		strings.NewReader(`{"event_type":"ssh_login","node":"edge-e2e-wh","username":"ops","remote_ip":"198.51.100.42","severity":"warning","message":"pam_exec ssh login"}`),
+	)
+	require.NoError(t, err)
+	whReq.Header.Set("Authorization", "Bearer "+webhookSecret)
+	whReq.Header.Set("Content-Type", "application/json")
+	whResp, err := httpClient.Do(whReq)
+	require.NoError(t, err)
+	whBody, _ := io.ReadAll(whResp.Body)
+	_ = whResp.Body.Close()
+	require.Equal(t, http.StatusAccepted, whResp.StatusCode, string(whBody))
+
+	var whDTO server.SecurityWebhookEventResponse
+	require.NoError(t, json.Unmarshal(whBody, &whDTO))
+	assert.True(t, whDTO.OK)
+	assert.False(t, whDTO.Muted)
+
+	mockTG.WaitForMessage(t, 5*time.Second, func(m mockTelegramMessage) bool {
+		return m.ChatID == allowedTID && strings.Contains(m.Text, "security:ssh_login") && strings.Contains(m.Text, "edge-e2e-wh")
+	})
+
+	// 4. Mute node via /api/v1/alerts/mutes -> next webhook event returns muted=true and suppresses Telegram.
+	var muteDTO server.AlertMuteDTO
+	api.mustJSON(http.MethodPost, "/api/v1/alerts/mutes", map[string]any{
+		"node_id": node.ID,
+		"preset":  "15m",
+		"reason":  "e2e ssh maintenance",
+	}, http.StatusCreated, &muteDTO)
+
+	beforeTG := len(mockTG.SentMessages())
+	whReqMuted, err := http.NewRequest(
+		http.MethodPost,
+		"http://"+app.AdminAddr()+"/api/v1/alerts/webhook/security",
+		strings.NewReader(`{"event_type":"ssh_login","node":"edge-e2e-wh","username":"ops","remote_ip":"198.51.100.43"}`),
+	)
+	require.NoError(t, err)
+	whReqMuted.Header.Set("X-Waygate-Webhook-Token", webhookSecret)
+	whReqMuted.Header.Set("Content-Type", "application/json")
+	whMutedResp, err := httpClient.Do(whReqMuted)
+	require.NoError(t, err)
+	whMutedBody, _ := io.ReadAll(whMutedResp.Body)
+	_ = whMutedResp.Body.Close()
+	require.Equal(t, http.StatusAccepted, whMutedResp.StatusCode, string(whMutedBody))
+	var whMutedDTO server.SecurityWebhookEventResponse
+	require.NoError(t, json.Unmarshal(whMutedBody, &whMutedDTO))
+	assert.True(t, whMutedDTO.Muted)
+	assert.Len(t, mockTG.SentMessages(), beforeTG)
+
+	// Unmute via DELETE /api/v1/alerts/mutes/{id}.
+	api.mustJSON(http.MethodDelete, "/api/v1/alerts/mutes/"+strconv.FormatInt(muteDTO.ID, 10), nil, http.StatusOK, nil)
+
+	// 5. Subscription listener MUST return 404 for webhook and status routes.
+	for _, path := range []string{"/api/v1/alerts/webhook/security", "/api/v1/alerts/webhook/security/status"} {
+		subReq, err := http.NewRequest(http.MethodPost, "http://"+app.SubAddr()+path, strings.NewReader(`{"event_type":"ssh_login","host":"edge-e2e-wh"}`))
+		require.NoError(t, err)
+		subReq.Header.Set("Authorization", "Bearer "+webhookSecret)
+		subReq.Header.Set("Content-Type", "application/json")
+		subResp, err := httpClient.Do(subReq)
+		require.NoError(t, err)
+		_ = subResp.Body.Close()
+		assert.Equal(t, http.StatusNotFound, subResp.StatusCode, "sub listener must reject %s with 404", path)
+	}
 }

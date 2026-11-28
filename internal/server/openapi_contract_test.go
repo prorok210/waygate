@@ -26,8 +26,10 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/prorok210/waygate/internal/auth"
+	"github.com/prorok210/waygate/internal/config"
 	"github.com/prorok210/waygate/internal/crypto"
 	"github.com/prorok210/waygate/internal/ipmgmt"
+	"github.com/prorok210/waygate/internal/metrics"
 	"github.com/prorok210/waygate/internal/proto"
 	"github.com/prorok210/waygate/internal/store"
 	"github.com/prorok210/waygate/internal/upstream"
@@ -311,6 +313,32 @@ func TestOpenAPIContractAllAdminResources(t *testing.T) {
 		}
 	}
 	assert.Equal(t, expectedOps, h.covered, "contract suite must exercise 100% of documented OpenAPI operations")
+}
+
+func TestOpenAPISecurityRequirements(t *testing.T) {
+	doc := loadAndValidateOpenAPISpec(t)
+
+	requireSchemes := func(path, method string, want ...string) {
+		t.Helper()
+		item := doc.Paths.Find(path)
+		require.NotNil(t, item, "missing path %s", path)
+		op := item.GetOperation(method)
+		require.NotNil(t, op, "missing operation %s %s", method, path)
+		require.NotNil(t, op.Security, "missing security requirements on %s %s", method, path)
+		require.Len(t, *op.Security, 1, "expected single security requirement object on %s %s", method, path)
+
+		got := make([]string, 0, len((*op.Security)[0]))
+		for k := range (*op.Security)[0] {
+			got = append(got, k)
+		}
+		assert.ElementsMatch(t, want, got, "security schemes mismatch on %s %s", method, path)
+	}
+
+	requireSchemes("/api/v1/alerts/webhook/security", http.MethodPost, "webhookBearer")
+	requireSchemes("/api/v1/alerts/webhook/security/status", http.MethodGet, "sessionCookie")
+	requireSchemes("/api/v1/alerts/mutes", http.MethodGet, "sessionCookie")
+	requireSchemes("/api/v1/alerts/mutes", http.MethodPost, "sessionCookie", "csrfHeader")
+	requireSchemes("/api/v1/alerts/mutes/{id}", http.MethodDelete, "sessionCookie", "csrfHeader")
 }
 
 func testOpenAPIHealthAndAuth(t *testing.T, h *contractHarness) {
@@ -742,7 +770,22 @@ func testOpenAPIMetricsAndAlerts(t *testing.T, h *contractHarness) {
 	ruleIDStr := strconv.FormatInt(rule.ID, 10)
 
 	// GET /api/v1/alerts/rules
-	h.do(env, http.MethodGet, "/api/v1/alerts/rules", nil, sess, http.StatusOK)
+	rulesRec := h.do(env, http.MethodGet, "/api/v1/alerts/rules", nil, sess, http.StatusOK)
+	var rulesList struct {
+		Items []AlertRuleDTO `json:"items"`
+	}
+	require.NoError(t, json.Unmarshal(rulesRec.Body.Bytes(), &rulesList))
+	var builtinRuleID int64
+	for _, r := range rulesList.Items {
+		if r.IsBuiltin {
+			builtinRuleID = r.ID
+			break
+		}
+	}
+	require.Positive(t, builtinRuleID, "expected at least one seeded built-in alert rule")
+
+	// DELETE /api/v1/alerts/rules/{id} on built-in rule -> 409 Conflict
+	h.do(env, http.MethodDelete, "/api/v1/alerts/rules/"+strconv.FormatInt(builtinRuleID, 10), nil, sess, http.StatusConflict)
 
 	// PATCH /api/v1/alerts/rules/{id}
 	h.do(env, http.MethodPatch, "/api/v1/alerts/rules/"+ruleIDStr, map[string]any{
@@ -751,7 +794,23 @@ func testOpenAPIMetricsAndAlerts(t *testing.T, h *contractHarness) {
 		"muted_until": nil,
 	}, sess, http.StatusOK)
 
-	// Seed alert event and GET /api/v1/alerts/events
+	// POST /api/v1/alerts/mutes
+	muteRec := h.do(env, http.MethodPost, "/api/v1/alerts/mutes", map[string]any{
+		"rule_id": rule.ID,
+		"node_id": node.ID,
+		"preset":  "1h",
+		"reason":  "contract check mute",
+	}, sess, http.StatusCreated)
+	var createdMute AlertMuteDTO
+	require.NoError(t, json.Unmarshal(muteRec.Body.Bytes(), &createdMute))
+
+	// GET /api/v1/alerts/mutes
+	h.do(env, http.MethodGet, "/api/v1/alerts/mutes", nil, sess, http.StatusOK)
+
+	// DELETE /api/v1/alerts/mutes/{id}
+	h.do(env, http.MethodDelete, "/api/v1/alerts/mutes/"+strconv.FormatInt(createdMute.ID, 10), nil, sess, http.StatusOK)
+
+	// Seed alert event and GET /api/v1/alerts/events?source=rule
 	require.NoError(t, env.st.CreateAlertEvent(ctx, &store.AlertEvent{
 		RuleID:  rule.ID,
 		NodeID:  &node.ID,
@@ -759,7 +818,78 @@ func testOpenAPIMetricsAndAlerts(t *testing.T, h *contractHarness) {
 		Value:   93.4,
 		Message: "cpu_pct 93.40 >= 90.00",
 	}))
-	h.do(env, http.MethodGet, "/api/v1/alerts/events?state=firing&limit=20", nil, sess, http.StatusOK)
+	h.do(env, http.MethodGet, "/api/v1/alerts/events?source=rule&state=firing&limit=20", nil, sess, http.StatusOK)
+
+	// GET /api/v1/alerts/webhook/security/status (disabled) & POST (503)
+	h.do(env, http.MethodGet, "/api/v1/alerts/webhook/security/status", nil, sess, http.StatusOK)
+	h.doWithHeaders(env, http.MethodPost, "/api/v1/alerts/webhook/security", map[string]any{
+		"event_type": "ssh_login",
+		"host":       "metrics-node",
+	}, nil, map[string]string{
+		"Authorization":  "Bearer contract-disabled-token",
+		"Origin":         "",
+		"Sec-Fetch-Site": "",
+	}, http.StatusServiceUnavailable)
+
+	// Enabled security webhook env: status -> 200, invalid auth -> 401, valid auth -> 202, events?source=webhook -> 200
+	const webhookSecret = "contract-webhook-secret-token-value"
+	mockNotifier := NewMockAlertNotifier(t)
+	mockNotifier.EXPECT().SendAlert(mock.Anything, mock.MatchedBy(func(ev metrics.AlertEvent) bool {
+		return ev.RuleID == 0 && ev.RuleName == "security:ssh_login" && ev.State == metrics.AlertStateResolved
+	})).Return(nil).Once()
+
+	whCfg := config.SecurityWebhookConfig{
+		Enabled:         true,
+		RateLimitPerMin: 30,
+	}
+	whCfg.SetSecret(webhookSecret)
+	whEnv := newTestEnv(t, func(cfg *Config) {
+		cfg.AlertNotifier = mockNotifier
+		cfg.SecurityWebhook = whCfg
+	})
+	whSess := whEnv.fastLogin(t)
+	whNode := &store.Node{
+		Name:       "wh-node",
+		AgentAddr:  "10.250.0.21:9223",
+		PublicIPv4: "198.51.100.21",
+		Enabled:    true,
+	}
+	require.NoError(t, whEnv.st.CreateNode(ctx, whNode))
+
+	h.do(whEnv, http.MethodGet, "/api/v1/alerts/webhook/security/status", nil, whSess, http.StatusOK)
+	h.doWithHeaders(whEnv, http.MethodPost, "/api/v1/alerts/webhook/security", map[string]any{
+		"event_type": "ssh_login",
+		"node":       "wh-node",
+	}, nil, map[string]string{
+		"Authorization":  "Bearer wrong-secret",
+		"Origin":         "",
+		"Sec-Fetch-Site": "",
+	}, http.StatusUnauthorized)
+
+	h.doWithHeaders(whEnv, http.MethodPost, "/api/v1/alerts/webhook/security", map[string]any{
+		"event_type": "ssh_login",
+		"host":       "wh-node.example.com",
+		"node":       "wh-node",
+		"username":   "ops",
+		"remote_ip":  "198.51.100.42",
+		"severity":   "warning",
+		"message":    "SSH login accepted for ops from 198.51.100.42",
+		"meta":       map[string]string{"service": "sshd"},
+	}, nil, map[string]string{
+		"Authorization":  "Bearer " + webhookSecret,
+		"Origin":         "",
+		"Sec-Fetch-Site": "",
+	}, http.StatusAccepted)
+
+	whEventsRec := h.do(whEnv, http.MethodGet, "/api/v1/alerts/events?source=webhook&limit=20", nil, whSess, http.StatusOK)
+	var whEventsResp struct {
+		Items []AlertEventDTO `json:"items"`
+	}
+	require.NoError(t, json.Unmarshal(whEventsRec.Body.Bytes(), &whEventsResp))
+	require.Len(t, whEventsResp.Items, 1)
+	assert.Nil(t, whEventsResp.Items[0].RuleID)
+	assert.Equal(t, store.AlertSourceWebhook, whEventsResp.Items[0].Source)
+	assert.Equal(t, "198.51.100.42", whEventsResp.Items[0].Meta["remote_ip"])
 
 	// DELETE /api/v1/alerts/rules/{id}
 	h.do(env, http.MethodDelete, "/api/v1/alerts/rules/"+ruleIDStr, nil, sess, http.StatusOK)

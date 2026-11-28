@@ -183,21 +183,44 @@ CREATE TABLE alert_rules (
 	duration_sec INTEGER NOT NULL DEFAULT 0 CHECK (duration_sec >= 0),
 	severity TEXT NOT NULL DEFAULT 'warning' CHECK (severity IN ('info', 'warning', 'critical')),
 	enabled INTEGER NOT NULL DEFAULT 1 CHECK (enabled IN (0, 1)),
+	is_builtin INTEGER NOT NULL DEFAULT 0 CHECK (is_builtin IN (0, 1)),
+	builtin_key TEXT NULL UNIQUE,
 	muted_until TEXT NULL
 );
 
 CREATE TABLE alert_events (
 	id INTEGER PRIMARY KEY AUTOINCREMENT,
-	rule_id INTEGER NOT NULL REFERENCES alert_rules(id) ON DELETE CASCADE,
+	rule_id INTEGER NULL REFERENCES alert_rules(id) ON DELETE CASCADE,
 	node_id INTEGER NULL REFERENCES nodes(id) ON DELETE CASCADE,
+	source TEXT NOT NULL DEFAULT 'rule' CHECK (source IN ('rule', 'webhook')),
+	rule_name TEXT NOT NULL DEFAULT '',
+	severity TEXT NOT NULL DEFAULT '' CHECK (severity IN ('', 'info', 'warning', 'critical')),
 	state TEXT NOT NULL CHECK (state IN ('firing', 'resolved')),
 	value REAL NOT NULL DEFAULT 0,
 	message TEXT NOT NULL DEFAULT '',
+	meta_json TEXT NOT NULL DEFAULT '{}',
 	fired_at TEXT NOT NULL,
-	resolved_at TEXT NULL
+	resolved_at TEXT NULL,
+	CHECK (source != 'rule' OR rule_id IS NOT NULL)
 );
 CREATE INDEX idx_alert_events_rule_node_state ON alert_events(rule_id, node_id, state);
+CREATE INDEX idx_alert_events_source_state_fired ON alert_events(source, state, fired_at DESC, id DESC);
 CREATE INDEX idx_alert_events_fired_at ON alert_events(fired_at DESC, id DESC);
+
+CREATE TABLE alert_mutes (
+	id INTEGER PRIMARY KEY AUTOINCREMENT,
+	rule_id INTEGER NULL REFERENCES alert_rules(id) ON DELETE CASCADE,
+	node_id INTEGER NULL REFERENCES nodes(id) ON DELETE CASCADE,
+	mode TEXT NOT NULL CHECK (mode IN ('duration', 'until_resolved')),
+	muted_until TEXT NULL,
+	reason TEXT NOT NULL DEFAULT '',
+	created_by TEXT NOT NULL DEFAULT '',
+	created_at TEXT NOT NULL,
+	CHECK (rule_id IS NOT NULL OR node_id IS NOT NULL),
+	CHECK ((mode = 'duration' AND muted_until IS NOT NULL) OR (mode = 'until_resolved' AND muted_until IS NULL))
+);
+CREATE INDEX idx_alert_mutes_rule_node ON alert_mutes(rule_id, node_id);
+CREATE INDEX idx_alert_mutes_until ON alert_mutes(muted_until);
 
 CREATE TABLE ip_checks (
 	id INTEGER PRIMARY KEY AUTOINCREMENT,

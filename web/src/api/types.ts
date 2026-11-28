@@ -25,6 +25,9 @@ export type AlertMetric =
 export type AlertOperator = ">" | ">=" | "<" | "<=" | "==";
 export type AlertSeverity = "info" | "warning" | "critical";
 export type AlertEventState = "firing" | "resolved";
+export type AlertEventSource = "rule" | "webhook";
+export type AlertMuteMode = "duration" | "until_resolved";
+export type AlertMutePreset = "15m" | "1h" | "8h" | "24h" | "until_resolved" | "custom";
 export type ProviderKind = string;
 export type BuiltinProviderKind = "manual" | "hetzner" | "cloudflare" | "sprintbox";
 export type ProviderCategory = "vm" | "dns";
@@ -595,6 +598,8 @@ export interface AlertRuleDTO {
   duration_sec: number;
   severity: AlertSeverity;
   enabled: boolean;
+  is_builtin: boolean;
+  builtin_key: string | null;
   muted_until: string | null;
 }
 
@@ -611,16 +616,65 @@ export interface AlertRuleInput {
 
 export interface AlertEventDTO {
   id: number;
-  rule_id: number;
+  rule_id: number | null;
   rule_name: string;
   node_id: number | null;
   node_name: string;
+  source: AlertEventSource;
   state: AlertEventState;
   severity: AlertSeverity;
   value: number;
   message: string;
+  meta: Record<string, string>;
   fired_at: string;
   resolved_at: string | null;
+}
+
+export interface AlertMuteDTO {
+  id: number;
+  rule_id: number | null;
+  rule_name: string;
+  node_id: number | null;
+  node_name: string;
+  mode: AlertMuteMode;
+  muted_until: string | null;
+  reason: string;
+  created_by: string;
+  created_at: string;
+}
+
+export interface CreateAlertMuteRequest {
+  rule_id?: number | null;
+  node_id?: number | null;
+  preset: AlertMutePreset;
+  duration_sec?: number | null;
+  until?: string | null;
+  reason?: string;
+}
+
+export interface SecurityWebhookEventRequest {
+  event_type: string;
+  host?: string;
+  node?: string;
+  username?: string;
+  remote_ip?: string;
+  severity?: AlertSeverity;
+  message?: string;
+  meta?: Record<string, string>;
+}
+
+export interface SecurityWebhookEventResponse {
+  ok: boolean;
+  event_id: number;
+  muted: boolean;
+}
+
+export interface SecurityWebhookStatusDTO {
+  enabled: boolean;
+  endpoint_path: string;
+  auth_header: string;
+  rate_limit_per_min: number;
+  max_body_bytes: number;
 }
 
 export interface UpstreamSummaryDTO {

@@ -6,8 +6,12 @@ import type {
   AdminDTO,
   AdminResetPasswordInput,
   AlertEventDTO,
+  AlertEventSource,
   AlertEventState,
   AlertMetric,
+  AlertMuteDTO,
+  AlertMuteMode,
+  AlertMutePreset,
   AlertOperator,
   AlertRuleDTO,
   AlertRuleInput,
@@ -27,6 +31,7 @@ import type {
   ChangePasswordInput,
   ChangePasswordResponse,
   ClientTransport,
+  CreateAlertMuteRequest,
   ErrorEnvelope,
   GatewayCreateInput,
   GatewayDTO,
@@ -82,6 +87,9 @@ import type {
   RealityKeypairDTO,
   RealityMode,
   RevokeOtherSessionsResponse,
+  SecurityWebhookEventRequest,
+  SecurityWebhookEventResponse,
+  SecurityWebhookStatusDTO,
   SessionInfoDTO,
   SubPageAppId,
   SubscriptionCreateInput,
@@ -145,6 +153,9 @@ type ParityChecks = [
   AssertParity<AlertOperator, Schemas["AlertOperator"], "AlertOperator">,
   AssertParity<AlertSeverity, Schemas["AlertSeverity"], "AlertSeverity">,
   AssertParity<AlertEventState, Schemas["AlertEventState"], "AlertEventState">,
+  AssertParity<AlertEventSource, Schemas["AlertEventSource"], "AlertEventSource">,
+  AssertParity<AlertMuteMode, Schemas["AlertMuteMode"], "AlertMuteMode">,
+  AssertParity<AlertMutePreset, Schemas["AlertMutePreset"], "AlertMutePreset">,
   AssertParity<ProviderKind, Schemas["ProviderKind"], "ProviderKind">,
   AssertParity<ProviderCategory, Schemas["ProviderCategory"], "ProviderCategory">,
   AssertParity<ProviderSource, Schemas["ProviderSource"], "ProviderSource">,
@@ -311,6 +322,32 @@ type ParityChecks = [
     Schemas["AlertEventListResponse"],
     "AlertEventListResponse"
   >,
+  AssertParity<AlertMuteDTO, Schemas["AlertMuteDTO"], "AlertMuteDTO">,
+  AssertParity<
+    ListEnvelope<AlertMuteDTO>,
+    Schemas["AlertMuteListResponse"],
+    "AlertMuteListResponse"
+  >,
+  AssertParity<
+    CreateAlertMuteRequest,
+    Schemas["CreateAlertMuteRequest"],
+    "CreateAlertMuteRequest"
+  >,
+  AssertParity<
+    SecurityWebhookEventRequest,
+    Schemas["SecurityWebhookEventRequest"],
+    "SecurityWebhookEventRequest"
+  >,
+  AssertParity<
+    SecurityWebhookEventResponse,
+    Schemas["SecurityWebhookEventResponse"],
+    "SecurityWebhookEventResponse"
+  >,
+  AssertParity<
+    SecurityWebhookStatusDTO,
+    Schemas["SecurityWebhookStatusDTO"],
+    "SecurityWebhookStatusDTO"
+  >,
 
   // Shared Gateway / Probe DTOs
   AssertParity<UpstreamSummaryDTO | null, Schemas["UpstreamSummaryDTO"], "UpstreamSummaryDTO">,
@@ -411,6 +448,12 @@ describe("OpenAPI TypeScript schema parity", () => {
     >();
     expectTypeOf<Normalize<AlertEventDTO>>().toEqualTypeOf<
       Normalize<Schemas["AlertEventDTO"]>
+    >();
+    expectTypeOf<Normalize<AlertMuteDTO>>().toEqualTypeOf<
+      Normalize<Schemas["AlertMuteDTO"]>
+    >();
+    expectTypeOf<Normalize<SecurityWebhookStatusDTO>>().toEqualTypeOf<
+      Normalize<Schemas["SecurityWebhookStatusDTO"]>
     >();
     expectTypeOf<Normalize<IPCheckDTO>>().toEqualTypeOf<Normalize<Schemas["IPCheckDTO"]>>();
     expectTypeOf<Normalize<ProviderDTO>>().toEqualTypeOf<Normalize<Schemas["ProviderDTO"]>>();

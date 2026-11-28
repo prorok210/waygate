@@ -837,6 +837,30 @@ func TestPaginationClampingAndStaleUsersPage(t *testing.T) {
 	require.NoError(t, err)
 	assert.Contains(t, string(rawRespKb), `"text":"Prev","callback_data":"u:l:0"`)
 	assert.Contains(t, string(rawRespKb), `"text":"Refresh","callback_data":"u:l:1"`)
+
+	// Muting or unmuting a rule on page 2 (index >= menuPageSize) must keep the menu on that rule's page.
+	page2Rules := make([]metrics.AlertRule, 8)
+	for i := range page2Rules {
+		page2Rules[i] = metrics.AlertRule{
+			ID:       int64(i + 1),
+			Name:     fmt.Sprintf("rule-%d", i+1),
+			Severity: metrics.SeverityWarning,
+			Enabled:  true,
+		}
+	}
+	alertCtrl := &mockControlProvider{
+		alertRules: page2Rules,
+	}
+	muteResp, err := routeCallback(context.Background(), alertCtrl, nil, TelegramActor{ChatID: 1, UserID: 1}, callbackAction{
+		scope:   "a",
+		action:  "m",
+		id:      8,
+		muteDur: time.Hour,
+	})
+	require.NoError(t, err)
+	assert.Contains(t, muteResp.text, "<b>Alert Rules</b> (page 2/2)")
+	assert.Contains(t, muteResp.text, "rule-8")
+	assert.Contains(t, muteResp.text, "muted until")
 }
 
 func TestMultiLineEscapeFieldHTMLTagSafety(t *testing.T) {

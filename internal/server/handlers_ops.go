@@ -84,7 +84,7 @@ func (s *Server) routeMetricsSummary(w http.ResponseWriter, r *http.Request) {
 		writeStoreError(w, err, "", "")
 		return
 	}
-	firing, err := s.store.ListAlertEvents(ctx, metrics.AlertStateFiring, 1000)
+	firing, err := s.store.ListAlertEventsFiltered(ctx, metrics.AlertStateFiring, store.AlertSourceRule, 1000)
 	if err != nil {
 		writeStoreError(w, err, "", "")
 		return
@@ -364,6 +364,12 @@ func (s *Server) handlePatchAlertRule(w http.ResponseWriter, r *http.Request, ac
 		writeStoreError(w, err, "alert rule not found", "alert rule with this name already exists")
 		return
 	}
+	if req.MutedUntil.Set && req.MutedUntil.Value == nil {
+		if err := s.store.DeleteRuleWideAlertMutes(r.Context(), rule.ID); err != nil {
+			writeStoreError(w, err, "", "")
+			return
+		}
+	}
 	_ = s.auth.Audit().Record(r.Context(), ac.Admin.Username, "alert_rule.update", "alert_rule", strconv.FormatInt(rule.ID, 10), map[string]any{
 		"name":    rule.Name,
 		"enabled": rule.Enabled,
@@ -372,6 +378,15 @@ func (s *Server) handlePatchAlertRule(w http.ResponseWriter, r *http.Request, ac
 }
 
 func (s *Server) handleDeleteAlertRule(w http.ResponseWriter, r *http.Request, ac *auth.AuthContext, id int64) {
+	rule, err := s.store.GetAlertRuleByID(r.Context(), id)
+	if err != nil {
+		writeStoreError(w, err, "alert rule not found", "")
+		return
+	}
+	if rule.IsBuiltin {
+		writeError(w, http.StatusConflict, "conflict", "built-in alert rules cannot be deleted; disable them instead")
+		return
+	}
 	if err := s.store.DeleteAlertRule(r.Context(), id); err != nil {
 		writeStoreError(w, err, "alert rule not found", "")
 		return
@@ -394,6 +409,11 @@ func (s *Server) routeAlertEvents(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "bad_request", "state must be 'firing' or 'resolved'")
 		return
 	}
+	source := strings.TrimSpace(r.URL.Query().Get("source"))
+	if source != "" && source != store.AlertSourceRule && source != store.AlertSourceWebhook {
+		writeError(w, http.StatusBadRequest, "bad_request", "source must be 'rule' or 'webhook'")
+		return
+	}
 	limit, err := parseClampedLimit(r.URL.Query().Get("limit"), 100, 500)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
@@ -401,7 +421,7 @@ func (s *Server) routeAlertEvents(w http.ResponseWriter, r *http.Request) {
 	}
 
 	ctx := r.Context()
-	events, err := s.store.ListAlertEvents(ctx, state, limit)
+	events, err := s.store.ListAlertEventsFiltered(ctx, state, source, limit)
 	if err != nil {
 		writeStoreError(w, err, "", "")
 		return
@@ -415,26 +435,83 @@ func (s *Server) routeAlertEvents(w http.ResponseWriter, r *http.Request) {
 
 	items := make([]AlertEventDTO, 0, len(events))
 	for _, ev := range events {
-		rule := ruleByID[ev.RuleID]
-		nodeName := ""
-		if ev.NodeID != nil {
-			nodeName = nodeNames[*ev.NodeID]
-		}
-		items = append(items, AlertEventDTO{
-			ID:         ev.ID,
-			RuleID:     ev.RuleID,
-			RuleName:   rule.Name,
-			NodeID:     ev.NodeID,
-			NodeName:   nodeName,
-			State:      ev.State,
-			Severity:   rule.Severity,
-			Value:      ev.Value,
-			Message:    ev.Message,
-			FiredAt:    ev.FiredAt,
-			ResolvedAt: ev.ResolvedAt,
-		})
+		items = append(items, alertEventToDTO(ev, ruleByID, nodeNames))
 	}
 	writeList(w, items)
+}
+
+func alertEventToDTO(ev store.AlertEvent, ruleByID map[int64]store.AlertRule, nodeNames map[int64]string) AlertEventDTO {
+	var ruleIDPtr *int64
+	ruleName := ev.RuleName
+	severity := ev.Severity
+	if ev.RuleID > 0 {
+		id := ev.RuleID
+		ruleIDPtr = &id
+		if rule, ok := ruleByID[ev.RuleID]; ok {
+			if ruleName == "" {
+				ruleName = rule.Name
+			}
+			if severity == "" {
+				severity = rule.Severity
+			}
+		}
+	}
+	if severity == "" {
+		severity = metrics.SeverityWarning
+	}
+	evSource := ev.Source
+	if evSource == "" {
+		evSource = store.AlertSourceRule
+	}
+	nodeName := ""
+	if ev.NodeID != nil {
+		nodeName = nodeNames[*ev.NodeID]
+	}
+	return AlertEventDTO{
+		ID:         ev.ID,
+		RuleID:     ruleIDPtr,
+		RuleName:   ruleName,
+		NodeID:     ev.NodeID,
+		NodeName:   nodeName,
+		Source:     evSource,
+		State:      ev.State,
+		Severity:   severity,
+		Value:      ev.Value,
+		Message:    ev.Message,
+		Meta:       parseAlertMetaOrEmpty(ev.MetaJSON),
+		FiredAt:    ev.FiredAt,
+		ResolvedAt: ev.ResolvedAt,
+	}
+}
+
+func parseAlertMetaOrEmpty(raw string) map[string]string {
+	out := map[string]string{}
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" || trimmed == "null" {
+		return out
+	}
+	var stringMap map[string]string
+	if err := json.Unmarshal([]byte(trimmed), &stringMap); err == nil {
+		if stringMap != nil {
+			return stringMap
+		}
+		return out
+	}
+	var anyMap map[string]any
+	if err := json.Unmarshal([]byte(trimmed), &anyMap); err != nil {
+		return out
+	}
+	for k, v := range anyMap {
+		if v == nil {
+			continue
+		}
+		if str, ok := v.(string); ok {
+			out[k] = str
+		} else {
+			out[k] = fmt.Sprint(v)
+		}
+	}
+	return out
 }
 
 func (s *Server) routeIPChecks(w http.ResponseWriter, r *http.Request) {

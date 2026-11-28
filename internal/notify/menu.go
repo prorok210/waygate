@@ -701,11 +701,24 @@ func routeAlertCallback(ctx context.Context, ctrl ControlProvider, status Status
 	if ov.CheckedAt > 0 {
 		now = time.Unix(ov.CheckedAt, 0).UTC()
 	}
+	page := alertRulePage(rules, act)
 	return menuResponse{
-		text:   formatAlertsMenu(alerts, alertsAvailable, ov.ActiveAlerts, rules, now, act.page, menuPageSize),
-		markup: alertsMenuKeyboard(rules, now, act.page, menuPageSize),
+		text:   formatAlertsMenu(alerts, alertsAvailable, ov.ActiveAlerts, rules, now, page, menuPageSize),
+		markup: alertsMenuKeyboard(rules, now, page, menuPageSize),
 		toast:  toast,
 	}, nil
+}
+
+func alertRulePage(rules []metrics.AlertRule, act callbackAction) int {
+	if act.action != "m" && act.action != "u" {
+		return act.page
+	}
+	for idx, r := range rules {
+		if r.ID == act.id {
+			return idx / menuPageSize
+		}
+	}
+	return act.page
 }
 
 func buildUserTrafficSummary(d UserDetail) TrafficSummary {

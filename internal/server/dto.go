@@ -406,22 +406,56 @@ type AlertRuleDTO struct {
 	DurationSec int        `json:"duration_sec"`
 	Severity    string     `json:"severity"`
 	Enabled     bool       `json:"enabled"`
+	IsBuiltin   bool       `json:"is_builtin"`
+	BuiltinKey  *string    `json:"builtin_key"`
 	MutedUntil  *time.Time `json:"muted_until"`
 }
 
 // AlertEventDTO represents a firing or resolved alert event enriched with rule/node metadata.
 type AlertEventDTO struct {
+	ID         int64             `json:"id"`
+	RuleID     *int64            `json:"rule_id"`
+	RuleName   string            `json:"rule_name"`
+	NodeID     *int64            `json:"node_id"`
+	NodeName   string            `json:"node_name"`
+	Source     string            `json:"source"`
+	State      string            `json:"state"`
+	Severity   string            `json:"severity"`
+	Value      float64           `json:"value"`
+	Message    string            `json:"message"`
+	Meta       map[string]string `json:"meta"`
+	FiredAt    time.Time         `json:"fired_at"`
+	ResolvedAt *time.Time        `json:"resolved_at"`
+}
+
+// AlertMuteDTO represents an active flexible alert mute for a rule, a node, or both.
+type AlertMuteDTO struct {
 	ID         int64      `json:"id"`
-	RuleID     int64      `json:"rule_id"`
+	RuleID     *int64     `json:"rule_id"`
 	RuleName   string     `json:"rule_name"`
 	NodeID     *int64     `json:"node_id"`
 	NodeName   string     `json:"node_name"`
-	State      string     `json:"state"`
-	Severity   string     `json:"severity"`
-	Value      float64    `json:"value"`
-	Message    string     `json:"message"`
-	FiredAt    time.Time  `json:"fired_at"`
-	ResolvedAt *time.Time `json:"resolved_at"`
+	Mode       string     `json:"mode"`
+	MutedUntil *time.Time `json:"muted_until"`
+	Reason     string     `json:"reason"`
+	CreatedBy  string     `json:"created_by"`
+	CreatedAt  time.Time  `json:"created_at"`
+}
+
+// SecurityWebhookEventResponse is returned by POST /api/v1/alerts/webhook/security.
+type SecurityWebhookEventResponse struct {
+	OK      bool  `json:"ok"`
+	EventID int64 `json:"event_id"`
+	Muted   bool  `json:"muted"`
+}
+
+// SecurityWebhookStatusDTO is returned by GET /api/v1/alerts/webhook/security/status.
+type SecurityWebhookStatusDTO struct {
+	Enabled         bool   `json:"enabled"`
+	EndpointPath    string `json:"endpoint_path"`
+	AuthHeader      string `json:"auth_header"`
+	RateLimitPerMin int    `json:"rate_limit_per_min"`
+	MaxBodyBytes    int    `json:"max_body_bytes"`
 }
 
 // GatewayDTO represents an external gateway without encrypted config or credentials.
@@ -795,6 +829,11 @@ func adminToDTO(a store.Admin) AdminDTO {
 }
 
 func alertRuleToDTO(r store.AlertRule) AlertRuleDTO {
+	var builtinKey *string
+	if r.BuiltinKey != "" {
+		k := r.BuiltinKey
+		builtinKey = &k
+	}
 	return AlertRuleDTO{
 		ID:          r.ID,
 		Name:        r.Name,
@@ -804,6 +843,8 @@ func alertRuleToDTO(r store.AlertRule) AlertRuleDTO {
 		DurationSec: r.DurationSec,
 		Severity:    r.Severity,
 		Enabled:     r.Enabled,
+		IsBuiltin:   r.IsBuiltin,
+		BuiltinKey:  builtinKey,
 		MutedUntil:  r.MutedUntil,
 	}
 }

@@ -199,6 +199,7 @@ func TestMigrationsSchemaAllTablesAndReopenIdempotency(t *testing.T) {
 		"metric_samples",
 		"alert_rules",
 		"alert_events",
+		"alert_mutes",
 		"ip_checks",
 		"providers",
 		"ip_rotations",
@@ -232,7 +233,10 @@ func TestMigrationsSchemaAllTablesAndReopenIdempotency(t *testing.T) {
 		"idx_metric_samples_node_ts",
 		"idx_metric_samples_ts",
 		"idx_alert_events_rule_node_state",
+		"idx_alert_events_source_state_fired",
 		"idx_alert_events_fired_at",
+		"idx_alert_mutes_rule_node",
+		"idx_alert_mutes_until",
 		"idx_ip_checks_node_checked",
 		"idx_ip_checks_node_ip_family_time",
 		"idx_ip_checks_checked_at",
@@ -1955,4 +1959,328 @@ func (s *StoreSuite) TestUpdateProviderCategoryGuard() {
 
 	s.Require().NoError(s.store.UpdateProvider(s.ctx, &vmToDNS))
 	s.Require().NoError(s.store.UpdateProvider(s.ctx, &dnsToVM))
+}
+
+func (s *StoreSuite) TestDefaultAlertRulesSeedingIdempotencyAndPreservation() {
+	rules, err := s.store.ListAlertRules(s.ctx, false)
+	s.Require().NoError(err)
+	s.Require().Len(rules, 7)
+
+	expected := []struct {
+		key      string
+		name     string
+		metric   string
+		op       string
+		thresh   float64
+		duration int
+		severity string
+	}{
+		{"node_unreachable", "Node unreachable", "node_down", "==", 1, 30, "critical"},
+		{"xray_down", "Xray down", "xray_down", "==", 1, 30, "critical"},
+		{"cpu_high", "CPU > 90%", "cpu_pct", ">", 90, 120, "warning"},
+		{"ram_high", "RAM > 90%", "mem_used_pct", ">", 90, 120, "warning"},
+		{"disk_high", "Disk > 85%", "disk_used_pct", ">", 85, 120, "warning"},
+		{"mtls_cert_expiry", "mTLS cert < 14d", "cert_expiry_days", "<", 14, 0, "warning"},
+		{"ip_probe_failed", "IP probe failed", "ip_unhealthy", "==", 1, 60, "critical"},
+	}
+
+	byKey := make(map[string]AlertRule, len(rules))
+	for _, r := range rules {
+		s.True(r.IsBuiltin)
+		s.True(r.Enabled)
+		s.NotEmpty(r.BuiltinKey)
+		byKey[r.BuiltinKey] = r
+	}
+	for _, exp := range expected {
+		got, ok := byKey[exp.key]
+		s.Require().True(ok, "missing seeded rule %q", exp.key)
+		s.Equal(exp.name, got.Name)
+		s.Equal(exp.metric, got.Metric)
+		s.Equal(exp.op, got.Operator)
+		s.InDelta(exp.thresh, got.Threshold, 1e-9)
+		s.Equal(exp.duration, got.DurationSec)
+		s.Equal(exp.severity, got.Severity)
+	}
+
+	// Edit one built-in rule and delete another; reopen store and verify edits/deletions persist.
+	cpuRule, err := s.store.GetAlertRuleByBuiltinKey(s.ctx, "cpu_high")
+	s.Require().NoError(err)
+	cpuRule.Enabled = false
+	cpuRule.Threshold = 95
+	s.Require().NoError(s.store.UpdateAlertRule(s.ctx, cpuRule))
+
+	diskRule, err := s.store.GetAlertRuleByBuiltinKey(s.ctx, "disk_high")
+	s.Require().NoError(err)
+	s.Require().NoError(s.store.DeleteAlertRule(s.ctx, diskRule.ID))
+
+	dbPath := s.store.dbPath
+	s.Require().NoError(s.store.Close())
+
+	reopened, err := Open(dbPath)
+	s.Require().NoError(err)
+	s.store = reopened
+
+	afterRules, err := s.store.ListAlertRules(s.ctx, false)
+	s.Require().NoError(err)
+	s.Require().Len(afterRules, 6)
+
+	gotCPU, err := s.store.GetAlertRuleByBuiltinKey(s.ctx, "cpu_high")
+	s.Require().NoError(err)
+	s.False(gotCPU.Enabled)
+	s.InDelta(95.0, gotCPU.Threshold, 1e-9)
+	s.True(gotCPU.IsBuiltin)
+
+	_, err = s.store.GetAlertRuleByBuiltinKey(s.ctx, "disk_high")
+	s.Require().ErrorIs(err, ErrNotFound)
+}
+
+func (s *StoreSuite) TestWebhookAlertEventsAndFiltering() {
+	node := &Node{
+		Name:       "sec-node",
+		AgentAddr:  "10.250.0.55:9223",
+		PublicIPv4: "198.51.100.55",
+		Enabled:    true,
+	}
+	s.Require().NoError(s.store.CreateNode(s.ctx, node))
+
+	// Source='rule' without RuleID must fail validation / DB CHECK.
+	s.Require().ErrorIs(s.store.CreateAlertEvent(s.ctx, &AlertEvent{
+		Source:  AlertSourceRule,
+		State:   "firing",
+		Message: "missing rule id",
+	}), ErrInvalidInput)
+
+	// Invalid source must fail.
+	s.Require().ErrorIs(s.store.CreateAlertEvent(s.ctx, &AlertEvent{
+		Source:  "unknown",
+		State:   "firing",
+		Message: "bad source",
+	}), ErrInvalidInput)
+
+	// Webhook event with RuleID == 0 stores NULL rule_id and custom metadata.
+	whEvent := &AlertEvent{
+		RuleID:   0,
+		NodeID:   &node.ID,
+		Source:   AlertSourceWebhook,
+		RuleName: "ssh_login",
+		Severity: "warning",
+		State:    "firing",
+		Message:  "SSH login for root from 203.0.113.10",
+		MetaJSON: `{"username":"root","remote_ip":"203.0.113.10"}`,
+	}
+	s.Require().NoError(s.store.CreateAlertEvent(s.ctx, whEvent))
+	s.Positive(whEvent.ID)
+
+	gotWH, err := s.store.GetAlertEventByID(s.ctx, whEvent.ID)
+	s.Require().NoError(err)
+	s.Equal(int64(0), gotWH.RuleID)
+	s.Equal(AlertSourceWebhook, gotWH.Source)
+	s.Equal("ssh_login", gotWH.RuleName)
+	s.Equal("warning", gotWH.Severity)
+	s.JSONEq(`{"username":"root","remote_ip":"203.0.113.10"}`, gotWH.MetaJSON)
+
+	// Also create a rule event.
+	rule, err := s.store.GetAlertRuleByBuiltinKey(s.ctx, "node_unreachable")
+	s.Require().NoError(err)
+	ruleEv := &AlertEvent{
+		RuleID:   rule.ID,
+		NodeID:   &node.ID,
+		Source:   AlertSourceRule,
+		RuleName: rule.Name,
+		Severity: rule.Severity,
+		State:    "firing",
+		Value:    1,
+		Message:  "node down",
+	}
+	s.Require().NoError(s.store.CreateAlertEvent(s.ctx, ruleEv))
+
+	allFiring, err := s.store.ListAlertEvents(s.ctx, "firing", 10)
+	s.Require().NoError(err)
+	s.Len(allFiring, 2)
+
+	onlyWebhook, err := s.store.ListAlertEventsFiltered(s.ctx, "firing", AlertSourceWebhook, 10)
+	s.Require().NoError(err)
+	s.Require().Len(onlyWebhook, 1)
+	s.Equal(whEvent.ID, onlyWebhook[0].ID)
+
+	onlyRule, err := s.store.ListAlertEventsFiltered(s.ctx, "firing", AlertSourceRule, 10)
+	s.Require().NoError(err)
+	s.Require().Len(onlyRule, 1)
+	s.Equal(ruleEv.ID, onlyRule[0].ID)
+}
+
+func (s *StoreSuite) TestAlertMutesCRUDMatchingAndUntilResolved() {
+	n1 := &Node{Name: "mute-n1", AgentAddr: "10.250.0.61:9223", PublicIPv4: "198.51.100.61", Enabled: true}
+	n2 := &Node{Name: "mute-n2", AgentAddr: "10.250.0.62:9223", PublicIPv4: "198.51.100.62", Enabled: true}
+	s.Require().NoError(s.store.CreateNode(s.ctx, n1))
+	s.Require().NoError(s.store.CreateNode(s.ctx, n2))
+
+	r1, err := s.store.GetAlertRuleByBuiltinKey(s.ctx, "node_unreachable")
+	s.Require().NoError(err)
+	r2, err := s.store.GetAlertRuleByBuiltinKey(s.ctx, "xray_down")
+	s.Require().NoError(err)
+
+	now := time.Date(2026, 6, 1, 12, 0, 0, 0, time.UTC)
+
+	// Invalid inputs rejected.
+	s.Require().ErrorIs(s.store.CreateAlertMute(s.ctx, &AlertMute{Mode: AlertMuteModeUntilResolved}), ErrInvalidInput)
+	s.Require().ErrorIs(s.store.CreateAlertMute(s.ctx, &AlertMute{RuleID: &r1.ID, Mode: AlertMuteModeDuration}), ErrInvalidInput)
+	badUntil := now.Add(time.Hour)
+	s.Require().ErrorIs(s.store.CreateAlertMute(s.ctx, &AlertMute{
+		RuleID: &r1.ID, Mode: AlertMuteModeUntilResolved, MutedUntil: &badUntil,
+	}), ErrInvalidInput)
+
+	// Duration mute (expired vs active).
+	expiredAt := now.Add(-5 * time.Minute)
+	expiredMute := &AlertMute{
+		RuleID:     &r1.ID,
+		NodeID:     &n1.ID,
+		Mode:       AlertMuteModeDuration,
+		MutedUntil: &expiredAt,
+		Reason:     "expired maintenance",
+		CreatedBy:  "admin",
+	}
+	s.Require().NoError(s.store.CreateAlertMute(s.ctx, expiredMute))
+
+	activeUntil := now.Add(30 * time.Minute)
+	nodeMute := &AlertMute{
+		NodeID:     &n2.ID,
+		Mode:       AlertMuteModeDuration,
+		MutedUntil: &activeUntil,
+		Reason:     "rebooting node 2",
+		CreatedBy:  "admin",
+	}
+	s.Require().NoError(s.store.CreateAlertMute(s.ctx, nodeMute))
+
+	gotNodeMute, err := s.store.GetAlertMuteByID(s.ctx, nodeMute.ID)
+	s.Require().NoError(err)
+	s.Equal("rebooting node 2", gotNodeMute.Reason)
+	s.Nil(gotNodeMute.RuleID)
+	s.Require().NotNil(gotNodeMute.NodeID)
+	s.Equal(n2.ID, *gotNodeMute.NodeID)
+
+	allMutes, err := s.store.ListAlertMutes(s.ctx, false, now)
+	s.Require().NoError(err)
+	s.Len(allMutes, 2)
+
+	activeMutes, err := s.store.ListAlertMutes(s.ctx, true, now)
+	s.Require().NoError(err)
+	s.Require().Len(activeMutes, 1)
+	s.Equal(nodeMute.ID, activeMutes[0].ID)
+
+	muted, err := s.store.IsAlertMuted(s.ctx, &r1.ID, &n1.ID, now)
+	s.Require().NoError(err)
+	s.False(muted)
+
+	muted, err = s.store.IsAlertMuted(s.ctx, &r1.ID, &n2.ID, now)
+	s.Require().NoError(err)
+	s.True(muted)
+
+	// Until-resolved mutes: multi-node rule-wide + multi-rule node-wide + exact pair.
+	ruleWideUR := &AlertMute{RuleID: &r1.ID, Mode: AlertMuteModeUntilResolved, CreatedBy: "admin"}
+	nodeWideUR := &AlertMute{NodeID: &n1.ID, Mode: AlertMuteModeUntilResolved, CreatedBy: "admin"}
+	pairUR := &AlertMute{RuleID: &r1.ID, NodeID: &n1.ID, Mode: AlertMuteModeUntilResolved, CreatedBy: "admin"}
+	s.Require().NoError(s.store.CreateAlertMute(s.ctx, ruleWideUR))
+	s.Require().NoError(s.store.CreateAlertMute(s.ctx, nodeWideUR))
+	s.Require().NoError(s.store.CreateAlertMute(s.ctx, pairUR))
+
+	// Firing events: (r1, n1), (r1, n2), (r2, n1).
+	ev11 := &AlertEvent{RuleID: r1.ID, NodeID: &n1.ID, State: "firing"}
+	ev12 := &AlertEvent{RuleID: r1.ID, NodeID: &n2.ID, State: "firing"}
+	ev21 := &AlertEvent{RuleID: r2.ID, NodeID: &n1.ID, State: "firing"}
+	s.Require().NoError(s.store.CreateAlertEvent(s.ctx, ev11))
+	s.Require().NoError(s.store.CreateAlertEvent(s.ctx, ev12))
+	s.Require().NoError(s.store.CreateAlertEvent(s.ctx, ev21))
+
+	// Resolve (r1, n1): exact pairUR is cleared, but ruleWideUR (ev12 firing) and nodeWideUR (ev21 firing) remain!
+	s.Require().NoError(s.store.ResolveAlertEvent(s.ctx, ev11.ID, now))
+	cleared, err := s.store.ClearUntilResolvedMutes(s.ctx, r1.ID, &n1.ID)
+	s.Require().NoError(err)
+	s.Equal(int64(1), cleared)
+	_, err = s.store.GetAlertMuteByID(s.ctx, pairUR.ID)
+	s.Require().ErrorIs(err, ErrNotFound)
+	_, err = s.store.GetAlertMuteByID(s.ctx, ruleWideUR.ID)
+	s.Require().NoError(err)
+	_, err = s.store.GetAlertMuteByID(s.ctx, nodeWideUR.ID)
+	s.Require().NoError(err)
+
+	// Resolve (r1, n2): ruleWideUR now clears because zero firing events remain for r1.
+	s.Require().NoError(s.store.ResolveAlertEvent(s.ctx, ev12.ID, now))
+	cleared, err = s.store.ClearUntilResolvedMutes(s.ctx, r1.ID, &n2.ID)
+	s.Require().NoError(err)
+	s.Equal(int64(1), cleared)
+	_, err = s.store.GetAlertMuteByID(s.ctx, ruleWideUR.ID)
+	s.Require().ErrorIs(err, ErrNotFound)
+
+	// Resolve (r2, n1): nodeWideUR now clears because zero firing events remain for n1.
+	s.Require().NoError(s.store.ResolveAlertEvent(s.ctx, ev21.ID, now))
+	cleared, err = s.store.ClearUntilResolvedMutes(s.ctx, r2.ID, &n1.ID)
+	s.Require().NoError(err)
+	s.Equal(int64(1), cleared)
+	_, err = s.store.GetAlertMuteByID(s.ctx, nodeWideUR.ID)
+	s.Require().ErrorIs(err, ErrNotFound)
+
+	// DeleteRuleWideAlertMutes & DeleteAlertMute + FK cascade on node deletion.
+	r1Wide := &AlertMute{RuleID: &r1.ID, Mode: AlertMuteModeUntilResolved, CreatedBy: "telegram:1"}
+	s.Require().NoError(s.store.CreateAlertMute(s.ctx, r1Wide))
+	s.Require().NoError(s.store.DeleteRuleWideAlertMutes(s.ctx, r1.ID))
+	_, err = s.store.GetAlertMuteByID(s.ctx, r1Wide.ID)
+	s.Require().ErrorIs(err, ErrNotFound)
+
+	s.Require().NoError(s.store.DeleteAlertMute(s.ctx, nodeMute.ID))
+	s.Require().ErrorIs(s.store.DeleteAlertMute(s.ctx, nodeMute.ID), ErrNotFound)
+
+	s.Require().NoError(s.store.DeleteNode(s.ctx, n1.ID))
+	_, err = s.store.GetAlertMuteByID(s.ctx, expiredMute.ID)
+	s.Require().ErrorIs(err, ErrNotFound)
+}
+
+func (s *StoreSuite) TestDeleteNodeClearsOrphanedRuleWideUntilResolvedMutes() {
+	n1 := &Node{Name: "del-n1", AgentAddr: "10.250.0.71:9223", PublicIPv4: "198.51.100.71", Enabled: true}
+	n2 := &Node{Name: "del-n2", AgentAddr: "10.250.0.72:9223", PublicIPv4: "198.51.100.72", Enabled: true}
+	n3 := &Node{Name: "del-n3", AgentAddr: "10.250.0.73:9223", PublicIPv4: "198.51.100.73", Enabled: true}
+	s.Require().NoError(s.store.CreateNode(s.ctx, n1))
+	s.Require().NoError(s.store.CreateNode(s.ctx, n2))
+	s.Require().NoError(s.store.CreateNode(s.ctx, n3))
+
+	r1, err := s.store.GetAlertRuleByBuiltinKey(s.ctx, "node_unreachable")
+	s.Require().NoError(err)
+	r2, err := s.store.GetAlertRuleByBuiltinKey(s.ctx, "xray_down")
+	s.Require().NoError(err)
+
+	now := time.Date(2026, 6, 1, 12, 0, 0, 0, time.UTC)
+	durUntil := now.Add(time.Hour)
+
+	// Case 1: n1 is the sole firing node for r1; rule-wide until_resolved mute must clear on DeleteNode(n1),
+	// while a rule-wide duration mute on r1 and unrelated rule-wide until_resolved mute on r2 stay intact.
+	r1UntilResolved := &AlertMute{RuleID: &r1.ID, Mode: AlertMuteModeUntilResolved, CreatedBy: "admin"}
+	r1Duration := &AlertMute{RuleID: &r1.ID, Mode: AlertMuteModeDuration, MutedUntil: &durUntil, CreatedBy: "admin"}
+	r2UntilResolved := &AlertMute{RuleID: &r2.ID, Mode: AlertMuteModeUntilResolved, CreatedBy: "admin"}
+	s.Require().NoError(s.store.CreateAlertMute(s.ctx, r1UntilResolved))
+	s.Require().NoError(s.store.CreateAlertMute(s.ctx, r1Duration))
+	s.Require().NoError(s.store.CreateAlertMute(s.ctx, r2UntilResolved))
+
+	s.Require().NoError(s.store.CreateAlertEvent(s.ctx, &AlertEvent{RuleID: r1.ID, NodeID: &n1.ID, State: "firing"}))
+	// Case 2 setup: r2 is firing on both n2 and n3.
+	s.Require().NoError(s.store.CreateAlertEvent(s.ctx, &AlertEvent{RuleID: r2.ID, NodeID: &n2.ID, State: "firing"}))
+	s.Require().NoError(s.store.CreateAlertEvent(s.ctx, &AlertEvent{RuleID: r2.ID, NodeID: &n3.ID, State: "firing"}))
+
+	// Delete sole firing node for r1 -> r1UntilResolved is cleared; r1Duration and r2UntilResolved remain.
+	s.Require().NoError(s.store.DeleteNode(s.ctx, n1.ID))
+	_, err = s.store.GetAlertMuteByID(s.ctx, r1UntilResolved.ID)
+	s.Require().ErrorIs(err, ErrNotFound)
+	_, err = s.store.GetAlertMuteByID(s.ctx, r1Duration.ID)
+	s.Require().NoError(err)
+	_, err = s.store.GetAlertMuteByID(s.ctx, r2UntilResolved.ID)
+	s.Require().NoError(err)
+
+	// Delete 1 of 2 firing nodes for r2 (n2) -> r2UntilResolved is preserved because n3 is still firing.
+	s.Require().NoError(s.store.DeleteNode(s.ctx, n2.ID))
+	_, err = s.store.GetAlertMuteByID(s.ctx, r2UntilResolved.ID)
+	s.Require().NoError(err)
+
+	// Delete remaining firing node for r2 (n3) -> r2UntilResolved now clears.
+	s.Require().NoError(s.store.DeleteNode(s.ctx, n3.ID))
+	_, err = s.store.GetAlertMuteByID(s.ctx, r2UntilResolved.ID)
+	s.Require().ErrorIs(err, ErrNotFound)
 }

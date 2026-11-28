@@ -228,6 +228,7 @@ test.describe("Waygate Control Plane Chromium E2E", () => {
     const desktopNavLabels = [
       "Dashboard",
       "Monitoring",
+      "Alerts",
       "Users & Subscriptions",
       "Gateways",
       "Chains",
@@ -315,7 +316,7 @@ test.describe("Waygate Control Plane Chromium E2E", () => {
       .locator(".wg-kpi.wg-kpi-interactive")
       .filter({ hasText: "Live Bandwidth" })
       .click();
-    await expect(page.locator("h1.wg-topbar-title")).toHaveText("Monitoring & Alerts");
+    await expect(page.locator("h1.wg-topbar-title")).toHaveText("Monitoring");
     await expect(page).toHaveURL(/#monitoring$/);
 
     // Placeholder banner visible on Dashboard
@@ -1180,7 +1181,7 @@ test.describe("Waygate Control Plane Chromium E2E", () => {
     await expect(dashLivePill).toHaveAttribute("aria-pressed", "false");
 
     await page.locator("aside.wg-sidebar").getByRole("button", { name: "Monitoring" }).click();
-    await expect(page.locator("h1.wg-topbar-title")).toHaveText("Monitoring & Alerts");
+    await expect(page.locator("h1.wg-topbar-title")).toHaveText("Monitoring");
     const livePill = page.getByRole("button", { name: "Toggle live updates" });
     await expect(livePill).toBeVisible();
     await expect(livePill).toHaveAttribute("aria-pressed", "true");
@@ -2505,6 +2506,278 @@ test.describe("Waygate Control Plane Chromium E2E", () => {
     } finally {
       await peerEntry.stop();
       await peerExit.stop();
+    }
+  });
+
+  test("19. Dedicated Alerts page, default rules, toggle, flexible mutes & inbound security webhook", async ({
+    page,
+    request
+  }, testInfo) => {
+    const waygate = await startWaygatedInstance({
+      metricsIntervalSec: 5,
+      securityWebhook: { enabled: true }
+    });
+    const peer = await startMockAgentPeer(waygate, {
+      nodeName: "alert-node-1",
+      healthResult: { xray_running: false }
+    });
+
+    try {
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await loginAsAdmin(page, waygate);
+
+      await createNodeViaUI(page, {
+        name: "alert-node-1",
+        agentAddr: peer.addr,
+        ipv4: "198.51.100.81",
+        wgIp: "10.250.0.81",
+        sni: "alert1.example.com"
+      });
+
+      // 1. Navigate to Alerts via sidebar and verify 7 default built-in rules
+      const sidebar = page.locator("aside.wg-sidebar");
+      await sidebar.getByRole("button", { name: "Alerts" }).click();
+      await expect(page.locator("h1.wg-topbar-title")).toHaveText("Alerts");
+      await expect(page).toHaveURL(/#alerts$/);
+
+      const rulesSection = page.locator('section[aria-label="Alert Rules"]');
+      const defaultRuleNames = [
+        "Node unreachable",
+        "Xray down",
+        "CPU > 90%",
+        "RAM > 90%",
+        "Disk > 85%",
+        "mTLS cert < 14d",
+        "IP probe failed"
+      ];
+      for (const name of defaultRuleNames) {
+        const row = rulesSection.locator("tbody tr", { hasText: name }).first();
+        await expect(row).toBeVisible();
+        await expect(row).toContainText("Built-in");
+        await expect(row.getByRole("button", { name: "Delete" })).toBeDisabled();
+      }
+
+      // 2. Toggle switch on a built-in rule and verify persistence across reload
+      const cpuRow = rulesSection.locator("tbody tr", { hasText: "CPU > 90%" }).first();
+      const cpuSwitch = cpuRow.getByRole("switch");
+      await expect(cpuSwitch).toHaveAttribute("aria-checked", "true");
+      await cpuSwitch.click();
+      await expect(cpuSwitch).toHaveAttribute("aria-checked", "false");
+      await expect(
+        page.locator(".wg-toast.wg-toast-success").filter({ hasText: "disabled." }).last()
+      ).toBeVisible();
+
+      await page.reload();
+      await expect(page.locator("h1.wg-topbar-title")).toHaveText("Alerts");
+      await expect(
+        rulesSection.locator("tbody tr", { hasText: "CPU > 90%" }).first().getByRole("switch")
+      ).toHaveAttribute("aria-checked", "false");
+
+      // Re-enable rule
+      await rulesSection
+        .locator("tbody tr", { hasText: "CPU > 90%" })
+        .first()
+        .getByRole("switch")
+        .click();
+      await expect(
+        rulesSection.locator("tbody tr", { hasText: "CPU > 90%" }).first().getByRole("switch")
+      ).toHaveAttribute("aria-checked", "true");
+
+      // 3. Create custom instant rule (duration 0s) for xray_down to trigger firing incident quickly
+      await rulesSection.getByRole("button", { name: "Add Rule" }).click();
+      const ruleModal = page.locator('[role="dialog"][aria-label="New Alert Rule"]');
+      await expect(ruleModal).toBeVisible();
+      await ruleModal.locator("#wg-rule-name").fill("E2E Instant Xray Down");
+      await selectCustomOption(page, "#wg-rule-metric", { value: "xray_down" });
+      await selectCustomOption(page, "#wg-rule-op", { value: "==" });
+      await ruleModal.locator("#wg-rule-threshold").fill("1");
+      await ruleModal.locator("#wg-rule-duration").fill("0");
+      await selectCustomOption(page, "#wg-rule-severity", { value: "critical" });
+      await ruleModal.getByRole("button", { name: "Save" }).click();
+      await expect(ruleModal).toBeHidden();
+
+      // Edit custom rule (just verify edit modal saves cleanly)
+      const customRow = rulesSection
+        .locator("tbody tr", { hasText: "E2E Instant Xray Down" })
+        .first();
+      await customRow.getByRole("button", { name: "Edit" }).click();
+      const editModal = page.locator('[role="dialog"][aria-label="Edit Alert Rule"]');
+      await expect(editModal).toBeVisible();
+      await editModal.locator("#wg-rule-name").fill("E2E Xray Down Edited");
+      await editModal.getByRole("button", { name: "Save" }).click();
+      await expect(editModal).toBeHidden();
+      await expect(
+        rulesSection.locator("tbody tr", { hasText: "E2E Xray Down Edited" }).first()
+      ).toBeVisible();
+
+      // 4. Wait for active incident to appear and sidebar pill on Alerts
+      const incidentsSection = page.locator('section[aria-label="Active Incidents"]');
+      const incidentRow = incidentsSection
+        .locator("tbody tr", { hasText: "E2E Xray Down Edited" })
+        .first();
+      await expect(incidentRow).toBeVisible({ timeout: 20_000 });
+      const alertsNavPill = sidebar
+        .getByRole("button", { name: "Alerts" })
+        .locator(".wg-nav-pill");
+      await expect(alertsNavPill).toBeVisible();
+
+      // 5. Verify Dashboard KPI & Open Alerts CTA route to #alerts, and Monitoring has no alert management
+      await sidebar.getByRole("button", { name: "Dashboard" }).click();
+      await expect(page.locator("h1.wg-topbar-title")).toHaveText("Dashboard");
+      await page.getByRole("button", { name: "Open Alerts" }).click();
+      await expect(page.locator("h1.wg-topbar-title")).toHaveText("Alerts");
+
+      await sidebar.getByRole("button", { name: "Dashboard" }).click();
+      await page
+        .locator(".wg-kpi.wg-kpi-interactive")
+        .filter({ hasText: "Active Alerts" })
+        .click();
+      await expect(page.locator("h1.wg-topbar-title")).toHaveText("Alerts");
+
+      await sidebar.getByRole("button", { name: "Monitoring" }).click();
+      await expect(page.locator("h1.wg-topbar-title")).toHaveText("Monitoring");
+      await expect(page.locator('section[aria-label="Alert Rules"]')).toHaveCount(0);
+      await expect(page.locator('section[aria-label="Active Incidents"]')).toHaveCount(0);
+
+      await sidebar.getByRole("button", { name: "Alerts" }).click();
+      await expect(incidentRow).toBeVisible();
+
+      // 6. Flexible mute: 1h -> Active Mutes summary -> instant Unmute
+      await incidentRow.getByRole("button", { name: "Mute rule" }).click();
+      const muteModal = page.locator('[role="dialog"][aria-label="Mute Alerts"]');
+      await expect(muteModal).toBeVisible();
+      await muteModal.getByRole("button", { name: "1h", exact: true }).click();
+      await muteModal.locator("#wg-mute-reason").fill("e2e timed mute");
+      await muteModal.getByRole("button", { name: "Mute" }).click();
+      await expect(muteModal).toBeHidden();
+
+      const mutesSection = page.locator('section[aria-label="Active Mutes"]');
+      await expect(mutesSection).toContainText("e2e timed mute");
+      await expect(incidentRow).toContainText("Muted");
+
+      // Editing the muted rule must preserve its active rule-wide alert_mutes entry
+      await rulesSection
+        .locator("tbody tr", { hasText: "E2E Xray Down Edited" })
+        .first()
+        .getByRole("button", { name: "Edit" })
+        .click();
+      const editMutedModal = page.locator('[role="dialog"][aria-label="Edit Alert Rule"]');
+      await expect(editMutedModal).toBeVisible();
+      await expect(editMutedModal.locator("#wg-rule-muted")).toHaveValue("");
+      await editMutedModal.locator("#wg-rule-name").fill("E2E Xray Down Preserved");
+      await editMutedModal.getByRole("button", { name: "Save" }).click();
+      await expect(editMutedModal).toBeHidden();
+      await expect(
+        rulesSection.locator("tbody tr", { hasText: "E2E Xray Down Preserved" }).first()
+      ).toContainText("Muted");
+      await expect(mutesSection).toContainText("e2e timed mute");
+      await expect(incidentRow).toContainText("Muted");
+
+      await mutesSection
+        .locator("tbody tr", { hasText: "e2e timed mute" })
+        .getByRole("button", { name: "Unmute" })
+        .click();
+      await expect(mutesSection).toContainText("No active mutes.");
+
+      // 7. Until-resolved mute + recovery auto-clearance
+      await incidentRow.getByRole("button", { name: "Mute rule" }).click();
+      await expect(muteModal).toBeVisible();
+      await muteModal.getByRole("button", { name: "Until resolved", exact: true }).click();
+      await muteModal.locator("#wg-mute-reason").fill("until peer recovers");
+      await muteModal.getByRole("button", { name: "Mute" }).click();
+      await expect(muteModal).toBeHidden();
+      await expect(mutesSection).toContainText("Until resolved");
+      await expect(mutesSection).toContainText("until peer recovers");
+
+      // Recover peer and wait for incident resolution + auto-clearance of until_resolved mute
+      peer.setHealthResult({ xray_running: true });
+      await expect(
+        mutesSection.locator("tbody tr", { hasText: "until peer recovers" })
+      ).toHaveCount(0, { timeout: 20_000 });
+
+      // 8. Delete custom rule cleanly
+      const editedCustomRow = rulesSection
+        .locator("tbody tr", { hasText: "E2E Xray Down Preserved" })
+        .first();
+      await editedCustomRow.getByRole("button", { name: "Delete" }).click();
+      await confirmDeleteModal(page, "E2E Xray Down Preserved");
+      await expect(
+        rulesSection.locator("tbody tr", { hasText: "E2E Xray Down Preserved" })
+      ).toHaveCount(0);
+
+      // 9. Verify Inbound Security Webhook card & strict secret non-disclosure
+      const webhookSection = page.locator('section[aria-label="Inbound Security Webhook"]');
+      await expect(webhookSection).toContainText("Enabled");
+      await webhookSection.locator("summary.wg-details-summary").click();
+      await expect(webhookSection).toContainText("/api/v1/alerts/webhook/security");
+      const pageContent = await page.content();
+      expect(pageContent).not.toContain(waygate.securityWebhookSecret ?? "");
+
+      // 10. Negative + positive Security Webhook HTTP checks (admin vs sub_listen isolation)
+      const webhookUrl = `${waygate.adminBaseUrl}/api/v1/alerts/webhook/security`;
+      const badResp = await request.post(webhookUrl, {
+        headers: { Authorization: "Bearer wrong-webhook-token" },
+        data: { event_type: "ssh_login", host: "alert-node-1" }
+      });
+      expect(badResp.status()).toBe(401);
+
+      const subResp = await request.post(
+        `${waygate.subBaseUrl}/api/v1/alerts/webhook/security`,
+        {
+          headers: { Authorization: `Bearer ${waygate.securityWebhookSecret}` },
+          data: { event_type: "ssh_login", host: "alert-node-1" }
+        }
+      );
+      expect(subResp.status()).toBe(404);
+
+      const okResp = await request.post(webhookUrl, {
+        headers: { Authorization: `Bearer ${waygate.securityWebhookSecret}` },
+        data: {
+          event_type: "ssh_login",
+          node: "alert-node-1",
+          username: "ops",
+          remote_ip: "198.51.100.42",
+          severity: "warning",
+          message: "SSH login accepted for ops"
+        }
+      });
+      expect(okResp.status()).toBe(202);
+      const okJson = (await okResp.json()) as {
+        ok: boolean;
+        event_id: number;
+        muted: boolean;
+      };
+      expect(okJson.ok).toBe(true);
+
+      // Verify event appears in Alert History when refreshed & filtered by Security Webhook
+      const historySection = page.locator('section[aria-label="Alert History"]');
+      await historySection.getByRole("button", { name: "Refresh" }).click();
+      await selectCustomOption(
+        page,
+        'section[aria-label="Alert History"] button[role="combobox"][aria-label="Filter alert source"]',
+        { value: "webhook" }
+      );
+      await expect(historySection).toContainText("ssh_login");
+      await expect(historySection).toContainText("username: ops");
+      await expect(historySection).toContainText("remote_ip: 198.51.100.42");
+
+      // 11. Mobile 375x812: 0 horizontal overflow on #alerts
+      await page.setViewportSize({ width: 375, height: 812 });
+      await assertNoHorizontalOverflow(page, "mobile Alerts");
+
+      await saveNamedScreenshot(page, testInfo, "alerts.png");
+
+      // 12. Audit Log records security webhook ingestion
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await sidebar.getByRole("button", { name: "Audit Log" }).click();
+      await expect(page.locator("h1.wg-topbar-title")).toHaveText("Audit Log");
+      await waitForLazyRouteContent(page);
+      await expect(
+        page.locator('section[aria-label="Audit Log"] table.wg-table')
+      ).toContainText("security.webhook.event");
+    } finally {
+      await peer.stop();
+      await waygate.stop();
     }
   });
 });

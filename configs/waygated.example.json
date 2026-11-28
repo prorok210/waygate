@@ -21,5 +21,10 @@
     "bot_token_file": "/etc/waygate/telegram.token",
     "allowed_chat_ids": [],
     "api_base_url": "https://api.telegram.org"
+  },
+  "security_webhook": {
+    "enabled": false,
+    "secret_file": "/etc/waygate/security-webhook.secret",
+    "rate_limit_per_min": 30
   }
 }

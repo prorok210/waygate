@@ -971,4 +971,140 @@ describe("WaygateApiClient", () => {
       }
     });
   });
+
+  it("handles alert events filtering, alert mutes CRUD, and security webhook status", async () => {
+    const { fetchImpl, calls } = createMockFetch((call) => {
+      if (
+        call.url === "/api/v1/alerts/events?state=firing&source=webhook&limit=25" &&
+        call.method === "GET"
+      ) {
+        return {
+          status: 200,
+          body: {
+            items: [
+              {
+                id: 11,
+                rule_id: null,
+                rule_name: "ssh_login",
+                node_id: 1,
+                node_name: "edge-1",
+                source: "webhook",
+                state: "firing",
+                severity: "warning",
+                value: 1,
+                message: "SSH login from 198.51.100.42",
+                meta: { username: "ops", remote_ip: "198.51.100.42" },
+                fired_at: "2026-01-01T00:10:00Z",
+                resolved_at: null
+              }
+            ]
+          }
+        };
+      }
+      if (call.url === "/api/v1/alerts/mutes" && call.method === "GET") {
+        return {
+          status: 200,
+          body: {
+            items: [
+              {
+                id: 9,
+                rule_id: 2,
+                rule_name: "CPU > 90%",
+                node_id: 1,
+                node_name: "edge-1",
+                mode: "duration",
+                muted_until: "2026-01-01T01:10:00Z",
+                reason: "maintenance",
+                created_by: "admin",
+                created_at: "2026-01-01T00:10:00Z"
+              }
+            ]
+          }
+        };
+      }
+      if (call.url === "/api/v1/alerts/mutes" && call.method === "POST") {
+        return {
+          status: 201,
+          body: {
+            id: 9,
+            rule_id: 2,
+            rule_name: "CPU > 90%",
+            node_id: 1,
+            node_name: "edge-1",
+            mode: "duration",
+            muted_until: "2026-01-01T01:10:00Z",
+            reason: "maintenance",
+            created_by: "admin",
+            created_at: "2026-01-01T00:10:00Z"
+          }
+        };
+      }
+      if (call.url === "/api/v1/alerts/mutes/9" && call.method === "DELETE") {
+        return { status: 200, body: { ok: true } };
+      }
+      if (call.url === "/api/v1/alerts/webhook/security/status" && call.method === "GET") {
+        return {
+          status: 200,
+          body: {
+            enabled: true,
+            endpoint_path: "/api/v1/alerts/webhook/security",
+            auth_header: "Authorization: Bearer <token> or X-Waygate-Webhook-Token",
+            rate_limit_per_min: 30,
+            max_body_bytes: 16384
+          }
+        };
+      }
+      return { status: 404, body: { code: "not_found", error: "unknown route" } };
+    });
+
+    const client = new WaygateApiClient({ fetchImpl });
+    client.setCsrfToken("csrf-alerts");
+
+    const events = await client.listAlertEvents({
+      state: "firing",
+      source: "webhook",
+      limit: 25
+    });
+    expect(events.items).toHaveLength(1);
+    expect(events.items[0].source).toBe("webhook");
+
+    const mutes = await client.listAlertMutes();
+    expect(mutes.items).toHaveLength(1);
+    expect(mutes.items[0].mode).toBe("duration");
+
+    const createdMute = await client.createAlertMute({
+      rule_id: 2,
+      node_id: 1,
+      preset: "1h",
+      reason: "maintenance"
+    });
+    expect(createdMute.id).toBe(9);
+
+    const deletedMute = await client.deleteAlertMute(9);
+    expect(deletedMute.ok).toBe(true);
+
+    const webhookStatus = await client.getSecurityWebhookStatus();
+    expect(webhookStatus.enabled).toBe(true);
+    expect(webhookStatus.endpoint_path).toBe("/api/v1/alerts/webhook/security");
+
+    expect(calls[0]).toMatchObject({
+      method: "GET",
+      url: "/api/v1/alerts/events?state=firing&source=webhook&limit=25"
+    });
+    expect(calls[1]).toMatchObject({ method: "GET", url: "/api/v1/alerts/mutes" });
+    expect(calls[2]).toMatchObject({
+      method: "POST",
+      url: "/api/v1/alerts/mutes",
+      body: { rule_id: 2, node_id: 1, preset: "1h", reason: "maintenance" }
+    });
+    expect(calls[2].headers["X-Waygate-CSRF"]).toBe("csrf-alerts");
+    expect(calls[2].headers["Content-Type"]).toBe("application/json");
+    expect(calls[3]).toMatchObject({ method: "DELETE", url: "/api/v1/alerts/mutes/9" });
+    expect(calls[3].headers["X-Waygate-CSRF"]).toBe("csrf-alerts");
+    expect(calls[4]).toMatchObject({
+      method: "GET",
+      url: "/api/v1/alerts/webhook/security/status"
+    });
+    expect(calls[4].headers["X-Waygate-CSRF"]).toBeUndefined();
+  });
 });

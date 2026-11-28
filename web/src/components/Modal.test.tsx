@@ -259,7 +259,7 @@ describe("Modal, ConfirmModal & delete confirmation helpers", () => {
       translate("en", "chains.deleteConfirmMessage", { name: "eu-nl" }),
       translate("en", "gateways.deleteConfirmMessage", { name: "gw-1" }),
       translate("en", "ip.deleteProviderConfirmMessage", { name: "hetzner-1" }),
-      translate("en", "monitoring.deleteRuleConfirmMessage", { name: "high-cpu" }),
+      translate("en", "alerts.deleteRuleConfirmMessage", { name: "high-cpu" }),
       translate("en", "settings.admins.deleteConfirmMessage", { name: "operator" })
     ];
     for (const msg of enMessages) {

@@ -43,7 +43,7 @@ tags:
   - name: Metrics
     description: Node health summary and aggregated time-series metrics.
   - name: Alerts
-    description: Threshold alert rules and firing/resolved alert events.
+    description: Threshold alert rules, firing/resolved alert events, flexible mutes, and optional inbound security webhook.
   - name: Gateways
     description: Standalone external proxy gateways (`vless`, `vmess`, `trojan`, `shadowsocks`, `socks`, `http`, `wireguard`) with isolated node probing.
   - name: Chains
@@ -1431,6 +1431,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
         "500":
           $ref: "#/components/responses/InternalError"
 
@@ -1448,6 +1450,12 @@ paths:
           description: Filter alert events by state (`firing` or `resolved`).
           schema:
             $ref: "#/components/schemas/AlertEventState"
+        - name: source
+          in: query
+          required: false
+          description: Filter alert events by source (`rule` or `webhook`).
+          schema:
+            $ref: "#/components/schemas/AlertEventSource"
         - name: limit
           in: query
           required: false
@@ -1464,6 +1472,148 @@ paths:
                 $ref: "#/components/schemas/AlertEventListResponse"
         "400":
           $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/v1/alerts/mutes:
+    get:
+      tags: [Alerts]
+      operationId: listAlertMutes
+      summary: List active alert mutes
+      description: Returns currently active duration and `until_resolved` mutes enriched with rule and node names.
+      security:
+        - sessionCookie: []
+      responses:
+        "200":
+          description: Active alert mutes list.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AlertMuteListResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    post:
+      tags: [Alerts]
+      operationId: createAlertMute
+      summary: Create a flexible alert mute
+      description: Creates a rule-wide, node-wide, or `(rule, node)` mute using a fixed preset (`15m`, `1h`, `8h`, `24h`), `until_resolved`, or `custom`.
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateAlertMuteRequest"
+      responses:
+        "201":
+          description: Alert mute created.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AlertMuteDTO"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/v1/alerts/mutes/{id}:
+    delete:
+      tags: [Alerts]
+      operationId: deleteAlertMute
+      summary: Delete an alert mute
+      description: Immediately removes an alert mute (and clears legacy rule-wide `muted_until` if no other active rule-wide mute remains).
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      parameters:
+        - $ref: "#/components/parameters/AlertMuteId"
+      responses:
+        "200":
+          description: Alert mute deleted.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OKResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/v1/alerts/webhook/security:
+    post:
+      tags: [Alerts]
+      operationId: ingestSecurityWebhook
+      summary: Ingest an inbound host security webhook event
+      description: |
+        Optional machine-to-machine endpoint on the Admin/internal listener (absent on the subscription listener)
+        for host security hooks such as `pam_exec` SSH login notifications.
+        Authenticated via constant-time pre-shared bearer secret (`Authorization: Bearer <secret>` or
+        `X-Waygate-Webhook-Token`); uses no session cookie or CSRF token.
+      security:
+        - webhookBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SecurityWebhookEventRequest"
+      responses:
+        "202":
+          description: Security event validated, persisted, audited, and queued for notification (unless muted).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SecurityWebhookEventResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /api/v1/alerts/webhook/security/status:
+    get:
+      tags: [Alerts]
+      operationId: getSecurityWebhookStatus
+      summary: Get read-only inbound security webhook configuration status
+      description: Returns whether the inbound security webhook is enabled, its endpoint path, auth header scheme, rate limit, and max body size without exposing secrets.
+      security:
+        - sessionCookie: []
+      responses:
+        "200":
+          description: Read-only security webhook status.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SecurityWebhookStatusDTO"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "500":
@@ -2799,6 +2949,10 @@ components:
       in: header
       name: X-Waygate-CSRF
       description: Double-submit CSRF token matching the active session (required on all authenticated unsafe methods).
+    webhookBearer:
+      type: http
+      scheme: bearer
+      description: Pre-shared bearer secret for `POST /api/v1/alerts/webhook/security` (also accepted via `X-Waygate-Webhook-Token`).
 
   parameters:
     SessionId:
@@ -2851,6 +3005,15 @@ components:
       in: path
       required: true
       description: Positive numeric alert rule ID.
+      schema:
+        type: integer
+        format: int64
+        minimum: 1
+    AlertMuteId:
+      name: id
+      in: path
+      required: true
+      description: Positive numeric alert mute ID.
       schema:
         type: integer
         format: int64
@@ -3081,6 +3244,18 @@ components:
     AlertEventState:
       type: string
       enum: ["firing", "resolved"]
+
+    AlertEventSource:
+      type: string
+      enum: ["rule", "webhook"]
+
+    AlertMuteMode:
+      type: string
+      enum: ["duration", "until_resolved"]
+
+    AlertMutePreset:
+      type: string
+      enum: ["15m", "1h", "8h", "24h", "until_resolved", "custom"]
 
     ProviderKind:
       type: string
@@ -4777,6 +4952,8 @@ components:
         - duration_sec
         - severity
         - enabled
+        - is_builtin
+        - builtin_key
         - muted_until
       properties:
         id:
@@ -4803,6 +4980,13 @@ components:
         enabled:
           type: boolean
           example: true
+        is_builtin:
+          type: boolean
+          example: false
+        builtin_key:
+          type: string
+          nullable: true
+          example: null
         muted_until:
           type: string
           format: date-time
@@ -4887,10 +5071,12 @@ components:
         - rule_name
         - node_id
         - node_name
+        - source
         - state
         - severity
         - value
         - message
+        - meta
         - fired_at
         - resolved_at
       properties:
@@ -4901,6 +5087,7 @@ components:
         rule_id:
           type: integer
           format: int64
+          nullable: true
           example: 1
         rule_name:
           type: string
@@ -4913,6 +5100,8 @@ components:
         node_name:
           type: string
           example: exit-1
+        source:
+          $ref: "#/components/schemas/AlertEventSource"
         state:
           $ref: "#/components/schemas/AlertEventState"
         severity:
@@ -4924,6 +5113,13 @@ components:
         message:
           type: string
           example: cpu_pct 91.20 > 85.00
+        meta:
+          type: object
+          additionalProperties:
+            type: string
+          example:
+            event_type: ssh_login
+            remote_ip: "198.51.100.42"
         fired_at:
           type: string
           format: date-time
@@ -4942,6 +5138,184 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/AlertEventDTO"
+
+    AlertMuteDTO:
+      type: object
+      required:
+        - id
+        - rule_id
+        - rule_name
+        - node_id
+        - node_name
+        - mode
+        - muted_until
+        - reason
+        - created_by
+        - created_at
+      properties:
+        id:
+          type: integer
+          format: int64
+          example: 1
+        rule_id:
+          type: integer
+          format: int64
+          nullable: true
+          example: 2
+        rule_name:
+          type: string
+          example: CPU > 90%
+        node_id:
+          type: integer
+          format: int64
+          nullable: true
+          example: 1
+        node_name:
+          type: string
+          example: edge-1
+        mode:
+          $ref: "#/components/schemas/AlertMuteMode"
+        muted_until:
+          type: string
+          format: date-time
+          nullable: true
+          example: "2026-01-01T01:10:00Z"
+        reason:
+          type: string
+          example: planned maintenance
+        created_by:
+          type: string
+          example: admin
+        created_at:
+          type: string
+          format: date-time
+          example: "2026-01-01T00:10:00Z"
+
+    AlertMuteListResponse:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/AlertMuteDTO"
+
+    CreateAlertMuteRequest:
+      type: object
+      additionalProperties: false
+      required: [preset]
+      properties:
+        rule_id:
+          type: integer
+          format: int64
+          minimum: 1
+          nullable: true
+          example: 2
+        node_id:
+          type: integer
+          format: int64
+          minimum: 1
+          nullable: true
+          example: 1
+        preset:
+          $ref: "#/components/schemas/AlertMutePreset"
+        duration_sec:
+          type: integer
+          minimum: 1
+          maximum: 2592000
+          nullable: true
+          description: Required (mutually exclusive with `until`) when `preset` is `custom`.
+        until:
+          type: string
+          format: date-time
+          nullable: true
+          description: Required (mutually exclusive with `duration_sec`) when `preset` is `custom`.
+        reason:
+          type: string
+          maxLength: 256
+          example: planned maintenance
+
+    SecurityWebhookEventRequest:
+      type: object
+      additionalProperties: false
+      required: [event_type]
+      description: Payload for `POST /api/v1/alerts/webhook/security` (at least one of `host` or `node` is required).
+      properties:
+        event_type:
+          type: string
+          minLength: 1
+          maxLength: 64
+          pattern: "^[A-Za-z0-9._:-]{1,64}$"
+          example: ssh_login
+        host:
+          type: string
+          maxLength: 128
+          example: edge-1.example.com
+        node:
+          type: string
+          maxLength: 128
+          example: edge-1
+        username:
+          type: string
+          maxLength: 64
+          example: ops
+        remote_ip:
+          type: string
+          example: "198.51.100.42"
+        severity:
+          $ref: "#/components/schemas/AlertSeverity"
+        message:
+          type: string
+          maxLength: 512
+          example: SSH login accepted for ops from 198.51.100.42
+        meta:
+          type: object
+          additionalProperties:
+            type: string
+          example:
+            service: sshd
+
+    SecurityWebhookEventResponse:
+      type: object
+      required: [ok, event_id, muted]
+      properties:
+        ok:
+          type: boolean
+          example: true
+        event_id:
+          type: integer
+          format: int64
+          example: 42
+        muted:
+          type: boolean
+          example: false
+
+    SecurityWebhookStatusDTO:
+      type: object
+      required:
+        - enabled
+        - endpoint_path
+        - auth_header
+        - rate_limit_per_min
+        - max_body_bytes
+      properties:
+        enabled:
+          type: boolean
+          example: false
+        endpoint_path:
+          type: string
+          example: /api/v1/alerts/webhook/security
+        auth_header:
+          type: string
+          example: "Authorization: Bearer <token> or X-Waygate-Webhook-Token"
+        rate_limit_per_min:
+          type: integer
+          minimum: 1
+          example: 30
+        max_body_bytes:
+          type: integer
+          minimum: 1
+          example: 16384
 
     # -------------------------------------------------------------------------
     # Gateways & Probes Shared Schemas
