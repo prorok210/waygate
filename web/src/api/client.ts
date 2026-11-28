@@ -3,6 +3,9 @@ import type {
   AdminCreateInput,
   AdminResetPasswordInput,
   AlertEventDTO,
+  AlertEventSource,
+  AlertEventState,
+  AlertMuteDTO,
   AlertRuleDTO,
   AlertRuleInput,
   AuditFilterParams,
@@ -14,6 +17,7 @@ import type {
   ChainProbeResultDTO,
   ChangePasswordInput,
   ChangePasswordResponse,
+  CreateAlertMuteRequest,
   ErrorEnvelope,
   GatewayCreateInput,
   GatewayDTO,
@@ -49,6 +53,7 @@ import type {
   ProviderDescriptorDTO,
   RealityKeypairDTO,
   RevokeOtherSessionsResponse,
+  SecurityWebhookStatusDTO,
   SessionInfoDTO,
   SubscriptionCreateInput,
   SubscriptionDTO,
@@ -490,15 +495,36 @@ export class WaygateApiClient {
   }
 
   listAlertEvents(params?: {
-    state?: string;
+    state?: AlertEventState;
+    source?: AlertEventSource;
     limit?: number;
   }): Promise<ListEnvelope<AlertEventDTO>> {
     return this.request<ListEnvelope<AlertEventDTO>>(
       "GET",
       `/api/v1/alerts/events${buildQuery({
         state: params?.state,
+        source: params?.source,
         limit: params?.limit
       })}`
+    );
+  }
+
+  listAlertMutes(): Promise<ListEnvelope<AlertMuteDTO>> {
+    return this.request<ListEnvelope<AlertMuteDTO>>("GET", "/api/v1/alerts/mutes");
+  }
+
+  createAlertMute(input: CreateAlertMuteRequest): Promise<AlertMuteDTO> {
+    return this.request<AlertMuteDTO>("POST", "/api/v1/alerts/mutes", input);
+  }
+
+  deleteAlertMute(id: number): Promise<OkResponse> {
+    return this.request<OkResponse>("DELETE", `/api/v1/alerts/mutes/${id}`);
+  }
+
+  getSecurityWebhookStatus(): Promise<SecurityWebhookStatusDTO> {
+    return this.request<SecurityWebhookStatusDTO>(
+      "GET",
+      "/api/v1/alerts/webhook/security/status"
     );
   }
 

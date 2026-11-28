@@ -4,6 +4,7 @@ import type { AdminDTO, HealthResponse } from "./api/types";
 import { LoginScreen } from "./components/AuthViews";
 import {
   ActivityIcon,
+  AlertIcon,
   ClipboardListIcon,
   DashboardIcon,
   GlobeIcon,
@@ -33,6 +34,9 @@ import {
 
 export type { NavTab };
 
+const AlertsPage = lazy(() =>
+  import("./pages/AlertsPage").then((m) => ({ default: m.AlertsPage }))
+);
 const AuditLogPage = lazy(() =>
   import("./pages/AuditLogPage").then((m) => ({ default: m.AuditLogPage }))
 );
@@ -70,6 +74,7 @@ export interface AppProps {
   initialTheme?: ThemeMode;
   initialLang?: Lang;
   initialSidebarCollapsed?: boolean;
+  initialAlertsCount?: number;
 }
 
 interface NavGroup {
@@ -82,7 +87,8 @@ const NAV_GROUPS: NavGroup[] = [
     id: "overview",
     items: [
       { id: "dashboard", labelKey: "nav.dashboard", icon: <DashboardIcon size={17} /> },
-      { id: "monitoring", labelKey: "nav.monitoring", icon: <ActivityIcon size={17} /> }
+      { id: "monitoring", labelKey: "nav.monitoring", icon: <ActivityIcon size={17} /> },
+      { id: "alerts", labelKey: "nav.alerts", icon: <AlertIcon size={17} /> }
     ]
   },
   {
@@ -107,6 +113,7 @@ const NAV_GROUPS: NavGroup[] = [
 const PAGE_TITLE_KEYS: Record<NavTab, I18nKey> = {
   dashboard: "pageTitles.dashboard",
   monitoring: "pageTitles.monitoring",
+  alerts: "pageTitles.alerts",
   users: "pageTitles.users",
   nodes: "pageTitles.nodes",
   gateways: "pageTitles.gateways",
@@ -194,7 +201,7 @@ function AppSidebar({
                 >
                   <span className="wg-nav-icon">{item.icon}</span>
                   <span className="wg-nav-label">{label}</span>
-                  {item.id === "monitoring" && activeAlertsCount > 0 ? (
+                  {item.id === "alerts" && activeAlertsCount > 0 ? (
                     <span className="wg-nav-pill">{activeAlertsCount}</span>
                   ) : null}
                 </button>
@@ -398,6 +405,7 @@ function AppMainContent({
             onAlertCountChange={onSetAlertsCount}
             onNavigate={{
               toMonitoring: () => onSelectTab("monitoring"),
+              toAlerts: () => onSelectTab("alerts"),
               toUsers: () => onSelectTab("users"),
               toChains: () => onSelectTab("chains"),
               toNodes: () => onSelectTab("nodes"),
@@ -410,6 +418,9 @@ function AppMainContent({
         ) : null}
         {activeTab === "monitoring" ? (
           <MonitoringPage api={api} onAlertCountChange={onSetAlertsCount} />
+        ) : null}
+        {activeTab === "alerts" ? (
+          <AlertsPage api={api} onAlertCountChange={onSetAlertsCount} />
         ) : null}
         {activeTab === "users" ? <UsersPage api={api} /> : null}
         {activeTab === "nodes" ? <NodesPage api={api} /> : null}
@@ -464,6 +475,50 @@ function useHashRouteSync(
   }, [onSelectTab, onSelectSettingsTab]);
 }
 
+function useAlertsCountBootstrap(
+  api: WaygateApiClient,
+  isAuthenticated: boolean,
+  initialAlertsCount: number | undefined,
+  onSetAlertsCount: (count: number) => void
+) {
+  useEffect(() => {
+    if (!isAuthenticated) {
+      onSetAlertsCount(0);
+      return;
+    }
+    if (initialAlertsCount !== undefined) {
+      return;
+    }
+    let cancelled = false;
+    void api
+      .getMetricsSummary()
+      .then((res) => {
+        if (!cancelled && typeof res?.active_alerts_count === "number") {
+          onSetAlertsCount(res.active_alerts_count);
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [api, initialAlertsCount, isAuthenticated, onSetAlertsCount]);
+}
+
+function useEscapeDrawerClose(drawerOpen: boolean, onClose: () => void) {
+  useEffect(() => {
+    if (!drawerOpen || typeof window === "undefined") {
+      return;
+    }
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        onClose();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [drawerOpen, onClose]);
+}
+
 function AppShell({
   api = defaultApiClient,
   initialAdmin = null,
@@ -471,7 +526,8 @@ function AppShell({
   initialTab,
   initialSettingsTab,
   initialTheme,
-  initialSidebarCollapsed
+  initialSidebarCollapsed,
+  initialAlertsCount
 }: AppProps) {
   const [activeTab, setActiveTab] = useState<NavTab>(
     () => initialTab ?? parseRouteHash().tab ?? "dashboard"
@@ -483,11 +539,19 @@ function AppShell({
   const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(
     () => initialSidebarCollapsed ?? detectSidebarCollapsed()
   );
-  const [activeAlertsCount, setActiveAlertsCount] = useState(0);
+  const [activeAlertsCount, setActiveAlertsCount] = useState(() => initialAlertsCount ?? 0);
   const [theme, setTheme] = useState<ThemeMode>(() => initialTheme ?? detectInitialTheme());
 
   const handleUnauthorized = useCallback(() => setDrawerOpen(false), []);
   const session = useAppSession(api, initialAdmin, initialAuthChecked, handleUnauthorized);
+
+  useAlertsCountBootstrap(
+    api,
+    session.admin !== null,
+    initialAlertsCount,
+    setActiveAlertsCount
+  );
+  useEscapeDrawerClose(drawerOpen, handleUnauthorized);
 
   useEffect(() => {
     applyTheme(theme);
@@ -500,19 +564,6 @@ function AppShell({
     setActiveTab,
     setSettingsTab
   );
-
-  useEffect(() => {
-    if (!drawerOpen || typeof window === "undefined") {
-      return;
-    }
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        setDrawerOpen(false);
-      }
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [drawerOpen]);
 
   function toggleTheme() {
     setTheme((prev) => (prev === "dark" ? "light" : "dark"));
