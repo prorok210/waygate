@@ -47,7 +47,7 @@ tags:
   - name: Gateways
     description: Standalone external proxy gateways (`vless`, `vmess`, `trojan`, `shadowsocks`, `socks`, `http`, `wireguard`) with isolated node probing.
   - name: Chains
-    description: Multi-hop proxy routing chains (1..4 hops over IPv4, IPv6, or wg0) with fail-closed cluster reconciliation and edge probing.
+    description: Multi-hop proxy routing chains (1..16 polymorphic node and external gateway hops over IPv4, IPv6, wg0, or auto) with fail-closed cluster reconciliation and stepwise probing.
   - name: IP Management
     description: Public IPv4/IPv6 health probes and resumable fail-closed IP rotations.
   - name: Providers
@@ -3019,6 +3019,14 @@ components:
       type: string
       enum: ["ipv4", "ipv6", "wg0"]
 
+    ChainHopKind:
+      type: string
+      enum: ["node", "gateway"]
+
+    ChainHopTransitFamily:
+      type: string
+      enum: ["ipv4", "ipv6", "wg0", "auto"]
+
     ChainEgressMode:
       type: string
       enum: ["direct", "gateway", "blackhole"]
@@ -5741,7 +5749,16 @@ components:
 
     ChainHopDTO:
       type: object
-      required: [id, hop_order, node_id, node_name, transit_family, transit_uuid]
+      required:
+        - id
+        - hop_order
+        - kind
+        - node_id
+        - node_name
+        - gateway_id
+        - gateway_name
+        - transit_family
+        - transit_uuid
       properties:
         id:
           type: integer
@@ -5750,17 +5767,28 @@ components:
         hop_order:
           type: integer
           minimum: 0
-          maximum: 3
+          maximum: 15
           example: 0
+        kind:
+          $ref: "#/components/schemas/ChainHopKind"
         node_id:
           type: integer
           format: int64
+          nullable: true
           example: 1
         node_name:
           type: string
           example: relay-1
+        gateway_id:
+          type: integer
+          format: int64
+          nullable: true
+          example: null
+        gateway_name:
+          type: string
+          example: ""
         transit_family:
-          $ref: "#/components/schemas/TransitFamily"
+          $ref: "#/components/schemas/ChainHopTransitFamily"
         transit_uuid:
           type: string
           example: ""
@@ -5768,18 +5796,25 @@ components:
     ChainHopInput:
       type: object
       additionalProperties: false
-      required: [node_id]
       properties:
         hop_order:
           type: integer
           minimum: 0
-          maximum: 3
+          maximum: 15
+        kind:
+          $ref: "#/components/schemas/ChainHopKind"
         node_id:
           type: integer
           format: int64
+          nullable: true
+          minimum: 1
+        gateway_id:
+          type: integer
+          format: int64
+          nullable: true
           minimum: 1
         transit_family:
-          $ref: "#/components/schemas/TransitFamily"
+          $ref: "#/components/schemas/ChainHopTransitFamily"
         transit_uuid:
           type: string
 
@@ -5871,7 +5906,7 @@ components:
         hops:
           type: array
           minItems: 1
-          maxItems: 4
+          maxItems: 16
           items:
             $ref: "#/components/schemas/ChainHopInput"
 
@@ -5901,7 +5936,7 @@ components:
         hops:
           type: array
           minItems: 1
-          maxItems: 4
+          maxItems: 16
           items:
             $ref: "#/components/schemas/ChainHopInput"
 
@@ -5916,10 +5951,16 @@ components:
       type: object
       required:
         - hop_order
+        - from_kind
+        - to_kind
         - from_node_id
+        - from_gateway_id
         - from_node_name
+        - from_gateway_name
         - to_node_id
+        - to_gateway_id
         - to_node_name
+        - to_gateway_name
         - transit_family
         - target
         - ok
@@ -5927,18 +5968,45 @@ components:
       properties:
         hop_order:
           type: integer
+        from_kind:
+          $ref: "#/components/schemas/ChainHopKind"
+        to_kind:
+          $ref: "#/components/schemas/ChainHopKind"
         from_node_id:
           type: integer
           format: int64
+          nullable: true
+        from_gateway_id:
+          type: integer
+          format: int64
+          nullable: true
         from_node_name:
           type: string
+          nullable: true
+        from_gateway_name:
+          type: string
+          nullable: true
         to_node_id:
           type: integer
           format: int64
+          nullable: true
+        to_gateway_id:
+          type: integer
+          format: int64
+          nullable: true
         to_node_name:
           type: string
+          nullable: true
+        to_gateway_name:
+          type: string
+          nullable: true
+        via_gateway_id:
+          type: integer
+          format: int64
+        via_gateway_name:
+          type: string
         transit_family:
-          $ref: "#/components/schemas/TransitFamily"
+          $ref: "#/components/schemas/ChainHopTransitFamily"
         target:
           type: string
         ok:

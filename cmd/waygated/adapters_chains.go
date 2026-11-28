@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net"
 	"net/netip"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -382,6 +383,20 @@ func (c *chainServiceAdapter) rollbackDeletedChain(ctx context.Context, prev *st
 	return nil
 }
 
+type resolvedProbeHop struct {
+	hop          store.ChainHop
+	node         store.Node
+	gw           store.ExternalGateway
+	parsed       *upstream.ParsedUpstream
+	outboundJSON json.RawMessage
+}
+
+type chainProbeUpstreamContext struct {
+	validURL         string
+	egressGW         *store.ExternalGateway
+	egressGWOutbound json.RawMessage
+}
+
 func (c *chainServiceAdapter) ProbeChain(ctx context.Context, actor string, id int64, probeURL string) (*server.ChainProbeResult, error) {
 	if c.syncer == nil {
 		return nil, errors.New("chain probe syncer is not configured")
@@ -390,38 +405,204 @@ func (c *chainServiceAdapter) ProbeChain(ctx context.Context, actor string, id i
 	if err != nil {
 		return nil, err
 	}
-	nodes, err := c.loadValidatedHopNodes(ctx, ch, true)
+
+	resolved, needsUpstream, err := c.loadResolvedProbeHops(ctx, ch)
 	if err != nil {
 		return nil, err
+	}
+
+	var upCtx chainProbeUpstreamContext
+	if needsUpstream {
+		upCtx, err = c.prepareChainProbeUpstream(ctx, ch, resolved, probeURL)
+		if err != nil {
+			return nil, err
+		}
 	}
 
 	res := &server.ChainProbeResult{
 		ChainID: ch.ID,
 		OK:      true,
-		Hops:    make([]server.ChainHopProbeResult, 0, max(0, len(ch.Hops)-1)),
+		Hops:    make([]server.ChainHopProbeResult, 0, max(0, len(resolved)-1)),
 	}
-	c.probeTransitEdges(ctx, ch, nodes, res)
-	if err := c.probeChainGateway(ctx, ch, nodes[len(nodes)-1], probeURL, res); err != nil {
-		return nil, err
+
+	anchorNode, pendingGWs, gwSegmentFailed := c.probeStepwiseTransitions(ctx, resolved, upCtx.validURL, res)
+	if ch.EgressMode == xray.ChainModeGateway && upCtx.egressGW != nil {
+		c.probeChainEgressGateway(ctx, anchorNode, upCtx.egressGW, upCtx.egressGWOutbound, pendingGWs, gwSegmentFailed, upCtx.validURL, res)
 	}
 
 	c.recordAudit(ctx, actor, "chain.probe", id, map[string]any{
 		"ok":          res.OK,
 		"egress_mode": ch.EgressMode,
-		"hop_count":   len(ch.Hops),
+		"hop_count":   len(resolved),
 	})
 	return res, nil
 }
 
-func (c *chainServiceAdapter) probeTransitEdges(ctx context.Context, ch *store.Chain, nodes []store.Node, res *server.ChainProbeResult) {
-	for i := 0; i < len(ch.Hops)-1; i++ {
-		from := nodes[i]
-		to := nodes[i+1]
-		tf := strings.ToLower(strings.TrimSpace(ch.Hops[i+1].TransitFamily))
-		if tf == "" {
-			tf = xray.TransitFamilyIPv4
+func (c *chainServiceAdapter) prepareChainProbeUpstream(
+	ctx context.Context,
+	ch *store.Chain,
+	resolved []resolvedProbeHop,
+	probeURL string,
+) (chainProbeUpstreamContext, error) {
+	if c.cipher == nil {
+		return chainProbeUpstreamContext{}, fmt.Errorf("%w: encryption key is not configured", upstream.ErrInvalidConfig)
+	}
+	valOpts, err := buildGatewayValidateOpts(ctx, c.store, c.resolveIPs)
+	if err != nil {
+		return chainProbeUpstreamContext{}, err
+	}
+	validURL, err := upstream.ValidateProbeURL(effectiveProbeURL(probeURL, c.defaultProbeURL), valOpts)
+	if err != nil {
+		return chainProbeUpstreamContext{}, err
+	}
+	for i := range resolved {
+		if !resolved[i].hop.IsGateway() {
+			continue
 		}
-		edge := c.probeSingleTransitEdge(ctx, ch.Hops[i+1].HopOrder, from, to, tf)
+		tag := fmt.Sprintf("gw-c%d-h%d", ch.ID, resolved[i].hop.HopOrder)
+		parsed, outboundJSON, dErr := decryptAndBuildGatewayOutbound(c.cipher, resolved[i].gw, tag, valOpts)
+		if dErr != nil {
+			return chainProbeUpstreamContext{}, dErr
+		}
+		resolved[i].parsed = parsed
+		resolved[i].outboundJSON = outboundJSON
+	}
+	upCtx := chainProbeUpstreamContext{validURL: validURL}
+	if ch.EgressMode == xray.ChainModeGateway {
+		if ch.GatewayID == nil || *ch.GatewayID <= 0 {
+			return chainProbeUpstreamContext{}, fmt.Errorf("%w: gateway_id > 0 is required for gateway chain probe", store.ErrInvalidInput)
+		}
+		gw, gErr := c.store.GetExternalGatewayByID(ctx, *ch.GatewayID)
+		if gErr != nil {
+			if errors.Is(gErr, store.ErrNotFound) {
+				return chainProbeUpstreamContext{}, fmt.Errorf("%w: external gateway %d not found", store.ErrInvalidInput, *ch.GatewayID)
+			}
+			return chainProbeUpstreamContext{}, gErr
+		}
+		_, outboundJSON, dErr := decryptAndBuildGatewayOutbound(c.cipher, *gw, fmt.Sprintf("egress-c%d", ch.ID), valOpts)
+		if dErr != nil {
+			return chainProbeUpstreamContext{}, dErr
+		}
+		upCtx.egressGW = gw
+		upCtx.egressGWOutbound = outboundJSON
+	}
+	return upCtx, nil
+}
+
+func (c *chainServiceAdapter) loadResolvedProbeHops(ctx context.Context, ch *store.Chain) ([]resolvedProbeHop, bool, error) {
+	if len(ch.Hops) < 1 {
+		return nil, false, fmt.Errorf("%w: chain has no hops", store.ErrInvalidInput)
+	}
+	hops := make([]store.ChainHop, len(ch.Hops))
+	copy(hops, ch.Hops)
+	sort.Slice(hops, func(i, j int) bool {
+		return hops[i].HopOrder < hops[j].HopOrder
+	})
+	if !hops[0].IsNode() || hops[0].NodeIDValue() <= 0 {
+		return nil, false, fmt.Errorf("%w: hop 0 must be a managed node", store.ErrInvalidInput)
+	}
+
+	resolved := make([]resolvedProbeHop, len(hops))
+	needsUpstream := ch.EgressMode == xray.ChainModeGateway
+	for i, h := range hops {
+		if h.IsGateway() {
+			needsUpstream = true
+			gwID := h.GatewayIDValue()
+			if gwID <= 0 {
+				return nil, false, fmt.Errorf("%w: hop %d gateway_id > 0 is required", store.ErrInvalidInput, h.HopOrder)
+			}
+			gw, err := c.store.GetExternalGatewayByID(ctx, gwID)
+			if err != nil {
+				if errors.Is(err, store.ErrNotFound) {
+					return nil, false, fmt.Errorf("%w: external gateway %d not found", store.ErrInvalidInput, gwID)
+				}
+				return nil, false, err
+			}
+			resolved[i] = resolvedProbeHop{hop: h, gw: *gw}
+			continue
+		}
+		nodeID := h.NodeIDValue()
+		if nodeID <= 0 {
+			return nil, false, fmt.Errorf("%w: hop %d node_id > 0 is required", store.ErrInvalidInput, h.HopOrder)
+		}
+		n, err := c.store.GetNodeByID(ctx, nodeID)
+		if err != nil {
+			if errors.Is(err, store.ErrNotFound) {
+				return nil, false, fmt.Errorf("%w: hop %d references unknown node %d", store.ErrInvalidInput, h.HopOrder, nodeID)
+			}
+			return nil, false, err
+		}
+		if !n.Enabled {
+			return nil, false, fmt.Errorf("%w: hop %d node %q is disabled", store.ErrInvalidInput, h.HopOrder, n.Name)
+		}
+		resolved[i] = resolvedProbeHop{hop: h, node: *n}
+	}
+	return resolved, needsUpstream, nil
+}
+
+func decryptAndBuildGatewayOutbound(
+	cipher auth.Cipher,
+	gw store.ExternalGateway,
+	outboundTag string,
+	valOpts upstream.ValidateOptions,
+) (*upstream.ParsedUpstream, json.RawMessage, error) {
+	plainCfg, err := cipher.DecryptString(gw.ConfigEnc)
+	if err != nil {
+		return nil, nil, fmt.Errorf("decrypt external gateway %d: %w", gw.ID, err)
+	}
+	parsed, err := upstream.ParseNormalized(plainCfg, valOpts)
+	if err != nil {
+		return nil, nil, err
+	}
+	outboundJSON, err := parsed.BuildXrayOutbound(outboundTag)
+	if err != nil {
+		return nil, nil, err
+	}
+	return parsed, outboundJSON, nil
+}
+
+func (c *chainServiceAdapter) probeStepwiseTransitions(
+	ctx context.Context,
+	resolved []resolvedProbeHop,
+	validURL string,
+	res *server.ChainProbeResult,
+) (store.Node, []json.RawMessage, bool) {
+	anchorNode := resolved[0].node
+	var pendingGWs []json.RawMessage
+	gwSegmentFailed := false
+
+	for i := 0; i < len(resolved)-1; i++ {
+		from := resolved[i]
+		to := resolved[i+1]
+
+		var edge server.ChainHopProbeResult
+		switch {
+		case from.hop.IsNode() && to.hop.IsNode():
+			tf := normalizedNodeTransitFamily(to.hop.TransitFamily)
+			edge = c.probeSingleTransitEdgeWithDialers(ctx, to.hop.HopOrder, anchorNode, from, to, tf, nil)
+			anchorNode = to.node
+			pendingGWs = nil
+			gwSegmentFailed = false
+
+		case from.hop.IsNode() && to.hop.IsGateway():
+			var failed bool
+			edge, failed = c.probeGatewayHopTransition(ctx, anchorNode.ID, from, to, nil, false, validURL)
+			gwSegmentFailed = failed
+			pendingGWs = append(pendingGWs, to.outboundJSON)
+
+		case from.hop.IsGateway() && to.hop.IsGateway():
+			var failed bool
+			edge, failed = c.probeGatewayHopTransition(ctx, anchorNode.ID, from, to, pendingGWs, gwSegmentFailed, validURL)
+			gwSegmentFailed = failed
+			pendingGWs = append(pendingGWs, to.outboundJSON)
+
+		case from.hop.IsGateway() && to.hop.IsNode():
+			edge = c.probeGatewayToNodeTransition(ctx, anchorNode, from, to, pendingGWs, gwSegmentFailed)
+			anchorNode = to.node
+			pendingGWs = nil
+			gwSegmentFailed = false
+		}
+
 		if !edge.OK {
 			res.OK = false
 			if res.Error == "" && edge.Error != "" {
@@ -430,26 +611,97 @@ func (c *chainServiceAdapter) probeTransitEdges(ctx context.Context, ch *store.C
 		}
 		res.Hops = append(res.Hops, edge)
 	}
+	return anchorNode, pendingGWs, gwSegmentFailed
 }
 
-func (c *chainServiceAdapter) probeSingleTransitEdge(ctx context.Context, hopOrder int, from, to store.Node, tf string) server.ChainHopProbeResult {
-	port := to.TransitPort
-	if port <= 0 {
-		port = xray.DefaultTransitPort
+func (c *chainServiceAdapter) probeGatewayHopTransition(
+	ctx context.Context,
+	anchorNodeID int64,
+	from resolvedProbeHop,
+	to resolvedProbeHop,
+	pendingGWs []json.RawMessage,
+	gwSegmentFailed bool,
+	validURL string,
+) (server.ChainHopProbeResult, bool) {
+	edge := newTransitionProbeResult(to.hop.HopOrder, from, to, xray.TransitFamilyAuto)
+	if from.hop.IsGateway() {
+		edge.ViaGatewayID = probeInt64Ptr(from.gw.ID)
+		edge.ViaGatewayName = from.gw.Name
 	}
-	edge := server.ChainHopProbeResult{
-		HopOrder:      hopOrder,
-		FromNodeID:    from.ID,
-		FromNodeName:  from.Name,
-		ToNodeID:      to.ID,
-		ToNodeName:    to.Name,
-		TransitFamily: tf,
+	edge.Target = formatGatewayTarget(to.parsed.Summary)
+	if gwSegmentFailed {
+		edge.OK = false
+		edge.Skipped = true
+		edge.Error = "skipped: previous gateway hop failed"
+		return edge, true
 	}
+	gwRes, pErr := c.probeGatewayOutboundWithDialers(ctx, anchorNodeID, to.outboundJSON, pendingGWs, validURL)
+	if pErr != nil {
+		edge.OK = false
+		edge.Error = sanitizeShortError(pErr.Error())
+		return edge, true
+	}
+	edge.OK = gwRes.OK
+	edge.RTTMs = gwRes.RTTMs
+	edge.Error = gwRes.Error
+	if !gwRes.OK {
+		return edge, true
+	}
+	_ = c.store.UpdateExternalGatewayProbe(ctx, to.gw.ID, gwRes.OK, gwRes.RTTMs, gwRes.EgressIP, gwRes.ProbedAt, gwRes.Error)
+	return edge, false
+}
+
+func (c *chainServiceAdapter) probeGatewayToNodeTransition(
+	ctx context.Context,
+	anchorNode store.Node,
+	from resolvedProbeHop,
+	to resolvedProbeHop,
+	pendingGWs []json.RawMessage,
+	gwSegmentFailed bool,
+) server.ChainHopProbeResult {
+	tf := normalizedNodeTransitFamily(to.hop.TransitFamily)
+	switch {
+	case tf == xray.TransitFamilyWG0:
+		edge := newTransitionProbeResult(to.hop.HopOrder, from, to, tf)
+		edge.ViaGatewayID = probeInt64Ptr(from.gw.ID)
+		edge.ViaGatewayName = from.gw.Name
+		edge.Target = formatNodeTransitTarget(to.node, tf)
+		edge.OK = false
+		edge.Error = "wg0 transit cannot follow a gateway hop"
+		return edge
+	case gwSegmentFailed:
+		edge := newTransitionProbeResult(to.hop.HopOrder, from, to, tf)
+		edge.ViaGatewayID = probeInt64Ptr(from.gw.ID)
+		edge.ViaGatewayName = from.gw.Name
+		edge.Target = formatNodeTransitTarget(to.node, tf)
+		edge.OK = false
+		edge.Skipped = true
+		edge.Error = "skipped: previous gateway hop failed"
+		return edge
+	default:
+		edge := c.probeSingleTransitEdgeWithDialers(ctx, to.hop.HopOrder, anchorNode, from, to, tf, pendingGWs)
+		edge.ViaGatewayID = probeInt64Ptr(from.gw.ID)
+		edge.ViaGatewayName = from.gw.Name
+		return edge
+	}
+}
+
+func (c *chainServiceAdapter) probeSingleTransitEdgeWithDialers(
+	ctx context.Context,
+	hopOrder int,
+	anchorNode store.Node,
+	from resolvedProbeHop,
+	to resolvedProbeHop,
+	tf string,
+	dialers []json.RawMessage,
+) server.ChainHopProbeResult {
+	port := effectiveNodeTransitPort(to.node)
+	edge := newTransitionProbeResult(hopOrder, from, to, tf)
 	if tf == xray.TransitFamilyWG0 {
-		edge.Target = net.JoinHostPort(to.WGIP, strconv.Itoa(port))
-		if strings.TrimSpace(to.WGIP) == "" {
+		edge.Target = net.JoinHostPort(to.node.WGIP, strconv.Itoa(port))
+		if strings.TrimSpace(to.node.WGIP) == "" {
 			edge.OK = false
-			edge.Error = fmt.Sprintf("node %q has no wg_ip for wg0 transit", to.Name)
+			edge.Error = fmt.Sprintf("node %q has no wg_ip for wg0 transit", to.node.Name)
 			return edge
 		}
 		edge.OK = true
@@ -457,18 +709,18 @@ func (c *chainServiceAdapter) probeSingleTransitEdge(ctx context.Context, hopOrd
 		return edge
 	}
 
-	targetIP := strings.TrimSpace(to.PublicIPv4)
+	targetIP := strings.TrimSpace(to.node.PublicIPv4)
 	if tf == xray.TransitFamilyIPv6 {
-		targetIP = strings.TrimSpace(to.PublicIPv6)
+		targetIP = strings.TrimSpace(to.node.PublicIPv6)
 	}
 	edge.Target = net.JoinHostPort(targetIP, strconv.Itoa(port))
 	if targetIP == "" {
 		edge.OK = false
-		edge.Error = fmt.Sprintf("node %q has no %s address for transit", to.Name, tf)
+		edge.Error = fmt.Sprintf("node %q has no %s address for transit", to.node.Name, tf)
 		return edge
 	}
 
-	resp, err := c.syncer.ProbeTransitEdge(ctx, from, targetIP, port, strings.TrimSpace(to.RealitySNI))
+	resp, err := c.syncer.ProbeTransitEdgeWithDialers(ctx, anchorNode, targetIP, port, strings.TrimSpace(to.node.RealitySNI), dialers)
 	if err != nil {
 		edge.OK = false
 		edge.Error = sanitizeShortError(err.Error())
@@ -477,32 +729,64 @@ func (c *chainServiceAdapter) probeSingleTransitEdge(ctx context.Context, hopOrd
 	edge.OK = resp.OK
 	edge.RTTMs = resp.RTTMs
 	edge.Error = sanitizeShortError(resp.Error)
+	if !edge.OK && edge.Error == "" {
+		edge.Error = "probe reported failure"
+	}
 	return edge
 }
 
-func (c *chainServiceAdapter) probeChainGateway(ctx context.Context, ch *store.Chain, finalNode store.Node, probeURL string, res *server.ChainProbeResult) error {
-	if ch.EgressMode != xray.ChainModeGateway {
-		return nil
-	}
-	if ch.GatewayID == nil || *ch.GatewayID <= 0 {
-		return fmt.Errorf("%w: gateway_id > 0 is required for gateway chain probe", store.ErrInvalidInput)
-	}
-	gw, err := c.store.GetExternalGatewayByID(ctx, *ch.GatewayID)
+func (c *chainServiceAdapter) probeGatewayOutboundWithDialers(
+	ctx context.Context,
+	nodeID int64,
+	outboundJSON json.RawMessage,
+	dialerChainJSON []json.RawMessage,
+	validURL string,
+) (upstream.ProbeResult, error) {
+	timeout := c.effectiveProbeTimeout()
+	probeCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	resp, err := c.syncer.ProbeUpstreamOnNodeWithDialers(probeCtx, nodeID, outboundJSON, dialerChainJSON, validURL, timeout)
 	if err != nil {
-		if errors.Is(err, store.ErrNotFound) {
-			return fmt.Errorf("%w: external gateway %d not found", store.ErrInvalidInput, *ch.GatewayID)
-		}
-		return err
+		return upstream.ProbeResult{}, err
 	}
-	gwRes, _, pErr := probeGatewayThroughNode(
-		ctx, c.store, c.cipher, c.syncer, c.resolveIPs, gw,
-		finalNode.ID, effectiveProbeURL(probeURL, c.defaultProbeURL),
-		c.effectiveProbeTimeout(), fmt.Sprintf("egress-c%d", ch.ID), c.currentTime(),
-	)
-	if pErr != nil {
-		if errors.Is(pErr, store.ErrInvalidInput) || isGatewayConfigErr(pErr) {
-			return pErr
+	res := upstream.ProbeResult{
+		OK:       resp.OK,
+		RTTMs:    max(resp.RTTMs, 0),
+		EgressIP: sanitizeProbeEgressIP(resp.EgressIP),
+		Error:    sanitizeShortError(resp.Error),
+		ProbedAt: c.currentTime(),
+	}
+	if !res.OK && res.Error == "" {
+		res.Error = "probe reported failure"
+	}
+	return res, nil
+}
+
+func (c *chainServiceAdapter) probeChainEgressGateway(
+	ctx context.Context,
+	anchorNode store.Node,
+	gw *store.ExternalGateway,
+	egressOutbound json.RawMessage,
+	pendingGWs []json.RawMessage,
+	gwSegmentFailed bool,
+	validURL string,
+	res *server.ChainProbeResult,
+) {
+	if len(pendingGWs) > 0 && gwSegmentFailed {
+		failed := upstream.ProbeResult{
+			OK:       false,
+			Error:    "skipped: previous gateway hop failed",
+			ProbedAt: c.currentTime(),
 		}
+		res.GatewayProbe = &failed
+		res.OK = false
+		if res.Error == "" {
+			res.Error = failed.Error
+		}
+		return
+	}
+	gwRes, pErr := c.probeGatewayOutboundWithDialers(ctx, anchorNode.ID, egressOutbound, pendingGWs, validURL)
+	if pErr != nil {
 		failed := upstream.ProbeResult{
 			OK:       false,
 			Error:    sanitizeShortError(pErr.Error()),
@@ -513,7 +797,7 @@ func (c *chainServiceAdapter) probeChainGateway(ctx context.Context, ch *store.C
 		if res.Error == "" {
 			res.Error = failed.Error
 		}
-		return nil
+		return
 	}
 	_ = c.store.UpdateExternalGatewayProbe(ctx, gw.ID, gwRes.OK, gwRes.RTTMs, gwRes.EgressIP, gwRes.ProbedAt, gwRes.Error)
 	res.GatewayProbe = &gwRes
@@ -523,97 +807,270 @@ func (c *chainServiceAdapter) probeChainGateway(ctx context.Context, ch *store.C
 			res.Error = gwRes.Error
 		}
 	}
-	return nil
+}
+
+func newTransitionProbeResult(hopOrder int, from, to resolvedProbeHop, tf string) server.ChainHopProbeResult {
+	edge := server.ChainHopProbeResult{
+		HopOrder:      hopOrder,
+		TransitFamily: tf,
+	}
+	if from.hop.IsGateway() {
+		edge.FromKind = store.ChainHopKindGateway
+		edge.FromGatewayID = probeInt64Ptr(from.gw.ID)
+		edge.FromGatewayName = probeStrPtr(from.gw.Name)
+	} else {
+		edge.FromKind = store.ChainHopKindNode
+		edge.FromNodeID = probeInt64Ptr(from.node.ID)
+		edge.FromNodeName = probeStrPtr(from.node.Name)
+	}
+	if to.hop.IsGateway() {
+		edge.ToKind = store.ChainHopKindGateway
+		edge.ToGatewayID = probeInt64Ptr(to.gw.ID)
+		edge.ToGatewayName = probeStrPtr(to.gw.Name)
+	} else {
+		edge.ToKind = store.ChainHopKindNode
+		edge.ToNodeID = probeInt64Ptr(to.node.ID)
+		edge.ToNodeName = probeStrPtr(to.node.Name)
+	}
+	return edge
+}
+
+func normalizedNodeTransitFamily(raw string) string {
+	tf := strings.ToLower(strings.TrimSpace(raw))
+	if tf == "" {
+		return xray.TransitFamilyIPv4
+	}
+	return tf
+}
+
+func effectiveNodeTransitPort(n store.Node) int {
+	if n.TransitPort > 0 {
+		return n.TransitPort
+	}
+	return xray.DefaultTransitPort
+}
+
+func formatNodeTransitTarget(n store.Node, tf string) string {
+	port := strconv.Itoa(effectiveNodeTransitPort(n))
+	switch tf {
+	case xray.TransitFamilyIPv6:
+		return net.JoinHostPort(strings.TrimSpace(n.PublicIPv6), port)
+	case xray.TransitFamilyWG0:
+		return net.JoinHostPort(strings.TrimSpace(n.WGIP), port)
+	default:
+		return net.JoinHostPort(strings.TrimSpace(n.PublicIPv4), port)
+	}
+}
+
+func formatGatewayTarget(summary upstream.Summary) string {
+	if strings.TrimSpace(summary.Host) == "" || summary.Port <= 0 {
+		return ""
+	}
+	return net.JoinHostPort(strings.TrimSpace(summary.Host), strconv.Itoa(summary.Port))
+}
+
+func probeInt64Ptr(v int64) *int64 {
+	return &v
+}
+
+func probeStrPtr(v string) *string {
+	return &v
 }
 
 func (c *chainServiceAdapter) prepareAndValidateChain(ctx context.Context, chain *store.Chain) error {
 	if chain == nil {
 		return fmt.Errorf("%w: chain is required", store.ErrInvalidInput)
 	}
-	if len(chain.Hops) < 1 || len(chain.Hops) > 4 {
-		return fmt.Errorf("%w: hops must contain between 1 and 4 entries", store.ErrInvalidInput)
+	if len(chain.Hops) < 1 || len(chain.Hops) > store.MaxChainHops {
+		return fmt.Errorf("%w: hops must contain between 1 and %d entries", store.ErrInvalidInput, store.MaxChainHops)
 	}
 	if err := c.validateChainGateway(ctx, chain); err != nil {
 		return err
 	}
-	nodes, err := c.loadValidatedHopNodes(ctx, chain, chain.Enabled)
+
+	hops := make([]store.ChainHop, len(chain.Hops))
+	copy(hops, chain.Hops)
+
+	seenNodes := make(map[int64]bool, len(hops))
+	seenGateways := make(map[int64]bool, len(hops))
+	for i := range hops {
+		prevIsGateway := i > 0 && hops[i-1].IsGateway()
+		if err := c.validateAndNormalizeSingleHop(ctx, chain, i, &hops[i], prevIsGateway, seenNodes, seenGateways); err != nil {
+			return err
+		}
+	}
+
+	chain.Hops = hops
+	return nil
+}
+
+func (c *chainServiceAdapter) validateAndNormalizeSingleHop(
+	ctx context.Context,
+	chain *store.Chain,
+	idx int,
+	h *store.ChainHop,
+	prevIsGateway bool,
+	seenNodes map[int64]bool,
+	seenGateways map[int64]bool,
+) error {
+	if h.HopOrder != idx {
+		return fmt.Errorf("%w: hops must have contiguous hop_order 0..%d", store.ErrInvalidInput, len(chain.Hops)-1)
+	}
+	kind, err := resolveChainHopKind(h)
 	if err != nil {
 		return err
 	}
-	for i := range chain.Hops {
-		if err := ensureHopTransitConfig(&chain.Hops[i], nodes, i, chain.Enabled); err != nil {
-			return err
-		}
+	if idx == 0 && kind != store.ChainHopKindNode {
+		return fmt.Errorf("%w: hop 0 must be a managed node", store.ErrInvalidInput)
 	}
-	return nil
+	h.Kind = kind
+	if kind == store.ChainHopKindGateway {
+		return c.validateAndNormalizeGatewayHop(ctx, chain, h, seenGateways)
+	}
+	return c.validateAndNormalizeNodeHop(ctx, chain, idx, h, prevIsGateway, seenNodes)
 }
 
-func (c *chainServiceAdapter) validateChainGateway(ctx context.Context, chain *store.Chain) error {
-	if chain.EgressMode != xray.ChainModeGateway {
-		return nil
+func resolveChainHopKind(h *store.ChainHop) (string, error) {
+	kind := strings.ToLower(strings.TrimSpace(h.Kind))
+	if kind == "" {
+		switch {
+		case h.NodeID != nil && h.GatewayID == nil:
+			return store.ChainHopKindNode, nil
+		case h.GatewayID != nil && h.NodeID == nil:
+			return store.ChainHopKindGateway, nil
+		default:
+			return "", fmt.Errorf("%w: hop %d kind is required", store.ErrInvalidInput, h.HopOrder)
+		}
 	}
-	if chain.GatewayID == nil || *chain.GatewayID <= 0 {
-		return fmt.Errorf("%w: gateway_id > 0 is required when egress_mode is 'gateway'", store.ErrInvalidInput)
+	if kind != store.ChainHopKindNode && kind != store.ChainHopKindGateway {
+		return "", fmt.Errorf("%w: hop %d unsupported kind %q", store.ErrInvalidInput, h.HopOrder, h.Kind)
 	}
-	if _, err := c.store.GetExternalGatewayByID(ctx, *chain.GatewayID); err != nil {
+	return kind, nil
+}
+
+func (c *chainServiceAdapter) validateAndNormalizeGatewayHop(
+	ctx context.Context,
+	chain *store.Chain,
+	h *store.ChainHop,
+	seenGateways map[int64]bool,
+) error {
+	if h.NodeID != nil {
+		return fmt.Errorf("%w: gateway hop %d must not set node_id", store.ErrInvalidInput, h.HopOrder)
+	}
+	if h.GatewayID == nil || *h.GatewayID <= 0 {
+		return fmt.Errorf("%w: gateway hop %d requires gateway_id > 0", store.ErrInvalidInput, h.HopOrder)
+	}
+	gwID := *h.GatewayID
+	if seenGateways[gwID] {
+		return fmt.Errorf("%w: duplicate gateway_id %d in chain hops", store.ErrInvalidInput, gwID)
+	}
+	if chain.EgressMode == xray.ChainModeGateway && chain.GatewayID != nil && *chain.GatewayID == gwID {
+		return fmt.Errorf("%w: hop %d gateway_id %d duplicates chain egress gateway_id", store.ErrInvalidInput, h.HopOrder, gwID)
+	}
+	seenGateways[gwID] = true
+
+	if _, err := c.store.GetExternalGatewayByID(ctx, gwID); err != nil {
 		if errors.Is(err, store.ErrNotFound) {
-			return fmt.Errorf("%w: external gateway %d not found", store.ErrInvalidInput, *chain.GatewayID)
+			return fmt.Errorf("%w: hop %d references unknown gateway %d", store.ErrInvalidInput, h.HopOrder, gwID)
 		}
 		return err
 	}
+	tf := strings.ToLower(strings.TrimSpace(h.TransitFamily))
+	if tf != "" && tf != xray.TransitFamilyAuto {
+		return fmt.Errorf("%w: gateway hop %d transit_family must be 'auto'", store.ErrInvalidInput, h.HopOrder)
+	}
+	h.TransitFamily = xray.TransitFamilyAuto
+	h.TransitUUID = ""
 	return nil
 }
 
-func (c *chainServiceAdapter) loadValidatedHopNodes(ctx context.Context, chain *store.Chain, requireEnabled bool) ([]store.Node, error) {
-	nodes := make([]store.Node, len(chain.Hops))
-	seen := make(map[int64]bool, len(chain.Hops))
-	for i, h := range chain.Hops {
-		if h.HopOrder != i {
-			return nil, fmt.Errorf("%w: hops must have contiguous hop_order 0..%d", store.ErrInvalidInput, len(chain.Hops)-1)
-		}
-		if seen[h.NodeID] {
-			return nil, fmt.Errorf("%w: duplicate node_id %d in chain hops", store.ErrInvalidInput, h.NodeID)
-		}
-		seen[h.NodeID] = true
-
-		n, err := c.store.GetNodeByID(ctx, h.NodeID)
-		if err != nil {
-			if errors.Is(err, store.ErrNotFound) {
-				return nil, fmt.Errorf("%w: hop %d references unknown node %d", store.ErrInvalidInput, h.HopOrder, h.NodeID)
-			}
-			return nil, err
-		}
-		if requireEnabled && !n.Enabled {
-			return nil, fmt.Errorf("%w: hop %d node %q is disabled", store.ErrInvalidInput, h.HopOrder, n.Name)
-		}
-		nodes[i] = *n
+func (c *chainServiceAdapter) validateAndNormalizeNodeHop(
+	ctx context.Context,
+	chain *store.Chain,
+	idx int,
+	h *store.ChainHop,
+	prevIsGateway bool,
+	seenNodes map[int64]bool,
+) error {
+	if h.GatewayID != nil {
+		return fmt.Errorf("%w: node hop %d must not set gateway_id", store.ErrInvalidInput, h.HopOrder)
 	}
-	return nodes, nil
-}
-
-func ensureHopTransitConfig(hop *store.ChainHop, nodes []store.Node, idx int, requireEnabled bool) error {
-	tf := strings.ToLower(strings.TrimSpace(hop.TransitFamily))
-	if tf == "" {
-		tf = xray.TransitFamilyIPv4
+	if h.NodeID == nil || *h.NodeID <= 0 {
+		return fmt.Errorf("%w: node hop %d requires node_id > 0", store.ErrInvalidInput, h.HopOrder)
 	}
-	hop.TransitFamily = tf
+	nodeID := *h.NodeID
+	if seenNodes[nodeID] {
+		return fmt.Errorf("%w: duplicate node_id %d in chain hops", store.ErrInvalidInput, nodeID)
+	}
+	seenNodes[nodeID] = true
+
+	n, err := c.store.GetNodeByID(ctx, nodeID)
+	if err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			return fmt.Errorf("%w: hop %d references unknown node %d", store.ErrInvalidInput, h.HopOrder, nodeID)
+		}
+		return err
+	}
+	if chain.Enabled && !n.Enabled {
+		return fmt.Errorf("%w: hop %d node %q is disabled", store.ErrInvalidInput, h.HopOrder, n.Name)
+	}
+
+	tf, err := validateNodeHopTransit(*n, idx, h.TransitFamily, prevIsGateway, chain.Enabled)
+	if err != nil {
+		return err
+	}
+	h.TransitFamily = tf
 	if idx == 0 {
-		hop.TransitUUID = ""
+		h.TransitUUID = ""
 		return nil
 	}
-	if requireEnabled {
-		if err := validateTransitFamilyNodes(nodes[idx], tf); err != nil {
-			return err
-		}
-	}
-	if strings.TrimSpace(hop.TransitUUID) == "" {
+	if strings.TrimSpace(h.TransitUUID) == "" {
 		tuuid, err := generateUUIDv4()
 		if err != nil {
 			return fmt.Errorf("generate hop transit_uuid: %w", err)
 		}
-		hop.TransitUUID = tuuid
+		h.TransitUUID = tuuid
 	}
 	return nil
+}
+
+func validateNodeHopTransit(n store.Node, idx int, rawFamily string, prevIsGateway, requireEnabled bool) (string, error) {
+	tf := normalizedNodeTransitFamily(rawFamily)
+	if tf != xray.TransitFamilyIPv4 && tf != xray.TransitFamilyIPv6 && tf != xray.TransitFamilyWG0 {
+		return "", fmt.Errorf("%w: unsupported transit_family %q", store.ErrInvalidInput, tf)
+	}
+	if prevIsGateway && tf == xray.TransitFamilyWG0 {
+		return "", fmt.Errorf("%w: hop %d wg0 transit cannot immediately follow a gateway hop", store.ErrInvalidInput, idx)
+	}
+	if idx > 0 && requireEnabled {
+		if err := validateTransitFamilyNodes(n, tf); err != nil {
+			return "", err
+		}
+	}
+	return tf, nil
+}
+
+func (c *chainServiceAdapter) validateChainGateway(ctx context.Context, chain *store.Chain) error {
+	switch chain.EgressMode {
+	case xray.ChainModeGateway:
+		if chain.GatewayID == nil || *chain.GatewayID <= 0 {
+			return fmt.Errorf("%w: gateway_id > 0 is required when egress_mode is 'gateway'", store.ErrInvalidInput)
+		}
+		if _, err := c.store.GetExternalGatewayByID(ctx, *chain.GatewayID); err != nil {
+			if errors.Is(err, store.ErrNotFound) {
+				return fmt.Errorf("%w: external gateway %d not found", store.ErrInvalidInput, *chain.GatewayID)
+			}
+			return err
+		}
+		return nil
+	case xray.ChainModeDirect, xray.ChainModeBlackhole:
+		if chain.GatewayID != nil {
+			return fmt.Errorf("%w: gateway_id is only allowed when egress_mode is 'gateway'", store.ErrInvalidInput)
+		}
+		return nil
+	default:
+		return fmt.Errorf("%w: unsupported egress_mode %q", store.ErrInvalidInput, chain.EgressMode)
+	}
 }
 
 func validateTransitFamilyNodes(to store.Node, tf string) error {
@@ -873,15 +1330,4 @@ func sanitizeShortError(raw string) string {
 		count++
 	}
 	return strings.TrimSpace(b.String())
-}
-
-func isGatewayConfigErr(err error) bool {
-	return errors.Is(err, upstream.ErrInvalidConfig) ||
-		errors.Is(err, upstream.ErrUnsupportedProtocol) ||
-		errors.Is(err, upstream.ErrForbiddenAddress) ||
-		errors.Is(err, upstream.ErrClusterIPForbidden) ||
-		errors.Is(err, upstream.ErrNestedProxyChain) ||
-		errors.Is(err, upstream.ErrInvalidCredentials) ||
-		errors.Is(err, upstream.ErrInvalidPort) ||
-		errors.Is(err, upstream.ErrInvalidTag)
 }

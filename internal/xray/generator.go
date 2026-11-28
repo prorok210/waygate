@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/netip"
 	"strings"
 )
@@ -336,7 +337,7 @@ func marshalTransitOutbound(
 	tag, address string,
 	port int,
 	transitUUID, fp, sni, publicKey, shortID string,
-	xhttpMode, xhttpPath, xPadding string,
+	xhttpMode, xhttpPath, xPadding, dialerTag string,
 ) (json.RawMessage, error) {
 	type vnextUser struct {
 		ID         string `json:"id"`
@@ -349,6 +350,10 @@ func marshalTransitOutbound(
 	}
 	type vlessOutboundSettings struct {
 		Vnext []vnextEntry `json:"vnext"`
+	}
+	var sockopt *SockoptSettings
+	if dialerTag != "" {
+		sockopt = &SockoptSettings{DialerProxy: dialerTag}
 	}
 	obj := struct {
 		Tag            string                  `json:"tag"`
@@ -388,35 +393,101 @@ func marshalTransitOutbound(
 				Path:          xhttpPath,
 				XPaddingBytes: xPadding,
 			},
+			Sockopt: sockopt,
 		},
 	}
 	return json.Marshal(obj)
 }
 
-func canonicalizeUpstreamOutbound(tag string, raw json.RawMessage) (json.RawMessage, error) {
+func parseCanonicalOutboundMap(raw json.RawMessage) (map[string]any, error) {
 	trimmed := strings.TrimSpace(string(raw))
 	if trimmed == "" {
 		return nil, errors.New("upstream outbound JSON is empty")
 	}
+	dec := json.NewDecoder(strings.NewReader(trimmed))
+	dec.UseNumber()
 	var obj map[string]any
-	if err := json.Unmarshal([]byte(trimmed), &obj); err != nil {
+	if err := dec.Decode(&obj); err != nil || obj == nil {
 		return nil, errors.New("upstream outbound must be a valid JSON object")
+	}
+	var trailing any
+	if err := dec.Decode(&trailing); !errors.Is(err, io.EOF) {
+		return nil, errors.New("upstream outbound must be a single JSON object")
 	}
 	proto, _ := obj["protocol"].(string)
 	if strings.TrimSpace(proto) == "" {
 		return nil, errors.New("upstream outbound missing protocol")
 	}
-	// Enforce deterministic slot egress tag regardless of input tag.
-	obj["tag"] = tag
 	// Reject nested proxy chains fail-closed anywhere in the outbound JSON tree.
 	if err := rejectNestedProxyChains(obj); err != nil {
 		return nil, err
 	}
+	return obj, nil
+}
+
+func canonicalizeUpstreamOutbound(tag string, raw json.RawMessage) (json.RawMessage, error) {
+	obj, err := parseCanonicalOutboundMap(raw)
+	if err != nil {
+		return nil, err
+	}
+	// Enforce deterministic slot egress tag regardless of input tag.
+	obj["tag"] = tag
 	out, err := json.Marshal(obj)
 	if err != nil {
 		return nil, fmt.Errorf("canonicalize upstream outbound: %w", err)
 	}
 	return out, nil
+}
+
+// InjectOutboundDialerProxy attaches streamSettings.sockopt.dialerProxy = dialerTag onto
+// a canonicalized Xray outbound JSON object, creating streamSettings/sockopt objects if absent
+// while preserving all other fields and failing closed on invalid JSON or user-supplied
+// proxySettings/dialerProxy keys.
+func InjectOutboundDialerProxy(raw json.RawMessage, dialerTag string) (json.RawMessage, error) {
+	if strings.TrimSpace(dialerTag) == "" || strings.TrimSpace(dialerTag) != dialerTag || containsAnyControl(dialerTag) {
+		return nil, errors.New("xray: invalid dialerProxy tag")
+	}
+	obj, err := parseCanonicalOutboundMap(raw)
+	if err != nil {
+		return nil, err
+	}
+	if tag, ok := obj["tag"].(string); ok && tag == dialerTag {
+		return nil, fmt.Errorf("xray: outbound %q dialerProxy cannot reference itself", tag)
+	}
+	streamMap, err := ensureJSONObjectField(obj, "streamSettings", "xray: outbound streamSettings")
+	if err != nil {
+		return nil, err
+	}
+	sockoptMap, err := ensureJSONObjectField(streamMap, "sockopt", "xray: outbound streamSettings.sockopt")
+	if err != nil {
+		return nil, err
+	}
+	sockoptMap["dialerProxy"] = dialerTag
+	streamMap["sockopt"] = sockoptMap
+	obj["streamSettings"] = streamMap
+
+	out, err := json.Marshal(obj)
+	if err != nil {
+		return nil, fmt.Errorf("xray: inject dialerProxy: %w", err)
+	}
+	return out, nil
+}
+
+func ensureJSONObjectField(parent map[string]any, key, fieldDesc string) (map[string]any, error) {
+	for existingKey := range parent {
+		if strings.EqualFold(existingKey, key) && existingKey != key {
+			return nil, fmt.Errorf("%s has non-canonical key %q", fieldDesc, existingKey)
+		}
+	}
+	val, exists := parent[key]
+	if !exists || val == nil {
+		return map[string]any{}, nil
+	}
+	m, ok := val.(map[string]any)
+	if !ok {
+		return nil, fmt.Errorf("%s must be a JSON object", fieldDesc)
+	}
+	return m, nil
 }
 
 func rejectNestedProxyChains(v any) error {

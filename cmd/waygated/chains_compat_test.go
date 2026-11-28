@@ -176,8 +176,8 @@ func TestGatewayAndChainAdaptersReconcileRollback(t *testing.T) {
 		EgressMode: xray.ChainModeDirect,
 		Enabled:    true,
 		Hops: []store.ChainHop{
-			{HopOrder: 0, NodeID: nRelay.ID, TransitFamily: xray.TransitFamilyIPv4},
-			{HopOrder: 1, NodeID: nExit.ID, TransitFamily: xray.TransitFamilyWG0},
+			{HopOrder: 0, NodeID: &nRelay.ID, TransitFamily: xray.TransitFamilyIPv4},
+			{HopOrder: 1, NodeID: &nExit.ID, TransitFamily: xray.TransitFamilyWG0},
 		},
 	})
 	require.NoError(t, err)
@@ -190,7 +190,7 @@ func TestGatewayAndChainAdaptersReconcileRollback(t *testing.T) {
 		EntryPort:  0,
 		EgressMode: xray.ChainModeDirect,
 		Enabled:    true,
-		Hops:       []store.ChainHop{{HopOrder: 0, NodeID: nExit.ID, TransitFamily: xray.TransitFamilyIPv4}},
+		Hops:       []store.ChainHop{{HopOrder: 0, NodeID: &nExit.ID, TransitFamily: xray.TransitFamilyIPv4}},
 	})
 	require.NoError(t, err)
 	assert.Equal(t, xray.ChainModeDirect, exitChain.EgressMode)
@@ -364,8 +364,8 @@ func TestDeleteLastChainOneToZeroUniversalNode(t *testing.T) {
 		EgressMode: xray.ChainModeDirect,
 		Enabled:    true,
 		Hops: []store.ChainHop{
-			{HopOrder: 0, NodeID: n1.ID, TransitFamily: xray.TransitFamilyIPv4},
-			{HopOrder: 1, NodeID: n2.ID, TransitFamily: xray.TransitFamilyWG0},
+			{HopOrder: 0, NodeID: &n1.ID, TransitFamily: xray.TransitFamilyIPv4},
+			{HopOrder: 1, NodeID: &n2.ID, TransitFamily: xray.TransitFamilyWG0},
 		},
 	})
 	require.NoError(t, err)

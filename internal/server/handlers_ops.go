@@ -1330,6 +1330,18 @@ func (s *Server) nodeNameMap(ctx context.Context) map[int64]string {
 	return out
 }
 
+func (s *Server) gatewayNameMap(ctx context.Context) map[int64]string {
+	gateways, err := s.store.ListExternalGateways(ctx)
+	if err != nil {
+		return map[int64]string{}
+	}
+	out := make(map[int64]string, len(gateways))
+	for _, gw := range gateways {
+		out[gw.ID] = gw.Name
+	}
+	return out
+}
+
 func validateAlertRuleModel(r *store.AlertRule) error {
 	if r.Name == "" || utf8.RuneCountInString(r.Name) > 128 {
 		return errors.New("alert rule name must be 1..128 characters")

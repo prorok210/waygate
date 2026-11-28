@@ -1215,10 +1215,12 @@ func testOpenAPIGatewaysAndChains(t *testing.T, h *contractHarness) {
 			Hops: []ChainHopProbeResult{
 				{
 					HopOrder:      1,
-					FromNodeID:    n1.ID,
-					FromNodeName:  n1.Name,
-					ToNodeID:      n2.ID,
-					ToNodeName:    n2.Name,
+					FromKind:      "node",
+					ToKind:        "node",
+					FromNodeID:    &n1.ID,
+					FromNodeName:  &n1.Name,
+					ToNodeID:      &n2.ID,
+					ToNodeName:    &n2.Name,
 					TransitFamily: "wg0",
 					Target:        "10.250.0.42:8444",
 					OK:            true,
@@ -1276,5 +1278,101 @@ func testOpenAPIGatewaysAndChains(t *testing.T, h *contractHarness) {
 			return env.st.DeleteExternalGateway(callCtx, id)
 		}).Once()
 	h.do(env, http.MethodDelete, "/api/v1/gateways/"+gwIDStr, nil, sess, http.StatusOK)
+
+	// Polymorphic Node -> Gateway -> Gateway -> Node chain & stepwise probe OpenAPI contract validation.
+	gwPoly1 := &store.ExternalGateway{Name: "poly-contract-gw1", Protocol: "socks", ConfigEnc: "v1:stub"}
+	gwPoly2 := &store.ExternalGateway{Name: "poly-contract-gw2", Protocol: "vless", ConfigEnc: "v1:stub"}
+	require.NoError(t, env.st.CreateExternalGateway(ctx, gwPoly1))
+	require.NoError(t, env.st.CreateExternalGateway(ctx, gwPoly2))
+
+	mockChains.EXPECT().CreateChain(mock.Anything, "admin", mock.Anything).
+		RunAndReturn(func(callCtx context.Context, _ string, c *store.Chain) (*store.Chain, error) {
+			c.Hops[3].TransitUUID = "11111111-2222-4333-8444-555555555566"
+			if err := env.st.CreateChain(callCtx, c); err != nil {
+				return nil, err
+			}
+			return env.st.GetChainByID(callCtx, c.ID)
+		}).Once()
+	polyRec := h.do(env, http.MethodPost, "/api/v1/chains", map[string]any{
+		"name":        "contract-poly-chain",
+		"label":       "Poly Route",
+		"entry_port":  8445,
+		"egress_mode": "direct",
+		"enabled":     true,
+		"hops": []map[string]any{
+			{"hop_order": 0, "kind": "node", "node_id": n1.ID, "transit_family": "ipv4"},
+			{"hop_order": 1, "kind": "gateway", "gateway_id": gwPoly1.ID, "transit_family": "auto"},
+			{"hop_order": 2, "kind": "gateway", "gateway_id": gwPoly2.ID, "transit_family": "auto"},
+			{"hop_order": 3, "kind": "node", "node_id": n2.ID, "transit_family": "ipv4"},
+		},
+	}, sess, http.StatusCreated)
+	var polyDTO ChainDTO
+	require.NoError(t, json.Unmarshal(polyRec.Body.Bytes(), &polyDTO))
+	polyIDStr := strconv.FormatInt(polyDTO.ID, 10)
+
+	mockChains.EXPECT().ProbeChain(mock.Anything, "admin", polyDTO.ID, "").
+		Return(&ChainProbeResult{
+			ChainID: polyDTO.ID,
+			OK:      false,
+			Hops: []ChainHopProbeResult{
+				{
+					HopOrder:      1,
+					FromKind:      "node",
+					ToKind:        "gateway",
+					FromNodeID:    &n1.ID,
+					FromNodeName:  &n1.Name,
+					ToGatewayID:   &gwPoly1.ID,
+					ToGatewayName: &gwPoly1.Name,
+					TransitFamily: "auto",
+					Target:        "203.0.113.51:1080",
+					OK:            false,
+					RTTMs:         0,
+					Error:         "gw1 dial timeout",
+				},
+				{
+					HopOrder:        2,
+					FromKind:        "gateway",
+					ToKind:          "gateway",
+					FromGatewayID:   &gwPoly1.ID,
+					FromGatewayName: &gwPoly1.Name,
+					ToGatewayID:     &gwPoly2.ID,
+					ToGatewayName:   &gwPoly2.Name,
+					ViaGatewayID:    &gwPoly1.ID,
+					ViaGatewayName:  gwPoly1.Name,
+					TransitFamily:   "auto",
+					Target:          "203.0.113.52:443",
+					OK:              false,
+					RTTMs:           0,
+					Skipped:         true,
+					Error:           "skipped: previous gateway hop failed",
+				},
+				{
+					HopOrder:        3,
+					FromKind:        "gateway",
+					ToKind:          "node",
+					FromGatewayID:   &gwPoly2.ID,
+					FromGatewayName: &gwPoly2.Name,
+					ToNodeID:        &n2.ID,
+					ToNodeName:      &n2.Name,
+					ViaGatewayID:    &gwPoly2.ID,
+					ViaGatewayName:  gwPoly2.Name,
+					TransitFamily:   "ipv4",
+					Target:          "198.51.100.42:8444",
+					OK:              false,
+					RTTMs:           0,
+					Skipped:         true,
+					Error:           "skipped: previous gateway hop failed",
+				},
+			},
+			Error: "gw1 dial timeout",
+		}, nil).Once()
+	h.do(env, http.MethodPost, "/api/v1/chains/"+polyIDStr+"/probe", map[string]any{}, sess, http.StatusOK)
+
+	// DELETE /api/v1/gateways/{id} returns 409 while referenced ONLY via chain_hops.gateway_id.
+	mockGW.EXPECT().DeleteGateway(mock.Anything, "admin", gwPoly1.ID).
+		RunAndReturn(func(callCtx context.Context, _ string, id int64) error {
+			return env.st.DeleteExternalGateway(callCtx, id)
+		}).Once()
+	h.do(env, http.MethodDelete, "/api/v1/gateways/"+strconv.FormatInt(gwPoly1.ID, 10), nil, sess, http.StatusConflict)
 	_ = ctx
 }

@@ -469,8 +469,29 @@ func formatChainDetail(d ChainDetail) string {
 	}
 	b.WriteString("<b>Hops:</b>")
 	for _, h := range d.Hops {
+		if h.Kind == "gateway" {
+			name := h.GatewayName
+			if name == "" {
+				if h.GatewayID != nil {
+					name = fmt.Sprintf("gateway-%d", *h.GatewayID)
+				} else {
+					name = "gateway"
+				}
+			}
+			fmt.Fprintf(&b, "\n%d. [gw] <b>%s</b> (<code>%s</code>)",
+				h.HopOrder+1, escapeField(name, 48), escapeField(h.TransitFamily, 16))
+			continue
+		}
+		name := h.NodeName
+		if name == "" {
+			if h.NodeID != nil {
+				name = fmt.Sprintf("node-%d", *h.NodeID)
+			} else {
+				name = "node"
+			}
+		}
 		fmt.Fprintf(&b, "\n%d. <b>%s</b> (<code>%s</code>)",
-			h.HopOrder+1, escapeField(h.NodeName, 48), escapeField(h.TransitFamily, 16))
+			h.HopOrder+1, escapeField(name, 48), escapeField(h.TransitFamily, 16))
 	}
 	return b.String()
 }

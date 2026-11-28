@@ -1,7 +1,11 @@
 package xray
 
 import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/netip"
 	"sort"
@@ -121,10 +125,23 @@ func addChainReverseEdges(rawHops []ChainHopConfig, idxByNodeID map[int64]int, a
 	sort.Slice(hops, func(i, j int) bool {
 		return hops[i].HopOrder < hops[j].HopOrder
 	})
-	for i := 0; i < len(hops)-1; i++ {
-		upIdx, okUp := idxByNodeID[hops[i].NodeID]
-		downIdx, okDown := idxByNodeID[hops[i+1].NodeID]
-		if !okUp || !okDown || upIdx == downIdx {
+
+	// Filter to non-gateway hops in HopOrder (preserving -1 for missing managed node IDs)
+	// so intermediate gateway hops do not break reverse-topological edges between consecutive managed nodes.
+	nodeIndices := make([]int, 0, len(hops))
+	for _, h := range hops {
+		if h.Kind == ChainHopKindGateway {
+			continue
+		}
+		if idx, ok := idxByNodeID[h.NodeID]; ok {
+			nodeIndices = append(nodeIndices, idx)
+		} else {
+			nodeIndices = append(nodeIndices, -1)
+		}
+	}
+	for i := 0; i < len(nodeIndices)-1; i++ {
+		upIdx, downIdx := nodeIndices[i], nodeIndices[i+1]
+		if upIdx < 0 || downIdx < 0 || upIdx == downIdx {
 			continue
 		}
 		if _, exists := adj[downIdx][upIdx]; !exists {
@@ -177,14 +194,38 @@ func ComputeNodeChainRoutingSig(state ClusterState, nodeName string) string {
 			if len(users) == 0 {
 				continue
 			}
-			target := clientChainTargetTag(c.cfg)
-			fmt.Fprintf(&b, "%d:%d:%s:", portKey, c.cfg.ID, target)
-			for _, u := range users {
-				fmt.Fprintf(&b, "%d:%s;", len(u.Email), u.Email)
-			}
+			appendChainRoutingSig(&b, portKey, c, users)
 		}
 	}
 	return b.String()
+}
+
+func appendChainRoutingSig(b *strings.Builder, portKey int, c validatedChain, users []VLESSClient) {
+	target := clientChainTargetTag(c)
+	fmt.Fprintf(b, "%d:%d:%s:%s:%d:", portKey, c.cfg.ID, target, c.cfg.EgressMode, c.cfg.GatewayID)
+	if c.cfg.EgressMode == ChainModeGateway && c.cfg.GatewayID <= 0 && len(bytes.TrimSpace(c.cfg.GatewayOutbound)) > 0 {
+		b.WriteString(gatewayOutboundSigHash("egress-sig", c.cfg.GatewayOutbound))
+		b.WriteByte(':')
+	}
+	for _, h := range c.hops {
+		fmt.Fprintf(b, "%d:%s:%d:%d:%s:", h.HopOrder, h.Kind, h.NodeID, h.GatewayID, h.TransitFamily)
+		if h.Kind == ChainHopKindGateway && h.GatewayID <= 0 && len(bytes.TrimSpace(h.GatewayOutbound)) > 0 {
+			b.WriteString(gatewayOutboundSigHash("gw-sig", h.GatewayOutbound))
+			b.WriteByte(':')
+		}
+	}
+	for _, u := range users {
+		fmt.Fprintf(b, "%d:%s;", len(u.Email), u.Email)
+	}
+}
+
+func gatewayOutboundSigHash(tag string, raw json.RawMessage) string {
+	canonical, err := canonicalizeUpstreamOutbound(tag, raw)
+	if err != nil {
+		canonical = bytes.TrimSpace(raw)
+	}
+	sum := sha256.Sum256(canonical)
+	return hex.EncodeToString(sum[:])
 }
 
 type validatedNode struct {
@@ -311,8 +352,8 @@ func validateActiveChain(c ChainConfig, nodesByID map[int64]validatedNode, requi
 	if c.EntryPort < 0 || c.EntryPort > 65535 {
 		return validatedChain{}, fmt.Errorf("xray: chain %d has invalid entry_port %d", c.ID, c.EntryPort)
 	}
-	if len(c.Hops) < 1 || len(c.Hops) > 4 {
-		return validatedChain{}, fmt.Errorf("xray: chain %d must have 1..4 hops (got %d)", c.ID, len(c.Hops))
+	if len(c.Hops) < 1 || len(c.Hops) > MaxChainHops {
+		return validatedChain{}, fmt.Errorf("xray: chain %d must have 1..%d hops (got %d)", c.ID, MaxChainHops, len(c.Hops))
 	}
 
 	hops := make([]ChainHopConfig, len(c.Hops))
@@ -322,35 +363,134 @@ func validateActiveChain(c ChainConfig, nodesByID map[int64]validatedNode, requi
 	})
 
 	seenNodes := make(map[int64]struct{}, len(hops))
+	seenGateways := make(map[int64]int, len(hops))
 	for i := range hops {
-		if err := validateChainHopEntry(c.ID, i, len(hops), &hops[i], seenNodes, nodesByID); err != nil {
+		prevKind := ""
+		if i > 0 {
+			prevKind = hops[i-1].Kind
+		}
+		if err := validateChainHopEntry(c.ID, i, len(hops), prevKind, &hops[i], seenNodes, seenGateways, nodesByID, requireGatewayOutbound); err != nil {
 			return validatedChain{}, err
 		}
 	}
 
-	if c.EgressMode == ChainModeGateway {
-		if requireGatewayOutbound {
-			tag := fmt.Sprintf("egress-c%d", c.ID)
-			if _, err := canonicalizeUpstreamOutbound(tag, c.GatewayOutbound); err != nil {
-				return validatedChain{}, fmt.Errorf("xray: chain %d gateway outbound: %w", c.ID, err)
-			}
-		} else if c.GatewayID <= 0 && len(c.GatewayOutbound) == 0 {
-			return validatedChain{}, fmt.Errorf("xray: chain %d in gateway mode requires gateway_id", c.ID)
-		}
+	if err := validateChainEgressConfig(c, seenGateways, requireGatewayOutbound); err != nil {
+		return validatedChain{}, err
 	}
 
 	return validatedChain{cfg: c, hops: hops}, nil
 }
 
+func validateChainEgressConfig(c ChainConfig, seenGateways map[int64]int, requireGatewayOutbound bool) error {
+	if c.EgressMode != ChainModeGateway {
+		return nil
+	}
+	if c.GatewayID > 0 {
+		if dupHop, dup := seenGateways[c.GatewayID]; dup {
+			return fmt.Errorf("xray: chain %d egress gateway_id %d duplicates hop %d", c.ID, c.GatewayID, dupHop)
+		}
+	}
+	if requireGatewayOutbound || len(bytes.TrimSpace(c.GatewayOutbound)) > 0 {
+		tag := fmt.Sprintf("egress-c%d", c.ID)
+		if _, err := canonicalizeUpstreamOutbound(tag, c.GatewayOutbound); err != nil {
+			return fmt.Errorf("xray: chain %d gateway outbound: %w", c.ID, err)
+		}
+		return nil
+	}
+	if c.GatewayID <= 0 {
+		return fmt.Errorf("xray: chain %d in gateway mode requires gateway_id", c.ID)
+	}
+	return nil
+}
+
+func normalizeChainHopKind(kind string) (string, error) {
+	switch kind {
+	case "", ChainHopKindNode:
+		return ChainHopKindNode, nil
+	case ChainHopKindGateway:
+		return ChainHopKindGateway, nil
+	default:
+		return "", fmt.Errorf("invalid hop kind %q", kind)
+	}
+}
+
 func validateChainHopEntry(
 	chainID int64,
 	idx, totalHops int,
+	prevKind string,
+	h *ChainHopConfig,
+	seenNodes map[int64]struct{},
+	seenGateways map[int64]int,
+	nodesByID map[int64]validatedNode,
+	requireGatewayOutbound bool,
+) error {
+	if h.HopOrder != idx {
+		return fmt.Errorf("xray: chain %d hops must have contiguous hop_order 0..%d", chainID, totalHops-1)
+	}
+	kind, err := normalizeChainHopKind(h.Kind)
+	if err != nil {
+		return fmt.Errorf("xray: chain %d hop %d: %w", chainID, h.HopOrder, err)
+	}
+	h.Kind = kind
+
+	if h.HopOrder == 0 && h.Kind != ChainHopKindNode {
+		return fmt.Errorf("xray: chain %d hop 0 must be a managed node", chainID)
+	}
+	if h.Kind == ChainHopKindGateway {
+		return validateChainGatewayHop(chainID, h, seenGateways, requireGatewayOutbound)
+	}
+	return validateChainNodeHop(chainID, prevKind, h, seenNodes, nodesByID)
+}
+
+func validateChainGatewayHop(
+	chainID int64,
+	h *ChainHopConfig,
+	seenGateways map[int64]int,
+	requireGatewayOutbound bool,
+) error {
+	if h.GatewayID <= 0 {
+		return fmt.Errorf("xray: chain %d hop %d gateway hop requires positive gateway_id", chainID, h.HopOrder)
+	}
+	if h.NodeID != 0 {
+		return fmt.Errorf("xray: chain %d hop %d gateway hop must not specify node_id", chainID, h.HopOrder)
+	}
+	if strings.TrimSpace(h.TransitUUID) != "" {
+		return fmt.Errorf("xray: chain %d hop %d gateway hop must not specify transit_uuid", chainID, h.HopOrder)
+	}
+	if prevHop, dup := seenGateways[h.GatewayID]; dup {
+		return fmt.Errorf("xray: chain %d contains duplicate gateway_id %d (hops %d and %d)", chainID, h.GatewayID, prevHop, h.HopOrder)
+	}
+	seenGateways[h.GatewayID] = h.HopOrder
+
+	if h.TransitFamily != "" && h.TransitFamily != TransitFamilyAuto {
+		return fmt.Errorf("xray: chain %d hop %d gateway hop has invalid transit_family %q (must be %q)", chainID, h.HopOrder, h.TransitFamily, TransitFamilyAuto)
+	}
+	h.TransitFamily = TransitFamilyAuto
+
+	if requireGatewayOutbound || len(bytes.TrimSpace(h.GatewayOutbound)) > 0 {
+		tag := fmt.Sprintf("gw-c%d-h%d", chainID, h.HopOrder)
+		if _, err := canonicalizeUpstreamOutbound(tag, h.GatewayOutbound); err != nil {
+			return fmt.Errorf("xray: chain %d hop %d gateway outbound: %w", chainID, h.HopOrder, err)
+		}
+	}
+	return nil
+}
+
+func validateChainNodeHop(
+	chainID int64,
+	prevKind string,
 	h *ChainHopConfig,
 	seenNodes map[int64]struct{},
 	nodesByID map[int64]validatedNode,
 ) error {
-	if h.HopOrder != idx {
-		return fmt.Errorf("xray: chain %d hops must have contiguous hop_order 0..%d", chainID, totalHops-1)
+	if h.NodeID <= 0 {
+		return fmt.Errorf("xray: chain %d hop %d requires positive node_id", chainID, h.HopOrder)
+	}
+	if h.GatewayID != 0 {
+		return fmt.Errorf("xray: chain %d hop %d node hop must not specify gateway_id", chainID, h.HopOrder)
+	}
+	if len(bytes.TrimSpace(h.GatewayOutbound)) > 0 {
+		return fmt.Errorf("xray: chain %d hop %d node hop must not specify gateway_outbound", chainID, h.HopOrder)
 	}
 	if _, dup := seenNodes[h.NodeID]; dup {
 		return fmt.Errorf("xray: chain %d contains duplicate node_id %d", chainID, h.NodeID)
@@ -371,13 +511,19 @@ func validateChainHopEntry(
 	}
 	h.TransitFamily = tf
 
-	if h.HopOrder == 0 && !vn.hasV4 && !vn.hasV6 {
-		return fmt.Errorf("xray: chain %d hop 0 node %q must have at least one public IPv4 or IPv6 address", chainID, vn.cfg.Name)
+	if h.HopOrder == 0 {
+		if strings.TrimSpace(h.TransitUUID) != "" {
+			return fmt.Errorf("xray: chain %d hop 0 must not specify transit_uuid", chainID)
+		}
+		if !vn.hasV4 && !vn.hasV6 {
+			return fmt.Errorf("xray: chain %d hop 0 node %q must have at least one public IPv4 or IPv6 address", chainID, vn.cfg.Name)
+		}
+		return nil
 	}
-	if h.HopOrder > 0 {
-		return validateChainTransitHop(*h, vn.cfg, chainID)
+	if prevKind == ChainHopKindGateway && h.TransitFamily == TransitFamilyWG0 {
+		return fmt.Errorf("xray: chain %d hop %d cannot use wg0 transit immediately after a gateway hop", chainID, h.HopOrder)
 	}
-	return nil
+	return validateChainTransitHop(*h, vn.cfg, chainID)
 }
 
 func normalizeChainTransitFamily(family string) (string, error) {
@@ -519,7 +665,7 @@ func collectTransitEdgesForNode(chains []validatedChain, nodeID int64) []transit
 	var edges []transitEdge
 	for _, c := range chains {
 		for _, h := range c.hops {
-			if h.HopOrder > 0 && h.NodeID == nodeID {
+			if h.HopOrder > 0 && h.Kind == ChainHopKindNode && h.NodeID == nodeID {
 				edges = append(edges, transitEdge{chain: c, hop: h})
 				break
 			}
@@ -534,11 +680,21 @@ func collectTransitEdgesForNode(chains []validatedChain, nodeID int64) []transit
 	return edges
 }
 
-func clientChainTargetTag(c ChainConfig) string {
-	if len(c.Hops) == 1 {
-		return fmt.Sprintf("egress-c%d", c.ID)
+func clientChainTargetTag(c validatedChain) string {
+	return chainHopTargetTag(c, 0)
+}
+
+func chainHopTargetTag(c validatedChain, curHopOrder int) string {
+	for i := curHopOrder + 1; i < len(c.hops); i++ {
+		if c.hops[i].Kind == ChainHopKindNode {
+			return fmt.Sprintf("hop-c%d-h%d", c.cfg.ID, c.hops[i].HopOrder)
+		}
 	}
-	return fmt.Sprintf("hop-c%d-h1", c.ID)
+	if c.cfg.EgressMode == ChainModeDirect && curHopOrder < len(c.hops)-1 {
+		last := c.hops[len(c.hops)-1]
+		return fmt.Sprintf("gw-c%d-h%d", c.cfg.ID, last.HopOrder)
+	}
+	return fmt.Sprintf("egress-c%d", c.cfg.ID)
 }
 
 func effectiveTransitPort(node NodeConfig) (int, error) {
@@ -722,6 +878,9 @@ func (b *graphNodeBuilder) build() (*Config, error) {
 		return nil, err
 	}
 	b.outbounds = append(b.outbounds, blockRaw)
+	if err := ValidateDialerProxyGraph(b.outbounds); err != nil {
+		return nil, err
+	}
 	b.rules = append(b.rules, RoutingRule{
 		Type:        "field",
 		Network:     "tcp,udp",
@@ -836,7 +995,7 @@ func (b *graphNodeBuilder) appendClientPortRoutingRules(chainsOnPort []validated
 		b.rules = append(b.rules, RoutingRule{
 			Type:        "field",
 			InboundTag:  append([]string(nil), clientTags...),
-			OutboundTag: clientChainTargetTag(chainsOnPort[0].cfg),
+			OutboundTag: clientChainTargetTag(chainsOnPort[0]),
 		})
 		return
 	}
@@ -856,13 +1015,13 @@ func (b *graphNodeBuilder) appendClientPortRoutingRules(chainsOnPort []validated
 			Type:        "field",
 			InboundTag:  append([]string(nil), clientTags...),
 			User:        emails,
-			OutboundTag: clientChainTargetTag(c.cfg),
+			OutboundTag: clientChainTargetTag(c),
 		})
 	}
 	b.rules = append(b.rules, RoutingRule{
 		Type:        "field",
 		InboundTag:  append([]string(nil), clientTags...),
-		OutboundTag: clientChainTargetTag(chainsOnPort[0].cfg),
+		OutboundTag: clientChainTargetTag(chainsOnPort[0]),
 	})
 }
 
@@ -916,12 +1075,7 @@ func (b *graphNodeBuilder) appendTransitSections(realityDest string, transitPort
 			return err
 		}
 		userEmail := fmt.Sprintf("transit-c%d-h%d", edge.chain.cfg.ID, edge.hop.HopOrder)
-		var outTag string
-		if edge.hop.HopOrder == len(edge.chain.hops)-1 {
-			outTag = fmt.Sprintf("egress-c%d", edge.chain.cfg.ID)
-		} else {
-			outTag = fmt.Sprintf("hop-c%d-h%d", edge.chain.cfg.ID, edge.hop.HopOrder+1)
-		}
+		outTag := chainHopTargetTag(edge.chain, edge.hop.HopOrder)
 		b.rules = append(b.rules, RoutingRule{
 			Type:        "field",
 			InboundTag:  append([]string(nil), transitTags...),
@@ -932,30 +1086,7 @@ func (b *graphNodeBuilder) appendTransitSections(realityDest string, transitPort
 	return nil
 }
 
-func (b *graphNodeBuilder) appendChainTargetOutbound(c validatedChain, curHopOrder int) error {
-	var raw json.RawMessage
-	var tag string
-	var err error
-
-	if curHopOrder == len(c.hops)-1 {
-		tag = fmt.Sprintf("egress-c%d", c.cfg.ID)
-		switch c.cfg.EgressMode {
-		case ChainModeDirect:
-			raw, err = marshalFreedomOutbound(tag)
-		case ChainModeGateway:
-			raw, err = canonicalizeUpstreamOutbound(tag, c.cfg.GatewayOutbound)
-		default:
-			return fmt.Errorf("xray: chain %d unsupported egress_mode %q", c.cfg.ID, c.cfg.EgressMode)
-		}
-	} else {
-		nextHop := c.hops[curHopOrder+1]
-		nextNode := b.compiled.nodesByID[nextHop.NodeID].cfg
-		tag = fmt.Sprintf("hop-c%d-h%d", c.cfg.ID, nextHop.HopOrder)
-		raw, err = b.buildNextHopOutbound(tag, nextHop, nextNode)
-	}
-	if err != nil {
-		return err
-	}
+func (b *graphNodeBuilder) appendOutboundUnique(tag string, raw json.RawMessage) error {
 	if _, exists := b.seenOutTags[tag]; exists {
 		return fmt.Errorf("xray: duplicate outbound tag %q on node %q", tag, b.vn.cfg.Name)
 	}
@@ -964,7 +1095,77 @@ func (b *graphNodeBuilder) appendChainTargetOutbound(c validatedChain, curHopOrd
 	return nil
 }
 
-func (b *graphNodeBuilder) buildNextHopOutbound(tag string, nextHop ChainHopConfig, nextNode NodeConfig) (json.RawMessage, error) {
+func (b *graphNodeBuilder) appendGatewaySegment(c validatedChain, startIdx int) (int, string, error) {
+	lastGWTag := ""
+	r := startIdx
+	for ; r < len(c.hops) && c.hops[r].Kind == ChainHopKindGateway; r++ {
+		gwTag := fmt.Sprintf("gw-c%d-h%d", c.cfg.ID, c.hops[r].HopOrder)
+		raw, err := canonicalizeUpstreamOutbound(gwTag, c.hops[r].GatewayOutbound)
+		if err != nil {
+			return 0, "", fmt.Errorf("xray: chain %d hop %d gateway outbound: %w", c.cfg.ID, c.hops[r].HopOrder, err)
+		}
+		if lastGWTag != "" {
+			raw, err = InjectOutboundDialerProxy(raw, lastGWTag)
+			if err != nil {
+				return 0, "", fmt.Errorf("xray: chain %d hop %d dialerProxy: %w", c.cfg.ID, c.hops[r].HopOrder, err)
+			}
+		}
+		if err := b.appendOutboundUnique(gwTag, raw); err != nil {
+			return 0, "", err
+		}
+		lastGWTag = gwTag
+	}
+	return r, lastGWTag, nil
+}
+
+func (b *graphNodeBuilder) appendChainEgressOutbound(c validatedChain, dialerTag string) error {
+	tag := fmt.Sprintf("egress-c%d", c.cfg.ID)
+	switch c.cfg.EgressMode {
+	case ChainModeDirect:
+		if dialerTag != "" {
+			return nil
+		}
+		raw, err := marshalFreedomOutbound(tag)
+		if err != nil {
+			return err
+		}
+		return b.appendOutboundUnique(tag, raw)
+	case ChainModeGateway:
+		raw, err := canonicalizeUpstreamOutbound(tag, c.cfg.GatewayOutbound)
+		if err != nil {
+			return err
+		}
+		if dialerTag != "" {
+			raw, err = InjectOutboundDialerProxy(raw, dialerTag)
+			if err != nil {
+				return err
+			}
+		}
+		return b.appendOutboundUnique(tag, raw)
+	default:
+		return fmt.Errorf("xray: chain %d unsupported egress_mode %q", c.cfg.ID, c.cfg.EgressMode)
+	}
+}
+
+func (b *graphNodeBuilder) appendChainTargetOutbound(c validatedChain, curHopOrder int) error {
+	nextIdx, lastGWTag, err := b.appendGatewaySegment(c, curHopOrder+1)
+	if err != nil {
+		return err
+	}
+	if nextIdx < len(c.hops) {
+		nextHop := c.hops[nextIdx]
+		nextNode := b.compiled.nodesByID[nextHop.NodeID].cfg
+		tag := fmt.Sprintf("hop-c%d-h%d", c.cfg.ID, nextHop.HopOrder)
+		raw, err := b.buildNextHopOutbound(tag, nextHop, nextNode, lastGWTag)
+		if err != nil {
+			return err
+		}
+		return b.appendOutboundUnique(tag, raw)
+	}
+	return b.appendChainEgressOutbound(c, lastGWTag)
+}
+
+func (b *graphNodeBuilder) buildNextHopOutbound(tag string, nextHop ChainHopConfig, nextNode NodeConfig, dialerTag string) (json.RawMessage, error) {
 	nextPort, err := effectiveTransitPort(nextNode)
 	if err != nil {
 		return nil, err
@@ -989,9 +1190,12 @@ func (b *graphNodeBuilder) buildNextHopOutbound(tag string, nextHop ChainHopConf
 		return marshalTransitOutbound(
 			tag, addr, nextPort, nextHop.TransitUUID,
 			td.fp, nextNode.RealitySNI, nextNode.RealityPublicKey, nextNode.RealityShortID,
-			td.xhttpMode, td.xhttpPath, td.xPadding,
+			td.xhttpMode, td.xhttpPath, td.xPadding, dialerTag,
 		)
 	case TransitFamilyWG0:
+		if dialerTag != "" {
+			return nil, errors.New("xray: wg0 transit cannot use dialerProxy")
+		}
 		return marshalWG0TransitOutbound(
 			tag, nextNode.WGIP, nextPort, nextHop.TransitUUID,
 			td.xhttpMode, td.xhttpPath, td.xPadding,

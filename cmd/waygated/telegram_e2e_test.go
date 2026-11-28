@@ -415,7 +415,7 @@ func TestTelegramInteractiveBotFullE2E(t *testing.T) {
 		EgressMode: "direct",
 		Enabled:    false,
 		Hops: []store.ChainHop{
-			{HopOrder: 0, NodeID: node.ID, TransitFamily: "ipv4"},
+			{HopOrder: 0, NodeID: &node.ID, TransitFamily: "ipv4"},
 		},
 	}
 	require.NoError(t, st.CreateChain(ctx, chain))

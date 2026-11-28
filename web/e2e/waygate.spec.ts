@@ -2258,4 +2258,253 @@ test.describe("Waygate Control Plane Chromium E2E", () => {
       await waygate.stop();
     }
   });
+
+  test("18. Puzzle Chains Builder & Animated Probe: polymorphic Node->Gw1->Gw2->Node, instant guards, reorder, dialerProxy probe & responsive", async ({
+    page,
+    waygate
+  }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await loginAsAdmin(page, waygate);
+
+    let failGw1 = false;
+    const peerEntry = await startMockAgentPeer(waygate, {
+      nodeName: "pzl-entry",
+      onUpstreamProbe: (req) => {
+        const hasChain =
+          Array.isArray(req.dialer_chain_json) && req.dialer_chain_json.length > 0;
+        if (failGw1 && !hasChain) {
+          return {
+            ok: false,
+            rtt_ms: 0,
+            error: "dial tcp 198.51.100.91:1080: connection refused"
+          };
+        }
+        return {
+          ok: true,
+          rtt_ms: hasChain ? 17 : 11,
+          egress_ip: "198.51.100.95",
+          status_code: 204
+        };
+      },
+      onTransitProbe: () => ({ ok: true, rtt_ms: 23 })
+    });
+    const peerExit = await startMockAgentPeer(waygate, {
+      nodeName: "pzl-exit",
+      transitProbeResult: { ok: true, rtt_ms: 19 }
+    });
+
+    try {
+      await createNodeViaUI(page, {
+        name: "pzl-entry",
+        agentAddr: peerEntry.addr,
+        ipv4: "198.51.100.81",
+        wgIp: "10.250.0.81",
+        sni: "pzlentry.example.com"
+      });
+      await createNodeViaUI(page, {
+        name: "pzl-exit",
+        agentAddr: peerExit.addr,
+        ipv4: "203.0.113.82",
+        wgIp: "10.250.0.82",
+        sni: "pzlexit.example.com"
+      });
+
+      await page.locator("aside.wg-sidebar").getByRole("button", { name: "Gateways" }).click();
+      for (const gw of [
+        { name: "gw-mid-1", raw: "socks5://198.51.100.91:1080#m1" },
+        { name: "gw-mid-2", raw: "socks5://203.0.113.92:1080#m2" }
+      ]) {
+        await page.locator("#wg-gw-add-btn").click();
+        await page.locator("#wg-gw-name").fill(gw.name);
+        await page.locator("#wg-gw-raw").fill(gw.raw);
+        await page.locator(".wg-modal").getByRole("button", { name: "Save Gateway" }).click();
+        await expect(page.getByText(`Gateway "${gw.name}" created.`)).toBeVisible();
+      }
+
+      await page.locator("aside.wg-sidebar").getByRole("button", { name: "Chains" }).click();
+      await page.locator("#wg-chain-add-btn").click();
+      const modal = page.locator(".wg-modal");
+      await expect(modal).toBeVisible();
+      await page.locator("#wg-chain-name").fill("poly-e2e");
+      await page.locator("#wg-chain-entry-port").fill("9445");
+
+      // Instant guard: clicking Gateway before entry node triggers warning toast + inline hint
+      const gw1Btn = modal
+        .locator(".wg-puzzle-chip.is-gateway")
+        .filter({ hasText: "gw-mid-1" })
+        .first();
+      await gw1Btn.click();
+      await expect(
+        page.locator(".wg-toast.wg-toast-warning").filter({ hasText: "Hop #1 (entry)" }).last()
+      ).toBeVisible();
+      await expect(modal.locator("#wg-chain-builder-hint")).toContainText("Hop #1 (entry)");
+
+      // Build pzl-entry -> gw-mid-1 -> gw-mid-2 -> pzl-exit via palette clicks
+      const entryBtn = modal
+        .locator(".wg-puzzle-chip.is-node")
+        .filter({ hasText: "pzl-entry" })
+        .first();
+      const gw2Btn = modal
+        .locator(".wg-puzzle-chip.is-gateway")
+        .filter({ hasText: "gw-mid-2" })
+        .first();
+      const exitBtn = modal
+        .locator(".wg-puzzle-chip.is-node")
+        .filter({ hasText: "pzl-exit" })
+        .first();
+
+      await entryBtn.click();
+      await expect(entryBtn).toHaveClass(/is-in-use/);
+      // Duplicate node click triggers instant warning toast
+      await entryBtn.click();
+      await expect(
+        page.locator(".wg-toast.wg-toast-warning").filter({ hasText: "distinct node" }).last()
+      ).toBeVisible();
+
+      await gw1Btn.click();
+      await gw2Btn.click();
+      await exitBtn.click();
+
+      // Duplicate gateway click triggers instant warning toast
+      await gw1Btn.click();
+      await expect(
+        page.locator(".wg-toast.wg-toast-warning").filter({ hasText: "must be unique" }).last()
+      ).toBeVisible();
+
+      // wg0 is disabled right after gw-mid-2
+      await expect(modal.locator(".wg-puzzle-track")).toContainText(
+        "wg0 transit is unavailable immediately after a gateway hop."
+      );
+      await page.locator("#wg-chain-hop-3-family").click();
+      await expect(page.locator('[role="listbox"] button[data-value="wg0"]')).toBeDisabled();
+      await page.keyboard.press("Escape");
+
+      // Move-left guard: moving gw-mid-1 into hop 0 is rejected
+      await page.locator("#wg-chain-hop-1-move-left").click();
+      await expect(
+        page.locator(".wg-toast.wg-toast-warning").filter({ hasText: "Hop #1 (entry)" }).last()
+      ).toBeVisible();
+
+      // Reorder via button + keyboard ArrowRight
+      await page.locator("#wg-chain-hop-3-move-left").click();
+      await expect(modal.locator("#wg-chain-hop-2")).toHaveAttribute("data-hop-kind", "node");
+      await expect(modal.locator("#wg-chain-hop-3")).toHaveAttribute(
+        "data-hop-kind",
+        "gateway"
+      );
+      await page.locator("#wg-chain-hop-2-handle").focus();
+      await page.keyboard.press("ArrowRight");
+      await expect(modal.locator("#wg-chain-hop-2")).toHaveAttribute(
+        "data-hop-kind",
+        "gateway"
+      );
+      await expect(modal.locator("#wg-chain-hop-3")).toHaveAttribute("data-hop-kind", "node");
+
+      // Egress gateway conflict guard
+      await selectCustomOption(page, "#wg-chain-egress-mode", { value: "gateway" });
+      await selectCustomOption(page, "#wg-chain-gateway", { text: /gw-mid-1/ });
+      await expect(
+        page
+          .locator(".wg-toast.wg-toast-warning")
+          .filter({ hasText: "both as a hop and as the chain egress target" })
+          .last()
+      ).toBeVisible();
+      await selectCustomOption(page, "#wg-chain-egress-mode", { value: "direct" });
+
+      // Responsive overflow check with Puzzle Builder modal open
+      await assertNoHorizontalOverflow(page, "Puzzle Builder modal desktop 1440x900");
+      await page.setViewportSize({ width: 768, height: 1024 });
+      await assertNoHorizontalOverflow(page, "Puzzle Builder modal tablet 768x1024");
+      await page.setViewportSize({ width: 375, height: 812 });
+      await assertNoHorizontalOverflow(page, "Puzzle Builder modal mobile 375x812");
+      await page.setViewportSize({ width: 1440, height: 900 });
+
+      await modal.getByRole("button", { name: "Save Chain" }).click();
+      await expect(modal).toBeHidden();
+      await expect(page.getByText('Chain "poly-e2e" created.')).toBeVisible();
+
+      const chainRow = page
+        .locator("table.wg-table tbody tr")
+        .filter({ hasText: "poly-e2e" })
+        .first();
+      await expect(chainRow).toContainText("pzl-entry");
+      await expect(chainRow).toContainText("gw-mid-1");
+      await expect(chainRow).toContainText("gw-mid-2");
+      await expect(chainRow).toContainText("pzl-exit");
+
+      // Healthy probe: verifies animated SVG edges + dialer_chain_json sent to mock agent
+      await page.getByRole("button", { name: "Probe (poly-e2e)" }).click();
+      const probeCard = page.locator("#wg-chain-probe-result");
+      await expect(probeCard).toBeVisible();
+      await expect(probeCard.locator("svg.wg-probe-svg")).toHaveCount(3);
+      await expect(probeCard.locator(".wg-probe-edge.is-ok")).toHaveCount(3);
+      await expect(probeCard).toContainText("OK · 11 ms");
+      await expect(probeCard).toContainText("OK · 17 ms");
+      await expect(probeCard).toContainText("OK · 23 ms");
+      await expect(probeCard).toContainText("via gw-mid-2");
+
+      expect(
+        peerEntry.requests.some(
+          (r) =>
+            r.method === "POST" &&
+            r.path === "/agent/v1/probe/upstream" &&
+            Array.isArray((r.body as { dialer_chain_json?: unknown[] }).dialer_chain_json) &&
+            ((r.body as { dialer_chain_json?: unknown[] }).dialer_chain_json?.length ?? 0) ===
+              1
+        )
+      ).toBe(true);
+      expect(
+        peerEntry.requests.some(
+          (r) =>
+            r.method === "POST" &&
+            r.path === "/agent/v1/probe/transit" &&
+            Array.isArray((r.body as { dialer_chain_json?: unknown[] }).dialer_chain_json) &&
+            ((r.body as { dialer_chain_json?: unknown[] }).dialer_chain_json?.length ?? 0) ===
+              2
+        )
+      ).toBe(true);
+
+      // Broken mid-chain gateway probe: red failing link + inline error + skipped downstream
+      failGw1 = true;
+      await page.getByRole("button", { name: "Probe (poly-e2e)" }).click();
+      await expect(probeCard.locator(".wg-probe-edge.is-fail")).toHaveCount(1);
+      await expect(probeCard.locator(".wg-probe-edge.is-skipped-fail")).toHaveCount(2);
+      await expect(probeCard).toContainText("dial tcp 198.51.100.91:1080: connection refused");
+      await expect(probeCard).toContainText("Skipped (upstream failed)");
+
+      // Responsive overflow check with animated probe diagram open
+      await assertNoHorizontalOverflow(page, "Animated Probe desktop 1440x900");
+      await page.setViewportSize({ width: 768, height: 1024 });
+      await assertNoHorizontalOverflow(page, "Animated Probe tablet 768x1024");
+      await page.setViewportSize({ width: 375, height: 812 });
+      await assertNoHorizontalOverflow(page, "Animated Probe mobile 375x812");
+      await page.setViewportSize({ width: 1440, height: 900 });
+
+      // Edit to single mid-chain gateway (Node -> Gw1 -> Node) and verify dialer_outbound_json
+      failGw1 = false;
+      await page.getByRole("button", { name: "Edit (poly-e2e)" }).click();
+      await expect(modal).toBeVisible();
+      await page.locator("#wg-chain-hop-2-remove").click();
+      await modal.getByRole("button", { name: "Save Chain" }).click();
+      await expect(modal).toBeHidden();
+      await expect(page.getByText('Chain "poly-e2e" updated.')).toBeVisible();
+
+      const transitBeforeSingleGw = peerEntry.requests.filter(
+        (r) => r.method === "POST" && r.path === "/agent/v1/probe/transit"
+      ).length;
+      await page.getByRole("button", { name: "Probe (poly-e2e)" }).click();
+      await expect(probeCard.locator(".wg-probe-edge.is-ok")).toHaveCount(2);
+      const transitReqs = peerEntry.requests.filter(
+        (r) => r.method === "POST" && r.path === "/agent/v1/probe/transit"
+      );
+      expect(transitReqs.length).toBeGreaterThan(transitBeforeSingleGw);
+      const lastTransitBody = transitReqs[transitReqs.length - 1]?.body as {
+        dialer_outbound_json?: unknown;
+      };
+      expect(lastTransitBody.dialer_outbound_json).toBeTruthy();
+    } finally {
+      await peerEntry.stop();
+      await peerExit.stop();
+    }
+  });
 });

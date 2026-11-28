@@ -560,16 +560,51 @@ func (p *telegramControlProvider) buildChainDetail(ctx context.Context, ch *stor
 	for _, n := range nodes {
 		nodeNames[n.ID] = n.Name
 	}
+	gateways, err := p.store.ListExternalGateways(ctx)
+	if err != nil {
+		return notify.ChainDetail{}, err
+	}
+	gwNames := make(map[int64]string, len(gateways))
+	for _, gw := range gateways {
+		gwNames[gw.ID] = gw.Name
+	}
 
 	hops := make([]notify.ChainHopDetail, 0, len(ch.Hops))
 	for _, h := range ch.Hops {
-		name := nodeNames[h.NodeID]
+		if h.IsGateway() {
+			gwID := h.GatewayIDValue()
+			name := gwNames[gwID]
+			if name == "" {
+				name = fmt.Sprintf("gateway-%d", gwID)
+			}
+			var gwIDPtr *int64
+			if h.GatewayID != nil {
+				v := *h.GatewayID
+				gwIDPtr = &v
+			}
+			hops = append(hops, notify.ChainHopDetail{
+				HopOrder:      h.HopOrder,
+				Kind:          store.ChainHopKindGateway,
+				GatewayID:     gwIDPtr,
+				GatewayName:   name,
+				TransitFamily: h.TransitFamily,
+			})
+			continue
+		}
+		nodeID := h.NodeIDValue()
+		name := nodeNames[nodeID]
 		if name == "" {
-			name = fmt.Sprintf("node-%d", h.NodeID)
+			name = fmt.Sprintf("node-%d", nodeID)
+		}
+		var nodeIDPtr *int64
+		if h.NodeID != nil {
+			v := *h.NodeID
+			nodeIDPtr = &v
 		}
 		hops = append(hops, notify.ChainHopDetail{
 			HopOrder:      h.HopOrder,
-			NodeID:        h.NodeID,
+			Kind:          store.ChainHopKindNode,
+			NodeID:        nodeIDPtr,
 			NodeName:      name,
 			TransitFamily: h.TransitFamily,
 		})

@@ -113,20 +113,46 @@ export interface MockRestartResponse {
   error?: string;
 }
 
+export interface MockUpstreamProbeRequest {
+  outbound_json?: unknown;
+  dialer_chain_json?: unknown[];
+  probe_url?: string;
+  timeout_sec?: number;
+}
+
+export interface MockUpstreamProbeResult {
+  ok: boolean;
+  rtt_ms?: number;
+  egress_ip?: string;
+  status_code?: number;
+  error?: string;
+}
+
+export interface MockTransitProbeRequest {
+  target_ip?: string;
+  port?: number;
+  sni?: string;
+  timeout_sec?: number;
+  dialer_outbound_json?: unknown;
+  dialer_chain_json?: unknown[];
+}
+
+export interface MockTransitProbeResult {
+  ok: boolean;
+  rtt_ms?: number;
+  error?: string;
+}
+
 export interface MockAgentPeerOptions {
   nodeName: string;
-  upstreamProbeResult?: {
-    ok: boolean;
-    rtt_ms?: number;
-    egress_ip?: string;
-    status_code?: number;
-    error?: string;
-  };
-  transitProbeResult?: {
-    ok: boolean;
-    rtt_ms?: number;
-    error?: string;
-  };
+  upstreamProbeResult?: MockUpstreamProbeResult;
+  transitProbeResult?: MockTransitProbeResult;
+  onUpstreamProbe?: (
+    req: MockUpstreamProbeRequest
+  ) => MockUpstreamProbeResult | Promise<MockUpstreamProbeResult>;
+  onTransitProbe?: (
+    req: MockTransitProbeRequest
+  ) => MockTransitProbeResult | Promise<MockTransitProbeResult>;
   hostInfoResult?: Partial<MockHostInfoResponse>;
   healthResult?: Partial<MockHealthResponse>;
   metricsResult?: Partial<MockMetricsResponse>;
@@ -655,21 +681,40 @@ export async function startMockAgentPeer(
             return;
           }
           if (method === "POST" && reqPath === "/agent/v1/probe/upstream") {
-            const result = opts.upstreamProbeResult ?? {
-              ok: true,
-              rtt_ms: 14,
-              egress_ip: "203.0.113.55",
-              status_code: 204
-            };
+            const payload = (body ?? {}) as MockUpstreamProbeRequest;
+            const result = opts.onUpstreamProbe
+              ? await opts.onUpstreamProbe(payload)
+              : (opts.upstreamProbeResult ?? {
+                  ok: true,
+                  rtt_ms: 14,
+                  egress_ip: "203.0.113.55",
+                  status_code: 204
+                });
             res.writeHead(200);
             res.end(JSON.stringify(result));
             return;
           }
           if (method === "POST" && reqPath === "/agent/v1/probe/transit") {
-            const result = opts.transitProbeResult ?? {
-              ok: true,
-              rtt_ms: 8
-            };
+            const payload = (body ?? {}) as MockTransitProbeRequest;
+            const hasDialerOutbound = payload.dialer_outbound_json != null;
+            const hasDialerChain =
+              Array.isArray(payload.dialer_chain_json) && payload.dialer_chain_json.length > 0;
+            if (hasDialerOutbound && hasDialerChain) {
+              res.writeHead(400);
+              res.end(
+                JSON.stringify({
+                  code: "invalid_request",
+                  error: "specify either dialer_outbound_json or dialer_chain_json, not both"
+                })
+              );
+              return;
+            }
+            const result = opts.onTransitProbe
+              ? await opts.onTransitProbe(payload)
+              : (opts.transitProbeResult ?? {
+                  ok: true,
+                  rtt_ms: 8
+                });
             res.writeHead(200);
             res.end(JSON.stringify(result));
             return;

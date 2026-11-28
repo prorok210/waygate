@@ -103,9 +103,10 @@ type SyncUsersResponse struct {
 
 // ProbeUpstreamRequest is sent to POST /agent/v1/probe/upstream.
 type ProbeUpstreamRequest struct {
-	OutboundJSON json.RawMessage `json:"outbound_json"`
-	ProbeURL     string          `json:"probe_url,omitempty"`
-	TimeoutSec   int             `json:"timeout_sec,omitempty"`
+	OutboundJSON    json.RawMessage   `json:"outbound_json"`
+	DialerChainJSON []json.RawMessage `json:"dialer_chain_json,omitempty"`
+	ProbeURL        string            `json:"probe_url,omitempty"`
+	TimeoutSec      int               `json:"timeout_sec,omitempty"`
 }
 
 // ProbeUpstreamResponse is returned by POST /agent/v1/probe/upstream.
@@ -119,10 +120,12 @@ type ProbeUpstreamResponse struct {
 
 // ProbeTransitRequest is sent to POST /agent/v1/probe/transit.
 type ProbeTransitRequest struct {
-	TargetIP   string `json:"target_ip"`
-	Port       int    `json:"port"`
-	SNI        string `json:"sni"`
-	TimeoutSec int    `json:"timeout_sec,omitempty"`
+	TargetIP           string            `json:"target_ip"`
+	Port               int               `json:"port"`
+	SNI                string            `json:"sni"`
+	TimeoutSec         int               `json:"timeout_sec,omitempty"`
+	DialerOutboundJSON json.RawMessage   `json:"dialer_outbound_json,omitempty"`
+	DialerChainJSON    []json.RawMessage `json:"dialer_chain_json,omitempty"`
 }
 
 // ProbeTransitResponse is returned by POST /agent/v1/probe/transit.

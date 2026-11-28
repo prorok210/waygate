@@ -283,14 +283,51 @@ type Chain struct {
 	UpdatedAt  time.Time
 }
 
-// ChainHop represents a single hop in a Chain (hop_order 0..3).
+const (
+	// ChainHopKindNode identifies a managed cluster node hop.
+	ChainHopKindNode = "node"
+	// ChainHopKindGateway identifies an external gateway hop.
+	ChainHopKindGateway = "gateway"
+	// MaxChainHops is the maximum number of ordered hops allowed in a chain (hop_order 0..15).
+	MaxChainHops = 16
+)
+
+// ChainHop represents a single polymorphic hop in a Chain (hop_order 0..15).
 type ChainHop struct {
 	ID            int64
 	ChainID       int64
 	HopOrder      int
-	NodeID        int64
-	TransitFamily string // "ipv4" | "ipv6" | "wg0"
+	Kind          string // "node" | "gateway"
+	NodeID        *int64
+	GatewayID     *int64
+	TransitFamily string // "ipv4" | "ipv6" | "wg0" | "auto"
 	TransitUUID   string
+}
+
+// IsNode reports whether the hop targets a managed node.
+func (h ChainHop) IsNode() bool {
+	return h.Kind == ChainHopKindNode || (h.Kind == "" && h.NodeID != nil && h.GatewayID == nil)
+}
+
+// IsGateway reports whether the hop targets an external gateway.
+func (h ChainHop) IsGateway() bool {
+	return h.Kind == ChainHopKindGateway
+}
+
+// NodeIDValue returns the dereferenced NodeID or 0 if nil.
+func (h ChainHop) NodeIDValue() int64 {
+	if h.NodeID == nil {
+		return 0
+	}
+	return *h.NodeID
+}
+
+// GatewayIDValue returns the dereferenced GatewayID or 0 if nil.
+func (h ChainHop) GatewayIDValue() int64 {
+	if h.GatewayID == nil {
+		return 0
+	}
+	return *h.GatewayID
 }
 
 // SubscriptionChain binds a Subscription to a Chain with a per-chain client UUID.

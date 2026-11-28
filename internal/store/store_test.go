@@ -244,7 +244,10 @@ func TestMigrationsSchemaAllTablesAndReopenIdempotency(t *testing.T) {
 		"idx_subscriptions_user_id",
 		"idx_subscriptions_status",
 		"idx_chains_enabled",
+		"idx_chain_hops_chain_node",
+		"idx_chain_hops_chain_gateway",
 		"idx_chain_hops_node_id",
+		"idx_chain_hops_gateway_id",
 		"idx_subscription_chains_chain_id",
 	} {
 		var idxCount int

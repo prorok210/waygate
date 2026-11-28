@@ -443,8 +443,11 @@ type GatewayDTO struct {
 type ChainHopDTO struct {
 	ID            int64  `json:"id"`
 	HopOrder      int    `json:"hop_order"`
-	NodeID        int64  `json:"node_id"`
+	Kind          string `json:"kind"`
+	NodeID        *int64 `json:"node_id"`
 	NodeName      string `json:"node_name"`
+	GatewayID     *int64 `json:"gateway_id"`
+	GatewayName   string `json:"gateway_name"`
 	TransitFamily string `json:"transit_family"`
 	TransitUUID   string `json:"transit_uuid"`
 }
@@ -725,15 +728,40 @@ func gatewayToDTO(gw store.ExternalGateway) GatewayDTO {
 	}
 }
 
-func chainToDTO(c store.Chain, nodeNames map[int64]string) ChainDTO {
+func chainToDTO(c store.Chain, nodeNames, gatewayNames map[int64]string) ChainDTO {
 	hops := make([]ChainHopDTO, 0, len(c.Hops))
 	for _, h := range c.Hops {
+		kind := store.ChainHopKindNode
+		var nodeIDPtr, gwIDPtr *int64
+		var nodeName, gwName string
+		tf := h.TransitFamily
+		if h.IsGateway() {
+			kind = store.ChainHopKindGateway
+			gwIDPtr = cloneInt64Ptr(h.GatewayID)
+			if h.GatewayID != nil {
+				gwName = gatewayNames[*h.GatewayID]
+			}
+			if tf == "" {
+				tf = xray.TransitFamilyAuto
+			}
+		} else {
+			nodeIDPtr = cloneInt64Ptr(h.NodeID)
+			if h.NodeID != nil {
+				nodeName = nodeNames[*h.NodeID]
+			}
+			if tf == "" {
+				tf = xray.TransitFamilyIPv4
+			}
+		}
 		hops = append(hops, ChainHopDTO{
 			ID:            h.ID,
 			HopOrder:      h.HopOrder,
-			NodeID:        h.NodeID,
-			NodeName:      nodeNames[h.NodeID],
-			TransitFamily: h.TransitFamily,
+			Kind:          kind,
+			NodeID:        nodeIDPtr,
+			NodeName:      nodeName,
+			GatewayID:     gwIDPtr,
+			GatewayName:   gwName,
+			TransitFamily: tf,
 			TransitUUID:   h.TransitUUID,
 		})
 	}

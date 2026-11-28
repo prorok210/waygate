@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"bytes"
 	"context"
 	"crypto/tls"
 	"errors"
@@ -35,6 +36,9 @@ type TransitProberConfig struct {
 	DialContext         func(ctx context.Context, network, addr string) (net.Conn, error)
 	AllowPrivateForTest bool
 	DefaultTimeout      time.Duration
+	Launcher            ProbeProcessLauncher
+	TempBaseDir         string
+	LookupIP            func(ctx context.Context, host string) ([]netip.Addr, error)
 }
 
 // ActiveTransitProber performs fail-closed TCP + TLS 1.3 ClientHello reachability probes.
@@ -43,6 +47,10 @@ type ActiveTransitProber struct {
 	allowPrivateForTest bool
 	defaultTimeout      time.Duration
 	sem                 chan struct{}
+	launcher            ProbeProcessLauncher
+	tempBaseDir         string
+	lookupIP            lookupIPFunc
+	xraySem             chan struct{}
 }
 
 var _ TransitProber = (*ActiveTransitProber)(nil)
@@ -62,12 +70,24 @@ func NewTransitProber(cfg TransitProberConfig) *ActiveTransitProber {
 		d := defaultTransitDialer()
 		dialFn = d.DialContext
 	}
+	launcher := cfg.Launcher
+	if launcher == nil {
+		launcher = &ExecProbeLauncher{XrayBin: "xray"}
+	}
+	lookupIP := cfg.LookupIP
+	if lookupIP == nil {
+		lookupIP = defaultProbeLookupIP
+	}
 
 	return &ActiveTransitProber{
 		dialContext:         dialFn,
 		allowPrivateForTest: cfg.AllowPrivateForTest,
 		defaultTimeout:      defaultTimeout,
 		sem:                 make(chan struct{}, maxConcurrentTransitProbes),
+		launcher:            launcher,
+		tempBaseDir:         cfg.TempBaseDir,
+		lookupIP:            lookupIP,
+		xraySem:             make(chan struct{}, defaultMaxConcurrentProbes),
 	}
 }
 
@@ -101,22 +121,66 @@ func (p *ActiveTransitProber) ProbeTransit(ctx context.Context, req proto.ProbeT
 	if err != nil {
 		return nil, err
 	}
-
-	timeout := p.defaultTimeout
-	if req.TimeoutSec != 0 {
-		sec := req.TimeoutSec
-		if sec < 1 {
-			sec = 1
-		}
-		if sec > maxTransitProbeTimeoutSec {
-			sec = maxTransitProbeTimeoutSec
-		}
-		timeout = time.Duration(sec) * time.Second
+	dialers, err := p.parseTransitDialers(req)
+	if err != nil {
+		return nil, err
 	}
 
+	timeout := p.resolveTransitTimeout(req.TimeoutSec)
 	probeCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
+	if len(dialers) == 0 {
+		return p.probeTransitDirect(probeCtx, ip, req.Port, sni)
+	}
+	return p.probeTransitViaDialers(probeCtx, ip, req.Port, sni, dialers)
+}
+
+func (p *ActiveTransitProber) resolveTransitTimeout(timeoutSec int) time.Duration {
+	timeout := p.defaultTimeout
+	if timeoutSec == 0 {
+		return timeout
+	}
+	sec := timeoutSec
+	if sec < 1 {
+		sec = 1
+	}
+	if sec > maxTransitProbeTimeoutSec {
+		sec = maxTransitProbeTimeoutSec
+	}
+	return time.Duration(sec) * time.Second
+}
+
+func (p *ActiveTransitProber) parseTransitDialers(req proto.ProbeTransitRequest) ([]map[string]any, error) {
+	hasSingle := len(bytes.TrimSpace(req.DialerOutboundJSON)) > 0
+	hasChain := len(req.DialerChainJSON) > 0
+	if hasSingle && hasChain {
+		return nil, fmt.Errorf("%w: dialer_outbound_json and dialer_chain_json cannot both be set", ErrInvalidTransitProbeRequest)
+	}
+	if hasSingle {
+		obj, err := parseAndValidateOutboundJSONWithSentinel(
+			req.DialerOutboundJSON,
+			"dialer_outbound_json",
+			p.allowPrivateForTest,
+			ErrInvalidTransitProbeRequest,
+		)
+		if err != nil {
+			return nil, err
+		}
+		return []map[string]any{obj}, nil
+	}
+	if hasChain {
+		return validateOutboundChainWithSentinel(req.DialerChainJSON, p.allowPrivateForTest, ErrInvalidTransitProbeRequest)
+	}
+	return nil, nil
+}
+
+func (p *ActiveTransitProber) probeTransitDirect(
+	probeCtx context.Context,
+	ip netip.Addr,
+	port int,
+	sni string,
+) (*proto.ProbeTransitResponse, error) {
 	start := time.Now()
 	select {
 	case p.sem <- struct{}{}:
@@ -129,7 +193,7 @@ func (p *ActiveTransitProber) ProbeTransit(ctx context.Context, req proto.ProbeT
 		}, nil
 	}
 
-	addr := net.JoinHostPort(ip.String(), strconv.Itoa(req.Port))
+	addr := net.JoinHostPort(ip.String(), strconv.Itoa(port))
 	conn, err := p.dialContext(probeCtx, "tcp", addr)
 	if err != nil {
 		return &proto.ProbeTransitResponse{
@@ -140,6 +204,74 @@ func (p *ActiveTransitProber) ProbeTransit(ctx context.Context, req proto.ProbeT
 	}
 	defer func() { _ = conn.Close() }()
 
+	return performTransitTLSHandshake(probeCtx, conn, sni, start), nil
+}
+
+func (p *ActiveTransitProber) probeTransitViaDialers(
+	probeCtx context.Context,
+	ip netip.Addr,
+	port int,
+	sni string,
+	dialers []map[string]any,
+) (*proto.ProbeTransitResponse, error) {
+	start := time.Now()
+	select {
+	case p.xraySem <- struct{}{}:
+		defer func() { <-p.xraySem }()
+	case <-probeCtx.Done():
+		return &proto.ProbeTransitResponse{
+			OK:    false,
+			RTTMs: time.Since(start).Milliseconds(),
+			Error: SanitizeError(probeCtx.Err()),
+		}, nil
+	}
+
+	if !p.allowPrivateForTest {
+		pinned, err := resolveAndPinOutboundChain(probeCtx, p.lookupIP, dialers, ErrInvalidTransitProbeRequest)
+		if err != nil {
+			return nil, err
+		}
+		dialers = pinned
+	}
+
+	addr := net.JoinHostPort(ip.String(), strconv.Itoa(port))
+	resp, err := withIsolatedXrayProxy(
+		probeCtx,
+		p.launcher,
+		p.tempBaseDir,
+		"waygate-transit-probe-",
+		func(socksPort int) ([]byte, error) {
+			return buildIsolatedTransitProbeConfig(socksPort, dialers, p.allowPrivateForTest)
+		},
+		func(socksAddr string) (*proto.ProbeTransitResponse, error) {
+			dialStart := time.Now()
+			conn, dialErr := dialSOCKS5(probeCtx, socksAddr, addr)
+			if dialErr != nil {
+				return &proto.ProbeTransitResponse{
+					OK:    false,
+					RTTMs: time.Since(dialStart).Milliseconds(),
+					Error: SanitizeError(dialErr),
+				}, nil
+			}
+			defer func() { _ = conn.Close() }()
+			return performTransitTLSHandshake(probeCtx, conn, sni, dialStart), nil
+		},
+	)
+	if err != nil {
+		var rtErr *probeRuntimeError
+		if errors.As(err, &rtErr) {
+			return &proto.ProbeTransitResponse{
+				OK:    false,
+				RTTMs: time.Since(start).Milliseconds(),
+				Error: rtErr.Error(),
+			}, nil
+		}
+		return nil, err
+	}
+	return resp, nil
+}
+
+func performTransitTLSHandshake(probeCtx context.Context, conn net.Conn, sni string, start time.Time) *proto.ProbeTransitResponse {
 	if deadline, ok := probeCtx.Deadline(); ok {
 		_ = conn.SetDeadline(deadline)
 	}
@@ -157,14 +289,14 @@ func (p *ActiveTransitProber) ProbeTransit(ctx context.Context, req proto.ProbeT
 			OK:    false,
 			RTTMs: time.Since(start).Milliseconds(),
 			Error: SanitizeError(err),
-		}, nil
+		}
 	}
 	_ = tlsConn.Close()
 
 	return &proto.ProbeTransitResponse{
 		OK:    true,
 		RTTMs: time.Since(start).Milliseconds(),
-	}, nil
+	}
 }
 
 func validateTransitTargetIP(raw string, allowPrivateForTest bool) (netip.Addr, error) {

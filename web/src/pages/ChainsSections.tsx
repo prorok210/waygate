@@ -1,22 +1,14 @@
 import { Fragment, type FormEvent } from "react";
-import type {
-  ChainDTO,
-  ChainEgressMode,
-  ChainProbeResultDTO,
-  GatewayDTO,
-  NodeDTO,
-  TransitFamily
-} from "../api/types";
-import { CloseIcon, PlusIcon, RefreshIcon } from "../components/Icons";
+import type { ChainDTO, ChainEgressMode, GatewayDTO, NodeDTO } from "../api/types";
+import { GlobeIcon, PlusIcon, RefreshIcon, ServerIcon } from "../components/Icons";
 import { Modal } from "../components/Modal";
 import { Select } from "../components/Select";
+import { useToast } from "../components/toastContext";
 import { useI18n } from "../i18n";
-import { formatRtt } from "../utils/format";
-import {
-  missingTransitIpField,
-  type ChainFormState,
-  type ChainHopFormItem
-} from "./chainsHelpers";
+import { ChainPuzzleBuilder } from "./ChainPuzzleBuilder";
+import { formatChainHopLabel, getUsedGatewayIds, type ChainFormState } from "./chainsHelpers";
+
+export { ChainProbeResultCard } from "./ChainProbeCard";
 
 function formatEgressSummary(
   chain: ChainDTO,
@@ -39,116 +31,6 @@ function formatEgressSummary(
     return <span className="wg-badge wg-badge-danger">{t("chains.egressBlackhole")}</span>;
   }
   return <span className="wg-badge wg-badge-ok">{t("chains.egressDirect")}</span>;
-}
-
-export function ChainProbeResultCard({
-  result,
-  chains = [],
-  onClose
-}: {
-  result: ChainProbeResultDTO | null;
-  chains?: ChainDTO[];
-  onClose: () => void;
-}) {
-  const { t } = useI18n();
-  if (!result) {
-    return null;
-  }
-  const chainName =
-    chains.find((c) => c.id === result.chain_id)?.name ?? `#${result.chain_id}`;
-  return (
-    <section
-      id="wg-chain-probe-result"
-      className="wg-card"
-      aria-label={t("chains.probeResultTitle", { name: chainName })}
-    >
-      <div className="wg-card-header">
-        <div className="wg-kv">
-          <h3 className="wg-card-title">
-            {t("chains.probeResultTitle", { name: chainName })}
-          </h3>
-          <span className={`wg-badge ${result.ok ? "wg-badge-ok" : "wg-badge-danger"}`}>
-            {result.ok ? t("chains.probeOverallOk") : t("chains.probeOverallFail")}
-          </span>
-        </div>
-        <button type="button" className="wg-btn wg-btn-sm" onClick={onClose}>
-          <CloseIcon size={14} />
-          {t("common.close")}
-        </button>
-      </div>
-
-      {result.error ? (
-        <div className="wg-banner wg-banner-error" role="alert" style={{ marginBottom: 12 }}>
-          <span>{result.error}</span>
-        </div>
-      ) : null}
-
-      {result.hops.length > 0 ? (
-        <div className="wg-table-wrap">
-          <table className="wg-table">
-            <thead>
-              <tr>
-                <th>{t("chains.colRoute")}</th>
-                <th>{t("chains.hopFieldFamily")}</th>
-                <th>{t("chains.colTarget")}</th>
-                <th>{t("chains.colProbe")}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {result.hops.map((hop, idx) => (
-                <tr key={`${hop.from_node_id}-${hop.to_node_id}-${idx}`}>
-                  <td>
-                    {hop.from_node_name || `#${hop.from_node_id}`} →{" "}
-                    {hop.to_node_name || `#${hop.to_node_id}`}
-                  </td>
-                  <td>
-                    <span className="wg-badge">{hop.transit_family}</span>
-                  </td>
-                  <td className="wg-mono wg-small">{hop.target || "—"}</td>
-                  <td className="wg-small">
-                    {hop.skipped ? (
-                      <span className="wg-badge wg-badge-info">
-                        {t("chains.probeSkipped")}
-                      </span>
-                    ) : hop.ok ? (
-                      <span className="wg-badge wg-badge-ok">
-                        {t("chains.probeOk", { rtt: formatRtt(hop.rtt_ms) })}
-                      </span>
-                    ) : (
-                      <div>
-                        <span className="wg-badge wg-badge-danger">
-                          {t("chains.probeOverallFail")}
-                        </span>
-                        {hop.error ? <div className="wg-muted">{hop.error}</div> : null}
-                      </div>
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      ) : null}
-
-      {result.gateway_probe ? (
-        <div className="wg-nested-panel" style={{ marginTop: 12 }}>
-          <div className="wg-kv">
-            <strong>{t("chains.probeGatewayLabel")}:</strong>
-            {result.gateway_probe.ok ? (
-              <span className="wg-badge wg-badge-ok">
-                {t("chains.probeOk", { rtt: formatRtt(result.gateway_probe.rtt_ms) })}
-                {result.gateway_probe.egress_ip ? ` · ${result.gateway_probe.egress_ip}` : ""}
-              </span>
-            ) : (
-              <span className="wg-badge wg-badge-danger">
-                {result.gateway_probe.error || t("chains.probeOverallFail")}
-              </span>
-            )}
-          </div>
-        </div>
-      ) : null}
-    </section>
-  );
 }
 
 function ChainRow({
@@ -185,10 +67,21 @@ function ChainRow({
             <Fragment key={`${chain.id}-hop-${hop.hop_order}`}>
               {idx > 0 ? (
                 <span className="wg-muted">
-                  → <span className="wg-badge">{hop.transit_family}</span> →
+                  →{" "}
+                  <span
+                    className={`wg-badge ${hop.transit_family === "auto" ? "wg-badge-purple" : ""}`}
+                  >
+                    {hop.transit_family}
+                  </span>{" "}
+                  →
                 </span>
               ) : null}
-              <strong className="wg-mono">{hop.node_name || `#${hop.node_id}`}</strong>
+              <span
+                className={`wg-chain-hop-pill ${hop.kind === "gateway" ? "is-gateway" : "is-node"}`}
+              >
+                {hop.kind === "gateway" ? <GlobeIcon size={12} /> : <ServerIcon size={12} />}
+                <strong className="wg-mono">{formatChainHopLabel(hop)}</strong>
+              </span>
             </Fragment>
           ))}
         </div>
@@ -321,99 +214,6 @@ export function ChainsTableSection({
   );
 }
 
-function ChainHopEditorRow({
-  idx,
-  hop,
-  canRemove,
-  nodes,
-  onUpdateHop,
-  onRemoveHop
-}: {
-  idx: number;
-  hop: ChainHopFormItem;
-  canRemove: boolean;
-  nodes: NodeDTO[];
-  onUpdateHop: (idx: number, next: ChainHopFormItem) => void;
-  onRemoveHop: (idx: number) => void;
-}) {
-  const { t } = useI18n();
-  const selectedNode = nodes.find((n) => String(n.id) === hop.node_id);
-  const missingIp = idx > 0 ? missingTransitIpField(selectedNode, hop.transit_family) : null;
-
-  return (
-    <div className="wg-nested-panel wg-form" style={{ gap: 8 }}>
-      <div className="wg-card-header" style={{ marginBottom: 0 }}>
-        <div className="wg-kv">
-          <strong>{t("chains.hopOrderLabel", { index: idx + 1 })}</strong>
-          {idx === 0 ? (
-            <span className="wg-badge wg-badge-info">{t("chains.hopEntryBadge")}</span>
-          ) : null}
-        </div>
-        <button
-          id={`wg-chain-hop-${idx}-remove`}
-          type="button"
-          className="wg-btn wg-btn-danger wg-btn-sm"
-          disabled={!canRemove}
-          onClick={() => onRemoveHop(idx)}
-        >
-          {t("chains.removeHop")}
-        </button>
-      </div>
-
-      <div className={idx > 0 ? "wg-form-row" : undefined}>
-        <div className="wg-field">
-          <label htmlFor={`wg-chain-hop-${idx}-node`}>{t("chains.hopFieldNode")}</label>
-          <Select
-            id={`wg-chain-hop-${idx}-node`}
-            required
-            placeholder={t("chains.selectNode")}
-            value={hop.node_id}
-            options={[
-              { value: "", label: t("chains.selectNode") },
-              ...nodes.map((n) => ({
-                value: String(n.id),
-                label: n.name,
-                badge: n.enabled ? undefined : t("common.disabled")
-              }))
-            ]}
-            onChange={(val) =>
-              onUpdateHop(idx, {
-                ...hop,
-                node_id: val,
-                transit_uuid: val === hop.node_id ? hop.transit_uuid : ""
-              })
-            }
-          />
-        </div>
-
-        {idx > 0 ? (
-          <div className="wg-field">
-            <label htmlFor={`wg-chain-hop-${idx}-family`}>{t("chains.hopFieldFamily")}</label>
-            <Select
-              id={`wg-chain-hop-${idx}-family`}
-              value={hop.transit_family}
-              options={[
-                { value: "ipv4", label: t("chains.familyIpv4") },
-                { value: "ipv6", label: t("chains.familyIpv6") },
-                { value: "wg0", label: t("chains.familyWg0") }
-              ]}
-              onChange={(val) =>
-                onUpdateHop(idx, { ...hop, transit_family: val as TransitFamily })
-              }
-            />
-          </div>
-        ) : null}
-      </div>
-
-      {missingIp ? (
-        <div className="wg-banner wg-banner-warn" role="status">
-          <span>{t("chains.missingTransitIpWarn", { field: missingIp })}</span>
-        </div>
-      ) : null}
-    </div>
-  );
-}
-
 function ChainBaseFields({
   form,
   gateways,
@@ -424,6 +224,9 @@ function ChainBaseFields({
   onChange: (next: ChainFormState) => void;
 }) {
   const { t } = useI18n();
+  const toast = useToast();
+  const usedInHops = getUsedGatewayIds(form.hops, "direct", "").hopIds;
+
   return (
     <>
       <div className="wg-form-row">
@@ -501,10 +304,16 @@ function ChainBaseFields({
               ...gateways.map((gw) => ({
                 value: String(gw.id),
                 label: gw.name,
-                badge: gw.protocol
+                badge: usedInHops.has(String(gw.id)) ? t("chains.badgeInChain") : gw.protocol
               }))
             ]}
-            onChange={(val) => onChange({ ...form, gateway_id: val })}
+            onChange={(val) => {
+              if (val && usedInHops.has(val)) {
+                toast.warning(t("chains.errGatewayConflictsEgress"));
+                return;
+              }
+              onChange({ ...form, gateway_id: val });
+            }}
           />
         </div>
       ) : null}
@@ -536,37 +345,10 @@ export function ChainFormModal({
   const { t } = useI18n();
   const isCreate = form.id === null;
 
-  function updateHop(idx: number, nextHop: ChainHopFormItem) {
-    onChange({
-      ...form,
-      hops: form.hops.map((h, i) => (i === idx ? nextHop : h))
-    });
-  }
-
-  function removeHop(idx: number) {
-    if (form.hops.length <= 1) {
-      return;
-    }
-    onChange({
-      ...form,
-      hops: form.hops.filter((_, i) => i !== idx)
-    });
-  }
-
-  function addHop() {
-    if (form.hops.length >= 4) {
-      return;
-    }
-    onChange({
-      ...form,
-      hops: [...form.hops, { node_id: "", transit_family: "ipv4", transit_uuid: "" }]
-    });
-  }
-
   return (
     <Modal
       open={open}
-      wide={true}
+      extraWide={true}
       title={isCreate ? t("chains.modalCreate") : t("chains.modalEdit", { name: form.name })}
       onClose={onClose}
     >
@@ -579,31 +361,12 @@ export function ChainFormModal({
 
         <ChainBaseFields form={form} gateways={gateways} onChange={onChange} />
 
-        <div className="wg-card-header" style={{ marginBottom: 0 }}>
-          <strong>{t("chains.hopsTitle")}</strong>
-          <button
-            id="wg-chain-add-hop"
-            type="button"
-            className="wg-btn wg-btn-sm"
-            disabled={form.hops.length >= 4}
-            onClick={addHop}
-          >
-            <PlusIcon size={14} />
-            {t("chains.addHop")}
-          </button>
-        </div>
-
-        {form.hops.map((hop, idx) => (
-          <ChainHopEditorRow
-            key={idx}
-            idx={idx}
-            hop={hop}
-            canRemove={form.hops.length > 1}
-            nodes={nodes}
-            onUpdateHop={updateHop}
-            onRemoveHop={removeHop}
-          />
-        ))}
+        <ChainPuzzleBuilder
+          form={form}
+          nodes={nodes}
+          gateways={gateways}
+          onChange={onChange}
+        />
 
         <label className="wg-checkbox">
           <input

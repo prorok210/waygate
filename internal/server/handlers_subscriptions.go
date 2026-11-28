@@ -574,14 +574,14 @@ type entryPortKey struct {
 }
 
 func chainEntryPortKey(c store.Chain) (entryPortKey, bool) {
-	if len(c.Hops) == 0 {
+	if len(c.Hops) == 0 || !c.Hops[0].IsNode() || c.Hops[0].NodeID == nil {
 		return entryPortKey{}, false
 	}
 	port := c.EntryPort
 	if port == 0 {
 		port = xray.DefaultPublicPort
 	}
-	return entryPortKey{nodeID: c.Hops[0].NodeID, port: port}, true
+	return entryPortKey{nodeID: *c.Hops[0].NodeID, port: port}, true
 }
 
 type entryPortTracker map[entryPortKey]map[string]bool

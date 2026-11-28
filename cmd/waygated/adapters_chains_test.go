@@ -23,6 +23,7 @@ import (
 	"github.com/prorok210/waygate/internal/auth"
 	"github.com/prorok210/waygate/internal/config"
 	"github.com/prorok210/waygate/internal/crypto"
+	"github.com/prorok210/waygate/internal/notify"
 	"github.com/prorok210/waygate/internal/proto"
 	"github.com/prorok210/waygate/internal/server"
 	"github.com/prorok210/waygate/internal/store"
@@ -66,8 +67,18 @@ func (c *scriptedAgentClient) RestartXray(context.Context) (*proto.RestartRespon
 	return &proto.RestartResponse{Restarted: true, XrayVersion: "25.3.6"}, nil
 }
 
-func (c *scriptedAgentClient) ProbeUpstream(context.Context, *proto.ProbeUpstreamRequest) (*proto.ProbeUpstreamResponse, error) {
+func (c *scriptedAgentClient) ProbeUpstream(ctx context.Context, req *proto.ProbeUpstreamRequest) (*proto.ProbeUpstreamResponse, error) {
+	if c.ctrl != nil && c.ctrl.probeUpstreamFn != nil {
+		return c.ctrl.probeUpstreamFn(ctx, c.node, req)
+	}
 	return &proto.ProbeUpstreamResponse{OK: true, RTTMs: 10, EgressIP: "198.51.100.99"}, nil
+}
+
+func (c *scriptedAgentClient) ProbeTransit(ctx context.Context, req proto.ProbeTransitRequest) (*proto.ProbeTransitResponse, error) {
+	if c.ctrl != nil && c.ctrl.probeTransitFn != nil {
+		return c.ctrl.probeTransitFn(ctx, c.node, req)
+	}
+	return &proto.ProbeTransitResponse{OK: true, RTTMs: 5}, nil
 }
 
 func (c *scriptedAgentClient) CloseIdleConnections() {}
@@ -83,6 +94,8 @@ type scriptedAgentFactory struct {
 	mu                 sync.Mutex
 	calls              []recordedApplyCall
 	applyFn            func(ctx context.Context, node store.Node, req *proto.ApplyConfigRequest, callNum int) error
+	probeUpstreamFn    func(ctx context.Context, node store.Node, req *proto.ProbeUpstreamRequest) (*proto.ProbeUpstreamResponse, error)
+	probeTransitFn     func(ctx context.Context, node store.Node, req proto.ProbeTransitRequest) (*proto.ProbeTransitResponse, error)
 	activeApplies      atomic.Int32
 	maxConcurrentApply atomic.Int32
 }
@@ -233,8 +246,8 @@ func TestCreateChainMultiHopRollbackReconcilesEarlierHops(t *testing.T) {
 			EgressMode: xray.ChainModeDirect,
 			Enabled:    true,
 			Hops: []store.ChainHop{
-				{HopOrder: 0, NodeID: n1.ID, TransitFamily: xray.TransitFamilyIPv4},
-				{HopOrder: 1, NodeID: n2.ID, TransitFamily: xray.TransitFamilyIPv4},
+				{HopOrder: 0, NodeID: &n1.ID, TransitFamily: xray.TransitFamilyIPv4},
+				{HopOrder: 1, NodeID: &n2.ID, TransitFamily: xray.TransitFamilyIPv4},
 			},
 		})
 		require.ErrorIs(t, err, server.ErrChainReconcileFailed)
@@ -279,7 +292,7 @@ func TestCreateChainMultiHopRollbackReconcilesEarlierHops(t *testing.T) {
 			EntryPort:  443,
 			EgressMode: xray.ChainModeDirect,
 			Enabled:    true,
-			Hops:       []store.ChainHop{{HopOrder: 0, NodeID: n1.ID, TransitFamily: xray.TransitFamilyIPv4}},
+			Hops:       []store.ChainHop{{HopOrder: 0, NodeID: &n1.ID, TransitFamily: xray.TransitFamilyIPv4}},
 		})
 		require.NoError(t, err)
 		baseN2, err := st.GetNodeByID(ctx, n2.ID)
@@ -300,8 +313,8 @@ func TestCreateChainMultiHopRollbackReconcilesEarlierHops(t *testing.T) {
 			EgressMode: xray.ChainModeDirect,
 			Enabled:    true,
 			Hops: []store.ChainHop{
-				{HopOrder: 0, NodeID: n1.ID, TransitFamily: xray.TransitFamilyIPv4},
-				{HopOrder: 1, NodeID: n2.ID, TransitFamily: xray.TransitFamilyIPv4},
+				{HopOrder: 0, NodeID: &n1.ID, TransitFamily: xray.TransitFamilyIPv4},
+				{HopOrder: 1, NodeID: &n2.ID, TransitFamily: xray.TransitFamilyIPv4},
 			},
 		})
 		require.ErrorIs(t, err, server.ErrChainReconcileFailed)
@@ -332,8 +345,8 @@ func TestCreateChainMultiHopRollbackReconcilesEarlierHops(t *testing.T) {
 			EgressMode: xray.ChainModeDirect,
 			Enabled:    true,
 			Hops: []store.ChainHop{
-				{HopOrder: 0, NodeID: n1.ID, TransitFamily: xray.TransitFamilyIPv4},
-				{HopOrder: 1, NodeID: n2.ID, TransitFamily: xray.TransitFamilyIPv4},
+				{HopOrder: 0, NodeID: &n1.ID, TransitFamily: xray.TransitFamilyIPv4},
+				{HopOrder: 1, NodeID: &n2.ID, TransitFamily: xray.TransitFamilyIPv4},
 			},
 		})
 		require.ErrorIs(t, err, server.ErrChainRevertFailed)
@@ -365,8 +378,8 @@ func TestCreateChainMultiHopRollbackReconcilesEarlierHops(t *testing.T) {
 			EgressMode: xray.ChainModeDirect,
 			Enabled:    true,
 			Hops: []store.ChainHop{
-				{HopOrder: 0, NodeID: n1.ID, TransitFamily: xray.TransitFamilyIPv4},
-				{HopOrder: 1, NodeID: n2.ID, TransitFamily: xray.TransitFamilyIPv4},
+				{HopOrder: 0, NodeID: &n1.ID, TransitFamily: xray.TransitFamilyIPv4},
+				{HopOrder: 1, NodeID: &n2.ID, TransitFamily: xray.TransitFamilyIPv4},
 			},
 		})
 		require.ErrorIs(t, err, server.ErrChainReconcileFailed)
@@ -531,8 +544,8 @@ func TestConcurrentReconcilesSerializedAcrossAdapters(t *testing.T) {
 		GatewayID:  &gw.ID,
 		Enabled:    true,
 		Hops: []store.ChainHop{
-			{HopOrder: 0, NodeID: nRelay.ID, TransitFamily: xray.TransitFamilyIPv4},
-			{HopOrder: 1, NodeID: nExit.ID, TransitFamily: xray.TransitFamilyWG0},
+			{HopOrder: 0, NodeID: &nRelay.ID, TransitFamily: xray.TransitFamilyIPv4},
+			{HopOrder: 1, NodeID: &nExit.ID, TransitFamily: xray.TransitFamilyWG0},
 		},
 	})
 	require.NoError(t, err)
@@ -581,7 +594,7 @@ func TestUpdateGatewayAndChainPreLockTOCTOU(t *testing.T) {
 			EgressMode: xray.ChainModeGateway,
 			GatewayID:  &gw.ID,
 			Enabled:    true,
-			Hops:       []store.ChainHop{{HopOrder: 0, NodeID: n1.ID}},
+			Hops:       []store.ChainHop{{HopOrder: 0, NodeID: &n1.ID}},
 		})
 		require.NoError(t, err)
 
@@ -709,7 +722,7 @@ func TestUpdateGatewayAndChainPreLockTOCTOU(t *testing.T) {
 			EgressMode: xray.ChainModeGateway,
 			GatewayID:  &gw.ID,
 			Enabled:    true,
-			Hops:       []store.ChainHop{{HopOrder: 0, NodeID: n1.ID}},
+			Hops:       []store.ChainHop{{HopOrder: 0, NodeID: &n1.ID}},
 		})
 		require.NoError(t, err)
 		callsAfterCreate := len(factory.snapshotCalls())
@@ -735,7 +748,7 @@ func TestUpdateGatewayAndChainPreLockTOCTOU(t *testing.T) {
 			EntryPort:  443,
 			EgressMode: xray.ChainModeDirect,
 			Enabled:    true,
-			Hops:       []store.ChainHop{{HopOrder: 0, NodeID: n1.ID}},
+			Hops:       []store.ChainHop{{HopOrder: 0, NodeID: &n1.ID}},
 		})
 		require.NoError(t, err)
 
@@ -773,4 +786,400 @@ func TestUpdateGatewayAndChainPreLockTOCTOU(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, "Concurrent Winner Label", after.Label, "rollback must restore post-lock chain state, not pre-lock stale snapshot")
 	})
+}
+
+func TestUpdateGatewayReconcilesAndRollsBackChainHops(t *testing.T) {
+	ctx := context.Background()
+	factory := &scriptedAgentFactory{}
+	st, box, gwSvc, chSvc := newTestSyncerAndAdapters(t, factory, &sync.Mutex{})
+
+	n1 := seedTestAdapterNode(t, st, box, "node-1", "127.0.0.1:19201", "198.51.100.1", "10.250.0.1")
+	n2 := seedTestAdapterNode(t, st, box, "node-2", "127.0.0.1:19202", "198.51.100.2", "10.250.0.2")
+
+	gw, err := gwSvc.CreateGateway(ctx, "admin", "mid-gw", "vless://11111111-2222-4333-8444-555555555555@203.0.113.55:443?type=tcp&security=tls&sni=mid1.example.com#MidGW")
+	require.NoError(t, err)
+	origEnc := gw.ConfigEnc
+
+	// Chain uses gw ONLY in chain_hops (egress_mode is direct, chains.gateway_id is nil).
+	_, err = chSvc.CreateChain(ctx, "admin", &store.Chain{
+		Name:       "hop-gw-chain",
+		EntryPort:  443,
+		EgressMode: xray.ChainModeDirect,
+		Enabled:    true,
+		Hops: []store.ChainHop{
+			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &n1.ID, TransitFamily: xray.TransitFamilyIPv4},
+			{HopOrder: 1, Kind: store.ChainHopKindGateway, GatewayID: &gw.ID, TransitFamily: xray.TransitFamilyAuto},
+			{HopOrder: 2, Kind: store.ChainHopKindNode, NodeID: &n2.ID, TransitFamily: xray.TransitFamilyIPv4},
+		},
+	})
+	require.NoError(t, err)
+
+	callsBefore := len(factory.snapshotCalls())
+	updatedCfg := "vless://11111111-2222-4333-8444-555555555555@203.0.113.56:443?type=tcp&security=tls&sni=mid2.example.com#MidGW2"
+	gwUpdated, err := gwSvc.UpdateGateway(ctx, "admin", gw.ID, server.UpdateGatewayRequest{RawConfig: &updatedCfg})
+	require.NoError(t, err)
+	assert.NotEqual(t, origEnc, gwUpdated.ConfigEnc)
+	callsAfter := factory.snapshotCalls()
+	require.Greater(t, len(callsAfter), callsBefore, "UpdateGateway must reconcile chains referencing gateway via chain_hops")
+	assert.Contains(t, string(callsAfter[len(callsAfter)-1].cfgJSON), "203.0.113.56")
+
+	// Next update fails during ReconcileCluster -> must roll back DB and cluster to 203.0.113.56!
+	var failOnce atomic.Bool
+	failOnce.Store(true)
+	factory.applyFn = func(_ context.Context, _ store.Node, _ *proto.ApplyConfigRequest, _ int) error {
+		if failOnce.CompareAndSwap(true, false) {
+			return errors.New("agent reject")
+		}
+		return nil
+	}
+	badUpdateCfg := "vless://11111111-2222-4333-8444-555555555555@203.0.113.57:443?type=tcp&security=tls&sni=mid3.example.com#MidGW3"
+	_, err = gwSvc.UpdateGateway(ctx, "admin", gw.ID, server.UpdateGatewayRequest{RawConfig: &badUpdateCfg})
+	require.ErrorIs(t, err, server.ErrChainReconcileFailed)
+
+	gotGW, err := st.GetExternalGatewayByID(ctx, gw.ID)
+	require.NoError(t, err)
+	assert.Equal(t, gwUpdated.ConfigEnc, gotGW.ConfigEnc)
+	lastCalls := factory.snapshotCalls()
+	assert.Contains(t, string(lastCalls[len(lastCalls)-1].cfgJSON), "203.0.113.56")
+}
+
+func TestPrepareAndValidateChainPolymorphicAndImmutability(t *testing.T) {
+	ctx := context.Background()
+	factory := &scriptedAgentFactory{}
+	st, box, gwSvc, chSvc := newTestSyncerAndAdapters(t, factory, &sync.Mutex{})
+
+	n1 := seedTestAdapterNode(t, st, box, "n1", "127.0.0.1:19211", "198.51.100.1", "10.250.0.1")
+	n2 := seedTestAdapterNode(t, st, box, "n2", "127.0.0.1:19212", "198.51.100.2", "10.250.0.2")
+
+	gws := make([]*store.ExternalGateway, 15)
+	for i := range gws {
+		gw, err := gwSvc.CreateGateway(ctx, "admin", fmt.Sprintf("gw-%02d", i+1), fmt.Sprintf("socks5://u:p@203.0.113.%d:1080#GW%d", 10+i, i+1))
+		require.NoError(t, err)
+		gws[i] = gw
+	}
+
+	// 16 hops accepted (node + 14 gateways + node).
+	hops16 := make([]store.ChainHop, 0, store.MaxChainHops)
+	hops16 = append(hops16, store.ChainHop{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &n1.ID, TransitFamily: xray.TransitFamilyIPv4})
+	for i := 0; i < 14; i++ {
+		hops16 = append(hops16, store.ChainHop{HopOrder: i + 1, Kind: store.ChainHopKindGateway, GatewayID: &gws[i].ID, TransitFamily: xray.TransitFamilyAuto})
+	}
+	hops16 = append(hops16, store.ChainHop{HopOrder: 15, Kind: store.ChainHopKindNode, NodeID: &n2.ID, TransitFamily: xray.TransitFamilyIPv4})
+	ch16 := &store.Chain{Name: "len-16", EntryPort: 443, EgressMode: xray.ChainModeDirect, Enabled: true, Hops: hops16}
+	require.NoError(t, chSvc.prepareAndValidateChain(ctx, ch16))
+	assert.NotEmpty(t, ch16.Hops[15].TransitUUID)
+
+	// 17 hops rejected.
+	hops17 := append(append([]store.ChainHop(nil), hops16...), store.ChainHop{
+		HopOrder: 16, Kind: store.ChainHopKindGateway, GatewayID: &gws[14].ID, TransitFamily: xray.TransitFamilyAuto,
+	})
+	err := chSvc.prepareAndValidateChain(ctx, &store.Chain{Name: "len-17", EntryPort: 443, EgressMode: xray.ChainModeDirect, Enabled: true, Hops: hops17})
+	require.ErrorIs(t, err, store.ErrInvalidInput)
+
+	// Gateway at hop 0 rejected.
+	err = chSvc.prepareAndValidateChain(ctx, &store.Chain{
+		Name: "gw-hop0", EntryPort: 443, EgressMode: xray.ChainModeDirect, Enabled: true,
+		Hops: []store.ChainHop{{HopOrder: 0, Kind: store.ChainHopKindGateway, GatewayID: &gws[0].ID}},
+	})
+	require.ErrorIs(t, err, store.ErrInvalidInput)
+
+	// wg0 immediately after gateway rejected AND caller's chain.Hops is NOT mutated on validation failure.
+	badChain := &store.Chain{
+		Name:       "wg0-after-gw",
+		EntryPort:  443,
+		EgressMode: xray.ChainModeDirect,
+		Enabled:    true,
+		Hops: []store.ChainHop{
+			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &n1.ID, TransitFamily: "", TransitUUID: "keep-unchanged"},
+			{HopOrder: 1, Kind: store.ChainHopKindGateway, GatewayID: &gws[0].ID, TransitFamily: ""},
+			{HopOrder: 2, Kind: store.ChainHopKindNode, NodeID: &n2.ID, TransitFamily: xray.TransitFamilyWG0},
+		},
+	}
+	err = chSvc.prepareAndValidateChain(ctx, badChain)
+	require.ErrorIs(t, err, store.ErrInvalidInput)
+	assert.Empty(t, badChain.Hops[0].TransitFamily, "failed prepareAndValidateChain must not mutate caller Hops[0].TransitFamily")
+	assert.Equal(t, "keep-unchanged", badChain.Hops[0].TransitUUID, "failed prepareAndValidateChain must not mutate caller Hops[0].TransitUUID")
+	assert.Empty(t, badChain.Hops[1].TransitFamily, "failed prepareAndValidateChain must not mutate caller Hops[1].TransitFamily")
+
+	// Duplicate gateway_id against chains.gateway_id rejected.
+	err = chSvc.prepareAndValidateChain(ctx, &store.Chain{
+		Name:       "dup-gw-egress",
+		EntryPort:  443,
+		EgressMode: xray.ChainModeGateway,
+		GatewayID:  &gws[0].ID,
+		Enabled:    true,
+		Hops: []store.ChainHop{
+			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &n1.ID, TransitFamily: xray.TransitFamilyIPv4},
+			{HopOrder: 1, Kind: store.ChainHopKindGateway, GatewayID: &gws[0].ID, TransitFamily: xray.TransitFamilyAuto},
+		},
+	})
+	require.ErrorIs(t, err, store.ErrInvalidInput)
+}
+
+func TestProbeChainStepwisePolymorphicAndFailureIsolation(t *testing.T) {
+	ctx := context.Background()
+
+	t.Run("Node -> Gw1 -> Gw2 -> Node B -> egress Gw3", func(t *testing.T) {
+		var mu sync.Mutex
+		var upstreamCalls []struct {
+			node string
+			req  *proto.ProbeUpstreamRequest
+		}
+		var transitCalls []struct {
+			node string
+			req  proto.ProbeTransitRequest
+		}
+		factory := &scriptedAgentFactory{
+			probeUpstreamFn: func(_ context.Context, node store.Node, req *proto.ProbeUpstreamRequest) (*proto.ProbeUpstreamResponse, error) {
+				mu.Lock()
+				upstreamCalls = append(upstreamCalls, struct {
+					node string
+					req  *proto.ProbeUpstreamRequest
+				}{node: node.Name, req: req})
+				mu.Unlock()
+				return &proto.ProbeUpstreamResponse{OK: true, RTTMs: 12, EgressIP: "198.51.100.99"}, nil
+			},
+			probeTransitFn: func(_ context.Context, node store.Node, req proto.ProbeTransitRequest) (*proto.ProbeTransitResponse, error) {
+				mu.Lock()
+				transitCalls = append(transitCalls, struct {
+					node string
+					req  proto.ProbeTransitRequest
+				}{node: node.Name, req: req})
+				mu.Unlock()
+				return &proto.ProbeTransitResponse{OK: true, RTTMs: 8}, nil
+			},
+		}
+		st, box, gwSvc, chSvc := newTestSyncerAndAdapters(t, factory, &sync.Mutex{})
+
+		nA := seedTestAdapterNode(t, st, box, "node-a", "127.0.0.1:19301", "198.51.100.1", "10.250.0.1")
+		nB := seedTestAdapterNode(t, st, box, "node-b", "127.0.0.1:19302", "198.51.100.2", "10.250.0.2")
+		gw1, err := gwSvc.CreateGateway(ctx, "admin", "gw-1", "socks5://u:p@203.0.113.51:1080#GW1")
+		require.NoError(t, err)
+		gw2, err := gwSvc.CreateGateway(ctx, "admin", "gw-2", "socks5://u:p@203.0.113.52:1080#GW2")
+		require.NoError(t, err)
+		gw3, err := gwSvc.CreateGateway(ctx, "admin", "gw-3", "socks5://u:p@203.0.113.53:1080#GW3")
+		require.NoError(t, err)
+
+		ch, err := chSvc.CreateChain(ctx, "admin", &store.Chain{
+			Name:       "stepwise-full",
+			EntryPort:  443,
+			EgressMode: xray.ChainModeGateway,
+			GatewayID:  &gw3.ID,
+			Enabled:    true,
+			Hops: []store.ChainHop{
+				{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &nA.ID, TransitFamily: xray.TransitFamilyIPv4},
+				{HopOrder: 1, Kind: store.ChainHopKindGateway, GatewayID: &gw1.ID, TransitFamily: xray.TransitFamilyAuto},
+				{HopOrder: 2, Kind: store.ChainHopKindGateway, GatewayID: &gw2.ID, TransitFamily: xray.TransitFamilyAuto},
+				{HopOrder: 3, Kind: store.ChainHopKindNode, NodeID: &nB.ID, TransitFamily: xray.TransitFamilyIPv4},
+			},
+		})
+		require.NoError(t, err)
+
+		res, err := chSvc.ProbeChain(ctx, "admin", ch.ID, "http://198.51.100.99/ip")
+		require.NoError(t, err)
+		assert.True(t, res.OK)
+		require.Len(t, res.Hops, 3)
+
+		// Hop 0->1: Node A -> Gw1
+		assert.Equal(t, "node", res.Hops[0].FromKind)
+		assert.Equal(t, "gateway", res.Hops[0].ToKind)
+		assert.Equal(t, &nA.ID, res.Hops[0].FromNodeID)
+		assert.Equal(t, &gw1.ID, res.Hops[0].ToGatewayID)
+		assert.Nil(t, res.Hops[0].ViaGatewayID)
+		assert.Equal(t, "203.0.113.51:1080", res.Hops[0].Target)
+		assert.True(t, res.Hops[0].OK)
+
+		// Hop 1->2: Gw1 -> Gw2
+		assert.Equal(t, "gateway", res.Hops[1].FromKind)
+		assert.Equal(t, "gateway", res.Hops[1].ToKind)
+		assert.Equal(t, &gw1.ID, res.Hops[1].FromGatewayID)
+		assert.Equal(t, &gw2.ID, res.Hops[1].ToGatewayID)
+		assert.Equal(t, &gw1.ID, res.Hops[1].ViaGatewayID)
+		assert.Equal(t, "gw-1", res.Hops[1].ViaGatewayName)
+		assert.Equal(t, "203.0.113.52:1080", res.Hops[1].Target)
+		assert.True(t, res.Hops[1].OK)
+
+		// Hop 2->3: Gw2 -> Node B
+		assert.Equal(t, "gateway", res.Hops[2].FromKind)
+		assert.Equal(t, "node", res.Hops[2].ToKind)
+		assert.Equal(t, &gw2.ID, res.Hops[2].FromGatewayID)
+		assert.Equal(t, &nB.ID, res.Hops[2].ToNodeID)
+		assert.Equal(t, &gw2.ID, res.Hops[2].ViaGatewayID)
+		assert.Equal(t, "gw-2", res.Hops[2].ViaGatewayName)
+		assert.Equal(t, "198.51.100.2:8444", res.Hops[2].Target)
+		assert.True(t, res.Hops[2].OK)
+
+		require.NotNil(t, res.GatewayProbe)
+		assert.True(t, res.GatewayProbe.OK)
+
+		// Verify exact agent payloads:
+		require.Len(t, upstreamCalls, 3)
+		// 1) Node A -> Gw1 (no dialers)
+		assert.Equal(t, "node-a", upstreamCalls[0].node)
+		assert.Empty(t, upstreamCalls[0].req.DialerChainJSON)
+		// 2) Gw1 -> Gw2 (dialer [Gw1])
+		assert.Equal(t, "node-a", upstreamCalls[1].node)
+		require.Len(t, upstreamCalls[1].req.DialerChainJSON, 1)
+		assert.Contains(t, string(upstreamCalls[1].req.DialerChainJSON[0]), "203.0.113.51")
+		// 3) Node B -> egress Gw3 (no dialers; anchor reset to node-b)
+		assert.Equal(t, "node-b", upstreamCalls[2].node)
+		assert.Empty(t, upstreamCalls[2].req.DialerChainJSON)
+
+		require.Len(t, transitCalls, 1)
+		assert.Equal(t, "node-a", transitCalls[0].node)
+		assert.Empty(t, transitCalls[0].req.DialerOutboundJSON)
+		require.Len(t, transitCalls[0].req.DialerChainJSON, 2)
+		assert.Contains(t, string(transitCalls[0].req.DialerChainJSON[0]), "203.0.113.51")
+		assert.Contains(t, string(transitCalls[0].req.DialerChainJSON[1]), "203.0.113.52")
+	})
+
+	t.Run("gateway failure skips dependent links while probing subsequent Node segment independently", func(t *testing.T) {
+		var transitNodes []string
+		factory := &scriptedAgentFactory{
+			probeUpstreamFn: func(_ context.Context, _ store.Node, _ *proto.ProbeUpstreamRequest) (*proto.ProbeUpstreamResponse, error) {
+				return &proto.ProbeUpstreamResponse{OK: false, Error: "gw1 timeout"}, nil
+			},
+			probeTransitFn: func(_ context.Context, node store.Node, _ proto.ProbeTransitRequest) (*proto.ProbeTransitResponse, error) {
+				transitNodes = append(transitNodes, node.Name)
+				return &proto.ProbeTransitResponse{OK: true, RTTMs: 6}, nil
+			},
+		}
+		st, box, gwSvc, chSvc := newTestSyncerAndAdapters(t, factory, &sync.Mutex{})
+
+		nA := seedTestAdapterNode(t, st, box, "node-a", "127.0.0.1:19311", "198.51.100.1", "10.250.0.1")
+		nB := seedTestAdapterNode(t, st, box, "node-b", "127.0.0.1:19312", "198.51.100.2", "10.250.0.2")
+		nC := seedTestAdapterNode(t, st, box, "node-c", "127.0.0.1:19313", "198.51.100.3", "10.250.0.3")
+		gw1, err := gwSvc.CreateGateway(ctx, "admin", "gw-1", "socks5://u:p@203.0.113.51:1080#GW1")
+		require.NoError(t, err)
+		gw2, err := gwSvc.CreateGateway(ctx, "admin", "gw-2", "socks5://u:p@203.0.113.52:1080#GW2")
+		require.NoError(t, err)
+
+		ch, err := chSvc.CreateChain(ctx, "admin", &store.Chain{
+			Name:       "isolation-chain",
+			EntryPort:  443,
+			EgressMode: xray.ChainModeDirect,
+			Enabled:    true,
+			Hops: []store.ChainHop{
+				{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &nA.ID, TransitFamily: xray.TransitFamilyIPv4},
+				{HopOrder: 1, Kind: store.ChainHopKindGateway, GatewayID: &gw1.ID, TransitFamily: xray.TransitFamilyAuto},
+				{HopOrder: 2, Kind: store.ChainHopKindGateway, GatewayID: &gw2.ID, TransitFamily: xray.TransitFamilyAuto},
+				{HopOrder: 3, Kind: store.ChainHopKindNode, NodeID: &nB.ID, TransitFamily: xray.TransitFamilyIPv4},
+				{HopOrder: 4, Kind: store.ChainHopKindNode, NodeID: &nC.ID, TransitFamily: xray.TransitFamilyIPv4},
+			},
+		})
+		require.NoError(t, err)
+
+		res, err := chSvc.ProbeChain(ctx, "admin", ch.ID, "http://198.51.100.99/ip")
+		require.NoError(t, err)
+		assert.False(t, res.OK)
+		require.Len(t, res.Hops, 4)
+
+		assert.False(t, res.Hops[0].OK)
+		assert.False(t, res.Hops[0].Skipped)
+		assert.Equal(t, "gw1 timeout", res.Hops[0].Error)
+
+		assert.False(t, res.Hops[1].OK)
+		assert.True(t, res.Hops[1].Skipped)
+		assert.Equal(t, "skipped: previous gateway hop failed", res.Hops[1].Error)
+
+		assert.False(t, res.Hops[2].OK)
+		assert.True(t, res.Hops[2].Skipped)
+		assert.Equal(t, "skipped: previous gateway hop failed", res.Hops[2].Error)
+
+		assert.True(t, res.Hops[3].OK, "Node B -> Node C must still probe independently")
+		assert.False(t, res.Hops[3].Skipped)
+		assert.Equal(t, []string{"node-b"}, transitNodes)
+	})
+
+	t.Run("trailing gateway hop before chains.gateway_id passes dialer chain and skips on failure", func(t *testing.T) {
+		var failGW1 atomic.Bool
+		var calls []*proto.ProbeUpstreamRequest
+		factory := &scriptedAgentFactory{
+			probeUpstreamFn: func(_ context.Context, _ store.Node, req *proto.ProbeUpstreamRequest) (*proto.ProbeUpstreamResponse, error) {
+				calls = append(calls, req)
+				if failGW1.Load() {
+					return &proto.ProbeUpstreamResponse{OK: false, Error: "gw1 down"}, nil
+				}
+				return &proto.ProbeUpstreamResponse{OK: true, RTTMs: 9, EgressIP: "198.51.100.99"}, nil
+			},
+		}
+		st, box, gwSvc, chSvc := newTestSyncerAndAdapters(t, factory, &sync.Mutex{})
+
+		nA := seedTestAdapterNode(t, st, box, "node-a", "127.0.0.1:19321", "198.51.100.1", "10.250.0.1")
+		gw1, err := gwSvc.CreateGateway(ctx, "admin", "gw-1", "socks5://u:p@203.0.113.51:1080#GW1")
+		require.NoError(t, err)
+		gw2, err := gwSvc.CreateGateway(ctx, "admin", "gw-2", "socks5://u:p@203.0.113.52:1080#GW2")
+		require.NoError(t, err)
+
+		ch, err := chSvc.CreateChain(ctx, "admin", &store.Chain{
+			Name:       "trailing-gw-egress",
+			EntryPort:  443,
+			EgressMode: xray.ChainModeGateway,
+			GatewayID:  &gw2.ID,
+			Enabled:    true,
+			Hops: []store.ChainHop{
+				{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &nA.ID, TransitFamily: xray.TransitFamilyIPv4},
+				{HopOrder: 1, Kind: store.ChainHopKindGateway, GatewayID: &gw1.ID, TransitFamily: xray.TransitFamilyAuto},
+			},
+		})
+		require.NoError(t, err)
+
+		resOK, err := chSvc.ProbeChain(ctx, "admin", ch.ID, "http://198.51.100.99/ip")
+		require.NoError(t, err)
+		assert.True(t, resOK.OK)
+		require.Len(t, calls, 2)
+		assert.Empty(t, calls[0].DialerChainJSON)
+		require.Len(t, calls[1].DialerChainJSON, 1)
+		assert.Contains(t, string(calls[1].DialerChainJSON[0]), "203.0.113.51")
+
+		// Now fail Gw1 -> trailing egress Gw2 must be skipped without RPC.
+		calls = nil
+		failGW1.Store(true)
+		resFail, err := chSvc.ProbeChain(ctx, "admin", ch.ID, "http://198.51.100.99/ip")
+		require.NoError(t, err)
+		assert.False(t, resFail.OK)
+		require.Len(t, calls, 1, "trailing egress gateway must not invoke agent RPC when preceding gateway hop failed")
+		require.NotNil(t, resFail.GatewayProbe)
+		assert.False(t, resFail.GatewayProbe.OK)
+		assert.Equal(t, "skipped: previous gateway hop failed", resFail.GatewayProbe.Error)
+	})
+}
+
+func TestTelegramBuildChainDetailPolymorphicHops(t *testing.T) {
+	ctx := context.Background()
+	factory := &scriptedAgentFactory{}
+	st, box, gwSvc, _ := newTestSyncerAndAdapters(t, factory, &sync.Mutex{})
+
+	n1 := seedTestAdapterNode(t, st, box, "edge-tg", "127.0.0.1:19331", "198.51.100.1", "10.250.0.1")
+	n2 := seedTestAdapterNode(t, st, box, "exit-tg", "127.0.0.1:19332", "198.51.100.2", "10.250.0.2")
+	gw, err := gwSvc.CreateGateway(ctx, "admin", "gw-tg", "socks5://u:p@203.0.113.51:1080#GWTG")
+	require.NoError(t, err)
+
+	ch := &store.Chain{
+		Name:       "tg-poly",
+		EntryPort:  443,
+		EgressMode: xray.ChainModeDirect,
+		Enabled:    true,
+		Hops: []store.ChainHop{
+			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &n1.ID, TransitFamily: xray.TransitFamilyIPv4},
+			{HopOrder: 1, Kind: store.ChainHopKindGateway, GatewayID: &gw.ID, TransitFamily: xray.TransitFamilyAuto},
+			{HopOrder: 2, Kind: store.ChainHopKindNode, NodeID: &n2.ID, TransitFamily: xray.TransitFamilyIPv6, TransitUUID: "11111111-2222-4333-8444-555555555555"},
+		},
+	}
+	require.NoError(t, st.CreateChain(ctx, ch))
+
+	provider := &telegramControlProvider{store: st}
+	detail, err := provider.buildChainDetail(ctx, ch)
+	require.NoError(t, err)
+	require.Len(t, detail.Hops, 3)
+
+	assert.Equal(t, notify.ChainHopDetail{
+		HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &n1.ID, NodeName: "edge-tg", TransitFamily: xray.TransitFamilyIPv4,
+	}, detail.Hops[0])
+	assert.Equal(t, notify.ChainHopDetail{
+		HopOrder: 1, Kind: store.ChainHopKindGateway, GatewayID: &gw.ID, GatewayName: "gw-tg", TransitFamily: xray.TransitFamilyAuto,
+	}, detail.Hops[1])
+	assert.Equal(t, notify.ChainHopDetail{
+		HopOrder: 2, Kind: store.ChainHopKindNode, NodeID: &n2.ID, NodeName: "exit-tg", TransitFamily: xray.TransitFamilyIPv6,
+	}, detail.Hops[2])
 }

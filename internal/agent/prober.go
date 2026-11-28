@@ -35,10 +35,13 @@ const (
 	defaultMaxConcurrentProbes = 4
 	defaultProbeDNSTimeout     = 3 * time.Second
 	maxOutboundJSONBytes       = 256 << 10 // 256 KiB
+	maxDialerChainLen          = 16
 	maxProbeBodyBytes          = 4096
 	maxProbeRedirects          = 3
 	socksReadyPollInterval     = 20 * time.Millisecond
 )
+
+type lookupIPFunc func(ctx context.Context, host string) ([]netip.Addr, error)
 
 var (
 	// ErrInvalidProbeRequest indicates malformed outbound_json, invalid timeout_sec, or forbidden probe_url.
@@ -235,7 +238,7 @@ func NewProber(cfg ProberConfig) (*Prober, error) {
 // Validation errors wrap ErrInvalidProbeRequest (for HTTP 400). Probe execution failures
 // (connection error, timeout, non-2xx/3xx status) return a structured ProbeUpstreamResponse with nil error.
 func (p *Prober) Probe(ctx context.Context, req proto.ProbeUpstreamRequest) (proto.ProbeUpstreamResponse, error) {
-	outboundObj, parsedURL, timeout, err := p.prepareProbeRequest(req)
+	outboundObj, dialerObjs, parsedURL, timeout, err := p.prepareProbeRequest(req)
 	if err != nil {
 		return proto.ProbeUpstreamResponse{}, err
 	}
@@ -255,20 +258,30 @@ func (p *Prober) Probe(ctx context.Context, req proto.ProbeUpstreamRequest) (pro
 	}
 
 	if !p.allowPrivateTargets {
-		pinnedOutbound, err := p.resolveAndPinOutbound(probeCtx, outboundObj)
-		if err != nil {
-			return proto.ProbeUpstreamResponse{}, err
+		pinnedOutbound, pinErr := p.resolveAndPinOutbound(probeCtx, outboundObj)
+		if pinErr != nil {
+			return proto.ProbeUpstreamResponse{}, pinErr
 		}
 		outboundObj = pinnedOutbound
+
+		pinnedDialers, dialerPinErr := resolveAndPinOutboundChain(probeCtx, p.lookupIP, dialerObjs, ErrInvalidProbeRequest)
+		if dialerPinErr != nil {
+			return proto.ProbeUpstreamResponse{}, dialerPinErr
+		}
+		dialerObjs = pinnedDialers
 	}
 
-	return p.runIsolatedProbe(probeCtx, outboundObj, parsedURL.String(), timeout)
+	return p.runIsolatedProbe(probeCtx, outboundObj, dialerObjs, parsedURL.String(), timeout)
 }
 
-func (p *Prober) prepareProbeRequest(req proto.ProbeUpstreamRequest) (map[string]any, *url.URL, time.Duration, error) {
+func (p *Prober) prepareProbeRequest(req proto.ProbeUpstreamRequest) (map[string]any, []map[string]any, *url.URL, time.Duration, error) {
 	outboundObj, err := parseAndValidateOutboundJSON(req.OutboundJSON, p.allowPrivateTargets)
 	if err != nil {
-		return nil, nil, 0, err
+		return nil, nil, nil, 0, err
+	}
+	dialerObjs, err := validateOutboundChainWithSentinel(req.DialerChainJSON, p.allowPrivateTargets, ErrInvalidProbeRequest)
+	if err != nil {
+		return nil, nil, nil, 0, err
 	}
 
 	timeoutSec := req.TimeoutSec
@@ -276,7 +289,7 @@ func (p *Prober) prepareProbeRequest(req proto.ProbeUpstreamRequest) (map[string
 		timeoutSec = DefaultProbeTimeoutSec
 	}
 	if timeoutSec < 1 || timeoutSec > proto.MaxProbeTimeoutSec {
-		return nil, nil, 0, fmt.Errorf("%w: timeout_sec must be between 1 and %d", ErrInvalidProbeRequest, proto.MaxProbeTimeoutSec)
+		return nil, nil, nil, 0, fmt.Errorf("%w: timeout_sec must be between 1 and %d", ErrInvalidProbeRequest, proto.MaxProbeTimeoutSec)
 	}
 	timeout := min(time.Duration(timeoutSec)*time.Second, time.Duration(proto.MaxProbeTimeoutSec)*time.Second)
 
@@ -286,44 +299,89 @@ func (p *Prober) prepareProbeRequest(req proto.ProbeUpstreamRequest) (map[string
 	}
 	parsedURL, err := ValidateProbeURL(probeURL, p.allowPrivateTargets)
 	if err != nil {
-		return nil, nil, 0, fmt.Errorf("%w: %w", ErrInvalidProbeRequest, err)
+		return nil, nil, nil, 0, fmt.Errorf("%w: %w", ErrInvalidProbeRequest, err)
 	}
-	return outboundObj, parsedURL, timeout, nil
+	return outboundObj, dialerObjs, parsedURL, timeout, nil
+}
+
+type probeRuntimeError struct {
+	prefix string
+	err    error
+}
+
+func (e *probeRuntimeError) Error() string {
+	return e.prefix + ": " + SanitizeError(e.err)
+}
+
+func (e *probeRuntimeError) Unwrap() error {
+	return e.err
 }
 
 func (p *Prober) runIsolatedProbe(
 	probeCtx context.Context,
 	outboundObj map[string]any,
+	dialerObjs []map[string]any,
 	targetURL string,
 	timeout time.Duration,
 ) (proto.ProbeUpstreamResponse, error) {
-	tmpDir, err := mkdirTemp0700(p.tempBaseDir, "waygate-probe-")
+	resp, err := withIsolatedXrayProxy(
+		probeCtx,
+		p.launcher,
+		p.tempBaseDir,
+		"waygate-probe-",
+		func(port int) ([]byte, error) {
+			return buildIsolatedProbeConfigWithDialers(port, outboundObj, dialerObjs, p.allowPrivateTargets)
+		},
+		func(socksAddr string) (proto.ProbeUpstreamResponse, error) {
+			return p.executeProbeHTTP(probeCtx, socksAddr, targetURL, timeout), nil
+		},
+	)
 	if err != nil {
-		return proto.ProbeUpstreamResponse{}, fmt.Errorf("agent: create probe temp dir: %w", err)
+		var rtErr *probeRuntimeError
+		if errors.As(err, &rtErr) {
+			return proto.ProbeUpstreamResponse{
+				OK:    false,
+				Error: rtErr.Error(),
+			}, nil
+		}
+		return proto.ProbeUpstreamResponse{}, err
+	}
+	return resp, nil
+}
+
+func withIsolatedXrayProxy[T any](
+	probeCtx context.Context,
+	launcher ProbeProcessLauncher,
+	tempBaseDir string,
+	dirPrefix string,
+	buildCfg func(port int) ([]byte, error),
+	fn func(socksAddr string) (T, error),
+) (T, error) {
+	var zero T
+	tmpDir, err := mkdirTemp0700(tempBaseDir, dirPrefix)
+	if err != nil {
+		return zero, fmt.Errorf("agent: create probe temp dir: %w", err)
 	}
 	defer func() { _ = os.RemoveAll(tmpDir) }()
 
 	port, err := allocateLoopbackPort(probeCtx)
 	if err != nil {
-		return proto.ProbeUpstreamResponse{}, fmt.Errorf("agent: allocate probe port: %w", err)
+		return zero, fmt.Errorf("agent: allocate probe port: %w", err)
 	}
 	socksAddr := net.JoinHostPort("127.0.0.1", strconv.Itoa(port))
 
-	isolatedConfigBytes, err := buildIsolatedProbeConfig(port, outboundObj, p.allowPrivateTargets)
+	isolatedConfigBytes, err := buildCfg(port)
 	if err != nil {
-		return proto.ProbeUpstreamResponse{}, err
+		return zero, err
 	}
 	cfgPath := filepath.Join(tmpDir, "config.json")
 	if err := writeFileAtomic0600(cfgPath, isolatedConfigBytes); err != nil {
-		return proto.ProbeUpstreamResponse{}, fmt.Errorf("agent: write isolated probe config: %w", err)
+		return zero, fmt.Errorf("agent: write isolated probe config: %w", err)
 	}
 
-	proc, err := p.launcher.Start(probeCtx, cfgPath, socksAddr)
+	proc, err := launcher.Start(probeCtx, cfgPath, socksAddr)
 	if err != nil {
-		return proto.ProbeUpstreamResponse{
-			OK:    false,
-			Error: "failed to start isolated probe process: " + SanitizeError(err),
-		}, nil
+		return zero, &probeRuntimeError{prefix: "failed to start isolated probe process", err: err}
 	}
 
 	waitDone := make(chan error, 1)
@@ -341,13 +399,9 @@ func (p *Prober) runIsolatedProbe(
 	}()
 
 	if err := waitForSOCKSReady(probeCtx, socksAddr, waitDone, &reaped); err != nil {
-		return proto.ProbeUpstreamResponse{
-			OK:    false,
-			Error: "probe proxy failed to become ready: " + SanitizeError(err),
-		}, nil
+		return zero, &probeRuntimeError{prefix: "probe proxy failed to become ready", err: err}
 	}
-
-	return p.executeProbeHTTP(probeCtx, socksAddr, targetURL, timeout), nil
+	return fn(socksAddr)
 }
 
 func (p *Prober) executeProbeHTTP(probeCtx context.Context, socksAddr, targetURL string, timeout time.Duration) proto.ProbeUpstreamResponse {
@@ -422,61 +476,83 @@ func (p *Prober) executeProbeHTTP(probeCtx context.Context, socksAddr, targetURL
 }
 
 func parseAndValidateOutboundJSON(raw json.RawMessage, allowPrivateTargets bool) (map[string]any, error) {
-	obj, err := decodeOutboundJSONObject(raw)
+	return parseAndValidateOutboundJSONWithSentinel(raw, "outbound_json", allowPrivateTargets, ErrInvalidProbeRequest)
+}
+
+func validateOutboundChainWithSentinel(raws []json.RawMessage, allowPrivateTargets bool, sentinelErr error) ([]map[string]any, error) {
+	if len(raws) > maxDialerChainLen {
+		return nil, fmt.Errorf("%w: dialer_chain_json exceeds maximum length of %d", sentinelErr, maxDialerChainLen)
+	}
+	if len(raws) == 0 {
+		return nil, nil
+	}
+	dialers := make([]map[string]any, 0, len(raws))
+	for i, raw := range raws {
+		obj, err := parseAndValidateOutboundJSONWithSentinel(raw, fmt.Sprintf("dialer_chain_json[%d]", i), allowPrivateTargets, sentinelErr)
+		if err != nil {
+			return nil, err
+		}
+		dialers = append(dialers, obj)
+	}
+	return dialers, nil
+}
+
+func parseAndValidateOutboundJSONWithSentinel(raw json.RawMessage, fieldLabel string, allowPrivateTargets bool, sentinelErr error) (map[string]any, error) {
+	obj, err := decodeOutboundJSONObject(raw, fieldLabel, sentinelErr)
 	if err != nil {
 		return nil, err
 	}
-	protoLower, err := normalizeAndValidateOutboundProtocol(obj)
+	protoLower, err := normalizeAndValidateOutboundProtocol(obj, fieldLabel, sentinelErr)
 	if err != nil {
 		return nil, err
 	}
 	if key, found := findForbiddenProxyChainKey(obj); found {
-		return nil, fmt.Errorf("%w: outbound_json must not contain forbidden key %q", ErrInvalidProbeRequest, SanitizeText(key, 64))
+		return nil, fmt.Errorf("%w: %s must not contain forbidden key %q", sentinelErr, fieldLabel, SanitizeText(key, 64))
 	}
 	if err := validateOutboundStreamNetwork(obj); err != nil {
-		return nil, fmt.Errorf("%w: %w", ErrInvalidProbeRequest, err)
+		return nil, fmt.Errorf("%w: %w", sentinelErr, err)
 	}
 	if _, _, _, err := lookupMapKeyCI(obj, "tag"); err != nil {
-		return nil, fmt.Errorf("%w: %w", ErrInvalidProbeRequest, err)
+		return nil, fmt.Errorf("%w: %w", sentinelErr, err)
 	}
 	if !allowPrivateTargets {
 		if err := validateOutboundDestinations(protoLower, obj); err != nil {
-			return nil, fmt.Errorf("%w: %w", ErrInvalidProbeRequest, err)
+			return nil, fmt.Errorf("%w: %w", sentinelErr, err)
 		}
 	}
 	return obj, nil
 }
 
-func decodeOutboundJSONObject(raw json.RawMessage) (map[string]any, error) {
+func decodeOutboundJSONObject(raw json.RawMessage, fieldLabel string, sentinelErr error) (map[string]any, error) {
 	trimmed := bytes.TrimSpace(raw)
 	if len(trimmed) == 0 {
-		return nil, fmt.Errorf("%w: outbound_json is required", ErrInvalidProbeRequest)
+		return nil, fmt.Errorf("%w: %s is required", sentinelErr, fieldLabel)
 	}
 	if len(trimmed) > maxOutboundJSONBytes {
-		return nil, fmt.Errorf("%w: outbound_json exceeds %d bytes", ErrInvalidProbeRequest, maxOutboundJSONBytes)
+		return nil, fmt.Errorf("%w: %s exceeds %d bytes", sentinelErr, fieldLabel, maxOutboundJSONBytes)
 	}
 	if trimmed[0] != '{' || !json.Valid(trimmed) {
-		return nil, fmt.Errorf("%w: outbound_json must be a valid JSON object", ErrInvalidProbeRequest)
+		return nil, fmt.Errorf("%w: %s must be a valid JSON object", sentinelErr, fieldLabel)
 	}
 	var obj map[string]any
 	if err := json.Unmarshal(trimmed, &obj); err != nil || len(obj) == 0 {
-		return nil, fmt.Errorf("%w: outbound_json must be a non-empty JSON object", ErrInvalidProbeRequest)
+		return nil, fmt.Errorf("%w: %s must be a non-empty JSON object", sentinelErr, fieldLabel)
 	}
 	return obj, nil
 }
 
-func normalizeAndValidateOutboundProtocol(obj map[string]any) (string, error) {
+func normalizeAndValidateOutboundProtocol(obj map[string]any, fieldLabel string, sentinelErr error) (string, error) {
 	protoKey, rawProto, foundProto, err := lookupMapKeyCI(obj, "protocol")
 	if err != nil {
-		return "", fmt.Errorf("%w: %w", ErrInvalidProbeRequest, err)
+		return "", fmt.Errorf("%w: %w", sentinelErr, err)
 	}
 	protoVal, ok := rawProto.(string)
 	if !foundProto || !ok || strings.TrimSpace(protoVal) == "" || strings.TrimSpace(protoVal) != protoVal || containsControl(protoVal) || len(protoVal) > 32 {
-		return "", fmt.Errorf("%w: outbound_json must specify a valid protocol string", ErrInvalidProbeRequest)
+		return "", fmt.Errorf("%w: %s must specify a valid protocol string", sentinelErr, fieldLabel)
 	}
 	protoLower := strings.ToLower(protoVal)
 	if _, allowed := allowedProbeProtocols[protoLower]; !allowed {
-		return "", fmt.Errorf("%w: unsupported outbound protocol %q", ErrInvalidProbeRequest, SanitizeText(protoVal, 32))
+		return "", fmt.Errorf("%w: unsupported outbound protocol %q", sentinelErr, SanitizeText(protoVal, 32))
 	}
 	if protoKey != "protocol" {
 		delete(obj, protoKey)
@@ -784,25 +860,49 @@ func cloneJSONValue(v any) any {
 }
 
 type outboundHostPinner struct {
-	prober          *Prober
+	lookupIP        lookupIPFunc
+	sentinelErr     error
 	cache           map[string]netip.Addr
 	firstPinnedHost string
 }
 
 func (p *Prober) resolveAndPinOutbound(ctx context.Context, outboundObj map[string]any) (map[string]any, error) {
+	return resolveAndPinOutboundWithLookup(ctx, outboundObj, p.lookupIP, ErrInvalidProbeRequest)
+}
+
+func resolveAndPinOutboundChain(ctx context.Context, lookupIP lookupIPFunc, dialers []map[string]any, sentinelErr error) ([]map[string]any, error) {
+	if len(dialers) == 0 {
+		return nil, nil
+	}
+	pinned := make([]map[string]any, 0, len(dialers))
+	for _, d := range dialers {
+		p, err := resolveAndPinOutboundWithLookup(ctx, d, lookupIP, sentinelErr)
+		if err != nil {
+			return nil, err
+		}
+		pinned = append(pinned, p)
+	}
+	return pinned, nil
+}
+
+func resolveAndPinOutboundWithLookup(ctx context.Context, outboundObj map[string]any, lookupIP lookupIPFunc, sentinelErr error) (map[string]any, error) {
 	cloned, ok := cloneJSONValue(outboundObj).(map[string]any)
 	if !ok {
-		return nil, fmt.Errorf("%w: outbound_json must be a JSON object", ErrInvalidProbeRequest)
+		return nil, fmt.Errorf("%w: outbound must be a JSON object", sentinelErr)
 	}
 
-	protoLower, settingsKey, settings, err := extractOutboundProtoAndSettings(cloned)
+	protoLower, settingsKey, settings, err := extractOutboundProtoAndSettings(cloned, sentinelErr)
 	if err != nil {
 		return nil, err
 	}
+	if lookupIP == nil {
+		lookupIP = defaultProbeLookupIP
+	}
 
 	pinner := &outboundHostPinner{
-		prober: p,
-		cache:  make(map[string]netip.Addr),
+		lookupIP:    lookupIP,
+		sentinelErr: sentinelErr,
+		cache:       make(map[string]netip.Addr),
 	}
 	if err := pinner.pinProtocolSettings(ctx, protoLower, settings); err != nil {
 		return nil, err
@@ -811,29 +911,29 @@ func (p *Prober) resolveAndPinOutbound(ctx context.Context, outboundObj map[stri
 
 	if pinner.firstPinnedHost != "" {
 		if err := preservePinnedHostHeaders(cloned, pinner.firstPinnedHost); err != nil {
-			return nil, fmt.Errorf("%w: %w", ErrInvalidProbeRequest, err)
+			return nil, fmt.Errorf("%w: %w", sentinelErr, err)
 		}
 	}
 	return cloned, nil
 }
 
-func extractOutboundProtoAndSettings(cloned map[string]any) (string, string, map[string]any, error) {
+func extractOutboundProtoAndSettings(cloned map[string]any, sentinelErr error) (string, string, map[string]any, error) {
 	_, rawProto, foundProto, err := lookupMapKeyCI(cloned, "protocol")
 	if err != nil {
-		return "", "", nil, fmt.Errorf("%w: %w", ErrInvalidProbeRequest, err)
+		return "", "", nil, fmt.Errorf("%w: %w", sentinelErr, err)
 	}
 	protoStr, ok := rawProto.(string)
 	if !foundProto || !ok {
-		return "", "", nil, fmt.Errorf("%w: outbound protocol is required", ErrInvalidProbeRequest)
+		return "", "", nil, fmt.Errorf("%w: outbound protocol is required", sentinelErr)
 	}
 
 	settingsKey, rawSettings, foundSettings, err := lookupMapKeyCI(cloned, "settings")
 	if err != nil {
-		return "", "", nil, fmt.Errorf("%w: %w", ErrInvalidProbeRequest, err)
+		return "", "", nil, fmt.Errorf("%w: %w", sentinelErr, err)
 	}
 	settings, ok := rawSettings.(map[string]any)
 	if !foundSettings || !ok {
-		return "", "", nil, fmt.Errorf("%w: outbound settings object is required", ErrInvalidProbeRequest)
+		return "", "", nil, fmt.Errorf("%w: outbound settings object is required", sentinelErr)
 	}
 	return strings.ToLower(strings.TrimSpace(protoStr)), settingsKey, settings, nil
 }
@@ -853,14 +953,14 @@ func (hp *outboundHostPinner) pinProtocolSettings(ctx context.Context, protoLowe
 	case "wireguard":
 		return hp.pinWireGuardPeers(ctx, settings)
 	default:
-		return fmt.Errorf("%w: unsupported outbound protocol %q", ErrInvalidProbeRequest, SanitizeText(protoLower, 32))
+		return fmt.Errorf("%w: unsupported outbound protocol %q", hp.sentinelErr, SanitizeText(protoLower, 32))
 	}
 }
 
 func (hp *outboundHostPinner) resolveHost(ctx context.Context, raw string) (string, bool, error) {
 	trimmed := strings.TrimSpace(raw)
 	if trimmed == "" || trimmed != raw || containsControl(trimmed) {
-		return "", false, fmt.Errorf("%w: outbound destination host is empty or malformed", ErrInvalidProbeRequest)
+		return "", false, fmt.Errorf("%w: outbound destination host is empty or malformed", hp.sentinelErr)
 	}
 	// Literal IPv4/IPv6 (bracketed or bare) needs no DNS lookup; re-verify public IP policy.
 	unbracketed := trimmed
@@ -869,7 +969,7 @@ func (hp *outboundHostPinner) resolveHost(ctx context.Context, raw string) (stri
 	}
 	if ip, perr := netip.ParseAddr(unbracketed); perr == nil {
 		if ip.Zone() != "" || !isAllowedPublicProbeIP(ip) {
-			return "", false, fmt.Errorf("%w: private, loopback, or reserved outbound IP destination is forbidden", ErrInvalidProbeRequest)
+			return "", false, fmt.Errorf("%w: private, loopback, or reserved outbound IP destination is forbidden", hp.sentinelErr)
 		}
 		return raw, false, nil
 	}
@@ -877,7 +977,7 @@ func (hp *outboundHostPinner) resolveHost(ctx context.Context, raw string) (stri
 	origHost := strings.TrimSuffix(trimmed, ".")
 	lookupKey := strings.ToLower(origHost)
 	if err := validatePublicFQDN(lookupKey); err != nil {
-		return "", false, fmt.Errorf("%w: %w", ErrInvalidProbeRequest, err)
+		return "", false, fmt.Errorf("%w: %w", hp.sentinelErr, err)
 	}
 
 	chosen, err := hp.lookupAndValidateHost(ctx, lookupKey)
@@ -895,14 +995,14 @@ func (hp *outboundHostPinner) lookupAndValidateHost(ctx context.Context, lookupK
 		return cached, nil
 	}
 	lookupCtx, cancel := context.WithTimeout(ctx, defaultProbeDNSTimeout)
-	ips, lerr := hp.prober.lookupIP(lookupCtx, lookupKey)
+	ips, lerr := hp.lookupIP(lookupCtx, lookupKey)
 	cancel()
 	if lerr != nil || len(ips) == 0 {
-		return netip.Addr{}, fmt.Errorf("%w: outbound destination hostname resolution failed", ErrInvalidProbeRequest)
+		return netip.Addr{}, fmt.Errorf("%w: outbound destination hostname resolution failed", hp.sentinelErr)
 	}
 	for _, ip := range ips {
 		if !ip.IsValid() || ip.Zone() != "" || !isAllowedPublicProbeIP(ip) {
-			return netip.Addr{}, fmt.Errorf("%w: outbound destination resolved to private, loopback, or reserved IP", ErrInvalidProbeRequest)
+			return netip.Addr{}, fmt.Errorf("%w: outbound destination resolved to private, loopback, or reserved IP", hp.sentinelErr)
 		}
 	}
 	chosen := ips[0].Unmap()
@@ -913,14 +1013,14 @@ func (hp *outboundHostPinner) lookupAndValidateHost(ctx context.Context, lookupK
 func (hp *outboundHostPinner) pinAddressList(ctx context.Context, settings map[string]any, listKey string) error {
 	actualListKey, rawList, found, err := lookupMapKeyCI(settings, listKey)
 	if err != nil {
-		return fmt.Errorf("%w: %w", ErrInvalidProbeRequest, err)
+		return fmt.Errorf("%w: %w", hp.sentinelErr, err)
 	}
 	if !found {
 		return nil
 	}
 	items, ok := rawList.([]any)
 	if !ok {
-		return fmt.Errorf("%w: outbound settings.%s must be an array", ErrInvalidProbeRequest, listKey)
+		return fmt.Errorf("%w: outbound settings.%s must be an array", hp.sentinelErr, listKey)
 	}
 	for i, item := range items {
 		if err := hp.pinAddressEntry(ctx, item, listKey, i); err != nil {
@@ -934,15 +1034,15 @@ func (hp *outboundHostPinner) pinAddressList(ctx context.Context, settings map[s
 func (hp *outboundHostPinner) pinAddressEntry(ctx context.Context, item any, listKey string, idx int) error {
 	entry, ok := item.(map[string]any)
 	if !ok {
-		return fmt.Errorf("%w: outbound settings.%s[%d] must be an object", ErrInvalidProbeRequest, listKey, idx)
+		return fmt.Errorf("%w: outbound settings.%s[%d] must be an object", hp.sentinelErr, listKey, idx)
 	}
 	addrKey, rawAddr, hasAddr, err := lookupMapKeyCI(entry, "address")
 	if err != nil {
-		return fmt.Errorf("%w: %w", ErrInvalidProbeRequest, err)
+		return fmt.Errorf("%w: %w", hp.sentinelErr, err)
 	}
 	addr, ok := rawAddr.(string)
 	if !hasAddr || !ok {
-		return fmt.Errorf("%w: outbound settings.%s[%d].address must be a string", ErrInvalidProbeRequest, listKey, idx)
+		return fmt.Errorf("%w: outbound settings.%s[%d].address must be a string", hp.sentinelErr, listKey, idx)
 	}
 	pinnedAddr, pinned, err := hp.resolveHost(ctx, addr)
 	if err != nil {
@@ -957,14 +1057,14 @@ func (hp *outboundHostPinner) pinAddressEntry(ctx context.Context, item any, lis
 func (hp *outboundHostPinner) pinFlatAddress(ctx context.Context, settings map[string]any) error {
 	addrKey, rawAddr, found, err := lookupMapKeyCI(settings, "address")
 	if err != nil {
-		return fmt.Errorf("%w: %w", ErrInvalidProbeRequest, err)
+		return fmt.Errorf("%w: %w", hp.sentinelErr, err)
 	}
 	if !found {
 		return nil
 	}
 	addr, ok := rawAddr.(string)
 	if !ok {
-		return fmt.Errorf("%w: outbound settings.address must be a string", ErrInvalidProbeRequest)
+		return fmt.Errorf("%w: outbound settings.address must be a string", hp.sentinelErr)
 	}
 	pinnedAddr, pinned, err := hp.resolveHost(ctx, addr)
 	if err != nil {
@@ -979,11 +1079,11 @@ func (hp *outboundHostPinner) pinFlatAddress(ctx context.Context, settings map[s
 func (hp *outboundHostPinner) pinWireGuardPeers(ctx context.Context, settings map[string]any) error {
 	peersKey, rawPeers, found, err := lookupMapKeyCI(settings, "peers")
 	if err != nil {
-		return fmt.Errorf("%w: %w", ErrInvalidProbeRequest, err)
+		return fmt.Errorf("%w: %w", hp.sentinelErr, err)
 	}
 	peers, ok := rawPeers.([]any)
 	if !found || !ok || len(peers) == 0 {
-		return fmt.Errorf("%w: wireguard outbound settings.peers must be a non-empty array", ErrInvalidProbeRequest)
+		return fmt.Errorf("%w: wireguard outbound settings.peers must be a non-empty array", hp.sentinelErr)
 	}
 	for i, item := range peers {
 		if err := hp.pinOneWireGuardPeer(ctx, item, i); err != nil {
@@ -997,19 +1097,19 @@ func (hp *outboundHostPinner) pinWireGuardPeers(ctx context.Context, settings ma
 func (hp *outboundHostPinner) pinOneWireGuardPeer(ctx context.Context, item any, idx int) error {
 	peer, ok := item.(map[string]any)
 	if !ok {
-		return fmt.Errorf("%w: wireguard outbound settings.peers[%d] must be an object", ErrInvalidProbeRequest, idx)
+		return fmt.Errorf("%w: wireguard outbound settings.peers[%d] must be an object", hp.sentinelErr, idx)
 	}
 	epKey, rawEndpoint, hasEndpoint, err := lookupMapKeyCI(peer, "endpoint")
 	if err != nil {
-		return fmt.Errorf("%w: %w", ErrInvalidProbeRequest, err)
+		return fmt.Errorf("%w: %w", hp.sentinelErr, err)
 	}
 	ep, ok := rawEndpoint.(string)
 	if !hasEndpoint || !ok {
-		return fmt.Errorf("%w: wireguard outbound settings.peers[%d].endpoint must be a string", ErrInvalidProbeRequest, idx)
+		return fmt.Errorf("%w: wireguard outbound settings.peers[%d].endpoint must be a string", hp.sentinelErr, idx)
 	}
 	host, portStr, err := net.SplitHostPort(ep)
 	if err != nil || host == "" {
-		return fmt.Errorf("%w: wireguard outbound settings.peers[%d].endpoint must be host:port", ErrInvalidProbeRequest, idx)
+		return fmt.Errorf("%w: wireguard outbound settings.peers[%d].endpoint must be host:port", hp.sentinelErr, idx)
 	}
 	pinnedAddr, pinned, err := hp.resolveHost(ctx, host)
 	if err != nil {
@@ -1233,22 +1333,153 @@ func enforceWireGuardNoKernelTun(candidate map[string]any) error {
 	return nil
 }
 
-func buildIsolatedProbeConfig(port int, outboundObj map[string]any, allowPrivateTargets bool) ([]byte, error) {
-	candidate, ok := cloneJSONValue(outboundObj).(map[string]any)
+func ensureObjectFieldCI(parent map[string]any, canonicalKey, errPrefix string) (map[string]any, error) {
+	actualKey, rawVal, found, err := lookupMapKeyCI(parent, canonicalKey)
+	if err != nil {
+		return nil, err
+	}
+	if !found || rawVal == nil {
+		if found && actualKey != canonicalKey {
+			delete(parent, actualKey)
+		}
+		return make(map[string]any), nil
+	}
+	obj, ok := rawVal.(map[string]any)
 	if !ok {
-		return nil, fmt.Errorf("%w: outbound_json must be a JSON object", ErrInvalidProbeRequest)
+		return nil, fmt.Errorf("%s must be an object", errPrefix)
+	}
+	if actualKey != canonicalKey {
+		delete(parent, actualKey)
+	}
+	return obj, nil
+}
+
+func injectProbeDialerProxy(outboundMap map[string]any, dialerTag string) error {
+	if outboundMap == nil {
+		return errors.New("outbound object is nil")
+	}
+	if strings.TrimSpace(dialerTag) == "" {
+		return errors.New("dialer tag is required")
+	}
+	stream, err := ensureObjectFieldCI(outboundMap, "streamSettings", "outbound streamSettings")
+	if err != nil {
+		return err
+	}
+	sockopt, err := ensureObjectFieldCI(stream, "sockopt", "outbound streamSettings.sockopt")
+	if err != nil {
+		return err
+	}
+	dpKey, _, foundDP, err := lookupMapKeyCI(sockopt, "dialerProxy")
+	if err != nil {
+		return err
+	}
+	if foundDP && dpKey != "dialerProxy" {
+		delete(sockopt, dpKey)
+	}
+	sockopt["dialerProxy"] = dialerTag
+	stream["sockopt"] = sockopt
+	outboundMap["streamSettings"] = stream
+	return nil
+}
+
+func normalizeProbeOutbound(rawObj map[string]any, tag string) (map[string]any, error) {
+	candidate, ok := cloneJSONValue(rawObj).(map[string]any)
+	if !ok {
+		return nil, errors.New("outbound must be a JSON object")
 	}
 	tagKey, _, foundTag, err := lookupMapKeyCI(candidate, "tag")
 	if err != nil {
-		return nil, fmt.Errorf("%w: %w", ErrInvalidProbeRequest, err)
+		return nil, err
 	}
 	if foundTag && tagKey != "tag" {
 		delete(candidate, tagKey)
 	}
-	candidate["tag"] = "probe-outbound"
+	candidate["tag"] = tag
 	if err := enforceWireGuardNoKernelTun(candidate); err != nil {
+		return nil, err
+	}
+	return candidate, nil
+}
+
+func buildChainedDialerOutbounds(dialerObjs []map[string]any) ([]any, string, error) {
+	if len(dialerObjs) == 0 {
+		return nil, "", nil
+	}
+	outbounds := make([]any, 0, len(dialerObjs))
+	var prevTag string
+	for i, dialerObj := range dialerObjs {
+		tag := fmt.Sprintf("probe-dialer-%d", i)
+		candidate, err := normalizeProbeOutbound(dialerObj, tag)
+		if err != nil {
+			return nil, "", err
+		}
+		if prevTag != "" {
+			if err := injectProbeDialerProxy(candidate, prevTag); err != nil {
+				return nil, "", err
+			}
+		}
+		outbounds = append(outbounds, candidate)
+		prevTag = tag
+	}
+	return outbounds, prevTag, nil
+}
+
+func buildIsolatedProbeConfig(port int, outboundObj map[string]any, allowPrivateTargets bool) ([]byte, error) {
+	return buildIsolatedProbeConfigWithDialers(port, outboundObj, nil, allowPrivateTargets)
+}
+
+func buildIsolatedProbeConfigWithDialers(
+	port int,
+	outboundObj map[string]any,
+	dialerObjs []map[string]any,
+	allowPrivateTargets bool,
+) ([]byte, error) {
+	candidate, err := normalizeProbeOutbound(outboundObj, "probe-outbound")
+	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrInvalidProbeRequest, err)
 	}
+	dialerOutbounds, lastDialerTag, err := buildChainedDialerOutbounds(dialerObjs)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrInvalidProbeRequest, err)
+	}
+	if lastDialerTag != "" {
+		if err := injectProbeDialerProxy(candidate, lastDialerTag); err != nil {
+			return nil, fmt.Errorf("%w: %w", ErrInvalidProbeRequest, err)
+		}
+	}
+	outbounds := make([]any, 0, 1+len(dialerOutbounds))
+	outbounds = append(outbounds, candidate)
+	outbounds = append(outbounds, dialerOutbounds...)
+	return buildIsolatedProbeConfigForOutbounds(port, outbounds, "probe-outbound", allowPrivateTargets)
+}
+
+func buildIsolatedTransitProbeConfig(
+	port int,
+	dialerObjs []map[string]any,
+	allowPrivateTargets bool,
+) ([]byte, error) {
+	dialerOutbounds, lastDialerTag, err := buildChainedDialerOutbounds(dialerObjs)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrInvalidTransitProbeRequest, err)
+	}
+	if lastDialerTag == "" {
+		return nil, fmt.Errorf("%w: at least one dialer outbound is required", ErrInvalidTransitProbeRequest)
+	}
+	return buildIsolatedProbeConfigForOutbounds(port, dialerOutbounds, lastDialerTag, allowPrivateTargets)
+}
+
+func buildIsolatedProbeConfigForOutbounds(
+	port int,
+	proxyOutbounds []any,
+	routeOutboundTag string,
+	allowPrivateTargets bool,
+) ([]byte, error) {
+	outbounds := make([]any, 0, len(proxyOutbounds)+1)
+	outbounds = append(outbounds, proxyOutbounds...)
+	outbounds = append(outbounds, map[string]any{
+		"tag":      "block",
+		"protocol": "blackhole",
+	})
 
 	domainStrategy := "AsIs"
 	rules := make([]any, 0, 2)
@@ -1263,7 +1494,7 @@ func buildIsolatedProbeConfig(port int, outboundObj map[string]any, allowPrivate
 	rules = append(rules, map[string]any{
 		"type":        "field",
 		"inboundTag":  []string{"probe-socks"},
-		"outboundTag": "probe-outbound",
+		"outboundTag": routeOutboundTag,
 	})
 
 	cfg := map[string]any{
@@ -1282,13 +1513,7 @@ func buildIsolatedProbeConfig(port int, outboundObj map[string]any, allowPrivate
 				},
 			},
 		},
-		"outbounds": []any{
-			candidate,
-			map[string]any{
-				"tag":      "block",
-				"protocol": "blackhole",
-			},
-		},
+		"outbounds": outbounds,
 		"routing": map[string]any{
 			"domainStrategy": domainStrategy,
 			"rules":          rules,

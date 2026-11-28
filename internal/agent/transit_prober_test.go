@@ -4,15 +4,19 @@ import (
 	"bytes"
 	"context"
 	"crypto/tls"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -403,4 +407,595 @@ func TestActiveTransitProber_TimeoutSecNotTruncatedByDefaultDialer(t *testing.T)
 	})
 	require.NoError(t, err)
 	assert.True(t, slowResp.OK)
+}
+
+type mappedSOCKSProcess struct {
+	ln     net.Listener
+	done   chan struct{}
+	killed atomic.Bool
+	once   sync.Once
+	mu     sync.Mutex
+	conns  map[net.Conn]struct{}
+}
+
+func (p *mappedSOCKSProcess) Kill() error {
+	p.killed.Store(true)
+	p.once.Do(func() {
+		_ = p.ln.Close()
+		p.mu.Lock()
+		for c := range p.conns {
+			_ = c.Close()
+		}
+		p.mu.Unlock()
+	})
+	return nil
+}
+
+func (p *mappedSOCKSProcess) Wait() error {
+	<-p.done
+	return nil
+}
+
+type mappedSOCKSLauncher struct {
+	targetMap    map[string]string
+	delayConnect time.Duration
+	mu           sync.Mutex
+	calls        int
+	lastCfgDir   string
+	lastCfgBytes []byte
+	lastDirMode  os.FileMode
+	lastFileMode os.FileMode
+	lastProc     *mappedSOCKSProcess
+}
+
+func (l *mappedSOCKSLauncher) Start(_ context.Context, configPath string, socksAddr string) (ProbeProcess, error) {
+	dir := filepath.Dir(configPath)
+	dirInfo, err := os.Stat(dir)
+	if err != nil {
+		return nil, err
+	}
+	fileInfo, err := os.Stat(configPath)
+	if err != nil {
+		return nil, err
+	}
+	raw, err := os.ReadFile(configPath)
+	if err != nil {
+		return nil, err
+	}
+	ln, err := net.Listen("tcp", socksAddr)
+	if err != nil {
+		return nil, err
+	}
+	proc := &mappedSOCKSProcess{
+		ln:    ln,
+		done:  make(chan struct{}),
+		conns: make(map[net.Conn]struct{}),
+	}
+	go func() {
+		defer close(proc.done)
+		for {
+			c, aerr := ln.Accept()
+			if aerr != nil {
+				return
+			}
+			proc.mu.Lock()
+			proc.conns[c] = struct{}{}
+			proc.mu.Unlock()
+			go func(conn net.Conn) {
+				defer func() {
+					proc.mu.Lock()
+					delete(proc.conns, conn)
+					proc.mu.Unlock()
+				}()
+				l.handleConn(conn)
+			}(c)
+		}
+	}()
+
+	l.mu.Lock()
+	l.calls++
+	l.lastCfgDir = dir
+	l.lastCfgBytes = raw
+	l.lastDirMode = dirInfo.Mode().Perm()
+	l.lastFileMode = fileInfo.Mode().Perm()
+	l.lastProc = proc
+	l.mu.Unlock()
+	return proc, nil
+}
+
+func (l *mappedSOCKSLauncher) handleConn(c net.Conn) {
+	defer func() { _ = c.Close() }()
+	var hdr [2]byte
+	if _, err := io.ReadFull(c, hdr[:]); err != nil || hdr[0] != 0x05 {
+		return
+	}
+	methods := make([]byte, hdr[1])
+	if _, err := io.ReadFull(c, methods); err != nil {
+		return
+	}
+	if _, err := c.Write([]byte{0x05, 0x00}); err != nil {
+		return
+	}
+	var req [4]byte
+	if _, err := io.ReadFull(c, req[:]); err != nil || req[0] != 0x05 || req[1] != 0x01 {
+		return
+	}
+	var host string
+	switch req[3] {
+	case 0x01:
+		var ip [4]byte
+		if _, err := io.ReadFull(c, ip[:]); err != nil {
+			return
+		}
+		host = net.IP(ip[:]).String()
+	case 0x04:
+		var ip [16]byte
+		if _, err := io.ReadFull(c, ip[:]); err != nil {
+			return
+		}
+		host = net.IP(ip[:]).String()
+	default:
+		return
+	}
+	var portBuf [2]byte
+	if _, err := io.ReadFull(c, portBuf[:]); err != nil {
+		return
+	}
+	target := net.JoinHostPort(host, strconv.Itoa(int(binary.BigEndian.Uint16(portBuf[:]))))
+	if mapped, ok := l.targetMap[target]; ok {
+		target = mapped
+	}
+	if l.delayConnect > 0 {
+		time.Sleep(l.delayConnect)
+	}
+	up, err := net.DialTimeout("tcp", target, 2*time.Second)
+	if err != nil {
+		_, _ = c.Write([]byte{0x05, 0x05, 0x00, 0x01, 0, 0, 0, 0, 0, 0})
+		return
+	}
+	defer func() { _ = up.Close() }()
+	if _, err := c.Write([]byte{0x05, 0x00, 0x00, 0x01, 127, 0, 0, 1, 0, 0}); err != nil {
+		return
+	}
+	var wg sync.WaitGroup
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		_, _ = io.Copy(up, c)
+	}()
+	go func() {
+		defer wg.Done()
+		_, _ = io.Copy(c, up)
+	}()
+	wg.Wait()
+}
+
+type failingLauncher struct {
+	calls atomic.Int32
+	err   error
+}
+
+func (l *failingLauncher) Start(_ context.Context, _ string, _ string) (ProbeProcess, error) {
+	l.calls.Add(1)
+	return nil, l.err
+}
+
+type prematureExitProcess struct{}
+
+func (p *prematureExitProcess) Kill() error { return nil }
+func (p *prematureExitProcess) Wait() error { return errors.New("exited immediately") }
+
+type prematureExitLauncher struct{}
+
+func (l *prematureExitLauncher) Start(_ context.Context, _ string, _ string) (ProbeProcess, error) {
+	return &prematureExitProcess{}, nil
+}
+
+func TestActiveTransitProberDialerAssistedAndValidation(t *testing.T) {
+	ctx := context.Background()
+	tls13Addr, seenSNI := startTestTLSServer(t, tls.VersionTLS13, tls.VersionTLS13)
+	tls12OnlyAddr, _ := startTestTLSServer(t, tls.VersionTLS12, tls.VersionTLS12)
+
+	t.Run("direct_fast_path_never_invokes_launcher", func(t *testing.T) {
+		launcher := &failingLauncher{err: errors.New("launcher must not be called")}
+		prober := NewTransitProber(TransitProberConfig{
+			Launcher: launcher,
+			DialContext: func(dctx context.Context, _, addr string) (net.Conn, error) {
+				if addr == "198.51.100.20:443" {
+					return (&net.Dialer{}).DialContext(dctx, "tcp", tls13Addr)
+				}
+				return nil, errors.New("refused")
+			},
+		})
+		for _, chain := range [][]json.RawMessage{nil, {}} {
+			resp, err := prober.ProbeTransit(ctx, proto.ProbeTransitRequest{
+				TargetIP:        "198.51.100.20",
+				Port:            443,
+				SNI:             "transit.example.com",
+				DialerChainJSON: chain,
+			})
+			require.NoError(t, err)
+			assert.True(t, resp.OK)
+		}
+		assert.Zero(t, launcher.calls.Load())
+	})
+
+	t.Run("single_dialer_outbound_json_and_dns_pinning", func(t *testing.T) {
+		baseTemp := t.TempDir()
+		launcher := &mappedSOCKSLauncher{
+			targetMap: map[string]string{
+				"198.51.100.20:443": tls13Addr,
+				"198.51.100.21:443": tls12OnlyAddr,
+			},
+		}
+		prober := NewTransitProber(TransitProberConfig{
+			Launcher:    launcher,
+			TempBaseDir: baseTemp,
+			LookupIP: func(_ context.Context, host string) ([]netip.Addr, error) {
+				if host == "gw.example.com" {
+					return []netip.Addr{netip.MustParseAddr("203.0.113.10")}, nil
+				}
+				return nil, errors.New("unexpected host: " + host)
+			},
+		})
+
+		resp, err := prober.ProbeTransit(ctx, proto.ProbeTransitRequest{
+			TargetIP:           "198.51.100.20",
+			Port:               443,
+			SNI:                "Transit.Example.COM",
+			TimeoutSec:         5,
+			DialerOutboundJSON: json.RawMessage(`{"protocol":"vless","settings":{"vnext":[{"address":"gw.example.com","port":443}]},"streamSettings":{"network":"ws","security":"tls"}}`),
+		})
+		require.NoError(t, err)
+		assert.True(t, resp.OK)
+		assert.Empty(t, resp.Error)
+		assert.GreaterOrEqual(t, resp.RTTMs, int64(0))
+		gotSNI, _ := seenSNI.Load().(string)
+		assert.Equal(t, "transit.example.com", gotSNI)
+
+		launcher.mu.Lock()
+		dirMode := launcher.lastDirMode
+		fileMode := launcher.lastFileMode
+		cfgDir := launcher.lastCfgDir
+		rawCfg := append([]byte(nil), launcher.lastCfgBytes...)
+		proc := launcher.lastProc
+		launcher.mu.Unlock()
+
+		assert.Equal(t, os.FileMode(0o700), dirMode)
+		assert.Equal(t, os.FileMode(0o600), fileMode)
+		assert.True(t, proc.killed.Load())
+		_, statErr := os.Stat(cfgDir)
+		require.ErrorIs(t, statErr, os.ErrNotExist)
+
+		var cfg map[string]any
+		require.NoError(t, json.Unmarshal(rawCfg, &cfg))
+		outs := requireSlice(t, cfg["outbounds"])
+		require.Len(t, outs, 2)
+		d0 := requireMap(t, outs[0])
+		assert.Equal(t, "probe-dialer-0", d0["tag"])
+		assert.Equal(t, "203.0.113.10", requireMap(t, requireSlice(t, requireMap(t, d0["settings"])["vnext"])[0])["address"])
+		assert.Equal(t, "gw.example.com", requireMap(t, requireMap(t, d0["streamSettings"])["tlsSettings"])["serverName"])
+		assert.Equal(t, "block", requireMap(t, outs[1])["tag"])
+
+		routing := requireMap(t, cfg["routing"])
+		assert.Equal(t, "IPOnDemand", routing["domainStrategy"])
+		rules := requireSlice(t, routing["rules"])
+		require.Len(t, rules, 2)
+		assert.Equal(t, "block", requireMap(t, rules[0])["outboundTag"])
+		assert.Equal(t, "probe-dialer-0", requireMap(t, rules[1])["outboundTag"])
+
+		// TLS 1.2-only target fails TLS 1.3 handshake cleanly with OK=false and nil Go error.
+		resp12, err := prober.ProbeTransit(ctx, proto.ProbeTransitRequest{
+			TargetIP:           "198.51.100.21",
+			Port:               443,
+			SNI:                "transit.example.com",
+			TimeoutSec:         5,
+			DialerOutboundJSON: json.RawMessage(`{"protocol":"socks","settings":{"servers":[{"address":"203.0.113.10","port":1080}]}}`),
+		})
+		require.NoError(t, err)
+		assert.False(t, resp12.OK)
+		assert.NotEmpty(t, resp12.Error)
+	})
+
+	t.Run("multi_dialer_chain_json_config_chaining_and_cleanup", func(t *testing.T) {
+		launcher := &mappedSOCKSLauncher{
+			targetMap: map[string]string{
+				"198.51.100.20:443": tls13Addr,
+			},
+		}
+		prober := NewTransitProber(TransitProberConfig{
+			Launcher:    launcher,
+			TempBaseDir: t.TempDir(),
+			LookupIP: func(_ context.Context, host string) ([]netip.Addr, error) {
+				switch host {
+				case "gw1.example.com":
+					return []netip.Addr{netip.MustParseAddr("192.0.2.10")}, nil
+				case "gw2.example.com":
+					return []netip.Addr{netip.MustParseAddr("198.51.100.30")}, nil
+				case "gw3.example.com":
+					return []netip.Addr{netip.MustParseAddr("203.0.113.40")}, nil
+				default:
+					return nil, errors.New("unexpected host: " + host)
+				}
+			},
+		})
+
+		resp, err := prober.ProbeTransit(ctx, proto.ProbeTransitRequest{
+			TargetIP:   "198.51.100.20",
+			Port:       443,
+			SNI:        "transit.example.com",
+			TimeoutSec: 5,
+			DialerChainJSON: []json.RawMessage{
+				json.RawMessage(`{"protocol":"socks","settings":{"servers":[{"address":"gw1.example.com","port":1080}]}}`),
+				json.RawMessage(`{"protocol":"wireguard","settings":{"NoKernelTun":false,"peers":[{"endpoint":"gw2.example.com:51820"}]}}`),
+				json.RawMessage(`{"protocol":"vless","settings":{"vnext":[{"address":"gw3.example.com","port":443}]},"streamSettings":{"network":"tcp","sockopt":{"mark":99}}}`),
+			},
+		})
+		require.NoError(t, err)
+		assert.True(t, resp.OK)
+
+		launcher.mu.Lock()
+		cfgDir := launcher.lastCfgDir
+		rawCfg := append([]byte(nil), launcher.lastCfgBytes...)
+		proc := launcher.lastProc
+		launcher.mu.Unlock()
+
+		assert.True(t, proc.killed.Load())
+		_, statErr := os.Stat(cfgDir)
+		require.ErrorIs(t, statErr, os.ErrNotExist)
+
+		var cfg map[string]any
+		require.NoError(t, json.Unmarshal(rawCfg, &cfg))
+		outs := requireSlice(t, cfg["outbounds"])
+		require.Len(t, outs, 4)
+
+		d0 := requireMap(t, outs[0])
+		d1 := requireMap(t, outs[1])
+		d2 := requireMap(t, outs[2])
+		assert.Equal(t, "probe-dialer-0", d0["tag"])
+		_, hasD0Stream := d0["streamSettings"]
+		assert.False(t, hasD0Stream)
+
+		assert.Equal(t, "probe-dialer-1", d1["tag"])
+		assert.Equal(t, "probe-dialer-0", requireMap(t, requireMap(t, d1["streamSettings"])["sockopt"])["dialerProxy"])
+		assert.Equal(t, true, requireMap(t, d1["settings"])["noKernelTun"])
+
+		assert.Equal(t, "probe-dialer-2", d2["tag"])
+		d2Sockopt := requireMap(t, requireMap(t, d2["streamSettings"])["sockopt"])
+		assert.Equal(t, "probe-dialer-1", d2Sockopt["dialerProxy"])
+		assert.InDelta(t, 99, d2Sockopt["mark"], 1e-9)
+
+		rules := requireSlice(t, requireMap(t, cfg["routing"])["rules"])
+		require.Len(t, rules, 2)
+		assert.Equal(t, "probe-dialer-2", requireMap(t, rules[1])["outboundTag"])
+	})
+
+	t.Run("rejects_mutual_exclusion_ssrf_forbidden_keys_and_bad_dns_before_launch", func(t *testing.T) {
+		launcher := &failingLauncher{err: errors.New("launcher must not run")}
+		prober := NewTransitProber(TransitProberConfig{
+			Launcher:    launcher,
+			TempBaseDir: t.TempDir(),
+			LookupIP: func(_ context.Context, host string) ([]netip.Addr, error) {
+				if host == "priv.example.com" {
+					return []netip.Addr{netip.MustParseAddr("127.0.0.1")}, nil
+				}
+				return nil, errors.New("nxdomain")
+			},
+		})
+
+		validDialer := json.RawMessage(`{"protocol":"socks","settings":{"servers":[{"address":"203.0.113.10","port":1080}]}}`)
+
+		// Both fields set -> ErrInvalidTransitProbeRequest.
+		_, err := prober.ProbeTransit(ctx, proto.ProbeTransitRequest{
+			TargetIP:           "198.51.100.20",
+			Port:               443,
+			SNI:                "transit.example.com",
+			DialerOutboundJSON: validDialer,
+			DialerChainJSON:    []json.RawMessage{validDialer},
+		})
+		require.ErrorIs(t, err, ErrInvalidTransitProbeRequest)
+
+		// Overlength chain (> 16).
+		overChain := make([]json.RawMessage, maxDialerChainLen+1)
+		for i := range overChain {
+			overChain[i] = validDialer
+		}
+		_, err = prober.ProbeTransit(ctx, proto.ProbeTransitRequest{
+			TargetIP:        "198.51.100.20",
+			Port:            443,
+			SNI:             "transit.example.com",
+			DialerChainJSON: overChain,
+		})
+		require.ErrorIs(t, err, ErrInvalidTransitProbeRequest)
+
+		// Private TargetIP on dialer-assisted probe.
+		_, err = prober.ProbeTransit(ctx, proto.ProbeTransitRequest{
+			TargetIP:           "127.0.0.1",
+			Port:               443,
+			SNI:                "transit.example.com",
+			DialerOutboundJSON: validDialer,
+		})
+		require.ErrorIs(t, err, ErrInvalidTransitProbeRequest)
+
+		// Bad dialer JSON, forbidden keys, disallowed protocol/network, private IPs, private/failing DNS.
+		badDialers := []json.RawMessage{
+			json.RawMessage(`null`),
+			json.RawMessage(`{}`),
+			json.RawMessage(`{invalid`),
+			json.RawMessage(`{"protocol":"freedom","settings":{}}`),
+			json.RawMessage(`{"protocol":"vless","streamSettings":{"network":"domainsocket"},"settings":{"vnext":[{"address":"203.0.113.10","port":443}]}}`),
+			json.RawMessage(`{"protocol":"vless","streamSettings":{"sockopt":{"dialerProxy":"chain"}},"settings":{"vnext":[{"address":"203.0.113.10","port":443}]}}`),
+			json.RawMessage(`{"protocol":"vless","proxySettings":{"tag":"chain"},"settings":{"vnext":[{"address":"203.0.113.10","port":443}]}}`),
+			json.RawMessage(`{"protocol":"vless","streamSettings":{"tlsSettings":{"certificateFile":"/etc/agent.crt"}},"settings":{"vnext":[{"address":"203.0.113.10","port":443}]}}`),
+			json.RawMessage(`{"protocol":"socks","settings":{"servers":[{"address":"10.250.0.1","port":1080}]}}`),
+			json.RawMessage(`{"protocol":"socks","settings":{"servers":[{"address":"priv.example.com","port":1080}]}}`),
+			json.RawMessage(`{"protocol":"socks","settings":{"servers":[{"address":"nxdomain.example.com","port":1080}]}}`),
+		}
+		for _, bad := range badDialers {
+			_, err = prober.ProbeTransit(ctx, proto.ProbeTransitRequest{
+				TargetIP:           "198.51.100.20",
+				Port:               443,
+				SNI:                "transit.example.com",
+				DialerOutboundJSON: bad,
+			})
+			require.ErrorIsf(t, err, ErrInvalidTransitProbeRequest, "dialer=%q", string(bad))
+		}
+		assert.Zero(t, launcher.calls.Load())
+	})
+
+	t.Run("launcher_error_premature_exit_and_timeout_cleanup", func(t *testing.T) {
+		validDialer := json.RawMessage(`{"protocol":"socks","settings":{"servers":[{"address":"203.0.113.10","port":1080}]}}`)
+
+		base1 := t.TempDir()
+		pStartFail := NewTransitProber(TransitProberConfig{
+			Launcher:    &failingLauncher{err: errors.New("exec failed")},
+			TempBaseDir: base1,
+		})
+		resp1, err := pStartFail.ProbeTransit(ctx, proto.ProbeTransitRequest{
+			TargetIP:           "198.51.100.20",
+			Port:               443,
+			SNI:                "transit.example.com",
+			DialerOutboundJSON: validDialer,
+		})
+		require.NoError(t, err)
+		assert.False(t, resp1.OK)
+		assert.Contains(t, resp1.Error, "failed to start isolated probe process")
+		entries1, err := os.ReadDir(base1)
+		require.NoError(t, err)
+		assert.Empty(t, entries1)
+
+		base2 := t.TempDir()
+		pExit := NewTransitProber(TransitProberConfig{
+			Launcher:    &prematureExitLauncher{},
+			TempBaseDir: base2,
+		})
+		resp2, err := pExit.ProbeTransit(ctx, proto.ProbeTransitRequest{
+			TargetIP:           "198.51.100.20",
+			Port:               443,
+			SNI:                "transit.example.com",
+			DialerOutboundJSON: validDialer,
+		})
+		require.NoError(t, err)
+		assert.False(t, resp2.OK)
+		assert.Contains(t, resp2.Error, "probe proxy failed to become ready")
+		entries2, err := os.ReadDir(base2)
+		require.NoError(t, err)
+		assert.Empty(t, entries2)
+
+		base3 := t.TempDir()
+		slowLauncher := &mappedSOCKSLauncher{
+			targetMap:    map[string]string{"198.51.100.20:443": tls13Addr},
+			delayConnect: 1500 * time.Millisecond,
+		}
+		pTimeout := NewTransitProber(TransitProberConfig{
+			Launcher:    slowLauncher,
+			TempBaseDir: base3,
+		})
+		resp3, err := pTimeout.ProbeTransit(ctx, proto.ProbeTransitRequest{
+			TargetIP:           "198.51.100.20",
+			Port:               443,
+			SNI:                "transit.example.com",
+			TimeoutSec:         1,
+			DialerOutboundJSON: validDialer,
+		})
+		require.NoError(t, err)
+		assert.False(t, resp3.OK)
+		assert.NotEmpty(t, resp3.Error)
+		slowLauncher.mu.Lock()
+		proc3 := slowLauncher.lastProc
+		slowLauncher.mu.Unlock()
+		assert.True(t, proc3.killed.Load())
+		entries3, err := os.ReadDir(base3)
+		require.NoError(t, err)
+		assert.Empty(t, entries3)
+	})
+}
+
+func TestServerProbeTransitDialerHTTPMapping(t *testing.T) {
+	bundle := makeTestPKIBundle(t)
+	runner := &mockXrayRunner{running: true, version: "25.2.0"}
+	xrayMgr, err := NewXrayManager(XrayManagerConfig{
+		ConfigPath:          filepath.Join(t.TempDir(), "state", "config.json"),
+		Runner:              runner,
+		HealthCheckAttempts: 1,
+		HealthCheckInterval: time.Millisecond,
+	})
+	require.NoError(t, err)
+
+	tls13Addr, _ := startTestTLSServer(t, tls.VersionTLS13, tls.VersionTLS13)
+	launcher := &mappedSOCKSLauncher{
+		targetMap: map[string]string{"198.51.100.20:443": tls13Addr},
+	}
+	transitProber := NewTransitProber(TransitProberConfig{
+		Launcher:    launcher,
+		TempBaseDir: t.TempDir(),
+		LookupIP: func(_ context.Context, host string) ([]netip.Addr, error) {
+			if host == "priv.example.com" {
+				return []netip.Addr{netip.MustParseAddr("127.0.0.1")}, nil
+			}
+			return []netip.Addr{netip.MustParseAddr("203.0.113.10")}, nil
+		},
+	})
+	srv, err := NewServer(ServerConfig{
+		ListenAddr:    "127.0.0.1:9223",
+		Role:          "node",
+		TLSConfig:     bundle.serverTLS,
+		XrayManager:   xrayMgr,
+		TransitProber: transitProber,
+	})
+	require.NoError(t, err)
+
+	validDialer := json.RawMessage(`{"protocol":"socks","settings":{"servers":[{"address":"203.0.113.10","port":1080}]}}`)
+
+	// 1. Valid dialer_chain_json returns HTTP 200 ok:true.
+	okBody, err := json.Marshal(proto.ProbeTransitRequest{
+		TargetIP:        "198.51.100.20",
+		Port:            443,
+		SNI:             "transit.example.com",
+		DialerChainJSON: []json.RawMessage{validDialer},
+	})
+	require.NoError(t, err)
+	recOK := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(recOK, httptest.NewRequest(http.MethodPost, proto.PathProbeTransit, bytes.NewReader(okBody)))
+	require.Equal(t, http.StatusOK, recOK.Code, "body=%s", recOK.Body.String())
+	var okResp proto.ProbeTransitResponse
+	require.NoError(t, proto.DecodeStrict(recOK.Body, &okResp, 4096))
+	assert.True(t, okResp.OK)
+
+	// 2. Both dialer_outbound_json and dialer_chain_json set returns HTTP 400 invalid_request.
+	bothBody, err := json.Marshal(proto.ProbeTransitRequest{
+		TargetIP:           "198.51.100.20",
+		Port:               443,
+		SNI:                "transit.example.com",
+		DialerOutboundJSON: validDialer,
+		DialerChainJSON:    []json.RawMessage{validDialer},
+	})
+	require.NoError(t, err)
+	recBoth := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(recBoth, httptest.NewRequest(http.MethodPost, proto.PathProbeTransit, bytes.NewReader(bothBody)))
+	require.Equal(t, http.StatusBadRequest, recBoth.Code)
+	var errEnv proto.ErrorResponse
+	require.NoError(t, proto.DecodeStrict(recBoth.Body, &errEnv, 4096))
+	assert.Equal(t, "invalid_request", errEnv.Code)
+
+	// 3. SSRF / forbidden key / private DNS inside dialer returns HTTP 400 invalid_request (never 500).
+	for _, badDialer := range []json.RawMessage{
+		json.RawMessage(`{"protocol":"socks","settings":{"servers":[{"address":"127.0.0.1","port":1080}]}}`),
+		json.RawMessage(`{"protocol":"socks","settings":{"servers":[{"address":"priv.example.com","port":1080}]}}`),
+		json.RawMessage(`{"protocol":"vless","streamSettings":{"sockopt":{"dialerProxy":"x"}},"settings":{"vnext":[{"address":"203.0.113.10","port":443}]}}`),
+	} {
+		badBody, merr := json.Marshal(proto.ProbeTransitRequest{
+			TargetIP:           "198.51.100.20",
+			Port:               443,
+			SNI:                "transit.example.com",
+			DialerOutboundJSON: badDialer,
+		})
+		require.NoError(t, merr)
+		recBad := httptest.NewRecorder()
+		srv.Handler().ServeHTTP(recBad, httptest.NewRequest(http.MethodPost, proto.PathProbeTransit, bytes.NewReader(badBody)))
+		require.Equal(t, http.StatusBadRequest, recBad.Code, "dialer=%s body=%s", string(badDialer), recBad.Body.String())
+		var env proto.ErrorResponse
+		require.NoError(t, proto.DecodeStrict(recBad.Body, &env, 4096))
+		assert.Equal(t, "invalid_request", env.Code)
+	}
 }

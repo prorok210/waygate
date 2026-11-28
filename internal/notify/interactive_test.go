@@ -20,6 +20,10 @@ import (
 	"github.com/prorok210/waygate/internal/metrics"
 )
 
+func int64Ptr(v int64) *int64 {
+	return &v
+}
+
 type recordedAPICall struct {
 	method      string
 	contentType string
@@ -394,7 +398,7 @@ func TestInteractiveMenuNavigationPhotosAndTransitions(t *testing.T) {
 		chains: []ChainSummary{{ID: 2, Name: "chain-eu", EntryPort: 443, EgressMode: "direct", Enabled: true, HopCount: 1}},
 		chainDetail: ChainDetail{
 			Summary: ChainSummary{ID: 2, Name: "chain-eu", EntryPort: 443, EgressMode: "direct", Enabled: true, HopCount: 1},
-			Hops:    []ChainHopDetail{{HopOrder: 0, NodeID: 1, NodeName: "edge-1", TransitFamily: "ipv4"}},
+			Hops:    []ChainHopDetail{{HopOrder: 0, Kind: "node", NodeID: int64Ptr(1), NodeName: "edge-1", TransitFamily: "ipv4"}},
 		},
 		alertRules: []metrics.AlertRule{{ID: 5, Name: "High CPU", Severity: metrics.SeverityWarning, Enabled: true}},
 	}
@@ -872,4 +876,32 @@ func TestMultiLineEscapeFieldHTMLTagSafety(t *testing.T) {
 	assert.LessOrEqual(t, len([]rune(fitted)), maxTelegramMessageRunes)
 	assert.Equal(t, strings.Count(fitted, "<b>"), strings.Count(fitted, "</b>"))
 	assert.Equal(t, strings.Count(fitted, "<code>"), strings.Count(fitted, "</code>"))
+}
+
+func TestFormatChainDetailPolymorphicHops(t *testing.T) {
+	t.Parallel()
+
+	rendered := formatChainDetail(ChainDetail{
+		Summary: ChainSummary{
+			ID:         7,
+			Name:       "poly-chain",
+			EntryPort:  443,
+			EgressMode: "direct",
+			Enabled:    true,
+			HopCount:   5,
+		},
+		Hops: []ChainHopDetail{
+			{HopOrder: 0, Kind: "node", NodeID: int64Ptr(1), NodeName: "edge-1", TransitFamily: "ipv4"},
+			{HopOrder: 1, Kind: "gateway", GatewayID: int64Ptr(10), GatewayName: "gw-ext", TransitFamily: "auto"},
+			{HopOrder: 2, Kind: "gateway", GatewayID: int64Ptr(11), TransitFamily: "auto"},
+			{HopOrder: 3, Kind: "gateway", TransitFamily: "auto"},
+			{HopOrder: 4, Kind: "node", TransitFamily: "ipv6"},
+		},
+	})
+
+	assert.Contains(t, rendered, "1. <b>edge-1</b> (<code>ipv4</code>)")
+	assert.Contains(t, rendered, "2. [gw] <b>gw-ext</b> (<code>auto</code>)")
+	assert.Contains(t, rendered, "3. [gw] <b>gateway-11</b> (<code>auto</code>)")
+	assert.Contains(t, rendered, "4. [gw] <b>gateway</b> (<code>auto</code>)")
+	assert.Contains(t, rendered, "5. <b>node</b> (<code>ipv6</code>)")
 }

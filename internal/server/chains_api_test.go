@@ -3,11 +3,13 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"strconv"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
 	"github.com/prorok210/waygate/internal/store"
@@ -76,8 +78,8 @@ func TestUniversalNodesValidationAndChainConflicts(t *testing.T) {
 		EgressMode: xray.ChainModeDirect,
 		Enabled:    true,
 		Hops: []store.ChainHop{
-			{HopOrder: 0, NodeID: entry.ID, TransitFamily: xray.TransitFamilyIPv4},
-			{HopOrder: 1, NodeID: exit.ID, TransitFamily: xray.TransitFamilyWG0, TransitUUID: "11111111-2222-4333-8444-555555555555"},
+			{HopOrder: 0, NodeID: &entry.ID, TransitFamily: xray.TransitFamilyIPv4},
+			{HopOrder: 1, NodeID: &exit.ID, TransitFamily: xray.TransitFamilyWG0, TransitUUID: "11111111-2222-4333-8444-555555555555"},
 		},
 	}
 	require.NoError(t, env.st.CreateChain(ctx, chain))
@@ -142,7 +144,7 @@ func TestGatewaysCRUDConflictAndSecretRedaction(t *testing.T) {
 		EgressMode: xray.ChainModeGateway,
 		GatewayID:  &gwID,
 		Enabled:    true,
-		Hops:       []store.ChainHop{{HopOrder: 0, NodeID: node.ID, TransitFamily: xray.TransitFamilyIPv4}},
+		Hops:       []store.ChainHop{{HopOrder: 0, NodeID: &node.ID, TransitFamily: xray.TransitFamilyIPv4}},
 	}
 	require.NoError(t, env.st.CreateChain(ctx, ch))
 
@@ -182,8 +184,8 @@ func TestSubscriptionChainBindingUUIDAllocation(t *testing.T) {
 		EgressMode: xray.ChainModeDirect,
 		Enabled:    true,
 		Hops: []store.ChainHop{
-			{HopOrder: 0, NodeID: n1.ID, TransitFamily: xray.TransitFamilyIPv4},
-			{HopOrder: 1, NodeID: n2.ID, TransitFamily: xray.TransitFamilyIPv4, TransitUUID: "11111111-2222-4333-8444-555555555501"},
+			{HopOrder: 0, NodeID: &n1.ID, TransitFamily: xray.TransitFamilyIPv4},
+			{HopOrder: 1, NodeID: &n2.ID, TransitFamily: xray.TransitFamilyIPv4, TransitUUID: "11111111-2222-4333-8444-555555555501"},
 		},
 	}
 	cRouteB := &store.Chain{
@@ -193,8 +195,8 @@ func TestSubscriptionChainBindingUUIDAllocation(t *testing.T) {
 		EgressMode: xray.ChainModeDirect,
 		Enabled:    true,
 		Hops: []store.ChainHop{
-			{HopOrder: 0, NodeID: n1.ID, TransitFamily: xray.TransitFamilyIPv4},
-			{HopOrder: 1, NodeID: n2.ID, TransitFamily: xray.TransitFamilyIPv4, TransitUUID: "11111111-2222-4333-8444-555555555502"},
+			{HopOrder: 0, NodeID: &n1.ID, TransitFamily: xray.TransitFamilyIPv4},
+			{HopOrder: 1, NodeID: &n2.ID, TransitFamily: xray.TransitFamilyIPv4, TransitUUID: "11111111-2222-4333-8444-555555555502"},
 		},
 	}
 	cDirect := &store.Chain{
@@ -203,7 +205,7 @@ func TestSubscriptionChainBindingUUIDAllocation(t *testing.T) {
 		EntryPort:  0,
 		EgressMode: xray.ChainModeDirect,
 		Enabled:    true,
-		Hops:       []store.ChainHop{{HopOrder: 0, NodeID: n2.ID, TransitFamily: xray.TransitFamilyIPv4}},
+		Hops:       []store.ChainHop{{HopOrder: 0, NodeID: &n2.ID, TransitFamily: xray.TransitFamilyIPv4}},
 	}
 	require.NoError(t, env.st.CreateChain(ctx, cRouteA))
 	require.NoError(t, env.st.CreateChain(ctx, cRouteB))
@@ -271,4 +273,225 @@ func TestSubscriptionChainBindingUUIDAllocation(t *testing.T) {
 	require.Len(t, sub1.Chains, 2)
 	assert.Equal(t, uuidByChain[cRouteB.ID], sub1.Chains[1].ClientUUID)
 	assert.GreaterOrEqual(t, liveSyncNC.liveSyncCalls-syncCallsBefore, 3)
+}
+
+func TestPolymorphicChainsAPIValidationAndGatewayConflict(t *testing.T) {
+	mockChains := NewMockChainService(t)
+	env := newTestEnv(t, func(cfg *Config) {
+		cfg.Chains = mockChains
+	})
+	sess := env.fastLogin(t)
+	ctx := context.Background()
+
+	n1 := &store.Node{Name: "poly-n1", AgentAddr: "10.250.0.21:9223", PublicIPv4: "198.51.100.21", Enabled: true}
+	n2 := &store.Node{Name: "poly-n2", AgentAddr: "10.250.0.22:9223", PublicIPv4: "198.51.100.22", WGIP: "10.250.0.22", Enabled: true}
+	require.NoError(t, env.st.CreateNode(ctx, n1))
+	require.NoError(t, env.st.CreateNode(ctx, n2))
+
+	gws := make([]*store.ExternalGateway, 15)
+	for i := range gws {
+		gw := &store.ExternalGateway{
+			Name:      fmt.Sprintf("poly-gw-%02d", i+1),
+			Protocol:  "socks",
+			ConfigEnc: "v1:stub",
+		}
+		require.NoError(t, env.st.CreateExternalGateway(ctx, gw))
+		gws[i] = gw
+	}
+
+	// Wire CreateChain / GetChain / UpdateChain / DeleteChain to real SQLite store (populating hop transit_uuid).
+	mockChains.EXPECT().CreateChain(mock.Anything, "admin", mock.Anything).
+		RunAndReturn(func(callCtx context.Context, _ string, c *store.Chain) (*store.Chain, error) {
+			for i := range c.Hops {
+				if i > 0 && c.Hops[i].IsNode() && c.Hops[i].TransitUUID == "" {
+					c.Hops[i].TransitUUID = fmt.Sprintf("11111111-2222-4333-8444-%012d", i)
+				}
+			}
+			if err := env.st.CreateChain(callCtx, c); err != nil {
+				return nil, err
+			}
+			return env.st.GetChainByID(callCtx, c.ID)
+		}).Maybe()
+	mockChains.EXPECT().GetChain(mock.Anything, mock.Anything).
+		RunAndReturn(func(callCtx context.Context, id int64) (*store.Chain, error) {
+			return env.st.GetChainByID(callCtx, id)
+		}).Maybe()
+	mockChains.EXPECT().UpdateChain(mock.Anything, "admin", mock.Anything).
+		RunAndReturn(func(callCtx context.Context, _ string, c *store.Chain) (*store.Chain, error) {
+			if err := env.st.UpdateChain(callCtx, c); err != nil {
+				return nil, err
+			}
+			return env.st.GetChainByID(callCtx, c.ID)
+		}).Maybe()
+	mockChains.EXPECT().DeleteChain(mock.Anything, "admin", mock.Anything).
+		RunAndReturn(func(callCtx context.Context, _ string, id int64) error {
+			return env.st.DeleteChain(callCtx, id)
+		}).Maybe()
+
+	// 1. Valid Node -> Gw -> Node (explicit kind) succeeds and populates gateway_name + node_name.
+	rec := env.doReq(http.MethodPost, "/api/v1/chains", map[string]any{
+		"name":        "poly-node-gw-node",
+		"entry_port":  443,
+		"egress_mode": "direct",
+		"hops": []map[string]any{
+			{"hop_order": 0, "kind": "node", "node_id": n1.ID, "transit_family": "ipv4"},
+			{"hop_order": 1, "kind": "gateway", "gateway_id": gws[0].ID, "transit_family": "auto"},
+			{"hop_order": 2, "kind": "node", "node_id": n2.ID, "transit_family": "ipv4"},
+		},
+	}, sess)
+	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
+	var created ChainDTO
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &created))
+	require.Len(t, created.Hops, 3)
+	assert.Equal(t, "node", created.Hops[0].Kind)
+	assert.Equal(t, "poly-n1", created.Hops[0].NodeName)
+	assert.Nil(t, created.Hops[0].GatewayID)
+	assert.Equal(t, "gateway", created.Hops[1].Kind)
+	assert.Nil(t, created.Hops[1].NodeID)
+	assert.Equal(t, &gws[0].ID, created.Hops[1].GatewayID)
+	assert.Equal(t, "poly-gw-01", created.Hops[1].GatewayName)
+	assert.Equal(t, "auto", created.Hops[1].TransitFamily)
+	assert.Equal(t, "node", created.Hops[2].Kind)
+	assert.Equal(t, "poly-n2", created.Hops[2].NodeName)
+
+	// 2. DELETE /api/v1/gateways/{id} returns 409 Conflict while referenced ONLY via chain_hops.gateway_id!
+	rec = env.doReq(http.MethodDelete, "/api/v1/gateways/"+strconv.FormatInt(gws[0].ID, 10), nil, sess)
+	assert.Equal(t, http.StatusConflict, rec.Code)
+
+	// 3. PATCH with hops == nil that sets egress gateway_id == existing hop gateway_id -> 400 Bad Request.
+	rec = env.doReq(http.MethodPatch, "/api/v1/chains/"+strconv.FormatInt(created.ID, 10), map[string]any{
+		"egress_mode": "gateway",
+		"gateway_id":  gws[0].ID,
+	}, sess)
+	assert.Equal(t, http.StatusBadRequest, rec.Code)
+
+	// Delete chain -> gateway deletion now succeeds (200 OK).
+	rec = env.doReq(http.MethodDelete, "/api/v1/chains/"+strconv.FormatInt(created.ID, 10), nil, sess)
+	require.Equal(t, http.StatusOK, rec.Code)
+	rec = env.doReq(http.MethodDelete, "/api/v1/gateways/"+strconv.FormatInt(gws[0].ID, 10), nil, sess)
+	assert.Equal(t, http.StatusOK, rec.Code)
+
+	// 4. Legacy & gateway kind inference (kind omitted).
+	rec = env.doReq(http.MethodPost, "/api/v1/chains", map[string]any{
+		"name":        "poly-inferred",
+		"entry_port":  8445,
+		"egress_mode": "direct",
+		"hops": []map[string]any{
+			{"node_id": n1.ID},
+			{"gateway_id": gws[1].ID},
+			{"gateway_id": gws[2].ID},
+		},
+	}, sess)
+	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
+	var inferred ChainDTO
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &inferred))
+	require.Len(t, inferred.Hops, 3)
+	assert.Equal(t, "node", inferred.Hops[0].Kind)
+	assert.Equal(t, "gateway", inferred.Hops[1].Kind)
+	assert.Equal(t, "gateway", inferred.Hops[2].Kind)
+
+	// 5. 16-hop chain accepted; 17-hop chain rejected (400).
+	hops16 := make([]map[string]any, 0, store.MaxChainHops)
+	hops16 = append(hops16, map[string]any{"kind": "node", "node_id": n1.ID})
+	for i := 1; i <= 14; i++ {
+		hops16 = append(hops16, map[string]any{"kind": "gateway", "gateway_id": gws[i].ID})
+	}
+	hops16 = append(hops16, map[string]any{"kind": "node", "node_id": n2.ID})
+	rec = env.doReq(http.MethodPost, "/api/v1/chains", map[string]any{
+		"name":        "poly-16-hops",
+		"entry_port":  8446,
+		"egress_mode": "direct",
+		"hops":        hops16,
+	}, sess)
+	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
+
+	hops17 := append(append([]map[string]any(nil), hops16...), map[string]any{"kind": "gateway", "gateway_id": gws[14].ID})
+	rec = env.doReq(http.MethodPost, "/api/v1/chains", map[string]any{
+		"name":        "poly-17-hops",
+		"entry_port":  8447,
+		"egress_mode": "direct",
+		"hops":        hops17,
+	}, sess)
+	assert.Equal(t, http.StatusBadRequest, rec.Code)
+
+	// 6. Invalid hop combinations -> all 400 Bad Request:
+	badCases := []struct {
+		name string
+		body map[string]any
+	}{
+		{
+			name: "hop 0 gateway explicit",
+			body: map[string]any{
+				"name": "bad-h0-gw",
+				"hops": []map[string]any{{"kind": "gateway", "gateway_id": gws[1].ID}},
+			},
+		},
+		{
+			name: "hop 0 gateway inferred",
+			body: map[string]any{
+				"name": "bad-h0-inf",
+				"hops": []map[string]any{{"gateway_id": gws[1].ID}},
+			},
+		},
+		{
+			name: "wg0 after gateway",
+			body: map[string]any{
+				"name": "bad-wg0-after-gw",
+				"hops": []map[string]any{
+					{"node_id": n1.ID},
+					{"gateway_id": gws[1].ID},
+					{"node_id": n2.ID, "transit_family": "wg0"},
+				},
+			},
+		},
+		{
+			name: "duplicate gateway in hops",
+			body: map[string]any{
+				"name": "bad-dup-gw-hops",
+				"hops": []map[string]any{
+					{"node_id": n1.ID},
+					{"gateway_id": gws[1].ID},
+					{"gateway_id": gws[1].ID},
+				},
+			},
+		},
+		{
+			name: "duplicate gateway against chains.gateway_id",
+			body: map[string]any{
+				"name":        "bad-dup-gw-egress",
+				"egress_mode": "gateway",
+				"gateway_id":  gws[1].ID,
+				"hops": []map[string]any{
+					{"node_id": n1.ID},
+					{"gateway_id": gws[1].ID},
+				},
+			},
+		},
+		{
+			name: "both node_id and gateway_id set",
+			body: map[string]any{
+				"name": "bad-both-ids",
+				"hops": []map[string]any{
+					{"node_id": n1.ID},
+					{"kind": "gateway", "node_id": n2.ID, "gateway_id": gws[1].ID},
+				},
+			},
+		},
+		{
+			name: "neither node_id nor gateway_id set",
+			body: map[string]any{
+				"name": "bad-neither-id",
+				"hops": []map[string]any{
+					{"node_id": n1.ID},
+					{"kind": "gateway"},
+				},
+			},
+		},
+	}
+	for _, tc := range badCases {
+		t.Run(tc.name, func(t *testing.T) {
+			badRec := env.doReq(http.MethodPost, "/api/v1/chains", tc.body, sess)
+			assert.Equal(t, http.StatusBadRequest, badRec.Code, "body=%s", badRec.Body.String())
+		})
+	}
 }

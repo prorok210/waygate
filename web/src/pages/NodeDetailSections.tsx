@@ -20,6 +20,7 @@ import {
   formatPercent,
   shortHash
 } from "../utils/format";
+import { formatChainHopLabel } from "./chainsHelpers";
 import { RANGES } from "./dashboardHelpers";
 import {
   buildNodeDetailChartSeries,
@@ -394,7 +395,10 @@ function NodeChainsList({ chains }: { chains: ChainDTO[] }) {
           <div className="wg-small wg-muted wg-tabular">
             {t("nodes.detail.chainHopsCount", { count: chain.hops.length })}
             {chain.hops.length > 0
-              ? ` · ${chain.hops.map((h) => h.node_name).join(" → ")}`
+              ? ` · ${[...chain.hops]
+                  .sort((a, b) => a.hop_order - b.hop_order)
+                  .map((h) => formatChainHopLabel(h))
+                  .join(" → ")}`
               : ""}
           </div>
         </div>

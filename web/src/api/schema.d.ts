@@ -1170,6 +1170,10 @@ export interface components {
         /** @enum {string} */
         TransitFamily: "ipv4" | "ipv6" | "wg0";
         /** @enum {string} */
+        ChainHopKind: "node" | "gateway";
+        /** @enum {string} */
+        ChainHopTransitFamily: "ipv4" | "ipv6" | "wg0" | "auto";
+        /** @enum {string} */
         ChainEgressMode: "direct" | "gateway" | "blackhole";
         /** @enum {string} */
         RealityMode: "self_steal" | "external";
@@ -2850,22 +2854,33 @@ export interface components {
             id: number;
             /** @example 0 */
             hop_order: number;
+            kind: components["schemas"]["ChainHopKind"];
             /**
              * Format: int64
              * @example 1
              */
-            node_id: number;
+            node_id: number | null;
             /** @example relay-1 */
             node_name: string;
-            transit_family: components["schemas"]["TransitFamily"];
+            /**
+             * Format: int64
+             * @example null
+             */
+            gateway_id: number | null;
+            /** @example  */
+            gateway_name: string;
+            transit_family: components["schemas"]["ChainHopTransitFamily"];
             /** @example  */
             transit_uuid: string;
         };
         ChainHopInput: {
             hop_order?: number;
+            kind?: components["schemas"]["ChainHopKind"];
             /** Format: int64 */
-            node_id: number;
-            transit_family?: components["schemas"]["TransitFamily"];
+            node_id?: number | null;
+            /** Format: int64 */
+            gateway_id?: number | null;
+            transit_family?: components["schemas"]["ChainHopTransitFamily"];
             transit_uuid?: string;
         };
         ChainDTO: {
@@ -2928,13 +2943,24 @@ export interface components {
         };
         ChainHopProbeResultDTO: {
             hop_order: number;
+            from_kind: components["schemas"]["ChainHopKind"];
+            to_kind: components["schemas"]["ChainHopKind"];
             /** Format: int64 */
-            from_node_id: number;
-            from_node_name: string;
+            from_node_id: number | null;
             /** Format: int64 */
-            to_node_id: number;
-            to_node_name: string;
-            transit_family: components["schemas"]["TransitFamily"];
+            from_gateway_id: number | null;
+            from_node_name: string | null;
+            from_gateway_name: string | null;
+            /** Format: int64 */
+            to_node_id: number | null;
+            /** Format: int64 */
+            to_gateway_id: number | null;
+            to_node_name: string | null;
+            to_gateway_name: string | null;
+            /** Format: int64 */
+            via_gateway_id?: number;
+            via_gateway_name?: string;
+            transit_family: components["schemas"]["ChainHopTransitFamily"];
             target: string;
             ok: boolean;
             /** Format: int64 */

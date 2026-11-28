@@ -867,3 +867,287 @@ func TestProberDNSResolutionAndIPPinning(t *testing.T) {
 		assert.False(t, hasAltTag, "alternate-case Tag key must be removed")
 	})
 }
+
+func TestInjectProbeDialerProxyAndChainedConfig(t *testing.T) {
+	t.Run("injectProbeDialerProxy_handles_absent_null_sockopt_and_mixed_case", func(t *testing.T) {
+		// Absent streamSettings (e.g., socks/shadowsocks/wireguard/http).
+		socksOut := map[string]any{"protocol": "socks", "settings": map[string]any{}}
+		require.NoError(t, injectProbeDialerProxy(socksOut, "probe-dialer-0"))
+		assert.Equal(t, "probe-dialer-0", requireMap(t, requireMap(t, socksOut["streamSettings"])["sockopt"])["dialerProxy"])
+
+		// Null streamSettings and mixed-case StreamSettings/Sockopt.
+		nullStreamOut := map[string]any{"protocol": "http", "StreamSettings": nil}
+		require.NoError(t, injectProbeDialerProxy(nullStreamOut, "probe-dialer-1"))
+		_, hasOldStream := nullStreamOut["StreamSettings"]
+		assert.False(t, hasOldStream)
+		assert.Equal(t, "probe-dialer-1", requireMap(t, requireMap(t, nullStreamOut["streamSettings"])["sockopt"])["dialerProxy"])
+
+		// Null sockopt inside streamSettings.
+		nullSockoptOut := map[string]any{
+			"protocol":       "vless",
+			"streamSettings": map[string]any{"network": "tcp", "Sockopt": nil},
+		}
+		require.NoError(t, injectProbeDialerProxy(nullSockoptOut, "probe-dialer-2"))
+		streamMap := requireMap(t, nullSockoptOut["streamSettings"])
+		assert.Equal(t, "tcp", streamMap["network"])
+		_, hasOldSockopt := streamMap["Sockopt"]
+		assert.False(t, hasOldSockopt)
+		assert.Equal(t, "probe-dialer-2", requireMap(t, streamMap["sockopt"])["dialerProxy"])
+
+		// Existing sockopt fields preserved alongside injected dialerProxy.
+		existingSockoptOut := map[string]any{
+			"protocol": "vless",
+			"streamSettings": map[string]any{
+				"network": "ws",
+				"sockopt": map[string]any{"mark": 255, "tcpFastOpen": true},
+			},
+		}
+		require.NoError(t, injectProbeDialerProxy(existingSockoptOut, "probe-dialer-0"))
+		sockoptMap := requireMap(t, requireMap(t, existingSockoptOut["streamSettings"])["sockopt"])
+		assert.Equal(t, 255, sockoptMap["mark"])
+		assert.Equal(t, true, sockoptMap["tcpFastOpen"])
+		assert.Equal(t, "probe-dialer-0", sockoptMap["dialerProxy"])
+
+		// Non-object streamSettings or sockopt fail closed.
+		require.Error(t, injectProbeDialerProxy(map[string]any{"streamSettings": "invalid"}, "probe-dialer-0"))
+		require.Error(t, injectProbeDialerProxy(map[string]any{"streamSettings": map[string]any{"sockopt": []any{"bad"}}}, "probe-dialer-0"))
+		require.Error(t, injectProbeDialerProxy(nil, "probe-dialer-0"))
+		require.Error(t, injectProbeDialerProxy(map[string]any{}, " "))
+	})
+
+	t.Run("buildIsolatedProbeConfigWithDialers_single_and_multihop_including_wireguard", func(t *testing.T) {
+		targetOut := map[string]any{
+			"protocol": "vless",
+			"settings": map[string]any{"vnext": []any{map[string]any{"address": "203.0.113.50", "port": float64(443)}}},
+		}
+		d0 := map[string]any{
+			"protocol": "socks",
+			"settings": map[string]any{"servers": []any{map[string]any{"address": "192.0.2.10", "port": float64(1080)}}},
+		}
+		d1 := map[string]any{
+			"protocol": "wireguard",
+			"settings": map[string]any{"NoKernelTun": false, "peers": []any{map[string]any{"endpoint": "198.51.100.10:51820"}}},
+		}
+		d2 := map[string]any{
+			"protocol":       "trojan",
+			"streamSettings": map[string]any{"network": "tcp", "sockopt": map[string]any{"mark": float64(42)}},
+			"settings":       map[string]any{"servers": []any{map[string]any{"address": "203.0.113.20", "port": float64(443)}}},
+		}
+
+		// Single-hop DialerChainJSON.
+		rawSingle, err := buildIsolatedProbeConfigWithDialers(18080, targetOut, []map[string]any{d0}, false)
+		require.NoError(t, err)
+		var cfgSingle map[string]any
+		require.NoError(t, json.Unmarshal(rawSingle, &cfgSingle))
+		outsSingle := requireSlice(t, cfgSingle["outbounds"])
+		require.Len(t, outsSingle, 3)
+		assert.Equal(t, "probe-outbound", requireMap(t, outsSingle[0])["tag"])
+		assert.Equal(t, "probe-dialer-0", requireMap(t, requireMap(t, requireMap(t, outsSingle[0])["streamSettings"])["sockopt"])["dialerProxy"])
+		assert.Equal(t, "probe-dialer-0", requireMap(t, outsSingle[1])["tag"])
+		_, hasStreamD0 := requireMap(t, outsSingle[1])["streamSettings"]
+		assert.False(t, hasStreamD0)
+		assert.Equal(t, "block", requireMap(t, outsSingle[2])["tag"])
+
+		// Multi-hop DialerChainJSON [d0, d1(wireguard), d2].
+		rawMulti, err := buildIsolatedProbeConfigWithDialers(18080, targetOut, []map[string]any{d0, d1, d2}, false)
+		require.NoError(t, err)
+		var cfgMulti map[string]any
+		require.NoError(t, json.Unmarshal(rawMulti, &cfgMulti))
+		outsMulti := requireSlice(t, cfgMulti["outbounds"])
+		require.Len(t, outsMulti, 5)
+
+		outTarget := requireMap(t, outsMulti[0])
+		outD0 := requireMap(t, outsMulti[1])
+		outD1 := requireMap(t, outsMulti[2])
+		outD2 := requireMap(t, outsMulti[3])
+		outBlock := requireMap(t, outsMulti[4])
+
+		assert.Equal(t, "probe-outbound", outTarget["tag"])
+		assert.Equal(t, "probe-dialer-2", requireMap(t, requireMap(t, outTarget["streamSettings"])["sockopt"])["dialerProxy"])
+
+		assert.Equal(t, "probe-dialer-0", outD0["tag"])
+		_, hasD0Stream := outD0["streamSettings"]
+		assert.False(t, hasD0Stream)
+
+		assert.Equal(t, "probe-dialer-1", outD1["tag"])
+		assert.Equal(t, "probe-dialer-0", requireMap(t, requireMap(t, outD1["streamSettings"])["sockopt"])["dialerProxy"])
+		wgSettings := requireMap(t, outD1["settings"])
+		assert.Equal(t, true, wgSettings["noKernelTun"])
+		_, hasOldNoKT := wgSettings["NoKernelTun"]
+		assert.False(t, hasOldNoKT)
+
+		assert.Equal(t, "probe-dialer-2", outD2["tag"])
+		d2Sockopt := requireMap(t, requireMap(t, outD2["streamSettings"])["sockopt"])
+		assert.Equal(t, "probe-dialer-1", d2Sockopt["dialerProxy"])
+		assert.InDelta(t, 42, d2Sockopt["mark"], 1e-9)
+
+		assert.Equal(t, "block", outBlock["tag"])
+
+		routing := requireMap(t, cfgMulti["routing"])
+		assert.Equal(t, "IPOnDemand", routing["domainStrategy"])
+		rules := requireSlice(t, routing["rules"])
+		require.Len(t, rules, 2)
+		assert.Equal(t, "block", requireMap(t, rules[0])["outboundTag"])
+		assert.Equal(t, "probe-outbound", requireMap(t, rules[1])["outboundTag"])
+	})
+}
+
+func TestProberDialerChainE2EAndSecurity(t *testing.T) {
+	ctx := context.Background()
+
+	t.Run("e2e_socks5_probe_through_dialer_chain_json", func(t *testing.T) {
+		targetSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte("198.51.100.77\n"))
+		}))
+		t.Cleanup(targetSrv.Close)
+
+		launcher := &socksProbeLauncher{}
+		prober, err := NewProber(ProberConfig{
+			Launcher:            launcher,
+			DefaultProbeURL:     targetSrv.URL,
+			TempBaseDir:         t.TempDir(),
+			AllowPrivateTargets: true,
+		})
+		require.NoError(t, err)
+
+		resp, err := prober.Probe(ctx, proto.ProbeUpstreamRequest{
+			OutboundJSON: json.RawMessage(`{"protocol":"vless","settings":{"vnext":[{"address":"203.0.113.50","port":443}]}}`),
+			DialerChainJSON: []json.RawMessage{
+				json.RawMessage(`{"protocol":"socks","settings":{"servers":[{"address":"192.0.2.10","port":1080}]}}`),
+				json.RawMessage(`{"protocol":"shadowsocks","settings":{"servers":[{"address":"198.51.100.10","port":8388}]}}`),
+			},
+			ProbeURL:   targetSrv.URL,
+			TimeoutSec: 5,
+		})
+		require.NoError(t, err)
+		assert.True(t, resp.OK)
+		assert.Equal(t, "198.51.100.77", resp.EgressIP)
+
+		launcher.mu.Lock()
+		rawCfg := launcher.lastCfgBytes
+		cfgDir := launcher.lastCfgDir
+		proc := launcher.lastProc
+		launcher.mu.Unlock()
+
+		assert.True(t, proc.killed.Load())
+		_, statErr := os.Stat(cfgDir)
+		require.ErrorIs(t, statErr, os.ErrNotExist)
+
+		var parsedCfg map[string]any
+		require.NoError(t, json.Unmarshal(rawCfg, &parsedCfg))
+		outs := requireSlice(t, parsedCfg["outbounds"])
+		require.Len(t, outs, 4)
+		assert.Equal(t, "probe-dialer-1", requireMap(t, requireMap(t, requireMap(t, outs[0])["streamSettings"])["sockopt"])["dialerProxy"])
+		assert.Equal(t, "probe-dialer-0", requireMap(t, requireMap(t, requireMap(t, outs[2])["streamSettings"])["sockopt"])["dialerProxy"])
+	})
+
+	t.Run("independent_per_hop_dns_pinning_and_host_sni_preservation", func(t *testing.T) {
+		dnsMap := map[string][]netip.Addr{
+			"gw1.example.com":    {netip.MustParseAddr("203.0.113.10")},
+			"gw2.example.com":    {netip.MustParseAddr("198.51.100.20")},
+			"target.example.com": {netip.MustParseAddr("192.0.2.30")},
+		}
+		launcher := &captureProbeLauncher{}
+		prober, err := NewProber(ProberConfig{
+			Launcher:        launcher,
+			DefaultProbeURL: "https://example.com/ip",
+			TempBaseDir:     t.TempDir(),
+			LookupIP: func(_ context.Context, host string) ([]netip.Addr, error) {
+				if ips, ok := dnsMap[host]; ok {
+					return ips, nil
+				}
+				return nil, errors.New("unexpected host: " + host)
+			},
+		})
+		require.NoError(t, err)
+
+		resp, err := prober.Probe(ctx, proto.ProbeUpstreamRequest{
+			OutboundJSON: json.RawMessage(`{"protocol":"vless","settings":{"vnext":[{"address":"target.example.com","port":443}]},"streamSettings":{"network":"ws","security":"tls"}}`),
+			DialerChainJSON: []json.RawMessage{
+				json.RawMessage(`{"protocol":"trojan","settings":{"servers":[{"address":"gw1.example.com","port":443}]},"streamSettings":{"network":"grpc","security":"tls"}}`),
+				json.RawMessage(`{"protocol":"vless","settings":{"vnext":[{"address":"gw2.example.com","port":443}]},"streamSettings":{"network":"xhttp","security":"reality","realitySettings":{"publicKey":"pk"}}}`),
+			},
+			ProbeURL:   "https://example.com/ip",
+			TimeoutSec: 3,
+		})
+		require.NoError(t, err)
+		assert.False(t, resp.OK)
+
+		launcher.mu.Lock()
+		rawCfg := append([]byte(nil), launcher.lastCfgBytes...)
+		launcher.mu.Unlock()
+
+		var cfg map[string]any
+		require.NoError(t, json.Unmarshal(rawCfg, &cfg))
+		outs := requireSlice(t, cfg["outbounds"])
+		require.Len(t, outs, 4)
+
+		targetOut := requireMap(t, outs[0])
+		gw1Out := requireMap(t, outs[1])
+		gw2Out := requireMap(t, outs[2])
+
+		assert.Equal(t, "192.0.2.30", requireMap(t, requireSlice(t, requireMap(t, targetOut["settings"])["vnext"])[0])["address"])
+		assert.Equal(t, "target.example.com", requireMap(t, requireMap(t, targetOut["streamSettings"])["tlsSettings"])["serverName"])
+		assert.Equal(t, "target.example.com", requireMap(t, requireMap(t, targetOut["streamSettings"])["wsSettings"])["host"])
+
+		assert.Equal(t, "203.0.113.10", requireMap(t, requireSlice(t, requireMap(t, gw1Out["settings"])["servers"])[0])["address"])
+		assert.Equal(t, "gw1.example.com", requireMap(t, requireMap(t, gw1Out["streamSettings"])["tlsSettings"])["serverName"])
+		assert.Equal(t, "gw1.example.com", requireMap(t, requireMap(t, gw1Out["streamSettings"])["grpcSettings"])["authority"])
+
+		assert.Equal(t, "198.51.100.20", requireMap(t, requireSlice(t, requireMap(t, gw2Out["settings"])["vnext"])[0])["address"])
+		assert.Equal(t, "gw2.example.com", requireMap(t, requireMap(t, gw2Out["streamSettings"])["realitySettings"])["serverName"])
+		assert.Equal(t, "gw2.example.com", requireMap(t, requireMap(t, gw2Out["streamSettings"])["xhttpSettings"])["host"])
+	})
+
+	t.Run("rejects_ssrf_forbidden_keys_private_dns_and_overlength_without_launching", func(t *testing.T) {
+		launcher := &captureProbeLauncher{}
+		prober, err := NewProber(ProberConfig{
+			Launcher:        launcher,
+			DefaultProbeURL: "https://example.com/ip",
+			TempBaseDir:     t.TempDir(),
+			LookupIP: func(_ context.Context, host string) ([]netip.Addr, error) {
+				if host == "priv.example.com" {
+					return []netip.Addr{netip.MustParseAddr("10.250.0.1")}, nil
+				}
+				return []netip.Addr{netip.MustParseAddr("203.0.113.50")}, nil
+			},
+		})
+		require.NoError(t, err)
+
+		validTarget := json.RawMessage(`{"protocol":"vless","settings":{"vnext":[{"address":"203.0.113.50","port":443}]}}`)
+		validDialer := json.RawMessage(`{"protocol":"socks","settings":{"servers":[{"address":"198.51.100.10","port":1080}]}}`)
+
+		overChain := make([]json.RawMessage, maxDialerChainLen+1)
+		for i := range overChain {
+			overChain[i] = validDialer
+		}
+		_, err = prober.Probe(ctx, proto.ProbeUpstreamRequest{
+			OutboundJSON:    validTarget,
+			DialerChainJSON: overChain,
+		})
+		require.ErrorIs(t, err, ErrInvalidProbeRequest)
+
+		badDialers := []json.RawMessage{
+			nil,
+			json.RawMessage(`null`),
+			json.RawMessage(`{}`),
+			json.RawMessage(`{invalid`),
+			json.RawMessage(`{"protocol":"freedom","settings":{}}`),
+			json.RawMessage(`{"protocol":"vless","streamSettings":{"network":"domainsocket"},"settings":{"vnext":[{"address":"203.0.113.10","port":443}]}}`),
+			json.RawMessage(`{"protocol":"vless","streamSettings":{"sockopt":{"dialerProxy":"other"}},"settings":{"vnext":[{"address":"203.0.113.10","port":443}]}}`),
+			json.RawMessage(`{"protocol":"vless","proxySettings":{"tag":"other"},"settings":{"vnext":[{"address":"203.0.113.10","port":443}]}}`),
+			json.RawMessage(`{"protocol":"vless","streamSettings":{"tlsSettings":{"certificateFile":"/etc/agent.crt"}},"settings":{"vnext":[{"address":"203.0.113.10","port":443}]}}`),
+			json.RawMessage(`{"protocol":"socks","settings":{"servers":[{"address":"127.0.0.1","port":1080}]}}`),
+			json.RawMessage(`{"protocol":"socks","settings":{"servers":[{"address":"priv.example.com","port":1080}]}}`),
+		}
+		for _, bad := range badDialers {
+			_, err = prober.Probe(ctx, proto.ProbeUpstreamRequest{
+				OutboundJSON:    validTarget,
+				DialerChainJSON: []json.RawMessage{validDialer, bad},
+			})
+			require.ErrorIsf(t, err, ErrInvalidProbeRequest, "dialer=%q", string(bad))
+		}
+		assert.Zero(t, launcher.calls, "launcher must never run on rejected dialer_chain_json")
+	})
+}
