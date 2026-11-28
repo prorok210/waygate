@@ -753,6 +753,7 @@ function AppShell({
   }
 
   async function handleLogout() {
+    eventStream.close();
     setStreamSuppressed(true);
     try {
       await api.logout();

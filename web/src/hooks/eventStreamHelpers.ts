@@ -402,14 +402,14 @@ class EventStreamControllerImpl implements EventStreamController {
 
   private handleIncomingEvent<T>(
     source: EventSourceLike,
-    raw: EventSourceMessageLike,
+    raw: EventSourceMessageLike | null | undefined,
     guard: (val: unknown) => val is T,
     cb?: (parsed: T) => void
   ): void {
     if (this.disposed || source !== this.activeSource) {
       return;
     }
-    const parsed = parseSSEJson<unknown>(raw.data);
+    const parsed = parseSSEJson<unknown>(raw?.data);
     if (!guard(parsed)) {
       return;
     }
@@ -493,9 +493,11 @@ class EventStreamControllerImpl implements EventStreamController {
       this.haltConnection();
       return;
     }
-    this.attempt = 0;
     this.emitState();
-    this.connect();
+    if (this.canConnect() && !this.activeSource) {
+      this.attempt = 0;
+      this.connect();
+    }
   };
 
   private readonly onPageHide = (): void => {

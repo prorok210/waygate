@@ -265,8 +265,12 @@ describe("eventStreamHelpers & useEventStream", () => {
     expect(controller.getState().status).toBe("live");
     expect(controller.getState().connected).toBe(true);
 
-    // Malformed JSON and incomplete objects are silently ignored
+    // Malformed JSON, missing data, and incomplete objects are silently ignored
     sources[0].emitNamed("metric_tick", "{invalid");
+    for (const fn of sources[0].listeners.get("metric_tick") ?? []) {
+      fn(undefined as unknown as EventSourceMessageLike);
+      fn({} as EventSourceMessageLike);
+    }
     sources[0].emitNamed("node_status", '{"ts":1700000000}');
     sources[0].emitNamed("alert_transition", "null");
     expect(metricTicks).toHaveLength(0);
@@ -411,6 +415,12 @@ describe("eventStreamHelpers & useEventStream", () => {
     doc.triggerVisibilityChange(false);
     expect(sources).toHaveLength(5);
     sources[4].emitOpen();
+    expect(controller.getState().status).toBe("live");
+
+    // Duplicate visible visibilitychange while already connected does not recreate EventSource
+    doc.triggerVisibilityChange(false);
+    expect(sources).toHaveLength(5);
+    expect(sources[4].closed).toBe(false);
     expect(controller.getState().status).toBe("live");
 
     // Manual pause blocks visibilitychange auto-resume
