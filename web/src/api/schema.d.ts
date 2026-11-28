@@ -722,6 +722,32 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/events/stream": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Stream real-time metrics, node status, and alert events (SSE)
+         * @description Cookie-authenticated Server-Sent Events (`text/event-stream`) stream on the Admin/UI
+         *     listener only (strictly absent on the subscription listener). Emits initial `retry: 3000`,
+         *     periodic `: keepalive` heartbeats, and secret-free named JSON events:
+         *     - `metric_tick`: `SSEMetricTickEvent`
+         *     - `node_status`: `SSENodeStatusEvent`
+         *     - `alert_transition`: `SSEAlertTransitionEvent`
+         *     Enforces a bounded active-connection limit (`429 rate_limited` + `Retry-After` when full).
+         */
+        get: operations["streamEvents"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/gateways": {
         parameters: {
             query?: never;
@@ -2459,6 +2485,60 @@ export interface components {
         AlertEventListResponse: {
             items: components["schemas"]["AlertEventDTO"][];
         };
+        SSEMetricTickEvent: {
+            /**
+             * Format: int64
+             * @description Unix timestamp in seconds when the metrics tick was emitted.
+             * @example 1700000000
+             */
+            ts: number;
+            /** @example 2 */
+            active_alerts_count: number;
+            nodes: components["schemas"]["NodeMetricSummaryDTO"][];
+        };
+        SSENodeStatusEvent: {
+            /**
+             * Format: int64
+             * @example 1700000000
+             */
+            ts: number;
+            /**
+             * @description Lifecycle or status transition action (`created`, `updated`, `deleted`).
+             * @example updated
+             */
+            action: string;
+            /**
+             * Format: int64
+             * @example 1
+             */
+            node_id: number;
+            /** @example eu-1 */
+            name: string;
+            /** @example true */
+            enabled: boolean;
+            /** @example true */
+            xray_up: boolean;
+            /**
+             * Format: date-time
+             * @description RFC 3339 timestamp when the node was last seen (`null` if never seen).
+             * @example 2026-01-01T00:10:00Z
+             */
+            last_seen_at: string | null;
+            /** @example 1.8.24 */
+            last_xray_version: string;
+            /** @example  */
+            last_error: string;
+        };
+        SSEAlertTransitionEvent: {
+            /**
+             * Format: int64
+             * @example 1700000000
+             */
+            ts: number;
+            /** @example 2 */
+            active_alerts_count: number;
+            event: components["schemas"]["AlertEventDTO"];
+        };
         AlertMuteDTO: {
             /**
              * Format: int64
@@ -3233,6 +3313,23 @@ export interface components {
                  * @example {
                  *       "code": "csrf_failed",
                  *       "error": "invalid or missing CSRF token"
+                 *     }
+                 */
+                "application/json": components["schemas"]["ErrorEnvelope"];
+            };
+        };
+        /** @description HTTP method is not allowed for this endpoint. */
+        MethodNotAllowed: {
+            headers: {
+                /** @description Comma-separated list of supported HTTP methods. */
+                Allow?: string;
+                [name: string]: unknown;
+            };
+            content: {
+                /**
+                 * @example {
+                 *       "code": "method_not_allowed",
+                 *       "error": "method not allowed"
                  *     }
                  */
                 "application/json": components["schemas"]["ErrorEnvelope"];
@@ -4777,6 +4874,33 @@ export interface operations {
             };
             401: components["responses"]["Unauthorized"];
             500: components["responses"]["InternalError"];
+        };
+    };
+    streamEvents: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Active Server-Sent Events stream. */
+            200: {
+                headers: {
+                    /** @description Disables response caching/buffering for live SSE (`no-cache`). */
+                    "Cache-Control"?: string;
+                    /** @description Disables reverse-proxy response buffering (`no`). */
+                    "X-Accel-Buffering"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/event-stream": string;
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            405: components["responses"]["MethodNotAllowed"];
+            429: components["responses"]["TooManyRequests"];
         };
     };
     listGateways: {

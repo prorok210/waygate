@@ -1,6 +1,19 @@
-import { lazy, Suspense, useCallback, useEffect, useState, type ReactNode } from "react";
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode
+} from "react";
 import { defaultApiClient, type WaygateApiClient } from "./api/client";
-import type { AdminDTO, HealthResponse } from "./api/types";
+import type {
+  AdminDTO,
+  HealthResponse,
+  SSEAlertTransitionEvent,
+  SSEMetricTickEvent
+} from "./api/types";
 import { LoginScreen } from "./components/AuthViews";
 import {
   ActivityIcon,
@@ -21,7 +34,15 @@ import {
   UsersIcon
 } from "./components/Icons";
 import { ToastProvider } from "./components/ToastProvider";
+import { useToast } from "./components/toastContext";
+import { EventStreamContext } from "./hooks/eventStreamContext";
+import { useEventStream } from "./hooks/useEventStream";
 import { I18nProvider, LangSwitcher, useI18n, type I18nKey, type Lang } from "./i18n";
+import {
+  buildAlertTransitionKey,
+  resolveAlertToastPayload,
+  shouldEmitAlertToast
+} from "./pages/alertsHelpers";
 import type { SettingsTab } from "./pages/SettingsPage";
 import { parseRouteHash, writeRouteHash, type NavTab } from "./appRouteHelpers";
 import {
@@ -519,6 +540,137 @@ function useEscapeDrawerClose(drawerOpen: boolean, onClose: () => void) {
   }, [drawerOpen, onClose]);
 }
 
+function useAppEventStream(
+  api: WaygateApiClient,
+  isAuthenticated: boolean,
+  streamSuppressed: boolean,
+  activeTab: NavTab,
+  onSetAlertsCount: (count: number) => void
+) {
+  const { t } = useI18n();
+  const toast = useToast();
+  const seenTransitionsRef = useRef<Map<string, number>>(new Map());
+
+  const handleMetricTick = useCallback(
+    (ev: SSEMetricTickEvent) => {
+      onSetAlertsCount(ev.active_alerts_count);
+    },
+    [onSetAlertsCount]
+  );
+
+  const handleAlertTransition = useCallback(
+    (ev: SSEAlertTransitionEvent) => {
+      onSetAlertsCount(ev.active_alerts_count);
+      const key = buildAlertTransitionKey(ev.event);
+      if (!shouldEmitAlertToast(seenTransitionsRef.current, key)) {
+        return;
+      }
+      const payload = resolveAlertToastPayload(ev.event, t);
+      toast.show(payload.variant, payload.message, {
+        id: payload.id,
+        durationMs: payload.durationMs
+      });
+    },
+    [onSetAlertsCount, t, toast]
+  );
+
+  const eventStream = useEventStream({
+    url: api.getEventStreamUrl(),
+    enabled: isAuthenticated && !streamSuppressed,
+    onMetricTick: handleMetricTick,
+    onAlertTransition: handleAlertTransition
+  });
+
+  const { setManualPaused } = eventStream;
+  useEffect(() => {
+    setManualPaused(false);
+  }, [activeTab, setManualPaused]);
+
+  return eventStream;
+}
+
+function AppAuthenticatedLayout({
+  api,
+  admin,
+  health,
+  activeTab,
+  settingsTab,
+  activeAlertsCount,
+  drawerOpen,
+  sidebarCollapsed,
+  theme,
+  onCloseDrawer,
+  onToggleMenu,
+  onToggleTheme,
+  onSelectTab,
+  onOpenSettings,
+  onSetAlertsCount,
+  onAdminUpdated,
+  onLogout
+}: {
+  api: WaygateApiClient;
+  admin: AdminDTO;
+  health: HealthResponse | null;
+  activeTab: NavTab;
+  settingsTab: SettingsTab;
+  activeAlertsCount: number;
+  drawerOpen: boolean;
+  sidebarCollapsed: boolean;
+  theme: ThemeMode;
+  onCloseDrawer: () => void;
+  onToggleMenu: () => void;
+  onToggleTheme: () => void;
+  onSelectTab: (tab: NavTab) => void;
+  onOpenSettings: (tab: SettingsTab) => void;
+  onSetAlertsCount: (count: number) => void;
+  onAdminUpdated: (admin: AdminDTO) => void;
+  onLogout: () => void;
+}) {
+  return (
+    <div className={`wg-layout ${sidebarCollapsed ? "is-collapsed" : ""}`}>
+      <div
+        className={`wg-drawer-backdrop ${drawerOpen ? "is-open" : ""}`}
+        onClick={onCloseDrawer}
+      />
+
+      <AppSidebar
+        admin={admin}
+        health={health}
+        activeTab={activeTab}
+        activeAlertsCount={activeAlertsCount}
+        drawerOpen={drawerOpen}
+        collapsed={sidebarCollapsed}
+        onSelectTab={onSelectTab}
+        onOpenAccountSecurity={() => onOpenSettings("security")}
+        onLogout={onLogout}
+      />
+
+      <div className="wg-main">
+        <AppTopbar
+          admin={admin}
+          activeTab={activeTab}
+          theme={theme}
+          onToggleMenu={onToggleMenu}
+          onToggleTheme={onToggleTheme}
+          onOpenAccountSecurity={() => onOpenSettings("security")}
+        />
+
+        <AppMainContent
+          api={api}
+          admin={admin}
+          health={health}
+          activeTab={activeTab}
+          settingsTab={settingsTab}
+          onSelectTab={onSelectTab}
+          onOpenSettings={onOpenSettings}
+          onSetAlertsCount={onSetAlertsCount}
+          onAdminUpdated={onAdminUpdated}
+        />
+      </div>
+    </div>
+  );
+}
+
 function AppShell({
   api = defaultApiClient,
   initialAdmin = null,
@@ -541,9 +693,17 @@ function AppShell({
   );
   const [activeAlertsCount, setActiveAlertsCount] = useState(() => initialAlertsCount ?? 0);
   const [theme, setTheme] = useState<ThemeMode>(() => initialTheme ?? detectInitialTheme());
+  const [streamSuppressed, setStreamSuppressed] = useState(false);
 
   const handleUnauthorized = useCallback(() => setDrawerOpen(false), []);
   const session = useAppSession(api, initialAdmin, initialAuthChecked, handleUnauthorized);
+  const eventStream = useAppEventStream(
+    api,
+    session.admin !== null,
+    streamSuppressed,
+    activeTab,
+    setActiveAlertsCount
+  );
 
   useAlertsCountBootstrap(
     api,
@@ -586,12 +746,15 @@ function AppShell({
   }
 
   function openSettings(tab: SettingsTab) {
+    eventStream.setManualPaused(false);
     setSettingsTab(tab);
     setActiveTab("settings");
     setDrawerOpen(false);
   }
 
   async function handleLogout() {
+    eventStream.close();
+    setStreamSuppressed(true);
     try {
       await api.logout();
     } catch {
@@ -613,6 +776,7 @@ function AppShell({
         onToggleTheme={toggleTheme}
         initialMessage={session.authNotice}
         onAuthenticated={(loggedInAdmin) => {
+          setStreamSuppressed(false);
           session.setAdmin(loggedInAdmin);
           session.setAuthChecked(true);
           session.setAuthNotice(null);
@@ -622,50 +786,31 @@ function AppShell({
   }
 
   return (
-    <div className={`wg-layout ${sidebarCollapsed ? "is-collapsed" : ""}`}>
-      <div
-        className={`wg-drawer-backdrop ${drawerOpen ? "is-open" : ""}`}
-        onClick={() => setDrawerOpen(false)}
-      />
-
-      <AppSidebar
+    <EventStreamContext.Provider value={eventStream}>
+      <AppAuthenticatedLayout
+        api={api}
         admin={session.admin}
         health={session.health}
         activeTab={activeTab}
+        settingsTab={settingsTab}
         activeAlertsCount={activeAlertsCount}
         drawerOpen={drawerOpen}
-        collapsed={sidebarCollapsed}
+        sidebarCollapsed={sidebarCollapsed}
+        theme={theme}
+        onCloseDrawer={() => setDrawerOpen(false)}
+        onToggleMenu={handleToggleMenu}
+        onToggleTheme={toggleTheme}
         onSelectTab={(tab) => {
+          eventStream.setManualPaused(false);
           setActiveTab(tab);
           setDrawerOpen(false);
         }}
-        onOpenAccountSecurity={() => openSettings("security")}
+        onOpenSettings={openSettings}
+        onSetAlertsCount={setActiveAlertsCount}
+        onAdminUpdated={(updated) => session.setAdmin(updated)}
         onLogout={() => void handleLogout()}
       />
-
-      <div className="wg-main">
-        <AppTopbar
-          admin={session.admin}
-          activeTab={activeTab}
-          theme={theme}
-          onToggleMenu={handleToggleMenu}
-          onToggleTheme={toggleTheme}
-          onOpenAccountSecurity={() => openSettings("security")}
-        />
-
-        <AppMainContent
-          api={api}
-          admin={session.admin}
-          health={session.health}
-          activeTab={activeTab}
-          settingsTab={settingsTab}
-          onSelectTab={setActiveTab}
-          onOpenSettings={openSettings}
-          onSetAlertsCount={setActiveAlertsCount}
-          onAdminUpdated={(updated) => session.setAdmin(updated)}
-        />
-      </div>
-    </div>
+    </EventStreamContext.Provider>
   );
 }
 

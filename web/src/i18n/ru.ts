@@ -220,6 +220,7 @@ export const ru: I18nMessages = {
     chartNoData: "Нет данных за выбранный интервал.",
     liveOn: "Онлайн",
     livePaused: "Пауза",
+    liveReconnecting: "Переподключение…",
     liveToggleAria: "Включить или приостановить онлайн-обновление",
     statPeak: "Пик {{val}}",
     statAvg: "Средн. {{val}}"
@@ -354,6 +355,8 @@ export const ru: I18nMessages = {
     webhookCopySnippet: "Копировать пример",
     webhookSnippetCopied: "Пример webhook скопирован в буфер обмена.",
     webhookCopyError: "Не удалось скопировать пример webhook.",
+    toastFiring: "Сработал алерт: {{rule}} ({{target}})",
+    toastResolved: "Алерт снят: {{rule}} ({{target}})",
     metrics: {
       cpu_pct: "CPU %",
       mem_used_pct: "Память %",

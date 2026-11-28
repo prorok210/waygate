@@ -458,6 +458,33 @@ type SecurityWebhookStatusDTO struct {
 	MaxBodyBytes    int    `json:"max_body_bytes"`
 }
 
+// SSEMetricTickEvent is emitted on SSE event "metric_tick".
+type SSEMetricTickEvent struct {
+	TS                int64                  `json:"ts"`
+	ActiveAlertsCount int                    `json:"active_alerts_count"`
+	Nodes             []NodeMetricSummaryDTO `json:"nodes"`
+}
+
+// SSENodeStatusEvent is emitted on SSE event "node_status".
+type SSENodeStatusEvent struct {
+	TS              int64      `json:"ts"`
+	Action          string     `json:"action"`
+	NodeID          int64      `json:"node_id"`
+	Name            string     `json:"name"`
+	Enabled         bool       `json:"enabled"`
+	XrayUp          bool       `json:"xray_up"`
+	LastSeenAt      *time.Time `json:"last_seen_at"`
+	LastXrayVersion string     `json:"last_xray_version"`
+	LastError       string     `json:"last_error"`
+}
+
+// SSEAlertTransitionEvent is emitted on SSE event "alert_transition".
+type SSEAlertTransitionEvent struct {
+	TS                int64         `json:"ts"`
+	ActiveAlertsCount int           `json:"active_alerts_count"`
+	Event             AlertEventDTO `json:"event"`
+}
+
 // GatewayDTO represents an external gateway without encrypted config or credentials.
 type GatewayDTO struct {
 	ID                int64           `json:"id"`

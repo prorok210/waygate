@@ -218,6 +218,7 @@ export const en = {
     chartNoData: "No telemetry points for this interval.",
     liveOn: "Live",
     livePaused: "Paused",
+    liveReconnecting: "Reconnecting…",
     liveToggleAria: "Toggle live updates",
     statPeak: "Peak {{val}}",
     statAvg: "Avg {{val}}"
@@ -353,6 +354,8 @@ export const en = {
     webhookCopySnippet: "Copy example",
     webhookSnippetCopied: "Webhook example copied to clipboard.",
     webhookCopyError: "Failed to copy webhook example.",
+    toastFiring: "Alert firing: {{rule}} ({{target}})",
+    toastResolved: "Alert resolved: {{rule}} ({{target}})",
     metrics: {
       cpu_pct: "CPU %",
       mem_used_pct: "Memory %",

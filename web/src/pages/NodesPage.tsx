@@ -11,6 +11,7 @@ import type {
 import { ConfirmModal } from "../components/ConfirmModal";
 import { executeConfirmedDelete } from "../components/confirmHelpers";
 import { useToast } from "../components/toastContext";
+import { useEventStreamContext } from "../hooks/eventStreamContext";
 import { useI18n } from "../i18n";
 import { shortHash } from "../utils/format";
 import { NodeDetailModal } from "./NodeDetailModal";
@@ -44,9 +45,18 @@ function useNodesData(
 ) {
   const { t } = useI18n();
   const toast = useToast();
+  const eventStream = useEventStreamContext();
   const [nodes, setNodes] = useState<NodeDTO[]>(initialNodes ?? []);
   const [providers, setProviders] = useState<ProviderDTO[]>(initialProviders ?? []);
   const [loading, setLoading] = useState(false);
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   const loadNodes = useCallback(async () => {
     setLoading(true);
@@ -108,6 +118,48 @@ function useNodesData(
       cancelled = true;
     };
   }, [api, initialNodes, initialProviders, t, toast]);
+
+  useEffect(() => {
+    if (initialNodes && initialProviders) {
+      return;
+    }
+    return eventStream.subscribe({
+      onNodeStatus: (ev) => {
+        if (!mountedRef.current) {
+          return;
+        }
+        if (ev.action === "deleted") {
+          setNodes((prev) => prev.filter((n) => n.id !== ev.node_id));
+          return;
+        }
+        if (ev.action === "created") {
+          void api
+            .listNodes()
+            .then((res) => {
+              if (mountedRef.current) {
+                setNodes(res.items);
+              }
+            })
+            .catch(() => undefined);
+          return;
+        }
+        setNodes((prev) =>
+          prev.map((n) =>
+            n.id === ev.node_id
+              ? {
+                  ...n,
+                  name: ev.name || n.name,
+                  enabled: ev.enabled,
+                  last_seen_at: ev.last_seen_at,
+                  last_xray_version: ev.last_xray_version,
+                  last_error: ev.last_error
+                }
+              : n
+          )
+        );
+      }
+    });
+  }, [api, eventStream, initialNodes, initialProviders]);
 
   return { nodes, providers, loading, loadNodes };
 }

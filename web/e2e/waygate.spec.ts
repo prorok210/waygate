@@ -2780,4 +2780,298 @@ test.describe("Waygate Control Plane Chromium E2E", () => {
       await waygate.stop();
     }
   });
+
+  test("20. Real-time SSE stream: metric_tick, node_status, alert_transition, Live/Pause & visibilitychange", async ({
+    page,
+    request
+  }) => {
+    const waygate = await startWaygatedInstance({
+      metricsIntervalSec: 5,
+      securityWebhook: { enabled: true }
+    });
+    const peer = await startMockAgentPeer(waygate, {
+      nodeName: "sse-node-1",
+      healthResult: { xray_running: true },
+      metricsResult: {
+        system: {
+          cpu_pct: 21.5,
+          mem_used_bytes: 1_073_741_824,
+          mem_total_bytes: 4_294_967_296,
+          mem_avail_bytes: 3_221_225_472,
+          net_rx_bytes: 1_048_576,
+          net_tx_bytes: 2_097_152,
+          net_rx_bps: 125_000,
+          net_tx_bps: 250_000,
+          disk_used_bytes: 12_884_901_888,
+          disk_total_bytes: 42_949_672_960,
+          disk_used_pct: 30.0,
+          load1: 0.42,
+          load5: 0.35,
+          load15: 0.28,
+          uptime_sec: 93720
+        }
+      }
+    });
+
+    const sseResponses: Array<{ status: number; contentType: string }> = [];
+    let metricsRestRequests = 0;
+
+    page.on("response", (res) => {
+      try {
+        if (new URL(res.url()).pathname === "/api/v1/events/stream") {
+          sseResponses.push({
+            status: res.status(),
+            contentType: res.headers()["content-type"] ?? ""
+          });
+        }
+      } catch {
+        // Ignore non-URL responses such as about:blank.
+      }
+    });
+    page.on("request", (req) => {
+      try {
+        const pathname = new URL(req.url()).pathname;
+        if (
+          pathname === "/api/v1/metrics/summary" ||
+          pathname === "/api/v1/metrics/timeseries"
+        ) {
+          metricsRestRequests += 1;
+        }
+      } catch {
+        // Ignore non-URL requests.
+      }
+    });
+
+    try {
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await loginAsAdmin(page, waygate);
+
+      // 1. Real SSE stream opens immediately on login (text/event-stream, 200)
+      await expect
+        .poll(() => sseResponses.length, { timeout: 10_000 })
+        .toBeGreaterThanOrEqual(1);
+      expect(sseResponses[0]?.status).toBe(200);
+      expect(sseResponses[0]?.contentType).toContain("text/event-stream");
+
+      // 2. Provision node and instant duration=0 alert rule
+      await createNodeViaUI(page, {
+        name: "sse-node-1",
+        agentAddr: peer.addr,
+        ipv4: "198.51.100.82",
+        wgIp: "10.250.0.82",
+        sni: "sse1.example.com"
+      });
+
+      const sidebar = page.locator("aside.wg-sidebar");
+      await sidebar.getByRole("button", { name: "Alerts" }).click();
+      await expect(page.locator("h1.wg-topbar-title")).toHaveText("Alerts");
+      const rulesSection = page.locator('section[aria-label="Alert Rules"]');
+      await rulesSection.getByRole("button", { name: "Add Rule" }).click();
+      const ruleModal = page.locator('[role="dialog"][aria-label="New Alert Rule"]');
+      await expect(ruleModal).toBeVisible();
+      await ruleModal.locator("#wg-rule-name").fill("SSE Xray Down");
+      await selectCustomOption(page, "#wg-rule-metric", { value: "xray_down" });
+      await selectCustomOption(page, "#wg-rule-op", { value: "==" });
+      await ruleModal.locator("#wg-rule-threshold").fill("1");
+      await ruleModal.locator("#wg-rule-duration").fill("0");
+      await selectCustomOption(page, "#wg-rule-severity", { value: "critical" });
+      await ruleModal.getByRole("button", { name: "Save" }).click();
+      await expect(ruleModal).toBeHidden();
+
+      // 3. Dashboard: real-time metric_tick updates KPI, node card & traffic chart with zero REST polling
+      await sidebar.getByRole("button", { name: "Dashboard" }).click();
+      await expect(page.locator("h1.wg-topbar-title")).toHaveText("Dashboard");
+      const livePill = page.getByRole("button", { name: "Toggle live updates" });
+      await expect(livePill).toHaveAttribute("aria-pressed", "true");
+      await expect(livePill).toHaveClass(/is-live/);
+      await expect(livePill).toContainText("Live");
+
+      const dashNodesSection = page.locator('section[aria-label="Cluster Nodes"]');
+      const dashNodeCard = dashNodesSection.locator("button.wg-card-compact", {
+        hasText: "sse-node-1"
+      });
+      await expect(dashNodeCard).toContainText("Healthy", { timeout: 15_000 });
+      await expect(dashNodeCard).toContainText("21.5%");
+      await expect(page.locator('svg.wg-chart-svg[aria-label="Network Rx / Tx"]')).toBeVisible(
+        {
+          timeout: 15_000
+        }
+      );
+
+      metricsRestRequests = 0;
+      peer.setMetricsResult({
+        system: {
+          cpu_pct: 77.3,
+          net_rx_bps: 2_621_440,
+          net_tx_bps: 5_242_880
+        }
+      });
+
+      await expect(dashNodeCard).toContainText("77.3%", { timeout: 15_000 });
+      const bandwidthKpi = page.locator(".wg-kpi", { hasText: "Live Bandwidth" });
+      await expect(bandwidthKpi).toContainText("2.50 MiB/s", { timeout: 15_000 });
+      await expect(bandwidthKpi).toContainText("5.00 MiB/s", { timeout: 15_000 });
+      const dashChartCurrent = page
+        .locator(".wg-chart-card", { hasText: "Network Rx / Tx" })
+        .locator(".wg-chart-current");
+      await expect(dashChartCurrent).toContainText("2.50 MiB/s", { timeout: 15_000 });
+      expect(metricsRestRequests).toBe(0);
+
+      // 4. Monitoring: real-time metric_tick updates row, KPI & 4 charts with zero REST polling
+      await sidebar.getByRole("button", { name: "Monitoring" }).click();
+      await expect(page.locator("h1.wg-topbar-title")).toHaveText("Monitoring");
+      await expect(livePill).toHaveAttribute("aria-pressed", "true");
+      await expect(livePill).toHaveClass(/is-live/);
+
+      const cpuChartCurrent = page
+        .locator(".wg-chart-card", { hasText: "CPU Usage %" })
+        .locator(".wg-chart-current");
+      const netChartCurrent = page
+        .locator(".wg-chart-card", { hasText: "Network Rx / Tx" })
+        .locator(".wg-chart-current");
+      await expect(cpuChartCurrent).toContainText("77.3%", { timeout: 15_000 });
+      await expect(netChartCurrent).toContainText("2.50 MiB/s", { timeout: 15_000 });
+
+      metricsRestRequests = 0;
+      peer.setMetricsResult({
+        system: {
+          cpu_pct: 48.6,
+          net_rx_bps: 1_048_576,
+          net_tx_bps: 2_097_152
+        }
+      });
+
+      const monitoringRow = page.locator("tbody tr", { hasText: "sse-node-1" });
+      await expect(monitoringRow).toContainText("48.6%", { timeout: 15_000 });
+      await expect(cpuChartCurrent).toContainText("48.6%", { timeout: 15_000 });
+      await expect(netChartCurrent).toContainText("1.00 MiB/s", { timeout: 15_000 });
+      expect(metricsRestRequests).toBe(0);
+
+      // 5. Real-time node_status & alert_transition updates + live sidebar badge across tabs
+      const alertsNavPill = sidebar
+        .getByRole("button", { name: "Alerts" })
+        .locator(".wg-nav-pill");
+      await expect(alertsNavPill).toHaveCount(0);
+
+      peer.setHealthResult({ xray_running: false });
+      await expect(monitoringRow).toContainText("Offline", { timeout: 15_000 });
+      await expect(alertsNavPill).toHaveText("1", { timeout: 15_000 });
+      await expect(
+        page.locator(".wg-toast.wg-toast-error").filter({ hasText: "SSE Xray Down" }).last()
+      ).toBeVisible({ timeout: 15_000 });
+
+      // Cross-tab live toast from security webhook while on Settings
+      await sidebar.getByRole("button", { name: "Settings" }).click();
+      await expect(page.locator("h1.wg-topbar-title")).toHaveText("Settings");
+      const webhookResp = await request.post(
+        `${waygate.adminBaseUrl}/api/v1/alerts/webhook/security`,
+        {
+          headers: { Authorization: `Bearer ${waygate.securityWebhookSecret}` },
+          data: {
+            event_type: "ssh_login",
+            node: "sse-node-1",
+            username: "ops",
+            remote_ip: "198.51.100.43",
+            severity: "warning",
+            message: "SSE E2E SSH login alert"
+          }
+        }
+      );
+      expect(webhookResp.status()).toBe(202);
+      await expect(
+        page
+          .locator(".wg-toast.wg-toast-success")
+          .filter({ hasText: "security:ssh_login" })
+          .last()
+      ).toBeVisible({ timeout: 10_000 });
+
+      // Rule recovery clears sidebar Alerts badge live and emits resolved toast
+      peer.setHealthResult({ xray_running: true });
+      await expect(alertsNavPill).toHaveCount(0, { timeout: 15_000 });
+      await expect(
+        page.locator(".wg-toast.wg-toast-success").filter({ hasText: "SSE Xray Down" }).last()
+      ).toBeVisible({ timeout: 15_000 });
+
+      // 6. Manual Live/Pause toggle + document.hidden / visibilitychange auto-pause & auto-resume
+      await sidebar.getByRole("button", { name: "Dashboard" }).click();
+      await expect(page.locator("h1.wg-topbar-title")).toHaveText("Dashboard");
+      await expect(livePill).toHaveAttribute("aria-pressed", "true");
+      await expect(livePill).toHaveClass(/is-live/);
+      await expect(livePill).toContainText("Live");
+
+      await page.evaluate(() => {
+        let hidden = false;
+        Object.defineProperty(document, "hidden", {
+          configurable: true,
+          get: () => hidden
+        });
+        Object.defineProperty(document, "visibilityState", {
+          configurable: true,
+          get: () => (hidden ? "hidden" : "visible")
+        });
+        (window as unknown as { __setDocHidden: (val: boolean) => void }).__setDocHidden = (
+          val: boolean
+        ) => {
+          hidden = val;
+          document.dispatchEvent(new Event("visibilitychange"));
+        };
+      });
+
+      const streamsBeforeHide = sseResponses.length;
+      await page.evaluate(() => {
+        (window as unknown as { __setDocHidden: (val: boolean) => void }).__setDocHidden(true);
+      });
+      await expect(livePill).toHaveAttribute("aria-pressed", "true");
+      await expect(livePill).not.toHaveClass(/is-live/);
+      await expect(livePill).toContainText("Paused");
+
+      await page.evaluate(() => {
+        (window as unknown as { __setDocHidden: (val: boolean) => void }).__setDocHidden(
+          false
+        );
+      });
+      await expect
+        .poll(() => sseResponses.length, { timeout: 10_000 })
+        .toBeGreaterThan(streamsBeforeHide);
+      await expect(livePill).toHaveAttribute("aria-pressed", "true");
+      await expect(livePill).toHaveClass(/is-live/);
+      await expect(livePill).toContainText("Live");
+
+      // Manual pause stays paused across visibilitychange hide/show and opens 0 new SSE connections
+      await livePill.click();
+      await expect(livePill).toHaveAttribute("aria-pressed", "false");
+      await expect(livePill).not.toHaveClass(/is-live/);
+      await expect(livePill).toContainText("Paused");
+
+      const streamsDuringManualPause = sseResponses.length;
+      await page.evaluate(() => {
+        const setHidden = (window as unknown as { __setDocHidden: (val: boolean) => void })
+          .__setDocHidden;
+        setHidden(true);
+        setHidden(false);
+      });
+      await expect(livePill).toHaveAttribute("aria-pressed", "false");
+      await expect(livePill).toContainText("Paused");
+      expect(sseResponses.length).toBe(streamsDuringManualPause);
+
+      // Manual resume opens a fresh SSE stream
+      await livePill.click();
+      await expect
+        .poll(() => sseResponses.length, { timeout: 10_000 })
+        .toBeGreaterThan(streamsDuringManualPause);
+      await expect(livePill).toHaveAttribute("aria-pressed", "true");
+      await expect(livePill).toHaveClass(/is-live/);
+      await expect(livePill).toContainText("Live");
+
+      // 7. Clean logout closes SSE cleanly with zero console.error / pageerror
+      await sidebar.getByRole("button", { name: "Sign out" }).click();
+      await expect(page.getByRole("button", { name: "Sign in" })).toBeVisible();
+    } finally {
+      if (!page.isClosed()) {
+        await page.goto("about:blank");
+      }
+      await peer.stop();
+      await waygate.stop();
+    }
+  });
 });

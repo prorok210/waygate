@@ -113,6 +113,12 @@ export interface MockMetricsResponse {
   }>;
 }
 
+export interface MockMetricsPatch {
+  timestamp?: number;
+  system?: Partial<MockMetricsResponse["system"]>;
+  user_traffic?: MockMetricsResponse["user_traffic"];
+}
+
 export interface MockRestartResponse {
   restarted: boolean;
   xray_version?: string;
@@ -161,7 +167,7 @@ export interface MockAgentPeerOptions {
   ) => MockTransitProbeResult | Promise<MockTransitProbeResult>;
   hostInfoResult?: Partial<MockHostInfoResponse>;
   healthResult?: Partial<MockHealthResponse>;
-  metricsResult?: Partial<MockMetricsResponse>;
+  metricsResult?: MockMetricsPatch;
   restartResult?: MockRestartResponse;
   offline?: boolean;
   hostInfoOffline?: boolean;
@@ -174,6 +180,7 @@ export interface MockAgentPeer {
   setOffline: (offline: boolean) => void;
   setHostInfoOffline: (offline: boolean) => void;
   setHealthResult: (patch: Partial<MockHealthResponse>) => void;
+  setMetricsResult: (patch: MockMetricsPatch) => void;
   stop: () => Promise<void>;
 }
 
@@ -500,6 +507,16 @@ export async function startMockAgentPeer(
   let peerOffline = opts.offline ?? false;
   let hostInfoOffline = opts.hostInfoOffline ?? false;
   let healthOverride: Partial<MockHealthResponse> = { ...opts.healthResult };
+  let metricsOverride: Omit<MockMetricsPatch, "system"> = {};
+  if (opts.metricsResult?.timestamp !== undefined) {
+    metricsOverride.timestamp = opts.metricsResult.timestamp;
+  }
+  if (opts.metricsResult?.user_traffic !== undefined) {
+    metricsOverride.user_traffic = opts.metricsResult.user_traffic;
+  }
+  let systemOverride: Partial<MockMetricsResponse["system"]> = {
+    ...opts.metricsResult?.system
+  };
   let lastConfigHash = "";
 
   try {
@@ -638,6 +655,8 @@ export async function startMockAgentPeer(
           if (method === "GET" && reqPath === "/agent/v1/metrics") {
             const payload: MockMetricsResponse = {
               timestamp: Math.floor(Date.now() / 1000),
+              user_traffic: [],
+              ...metricsOverride,
               system: {
                 cpu_pct: 22.5,
                 mem_used_bytes: 1610612736,
@@ -653,10 +672,9 @@ export async function startMockAgentPeer(
                 load1: 0.42,
                 load5: 0.35,
                 load15: 0.28,
-                uptime_sec: 93720
-              },
-              user_traffic: [],
-              ...opts.metricsResult
+                uptime_sec: 93720,
+                ...systemOverride
+              }
             };
             res.writeHead(200);
             res.end(JSON.stringify(payload));
@@ -794,6 +812,17 @@ export async function startMockAgentPeer(
       },
       setHealthResult: (patch: Partial<MockHealthResponse>) => {
         healthOverride = { ...healthOverride, ...patch };
+      },
+      setMetricsResult: (patch: MockMetricsPatch) => {
+        if (patch.timestamp !== undefined) {
+          metricsOverride = { ...metricsOverride, timestamp: patch.timestamp };
+        }
+        if (patch.user_traffic !== undefined) {
+          metricsOverride = { ...metricsOverride, user_traffic: patch.user_traffic };
+        }
+        if (patch.system) {
+          systemOverride = { ...systemOverride, ...patch.system };
+        }
       },
       stop
     };

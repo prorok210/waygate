@@ -50,6 +50,7 @@ type Server struct {
 	webEmbedded bool
 	now         func() time.Time
 
+	sseHub               *SSEHub
 	latestMetricOverride any
 
 	apiMux *http.ServeMux
@@ -61,15 +62,9 @@ func New(cfg Config) (*Server, error) {
 	if cfg.Store == nil {
 		return nil, errors.New("server: store is required")
 	}
-
-	secureCookies := strings.ToLower(strings.TrimSpace(cfg.SecureCookies))
-	if secureCookies == "" {
-		secureCookies = auth.SecureCookiesAuto
-	}
-	switch secureCookies {
-	case auth.SecureCookiesAuto, auth.SecureCookiesAlways, auth.SecureCookiesNever:
-	default:
-		return nil, errors.New("server: secure_cookies must be auto, always, or never")
+	secureCookies, err := normalizeSecureCookies(cfg.SecureCookies)
+	if err != nil {
+		return nil, err
 	}
 
 	nowFn := cfg.Now
@@ -77,17 +72,9 @@ func New(cfg Config) (*Server, error) {
 		nowFn = func() time.Time { return time.Now().UTC() }
 	}
 
-	authMgr := cfg.Auth
-	if authMgr == nil {
-		var err error
-		authMgr, err = auth.NewManager(auth.ManagerConfig{
-			Store:  cfg.Store,
-			Cipher: cfg.Cipher,
-			Now:    nowFn,
-		})
-		if err != nil {
-			return nil, err
-		}
+	authMgr, err := resolveAuthManager(cfg, nowFn)
+	if err != nil {
+		return nil, err
 	}
 
 	rl := cfg.RateLimiter
@@ -105,6 +92,10 @@ func New(cfg Config) (*Server, error) {
 	catalog := cfg.ProviderCatalog
 	if catalog == nil {
 		catalog = ipmgmt.DefaultCatalog()
+	}
+	sseHub := cfg.SSEHub
+	if sseHub == nil {
+		sseHub = NewSSEHub(SSEHubConfig{Now: nowFn})
 	}
 
 	s := &Server{
@@ -132,12 +123,37 @@ func New(cfg Config) (*Server, error) {
 		resetMonitorTarget: cfg.ResetMonitorTarget,
 		webEmbedded:        embedded,
 		now:                nowFn,
+		sseHub:             sseHub,
 		apiMux:             http.NewServeMux(),
 		spa:                newSPAHandler(fsys),
 	}
 
 	s.registerRoutes()
 	return s, nil
+}
+
+func normalizeSecureCookies(raw string) (string, error) {
+	sc := strings.ToLower(strings.TrimSpace(raw))
+	if sc == "" {
+		return auth.SecureCookiesAuto, nil
+	}
+	switch sc {
+	case auth.SecureCookiesAuto, auth.SecureCookiesAlways, auth.SecureCookiesNever:
+		return sc, nil
+	default:
+		return "", errors.New("server: secure_cookies must be auto, always, or never")
+	}
+}
+
+func resolveAuthManager(cfg Config, nowFn func() time.Time) (*auth.Manager, error) {
+	if cfg.Auth != nil {
+		return cfg.Auth, nil
+	}
+	return auth.NewManager(auth.ManagerConfig{
+		Store:  cfg.Store,
+		Cipher: cfg.Cipher,
+		Now:    nowFn,
+	})
 }
 
 func newSecurityWebhookLimiter(cfg config.SecurityWebhookConfig, nowFn func() time.Time) *auth.RateLimiter {
@@ -217,6 +233,18 @@ func (s *Server) Auth() *auth.Manager {
 	return s.auth
 }
 
+// SSEHub returns the Server-Sent Events broadcaster used by /api/v1/events/stream.
+func (s *Server) SSEHub() *SSEHub {
+	return s.sseHub
+}
+
+// Close closes the server's SSE hub so active event streams exit promptly during shutdown.
+func (s *Server) Close() {
+	if s != nil && s.sseHub != nil {
+		s.sseHub.Close()
+	}
+}
+
 // ServeHTTP routes /api and /api/* strictly to the JSON API mux (never falling
 // through to SPA index.html) and serves all other routes via the embedded SPA handler.
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -236,10 +264,15 @@ func (s *Server) registerRoutes() {
 	m := s.apiMux
 	s.registerAuthRoutes(m)
 	s.registerClusterRoutes(m)
+	s.registerEventRoutes(m)
 	s.registerOpsAndSettingsRoutes(m)
 
 	// Catch-all for unknown /api/* routes (must always return JSON 404, never SPA HTML).
 	m.HandleFunc("/api/", s.handleAPINotFound)
+}
+
+func (s *Server) registerEventRoutes(m *http.ServeMux) {
+	m.HandleFunc("/api/v1/events/stream", s.routeEventsStream)
 }
 
 func (s *Server) registerAuthRoutes(m *http.ServeMux) {

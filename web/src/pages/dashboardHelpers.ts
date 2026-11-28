@@ -3,6 +3,9 @@ import type {
   MetricsSummaryDTO,
   MetricsTimeseriesDTO,
   NodeSummaryMetric,
+  SSEMetricTickEvent,
+  SSENodeStatusEvent,
+  TimeseriesPointDTO,
   TimeseriesRange
 } from "../api/types";
 
@@ -205,12 +208,243 @@ export function computeClusterLoadSummary(nodes: NodeSummaryMetric[]): ClusterLo
   };
 }
 
-const BUCKET_SECONDS_BY_RANGE: Record<TimeseriesRange, number> = {
+export const RANGE_SECONDS_BY_RANGE: Record<TimeseriesRange, number> = {
+  "1h": 3600,
+  "6h": 21600,
+  "24h": 86400,
+  "7d": 604800
+};
+
+export const BUCKET_SECONDS_BY_RANGE: Record<TimeseriesRange, number> = {
   "1h": 60,
   "6h": 300,
   "24h": 900,
   "7d": 3600
 };
+
+function finiteNonNeg(value: number): number {
+  return Number.isFinite(value) ? Math.max(0, value) : 0;
+}
+
+export function alignBucketTimestamp(ts: number, range: TimeseriesRange): number {
+  const bucketSec = BUCKET_SECONDS_BY_RANGE[range] ?? 60;
+  const safeTs = Number.isFinite(ts) ? Math.max(0, ts) : 0;
+  return Math.floor(safeTs / bucketSec) * bucketSec;
+}
+
+export function pruneWindowPoints<T extends { ts: number }>(
+  points: readonly T[],
+  range: TimeseriesRange,
+  anchorTs?: number
+): T[] {
+  if (points.length === 0) {
+    return [];
+  }
+  const rangeSec = RANGE_SECONDS_BY_RANGE[range] ?? 3600;
+  const lastTs = points[points.length - 1].ts;
+  const maxTs = Math.max(
+    Number.isFinite(anchorTs) ? (anchorTs as number) : 0,
+    Number.isFinite(lastTs) ? lastTs : 0
+  );
+  const cutoff = maxTs - rangeSec;
+  return points.filter((p) => Number.isFinite(p.ts) && p.ts >= cutoff);
+}
+
+export function nodeMetricToTimeseriesPoint(
+  metric: NodeSummaryMetric,
+  ts: number,
+  range?: TimeseriesRange
+): TimeseriesPointDTO {
+  const bucketTs = range ? alignBucketTimestamp(ts, range) : ts;
+  return {
+    ts: bucketTs,
+    cpu_pct: finiteNonNeg(metric.cpu_pct),
+    mem_used_bytes: finiteNonNeg(metric.mem_used_bytes),
+    mem_total_bytes: finiteNonNeg(metric.mem_total_bytes),
+    net_rx_bps: finiteNonNeg(metric.net_rx_bps),
+    net_tx_bps: finiteNonNeg(metric.net_tx_bps),
+    disk_used_pct: finiteNonNeg(metric.disk_used_pct),
+    load1: finiteNonNeg(metric.load1),
+    xray_up_ratio: metric.enabled && metric.xray_up ? 1 : 0,
+    active_users: finiteNonNeg(metric.active_users)
+  };
+}
+
+export function mergeMetricTickIntoTimeseries(
+  current: MetricsTimeseriesDTO | null,
+  tick: SSEMetricTickEvent,
+  selectedNodeId: number,
+  range: TimeseriesRange
+): MetricsTimeseriesDTO | null {
+  const node = tick.nodes.find((n) => n.node_id === selectedNodeId);
+  if (!node || !Number.isFinite(tick.ts) || tick.ts <= 0) {
+    return current && current.node_id === selectedNodeId && current.range === range
+      ? current
+      : null;
+  }
+  const bucketTs = alignBucketTimestamp(tick.ts, range);
+  const nextPoint = nodeMetricToTimeseriesPoint(node, bucketTs, range);
+  const basePoints =
+    current && current.node_id === selectedNodeId && current.range === range
+      ? current.points
+      : [];
+  const last = basePoints[basePoints.length - 1];
+  if (last && bucketTs < last.ts) {
+    return current;
+  }
+  const updated =
+    last && bucketTs === last.ts
+      ? [...basePoints.slice(0, -1), nextPoint]
+      : [...basePoints, nextPoint];
+  return {
+    node_id: selectedNodeId,
+    range,
+    points: pruneWindowPoints(updated, range, bucketTs)
+  };
+}
+
+export function buildClusterBucketPoint(
+  nodes: readonly NodeSummaryMetric[],
+  bucketTs: number
+): ClusterAggregatedPoint | null {
+  const enabled = nodes.filter((n) => n.enabled);
+  const pool = enabled.length > 0 ? enabled : nodes;
+  if (pool.length === 0) {
+    return null;
+  }
+  let cpuSum = 0;
+  let peakCpu = 0;
+  let diskSum = 0;
+  let peakDisk = 0;
+  let memUsed = 0;
+  let memTotal = 0;
+  let rx = 0;
+  let tx = 0;
+
+  for (const node of pool) {
+    const cpu = finiteNonNeg(node.cpu_pct);
+    const disk = finiteNonNeg(node.disk_used_pct);
+    cpuSum += cpu;
+    diskSum += disk;
+    if (cpu > peakCpu) {
+      peakCpu = cpu;
+    }
+    if (disk > peakDisk) {
+      peakDisk = disk;
+    }
+    memUsed += finiteNonNeg(node.mem_used_bytes);
+    memTotal += finiteNonNeg(node.mem_total_bytes);
+    rx += finiteNonNeg(node.net_rx_bps);
+    tx += finiteNonNeg(node.net_tx_bps);
+  }
+
+  return {
+    ts: bucketTs,
+    avg_cpu_pct: cpuSum / pool.length,
+    peak_cpu_pct: peakCpu,
+    mem_used_bytes: memUsed,
+    mem_total_bytes: memTotal,
+    avg_disk_used_pct: diskSum / pool.length,
+    peak_disk_used_pct: peakDisk,
+    net_rx_bps: rx,
+    net_tx_bps: tx
+  };
+}
+
+export function mergeMetricTickIntoClusterTimeseries(
+  current: ClusterTimeseriesData | null,
+  tick: SSEMetricTickEvent,
+  range: TimeseriesRange
+): ClusterTimeseriesData | null {
+  if (!Number.isFinite(tick.ts) || tick.ts <= 0) {
+    return current && current.range === range ? current : null;
+  }
+  const bucketTs = alignBucketTimestamp(tick.ts, range);
+  const nextPoint = buildClusterBucketPoint(tick.nodes, bucketTs);
+  if (!nextPoint) {
+    return current && current.range === range ? current : null;
+  }
+  const basePoints = current && current.range === range ? current.points : [];
+  const last = basePoints[basePoints.length - 1];
+  if (last && bucketTs < last.ts) {
+    return current;
+  }
+  const updated =
+    last && bucketTs === last.ts
+      ? [...basePoints.slice(0, -1), nextPoint]
+      : [...basePoints, nextPoint];
+  return {
+    range,
+    points: pruneWindowPoints(updated, range, bucketTs)
+  };
+}
+
+export function mergeMetricTickIntoSummary(
+  current: MetricsSummaryDTO | null,
+  tick: SSEMetricTickEvent
+): MetricsSummaryDTO {
+  return {
+    nodes: tick.nodes,
+    active_alerts_count: tick.active_alerts_count,
+    total_users: current?.total_users ?? 0,
+    active_users: current?.active_users ?? 0,
+    total_subscriptions: current?.total_subscriptions ?? 0,
+    active_subscriptions: current?.active_subscriptions ?? 0
+  };
+}
+
+export function applyNodeStatusToSummary(
+  current: MetricsSummaryDTO | null,
+  statusEvent: SSENodeStatusEvent
+): MetricsSummaryDTO | null {
+  if (!current) {
+    return null;
+  }
+  if (statusEvent.action === "deleted") {
+    return {
+      ...current,
+      nodes: current.nodes.filter((n) => n.node_id !== statusEvent.node_id)
+    };
+  }
+  const existingIdx = current.nodes.findIndex((n) => n.node_id === statusEvent.node_id);
+  if (existingIdx >= 0) {
+    const nextNodes = current.nodes.map((n) =>
+      n.node_id === statusEvent.node_id
+        ? {
+            ...n,
+            name: statusEvent.name || n.name,
+            enabled: statusEvent.enabled,
+            xray_up: statusEvent.xray_up,
+            last_seen_at: statusEvent.last_seen_at,
+            last_xray_version: statusEvent.last_xray_version,
+            last_error: statusEvent.last_error
+          }
+        : n
+    );
+    return { ...current, nodes: nextNodes };
+  }
+  if (statusEvent.action === "created") {
+    const added: NodeSummaryMetric = {
+      node_id: statusEvent.node_id,
+      name: statusEvent.name,
+      enabled: statusEvent.enabled,
+      xray_up: statusEvent.xray_up,
+      active_users: 0,
+      cpu_pct: 0,
+      mem_used_bytes: 0,
+      mem_total_bytes: 0,
+      net_rx_bps: 0,
+      net_tx_bps: 0,
+      disk_used_pct: 0,
+      load1: 0,
+      last_seen_at: statusEvent.last_seen_at,
+      last_xray_version: statusEvent.last_xray_version,
+      last_error: statusEvent.last_error
+    };
+    return { ...current, nodes: [...current.nodes, added] };
+  }
+  return current;
+}
 
 interface NodeBucketSample {
   cpuSum: number;

@@ -379,6 +379,7 @@ func (s *Server) ingestValidatedSecurityWebhook(w http.ResponseWriter, r *http.R
 	}
 
 	s.auditSecurityWebhookEvent(ctx, ev.ID, nodeID, muted, parsed)
+	s.publishWebhookAlertTransition(ctx, ev, nodeID, resolvedNodeName, now)
 	if !muted {
 		s.notifySecurityWebhookEvent(ctx, ev, nodeID, resolvedNodeName, parsed)
 	}
@@ -387,6 +388,26 @@ func (s *Server) ingestValidatedSecurityWebhook(w http.ResponseWriter, r *http.R
 		OK:      true,
 		EventID: ev.ID,
 		Muted:   muted,
+	})
+}
+
+func (s *Server) publishWebhookAlertTransition(ctx context.Context, ev *store.AlertEvent, nodeID *int64, resolvedNodeName string, now time.Time) {
+	if s.sseHub == nil || s.sseHub.ClientCount() == 0 || ev == nil {
+		return
+	}
+	activeCount := 0
+	if firing, err := s.store.ListAlertEventsFiltered(ctx, metrics.AlertStateFiring, store.AlertSourceRule, 1000); err == nil {
+		activeCount = len(firing)
+	}
+	nodeNames := map[int64]string{}
+	if nodeID != nil && resolvedNodeName != "" {
+		nodeNames[*nodeID] = resolvedNodeName
+	}
+	dto := alertEventToDTO(*ev, nil, nodeNames)
+	s.sseHub.PublishAlertTransition(SSEAlertTransitionEvent{
+		TS:                now.UTC().Unix(),
+		ActiveAlertsCount: activeCount,
+		Event:             dto,
 	})
 }
 
@@ -601,6 +622,9 @@ func validateSecurityWebhookEvent(req securityWebhookEventRequest) (validatedSec
 	if err != nil {
 		return validatedSecurityWebhookEvent{}, err
 	}
+	if isForbiddenMetaValue(username) {
+		return validatedSecurityWebhookEvent{}, errors.New("username looks like a credential")
+	}
 	remoteIP, err := validateSecurityWebhookRemoteIP(req.RemoteIP)
 	if err != nil {
 		return validatedSecurityWebhookEvent{}, err
@@ -662,6 +686,12 @@ func validateSecurityWebhookTarget(rawHost, rawNode string) (string, string, err
 	}
 	if utf8.RuneCountInString(host) > maxSecurityTargetRunes || utf8.RuneCountInString(node) > maxSecurityTargetRunes {
 		return "", "", errors.New("host and node must not exceed 128 characters")
+	}
+	if isForbiddenMetaValue(host) {
+		return "", "", errors.New("host looks like a credential")
+	}
+	if isForbiddenMetaValue(node) {
+		return "", "", errors.New("node looks like a credential")
 	}
 	return host, node, nil
 }

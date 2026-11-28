@@ -1,9 +1,15 @@
-import type { MetricsTimeseriesDTO, NodeSummaryMetric, TimeseriesRange } from "../api/types";
+import type {
+  MetricsTimeseriesDTO,
+  NodeSummaryMetric,
+  SSEStreamStatus,
+  TimeseriesRange
+} from "../api/types";
 import { RefreshIcon } from "../components/Icons";
+import { LiveStatusPill } from "../components/LiveStatusPill";
 import { Select, type SelectOption } from "../components/Select";
 import { TimeSeriesChart } from "../components/TimeSeriesChart";
 import { useI18n, type TranslateFn } from "../i18n";
-import { formatBps, formatBytes, formatLocalClock, formatPercent } from "../utils/format";
+import { formatBps, formatBytes, formatPercent } from "../utils/format";
 import {
   computeClusterLoadSummary,
   RANGES,
@@ -303,37 +309,12 @@ function NodeLoadBreakdownTable({
   );
 }
 
-function LiveStatusPill({
-  liveEnabled,
-  lastUpdatedAt,
-  onToggleLive
-}: {
-  liveEnabled: boolean;
-  lastUpdatedAt: number | null;
-  onToggleLive: () => void;
-}) {
-  const { t } = useI18n();
-  const clock = formatLocalClock(lastUpdatedAt);
-  return (
-    <button
-      type="button"
-      className={`wg-live-pill ${liveEnabled ? "is-live" : ""}`}
-      aria-pressed={liveEnabled}
-      aria-label={t("monitoring.liveToggleAria")}
-      onClick={onToggleLive}
-    >
-      <span className="wg-live-dot" aria-hidden="true" />
-      <span>{liveEnabled ? t("monitoring.liveOn") : t("monitoring.livePaused")}</span>
-      {clock ? <span className="wg-live-time wg-mono wg-tabular">{clock}</span> : null}
-    </button>
-  );
-}
-
 export function ClusterLoadOverviewCard({
   nodes,
   selectedNodeId,
   loading,
   liveEnabled,
+  streamStatus,
   lastUpdatedAt,
   onToggleLive,
   onRefresh,
@@ -343,6 +324,7 @@ export function ClusterLoadOverviewCard({
   selectedNodeId: MonitoringNodeSelection;
   loading: boolean;
   liveEnabled: boolean;
+  streamStatus?: SSEStreamStatus;
   lastUpdatedAt: number | null;
   onToggleLive: () => void;
   onRefresh: () => void;
@@ -365,6 +347,7 @@ export function ClusterLoadOverviewCard({
         <div className="wg-btn-group">
           <LiveStatusPill
             liveEnabled={liveEnabled}
+            status={streamStatus}
             lastUpdatedAt={lastUpdatedAt}
             onToggleLive={onToggleLive}
           />

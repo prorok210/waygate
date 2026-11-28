@@ -958,3 +958,20 @@ func TestHandler_AutoDerivesBaseURLWhenUnconfigured(t *testing.T) {
 		}
 	}
 }
+
+func TestHandler_RejectsSSEStreamRoute(t *testing.T) {
+	t.Parallel()
+
+	now := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
+	p := sampleActiveProfile(now)
+	prov := &stubProvider{profiles: map[string]*Profile{p.SubToken: p}}
+	h, err := NewHandler("/sub", prov, WithClock(func() time.Time { return now }))
+	require.NoError(t, err)
+
+	for _, path := range []string{"/api/v1/events/stream", "/sub/api/v1/events/stream"} {
+		req := httptest.NewRequest(http.MethodGet, path, nil)
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		assert.Equalf(t, http.StatusNotFound, rec.Code, "path=%s", path)
+	}
+}
