@@ -999,3 +999,286 @@ func TestServerProbeTransitDialerHTTPMapping(t *testing.T) {
 		assert.Equal(t, "invalid_request", env.Code)
 	}
 }
+
+func TestActiveTransitProberTCPModeAndSSRF(t *testing.T) {
+	ctx := context.Background()
+
+	// Start a plain TCP listener (accepts connection, never sends TLS).
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for {
+			c, aerr := ln.Accept()
+			if aerr != nil {
+				return
+			}
+			_ = c.Close()
+		}
+	}()
+	t.Cleanup(func() {
+		_ = ln.Close()
+		<-done
+	})
+
+	tcpHost, tcpPortStr, err := net.SplitHostPort(ln.Addr().String())
+	require.NoError(t, err)
+	tcpPort, err := strconv.Atoi(tcpPortStr)
+	require.NoError(t, err)
+
+	// Closed port listener (listen then immediately close).
+	closedLn, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	_, closedPortStr, err := net.SplitHostPort(closedLn.Addr().String())
+	require.NoError(t, err)
+	closedPort, err := strconv.Atoi(closedPortStr)
+	require.NoError(t, err)
+	require.NoError(t, closedLn.Close())
+
+	// 1. Local TCP listener with AllowPrivateForTest=true succeeds without SNI or TLS handshake.
+	privProber := NewTransitProber(TransitProberConfig{
+		AllowPrivateForTest: true,
+		DefaultTimeout:      2 * time.Second,
+	})
+	respOK, err := privProber.ProbeTransit(ctx, proto.ProbeTransitRequest{
+		TargetIP: tcpHost,
+		Port:     tcpPort,
+		Mode:     proto.TransitProbeModeTCP,
+	})
+	require.NoError(t, err)
+	assert.True(t, respOK.OK)
+	assert.Empty(t, respOK.Error)
+	assert.GreaterOrEqual(t, respOK.RTTMs, int64(0))
+
+	// 2. Closed port returns OK=false with sanitized error and nil Go error.
+	respClosed, err := privProber.ProbeTransit(ctx, proto.ProbeTransitRequest{
+		TargetIP: tcpHost,
+		Port:     closedPort,
+		Mode:     proto.TransitProbeModeTCP,
+	})
+	require.NoError(t, err)
+	assert.False(t, respClosed.OK)
+	assert.NotEmpty(t, respClosed.Error)
+
+	// 3. Even with AllowPrivateForTest=true, unspecified, link-local, multicast, broadcast, zoned, and 4-in-6 are forbidden.
+	for _, alwaysBadIP := range []string{
+		"::ffff:127.0.0.1",
+		"::ffff:10.0.0.1",
+		"169.254.169.254",
+		"fe80::1",
+		"fe80::1%eth0",
+		"fd00::1%wg0",
+		"0.0.0.0",
+		"::",
+		"224.0.0.1",
+		"ff02::1",
+		"255.255.255.255",
+	} {
+		_, err = privProber.ProbeTransit(ctx, proto.ProbeTransitRequest{
+			TargetIP: alwaysBadIP,
+			Port:     8444,
+			Mode:     proto.TransitProbeModeTCP,
+		})
+		require.ErrorIsf(t, err, ErrInvalidTransitProbeRequest, "AllowPrivateForTest alwaysBadIP=%q", alwaysBadIP)
+	}
+
+	// 4. Production mode (AllowPrivateForTest=false): allow ONLY RFC 1918, CGNAT, and IPv6 ULA.
+	var dialCalled atomic.Int32
+	launcher := &failingLauncher{err: errors.New("launcher must never be called in tcp mode")}
+	prodProber := NewTransitProber(TransitProberConfig{
+		AllowPrivateForTest: false,
+		DefaultTimeout:      2 * time.Second,
+		Launcher:            launcher,
+		DialContext: func(dctx context.Context, _, _ string) (net.Conn, error) {
+			dialCalled.Add(1)
+			return (&net.Dialer{}).DialContext(dctx, "tcp", ln.Addr().String())
+		},
+	})
+
+	allowedOverlayIPs := []string{
+		"10.250.0.1",
+		"172.16.0.1",
+		"172.31.255.254",
+		"192.168.1.1",
+		"100.64.0.1",
+		"100.127.255.254",
+		"fc00::1",
+		"fd00:db8::1",
+	}
+	for _, overlayIP := range allowedOverlayIPs {
+		resp, perr := prodProber.ProbeTransit(ctx, proto.ProbeTransitRequest{
+			TargetIP: overlayIP,
+			Port:     8444,
+			Mode:     proto.TransitProbeModeTCP,
+		})
+		require.NoError(t, perr, "allowed overlay IP %q", overlayIP)
+		assert.True(t, resp.OK, "allowed overlay IP %q should succeed", overlayIP)
+	}
+	assert.Equal(t, int32(len(allowedOverlayIPs)), dialCalled.Load())
+
+	// 5. Production SSRF negative cases: DialContext MUST NOT be called.
+	dialCalled.Store(0)
+	ssrfBlockedTCP := []string{
+		"",
+		" 10.250.0.1",
+		"10.250.0.1 ",
+		"wg.example.com",
+		"127.0.0.1",
+		"127.0.1.1",
+		"::1",
+		"::ffff:127.0.0.1",
+		"::ffff:10.0.0.1",
+		"169.254.169.254",
+		"169.254.0.1",
+		"fe80::1",
+		"fe80::1%eth0",
+		"fd00::1%wg0",
+		"0.0.0.0",
+		"::",
+		"224.0.0.1",
+		"ff02::1",
+		"255.255.255.255",
+		"198.51.100.20",
+		"203.0.113.10",
+		"192.0.2.10",
+		"2001:db8::1",
+		"100.63.255.254",
+		"100.128.0.1",
+		"172.15.255.254",
+		"172.32.0.1",
+	}
+	for _, badIP := range ssrfBlockedTCP {
+		_, err = prodProber.ProbeTransit(ctx, proto.ProbeTransitRequest{
+			TargetIP: badIP,
+			Port:     8444,
+			Mode:     proto.TransitProbeModeTCP,
+		})
+		require.ErrorIsf(t, err, ErrInvalidTransitProbeRequest, "ssrfBlockedTCP=%q", badIP)
+	}
+	assert.Zero(t, dialCalled.Load(), "blocked IPs must fail before dialing")
+
+	// 6. Unknown/non-canonical modes and dialers in tcp mode fail closed.
+	for _, badMode := range []string{"TCP", " tls", "tcp ", "http", "udp"} {
+		_, err = prodProber.ProbeTransit(ctx, proto.ProbeTransitRequest{
+			TargetIP: "10.250.0.1",
+			Port:     8444,
+			SNI:      "transit.example.com",
+			Mode:     badMode,
+		})
+		require.ErrorIsf(t, err, ErrInvalidTransitProbeRequest, "badMode=%q", badMode)
+	}
+
+	_, err = prodProber.ProbeTransit(ctx, proto.ProbeTransitRequest{
+		TargetIP:           "10.250.0.1",
+		Port:               8444,
+		Mode:               proto.TransitProbeModeTCP,
+		DialerOutboundJSON: json.RawMessage(`{"protocol":"socks","settings":{"servers":[{"address":"203.0.113.10","port":1080}]}}`),
+	})
+	require.ErrorIs(t, err, ErrInvalidTransitProbeRequest)
+
+	_, err = prodProber.ProbeTransit(ctx, proto.ProbeTransitRequest{
+		TargetIP:        "10.250.0.1",
+		Port:            8444,
+		Mode:            proto.TransitProbeModeTCP,
+		DialerChainJSON: []json.RawMessage{json.RawMessage(`{"protocol":"socks","settings":{"servers":[{"address":"203.0.113.10","port":1080}]}}`)},
+	})
+	require.ErrorIs(t, err, ErrInvalidTransitProbeRequest)
+	assert.Zero(t, launcher.calls.Load())
+
+	// 7. Explicit Mode=="tls" still requires SNI and public IP.
+	_, err = prodProber.ProbeTransit(ctx, proto.ProbeTransitRequest{
+		TargetIP: "10.250.0.1",
+		Port:     8444,
+		SNI:      "transit.example.com",
+		Mode:     proto.TransitProbeModeTLS,
+	})
+	require.ErrorIs(t, err, ErrInvalidTransitProbeRequest)
+	_, err = prodProber.ProbeTransit(ctx, proto.ProbeTransitRequest{
+		TargetIP: "198.51.100.20",
+		Port:     443,
+		Mode:     proto.TransitProbeModeTLS,
+	})
+	require.ErrorIs(t, err, ErrInvalidTransitProbeRequest)
+
+	// 8. Timeout / slow dial returns OK=false with sanitized error and nil Go error.
+	slowProber := NewTransitProber(TransitProberConfig{
+		DefaultTimeout: 1 * time.Second,
+		DialContext: func(dctx context.Context, _, _ string) (net.Conn, error) {
+			<-dctx.Done()
+			return nil, dctx.Err()
+		},
+	})
+	timeoutResp, err := slowProber.ProbeTransit(ctx, proto.ProbeTransitRequest{
+		TargetIP:   "10.250.0.1",
+		Port:       8444,
+		Mode:       proto.TransitProbeModeTCP,
+		TimeoutSec: 1,
+	})
+	require.NoError(t, err)
+	assert.False(t, timeoutResp.OK)
+	assert.Contains(t, timeoutResp.Error, "context deadline exceeded")
+
+	// 9. Concurrency semaphore saturation respects context cancellation.
+	semProber := NewTransitProber(TransitProberConfig{DefaultTimeout: time.Second})
+	for range maxConcurrentTransitProbes {
+		semProber.sem <- struct{}{}
+	}
+	cancelCtx, cancel := context.WithTimeout(ctx, 20*time.Millisecond)
+	defer cancel()
+	semResp, err := semProber.ProbeTransit(cancelCtx, proto.ProbeTransitRequest{
+		TargetIP: "10.250.0.1",
+		Port:     8444,
+		Mode:     proto.TransitProbeModeTCP,
+	})
+	for range maxConcurrentTransitProbes {
+		<-semProber.sem
+	}
+	require.NoError(t, err)
+	assert.False(t, semResp.OK)
+	assert.Contains(t, semResp.Error, "context deadline exceeded")
+
+	// 10. HTTP server mapping for tcp mode: 200 on allowed overlay IP, 400 on SSRF/unknown mode/dialers.
+	bundle := makeTestPKIBundle(t)
+	runner := &mockXrayRunner{running: true, version: "25.2.0"}
+	xrayMgr, err := NewXrayManager(XrayManagerConfig{
+		ConfigPath:          filepath.Join(t.TempDir(), "state", "config.json"),
+		Runner:              runner,
+		HealthCheckAttempts: 1,
+		HealthCheckInterval: time.Millisecond,
+	})
+	require.NoError(t, err)
+	srv, err := NewServer(ServerConfig{
+		ListenAddr:    "127.0.0.1:9223",
+		Role:          "node",
+		TLSConfig:     bundle.serverTLS,
+		XrayManager:   xrayMgr,
+		TransitProber: prodProber,
+	})
+	require.NoError(t, err)
+
+	okBody, err := json.Marshal(proto.ProbeTransitRequest{
+		TargetIP: "10.250.0.2",
+		Port:     8444,
+		Mode:     proto.TransitProbeModeTCP,
+	})
+	require.NoError(t, err)
+	recOK := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(recOK, httptest.NewRequest(http.MethodPost, proto.PathProbeTransit, bytes.NewReader(okBody)))
+	require.Equal(t, http.StatusOK, recOK.Code)
+	var srvResp proto.ProbeTransitResponse
+	require.NoError(t, proto.DecodeStrict(recOK.Body, &srvResp, 4096))
+	assert.True(t, srvResp.OK)
+
+	for _, badBody := range []string{
+		`{"target_ip":"127.0.0.1","port":8444,"sni":"","mode":"tcp"}`,
+		`{"target_ip":"169.254.169.254","port":80,"sni":"","mode":"tcp"}`,
+		`{"target_ip":"198.51.100.20","port":443,"sni":"","mode":"tcp"}`,
+		`{"target_ip":"10.250.0.2","port":8444,"sni":"","mode":"bogus"}`,
+		`{"target_ip":"10.250.0.2","port":8444,"sni":"","mode":"tcp","dialer_outbound_json":{"protocol":"socks"}}`,
+	} {
+		recBad := httptest.NewRecorder()
+		srv.Handler().ServeHTTP(recBad, httptest.NewRequest(http.MethodPost, proto.PathProbeTransit, strings.NewReader(badBody)))
+		assert.Equal(t, http.StatusBadRequest, recBad.Code, "body=%s", badBody)
+	}
+}

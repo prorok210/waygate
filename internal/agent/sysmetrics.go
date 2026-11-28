@@ -311,6 +311,39 @@ func parseMemInfoLine(rawLine string) (string, uint64, bool, error) {
 	return key, kib * kibibyteToBytes, true, nil
 }
 
+var virtualOrTunnelIfacePrefixes = []string{
+	"wg",
+	"tun",
+	"tap",
+	"veth",
+	"docker",
+	"br-",
+	"virbr",
+	"cni",
+	"flannel",
+	"tailscale",
+	"sit",
+	"gre",
+	"ip6tnl",
+	"ip6gre",
+	"vxlan",
+	"ifb",
+	"dummy",
+}
+
+func isVirtualOrTunnelIface(iface string) bool {
+	lower := strings.ToLower(strings.TrimSpace(iface))
+	if lower == "" || lower == "lo" {
+		return true
+	}
+	for _, prefix := range virtualOrTunnelIfacePrefixes {
+		if strings.HasPrefix(lower, prefix) {
+			return true
+		}
+	}
+	return false
+}
+
 func (c *SysMetricsCollector) readNetDev() (netSnapshot, error) {
 	data, err := c.readProcFile(filepath.Join("net", "dev"))
 	if err != nil {
@@ -333,7 +366,7 @@ func (c *SysMetricsCollector) readNetDev() (netSnapshot, error) {
 			continue
 		}
 		iface = strings.TrimSpace(iface)
-		if iface == "" || iface == "lo" {
+		if isVirtualOrTunnelIface(iface) {
 			continue
 		}
 		fields := strings.Fields(rest)

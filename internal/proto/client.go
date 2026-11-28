@@ -208,25 +208,7 @@ func (c *AgentClient) ProbeUpstream(ctx context.Context, req *ProbeUpstreamReque
 
 // ProbeTransit calls POST /agent/v1/probe/transit.
 func (c *AgentClient) ProbeTransit(ctx context.Context, req ProbeTransitRequest) (*ProbeTransitResponse, error) {
-	if strings.TrimSpace(req.TargetIP) == "" {
-		return nil, fmt.Errorf("%w: target_ip is required", ErrInvalidRequest)
-	}
-	if req.Port < 1 || req.Port > 65535 {
-		return nil, fmt.Errorf("%w: port must be between 1 and 65535", ErrInvalidRequest)
-	}
-	if strings.TrimSpace(req.SNI) == "" {
-		return nil, fmt.Errorf("%w: sni is required", ErrInvalidRequest)
-	}
-	if req.TimeoutSec < 0 || req.TimeoutSec > MaxProbeTimeoutSec {
-		return nil, fmt.Errorf("%w: timeout_sec must be between 0 and %d", ErrInvalidRequest, MaxProbeTimeoutSec)
-	}
-	if len(bytes.TrimSpace(req.DialerOutboundJSON)) > 0 && len(req.DialerChainJSON) > 0 {
-		return nil, fmt.Errorf("%w: dialer_outbound_json and dialer_chain_json cannot both be set", ErrInvalidRequest)
-	}
-	if err := validateOptionalJSONField("dialer_outbound_json", req.DialerOutboundJSON); err != nil {
-		return nil, err
-	}
-	if err := validateJSONChainField("dialer_chain_json", req.DialerChainJSON); err != nil {
+	if err := validateProbeTransitRequest(req); err != nil {
 		return nil, err
 	}
 	var resp ProbeTransitResponse
@@ -234,6 +216,45 @@ func (c *AgentClient) ProbeTransit(ctx context.Context, req ProbeTransitRequest)
 		return nil, err
 	}
 	return &resp, nil
+}
+
+func validateProbeTransitRequest(req ProbeTransitRequest) error {
+	if strings.TrimSpace(req.TargetIP) == "" {
+		return fmt.Errorf("%w: target_ip is required", ErrInvalidRequest)
+	}
+	if req.Port < 1 || req.Port > 65535 {
+		return fmt.Errorf("%w: port must be between 1 and 65535", ErrInvalidRequest)
+	}
+	if err := validateProbeTransitMode(req); err != nil {
+		return err
+	}
+	if req.TimeoutSec < 0 || req.TimeoutSec > MaxProbeTimeoutSec {
+		return fmt.Errorf("%w: timeout_sec must be between 0 and %d", ErrInvalidRequest, MaxProbeTimeoutSec)
+	}
+	if len(bytes.TrimSpace(req.DialerOutboundJSON)) > 0 && len(req.DialerChainJSON) > 0 {
+		return fmt.Errorf("%w: dialer_outbound_json and dialer_chain_json cannot both be set", ErrInvalidRequest)
+	}
+	if err := validateOptionalJSONField("dialer_outbound_json", req.DialerOutboundJSON); err != nil {
+		return err
+	}
+	return validateJSONChainField("dialer_chain_json", req.DialerChainJSON)
+}
+
+func validateProbeTransitMode(req ProbeTransitRequest) error {
+	switch req.Mode {
+	case "", TransitProbeModeTLS:
+		if strings.TrimSpace(req.SNI) == "" {
+			return fmt.Errorf("%w: sni is required", ErrInvalidRequest)
+		}
+		return nil
+	case TransitProbeModeTCP:
+		if len(req.DialerOutboundJSON) > 0 || len(req.DialerChainJSON) > 0 {
+			return fmt.Errorf("%w: dialers are not supported in tcp transit probe mode", ErrInvalidRequest)
+		}
+		return nil
+	default:
+		return fmt.Errorf("%w: unsupported transit probe mode", ErrInvalidRequest)
+	}
 }
 
 func validateOptionalJSONField(field string, raw json.RawMessage) error {

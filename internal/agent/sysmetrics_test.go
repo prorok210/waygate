@@ -3,6 +3,7 @@ package agent
 import (
 	"os"
 	"path/filepath"
+	"strconv"
 	"sync"
 	"testing"
 	"time"
@@ -58,9 +59,9 @@ func TestSysMetricsCollectorFixturesAndRates(t *testing.T) {
 	assert.Equal(t, uint64(4194304*1024), m1.MemTotalBytes)
 	assert.Equal(t, uint64(3145728*1024), m1.MemAvailBytes)
 	assert.Equal(t, uint64(1048576*1024), m1.MemUsedBytes)
-	// Non-loopback sum: eth0 + wg0 (lo excluded).
-	assert.Equal(t, uint64(1200000), m1.NetRxBytes)
-	assert.Equal(t, uint64(600000), m1.NetTxBytes)
+	// Only physical interface eth0 is summed; lo and wg0 are excluded.
+	assert.Equal(t, uint64(1000000), m1.NetRxBytes)
+	assert.Equal(t, uint64(500000), m1.NetTxBytes)
 	assert.Zero(t, m1.NetRxBps)
 	assert.Zero(t, m1.NetTxBps)
 	assert.Equal(t, uint64(25<<30), m1.DiskUsedBytes)
@@ -73,7 +74,7 @@ func TestSysMetricsCollectorFixturesAndRates(t *testing.T) {
 
 	// Second snapshot 10 seconds later:
 	// CPU delta: total += (200+0+100+600+100) = 1000, idle += (600+100) = 700 -> busy = 300/1000 = 30.0%.
-	// Net delta: rx += 50000 -> 5000 Bps; tx += 25000 -> 2500 Bps.
+	// Net delta (eth0 only, wg0 excluded): rx += 40000 -> 4000 Bps; tx += 20000 -> 2000 Bps.
 	now = now.Add(10 * time.Second)
 	stat2 := "cpu  1200 100 500 8600 600 0 0 0 90 10\n"
 	net2 := "Inter-|   Receive                                                |  Transmit\n" +
@@ -86,8 +87,8 @@ func TestSysMetricsCollectorFixturesAndRates(t *testing.T) {
 	m2, err := collector.Collect()
 	require.NoError(t, err)
 	assert.InDelta(t, 30.0, m2.CPUPct, 1e-6)
-	assert.Equal(t, uint64(5000), m2.NetRxBps)
-	assert.Equal(t, uint64(2500), m2.NetTxBps)
+	assert.Equal(t, uint64(4000), m2.NetRxBps)
+	assert.Equal(t, uint64(2000), m2.NetTxBps)
 
 	// Third snapshot simulates counter reset (lower values) — must not underflow!
 	now = now.Add(5 * time.Second)
@@ -139,4 +140,63 @@ func TestSysMetricsMemFallbackAndErrors(t *testing.T) {
 	require.NoError(t, os.WriteFile(filepath.Join(procDir, "loadavg"), []byte("bad"), 0o600))
 	_, err = collector.Collect()
 	require.Error(t, err)
+}
+
+func TestSysMetricsExcludesVirtualAndTunnelInterfaces(t *testing.T) {
+	procDir := t.TempDir()
+	now := time.Date(2026, 11, 28, 12, 0, 0, 0, time.UTC)
+
+	netHeader := "Inter-|   Receive                                                |  Transmit\n" +
+		" face |bytes    packets errs drop fifo frame compressed multicast|bytes    packets errs drop fifo colls carrier compressed\n"
+	stat := "cpu  1000 0 200 8800 0 0 0 0\n"
+	mem := "MemTotal: 4194304 kB\nMemAvailable: 3145728 kB\n"
+	load := "0.10 0.10 0.10 1/50 10\n"
+	uptime := "1000.0 2000.0\n"
+
+	virtualIfaces := []string{
+		"lo", "wg0", "wg1", "tun0", "tap0", "veth1a2b", "docker0",
+		"br-deadbeef", "virbr0", "cni0", "flannel.1", "tailscale0",
+		"sit0", "gre0", "ip6tnl0", "ip6gre0", "vxlan0", "ifb0", "dummy0",
+	}
+
+	buildNetDev := func(ethRx, ethTx, ensRx, ensTx, virtOffset uint64) string {
+		b := netHeader
+		b += "  eth0: " + formatNetDevLine(ethRx, ethTx)
+		b += "  ens5: " + formatNetDevLine(ensRx, ensTx)
+		for i, name := range virtualIfaces {
+			vRx := uint64(500000+i*1000) + virtOffset
+			vTx := uint64(300000+i*1000) + virtOffset
+			b += "  " + name + ": " + formatNetDevLine(vRx, vTx)
+		}
+		return b
+	}
+
+	writeProcFixtures(t, procDir, stat, mem, buildNetDev(1000, 2000, 3000, 4000, 0), load, uptime)
+	collector := NewSysMetricsCollector(SysMetricsConfig{
+		ProcRoot: procDir,
+		Clock:    func() time.Time { return now },
+		DiskStatFunc: func(string) (uint64, uint64, error) {
+			return 10 << 30, 50 << 30, nil
+		},
+	})
+
+	m1, err := collector.Collect()
+	require.NoError(t, err)
+	assert.Equal(t, uint64(4000), m1.NetRxBytes, "only eth0 + ens5 rx must be counted")
+	assert.Equal(t, uint64(6000), m1.NetTxBytes, "only eth0 + ens5 tx must be counted")
+
+	now = now.Add(5 * time.Second)
+	writeProcFixtures(t, procDir, stat, mem, buildNetDev(11000, 7000, 8000, 9000, 999999), load, uptime)
+
+	m2, err := collector.Collect()
+	require.NoError(t, err)
+	// Delta: eth0 (+10000 rx, +5000 tx) + ens5 (+5000 rx, +5000 tx) = +15000 rx, +10000 tx over 5s.
+	assert.Equal(t, uint64(19000), m2.NetRxBytes)
+	assert.Equal(t, uint64(16000), m2.NetTxBytes)
+	assert.Equal(t, uint64(3000), m2.NetRxBps)
+	assert.Equal(t, uint64(2000), m2.NetTxBps)
+}
+
+func formatNetDevLine(rxBytes, txBytes uint64) string {
+	return strconv.FormatUint(rxBytes, 10) + " 100 0 0 0 0 0 0 " + strconv.FormatUint(txBytes, 10) + " 100 0 0 0 0 0 0\n"
 }

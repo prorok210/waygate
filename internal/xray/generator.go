@@ -118,7 +118,7 @@ type transportDefaults struct {
 
 // BuildInboundUsers returns the expected live client users per inbound tag for nodeName
 // so waygated can synchronize users via Xray gRPC HandlerService without touching static
-// transit-v4/transit-v6/transit-wg clients.
+// transit/transit-v4/transit-v6/transit-wg clients.
 func BuildInboundUsers(state ClusterState, nodeName string) ([]InboundUserList, error) {
 	return buildGraphInboundUsers(state, nodeName)
 }
@@ -302,17 +302,23 @@ func resolveTransportDefaults(state ClusterState) (transportDefaults, error) {
 }
 
 func marshalFreedomOutbound(tag string) (json.RawMessage, error) {
+	type freedomStreamSettings struct {
+		Sockopt SockoptSettings `json:"sockopt"`
+	}
 	obj := struct {
-		Tag      string `json:"tag"`
-		Protocol string `json:"protocol"`
-		Settings struct {
-			DomainStrategy string `json:"domainStrategy"`
-		} `json:"settings"`
+		Tag            string                `json:"tag"`
+		Protocol       string                `json:"protocol"`
+		Settings       struct{}              `json:"settings"`
+		StreamSettings freedomStreamSettings `json:"streamSettings"`
 	}{
 		Tag:      tag,
 		Protocol: "freedom",
+		StreamSettings: freedomStreamSettings{
+			Sockopt: SockoptSettings{
+				DomainStrategy: "UseIP",
+			},
+		},
 	}
-	obj.Settings.DomainStrategy = "UseIP"
 	return json.Marshal(obj)
 }
 

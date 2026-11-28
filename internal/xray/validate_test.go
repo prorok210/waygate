@@ -196,6 +196,7 @@ func TestValidateDialerProxyGraph(t *testing.T) {
 		{"no_streamSettings", []string{`{"tag":"a","protocol":"socks"}`}},
 		{"streamSettings_without_sockopt", []string{`{"tag":"a","protocol":"vless","streamSettings":{"network":"tcp"}}`}},
 		{"sockopt_without_dialerProxy", []string{`{"tag":"a","protocol":"vless","streamSettings":{"sockopt":{"mark":1}}}`}},
+		{"freedom_sockopt_domainStrategy", []string{`{"tag":"egress-c1","protocol":"freedom","settings":{},"streamSettings":{"sockopt":{"domainStrategy":"UseIP"}}}`}},
 		{"explicit_empty_dialerProxy", []string{`{"tag":"a","protocol":"socks","streamSettings":{"sockopt":{"dialerProxy":""}}}`}},
 		{
 			name: "linear_chain_A_B_C",

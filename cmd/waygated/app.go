@@ -534,9 +534,9 @@ func (a *App) initIPSubsystems(o *appOptions) error {
 		Interval: a.cfg.IPCheckInterval(),
 		OnDegradation: func(_ context.Context, ev ipmgmt.DegradationEvent) {
 			if ev.Degraded {
-				a.logger.Warn("node IP degraded", "node_id", ev.NodeID, "node", ev.NodeName, "ip", ev.IP, "failures", ev.ConsecutiveFailures)
+				a.logger.Warn("node IP degraded", "node_id", ev.NodeID, "node", ev.NodeName, "ip", ev.IP, "port", ev.Port, "failures", ev.ConsecutiveFailures)
 			} else {
-				a.logger.Info("node IP recovered", "node_id", ev.NodeID, "node", ev.NodeName, "ip", ev.IP)
+				a.logger.Info("node IP recovered", "node_id", ev.NodeID, "node", ev.NodeName, "ip", ev.IP, "port", ev.Port)
 			}
 		},
 	})
@@ -650,18 +650,7 @@ func (a *App) initAdminHTTPServer(o *appOptions, subPrefix string, resolveIPs fu
 			now:             a.clock,
 			reconcileMu:     reconcileMu,
 		},
-		Chains: &chainServiceAdapter{
-			store:           a.store,
-			cipher:          a.box,
-			syncer:          a.syncer,
-			audit:           a.authMgr.Audit(),
-			resolveIPs:      resolveIPs,
-			defaultProbeURL: a.cfg.ProbeURL,
-			probeTimeout:    upstream.DefaultProbeTimeout,
-			revertTimeout:   upstream.DefaultRevertTimeout,
-			now:             a.clock,
-			reconcileMu:     reconcileMu,
-		},
+		Chains: a.newChainServiceAdapter(reconcileMu, resolveIPs),
 		IP: &ipServiceAdapter{
 			store:     a.store,
 			box:       a.box,
@@ -705,6 +694,22 @@ func (a *App) initAdminHTTPServer(o *appOptions, subPrefix string, resolveIPs fu
 	}
 	adminHTTPServer.ErrorLog = slogErrorLogger(a.logger, "admin_http")
 	return adminHTTPServer, nil
+}
+
+func (a *App) newChainServiceAdapter(reconcileMu *sync.Mutex, resolveIPs func(context.Context, string) ([]netip.Addr, error)) *chainServiceAdapter {
+	return &chainServiceAdapter{
+		store:           a.store,
+		cipher:          a.box,
+		syncer:          a.syncer,
+		audit:           a.authMgr.Audit(),
+		resolveIPs:      resolveIPs,
+		defaultProbeURL: a.cfg.ProbeURL,
+		probeTimeout:    upstream.DefaultProbeTimeout,
+		revertTimeout:   upstream.DefaultRevertTimeout,
+		now:             a.clock,
+		reconcileMu:     reconcileMu,
+		onChainsChanged: a.reconcileIPMonitorTargets,
+	}
 }
 
 func (a *App) initSubHTTPServer(o *appOptions, subPrefix string) (*http.Server, error) {
@@ -1006,15 +1011,33 @@ func (a *App) reportFatal(err error) {
 }
 
 func (a *App) listMonitoredNodes(ctx context.Context) ([]ipmgmt.MonitoredNode, error) {
-	nodes, err := a.store.ListNodes(ctx, store.NodeFilter{EnabledOnly: true})
+	nodes, err := a.store.ListNodes(ctx, store.NodeFilter{})
+	if err != nil {
+		return nil, err
+	}
+	chains, err := a.store.ListChains(ctx)
 	if err != nil {
 		return nil, err
 	}
 	out := make([]ipmgmt.MonitoredNode, 0, len(nodes))
 	for _, n := range nodes {
-		out = append(out, toMonitoredNode(n, false))
+		out = append(out, toMonitoredNodeWithChains(n, chains, false))
 	}
 	return out, nil
+}
+
+func (a *App) reconcileIPMonitorTargets(ctx context.Context) {
+	if a == nil || a.ipMonitor == nil {
+		return
+	}
+	nodes, err := a.listMonitoredNodes(ctx)
+	if err != nil {
+		if a.logger != nil && ctx.Err() == nil {
+			a.logger.Warn("reconcile ip monitor targets failed", "error", err.Error())
+		}
+		return
+	}
+	a.ipMonitor.ReconcileTargets(nodes)
 }
 
 func (a *App) runSessionCleanupLoop(ctx context.Context) {

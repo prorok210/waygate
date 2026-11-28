@@ -142,7 +142,7 @@ type InboundUser struct {
 }
 
 // InboundUserList maps a client inbound tag to its expected live users.
-// Transit inbounds (transit-v4, transit-v6) are strictly excluded from user sync.
+// Transit inbounds (transit, transit-v4, transit-v6, transit-wg) are strictly excluded from user sync.
 type InboundUserList struct {
 	Tag   string        `json:"tag"`
 	Users []InboundUser `json:"users"`
@@ -265,11 +265,12 @@ type XHTTPSettings struct {
 	XPaddingBytes string `json:"xPaddingBytes"`
 }
 
-// SockoptSettings configures low-level socket flags such as v6only, PROXY protocol, and dialerProxy.
+// SockoptSettings configures low-level socket flags such as v6only, PROXY protocol, dialerProxy, and domainStrategy.
 type SockoptSettings struct {
 	V6Only              bool   `json:"v6only,omitempty"`
 	AcceptProxyProtocol bool   `json:"acceptProxyProtocol,omitempty"`
 	DialerProxy         string `json:"dialerProxy,omitempty"`
+	DomainStrategy      string `json:"domainStrategy,omitempty"`
 }
 
 // SniffingConfig enables protocol sniffing for BitTorrent/private-IP blocking.

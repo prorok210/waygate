@@ -15,6 +15,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/prorok210/waygate/internal/auth"
+	"github.com/prorok210/waygate/internal/proto"
 	"github.com/prorok210/waygate/internal/server"
 	"github.com/prorok210/waygate/internal/store"
 	clustersync "github.com/prorok210/waygate/internal/sync"
@@ -242,6 +243,16 @@ type chainServiceAdapter struct {
 	revertTimeout   time.Duration
 	now             func() time.Time
 	reconcileMu     *sync.Mutex
+	onChainsChanged func(context.Context)
+}
+
+func (c *chainServiceAdapter) notifyChainsChanged(ctx context.Context) {
+	if c == nil || c.onChainsChanged == nil {
+		return
+	}
+	notifyCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), c.effectiveRevertTimeout())
+	defer cancel()
+	c.onChainsChanged(notifyCtx)
 }
 
 func (c *chainServiceAdapter) CreateChain(ctx context.Context, actor string, chain *store.Chain) (*store.Chain, error) {
@@ -258,11 +269,13 @@ func (c *chainServiceAdapter) CreateChain(ctx context.Context, actor string, cha
 	if chain.Enabled && c.syncer != nil {
 		if err := c.syncer.ReconcileCluster(ctx); err != nil {
 			if rbErr := c.rollbackCreatedChain(ctx, chain.ID); rbErr != nil {
+				c.notifyChainsChanged(ctx)
 				return nil, fmt.Errorf("%w: %w (%w)", server.ErrChainRevertFailed, err, rbErr)
 			}
 			return nil, fmt.Errorf("%w: %w", server.ErrChainReconcileFailed, err)
 		}
 	}
+	c.notifyChainsChanged(ctx)
 	c.recordAudit(ctx, actor, "chain.create", chain.ID, chainAuditMeta(chain))
 	return c.store.GetChainByID(ctx, chain.ID)
 }
@@ -309,11 +322,13 @@ func (c *chainServiceAdapter) UpdateChain(ctx context.Context, actor string, cha
 	if (prev.Enabled || chain.Enabled) && c.syncer != nil {
 		if err := c.syncer.ReconcileCluster(ctx); err != nil {
 			if rbErr := c.rollbackUpdatedChain(ctx, prev); rbErr != nil {
+				c.notifyChainsChanged(ctx)
 				return nil, fmt.Errorf("%w: %w (%w)", server.ErrChainRevertFailed, err, rbErr)
 			}
 			return nil, fmt.Errorf("%w: %w", server.ErrChainReconcileFailed, err)
 		}
 	}
+	c.notifyChainsChanged(ctx)
 	c.recordAudit(ctx, actor, "chain.update", chain.ID, chainAuditMeta(chain))
 	return c.store.GetChainByID(ctx, chain.ID)
 }
@@ -348,11 +363,13 @@ func (c *chainServiceAdapter) DeleteChain(ctx context.Context, actor string, id 
 	if prev.Enabled && c.syncer != nil {
 		if err := c.syncer.ReconcileCluster(ctx); err != nil {
 			if rbErr := c.rollbackDeletedChain(ctx, prev, bindings); rbErr != nil {
+				c.notifyChainsChanged(ctx)
 				return fmt.Errorf("%w: %w (%w)", server.ErrChainRevertFailed, err, rbErr)
 			}
 			return fmt.Errorf("%w: %w", server.ErrChainReconcileFailed, err)
 		}
 	}
+	c.notifyChainsChanged(ctx)
 	c.recordAudit(ctx, actor, "chain.delete", id, chainAuditMeta(prev))
 	return nil
 }
@@ -697,33 +714,57 @@ func (c *chainServiceAdapter) probeSingleTransitEdgeWithDialers(
 ) server.ChainHopProbeResult {
 	port := effectiveNodeTransitPort(to.node)
 	edge := newTransitionProbeResult(hopOrder, from, to, tf)
-	if tf == xray.TransitFamilyWG0 {
-		edge.Target = net.JoinHostPort(to.node.WGIP, strconv.Itoa(port))
-		if strings.TrimSpace(to.node.WGIP) == "" {
+
+	var (
+		targetIP string
+		sni      string
+		mode     string
+	)
+	switch tf {
+	case xray.TransitFamilyWG0:
+		if len(dialers) > 0 {
+			edge.Target = net.JoinHostPort(strings.TrimSpace(to.node.WGIP), strconv.Itoa(port))
+			edge.OK = false
+			edge.Error = "wg0 transit cannot use gateway dialers"
+			return edge
+		}
+		targetIP = strings.TrimSpace(to.node.WGIP)
+		edge.Target = net.JoinHostPort(targetIP, strconv.Itoa(port))
+		if targetIP == "" {
 			edge.OK = false
 			edge.Error = fmt.Sprintf("node %q has no wg_ip for wg0 transit", to.node.Name)
 			return edge
 		}
-		edge.OK = true
-		edge.Skipped = true
-		return edge
-	}
-
-	targetIP := strings.TrimSpace(to.node.PublicIPv4)
-	if tf == xray.TransitFamilyIPv6 {
+		mode = proto.TransitProbeModeTCP
+	case xray.TransitFamilyIPv6:
 		targetIP = strings.TrimSpace(to.node.PublicIPv6)
-	}
-	edge.Target = net.JoinHostPort(targetIP, strconv.Itoa(port))
-	if targetIP == "" {
-		edge.OK = false
-		edge.Error = fmt.Sprintf("node %q has no %s address for transit", to.node.Name, tf)
-		return edge
+		sni = strings.TrimSpace(to.node.RealitySNI)
+		edge.Target = net.JoinHostPort(targetIP, strconv.Itoa(port))
+		if targetIP == "" {
+			edge.OK = false
+			edge.Error = fmt.Sprintf("node %q has no %s address for transit", to.node.Name, tf)
+			return edge
+		}
+	default:
+		targetIP = strings.TrimSpace(to.node.PublicIPv4)
+		sni = strings.TrimSpace(to.node.RealitySNI)
+		edge.Target = net.JoinHostPort(targetIP, strconv.Itoa(port))
+		if targetIP == "" {
+			edge.OK = false
+			edge.Error = fmt.Sprintf("node %q has no %s address for transit", to.node.Name, tf)
+			return edge
+		}
 	}
 
-	resp, err := c.syncer.ProbeTransitEdgeWithDialers(ctx, anchorNode, targetIP, port, strings.TrimSpace(to.node.RealitySNI), dialers)
+	resp, err := c.syncer.ProbeTransitEdgeWithMode(ctx, anchorNode, targetIP, port, sni, mode, dialers)
 	if err != nil {
 		edge.OK = false
 		edge.Error = sanitizeShortError(err.Error())
+		return edge
+	}
+	if resp == nil {
+		edge.OK = false
+		edge.Error = "probe returned empty response"
 		return edge
 	}
 	edge.OK = resp.OK

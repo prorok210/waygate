@@ -520,3 +520,544 @@ func TestMonitor_CheckNodeWithMockProberAndStoreError(t *testing.T) {
 	require.Len(t, results, 1)
 	assert.Equal(t, wantResult, results[0])
 }
+
+type portAwareFakeProber struct {
+	mu      sync.Mutex
+	results map[ipFailureKey]CheckResult
+	calls   []ProbeTarget
+}
+
+func (p *portAwareFakeProber) set(ip string, port int, ok bool, detail string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.results == nil {
+		p.results = make(map[ipFailureKey]CheckResult)
+	}
+	p.results[ipFailureKey{ip: normalizeMonitorIP(ip), port: port}] = CheckResult{
+		OK:     ok,
+		Detail: detail,
+		RTTMs:  5,
+	}
+}
+
+func (p *portAwareFakeProber) Probe(_ context.Context, target ProbeTarget) CheckResult {
+	p.mu.Lock()
+	p.calls = append(p.calls, target)
+	r, exists := p.results[ipFailureKey{ip: normalizeMonitorIP(target.IP), port: target.Port}]
+	p.mu.Unlock()
+	if !exists {
+		r = CheckResult{OK: false, Detail: "no stub configured"}
+	}
+	r.NodeID = target.NodeID
+	r.IP = target.IP
+	r.Family = target.Family
+	r.Port = target.Port
+	r.CheckedAt = time.Now().UTC()
+	return r
+}
+
+func (p *portAwareFakeProber) probedTargets() []ProbeTarget {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	out := make([]ProbeTarget, len(p.calls))
+	copy(out, p.calls)
+	return out
+}
+
+func TestMonitor_ChainAwareMultiPortIsolationAndDedup(t *testing.T) {
+	t.Parallel()
+
+	prober := &portAwareFakeProber{}
+	prober.set("198.51.100.10", 443, true, "tls 1.3 ok")
+	prober.set("198.51.100.10", 8445, false, "tcp timeout")
+	prober.set("2001:db8::10", 443, true, "tls 1.3 ok")
+	prober.set("2001:db8::10", 8445, true, "tls 1.3 ok")
+
+	var (
+		evMu   sync.Mutex
+		events []DegradationEvent
+	)
+	store := &memoryCheckStore{}
+	mon, err := NewMonitor(MonitorConfig{
+		Prober:           prober,
+		Store:            store,
+		FailureThreshold: 3,
+		Concurrency:      4,
+		OnDegradation: func(_ context.Context, ev DegradationEvent) {
+			evMu.Lock()
+			events = append(events, ev)
+			evMu.Unlock()
+		},
+	})
+	require.NoError(t, err)
+
+	node := MonitoredNode{
+		ID:         10,
+		Name:       "entry-multi",
+		PublicIPv4: "198.51.100.10",
+		PublicIPv6: "2001:0db8::10",
+		Ports:      []int{8445, 443, 443, 0, -1, 70000},
+		ChainAware: true,
+		SNI:        "entry.example.com",
+		Enabled:    true,
+	}
+
+	for cycle := 1; cycle <= 3; cycle++ {
+		res, runErr := mon.RunOnce(context.Background(), []MonitoredNode{node})
+		require.NoError(t, runErr)
+		require.Len(t, res, 4, "expected deduplicated valid ports [443, 8445] across v4+v6")
+		assert.Equal(t, cycle, mon.ConsecutiveFailures(10, "198.51.100.10"))
+		assert.Equal(t, 0, mon.ConsecutiveFailures(10, "2001:db8::10"))
+		assert.Equal(t, cycle == 3, mon.IsDegraded(10, "198.51.100.10"))
+	}
+
+	// Verify buildProbeTargets emits sorted deduplicated ports [443, 8445] only,
+	// and concurrent probing hit each (ip, port) exactly once per cycle.
+	targets := buildProbeTargets([]MonitoredNode{node})
+	require.Len(t, targets, 4)
+	assert.Equal(t, 443, targets[0].Port)
+	assert.Equal(t, 443, targets[1].Port)
+	assert.Equal(t, 8445, targets[2].Port)
+	assert.Equal(t, 8445, targets[3].Port)
+
+	calls := prober.probedTargets()
+	require.Len(t, calls, 12)
+	countsByPort := make(map[int]int)
+	for _, c := range calls {
+		countsByPort[c.Port]++
+	}
+	assert.Equal(t, map[int]int{443: 6, 8445: 6}, countsByPort)
+
+	evMu.Lock()
+	require.Len(t, events, 1)
+	assert.True(t, events[0].Degraded)
+	assert.Equal(t, 8445, events[0].Port)
+	evMu.Unlock()
+
+	// Recovery on 8445 emits recovery event and clears degradation.
+	prober.set("198.51.100.10", 8445, true, "tls 1.3 ok")
+	_, err = mon.RunOnce(context.Background(), []MonitoredNode{node})
+	require.NoError(t, err)
+	assert.False(t, mon.IsDegraded(10, "198.51.100.10"))
+	assert.Equal(t, 0, mon.ConsecutiveFailures(10, "198.51.100.10"))
+
+	evMu.Lock()
+	require.Len(t, events, 2)
+	assert.False(t, events[1].Degraded)
+	assert.Equal(t, 8445, events[1].Port)
+	evMu.Unlock()
+
+	// Verify IPv6 canonicalization + ResetTarget clears all ports for (nodeID, ip).
+	prober.set("2001:db8::10", 443, false, "timeout")
+	prober.set("2001:db8::10", 8445, false, "timeout")
+	for range 3 {
+		_, err = mon.RunOnce(context.Background(), []MonitoredNode{node})
+		require.NoError(t, err)
+	}
+	assert.True(t, mon.IsDegraded(10, "2001:db8::10"))
+	assert.True(t, mon.IsDegraded(10, "2001:0db8::10"))
+	mon.ResetTarget(10, "2001:db8::10")
+	assert.False(t, mon.IsDegraded(10, "2001:0db8::10"))
+	assert.Equal(t, 0, mon.ConsecutiveFailures(10, "2001:db8::10"))
+}
+
+func TestMonitor_ChainAwareZeroPortsTransitionsAndPruning(t *testing.T) {
+	t.Parallel()
+
+	prober := &portAwareFakeProber{}
+	prober.set("198.51.100.10", 443, false, "closed")
+	prober.set("198.51.100.10", 4443, false, "closed")
+	prober.set("198.51.100.20", 443, false, "closed")
+
+	mon, err := NewMonitor(MonitorConfig{
+		Prober:           prober,
+		FailureThreshold: 2,
+	})
+	require.NoError(t, err)
+
+	// Idle/transit-only node with ChainAware=true and empty Ports emits 0 targets and 0 probes.
+	idleNode1 := MonitoredNode{
+		ID:         1,
+		Name:       "transit-only",
+		PublicIPv4: "198.51.100.10",
+		Ports:      nil,
+		ChainAware: true,
+		Enabled:    true,
+	}
+	res, err := mon.RunOnce(context.Background(), []MonitoredNode{idleNode1})
+	require.NoError(t, err)
+	assert.Empty(t, res)
+	assert.Empty(t, prober.probedTargets())
+	assert.False(t, mon.IsDegraded(1, "198.51.100.10"))
+
+	// Activate both node 1 (ports 443, 4443) and node 2 (port 443) and drive both to degraded.
+	activeNode1 := MonitoredNode{
+		ID:         1,
+		Name:       "entry-1",
+		PublicIPv4: "198.51.100.10",
+		Ports:      []int{443, 4443},
+		ChainAware: true,
+		Enabled:    true,
+	}
+	activeNode2 := MonitoredNode{
+		ID:         2,
+		Name:       "entry-2",
+		PublicIPv4: "198.51.100.20",
+		Ports:      []int{443},
+		ChainAware: true,
+		Enabled:    true,
+	}
+	for range 2 {
+		_, err = mon.RunOnce(context.Background(), []MonitoredNode{activeNode1, activeNode2})
+		require.NoError(t, err)
+	}
+	require.True(t, mon.IsDegraded(1, "198.51.100.10"))
+	require.Equal(t, 2, mon.ConsecutiveFailures(1, "198.51.100.10"))
+	require.True(t, mon.IsDegraded(2, "198.51.100.20"))
+
+	// Port change on node 1 (443 removed, 4443 kept) via ReconcileTargets:
+	// 443 state is pruned, 4443 failure state stays intact, and node 2 is untouched.
+	retargetedNode1 := activeNode1
+	retargetedNode1.Ports = []int{4443}
+	mon.ReconcileTargets([]MonitoredNode{retargetedNode1})
+	assert.True(t, mon.IsDegraded(1, "198.51.100.10"))
+	assert.Equal(t, 2, mon.ConsecutiveFailures(1, "198.51.100.10"))
+	assert.True(t, mon.IsDegraded(2, "198.51.100.20"))
+
+	// Transition active -> idle/transit-only via CheckNode: node 1 cleared synchronously, node 2 untouched.
+	res, err = mon.CheckNode(context.Background(), idleNode1)
+	require.NoError(t, err)
+	assert.Empty(t, res)
+	assert.False(t, mon.IsDegraded(1, "198.51.100.10"))
+	assert.Equal(t, 0, mon.ConsecutiveFailures(1, "198.51.100.10"))
+	assert.True(t, mon.IsDegraded(2, "198.51.100.20"), "CheckNode for node 1 must not touch node 2")
+
+	// ResetNode clears node 2 completely.
+	mon.ResetNode(2)
+	assert.False(t, mon.IsDegraded(2, "198.51.100.20"))
+	assert.Equal(t, 0, mon.ConsecutiveFailures(2, "198.51.100.20"))
+}
+
+func TestMonitor_CancelledContextDoesNotPruneState(t *testing.T) {
+	t.Parallel()
+
+	prober := &portAwareFakeProber{}
+	prober.set("192.0.2.10", 443, false, "closed")
+	mon, err := NewMonitor(MonitorConfig{
+		Prober:           prober,
+		FailureThreshold: 1,
+	})
+	require.NoError(t, err)
+
+	_, err = mon.RunOnce(context.Background(), []MonitoredNode{{
+		ID:         1,
+		Name:       "relay-1",
+		PublicIPv4: "192.0.2.10",
+		Ports:      []int{443},
+		ChainAware: true,
+		Enabled:    true,
+	}})
+	require.NoError(t, err)
+	require.True(t, mon.IsDegraded(1, "192.0.2.10"))
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	_, err = mon.RunOnce(ctx, []MonitoredNode{{
+		ID:         1,
+		Name:       "relay-1",
+		PublicIPv4: "192.0.2.10",
+		Ports:      nil,
+		ChainAware: true,
+		Enabled:    true,
+	}})
+	require.NoError(t, err)
+	assert.True(t, mon.IsDegraded(1, "192.0.2.10"), "canceled context must not mutate failure state")
+}
+
+type blockingPortProber struct {
+	mu      sync.Mutex
+	results map[ipFailureKey]CheckResult
+	omitRes bool
+	started chan ProbeTarget
+	release chan struct{}
+}
+
+func (p *blockingPortProber) Probe(_ context.Context, target ProbeTarget) CheckResult {
+	if p.started != nil {
+		p.started <- target
+	}
+	if p.release != nil {
+		<-p.release
+	}
+	p.mu.Lock()
+	r, exists := p.results[ipFailureKey{nodeID: target.NodeID, ip: normalizeMonitorIP(target.IP), port: target.Port}]
+	omitPort := p.omitRes
+	p.mu.Unlock()
+	if !exists {
+		r = CheckResult{OK: false, Detail: "no stub configured"}
+	}
+	r.NodeID = target.NodeID
+	r.IP = target.IP
+	r.Family = target.Family
+	if !omitPort {
+		r.Port = target.Port
+	}
+	r.CheckedAt = time.Now().UTC()
+	return r
+}
+
+func TestMonitor_InFlightProbeFencedByReconcileAndReset(t *testing.T) {
+	t.Parallel()
+
+	t.Run("reconcile retires one port while keeping other port and node", func(t *testing.T) {
+		t.Parallel()
+
+		prober := &blockingPortProber{
+			started: make(chan ProbeTarget, 4),
+			release: make(chan struct{}),
+			results: map[ipFailureKey]CheckResult{
+				{nodeID: 1, ip: "198.51.100.10", port: 443}:  {OK: false, Detail: "443 failed"},
+				{nodeID: 1, ip: "198.51.100.10", port: 4443}: {OK: true, Detail: "4443 ok"},
+				{nodeID: 2, ip: "198.51.100.20", port: 443}:  {OK: false, Detail: "node2 failed"},
+			},
+		}
+		store := &memoryCheckStore{}
+		mon, err := NewMonitor(MonitorConfig{
+			Prober:           prober,
+			Store:            store,
+			FailureThreshold: 1,
+			Concurrency:      4,
+		})
+		require.NoError(t, err)
+
+		node1 := MonitoredNode{
+			ID: 1, Name: "entry-1", PublicIPv4: "198.51.100.10",
+			Ports: []int{443, 4443}, ChainAware: true, Enabled: true,
+		}
+		node2 := MonitoredNode{
+			ID: 2, Name: "entry-2", PublicIPv4: "198.51.100.20",
+			Ports: []int{443}, ChainAware: true, Enabled: true,
+		}
+
+		type runResult struct {
+			res []CheckResult
+			err error
+		}
+		doneCh := make(chan runResult, 1)
+		go func() {
+			res, rErr := mon.RunOnce(context.Background(), []MonitoredNode{node1, node2})
+			doneCh <- runResult{res: res, err: rErr}
+		}()
+
+		for range 3 {
+			<-prober.started
+		}
+
+		// Retire :443 on node 1 while keeping :4443 on node 1 (and leaving node 2 untouched).
+		node1Only4443 := node1
+		node1Only4443.Ports = []int{4443}
+		mon.ReconcileTargets([]MonitoredNode{node1Only4443})
+
+		close(prober.release)
+		got := <-doneCh
+		require.NoError(t, got.err)
+
+		assert.False(t, mon.IsDegraded(1, "198.51.100.10"))
+		assert.Equal(t, 0, mon.ConsecutiveFailures(1, "198.51.100.10"))
+		assert.True(t, mon.IsDegraded(2, "198.51.100.20"))
+		assert.Equal(t, 1, mon.ConsecutiveFailures(2, "198.51.100.20"))
+
+		persisted := store.all()
+		require.Len(t, persisted, 2, "retired (node 1, :443) must not persist")
+		require.Len(t, got.res, 2)
+		for _, r := range persisted {
+			assert.False(t, r.NodeID == 1 && r.Port == 443, "stale :443 check must not be persisted")
+		}
+	})
+
+	t.Run("reconcile idle then re-add before probe finishes stays fenced", func(t *testing.T) {
+		t.Parallel()
+
+		prober := &blockingPortProber{
+			started: make(chan ProbeTarget, 2),
+			release: make(chan struct{}),
+			results: map[ipFailureKey]CheckResult{
+				{nodeID: 1, ip: "198.51.100.10", port: 443}: {OK: false, Detail: "closed"},
+			},
+		}
+		store := &memoryCheckStore{}
+		mon, err := NewMonitor(MonitorConfig{
+			Prober:           prober,
+			Store:            store,
+			FailureThreshold: 1,
+		})
+		require.NoError(t, err)
+
+		active := MonitoredNode{
+			ID: 1, Name: "entry-1", PublicIPv4: "198.51.100.10",
+			Ports: []int{443}, ChainAware: true, Enabled: true,
+		}
+		idle := active
+		idle.Ports = nil
+
+		doneCh := make(chan []CheckResult, 1)
+		go func() {
+			res, rErr := mon.CheckNode(context.Background(), active)
+			assert.NoError(t, rErr)
+			doneCh <- res
+		}()
+
+		<-prober.started
+		mon.ReconcileTargets([]MonitoredNode{idle})
+		mon.ReconcileTargets([]MonitoredNode{active})
+		close(prober.release)
+
+		res := <-doneCh
+		assert.Empty(t, res)
+		assert.Empty(t, store.all())
+		assert.False(t, mon.IsDegraded(1, "198.51.100.10"))
+		assert.Equal(t, 0, mon.ConsecutiveFailures(1, "198.51.100.10"))
+	})
+
+	t.Run("ResetTarget fences only reset IP while other IP records", func(t *testing.T) {
+		t.Parallel()
+
+		prober := &blockingPortProber{
+			started: make(chan ProbeTarget, 4),
+			release: make(chan struct{}),
+			results: map[ipFailureKey]CheckResult{
+				{nodeID: 1, ip: "198.51.100.10", port: 443}: {OK: false, Detail: "v4 fail"},
+				{nodeID: 1, ip: "2001:db8::10", port: 443}:  {OK: false, Detail: "v6 fail"},
+			},
+		}
+		store := &memoryCheckStore{}
+		mon, err := NewMonitor(MonitorConfig{
+			Prober:           prober,
+			Store:            store,
+			FailureThreshold: 1,
+			Concurrency:      2,
+		})
+		require.NoError(t, err)
+
+		node := MonitoredNode{
+			ID: 1, Name: "dual-1", PublicIPv4: "198.51.100.10", PublicIPv6: "2001:0db8::10",
+			Ports: []int{443}, ChainAware: true, Enabled: true,
+		}
+
+		doneCh := make(chan []CheckResult, 1)
+		go func() {
+			res, rErr := mon.RunOnce(context.Background(), []MonitoredNode{node})
+			assert.NoError(t, rErr)
+			doneCh <- res
+		}()
+
+		<-prober.started
+		<-prober.started
+		mon.ResetTarget(1, "198.51.100.10")
+		close(prober.release)
+
+		res := <-doneCh
+		require.Len(t, res, 1)
+		assert.Equal(t, "2001:0db8::10", res[0].IP)
+		require.Len(t, store.all(), 1)
+		assert.False(t, mon.IsDegraded(1, "198.51.100.10"))
+		assert.Equal(t, 0, mon.ConsecutiveFailures(1, "198.51.100.10"))
+		assert.True(t, mon.IsDegraded(1, "2001:db8::10"))
+	})
+
+	t.Run("ResetNode fences reset node while other node records", func(t *testing.T) {
+		t.Parallel()
+
+		prober := &blockingPortProber{
+			started: make(chan ProbeTarget, 4),
+			release: make(chan struct{}),
+			results: map[ipFailureKey]CheckResult{
+				{nodeID: 1, ip: "198.51.100.10", port: 443}: {OK: false, Detail: "n1 fail"},
+				{nodeID: 2, ip: "198.51.100.20", port: 443}: {OK: false, Detail: "n2 fail"},
+			},
+		}
+		store := &memoryCheckStore{}
+		mon, err := NewMonitor(MonitorConfig{
+			Prober:           prober,
+			Store:            store,
+			FailureThreshold: 1,
+			Concurrency:      2,
+		})
+		require.NoError(t, err)
+
+		n1 := MonitoredNode{
+			ID: 1, Name: "n1", PublicIPv4: "198.51.100.10",
+			Ports: []int{443}, ChainAware: true, Enabled: true,
+		}
+		n2 := MonitoredNode{
+			ID: 2, Name: "n2", PublicIPv4: "198.51.100.20",
+			Ports: []int{443}, ChainAware: true, Enabled: true,
+		}
+
+		doneCh := make(chan []CheckResult, 1)
+		go func() {
+			res, rErr := mon.RunOnce(context.Background(), []MonitoredNode{n1, n2})
+			assert.NoError(t, rErr)
+			doneCh <- res
+		}()
+
+		<-prober.started
+		<-prober.started
+		mon.ResetNode(1)
+		close(prober.release)
+
+		res := <-doneCh
+		require.Len(t, res, 1)
+		assert.Equal(t, int64(2), res[0].NodeID)
+		require.Len(t, store.all(), 1)
+		assert.False(t, mon.IsDegraded(1, "198.51.100.10"))
+		assert.Equal(t, 0, mon.ConsecutiveFailures(1, "198.51.100.10"))
+		assert.True(t, mon.IsDegraded(2, "198.51.100.20"))
+	})
+}
+
+func TestMonitor_DegradationEventPortUsesResolvedPort(t *testing.T) {
+	t.Parallel()
+
+	prober := &blockingPortProber{
+		omitRes: true,
+		results: map[ipFailureKey]CheckResult{
+			{nodeID: 7, ip: "198.51.100.77", port: 4443}: {OK: false, Detail: "closed"},
+		},
+	}
+	var (
+		evMu   sync.Mutex
+		events []DegradationEvent
+	)
+	mon, err := NewMonitor(MonitorConfig{
+		Prober:           prober,
+		FailureThreshold: 1,
+		OnDegradation: func(_ context.Context, ev DegradationEvent) {
+			evMu.Lock()
+			events = append(events, ev)
+			evMu.Unlock()
+		},
+	})
+	require.NoError(t, err)
+
+	node := MonitoredNode{
+		ID: 7, Name: "node-7", PublicIPv4: "198.51.100.77",
+		Ports: []int{4443}, ChainAware: true, Enabled: true,
+	}
+	_, err = mon.RunOnce(context.Background(), []MonitoredNode{node})
+	require.NoError(t, err)
+
+	prober.mu.Lock()
+	prober.results[ipFailureKey{nodeID: 7, ip: "198.51.100.77", port: 4443}] = CheckResult{OK: true, Detail: "ok"}
+	prober.mu.Unlock()
+	_, err = mon.RunOnce(context.Background(), []MonitoredNode{node})
+	require.NoError(t, err)
+
+	evMu.Lock()
+	defer evMu.Unlock()
+	require.Len(t, events, 2)
+	assert.True(t, events[0].Degraded)
+	assert.Equal(t, 4443, events[0].Port)
+	assert.False(t, events[1].Degraded)
+	assert.Equal(t, 4443, events[1].Port)
+}

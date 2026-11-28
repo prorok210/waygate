@@ -1102,14 +1102,13 @@ func TestWaygatedEndToEndJourney(t *testing.T) {
 	require.Len(t, relaySyncResp.ConfigHash, 64)
 	require.NoError(t, app.Syncer().ReconcileCluster(appCtx), "ReconcileCluster")
 
-	// Verify BOTH mTLS agents received valid Xray configs: transit-v4 + client-v4 on exit, client-v4/v6 on relay.
+	// Verify BOTH mTLS agents received valid Xray configs: transit-v4 + client-v4/v6 on exit (ExitSNIMux), unified client on relay.
 	var exitCfg, relayCfg xray.Config
 	require.NoError(t, json.Unmarshal(exitAgent.runner.LastConfig(), &exitCfg), "parse exit Xray config")
 	require.NoError(t, json.Unmarshal(relayAgent.runner.LastConfig(), &relayCfg), "parse relay Xray config")
 	assertHasInbound(t, exitCfg, "transit-v4")
 	assertHasInbound(t, exitCfg, "client-v4")
-	assertHasInbound(t, relayCfg, "client-v4")
-	assertHasInbound(t, relayCfg, "client-v6")
+	assertHasInbound(t, relayCfg, "client")
 
 	// Verify last_config_hash persisted in SQLite.
 	storedExit, err := app.Store().GetNodeByID(appCtx, exitNode.ID)
@@ -1146,10 +1145,9 @@ func TestWaygatedEndToEndJourney(t *testing.T) {
 	aliceTransitEmail := xray.FormatChainUserEmail("alice/default", transitChain.ID)
 	assertAgentGRPCAdded(t, exitAgent.grpc, aliceDirectEmail, "client-v4")
 	assertAgentGRPCAdded(t, exitAgent.grpc, aliceDirectEmail, "client-v6")
-	assertAgentGRPCAdded(t, relayAgent.grpc, aliceTransitEmail, "client-v4")
-	assertAgentGRPCAdded(t, relayAgent.grpc, aliceTransitEmail, "client-v6")
+	assertAgentGRPCAdded(t, relayAgent.grpc, aliceTransitEmail, "client")
 	assert.Equal(t, 1, exitAgent.grpc.CountCalls("add", aliceDirectEmail, "client-v4"), "expected exactly 1 live AddUser on exit client-v4")
-	assert.Equal(t, 1, relayAgent.grpc.CountCalls("add", aliceTransitEmail, "client-v4"), "expected exactly 1 live AddUser on relay client-v4")
+	assert.Equal(t, 1, relayAgent.grpc.CountCalls("add", aliceTransitEmail, "client"), "expected exactly 1 live AddUser on relay client")
 	assertNoProtectedInboundTouched(t, exitAgent.grpc)
 	assertNoProtectedInboundTouched(t, relayAgent.grpc)
 
@@ -2046,9 +2044,9 @@ func TestWaygatedCloudDNSRotationAndZeroDeltaQuotasE2E(t *testing.T) {
 	carolDirectEmail := xray.FormatChainUserEmail("carol/default", directChainB.ID)
 	carolTransitEmail := xray.FormatChainUserEmail("carol/default", transitChainB.ID)
 	assertAgentGRPCAdded(t, exitAgent.grpc, bobDirectEmail, "client-v4")
-	assertAgentGRPCAdded(t, relayAgent.grpc, bobTransitEmail, "client-v4")
+	assertAgentGRPCAdded(t, relayAgent.grpc, bobTransitEmail, "client")
 	assertAgentGRPCAdded(t, exitAgent.grpc, carolDirectEmail, "client-v4")
-	assertAgentGRPCAdded(t, relayAgent.grpc, carolTransitEmail, "client-v4")
+	assertAgentGRPCAdded(t, relayAgent.grpc, carolTransitEmail, "client")
 
 	// Push bob over daily traffic limit -> CollectOnce transitions bob/default to "limited".
 	setClock(baseDay.Add(12*time.Hour + 5*time.Minute))
@@ -2108,7 +2106,7 @@ func TestWaygatedCloudDNSRotationAndZeroDeltaQuotasE2E(t *testing.T) {
 	require.NotNil(t, bobReset.LastResetAt)
 	assert.True(t, bobReset.LastResetAt.Equal(nextDay))
 	assertAgentGRPCAdded(t, exitAgent.grpc, bobDirectEmail, "client-v4")
-	assertAgentGRPCAdded(t, relayAgent.grpc, bobTransitEmail, "client-v4")
+	assertAgentGRPCAdded(t, relayAgent.grpc, bobTransitEmail, "client")
 
 	bobSubResp, bobSubBody := httpGet(t, subClient, fmt.Sprintf("%s/%s/%s?format=vless", subBase, subPrefix, bobSub.SubToken))
 	require.Equal(t, http.StatusOK, bobSubResp.StatusCode)
@@ -2534,7 +2532,7 @@ func TestWaygatedWaveBHardeningE2E(t *testing.T) {
 	stayTransitEmail := xray.FormatChainUserEmail("stay-active/default", transitChainW.ID)
 
 	assertAgentGRPCAdded(t, exitAgent.grpc, liveDirectEmail, "client-v4")
-	assertAgentGRPCAdded(t, relayAgent.grpc, liveTransitEmail, "client-v4")
+	assertAgentGRPCAdded(t, relayAgent.grpc, liveTransitEmail, "client")
 	assertAgentGRPCRemoved(t, exitAgent.grpc, disDirectEmail)
 	assertAgentGRPCRemoved(t, exitAgent.grpc, delDirectEmail)
 	assertAgentGRPCRemoved(t, relayAgent.grpc, disTransitEmail)
@@ -3597,12 +3595,12 @@ func TestWaveCVisionStandaloneAndMultiExitE2E(t *testing.T) {
 		foundChainRule := false
 		for _, rule := range exitCfg.Routing.Rules {
 			for _, tag := range rule.InboundTag {
-				if (tag == "client-v4" || tag == "client-v6") && rule.OutboundTag == wantOutbound {
+				if tag == "client" && rule.OutboundTag == wantOutbound {
 					foundChainRule = true
 				}
 			}
 		}
-		require.True(t, foundChainRule, "standalone node config missing client-v4/v6 routing rule -> %s: %+v", wantOutbound, exitCfg.Routing.Rules)
+		require.True(t, foundChainRule, "standalone node config missing client routing rule -> %s: %+v", wantOutbound, exitCfg.Routing.Rules)
 
 		// Verify subscription serves standalone gateway-backed chain endpoint for solo-alice.
 		subHTTP := &http.Client{Timeout: 5 * time.Second}
@@ -4187,4 +4185,272 @@ func TestWaygatedAlertsMutesAPIAndSecurityWebhookE2E(t *testing.T) {
 		_ = subResp.Body.Close()
 		assert.Equal(t, http.StatusNotFound, subResp.StatusCode, "sub listener must reject %s with 404", path)
 	}
+}
+
+func TestE2EChainAwareIPMonitor(t *testing.T) {
+	prober := &recordingPortProber{}
+	env := startWaveCTestEnv(t, false, WithIPProber(prober))
+
+	var out, errBuf bytes.Buffer
+	for _, nodeName := range []string{"e2e-entry", "e2e-transit", "e2e-idle"} {
+		require.Equal(t, 0, run([]string{
+			"pki", "issue-node", "--pki-dir", env.pkiDir, "--out-dir", env.nodeDir,
+			"--name", nodeName, "--ip", "127.0.0.1",
+		}, nil, &out, &errBuf, noEnv), "issue-node %s stderr=%s", nodeName, errBuf.String())
+	}
+
+	caCertPath := filepath.Join(env.pkiDir, "ca.crt")
+	entryAgent := startE2EAgent(
+		t, "node", caCertPath,
+		filepath.Join(env.nodeDir, "e2e-entry.crt"),
+		filepath.Join(env.nodeDir, "e2e-entry.key"),
+		env.probeSrv.Listener.Addr().String(), "0.20",
+	)
+	transitAgent := startE2EAgent(
+		t, "node", caCertPath,
+		filepath.Join(env.nodeDir, "e2e-transit.crt"),
+		filepath.Join(env.nodeDir, "e2e-transit.key"),
+		env.probeSrv.Listener.Addr().String(), "0.20",
+	)
+	idleAgent := startE2EAgent(
+		t, "node", caCertPath,
+		filepath.Join(env.nodeDir, "e2e-idle.crt"),
+		filepath.Join(env.nodeDir, "e2e-idle.key"),
+		env.probeSrv.Listener.Addr().String(), "0.20",
+	)
+
+	entryPriv, entryPub, entrySID := generateTestRealityKeyPair(t)
+	transitPriv, transitPub, transitSID := generateTestRealityKeyPair(t)
+	idlePriv, idlePub, idleSID := generateTestRealityKeyPair(t)
+
+	var entryNode, transitNode, idleNode server.NodeDTO
+	env.api.mustJSON(http.MethodPost, "/api/v1/nodes", map[string]any{
+		"name":                "e2e-entry",
+		"agent_addr":          entryAgent.addr,
+		"public_ipv4":         "198.51.100.71",
+		"reality_mode":        "self_steal",
+		"reality_sni":         "entry.example.com",
+		"cover_tls_port":      9443,
+		"exit_sni_mux":        true,
+		"direct_port":         8443,
+		"transit_port":        8444,
+		"reality_private_key": entryPriv,
+		"reality_public_key":  entryPub,
+		"reality_short_id":    entrySID,
+		"enabled":             true,
+	}, http.StatusCreated, &entryNode)
+
+	env.api.mustJSON(http.MethodPost, "/api/v1/nodes", map[string]any{
+		"name":                "e2e-transit",
+		"agent_addr":          transitAgent.addr,
+		"public_ipv4":         "198.51.100.72",
+		"reality_mode":        "self_steal",
+		"reality_sni":         "transit.example.com",
+		"cover_tls_port":      9443,
+		"exit_sni_mux":        true,
+		"direct_port":         8443,
+		"transit_port":        8444,
+		"reality_private_key": transitPriv,
+		"reality_public_key":  transitPub,
+		"reality_short_id":    transitSID,
+		"enabled":             true,
+	}, http.StatusCreated, &transitNode)
+
+	env.api.mustJSON(http.MethodPost, "/api/v1/nodes", map[string]any{
+		"name":                "e2e-idle",
+		"agent_addr":          idleAgent.addr,
+		"public_ipv4":         "198.51.100.73",
+		"reality_mode":        "self_steal",
+		"reality_sni":         "idle.example.com",
+		"cover_tls_port":      9443,
+		"direct_port":         8443,
+		"transit_port":        8444,
+		"reality_private_key": idlePriv,
+		"reality_public_key":  idlePub,
+		"reality_short_id":    idleSID,
+		"enabled":             true,
+	}, http.StatusCreated, &idleNode)
+
+	type ipCheckResp struct {
+		Items []server.IPCheckDTO `json:"items"`
+	}
+
+	// Scenario 5 (idle node without chains, plus disabled & blackhole chains):
+	// POST /api/v1/ip/checks/run returns 200 OK {"items": []} and executes 0 probes.
+	prober.resetCalls()
+	var rawIdle string
+	rawBytes := env.api.mustJSON(http.MethodPost, "/api/v1/ip/checks/run", map[string]any{"node_id": idleNode.ID}, http.StatusOK, nil)
+	rawIdle = string(rawBytes)
+	assert.Contains(t, rawIdle, `"items":[]`)
+	assert.Empty(t, prober.snapshotCalls())
+
+	var disabledChain, blackholeChain server.ChainDTO
+	env.api.mustJSON(http.MethodPost, "/api/v1/chains", map[string]any{
+		"name":        "disabled-idle-chain",
+		"entry_port":  0,
+		"egress_mode": "direct",
+		"enabled":     false,
+		"hops":        []map[string]any{{"hop_order": 0, "node_id": idleNode.ID, "transit_family": "ipv4"}},
+	}, http.StatusCreated, &disabledChain)
+	env.api.mustJSON(http.MethodPost, "/api/v1/chains", map[string]any{
+		"name":        "blackhole-idle-chain",
+		"entry_port":  4443,
+		"egress_mode": "blackhole",
+		"enabled":     true,
+		"hops":        []map[string]any{{"hop_order": 0, "node_id": idleNode.ID, "transit_family": "ipv4"}},
+	}, http.StatusCreated, &blackholeChain)
+
+	var idleCheckRes ipCheckResp
+	env.api.mustJSON(http.MethodPost, "/api/v1/ip/checks/run", map[string]any{"node_id": idleNode.ID}, http.StatusOK, &idleCheckRes)
+	assert.Empty(t, idleCheckRes.Items)
+	assert.Empty(t, prober.snapshotCalls())
+
+	// Scenarios 1, 3, 4:
+	// Create active chain entry=entryNode (exit_sni_mux=true, entry_port=0) -> transitNode (exit_sni_mux=true, hop_order=1).
+	var mainChain server.ChainDTO
+	env.api.mustJSON(http.MethodPost, "/api/v1/chains", map[string]any{
+		"name":        "entry-to-transit",
+		"entry_port":  0,
+		"egress_mode": "direct",
+		"enabled":     true,
+		"hops": []map[string]any{
+			{"hop_order": 0, "node_id": entryNode.ID, "transit_family": "ipv4"},
+			{"hop_order": 1, "node_id": transitNode.ID, "transit_family": "ipv4"},
+		},
+	}, http.StatusCreated, &mainChain)
+
+	// Scenario 4: Transit-only node with exit_sni_mux=true yields 0 targets, 200 {"items": []}, never probes 8444/8443/443, never degraded.
+	prober.resetCalls()
+	prober.setFail(transitNode.PublicIPv4, 443, true)
+	prober.setFail(transitNode.PublicIPv4, 8443, true)
+	prober.setFail(transitNode.PublicIPv4, 8444, true)
+	for range 3 {
+		var transitResp ipCheckResp
+		raw := env.api.mustJSON(http.MethodPost, "/api/v1/ip/checks/run", map[string]any{"node_id": transitNode.ID}, http.StatusOK, &transitResp)
+		assert.Contains(t, string(raw), `"items":[]`)
+		assert.Empty(t, transitResp.Items)
+	}
+	assert.Empty(t, prober.snapshotCalls(), "transit-only node must never be probed on 8444, 8443, or 443")
+	assert.False(t, env.app.IPMonitor().IsDegraded(transitNode.ID, transitNode.PublicIPv4))
+
+	// Scenario 1 & 3: Entry node with exit_sni_mux=true probes public :443, NOT DirectPort 8443.
+	prober.resetCalls()
+	prober.setFail(entryNode.PublicIPv4, 443, false)
+	var entryResp ipCheckResp
+	env.api.mustJSON(http.MethodPost, "/api/v1/ip/checks/run", map[string]any{"node_id": entryNode.ID}, http.StatusOK, &entryResp)
+	require.Len(t, entryResp.Items, 1)
+	assert.Equal(t, 443, entryResp.Items[0].Port)
+	assert.True(t, entryResp.Items[0].OK)
+	calls := prober.snapshotCalls()
+	require.Len(t, calls, 1)
+	assert.Equal(t, 443, calls[0].Port)
+
+	// Scenario 2 & 6 (idle -> active -> port change -> multi-port isolation -> active -> idle):
+	// Activate idleNode on :443, drive it to degraded (3 failures), then change entry_port 443 -> 4443.
+	var dynamicChain server.ChainDTO
+	env.api.mustJSON(http.MethodPost, "/api/v1/chains", map[string]any{
+		"name":        "dynamic-entry",
+		"entry_port":  0,
+		"egress_mode": "direct",
+		"enabled":     true,
+		"hops":        []map[string]any{{"hop_order": 0, "node_id": idleNode.ID, "transit_family": "ipv4"}},
+	}, http.StatusCreated, &dynamicChain)
+
+	prober.resetCalls()
+	prober.setFail(idleNode.PublicIPv4, 443, true)
+	for range 3 {
+		var dynResp ipCheckResp
+		env.api.mustJSON(http.MethodPost, "/api/v1/ip/checks/run", map[string]any{"node_id": idleNode.ID}, http.StatusOK, &dynResp)
+		require.Len(t, dynResp.Items, 1)
+		assert.Equal(t, 443, dynResp.Items[0].Port)
+		assert.False(t, dynResp.Items[0].OK)
+	}
+	require.True(t, env.app.IPMonitor().IsDegraded(idleNode.ID, idleNode.PublicIPv4))
+	require.Equal(t, 3, env.app.IPMonitor().ConsecutiveFailures(idleNode.ID, idleNode.PublicIPv4))
+
+	// Update chain entry_port 0 -> 4443: retired :443 state is pruned synchronously, now probes :4443!
+	env.api.mustJSON(http.MethodPatch, fmt.Sprintf("/api/v1/chains/%d", dynamicChain.ID), map[string]any{
+		"entry_port": 4443,
+	}, http.StatusOK, &dynamicChain)
+	assert.False(t, env.app.IPMonitor().IsDegraded(idleNode.ID, idleNode.PublicIPv4), "port change 443->4443 must prune retired :443 degraded state synchronously")
+	assert.Equal(t, 0, env.app.IPMonitor().ConsecutiveFailures(idleNode.ID, idleNode.PublicIPv4))
+
+	prober.resetCalls()
+	prober.setFail(idleNode.PublicIPv4, 4443, false)
+	var customPortResp ipCheckResp
+	env.api.mustJSON(http.MethodPost, "/api/v1/ip/checks/run", map[string]any{"node_id": idleNode.ID}, http.StatusOK, &customPortResp)
+	require.Len(t, customPortResp.Items, 1)
+	assert.Equal(t, 4443, customPortResp.Items[0].Port)
+	assert.True(t, customPortResp.Items[0].OK)
+	calls = prober.snapshotCalls()
+	require.Len(t, calls, 1)
+	assert.Equal(t, 4443, calls[0].Port)
+
+	// Multi-port isolation + active -> idle synchronous reset:
+	// Add a second active chain on idleNode (:8445 failing) while :4443 passes -> :8445 degrades independently.
+	var secondChain server.ChainDTO
+	env.api.mustJSON(http.MethodPost, "/api/v1/chains", map[string]any{
+		"name":        "dynamic-entry-8445",
+		"entry_port":  8445,
+		"egress_mode": "direct",
+		"enabled":     true,
+		"hops":        []map[string]any{{"hop_order": 0, "node_id": idleNode.ID, "transit_family": "ipv4"}},
+	}, http.StatusCreated, &secondChain)
+
+	prober.setFail(idleNode.PublicIPv4, 8445, true)
+	for range 3 {
+		var multiResp ipCheckResp
+		env.api.mustJSON(http.MethodPost, "/api/v1/ip/checks/run", map[string]any{"node_id": idleNode.ID}, http.StatusOK, &multiResp)
+		require.Len(t, multiResp.Items, 2)
+		assert.NotEqual(t, multiResp.Items[0].ID, multiResp.Items[1].ID)
+	}
+	require.True(t, env.app.IPMonitor().IsDegraded(idleNode.ID, idleNode.PublicIPv4))
+	require.Equal(t, 3, env.app.IPMonitor().ConsecutiveFailures(idleNode.ID, idleNode.PublicIPv4))
+
+	// Delete secondChain -> :8445 state cleared synchronously; delete dynamicChain -> idleNode has 0 targets.
+	env.api.mustJSON(http.MethodDelete, fmt.Sprintf("/api/v1/chains/%d", secondChain.ID), nil, http.StatusOK, nil)
+	assert.False(t, env.app.IPMonitor().IsDegraded(idleNode.ID, idleNode.PublicIPv4))
+	assert.Equal(t, 0, env.app.IPMonitor().ConsecutiveFailures(idleNode.ID, idleNode.PublicIPv4))
+
+	// Re-degrade dynamicChain (:4443), then transition active -> transit-only via PATCH hops!
+	prober.setFail(idleNode.PublicIPv4, 4443, true)
+	for range 3 {
+		env.api.mustJSON(http.MethodPost, "/api/v1/ip/checks/run", map[string]any{"node_id": idleNode.ID}, http.StatusOK, nil)
+	}
+	require.True(t, env.app.IPMonitor().IsDegraded(idleNode.ID, idleNode.PublicIPv4))
+
+	env.api.mustJSON(http.MethodPatch, fmt.Sprintf("/api/v1/chains/%d", dynamicChain.ID), map[string]any{
+		"hops": []map[string]any{
+			{"hop_order": 0, "node_id": entryNode.ID, "transit_family": "ipv4"},
+			{"hop_order": 1, "node_id": idleNode.ID, "transit_family": "ipv4"},
+		},
+	}, http.StatusOK, &dynamicChain)
+	assert.False(t, env.app.IPMonitor().IsDegraded(idleNode.ID, idleNode.PublicIPv4), "active -> transit-only must reset degraded flag synchronously")
+	assert.Equal(t, 0, env.app.IPMonitor().ConsecutiveFailures(idleNode.ID, idleNode.PublicIPv4))
+
+	// Global RunOnce via POST /api/v1/ip/checks/run {} probes ONLY entryNode (on 443 and 4443), zero probes for transitNode or idleNode.
+	prober.resetCalls()
+	var globalResp ipCheckResp
+	env.api.mustJSON(http.MethodPost, "/api/v1/ip/checks/run", map[string]any{}, http.StatusOK, &globalResp)
+	require.Len(t, globalResp.Items, 2)
+	for _, item := range globalResp.Items {
+		assert.Equal(t, entryNode.ID, item.NodeID)
+	}
+	for _, c := range prober.snapshotCalls() {
+		assert.Equal(t, entryNode.ID, c.NodeID)
+		assert.NotEqual(t, 8443, c.Port)
+		assert.NotEqual(t, 8444, c.Port)
+	}
+
+	// Verify App.listMonitoredNodes (used by periodic IPMonitor.Run) produces identical chain-aware targets.
+	monitored, lErr := env.app.listMonitoredNodes(env.appCtx)
+	require.NoError(t, lErr)
+	portsByNode := make(map[int64][]int, len(monitored))
+	for _, mn := range monitored {
+		assert.True(t, mn.ChainAware)
+		portsByNode[mn.ID] = mn.Ports
+	}
+	assert.Equal(t, []int{443, 4443}, portsByNode[entryNode.ID])
+	assert.Empty(t, portsByNode[transitNode.ID])
+	assert.Empty(t, portsByNode[idleNode.ID])
 }

@@ -1183,3 +1183,128 @@ func TestTelegramBuildChainDetailPolymorphicHops(t *testing.T) {
 		HopOrder: 2, Kind: store.ChainHopKindNode, NodeID: &n2.ID, NodeName: "exit-tg", TransitFamily: xray.TransitFamilyIPv6,
 	}, detail.Hops[2])
 }
+
+func TestProbeChainWG0TCPModeAndCompatibility(t *testing.T) {
+	ctx := context.Background()
+
+	var (
+		mu          sync.Mutex
+		transitReqs []proto.ProbeTransitRequest
+		probeMode   = "ok"
+	)
+	factory := &scriptedAgentFactory{
+		probeTransitFn: func(_ context.Context, _ store.Node, req proto.ProbeTransitRequest) (*proto.ProbeTransitResponse, error) {
+			mu.Lock()
+			transitReqs = append(transitReqs, req)
+			mode := probeMode
+			mu.Unlock()
+			switch mode {
+			case "closed":
+				return &proto.ProbeTransitResponse{OK: false, RTTMs: 2, Error: "dial tcp 10.250.0.2:8444: connection refused"}, nil
+			case "old_agent_400":
+				return nil, &proto.APIError{StatusCode: http.StatusBadRequest, Code: "invalid_json", Message: "proto: invalid JSON payload"}
+			case "nil_resp":
+				return nil, nil
+			default:
+				return &proto.ProbeTransitResponse{OK: true, RTTMs: 9}, nil
+			}
+		},
+	}
+
+	st, box, _, chSvc := newTestSyncerAndAdapters(t, factory, &sync.Mutex{})
+	n1 := seedTestAdapterNode(t, st, box, "node-1", "127.0.0.1:19401", "198.51.100.1", "10.250.0.1")
+	n2 := seedTestAdapterNode(t, st, box, "node-2", "127.0.0.1:19402", "198.51.100.2", "10.250.0.2")
+
+	ch, err := chSvc.CreateChain(ctx, "admin", &store.Chain{
+		Name:       "wg0-tcp-probe",
+		EntryPort:  8445,
+		EgressMode: xray.ChainModeDirect,
+		Enabled:    true,
+		Hops: []store.ChainHop{
+			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &n1.ID, TransitFamily: xray.TransitFamilyIPv4},
+			{HopOrder: 1, Kind: store.ChainHopKindNode, NodeID: &n2.ID, TransitFamily: xray.TransitFamilyWG0},
+		},
+	})
+	require.NoError(t, err)
+
+	// 1. Reachable wg0 transit probes with Mode="tcp", empty SNI, Skipped=false.
+	resOK, err := chSvc.ProbeChain(ctx, "admin", ch.ID, "")
+	require.NoError(t, err)
+	assert.True(t, resOK.OK)
+	require.Len(t, resOK.Hops, 1)
+	assert.True(t, resOK.Hops[0].OK)
+	assert.False(t, resOK.Hops[0].Skipped)
+	assert.Equal(t, int64(9), resOK.Hops[0].RTTMs)
+	assert.Equal(t, "10.250.0.2:8444", resOK.Hops[0].Target)
+
+	mu.Lock()
+	require.Len(t, transitReqs, 1)
+	assert.Equal(t, proto.TransitProbeModeTCP, transitReqs[0].Mode)
+	assert.Equal(t, "10.250.0.2", transitReqs[0].TargetIP)
+	assert.Equal(t, 8444, transitReqs[0].Port)
+	assert.Empty(t, transitReqs[0].SNI)
+	mu.Unlock()
+
+	// 2. Closed port / refused returns OK=false, Skipped=false with sanitized error.
+	mu.Lock()
+	probeMode = "closed"
+	mu.Unlock()
+	resClosed, err := chSvc.ProbeChain(ctx, "admin", ch.ID, "")
+	require.NoError(t, err)
+	assert.False(t, resClosed.OK)
+	require.Len(t, resClosed.Hops, 1)
+	assert.False(t, resClosed.Hops[0].OK)
+	assert.False(t, resClosed.Hops[0].Skipped)
+	assert.Contains(t, resClosed.Hops[0].Error, "connection refused")
+
+	// 3. Old-agent HTTP 400 error returns OK=false, Skipped=false with sanitized error and no panic.
+	mu.Lock()
+	probeMode = "old_agent_400"
+	mu.Unlock()
+	resOldAgent, err := chSvc.ProbeChain(ctx, "admin", ch.ID, "")
+	require.NoError(t, err)
+	assert.False(t, resOldAgent.OK)
+	require.Len(t, resOldAgent.Hops, 1)
+	assert.False(t, resOldAgent.Hops[0].OK)
+	assert.False(t, resOldAgent.Hops[0].Skipped)
+	assert.Contains(t, resOldAgent.Hops[0].Error, "HTTP 400")
+
+	// 4. Nil response with nil error guards against nil pointer dereference.
+	mu.Lock()
+	probeMode = "nil_resp"
+	mu.Unlock()
+	resNil, err := chSvc.ProbeChain(ctx, "admin", ch.ID, "")
+	require.NoError(t, err)
+	assert.False(t, resNil.OK)
+	require.Len(t, resNil.Hops, 1)
+	assert.False(t, resNil.Hops[0].OK)
+	assert.False(t, resNil.Hops[0].Skipped)
+	assert.Equal(t, "probe returned empty response", resNil.Hops[0].Error)
+
+	// 5. Missing wg_ip fails closed without calling agent RPC.
+	nNoWG := seedTestAdapterNode(t, st, box, "node-no-wg", "127.0.0.1:19403", "198.51.100.3", "")
+	chNoWG, err := chSvc.CreateChain(ctx, "admin", &store.Chain{
+		Name:       "wg0-missing-ip",
+		EntryPort:  8446,
+		EgressMode: xray.ChainModeDirect,
+		Enabled:    false,
+		Hops: []store.ChainHop{
+			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &n1.ID, TransitFamily: xray.TransitFamilyIPv4},
+			{HopOrder: 1, Kind: store.ChainHopKindNode, NodeID: &nNoWG.ID, TransitFamily: xray.TransitFamilyWG0},
+		},
+	})
+	require.NoError(t, err)
+	mu.Lock()
+	reqsBefore := len(transitReqs)
+	mu.Unlock()
+	resMissing, err := chSvc.ProbeChain(ctx, "admin", chNoWG.ID, "")
+	require.NoError(t, err)
+	assert.False(t, resMissing.OK)
+	require.Len(t, resMissing.Hops, 1)
+	assert.False(t, resMissing.Hops[0].OK)
+	assert.False(t, resMissing.Hops[0].Skipped)
+	assert.Contains(t, resMissing.Hops[0].Error, "has no wg_ip")
+	mu.Lock()
+	assert.Len(t, transitReqs, reqsBefore)
+	mu.Unlock()
+}

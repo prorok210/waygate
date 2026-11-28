@@ -34,8 +34,10 @@ import (
 	"github.com/prorok210/waygate/internal/crypto"
 	"github.com/prorok210/waygate/internal/ipmgmt"
 	"github.com/prorok210/waygate/internal/metrics"
+	"github.com/prorok210/waygate/internal/notify"
 	"github.com/prorok210/waygate/internal/pki"
 	"github.com/prorok210/waygate/internal/proto"
+	"github.com/prorok210/waygate/internal/server"
 	"github.com/prorok210/waygate/internal/store"
 	clustersync "github.com/prorok210/waygate/internal/sync"
 	"github.com/prorok210/waygate/internal/xray"
@@ -1532,4 +1534,348 @@ func TestAppLoadsProvidersDirAndResolvesPlugins(t *testing.T) {
 	}
 	_, err = NewApp(&badCfg, WithListeners(badAdminLn, badSubLn))
 	require.Error(t, err)
+}
+
+type recordingPortProber struct {
+	mu      sync.Mutex
+	calls   []ipmgmt.ProbeTarget
+	failSet map[string]bool // key: fmt.Sprintf("%s:%d", ip, port)
+}
+
+func (p *recordingPortProber) setFail(ip string, port int, fail bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.failSet == nil {
+		p.failSet = make(map[string]bool)
+	}
+	p.failSet[fmt.Sprintf("%s:%d", ip, port)] = fail
+}
+
+func (p *recordingPortProber) Probe(_ context.Context, target ipmgmt.ProbeTarget) ipmgmt.CheckResult {
+	p.mu.Lock()
+	p.calls = append(p.calls, target)
+	fail := p.failSet[fmt.Sprintf("%s:%d", target.IP, target.Port)]
+	p.mu.Unlock()
+
+	res := ipmgmt.CheckResult{
+		NodeID:    target.NodeID,
+		IP:        target.IP,
+		Family:    target.Family,
+		Port:      target.Port,
+		OK:        !fail,
+		RTTMs:     7,
+		Detail:    "tls 1.3 ok",
+		CheckedAt: time.Now().UTC(),
+	}
+	if fail {
+		res.Detail = "connection refused"
+	}
+	return res
+}
+
+func (p *recordingPortProber) snapshotCalls() []ipmgmt.ProbeTarget {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	out := make([]ipmgmt.ProbeTarget, len(p.calls))
+	copy(out, p.calls)
+	return out
+}
+
+func (p *recordingPortProber) resetCalls() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.calls = nil
+}
+
+func TestResolveNodeProbePortsAndToMonitoredNodeWithChains(t *testing.T) {
+	t.Parallel()
+
+	node1 := int64(1)
+	node2 := int64(2)
+	gwID := int64(9)
+
+	chains := []store.Chain{
+		// Entry on node1 with entry_port 0 -> 443.
+		{
+			ID: 1, Name: "c-entry-default", EntryPort: 0, EgressMode: xray.ChainModeDirect, Enabled: true,
+			Hops: []store.ChainHop{{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &node1}},
+		},
+		// Entry on node1 with custom port 4443 and node2 as transit hop 1.
+		{
+			ID: 2, Name: "c-entry-4443", EntryPort: 4443, EgressMode: xray.ChainModeDirect, Enabled: true,
+			Hops: []store.ChainHop{
+				{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &node1},
+				{HopOrder: 1, Kind: store.ChainHopKindNode, NodeID: &node2},
+			},
+		},
+		// Duplicate default port 443 and custom port 8445 on node1.
+		{
+			ID: 3, Name: "c-entry-dup", EntryPort: 0, EgressMode: xray.ChainModeGateway, GatewayID: &gwID, Enabled: true,
+			Hops: []store.ChainHop{
+				{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &node1},
+				{HopOrder: 1, Kind: store.ChainHopKindGateway, GatewayID: &gwID},
+			},
+		},
+		{
+			ID: 4, Name: "c-entry-8445", EntryPort: 8445, EgressMode: xray.ChainModeDirect, Enabled: true,
+			Hops: []store.ChainHop{{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &node1}},
+		},
+		// Disabled chain on node2 must be ignored.
+		{
+			ID: 5, Name: "c-disabled", EntryPort: 5443, EgressMode: xray.ChainModeDirect, Enabled: false,
+			Hops: []store.ChainHop{{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &node2}},
+		},
+		// Blackhole chain on node2 must be ignored.
+		{
+			ID: 6, Name: "c-blackhole", EntryPort: 6443, EgressMode: xray.ChainModeBlackhole, Enabled: true,
+			Hops: []store.ChainHop{{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &node2}},
+		},
+	}
+
+	assert.Equal(t, []int{443, 4443, 8445}, ResolveNodeProbePorts(node1, chains))
+	assert.Nil(t, ResolveNodeProbePorts(node2, chains), "transit-only / disabled / blackhole chains must yield nil")
+	assert.Nil(t, ResolveNodeProbePorts(999, chains), "idle node with no chains must yield nil")
+
+	sniMuxEntry := store.Node{
+		ID:         node1,
+		Name:       "entry-sni-mux",
+		PublicIPv4: "198.51.100.10",
+		PublicIPv6: "2001:db8::10",
+		DirectPort: 8443,
+		ExitSNIMux: true,
+		RealitySNI: "entry.example.com",
+		Enabled:    false,
+	}
+	mon := toMonitoredNodeWithChains(sniMuxEntry, chains[:1], false)
+	assert.True(t, mon.ChainAware)
+	assert.Equal(t, []int{443}, mon.Ports, "exit_sni_mux entry_port=0 must probe public 443, never 8443")
+	assert.False(t, mon.Enabled)
+
+	forced := toMonitoredNodeWithChains(sniMuxEntry, chains[:1], true)
+	assert.True(t, forced.Enabled)
+}
+
+func TestChainAwareIPMonitorAndRunChecksIntegration(t *testing.T) {
+	ctx := context.Background()
+	factory := &scriptedAgentFactory{}
+	var recMu sync.Mutex
+	st, box, _, chSvc := newTestSyncerAndAdapters(t, factory, &recMu)
+
+	nEntry := seedTestAdapterNode(t, st, box, "entry-1", "127.0.0.1:19501", "198.51.100.11", "10.250.0.11")
+	nEntry.ExitSNIMux = true
+	require.NoError(t, st.UpdateNode(ctx, nEntry))
+	nTransit := seedTestAdapterNode(t, st, box, "transit-1", "127.0.0.1:19502", "198.51.100.12", "10.250.0.12")
+	nTransit.ExitSNIMux = true
+	require.NoError(t, st.UpdateNode(ctx, nTransit))
+	nIdle := seedTestAdapterNode(t, st, box, "idle-1", "127.0.0.1:19503", "198.51.100.13", "10.250.0.13")
+
+	prober := &recordingPortProber{}
+	prober.setFail("198.51.100.11", 443, true)
+	prober.setFail("198.51.100.11", 4443, false)
+
+	mon, err := ipmgmt.NewMonitor(ipmgmt.MonitorConfig{
+		Prober:           prober,
+		Store:            &ipCheckStoreAdapter{store: st},
+		FailureThreshold: 3,
+	})
+	require.NoError(t, err)
+
+	listMonitored := func(listCtx context.Context) ([]ipmgmt.MonitoredNode, error) {
+		nodes, lErr := st.ListNodes(listCtx, store.NodeFilter{})
+		if lErr != nil {
+			return nil, lErr
+		}
+		chains, cErr := st.ListChains(listCtx)
+		if cErr != nil {
+			return nil, cErr
+		}
+		out := make([]ipmgmt.MonitoredNode, 0, len(nodes))
+		for _, n := range nodes {
+			out = append(out, toMonitoredNodeWithChains(n, chains, false))
+		}
+		return out, nil
+	}
+
+	chSvc.onChainsChanged = func(hookCtx context.Context) {
+		nodes, lErr := listMonitored(hookCtx)
+		require.NoError(t, lErr)
+		mon.ReconcileTargets(nodes)
+	}
+
+	ipSvc := &ipServiceAdapter{
+		store:   st,
+		box:     box,
+		monitor: mon,
+	}
+
+	// Create two active chains on nEntry (entry_port 0 -> :443, entry_port 4443 -> :4443), with nTransit as hop 1.
+	ch443, err := chSvc.CreateChain(ctx, "admin", &store.Chain{
+		Name: "entry-443", EntryPort: 0, EgressMode: xray.ChainModeDirect, Enabled: true,
+		Hops: []store.ChainHop{
+			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &nEntry.ID, TransitFamily: "ipv4"},
+			{HopOrder: 1, Kind: store.ChainHopKindNode, NodeID: &nTransit.ID, TransitFamily: "ipv4"},
+		},
+	})
+	require.NoError(t, err)
+	ch4443, err := chSvc.CreateChain(ctx, "admin", &store.Chain{
+		Name: "entry-4443", EntryPort: 4443, EgressMode: xray.ChainModeDirect, Enabled: true,
+		Hops: []store.ChainHop{
+			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &nEntry.ID, TransitFamily: "ipv4"},
+		},
+	})
+	require.NoError(t, err)
+
+	// 1. RunChecks on transit-only and idle nodes returns empty slice and emits 0 probes.
+	transitChecks, err := ipSvc.RunChecks(ctx, nTransit.ID)
+	require.NoError(t, err)
+	assert.Empty(t, transitChecks)
+	idleChecks, err := ipSvc.RunChecks(ctx, nIdle.ID)
+	require.NoError(t, err)
+	assert.Empty(t, idleChecks)
+	assert.Empty(t, prober.snapshotCalls(), "transit-only and idle nodes must not be probed")
+
+	// 2. RunChecks(0) probes only nEntry on [443, 4443] (never 8443 or 8444), returning distinct DB IDs!
+	for range 3 {
+		allChecks, runErr := ipSvc.RunChecks(ctx, 0)
+		require.NoError(t, runErr)
+		require.Len(t, allChecks, 2)
+		assert.Equal(t, 443, allChecks[0].Port)
+		assert.Equal(t, 4443, allChecks[1].Port)
+		assert.NotZero(t, allChecks[0].ID)
+		assert.NotZero(t, allChecks[1].ID)
+		assert.NotEqual(t, allChecks[0].ID, allChecks[1].ID, "multi-port checks on same IP must resolve distinct DB IDs")
+		assert.False(t, allChecks[0].OK)
+		assert.True(t, allChecks[1].OK)
+	}
+	assert.True(t, mon.IsDegraded(nEntry.ID, nEntry.PublicIPv4))
+	assert.Equal(t, 3, mon.ConsecutiveFailures(nEntry.ID, nEntry.PublicIPv4))
+
+	// Both Telegram IP health helpers must detect the active :443 failure even though :4443 was written after :443 and passed.
+	tgProv := &telegramStatusProvider{store: st}
+	assert.False(t, tgProv.isNodeIPHealthy(ctx, *nEntry))
+	assert.False(t, tgIsNodeIPHealthy(ctx, st, *nEntry))
+	assert.True(t, tgProv.isNodeIPHealthy(ctx, *nTransit))
+	assert.True(t, tgIsNodeIPHealthy(ctx, st, *nTransit))
+
+	// 3. Delete ch443 -> synchronous onChainsChanged prunes :443 failure while preserving :4443!
+	require.NoError(t, chSvc.DeleteChain(ctx, "admin", ch443.ID))
+	assert.False(t, mon.IsDegraded(nEntry.ID, nEntry.PublicIPv4), "deleting failing :443 chain must clear degradation synchronously")
+	assert.Equal(t, 0, mon.ConsecutiveFailures(nEntry.ID, nEntry.PublicIPv4))
+	// Telegram helpers ignore the historical :443 failure because only :4443 is active now.
+	assert.True(t, tgProv.isNodeIPHealthy(ctx, *nEntry))
+	assert.True(t, tgIsNodeIPHealthy(ctx, st, *nEntry))
+
+	// Re-enabling :443 and passing a check on :443 makes newest row per (ip, family, port) healthy
+	// even with older :443 failures present in history.
+	ch443Again, err := chSvc.CreateChain(ctx, "admin", &store.Chain{
+		Name: "entry-443-recovered", EntryPort: 0, EgressMode: xray.ChainModeDirect, Enabled: true,
+		Hops: []store.ChainHop{{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &nEntry.ID, TransitFamily: xray.TransitFamilyIPv4}},
+	})
+	require.NoError(t, err)
+	assert.False(t, tgProv.isNodeIPHealthy(ctx, *nEntry), "re-added :443 sees latest :443 failure until checked again")
+	prober.setFail("198.51.100.11", 443, false)
+	_, err = ipSvc.RunChecks(ctx, nEntry.ID)
+	require.NoError(t, err)
+	assert.True(t, tgProv.isNodeIPHealthy(ctx, *nEntry))
+	assert.True(t, tgIsNodeIPHealthy(ctx, st, *nEntry))
+	require.NoError(t, chSvc.DeleteChain(ctx, "admin", ch443Again.ID))
+
+	// 4. Failed ReconcileCluster clean rollback must NOT wipe active failure state.
+	prober.setFail("198.51.100.11", 4443, true)
+	for range 3 {
+		_, err = ipSvc.RunChecks(ctx, nEntry.ID)
+		require.NoError(t, err)
+	}
+	require.True(t, mon.IsDegraded(nEntry.ID, nEntry.PublicIPv4))
+
+	var failOnce atomic.Bool
+	failOnce.Store(true)
+	factory.applyFn = func(_ context.Context, _ store.Node, _ *proto.ApplyConfigRequest, _ int) error {
+		if failOnce.CompareAndSwap(true, false) {
+			return errors.New("simulated apply failure")
+		}
+		return nil
+	}
+	err = chSvc.DeleteChain(ctx, "admin", ch4443.ID)
+	require.ErrorIs(t, err, server.ErrChainReconcileFailed)
+	assert.True(t, mon.IsDegraded(nEntry.ID, nEntry.PublicIPv4), "clean rollback must preserve failure state")
+
+	// 5. Successful delete transitions nEntry active -> idle and clears monitor state synchronously.
+	factory.applyFn = nil
+	require.NoError(t, chSvc.DeleteChain(ctx, "admin", ch4443.ID))
+	assert.False(t, mon.IsDegraded(nEntry.ID, nEntry.PublicIPv4))
+	assert.Equal(t, 0, mon.ConsecutiveFailures(nEntry.ID, nEntry.PublicIPv4))
+	assert.True(t, tgProv.isNodeIPHealthy(ctx, *nEntry))
+	assert.True(t, tgIsNodeIPHealthy(ctx, st, *nEntry))
+}
+
+func TestTelegramControlProvider_ToggleChainReconcilesIPMonitor(t *testing.T) {
+	ctx := context.Background()
+	factory := &scriptedAgentFactory{}
+	var recMu sync.Mutex
+	st, box, _, chSvc := newTestSyncerAndAdapters(t, factory, &recMu)
+
+	nEntry := seedTestAdapterNode(t, st, box, "tg-entry-1", "127.0.0.1:19521", "198.51.100.31", "10.250.0.31")
+
+	prober := &recordingPortProber{}
+	prober.setFail("198.51.100.31", 443, true)
+
+	mon, err := ipmgmt.NewMonitor(ipmgmt.MonitorConfig{
+		Prober:           prober,
+		Store:            &ipCheckStoreAdapter{store: st},
+		FailureThreshold: 2,
+	})
+	require.NoError(t, err)
+
+	app := &App{
+		store:       st,
+		syncer:      chSvc.syncer,
+		ipMonitor:   mon,
+		reconcileMu: chSvc.reconcileMu,
+		telegramMgr: newReloadableTelegramManager(nil, time.Second, nil),
+		clock:       time.Now,
+	}
+	chSvc.onChainsChanged = app.reconcileIPMonitorTargets
+	app.wireTelegramControl()
+
+	ch, err := chSvc.CreateChain(ctx, "admin", &store.Chain{
+		Name: "tg-entry-443", EntryPort: 0, EgressMode: xray.ChainModeDirect, Enabled: true,
+		Hops: []store.ChainHop{{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &nEntry.ID, TransitFamily: xray.TransitFamilyIPv4}},
+	})
+	require.NoError(t, err)
+
+	ipSvc := &ipServiceAdapter{store: st, box: box, monitor: mon}
+	for range 2 {
+		_, runErr := ipSvc.RunChecks(ctx, nEntry.ID)
+		require.NoError(t, runErr)
+	}
+	require.True(t, mon.IsDegraded(nEntry.ID, nEntry.PublicIPv4))
+	require.Equal(t, 2, mon.ConsecutiveFailures(nEntry.ID, nEntry.PublicIPv4))
+
+	tgCtrl := app.telegramMgr.controlProvider
+	require.NotNil(t, tgCtrl)
+	actor := notify.TelegramActor{ChatID: -10012345, UserID: 42, Username: "ops"}
+
+	// Clean rollback during ToggleChain must preserve existing failure state.
+	var failOnce atomic.Bool
+	failOnce.Store(true)
+	factory.applyFn = func(_ context.Context, _ store.Node, _ *proto.ApplyConfigRequest, _ int) error {
+		if failOnce.CompareAndSwap(true, false) {
+			return errors.New("simulated apply error")
+		}
+		return nil
+	}
+	_, err = tgCtrl.ToggleChain(ctx, actor, ch.ID)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "rolled back")
+	assert.True(t, mon.IsDegraded(nEntry.ID, nEntry.PublicIPv4))
+	assert.Equal(t, 2, mon.ConsecutiveFailures(nEntry.ID, nEntry.PublicIPv4))
+
+	// Successful ToggleChain disabling the last active entry chain synchronously clears monitor degradation.
+	factory.applyFn = nil
+	detail, err := tgCtrl.ToggleChain(ctx, actor, ch.ID)
+	require.NoError(t, err)
+	assert.False(t, detail.Summary.Enabled)
+	assert.False(t, mon.IsDegraded(nEntry.ID, nEntry.PublicIPv4))
+	assert.Equal(t, 0, mon.ConsecutiveFailures(nEntry.ID, nEntry.PublicIPv4))
 }

@@ -5,9 +5,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"net/url"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -214,7 +216,39 @@ func TestProbeUpstreamOnNodeAndDynamicSnapshotWG0(t *testing.T) {
 	_, err = fmt.Sscanf(tlsPortStr, "%d", &tlsPort)
 	require.NoError(t, err)
 
-	transitProber := agent.NewTransitProber(agent.TransitProberConfig{AllowPrivateForTest: true})
+	// Real plain TCP listener for wg0 hop probe target (10.250.0.3:8444).
+	wgLn, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	wgDone := make(chan struct{})
+	go func() {
+		defer close(wgDone)
+		for {
+			c, aerr := wgLn.Accept()
+			if aerr != nil {
+				return
+			}
+			_ = c.Close()
+		}
+	}()
+	t.Cleanup(func() {
+		_ = wgLn.Close()
+		<-wgDone
+	})
+	var wgReachable atomic.Bool
+	wgReachable.Store(true)
+
+	transitProber := agent.NewTransitProber(agent.TransitProberConfig{
+		AllowPrivateForTest: true,
+		DialContext: func(dctx context.Context, network, addr string) (net.Conn, error) {
+			if addr == "10.250.0.3:8444" {
+				if !wgReachable.Load() {
+					return nil, errors.New("connection refused")
+				}
+				return (&net.Dialer{}).DialContext(dctx, "tcp", wgLn.Addr().String())
+			}
+			return (&net.Dialer{}).DialContext(dctx, network, addr)
+		},
+	})
 
 	a1 := startRealMTLSAgentWithOptions(t, ca, "n1", clock, realMTLSAgentOptions{transitProber: transitProber})
 	a2 := startRealMTLSAgentWithOptions(t, ca, "n2", clock, realMTLSAgentOptions{transitProber: transitProber})
@@ -263,10 +297,15 @@ func TestProbeUpstreamOnNodeAndDynamicSnapshotWG0(t *testing.T) {
 	require.NoError(t, err)
 	assert.True(t, snap1.TransitOK, "ipv4 edge to reachable TLS listener must succeed: %s", snap1.Error)
 
-	// n2 has outgoing wg0 edge to n3 (no TLS listener needed for wg0) -> must NOT trigger false transit_down!
+	// n2 has outgoing wg0 edge to n3 (10.250.0.3:8444) -> real TCP probe succeeds when reachable and fails closed when down.
 	snap2, err := syncer.FetchNodeSnapshot(ctx, metrics.NodeTarget{ID: n2.ID, Name: n2.Name, Enabled: n2.Enabled})
 	require.NoError(t, err)
-	assert.True(t, snap2.TransitOK, "wg0 edge must skip TLS SNI probe and stay TransitOK: %s", snap2.Error)
+	assert.True(t, snap2.TransitOK, "wg0 edge to reachable plain TCP listener must stay TransitOK: %s", snap2.Error)
+
+	wgReachable.Store(false)
+	snap2Down, err := syncer.FetchNodeSnapshot(ctx, metrics.NodeTarget{ID: n2.ID, Name: n2.Name, Enabled: n2.Enabled})
+	require.NoError(t, err)
+	assert.False(t, snap2Down.TransitOK, "wg0 edge to unreachable TCP listener must report TransitOK=false")
 
 	// ProbeUpstreamOnNode fails closed when target node is disabled.
 	n3.Enabled = false
@@ -1032,4 +1071,35 @@ func TestGraphTransitOKWithGatewayHops(t *testing.T) {
 		_ = st
 		_ = box
 	})
+}
+
+func TestHasEntryAndTransitInboundHelpers(t *testing.T) {
+	// Entry port 0 accepts unified "client" as well as legacy "client-v4"/"client-v6".
+	assert.True(t, hasEntryInboundForPort([]string{"api", "client"}, 0))
+	assert.True(t, hasEntryInboundForPort([]string{"client-v4"}, 0))
+	assert.True(t, hasEntryInboundForPort([]string{"client-v6"}, 0))
+	assert.False(t, hasEntryInboundForPort([]string{"client-p4443", "transit"}, 0))
+
+	// Custom entry port accepts unified "client-p<port>" as well as legacy "-v4"/"-v6".
+	assert.True(t, hasEntryInboundForPort([]string{"client-p4443"}, 4443))
+	assert.True(t, hasEntryInboundForPort([]string{"client-p4443-v4"}, 4443))
+	assert.True(t, hasEntryInboundForPort([]string{"client-p4443-v6"}, 4443))
+	assert.False(t, hasEntryInboundForPort([]string{"client", "client-p8445"}, 4443))
+
+	// Transit family matching accepts unified "transit" for ipv4/""/ipv6, and preserves transit-v4/v6/wg.
+	assert.True(t, hasTransitInboundForFamily([]string{"transit"}, ""))
+	assert.True(t, hasTransitInboundForFamily([]string{"transit"}, xray.TransitFamilyIPv4))
+	assert.True(t, hasTransitInboundForFamily([]string{"transit"}, xray.TransitFamilyIPv6))
+	assert.False(t, hasTransitInboundForFamily([]string{"transit"}, xray.TransitFamilyWG0))
+
+	assert.True(t, hasTransitInboundForFamily([]string{"transit-v4"}, ""))
+	assert.True(t, hasTransitInboundForFamily([]string{"transit-v4"}, xray.TransitFamilyIPv4))
+	assert.False(t, hasTransitInboundForFamily([]string{"transit-v4"}, xray.TransitFamilyIPv6))
+
+	assert.True(t, hasTransitInboundForFamily([]string{"transit-v6"}, xray.TransitFamilyIPv6))
+	assert.False(t, hasTransitInboundForFamily([]string{"transit-v6"}, xray.TransitFamilyIPv4))
+
+	assert.True(t, hasTransitInboundForFamily([]string{"transit-wg"}, xray.TransitFamilyWG0))
+	assert.False(t, hasTransitInboundForFamily([]string{"transit-wg"}, xray.TransitFamilyIPv4))
+	assert.False(t, hasTransitInboundForFamily([]string{"transit", "transit-wg"}, "unknown"))
 }
