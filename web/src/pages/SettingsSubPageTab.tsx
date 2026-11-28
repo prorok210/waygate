@@ -3,7 +3,7 @@ import type { WaygateApiClient } from "../api/client";
 import type { SubPageAppId, SubscriptionPageSettingsDTO } from "../api/types";
 import { AlertIcon, EyeIcon, UndoIcon } from "../components/Icons";
 import { Select } from "../components/Select";
-import { StatusBanners } from "../components/StatusBanners";
+import { useToast } from "../components/toastContext";
 import { useI18n, type I18nKey } from "../i18n";
 
 const SUPPORTED_APPS: Array<{ id: SubPageAppId; label: string }> = [
@@ -278,11 +278,11 @@ function useSubPageLoader(
   initialSettings?: SubscriptionPageSettingsDTO | null
 ) {
   const { t } = useI18n();
+  const toast = useToast();
   const [form, setForm] = useState<SubscriptionPageSettingsDTO>(
     initialSettings ?? emptySubPageSettings()
   );
   const [loading, setLoading] = useState(!initialSettings);
-  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     if (initialSettings) {
@@ -294,11 +294,13 @@ function useSubPageLoader(
         const res = await api.getSubscriptionPageSettings();
         if (!cancelled) {
           setForm(res);
-          setError(null);
+          toast.dismiss("settings-subpage-load");
         }
       } catch (err) {
         if (!cancelled) {
-          setError(err instanceof Error ? err.message : t("settings.subPage.loadError"));
+          toast.error(err instanceof Error ? err.message : t("settings.subPage.loadError"), {
+            id: "settings-subpage-load"
+          });
         }
       } finally {
         if (!cancelled) {
@@ -309,9 +311,9 @@ function useSubPageLoader(
     return () => {
       cancelled = true;
     };
-  }, [api, initialSettings, t]);
+  }, [api, initialSettings, t, toast]);
 
-  return { form, setForm, loading, error, setError };
+  return { form, setForm, loading };
 }
 
 function stripPreviewScripts(html: string): string {
@@ -408,12 +410,12 @@ export function SettingsSubPageTab({
   initialPreviewHtml?: string | null;
 }) {
   const { t } = useI18n();
-  const { form, setForm, loading, error, setError } = useSubPageLoader(api, initialSettings);
+  const toast = useToast();
+  const { form, setForm, loading } = useSubPageLoader(api, initialSettings);
   const [saving, setSaving] = useState(false);
   const [previewing, setPreviewing] = useState(false);
   const [resetting, setResetting] = useState(false);
   const [previewHtml, setPreviewHtml] = useState<string | null>(initialPreviewHtml);
-  const [notice, setNotice] = useState<string | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
 
   function toggleApp(appId: SubPageAppId) {
@@ -464,13 +466,11 @@ export function SettingsSubPageTab({
   async function handleSave(event: FormEvent) {
     event.preventDefault();
     setSaving(true);
-    setError(null);
-    setNotice(null);
     try {
       setForm(await api.updateSubscriptionPageSettings(buildSubPagePayload(form)));
-      setNotice(t("settings.subPage.saveSuccess"));
+      toast.success(t("settings.subPage.saveSuccess"));
     } catch (err) {
-      setError(err instanceof Error ? err.message : t("settings.subPage.saveError"));
+      toast.error(err instanceof Error ? err.message : t("settings.subPage.saveError"));
     } finally {
       setSaving(false);
     }
@@ -478,11 +478,10 @@ export function SettingsSubPageTab({
 
   async function handlePreview() {
     setPreviewing(true);
-    setError(null);
     try {
       setPreviewHtml((await api.previewSubscriptionPage(buildSubPagePayload(form))).html);
     } catch (err) {
-      setError(err instanceof Error ? err.message : t("settings.subPage.previewError"));
+      toast.error(err instanceof Error ? err.message : t("settings.subPage.previewError"));
     } finally {
       setPreviewing(false);
     }
@@ -490,14 +489,12 @@ export function SettingsSubPageTab({
 
   async function handleReset() {
     setResetting(true);
-    setError(null);
-    setNotice(null);
     try {
       setForm(await api.resetSubscriptionPageSettings());
       setPreviewHtml(null);
-      setNotice(t("settings.subPage.resetSuccess"));
+      toast.success(t("settings.subPage.resetSuccess"));
     } catch (err) {
-      setError(err instanceof Error ? err.message : t("settings.subPage.resetError"));
+      toast.error(err instanceof Error ? err.message : t("settings.subPage.resetError"));
     } finally {
       setResetting(false);
     }
@@ -505,13 +502,6 @@ export function SettingsSubPageTab({
 
   return (
     <div className="wg-form">
-      <StatusBanners
-        error={error}
-        notice={notice}
-        onDismissError={() => setError(null)}
-        onDismissNotice={() => setNotice(null)}
-      />
-
       <section className="wg-card" aria-label={t("settings.subPage.title")}>
         <div className="wg-card-header">
           <div>

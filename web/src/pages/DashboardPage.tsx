@@ -9,7 +9,7 @@ import type {
   NodeSummaryMetric,
   TimeseriesRange
 } from "../api/types";
-import { StatusBanners } from "../components/StatusBanners";
+import { useToast } from "../components/toastContext";
 import { useI18n } from "../i18n";
 import {
   fetchClusterTimeseries,
@@ -23,7 +23,6 @@ import {
   DashboardAlertsAndAudit,
   ExecutiveKpiGrid,
   PlaceholderUrlBanner,
-  QuickActionsRow,
   SummaryTrafficCard
 } from "./DashboardSections";
 
@@ -34,6 +33,7 @@ export interface DashboardNavigateActions {
   toUsers: () => void;
   toChains: () => void;
   toNodes: () => void;
+  toGateways: () => void;
   toIp: () => void;
   toAudit: () => void;
   toSettingsGeneral: () => void;
@@ -100,7 +100,6 @@ function useOverviewState(props: DashboardPageProps) {
   const [loadedSeriesKey, setLoadedSeriesKey] = useState<string | null>(initialKey);
   const [liveEnabled, setLiveEnabled] = useState(true);
   const [lastUpdatedAt, setLastUpdatedAt] = useState<number | null>(null);
-  const [error, setError] = useState<string | null>(null);
 
   const mountedRef = useRef(true);
   const refreshSeqRef = useRef(0);
@@ -152,8 +151,6 @@ function useOverviewState(props: DashboardPageProps) {
     setLiveEnabled,
     lastUpdatedAt,
     setLastUpdatedAt,
-    error,
-    setError,
     mountedRef,
     refreshSeqRef,
     inFlightRef,
@@ -375,6 +372,7 @@ function applyOverviewSeriesBatch(
 
 function useOverviewData(props: DashboardPageProps) {
   const { t } = useI18n();
+  const toast = useToast();
   const { api, onAlertCountChange } = props;
   const st = useOverviewState(props);
   const stRef = useRef(st);
@@ -399,6 +397,7 @@ function useOverviewData(props: DashboardPageProps) {
       }
       const [sumRes, eventsRes, auditRes, generalRes] = results;
       if (sumRes.status === "fulfilled") {
+        toast.dismiss("dashboard-load");
         cur.setSummary(sumRes.value);
         onAlertCountChange?.(sumRes.value.active_alerts_count);
         if (updateSelection) {
@@ -408,8 +407,9 @@ function useOverviewData(props: DashboardPageProps) {
         }
         cur.setLastUpdatedAt(Date.now());
       } else if (!silent) {
-        cur.setError(
-          sumRes.reason instanceof Error ? sumRes.reason.message : t("dashboard.loadError")
+        toast.error(
+          sumRes.reason instanceof Error ? sumRes.reason.message : t("dashboard.loadError"),
+          { id: "dashboard-load" }
         );
       }
       if (eventsRes.status === "fulfilled") {
@@ -422,7 +422,7 @@ function useOverviewData(props: DashboardPageProps) {
         cur.setGeneralSettings(generalRes.value);
       }
     },
-    [onAlertCountChange, t]
+    [onAlertCountChange, t, toast]
   );
 
   const loadOverview = useCallback(
@@ -437,7 +437,7 @@ function useOverviewData(props: DashboardPageProps) {
       cur.inFlightRef.current = true;
       if (!silent) {
         cur.setLoading(true);
-        cur.setError(null);
+        toast.dismiss("dashboard-load");
       }
       try {
         const results = await Promise.allSettled([
@@ -473,7 +473,7 @@ function useOverviewData(props: DashboardPageProps) {
         }
       }
     },
-    [api, applyOverviewResults]
+    [api, applyOverviewResults, toast]
   );
 
   const seriesLoading = useOverviewEffects(props, st, loadOverview, applyOverviewResults);
@@ -481,26 +481,23 @@ function useOverviewData(props: DashboardPageProps) {
 }
 
 export function DashboardPage(props: DashboardPageProps) {
-  const [notice, setNotice] = useState<string | null>(null);
   const data = useOverviewData(props);
   const nav = props.onNavigate;
   const nodes = data.summary?.nodes ?? [];
 
   return (
     <>
-      <StatusBanners
-        error={data.error}
-        notice={notice}
-        onDismissError={() => data.setError(null)}
-        onDismissNotice={() => setNotice(null)}
-      />
-
       {data.generalSettings?.sub_base_url_placeholder &&
       data.generalSettings.sub_base_url.trim() !== "" ? (
         <PlaceholderUrlBanner onOpenGeneralSettings={() => nav?.toSettingsGeneral?.()} />
       ) : null}
 
-      <ExecutiveKpiGrid summary={data.summary} />
+      <ExecutiveKpiGrid
+        summary={data.summary}
+        onOpenNodes={() => nav?.toNodes?.()}
+        onOpenUsers={() => nav?.toUsers?.()}
+        onOpenMonitoring={() => nav?.toMonitoring?.()}
+      />
 
       <CompactNodesGrid
         nodes={nodes}
@@ -509,6 +506,7 @@ export function DashboardPage(props: DashboardPageProps) {
         lastUpdatedAt={data.lastUpdatedAt}
         onToggleLive={() => data.setLiveEnabled((prev) => !prev)}
         onRefresh={() => void data.loadOverview()}
+        onOpenNodes={() => nav?.toNodes?.()}
       />
 
       <SummaryTrafficCard
@@ -520,6 +518,7 @@ export function DashboardPage(props: DashboardPageProps) {
         clusterTimeseries={data.selectedNodeId === "all" ? data.clusterTimeseries : null}
         onSelectNode={data.setSelectedNodeId}
         onSelectRange={data.setRange}
+        onOpenMonitoring={() => nav?.toMonitoring?.()}
       />
 
       <DashboardAlertsAndAudit
@@ -527,14 +526,6 @@ export function DashboardPage(props: DashboardPageProps) {
         audit={data.audit}
         onOpenMonitoring={() => nav?.toMonitoring?.()}
         onOpenAudit={() => nav?.toAudit?.()}
-      />
-
-      <QuickActionsRow
-        onOpenUsers={() => nav?.toUsers?.()}
-        onOpenNodes={() => nav?.toNodes?.()}
-        onOpenChains={() => nav?.toChains?.()}
-        onOpenIp={() => nav?.toIp?.()}
-        onOpenSettings={() => nav?.toSettingsGeneral?.()}
       />
     </>
   );

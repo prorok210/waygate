@@ -5,7 +5,7 @@ import { ConfirmModal } from "../components/ConfirmModal";
 import { executeConfirmedDelete } from "../components/confirmHelpers";
 import { PlusIcon } from "../components/Icons";
 import { Modal } from "../components/Modal";
-import { StatusBanners } from "../components/StatusBanners";
+import { useToast } from "../components/toastContext";
 import { useI18n } from "../i18n";
 import { formatDateTime } from "../utils/format";
 
@@ -263,12 +263,9 @@ export function ResetAdminPasswordModal({
   );
 }
 
-function useAdminsState(
-  api: WaygateApiClient,
-  initialAdmins: AdminAccountDTO[] | undefined,
-  setError: (msg: string | null) => void
-) {
+function useAdminsState(api: WaygateApiClient, initialAdmins: AdminAccountDTO[] | undefined) {
   const { t } = useI18n();
+  const toast = useToast();
   const [admins, setAdmins] = useState<AdminAccountDTO[]>(initialAdmins ?? []);
   const [loading, setLoading] = useState(!initialAdmins);
 
@@ -276,13 +273,15 @@ function useAdminsState(
     setLoading(true);
     try {
       setAdmins((await api.listAdmins()).items);
-      setError(null);
+      toast.dismiss("settings-admins-load");
     } catch (err) {
-      setError(err instanceof Error ? err.message : t("settings.admins.loadError"));
+      toast.error(err instanceof Error ? err.message : t("settings.admins.loadError"), {
+        id: "settings-admins-load"
+      });
     } finally {
       setLoading(false);
     }
-  }, [api, setError, t]);
+  }, [api, t, toast]);
 
   useEffect(() => {
     if (initialAdmins) {
@@ -294,11 +293,13 @@ function useAdminsState(
         const res = await api.listAdmins();
         if (!cancelled) {
           setAdmins(res.items);
-          setError(null);
+          toast.dismiss("settings-admins-load");
         }
       } catch (err) {
         if (!cancelled) {
-          setError(err instanceof Error ? err.message : t("settings.admins.loadError"));
+          toast.error(err instanceof Error ? err.message : t("settings.admins.loadError"), {
+            id: "settings-admins-load"
+          });
         }
       } finally {
         if (!cancelled) {
@@ -309,7 +310,7 @@ function useAdminsState(
     return () => {
       cancelled = true;
     };
-  }, [api, initialAdmins, setError, t]);
+  }, [api, initialAdmins, t, toast]);
 
   return { admins, loading, loadAdmins };
 }
@@ -352,11 +353,10 @@ function useAdminModalsState() {
 function useAdminActions(
   api: WaygateApiClient,
   currentAdmin: AdminDTO,
-  loadAdmins: () => Promise<void>,
-  setError: (msg: string | null) => void,
-  setNotice: (msg: string | null) => void
+  loadAdmins: () => Promise<void>
 ) {
   const { t } = useI18n();
+  const toast = useToast();
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [createModalError, setCreateModalError] = useState<string | null>(null);
   const [resetModalError, setResetModalError] = useState<string | null>(null);
@@ -365,9 +365,7 @@ function useAdminActions(
   async function handleCreateAdmin(event: FormEvent) {
     event.preventDefault();
     setBusyKey("create");
-    setError(null);
     setCreateModalError(null);
-    setNotice(null);
     try {
       const created = await api.createAdmin({
         username: modals.newUsername.trim(),
@@ -376,7 +374,7 @@ function useAdminActions(
       modals.setCreateOpen(false);
       modals.setNewUsername("");
       modals.setNewPassword("");
-      setNotice(t("settings.admins.createdNotice", { name: created.username }));
+      toast.success(t("settings.admins.createdNotice", { name: created.username }));
       await loadAdmins();
     } catch (err) {
       setCreateModalError(err instanceof Error ? err.message : t("settings.admins.saveError"));
@@ -391,16 +389,14 @@ function useAdminActions(
       return;
     }
     setBusyKey("reset");
-    setError(null);
     setResetModalError(null);
-    setNotice(null);
     try {
       await api.resetAdminPassword(modals.resetTarget.id, {
         new_password: modals.resetNewPwd,
         current_password: modals.resetCurrentPwd,
         totp_code: currentAdmin.totp_enabled ? modals.resetTotpCode.trim() : undefined
       });
-      setNotice(t("settings.admins.resetNotice", { name: modals.resetTarget.username }));
+      toast.success(t("settings.admins.resetNotice", { name: modals.resetTarget.username }));
       modals.setResetTarget(null);
     } catch (err) {
       setResetModalError(err instanceof Error ? err.message : t("settings.admins.resetError"));
@@ -411,14 +407,12 @@ function useAdminActions(
 
   async function handleDeleteAdmin(item: AdminAccountDTO) {
     setBusyKey(`del-${item.id}`);
-    setError(null);
-    setNotice(null);
     try {
       await api.deleteAdmin(item.id);
-      setNotice(t("settings.admins.deletedNotice", { name: item.username }));
+      toast.success(t("settings.admins.deletedNotice", { name: item.username }));
       await loadAdmins();
     } catch (err) {
-      setError(err instanceof Error ? err.message : t("settings.admins.deleteError"));
+      toast.error(err instanceof Error ? err.message : t("settings.admins.deleteError"));
     } finally {
       setBusyKey(null);
     }
@@ -447,10 +441,8 @@ export function SettingsAdminsTab({
   initialAdmins?: AdminAccountDTO[];
 }) {
   const { t } = useI18n();
-  const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
   const [pendingDeleteAdmin, setPendingDeleteAdmin] = useState<AdminAccountDTO | null>(null);
-  const { admins, loading, loadAdmins } = useAdminsState(api, initialAdmins, setError);
+  const { admins, loading, loadAdmins } = useAdminsState(api, initialAdmins);
   const {
     busyKey,
     createModalError,
@@ -461,16 +453,10 @@ export function SettingsAdminsTab({
     handleCreateAdmin,
     handleResetPassword,
     handleDeleteAdmin
-  } = useAdminActions(api, currentAdmin, loadAdmins, setError, setNotice);
+  } = useAdminActions(api, currentAdmin, loadAdmins);
 
   return (
     <div className="wg-form">
-      <StatusBanners
-        error={error}
-        notice={notice}
-        onDismissError={() => setError(null)}
-        onDismissNotice={() => setNotice(null)}
-      />
       <section className="wg-card" aria-label={t("settings.admins.title")}>
         <div className="wg-card-header">
           <div>

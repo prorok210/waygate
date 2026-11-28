@@ -46,6 +46,16 @@ export const en = {
     langSwitcher: "Language",
     utcHint: "UTC"
   },
+  toast: {
+    regionLabel: "Notifications",
+    copyError: "Copy error",
+    copied: "Copied",
+    dismiss: "Close notification",
+    variant_success: "Success",
+    variant_info: "Info",
+    variant_warning: "Warning",
+    variant_error: "Error"
+  },
   nav: {
     mainNavigation: "Main navigation",
     sectionsLabel: "Panel sections",
@@ -152,14 +162,8 @@ export const en = {
     recentAuditTitle: "Recent Audit Activity",
     recentAuditSubtitle: "Latest 5 operator and system actions",
     viewFullAudit: "View full log",
-    noAuditEntries: "No recent audit entries.",
-    quickActionsTitle: "Quick Actions",
-    quickActionsSubtitle: "Jump directly to frequent operations",
-    qaManageUsers: "Manage Users",
-    qaManageNodes: "Manage Nodes",
-    qaManageChains: "Manage Chains",
-    qaManageIp: "IP & Providers",
-    qaOpenSettings: "Open Settings"
+    viewNodes: "Open Nodes",
+    noAuditEntries: "No recent audit entries."
   },
   monitoring: {
     loadError: "Failed to load monitoring data.",
@@ -309,6 +313,7 @@ export const en = {
     subsCountPill: "{{active}} / {{total}} active",
     noChainsBound: "None",
     noExpiry: "Never",
+    noExpiryTooltip: "Never expires (∞)",
     resetCadence: "Reset: {{cadence}}",
     cadence_none: "Never",
     cadence_day: "Daily",
@@ -373,10 +378,13 @@ export const en = {
     fieldDevicePlaceholder: "main",
     fieldTrafficLimit: "Traffic Limit (GiB, 0 = unlimited)",
     fieldResetStrategy: "Traffic Reset Cadence",
-    fieldExpiresAt: "Expires at (UTC, empty = never)",
+    fieldExpiresAt: "Expires at (UTC)",
+    presetNever: "∞ Never expires",
     preset7d: "+7d",
     preset30d: "+30d",
     preset90d: "+90d",
+    preset1y: "+1y",
+    presetCustom: "Custom date",
     presetClear: "No expiry",
     fieldChains: "Multi-Hop Chains",
     fieldChainsHint: "Optional. Select multi-hop chains accessible via this subscription.",
@@ -436,10 +444,18 @@ export const en = {
     fieldWgIp: "WireGuard IP (wg0)",
     fieldPublishIpv6: "Publish IPv6 in subscriptions",
     publishIpv6Badge: "IPv6 published",
-    fieldPublicDomain: "Subscription Domain (optional)",
+    fieldPublicDomain: "Subscription Domain",
+    domainRecommendedBadge: "Recommended",
     fieldPublicDomainPlaceholder: "node.example.com",
     fieldPublicDomainHint:
-      "If set, client subscriptions use this domain as the server host instead of raw IP addresses (point its DNS A/AAAA record to this node).",
+      "When set, client subscriptions use this domain instead of raw IP addresses—changing or rotating the server IP will not break client links (point its DNS A/AAAA record to this node). If left empty, the node's public IP is used as a fallback.",
+    subEndpointDomainLabel: "Sub:",
+    subEndpointDomainTooltip:
+      "Client subscriptions use this domain (resilient to server IP changes)",
+    subEndpointFallbackIp: "Sub: Fallback IP",
+    subEndpointFallbackIpTooltip:
+      "No domain set — client subscriptions use the raw IP address and will break if IP changes",
+    subEndpointUnset: "Sub: No host",
     copyFromSni: "Use SNI",
     fieldRealityMode: "REALITY Mode",
     realitySelfSteal: "Self-steal (Local cover)",

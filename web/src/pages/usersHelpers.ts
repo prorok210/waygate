@@ -10,7 +10,7 @@ import type {
   UserPatchInput,
   UserStatus
 } from "../api/types";
-import { addDaysISO, fromDatetimeLocalValue, toDatetimeLocalValue } from "../utils/format";
+import { fromDatetimeLocalValue, toDatetimeLocalValue } from "../utils/format";
 
 export const GIB = 1024 * 1024 * 1024;
 export type SubFormatKey = "vless" | "singbox" | "clash" | "html" | "json";
@@ -61,7 +61,7 @@ export function emptyUserAccountForm(): UserAccountFormState {
     subStatus: "active",
     trafficLimitGiB: "0",
     trafficResetStrategy: "month",
-    expireAt: toDatetimeLocalValue(addDaysISO(null, 30)),
+    expireAt: "",
     chainIds: [],
     chainsTouched: false,
     subNote: ""
@@ -90,7 +90,7 @@ export function emptySubscriptionForm(userId?: number): SubscriptionFormState {
     status: "active",
     trafficLimitGiB: "0",
     trafficResetStrategy: "month",
-    expireAt: toDatetimeLocalValue(addDaysISO(null, 30)),
+    expireAt: "",
     chainIds: [],
     chainsTouched: false,
     note: ""

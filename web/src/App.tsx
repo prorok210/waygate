@@ -19,6 +19,7 @@ import {
   SunIcon,
   UsersIcon
 } from "./components/Icons";
+import { ToastProvider } from "./components/ToastProvider";
 import { I18nProvider, LangSwitcher, useI18n, type I18nKey, type Lang } from "./i18n";
 import type { SettingsTab } from "./pages/SettingsPage";
 import { parseRouteHash, writeRouteHash, type NavTab } from "./appRouteHelpers";
@@ -400,6 +401,7 @@ function AppMainContent({
               toUsers: () => onSelectTab("users"),
               toChains: () => onSelectTab("chains"),
               toNodes: () => onSelectTab("nodes"),
+              toGateways: () => onSelectTab("gateways"),
               toIp: () => onSelectTab("ip"),
               toAudit: () => onSelectTab("audit"),
               toSettingsGeneral: () => onOpenSettings("general")
@@ -619,7 +621,9 @@ function AppShell({
 export function App(props: AppProps) {
   return (
     <I18nProvider initialLang={props.initialLang}>
-      <AppShell {...props} />
+      <ToastProvider>
+        <AppShell {...props} />
+      </ToastProvider>
     </I18nProvider>
   );
 }

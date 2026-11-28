@@ -3,7 +3,7 @@ import type { WaygateApiClient } from "../api/client";
 import type { GatewayDTO, NodeDTO, ProbeResultDTO } from "../api/types";
 import { ConfirmModal } from "../components/ConfirmModal";
 import { executeConfirmedDelete } from "../components/confirmHelpers";
-import { StatusBanners } from "../components/StatusBanners";
+import { useToast } from "../components/toastContext";
 import { useI18n } from "../i18n";
 import { formatRtt } from "../utils/format";
 import {
@@ -29,24 +29,26 @@ function useGatewaysData(
   initialNodes?: NodeDTO[]
 ) {
   const { t } = useI18n();
+  const toast = useToast();
   const [gateways, setGateways] = useState<GatewayDTO[]>(initialGateways ?? []);
   const [nodes, setNodes] = useState<NodeDTO[]>(initialNodes ?? []);
   const [loading, setLoading] = useState(!initialGateways);
-  const [error, setError] = useState<string | null>(null);
 
   const loadAll = useCallback(async () => {
     setLoading(true);
-    setError(null);
+    toast.dismiss("gateways-load");
     try {
       const [gwRes, nodesRes] = await Promise.all([api.listGateways(), api.listNodes()]);
       setGateways(gwRes.items);
       setNodes(nodesRes.items);
     } catch (err) {
-      setError(err instanceof Error ? err.message : t("gateways.loadError"));
+      toast.error(err instanceof Error ? err.message : t("gateways.loadError"), {
+        id: "gateways-load"
+      });
     } finally {
       setLoading(false);
     }
-  }, [api, t]);
+  }, [api, t, toast]);
 
   useEffect(() => {
     if (initialGateways && initialNodes) {
@@ -62,11 +64,13 @@ function useGatewaysData(
         if (!cancelled) {
           setGateways(gwRes.items);
           setNodes(nodesRes.items);
-          setError(null);
+          toast.dismiss("gateways-load");
         }
       } catch (err) {
         if (!cancelled) {
-          setError(err instanceof Error ? err.message : t("gateways.loadError"));
+          toast.error(err instanceof Error ? err.message : t("gateways.loadError"), {
+            id: "gateways-load"
+          });
         }
       } finally {
         if (!cancelled) {
@@ -77,9 +81,9 @@ function useGatewaysData(
     return () => {
       cancelled = true;
     };
-  }, [api, initialGateways, initialNodes, t]);
+  }, [api, initialGateways, initialNodes, t, toast]);
 
-  return { gateways, nodes, loading, error, setError, loadAll };
+  return { gateways, nodes, loading, loadAll };
 }
 
 function useGatewaysActions(
@@ -89,8 +93,8 @@ function useGatewaysActions(
   initialEditingGateway: GatewayDTO | null
 ) {
   const { t } = useI18n();
+  const toast = useToast();
   const [busyKey, setBusyKey] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
   const [probeNodeId, setProbeNodeId] = useState("");
   const [probeMap, setProbeMap] = useState<Record<number, ProbeResultDTO>>({});
   const [modalOpen, setModalOpen] = useState(
@@ -105,14 +109,13 @@ function useGatewaysActions(
     event.preventDefault();
     setBusyKey("save-gw");
     setModalError(null);
-    data.setError(null);
     try {
       if (form.id === null) {
         const created = await api.createGateway(buildGatewayCreatePayload(form));
-        setNotice(t("gateways.createSuccess", { name: created.name }));
+        toast.success(t("gateways.createSuccess", { name: created.name }));
       } else {
         const updated = await api.updateGateway(form.id, buildGatewayPatchPayload(form));
-        setNotice(t("gateways.updateSuccess", { name: updated.name }));
+        toast.success(t("gateways.updateSuccess", { name: updated.name }));
       }
       setModalOpen(false);
       await data.loadAll();
@@ -125,8 +128,6 @@ function useGatewaysActions(
 
   async function handleProbe(gw: GatewayDTO) {
     setBusyKey(`probe-${gw.id}`);
-    data.setError(null);
-    setNotice(null);
     try {
       const nodeIdNum = Number(probeNodeId);
       const input =
@@ -135,17 +136,19 @@ function useGatewaysActions(
           : {};
       const res = await api.probeGateway(gw.id, input);
       setProbeMap((prev) => ({ ...prev, [gw.id]: res }));
-      setNotice(
-        res.ok
-          ? t("gateways.probeOkNotice", {
-              rtt: formatRtt(res.rtt_ms),
-              ip: res.egress_ip || "—"
-            })
-          : t("gateways.probeFailNotice", { error: res.error || "failed" })
-      );
+      if (res.ok) {
+        toast.success(
+          t("gateways.probeOkNotice", {
+            rtt: formatRtt(res.rtt_ms),
+            ip: res.egress_ip || "—"
+          })
+        );
+      } else {
+        toast.warning(t("gateways.probeFailNotice", { error: res.error || "failed" }));
+      }
       await data.loadAll();
     } catch (err) {
-      data.setError(err instanceof Error ? err.message : t("gateways.probeError"));
+      toast.error(err instanceof Error ? err.message : t("gateways.probeError"));
     } finally {
       setBusyKey(null);
     }
@@ -153,14 +156,12 @@ function useGatewaysActions(
 
   async function handleDelete(gw: GatewayDTO) {
     setBusyKey(`del-${gw.id}`);
-    data.setError(null);
-    setNotice(null);
     try {
       await api.deleteGateway(gw.id);
-      setNotice(t("gateways.deleteSuccess", { name: gw.name }));
+      toast.success(t("gateways.deleteSuccess", { name: gw.name }));
       await data.loadAll();
     } catch (err) {
-      data.setError(err instanceof Error ? err.message : t("gateways.deleteError"));
+      toast.error(err instanceof Error ? err.message : t("gateways.deleteError"));
     } finally {
       setBusyKey(null);
     }
@@ -168,8 +169,6 @@ function useGatewaysActions(
 
   return {
     busyKey,
-    notice,
-    setNotice,
     probeNodeId,
     setProbeNodeId,
     probeMap,
@@ -199,13 +198,6 @@ export function GatewaysPage({
 
   return (
     <>
-      <StatusBanners
-        error={data.error}
-        notice={act.notice}
-        onDismissError={() => data.setError(null)}
-        onDismissNotice={() => act.setNotice(null)}
-      />
-
       <GatewaysTableSection
         gateways={data.gateways}
         nodes={data.nodes}

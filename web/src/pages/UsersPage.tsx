@@ -11,7 +11,7 @@ import type {
 import { ConfirmModal } from "../components/ConfirmModal";
 import { executeConfirmedDelete } from "../components/confirmHelpers";
 import { AlertIcon, PlusIcon, RefreshIcon } from "../components/Icons";
-import { StatusBanners } from "../components/StatusBanners";
+import { useToast } from "../components/toastContext";
 import { useI18n } from "../i18n";
 import { addDaysISO, copyTextToClipboard } from "../utils/format";
 import {
@@ -54,6 +54,7 @@ interface UsersPageProps {
 
 function useUsersData(props: UsersPageProps) {
   const { t } = useI18n();
+  const toast = useToast();
   const { api, initialUsers, initialSubscriptions, initialChains } = props;
   const [users, setUsers] = useState<UserDTO[]>(initialUsers ?? []);
   const [subscriptions, setSubscriptions] = useState<SubscriptionDTO[]>(
@@ -63,11 +64,10 @@ function useUsersData(props: UsersPageProps) {
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
 
   const loadAll = useCallback(async () => {
     setLoading(true);
-    setError(null);
+    toast.dismiss("users-load");
     try {
       const [usersRes, subsRes, chainsRes] = await Promise.all([
         api.listUsers(),
@@ -78,11 +78,13 @@ function useUsersData(props: UsersPageProps) {
       setSubscriptions(subsRes.items);
       setChains(chainsRes.items);
     } catch (err) {
-      setError(err instanceof Error ? err.message : t("users.loadError"));
+      toast.error(err instanceof Error ? err.message : t("users.loadError"), {
+        id: "users-load"
+      });
     } finally {
       setLoading(false);
     }
-  }, [api, t]);
+  }, [api, t, toast]);
 
   useEffect(() => {
     if (initialUsers || initialSubscriptions) {
@@ -100,18 +102,20 @@ function useUsersData(props: UsersPageProps) {
           setUsers(usersRes.items);
           setSubscriptions(subsRes.items);
           setChains(chainsRes.items);
-          setError(null);
+          toast.dismiss("users-load");
         }
       } catch (err) {
         if (!cancelled) {
-          setError(err instanceof Error ? err.message : t("users.loadError"));
+          toast.error(err instanceof Error ? err.message : t("users.loadError"), {
+            id: "users-load"
+          });
         }
       }
     })();
     return () => {
       cancelled = true;
     };
-  }, [api, initialSubscriptions, initialUsers, t]);
+  }, [api, initialSubscriptions, initialUsers, t, toast]);
 
   const { filteredSubscriptions, subsByUserId, filteredUsers } = useMemo(
     () => filterUsersAndSubscriptions(users, subscriptions, search, statusFilter),
@@ -127,8 +131,6 @@ function useUsersData(props: UsersPageProps) {
     statusFilter,
     setStatusFilter,
     loading,
-    error,
-    setError,
     loadAll,
     filteredSubscriptions,
     subsByUserId,
@@ -138,10 +140,10 @@ function useUsersData(props: UsersPageProps) {
 
 function useSubscriptionLinksModal(
   api: WaygateApiClient,
-  setError: (msg: string | null) => void,
   initialLinksModal?: UsersPageProps["initialLinksModal"]
 ) {
   const { t } = useI18n();
+  const toast = useToast();
   const [linksModalSub, setLinksModalSub] = useState<SubscriptionDTO | null>(
     initialLinksModal?.subscription ?? null
   );
@@ -156,11 +158,10 @@ function useSubscriptionLinksModal(
     setLinksData(null);
     setLinksTab("vless");
     setLinksLoading(true);
-    setError(null);
     try {
       setLinksData(await api.getSubscriptionLinks(sub.id));
     } catch (err) {
-      setError(err instanceof Error ? err.message : t("users.subLoadError"));
+      toast.error(err instanceof Error ? err.message : t("users.subLoadError"));
     } finally {
       setLinksLoading(false);
     }
@@ -184,8 +185,6 @@ type PendingUsersDelete =
 function useUsersActionHandlers(
   api: WaygateApiClient,
   loadAll: () => Promise<void>,
-  setError: (msg: string | null) => void,
-  setNotice: (msg: string | null) => void,
   setSyncWarning: (msg: string | null) => void,
   onOpenUserModal: (form: UserAccountFormState) => void,
   onOpenSubModal: (form: SubscriptionFormState) => void,
@@ -194,16 +193,16 @@ function useUsersActionHandlers(
   setDeleting: (busy: boolean) => void
 ) {
   const { t } = useI18n();
+  const toast = useToast();
 
   async function runAction(action: () => Promise<unknown>, okMsg: string, errMsg: string) {
-    setError(null);
     setSyncWarning(null);
     try {
       await action();
-      setNotice(okMsg);
+      toast.success(okMsg);
       await loadAll();
     } catch (err) {
-      setError(err instanceof Error ? err.message : errMsg);
+      toast.error(err instanceof Error ? err.message : errMsg);
     }
   }
 
@@ -249,7 +248,9 @@ function useUsersActionHandlers(
     onOpenLinks: (sub: SubscriptionDTO) => void onOpenLinks(sub),
     onCopyUrl: (url: string, label: string) =>
       void copyTextToClipboard(url).then((ok) =>
-        setNotice(ok ? t("common.copied", { label }) : t("common.copyFailed"))
+        ok
+          ? toast.success(t("common.copied", { label }))
+          : toast.warning(t("common.copyFailed"))
       ),
     onEditSub: (sub: SubscriptionDTO) => onOpenSubModal(subscriptionToFormState(sub)),
     onExtend30d: (sub: SubscriptionDTO) =>
@@ -367,13 +368,12 @@ function UsersHeaderBar({
 function useUserAndSubForms(
   api: WaygateApiClient,
   loadAll: () => Promise<void>,
-  setError: (msg: string | null) => void,
-  setNotice: (msg: string | null) => void,
   setSyncWarning: (msg: string | null) => void,
   initialUserModalOpen?: boolean,
   initialEditingSub?: SubscriptionDTO | null
 ) {
   const { t } = useI18n();
+  const toast = useToast();
   const [userModalOpen, setUserModalOpen] = useState(Boolean(initialUserModalOpen));
   const [userForm, setUserForm] = useState<UserAccountFormState>(emptyUserAccountForm());
   const [userModalError, setUserModalError] = useState<string | null>(null);
@@ -387,16 +387,15 @@ function useUserAndSubForms(
   async function handleSubmitUser(event: FormEvent) {
     event.preventDefault();
     setSaving(true);
-    setError(null);
     setUserModalError(null);
     setSyncWarning(null);
     try {
       if (userForm.id === null) {
         const created = await api.createUser(buildCreateUserPayload(userForm));
-        setNotice(t("users.userCreated", { name: created.username }));
+        toast.success(t("users.userCreated", { name: created.username }));
       } else {
         const updated = await api.updateUser(userForm.id, buildPatchUserPayload(userForm));
-        setNotice(t("users.userUpdated", { name: updated.username }));
+        toast.success(t("users.userUpdated", { name: updated.username }));
       }
       setUserModalOpen(false);
       await loadAll();
@@ -410,19 +409,18 @@ function useUserAndSubForms(
   async function handleSubmitSub(event: FormEvent) {
     event.preventDefault();
     setSaving(true);
-    setError(null);
     setSubModalError(null);
     setSyncWarning(null);
     try {
       if (subForm.id === null) {
         const created = await api.createSubscription(buildSubscriptionCreatePayload(subForm));
-        setNotice(t("users.subCreated", { name: created.name }));
+        toast.success(t("users.subCreated", { name: created.name }));
       } else {
         const updated = await api.updateSubscription(
           subForm.id,
           buildSubscriptionPatchPayload(subForm)
         );
-        setNotice(t("users.subUpdated", { name: updated.name }));
+        toast.success(t("users.subUpdated", { name: updated.name }));
       }
       setSubModalOpen(false);
       await loadAll();
@@ -454,7 +452,6 @@ function useUserAndSubForms(
 
 export function UsersPage(props: UsersPageProps) {
   const { t } = useI18n();
-  const [notice, setNotice] = useState<string | null>(null);
   const [syncWarning, setSyncWarning] = useState<string | null>(
     props.initialSyncWarning ?? null
   );
@@ -476,22 +473,14 @@ export function UsersPage(props: UsersPageProps) {
   const forms = useUserAndSubForms(
     props.api,
     data.loadAll,
-    data.setError,
-    setNotice,
     setSyncWarning,
     props.initialUserModalOpen,
     props.initialEditingSub
   );
-  const linksModal = useSubscriptionLinksModal(
-    props.api,
-    data.setError,
-    props.initialLinksModal
-  );
+  const linksModal = useSubscriptionLinksModal(props.api, props.initialLinksModal);
   const handlers = useUsersActionHandlers(
     props.api,
     data.loadAll,
-    data.setError,
-    setNotice,
     setSyncWarning,
     (form) => {
       forms.setUserForm(form);
@@ -525,7 +514,6 @@ export function UsersPage(props: UsersPageProps) {
       <UsersPageBody
         viewMode={viewMode}
         expandedUserIds={expandedUserIds}
-        notice={notice}
         syncWarning={syncWarning}
         data={data}
         forms={forms}
@@ -533,9 +521,7 @@ export function UsersPage(props: UsersPageProps) {
         handlers={handlers}
         onViewModeChange={setViewMode}
         onToggleExpand={handleToggleExpand}
-        onClearNotice={() => setNotice(null)}
         onClearSyncWarning={() => setSyncWarning(null)}
-        onSetNotice={setNotice}
       />
       <ConfirmModal
         open={pendingDelete !== null}
@@ -595,7 +581,6 @@ function UsersSyncWarningBanner({
 function UsersPageBody({
   viewMode,
   expandedUserIds,
-  notice,
   syncWarning,
   data,
   forms,
@@ -603,13 +588,10 @@ function UsersPageBody({
   handlers,
   onViewModeChange,
   onToggleExpand,
-  onClearNotice,
-  onClearSyncWarning,
-  onSetNotice
+  onClearSyncWarning
 }: {
   viewMode: UsersViewMode;
   expandedUserIds: Set<number>;
-  notice: string | null;
   syncWarning: string | null;
   data: ReturnType<typeof useUsersData>;
   forms: ReturnType<typeof useUserAndSubForms>;
@@ -617,20 +599,12 @@ function UsersPageBody({
   handlers: ReturnType<typeof useUsersActionHandlers>;
   onViewModeChange: (mode: UsersViewMode) => void;
   onToggleExpand: (userId: number) => void;
-  onClearNotice: () => void;
   onClearSyncWarning: () => void;
-  onSetNotice: (msg: string | null) => void;
 }) {
   const { t } = useI18n();
+  const toast = useToast();
   return (
     <>
-      <StatusBanners
-        error={data.error}
-        notice={notice}
-        onDismissError={() => data.setError(null)}
-        onDismissNotice={onClearNotice}
-      />
-
       <UsersSyncWarningBanner syncWarning={syncWarning} onDismiss={onClearSyncWarning} />
 
       <section className="wg-card" aria-label={t("users.title")}>
@@ -714,7 +688,9 @@ function UsersPageBody({
         onTabChange={linksModal.setLinksTab}
         onCopy={(text, label) =>
           void copyTextToClipboard(text).then((ok) =>
-            onSetNotice(ok ? t("common.copied", { label }) : t("common.copyFailed"))
+            ok
+              ? toast.success(t("common.copied", { label }))
+              : toast.warning(t("common.copyFailed"))
           )
         }
         onClose={() => {

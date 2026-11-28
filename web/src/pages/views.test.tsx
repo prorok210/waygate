@@ -634,7 +634,7 @@ describe("DashboardPage (Executive Overview) & MonitoringPage", () => {
     }
   ];
 
-  it("renders Executive Dashboard with placeholder URL warning banner, 4 KPIs, traffic chart, alerts, audit, and quick actions", () => {
+  it("renders Executive Dashboard with placeholder URL warning banner, interactive KPIs/panels, traffic chart, alerts, audit, and no Quick Actions", () => {
     const htmlWithWarn = renderToStaticMarkup(
       <DashboardPage
         api={stubApi}
@@ -661,7 +661,12 @@ describe("DashboardPage (Executive Overview) & MonitoringPage", () => {
     expect(htmlWithWarn).toContain("Cluster Traffic Summary");
     expect(htmlWithWarn).toContain("Recent Audit Activity");
     expect(htmlWithWarn).toContain("user.create");
-    expect(htmlWithWarn).toContain("Quick Actions");
+    expect(htmlWithWarn).toContain("wg-kpi wg-kpi-interactive");
+    expect(htmlWithWarn).toContain("wg-card-compact wg-card-interactive");
+    expect(htmlWithWarn).toContain("wg-activity-item wg-activity-btn");
+    expect(htmlWithWarn).toContain("Open Nodes");
+    expect(htmlWithWarn).toContain("Open Monitoring");
+    expect(htmlWithWarn).not.toContain("Quick Actions");
     expect(htmlWithWarn).not.toContain("/proc");
 
     // Empty sub_base_url (auto-detect mode) must not trigger false placeholder warning on Dashboard.
@@ -1084,12 +1089,52 @@ describe("UsersPage (1:N Users & Subscriptions) and DropdownMenu", () => {
     expect(allSubsHtml).not.toContain("Slot 0");
 
     const userForm = emptyUserAccountForm();
+    expect(userForm.expireAt).toBe("");
     userForm.username = "bob";
     userForm.trafficLimitGiB = "1.5";
     const createPayload = buildCreateUserPayload(userForm);
+    expect(createPayload.initial_subscription?.expire_at).toBeNull();
     expect(createPayload.initial_subscription?.traffic_limit_bytes).toBe(
       Math.round(1.5 * 1024 * 1024 * 1024)
     );
+    const defaultSubForm = emptySubscriptionForm(1);
+    expect(defaultSubForm.expireAt).toBe("");
+    expect(buildSubscriptionCreatePayload(defaultSubForm).expire_at).toBeNull();
+    expect(allSubsHtml).toContain("∞ Never expires");
+    expect(allSubsHtml).toContain("+7d");
+    expect(allSubsHtml).toContain("+30d");
+    expect(allSubsHtml).toContain("+90d");
+    expect(allSubsHtml).toContain("+1y");
+    expect(allSubsHtml).toContain("Custom date");
+
+    const neverExpireEnHtml = renderToStaticMarkup(
+      <I18nProvider initialLang="en">
+        <UsersPage
+          api={stubApi}
+          initialUsers={SAMPLE_USERS}
+          initialSubscriptions={[{ ...SAMPLE_SUBSCRIPTIONS[0], expire_at: null }]}
+          initialViewMode="all-subscriptions"
+        />
+      </I18nProvider>
+    );
+    expect(neverExpireEnHtml).toContain('aria-label="Never expires (∞)"');
+    expect(neverExpireEnHtml).toContain(">∞<");
+
+    const ruUsersHtml = renderToStaticMarkup(
+      <I18nProvider initialLang="ru">
+        <UsersPage
+          api={stubApi}
+          initialUsers={SAMPLE_USERS}
+          initialSubscriptions={[{ ...SAMPLE_SUBSCRIPTIONS[0], expire_at: null }]}
+          initialViewMode="all-subscriptions"
+          initialUserModalOpen={true}
+        />
+      </I18nProvider>
+    );
+    expect(ruUsersHtml).toContain('aria-label="Бессрочная подписка (∞)"');
+    expect(ruUsersHtml).toContain("∞ Бессрочно");
+    expect(ruUsersHtml).toContain("+1г");
+    expect(ruUsersHtml).toContain("Произвольная дата");
     expect(
       buildSubscriptionCreatePayload({
         id: null,
@@ -1157,7 +1202,17 @@ describe("NodesPage", () => {
     expect(html).toContain("Cluster Nodes");
     expect(html).toContain("relay-1");
     expect(html).toContain("relay.example.com");
+    expect(html).toContain("Sub:");
+    expect(html).toContain("Sub: Fallback IP");
+    expect(html).toContain("Recommended");
+    expect(html).toContain("rotating the server IP will not break client links");
     expect(html).toContain('id="wg-node-domain"');
+    expect(html.indexOf('id="wg-node-domain"')).toBeLessThan(
+      html.indexOf('id="wg-node-ipv4"')
+    );
+    expect(html.indexOf('id="wg-node-domain"')).toBeLessThan(
+      html.indexOf('id="wg-node-wgip"')
+    );
     expect(html).toContain("exit-1");
     expect(html).toContain("Sync");
     expect(html).toContain("Restart");
@@ -1166,6 +1221,19 @@ describe("NodesPage", () => {
     expect(html).not.toContain("Test Telegram");
     expect(html).not.toContain("Audit Log");
     expect(html).not.toContain("<select");
+
+    const ruNodesHtml = renderToStaticMarkup(
+      <I18nProvider initialLang="ru">
+        <NodesPage
+          api={stubApi}
+          initialNodes={SAMPLE_NODES}
+          initialEditingNode={SAMPLE_NODES[0]}
+        />
+      </I18nProvider>
+    );
+    expect(ruNodesHtml).toContain("Рекомендуется");
+    expect(ruNodesHtml).toContain("смена или ротация IP сервера не сломает ссылки клиентов");
+    expect(ruNodesHtml).toContain("Подписка: Fallback IP");
 
     const draft = nodeToFormState(SAMPLE_NODES[0]);
     expect(draft.public_domain).toBe("relay.example.com");

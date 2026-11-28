@@ -66,6 +66,25 @@ export function UsersFilterBar(props: {
   );
 }
 
+function SubscriptionExpiryCell({ expireAt }: { expireAt: string | null }) {
+  const { t } = useI18n();
+  return (
+    <td className="wg-small">
+      {expireAt ? (
+        formatDateTime(expireAt)
+      ) : (
+        <span
+          className="wg-badge wg-expiry-never"
+          title={t("users.noExpiryTooltip")}
+          aria-label={t("users.noExpiryTooltip")}
+        >
+          ∞
+        </span>
+      )}
+    </td>
+  );
+}
+
 function SubscriptionRow({
   sub,
   showOwner,
@@ -147,9 +166,7 @@ function SubscriptionRow({
           {t("users.resetCadence", { cadence: cadenceLabel })}
         </div>
       </td>
-      <td className="wg-small">
-        {sub.expire_at ? formatDateTime(sub.expire_at) : t("users.noExpiry")}
-      </td>
+      <SubscriptionExpiryCell expireAt={sub.expire_at} />
       <td>
         {sub.chains.length === 0 ? (
           <span className="wg-small wg-muted">{t("users.noChainsBound")}</span>

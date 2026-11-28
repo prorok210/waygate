@@ -10,7 +10,7 @@ import type {
 } from "../api/types";
 import { ConfirmModal } from "../components/ConfirmModal";
 import { executeConfirmedDelete } from "../components/confirmHelpers";
-import { StatusBanners } from "../components/StatusBanners";
+import { useToast } from "../components/toastContext";
 import { useI18n } from "../i18n";
 import {
   buildAlertRulePayload,
@@ -97,7 +97,6 @@ function useMonitoringState(props: MonitoringPageProps) {
   const [loading, setLoading] = useState(false);
   const [liveEnabled, setLiveEnabled] = useState(true);
   const [lastUpdatedAt, setLastUpdatedAt] = useState<number | null>(null);
-  const [error, setError] = useState<string | null>(null);
   const initialClusterIdsKey = selectClusterTimeseriesNodeIds(
     initialSummary?.nodes ?? []
   ).join(",");
@@ -159,8 +158,6 @@ function useMonitoringState(props: MonitoringPageProps) {
     setLiveEnabled,
     lastUpdatedAt,
     setLastUpdatedAt,
-    error,
-    setError,
     skipSeriesEffectKeyRef,
     mountedRef,
     refreshSeqRef,
@@ -171,6 +168,7 @@ function useMonitoringState(props: MonitoringPageProps) {
 
 function useMonitoringData(props: MonitoringPageProps) {
   const { t } = useI18n();
+  const toast = useToast();
   const { api, onAlertCountChange } = props;
   const st = useMonitoringState(props);
   const stRef = useRef(st);
@@ -198,7 +196,7 @@ function useMonitoringData(props: MonitoringPageProps) {
     const cur = stRef.current;
     const reqFilter = cur.latestRef.current.eventStateFilter;
     cur.setLoading(true);
-    cur.setError(null);
+    toast.dismiss("monitoring-load");
     try {
       const [sumRes, rulesRes, eventsRes] = await Promise.all([
         api.getMetricsSummary(),
@@ -221,14 +219,16 @@ function useMonitoringData(props: MonitoringPageProps) {
       cur.setLastUpdatedAt(Date.now());
     } catch (err) {
       if (cur.mountedRef.current) {
-        cur.setError(err instanceof Error ? err.message : t("monitoring.loadError"));
+        toast.error(err instanceof Error ? err.message : t("monitoring.loadError"), {
+          id: "monitoring-load"
+        });
       }
     } finally {
       if (cur.mountedRef.current) {
         cur.setLoading(false);
       }
     }
-  }, [api, onAlertCountChange, t]);
+  }, [api, onAlertCountChange, t, toast]);
 
   return { ...st, applySnapshot, loadMonitoring };
 }
@@ -248,7 +248,9 @@ function applyMonitoringSeriesResult(
   st: ReturnType<typeof useMonitoringData>,
   reqSnap: MonitoringLatestRef,
   result: Awaited<ReturnType<typeof refreshDashboardWithSeries>>,
-  silent: boolean
+  silent: boolean,
+  onSeriesError: (msg: string) => void,
+  onClearSeriesError: () => void
 ) {
   const currentClusterKey = selectClusterTimeseriesNodeIds(reqSnap.nodes).join(",");
   const nextClusterKey = selectClusterTimeseriesNodeIds(result.summary.nodes).join(",");
@@ -265,7 +267,9 @@ function applyMonitoringSeriesResult(
     st.setLoadedSeriesKey(nextKey);
   }
   if (result.timeseriesError && !silent) {
-    st.setError(result.timeseriesError);
+    onSeriesError(result.timeseriesError);
+  } else if (!result.timeseriesError) {
+    onClearSeriesError();
   }
 }
 
@@ -275,6 +279,7 @@ function useMonitoringRefresh(
   onAlertCountChange?: (count: number) => void
 ) {
   const { t } = useI18n();
+  const toast = useToast();
   const stateRef = useRef(state);
   useEffect(() => {
     stateRef.current = state;
@@ -292,7 +297,7 @@ function useMonitoringRefresh(
       st.inFlightRef.current = true;
       if (!silent) {
         st.setLoading(true);
-        st.setError(null);
+        toast.dismiss("monitoring-load");
       }
       try {
         const result = await refreshDashboardWithSeries(api, {
@@ -317,11 +322,20 @@ function useMonitoringRefresh(
           liveSnap.selectedNodeId === reqSnap.selectedNodeId &&
           liveSnap.range === reqSnap.range
         ) {
-          applyMonitoringSeriesResult(st, reqSnap, result, silent);
+          applyMonitoringSeriesResult(
+            st,
+            reqSnap,
+            result,
+            silent,
+            (msg) => toast.error(msg, { id: "monitoring-ts" }),
+            () => toast.dismiss("monitoring-ts")
+          );
         }
       } catch (err) {
         if (st.mountedRef.current && st.refreshSeqRef.current === reqSeq && !silent) {
-          st.setError(err instanceof Error ? err.message : t("monitoring.loadError"));
+          toast.error(err instanceof Error ? err.message : t("monitoring.loadError"), {
+            id: "monitoring-load"
+          });
         }
       } finally {
         if (st.refreshSeqRef.current === reqSeq) {
@@ -332,8 +346,40 @@ function useMonitoringRefresh(
         }
       }
     },
-    [api, onAlertCountChange, t]
+    [api, onAlertCountChange, t, toast]
   );
+}
+
+function useMonitoringLivePolling(
+  initialSummary: MetricsSummaryDTO | null | undefined,
+  liveEnabled: boolean,
+  handleRefresh: (options?: { silent?: boolean }) => Promise<void>
+) {
+  useEffect(() => {
+    if (initialSummary || !liveEnabled || typeof window === "undefined") {
+      return;
+    }
+    const timer = window.setInterval(() => {
+      if (typeof document !== "undefined" && document.visibilityState !== "visible") {
+        return;
+      }
+      void handleRefresh({ silent: true });
+    }, LIVE_POLL_INTERVAL_MS);
+
+    if (typeof document === "undefined") {
+      return () => window.clearInterval(timer);
+    }
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") {
+        void handleRefresh({ silent: true });
+      }
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [initialSummary, liveEnabled, handleRefresh]);
 }
 
 function useMonitoringEffects(
@@ -343,6 +389,7 @@ function useMonitoringEffects(
   handleRefresh: (options?: { silent?: boolean }) => Promise<void>
 ) {
   const { t } = useI18n();
+  const toast = useToast();
   const {
     applySnapshot,
     eventStateFilter,
@@ -350,7 +397,6 @@ function useMonitoringEffects(
     range,
     selectedNodeId,
     setClusterTimeseries,
-    setError,
     setLastUpdatedAt,
     setLoadedSeriesKey,
     setTimeseries,
@@ -376,19 +422,21 @@ function useMonitoringEffects(
           })
         ]);
         if (!cancelled) {
-          setError(null);
+          toast.dismiss("monitoring-load");
           applySnapshot(sumRes, rulesRes.items, eventsRes.items);
         }
       } catch (err) {
         if (!cancelled) {
-          setError(err instanceof Error ? err.message : t("monitoring.loadError"));
+          toast.error(err instanceof Error ? err.message : t("monitoring.loadError"), {
+            id: "monitoring-load"
+          });
         }
       }
     })();
     return () => {
       cancelled = true;
     };
-  }, [api, applySnapshot, eventStateFilter, initialSummary, setError, t]);
+  }, [api, applySnapshot, eventStateFilter, initialSummary, t, toast]);
 
   useEffect(() => {
     if (selectedNodeId === null) {
@@ -417,7 +465,11 @@ function useMonitoringEffects(
           );
           if (!cancelled) {
             setClusterTimeseries(res.data);
-            setError(res.error);
+            if (res.error) {
+              toast.error(res.error, { id: "monitoring-ts" });
+            } else {
+              toast.dismiss("monitoring-ts");
+            }
             setLoadedSeriesKey(key);
             setLastUpdatedAt(Date.now());
           }
@@ -425,7 +477,7 @@ function useMonitoringEffects(
         }
         const tsRes = await api.getMetricsTimeseries(selectedNodeId, range);
         if (!cancelled) {
-          setError(null);
+          toast.dismiss("monitoring-ts");
           setTimeseries(tsRes);
           setLoadedSeriesKey(key);
           setLastUpdatedAt(Date.now());
@@ -433,7 +485,9 @@ function useMonitoringEffects(
       } catch (err) {
         if (!cancelled) {
           setLoadedSeriesKey(key);
-          setError(err instanceof Error ? err.message : t("monitoring.timeseriesError"));
+          toast.error(err instanceof Error ? err.message : t("monitoring.timeseriesError"), {
+            id: "monitoring-ts"
+          });
         }
       }
     })();
@@ -446,49 +500,24 @@ function useMonitoringEffects(
     range,
     selectedNodeId,
     setClusterTimeseries,
-    setError,
     setLastUpdatedAt,
     setLoadedSeriesKey,
     setTimeseries,
     skipSeriesEffectKeyRef,
-    t
+    t,
+    toast
   ]);
 
-  useEffect(() => {
-    if (initialSummary || !liveEnabled || typeof window === "undefined") {
-      return;
-    }
-    const timer = window.setInterval(() => {
-      if (typeof document !== "undefined" && document.visibilityState !== "visible") {
-        return;
-      }
-      void handleRefresh({ silent: true });
-    }, LIVE_POLL_INTERVAL_MS);
-
-    if (typeof document === "undefined") {
-      return () => window.clearInterval(timer);
-    }
-    const onVisibility = () => {
-      if (document.visibilityState === "visible") {
-        void handleRefresh({ silent: true });
-      }
-    };
-    document.addEventListener("visibilitychange", onVisibility);
-    return () => {
-      window.clearInterval(timer);
-      document.removeEventListener("visibilitychange", onVisibility);
-    };
-  }, [initialSummary, liveEnabled, handleRefresh]);
+  useMonitoringLivePolling(initialSummary, liveEnabled, handleRefresh);
 }
 
 function useAlertRuleActions(
   api: WaygateApiClient,
   loadMonitoring: () => Promise<void>,
-  setError: (msg: string | null) => void,
-  setNotice: (msg: string | null) => void,
   initialRuleModalOpen: boolean
 ) {
   const { t } = useI18n();
+  const toast = useToast();
   const [ruleModalOpen, setRuleModalOpen] = useState(initialRuleModalOpen);
   const [ruleForm, setRuleForm] = useState<RuleFormState>(emptyRuleForm());
   const [ruleModalError, setRuleModalError] = useState<string | null>(null);
@@ -498,16 +527,15 @@ function useAlertRuleActions(
   async function handleSaveRule(event: FormEvent) {
     event.preventDefault();
     setSavingRule(true);
-    setError(null);
     setRuleModalError(null);
     const payload = buildAlertRulePayload(ruleForm);
     try {
       if (ruleForm.id === null) {
         await api.createAlertRule(payload);
-        setNotice(t("monitoring.ruleCreated", { name: payload.name }));
+        toast.success(t("monitoring.ruleCreated", { name: payload.name }));
       } else {
         await api.updateAlertRule(ruleForm.id, payload);
-        setNotice(t("monitoring.ruleUpdated", { name: payload.name }));
+        toast.success(t("monitoring.ruleUpdated", { name: payload.name }));
       }
       setRuleModalOpen(false);
       await loadMonitoring();
@@ -519,41 +547,38 @@ function useAlertRuleActions(
   }
 
   async function handleQuickMute(rule: AlertRuleDTO, hours: number) {
-    setError(null);
     const mutedUntil =
       hours > 0 ? new Date(Date.now() + hours * 3600 * 1000).toISOString() : null;
     try {
       await api.updateAlertRule(rule.id, { muted_until: mutedUntil });
-      setNotice(
+      toast.success(
         hours > 0
           ? t("monitoring.ruleMutedNotice", { name: rule.name, hours })
           : t("monitoring.ruleUnmutedNotice", { name: rule.name })
       );
       await loadMonitoring();
     } catch (err) {
-      setError(err instanceof Error ? err.message : t("monitoring.ruleMuteError"));
+      toast.error(err instanceof Error ? err.message : t("monitoring.ruleMuteError"));
     }
   }
 
   async function handleToggleRuleEnabled(rule: AlertRuleDTO) {
-    setError(null);
     try {
       await api.updateAlertRule(rule.id, { enabled: !rule.enabled });
       await loadMonitoring();
     } catch (err) {
-      setError(err instanceof Error ? err.message : t("monitoring.ruleToggleError"));
+      toast.error(err instanceof Error ? err.message : t("monitoring.ruleToggleError"));
     }
   }
 
   async function handleDeleteRule(rule: AlertRuleDTO) {
     setDeletingRule(true);
-    setError(null);
     try {
       await api.deleteAlertRule(rule.id);
-      setNotice(t("monitoring.ruleDeleted", { name: rule.name }));
+      toast.success(t("monitoring.ruleDeleted", { name: rule.name }));
       await loadMonitoring();
     } catch (err) {
-      setError(err instanceof Error ? err.message : t("monitoring.ruleDeleteError"));
+      toast.error(err instanceof Error ? err.message : t("monitoring.ruleDeleteError"));
     } finally {
       setDeletingRule(false);
     }
@@ -578,18 +603,11 @@ function useAlertRuleActions(
 export function MonitoringPage(props: MonitoringPageProps) {
   const { t } = useI18n();
   const { api, initialSummary = null, initialRuleModalOpen = false } = props;
-  const [notice, setNotice] = useState<string | null>(null);
   const [pendingDeleteRule, setPendingDeleteRule] = useState<AlertRuleDTO | null>(null);
   const state = useMonitoringData(props);
   const handleRefresh = useMonitoringRefresh(api, state, props.onAlertCountChange);
   useMonitoringEffects(api, initialSummary, state, handleRefresh);
-  const ruleActions = useAlertRuleActions(
-    api,
-    state.loadMonitoring,
-    state.setError,
-    setNotice,
-    initialRuleModalOpen
-  );
+  const ruleActions = useAlertRuleActions(api, state.loadMonitoring, initialRuleModalOpen);
 
   const nodes = state.summary?.nodes ?? [];
   const effectiveTimeseries =
@@ -607,13 +625,6 @@ export function MonitoringPage(props: MonitoringPageProps) {
 
   return (
     <>
-      <StatusBanners
-        error={state.error}
-        notice={notice}
-        onDismissError={() => state.setError(null)}
-        onDismissNotice={() => setNotice(null)}
-      />
-
       <ClusterLoadOverviewCard
         nodes={nodes}
         selectedNodeId={state.selectedNodeId}
