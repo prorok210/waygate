@@ -13,7 +13,6 @@ import {
   MenuIcon,
   MoonIcon,
   NetworkIcon,
-  RouteIcon,
   ServerIcon,
   SettingsIcon,
   ShieldIcon,
@@ -57,9 +56,6 @@ const NodesPage = lazy(() =>
 const SettingsPage = lazy(() =>
   import("./pages/SettingsPage").then((m) => ({ default: m.SettingsPage }))
 );
-const UpstreamsPage = lazy(() =>
-  import("./pages/UpstreamsPage").then((m) => ({ default: m.UpstreamsPage }))
-);
 const UsersPage = lazy(() =>
   import("./pages/UsersPage").then((m) => ({ default: m.UsersPage }))
 );
@@ -95,7 +91,6 @@ const NAV_GROUPS: NavGroup[] = [
       { id: "nodes", labelKey: "nav.nodes", icon: <ServerIcon size={17} /> },
       { id: "gateways", labelKey: "nav.gateways", icon: <LinkIcon size={17} /> },
       { id: "chains", labelKey: "nav.chains", icon: <NetworkIcon size={17} /> },
-      { id: "upstreams", labelKey: "nav.upstreams", icon: <RouteIcon size={17} /> },
       { id: "ip", labelKey: "nav.ip", icon: <GlobeIcon size={17} /> }
     ]
   },
@@ -115,7 +110,6 @@ const PAGE_TITLE_KEYS: Record<NavTab, I18nKey> = {
   nodes: "pageTitles.nodes",
   gateways: "pageTitles.gateways",
   chains: "pageTitles.chains",
-  upstreams: "pageTitles.upstreams",
   ip: "pageTitles.ip",
   audit: "pageTitles.audit",
   settings: "pageTitles.settings"
@@ -404,7 +398,7 @@ function AppMainContent({
             onNavigate={{
               toMonitoring: () => onSelectTab("monitoring"),
               toUsers: () => onSelectTab("users"),
-              toUpstreams: () => onSelectTab("upstreams"),
+              toChains: () => onSelectTab("chains"),
               toNodes: () => onSelectTab("nodes"),
               toIp: () => onSelectTab("ip"),
               toAudit: () => onSelectTab("audit"),
@@ -419,7 +413,6 @@ function AppMainContent({
         {activeTab === "nodes" ? <NodesPage api={api} /> : null}
         {activeTab === "gateways" ? <GatewaysPage api={api} /> : null}
         {activeTab === "chains" ? <ChainsPage api={api} /> : null}
-        {activeTab === "upstreams" ? <UpstreamsPage api={api} /> : null}
         {activeTab === "ip" ? <IpProvidersPage api={api} /> : null}
         {activeTab === "audit" ? <AuditLogPage api={api} /> : null}
         {activeTab === "settings" ? (

@@ -1038,7 +1038,6 @@ func TestWaygatedEndToEndJourney(t *testing.T) {
 	var exitNode server.NodeDTO
 	api.mustJSON(http.MethodPost, "/api/v1/nodes", map[string]any{
 		"name":                "exit-1",
-		"role":                "exit",
 		"agent_addr":          exitAgent.addr,
 		"public_ipv4":         "198.51.100.10",
 		"public_ipv6":         "2001:db8::10",
@@ -1058,20 +1057,40 @@ func TestWaygatedEndToEndJourney(t *testing.T) {
 	var relayNode server.NodeDTO
 	api.mustJSON(http.MethodPost, "/api/v1/nodes", map[string]any{
 		"name":                "relay-1",
-		"role":                "relay",
 		"agent_addr":          relayAgent.addr,
 		"public_ipv4":         "198.51.100.20",
 		"public_ipv6":         "2001:db8::20",
 		"reality_mode":        "self_steal",
 		"reality_sni":         "relay.example.com",
 		"cover_tls_port":      9443,
-		"relay_slot_ports":    map[string]int{"1": 8445},
 		"reality_private_key": relayPriv,
 		"reality_public_key":  relayPub,
 		"reality_short_id":    relaySID,
 		"host_label_base":     "Relay",
 		"enabled":             true,
 	}, http.StatusCreated, &relayNode)
+
+	// Create a 1-hop direct chain on exit-1 and a 2-hop relay-1 -> exit-1 chain (both entry_port 0 -> client-v4/v6).
+	var directChain, transitChain server.ChainDTO
+	api.mustJSON(http.MethodPost, "/api/v1/chains", map[string]any{
+		"name":        "direct-exit-1",
+		"label":       "Direct",
+		"entry_port":  0,
+		"egress_mode": "direct",
+		"enabled":     true,
+		"hops":        []map[string]any{{"hop_order": 0, "node_id": exitNode.ID, "transit_family": "ipv4"}},
+	}, http.StatusCreated, &directChain)
+	api.mustJSON(http.MethodPost, "/api/v1/chains", map[string]any{
+		"name":        "relay-to-exit-1",
+		"label":       "Relay Route",
+		"entry_port":  0,
+		"egress_mode": "direct",
+		"enabled":     true,
+		"hops": []map[string]any{
+			{"hop_order": 0, "node_id": relayNode.ID, "transit_family": "ipv4"},
+			{"hop_order": 1, "node_id": exitNode.ID, "transit_family": "ipv4"},
+		},
+	}, http.StatusCreated, &transitChain)
 
 	// Sync exit & relay individually via Admin API, then ReconcileCluster.
 	var exitSyncResp, relaySyncResp server.NodeSyncResponse
@@ -1083,15 +1102,14 @@ func TestWaygatedEndToEndJourney(t *testing.T) {
 	require.Len(t, relaySyncResp.ConfigHash, 64)
 	require.NoError(t, app.Syncer().ReconcileCluster(appCtx), "ReconcileCluster")
 
-	// Verify BOTH mTLS agents received valid Xray configs: transit-v4/v6 on exit, slot-0 on relay.
+	// Verify BOTH mTLS agents received valid Xray configs: transit-v4 + client-v4 on exit, client-v4/v6 on relay.
 	var exitCfg, relayCfg xray.Config
 	require.NoError(t, json.Unmarshal(exitAgent.runner.LastConfig(), &exitCfg), "parse exit Xray config")
 	require.NoError(t, json.Unmarshal(relayAgent.runner.LastConfig(), &relayCfg), "parse relay Xray config")
 	assertHasInbound(t, exitCfg, "transit-v4")
-	assertHasInbound(t, exitCfg, "transit-v6")
-	assertHasInbound(t, exitCfg, "direct-v4")
-	assertHasInbound(t, relayCfg, "slot-0-v4")
-	assertHasInbound(t, relayCfg, "slot-0-v6")
+	assertHasInbound(t, exitCfg, "client-v4")
+	assertHasInbound(t, relayCfg, "client-v4")
+	assertHasInbound(t, relayCfg, "client-v6")
 
 	// Verify last_config_hash persisted in SQLite.
 	storedExit, err := app.Store().GetNodeByID(appCtx, exitNode.ID)
@@ -1113,8 +1131,7 @@ func TestWaygatedEndToEndJourney(t *testing.T) {
 		"initial_subscription": map[string]any{
 			"name":                "default",
 			"traffic_limit_bytes": int64(100 << 30),
-			"assigned_slot":       0,
-			"allow_direct":        true,
+			"chain_ids":           []int64{directChain.ID, transitChain.ID},
 		},
 	}, http.StatusCreated, &alice)
 	require.Len(t, alice.Subscriptions, 1)
@@ -1125,10 +1142,14 @@ func TestWaygatedEndToEndJourney(t *testing.T) {
 
 	// Verify live user sync pushed alice/default ONCE to BOTH agents automatically (via server -> nodeControllerAdapter.SyncUsersLive)
 	// without ever calling /nodes/{id}/sync or touching transit-* inbounds.
-	assertAgentGRPCAdded(t, exitAgent.grpc, "alice/default", "direct-v4")
-	assertAgentGRPCAdded(t, relayAgent.grpc, "alice/default", "slot-0-v4")
-	assert.Equal(t, 1, exitAgent.grpc.CountCalls("add", "alice/default", "direct-v4"), "expected exactly 1 live AddUser on exit direct-v4")
-	assert.Equal(t, 1, relayAgent.grpc.CountCalls("add", "alice/default", "slot-0-v4"), "expected exactly 1 live AddUser on relay slot-0-v4")
+	aliceDirectEmail := xray.FormatChainUserEmail("alice/default", directChain.ID)
+	aliceTransitEmail := xray.FormatChainUserEmail("alice/default", transitChain.ID)
+	assertAgentGRPCAdded(t, exitAgent.grpc, aliceDirectEmail, "client-v4")
+	assertAgentGRPCAdded(t, exitAgent.grpc, aliceDirectEmail, "client-v6")
+	assertAgentGRPCAdded(t, relayAgent.grpc, aliceTransitEmail, "client-v4")
+	assertAgentGRPCAdded(t, relayAgent.grpc, aliceTransitEmail, "client-v6")
+	assert.Equal(t, 1, exitAgent.grpc.CountCalls("add", aliceDirectEmail, "client-v4"), "expected exactly 1 live AddUser on exit client-v4")
+	assert.Equal(t, 1, relayAgent.grpc.CountCalls("add", aliceTransitEmail, "client-v4"), "expected exactly 1 live AddUser on relay client-v4")
 	assertNoProtectedInboundTouched(t, exitAgent.grpc)
 	assertNoProtectedInboundTouched(t, relayAgent.grpc)
 
@@ -1199,8 +1220,8 @@ func TestWaygatedEndToEndJourney(t *testing.T) {
 		"status": "disabled",
 	}, http.StatusOK, &alice)
 	require.Equal(t, "disabled", alice.Status)
-	assertAgentGRPCRemoved(t, exitAgent.grpc, "alice/default")
-	assertAgentGRPCRemoved(t, relayAgent.grpc, "alice/default")
+	assertAgentGRPCRemoved(t, exitAgent.grpc, aliceDirectEmail)
+	assertAgentGRPCRemoved(t, relayAgent.grpc, aliceTransitEmail)
 
 	for _, fmtName := range []string{"vless", "singbox", "clash"} {
 		resp, body := httpGet(t, subClient, subBase+subPath+"?format="+fmtName)
@@ -1301,15 +1322,14 @@ func TestWaygatedEndToEndJourney(t *testing.T) {
 	}
 
 	// =========================================================================
-	// 7. Exit-upstream lifecycle: create -> probe (via exit agent) -> apply -> rollback
+	// 7. External Gateway + Chain lifecycle: create -> probe (via node agent) -> attach -> revert
 	// =========================================================================
-	var createdUp server.UpstreamDTO
-	api.mustJSON(http.MethodPost, "/api/v1/slots/1/upstreams", map[string]string{
+	var createdGW server.GatewayDTO
+	api.mustJSON(http.MethodPost, "/api/v1/gateways", map[string]string{
 		"name":       "edge-socks",
 		"raw_config": "socks5://203.0.113.50:1080#edge-socks",
-	}, http.StatusCreated, &createdUp)
-	assert.Equal(t, "socks", createdUp.Protocol)
-	assert.Equal(t, 1, createdUp.Slot)
+	}, http.StatusCreated, &createdGW)
+	assert.Equal(t, "socks", createdGW.Protocol)
 
 	var probeRes struct {
 		OK       bool   `json:"ok"`
@@ -1317,7 +1337,8 @@ func TestWaygatedEndToEndJourney(t *testing.T) {
 		EgressIP string `json:"egress_ip"`
 		Error    string `json:"error"`
 	}
-	api.mustJSON(http.MethodPost, fmt.Sprintf("/api/v1/slots/1/upstreams/%d/probe", createdUp.ID), map[string]string{
+	api.mustJSON(http.MethodPost, fmt.Sprintf("/api/v1/gateways/%d/probe", createdGW.ID), map[string]any{
+		"node_id":   exitNode.ID,
 		"probe_url": "http://198.51.100.99/ip",
 	}, http.StatusOK, &probeRes)
 	require.True(t, probeRes.OK)
@@ -1330,27 +1351,29 @@ func TestWaygatedEndToEndJourney(t *testing.T) {
 	assert.Positive(t, probedCount)
 	assert.Contains(t, lastProbeRaw, "203.0.113.50")
 
-	// Apply upstream on slot 1 (with optional label) -> reconciles BOTH exit & relay agents.
-	var appliedSlot server.SlotDTO
-	api.mustJSON(http.MethodPost, "/api/v1/slots/1/apply", map[string]any{
-		"mode":        "upstream",
-		"upstream_id": createdUp.ID,
+	// Attach gateway to transitChain -> reconciles exit-1 & relay-1 agents with egress-c<id> outbound.
+	var updatedChain server.ChainDTO
+	api.mustJSON(http.MethodPatch, fmt.Sprintf("/api/v1/chains/%d", transitChain.ID), map[string]any{
 		"label":       "US Socks",
-	}, http.StatusOK, &appliedSlot)
-	assert.Equal(t, "upstream", appliedSlot.Mode)
-	require.NotNil(t, appliedSlot.ActiveUpstreamID)
-	assert.Equal(t, createdUp.ID, *appliedSlot.ActiveUpstreamID)
-	assert.Equal(t, "US Socks", appliedSlot.Label)
-	assert.Contains(t, string(exitAgent.runner.LastConfig()), `"egress-1"`)
+		"egress_mode": "gateway",
+		"gateway_id":  createdGW.ID,
+	}, http.StatusOK, &updatedChain)
+	assert.Equal(t, "gateway", updatedChain.EgressMode)
+	require.NotNil(t, updatedChain.GatewayID)
+	assert.Equal(t, createdGW.ID, *updatedChain.GatewayID)
+	assert.Equal(t, "US Socks", updatedChain.Label)
+	egressTag := fmt.Sprintf("egress-c%d", transitChain.ID)
+	assert.Contains(t, string(exitAgent.runner.LastConfig()), `"`+egressTag+`"`)
 	assert.Contains(t, string(exitAgent.runner.LastConfig()), `"203.0.113.50"`)
-	assert.Contains(t, string(relayAgent.runner.LastConfig()), `"slot-1-v4"`)
 
-	// Rollback slot 1 -> reverts to blackhole & reconciles BOTH agents.
-	var rolledSlot server.SlotDTO
-	api.mustJSON(http.MethodPost, "/api/v1/slots/1/rollback", map[string]any{}, http.StatusOK, &rolledSlot)
-	assert.Equal(t, "blackhole", rolledSlot.Mode)
-	assert.Nil(t, rolledSlot.ActiveUpstreamID)
-	assert.NotContains(t, string(relayAgent.runner.LastConfig()), `"slot-1-v4"`)
+	// Switch transitChain back to direct egress -> removes gateway IP from exit-1 Xray config.
+	api.mustJSON(http.MethodPatch, fmt.Sprintf("/api/v1/chains/%d", transitChain.ID), map[string]any{
+		"egress_mode": "direct",
+		"gateway_id":  nil,
+	}, http.StatusOK, &updatedChain)
+	assert.Equal(t, "direct", updatedChain.EgressMode)
+	assert.Nil(t, updatedChain.GatewayID)
+	assert.NotContains(t, string(exitAgent.runner.LastConfig()), `"203.0.113.50"`)
 
 	// =========================================================================
 	// 8. IP checks + IP rotation wizard (plan -> gate -> cutover -> verify; second -> rollback)
@@ -1857,7 +1880,6 @@ func TestWaygatedCloudDNSRotationAndZeroDeltaQuotasE2E(t *testing.T) {
 	var exitNode server.NodeDTO
 	api.mustJSON(http.MethodPost, "/api/v1/nodes", map[string]any{
 		"name":                "exit-1",
-		"role":                "exit",
 		"agent_addr":          exitAgent.addr,
 		"public_ipv4":         "198.51.100.10",
 		"public_ipv6":         "2001:db8::10",
@@ -1877,7 +1899,6 @@ func TestWaygatedCloudDNSRotationAndZeroDeltaQuotasE2E(t *testing.T) {
 	var relayNode server.NodeDTO
 	api.mustJSON(http.MethodPost, "/api/v1/nodes", map[string]any{
 		"name":                "relay-1",
-		"role":                "relay",
 		"agent_addr":          relayAgent.addr,
 		"public_ipv4":         "198.51.100.20",
 		"public_ipv6":         "2001:db8::20",
@@ -1890,6 +1911,25 @@ func TestWaygatedCloudDNSRotationAndZeroDeltaQuotasE2E(t *testing.T) {
 		"host_label_base":     "Relay",
 		"enabled":             true,
 	}, http.StatusCreated, &relayNode)
+
+	var directChainB, transitChainB server.ChainDTO
+	api.mustJSON(http.MethodPost, "/api/v1/chains", map[string]any{
+		"name":        "direct-exit-b",
+		"entry_port":  0,
+		"egress_mode": "direct",
+		"enabled":     true,
+		"hops":        []map[string]any{{"hop_order": 0, "node_id": exitNode.ID, "transit_family": "ipv4"}},
+	}, http.StatusCreated, &directChainB)
+	api.mustJSON(http.MethodPost, "/api/v1/chains", map[string]any{
+		"name":        "relay-to-exit-b",
+		"entry_port":  0,
+		"egress_mode": "direct",
+		"enabled":     true,
+		"hops": []map[string]any{
+			{"hop_order": 0, "node_id": relayNode.ID, "transit_family": "ipv4"},
+			{"hop_order": 1, "node_id": exitNode.ID, "transit_family": "ipv4"},
+		},
+	}, http.StatusCreated, &transitChainB)
 
 	require.NoError(t, app.Syncer().ReconcileCluster(appCtx), "ReconcileCluster")
 
@@ -1980,8 +2020,7 @@ func TestWaygatedCloudDNSRotationAndZeroDeltaQuotasE2E(t *testing.T) {
 			"name":                   "default",
 			"traffic_limit_bytes":    int64(10_000),
 			"traffic_reset_strategy": "day",
-			"assigned_slot":          0,
-			"allow_direct":           true,
+			"chain_ids":              []int64{directChainB.ID, transitChainB.ID},
 		},
 	}, http.StatusCreated, &bob)
 	require.Len(t, bob.Subscriptions, 1)
@@ -1993,25 +2032,28 @@ func TestWaygatedCloudDNSRotationAndZeroDeltaQuotasE2E(t *testing.T) {
 	api.mustJSON(http.MethodPost, "/api/v1/users", map[string]any{
 		"username": "carol",
 		"initial_subscription": map[string]any{
-			"name":          "default",
-			"expire_at":     expireTS,
-			"assigned_slot": 0,
-			"allow_direct":  true,
+			"name":      "default",
+			"expire_at": expireTS,
+			"chain_ids": []int64{directChainB.ID, transitChainB.ID},
 		},
 	}, http.StatusCreated, &carol)
 	require.Len(t, carol.Subscriptions, 1)
 	carolSub := carol.Subscriptions[0]
 
 	// Both subscriptions automatically live-synced to agents without calling /nodes/{id}/sync.
-	assertAgentGRPCAdded(t, exitAgent.grpc, "bob/default", "direct-v4")
-	assertAgentGRPCAdded(t, relayAgent.grpc, "bob/default", "slot-0-v4")
-	assertAgentGRPCAdded(t, exitAgent.grpc, "carol/default", "direct-v4")
-	assertAgentGRPCAdded(t, relayAgent.grpc, "carol/default", "slot-0-v4")
+	bobDirectEmail := xray.FormatChainUserEmail("bob/default", directChainB.ID)
+	bobTransitEmail := xray.FormatChainUserEmail("bob/default", transitChainB.ID)
+	carolDirectEmail := xray.FormatChainUserEmail("carol/default", directChainB.ID)
+	carolTransitEmail := xray.FormatChainUserEmail("carol/default", transitChainB.ID)
+	assertAgentGRPCAdded(t, exitAgent.grpc, bobDirectEmail, "client-v4")
+	assertAgentGRPCAdded(t, relayAgent.grpc, bobTransitEmail, "client-v4")
+	assertAgentGRPCAdded(t, exitAgent.grpc, carolDirectEmail, "client-v4")
+	assertAgentGRPCAdded(t, relayAgent.grpc, carolTransitEmail, "client-v4")
 
 	// Push bob over daily traffic limit -> CollectOnce transitions bob/default to "limited".
 	setClock(baseDay.Add(12*time.Hour + 5*time.Minute))
 	relayAgent.grpc.SetTraffic([]proto.UserTrafficDelta{
-		{Email: "bob/default", UplinkBytes: 4_000, DownlinkBytes: 8_000},
+		{Email: bobTransitEmail, UplinkBytes: 4_000, DownlinkBytes: 8_000},
 	})
 	exitAgent.grpc.ResetCalls()
 	relayAgent.grpc.ResetCalls()
@@ -2021,8 +2063,8 @@ func TestWaygatedCloudDNSRotationAndZeroDeltaQuotasE2E(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, xray.UserStatusLimited, bobStored.Status)
 	assert.Equal(t, int64(12_000), bobStored.TrafficUsedBytes)
-	assertAgentGRPCRemoved(t, exitAgent.grpc, "bob/default")
-	assertAgentGRPCRemoved(t, relayAgent.grpc, "bob/default")
+	assertAgentGRPCRemoved(t, exitAgent.grpc, bobDirectEmail)
+	assertAgentGRPCRemoved(t, relayAgent.grpc, bobTransitEmail)
 
 	// Zero traffic deltas from here onward!
 	exitAgent.grpc.SetTraffic(nil)
@@ -2037,8 +2079,8 @@ func TestWaygatedCloudDNSRotationAndZeroDeltaQuotasE2E(t *testing.T) {
 	carolStored, err := app.Store().GetSubscriptionByID(appCtx, carolSub.ID)
 	require.NoError(t, err)
 	assert.Equal(t, xray.UserStatusExpired, carolStored.Status)
-	assertAgentGRPCRemoved(t, exitAgent.grpc, "carol/default")
-	assertAgentGRPCRemoved(t, relayAgent.grpc, "carol/default")
+	assertAgentGRPCRemoved(t, exitAgent.grpc, carolDirectEmail)
+	assertAgentGRPCRemoved(t, relayAgent.grpc, carolTransitEmail)
 
 	subClient := &http.Client{Timeout: 5 * time.Second}
 	t.Cleanup(subClient.CloseIdleConnections)
@@ -2065,8 +2107,8 @@ func TestWaygatedCloudDNSRotationAndZeroDeltaQuotasE2E(t *testing.T) {
 	assert.Zero(t, bobReset.TrafficUsedBytes)
 	require.NotNil(t, bobReset.LastResetAt)
 	assert.True(t, bobReset.LastResetAt.Equal(nextDay))
-	assertAgentGRPCAdded(t, exitAgent.grpc, "bob/default", "direct-v4")
-	assertAgentGRPCAdded(t, relayAgent.grpc, "bob/default", "slot-0-v4")
+	assertAgentGRPCAdded(t, exitAgent.grpc, bobDirectEmail, "client-v4")
+	assertAgentGRPCAdded(t, relayAgent.grpc, bobTransitEmail, "client-v4")
 
 	bobSubResp, bobSubBody := httpGet(t, subClient, fmt.Sprintf("%s/%s/%s?format=vless", subBase, subPrefix, bobSub.SubToken))
 	require.Equal(t, http.StatusOK, bobSubResp.StatusCode)
@@ -2078,8 +2120,8 @@ func TestWaygatedCloudDNSRotationAndZeroDeltaQuotasE2E(t *testing.T) {
 	exitAgent.grpc.ResetCalls()
 	relayAgent.grpc.ResetCalls()
 	api.mustJSON(http.MethodDelete, fmt.Sprintf("/api/v1/users/%d", bob.ID), nil, http.StatusOK, nil)
-	assertAgentGRPCRemoved(t, exitAgent.grpc, "bob/default")
-	assertAgentGRPCRemoved(t, relayAgent.grpc, "bob/default")
+	assertAgentGRPCRemoved(t, exitAgent.grpc, bobDirectEmail)
+	assertAgentGRPCRemoved(t, relayAgent.grpc, bobTransitEmail)
 
 	// Clean teardown & goroutine check.
 	api.http.CloseIdleConnections()
@@ -2314,7 +2356,6 @@ func TestWaygatedWaveBHardeningE2E(t *testing.T) {
 	// External REALITY destination resolving to 127.0.0.1 via WithResolveIPs MUST be rejected!
 	rebindNodeResp, _ := doProxy(http.MethodPost, "/api/v1/nodes", map[string]any{
 		"name":                "bad-rebind-exit",
-		"role":                "exit",
 		"agent_addr":          exitAgent.addr,
 		"public_ipv4":         "198.51.100.11",
 		"reality_mode":        "external",
@@ -2329,7 +2370,6 @@ func TestWaygatedWaveBHardeningE2E(t *testing.T) {
 	var exitNode server.NodeDTO
 	mustProxyJSON(http.MethodPost, "/api/v1/nodes", map[string]any{
 		"name":                "exit-1",
-		"role":                "exit",
 		"agent_addr":          exitAgent.addr,
 		"public_ipv4":         "198.51.100.10",
 		"public_ipv6":         "2001:db8::10",
@@ -2349,14 +2389,12 @@ func TestWaygatedWaveBHardeningE2E(t *testing.T) {
 	var relayNode server.NodeDTO
 	mustProxyJSON(http.MethodPost, "/api/v1/nodes", map[string]any{
 		"name":                "relay-1",
-		"role":                "relay",
 		"agent_addr":          relayAgent.addr,
 		"public_ipv4":         "198.51.100.20",
 		"public_ipv6":         "2001:db8::20",
 		"reality_mode":        "self_steal",
 		"reality_sni":         "relay.example.com",
 		"cover_tls_port":      9443,
-		"relay_slot_ports":    map[string]int{"1": 8445},
 		"reality_private_key": relayPriv,
 		"reality_public_key":  relayPub,
 		"reality_short_id":    relaySID,
@@ -2364,28 +2402,29 @@ func TestWaygatedWaveBHardeningE2E(t *testing.T) {
 		"enabled":             true,
 	}, http.StatusCreated, &relayNode)
 
-	// DNS-rebinding upstream hostname resolving to 127.0.0.1 MUST be blocked end-to-end!
-	rebindUpResp, rebindUpRaw := doProxy(http.MethodPost, "/api/v1/slots/1/upstreams", map[string]string{
+	// DNS-rebinding gateway hostname resolving to 127.0.0.1 MUST be blocked end-to-end!
+	rebindGWResp, rebindGWRaw := doProxy(http.MethodPost, "/api/v1/gateways", map[string]string{
 		"name":       "rebind-socks",
 		"raw_config": "socks5://rebind.example.com:1080#rebind-socks",
 	}, sessCookieVal, loginRes.CSRFToken, "https://admin.example.com", "https", "198.51.100.77")
-	require.Equal(t, http.StatusBadRequest, rebindUpResp.StatusCode, "body=%s", string(rebindUpRaw))
+	require.Equal(t, http.StatusBadRequest, rebindGWResp.StatusCode, "body=%s", string(rebindGWRaw))
 
-	// Upstream resolving to public RFC 5737 IP via WithResolveIPs succeeds!
-	var publicUp server.UpstreamDTO
-	mustProxyJSON(http.MethodPost, "/api/v1/slots/1/upstreams", map[string]string{
+	// Gateway resolving to public RFC 5737 IP via WithResolveIPs succeeds!
+	var publicGW server.GatewayDTO
+	mustProxyJSON(http.MethodPost, "/api/v1/gateways", map[string]string{
 		"name":       "public-socks",
 		"raw_config": "socks5://public-up.example.com:1080#public-socks",
-	}, http.StatusCreated, &publicUp)
+	}, http.StatusCreated, &publicGW)
 
 	// =========================================================================
-	// 3. POST /api/v1/slots/1/apply with 40-char Cyrillic label (80 UTF-8 bytes) succeeds atomically!
+	// 3. POST /api/v1/chains with 40-char Cyrillic label (80 UTF-8 bytes) succeeds atomically!
 	// =========================================================================
 	var probeRes struct {
 		OK       bool   `json:"ok"`
 		EgressIP string `json:"egress_ip"`
 	}
-	mustProxyJSON(http.MethodPost, fmt.Sprintf("/api/v1/slots/1/upstreams/%d/probe", publicUp.ID), map[string]string{
+	mustProxyJSON(http.MethodPost, fmt.Sprintf("/api/v1/gateways/%d/probe", publicGW.ID), map[string]any{
+		"node_id":   exitNode.ID,
 		"probe_url": "http://198.51.100.99/ip",
 	}, http.StatusOK, &probeRes)
 	require.True(t, probeRes.OK)
@@ -2394,26 +2433,41 @@ func TestWaygatedWaveBHardeningE2E(t *testing.T) {
 	require.Equal(t, 40, utf8.RuneCountInString(cyrillicLabel))
 	require.Len(t, cyrillicLabel, 80)
 
-	var appliedSlot server.SlotDTO
-	mustProxyJSON(http.MethodPost, "/api/v1/slots/1/apply", map[string]any{
-		"mode":        "upstream",
-		"upstream_id": publicUp.ID,
+	var directChainW, transitChainW server.ChainDTO
+	mustProxyJSON(http.MethodPost, "/api/v1/chains", map[string]any{
+		"name":        "direct-waveb",
+		"label":       "Direct",
+		"entry_port":  0,
+		"egress_mode": "direct",
+		"enabled":     true,
+		"hops":        []map[string]any{{"hop_order": 0, "node_id": exitNode.ID, "transit_family": "ipv4"}},
+	}, http.StatusCreated, &directChainW)
+	mustProxyJSON(http.MethodPost, "/api/v1/chains", map[string]any{
+		"name":        "cyrillic-gateway-route",
 		"label":       cyrillicLabel,
-	}, http.StatusOK, &appliedSlot)
-	assert.Equal(t, "upstream", appliedSlot.Mode)
-	assert.Equal(t, cyrillicLabel, appliedSlot.Label)
+		"entry_port":  0,
+		"egress_mode": "gateway",
+		"gateway_id":  publicGW.ID,
+		"enabled":     true,
+		"hops": []map[string]any{
+			{"hop_order": 0, "node_id": relayNode.ID, "transit_family": "ipv4"},
+			{"hop_order": 1, "node_id": exitNode.ID, "transit_family": "ipv4"},
+		},
+	}, http.StatusCreated, &transitChainW)
+	assert.Equal(t, "gateway", transitChainW.EgressMode)
+	assert.Equal(t, cyrillicLabel, transitChainW.Label)
 
-	var slotsList struct {
-		Items []server.SlotDTO `json:"items"`
+	var chainsList struct {
+		Items []server.ChainDTO `json:"items"`
 	}
-	mustProxyJSON(http.MethodGet, "/api/v1/slots", nil, http.StatusOK, &slotsList)
+	mustProxyJSON(http.MethodGet, "/api/v1/chains", nil, http.StatusOK, &chainsList)
 	foundCyrillic := false
-	for _, sl := range slotsList.Items {
-		if sl.Slot == 1 && sl.Label == cyrillicLabel && sl.Mode == "upstream" {
+	for _, ch := range chainsList.Items {
+		if ch.ID == transitChainW.ID && ch.Label == cyrillicLabel && ch.EgressMode == "gateway" {
 			foundCyrillic = true
 		}
 	}
-	assert.True(t, foundCyrillic, "40-char Cyrillic slot label not persisted in GET /api/v1/slots: %+v", slotsList.Items)
+	assert.True(t, foundCyrillic, "40-char Cyrillic chain label not persisted in GET /api/v1/chains: %+v", chainsList.Items)
 
 	// =========================================================================
 	// 4. POST /api/v1/nodes/{id}/restart preserves active live users & NEVER resurrects
@@ -2423,25 +2477,22 @@ func TestWaygatedWaveBHardeningE2E(t *testing.T) {
 	mustProxyJSON(http.MethodPost, "/api/v1/users", map[string]any{
 		"username": "stay-active",
 		"initial_subscription": map[string]any{
-			"name":          "default",
-			"assigned_slot": 0,
-			"allow_direct":  true,
+			"name":      "default",
+			"chain_ids": []int64{directChainW.ID, transitChainW.ID},
 		},
 	}, http.StatusCreated, &stayActive)
 	mustProxyJSON(http.MethodPost, "/api/v1/users", map[string]any{
 		"username": "will-disable",
 		"initial_subscription": map[string]any{
-			"name":          "default",
-			"assigned_slot": 0,
-			"allow_direct":  true,
+			"name":      "default",
+			"chain_ids": []int64{directChainW.ID, transitChainW.ID},
 		},
 	}, http.StatusCreated, &willDisable)
 	mustProxyJSON(http.MethodPost, "/api/v1/users", map[string]any{
 		"username": "will-delete",
 		"initial_subscription": map[string]any{
-			"name":          "default",
-			"assigned_slot": 0,
-			"allow_direct":  true,
+			"name":      "default",
+			"chain_ids": []int64{directChainW.ID, transitChainW.ID},
 		},
 	}, http.StatusCreated, &willDelete)
 
@@ -2453,9 +2504,8 @@ func TestWaygatedWaveBHardeningE2E(t *testing.T) {
 	mustProxyJSON(http.MethodPost, "/api/v1/users", map[string]any{
 		"username": "live-only",
 		"initial_subscription": map[string]any{
-			"name":          "default",
-			"assigned_slot": 0,
-			"allow_direct":  true,
+			"name":      "default",
+			"chain_ids": []int64{directChainW.ID, transitChainW.ID},
 		},
 	}, http.StatusCreated, &liveOnly)
 	mustProxyJSON(http.MethodPatch, fmt.Sprintf("/api/v1/users/%d", willDisable.ID), map[string]any{
@@ -2474,17 +2524,30 @@ func TestWaygatedWaveBHardeningE2E(t *testing.T) {
 	assert.True(t, relayRestart.OK)
 
 	// Both agents must immediately re-add live-only and remove disabled/deleted users from disk baseline!
-	assertAgentGRPCAdded(t, exitAgent.grpc, "live-only/default", "direct-v4")
-	assertAgentGRPCAdded(t, relayAgent.grpc, "live-only/default", "slot-0-v4")
-	assertAgentGRPCRemoved(t, exitAgent.grpc, "will-disable/default")
-	assertAgentGRPCRemoved(t, exitAgent.grpc, "will-delete/default")
-	assertAgentGRPCRemoved(t, relayAgent.grpc, "will-disable/default")
-	assertAgentGRPCRemoved(t, relayAgent.grpc, "will-delete/default")
+	liveDirectEmail := xray.FormatChainUserEmail("live-only/default", directChainW.ID)
+	liveTransitEmail := xray.FormatChainUserEmail("live-only/default", transitChainW.ID)
+	disDirectEmail := xray.FormatChainUserEmail("will-disable/default", directChainW.ID)
+	disTransitEmail := xray.FormatChainUserEmail("will-disable/default", transitChainW.ID)
+	delDirectEmail := xray.FormatChainUserEmail("will-delete/default", directChainW.ID)
+	delTransitEmail := xray.FormatChainUserEmail("will-delete/default", transitChainW.ID)
+	stayDirectEmail := xray.FormatChainUserEmail("stay-active/default", directChainW.ID)
+	stayTransitEmail := xray.FormatChainUserEmail("stay-active/default", transitChainW.ID)
+
+	assertAgentGRPCAdded(t, exitAgent.grpc, liveDirectEmail, "client-v4")
+	assertAgentGRPCAdded(t, relayAgent.grpc, liveTransitEmail, "client-v4")
+	assertAgentGRPCRemoved(t, exitAgent.grpc, disDirectEmail)
+	assertAgentGRPCRemoved(t, exitAgent.grpc, delDirectEmail)
+	assertAgentGRPCRemoved(t, relayAgent.grpc, disTransitEmail)
+	assertAgentGRPCRemoved(t, relayAgent.grpc, delTransitEmail)
 	for _, g := range []*e2eGRPCClient{exitAgent.grpc, relayAgent.grpc} {
-		assert.Zero(t, g.CountCalls("add", "will-disable/default", ""), "revoked user must not be resurrected")
-		assert.Zero(t, g.CountCalls("add", "will-delete/default", ""), "deleted user must not be resurrected")
-		assert.Zero(t, g.CountCalls("remove", "stay-active/default", ""), "active user must not be removed")
-		assert.Zero(t, g.CountCalls("remove", "live-only/default", ""), "live-only active user must not be removed")
+		assert.Zero(t, g.CountCalls("add", disDirectEmail, ""), "revoked user must not be resurrected")
+		assert.Zero(t, g.CountCalls("add", disTransitEmail, ""), "revoked user must not be resurrected")
+		assert.Zero(t, g.CountCalls("add", delDirectEmail, ""), "deleted user must not be resurrected")
+		assert.Zero(t, g.CountCalls("add", delTransitEmail, ""), "deleted user must not be resurrected")
+		assert.Zero(t, g.CountCalls("remove", stayDirectEmail, ""), "active user must not be removed")
+		assert.Zero(t, g.CountCalls("remove", stayTransitEmail, ""), "active user must not be removed")
+		assert.Zero(t, g.CountCalls("remove", liveDirectEmail, ""), "live-only active user must not be removed")
+		assert.Zero(t, g.CountCalls("remove", liveTransitEmail, ""), "live-only active user must not be removed")
 		assertNoProtectedInboundTouched(t, g)
 	}
 
@@ -2513,16 +2576,17 @@ func TestWaygatedWaveBHardeningE2E(t *testing.T) {
 	relayRunning, _ := relayAgent.runner.IsRunning(appCtx)
 	assert.True(t, relayRunning, "ReconcileDriftOnce must recover stopped Xray on relayAgent")
 	for _, tc := range []struct {
-		name string
-		raw  string
+		name    string
+		raw     string
+		chainID int64
 	}{
-		{"exit-restarted", string(exitAgent2.runner.LastConfig())},
-		{"relay-crashed", string(relayAgent.runner.LastConfig())},
+		{"exit-restarted", string(exitAgent2.runner.LastConfig()), directChainW.ID},
+		{"relay-crashed", string(relayAgent.runner.LastConfig()), transitChainW.ID},
 	} {
-		assert.Contains(t, tc.raw, `"stay-active/default"`, "%s missing stay-active", tc.name)
-		assert.Contains(t, tc.raw, `"live-only/default"`, "%s missing live-only", tc.name)
-		assert.NotContains(t, tc.raw, `"will-disable/default"`, "%s resurrected will-disable", tc.name)
-		assert.NotContains(t, tc.raw, `"will-delete/default"`, "%s resurrected will-delete", tc.name)
+		assert.Contains(t, tc.raw, `"`+xray.FormatChainUserEmail("stay-active/default", tc.chainID)+`"`, "%s missing stay-active", tc.name)
+		assert.Contains(t, tc.raw, `"`+xray.FormatChainUserEmail("live-only/default", tc.chainID)+`"`, "%s missing live-only", tc.name)
+		assert.NotContains(t, tc.raw, `will-disable/default`, "%s resurrected will-disable", tc.name)
+		assert.NotContains(t, tc.raw, `will-delete/default`, "%s resurrected will-delete", tc.name)
 	}
 
 	// =========================================================================
@@ -2536,9 +2600,8 @@ func TestWaygatedWaveBHardeningE2E(t *testing.T) {
 	mustProxyJSON(http.MethodPost, "/api/v1/users", map[string]any{
 		"username": "zero-restart-user",
 		"initial_subscription": map[string]any{
-			"name":          "default",
-			"assigned_slot": 0,
-			"allow_direct":  true,
+			"name":      "default",
+			"chain_ids": []int64{directChainW.ID, transitChainW.ID},
 		},
 	}, http.StatusCreated, &zeroRestartUser)
 	mustProxyJSON(http.MethodPatch, fmt.Sprintf("/api/v1/users/%d", liveOnly.ID), map[string]any{
@@ -2549,15 +2612,16 @@ func TestWaygatedWaveBHardeningE2E(t *testing.T) {
 	assert.Equal(t, exitRestartsBeforeUserCRUD, exitAgent2.runner.RestartCount(), "user-only ReconcileDriftOnce must trigger 0 exit restarts")
 	assert.Equal(t, relayRestartsBeforeUserCRUD, relayAgent.runner.RestartCount(), "user-only ReconcileDriftOnce must trigger 0 relay restarts")
 	for _, tc := range []struct {
-		name string
-		raw  string
+		name    string
+		raw     string
+		chainID int64
 	}{
-		{"exit2-norestart", string(exitAgent2.runner.LastConfig())},
-		{"relay-norestart", string(relayAgent.runner.LastConfig())},
+		{"exit2-norestart", string(exitAgent2.runner.LastConfig()), directChainW.ID},
+		{"relay-norestart", string(relayAgent.runner.LastConfig()), transitChainW.ID},
 	} {
-		assert.Contains(t, tc.raw, `"zero-restart-user/default"`, "%s missing zero-restart-user", tc.name)
-		assert.Contains(t, tc.raw, `"stay-active/default"`, "%s missing stay-active", tc.name)
-		assert.NotContains(t, tc.raw, `"live-only/default"`, "%s still contains disabled user", tc.name)
+		assert.Contains(t, tc.raw, `"`+xray.FormatChainUserEmail("zero-restart-user/default", tc.chainID)+`"`, "%s missing zero-restart-user", tc.name)
+		assert.Contains(t, tc.raw, `"`+xray.FormatChainUserEmail("stay-active/default", tc.chainID)+`"`, "%s missing stay-active", tc.name)
+		assert.NotContains(t, tc.raw, `live-only/default`, "%s still contains disabled user", tc.name)
 	}
 
 	// =========================================================================
@@ -2935,7 +2999,6 @@ func TestWaveCTransitProbeAndCertExpiryAlertsE2E(t *testing.T) {
 		var exitNode, relayNode server.NodeDTO
 		env.api.mustJSON(http.MethodPost, "/api/v1/nodes", map[string]any{
 			"name":                "exit-1",
-			"role":                "exit",
 			"agent_addr":          exitAgent.addr,
 			"public_ipv4":         "198.51.100.10",
 			"reality_mode":        "self_steal",
@@ -2950,7 +3013,6 @@ func TestWaveCTransitProbeAndCertExpiryAlertsE2E(t *testing.T) {
 		}, http.StatusCreated, &exitNode)
 		env.api.mustJSON(http.MethodPost, "/api/v1/nodes", map[string]any{
 			"name":                "relay-1",
-			"role":                "relay",
 			"agent_addr":          relayAgent.addr,
 			"public_ipv4":         "198.51.100.20",
 			"reality_mode":        "self_steal",
@@ -2961,6 +3023,16 @@ func TestWaveCTransitProbeAndCertExpiryAlertsE2E(t *testing.T) {
 			"reality_short_id":    relaySID,
 			"enabled":             true,
 		}, http.StatusCreated, &relayNode)
+		env.api.mustJSON(http.MethodPost, "/api/v1/chains", map[string]any{
+			"name":        "transit-alert-chain",
+			"entry_port":  0,
+			"egress_mode": "direct",
+			"enabled":     true,
+			"hops": []map[string]any{
+				{"hop_order": 0, "node_id": relayNode.ID, "transit_family": "ipv4"},
+				{"hop_order": 1, "node_id": exitNode.ID, "transit_family": "ipv4"},
+			},
+		}, http.StatusCreated, nil)
 
 		env.api.mustJSON(http.MethodPost, fmt.Sprintf("/api/v1/nodes/%d/sync", exitNode.ID), map[string]any{}, http.StatusOK, nil)
 		env.api.mustJSON(http.MethodPost, fmt.Sprintf("/api/v1/nodes/%d/sync", relayNode.ID), map[string]any{}, http.StatusOK, nil)
@@ -3042,7 +3114,6 @@ func TestWaveCTransitProbeAndCertExpiryAlertsE2E(t *testing.T) {
 		var exitNode server.NodeDTO
 		env.api.mustJSON(http.MethodPost, "/api/v1/nodes", map[string]any{
 			"name":                "exit-cert",
-			"role":                "exit",
 			"agent_addr":          exitAgent.addr,
 			"public_ipv4":         "198.51.100.30",
 			"reality_mode":        "self_steal",
@@ -3222,7 +3293,6 @@ func TestWaveCAdminKeygenSessionsOpsE2E(t *testing.T) {
 	// Seed a node & user before downloading SQLite backup (disabled node avoids live dial to non-running agent).
 	clientA.mustJSON(http.MethodPost, "/api/v1/nodes", map[string]any{
 		"name":                "backup-exit-1",
-		"role":                "exit",
 		"agent_addr":          "10.250.0.10:9223",
 		"public_ipv4":         "198.51.100.40",
 		"reality_mode":        "self_steal",
@@ -3235,9 +3305,7 @@ func TestWaveCAdminKeygenSessionsOpsE2E(t *testing.T) {
 	clientA.mustJSON(http.MethodPost, "/api/v1/users", map[string]any{
 		"username": "backup-bob",
 		"initial_subscription": map[string]any{
-			"name":          "default",
-			"assigned_slot": 0,
-			"allow_direct":  true,
+			"name": "default",
 		},
 	}, http.StatusCreated, nil)
 
@@ -3283,18 +3351,28 @@ func TestWaveCVisionStandaloneAndMultiExitE2E(t *testing.T) {
 			"pki", "issue-node", "--pki-dir", env.pkiDir, "--out-dir", env.nodeDir,
 			"--name", "exit-vision", "--ip", "127.0.0.1",
 		}, nil, &out, &errBuf, noEnv), "issue-node exit-vision stderr=%s", errBuf.String())
+		require.Equal(t, 0, run([]string{
+			"pki", "issue-node", "--pki-dir", env.pkiDir, "--out-dir", env.nodeDir,
+			"--name", "entry-vision", "--ip", "127.0.0.1",
+		}, nil, &out, &errBuf, noEnv), "issue-node entry-vision stderr=%s", errBuf.String())
 		exitAgent := startE2EAgent(
-			t, "exit", filepath.Join(env.pkiDir, "ca.crt"),
+			t, "node", filepath.Join(env.pkiDir, "ca.crt"),
 			filepath.Join(env.nodeDir, "exit-vision.crt"),
 			filepath.Join(env.nodeDir, "exit-vision.key"),
 			env.probeSrv.Listener.Addr().String(), "0.20",
 		)
+		entryAgent := startE2EAgent(
+			t, "node", filepath.Join(env.pkiDir, "ca.crt"),
+			filepath.Join(env.nodeDir, "entry-vision.crt"),
+			filepath.Join(env.nodeDir, "entry-vision.key"),
+			env.probeSrv.Listener.Addr().String(), "0.20",
+		)
 
 		priv, pub, sid := generateTestRealityKeyPair(t)
-		var exitNode server.NodeDTO
+		ePriv, ePub, eSID := generateTestRealityKeyPair(t)
+		var exitNode, entryNode server.NodeDTO
 		env.api.mustJSON(http.MethodPost, "/api/v1/nodes", map[string]any{
 			"name":                "exit-vision",
-			"role":                "exit",
 			"agent_addr":          exitAgent.addr,
 			"public_ipv4":         "198.51.100.50",
 			"reality_mode":        "self_steal",
@@ -3309,30 +3387,61 @@ func TestWaveCVisionStandaloneAndMultiExitE2E(t *testing.T) {
 			"enabled":             true,
 		}, http.StatusCreated, &exitNode)
 		assert.Equal(t, xray.ClientTransportVision, exitNode.ClientTransport)
+		env.api.mustJSON(http.MethodPost, "/api/v1/nodes", map[string]any{
+			"name":                "entry-vision",
+			"agent_addr":          entryAgent.addr,
+			"public_ipv4":         "198.51.100.51",
+			"reality_mode":        "self_steal",
+			"reality_sni":         "entry.example.com",
+			"cover_tls_port":      9443,
+			"client_transport":    xray.ClientTransportVision,
+			"reality_private_key": ePriv,
+			"reality_public_key":  ePub,
+			"reality_short_id":    eSID,
+			"enabled":             true,
+		}, http.StatusCreated, &entryNode)
+
+		var directVisionChain server.ChainDTO
+		env.api.mustJSON(http.MethodPost, "/api/v1/chains", map[string]any{
+			"name":        "vision-direct",
+			"entry_port":  0,
+			"egress_mode": "direct",
+			"enabled":     true,
+			"hops":        []map[string]any{{"hop_order": 0, "node_id": exitNode.ID, "transit_family": "ipv4"}},
+		}, http.StatusCreated, &directVisionChain)
+		env.api.mustJSON(http.MethodPost, "/api/v1/chains", map[string]any{
+			"name":        "vision-hop",
+			"entry_port":  8445,
+			"egress_mode": "direct",
+			"enabled":     true,
+			"hops": []map[string]any{
+				{"hop_order": 0, "node_id": entryNode.ID, "transit_family": "ipv4"},
+				{"hop_order": 1, "node_id": exitNode.ID, "transit_family": "ipv4"},
+			},
+		}, http.StatusCreated, nil)
 
 		var usr server.UserDetailDTO
 		env.api.mustJSON(http.MethodPost, "/api/v1/users", map[string]any{
 			"username": "vision-alice",
 			"initial_subscription": map[string]any{
-				"name":          "default",
-				"assigned_slot": 0,
-				"allow_direct":  true,
+				"name":      "default",
+				"chain_ids": []int64{directVisionChain.ID},
 			},
 		}, http.StatusCreated, &usr)
 
 		env.api.mustJSON(http.MethodPost, fmt.Sprintf("/api/v1/nodes/%d/sync", exitNode.ID), map[string]any{}, http.StatusOK, nil)
 
-		// Verify generated Xray config uses tcp + xtls-rprx-vision on direct-v4 while transit-v4 stays xhttp.
+		// Verify generated Xray config uses tcp + xtls-rprx-vision on client-v4 while transit-v4 stays xhttp.
 		var rendered xray.Config
 		require.NoError(t, json.Unmarshal(exitAgent.runner.LastConfig(), &rendered), "unmarshal vision exit xray config")
-		var checkedDirect, checkedTransit bool
+		var checkedClient, checkedTransit bool
 		for _, inb := range rendered.Inbounds {
-			if inb.Tag == "direct-v4" {
-				checkedDirect = true
+			if inb.Tag == "client-v4" {
+				checkedClient = true
 				require.NotNil(t, inb.StreamSettings)
 				assert.Equal(t, "tcp", inb.StreamSettings.Network)
 				settingsRaw, mErr := json.Marshal(inb.Settings)
-				require.NoError(t, mErr, "marshal direct-v4 settings")
+				require.NoError(t, mErr, "marshal client-v4 settings")
 				assert.Contains(t, string(settingsRaw), `"flow":"xtls-rprx-vision"`)
 			}
 			if inb.Tag == "transit-v4" {
@@ -3341,8 +3450,8 @@ func TestWaveCVisionStandaloneAndMultiExitE2E(t *testing.T) {
 				assert.Equal(t, "xhttp", inb.StreamSettings.Network)
 			}
 		}
-		assert.True(t, checkedDirect, "direct-v4 inbound missing in exit config")
-		assert.True(t, checkedTransit, "transit-v4 inbound missing in exit config")
+		assert.True(t, checkedClient, "client-v4 inbound missing in node config")
+		assert.True(t, checkedTransit, "transit-v4 inbound missing in node config")
 
 		subHTTP := &http.Client{Timeout: 5 * time.Second}
 		t.Cleanup(subHTTP.CloseIdleConnections)
@@ -3394,7 +3503,7 @@ func TestWaveCVisionStandaloneAndMultiExitE2E(t *testing.T) {
 		assert.Contains(t, clashText, `flow: "xtls-rprx-vision"`)
 	})
 
-	t.Run("standalone_exit_slot_routing", func(t *testing.T) {
+	t.Run("standalone_node_gateway_chain_routing", func(t *testing.T) {
 		env := startWaveCTestEnv(t, false)
 
 		var out, errBuf bytes.Buffer
@@ -3403,7 +3512,7 @@ func TestWaveCVisionStandaloneAndMultiExitE2E(t *testing.T) {
 			"--name", "exit-solo", "--ip", "127.0.0.1",
 		}, nil, &out, &errBuf, noEnv), "issue-node exit-solo stderr=%s", errBuf.String())
 		exitAgent := startE2EAgent(
-			t, "exit", filepath.Join(env.pkiDir, "ca.crt"),
+			t, "node", filepath.Join(env.pkiDir, "ca.crt"),
 			filepath.Join(env.nodeDir, "exit-solo.crt"),
 			filepath.Join(env.nodeDir, "exit-solo.key"),
 			env.probeSrv.Listener.Addr().String(), "0.15",
@@ -3413,7 +3522,6 @@ func TestWaveCVisionStandaloneAndMultiExitE2E(t *testing.T) {
 		var exitNode server.NodeDTO
 		env.api.mustJSON(http.MethodPost, "/api/v1/nodes", map[string]any{
 			"name":                "exit-solo",
-			"role":                "exit",
 			"agent_addr":          exitAgent.addr,
 			"public_ipv4":         "198.51.100.60",
 			"public_ipv6":         "2001:db8::60",
@@ -3428,28 +3536,33 @@ func TestWaveCVisionStandaloneAndMultiExitE2E(t *testing.T) {
 			"enabled":             true,
 		}, http.StatusCreated, &exitNode)
 
-		// Configure slot 1 upstream (0 relays exist in cluster!).
-		var up server.UpstreamDTO
-		env.api.mustJSON(http.MethodPost, "/api/v1/slots/1/upstreams", map[string]string{
+		// Configure standalone 1-hop gateway chain (no secondary hop nodes in cluster!).
+		var gw server.GatewayDTO
+		env.api.mustJSON(http.MethodPost, "/api/v1/gateways", map[string]string{
 			"name":       "solo-socks",
 			"raw_config": "socks5://203.0.113.50:1080#solo-socks",
-		}, http.StatusCreated, &up)
-		env.api.mustJSON(http.MethodPost, fmt.Sprintf("/api/v1/slots/1/upstreams/%d/probe", up.ID), map[string]string{
+		}, http.StatusCreated, &gw)
+		env.api.mustJSON(http.MethodPost, fmt.Sprintf("/api/v1/gateways/%d/probe", gw.ID), map[string]any{
+			"node_id":   exitNode.ID,
 			"probe_url": "http://198.51.100.99/ip",
 		}, http.StatusOK, nil)
-		env.api.mustJSON(http.MethodPost, "/api/v1/slots/1/apply", map[string]any{
-			"mode":        "upstream",
-			"upstream_id": up.ID,
+		var soloChain server.ChainDTO
+		env.api.mustJSON(http.MethodPost, "/api/v1/chains", map[string]any{
+			"name":        "solo-gateway-chain",
 			"label":       "Solo Upstream",
-		}, http.StatusOK, nil)
+			"entry_port":  0,
+			"egress_mode": "gateway",
+			"gateway_id":  gw.ID,
+			"enabled":     true,
+			"hops":        []map[string]any{{"hop_order": 0, "node_id": exitNode.ID, "transit_family": "ipv4"}},
+		}, http.StatusCreated, &soloChain)
 
 		var soloUser server.UserDetailDTO
 		env.api.mustJSON(http.MethodPost, "/api/v1/users", map[string]any{
 			"username": "solo-alice",
 			"initial_subscription": map[string]any{
-				"name":          "default",
-				"assigned_slot": 1,
-				"allow_direct":  true,
+				"name":      "default",
+				"chain_ids": []int64{soloChain.ID},
 			},
 		}, http.StatusCreated, &soloUser)
 		require.Len(t, soloUser.Subscriptions, 1)
@@ -3458,38 +3571,19 @@ func TestWaveCVisionStandaloneAndMultiExitE2E(t *testing.T) {
 		env.api.mustJSON(http.MethodPost, fmt.Sprintf("/api/v1/nodes/%d/sync", exitNode.ID), map[string]any{}, http.StatusOK, nil)
 
 		var exitCfg xray.Config
-		require.NoError(t, json.Unmarshal(exitAgent.runner.LastConfig(), &exitCfg), "unmarshal standalone exit config")
-		foundEgress1Rule := false
-		egress1RuleIdx := -1
-		directDefaultIdx := -1
-		for idx, rule := range exitCfg.Routing.Rules {
-			hasDirectInb := false
+		require.NoError(t, json.Unmarshal(exitAgent.runner.LastConfig(), &exitCfg), "unmarshal standalone node config")
+		wantOutbound := fmt.Sprintf("egress-c%d", soloChain.ID)
+		foundChainRule := false
+		for _, rule := range exitCfg.Routing.Rules {
 			for _, tag := range rule.InboundTag {
-				if tag == "direct-v4" || tag == "direct-v6" {
-					hasDirectInb = true
+				if (tag == "client-v4" || tag == "client-v6") && rule.OutboundTag == wantOutbound {
+					foundChainRule = true
 				}
 			}
-			if !hasDirectInb {
-				continue
-			}
-			if rule.OutboundTag == "egress-1" && len(rule.User) > 0 {
-				for _, u := range rule.User {
-					if u == "solo-alice/default" {
-						foundEgress1Rule = true
-						egress1RuleIdx = idx
-					}
-				}
-			}
-			if rule.OutboundTag == "egress-0" && len(rule.User) == 0 {
-				directDefaultIdx = idx
-			}
 		}
-		require.True(t, foundEgress1Rule, "standalone exit config missing direct-v4/v6 routing rule for solo-alice/default -> egress-1: %+v", exitCfg.Routing.Rules)
-		if directDefaultIdx >= 0 {
-			assert.Less(t, egress1RuleIdx, directDefaultIdx, "per-user slot 1 rule must precede default direct->egress-0 rule")
-		}
+		require.True(t, foundChainRule, "standalone node config missing client-v4/v6 routing rule -> %s: %+v", wantOutbound, exitCfg.Routing.Rules)
 
-		// Verify subscription serves standalone direct exit endpoint for solo-alice.
+		// Verify subscription serves standalone gateway-backed chain endpoint for solo-alice.
 		subHTTP := &http.Client{Timeout: 5 * time.Second}
 		t.Cleanup(subHTTP.CloseIdleConnections)
 		subResp, subBody := httpGet(t, subHTTP, fmt.Sprintf("http://%s/%s/%s?format=vless", env.app.SubAddr(), env.subPrefix, soloSub.SubToken))
@@ -3499,7 +3593,7 @@ func TestWaveCVisionStandaloneAndMultiExitE2E(t *testing.T) {
 		assert.Contains(t, string(decoded), "198.51.100.60:443")
 	})
 
-	t.Run("multi_exit_per_relay_binding", func(t *testing.T) {
+	t.Run("multi_hop_chain_target_selection", func(t *testing.T) {
 		env := startWaveCTestEnv(t, false)
 
 		var out, errBuf bytes.Buffer
@@ -3512,19 +3606,19 @@ func TestWaveCVisionStandaloneAndMultiExitE2E(t *testing.T) {
 
 		caCertPath := filepath.Join(env.pkiDir, "ca.crt")
 		exit1Agent := startE2EAgent(
-			t, "exit", caCertPath,
+			t, "node", caCertPath,
 			filepath.Join(env.nodeDir, "exit-1.crt"),
 			filepath.Join(env.nodeDir, "exit-1.key"),
 			env.probeSrv.Listener.Addr().String(), "0.10",
 		)
 		exit2Agent := startE2EAgent(
-			t, "exit", caCertPath,
+			t, "node", caCertPath,
 			filepath.Join(env.nodeDir, "exit-2.crt"),
 			filepath.Join(env.nodeDir, "exit-2.key"),
 			env.probeSrv.Listener.Addr().String(), "0.10",
 		)
 		relayAgent := startE2EAgent(
-			t, "relay", caCertPath,
+			t, "node", caCertPath,
 			filepath.Join(env.nodeDir, "relay-bound.crt"),
 			filepath.Join(env.nodeDir, "relay-bound.key"),
 			env.probeSrv.Listener.Addr().String(), "0.10",
@@ -3537,7 +3631,6 @@ func TestWaveCVisionStandaloneAndMultiExitE2E(t *testing.T) {
 		var exit1Node, exit2Node, relayNode server.NodeDTO
 		env.api.mustJSON(http.MethodPost, "/api/v1/nodes", map[string]any{
 			"name":                "exit-1",
-			"role":                "exit",
 			"agent_addr":          exit1Agent.addr,
 			"public_ipv4":         "198.51.100.11",
 			"reality_mode":        "self_steal",
@@ -3552,7 +3645,6 @@ func TestWaveCVisionStandaloneAndMultiExitE2E(t *testing.T) {
 		}, http.StatusCreated, &exit1Node)
 		env.api.mustJSON(http.MethodPost, "/api/v1/nodes", map[string]any{
 			"name":                "exit-2",
-			"role":                "exit",
 			"agent_addr":          exit2Agent.addr,
 			"public_ipv4":         "198.51.100.12",
 			"reality_mode":        "self_steal",
@@ -3568,20 +3660,27 @@ func TestWaveCVisionStandaloneAndMultiExitE2E(t *testing.T) {
 
 		env.api.mustJSON(http.MethodPost, "/api/v1/nodes", map[string]any{
 			"name":                "relay-bound",
-			"role":                "relay",
 			"agent_addr":          relayAgent.addr,
 			"public_ipv4":         "198.51.100.22",
 			"reality_mode":        "self_steal",
 			"reality_sni":         "relay.example.com",
 			"cover_tls_port":      9443,
-			"target_exit_node_id": exit2Node.ID,
 			"reality_private_key": relayPriv,
 			"reality_public_key":  relayPub,
 			"reality_short_id":    relaySID,
 			"enabled":             true,
 		}, http.StatusCreated, &relayNode)
-		require.NotNil(t, relayNode.TargetExitNodeID)
-		assert.Equal(t, exit2Node.ID, *relayNode.TargetExitNodeID)
+
+		env.api.mustJSON(http.MethodPost, "/api/v1/chains", map[string]any{
+			"name":        "relay-to-exit2",
+			"entry_port":  0,
+			"egress_mode": "direct",
+			"enabled":     true,
+			"hops": []map[string]any{
+				{"hop_order": 0, "node_id": relayNode.ID, "transit_family": "ipv4"},
+				{"hop_order": 1, "node_id": exit2Node.ID, "transit_family": "ipv4"},
+			},
+		}, http.StatusCreated, nil)
 
 		env.api.mustJSON(http.MethodPost, fmt.Sprintf("/api/v1/nodes/%d/sync", exit1Node.ID), map[string]any{}, http.StatusOK, nil)
 		env.api.mustJSON(http.MethodPost, fmt.Sprintf("/api/v1/nodes/%d/sync", exit2Node.ID), map[string]any{}, http.StatusOK, nil)
@@ -3652,8 +3751,7 @@ func TestWaveELiveSettingsAndTelegramHotReloadE2E(t *testing.T) {
 		"username":     "live-settings-user",
 		"display_name": "Live Owner",
 		"initial_subscription": map[string]any{
-			"name":         "phone",
-			"allow_direct": true,
+			"name": "phone",
 		},
 	}, http.StatusCreated, &usr)
 	require.Len(t, usr.Subscriptions, 1)
@@ -3665,8 +3763,6 @@ func TestWaveELiveSettingsAndTelegramHotReloadE2E(t *testing.T) {
 		"profile_update_hours": 8,
 		"sub_base_url":         "https://203.0.113.10",
 		"sub_prefix":           "/live-prefix",
-		"default_relay_label":  "LiveRelay",
-		"default_exit_label":   "LiveExit",
 	}, http.StatusOK, &genDTO)
 	assert.False(t, genDTO.SubBaseURLPlaceholder)
 

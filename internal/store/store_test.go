@@ -3,7 +3,6 @@ package store
 import (
 	"context"
 	"crypto/rand"
-	"database/sql"
 	"encoding/hex"
 	"fmt"
 	"os"
@@ -183,7 +182,7 @@ func TestMigrationsSchemaAllTablesAndReopenIdempotency(t *testing.T) {
 
 	ver, err := s1.SchemaVersion(ctx)
 	require.NoError(t, err)
-	require.Equal(t, 7, ver)
+	require.Equal(t, 1, ver)
 
 	expectedTables := []string{
 		"schema_migrations",
@@ -193,9 +192,6 @@ func TestMigrationsSchemaAllTablesAndReopenIdempotency(t *testing.T) {
 		"users",
 		"subscriptions",
 		"app_settings",
-		"egress_slots",
-		"upstreams",
-		"upstream_history",
 		"external_gateways",
 		"chains",
 		"chain_hops",
@@ -223,19 +219,29 @@ func TestMigrationsSchemaAllTablesAndReopenIdempotency(t *testing.T) {
 	for _, tbl := range expectedTables {
 		assert.True(t, existing[tbl], "missing expected table %q", tbl)
 	}
+	for _, removedTbl := range []string{"egress_slots", "upstreams", "upstream_history"} {
+		assert.False(t, existing[removedTbl], "legacy table %q should not exist", removedTbl)
+	}
 
-	// Verify metric_samples(node_id, ts), v2 ip_checks, v4 users/subscriptions, and v7 chains indexes exist.
+	// Verify active indexes exist and legacy indexes are absent.
 	for _, idxName := range []string{
-		"idx_nodes_role_enabled",
+		"idx_sessions_admin_id",
+		"idx_sessions_expires_at",
 		"idx_metric_samples_node_ts",
+		"idx_metric_samples_ts",
+		"idx_alert_events_rule_node_state",
+		"idx_alert_events_fired_at",
+		"idx_ip_checks_node_checked",
 		"idx_ip_checks_node_ip_family_time",
 		"idx_ip_checks_checked_at",
+		"idx_ip_rotations_node_state",
+		"idx_ip_rotations_created_at",
+		"idx_audit_log_created_at",
+		"idx_audit_log_target",
 		"idx_users_status",
 		"idx_subscriptions_user_id",
 		"idx_subscriptions_status",
-		"idx_subscriptions_assigned_slot",
 		"idx_chains_enabled",
-		"idx_chains_legacy_slot",
 		"idx_chain_hops_node_id",
 		"idx_subscription_chains_chain_id",
 	} {
@@ -243,6 +249,20 @@ func TestMigrationsSchemaAllTablesAndReopenIdempotency(t *testing.T) {
 		require.NoError(t, s1.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM sqlite_master WHERE type = 'index' AND name = ?`, idxName).Scan(&idxCount))
 		require.Equal(t, 1, idxCount, "index %s missing", idxName)
 	}
+	for _, removedIdx := range []string{
+		"idx_nodes_role_enabled",
+		"idx_subscriptions_assigned_slot",
+		"idx_chains_legacy_slot",
+	} {
+		var idxCount int
+		require.NoError(t, s1.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM sqlite_master WHERE type = 'index' AND name = ?`, removedIdx).Scan(&idxCount))
+		require.Equal(t, 0, idxCount, "legacy index %s should not exist", removedIdx)
+	}
+
+	// Verify WAL journal mode is active.
+	var journalMode string
+	require.NoError(t, s1.db.QueryRowContext(ctx, `PRAGMA journal_mode`).Scan(&journalMode))
+	require.Equal(t, "wal", strings.ToLower(journalMode))
 
 	// Insert a record, close, reopen, verify idempotency and persistence.
 	admin := &Admin{Username: "operator", PasswordHash: "argon2id$test-hash-value"}
@@ -254,7 +274,7 @@ func TestMigrationsSchemaAllTablesAndReopenIdempotency(t *testing.T) {
 	require.NoError(t, err)
 	gotVer, err := s2.SchemaVersion(ctx)
 	require.NoError(t, err)
-	require.Equal(t, 7, gotVer)
+	require.Equal(t, 1, gotVer)
 	gotAdmin, err := s2.GetAdminByUsername(ctx, "operator")
 	require.NoError(t, err)
 	require.Equal(t, admin.ID, gotAdmin.ID)
@@ -416,10 +436,9 @@ func (s *StoreSuite) TestAdminsAndSessionsCRUD() {
 	s.Require().ErrorIs(err, ErrNotFound)
 }
 
-func (s *StoreSuite) TestNodesUsersSlotsUpstreamsAndHistoryCRUD() {
-	exitNode := &Node{
-		Name:                 "exit-1",
-		Role:                 "exit",
+func (s *StoreSuite) TestNodesUsersAndSubscriptionsCRUD() {
+	node1 := &Node{
+		Name:                 "node-1",
 		AgentAddr:            "10.250.0.1:9223",
 		PublicIPv4:           "198.51.100.10",
 		PublicIPv6:           "2001:db8::10",
@@ -429,45 +448,40 @@ func (s *StoreSuite) TestNodesUsersSlotsUpstreamsAndHistoryCRUD() {
 		ExitSNIMux:           true,
 		DirectPort:           8443,
 		TransitPort:          8444,
-		RealityPrivateKeyEnc: "v1:opaque-privkey-exit",
-		RealityPublicKey:     "pub-exit-placeholder",
+		RealityPrivateKeyEnc: "v1:opaque-privkey-1",
+		RealityPublicKey:     "pub-1-placeholder",
 		RealityShortID:       "01020304",
-		HostLabelBase:        "Exit",
+		HostLabelBase:        "EU",
 		Enabled:              true,
 	}
-	s.Require().NoError(s.store.CreateNode(s.ctx, exitNode))
+	s.Require().NoError(s.store.CreateNode(s.ctx, node1))
 
-	relayNode := &Node{
-		Name:                 "relay-1",
-		Role:                 "relay",
+	node2 := &Node{
+		Name:                 "node-2",
 		AgentAddr:            "10.250.0.2:9223",
 		PublicIPv4:           "192.0.2.10",
 		RealityMode:          "self_steal",
 		RealitySNI:           "relay.example.com",
 		CoverTLSPort:         9443,
-		RelaySlotPortsJSON:   `{"1":4443}`,
-		RealityPrivateKeyEnc: "v1:opaque-privkey-relay",
-		RealityPublicKey:     "pub-relay-placeholder",
+		RealityPrivateKeyEnc: "v1:opaque-privkey-2",
+		RealityPublicKey:     "pub-2-placeholder",
 		RealityShortID:       "aabbccdd",
-		Enabled:              true,
+		Enabled:              false,
 	}
-	s.Require().NoError(s.store.CreateNode(s.ctx, relayNode))
+	s.Require().NoError(s.store.CreateNode(s.ctx, node2))
 
-	// CHECK constraint: invalid role rejected.
-	s.Require().ErrorIs(s.store.CreateNode(s.ctx, &Node{Name: "bad", Role: "gateway", AgentAddr: "10.250.0.9:9223"}), ErrInvalidInput)
-
-	relays, err := s.store.ListNodes(s.ctx, NodeFilter{Role: "relay", EnabledOnly: true})
+	enabledNodes, err := s.store.ListNodes(s.ctx, NodeFilter{EnabledOnly: true})
 	s.Require().NoError(err)
-	s.Require().Len(relays, 1)
-	s.Equal("relay-1", relays[0].Name)
+	s.Require().Len(enabledNodes, 1)
+	s.Equal("node-1", enabledNodes[0].Name)
 
 	seenAt := time.Date(2026, 6, 1, 15, 0, 0, 0, time.UTC)
-	s.Require().NoError(s.store.UpdateNodeStatus(s.ctx, exitNode.ID, seenAt, "25.1.0", "abc123", ""))
-	s.Require().NoError(s.store.UpdateNodeIPs(s.ctx, relayNode.ID, "192.0.2.20", "2001:db8::20"))
-	gotRelay, err := s.store.GetNodeByName(s.ctx, "relay-1")
+	s.Require().NoError(s.store.UpdateNodeStatus(s.ctx, node1.ID, seenAt, "25.1.0", "abc123", ""))
+	s.Require().NoError(s.store.UpdateNodeIPs(s.ctx, node2.ID, "192.0.2.20", "2001:db8::20"))
+	gotNode2, err := s.store.GetNodeByName(s.ctx, "node-2")
 	s.Require().NoError(err)
-	s.Equal("192.0.2.20", gotRelay.PublicIPv4)
-	s.Equal("2001:db8::20", gotRelay.PublicIPv6)
+	s.Equal("192.0.2.20", gotNode2.PublicIPv4)
+	s.Equal("2001:db8::20", gotNode2.PublicIPv6)
 
 	// Users & Subscriptions CRUD + lookups + traffic add/reset + token rotation.
 	exp := time.Date(2026, 12, 31, 0, 0, 0, 0, time.UTC)
@@ -487,8 +501,6 @@ func (s *StoreSuite) TestNodesUsersSlotsUpstreamsAndHistoryCRUD() {
 		TrafficLimitBytes:    1024 * 1024,
 		TrafficResetStrategy: "month",
 		ExpireAt:             &exp,
-		AssignedSlot:         1,
-		AllowDirect:          true,
 		Note:                 "primary device",
 	}
 	s.Require().NoError(s.store.CreateUserWithSubscription(s.ctx, u, sub))
@@ -517,8 +529,7 @@ func (s *StoreSuite) TestNodesUsersSlotsUpstreamsAndHistoryCRUD() {
 	s.Require().NotNil(gotSub.LastResetAt)
 	s.True(gotSub.LastResetAt.Equal(resetAt))
 
-	slotOne := 1
-	listedSubs, err := s.store.ListSubscriptions(s.ctx, SubscriptionFilter{UserID: &u.ID, Status: "active", AssignedSlot: &slotOne})
+	listedSubs, err := s.store.ListSubscriptions(s.ctx, SubscriptionFilter{UserID: &u.ID, Status: "active"})
 	s.Require().NoError(err)
 	s.Len(listedSubs, 1)
 
@@ -528,59 +539,11 @@ func (s *StoreSuite) TestNodesUsersSlotsUpstreamsAndHistoryCRUD() {
 	s.Equal(1, listedUsers[0].SubscriptionsCount)
 	s.Equal(1, listedUsers[0].ActiveSubscriptionsCount)
 	s.Equal(int64(1024*1024), listedUsers[0].TotalTrafficLimitBytes)
-
-	// Upstreams, EgressSlots, and UpstreamHistory.
-	up := &Upstream{
-		Slot:        1,
-		Name:        "eu-socks",
-		Protocol:    "socks",
-		ConfigEnc:   "v1:opaque-upstream-config",
-		SummaryJSON: `{"protocol":"socks","host":"203.0.113.50","port":1080}`,
-	}
-	s.Require().NoError(s.store.CreateUpstream(s.ctx, up))
-	s.Require().ErrorIs(s.store.CreateUpstream(s.ctx, &Upstream{Slot: 1, Name: "bad", Protocol: "ftp", ConfigEnc: "v1:x"}), ErrInvalidInput)
-
-	probeAt := time.Date(2026, 6, 1, 16, 0, 0, 0, time.UTC)
-	s.Require().NoError(s.store.UpdateUpstreamProbe(s.ctx, up.ID, true, 42, "203.0.113.99", probeAt, ""))
-	gotUp, err := s.store.GetUpstreamByID(s.ctx, up.ID)
-	s.Require().NoError(err)
-	s.Require().NotNil(gotUp.LastProbeOK)
-	s.True(*gotUp.LastProbeOK)
-	s.Equal(int64(42), gotUp.LastProbeRTTMs)
-
-	slot0 := &EgressSlot{Slot: 0, Mode: "direct", TransitUUID: testUUID(s.T()), Label: "Direct"}
-	slot1 := &EgressSlot{Slot: 1, Mode: "upstream", ActiveUpstreamID: &up.ID, TransitUUID: testUUID(s.T()), Label: "EU"}
-	s.Require().NoError(s.store.UpsertEgressSlot(s.ctx, slot0))
-	s.Require().NoError(s.store.UpsertEgressSlot(s.ctx, slot1))
-	// Upsert update works cleanly.
-	slot1.Label = "EU Updated"
-	s.Require().NoError(s.store.UpsertEgressSlot(s.ctx, slot1))
-	slots, err := s.store.ListEgressSlots(s.ctx)
-	s.Require().NoError(err)
-	s.Require().Len(slots, 2)
-	s.Equal("EU Updated", slots[1].Label)
-
-	hist1 := &UpstreamHistory{Slot: 1, UpstreamID: nil, Mode: "blackhole", AppliedBy: "admin", AppliedAt: probeAt}
-	hist2 := &UpstreamHistory{Slot: 1, UpstreamID: &up.ID, Mode: "upstream", AppliedBy: "admin", AppliedAt: probeAt.Add(time.Minute)}
-	s.Require().NoError(s.store.AppendUpstreamHistory(s.ctx, hist1))
-	s.Require().NoError(s.store.AppendUpstreamHistory(s.ctx, hist2))
-	hist, err := s.store.ListUpstreamHistory(s.ctx, 1, 10)
-	s.Require().NoError(err)
-	s.Require().Len(hist, 2)
-	s.Equal("upstream", hist[0].Mode)
-	s.Equal("blackhole", hist[1].Mode)
-
-	// Deleting upstream sets egress_slots.active_upstream_id to NULL (ON DELETE SET NULL).
-	s.Require().NoError(s.store.DeleteUpstream(s.ctx, up.ID))
-	gotSlot1, err := s.store.GetEgressSlot(s.ctx, 1)
-	s.Require().NoError(err)
-	s.Nil(gotSlot1.ActiveUpstreamID)
 }
 
 func (s *StoreSuite) TestMetricsAlertsIPChecksProvidersRotationsAndAuditCRUD() {
 	node := &Node{
-		Name:       "exit-ops",
-		Role:       "exit",
+		Name:       "ops-1",
 		AgentAddr:  "10.250.0.10:9223",
 		PublicIPv4: "198.51.100.20",
 		PublicIPv6: "2001:db8::20",
@@ -776,8 +739,8 @@ func (s *StoreSuite) TestStoreConcurrentAccessRaceSafe() {
 }
 
 func (s *StoreSuite) TestGetLatestMetricSample() {
-	node1 := &Node{Name: "exit-m1", Role: "exit", AgentAddr: "10.250.0.11:9223", PublicIPv4: "198.51.100.11", Enabled: true}
-	node2 := &Node{Name: "exit-m2", Role: "exit", AgentAddr: "10.250.0.12:9223", PublicIPv4: "198.51.100.12", Enabled: true}
+	node1 := &Node{Name: "node-m1", AgentAddr: "10.250.0.11:9223", PublicIPv4: "198.51.100.11", Enabled: true}
+	node2 := &Node{Name: "node-m2", AgentAddr: "10.250.0.12:9223", PublicIPv4: "198.51.100.12", Enabled: true}
 	s.Require().NoError(s.store.CreateNode(s.ctx, node1))
 	s.Require().NoError(s.store.CreateNode(s.ctx, node2))
 
@@ -819,69 +782,42 @@ func (s *StoreSuite) TestGetLatestMetricSample() {
 	s.False(latest2.XrayUp)
 }
 
-func TestMigrationV1ToV2UpgradeAndAdvanceAdminTOTPLastStep(t *testing.T) {
-	ctx := context.Background()
-	dbDir := filepath.Join(t.TempDir(), "upgrade")
-	require.NoError(t, os.MkdirAll(dbDir, 0o700))
-	dbPath := filepath.Join(dbDir, "v1.db")
-
-	// Bootstrap a v1-only SQLite database to verify clean live upgrade from v1 -> v2.
-	rawDB, err := sql.Open("sqlite", dbPath)
-	require.NoError(t, err)
-	_, err = rawDB.Exec(`CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL);`)
-	require.NoError(t, err)
-	migs, err := loadEmbeddedMigrations()
-	require.NoError(t, err)
-	_, err = rawDB.Exec(migs[0].sql)
-	require.NoError(t, err)
-	nowStr := formatTime(nowUTC())
-	_, err = rawDB.Exec(`INSERT INTO schema_migrations(version, applied_at) VALUES(1, ?)`, nowStr)
-	require.NoError(t, err)
-	_, err = rawDB.Exec(
-		`INSERT INTO admins(username, password_hash, totp_secret_enc, totp_enabled, recovery_hashes_json, created_at, updated_at) VALUES('legacy', 'argon2id$test', 'v1:sec', 1, '[]', ?, ?)`,
-		nowStr, nowStr,
-	)
-	require.NoError(t, err)
-	require.NoError(t, rawDB.Close())
-	require.NoError(t, os.Chmod(dbPath, 0o600))
-
-	s, err := Open(dbPath)
-	require.NoError(t, err)
-	defer func() { _ = s.Close() }()
-
-	ver, err := s.SchemaVersion(ctx)
-	require.NoError(t, err)
-	require.Equal(t, 7, ver)
-
-	adm, err := s.GetAdminByUsername(ctx, "legacy")
-	require.NoError(t, err)
-	require.Equal(t, int64(-1), adm.TOTPLastStep)
+func (s *StoreSuite) TestAdvanceAdminTOTPLastStep() {
+	adm := &Admin{
+		Username:           "totp-admin",
+		PasswordHash:       "argon2id$test",
+		TOTPSecretEnc:      "v1:sec",
+		TOTPEnabled:        true,
+		RecoveryHashesJSON: "[]",
+	}
+	s.Require().NoError(s.store.CreateAdmin(s.ctx, adm))
+	s.Require().Equal(int64(-1), adm.TOTPLastStep)
 
 	// Input validation & unknown admin checks.
-	_, err = s.AdvanceAdminTOTPLastStep(ctx, 0, 10)
-	require.ErrorIs(t, err, ErrInvalidInput)
-	_, err = s.AdvanceAdminTOTPLastStep(ctx, adm.ID, -1)
-	require.ErrorIs(t, err, ErrInvalidInput)
-	ok, err := s.AdvanceAdminTOTPLastStep(ctx, 99999, 10)
-	require.NoError(t, err)
-	require.False(t, ok)
+	_, err := s.store.AdvanceAdminTOTPLastStep(s.ctx, 0, 10)
+	s.Require().ErrorIs(err, ErrInvalidInput)
+	_, err = s.store.AdvanceAdminTOTPLastStep(s.ctx, adm.ID, -1)
+	s.Require().ErrorIs(err, ErrInvalidInput)
+	ok, err := s.store.AdvanceAdminTOTPLastStep(s.ctx, 99999, 10)
+	s.Require().NoError(err)
+	s.Require().False(ok)
 
 	// Step 0 advances from -1; replay of 0 fails; step 500 advances; replay of 500 or 499 fails.
-	ok, err = s.AdvanceAdminTOTPLastStep(ctx, adm.ID, 0)
-	require.NoError(t, err)
-	require.True(t, ok)
-	ok, err = s.AdvanceAdminTOTPLastStep(ctx, adm.ID, 0)
-	require.NoError(t, err)
-	require.False(t, ok)
-	ok, err = s.AdvanceAdminTOTPLastStep(ctx, adm.ID, 500)
-	require.NoError(t, err)
-	require.True(t, ok)
-	ok, err = s.AdvanceAdminTOTPLastStep(ctx, adm.ID, 500)
-	require.NoError(t, err)
-	require.False(t, ok)
-	ok, err = s.AdvanceAdminTOTPLastStep(ctx, adm.ID, 499)
-	require.NoError(t, err)
-	require.False(t, ok)
+	ok, err = s.store.AdvanceAdminTOTPLastStep(s.ctx, adm.ID, 0)
+	s.Require().NoError(err)
+	s.Require().True(ok)
+	ok, err = s.store.AdvanceAdminTOTPLastStep(s.ctx, adm.ID, 0)
+	s.Require().NoError(err)
+	s.Require().False(ok)
+	ok, err = s.store.AdvanceAdminTOTPLastStep(s.ctx, adm.ID, 500)
+	s.Require().NoError(err)
+	s.Require().True(ok)
+	ok, err = s.store.AdvanceAdminTOTPLastStep(s.ctx, adm.ID, 500)
+	s.Require().NoError(err)
+	s.Require().False(ok)
+	ok, err = s.store.AdvanceAdminTOTPLastStep(s.ctx, adm.ID, 499)
+	s.Require().NoError(err)
+	s.Require().False(ok)
 
 	// Concurrent race on the same step: strictly ONE caller may succeed.
 	const workers = 10
@@ -894,7 +830,7 @@ func TestMigrationV1ToV2UpgradeAndAdvanceAdminTOTPLastStep(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			<-start
-			advanced, advErr := s.AdvanceAdminTOTPLastStep(ctx, adm.ID, 600)
+			advanced, advErr := s.store.AdvanceAdminTOTPLastStep(s.ctx, adm.ID, 600)
 			if advErr != nil {
 				errCh <- advErr
 				return
@@ -908,26 +844,25 @@ func TestMigrationV1ToV2UpgradeAndAdvanceAdminTOTPLastStep(t *testing.T) {
 	wg.Wait()
 	close(errCh)
 	for advErr := range errCh {
-		require.NoError(t, advErr)
+		s.Require().NoError(advErr)
 	}
-	require.Equal(t, int32(1), wins.Load())
+	s.Require().Equal(int32(1), wins.Load())
 
 	// UpdateAdminTOTP with enabled=true preserves totp_last_step; enabled=false resets it to -1.
-	require.NoError(t, s.UpdateAdminTOTP(ctx, adm.ID, "v1:sec", true, "v1:hashes"))
-	afterKeep, err := s.GetAdminByID(ctx, adm.ID)
-	require.NoError(t, err)
-	require.Equal(t, int64(600), afterKeep.TOTPLastStep)
+	s.Require().NoError(s.store.UpdateAdminTOTP(s.ctx, adm.ID, "v1:sec", true, "v1:hashes"))
+	afterKeep, err := s.store.GetAdminByID(s.ctx, adm.ID)
+	s.Require().NoError(err)
+	s.Require().Equal(int64(600), afterKeep.TOTPLastStep)
 
-	require.NoError(t, s.UpdateAdminTOTP(ctx, adm.ID, "", false, "[]"))
-	afterReset, err := s.GetAdminByID(ctx, adm.ID)
-	require.NoError(t, err)
-	require.Equal(t, int64(-1), afterReset.TOTPLastStep)
+	s.Require().NoError(s.store.UpdateAdminTOTP(s.ctx, adm.ID, "", false, "[]"))
+	afterReset, err := s.store.GetAdminByID(s.ctx, adm.ID)
+	s.Require().NoError(err)
+	s.Require().Equal(int64(-1), afterReset.TOTPLastStep)
 }
 
 func (s *StoreSuite) TestNodeTargetedStatusAndErrorUpdates() {
 	node := &Node{
-		Name:            "exit-target",
-		Role:            "exit",
+		Name:            "node-target",
 		AgentAddr:       "10.250.0.50:9223",
 		PublicIPv4:      "198.51.100.50",
 		PublicIPv6:      "2001:db8::50",
@@ -977,8 +912,8 @@ func (s *StoreSuite) TestNodeTargetedStatusAndErrorUpdates() {
 }
 
 func (s *StoreSuite) TestListAllIPChecksAndLatestIndexPlan() {
-	n1 := &Node{Name: "exit-ip1", Role: "exit", AgentAddr: "10.250.0.61:9223", PublicIPv4: "198.51.100.61", Enabled: true}
-	n2 := &Node{Name: "exit-ip2", Role: "exit", AgentAddr: "10.250.0.62:9223", PublicIPv4: "198.51.100.62", Enabled: true}
+	n1 := &Node{Name: "node-ip1", AgentAddr: "10.250.0.61:9223", PublicIPv4: "198.51.100.61", Enabled: true}
+	n2 := &Node{Name: "node-ip2", AgentAddr: "10.250.0.62:9223", PublicIPv4: "198.51.100.62", Enabled: true}
 	s.Require().NoError(s.store.CreateNode(s.ctx, n1))
 	s.Require().NoError(s.store.CreateNode(s.ctx, n2))
 
@@ -1069,12 +1004,11 @@ func TestWALReadOnlyPoolAndConcurrentSubscriptionReads(t *testing.T) {
 	require.Error(t, err)
 
 	// Seed records through writer and confirm immediate WAL read-after-write visibility through readDB.
-	node := &Node{Name: "exit-wal", Role: "exit", AgentAddr: "10.250.0.70:9223", PublicIPv4: "198.51.100.70", Enabled: true}
+	node := &Node{Name: "node-wal", AgentAddr: "10.250.0.70:9223", PublicIPv4: "198.51.100.70", Enabled: true}
 	require.NoError(t, s.CreateNode(ctx, node))
 	user := &User{Username: "subreader", Status: "active"}
 	sub := &Subscription{Name: "default", XrayEmail: "subreader/default", VLESSUUID: testUUID(t), SubToken: testHex(t, 16), Status: "active"}
 	require.NoError(t, s.CreateUserWithSubscription(ctx, user, sub))
-	require.NoError(t, s.UpsertEgressSlot(ctx, &EgressSlot{Slot: 0, Mode: "direct", TransitUUID: testUUID(t), Label: "Direct"}))
 	require.NoError(t, s.InsertMetricSample(ctx, &MetricSample{NodeID: node.ID, TS: 3000, CPUPct: 15, XrayUp: true}))
 	require.NoError(t, s.InsertIPCheck(ctx, &IPCheck{NodeID: node.ID, IP: "198.51.100.70", Family: "ipv4", Port: 443, OK: true, RTTMs: 10}))
 
@@ -1124,13 +1058,6 @@ func TestWALReadOnlyPoolAndConcurrentSubscriptionReads(t *testing.T) {
 					errCh <- fmt.Errorf("ListNodes len=%d, want 1", len(nodes))
 					return
 				}
-				if slots, err := s.ListEgressSlots(ctx); err != nil {
-					errCh <- fmt.Errorf("ListEgressSlots: %w", err)
-					return
-				} else if len(slots) != 1 {
-					errCh <- fmt.Errorf("ListEgressSlots len=%d, want 1", len(slots))
-					return
-				}
 				if _, err := s.GetLatestMetricSample(ctx, node.ID); err != nil {
 					errCh <- fmt.Errorf("GetLatestMetricSample: %w", err)
 					return
@@ -1164,112 +1091,6 @@ func TestWALReadOnlyPoolAndConcurrentSubscriptionReads(t *testing.T) {
 	require.NoError(t, s.Close())
 	require.Error(t, s.Ping(ctx))
 	require.Error(t, s.readDB.PingContext(ctx))
-}
-
-func TestMigrationV2ToV3UpgradePreservesRowsAndDefaults(t *testing.T) {
-	ctx := context.Background()
-	dbDir := filepath.Join(t.TempDir(), "upgrade-v2-v3")
-	require.NoError(t, os.MkdirAll(dbDir, 0o700))
-	dbPath := filepath.Join(dbDir, "v2.db")
-
-	// Bootstrap a v2-only SQLite database using untouched v1 + v2 migrations.
-	rawDB, err := sql.Open("sqlite", dbPath)
-	require.NoError(t, err)
-	_, err = rawDB.Exec(`PRAGMA foreign_keys=ON;`)
-	require.NoError(t, err)
-	_, err = rawDB.Exec(`CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL);`)
-	require.NoError(t, err)
-
-	now := time.Date(2026, 10, 1, 12, 0, 0, 0, time.UTC)
-	nowStr := formatTime(now)
-	expStr := formatTime(now.Add(2 * time.Hour))
-	migs, err := loadEmbeddedMigrations()
-	require.NoError(t, err)
-	for _, m := range migs[:2] {
-		_, err = rawDB.Exec(m.sql)
-		require.NoError(t, err)
-		_, err = rawDB.Exec(`INSERT INTO schema_migrations(version, applied_at) VALUES(?, ?)`, m.version, nowStr)
-		require.NoError(t, err)
-	}
-
-	// Seed v2 rows in admins, sessions, and nodes before upgrading.
-	_, err = rawDB.Exec(
-		`INSERT INTO admins(username, password_hash, totp_secret_enc, totp_enabled, recovery_hashes_json, created_at, updated_at) VALUES('v2admin', 'argon2id$test', '', 0, '[]', ?, ?)`,
-		nowStr, nowStr,
-	)
-	require.NoError(t, err)
-	var adminID int64
-	require.NoError(t, rawDB.QueryRow(`SELECT id FROM admins WHERE username = 'v2admin'`).Scan(&adminID))
-
-	tokHash := testHex(t, 32)
-	csrfTok := testHex(t, 16)
-	_, err = rawDB.Exec(
-		`INSERT INTO sessions(admin_id, token_hash, csrf_token, expires_at, last_seen_at, created_at) VALUES(?, ?, ?, ?, ?, ?)`,
-		adminID, tokHash, csrfTok, expStr, nowStr, nowStr,
-	)
-	require.NoError(t, err)
-	_, err = rawDB.Exec(
-		`INSERT INTO nodes(name, role, agent_addr, public_ipv4, enabled, created_at, updated_at) VALUES('v2-exit', 'exit', '10.250.0.1:9223', '198.51.100.1', 1, ?, ?)`,
-		nowStr, nowStr,
-	)
-	require.NoError(t, err)
-	_, err = rawDB.Exec(
-		`INSERT INTO nodes(name, role, agent_addr, public_ipv4, enabled, created_at, updated_at) VALUES('v2-relay', 'relay', '10.250.0.2:9223', '192.0.2.2', 1, ?, ?)`,
-		nowStr, nowStr,
-	)
-	require.NoError(t, err)
-	require.NoError(t, rawDB.Close())
-	require.NoError(t, os.Chmod(dbPath, 0o600))
-
-	// Open with Store to trigger v2 -> v3 upgrade.
-	s, err := Open(dbPath)
-	require.NoError(t, err)
-	defer func() { _ = s.Close() }()
-
-	ver, err := s.SchemaVersion(ctx)
-	require.NoError(t, err)
-	require.Equal(t, 7, ver)
-
-	// Verify existing session row preserved with default user_agent == "".
-	gotSess, err := s.GetSessionByTokenHash(ctx, tokHash)
-	require.NoError(t, err)
-	require.Equal(t, adminID, gotSess.AdminID)
-	require.Equal(t, csrfTok, gotSess.CSRFToken)
-	require.Empty(t, gotSess.UserAgent)
-
-	// Verify existing nodes preserved with client_transport == "xhttp" and target_exit_node_id == nil.
-	gotExit, err := s.GetNodeByName(ctx, "v2-exit")
-	require.NoError(t, err)
-	require.Equal(t, "xhttp", gotExit.ClientTransport)
-	require.Nil(t, gotExit.TargetExitNodeID)
-
-	gotRelay, err := s.GetNodeByName(ctx, "v2-relay")
-	require.NoError(t, err)
-	require.Equal(t, "xhttp", gotRelay.ClientTransport)
-	require.Nil(t, gotRelay.TargetExitNodeID)
-
-	// Verify DB-level CHECK constraint on client_transport and FK ON DELETE SET NULL work post-upgrade.
-	_, err = s.db.ExecContext(ctx, `UPDATE nodes SET client_transport = 'invalid' WHERE id = ?`, gotExit.ID)
-	require.Error(t, err)
-
-	gotRelay.TargetExitNodeID = &gotExit.ID
-	gotRelay.ClientTransport = "vision"
-	require.NoError(t, s.UpdateNode(ctx, gotRelay))
-
-	// Migration 0007 created a 1-hop chain referencing gotExit; deleting gotExit fails with ErrConflict
-	// until chains referencing it are removed, after which ON DELETE SET NULL clears target_exit_node_id.
-	require.ErrorIs(t, s.DeleteNode(ctx, gotExit.ID), ErrConflict)
-	exitChains, err := s.ListChainsUsingNode(ctx, gotExit.ID, false)
-	require.NoError(t, err)
-	for _, ch := range exitChains {
-		require.NoError(t, s.DeleteChain(ctx, ch.ID))
-	}
-	require.NoError(t, s.DeleteNode(ctx, gotExit.ID))
-
-	reloadedRelay, err := s.GetNodeByID(ctx, gotRelay.ID)
-	require.NoError(t, err)
-	require.Nil(t, reloadedRelay.TargetExitNodeID)
-	require.Equal(t, "vision", reloadedRelay.ClientTransport)
 }
 
 func (s *StoreSuite) TestSessionsUserAgentListActiveAndScopedDeletion() {
@@ -1382,139 +1203,68 @@ func (s *StoreSuite) TestSessionsUserAgentListActiveAndScopedDeletion() {
 	s.Require().NoError(err)
 }
 
-func (s *StoreSuite) TestNodeClientTransportAndTargetExitNodeID() {
+func (s *StoreSuite) TestNodeClientTransportCRUD() {
 	// Empty client_transport defaults to "xhttp".
-	exit1 := &Node{
-		Name:       "exit-primary",
-		Role:       "exit",
+	node1 := &Node{
+		Name:       "node-primary",
 		AgentAddr:  "10.250.0.10:9223",
 		PublicIPv4: "198.51.100.10",
 		Enabled:    true,
 	}
-	s.Require().NoError(s.store.CreateNode(s.ctx, exit1))
-	s.Equal("xhttp", exit1.ClientTransport)
+	s.Require().NoError(s.store.CreateNode(s.ctx, node1))
+	s.Equal("xhttp", node1.ClientTransport)
 
 	// Explicit "vision" transport persists across GetNodeByID, GetNodeByName, ListNodes.
-	exit2 := &Node{
-		Name:            "exit-vision",
-		Role:            "exit",
+	node2 := &Node{
+		Name:            "node-vision",
 		AgentAddr:       "10.250.0.11:9223",
 		PublicIPv4:      "198.51.100.11",
 		ClientTransport: "vision",
 		Enabled:         true,
 	}
-	s.Require().NoError(s.store.CreateNode(s.ctx, exit2))
-	gotExit2, err := s.store.GetNodeByID(s.ctx, exit2.ID)
+	s.Require().NoError(s.store.CreateNode(s.ctx, node2))
+	gotNode2, err := s.store.GetNodeByID(s.ctx, node2.ID)
 	s.Require().NoError(err)
-	s.Equal("vision", gotExit2.ClientTransport)
-	s.Nil(gotExit2.TargetExitNodeID)
+	s.Equal("vision", gotNode2.ClientTransport)
 
 	// Invalid client_transport rejected fail-closed.
 	for _, badTransport := range []string{"tcp", "grpc", "Vision", " xhttp "} {
 		err := s.store.CreateNode(s.ctx, &Node{
 			Name:            "bad-ct-" + badTransport,
-			Role:            "exit",
 			AgentAddr:       "10.250.0.99:9223",
 			ClientTransport: badTransport,
 		})
 		s.Require().ErrorIs(err, ErrInvalidInput)
 	}
 
-	// Exit node with non-nil target_exit_node_id rejected.
-	s.Require().ErrorIs(s.store.CreateNode(s.ctx, &Node{
-		Name:             "exit-with-target",
-		Role:             "exit",
-		AgentAddr:        "10.250.0.12:9223",
-		TargetExitNodeID: &exit1.ID,
-	}), ErrInvalidInput)
-
-	// Relay with invalid target_exit_node_id (0, negative, missing) rejected.
-	for _, badID := range []int64{0, -1, 99999} {
-		tid := badID
-		s.Require().ErrorIs(s.store.CreateNode(s.ctx, &Node{
-			Name:             fmt.Sprintf("relay-bad-%d", badID),
-			Role:             "relay",
-			AgentAddr:        "10.250.0.20:9223",
-			TargetExitNodeID: &tid,
-		}), ErrInvalidInput)
-	}
-
-	// Valid relay referencing exit1 with vision transport.
-	relay1 := &Node{
-		Name:             "relay-a",
-		Role:             "relay",
-		AgentAddr:        "10.250.0.21:9223",
-		PublicIPv4:       "192.0.2.21",
-		ClientTransport:  "vision",
-		TargetExitNodeID: &exit1.ID,
-		Enabled:          true,
-	}
-	s.Require().NoError(s.store.CreateNode(s.ctx, relay1))
-
-	byName, err := s.store.GetNodeByName(s.ctx, "relay-a")
+	byName, err := s.store.GetNodeByName(s.ctx, "node-vision")
 	s.Require().NoError(err)
 	s.Equal("vision", byName.ClientTransport)
-	s.Require().NotNil(byName.TargetExitNodeID)
-	s.Equal(exit1.ID, *byName.TargetExitNodeID)
 
-	listed, err := s.store.ListNodes(s.ctx, NodeFilter{Role: "relay"})
-	s.Require().NoError(err)
-	s.Require().Len(listed, 1)
-	s.Equal("vision", listed[0].ClientTransport)
-	s.Require().NotNil(listed[0].TargetExitNodeID)
-	s.Equal(exit1.ID, *listed[0].TargetExitNodeID)
-
-	// Relay referencing another relay (not exit) rejected.
-	s.Require().ErrorIs(s.store.CreateNode(s.ctx, &Node{
-		Name:             "relay-pointing-to-relay",
-		Role:             "relay",
-		AgentAddr:        "10.250.0.22:9223",
-		TargetExitNodeID: &relay1.ID,
-	}), ErrInvalidInput)
-
-	// UpdateNode validation: self-reference, invalid transport, relay->relay, exit with target all rejected.
-	selfCopy := *byName
-	selfCopy.TargetExitNodeID = &byName.ID
-	s.Require().ErrorIs(s.store.UpdateNode(s.ctx, &selfCopy), ErrInvalidInput)
-
+	// UpdateNode validation: invalid transport rejected.
 	badCTCopy := *byName
 	badCTCopy.ClientTransport = "tcp"
 	s.Require().ErrorIs(s.store.UpdateNode(s.ctx, &badCTCopy), ErrInvalidInput)
 
-	exitWithTarget := *gotExit2
-	exitWithTarget.TargetExitNodeID = &exit1.ID
-	s.Require().ErrorIs(s.store.UpdateNode(s.ctx, &exitWithTarget), ErrInvalidInput)
-
-	// UpdateNode defaults empty ClientTransport to "xhttp" and retargets exit1 -> exit2.
-	retarget := *byName
-	retarget.ClientTransport = ""
-	retarget.TargetExitNodeID = &exit2.ID
-	s.Require().NoError(s.store.UpdateNode(s.ctx, &retarget))
-	afterRetarget, err := s.store.GetNodeByID(s.ctx, relay1.ID)
+	// UpdateNode defaults empty ClientTransport to "xhttp".
+	resetCT := *byName
+	resetCT.ClientTransport = ""
+	s.Require().NoError(s.store.UpdateNode(s.ctx, &resetCT))
+	afterReset, err := s.store.GetNodeByID(s.ctx, node2.ID)
 	s.Require().NoError(err)
-	s.Equal("xhttp", afterRetarget.ClientTransport)
-	s.Require().NotNil(afterRetarget.TargetExitNodeID)
-	s.Equal(exit2.ID, *afterRetarget.TargetExitNodeID)
+	s.Equal("xhttp", afterReset.ClientTransport)
 
-	// Targeted status/IP updates preserve client_transport and target_exit_node_id.
-	s.Require().NoError(s.store.UpdateNodeRuntimeStatus(s.ctx, relay1.ID, time.Date(2026, 11, 2, 0, 0, 0, 0, time.UTC), "25.3.0", "h1"))
-	s.Require().NoError(s.store.UpdateNodeIPs(s.ctx, relay1.ID, "192.0.2.25", "2001:db8::25"))
-	afterTargeted, err := s.store.GetNodeByID(s.ctx, relay1.ID)
+	// Targeted status/IP updates preserve client_transport.
+	s.Require().NoError(s.store.UpdateNodeRuntimeStatus(s.ctx, node2.ID, time.Date(2026, 11, 2, 0, 0, 0, 0, time.UTC), "25.3.0", "h1"))
+	s.Require().NoError(s.store.UpdateNodeIPs(s.ctx, node2.ID, "192.0.2.25", "2001:db8::25"))
+	afterTargeted, err := s.store.GetNodeByID(s.ctx, node2.ID)
 	s.Require().NoError(err)
 	s.Equal("xhttp", afterTargeted.ClientTransport)
-	s.Require().NotNil(afterTargeted.TargetExitNodeID)
-	s.Equal(exit2.ID, *afterTargeted.TargetExitNodeID)
 
-	// Changing exit2's role to relay while relay1 references it must fail closed with ErrInvalidInput.
-	demoteExit := *gotExit2
-	demoteExit.Role = "relay"
-	s.Require().ErrorIs(s.store.UpdateNode(s.ctx, &demoteExit), ErrInvalidInput)
-
-	// Deleting exit2 sets relay1.target_exit_node_id to NULL (ON DELETE SET NULL).
-	s.Require().NoError(s.store.DeleteNode(s.ctx, exit2.ID))
-	afterDeleteExit, err := s.store.GetNodeByID(s.ctx, relay1.ID)
-	s.Require().NoError(err)
-	s.Nil(afterDeleteExit.TargetExitNodeID)
+	// DeleteNode removes node cleanly.
+	s.Require().NoError(s.store.DeleteNode(s.ctx, node2.ID))
+	_, err = s.store.GetNodeByID(s.ctx, node2.ID)
+	s.Require().ErrorIs(err, ErrNotFound)
 }
 
 func (s *StoreSuite) TestChangeAdminPasswordAndRotateSessionAtomicity() {
@@ -1689,12 +1439,6 @@ func TestEmbeddedSQLMigrationsDiscoveryOrderingAndValidation(t *testing.T) {
 		name    string
 	}{
 		{1, "0001_init.sql"},
-		{2, "0002_totp_replay_and_ip_indexes.sql"},
-		{3, "0003_sessions_ua_and_node_transport.sql"},
-		{4, "0004_users_subscriptions_settings.sql"},
-		{5, "0005_provider_categories_and_plugins.sql"},
-		{6, "0006_node_public_domain.sql"},
-		{7, "0007_universal_nodes_and_chains.sql"},
 	}
 	require.Len(t, migs, len(wantFiles))
 	for i, want := range wantFiles {
@@ -1709,7 +1453,7 @@ func TestEmbeddedSQLMigrationsDiscoveryOrderingAndValidation(t *testing.T) {
 	require.NoError(t, err)
 	latest := migs[len(migs)-1].version
 	require.Equal(t, latest, ver)
-	require.Equal(t, 7, ver)
+	require.Equal(t, 1, ver)
 
 	// Verify deterministic sorting on synthetic FS.
 	validFS := fstest.MapFS{
@@ -1802,8 +1546,8 @@ func TestEmbeddedSQLMigrationsDiscoveryOrderingAndValidation(t *testing.T) {
 
 func (s *StoreSuite) TestApplyMigrationTransactionAtomicity() {
 	badMig := migration{
-		version: 8,
-		name:    "0008_broken.sql",
+		version: 2,
+		name:    "0002_broken.sql",
 		sql:     "CREATE TABLE tmp_atomic_rollback (id INTEGER PRIMARY KEY);\nNOT VALID SQLITE SYNTAX;",
 	}
 	s.Require().Error(s.store.applyMigration(badMig))
@@ -1813,153 +1557,13 @@ func (s *StoreSuite) TestApplyMigrationTransactionAtomicity() {
 	s.Require().NoError(s.store.db.QueryRowContext(s.ctx, `SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'tmp_atomic_rollback'`).Scan(&tblCount))
 	s.Zero(tblCount)
 
-	// SchemaVersion must remain at 7.
+	// SchemaVersion must remain at 1.
 	ver, err := s.store.SchemaVersion(s.ctx)
 	s.Require().NoError(err)
-	s.Equal(7, ver)
+	s.Equal(1, ver)
 }
 
-func TestMigrationV3ToV4LosslessUpgrade(t *testing.T) {
-	ctx := context.Background()
-	dbPath := filepath.Join(t.TempDir(), "upgrade", "v3.db")
-	require.NoError(t, ensureSecureParentDir(filepath.Dir(dbPath)))
-
-	rawDB, err := sql.Open("sqlite", dbPath)
-	require.NoError(t, err)
-	_, err = rawDB.ExecContext(ctx, "PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;")
-	require.NoError(t, err)
-	_, err = rawDB.ExecContext(ctx, `CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL);`)
-	require.NoError(t, err)
-
-	allMigs, err := loadEmbeddedMigrations()
-	require.NoError(t, err)
-	for _, m := range allMigs {
-		if m.version >= 4 {
-			continue
-		}
-		_, err := rawDB.ExecContext(ctx, m.sql)
-		require.NoError(t, err, "apply v%d", m.version)
-		_, err = rawDB.ExecContext(ctx, `INSERT INTO schema_migrations(version, applied_at) VALUES(?, ?)`, m.version, "2026-01-01T00:00:00.000000000Z")
-		require.NoError(t, err)
-	}
-
-	type legacyUser struct {
-		id         int64
-		username   string
-		uuid       string
-		subRef     string
-		status     string
-		limit      int64
-		used       int64
-		strategy   string
-		lastReset  *string
-		expireAt   *string
-		slot       int
-		allowDir   int
-		note       string
-		createdAt  string
-		updatedAt  string
-		wantUserSt string
-	}
-	r1 := "2026-03-01T00:00:00.000000000Z"
-	e1 := "2027-01-01T00:00:00.000000000Z"
-	r2 := "2026-02-15T12:00:00.000000000Z"
-	fixtures := []legacyUser{
-		{
-			id: 2, username: "alice", uuid: testUUID(t), subRef: "sub-ref-alice-0001",
-			status: "active", limit: 100 << 30, used: 12 << 30, strategy: "month",
-			lastReset: &r1, expireAt: &e1, slot: 2, allowDir: 1, note: "alice note",
-			createdAt: "2026-01-10T01:02:03.000000000Z", updatedAt: "2026-03-10T04:05:06.000000000Z",
-			wantUserSt: "active",
-		},
-		{
-			id: 5, username: "bob", uuid: testUUID(t), subRef: "sub-ref-bob-0002",
-			status: "disabled", limit: 50 << 30, used: 5 << 30, strategy: "week",
-			lastReset: &r2, expireAt: nil, slot: 0, allowDir: 0, note: "bob disabled",
-			createdAt: "2026-01-11T01:02:03.000000000Z", updatedAt: "2026-03-11T04:05:06.000000000Z",
-			wantUserSt: "disabled",
-		},
-		{
-			id: 9, username: "carol", uuid: testUUID(t), subRef: "sub-ref-carol-0003",
-			status: "limited", limit: 10 << 30, used: 10 << 30, strategy: "day",
-			lastReset: nil, expireAt: &e1, slot: 1, allowDir: 1, note: "carol limited",
-			createdAt: "2026-01-12T01:02:03.000000000Z", updatedAt: "2026-03-12T04:05:06.000000000Z",
-			wantUserSt: "active",
-		},
-	}
-
-	for _, f := range fixtures {
-		_, err := rawDB.ExecContext(ctx, `
-			INSERT INTO users(
-				id, username, vless_uuid, sub_token, status,
-				traffic_limit_bytes, traffic_used_bytes, traffic_reset_strategy,
-				last_reset_at, expire_at, assigned_slot, allow_direct,
-				note, created_at, updated_at
-			) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			f.id, f.username, f.uuid, f.subRef, f.status,
-			f.limit, f.used, f.strategy,
-			f.lastReset, f.expireAt, f.slot, f.allowDir,
-			f.note, f.createdAt, f.updatedAt,
-		)
-		require.NoError(t, err)
-	}
-	require.NoError(t, rawDB.Close())
-	require.NoError(t, os.Chmod(dbPath, 0o600))
-
-	st, err := Open(dbPath)
-	require.NoError(t, err)
-	defer func() { _ = st.Close() }()
-
-	ver, err := st.SchemaVersion(ctx)
-	require.NoError(t, err)
-	require.Equal(t, 7, ver)
-
-	for _, f := range fixtures {
-		u, err := st.GetUserByID(ctx, f.id)
-		require.NoError(t, err)
-		assert.Equal(t, f.username, u.Username)
-		assert.Equal(t, f.wantUserSt, u.Status)
-		assert.Equal(t, f.note, u.Note)
-		assert.Equal(t, f.createdAt, formatTime(u.CreatedAt))
-		assert.Equal(t, f.updatedAt, formatTime(u.UpdatedAt))
-
-		sub, err := st.GetSubscriptionBySubToken(ctx, f.subRef)
-		require.NoError(t, err)
-		assert.Equal(t, f.id, sub.UserID)
-		assert.Equal(t, "default", sub.Name)
-		assert.Equal(t, f.username, sub.XrayEmail)
-		assert.Equal(t, f.uuid, sub.VLESSUUID)
-		assert.Equal(t, f.status, sub.Status)
-		assert.Equal(t, f.limit, sub.TrafficLimitBytes)
-		assert.Equal(t, f.used, sub.TrafficUsedBytes)
-		assert.Equal(t, f.strategy, sub.TrafficResetStrategy)
-		assert.Equal(t, f.slot, sub.AssignedSlot)
-		assert.Equal(t, f.allowDir == 1, sub.AllowDirect)
-		assert.Equal(t, f.note, sub.Note)
-		assert.Equal(t, f.wantUserSt, sub.UserStatus)
-		if f.lastReset != nil {
-			require.NotNil(t, sub.LastResetAt)
-			assert.Equal(t, *f.lastReset, formatTime(*sub.LastResetAt))
-		} else {
-			assert.Nil(t, sub.LastResetAt)
-		}
-		if f.expireAt != nil {
-			require.NotNil(t, sub.ExpireAt)
-			assert.Equal(t, *f.expireAt, formatTime(*sub.ExpireAt))
-		} else {
-			assert.Nil(t, sub.ExpireAt)
-		}
-	}
-
-	// Verify sqlite_sequence allows inserting new users and subscriptions cleanly above max legacy ID.
-	newUser := &User{Username: "dave", Status: "active"}
-	newSub := &Subscription{Name: "laptop", XrayEmail: "dave/laptop", VLESSUUID: testUUID(t), SubToken: testHex(t, 16), Status: "active"}
-	require.NoError(t, st.CreateUserWithSubscription(ctx, newUser, newSub))
-	assert.Greater(t, newUser.ID, int64(9))
-	assert.Greater(t, newSub.ID, int64(3))
-}
-
-func (s *StoreSuite) TestUsersSubscriptionsAggregatesSettingsSlotLabelAndLastAdmin() {
+func (s *StoreSuite) TestUsersSubscriptionsAggregatesSettingsAndLastAdmin() {
 	// 1. DeleteAdminIfNotLast: ErrNotFound for unknown ID, ErrLastAdmin for sole admin, success with 2 admins.
 	a1 := &Admin{Username: "adm1", PasswordHash: "argon2id$1"}
 	s.Require().NoError(s.store.CreateAdmin(s.ctx, a1))
@@ -1971,17 +1575,8 @@ func (s *StoreSuite) TestUsersSubscriptionsAggregatesSettingsSlotLabelAndLastAdm
 	s.Require().NoError(s.store.DeleteAdminIfNotLast(s.ctx, a2.ID))
 	s.Require().ErrorIs(s.store.DeleteAdminIfNotLast(s.ctx, a1.ID), ErrLastAdmin)
 
-	// 2. UpdateEgressSlotLabel.
-	s.Require().ErrorIs(s.store.UpdateEgressSlotLabel(s.ctx, -1, "bad"), ErrInvalidInput)
-	s.Require().ErrorIs(s.store.UpdateEgressSlotLabel(s.ctx, 5, "missing"), ErrNotFound)
-	s.Require().NoError(s.store.UpsertEgressSlot(s.ctx, &EgressSlot{Slot: 1, Mode: "direct", TransitUUID: testUUID(s.T()), Label: "Old"}))
-	s.Require().NoError(s.store.UpdateEgressSlotLabel(s.ctx, 1, "New Label"))
-	gotSlot, err := s.store.GetEgressSlot(s.ctx, 1)
-	s.Require().NoError(err)
-	s.Equal("New Label", gotSlot.Label)
-
-	// 3. AppSetting CRUD.
-	_, err = s.store.GetAppSetting(s.ctx, "general")
+	// 2. AppSetting CRUD.
+	_, err := s.store.GetAppSetting(s.ctx, "general")
 	s.Require().ErrorIs(err, ErrNotFound)
 	s.Require().ErrorIs(s.store.UpsertAppSetting(s.ctx, &AppSetting{Key: ""}), ErrInvalidInput)
 	s.Require().NoError(s.store.UpsertAppSetting(s.ctx, &AppSetting{
@@ -2005,11 +1600,11 @@ func (s *StoreSuite) TestUsersSubscriptionsAggregatesSettingsSlotLabelAndLastAdm
 	s.Require().NoError(s.store.DeleteAppSetting(s.ctx, "telegram"))
 	s.Require().ErrorIs(s.store.DeleteAppSetting(s.ctx, "telegram"), ErrNotFound)
 
-	// 4. CreateUserWithSubscription rollback on duplicate constraint + 1:N subscriptions + ListUsers aggregates.
+	// 3. CreateUserWithSubscription rollback on duplicate constraint + 1:N subscriptions + ListUsers aggregates.
 	u := &User{Username: "multi", DisplayName: "Multi User", Status: "active"}
 	sub1 := &Subscription{
 		Name: "phone", XrayEmail: "multi/phone", VLESSUUID: testUUID(s.T()), SubToken: testHex(s.T(), 16),
-		Status: "active", TrafficLimitBytes: 1000, TrafficUsedBytes: 250, AssignedSlot: 0, AllowDirect: true,
+		Status: "active", TrafficLimitBytes: 1000, TrafficUsedBytes: 250,
 	}
 	s.Require().NoError(s.store.CreateUserWithSubscription(s.ctx, u, sub1))
 
@@ -2025,7 +1620,7 @@ func (s *StoreSuite) TestUsersSubscriptionsAggregatesSettingsSlotLabelAndLastAdm
 
 	sub2 := &Subscription{
 		UserID: u.ID, Name: "laptop", XrayEmail: "multi/laptop", VLESSUUID: testUUID(s.T()), SubToken: testHex(s.T(), 16),
-		Status: "limited", TrafficLimitBytes: 2000, TrafficUsedBytes: 2000, AssignedSlot: 1, AllowDirect: false,
+		Status: "limited", TrafficLimitBytes: 2000, TrafficUsedBytes: 2000,
 	}
 	s.Require().NoError(s.store.CreateSubscription(s.ctx, sub2))
 	// Duplicate (user_id, name) rejected.
@@ -2058,229 +1653,4 @@ func (s *StoreSuite) TestUsersSubscriptionsAggregatesSettingsSlotLabelAndLastAdm
 	s.Require().NoError(s.store.DeleteUser(s.ctx, u.ID))
 	_, err = s.store.GetSubscriptionByID(s.ctx, sub1.ID)
 	s.Require().ErrorIs(err, ErrNotFound)
-}
-
-func TestMigrationV4ToV5PreservesProviderReferences(t *testing.T) {
-	ctx := context.Background()
-	dbPath := filepath.Join(t.TempDir(), "upgrade", "v4.db")
-	require.NoError(t, ensureSecureParentDir(filepath.Dir(dbPath)))
-
-	rawDB, err := sql.Open("sqlite", dbPath)
-	require.NoError(t, err)
-	_, err = rawDB.ExecContext(ctx, "PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;")
-	require.NoError(t, err)
-	_, err = rawDB.ExecContext(ctx, `CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL);`)
-	require.NoError(t, err)
-
-	allMigs, err := loadEmbeddedMigrations()
-	require.NoError(t, err)
-	for _, m := range allMigs {
-		if m.version >= 5 {
-			continue
-		}
-		_, err := rawDB.ExecContext(ctx, m.sql)
-		require.NoError(t, err, "apply v%d", m.version)
-		_, err = rawDB.ExecContext(ctx, `INSERT INTO schema_migrations(version, applied_at) VALUES(?, ?)`, m.version, "2026-01-01T00:00:00.000000000Z")
-		require.NoError(t, err)
-	}
-
-	ts1 := "2026-04-01T10:00:00.000000000Z"
-	ts2 := "2026-04-02T11:30:00.000000000Z"
-	_, err = rawDB.ExecContext(ctx, `
-		INSERT INTO nodes(id, name, role, agent_addr, public_ipv4, enabled, created_at, updated_at)
-		VALUES(10, 'exit-v4', 'exit', '10.250.0.10:9223', '198.51.100.10', 1, ?, ?)`,
-		ts1, ts1,
-	)
-	require.NoError(t, err)
-
-	type legacyProv struct {
-		id           int64
-		name         string
-		kind         string
-		configEnc    string
-		wantCategory string
-	}
-	provFixtures := []legacyProv{
-		{id: 2, name: "manual-main", kind: "manual", configEnc: "v1:man", wantCategory: "vm"},
-		{id: 4, name: "hetzner-eu", kind: "hetzner", configEnc: "v1:hz", wantCategory: "vm"},
-		{id: 7, name: "sprintbox-ru", kind: "sprintbox", configEnc: "v1:sb", wantCategory: "vm"},
-		{id: 11, name: "cloudflare-dns", kind: "cloudflare", configEnc: "v1:cf", wantCategory: "dns"},
-	}
-	for _, pf := range provFixtures {
-		_, err := rawDB.ExecContext(ctx, `
-			INSERT INTO providers(id, name, kind, config_enc, created_at, updated_at)
-			VALUES(?, ?, ?, ?, ?, ?)`,
-			pf.id, pf.name, pf.kind, pf.configEnc, ts1, ts2,
-		)
-		require.NoError(t, err)
-	}
-
-	type legacyRot struct {
-		id         int64
-		providerID *int64
-		state      string
-		oldIPv4    string
-		newIPv4    string
-		planJSON   string
-		rbJSON     string
-		errText    string
-	}
-	p2, p4, p11 := int64(2), int64(4), int64(11)
-	rotFixtures := []legacyRot{
-		{id: 3, providerID: &p2, state: "completed", oldIPv4: "198.51.100.10", newIPv4: "203.0.113.10", planJSON: `{"p":1}`, rbJSON: `{"r":1}`},
-		{id: 8, providerID: &p4, state: "planned", oldIPv4: "203.0.113.10", newIPv4: "203.0.113.11", planJSON: `{"p":2}`, rbJSON: `{}`},
-		{id: 12, providerID: &p11, state: "failed", oldIPv4: "203.0.113.10", newIPv4: "203.0.113.12", planJSON: `{"p":3}`, rbJSON: `{"r":3}`, errText: "timeout"},
-		{id: 15, providerID: nil, state: "rolled_back", oldIPv4: "203.0.113.10", newIPv4: "203.0.113.13", planJSON: `{}`, rbJSON: `{}`},
-	}
-	for _, rf := range rotFixtures {
-		_, err := rawDB.ExecContext(ctx, `
-			INSERT INTO ip_rotations(
-				id, node_id, provider_id, state, old_ipv4, new_ipv4, old_ipv6, new_ipv6,
-				plan_json, rollback_json, error, created_at, updated_at
-			) VALUES(?, 10, ?, ?, ?, ?, '', '', ?, ?, ?, ?, ?)`,
-			rf.id, rf.providerID, rf.state, rf.oldIPv4, rf.newIPv4,
-			rf.planJSON, rf.rbJSON, rf.errText, ts1, ts2,
-		)
-		require.NoError(t, err)
-	}
-	require.NoError(t, rawDB.Close())
-	require.NoError(t, os.Chmod(dbPath, 0o600))
-
-	// Open with Store to run v4 -> v5 migration with PRAGMA foreign_keys = ON.
-	st, err := Open(dbPath)
-	require.NoError(t, err)
-	defer func() { _ = st.Close() }()
-
-	ver, err := st.SchemaVersion(ctx)
-	require.NoError(t, err)
-	require.Equal(t, 7, ver)
-
-	// Verify zero foreign-key violations and zero leftover *_legacy tables.
-	fkRows, err := st.db.QueryContext(ctx, `PRAGMA foreign_key_check`)
-	require.NoError(t, err)
-	require.False(t, fkRows.Next(), "expected zero foreign_key_check violations")
-	require.NoError(t, fkRows.Err())
-	require.NoError(t, fkRows.Close())
-
-	for _, legacyTbl := range []string{"providers_legacy", "ip_rotations_legacy"} {
-		var cnt int
-		require.NoError(t, st.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = ?`, legacyTbl).Scan(&cnt))
-		assert.Zero(t, cnt, "legacy table %s should have been dropped", legacyTbl)
-	}
-	for _, idxName := range []string{"idx_ip_rotations_node_state", "idx_ip_rotations_created_at"} {
-		var cnt int
-		require.NoError(t, st.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM sqlite_master WHERE type = 'index' AND name = ?`, idxName).Scan(&cnt))
-		assert.Equal(t, 1, cnt, "index %s should be recreated", idxName)
-	}
-
-	// Verify all providers preserved IDs, names, kinds, encrypted configs, timestamps, and backfilled categories.
-	for _, pf := range provFixtures {
-		got, gErr := st.GetProviderByID(ctx, pf.id)
-		require.NoError(t, gErr)
-		assert.Equal(t, pf.id, got.ID)
-		assert.Equal(t, pf.name, got.Name)
-		assert.Equal(t, pf.kind, got.Kind)
-		assert.Equal(t, pf.wantCategory, got.Category)
-		assert.Equal(t, pf.configEnc, got.ConfigEnc)
-		assert.Equal(t, ts1, formatTime(got.CreatedAt))
-		assert.Equal(t, ts2, formatTime(got.UpdatedAt))
-	}
-
-	// Verify all ip_rotations preserved IDs and provider_id foreign keys losslessly.
-	for _, rf := range rotFixtures {
-		gotRot, rErr := st.GetIPRotationByID(ctx, rf.id)
-		require.NoError(t, rErr)
-		assert.Equal(t, rf.id, gotRot.ID)
-		assert.Equal(t, int64(10), gotRot.NodeID)
-		assert.Equal(t, rf.providerID, gotRot.ProviderID)
-		assert.Equal(t, rf.state, gotRot.State)
-		assert.Equal(t, rf.oldIPv4, gotRot.OldIPv4)
-		assert.Equal(t, rf.newIPv4, gotRot.NewIPv4)
-		assert.Equal(t, rf.planJSON, gotRot.PlanJSON)
-		assert.Equal(t, rf.rbJSON, gotRot.RollbackJSON)
-		assert.Equal(t, rf.errText, gotRot.Error)
-		assert.Equal(t, ts1, formatTime(gotRot.CreatedAt))
-		assert.Equal(t, ts2, formatTime(gotRot.UpdatedAt))
-	}
-
-	// Verify new plugin kinds persist cleanly above max legacy ID and ON DELETE SET NULL still works.
-	pluginProv := &Provider{
-		Name:      "example-plugin",
-		Kind:      "example-vm",
-		Category:  "vm",
-		ConfigEnc: "v1:plugin",
-	}
-	require.NoError(t, st.CreateProvider(ctx, pluginProv))
-	assert.Greater(t, pluginProv.ID, int64(11))
-
-	pluginRot := &IPRotation{
-		NodeID:     10,
-		ProviderID: &pluginProv.ID,
-		State:      "planned",
-		OldIPv4:    "198.51.100.10",
-		NewIPv4:    "203.0.113.200",
-	}
-	require.NoError(t, st.CreateIPRotation(ctx, pluginRot))
-	assert.Greater(t, pluginRot.ID, int64(15))
-
-	require.NoError(t, st.DeleteProvider(ctx, pluginProv.ID))
-	reloadedRot, err := st.GetIPRotationByID(ctx, pluginRot.ID)
-	require.NoError(t, err)
-	assert.Nil(t, reloadedRot.ProviderID)
-}
-
-func TestMigrationV5ToV6PreservesNodesAndDefaultsPublicDomain(t *testing.T) {
-	ctx := context.Background()
-	dbPath := filepath.Join(t.TempDir(), "upgrade", "v5.db")
-	require.NoError(t, ensureSecureParentDir(filepath.Dir(dbPath)))
-
-	rawDB, err := sql.Open("sqlite", dbPath)
-	require.NoError(t, err)
-	_, err = rawDB.ExecContext(ctx, "PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;")
-	require.NoError(t, err)
-	_, err = rawDB.ExecContext(ctx, `CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL);`)
-	require.NoError(t, err)
-
-	allMigs, err := loadEmbeddedMigrations()
-	require.NoError(t, err)
-	for _, m := range allMigs {
-		if m.version >= 6 {
-			continue
-		}
-		_, err := rawDB.ExecContext(ctx, m.sql)
-		require.NoError(t, err, "apply v%d", m.version)
-		_, err = rawDB.ExecContext(ctx, `INSERT INTO schema_migrations(version, applied_at) VALUES(?, ?)`, m.version, "2026-01-01T00:00:00.000000000Z")
-		require.NoError(t, err)
-	}
-
-	ts := "2026-05-01T12:00:00.000000000Z"
-	_, err = rawDB.ExecContext(ctx, `
-		INSERT INTO nodes(id, name, role, agent_addr, public_ipv4, public_ipv6, reality_sni, enabled, created_at, updated_at)
-		VALUES(21, 'relay-v5', 'relay', '10.250.0.21:9223', '198.51.100.21', '2001:db8::21', 'relay.example.com', 1, ?, ?)`,
-		ts, ts,
-	)
-	require.NoError(t, err)
-	require.NoError(t, rawDB.Close())
-	require.NoError(t, os.Chmod(dbPath, 0o600))
-
-	st, err := Open(dbPath)
-	require.NoError(t, err)
-	defer func() { _ = st.Close() }()
-
-	ver, err := st.SchemaVersion(ctx)
-	require.NoError(t, err)
-	require.Equal(t, 7, ver)
-
-	node, err := st.GetNodeByID(ctx, 21)
-	require.NoError(t, err)
-	assert.Equal(t, "relay-v5", node.Name)
-	assert.Equal(t, "198.51.100.21", node.PublicIPv4)
-	assert.Equal(t, "2001:db8::21", node.PublicIPv6)
-	assert.Empty(t, node.PublicDomain)
-
-	node.PublicDomain = "relay.example.com"
-	require.NoError(t, st.UpdateNode(ctx, node))
-	reloaded, err := st.GetNodeByID(ctx, 21)
-	require.NoError(t, err)
-	assert.Equal(t, "relay.example.com", reloaded.PublicDomain)
 }

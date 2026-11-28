@@ -970,10 +970,6 @@ func openAuthManagerForCLI(cfg *config.Config) (*store.Store, *auth.Manager, err
 	if err != nil {
 		return nil, nil, fmt.Errorf("open database: %w", err)
 	}
-	if err := ensureDefaultEgressSlot(context.Background(), st, time.Now().UTC()); err != nil {
-		_ = st.Close()
-		return nil, nil, err
-	}
 
 	mgr, err := auth.NewManager(auth.ManagerConfig{
 		Store:      st,

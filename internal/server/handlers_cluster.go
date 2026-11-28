@@ -3,7 +3,6 @@ package server
 import (
 	"context"
 	"crypto/rand"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -11,7 +10,6 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
-	"sort"
 	"strconv"
 	"strings"
 	"unicode"
@@ -24,57 +22,51 @@ import (
 )
 
 type createNodeRequest struct {
-	Name              string      `json:"name"`
-	Role              string      `json:"role"`
-	AgentAddr         string      `json:"agent_addr"`
-	PublicIPv4        string      `json:"public_ipv4"`
-	PublicIPv6        string      `json:"public_ipv6"`
-	PublicDomain      string      `json:"public_domain"`
-	PublishIPv6       *bool       `json:"publish_ipv6"`
-	WGIP              string      `json:"wg_ip"`
-	RealityMode       string      `json:"reality_mode"`
-	RealitySNI        string      `json:"reality_sni"`
-	RealityDest       string      `json:"reality_dest"`
-	CoverTLSPort      *int        `json:"cover_tls_port"`
-	ExitSNIMux        *bool       `json:"exit_sni_mux"`
-	BehindSNIMux      *bool       `json:"behind_sni_mux"`
-	DirectPort        *int        `json:"direct_port"`
-	TransitPort       *int        `json:"transit_port"`
-	RelaySlotPorts    map[int]int `json:"relay_slot_ports"`
-	RealityPrivateKey string      `json:"reality_private_key"`
-	RealityPublicKey  string      `json:"reality_public_key"`
-	RealityShortID    string      `json:"reality_short_id"`
-	HostLabelBase     string      `json:"host_label_base"`
-	ClientTransport   string      `json:"client_transport"`
-	TargetExitNodeID  *int64      `json:"target_exit_node_id"`
-	Enabled           *bool       `json:"enabled"`
+	Name              string `json:"name"`
+	AgentAddr         string `json:"agent_addr"`
+	PublicIPv4        string `json:"public_ipv4"`
+	PublicIPv6        string `json:"public_ipv6"`
+	PublicDomain      string `json:"public_domain"`
+	PublishIPv6       *bool  `json:"publish_ipv6"`
+	WGIP              string `json:"wg_ip"`
+	RealityMode       string `json:"reality_mode"`
+	RealitySNI        string `json:"reality_sni"`
+	RealityDest       string `json:"reality_dest"`
+	CoverTLSPort      *int   `json:"cover_tls_port"`
+	ExitSNIMux        *bool  `json:"exit_sni_mux"`
+	BehindSNIMux      *bool  `json:"behind_sni_mux"`
+	DirectPort        *int   `json:"direct_port"`
+	TransitPort       *int   `json:"transit_port"`
+	RealityPrivateKey string `json:"reality_private_key"`
+	RealityPublicKey  string `json:"reality_public_key"`
+	RealityShortID    string `json:"reality_short_id"`
+	HostLabelBase     string `json:"host_label_base"`
+	ClientTransport   string `json:"client_transport"`
+	Enabled           *bool  `json:"enabled"`
 }
 
 type patchNodeRequest struct {
-	Name              *string       `json:"name"`
-	Role              *string       `json:"role"`
-	AgentAddr         *string       `json:"agent_addr"`
-	PublicIPv4        *string       `json:"public_ipv4"`
-	PublicIPv6        *string       `json:"public_ipv6"`
-	PublicDomain      *string       `json:"public_domain"`
-	PublishIPv6       *bool         `json:"publish_ipv6"`
-	WGIP              *string       `json:"wg_ip"`
-	RealityMode       *string       `json:"reality_mode"`
-	RealitySNI        *string       `json:"reality_sni"`
-	RealityDest       *string       `json:"reality_dest"`
-	CoverTLSPort      *int          `json:"cover_tls_port"`
-	ExitSNIMux        *bool         `json:"exit_sni_mux"`
-	BehindSNIMux      *bool         `json:"behind_sni_mux"`
-	DirectPort        *int          `json:"direct_port"`
-	TransitPort       *int          `json:"transit_port"`
-	RelaySlotPorts    map[int]int   `json:"relay_slot_ports"`
-	RealityPrivateKey *string       `json:"reality_private_key"`
-	RealityPublicKey  *string       `json:"reality_public_key"`
-	RealityShortID    *string       `json:"reality_short_id"`
-	HostLabelBase     *string       `json:"host_label_base"`
-	ClientTransport   *string       `json:"client_transport"`
-	TargetExitNodeID  OptionalInt64 `json:"target_exit_node_id"`
-	Enabled           *bool         `json:"enabled"`
+	Name              *string `json:"name"`
+	AgentAddr         *string `json:"agent_addr"`
+	PublicIPv4        *string `json:"public_ipv4"`
+	PublicIPv6        *string `json:"public_ipv6"`
+	PublicDomain      *string `json:"public_domain"`
+	PublishIPv6       *bool   `json:"publish_ipv6"`
+	WGIP              *string `json:"wg_ip"`
+	RealityMode       *string `json:"reality_mode"`
+	RealitySNI        *string `json:"reality_sni"`
+	RealityDest       *string `json:"reality_dest"`
+	CoverTLSPort      *int    `json:"cover_tls_port"`
+	ExitSNIMux        *bool   `json:"exit_sni_mux"`
+	BehindSNIMux      *bool   `json:"behind_sni_mux"`
+	DirectPort        *int    `json:"direct_port"`
+	TransitPort       *int    `json:"transit_port"`
+	RealityPrivateKey *string `json:"reality_private_key"`
+	RealityPublicKey  *string `json:"reality_public_key"`
+	RealityShortID    *string `json:"reality_short_id"`
+	HostLabelBase     *string `json:"host_label_base"`
+	ClientTransport   *string `json:"client_transport"`
+	Enabled           *bool   `json:"enabled"`
 }
 
 type subscriptionSpec struct {
@@ -83,8 +75,6 @@ type subscriptionSpec struct {
 	TrafficLimitBytes    int64        `json:"traffic_limit_bytes"`
 	TrafficResetStrategy string       `json:"traffic_reset_strategy"`
 	ExpireAt             OptionalTime `json:"expire_at"`
-	AssignedSlot         int          `json:"assigned_slot"`
-	AllowDirect          *bool        `json:"allow_direct"`
 	ChainIDs             []int64      `json:"chain_ids"`
 	Note                 string       `json:"note"`
 }
@@ -122,11 +112,6 @@ func (s *Server) routeNodes(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleListNodes(w http.ResponseWriter, r *http.Request) {
-	role := strings.TrimSpace(r.URL.Query().Get("role"))
-	if role != "" && role != xray.RoleNode && role != xray.RoleExit && role != xray.RoleRelay {
-		writeError(w, http.StatusBadRequest, "bad_request", "invalid role filter")
-		return
-	}
 	var enabledFilter *bool
 	if rawEnabled := strings.TrimSpace(r.URL.Query().Get("enabled")); rawEnabled != "" {
 		b, err := strconv.ParseBool(rawEnabled)
@@ -138,7 +123,6 @@ func (s *Server) handleListNodes(w http.ResponseWriter, r *http.Request) {
 	}
 
 	nodes, err := s.store.ListNodes(r.Context(), store.NodeFilter{
-		Role:        role,
 		EnabledOnly: enabledFilter != nil && *enabledFilter,
 	})
 	if err != nil {
@@ -201,53 +185,42 @@ func buildNodeFromCreateRequest(req createNodeRequest) (*store.Node, error) {
 	if req.BehindSNIMux != nil && req.ExitSNIMux != nil && *req.BehindSNIMux != *req.ExitSNIMux {
 		return nil, errors.New("behind_sni_mux and exit_sni_mux cannot have conflicting values")
 	}
-	portsJSON, err := encodeRelaySlotPorts(req.RelaySlotPorts)
-	if err != nil {
-		return nil, err
-	}
 	sniMux := defaultBoolPtr(req.ExitSNIMux, false)
 	if req.BehindSNIMux != nil {
 		sniMux = *req.BehindSNIMux
 	}
 	return &store.Node{
-		Name:               strings.TrimSpace(req.Name),
-		Role:               defaultTrimmedString(req.Role, xray.RoleNode),
-		AgentAddr:          strings.TrimSpace(req.AgentAddr),
-		PublicIPv4:         strings.TrimSpace(req.PublicIPv4),
-		PublicIPv6:         strings.TrimSpace(req.PublicIPv6),
-		PublicDomain:       req.PublicDomain,
-		PublishIPv6:        defaultBoolPtr(req.PublishIPv6, false),
-		WGIP:               strings.TrimSpace(req.WGIP),
-		RealityMode:        defaultTrimmedString(req.RealityMode, xray.RealityModeSelfSteal),
-		RealitySNI:         strings.TrimSpace(req.RealitySNI),
-		RealityDest:        strings.TrimSpace(req.RealityDest),
-		CoverTLSPort:       defaultIntPtr(req.CoverTLSPort, 9443),
-		ExitSNIMux:         sniMux,
-		DirectPort:         defaultIntPtr(req.DirectPort, xray.DefaultDirectPort),
-		TransitPort:        defaultIntPtr(req.TransitPort, xray.DefaultTransitPort),
-		RelaySlotPortsJSON: portsJSON,
-		ClientTransport:    defaultTrimmedString(req.ClientTransport, xray.ClientTransportXHTTP),
-		TargetExitNodeID:   cloneInt64Ptr(req.TargetExitNodeID),
-		RealityPublicKey:   strings.TrimSpace(req.RealityPublicKey),
-		RealityShortID:     strings.TrimSpace(req.RealityShortID),
-		HostLabelBase:      strings.TrimSpace(req.HostLabelBase),
-		Enabled:            defaultBoolPtr(req.Enabled, true),
+		Name:             strings.TrimSpace(req.Name),
+		AgentAddr:        strings.TrimSpace(req.AgentAddr),
+		PublicIPv4:       strings.TrimSpace(req.PublicIPv4),
+		PublicIPv6:       strings.TrimSpace(req.PublicIPv6),
+		PublicDomain:     req.PublicDomain,
+		PublishIPv6:      defaultBoolPtr(req.PublishIPv6, false),
+		WGIP:             strings.TrimSpace(req.WGIP),
+		RealityMode:      defaultTrimmedString(req.RealityMode, xray.RealityModeSelfSteal),
+		RealitySNI:       strings.TrimSpace(req.RealitySNI),
+		RealityDest:      strings.TrimSpace(req.RealityDest),
+		CoverTLSPort:     defaultIntPtr(req.CoverTLSPort, 9443),
+		ExitSNIMux:       sniMux,
+		DirectPort:       defaultIntPtr(req.DirectPort, xray.DefaultDirectPort),
+		TransitPort:      defaultIntPtr(req.TransitPort, xray.DefaultTransitPort),
+		ClientTransport:  defaultTrimmedString(req.ClientTransport, xray.ClientTransportXHTTP),
+		RealityPublicKey: strings.TrimSpace(req.RealityPublicKey),
+		RealityShortID:   strings.TrimSpace(req.RealityShortID),
+		HostLabelBase:    strings.TrimSpace(req.HostLabelBase),
+		Enabled:          defaultBoolPtr(req.Enabled, true),
 	}, nil
 }
 
 func nodeAuditMeta(node *store.Node) map[string]any {
 	meta := map[string]any{
 		"name":             node.Name,
-		"role":             node.Role,
 		"reality_mode":     node.RealityMode,
 		"client_transport": node.ClientTransport,
 		"enabled":          node.Enabled,
 	}
 	if node.PublicDomain != "" {
 		meta["public_domain"] = node.PublicDomain
-	}
-	if node.TargetExitNodeID != nil {
-		meta["target_exit_node_id"] = *node.TargetExitNodeID
 	}
 	return meta
 }
@@ -358,11 +331,7 @@ func applyPatchNodeFields(node *store.Node, req patchNodeRequest) error {
 	if req.BehindSNIMux != nil && req.ExitSNIMux != nil && *req.BehindSNIMux != *req.ExitSNIMux {
 		return errors.New("behind_sni_mux and exit_sni_mux cannot have conflicting values")
 	}
-	if req.Role != nil && strings.TrimSpace(*req.Role) == "" {
-		return errors.New("role must be 'node', 'exit', or 'relay'")
-	}
 	applyTrimmedString(&node.Name, req.Name)
-	applyTrimmedString(&node.Role, req.Role)
 	applyTrimmedString(&node.AgentAddr, req.AgentAddr)
 	applyTrimmedString(&node.PublicIPv4, req.PublicIPv4)
 	applyTrimmedString(&node.PublicIPv6, req.PublicIPv6)
@@ -382,22 +351,12 @@ func applyPatchNodeFields(node *store.Node, req patchNodeRequest) error {
 	applyPtrValue(&node.TransitPort, req.TransitPort)
 	applyPtrValue(&node.Enabled, req.Enabled)
 
-	if req.RelaySlotPorts != nil {
-		portsJSON, err := encodeRelaySlotPorts(req.RelaySlotPorts)
-		if err != nil {
-			return err
-		}
-		node.RelaySlotPortsJSON = portsJSON
-	}
 	if req.ClientTransport != nil {
 		ct := strings.TrimSpace(*req.ClientTransport)
 		if ct == "" {
 			return errors.New("client_transport must be 'xhttp' or 'vision'")
 		}
 		node.ClientTransport = ct
-	}
-	if req.TargetExitNodeID.Set {
-		node.TargetExitNodeID = cloneInt64Ptr(req.TargetExitNodeID.Value)
 	}
 	return nil
 }
@@ -425,26 +384,6 @@ func (s *Server) resolvePatchRealityKey(w http.ResponseWriter, node *store.Node,
 		return "", false
 	}
 	return "", true
-}
-
-func (s *Server) ensureExitUnpinned(w http.ResponseWriter, r *http.Request, prevRole string, node *store.Node) bool {
-	if prevRole != xray.RoleExit || (node.Enabled && node.Role == xray.RoleExit) {
-		return true
-	}
-	pinning, err := s.findPinningEnabledRelays(r.Context(), node.ID)
-	if err != nil {
-		writeStoreError(w, err, "", "")
-		return false
-	}
-	if len(pinning) == 0 {
-		return true
-	}
-	action := "disable exit node"
-	if node.Role != xray.RoleExit {
-		action = "change exit node role"
-	}
-	writeError(w, http.StatusConflict, "conflict", fmt.Sprintf("cannot %s while enabled relay(s) pin it: %s", action, strings.Join(pinning, ", ")))
-	return false
 }
 
 func (s *Server) notifyNodePostUpdate(prevAgentAddr, prevIPv4, prevIPv6 string, node *store.Node) {
@@ -480,7 +419,6 @@ func (s *Server) handlePatchNode(w http.ResponseWriter, r *http.Request, ac *aut
 		writeStoreError(w, err, "node not found", "")
 		return
 	}
-	prevRole := node.Role
 	prevAgentAddr := node.AgentAddr
 	prevIPv4 := canonicalMonitorIP(node.PublicIPv4)
 	prevIPv6 := canonicalMonitorIP(node.PublicIPv6)
@@ -496,9 +434,6 @@ func (s *Server) handlePatchNode(w http.ResponseWriter, r *http.Request, ac *aut
 
 	privKey, ok := s.resolvePatchRealityKey(w, node, req)
 	if !ok {
-		return
-	}
-	if !s.ensureExitUnpinned(w, r, prevRole, node) {
 		return
 	}
 	if !s.ensureNodeChainsCompatible(w, r, node) {
@@ -786,9 +721,6 @@ func buildSubscriptionFromSpec(spec subscriptionSpec) (*store.Subscription, erro
 	if spec.TrafficLimitBytes < 0 {
 		return nil, errors.New("traffic_limit_bytes must be >= 0")
 	}
-	if spec.AssignedSlot < 0 {
-		return nil, errors.New("assigned_slot must be >= 0")
-	}
 	note, err := validateOptionalText(spec.Note, 512, "note")
 	if err != nil {
 		return nil, err
@@ -800,8 +732,6 @@ func buildSubscriptionFromSpec(spec subscriptionSpec) (*store.Subscription, erro
 		TrafficUsedBytes:     0,
 		TrafficResetStrategy: strategy,
 		ExpireAt:             spec.ExpireAt.Value,
-		AssignedSlot:         spec.AssignedSlot,
-		AllowDirect:          defaultBoolPtr(spec.AllowDirect, true),
 		Note:                 note,
 	}, nil
 }
@@ -894,17 +824,10 @@ func (s *Server) finalizeInitialSubscriptionChains(
 	explicitChainIDs []int64,
 	chainByID map[int64]store.Chain,
 ) bool {
-	if subSpec == nil {
+	if subSpec == nil || spec.ChainIDs == nil {
 		return true
 	}
-	if spec.ChainIDs != nil {
-		if err := s.applyExplicitSubscriptionChains(ctx, subSpec, explicitChainIDs, chainByID); err != nil {
-			writeStoreError(w, err, "", "")
-			return false
-		}
-		return true
-	}
-	if _, err := s.syncLegacySubscriptionChains(ctx, subSpec); err != nil {
+	if err := s.applyExplicitSubscriptionChains(ctx, subSpec, explicitChainIDs, chainByID); err != nil {
 		writeStoreError(w, err, "", "")
 		return false
 	}
@@ -1167,9 +1090,6 @@ func (s *Server) validateNodeModel(ctx context.Context, n *store.Node) error {
 	if err := validateNodePublicIPs(n); err != nil {
 		return err
 	}
-	if err := s.validateNodeTargetExit(ctx, n); err != nil {
-		return err
-	}
 	return s.validateNodeReality(ctx, n)
 }
 
@@ -1180,9 +1100,6 @@ func isValidOptionalPort(p int) bool {
 func validateNodeBasics(n *store.Node) error {
 	if _, err := validateSafeName(n.Name, 128, "name"); err != nil {
 		return err
-	}
-	if n.Role != xray.RoleNode && n.Role != xray.RoleExit && n.Role != xray.RoleRelay {
-		return errors.New("role must be 'node', 'exit', or 'relay'")
 	}
 	canonAddr, err := validateAgentAddr(n.AgentAddr)
 	if err != nil {
@@ -1231,36 +1148,6 @@ func validateNodePublicIPs(n *store.Node) error {
 	return nil
 }
 
-func (s *Server) validateNodeTargetExit(ctx context.Context, n *store.Node) error {
-	if n.TargetExitNodeID == nil {
-		return nil
-	}
-	if n.Role != xray.RoleRelay {
-		return errors.New("target_exit_node_id is only allowed for relay nodes")
-	}
-	targetID := *n.TargetExitNodeID
-	if targetID <= 0 {
-		return errors.New("target_exit_node_id must be a positive integer")
-	}
-	if n.ID > 0 && targetID == n.ID {
-		return errors.New("target_exit_node_id cannot reference the node itself")
-	}
-	targetNode, err := s.store.GetNodeByID(ctx, targetID)
-	if err != nil {
-		if errors.Is(err, store.ErrNotFound) {
-			return errors.New("target_exit_node_id references a non-existent node")
-		}
-		return errors.New("failed to verify target_exit_node_id")
-	}
-	if targetNode.Role != xray.RoleExit {
-		return errors.New("target_exit_node_id must reference an exit node")
-	}
-	if n.Enabled && !targetNode.Enabled {
-		return errors.New("target_exit_node_id references a disabled exit node")
-	}
-	return nil
-}
-
 func (s *Server) validateNodeReality(ctx context.Context, n *store.Node) error {
 	if n.RealityMode != xray.RealityModeSelfSteal && n.RealityMode != xray.RealityModeExternal {
 		return errors.New("reality_mode must be 'self_steal' or 'external'")
@@ -1304,24 +1191,6 @@ func validateAndApplyRealityPrivateKey(privKeyRaw string, pubKeyProvided bool, n
 		return "", errors.New("reality_public_key does not match reality_private_key")
 	}
 	return privKey, nil
-}
-
-func (s *Server) findPinningEnabledRelays(ctx context.Context, exitNodeID int64) ([]string, error) {
-	relays, err := s.store.ListNodes(ctx, store.NodeFilter{
-		Role:        xray.RoleRelay,
-		EnabledOnly: true,
-	})
-	if err != nil {
-		return nil, err
-	}
-	var pinning []string
-	for _, r := range relays {
-		if r.TargetExitNodeID != nil && *r.TargetExitNodeID == exitNodeID {
-			pinning = append(pinning, r.Name)
-		}
-	}
-	sort.Strings(pinning)
-	return pinning, nil
 }
 
 func (s *Server) collectClusterIPs(ctx context.Context, extra *store.Node) ([]netip.Addr, error) {
@@ -1413,25 +1282,6 @@ func validateAgentAddrIP(addr, host string) (netip.Addr, error) {
 		}
 	}
 	return netip.Addr{}, errors.New("agent_addr IP must be loopback or RFC 1918 / ULA overlay address")
-}
-
-func encodeRelaySlotPorts(ports map[int]int) (string, error) {
-	if len(ports) == 0 {
-		return "{}", nil
-	}
-	for slot, port := range ports {
-		if slot < 1 {
-			return "", errors.New("relay_slot_ports slot index must be >= 1")
-		}
-		if port < 1 || port > 65535 {
-			return "", errors.New("relay_slot_ports port must be in 1..65535")
-		}
-	}
-	raw, err := json.Marshal(ports)
-	if err != nil {
-		return "", errors.New("invalid relay_slot_ports")
-	}
-	return string(raw), nil
 }
 
 func isHexByte(c byte) bool {

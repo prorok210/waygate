@@ -25,8 +25,7 @@ import {
 
 const BASE_NODE: NodeDTO = {
   id: 1,
-  name: "relay-1",
-  role: "relay",
+  name: "node-1",
   agent_addr: "10.250.0.2:9223",
   public_ipv4: "198.51.100.10",
   public_ipv6: "2001:db8::10",
@@ -41,12 +40,10 @@ const BASE_NODE: NodeDTO = {
   behind_sni_mux: false,
   direct_port: 8443,
   transit_port: 8444,
-  relay_slot_ports: {},
   reality_public_key: "pub-key",
   reality_short_id: "01020304",
-  host_label_base: "Relay",
+  host_label_base: "EU",
   client_transport: "xhttp",
-  target_exit_node_id: null,
   enabled: true,
   last_xray_version: "1.8.24",
   last_config_hash: "abc123def456",
@@ -60,7 +57,7 @@ function makeRotation(state: IPRotationState, id = 11): IPRotationDTO {
   return {
     id,
     node_id: 1,
-    node_name: "relay-1",
+    node_name: "node-1",
     provider_id: 2,
     old_ipv4: "198.51.100.10",
     new_ipv4: "203.0.113.20",
@@ -99,7 +96,7 @@ const SAMPLE_CHECKS: IPCheckDTO[] = [
   {
     id: 101,
     node_id: 1,
-    node_name: "relay-1",
+    node_name: "node-1",
     family: "ipv4",
     ip: "198.51.100.10",
     port: 443,
@@ -254,7 +251,7 @@ describe("IpProvidersPage & ipProvidersHelpers (#110, #113)", () => {
           />
         </I18nProvider>
       );
-      expect(html).toContain("relay-1");
+      expect(html).toContain("node-1");
       expect(html).toContain("198.51.100.10");
       expect(html).toContain("203.0.113.20");
     }

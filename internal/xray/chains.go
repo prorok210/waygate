@@ -206,21 +206,9 @@ type compiledCluster struct {
 	defaults     transportDefaults
 }
 
-func validateUniversalNodeRole(node NodeConfig) error {
-	switch node.Role {
-	case "", RoleNode, RoleExit, RoleRelay:
-		return nil
-	default:
-		return fmt.Errorf("xray: unsupported node role %q", node.Role)
-	}
-}
-
 func validateNodeRecord(n NodeConfig) (validatedNode, error) {
 	if !n.Enabled {
 		return validatedNode{cfg: n}, nil
-	}
-	if err := validateUniversalNodeRole(n); err != nil {
-		return validatedNode{}, err
 	}
 	hasV4, hasV6, err := validateOptionalNodeIPs(n)
 	if err != nil {

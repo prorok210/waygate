@@ -32,7 +32,7 @@ const DASHBOARD_POLL_INTERVAL_MS = 15_000;
 export interface DashboardNavigateActions {
   toMonitoring: () => void;
   toUsers: () => void;
-  toUpstreams: () => void;
+  toChains: () => void;
   toNodes: () => void;
   toIp: () => void;
   toAudit: () => void;
@@ -532,7 +532,7 @@ export function DashboardPage(props: DashboardPageProps) {
       <QuickActionsRow
         onOpenUsers={() => nav?.toUsers?.()}
         onOpenNodes={() => nav?.toNodes?.()}
-        onOpenUpstreams={() => nav?.toUpstreams?.()}
+        onOpenChains={() => nav?.toChains?.()}
         onOpenIp={() => nav?.toIp?.()}
         onOpenSettings={() => nav?.toSettingsGeneral?.()}
       />

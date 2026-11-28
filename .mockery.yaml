@@ -16,10 +16,6 @@ packages:
       AlertStore:
       TrafficHandler:
       Notifier:
-  github.com/prorok210/waygate/internal/upstream:
-    interfaces:
-      ExitProber:
-      ClusterReconciler:
   github.com/prorok210/waygate/internal/ipmgmt:
     interfaces:
       Prober:
@@ -27,7 +23,6 @@ packages:
   github.com/prorok210/waygate/internal/server:
     interfaces:
       NodeController:
-      UpstreamService:
       GatewayService:
       ChainService:
       IPService:

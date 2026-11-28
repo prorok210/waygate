@@ -306,10 +306,9 @@ export interface paths {
         head?: never;
         /**
          * Partially update a cluster node
-         * @description Partially updates node fields. Passing `"target_exit_node_id": null` clears an explicit relay exit binding.
-         *     Disabling or changing the role of an exit node pinned by enabled relays fails closed with `409 conflict`.
+         * @description Partially updates node fields.
          *     Disabling a node or clearing/removing required `public_ipv4`, `public_ipv6`, or `wg_ip` addresses needed by
-         *     enabled chains also fails closed with `409 conflict`.
+         *     enabled chains fails closed with `409 conflict`.
          */
         patch: operations["updateNode"];
         trace?: never;
@@ -429,7 +428,7 @@ export interface paths {
         head?: never;
         /**
          * Partially update a VPN subscription
-         * @description Updates subscription profile fields, routing slot, or quota. Setting `"expire_at": null` clears expiry.
+         * @description Updates subscription profile fields, chain bindings, or quota. Setting `"expire_at": null` clears expiry.
          *     Modifying `traffic_limit_bytes`, `expire_at`, or `reset_traffic` on a non-disabled subscription
          *     synchronously re-evaluates effective status (`active` | `expired` | `limited`).
          */
@@ -557,139 +556,6 @@ export interface paths {
         get: operations["listAlertEvents"];
         put?: never;
         post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/slots": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** List egress slots with candidate upstreams and history */
-        get: operations["listSlots"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/slots/{slot}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        /** Update an egress slot label */
-        patch: operations["updateSlotLabel"];
-        trace?: never;
-    };
-    "/api/v1/slots/{slot}/upstreams": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Add an upstream candidate to an egress slot
-         * @description Parses, validates fail-closed (blocking private/loopback/cluster IPs), and stores encrypted upstream config for `slot >= 1`.
-         */
-        post: operations["createSlotUpstream"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/slots/{slot}/upstreams/{id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        /**
-         * Delete an inactive upstream candidate
-         * @description Deletes an upstream from `slot >= 1`. Returns `409 conflict` if the upstream is currently active.
-         */
-        delete: operations["deleteSlotUpstream"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/slots/{slot}/upstreams/{id}/probe": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Run an isolated exit probe for an upstream candidate
-         * @description Executes an isolated outbound connectivity probe on an exit node agent and updates cached probe metadata.
-         */
-        post: operations["probeSlotUpstream"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/slots/{slot}/apply": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Apply an upstream or egress mode to a slot
-         * @description Applies `mode` (`upstream`, `direct`, or `blackhole`) and optional `label` to `slot >= 1`
-         *     and reconciles the cluster fail-closed with automatic rollback on reconcile failure.
-         *     When `mode` is omitted and `upstream_id` is supplied, `mode` defaults to `upstream`.
-         */
-        post: operations["applySlot"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/slots/{slot}/rollback": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Roll back an egress slot to its previous state */
-        post: operations["rollbackSlot"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1229,8 +1095,6 @@ export interface components {
         /** @enum {string} */
         TimeseriesRange: "1h" | "6h" | "24h" | "7d";
         /** @enum {string} */
-        NodeRole: "node" | "exit" | "relay";
-        /** @enum {string} */
         TransitFamily: "ipv4" | "ipv6" | "wg0";
         /** @enum {string} */
         ChainEgressMode: "direct" | "gateway" | "blackhole";
@@ -1244,8 +1108,6 @@ export interface components {
         SubscriptionStatus: "active" | "disabled" | "expired" | "limited";
         /** @enum {string} */
         TrafficResetStrategy: "none" | "day" | "week" | "month";
-        /** @enum {string} */
-        SlotMode: "direct" | "upstream" | "blackhole";
         /** @enum {string} */
         UpstreamProtocol: "vless" | "vmess" | "trojan" | "shadowsocks" | "socks" | "http" | "wireguard";
         /** @enum {string} */
@@ -1490,7 +1352,6 @@ export interface components {
             id: number;
             /** @example exit-1 */
             name: string;
-            role: components["schemas"]["NodeRole"];
             /**
              * @description Canonical literal loopback or RFC 1918 / ULA `ip:port` without scheme.
              * @example 10.250.0.1:9223
@@ -1539,13 +1400,6 @@ export interface components {
             direct_port: number;
             /** @example 8444 */
             transit_port: number;
-            /**
-             * @description Mapping of egress slot index (stringified integer `>= 1`) to relay TCP listen port (`1..65535`).
-             * @example {}
-             */
-            relay_slot_ports: {
-                [key: string]: number;
-            };
             /** @example example-reality-public-key-placeholder */
             reality_public_key: string;
             /** @example a1b2c3d4 */
@@ -1553,12 +1407,6 @@ export interface components {
             /** @example Exit */
             host_label_base: string;
             client_transport: components["schemas"]["ClientTransport"];
-            /**
-             * Format: int64
-             * @description Optional pinned exit node ID for relay nodes (`null` for exit nodes or automatic selection).
-             * @example null
-             */
-            target_exit_node_id: number | null;
             /** @example true */
             enabled: boolean;
             /**
@@ -1589,8 +1437,6 @@ export interface components {
         CreateNodeRequest: {
             /** @example exit-1 */
             name: string;
-            /** @description Node role (defaults to `"node"` when omitted; `"exit"` and `"relay"` remain supported for legacy compat). */
-            role?: components["schemas"]["NodeRole"];
             /**
              * @description Canonical literal loopback (`127.0.0.0/8`, `::1`) or RFC 1918 / ULA (`fc00::/7`) `ip:port`.
              * @example 10.250.0.1:9223
@@ -1648,15 +1494,6 @@ export interface components {
              * @example 8444
              */
             transit_port?: number;
-            /**
-             * @description Mapping of egress slot index (`>= 1`) to relay TCP listen port (`1..65535`).
-             * @example {
-             *       "1": 8445
-             *     }
-             */
-            relay_slot_ports?: {
-                [key: string]: number;
-            };
             /** @description 43-character raw base64url X25519 private key (encrypted at rest, never returned). */
             reality_private_key?: string;
             /** @description 43-character raw base64url X25519 public key (auto-derived when `reality_private_key` is provided). */
@@ -1669,18 +1506,11 @@ export interface components {
             /** @example Exit */
             host_label_base?: string;
             client_transport?: components["schemas"]["ClientTransport"];
-            /**
-             * Format: int64
-             * @description Optional exit node ID for `relay` nodes (`null` for automatic exit selection).
-             * @example null
-             */
-            target_exit_node_id?: number | null;
             /** @example true */
             enabled?: boolean;
         };
         PatchNodeRequest: {
             name?: string;
-            role?: components["schemas"]["NodeRole"];
             agent_addr?: string;
             public_ipv4?: string;
             public_ipv6?: string;
@@ -1702,19 +1532,11 @@ export interface components {
             direct_port?: number;
             /** @description Inter-node transit listen port (default `8444`). */
             transit_port?: number;
-            relay_slot_ports?: {
-                [key: string]: number;
-            };
             reality_private_key?: string;
             reality_public_key?: string;
             reality_short_id?: string;
             host_label_base?: string;
             client_transport?: components["schemas"]["ClientTransport"];
-            /**
-             * Format: int64
-             * @description Set to a positive exit node ID on relay nodes, or explicit `null` to clear binding.
-             */
-            target_exit_node_id?: number | null;
             enabled?: boolean;
         };
         NodeSyncResponse: {
@@ -1840,10 +1662,6 @@ export interface components {
              * @example 2027-01-01T00:00:00Z
              */
             expire_at: string | null;
-            /** @example 0 */
-            assigned_slot: number;
-            /** @example true */
-            allow_direct: boolean;
             /** @description Bound routing chain IDs ordered by chain ID. */
             chain_ids: number[];
             /** @description Resolved chain bindings including per-chain `client_uuid`. */
@@ -1888,10 +1706,6 @@ export interface components {
              * @example 2027-01-01T00:00:00Z
              */
             expire_at?: string | null;
-            /** @example 0 */
-            assigned_slot?: number;
-            /** @example true */
-            allow_direct?: boolean;
             /** @description Optional explicit routing chain IDs. */
             chain_ids?: number[];
             /** @example  */
@@ -1943,10 +1757,6 @@ export interface components {
              * @example 2027-01-01T00:00:00Z
              */
             expire_at?: string | null;
-            /** @example 0 */
-            assigned_slot?: number;
-            /** @example true */
-            allow_direct?: boolean;
             /** @description Optional explicit routing chain IDs. */
             chain_ids?: number[];
             /** @example  */
@@ -1964,8 +1774,6 @@ export interface components {
              * @description Explicit `null` clears expiration.
              */
             expire_at?: string | null;
-            assigned_slot?: number;
-            allow_direct?: boolean;
             /** @description Replaces explicit routing chain bindings when provided (`[]` unbinds all chains). */
             chain_ids?: number[];
             note?: string;
@@ -1999,7 +1807,6 @@ export interface components {
             node_id: number;
             /** @example exit-1 */
             name: string;
-            role: components["schemas"]["NodeRole"];
             /** @example true */
             enabled: boolean;
             /** @example true */
@@ -2248,105 +2055,6 @@ export interface components {
         } & {
             [key: string]: unknown;
         }) | null;
-        UpstreamDTO: {
-            /**
-             * Format: int64
-             * @example 1
-             */
-            id: number;
-            /** @example 1 */
-            slot: number;
-            /** @example EU-Proxy */
-            name: string;
-            protocol: components["schemas"]["UpstreamProtocol"];
-            summary: components["schemas"]["UpstreamSummaryDTO"];
-            /** @example true */
-            last_probe_ok: boolean | null;
-            /**
-             * Format: int64
-             * @example 42
-             */
-            last_probe_rtt_ms: number;
-            /** @example 198.51.100.77 */
-            last_probe_egress_ip: string;
-            /**
-             * Format: date-time
-             * @example 2026-01-01T00:05:00Z
-             */
-            last_probe_at: string | null;
-            /** @example  */
-            last_probe_error: string;
-            /**
-             * Format: date-time
-             * @example 2026-01-01T00:00:00Z
-             */
-            created_at: string;
-        };
-        UpstreamHistoryDTO: {
-            /**
-             * Format: int64
-             * @example 1
-             */
-            id: number;
-            /** @example 1 */
-            slot: number;
-            /**
-             * Format: int64
-             * @example 1
-             */
-            upstream_id: number | null;
-            mode: components["schemas"]["SlotMode"];
-            /** @example admin */
-            applied_by: string;
-            /**
-             * Format: date-time
-             * @example 2026-01-01T00:06:00Z
-             */
-            applied_at: string;
-        };
-        SlotDTO: {
-            /** @example 1 */
-            slot: number;
-            mode: components["schemas"]["SlotMode"];
-            /**
-             * Format: int64
-             * @example 1
-             */
-            active_upstream_id: number | null;
-            /** @example 11111111-2222-4333-8444-555555555555 */
-            transit_uuid: string;
-            /** @example EU Exit */
-            label: string;
-            /**
-             * Format: date-time
-             * @example 2026-01-01T00:06:00Z
-             */
-            updated_at: string;
-            upstreams: components["schemas"]["UpstreamDTO"][];
-            history: components["schemas"]["UpstreamHistoryDTO"][];
-        };
-        SlotListResponse: {
-            items: components["schemas"]["SlotDTO"][];
-        };
-        CreateUpstreamRequest: {
-            /**
-             * @description Optional display name (derived from URI fragment or protocol/host when omitted).
-             * @example EU-Proxy
-             */
-            name?: string;
-            /**
-             * @description Proxy URI (`vless://`, `vmess://`, `trojan://`, `ss://`, `socks5://`, `socks://`, `http://`, `https://`) or WireGuard INI configuration.
-             * @example vless://11111111-2222-4333-8444-555555555555@203.0.113.55:443?type=tcp&security=tls&sni=up.example.com#EU-Proxy
-             */
-            raw_config: string;
-        };
-        ProbeUpstreamRequest: {
-            /**
-             * @description Optional override URL for the isolated exit connectivity probe.
-             * @example https://probe.example.com/generate_204
-             */
-            probe_url?: string;
-        };
         ProbeResultDTO: {
             /** @example true */
             ok: boolean;
@@ -2364,30 +2072,6 @@ export interface components {
              * @example 2026-01-01T00:05:00Z
              */
             probed_at?: string;
-        };
-        ApplySlotRequest: {
-            mode?: components["schemas"]["SlotMode"];
-            /**
-             * Format: int64
-             * @description Required (`> 0`) when `mode` is `upstream`; defaults `mode` to `upstream` when provided without `mode`.
-             * @example 1
-             */
-            upstream_id?: number | null;
-            /**
-             * @description When `true`, runs a live exit probe before applying and fails closed if probe fails.
-             * @example true
-             */
-            run_probe?: boolean;
-            /**
-             * @description Optional override probe URL used when `run_probe` is `true`.
-             * @example https://probe.example.com/generate_204
-             */
-            probe_url?: string;
-            /**
-             * @description Optional slot display label (up to 64 Unicode runes, no control/tab/newline characters).
-             * @example EU Exit
-             */
-            label?: string | null;
         };
         IPCheckDTO: {
             /**
@@ -2650,10 +2334,6 @@ export interface components {
             /** @example 1 */
             sent_to: number;
         };
-        PatchSlotRequest: {
-            /** @example DE Residential */
-            label: string;
-        };
         AdminDTO: {
             /**
              * Format: int64
@@ -2703,10 +2383,6 @@ export interface components {
             sub_base_url_placeholder: boolean;
             /** @example /sub */
             sub_prefix: string;
-            /** @example Relay */
-            default_relay_label: string;
-            /** @example Exit */
-            default_exit_label: string;
         };
         UpdateGeneralSettingsRequest: {
             /** @example Waygate VPN */
@@ -2717,10 +2393,6 @@ export interface components {
             sub_base_url: string;
             /** @example /sub */
             sub_prefix: string;
-            /** @example Relay */
-            default_relay_label: string;
-            /** @example Exit */
-            default_exit_label: string;
         };
         TelegramSettingsDTO: {
             /** @example false */
@@ -2891,8 +2563,6 @@ export interface components {
             gateway_id: number | null;
             /** @example true */
             enabled: boolean;
-            /** @example null */
-            legacy_slot: number | null;
             hops: components["schemas"]["ChainHopDTO"][];
             /**
              * Format: date-time
@@ -3140,10 +2810,6 @@ export interface components {
         AdminId: number;
         /** @description Positive numeric alert rule ID. */
         AlertRuleId: number;
-        /** @description Egress slot number (`>= 1`; slot `0` is reserved for direct egress). */
-        SlotIndex: number;
-        /** @description Positive numeric upstream candidate ID. */
-        UpstreamId: number;
         /** @description Positive numeric external gateway ID. */
         GatewayId: number;
         /** @description Positive numeric routing chain ID. */
@@ -3505,8 +3171,6 @@ export interface operations {
     listNodes: {
         parameters: {
             query?: {
-                /** @description Filter nodes by role (`node`, `exit`, or `relay`). */
-                role?: components["schemas"]["NodeRole"];
                 /** @description Filter nodes by enabled flag (`true` or `false`). */
                 enabled?: boolean;
             };
@@ -3884,8 +3548,6 @@ export interface operations {
                 user_id?: number;
                 /** @description Filter subscriptions by status (`active`, `disabled`, `expired`, `limited`). */
                 status?: components["schemas"]["SubscriptionStatus"];
-                /** @description Filter subscriptions by assigned egress slot (`>= 0`). */
-                slot?: number;
             };
             header?: never;
             path?: never;
@@ -4284,239 +3946,6 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             500: components["responses"]["InternalError"];
-        };
-    };
-    listSlots: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Egress slots list. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SlotListResponse"];
-                };
-            };
-            401: components["responses"]["Unauthorized"];
-            500: components["responses"]["InternalError"];
-        };
-    };
-    updateSlotLabel: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description Egress slot number (`>= 0`). */
-                slot: number;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["PatchSlotRequest"];
-            };
-        };
-        responses: {
-            /** @description Egress slot updated. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SlotDTO"];
-                };
-            };
-            400: components["responses"]["BadRequest"];
-            401: components["responses"]["Unauthorized"];
-            403: components["responses"]["Forbidden"];
-            404: components["responses"]["NotFound"];
-            413: components["responses"]["PayloadTooLarge"];
-            500: components["responses"]["InternalError"];
-        };
-    };
-    createSlotUpstream: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description Egress slot number (`>= 1`; slot `0` is reserved for direct egress). */
-                slot: components["parameters"]["SlotIndex"];
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["CreateUpstreamRequest"];
-            };
-        };
-        responses: {
-            /** @description Upstream candidate created (secret-free metadata only). */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["UpstreamDTO"];
-                };
-            };
-            400: components["responses"]["BadRequest"];
-            401: components["responses"]["Unauthorized"];
-            403: components["responses"]["Forbidden"];
-            404: components["responses"]["NotFound"];
-            409: components["responses"]["Conflict"];
-            413: components["responses"]["PayloadTooLarge"];
-            500: components["responses"]["InternalError"];
-            502: components["responses"]["BadGateway"];
-            503: components["responses"]["ServiceUnavailable"];
-        };
-    };
-    deleteSlotUpstream: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description Egress slot number (`>= 1`; slot `0` is reserved for direct egress). */
-                slot: components["parameters"]["SlotIndex"];
-                /** @description Positive numeric upstream candidate ID. */
-                id: components["parameters"]["UpstreamId"];
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Upstream deleted. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["OKResponse"];
-                };
-            };
-            400: components["responses"]["BadRequest"];
-            401: components["responses"]["Unauthorized"];
-            403: components["responses"]["Forbidden"];
-            404: components["responses"]["NotFound"];
-            409: components["responses"]["Conflict"];
-            500: components["responses"]["InternalError"];
-            502: components["responses"]["BadGateway"];
-        };
-    };
-    probeSlotUpstream: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description Egress slot number (`>= 1`; slot `0` is reserved for direct egress). */
-                slot: components["parameters"]["SlotIndex"];
-                /** @description Positive numeric upstream candidate ID. */
-                id: components["parameters"]["UpstreamId"];
-            };
-            cookie?: never;
-        };
-        requestBody?: {
-            content: {
-                "application/json": components["schemas"]["ProbeUpstreamRequest"];
-            };
-        };
-        responses: {
-            /** @description Probe completed (check `ok` field for pass/fail outcome). */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ProbeResultDTO"];
-                };
-            };
-            400: components["responses"]["BadRequest"];
-            401: components["responses"]["Unauthorized"];
-            403: components["responses"]["Forbidden"];
-            404: components["responses"]["NotFound"];
-            409: components["responses"]["Conflict"];
-            413: components["responses"]["PayloadTooLarge"];
-            500: components["responses"]["InternalError"];
-            502: components["responses"]["BadGateway"];
-            503: components["responses"]["ServiceUnavailable"];
-        };
-    };
-    applySlot: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description Egress slot number (`>= 1`; slot `0` is reserved for direct egress). */
-                slot: components["parameters"]["SlotIndex"];
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ApplySlotRequest"];
-            };
-        };
-        responses: {
-            /** @description Slot state applied and reconciled. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SlotDTO"];
-                };
-            };
-            400: components["responses"]["BadRequest"];
-            401: components["responses"]["Unauthorized"];
-            403: components["responses"]["Forbidden"];
-            404: components["responses"]["NotFound"];
-            409: components["responses"]["Conflict"];
-            413: components["responses"]["PayloadTooLarge"];
-            500: components["responses"]["InternalError"];
-            502: components["responses"]["BadGateway"];
-            503: components["responses"]["ServiceUnavailable"];
-        };
-    };
-    rollbackSlot: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description Egress slot number (`>= 1`; slot `0` is reserved for direct egress). */
-                slot: components["parameters"]["SlotIndex"];
-            };
-            cookie?: never;
-        };
-        requestBody?: {
-            content: {
-                "application/json": components["schemas"]["EmptyObject"];
-            };
-        };
-        responses: {
-            /** @description Slot rolled back and reconciled. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SlotDTO"];
-                };
-            };
-            400: components["responses"]["BadRequest"];
-            401: components["responses"]["Unauthorized"];
-            403: components["responses"]["Forbidden"];
-            404: components["responses"]["NotFound"];
-            409: components["responses"]["Conflict"];
-            413: components["responses"]["PayloadTooLarge"];
-            500: components["responses"]["InternalError"];
-            502: components["responses"]["BadGateway"];
-            503: components["responses"]["ServiceUnavailable"];
         };
     };
     listGateways: {

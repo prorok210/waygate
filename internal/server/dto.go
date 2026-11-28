@@ -77,36 +77,33 @@ type RealityKeypairDTO = xray.RealityKeypair
 
 // NodeDTO represents a cluster node without any encrypted private keys.
 type NodeDTO struct {
-	ID               int64       `json:"id"`
-	Name             string      `json:"name"`
-	Role             string      `json:"role"`
-	AgentAddr        string      `json:"agent_addr"`
-	PublicIPv4       string      `json:"public_ipv4"`
-	PublicIPv6       string      `json:"public_ipv6"`
-	PublicDomain     string      `json:"public_domain"`
-	PublishIPv6      bool        `json:"publish_ipv6"`
-	WGIP             string      `json:"wg_ip"`
-	RealityMode      string      `json:"reality_mode"`
-	RealitySNI       string      `json:"reality_sni"`
-	RealityDest      string      `json:"reality_dest"`
-	CoverTLSPort     int         `json:"cover_tls_port"`
-	ExitSNIMux       bool        `json:"exit_sni_mux"`
-	BehindSNIMux     bool        `json:"behind_sni_mux"`
-	DirectPort       int         `json:"direct_port"`
-	TransitPort      int         `json:"transit_port"`
-	RelaySlotPorts   map[int]int `json:"relay_slot_ports"`
-	RealityPublicKey string      `json:"reality_public_key"`
-	RealityShortID   string      `json:"reality_short_id"`
-	HostLabelBase    string      `json:"host_label_base"`
-	ClientTransport  string      `json:"client_transport"`
-	TargetExitNodeID *int64      `json:"target_exit_node_id"`
-	Enabled          bool        `json:"enabled"`
-	LastSeenAt       *time.Time  `json:"last_seen_at"`
-	LastXrayVersion  string      `json:"last_xray_version"`
-	LastConfigHash   string      `json:"last_config_hash"`
-	LastError        string      `json:"last_error"`
-	CreatedAt        time.Time   `json:"created_at"`
-	UpdatedAt        time.Time   `json:"updated_at"`
+	ID               int64      `json:"id"`
+	Name             string     `json:"name"`
+	AgentAddr        string     `json:"agent_addr"`
+	PublicIPv4       string     `json:"public_ipv4"`
+	PublicIPv6       string     `json:"public_ipv6"`
+	PublicDomain     string     `json:"public_domain"`
+	PublishIPv6      bool       `json:"publish_ipv6"`
+	WGIP             string     `json:"wg_ip"`
+	RealityMode      string     `json:"reality_mode"`
+	RealitySNI       string     `json:"reality_sni"`
+	RealityDest      string     `json:"reality_dest"`
+	CoverTLSPort     int        `json:"cover_tls_port"`
+	ExitSNIMux       bool       `json:"exit_sni_mux"`
+	BehindSNIMux     bool       `json:"behind_sni_mux"`
+	DirectPort       int        `json:"direct_port"`
+	TransitPort      int        `json:"transit_port"`
+	RealityPublicKey string     `json:"reality_public_key"`
+	RealityShortID   string     `json:"reality_short_id"`
+	HostLabelBase    string     `json:"host_label_base"`
+	ClientTransport  string     `json:"client_transport"`
+	Enabled          bool       `json:"enabled"`
+	LastSeenAt       *time.Time `json:"last_seen_at"`
+	LastXrayVersion  string     `json:"last_xray_version"`
+	LastConfigHash   string     `json:"last_config_hash"`
+	LastError        string     `json:"last_error"`
+	CreatedAt        time.Time  `json:"created_at"`
+	UpdatedAt        time.Time  `json:"updated_at"`
 }
 
 // NodeSyncResponse is returned by POST /api/v1/nodes/{id}/sync.
@@ -171,8 +168,6 @@ type SubscriptionDTO struct {
 	TrafficResetStrategy string                 `json:"traffic_reset_strategy"`
 	LastResetAt          *time.Time             `json:"last_reset_at"`
 	ExpireAt             *time.Time             `json:"expire_at"`
-	AssignedSlot         int                    `json:"assigned_slot"`
-	AllowDirect          bool                   `json:"allow_direct"`
 	ChainIDs             []int64                `json:"chain_ids"`
 	Chains               []SubscriptionChainDTO `json:"chains"`
 	Note                 string                 `json:"note"`
@@ -212,8 +207,6 @@ type GeneralSettingsDTO struct {
 	SubBaseURL            string `json:"sub_base_url"`
 	SubBaseURLPlaceholder bool   `json:"sub_base_url_placeholder"`
 	SubPrefix             string `json:"sub_prefix"`
-	DefaultRelayLabel     string `json:"default_relay_label"`
-	DefaultExitLabel      string `json:"default_exit_label"`
 }
 
 // TelegramSettingsDTO represents Telegram runtime settings without exposing bot tokens.
@@ -248,7 +241,6 @@ type SubscriptionPagePreviewResponse struct {
 type NodeMetricSummaryDTO struct {
 	NodeID          int64      `json:"node_id"`
 	Name            string     `json:"name"`
-	Role            string     `json:"role"`
 	Enabled         bool       `json:"enabled"`
 	XrayUp          bool       `json:"xray_up"`
 	ActiveUsers     int        `json:"active_users"`
@@ -323,31 +315,6 @@ type AlertEventDTO struct {
 	ResolvedAt *time.Time `json:"resolved_at"`
 }
 
-// UpstreamDTO represents an upstream candidate without encrypted config or credentials.
-type UpstreamDTO struct {
-	ID                int64           `json:"id"`
-	Slot              int             `json:"slot"`
-	Name              string          `json:"name"`
-	Protocol          string          `json:"protocol"`
-	Summary           json.RawMessage `json:"summary"`
-	LastProbeOK       *bool           `json:"last_probe_ok"`
-	LastProbeRTTMs    int64           `json:"last_probe_rtt_ms"`
-	LastProbeEgressIP string          `json:"last_probe_egress_ip"`
-	LastProbeAt       *time.Time      `json:"last_probe_at"`
-	LastProbeError    string          `json:"last_probe_error"`
-	CreatedAt         time.Time       `json:"created_at"`
-}
-
-// UpstreamHistoryDTO represents one historical slot transition.
-type UpstreamHistoryDTO struct {
-	ID         int64     `json:"id"`
-	Slot       int       `json:"slot"`
-	UpstreamID *int64    `json:"upstream_id"`
-	Mode       string    `json:"mode"`
-	AppliedBy  string    `json:"applied_by"`
-	AppliedAt  time.Time `json:"applied_at"`
-}
-
 // GatewayDTO represents an external gateway without encrypted config or credentials.
 type GatewayDTO struct {
 	ID                int64           `json:"id"`
@@ -382,22 +349,9 @@ type ChainDTO struct {
 	EgressMode string        `json:"egress_mode"`
 	GatewayID  *int64        `json:"gateway_id"`
 	Enabled    bool          `json:"enabled"`
-	LegacySlot *int          `json:"legacy_slot"`
 	Hops       []ChainHopDTO `json:"hops"`
 	CreatedAt  time.Time     `json:"created_at"`
 	UpdatedAt  time.Time     `json:"updated_at"`
-}
-
-// SlotDTO represents an egress slot along with its candidate upstreams and rollback history.
-type SlotDTO struct {
-	Slot             int                  `json:"slot"`
-	Mode             string               `json:"mode"`
-	ActiveUpstreamID *int64               `json:"active_upstream_id"`
-	TransitUUID      string               `json:"transit_uuid"`
-	Label            string               `json:"label"`
-	UpdatedAt        time.Time            `json:"updated_at"`
-	Upstreams        []UpstreamDTO        `json:"upstreams"`
-	History          []UpstreamHistoryDTO `json:"history"`
 }
 
 // IPCheckDTO represents one IPv4/IPv6 health probe record enriched with node name.
@@ -484,23 +438,13 @@ type AuditDTO struct {
 }
 
 func nodeToDTO(n store.Node) NodeDTO {
-	ports := make(map[int]int)
-	if n.RelaySlotPortsJSON != "" && n.RelaySlotPortsJSON != "{}" {
-		_ = json.Unmarshal([]byte(n.RelaySlotPortsJSON), &ports)
-	}
 	clientTransport := n.ClientTransport
 	if clientTransport == "" {
 		clientTransport = xray.ClientTransportXHTTP
 	}
-	var targetExitNodeID *int64
-	if n.TargetExitNodeID != nil {
-		v := *n.TargetExitNodeID
-		targetExitNodeID = &v
-	}
 	return NodeDTO{
 		ID:               n.ID,
 		Name:             n.Name,
-		Role:             n.Role,
 		AgentAddr:        n.AgentAddr,
 		PublicIPv4:       n.PublicIPv4,
 		PublicIPv6:       n.PublicIPv6,
@@ -515,12 +459,10 @@ func nodeToDTO(n store.Node) NodeDTO {
 		BehindSNIMux:     n.ExitSNIMux,
 		DirectPort:       n.DirectPort,
 		TransitPort:      n.TransitPort,
-		RelaySlotPorts:   ports,
 		RealityPublicKey: n.RealityPublicKey,
 		RealityShortID:   n.RealityShortID,
 		HostLabelBase:    n.HostLabelBase,
 		ClientTransport:  clientTransport,
-		TargetExitNodeID: targetExitNodeID,
 		Enabled:          n.Enabled,
 		LastSeenAt:       n.LastSeenAt,
 		LastXrayVersion:  n.LastXrayVersion,
@@ -570,8 +512,6 @@ func subscriptionToDTO(s store.Subscription, subPreviewer SubPreviewer) Subscrip
 		TrafficResetStrategy: s.TrafficResetStrategy,
 		LastResetAt:          s.LastResetAt,
 		ExpireAt:             s.ExpireAt,
-		AssignedSlot:         s.AssignedSlot,
-		AllowDirect:          s.AllowDirect,
 		ChainIDs:             []int64{},
 		Chains:               []SubscriptionChainDTO{},
 		Note:                 s.Note,
@@ -613,11 +553,6 @@ func chainToDTO(c store.Chain, nodeNames map[int64]string) ChainDTO {
 		v := *c.GatewayID
 		gwID = &v
 	}
-	var legacySlot *int
-	if c.LegacySlot != nil {
-		v := *c.LegacySlot
-		legacySlot = &v
-	}
 	return ChainDTO{
 		ID:         c.ID,
 		Name:       c.Name,
@@ -626,7 +561,6 @@ func chainToDTO(c store.Chain, nodeNames map[int64]string) ChainDTO {
 		EgressMode: c.EgressMode,
 		GatewayID:  gwID,
 		Enabled:    c.Enabled,
-		LegacySlot: legacySlot,
 		Hops:       hops,
 		CreatedAt:  c.CreatedAt,
 		UpdatedAt:  c.UpdatedAt,
@@ -654,33 +588,6 @@ func alertRuleToDTO(r store.AlertRule) AlertRuleDTO {
 		Severity:    r.Severity,
 		Enabled:     r.Enabled,
 		MutedUntil:  r.MutedUntil,
-	}
-}
-
-func upstreamToDTO(u store.Upstream) UpstreamDTO {
-	return UpstreamDTO{
-		ID:                u.ID,
-		Slot:              u.Slot,
-		Name:              u.Name,
-		Protocol:          u.Protocol,
-		Summary:           rawJSONObjectOrEmpty(u.SummaryJSON),
-		LastProbeOK:       u.LastProbeOK,
-		LastProbeRTTMs:    u.LastProbeRTTMs,
-		LastProbeEgressIP: u.LastProbeEgressIP,
-		LastProbeAt:       u.LastProbeAt,
-		LastProbeError:    u.LastProbeError,
-		CreatedAt:         u.CreatedAt,
-	}
-}
-
-func upstreamHistoryToDTO(h store.UpstreamHistory) UpstreamHistoryDTO {
-	return UpstreamHistoryDTO{
-		ID:         h.ID,
-		Slot:       h.Slot,
-		UpstreamID: h.UpstreamID,
-		Mode:       h.Mode,
-		AppliedBy:  h.AppliedBy,
-		AppliedAt:  h.AppliedAt,
 	}
 }
 

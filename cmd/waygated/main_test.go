@@ -38,7 +38,6 @@ import (
 	"github.com/prorok210/waygate/internal/proto"
 	"github.com/prorok210/waygate/internal/store"
 	clustersync "github.com/prorok210/waygate/internal/sync"
-	"github.com/prorok210/waygate/internal/upstream"
 	"github.com/prorok210/waygate/internal/xray"
 	"github.com/prorok210/waygate/web"
 )
@@ -276,7 +275,7 @@ func TestAdminInitAndResetPasswordCLI(t *testing.T) {
 	// 5. Reject weak password (< 12 chars).
 	require.NotEqual(t, 0, run([]string{"admin", "init", "--config", cfgPath, "--username", "admin", "--password-stdin"}, strings.NewReader("short\n"), &out, &errBuf, noEnv))
 
-	// 6. admin init succeeds with --password-file (0600), creates master.key (0600) & DB + slot 0.
+	// 6. admin init succeeds with --password-file (0600), creates master.key (0600) & DB.
 	out.Reset()
 	errBuf.Reset()
 	code := run([]string{"admin", "init", "--config", cfgPath, "--username", "admin", "--password-file", pwdFile}, nil, &out, &errBuf, noEnv)
@@ -297,8 +296,6 @@ func TestAdminInitAndResetPasswordCLI(t *testing.T) {
 	ok, err := auth.VerifyPassword(pwd1, adm.PasswordHash)
 	require.NoError(t, err, "VerifyPassword(pwd1)")
 	require.True(t, ok, "VerifyPassword(pwd1)")
-	_, err = st.GetEgressSlot(ctx, 0)
-	require.NoError(t, err, "default egress slot 0 must be seeded")
 
 	rawTok, err := crypto.RandomToken(32)
 	require.NoError(t, err, "RandomToken")
@@ -539,67 +536,6 @@ func TestSecureCookiesAndAdapters(t *testing.T) {
 		require.NoError(t, app.Close(context.Background()), "App.Close")
 	})
 
-	t.Run("upstream_adapter_label_forwarding", func(t *testing.T) {
-		ctx := context.Background()
-		dataDir := filepath.Join(t.TempDir(), "data")
-		st, err := store.Open(filepath.Join(dataDir, "waygate.db"))
-		require.NoError(t, err, "store.Open")
-		t.Cleanup(func() { _ = st.Close() })
-
-		key, err := crypto.LoadOrCreateKey(filepath.Join(dataDir, "master.key"))
-		require.NoError(t, err, "LoadOrCreateKey")
-		box, err := crypto.NewBox(key)
-		crypto.SecureZero(key)
-		require.NoError(t, err, "NewBox")
-		authMgr, err := auth.NewManager(auth.ManagerConfig{Store: st, Cipher: box})
-		require.NoError(t, err, "auth.NewManager")
-
-		reconciler := &stubClusterReconciler{}
-		prober := &stubExitProber{}
-		mgr, err := upstream.NewManager(upstream.ManagerConfig{
-			Repo:            &upstreamRepoAdapter{store: st},
-			Cipher:          box,
-			Prober:          prober,
-			Reconciler:      reconciler,
-			Audit:           authMgr.Audit(),
-			DefaultProbeURL: "http://198.51.100.99/ip",
-		})
-		require.NoError(t, err, "upstream.NewManager")
-		adapter := &upstreamServiceAdapter{mgr: mgr, store: st, audit: authMgr.Audit()}
-
-		created, err := adapter.CreateUpstream(ctx, "admin", 1, "socks-us", "socks5://203.0.113.50:1080#socks-us")
-		require.NoError(t, err, "CreateUpstream")
-		_, err = adapter.ProbeUpstream(ctx, 1, created.ID, "http://198.51.100.99/ip")
-		require.NoError(t, err, "ProbeUpstream")
-
-		lblApply := "US Residential"
-		applied, err := adapter.ApplyUpstream(ctx, "admin", 1, created.ID, upstream.ApplyOptions{Label: &lblApply})
-		require.NoError(t, err, "ApplyUpstream with label")
-		assert.Equal(t, lblApply, applied.Label)
-
-		lblMode := "Direct Fallback"
-		switched, err := adapter.SetSlotModeWithOptions(ctx, "admin", 1, upstream.SlotModeDirect, upstream.SetModeOptions{Label: &lblMode})
-		require.NoError(t, err, "SetSlotModeWithOptions")
-		assert.Equal(t, upstream.SlotModeDirect, switched.Mode)
-		assert.Equal(t, lblMode, switched.Label)
-
-		// Reconcile failure must atomically revert both mode and label.
-		reconciler.failNext = true
-		lblFailed := "Should Revert"
-		_, err = adapter.SetSlotModeWithOptions(ctx, "admin", 1, upstream.SlotModeBlackhole, upstream.SetModeOptions{Label: &lblFailed})
-		require.Error(t, err, "SetSlotModeWithOptions must fail when reconcile fails")
-		reverted, err := st.GetEgressSlot(ctx, 1)
-		require.NoError(t, err, "GetEgressSlot after revert")
-		assert.Equal(t, upstream.SlotModeDirect, reverted.Mode)
-		assert.Equal(t, lblMode, reverted.Label)
-
-		// Clearing label explicitly to "" must persist rather than retaining stale label.
-		emptyLbl := ""
-		cleared, err := adapter.SetSlotModeWithOptions(ctx, "admin", 1, upstream.SlotModeBlackhole, upstream.SetModeOptions{Label: &emptyLbl})
-		require.NoError(t, err, "SetSlotModeWithOptions(clear label)")
-		assert.Empty(t, cleared.Label)
-	})
-
 	// Verify uninitialized PKI sentinel error is returned fail-closed.
 	var uninitFactory *reloadableAgentClientFactory
 	_, err := uninitFactory.ClientForNode(store.Node{})
@@ -610,12 +546,6 @@ type roundTripperFunc func(*http.Request) (*http.Response, error)
 
 func (f roundTripperFunc) RoundTrip(r *http.Request) (*http.Response, error) {
 	return f(r)
-}
-
-type stubExitProber struct{}
-
-func (stubExitProber) ProbeOutbound(_ context.Context, _ json.RawMessage, _ string, _ time.Duration) (upstream.ProbeResult, error) {
-	return upstream.ProbeResult{OK: true, RTTMs: 12, EgressIP: "203.0.113.50", ProbedAt: time.Now().UTC()}, nil
 }
 
 type stubClusterReconciler struct {
@@ -637,12 +567,11 @@ func TestBackupCLI(t *testing.T) {
 		"data_dir": dataDir,
 	})
 
-	// Seed database with admin (using cached genuine Argon2id hash), default slot 0, and user.
+	// Seed database with admin (using cached genuine Argon2id hash) and user.
 	dbPath := filepath.Join(dataDir, "waygate.db")
 	st, err := store.Open(dbPath)
 	require.NoError(t, err, "store.Open")
 	ctx := context.Background()
-	require.NoError(t, ensureDefaultEgressSlot(ctx, st, time.Now().UTC()), "seed default egress slot")
 	_, adminPwd := seedCachedTestAdmin(t, st, time.Now().UTC())
 	require.NoError(t, st.CreateUserWithSubscription(ctx, &store.User{
 		Username: "backup-alice",
@@ -654,8 +583,6 @@ func TestBackupCLI(t *testing.T) {
 		SubToken:             "subtok_backup_alice_0001",
 		Status:               "active",
 		TrafficResetStrategy: "none",
-		AssignedSlot:         0,
-		AllowDirect:          true,
 	}), "CreateUserWithSubscription")
 	require.NoError(t, st.Close(), "Close seeded store")
 
@@ -705,8 +632,6 @@ func TestBackupCLI(t *testing.T) {
 	usr, err := restored.GetSubscriptionBySubToken(ctx, "subtok_backup_alice_0001")
 	require.NoError(t, err, "restored subscription lookup")
 	assert.Equal(t, "backup-alice", usr.Username)
-	_, err = restored.GetEgressSlot(ctx, 0)
-	require.NoError(t, err, "restored egress slot 0")
 	require.NoError(t, restored.Close())
 
 	// 3. Backup via --db works cleanly without --config.
@@ -859,7 +784,6 @@ func TestWaveBAdaptersAndRetentionLoops(t *testing.T) {
 
 		node := &store.Node{
 			Name:        "exit-rot",
-			Role:        "exit",
 			AgentAddr:   "10.250.0.1:9223",
 			PublicIPv4:  "198.51.100.10",
 			PublicIPv6:  "2001:db8::10",
@@ -972,7 +896,6 @@ func TestWaveBAdaptersAndRetentionLoops(t *testing.T) {
 		}
 		node := &store.Node{
 			Name:                 "exit-loop",
-			Role:                 "exit",
 			AgentAddr:            "10.250.0.1:9223",
 			PublicIPv4:           "198.51.100.10",
 			RealityMode:          "self_steal",
@@ -1438,7 +1361,7 @@ func TestAppReloadPKILiveHotReload(t *testing.T) {
 	require.NoError(t, err, "listen agent")
 	agentSrv, err := agent.NewServer(agent.ServerConfig{
 		ListenAddr:  agentLn.Addr().String(),
-		Role:        "exit",
+		Role:        "node",
 		TLSConfig:   serverTLS,
 		XrayManager: xrayMgr,
 		SysMetrics:  sysMetrics,
@@ -1486,7 +1409,6 @@ func TestAppReloadPKILiveHotReload(t *testing.T) {
 
 	node := &store.Node{
 		Name:        "exit-hot",
-		Role:        "exit",
 		AgentAddr:   agentLn.Addr().String(),
 		PublicIPv4:  "198.51.100.10",
 		RealityMode: "self_steal",
@@ -1496,7 +1418,7 @@ func TestAppReloadPKILiveHotReload(t *testing.T) {
 	require.NoError(t, app.Store().CreateNode(ctx, node), "CreateNode")
 
 	// 1. Initial call presents initial client cert serial.
-	_, err = app.Syncer().FetchNodeSnapshot(ctx, metrics.NodeTarget{ID: node.ID, Name: node.Name, Role: node.Role, Enabled: true})
+	_, err = app.Syncer().FetchNodeSnapshot(ctx, metrics.NodeTarget{ID: node.ID, Name: node.Name, Enabled: true})
 	require.NoError(t, err, "initial FetchNodeSnapshot")
 	gotSerial, _ := seenSerial.Load().(string)
 	assert.Equal(t, initialClientInfo.SerialHex, gotSerial)
@@ -1513,7 +1435,7 @@ func TestAppReloadPKILiveHotReload(t *testing.T) {
 	require.NotEqual(t, initialClientInfo.SerialHex, rotatedSerial)
 
 	require.NoError(t, app.ReloadPKI(), "App.ReloadPKI")
-	_, err = app.Syncer().FetchNodeSnapshot(ctx, metrics.NodeTarget{ID: node.ID, Name: node.Name, Role: node.Role, Enabled: true})
+	_, err = app.Syncer().FetchNodeSnapshot(ctx, metrics.NodeTarget{ID: node.ID, Name: node.Name, Enabled: true})
 	require.NoError(t, err, "post-reload FetchNodeSnapshot")
 	gotSerial, _ = seenSerial.Load().(string)
 	assert.Equal(t, rotatedSerial, gotSerial)
@@ -1521,7 +1443,7 @@ func TestAppReloadPKILiveHotReload(t *testing.T) {
 	// 3. Corrupted cert on disk causes ReloadPKI() to fail while keeping existing credentials active!
 	require.NoError(t, os.WriteFile(clientCertPath, []byte("corrupted-pem"), 0o600), "corrupt client cert")
 	require.Error(t, app.ReloadPKI(), "ReloadPKI must fail on corrupted cert")
-	_, err = app.Syncer().FetchNodeSnapshot(ctx, metrics.NodeTarget{ID: node.ID, Name: node.Name, Role: node.Role, Enabled: true})
+	_, err = app.Syncer().FetchNodeSnapshot(ctx, metrics.NodeTarget{ID: node.ID, Name: node.Name, Enabled: true})
 	require.NoError(t, err, "FetchNodeSnapshot should continue working with cached credentials after failed reload")
 	gotSerial, _ = seenSerial.Load().(string)
 	assert.Equal(t, rotatedSerial, gotSerial)

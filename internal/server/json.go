@@ -228,14 +228,6 @@ func parsePositiveID(raw string) (int64, error) {
 	return id, nil
 }
 
-func parseSlotParam(raw string) (int, error) {
-	slot, err := strconv.Atoi(strings.TrimSpace(raw))
-	if err != nil || slot < 0 {
-		return 0, errors.New("invalid slot index")
-	}
-	return slot, nil
-}
-
 func parseClampedLimit(raw string, def, maxLimit int) (int, error) {
 	trimmed := strings.TrimSpace(raw)
 	if trimmed == "" {

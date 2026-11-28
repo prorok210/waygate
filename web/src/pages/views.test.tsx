@@ -17,7 +17,6 @@ import type {
   ProviderDTO,
   ProviderDescriptorDTO,
   SessionInfoDTO,
-  SlotDTO,
   SubscriptionDTO,
   UserDTO,
   UserSubscriptionDTO
@@ -91,19 +90,14 @@ import {
   createNodeModalController,
   downloadAndSaveBackup,
   emptyNodeForm,
-  formatNodeRole,
   generateAndApplyRealityKeypair,
   nodeToFormState,
   parseOptionalNodePort,
-  parseRelaySlotPortsInput,
   sendTelegramTestNotification,
   triggerBlobDownload,
   type NodeFormState
 } from "./nodesAuditHelpers";
 import { NodesPage } from "./NodesPage";
-import { UpstreamsPage } from "./UpstreamsPage";
-import { AddUpstreamModal } from "./UpstreamsSections";
-import { computeNextProfileSlot, NEW_PROFILE_VALUE } from "./upstreamsHelpers";
 import {
   buildCreateUserPayload,
   buildPatchUserPayload,
@@ -112,7 +106,6 @@ import {
   emptySubscriptionForm,
   emptyUserAccountForm,
   filterUsersAndSubscriptions,
-  resolveEgressRouteLabel,
   subscriptionToFormState,
   userAccountToFormState
 } from "./usersHelpers";
@@ -141,7 +134,6 @@ const SAMPLE_NODES: NodeDTO[] = [
   {
     id: 1,
     name: "relay-1",
-    role: "relay",
     agent_addr: "10.250.0.2:9223",
     public_ipv4: "198.51.100.10",
     public_ipv6: "2001:db8::10",
@@ -156,12 +148,10 @@ const SAMPLE_NODES: NodeDTO[] = [
     behind_sni_mux: false,
     direct_port: 443,
     transit_port: 8444,
-    relay_slot_ports: { "1": 8446 },
     reality_public_key: "pub-key-fixture-1",
     reality_short_id: "01020304",
     host_label_base: "Relay",
     client_transport: "xhttp",
-    target_exit_node_id: null,
     enabled: true,
     last_seen_at: "2026-05-01T12:00:00Z",
     last_xray_version: "25.3.6",
@@ -173,7 +163,6 @@ const SAMPLE_NODES: NodeDTO[] = [
   {
     id: 2,
     name: "exit-1",
-    role: "exit",
     agent_addr: "10.250.0.1:9223",
     public_ipv4: "203.0.113.20",
     public_ipv6: "2001:db8::20",
@@ -188,12 +177,10 @@ const SAMPLE_NODES: NodeDTO[] = [
     behind_sni_mux: true,
     direct_port: 8443,
     transit_port: 8444,
-    relay_slot_ports: {},
     reality_public_key: "pub-key-fixture-2",
     reality_short_id: "aabbccdd",
     host_label_base: "Exit",
     client_transport: "xhttp",
-    target_exit_node_id: null,
     enabled: true,
     last_seen_at: "2026-05-01T12:00:00Z",
     last_xray_version: "25.3.6",
@@ -201,58 +188,6 @@ const SAMPLE_NODES: NodeDTO[] = [
     last_error: "",
     created_at: "2026-04-01T00:00:00Z",
     updated_at: "2026-05-01T12:00:00Z"
-  }
-];
-
-const SAMPLE_SLOTS: SlotDTO[] = [
-  {
-    slot: 0,
-    mode: "direct",
-    active_upstream_id: null,
-    transit_uuid: "00000000-0000-0000-0000-000000000000",
-    label: "Direct (Server IP)",
-    updated_at: "2026-05-01T10:00:00Z",
-    upstreams: [],
-    history: []
-  },
-  {
-    slot: 1,
-    mode: "upstream",
-    active_upstream_id: 10,
-    transit_uuid: "11111111-1111-4111-8111-111111111111",
-    label: "NL Residential",
-    updated_at: "2026-05-01T10:00:00Z",
-    upstreams: [
-      {
-        id: 10,
-        slot: 1,
-        name: "NL Residential Exit",
-        protocol: "vless",
-        summary: {
-          protocol: "vless",
-          host: "198.51.100.44",
-          port: 443,
-          transport: "xhttp",
-          security: "reality"
-        },
-        last_probe_ok: true,
-        last_probe_rtt_ms: 42,
-        last_probe_egress_ip: "198.51.100.44",
-        last_probe_at: "2026-05-01T11:30:00Z",
-        last_probe_error: "",
-        created_at: "2026-04-20T00:00:00Z"
-      }
-    ],
-    history: [
-      {
-        id: 5,
-        slot: 1,
-        upstream_id: 10,
-        mode: "upstream",
-        applied_by: "admin",
-        applied_at: "2026-05-01T10:00:00Z"
-      }
-    ]
   }
 ];
 
@@ -281,7 +216,7 @@ const SAMPLE_SUBSCRIPTIONS: SubscriptionDTO[] = [
     user_display_name: "Alice Johnson",
     user_status: "active",
     name: "iphone",
-    xray_email: "alice-iphone@waygate.local",
+    xray_email: "alice-iphone@example.com",
     vless_uuid: "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee",
     sub_token: "token-7",
     sub_url: "https://sub.example.com/edge-sub/token-7",
@@ -291,8 +226,6 @@ const SAMPLE_SUBSCRIPTIONS: SubscriptionDTO[] = [
     traffic_reset_strategy: "month",
     last_reset_at: null,
     expire_at: "2026-06-01T00:00:00Z",
-    assigned_slot: 1,
-    allow_direct: false,
     chain_ids: [],
     chains: [],
     note: "Primary phone",
@@ -632,7 +565,6 @@ describe("DashboardPage (Executive Overview) & MonitoringPage", () => {
       {
         node_id: 1,
         name: "relay-1",
-        role: "relay",
         enabled: true,
         xray_up: true,
         active_users: 12,
@@ -715,9 +647,7 @@ describe("DashboardPage (Executive Overview) & MonitoringPage", () => {
           profile_update_hours: 12,
           sub_base_url: "https://sub.example.com",
           sub_base_url_placeholder: true,
-          sub_prefix: "edge-sub",
-          default_relay_label: "Relay",
-          default_exit_label: "Exit"
+          sub_prefix: "edge-sub"
         }}
       />
     );
@@ -747,9 +677,7 @@ describe("DashboardPage (Executive Overview) & MonitoringPage", () => {
           profile_update_hours: 12,
           sub_base_url: "",
           sub_base_url_placeholder: true,
-          sub_prefix: "edge-sub",
-          default_relay_label: "Relay",
-          default_exit_label: "Exit"
+          sub_prefix: "edge-sub"
         }}
       />
     );
@@ -878,7 +806,6 @@ describe("DashboardPage (Executive Overview) & MonitoringPage", () => {
         {
           node_id: 2,
           name: "exit-1",
-          role: "exit",
           enabled: true,
           xray_up: true,
           active_users: 8,
@@ -1075,13 +1002,12 @@ describe("DashboardPage (Executive Overview) & MonitoringPage", () => {
 });
 
 describe("UsersPage (1:N Users & Subscriptions) and DropdownMenu", () => {
-  it("renders By User view with expandable nested subscriptions, human egress labels, and action dropdown", () => {
+  it("renders By User view with expandable nested subscriptions, chains column, and action dropdown", () => {
     const html = renderToStaticMarkup(
       <UsersPage
         api={stubApi}
         initialUsers={SAMPLE_USERS}
         initialSubscriptions={SAMPLE_SUBSCRIPTIONS}
-        initialSlots={SAMPLE_SLOTS}
         initialExpandedUserIds={[1]}
       />
     );
@@ -1090,12 +1016,12 @@ describe("UsersPage (1:N Users & Subscriptions) and DropdownMenu", () => {
     expect(html).toContain("Alice Johnson");
     expect(html).toContain("1 / 2 active");
     expect(html).toContain("iphone");
-    expect(html).toContain("NL Residential");
-    expect(html).toContain("Relay only");
+    expect(html).toContain("None");
     expect(html).toContain("QR / Links");
     expect(html).toContain("Copy URL");
     expect(html).not.toContain("Slot 1");
     expect(html).not.toContain("allow_direct");
+    expect(html).not.toContain("Direct Exit");
 
     const dropdownHtml = renderToStaticMarkup(
       <DropdownMenu
@@ -1136,7 +1062,6 @@ describe("UsersPage (1:N Users & Subscriptions) and DropdownMenu", () => {
         api={stubApi}
         initialUsers={SAMPLE_USERS}
         initialSubscriptions={SAMPLE_SUBSCRIPTIONS}
-        initialSlots={SAMPLE_SLOTS}
         initialViewMode="all-subscriptions"
         initialUserModalOpen={true}
         initialLinksModal={{ subscription: SAMPLE_SUBSCRIPTIONS[0], data: subData }}
@@ -1146,8 +1071,9 @@ describe("UsersPage (1:N Users & Subscriptions) and DropdownMenu", () => {
     expect(allSubsHtml).toContain("Profile Name");
     expect(allSubsHtml).not.toContain("Device / Profile Name");
     expect(allSubsHtml).not.toContain("Device / Subscription");
-    expect(allSubsHtml).toContain("Egress Route");
-    expect(allSubsHtml).toContain("Direct Exit");
+    expect(allSubsHtml).toContain("Chains");
+    expect(allSubsHtml).not.toContain("Egress Route");
+    expect(allSubsHtml).not.toContain("Direct Exit");
     expect(allSubsHtml).toContain("Create first subscription");
     expect(allSubsHtml).toContain("VLESS");
     expect(allSubsHtml).toContain("Sing-box");
@@ -1156,9 +1082,6 @@ describe("UsersPage (1:N Users & Subscriptions) and DropdownMenu", () => {
     expect(allSubsHtml).toContain("JSON Info");
     expect(allSubsHtml).not.toContain("Slot 1");
     expect(allSubsHtml).not.toContain("Slot 0");
-
-    expect(resolveEgressRouteLabel(0, SAMPLE_SLOTS, (k) => k)).toBe("Direct (Server IP)");
-    expect(resolveEgressRouteLabel(1, SAMPLE_SLOTS, (k) => k)).toBe("NL Residential");
 
     const userForm = emptyUserAccountForm();
     userForm.username = "bob";
@@ -1177,8 +1100,6 @@ describe("UsersPage (1:N Users & Subscriptions) and DropdownMenu", () => {
         trafficLimitGiB: "10",
         trafficResetStrategy: "month",
         expireAt: "",
-        assignedSlot: "1",
-        allowDirect: true,
         chainIds: [],
         chainsTouched: false,
         note: ""
@@ -1194,8 +1115,6 @@ describe("UsersPage (1:N Users & Subscriptions) and DropdownMenu", () => {
         trafficLimitGiB: "2",
         trafficResetStrategy: "week",
         expireAt: "",
-        assignedSlot: "1",
-        allowDirect: false,
         chainIds: [],
         chainsTouched: false,
         note: "updated"
@@ -1213,7 +1132,6 @@ describe("UsersPage (1:N Users & Subscriptions) and DropdownMenu", () => {
         api={stubApi}
         initialUsers={SAMPLE_USERS}
         initialSubscriptions={SAMPLE_SUBSCRIPTIONS}
-        initialSlots={SAMPLE_SLOTS}
         initialLinksModal={{
           subscription: SAMPLE_SUBSCRIPTIONS[0],
           data: {
@@ -1227,30 +1145,7 @@ describe("UsersPage (1:N Users & Subscriptions) and DropdownMenu", () => {
   });
 });
 
-describe("UpstreamsPage & NodesPage", () => {
-  it("renders UpstreamsPage with slot labels, auto-profile modal, probe telemetry, and rollback", () => {
-    expect(computeNextProfileSlot([])).toBe(1);
-    expect(computeNextProfileSlot([SAMPLE_SLOTS[0]])).toBe(1);
-    expect(computeNextProfileSlot(SAMPLE_SLOTS)).toBe(2);
-    expect(computeNextProfileSlot([SAMPLE_SLOTS[0], { ...SAMPLE_SLOTS[1], slot: 4 }])).toBe(5);
-
-    const html = renderToStaticMarkup(
-      <UpstreamsPage api={stubApi} initialSlots={SAMPLE_SLOTS} initialAddModalOpen={true} />
-    );
-    expect(html).toContain("Direct (Server IP)");
-    expect(html).toContain("NL Residential");
-    expect(html).toContain("Rename");
-    expect(html).toContain("NL Residential Exit");
-    expect(html).toContain("42 ms");
-    expect(html).toContain("198.51.100.44");
-    expect(html).toContain("Rollback");
-    expect(html).toContain("+ Create new egress profile");
-    expect(html).toContain('id="wg-up-profile-name"');
-    expect(html).not.toContain("Egress Profile (&gt;= 1)");
-    expect(html).not.toContain("Slot 0");
-    expect(html).not.toContain("Slot 1");
-  });
-
+describe("NodesPage", () => {
   it("renders NodesPage with public_domain field, no Telegram/Backup/Audit, and handles REALITY keygen", async () => {
     const html = renderToStaticMarkup(
       <NodesPage
@@ -1276,11 +1171,9 @@ describe("UpstreamsPage & NodesPage", () => {
     expect(draft.public_domain).toBe("relay.example.com");
     draft.public_domain = "";
     draft.reality_dest = "";
-    draft.target_exit_node_id = "";
-    const patchPayload = buildNodePayload(draft, { "1": 8446 }, SAMPLE_NODES[0]);
+    const patchPayload = buildNodePayload(draft);
     expect(patchPayload.public_domain).toBe("");
     expect(patchPayload.reality_dest).toBe("");
-    expect(patchPayload.target_exit_node_id).toBeNull();
 
     const keygenApi = new WaygateApiClient({
       fetchImpl: () =>
@@ -1365,17 +1258,7 @@ describe("UpstreamsPage & NodesPage", () => {
   });
 
   it("sets autoComplete=new-password on #wg-node-privkey, clears plaintext key on cancel, localizes errors, and ignores stale in-flight keygen races", async () => {
-    const enT: TranslateFn = (key, vars) => translate("en", key, vars);
     const ruT: TranslateFn = (key, vars) => translate("ru", key, vars);
-
-    expect(parseRelaySlotPortsInput('{"1": 99999}', enT).error).toBe(
-      "Invalid port for route 1"
-    );
-    expect(parseRelaySlotPortsInput('{"1": 99999}', ruT).error).toBe(
-      "Некорректный порт для маршрута 1"
-    );
-    expect(parseRelaySlotPortsInput("[]", ruT).error).toBe("Некорректный JSON");
-
     const modalHtml = renderToStaticMarkup(
       <NodesPage api={stubApi} initialNodes={SAMPLE_NODES} initialModalOpen={true} />
     );
@@ -2085,7 +1968,6 @@ describe("M2 Sync: Universal Nodes, Gateways, Chains, Users/Subs & Inline Modal 
     ...SAMPLE_NODES[0],
     id: 3,
     name: "edge-node-3",
-    role: "node",
     agent_addr: "10.250.0.3:9223",
     public_ipv4: "198.51.100.30",
     public_ipv6: "2001:db8::30",
@@ -2104,7 +1986,6 @@ describe("M2 Sync: Universal Nodes, Gateways, Chains, Users/Subs & Inline Modal 
       egress_mode: "gateway",
       gateway_id: 1,
       enabled: true,
-      legacy_slot: null,
       hops: [
         {
           id: 100,
@@ -2128,30 +2009,11 @@ describe("M2 Sync: Universal Nodes, Gateways, Chains, Users/Subs & Inline Modal 
     }
   ];
 
-  it("supports Universal Nodes defaults, wg_ip, publish_ipv6, behind_sni_mux, port bounds, and localized role badges", () => {
-    const enT: TranslateFn = (key, vars) => translate("en", key, vars);
-    const ruT: TranslateFn = (key, vars) => translate("ru", key, vars);
-
+  it("supports Universal Nodes defaults, wg_ip, publish_ipv6, behind_sni_mux, and port bounds", () => {
     const fresh = emptyNodeForm();
-    expect(fresh.role).toBe("node");
     expect(fresh.publish_ipv6).toBe(false);
     expect(fresh.wg_ip).toBe("");
     expect(fresh.behind_sni_mux).toBe(false);
-
-    // Role formatting across EN/RU
-    expect(formatNodeRole("node", enT)).toBe("Node");
-    expect(formatNodeRole("node", ruT)).toBe("Узел");
-    expect(formatNodeRole("exit", enT)).toBe("Exit");
-    expect(formatNodeRole("relay", enT)).toBe("Relay");
-
-    // parseRelaySlotPortsInput strictly checks positive integer keys >= 1 and integer port values
-    expect(parseRelaySlotPortsInput('{"0": 8446}', enT).error).toContain("positive integer");
-    expect(parseRelaySlotPortsInput('{"abc": 8446}', enT).error).toContain("positive integer");
-    expect(parseRelaySlotPortsInput('{"1": true}', enT).error).toContain("Invalid port");
-    expect(parseRelaySlotPortsInput('{"1": 8446}', enT)).toEqual({
-      ports: { "1": 8446 },
-      error: null
-    });
 
     // Port parsing preserves explicit "0" (never silently drops to undefined via || undefined)
     expect(parseOptionalNodePort("")).toBeUndefined();
@@ -2165,7 +2027,6 @@ describe("M2 Sync: Universal Nodes, Gateways, Chains, Users/Subs & Inline Modal 
     createDraft.publish_ipv6 = true;
     createDraft.cover_tls_port = "0";
     const createPayload = buildNodePayload(createDraft);
-    expect(createPayload.role).toBe("node");
     expect(createPayload.wg_ip).toBe("10.250.0.9");
     expect(createPayload.publish_ipv6).toBe(true);
     expect(createPayload.behind_sni_mux).toBe(false);
@@ -2182,21 +2043,21 @@ describe("M2 Sync: Universal Nodes, Gateways, Chains, Users/Subs & Inline Modal 
     );
     expect(nodesHtml).toContain("wg: 10.250.0.3");
     expect(nodesHtml).toContain("IPv6 published");
-    expect(nodesHtml).toContain('data-value="node"');
     expect(nodesHtml).toContain('id="wg-node-wgip"');
     expect(nodesHtml).toContain('id="wg-node-publish-ipv6"');
     expect(nodesHtml).toContain('id="wg-node-sni-mux"');
     expect(nodesHtml).toContain('id="wg-node-enabled"');
+    expect(nodesHtml).not.toContain('id="wg-node-role"');
+    expect(nodesHtml).not.toContain('id="wg-node-slotports"');
     expect(nodesHtml).toMatch(/id="wg-node-dest"[^>]*required=""/i);
     expect(nodesHtml).not.toMatch(/id="wg-node-sni"[^>]*required=""/i);
     expect(nodesHtml).toMatch(/id="wg-node-direct"[^>]*min="1"[^>]*max="65535"/i);
 
-    // Localized node role badges on Dashboard, Monitoring, and IP Providers in RU
+    // Node rendering on Dashboard, Monitoring, and IP Providers in RU without legacy role labels
     const metricsNodes = [
       {
         node_id: 3,
         name: "edge-node-3",
-        role: "node" as const,
         enabled: true,
         xray_up: true,
         cpu_pct: 12,
@@ -2228,7 +2089,9 @@ describe("M2 Sync: Universal Nodes, Gateways, Chains, Users/Subs & Inline Modal 
         />
       </I18nProvider>
     );
-    expect(dashRu).toContain(">Узел<");
+    expect(dashRu).toContain("edge-node-3");
+    expect(dashRu).not.toContain(">Relay<");
+    expect(dashRu).not.toContain(">Exit<");
 
     const monRu = renderToStaticMarkup(
       <I18nProvider initialLang="ru">
@@ -2246,7 +2109,8 @@ describe("M2 Sync: Universal Nodes, Gateways, Chains, Users/Subs & Inline Modal 
         />
       </I18nProvider>
     );
-    expect(monRu).toContain(">Узел<");
+    expect(monRu).toContain("edge-node-3");
+    expect(monRu).not.toContain(">Relay<");
 
     const ipRu = renderToStaticMarkup(
       <I18nProvider initialLang="ru">
@@ -2260,7 +2124,8 @@ describe("M2 Sync: Universal Nodes, Gateways, Chains, Users/Subs & Inline Modal 
         />
       </I18nProvider>
     );
-    expect(ipRu).toContain("edge-node-3 (Узел)");
+    expect(ipRu).toContain("edge-node-3");
+    expect(ipRu).not.toContain("(Узел)");
   });
 
   it("renders GatewaysPage and ChainsPage with hop validation, gateway_id: null clearing, transit_uuid preservation, and probe card", () => {
@@ -2414,7 +2279,6 @@ describe("M2 Sync: Universal Nodes, Gateways, Chains, Users/Subs & Inline Modal 
         api={stubApi}
         initialUsers={SAMPLE_USERS}
         initialSubscriptions={[subWithChains]}
-        initialSlots={SAMPLE_SLOTS}
         initialChains={SAMPLE_CHAINS}
         initialViewMode="all-subscriptions"
         initialUserModalOpen={true}
@@ -2469,7 +2333,6 @@ describe("M2 Sync: Universal Nodes, Gateways, Chains, Users/Subs & Inline Modal 
           <UserAccountModal
             open={true}
             form={emptyUserAccountForm()}
-            slots={SAMPLE_SLOTS}
             chains={SAMPLE_CHAINS}
             saving={false}
             modalError="reserved username"
@@ -2485,31 +2348,10 @@ describe("M2 Sync: Universal Nodes, Gateways, Chains, Users/Subs & Inline Modal 
             open={true}
             form={emptySubscriptionForm(1)}
             users={SAMPLE_USERS}
-            slots={SAMPLE_SLOTS}
             chains={SAMPLE_CHAINS}
             saving={false}
             modalError="duplicate subscription"
             onChange={() => undefined}
-            onClose={() => undefined}
-            onSubmit={() => undefined}
-          />
-        </I18nProvider>
-      ),
-      renderToStaticMarkup(
-        <I18nProvider initialLang="en">
-          <AddUpstreamModal
-            open={true}
-            slots={SAMPLE_SLOTS}
-            targetProfile={NEW_PROFILE_VALUE}
-            profileName=""
-            upstreamName=""
-            rawConfig=""
-            submitting={false}
-            modalError="invalid upstream URI"
-            onTargetProfileChange={() => undefined}
-            onProfileNameChange={() => undefined}
-            onUpstreamNameChange={() => undefined}
-            onRawConfigChange={() => undefined}
             onClose={() => undefined}
             onSubmit={() => undefined}
           />
@@ -2590,36 +2432,8 @@ describe("M2 Sync: Universal Nodes, Gateways, Chains, Users/Subs & Inline Modal 
     for (const html of modalErrors) {
       expect(html).toContain('class="wg-banner wg-banner-error" role="alert"');
     }
-    expect(modalErrors[2]).toContain("socks://");
-    expect(modalErrors[2]).toContain("https://");
-  });
-
-  it("clears relay_slot_ports on node PATCH when empty while keeping create undefined (#112)", () => {
-    const emptyParsed = parseRelaySlotPortsInput("");
-    expect(emptyParsed).toEqual({ ports: undefined, error: null });
-
-    const createDraft = emptyNodeForm();
-    createDraft.name = "new-relay";
-    createDraft.role = "relay";
-    const createPayload = buildNodePayload(createDraft, emptyParsed.ports);
-    expect(createPayload.relay_slot_ports).toBeUndefined();
-
-    const editForm = nodeToFormState({
-      ...UNIVERSAL_NODE,
-      id: 42,
-      role: "relay",
-      relay_slot_ports: { "1": 8445 }
-    });
-    editForm.relay_slot_ports = "   ";
-    const clearedParsed = parseRelaySlotPortsInput(editForm.relay_slot_ports);
-    expect(clearedParsed).toEqual({ ports: undefined, error: null });
-    const patchCleared = buildNodePayload(editForm, clearedParsed.ports, UNIVERSAL_NODE);
-    expect(patchCleared.relay_slot_ports).toEqual({});
-
-    const explicitParsed = parseRelaySlotPortsInput('{"1": 8446}');
-    expect(explicitParsed).toEqual({ ports: { "1": 8446 }, error: null });
-    const patchExplicit = buildNodePayload(editForm, explicitParsed.ports, UNIVERSAL_NODE);
-    expect(patchExplicit.relay_slot_ports).toEqual({ "1": 8446 });
+    expect(modalErrors[4]).toContain("socks://");
+    expect(modalErrors[4]).toContain("https://");
   });
 
   it("enforces maxLength=512 on UsersModals note fields and preserves explicit chains on subscription PATCH (#112)", () => {
@@ -2628,7 +2442,6 @@ describe("M2 Sync: Universal Nodes, Gateways, Chains, Users/Subs & Inline Modal 
         <UserAccountModal
           open={true}
           form={emptyUserAccountForm()}
-          slots={[]}
           chains={[]}
           saving={false}
           onChange={() => undefined}
@@ -2646,7 +2459,6 @@ describe("M2 Sync: Universal Nodes, Gateways, Chains, Users/Subs & Inline Modal 
           open={true}
           form={emptySubscriptionForm(1)}
           users={[]}
-          slots={[]}
           chains={[]}
           saving={false}
           onChange={() => undefined}
@@ -2673,8 +2485,6 @@ describe("M2 Sync: Universal Nodes, Gateways, Chains, Users/Subs & Inline Modal 
       traffic_reset_strategy: "month",
       last_reset_at: null,
       expire_at: "2026-06-01T00:00:00Z",
-      assigned_slot: 2,
-      allow_direct: false,
       chain_ids: [10, 12],
       chains: [
         {
@@ -2690,45 +2500,21 @@ describe("M2 Sync: Universal Nodes, Gateways, Chains, Users/Subs & Inline Modal 
       updated_at: "2026-05-01T00:00:00Z"
     };
 
-    // Editing unrelated note leaves assigned_slot, allow_direct, and chain_ids undefined
+    // Editing unrelated note leaves chain_ids undefined
     const untouchedForm = subscriptionToFormState(subWithChains);
     const noteOnlyPatch = buildSubscriptionPatchPayload({
       ...untouchedForm,
       note: "updated note"
     });
-    expect(noteOnlyPatch.assigned_slot).toBeUndefined();
-    expect(noteOnlyPatch.allow_direct).toBeUndefined();
     expect(noteOnlyPatch.chain_ids).toBeUndefined();
     expect(noteOnlyPatch.note).toBe("updated note");
 
-    // Intentionally editing assignedSlot sends assigned_slot while omitting allow_direct
-    const slotEditedPatch = buildSubscriptionPatchPayload({
-      ...untouchedForm,
-      assignedSlot: "3",
-      assignedSlotTouched: true
-    });
-    expect(slotEditedPatch.assigned_slot).toBe(3);
-    expect(slotEditedPatch.allow_direct).toBeUndefined();
-    expect(slotEditedPatch.chain_ids).toBeUndefined();
-
-    // Intentionally editing allowDirect sends allow_direct while omitting assigned_slot
-    const directEditedPatch = buildSubscriptionPatchPayload({
-      ...untouchedForm,
-      allowDirect: true,
-      allowDirectTouched: true
-    });
-    expect(directEditedPatch.assigned_slot).toBeUndefined();
-    expect(directEditedPatch.allow_direct).toBe(true);
-    expect(directEditedPatch.chain_ids).toBeUndefined();
-
-    // Editing chainIds sends chain_ids while keeping untouched legacy fields undefined
+    // Editing chainIds sends chain_ids
     const chainsEditedPatch = buildSubscriptionPatchPayload({
       ...untouchedForm,
       chainIds: [10],
       chainsTouched: true
     });
-    expect(chainsEditedPatch.assigned_slot).toBeUndefined();
-    expect(chainsEditedPatch.allow_direct).toBeUndefined();
     expect(chainsEditedPatch.chain_ids).toEqual([10]);
   });
 
@@ -2780,8 +2566,6 @@ describe("M2 Sync: Universal Nodes, Gateways, Chains, Users/Subs & Inline Modal 
         traffic_reset_strategy: "month",
         last_reset_at: null,
         expire_at: null,
-        assigned_slot: 1,
-        allow_direct: true,
         chain_ids: [],
         chains: [],
         note: "ios",
@@ -2791,11 +2575,11 @@ describe("M2 Sync: Universal Nodes, Gateways, Chains, Users/Subs & Inline Modal 
       }
     ];
 
-    const filteredBySlot = filterUsersAndSubscriptions(users, subs, "", "all", "1");
-    expect(filteredBySlot.filteredUsers.map((u) => u.username)).toEqual(["alice"]);
-    expect(filteredBySlot.filteredSubscriptions).toHaveLength(1);
+    const filteredByStatus = filterUsersAndSubscriptions(users, subs, "", "active");
+    expect(filteredByStatus.filteredUsers.map((u) => u.username)).toEqual(["alice"]);
+    expect(filteredByStatus.filteredSubscriptions).toHaveLength(1);
 
-    const filteredBySearch = filterUsersAndSubscriptions(users, subs, "ios", "active", "all");
+    const filteredBySearch = filterUsersAndSubscriptions(users, subs, "ios", "active");
     expect(filteredBySearch.filteredUsers.map((u) => u.username)).toEqual(["alice"]);
 
     const patchUser = buildPatchUserPayload({
@@ -2812,7 +2596,6 @@ describe("M2 Sync: Universal Nodes, Gateways, Chains, Users/Subs & Inline Modal 
           api={stubApi}
           initialUsers={users}
           initialSubscriptions={subs}
-          initialSlots={[]}
           initialChains={[]}
           initialViewMode="all-subscriptions"
           initialSyncWarning="node-2 offline"

@@ -16,8 +16,6 @@
   "session_ttl_hours": 24,
   "secure_cookies": "auto",
   "trust_proxy_client": false,
-  "default_relay_label": "Relay",
-  "default_exit_label": "Exit",
   "telegram": {
     "enabled": false,
     "bot_token_file": "/etc/waygate/telegram.token",

@@ -14,7 +14,6 @@ func makeUniversalNode(t *testing.T, id int64, name, v4, v6 string) NodeConfig {
 	return NodeConfig{
 		ID:                id,
 		Name:              name,
-		Role:              RoleNode,
 		PublicIPv4:        v4,
 		PublicIPv6:        v6,
 		RealityMode:       RealityModeSelfSteal,
@@ -818,7 +817,6 @@ func TestGraphDisabledStagingNodeAndWG0OnlyDownstreamHop(t *testing.T) {
 	wgOnlyExit := NodeConfig{
 		ID:          2,
 		Name:        "wg-exit",
-		Role:        RoleNode,
 		WGIP:        "10.250.0.2",
 		TransitPort: 8444,
 		Enabled:     true,
@@ -828,7 +826,6 @@ func TestGraphDisabledStagingNodeAndWG0OnlyDownstreamHop(t *testing.T) {
 	disabledStaging := NodeConfig{
 		ID:      3,
 		Name:    "staging-disabled",
-		Role:    RoleNode,
 		Enabled: false,
 	}
 
@@ -836,7 +833,6 @@ func TestGraphDisabledStagingNodeAndWG0OnlyDownstreamHop(t *testing.T) {
 	unusedWG := NodeConfig{
 		ID:      4,
 		Name:    "unused-wg",
-		Role:    RoleNode,
 		WGIP:    "10.250.0.4",
 		Enabled: true,
 	}
@@ -954,38 +950,34 @@ func TestGraphRejectsReservedBindingEmailPrefixes(t *testing.T) {
 	}
 }
 
-func TestZeroChainRoleNodeAndMixedRoles(t *testing.T) {
-	t.Run("RoleNode and empty role at 0 chains match 1 disabled chain", func(t *testing.T) {
+func TestZeroChainUniversalNodes(t *testing.T) {
+	t.Run("universal nodes at 0 chains match 1 disabled chain", func(t *testing.T) {
 		nDual := makeUniversalNode(t, 1, "node-dual", "192.0.2.10", "2001:db8::10")
 		nWGOnly := NodeConfig{
 			ID:          2,
 			Name:        "node-wg0",
-			Role:        RoleNode,
 			WGIP:        "10.250.0.2",
 			TransitPort: 8444,
 			Enabled:     true,
 		}
-		nEmptyRole := NodeConfig{
+		nStagingWG := NodeConfig{
 			ID:      3,
-			Name:    "node-empty-role",
-			Role:    "",
+			Name:    "node-staging-wg",
 			WGIP:    "10.250.0.3",
 			Enabled: true,
 		}
 		nDisabledBad := NodeConfig{
 			ID:      4,
 			Name:    "node-disabled",
-			Role:    RoleNode,
 			WGIP:    "203.0.113.99", // invalid WGIP ignored when disabled
 			Enabled: false,
 		}
 
-		// Slotless 0-chain ClusterState: RoleNode must NOT require legacy Slots or public IPs.
 		zeroState := ClusterState{
-			Nodes: []NodeConfig{nDual, nWGOnly, nEmptyRole, nDisabledBad},
+			Nodes: []NodeConfig{nDual, nWGOnly, nStagingWG, nDisabledBad},
 		}
 		disabledChainState := ClusterState{
-			Nodes: []NodeConfig{nDual, nWGOnly, nEmptyRole, nDisabledBad},
+			Nodes: []NodeConfig{nDual, nWGOnly, nStagingWG, nDisabledBad},
 			Chains: []ChainConfig{
 				{
 					ID:         1,
@@ -997,7 +989,7 @@ func TestZeroChainRoleNodeAndMixedRoles(t *testing.T) {
 			},
 		}
 
-		for _, nodeName := range []string{"node-dual", "node-wg0", "node-empty-role", "node-disabled"} {
+		for _, nodeName := range []string{"node-dual", "node-wg0", "node-staging-wg", "node-disabled"} {
 			raw0, hash0, err := GenerateNodeConfig(zeroState, nodeName)
 			require.NoError(t, err, "0-chain GenerateNodeConfig(%s)", nodeName)
 			raw1, hash1, err := GenerateNodeConfig(disabledChainState, nodeName)
@@ -1011,11 +1003,10 @@ func TestZeroChainRoleNodeAndMixedRoles(t *testing.T) {
 		}
 	})
 
-	t.Run("invalid RoleNode WGIP or transport fails closed at 0 chains", func(t *testing.T) {
+	t.Run("invalid node WGIP or transport fails closed at 0 chains", func(t *testing.T) {
 		badWG := NodeConfig{
 			ID:      1,
 			Name:    "bad-wg",
-			Role:    RoleNode,
 			WGIP:    "203.0.113.5",
 			Enabled: true,
 		}
@@ -1023,61 +1014,5 @@ func TestZeroChainRoleNodeAndMixedRoles(t *testing.T) {
 		require.Error(t, err)
 		_, err = BuildInboundUsers(ClusterState{Nodes: []NodeConfig{badWG}}, "bad-wg")
 		require.Error(t, err)
-	})
-
-	t.Run("RoleRelay without RoleExit still fails closed at 0 chains", func(t *testing.T) {
-		relay := makeUniversalNode(t, 1, "relay-1", "192.0.2.20", "")
-		relay.Role = RoleRelay
-		node := makeUniversalNode(t, 2, "node-1", "198.51.100.20", "")
-		state := ClusterState{
-			Nodes: []NodeConfig{relay, node},
-			Slots: []EgressSlot{{Slot: 0, Mode: SlotModeDirect, TransitUUID: genUUID(t)}},
-		}
-		_, err := BuildNodeConfig(state, "relay-1")
-		require.Error(t, err)
-		assert.Contains(t, err.Error(), "no enabled exit node found")
-
-		// RoleNode in the same cluster succeeds cleanly.
-		cfg, err := BuildNodeConfig(state, "node-1")
-		require.NoError(t, err)
-		assert.Len(t, cfg.Inbounds, 1)
-		assert.Equal(t, "api", cfg.Inbounds[0].Tag)
-	})
-
-	t.Run("mixed RoleExit and RoleNode at 0 chains", func(t *testing.T) {
-		exitNode := makeUniversalNode(t, 1, "exit-1", "192.0.2.30", "")
-		exitNode.Role = RoleExit
-		universalNode := NodeConfig{
-			ID:          2,
-			Name:        "node-wg0",
-			Role:        RoleNode,
-			WGIP:        "10.250.0.5",
-			TransitPort: 8444,
-			Enabled:     true,
-		}
-		state := ClusterState{
-			Nodes: []NodeConfig{exitNode, universalNode},
-			Slots: []EgressSlot{{Slot: 0, Mode: SlotModeDirect, TransitUUID: genUUID(t)}},
-			Users: []UserEntry{{Username: "alice", VLESSUUID: genUUID(t), Status: UserStatusActive, AllowDirect: true}},
-		}
-
-		exitCfg, err := BuildNodeConfig(state, "exit-1")
-		require.NoError(t, err)
-		assert.Contains(t, inboundMap(exitCfg), "direct-v4")
-		assert.Contains(t, inboundMap(exitCfg), "transit-v4")
-
-		nodeCfg, err := BuildNodeConfig(state, "node-wg0")
-		require.NoError(t, err)
-		assert.Len(t, nodeCfg.Inbounds, 1)
-		assert.Equal(t, "api", nodeCfg.Inbounds[0].Tag)
-
-		exitIU, err := BuildInboundUsers(state, "exit-1")
-		require.NoError(t, err)
-		require.Len(t, exitIU, 1)
-		assert.Equal(t, "direct-v4", exitIU[0].Tag)
-
-		nodeIU, err := BuildInboundUsers(state, "node-wg0")
-		require.NoError(t, err)
-		assert.Empty(t, nodeIU)
 	})
 }

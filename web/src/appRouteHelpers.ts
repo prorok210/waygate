@@ -7,7 +7,6 @@ export type NavTab =
   | "nodes"
   | "gateways"
   | "chains"
-  | "upstreams"
   | "ip"
   | "audit"
   | "settings";
@@ -19,7 +18,6 @@ export const VALID_NAV_TABS = new Set<NavTab>([
   "nodes",
   "gateways",
   "chains",
-  "upstreams",
   "ip",
   "audit",
   "settings"

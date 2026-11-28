@@ -17,7 +17,6 @@ import {
   type ChainFormState,
   type ChainHopFormItem
 } from "./chainsHelpers";
-import { formatNodeRole } from "./nodesAuditHelpers";
 
 function formatEgressSummary(
   chain: ChainDTO,
@@ -91,8 +90,8 @@ export function ChainProbeResultCard({
               <tr>
                 <th>{t("chains.colRoute")}</th>
                 <th>{t("chains.hopFieldFamily")}</th>
-                <th>{t("upstreams.colTarget")}</th>
-                <th>{t("upstreams.colProbe")}</th>
+                <th>{t("chains.colTarget")}</th>
+                <th>{t("chains.colProbe")}</th>
               </tr>
             </thead>
             <tbody>
@@ -113,7 +112,7 @@ export function ChainProbeResultCard({
                       </span>
                     ) : hop.ok ? (
                       <span className="wg-badge wg-badge-ok">
-                        {t("upstreams.probeOk", { rtt: formatRtt(hop.rtt_ms) })}
+                        {t("chains.probeOk", { rtt: formatRtt(hop.rtt_ms) })}
                       </span>
                     ) : (
                       <div>
@@ -137,7 +136,7 @@ export function ChainProbeResultCard({
             <strong>{t("chains.probeGatewayLabel")}:</strong>
             {result.gateway_probe.ok ? (
               <span className="wg-badge wg-badge-ok">
-                {t("upstreams.probeOk", { rtt: formatRtt(result.gateway_probe.rtt_ms) })}
+                {t("chains.probeOk", { rtt: formatRtt(result.gateway_probe.rtt_ms) })}
                 {result.gateway_probe.egress_ip ? ` · ${result.gateway_probe.egress_ip}` : ""}
               </span>
             ) : (
@@ -177,11 +176,6 @@ function ChainRow({
           <span className={`wg-badge ${chain.enabled ? "wg-badge-ok" : "wg-badge-warn"}`}>
             {chain.enabled ? t("common.enabled") : t("common.disabled")}
           </span>
-          {chain.legacy_slot !== null ? (
-            <span className="wg-badge">
-              {t("chains.legacySlotBadge", { slot: chain.legacy_slot })}
-            </span>
-          ) : null}
         </div>
         {chain.label ? <div className="wg-small wg-muted">{chain.label}</div> : null}
       </td>
@@ -379,7 +373,7 @@ function ChainHopEditorRow({
               ...nodes.map((n) => ({
                 value: String(n.id),
                 label: n.name,
-                badge: n.enabled ? formatNodeRole(n.role, t) : t("common.disabled")
+                badge: n.enabled ? undefined : t("common.disabled")
               }))
             ]}
             onChange={(val) =>

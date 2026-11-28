@@ -302,8 +302,7 @@ func TestRotationManager_FullHappyPathAndDNSRollbackCapturedBeforeNodeMutation(t
 		nodes: map[int64]*NodeRecord{
 			1: {
 				ID:         1,
-				Name:       "relay-1",
-				Role:       "relay",
+				Name:       "node-1",
 				PublicIPv4: "192.0.2.10",
 				PublicIPv6: "2001:db8::10",
 				RealitySNI: "relay.example.com",

@@ -26,8 +26,8 @@
    - Unit-тесты + `-race`.
 
 2. **`w1-store-xray`** — `internal/store/**`, `internal/xray/**` *(выполнено)*
-   - SQLite WAL (`modernc.org/sqlite`) + версионированные миграции (`0001`–`0007`) + атомарный бэкап (`VACUUM INTO`) + CRUD-репозитории (admins, sessions, users/subscriptions 1:N, app_settings, nodes, external_gateways, chains/chain_hops/subscription_chains, legacy slots/upstreams, metrics, alerts, ip_checks, providers, rotations, audit).
-   - Нативный генератор Xray-конфигов (`node` + совместимость с `relay`/`exit`, `xhttp` и `vision`, `transit-v4/v6` и граф цепочек, `exit_sni_mux` + `acceptProxyProtocol`, `self_steal` + `external` SNI с полной валидацией, явная блокировка приватных CIDR/доменов без `geoip.dat`, loopback gRPC API `127.0.0.1:10085`).
+   - SQLite WAL (`modernc.org/sqlite`) + squashed-схема `0001_init.sql` (17 активных пользовательских таблиц + `schema_migrations`, после удаления legacy-таблиц/слотов в `#120`) + атомарный бэкап (`VACUUM INTO`) + CRUD-репозитории (admins, sessions, users/subscriptions 1:N, app_settings, nodes, external_gateways, chains/chain_hops/subscription_chains, metrics, alerts, ip_checks, providers, rotations, audit).
+   - Нативный генератор Xray-конфигов (универсальные узлы, `xhttp` и `vision`, `transit-v4/v6` и граф цепочек, `exit_sni_mux` + `acceptProxyProtocol`, `self_steal` + `external` SNI с полной валидацией, явная блокировка приватных CIDR/доменов без `geoip.dat`, loopback gRPC API `127.0.0.1:10085`).
    - Unit-тесты + `-race` (проверка fail-closed маршрутизации, запрета `blackhole` в подписках, валидации `external` dest, миграций и CRUD).
 
 3. **`w1-sub-formats`** — `internal/sub/**` *(выполнено)*
@@ -37,7 +37,7 @@
    - Unit-тесты всех форматов и security-границ.
 
 4. **`w1-agent`** — `internal/agent/**`, `cmd/waygate-agent/**` *(выполнено)*
-   - mTLS HTTP-сервер на `wg0`/loopback (TLS 1.3, `RequireAndVerifyClientCert`, `--role node|exit|relay`, по умолчанию `node`).
+   - mTLS HTTP-сервер на `wg0`/loopback (TLS 1.3, `RequireAndVerifyClientCert`, `--role node` после `#120`).
    - Менеджер `xray`: `xray run -test`, атомарная подмена конфига, автооткат на `xray-last-good.json` (fallback `last-good.json`, если `xray_last_good_path` не задан), клиент к Xray gRPC (`HandlerService` live add/remove users + `StatsService` трафик) с mockable интерфейсом для unit-тестов.
    - Сборщик системных метрик из `/proc` и `/sys` (CPU %, RAM, Net Rx/Tx, Disk, LoadAvg, Uptime) с unit-тестами на фикстурах `/proc`.
    - On-demand upstream prober и межузловой transit prober (`POST /agent/v1/probe/transit`) в изолированном режиме.
@@ -48,15 +48,15 @@
 
 ---
 
-## Фаза 2 — Безопасная авторизация, TypeScript Web UI, Мониторинг, Telegram и Upstreams *(выполнено — локально и в Playwright E2E)*
+## Фаза 2 — Безопасная авторизация, TypeScript Web UI, Мониторинг, Telegram и Шлюзы *(выполнено — локально и в Playwright E2E)*
 
-**Цель:** полноценный единый приватный Web UI (`go:embed`) со всеми повседневными операциями + системный мониторинг и Telegram-алерты + управление `exit`-upstreams.
+**Цель:** полноценный единый приватный Web UI (`go:embed`) со всеми повседневными операциями + системный мониторинг и Telegram-алерты + управление внешними шлюзами (`external_gateways`).
 
 ### Параллельные workstreams
 
 1. **`w2-auth-api`** — `internal/auth/**`, `internal/server/**`, `docs/openapi.yaml` *(выполнено)*
    - Argon2id пароли, сессии в SQLite (SHA-256 токены, `HttpOnly`/`SameSite=Strict`), CSRF-защита, rate-limiter логина, TOTP 2FA (RFC 6238 + recovery-коды), управление администраторами, runtime `app_settings`, аудит-лог.
-   - Полный Admin REST API `/api/v1/*` (63 пути в `docs/openapi.yaml` с контрактными тестами `kin-openapi` и проверкой типов `openapi-typescript`).
+   - Полный Admin REST API `/api/v1/*` (56 путей в `docs/openapi.yaml` после `#120` с контрактными тестами `kin-openapi` и проверкой типов `openapi-typescript`).
    - Интеграция `web.DistFS` (`go:embed`) на Admin listener (`127.0.0.1:8090`).
 
 2. **`w2-metrics-notify`** — `internal/metrics/**`, `internal/notify/**` *(выполнено)*
@@ -64,16 +64,16 @@
    - Движок пороговых алертов (CPU, RAM, сеть, диск, `node_down`, `xray_down`, `transit_down`, `ip_unhealthy`, `cert_expiry_days`) с `duration_sec`, дедупликацией и `muted_until`.
    - Telegram-бот (корректный парсинг Unix timestamp `int64`, алерты firing/resolved, read-only команды `/start`, `/help`, `/status`, `/nodes`, `/alerts`).
 
-3. **`w2-upstreams`** — `internal/upstream/**` *(выполнено)*
+3. **`w2-upstreams`** — `internal/upstream/**` *(выполнено; после `#120` используется только для External Gateways)*
    - Парсер и fail-closed валидатор URI (`vless://`, `vmess://`, `trojan://`, `ss://`, `socks5://`, `http://`) и WireGuard-конфига (запрет loopback/private/вложенных цепочек).
-   - Оркестрация live-пробы через агент, атомарное переключение и откат.
+   - Сборка Xray outbound и live-проба внешних шлюзов через агент.
 
 4. **`w2-web-ui`** — `web/**` *(выполнено)*
    - Чистый, быстрый TypeScript SPA (React + TypeScript + Vite) с тёмной/светлой темой, адаптивной версткой (EN/RU), без тяжёлых внешних runtime-зависимостей (`react`, `react-dom`):
      - Login + TOTP 2FA + настройка 2FA;
      - **Dashboard / Мониторинг:** карточки узлов + графики CPU / RAM / Network Rx-Tx / Disk (`1h`/`6h`/`24h`/`7d`) + активные алерты и редактирование порогов;
      - **Пользователи и подписки:** модель 1:N, быстрое создание/продление/лимит/отключение, мгновенная копия ссылки + QR-код + превью форматов;
-     - **Шлюзы / Цепочки / Upstreams:** управление внешними шлюзами, визуальный конструктор цепочек и compat-вкладка слотов;
+     - **Шлюзы / Цепочки:** управление внешними шлюзами и визуальный конструктор многохоповых цепочек;
      - **Узлы, Настройки и Аудит:** статус узлов, версия Xray, принудительный sync/restart, настройки страницы подписок/Telegram/админов/бэкапов, журнал действий.
    - Unit/component тесты (`vitest`) + `tsc --noEmit` + `vite build` + Playwright Chromium E2E (`web/e2e/waygate.spec.ts`, 15 сценариев против собранного `bin/waygated`).
 
@@ -99,10 +99,10 @@
 
 ## Фаза 4 — Универсальные узлы, многозвенные цепочки и дальнейшие шаги
 
-1. **Универсальные узлы, внешние шлюзы и многозвенные цепочки (`docs/CHAINS_ARCHITECTURE.md`, фазы 1–2)** *(выполнено в репозитории)*
-   - Миграция `0007_universal_nodes_and_chains.sql` (`role = 'node'`, `publish_ipv6`, `wg_ip`, `external_gateways`, `chains`, `chain_hops`, `subscription_chains`) с сохранением compat-слоя Phase 1.
+1. **Универсальные узлы, внешние шлюзы и многозвенные цепочки (`docs/CHAINS_ARCHITECTURE.md`)** *(выполнено в репозитории)*
+   - Единая squashed-миграция `0001_init.sql` (`publish_ipv6`, `wg_ip`, `external_gateways`, `chains`, `chain_hops`, `subscription_chains`).
    - Графовый генератор `internal/xray/chains.go` (`1..4` хопа, `transit_family`: `ipv4`/`ipv6`/`wg0`, реверсный топологический порядок reconcile, учёт `#c<chainID>` строго на `hop_order = 0`).
-   - API `/api/v1/gateways*`, `/api/v1/chains*` (+ compat `/api/v1/slots*`), UI (`GatewaysPage.tsx`, `ChainsPage.tsx`) и Playwright E2E.
-2. **Оставшиеся задачи (дальнейшие шаги):**
-   - **Фаза 3 из [`docs/CHAINS_ARCHITECTURE.md`](CHAINS_ARCHITECTURE.md):** удаление compat-слоя `/api/v1/slots*` и legacy-таблиц/колонок (`upstreams`, `egress_slots`, `upstream_history`, `nodes.target_exit_node_id`, `nodes.relay_slot_ports_json`, `subscriptions.assigned_slot`, `subscriptions.allow_direct`) в отдельной очищающей миграции.
+   - API `/api/v1/gateways*`, `/api/v1/chains*`, UI (`GatewaysPage.tsx`, `ChainsPage.tsx`) и Playwright E2E.
+2. **Зачистка legacy и дальнейшие шаги:**
+   - **Удаление legacy и сквош миграций (`#120`):** *(выполнено в репозитории)* удалены роли узлов, legacy-слоты/upstreams, `Direct Exit` compat-слой, а миграции объединены в `0001_init.sql`.
    - **Внешний деплой и runtime-проверка на 2-VM стенде:** публикация роли в `prorok210/vpn-stack` и сквозная проверка с реальным `systemd`, бинарником `xray` + gRPC, `/proc`/`/sys`, `wg0`, `sni_mux :443` и живыми внешними API.

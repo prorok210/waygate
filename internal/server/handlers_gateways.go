@@ -346,9 +346,9 @@ func writeGatewayError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusNotFound, "not_found", "gateway not found")
 	case errors.Is(err, store.ErrConflict):
 		writeError(w, http.StatusConflict, "conflict", "gateway conflict")
-	case errors.Is(err, ErrChainRevertFailed), errors.Is(err, upstream.ErrRevertFailed):
+	case errors.Is(err, ErrChainRevertFailed):
 		writeError(w, http.StatusBadGateway, "reconcile_failed", "cluster reconcile failed and rollback failed")
-	case errors.Is(err, ErrChainReconcileFailed), errors.Is(err, upstream.ErrReconcileFailed):
+	case errors.Is(err, ErrChainReconcileFailed):
 		writeError(w, http.StatusBadGateway, "reconcile_failed", "cluster reconcile failed")
 	case isUpstreamValidationError(err):
 		writeUpstreamError(w, err)
@@ -363,13 +363,60 @@ func writeGatewayProbeError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusNotFound, "not_found", "gateway or node not found")
 	case errors.Is(err, clustersync.ErrNodeDisabled):
 		writeError(w, http.StatusConflict, "conflict", "selected probe node is disabled")
-	case errors.Is(err, clustersync.ErrNoEnabledExitNode):
+	case errors.Is(err, clustersync.ErrNoEnabledNode):
 		writeError(w, http.StatusConflict, "conflict", "no enabled node available for probing")
 	case isUpstreamValidationError(err):
 		writeUpstreamError(w, err)
 	default:
 		writeError(w, http.StatusBadGateway, "bad_gateway", "gateway probe failed")
 	}
+}
+
+func resolveUpstreamName(reqName string, parsed *upstream.ParsedUpstream) (string, error) {
+	name := strings.TrimSpace(reqName)
+	if name == "" {
+		name = parsed.Name
+	}
+	if name == "" {
+		name = parsed.Protocol + "-" + parsed.Summary.Host
+	}
+	if utf8.RuneCountInString(name) > upstream.MaxNameRunes || hasControlChars(name) {
+		return "", errors.New("invalid upstream name")
+	}
+	return name, nil
+}
+
+type errorHTTPMapping struct {
+	target error
+	status int
+	code   string
+	msg    string
+}
+
+var upstreamErrorMappings = []errorHTTPMapping{
+	{upstream.ErrNotFound, http.StatusNotFound, "not_found", "gateway not found"},
+	{store.ErrNotFound, http.StatusNotFound, "not_found", "gateway not found"},
+	{upstream.ErrUnsupportedProtocol, http.StatusBadRequest, "bad_request", "unsupported upstream protocol"},
+	{upstream.ErrForbiddenAddress, http.StatusBadRequest, "bad_request", "upstream target address is forbidden"},
+	{upstream.ErrClusterIPForbidden, http.StatusBadRequest, "bad_request", "upstream target cannot point to a cluster node IP"},
+	{upstream.ErrNestedProxyChain, http.StatusBadRequest, "bad_request", "nested proxy chains are forbidden"},
+	{upstream.ErrInsecureTLS, http.StatusBadRequest, "bad_request", "insecure TLS certificate verification bypass is forbidden"},
+	{upstream.ErrInvalidCredentials, http.StatusBadRequest, "bad_request", "invalid upstream credentials"},
+	{upstream.ErrInvalidPort, http.StatusBadRequest, "bad_request", "invalid upstream port"},
+	{upstream.ErrInvalidTag, http.StatusBadRequest, "bad_request", "invalid upstream tag"},
+	{upstream.ErrInvalidConfig, http.StatusBadRequest, "bad_request", "invalid upstream configuration"},
+	{store.ErrInvalidInput, http.StatusBadRequest, "bad_request", "invalid upstream configuration"},
+	{upstream.ErrProbeFailed, http.StatusConflict, "conflict", "upstream probe failed"},
+}
+
+func writeUpstreamError(w http.ResponseWriter, err error) {
+	for _, m := range upstreamErrorMappings {
+		if errors.Is(err, m.target) {
+			writeError(w, m.status, m.code, m.msg)
+			return
+		}
+	}
+	writeError(w, http.StatusInternalServerError, "internal_error", "upstream operation failed")
 }
 
 func isUpstreamValidationError(err error) bool {

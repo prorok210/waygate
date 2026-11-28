@@ -49,7 +49,7 @@ export const ALERT_METRIC_LABELS: Record<AlertMetric, string> = {
   load1: "Load 1m",
   node_down: "Node Unreachable",
   xray_down: "Proxy Engine Down",
-  transit_down: "Relay Transit Down",
+  transit_down: "Chain Transit Down",
   ip_unhealthy: "IP Unhealthy",
   cert_expiry_days: "Certificate Expiry (days)"
 };

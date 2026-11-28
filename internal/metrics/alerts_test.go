@@ -682,8 +682,8 @@ func TestCollectorAutoResolvesAlertWhenNodeDisabled(t *testing.T) {
 	now := time.Date(2026, 11, 26, 13, 0, 0, 0, time.UTC)
 	fetcher := &fakeFetcher{
 		nodes: []NodeTarget{
-			{ID: 1, Name: "exit-1", Role: "exit", Enabled: true},
-			{ID: 2, Name: "relay-1", Role: "relay", Enabled: true},
+			{ID: 1, Name: "node-1", Enabled: true},
+			{ID: 2, Name: "node-2", Enabled: true},
 		},
 		fetchFn: func(_ context.Context, node NodeTarget) (NodeSnapshot, error) {
 			if node.ID == 2 {

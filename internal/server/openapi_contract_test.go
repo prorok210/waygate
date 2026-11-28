@@ -30,7 +30,6 @@ import (
 	"github.com/prorok210/waygate/internal/ipmgmt"
 	"github.com/prorok210/waygate/internal/store"
 	"github.com/prorok210/waygate/internal/upstream"
-	"github.com/prorok210/waygate/internal/xray"
 )
 
 var registerOpenAPIBodyDecodersOnce sync.Once
@@ -113,7 +112,7 @@ func TestOpenAPISpecValidAndRouteParity(t *testing.T) {
 	allMethods := []string{http.MethodGet, http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete}
 
 	for tmplPath, pathItem := range doc.Paths.Map() {
-		concretePath := strings.NewReplacer("{id}", "999999", "{slot}", "1").Replace(tmplPath)
+		concretePath := strings.NewReplacer("{id}", "999999").Replace(tmplPath)
 		ops := pathItem.Operations()
 
 		for _, method := range allMethods {
@@ -290,9 +289,6 @@ func TestOpenAPIContractAllAdminResources(t *testing.T) {
 	t.Run("MetricsAndAlerts", func(t *testing.T) {
 		testOpenAPIMetricsAndAlerts(t, h)
 	})
-	t.Run("SlotsAndUpstreams", func(t *testing.T) {
-		testOpenAPISlotsAndUpstreams(t, h)
-	})
 	t.Run("GatewaysAndChains", func(t *testing.T) {
 		testOpenAPIGatewaysAndChains(t, h)
 	})
@@ -447,63 +443,59 @@ func testOpenAPINodes(t *testing.T, h *contractHarness) {
 	var kp RealityKeypairDTO
 	require.NoError(t, json.Unmarshal(kgRec.Body.Bytes(), &kp))
 
-	// POST /api/v1/nodes (exit + relay)
-	exitRec := h.do(env, http.MethodPost, "/api/v1/nodes", map[string]any{
-		"name":                "contract-exit-1",
-		"role":                "exit",
+	// POST /api/v1/nodes (universal nodes)
+	node1Rec := h.do(env, http.MethodPost, "/api/v1/nodes", map[string]any{
+		"name":                "contract-node-1",
 		"agent_addr":          "10.250.0.10:9223",
 		"public_ipv4":         "198.51.100.10",
 		"public_ipv6":         "2001:db8::10",
-		"public_domain":       "exit.example.com",
+		"public_domain":       "edge1.example.com",
 		"reality_mode":        "self_steal",
-		"reality_sni":         "exit.example.com",
+		"reality_sni":         "edge1.example.com",
 		"cover_tls_port":      9443,
 		"exit_sni_mux":        true,
 		"reality_private_key": kp.PrivateKey,
 		"reality_public_key":  kp.PublicKey,
 		"reality_short_id":    kp.ShortID,
-		"host_label_base":     "Exit",
+		"host_label_base":     "Edge",
 		"client_transport":    "xhttp",
 		"enabled":             true,
 	}, sess, http.StatusCreated)
-	var exitNode NodeDTO
-	require.NoError(t, json.Unmarshal(exitRec.Body.Bytes(), &exitNode))
-	assert.Equal(t, "exit.example.com", exitNode.PublicDomain)
+	var node1 NodeDTO
+	require.NoError(t, json.Unmarshal(node1Rec.Body.Bytes(), &node1))
+	assert.Equal(t, "edge1.example.com", node1.PublicDomain)
 
-	relayRec := h.do(env, http.MethodPost, "/api/v1/nodes", map[string]any{
-		"name":                "contract-relay-1",
-		"role":                "relay",
-		"agent_addr":          "10.250.0.11:9223",
-		"public_ipv4":         "203.0.113.11",
-		"relay_slot_ports":    map[string]int{"1": 8445},
-		"client_transport":    "vision",
-		"target_exit_node_id": exitNode.ID,
-		"enabled":             true,
+	node2Rec := h.do(env, http.MethodPost, "/api/v1/nodes", map[string]any{
+		"name":             "contract-node-2",
+		"agent_addr":       "10.250.0.11:9223",
+		"public_ipv4":      "203.0.113.11",
+		"client_transport": "vision",
+		"enabled":          true,
 	}, sess, http.StatusCreated)
-	var relayNode NodeDTO
-	require.NoError(t, json.Unmarshal(relayRec.Body.Bytes(), &relayNode))
+	var node2 NodeDTO
+	require.NoError(t, json.Unmarshal(node2Rec.Body.Bytes(), &node2))
 
 	// GET /api/v1/nodes
 	h.do(env, http.MethodGet, "/api/v1/nodes", nil, sess, http.StatusOK)
-	h.do(env, http.MethodGet, "/api/v1/nodes?role=relay&enabled=true", nil, sess, http.StatusOK)
+	h.do(env, http.MethodGet, "/api/v1/nodes?enabled=true", nil, sess, http.StatusOK)
 
 	// PATCH /api/v1/nodes/{id}
-	relayIDStr := strconv.FormatInt(relayNode.ID, 10)
-	h.do(env, http.MethodPatch, "/api/v1/nodes/"+relayIDStr, map[string]any{
-		"public_domain":       "relay.example.com",
-		"host_label_base":     "Relay-Updated",
-		"target_exit_node_id": nil,
+	node2IDStr := strconv.FormatInt(node2.ID, 10)
+	h.do(env, http.MethodPatch, "/api/v1/nodes/"+node2IDStr, map[string]any{
+		"public_domain":   "edge2.example.com",
+		"host_label_base": "Edge-Updated",
 	}, sess, http.StatusOK)
 
 	// POST /api/v1/nodes/{id}/sync & /restart
-	nc.EXPECT().SyncNode(mock.Anything, relayNode.ID).Return("sha256:contract123", nil).Once()
-	h.do(env, http.MethodPost, "/api/v1/nodes/"+relayIDStr+"/sync", nil, sess, http.StatusOK)
+	nc.EXPECT().SyncNode(mock.Anything, node2.ID).Return("sha256:contract123", nil).Once()
+	h.do(env, http.MethodPost, "/api/v1/nodes/"+node2IDStr+"/sync", nil, sess, http.StatusOK)
 
-	nc.EXPECT().RestartNode(mock.Anything, relayNode.ID).Return("25.1.1", nil).Once()
-	h.do(env, http.MethodPost, "/api/v1/nodes/"+relayIDStr+"/restart", nil, sess, http.StatusOK)
+	nc.EXPECT().RestartNode(mock.Anything, node2.ID).Return("25.1.1", nil).Once()
+	h.do(env, http.MethodPost, "/api/v1/nodes/"+node2IDStr+"/restart", nil, sess, http.StatusOK)
 
 	// DELETE /api/v1/nodes/{id}
-	h.do(env, http.MethodDelete, "/api/v1/nodes/"+relayIDStr, nil, sess, http.StatusOK)
+	h.do(env, http.MethodDelete, "/api/v1/nodes/"+node2IDStr, nil, sess, http.StatusOK)
+	h.do(env, http.MethodDelete, "/api/v1/nodes/"+strconv.FormatInt(node1.ID, 10), nil, sess, http.StatusOK)
 }
 
 func testOpenAPIUsersAndSubscriptions(t *testing.T, h *contractHarness) {
@@ -524,8 +516,6 @@ func testOpenAPIUsersAndSubscriptions(t *testing.T, h *contractHarness) {
 			"traffic_limit_bytes":    1073741824,
 			"traffic_reset_strategy": "month",
 			"expire_at":              "2027-01-01T00:00:00Z",
-			"assigned_slot":          1,
-			"allow_direct":           true,
 			"note":                   "initial device",
 		},
 	}, sess, http.StatusCreated)
@@ -554,8 +544,6 @@ func testOpenAPIUsersAndSubscriptions(t *testing.T, h *contractHarness) {
 		"traffic_limit_bytes":    2147483648,
 		"traffic_reset_strategy": "week",
 		"expire_at":              "2027-02-01T00:00:00Z",
-		"assigned_slot":          0,
-		"allow_direct":           true,
 		"note":                   "second device",
 	}, sess, http.StatusCreated)
 	var subDTO SubscriptionDTO
@@ -563,7 +551,7 @@ func testOpenAPIUsersAndSubscriptions(t *testing.T, h *contractHarness) {
 	sidStr := strconv.FormatInt(subDTO.ID, 10)
 
 	// GET /api/v1/subscriptions
-	h.do(env, http.MethodGet, "/api/v1/subscriptions?user_id="+uidStr+"&status=active&slot=0", nil, sess, http.StatusOK)
+	h.do(env, http.MethodGet, "/api/v1/subscriptions?user_id="+uidStr+"&status=active", nil, sess, http.StatusOK)
 
 	// GET /api/v1/subscriptions/{id}
 	h.do(env, http.MethodGet, "/api/v1/subscriptions/"+sidStr, nil, sess, http.StatusOK)
@@ -626,8 +614,7 @@ func testOpenAPIMetricsAndAlerts(t *testing.T, h *contractHarness) {
 	ctx := context.Background()
 
 	node := &store.Node{
-		Name:       "metrics-exit",
-		Role:       xray.RoleExit,
+		Name:       "metrics-node",
 		AgentAddr:  "10.250.0.20:9223",
 		PublicIPv4: "198.51.100.20",
 		Enabled:    true,
@@ -693,108 +680,6 @@ func testOpenAPIMetricsAndAlerts(t *testing.T, h *contractHarness) {
 	h.do(env, http.MethodDelete, "/api/v1/alerts/rules/"+ruleIDStr, nil, sess, http.StatusOK)
 }
 
-func testOpenAPISlotsAndUpstreams(t *testing.T, h *contractHarness) {
-	t.Helper()
-	env := newTestEnv(t)
-	sess := env.fastLogin(t)
-	ctx := context.Background()
-
-	// POST /api/v1/slots/{slot}/upstreams (default DB path without UpstreamService)
-	rawVLESS := "vless://11111111-2222-4333-8444-555555555555@203.0.113.55:443?type=tcp&security=tls&sni=up.example.com#Contract-EU"
-	upRec := h.do(env, http.MethodPost, "/api/v1/slots/1/upstreams", map[string]any{
-		"name":       "Contract-EU",
-		"raw_config": rawVLESS,
-	}, sess, http.StatusCreated)
-	var up UpstreamDTO
-	require.NoError(t, json.Unmarshal(upRec.Body.Bytes(), &up))
-	upIDStr := strconv.FormatInt(up.ID, 10)
-
-	// Wire generated MockUpstreamService for probe, apply, rollback, and delete.
-	mockUp := NewMockUpstreamService(t)
-	env.srv.upstreams = mockUp
-
-	now := env.currentTime()
-	mockUp.EXPECT().ProbeUpstream(mock.Anything, 1, up.ID, "https://probe.example.com/generate_204").
-		RunAndReturn(func(callCtx context.Context, _ int, upstreamID int64, _ string) (upstream.ProbeResult, error) {
-			_ = env.st.UpdateUpstreamProbe(callCtx, upstreamID, true, 31, "198.51.100.77", now, "")
-			return upstream.ProbeResult{OK: true, RTTMs: 31, EgressIP: "198.51.100.77", ProbedAt: now}, nil
-		}).Once()
-
-	// POST /api/v1/slots/{slot}/upstreams/{id}/probe
-	h.do(env, http.MethodPost, "/api/v1/slots/1/upstreams/"+upIDStr+"/probe", map[string]any{
-		"probe_url": "https://probe.example.com/generate_204",
-	}, sess, http.StatusOK)
-
-	// POST /api/v1/slots/{slot}/apply
-	mockUp.EXPECT().ApplyUpstream(mock.Anything, "admin", 1, up.ID, mock.Anything).
-		RunAndReturn(func(callCtx context.Context, actor string, slot int, upstreamID int64, opts upstream.ApplyOptions) (*store.EgressSlot, error) {
-			es, err := env.st.GetEgressSlot(callCtx, slot)
-			if err != nil {
-				return nil, err
-			}
-			es.Mode = upstream.SlotModeUpstream
-			es.ActiveUpstreamID = &upstreamID
-			if opts.Label != nil {
-				es.Label = *opts.Label
-			}
-			if err := env.st.UpsertEgressSlot(callCtx, es); err != nil {
-				return nil, err
-			}
-			_ = env.st.AppendUpstreamHistory(callCtx, &store.UpstreamHistory{
-				Slot:       slot,
-				UpstreamID: &upstreamID,
-				Mode:       es.Mode,
-				AppliedBy:  actor,
-			})
-			return es, nil
-		}).Once()
-	h.do(env, http.MethodPost, "/api/v1/slots/1/apply", map[string]any{
-		"mode":        "upstream",
-		"upstream_id": up.ID,
-		"label":       "EU Exit",
-	}, sess, http.StatusOK)
-
-	// DELETE /api/v1/slots/{slot}/upstreams/{id} returns 409 conflict while active.
-	h.do(env, http.MethodDelete, "/api/v1/slots/1/upstreams/"+upIDStr, nil, sess, http.StatusConflict)
-
-	// GET /api/v1/slots
-	h.do(env, http.MethodGet, "/api/v1/slots", nil, sess, http.StatusOK)
-
-	// PATCH /api/v1/slots/{slot}
-	h.do(env, http.MethodPatch, "/api/v1/slots/1", map[string]any{
-		"label": "DE Residential",
-	}, sess, http.StatusOK)
-
-	// POST /api/v1/slots/{slot}/rollback
-	mockUp.EXPECT().RollbackSlot(mock.Anything, "admin", 1).
-		RunAndReturn(func(callCtx context.Context, actor string, slot int) (*store.EgressSlot, error) {
-			es, err := env.st.GetEgressSlot(callCtx, slot)
-			if err != nil {
-				return nil, err
-			}
-			es.Mode = upstream.SlotModeBlackhole
-			es.ActiveUpstreamID = nil
-			if err := env.st.UpsertEgressSlot(callCtx, es); err != nil {
-				return nil, err
-			}
-			_ = env.st.AppendUpstreamHistory(callCtx, &store.UpstreamHistory{
-				Slot:      slot,
-				Mode:      es.Mode,
-				AppliedBy: actor,
-			})
-			return es, nil
-		}).Once()
-	h.do(env, http.MethodPost, "/api/v1/slots/1/rollback", nil, sess, http.StatusOK)
-
-	// DELETE /api/v1/slots/{slot}/upstreams/{id}
-	mockUp.EXPECT().DeleteUpstream(mock.Anything, "admin", 1, up.ID).
-		RunAndReturn(func(callCtx context.Context, _ string, _ int, upstreamID int64) error {
-			return env.st.DeleteUpstream(callCtx, upstreamID)
-		}).Once()
-	h.do(env, http.MethodDelete, "/api/v1/slots/1/upstreams/"+upIDStr, nil, sess, http.StatusOK)
-	_ = ctx
-}
-
 func testOpenAPIIPProvidersAndRotations(t *testing.T, h *contractHarness) {
 	t.Helper()
 	reg := ipmgmt.NewRegistry()
@@ -832,8 +717,7 @@ func testOpenAPIIPProvidersAndRotations(t *testing.T, h *contractHarness) {
 	h.do(env, http.MethodDelete, "/api/v1/providers/"+strconv.FormatInt(pluginProv.ID, 10), nil, sess, http.StatusOK)
 
 	node := &store.Node{
-		Name:       "ip-exit-1",
-		Role:       xray.RoleExit,
+		Name:       "ip-node-1",
 		AgentAddr:  "10.250.0.30:9223",
 		PublicIPv4: "198.51.100.30",
 		Enabled:    true,
@@ -981,8 +865,6 @@ func testOpenAPIAdminsAndSettings(t *testing.T, h *contractHarness) {
 		"profile_update_hours": 24,
 		"sub_base_url":         "https://vpn.example.com",
 		"sub_prefix":           "/connect",
-		"default_relay_label":  "Edge",
-		"default_exit_label":   "Core",
 	}, sess, http.StatusOK)
 
 	// GET/PUT /api/v1/settings/telegram
@@ -1095,11 +977,9 @@ func testOpenAPIGatewaysAndChains(t *testing.T, h *contractHarness) {
 	}, sess, http.StatusCreated)
 	var n1 NodeDTO
 	require.NoError(t, json.Unmarshal(n1Rec.Body.Bytes(), &n1))
-	assert.Equal(t, xray.RoleNode, n1.Role)
 
 	n2Rec := h.do(env, http.MethodPost, "/api/v1/nodes", map[string]any{
 		"name":        "contract-u-2",
-		"role":        "node",
 		"agent_addr":  "10.250.0.42:9223",
 		"public_ipv4": "203.0.113.42",
 		"wg_ip":       "10.250.0.42",

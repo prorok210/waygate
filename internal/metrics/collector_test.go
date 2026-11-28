@@ -160,10 +160,10 @@ func TestCollectorCollectOnceConcurrencyTimeoutAndPipeline(t *testing.T) {
 
 	fetcher := &fakeFetcher{
 		nodes: []NodeTarget{
-			{ID: 1, Name: "exit-1", Role: "exit", Enabled: true},
-			{ID: 2, Name: "relay-1", Role: "relay", Enabled: true},
-			{ID: 3, Name: "relay-slow", Role: "relay", Enabled: true},
-			{ID: 4, Name: "relay-disabled", Role: "relay", Enabled: false},
+			{ID: 1, Name: "node-1", Enabled: true},
+			{ID: 2, Name: "node-2", Enabled: true},
+			{ID: 3, Name: "node-slow", Enabled: true},
+			{ID: 4, Name: "node-disabled", Enabled: false},
 		},
 		fetchFn: func(ctx context.Context, node NodeTarget) (NodeSnapshot, error) {
 			cur := active.Add(1)
@@ -264,8 +264,8 @@ func TestCollectorCollectOnceRunsTrafficHandlerOnZeroDeltas(t *testing.T) {
 		traffic := NewMockTrafficHandler(t)
 
 		nodes := []NodeTarget{
-			{ID: 1, Name: "exit-1", Role: "exit", Enabled: true},
-			{ID: 2, Name: "relay-1", Role: "relay", Enabled: true},
+			{ID: 1, Name: "node-1", Enabled: true},
+			{ID: 2, Name: "node-2", Enabled: true},
 		}
 		fetcher.EXPECT().ListNodes(mock.Anything).Return(nodes, nil).Once()
 		for _, n := range nodes {
@@ -330,7 +330,7 @@ func TestCollectorPruneRetentionAndRunShutdown(t *testing.T) {
 
 	var polls atomic.Int32
 	fetcher := &fakeFetcher{
-		nodes: []NodeTarget{{ID: 1, Name: "exit-1", Role: "exit", Enabled: true}},
+		nodes: []NodeTarget{{ID: 1, Name: "node-1", Enabled: true}},
 		fetchFn: func(_ context.Context, node NodeTarget) (NodeSnapshot, error) {
 			polls.Add(1)
 			return NodeSnapshot{NodeID: node.ID, NodeName: node.Name, Timestamp: getNow().Unix(), Reachable: true, XrayUp: true}, nil
@@ -417,8 +417,8 @@ func TestCollectorCollectOnceFlushesPartialTrafficOnShutdownCancel(t *testing.T)
 	node1Done := make(chan struct{})
 	fetcher := &fakeFetcher{
 		nodes: []NodeTarget{
-			{ID: 1, Name: "exit-1", Role: "exit", Enabled: true},
-			{ID: 2, Name: "relay-1", Role: "relay", Enabled: true},
+			{ID: 1, Name: "exit-1", Enabled: true},
+			{ID: 2, Name: "relay-1", Enabled: true},
 		},
 		fetchFn: func(fctx context.Context, node NodeTarget) (NodeSnapshot, error) {
 			if node.ID == 1 {

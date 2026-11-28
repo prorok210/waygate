@@ -33,7 +33,6 @@ type Session struct {
 type Node struct {
 	ID                   int64
 	Name                 string
-	Role                 string // "node" | "exit" | "relay"
 	AgentAddr            string
 	PublicIPv4           string
 	PublicIPv6           string
@@ -47,9 +46,7 @@ type Node struct {
 	ExitSNIMux           bool
 	DirectPort           int
 	TransitPort          int
-	RelaySlotPortsJSON   string
 	ClientTransport      string // "xhttp" | "vision"
-	TargetExitNodeID     *int64
 	RealityPrivateKeyEnc string
 	RealityPublicKey     string
 	RealityShortID       string
@@ -65,7 +62,6 @@ type Node struct {
 
 // NodeFilter restricts ListNodes results.
 type NodeFilter struct {
-	Role        string // optional: "node" | "exit" | "relay"
 	EnabledOnly bool
 }
 
@@ -112,8 +108,6 @@ type Subscription struct {
 	TrafficResetStrategy string // "none" | "day" | "week" | "month"
 	LastResetAt          *time.Time
 	ExpireAt             *time.Time
-	AssignedSlot         int
-	AllowDirect          bool
 	Note                 string
 	CreatedAt            time.Time
 	UpdatedAt            time.Time
@@ -121,9 +115,8 @@ type Subscription struct {
 
 // SubscriptionFilter restricts ListSubscriptions results.
 type SubscriptionFilter struct {
-	UserID       *int64
-	Status       string // optional: "active" | "disabled" | "expired" | "limited"
-	AssignedSlot *int   // optional
+	UserID *int64
+	Status string // optional: "active" | "disabled" | "expired" | "limited"
 }
 
 // AppSetting represents a row in the app_settings table.
@@ -132,43 +125,6 @@ type AppSetting struct {
 	ValueJSON string
 	SecretEnc string
 	UpdatedAt time.Time
-}
-
-// EgressSlot represents a row in the egress_slots table.
-type EgressSlot struct {
-	Slot             int
-	Mode             string // "direct" | "upstream" | "blackhole"
-	ActiveUpstreamID *int64
-	TransitUUID      string
-	Label            string
-	UpdatedAt        time.Time
-}
-
-// Upstream represents a row in the upstreams table.
-// ConfigEnc is stored as an opaque encrypted string ("v1:<base64>").
-type Upstream struct {
-	ID                int64
-	Slot              int
-	Name              string
-	Protocol          string // "vless" | "vmess" | "trojan" | "shadowsocks" | "socks" | "http" | "wireguard"
-	ConfigEnc         string
-	SummaryJSON       string
-	LastProbeOK       *bool
-	LastProbeRTTMs    int64
-	LastProbeEgressIP string
-	LastProbeAt       *time.Time
-	LastProbeError    string
-	CreatedAt         time.Time
-}
-
-// UpstreamHistory represents a row in the upstream_history table.
-type UpstreamHistory struct {
-	ID         int64
-	Slot       int
-	UpstreamID *int64
-	Mode       string // "direct" | "upstream" | "blackhole"
-	AppliedBy  string
-	AppliedAt  time.Time
 }
 
 // MetricSample represents a row in the metric_samples table.
@@ -318,7 +274,6 @@ type Chain struct {
 	EgressMode string // "direct" | "gateway" | "blackhole"
 	GatewayID  *int64
 	Enabled    bool
-	LegacySlot *int
 	Hops       []ChainHop
 	CreatedAt  time.Time
 	UpdatedAt  time.Time

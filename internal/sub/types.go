@@ -283,7 +283,6 @@ func effectivePageTitle(p *Profile, cfg PageConfig) string {
 // "ws", "grpc", and "http". Flow defaults to "xtls-rprx-vision" for TCP/Vision endpoints.
 type Endpoint struct {
 	Label         string
-	Role          string
 	Host          string
 	Port          int
 	SNI           string
@@ -295,7 +294,6 @@ type Endpoint struct {
 	XHTTPPath     string
 	XHTTPMode     string
 	XPaddingBytes string
-	Slot          int
 	Family        string
 	ClientUUID    string
 }
@@ -374,7 +372,6 @@ func effectiveUpdateIntervalHours(p *Profile) int {
 
 type normalizedEndpoint struct {
 	label         string
-	role          string
 	host          string
 	isIPv6        bool
 	port          int
@@ -387,7 +384,6 @@ type normalizedEndpoint struct {
 	xhttpPath     string
 	xhttpMode     string
 	xPaddingBytes string
-	slot          int
 	family        string
 	clientUUID    string
 }
@@ -457,7 +453,7 @@ func normalizeEndpoint(ep Endpoint, idx int) (normalizedEndpoint, error) {
 
 	label := strings.TrimSpace(ep.Label)
 	if label == "" {
-		label = fallbackEndpointLabel(ep.Role, idx)
+		label = fallbackEndpointLabel(idx)
 	}
 	if ep.ClientUUID != "" && !isValidUUID(ep.ClientUUID) {
 		return normalizedEndpoint{}, errors.New("invalid client uuid")
@@ -465,7 +461,6 @@ func normalizeEndpoint(ep Endpoint, idx int) (normalizedEndpoint, error) {
 
 	return normalizedEndpoint{
 		label:         label,
-		role:          ep.Role,
 		host:          host,
 		isIPv6:        isIPv6,
 		port:          port,
@@ -478,7 +473,6 @@ func normalizeEndpoint(ep Endpoint, idx int) (normalizedEndpoint, error) {
 		xhttpPath:     xhttpPath,
 		xhttpMode:     xhttpMode,
 		xPaddingBytes: xPadding,
-		slot:          ep.Slot,
 		family:        ep.Family,
 		clientUUID:    ep.ClientUUID,
 	}, nil
@@ -571,15 +565,8 @@ func normalizeEndpointXHTTP(rawPath, rawMode, rawPadding string) (string, string
 	return xhttpPath, xhttpMode, xPadding, nil
 }
 
-func fallbackEndpointLabel(role string, idx int) string {
-	switch strings.ToLower(strings.TrimSpace(role)) {
-	case "relay":
-		return fmt.Sprintf("Relay %d", idx+1)
-	case "exit":
-		return fmt.Sprintf("Exit %d", idx+1)
-	default:
-		return fmt.Sprintf("Node %d", idx+1)
-	}
+func fallbackEndpointLabel(idx int) string {
+	return fmt.Sprintf("Node %d", idx+1)
 }
 
 func parseCleanHost(raw string) (string, bool, error) {

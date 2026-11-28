@@ -143,31 +143,6 @@ function GeneralSettingsForm({
         </div>
       </div>
 
-      <div className="wg-form-row">
-        <div className="wg-field">
-          <label htmlFor="wg-gen-relay">{t("settings.general.defaultRelayLabel")}</label>
-          <input
-            id="wg-gen-relay"
-            className="wg-input"
-            required
-            maxLength={64}
-            value={form.default_relay_label}
-            onChange={(e) => onChange({ ...form, default_relay_label: e.target.value })}
-          />
-        </div>
-        <div className="wg-field">
-          <label htmlFor="wg-gen-exit">{t("settings.general.defaultExitLabel")}</label>
-          <input
-            id="wg-gen-exit"
-            className="wg-input"
-            required
-            maxLength={64}
-            value={form.default_exit_label}
-            onChange={(e) => onChange({ ...form, default_exit_label: e.target.value })}
-          />
-        </div>
-      </div>
-
       <div>
         <button type="submit" className="wg-btn wg-btn-primary" disabled={saving}>
           {saving ? t("common.saving") : t("common.save")}
@@ -193,9 +168,7 @@ export function SettingsGeneralTab({
       profile_update_hours: 12,
       sub_base_url: "",
       sub_base_url_placeholder: false,
-      sub_prefix: "",
-      default_relay_label: "Relay",
-      default_exit_label: "Exit"
+      sub_prefix: ""
     }
   );
   const [hoursText, setHoursText] = useState(

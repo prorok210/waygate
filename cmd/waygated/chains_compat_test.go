@@ -8,7 +8,6 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
-	"strconv"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -25,7 +24,6 @@ import (
 	"github.com/prorok210/waygate/internal/server"
 	"github.com/prorok210/waygate/internal/store"
 	clustersync "github.com/prorok210/waygate/internal/sync"
-	"github.com/prorok210/waygate/internal/upstream"
 	"github.com/prorok210/waygate/internal/xray"
 )
 
@@ -43,7 +41,7 @@ func (f *failingReconcilerAgentFactory) ClientForNode(node store.Node) (clusters
 	return f.inner.ClientForNode(node)
 }
 
-func TestGatewayAndChainAdaptersReconcileRollbackAndSlotCompat(t *testing.T) {
+func TestGatewayAndChainAdaptersReconcileRollback(t *testing.T) {
 	ctx := context.Background()
 	tmpDir := t.TempDir()
 	st, err := store.Open(filepath.Join(tmpDir, "data", "waygate.db"))
@@ -83,14 +81,13 @@ func TestGatewayAndChainAdaptersReconcileRollbackAndSlotCompat(t *testing.T) {
 	}))
 	t.Cleanup(probeSrv.Close)
 
-	eCert, eKey := issueNode("exit-1")
-	rCert, rKey := issueNode("relay-1")
+	eCert, eKey := issueNode("node-2")
+	rCert, rKey := issueNode("node-1")
 	transitProber := agent.NewTransitProber(agent.TransitProberConfig{AllowPrivateForTest: true})
-	exitAg := startE2EAgentWithOpts(t, xray.RoleExit, caCert, eCert, eKey, probeSrv.Listener.Addr().String(), "0.20", e2eAgentOptions{transitProber: transitProber})
-	relayAg := startE2EAgentWithOpts(t, xray.RoleRelay, caCert, rCert, rKey, probeSrv.Listener.Addr().String(), "0.20", e2eAgentOptions{transitProber: transitProber})
+	node2Ag := startE2EAgentWithOpts(t, "node", caCert, eCert, eKey, probeSrv.Listener.Addr().String(), "0.20", e2eAgentOptions{transitProber: transitProber})
+	node1Ag := startE2EAgentWithOpts(t, "node", caCert, rCert, rKey, probeSrv.Listener.Addr().String(), "0.20", e2eAgentOptions{transitProber: transitProber})
 
-	// Seed nodes + default slot 0 + slot 1 upstream.
-	require.NoError(t, ensureDefaultEgressSlot(ctx, st, time.Now().UTC()))
+	// Seed universal nodes.
 	kpExit, err := xray.GenerateRealityKeypair()
 	require.NoError(t, err)
 	kpRelay, err := xray.GenerateRealityKeypair()
@@ -101,13 +98,12 @@ func TestGatewayAndChainAdaptersReconcileRollbackAndSlotCompat(t *testing.T) {
 	require.NoError(t, err)
 
 	nExit := &store.Node{
-		Name:                 "exit-1",
-		Role:                 xray.RoleExit,
-		AgentAddr:            exitAg.addr,
+		Name:                 "node-2",
+		AgentAddr:            node2Ag.addr,
 		PublicIPv4:           "198.51.100.1",
 		WGIP:                 "10.250.0.1",
 		RealityMode:          xray.RealityModeSelfSteal,
-		RealitySNI:           "exit.example.com",
+		RealitySNI:           "node-2.example.com",
 		CoverTLSPort:         9443,
 		DirectPort:           8443,
 		TransitPort:          8444,
@@ -117,21 +113,18 @@ func TestGatewayAndChainAdaptersReconcileRollbackAndSlotCompat(t *testing.T) {
 		Enabled:              true,
 	}
 	nRelay := &store.Node{
-		Name:                 "relay-1",
-		Role:                 xray.RoleRelay,
-		AgentAddr:            relayAg.addr,
+		Name:                 "node-1",
+		AgentAddr:            node1Ag.addr,
 		PublicIPv4:           "203.0.113.2",
 		WGIP:                 "10.250.0.2",
 		RealityMode:          xray.RealityModeSelfSteal,
-		RealitySNI:           "relay.example.com",
+		RealitySNI:           "node-1.example.com",
 		CoverTLSPort:         9443,
 		DirectPort:           8443,
 		TransitPort:          8444,
-		RelaySlotPortsJSON:   `{"1":8445}`,
 		RealityPrivateKeyEnc: encRelay,
 		RealityPublicKey:     kpRelay.PublicKey,
 		RealityShortID:       kpRelay.ShortID,
-		TargetExitNodeID:     nil,
 		Enabled:              true,
 	}
 	require.NoError(t, st.CreateNode(ctx, nExit))
@@ -151,17 +144,6 @@ func TestGatewayAndChainAdaptersReconcileRollbackAndSlotCompat(t *testing.T) {
 	require.NoError(t, err)
 
 	mu := &sync.Mutex{}
-	upMgr, err := upstream.NewManager(upstream.ManagerConfig{
-		Repo:            &upstreamRepoAdapter{store: st},
-		Cipher:          box,
-		Prober:          syncer,
-		Reconciler:      syncer,
-		Audit:           authMgr.Audit(),
-		DefaultProbeURL: "http://198.51.100.99/ip",
-		ReconcileMu:     mu,
-	})
-	require.NoError(t, err)
-
 	gwSvc := &gatewayServiceAdapter{
 		store:           st,
 		cipher:          box,
@@ -186,15 +168,13 @@ func TestGatewayAndChainAdaptersReconcileRollbackAndSlotCompat(t *testing.T) {
 	require.NoError(t, err)
 	assert.True(t, probeRes.OK)
 
-	// 2. Create 2-hop wg0 chain with legacy_slot=1 and bind a subscription.
-	slot1 := 1
+	// 2. Create 2-hop wg0 chain and bind a subscription.
 	createdChain, err := chSvc.CreateChain(ctx, "admin", &store.Chain{
-		Name:       "relay-slot1",
-		Label:      "Slot 1",
+		Name:       "route-wg0",
+		Label:      "WG0 Route",
 		EntryPort:  8445,
 		EgressMode: xray.ChainModeDirect,
 		Enabled:    true,
-		LegacySlot: &slot1,
 		Hops: []store.ChainHop{
 			{HopOrder: 0, NodeID: nRelay.ID, TransitFamily: xray.TransitFamilyIPv4},
 			{HopOrder: 1, NodeID: nExit.ID, TransitFamily: xray.TransitFamilyWG0},
@@ -203,16 +183,17 @@ func TestGatewayAndChainAdaptersReconcileRollbackAndSlotCompat(t *testing.T) {
 	require.NoError(t, err)
 	require.NotEmpty(t, createdChain.Hops[1].TransitUUID, "hop > 0 transit_uuid must be auto-generated")
 
-	// Also create a 1-hop exit chain for slot 0 compat shim verification.
+	// Also create a 1-hop direct chain.
 	exitChain, err := chSvc.CreateChain(ctx, "admin", &store.Chain{
-		Name:       "exit-direct",
-		Label:      "Exit Direct",
+		Name:       "node2-direct",
+		Label:      "Node2 Direct",
 		EntryPort:  0,
 		EgressMode: xray.ChainModeDirect,
 		Enabled:    true,
 		Hops:       []store.ChainHop{{HopOrder: 0, NodeID: nExit.ID, TransitFamily: xray.TransitFamilyIPv4}},
 	})
 	require.NoError(t, err)
+	assert.Equal(t, xray.ChainModeDirect, exitChain.EgressMode)
 
 	// Bind subscription to createdChain so DeleteChain rollback preserves subscription_chains!
 	u := &store.User{Username: "compat-user", Status: xray.UserStatusActive}
@@ -245,44 +226,11 @@ func TestGatewayAndChainAdaptersReconcileRollbackAndSlotCompat(t *testing.T) {
 	require.NotNil(t, chProbe.GatewayProbe)
 	assert.True(t, chProbe.GatewayProbe.OK)
 
-	// 4. Phase 1 Compat Shim: /api/v1/slots/1 apply + rollback keeps legacy_slot=1 chain synchronized!
-	up1, err := upMgr.Create(ctx, "admin", 1, "slot1-up", "vless://33333333-4444-4555-8666-777777777777@203.0.113.56:443?type=tcp&security=tls&sni=up2.example.com#SlotUp")
-	require.NoError(t, err)
-	_, err = upMgr.Apply(ctx, "admin", 1, up1.ID, upstream.ApplyOptions{RunProbe: true, ProbeURL: "http://198.51.100.99/ip"})
-	require.NoError(t, err)
-
-	syncedChain, err := st.GetChainByID(ctx, createdChain.ID)
-	require.NoError(t, err)
-	assert.Equal(t, xray.ChainModeGateway, syncedChain.EgressMode)
-	require.NotNil(t, syncedChain.GatewayID)
-	syncedGW, err := st.GetExternalGatewayByID(ctx, *syncedChain.GatewayID)
-	require.NoError(t, err)
-	assert.Equal(t, "slot-1-upstream-"+strconv.FormatInt(up1.ID, 10), syncedGW.Name)
-
-	// SetSlotMode blackhole -> updates legacy_slot=1 chain to blackhole.
-	_, err = upMgr.SetSlotMode(ctx, "admin", 1, xray.SlotModeBlackhole)
-	require.NoError(t, err)
-	syncedChain, err = st.GetChainByID(ctx, createdChain.ID)
-	require.NoError(t, err)
-	assert.Equal(t, xray.ChainModeBlackhole, syncedChain.EgressMode)
-	assert.Nil(t, syncedChain.GatewayID)
-
-	// RollbackSlot restores previous gateway mode on legacy_slot=1 chain.
-	_, err = upMgr.Rollback(ctx, "admin", 1)
-	require.NoError(t, err)
-	syncedChain, err = st.GetChainByID(ctx, createdChain.ID)
-	require.NoError(t, err)
-	assert.Equal(t, xray.ChainModeGateway, syncedChain.EgressMode)
-	require.NotNil(t, syncedChain.GatewayID)
-
-	// Keep exitChain referenced so unused var is checked.
-	assert.Equal(t, xray.ChainModeDirect, exitChain.EgressMode)
-
-	// 5. Fail-closed reconcile failure rolls back Chain Update & Delete (preserving subscription_chains!).
+	// 4. Fail-closed reconcile failure rolls back Chain Update & Delete (preserving subscription_chains!).
 	toggleFactory.failRemaining.Store(1)
-	prevLabel := syncedChain.Label
-	syncedChain.Label = "Should Roll Back"
-	_, err = chSvc.UpdateChain(ctx, "admin", syncedChain)
+	prevLabel := createdChain.Label
+	createdChain.Label = "Should Roll Back"
+	_, err = chSvc.UpdateChain(ctx, "admin", createdChain)
 	require.ErrorIs(t, err, server.ErrChainReconcileFailed)
 	afterUpdateFail, err := st.GetChainByID(ctx, createdChain.ID)
 	require.NoError(t, err)
@@ -302,7 +250,7 @@ func TestGatewayAndChainAdaptersReconcileRollbackAndSlotCompat(t *testing.T) {
 	_ = os.RemoveAll(tmpDir)
 }
 
-func TestDeleteLastChainOneToZeroRoleNode(t *testing.T) {
+func TestDeleteLastChainOneToZeroUniversalNode(t *testing.T) {
 	ctx := context.Background()
 	tmpDir := t.TempDir()
 	st, err := store.Open(filepath.Join(tmpDir, "data", "waygate.db"))
@@ -343,8 +291,8 @@ func TestDeleteLastChainOneToZeroRoleNode(t *testing.T) {
 
 	c1, k1 := issueNode("node-entry")
 	c2, k2 := issueNode("node-wg0")
-	ag1 := startE2EAgentWithOpts(t, xray.RoleNode, caCert, c1, k1, probeSrv.Listener.Addr().String(), "0.10", e2eAgentOptions{})
-	ag2 := startE2EAgentWithOpts(t, xray.RoleNode, caCert, c2, k2, probeSrv.Listener.Addr().String(), "0.10", e2eAgentOptions{})
+	ag1 := startE2EAgentWithOpts(t, "node", caCert, c1, k1, probeSrv.Listener.Addr().String(), "0.10", e2eAgentOptions{})
+	ag2 := startE2EAgentWithOpts(t, "node", caCert, c2, k2, probeSrv.Listener.Addr().String(), "0.10", e2eAgentOptions{})
 
 	kp1, err := xray.GenerateRealityKeypair()
 	require.NoError(t, err)
@@ -357,7 +305,6 @@ func TestDeleteLastChainOneToZeroRoleNode(t *testing.T) {
 
 	n1 := &store.Node{
 		Name:                 "node-entry",
-		Role:                 xray.RoleNode,
 		AgentAddr:            ag1.addr,
 		PublicIPv4:           "198.51.100.11",
 		WGIP:                 "10.250.0.11",
@@ -373,7 +320,6 @@ func TestDeleteLastChainOneToZeroRoleNode(t *testing.T) {
 	}
 	n2 := &store.Node{
 		Name:                 "node-wg0",
-		Role:                 xray.RoleNode,
 		AgentAddr:            ag2.addr,
 		WGIP:                 "10.250.0.12",
 		RealityMode:          xray.RealityModeSelfSteal,
@@ -471,7 +417,7 @@ func TestDeleteLastChainOneToZeroRoleNode(t *testing.T) {
 	assert.Equal(t, "api", cfgAfter2.Inbounds[0].Tag)
 
 	rawDisabled1, _, err := xray.GenerateNodeConfig(xray.ClusterState{
-		Nodes: []xray.NodeConfig{{ID: n1.ID, Name: n1.Name, Role: xray.RoleNode, PublicIPv4: n1.PublicIPv4, WGIP: n1.WGIP, Enabled: true}},
+		Nodes: []xray.NodeConfig{{ID: n1.ID, Name: n1.Name, PublicIPv4: n1.PublicIPv4, WGIP: n1.WGIP, Enabled: true}},
 		Chains: []xray.ChainConfig{{
 			ID: 1, Name: "disabled-ref", EgressMode: xray.ChainModeDirect, Enabled: false,
 			Hops: []xray.ChainHopConfig{{HopOrder: 0, NodeID: n1.ID}},
@@ -486,10 +432,10 @@ func TestDeleteLastChainOneToZeroRoleNode(t *testing.T) {
 
 	require.NoError(t, syncer.SyncUsersLive(ctx))
 	require.NoError(t, syncer.ReconcileDrift(ctx))
-	snap1, err := syncer.FetchNodeSnapshot(ctx, metrics.NodeTarget{ID: n1.ID, Name: n1.Name, Role: n1.Role, Enabled: true})
+	snap1, err := syncer.FetchNodeSnapshot(ctx, metrics.NodeTarget{ID: n1.ID, Name: n1.Name, Enabled: true})
 	require.NoError(t, err)
 	assert.True(t, snap1.TransitOK)
-	snap2, err := syncer.FetchNodeSnapshot(ctx, metrics.NodeTarget{ID: n2.ID, Name: n2.Name, Role: n2.Role, Enabled: true})
+	snap2, err := syncer.FetchNodeSnapshot(ctx, metrics.NodeTarget{ID: n2.ID, Name: n2.Name, Enabled: true})
 	require.NoError(t, err)
 	assert.True(t, snap2.TransitOK)
 }

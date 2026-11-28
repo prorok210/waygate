@@ -31,8 +31,6 @@ const (
 	DefaultProbeURL             = "https://api.ipify.org"
 	DefaultSessionTTLHours      = 24
 	DefaultSecureCookies        = "auto"
-	DefaultRelayLabel           = "Relay"
-	DefaultExitLabel            = "Exit"
 	DefaultTelegramAPIBaseURL   = "https://api.telegram.org"
 
 	MinProfileUpdateHours   = 1
@@ -142,9 +140,6 @@ type Config struct {
 	SecureCookies    string `json:"secure_cookies"`
 	TrustProxyClient bool   `json:"trust_proxy_client"`
 
-	DefaultRelayLabel string `json:"default_relay_label"`
-	DefaultExitLabel  string `json:"default_exit_label"`
-
 	Telegram TelegramConfig `json:"telegram"`
 }
 
@@ -167,8 +162,6 @@ func Default() Config {
 		SessionTTLHours:      DefaultSessionTTLHours,
 		SecureCookies:        DefaultSecureCookies,
 		TrustProxyClient:     false,
-		DefaultRelayLabel:    DefaultRelayLabel,
-		DefaultExitLabel:     DefaultExitLabel,
 		Telegram: TelegramConfig{
 			APIBaseURL: DefaultTelegramAPIBaseURL,
 		},
@@ -226,7 +219,7 @@ func (c *Config) Validate() error {
 	if err := c.validatePollingAndProbe(); err != nil {
 		return err
 	}
-	if err := c.validateAuthAndLabels(); err != nil {
+	if err := c.validateAuth(); err != nil {
 		return err
 	}
 	return c.validateTelegram()
@@ -345,20 +338,17 @@ func (c *Config) validatePollingAndProbe() error {
 	return nil
 }
 
-func (c *Config) validateAuthAndLabels() error {
+func (c *Config) validateAuth() error {
 	if err := validateIntRange("session_ttl_hours", c.SessionTTLHours, MinSessionTTLHours, MaxSessionTTLHours); err != nil {
 		return err
 	}
 	c.SecureCookies = strings.ToLower(strings.TrimSpace(c.SecureCookies))
 	switch c.SecureCookies {
 	case "auto", "always", "never":
+		return nil
 	default:
 		return fmt.Errorf("%w: secure_cookies must be auto, always, or never", ErrInvalidConfig)
 	}
-	if err := validatePrintableText("default_relay_label", c.DefaultRelayLabel, 64); err != nil {
-		return err
-	}
-	return validatePrintableText("default_exit_label", c.DefaultExitLabel, 64)
 }
 
 func (c *Config) validateTelegram() error {
@@ -407,14 +397,13 @@ func (c Config) String() string {
 		subPrefixDisplay = redactedValue
 	}
 	return fmt.Sprintf(
-		"Config{DataDir:%q, DBPath:%q, MasterKeyPath:%q, PKIDir:%q, ProvidersDir:%q, AdminListen:%q, SubListen:%q, SubBaseURL:%q, SubPrefix:%q, ProfileTitle:%q, ProfileUpdateHours:%d, SubPageTemplateFile:%q, MetricsIntervalSec:%d, MetricsRetentionDays:%d, IPCheckIntervalSec:%d, AgentTimeoutSec:%d, ProbeURL:%q, SessionTTLHours:%d, SecureCookies:%q, TrustProxyClient:%t, DefaultRelayLabel:%q, DefaultExitLabel:%q, Telegram:%s}",
+		"Config{DataDir:%q, DBPath:%q, MasterKeyPath:%q, PKIDir:%q, ProvidersDir:%q, AdminListen:%q, SubListen:%q, SubBaseURL:%q, SubPrefix:%q, ProfileTitle:%q, ProfileUpdateHours:%d, SubPageTemplateFile:%q, MetricsIntervalSec:%d, MetricsRetentionDays:%d, IPCheckIntervalSec:%d, AgentTimeoutSec:%d, ProbeURL:%q, SessionTTLHours:%d, SecureCookies:%q, TrustProxyClient:%t, Telegram:%s}",
 		c.DataDir, c.DBPath, c.MasterKeyPath, c.PKIDir, c.ProvidersDir,
 		c.AdminListen, c.SubListen, c.SubBaseURL, subPrefixDisplay,
 		c.ProfileTitle, c.ProfileUpdateHours, c.SubPageTemplateFile,
 		c.MetricsIntervalSec, c.MetricsRetentionDays, c.IPCheckIntervalSec,
 		c.AgentTimeoutSec, c.ProbeURL,
 		c.SessionTTLHours, c.SecureCookies, c.TrustProxyClient,
-		c.DefaultRelayLabel, c.DefaultExitLabel,
 		c.Telegram.String(),
 	)
 }
@@ -503,8 +492,6 @@ type rawConfig struct {
 	SessionTTLHours      *int               `json:"session_ttl_hours"`
 	SecureCookies        *string            `json:"secure_cookies"`
 	TrustProxyClient     *bool              `json:"trust_proxy_client"`
-	DefaultRelayLabel    *string            `json:"default_relay_label"`
-	DefaultExitLabel     *string            `json:"default_exit_label"`
 	Telegram             *rawTelegramConfig `json:"telegram"`
 }
 
@@ -557,8 +544,6 @@ func applyStringEnvOverrides(raw *rawConfig, lookup func(string) (string, bool))
 		{"WAYGATE_SUB_PAGE_TEMPLATE_FILE", &raw.SubPageTemplateFile},
 		{"WAYGATE_PROBE_URL", &raw.ProbeURL},
 		{"WAYGATE_SECURE_COOKIES", &raw.SecureCookies},
-		{"WAYGATE_DEFAULT_RELAY_LABEL", &raw.DefaultRelayLabel},
-		{"WAYGATE_DEFAULT_EXIT_LABEL", &raw.DefaultExitLabel},
 	}
 	for _, b := range bindings {
 		if v, ok := lookup(b.env); ok {
@@ -695,8 +680,6 @@ func materializeConfig(raw rawConfig) Config {
 	applyOpt(&cfg.SessionTTLHours, raw.SessionTTLHours)
 	applyOpt(&cfg.SecureCookies, raw.SecureCookies)
 	applyOpt(&cfg.TrustProxyClient, raw.TrustProxyClient)
-	applyOpt(&cfg.DefaultRelayLabel, raw.DefaultRelayLabel)
-	applyOpt(&cfg.DefaultExitLabel, raw.DefaultExitLabel)
 
 	if raw.Telegram != nil {
 		applyTelegramRaw(&cfg.Telegram, raw.Telegram)

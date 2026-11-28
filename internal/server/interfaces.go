@@ -32,19 +32,6 @@ type NodeController interface {
 	ReconcileCluster(ctx context.Context) error
 }
 
-// UpstreamService abstracts upstream lifecycle operations (create, delete, probe, apply, rollback).
-// When nil, DB CRUD (create/delete/list) works out of the box while agent-dependent
-// actions (probe, apply, rollback) fail closed with 503.
-type UpstreamService interface {
-	CreateUpstream(ctx context.Context, actor string, slot int, name, rawInput string) (*store.Upstream, error)
-	DeleteUpstream(ctx context.Context, actor string, slot int, upstreamID int64) error
-	ProbeUpstream(ctx context.Context, slot int, upstreamID int64, probeURL string) (upstream.ProbeResult, error)
-	ApplyUpstream(ctx context.Context, actor string, slot int, upstreamID int64, opts upstream.ApplyOptions) (*store.EgressSlot, error)
-	SetSlotMode(ctx context.Context, actor string, slot int, mode string) (*store.EgressSlot, error)
-	SetSlotModeWithOptions(ctx context.Context, actor string, slot int, mode string, opts upstream.SetModeOptions) (*store.EgressSlot, error)
-	RollbackSlot(ctx context.Context, actor string, slot int) (*store.EgressSlot, error)
-}
-
 // UpdateGatewayRequest carries optional mutable fields for GatewayService.UpdateGateway.
 type UpdateGatewayRequest struct {
 	Name      *string
@@ -186,7 +173,6 @@ type Config struct {
 	SecureCookies string
 
 	Nodes           NodeController
-	Upstreams       UpstreamService
 	Gateways        GatewayService
 	Chains          ChainService
 	IP              IPService
@@ -203,8 +189,6 @@ type Config struct {
 	SubPrefix           string
 	ProfileTitle        string
 	ProfileUpdateHours  int
-	DefaultRelayLabel   string
-	DefaultExitLabel    string
 	SubPageTemplateHTML string
 
 	// WebFS overrides web.DistFS() (primarily for tests or custom asset wiring).

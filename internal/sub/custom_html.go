@@ -225,19 +225,17 @@ func RenderPreviewHTML(cfg PageConfig, sampleURL string) (string, string, error)
 		PageConfig:          &normalized,
 		Endpoints: []Endpoint{
 			{
-				Label:  "Relay 1",
-				Role:   "relay",
+				Label:  "Node 1",
 				Host:   "198.51.100.10",
 				Port:   443,
-				SNI:    "relay.example.com",
+				SNI:    "node1.example.com",
 				Family: "ipv4",
 			},
 			{
-				Label:  "Exit IPv6",
-				Role:   "exit",
+				Label:  "Node 2 IPv6",
 				Host:   "2001:db8::10",
 				Port:   443,
-				SNI:    "exit.example.com",
+				SNI:    "node2.example.com",
 				Family: "ipv6",
 			},
 		},

@@ -361,7 +361,6 @@ func startRealMTLSAgent(
 	t *testing.T,
 	ca *pki.CA,
 	nodeName string,
-	role string,
 	orderMu *sync.Mutex,
 	applyOrder *[]string,
 	probeTargetURL string,
@@ -422,7 +421,7 @@ func startRealMTLSAgent(
 
 	srv, err := agent.NewServer(agent.ServerConfig{
 		ListenAddr:   "127.0.0.1:9223",
-		Role:         role,
+		Role:         "node",
 		AgentVersion: "0.3.0-test",
 		TLSConfig:    srvTLS,
 		XrayManager:  xrayMgr,
@@ -558,8 +557,8 @@ func TestClusterSyncerEndToEndMTLS(t *testing.T) {
 	var orderMu sync.Mutex
 	var applyOrder []string
 
-	exitAgent := startRealMTLSAgent(t, ca, "exit-1", "exit", &orderMu, &applyOrder, probeTarget.URL, clock)
-	relayAgent := startRealMTLSAgent(t, ca, "relay-1", "relay", &orderMu, &applyOrder, "", clock)
+	exitAgent := startRealMTLSAgent(t, ca, "exit-1", &orderMu, &applyOrder, probeTarget.URL, clock)
+	relayAgent := startRealMTLSAgent(t, ca, "relay-1", &orderMu, &applyOrder, "", clock)
 
 	// Seed nodes with encrypted REALITY private keys (dynamically generated).
 	exitPriv, exitPub, exitSID := testRealityKeyPair(t)
@@ -574,10 +573,10 @@ func TestClusterSyncerEndToEndMTLS(t *testing.T) {
 
 	exitNode := &store.Node{
 		Name:                 "exit-1",
-		Role:                 "exit",
 		AgentAddr:            exitAgent.addr,
 		PublicIPv4:           "198.51.100.10",
 		PublicIPv6:           "2001:db8::10",
+		PublishIPv6:          true,
 		RealityMode:          "self_steal",
 		RealitySNI:           "exit.example.com",
 		CoverTLSPort:         9443,
@@ -587,29 +586,28 @@ func TestClusterSyncerEndToEndMTLS(t *testing.T) {
 		RealityPrivateKeyEnc: exitPrivEnc,
 		RealityPublicKey:     exitPub,
 		RealityShortID:       exitSID,
+		HostLabelBase:        "Exit",
 		Enabled:              true,
 	}
 	require.NoError(t, st.CreateNode(ctx, exitNode))
 
 	relayNode := &store.Node{
 		Name:                 "relay-1",
-		Role:                 "relay",
 		AgentAddr:            relayAgent.addr,
 		PublicIPv4:           "192.0.2.10",
 		RealityMode:          "self_steal",
 		RealitySNI:           "relay.example.com",
 		CoverTLSPort:         9443,
-		RelaySlotPortsJSON:   `{"1": 8445}`,
 		RealityPrivateKeyEnc: relayPrivEnc,
 		RealityPublicKey:     relayPub,
 		RealityShortID:       relaySID,
+		HostLabelBase:        "Relay",
 		Enabled:              true,
 	}
 	require.NoError(t, st.CreateNode(ctx, relayNode))
 
 	disabledNode := &store.Node{
 		Name:                 "relay-disabled",
-		Role:                 "relay",
 		AgentAddr:            "127.0.0.1:19999",
 		PublicIPv4:           "192.0.2.99",
 		RealityMode:          "self_steal",
@@ -622,30 +620,69 @@ func TestClusterSyncerEndToEndMTLS(t *testing.T) {
 	}
 	require.NoError(t, st.CreateNode(ctx, disabledNode))
 
-	// Seed encrypted active upstream for slot 1 (using RFC 5737 public IP).
-	parsedUp, err := upstream.ParseAndValidate("socks5://user1:pass1@203.0.113.55:1080#TestUpstream", upstream.ValidateOptions{})
+	// Seed encrypted external gateway (using RFC 5737 public IP).
+	parsedUp, err := upstream.ParseAndValidate("socks5://user1:pass1@203.0.113.55:1080#TestGateway", upstream.ValidateOptions{})
 	require.NoError(t, err)
 	upEnc, err := box.EncryptString(parsedUp.NormalizedConfig)
 	require.NoError(t, err)
-	upRecord := &store.Upstream{
-		Slot:      1,
-		Name:      "TestUpstream",
+	gwRecord := &store.ExternalGateway{
+		Name:      "TestGateway",
 		Protocol:  parsedUp.Protocol,
 		ConfigEnc: upEnc,
 	}
-	require.NoError(t, st.CreateUpstream(ctx, upRecord))
+	require.NoError(t, st.CreateExternalGateway(ctx, gwRecord))
 
-	// Seed egress slots: 0=direct, 1=upstream, 2=blackhole.
-	upID := upRecord.ID
-	for _, sl := range []*store.EgressSlot{
-		{Slot: 0, Mode: "direct", TransitUUID: testUUID(t), Label: "Direct"},
-		{Slot: 1, Mode: "upstream", ActiveUpstreamID: &upID, TransitUUID: testUUID(t), Label: "External"},
-		{Slot: 2, Mode: "blackhole", TransitUUID: testUUID(t), Label: "Blackhole"},
-	} {
-		require.NoError(t, st.UpsertEgressSlot(ctx, sl))
+	// Seed chains:
+	// - chainRelayDirect: 2-hop relay-1 -> exit-1 direct on :443
+	// - chainExitDirect:  1-hop exit-1 direct on :443
+	// - chainGateway:     1-hop exit-1 gateway on :8445
+	// - chainBlackhole:   1-hop relay-1 blackhole on :8446
+	chainRelayDirect := &store.Chain{
+		Name:       "relay-direct",
+		Label:      "Relay Direct",
+		EntryPort:  443,
+		EgressMode: xray.ChainModeDirect,
+		Enabled:    true,
+		Hops: []store.ChainHop{
+			{HopOrder: 0, NodeID: relayNode.ID, TransitFamily: xray.TransitFamilyIPv4},
+			{HopOrder: 1, NodeID: exitNode.ID, TransitFamily: xray.TransitFamilyIPv4, TransitUUID: testUUID(t)},
+		},
 	}
+	require.NoError(t, st.CreateChain(ctx, chainRelayDirect))
 
-	// Seed users + subscriptions covering active, slot-1 upstream, blackhole slot, disabled, and expiring.
+	chainExitDirect := &store.Chain{
+		Name:       "exit-direct",
+		Label:      "Exit Direct",
+		EntryPort:  443,
+		EgressMode: xray.ChainModeDirect,
+		Enabled:    true,
+		Hops:       []store.ChainHop{{HopOrder: 0, NodeID: exitNode.ID, TransitFamily: xray.TransitFamilyIPv4}},
+	}
+	require.NoError(t, st.CreateChain(ctx, chainExitDirect))
+
+	gwID := gwRecord.ID
+	chainGateway := &store.Chain{
+		Name:       "exit-gateway",
+		Label:      "External",
+		EntryPort:  8445,
+		EgressMode: xray.ChainModeGateway,
+		GatewayID:  &gwID,
+		Enabled:    true,
+		Hops:       []store.ChainHop{{HopOrder: 0, NodeID: exitNode.ID, TransitFamily: xray.TransitFamilyIPv4}},
+	}
+	require.NoError(t, st.CreateChain(ctx, chainGateway))
+
+	chainBlackhole := &store.Chain{
+		Name:       "relay-blackhole",
+		Label:      "Blackhole",
+		EntryPort:  8446,
+		EgressMode: xray.ChainModeBlackhole,
+		Enabled:    true,
+		Hops:       []store.ChainHop{{HopOrder: 0, NodeID: relayNode.ID, TransitFamily: xray.TransitFamilyIPv4}},
+	}
+	require.NoError(t, st.CreateChain(ctx, chainBlackhole))
+
+	// Seed users + subscriptions + chain bindings covering active direct, gateway, blackhole, disabled, and expiring.
 	createdAt := clock()
 	eveExpire := createdAt.Add(2 * time.Hour)
 	alice := createTestUserSub(t, st, &store.Subscription{
@@ -656,10 +693,13 @@ func TestClusterSyncerEndToEndMTLS(t *testing.T) {
 		TrafficLimitBytes:    1000,
 		TrafficUsedBytes:     0,
 		TrafficResetStrategy: "day",
-		AssignedSlot:         0,
-		AllowDirect:          true,
 		CreatedAt:            createdAt,
 	})
+	require.NoError(t, st.SetSubscriptionChains(ctx, alice.ID, []store.SubscriptionChain{
+		{ChainID: chainRelayDirect.ID, ClientUUID: alice.VLESSUUID},
+		{ChainID: chainExitDirect.ID, ClientUUID: alice.VLESSUUID},
+	}))
+
 	bob := createTestUserSub(t, st, &store.Subscription{
 		XrayEmail:            "bob",
 		VLESSUUID:            testUUID(t),
@@ -667,30 +707,36 @@ func TestClusterSyncerEndToEndMTLS(t *testing.T) {
 		Status:               "active",
 		TrafficLimitBytes:    0,
 		TrafficResetStrategy: "none",
-		AssignedSlot:         1,
-		AllowDirect:          false,
 		CreatedAt:            createdAt,
 	})
+	require.NoError(t, st.SetSubscriptionChains(ctx, bob.ID, []store.SubscriptionChain{
+		{ChainID: chainGateway.ID, ClientUUID: bob.VLESSUUID},
+	}))
+
 	charlie := createTestUserSub(t, st, &store.Subscription{
 		XrayEmail:            "charlie",
 		VLESSUUID:            testUUID(t),
 		SubToken:             testSubToken(t),
 		Status:               "active",
 		TrafficResetStrategy: "none",
-		AssignedSlot:         2, // blackhole slot
-		AllowDirect:          false,
 		CreatedAt:            createdAt,
 	})
+	require.NoError(t, st.SetSubscriptionChains(ctx, charlie.ID, []store.SubscriptionChain{
+		{ChainID: chainBlackhole.ID, ClientUUID: charlie.VLESSUUID},
+	}))
+
 	dave := createTestUserSub(t, st, &store.Subscription{
 		XrayEmail:            "dave",
 		VLESSUUID:            testUUID(t),
 		SubToken:             testSubToken(t),
 		Status:               "disabled",
 		TrafficResetStrategy: "day",
-		AssignedSlot:         0,
-		AllowDirect:          true,
 		CreatedAt:            createdAt,
 	})
+	require.NoError(t, st.SetSubscriptionChains(ctx, dave.ID, []store.SubscriptionChain{
+		{ChainID: chainRelayDirect.ID, ClientUUID: dave.VLESSUUID},
+	}))
+
 	eve := createTestUserSub(t, st, &store.Subscription{
 		XrayEmail:            "eve",
 		VLESSUUID:            testUUID(t),
@@ -698,28 +744,27 @@ func TestClusterSyncerEndToEndMTLS(t *testing.T) {
 		Status:               "active",
 		TrafficResetStrategy: "none",
 		ExpireAt:             &eveExpire,
-		AssignedSlot:         0,
-		AllowDirect:          true,
 		CreatedAt:            createdAt,
 	})
+	require.NoError(t, st.SetSubscriptionChains(ctx, eve.ID, []store.SubscriptionChain{
+		{ChainID: chainRelayDirect.ID, ClientUUID: eve.VLESSUUID},
+	}))
 
 	// Construct real MTLSClientFactory + ClusterSyncer.
 	factory, err := NewMTLSClientFactory(ca.CertPEM, clientCert.CertPEM, clientCert.KeyPEM, 5*time.Second)
 	require.NoError(t, err)
 	syncer, err := NewClusterSyncer(SyncerConfig{
-		Store:             st,
-		Box:               box,
-		ClientFactory:     factory,
-		DefaultProbeURL:   probeTarget.URL,
-		AgentTimeout:      5 * time.Second,
-		Clock:             clock,
-		DefaultRelayLabel: "Relay",
-		DefaultExitLabel:  "Exit",
+		Store:           st,
+		Box:             box,
+		ClientFactory:   factory,
+		DefaultProbeURL: probeTarget.URL,
+		AgentTimeout:    5 * time.Second,
+		Clock:           clock,
 	})
 	require.NoError(t, err)
 	t.Cleanup(syncer.Close)
 
-	// === 1. ReconcileCluster: exit pushed strictly BEFORE relay, hashes persisted ===
+	// === 1. ReconcileCluster: exit-1 pushed strictly BEFORE relay-1, hashes persisted ===
 	require.NoError(t, syncer.ReconcileCluster(ctx))
 
 	orderMu.Lock()
@@ -727,18 +772,18 @@ func TestClusterSyncerEndToEndMTLS(t *testing.T) {
 	orderMu.Unlock()
 	require.Equal(t, []string{"exit-1", "relay-1"}, gotOrder)
 
-	// Verify rendered exit config contains decrypted socks5 upstream egress-1 and transit clients.
+	// Verify rendered exit-1 config contains decrypted socks5 gateway outbound, client-p8445-v4, and transit-v4.
 	exitCfgRaw := exitAgent.runner.lastConfig()
-	assert.Contains(t, string(exitCfgRaw), `"egress-1"`)
+	assert.Contains(t, string(exitCfgRaw), fmt.Sprintf(`"egress-c%d"`, chainGateway.ID))
 	assert.Contains(t, string(exitCfgRaw), `"203.0.113.55"`)
+	assert.Contains(t, string(exitCfgRaw), `"client-p443-v4"`)
+	assert.Contains(t, string(exitCfgRaw), `"client-p8445-v4"`)
 	assert.Contains(t, string(exitCfgRaw), `"transit-v4"`)
-	assert.Contains(t, string(exitCfgRaw), `"acceptProxyProtocol":true`)
 
-	// Verify rendered relay config has slot-0-v4 (:443) and slot-1-v4 (:8445), and NO slot-2 (blackhole).
+	// Verify rendered relay-1 config has client-p443-v4 (:443), and NO client-p8446 (blackhole).
 	relayCfgRaw := relayAgent.runner.lastConfig()
-	assert.Contains(t, string(relayCfgRaw), `"slot-0-v4"`)
-	assert.Contains(t, string(relayCfgRaw), `"slot-1-v4"`)
-	assert.NotContains(t, string(relayCfgRaw), `"slot-2`)
+	assert.Contains(t, string(relayCfgRaw), `"client-p443-v4"`)
+	assert.NotContains(t, string(relayCfgRaw), `"client-p8446`)
 
 	// Verify persisted SQLite node status fields.
 	gotExit, err := st.GetNodeByID(ctx, exitNode.ID)
@@ -763,44 +808,48 @@ func TestClusterSyncerEndToEndMTLS(t *testing.T) {
 	_, err = syncer.SyncNode(ctx, disabledNode.ID)
 	require.ErrorIs(t, err, ErrNodeDisabled)
 
-	// === 3. SyncUsersLive: adds new user across slot-* and direct-*, NEVER touches transit-* ===
-	_ = createTestUserSub(t, st, &store.Subscription{
+	// === 3. SyncUsersLive: adds new user across client-* inbounds, NEVER touches transit-* ===
+	frank := createTestUserSub(t, st, &store.Subscription{
 		XrayEmail:            "frank",
 		VLESSUUID:            testUUID(t),
 		SubToken:             testSubToken(t),
 		Status:               "active",
 		TrafficResetStrategy: "none",
-		AssignedSlot:         0,
-		AllowDirect:          true,
 		CreatedAt:            createdAt,
 	})
+	require.NoError(t, st.SetSubscriptionChains(ctx, frank.ID, []store.SubscriptionChain{
+		{ChainID: chainRelayDirect.ID, ClientUUID: frank.VLESSUUID},
+		{ChainID: chainExitDirect.ID, ClientUUID: frank.VLESSUUID},
+	}))
 	require.NoError(t, syncer.SyncUsersLive(ctx))
 
 	exitCalls := exitAgent.grpc.snapshotCalls()
 	relayCalls := relayAgent.grpc.snapshotCalls()
+	frankExitEmail := xray.FormatChainUserEmail("frank", chainExitDirect.ID)
+	frankRelayEmail := xray.FormatChainUserEmail("frank", chainRelayDirect.ID)
 
-	addedOnDirectV4 := false
-	addedOnDirectV6 := false
+	addedOnExitV4 := false
+	addedOnExitV6 := false
 	for _, c := range exitCalls {
-		require.Falsef(t, strings.HasPrefix(c.tag, "transit") || c.tag == "api" || strings.HasPrefix(c.email, "egress-"),
+		require.Falsef(t, strings.HasPrefix(c.tag, "transit") || c.tag == "api" || strings.HasPrefix(c.email, "egress-") || strings.HasPrefix(c.email, "chain-"),
 			"SyncUsersLive illegally touched protected inbound/user on exit: %+v", c)
-		if c.op == "add" && c.email == "frank" && c.tag == "direct-v4" {
-			addedOnDirectV4 = true
+		if c.op == "add" && c.email == frankExitEmail && c.tag == "client-p443-v4" {
+			addedOnExitV4 = true
 		}
-		if c.op == "add" && c.email == "frank" && c.tag == "direct-v6" {
-			addedOnDirectV6 = true
+		if c.op == "add" && c.email == frankExitEmail && c.tag == "client-p443-v6" {
+			addedOnExitV6 = true
 		}
 	}
-	require.True(t, addedOnDirectV4, "expected frank added on direct-v4")
-	require.True(t, addedOnDirectV6, "expected frank added on direct-v6")
+	require.True(t, addedOnExitV4, "expected frank added on exit-1 client-p443-v4")
+	require.True(t, addedOnExitV6, "expected frank added on exit-1 client-p443-v6")
 
-	addedOnSlot0 := false
+	addedOnRelayV4 := false
 	for _, c := range relayCalls {
-		if c.op == "add" && c.email == "frank" && c.tag == "slot-0-v4" {
-			addedOnSlot0 = true
+		if c.op == "add" && c.email == frankRelayEmail && c.tag == "client-p443-v4" {
+			addedOnRelayV4 = true
 		}
 	}
-	require.True(t, addedOnSlot0, "expected frank added on slot-0-v4")
+	require.True(t, addedOnRelayV4, "expected frank added on relay-1 client-p443-v4")
 
 	// === 4. RestartNode ===
 	beforeRestarts := exitAgent.runner.restartCount()
@@ -809,29 +858,27 @@ func TestClusterSyncerEndToEndMTLS(t *testing.T) {
 	require.Equal(t, "25.1.1", ver)
 	require.Equal(t, beforeRestarts+1, exitAgent.runner.restartCount())
 
-	// === 5. ProbeUpstreamOnExit & ProbeOutbound (upstream.ExitProber) ===
+	// === 5. ProbeUpstreamOnNode ===
 	probeOutbound := json.RawMessage(`{"protocol":"socks","settings":{"servers":[{"address":"203.0.113.50","port":1080}]}}`)
-	probeResp, err := syncer.ProbeUpstreamOnExit(ctx, probeOutbound, probeTarget.URL, 5*time.Second)
+	probeResp, err := syncer.ProbeUpstreamOnNode(ctx, exitNode.ID, probeOutbound, probeTarget.URL, 5*time.Second)
 	require.NoError(t, err)
 	assert.True(t, probeResp.OK)
 	assert.Equal(t, "198.51.100.88", probeResp.EgressIP)
 	assert.Equal(t, http.StatusOK, probeResp.StatusCode)
 
-	upProbeRes, err := syncer.ProbeOutbound(ctx, probeOutbound, probeTarget.URL, 5*time.Second)
-	require.NoError(t, err)
-	assert.True(t, upProbeRes.OK)
-	assert.Equal(t, "198.51.100.88", upProbeRes.EgressIP)
-
 	// === 6. FetchNodeSnapshot: queries /health + /metrics and filters out egress-* transit stats ===
+	aliceExitEmail := xray.FormatChainUserEmail("alice", chainExitDirect.ID)
+	aliceRelayEmail := xray.FormatChainUserEmail("alice", chainRelayDirect.ID)
+	eveRelayEmail := xray.FormatChainUserEmail("eve", chainRelayDirect.ID)
 	exitAgent.grpc.setTraffic([]proto.UserTrafficDelta{
-		{Email: "alice", UplinkBytes: 600, DownlinkBytes: 500},
+		{Email: aliceExitEmail, UplinkBytes: 600, DownlinkBytes: 500},
 		{Email: "egress-0", UplinkBytes: 999999, DownlinkBytes: 999999},
 	})
 	targets, err := syncer.ListNodes(ctx)
 	require.NoError(t, err)
 	require.Len(t, targets, 3)
 
-	snap, err := syncer.FetchNodeSnapshot(ctx, metrics.NodeTarget{ID: exitNode.ID, Name: exitNode.Name, Role: exitNode.Role, Enabled: true})
+	snap, err := syncer.FetchNodeSnapshot(ctx, metrics.NodeTarget{ID: exitNode.ID, Name: exitNode.Name, Enabled: true})
 	require.NoError(t, err)
 	assert.True(t, snap.Reachable)
 	assert.True(t, snap.XrayUp)
@@ -840,7 +887,7 @@ func TestClusterSyncerEndToEndMTLS(t *testing.T) {
 	assert.Positive(t, snap.MemTotalBytes)
 	assert.Equal(t, 1, snap.ActiveUsers)
 	require.Len(t, snap.UserTraffic, 1)
-	assert.Equal(t, "alice", snap.UserTraffic[0].Username)
+	assert.Equal(t, aliceExitEmail, snap.UserTraffic[0].Username)
 	assert.Equal(t, int64(600), snap.UserTraffic[0].UploadBytes)
 	assert.Equal(t, int64(500), snap.UserTraffic[0].DownloadBytes)
 
@@ -851,9 +898,9 @@ func TestClusterSyncerEndToEndMTLS(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, int64(1100), aliceAfterLimit.TrafficUsedBytes)
 	assert.Equal(t, "limited", aliceAfterLimit.Status)
-	// Verify alice was live-removed from BOTH exit (direct-v4/v6) and relay (slot-0-v4).
-	assert.NotContains(t, exitAgent.syncer.Snapshot()["direct-v4"], "alice")
-	assert.NotContains(t, relayAgent.syncer.Snapshot()["slot-0-v4"], "alice")
+	// Verify alice was live-removed from BOTH exit-1 (client-p443-v4) and relay-1 (client-p443-v4).
+	assert.NotContains(t, exitAgent.syncer.Snapshot()["client-p443-v4"], aliceExitEmail)
+	assert.NotContains(t, relayAgent.syncer.Snapshot()["client-p443-v4"], aliceRelayEmail)
 
 	// Advance clock past eve's expiry -> eve auto-marked expired & live-removed.
 	setClock(eveExpire.Add(time.Minute))
@@ -861,7 +908,7 @@ func TestClusterSyncerEndToEndMTLS(t *testing.T) {
 	eveExpired, err := st.GetSubscriptionByID(ctx, eve.ID)
 	require.NoError(t, err)
 	assert.Equal(t, "expired", eveExpired.Status)
-	assert.NotContains(t, relayAgent.syncer.Snapshot()["slot-0-v4"], "eve")
+	assert.NotContains(t, relayAgent.syncer.Snapshot()["client-p443-v4"], eveRelayEmail)
 
 	// Advance clock to next UTC day -> alice's daily quota resets to 0 & restores active status + live-re-added!
 	// Manually disabled dave and expired eve MUST remain disabled/expired.
@@ -873,8 +920,8 @@ func TestClusterSyncerEndToEndMTLS(t *testing.T) {
 	assert.Zero(t, aliceReset.TrafficUsedBytes)
 	assert.Equal(t, "active", aliceReset.Status)
 	assert.NotNil(t, aliceReset.LastResetAt)
-	assert.Contains(t, exitAgent.syncer.Snapshot()["direct-v4"], "alice")
-	assert.Contains(t, relayAgent.syncer.Snapshot()["slot-0-v4"], "alice")
+	assert.Contains(t, exitAgent.syncer.Snapshot()["client-p443-v4"], aliceExitEmail)
+	assert.Contains(t, relayAgent.syncer.Snapshot()["client-p443-v4"], aliceRelayEmail)
 
 	daveAfterReset, err := st.GetSubscriptionByID(ctx, dave.ID)
 	require.NoError(t, err)
@@ -890,13 +937,11 @@ func TestClusterSyncerEndToEndMTLS(t *testing.T) {
 		SubPrefix:          "/sub-secret",
 		ProfileTitle:       "Waygate Test",
 		ProfileUpdateHours: 12,
-		DefaultRelayLabel:  "Relay",
-		DefaultExitLabel:   "Exit",
 		Clock:              clock,
 	})
 	require.NoError(t, err)
 
-	// Active alice (slot 0 + direct): gets relay-1 (slot 0 :443) + exit-1 (IPv4 & IPv6 on public :443), excludes relay-disabled.
+	// Active alice: gets relay-1 (:443) + exit-1 (IPv4 & IPv6 on public :443), excludes relay-disabled.
 	aliceProf, err := subProv.GetProfileByToken(ctx, alice.SubToken)
 	require.NoError(t, err)
 	assert.Equal(t, sub.StatusActive, aliceProf.Status)
@@ -905,19 +950,16 @@ func TestClusterSyncerEndToEndMTLS(t *testing.T) {
 	require.Len(t, aliceProf.Endpoints, 3)
 	for _, ep := range aliceProf.Endpoints {
 		assert.NotEqual(t, "192.0.2.99", ep.Host, "disabled node leaked into subscription endpoints")
-		if ep.Role == "exit" {
-			assert.Equal(t, 443, ep.Port, "exit_sni_mux endpoint must advertise public port 443")
-		}
+		assert.Equal(t, 443, ep.Port, "endpoint must advertise public port 443")
 	}
 
-	// Active bob (slot 1 upstream, allow_direct=false): gets only relay-1 on port 8445.
+	// Active bob (gateway chain on port 8445): gets exit-1 IPv4 & IPv6 on port 8445.
 	bobProf, err := subProv.GetProfileByToken(ctx, bob.SubToken)
 	require.NoError(t, err)
-	require.Len(t, bobProf.Endpoints, 1)
+	require.Len(t, bobProf.Endpoints, 2)
 	assert.Equal(t, 8445, bobProf.Endpoints[0].Port)
-	assert.Equal(t, 1, bobProf.Endpoints[0].Slot)
 
-	// Active charlie (slot 2 blackhole, allow_direct=false): MUST have 0 endpoints!
+	// Active charlie (blackhole chain): MUST have 0 endpoints!
 	charlieProf, err := subProv.GetProfileByToken(ctx, charlie.SubToken)
 	require.NoError(t, err)
 	assert.Empty(t, charlieProf.Endpoints)
@@ -971,8 +1013,8 @@ func TestReconcileClusterFailClosedOnExitFailure(t *testing.T) {
 
 	var orderMu sync.Mutex
 	var applyOrder []string
-	exitAgent := startRealMTLSAgent(t, ca, "exit-1", "exit", &orderMu, &applyOrder, "", clock)
-	relayAgent := startRealMTLSAgent(t, ca, "relay-1", "relay", &orderMu, &applyOrder, "", clock)
+	exitAgent := startRealMTLSAgent(t, ca, "exit-1", &orderMu, &applyOrder, "", clock)
+	relayAgent := startRealMTLSAgent(t, ca, "relay-1", &orderMu, &applyOrder, "", clock)
 
 	// Force exit agent's xray -test to reject config!
 	exitAgent.runner.mu.Lock()
@@ -988,7 +1030,6 @@ func TestReconcileClusterFailClosedOnExitFailure(t *testing.T) {
 
 	exitNode := &store.Node{
 		Name:                 "exit-1",
-		Role:                 "exit",
 		AgentAddr:            exitAgent.addr,
 		PublicIPv4:           "198.51.100.20",
 		RealityMode:          "self_steal",
@@ -1002,7 +1043,6 @@ func TestReconcileClusterFailClosedOnExitFailure(t *testing.T) {
 	require.NoError(t, st.CreateNode(ctx, exitNode))
 	relayNode := &store.Node{
 		Name:                 "relay-1",
-		Role:                 "relay",
 		AgentAddr:            relayAgent.addr,
 		PublicIPv4:           "192.0.2.20",
 		RealityMode:          "self_steal",
@@ -1014,7 +1054,16 @@ func TestReconcileClusterFailClosedOnExitFailure(t *testing.T) {
 		Enabled:              true,
 	}
 	require.NoError(t, st.CreateNode(ctx, relayNode))
-	require.NoError(t, st.UpsertEgressSlot(ctx, &store.EgressSlot{Slot: 0, Mode: "direct", TransitUUID: testUUID(t)}))
+	require.NoError(t, st.CreateChain(ctx, &store.Chain{
+		Name:       "relay-exit",
+		EntryPort:  443,
+		EgressMode: xray.ChainModeDirect,
+		Enabled:    true,
+		Hops: []store.ChainHop{
+			{HopOrder: 0, NodeID: relayNode.ID, TransitFamily: xray.TransitFamilyIPv4},
+			{HopOrder: 1, NodeID: exitNode.ID, TransitFamily: xray.TransitFamilyIPv4, TransitUUID: testUUID(t)},
+		},
+	}))
 
 	factory, err := NewMTLSClientFactory(ca.CertPEM, cliCert.CertPEM, cliCert.KeyPEM, 5*time.Second)
 	require.NoError(t, err)
@@ -1167,15 +1216,14 @@ func TestFailClosedSecretErrorsAndSubProviderStatuses(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(syncer.Close)
 
-	// ProbeUpstreamOnExit with no enabled exit nodes returns ErrNoEnabledExitNode.
-	_, err = syncer.ProbeUpstreamOnExit(ctx, json.RawMessage(`{"protocol":"socks","settings":{"servers":[{"address":"203.0.113.50","port":1080}]}}`), "", 5*time.Second)
-	require.ErrorIs(t, err, ErrNoEnabledExitNode)
+	// ProbeUpstreamOnNode with no enabled nodes returns ErrNoEnabledNode.
+	_, err = syncer.ProbeUpstreamOnNode(ctx, 0, json.RawMessage(`{"protocol":"socks","settings":{"servers":[{"address":"203.0.113.50","port":1080}]}}`), "", 5*time.Second)
+	require.ErrorIs(t, err, ErrNoEnabledNode)
 
 	// Corrupted encrypted REALITY private key fails closed before any RPC and does not echo ciphertext.
 	badCiphertext := "v1:CORRUPTED_SECRET_CIPHERTEXT_PAYLOAD"
 	badNode := &store.Node{
 		Name:                 "exit-bad",
-		Role:                 "exit",
 		AgentAddr:            "127.0.0.1:19998",
 		PublicIPv4:           "198.51.100.30",
 		RealityMode:          "self_steal",
@@ -1186,7 +1234,14 @@ func TestFailClosedSecretErrorsAndSubProviderStatuses(t *testing.T) {
 		Enabled:              true,
 	}
 	require.NoError(t, st.CreateNode(ctx, badNode))
-	require.NoError(t, st.UpsertEgressSlot(ctx, &store.EgressSlot{Slot: 0, Mode: "direct", TransitUUID: testUUID(t)}))
+	ch := &store.Chain{
+		Name:       "bad-chain",
+		EntryPort:  443,
+		EgressMode: xray.ChainModeDirect,
+		Enabled:    true,
+		Hops:       []store.ChainHop{{HopOrder: 0, NodeID: badNode.ID, TransitFamily: xray.TransitFamilyIPv4}},
+	}
+	require.NoError(t, st.CreateChain(ctx, ch))
 	err = syncer.ReconcileCluster(ctx)
 	require.Error(t, err)
 	assert.NotContains(t, err.Error(), badCiphertext)
@@ -1201,16 +1256,20 @@ func TestFailClosedSecretErrorsAndSubProviderStatuses(t *testing.T) {
 		Status:            "active",
 		TrafficLimitBytes: 100,
 		TrafficUsedBytes:  100,
-		AllowDirect:       true,
 	})
+	require.NoError(t, st.SetSubscriptionChains(ctx, uOverLimit.ID, []store.SubscriptionChain{
+		{ChainID: ch.ID, ClientUUID: uOverLimit.VLESSUUID},
+	}))
 	uPastExpire := createTestUserSub(t, st, &store.Subscription{
-		XrayEmail:   "pastexpire",
-		VLESSUUID:   testUUID(t),
-		SubToken:    testSubToken(t),
-		Status:      "active",
-		ExpireAt:    &past,
-		AllowDirect: true,
+		XrayEmail: "pastexpire",
+		VLESSUUID: testUUID(t),
+		SubToken:  testSubToken(t),
+		Status:    "active",
+		ExpireAt:  &past,
 	})
+	require.NoError(t, st.SetSubscriptionChains(ctx, uPastExpire.ID, []store.SubscriptionChain{
+		{ChainID: ch.ID, ClientUUID: uPastExpire.VLESSUUID},
+	}))
 
 	subProv, err := NewSubProvider(SubProviderConfig{
 		Store:      st,
@@ -1261,7 +1320,6 @@ func TestEvaluateIPHealthyIgnoresRetiredIPsAfterRotation(t *testing.T) {
 	require.NoError(t, err)
 	node := &store.Node{
 		Name:                 "relay-rot",
-		Role:                 "relay",
 		AgentAddr:            "127.0.0.1:19991",
 		PublicIPv4:           "192.0.2.10",
 		PublicIPv6:           "2001:db8::10",
@@ -1390,7 +1448,7 @@ func TestCollectorWithClusterSyncerResetsLimitedAndExpiresIdleOnZeroTraffic(t *t
 	t.Cleanup(syncer.Close)
 
 	fetcher := &staticSnapshotFetcher{
-		nodes: []metrics.NodeTarget{{ID: 1, Name: "exit-1", Role: "exit", Enabled: true}},
+		nodes: []metrics.NodeTarget{{ID: 1, Name: "exit-1", Enabled: true}},
 		snaps: map[int64]metrics.NodeSnapshot{
 			1: {
 				NodeID:      1,
@@ -1445,14 +1503,13 @@ func TestRestartNodeSerializesAndResyncsLiveUsers(t *testing.T) {
 
 	var orderMu sync.Mutex
 	var applyOrder []string
-	exitAgent := startRealMTLSAgent(t, ca, "exit-1", "exit", &orderMu, &applyOrder, "", clock)
+	exitAgent := startRealMTLSAgent(t, ca, "exit-1", &orderMu, &applyOrder, "", clock)
 
 	exitPriv, exitPub, exitSID := testRealityKeyPair(t)
 	exitPrivEnc, err := box.EncryptString(exitPriv)
 	require.NoError(t, err)
 	exitNode := &store.Node{
 		Name:                 "exit-1",
-		Role:                 "exit",
 		AgentAddr:            exitAgent.addr,
 		PublicIPv4:           "198.51.100.10",
 		RealityMode:          "self_steal",
@@ -1467,24 +1524,35 @@ func TestRestartNodeSerializesAndResyncsLiveUsers(t *testing.T) {
 		Enabled:              true,
 	}
 	require.NoError(t, st.CreateNode(ctx, exitNode))
-	require.NoError(t, st.UpsertEgressSlot(ctx, &store.EgressSlot{Slot: 0, Mode: "direct", TransitUUID: testUUID(t), Label: "Direct"}))
+	ch := &store.Chain{
+		Name:       "direct-exit",
+		EntryPort:  443,
+		EgressMode: xray.ChainModeDirect,
+		Enabled:    true,
+		Hops:       []store.ChainHop{{HopOrder: 0, NodeID: exitNode.ID, TransitFamily: xray.TransitFamilyIPv4}},
+	}
+	require.NoError(t, st.CreateChain(ctx, ch))
 
-	_ = createTestUserSub(t, st, &store.Subscription{
-		XrayEmail:   "alice",
-		VLESSUUID:   testUUID(t),
-		SubToken:    testSubToken(t),
-		Status:      "active",
-		AllowDirect: true,
-		CreatedAt:   now,
+	alice := createTestUserSub(t, st, &store.Subscription{
+		XrayEmail: "alice",
+		VLESSUUID: testUUID(t),
+		SubToken:  testSubToken(t),
+		Status:    "active",
+		CreatedAt: now,
 	})
+	require.NoError(t, st.SetSubscriptionChains(ctx, alice.ID, []store.SubscriptionChain{
+		{ChainID: ch.ID, ClientUUID: alice.VLESSUUID},
+	}))
 	bob := createTestUserSub(t, st, &store.Subscription{
-		XrayEmail:   "bob",
-		VLESSUUID:   testUUID(t),
-		SubToken:    testSubToken(t),
-		Status:      "active",
-		AllowDirect: true,
-		CreatedAt:   now,
+		XrayEmail: "bob",
+		VLESSUUID: testUUID(t),
+		SubToken:  testSubToken(t),
+		Status:    "active",
+		CreatedAt: now,
 	})
+	require.NoError(t, st.SetSubscriptionChains(ctx, bob.ID, []store.SubscriptionChain{
+		{ChainID: ch.ID, ClientUUID: bob.VLESSUUID},
+	}))
 
 	factory, err := NewMTLSClientFactory(ca.CertPEM, cliCert.CertPEM, cliCert.KeyPEM, 5*time.Second)
 	require.NoError(t, err)
@@ -1501,14 +1569,16 @@ func TestRestartNodeSerializesAndResyncsLiveUsers(t *testing.T) {
 	require.NoError(t, syncer.ReconcileCluster(ctx))
 
 	// Live-only user mutations: add charlie and disable bob (config.json on disk stays stale!).
-	_ = createTestUserSub(t, st, &store.Subscription{
-		XrayEmail:   "charlie",
-		VLESSUUID:   testUUID(t),
-		SubToken:    testSubToken(t),
-		Status:      "active",
-		AllowDirect: true,
-		CreatedAt:   now,
+	charlie := createTestUserSub(t, st, &store.Subscription{
+		XrayEmail: "charlie",
+		VLESSUUID: testUUID(t),
+		SubToken:  testSubToken(t),
+		Status:    "active",
+		CreatedAt: now,
 	})
+	require.NoError(t, st.SetSubscriptionChains(ctx, charlie.ID, []store.SubscriptionChain{
+		{ChainID: ch.ID, ClientUUID: charlie.VLESSUUID},
+	}))
 	bob.Status = "disabled"
 	require.NoError(t, st.UpdateSubscription(ctx, bob))
 	require.NoError(t, syncer.SyncUsersLive(ctx))
@@ -1520,10 +1590,10 @@ func TestRestartNodeSerializesAndResyncsLiveUsers(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "25.1.1", ver)
 	assert.Equal(t, restartsBefore+1, exitAgent.runner.restartCount())
-	liveDirect := exitAgent.syncer.Snapshot()["direct-v4"]
-	assert.Contains(t, liveDirect, "alice")
-	assert.Contains(t, liveDirect, "charlie")
-	assert.NotContains(t, liveDirect, "bob")
+	liveDirect := exitAgent.syncer.Snapshot()["client-p443-v4"]
+	assert.Contains(t, liveDirect, xray.FormatChainUserEmail("alice", ch.ID))
+	assert.Contains(t, liveDirect, xray.FormatChainUserEmail("charlie", ch.ID))
+	assert.NotContains(t, liveDirect, xray.FormatChainUserEmail("bob", ch.ID))
 
 	// Concurrent RestartNode + SyncUsersLive + SyncNode must serialize cleanly under -race.
 	var wg sync.WaitGroup
@@ -1564,8 +1634,8 @@ func TestReconcileDriftDetectsConfigHashAndRuntimeDrift(t *testing.T) {
 
 	var orderMu sync.Mutex
 	var applyOrder []string
-	exitAgent := startRealMTLSAgent(t, ca, "exit-1", "exit", &orderMu, &applyOrder, "", clock)
-	relayAgent := startRealMTLSAgent(t, ca, "relay-1", "relay", &orderMu, &applyOrder, "", clock)
+	exitAgent := startRealMTLSAgent(t, ca, "exit-1", &orderMu, &applyOrder, "", clock)
+	relayAgent := startRealMTLSAgent(t, ca, "relay-1", &orderMu, &applyOrder, "", clock)
 
 	exitPriv, exitPub, exitSID := testRealityKeyPair(t)
 	exitPrivEnc, err := box.EncryptString(exitPriv)
@@ -1576,7 +1646,6 @@ func TestReconcileDriftDetectsConfigHashAndRuntimeDrift(t *testing.T) {
 
 	exitNode := &store.Node{
 		Name:                 "exit-1",
-		Role:                 "exit",
 		AgentAddr:            exitAgent.addr,
 		PublicIPv4:           "198.51.100.10",
 		RealityMode:          "self_steal",
@@ -1592,7 +1661,6 @@ func TestReconcileDriftDetectsConfigHashAndRuntimeDrift(t *testing.T) {
 	}
 	relayNode := &store.Node{
 		Name:                 "relay-1",
-		Role:                 "relay",
 		AgentAddr:            relayAgent.addr,
 		PublicIPv4:           "192.0.2.10",
 		RealityMode:          "self_steal",
@@ -1605,16 +1673,29 @@ func TestReconcileDriftDetectsConfigHashAndRuntimeDrift(t *testing.T) {
 	}
 	require.NoError(t, st.CreateNode(ctx, exitNode))
 	require.NoError(t, st.CreateNode(ctx, relayNode))
-	require.NoError(t, st.UpsertEgressSlot(ctx, &store.EgressSlot{Slot: 0, Mode: "direct", TransitUUID: testUUID(t), Label: "Direct"}))
 
-	_ = createTestUserSub(t, st, &store.Subscription{
-		XrayEmail:   "alice",
-		VLESSUUID:   testUUID(t),
-		SubToken:    testSubToken(t),
-		Status:      "active",
-		AllowDirect: true,
-		CreatedAt:   now,
+	chainDirect := &store.Chain{
+		Name:       "relay-exit",
+		EntryPort:  443,
+		EgressMode: xray.ChainModeDirect,
+		Enabled:    true,
+		Hops: []store.ChainHop{
+			{HopOrder: 0, NodeID: relayNode.ID, TransitFamily: xray.TransitFamilyIPv4},
+			{HopOrder: 1, NodeID: exitNode.ID, TransitFamily: xray.TransitFamilyIPv4, TransitUUID: testUUID(t)},
+		},
+	}
+	require.NoError(t, st.CreateChain(ctx, chainDirect))
+
+	alice := createTestUserSub(t, st, &store.Subscription{
+		XrayEmail: "alice",
+		VLESSUUID: testUUID(t),
+		SubToken:  testSubToken(t),
+		Status:    "active",
+		CreatedAt: now,
 	})
+	require.NoError(t, st.SetSubscriptionChains(ctx, alice.ID, []store.SubscriptionChain{
+		{ChainID: chainDirect.ID, ClientUUID: alice.VLESSUUID},
+	}))
 
 	factory, err := NewMTLSClientFactory(ca.CertPEM, cliCert.CertPEM, cliCert.KeyPEM, 5*time.Second)
 	require.NoError(t, err)
@@ -1634,35 +1715,36 @@ func TestReconcileDriftDetectsConfigHashAndRuntimeDrift(t *testing.T) {
 
 	// 1. Steady-state ReconcileDrift: matching config_hash & running Xray must NOT restart Xray.
 	// Simulate in-memory live user drift while config_hash matches -> must heal live users without restart!
-	exitAgent.syncer.ResetFromConfig(nil)
+	relayAgent.syncer.ResetFromConfig(nil)
 	require.NoError(t, syncer.ReconcileDrift(ctx))
 	assert.Equal(t, exitRestarts, exitAgent.runner.restartCount())
 	assert.Equal(t, relayRestarts, relayAgent.runner.restartCount())
-	assert.Contains(t, exitAgent.syncer.Snapshot()["direct-v4"], "alice")
+	assert.Contains(t, relayAgent.syncer.Snapshot()["client-p443-v4"], xray.FormatChainUserEmail("alice", chainDirect.ID))
 
 	// 2. Config hash drift (new user added in DB): must push updated config to exit BEFORE relay.
 	orderMu.Lock()
 	applyOrder = nil
 	orderMu.Unlock()
 
-	_ = createTestUserSub(t, st, &store.Subscription{
-		XrayEmail:   "bob",
-		VLESSUUID:   testUUID(t),
-		SubToken:    testSubToken(t),
-		Status:      "active",
-		AllowDirect: true,
-		CreatedAt:   now,
+	bob := createTestUserSub(t, st, &store.Subscription{
+		XrayEmail: "bob",
+		VLESSUUID: testUUID(t),
+		SubToken:  testSubToken(t),
+		Status:    "active",
+		CreatedAt: now,
 	})
+	require.NoError(t, st.SetSubscriptionChains(ctx, bob.ID, []store.SubscriptionChain{
+		{ChainID: chainDirect.ID, ClientUUID: bob.VLESSUUID},
+	}))
 	require.NoError(t, syncer.ReconcileDrift(ctx))
 
 	orderMu.Lock()
 	gotOrder := append([]string(nil), applyOrder...)
 	orderMu.Unlock()
-	require.Equal(t, []string{"exit-1", "relay-1"}, gotOrder)
-	assert.Contains(t, string(exitAgent.runner.lastConfig()), `"bob"`)
-	assert.Contains(t, string(relayAgent.runner.lastConfig()), `"bob"`)
+	require.Equal(t, []string{"relay-1"}, gotOrder)
+	assert.Contains(t, string(relayAgent.runner.lastConfig()), xray.FormatChainUserEmail("bob", chainDirect.ID))
 
-	// 3. Fail-closed: if exit fails config push during drift, relay MUST NOT be pushed.
+	// 3. Fail-closed: if downstream exit-1 fails config push during drift, upstream relay-1 MUST NOT be pushed.
 	orderMu.Lock()
 	applyOrder = nil
 	orderMu.Unlock()
@@ -1670,15 +1752,20 @@ func TestReconcileDriftDetectsConfigHashAndRuntimeDrift(t *testing.T) {
 	exitAgent.runner.testErr = errors.New("simulated exit config test error")
 	exitAgent.runner.mu.Unlock()
 
-	_ = createTestUserSub(t, st, &store.Subscription{
-		XrayEmail:   "charlie",
-		VLESSUUID:   testUUID(t),
-		SubToken:    testSubToken(t),
-		Status:      "active",
-		AllowDirect: true,
-		CreatedAt:   now,
+	exitNode.CoverTLSPort = 9444
+	require.NoError(t, st.UpdateNode(ctx, exitNode))
+
+	charlie := createTestUserSub(t, st, &store.Subscription{
+		XrayEmail: "charlie",
+		VLESSUUID: testUUID(t),
+		SubToken:  testSubToken(t),
+		Status:    "active",
+		CreatedAt: now,
 	})
-	require.ErrorIs(t, syncer.ReconcileDrift(ctx), ErrConfigApplyFailed)
+	require.NoError(t, st.SetSubscriptionChains(ctx, charlie.ID, []store.SubscriptionChain{
+		{ChainID: chainDirect.ID, ClientUUID: charlie.VLESSUUID},
+	}))
+	require.Error(t, syncer.ReconcileDrift(ctx))
 
 	orderMu.Lock()
 	gotOrder = append([]string(nil), applyOrder...)
@@ -1700,8 +1787,8 @@ func TestSyncerResolveIPsDNSValidation(t *testing.T) {
 
 	var orderMu sync.Mutex
 	var applyOrder []string
-	exitAgent := startRealMTLSAgent(t, ca, "exit-1", "exit", &orderMu, &applyOrder, "", clock)
-	relayAgent := startRealMTLSAgent(t, ca, "relay-1", "relay", &orderMu, &applyOrder, "", clock)
+	exitAgent := startRealMTLSAgent(t, ca, "exit-1", &orderMu, &applyOrder, "", clock)
+	relayAgent := startRealMTLSAgent(t, ca, "relay-1", &orderMu, &applyOrder, "", clock)
 
 	exitPriv, exitPub, exitSID := testRealityKeyPair(t)
 	exitPrivEnc, err := box.EncryptString(exitPriv)
@@ -1712,7 +1799,6 @@ func TestSyncerResolveIPsDNSValidation(t *testing.T) {
 
 	exitNode := &store.Node{
 		Name:                 "exit-1",
-		Role:                 "exit",
 		AgentAddr:            exitAgent.addr,
 		PublicIPv4:           "198.51.100.10",
 		RealityMode:          "self_steal",
@@ -1725,13 +1811,11 @@ func TestSyncerResolveIPsDNSValidation(t *testing.T) {
 	}
 	relayNode := &store.Node{
 		Name:                 "relay-1",
-		Role:                 "relay",
 		AgentAddr:            relayAgent.addr,
 		PublicIPv4:           "192.0.2.10",
 		RealityMode:          "external",
 		RealitySNI:           "decoy.example.com",
 		RealityDest:          "decoy.example.com:443",
-		RelaySlotPortsJSON:   `{"1": 8445}`,
 		RealityPrivateKeyEnc: relayPrivEnc,
 		RealityPublicKey:     relayPub,
 		RealityShortID:       relaySID,
@@ -1740,15 +1824,24 @@ func TestSyncerResolveIPsDNSValidation(t *testing.T) {
 	require.NoError(t, st.CreateNode(ctx, exitNode))
 	require.NoError(t, st.CreateNode(ctx, relayNode))
 
-	parsedUp, err := upstream.ParseAndValidate("socks5://user1:pass1@upstream.example.com:1080#HostUp", upstream.ValidateOptions{})
+	parsedUp, err := upstream.ParseAndValidate("socks5://user1:pass1@upstream.example.com:1080#HostGW", upstream.ValidateOptions{})
 	require.NoError(t, err)
 	upEnc, err := box.EncryptString(parsedUp.NormalizedConfig)
 	require.NoError(t, err)
-	upRec := &store.Upstream{Slot: 1, Name: "HostUp", Protocol: parsedUp.Protocol, ConfigEnc: upEnc}
-	require.NoError(t, st.CreateUpstream(ctx, upRec))
-	upID := upRec.ID
-	require.NoError(t, st.UpsertEgressSlot(ctx, &store.EgressSlot{Slot: 0, Mode: "direct", TransitUUID: testUUID(t)}))
-	require.NoError(t, st.UpsertEgressSlot(ctx, &store.EgressSlot{Slot: 1, Mode: "upstream", ActiveUpstreamID: &upID, TransitUUID: testUUID(t)}))
+	gwRec := &store.ExternalGateway{Name: "HostGW", Protocol: parsedUp.Protocol, ConfigEnc: upEnc}
+	require.NoError(t, st.CreateExternalGateway(ctx, gwRec))
+	gwID := gwRec.ID
+	require.NoError(t, st.CreateChain(ctx, &store.Chain{
+		Name:       "relay-gw",
+		EntryPort:  8445,
+		EgressMode: xray.ChainModeGateway,
+		GatewayID:  &gwID,
+		Enabled:    true,
+		Hops: []store.ChainHop{
+			{HopOrder: 0, NodeID: relayNode.ID, TransitFamily: xray.TransitFamilyIPv4},
+			{HopOrder: 1, NodeID: exitNode.ID, TransitFamily: xray.TransitFamilyIPv4, TransitUUID: testUUID(t)},
+		},
+	}))
 
 	factory, err := NewMTLSClientFactory(ca.CertPEM, cliCert.CertPEM, cliCert.KeyPEM, 5*time.Second)
 	require.NoError(t, err)
@@ -1919,14 +2012,13 @@ func TestNodeStatusTargetedUpdatesAndLiveSyncErrorRecovery(t *testing.T) {
 
 	var orderMu sync.Mutex
 	var applyOrder []string
-	exitAgent := startRealMTLSAgent(t, ca, "exit-1", "exit", &orderMu, &applyOrder, "", clock)
+	exitAgent := startRealMTLSAgent(t, ca, "exit-1", &orderMu, &applyOrder, "", clock)
 
 	exitPriv, exitPub, exitSID := testRealityKeyPair(t)
 	exitPrivEnc, err := box.EncryptString(exitPriv)
 	require.NoError(t, err)
 	exitNode := &store.Node{
 		Name:                 "exit-1",
-		Role:                 "exit",
 		AgentAddr:            exitAgent.addr,
 		PublicIPv4:           "198.51.100.10",
 		RealityMode:          "self_steal",
@@ -1939,7 +2031,13 @@ func TestNodeStatusTargetedUpdatesAndLiveSyncErrorRecovery(t *testing.T) {
 		Enabled:              true,
 	}
 	require.NoError(t, st.CreateNode(ctx, exitNode))
-	require.NoError(t, st.UpsertEgressSlot(ctx, &store.EgressSlot{Slot: 0, Mode: "direct", TransitUUID: testUUID(t)}))
+	require.NoError(t, st.CreateChain(ctx, &store.Chain{
+		Name:       "direct-1",
+		EntryPort:  443,
+		EgressMode: xray.ChainModeDirect,
+		Enabled:    true,
+		Hops:       []store.ChainHop{{HopOrder: 0, NodeID: exitNode.ID, TransitFamily: xray.TransitFamilyIPv4}},
+	}))
 
 	factory, err := NewMTLSClientFactory(ca.CertPEM, cliCert.CertPEM, cliCert.KeyPEM, 5*time.Second)
 	require.NoError(t, err)
@@ -1966,7 +2064,7 @@ func TestNodeStatusTargetedUpdatesAndLiveSyncErrorRecovery(t *testing.T) {
 	require.NoError(t, syncer.ReconcileCluster(ctx))
 	// Seed a live-sync error, then verify FetchNodeSnapshot preserves it and clean SyncUsersLive clears it.
 	require.NoError(t, st.UpdateNodeLastError(ctx, exitNode.ID, "transient live sync failure"))
-	_, err = syncer.FetchNodeSnapshot(ctx, metrics.NodeTarget{ID: exitNode.ID, Name: exitNode.Name, Role: exitNode.Role, Enabled: true})
+	_, err = syncer.FetchNodeSnapshot(ctx, metrics.NodeTarget{ID: exitNode.ID, Name: exitNode.Name, Enabled: true})
 	require.NoError(t, err)
 	afterSnap, err := st.GetNodeByID(ctx, exitNode.ID)
 	require.NoError(t, err)
@@ -2000,8 +2098,8 @@ func TestMTLSClientFactoryParsedCertEvictResetAndReload(t *testing.T) {
 	require.NoError(t, pki.SaveCertKey(filepath.Join(dir2, "waygated.crt"), filepath.Join(dir2, "waygated.key"), cli2))
 
 	clock := func() time.Time { return time.Date(2026, 11, 26, 14, 0, 0, 0, time.UTC) }
-	agent1 := startRealMTLSAgent(t, ca1, "exit-ca1", "exit", nil, nil, "", clock)
-	agent2 := startRealMTLSAgent(t, ca2, "exit-ca2", "exit", nil, nil, "", clock)
+	agent1 := startRealMTLSAgent(t, ca1, "exit-ca1", nil, nil, "", clock)
+	agent2 := startRealMTLSAgent(t, ca2, "exit-ca2", nil, nil, "", clock)
 
 	factory, err := NewMTLSClientFactoryFromFiles(
 		filepath.Join(dir1, "ca.crt"),
@@ -2114,14 +2212,13 @@ func TestFetchNodeSnapshotStoppedXrayKeepsHostTelemetryAndOnlyFiresXrayDown(t *t
 	cliCert, err := pki.IssueClientCert(ca)
 	require.NoError(t, err)
 
-	exitAgent := startRealMTLSAgent(t, ca, "exit-crashed", "exit", nil, nil, "", clock)
+	exitAgent := startRealMTLSAgent(t, ca, "exit-crashed", nil, nil, "", clock)
 
 	exitPriv, exitPub, exitSID := testRealityKeyPair(t)
 	exitPrivEnc, err := box.EncryptString(exitPriv)
 	require.NoError(t, err)
 	exitNode := &store.Node{
 		Name:                 "exit-crashed",
-		Role:                 "exit",
 		AgentAddr:            exitAgent.addr,
 		PublicIPv4:           "198.51.100.10",
 		RealityMode:          "self_steal",
@@ -2152,7 +2249,6 @@ func TestFetchNodeSnapshotStoppedXrayKeepsHostTelemetryAndOnlyFiresXrayDown(t *t
 	snap, err := syncer.FetchNodeSnapshot(ctx, metrics.NodeTarget{
 		ID:      exitNode.ID,
 		Name:    exitNode.Name,
-		Role:    exitNode.Role,
 		Enabled: true,
 	})
 	require.NoError(t, err)
@@ -2197,7 +2293,6 @@ func TestFetchNodeSnapshotStoppedXrayKeepsHostTelemetryAndOnlyFiresXrayDown(t *t
 	_, err = syncer.FetchNodeSnapshot(ctx, metrics.NodeTarget{
 		ID:      exitNode.ID,
 		Name:    exitNode.Name,
-		Role:    exitNode.Role,
 		Enabled: true,
 	})
 	require.Error(t, err)
@@ -2215,8 +2310,8 @@ func TestReconcileDriftNoRestartOnUserOnlyChangesAndFullRestartOnStructuralOrDow
 	cliCert, err := pki.IssueClientCert(ca)
 	require.NoError(t, err)
 
-	exitAgent := startRealMTLSAgent(t, ca, "exit-1", "exit", nil, nil, "", clock)
-	relayAgent := startRealMTLSAgent(t, ca, "relay-1", "relay", nil, nil, "", clock)
+	exitAgent := startRealMTLSAgent(t, ca, "exit-1", nil, nil, "", clock)
+	relayAgent := startRealMTLSAgent(t, ca, "relay-1", nil, nil, "", clock)
 
 	exitPriv, exitPub, exitSID := testRealityKeyPair(t)
 	exitPrivEnc, err := box.EncryptString(exitPriv)
@@ -2227,7 +2322,6 @@ func TestReconcileDriftNoRestartOnUserOnlyChangesAndFullRestartOnStructuralOrDow
 
 	exitNode := &store.Node{
 		Name:                 "exit-1",
-		Role:                 "exit",
 		AgentAddr:            exitAgent.addr,
 		PublicIPv4:           "198.51.100.10",
 		RealityMode:          "self_steal",
@@ -2243,7 +2337,6 @@ func TestReconcileDriftNoRestartOnUserOnlyChangesAndFullRestartOnStructuralOrDow
 	}
 	relayNode := &store.Node{
 		Name:                 "relay-1",
-		Role:                 "relay",
 		AgentAddr:            relayAgent.addr,
 		PublicIPv4:           "192.0.2.10",
 		RealityMode:          "self_steal",
@@ -2256,16 +2349,38 @@ func TestReconcileDriftNoRestartOnUserOnlyChangesAndFullRestartOnStructuralOrDow
 	}
 	require.NoError(t, st.CreateNode(ctx, exitNode))
 	require.NoError(t, st.CreateNode(ctx, relayNode))
-	require.NoError(t, st.UpsertEgressSlot(ctx, &store.EgressSlot{Slot: 0, Mode: "direct", TransitUUID: testUUID(t), Label: "Direct"}))
+
+	chainRelay := &store.Chain{
+		Name:       "relay-exit",
+		EntryPort:  443,
+		EgressMode: xray.ChainModeDirect,
+		Enabled:    true,
+		Hops: []store.ChainHop{
+			{HopOrder: 0, NodeID: relayNode.ID, TransitFamily: xray.TransitFamilyIPv4},
+			{HopOrder: 1, NodeID: exitNode.ID, TransitFamily: xray.TransitFamilyIPv4, TransitUUID: testUUID(t)},
+		},
+	}
+	require.NoError(t, st.CreateChain(ctx, chainRelay))
+	chainExit := &store.Chain{
+		Name:       "exit-direct",
+		EntryPort:  443,
+		EgressMode: xray.ChainModeDirect,
+		Enabled:    true,
+		Hops:       []store.ChainHop{{HopOrder: 0, NodeID: exitNode.ID, TransitFamily: xray.TransitFamilyIPv4}},
+	}
+	require.NoError(t, st.CreateChain(ctx, chainExit))
 
 	alice := createTestUserSub(t, st, &store.Subscription{
-		XrayEmail:   "alice",
-		VLESSUUID:   testUUID(t),
-		SubToken:    testSubToken(t),
-		Status:      "active",
-		AllowDirect: true,
-		CreatedAt:   now,
+		XrayEmail: "alice",
+		VLESSUUID: testUUID(t),
+		SubToken:  testSubToken(t),
+		Status:    "active",
+		CreatedAt: now,
 	})
+	require.NoError(t, st.SetSubscriptionChains(ctx, alice.ID, []store.SubscriptionChain{
+		{ChainID: chainRelay.ID, ClientUUID: alice.VLESSUUID},
+		{ChainID: chainExit.ID, ClientUUID: alice.VLESSUUID},
+	}))
 
 	factory, err := NewMTLSClientFactory(ca.CertPEM, cliCert.CertPEM, cliCert.KeyPEM, 5*time.Second)
 	require.NoError(t, err)
@@ -2284,14 +2399,17 @@ func TestReconcileDriftNoRestartOnUserOnlyChangesAndFullRestartOnStructuralOrDow
 	relayRestarts := relayAgent.runner.restartCount()
 
 	// 1. User create + disable + ReconcileDrift MUST update on-disk config.json & live users with 0 Xray restarts!
-	_ = createTestUserSub(t, st, &store.Subscription{
-		XrayEmail:   "bob",
-		VLESSUUID:   testUUID(t),
-		SubToken:    testSubToken(t),
-		Status:      "active",
-		AllowDirect: true,
-		CreatedAt:   now,
+	bob := createTestUserSub(t, st, &store.Subscription{
+		XrayEmail: "bob",
+		VLESSUUID: testUUID(t),
+		SubToken:  testSubToken(t),
+		Status:    "active",
+		CreatedAt: now,
 	})
+	require.NoError(t, st.SetSubscriptionChains(ctx, bob.ID, []store.SubscriptionChain{
+		{ChainID: chainRelay.ID, ClientUUID: bob.VLESSUUID},
+		{ChainID: chainExit.ID, ClientUUID: bob.VLESSUUID},
+	}))
 	alice.Status = "disabled"
 	require.NoError(t, st.UpdateSubscription(ctx, alice))
 	require.NoError(t, syncer.SyncUsersLive(ctx))
@@ -2299,18 +2417,12 @@ func TestReconcileDriftNoRestartOnUserOnlyChangesAndFullRestartOnStructuralOrDow
 	require.NoError(t, syncer.ReconcileDrift(ctx))
 	assert.Equal(t, exitRestarts, exitAgent.runner.restartCount())
 	assert.Equal(t, relayRestarts, relayAgent.runner.restartCount())
-	for _, tc := range []struct {
-		name string
-		raw  string
-	}{
-		{"exit", string(exitAgent.runner.lastConfig())},
-		{"relay", string(relayAgent.runner.lastConfig())},
-	} {
-		assert.Contains(t, tc.raw, `"bob"`, tc.name)
-		assert.NotContains(t, tc.raw, `"alice"`, tc.name)
-	}
-	assert.Contains(t, exitAgent.syncer.Snapshot()["direct-v4"], "bob")
-	assert.NotContains(t, exitAgent.syncer.Snapshot()["direct-v4"], "alice")
+	assert.Contains(t, string(exitAgent.runner.lastConfig()), xray.FormatChainUserEmail("bob", chainExit.ID))
+	assert.NotContains(t, string(exitAgent.runner.lastConfig()), xray.FormatChainUserEmail("alice", chainExit.ID))
+	assert.Contains(t, string(relayAgent.runner.lastConfig()), xray.FormatChainUserEmail("bob", chainRelay.ID))
+	assert.NotContains(t, string(relayAgent.runner.lastConfig()), xray.FormatChainUserEmail("alice", chainRelay.ID))
+	assert.Contains(t, exitAgent.syncer.Snapshot()["client-p443-v4"], xray.FormatChainUserEmail("bob", chainExit.ID))
+	assert.NotContains(t, exitAgent.syncer.Snapshot()["client-p443-v4"], xray.FormatChainUserEmail("alice", chainExit.ID))
 
 	// 2. Cold-boot syncer (empty in-memory structural hash cache):
 	//    - First ReconcileDrift sees matching config_hash -> seeds baseline with 0 restarts!
@@ -2323,19 +2435,22 @@ func TestReconcileDriftNoRestartOnUserOnlyChangesAndFullRestartOnStructuralOrDow
 	})
 	require.NoError(t, err)
 	require.NoError(t, coldSyncer.ReconcileDrift(ctx))
-	_ = createTestUserSub(t, st, &store.Subscription{
-		XrayEmail:   "carol",
-		VLESSUUID:   testUUID(t),
-		SubToken:    testSubToken(t),
-		Status:      "active",
-		AllowDirect: true,
-		CreatedAt:   now,
+	carol := createTestUserSub(t, st, &store.Subscription{
+		XrayEmail: "carol",
+		VLESSUUID: testUUID(t),
+		SubToken:  testSubToken(t),
+		Status:    "active",
+		CreatedAt: now,
 	})
+	require.NoError(t, st.SetSubscriptionChains(ctx, carol.ID, []store.SubscriptionChain{
+		{ChainID: chainRelay.ID, ClientUUID: carol.VLESSUUID},
+		{ChainID: chainExit.ID, ClientUUID: carol.VLESSUUID},
+	}))
 	require.NoError(t, coldSyncer.ReconcileDrift(ctx))
 	assert.Equal(t, exitRestarts, exitAgent.runner.restartCount())
 	assert.Equal(t, relayRestarts, relayAgent.runner.restartCount())
-	assert.Contains(t, string(exitAgent.runner.lastConfig()), `"carol"`)
-	assert.Contains(t, string(relayAgent.runner.lastConfig()), `"carol"`)
+	assert.Contains(t, string(exitAgent.runner.lastConfig()), xray.FormatChainUserEmail("carol", chainExit.ID))
+	assert.Contains(t, string(relayAgent.runner.lastConfig()), xray.FormatChainUserEmail("carol", chainRelay.ID))
 
 	// 3. Structural change (relay CoverTLSPort changed) MUST trigger full ApplyConfig with restart on relay ONLY!
 	relayNode.CoverTLSPort = 9444
@@ -2356,14 +2471,17 @@ func TestReconcileDriftNoRestartOnUserOnlyChangesAndFullRestartOnStructuralOrDow
 	exitRestarts = exitAgent.runner.restartCount()
 
 	// 5. Cold boot with drifted disk hash (unknown structural baseline) must fail closed with full restart!
-	_ = createTestUserSub(t, st, &store.Subscription{
-		XrayEmail:   "dave",
-		VLESSUUID:   testUUID(t),
-		SubToken:    testSubToken(t),
-		Status:      "active",
-		AllowDirect: true,
-		CreatedAt:   now,
+	dave := createTestUserSub(t, st, &store.Subscription{
+		XrayEmail: "dave",
+		VLESSUUID: testUUID(t),
+		SubToken:  testSubToken(t),
+		Status:    "active",
+		CreatedAt: now,
 	})
+	require.NoError(t, st.SetSubscriptionChains(ctx, dave.ID, []store.SubscriptionChain{
+		{ChainID: chainRelay.ID, ClientUUID: dave.VLESSUUID},
+		{ChainID: chainExit.ID, ClientUUID: dave.VLESSUUID},
+	}))
 	coldDriftedSyncer, err := NewClusterSyncer(SyncerConfig{
 		Store:         st,
 		Box:           box,
@@ -2385,7 +2503,6 @@ func startRealMTLSAgentWithOptions(
 	t *testing.T,
 	ca *pki.CA,
 	nodeName string,
-	role string,
 	clock func() time.Time,
 	opts realMTLSAgentOptions,
 ) *liveAgentInstance {
@@ -2431,7 +2548,7 @@ func startRealMTLSAgentWithOptions(
 
 	srv, err := agent.NewServer(agent.ServerConfig{
 		ListenAddr:    "127.0.0.1:9223",
-		Role:          role,
+		Role:          "node",
 		AgentVersion:  "0.3.0-test",
 		TLSConfig:     srvTLS,
 		XrayManager:   xrayMgr,
@@ -2506,7 +2623,7 @@ func startLocalTLS13Listener(t *testing.T, ca *pki.CA, sni string) string {
 	return ln.Addr().String()
 }
 
-func TestStructuralHashDirectSlotRoutingAndVisionTargetExitPropagation(t *testing.T) {
+func TestStructuralHashChainRoutingAndVisionPropagation(t *testing.T) {
 	ctx := context.Background()
 	st := openTestStore(t)
 	box := testCryptoBox(t)
@@ -2518,9 +2635,9 @@ func TestStructuralHashDirectSlotRoutingAndVisionTargetExitPropagation(t *testin
 	cliCert, err := pki.IssueClientCert(ca)
 	require.NoError(t, err)
 
-	exit1Agent := startRealMTLSAgent(t, ca, "exit-1", "exit", nil, nil, "", clock)
-	exit2Agent := startRealMTLSAgent(t, ca, "exit-2", "exit", nil, nil, "", clock)
-	relayAgent := startRealMTLSAgent(t, ca, "relay-vision", "relay", nil, nil, "", clock)
+	exit1Agent := startRealMTLSAgent(t, ca, "exit-1", nil, nil, "", clock)
+	exit2Agent := startRealMTLSAgent(t, ca, "exit-2", nil, nil, "", clock)
+	relayAgent := startRealMTLSAgent(t, ca, "relay-vision", nil, nil, "", clock)
 
 	e1Priv, e1Pub, e1SID := testRealityKeyPair(t)
 	e1PrivEnc, err := box.EncryptString(e1Priv)
@@ -2534,7 +2651,6 @@ func TestStructuralHashDirectSlotRoutingAndVisionTargetExitPropagation(t *testin
 
 	exit1 := &store.Node{
 		Name:                 "exit-1",
-		Role:                 "exit",
 		AgentAddr:            exit1Agent.addr,
 		PublicIPv4:           "198.51.100.10",
 		RealityMode:          "self_steal",
@@ -2553,7 +2669,6 @@ func TestStructuralHashDirectSlotRoutingAndVisionTargetExitPropagation(t *testin
 
 	exit2 := &store.Node{
 		Name:                 "exit-2",
-		Role:                 "exit",
 		AgentAddr:            exit2Agent.addr,
 		PublicIPv4:           "198.51.100.20",
 		RealityMode:          "self_steal",
@@ -2570,18 +2685,14 @@ func TestStructuralHashDirectSlotRoutingAndVisionTargetExitPropagation(t *testin
 	}
 	require.NoError(t, st.CreateNode(ctx, exit2))
 
-	targetExit2 := exit2.ID
 	relayNode := &store.Node{
 		Name:                 "relay-vision",
-		Role:                 "relay",
 		AgentAddr:            relayAgent.addr,
 		PublicIPv4:           "192.0.2.10",
 		RealityMode:          "self_steal",
 		RealitySNI:           "relay.example.com",
 		CoverTLSPort:         9443,
-		RelaySlotPortsJSON:   `{"1":8446}`,
 		ClientTransport:      "vision",
-		TargetExitNodeID:     &targetExit2,
 		RealityPrivateKeyEnc: rPrivEnc,
 		RealityPublicKey:     rPub,
 		RealityShortID:       rSID,
@@ -2589,19 +2700,69 @@ func TestStructuralHashDirectSlotRoutingAndVisionTargetExitPropagation(t *testin
 	}
 	require.NoError(t, st.CreateNode(ctx, relayNode))
 
-	require.NoError(t, st.UpsertEgressSlot(ctx, &store.EgressSlot{Slot: 0, Mode: "direct", TransitUUID: testUUID(t), Label: "Direct"}))
-	require.NoError(t, st.UpsertEgressSlot(ctx, &store.EgressSlot{Slot: 1, Mode: "direct", TransitUUID: testUUID(t), Label: "Slot1"}))
-	require.NoError(t, st.UpsertEgressSlot(ctx, &store.EgressSlot{Slot: 2, Mode: "blackhole", TransitUUID: testUUID(t), Label: "Blocked"}))
+	chainRelayExit2 := &store.Chain{
+		Name:       "relay-exit2",
+		EntryPort:  8446,
+		EgressMode: xray.ChainModeDirect,
+		Enabled:    true,
+		Hops: []store.ChainHop{
+			{HopOrder: 0, NodeID: relayNode.ID, TransitFamily: xray.TransitFamilyIPv4},
+			{HopOrder: 1, NodeID: exit2.ID, TransitFamily: xray.TransitFamilyIPv4, TransitUUID: testUUID(t)},
+		},
+	}
+	require.NoError(t, st.CreateChain(ctx, chainRelayExit2))
 
-	_ = createTestUserSub(t, st, &store.Subscription{
-		XrayEmail:    "alice",
-		VLESSUUID:    testUUID(t),
-		SubToken:     testSubToken(t),
-		Status:       "active",
-		AssignedSlot: 0,
-		AllowDirect:  true,
-		CreatedAt:    now,
+	chainRelayExit1 := &store.Chain{
+		Name:       "relay-exit1-secondary",
+		EntryPort:  8446,
+		EgressMode: xray.ChainModeDirect,
+		Enabled:    true,
+		Hops: []store.ChainHop{
+			{HopOrder: 0, NodeID: relayNode.ID, TransitFamily: xray.TransitFamilyIPv4},
+			{HopOrder: 1, NodeID: exit1.ID, TransitFamily: xray.TransitFamilyIPv4, TransitUUID: testUUID(t)},
+		},
+	}
+	require.NoError(t, st.CreateChain(ctx, chainRelayExit1))
+
+	chainExit1 := &store.Chain{
+		Name:       "exit1-direct",
+		EntryPort:  443,
+		EgressMode: xray.ChainModeDirect,
+		Enabled:    true,
+		Hops:       []store.ChainHop{{HopOrder: 0, NodeID: exit1.ID, TransitFamily: xray.TransitFamilyIPv4}},
+	}
+	require.NoError(t, st.CreateChain(ctx, chainExit1))
+
+	chainExit2 := &store.Chain{
+		Name:       "exit2-direct",
+		EntryPort:  443,
+		EgressMode: xray.ChainModeDirect,
+		Enabled:    true,
+		Hops:       []store.ChainHop{{HopOrder: 0, NodeID: exit2.ID, TransitFamily: xray.TransitFamilyIPv4}},
+	}
+	require.NoError(t, st.CreateChain(ctx, chainExit2))
+
+	chainBlackhole := &store.Chain{
+		Name:       "relay-blackhole",
+		EntryPort:  8447,
+		EgressMode: xray.ChainModeBlackhole,
+		Enabled:    true,
+		Hops:       []store.ChainHop{{HopOrder: 0, NodeID: relayNode.ID, TransitFamily: xray.TransitFamilyIPv4}},
+	}
+	require.NoError(t, st.CreateChain(ctx, chainBlackhole))
+
+	alice := createTestUserSub(t, st, &store.Subscription{
+		XrayEmail: "alice",
+		VLESSUUID: testUUID(t),
+		SubToken:  testSubToken(t),
+		Status:    "active",
+		CreatedAt: now,
 	})
+	require.NoError(t, st.SetSubscriptionChains(ctx, alice.ID, []store.SubscriptionChain{
+		{ChainID: chainRelayExit2.ID, ClientUUID: alice.VLESSUUID},
+		{ChainID: chainExit1.ID, ClientUUID: alice.VLESSUUID},
+		{ChainID: chainExit2.ID, ClientUUID: alice.VLESSUUID},
+	}))
 
 	factory, err := NewMTLSClientFactory(ca.CertPEM, cliCert.CertPEM, cliCert.KeyPEM, 5*time.Second)
 	require.NoError(t, err)
@@ -2614,14 +2775,13 @@ func TestStructuralHashDirectSlotRoutingAndVisionTargetExitPropagation(t *testin
 	require.NoError(t, err)
 	t.Cleanup(syncer.Close)
 
-	// 1. Initial reconcile verifies Vision transport and explicit TargetExitNodeID propagation.
+	// 1. Initial reconcile verifies Vision transport and chain hop outbound propagation.
 	require.NoError(t, syncer.ReconcileCluster(ctx))
 	relayCfg := string(relayAgent.runner.lastConfig())
 	assert.Contains(t, relayCfg, `"network":"tcp"`)
 	assert.Contains(t, relayCfg, `"flow":"xtls-rprx-vision"`)
 	assert.Contains(t, relayCfg, `"198.51.100.20"`)
 	assert.Contains(t, relayCfg, `"exit2.example.com"`)
-	assert.NotContains(t, relayCfg, `"198.51.100.10"`)
 	exit2Cfg := string(exit2Agent.runner.lastConfig())
 	assert.Contains(t, exit2Cfg, `"network":"tcp"`)
 	assert.Contains(t, exit2Cfg, `"flow":"xtls-rprx-vision"`)
@@ -2630,102 +2790,112 @@ func TestStructuralHashDirectSlotRoutingAndVisionTargetExitPropagation(t *testin
 	exit2Restarts := exit2Agent.runner.restartCount()
 	relayRestarts := relayAgent.runner.restartCount()
 
-	// 2. Adding a slot==0 direct user AND a slot==1 relay-only (AllowDirect=false) user MUST keep
-	//    structuralHash IDENTICAL across all nodes -> 0 restarts!
-	_ = createTestUserSub(t, st, &store.Subscription{
-		XrayEmail:    "bob",
-		VLESSUUID:    testUUID(t),
-		SubToken:     testSubToken(t),
-		Status:       "active",
-		AssignedSlot: 0,
-		AllowDirect:  true,
-		CreatedAt:    now,
+	// 2. Adding users bound only to primary chains MUST keep structuralHash IDENTICAL -> 0 restarts!
+	bob := createTestUserSub(t, st, &store.Subscription{
+		XrayEmail: "bob",
+		VLESSUUID: testUUID(t),
+		SubToken:  testSubToken(t),
+		Status:    "active",
+		CreatedAt: now,
 	})
-	relayOnlySlot1 := createTestUserSub(t, st, &store.Subscription{
-		XrayEmail:    "relayonly",
-		VLESSUUID:    testUUID(t),
-		SubToken:     testSubToken(t),
-		Status:       "active",
-		AssignedSlot: 1,
-		AllowDirect:  false,
-		CreatedAt:    now,
+	require.NoError(t, st.SetSubscriptionChains(ctx, bob.ID, []store.SubscriptionChain{
+		{ChainID: chainRelayExit2.ID, ClientUUID: bob.VLESSUUID},
+		{ChainID: chainExit1.ID, ClientUUID: bob.VLESSUUID},
+		{ChainID: chainExit2.ID, ClientUUID: bob.VLESSUUID},
+	}))
+	relayOnly := createTestUserSub(t, st, &store.Subscription{
+		XrayEmail: "relayonly",
+		VLESSUUID: testUUID(t),
+		SubToken:  testSubToken(t),
+		Status:    "active",
+		CreatedAt: now,
 	})
+	require.NoError(t, st.SetSubscriptionChains(ctx, relayOnly.ID, []store.SubscriptionChain{
+		{ChainID: chainRelayExit2.ID, ClientUUID: relayOnly.VLESSUUID},
+	}))
 
 	require.NoError(t, syncer.ReconcileDrift(ctx))
 	assert.Equal(t, exit1Restarts, exit1Agent.runner.restartCount())
 	assert.Equal(t, exit2Restarts, exit2Agent.runner.restartCount())
 	assert.Equal(t, relayRestarts, relayAgent.runner.restartCount())
-	// Verify Vision live user sync passes xtls-rprx-vision flow to relay & exit-2.
+	// Verify Vision live user sync passes xtls-rprx-vision flow to relay.
 	foundVisionLiveFlow := false
+	bobRelayEmail := xray.FormatChainUserEmail("bob", chainRelayExit2.ID)
 	for _, call := range relayAgent.grpc.snapshotCalls() {
-		if call.op == "add" && call.email == "bob" && call.flow == xray.VLESSFlowVision {
+		if call.op == "add" && call.email == bobRelayEmail && call.flow == xray.VLESSFlowVision {
 			foundVisionLiveFlow = true
 			break
 		}
 	}
 	require.Truef(t, foundVisionLiveFlow, "expected SyncUsersLive to pass flow=%q on vision relay", xray.VLESSFlowVision)
 
-	// 3. Adding a direct user with AssignedSlot >= 1 MUST change structuralHash on exit nodes
-	//    (because routing.rules gained a per-slot user rule -> requires restart) while keeping
-	//    relay structuralHash identical (0 restarts on relay)!
+	// 3. Binding a user to secondary chain sharing (relay-vision, 8446) MUST change structuralHash
+	//    on relay-vision ONLY (adds routing.rules entry) -> restarts relay-vision, 0 restarts on exits!
 	carol := createTestUserSub(t, st, &store.Subscription{
-		XrayEmail:    "carol",
-		VLESSUUID:    testUUID(t),
-		SubToken:     testSubToken(t),
-		Status:       "active",
-		AssignedSlot: 1,
-		AllowDirect:  true,
-		CreatedAt:    now,
+		XrayEmail: "carol",
+		VLESSUUID: testUUID(t),
+		SubToken:  testSubToken(t),
+		Status:    "active",
+		CreatedAt: now,
 	})
+	require.NoError(t, st.SetSubscriptionChains(ctx, carol.ID, []store.SubscriptionChain{
+		{ChainID: chainRelayExit1.ID, ClientUUID: carol.VLESSUUID},
+		{ChainID: chainExit1.ID, ClientUUID: carol.VLESSUUID},
+		{ChainID: chainExit2.ID, ClientUUID: carol.VLESSUUID},
+	}))
 
 	loadedBefore, err := syncer.loadClusterState(ctx, true, 0)
 	require.NoError(t, err)
-	_, _, exitStructWithCarol, err := renderNodeConfig(loadedBefore.state, "exit-1")
+	_, _, exit1StructWithCarol, err := renderNodeConfig(loadedBefore.state, "exit-1")
 	require.NoError(t, err)
 	_, _, relayStructWithCarol, err := renderNodeConfig(loadedBefore.state, "relay-vision")
 	require.NoError(t, err)
 
-	// Directly compare structuralHash with vs without carol.
-	stateWithoutCarol := loadedBefore.state
-	stateWithoutCarol.Users = slices.DeleteFunc(append([]xray.UserEntry(nil), loadedBefore.state.Users...), func(u xray.UserEntry) bool {
-		return u.Username == "carol"
+	stateWithoutCarolSec := loadedBefore.state
+	carolSecEmail := xray.FormatChainUserEmail("carol", chainRelayExit1.ID)
+	stateWithoutCarolSec.Bindings = slices.DeleteFunc(append([]xray.SubscriptionBinding(nil), loadedBefore.state.Bindings...), func(b xray.SubscriptionBinding) bool {
+		return b.ChainID == chainRelayExit1.ID && b.XrayEmail == "carol"
 	})
-	_, _, exitStructWithoutCarol, err := renderNodeConfig(stateWithoutCarol, "exit-1")
+	_, _, exit1StructWithoutCarol, err := renderNodeConfig(stateWithoutCarolSec, "exit-1")
 	require.NoError(t, err)
-	_, _, relayStructWithoutCarol, err := renderNodeConfig(stateWithoutCarol, "relay-vision")
+	_, _, relayStructWithoutCarol, err := renderNodeConfig(stateWithoutCarolSec, "relay-vision")
 	require.NoError(t, err)
-	require.NotEqual(t, exitStructWithoutCarol, exitStructWithCarol)
-	require.Equal(t, relayStructWithoutCarol, relayStructWithCarol)
+	require.NotEqual(t, relayStructWithoutCarol, relayStructWithCarol)
+	require.Equal(t, exit1StructWithoutCarol, exit1StructWithCarol)
 
 	require.NoError(t, syncer.ReconcileDrift(ctx))
-	assert.Equal(t, exit1Restarts+1, exit1Agent.runner.restartCount())
-	assert.Equal(t, exit2Restarts+1, exit2Agent.runner.restartCount())
-	assert.Equal(t, relayRestarts, relayAgent.runner.restartCount())
-	assert.Contains(t, string(exit1Agent.runner.lastConfig()), `"carol"`)
-	assert.Contains(t, string(exit1Agent.runner.lastConfig()), `"outboundTag":"egress-1"`)
-	exit1Restarts = exit1Agent.runner.restartCount()
-	exit2Restarts = exit2Agent.runner.restartCount()
+	assert.Equal(t, exit1Restarts, exit1Agent.runner.restartCount())
+	assert.Equal(t, exit2Restarts, exit2Agent.runner.restartCount())
+	assert.Equal(t, relayRestarts+1, relayAgent.runner.restartCount())
+	assert.Contains(t, string(relayAgent.runner.lastConfig()), carolSecEmail)
+	relayRestarts = relayAgent.runner.restartCount()
 
-	// Reassigning carol from slot 1 back to slot 0 also removes the routing rule -> triggers exit restart, 0 relay restarts!
-	carol.AssignedSlot = 0
-	require.NoError(t, st.UpdateSubscription(ctx, carol))
+	// Unbinding carol from secondary chain removes the routing rule -> triggers relay restart, 0 exit restarts!
+	require.NoError(t, st.SetSubscriptionChains(ctx, carol.ID, []store.SubscriptionChain{
+		{ChainID: chainExit1.ID, ClientUUID: carol.VLESSUUID},
+		{ChainID: chainExit2.ID, ClientUUID: carol.VLESSUUID},
+	}))
 	require.NoError(t, syncer.ReconcileDrift(ctx))
-	assert.Equal(t, exit1Restarts+1, exit1Agent.runner.restartCount())
-	assert.Equal(t, exit2Restarts+1, exit2Agent.runner.restartCount())
-	assert.Equal(t, relayRestarts, relayAgent.runner.restartCount())
+	assert.Equal(t, exit1Restarts, exit1Agent.runner.restartCount())
+	assert.Equal(t, exit2Restarts, exit2Agent.runner.restartCount())
+	assert.Equal(t, relayRestarts+1, relayAgent.runner.restartCount())
 
-	// Restore carol to slot 1 and create a blackhole-slot direct user to verify SubProvider!
-	carol.AssignedSlot = 1
-	require.NoError(t, st.UpdateSubscription(ctx, carol))
+	// Bind carol to primary chainRelayExit2 + exit chains and create a blackhole-chain user to verify SubProvider!
+	require.NoError(t, st.SetSubscriptionChains(ctx, carol.ID, []store.SubscriptionChain{
+		{ChainID: chainRelayExit2.ID, ClientUUID: carol.VLESSUUID},
+		{ChainID: chainExit1.ID, ClientUUID: carol.VLESSUUID},
+		{ChainID: chainExit2.ID, ClientUUID: carol.VLESSUUID},
+	}))
 	blackholeUser := createTestUserSub(t, st, &store.Subscription{
-		XrayEmail:    "blackholed",
-		VLESSUUID:    testUUID(t),
-		SubToken:     testSubToken(t),
-		Status:       "active",
-		AssignedSlot: 2,
-		AllowDirect:  true,
-		CreatedAt:    now,
+		XrayEmail: "blackholed",
+		VLESSUUID: testUUID(t),
+		SubToken:  testSubToken(t),
+		Status:    "active",
+		CreatedAt: now,
 	})
+	require.NoError(t, st.SetSubscriptionChains(ctx, blackholeUser.ID, []store.SubscriptionChain{
+		{ChainID: chainBlackhole.ID, ClientUUID: blackholeUser.VLESSUUID},
+	}))
 
 	subProv, err := NewSubProvider(SubProviderConfig{
 		Store:      st,
@@ -2734,7 +2904,7 @@ func TestStructuralHashDirectSlotRoutingAndVisionTargetExitPropagation(t *testin
 	})
 	require.NoError(t, err)
 
-	// Carol (AssignedSlot=1, AllowDirect=true): gets relay-vision (tcp/vision on :8446), exit-1 (xhttp on :443), exit-2 (tcp/vision on :443)!
+	// Carol: gets relay-vision (tcp/vision on :8446), exit-1 (xhttp on :443), exit-2 (tcp/vision on :443)!
 	carolProf, err := subProv.GetProfileByToken(ctx, carol.SubToken)
 	require.NoError(t, err)
 	require.Len(t, carolProf.Endpoints, 3)
@@ -2746,19 +2916,16 @@ func TestStructuralHashDirectSlotRoutingAndVisionTargetExitPropagation(t *testin
 	assert.Equal(t, "tcp", epRelay.Transport)
 	assert.Equal(t, xray.VLESSFlowVision, epRelay.Flow)
 	assert.Equal(t, 8446, epRelay.Port)
-	assert.Equal(t, 1, epRelay.Slot)
 
 	epExit1 := byHost["198.51.100.10"]
 	assert.Equal(t, "xhttp", epExit1.Transport)
 	assert.Empty(t, epExit1.Flow)
 	assert.Equal(t, 443, epExit1.Port)
-	assert.Equal(t, 1, epExit1.Slot)
 
 	epExit2 := byHost["198.51.100.20"]
 	assert.Equal(t, "tcp", epExit2.Transport)
 	assert.Equal(t, xray.VLESSFlowVision, epExit2.Flow)
 	assert.Equal(t, 443, epExit2.Port)
-	assert.Equal(t, 1, epExit2.Slot)
 
 	// Verify VLESS subscription output actually emits type=tcp and flow=xtls-rprx-vision for vision endpoints.
 	subHandler, err := sub.NewHandler("sub-vision", subProv, sub.WithClock(clock), sub.WithBaseURL("https://sub.example.com"))
@@ -2771,27 +2938,26 @@ func TestStructuralHashDirectSlotRoutingAndVisionTargetExitPropagation(t *testin
 	assert.Contains(t, string(rawVLESS), "type=tcp")
 	assert.Contains(t, string(rawVLESS), "flow=xtls-rprx-vision")
 
-	// Blackhole slot direct user MUST get 0 endpoints (fail closed).
+	// Blackhole chain user MUST get 0 endpoints (fail closed).
 	bhProf, err := subProv.GetProfileByToken(ctx, blackholeUser.SubToken)
 	require.NoError(t, err)
 	assert.Empty(t, bhProf.Endpoints)
 
-	// Disabling relay-vision's explicit target exit (exit-2) must omit relay-vision from subscriptions
-	// while still publishing enabled exit-1 for direct users.
+	// Disabling exit-2 must omit chainRelayExit2 & chainExit2 from subscriptions
+	// while still publishing enabled exit-1.
 	exit2.Enabled = false
 	require.NoError(t, st.UpdateNode(ctx, exit2))
 	carolAfterDisable, err := subProv.GetProfileByToken(ctx, carol.SubToken)
 	require.NoError(t, err)
 	require.Len(t, carolAfterDisable.Endpoints, 1)
-	assert.Equal(t, xray.RoleExit, carolAfterDisable.Endpoints[0].Role)
 	assert.Equal(t, "198.51.100.10", carolAfterDisable.Endpoints[0].Host)
 
-	relayOnlyProf, err := subProv.GetProfileByToken(ctx, relayOnlySlot1.SubToken)
+	relayOnlyProf, err := subProv.GetProfileByToken(ctx, relayOnly.SubToken)
 	require.NoError(t, err)
 	assert.Empty(t, relayOnlyProf.Endpoints)
 }
 
-func TestActiveRelayTransitProbeAndAlertEngine(t *testing.T) {
+func TestActiveChainTransitProbeAndAlertEngine(t *testing.T) {
 	ctx := context.Background()
 	st := openTestStore(t)
 	box := testCryptoBox(t)
@@ -2827,9 +2993,9 @@ func TestActiveRelayTransitProbeAndAlertEngine(t *testing.T) {
 		},
 	})
 
-	exitAAgent := startRealMTLSAgent(t, ca, "exit-a", "exit", nil, nil, "", clock)
-	exitBAgent := startRealMTLSAgent(t, ca, "exit-b", "exit", nil, nil, "", clock)
-	relayAgent := startRealMTLSAgentWithOptions(t, ca, "relay-1", "relay", clock, realMTLSAgentOptions{
+	exitAAgent := startRealMTLSAgent(t, ca, "exit-a", nil, nil, "", clock)
+	exitBAgent := startRealMTLSAgent(t, ca, "exit-b", nil, nil, "", clock)
+	relayAgent := startRealMTLSAgentWithOptions(t, ca, "relay-1", clock, realMTLSAgentOptions{
 		transitProber: transitProber,
 	})
 
@@ -2845,7 +3011,6 @@ func TestActiveRelayTransitProbeAndAlertEngine(t *testing.T) {
 
 	exitA := &store.Node{
 		Name:                 "exit-a",
-		Role:                 "exit",
 		AgentAddr:            exitAAgent.addr,
 		PublicIPv4:           "198.51.100.10",
 		RealityMode:          "self_steal",
@@ -2860,7 +3025,6 @@ func TestActiveRelayTransitProbeAndAlertEngine(t *testing.T) {
 	require.NoError(t, st.CreateNode(ctx, exitA))
 	exitB := &store.Node{
 		Name:                 "exit-b",
-		Role:                 "exit",
 		AgentAddr:            exitBAgent.addr,
 		PublicIPv4:           "198.51.100.20",
 		RealityMode:          "self_steal",
@@ -2873,23 +3037,30 @@ func TestActiveRelayTransitProbeAndAlertEngine(t *testing.T) {
 		Enabled:              true,
 	}
 	require.NoError(t, st.CreateNode(ctx, exitB))
-	targetExitB := exitB.ID
 	relayNode := &store.Node{
 		Name:                 "relay-1",
-		Role:                 "relay",
 		AgentAddr:            relayAgent.addr,
 		PublicIPv4:           "192.0.2.10",
 		RealityMode:          "self_steal",
 		RealitySNI:           "relay.example.com",
 		CoverTLSPort:         9443,
-		TargetExitNodeID:     &targetExitB,
 		RealityPrivateKeyEnc: rPrivEnc,
 		RealityPublicKey:     rPub,
 		RealityShortID:       rSID,
 		Enabled:              true,
 	}
 	require.NoError(t, st.CreateNode(ctx, relayNode))
-	require.NoError(t, st.UpsertEgressSlot(ctx, &store.EgressSlot{Slot: 0, Mode: "direct", TransitUUID: testUUID(t)}))
+
+	require.NoError(t, st.CreateChain(ctx, &store.Chain{
+		Name:       "relay-to-exit-b",
+		EntryPort:  443,
+		EgressMode: xray.ChainModeDirect,
+		Enabled:    true,
+		Hops: []store.ChainHop{
+			{HopOrder: 0, NodeID: relayNode.ID, TransitFamily: xray.TransitFamilyIPv4},
+			{HopOrder: 1, NodeID: exitB.ID, TransitFamily: xray.TransitFamilyIPv4, TransitUUID: testUUID(t)},
+		},
+	}))
 
 	factory, err := NewMTLSClientFactory(ca.CertPEM, cliCert.CertPEM, cliCert.KeyPEM, 5*time.Second)
 	require.NoError(t, err)
@@ -2903,7 +3074,7 @@ func TestActiveRelayTransitProbeAndAlertEngine(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(syncer.Close)
 
-	// Reconcile so relay has active slot-0-v4 inbound (passive transit check is true).
+	// Reconcile so relay-1 has active client-v4 inbound (passive inbound check passes).
 	require.NoError(t, syncer.ReconcileCluster(ctx))
 
 	alertStore := &alertCaptureStore{
@@ -2916,7 +3087,7 @@ func TestActiveRelayTransitProbeAndAlertEngine(t *testing.T) {
 	alertEngine, err := metrics.NewAlertEngine(alertStore, nil, metrics.WithClock(clock))
 	require.NoError(t, err)
 
-	target := metrics.NodeTarget{ID: relayNode.ID, Name: relayNode.Name, Role: relayNode.Role, Enabled: true}
+	target := metrics.NodeTarget{ID: relayNode.ID, Name: relayNode.Name, Enabled: true}
 
 	// 1. Exit-b transit port is unreachable -> TransitOK=false and AlertEngine fires transit_down!
 	snapDown, err := syncer.FetchNodeSnapshot(ctx, target)
@@ -2949,31 +3120,41 @@ func TestActiveRelayTransitProbeAndAlertEngine(t *testing.T) {
 	assert.Equal(t, int64(3), transitions[0].RuleID)
 	assert.Equal(t, metrics.AlertStateResolved, transitions[0].State)
 
-	// 3. Disabling the relay's explicit TargetExitNodeID (exit-b) MUST fail closed (TransitOK=false)
-	//    even though primary exit-a is still enabled!
+	// 3. Disabling the chain's downstream hop (exit-b) MUST fail closed (TransitOK=false)
+	//    even though exit-a is still enabled!
 	exitB.Enabled = false
 	require.NoError(t, st.UpdateNode(ctx, exitB))
 	snapDisabledTarget, err := syncer.FetchNodeSnapshot(ctx, target)
 	require.NoError(t, err)
 	assert.False(t, snapDisabledTarget.TransitOK)
 
-	// 4. Verify address family selection & cross-family fallback (matching BuildRelayConfig).
-	assert.Equal(t, []string{"198.51.100.10", "2001:db8::20"}, selectTransitProbeTargets(
-		&store.Node{PublicIPv4: "192.0.2.10", PublicIPv6: "2001:db8::10"},
-		&store.Node{PublicIPv4: "198.51.100.10", PublicIPv6: "2001:db8::20"},
-	))
-	assert.Equal(t, []string{"2001:db8::20"}, selectTransitProbeTargets(
-		&store.Node{PublicIPv4: "192.0.2.10"},
-		&store.Node{PublicIPv6: "2001:db8::20"},
-	))
-	assert.Equal(t, []string{"198.51.100.10"}, selectTransitProbeTargets(
-		&store.Node{PublicIPv4: "192.0.2.10", PublicIPv6: "2001:db8::10"},
-		&store.Node{PublicIPv4: "198.51.100.10"},
-	))
-	assert.Empty(t, selectTransitProbeTargets(
-		&store.Node{PublicIPv4: "not-an-ip", PublicIPv6: "2001:db8::10"},
-		&store.Node{PublicIPv4: "198.51.100.10", PublicIPv6: "2001:db8::20"},
-	))
+	// 4. Verify address family & wg0 probe target collection across multi-hop chains.
+	allNodes := []store.Node{
+		{ID: 1, Name: "entry", Enabled: true, PublicIPv4: "192.0.2.10", PublicIPv6: "2001:db8::10", WGIP: "10.250.0.1"},
+		{ID: 2, Name: "next-v6", Enabled: true, PublicIPv6: "2001:db8::20", RealitySNI: "next-v6.example.com", TransitPort: 9444},
+		{ID: 3, Name: "next-wg", Enabled: true, WGIP: "10.250.0.3"},
+		{ID: 4, Name: "next-disabled", Enabled: false, PublicIPv4: "198.51.100.40", RealitySNI: "disabled.example.com", TransitPort: 9444},
+	}
+	tgts, ok := collectGraphOutgoingProbeTargets(1, []store.Chain{
+		{
+			ID: 1, Enabled: true, EgressMode: xray.ChainModeDirect,
+			Hops: []store.ChainHop{{HopOrder: 0, NodeID: 1}, {HopOrder: 1, NodeID: 2, TransitFamily: xray.TransitFamilyIPv6}},
+		},
+		{
+			ID: 2, Enabled: true, EgressMode: xray.ChainModeDirect,
+			Hops: []store.ChainHop{{HopOrder: 0, NodeID: 1}, {HopOrder: 1, NodeID: 3, TransitFamily: xray.TransitFamilyWG0}},
+		},
+	}, allNodes)
+	require.True(t, ok)
+	assert.Equal(t, []transitProbeTarget{{IP: "2001:db8::20", Port: 9444, SNI: "next-v6.example.com"}}, tgts)
+
+	_, okDisabled := collectGraphOutgoingProbeTargets(1, []store.Chain{
+		{
+			ID: 3, Enabled: true, EgressMode: xray.ChainModeDirect,
+			Hops: []store.ChainHop{{HopOrder: 0, NodeID: 1}, {HopOrder: 1, NodeID: 4, TransitFamily: xray.TransitFamilyIPv4}},
+		},
+	}, allNodes)
+	assert.False(t, okDisabled)
 }
 
 func TestMTLSClientFactoryReloaderGenerationRefreshAndCertExpiryDays(t *testing.T) {
@@ -3020,10 +3201,10 @@ func TestMTLSClientFactoryReloaderGenerationRefreshAndCertExpiryDays(t *testing.
 	initAgentDays := 12.5
 	setAgentExpiry(&initAgentDays)
 
-	agent1 := startRealMTLSAgentWithOptions(t, ca1, "exit-ca1", "exit", clock, realMTLSAgentOptions{
+	agent1 := startRealMTLSAgentWithOptions(t, ca1, "exit-ca1", clock, realMTLSAgentOptions{
 		certExpiryFn: agentCertExpiry.Load,
 	})
-	agent2 := startRealMTLSAgentWithOptions(t, ca2, "exit-ca2", "exit", clock, realMTLSAgentOptions{
+	agent2 := startRealMTLSAgentWithOptions(t, ca2, "exit-ca2", clock, realMTLSAgentOptions{
 		certExpiryFn: agentCertExpiry.Load,
 	})
 
@@ -3035,7 +3216,6 @@ func TestMTLSClientFactoryReloaderGenerationRefreshAndCertExpiryDays(t *testing.
 
 	node1 := &store.Node{
 		Name:                 "exit-ca1",
-		Role:                 "exit",
 		AgentAddr:            agent1.addr,
 		PublicIPv4:           "198.51.100.11",
 		RealityMode:          "self_steal",
@@ -3067,7 +3247,7 @@ func TestMTLSClientFactoryReloaderGenerationRefreshAndCertExpiryDays(t *testing.
 	require.NoError(t, err)
 	t.Cleanup(syncer.Close)
 
-	target1 := metrics.NodeTarget{ID: node1.ID, Name: node1.Name, Role: node1.Role, Enabled: true}
+	target1 := metrics.NodeTarget{ID: node1.ID, Name: node1.Name, Enabled: true}
 	snap1, err := syncer.FetchNodeSnapshot(ctx, target1)
 	require.NoError(t, err)
 	require.NotNil(t, snap1.CertExpiryDays)
@@ -3157,7 +3337,7 @@ func TestMTLSClientFactoryReloaderGenerationRefreshAndCertExpiryDays(t *testing.
 	assert.InDelta(t, wantStaticDays, *staticDays, 1.0)
 }
 
-func TestSyncUsersLive_ExitDirectSlotRoutingAndRestartFreeSlot0(t *testing.T) {
+func TestSyncUsersLive_MultiChainRoutingAndRestartFreePrimary(t *testing.T) {
 	ctx := context.Background()
 	st := openTestStore(t)
 	box := testCryptoBox(t)
@@ -3175,8 +3355,8 @@ func TestSyncUsersLive_ExitDirectSlotRoutingAndRestartFreeSlot0(t *testing.T) {
 	cliCert, err := pki.IssueClientCert(ca)
 	require.NoError(t, err)
 
-	exitAgent := startRealMTLSAgent(t, ca, "exit-1", "exit", nil, nil, "", clock)
-	relayAgent := startRealMTLSAgent(t, ca, "relay-1", "relay", nil, nil, "", clock)
+	exitAgent := startRealMTLSAgent(t, ca, "exit-1", nil, nil, "", clock)
+	relayAgent := startRealMTLSAgent(t, ca, "relay-1", nil, nil, "", clock)
 
 	ePriv, ePub, eSID := testRealityKeyPair(t)
 	ePrivEnc, err := box.EncryptString(ePriv)
@@ -3187,7 +3367,6 @@ func TestSyncUsersLive_ExitDirectSlotRoutingAndRestartFreeSlot0(t *testing.T) {
 
 	exitNode := &store.Node{
 		Name:                 "exit-1",
-		Role:                 "exit",
 		AgentAddr:            exitAgent.addr,
 		PublicIPv4:           "198.51.100.10",
 		RealityMode:          "self_steal",
@@ -3204,13 +3383,11 @@ func TestSyncUsersLive_ExitDirectSlotRoutingAndRestartFreeSlot0(t *testing.T) {
 	require.NoError(t, st.CreateNode(ctx, exitNode))
 	relayNode := &store.Node{
 		Name:                 "relay-1",
-		Role:                 "relay",
 		AgentAddr:            relayAgent.addr,
 		PublicIPv4:           "192.0.2.10",
 		RealityMode:          "self_steal",
 		RealitySNI:           "relay.example.com",
 		CoverTLSPort:         9443,
-		RelaySlotPortsJSON:   `{"1":8446,"3":8448}`,
 		RealityPrivateKeyEnc: rPrivEnc,
 		RealityPublicKey:     rPub,
 		RealityShortID:       rSID,
@@ -3218,24 +3395,44 @@ func TestSyncUsersLive_ExitDirectSlotRoutingAndRestartFreeSlot0(t *testing.T) {
 	}
 	require.NoError(t, st.CreateNode(ctx, relayNode))
 
-	for _, sl := range []*store.EgressSlot{
-		{Slot: 0, Mode: "direct", TransitUUID: testUUID(t), Label: "Direct"},
-		{Slot: 1, Mode: "direct", TransitUUID: testUUID(t), Label: "Slot1"},
-		{Slot: 2, Mode: "blackhole", TransitUUID: testUUID(t), Label: "Blackhole"},
-		{Slot: 3, Mode: "direct", TransitUUID: testUUID(t), Label: "Slot3"},
-	} {
-		require.NoError(t, st.UpsertEgressSlot(ctx, sl))
+	cPrimary := &store.Chain{
+		Name:       "primary-port443",
+		EntryPort:  443,
+		EgressMode: xray.ChainModeDirect,
+		Enabled:    true,
+		Hops: []store.ChainHop{
+			{HopOrder: 0, NodeID: relayNode.ID, TransitFamily: xray.TransitFamilyIPv4},
+			{HopOrder: 1, NodeID: exitNode.ID, TransitFamily: xray.TransitFamilyIPv4, TransitUUID: testUUID(t)},
+		},
 	}
+	cSecondary := &store.Chain{
+		Name:       "secondary-port443",
+		EntryPort:  443,
+		EgressMode: xray.ChainModeDirect,
+		Enabled:    true,
+		Hops:       []store.ChainHop{{HopOrder: 0, NodeID: relayNode.ID, TransitFamily: xray.TransitFamilyIPv4}},
+	}
+	cOtherPort := &store.Chain{
+		Name:       "dedicated-8446",
+		EntryPort:  8446,
+		EgressMode: xray.ChainModeDirect,
+		Enabled:    true,
+		Hops:       []store.ChainHop{{HopOrder: 0, NodeID: relayNode.ID, TransitFamily: xray.TransitFamilyIPv4}},
+	}
+	require.NoError(t, st.CreateChain(ctx, cPrimary))
+	require.NoError(t, st.CreateChain(ctx, cSecondary))
+	require.NoError(t, st.CreateChain(ctx, cOtherPort))
 
-	_ = createTestUserSub(t, st, &store.Subscription{
-		XrayEmail:    "alice",
-		VLESSUUID:    testUUID(t),
-		SubToken:     testSubToken(t),
-		Status:       "active",
-		AssignedSlot: 0,
-		AllowDirect:  true,
-		CreatedAt:    clock(),
+	alice := createTestUserSub(t, st, &store.Subscription{
+		XrayEmail: "alice",
+		VLESSUUID: testUUID(t),
+		SubToken:  testSubToken(t),
+		Status:    "active",
+		CreatedAt: clock(),
 	})
+	require.NoError(t, st.SetSubscriptionChains(ctx, alice.ID, []store.SubscriptionChain{
+		{ChainID: cPrimary.ID, ClientUUID: alice.VLESSUUID},
+	}))
 
 	factory, err := NewMTLSClientFactory(ca.CertPEM, cliCert.CertPEM, cliCert.KeyPEM, 5*time.Second)
 	require.NoError(t, err)
@@ -3253,156 +3450,134 @@ func TestSyncUsersLive_ExitDirectSlotRoutingAndRestartFreeSlot0(t *testing.T) {
 	exitRestarts := exitAgent.runner.restartCount()
 	relayRestarts := relayAgent.runner.restartCount()
 
-	assertExitDirectRule := func(t *testing.T, username, wantOutbound string) {
+	assertRelayChainRule := func(t *testing.T, email, wantOutbound string) {
 		t.Helper()
 		var cfg struct {
 			Routing struct {
 				Rules []xray.RoutingRule `json:"rules"`
 			} `json:"routing"`
 		}
-		require.NoError(t, json.Unmarshal(exitAgent.runner.lastConfig(), &cfg))
+		require.NoError(t, json.Unmarshal(relayAgent.runner.lastConfig(), &cfg))
 		found := ""
 		for _, r := range cfg.Routing.Rules {
-			if slices.Contains(r.User, username) {
+			if slices.Contains(r.User, email) {
 				found = r.OutboundTag
 				break
 			}
 		}
-		require.Equalf(t, wantOutbound, found, "exit routing rule for %q", username)
+		require.Equalf(t, wantOutbound, found, "relay routing rule for %q", email)
 	}
 
-	// 1. Slot 0 direct user & slot 1 relay-only user changes stay 100% restart-free (gRPC only).
-	_ = createTestUserSub(t, st, &store.Subscription{
-		XrayEmail:    "bob",
-		VLESSUUID:    testUUID(t),
-		SubToken:     testSubToken(t),
-		Status:       "active",
-		AssignedSlot: 0,
-		AllowDirect:  true,
-		CreatedAt:    clock(),
+	// 1. Primary chain user add stays 100% restart-free (gRPC only).
+	bob := createTestUserSub(t, st, &store.Subscription{
+		XrayEmail: "bob",
+		VLESSUUID: testUUID(t),
+		SubToken:  testSubToken(t),
+		Status:    "active",
+		CreatedAt: clock(),
 	})
-	_ = createTestUserSub(t, st, &store.Subscription{
-		XrayEmail:    "relayonly",
-		VLESSUUID:    testUUID(t),
-		SubToken:     testSubToken(t),
-		Status:       "active",
-		AssignedSlot: 1,
-		AllowDirect:  false,
-		CreatedAt:    clock(),
-	})
+	require.NoError(t, st.SetSubscriptionChains(ctx, bob.ID, []store.SubscriptionChain{
+		{ChainID: cPrimary.ID, ClientUUID: bob.VLESSUUID},
+	}))
 	require.NoError(t, syncer.SyncUsersLive(ctx))
 	assert.Equal(t, exitRestarts, exitAgent.runner.restartCount())
 	assert.Equal(t, relayRestarts, relayAgent.runner.restartCount())
-	assert.Contains(t, exitAgent.syncer.Snapshot()["direct-v4"], "bob")
+	assert.Contains(t, relayAgent.syncer.Snapshot()["client-p443-v4"], xray.FormatChainUserEmail("bob", cPrimary.ID))
 
-	// 2. Adding a direct user on slot 1 MUST push full config (ApplyConfig NoRestart=false) on exit
-	//    while keeping relay restart-free!
+	// 2. Adding a user on secondary chain sharing port 443 MUST push full config on relay-1
+	//    while keeping exit-1 restart-free!
 	carol := createTestUserSub(t, st, &store.Subscription{
-		XrayEmail:    "carol",
-		VLESSUUID:    testUUID(t),
-		SubToken:     testSubToken(t),
-		Status:       "active",
-		AssignedSlot: 1,
-		AllowDirect:  true,
-		CreatedAt:    clock(),
+		XrayEmail: "carol",
+		VLESSUUID: testUUID(t),
+		SubToken:  testSubToken(t),
+		Status:    "active",
+		CreatedAt: clock(),
 	})
+	require.NoError(t, st.SetSubscriptionChains(ctx, carol.ID, []store.SubscriptionChain{
+		{ChainID: cSecondary.ID, ClientUUID: carol.VLESSUUID},
+	}))
 	require.NoError(t, syncer.SyncUsersLive(ctx))
-	assert.Equal(t, exitRestarts+1, exitAgent.runner.restartCount())
-	assert.Equal(t, relayRestarts, relayAgent.runner.restartCount())
-	assertExitDirectRule(t, "carol", "egress-1")
-	exitRestarts = exitAgent.runner.restartCount()
+	assert.Equal(t, relayRestarts+1, relayAgent.runner.restartCount())
+	assert.Equal(t, exitRestarts, exitAgent.runner.restartCount())
+	assertRelayChainRule(t, xray.FormatChainUserEmail("carol", cSecondary.ID), fmt.Sprintf("egress-c%d", cSecondary.ID))
+	relayRestarts = relayAgent.runner.restartCount()
 
-	// 3. Subsequent slot-0 user change while carol remains on slot 1 stays 100% restart-free!
-	_ = createTestUserSub(t, st, &store.Subscription{
-		XrayEmail:    "dave",
-		VLESSUUID:    testUUID(t),
-		SubToken:     testSubToken(t),
-		Status:       "active",
-		AssignedSlot: 0,
-		AllowDirect:  true,
-		CreatedAt:    clock(),
+	// 3. Subsequent primary-chain user change while carol remains on secondary chain stays 100% restart-free!
+	dave := createTestUserSub(t, st, &store.Subscription{
+		XrayEmail: "dave",
+		VLESSUUID: testUUID(t),
+		SubToken:  testSubToken(t),
+		Status:    "active",
+		CreatedAt: clock(),
 	})
+	require.NoError(t, st.SetSubscriptionChains(ctx, dave.ID, []store.SubscriptionChain{
+		{ChainID: cPrimary.ID, ClientUUID: dave.VLESSUUID},
+	}))
 	require.NoError(t, syncer.SyncUsersLive(ctx))
 	assert.Equal(t, exitRestarts, exitAgent.runner.restartCount())
 	assert.Equal(t, relayRestarts, relayAgent.runner.restartCount())
-	assert.Contains(t, exitAgent.syncer.Snapshot()["direct-v4"], "dave")
+	assert.Contains(t, relayAgent.syncer.Snapshot()["client-p443-v4"], xray.FormatChainUserEmail("dave", cPrimary.ID))
 
-	// 4. Moving carol from slot 1 -> slot 3 triggers exit ApplyConfig restart with egress-3 rule!
-	carol.AssignedSlot = 3
-	require.NoError(t, st.UpdateSubscription(ctx, carol))
+	// 4. Moving carol from cSecondary -> dedicated port cOtherPort removes the secondary routing rule -> triggers relay restart!
+	require.NoError(t, st.SetSubscriptionChains(ctx, carol.ID, []store.SubscriptionChain{
+		{ChainID: cOtherPort.ID, ClientUUID: carol.VLESSUUID},
+	}))
 	require.NoError(t, syncer.SyncUsersLive(ctx))
-	assert.Equal(t, exitRestarts+1, exitAgent.runner.restartCount())
-	assert.Equal(t, relayRestarts, relayAgent.runner.restartCount())
-	assertExitDirectRule(t, "carol", "egress-3")
-	exitRestarts = exitAgent.runner.restartCount()
+	assert.Equal(t, relayRestarts+1, relayAgent.runner.restartCount())
+	assert.Equal(t, exitRestarts, exitAgent.runner.restartCount())
+	assertRelayChainRule(t, xray.FormatChainUserEmail("carol", cSecondary.ID), "")
+	relayRestarts = relayAgent.runner.restartCount()
 
-	// 5. Moving carol from slot 3 -> blackhole slot 2 triggers exit ApplyConfig restart with block rule!
-	carol.AssignedSlot = 2
-	require.NoError(t, st.UpdateSubscription(ctx, carol))
-	require.NoError(t, syncer.SyncUsersLive(ctx))
-	assert.Equal(t, exitRestarts+1, exitAgent.runner.restartCount())
-	assert.Equal(t, relayRestarts, relayAgent.runner.restartCount())
-	assertExitDirectRule(t, "carol", "block")
-	exitRestarts = exitAgent.runner.restartCount()
-
-	// 6. Moving carol from blackhole slot 2 -> slot 0 triggers exit ApplyConfig restart removing per-slot rule!
-	carol.AssignedSlot = 0
-	require.NoError(t, st.UpdateSubscription(ctx, carol))
-	require.NoError(t, syncer.SyncUsersLive(ctx))
-	assert.Equal(t, exitRestarts+1, exitAgent.runner.restartCount())
-	assert.Equal(t, relayRestarts, relayAgent.runner.restartCount())
-	assertExitDirectRule(t, "carol", "")
-	exitRestarts = exitAgent.runner.restartCount()
-
-	// 7. Quota re-activation of a limited direct user on slot 1 via ApplyTrafficAndQuotas triggers exit ApplyConfig restart!
+	// 5. Quota re-activation of a limited user on cSecondary via ApplyTrafficAndQuotas triggers relay restart!
 	quotaUser := createTestUserSub(t, st, &store.Subscription{
-		XrayEmail:            "quotaslot1",
+		XrayEmail:            "quotasecondary",
 		VLESSUUID:            testUUID(t),
 		SubToken:             testSubToken(t),
 		Status:               "limited",
 		TrafficLimitBytes:    1000,
 		TrafficUsedBytes:     1000,
 		TrafficResetStrategy: "day",
-		AssignedSlot:         1,
-		AllowDirect:          true,
 		CreatedAt:            clock().Add(-24 * time.Hour),
 	})
+	require.NoError(t, st.SetSubscriptionChains(ctx, quotaUser.ID, []store.SubscriptionChain{
+		{ChainID: cSecondary.ID, ClientUUID: quotaUser.VLESSUUID},
+	}))
 	nextDay := clock().Add(24 * time.Hour)
 	nowMu.Lock()
 	curNow = nextDay
 	nowMu.Unlock()
 	require.NoError(t, syncer.ApplyTrafficAndQuotas(ctx, nil, nextDay))
-	assert.Equal(t, exitRestarts+1, exitAgent.runner.restartCount())
-	assert.Equal(t, relayRestarts, relayAgent.runner.restartCount())
-	assertExitDirectRule(t, "quotaslot1", "egress-1")
-	exitRestarts = exitAgent.runner.restartCount()
+	assert.Equal(t, relayRestarts+1, relayAgent.runner.restartCount())
+	assert.Equal(t, exitRestarts, exitAgent.runner.restartCount())
+	assertRelayChainRule(t, xray.FormatChainUserEmail("quotasecondary", cSecondary.ID), fmt.Sprintf("egress-c%d", cSecondary.ID))
+	relayRestarts = relayAgent.runner.restartCount()
 
-	// 8. Cold-boot syncer (unknown baseline) with an active direct slot >= 1 user fails closed with exit ApplyConfig restart;
-	//    after removing the slot >= 1 direct user, a cold-boot syncer with only slot 0 users stays restart-free!
-	coldWithSlot1, err := NewClusterSyncer(SyncerConfig{
+	// 6. Cold-boot syncer (unknown baseline) with an active cSecondary user fails closed with relay ApplyConfig restart;
+	//    after disabling the cSecondary user, a cold-boot syncer with only primary users stays restart-free!
+	coldWithSecondary, err := NewClusterSyncer(SyncerConfig{
 		Store:         st,
 		Box:           box,
 		ClientFactory: factory,
 		Clock:         clock,
 	})
 	require.NoError(t, err)
-	require.NoError(t, coldWithSlot1.SyncUsersLive(ctx))
-	assert.Equal(t, exitRestarts+1, exitAgent.runner.restartCount())
-	assert.Equal(t, relayRestarts, relayAgent.runner.restartCount())
-	exitRestarts = exitAgent.runner.restartCount()
+	require.NoError(t, coldWithSecondary.SyncUsersLive(ctx))
+	assert.Equal(t, relayRestarts+1, relayAgent.runner.restartCount())
+	assert.Equal(t, exitRestarts, exitAgent.runner.restartCount())
+	relayRestarts = relayAgent.runner.restartCount()
 
 	quotaUser.Status = "disabled"
 	require.NoError(t, st.UpdateSubscription(ctx, quotaUser))
-	coldSlot0Only, err := NewClusterSyncer(SyncerConfig{
+	coldPrimaryOnly, err := NewClusterSyncer(SyncerConfig{
 		Store:         st,
 		Box:           box,
 		ClientFactory: factory,
 		Clock:         clock,
 	})
 	require.NoError(t, err)
-	require.NoError(t, coldSlot0Only.SyncUsersLive(ctx))
-	assert.Equal(t, exitRestarts, exitAgent.runner.restartCount())
+	require.NoError(t, coldPrimaryOnly.SyncUsersLive(ctx))
 	assert.Equal(t, relayRestarts, relayAgent.runner.restartCount())
+	assert.Equal(t, exitRestarts, exitAgent.runner.restartCount())
 }
 
 type mockTransitProbeClient struct {
@@ -3413,7 +3588,7 @@ func (m *mockTransitProbeClient) ProbeTransit(ctx context.Context, req proto.Pro
 	return m.fn(ctx, req)
 }
 
-func TestProbeRelayTransit_ConcurrentDualStackCancelAndBudget(t *testing.T) {
+func TestTransitTargetProbes_ConcurrentDualStackCancelAndBudget(t *testing.T) {
 	ctx := context.Background()
 	st := openTestStore(t)
 	box := testCryptoBox(t)
@@ -3426,32 +3601,9 @@ func TestProbeRelayTransit_ConcurrentDualStackCancelAndBudget(t *testing.T) {
 	require.NoError(t, err)
 	defer factory.Close()
 
-	ePriv, ePub, eSID := testRealityKeyPair(t)
-	ePrivEnc, err := box.EncryptString(ePriv)
-	require.NoError(t, err)
-	exitNode := &store.Node{
-		Name:                 "exit-dual",
-		Role:                 "exit",
-		AgentAddr:            "127.0.0.1:9223",
-		PublicIPv4:           "198.51.100.20",
-		PublicIPv6:           "2001:db8::20",
-		RealityMode:          "self_steal",
-		RealitySNI:           "exit-dual.example.com",
-		CoverTLSPort:         9443,
-		TransitPort:          9444,
-		RealityPrivateKeyEnc: ePrivEnc,
-		RealityPublicKey:     ePub,
-		RealityShortID:       eSID,
-		Enabled:              true,
-	}
-	require.NoError(t, st.CreateNode(ctx, exitNode))
-	relayNode := &store.Node{
-		Name:       "relay-dual",
-		Role:       "relay",
-		AgentAddr:  "127.0.0.1:9224",
-		PublicIPv4: "192.0.2.10",
-		PublicIPv6: "2001:db8::10",
-		Enabled:    true,
+	targets := []transitProbeTarget{
+		{IP: "198.51.100.20", Port: 9444, SNI: "exit-dual.example.com"},
+		{IP: "2001:db8::20", Port: 9444, SNI: "exit-dual.example.com"},
 	}
 
 	syncer, err := NewClusterSyncer(SyncerConfig{
@@ -3519,10 +3671,10 @@ func TestProbeRelayTransit_ConcurrentDualStackCancelAndBudget(t *testing.T) {
 
 	start := time.Now()
 	probeCtx, probeCancel := context.WithTimeout(ctx, 2*time.Second)
-	ok := syncer.probeRelayTransit(probeCtx, relayNode, proberConcurrent)
+	ok := syncer.runTransitTargetProbes(probeCtx, proberConcurrent, targets)
 	probeCancel()
 	elapsed := time.Since(start)
-	require.Truef(t, ok, "expected concurrent dual-stack probeRelayTransit to succeed (elapsed=%v)", elapsed)
+	require.Truef(t, ok, "expected concurrent dual-stack runTransitTargetProbes to succeed (elapsed=%v)", elapsed)
 	assert.Less(t, elapsed, 280*time.Millisecond)
 	assert.Equal(t, int32(1), seenTimeoutSec.Load())
 
@@ -3543,7 +3695,7 @@ func TestProbeRelayTransit_ConcurrentDualStackCancelAndBudget(t *testing.T) {
 		},
 	}
 	failStart := time.Now()
-	require.False(t, syncer.probeRelayTransit(ctx, relayNode, proberFailFast))
+	require.False(t, syncer.runTransitTargetProbes(ctx, proberFailFast, targets))
 	assert.Less(t, time.Since(failStart), 500*time.Millisecond)
 	select {
 	case <-siblingCanceled:
@@ -3564,7 +3716,6 @@ func seedMockClusterNodes(t *testing.T, st *store.Store, box *crypto.Box) (*stor
 
 	exitNode := &store.Node{
 		Name:                 "exit-mock",
-		Role:                 "exit",
 		AgentAddr:            "127.0.0.1:19223",
 		PublicIPv4:           "198.51.100.10",
 		PublicIPv6:           "2001:db8::10",
@@ -3581,7 +3732,6 @@ func seedMockClusterNodes(t *testing.T, st *store.Store, box *crypto.Box) (*stor
 	}
 	relayNode := &store.Node{
 		Name:                 "relay-mock",
-		Role:                 "relay",
 		AgentAddr:            "127.0.0.1:19224",
 		PublicIPv4:           "192.0.2.10",
 		RealityMode:          "self_steal",
@@ -3594,11 +3744,15 @@ func seedMockClusterNodes(t *testing.T, st *store.Store, box *crypto.Box) (*stor
 	}
 	require.NoError(t, st.CreateNode(ctx, exitNode))
 	require.NoError(t, st.CreateNode(ctx, relayNode))
-	require.NoError(t, st.UpsertEgressSlot(ctx, &store.EgressSlot{
-		Slot:        0,
-		Mode:        "direct",
-		TransitUUID: testUUID(t),
-		Label:       "Direct",
+	require.NoError(t, st.CreateChain(ctx, &store.Chain{
+		Name:       "mock-relay-exit",
+		EntryPort:  443,
+		EgressMode: xray.ChainModeDirect,
+		Enabled:    true,
+		Hops: []store.ChainHop{
+			{HopOrder: 0, NodeID: relayNode.ID, TransitFamily: xray.TransitFamilyIPv4},
+			{HopOrder: 1, NodeID: exitNode.ID, TransitFamily: xray.TransitFamilyIPv4, TransitUUID: testUUID(t)},
+		},
 	}))
 	return exitNode, relayNode
 }
@@ -3740,7 +3894,7 @@ func TestClusterSyncerMock_ReconcileClusterOrderingAndFailClosed(t *testing.T) {
 			Clock:         clock,
 		})
 		require.NoError(t, err)
-		syncer.recordAppliedConfig(exitNode.ID, exitNode.AgentAddr, "prevfull", "prevstruct", "")
+		syncer.recordAppliedConfigWithChains(exitNode.ID, exitNode.AgentAddr, "prevfull", "prevstruct", "")
 
 		err = syncer.ReconcileCluster(ctx)
 		require.ErrorIs(t, err, ErrConfigApplyFailed)
@@ -3801,7 +3955,7 @@ func TestClusterSyncerMock_FetchNodeSnapshotAndProbeUpstream(t *testing.T) {
 	healthErr := errors.New("dial timeout")
 	exitClient.EXPECT().Health(mock.Anything).Return(nil, healthErr).Once()
 
-	// 3. ProbeUpstreamOnExit and ProbeOutbound pass default URL, clamp timeout, and map response.
+	// 3. ProbeUpstreamOnNode passes default URL, clamps timeout, and maps response.
 	probeOutbound := json.RawMessage(`{"protocol":"socks","settings":{"servers":[{"address":"203.0.113.50","port":1080}]}}`)
 	var capturedReqs []*proto.ProbeUpstreamRequest
 	exitClient.EXPECT().ProbeUpstream(mock.Anything, mock.AnythingOfType("*proto.ProbeUpstreamRequest")).
@@ -3847,18 +4001,17 @@ func TestClusterSyncerMock_FetchNodeSnapshotAndProbeUpstream(t *testing.T) {
 	_, err = syncer.FetchNodeSnapshot(ctx, metrics.NodeTarget{ID: exitNode.ID})
 	require.ErrorIs(t, err, healthErr)
 
-	probeResp, err := syncer.ProbeUpstreamOnExit(ctx, probeOutbound, "", 500*time.Millisecond)
+	probeResp, err := syncer.ProbeUpstreamOnNode(ctx, 0, probeOutbound, "", 500*time.Millisecond)
 	require.NoError(t, err)
 	assert.True(t, probeResp.OK)
 	assert.Equal(t, "198.51.100.77", probeResp.EgressIP)
 	assert.Equal(t, http.StatusOK, probeResp.StatusCode)
 
-	probeRes, err := syncer.ProbeOutbound(ctx, probeOutbound, "https://custom.example.com/ip", 5*time.Minute)
+	probeRespCustom, err := syncer.ProbeUpstreamOnNode(ctx, exitNode.ID, probeOutbound, "https://custom.example.com/ip", 5*time.Minute)
 	require.NoError(t, err)
-	assert.True(t, probeRes.OK)
-	assert.Equal(t, int64(42), probeRes.RTTMs)
-	assert.Equal(t, "198.51.100.77", probeRes.EgressIP)
-	assert.Equal(t, now, probeRes.ProbedAt)
+	assert.True(t, probeRespCustom.OK)
+	assert.Equal(t, int64(42), probeRespCustom.RTTMs)
+	assert.Equal(t, "198.51.100.77", probeRespCustom.EgressIP)
 
 	require.Len(t, capturedReqs, 2)
 	assert.Equal(t, "https://probe.example.com/ip", capturedReqs[0].ProbeURL)
@@ -3874,16 +4027,25 @@ func TestClusterSyncerMock_RestartNodeAndSyncUsersLive(t *testing.T) {
 	now := time.Date(2026, 11, 26, 21, 0, 0, 0, time.UTC)
 	clock := func() time.Time { return now }
 	exitNode, relayNode := seedMockClusterNodes(t, st, box)
+	exitChain := &store.Chain{
+		Name:       "mock-exit-direct",
+		EntryPort:  443,
+		EgressMode: xray.ChainModeDirect,
+		Enabled:    true,
+		Hops:       []store.ChainHop{{HopOrder: 0, NodeID: exitNode.ID, TransitFamily: xray.TransitFamilyIPv4}},
+	}
+	require.NoError(t, st.CreateChain(ctx, exitChain))
 
-	_ = createTestUserSub(t, st, &store.Subscription{
-		XrayEmail:    "alice",
-		VLESSUUID:    testUUID(t),
-		SubToken:     testSubToken(t),
-		Status:       "active",
-		AssignedSlot: 0,
-		AllowDirect:  true,
-		CreatedAt:    now,
+	alice := createTestUserSub(t, st, &store.Subscription{
+		XrayEmail: "alice",
+		VLESSUUID: testUUID(t),
+		SubToken:  testSubToken(t),
+		Status:    "active",
+		CreatedAt: now,
 	})
+	require.NoError(t, st.SetSubscriptionChains(ctx, alice.ID, []store.SubscriptionChain{
+		{ChainID: exitChain.ID, ClientUUID: alice.VLESSUUID},
+	}))
 
 	factory := NewMockAgentClientFactory(t)
 	exitClient := NewMockAgentClient(t)
@@ -3954,14 +4116,14 @@ func TestClusterSyncerMock_RestartNodeAndSyncUsersLive(t *testing.T) {
 	exitClient.EXPECT().SyncUsers(mock.Anything, mock.AnythingOfType("*proto.SyncUsersRequest")).
 		Return(&proto.SyncUsersResponse{}, nil).Once()
 	relayClient.EXPECT().SyncUsers(mock.Anything, mock.AnythingOfType("*proto.SyncUsersRequest")).
-		Return(&proto.SyncUsersResponse{Errors: []string{"slot-0-v4: grpc unavailable"}}, nil).Once()
+		Return(&proto.SyncUsersResponse{Errors: []string{"client-v4: grpc unavailable"}}, nil).Once()
 
 	err = syncer.SyncUsersLive(ctx)
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "slot-0-v4: grpc unavailable")
+	assert.Contains(t, err.Error(), "client-v4: grpc unavailable")
 	gotRelay, err := st.GetNodeByID(ctx, relayNode.ID)
 	require.NoError(t, err)
-	assert.Equal(t, "slot-0-v4: grpc unavailable", gotRelay.LastError)
+	assert.Equal(t, "client-v4: grpc unavailable", gotRelay.LastError)
 }
 
 func createTestUserSub(t *testing.T, st *store.Store, subSpec *store.Subscription) *store.Subscription {
@@ -4013,8 +4175,6 @@ func TestThreeEntityModelAndDynamicSubProvider(t *testing.T) {
 		Status:               "active",
 		TrafficLimitBytes:    1000,
 		TrafficResetStrategy: "none",
-		AssignedSlot:         0,
-		AllowDirect:          true,
 		CreatedAt:            now,
 	}
 	require.NoError(t, st.CreateSubscription(ctx, subPhone))
@@ -4033,8 +4193,6 @@ func TestThreeEntityModelAndDynamicSubProvider(t *testing.T) {
 		Status:               "active",
 		TrafficLimitBytes:    2000,
 		TrafficResetStrategy: "none",
-		AssignedSlot:         0,
-		AllowDirect:          true,
 		CreatedAt:            now,
 	}
 	require.NoError(t, st.CreateSubscription(ctx, subLaptop))
@@ -4046,25 +4204,39 @@ func TestThreeEntityModelAndDynamicSubProvider(t *testing.T) {
 	require.NoError(t, err)
 	var orderMu sync.Mutex
 	var applyOrder []string
-	exitAgent := startRealMTLSAgent(t, ca, "exit-1", "exit", &orderMu, &applyOrder, "", clock)
+	exitAgent := startRealMTLSAgent(t, ca, "exit-1", &orderMu, &applyOrder, "", clock)
 	exitPriv, exitPub, exitSID := testRealityKeyPair(t)
 	exitPrivEnc, err := box.EncryptString(exitPriv)
 	require.NoError(t, err)
 	exitNode := &store.Node{
 		Name:                 "exit-1",
-		Role:                 "exit",
 		AgentAddr:            exitAgent.addr,
 		PublicIPv4:           "198.51.100.10",
 		RealityMode:          "self_steal",
 		RealitySNI:           "exit.example.com",
 		CoverTLSPort:         9443,
+		HostLabelBase:        "Exit Node",
 		RealityPrivateKeyEnc: exitPrivEnc,
 		RealityPublicKey:     exitPub,
 		RealityShortID:       exitSID,
 		Enabled:              true,
 	}
 	require.NoError(t, st.CreateNode(ctx, exitNode))
-	require.NoError(t, st.UpsertEgressSlot(ctx, &store.EgressSlot{Slot: 0, Mode: "direct", TransitUUID: testUUID(t)}))
+	ch := &store.Chain{
+		Name:       "direct-1",
+		Label:      "Exit Node",
+		EntryPort:  443,
+		EgressMode: xray.ChainModeDirect,
+		Enabled:    true,
+		Hops:       []store.ChainHop{{HopOrder: 0, NodeID: exitNode.ID, TransitFamily: xray.TransitFamilyIPv4}},
+	}
+	require.NoError(t, st.CreateChain(ctx, ch))
+	require.NoError(t, st.SetSubscriptionChains(ctx, subPhone.ID, []store.SubscriptionChain{
+		{ChainID: ch.ID, ClientUUID: subPhone.VLESSUUID},
+	}))
+	require.NoError(t, st.SetSubscriptionChains(ctx, subLaptop.ID, []store.SubscriptionChain{
+		{ChainID: ch.ID, ClientUUID: subLaptop.VLESSUUID},
+	}))
 
 	var muSettings sync.Mutex
 	dynGeneral := GeneralSettings{
@@ -4072,8 +4244,6 @@ func TestThreeEntityModelAndDynamicSubProvider(t *testing.T) {
 		SubPrefix:          "/s1",
 		ProfileTitle:       "Title V1",
 		ProfileUpdateHours: 12,
-		DefaultRelayLabel:  "Relay V1",
-		DefaultExitLabel:   "Exit V1",
 	}
 	dynPageCfg := &sub.PageConfig{Title: "Custom V1", Subtitle: "Sub V1"}
 
@@ -4084,22 +4254,19 @@ func TestThreeEntityModelAndDynamicSubProvider(t *testing.T) {
 		Box:           box,
 		ClientFactory: factory,
 		Clock:         clock,
-		DefaultLabelsFunc: func() (string, string) {
-			muSettings.Lock()
-			defer muSettings.Unlock()
-			return dynGeneral.DefaultRelayLabel, dynGeneral.DefaultExitLabel
-		},
 	})
 	require.NoError(t, err)
 	t.Cleanup(syncer.Close)
 	require.NoError(t, syncer.ReconcileCluster(ctx))
 
-	assert.Contains(t, exitAgent.syncer.Snapshot()["direct-v4"], "alice/phone")
-	assert.Contains(t, exitAgent.syncer.Snapshot()["direct-v4"], "alice/laptop")
+	phoneEmail := xray.FormatChainUserEmail("alice/phone", ch.ID)
+	laptopEmail := xray.FormatChainUserEmail("alice/laptop", ch.ID)
+	assert.Contains(t, exitAgent.syncer.Snapshot()["client-p443-v4"], phoneEmail)
+	assert.Contains(t, exitAgent.syncer.Snapshot()["client-p443-v4"], laptopEmail)
 
 	// Per-subscription traffic only hits alice/phone, leaving alice/laptop untouched.
 	require.NoError(t, syncer.ApplyTrafficAndQuotas(ctx, []metrics.TrafficDelta{
-		{Username: "alice/phone", UploadBytes: 1200},
+		{Username: phoneEmail, UploadBytes: 1200},
 	}, now))
 	gotPhone, err := st.GetSubscriptionByID(ctx, subPhone.ID)
 	require.NoError(t, err)
@@ -4107,8 +4274,8 @@ func TestThreeEntityModelAndDynamicSubProvider(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "limited", gotPhone.Status)
 	assert.Equal(t, "active", gotLaptop.Status)
-	assert.NotContains(t, exitAgent.syncer.Snapshot()["direct-v4"], "alice/phone")
-	assert.Contains(t, exitAgent.syncer.Snapshot()["direct-v4"], "alice/laptop")
+	assert.NotContains(t, exitAgent.syncer.Snapshot()["client-p443-v4"], phoneEmail)
+	assert.Contains(t, exitAgent.syncer.Snapshot()["client-p443-v4"], laptopEmail)
 
 	// SubProvider exposes dynamic GeneralSettingsFunc + PageConfigFunc + parent fields.
 	subProv, err := NewSubProvider(SubProviderConfig{
@@ -4139,7 +4306,7 @@ func TestThreeEntityModelAndDynamicSubProvider(t *testing.T) {
 	require.NotNil(t, prof1.PageConfig)
 	assert.Equal(t, "Custom V1", prof1.PageConfig.Title)
 	require.NotEmpty(t, prof1.Endpoints)
-	assert.Contains(t, prof1.Endpoints[0].Label, "Exit V1")
+	assert.Contains(t, prof1.Endpoints[0].Label, "Exit Node")
 
 	// Mutate live settings without recreating SubProvider.
 	muSettings.Lock()
@@ -4148,8 +4315,6 @@ func TestThreeEntityModelAndDynamicSubProvider(t *testing.T) {
 		SubPrefix:          "/s2",
 		ProfileTitle:       "Title V2",
 		ProfileUpdateHours: 24,
-		DefaultRelayLabel:  "Relay V2",
-		DefaultExitLabel:   "Exit V2",
 	}
 	dynPageCfg = &sub.PageConfig{Title: "Custom V2"}
 	muSettings.Unlock()
@@ -4160,13 +4325,12 @@ func TestThreeEntityModelAndDynamicSubProvider(t *testing.T) {
 	assert.Equal(t, "Title V2", prof2.ProfileTitle)
 	assert.Equal(t, 24, prof2.UpdateIntervalHours)
 	assert.Equal(t, "Custom V2", prof2.PageConfig.Title)
-	assert.Contains(t, prof2.Endpoints[0].Label, "Exit V2")
 
 	// Disabling parent User fails closed: removes alice/laptop from Xray AND forces sub.StatusDisabled in SubProvider!
 	owner.Status = "disabled"
 	require.NoError(t, st.UpdateUser(ctx, owner))
 	require.NoError(t, syncer.SyncUsersLive(ctx))
-	assert.NotContains(t, exitAgent.syncer.Snapshot()["direct-v4"], "alice/laptop")
+	assert.NotContains(t, exitAgent.syncer.Snapshot()["client-p443-v4"], laptopEmail)
 
 	profDisabled, err := subProv.GetProfileByToken(ctx, subLaptop.SubToken)
 	require.NoError(t, err)
@@ -4194,14 +4358,12 @@ func TestThreeEntityModelAndDynamicSubProvider(t *testing.T) {
 
 func TestIsLiveClientInboundTag(t *testing.T) {
 	for _, liveTag := range []string{
+		"client",
 		"client-v4",
 		"client-v6",
 		"client-p4443-v4",
 		"client-p4443-v6",
 		"CLIENT-P2053-V4",
-		"slot-0-v4",
-		"direct-v4",
-		"direct-v6",
 	} {
 		assert.Truef(t, isLiveClientInboundTag(liveTag), "expected %q to be live client inbound tag", liveTag)
 	}
@@ -4211,6 +4373,9 @@ func TestIsLiveClientInboundTag(t *testing.T) {
 		"transit-v6",
 		"transit-wg",
 		"transit-c1-h1",
+		"slot-0-v4",
+		"direct-v4",
+		"direct-v6",
 		"api",
 		"other",
 		"",

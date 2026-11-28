@@ -24,8 +24,8 @@ describe("Select component", () => {
         ariaLabel="Choose node"
         value="2"
         options={[
-          { value: "1", label: "relay-1", badge: "relay" },
-          { value: "2", label: "exit-1", badge: "exit", description: "Primary exit" }
+          { value: "1", label: "node-1", badge: "eu" },
+          { value: "2", label: "node-2", badge: "us", description: "Primary egress" }
         ]}
         onChange={() => undefined}
       />
@@ -36,7 +36,7 @@ describe("Select component", () => {
     expect(html).toContain('aria-haspopup="listbox"');
     expect(html).toContain('aria-expanded="false"');
     expect(html).toContain('aria-label="Choose node"');
-    expect(html).toContain("exit-1");
+    expect(html).toContain("node-2");
     expect(html).toContain("wg-select-badge");
     expect(html).toContain('role="listbox"');
     expect(html).toContain('data-value="1"');
