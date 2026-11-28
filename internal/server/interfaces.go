@@ -9,7 +9,9 @@ import (
 	"time"
 
 	"github.com/prorok210/waygate/internal/auth"
+	"github.com/prorok210/waygate/internal/config"
 	"github.com/prorok210/waygate/internal/ipmgmt"
+	"github.com/prorok210/waygate/internal/metrics"
 	"github.com/prorok210/waygate/internal/proto"
 	"github.com/prorok210/waygate/internal/store"
 	"github.com/prorok210/waygate/internal/sub"
@@ -116,6 +118,12 @@ type NotifyTester interface {
 	SendTestNotification(ctx context.Context) (sent int, err error)
 }
 
+// AlertNotifier abstracts best-effort delivery of alert events (such as inbound
+// security webhook events) to configured notification channels.
+type AlertNotifier interface {
+	SendAlert(ctx context.Context, event metrics.AlertEvent) error
+}
+
 // SubPreviewer builds canonical subscription URLs and SVG QR codes for user previews.
 type SubPreviewer interface {
 	BuildSubURL(subToken string) string
@@ -187,6 +195,8 @@ type Config struct {
 	Chains           ChainService
 	IP               IPService
 	Notify           NotifyTester
+	AlertNotifier    AlertNotifier
+	SecurityWebhook  config.SecurityWebhookConfig
 	SubPreviewer     SubPreviewer
 	Settings         SettingsService
 	ProviderCatalog  ProviderCatalog

@@ -28,6 +28,7 @@ packages:
       ChainService:
       IPService:
       NotifyTester:
+      AlertNotifier:
       SubPreviewer:
       SettingsService:
   github.com/prorok210/waygate/internal/sync:

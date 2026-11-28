@@ -673,6 +673,8 @@ func (a *App) initAdminHTTPServer(o *appOptions, subPrefix string, resolveIPs fu
 			audit:     a.authMgr.Audit(),
 		},
 		Notify:             a.telegramMgr,
+		AlertNotifier:      a.telegramMgr,
+		SecurityWebhook:    a.cfg.SecurityWebhook,
 		BackupDir:          filepath.Join(a.cfg.DataDir, "backups"),
 		SubPreviewer:       a.settingsMgr,
 		Settings:           a.settingsMgr,

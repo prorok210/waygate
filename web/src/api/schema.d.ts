@@ -635,6 +635,93 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/alerts/mutes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List active alert mutes
+         * @description Returns currently active duration and `until_resolved` mutes enriched with rule and node names.
+         */
+        get: operations["listAlertMutes"];
+        put?: never;
+        /**
+         * Create a flexible alert mute
+         * @description Creates a rule-wide, node-wide, or `(rule, node)` mute using a fixed preset (`15m`, `1h`, `8h`, `24h`), `until_resolved`, or `custom`.
+         */
+        post: operations["createAlertMute"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/alerts/mutes/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete an alert mute
+         * @description Immediately removes an alert mute (and clears legacy rule-wide `muted_until` if no other active rule-wide mute remains).
+         */
+        delete: operations["deleteAlertMute"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/alerts/webhook/security": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Ingest an inbound host security webhook event
+         * @description Optional machine-to-machine endpoint on the Admin/internal listener (absent on the subscription listener)
+         *     for host security hooks such as `pam_exec` SSH login notifications.
+         *     Authenticated via constant-time pre-shared bearer secret (`Authorization: Bearer <secret>` or
+         *     `X-Waygate-Webhook-Token`); uses no session cookie or CSRF token.
+         */
+        post: operations["ingestSecurityWebhook"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/alerts/webhook/security/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get read-only inbound security webhook configuration status
+         * @description Returns whether the inbound security webhook is enabled, its endpoint path, auth header scheme, rate limit, and max body size without exposing secrets.
+         */
+        get: operations["getSecurityWebhookStatus"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/gateways": {
         parameters: {
             query?: never;
@@ -1191,6 +1278,12 @@ export interface components {
         AlertSeverity: "info" | "warning" | "critical";
         /** @enum {string} */
         AlertEventState: "firing" | "resolved";
+        /** @enum {string} */
+        AlertEventSource: "rule" | "webhook";
+        /** @enum {string} */
+        AlertMuteMode: "duration" | "until_resolved";
+        /** @enum {string} */
+        AlertMutePreset: "15m" | "1h" | "8h" | "24h" | "until_resolved" | "custom";
         /** @description Built-in (`manual`, `hetzner`, `cloudflare`, `sprintbox`) or external plugin provider kind identifier. */
         ProviderKind: string;
         /** @enum {string} */
@@ -2260,6 +2353,10 @@ export interface components {
             severity: components["schemas"]["AlertSeverity"];
             /** @example true */
             enabled: boolean;
+            /** @example false */
+            is_builtin: boolean;
+            /** @example null */
+            builtin_key: string | null;
             /**
              * Format: date-time
              * @example null
@@ -2315,7 +2412,7 @@ export interface components {
              * Format: int64
              * @example 1
              */
-            rule_id: number;
+            rule_id: number | null;
             /** @example High CPU */
             rule_name: string;
             /**
@@ -2325,6 +2422,7 @@ export interface components {
             node_id: number | null;
             /** @example exit-1 */
             node_name: string;
+            source: components["schemas"]["AlertEventSource"];
             state: components["schemas"]["AlertEventState"];
             severity: components["schemas"]["AlertSeverity"];
             /**
@@ -2334,6 +2432,15 @@ export interface components {
             value: number;
             /** @example cpu_pct 91.20 > 85.00 */
             message: string;
+            /**
+             * @example {
+             *       "event_type": "ssh_login",
+             *       "remote_ip": "198.51.100.42"
+             *     }
+             */
+            meta: {
+                [key: string]: string;
+            };
             /**
              * Format: date-time
              * @example 2026-01-01T00:10:00Z
@@ -2347,6 +2454,114 @@ export interface components {
         };
         AlertEventListResponse: {
             items: components["schemas"]["AlertEventDTO"][];
+        };
+        AlertMuteDTO: {
+            /**
+             * Format: int64
+             * @example 1
+             */
+            id: number;
+            /**
+             * Format: int64
+             * @example 2
+             */
+            rule_id: number | null;
+            /** @example CPU > 90% */
+            rule_name: string;
+            /**
+             * Format: int64
+             * @example 1
+             */
+            node_id: number | null;
+            /** @example edge-1 */
+            node_name: string;
+            mode: components["schemas"]["AlertMuteMode"];
+            /**
+             * Format: date-time
+             * @example 2026-01-01T01:10:00Z
+             */
+            muted_until: string | null;
+            /** @example planned maintenance */
+            reason: string;
+            /** @example admin */
+            created_by: string;
+            /**
+             * Format: date-time
+             * @example 2026-01-01T00:10:00Z
+             */
+            created_at: string;
+        };
+        AlertMuteListResponse: {
+            items: components["schemas"]["AlertMuteDTO"][];
+        };
+        CreateAlertMuteRequest: {
+            /**
+             * Format: int64
+             * @example 2
+             */
+            rule_id?: number | null;
+            /**
+             * Format: int64
+             * @example 1
+             */
+            node_id?: number | null;
+            preset: components["schemas"]["AlertMutePreset"];
+            /** @description Required (mutually exclusive with `until`) when `preset` is `custom`. */
+            duration_sec?: number | null;
+            /**
+             * Format: date-time
+             * @description Required (mutually exclusive with `duration_sec`) when `preset` is `custom`.
+             */
+            until?: string | null;
+            /** @example planned maintenance */
+            reason?: string;
+        };
+        /** @description Payload for `POST /api/v1/alerts/webhook/security` (at least one of `host` or `node` is required). */
+        SecurityWebhookEventRequest: {
+            /** @example ssh_login */
+            event_type: string;
+            /** @example edge-1.example.com */
+            host?: string;
+            /** @example edge-1 */
+            node?: string;
+            /** @example ops */
+            username?: string;
+            /** @example 198.51.100.42 */
+            remote_ip?: string;
+            severity?: components["schemas"]["AlertSeverity"];
+            /** @example SSH login accepted for ops from 198.51.100.42 */
+            message?: string;
+            /**
+             * @example {
+             *       "service": "sshd"
+             *     }
+             */
+            meta?: {
+                [key: string]: string;
+            };
+        };
+        SecurityWebhookEventResponse: {
+            /** @example true */
+            ok: boolean;
+            /**
+             * Format: int64
+             * @example 42
+             */
+            event_id: number;
+            /** @example false */
+            muted: boolean;
+        };
+        SecurityWebhookStatusDTO: {
+            /** @example false */
+            enabled: boolean;
+            /** @example /api/v1/alerts/webhook/security */
+            endpoint_path: string;
+            /** @example Authorization: Bearer <token> or X-Waygate-Webhook-Token */
+            auth_header: string;
+            /** @example 30 */
+            rate_limit_per_min: number;
+            /** @example 16384 */
+            max_body_bytes: number;
         };
         /** @description Non-sensitive parsed upstream metadata (never contains credentials, keys, or UUIDs). */
         UpstreamSummaryDTO: ({
@@ -3135,6 +3350,8 @@ export interface components {
         AdminId: number;
         /** @description Positive numeric alert rule ID. */
         AlertRuleId: number;
+        /** @description Positive numeric alert mute ID. */
+        AlertMuteId: number;
         /** @description Positive numeric external gateway ID. */
         GatewayId: number;
         /** @description Positive numeric routing chain ID. */
@@ -4335,6 +4552,7 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
             500: components["responses"]["InternalError"];
         };
     };
@@ -4377,6 +4595,8 @@ export interface operations {
             query?: {
                 /** @description Filter alert events by state (`firing` or `resolved`). */
                 state?: components["schemas"]["AlertEventState"];
+                /** @description Filter alert events by source (`rule` or `webhook`). */
+                source?: components["schemas"]["AlertEventSource"];
                 /** @description Maximum number of events to return (default 100, clamped to 500). */
                 limit?: number;
             };
@@ -4396,6 +4616,139 @@ export interface operations {
                 };
             };
             400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    listAlertMutes: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Active alert mutes list. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlertMuteListResponse"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    createAlertMute: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateAlertMuteRequest"];
+            };
+        };
+        responses: {
+            /** @description Alert mute created. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlertMuteDTO"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            413: components["responses"]["PayloadTooLarge"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    deleteAlertMute: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Positive numeric alert mute ID. */
+                id: components["parameters"]["AlertMuteId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Alert mute deleted. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OKResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    ingestSecurityWebhook: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SecurityWebhookEventRequest"];
+            };
+        };
+        responses: {
+            /** @description Security event validated, persisted, audited, and queued for notification (unless muted). */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SecurityWebhookEventResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            413: components["responses"]["PayloadTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    getSecurityWebhookStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Read-only security webhook status. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SecurityWebhookStatusDTO"];
+                };
+            };
             401: components["responses"]["Unauthorized"];
             500: components["responses"]["InternalError"];
         };
