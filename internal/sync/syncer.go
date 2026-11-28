@@ -11,6 +11,7 @@ import (
 	"net/netip"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -20,6 +21,7 @@ import (
 	"github.com/prorok210/waygate/internal/metrics"
 	"github.com/prorok210/waygate/internal/proto"
 	"github.com/prorok210/waygate/internal/store"
+	"github.com/prorok210/waygate/internal/upstream"
 	"github.com/prorok210/waygate/internal/xray"
 )
 
@@ -363,8 +365,15 @@ func hasFailedDownstreamHop(nodeID int64, chains []xray.ChainConfig, failedNodes
 			continue
 		}
 		hops := sortedChainHops(c.Hops)
-		for i := 0; i < len(hops)-1; i++ {
-			if hops[i].NodeID == nodeID && failedNodes[hops[i+1].NodeID] {
+		nodeIDs := make([]int64, 0, len(hops))
+		for _, h := range hops {
+			if h.Kind == xray.ChainHopKindGateway {
+				continue
+			}
+			nodeIDs = append(nodeIDs, h.NodeID)
+		}
+		for i := 0; i < len(nodeIDs)-1; i++ {
+			if nodeIDs[i] == nodeID && nodeIDs[i+1] > 0 && failedNodes[nodeIDs[i+1]] {
 				return true
 			}
 		}
@@ -783,6 +792,20 @@ func (s *ClusterSyncer) ProbeUpstreamOnNode(
 	probeURL string,
 	timeout time.Duration,
 ) (proto.ProbeUpstreamResponse, error) {
+	return s.ProbeUpstreamOnNodeWithDialers(ctx, nodeID, outboundJSON, nil, probeURL, timeout)
+}
+
+// ProbeUpstreamOnNodeWithDialers selects nodeID (or the deterministic first enabled node
+// when nodeID == 0) and executes POST /agent/v1/probe/upstream with outboundJSON chained
+// through dialerChainJSON (ordered forward [G1, ..., Gk]).
+func (s *ClusterSyncer) ProbeUpstreamOnNodeWithDialers(
+	ctx context.Context,
+	nodeID int64,
+	outboundJSON json.RawMessage,
+	dialerChainJSON []json.RawMessage,
+	probeURL string,
+	timeout time.Duration,
+) (proto.ProbeUpstreamResponse, error) {
 	if err := ctx.Err(); err != nil {
 		return proto.ProbeUpstreamResponse{}, err
 	}
@@ -792,6 +815,17 @@ func (s *ClusterSyncer) ProbeUpstreamOnNode(
 	trimmedOutbound := bytes.TrimSpace(outboundJSON)
 	if len(trimmedOutbound) == 0 || !json.Valid(trimmedOutbound) {
 		return proto.ProbeUpstreamResponse{}, fmt.Errorf("%w: valid outbound_json is required", ErrInvalidConfig)
+	}
+	var cleanDialers []json.RawMessage
+	if len(dialerChainJSON) > 0 {
+		cleanDialers = make([]json.RawMessage, 0, len(dialerChainJSON))
+		for i, raw := range dialerChainJSON {
+			trimmed := bytes.TrimSpace(raw)
+			if len(trimmed) == 0 || !json.Valid(trimmed) {
+				return proto.ProbeUpstreamResponse{}, fmt.Errorf("%w: valid dialer_chain_json[%d] is required", ErrInvalidConfig, i)
+			}
+			cleanDialers = append(cleanDialers, json.RawMessage(trimmed))
+		}
 	}
 
 	probeNode, err := s.selectProbeNode(ctx, nodeID)
@@ -818,9 +852,10 @@ func (s *ClusterSyncer) ProbeUpstreamOnNode(
 	defer cancel()
 
 	resp, err := client.ProbeUpstream(rpcCtx, &proto.ProbeUpstreamRequest{
-		OutboundJSON: json.RawMessage(trimmedOutbound),
-		ProbeURL:     effectiveURL,
-		TimeoutSec:   timeoutSec,
+		OutboundJSON:    json.RawMessage(trimmedOutbound),
+		DialerChainJSON: cleanDialers,
+		ProbeURL:        effectiveURL,
+		TimeoutSec:      timeoutSec,
 	})
 	if err != nil {
 		return proto.ProbeUpstreamResponse{}, fmt.Errorf("sync: probe upstream on node %q: %w", probeNode.Name, err)
@@ -872,8 +907,32 @@ func (s *ClusterSyncer) ProbeTransitEdge(
 	port int,
 	sni string,
 ) (*proto.ProbeTransitResponse, error) {
+	return s.ProbeTransitEdgeWithDialers(ctx, fromNode, targetIP, port, sni, nil)
+}
+
+// ProbeTransitEdgeWithDialers asks fromNode's agent to probe targetIP:port with TLS SNI,
+// optionally dialing through ordered gateway outbound(s) in dialers ([G1, ..., Gk]).
+func (s *ClusterSyncer) ProbeTransitEdgeWithDialers(
+	ctx context.Context,
+	fromNode store.Node,
+	targetIP string,
+	port int,
+	sni string,
+	dialers []json.RawMessage,
+) (*proto.ProbeTransitResponse, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
+	}
+	var cleanDialers []json.RawMessage
+	if len(dialers) > 0 {
+		cleanDialers = make([]json.RawMessage, 0, len(dialers))
+		for i, raw := range dialers {
+			trimmed := bytes.TrimSpace(raw)
+			if len(trimmed) == 0 || !json.Valid(trimmed) {
+				return nil, fmt.Errorf("%w: valid dialer[%d] is required", ErrInvalidConfig, i)
+			}
+			cleanDialers = append(cleanDialers, json.RawMessage(trimmed))
+		}
 	}
 	client, err := s.clientFactory.ClientForNode(fromNode)
 	if err != nil {
@@ -890,12 +949,18 @@ func (s *ClusterSyncer) ProbeTransitEdge(
 	probeCtx, cancel := context.WithTimeout(ctx, rpcTimeout)
 	defer cancel()
 
-	return prober.ProbeTransit(probeCtx, proto.ProbeTransitRequest{
+	req := proto.ProbeTransitRequest{
 		TargetIP:   targetIP,
 		Port:       port,
 		SNI:        sni,
 		TimeoutSec: timeoutSec,
-	})
+	}
+	if len(cleanDialers) == 1 {
+		req.DialerOutboundJSON = cleanDialers[0]
+	} else if len(cleanDialers) > 1 {
+		req.DialerChainJSON = cleanDialers
+	}
+	return prober.ProbeTransit(probeCtx, req)
 }
 
 // ListNodes returns cluster nodes as metrics.NodeTarget entries (satisfies metrics.SnapshotFetcher).
@@ -1103,9 +1168,10 @@ func (s *ClusterSyncer) withAgentTimeout(ctx context.Context) (context.Context, 
 }
 
 type transitProbeTarget struct {
-	IP   string
-	Port int
-	SNI  string
+	IP          string
+	Port        int
+	SNI         string
+	DialerChain []json.RawMessage
 }
 
 func (s *ClusterSyncer) evaluateSnapshotTransitOK(ctx context.Context, node *store.Node, health *proto.HealthResponse, client AgentClient) (bool, error) {
@@ -1133,7 +1199,30 @@ func (s *ClusterSyncer) evaluateGraphTransitOK(
 	if err != nil {
 		return false, fmt.Errorf("sync: list nodes for transit check: %w", err)
 	}
-	targets, ok := collectGraphOutgoingProbeTargets(node.ID, chains, allNodes)
+
+	var resolveDialer dialerOutboundResolver
+	if nodeHasGatewayHopBetweenNodes(node.ID, chains) {
+		gateways, err := s.store.ListExternalGateways(ctx)
+		if err != nil {
+			return false, fmt.Errorf("sync: list external gateways for transit check: %w", err)
+		}
+		nodeConfigs, err := s.buildClusterNodeConfigs(allNodes, false, 0)
+		if err != nil {
+			return false, err
+		}
+		clusterIPs := xray.CollectClusterIPs(nodeConfigs)
+		gwByID := make(map[int64]store.ExternalGateway, len(gateways))
+		for _, gw := range gateways {
+			gwByID[gw.ID] = gw
+		}
+		parsedByGW := make(map[int64]*upstream.ParsedUpstream)
+		resolveDialer = func(chainID int64, hop store.ChainHop) (json.RawMessage, error) {
+			tag := fmt.Sprintf("gw-c%d-h%d", chainID, hop.HopOrder)
+			return s.resolveGatewayOutboundByID(ctx, chainID, hop.GatewayIDValue(), tag, gwByID, parsedByGW, clusterIPs)
+		}
+	}
+
+	targets, ok := collectGraphOutgoingProbeTargetsWithDialers(node.ID, chains, allNodes, resolveDialer)
 	if !ok {
 		return false, nil
 	}
@@ -1153,7 +1242,7 @@ func checkGraphNodeInbounds(nodeID int64, chains []store.Chain, activeInbounds [
 			continue
 		}
 		for _, h := range c.Hops {
-			if h.NodeID != nodeID {
+			if !h.IsNode() || h.NodeIDValue() != nodeID {
 				continue
 			}
 			if h.HopOrder == 0 && !hasEntryInboundForPort(activeInbounds, c.EntryPort) {
@@ -1189,12 +1278,71 @@ func hasTransitInboundForFamily(activeInbounds []string, family string) bool {
 	}
 }
 
+type dialerOutboundResolver func(chainID int64, hop store.ChainHop) (json.RawMessage, error)
+
 type transitEdgeKey struct {
-	nextNodeID int64
-	family     string
+	nextNodeID  int64
+	family      string
+	gatewayPath string
+}
+
+func nodeHasGatewayHopBetweenNodes(nodeID int64, chains []store.Chain) bool {
+	for _, c := range chains {
+		if !c.Enabled || c.EgressMode == xray.ChainModeBlackhole || len(c.Hops) < 2 {
+			continue
+		}
+		hops := sortedStoreChainHops(c.Hops)
+		for i := 0; i < len(hops); i++ {
+			if !hops[i].IsNode() || hops[i].NodeIDValue() != nodeID {
+				continue
+			}
+			j := i + 1
+			hasGW := false
+			for j < len(hops) && hops[j].IsGateway() {
+				hasGW = true
+				j++
+			}
+			if hasGW && j < len(hops) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func sortedStoreChainHops(raw []store.ChainHop) []store.ChainHop {
+	hops := make([]store.ChainHop, len(raw))
+	copy(hops, raw)
+	sort.Slice(hops, func(i, j int) bool {
+		return hops[i].HopOrder < hops[j].HopOrder
+	})
+	return hops
+}
+
+func formatGatewayPathKey(gwIDs []int64) string {
+	if len(gwIDs) == 0 {
+		return ""
+	}
+	var b strings.Builder
+	for i, id := range gwIDs {
+		if i > 0 {
+			b.WriteByte(',')
+		}
+		b.WriteString(strconv.FormatInt(id, 10))
+	}
+	return b.String()
 }
 
 func collectGraphOutgoingProbeTargets(nodeID int64, chains []store.Chain, allNodes []store.Node) ([]transitProbeTarget, bool) {
+	return collectGraphOutgoingProbeTargetsWithDialers(nodeID, chains, allNodes, nil)
+}
+
+func collectGraphOutgoingProbeTargetsWithDialers(
+	nodeID int64,
+	chains []store.Chain,
+	allNodes []store.Node,
+	resolveDialer dialerOutboundResolver,
+) ([]transitProbeTarget, bool) {
 	nodeByID := make(map[int64]store.Node, len(allNodes))
 	for _, n := range allNodes {
 		nodeByID[n.ID] = n
@@ -1207,7 +1355,7 @@ func collectGraphOutgoingProbeTargets(nodeID int64, chains []store.Chain, allNod
 		if !c.Enabled || c.EgressMode == xray.ChainModeBlackhole || len(c.Hops) < 2 {
 			continue
 		}
-		if !collectChainOutgoingProbeTargets(nodeID, c, nodeByID, seenEdges, &targets) {
+		if !collectChainOutgoingProbeTargets(nodeID, c, nodeByID, seenEdges, &targets, resolveDialer) {
 			return nil, false
 		}
 	}
@@ -1220,35 +1368,110 @@ func collectChainOutgoingProbeTargets(
 	nodeByID map[int64]store.Node,
 	seenEdges map[transitEdgeKey]struct{},
 	targets *[]transitProbeTarget,
+	resolveDialer dialerOutboundResolver,
 ) bool {
-	for i := 0; i < len(c.Hops)-1; i++ {
-		if c.Hops[i].NodeID != nodeID {
+	hops := sortedStoreChainHops(c.Hops)
+	for i := 0; i < len(hops)-1; i++ {
+		if !hops[i].IsNode() || hops[i].NodeIDValue() != nodeID {
 			continue
 		}
-		nextHop := c.Hops[i+1]
-		fam := nextHop.TransitFamily
-		if fam == "" {
-			fam = xray.TransitFamilyIPv4
-		}
-		key := transitEdgeKey{nextNodeID: nextHop.NodeID, family: fam}
-		if _, dup := seenEdges[key]; dup {
-			continue
-		}
-		seenEdges[key] = struct{}{}
-
-		nextNode, exists := nodeByID[nextHop.NodeID]
-		if !exists || !nextNode.Enabled {
+		if !collectSingleOutgoingEdge(c.ID, hops, i, nodeByID, seenEdges, targets, resolveDialer) {
 			return false
-		}
-		target, needProbe, ok := buildHopProbeTarget(nextNode, fam)
-		if !ok {
-			return false
-		}
-		if needProbe {
-			*targets = append(*targets, target)
 		}
 	}
 	return true
+}
+
+func collectSingleOutgoingEdge(
+	chainID int64,
+	hops []store.ChainHop,
+	startIdx int,
+	nodeByID map[int64]store.Node,
+	seenEdges map[transitEdgeKey]struct{},
+	targets *[]transitProbeTarget,
+	resolveDialer dialerOutboundResolver,
+) bool {
+	gwIDs, gwHops, nextIdx, ok := scanFollowingGatewayHops(hops, startIdx)
+	if !ok {
+		return false
+	}
+	if nextIdx >= len(hops) {
+		// Trailing gateway hops have no downstream managed node to probe via transit.
+		return true
+	}
+	nextHop := hops[nextIdx]
+	if !nextHop.IsNode() || nextHop.NodeIDValue() <= 0 {
+		return false
+	}
+	fam := nextHop.TransitFamily
+	if fam == "" {
+		fam = xray.TransitFamilyIPv4
+	}
+	if len(gwIDs) > 0 && fam == xray.TransitFamilyWG0 {
+		return false
+	}
+	nextNodeID := nextHop.NodeIDValue()
+	key := transitEdgeKey{
+		nextNodeID:  nextNodeID,
+		family:      fam,
+		gatewayPath: formatGatewayPathKey(gwIDs),
+	}
+	if _, dup := seenEdges[key]; dup {
+		return true
+	}
+	seenEdges[key] = struct{}{}
+
+	nextNode, exists := nodeByID[nextNodeID]
+	if !exists || !nextNode.Enabled {
+		return false
+	}
+	target, needProbe, ok := buildHopProbeTarget(nextNode, fam)
+	if !ok {
+		return false
+	}
+	if !needProbe {
+		return true
+	}
+	if len(gwHops) > 0 {
+		dialers, err := resolveHopDialerChain(chainID, gwHops, resolveDialer)
+		if err != nil {
+			return false
+		}
+		target.DialerChain = dialers
+	}
+	*targets = append(*targets, target)
+	return true
+}
+
+func scanFollowingGatewayHops(hops []store.ChainHop, startIdx int) ([]int64, []store.ChainHop, int, bool) {
+	var gwIDs []int64
+	var gwHops []store.ChainHop
+	j := startIdx + 1
+	for j < len(hops) && hops[j].IsGateway() {
+		gwID := hops[j].GatewayIDValue()
+		if gwID <= 0 {
+			return nil, nil, 0, false
+		}
+		gwIDs = append(gwIDs, gwID)
+		gwHops = append(gwHops, hops[j])
+		j++
+	}
+	return gwIDs, gwHops, j, true
+}
+
+func resolveHopDialerChain(chainID int64, gwHops []store.ChainHop, resolveDialer dialerOutboundResolver) ([]json.RawMessage, error) {
+	if resolveDialer == nil {
+		return nil, errors.New("dialer resolver unavailable")
+	}
+	dialers := make([]json.RawMessage, 0, len(gwHops))
+	for _, gh := range gwHops {
+		outbound, err := resolveDialer(chainID, gh)
+		if err != nil {
+			return nil, err
+		}
+		dialers = append(dialers, outbound)
+	}
+	return dialers, nil
 }
 
 func buildHopProbeTarget(nextNode store.Node, family string) (transitProbeTarget, bool, bool) {
@@ -1286,6 +1509,21 @@ func buildHopProbeTarget(nextNode store.Node, family string) (transitProbeTarget
 	}
 }
 
+func buildTransitProbeRequest(t transitProbeTarget, timeoutSec int) proto.ProbeTransitRequest {
+	req := proto.ProbeTransitRequest{
+		TargetIP:   t.IP,
+		Port:       t.Port,
+		SNI:        t.SNI,
+		TimeoutSec: timeoutSec,
+	}
+	if len(t.DialerChain) == 1 {
+		req.DialerOutboundJSON = t.DialerChain[0]
+	} else if len(t.DialerChain) > 1 {
+		req.DialerChainJSON = t.DialerChain
+	}
+	return req
+}
+
 func (s *ClusterSyncer) runTransitTargetProbes(ctx context.Context, prober TransitProbeClient, targets []transitProbeTarget) bool {
 	if ctx.Err() != nil {
 		return false
@@ -1298,12 +1536,7 @@ func (s *ClusterSyncer) runTransitTargetProbes(ctx context.Context, prober Trans
 	defer cancel()
 
 	if len(targets) == 1 {
-		resp, err := prober.ProbeTransit(probeCtx, proto.ProbeTransitRequest{
-			TargetIP:   targets[0].IP,
-			Port:       targets[0].Port,
-			SNI:        targets[0].SNI,
-			TimeoutSec: timeoutSec,
-		})
+		resp, err := prober.ProbeTransit(probeCtx, buildTransitProbeRequest(targets[0], timeoutSec))
 		return err == nil && resp != nil && resp.OK && ctx.Err() == nil
 	}
 
@@ -1315,12 +1548,7 @@ func (s *ClusterSyncer) runTransitTargetProbes(ctx context.Context, prober Trans
 		wg.Add(1)
 		go func(t transitProbeTarget) {
 			defer wg.Done()
-			resp, err := prober.ProbeTransit(probeCtx, proto.ProbeTransitRequest{
-				TargetIP:   t.IP,
-				Port:       t.Port,
-				SNI:        t.SNI,
-				TimeoutSec: timeoutSec,
-			})
+			resp, err := prober.ProbeTransit(probeCtx, buildTransitProbeRequest(t, timeoutSec))
 			if err != nil || resp == nil || !resp.OK {
 				failed.Store(true)
 				cancel()

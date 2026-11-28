@@ -22,7 +22,9 @@ import type {
   ChainEgressMode,
   ChainHopDTO,
   ChainHopInput,
+  ChainHopKind,
   ChainHopProbeResultDTO,
+  ChainHopTransitFamily,
   ChainPatchInput,
   ChainProbeInput,
   ChainProbeResultDTO,
@@ -395,6 +397,12 @@ type ParityChecks = [
 
   // Gateways & Chains DTOs
   AssertParity<TransitFamily, Schemas["TransitFamily"], "TransitFamily">,
+  AssertParity<ChainHopKind, Schemas["ChainHopKind"], "ChainHopKind">,
+  AssertParity<
+    ChainHopTransitFamily,
+    Schemas["ChainHopTransitFamily"],
+    "ChainHopTransitFamily"
+  >,
   AssertParity<ChainEgressMode, Schemas["ChainEgressMode"], "ChainEgressMode">,
   AssertParity<SubscriptionChainDTO, Schemas["SubscriptionChainDTO"], "SubscriptionChainDTO">,
   AssertParity<GatewayDTO, Schemas["GatewayDTO"], "GatewayDTO">,

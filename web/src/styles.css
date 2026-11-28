@@ -21,6 +21,7 @@
   --danger: #f87171;
   --danger-soft: rgba(248, 113, 113, 0.14);
   --purple: #a78bfa;
+  --purple-soft: rgba(167, 139, 250, 0.14);
   --shadow: 0 14px 36px rgba(0, 0, 0, 0.48), 0 0 0 1px rgba(255, 255, 255, 0.03) inset;
   --shadow-sm: 0 2px 10px rgba(0, 0, 0, 0.24);
   --code-bg: #0b1019;
@@ -49,6 +50,7 @@
     --danger: #b91c1c;
     --danger-soft: rgba(185, 28, 28, 0.1);
     --purple: #6d28d9;
+    --purple-soft: rgba(109, 40, 217, 0.1);
     --shadow: 0 12px 30px rgba(15, 23, 42, 0.1), 0 1px 2px rgba(15, 23, 42, 0.05);
     --shadow-sm: 0 1px 3px rgba(15, 23, 42, 0.05);
     --code-bg: #f1f5f9;
@@ -77,6 +79,7 @@
   --danger: #b91c1c;
   --danger-soft: rgba(185, 28, 28, 0.1);
   --purple: #6d28d9;
+  --purple-soft: rgba(109, 40, 217, 0.1);
   --shadow: 0 12px 30px rgba(15, 23, 42, 0.1), 0 1px 2px rgba(15, 23, 42, 0.05);
   --shadow-sm: 0 1px 3px rgba(15, 23, 42, 0.05);
   --code-bg: #f1f5f9;
@@ -745,6 +748,12 @@ textarea:focus-visible {
   color: var(--info);
   background: var(--info-soft);
   border-color: rgba(56, 189, 248, 0.4);
+}
+
+.wg-badge-purple {
+  color: var(--purple);
+  background: var(--purple-soft);
+  border-color: rgba(167, 139, 250, 0.42);
 }
 
 /* Buttons */
@@ -2421,7 +2430,9 @@ textarea:focus-visible {
   .wg-modal,
   .wg-toast,
   .wg-toast.is-closing,
-  .wg-toast-progress {
+  .wg-toast-progress,
+  .wg-probe-edge.is-ok .wg-probe-line,
+  .wg-probe-edge.is-fail .wg-probe-line {
     animation: none !important;
   }
 
@@ -2745,5 +2756,590 @@ textarea:focus-visible {
 @media (max-width: 520px) {
   .wg-grid-4 {
     grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* Chain Table Pills */
+.wg-chain-hop-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: 7px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-elevated);
+}
+
+.wg-chain-hop-pill.is-node {
+  border-color: rgba(56, 189, 248, 0.35);
+  color: var(--text);
+}
+
+.wg-chain-hop-pill.is-gateway {
+  border-color: rgba(167, 139, 250, 0.42);
+  background: var(--purple-soft);
+  color: var(--purple);
+}
+
+/* Interactive Puzzle Chains Builder */
+.wg-puzzle-builder {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.wg-puzzle-palette {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg-elevated);
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.wg-puzzle-palette-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+}
+
+.wg-puzzle-palette-groups {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.wg-puzzle-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.wg-puzzle-group-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.wg-puzzle-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
+
+.wg-puzzle-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 9px;
+  border-radius: 8px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 12.5px;
+  font-weight: 600;
+  font-family: inherit;
+  cursor: grab;
+  max-width: 100%;
+  transition:
+    background 0.14s ease,
+    border-color 0.14s ease,
+    transform 0.12s ease,
+    opacity 0.14s ease;
+}
+
+.wg-puzzle-chip:hover {
+  background: var(--surface-hover);
+  transform: translateY(-1px);
+}
+
+.wg-puzzle-chip.is-node {
+  border-color: rgba(56, 189, 248, 0.45);
+  background: var(--info-soft);
+}
+
+.wg-puzzle-chip.is-gateway {
+  border-color: rgba(167, 139, 250, 0.48);
+  background: var(--purple-soft);
+}
+
+.wg-puzzle-chip.is-in-use {
+  opacity: 0.56;
+  cursor: not-allowed;
+}
+
+.wg-puzzle-track-scroll {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  overflow-x: auto;
+  border: 1px solid var(--border-strong);
+  border-radius: 11px;
+  background: var(--bg);
+  padding: 12px 10px;
+}
+
+.wg-puzzle-track {
+  display: inline-flex;
+  align-items: stretch;
+  gap: 6px;
+  min-width: max-content;
+}
+
+.wg-puzzle-cap {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  gap: 4px;
+  min-width: 86px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px dashed var(--border-strong);
+  background: var(--bg-elevated);
+  text-align: center;
+}
+
+.wg-puzzle-cap-title {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+}
+
+.wg-puzzle-cap.is-egress-direct {
+  border-color: rgba(34, 197, 94, 0.45);
+}
+
+.wg-puzzle-cap.is-egress-gateway {
+  border-color: rgba(167, 139, 250, 0.48);
+}
+
+.wg-puzzle-cap.is-egress-blackhole {
+  border-color: rgba(248, 113, 113, 0.48);
+}
+
+.wg-puzzle-connector {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-width: 34px;
+  padding: 0 2px;
+}
+
+.wg-puzzle-connector-line {
+  width: 100%;
+  height: 2px;
+  background: var(--border-strong);
+}
+
+.wg-puzzle-connector-arrow {
+  font-size: 12px;
+  line-height: 1;
+  color: var(--muted);
+}
+
+.wg-puzzle-family-select {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  min-width: 132px;
+}
+
+.wg-puzzle-wg0-note {
+  max-width: 150px;
+  text-align: center;
+  font-size: 11px;
+  line-height: 1.25;
+}
+
+.wg-puzzle-tile {
+  position: relative;
+  width: 224px;
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 11px;
+  border-radius: 10px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  transition:
+    border-color 0.14s ease,
+    box-shadow 0.14s ease,
+    background 0.14s ease;
+}
+
+.wg-puzzle-tile.is-node {
+  border-color: rgba(56, 189, 248, 0.42);
+  background: linear-gradient(180deg, var(--info-soft) 0%, var(--surface) 44%);
+}
+
+.wg-puzzle-tile.is-gateway {
+  border-color: rgba(167, 139, 250, 0.46);
+  background: linear-gradient(180deg, var(--purple-soft) 0%, var(--surface) 44%);
+}
+
+.wg-puzzle-tile.is-drop-target {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent-soft);
+}
+
+.wg-puzzle-tile.is-drop-invalid {
+  border-color: var(--danger);
+  box-shadow: 0 0 0 2px var(--danger-soft);
+}
+
+.wg-puzzle-tile-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.wg-puzzle-drag-handle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 6px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text);
+  font-size: 12.5px;
+  font-weight: 700;
+  font-family: inherit;
+  cursor: grab;
+}
+
+.wg-puzzle-drag-handle:hover,
+.wg-puzzle-drag-handle:focus-visible {
+  background: var(--surface-hover);
+  border-color: var(--border-strong);
+}
+
+.wg-puzzle-tile-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.wg-puzzle-tile-warn {
+  padding: 6px 8px;
+  font-size: 11.5px;
+}
+
+.wg-puzzle-tile-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding-top: 4px;
+  border-top: 1px solid var(--border);
+}
+
+/* Animated Chain Probe Diagram */
+.wg-probe-diagram-scroll {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg);
+  padding: 40px 14px 16px;
+}
+
+.wg-probe-diagram {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: max-content;
+}
+
+.wg-probe-step-pair {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.wg-probe-node {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  min-width: 122px;
+}
+
+.wg-probe-node.is-node {
+  border-color: rgba(56, 189, 248, 0.45);
+  background: var(--info-soft);
+}
+
+.wg-probe-node.is-gateway {
+  border-color: rgba(167, 139, 250, 0.48);
+  background: var(--purple-soft);
+}
+
+.wg-probe-node.is-egress {
+  border-color: rgba(34, 197, 94, 0.45);
+  background: var(--accent-soft);
+}
+
+.wg-probe-node.is-fail {
+  border-color: rgba(248, 113, 113, 0.55);
+  box-shadow: 0 0 0 1px rgba(248, 113, 113, 0.25);
+}
+
+.wg-probe-node.is-skipped {
+  opacity: 0.65;
+}
+
+.wg-probe-node-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  flex-shrink: 0;
+}
+
+.wg-probe-node-body {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.wg-probe-node-kind {
+  font-size: 10.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+}
+
+.wg-probe-node-name {
+  font-size: 13px;
+}
+
+.wg-probe-edge {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  min-width: 146px;
+  max-width: 210px;
+}
+
+.wg-probe-edge-meta {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.wg-probe-svg {
+  width: 132px;
+  height: 28px;
+  overflow: visible;
+}
+
+.wg-probe-line-base {
+  stroke: var(--border-strong);
+  stroke-width: 2.5;
+  stroke-linecap: round;
+}
+
+.wg-probe-line {
+  stroke: var(--muted);
+  stroke-width: 2.5;
+  stroke-linecap: round;
+}
+
+.wg-probe-arrow {
+  fill: var(--muted);
+}
+
+.wg-probe-edge.is-ok .wg-probe-svg {
+  filter: drop-shadow(0 0 5px rgba(34, 197, 94, 0.45));
+}
+
+.wg-probe-edge.is-ok .wg-probe-line-base {
+  stroke: rgba(34, 197, 94, 0.25);
+}
+
+.wg-probe-edge.is-ok .wg-probe-line {
+  stroke: var(--accent);
+  stroke-dasharray: 7 5;
+  animation: wg-probe-flow 1.1s linear infinite;
+}
+
+.wg-probe-edge.is-ok .wg-probe-arrow {
+  fill: var(--accent);
+}
+
+.wg-probe-edge.is-fail .wg-probe-svg {
+  filter: drop-shadow(0 0 4px rgba(248, 113, 113, 0.42));
+}
+
+.wg-probe-edge.is-fail .wg-probe-line-base {
+  stroke: rgba(248, 113, 113, 0.25);
+}
+
+.wg-probe-edge.is-fail .wg-probe-line {
+  stroke: var(--danger);
+  stroke-dasharray: 5 5;
+  animation: wg-probe-fail-pulse 1.5s ease-in-out infinite;
+}
+
+.wg-probe-edge.is-fail .wg-probe-arrow {
+  fill: var(--danger);
+}
+
+.wg-probe-fail-mark circle {
+  fill: var(--danger-soft);
+  stroke: var(--danger);
+  stroke-width: 1.8;
+}
+
+.wg-probe-fail-mark line {
+  stroke: var(--danger);
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+
+.wg-probe-edge.is-skipped {
+  opacity: 0.68;
+}
+
+.wg-probe-edge.is-skipped .wg-probe-line {
+  stroke: var(--muted);
+  stroke-dasharray: 3 5;
+}
+
+@keyframes wg-probe-flow {
+  from {
+    stroke-dashoffset: 24;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes wg-probe-fail-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.45;
+  }
+}
+
+.wg-probe-edge-status {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}
+
+.wg-probe-target {
+  font-size: 11px;
+  color: var(--muted);
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+.wg-probe-error-note {
+  position: relative;
+  max-width: 200px;
+  padding: 4px 7px;
+  border-radius: 6px;
+  border: 1px solid rgba(248, 113, 113, 0.45);
+  background: var(--danger-soft);
+  color: var(--danger);
+  font-size: 11px;
+  line-height: 1.3;
+  text-align: center;
+  overflow-wrap: anywhere;
+  cursor: help;
+}
+
+.wg-probe-error-text {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+
+.wg-probe-tooltip {
+  display: none;
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% + 6px);
+  transform: translateX(-50%);
+  z-index: 30;
+  width: max-content;
+  max-width: 240px;
+  padding: 6px 9px;
+  border-radius: 7px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--shadow);
+  font-size: 11.5px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+}
+
+.wg-probe-error-note:hover .wg-probe-tooltip,
+.wg-probe-error-note:focus-visible .wg-probe-tooltip {
+  display: block;
+}
+
+@media (max-width: 720px) {
+  .wg-puzzle-palette-groups {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wg-probe-edge.is-ok .wg-probe-line,
+  .wg-probe-edge.is-fail .wg-probe-line {
+    animation: none !important;
+  }
+
+  .wg-puzzle-chip {
+    transition: none;
   }
 }

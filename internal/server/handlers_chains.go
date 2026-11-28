@@ -14,7 +14,9 @@ import (
 
 type chainHopInput struct {
 	HopOrder      *int   `json:"hop_order"`
-	NodeID        int64  `json:"node_id"`
+	Kind          string `json:"kind"`
+	NodeID        *int64 `json:"node_id"`
+	GatewayID     *int64 `json:"gateway_id"`
 	TransitFamily string `json:"transit_family"`
 	TransitUUID   string `json:"transit_uuid"`
 }
@@ -74,9 +76,10 @@ func (s *Server) handleListChains(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	nodeNames := s.nodeNameMap(ctx)
+	gatewayNames := s.gatewayNameMap(ctx)
 	items := make([]ChainDTO, 0, len(chains))
 	for _, c := range chains {
-		items = append(items, chainToDTO(c, nodeNames))
+		items = append(items, chainToDTO(c, nodeNames, gatewayNames))
 	}
 	writeList(w, items)
 }
@@ -102,7 +105,7 @@ func (s *Server) handleCreateChain(w http.ResponseWriter, r *http.Request, ac *a
 		writeChainError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusCreated, chainToDTO(*created, s.nodeNameMap(ctx)))
+	writeJSON(w, http.StatusCreated, chainToDTO(*created, s.nodeNameMap(ctx), s.gatewayNameMap(ctx)))
 }
 
 func (s *Server) routeChainByID(w http.ResponseWriter, r *http.Request) {
@@ -142,7 +145,7 @@ func (s *Server) handleGetChain(w http.ResponseWriter, r *http.Request, id int64
 		writeChainError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, chainToDTO(*c, s.nodeNameMap(ctx)))
+	writeJSON(w, http.StatusOK, chainToDTO(*c, s.nodeNameMap(ctx), s.gatewayNameMap(ctx)))
 }
 
 func (s *Server) handlePatchChain(w http.ResponseWriter, r *http.Request, ac *auth.AuthContext, id int64) {
@@ -170,7 +173,7 @@ func (s *Server) handlePatchChain(w http.ResponseWriter, r *http.Request, ac *au
 		writeChainError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, chainToDTO(*updated, s.nodeNameMap(ctx)))
+	writeJSON(w, http.StatusOK, chainToDTO(*updated, s.nodeNameMap(ctx), s.gatewayNameMap(ctx)))
 }
 
 func (s *Server) handleDeleteChain(w http.ResponseWriter, r *http.Request, ac *auth.AuthContext, id int64) {
@@ -235,7 +238,8 @@ func buildChainFromCreateRequest(req createChainRequest) (*store.Chain, error) {
 	if err := validateChainEgressInput(mode, req.GatewayID); err != nil {
 		return nil, err
 	}
-	hops, err := parseChainHopInputs(req.Hops, nil)
+	gatewayID := cloneInt64Ptr(req.GatewayID)
+	hops, err := parseChainHopInputs(req.Hops, nil, mode, gatewayID)
 	if err != nil {
 		return nil, err
 	}
@@ -244,7 +248,7 @@ func buildChainFromCreateRequest(req createChainRequest) (*store.Chain, error) {
 		Label:      label,
 		EntryPort:  req.EntryPort,
 		EgressMode: mode,
-		GatewayID:  cloneInt64Ptr(req.GatewayID),
+		GatewayID:  gatewayID,
 		Enabled:    defaultBoolPtr(req.Enabled, true),
 		Hops:       hops,
 	}, nil
@@ -258,11 +262,19 @@ func applyPatchChainRequest(c *store.Chain, req patchChainRequest) error {
 		return err
 	}
 	if req.Hops != nil {
-		hops, err := parseChainHopInputs(req.Hops, c.Hops)
+		hops, err := parseChainHopInputs(req.Hops, c.Hops, c.EgressMode, c.GatewayID)
 		if err != nil {
 			return err
 		}
 		c.Hops = hops
+		return nil
+	}
+	if c.EgressMode == xray.ChainModeGateway && c.GatewayID != nil {
+		for _, h := range c.Hops {
+			if h.IsGateway() && h.GatewayID != nil && *h.GatewayID == *c.GatewayID {
+				return errors.New("hop gateway_id duplicates chain gateway_id")
+			}
+		}
 	}
 	return nil
 }
@@ -332,21 +344,40 @@ func validateChainEgressInput(mode string, gatewayID *int64) error {
 	}
 }
 
-func parseChainHopInputs(raw []chainHopInput, existing []store.ChainHop) ([]store.ChainHop, error) {
-	if len(raw) < 1 || len(raw) > 4 {
-		return nil, errors.New("hops must contain between 1 and 4 entries")
+func parseChainHopInputs(
+	raw []chainHopInput,
+	existing []store.ChainHop,
+	egressMode string,
+	chainGatewayID *int64,
+) ([]store.ChainHop, error) {
+	if len(raw) < 1 || len(raw) > store.MaxChainHops {
+		return nil, errors.New("hops must contain between 1 and 16 entries")
 	}
 	existingUUIDByEdge := make(map[int]string, len(existing))
 	existingNodeByOrder := make(map[int]int64, len(existing))
 	for _, eh := range existing {
-		existingUUIDByEdge[eh.HopOrder] = eh.TransitUUID
-		existingNodeByOrder[eh.HopOrder] = eh.NodeID
+		if eh.IsNode() && eh.NodeID != nil {
+			existingUUIDByEdge[eh.HopOrder] = eh.TransitUUID
+			existingNodeByOrder[eh.HopOrder] = *eh.NodeID
+		}
 	}
 
 	seenNodes := make(map[int64]bool, len(raw))
+	seenGateways := make(map[int64]bool, len(raw))
 	out := make([]store.ChainHop, len(raw))
 	for i, in := range raw {
-		hop, err := parseSingleChainHop(i, in, seenNodes, existingUUIDByEdge, existingNodeByOrder)
+		prevIsGateway := i > 0 && out[i-1].IsGateway()
+		hop, err := parseSingleChainHop(
+			i,
+			in,
+			prevIsGateway,
+			egressMode,
+			chainGatewayID,
+			seenNodes,
+			seenGateways,
+			existingUUIDByEdge,
+			existingNodeByOrder,
+		)
 		if err != nil {
 			return nil, err
 		}
@@ -358,32 +389,118 @@ func parseChainHopInputs(raw []chainHopInput, existing []store.ChainHop) ([]stor
 func parseSingleChainHop(
 	idx int,
 	in chainHopInput,
+	prevIsGateway bool,
+	egressMode string,
+	chainGatewayID *int64,
 	seenNodes map[int64]bool,
+	seenGateways map[int64]bool,
 	existingUUIDByEdge map[int]string,
 	existingNodeByOrder map[int]int64,
 ) (store.ChainHop, error) {
 	if in.HopOrder != nil && *in.HopOrder != idx {
 		return store.ChainHop{}, errors.New("hops must have contiguous hop_order 0..N-1")
 	}
-	if in.NodeID <= 0 {
+	kind, err := inferAndValidateHopKind(idx, in)
+	if err != nil {
+		return store.ChainHop{}, err
+	}
+	if kind == store.ChainHopKindGateway {
+		return parseGatewayHopInput(idx, in, egressMode, chainGatewayID, seenGateways)
+	}
+	return parseNodeHopInput(idx, in, prevIsGateway, seenNodes, existingUUIDByEdge, existingNodeByOrder)
+}
+
+func inferAndValidateHopKind(idx int, in chainHopInput) (string, error) {
+	kind := strings.ToLower(strings.TrimSpace(in.Kind))
+	if kind == "" {
+		if in.GatewayID != nil && in.NodeID == nil {
+			kind = store.ChainHopKindGateway
+		} else {
+			kind = store.ChainHopKindNode
+		}
+	}
+	if kind != store.ChainHopKindNode && kind != store.ChainHopKindGateway {
+		return "", errors.New("hop kind must be 'node' or 'gateway'")
+	}
+	if idx == 0 && kind != store.ChainHopKindNode {
+		return "", errors.New("hop 0 must be a managed node")
+	}
+	return kind, nil
+}
+
+func parseGatewayHopInput(
+	idx int,
+	in chainHopInput,
+	egressMode string,
+	chainGatewayID *int64,
+	seenGateways map[int64]bool,
+) (store.ChainHop, error) {
+	if in.NodeID != nil {
+		return store.ChainHop{}, errors.New("gateway hop must not set node_id")
+	}
+	if in.GatewayID == nil || *in.GatewayID <= 0 {
+		return store.ChainHop{}, errors.New("gateway hop gateway_id must be > 0")
+	}
+	gwID := *in.GatewayID
+	if seenGateways[gwID] {
+		return store.ChainHop{}, errors.New("chain hops must not contain duplicate gateway_id values")
+	}
+	if egressMode == xray.ChainModeGateway && chainGatewayID != nil && *chainGatewayID == gwID {
+		return store.ChainHop{}, errors.New("hop gateway_id duplicates chain gateway_id")
+	}
+	seenGateways[gwID] = true
+
+	tf := strings.ToLower(strings.TrimSpace(in.TransitFamily))
+	if tf != "" && tf != xray.TransitFamilyAuto {
+		return store.ChainHop{}, errors.New("gateway hop transit_family must be 'auto'")
+	}
+	if strings.TrimSpace(in.TransitUUID) != "" {
+		return store.ChainHop{}, errors.New("gateway hop must not set transit_uuid")
+	}
+	return store.ChainHop{
+		HopOrder:      idx,
+		Kind:          store.ChainHopKindGateway,
+		GatewayID:     cloneInt64Ptr(in.GatewayID),
+		TransitFamily: xray.TransitFamilyAuto,
+		TransitUUID:   "",
+	}, nil
+}
+
+func parseNodeHopInput(
+	idx int,
+	in chainHopInput,
+	prevIsGateway bool,
+	seenNodes map[int64]bool,
+	existingUUIDByEdge map[int]string,
+	existingNodeByOrder map[int]int64,
+) (store.ChainHop, error) {
+	if in.GatewayID != nil {
+		return store.ChainHop{}, errors.New("node hop must not set gateway_id")
+	}
+	if in.NodeID == nil || *in.NodeID <= 0 {
 		return store.ChainHop{}, errors.New("hop node_id must be > 0")
 	}
-	if seenNodes[in.NodeID] {
+	nodeID := *in.NodeID
+	if seenNodes[nodeID] {
 		return store.ChainHop{}, errors.New("chain hops must not contain duplicate node_id values")
 	}
-	seenNodes[in.NodeID] = true
+	seenNodes[nodeID] = true
 
 	tf, err := parseChainHopTransitFamily(in.TransitFamily)
 	if err != nil {
 		return store.ChainHop{}, err
 	}
-	tuuid, err := parseChainHopTransitUUID(idx, in.NodeID, in.TransitUUID, existingUUIDByEdge, existingNodeByOrder)
+	if prevIsGateway && tf == xray.TransitFamilyWG0 {
+		return store.ChainHop{}, errors.New("wg0 transit cannot immediately follow a gateway hop")
+	}
+	tuuid, err := parseChainHopTransitUUID(idx, nodeID, in.TransitUUID, existingUUIDByEdge, existingNodeByOrder)
 	if err != nil {
 		return store.ChainHop{}, err
 	}
 	return store.ChainHop{
 		HopOrder:      idx,
-		NodeID:        in.NodeID,
+		Kind:          store.ChainHopKindNode,
+		NodeID:        cloneInt64Ptr(in.NodeID),
 		TransitFamily: tf,
 		TransitUUID:   tuuid,
 	}, nil

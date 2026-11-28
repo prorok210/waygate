@@ -150,6 +150,15 @@ func TestBuildXrayOutbound_AllProtocolsAndDeterminism(t *testing.T) {
 			},
 		},
 		{
+			name:         "http_plain_proxy",
+			raw:          "http://bob:http-pass@203.0.113.60:8080",
+			tag:          "egress-6b",
+			wantProtocol: "http",
+			check: func(t *testing.T, obj map[string]any) {
+				assert.NotContains(t, obj, "streamSettings")
+			},
+		},
+		{
 			name: "wireguard_ipv6",
 			raw: fmt.Sprintf(
 				"[Interface]\nPrivateKey = %s\nAddress = 10.250.0.2/32, fd00:db8::2/128\nMTU = 1380\nReserved = 1, 2, 3\n\n[Peer]\nPublicKey = %s\nPresharedKey = %s\nEndpoint = [2001:db8::70]:51820\nAllowedIPs = 0.0.0.0/0, ::/0\n",

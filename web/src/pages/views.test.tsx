@@ -61,11 +61,21 @@ import {
   buildChainCreatePayload,
   buildChainPatchPayload,
   chainToFormState,
+  createGatewayHopItem,
+  createNodeHopItem,
   emptyChainForm,
+  isDropInvalidForIndex,
+  isWg0ForbiddenAt,
+  MAX_CHAIN_HOPS,
   missingTransitIpField,
+  tryAddPaletteBlock,
+  tryMoveHop,
+  tryRemoveHop,
+  tryUpdateHop,
   validateChainForm
 } from "./chainsHelpers";
 import { ChainsPage } from "./ChainsPage";
+import { ChainProbeResultCard } from "./ChainProbeCard";
 import { ChainFormModal } from "./ChainsSections";
 import { DashboardPage } from "./DashboardPage";
 import {
@@ -2415,16 +2425,22 @@ describe("M2 Sync: Universal Nodes, Gateways, Chains, Users/Subs & Inline Modal 
         {
           id: 100,
           hop_order: 0,
+          kind: "node",
           node_id: 3,
           node_name: "edge-node-3",
+          gateway_id: null,
+          gateway_name: "",
           transit_family: "ipv4",
           transit_uuid: ""
         },
         {
           id: 101,
           hop_order: 1,
+          kind: "node",
           node_id: 2,
           node_name: "exit-1",
+          gateway_id: null,
+          gateway_name: "",
           transit_family: "wg0",
           transit_uuid: "22222222-3333-4444-8555-666666666666"
         }
@@ -2586,20 +2602,18 @@ describe("M2 Sync: Universal Nodes, Gateways, Chains, Users/Subs & Inline Modal 
     // Chain validation & payloads
     const invalidDup = emptyChainForm();
     invalidDup.name = "bad-chain";
-    invalidDup.hops = [
-      { node_id: "3", transit_family: "ipv4", transit_uuid: "" },
-      { node_id: "3", transit_family: "ipv4", transit_uuid: "" }
-    ];
+    invalidDup.hops = [createNodeHopItem("3", "ipv4"), createNodeHopItem("3", "ipv4")];
     expect(validateChainForm(invalidDup, enT)).toContain("distinct node");
 
     const invalidGw = emptyChainForm();
     invalidGw.name = "gw-missing";
     invalidGw.egress_mode = "gateway";
-    invalidGw.hops = [{ node_id: "3", transit_family: "ipv4", transit_uuid: "" }];
+    invalidGw.hops = [createNodeHopItem("3", "ipv4")];
     expect(validateChainForm(invalidGw, enT)).toContain("external gateway");
 
     expect(missingTransitIpField(SAMPLE_NODES[1], "wg0")).toBe("wg_ip");
     expect(missingTransitIpField(UNIVERSAL_NODE, "wg0")).toBeNull();
+    expect(missingTransitIpField(UNIVERSAL_NODE, "auto")).toBeNull();
 
     // Preserves transit_uuid for unchanged hop node_id; sends gateway_id: null when switching away from gateway
     const editChain = chainToFormState(SAMPLE_CHAINS[0]);
@@ -2609,16 +2623,18 @@ describe("M2 Sync: Universal Nodes, Gateways, Chains, Users/Subs & Inline Modal 
     expect(patchSameHop.gateway_id).toBeNull();
     expect(patchSameHop.hops?.[1]).toEqual({
       hop_order: 1,
+      kind: "node",
       node_id: 2,
       transit_family: "wg0",
       transit_uuid: "22222222-3333-4444-8555-666666666666"
     });
 
     // Changed hop node_id drops stale transit_uuid
-    editChain.hops[1] = { node_id: "1", transit_family: "ipv4", transit_uuid: "" };
+    editChain.hops[1] = createNodeHopItem("1", "ipv4");
     const patchChangedHop = buildChainPatchPayload(editChain, SAMPLE_CHAINS[0]);
     expect(patchChangedHop.hops?.[1]).toEqual({
       hop_order: 1,
+      kind: "node",
       node_id: 1,
       transit_family: "ipv4"
     });
@@ -2626,14 +2642,14 @@ describe("M2 Sync: Universal Nodes, Gateways, Chains, Users/Subs & Inline Modal 
     const createChain = emptyChainForm();
     createChain.name = "simple-direct";
     createChain.entry_port = "8443";
-    createChain.hops = [{ node_id: "3", transit_family: "ipv4", transit_uuid: "" }];
+    createChain.hops = [createNodeHopItem("3", "ipv4")];
     expect(buildChainCreatePayload(createChain)).toEqual({
       name: "simple-direct",
       label: undefined,
       entry_port: 8443,
       egress_mode: "direct",
       enabled: true,
-      hops: [{ hop_order: 0, node_id: 3, transit_family: "ipv4" }]
+      hops: [{ hop_order: 0, kind: "node", node_id: 3, transit_family: "ipv4" }]
     });
 
     const probeResult: ChainProbeResultDTO = {
@@ -2642,10 +2658,16 @@ describe("M2 Sync: Universal Nodes, Gateways, Chains, Users/Subs & Inline Modal 
       hops: [
         {
           hop_order: 1,
+          from_kind: "node",
+          to_kind: "node",
           from_node_id: 3,
+          from_gateway_id: null,
           from_node_name: "edge-node-3",
+          from_gateway_name: null,
           to_node_id: 2,
+          to_gateway_id: null,
           to_node_name: "exit-1",
+          to_gateway_name: null,
           transit_family: "wg0",
           target: "10.250.0.1:8444",
           ok: true,
@@ -2683,6 +2705,388 @@ describe("M2 Sync: Universal Nodes, Gateways, Chains, Users/Subs & Inline Modal 
     expect(chainHtml).toContain('id="wg-chain-hop-1-node"');
     expect(chainHtml).toContain('id="wg-chain-hop-1-family"');
     expect(chainHtml).toContain("has no wg_ip configured");
+  });
+
+  it("enforces 16-hop polymorphic puzzle builder guards and renders animated probe transitions", () => {
+    const enT: TranslateFn = (key, vars) => translate("en", key, vars);
+
+    // 1. Hop-0 gateway rejection when entry slot is empty or explicitly targeting index 0
+    let draft = emptyChainForm();
+    const emptyGwAttempt = tryAddPaletteBlock(draft, "gateway", "1");
+    expect(emptyGwAttempt.ok).toBe(false);
+    expect(emptyGwAttempt.errorKey).toBe("chains.errHop0Gateway");
+
+    // 2. Clicking node fills empty entry slot 0, then appends gateway + second node
+    const addEntry = tryAddPaletteBlock(draft, "node", "3");
+    expect(addEntry.ok).toBe(true);
+    draft = addEntry.form;
+    expect(draft.hops).toHaveLength(1);
+    expect(draft.hops[0].node_id).toBe("3");
+
+    const insertGwAtZero = tryAddPaletteBlock(draft, "gateway", "1", 0);
+    expect(insertGwAtZero.ok).toBe(false);
+    expect(insertGwAtZero.errorKey).toBe("chains.errHop0Gateway");
+
+    const addGw1 = tryAddPaletteBlock(draft, "gateway", "1");
+    expect(addGw1.ok).toBe(true);
+    draft = addGw1.form;
+    expect(draft.hops[1].kind).toBe("gateway");
+    expect(draft.hops[1].transit_family).toBe("auto");
+
+    // Duplicate node, duplicate gateway, and egress gateway conflict guards
+    const dupNode = tryAddPaletteBlock(draft, "node", "3");
+    expect(dupNode.ok).toBe(false);
+    expect(dupNode.errorKey).toBe("chains.errDuplicateHopNode");
+
+    const dupGw = tryAddPaletteBlock(draft, "gateway", "1");
+    expect(dupGw.ok).toBe(false);
+    expect(dupGw.errorKey).toBe("chains.errDuplicateGateway");
+
+    draft.egress_mode = "gateway";
+    draft.gateway_id = "2";
+    const egressConflict = tryAddPaletteBlock(draft, "gateway", "2");
+    expect(egressConflict.ok).toBe(false);
+    expect(egressConflict.errorKey).toBe("chains.errGatewayConflictsEgress");
+
+    draft.egress_mode = "direct";
+    draft.gateway_id = "";
+    const addGw2 = tryAddPaletteBlock(draft, "gateway", "2");
+    expect(addGw2.ok).toBe(true);
+    draft = addGw2.form;
+
+    const addNode2 = tryAddPaletteBlock(draft, "node", "2");
+    expect(addNode2.ok).toBe(true);
+    draft = addNode2.form;
+    draft.name = "poly-chain";
+
+    // 3. wg0 blocked immediately after gateway hop
+    expect(isWg0ForbiddenAt(draft.hops, 3)).toBe(true);
+    const wg0Attempt = tryUpdateHop(draft, 3, { ...draft.hops[3], transit_family: "wg0" });
+    expect(wg0Attempt.ok).toBe(false);
+    expect(wg0Attempt.errorKey).toBe("chains.errWg0AfterGateway");
+
+    const manualInvalidWg0: typeof draft = {
+      ...draft,
+      hops: draft.hops.map((h, i) => (i === 3 ? { ...h, transit_family: "wg0" } : h))
+    };
+    expect(validateChainForm(manualInvalidWg0, enT)).toContain(
+      "immediately follow an external gateway"
+    );
+
+    // 4. Reorder guards: cannot move gateway to 0 or move hop 0 node past gateway, cannot remove hop 0
+    expect(tryMoveHop(draft, 1, 0)).toMatchObject({
+      ok: false,
+      errorKey: "chains.errHop0Gateway"
+    });
+    expect(tryMoveHop(draft, 0, 1)).toMatchObject({
+      ok: false,
+      errorKey: "chains.errHop0Gateway"
+    });
+    expect(tryRemoveHop(draft, 0)).toMatchObject({
+      ok: false,
+      errorKey: "chains.errHop0Gateway"
+    });
+
+    // Valid reorder: move Node(3) before Gw2 -> allows wg0 on Node(3) when preceded by Node, or auto-normalizes wg0 if moved after Gw
+    const swapped = tryMoveHop(draft, 3, 1); // [Node3, Node2, Gw1, Gw2]
+    expect(swapped.ok).toBe(true);
+    const withWg0 = tryUpdateHop(swapped.form, 1, {
+      ...swapped.form.hops[1],
+      transit_family: "wg0"
+    });
+    expect(withWg0.ok).toBe(true);
+    const movedAfterGw = tryMoveHop(withWg0.form, 1, 2); // [Node3, Gw1, Node2(wg0->ipv4), Gw2]
+    expect(movedAfterGw.ok).toBe(true);
+    expect(movedAfterGw.noticeKey).toBe("chains.wg0AutoNormalizedNotice");
+    expect(movedAfterGw.form.hops[2].transit_family).toBe("ipv4");
+
+    // 5. Payload builder for Node -> Gw1 -> Gw2 -> Node
+    expect(validateChainForm(draft, enT)).toBeNull();
+    const polyPayload = buildChainCreatePayload(draft);
+    expect(polyPayload.hops).toEqual([
+      { hop_order: 0, kind: "node", node_id: 3, transit_family: "ipv4" },
+      { hop_order: 1, kind: "gateway", gateway_id: 1, transit_family: "auto" },
+      { hop_order: 2, kind: "gateway", gateway_id: 2, transit_family: "auto" },
+      { hop_order: 3, kind: "node", node_id: 2, transit_family: "ipv4" }
+    ]);
+
+    // 6. 16-hop limit enforced
+    const maxForm = emptyChainForm();
+    maxForm.name = "max-16";
+    maxForm.hops = Array.from({ length: MAX_CHAIN_HOPS }, (_, idx) =>
+      createNodeHopItem(String(idx + 1), "ipv4")
+    );
+    expect(validateChainForm(maxForm, enT)).toBeNull();
+    expect(tryAddPaletteBlock(maxForm, "node", "99")).toMatchObject({
+      ok: false,
+      errorKey: "chains.errHopCount"
+    });
+    maxForm.hops.push(createGatewayHopItem("55"));
+    expect(validateChainForm(maxForm, enT)).toContain("1 and 16 hops");
+
+    // 7. Render Puzzle Builder with polymorphic Node -> Gateway -> Node chain
+    const polyChainDto: ChainDTO = {
+      id: 22,
+      name: "poly-route",
+      label: "Edge -> GW -> Exit",
+      entry_port: 9443,
+      egress_mode: "direct",
+      gateway_id: null,
+      enabled: true,
+      hops: [
+        {
+          id: 201,
+          hop_order: 0,
+          kind: "node",
+          node_id: 3,
+          node_name: "edge-node-3",
+          gateway_id: null,
+          gateway_name: "",
+          transit_family: "ipv4",
+          transit_uuid: ""
+        },
+        {
+          id: 202,
+          hop_order: 1,
+          kind: "gateway",
+          node_id: null,
+          node_name: "",
+          gateway_id: 1,
+          gateway_name: "nl-socks-gw",
+          transit_family: "auto",
+          transit_uuid: ""
+        },
+        {
+          id: 203,
+          hop_order: 2,
+          kind: "node",
+          node_id: 2,
+          node_name: "exit-1",
+          gateway_id: null,
+          gateway_name: "",
+          transit_family: "ipv4",
+          transit_uuid: "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"
+        }
+      ],
+      created_at: "2026-04-15T00:00:00Z",
+      updated_at: "2026-05-01T12:00:00Z"
+    };
+
+    const puzzleHtml = renderToStaticMarkup(
+      <ChainsPage
+        api={stubApi}
+        initialChains={[polyChainDto]}
+        initialNodes={[UNIVERSAL_NODE, SAMPLE_NODES[1]]}
+        initialGateways={SAMPLE_GATEWAYS}
+        initialEditingChain={polyChainDto}
+      />
+    );
+    expect(puzzleHtml).toContain('id="wg-chain-palette-node-3"');
+    expect(puzzleHtml).toContain('id="wg-chain-palette-gw-1"');
+    expect(puzzleHtml).toContain('id="wg-chain-hop-1-gateway"');
+    expect(puzzleHtml).toContain('id="wg-chain-hop-0-handle"');
+    expect(puzzleHtml).toContain('id="wg-chain-hop-0-move-left"');
+    expect(puzzleHtml).toContain('id="wg-chain-hop-0-move-right"');
+    expect(puzzleHtml).toContain(
+      "wg0 transit is unavailable immediately after a gateway hop."
+    );
+
+    // 8. Animated Probe visualization: healthy + via_gateway_name, AND broken gateway + skipped downstream
+    const polyProbeHealthy: ChainProbeResultDTO = {
+      chain_id: 22,
+      ok: true,
+      hops: [
+        {
+          hop_order: 1,
+          from_kind: "node",
+          to_kind: "gateway",
+          from_node_id: 3,
+          from_gateway_id: null,
+          from_node_name: "edge-node-3",
+          from_gateway_name: null,
+          to_node_id: null,
+          to_gateway_id: 1,
+          to_node_name: null,
+          to_gateway_name: "nl-socks-gw",
+          transit_family: "auto",
+          target: "198.51.100.77:1080",
+          ok: true,
+          rtt_ms: 12
+        },
+        {
+          hop_order: 2,
+          from_kind: "gateway",
+          to_kind: "node",
+          from_node_id: null,
+          from_gateway_id: 1,
+          from_node_name: null,
+          from_gateway_name: "nl-socks-gw",
+          to_node_id: 2,
+          to_gateway_id: null,
+          to_node_name: "exit-1",
+          to_gateway_name: null,
+          via_gateway_id: 1,
+          via_gateway_name: "nl-socks-gw",
+          transit_family: "ipv4",
+          target: "198.51.100.20:8444",
+          ok: true,
+          rtt_ms: 21
+        }
+      ]
+    };
+
+    const healthyProbeHtml = renderToStaticMarkup(
+      <ChainProbeResultCard
+        result={polyProbeHealthy}
+        chains={[polyChainDto]}
+        onClose={() => undefined}
+      />
+    );
+    expect(healthyProbeHtml).toContain("wg-probe-svg");
+    expect(healthyProbeHtml).toContain("OK · 12 ms");
+    expect(healthyProbeHtml).toContain("OK · 21 ms");
+    expect(healthyProbeHtml).toContain("via nl-socks-gw");
+
+    const polyProbeBroken: ChainProbeResultDTO = {
+      chain_id: 22,
+      ok: false,
+      error: "hop 1 failed",
+      hops: [
+        {
+          hop_order: 1,
+          from_kind: "node",
+          to_kind: "gateway",
+          from_node_id: 3,
+          from_gateway_id: null,
+          from_node_name: "edge-node-3",
+          from_gateway_name: null,
+          to_node_id: null,
+          to_gateway_id: 1,
+          to_node_name: null,
+          to_gateway_name: "nl-socks-gw",
+          transit_family: "auto",
+          target: "198.51.100.77:1080",
+          ok: false,
+          rtt_ms: 0,
+          error: "dial tcp 198.51.100.77:1080: i/o timeout"
+        },
+        {
+          hop_order: 2,
+          from_kind: "gateway",
+          to_kind: "node",
+          from_node_id: null,
+          from_gateway_id: 1,
+          from_node_name: null,
+          from_gateway_name: "nl-socks-gw",
+          to_node_id: 2,
+          to_gateway_id: null,
+          to_node_name: "exit-1",
+          to_gateway_name: null,
+          via_gateway_id: 1,
+          via_gateway_name: "nl-socks-gw",
+          transit_family: "ipv4",
+          target: "198.51.100.20:8444",
+          ok: false,
+          skipped: true,
+          rtt_ms: 0,
+          error: "skipped: previous gateway hop failed"
+        }
+      ]
+    };
+
+    const brokenProbeHtml = renderToStaticMarkup(
+      <ChainProbeResultCard
+        result={polyProbeBroken}
+        chains={[polyChainDto]}
+        onClose={() => undefined}
+      />
+    );
+    expect(brokenProbeHtml).toContain("is-fail");
+    expect(brokenProbeHtml).toContain("is-skipped-fail");
+    expect(brokenProbeHtml).toContain("dial tcp 198.51.100.77:1080: i/o timeout");
+    expect(brokenProbeHtml).toContain("Skipped (upstream failed)");
+    expect(brokenProbeHtml).toContain("wg-probe-tooltip");
+  });
+
+  it("fills empty Hop #1 on drop at index 0, flags invalid Hop #1->#2 gateway drags, and renders entry tile for 1-hop gateway egress probe", () => {
+    const dropNodeAtZero = tryAddPaletteBlock(emptyChainForm(), "node", "2", 0);
+    expect(dropNodeAtZero.ok).toBe(true);
+    expect(dropNodeAtZero.form.hops).toHaveLength(1);
+    expect(dropNodeAtZero.form.hops[0]?.node_id).toBe("2");
+
+    const dropGwAtZero = tryAddPaletteBlock(emptyChainForm(), "gateway", "10", 0);
+    expect(dropGwAtZero.ok).toBe(false);
+    expect(dropGwAtZero.errorKey).toBe("chains.errHop0Gateway");
+
+    const hopsWithGwAt1 = [
+      createNodeHopItem("1", "ipv4"),
+      createGatewayHopItem("10"),
+      createNodeHopItem("2", "ipv4")
+    ];
+    expect(isDropInvalidForIndex({ source: "track", index: 0 }, 1, hopsWithGwAt1)).toBe(true);
+    expect(isDropInvalidForIndex({ source: "track", index: 0 }, 2, hopsWithGwAt1)).toBe(true);
+    expect(isDropInvalidForIndex({ source: "track", index: 0 }, 0, hopsWithGwAt1)).toBe(false);
+    expect(isDropInvalidForIndex({ source: "track", index: 1 }, 0, hopsWithGwAt1)).toBe(true);
+    expect(
+      isDropInvalidForIndex({ source: "palette", kind: "gateway", id: "10" }, 0, hopsWithGwAt1)
+    ).toBe(true);
+
+    const hopsWithNodeAt1 = [createNodeHopItem("1", "ipv4"), createNodeHopItem("2", "ipv4")];
+    expect(isDropInvalidForIndex({ source: "track", index: 0 }, 1, hopsWithNodeAt1)).toBe(
+      false
+    );
+
+    const oneHopGatewayChain: ChainDTO = {
+      id: 55,
+      name: "one-hop-gw",
+      label: "Entry -> GW",
+      entry_port: 8443,
+      egress_mode: "gateway",
+      gateway_id: 1,
+      enabled: true,
+      hops: [
+        {
+          id: 500,
+          hop_order: 0,
+          kind: "node",
+          node_id: 1,
+          node_name: "entry-node-1",
+          gateway_id: null,
+          gateway_name: "",
+          transit_family: "ipv4",
+          transit_uuid: ""
+        }
+      ],
+      created_at: "2026-04-15T00:00:00Z",
+      updated_at: "2026-05-01T12:00:00Z"
+    };
+
+    const oneHopProbeHtml = renderToStaticMarkup(
+      <ChainProbeResultCard
+        result={{
+          chain_id: 55,
+          ok: true,
+          hops: [],
+          gateway_probe: {
+            ok: true,
+            rtt_ms: 19,
+            egress_ip: "198.51.100.55",
+            error: ""
+          }
+        }}
+        chains={[oneHopGatewayChain]}
+        onClose={() => undefined}
+      />
+    );
+    expect(oneHopProbeHtml).toContain("entry-node-1");
+    expect(oneHopProbeHtml).toContain("Egress");
+    expect(oneHopProbeHtml).toContain("198.51.100.55");
+    expect(oneHopProbeHtml.indexOf("entry-node-1")).toBeLessThan(
+      oneHopProbeHtml.indexOf("Egress")
+    );
+    expect(oneHopProbeHtml.indexOf("entry-node-1")).toBeLessThan(
+      oneHopProbeHtml.indexOf("198.51.100.55")
+    );
   });
 
   it("syncs UsersPage chains, X-Waygate-Sync-Warning banner, subStatus/subNote, optional #wg-sub-name, and inline modal error banners", () => {

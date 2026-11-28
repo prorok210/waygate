@@ -277,9 +277,10 @@ func (s *Server) assembleNodeDetail(ctx context.Context, node *store.Node) (Node
 	}
 
 	nodeNames := s.nodeNameMap(ctx)
+	gatewayNames := s.gatewayNameMap(ctx)
 	chainDTOs := make([]ChainDTO, 0, len(chains))
 	for _, c := range chains {
-		chainDTOs = append(chainDTOs, chainToDTO(c, nodeNames))
+		chainDTOs = append(chainDTOs, chainToDTO(c, nodeNames, gatewayNames))
 	}
 	checkDTOs := make([]IPCheckDTO, 0, len(checks))
 	for _, ch := range checks {

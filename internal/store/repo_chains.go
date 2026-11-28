@@ -193,7 +193,13 @@ func (s *Store) DeleteExternalGateway(ctx context.Context, id int64) error {
 	}()
 
 	var refCount int
-	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM chains WHERE gateway_id = ?`, id).Scan(&refCount); err != nil {
+	if err := tx.QueryRowContext(ctx, `
+		SELECT COUNT(*)
+		FROM chains c
+		WHERE c.gateway_id = ?
+		   OR EXISTS (SELECT 1 FROM chain_hops ch WHERE ch.chain_id = c.id AND ch.gateway_id = ?)`,
+		id, id,
+	).Scan(&refCount); err != nil {
 		return mapDBError("store: check external gateway references", err)
 	}
 	if refCount > 0 {
@@ -245,30 +251,96 @@ func validateChainEgress(mode string, gatewayID *int64) error {
 	}
 }
 
-func validateAndNormalizeChainHops(hops []ChainHop) error {
-	if len(hops) < 1 || len(hops) > 4 {
-		return fmt.Errorf("%w: chain must have between 1 and 4 hops", ErrInvalidInput)
+func validateAndNormalizeNodeHop(idx int, prev *ChainHop, h *ChainHop, seenNodes map[int64]bool) error {
+	if h.GatewayID != nil {
+		return fmt.Errorf("%w: hop %d gateway_id must be nil for node hop", ErrInvalidInput, idx)
+	}
+	if h.NodeID == nil || *h.NodeID <= 0 {
+		return fmt.Errorf("%w: hop %d node_id must be > 0", ErrInvalidInput, idx)
+	}
+	if seenNodes[*h.NodeID] {
+		return fmt.Errorf("%w: duplicate node_id %d in chain", ErrInvalidInput, *h.NodeID)
+	}
+	seenNodes[*h.NodeID] = true
+
+	tf, err := normalizeTransitFamily(h.TransitFamily)
+	if err != nil {
+		return err
+	}
+	if idx > 0 && prev != nil && prev.Kind == ChainHopKindGateway && tf == "wg0" {
+		return fmt.Errorf("%w: hop %d transit_family cannot be 'wg0' immediately after a gateway hop", ErrInvalidInput, idx)
+	}
+	h.TransitFamily = tf
+
+	if idx == 0 {
+		if strings.TrimSpace(h.TransitUUID) != "" {
+			return fmt.Errorf("%w: hop 0 transit_uuid must be empty", ErrInvalidInput)
+		}
+		h.TransitUUID = ""
+		return nil
+	}
+	if strings.TrimSpace(h.TransitUUID) == "" {
+		return fmt.Errorf("%w: hop %d transit_uuid is required", ErrInvalidInput, idx)
+	}
+	return nil
+}
+
+func validateAndNormalizeGatewayHop(
+	idx int,
+	h *ChainHop,
+	seenGateways map[int64]bool,
+	egressMode string,
+	chainGatewayID *int64,
+) error {
+	if h.NodeID != nil {
+		return fmt.Errorf("%w: hop %d node_id must be nil for gateway hop", ErrInvalidInput, idx)
+	}
+	if h.GatewayID == nil || *h.GatewayID <= 0 {
+		return fmt.Errorf("%w: hop %d gateway_id must be > 0", ErrInvalidInput, idx)
+	}
+	if seenGateways[*h.GatewayID] {
+		return fmt.Errorf("%w: duplicate gateway_id %d in chain", ErrInvalidInput, *h.GatewayID)
+	}
+	if egressMode == "gateway" && chainGatewayID != nil && *chainGatewayID == *h.GatewayID {
+		return fmt.Errorf("%w: hop %d gateway_id %d duplicates chain egress gateway_id", ErrInvalidInput, idx, *h.GatewayID)
+	}
+	seenGateways[*h.GatewayID] = true
+	h.TransitFamily = "auto"
+	h.TransitUUID = ""
+	return nil
+}
+
+func validateAndNormalizeChainHops(hops []ChainHop, egressMode string, chainGatewayID *int64) error {
+	if len(hops) < 1 || len(hops) > MaxChainHops {
+		return fmt.Errorf("%w: chain must have between 1 and %d hops", ErrInvalidInput, MaxChainHops)
 	}
 	seenNodes := make(map[int64]bool, len(hops))
+	seenGateways := make(map[int64]bool, len(hops))
 	for i := range hops {
 		if hops[i].HopOrder != i {
 			return fmt.Errorf("%w: chain hops must have contiguous hop_order 0..%d", ErrInvalidInput, len(hops)-1)
 		}
-		if hops[i].NodeID <= 0 {
-			return fmt.Errorf("%w: hop %d node_id must be > 0", ErrInvalidInput, i)
+		if hops[i].Kind == "" {
+			hops[i].Kind = ChainHopKindNode
 		}
-		if seenNodes[hops[i].NodeID] {
-			return fmt.Errorf("%w: duplicate node_id %d in chain", ErrInvalidInput, hops[i].NodeID)
+		if i == 0 && hops[i].Kind != ChainHopKindNode {
+			return fmt.Errorf("%w: hop 0 must have kind %q", ErrInvalidInput, ChainHopKindNode)
 		}
-		seenNodes[hops[i].NodeID] = true
-
-		tf, err := normalizeTransitFamily(hops[i].TransitFamily)
-		if err != nil {
-			return err
+		var prev *ChainHop
+		if i > 0 {
+			prev = &hops[i-1]
 		}
-		hops[i].TransitFamily = tf
-		if hops[i].HopOrder > 0 && strings.TrimSpace(hops[i].TransitUUID) == "" {
-			return fmt.Errorf("%w: hop %d transit_uuid is required", ErrInvalidInput, i)
+		switch hops[i].Kind {
+		case ChainHopKindNode:
+			if err := validateAndNormalizeNodeHop(i, prev, &hops[i], seenNodes); err != nil {
+				return err
+			}
+		case ChainHopKindGateway:
+			if err := validateAndNormalizeGatewayHop(i, &hops[i], seenGateways, egressMode, chainGatewayID); err != nil {
+				return err
+			}
+		default:
+			return fmt.Errorf("%w: hop %d kind must be %q or %q", ErrInvalidInput, i, ChainHopKindNode, ChainHopKindGateway)
 		}
 	}
 	return nil
@@ -290,15 +362,16 @@ func validateAndPrepareChain(c *Chain, requireID bool) error {
 	if err := validateChainEgress(c.EgressMode, c.GatewayID); err != nil {
 		return err
 	}
-	return validateAndNormalizeChainHops(c.Hops)
+	return validateAndNormalizeChainHops(c.Hops, c.EgressMode, c.GatewayID)
 }
 
 func insertChainHopsTx(ctx context.Context, tx *sql.Tx, chainID int64, hops []ChainHop) error {
 	for i := range hops {
 		res, err := tx.ExecContext(ctx, `
-			INSERT INTO chain_hops(chain_id, hop_order, node_id, transit_family, transit_uuid)
-			VALUES(?, ?, ?, ?, ?)`,
-			chainID, hops[i].HopOrder, hops[i].NodeID, hops[i].TransitFamily, hops[i].TransitUUID,
+			INSERT INTO chain_hops(chain_id, hop_order, kind, node_id, gateway_id, transit_family, transit_uuid)
+			VALUES(?, ?, ?, ?, ?, ?, ?)`,
+			chainID, hops[i].HopOrder, hops[i].Kind, nullInt64(hops[i].NodeID), nullInt64(hops[i].GatewayID),
+			hops[i].TransitFamily, hops[i].TransitUUID,
 		)
 		if err != nil {
 			return mapDBError("store: insert chain hop", err)
@@ -313,7 +386,7 @@ func insertChainHopsTx(ctx context.Context, tx *sql.Tx, chainID int64, hops []Ch
 	return nil
 }
 
-// CreateChain atomically creates a Chain and its 1..4 ordered hops.
+// CreateChain atomically creates a Chain and its 1..16 ordered hops.
 func (s *Store) CreateChain(ctx context.Context, c *Chain) error {
 	if err := validateAndPrepareChain(c, false); err != nil {
 		return err
@@ -392,9 +465,25 @@ type queryable interface {
 	QueryRowContext(context.Context, string, ...any) *sql.Row
 }
 
+func scanChainHop(scanner interface{ Scan(...any) error }) (ChainHop, error) {
+	var (
+		h         ChainHop
+		nodeID    sql.NullInt64
+		gatewayID sql.NullInt64
+	)
+	if err := scanner.Scan(
+		&h.ID, &h.ChainID, &h.HopOrder, &h.Kind, &nodeID, &gatewayID, &h.TransitFamily, &h.TransitUUID,
+	); err != nil {
+		return ChainHop{}, err
+	}
+	h.NodeID = ptrInt64(nodeID)
+	h.GatewayID = ptrInt64(gatewayID)
+	return h, nil
+}
+
 func fetchChainHops(ctx context.Context, q queryable, chainID int64) ([]ChainHop, error) {
 	rows, err := q.QueryContext(ctx, `
-		SELECT id, chain_id, hop_order, node_id, transit_family, transit_uuid
+		SELECT id, chain_id, hop_order, kind, node_id, gateway_id, transit_family, transit_uuid
 		FROM chain_hops
 		WHERE chain_id = ?
 		ORDER BY hop_order ASC`, chainID)
@@ -405,8 +494,8 @@ func fetchChainHops(ctx context.Context, q queryable, chainID int64) ([]ChainHop
 
 	var hops []ChainHop
 	for rows.Next() {
-		var h ChainHop
-		if err := rows.Scan(&h.ID, &h.ChainID, &h.HopOrder, &h.NodeID, &h.TransitFamily, &h.TransitUUID); err != nil {
+		h, err := scanChainHop(rows)
+		if err != nil {
 			return nil, fmt.Errorf("store: scan chain hop: %w", err)
 		}
 		hops = append(hops, h)
@@ -458,7 +547,7 @@ func hydrateChainsHops(ctx context.Context, q queryable, chains []Chain) error {
 		idxByID[chains[i].ID] = i
 	}
 	rows, err := q.QueryContext(ctx, `
-		SELECT id, chain_id, hop_order, node_id, transit_family, transit_uuid
+		SELECT id, chain_id, hop_order, kind, node_id, gateway_id, transit_family, transit_uuid
 		FROM chain_hops
 		ORDER BY chain_id ASC, hop_order ASC`)
 	if err != nil {
@@ -467,8 +556,8 @@ func hydrateChainsHops(ctx context.Context, q queryable, chains []Chain) error {
 	defer func() { _ = rows.Close() }()
 
 	for rows.Next() {
-		var h ChainHop
-		if err := rows.Scan(&h.ID, &h.ChainID, &h.HopOrder, &h.NodeID, &h.TransitFamily, &h.TransitUUID); err != nil {
+		h, err := scanChainHop(rows)
+		if err != nil {
 			return fmt.Errorf("store: scan chain hop: %w", err)
 		}
 		if idx, ok := idxByID[h.ChainID]; ok {
@@ -497,7 +586,7 @@ func buildChainListQuery(filter chainListFilter) (string, []any) {
 	b.WriteString(chainSelectColumns)
 	b.WriteString(` FROM chains c`)
 
-	addClause := func(clause string, arg any, hasArg bool) {
+	addClause := func(clause string, clauseArgs ...any) {
 		if hasWhere {
 			b.WriteString(` AND `)
 		} else {
@@ -505,19 +594,20 @@ func buildChainListQuery(filter chainListFilter) (string, []any) {
 			hasWhere = true
 		}
 		b.WriteString(clause)
-		if hasArg {
-			args = append(args, arg)
-		}
+		args = append(args, clauseArgs...)
 	}
 
 	if filter.nodeID != nil {
-		addClause(`EXISTS (SELECT 1 FROM chain_hops ch WHERE ch.chain_id = c.id AND ch.node_id = ?)`, *filter.nodeID, true)
+		addClause(`EXISTS (SELECT 1 FROM chain_hops ch WHERE ch.chain_id = c.id AND ch.node_id = ?)`, *filter.nodeID)
 	}
 	if filter.gatewayID != nil {
-		addClause(`c.gateway_id = ?`, *filter.gatewayID, true)
+		addClause(
+			`(c.gateway_id = ? OR EXISTS (SELECT 1 FROM chain_hops ch WHERE ch.chain_id = c.id AND ch.gateway_id = ?))`,
+			*filter.gatewayID, *filter.gatewayID,
+		)
 	}
 	if filter.enabledOnly {
-		addClause(`c.enabled = 1`, nil, false)
+		addClause(`c.enabled = 1`)
 	}
 	b.WriteString(` ORDER BY c.name ASC, c.id ASC`)
 	return b.String(), args

@@ -324,8 +324,9 @@ func buildServerFromConfig(cfg AgentConfig, errLog *log.Logger) (*agent.Server, 
 		return nil, nil, nil, err
 	}
 
+	probeLauncher := &agent.ExecProbeLauncher{XrayBin: cfg.XrayBin}
 	prober, err := agent.NewProber(agent.ProberConfig{
-		Launcher:        &agent.ExecProbeLauncher{XrayBin: cfg.XrayBin},
+		Launcher:        probeLauncher,
 		DefaultProbeURL: cfg.ProbeDefaultURL,
 	})
 	if err != nil {
@@ -333,7 +334,9 @@ func buildServerFromConfig(cfg AgentConfig, errLog *log.Logger) (*agent.Server, 
 		return nil, nil, nil, err
 	}
 
-	transitProber := agent.NewTransitProber(agent.TransitProberConfig{})
+	transitProber := agent.NewTransitProber(agent.TransitProberConfig{
+		Launcher: probeLauncher,
+	})
 
 	sysMetrics := agent.NewSysMetricsCollector(agent.SysMetricsConfig{
 		ProcRoot: cfg.ProcRoot,

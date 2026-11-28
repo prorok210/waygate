@@ -286,6 +286,10 @@ func TestAgentClientAllEndpointsOverMTLS(t *testing.T) {
 			WriteError(w, http.StatusBadRequest, "bad_request", "unexpected transit probe parameters")
 			return
 		}
+		if len(bytes.TrimSpace(req.DialerOutboundJSON)) > 0 && len(req.DialerChainJSON) > 0 {
+			WriteError(w, http.StatusBadRequest, "invalid_request", "dialer_outbound_json and dialer_chain_json cannot both be set")
+			return
+		}
 		WriteJSON(w, http.StatusOK, ProbeTransitResponse{
 			OK:    true,
 			RTTMs: 17,
@@ -669,4 +673,158 @@ func TestAgentClientGetHostInfoErrorsAndStrictness(t *testing.T) {
 	defer badClient.CloseIdleConnections()
 	_, err = badClient.GetHostInfo(ctx)
 	require.Error(t, err)
+}
+
+func TestAgentClientDialerProbeRoundTripAndValidation(t *testing.T) {
+	var (
+		gotTransit  ProbeTransitRequest
+		gotUpstream ProbeUpstreamRequest
+	)
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST "+PathProbeTransit, func(w http.ResponseWriter, r *http.Request) {
+		var req ProbeTransitRequest
+		if err := DecodeStrict(r.Body, &req, DefaultMaxBodyBytes); err != nil {
+			WriteError(w, http.StatusBadRequest, "bad_request", "invalid transit probe request")
+			return
+		}
+		gotTransit = req
+		WriteJSON(w, http.StatusOK, ProbeTransitResponse{OK: true, RTTMs: 22})
+	})
+	mux.HandleFunc("POST "+PathProbeUpstream, func(w http.ResponseWriter, r *http.Request) {
+		var req ProbeUpstreamRequest
+		if err := DecodeStrict(r.Body, &req, DefaultMaxBodyBytes); err != nil {
+			WriteError(w, http.StatusBadRequest, "bad_request", "invalid upstream probe request")
+			return
+		}
+		gotUpstream = req
+		WriteJSON(w, http.StatusOK, ProbeUpstreamResponse{OK: true, RTTMs: 31, StatusCode: http.StatusOK})
+	})
+
+	srv, cliTLS, _ := setupMTLSAgentServer(t, mux)
+	client, err := NewAgentClient(srv.URL, cliTLS, 5*time.Second)
+	require.NoError(t, err)
+	defer client.CloseIdleConnections()
+
+	ctx := context.Background()
+	dialer1 := json.RawMessage(`{"protocol":"socks","settings":{"servers":[{"address":"203.0.113.10","port":1080}]}}`)
+	dialer2 := json.RawMessage(`{"protocol":"vless","settings":{"vnext":[{"address":"198.51.100.30","port":443}]}}`)
+
+	// 1. ProbeTransit with DialerOutboundJSON (and empty DialerChainJSON slice) round-trips cleanly.
+	respSingle, err := client.ProbeTransit(ctx, ProbeTransitRequest{
+		TargetIP:           "198.51.100.20",
+		Port:               443,
+		SNI:                "transit.example.com",
+		DialerOutboundJSON: dialer1,
+		DialerChainJSON:    []json.RawMessage{},
+	})
+	require.NoError(t, err)
+	assert.True(t, respSingle.OK)
+	assert.JSONEq(t, string(dialer1), string(gotTransit.DialerOutboundJSON))
+	assert.Empty(t, gotTransit.DialerChainJSON)
+
+	// 2. ProbeTransit with DialerChainJSON round-trips ordered entries.
+	respChain, err := client.ProbeTransit(ctx, ProbeTransitRequest{
+		TargetIP:        "198.51.100.20",
+		Port:            443,
+		SNI:             "transit.example.com",
+		DialerChainJSON: []json.RawMessage{dialer1, dialer2},
+	})
+	require.NoError(t, err)
+	assert.True(t, respChain.OK)
+	assert.Empty(t, gotTransit.DialerOutboundJSON)
+	require.Len(t, gotTransit.DialerChainJSON, 2)
+	assert.JSONEq(t, string(dialer1), string(gotTransit.DialerChainJSON[0]))
+	assert.JSONEq(t, string(dialer2), string(gotTransit.DialerChainJSON[1]))
+
+	// 3. ProbeUpstream with DialerChainJSON round-trips cleanly.
+	upResp, err := client.ProbeUpstream(ctx, &ProbeUpstreamRequest{
+		OutboundJSON:    dialer2,
+		DialerChainJSON: []json.RawMessage{dialer1},
+		ProbeURL:        "https://example.com/ip",
+		TimeoutSec:      5,
+	})
+	require.NoError(t, err)
+	assert.True(t, upResp.OK)
+	require.Len(t, gotUpstream.DialerChainJSON, 1)
+	assert.JSONEq(t, string(dialer1), string(gotUpstream.DialerChainJSON[0]))
+
+	// 4. omitempty omits unset/empty dialer fields on wire.
+	rawTransitDirect, err := json.Marshal(ProbeTransitRequest{
+		TargetIP:        "198.51.100.20",
+		Port:            443,
+		SNI:             "transit.example.com",
+		DialerChainJSON: []json.RawMessage{},
+	})
+	require.NoError(t, err)
+	assert.NotContains(t, string(rawTransitDirect), "dialer_outbound_json")
+	assert.NotContains(t, string(rawTransitDirect), "dialer_chain_json")
+
+	rawUpstreamDirect, err := json.Marshal(ProbeUpstreamRequest{
+		OutboundJSON:    dialer2,
+		DialerChainJSON: []json.RawMessage{},
+	})
+	require.NoError(t, err)
+	assert.NotContains(t, string(rawUpstreamDirect), "dialer_chain_json")
+
+	// 5. DecodeStrict rejects unknown fields alongside new fields.
+	var strictTransit ProbeTransitRequest
+	require.ErrorIs(t, DecodeStrict(strings.NewReader(`{"target_ip":"198.51.100.20","port":443,"sni":"transit.example.com","dialer_outbound_json":{},"extra":1}`), &strictTransit, DefaultMaxBodyBytes), ErrInvalidJSON)
+	var strictUpstream ProbeUpstreamRequest
+	require.ErrorIs(t, DecodeStrict(strings.NewReader(`{"outbound_json":{},"dialer_chain_json":[{}],"extra":1}`), &strictUpstream, DefaultMaxBodyBytes), ErrInvalidJSON)
+
+	// 6. Client-side fail-closed validation rejects mutual exclusion and invalid/whitespace JSON.
+	for _, badReq := range []ProbeTransitRequest{
+		{
+			TargetIP:           "198.51.100.20",
+			Port:               443,
+			SNI:                "transit.example.com",
+			DialerOutboundJSON: dialer1,
+			DialerChainJSON:    []json.RawMessage{dialer2},
+		},
+		{
+			TargetIP:           "198.51.100.20",
+			Port:               443,
+			SNI:                "transit.example.com",
+			DialerOutboundJSON: json.RawMessage("   "),
+		},
+		{
+			TargetIP:           "198.51.100.20",
+			Port:               443,
+			SNI:                "transit.example.com",
+			DialerOutboundJSON: json.RawMessage("{invalid"),
+		},
+		{
+			TargetIP:        "198.51.100.20",
+			Port:            443,
+			SNI:             "transit.example.com",
+			DialerChainJSON: []json.RawMessage{nil},
+		},
+		{
+			TargetIP:        "198.51.100.20",
+			Port:            443,
+			SNI:             "transit.example.com",
+			DialerChainJSON: []json.RawMessage{json.RawMessage(" \t ")},
+		},
+		{
+			TargetIP:        "198.51.100.20",
+			Port:            443,
+			SNI:             "transit.example.com",
+			DialerChainJSON: []json.RawMessage{dialer1, json.RawMessage("{bad")},
+		},
+	} {
+		_, err = client.ProbeTransit(ctx, badReq)
+		require.ErrorIsf(t, err, ErrInvalidRequest, "ProbeTransit(%+v)", badReq)
+	}
+
+	for _, badChain := range [][]json.RawMessage{
+		{nil},
+		{json.RawMessage("   ")},
+		{dialer1, json.RawMessage("{invalid")},
+	} {
+		_, err = client.ProbeUpstream(ctx, &ProbeUpstreamRequest{
+			OutboundJSON:    dialer2,
+			DialerChainJSON: badChain,
+		})
+		require.ErrorIsf(t, err, ErrInvalidRequest, "ProbeUpstream(DialerChainJSON=%+v)", badChain)
+	}
 }

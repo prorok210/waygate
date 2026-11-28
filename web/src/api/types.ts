@@ -1,5 +1,7 @@
 export type TimeseriesRange = "1h" | "6h" | "24h" | "7d";
 export type TransitFamily = "ipv4" | "ipv6" | "wg0";
+export type ChainHopKind = "node" | "gateway";
+export type ChainHopTransitFamily = "ipv4" | "ipv6" | "wg0" | "auto";
 export type ChainEgressMode = "direct" | "gateway" | "blackhole";
 export type RealityMode = "self_steal" | "external";
 export type ClientTransport = "xhttp" | "vision";
@@ -830,16 +832,21 @@ export interface GatewayProbeInput {
 export interface ChainHopDTO {
   id: number;
   hop_order: number;
-  node_id: number;
+  kind: ChainHopKind;
+  node_id: number | null;
   node_name: string;
-  transit_family: TransitFamily;
+  gateway_id: number | null;
+  gateway_name: string;
+  transit_family: ChainHopTransitFamily;
   transit_uuid: string;
 }
 
 export interface ChainHopInput {
   hop_order?: number;
-  node_id: number;
-  transit_family?: TransitFamily;
+  kind?: ChainHopKind;
+  node_id?: number | null;
+  gateway_id?: number | null;
+  transit_family?: ChainHopTransitFamily;
   transit_uuid?: string;
 }
 
@@ -882,11 +889,19 @@ export interface ChainProbeInput {
 
 export interface ChainHopProbeResultDTO {
   hop_order: number;
-  from_node_id: number;
-  from_node_name: string;
-  to_node_id: number;
-  to_node_name: string;
-  transit_family: TransitFamily;
+  from_kind: ChainHopKind;
+  to_kind: ChainHopKind;
+  from_node_id: number | null;
+  from_gateway_id: number | null;
+  from_node_name: string | null;
+  from_gateway_name: string | null;
+  to_node_id: number | null;
+  to_gateway_id: number | null;
+  to_node_name: string | null;
+  to_gateway_name: string | null;
+  via_gateway_id?: number;
+  via_gateway_name?: string;
+  transit_family: ChainHopTransitFamily;
   target: string;
   ok: boolean;
   rtt_ms: number;

@@ -193,6 +193,9 @@ func (c *AgentClient) ProbeUpstream(ctx context.Context, req *ProbeUpstreamReque
 	if req == nil || len(bytes.TrimSpace(req.OutboundJSON)) == 0 || !json.Valid(req.OutboundJSON) {
 		return nil, fmt.Errorf("%w: valid outbound_json is required", ErrInvalidRequest)
 	}
+	if err := validateJSONChainField("dialer_chain_json", req.DialerChainJSON); err != nil {
+		return nil, err
+	}
 	if req.TimeoutSec < 0 || req.TimeoutSec > MaxProbeTimeoutSec {
 		return nil, fmt.Errorf("%w: timeout_sec must be between 0 and %d", ErrInvalidRequest, MaxProbeTimeoutSec)
 	}
@@ -217,11 +220,39 @@ func (c *AgentClient) ProbeTransit(ctx context.Context, req ProbeTransitRequest)
 	if req.TimeoutSec < 0 || req.TimeoutSec > MaxProbeTimeoutSec {
 		return nil, fmt.Errorf("%w: timeout_sec must be between 0 and %d", ErrInvalidRequest, MaxProbeTimeoutSec)
 	}
+	if len(bytes.TrimSpace(req.DialerOutboundJSON)) > 0 && len(req.DialerChainJSON) > 0 {
+		return nil, fmt.Errorf("%w: dialer_outbound_json and dialer_chain_json cannot both be set", ErrInvalidRequest)
+	}
+	if err := validateOptionalJSONField("dialer_outbound_json", req.DialerOutboundJSON); err != nil {
+		return nil, err
+	}
+	if err := validateJSONChainField("dialer_chain_json", req.DialerChainJSON); err != nil {
+		return nil, err
+	}
 	var resp ProbeTransitResponse
 	if err := c.doJSON(ctx, http.MethodPost, PathProbeTransit, &req, &resp); err != nil {
 		return nil, err
 	}
 	return &resp, nil
+}
+
+func validateOptionalJSONField(field string, raw json.RawMessage) error {
+	if len(raw) == 0 {
+		return nil
+	}
+	if len(bytes.TrimSpace(raw)) == 0 || !json.Valid(raw) {
+		return fmt.Errorf("%w: %s must be valid JSON", ErrInvalidRequest, field)
+	}
+	return nil
+}
+
+func validateJSONChainField(field string, chain []json.RawMessage) error {
+	for i, item := range chain {
+		if len(bytes.TrimSpace(item)) == 0 || !json.Valid(item) {
+			return fmt.Errorf("%w: %s[%d] must be valid non-empty JSON", ErrInvalidRequest, field, i)
+		}
+	}
+	return nil
 }
 
 // RestartXray calls POST /agent/v1/xray/restart.

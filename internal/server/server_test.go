@@ -1581,7 +1581,7 @@ func TestUserMutationsTriggerLiveUserSync(t *testing.T) {
 		EntryPort:  443,
 		EgressMode: xray.ChainModeDirect,
 		Enabled:    true,
-		Hops:       []store.ChainHop{{HopOrder: 0, NodeID: node.ID, TransitFamily: xray.TransitFamilyIPv4}},
+		Hops:       []store.ChainHop{{HopOrder: 0, NodeID: &node.ID, TransitFamily: xray.TransitFamilyIPv4}},
 	}
 	require.NoError(t, env.st.CreateChain(ctx, chA))
 

@@ -516,7 +516,7 @@ func (s *Server) ensureNodeChainsCompatible(w http.ResponseWriter, r *http.Reque
 	}
 	for _, c := range chains {
 		for _, h := range c.Hops {
-			if h.NodeID != node.ID {
+			if !h.IsNode() || h.NodeID == nil || *h.NodeID != node.ID {
 				continue
 			}
 			if reason := checkNodeHopAddressConflict(node, c.Name, h); reason != "" {

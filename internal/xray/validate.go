@@ -2,8 +2,10 @@ package xray
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/netip"
 	"strconv"
@@ -411,4 +413,155 @@ func NormalizeClientTransport(transport string) (string, error) {
 	default:
 		return "", fmt.Errorf("xray: unsupported client_transport %q (allowed: %q, %q)", transport, ClientTransportXHTTP, ClientTransportVision)
 	}
+}
+
+// ValidateDialerProxyGraph verifies that every outbound in outbounds is a valid JSON object
+// with a unique non-empty tag, that every streamSettings.sockopt.dialerProxy reference is
+// well-formed and resolves to an existing outbound tag in outbounds, and that the dialerProxy
+// dependency graph contains zero self-loops or cycles.
+func ValidateDialerProxyGraph(outbounds []json.RawMessage) error {
+	tags := make([]string, 0, len(outbounds))
+	dialerByTag := make(map[string]string, len(outbounds))
+	for i, raw := range outbounds {
+		tag, dp, err := parseOutboundDialerEdge(i, raw)
+		if err != nil {
+			return err
+		}
+		if _, dup := dialerByTag[tag]; dup {
+			return fmt.Errorf("xray: duplicate outbound tag %q", tag)
+		}
+		tags = append(tags, tag)
+		dialerByTag[tag] = dp
+	}
+	for _, tag := range tags {
+		dp := dialerByTag[tag]
+		if dp == "" {
+			continue
+		}
+		if dp == tag {
+			return fmt.Errorf("xray: outbound %q dialerProxy forms self-loop", tag)
+		}
+		if _, exists := dialerByTag[dp]; !exists {
+			return fmt.Errorf("xray: outbound %q dialerProxy references unknown tag %q", tag, dp)
+		}
+	}
+	return checkDialerProxyCycle(tags, dialerByTag)
+}
+
+func parseOutboundDialerEdge(idx int, raw json.RawMessage) (string, string, error) {
+	trimmed := strings.TrimSpace(string(raw))
+	if trimmed == "" {
+		return "", "", fmt.Errorf("xray: outbound[%d] JSON is empty", idx)
+	}
+	dec := json.NewDecoder(strings.NewReader(trimmed))
+	dec.UseNumber()
+	var obj map[string]any
+	if err := dec.Decode(&obj); err != nil || obj == nil {
+		return "", "", fmt.Errorf("xray: outbound[%d] must be a valid JSON object", idx)
+	}
+	var trailing any
+	if err := dec.Decode(&trailing); !errors.Is(err, io.EOF) {
+		return "", "", fmt.Errorf("xray: outbound[%d] must be a single JSON object", idx)
+	}
+	tagVal, hasTag, err := lookupCaseInsensitiveField(obj, "tag")
+	if err != nil {
+		return "", "", fmt.Errorf("xray: outbound[%d]: %w", idx, err)
+	}
+	tag, ok := tagVal.(string)
+	if !hasTag || !ok || strings.TrimSpace(tag) == "" || strings.TrimSpace(tag) != tag || containsAnyControl(tag) {
+		return "", "", fmt.Errorf("xray: outbound[%d] missing valid tag", idx)
+	}
+	dp, err := extractDialerProxy(tag, obj)
+	if err != nil {
+		return "", "", err
+	}
+	return tag, dp, nil
+}
+
+func extractDialerProxy(tag string, obj map[string]any) (string, error) {
+	streamVal, hasStream, err := lookupCaseInsensitiveField(obj, "streamSettings")
+	if err != nil {
+		return "", fmt.Errorf("xray: outbound %q: %w", tag, err)
+	}
+	if !hasStream || streamVal == nil {
+		return "", nil
+	}
+	streamMap, ok := streamVal.(map[string]any)
+	if !ok {
+		return "", fmt.Errorf("xray: outbound %q streamSettings must be a JSON object", tag)
+	}
+	sockoptVal, hasSockopt, err := lookupCaseInsensitiveField(streamMap, "sockopt")
+	if err != nil {
+		return "", fmt.Errorf("xray: outbound %q streamSettings: %w", tag, err)
+	}
+	if !hasSockopt || sockoptVal == nil {
+		return "", nil
+	}
+	sockoptMap, ok := sockoptVal.(map[string]any)
+	if !ok {
+		return "", fmt.Errorf("xray: outbound %q streamSettings.sockopt must be a JSON object", tag)
+	}
+	dpVal, hasDP, err := lookupCaseInsensitiveField(sockoptMap, "dialerProxy")
+	if err != nil {
+		return "", fmt.Errorf("xray: outbound %q streamSettings.sockopt: %w", tag, err)
+	}
+	if !hasDP {
+		return "", nil
+	}
+	dp, ok := dpVal.(string)
+	if !ok {
+		return "", fmt.Errorf("xray: outbound %q streamSettings.sockopt.dialerProxy must be a string", tag)
+	}
+	if dp == "" {
+		return "", nil
+	}
+	if strings.TrimSpace(dp) != dp || containsAnyControl(dp) {
+		return "", fmt.Errorf("xray: outbound %q has invalid dialerProxy tag", tag)
+	}
+	return dp, nil
+}
+
+func lookupCaseInsensitiveField(m map[string]any, key string) (any, bool, error) {
+	var found any
+	var matched bool
+	for k, v := range m {
+		if !strings.EqualFold(k, key) {
+			continue
+		}
+		if matched {
+			return nil, false, fmt.Errorf("duplicate %s key %q", key, k)
+		}
+		found = v
+		matched = true
+	}
+	return found, matched, nil
+}
+
+func checkDialerProxyCycle(tags []string, dialerByTag map[string]string) error {
+	const (
+		unvisited = 0
+		visiting  = 1
+		visited   = 2
+	)
+	state := make(map[string]int, len(tags))
+	for _, start := range tags {
+		if state[start] != unvisited {
+			continue
+		}
+		path := make([]string, 0, 4)
+		for cur := start; cur != ""; cur = dialerByTag[cur] {
+			if state[cur] == visited {
+				break
+			}
+			if state[cur] == visiting {
+				return fmt.Errorf("xray: dialerProxy cycle detected involving %q", cur)
+			}
+			state[cur] = visiting
+			path = append(path, cur)
+		}
+		for _, node := range path {
+			state[node] = visited
+		}
+	}
+	return nil
 }

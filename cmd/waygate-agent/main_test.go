@@ -358,6 +358,49 @@ func TestRunServeSIGHUPHotReloadAndTransitProbeWiring(t *testing.T) {
 	require.ErrorAs(t, err, &apiErr)
 	assert.Equal(t, http.StatusBadRequest, apiErr.StatusCode)
 
+	// Verify dialer SSRF / forbidden keys return HTTP 400 over mTLS.
+	_, err = client.ProbeTransit(ctx, proto.ProbeTransitRequest{
+		TargetIP:           "198.51.100.20",
+		Port:               443,
+		SNI:                "transit.example.com",
+		DialerOutboundJSON: json.RawMessage(`{"protocol":"socks","settings":{"servers":[{"address":"127.0.0.1","port":1080}]}}`),
+	})
+	require.ErrorAs(t, err, &apiErr)
+	assert.Equal(t, http.StatusBadRequest, apiErr.StatusCode)
+	assert.Equal(t, "invalid_request", apiErr.Code)
+
+	// Verify both dialer_outbound_json and dialer_chain_json set returns HTTP 400 over mTLS.
+	rawMTLSClient := &http.Client{
+		Timeout:   3 * time.Second,
+		Transport: &http.Transport{TLSClientConfig: cliTLS.Clone()},
+	}
+	defer rawMTLSClient.CloseIdleConnections()
+	bothReq, err := http.NewRequestWithContext(
+		ctx,
+		http.MethodPost,
+		"https://"+listenAddr+proto.PathProbeTransit,
+		strings.NewReader(`{"target_ip":"198.51.100.20","port":443,"sni":"transit.example.com","dialer_outbound_json":{"protocol":"socks","settings":{"servers":[{"address":"203.0.113.10","port":1080}]}},"dialer_chain_json":[{"protocol":"socks","settings":{"servers":[{"address":"203.0.113.11","port":1080}]}}]}`),
+	)
+	require.NoError(t, err)
+	bothReq.Header.Set("Content-Type", "application/json")
+	bothResp, err := rawMTLSClient.Do(bothReq)
+	require.NoError(t, err)
+	_ = bothResp.Body.Close()
+	assert.Equal(t, http.StatusBadRequest, bothResp.StatusCode)
+
+	// Verify valid dialer_outbound_json exercises the wired ExecProbeLauncher (cfg.XrayBin="true"
+	// exits immediately before SOCKS5 binds, returning HTTP 200 OK=false rather than bypassing to direct dial).
+	dialerResp, err := client.ProbeTransit(ctx, proto.ProbeTransitRequest{
+		TargetIP:           "198.51.100.20",
+		Port:               443,
+		SNI:                "transit.example.com",
+		TimeoutSec:         2,
+		DialerOutboundJSON: json.RawMessage(`{"protocol":"socks","settings":{"servers":[{"address":"203.0.113.10","port":1080}]}}`),
+	})
+	require.NoError(t, err)
+	assert.False(t, dialerResp.OK)
+	assert.Contains(t, dialerResp.Error, "probe proxy failed to become ready")
+
 	// Atomically rotate server certificate on disk and signal SIGHUP -> live hot-reload!
 	require.NoError(t, pki.SaveCertKey(nodeCertPath, nodeKeyPath, nodeCert2))
 	require.NoError(t, syscall.Kill(os.Getpid(), syscall.SIGHUP))

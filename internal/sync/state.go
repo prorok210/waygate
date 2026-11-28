@@ -128,15 +128,41 @@ func (s *ClusterSyncer) buildClusterChainConfigs(
 			Hops:       make([]xray.ChainHopConfig, len(c.Hops)),
 		}
 		for i, h := range c.Hops {
+			kind := h.Kind
+			if h.IsGateway() {
+				kind = xray.ChainHopKindGateway
+			} else if h.IsNode() {
+				kind = xray.ChainHopKindNode
+			}
+			var gwOutbound json.RawMessage
+			if decryptSecrets && c.Enabled && c.EgressMode != xray.ChainModeBlackhole && h.IsGateway() {
+				tag := fmt.Sprintf("gw-c%d-h%d", c.ID, h.HopOrder)
+				resolved, err := s.resolveGatewayOutboundByID(ctx, c.ID, h.GatewayIDValue(), tag, gwByID, parsedByGW, clusterIPs)
+				if err != nil {
+					return nil, err
+				}
+				gwOutbound = resolved
+			}
 			cc.Hops[i] = xray.ChainHopConfig{
-				HopOrder:      h.HopOrder,
-				NodeID:        h.NodeID,
-				TransitFamily: h.TransitFamily,
-				TransitUUID:   h.TransitUUID,
+				HopOrder:        h.HopOrder,
+				Kind:            kind,
+				NodeID:          h.NodeIDValue(),
+				GatewayID:       h.GatewayIDValue(),
+				GatewayOutbound: gwOutbound,
+				TransitFamily:   h.TransitFamily,
+				TransitUUID:     h.TransitUUID,
 			}
 		}
 		if decryptSecrets && c.Enabled && c.EgressMode == xray.ChainModeGateway {
-			outboundJSON, err := s.resolveChainGatewayOutbound(ctx, c, gwByID, parsedByGW, clusterIPs)
+			outboundJSON, err := s.resolveGatewayOutboundByID(
+				ctx,
+				c.ID,
+				derefInt64(c.GatewayID),
+				fmt.Sprintf("egress-c%d", c.ID),
+				gwByID,
+				parsedByGW,
+				clusterIPs,
+			)
 			if err != nil {
 				return nil, err
 			}
@@ -147,28 +173,30 @@ func (s *ClusterSyncer) buildClusterChainConfigs(
 	return out, nil
 }
 
-func (s *ClusterSyncer) resolveChainGatewayOutbound(
+func (s *ClusterSyncer) resolveGatewayOutboundByID(
 	ctx context.Context,
-	c store.Chain,
+	chainID int64,
+	gwID int64,
+	tag string,
 	gwByID map[int64]store.ExternalGateway,
 	parsedByGW map[int64]*upstream.ParsedUpstream,
 	clusterIPs []netip.Addr,
 ) (json.RawMessage, error) {
-	if c.GatewayID == nil || *c.GatewayID <= 0 {
-		return nil, fmt.Errorf("sync: chain %d in gateway mode has no gateway_id", c.ID)
+	if gwID <= 0 {
+		return nil, fmt.Errorf("sync: chain %d gateway %q has no gateway_id", chainID, tag)
 	}
-	gw, ok := gwByID[*c.GatewayID]
+	gw, ok := gwByID[gwID]
 	if !ok {
-		return nil, fmt.Errorf("sync: chain %d references missing gateway %d", c.ID, *c.GatewayID)
+		return nil, fmt.Errorf("sync: chain %d references missing gateway %d", chainID, gwID)
 	}
 	parsed, cached := parsedByGW[gw.ID]
 	if !cached {
 		if gw.ConfigEnc == "" {
-			return nil, fmt.Errorf("sync: gateway %d for chain %d missing encrypted config", gw.ID, c.ID)
+			return nil, fmt.Errorf("sync: gateway %d for chain %d missing encrypted config", gw.ID, chainID)
 		}
 		plainCfg, err := s.box.DecryptString(gw.ConfigEnc)
 		if err != nil {
-			return nil, fmt.Errorf("sync: decrypt gateway %d config for chain %d failed", gw.ID, c.ID)
+			return nil, fmt.Errorf("sync: decrypt gateway %d config for chain %d failed", gw.ID, chainID)
 		}
 		valOpts := upstream.ValidateOptions{ClusterIPs: clusterIPs}
 		if s.resolveIPs != nil {
@@ -178,16 +206,16 @@ func (s *ClusterSyncer) resolveChainGatewayOutbound(
 		}
 		parsed, err = upstream.ParseNormalized(plainCfg, valOpts)
 		if err != nil {
-			return nil, fmt.Errorf("sync: validate gateway %d for chain %d: %w", gw.ID, c.ID, err)
+			return nil, fmt.Errorf("sync: validate gateway %d for chain %d: %w", gw.ID, chainID, err)
 		}
 		if gw.Protocol != "" && parsed.Protocol != gw.Protocol {
 			return nil, fmt.Errorf("sync: gateway %d protocol mismatch", gw.ID)
 		}
 		parsedByGW[gw.ID] = parsed
 	}
-	outboundJSON, err := parsed.BuildXrayOutbound(fmt.Sprintf("egress-c%d", c.ID))
+	outboundJSON, err := parsed.BuildXrayOutbound(tag)
 	if err != nil {
-		return nil, fmt.Errorf("sync: build gateway outbound for chain %d: %w", c.ID, err)
+		return nil, fmt.Errorf("sync: build gateway outbound %q for chain %d: %w", tag, chainID, err)
 	}
 	return outboundJSON, nil
 }

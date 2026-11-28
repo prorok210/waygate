@@ -18,8 +18,8 @@ type SubscriptionOptions struct {
 //
 // Rules enforced fail-closed:
 //   - Only active bindings (Status == "active", or Enabled == true when Status is empty)
-//     with non-empty ClientUUID for enabled non-blackhole chains with all hop nodes enabled
-//     and valid are published.
+//     with non-empty ClientUUID for enabled non-blackhole chains (1..16 hops, including
+//     polymorphic gateway hops) with all hop nodes enabled and valid are published.
 //   - Entry node (hop 0) determines host, port (443 when entry_port == 0, else entry_port),
 //     REALITY parameters, and transport.
 //   - Label defaults to chain.Label, falling back to chain.Name, then entry node name.

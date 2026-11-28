@@ -1,6 +1,6 @@
 # Waygate Multi-Hop Chains & Universal Nodes Architecture
 
-This document defines the architecture, data model invariants, Xray graph synthesis rules, and operational model for Waygate **Universal Nodes**, **External Gateways**, and **Multi-Hop Chains** (`1..4` managed hops).
+This document defines the architecture, data model invariants, Xray graph synthesis rules, and operational model for Waygate **Universal Nodes**, **External Gateways**, and **Polymorphic Multi-Hop Chains** (`1..16` ordered hops).
 
 ---
 
@@ -10,13 +10,13 @@ This document defines the architecture, data model invariants, Xray graph synthe
   - Single clean initialization migration with 17 active tables (`admins`, `sessions`, `nodes`, `users`, `subscriptions`, `app_settings`, `external_gateways`, `chains`, `chain_hops`, `subscription_chains`, `metric_samples`, `alert_rules`, `alert_events`, `ip_checks`, `providers`, `ip_rotations`, `audit_log`) plus `schema_migrations`.
   - Universal `nodes` have no legacy role partitioning, target-exit pinning, or slot-port JSON maps.
   - Subscriptions bind explicitly to multi-hop chains via `subscription_chains` (`chain_ids`).
-- **Graph Xray Config Generation & IPv6/wg0 Transit:**
-  - Compiles arbitrary 1..4 hop chains into per-node Xray inbounds, transit listeners, outbounds, and fail-closed routing rules.
-  - Supports inter-hop `transit_family`: `ipv4` (default), `ipv6`, and `wg0` (WireGuard overlay).
-  - Reconciles nodes in reverse topological order (downstream hops before upstream hops).
+- **Graph Xray Config Generation, `dialerProxy` Chaining & IPv6/wg0 Transit:**
+  - Compiles arbitrary `1..16` hop chains mixing managed `node` hops and external `gateway` hops (`streamSettings.sockopt.dialerProxy`) into per-node Xray inbounds, transit listeners, outbounds, and fail-closed routing rules.
+  - Supports inter-hop `transit_family`: `ipv4` (default), `ipv6`, `wg0` (WireGuard overlay between managed nodes), and `auto` (gateway hops).
+  - Reconciles managed nodes in reverse topological order (downstream managed nodes before upstream managed nodes, spanning across intermediate gateway hops).
 - **Gateways & Chains API + Embedded Web UI:**
-  - Exposes CRUD + probe endpoints strictly via `/api/v1/gateways*` and `/api/v1/chains*` plus subscription chain bindings (`docs/openapi.yaml`).
-  - Embedded TypeScript SPA provides Universal Nodes management, External Gateways management & live probing, visual 1..4 hop Chain builder (`transit_family`, `entry_port`, `egress_mode`), and Subscription chain assignment, covered by Vitest and Playwright E2E tests.
+  - Exposes CRUD + stepwise probe endpoints strictly via `/api/v1/gateways*` and `/api/v1/chains*` plus subscription chain bindings (`docs/openapi.yaml`).
+  - Embedded TypeScript SPA provides Universal Nodes management, External Gateways management & live probing, interactive puzzle `1..16` hop Chain builder (`node`/`gateway` blocks, `transit_family`, `entry_port`, `egress_mode`), animated stepwise probe diagnostics, and Subscription chain assignment, covered by Vitest and Playwright E2E tests.
 
 ---
 
@@ -34,40 +34,47 @@ External outbound proxies/tunnels managed via `/api/v1/gateways*`:
 - `protocol` in `('vless', 'vmess', 'trojan', 'shadowsocks', 'socks', 'http', 'wireguard')`.
 - `config_enc`: encrypted opaque outbound payload (`v1:<base64>`), never returned in API responses or logs.
 - Probe status (`last_probe_ok`, `last_probe_rtt_ms`, `last_probe_egress_ip`, `last_probe_at`, `last_probe_error`).
-- Referenced by `chains.gateway_id` with `ON DELETE RESTRICT` (deleting a gateway in use fails closed with `ErrConflict` / HTTP `409`).
+- Referenced by both `chains.gateway_id` and `chain_hops.gateway_id` with `ON DELETE RESTRICT` (deleting a gateway in use fails closed with `ErrConflict` / HTTP `409`).
 
-### 2.3. Chains & Hops (`chains`, `chain_hops`)
-A `Chain` defines an ordered, acyclic path of `1..4` managed nodes plus an egress disposition on the final hop:
-- **Hop count:** `1 <= len(hops) <= 4`.
-- **Contiguous ordering:** `hop_order` MUST be contiguous `0 .. len(hops)-1` (`CHECK (hop_order >= 0 AND hop_order <= 3)` and `UNIQUE(chain_id, hop_order)`).
-- **Acyclicity (no duplicate nodes):** `UNIQUE(chain_id, node_id)` guarantees a node cannot appear more than once in the same chain.
-- **Node deletion protection:** `chain_hops.node_id REFERENCES nodes(id) ON DELETE RESTRICT`; deleting a node referenced by any chain hop fails closed with `ErrConflict`.
+### 2.3. Polymorphic Chains & Hops (`chains`, `chain_hops`)
+A `Chain` defines an ordered, acyclic path of `1..16` polymorphic hops (`node` and `gateway`) plus an egress disposition on the final segment:
+- **Hop count:** `1 <= len(hops) <= 16` (`store.MaxChainHops = 16`).
+- **Contiguous ordering:** `hop_order` MUST be contiguous `0 .. len(hops)-1` (`CHECK (hop_order >= 0 AND hop_order <= 15)` and `UNIQUE(chain_id, hop_order)`).
+- **Polymorphic hop kind (`kind`):**
+  - `'node'`: `node_id IS NOT NULL AND gateway_id IS NULL`. `hop_order = 0` MUST always be `'node'` (client entry + `#c<chainID>` accounting).
+  - `'gateway'`: `gateway_id IS NOT NULL AND node_id IS NULL` (`hop_order > 0` only).
+- **Acyclicity (no duplicate nodes or gateways):** partial unique indexes `UNIQUE(chain_id, node_id) WHERE node_id IS NOT NULL` and `UNIQUE(chain_id, gateway_id) WHERE gateway_id IS NOT NULL` guarantee no node or gateway repeats in the same chain; in `'gateway'` egress mode, hop `gateway_id` values also MUST NOT duplicate `chains.gateway_id`.
+- **Deletion protection:** `chain_hops.node_id REFERENCES nodes(id) ON DELETE RESTRICT` and `chain_hops.gateway_id REFERENCES external_gateways(id) ON DELETE RESTRICT`; deleting a referenced node or gateway fails closed with `ErrConflict`.
 - **`entry_port`:** `0..65535` (`0` = hop 0's default client port, `443` publicly; `1..65535` = dedicated client inbound port on hop 0).
 - **`egress_mode` & `gateway_id`:**
-  - `'direct'`: final hop exits directly via Xray `freedom` outbound; `gateway_id` MUST be `NULL`.
-  - `'gateway'`: final hop exits through `external_gateways(id)`; `gateway_id` MUST be non-NULL (`> 0`).
-  - `'blackhole'`: chain is blocked at egress (and excluded from client subscriptions); `gateway_id` MUST be `NULL`.
-- **`transit_family`:** `'ipv4'` (default) | `'ipv6'` | `'wg0'`. Specifies how `hop_order = i-1` dials `hop_order = i`:
-  - `'ipv4'` -> `node[i].public_ipv4`
-  - `'ipv6'` -> `node[i].public_ipv6`
-  - `'wg0'` -> `node[i].wg_ip`
-- **`transit_uuid`:** empty (`''`) for `hop_order = 0`; MUST be a non-empty UUID (RFC 4122 UUIDv4 generated on creation) for every `hop_order > 0`.
+  - `'direct'`: final segment exits directly via Xray `freedom` outbound (or through the trailing `gateway` hop(s) if the last hop is a `'gateway'`); `chains.gateway_id` MUST be `NULL`.
+  - `'gateway'`: final segment exits through `external_gateways(id)` (`egress-c<chainID>`, dialed via any trailing `gateway` hop(s)); `chains.gateway_id` MUST be non-NULL (`> 0`).
+  - `'blackhole'`: chain is blocked at egress (and excluded from client subscriptions); `chains.gateway_id` MUST be `NULL`.
+- **`transit_family`:**
+  - On `'node'` hops (`hop_order > 0`): `'ipv4'` (default) | `'ipv6'` | `'wg0'`. Specifies how the preceding managed node dials `node[i]` (`public_ipv4`, `public_ipv6`, or `wg_ip`). A `'node'` hop immediately following a `'gateway'` hop MUST NOT use `'wg0'`.
+  - On `'gateway'` hops: normalized to `'auto'` (external gateways dial using their encrypted outbound config).
+- **`transit_uuid`:** empty (`''`) for `hop_order = 0` and all `'gateway'` hops; MUST be a non-empty UUID (RFC 4122 UUIDv4 generated on creation) for every `'node'` hop with `hop_order > 0`.
 
 ---
 
-## 3. Xray Graph, Traffic Accounting & Reconcile Safety
+## 3. Xray Graph, Traffic Accounting, `dialerProxy` & Reconcile Safety
 
 ### 3.1. Per-Chain `client_uuid` & `#c<chainID>` Traffic Accounting (No Double Counting)
 - `subscription_chains(subscription_id, chain_id)` stores a per-chain `client_uuid` (migrated subscriptions preserve `subscriptions.vless_uuid`; newly bound chains may share or isolate UUIDs).
-- On a chain's **entry hop (`hop_order = 0`)**, each enabled client inbound registers the user with Xray email `<xray_email>#c<chainID>` (for example `alice/phone#c12`).
-- **Intermediate and final transit hops (`hop_order > 0`)** authenticate the previous hop exclusively via the per-hop `transit_uuid` (`transit-c<chainID>-h<hop_order>` — protected alongside `egress-*` and `chain-*` prefixes), **not** per-user identities.
-- When `waygated` polls Xray `StatsService` (`user>>><email>>>>traffic>>>uplink|downlink`), it strips `#c<chainID>` to attribute bytes to the owning `subscription`. Because user-tagged accounting exists solely on `hop_order = 0`, multi-hop traffic is counted **exactly once** regardless of chain length (`1..4` hops).
+- On a chain's **entry hop (`hop_order = 0`, always `'node'`)**, each enabled client inbound registers the user with Xray email `<xray_email>#c<chainID>` (for example `alice/phone#c12`).
+- **Intermediate and final managed `'node'` hops (`hop_order > 0`)** authenticate the preceding node via the per-hop `transit_uuid` (`transit-c<chainID>-h<hop_order>` — protected alongside `egress-*` and `chain-*` prefixes), **not** per-user identities.
+- When `waygated` polls Xray `StatsService` (`user>>><email>>>>traffic>>>uplink|downlink`), it strips `#c<chainID>` to attribute bytes to the owning `subscription`. Because user-tagged accounting exists solely on `hop_order = 0`, multi-hop traffic is counted **exactly once** regardless of chain length (`1..16` hops).
 
-### 3.2. Reverse Topological Reconcile Order
-- When pushing updated Xray configurations across the cluster, `waygated` reconciles nodes in **reverse topological order** (downstream hops with higher `hop_order` before upstream hops with lower `hop_order`).
-- This ensures downstream transit listeners and `transit_uuid` client entries are active on node `i` before node `i-1` starts routing client traffic into `transit-hop` outbounds.
+### 3.2. `dialerProxy` Compilation & Reverse Topological Reconcile Order
+- On managed node `H_i`, any consecutive external `'gateway'` hops `[r .. m]` immediately following `H_i` emit canonicalized outbounds tagged `gw-c<chainID>-h<hop_order>` where each `gw-c<id>-h<k>` after the first sets `streamSettings.sockopt.dialerProxy = "gw-c<id>-h<k-1>"`.
+- The following target — either the next managed node outbound `hop-c<chainID>-h<j>`, the chain egress gateway `egress-c<chainID>`, or (when `egress_mode = 'direct'` after trailing gateways) direct routing to `gw-c<chainID>-h<m>` — sets `streamSettings.sockopt.dialerProxy = "gw-c<chainID>-h<m>"`.
+- `ValidateDialerProxyGraph` verifies every `dialerProxy` target tag exists with zero self-loops or cycles; user-supplied `dialerProxy` / `proxySettings` inside external gateway configs remain strictly forbidden.
+- When pushing updated Xray configurations across the cluster, `xray.TopologicalNodeOrder` skips `'gateway'` hops so reverse topological dependencies span `Node A -> Gw... -> Node B` (downstream managed nodes are pushed before upstream managed nodes).
 
-### 3.3. Fail-Closed Validation
-1. **Store layer (`internal/store`):** enforces `1 <= len(Hops) <= 4`, contiguous `HopOrder 0..len-1`, unique `NodeID`s, valid `TransitFamily`, non-empty `TransitUUID` for `HopOrder > 0`, `GatewayID != nil` iff `EgressMode == "gateway"`, `ON DELETE RESTRICT` conflicts (`ErrConflict`) on nodes/gateways in use, and atomic transactional replacement for hops and subscription bindings.
-2. **Graph / Xray compiler (`internal/xray/chains.go`):** fails closed if any hop node is disabled/missing required address for `transit_family` (`public_ipv4`, `public_ipv6`, or `wg_ip`), if `entry_port` conflicts on the same node, or if a chain references an invalid/missing gateway.
-3. **Agent apply (`waygate-agent`):** writes config atomically (`0600`), validates with `xray run -test -c <tmp.json>`, checks process health after reload, and rolls back to `last-good.json` on failure.
+### 3.3. Fail-Closed Validation & Stepwise Probing
+1. **Store layer (`internal/store`):** enforces `1 <= len(Hops) <= 16`, contiguous `HopOrder 0..len-1`, `hop 0` = `'node'`, unique `NodeID`s, unique `GatewayID`s across `chain_hops` and `chains.gateway_id`, `'wg0'` forbidden after `'gateway'`, valid `TransitFamily` (`'auto'` on gateways), non-empty `TransitUUID` only on `'node'` hops with `HopOrder > 0`, `GatewayID != nil` iff `EgressMode == "gateway"`, `ON DELETE RESTRICT` conflicts (`ErrConflict`) on nodes/gateways in use, and atomic transactional replacement for hops and subscription bindings.
+2. **Graph / Xray compiler (`internal/xray/chains.go`, `internal/xray/validate.go`):** fails closed if any hop node is disabled/missing required address for `transit_family`, if `entry_port` conflicts on the same node, if a chain references an invalid/missing gateway, or if `dialerProxy` references form an invalid or cyclic graph.
+3. **Agent apply & gateway-assisted probing (`waygate-agent`, `internal/sync`, `waygated`):**
+   - Agent writes config atomically (`0600`), validates with `xray run -test -c <tmp.json>`, checks process health after reload, and rolls back to `last-good.json` on failure.
+   - `ProbeTransitRequest` accepts optional `dialer_outbound_json` or `dialer_chain_json` (mutually exclusive) and `ProbeUpstreamRequest` accepts `dialer_chain_json`, allowing both background `TransitOK` health checks and `POST /api/v1/chains/{id}/probe` to probe `Node -> Gw`, `Gw_k -> Gw_{k+1}`, `Gw_m -> Node`, and trailing `gateway_id` transitions accurately inside isolated `0700` Xray sandboxes.
+   - In `ProbeChain`, when an earlier gateway transition from an anchoring managed node fails, dependent gateway-assisted transitions in that segment are marked `ok: false, skipped: true` while subsequent independent managed node segments continue probing.

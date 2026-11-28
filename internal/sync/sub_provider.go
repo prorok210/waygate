@@ -308,9 +308,17 @@ func buildSubChainConfigs(chains []store.Chain) []xray.ChainConfig {
 			Hops:       make([]xray.ChainHopConfig, len(c.Hops)),
 		}
 		for i, h := range c.Hops {
+			kind := h.Kind
+			if h.IsGateway() {
+				kind = xray.ChainHopKindGateway
+			} else if h.IsNode() {
+				kind = xray.ChainHopKindNode
+			}
 			cc.Hops[i] = xray.ChainHopConfig{
 				HopOrder:      h.HopOrder,
-				NodeID:        h.NodeID,
+				Kind:          kind,
+				NodeID:        h.NodeIDValue(),
+				GatewayID:     h.GatewayIDValue(),
 				TransitFamily: h.TransitFamily,
 				TransitUUID:   h.TransitUUID,
 			}

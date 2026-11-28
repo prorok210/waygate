@@ -1,8 +1,13 @@
 package store
 
 import (
+	"fmt"
 	"time"
 )
+
+func int64Ptr(v int64) *int64 {
+	return &v
+}
 
 func (s *StoreSuite) TestUniversalNodesExternalGatewaysChainsAndBindingsCRUD() {
 	// 1. Universal Node persists public_ipv6, publish_ipv6, and wg_ip.
@@ -101,11 +106,12 @@ func (s *StoreSuite) TestUniversalNodesExternalGatewaysChainsAndBindingsCRUD() {
 		EgressMode: "direct",
 		Enabled:    true,
 		Hops: []ChainHop{
-			{HopOrder: 0, NodeID: uNode1.ID},
+			{HopOrder: 0, NodeID: int64Ptr(uNode1.ID)},
 		},
 	}
 	s.Require().NoError(s.store.CreateChain(s.ctx, c1))
 	s.Equal("ipv4", c1.Hops[0].TransitFamily)
+	s.Equal(ChainHopKindNode, c1.Hops[0].Kind)
 
 	c4 := &Chain{
 		Name:       "c-4hop-wg0",
@@ -115,10 +121,10 @@ func (s *StoreSuite) TestUniversalNodesExternalGatewaysChainsAndBindingsCRUD() {
 		GatewayID:  &gw.ID,
 		Enabled:    true,
 		Hops: []ChainHop{
-			{HopOrder: 0, NodeID: uNode1.ID, TransitFamily: "ipv4"},
-			{HopOrder: 1, NodeID: uNode2.ID, TransitFamily: "wg0", TransitUUID: testUUID(s.T())},
-			{HopOrder: 2, NodeID: uNode3.ID, TransitFamily: "ipv6", TransitUUID: testUUID(s.T())},
-			{HopOrder: 3, NodeID: uNode4.ID, TransitFamily: "wg0", TransitUUID: testUUID(s.T())},
+			{HopOrder: 0, NodeID: int64Ptr(uNode1.ID), TransitFamily: "ipv4"},
+			{HopOrder: 1, NodeID: int64Ptr(uNode2.ID), TransitFamily: "wg0", TransitUUID: testUUID(s.T())},
+			{HopOrder: 2, NodeID: int64Ptr(uNode3.ID), TransitFamily: "ipv6", TransitUUID: testUUID(s.T())},
+			{HopOrder: 3, NodeID: int64Ptr(uNode4.ID), TransitFamily: "wg0", TransitUUID: testUUID(s.T())},
 		},
 	}
 	s.Require().NoError(s.store.CreateChain(s.ctx, c4))
@@ -132,39 +138,48 @@ func (s *StoreSuite) TestUniversalNodesExternalGatewaysChainsAndBindingsCRUD() {
 	s.Require().NotNil(gotC4.GatewayID)
 	s.Equal(gw.ID, *gotC4.GatewayID)
 
+	seventeenHops := make([]ChainHop, 0, MaxChainHops+1)
+	seventeenHops = append(seventeenHops,
+		ChainHop{HopOrder: 0, Kind: ChainHopKindNode, NodeID: int64Ptr(uNode1.ID)},
+		ChainHop{HopOrder: 1, Kind: ChainHopKindNode, NodeID: int64Ptr(uNode2.ID), TransitUUID: testUUID(s.T())},
+		ChainHop{HopOrder: 2, Kind: ChainHopKindNode, NodeID: int64Ptr(uNode3.ID), TransitUUID: testUUID(s.T())},
+		ChainHop{HopOrder: 3, Kind: ChainHopKindNode, NodeID: int64Ptr(uNode4.ID), TransitUUID: testUUID(s.T())},
+	)
+	for i := 4; i <= MaxChainHops; i++ {
+		seventeenHops = append(seventeenHops, ChainHop{
+			HopOrder:  i,
+			Kind:      ChainHopKindGateway,
+			GatewayID: int64Ptr(int64(9000 + i)),
+		})
+	}
+
 	// Fail-closed validation cases for CreateChain.
 	invalidChains := []*Chain{
 		{Name: "zero-hops", EgressMode: "direct", Hops: nil},
-		{Name: "five-hops", EgressMode: "direct", Hops: []ChainHop{
-			{HopOrder: 0, NodeID: uNode1.ID},
-			{HopOrder: 1, NodeID: uNode2.ID, TransitUUID: testUUID(s.T())},
-			{HopOrder: 2, NodeID: uNode3.ID, TransitUUID: testUUID(s.T())},
-			{HopOrder: 3, NodeID: uNode4.ID, TransitUUID: testUUID(s.T())},
-			{HopOrder: 4, NodeID: uNode1.ID, TransitUUID: testUUID(s.T())},
-		}},
+		{Name: "seventeen-hops", EgressMode: "direct", Hops: seventeenHops},
 		{Name: "dup-node", EgressMode: "direct", Hops: []ChainHop{
-			{HopOrder: 0, NodeID: uNode1.ID},
-			{HopOrder: 1, NodeID: uNode1.ID, TransitUUID: testUUID(s.T())},
+			{HopOrder: 0, NodeID: int64Ptr(uNode1.ID)},
+			{HopOrder: 1, NodeID: int64Ptr(uNode1.ID), TransitUUID: testUUID(s.T())},
 		}},
 		{Name: "gap-order", EgressMode: "direct", Hops: []ChainHop{
-			{HopOrder: 0, NodeID: uNode1.ID},
-			{HopOrder: 2, NodeID: uNode2.ID, TransitUUID: testUUID(s.T())},
+			{HopOrder: 0, NodeID: int64Ptr(uNode1.ID)},
+			{HopOrder: 2, NodeID: int64Ptr(uNode2.ID), TransitUUID: testUUID(s.T())},
 		}},
 		{Name: "missing-transit-uuid", EgressMode: "direct", Hops: []ChainHop{
-			{HopOrder: 0, NodeID: uNode1.ID},
-			{HopOrder: 1, NodeID: uNode2.ID, TransitUUID: ""},
+			{HopOrder: 0, NodeID: int64Ptr(uNode1.ID)},
+			{HopOrder: 1, NodeID: int64Ptr(uNode2.ID), TransitUUID: ""},
 		}},
 		{Name: "bad-transit-family", EgressMode: "direct", Hops: []ChainHop{
-			{HopOrder: 0, NodeID: uNode1.ID, TransitFamily: "quic"},
+			{HopOrder: 0, NodeID: int64Ptr(uNode1.ID), TransitFamily: "quic"},
 		}},
 		{Name: "gw-mode-missing-id", EgressMode: "gateway", GatewayID: nil, Hops: []ChainHop{
-			{HopOrder: 0, NodeID: uNode1.ID},
+			{HopOrder: 0, NodeID: int64Ptr(uNode1.ID)},
 		}},
 		{Name: "direct-mode-with-gw-id", EgressMode: "direct", GatewayID: &gw.ID, Hops: []ChainHop{
-			{HopOrder: 0, NodeID: uNode1.ID},
+			{HopOrder: 0, NodeID: int64Ptr(uNode1.ID)},
 		}},
 		{Name: "bad-port", EntryPort: 70000, EgressMode: "direct", Hops: []ChainHop{
-			{HopOrder: 0, NodeID: uNode1.ID},
+			{HopOrder: 0, NodeID: int64Ptr(uNode1.ID)},
 		}},
 	}
 	for _, bad := range invalidChains {
@@ -172,7 +187,7 @@ func (s *StoreSuite) TestUniversalNodesExternalGatewaysChainsAndBindingsCRUD() {
 	}
 	// Duplicate chain name returns ErrConflict.
 	s.Require().ErrorIs(s.store.CreateChain(s.ctx, &Chain{
-		Name: "c-direct-1hop", EgressMode: "direct", Hops: []ChainHop{{HopOrder: 0, NodeID: uNode2.ID}},
+		Name: "c-direct-1hop", EgressMode: "direct", Hops: []ChainHop{{HopOrder: 0, NodeID: int64Ptr(uNode2.ID)}},
 	}), ErrConflict)
 
 	// Delete conflict on node and gateway referenced by active chains.
@@ -184,8 +199,8 @@ func (s *StoreSuite) TestUniversalNodesExternalGatewaysChainsAndBindingsCRUD() {
 	c4.EgressMode = "blackhole"
 	c4.GatewayID = nil
 	c4.Hops = []ChainHop{
-		{HopOrder: 0, NodeID: uNode1.ID, TransitFamily: "ipv4"},
-		{HopOrder: 1, NodeID: uNode2.ID, TransitFamily: "wg0", TransitUUID: testUUID(s.T())},
+		{HopOrder: 0, NodeID: int64Ptr(uNode1.ID), TransitFamily: "ipv4"},
+		{HopOrder: 1, NodeID: int64Ptr(uNode2.ID), TransitFamily: "wg0", TransitUUID: testUUID(s.T())},
 	}
 	s.Require().NoError(s.store.UpdateChain(s.ctx, c4))
 	updatedC4, err := s.store.GetChainByID(s.ctx, c4.ID)
@@ -275,4 +290,414 @@ func (s *StoreSuite) TestUniversalNodesExternalGatewaysChainsAndBindingsCRUD() {
 	bindings, err = s.store.ListSubscriptionChains(s.ctx, sub.ID)
 	s.Require().NoError(err)
 	s.Empty(bindings)
+}
+
+func (s *StoreSuite) TestChainHopHelperMethods() {
+	nodeHop := ChainHop{Kind: ChainHopKindNode, NodeID: int64Ptr(11)}
+	s.True(nodeHop.IsNode())
+	s.False(nodeHop.IsGateway())
+	s.Equal(int64(11), nodeHop.NodeIDValue())
+	s.Equal(int64(0), nodeHop.GatewayIDValue())
+
+	legacyNodeHop := ChainHop{NodeID: int64Ptr(12)}
+	s.True(legacyNodeHop.IsNode())
+	s.False(legacyNodeHop.IsGateway())
+	s.Equal(int64(12), legacyNodeHop.NodeIDValue())
+	s.Equal(int64(0), legacyNodeHop.GatewayIDValue())
+
+	ambiguousEmptyKind := ChainHop{NodeID: int64Ptr(12), GatewayID: int64Ptr(99)}
+	s.False(ambiguousEmptyKind.IsNode())
+	s.False(ambiguousEmptyKind.IsGateway())
+
+	gwHop := ChainHop{Kind: ChainHopKindGateway, GatewayID: int64Ptr(25)}
+	s.False(gwHop.IsNode())
+	s.True(gwHop.IsGateway())
+	s.Equal(int64(0), gwHop.NodeIDValue())
+	s.Equal(int64(25), gwHop.GatewayIDValue())
+
+	var zeroHop ChainHop
+	s.False(zeroHop.IsNode())
+	s.False(zeroHop.IsGateway())
+	s.Equal(int64(0), zeroHop.NodeIDValue())
+	s.Equal(int64(0), zeroHop.GatewayIDValue())
+}
+
+func (s *StoreSuite) TestPolymorphicChainHopsValidationAndGatewayReferences() {
+	nodes := make([]*Node, 4)
+	for i := range nodes {
+		nodes[i] = &Node{
+			Name:       fmt.Sprintf("poly-node-%d", i+1),
+			AgentAddr:  fmt.Sprintf("10.250.0.%d:9223", 10+i),
+			PublicIPv4: fmt.Sprintf("192.0.2.%d", 10+i),
+			PublicIPv6: fmt.Sprintf("2001:db8::%d", 10+i),
+			WGIP:       fmt.Sprintf("10.250.0.%d", 10+i),
+			Enabled:    true,
+		}
+		s.Require().NoError(s.store.CreateNode(s.ctx, nodes[i]))
+	}
+
+	gateways := make([]*ExternalGateway, 14)
+	for i := range gateways {
+		gateways[i] = &ExternalGateway{
+			Name:        fmt.Sprintf("poly-gw-%d", i+1),
+			Protocol:    "vless",
+			ConfigEnc:   fmt.Sprintf("v1:poly-gw-%d", i+1),
+			SummaryJSON: fmt.Sprintf(`{"address":"198.51.100.%d","port":443}`, 10+i),
+		}
+		s.Require().NoError(s.store.CreateExternalGateway(s.ctx, gateways[i]))
+	}
+
+	// 1. Node -> Gw -> Node -> Direct
+	cMixed := &Chain{
+		Name:       "poly-node-gw-node-direct",
+		EgressMode: "direct",
+		Enabled:    true,
+		Hops: []ChainHop{
+			{HopOrder: 0, Kind: ChainHopKindNode, NodeID: int64Ptr(nodes[0].ID)},
+			{HopOrder: 1, Kind: ChainHopKindGateway, GatewayID: int64Ptr(gateways[0].ID), TransitFamily: "ipv4", TransitUUID: "ignored"},
+			{HopOrder: 2, Kind: ChainHopKindNode, NodeID: int64Ptr(nodes[1].ID), TransitFamily: "ipv6", TransitUUID: testUUID(s.T())},
+		},
+	}
+	s.Require().NoError(s.store.CreateChain(s.ctx, cMixed))
+	gotMixed, err := s.store.GetChainByName(s.ctx, cMixed.Name)
+	s.Require().NoError(err)
+	s.Require().Len(gotMixed.Hops, 3)
+	s.True(gotMixed.Hops[0].IsNode())
+	s.Equal("ipv4", gotMixed.Hops[0].TransitFamily)
+	s.Empty(gotMixed.Hops[0].TransitUUID)
+	s.True(gotMixed.Hops[1].IsGateway())
+	s.Nil(gotMixed.Hops[1].NodeID)
+	s.Equal(gateways[0].ID, gotMixed.Hops[1].GatewayIDValue())
+	s.Equal("auto", gotMixed.Hops[1].TransitFamily)
+	s.Empty(gotMixed.Hops[1].TransitUUID)
+	s.True(gotMixed.Hops[2].IsNode())
+	s.Nil(gotMixed.Hops[2].GatewayID)
+	s.Equal(nodes[1].ID, gotMixed.Hops[2].NodeIDValue())
+	s.Equal("ipv6", gotMixed.Hops[2].TransitFamily)
+
+	// 2. Node -> Gw1 -> Gw2 -> Direct
+	cTwoGW := &Chain{
+		Name:       "poly-node-gw1-gw2",
+		EgressMode: "direct",
+		Enabled:    true,
+		Hops: []ChainHop{
+			{HopOrder: 0, NodeID: int64Ptr(nodes[0].ID)},
+			{HopOrder: 1, Kind: ChainHopKindGateway, GatewayID: int64Ptr(gateways[0].ID)},
+			{HopOrder: 2, Kind: ChainHopKindGateway, GatewayID: int64Ptr(gateways[1].ID)},
+		},
+	}
+	s.Require().NoError(s.store.CreateChain(s.ctx, cTwoGW))
+
+	// 3. Node -> Gw -> Direct (single mid-chain gateway ending direct; gateways[13] used ONLY here)
+	gwOnlyHop := gateways[13]
+	cGwDirect := &Chain{
+		Name:       "poly-node-gw-direct",
+		EgressMode: "direct",
+		Enabled:    true,
+		Hops: []ChainHop{
+			{HopOrder: 0, Kind: ChainHopKindNode, NodeID: int64Ptr(nodes[0].ID)},
+			{HopOrder: 1, Kind: ChainHopKindGateway, GatewayID: int64Ptr(gwOnlyHop.ID)},
+		},
+	}
+	s.Require().NoError(s.store.CreateChain(s.ctx, cGwDirect))
+
+	// 4. Node -> Node (wg0) -> Gw -> Node (ipv4) -> Blackhole
+	cBlackhole := &Chain{
+		Name:       "poly-node-node-gw-node-blackhole",
+		EgressMode: "blackhole",
+		Enabled:    true,
+		Hops: []ChainHop{
+			{HopOrder: 0, Kind: ChainHopKindNode, NodeID: int64Ptr(nodes[0].ID)},
+			{HopOrder: 1, Kind: ChainHopKindNode, NodeID: int64Ptr(nodes[1].ID), TransitFamily: "wg0", TransitUUID: testUUID(s.T())},
+			{HopOrder: 2, Kind: ChainHopKindGateway, GatewayID: int64Ptr(gateways[3].ID)},
+			{HopOrder: 3, Kind: ChainHopKindNode, NodeID: int64Ptr(nodes[2].ID), TransitFamily: "ipv4", TransitUUID: testUUID(s.T())},
+		},
+	}
+	s.Require().NoError(s.store.CreateChain(s.ctx, cBlackhole))
+
+	// 5. Max 16-hop chain (4 nodes + 12 gateways) + egress gateway 13.
+	maxHops := make([]ChainHop, 0, MaxChainHops)
+	maxHops = append(maxHops,
+		ChainHop{HopOrder: 0, Kind: ChainHopKindNode, NodeID: int64Ptr(nodes[0].ID)},
+		ChainHop{HopOrder: 1, Kind: ChainHopKindGateway, GatewayID: int64Ptr(gateways[0].ID)},
+		ChainHop{HopOrder: 2, Kind: ChainHopKindNode, NodeID: int64Ptr(nodes[1].ID), TransitFamily: "ipv4", TransitUUID: testUUID(s.T())},
+		ChainHop{HopOrder: 3, Kind: ChainHopKindNode, NodeID: int64Ptr(nodes[2].ID), TransitFamily: "wg0", TransitUUID: testUUID(s.T())},
+		ChainHop{HopOrder: 4, Kind: ChainHopKindNode, NodeID: int64Ptr(nodes[3].ID), TransitFamily: "ipv6", TransitUUID: testUUID(s.T())},
+	)
+	for i := 5; i < MaxChainHops; i++ {
+		maxHops = append(maxHops, ChainHop{
+			HopOrder:  i,
+			Kind:      ChainHopKindGateway,
+			GatewayID: int64Ptr(gateways[i-4].ID), // gateways[1..11]
+		})
+	}
+	cMax := &Chain{
+		Name:       "poly-16-hops",
+		EgressMode: "gateway",
+		GatewayID:  &gateways[12].ID,
+		Enabled:    true,
+		Hops:       maxHops,
+	}
+	s.Require().NoError(s.store.CreateChain(s.ctx, cMax))
+	gotMax, err := s.store.GetChainByID(s.ctx, cMax.ID)
+	s.Require().NoError(err)
+	s.Len(gotMax.Hops, MaxChainHops)
+
+	// ListChains hydrates polymorphic hops across all chains.
+	allChains, err := s.store.ListChains(s.ctx)
+	s.Require().NoError(err)
+	s.Len(allChains, 5)
+
+	// Gateway reference checks via chain_hops.gateway_id ONLY (gwOnlyHop is only in cGwDirect.Hops).
+	usingGWOnlyEnabled, err := s.store.ListChainsUsingGateway(s.ctx, gwOnlyHop.ID, true)
+	s.Require().NoError(err)
+	s.Require().Len(usingGWOnlyEnabled, 1)
+	s.Equal(cGwDirect.ID, usingGWOnlyEnabled[0].ID)
+
+	// DeleteExternalGateway returns ErrConflict while gwOnlyHop is used in chain_hops.
+	s.Require().ErrorIs(s.store.DeleteExternalGateway(s.ctx, gwOnlyHop.ID), ErrConflict)
+
+	// Disable cGwDirect -> enabledOnly=true omits it, enabledOnly=false includes it.
+	cGwDirect.Enabled = false
+	s.Require().NoError(s.store.UpdateChain(s.ctx, cGwDirect))
+	usingGWOnlyDisabled, err := s.store.ListChainsUsingGateway(s.ctx, gwOnlyHop.ID, true)
+	s.Require().NoError(err)
+	s.Empty(usingGWOnlyDisabled)
+	usingGWOnlyAll, err := s.store.ListChainsUsingGateway(s.ctx, gwOnlyHop.ID, false)
+	s.Require().NoError(err)
+	s.Require().Len(usingGWOnlyAll, 1)
+	s.Equal(cGwDirect.ID, usingGWOnlyAll[0].ID)
+
+	// UpdateChain removes gwOnlyHop from cGwDirect -> DeleteExternalGateway succeeds.
+	cGwDirect.Enabled = true
+	cGwDirect.Hops = []ChainHop{
+		{HopOrder: 0, Kind: ChainHopKindNode, NodeID: int64Ptr(nodes[0].ID)},
+		{HopOrder: 1, Kind: ChainHopKindNode, NodeID: int64Ptr(nodes[1].ID), TransitFamily: "wg0", TransitUUID: testUUID(s.T())},
+	}
+	s.Require().NoError(s.store.UpdateChain(s.ctx, cGwDirect))
+	s.Require().NoError(s.store.DeleteExternalGateway(s.ctx, gwOnlyHop.ID))
+	s.Require().ErrorIs(s.store.DeleteExternalGateway(s.ctx, gwOnlyHop.ID), ErrNotFound)
+
+	// RestoreChainWithBindings preserves polymorphic node + gateway hops and bindings.
+	user := &User{Username: "poly-user", Status: "active"}
+	sub := &Subscription{
+		Name: "phone", XrayEmail: "poly-user/phone", VLESSUUID: testUUID(s.T()), SubToken: testHex(s.T(), 16), Status: "active",
+	}
+	s.Require().NoError(s.store.CreateUserWithSubscription(s.ctx, user, sub))
+	bindUUID := testUUID(s.T())
+	s.Require().NoError(s.store.SetSubscriptionChains(s.ctx, sub.ID, []SubscriptionChain{
+		{ChainID: cMixed.ID, ClientUUID: bindUUID},
+	}))
+	savedMixed, err := s.store.GetChainByID(s.ctx, cMixed.ID)
+	s.Require().NoError(err)
+	savedBindings, err := s.store.ListSubscriptionChains(s.ctx, sub.ID)
+	s.Require().NoError(err)
+	s.Require().NoError(s.store.DeleteChain(s.ctx, cMixed.ID))
+	s.Require().NoError(s.store.RestoreChainWithBindings(s.ctx, savedMixed, savedBindings))
+	restoredMixed, err := s.store.GetChainByID(s.ctx, savedMixed.ID)
+	s.Require().NoError(err)
+	s.Require().Len(restoredMixed.Hops, 3)
+	s.True(restoredMixed.Hops[1].IsGateway())
+	s.Equal(gateways[0].ID, restoredMixed.Hops[1].GatewayIDValue())
+	restoredBindings, err := s.store.ListSubscriptionChains(s.ctx, sub.ID)
+	s.Require().NoError(err)
+	s.Require().Len(restoredBindings, 1)
+	s.Equal(bindUUID, restoredBindings[0].ClientUUID)
+
+	// Fail-closed validation edge cases.
+	badChains := []*Chain{
+		{
+			Name: "hop0-gateway", EgressMode: "direct",
+			Hops: []ChainHop{{HopOrder: 0, Kind: ChainHopKindGateway, GatewayID: int64Ptr(gateways[0].ID)}},
+		},
+		{
+			Name: "hop0-nonempty-uuid", EgressMode: "direct",
+			Hops: []ChainHop{{HopOrder: 0, Kind: ChainHopKindNode, NodeID: int64Ptr(nodes[0].ID), TransitUUID: testUUID(s.T())}},
+		},
+		{
+			Name: "unknown-kind", EgressMode: "direct",
+			Hops: []ChainHop{{HopOrder: 0, Kind: "relay", NodeID: int64Ptr(nodes[0].ID)}},
+		},
+		{
+			Name: "node-nil-id", EgressMode: "direct",
+			Hops: []ChainHop{{HopOrder: 0, Kind: ChainHopKindNode, NodeID: nil}},
+		},
+		{
+			Name: "node-zero-id", EgressMode: "direct",
+			Hops: []ChainHop{{HopOrder: 0, Kind: ChainHopKindNode, NodeID: int64Ptr(0)}},
+		},
+		{
+			Name: "node-with-gateway-id", EgressMode: "direct",
+			Hops: []ChainHop{{HopOrder: 0, Kind: ChainHopKindNode, NodeID: int64Ptr(nodes[0].ID), GatewayID: int64Ptr(gateways[0].ID)}},
+		},
+		{
+			Name: "node-auto-family", EgressMode: "direct",
+			Hops: []ChainHop{{HopOrder: 0, Kind: ChainHopKindNode, NodeID: int64Ptr(nodes[0].ID), TransitFamily: "auto"}},
+		},
+		{
+			Name: "node-hop1-whitespace-uuid", EgressMode: "direct",
+			Hops: []ChainHop{
+				{HopOrder: 0, Kind: ChainHopKindNode, NodeID: int64Ptr(nodes[0].ID)},
+				{HopOrder: 1, Kind: ChainHopKindNode, NodeID: int64Ptr(nodes[1].ID), TransitUUID: "   "},
+			},
+		},
+		{
+			Name: "dup-node-across-gateway", EgressMode: "direct",
+			Hops: []ChainHop{
+				{HopOrder: 0, Kind: ChainHopKindNode, NodeID: int64Ptr(nodes[0].ID)},
+				{HopOrder: 1, Kind: ChainHopKindGateway, GatewayID: int64Ptr(gateways[0].ID)},
+				{HopOrder: 2, Kind: ChainHopKindNode, NodeID: int64Ptr(nodes[0].ID), TransitUUID: testUUID(s.T())},
+			},
+		},
+		{
+			Name: "gw-nil-id", EgressMode: "direct",
+			Hops: []ChainHop{
+				{HopOrder: 0, Kind: ChainHopKindNode, NodeID: int64Ptr(nodes[0].ID)},
+				{HopOrder: 1, Kind: ChainHopKindGateway, GatewayID: nil},
+			},
+		},
+		{
+			Name: "gw-zero-id", EgressMode: "direct",
+			Hops: []ChainHop{
+				{HopOrder: 0, Kind: ChainHopKindNode, NodeID: int64Ptr(nodes[0].ID)},
+				{HopOrder: 1, Kind: ChainHopKindGateway, GatewayID: int64Ptr(0)},
+			},
+		},
+		{
+			Name: "gw-with-node-id", EgressMode: "direct",
+			Hops: []ChainHop{
+				{HopOrder: 0, Kind: ChainHopKindNode, NodeID: int64Ptr(nodes[0].ID)},
+				{HopOrder: 1, Kind: ChainHopKindGateway, NodeID: int64Ptr(nodes[1].ID), GatewayID: int64Ptr(gateways[0].ID)},
+			},
+		},
+		{
+			Name: "dup-gw-in-hops", EgressMode: "direct",
+			Hops: []ChainHop{
+				{HopOrder: 0, Kind: ChainHopKindNode, NodeID: int64Ptr(nodes[0].ID)},
+				{HopOrder: 1, Kind: ChainHopKindGateway, GatewayID: int64Ptr(gateways[0].ID)},
+				{HopOrder: 2, Kind: ChainHopKindGateway, GatewayID: int64Ptr(gateways[0].ID)},
+			},
+		},
+		{
+			Name: "gw-duplicates-egress-gw", EgressMode: "gateway", GatewayID: &gateways[0].ID,
+			Hops: []ChainHop{
+				{HopOrder: 0, Kind: ChainHopKindNode, NodeID: int64Ptr(nodes[0].ID)},
+				{HopOrder: 1, Kind: ChainHopKindGateway, GatewayID: int64Ptr(gateways[0].ID)},
+			},
+		},
+		{
+			Name: "wg0-after-gateway", EgressMode: "direct",
+			Hops: []ChainHop{
+				{HopOrder: 0, Kind: ChainHopKindNode, NodeID: int64Ptr(nodes[0].ID)},
+				{HopOrder: 1, Kind: ChainHopKindGateway, GatewayID: int64Ptr(gateways[0].ID)},
+				{HopOrder: 2, Kind: ChainHopKindNode, NodeID: int64Ptr(nodes[1].ID), TransitFamily: "wg0", TransitUUID: testUUID(s.T())},
+			},
+		},
+		{
+			Name: "nonexistent-node-fk", EgressMode: "direct",
+			Hops: []ChainHop{{HopOrder: 0, Kind: ChainHopKindNode, NodeID: int64Ptr(999999)}},
+		},
+		{
+			Name: "nonexistent-gw-fk", EgressMode: "direct",
+			Hops: []ChainHop{
+				{HopOrder: 0, Kind: ChainHopKindNode, NodeID: int64Ptr(nodes[0].ID)},
+				{HopOrder: 1, Kind: ChainHopKindGateway, GatewayID: int64Ptr(999999)},
+			},
+		},
+	}
+	for _, bad := range badChains {
+		s.Require().ErrorIs(s.store.CreateChain(s.ctx, bad), ErrInvalidInput, "chain %s", bad.Name)
+	}
+}
+
+func (s *StoreSuite) TestChainHopsSQLiteConstraintsAndPartialIndexes() {
+	n1 := &Node{Name: "sql-n1", AgentAddr: "10.250.0.51:9223", PublicIPv4: "192.0.2.51", Enabled: true}
+	n2 := &Node{Name: "sql-n2", AgentAddr: "10.250.0.52:9223", PublicIPv4: "192.0.2.52", Enabled: true}
+	s.Require().NoError(s.store.CreateNode(s.ctx, n1))
+	s.Require().NoError(s.store.CreateNode(s.ctx, n2))
+
+	gw1 := &ExternalGateway{Name: "sql-gw1", Protocol: "socks", ConfigEnc: "v1:sql-gw1"}
+	gw2 := &ExternalGateway{Name: "sql-gw2", Protocol: "socks", ConfigEnc: "v1:sql-gw2"}
+	s.Require().NoError(s.store.CreateExternalGateway(s.ctx, gw1))
+	s.Require().NoError(s.store.CreateExternalGateway(s.ctx, gw2))
+
+	c := &Chain{
+		Name:       "sql-check-chain",
+		EgressMode: "direct",
+		Enabled:    true,
+		Hops: []ChainHop{
+			{HopOrder: 0, Kind: ChainHopKindNode, NodeID: int64Ptr(n1.ID)},
+			{HopOrder: 1, Kind: ChainHopKindGateway, GatewayID: int64Ptr(gw1.ID)},
+		},
+	}
+	s.Require().NoError(s.store.CreateChain(s.ctx, c))
+
+	// Multiple NULL node_id (gateway hops) and multiple NULL gateway_id (node hops) succeed under partial unique indexes.
+	_, err := s.store.db.ExecContext(s.ctx,
+		`INSERT INTO chain_hops(chain_id, hop_order, kind, node_id, gateway_id, transit_family, transit_uuid) VALUES(?, 2, 'gateway', NULL, ?, 'auto', '')`,
+		c.ID, gw2.ID)
+	s.Require().NoError(err)
+	_, err = s.store.db.ExecContext(s.ctx,
+		`INSERT INTO chain_hops(chain_id, hop_order, kind, node_id, gateway_id, transit_family, transit_uuid) VALUES(?, 3, 'node', ?, NULL, 'ipv4', 'uuid-3')`,
+		c.ID, n2.ID)
+	s.Require().NoError(err)
+
+	// Duplicate non-NULL node_id and gateway_id in same chain violate partial unique indexes (ErrConflict).
+	_, err = s.store.db.ExecContext(s.ctx,
+		`INSERT INTO chain_hops(chain_id, hop_order, kind, node_id, gateway_id, transit_family, transit_uuid) VALUES(?, 4, 'node', ?, NULL, 'ipv4', 'uuid-4')`,
+		c.ID, n1.ID)
+	s.Require().ErrorIs(mapDBError("sql dup node", err), ErrConflict)
+
+	_, err = s.store.db.ExecContext(s.ctx,
+		`INSERT INTO chain_hops(chain_id, hop_order, kind, node_id, gateway_id, transit_family, transit_uuid) VALUES(?, 5, 'gateway', NULL, ?, 'auto', '')`,
+		c.ID, gw1.ID)
+	s.Require().ErrorIs(mapDBError("sql dup gw", err), ErrConflict)
+
+	// CHECK constraints enforced directly in SQLite.
+	checkViolations := []struct {
+		name string
+		sql  string
+		args []any
+	}{
+		{
+			name: "hop0-gateway",
+			sql:  `INSERT INTO chain_hops(chain_id, hop_order, kind, node_id, gateway_id, transit_family, transit_uuid) VALUES(?, 0, 'gateway', NULL, ?, 'auto', '')`,
+			args: []any{c.ID, gw2.ID},
+		},
+		{
+			name: "hop-order-16",
+			sql:  `INSERT INTO chain_hops(chain_id, hop_order, kind, node_id, gateway_id, transit_family, transit_uuid) VALUES(?, 16, 'gateway', NULL, ?, 'auto', '')`,
+			args: []any{c.ID, gw2.ID},
+		},
+		{
+			name: "xor-both-set",
+			sql:  `INSERT INTO chain_hops(chain_id, hop_order, kind, node_id, gateway_id, transit_family, transit_uuid) VALUES(?, 6, 'node', ?, ?, 'ipv4', 'u')`,
+			args: []any{c.ID, n1.ID, gw1.ID},
+		},
+		{
+			name: "xor-node-null",
+			sql:  `INSERT INTO chain_hops(chain_id, hop_order, kind, node_id, gateway_id, transit_family, transit_uuid) VALUES(?, 6, 'node', NULL, NULL, 'ipv4', 'u')`,
+			args: []any{c.ID},
+		},
+		{
+			name: "node-auto-family",
+			sql:  `INSERT INTO chain_hops(chain_id, hop_order, kind, node_id, gateway_id, transit_family, transit_uuid) VALUES(?, 6, 'node', ?, NULL, 'auto', 'u')`,
+			args: []any{c.ID, n1.ID},
+		},
+		{
+			name: "gw-ipv4-family",
+			sql:  `INSERT INTO chain_hops(chain_id, hop_order, kind, node_id, gateway_id, transit_family, transit_uuid) VALUES(?, 6, 'gateway', NULL, ?, 'ipv4', '')`,
+			args: []any{c.ID, gw1.ID},
+		},
+	}
+	for _, tc := range checkViolations {
+		_, execErr := s.store.db.ExecContext(s.ctx, tc.sql, tc.args...)
+		s.Require().ErrorIs(mapDBError(tc.name, execErr), ErrInvalidInput, "constraint %s", tc.name)
+	}
+
+	// ON DELETE RESTRICT enforced directly at SQLite level for both node_id and gateway_id.
+	_, err = s.store.db.ExecContext(s.ctx, `DELETE FROM nodes WHERE id = ?`, n1.ID)
+	s.Require().ErrorIs(mapDBError("restrict node", err), ErrInvalidInput)
+	_, err = s.store.db.ExecContext(s.ctx, `DELETE FROM external_gateways WHERE id = ?`, gw1.ID)
+	s.Require().ErrorIs(mapDBError("restrict gw", err), ErrInvalidInput)
 }

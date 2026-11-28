@@ -210,8 +210,11 @@ type ChainSummary struct {
 // ChainHopDetail describes a single ordered hop inside a chain.
 type ChainHopDetail struct {
 	HopOrder      int    `json:"hop_order"`
-	NodeID        int64  `json:"node_id"`
-	NodeName      string `json:"node_name"`
+	Kind          string `json:"kind"` // "node" | "gateway"
+	NodeID        *int64 `json:"node_id,omitempty"`
+	NodeName      string `json:"node_name,omitempty"`
+	GatewayID     *int64 `json:"gateway_id,omitempty"`
+	GatewayName   string `json:"gateway_name,omitempty"`
 	TransitFamily string `json:"transit_family"`
 }
 

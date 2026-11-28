@@ -188,11 +188,25 @@ const SAMPLE_DETAIL_CAPABLE: NodeDetailDTO = {
       hops: [
         {
           id: 1,
-          hop_order: 1,
+          hop_order: 0,
+          kind: "node",
           node_id: 1,
           node_name: "edge-eu-1",
+          gateway_id: null,
+          gateway_name: "",
           transit_family: "wg0",
           transit_uuid: "11111111-2222-4333-8444-555555555555"
+        },
+        {
+          id: 2,
+          hop_order: 1,
+          kind: "gateway",
+          node_id: null,
+          node_name: "",
+          gateway_id: 7,
+          gateway_name: "nl-socks-gw",
+          transit_family: "auto",
+          transit_uuid: ""
         }
       ],
       created_at: "2026-04-01T00:00:00Z",
@@ -414,6 +428,7 @@ describe("NodeDetailModal & helpers", () => {
     expect(enHtml).toContain("1A2B3C4D");
     expect(enHtml).toContain("245d left");
     expect(enHtml).toContain("EU Multi-Hop");
+    expect(enHtml).toContain("2 hops · edge-eu-1 → nl-socks-gw");
     expect(enHtml).toContain("hetzner-eu");
     expect(enHtml).toContain("cf-dns");
     expect(enHtml).toContain('id="wg-node-detail-rotate-ip"');

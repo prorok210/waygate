@@ -6,6 +6,12 @@ const (
 	TransitFamilyIPv4 = "ipv4"
 	TransitFamilyIPv6 = "ipv6"
 	TransitFamilyWG0  = "wg0"
+	TransitFamilyAuto = "auto"
+
+	ChainHopKindNode    = "node"
+	ChainHopKindGateway = "gateway"
+
+	MaxChainHops = 16
 
 	ChainModeDirect    = "direct"
 	ChainModeGateway   = "gateway"
@@ -60,15 +66,18 @@ type NodeConfig struct {
 	Enabled           bool
 }
 
-// ChainHopConfig describes a single hop in a multi-hop chain (hop_order 0..3).
+// ChainHopConfig describes a single hop in a multi-hop chain (hop_order 0..15).
 type ChainHopConfig struct {
-	HopOrder      int
-	NodeID        int64
-	TransitFamily string // "ipv4" | "ipv6" | "wg0"
-	TransitUUID   string
+	HopOrder        int
+	Kind            string // "node" (default when empty) | "gateway"
+	NodeID          int64
+	GatewayID       int64
+	GatewayOutbound json.RawMessage
+	TransitFamily   string // "ipv4" | "ipv6" | "wg0" | "auto" (gateway hops)
+	TransitUUID     string
 }
 
-// ChainConfig describes an ordered 1..4-hop proxy chain and its egress mode.
+// ChainConfig describes an ordered 1..16-hop proxy chain and its egress mode.
 type ChainConfig struct {
 	ID              int64
 	Name            string
@@ -220,12 +229,13 @@ type StreamSettings struct {
 	Sockopt         *SockoptSettings       `json:"sockopt,omitempty"`
 }
 
-// OutboundStreamSettings configures client-side XHTTP + REALITY for relay->exit transit.
+// OutboundStreamSettings configures client-side transport and socket options for transit hops.
 type OutboundStreamSettings struct {
 	Network         string                 `json:"network"`
 	Security        string                 `json:"security"`
 	RealitySettings *RealityClientSettings `json:"realitySettings,omitempty"`
 	XHTTPSettings   *XHTTPSettings         `json:"xhttpSettings,omitempty"`
+	Sockopt         *SockoptSettings       `json:"sockopt,omitempty"`
 }
 
 // RealityServerSettings configures inbound REALITY parameters.
@@ -255,10 +265,11 @@ type XHTTPSettings struct {
 	XPaddingBytes string `json:"xPaddingBytes"`
 }
 
-// SockoptSettings configures low-level socket flags such as v6only and PROXY protocol.
+// SockoptSettings configures low-level socket flags such as v6only, PROXY protocol, and dialerProxy.
 type SockoptSettings struct {
-	V6Only              bool `json:"v6only,omitempty"`
-	AcceptProxyProtocol bool `json:"acceptProxyProtocol,omitempty"`
+	V6Only              bool   `json:"v6only,omitempty"`
+	AcceptProxyProtocol bool   `json:"acceptProxyProtocol,omitempty"`
+	DialerProxy         string `json:"dialerProxy,omitempty"`
 }
 
 // SniffingConfig enables protocol sniffing for BitTorrent/private-IP blocking.

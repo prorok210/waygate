@@ -490,7 +490,7 @@ func TestNodeDetailEndpointLiveCapabilitiesCertsAndContext(t *testing.T) {
 		EntryPort:  443,
 		EgressMode: "direct",
 		Enabled:    true,
-		Hops:       []store.ChainHop{{HopOrder: 0, NodeID: nValid.ID, TransitFamily: "ipv4"}},
+		Hops:       []store.ChainHop{{HopOrder: 0, NodeID: &nValid.ID, TransitFamily: "ipv4"}},
 	}))
 	require.NoError(t, env.st.InsertMetricSample(t.Context(), &store.MetricSample{
 		NodeID:        nValid.ID,

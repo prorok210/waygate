@@ -54,17 +54,25 @@ type GatewayService interface {
 
 // ChainHopProbeResult captures the probe outcome for a single inter-hop transit edge.
 type ChainHopProbeResult struct {
-	HopOrder      int    `json:"hop_order"`
-	FromNodeID    int64  `json:"from_node_id"`
-	FromNodeName  string `json:"from_node_name"`
-	ToNodeID      int64  `json:"to_node_id"`
-	ToNodeName    string `json:"to_node_name"`
-	TransitFamily string `json:"transit_family"`
-	Target        string `json:"target"`
-	OK            bool   `json:"ok"`
-	RTTMs         int64  `json:"rtt_ms"`
-	Skipped       bool   `json:"skipped,omitempty"`
-	Error         string `json:"error,omitempty"`
+	HopOrder        int     `json:"hop_order"`
+	FromKind        string  `json:"from_kind"`
+	ToKind          string  `json:"to_kind"`
+	FromNodeID      *int64  `json:"from_node_id"`
+	FromGatewayID   *int64  `json:"from_gateway_id"`
+	FromNodeName    *string `json:"from_node_name"`
+	FromGatewayName *string `json:"from_gateway_name"`
+	ToNodeID        *int64  `json:"to_node_id"`
+	ToGatewayID     *int64  `json:"to_gateway_id"`
+	ToNodeName      *string `json:"to_node_name"`
+	ToGatewayName   *string `json:"to_gateway_name"`
+	ViaGatewayID    *int64  `json:"via_gateway_id,omitempty"`
+	ViaGatewayName  string  `json:"via_gateway_name,omitempty"`
+	TransitFamily   string  `json:"transit_family"`
+	Target          string  `json:"target"`
+	OK              bool    `json:"ok"`
+	RTTMs           int64   `json:"rtt_ms"`
+	Skipped         bool    `json:"skipped,omitempty"`
+	Error           string  `json:"error,omitempty"`
 }
 
 // ChainProbeResult captures the full probe result across chain hops and optional final gateway.
