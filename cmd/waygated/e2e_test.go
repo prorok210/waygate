@@ -3965,3 +3965,61 @@ func TestWave5ADefaultRulesEnabledToggleAndFlexibleMutesE2E(t *testing.T) {
 		return len(msgs) > beforeCount && strings.Contains(msgs[len(msgs)-1].Text, "[FIRING]") && strings.Contains(msgs[len(msgs)-1].Text, "mTLS cert &lt; 14d")
 	}, 5*time.Second, 20*time.Millisecond)
 }
+
+func TestWaygatedSecurityWebhookSecretFileLoadAndNewAppE2E(t *testing.T) {
+	baseDir := t.TempDir()
+	require.NoError(t, os.Chmod(baseDir, 0o700))
+	dataDir := filepath.Join(baseDir, "data")
+	secretPath := filepath.Join(baseDir, "security-webhook.secret")
+	const testSecret = "test-webhook-secret-value-for-e2e"
+	require.NoError(t, os.WriteFile(secretPath, []byte(testSecret+"\n"), 0o600))
+
+	cfgPath := writeTestConfigFile(t, baseDir, map[string]any{
+		"data_dir": dataDir,
+		"security_webhook": map[string]any{
+			"enabled":            true,
+			"secret_file":        secretPath,
+			"rate_limit_per_min": 45,
+		},
+	})
+
+	cfg, err := config.LoadWithEnv(cfgPath, noEnv)
+	require.NoError(t, err, "config.LoadWithEnv with security_webhook.secret_file")
+	require.NoError(t, cfg.Validate(), "Config.Validate must remain idempotent after LoadWithEnv")
+
+	adminLn, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err, "listen admin")
+	subLn, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		_ = adminLn.Close()
+		require.NoError(t, err, "listen sub")
+	}
+
+	app, err := NewApp(
+		cfg,
+		WithListeners(adminLn, subLn),
+		WithSessionCleanupInterval(time.Hour),
+		WithDriftReconcileInterval(time.Hour),
+		WithResolveIPs(offlineTestResolver),
+	)
+	require.NoError(t, err, "NewApp must succeed with security_webhook.enabled=true and secret_file")
+	assert.Equal(t, testSecret, app.cfg.SecurityWebhook.Secret())
+	assert.Equal(t, 45, app.cfg.SecurityWebhook.RateLimitPerMin)
+
+	appCtx, appCancel := context.WithCancel(context.Background())
+	if err := app.Start(appCtx); err != nil {
+		appCancel()
+		require.NoError(t, err, "App.Start")
+	}
+	t.Cleanup(func() {
+		appCancel()
+		shutCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		assert.NoError(t, app.Close(shutCtx), "App.Close")
+	})
+
+	httpClient := &http.Client{Timeout: 5 * time.Second}
+	t.Cleanup(httpClient.CloseIdleConnections)
+	healthResp, _ := httpGet(t, httpClient, "http://"+app.AdminAddr()+"/api/v1/health")
+	require.Equal(t, http.StatusOK, healthResp.StatusCode)
+}

@@ -2231,3 +2231,53 @@ func (s *StoreSuite) TestAlertMutesCRUDMatchingAndUntilResolved() {
 	_, err = s.store.GetAlertMuteByID(s.ctx, expiredMute.ID)
 	s.Require().ErrorIs(err, ErrNotFound)
 }
+
+func (s *StoreSuite) TestDeleteNodeClearsOrphanedRuleWideUntilResolvedMutes() {
+	n1 := &Node{Name: "del-n1", AgentAddr: "10.250.0.71:9223", PublicIPv4: "198.51.100.71", Enabled: true}
+	n2 := &Node{Name: "del-n2", AgentAddr: "10.250.0.72:9223", PublicIPv4: "198.51.100.72", Enabled: true}
+	n3 := &Node{Name: "del-n3", AgentAddr: "10.250.0.73:9223", PublicIPv4: "198.51.100.73", Enabled: true}
+	s.Require().NoError(s.store.CreateNode(s.ctx, n1))
+	s.Require().NoError(s.store.CreateNode(s.ctx, n2))
+	s.Require().NoError(s.store.CreateNode(s.ctx, n3))
+
+	r1, err := s.store.GetAlertRuleByBuiltinKey(s.ctx, "node_unreachable")
+	s.Require().NoError(err)
+	r2, err := s.store.GetAlertRuleByBuiltinKey(s.ctx, "xray_down")
+	s.Require().NoError(err)
+
+	now := time.Date(2026, 6, 1, 12, 0, 0, 0, time.UTC)
+	durUntil := now.Add(time.Hour)
+
+	// Case 1: n1 is the sole firing node for r1; rule-wide until_resolved mute must clear on DeleteNode(n1),
+	// while a rule-wide duration mute on r1 and unrelated rule-wide until_resolved mute on r2 stay intact.
+	r1UntilResolved := &AlertMute{RuleID: &r1.ID, Mode: AlertMuteModeUntilResolved, CreatedBy: "admin"}
+	r1Duration := &AlertMute{RuleID: &r1.ID, Mode: AlertMuteModeDuration, MutedUntil: &durUntil, CreatedBy: "admin"}
+	r2UntilResolved := &AlertMute{RuleID: &r2.ID, Mode: AlertMuteModeUntilResolved, CreatedBy: "admin"}
+	s.Require().NoError(s.store.CreateAlertMute(s.ctx, r1UntilResolved))
+	s.Require().NoError(s.store.CreateAlertMute(s.ctx, r1Duration))
+	s.Require().NoError(s.store.CreateAlertMute(s.ctx, r2UntilResolved))
+
+	s.Require().NoError(s.store.CreateAlertEvent(s.ctx, &AlertEvent{RuleID: r1.ID, NodeID: &n1.ID, State: "firing"}))
+	// Case 2 setup: r2 is firing on both n2 and n3.
+	s.Require().NoError(s.store.CreateAlertEvent(s.ctx, &AlertEvent{RuleID: r2.ID, NodeID: &n2.ID, State: "firing"}))
+	s.Require().NoError(s.store.CreateAlertEvent(s.ctx, &AlertEvent{RuleID: r2.ID, NodeID: &n3.ID, State: "firing"}))
+
+	// Delete sole firing node for r1 -> r1UntilResolved is cleared; r1Duration and r2UntilResolved remain.
+	s.Require().NoError(s.store.DeleteNode(s.ctx, n1.ID))
+	_, err = s.store.GetAlertMuteByID(s.ctx, r1UntilResolved.ID)
+	s.Require().ErrorIs(err, ErrNotFound)
+	_, err = s.store.GetAlertMuteByID(s.ctx, r1Duration.ID)
+	s.Require().NoError(err)
+	_, err = s.store.GetAlertMuteByID(s.ctx, r2UntilResolved.ID)
+	s.Require().NoError(err)
+
+	// Delete 1 of 2 firing nodes for r2 (n2) -> r2UntilResolved is preserved because n3 is still firing.
+	s.Require().NoError(s.store.DeleteNode(s.ctx, n2.ID))
+	_, err = s.store.GetAlertMuteByID(s.ctx, r2UntilResolved.ID)
+	s.Require().NoError(err)
+
+	// Delete remaining firing node for r2 (n3) -> r2UntilResolved now clears.
+	s.Require().NoError(s.store.DeleteNode(s.ctx, n3.ID))
+	_, err = s.store.GetAlertMuteByID(s.ctx, r2UntilResolved.ID)
+	s.Require().ErrorIs(err, ErrNotFound)
+}

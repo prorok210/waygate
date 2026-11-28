@@ -427,6 +427,30 @@ func (s *Store) DeleteNode(ctx context.Context, id int64) error {
 		return fmt.Errorf("store: delete node: %w: node is referenced by %d chain hop(s)", ErrConflict, hopCount)
 	}
 
+	rows, err := tx.QueryContext(ctx, `
+		SELECT DISTINCT rule_id
+		FROM alert_events
+		WHERE node_id = ? AND source = 'rule' AND state = 'firing' AND rule_id IS NOT NULL`, id)
+	if err != nil {
+		return mapDBError("store: list node firing alert rules", err)
+	}
+	var affectedRuleIDs []int64
+	for rows.Next() {
+		var ruleID int64
+		if err := rows.Scan(&ruleID); err != nil {
+			_ = rows.Close()
+			return mapDBError("store: scan node firing alert rule", err)
+		}
+		affectedRuleIDs = append(affectedRuleIDs, ruleID)
+	}
+	if err := rows.Err(); err != nil {
+		_ = rows.Close()
+		return mapDBError("store: iterate node firing alert rules", err)
+	}
+	if err := rows.Close(); err != nil {
+		return mapDBError("store: close node firing alert rules", err)
+	}
+
 	res, err := tx.ExecContext(ctx, `DELETE FROM nodes WHERE id = ?`, id)
 	if err != nil {
 		return mapDBError("store: delete node", err)
@@ -434,6 +458,19 @@ func (s *Store) DeleteNode(ctx context.Context, id int64) error {
 	if err := requireAffected(res); err != nil {
 		return err
 	}
+
+	for _, ruleID := range affectedRuleIDs {
+		if _, err := tx.ExecContext(ctx, `
+			DELETE FROM alert_mutes
+			WHERE rule_id = ? AND node_id IS NULL AND mode = 'until_resolved'
+			  AND NOT EXISTS (
+				SELECT 1 FROM alert_events
+				WHERE rule_id = ? AND source = 'rule' AND state = 'firing'
+			  )`, ruleID, ruleID); err != nil {
+			return mapDBError("store: clear orphaned rule until_resolved mutes", err)
+		}
+	}
+
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("store: commit delete node: %w", err)
 	}

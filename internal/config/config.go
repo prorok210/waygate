@@ -126,7 +126,8 @@ type SecurityWebhookConfig struct {
 	SecretFile      string `json:"secret_file"`
 	RateLimitPerMin int    `json:"rate_limit_per_min"`
 
-	secret string
+	secret         string
+	secretFromFile bool
 }
 
 // Secret returns the loaded or configured webhook secret (empty when disabled).
@@ -143,6 +144,7 @@ func (w *SecurityWebhookConfig) SetSecret(secret string) {
 		return
 	}
 	w.secret = secret
+	w.secretFromFile = false
 }
 
 // LoadSecret reads SecretFile symlink-safely (Lstat + O_NOFOLLOW, regular file,
@@ -164,6 +166,7 @@ func (w *SecurityWebhookConfig) LoadSecret() (string, error) {
 		return "", err
 	}
 	w.secret = secret
+	w.secretFromFile = true
 	return secret, nil
 }
 
@@ -470,11 +473,17 @@ func (c *Config) validateSecurityWebhook() error {
 
 	if !c.SecurityWebhook.Enabled {
 		c.SecurityWebhook.secret = ""
+		c.SecurityWebhook.secretFromFile = false
 		return nil
 	}
 
 	hasFile := strings.TrimSpace(c.SecurityWebhook.SecretFile) != ""
-	hasInline := c.SecurityWebhook.secret != ""
+	if !hasFile && c.SecurityWebhook.secretFromFile {
+		// SecretFile was cleared after an earlier LoadSecret(); drop the stale file-loaded secret.
+		c.SecurityWebhook.secret = ""
+		c.SecurityWebhook.secretFromFile = false
+	}
+	hasInline := c.SecurityWebhook.secret != "" && !c.SecurityWebhook.secretFromFile
 	if hasFile && hasInline {
 		return fmt.Errorf("%w: security_webhook.secret_file and security_webhook.secret are mutually exclusive", ErrInvalidConfig)
 	}
@@ -861,6 +870,8 @@ func applyTelegramRaw(dst *TelegramConfig, src *rawTelegramConfig) {
 func applySecurityWebhookRaw(dst *SecurityWebhookConfig, src *rawSecurityWebhookConfig) {
 	applyOpt(&dst.Enabled, src.Enabled)
 	applyOpt(&dst.SecretFile, src.SecretFile)
-	applyOpt(&dst.secret, src.Secret)
+	if src.Secret != nil {
+		dst.SetSecret(*src.Secret)
+	}
 	applyOpt(&dst.RateLimitPerMin, src.RateLimitPerMin)
 }

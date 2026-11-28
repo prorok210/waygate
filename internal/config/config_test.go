@@ -662,6 +662,32 @@ func TestSecurityWebhookConfigValidationAndRedaction(t *testing.T) {
 	assert.Equal(t, 60, cfg.SecurityWebhook.RateLimitPerMin)
 	assert.Equal(t, testSecret, cfg.SecurityWebhook.Secret())
 
+	// Validate() must remain idempotent after LoadWithEnv (and on struct value copies as NewApp uses).
+	require.NoError(t, cfg.Validate())
+	cfgCopy := *cfg
+	require.NoError(t, cfgCopy.Validate())
+	assert.Equal(t, testSecret, cfgCopy.SecurityWebhook.Secret())
+
+	// Calling SetSecret on a secret_file-loaded config must fail mutual-exclusivity check on Validate().
+	cfgWithInline := *cfg
+	cfgWithInline.SecurityWebhook.SetSecret("another-inline-secret-value")
+	require.ErrorIs(t, cfgWithInline.Validate(), ErrInvalidConfig)
+
+	// Clearing SecretFile after LoadWithEnv must discard stale file-loaded secret instead of treating it as inline.
+	cfgClearedFile := *cfg
+	cfgClearedFile.SecurityWebhook.SecretFile = ""
+	require.ErrorIs(t, cfgClearedFile.Validate(), ErrInvalidConfig)
+	assert.Empty(t, cfgClearedFile.SecurityWebhook.Secret())
+
+	// Simultaneous JSON secret_file + WAYGATE_SECURITY_WEBHOOK_SECRET env override must fail.
+	_, err = LoadWithEnv(jsonCfgPath, func(k string) (string, bool) {
+		if k == "WAYGATE_SECURITY_WEBHOOK_SECRET" {
+			return "env-inline-webhook-secret", true
+		}
+		return "", false
+	})
+	require.ErrorIs(t, err, ErrInvalidConfig)
+
 	// JSON marshaling must never emit the secret.
 	encoded, err := json.Marshal(cfg)
 	require.NoError(t, err)
