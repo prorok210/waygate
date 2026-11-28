@@ -521,3 +521,293 @@ func TestEventsStreamDisconnectNoGoroutineLeak(t *testing.T) {
 		return hub.ClientCount() == 0 && runtime.NumGoroutine() <= baseline+2
 	}, 2*time.Second, 20*time.Millisecond, "SSE disconnect/close leaked goroutines")
 }
+
+func TestEventsStreamStalledTCPReaderTimesOutAndShutdownFast(t *testing.T) {
+	t.Parallel()
+
+	hub := NewSSEHub(SSEHubConfig{
+		MaxClients:        4,
+		ClientBuffer:      32,
+		HeartbeatInterval: 20 * time.Millisecond,
+		FrameWriteTimeout: 200 * time.Millisecond,
+	})
+	assert.Equal(t, 200*time.Millisecond, hub.FrameWriteTimeout())
+
+	env := newTestEnv(t, func(cfg *Config) {
+		cfg.SSEHub = hub
+	})
+	sess := env.fastLogin(t)
+
+	handlerExited := make(chan struct{})
+	var exitOnce sync.Once
+	wrapped := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("X-Test-Stall") == "1" {
+			defer exitOnce.Do(func() { close(handlerExited) })
+		}
+		env.srv.ServeHTTP(w, r)
+	})
+
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	httpSrv := &http.Server{
+		Handler:           wrapped,
+		ReadHeaderTimeout: 2 * time.Second,
+		WriteTimeout:      60 * time.Second,
+	}
+	httpSrv.RegisterOnShutdown(env.srv.Close)
+
+	baseline := runtime.NumGoroutine()
+	serveDone := make(chan struct{})
+	go func() {
+		defer close(serveDone)
+		_ = httpSrv.Serve(ln)
+	}()
+	t.Cleanup(func() {
+		hub.Close()
+		_ = httpSrv.Close()
+		<-serveDone
+	})
+
+	conn, err := net.DialTimeout("tcp", ln.Addr().String(), 2*time.Second)
+	require.NoError(t, err)
+	defer func() { _ = conn.Close() }()
+	tcpConn, ok := conn.(*net.TCPConn)
+	require.True(t, ok, "expected *net.TCPConn")
+	require.NoError(t, tcpConn.SetReadBuffer(4096))
+
+	var cookiePairs []string
+	for _, c := range sess.cookies {
+		cookiePairs = append(cookiePairs, c.Name+"="+c.Value)
+	}
+	rawReq := "GET /api/v1/events/stream HTTP/1.1\r\n" +
+		"Host: " + ln.Addr().String() + "\r\n" +
+		"X-Test-Stall: 1\r\n" +
+		"Cookie: " + strings.Join(cookiePairs, "; ") + "\r\n\r\n"
+	_, err = tcpConn.Write([]byte(rawReq))
+	require.NoError(t, err)
+
+	reader := bufio.NewReader(tcpConn)
+	readUntilLine(t, reader, "HTTP/1.1 200 OK")
+	readUntilLine(t, reader, ": connected")
+
+	// Stop reading from tcpConn while flooding ~8KB frames to saturate kernel TCP buffers
+	// and block writeSSEFrame until FrameWriteTimeout fires.
+	bigNodes := make([]NodeMetricSummaryDTO, 20)
+	errFiller := strings.Repeat("stall-padding-", 15)
+	for i := range bigNodes {
+		bigNodes[i] = NodeMetricSummaryDTO{
+			NodeID:          int64(i + 1),
+			Name:            "stall-node-" + strconv.Itoa(i+1),
+			Enabled:         true,
+			XrayUp:          true,
+			LastXrayVersion: "25.3.6",
+			LastError:       errFiller,
+		}
+	}
+	tick := SSEMetricTickEvent{
+		TS:                1700000555,
+		ActiveAlertsCount: 1,
+		Nodes:             bigNodes,
+	}
+
+	floodDeadline := time.Now().Add(2 * time.Second)
+	for i := 0; i < 512 && time.Now().Before(floodDeadline); i++ {
+		hub.PublishMetricTick(tick)
+		if hub.ClientCount() == 0 {
+			break
+		}
+		time.Sleep(time.Millisecond)
+	}
+	// Ensure at least a burst was pushed even if eviction happened early.
+	for i := 0; i < 64; i++ {
+		hub.PublishMetricTick(tick)
+	}
+
+	shutStart := time.Now()
+	shutCtx, shutCancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer shutCancel()
+	require.NoError(t, httpSrv.Shutdown(shutCtx), "httpSrv.Shutdown stalled on blocked SSE TCP writer")
+	assert.Less(t, time.Since(shutStart), 2*time.Second, "Shutdown exceeded bounded frame write timeout")
+
+	select {
+	case <-handlerExited:
+	case <-time.After(time.Second):
+		require.FailNow(t, "SSE handler did not exit after Shutdown")
+	}
+	assert.Equal(t, 0, hub.ClientCount())
+	<-serveDone
+
+	require.Eventually(t, func() bool {
+		return runtime.NumGoroutine() <= baseline+2
+	}, 2*time.Second, 20*time.Millisecond, "stalled SSE reader leaked goroutines")
+}
+
+func TestSSEHubPublishSanitizesAllFields(t *testing.T) {
+	t.Parallel()
+
+	hub := NewSSEHub(SSEHubConfig{MaxClients: 4, ClientBuffer: 8})
+	client, err := hub.Subscribe()
+	require.NoError(t, err)
+	defer hub.Unsubscribe(client)
+
+	// 1. PublishAlertTransition must clone Meta (never mutate caller's map) and redact secret keys/values + RuleName/NodeName/Message.
+	callerMeta := map[string]string{
+		"node":      "Bearer sneaky-node-secret-999",
+		"host":      "api_key=host-secret",
+		"username":  "Bearer sneaky-user-secret-888",
+		"api_token": "plain-opaque-secret",
+		"safe_key":  "safe-value\nwith-newline",
+	}
+	hub.PublishAlertTransition(SSEAlertTransitionEvent{
+		TS:                1700000700,
+		ActiveAlertsCount: 1,
+		Event: AlertEventDTO{
+			ID:       11,
+			RuleName: "Bearer rule-secret",
+			NodeName: "Bearer node-name-secret",
+			Source:   store.AlertSourceWebhook,
+			State:    "firing",
+			Severity: "warning",
+			Value:    math.NaN(),
+			Message:  "Bearer msg-secret",
+			Meta:     callerMeta,
+			FiredAt:  time.Date(2026, 11, 28, 22, 0, 0, 0, time.UTC),
+		},
+	})
+
+	// Caller map must be untouched.
+	assert.Equal(t, "Bearer sneaky-node-secret-999", callerMeta["node"])
+	assert.Equal(t, "plain-opaque-secret", callerMeta["api_token"])
+
+	rawAlert := <-client.ch
+	alertStr := string(rawAlert)
+	for _, secret := range []string{"sneaky-node-secret-999", "host-secret", "sneaky-user-secret-888", "plain-opaque-secret", "rule-secret", "node-name-secret", "msg-secret"} {
+		assert.NotContains(t, alertStr, secret)
+	}
+	jsonPart := strings.TrimPrefix(strings.TrimSpace(strings.SplitN(alertStr, "data: ", 2)[1]), "")
+	var gotAlert SSEAlertTransitionEvent
+	require.NoError(t, json.Unmarshal([]byte(jsonPart), &gotAlert))
+	assert.Equal(t, "[redacted]", gotAlert.Event.RuleName)
+	assert.Equal(t, "[redacted]", gotAlert.Event.NodeName)
+	assert.Equal(t, "[redacted]", gotAlert.Event.Message)
+	assert.Equal(t, "[redacted]", gotAlert.Event.Meta["node"])
+	assert.Equal(t, "[redacted]", gotAlert.Event.Meta["host"])
+	assert.Equal(t, "[redacted]", gotAlert.Event.Meta["username"])
+	assert.Equal(t, "[redacted]", gotAlert.Event.Meta["api_token"])
+	assert.Equal(t, "safe-value with-newline", gotAlert.Event.Meta["safe_key"])
+
+	// 2. PublishMetricTick & PublishNodeStatus sanitize Name, LastXrayVersion, and LastError.
+	hub.PublishMetricTick(SSEMetricTickEvent{
+		TS: 1700000701,
+		Nodes: []NodeMetricSummaryDTO{{
+			NodeID:          1,
+			Name:            "Bearer name-secret",
+			LastXrayVersion: "api_key=ver-secret",
+			LastError:       "Bearer err-secret",
+			CPUPct:          math.Inf(1),
+		}},
+	})
+	rawTick := string(<-client.ch)
+	for _, secret := range []string{"name-secret", "ver-secret", "err-secret"} {
+		assert.NotContains(t, rawTick, secret)
+	}
+	var gotTick SSEMetricTickEvent
+	require.NoError(t, json.Unmarshal([]byte(strings.SplitN(rawTick, "data: ", 2)[1]), &gotTick))
+	require.Len(t, gotTick.Nodes, 1)
+	assert.Equal(t, "[redacted]", gotTick.Nodes[0].Name)
+	assert.Equal(t, "[redacted]", gotTick.Nodes[0].LastXrayVersion)
+	assert.Equal(t, "[redacted]", gotTick.Nodes[0].LastError)
+
+	hub.PublishNodeStatus(SSENodeStatusEvent{
+		TS:              1700000702,
+		Action:          "updated",
+		NodeID:          1,
+		Name:            "Bearer name-secret",
+		LastXrayVersion: "api_key=ver-secret",
+		LastError:       "Bearer err-secret",
+	})
+	rawStatus := string(<-client.ch)
+	for _, secret := range []string{"name-secret", "ver-secret", "err-secret"} {
+		assert.NotContains(t, rawStatus, secret)
+	}
+	var gotStatus SSENodeStatusEvent
+	require.NoError(t, json.Unmarshal([]byte(strings.SplitN(rawStatus, "data: ", 2)[1]), &gotStatus))
+	assert.Equal(t, "[redacted]", gotStatus.Name)
+	assert.Equal(t, "[redacted]", gotStatus.LastXrayVersion)
+	assert.Equal(t, "[redacted]", gotStatus.LastError)
+}
+
+func TestEventsStreamSecurityWebhookRejectsSecretsAndRedactsMessage(t *testing.T) {
+	t.Parallel()
+
+	const webhookSecret = "sse-webhook-reg-secret"
+	mockNotifier := NewMockAlertNotifier(t)
+	mockNotifier.EXPECT().SendAlert(mock.Anything, mock.Anything).Return(nil).Once()
+
+	whCfg := config.SecurityWebhookConfig{
+		Enabled:         true,
+		RateLimitPerMin: 30,
+	}
+	whCfg.SetSecret(webhookSecret)
+
+	env := newTestEnv(t, func(cfg *Config) {
+		cfg.AlertNotifier = mockNotifier
+		cfg.SecurityWebhook = whCfg
+	})
+	sess := env.fastLogin(t)
+
+	ts := httptest.NewServer(env.srv)
+	defer ts.Close()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, ts.URL+"/api/v1/events/stream", nil)
+	require.NoError(t, err)
+	for _, c := range sess.cookies {
+		req.AddCookie(c)
+	}
+	resp, err := (&http.Client{}).Do(req)
+	require.NoError(t, err)
+	defer func() { _ = resp.Body.Close() }()
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+
+	reader := bufio.NewReader(resp.Body)
+	readUntilLine(t, reader, ": connected")
+
+	// Reject credential-like node, host, and username with 400 and emit no SSE event.
+	badPayloads := []map[string]any{
+		{"event_type": "ssh_login", "node": "Bearer sneaky-node-secret-999", "message": "ok"},
+		{"event_type": "ssh_login", "host": "api_key=host-secret", "message": "ok"},
+		{"event_type": "ssh_login", "host": "edge-sec", "username": "Bearer sneaky-user-secret-888", "message": "ok"},
+	}
+	for _, body := range badPayloads {
+		rec := env.doReqWithHeaders(http.MethodPost, "/api/v1/alerts/webhook/security", body, nil, map[string]string{
+			"Authorization": "Bearer " + webhookSecret,
+		})
+		assert.Equal(t, http.StatusBadRequest, rec.Code)
+	}
+
+	// Clean node/username with secret-like message returns 202 and redacts message on SSE wire.
+	okRec := env.doReqWithHeaders(http.MethodPost, "/api/v1/alerts/webhook/security", map[string]any{
+		"event_type": "ssh_login",
+		"node":       "edge-sec",
+		"username":   "ops",
+		"message":    "Bearer msg-secret-777",
+	}, nil, map[string]string{
+		"Authorization": "Bearer " + webhookSecret,
+	})
+	require.Equal(t, http.StatusAccepted, okRec.Code)
+
+	fr := readNextSSEFrame(t, reader)
+	assert.Equal(t, SSEEventAlertTransition, fr.Event)
+	assert.NotContains(t, fr.Data, "msg-secret-777")
+	assert.NotContains(t, fr.Data, "sneaky-node-secret-999")
+	assert.NotContains(t, fr.Data, "host-secret")
+	assert.NotContains(t, fr.Data, "sneaky-user-secret-888")
+
+	var got SSEAlertTransitionEvent
+	require.NoError(t, json.Unmarshal([]byte(fr.Data), &got))
+	assert.Equal(t, "[redacted]", got.Event.Message)
+	assert.Equal(t, "edge-sec", got.Event.Meta["node"])
+	assert.Equal(t, "ops", got.Event.Meta["username"])
+}

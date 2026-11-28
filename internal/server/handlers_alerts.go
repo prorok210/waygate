@@ -622,6 +622,9 @@ func validateSecurityWebhookEvent(req securityWebhookEventRequest) (validatedSec
 	if err != nil {
 		return validatedSecurityWebhookEvent{}, err
 	}
+	if isForbiddenMetaValue(username) {
+		return validatedSecurityWebhookEvent{}, errors.New("username looks like a credential")
+	}
 	remoteIP, err := validateSecurityWebhookRemoteIP(req.RemoteIP)
 	if err != nil {
 		return validatedSecurityWebhookEvent{}, err
@@ -683,6 +686,12 @@ func validateSecurityWebhookTarget(rawHost, rawNode string) (string, string, err
 	}
 	if utf8.RuneCountInString(host) > maxSecurityTargetRunes || utf8.RuneCountInString(node) > maxSecurityTargetRunes {
 		return "", "", errors.New("host and node must not exceed 128 characters")
+	}
+	if isForbiddenMetaValue(host) {
+		return "", "", errors.New("host looks like a credential")
+	}
+	if isForbiddenMetaValue(node) {
+		return "", "", errors.New("node looks like a credential")
 	}
 	return host, node, nil
 }

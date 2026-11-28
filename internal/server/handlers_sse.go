@@ -43,23 +43,33 @@ func (s *Server) routeEventsStream(w http.ResponseWriter, r *http.Request) {
 	h.Set("X-Accel-Buffering", "no")
 	w.WriteHeader(http.StatusOK)
 
-	if !writeSSEPrelude(w, rc, s.sseHub.RetryMS()) {
+	if !writeSSEPrelude(w, rc, s.sseHub.RetryMS(), s.sseHub.FrameWriteTimeout()) {
 		return
 	}
 	streamSSELoop(r.Context(), w, rc, s.sseHub, client)
 }
 
-func writeSSEPrelude(w http.ResponseWriter, rc *http.ResponseController, retryMS int) bool {
+func writeSSEPrelude(w http.ResponseWriter, rc *http.ResponseController, retryMS int, frameWriteTimeout time.Duration) bool {
 	prelude := fmt.Sprintf("retry: %d\n\n: connected\n\n", retryMS)
-	return writeSSEFrame(w, rc, []byte(prelude))
+	return writeSSEFrame(w, rc, []byte(prelude), frameWriteTimeout)
 }
 
-func writeSSEFrame(w http.ResponseWriter, rc *http.ResponseController, frame []byte) bool {
+func writeSSEFrame(w http.ResponseWriter, rc *http.ResponseController, frame []byte, timeout time.Duration) bool {
+	if timeout > 0 {
+		if err := rc.SetWriteDeadline(time.Now().Add(timeout)); err != nil && !errors.Is(err, http.ErrNotSupported) {
+			return false
+		}
+	}
 	if _, err := w.Write(frame); err != nil {
 		return false
 	}
 	if err := rc.Flush(); err != nil && !errors.Is(err, http.ErrNotSupported) {
 		return false
+	}
+	if timeout > 0 {
+		if err := rc.SetWriteDeadline(time.Time{}); err != nil && !errors.Is(err, http.ErrNotSupported) {
+			return false
+		}
 	}
 	return true
 }
@@ -67,6 +77,7 @@ func writeSSEFrame(w http.ResponseWriter, rc *http.ResponseController, frame []b
 func streamSSELoop(ctx context.Context, w http.ResponseWriter, rc *http.ResponseController, hub *SSEHub, client *SSEClient) {
 	ticker := time.NewTicker(hub.HeartbeatInterval())
 	defer ticker.Stop()
+	frameTimeout := hub.FrameWriteTimeout()
 
 	for {
 		select {
@@ -87,11 +98,11 @@ func streamSSELoop(ctx context.Context, w http.ResponseWriter, rc *http.Response
 		case <-client.evicted:
 			return
 		case frame := <-client.ch:
-			if !writeSSEFrame(w, rc, frame) {
+			if !writeSSEFrame(w, rc, frame, frameTimeout) {
 				return
 			}
 		case <-ticker.C:
-			if !writeSSEFrame(w, rc, []byte(": keepalive\n\n")) {
+			if !writeSSEFrame(w, rc, []byte(": keepalive\n\n"), frameTimeout) {
 				return
 			}
 		}

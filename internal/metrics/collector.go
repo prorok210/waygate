@@ -429,16 +429,20 @@ func unreachableSnapshot(node NodeTarget, ts int64, err error) NodeSnapshot {
 	}
 }
 
+func hasSnapshotSecretMarker(raw string) bool {
+	upper := strings.ToUpper(raw)
+	return strings.Contains(upper, "-----BEGIN ") ||
+		strings.Contains(upper, "PRIVATE KEY") ||
+		strings.Contains(upper, "PRIVATEKEY") ||
+		strings.Contains(upper, "BEARER ") ||
+		(strings.Contains(upper, "://") && strings.Contains(upper, "@"))
+}
+
 func sanitizeSnapshotError(raw string) string {
 	if raw == "" {
 		return ""
 	}
-	upper := strings.ToUpper(raw)
-	if strings.Contains(upper, "-----BEGIN ") ||
-		strings.Contains(upper, "PRIVATE KEY") ||
-		strings.Contains(upper, "PRIVATEKEY") ||
-		strings.Contains(upper, "BEARER ") ||
-		(strings.Contains(upper, "://") && strings.Contains(upper, "@")) {
+	if hasSnapshotSecretMarker(raw) {
 		return "[redacted]"
 	}
 	var b strings.Builder
@@ -461,7 +465,14 @@ func sanitizeSnapshotError(raw string) string {
 		}
 		b.WriteRune(r)
 	}
-	return truncateRunes(strings.TrimSpace(b.String()), maxSnapshotErrorLen)
+	cleaned := strings.TrimSpace(b.String())
+	if cleaned == "" {
+		return ""
+	}
+	if hasSnapshotSecretMarker(cleaned) {
+		return "[redacted]"
+	}
+	return truncateRunes(cleaned, maxSnapshotErrorLen)
 }
 
 func truncateRunes(s string, maxRunes int) string {

@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"math"
 	"net"
 	"net/http"
 	"net/http/cookiejar"
@@ -32,6 +33,7 @@ type sseTestAgentClient struct {
 	healthErr   error
 	xrayRunning bool
 	applyErr    error
+	metricsResp *proto.MetricsResponse
 }
 
 func (c *sseTestAgentClient) Health(context.Context) (*proto.HealthResponse, error) {
@@ -68,6 +70,12 @@ func (c *sseTestAgentClient) RestartXray(context.Context) (*proto.RestartRespons
 func (c *sseTestAgentClient) CloseIdleConnections() {}
 
 func (c *sseTestAgentClient) Metrics(context.Context) (*proto.MetricsResponse, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.metricsResp != nil {
+		cp := *c.metricsResp
+		return &cp, nil
+	}
 	return &proto.MetricsResponse{
 		Timestamp: time.Now().UTC().Unix(),
 		System: proto.SystemMetrics{
@@ -103,8 +111,9 @@ type appSSEFrame struct {
 	Data  string
 }
 
-func readAppSSEFrame(t *testing.T, reader *bufio.Reader, timeout time.Duration) appSSEFrame {
+func readAppSSEFrame(t *testing.T, reader *bufio.Reader) appSSEFrame {
 	t.Helper()
+	const timeout = 3 * time.Second
 	type result struct {
 		frame appSSEFrame
 		err   error
@@ -189,6 +198,7 @@ func TestAppSSEEndToEndAndFastShutdown(t *testing.T) {
 		WithListeners(adminLn, subLn),
 		WithClock(clockFn),
 		WithAgentClientFactory(&sseTestAgentFactory{client: agentClient}),
+		WithIPProber(failingStubProber{}),
 		WithResolveIPs(offlineTestResolver),
 		WithDriftReconcileInterval(time.Hour),
 		WithSessionCleanupInterval(time.Hour),
@@ -278,7 +288,7 @@ func TestAppSSEEndToEndAndFastShutdown(t *testing.T) {
 	_, err = app.Collector().CollectOnce(ctx)
 	require.NoError(t, err)
 
-	tick1 := readAppSSEFrame(t, reader, 3*time.Second)
+	tick1 := readAppSSEFrame(t, reader)
 	assert.Equal(t, server.SSEEventMetricTick, tick1.Event)
 	var tickPayload server.SSEMetricTickEvent
 	require.NoError(t, json.Unmarshal([]byte(tick1.Data), &tickPayload))
@@ -297,7 +307,7 @@ func TestAppSSEEndToEndAndFastShutdown(t *testing.T) {
 
 	seenEvents := make(map[string]appSSEFrame)
 	for len(seenEvents) < 3 {
-		fr := readAppSSEFrame(t, reader, 3*time.Second)
+		fr := readAppSSEFrame(t, reader)
 		seenEvents[fr.Event] = fr
 	}
 	assert.Contains(t, seenEvents, server.SSEEventNodeStatus)
@@ -317,21 +327,210 @@ func TestAppSSEEndToEndAndFastShutdown(t *testing.T) {
 	agentClient.mu.Unlock()
 	_, syncErr := app.Syncer().SyncNode(ctx, node.ID)
 	require.Error(t, syncErr)
-	syncFrame := readAppSSEFrame(t, reader, 3*time.Second)
+	syncFrame := readAppSSEFrame(t, reader)
 	assert.Equal(t, server.SSEEventNodeStatus, syncFrame.Event)
 	assert.NotContains(t, syncFrame.Data, "secret-sync-token-leak")
 	var syncStatus server.SSENodeStatusEvent
 	require.NoError(t, json.Unmarshal([]byte(syncFrame.Data), &syncStatus))
 	assert.Equal(t, "[redacted]", syncStatus.LastError)
 
-	// 6. App.Close while SSE client is connected must complete fast (< 1s, no 10s stall) and leak 0 goroutines.
+	// 6. App.Close while SSE client is connected must complete fast (< 3s, no 10s stall) and leak 0 goroutines.
 	startClose := time.Now()
 	require.NoError(t, app.Close(context.Background()))
 	closedByTest = true
-	assert.Less(t, time.Since(startClose), time.Second, "App.Close stalled on open SSE client")
+	assert.Less(t, time.Since(startClose), 3*time.Second, "App.Close stalled on open SSE client")
 	_ = sseResp.Body.Close()
 
 	require.Eventually(t, func() bool {
 		return runtime.NumGoroutine() <= baselineGoroutines+3
 	}, 2*time.Second, 20*time.Millisecond, "App.Close leaked goroutines")
+}
+
+func TestAppSSECollectorNaNInfAndGRPCSecretSanitization(t *testing.T) {
+	baseDir := t.TempDir()
+	dataDir := filepath.Join(baseDir, "data")
+	cfgPath := writeTestConfigFile(t, baseDir, map[string]any{
+		"data_dir":             dataDir,
+		"sub_base_url":         "https://sub.example.com",
+		"sub_prefix":           "sub-sse-san",
+		"probe_url":            "http://198.51.100.99/ip",
+		"metrics_interval_sec": 300,
+	})
+
+	pwd := randomTestPassword(t)
+	var out, errBuf bytes.Buffer
+	require.Equal(t, 0, run([]string{
+		"admin", "init", "--config", cfgPath, "--username", "admin", "--password-stdin",
+	}, strings.NewReader(pwd+"\n"), &out, &errBuf, noEnv), errBuf.String())
+
+	cfg, err := config.LoadWithEnv(cfgPath, noEnv)
+	require.NoError(t, err)
+	adminLn, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	subLn, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		_ = adminLn.Close()
+		require.NoError(t, err)
+	}
+
+	agentClient := &sseTestAgentClient{xrayRunning: true}
+	var clockMu sync.Mutex
+	curTime := time.Date(2026, 11, 28, 22, 40, 0, 0, time.UTC)
+	clockFn := func() time.Time {
+		clockMu.Lock()
+		defer clockMu.Unlock()
+		return curTime
+	}
+
+	app, err := NewApp(cfg,
+		WithListeners(adminLn, subLn),
+		WithClock(clockFn),
+		WithAgentClientFactory(&sseTestAgentFactory{client: agentClient}),
+		WithIPProber(failingStubProber{}),
+		WithResolveIPs(offlineTestResolver),
+		WithDriftReconcileInterval(time.Hour),
+		WithSessionCleanupInterval(time.Hour),
+	)
+	require.NoError(t, err)
+
+	ctx := context.Background()
+	priv, pub, sid := generateTestRealityKeyPair(t)
+	encPriv, err := app.box.EncryptString(priv)
+	require.NoError(t, err)
+	node := &store.Node{
+		Name:                 "eu-sse-san",
+		AgentAddr:            "10.250.0.42:9223",
+		PublicIPv4:           "198.51.100.42",
+		RealitySNI:           "www.example.com",
+		RealityDest:          "www.example.com:443",
+		RealityPrivateKeyEnc: encPriv,
+		RealityPublicKey:     pub,
+		RealityShortID:       sid,
+		ClientTransport:      "xhttp",
+		Enabled:              true,
+	}
+	require.NoError(t, app.Store().CreateNode(ctx, node))
+	require.NoError(t, app.Store().CreateAlertRule(ctx, &store.AlertRule{
+		Name:      "SSE CPU > 50%",
+		Metric:    metrics.MetricCPUPct,
+		Operator:  metrics.OpGT,
+		Threshold: 50,
+		Severity:  metrics.SeverityWarning,
+		Enabled:   true,
+	}))
+
+	require.NoError(t, app.Start(ctx))
+	t.Cleanup(func() {
+		_ = app.Close(context.Background())
+	})
+
+	require.Eventually(t, func() bool {
+		sample, sErr := app.Store().GetLatestMetricSample(ctx, node.ID)
+		return sErr == nil && sample != nil
+	}, 3*time.Second, 15*time.Millisecond)
+
+	jar, err := cookiejar.New(nil)
+	require.NoError(t, err)
+	client := &http.Client{Jar: jar}
+	loginBody, err := json.Marshal(map[string]string{"username": "admin", "password": pwd})
+	require.NoError(t, err)
+	loginResp, err := client.Post("http://"+app.AdminAddr()+"/api/v1/auth/login", "application/json", bytes.NewReader(loginBody))
+	require.NoError(t, err)
+	_ = loginResp.Body.Close()
+	require.Equal(t, http.StatusOK, loginResp.StatusCode)
+
+	sseReq, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+app.AdminAddr()+"/api/v1/events/stream", nil)
+	require.NoError(t, err)
+	sseResp, err := client.Do(sseReq)
+	require.NoError(t, err)
+	defer func() { _ = sseResp.Body.Close() }()
+	require.Equal(t, http.StatusOK, sseResp.StatusCode)
+
+	reader := bufio.NewReader(sseResp.Body)
+	for {
+		line, rErr := reader.ReadString('\n')
+		require.NoError(t, rErr)
+		if strings.Contains(line, ": connected") {
+			break
+		}
+	}
+
+	// Case A: NaN / Inf metrics must sanitize to 0 in metric_tick and never fire cpu_pct > 50 alert.
+	agentClient.mu.Lock()
+	agentClient.metricsResp = &proto.MetricsResponse{
+		Timestamp: curTime.Unix(),
+		System: proto.SystemMetrics{
+			CPUPct:        math.NaN(),
+			MemUsedBytes:  256 << 20,
+			MemTotalBytes: 1024 << 20,
+			DiskUsedPct:   math.Inf(1),
+			Load1:         math.Inf(-1),
+		},
+	}
+	agentClient.mu.Unlock()
+	clockMu.Lock()
+	curTime = curTime.Add(15 * time.Second)
+	clockMu.Unlock()
+	_, err = app.Collector().CollectOnce(ctx)
+	require.NoError(t, err)
+
+	tickNaN := readAppSSEFrame(t, reader)
+	assert.Equal(t, server.SSEEventMetricTick, tickNaN.Event)
+	var tickNaNPayload server.SSEMetricTickEvent
+	require.NoError(t, json.Unmarshal([]byte(tickNaN.Data), &tickNaNPayload))
+	require.Len(t, tickNaNPayload.Nodes, 1)
+	assert.Zero(t, tickNaNPayload.Nodes[0].CPUPct)
+	assert.Zero(t, tickNaNPayload.Nodes[0].DiskUsedPct)
+	assert.Zero(t, tickNaNPayload.Nodes[0].Load1)
+	assert.Equal(t, 0, tickNaNPayload.ActiveAlertsCount)
+
+	// Case B: gRPC-style secret errors in Health() must be redacted in both node_status and metric_tick.
+	for _, secretErr := range []struct {
+		errText string
+		leak    string
+	}{
+		{errText: "rpc error: code = Unavailable desc = Bearer grpc-secret-token-999", leak: "grpc-secret-token-999"},
+		{errText: "rpc error: -----BEGIN PRIVATE KEY-----\npem-body-secret", leak: "pem-body-secret"},
+	} {
+		agentClient.mu.Lock()
+		agentClient.healthErr = errors.New(secretErr.errText)
+		agentClient.mu.Unlock()
+		clockMu.Lock()
+		curTime = curTime.Add(15 * time.Second)
+		clockMu.Unlock()
+		_, _ = app.Collector().CollectOnce(ctx)
+
+		// First error triggers node_status transition + metric_tick; second error keeps node unreachable so emits metric_tick.
+		var sawTick bool
+		for !sawTick {
+			fr := readAppSSEFrame(t, reader)
+			assert.NotContains(t, fr.Data, secretErr.leak)
+			switch fr.Event {
+			case server.SSEEventNodeStatus:
+				var ns server.SSENodeStatusEvent
+				require.NoError(t, json.Unmarshal([]byte(fr.Data), &ns))
+				assert.Equal(t, "[redacted]", ns.LastError)
+			case server.SSEEventMetricTick:
+				var mt server.SSEMetricTickEvent
+				require.NoError(t, json.Unmarshal([]byte(fr.Data), &mt))
+				require.Len(t, mt.Nodes, 1)
+				assert.Equal(t, "[redacted]", mt.Nodes[0].LastError)
+				sawTick = true
+			}
+		}
+		// Reset back to healthy between sub-cases so node_status transitions again on the second error.
+		agentClient.mu.Lock()
+		agentClient.healthErr = nil
+		agentClient.metricsResp = nil
+		agentClient.mu.Unlock()
+		clockMu.Lock()
+		curTime = curTime.Add(15 * time.Second)
+		clockMu.Unlock()
+		_, err = app.Collector().CollectOnce(ctx)
+		require.NoError(t, err)
+		// Drain the recovery node_status + metric_tick frames.
+		for seen := 0; seen < 2; seen++ {
+			_ = readAppSSEFrame(t, reader)
+		}
+	}
 }

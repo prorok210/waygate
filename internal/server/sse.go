@@ -19,6 +19,8 @@ const (
 	DefaultSSEClientBuffer = 32
 	// DefaultSSEHeartbeatInterval controls periodic SSE keepalive comment cadence.
 	DefaultSSEHeartbeatInterval = 25 * time.Second
+	// DefaultSSEFrameWriteTimeout bounds a single SSE frame write and flush so stalled TCP readers exit promptly.
+	DefaultSSEFrameWriteTimeout = 2 * time.Second
 	// DefaultSSERetryMS is advertised to browsers via the initial SSE retry directive.
 	DefaultSSERetryMS = 3000
 	// DefaultSSERetryAfterSec is returned in Retry-After when the SSE client cap is reached.
@@ -46,6 +48,7 @@ type SSEHubConfig struct {
 	MaxClients        int
 	ClientBuffer      int
 	HeartbeatInterval time.Duration
+	FrameWriteTimeout time.Duration
 	RetryMS           int
 	Now               func() time.Time
 }
@@ -71,6 +74,7 @@ type SSEHub struct {
 	maxClients        int
 	clientBuffer      int
 	heartbeatInterval time.Duration
+	frameWriteTimeout time.Duration
 	retryMS           int
 	now               func() time.Time
 
@@ -92,6 +96,9 @@ func NewSSEHub(cfg SSEHubConfig) *SSEHub {
 	if cfg.HeartbeatInterval <= 0 {
 		cfg.HeartbeatInterval = DefaultSSEHeartbeatInterval
 	}
+	if cfg.FrameWriteTimeout <= 0 {
+		cfg.FrameWriteTimeout = DefaultSSEFrameWriteTimeout
+	}
 	if cfg.RetryMS <= 0 {
 		cfg.RetryMS = DefaultSSERetryMS
 	}
@@ -103,6 +110,7 @@ func NewSSEHub(cfg SSEHubConfig) *SSEHub {
 		maxClients:        cfg.MaxClients,
 		clientBuffer:      cfg.ClientBuffer,
 		heartbeatInterval: cfg.HeartbeatInterval,
+		frameWriteTimeout: cfg.FrameWriteTimeout,
 		retryMS:           cfg.RetryMS,
 		now:               nowFn,
 		clients:           make(map[*SSEClient]struct{}),
@@ -169,6 +177,14 @@ func (h *SSEHub) HeartbeatInterval() time.Duration {
 		return DefaultSSEHeartbeatInterval
 	}
 	return h.heartbeatInterval
+}
+
+// FrameWriteTimeout returns the bounded per-frame write/flush deadline for SSE streams.
+func (h *SSEHub) FrameWriteTimeout() time.Duration {
+	if h == nil || h.frameWriteTimeout <= 0 {
+		return DefaultSSEFrameWriteTimeout
+	}
+	return h.frameWriteTimeout
 }
 
 // RetryMS returns the configured browser reconnect delay in milliseconds.
@@ -243,9 +259,11 @@ func (h *SSEHub) PublishMetricTick(ev SSEMetricTickEvent) {
 	} else {
 		nodes := make([]NodeMetricSummaryDTO, len(ev.Nodes))
 		for i, n := range ev.Nodes {
+			n.Name = SanitizeSSEText(n.Name, defaultSanitizedSSERunes)
 			n.CPUPct = FiniteOrZero(n.CPUPct)
 			n.DiskUsedPct = FiniteOrZero(n.DiskUsedPct)
 			n.Load1 = FiniteOrZero(n.Load1)
+			n.LastXrayVersion = SanitizeSSEText(n.LastXrayVersion, defaultSanitizedSSERunes)
 			n.LastError = SanitizeSSEText(n.LastError, defaultSanitizedSSERunes)
 			nodes[i] = n
 		}
@@ -256,15 +274,29 @@ func (h *SSEHub) PublishMetricTick(ev SSEMetricTickEvent) {
 
 // PublishNodeStatus emits a sanitized node_status event.
 func (h *SSEHub) PublishNodeStatus(ev SSENodeStatusEvent) {
+	ev.Name = SanitizeSSEText(ev.Name, defaultSanitizedSSERunes)
+	ev.LastXrayVersion = SanitizeSSEText(ev.LastXrayVersion, defaultSanitizedSSERunes)
 	ev.LastError = SanitizeSSEText(ev.LastError, defaultSanitizedSSERunes)
 	h.Publish(SSEEventNodeStatus, ev)
 }
 
 // PublishAlertTransition emits a sanitized alert_transition event.
 func (h *SSEHub) PublishAlertTransition(ev SSEAlertTransitionEvent) {
-	if ev.Event.Meta == nil {
-		ev.Event.Meta = map[string]string{}
+	sanitizedMeta := make(map[string]string, len(ev.Event.Meta))
+	for k, v := range ev.Event.Meta {
+		cleanKey := SanitizeSSEText(k, maxSecurityMetaKeyLen)
+		if cleanKey == "" {
+			continue
+		}
+		if isForbiddenMetaKey(k) || isForbiddenMetaKey(cleanKey) {
+			sanitizedMeta[cleanKey] = "[redacted]"
+			continue
+		}
+		sanitizedMeta[cleanKey] = SanitizeSSEText(v, maxSecurityMetaValueRunes)
 	}
+	ev.Event.Meta = sanitizedMeta
+	ev.Event.RuleName = SanitizeSSEText(ev.Event.RuleName, defaultSanitizedSSERunes)
+	ev.Event.NodeName = SanitizeSSEText(ev.Event.NodeName, defaultSanitizedSSERunes)
 	ev.Event.Value = FiniteOrZero(ev.Event.Value)
 	ev.Event.Message = SanitizeSSEText(ev.Event.Message, 512)
 	h.Publish(SSEEventAlertTransition, ev)

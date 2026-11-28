@@ -3,6 +3,7 @@ package metrics
 import (
 	"context"
 	"errors"
+	"math"
 	"runtime"
 	"sync"
 	"sync/atomic"
@@ -559,4 +560,94 @@ func TestCollectorOnCycleCompleteReceivesSnapshotsAndTransitions(t *testing.T) {
 	_, err = col.CollectOnce(canceledCtx)
 	require.ErrorIs(t, err, context.Canceled)
 	assert.Len(t, cycles, 1)
+}
+
+func TestCollectorCollectOnceSanitizesNaNInfAndSecretErrors(t *testing.T) {
+	t.Parallel()
+
+	now := time.Date(2026, 11, 28, 22, 30, 0, 0, time.UTC)
+	alertStore := newMemAlertStore(AlertRule{
+		ID:        1,
+		Name:      "High CPU",
+		Metric:    MetricCPUPct,
+		Operator:  OpGT,
+		Threshold: 50,
+		Severity:  SeverityWarning,
+		Enabled:   true,
+	})
+	notifier := &recordingNotifier{}
+	engine, err := NewAlertEngine(alertStore, notifier, WithClock(func() time.Time { return now }))
+	require.NoError(t, err)
+
+	var secretMode atomic.Int32
+	fetcher := &fakeFetcher{
+		nodes: []NodeTarget{
+			{ID: 1, Name: "nan-node", Enabled: true},
+			{ID: 2, Name: "err-node", Enabled: true},
+		},
+		fetchFn: func(_ context.Context, node NodeTarget) (NodeSnapshot, error) {
+			if node.ID == 1 {
+				nan := math.NaN()
+				return NodeSnapshot{
+					NodeID:         node.ID,
+					NodeName:       node.Name,
+					Timestamp:      now.Unix(),
+					Reachable:      true,
+					XrayUp:         true,
+					TransitOK:      true,
+					IPHealthy:      true,
+					CPUPct:         math.NaN(),
+					DiskUsedPct:    math.Inf(1),
+					Load1:          math.Inf(-1),
+					CertExpiryDays: &nan,
+				}, nil
+			}
+			switch secretMode.Load() {
+			case 0:
+				return NodeSnapshot{}, errors.New("rpc error: code = Unauthenticated desc = Bearer secret-grpc-token")
+			case 1:
+				return NodeSnapshot{}, errors.New("tls: -----BEGIN PRIVATE KEY-----\nsecret-pem-body")
+			default:
+				return NodeSnapshot{}, errors.New("rpc error: Bearer\nsplit-secret-token")
+			}
+		},
+	}
+
+	samples := &memSampleStore{}
+	col, err := NewCollector(
+		CollectorConfig{
+			PollInterval: 15 * time.Second,
+			NodeTimeout:  2 * time.Second,
+			Clock:        func() time.Time { return now },
+		},
+		fetcher, samples, nil, engine,
+	)
+	require.NoError(t, err)
+
+	for mode := int32(0); mode < 3; mode++ {
+		secretMode.Store(mode)
+		snaps, collectErr := col.CollectOnce(context.Background())
+		require.Error(t, collectErr)
+		require.Len(t, snaps, 2)
+		assert.Equal(t, "[redacted]", snaps[1].Error)
+		for _, sub := range []string{"secret-grpc-token", "secret-pem-body", "split-secret-token", "PRIVATE KEY"} {
+			assert.NotContains(t, snaps[1].Error, sub)
+		}
+	}
+
+	allSamples := samples.Samples()
+	require.GreaterOrEqual(t, len(allSamples), 1)
+	var node1Samples []Sample
+	for _, sm := range allSamples {
+		if sm.NodeID == 1 {
+			node1Samples = append(node1Samples, sm)
+		}
+	}
+	require.Len(t, node1Samples, 3)
+	for _, sm := range node1Samples {
+		assert.Zero(t, sm.CPUPct)
+		assert.Zero(t, sm.DiskUsedPct)
+		assert.Zero(t, sm.Load1)
+	}
+	assert.Empty(t, notifier.Events(), "NaN/Inf metrics must not trigger threshold alerts")
 }

@@ -4450,7 +4450,14 @@ func TestSecurityWebhookEndpointAuthSanitizationRateLimitAndMutes(t *testing.T) 
 		`{"event_type":"ssh_login"}`,
 		`{"event_type":"ssh_login","host":"edge-sec\nInjected: true"}`,
 		`{"event_type":"ssh_login","node":"edge-sec\r"}`,
+		`{"event_type":"ssh_login","host":"Bearer secret-host-token"}`,
+		`{"event_type":"ssh_login","host":"api_key=host-key"}`,
+		`{"event_type":"ssh_login","node":"Bearer secret-node-token"}`,
+		`{"event_type":"ssh_login","node":"https://user:pass@example.com/hook"}`,
 		`{"event_type":"ssh_login","host":"edge-sec","username":"ops\x00"}`,
+		`{"event_type":"ssh_login","host":"edge-sec","username":"Bearer secret-user-token"}`,
+		`{"event_type":"ssh_login","host":"edge-sec","username":"password=hunter2"}`,
+		`{"event_type":"ssh_login","host":"edge-sec","username":"Bearer%20encoded-secret"}`,
 		`{"event_type":"ssh_login","host":"edge-sec","remote_ip":"not-an-ip"}`,
 		`{"event_type":"ssh_login","host":"edge-sec","remote_ip":"fe80::1%eth0"}`,
 		`{"event_type":"ssh_login","host":"edge-sec","severity":"fatal"}`,
@@ -4528,6 +4535,12 @@ func TestSecurityWebhookEndpointAuthSanitizationRateLimitAndMutes(t *testing.T) 
 	assertNoSecretLeak(t, "webhook audit", auditRec.Body.String(), webhookSecret)
 	assert.Contains(t, auditRec.Body.String(), "security.webhook.event")
 	assert.Contains(t, auditRec.Body.String(), "webhook:security")
+
+	// Message containing secret-like content remains accepted (202) and is redacted when broadcast via SSE.
+	msgRec := postWebhook("192.0.2.101:5000", []byte(`{"event_type":"v1:ssh_login","host":"edge-sec","message":"Bearer msg-secret"}`), map[string]string{
+		"Authorization": "Bearer " + webhookSecret,
+	})
+	require.Equal(t, http.StatusAccepted, msgRec.Code, msgRec.Body.String())
 }
 
 func ptrTime(t time.Time) *time.Time {

@@ -1,6 +1,7 @@
 package server
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -8,6 +9,7 @@ import (
 	"go/parser"
 	"go/token"
 	"io"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -33,6 +35,7 @@ import (
 	"github.com/prorok210/waygate/internal/proto"
 	"github.com/prorok210/waygate/internal/store"
 	"github.com/prorok210/waygate/internal/upstream"
+	"github.com/prorok210/waygate/internal/xray"
 )
 
 var registerOpenAPIBodyDecodersOnce sync.Once
@@ -1551,4 +1554,227 @@ func testOpenAPIGatewaysAndChains(t *testing.T, h *contractHarness) {
 		}).Once()
 	h.do(env, http.MethodDelete, "/api/v1/gateways/"+strconv.FormatInt(gwPoly1.ID, 10), nil, sess, http.StatusConflict)
 	_ = ctx
+}
+
+var sseEventOpenAPISchemas = map[string]string{
+	SSEEventMetricTick:      "SSEMetricTickEvent",
+	SSEEventNodeStatus:      "SSENodeStatusEvent",
+	SSEEventAlertTransition: "SSEAlertTransitionEvent",
+}
+
+func validateOpenAPISchemaJSON(t *testing.T, doc *openapi3.T, schemaName string, rawJSON []byte) {
+	t.Helper()
+	require.NotNil(t, doc)
+	require.NotNil(t, doc.Components)
+	schemaRef, ok := doc.Components.Schemas[schemaName]
+	require.True(t, ok, "OpenAPI schema %q not found in components.schemas", schemaName)
+	require.NotNil(t, schemaRef)
+	require.NotNil(t, schemaRef.Value, "OpenAPI schema %q has nil Value", schemaName)
+
+	var decoded any
+	dec := json.NewDecoder(bytes.NewReader(rawJSON))
+	dec.UseNumber()
+	require.NoError(t, dec.Decode(&decoded), "decode JSON for OpenAPI schema %q: %s", schemaName, string(rawJSON))
+	var trailing any
+	require.ErrorIs(t, dec.Decode(&trailing), io.EOF, "unexpected trailing JSON data for schema %q", schemaName)
+
+	require.NoError(
+		t,
+		schemaRef.Value.VisitJSON(decoded, openapi3.VisitAsResponse(), openapi3.MultiErrors()),
+		"SSE JSON payload does not match OpenAPI schema %q: %s",
+		schemaName,
+		string(rawJSON),
+	)
+}
+
+func TestOpenAPISSEEventPayloadsMatchSchemas(t *testing.T) {
+	t.Parallel()
+
+	doc := loadAndValidateOpenAPISpec(t)
+
+	const webhookSecret = "openapi-sse-webhook-secret"
+	hub := NewSSEHub(SSEHubConfig{
+		MaxClients:        4,
+		ClientBuffer:      16,
+		HeartbeatInterval: time.Second,
+	})
+	mockNodes := NewMockNodeController(t)
+	mockNotifier := NewMockAlertNotifier(t)
+	mockNotifier.EXPECT().SendAlert(mock.Anything, mock.Anything).Return(nil).Once()
+
+	whCfg := config.SecurityWebhookConfig{
+		Enabled:         true,
+		RateLimitPerMin: 30,
+	}
+	whCfg.SetSecret(webhookSecret)
+
+	env := newTestEnv(t, func(cfg *Config) {
+		cfg.SSEHub = hub
+		cfg.Nodes = mockNodes
+		cfg.AlertNotifier = mockNotifier
+		cfg.SecurityWebhook = whCfg
+	})
+	sess := env.fastLogin(t)
+
+	ts := httptest.NewServer(env.srv)
+	defer ts.Close()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, ts.URL+"/api/v1/events/stream", nil)
+	require.NoError(t, err)
+	for _, c := range sess.cookies {
+		req.AddCookie(c)
+	}
+	resp, err := (&http.Client{}).Do(req)
+	require.NoError(t, err)
+	defer func() { _ = resp.Body.Close() }()
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+
+	reader := bufio.NewReader(resp.Body)
+	readUntilLine(t, reader, ": connected")
+
+	assertLiveFrameMatchesOpenAPI := func(expectedEvent string) {
+		t.Helper()
+		fr := readNextSSEFrame(t, reader)
+		assert.Equal(t, expectedEvent, fr.Event)
+		schemaName, known := sseEventOpenAPISchemas[fr.Event]
+		require.True(t, known, "unexpected SSE event %q", fr.Event)
+		validateOpenAPISchemaJSON(t, doc, schemaName, []byte(fr.Data))
+	}
+
+	// 1. node_status: created (last_seen_at == nil), updated via PATCH, updated with last_seen_at != nil, deleted.
+	kp, err := xray.GenerateRealityKeypair()
+	require.NoError(t, err)
+	createRec := env.doReq(http.MethodPost, "/api/v1/nodes", map[string]any{
+		"name":                "openapi-sse-node",
+		"agent_addr":          "10.250.0.51:9223",
+		"public_ipv4":         "198.51.100.51",
+		"reality_sni":         "www.example.com",
+		"reality_dest":        "www.example.com:443",
+		"reality_private_key": kp.PrivateKey,
+		"reality_public_key":  kp.PublicKey,
+		"reality_short_id":    kp.ShortID,
+	}, sess)
+	require.Equal(t, http.StatusCreated, createRec.Code)
+	var created NodeDTO
+	require.NoError(t, json.Unmarshal(createRec.Body.Bytes(), &created))
+	nodeIDStr := strconv.FormatInt(created.ID, 10)
+	assertLiveFrameMatchesOpenAPI(SSEEventNodeStatus)
+
+	patchRec := env.doReq(http.MethodPatch, "/api/v1/nodes/"+nodeIDStr, map[string]any{"enabled": false}, sess)
+	require.Equal(t, http.StatusOK, patchRec.Code)
+	assertLiveFrameMatchesOpenAPI(SSEEventNodeStatus)
+
+	seenAt := time.Date(2026, 11, 28, 22, 45, 0, 0, time.UTC)
+	hub.PublishNodeStatus(SSENodeStatusEvent{
+		TS:              1700000800,
+		Action:          "updated",
+		NodeID:          created.ID,
+		Name:            created.Name,
+		Enabled:         true,
+		XrayUp:          true,
+		LastSeenAt:      &seenAt,
+		LastXrayVersion: "25.3.6",
+		LastError:       "",
+	})
+	assertLiveFrameMatchesOpenAPI(SSEEventNodeStatus)
+
+	// 2. metric_tick: empty nodes slice + populated nodes (nullable last_seen_at, NaN sanitized).
+	hub.PublishMetricTick(SSEMetricTickEvent{
+		TS:                1700000801,
+		ActiveAlertsCount: 0,
+		Nodes:             nil,
+	})
+	assertLiveFrameMatchesOpenAPI(SSEEventMetricTick)
+
+	hub.PublishMetricTick(SSEMetricTickEvent{
+		TS:                1700000802,
+		ActiveAlertsCount: 1,
+		Nodes: []NodeMetricSummaryDTO{
+			{
+				NodeID:          created.ID,
+				Name:            created.Name,
+				Enabled:         true,
+				XrayUp:          true,
+				ActiveUsers:     3,
+				CPUPct:          math.NaN(),
+				MemUsedBytes:    256 << 20,
+				MemTotalBytes:   1024 << 20,
+				NetRxBps:        1024,
+				NetTxBps:        2048,
+				DiskUsedPct:     12.5,
+				Load1:           0.3,
+				LastSeenAt:      &seenAt,
+				LastXrayVersion: "25.3.6",
+				LastError:       "",
+			},
+			{
+				NodeID:          created.ID + 1,
+				Name:            "openapi-sse-node-offline",
+				Enabled:         true,
+				XrayUp:          false,
+				LastSeenAt:      nil,
+				LastXrayVersion: "",
+				LastError:       "dial timeout",
+			},
+		},
+	})
+	assertLiveFrameMatchesOpenAPI(SSEEventMetricTick)
+
+	// 3. alert_transition: webhook (source="webhook", rule_id=null, resolved_at!=nil) + rule (source="rule", rule_id!=null, resolved_at=null).
+	whRec := env.doReqWithHeaders(http.MethodPost, "/api/v1/alerts/webhook/security", map[string]any{
+		"event_type": "ssh_login",
+		"node":       created.Name,
+		"username":   "ops",
+		"remote_ip":  "198.51.100.52",
+		"severity":   "warning",
+		"message":    "SSH login from 198.51.100.52",
+	}, nil, map[string]string{
+		"Authorization": "Bearer " + webhookSecret,
+	})
+	require.Equal(t, http.StatusAccepted, whRec.Code)
+	assertLiveFrameMatchesOpenAPI(SSEEventAlertTransition)
+
+	ruleID := int64(7)
+	nodeID := created.ID
+	hub.PublishAlertTransition(SSEAlertTransitionEvent{
+		TS:                1700000803,
+		ActiveAlertsCount: 1,
+		Event: AlertEventDTO{
+			ID:         99,
+			RuleID:     &ruleID,
+			RuleName:   "Node Down",
+			NodeID:     &nodeID,
+			NodeName:   created.Name,
+			Source:     store.AlertSourceRule,
+			State:      metrics.AlertStateFiring,
+			Severity:   metrics.SeverityCritical,
+			Value:      1,
+			Message:    "node unreachable",
+			Meta:       map[string]string{},
+			FiredAt:    seenAt,
+			ResolvedAt: nil,
+		},
+	})
+	assertLiveFrameMatchesOpenAPI(SSEEventAlertTransition)
+
+	delRec := env.doReq(http.MethodDelete, "/api/v1/nodes/"+nodeIDStr, nil, sess)
+	require.Equal(t, http.StatusOK, delRec.Code)
+	assertLiveFrameMatchesOpenAPI(SSEEventNodeStatus)
+
+	// 4. Negative sanity check: ensure VisitJSON actively rejects missing required fields and invalid date-time formats.
+	tickSchema := doc.Components.Schemas["SSEMetricTickEvent"].Value
+	var badMissingRequired any
+	decBad1 := json.NewDecoder(strings.NewReader(`{"ts": 1700000000}`))
+	decBad1.UseNumber()
+	require.NoError(t, decBad1.Decode(&badMissingRequired))
+	require.Error(t, tickSchema.VisitJSON(badMissingRequired, openapi3.VisitAsResponse(), openapi3.MultiErrors()))
+
+	statusSchema := doc.Components.Schemas["SSENodeStatusEvent"].Value
+	var badDateTime any
+	decBad2 := json.NewDecoder(strings.NewReader(`{"ts":1700000000,"action":"updated","node_id":1,"name":"n1","enabled":true,"xray_up":true,"last_seen_at":"not-a-timestamp","last_xray_version":"1.0","last_error":""}`))
+	decBad2.UseNumber()
+	require.NoError(t, decBad2.Decode(&badDateTime))
+	require.Error(t, statusSchema.VisitJSON(badDateTime, openapi3.VisitAsResponse(), openapi3.MultiErrors()))
 }
