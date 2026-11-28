@@ -29,8 +29,10 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/prorok210/waygate/internal/auth"
+	"github.com/prorok210/waygate/internal/config"
 	"github.com/prorok210/waygate/internal/crypto"
 	"github.com/prorok210/waygate/internal/ipmgmt"
+	"github.com/prorok210/waygate/internal/metrics"
 	"github.com/prorok210/waygate/internal/store"
 	"github.com/prorok210/waygate/internal/sub"
 	"github.com/prorok210/waygate/internal/upstream"
@@ -4052,4 +4054,478 @@ func TestGatewaysVMessSkipCertVerifyValidation(t *testing.T) {
 	assert.Equal(t, "tls", summary.Security)
 	assert.Equal(t, "tcp", summary.Transport)
 	assert.Equal(t, "node.example.com", summary.SNI)
+}
+
+func TestAlertRulesBuiltinProtectionAndEventsFiltering(t *testing.T) {
+	env := newTestEnv(t)
+	sess := env.fastLogin(t)
+	ctx := context.Background()
+
+	node := &store.Node{
+		Name:       "edge-alerts",
+		AgentAddr:  "10.250.0.40:9223",
+		PublicIPv4: "198.51.100.40",
+		Enabled:    true,
+	}
+	require.NoError(t, env.st.CreateNode(ctx, node))
+
+	// 1. Seeded built-in rules expose is_builtin=true and non-nil builtin_key; custom rule has false/nil.
+	listRec := env.doReq(http.MethodGet, "/api/v1/alerts/rules", nil, sess)
+	require.Equal(t, http.StatusOK, listRec.Code)
+	var rulesList struct {
+		Items []AlertRuleDTO `json:"items"`
+	}
+	require.NoError(t, json.Unmarshal(listRec.Body.Bytes(), &rulesList))
+	require.Len(t, rulesList.Items, 7)
+
+	builtin := rulesList.Items[0]
+	assert.True(t, builtin.IsBuiltin)
+	require.NotNil(t, builtin.BuiltinKey)
+	assert.NotEmpty(t, *builtin.BuiltinKey)
+
+	// 2. PATCH built-in rule toggles enabled and preserves is_builtin + builtin_key.
+	patchRec := env.doReq(http.MethodPatch, "/api/v1/alerts/rules/"+strconv.FormatInt(builtin.ID, 10), map[string]any{
+		"enabled": false,
+	}, sess)
+	require.Equal(t, http.StatusOK, patchRec.Code, patchRec.Body.String())
+	var patchedBuiltin AlertRuleDTO
+	require.NoError(t, json.Unmarshal(patchRec.Body.Bytes(), &patchedBuiltin))
+	assert.False(t, patchedBuiltin.Enabled)
+	assert.True(t, patchedBuiltin.IsBuiltin)
+	require.NotNil(t, patchedBuiltin.BuiltinKey)
+	assert.Equal(t, *builtin.BuiltinKey, *patchedBuiltin.BuiltinKey)
+
+	// 3. DELETE built-in rule returns 409 Conflict.
+	delRec := env.doReq(http.MethodDelete, "/api/v1/alerts/rules/"+strconv.FormatInt(builtin.ID, 10), nil, sess)
+	require.Equal(t, http.StatusConflict, delRec.Code, delRec.Body.String())
+	var errEnv ErrorEnvelope
+	require.NoError(t, json.Unmarshal(delRec.Body.Bytes(), &errEnv))
+	assert.Equal(t, "conflict", errEnv.Code)
+
+	// 4. PATCH muted_until: null clears rule-wide alert_mutes as well.
+	require.NoError(t, env.st.CreateAlertMute(ctx, &store.AlertMute{
+		RuleID:     &builtin.ID,
+		Mode:       store.AlertMuteModeDuration,
+		MutedUntil: ptrTime(env.currentTime().Add(time.Hour)),
+		Reason:     "legacy clear test",
+		CreatedBy:  "admin",
+	}))
+	unmuteRec := env.doReq(http.MethodPatch, "/api/v1/alerts/rules/"+strconv.FormatInt(builtin.ID, 10), map[string]any{
+		"muted_until": nil,
+	}, sess)
+	require.Equal(t, http.StatusOK, unmuteRec.Code, unmuteRec.Body.String())
+	mutesLeft, err := env.st.ListAlertMutes(ctx, true, env.currentTime())
+	require.NoError(t, err)
+	assert.Empty(t, mutesLeft)
+
+	// 5. Custom rule has is_builtin=false and builtin_key=nil.
+	customRec := env.doReq(http.MethodPost, "/api/v1/alerts/rules", map[string]any{
+		"name":         "Custom Rule",
+		"metric":       "cpu_pct",
+		"operator":     ">",
+		"threshold":    75,
+		"duration_sec": 0,
+		"severity":     "warning",
+	}, sess)
+	require.Equal(t, http.StatusCreated, customRec.Code)
+	var customRule AlertRuleDTO
+	require.NoError(t, json.Unmarshal(customRec.Body.Bytes(), &customRule))
+	assert.False(t, customRule.IsBuiltin)
+	assert.Nil(t, customRule.BuiltinKey)
+
+	// 6. Seed 1 rule firing event and 1 webhook event -> verify source filtering, rule_id=null, meta, and metrics/summary count.
+	now := env.currentTime()
+	require.NoError(t, env.st.CreateAlertEvent(ctx, &store.AlertEvent{
+		RuleID:   customRule.ID,
+		NodeID:   &node.ID,
+		Source:   store.AlertSourceRule,
+		RuleName: customRule.Name,
+		Severity: customRule.Severity,
+		State:    metrics.AlertStateFiring,
+		Value:    88.0,
+		Message:  "cpu > 75",
+		FiredAt:  now,
+	}))
+	require.NoError(t, env.st.CreateAlertEvent(ctx, &store.AlertEvent{
+		RuleID:     0,
+		NodeID:     &node.ID,
+		Source:     store.AlertSourceWebhook,
+		RuleName:   "security:ssh_login",
+		Severity:   metrics.SeverityWarning,
+		State:      metrics.AlertStateResolved,
+		Value:      1,
+		Message:    "ssh login",
+		MetaJSON:   `{"event_type":"ssh_login","remote_ip":"198.51.100.42"}`,
+		FiredAt:    now,
+		ResolvedAt: &now,
+	}))
+
+	// Invalid source -> 400.
+	require.Equal(t, http.StatusBadRequest, env.doReq(http.MethodGet, "/api/v1/alerts/events?source=unknown", nil, sess).Code)
+
+	// Webhook filter returns rule_id: null and non-nil meta map.
+	whEventsRec := env.doReq(http.MethodGet, "/api/v1/alerts/events?source=webhook", nil, sess)
+	require.Equal(t, http.StatusOK, whEventsRec.Code)
+	assert.Contains(t, whEventsRec.Body.String(), `"rule_id":null`)
+	var whList struct {
+		Items []AlertEventDTO `json:"items"`
+	}
+	require.NoError(t, json.Unmarshal(whEventsRec.Body.Bytes(), &whList))
+	require.Len(t, whList.Items, 1)
+	assert.Nil(t, whList.Items[0].RuleID)
+	assert.Equal(t, store.AlertSourceWebhook, whList.Items[0].Source)
+	assert.Equal(t, "198.51.100.42", whList.Items[0].Meta["remote_ip"])
+
+	// Rule filter excludes webhook events; metrics/summary counts only firing rule events.
+	ruleEventsRec := env.doReq(http.MethodGet, "/api/v1/alerts/events?source=rule", nil, sess)
+	require.Equal(t, http.StatusOK, ruleEventsRec.Code)
+	var ruleEventsList struct {
+		Items []AlertEventDTO `json:"items"`
+	}
+	require.NoError(t, json.Unmarshal(ruleEventsRec.Body.Bytes(), &ruleEventsList))
+	require.Len(t, ruleEventsList.Items, 1)
+	require.NotNil(t, ruleEventsList.Items[0].RuleID)
+	assert.Equal(t, customRule.ID, *ruleEventsList.Items[0].RuleID)
+	assert.NotNil(t, ruleEventsList.Items[0].Meta)
+
+	sumRec := env.doReq(http.MethodGet, "/api/v1/metrics/summary", nil, sess)
+	require.Equal(t, http.StatusOK, sumRec.Code)
+	var sum MetricsSummaryResponse
+	require.NoError(t, json.Unmarshal(sumRec.Body.Bytes(), &sum))
+	assert.Equal(t, 1, sum.ActiveAlertsCount)
+}
+
+func TestAlertMutesEndpointsLifecycleAndValidation(t *testing.T) {
+	env := newTestEnv(t)
+	sess := env.fastLogin(t)
+	ctx := context.Background()
+
+	node := &store.Node{
+		Name:       "edge-mute",
+		AgentAddr:  "10.250.0.41:9223",
+		PublicIPv4: "198.51.100.41",
+		Enabled:    true,
+	}
+	require.NoError(t, env.st.CreateNode(ctx, node))
+
+	rules, err := env.st.ListAlertRules(ctx, false)
+	require.NoError(t, err)
+	require.NotEmpty(t, rules)
+	rule := rules[0]
+
+	// Auth & CSRF guards.
+	require.Equal(t, http.StatusUnauthorized, env.doReq(http.MethodGet, "/api/v1/alerts/mutes", nil, nil).Code)
+	require.Equal(t, http.StatusUnauthorized, env.doReq(http.MethodPost, "/api/v1/alerts/mutes", map[string]any{"rule_id": rule.ID, "preset": "15m"}, nil).Code)
+	require.Equal(t, http.StatusForbidden, env.doReqWithHeaders(http.MethodPost, "/api/v1/alerts/mutes", map[string]any{"rule_id": rule.ID, "preset": "15m"}, sess, map[string]string{
+		auth.CSRFHeaderName: "wrong-csrf",
+	}).Code)
+
+	// Invalid payloads -> 400.
+	invalidPayloads := []map[string]any{
+		{"preset": "15m"}, // neither rule_id nor node_id
+		{"rule_id": 0, "preset": "15m"},
+		{"node_id": -1, "preset": "15m"},
+		{"rule_id": rule.ID, "preset": "5m"},
+		{"rule_id": rule.ID, "preset": "1h", "duration_sec": 60},
+		{"rule_id": rule.ID, "preset": "until_resolved", "until": env.currentTime().Add(time.Hour).Format(time.RFC3339)},
+		{"rule_id": rule.ID, "preset": "custom"},
+		{"rule_id": rule.ID, "preset": "custom", "duration_sec": 60, "until": env.currentTime().Add(time.Hour).Format(time.RFC3339)},
+		{"rule_id": rule.ID, "preset": "custom", "duration_sec": 0},
+		{"rule_id": rule.ID, "preset": "custom", "duration_sec": 2592001},
+		{"rule_id": rule.ID, "preset": "custom", "until": env.currentTime().Add(-time.Minute).Format(time.RFC3339)},
+		{"rule_id": rule.ID, "preset": "custom", "until": env.currentTime().Add(31 * 24 * time.Hour).Format(time.RFC3339)},
+		{"rule_id": rule.ID, "preset": "15m", "reason": "bad\nreason"},
+		{"rule_id": rule.ID, "preset": "15m", "reason": strings.Repeat("a", 257)},
+		{"rule_id": rule.ID, "preset": "15m", "unknown_field": true},
+	}
+	for i, payload := range invalidPayloads {
+		rec := env.doReq(http.MethodPost, "/api/v1/alerts/mutes", payload, sess)
+		assert.Equal(t, http.StatusBadRequest, rec.Code, "case %d (%v) should return 400, got %d: %s", i, payload, rec.Code, rec.Body.String())
+	}
+
+	// Missing rule/node -> 404.
+	require.Equal(t, http.StatusNotFound, env.doReq(http.MethodPost, "/api/v1/alerts/mutes", map[string]any{"rule_id": 999999, "preset": "15m"}, sess).Code)
+	require.Equal(t, http.StatusNotFound, env.doReq(http.MethodPost, "/api/v1/alerts/mutes", map[string]any{"node_id": 999999, "preset": "15m"}, sess).Code)
+
+	// Create fixed presets, until_resolved, and custom presets.
+	for _, preset := range []string{"15m", "1h", "8h", "24h"} {
+		rec := env.doReq(http.MethodPost, "/api/v1/alerts/mutes", map[string]any{
+			"rule_id": rule.ID,
+			"node_id": node.ID,
+			"preset":  preset,
+			"reason":  "maintenance " + preset,
+		}, sess)
+		require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
+		var dto AlertMuteDTO
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &dto))
+		assert.Equal(t, store.AlertMuteModeDuration, dto.Mode)
+		assert.Equal(t, rule.Name, dto.RuleName)
+		assert.Equal(t, node.Name, dto.NodeName)
+		require.NotNil(t, dto.MutedUntil)
+	}
+
+	untilResolvedRec := env.doReq(http.MethodPost, "/api/v1/alerts/mutes", map[string]any{
+		"node_id": node.ID,
+		"preset":  "until_resolved",
+		"reason":  "waiting on kernel patch",
+	}, sess)
+	require.Equal(t, http.StatusCreated, untilResolvedRec.Code)
+	var urDTO AlertMuteDTO
+	require.NoError(t, json.Unmarshal(untilResolvedRec.Body.Bytes(), &urDTO))
+	assert.Equal(t, store.AlertMuteModeUntilResolved, urDTO.Mode)
+	assert.Nil(t, urDTO.MutedUntil)
+
+	customDurRec := env.doReq(http.MethodPost, "/api/v1/alerts/mutes", map[string]any{
+		"rule_id":      rule.ID,
+		"preset":       "custom",
+		"duration_sec": 300,
+	}, sess)
+	require.Equal(t, http.StatusCreated, customDurRec.Code)
+	var customDurDTO AlertMuteDTO
+	require.NoError(t, json.Unmarshal(customDurRec.Body.Bytes(), &customDurDTO))
+
+	// Also set legacy alert_rules.muted_until and verify deleting the last rule-wide mute clears it.
+	legacyUntil := env.currentTime().Add(2 * time.Hour)
+	require.NoError(t, env.st.SetAlertRuleMute(ctx, rule.ID, &legacyUntil))
+
+	customUntilRec := env.doReq(http.MethodPost, "/api/v1/alerts/mutes", map[string]any{
+		"rule_id": rule.ID,
+		"preset":  "custom",
+		"until":   env.currentTime().Add(2 * time.Hour).Format(time.RFC3339),
+	}, sess)
+	require.Equal(t, http.StatusCreated, customUntilRec.Code)
+	var customUntilDTO AlertMuteDTO
+	require.NoError(t, json.Unmarshal(customUntilRec.Body.Bytes(), &customUntilDTO))
+
+	// Delete one rule-wide mute while another remains active -> legacy muted_until stays set.
+	require.Equal(t, http.StatusOK, env.doReq(http.MethodDelete, "/api/v1/alerts/mutes/"+strconv.FormatInt(customDurDTO.ID, 10), nil, sess).Code)
+	afterFirstDel, err := env.st.GetAlertRuleByID(ctx, rule.ID)
+	require.NoError(t, err)
+	assert.NotNil(t, afterFirstDel.MutedUntil)
+
+	// Delete the last remaining rule-wide mute -> legacy muted_until is cleared.
+	require.Equal(t, http.StatusOK, env.doReq(http.MethodDelete, "/api/v1/alerts/mutes/"+strconv.FormatInt(customUntilDTO.ID, 10), nil, sess).Code)
+	afterLastDel, err := env.st.GetAlertRuleByID(ctx, rule.ID)
+	require.NoError(t, err)
+	assert.Nil(t, afterLastDel.MutedUntil)
+
+	// Deleting missing mute -> 404.
+	require.Equal(t, http.StatusNotFound, env.doReq(http.MethodDelete, "/api/v1/alerts/mutes/999999", nil, sess).Code)
+
+	// Advance clock by 25h -> all duration mutes expire, only until_resolved remains in GET /api/v1/alerts/mutes.
+	env.advance(25 * time.Hour)
+	sess = env.fastLogin(t)
+	activeRec := env.doReq(http.MethodGet, "/api/v1/alerts/mutes", nil, sess)
+	require.Equal(t, http.StatusOK, activeRec.Code)
+	var activeList struct {
+		Items []AlertMuteDTO `json:"items"`
+	}
+	require.NoError(t, json.Unmarshal(activeRec.Body.Bytes(), &activeList))
+	require.Len(t, activeList.Items, 1)
+	assert.Equal(t, urDTO.ID, activeList.Items[0].ID)
+
+	// Audit log contains alert_mute.create and alert_mute.delete.
+	auditRec := env.doReq(http.MethodGet, "/api/v1/audit?limit=20", nil, sess)
+	require.Equal(t, http.StatusOK, auditRec.Code)
+	assert.Contains(t, auditRec.Body.String(), "alert_mute.create")
+	assert.Contains(t, auditRec.Body.String(), "alert_mute.delete")
+}
+
+func TestSecurityWebhookEndpointAuthSanitizationRateLimitAndMutes(t *testing.T) {
+	// 1. Disabled by default -> status shows enabled=false with zero secrets; POST returns 503.
+	disabledEnv := newTestEnv(t)
+	disabledSess := disabledEnv.fastLogin(t)
+	statusRec := disabledEnv.doReq(http.MethodGet, "/api/v1/alerts/webhook/security/status", nil, disabledSess)
+	require.Equal(t, http.StatusOK, statusRec.Code)
+	var disabledStatus SecurityWebhookStatusDTO
+	require.NoError(t, json.Unmarshal(statusRec.Body.Bytes(), &disabledStatus))
+	assert.False(t, disabledStatus.Enabled)
+	assert.Equal(t, "/api/v1/alerts/webhook/security", disabledStatus.EndpointPath)
+	assert.Equal(t, maxSecurityWebhookBodyBytes, disabledStatus.MaxBodyBytes)
+	assert.Equal(t, config.DefaultSecurityWebhookRateLimitPerMin, disabledStatus.RateLimitPerMin)
+
+	// Method check precedes disabled check (405 + Allow: POST).
+	getMethodRec := disabledEnv.doReq(http.MethodGet, "/api/v1/alerts/webhook/security", nil, nil)
+	require.Equal(t, http.StatusMethodNotAllowed, getMethodRec.Code)
+	assert.Equal(t, http.MethodPost, getMethodRec.Header().Get("Allow"))
+
+	disabledPostRec := disabledEnv.doReqWithHeaders(http.MethodPost, "/api/v1/alerts/webhook/security", map[string]any{
+		"event_type": "ssh_login",
+		"host":       "edge-1",
+	}, nil, map[string]string{
+		"Authorization": "Bearer any-token",
+	})
+	require.Equal(t, http.StatusServiceUnavailable, disabledPostRec.Code)
+
+	// 2. Enabled webhook with dedicated rate limit (2/min), constant-time auth, validation, mute & notifier.
+	const webhookSecret = "super-secret-webhook-token-123456"
+	mockNotifier := NewMockAlertNotifier(t)
+
+	whCfg := config.SecurityWebhookConfig{
+		Enabled:         true,
+		SecretFile:      "/etc/waygate/security-webhook.secret",
+		RateLimitPerMin: 2,
+	}
+	whCfg.SetSecret(webhookSecret)
+
+	env := newTestEnv(t, func(cfg *Config) {
+		cfg.AlertNotifier = mockNotifier
+		cfg.SecurityWebhook = whCfg
+	})
+	sess := env.fastLogin(t)
+	ctx := context.Background()
+
+	node := &store.Node{
+		Name:       "edge-sec",
+		AgentAddr:  "10.250.0.42:9223",
+		PublicIPv4: "198.51.100.42",
+		Enabled:    true,
+	}
+	require.NoError(t, env.st.CreateNode(ctx, node))
+
+	// Status leaks neither secret nor secret_file path.
+	enStatusRec := env.doReq(http.MethodGet, "/api/v1/alerts/webhook/security/status", nil, sess)
+	require.Equal(t, http.StatusOK, enStatusRec.Code)
+	assertNoSecretLeak(t, "webhook status", enStatusRec.Body.String(), webhookSecret, "/etc/waygate/security-webhook.secret")
+	var enStatus SecurityWebhookStatusDTO
+	require.NoError(t, json.Unmarshal(enStatusRec.Body.Bytes(), &enStatus))
+	assert.True(t, enStatus.Enabled)
+	assert.Equal(t, 2, enStatus.RateLimitPerMin)
+
+	// Helper for unauthenticated machine POST (no cookie, no CSRF, no Origin).
+	postWebhook := func(remoteAddr string, rawBody []byte, headers map[string]string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:8090/api/v1/alerts/webhook/security", bytes.NewReader(rawBody))
+		req.RemoteAddr = remoteAddr
+		req.Header.Set("Content-Type", "application/json")
+		for k, v := range headers {
+			if v == "" {
+				req.Header.Del(k)
+			} else {
+				req.Header.Set(k, v)
+			}
+		}
+		rec := httptest.NewRecorder()
+		env.srv.ServeHTTP(rec, req)
+		return rec
+	}
+
+	// Auth failure cases -> 401 (use distinct RFC 5737 source IPs so rate limiter isn't tripped yet).
+	validBody := []byte(`{"event_type":"ssh_login","host":"edge-sec.example.com","node":"edge-sec","username":"ops","remote_ip":"198.51.100.77","severity":"warning","message":"SSH login accepted","meta":{"service":"sshd"}}`)
+	authFailures := []map[string]string{
+		{},
+		{"Authorization": "Basic dXNlcjpwYXNz"},
+		{"Authorization": "Bearer "},
+		{"Authorization": "Bearer wrong-token"},
+		{"X-Waygate-Webhook-Token": "wrong-token"},
+		{"Authorization": "Bearer " + webhookSecret, "X-Waygate-Webhook-Token": "different"},
+	}
+	for i, hdrs := range authFailures {
+		rec := postWebhook("192.0.2."+strconv.Itoa(10+i)+":5000", validBody, hdrs)
+		assert.Equal(t, http.StatusUnauthorized, rec.Code, "auth failure case %d body=%s", i, rec.Body.String())
+		assertNoSecretLeak(t, "webhook auth failure", rec.Body.String(), webhookSecret)
+	}
+
+	// Non-JSON Content-Type -> 415.
+	ctRec := postWebhook("192.0.2.30:5000", validBody, map[string]string{
+		"Authorization": "Bearer " + webhookSecret,
+		"Content-Type":  "text/plain",
+	})
+	require.Equal(t, http.StatusUnsupportedMediaType, ctRec.Code)
+
+	// Oversized body (> 16 KiB) -> 413.
+	bigBody := []byte(`{"event_type":"ssh_login","host":"edge-sec","message":"` + strings.Repeat("x", maxSecurityWebhookBodyBytes+64) + `"}`)
+	bigRec := postWebhook("192.0.2.31:5000", bigBody, map[string]string{
+		"Authorization": "Bearer " + webhookSecret,
+	})
+	require.Equal(t, http.StatusRequestEntityTooLarge, bigRec.Code)
+
+	// Validation & sanitization failures -> 400.
+	badBodies := []string{
+		`{"event_type":"","host":"edge-sec"}`,
+		`{"event_type":"ssh login","host":"edge-sec"}`,
+		`{"event_type":"ssh_login"}`,
+		`{"event_type":"ssh_login","host":"edge-sec\nInjected: true"}`,
+		`{"event_type":"ssh_login","node":"edge-sec\r"}`,
+		`{"event_type":"ssh_login","host":"edge-sec","username":"ops\x00"}`,
+		`{"event_type":"ssh_login","host":"edge-sec","remote_ip":"not-an-ip"}`,
+		`{"event_type":"ssh_login","host":"edge-sec","remote_ip":"fe80::1%eth0"}`,
+		`{"event_type":"ssh_login","host":"edge-sec","severity":"fatal"}`,
+		`{"event_type":"ssh_login","host":"edge-sec","message":"` + strings.Repeat("m", 513) + `"}`,
+		`{"event_type":"ssh_login","host":"edge-sec","meta":{"token":"abc"}}`,
+		`{"event_type":"ssh_login","host":"edge-sec","meta":{"detail":"Bearer leak"}}`,
+		`{"event_type":"ssh_login","host":"edge-sec","meta":{"k":"bad\nval"}}`,
+		`{"event_type":"ssh_login","host":"edge-sec","extra_field":"nope"}`,
+	}
+	for i, b := range badBodies {
+		rec := postWebhook("192.0.2."+strconv.Itoa(40+i)+":5000", []byte(b), map[string]string{
+			"X-Waygate-Webhook-Token": webhookSecret,
+		})
+		assert.Equal(t, http.StatusBadRequest, rec.Code, "bad body %d (%s) got %d: %s", i, b, rec.Code, rec.Body.String())
+	}
+
+	// Valid request #1 via Authorization: Bearer (unmuted) -> 202 + SendAlert called.
+	mockNotifier.EXPECT().SendAlert(mock.Anything, mock.MatchedBy(func(ev metrics.AlertEvent) bool {
+		return ev.RuleID == 0 && ev.RuleName == "security:ssh_login" && ev.NodeName == "edge-sec" && ev.NodeID != nil && *ev.NodeID == node.ID
+	})).Return(nil).Once()
+
+	okRec1 := postWebhook("192.0.2.100:5000", validBody, map[string]string{
+		"Authorization": "Bearer " + webhookSecret,
+	})
+	require.Equal(t, http.StatusAccepted, okRec1.Code, okRec1.Body.String())
+	var whResp1 SecurityWebhookEventResponse
+	require.NoError(t, json.Unmarshal(okRec1.Body.Bytes(), &whResp1))
+	assert.True(t, whResp1.OK)
+	assert.Positive(t, whResp1.EventID)
+	assert.False(t, whResp1.Muted)
+
+	// Mute the node via flexible mute API -> valid request #2 via X-Waygate-Webhook-Token returns muted=true and suppresses SendAlert!
+	muteRec := env.doReq(http.MethodPost, "/api/v1/alerts/mutes", map[string]any{
+		"node_id": node.ID,
+		"preset":  "15m",
+		"reason":  "suppress webhook test",
+	}, sess)
+	require.Equal(t, http.StatusCreated, muteRec.Code)
+
+	okRec2 := postWebhook("192.0.2.100:5001", []byte(`{"event_type":"sudo.exec","host":"edge-sec","remote_ip":"::ffff:198.51.100.88"}`), map[string]string{
+		"X-Waygate-Webhook-Token": webhookSecret,
+	})
+	require.Equal(t, http.StatusAccepted, okRec2.Code, okRec2.Body.String())
+	var whResp2 SecurityWebhookEventResponse
+	require.NoError(t, json.Unmarshal(okRec2.Body.Bytes(), &whResp2))
+	assert.True(t, whResp2.OK)
+	assert.True(t, whResp2.Muted)
+
+	// 3rd request from 192.0.2.100 within same minute hits dedicated rate limit (429 + Retry-After).
+	rlRec := postWebhook("192.0.2.100:5002", validBody, map[string]string{
+		"Authorization": "Bearer " + webhookSecret,
+	})
+	require.Equal(t, http.StatusTooManyRequests, rlRec.Code)
+	assert.NotEmpty(t, rlRec.Header().Get("Retry-After"))
+
+	// Auth endpoints use separate rateLimiter and are NOT blocked by webhookLimiter exhaustion.
+	assert.Equal(t, http.StatusOK, env.doReqWithHeaders(http.MethodGet, "/api/v1/health", nil, nil, map[string]string{
+		"X-Real-IP": "192.0.2.100",
+	}).Code)
+
+	// Verify stored events (including normalized IPv4-mapped IPv6) and audit log contain zero secrets.
+	eventsRec := env.doReq(http.MethodGet, "/api/v1/alerts/events?source=webhook", nil, sess)
+	require.Equal(t, http.StatusOK, eventsRec.Code)
+	assertNoSecretLeak(t, "webhook events", eventsRec.Body.String(), webhookSecret)
+	var evList struct {
+		Items []AlertEventDTO `json:"items"`
+	}
+	require.NoError(t, json.Unmarshal(eventsRec.Body.Bytes(), &evList))
+	require.Len(t, evList.Items, 2)
+	assert.Equal(t, "198.51.100.88", evList.Items[0].Meta["remote_ip"])
+	assert.Nil(t, evList.Items[0].RuleID)
+
+	auditRec := env.doReq(http.MethodGet, "/api/v1/audit?limit=20", nil, sess)
+	require.Equal(t, http.StatusOK, auditRec.Code)
+	assertNoSecretLeak(t, "webhook audit", auditRec.Body.String(), webhookSecret)
+	assert.Contains(t, auditRec.Body.String(), "security.webhook.event")
+	assert.Contains(t, auditRec.Body.String(), "webhook:security")
+}
+
+func ptrTime(t time.Time) *time.Time {
+	return &t
 }

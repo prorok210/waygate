@@ -204,6 +204,10 @@ func writeStoreError(w http.ResponseWriter, err error, notFoundMsg, conflictMsg 
 // decodeStrictJSON decodes a bounded JSON object with DisallowUnknownFields and rejects trailing tokens.
 // If allowEmpty is true, an empty body leaves dst untouched and succeeds.
 func decodeStrictJSON(w http.ResponseWriter, r *http.Request, dst any, allowEmpty bool) error {
+	return decodeStrictJSONWithLimit(w, r, dst, allowEmpty, maxJSONBodyBytes)
+}
+
+func decodeStrictJSONWithLimit(w http.ResponseWriter, r *http.Request, dst any, allowEmpty bool, maxBytes int64) error {
 	if r.Body == nil {
 		if allowEmpty {
 			return nil
@@ -211,7 +215,10 @@ func decodeStrictJSON(w http.ResponseWriter, r *http.Request, dst any, allowEmpt
 		return errInvalidJSON
 	}
 
-	limited := http.MaxBytesReader(w, r.Body, maxJSONBodyBytes)
+	if maxBytes <= 0 {
+		maxBytes = maxJSONBodyBytes
+	}
+	limited := http.MaxBytesReader(w, r.Body, maxBytes)
 	raw, err := io.ReadAll(limited)
 	if err != nil {
 		var maxErr *http.MaxBytesError
@@ -245,8 +252,12 @@ func decodeStrictJSON(w http.ResponseWriter, r *http.Request, dst any, allowEmpt
 }
 
 func handleDecodeError(w http.ResponseWriter, err error) {
+	handleDecodeErrorWithLimitMsg(w, err, "request body exceeds 1 MiB limit")
+}
+
+func handleDecodeErrorWithLimitMsg(w http.ResponseWriter, err error, limitMsg string) {
 	if errors.Is(err, errPayloadTooLarge) {
-		writeError(w, http.StatusRequestEntityTooLarge, "payload_too_large", "request body exceeds 1 MiB limit")
+		writeError(w, http.StatusRequestEntityTooLarge, "payload_too_large", limitMsg)
 		return
 	}
 	writeError(w, http.StatusBadRequest, "bad_request", "invalid JSON request body")

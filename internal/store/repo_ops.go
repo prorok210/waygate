@@ -169,10 +169,11 @@ func (s *Store) CreateAlertRule(ctx context.Context, r *AlertRule) error {
 
 	res, err := s.db.ExecContext(ctx, `
 		INSERT INTO alert_rules(
-			name, metric, operator, threshold, duration_sec, severity, enabled, muted_until
-		) VALUES(?, ?, ?, ?, ?, ?, ?, ?)`,
-		r.Name, r.Metric, r.Operator, r.Threshold, r.DurationSec,
-		r.Severity, boolToInt(r.Enabled), formatNullTime(r.MutedUntil),
+			name, metric, operator, threshold, duration_sec, severity,
+			enabled, is_builtin, builtin_key, muted_until
+		) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		r.Name, r.Metric, r.Operator, r.Threshold, r.DurationSec, r.Severity,
+		boolToInt(r.Enabled), boolToInt(r.IsBuiltin), nullString(r.BuiltinKey), formatNullTime(r.MutedUntil),
 	)
 	if err != nil {
 		return mapDBError("store: create alert rule", err)
@@ -187,18 +188,22 @@ func (s *Store) CreateAlertRule(ctx context.Context, r *AlertRule) error {
 
 func scanAlertRule(scanner interface{ Scan(...any) error }) (*AlertRule, error) {
 	var (
-		r          AlertRule
-		enabledInt int
-		mutedNS    sql.NullString
+		r            AlertRule
+		enabledInt   int
+		isBuiltinInt int
+		builtinKeyNS sql.NullString
+		mutedNS      sql.NullString
 	)
 	if err := scanner.Scan(
 		&r.ID, &r.Name, &r.Metric, &r.Operator, &r.Threshold,
-		&r.DurationSec, &r.Severity, &enabledInt, &mutedNS,
+		&r.DurationSec, &r.Severity, &enabledInt, &isBuiltinInt, &builtinKeyNS, &mutedNS,
 	); err != nil {
 		return nil, err
 	}
 	var err error
 	r.Enabled = intToBool(enabledInt)
+	r.IsBuiltin = intToBool(isBuiltinInt)
+	r.BuiltinKey = builtinKeyNS.String
 	if r.MutedUntil, err = parseNullTime(mutedNS); err != nil {
 		return nil, err
 	}
@@ -208,7 +213,8 @@ func scanAlertRule(scanner interface{ Scan(...any) error }) (*AlertRule, error) 
 // GetAlertRuleByID fetches an alert rule by ID.
 func (s *Store) GetAlertRuleByID(ctx context.Context, id int64) (*AlertRule, error) {
 	row := s.db.QueryRowContext(ctx, `
-		SELECT id, name, metric, operator, threshold, duration_sec, severity, enabled, muted_until
+		SELECT id, name, metric, operator, threshold, duration_sec, severity,
+		       enabled, is_builtin, builtin_key, muted_until
 		FROM alert_rules WHERE id = ?`, id)
 	r, err := scanAlertRule(row)
 	if err != nil {
@@ -220,7 +226,8 @@ func (s *Store) GetAlertRuleByID(ctx context.Context, id int64) (*AlertRule, err
 // GetAlertRuleByName fetches an alert rule by unique name.
 func (s *Store) GetAlertRuleByName(ctx context.Context, name string) (*AlertRule, error) {
 	row := s.db.QueryRowContext(ctx, `
-		SELECT id, name, metric, operator, threshold, duration_sec, severity, enabled, muted_until
+		SELECT id, name, metric, operator, threshold, duration_sec, severity,
+		       enabled, is_builtin, builtin_key, muted_until
 		FROM alert_rules WHERE name = ?`, name)
 	r, err := scanAlertRule(row)
 	if err != nil {
@@ -229,9 +236,25 @@ func (s *Store) GetAlertRuleByName(ctx context.Context, name string) (*AlertRule
 	return r, nil
 }
 
+// GetAlertRuleByBuiltinKey fetches a built-in alert rule by its unique builtin_key.
+func (s *Store) GetAlertRuleByBuiltinKey(ctx context.Context, key string) (*AlertRule, error) {
+	if strings.TrimSpace(key) == "" {
+		return nil, fmt.Errorf("%w: builtin_key is required", ErrInvalidInput)
+	}
+	row := s.db.QueryRowContext(ctx, `
+		SELECT id, name, metric, operator, threshold, duration_sec, severity,
+		       enabled, is_builtin, builtin_key, muted_until
+		FROM alert_rules WHERE builtin_key = ?`, key)
+	r, err := scanAlertRule(row)
+	if err != nil {
+		return nil, mapDBError("store: get alert rule by builtin key", err)
+	}
+	return r, nil
+}
+
 // ListAlertRules returns all alert rules (optionally only enabled ones) ordered by id ASC.
 func (s *Store) ListAlertRules(ctx context.Context, enabledOnly bool) ([]AlertRule, error) {
-	query := `SELECT id, name, metric, operator, threshold, duration_sec, severity, enabled, muted_until FROM alert_rules`
+	query := `SELECT id, name, metric, operator, threshold, duration_sec, severity, enabled, is_builtin, builtin_key, muted_until FROM alert_rules`
 	if enabledOnly {
 		query += ` WHERE enabled = 1`
 	}
@@ -294,20 +317,51 @@ func (s *Store) DeleteAlertRule(ctx context.Context, id int64) error {
 	return requireAffected(res)
 }
 
+func nullString(s string) sql.NullString {
+	if s == "" {
+		return sql.NullString{}
+	}
+	return sql.NullString{String: s, Valid: true}
+}
+
+func nullPositiveInt64(v int64) sql.NullInt64 {
+	if v <= 0 {
+		return sql.NullInt64{}
+	}
+	return sql.NullInt64{Int64: v, Valid: true}
+}
+
 // CreateAlertEvent inserts a new alert event.
 func (s *Store) CreateAlertEvent(ctx context.Context, e *AlertEvent) error {
-	if e == nil || e.RuleID <= 0 || e.State == "" {
-		return fmt.Errorf("%w: alert event rule_id and state are required", ErrInvalidInput)
+	if e == nil || e.State == "" {
+		return fmt.Errorf("%w: alert event state is required", ErrInvalidInput)
+	}
+	if e.Source == "" {
+		e.Source = AlertSourceRule
+	}
+	if e.Source != AlertSourceRule && e.Source != AlertSourceWebhook {
+		return fmt.Errorf("%w: alert event source must be 'rule' or 'webhook'", ErrInvalidInput)
+	}
+	if e.Source == AlertSourceRule && e.RuleID <= 0 {
+		return fmt.Errorf("%w: alert event rule_id > 0 is required for rule events", ErrInvalidInput)
+	}
+	if e.Source == AlertSourceWebhook && e.RuleID < 0 {
+		return fmt.Errorf("%w: alert event rule_id must be >= 0", ErrInvalidInput)
+	}
+	if e.MetaJSON == "" {
+		e.MetaJSON = "{}"
 	}
 	if e.FiredAt.IsZero() {
 		e.FiredAt = nowUTC()
 	}
 
 	res, err := s.db.ExecContext(ctx, `
-		INSERT INTO alert_events(rule_id, node_id, state, value, message, fired_at, resolved_at)
-		VALUES(?, ?, ?, ?, ?, ?, ?)`,
-		e.RuleID, nullInt64(e.NodeID), e.State, e.Value, e.Message,
-		formatTime(e.FiredAt), formatNullTime(e.ResolvedAt),
+		INSERT INTO alert_events(
+			rule_id, node_id, source, rule_name, severity, state,
+			value, message, meta_json, fired_at, resolved_at
+		) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		nullPositiveInt64(e.RuleID), nullInt64(e.NodeID), e.Source, e.RuleName, e.Severity, e.State,
+		e.Value, e.Message, e.MetaJSON, formatTime(e.FiredAt), formatNullTime(e.ResolvedAt),
 	)
 	if err != nil {
 		return mapDBError("store: create alert event", err)
@@ -323,16 +377,21 @@ func (s *Store) CreateAlertEvent(ctx context.Context, e *AlertEvent) error {
 func scanAlertEvent(scanner interface{ Scan(...any) error }) (*AlertEvent, error) {
 	var (
 		e          AlertEvent
+		ruleID     sql.NullInt64
 		nodeID     sql.NullInt64
 		firedRaw   string
 		resolvedNS sql.NullString
 	)
 	if err := scanner.Scan(
-		&e.ID, &e.RuleID, &nodeID, &e.State, &e.Value, &e.Message, &firedRaw, &resolvedNS,
+		&e.ID, &ruleID, &nodeID, &e.Source, &e.RuleName, &e.Severity,
+		&e.State, &e.Value, &e.Message, &e.MetaJSON, &firedRaw, &resolvedNS,
 	); err != nil {
 		return nil, err
 	}
 	var err error
+	if ruleID.Valid {
+		e.RuleID = ruleID.Int64
+	}
 	e.NodeID = ptrInt64(nodeID)
 	if e.FiredAt, err = parseTime(firedRaw); err != nil {
 		return nil, err
@@ -346,7 +405,7 @@ func scanAlertEvent(scanner interface{ Scan(...any) error }) (*AlertEvent, error
 // GetAlertEventByID fetches an alert event by ID.
 func (s *Store) GetAlertEventByID(ctx context.Context, id int64) (*AlertEvent, error) {
 	row := s.db.QueryRowContext(ctx, `
-		SELECT id, rule_id, node_id, state, value, message, fired_at, resolved_at
+		SELECT id, rule_id, node_id, source, rule_name, severity, state, value, message, meta_json, fired_at, resolved_at
 		FROM alert_events WHERE id = ?`, id)
 	e, err := scanAlertEvent(row)
 	if err != nil {
@@ -360,15 +419,15 @@ func (s *Store) GetFiringAlertEvent(ctx context.Context, ruleID int64, nodeID *i
 	var row *sql.Row
 	if nodeID == nil {
 		row = s.db.QueryRowContext(ctx, `
-			SELECT id, rule_id, node_id, state, value, message, fired_at, resolved_at
+			SELECT id, rule_id, node_id, source, rule_name, severity, state, value, message, meta_json, fired_at, resolved_at
 			FROM alert_events
-			WHERE rule_id = ? AND node_id IS NULL AND state = 'firing'
+			WHERE rule_id = ? AND node_id IS NULL AND source = 'rule' AND state = 'firing'
 			ORDER BY fired_at DESC, id DESC LIMIT 1`, ruleID)
 	} else {
 		row = s.db.QueryRowContext(ctx, `
-			SELECT id, rule_id, node_id, state, value, message, fired_at, resolved_at
+			SELECT id, rule_id, node_id, source, rule_name, severity, state, value, message, meta_json, fired_at, resolved_at
 			FROM alert_events
-			WHERE rule_id = ? AND node_id = ? AND state = 'firing'
+			WHERE rule_id = ? AND node_id = ? AND source = 'rule' AND state = 'firing'
 			ORDER BY fired_at DESC, id DESC LIMIT 1`, ruleID, *nodeID)
 	}
 	e, err := scanAlertEvent(row)
@@ -380,19 +439,45 @@ func (s *Store) GetFiringAlertEvent(ctx context.Context, ruleID int64, nodeID *i
 
 // ListAlertEvents lists alert events optionally filtered by state ("firing" | "resolved").
 func (s *Store) ListAlertEvents(ctx context.Context, state string, limit int) ([]AlertEvent, error) {
+	return s.ListAlertEventsFiltered(ctx, state, "", limit)
+}
+
+// ListAlertEventsFiltered lists alert events optionally filtered by state ("firing" | "resolved")
+// and source ("rule" | "webhook").
+func (s *Store) ListAlertEventsFiltered(ctx context.Context, state, source string, limit int) ([]AlertEvent, error) {
 	if limit <= 0 {
 		limit = 100
 	}
-	query := `SELECT id, rule_id, node_id, state, value, message, fired_at, resolved_at FROM alert_events`
-	var args []any
-	if state != "" {
-		query += ` WHERE state = ?`
-		args = append(args, state)
+	if source != "" && source != AlertSourceRule && source != AlertSourceWebhook {
+		return nil, fmt.Errorf("%w: alert event source must be 'rule' or 'webhook'", ErrInvalidInput)
 	}
-	query += ` ORDER BY fired_at DESC, id DESC LIMIT ?`
+
+	var (
+		b        strings.Builder
+		args     []any
+		hasWhere bool
+	)
+	b.WriteString(`SELECT id, rule_id, node_id, source, rule_name, severity, state, value, message, meta_json, fired_at, resolved_at FROM alert_events`)
+	addClause := func(clause string, val any) {
+		if hasWhere {
+			b.WriteString(` AND `)
+		} else {
+			b.WriteString(` WHERE `)
+			hasWhere = true
+		}
+		b.WriteString(clause)
+		args = append(args, val)
+	}
+	if state != "" {
+		addClause(`state = ?`, state)
+	}
+	if source != "" {
+		addClause(`source = ?`, source)
+	}
+	b.WriteString(` ORDER BY fired_at DESC, id DESC LIMIT ?`)
 	args = append(args, limit)
 
-	rows, err := s.db.QueryContext(ctx, query, args...)
+	rows, err := s.db.QueryContext(ctx, b.String(), args...)
 	if err != nil {
 		return nil, mapDBError("store: list alert events", err)
 	}
@@ -424,6 +509,292 @@ func (s *Store) ResolveAlertEvent(ctx context.Context, id int64, resolvedAt time
 		return mapDBError("store: resolve alert event", err)
 	}
 	return requireAffected(res)
+}
+
+func validateAlertMute(m *AlertMute) error {
+	if m == nil || (m.RuleID == nil && m.NodeID == nil) {
+		return fmt.Errorf("%w: alert mute requires rule_id or node_id", ErrInvalidInput)
+	}
+	if m.RuleID != nil && *m.RuleID <= 0 {
+		return fmt.Errorf("%w: alert mute rule_id must be > 0", ErrInvalidInput)
+	}
+	if m.NodeID != nil && *m.NodeID <= 0 {
+		return fmt.Errorf("%w: alert mute node_id must be > 0", ErrInvalidInput)
+	}
+	switch m.Mode {
+	case AlertMuteModeDuration:
+		if m.MutedUntil == nil || m.MutedUntil.IsZero() {
+			return fmt.Errorf("%w: muted_until is required for duration mute", ErrInvalidInput)
+		}
+	case AlertMuteModeUntilResolved:
+		if m.MutedUntil != nil {
+			return fmt.Errorf("%w: muted_until must be nil for until_resolved mute", ErrInvalidInput)
+		}
+	default:
+		return fmt.Errorf("%w: alert mute mode must be 'duration' or 'until_resolved'", ErrInvalidInput)
+	}
+	return nil
+}
+
+// CreateAlertMute inserts a new alert mute for a rule, node, or (rule, node) pair.
+func (s *Store) CreateAlertMute(ctx context.Context, m *AlertMute) error {
+	if err := validateAlertMute(m); err != nil {
+		return err
+	}
+	if m.CreatedAt.IsZero() {
+		m.CreatedAt = nowUTC()
+	}
+
+	res, err := s.db.ExecContext(ctx, `
+		INSERT INTO alert_mutes(rule_id, node_id, mode, muted_until, reason, created_by, created_at)
+		VALUES(?, ?, ?, ?, ?, ?, ?)`,
+		nullInt64(m.RuleID), nullInt64(m.NodeID), m.Mode, formatNullTime(m.MutedUntil),
+		m.Reason, m.CreatedBy, formatTime(m.CreatedAt),
+	)
+	if err != nil {
+		return mapDBError("store: create alert mute", err)
+	}
+	id, err := res.LastInsertId()
+	if err != nil {
+		return fmt.Errorf("store: create alert mute last insert id: %w", err)
+	}
+	m.ID = id
+	return nil
+}
+
+func scanAlertMute(scanner interface{ Scan(...any) error }) (*AlertMute, error) {
+	var (
+		m          AlertMute
+		ruleID     sql.NullInt64
+		nodeID     sql.NullInt64
+		mutedNS    sql.NullString
+		createdRaw string
+	)
+	if err := scanner.Scan(
+		&m.ID, &ruleID, &nodeID, &m.Mode, &mutedNS, &m.Reason, &m.CreatedBy, &createdRaw,
+	); err != nil {
+		return nil, err
+	}
+	var err error
+	m.RuleID = ptrInt64(ruleID)
+	m.NodeID = ptrInt64(nodeID)
+	if m.MutedUntil, err = parseNullTime(mutedNS); err != nil {
+		return nil, err
+	}
+	if m.CreatedAt, err = parseTime(createdRaw); err != nil {
+		return nil, err
+	}
+	return &m, nil
+}
+
+// GetAlertMuteByID fetches an alert mute by ID.
+func (s *Store) GetAlertMuteByID(ctx context.Context, id int64) (*AlertMute, error) {
+	row := s.db.QueryRowContext(ctx, `
+		SELECT id, rule_id, node_id, mode, muted_until, reason, created_by, created_at
+		FROM alert_mutes WHERE id = ?`, id)
+	m, err := scanAlertMute(row)
+	if err != nil {
+		return nil, mapDBError("store: get alert mute by id", err)
+	}
+	return m, nil
+}
+
+// ListAlertMutes returns alert mutes, optionally filtered to only mutes active at now.
+func (s *Store) ListAlertMutes(ctx context.Context, activeOnly bool, now time.Time) ([]AlertMute, error) {
+	if now.IsZero() {
+		now = nowUTC()
+	}
+	query := `SELECT id, rule_id, node_id, mode, muted_until, reason, created_by, created_at FROM alert_mutes`
+	var args []any
+	if activeOnly {
+		query += ` WHERE (mode = 'until_resolved' OR (mode = 'duration' AND muted_until > ?))`
+		args = append(args, formatTime(now))
+	}
+	query += ` ORDER BY created_at DESC, id DESC`
+
+	rows, err := s.db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, mapDBError("store: list alert mutes", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	var out []AlertMute
+	for rows.Next() {
+		m, err := scanAlertMute(rows)
+		if err != nil {
+			return nil, fmt.Errorf("store: scan alert mute: %w", err)
+		}
+		out = append(out, *m)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("store: iterate alert mutes: %w", err)
+	}
+	return out, nil
+}
+
+// DeleteAlertMute deletes an alert mute by ID.
+func (s *Store) DeleteAlertMute(ctx context.Context, id int64) error {
+	res, err := s.db.ExecContext(ctx, `DELETE FROM alert_mutes WHERE id = ?`, id)
+	if err != nil {
+		return mapDBError("store: delete alert mute", err)
+	}
+	return requireAffected(res)
+}
+
+// DeleteRuleWideAlertMutes removes all rule-wide (node_id IS NULL) alert_mutes rows for ruleID.
+func (s *Store) DeleteRuleWideAlertMutes(ctx context.Context, ruleID int64) error {
+	if ruleID <= 0 {
+		return fmt.Errorf("%w: rule_id must be > 0", ErrInvalidInput)
+	}
+	if _, err := s.db.ExecContext(ctx, `DELETE FROM alert_mutes WHERE rule_id = ? AND node_id IS NULL`, ruleID); err != nil {
+		return mapDBError("store: delete rule-wide alert mutes", err)
+	}
+	return nil
+}
+
+// IsAlertMuted checks whether (ruleID, nodeID) is muted at now via alert_rules.muted_until
+// or any active alert_mutes row matching (ruleID, nil), (nil, nodeID), or (ruleID, nodeID).
+func (s *Store) IsAlertMuted(ctx context.Context, ruleID *int64, nodeID *int64, now time.Time) (bool, error) {
+	if now.IsZero() {
+		now = nowUTC()
+	}
+	if ruleID == nil && nodeID == nil {
+		return false, nil
+	}
+	nowStr := formatTime(now)
+
+	if ruleID != nil {
+		var ruleMuted int
+		err := s.db.QueryRowContext(ctx, `
+			SELECT 1 FROM alert_rules
+			WHERE id = ? AND muted_until IS NOT NULL AND muted_until > ?
+			LIMIT 1`, *ruleID, nowStr,
+		).Scan(&ruleMuted)
+		if err == nil {
+			return true, nil
+		}
+		if err != sql.ErrNoRows {
+			return false, mapDBError("store: check alert rule mute", err)
+		}
+	}
+
+	var (
+		query string
+		args  []any
+	)
+	switch {
+	case ruleID != nil && nodeID != nil:
+		query = `
+			SELECT 1 FROM alert_mutes
+			WHERE (mode = 'until_resolved' OR (mode = 'duration' AND muted_until > ?))
+			  AND ((rule_id = ? AND node_id IS NULL) OR (rule_id IS NULL AND node_id = ?) OR (rule_id = ? AND node_id = ?))
+			LIMIT 1`
+		args = []any{nowStr, *ruleID, *nodeID, *ruleID, *nodeID}
+	case ruleID != nil:
+		query = `
+			SELECT 1 FROM alert_mutes
+			WHERE (mode = 'until_resolved' OR (mode = 'duration' AND muted_until > ?))
+			  AND rule_id = ? AND node_id IS NULL
+			LIMIT 1`
+		args = []any{nowStr, *ruleID}
+	default:
+		query = `
+			SELECT 1 FROM alert_mutes
+			WHERE (mode = 'until_resolved' OR (mode = 'duration' AND muted_until > ?))
+			  AND rule_id IS NULL AND node_id = ?
+			LIMIT 1`
+		args = []any{nowStr, *nodeID}
+	}
+
+	var muted int
+	err := s.db.QueryRowContext(ctx, query, args...).Scan(&muted)
+	if err == nil {
+		return true, nil
+	}
+	if err == sql.ErrNoRows {
+		return false, nil
+	}
+	return false, mapDBError("store: check alert mutes", err)
+}
+
+// ClearUntilResolvedMutes removes mode='until_resolved' mutes cleared by an incident resolution.
+// Exact (ruleID, nodeID) mutes are removed immediately; rule-wide (ruleID, nil) mutes are
+// removed only when no firing rule events remain for ruleID; node-wide (nil, nodeID) mutes
+// are removed only when no firing rule events remain for nodeID.
+func (s *Store) ClearUntilResolvedMutes(ctx context.Context, ruleID int64, nodeID *int64) (int64, error) {
+	if ruleID <= 0 {
+		return 0, fmt.Errorf("%w: rule_id must be > 0", ErrInvalidInput)
+	}
+
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, fmt.Errorf("store: begin clear until_resolved mutes: %w", err)
+	}
+	committed := false
+	defer func() {
+		if !committed {
+			_ = tx.Rollback()
+		}
+	}()
+
+	var total int64
+	if nodeID != nil {
+		res, err := tx.ExecContext(ctx, `
+			DELETE FROM alert_mutes
+			WHERE mode = 'until_resolved' AND rule_id = ? AND node_id = ?`,
+			ruleID, *nodeID,
+		)
+		if err != nil {
+			return 0, mapDBError("store: clear exact until_resolved mute", err)
+		}
+		n, err := res.RowsAffected()
+		if err != nil {
+			return 0, fmt.Errorf("store: clear exact until_resolved mute rows: %w", err)
+		}
+		total += n
+
+		res, err = tx.ExecContext(ctx, `
+			DELETE FROM alert_mutes
+			WHERE mode = 'until_resolved' AND rule_id IS NULL AND node_id = ?
+			  AND NOT EXISTS (
+				SELECT 1 FROM alert_events
+				WHERE node_id = ? AND source = 'rule' AND state = 'firing'
+			  )`,
+			*nodeID, *nodeID,
+		)
+		if err != nil {
+			return 0, mapDBError("store: clear node until_resolved mute", err)
+		}
+		n, err = res.RowsAffected()
+		if err != nil {
+			return 0, fmt.Errorf("store: clear node until_resolved mute rows: %w", err)
+		}
+		total += n
+	}
+
+	res, err := tx.ExecContext(ctx, `
+		DELETE FROM alert_mutes
+		WHERE mode = 'until_resolved' AND rule_id = ? AND node_id IS NULL
+		  AND NOT EXISTS (
+			SELECT 1 FROM alert_events
+			WHERE rule_id = ? AND source = 'rule' AND state = 'firing'
+		  )`,
+		ruleID, ruleID,
+	)
+	if err != nil {
+		return 0, mapDBError("store: clear rule until_resolved mute", err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return 0, fmt.Errorf("store: clear rule until_resolved mute rows: %w", err)
+	}
+	total += n
+
+	if err := tx.Commit(); err != nil {
+		return 0, fmt.Errorf("store: commit clear until_resolved mutes: %w", err)
+	}
+	committed = true
+	return total, nil
 }
 
 // InsertIPCheck records a node IP probe result.

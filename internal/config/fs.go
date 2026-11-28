@@ -19,6 +19,9 @@ const (
 	// MaxBotTokenFileBytes bounds Telegram bot token file reads to 4 KiB.
 	MaxBotTokenFileBytes int64 = 4096
 
+	// MaxWebhookSecretFileBytes bounds inbound security webhook secret file reads to 4 KiB.
+	MaxWebhookSecretFileBytes int64 = 4096
+
 	// MaxSubPageTemplateBytes bounds custom subscription page HTML template reads to 256 KiB.
 	MaxSubPageTemplateBytes int64 = sub.MaxCustomTemplateBytes
 

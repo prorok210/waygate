@@ -67,7 +67,7 @@ func (p *telegramControlProvider) ClusterOverview(ctx context.Context) (notify.C
 	if err != nil {
 		return notify.ClusterOverview{}, err
 	}
-	firing, err := p.store.ListAlertEvents(ctx, metrics.AlertStateFiring, 1000)
+	firing, err := p.store.ListAlertEventsFiltered(ctx, metrics.AlertStateFiring, store.AlertSourceRule, 1000)
 	if err != nil {
 		return notify.ClusterOverview{}, err
 	}
@@ -494,6 +494,24 @@ func (p *telegramControlProvider) MuteAlertRule(ctx context.Context, actor notif
 	}
 	if err := p.store.SetAlertRuleMute(ctx, ruleID, mutedUntil); err != nil {
 		return err
+	}
+	if err := p.store.DeleteRuleWideAlertMutes(ctx, ruleID); err != nil {
+		return err
+	}
+	if dur > 0 {
+		createdBy := "telegram"
+		if actor.UserID != 0 {
+			createdBy = fmt.Sprintf("telegram:%d", actor.UserID)
+		}
+		if err := p.store.CreateAlertMute(ctx, &store.AlertMute{
+			RuleID:     &ruleID,
+			Mode:       store.AlertMuteModeDuration,
+			MutedUntil: mutedUntil,
+			Reason:     fmt.Sprintf("Muted via Telegram for %s", dur),
+			CreatedBy:  createdBy,
+		}); err != nil {
+			return err
+		}
 	}
 	p.recordAudit(ctx, actor, action, "alert_rule", strconv.FormatInt(ruleID, 10), meta)
 	return nil

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/prorok210/waygate/internal/auth"
+	"github.com/prorok210/waygate/internal/config"
 	"github.com/prorok210/waygate/internal/crypto"
 	"github.com/prorok210/waygate/internal/ipmgmt"
 	"github.com/prorok210/waygate/internal/store"
@@ -34,6 +35,9 @@ type Server struct {
 	chains             ChainService
 	ip                 IPService
 	notify             NotifyTester
+	alertNotifier      AlertNotifier
+	securityWebhook    config.SecurityWebhookConfig
+	webhookLimiter     *auth.RateLimiter
 	backupDir          string
 	subPreviewer       SubPreviewer
 	settings           SettingsService
@@ -90,6 +94,7 @@ func New(cfg Config) (*Server, error) {
 	if rl == nil {
 		rl = auth.NewRateLimiter(auth.RateLimiterConfig{Now: nowFn})
 	}
+	webhookLimiter := newSecurityWebhookLimiter(cfg.SecurityWebhook, nowFn)
 
 	settingsSvc, subPrev, err := resolveServerSettingsAndPreviewer(cfg)
 	if err != nil {
@@ -114,6 +119,9 @@ func New(cfg Config) (*Server, error) {
 		chains:             cfg.Chains,
 		ip:                 cfg.IP,
 		notify:             cfg.Notify,
+		alertNotifier:      cfg.AlertNotifier,
+		securityWebhook:    cfg.SecurityWebhook,
+		webhookLimiter:     webhookLimiter,
 		backupDir:          strings.TrimSpace(cfg.BackupDir),
 		subPreviewer:       subPrev,
 		settings:           settingsSvc,
@@ -130,6 +138,18 @@ func New(cfg Config) (*Server, error) {
 
 	s.registerRoutes()
 	return s, nil
+}
+
+func newSecurityWebhookLimiter(cfg config.SecurityWebhookConfig, nowFn func() time.Time) *auth.RateLimiter {
+	limit := cfg.RateLimitPerMin
+	if limit <= 0 {
+		limit = config.DefaultSecurityWebhookRateLimitPerMin
+	}
+	return auth.NewRateLimiter(auth.RateLimiterConfig{
+		Limit:  limit,
+		Window: time.Minute,
+		Now:    nowFn,
+	})
 }
 
 func resolveServerProviderResolver(cfg Config, catalog ProviderCatalog) ProviderResolver {
@@ -260,6 +280,10 @@ func (s *Server) registerClusterRoutes(m *http.ServeMux) {
 	m.HandleFunc("/api/v1/alerts/rules", s.routeAlertRules)
 	m.HandleFunc("/api/v1/alerts/rules/{id}", s.routeAlertRuleByID)
 	m.HandleFunc("/api/v1/alerts/events", s.routeAlertEvents)
+	m.HandleFunc("/api/v1/alerts/mutes", s.routeAlertMutes)
+	m.HandleFunc("/api/v1/alerts/mutes/{id}", s.routeAlertMuteByID)
+	m.HandleFunc("/api/v1/alerts/webhook/security", s.routeSecurityWebhook)
+	m.HandleFunc("/api/v1/alerts/webhook/security/status", s.routeSecurityWebhookStatus)
 }
 
 func (s *Server) registerOpsAndSettingsRoutes(m *http.ServeMux) {

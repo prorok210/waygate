@@ -162,6 +162,9 @@ func (s *Store) initSchema(cleanPath string) error {
 	if err := s.migrate(); err != nil {
 		return err
 	}
+	if err := s.seedDefaultAlertRules(context.Background()); err != nil {
+		return err
+	}
 	// Ensure DB and WAL/SHM sidecar files created by SQLite have 0600 permissions.
 	for _, p := range []string{cleanPath, cleanPath + "-wal", cleanPath + "-shm"} {
 		if err := hardenExistingRegularFile(p, false); err != nil {

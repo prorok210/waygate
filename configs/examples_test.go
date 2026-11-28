@@ -71,6 +71,10 @@ func TestWaygatedExampleConfig(t *testing.T) {
 	assert.Equal(t, "/etc/waygate/telegram.token", cfg.Telegram.BotTokenFile)
 	assert.Empty(t, cfg.Telegram.AllowedChatIDs)
 	assert.Equal(t, "https://api.telegram.org", cfg.Telegram.APIBaseURL)
+	assert.False(t, cfg.SecurityWebhook.Enabled)
+	assert.Equal(t, "/etc/waygate/security-webhook.secret", cfg.SecurityWebhook.SecretFile)
+	assert.Equal(t, 30, cfg.SecurityWebhook.RateLimitPerMin)
+	assert.Empty(t, cfg.SecurityWebhook.Secret())
 
 	// Ensure listeners stay strictly loopback by default (never public binds).
 	for name, addr := range map[string]string{
@@ -202,6 +206,7 @@ func TestSystemdUnitTemplates(t *testing.T) {
 			mustContainRO: []string{
 				"/etc/waygate/waygated.json",
 				waygatedCfg.Telegram.BotTokenFile,
+				waygatedCfg.SecurityWebhook.SecretFile,
 			},
 		},
 		{

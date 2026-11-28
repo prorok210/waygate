@@ -217,10 +217,17 @@ func (p subPreviewerAdapter) RenderQRSVG(subURL string) (string, error) {
 	return sub.RenderQRSVG(subURL)
 }
 
-// metricsStoreAdapter bridges internal/store.Store to metrics.SampleStore and metrics.AlertStore.
+// metricsStoreAdapter bridges internal/store.Store to metrics.SampleStore, metrics.AlertStore,
+// and metrics.AlertMuteStore.
 type metricsStoreAdapter struct {
 	store *store.Store
 }
+
+var (
+	_ metrics.SampleStore    = (*metricsStoreAdapter)(nil)
+	_ metrics.AlertStore     = (*metricsStoreAdapter)(nil)
+	_ metrics.AlertMuteStore = (*metricsStoreAdapter)(nil)
+)
 
 func (m *metricsStoreAdapter) InsertSample(ctx context.Context, s metrics.Sample) error {
 	return m.store.InsertMetricSample(ctx, &store.MetricSample{
@@ -297,9 +304,13 @@ func (m *metricsStoreAdapter) CreateAlertEvent(ctx context.Context, event metric
 	ev := &store.AlertEvent{
 		RuleID:     event.RuleID,
 		NodeID:     cloneInt64Ptr(event.NodeID),
+		Source:     store.AlertSourceRule,
+		RuleName:   event.RuleName,
+		Severity:   event.Severity,
 		State:      event.State,
 		Value:      event.Value,
 		Message:    event.Message,
+		MetaJSON:   "{}",
 		FiredAt:    event.FiredAt,
 		ResolvedAt: cloneTimePtr(event.ResolvedAt),
 	}
@@ -311,6 +322,29 @@ func (m *metricsStoreAdapter) CreateAlertEvent(ctx context.Context, event metric
 
 func (m *metricsStoreAdapter) ResolveAlertEvent(ctx context.Context, eventID int64, resolvedAt time.Time, _ float64, _ string) error {
 	return m.store.ResolveAlertEvent(ctx, eventID, resolvedAt)
+}
+
+func (m *metricsStoreAdapter) ListAlertMutes(ctx context.Context) ([]metrics.AlertMute, error) {
+	rows, err := m.store.ListAlertMutes(ctx, false, time.Time{})
+	if err != nil {
+		return nil, err
+	}
+	out := make([]metrics.AlertMute, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, metrics.AlertMute{
+			ID:         r.ID,
+			RuleID:     cloneInt64Ptr(r.RuleID),
+			NodeID:     cloneInt64Ptr(r.NodeID),
+			Mode:       r.Mode,
+			MutedUntil: cloneTimePtr(r.MutedUntil),
+		})
+	}
+	return out, nil
+}
+
+func (m *metricsStoreAdapter) ClearUntilResolvedMutes(ctx context.Context, ruleID int64, nodeID *int64) error {
+	_, err := m.store.ClearUntilResolvedMutes(ctx, ruleID, nodeID)
+	return err
 }
 
 // telegramStatusProvider supplies strictly read-only cluster status views for Telegram commands.
@@ -328,7 +362,7 @@ func (p *telegramStatusProvider) ClusterStatus(ctx context.Context) (notify.Clus
 	if err != nil {
 		return notify.ClusterStatus{}, err
 	}
-	firing, err := p.store.ListAlertEvents(ctx, metrics.AlertStateFiring, 1000)
+	firing, err := p.store.ListAlertEventsFiltered(ctx, metrics.AlertStateFiring, store.AlertSourceRule, 1000)
 	if err != nil {
 		return notify.ClusterStatus{}, err
 	}
@@ -918,7 +952,7 @@ func collectClusterIPs(ctx context.Context, st *store.Store) ([]netip.Addr, erro
 }
 
 func listEnrichedFiringAlerts(ctx context.Context, st *store.Store) ([]metrics.AlertEvent, error) {
-	events, err := st.ListAlertEvents(ctx, metrics.AlertStateFiring, 1000)
+	events, err := st.ListAlertEventsFiltered(ctx, metrics.AlertStateFiring, store.AlertSourceRule, 1000)
 	if err != nil {
 		return nil, err
 	}
@@ -936,6 +970,14 @@ func listEnrichedFiringAlerts(ctx context.Context, st *store.Store) ([]metrics.A
 	out := make([]metrics.AlertEvent, 0, len(events))
 	for _, ev := range events {
 		rule := ruleByID[ev.RuleID]
+		ruleName := rule.Name
+		if ruleName == "" {
+			ruleName = ev.RuleName
+		}
+		severity := rule.Severity
+		if severity == "" {
+			severity = ev.Severity
+		}
 		nodeName := ""
 		if ev.NodeID != nil {
 			nodeName = nodeNameByID[*ev.NodeID]
@@ -943,11 +985,11 @@ func listEnrichedFiringAlerts(ctx context.Context, st *store.Store) ([]metrics.A
 		out = append(out, metrics.AlertEvent{
 			ID:         ev.ID,
 			RuleID:     ev.RuleID,
-			RuleName:   rule.Name,
+			RuleName:   ruleName,
 			NodeID:     cloneInt64Ptr(ev.NodeID),
 			NodeName:   nodeName,
 			State:      ev.State,
-			Severity:   rule.Severity,
+			Severity:   severity,
 			Value:      ev.Value,
 			Message:    ev.Message,
 			FiredAt:    ev.FiredAt,

@@ -63,7 +63,7 @@ describe("App shell & i18n", () => {
     expect(bootHtml).not.toContain("Sign in");
   });
 
-  it("renders authenticated workspace shell with all 9 navigation tabs, EN/RU switch, theme toggle, and account button", () => {
+  it("renders authenticated workspace shell with all 10 navigation tabs, EN/RU switch, theme toggle, alerts badge on Alerts, and account button", () => {
     const enHtml = renderToStaticMarkup(
       <App
         api={noopApi}
@@ -71,10 +71,19 @@ describe("App shell & i18n", () => {
         initialTab="dashboard"
         initialTheme="dark"
         initialLang="en"
+        initialAlertsCount={3}
       />
     );
     expect(enHtml).toContain("Dashboard");
     expect(enHtml).toContain("Monitoring");
+    expect(enHtml).toContain("Alerts");
+    expect(enHtml).toContain('<span class="wg-nav-pill">3</span>');
+    expect(enHtml).toMatch(
+      /aria-label="Alerts"[^>]*>(?:(?!<\/button>).)*<span class="wg-nav-pill">3<\/span>/
+    );
+    expect(enHtml).not.toMatch(
+      /aria-label="Monitoring"[^>]*>(?:(?!<\/button>).)*<span class="wg-nav-pill">3<\/span>/
+    );
     expect(enHtml).toContain("Users &amp; Subscriptions");
     expect(enHtml).toContain("Gateways");
     expect(enHtml).toContain("Chains");
@@ -98,6 +107,7 @@ describe("App shell & i18n", () => {
       />
     );
     expect(ruHtml).toContain("Журнал аудита");
+    expect(ruHtml).toContain("Алерты");
     expect(ruHtml).toContain("Шлюзы");
     expect(ruHtml).toContain("Цепочки");
     expect(ruHtml).toContain("Тёмная");
@@ -144,6 +154,7 @@ describe("App shell & i18n", () => {
     const lazyTabs = [
       "dashboard",
       "monitoring",
+      "alerts",
       "users",
       "nodes",
       "gateways",
@@ -208,6 +219,13 @@ describe("App shell & i18n", () => {
 
     writeRouteHash("settings", "admins");
     expect(replaceState).toHaveBeenCalledWith(null, "", "#settings/admins");
+    writeRouteHash("alerts", "general");
+    expect(replaceState).toHaveBeenCalledWith(null, "", "#alerts");
+    vi.stubGlobal("window", {
+      location: { hash: "#alerts" },
+      history: { replaceState }
+    });
+    expect(parseRouteHash()).toEqual({ tab: "alerts", settingsTab: null });
     writeRouteHash("nodes", "general");
     expect(replaceState).toHaveBeenCalledWith(null, "", "#nodes");
 

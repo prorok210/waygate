@@ -17,9 +17,8 @@ import {
   formatLocalClock,
   formatPercent
 } from "../utils/format";
+import { formatAlertSeverity, formatAlertState } from "./alertsHelpers";
 import {
-  formatAlertSeverity,
-  formatAlertState,
   RANGES,
   type ClusterTimeseriesData,
   type MonitoringNodeSelection
@@ -66,12 +65,14 @@ export function ExecutiveKpiGrid({
   summary,
   onOpenNodes,
   onOpenUsers,
-  onOpenMonitoring
+  onOpenMonitoring,
+  onOpenAlerts
 }: {
   summary: MetricsSummaryDTO | null;
   onOpenNodes?: () => void;
   onOpenUsers?: () => void;
   onOpenMonitoring?: () => void;
+  onOpenAlerts?: () => void;
 }) {
   const { t } = useI18n();
   const nodes = summary?.nodes ?? [];
@@ -142,7 +143,7 @@ export function ExecutiveKpiGrid({
       <button
         type="button"
         className="wg-kpi wg-kpi-interactive"
-        onClick={() => onOpenMonitoring?.()}
+        onClick={() => onOpenAlerts?.()}
       >
         <span className="wg-kpi-head">
           <span className="wg-kpi-label">{t("dashboard.kpiActiveAlerts")}</span>
@@ -423,12 +424,12 @@ export function SummaryTrafficCard({
 export function DashboardAlertsAndAudit({
   events,
   audit,
-  onOpenMonitoring,
+  onOpenAlerts,
   onOpenAudit
 }: {
   events: AlertEventDTO[];
   audit: AuditLogDTO[];
-  onOpenMonitoring: () => void;
+  onOpenAlerts: () => void;
   onOpenAudit: () => void;
 }) {
   const { t } = useI18n();
@@ -444,8 +445,8 @@ export function DashboardAlertsAndAudit({
             <h2 className="wg-card-title">{t("dashboard.activeAlertsTitle")}</h2>
             <p className="wg-card-subtitle">{t("dashboard.activeAlertsSubtitle")}</p>
           </div>
-          <button type="button" className="wg-btn wg-btn-sm" onClick={onOpenMonitoring}>
-            {t("dashboard.viewMonitoring")}
+          <button type="button" className="wg-btn wg-btn-sm" onClick={onOpenAlerts}>
+            {t("dashboard.viewAlerts")}
           </button>
         </div>
         {shownEvents.length === 0 ? (
@@ -457,12 +458,12 @@ export function DashboardAlertsAndAudit({
                 <button
                   type="button"
                   className="wg-activity-item wg-activity-btn"
-                  onClick={onOpenMonitoring}
+                  onClick={onOpenAlerts}
                 >
                   <span className="wg-activity-main">
                     <strong>{ev.rule_name}</strong>
                     <span className="wg-small wg-muted">
-                      {ev.node_name || t("monitoring.clusterTarget")} · {ev.message}
+                      {ev.node_name || t("alerts.clusterTarget")} · {ev.message}
                     </span>
                   </span>
                   <span

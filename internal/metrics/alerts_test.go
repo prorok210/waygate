@@ -16,6 +16,7 @@ type memAlertStore struct {
 	mu     sync.Mutex
 	rules  []AlertRule
 	events map[int64]AlertEvent
+	mutes  []AlertMute
 	nextID int64
 }
 
@@ -25,6 +26,70 @@ func newMemAlertStore(rules ...AlertRule) *memAlertStore {
 		events: make(map[int64]AlertEvent),
 		nextID: 1,
 	}
+}
+
+func (s *memAlertStore) SetMutes(mutes ...AlertMute) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.mutes = append([]AlertMute(nil), mutes...)
+}
+
+func (s *memAlertStore) Mutes() []AlertMute {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make([]AlertMute, len(s.mutes))
+	copy(out, s.mutes)
+	return out
+}
+
+func (s *memAlertStore) ListAlertMutes(context.Context) ([]AlertMute, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make([]AlertMute, len(s.mutes))
+	copy(out, s.mutes)
+	return out, nil
+}
+
+func (s *memAlertStore) ClearUntilResolvedMutes(_ context.Context, ruleID int64, nodeID *int64) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	ruleStillFiring := false
+	nodeStillFiring := false
+	for _, ev := range s.events {
+		if ev.State != AlertStateFiring {
+			continue
+		}
+		if ev.RuleID == ruleID {
+			ruleStillFiring = true
+		}
+		if nodeID != nil && ev.NodeID != nil && *ev.NodeID == *nodeID {
+			nodeStillFiring = true
+		}
+	}
+
+	kept := make([]AlertMute, 0, len(s.mutes))
+	for _, m := range s.mutes {
+		if m.Mode != MuteModeUntilResolved {
+			kept = append(kept, m)
+			continue
+		}
+		// Exact (ruleID, nodeID) clears immediately.
+		if nodeID != nil && m.RuleID != nil && *m.RuleID == ruleID && m.NodeID != nil && *m.NodeID == *nodeID {
+			continue
+		}
+		// Rule-wide (ruleID, nil) clears when no firing events remain for ruleID.
+		if m.RuleID != nil && *m.RuleID == ruleID && m.NodeID == nil && !ruleStillFiring {
+			continue
+		}
+		// Node-wide (nil, nodeID) clears when no firing events remain for nodeID.
+		if nodeID != nil && m.RuleID == nil && m.NodeID != nil && *m.NodeID == *nodeID && !nodeStillFiring {
+			continue
+		}
+		kept = append(kept, m)
+	}
+	s.mutes = kept
+	return nil
 }
 
 func (s *memAlertStore) SetRules(rules ...AlertRule) {
@@ -725,4 +790,256 @@ func TestCollectorAutoResolvesAlertWhenNodeDisabled(t *testing.T) {
 	require.Len(t, events, 2)
 	assert.Equal(t, AlertStateFiring, events[0].State)
 	assert.Equal(t, AlertStateResolved, events[1].State)
+}
+
+func TestAlertEngineFlexibleMutesAndUntilResolved(t *testing.T) {
+	t.Parallel()
+
+	int64Ptr := func(v int64) *int64 { return &v }
+
+	t.Run("rule_node_and_pair_duration_mutes", func(t *testing.T) {
+		t.Parallel()
+
+		now := time.Date(2026, 11, 26, 15, 0, 0, 0, time.UTC)
+		r1 := AlertRule{ID: 1, Name: "CPU", Metric: MetricCPUPct, Operator: OpGT, Threshold: 80, Severity: SeverityWarning, Enabled: true}
+		r2 := AlertRule{ID: 2, Name: "RAM", Metric: MetricMemUsedPct, Operator: OpGT, Threshold: 80, Severity: SeverityWarning, Enabled: true}
+		store := newMemAlertStore(r1, r2)
+		until := now.Add(10 * time.Minute)
+		store.SetMutes(
+			// Node-wide mute on node 1 (suppresses both r1 and r2 on node 1)
+			AlertMute{ID: 10, NodeID: int64Ptr(1), Mode: MuteModeDuration, MutedUntil: &until},
+			// Specific (r2, node 2) mute (suppresses r2 on node 2, but NOT r1 on node 2)
+			AlertMute{ID: 11, RuleID: int64Ptr(2), NodeID: int64Ptr(2), Mode: MuteModeDuration, MutedUntil: &until},
+		)
+
+		notifier := &recordingNotifier{}
+		engine, err := NewAlertEngine(store, notifier, WithClock(func() time.Time { return now }))
+		require.NoError(t, err)
+
+		snaps := []NodeSnapshot{
+			{NodeID: 1, NodeName: "n1", Reachable: true, CPUPct: 95, MemUsedBytes: 90, MemTotalBytes: 100},
+			{NodeID: 2, NodeName: "n2", Reachable: true, CPUPct: 95, MemUsedBytes: 90, MemTotalBytes: 100},
+		}
+		trans, err := engine.Evaluate(context.Background(), snaps)
+		require.NoError(t, err)
+		require.Len(t, trans, 4)
+
+		// Only (r1, node 2) should notify!
+		notified := notifier.Events()
+		require.Len(t, notified, 1)
+		assert.Equal(t, int64(1), notified[0].RuleID)
+		require.NotNil(t, notified[0].NodeID)
+		assert.Equal(t, int64(2), *notified[0].NodeID)
+
+		// Recover all after mute expiry -> all 4 resolve and notify.
+		now = until
+		okSnaps := []NodeSnapshot{
+			{NodeID: 1, NodeName: "n1", Reachable: true, CPUPct: 10, MemUsedBytes: 10, MemTotalBytes: 100},
+			{NodeID: 2, NodeName: "n2", Reachable: true, CPUPct: 10, MemUsedBytes: 10, MemTotalBytes: 100},
+		}
+		trans, err = engine.Evaluate(context.Background(), okSnaps)
+		require.NoError(t, err)
+		require.Len(t, trans, 4)
+		assert.Len(t, notifier.Events(), 5)
+	})
+
+	t.Run("until_resolved_multi_node_rule_wide", func(t *testing.T) {
+		t.Parallel()
+
+		now := time.Date(2026, 11, 26, 16, 0, 0, 0, time.UTC)
+		r1 := AlertRule{ID: 1, Name: "Node Down", Metric: MetricNodeDown, Operator: OpEQ, Threshold: 1, Severity: SeverityCritical, Enabled: true}
+		store := newMemAlertStore(r1)
+		store.SetMutes(AlertMute{ID: 1, RuleID: int64Ptr(1), Mode: MuteModeUntilResolved})
+		notifier := &recordingNotifier{}
+		engine, err := NewAlertEngine(store, notifier, WithClock(func() time.Time { return now }))
+		require.NoError(t, err)
+
+		ctx := context.Background()
+		// Both nodes down -> firing suppressed, mute active.
+		_, err = engine.Evaluate(ctx, []NodeSnapshot{
+			{NodeID: 1, NodeName: "n1", Reachable: false},
+			{NodeID: 2, NodeName: "n2", Reachable: false},
+		})
+		require.NoError(t, err)
+		assert.Empty(t, notifier.Events())
+
+		// Node 1 recovers while node 2 is still firing -> mute MUST remain!
+		now = now.Add(time.Minute)
+		_, err = engine.Evaluate(ctx, []NodeSnapshot{
+			{NodeID: 1, NodeName: "n1", Reachable: true},
+			{NodeID: 2, NodeName: "n2", Reachable: false},
+		})
+		require.NoError(t, err)
+		assert.Empty(t, notifier.Events())
+		require.Len(t, store.Mutes(), 1)
+
+		// Node 2 recovers -> resolving notification is suppressed, then mute auto-clears!
+		now = now.Add(time.Minute)
+		_, err = engine.Evaluate(ctx, []NodeSnapshot{
+			{NodeID: 1, NodeName: "n1", Reachable: true},
+			{NodeID: 2, NodeName: "n2", Reachable: true},
+		})
+		require.NoError(t, err)
+		assert.Empty(t, notifier.Events())
+		assert.Empty(t, store.Mutes())
+
+		// New breach notifies normally.
+		now = now.Add(time.Minute)
+		_, err = engine.Evaluate(ctx, []NodeSnapshot{
+			{NodeID: 1, NodeName: "n1", Reachable: false},
+			{NodeID: 2, NodeName: "n2", Reachable: true},
+		})
+		require.NoError(t, err)
+		require.Len(t, notifier.Events(), 1)
+	})
+
+	t.Run("until_resolved_multi_rule_node_wide", func(t *testing.T) {
+		t.Parallel()
+
+		now := time.Date(2026, 11, 26, 17, 0, 0, 0, time.UTC)
+		r1 := AlertRule{ID: 1, Name: "Node Down", Metric: MetricNodeDown, Operator: OpEQ, Threshold: 1, Severity: SeverityCritical, Enabled: true}
+		r2 := AlertRule{ID: 2, Name: "Xray Down", Metric: MetricXrayDown, Operator: OpEQ, Threshold: 1, Severity: SeverityCritical, Enabled: true}
+		store := newMemAlertStore(r1, r2)
+		store.SetMutes(AlertMute{ID: 1, NodeID: int64Ptr(1), Mode: MuteModeUntilResolved})
+		notifier := &recordingNotifier{}
+		engine, err := NewAlertEngine(store, notifier, WithClock(func() time.Time { return now }))
+		require.NoError(t, err)
+
+		ctx := context.Background()
+		_, err = engine.Evaluate(ctx, []NodeSnapshot{{NodeID: 1, NodeName: "n1", Reachable: false, XrayUp: false}})
+		require.NoError(t, err)
+		assert.Empty(t, notifier.Events())
+
+		// Only Xray recovers -> Node Down still firing -> node-wide mute preserved.
+		now = now.Add(time.Minute)
+		_, err = engine.Evaluate(ctx, []NodeSnapshot{{NodeID: 1, NodeName: "n1", Reachable: false, XrayUp: true}})
+		require.NoError(t, err)
+		require.Len(t, store.Mutes(), 1)
+
+		// Node recovers -> zero firing events remain on node 1 -> mute cleared.
+		now = now.Add(time.Minute)
+		_, err = engine.Evaluate(ctx, []NodeSnapshot{{NodeID: 1, NodeName: "n1", Reachable: true, XrayUp: true}})
+		require.NoError(t, err)
+		assert.Empty(t, store.Mutes())
+		assert.Empty(t, notifier.Events())
+	})
+
+	t.Run("until_resolved_clears_on_rule_disable_and_absent_node", func(t *testing.T) {
+		t.Parallel()
+
+		now := time.Date(2026, 11, 26, 18, 0, 0, 0, time.UTC)
+		r1 := AlertRule{ID: 1, Name: "Node Down", Metric: MetricNodeDown, Operator: OpEQ, Threshold: 1, Severity: SeverityCritical, Enabled: true}
+		r2 := AlertRule{ID: 2, Name: "Xray Down", Metric: MetricXrayDown, Operator: OpEQ, Threshold: 1, Severity: SeverityCritical, Enabled: true}
+		store := newMemAlertStore(r1, r2)
+		store.SetMutes(
+			AlertMute{ID: 1, RuleID: int64Ptr(1), Mode: MuteModeUntilResolved},
+			AlertMute{ID: 2, NodeID: int64Ptr(2), Mode: MuteModeUntilResolved},
+		)
+		engine, err := NewAlertEngine(store, nil, WithClock(func() time.Time { return now }))
+		require.NoError(t, err)
+
+		ctx := context.Background()
+		_, err = engine.Evaluate(ctx, []NodeSnapshot{
+			{NodeID: 1, NodeName: "n1", Reachable: false, XrayUp: true},
+			{NodeID: 2, NodeName: "n2", Reachable: true, XrayUp: false},
+		})
+		require.NoError(t, err)
+		require.Len(t, store.Mutes(), 2)
+
+		// Disable r1 and drop node 2 from snapshots -> both open events resolve and both until_resolved mutes clear!
+		r1.Enabled = false
+		store.SetRules(r1, r2)
+		now = now.Add(time.Minute)
+		_, err = engine.Evaluate(ctx, []NodeSnapshot{{NodeID: 1, NodeName: "n1", Reachable: true, XrayUp: true}})
+		require.NoError(t, err)
+		assert.Empty(t, store.Mutes())
+	})
+}
+
+func TestAlertEngineMuteStoreWithMocksAndDefaultSevenMetrics(t *testing.T) {
+	t.Parallel()
+
+	now := time.Date(2026, 11, 26, 19, 0, 0, 0, time.UTC)
+
+	t.Run("list_mutes_fatal_error", func(t *testing.T) {
+		t.Parallel()
+		store := NewMockAlertStore(t)
+		muteStore := NewMockAlertMuteStore(t)
+		listErr := errors.New("mutes table locked")
+
+		store.EXPECT().ListAlertRules(mock.Anything).Return([]AlertRule{}, nil).Once()
+		store.EXPECT().ListActiveAlertEvents(mock.Anything).Return(nil, nil).Once()
+		muteStore.EXPECT().ListAlertMutes(mock.Anything).Return(nil, listErr).Once()
+
+		engine, err := NewAlertEngine(store, nil, WithClock(func() time.Time { return now }), WithAlertMuteStore(muteStore))
+		require.NoError(t, err)
+
+		_, err = engine.Evaluate(context.Background(), nil)
+		require.ErrorIs(t, err, listErr)
+	})
+
+	t.Run("clear_until_resolved_error_is_nonfatal_to_transition", func(t *testing.T) {
+		t.Parallel()
+		store := NewMockAlertStore(t)
+		muteStore := NewMockAlertMuteStore(t)
+		notifier := NewMockNotifier(t)
+		clearErr := errors.New("clear failed")
+		nodeID := int64(3)
+		rule := AlertRule{ID: 7, Name: "CPU", Metric: MetricCPUPct, Operator: OpGT, Threshold: 80, Severity: SeverityWarning, Enabled: true}
+
+		store.EXPECT().ListAlertRules(mock.Anything).Return([]AlertRule{rule}, nil).Once()
+		store.EXPECT().ListActiveAlertEvents(mock.Anything).Return([]AlertEvent{{
+			ID: 55, RuleID: 7, RuleName: "CPU", NodeID: &nodeID, NodeName: "n3", State: AlertStateFiring, FiredAt: now.Add(-time.Minute),
+		}}, nil).Once()
+		muteStore.EXPECT().ListAlertMutes(mock.Anything).Return(nil, nil).Once()
+		store.EXPECT().ResolveAlertEvent(mock.Anything, int64(55), now, 20.0, mock.Anything).Return(nil).Once()
+		muteStore.EXPECT().ClearUntilResolvedMutes(mock.Anything, int64(7), &nodeID).Return(clearErr).Once()
+		notifier.EXPECT().SendAlert(mock.Anything, mock.MatchedBy(func(ev AlertEvent) bool {
+			return ev.ID == 55 && ev.State == AlertStateResolved
+		})).Return(nil).Once()
+
+		engine, err := NewAlertEngine(store, notifier, WithClock(func() time.Time { return now }), WithAlertMuteStore(muteStore))
+		require.NoError(t, err)
+
+		trans, err := engine.Evaluate(context.Background(), []NodeSnapshot{{NodeID: 3, NodeName: "n3", Reachable: true, CPUPct: 20}})
+		require.ErrorIs(t, err, clearErr)
+		require.Len(t, trans, 1)
+		assert.Equal(t, AlertStateResolved, trans[0].State)
+	})
+
+	t.Run("seven_default_metrics_and_disabled_skip", func(t *testing.T) {
+		t.Parallel()
+		certDays := 10.0
+		rules := []AlertRule{
+			{ID: 1, Name: "Node unreachable", Metric: MetricNodeDown, Operator: OpEQ, Threshold: 1, Severity: SeverityCritical, Enabled: true},
+			{ID: 2, Name: "Xray down", Metric: MetricXrayDown, Operator: OpEQ, Threshold: 1, Severity: SeverityCritical, Enabled: true},
+			{ID: 3, Name: "CPU > 90%", Metric: MetricCPUPct, Operator: OpGT, Threshold: 90, Severity: SeverityWarning, Enabled: true},
+			{ID: 4, Name: "RAM > 90%", Metric: MetricMemUsedPct, Operator: OpGT, Threshold: 90, Severity: SeverityWarning, Enabled: true},
+			{ID: 5, Name: "Disk > 85%", Metric: MetricDiskUsedPct, Operator: OpGT, Threshold: 85, Severity: SeverityWarning, Enabled: true},
+			{ID: 6, Name: "mTLS cert < 14d", Metric: MetricCertExpiryDays, Operator: OpLT, Threshold: 14, Severity: SeverityWarning, Enabled: true},
+			{ID: 7, Name: "IP probe failed", Metric: MetricIPUnhealthy, Operator: OpEQ, Threshold: 1, Severity: SeverityCritical, Enabled: false},
+		}
+		store := newMemAlertStore(rules...)
+		engine, err := NewAlertEngine(store, nil, WithClock(func() time.Time { return now }))
+		require.NoError(t, err)
+
+		snap := NodeSnapshot{
+			NodeID:         1,
+			NodeName:       "edge-1",
+			Reachable:      false,
+			XrayUp:         false,
+			IPHealthy:      false,
+			CPUPct:         95,
+			MemUsedBytes:   950,
+			MemTotalBytes:  1000,
+			DiskUsedPct:    90,
+			CertExpiryDays: &certDays,
+		}
+		trans, err := engine.Evaluate(context.Background(), []NodeSnapshot{snap})
+		require.NoError(t, err)
+		require.Len(t, trans, 6)
+		for _, ev := range trans {
+			assert.NotEqual(t, int64(7), ev.RuleID, "disabled rule 7 must never fire")
+		}
+	})
 }

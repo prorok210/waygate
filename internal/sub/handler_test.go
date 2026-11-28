@@ -413,6 +413,10 @@ func TestHandler_IsolationSecurityAndNoLeaks(t *testing.T) {
 		"/api/v1/users",
 		"/api/v1/nodes",
 		"/api/v1/auth/login",
+		"/api/v1/alerts/mutes",
+		"/api/v1/alerts/mutes/1",
+		"/api/v1/alerts/webhook/security",
+		"/api/v1/alerts/webhook/security/status",
 		"/admin",
 		"/agent/v1/health",
 		"/sub-v1",
@@ -434,6 +438,24 @@ func TestHandler_IsolationSecurityAndNoLeaks(t *testing.T) {
 			h.ServeHTTP(rec, req)
 			assert.Equal(t, http.StatusNotFound, rec.Code)
 			assert.Equal(t, before, prov.calls.Load(), "provider was called for forbidden/unknown path")
+		})
+	}
+
+	// 2b. POST requests to admin webhook/mutes routes on sub listener must also return 404 with zero provider calls.
+	for _, path := range []string{
+		"/api/v1/alerts/webhook/security",
+		"/api/v1/alerts/webhook/security/status",
+		"/api/v1/alerts/mutes",
+	} {
+		t.Run("404_POST_"+path, func(t *testing.T) {
+			before := prov.calls.Load()
+			rec := httptest.NewRecorder()
+			req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(`{"event_type":"ssh_login","host":"edge-1"}`))
+			req.Header.Set("Authorization", "Bearer sub-isolation-probe-secret")
+			req.Header.Set("Content-Type", "application/json")
+			h.ServeHTTP(rec, req)
+			assert.Equal(t, http.StatusNotFound, rec.Code)
+			assert.Equal(t, before, prov.calls.Load(), "provider was called for POST admin path on sub listener")
 		})
 	}
 

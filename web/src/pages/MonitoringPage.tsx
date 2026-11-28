@@ -1,37 +1,23 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { WaygateApiClient } from "../api/client";
 import type {
-  AlertEventDTO,
-  AlertRuleDTO,
   MetricsSummaryDTO,
   MetricsTimeseriesDTO,
   NodeSummaryMetric,
   TimeseriesRange
 } from "../api/types";
-import { ConfirmModal } from "../components/ConfirmModal";
-import { executeConfirmedDelete } from "../components/confirmHelpers";
 import { useToast } from "../components/toastContext";
 import { useI18n } from "../i18n";
 import {
-  buildAlertRulePayload,
-  emptyRuleForm,
   fetchClusterTimeseries,
-  refreshDashboardWithSeries,
+  refreshMonitoringWithSeries,
   resolveNextMonitoringSelection,
   resolveRefreshedTimeseries,
-  ruleToFormState,
   selectClusterTimeseriesNodeIds,
   type ClusterTimeseriesData,
-  type MonitoringNodeSelection,
-  type RuleFormState
+  type MonitoringNodeSelection
 } from "./dashboardHelpers";
-import {
-  AlertEventsCard,
-  AlertRuleModal,
-  AlertRulesCard,
-  ClusterLoadOverviewCard,
-  MonitoringChartsSection
-} from "./MonitoringSections";
+import { ClusterLoadOverviewCard, MonitoringChartsSection } from "./MonitoringSections";
 
 const LIVE_POLL_INTERVAL_MS = 15_000;
 
@@ -40,16 +26,12 @@ interface MonitoringPageProps {
   initialSummary?: MetricsSummaryDTO | null;
   initialTimeseries?: MetricsTimeseriesDTO | null;
   initialClusterTimeseries?: ClusterTimeseriesData | null;
-  initialRules?: AlertRuleDTO[];
-  initialEvents?: AlertEventDTO[];
-  initialRuleModalOpen?: boolean;
   onAlertCountChange?: (count: number) => void;
 }
 
 interface MonitoringLatestRef {
   selectedNodeId: MonitoringNodeSelection;
   range: TimeseriesRange;
-  eventStateFilter: string;
   nodes: NodeSummaryMetric[];
 }
 
@@ -75,9 +57,7 @@ function useMonitoringState(props: MonitoringPageProps) {
   const {
     initialSummary = null,
     initialTimeseries = null,
-    initialClusterTimeseries = null,
-    initialRules = [],
-    initialEvents = []
+    initialClusterTimeseries = null
   } = props;
 
   const [summary, setSummary] = useState<MetricsSummaryDTO | null>(initialSummary);
@@ -91,9 +71,6 @@ function useMonitoringState(props: MonitoringPageProps) {
   const [clusterTimeseries, setClusterTimeseries] = useState<ClusterTimeseriesData | null>(
     initialClusterTimeseries
   );
-  const [rules, setRules] = useState<AlertRuleDTO[]>(initialRules);
-  const [events, setEvents] = useState<AlertEventDTO[]>(initialEvents);
-  const [eventStateFilter, setEventStateFilter] = useState<string>("all");
   const [loading, setLoading] = useState(false);
   const [liveEnabled, setLiveEnabled] = useState(true);
   const [lastUpdatedAt, setLastUpdatedAt] = useState<number | null>(null);
@@ -113,7 +90,6 @@ function useMonitoringState(props: MonitoringPageProps) {
   const latestRef = useRef<MonitoringLatestRef>({
     selectedNodeId,
     range,
-    eventStateFilter,
     nodes: summary?.nodes ?? []
   });
 
@@ -121,10 +97,9 @@ function useMonitoringState(props: MonitoringPageProps) {
     latestRef.current = {
       selectedNodeId,
       range,
-      eventStateFilter,
       nodes: summary?.nodes ?? []
     };
-  }, [selectedNodeId, range, eventStateFilter, summary]);
+  }, [selectedNodeId, range, summary]);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -144,12 +119,6 @@ function useMonitoringState(props: MonitoringPageProps) {
     setTimeseries,
     clusterTimeseries,
     setClusterTimeseries,
-    rules,
-    setRules,
-    events,
-    setEvents,
-    eventStateFilter,
-    setEventStateFilter,
     loading,
     setLoading,
     loadedSeriesKey,
@@ -167,9 +136,7 @@ function useMonitoringState(props: MonitoringPageProps) {
 }
 
 function useMonitoringData(props: MonitoringPageProps) {
-  const { t } = useI18n();
-  const toast = useToast();
-  const { api, onAlertCountChange } = props;
+  const { onAlertCountChange } = props;
   const st = useMonitoringState(props);
   const stRef = useRef(st);
   useEffect(() => {
@@ -177,60 +144,20 @@ function useMonitoringData(props: MonitoringPageProps) {
   }, [st]);
 
   const applySnapshot = useCallback(
-    (sumRes: MetricsSummaryDTO, nextRules: AlertRuleDTO[], nextEvents: AlertEventDTO[]) => {
+    (sumRes: MetricsSummaryDTO) => {
       const cur = stRef.current;
       if (!cur.mountedRef.current) {
         return;
       }
       cur.setSummary(sumRes);
       onAlertCountChange?.(sumRes.active_alerts_count);
-      cur.setRules(nextRules);
-      cur.setEvents(nextEvents);
       cur.setSelectedNodeId((prev) => resolveNextMonitoringSelection(prev, sumRes.nodes));
       cur.setLastUpdatedAt(Date.now());
     },
     [onAlertCountChange]
   );
 
-  const loadMonitoring = useCallback(async () => {
-    const cur = stRef.current;
-    const reqFilter = cur.latestRef.current.eventStateFilter;
-    cur.setLoading(true);
-    toast.dismiss("monitoring-load");
-    try {
-      const [sumRes, rulesRes, eventsRes] = await Promise.all([
-        api.getMetricsSummary(),
-        api.listAlertRules(),
-        api.listAlertEvents({
-          state: reqFilter === "all" ? undefined : reqFilter,
-          limit: 50
-        })
-      ]);
-      if (!cur.mountedRef.current) {
-        return;
-      }
-      cur.setSummary(sumRes);
-      onAlertCountChange?.(sumRes.active_alerts_count);
-      cur.setRules(rulesRes.items);
-      if (cur.latestRef.current.eventStateFilter === reqFilter) {
-        cur.setEvents(eventsRes.items);
-      }
-      cur.setSelectedNodeId((prev) => resolveNextMonitoringSelection(prev, sumRes.nodes));
-      cur.setLastUpdatedAt(Date.now());
-    } catch (err) {
-      if (cur.mountedRef.current) {
-        toast.error(err instanceof Error ? err.message : t("monitoring.loadError"), {
-          id: "monitoring-load"
-        });
-      }
-    } finally {
-      if (cur.mountedRef.current) {
-        cur.setLoading(false);
-      }
-    }
-  }, [api, onAlertCountChange, t, toast]);
-
-  return { ...st, applySnapshot, loadMonitoring };
+  return { ...st, applySnapshot };
 }
 
 function buildMonitoringSeriesKey(
@@ -247,7 +174,7 @@ function buildMonitoringSeriesKey(
 function applyMonitoringSeriesResult(
   st: ReturnType<typeof useMonitoringData>,
   reqSnap: MonitoringLatestRef,
-  result: Awaited<ReturnType<typeof refreshDashboardWithSeries>>,
+  result: Awaited<ReturnType<typeof refreshMonitoringWithSeries>>,
   silent: boolean,
   onSeriesError: (msg: string) => void,
   onClearSeriesError: () => void
@@ -300,8 +227,7 @@ function useMonitoringRefresh(
         toast.dismiss("monitoring-load");
       }
       try {
-        const result = await refreshDashboardWithSeries(api, {
-          eventStateFilter: reqSnap.eventStateFilter,
+        const result = await refreshMonitoringWithSeries(api, {
           selectedNodeId: reqSnap.selectedNodeId,
           range: reqSnap.range,
           formatPartialError: (failed, total) =>
@@ -313,10 +239,6 @@ function useMonitoringRefresh(
         const liveSnap = st.latestRef.current;
         st.setSummary(result.summary);
         onAlertCountChange?.(result.summary.active_alerts_count);
-        st.setRules(result.rules);
-        if (liveSnap.eventStateFilter === reqSnap.eventStateFilter) {
-          st.setEvents(result.events);
-        }
         st.setLastUpdatedAt(Date.now());
         if (
           liveSnap.selectedNodeId === reqSnap.selectedNodeId &&
@@ -392,7 +314,6 @@ function useMonitoringEffects(
   const toast = useToast();
   const {
     applySnapshot,
-    eventStateFilter,
     liveEnabled,
     range,
     selectedNodeId,
@@ -413,17 +334,10 @@ function useMonitoringEffects(
     let cancelled = false;
     void (async () => {
       try {
-        const [sumRes, rulesRes, eventsRes] = await Promise.all([
-          api.getMetricsSummary(),
-          api.listAlertRules(),
-          api.listAlertEvents({
-            state: eventStateFilter === "all" ? undefined : eventStateFilter,
-            limit: 50
-          })
-        ]);
+        const sumRes = await api.getMetricsSummary();
         if (!cancelled) {
           toast.dismiss("monitoring-load");
-          applySnapshot(sumRes, rulesRes.items, eventsRes.items);
+          applySnapshot(sumRes);
         }
       } catch (err) {
         if (!cancelled) {
@@ -436,7 +350,7 @@ function useMonitoringEffects(
     return () => {
       cancelled = true;
     };
-  }, [api, applySnapshot, eventStateFilter, initialSummary, t, toast]);
+  }, [api, applySnapshot, initialSummary, t, toast]);
 
   useEffect(() => {
     if (selectedNodeId === null) {
@@ -511,103 +425,11 @@ function useMonitoringEffects(
   useMonitoringLivePolling(initialSummary, liveEnabled, handleRefresh);
 }
 
-function useAlertRuleActions(
-  api: WaygateApiClient,
-  loadMonitoring: () => Promise<void>,
-  initialRuleModalOpen: boolean
-) {
-  const { t } = useI18n();
-  const toast = useToast();
-  const [ruleModalOpen, setRuleModalOpen] = useState(initialRuleModalOpen);
-  const [ruleForm, setRuleForm] = useState<RuleFormState>(emptyRuleForm());
-  const [ruleModalError, setRuleModalError] = useState<string | null>(null);
-  const [savingRule, setSavingRule] = useState(false);
-  const [deletingRule, setDeletingRule] = useState(false);
-
-  async function handleSaveRule(event: FormEvent) {
-    event.preventDefault();
-    setSavingRule(true);
-    setRuleModalError(null);
-    const payload = buildAlertRulePayload(ruleForm);
-    try {
-      if (ruleForm.id === null) {
-        await api.createAlertRule(payload);
-        toast.success(t("monitoring.ruleCreated", { name: payload.name }));
-      } else {
-        await api.updateAlertRule(ruleForm.id, payload);
-        toast.success(t("monitoring.ruleUpdated", { name: payload.name }));
-      }
-      setRuleModalOpen(false);
-      await loadMonitoring();
-    } catch (err) {
-      setRuleModalError(err instanceof Error ? err.message : t("monitoring.ruleSaveError"));
-    } finally {
-      setSavingRule(false);
-    }
-  }
-
-  async function handleQuickMute(rule: AlertRuleDTO, hours: number) {
-    const mutedUntil =
-      hours > 0 ? new Date(Date.now() + hours * 3600 * 1000).toISOString() : null;
-    try {
-      await api.updateAlertRule(rule.id, { muted_until: mutedUntil });
-      toast.success(
-        hours > 0
-          ? t("monitoring.ruleMutedNotice", { name: rule.name, hours })
-          : t("monitoring.ruleUnmutedNotice", { name: rule.name })
-      );
-      await loadMonitoring();
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : t("monitoring.ruleMuteError"));
-    }
-  }
-
-  async function handleToggleRuleEnabled(rule: AlertRuleDTO) {
-    try {
-      await api.updateAlertRule(rule.id, { enabled: !rule.enabled });
-      await loadMonitoring();
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : t("monitoring.ruleToggleError"));
-    }
-  }
-
-  async function handleDeleteRule(rule: AlertRuleDTO) {
-    setDeletingRule(true);
-    try {
-      await api.deleteAlertRule(rule.id);
-      toast.success(t("monitoring.ruleDeleted", { name: rule.name }));
-      await loadMonitoring();
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : t("monitoring.ruleDeleteError"));
-    } finally {
-      setDeletingRule(false);
-    }
-  }
-
-  return {
-    ruleModalOpen,
-    setRuleModalOpen,
-    ruleForm,
-    setRuleForm,
-    ruleModalError,
-    setRuleModalError,
-    savingRule,
-    deletingRule,
-    handleSaveRule,
-    handleQuickMute,
-    handleToggleRuleEnabled,
-    handleDeleteRule
-  };
-}
-
 export function MonitoringPage(props: MonitoringPageProps) {
-  const { t } = useI18n();
-  const { api, initialSummary = null, initialRuleModalOpen = false } = props;
-  const [pendingDeleteRule, setPendingDeleteRule] = useState<AlertRuleDTO | null>(null);
+  const { api, initialSummary = null } = props;
   const state = useMonitoringData(props);
   const handleRefresh = useMonitoringRefresh(api, state, props.onAlertCountChange);
   useMonitoringEffects(api, initialSummary, state, handleRefresh);
-  const ruleActions = useAlertRuleActions(api, state.loadMonitoring, initialRuleModalOpen);
 
   const nodes = state.summary?.nodes ?? [];
   const effectiveTimeseries =
@@ -647,62 +469,6 @@ export function MonitoringPage(props: MonitoringPageProps) {
         onRefresh={() => void handleRefresh()}
         onSelectNode={state.setSelectedNodeId}
         onSelectRange={state.setRange}
-      />
-
-      <section className="wg-grid-2" aria-label={t("monitoring.alertEventsTitle")}>
-        <AlertEventsCard
-          events={state.events}
-          eventStateFilter={state.eventStateFilter}
-          onFilterChange={state.setEventStateFilter}
-        />
-        <AlertRulesCard
-          rules={state.rules}
-          onCreate={() => {
-            ruleActions.setRuleForm(emptyRuleForm());
-            ruleActions.setRuleModalError(null);
-            ruleActions.setRuleModalOpen(true);
-          }}
-          onEdit={(rule) => {
-            ruleActions.setRuleForm(ruleToFormState(rule));
-            ruleActions.setRuleModalError(null);
-            ruleActions.setRuleModalOpen(true);
-          }}
-          onQuickMute={(rule, hours) => void ruleActions.handleQuickMute(rule, hours)}
-          onToggleEnabled={(rule) => void ruleActions.handleToggleRuleEnabled(rule)}
-          onDelete={setPendingDeleteRule}
-        />
-      </section>
-
-      <AlertRuleModal
-        open={ruleActions.ruleModalOpen}
-        ruleForm={ruleActions.ruleForm}
-        saving={ruleActions.savingRule}
-        modalError={ruleActions.ruleModalError}
-        onChange={ruleActions.setRuleForm}
-        onClose={() => {
-          ruleActions.setRuleModalError(null);
-          ruleActions.setRuleModalOpen(false);
-        }}
-        onSubmit={(event) => void ruleActions.handleSaveRule(event)}
-      />
-
-      <ConfirmModal
-        open={pendingDeleteRule !== null}
-        title={t("monitoring.deleteRuleConfirmTitle")}
-        message={
-          pendingDeleteRule
-            ? t("monitoring.deleteRuleConfirmMessage", { name: pendingDeleteRule.name })
-            : ""
-        }
-        busy={ruleActions.deletingRule}
-        onClose={() => setPendingDeleteRule(null)}
-        onConfirm={() =>
-          void executeConfirmedDelete(
-            pendingDeleteRule,
-            () => setPendingDeleteRule(null),
-            ruleActions.handleDeleteRule
-          )
-        }
       />
     </>
   );

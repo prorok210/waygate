@@ -17,6 +17,7 @@ export interface WaygateInstance {
   configPath: string;
   pkiDir: string;
   binPath: string;
+  securityWebhookSecret?: string;
   stop: () => Promise<void>;
 }
 
@@ -24,6 +25,11 @@ export interface StartWaygatedOptions {
   withExamplePlugin?: boolean;
   withExampleDnsPlugin?: boolean;
   metricsIntervalSec?: number;
+  securityWebhook?: {
+    enabled: boolean;
+    secret?: string;
+    rateLimitPerMin?: number;
+  };
 }
 
 export interface MockHostInfoResponse {
@@ -141,6 +147,7 @@ export interface MockAgentPeer {
   requests: Array<{ method: string; path: string; body: unknown }>;
   setOffline: (offline: boolean) => void;
   setHostInfoOffline: (offline: boolean) => void;
+  setHealthResult: (patch: Partial<MockHealthResponse>) => void;
   stop: () => Promise<void>;
 }
 
@@ -316,6 +323,22 @@ export async function startWaygatedInstance(
         ? Math.max(5, Math.min(300, Math.floor(opts.metricsIntervalSec)))
         : undefined;
 
+    let securityWebhookSecret: string | undefined;
+    let securityWebhookConfig: Record<string, unknown> | undefined;
+    if (opts.securityWebhook?.enabled) {
+      securityWebhookSecret = opts.securityWebhook.secret ?? "waygate-e2e-webhook-secret-0001";
+      const secretPath = path.join(rootDir, "webhook.secret");
+      fs.writeFileSync(secretPath, `${securityWebhookSecret}\n`, { mode: 0o600 });
+      fs.chmodSync(secretPath, 0o600);
+      securityWebhookConfig = {
+        enabled: true,
+        secret_file: secretPath,
+        ...(opts.securityWebhook.rateLimitPerMin !== undefined
+          ? { rate_limit_per_min: opts.securityWebhook.rateLimitPerMin }
+          : {})
+      };
+    }
+
     const { adminPort, subPort } = await allocateTwoPorts();
     const configPath = path.join(rootDir, "waygated.json");
     const configPayload = {
@@ -330,6 +353,7 @@ export async function startWaygatedInstance(
             agent_timeout_sec: Math.min(5, metricsIntervalSec)
           }
         : {}),
+      ...(securityWebhookConfig ? { security_webhook: securityWebhookConfig } : {}),
       admin_listen: `127.0.0.1:${adminPort}`,
       sub_listen: `127.0.0.1:${subPort}`,
       sub_base_url: "https://sub.example.com",
@@ -391,6 +415,7 @@ export async function startWaygatedInstance(
       configPath,
       pkiDir,
       binPath,
+      securityWebhookSecret,
       stop: async () => {
         try {
           for (const hook of [...cleanupHooks]) {
@@ -448,6 +473,7 @@ export async function startMockAgentPeer(
   let stopped = false;
   let peerOffline = opts.offline ?? false;
   let hostInfoOffline = opts.hostInfoOffline ?? false;
+  let healthOverride: Partial<MockHealthResponse> = { ...opts.healthResult };
   let lastConfigHash = "";
 
   try {
@@ -577,7 +603,7 @@ export async function startMockAgentPeer(
               uptime_sec: 3600,
               active_inbounds: ["client"],
               role: "node",
-              ...opts.healthResult
+              ...healthOverride
             };
             res.writeHead(200);
             res.end(JSON.stringify(payload));
@@ -720,6 +746,9 @@ export async function startMockAgentPeer(
       },
       setHostInfoOffline: (offline: boolean) => {
         hostInfoOffline = offline;
+      },
+      setHealthResult: (patch: Partial<MockHealthResponse>) => {
+        healthOverride = { ...healthOverride, ...patch };
       },
       stop
     };
