@@ -29,7 +29,37 @@ export interface NodeFormState {
   reality_short_id: string;
   host_label_base: string;
   client_transport: ClientTransport;
+  ip_provider_id: string;
+  ip_meta_server_id: string;
+  ip_meta_location: string;
+  ip_meta_primary_ip_id: string;
+  ip_meta_ip_type: string;
+  ip_meta_extra: Record<string, string>;
+  dns_provider_id: string;
+  dns_meta_zone_id: string;
+  dns_meta_record_name: string;
+  dns_meta_extra: Record<string, string>;
   enabled: boolean;
+}
+
+const KNOWN_IP_META_KEYS = new Set(["server_id", "location", "primary_ip_id", "ip_type"]);
+const KNOWN_IP_META_KEYS_WITH_DC = new Set([...KNOWN_IP_META_KEYS, "datacenter"]);
+const KNOWN_DNS_META_KEYS = new Set(["zone_id", "record_name"]);
+
+function pickExtraMeta(
+  meta: Record<string, string> | undefined,
+  knownKeys: Set<string>
+): Record<string, string> {
+  const out: Record<string, string> = {};
+  if (!meta) {
+    return out;
+  }
+  for (const [k, v] of Object.entries(meta)) {
+    if (!knownKeys.has(k) && typeof v === "string" && v.trim() !== "") {
+      out[k] = v;
+    }
+  }
+  return out;
 }
 
 export function emptyNodeForm(): NodeFormState {
@@ -54,11 +84,41 @@ export function emptyNodeForm(): NodeFormState {
     reality_short_id: "",
     host_label_base: "",
     client_transport: "xhttp",
+    ip_provider_id: "",
+    ip_meta_server_id: "",
+    ip_meta_location: "",
+    ip_meta_primary_ip_id: "",
+    ip_meta_ip_type: "",
+    ip_meta_extra: {},
+    dns_provider_id: "",
+    dns_meta_zone_id: "",
+    dns_meta_record_name: "",
+    dns_meta_extra: {},
     enabled: true
   };
 }
 
+function optionalIdString(id: number | null | undefined): string {
+  return id !== null && id !== undefined ? String(id) : "";
+}
+
+function resolveNodeIpMetaFormFields(ipMeta: Record<string, string>) {
+  const hasLocation = typeof ipMeta.location === "string" && ipMeta.location.trim() !== "";
+  return {
+    ip_meta_server_id: ipMeta.server_id ?? "",
+    ip_meta_location: hasLocation ? ipMeta.location : (ipMeta.datacenter ?? ""),
+    ip_meta_primary_ip_id: ipMeta.primary_ip_id ?? "",
+    ip_meta_ip_type: ipMeta.ip_type ?? "",
+    ip_meta_extra: pickExtraMeta(
+      ipMeta,
+      hasLocation ? KNOWN_IP_META_KEYS : KNOWN_IP_META_KEYS_WITH_DC
+    )
+  };
+}
+
 export function nodeToFormState(node: NodeDTO): NodeFormState {
+  const ipMeta = node.ip_provider_meta ?? {};
+  const dnsMeta = node.dns_provider_meta ?? {};
   return {
     id: node.id,
     name: node.name,
@@ -80,6 +140,12 @@ export function nodeToFormState(node: NodeDTO): NodeFormState {
     reality_short_id: node.reality_short_id,
     host_label_base: node.host_label_base,
     client_transport: node.client_transport ?? "xhttp",
+    ip_provider_id: optionalIdString(node.ip_provider_id),
+    ...resolveNodeIpMetaFormFields(ipMeta),
+    dns_provider_id: optionalIdString(node.dns_provider_id),
+    dns_meta_zone_id: dnsMeta.zone_id ?? "",
+    dns_meta_record_name: dnsMeta.record_name ?? "",
+    dns_meta_extra: pickExtraMeta(dnsMeta, KNOWN_DNS_META_KEYS),
     enabled: node.enabled
   };
 }
@@ -166,6 +232,75 @@ export function parseOptionalNodePort(raw: string): number | undefined {
   return /^\d+$/.test(trimmed) ? Number(trimmed) : Number.NaN;
 }
 
+function parseOptionalProviderId(raw: string): number | null {
+  const trimmed = raw.trim();
+  if (!trimmed || !/^\d+$/.test(trimmed)) {
+    return null;
+  }
+  const num = Number(trimmed);
+  return Number.isSafeInteger(num) && num > 0 ? num : null;
+}
+
+function setTrimmedMetaEntry(target: Record<string, string>, key: string, raw: string): void {
+  const trimmed = raw.trim();
+  if (trimmed !== "") {
+    target[key] = trimmed;
+  }
+}
+
+export function buildIpProviderMeta(nodeForm: NodeFormState): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(nodeForm.ip_meta_extra)) {
+    setTrimmedMetaEntry(out, k, v);
+  }
+  setTrimmedMetaEntry(out, "server_id", nodeForm.ip_meta_server_id);
+  setTrimmedMetaEntry(out, "location", nodeForm.ip_meta_location);
+  setTrimmedMetaEntry(out, "primary_ip_id", nodeForm.ip_meta_primary_ip_id);
+  setTrimmedMetaEntry(out, "ip_type", nodeForm.ip_meta_ip_type);
+  return out;
+}
+
+export function buildDnsProviderMeta(nodeForm: NodeFormState): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(nodeForm.dns_meta_extra)) {
+    setTrimmedMetaEntry(out, k, v);
+  }
+  setTrimmedMetaEntry(out, "zone_id", nodeForm.dns_meta_zone_id);
+  setTrimmedMetaEntry(out, "record_name", nodeForm.dns_meta_record_name);
+  return out;
+}
+
+function applyProviderPayloadFields(
+  payload: NodeCreateInput,
+  nodeForm: NodeFormState,
+  isPatch: boolean
+): void {
+  const ipProviderId = parseOptionalProviderId(nodeForm.ip_provider_id);
+  const ipMeta = ipProviderId !== null ? buildIpProviderMeta(nodeForm) : {};
+  const dnsProviderId = parseOptionalProviderId(nodeForm.dns_provider_id);
+  const dnsMeta = dnsProviderId !== null ? buildDnsProviderMeta(nodeForm) : {};
+
+  if (isPatch) {
+    payload.ip_provider_id = ipProviderId;
+    payload.ip_provider_meta = ipMeta;
+    payload.dns_provider_id = dnsProviderId;
+    payload.dns_provider_meta = dnsMeta;
+    return;
+  }
+  if (ipProviderId !== null) {
+    payload.ip_provider_id = ipProviderId;
+    if (Object.keys(ipMeta).length > 0) {
+      payload.ip_provider_meta = ipMeta;
+    }
+  }
+  if (dnsProviderId !== null) {
+    payload.dns_provider_id = dnsProviderId;
+    if (Object.keys(dnsMeta).length > 0) {
+      payload.dns_provider_meta = dnsMeta;
+    }
+  }
+}
+
 export function buildNodePayload(nodeForm: NodeFormState): NodeCreateInput {
   const isPatch = nodeForm.id !== null;
   const optStr = (val: string): string | undefined => {
@@ -202,6 +337,7 @@ export function buildNodePayload(nodeForm: NodeFormState): NodeCreateInput {
   if (nodeForm.reality_private_key.trim()) {
     payload.reality_private_key = nodeForm.reality_private_key.trim();
   }
+  applyProviderPayloadFields(payload, nodeForm, isPatch);
   return payload;
 }
 

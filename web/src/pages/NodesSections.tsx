@@ -1,18 +1,26 @@
 import type { Dispatch, FormEvent, SetStateAction } from "react";
-import type { ClientTransport, NodeDTO, RealityMode } from "../api/types";
+import type { ClientTransport, NodeDTO, ProviderDTO, RealityMode } from "../api/types";
 import { KeyIcon, PlusIcon, RefreshIcon } from "../components/Icons";
 import { Modal } from "../components/Modal";
 import { Select } from "../components/Select";
 import { useI18n } from "../i18n";
 import { formatDateTime, shortHash } from "../utils/format";
+import {
+  buildNodeProviderSelectOptions,
+  filterProvidersByCategory,
+  findProviderNameById,
+  handleClickableRowKeyDown
+} from "./nodeDetailHelpers";
 import type { NodeFormState } from "./nodesAuditHelpers";
 
 interface NodesTableSectionProps {
   nodes: NodeDTO[];
+  providers?: ProviderDTO[];
   loading: boolean;
   busyKey: string | null;
   onRefresh: () => void;
   onCreateNode: () => void;
+  onOpenDetail: (node: NodeDTO) => void;
   onSync: (node: NodeDTO) => void;
   onRestart: (node: NodeDTO) => void;
   onEdit: (node: NodeDTO) => void;
@@ -63,14 +71,18 @@ function NodeAddressesCell({ node }: { node: NodeDTO }) {
 
 function NodeTableRow({
   node,
+  providers,
   busyKey,
+  onOpenDetail,
   onSync,
   onRestart,
   onEdit,
   onDelete
 }: {
   node: NodeDTO;
+  providers: ProviderDTO[];
   busyKey: string | null;
+  onOpenDetail: (node: NodeDTO) => void;
   onSync: (node: NodeDTO) => void;
   onRestart: (node: NodeDTO) => void;
   onEdit: (node: NodeDTO) => void;
@@ -78,9 +90,17 @@ function NodeTableRow({
 }) {
   const { t } = useI18n();
   const clientTransport = node.client_transport ?? "xhttp";
+  const ipProviderName = findProviderNameById(providers, node.ip_provider_id);
+  const dnsProviderName = findProviderNameById(providers, node.dns_provider_id);
 
   return (
-    <tr>
+    <tr
+      tabIndex={0}
+      className="wg-node-row"
+      aria-label={t("nodes.openDetailAria", { name: node.name })}
+      onClick={() => onOpenDetail(node)}
+      onKeyDown={(event) => handleClickableRowKeyDown(event, () => onOpenDetail(node))}
+    >
       <td>
         <div className="wg-kv">
           <strong>{node.name}</strong>
@@ -91,6 +111,20 @@ function NodeTableRow({
         {node.host_label_base ? (
           <div className="wg-small wg-muted">
             {t("nodes.hostLabelPrefix", { label: node.host_label_base })}
+          </div>
+        ) : null}
+        {ipProviderName || dnsProviderName ? (
+          <div className="wg-kv" style={{ marginTop: 4 }}>
+            {ipProviderName ? (
+              <span className="wg-badge wg-badge-info">
+                {t("nodes.badgeIpProvider", { name: ipProviderName })}
+              </span>
+            ) : null}
+            {dnsProviderName ? (
+              <span className="wg-badge">
+                {t("nodes.badgeDnsProvider", { name: dnsProviderName })}
+              </span>
+            ) : null}
           </div>
         ) : null}
       </td>
@@ -123,13 +157,16 @@ function NodeTableRow({
           <div style={{ color: "var(--danger)" }}>{node.last_error}</div>
         ) : null}
       </td>
-      <td>
+      <td onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
         <div className="wg-btn-group">
           <button
             type="button"
             className="wg-btn wg-btn-info wg-btn-sm"
             disabled={busyKey === `sync-${node.id}`}
-            onClick={() => onSync(node)}
+            onClick={(e) => {
+              e.stopPropagation();
+              onSync(node);
+            }}
           >
             {t("nodes.syncButton")}
           </button>
@@ -137,18 +174,31 @@ function NodeTableRow({
             type="button"
             className="wg-btn wg-btn-sm"
             disabled={busyKey === `restart-${node.id}`}
-            onClick={() => onRestart(node)}
+            onClick={(e) => {
+              e.stopPropagation();
+              onRestart(node);
+            }}
           >
             {t("nodes.restartButton")}
           </button>
-          <button type="button" className="wg-btn wg-btn-sm" onClick={() => onEdit(node)}>
+          <button
+            type="button"
+            className="wg-btn wg-btn-sm"
+            onClick={(e) => {
+              e.stopPropagation();
+              onEdit(node);
+            }}
+          >
             {t("common.edit")}
           </button>
           <button
             type="button"
             className="wg-btn wg-btn-danger wg-btn-sm"
             disabled={busyKey === `del-${node.id}`}
-            onClick={() => onDelete(node)}
+            onClick={(e) => {
+              e.stopPropagation();
+              onDelete(node);
+            }}
           >
             {t("common.delete")}
           </button>
@@ -160,10 +210,12 @@ function NodeTableRow({
 
 export function NodesTableSection({
   nodes,
+  providers = [],
   loading,
   busyKey,
   onRefresh,
   onCreateNode,
+  onOpenDetail,
   onSync,
   onRestart,
   onEdit,
@@ -202,33 +254,40 @@ export function NodesTableSection({
       {nodes.length === 0 ? (
         <div className="wg-empty">{t("nodes.noNodes")}</div>
       ) : (
-        <div className="wg-table-wrap">
-          <table className="wg-table">
-            <thead>
-              <tr>
-                <th>{t("nodes.colNode")}</th>
-                <th>{t("nodes.colNetwork")}</th>
-                <th>{t("nodes.colReality")}</th>
-                <th>{t("nodes.colEngine")}</th>
-                <th>{t("nodes.colLastSeen")}</th>
-                <th>{t("nodes.colActions")}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {nodes.map((node) => (
-                <NodeTableRow
-                  key={node.id}
-                  node={node}
-                  busyKey={busyKey}
-                  onSync={onSync}
-                  onRestart={onRestart}
-                  onEdit={onEdit}
-                  onDelete={onDelete}
-                />
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <>
+          <p className="wg-small wg-muted" style={{ marginTop: 0, marginBottom: 10 }}>
+            {t("nodes.clickRowHint")}
+          </p>
+          <div className="wg-table-wrap">
+            <table className="wg-table">
+              <thead>
+                <tr>
+                  <th>{t("nodes.colNode")}</th>
+                  <th>{t("nodes.colNetwork")}</th>
+                  <th>{t("nodes.colReality")}</th>
+                  <th>{t("nodes.colEngine")}</th>
+                  <th>{t("nodes.colLastSeen")}</th>
+                  <th>{t("nodes.colActions")}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {nodes.map((node) => (
+                  <NodeTableRow
+                    key={node.id}
+                    node={node}
+                    providers={providers}
+                    busyKey={busyKey}
+                    onOpenDetail={onOpenDetail}
+                    onSync={onSync}
+                    onRestart={onRestart}
+                    onEdit={onEdit}
+                    onDelete={onDelete}
+                  />
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </>
       )}
     </section>
   );
@@ -237,15 +296,75 @@ export function NodesTableSection({
 interface NodeFormFieldsProps {
   nodeForm: NodeFormState;
   setNodeForm: Dispatch<SetStateAction<NodeFormState>>;
+  providers?: ProviderDTO[];
+}
+
+function NodeDnsProviderFields({
+  nodeForm,
+  setNodeForm,
+  providers = []
+}: NodeFormFieldsProps) {
+  const { t } = useI18n();
+  const dnsProviders = filterProvidersByCategory(providers, "dns");
+  const dnsOptions = buildNodeProviderSelectOptions(dnsProviders, t("nodes.noDnsProvider"));
+
+  return (
+    <>
+      <div className="wg-form-row" style={{ marginTop: 8 }}>
+        <div className="wg-field">
+          <label htmlFor="wg-node-dns-provider">{t("nodes.fieldDnsProvider")}</label>
+          <Select
+            id="wg-node-dns-provider"
+            value={nodeForm.dns_provider_id}
+            options={dnsOptions}
+            onChange={(val) =>
+              setNodeForm({
+                ...nodeForm,
+                dns_provider_id: val,
+                ...(val === ""
+                  ? { dns_meta_zone_id: "", dns_meta_record_name: "", dns_meta_extra: {} }
+                  : {})
+              })
+            }
+          />
+        </div>
+        {nodeForm.dns_provider_id !== "" ? (
+          <div className="wg-field">
+            <label htmlFor="wg-node-dns-zone">{t("nodes.fieldDnsMetaZoneId")}</label>
+            <input
+              id="wg-node-dns-zone"
+              className="wg-input wg-mono"
+              value={nodeForm.dns_meta_zone_id}
+              onChange={(e) => setNodeForm({ ...nodeForm, dns_meta_zone_id: e.target.value })}
+              placeholder="zone-id"
+            />
+          </div>
+        ) : null}
+      </div>
+
+      {nodeForm.dns_provider_id !== "" ? (
+        <div className="wg-field" style={{ marginTop: 6 }}>
+          <label htmlFor="wg-node-dns-record">{t("nodes.fieldDnsMetaRecordName")}</label>
+          <input
+            id="wg-node-dns-record"
+            className="wg-input wg-mono"
+            value={nodeForm.dns_meta_record_name}
+            onChange={(e) =>
+              setNodeForm({ ...nodeForm, dns_meta_record_name: e.target.value })
+            }
+            placeholder={nodeForm.public_domain || "node.example.com"}
+          />
+        </div>
+      ) : null}
+    </>
+  );
 }
 
 function NodeNetworkAddressFields({
   nodeForm,
-  setNodeForm
-}: {
-  nodeForm: NodeFormState;
-  setNodeForm: Dispatch<SetStateAction<NodeFormState>>;
-}) {
+  setNodeForm,
+  providers = []
+}: NodeFormFieldsProps) {
   const { t } = useI18n();
   const canCopySni =
     nodeForm.reality_mode === "self_steal" &&
@@ -280,6 +399,12 @@ function NodeNetworkAddressFields({
           ) : null}
         </div>
         <span className="wg-field-hint">{t("nodes.fieldPublicDomainHint")}</span>
+
+        <NodeDnsProviderFields
+          nodeForm={nodeForm}
+          setNodeForm={setNodeForm}
+          providers={providers}
+        />
       </div>
 
       <div className="wg-form-row">
@@ -342,7 +467,11 @@ function NodeNetworkAddressFields({
   );
 }
 
-function NodeIdentityAndNetworkFields({ nodeForm, setNodeForm }: NodeFormFieldsProps) {
+function NodeIdentityAndNetworkFields({
+  nodeForm,
+  setNodeForm,
+  providers = []
+}: NodeFormFieldsProps) {
   const { t } = useI18n();
   return (
     <>
@@ -377,7 +506,11 @@ function NodeIdentityAndNetworkFields({ nodeForm, setNodeForm }: NodeFormFieldsP
         </div>
       </div>
 
-      <NodeNetworkAddressFields nodeForm={nodeForm} setNodeForm={setNodeForm} />
+      <NodeNetworkAddressFields
+        nodeForm={nodeForm}
+        setNodeForm={setNodeForm}
+        providers={providers}
+      />
     </>
   );
 }
@@ -508,9 +641,113 @@ function NodeRealityAndPortsFields({
   );
 }
 
+function NodeIpProviderBindingFields({
+  nodeForm,
+  setNodeForm,
+  providers = []
+}: NodeFormFieldsProps) {
+  const { t } = useI18n();
+  const vmProviders = filterProvidersByCategory(providers, "vm");
+  const vmOptions = buildNodeProviderSelectOptions(vmProviders, t("nodes.noIpProvider"));
+
+  return (
+    <div className="wg-nested-panel">
+      <div className="wg-field" style={{ marginBottom: 8 }}>
+        <label htmlFor="wg-node-ip-provider">{t("nodes.fieldIpProvider")}</label>
+        <Select
+          id="wg-node-ip-provider"
+          value={nodeForm.ip_provider_id}
+          options={vmOptions}
+          onChange={(val) =>
+            setNodeForm({
+              ...nodeForm,
+              ip_provider_id: val,
+              ...(val === ""
+                ? {
+                    ip_meta_server_id: "",
+                    ip_meta_location: "",
+                    ip_meta_primary_ip_id: "",
+                    ip_meta_ip_type: "",
+                    ip_meta_extra: {}
+                  }
+                : {})
+            })
+          }
+        />
+      </div>
+
+      {nodeForm.ip_provider_id !== "" ? (
+        <>
+          <div className="wg-form-row">
+            <div className="wg-field">
+              <label htmlFor="wg-node-ip-server-id">{t("nodes.fieldIpMetaServerId")}</label>
+              <input
+                id="wg-node-ip-server-id"
+                className="wg-input wg-mono"
+                value={nodeForm.ip_meta_server_id}
+                onChange={(e) =>
+                  setNodeForm({ ...nodeForm, ip_meta_server_id: e.target.value })
+                }
+                placeholder="123456"
+              />
+            </div>
+            <div className="wg-field">
+              <label htmlFor="wg-node-ip-location">{t("nodes.fieldIpMetaLocation")}</label>
+              <input
+                id="wg-node-ip-location"
+                className="wg-input wg-mono"
+                value={nodeForm.ip_meta_location}
+                onChange={(e) =>
+                  setNodeForm({ ...nodeForm, ip_meta_location: e.target.value })
+                }
+                placeholder="fsn1-dc14"
+              />
+            </div>
+          </div>
+
+          <div className="wg-form-row" style={{ marginTop: 8 }}>
+            <div className="wg-field">
+              <label htmlFor="wg-node-ip-primary-id">
+                {t("nodes.fieldIpMetaPrimaryIpId")}
+              </label>
+              <input
+                id="wg-node-ip-primary-id"
+                className="wg-input wg-mono"
+                value={nodeForm.ip_meta_primary_ip_id}
+                onChange={(e) =>
+                  setNodeForm({ ...nodeForm, ip_meta_primary_ip_id: e.target.value })
+                }
+                placeholder="987654"
+              />
+            </div>
+            <div className="wg-field">
+              <label htmlFor="wg-node-ip-type">{t("nodes.fieldIpMetaIpType")}</label>
+              <Select
+                id="wg-node-ip-type"
+                value={nodeForm.ip_meta_ip_type}
+                options={[
+                  { value: "", label: t("nodes.ipTypeAuto") },
+                  { value: "primary", label: t("nodes.ipTypePrimary") },
+                  { value: "floating", label: t("nodes.ipTypeFloating") }
+                ]}
+                onChange={(val) => setNodeForm({ ...nodeForm, ip_meta_ip_type: val })}
+              />
+            </div>
+          </div>
+        </>
+      ) : null}
+
+      <span className="wg-field-hint" style={{ display: "block", marginTop: 6 }}>
+        {t("nodes.providerMetaHint")}
+      </span>
+    </div>
+  );
+}
+
 export function NodeFormModal({
   open,
   nodeForm,
+  providers = [],
   keygenBusy,
   saving,
   modalError,
@@ -522,6 +759,7 @@ export function NodeFormModal({
 }: {
   open: boolean;
   nodeForm: NodeFormState;
+  providers?: ProviderDTO[];
   keygenBusy: boolean;
   saving: boolean;
   modalError: string | null;
@@ -556,7 +794,17 @@ export function NodeFormModal({
           </div>
         ) : null}
 
-        <NodeIdentityAndNetworkFields nodeForm={nodeForm} setNodeForm={setNodeForm} />
+        <NodeIdentityAndNetworkFields
+          nodeForm={nodeForm}
+          setNodeForm={setNodeForm}
+          providers={providers}
+        />
+
+        <NodeIpProviderBindingFields
+          nodeForm={nodeForm}
+          setNodeForm={setNodeForm}
+          providers={providers}
+        />
 
         <NodeRealityAndPortsFields
           nodeForm={nodeForm}

@@ -1,0 +1,703 @@
+import { act } from "react";
+import { createRoot } from "react-dom/client";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { renderToStaticMarkup } from "react-dom/server";
+import { ApiError, WaygateApiClient } from "../api/client";
+import type {
+  MetricsTimeseriesDTO,
+  NodeDTO,
+  NodeDetailDTO,
+  NodeHostInfoDTO,
+  NodeRotateIPResponse
+} from "../api/types";
+import { ToastProvider } from "../components/ToastProvider";
+import { I18nProvider, translate, type TranslateFn } from "../i18n";
+import { NodeDetailModal } from "./NodeDetailModal";
+import { NodeHostInfoSection } from "./NodeDetailSections";
+import { NodesPage } from "./NodesPage";
+import { useNodeDetailData } from "./useNodeDetailData";
+import {
+  buildNodeDetailChartSeries,
+  calcMemoryUsagePct,
+  filterProvidersByCategory,
+  formatHostInfoError,
+  formatRotateIPToast,
+  formatRotationStep,
+  formatUptime,
+  handleClickableRowKeyDown,
+  resolveCertBadge
+} from "./nodeDetailHelpers";
+
+const stubApi = new WaygateApiClient({
+  fetchImpl: () => Promise.resolve(new Response("{}", { status: 200 }))
+});
+
+const SAMPLE_NODE: NodeDTO = {
+  id: 1,
+  name: "edge-eu-1",
+  agent_addr: "10.250.0.2:9223",
+  public_ipv4: "198.51.100.10",
+  public_ipv6: "2001:db8::10",
+  public_domain: "edge.example.com",
+  publish_ipv6: true,
+  wg_ip: "10.250.0.2",
+  reality_mode: "self_steal",
+  reality_sni: "edge.example.com",
+  reality_dest: "",
+  cover_tls_port: 8445,
+  exit_sni_mux: false,
+  behind_sni_mux: false,
+  direct_port: 443,
+  transit_port: 8444,
+  reality_public_key: "pub-key-fixture",
+  reality_short_id: "01020304",
+  host_label_base: "EU Edge",
+  client_transport: "xhttp",
+  ip_provider_id: 5,
+  ip_provider_meta: { server_id: "123456", location: "fsn1-dc14" },
+  dns_provider_id: 8,
+  dns_provider_meta: { zone_id: "zone-1", record_name: "edge.example.com" },
+  enabled: true,
+  last_seen_at: "2026-05-01T12:00:00Z",
+  last_xray_version: "25.3.6",
+  last_config_hash: "a1b2c3d4e5f600112233",
+  last_error: "",
+  created_at: "2026-04-01T00:00:00Z",
+  updated_at: "2026-05-01T12:00:00Z"
+};
+
+const SAMPLE_HOSTINFO: NodeHostInfoDTO = {
+  node_id: 1,
+  timestamp: 1700000000,
+  hostname: "edge-eu-1.example.com",
+  os: "linux",
+  distro: "Ubuntu 24.04.2 LTS",
+  kernel: "6.8.0-45-generic",
+  arch: "x86_64",
+  uptime_sec: 93720,
+  cpu: { model: "AMD EPYC 7763", cores: 4 },
+  memory: {
+    ram_total_bytes: 4 * 1024 * 1024 * 1024,
+    ram_used_bytes: 1536 * 1024 * 1024,
+    ram_avail_bytes: 2560 * 1024 * 1024,
+    swap_total_bytes: 1024 * 1024 * 1024,
+    swap_used_bytes: 128 * 1024 * 1024,
+    swap_avail_bytes: 896 * 1024 * 1024
+  },
+  disks: [
+    {
+      mountpoint: "/",
+      device: "/dev/sda1",
+      fs_type: "ext4",
+      total_bytes: 40 * 1024 * 1024 * 1024,
+      used_bytes: 14 * 1024 * 1024 * 1024,
+      avail_bytes: 26 * 1024 * 1024 * 1024,
+      used_pct: 35
+    }
+  ],
+  interfaces: [
+    {
+      name: "eth0",
+      ipv4: ["198.51.100.10/32"],
+      ipv6: ["2001:db8::10/64"],
+      mtu: 1500,
+      state: "up"
+    },
+    {
+      name: "wg0",
+      ipv4: ["10.250.0.2/24"],
+      ipv6: [],
+      mtu: 1420,
+      state: "up"
+    }
+  ],
+  tcp_congestion: "bbr",
+  connections: {
+    tcp: 42,
+    udp: 9,
+    tcp_time_wait: 4,
+    total: 51
+  }
+};
+
+const SAMPLE_DETAIL_CAPABLE: NodeDetailDTO = {
+  node: SAMPLE_NODE,
+  ip_provider: {
+    id: 5,
+    name: "hetzner-eu",
+    kind: "hetzner",
+    category: "vm",
+    configured_keys: ["api_token"],
+    capabilities: {
+      can_allocate_ip: true,
+      can_manage_dns: false,
+      requires_manual_ip: false,
+      can_rotate_ip: true,
+      can_reboot_server: true,
+      rotation_flow: [
+        "poweroff",
+        "unassign_primary_ip",
+        "delete_primary_ip",
+        "create_primary_ip",
+        "assign_primary_ip",
+        "poweron"
+      ]
+    },
+    meta: { server_id: "123456", location: "fsn1-dc14" }
+  },
+  dns_provider: {
+    id: 8,
+    name: "cf-dns",
+    kind: "cloudflare",
+    category: "dns",
+    configured_keys: ["api_token"],
+    capabilities: {
+      can_allocate_ip: false,
+      can_manage_dns: true,
+      requires_manual_ip: false,
+      can_rotate_ip: false,
+      can_reboot_server: false
+    },
+    meta: { zone_id: "zone-1", record_name: "edge.example.com" }
+  },
+  xray_status: {
+    xray_up: true,
+    last_seen_at: "2026-05-01T12:00:00Z",
+    last_xray_version: "25.3.6",
+    last_config_hash: "a1b2c3d4e5f600112233",
+    last_error: "",
+    active_users: 7
+  },
+  mtls_cert: {
+    status: "valid",
+    subject_cn: "node-1.waygate.internal",
+    serial: "1A2B3C4D",
+    not_before: "2026-01-01T00:00:00Z",
+    not_after: "2027-01-01T00:00:00Z",
+    days_left: 245
+  },
+  chains: [
+    {
+      id: 10,
+      name: "eu-chain",
+      label: "EU Multi-Hop",
+      entry_port: 10443,
+      egress_mode: "direct",
+      gateway_id: null,
+      enabled: true,
+      hops: [
+        {
+          id: 1,
+          hop_order: 1,
+          node_id: 1,
+          node_name: "edge-eu-1",
+          transit_family: "wg0",
+          transit_uuid: "11111111-2222-4333-8444-555555555555"
+        }
+      ],
+      created_at: "2026-04-01T00:00:00Z",
+      updated_at: "2026-05-01T12:00:00Z"
+    }
+  ],
+  latest_metrics: null,
+  latest_ip_checks: []
+};
+
+const SAMPLE_TIMESERIES: MetricsTimeseriesDTO = {
+  node_id: 1,
+  range: "1h",
+  points: [
+    {
+      ts: 1700000000,
+      cpu_pct: 22.5,
+      mem_used_bytes: 1500,
+      mem_total_bytes: 4000,
+      net_rx_bps: 102400,
+      net_tx_bps: 204800,
+      disk_used_pct: 35,
+      load1: 0.4,
+      xray_up_ratio: 1,
+      active_users: 7
+    },
+    {
+      ts: 1700000060,
+      cpu_pct: 31.0,
+      mem_used_bytes: 1600,
+      mem_total_bytes: 4000,
+      net_rx_bps: 153600,
+      net_tx_bps: 256000,
+      disk_used_pct: 35,
+      load1: 0.5,
+      xray_up_ratio: 1,
+      active_users: 7
+    }
+  ]
+};
+
+describe("NodeDetailModal & helpers", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  const enT: TranslateFn = (k, vars) => translate("en", k, vars);
+  const ruT: TranslateFn = (k, vars) => translate("ru", k, vars);
+
+  it("formats uptime, memory pct, hostinfo offline errors, cert badges, rotation steps, and rotate toasts", () => {
+    expect(formatUptime(93720, enT)).toBe("1d 2h");
+    expect(formatUptime(3900, enT)).toBe("1h 5m");
+    expect(formatUptime(300, ruT)).toBe("5 м");
+    expect(calcMemoryUsagePct(1024, 4096)).toBe(25);
+    expect(calcMemoryUsagePct(100, 0)).toBe(0);
+
+    const offlineErr = new ApiError(502, "node_hostinfo_failed", "agent connection refused");
+    expect(formatHostInfoError(offlineErr, enT)).toEqual({
+      offline: true,
+      message: "Node agent is offline or unreachable: agent connection refused"
+    });
+    const genericErr = new Error("unexpected timeout");
+    expect(formatHostInfoError(genericErr, enT)).toEqual({
+      offline: false,
+      message: "Failed to query host telemetry: unexpected timeout"
+    });
+
+    expect(resolveCertBadge({ status: "valid" }, enT)).toEqual({
+      cls: "wg-badge-ok",
+      label: "Valid"
+    });
+    expect(resolveCertBadge({ status: "expiring_soon" }, enT)).toEqual({
+      cls: "wg-badge-warn",
+      label: "Expiring Soon"
+    });
+    expect(resolveCertBadge({ status: "expired" }, enT)).toEqual({
+      cls: "wg-badge-danger",
+      label: "Expired"
+    });
+    expect(resolveCertBadge({ status: "unavailable" }, ruT)).toEqual({
+      cls: "",
+      label: "Недоступен"
+    });
+
+    expect(formatRotationStep("poweroff", enT)).toBe("Power off server");
+    expect(formatRotationStep("custom_plugin_step", enT)).toBe("custom plugin step");
+
+    const okRotateRes: NodeRotateIPResponse = {
+      ok: true,
+      node_id: 1,
+      family: "ipv4",
+      old_ip: "198.51.100.10",
+      new_ip: "203.0.113.55",
+      steps_completed: ["poweroff", "poweron"],
+      dns_updated: true,
+      dns_domain: "edge.example.com",
+      reconciled: true,
+      node: SAMPLE_NODE
+    };
+    expect(formatRotateIPToast(okRotateRes, enT)).toEqual({
+      level: "success",
+      message:
+        "IP rotated (IPV4): 198.51.100.10 → 203.0.113.55. DNS updated: edge.example.com."
+    });
+
+    const warnRotateRes: NodeRotateIPResponse = {
+      ...okRotateRes,
+      dns_updated: false,
+      dns_error: "zone mismatch",
+      reconciled: false,
+      reconcile_error: "agent offline"
+    };
+    expect(formatRotateIPToast(warnRotateRes, enT)).toEqual({
+      level: "warning",
+      message:
+        "IP rotated (IPV4): 198.51.100.10 → 203.0.113.55. DNS warning: zone mismatch Reconcile warning: agent offline"
+    });
+
+    const series = buildNodeDetailChartSeries(SAMPLE_TIMESERIES.points, enT);
+    expect(series.timestamps).toEqual([1700000000, 1700000060]);
+    expect(series.cpuSeries[0].values).toEqual([22.5, 31.0]);
+    expect(series.ramSeries[0].values).toEqual([37.5, 40]);
+
+    expect(
+      filterProvidersByCategory(
+        [
+          {
+            id: 1,
+            name: "vm-1",
+            kind: "hetzner",
+            category: "vm",
+            configured_keys: [],
+            created_at: "",
+            updated_at: ""
+          },
+          {
+            id: 2,
+            name: "dns-1",
+            kind: "cloudflare",
+            category: "dns",
+            configured_keys: [],
+            created_at: "",
+            updated_at: ""
+          }
+        ],
+        "dns"
+      ).map((p) => p.id)
+    ).toEqual([2]);
+  });
+
+  it("activates clickable row on Enter/Space only when target === currentTarget", () => {
+    const onOpen = vi.fn();
+    const rowEl = {};
+    const childBtn = {};
+    const preventDefault = vi.fn();
+
+    expect(
+      handleClickableRowKeyDown(
+        { key: "Enter", target: childBtn, currentTarget: rowEl, preventDefault },
+        onOpen
+      )
+    ).toBe(false);
+    expect(onOpen).not.toHaveBeenCalled();
+
+    expect(
+      handleClickableRowKeyDown(
+        { key: "Enter", target: rowEl, currentTarget: rowEl, preventDefault },
+        onOpen
+      )
+    ).toBe(true);
+    expect(preventDefault).toHaveBeenCalledTimes(1);
+    expect(onOpen).toHaveBeenCalledTimes(1);
+
+    expect(
+      handleClickableRowKeyDown(
+        { key: " ", target: rowEl, currentTarget: rowEl, preventDefault },
+        onOpen
+      )
+    ).toBe(true);
+    expect(onOpen).toHaveBeenCalledTimes(2);
+  });
+
+  it("renders full NodeDetailModal with HostInfo telemetry, charts, VPN context, and capability-gated buttons (EN + RU)", () => {
+    const enHtml = renderToStaticMarkup(
+      <I18nProvider initialLang="en">
+        <ToastProvider>
+          <NodesPage
+            api={stubApi}
+            initialNodes={[SAMPLE_NODE]}
+            initialDetailNode={SAMPLE_NODE}
+            initialDetailData={SAMPLE_DETAIL_CAPABLE}
+            initialHostInfo={SAMPLE_HOSTINFO}
+            initialDetailTimeseries={SAMPLE_TIMESERIES}
+          />
+        </ToastProvider>
+      </I18nProvider>
+    );
+
+    expect(enHtml).toContain("wg-modal-xl");
+    expect(enHtml).toContain("Node Details: edge-eu-1");
+    expect(enHtml).toContain("edge-eu-1.example.com");
+    expect(enHtml).toContain("Ubuntu 24.04.2 LTS");
+    expect(enHtml).toContain("6.8.0-45-generic");
+    expect(enHtml).toContain("AMD EPYC 7763");
+    expect(enHtml).toContain("4 cores");
+    expect(enHtml).toContain("bbr");
+    expect(enHtml).toContain("51 total · TCP 42 · UDP 9");
+    expect(enHtml).toContain("TIME_WAIT 4");
+    expect(enHtml).toContain("/dev/sda1");
+    expect(enHtml).toContain("ext4");
+    expect(enHtml).toContain("wg-progress-bar");
+    expect(enHtml).toContain("eth0");
+    expect(enHtml).toContain("198.51.100.10/32, 2001:db8::10/64");
+    expect(enHtml).toContain("wg0");
+    expect(enHtml).toContain("CPU Usage %");
+    expect(enHtml).toContain("Memory Usage %");
+    expect(enHtml).toContain("Network Rx / Tx");
+    expect(enHtml).toContain("25.3.6");
+    expect(enHtml).toContain("1A2B3C4D");
+    expect(enHtml).toContain("245d left");
+    expect(enHtml).toContain("EU Multi-Hop");
+    expect(enHtml).toContain("hetzner-eu");
+    expect(enHtml).toContain("cf-dns");
+    expect(enHtml).toContain('id="wg-node-detail-rotate-ip"');
+    expect(enHtml).toContain('id="wg-node-detail-reboot"');
+    expect(enHtml).not.toContain("configured_keys");
+    expect(enHtml).not.toContain("<select");
+
+    const ruHtml = renderToStaticMarkup(
+      <I18nProvider initialLang="ru">
+        <ToastProvider>
+          <NodeDetailModal
+            api={stubApi}
+            node={SAMPLE_NODE}
+            onClose={() => undefined}
+            onNodeMutated={() => Promise.resolve()}
+            onEditNode={() => undefined}
+            initialDetail={SAMPLE_DETAIL_CAPABLE}
+            initialHostInfo={SAMPLE_HOSTINFO}
+            initialTimeseries={SAMPLE_TIMESERIES}
+          />
+        </ToastProvider>
+      </I18nProvider>
+    );
+    expect(ruHtml).toContain("Карточка узла: edge-eu-1");
+    expect(ruHtml).toContain("Телеметрия хоста");
+    expect(ruHtml).toContain("Смонтированные диски");
+    expect(ruHtml).toContain("Сетевые интерфейсы");
+    expect(ruHtml).toContain("Сменить IP");
+    expect(ruHtml).toContain("Перезагрузить VPS");
+  });
+
+  it("renders offline HostInfo fallback, empty charts state, and hides capability buttons when unsupported", () => {
+    const manualDetail: NodeDetailDTO = {
+      ...SAMPLE_DETAIL_CAPABLE,
+      ip_provider: {
+        id: 2,
+        name: "manual-ip",
+        kind: "manual",
+        category: "vm",
+        configured_keys: [],
+        capabilities: {
+          can_allocate_ip: false,
+          can_manage_dns: false,
+          requires_manual_ip: true,
+          can_rotate_ip: false,
+          can_reboot_server: false
+        },
+        meta: {}
+      },
+      dns_provider: null,
+      mtls_cert: { status: "expiring_soon", days_left: 5 }
+    };
+
+    const offlineHtml = renderToStaticMarkup(
+      <I18nProvider initialLang="en">
+        <NodeDetailModal
+          api={stubApi}
+          node={SAMPLE_NODE}
+          onClose={() => undefined}
+          onNodeMutated={() => Promise.resolve()}
+          onEditNode={() => undefined}
+          initialDetail={manualDetail}
+          initialHostInfo={null}
+          initialHostInfoError="Node agent is offline or unreachable: dial tcp 10.250.0.2:9223: i/o timeout"
+          initialTimeseries={{ node_id: 1, range: "1h", points: [] }}
+        />
+      </I18nProvider>
+    );
+
+    expect(offlineHtml).toContain("Node agent is offline or unreachable");
+    expect(offlineHtml).toContain("No telemetry points for this interval.");
+    expect(offlineHtml).toContain("Expiring Soon");
+    expect(offlineHtml).toContain("No DNS provider bound to this node.");
+    expect(offlineHtml).not.toContain('id="wg-node-detail-rotate-ip"');
+    expect(offlineHtml).not.toContain('id="wg-node-detail-reboot"');
+  });
+
+  it("renders Rotate IP rotation_flow confirmation modal and Reboot VPS confirmation modal", () => {
+    const rotateModalHtml = renderToStaticMarkup(
+      <I18nProvider initialLang="en">
+        <NodeDetailModal
+          api={stubApi}
+          node={SAMPLE_NODE}
+          onClose={() => undefined}
+          onNodeMutated={() => Promise.resolve()}
+          onEditNode={() => undefined}
+          initialDetail={SAMPLE_DETAIL_CAPABLE}
+          initialHostInfo={SAMPLE_HOSTINFO}
+          initialTimeseries={SAMPLE_TIMESERIES}
+          initialRotateModalOpen={true}
+        />
+      </I18nProvider>
+    );
+
+    expect(rotateModalHtml).toContain("Rotate Node IP: edge-eu-1");
+    expect(rotateModalHtml).toContain("Power off server");
+    expect(rotateModalHtml).toContain("Unassign current Primary IP");
+    expect(rotateModalHtml).toContain("Delete old Primary IP");
+    expect(rotateModalHtml).toContain("Allocate new Primary IP");
+    expect(rotateModalHtml).toContain("Assign new Primary IP to server");
+    expect(rotateModalHtml).toContain("Power on server");
+    expect(rotateModalHtml).toContain(
+      "Bound DNS provider will automatically update records for edge.example.com."
+    );
+    expect(rotateModalHtml).toContain('id="wg-rotate-ip-confirm"');
+
+    const rebootModalHtml = renderToStaticMarkup(
+      <I18nProvider initialLang="en">
+        <NodeDetailModal
+          api={stubApi}
+          node={SAMPLE_NODE}
+          onClose={() => undefined}
+          onNodeMutated={() => Promise.resolve()}
+          onEditNode={() => undefined}
+          initialDetail={SAMPLE_DETAIL_CAPABLE}
+          initialHostInfo={SAMPLE_HOSTINFO}
+          initialTimeseries={SAMPLE_TIMESERIES}
+          initialRebootModalOpen={true}
+        />
+      </I18nProvider>
+    );
+    expect(rebootModalHtml).toContain("Reboot VPS?");
+    expect(rebootModalHtml).toContain("server ID: 123456");
+  });
+
+  it("uses role=alert for non-offline HostInfo errors and role=status for offline warnings", () => {
+    const nonOfflineHtml = renderToStaticMarkup(
+      <I18nProvider initialLang="en">
+        <NodeHostInfoSection
+          hostInfo={null}
+          loading={false}
+          error={{
+            offline: false,
+            message: "Failed to query host telemetry: 500 internal error"
+          }}
+          onRefresh={() => undefined}
+        />
+      </I18nProvider>
+    );
+    expect(nonOfflineHtml).toContain("wg-banner-error");
+    expect(nonOfflineHtml).toContain('role="alert"');
+
+    const offlineHtml = renderToStaticMarkup(
+      <I18nProvider initialLang="en">
+        <NodeHostInfoSection
+          hostInfo={null}
+          loading={false}
+          error={{ offline: true, message: "Node agent is offline or unreachable: timeout" }}
+          onRefresh={() => undefined}
+        />
+      </I18nProvider>
+    );
+    expect(offlineHtml).toContain("wg-banner-warn");
+    expect(offlineHtml).toContain('role="status"');
+  });
+
+  it("fetches detail, hostinfo, and 1h timeseries exactly once on live mount without infinite loops or range reset", async () => {
+    const resolveUrl = (input: RequestInfo | URL): string =>
+      typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+
+    const fetchMock = vi.fn((input: RequestInfo | URL) => {
+      const url = resolveUrl(input);
+      if (url.endsWith("/api/v1/nodes/1/detail")) {
+        return Promise.resolve(
+          new Response(JSON.stringify(SAMPLE_DETAIL_CAPABLE), {
+            status: 200,
+            headers: { "Content-Type": "application/json" }
+          })
+        );
+      }
+      if (url.endsWith("/api/v1/nodes/1/hostinfo")) {
+        return Promise.resolve(
+          new Response(JSON.stringify(SAMPLE_HOSTINFO), {
+            status: 200,
+            headers: { "Content-Type": "application/json" }
+          })
+        );
+      }
+      if (url.includes("/api/v1/metrics/timeseries")) {
+        const rangeMatch = /range=([^&]+)/.exec(url);
+        const range = rangeMatch ? rangeMatch[1] : "1h";
+        return Promise.resolve(
+          new Response(JSON.stringify({ ...SAMPLE_TIMESERIES, range }), {
+            status: 200,
+            headers: { "Content-Type": "application/json" }
+          })
+        );
+      }
+      return Promise.resolve(new Response("{}", { status: 404 }));
+    });
+    const api = new WaygateApiClient({ fetchImpl: fetchMock });
+
+    const docStub = {
+      nodeType: 9,
+      documentElement: { lang: "en" },
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+      createElement: (tag: string) => ({
+        nodeType: 1,
+        tagName: tag.toUpperCase(),
+        nodeName: tag.toUpperCase(),
+        namespaceURI: "http://www.w3.org/1999/xhtml",
+        firstChild: null,
+        childNodes: [] as unknown[],
+        addEventListener: () => undefined,
+        removeEventListener: () => undefined,
+        appendChild: () => undefined,
+        insertBefore: () => undefined,
+        removeChild: () => undefined
+      })
+    };
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    vi.stubGlobal("window", {
+      HTMLIFrameElement: class {},
+      localStorage: { getItem: () => null, setItem: () => undefined }
+    });
+    vi.stubGlobal("document", docStub);
+
+    const container = {
+      ...docStub.createElement("div"),
+      ownerDocument: docStub
+    } as unknown as HTMLElement;
+
+    const stateRef: { current: ReturnType<typeof useNodeDetailData> | null } = {
+      current: null
+    };
+    function HookProbe({ node }: { node: NodeDTO }) {
+      stateRef.current = useNodeDetailData({ api, node });
+      return null;
+    }
+
+    const root = createRoot(container);
+    await act(async () => {
+      root.render(
+        <I18nProvider initialLang="en">
+          <HookProbe node={SAMPLE_NODE} />
+        </I18nProvider>
+      );
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    const initialUrls = fetchMock.mock.calls.map(([u]) => resolveUrl(u));
+    expect(initialUrls.filter((u) => u.endsWith("/api/v1/nodes/1/detail"))).toHaveLength(1);
+    expect(initialUrls.filter((u) => u.endsWith("/api/v1/nodes/1/hostinfo"))).toHaveLength(1);
+    expect(
+      initialUrls.filter(
+        (u) => u.includes("/api/v1/metrics/timeseries") && u.includes("range=1h")
+      )
+    ).toHaveLength(1);
+    expect(stateRef.current?.detail?.node.id).toBe(1);
+    expect(stateRef.current?.hostInfo?.hostname).toBe("edge-eu-1.example.com");
+    expect(stateRef.current?.timeseries?.range).toBe("1h");
+    expect(stateRef.current?.detailLoading).toBe(false);
+    expect(stateRef.current?.hostInfoLoading).toBe(false);
+    expect(stateRef.current?.chartsLoading).toBe(false);
+
+    // Selecting 6h must fetch only 6h timeseries without resetting to 1h or re-fetching detail/hostinfo
+    await act(async () => {
+      stateRef.current?.setRange("6h");
+      await stateRef.current?.fetchTimeseries(1, "6h");
+      await Promise.resolve();
+    });
+
+    const afterRangeUrls = fetchMock.mock.calls.map(([u]) => resolveUrl(u));
+    expect(afterRangeUrls.filter((u) => u.endsWith("/api/v1/nodes/1/detail"))).toHaveLength(1);
+    expect(afterRangeUrls.filter((u) => u.endsWith("/api/v1/nodes/1/hostinfo"))).toHaveLength(
+      1
+    );
+    expect(
+      afterRangeUrls.filter(
+        (u) => u.includes("/api/v1/metrics/timeseries") && u.includes("range=1h")
+      )
+    ).toHaveLength(1);
+    expect(
+      afterRangeUrls.filter(
+        (u) => u.includes("/api/v1/metrics/timeseries") && u.includes("range=6h")
+      )
+    ).toHaveLength(1);
+    expect(stateRef.current?.range).toBe("6h");
+    expect(stateRef.current?.timeseries?.range).toBe("6h");
+
+    act(() => {
+      root.unmount();
+    });
+  });
+});

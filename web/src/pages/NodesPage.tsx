@@ -1,11 +1,19 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import type { WaygateApiClient } from "../api/client";
-import type { NodeDTO, NodePatchInput } from "../api/types";
+import type {
+  MetricsTimeseriesDTO,
+  NodeDTO,
+  NodeDetailDTO,
+  NodeHostInfoDTO,
+  NodePatchInput,
+  ProviderDTO
+} from "../api/types";
 import { ConfirmModal } from "../components/ConfirmModal";
 import { executeConfirmedDelete } from "../components/confirmHelpers";
 import { useToast } from "../components/toastContext";
 import { useI18n } from "../i18n";
 import { shortHash } from "../utils/format";
+import { NodeDetailModal } from "./NodeDetailModal";
 import {
   buildNodePayload,
   createNodeModalController,
@@ -19,21 +27,43 @@ import { NodeFormModal, NodesTableSection } from "./NodesSections";
 interface NodesPageProps {
   api: WaygateApiClient;
   initialNodes?: NodeDTO[];
+  initialProviders?: ProviderDTO[];
   initialEditingNode?: NodeDTO | null;
   initialModalOpen?: boolean;
+  initialDetailNode?: NodeDTO | null;
+  initialDetailData?: NodeDetailDTO | null;
+  initialHostInfo?: NodeHostInfoDTO | null;
+  initialHostInfoError?: string | null;
+  initialDetailTimeseries?: MetricsTimeseriesDTO | null;
 }
 
-function useNodesData(api: WaygateApiClient, initialNodes?: NodeDTO[]) {
+function useNodesData(
+  api: WaygateApiClient,
+  initialNodes?: NodeDTO[],
+  initialProviders?: ProviderDTO[]
+) {
   const { t } = useI18n();
   const toast = useToast();
   const [nodes, setNodes] = useState<NodeDTO[]>(initialNodes ?? []);
+  const [providers, setProviders] = useState<ProviderDTO[]>(initialProviders ?? []);
   const [loading, setLoading] = useState(false);
 
   const loadNodes = useCallback(async () => {
     setLoading(true);
     toast.dismiss("nodes-load");
     try {
-      setNodes((await api.listNodes()).items);
+      const [nodesRes, providersRes] = await Promise.allSettled([
+        api.listNodes(),
+        api.listProviders()
+      ]);
+      if (nodesRes.status === "fulfilled") {
+        setNodes(nodesRes.value.items);
+      } else {
+        throw nodesRes.reason;
+      }
+      if (providersRes.status === "fulfilled") {
+        setProviders(providersRes.value.items);
+      }
     } catch (err) {
       toast.error(err instanceof Error ? err.message : t("nodes.loadError"), {
         id: "nodes-load"
@@ -44,16 +74,27 @@ function useNodesData(api: WaygateApiClient, initialNodes?: NodeDTO[]) {
   }, [api, t, toast]);
 
   useEffect(() => {
-    if (initialNodes) {
+    if (initialNodes && initialProviders) {
       return;
     }
     let cancelled = false;
     void (async () => {
       try {
-        const res = await api.listNodes();
-        if (!cancelled) {
-          setNodes(res.items);
+        const [nodesRes, providersRes] = await Promise.allSettled([
+          initialNodes ? Promise.resolve({ items: initialNodes }) : api.listNodes(),
+          initialProviders ? Promise.resolve({ items: initialProviders }) : api.listProviders()
+        ]);
+        if (cancelled) {
+          return;
+        }
+        if (nodesRes.status === "fulfilled") {
+          setNodes(nodesRes.value.items);
           toast.dismiss("nodes-load");
+        } else if (!initialNodes) {
+          throw nodesRes.reason;
+        }
+        if (providersRes.status === "fulfilled") {
+          setProviders(providersRes.value.items);
         }
       } catch (err) {
         if (!cancelled) {
@@ -66,9 +107,9 @@ function useNodesData(api: WaygateApiClient, initialNodes?: NodeDTO[]) {
     return () => {
       cancelled = true;
     };
-  }, [api, initialNodes, t, toast]);
+  }, [api, initialNodes, initialProviders, t, toast]);
 
-  return { nodes, loading, loadNodes };
+  return { nodes, providers, loading, loadNodes };
 }
 
 function useNodeModalAndActions(
@@ -190,22 +231,39 @@ function useNodeModalAndActions(
 export function NodesPage({
   api,
   initialNodes,
+  initialProviders,
   initialEditingNode = null,
-  initialModalOpen
+  initialModalOpen,
+  initialDetailNode = null,
+  initialDetailData,
+  initialHostInfo,
+  initialHostInfoError = null,
+  initialDetailTimeseries
 }: NodesPageProps) {
   const { t } = useI18n();
-  const data = useNodesData(api, initialNodes);
+  const data = useNodesData(api, initialNodes, initialProviders);
   const actions = useNodeModalAndActions(api, data, initialEditingNode, initialModalOpen);
   const [pendingDeleteNode, setPendingDeleteNode] = useState<NodeDTO | null>(null);
+  const [detailNodeId, setDetailNodeId] = useState<number | null>(
+    initialDetailNode?.id ?? null
+  );
+
+  const activeDetailNode =
+    detailNodeId !== null
+      ? (data.nodes.find((n) => n.id === detailNodeId) ??
+        (initialDetailNode?.id === detailNodeId ? initialDetailNode : null))
+      : null;
 
   return (
     <>
       <NodesTableSection
         nodes={data.nodes}
+        providers={data.providers}
         loading={data.loading}
         busyKey={actions.busyKey}
         onRefresh={() => void data.loadNodes()}
         onCreateNode={() => actions.getController().openCreateNode()}
+        onOpenDetail={(node) => setDetailNodeId(node.id)}
         onSync={(node) =>
           void actions.runNodeAction(
             `sync-${node.id}`,
@@ -239,6 +297,7 @@ export function NodesPage({
       <NodeFormModal
         open={actions.modalOpen}
         nodeForm={actions.nodeForm}
+        providers={data.providers}
         keygenBusy={actions.keygenBusy}
         saving={actions.busyKey === "save-node"}
         modalError={actions.modalError}
@@ -248,6 +307,21 @@ export function NodesPage({
         onClose={() => actions.getController().closeNodeModal()}
         onSubmit={(event) => void actions.handleSaveNode(event)}
       />
+
+      {activeDetailNode !== null ? (
+        <NodeDetailModal
+          key={activeDetailNode.id}
+          api={api}
+          node={activeDetailNode}
+          onClose={() => setDetailNodeId(null)}
+          onNodeMutated={data.loadNodes}
+          onEditNode={(node) => actions.getController().openEditNode(node)}
+          initialDetail={initialDetailData}
+          initialHostInfo={initialHostInfo}
+          initialHostInfoError={initialHostInfoError}
+          initialTimeseries={initialDetailTimeseries}
+        />
+      ) : null}
 
       <ConfirmModal
         open={pendingDeleteNode !== null}
@@ -268,6 +342,9 @@ export function NodesPage({
                 `del-${node.id}`,
                 async () => {
                   await api.deleteNode(node.id);
+                  if (detailNodeId === node.id) {
+                    setDetailNodeId(null);
+                  }
                   return t("nodes.deleteSuccess", { name: node.name });
                 },
                 t("nodes.deleteError")

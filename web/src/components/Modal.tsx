@@ -3,8 +3,9 @@ import { createPortal } from "react-dom";
 import { useI18n } from "../i18n";
 import { CloseIcon } from "./Icons";
 import {
-  computeModalTabTarget,
+  handleModalKeyDown,
   isModalFocusable,
+  isTopmostDialog,
   MODAL_FOCUSABLE_SELECTOR
 } from "./modalHelpers";
 
@@ -14,6 +15,7 @@ interface ModalProps {
   onClose: () => void;
   children: ReactNode;
   footer?: ReactNode;
+  extraWide?: boolean;
   wide?: boolean;
   small?: boolean;
 }
@@ -24,7 +26,16 @@ function getFocusableElements(container: HTMLElement): HTMLElement[] {
   );
 }
 
-export function Modal({ open, title, onClose, children, footer, wide, small }: ModalProps) {
+export function Modal({
+  open,
+  title,
+  onClose,
+  children,
+  footer,
+  extraWide,
+  wide,
+  small
+}: ModalProps) {
   const { t } = useI18n();
   const dialogRef = useRef<HTMLDivElement | null>(null);
   const onCloseRef = useRef(onClose);
@@ -49,28 +60,25 @@ export function Modal({ open, title, onClose, children, footer, wide, small }: M
     }
 
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && !event.defaultPrevented) {
-        event.preventDefault();
-        event.stopPropagation();
-        onCloseRef.current();
+      if (!dialogRef.current || typeof document === "undefined") {
         return;
       }
-      if (event.key !== "Tab" || !dialogRef.current || typeof document === "undefined") {
-        return;
-      }
-      const focusables = getFocusableElements(dialogRef.current);
-      const active = document.activeElement as HTMLElement | null;
-      const nextTarget = computeModalTabTarget(
-        focusables,
-        active,
-        dialogRef.current,
-        Boolean(active && dialogRef.current.contains(active)),
-        event.shiftKey
+      const topmost = isTopmostDialog(
+        document.querySelectorAll('[role="dialog"]'),
+        dialogRef.current
       );
-      if (nextTarget) {
-        event.preventDefault();
-        nextTarget.focus();
-      }
+      const active = document.activeElement as HTMLElement | null;
+      handleModalKeyDown({
+        event,
+        dialog: dialogRef.current,
+        topmost,
+        getFocusables: () =>
+          dialogRef.current ? getFocusableElements(dialogRef.current) : [],
+        activeElement: active,
+        dialogContainsActive: Boolean(active && dialogRef.current.contains(active)),
+        onClose: () => onCloseRef.current(),
+        focusTarget: (target) => target.focus()
+      });
     };
     window.addEventListener("keydown", onKeyDown);
     return () => {
@@ -83,7 +91,13 @@ export function Modal({ open, title, onClose, children, footer, wide, small }: M
     return null;
   }
 
-  const sizeClass = wide ? "wg-modal-wide" : small ? "wg-modal-sm" : "";
+  const sizeClass = extraWide
+    ? "wg-modal-xl"
+    : wide
+      ? "wg-modal-wide"
+      : small
+        ? "wg-modal-sm"
+        : "";
 
   const content = (
     <div

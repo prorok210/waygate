@@ -4,7 +4,12 @@ import { I18nProvider, translate } from "../i18n";
 import { ConfirmModal } from "./ConfirmModal";
 import { createDeleteConfirmController, executeConfirmedDelete } from "./confirmHelpers";
 import { Modal } from "./Modal";
-import { computeModalTabTarget, isModalFocusable } from "./modalHelpers";
+import {
+  computeModalTabTarget,
+  handleModalKeyDown,
+  isModalFocusable,
+  isTopmostDialog
+} from "./modalHelpers";
 
 describe("Modal, ConfirmModal & delete confirmation helpers", () => {
   it("renders Modal closed as empty string and open with accessible dialog markup, size variants, and localized close button", () => {
@@ -93,6 +98,107 @@ describe("Modal, ConfirmModal & delete confirmation helpers", () => {
     expect(computeModalTabTarget(focusables, dialog, dialog, true, true)).toBe(last);
     expect(computeModalTabTarget(focusables, middle, dialog, false, true)).toBe(last);
     expect(computeModalTabTarget(focusables, middle, dialog, true, true)).toBeNull();
+  });
+
+  it("gates stacked modal Escape and Tab handling to only the topmost open dialog", () => {
+    const parentContent = { id: "parent-content" };
+    const childContent = { id: "child-content" };
+    const parentBackdrop = { contains: (el: unknown) => el === parentContent };
+    const childBackdrop = { contains: (el: unknown) => el === childContent };
+
+    expect(isTopmostDialog([], parentContent)).toBe(false);
+    expect(isTopmostDialog([parentBackdrop], null)).toBe(false);
+    expect(isTopmostDialog([parentBackdrop], parentContent)).toBe(true);
+    expect(isTopmostDialog([parentBackdrop, childBackdrop], parentContent)).toBe(false);
+    expect(isTopmostDialog([parentBackdrop, childBackdrop], childContent)).toBe(true);
+
+    const parentOnClose = vi.fn();
+    const childOnClose = vi.fn();
+    const parentFocus = vi.fn();
+    const childFocus = vi.fn();
+    const childFirstBtn = { id: "child-cancel" };
+    const childLastBtn = { id: "child-confirm" };
+    const parentFirstBtn = { id: "parent-close" };
+
+    // Simulate Escape on stacked modals: parent listener runs first, then child listener
+    const escapeEvt = {
+      key: "Escape",
+      shiftKey: false,
+      defaultPrevented: false,
+      preventDefault() {
+        this.defaultPrevented = true;
+      },
+      stopPropagation: vi.fn()
+    };
+    const dialogs = [parentBackdrop, childBackdrop];
+
+    const parentHandledEsc = handleModalKeyDown({
+      event: escapeEvt,
+      dialog: parentContent,
+      topmost: isTopmostDialog(dialogs, parentContent),
+      getFocusables: () => [parentFirstBtn],
+      activeElement: childFirstBtn,
+      dialogContainsActive: false,
+      onClose: parentOnClose,
+      focusTarget: parentFocus
+    });
+    expect(parentHandledEsc).toBe(false);
+    expect(escapeEvt.defaultPrevented).toBe(false);
+    expect(parentOnClose).not.toHaveBeenCalled();
+
+    const childHandledEsc = handleModalKeyDown({
+      event: escapeEvt,
+      dialog: childContent,
+      topmost: isTopmostDialog(dialogs, childContent),
+      getFocusables: () => [childFirstBtn, childLastBtn],
+      activeElement: childFirstBtn,
+      dialogContainsActive: true,
+      onClose: childOnClose,
+      focusTarget: childFocus
+    });
+    expect(childHandledEsc).toBe(true);
+    expect(escapeEvt.defaultPrevented).toBe(true);
+    expect(escapeEvt.stopPropagation).toHaveBeenCalledTimes(1);
+    expect(childOnClose).toHaveBeenCalledTimes(1);
+    expect(parentOnClose).not.toHaveBeenCalled();
+
+    // Simulate Tab on stacked modals: parent must not steal focus back from child
+    const tabEvt = {
+      key: "Tab",
+      shiftKey: false,
+      defaultPrevented: false,
+      preventDefault() {
+        this.defaultPrevented = true;
+      },
+      stopPropagation: vi.fn()
+    };
+    const parentHandledTab = handleModalKeyDown({
+      event: tabEvt,
+      dialog: parentContent,
+      topmost: isTopmostDialog(dialogs, parentContent),
+      getFocusables: () => [parentFirstBtn],
+      activeElement: childLastBtn,
+      dialogContainsActive: false,
+      onClose: parentOnClose,
+      focusTarget: parentFocus
+    });
+    expect(parentHandledTab).toBe(false);
+    expect(tabEvt.defaultPrevented).toBe(false);
+    expect(parentFocus).not.toHaveBeenCalled();
+
+    const childHandledTab = handleModalKeyDown({
+      event: tabEvt,
+      dialog: childContent,
+      topmost: isTopmostDialog(dialogs, childContent),
+      getFocusables: () => [childFirstBtn, childLastBtn],
+      activeElement: childLastBtn,
+      dialogContainsActive: true,
+      onClose: childOnClose,
+      focusTarget: childFocus
+    });
+    expect(childHandledTab).toBe(true);
+    expect(tabEvt.defaultPrevented).toBe(true);
+    expect(childFocus).toHaveBeenCalledWith(childFirstBtn);
   });
 
   it("renders ConfirmModal with danger/primary variants, busy disabled state, and all 8 delete confirmation messages in EN & RU", () => {
