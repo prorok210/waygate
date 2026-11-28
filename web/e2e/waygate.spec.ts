@@ -1792,5 +1792,22 @@ test.describe("Waygate Control Plane Chromium E2E", () => {
     await errToast.getByRole("button", { name: "Copy error" }).click();
     await errToast.getByRole("button", { name: "Close notification" }).click();
     await expect(errToast).toHaveCount(0);
+
+    // Dismissing a toast without options.id and re-triggering same variant + message within < 180ms
+    // cancels the armed exit timer so the revived toast stays visible past > 250ms (R2-EXIT-TIMER-RACE)
+    const chatIdsInput = page.locator("#wg-tg-chats");
+    await chatIdsInput.fill("not-a-number");
+    const tgSaveBtn = page.getByRole("button", { name: "Save", exact: true });
+    await tgSaveBtn.click();
+    await expect(errToast).toBeVisible();
+    await errToast.getByRole("button", { name: "Close notification" }).click();
+    await tgSaveBtn.click();
+    await page.waitForTimeout(300);
+    await expect(errToast).toHaveCount(1);
+    await expect(errToast).toBeVisible();
+    await expect(errToast).not.toHaveClass(/is-closing/);
+    await errToast.getByRole("button", { name: "Close notification" }).click();
+    await expect(errToast).toHaveCount(0);
+    await chatIdsInput.fill("");
   });
 });

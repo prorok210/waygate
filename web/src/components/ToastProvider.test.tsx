@@ -17,6 +17,14 @@ function NoProviderToastProbe() {
   return <span data-noop-id={toast.info("standalone")} />;
 }
 
+function DuplicateShowProbe() {
+  const toast = useToast();
+  const firstId = toast.success("Saved item");
+  const secondId = toast.success("Saved item");
+  const otherId = toast.info("Other item");
+  return <span data-first-id={firstId} data-second-id={secondId} data-other-id={otherId} />;
+}
+
 describe("Toast system (helpers, SSR safety, variants, and accessibility)", () => {
   it("deduplicates matching toasts, enforces stack cap, and protects errors from eviction", () => {
     expect(DEFAULT_TOAST_DURATIONS).toEqual({
@@ -85,7 +93,29 @@ describe("Toast system (helpers, SSR safety, variants, and accessibility)", () =
 
     const closing = markToastClosing(queue, "nodes-load");
     expect(closing.find((t) => t.id === "nodes-load")?.closing).toBe(true);
+    const revived = enqueueToast(
+      closing,
+      { variant: "error", message: "Updated failure" },
+      4300,
+      "t-8"
+    );
+    expect(revived.id).toBe("nodes-load");
+    expect(revived.nextQueue.find((t) => t.id === "nodes-load")?.closing).toBe(false);
+    expect(revived.nextQueue.find((t) => t.id === "nodes-load")?.count).toBe(3);
     expect(removeToast(closing, "nodes-load").some((t) => t.id === "nodes-load")).toBe(false);
+  });
+
+  it("returns the existing deduplicated toast ID synchronously on duplicate show() without options.id", () => {
+    const html = renderToStaticMarkup(
+      <I18nProvider initialLang="en">
+        <ToastProvider>
+          <DuplicateShowProbe />
+        </ToastProvider>
+      </I18nProvider>
+    );
+    expect(html).toContain('data-first-id="toast-1"');
+    expect(html).toContain('data-second-id="toast-1"');
+    expect(html).toContain('data-other-id="toast-3"');
   });
 
   it("renders all 4 toast variants with proper ARIA roles, progress bars, and error copy button in EN and RU", () => {

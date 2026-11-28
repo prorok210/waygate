@@ -209,8 +209,17 @@ export function ToastViewport({
   );
 }
 
+function clearExitTimer(timers: Map<string, number>, id: string) {
+  const existingTimer = timers.get(id);
+  if (existingTimer !== undefined && typeof window !== "undefined") {
+    window.clearTimeout(existingTimer);
+  }
+  timers.delete(id);
+}
+
 export function ToastProvider({ children }: { children: ReactNode }) {
   const [toasts, setToasts] = useState<ToastItem[]>([]);
+  const queueRef = useRef<ToastItem[]>([]);
   const seqRef = useRef(0);
   const exitTimersRef = useRef<Map<string, number>>(new Map());
 
@@ -226,55 +235,65 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
-  const dismiss = useCallback((id: string) => {
-    const existingTimer = exitTimersRef.current.get(id);
-    if (existingTimer !== undefined && typeof window !== "undefined") {
-      window.clearTimeout(existingTimer);
-      exitTimersRef.current.delete(id);
-    }
-
-    if (prefersReducedMotion() || typeof window === "undefined") {
-      setToasts((prev) => removeToast(prev, id));
-      return;
-    }
-
-    setToasts((prev) => markToastClosing(prev, id));
-    const timer = window.setTimeout(() => {
-      exitTimersRef.current.delete(id);
-      setToasts((prev) => removeToast(prev, id));
-    }, TOAST_EXIT_MS);
-    exitTimersRef.current.set(id, timer);
+  const commitQueue = useCallback((nextQueue: ToastItem[]) => {
+    queueRef.current = nextQueue;
+    setToasts(nextQueue);
   }, []);
+
+  const dismiss = useCallback(
+    (id: string) => {
+      clearExitTimer(exitTimersRef.current, id);
+
+      if (prefersReducedMotion() || typeof window === "undefined") {
+        commitQueue(removeToast(queueRef.current, id));
+        return;
+      }
+
+      if (!queueRef.current.some((item) => item.id === id)) {
+        return;
+      }
+
+      commitQueue(markToastClosing(queueRef.current, id));
+      const timer = window.setTimeout(() => {
+        exitTimersRef.current.delete(id);
+        commitQueue(removeToast(queueRef.current, id));
+      }, TOAST_EXIT_MS);
+      exitTimersRef.current.set(id, timer);
+    },
+    [commitQueue]
+  );
 
   const show = useCallback(
     (variant: ToastVariant, message: string, options?: ToastOptions): string => {
       const generatedId = `toast-${++seqRef.current}`;
-      let resolvedId = options?.id ?? generatedId;
+      const res = enqueueToast(
+        queueRef.current,
+        {
+          variant,
+          message,
+          id: options?.id,
+          durationMs: options?.durationMs
+        },
+        Date.now(),
+        generatedId
+      );
 
-      const existingTimer = exitTimersRef.current.get(resolvedId);
-      if (existingTimer !== undefined && typeof window !== "undefined") {
-        window.clearTimeout(existingTimer);
-        exitTimersRef.current.delete(resolvedId);
+      if (!message.trim()) {
+        return res.id;
       }
 
-      setToasts((prev) => {
-        const res = enqueueToast(
-          prev,
-          {
-            variant,
-            message,
-            id: options?.id,
-            durationMs: options?.durationMs
-          },
-          Date.now(),
-          generatedId
-        );
-        resolvedId = res.id;
-        return res.nextQueue;
-      });
-      return resolvedId;
+      clearExitTimer(exitTimersRef.current, res.id);
+      const nextIds = new Set(res.nextQueue.map((item) => item.id));
+      for (const timerId of Array.from(exitTimersRef.current.keys())) {
+        if (!nextIds.has(timerId)) {
+          clearExitTimer(exitTimersRef.current, timerId);
+        }
+      }
+
+      commitQueue(res.nextQueue);
+      return res.id;
     },
-    []
+    [commitQueue]
   );
 
   const clear = useCallback(() => {
@@ -284,8 +303,8 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       }
     }
     exitTimersRef.current.clear();
-    setToasts([]);
-  }, []);
+    commitQueue([]);
+  }, [commitQueue]);
 
   const api = useMemo<ToastApi>(
     () => ({
