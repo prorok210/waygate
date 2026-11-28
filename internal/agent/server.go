@@ -43,6 +43,7 @@ type ServerConfig struct {
 	GRPCClient    GRPCClient
 	UserSyncer    *UserSyncer
 	SysMetrics    *SysMetricsCollector
+	HostInfo      HostInfoCollector
 	Prober        *Prober
 	TransitProber TransitProber
 	CertExpiryFn  func() *float64
@@ -61,6 +62,7 @@ type Server struct {
 	grpcClient          GRPCClient
 	syncer              *UserSyncer
 	sysMetrics          *SysMetricsCollector
+	hostInfo            HostInfoCollector
 	prober              *Prober
 	transitProber       TransitProber
 	certExpiryFn        func() *float64
@@ -106,6 +108,10 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 	if clock == nil {
 		clock = time.Now
 	}
+	hostInfo := cfg.HostInfo
+	if hostInfo == nil {
+		hostInfo = NewHostInfoCollector(HostInfoConfig{Clock: clock})
+	}
 	maxBody := cfg.MaxBodyBytes
 	if maxBody <= 0 {
 		maxBody = proto.DefaultMaxBodyBytes
@@ -124,6 +130,7 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 		grpcClient:     cfg.GRPCClient,
 		syncer:         syncer,
 		sysMetrics:     sysMetrics,
+		hostInfo:       hostInfo,
 		prober:         prober,
 		transitProber:  cfg.TransitProber,
 		certExpiryFn:   cfg.CertExpiryFn,
@@ -285,6 +292,8 @@ func (s *Server) buildHandler() http.Handler {
 			dispatchMethod(w, r, http.MethodGet, s.handleHealth)
 		case proto.PathMetrics:
 			dispatchMethod(w, r, http.MethodGet, s.handleMetrics)
+		case proto.PathHostInfo:
+			dispatchMethod(w, r, http.MethodGet, s.handleHostInfo)
 		case proto.PathXrayConfig:
 			dispatchMethod(w, r, http.MethodPut, s.handleApplyConfig)
 		case proto.PathXrayUsersSync:
@@ -363,6 +372,25 @@ func (s *Server) handleMetrics(w http.ResponseWriter, r *http.Request) {
 
 	snap := s.trafficTracker.Prepare(totals)
 	s.writeCommittedMetrics(w, r, sys, snap)
+}
+
+func (s *Server) handleHostInfo(w http.ResponseWriter, r *http.Request) {
+	info, err := s.hostInfo.Collect(r.Context())
+	if err != nil {
+		s.errorLog.Printf("hostinfo: collect failed: %s", SanitizeError(err))
+		proto.WriteError(w, http.StatusInternalServerError, "hostinfo_error", "failed to collect host info")
+		return
+	}
+	if info.Timestamp == 0 {
+		info.Timestamp = s.clock().UTC().Unix()
+	}
+	if info.Disks == nil {
+		info.Disks = []proto.HostDiskInfo{}
+	}
+	if info.Interfaces == nil {
+		info.Interfaces = []proto.HostInterfaceInfo{}
+	}
+	proto.WriteJSON(w, http.StatusOK, info)
 }
 
 func (s *Server) isXrayRunning(ctx context.Context) bool {

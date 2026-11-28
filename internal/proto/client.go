@@ -155,6 +155,15 @@ func (c *AgentClient) Metrics(ctx context.Context) (*MetricsResponse, error) {
 	return &resp, nil
 }
 
+// GetHostInfo calls GET /agent/v1/hostinfo.
+func (c *AgentClient) GetHostInfo(ctx context.Context) (*HostInfoResponse, error) {
+	var resp HostInfoResponse
+	if err := c.doJSON(ctx, http.MethodGet, PathHostInfo, nil, &resp); err != nil {
+		return nil, err
+	}
+	return &resp, nil
+}
+
 // ApplyConfig calls PUT /agent/v1/xray/config.
 func (c *AgentClient) ApplyConfig(ctx context.Context, req *ApplyConfigRequest) (*ApplyConfigResponse, error) {
 	if req == nil || len(bytes.TrimSpace(req.ConfigJSON)) == 0 || !json.Valid(req.ConfigJSON) {
