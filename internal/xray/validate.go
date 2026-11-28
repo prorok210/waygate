@@ -365,17 +365,6 @@ func validateOptionalNodeIPs(node NodeConfig) (bool, bool, error) {
 	return hasV4, hasV6, nil
 }
 
-func validateNodeIPs(node NodeConfig) (bool, bool, error) {
-	hasV4, hasV6, err := validateOptionalNodeIPs(node)
-	if err != nil {
-		return false, false, err
-	}
-	if !hasV4 && !hasV6 {
-		return false, false, fmt.Errorf("xray: node %q must have at least one public IPv4 or IPv6 address", node.Name)
-	}
-	return hasV4, hasV6, nil
-}
-
 var wgIPAllowedPrefixes = []netip.Prefix{
 	netip.MustParsePrefix("10.0.0.0/8"),
 	netip.MustParsePrefix("172.16.0.0/12"),

@@ -216,7 +216,7 @@ func (s *Store) DeleteExternalGateway(ctx context.Context, id int64) error {
 
 const chainSelectColumns = `
 	c.id, c.name, c.label, c.entry_port, c.egress_mode, c.gateway_id,
-	c.enabled, c.legacy_slot, c.created_at, c.updated_at`
+	c.enabled, c.created_at, c.updated_at`
 
 func normalizeTransitFamily(family string) (string, error) {
 	if family == "" {
@@ -293,21 +293,6 @@ func validateAndPrepareChain(c *Chain, requireID bool) error {
 	return validateAndNormalizeChainHops(c.Hops)
 }
 
-func nullIntPtr(v *int) sql.NullInt64 {
-	if v == nil {
-		return sql.NullInt64{}
-	}
-	return sql.NullInt64{Int64: int64(*v), Valid: true}
-}
-
-func ptrIntFromNullInt64(v sql.NullInt64) *int {
-	if !v.Valid {
-		return nil
-	}
-	out := int(v.Int64)
-	return &out
-}
-
 func insertChainHopsTx(ctx context.Context, tx *sql.Tx, chainID int64, hops []ChainHop) error {
 	for i := range hops {
 		res, err := tx.ExecContext(ctx, `
@@ -353,10 +338,10 @@ func (s *Store) CreateChain(ctx context.Context, c *Chain) error {
 	}()
 
 	res, err := tx.ExecContext(ctx, `
-		INSERT INTO chains(name, label, entry_port, egress_mode, gateway_id, enabled, legacy_slot, created_at, updated_at)
-		VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		INSERT INTO chains(name, label, entry_port, egress_mode, gateway_id, enabled, created_at, updated_at)
+		VALUES(?, ?, ?, ?, ?, ?, ?, ?)`,
 		c.Name, c.Label, c.EntryPort, c.EgressMode, nullInt64(c.GatewayID),
-		boolToInt(c.Enabled), nullIntPtr(c.LegacySlot), formatTime(c.CreatedAt), formatTime(c.UpdatedAt),
+		boolToInt(c.Enabled), formatTime(c.CreatedAt), formatTime(c.UpdatedAt),
 	)
 	if err != nil {
 		return mapDBError("store: create chain", err)
@@ -381,20 +366,18 @@ func scanChain(scanner interface{ Scan(...any) error }) (*Chain, error) {
 		c          Chain
 		gwID       sql.NullInt64
 		enabledInt int
-		legacySlot sql.NullInt64
 		createdRaw string
 		updatedRaw string
 	)
 	if err := scanner.Scan(
 		&c.ID, &c.Name, &c.Label, &c.EntryPort, &c.EgressMode, &gwID,
-		&enabledInt, &legacySlot, &createdRaw, &updatedRaw,
+		&enabledInt, &createdRaw, &updatedRaw,
 	); err != nil {
 		return nil, err
 	}
 	var err error
 	c.GatewayID = ptrInt64(gwID)
 	c.Enabled = intToBool(enabledInt)
-	c.LegacySlot = ptrIntFromNullInt64(legacySlot)
 	if c.CreatedAt, err = parseTime(createdRaw); err != nil {
 		return nil, err
 	}
@@ -617,10 +600,10 @@ func (s *Store) UpdateChain(ctx context.Context, c *Chain) error {
 	res, err := tx.ExecContext(ctx, `
 		UPDATE chains
 		SET name = ?, label = ?, entry_port = ?, egress_mode = ?, gateway_id = ?,
-		    enabled = ?, legacy_slot = ?, updated_at = ?
+		    enabled = ?, updated_at = ?
 		WHERE id = ?`,
 		c.Name, c.Label, c.EntryPort, c.EgressMode, nullInt64(c.GatewayID),
-		boolToInt(c.Enabled), nullIntPtr(c.LegacySlot), formatTime(c.UpdatedAt), c.ID,
+		boolToInt(c.Enabled), formatTime(c.UpdatedAt), c.ID,
 	)
 	if err != nil {
 		return mapDBError("store: update chain", err)
@@ -668,10 +651,10 @@ func (s *Store) RestoreChainWithBindings(ctx context.Context, c *Chain, bindings
 	}()
 
 	if _, err := tx.ExecContext(ctx, `
-		INSERT INTO chains(id, name, label, entry_port, egress_mode, gateway_id, enabled, legacy_slot, created_at, updated_at)
-		VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		INSERT INTO chains(id, name, label, entry_port, egress_mode, gateway_id, enabled, created_at, updated_at)
+		VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		c.ID, c.Name, c.Label, c.EntryPort, c.EgressMode, nullInt64(c.GatewayID),
-		boolToInt(c.Enabled), nullIntPtr(c.LegacySlot), formatTime(c.CreatedAt), formatTime(c.UpdatedAt),
+		boolToInt(c.Enabled), formatTime(c.CreatedAt), formatTime(c.UpdatedAt),
 	); err != nil {
 		return mapDBError("store: restore chain", err)
 	}

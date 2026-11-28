@@ -34,7 +34,6 @@ import type {
   NodeDTO,
   NodePatchInput,
   NodeRestartResponse,
-  NodeRole,
   NodeSyncResponse,
   NotifyTestResponse,
   OkResponse,
@@ -46,8 +45,6 @@ import type {
   RealityKeypairDTO,
   RevokeOtherSessionsResponse,
   SessionInfoDTO,
-  SlotApplyInput,
-  SlotDTO,
   SubscriptionCreateInput,
   SubscriptionDTO,
   SubscriptionPagePreviewDTO,
@@ -60,8 +57,6 @@ import type {
   TelegramSettingsDTO,
   TelegramSettingsInput,
   TimeseriesRange,
-  UpstreamCreateInput,
-  UpstreamDTO,
   UserCreateInput,
   UserDTO,
   UserDetailDTO,
@@ -557,14 +552,12 @@ export class WaygateApiClient {
   listSubscriptions(params?: {
     user_id?: number;
     status?: string;
-    slot?: number;
   }): Promise<ListEnvelope<SubscriptionDTO>> {
     return this.request<ListEnvelope<SubscriptionDTO>>(
       "GET",
       `/api/v1/subscriptions${buildQuery({
         user_id: params?.user_id,
-        status: params?.status,
-        slot: params?.slot
+        status: params?.status
       })}`
     );
   }
@@ -631,43 +624,6 @@ export class WaygateApiClient {
     );
   }
 
-  // Slots & Upstreams
-  listSlots(): Promise<ListEnvelope<SlotDTO>> {
-    return this.request<ListEnvelope<SlotDTO>>("GET", "/api/v1/slots");
-  }
-
-  getSlot(slot: number): Promise<SlotDTO> {
-    return this.request<SlotDTO>("GET", `/api/v1/slots/${slot}`);
-  }
-
-  updateSlotLabel(slot: number, label: string): Promise<SlotDTO> {
-    return this.request<SlotDTO>("PATCH", `/api/v1/slots/${slot}`, { label });
-  }
-
-  createUpstream(slot: number, input: UpstreamCreateInput): Promise<UpstreamDTO> {
-    return this.request<UpstreamDTO>("POST", `/api/v1/slots/${slot}/upstreams`, input);
-  }
-
-  deleteUpstream(slot: number, upstreamId: number): Promise<OkResponse> {
-    return this.request<OkResponse>("DELETE", `/api/v1/slots/${slot}/upstreams/${upstreamId}`);
-  }
-
-  probeUpstream(slot: number, upstreamId: number, probeUrl?: string): Promise<ProbeResultDTO> {
-    return this.request<ProbeResultDTO>(
-      "POST",
-      `/api/v1/slots/${slot}/upstreams/${upstreamId}/probe`,
-      probeUrl ? { probe_url: probeUrl } : {}
-    );
-  }
-
-  applySlot(slot: number, input: SlotApplyInput): Promise<SlotDTO> {
-    return this.request<SlotDTO>("POST", `/api/v1/slots/${slot}/apply`, input);
-  }
-
-  rollbackSlot(slot: number): Promise<SlotDTO> {
-    return this.request<SlotDTO>("POST", `/api/v1/slots/${slot}/rollback`, {});
-  }
-
   // External Gateways
   listGateways(): Promise<ListEnvelope<GatewayDTO>> {
     return this.request<ListEnvelope<GatewayDTO>>("GET", "/api/v1/gateways");
@@ -723,11 +679,10 @@ export class WaygateApiClient {
   }
 
   // Nodes & Audit
-  listNodes(params?: { role?: NodeRole; enabled?: boolean }): Promise<ListEnvelope<NodeDTO>> {
+  listNodes(params?: { enabled?: boolean }): Promise<ListEnvelope<NodeDTO>> {
     return this.request<ListEnvelope<NodeDTO>>(
       "GET",
       `/api/v1/nodes${buildQuery({
-        role: params?.role,
         enabled: params?.enabled
       })}`
     );

@@ -3,10 +3,6 @@ package xray
 import "encoding/json"
 
 const (
-	RoleNode  = "node"
-	RoleRelay = "relay"
-	RoleExit  = "exit"
-
 	TransitFamilyIPv4 = "ipv4"
 	TransitFamilyIPv6 = "ipv6"
 	TransitFamilyWG0  = "wg0"
@@ -22,35 +18,28 @@ const (
 	ClientTransportVision = "vision"
 	VLESSFlowVision       = "xtls-rprx-vision"
 
-	SlotModeDirect    = "direct"
-	SlotModeUpstream  = "upstream"
-	SlotModeBlackhole = "blackhole"
-
 	UserStatusActive   = "active"
 	UserStatusDisabled = "disabled"
 	UserStatusExpired  = "expired"
 	UserStatusLimited  = "limited"
 
-	DefaultPublicPort     = 443
-	DefaultDirectPort     = 8443
-	DefaultTransitPort    = 8444
-	DefaultAPIPort        = 10085
-	DefaultXHTTPPath      = "/xhttp"
-	DefaultXHTTPMode      = "stream-one"
-	DefaultXPaddingBytes  = "100-1000"
-	DefaultFingerprint    = "chrome"
-	DefaultRelayLabelBase = "Relay"
-	DefaultExitLabelBase  = "Exit"
+	DefaultPublicPort    = 443
+	DefaultDirectPort    = 8443
+	DefaultTransitPort   = 8444
+	DefaultAPIPort       = 10085
+	DefaultXHTTPPath     = "/xhttp"
+	DefaultXHTTPMode     = "stream-one"
+	DefaultXPaddingBytes = "100-1000"
+	DefaultFingerprint   = "chrome"
 )
 
-// NodeConfig holds the domain configuration of a cluster node (relay or exit)
+// NodeConfig holds the domain configuration of a universal cluster node
 // required to build Xray configurations and subscription endpoints.
 // RealityPrivateKey is expected to be decrypted in memory by the caller and is
 // never included in error messages or logs.
 type NodeConfig struct {
 	ID                int64
 	Name              string
-	Role              string // "node" | "relay" | "exit"
 	PublicIPv4        string
 	PublicIPv6        string
 	PublicDomain      string
@@ -63,32 +52,12 @@ type NodeConfig struct {
 	ExitSNIMux        bool
 	DirectPort        int
 	TransitPort       int
-	RelaySlotPorts    map[int]int
 	RealityPrivateKey string
 	RealityPublicKey  string
 	RealityShortID    string
 	HostLabelBase     string
 	ClientTransport   string // "xhttp" (default) | "vision"
-	TargetExitNodeID  int64  // optional explicit exit node ID for relay nodes (0 = auto primary exit)
 	Enabled           bool
-}
-
-// UserEntry describes a VPN client for Xray inbound generation and subscriptions.
-type UserEntry struct {
-	Username     string
-	VLESSUUID    string
-	Status       string // "active" | "disabled" | "expired" | "limited"
-	AssignedSlot int
-	AllowDirect  bool
-}
-
-// EgressSlot describes an exit egress slot (0 is the primary direct slot, 1..N are optional slots).
-type EgressSlot struct {
-	Slot             int
-	Mode             string // "direct" | "upstream" | "blackhole"
-	TransitUUID      string
-	Label            string
-	UpstreamOutbound json.RawMessage
 }
 
 // ChainHopConfig describes a single hop in a multi-hop chain (hop_order 0..3).
@@ -126,8 +95,6 @@ type SubscriptionBinding struct {
 // any node's Xray configuration.
 type ClusterState struct {
 	Nodes         []NodeConfig
-	Users         []UserEntry
-	Slots         []EgressSlot
 	Chains        []ChainConfig
 	Bindings      []SubscriptionBinding
 	APIPort       int
@@ -141,7 +108,6 @@ type ClusterState struct {
 type SubscriptionEndpoint struct {
 	Label         string `json:"label"`
 	NodeName      string `json:"node_name"`
-	Role          string `json:"role"`
 	Host          string `json:"host"`
 	Port          int    `json:"port"`
 	SNI           string `json:"sni"`
@@ -153,7 +119,6 @@ type SubscriptionEndpoint struct {
 	XHTTPPath     string `json:"xhttp_path"`
 	XHTTPMode     string `json:"xhttp_mode"`
 	XPaddingBytes string `json:"x_padding_bytes"`
-	Slot          int    `json:"slot"`
 	Family        string `json:"family"` // "ipv4" | "ipv6"
 	ClientUUID    string `json:"client_uuid,omitempty"`
 	ChainID       int64  `json:"chain_id,omitempty"`

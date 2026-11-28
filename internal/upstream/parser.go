@@ -71,7 +71,7 @@ func ParseAndValidate(raw string, opts ValidateOptions) (*ParsedUpstream, error)
 }
 
 // ParseNormalized decodes a canonical NormalizedConfig JSON string (typically
-// after decrypting upstreams.config_enc) and re-validates all invariants
+// after decrypting external_gateways.config_enc) and re-validates all invariants
 // fail-closed against opts.
 func ParseNormalized(normalized string, opts ValidateOptions) (*ParsedUpstream, error) {
 	if len(normalized) == 0 || len(normalized) > MaxInputBytes {

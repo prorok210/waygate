@@ -1,7 +1,6 @@
 import type { FormEvent } from "react";
 import type {
   ChainDTO,
-  SlotDTO,
   SubscriptionDTO,
   SubscriptionStatus,
   TrafficResetStrategy,
@@ -15,11 +14,10 @@ import { SafeQrImage } from "../components/SafeQrImage";
 import { Select } from "../components/Select";
 import { useI18n } from "../i18n";
 import { addDaysISO, toDatetimeLocalValue, toSafeHttpUrl } from "../utils/format";
-import {
-  resolveEgressRouteLabel,
-  type SubFormatKey,
-  type SubscriptionFormState,
-  type UserAccountFormState
+import type {
+  SubFormatKey,
+  SubscriptionFormState,
+  UserAccountFormState
 } from "./usersHelpers";
 
 function ExpiryPresets({
@@ -51,34 +49,6 @@ function ExpiryPresets({
         {t("users.presetClear")}
       </button>
     </div>
-  );
-}
-
-function EgressRouteSelect({
-  id,
-  value,
-  slots,
-  onChange
-}: {
-  id: string;
-  value: string;
-  slots: SlotDTO[];
-  onChange: (next: string) => void;
-}) {
-  const { t } = useI18n();
-  const slotNumbers = Array.from(
-    new Set([0, ...slots.map((s) => s.slot), Number(value) || 0])
-  ).sort((a, b) => a - b);
-  return (
-    <Select
-      id={id}
-      value={value}
-      options={slotNumbers.map((num) => ({
-        value: String(num),
-        label: resolveEgressRouteLabel(num, slots, t)
-      }))}
-      onChange={onChange}
-    />
   );
 }
 
@@ -134,12 +104,10 @@ function toggleChainSelection(current: number[], chainId: number, checked: boole
 
 function InitialSubscriptionFields({
   form,
-  slots,
   chains,
   onChange
 }: {
   form: UserAccountFormState;
-  slots: SlotDTO[];
   chains: ChainDTO[];
   onChange: (next: UserAccountFormState) => void;
 }) {
@@ -174,27 +142,16 @@ function InitialSubscriptionFields({
         </div>
       </div>
 
-      <div className="wg-form-row">
-        <div className="wg-field">
-          <label htmlFor="wg-user-init-sub-slot">{t("users.fieldEgressRoute")}</label>
-          <EgressRouteSelect
-            id="wg-user-init-sub-slot"
-            value={form.assignedSlot}
-            slots={slots}
-            onChange={(assignedSlot) => onChange({ ...form, assignedSlot })}
-          />
-        </div>
-        <div className="wg-field">
-          <label htmlFor="wg-user-init-sub-note">{t("users.fieldNote")}</label>
-          <input
-            id="wg-user-init-sub-note"
-            className="wg-input"
-            maxLength={512}
-            value={form.subNote}
-            onChange={(e) => onChange({ ...form, subNote: e.target.value })}
-            placeholder={t("users.fieldNotePlaceholder")}
-          />
-        </div>
+      <div className="wg-field">
+        <label htmlFor="wg-user-init-sub-note">{t("users.fieldNote")}</label>
+        <input
+          id="wg-user-init-sub-note"
+          className="wg-input"
+          maxLength={512}
+          value={form.subNote}
+          onChange={(e) => onChange({ ...form, subNote: e.target.value })}
+          placeholder={t("users.fieldNotePlaceholder")}
+        />
       </div>
 
       <div className="wg-form-row">
@@ -258,15 +215,6 @@ function InitialSubscriptionFields({
           })
         }
       />
-
-      <label className="wg-checkbox">
-        <input
-          type="checkbox"
-          checked={form.allowDirect}
-          onChange={(e) => onChange({ ...form, allowDirect: e.target.checked })}
-        />
-        {t("users.fieldDirectExit")}
-      </label>
     </div>
   );
 }
@@ -274,7 +222,6 @@ function InitialSubscriptionFields({
 export function UserAccountModal({
   open,
   form,
-  slots,
   chains = [],
   saving,
   modalError = null,
@@ -284,7 +231,6 @@ export function UserAccountModal({
 }: {
   open: boolean;
   form: UserAccountFormState;
-  slots: SlotDTO[];
   chains?: ChainDTO[];
   saving: boolean;
   modalError?: string | null;
@@ -382,12 +328,7 @@ export function UserAccountModal({
               {t("users.createFirstSubToggle")}
             </label>
             {form.createFirstSub ? (
-              <InitialSubscriptionFields
-                form={form}
-                slots={slots}
-                chains={chains}
-                onChange={onChange}
-              />
+              <InitialSubscriptionFields form={form} chains={chains} onChange={onChange} />
             ) : null}
           </>
         ) : null}
@@ -474,14 +415,12 @@ function SubscriptionIdentityFields({
 function SubscriptionFormFields({
   form,
   users,
-  slots,
   chains,
   isCreate,
   onChange
 }: {
   form: SubscriptionFormState;
   users: UserDTO[];
-  slots: SlotDTO[];
   chains: ChainDTO[];
   isCreate: boolean;
   onChange: (next: SubscriptionFormState) => void;
@@ -498,17 +437,6 @@ function SubscriptionFormFields({
 
       <div className="wg-form-row">
         <div className="wg-field">
-          <label htmlFor="wg-sub-slot">{t("users.fieldEgressRoute")}</label>
-          <EgressRouteSelect
-            id="wg-sub-slot"
-            value={form.assignedSlot}
-            slots={slots}
-            onChange={(assignedSlot) =>
-              onChange({ ...form, assignedSlot, assignedSlotTouched: true })
-            }
-          />
-        </div>
-        <div className="wg-field">
           <label htmlFor="wg-sub-limit">{t("users.fieldTrafficLimit")}</label>
           <input
             id="wg-sub-limit"
@@ -520,9 +448,6 @@ function SubscriptionFormFields({
             onChange={(e) => onChange({ ...form, trafficLimitGiB: e.target.value })}
           />
         </div>
-      </div>
-
-      <div className="wg-form-row">
         <div className="wg-field">
           <label htmlFor="wg-sub-reset">{t("users.fieldResetStrategy")}</label>
           <Select
@@ -542,17 +467,18 @@ function SubscriptionFormFields({
             }
           />
         </div>
-        <div className="wg-field">
-          <label htmlFor="wg-sub-note">{t("users.fieldNote")}</label>
-          <input
-            id="wg-sub-note"
-            className="wg-input"
-            maxLength={512}
-            value={form.note}
-            onChange={(e) => onChange({ ...form, note: e.target.value })}
-            placeholder={t("users.fieldNotePlaceholder")}
-          />
-        </div>
+      </div>
+
+      <div className="wg-field">
+        <label htmlFor="wg-sub-note">{t("users.fieldNote")}</label>
+        <input
+          id="wg-sub-note"
+          className="wg-input"
+          maxLength={512}
+          value={form.note}
+          onChange={(e) => onChange({ ...form, note: e.target.value })}
+          placeholder={t("users.fieldNotePlaceholder")}
+        />
       </div>
 
       <div className="wg-field">
@@ -582,17 +508,6 @@ function SubscriptionFormFields({
           })
         }
       />
-
-      <label className="wg-checkbox">
-        <input
-          type="checkbox"
-          checked={form.allowDirect}
-          onChange={(e) =>
-            onChange({ ...form, allowDirect: e.target.checked, allowDirectTouched: true })
-          }
-        />
-        {t("users.fieldDirectExit")}
-      </label>
     </>
   );
 }
@@ -601,7 +516,6 @@ export function SubscriptionFormModal({
   open,
   form,
   users,
-  slots,
   chains = [],
   saving,
   modalError = null,
@@ -612,7 +526,6 @@ export function SubscriptionFormModal({
   open: boolean;
   form: SubscriptionFormState;
   users: UserDTO[];
-  slots: SlotDTO[];
   chains?: ChainDTO[];
   saving: boolean;
   modalError?: string | null;
@@ -639,7 +552,6 @@ export function SubscriptionFormModal({
         <SubscriptionFormFields
           form={form}
           users={users}
-          slots={slots}
           chains={chains}
           isCreate={isCreate}
           onChange={onChange}

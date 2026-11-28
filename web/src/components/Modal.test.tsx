@@ -95,7 +95,7 @@ describe("Modal, ConfirmModal & delete confirmation helpers", () => {
     expect(computeModalTabTarget(focusables, middle, dialog, true, true)).toBeNull();
   });
 
-  it("renders ConfirmModal with danger/primary variants, busy disabled state, and all 9 delete confirmation messages in EN & RU", () => {
+  it("renders ConfirmModal with danger/primary variants, busy disabled state, and all 8 delete confirmation messages in EN & RU", () => {
     const closedHtml = renderToStaticMarkup(
       <I18nProvider initialLang="en">
         <ConfirmModal
@@ -149,10 +149,9 @@ describe("Modal, ConfirmModal & delete confirmation helpers", () => {
     const enMessages = [
       translate("en", "users.deleteUserConfirmMessage", { name: "alice" }),
       translate("en", "users.deleteSubConfirmMessage", { name: "phone", username: "alice" }),
-      translate("en", "nodes.deleteConfirmMessage", { name: "relay-1" }),
+      translate("en", "nodes.deleteConfirmMessage", { name: "node-1" }),
       translate("en", "chains.deleteConfirmMessage", { name: "eu-nl" }),
       translate("en", "gateways.deleteConfirmMessage", { name: "gw-1" }),
-      translate("en", "upstreams.deleteConfirmMessage", { name: "nl-exit", slot: 2 }),
       translate("en", "ip.deleteProviderConfirmMessage", { name: "hetzner-1" }),
       translate("en", "monitoring.deleteRuleConfirmMessage", { name: "high-cpu" }),
       translate("en", "settings.admins.deleteConfirmMessage", { name: "operator" })
@@ -173,9 +172,9 @@ describe("Modal, ConfirmModal & delete confirmation helpers", () => {
       expect(html).toContain("wg-btn-danger");
     }
 
-    expect(
-      translate("ru", "upstreams.deleteConfirmMessage", { name: "nl-exit", slot: 2 })
-    ).toContain("nl-exit");
+    expect(translate("ru", "gateways.deleteConfirmMessage", { name: "gw-1" })).toContain(
+      "gw-1"
+    );
   });
 
   it("stages, cancels without invoking DELETE, and confirms destructive deletes while always clearing pending target", async () => {

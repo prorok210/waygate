@@ -48,7 +48,6 @@ import type {
   NodeDTO,
   NodePatchInput,
   NodeRestartResponse,
-  NodeRole,
   NodeSummaryMetric,
   NodeSyncResponse,
   NotifyTestResponse,
@@ -67,9 +66,6 @@ import type {
   RealityMode,
   RevokeOtherSessionsResponse,
   SessionInfoDTO,
-  SlotApplyInput,
-  SlotDTO,
-  SlotMode,
   SubPageAppId,
   SubscriptionCreateInput,
   SubscriptionChainDTO,
@@ -88,9 +84,6 @@ import type {
   TimeseriesRange,
   TrafficResetStrategy,
   TransitFamily,
-  UpstreamCreateInput,
-  UpstreamDTO,
-  UpstreamHistoryDTO,
   UpstreamProtocol,
   UpstreamSummaryDTO,
   UserCreateInput,
@@ -125,13 +118,11 @@ type AssertAllTrue<T extends readonly true[]> = T[number];
 type ParityChecks = [
   // Shared Enums
   AssertParity<TimeseriesRange, Schemas["TimeseriesRange"], "TimeseriesRange">,
-  AssertParity<NodeRole, Schemas["NodeRole"], "NodeRole">,
   AssertParity<RealityMode, Schemas["RealityMode"], "RealityMode">,
   AssertParity<ClientTransport, Schemas["ClientTransport"], "ClientTransport">,
   AssertParity<UserStatus, Schemas["UserStatus"], "UserStatus">,
   AssertParity<SubscriptionStatus, Schemas["SubscriptionStatus"], "SubscriptionStatus">,
   AssertParity<TrafficResetStrategy, Schemas["TrafficResetStrategy"], "TrafficResetStrategy">,
-  AssertParity<SlotMode, Schemas["SlotMode"], "SlotMode">,
   AssertParity<UpstreamProtocol, Schemas["UpstreamProtocol"], "UpstreamProtocol">,
   AssertParity<AlertMetric, Schemas["AlertMetric"], "AlertMetric">,
   AssertParity<AlertOperator, Schemas["AlertOperator"], "AlertOperator">,
@@ -285,14 +276,8 @@ type ParityChecks = [
     "AlertEventListResponse"
   >,
 
-  // Slots & Upstreams DTOs
+  // Shared Gateway / Probe DTOs
   AssertParity<UpstreamSummaryDTO | null, Schemas["UpstreamSummaryDTO"], "UpstreamSummaryDTO">,
-  AssertParity<UpstreamDTO, Schemas["UpstreamDTO"], "UpstreamDTO">,
-  AssertParity<UpstreamHistoryDTO, Schemas["UpstreamHistoryDTO"], "UpstreamHistoryDTO">,
-  AssertParity<SlotDTO, Schemas["SlotDTO"], "SlotDTO">,
-  AssertParity<ListEnvelope<SlotDTO>, Schemas["SlotListResponse"], "SlotListResponse">,
-  AssertParity<UpstreamCreateInput, Schemas["CreateUpstreamRequest"], "CreateUpstreamRequest">,
-  AssertParity<SlotApplyInput, Schemas["ApplySlotRequest"], "ApplySlotRequest">,
   AssertParity<ProbeResultDTO, Schemas["ProbeResultDTO"], "ProbeResultDTO">,
 
   // IP Health, Providers & Rotations DTOs
@@ -373,7 +358,6 @@ describe("OpenAPI TypeScript schema parity", () => {
 
     expectTypeOf<Normalize<NodeDTO>>().toEqualTypeOf<Normalize<Schemas["NodeDTO"]>>();
     expectTypeOf<Normalize<UserDTO>>().toEqualTypeOf<Normalize<Schemas["UserDTO"]>>();
-    expectTypeOf<Normalize<SlotDTO>>().toEqualTypeOf<Normalize<Schemas["SlotDTO"]>>();
     expectTypeOf<Normalize<SessionInfoDTO>>().toEqualTypeOf<
       Normalize<Schemas["SessionInfoDTO"]>
     >();

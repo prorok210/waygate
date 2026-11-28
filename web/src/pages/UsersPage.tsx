@@ -2,7 +2,6 @@ import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react
 import type { WaygateApiClient } from "../api/client";
 import type {
   ChainDTO,
-  SlotDTO,
   SubscriptionDTO,
   SubscriptionStatus,
   UserDTO,
@@ -41,7 +40,6 @@ interface UsersPageProps {
   api: WaygateApiClient;
   initialUsers?: UserDTO[];
   initialSubscriptions?: SubscriptionDTO[];
-  initialSlots?: SlotDTO[];
   initialChains?: ChainDTO[];
   initialViewMode?: UsersViewMode;
   initialExpandedUserIds?: number[];
@@ -56,16 +54,14 @@ interface UsersPageProps {
 
 function useUsersData(props: UsersPageProps) {
   const { t } = useI18n();
-  const { api, initialUsers, initialSubscriptions, initialSlots, initialChains } = props;
+  const { api, initialUsers, initialSubscriptions, initialChains } = props;
   const [users, setUsers] = useState<UserDTO[]>(initialUsers ?? []);
   const [subscriptions, setSubscriptions] = useState<SubscriptionDTO[]>(
     initialSubscriptions ?? []
   );
-  const [slots, setSlots] = useState<SlotDTO[]>(initialSlots ?? []);
   const [chains, setChains] = useState<ChainDTO[]>(initialChains ?? []);
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<string>("all");
-  const [slotFilter, setSlotFilter] = useState<string>("all");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -73,15 +69,13 @@ function useUsersData(props: UsersPageProps) {
     setLoading(true);
     setError(null);
     try {
-      const [usersRes, subsRes, slotsRes, chainsRes] = await Promise.all([
+      const [usersRes, subsRes, chainsRes] = await Promise.all([
         api.listUsers(),
         api.listSubscriptions(),
-        api.listSlots(),
         api.listChains()
       ]);
       setUsers(usersRes.items);
       setSubscriptions(subsRes.items);
-      setSlots(slotsRes.items);
       setChains(chainsRes.items);
     } catch (err) {
       setError(err instanceof Error ? err.message : t("users.loadError"));
@@ -97,16 +91,14 @@ function useUsersData(props: UsersPageProps) {
     let cancelled = false;
     void (async () => {
       try {
-        const [usersRes, subsRes, slotsRes, chainsRes] = await Promise.all([
+        const [usersRes, subsRes, chainsRes] = await Promise.all([
           api.listUsers(),
           api.listSubscriptions(),
-          api.listSlots(),
           api.listChains()
         ]);
         if (!cancelled) {
           setUsers(usersRes.items);
           setSubscriptions(subsRes.items);
-          setSlots(slotsRes.items);
           setChains(chainsRes.items);
           setError(null);
         }
@@ -121,38 +113,23 @@ function useUsersData(props: UsersPageProps) {
     };
   }, [api, initialSubscriptions, initialUsers, t]);
 
-  const availableSlots = useMemo(() => {
-    const set = new Set<number>([0]);
-    for (const s of slots) {
-      set.add(s.slot);
-    }
-    for (const sub of subscriptions) {
-      set.add(sub.assigned_slot);
-    }
-    return Array.from(set).sort((a, b) => a - b);
-  }, [slots, subscriptions]);
-
   const { filteredSubscriptions, subsByUserId, filteredUsers } = useMemo(
-    () => filterUsersAndSubscriptions(users, subscriptions, search, statusFilter, slotFilter),
-    [search, slotFilter, statusFilter, subscriptions, users]
+    () => filterUsersAndSubscriptions(users, subscriptions, search, statusFilter),
+    [search, statusFilter, subscriptions, users]
   );
 
   return {
     users,
     subscriptions,
-    slots,
     chains,
     search,
     setSearch,
     statusFilter,
     setStatusFilter,
-    slotFilter,
-    setSlotFilter,
     loading,
     error,
     setError,
     loadAll,
-    availableSlots,
     filteredSubscriptions,
     subsByUserId,
     filteredUsers
@@ -682,19 +659,14 @@ function UsersPageBody({
         <UsersFilterBar
           search={data.search}
           statusFilter={data.statusFilter}
-          slotFilter={data.slotFilter}
-          availableSlots={data.availableSlots}
-          slots={data.slots}
           onSearchChange={data.setSearch}
           onStatusChange={data.setStatusFilter}
-          onSlotChange={data.setSlotFilter}
         />
         {viewMode === "by-user" ? (
           <UsersByUserTable
             users={data.filteredUsers}
             subsByUserId={data.subsByUserId}
             expandedUserIds={expandedUserIds}
-            slots={data.slots}
             onToggleExpand={onToggleExpand}
             userHandlers={handlers.userHandlers}
             subHandlers={handlers.subHandlers}
@@ -702,7 +674,6 @@ function UsersPageBody({
         ) : (
           <AllSubscriptionsTable
             subscriptions={data.filteredSubscriptions}
-            slots={data.slots}
             handlers={handlers.subHandlers}
           />
         )}
@@ -711,7 +682,6 @@ function UsersPageBody({
       <UserAccountModal
         open={forms.userModalOpen}
         form={forms.userForm}
-        slots={data.slots}
         chains={data.chains}
         saving={forms.saving}
         modalError={forms.userModalError}
@@ -726,7 +696,6 @@ function UsersPageBody({
         open={forms.subModalOpen}
         form={forms.subForm}
         users={data.users}
-        slots={data.slots}
         chains={data.chains}
         saving={forms.saving}
         modalError={forms.subModalError}

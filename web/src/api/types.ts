@@ -1,5 +1,4 @@
 export type TimeseriesRange = "1h" | "6h" | "24h" | "7d";
-export type NodeRole = "node" | "exit" | "relay";
 export type TransitFamily = "ipv4" | "ipv6" | "wg0";
 export type ChainEgressMode = "direct" | "gateway" | "blackhole";
 export type RealityMode = "self_steal" | "external";
@@ -7,7 +6,6 @@ export type ClientTransport = "xhttp" | "vision";
 export type UserStatus = "active" | "disabled";
 export type SubscriptionStatus = "active" | "disabled" | "expired" | "limited";
 export type TrafficResetStrategy = "none" | "day" | "week" | "month";
-export type SlotMode = "direct" | "upstream" | "blackhole";
 export type UpstreamProtocol =
   "vless" | "vmess" | "trojan" | "shadowsocks" | "socks" | "http" | "wireguard";
 export type AlertMetric =
@@ -137,7 +135,6 @@ export interface RealityKeypairDTO {
 export interface NodeDTO {
   id: number;
   name: string;
-  role: NodeRole;
   agent_addr: string;
   public_ipv4: string;
   public_ipv6: string;
@@ -152,12 +149,10 @@ export interface NodeDTO {
   behind_sni_mux: boolean;
   direct_port: number;
   transit_port: number;
-  relay_slot_ports: Record<string, number>;
   reality_public_key: string;
   reality_short_id: string;
   host_label_base: string;
   client_transport: ClientTransport;
-  target_exit_node_id: number | null;
   enabled: boolean;
   last_seen_at: string | null;
   last_xray_version: string;
@@ -169,7 +164,6 @@ export interface NodeDTO {
 
 export interface NodeCreateInput {
   name: string;
-  role?: NodeRole;
   agent_addr: string;
   public_ipv4?: string;
   public_ipv6?: string;
@@ -184,13 +178,11 @@ export interface NodeCreateInput {
   behind_sni_mux?: boolean;
   direct_port?: number;
   transit_port?: number;
-  relay_slot_ports?: Record<string, number>;
   reality_private_key?: string;
   reality_public_key?: string;
   reality_short_id?: string;
   host_label_base?: string;
   client_transport?: ClientTransport;
-  target_exit_node_id?: number | null;
   enabled?: boolean;
 }
 
@@ -247,8 +239,6 @@ export interface SubscriptionDTO {
   traffic_reset_strategy: TrafficResetStrategy;
   last_reset_at: string | null;
   expire_at: string | null;
-  assigned_slot: number;
-  allow_direct: boolean;
   chain_ids: number[];
   chains: SubscriptionChainDTO[];
   note: string;
@@ -266,8 +256,6 @@ export interface InitialSubscriptionInput {
   traffic_limit_bytes?: number;
   traffic_reset_strategy?: TrafficResetStrategy;
   expire_at?: string | null;
-  assigned_slot?: number;
-  allow_direct?: boolean;
   chain_ids?: number[];
   note?: string;
 }
@@ -296,8 +284,6 @@ export interface SubscriptionCreateInput {
   traffic_limit_bytes?: number;
   traffic_reset_strategy?: TrafficResetStrategy;
   expire_at?: string | null;
-  assigned_slot?: number;
-  allow_direct?: boolean;
   chain_ids?: number[];
   note?: string;
 }
@@ -308,8 +294,6 @@ export interface SubscriptionPatchInput {
   traffic_limit_bytes?: number;
   traffic_reset_strategy?: TrafficResetStrategy;
   expire_at?: string | null;
-  assigned_slot?: number;
-  allow_direct?: boolean;
   chain_ids?: number[];
   note?: string;
   reset_traffic?: boolean;
@@ -352,8 +336,6 @@ export interface GeneralSettingsDTO {
   sub_base_url: string;
   sub_base_url_placeholder: boolean;
   sub_prefix: string;
-  default_relay_label: string;
-  default_exit_label: string;
 }
 
 export interface GeneralSettingsInput {
@@ -361,8 +343,6 @@ export interface GeneralSettingsInput {
   profile_update_hours: number;
   sub_base_url: string;
   sub_prefix: string;
-  default_relay_label: string;
-  default_exit_label: string;
 }
 
 export interface TelegramSettingsDTO {
@@ -413,7 +393,6 @@ export interface SubscriptionPagePreviewDTO {
 export interface NodeSummaryMetric {
   node_id: number;
   name: string;
-  role: NodeRole;
   enabled: boolean;
   xray_up: boolean;
   active_users: number;
@@ -502,53 +481,6 @@ export interface UpstreamSummaryDTO {
   security?: string;
   sni?: string;
   [key: string]: unknown;
-}
-
-export interface UpstreamDTO {
-  id: number;
-  slot: number;
-  name: string;
-  protocol: UpstreamProtocol;
-  summary: UpstreamSummaryDTO | null;
-  last_probe_ok: boolean | null;
-  last_probe_rtt_ms: number;
-  last_probe_egress_ip: string;
-  last_probe_at: string | null;
-  last_probe_error: string;
-  created_at: string;
-}
-
-export interface UpstreamHistoryDTO {
-  id: number;
-  slot: number;
-  upstream_id: number | null;
-  mode: SlotMode;
-  applied_by: string;
-  applied_at: string;
-}
-
-export interface SlotDTO {
-  slot: number;
-  mode: SlotMode;
-  active_upstream_id: number | null;
-  transit_uuid: string;
-  label: string;
-  updated_at: string;
-  upstreams: UpstreamDTO[];
-  history: UpstreamHistoryDTO[];
-}
-
-export interface UpstreamCreateInput {
-  name?: string;
-  raw_config: string;
-}
-
-export interface SlotApplyInput {
-  mode?: SlotMode;
-  upstream_id?: number | null;
-  run_probe?: boolean;
-  probe_url?: string;
-  label?: string | null;
 }
 
 export interface ProbeResultDTO {
@@ -714,7 +646,6 @@ export interface ChainDTO {
   egress_mode: ChainEgressMode;
   gateway_id: number | null;
   enabled: boolean;
-  legacy_slot: number | null;
   hops: ChainHopDTO[];
   created_at: string;
   updated_at: string;

@@ -26,7 +26,7 @@ import (
 
 func seedChainNode(t *testing.T, st *store.Store, box interface {
 	EncryptString(string) (string, error)
-}, name, role, addr, ipv4, ipv6, wgIP string, publishIPv6 bool) *store.Node {
+}, name, addr, ipv4, ipv6, wgIP string, publishIPv6 bool) *store.Node {
 	t.Helper()
 	priv, pub, sid := testRealityKeyPair(t)
 	enc, err := box.EncryptString(priv)
@@ -34,7 +34,6 @@ func seedChainNode(t *testing.T, st *store.Store, box interface {
 
 	n := &store.Node{
 		Name:                 name,
-		Role:                 role,
 		AgentAddr:            addr,
 		PublicIPv4:           ipv4,
 		PublicIPv6:           ipv6,
@@ -83,13 +82,13 @@ func TestTopologicalReconcileOrderThreeHopChain(t *testing.T) {
 	var orderMu sync.Mutex
 	var applyOrder []string
 	// Names intentionally sort entry < mid < exit so alphabetical vs reverse topo order is unmistakable.
-	a1 := startRealMTLSAgent(t, ca, "entry-1", xray.RoleNode, &orderMu, &applyOrder, "", clock)
-	a2 := startRealMTLSAgent(t, ca, "mid-1", xray.RoleNode, &orderMu, &applyOrder, "", clock)
-	a3 := startRealMTLSAgent(t, ca, "exit-1", xray.RoleNode, &orderMu, &applyOrder, "", clock)
+	a1 := startRealMTLSAgent(t, ca, "entry-1", &orderMu, &applyOrder, "", clock)
+	a2 := startRealMTLSAgent(t, ca, "mid-1", &orderMu, &applyOrder, "", clock)
+	a3 := startRealMTLSAgent(t, ca, "exit-1", &orderMu, &applyOrder, "", clock)
 
-	n1 := seedChainNode(t, st, box, "entry-1", xray.RoleNode, a1.addr, "198.51.100.1", "", "10.250.0.1", false)
-	n2 := seedChainNode(t, st, box, "mid-1", xray.RoleNode, a2.addr, "198.51.100.2", "", "10.250.0.2", false)
-	n3 := seedChainNode(t, st, box, "exit-1", xray.RoleNode, a3.addr, "198.51.100.3", "", "10.250.0.3", false)
+	n1 := seedChainNode(t, st, box, "entry-1", a1.addr, "198.51.100.1", "", "10.250.0.1", false)
+	n2 := seedChainNode(t, st, box, "mid-1", a2.addr, "198.51.100.2", "", "10.250.0.2", false)
+	n3 := seedChainNode(t, st, box, "exit-1", a3.addr, "198.51.100.3", "", "10.250.0.3", false)
 
 	ch := &store.Chain{
 		Name:       "three-hop",
@@ -126,11 +125,11 @@ func TestChainRoutingSigLiveSyncVsFullRestart(t *testing.T) {
 	ca, factory := newTestPKIFactory(t)
 	clock := func() time.Time { return time.Date(2026, 4, 1, 12, 0, 0, 0, time.UTC) }
 
-	aEntry := startRealMTLSAgent(t, ca, "edge-1", xray.RoleNode, nil, nil, "", clock)
-	aExit := startRealMTLSAgent(t, ca, "core-1", xray.RoleNode, nil, nil, "", clock)
+	aEntry := startRealMTLSAgent(t, ca, "edge-1", nil, nil, "", clock)
+	aExit := startRealMTLSAgent(t, ca, "core-1", nil, nil, "", clock)
 
-	nEntry := seedChainNode(t, st, box, "edge-1", xray.RoleNode, aEntry.addr, "198.51.100.10", "", "", false)
-	nExit := seedChainNode(t, st, box, "core-1", xray.RoleNode, aExit.addr, "198.51.100.20", "", "", false)
+	nEntry := seedChainNode(t, st, box, "edge-1", aEntry.addr, "198.51.100.10", "", "", false)
+	nExit := seedChainNode(t, st, box, "core-1", aExit.addr, "198.51.100.20", "", "", false)
 
 	// Two chains sharing entry node + port 443 -> cPrimary (lower ID) is default on inbound, cSecondary adds routing rules!
 	cPrimary := &store.Chain{
@@ -211,15 +210,15 @@ func TestProbeUpstreamOnNodeAndDynamicSnapshotWG0(t *testing.T) {
 
 	transitProber := agent.NewTransitProber(agent.TransitProberConfig{AllowPrivateForTest: true})
 
-	a1 := startRealMTLSAgentWithOptions(t, ca, "n1", xray.RoleNode, clock, realMTLSAgentOptions{transitProber: transitProber})
-	a2 := startRealMTLSAgentWithOptions(t, ca, "n2", xray.RoleExit, clock, realMTLSAgentOptions{transitProber: transitProber})
-	a3 := startRealMTLSAgentWithOptions(t, ca, "n3", xray.RoleNode, clock, realMTLSAgentOptions{transitProber: transitProber})
+	a1 := startRealMTLSAgentWithOptions(t, ca, "n1", clock, realMTLSAgentOptions{transitProber: transitProber})
+	a2 := startRealMTLSAgentWithOptions(t, ca, "n2", clock, realMTLSAgentOptions{transitProber: transitProber})
+	a3 := startRealMTLSAgentWithOptions(t, ca, "n3", clock, realMTLSAgentOptions{transitProber: transitProber})
 
-	n1 := seedChainNode(t, st, box, "n1", xray.RoleNode, a1.addr, "127.0.0.1", "", "10.250.0.1", false)
-	n2 := seedChainNode(t, st, box, "n2", xray.RoleExit, a2.addr, "127.0.0.1", "", "10.250.0.2", false)
+	n1 := seedChainNode(t, st, box, "n1", a1.addr, "127.0.0.1", "", "10.250.0.1", false)
+	n2 := seedChainNode(t, st, box, "n2", a2.addr, "127.0.0.1", "", "10.250.0.2", false)
 	n2.TransitPort = tlsPort
 	require.NoError(t, st.UpdateNode(ctx, n2))
-	n3 := seedChainNode(t, st, box, "n3", xray.RoleNode, a3.addr, "198.51.100.3", "", "10.250.0.3", false)
+	n3 := seedChainNode(t, st, box, "n3", a3.addr, "198.51.100.3", "", "10.250.0.3", false)
 	n3.Enabled = false
 	require.NoError(t, st.UpdateNode(ctx, n3))
 
@@ -254,12 +253,12 @@ func TestProbeUpstreamOnNodeAndDynamicSnapshotWG0(t *testing.T) {
 	require.NoError(t, syncer.ReconcileCluster(ctx))
 
 	// n1 probes n2 over ipv4 (TLS 1.3 listener at 127.0.0.1:tlsPort succeeds).
-	snap1, err := syncer.FetchNodeSnapshot(ctx, metrics.NodeTarget{ID: n1.ID, Name: n1.Name, Role: n1.Role, Enabled: n1.Enabled})
+	snap1, err := syncer.FetchNodeSnapshot(ctx, metrics.NodeTarget{ID: n1.ID, Name: n1.Name, Enabled: n1.Enabled})
 	require.NoError(t, err)
 	assert.True(t, snap1.TransitOK, "ipv4 edge to reachable TLS listener must succeed: %s", snap1.Error)
 
 	// n2 has outgoing wg0 edge to n3 (no TLS listener needed for wg0) -> must NOT trigger false transit_down!
-	snap2, err := syncer.FetchNodeSnapshot(ctx, metrics.NodeTarget{ID: n2.ID, Name: n2.Name, Role: n2.Role, Enabled: n2.Enabled})
+	snap2, err := syncer.FetchNodeSnapshot(ctx, metrics.NodeTarget{ID: n2.ID, Name: n2.Name, Enabled: n2.Enabled})
 	require.NoError(t, err)
 	assert.True(t, snap2.TransitOK, "wg0 edge must skip TLS SNI probe and stay TransitOK: %s", snap2.Error)
 
@@ -277,10 +276,10 @@ func TestTrafficAggregationMultiHopChainsNoDoubleCount(t *testing.T) {
 	ca, factory := newTestPKIFactory(t)
 	clock := func() time.Time { return time.Date(2026, 4, 1, 12, 0, 0, 0, time.UTC) }
 
-	a1 := startRealMTLSAgent(t, ca, "n1", xray.RoleNode, nil, nil, "", clock)
-	a2 := startRealMTLSAgent(t, ca, "n2", xray.RoleNode, nil, nil, "", clock)
-	n1 := seedChainNode(t, st, box, "n1", xray.RoleNode, a1.addr, "198.51.100.1", "", "", false)
-	n2 := seedChainNode(t, st, box, "n2", xray.RoleNode, a2.addr, "198.51.100.2", "", "", false)
+	a1 := startRealMTLSAgent(t, ca, "n1", nil, nil, "", clock)
+	a2 := startRealMTLSAgent(t, ca, "n2", nil, nil, "", clock)
+	n1 := seedChainNode(t, st, box, "n1", a1.addr, "198.51.100.1", "", "", false)
+	n2 := seedChainNode(t, st, box, "n2", a2.addr, "198.51.100.2", "", "", false)
 
 	u := &store.User{Username: "alice", Status: xray.UserStatusActive}
 	require.NoError(t, st.CreateUser(ctx, u))
@@ -336,7 +335,7 @@ func TestSubProviderBuildsChainEndpointsWithClientUUIDAndIPv6(t *testing.T) {
 	st := openTestStore(t)
 	box := testCryptoBox(t)
 
-	n1 := seedChainNode(t, st, box, "eu-edge", xray.RoleNode, "10.250.0.1:9223", "198.51.100.1", "2001:db8::1", "", true)
+	n1 := seedChainNode(t, st, box, "eu-edge", "10.250.0.1:9223", "198.51.100.1", "2001:db8::1", "", true)
 	ch := &store.Chain{
 		Name:       "eu-direct",
 		Label:      "EU Direct",
@@ -390,21 +389,21 @@ func parseHostPortForTest(addr string) (string, string, error) {
 	return u.Hostname(), u.Port(), nil
 }
 
-func TestZeroChainRoleNodeReconcileSyncDriftAndSnapshot(t *testing.T) {
+func TestZeroChainUniversalNodeReconcileSyncDriftAndSnapshot(t *testing.T) {
 	ctx := context.Background()
 	st := openTestStore(t)
 	box := testCryptoBox(t)
 	ca, factory := newTestPKIFactory(t)
 	clock := func() time.Time { return time.Date(2026, 4, 2, 12, 0, 0, 0, time.UTC) }
 
-	aNode1 := startRealMTLSAgent(t, ca, "node-dual", xray.RoleNode, nil, nil, "", clock)
-	aNode2 := startRealMTLSAgent(t, ca, "node-wg0", xray.RoleNode, nil, nil, "", clock)
+	aNode1 := startRealMTLSAgent(t, ca, "node-dual", nil, nil, "", clock)
+	aNode2 := startRealMTLSAgent(t, ca, "node-wg0", nil, nil, "", clock)
 
-	n1 := seedChainNode(t, st, box, "node-dual", xray.RoleNode, aNode1.addr, "198.51.100.1", "2001:db8::1", "10.250.0.1", true)
-	n2 := seedChainNode(t, st, box, "node-wg0", xray.RoleNode, aNode2.addr, "", "", "10.250.0.2", false)
+	n1 := seedChainNode(t, st, box, "node-dual", aNode1.addr, "198.51.100.1", "2001:db8::1", "10.250.0.1", true)
+	n2 := seedChainNode(t, st, box, "node-wg0", aNode2.addr, "", "", "10.250.0.2", false)
 
-	// Disabled exit node with 0 chains must be ignored cleanly.
-	nDisabled := seedChainNode(t, st, box, "exit-disabled", xray.RoleExit, "127.0.0.1:19999", "203.0.113.99", "", "", false)
+	// Disabled node with 0 chains must be ignored cleanly.
+	nDisabled := seedChainNode(t, st, box, "node-disabled", "127.0.0.1:19999", "203.0.113.99", "", "", false)
 	nDisabled.Enabled = false
 	require.NoError(t, st.UpdateNode(ctx, nDisabled))
 
@@ -472,13 +471,13 @@ func TestZeroChainRoleNodeReconcileSyncDriftAndSnapshot(t *testing.T) {
 	require.NoError(t, syncer.ReconcileDrift(ctx))
 
 	// Snapshot reports TransitOK=true while Xray is running, TransitOK=false when stopped.
-	snap1, err := syncer.FetchNodeSnapshot(ctx, metrics.NodeTarget{ID: n1.ID, Name: n1.Name, Role: n1.Role, Enabled: true})
+	snap1, err := syncer.FetchNodeSnapshot(ctx, metrics.NodeTarget{ID: n1.ID, Name: n1.Name, Enabled: true})
 	require.NoError(t, err)
 	assert.True(t, snap1.XrayUp)
 	assert.True(t, snap1.TransitOK)
 
 	aNode2.runner.setRunning(false)
-	snap2Down, err := syncer.FetchNodeSnapshot(ctx, metrics.NodeTarget{ID: n2.ID, Name: n2.Name, Role: n2.Role, Enabled: true})
+	snap2Down, err := syncer.FetchNodeSnapshot(ctx, metrics.NodeTarget{ID: n2.ID, Name: n2.Name, Enabled: true})
 	require.NoError(t, err)
 	assert.False(t, snap2Down.XrayUp)
 	assert.False(t, snap2Down.TransitOK)
@@ -486,12 +485,12 @@ func TestZeroChainRoleNodeReconcileSyncDriftAndSnapshot(t *testing.T) {
 	// Drift recovers stopped Xray cleanly.
 	aNode2.runner.recoverOnRestart = true
 	require.NoError(t, syncer.ReconcileDrift(ctx))
-	snap2Recovered, err := syncer.FetchNodeSnapshot(ctx, metrics.NodeTarget{ID: n2.ID, Name: n2.Name, Role: n2.Role, Enabled: true})
+	snap2Recovered, err := syncer.FetchNodeSnapshot(ctx, metrics.NodeTarget{ID: n2.ID, Name: n2.Name, Enabled: true})
 	require.NoError(t, err)
 	assert.True(t, snap2Recovered.XrayUp)
 	assert.True(t, snap2Recovered.TransitOK)
 
-	// SubProvider emits 0 endpoints at 0 chains with only RoleNode nodes.
+	// SubProvider emits 0 endpoints at 0 chains.
 	provider, err := NewSubProvider(SubProviderConfig{
 		Store:      st,
 		SubBaseURL: "https://sub.example.com",
@@ -503,67 +502,64 @@ func TestZeroChainRoleNodeReconcileSyncDriftAndSnapshot(t *testing.T) {
 	assert.Empty(t, profile.Endpoints)
 }
 
-func TestZeroChainMixedRolesDeterministicOrderingAndDriftIsolation(t *testing.T) {
-	t.Run("collectSortedEnabledNodes strict weak ordering across 3 roles", func(t *testing.T) {
-		nodes := []store.Node{
-			{ID: 10, Name: "u-b", Role: xray.RoleNode, Enabled: true},
-			{ID: 11, Name: "r-b", Role: xray.RoleRelay, Enabled: true},
-			{ID: 12, Name: "u-empty", Role: "", Enabled: true},
-			{ID: 13, Name: "e-b", Role: xray.RoleExit, Enabled: true},
-			{ID: 14, Name: "disabled", Role: xray.RoleExit, Enabled: false},
-			{ID: 15, Name: "u-a", Role: xray.RoleNode, Enabled: true},
-			{ID: 16, Name: "r-a", Role: xray.RoleRelay, Enabled: true},
-			{ID: 17, Name: "e-a", Role: xray.RoleExit, Enabled: true},
-			{ID: 18, Name: "u-a", Role: xray.RoleNode, Enabled: true},
+func TestZeroChainDeterministicOrderingAndDriftIsolation(t *testing.T) {
+	t.Run("collectEnabledTopoNodes deterministic ordering without chains", func(t *testing.T) {
+		storeNodes := []store.Node{
+			{ID: 10, Name: "u-b", Enabled: true},
+			{ID: 14, Name: "disabled", Enabled: false},
+			{ID: 15, Name: "u-a", Enabled: true},
+			{ID: 18, Name: "u-a", Enabled: true},
 		}
-		sorted := collectSortedEnabledNodes(nodes)
+		stateNodes := []xray.NodeConfig{
+			{ID: 10, Name: "u-b", Enabled: true},
+			{ID: 14, Name: "disabled", Enabled: false},
+			{ID: 15, Name: "u-a", Enabled: true},
+			{ID: 18, Name: "u-a", Enabled: true},
+		}
+		ordered := collectEnabledTopoNodes(storeNodes, stateNodes, nil)
 		var gotNames []string
-		for _, n := range sorted {
-			gotNames = append(gotNames, fmt.Sprintf("%s:%s:%d", n.Role, n.Name, n.ID))
+		for _, n := range ordered {
+			gotNames = append(gotNames, fmt.Sprintf("%s:%d", n.Name, n.ID))
 		}
 		assert.Equal(t, []string{
-			"exit:e-a:17",
-			"exit:e-b:13",
-			"relay:r-a:16",
-			"relay:r-b:11",
-			"node:u-a:15",
-			"node:u-a:18",
-			"node:u-b:10",
-			":u-empty:12",
+			"u-a:15",
+			"u-a:18",
+			"u-b:10",
 		}, gotNames)
 	})
 
-	t.Run("ReconcileCluster pushes exit -> relay -> node and aborts cleanly on failure", func(t *testing.T) {
+	t.Run("ReconcileCluster pushes deterministically and aborts cleanly on failure", func(t *testing.T) {
 		ctx := context.Background()
 		st := openTestStore(t)
 		box := testCryptoBox(t)
-		exitNode, relayNode := seedMockClusterNodes(t, st, box)
-		universalNode := seedChainNode(t, st, box, "node-mock", xray.RoleNode, "127.0.0.1:19225", "", "", "10.250.0.9", false)
+		n1 := seedChainNode(t, st, box, "a-node", "127.0.0.1:19223", "198.51.100.1", "", "10.250.0.7", false)
+		n2 := seedChainNode(t, st, box, "b-node", "127.0.0.1:19224", "198.51.100.2", "", "10.250.0.8", false)
+		n3 := seedChainNode(t, st, box, "c-node", "127.0.0.1:19225", "198.51.100.3", "", "10.250.0.9", false)
 
 		factory := NewMockAgentClientFactory(t)
-		exitClient := NewMockAgentClient(t)
-		relayClient := NewMockAgentClient(t)
-		nodeClient := NewMockAgentClient(t)
+		c1 := NewMockAgentClient(t)
+		c2 := NewMockAgentClient(t)
+		c3 := NewMockAgentClient(t)
 
 		var order []string
-		factory.EXPECT().ClientForNode(mock.MatchedBy(func(n store.Node) bool { return n.ID == exitNode.ID })).Return(exitClient, nil).Twice()
-		factory.EXPECT().ClientForNode(mock.MatchedBy(func(n store.Node) bool { return n.ID == relayNode.ID })).Return(relayClient, nil).Twice()
-		factory.EXPECT().ClientForNode(mock.MatchedBy(func(n store.Node) bool { return n.ID == universalNode.ID })).Return(nodeClient, nil).Once()
+		factory.EXPECT().ClientForNode(mock.MatchedBy(func(n store.Node) bool { return n.ID == n1.ID })).Return(c1, nil).Twice()
+		factory.EXPECT().ClientForNode(mock.MatchedBy(func(n store.Node) bool { return n.ID == n2.ID })).Return(c2, nil).Twice()
+		factory.EXPECT().ClientForNode(mock.MatchedBy(func(n store.Node) bool { return n.ID == n3.ID })).Return(c3, nil).Once()
 
-		// First run: all 3 succeed in order exit -> relay -> node.
-		exitClient.EXPECT().ApplyConfig(mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, req *proto.ApplyConfigRequest) (*proto.ApplyConfigResponse, error) {
-			order = append(order, "exit")
+		// First run: all 3 succeed in order a-node -> b-node -> c-node.
+		c1.EXPECT().ApplyConfig(mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, req *proto.ApplyConfigRequest) (*proto.ApplyConfigResponse, error) {
+			order = append(order, "a-node")
 			return &proto.ApplyConfigResponse{Applied: true, ConfigHash: req.ExpectedHash}, nil
 		}).Twice()
-		relayClient.EXPECT().ApplyConfig(mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, req *proto.ApplyConfigRequest) (*proto.ApplyConfigResponse, error) {
-			order = append(order, "relay")
+		c2.EXPECT().ApplyConfig(mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, req *proto.ApplyConfigRequest) (*proto.ApplyConfigResponse, error) {
+			order = append(order, "b-node")
 			if len(order) > 3 {
-				return &proto.ApplyConfigResponse{Applied: false, Error: "relay failed"}, nil
+				return &proto.ApplyConfigResponse{Applied: false, Error: "b-node failed"}, nil
 			}
 			return &proto.ApplyConfigResponse{Applied: true, ConfigHash: req.ExpectedHash}, nil
 		}).Twice()
-		nodeClient.EXPECT().ApplyConfig(mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, req *proto.ApplyConfigRequest) (*proto.ApplyConfigResponse, error) {
-			order = append(order, "node")
+		c3.EXPECT().ApplyConfig(mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, req *proto.ApplyConfigRequest) (*proto.ApplyConfigResponse, error) {
+			order = append(order, "c-node")
 			return &proto.ApplyConfigResponse{Applied: true, ConfigHash: req.ExpectedHash}, nil
 		}).Once()
 
@@ -571,57 +567,57 @@ func TestZeroChainMixedRolesDeterministicOrderingAndDriftIsolation(t *testing.T)
 		require.NoError(t, err)
 
 		require.NoError(t, syncer.ReconcileCluster(ctx))
-		assert.Equal(t, []string{"exit", "relay", "node"}, order)
+		assert.Equal(t, []string{"a-node", "b-node", "c-node"}, order)
 
-		// Second run: relay fails -> must abort before pushing universalNode!
+		// Second run: b-node fails -> must abort before pushing c-node!
 		err = syncer.ReconcileCluster(ctx)
 		require.ErrorIs(t, err, ErrConfigApplyFailed)
-		assert.Equal(t, []string{"exit", "relay", "node", "exit", "relay"}, order)
+		assert.Equal(t, []string{"a-node", "b-node", "c-node", "a-node", "b-node"}, order)
 	})
 
-	t.Run("ReconcileDrift isolates relay failure from universal node recovery", func(t *testing.T) {
+	t.Run("ReconcileDrift isolates one node failure from another node recovery", func(t *testing.T) {
 		ctx := context.Background()
 		st := openTestStore(t)
 		box := testCryptoBox(t)
-		exitNode, relayNode := seedMockClusterNodes(t, st, box)
-		universalNode := seedChainNode(t, st, box, "node-drift", xray.RoleNode, "127.0.0.1:19226", "", "", "10.250.0.10", false)
+		n1 := seedChainNode(t, st, box, "node-a", "127.0.0.1:19226", "198.51.100.10", "", "10.250.0.10", false)
+		n2 := seedChainNode(t, st, box, "node-b", "127.0.0.1:19227", "198.51.100.11", "", "10.250.0.11", false)
+		n3 := seedChainNode(t, st, box, "node-c", "127.0.0.1:19228", "198.51.100.12", "", "10.250.0.12", false)
 
 		factory := NewMockAgentClientFactory(t)
-		exitClient := NewMockAgentClient(t)
-		relayClient := NewMockAgentClient(t)
-		nodeClient := NewMockAgentClient(t)
+		c1 := NewMockAgentClient(t)
+		c2 := NewMockAgentClient(t)
+		c3 := NewMockAgentClient(t)
 
-		factory.EXPECT().ClientForNode(mock.MatchedBy(func(n store.Node) bool { return n.ID == exitNode.ID })).Return(exitClient, nil).Twice()
-		factory.EXPECT().ClientForNode(mock.MatchedBy(func(n store.Node) bool { return n.ID == relayNode.ID })).Return(relayClient, nil).Once()
-		factory.EXPECT().ClientForNode(mock.MatchedBy(func(n store.Node) bool { return n.ID == universalNode.ID })).Return(nodeClient, nil).Twice()
+		factory.EXPECT().ClientForNode(mock.MatchedBy(func(n store.Node) bool { return n.ID == n1.ID })).Return(c1, nil).Once()
+		factory.EXPECT().ClientForNode(mock.MatchedBy(func(n store.Node) bool { return n.ID == n2.ID })).Return(c2, nil).Once()
+		factory.EXPECT().ClientForNode(mock.MatchedBy(func(n store.Node) bool { return n.ID == n3.ID })).Return(c3, nil).Twice()
 
 		syncer, err := NewClusterSyncer(SyncerConfig{Store: st, Box: box, ClientFactory: factory})
 		require.NoError(t, err)
 
 		loaded, err := syncer.loadClusterState(ctx, true, 0)
 		require.NoError(t, err)
-		_, exitHash, _, err := renderNodeConfig(loaded.state, exitNode.Name)
+		_, n1Hash, _, err := renderNodeConfig(loaded.state, n1.Name)
 		require.NoError(t, err)
-		_, nodeHash, _, err := renderNodeConfig(loaded.state, universalNode.Name)
+		_, n3Hash, _, err := renderNodeConfig(loaded.state, n3.Name)
 		require.NoError(t, err)
 
-		exitClient.EXPECT().Health(mock.Anything).Return(&proto.HealthResponse{XrayRunning: true, ConfigHash: exitHash}, nil).Once()
-		exitClient.EXPECT().SyncUsers(mock.Anything, mock.Anything).Return(&proto.SyncUsersResponse{}, nil).Once()
+		c1.EXPECT().Health(mock.Anything).Return(&proto.HealthResponse{XrayRunning: true, ConfigHash: n1Hash}, nil).Once()
 
-		relayErr := errors.New("relay agent unreachable")
-		relayClient.EXPECT().Health(mock.Anything).Return(nil, relayErr).Once()
+		bErr := errors.New("node-b agent unreachable")
+		c2.EXPECT().Health(mock.Anything).Return(nil, bErr).Once()
 
-		nodeClient.EXPECT().Health(mock.Anything).Return(&proto.HealthResponse{XrayRunning: true, ConfigHash: "stale-hash"}, nil).Once()
-		nodeClient.EXPECT().ApplyConfig(mock.Anything, mock.MatchedBy(func(req *proto.ApplyConfigRequest) bool {
-			return req.ExpectedHash == nodeHash
-		})).Return(&proto.ApplyConfigResponse{Applied: true, ConfigHash: nodeHash}, nil).Once()
+		c3.EXPECT().Health(mock.Anything).Return(&proto.HealthResponse{XrayRunning: true, ConfigHash: "stale-hash"}, nil).Once()
+		c3.EXPECT().ApplyConfig(mock.Anything, mock.MatchedBy(func(req *proto.ApplyConfigRequest) bool {
+			return req.ExpectedHash == n3Hash
+		})).Return(&proto.ApplyConfigResponse{Applied: true, ConfigHash: n3Hash}, nil).Once()
 
 		err = syncer.ReconcileDrift(ctx)
 		require.Error(t, err)
-		require.ErrorIs(t, err, relayErr)
+		require.ErrorIs(t, err, bErr)
 
-		gotNode, err := st.GetNodeByID(ctx, universalNode.ID)
+		gotNode, err := st.GetNodeByID(ctx, n3.ID)
 		require.NoError(t, err)
-		assert.Equal(t, nodeHash, gotNode.LastConfigHash, "universal node must still recover even if relay drift fails")
+		assert.Equal(t, n3Hash, gotNode.LastConfigHash, "independent node must still recover even if another node fails drift")
 	})
 }

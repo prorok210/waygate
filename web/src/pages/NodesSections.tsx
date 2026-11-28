@@ -1,11 +1,11 @@
 import type { Dispatch, FormEvent, SetStateAction } from "react";
-import type { ClientTransport, NodeDTO, NodeRole, RealityMode } from "../api/types";
+import type { ClientTransport, NodeDTO, RealityMode } from "../api/types";
 import { KeyIcon, PlusIcon, RefreshIcon } from "../components/Icons";
 import { Modal } from "../components/Modal";
 import { Select } from "../components/Select";
 import { useI18n } from "../i18n";
 import { formatDateTime, shortHash } from "../utils/format";
-import { formatNodeRole, type NodeFormState } from "./nodesAuditHelpers";
+import type { NodeFormState } from "./nodesAuditHelpers";
 
 interface NodesTableSectionProps {
   nodes: NodeDTO[];
@@ -45,7 +45,6 @@ function NodeAddressesCell({ node }: { node: NodeDTO }) {
 
 function NodeTableRow({
   node,
-  exitNameById,
   busyKey,
   onSync,
   onRestart,
@@ -53,7 +52,6 @@ function NodeTableRow({
   onDelete
 }: {
   node: NodeDTO;
-  exitNameById: Map<number, string>;
   busyKey: string | null;
   onSync: (node: NodeDTO) => void;
   onRestart: (node: NodeDTO) => void;
@@ -62,17 +60,12 @@ function NodeTableRow({
 }) {
   const { t } = useI18n();
   const clientTransport = node.client_transport ?? "xhttp";
-  const targetExitLabel =
-    node.role === "relay" && node.target_exit_node_id != null
-      ? (exitNameById.get(node.target_exit_node_id) ?? `#${node.target_exit_node_id}`)
-      : null;
 
   return (
     <tr>
       <td>
         <div className="wg-kv">
           <strong>{node.name}</strong>
-          <span className="wg-badge wg-badge-info">{formatNodeRole(node.role, t)}</span>
           <span className={`wg-badge ${node.enabled ? "wg-badge-ok" : "wg-badge-warn"}`}>
             {node.enabled ? t("common.enabled") : t("common.disabled")}
           </span>
@@ -80,11 +73,6 @@ function NodeTableRow({
         {node.host_label_base ? (
           <div className="wg-small wg-muted">
             {t("nodes.hostLabelPrefix", { label: node.host_label_base })}
-          </div>
-        ) : null}
-        {targetExitLabel ? (
-          <div className="wg-small wg-muted">
-            {t("nodes.targetExitLabel", { name: targetExitLabel })}
           </div>
         ) : null}
       </td>
@@ -164,9 +152,6 @@ export function NodesTableSection({
   onDelete
 }: NodesTableSectionProps) {
   const { t } = useI18n();
-  const exitNameById = new Map(
-    nodes.filter((n) => n.role === "exit").map((n) => [n.id, n.name])
-  );
 
   return (
     <section className="wg-card" aria-label={t("nodes.title")}>
@@ -203,7 +188,7 @@ export function NodesTableSection({
           <table className="wg-table">
             <thead>
               <tr>
-                <th>{t("nodes.colNodeRole")}</th>
+                <th>{t("nodes.colNode")}</th>
                 <th>{t("nodes.colNetwork")}</th>
                 <th>{t("nodes.colReality")}</th>
                 <th>{t("nodes.colEngine")}</th>
@@ -216,7 +201,6 @@ export function NodesTableSection({
                 <NodeTableRow
                   key={node.id}
                   node={node}
-                  exitNameById={exitNameById}
                   busyKey={busyKey}
                   onSync={onSync}
                   onRestart={onRestart}
@@ -235,8 +219,6 @@ export function NodesTableSection({
 interface NodeFormFieldsProps {
   nodeForm: NodeFormState;
   setNodeForm: Dispatch<SetStateAction<NodeFormState>>;
-  selectableExitNodes: NodeDTO[];
-  hasUnknownSelectedExit: boolean;
 }
 
 function NodeNetworkAddressFields({
@@ -339,12 +321,7 @@ function NodeNetworkAddressFields({
   );
 }
 
-function NodeIdentityAndNetworkFields({
-  nodeForm,
-  setNodeForm,
-  selectableExitNodes,
-  hasUnknownSelectedExit
-}: NodeFormFieldsProps) {
+function NodeIdentityAndNetworkFields({ nodeForm, setNodeForm }: NodeFormFieldsProps) {
   const { t } = useI18n();
   return (
     <>
@@ -360,29 +337,6 @@ function NodeIdentityAndNetworkFields({
             placeholder={t("nodes.fieldNamePlaceholder")}
           />
         </div>
-        <div className="wg-field">
-          <label htmlFor="wg-node-role">{t("nodes.fieldRole")}</label>
-          <Select
-            id="wg-node-role"
-            value={nodeForm.role}
-            options={[
-              { value: "node", label: t("nodes.roleNode") },
-              { value: "relay", label: t("nodes.roleRelay") },
-              { value: "exit", label: t("nodes.roleExit") }
-            ]}
-            onChange={(val) => {
-              const nextRole = val as NodeRole;
-              setNodeForm((prev) => ({
-                ...prev,
-                role: nextRole,
-                target_exit_node_id: nextRole !== "relay" ? "" : prev.target_exit_node_id
-              }));
-            }}
-          />
-        </div>
-      </div>
-
-      <div className="wg-form-row">
         <div className="wg-field">
           <label htmlFor="wg-node-transport">{t("nodes.fieldTransport")}</label>
           <Select
@@ -400,32 +354,6 @@ function NodeIdentityAndNetworkFields({
             }
           />
         </div>
-        {nodeForm.role === "relay" ? (
-          <div className="wg-field">
-            <label htmlFor="wg-node-target-exit">{t("nodes.fieldTargetExit")}</label>
-            <Select
-              id="wg-node-target-exit"
-              value={nodeForm.target_exit_node_id}
-              options={[
-                { value: "", label: t("nodes.targetExitAuto") },
-                ...selectableExitNodes.map((exitNode) => ({
-                  value: String(exitNode.id),
-                  label: exitNode.name,
-                  badge: exitNode.enabled ? undefined : t("common.disabled")
-                })),
-                ...(hasUnknownSelectedExit
-                  ? [
-                      {
-                        value: nodeForm.target_exit_node_id,
-                        label: `Exit #${nodeForm.target_exit_node_id}`
-                      }
-                    ]
-                  : [])
-              ]}
-              onChange={(val) => setNodeForm({ ...nodeForm, target_exit_node_id: val })}
-            />
-          </div>
-        ) : null}
       </div>
 
       <NodeNetworkAddressFields nodeForm={nodeForm} setNodeForm={setNodeForm} />
@@ -469,7 +397,7 @@ function NodeRealityAndPortsFields({
             className="wg-input wg-mono"
             value={nodeForm.reality_sni}
             onChange={(e) => setNodeForm({ ...nodeForm, reality_sni: e.target.value })}
-            placeholder="relay.example.com"
+            placeholder="node.example.com"
           />
         </div>
       </div>
@@ -562,7 +490,6 @@ function NodeRealityAndPortsFields({
 export function NodeFormModal({
   open,
   nodeForm,
-  nodes,
   keygenBusy,
   saving,
   modalError,
@@ -574,7 +501,6 @@ export function NodeFormModal({
 }: {
   open: boolean;
   nodeForm: NodeFormState;
-  nodes: NodeDTO[];
   keygenBusy: boolean;
   saving: boolean;
   modalError: string | null;
@@ -585,11 +511,6 @@ export function NodeFormModal({
   onSubmit: (event: FormEvent) => void;
 }) {
   const { t } = useI18n();
-  const selectableExitNodes = nodes.filter((n) => n.role === "exit" && n.id !== nodeForm.id);
-  const hasUnknownSelectedExit =
-    nodeForm.role === "relay" &&
-    nodeForm.target_exit_node_id !== "" &&
-    !selectableExitNodes.some((n) => String(n.id) === nodeForm.target_exit_node_id);
 
   return (
     <Modal
@@ -614,12 +535,7 @@ export function NodeFormModal({
           </div>
         ) : null}
 
-        <NodeIdentityAndNetworkFields
-          nodeForm={nodeForm}
-          setNodeForm={setNodeForm}
-          selectableExitNodes={selectableExitNodes}
-          hasUnknownSelectedExit={hasUnknownSelectedExit}
-        />
+        <NodeIdentityAndNetworkFields nodeForm={nodeForm} setNodeForm={setNodeForm} />
 
         <NodeRealityAndPortsFields
           nodeForm={nodeForm}
@@ -661,16 +577,6 @@ export function NodeFormModal({
             autoComplete="new-password"
             value={nodeForm.reality_private_key}
             onChange={(e) => setNodeForm({ ...nodeForm, reality_private_key: e.target.value })}
-          />
-        </div>
-
-        <div className="wg-field">
-          <label htmlFor="wg-node-slotports">{t("nodes.fieldRelaySlotPorts")}</label>
-          <input
-            id="wg-node-slotports"
-            className="wg-input wg-mono"
-            value={nodeForm.relay_slot_ports}
-            onChange={(e) => setNodeForm({ ...nodeForm, relay_slot_ports: e.target.value })}
           />
         </div>
 

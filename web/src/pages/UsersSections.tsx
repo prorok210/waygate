@@ -1,5 +1,5 @@
 import { Fragment } from "react";
-import type { SlotDTO, SubscriptionDTO, UserDTO } from "../api/types";
+import type { SubscriptionDTO, UserDTO } from "../api/types";
 import { DropdownMenu, type DropdownMenuItem } from "../components/DropdownMenu";
 import {
   ChevronDownIcon,
@@ -12,11 +12,7 @@ import {
 import { Select } from "../components/Select";
 import { useI18n } from "../i18n";
 import { calcUsagePercent, formatBytes, formatDateTime } from "../utils/format";
-import {
-  resolveEgressRouteLabel,
-  statusBadgeClass,
-  userStatusBadgeClass
-} from "./usersHelpers";
+import { statusBadgeClass, userStatusBadgeClass } from "./usersHelpers";
 
 export interface SubscriptionRowHandlers {
   onOpenLinks: (sub: SubscriptionDTO) => void;
@@ -39,12 +35,8 @@ export interface UserRowHandlers {
 export function UsersFilterBar(props: {
   search: string;
   statusFilter: string;
-  slotFilter: string;
-  availableSlots: number[];
-  slots: SlotDTO[];
   onSearchChange: (val: string) => void;
   onStatusChange: (val: string) => void;
-  onSlotChange: (val: string) => void;
 }) {
   const { t } = useI18n();
   return (
@@ -70,37 +62,21 @@ export function UsersFilterBar(props: {
         ]}
         onChange={props.onStatusChange}
       />
-      <Select
-        ariaLabel={t("users.filterEgressAria")}
-        autoWidth
-        value={props.slotFilter}
-        options={[
-          { value: "all", label: t("users.allRoutes") },
-          ...props.availableSlots.map((slotNum) => ({
-            value: String(slotNum),
-            label: resolveEgressRouteLabel(slotNum, props.slots, t)
-          }))
-        ]}
-        onChange={props.onSlotChange}
-      />
     </div>
   );
 }
 
 function SubscriptionRow({
   sub,
-  slots,
   showOwner,
   handlers
 }: {
   sub: SubscriptionDTO;
-  slots: SlotDTO[];
   showOwner: boolean;
   handlers: SubscriptionRowHandlers;
 }) {
   const { t } = useI18n();
   const pct = calcUsagePercent(sub.traffic_used_bytes, sub.traffic_limit_bytes);
-  const routeLabel = resolveEgressRouteLabel(sub.assigned_slot, slots, t);
   const cadenceLabel = t(`users.cadence_${sub.traffic_reset_strategy}`);
 
   const menuItems: DropdownMenuItem[] = [
@@ -175,19 +151,17 @@ function SubscriptionRow({
         {sub.expire_at ? formatDateTime(sub.expire_at) : t("users.noExpiry")}
       </td>
       <td>
-        <div className="wg-kv">
-          <span className="wg-badge wg-badge-info">{routeLabel}</span>
-          {sub.chains.map((chain) => (
-            <span key={chain.chain_id} className="wg-badge">
-              {chain.chain_label || chain.chain_name}
-            </span>
-          ))}
-        </div>
-      </td>
-      <td>
-        <span className={`wg-badge ${sub.allow_direct ? "wg-badge-ok" : ""}`}>
-          {sub.allow_direct ? t("users.directExitAllowed") : t("users.directExitRelayOnly")}
-        </span>
+        {sub.chains.length === 0 ? (
+          <span className="wg-small wg-muted">{t("users.noChainsBound")}</span>
+        ) : (
+          <div className="wg-kv">
+            {sub.chains.map((chain) => (
+              <span key={chain.chain_id} className="wg-badge">
+                {chain.chain_label || chain.chain_name}
+              </span>
+            ))}
+          </div>
+        )}
       </td>
       <td className="wg-col-actions">
         <div className="wg-row-actions">
@@ -230,11 +204,9 @@ function SubscriptionRow({
 
 export function AllSubscriptionsTable({
   subscriptions,
-  slots,
   handlers
 }: {
   subscriptions: SubscriptionDTO[];
-  slots: SlotDTO[];
   handlers: SubscriptionRowHandlers;
 }) {
   const { t } = useI18n();
@@ -250,20 +222,13 @@ export function AllSubscriptionsTable({
             <th>{t("users.colStatus")}</th>
             <th>{t("users.colTraffic")}</th>
             <th>{t("users.colExpires")}</th>
-            <th>{t("users.colEgressRoute")}</th>
-            <th>{t("users.colDirectExit")}</th>
+            <th>{t("users.colChains")}</th>
             <th className="wg-col-actions-head">{t("users.colActions")}</th>
           </tr>
         </thead>
         <tbody>
           {subscriptions.map((sub) => (
-            <SubscriptionRow
-              key={sub.id}
-              sub={sub}
-              slots={slots}
-              showOwner={true}
-              handlers={handlers}
-            />
+            <SubscriptionRow key={sub.id} sub={sub} showOwner={true} handlers={handlers} />
           ))}
         </tbody>
       </table>
@@ -273,11 +238,9 @@ export function AllSubscriptionsTable({
 
 function UserNestedSubscriptionsRow({
   userSubs,
-  slots,
   subHandlers
 }: {
   userSubs: SubscriptionDTO[];
-  slots: SlotDTO[];
   subHandlers: SubscriptionRowHandlers;
 }) {
   const { t } = useI18n();
@@ -298,8 +261,7 @@ function UserNestedSubscriptionsRow({
                     <th>{t("users.colStatus")}</th>
                     <th>{t("users.colTraffic")}</th>
                     <th>{t("users.colExpires")}</th>
-                    <th>{t("users.colEgressRoute")}</th>
-                    <th>{t("users.colDirectExit")}</th>
+                    <th>{t("users.colChains")}</th>
                     <th className="wg-col-actions-head">{t("users.colActions")}</th>
                   </tr>
                 </thead>
@@ -308,7 +270,6 @@ function UserNestedSubscriptionsRow({
                     <SubscriptionRow
                       key={sub.id}
                       sub={sub}
-                      slots={slots}
                       showOwner={false}
                       handlers={subHandlers}
                     />
@@ -327,7 +288,6 @@ function UserRowWithDevices({
   user,
   userSubs,
   expanded,
-  slots,
   onToggleExpand,
   userHandlers,
   subHandlers
@@ -335,7 +295,6 @@ function UserRowWithDevices({
   user: UserDTO;
   userSubs: SubscriptionDTO[];
   expanded: boolean;
-  slots: SlotDTO[];
   onToggleExpand: (userId: number) => void;
   userHandlers: UserRowHandlers;
   subHandlers: SubscriptionRowHandlers;
@@ -451,11 +410,7 @@ function UserRowWithDevices({
       </tr>
 
       {expanded ? (
-        <UserNestedSubscriptionsRow
-          userSubs={userSubs}
-          slots={slots}
-          subHandlers={subHandlers}
-        />
+        <UserNestedSubscriptionsRow userSubs={userSubs} subHandlers={subHandlers} />
       ) : null}
     </Fragment>
   );
@@ -465,7 +420,6 @@ export function UsersByUserTable({
   users,
   subsByUserId,
   expandedUserIds,
-  slots,
   onToggleExpand,
   userHandlers,
   subHandlers
@@ -473,7 +427,6 @@ export function UsersByUserTable({
   users: UserDTO[];
   subsByUserId: Map<number, SubscriptionDTO[]>;
   expandedUserIds: Set<number>;
-  slots: SlotDTO[];
   onToggleExpand: (userId: number) => void;
   userHandlers: UserRowHandlers;
   subHandlers: SubscriptionRowHandlers;
@@ -502,7 +455,6 @@ export function UsersByUserTable({
               user={user}
               userSubs={subsByUserId.get(user.id) ?? []}
               expanded={expandedUserIds.has(user.id)}
-              slots={slots}
               onToggleExpand={onToggleExpand}
               userHandlers={userHandlers}
               subHandlers={subHandlers}

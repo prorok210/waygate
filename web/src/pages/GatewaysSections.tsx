@@ -6,7 +6,6 @@ import { Select, type SelectOption } from "../components/Select";
 import { useI18n } from "../i18n";
 import { formatDateTime, formatRtt } from "../utils/format";
 import type { GatewayFormState } from "./gatewaysHelpers";
-import { formatNodeRole } from "./nodesAuditHelpers";
 
 function GatewayProbeCell({
   gateway,
@@ -22,13 +21,13 @@ function GatewayProbeCell({
   const probeErr = liveProbe ? liveProbe.error : gateway.last_probe_error;
 
   if (probeOk === null) {
-    return <span className="wg-badge">{t("upstreams.probeUntested")}</span>;
+    return <span className="wg-badge">{t("gateways.probeUntested")}</span>;
   }
   if (probeOk) {
     return (
       <div>
         <span className="wg-badge wg-badge-ok">
-          {t("upstreams.probeOk", { rtt: formatRtt(probeRtt) })}
+          {t("gateways.probeOk", { rtt: formatRtt(probeRtt) })}
         </span>
         <div className="wg-mono wg-muted" style={{ marginTop: 3 }}>
           {probeIp || "—"}
@@ -38,7 +37,7 @@ function GatewayProbeCell({
   }
   return (
     <div>
-      <span className="wg-badge wg-badge-danger">{t("upstreams.probeFail")}</span>
+      <span className="wg-badge wg-badge-danger">{t("gateways.probeFail")}</span>
       {probeErr ? (
         <div className="wg-muted" style={{ marginTop: 3 }}>
           {probeErr}
@@ -158,7 +157,7 @@ export function GatewaysTableSection({
     ...nodes.map((n) => ({
       value: String(n.id),
       label: n.name,
-      badge: n.enabled ? formatNodeRole(n.role, t) : t("common.disabled")
+      badge: n.enabled ? undefined : t("common.disabled")
     }))
   ];
 

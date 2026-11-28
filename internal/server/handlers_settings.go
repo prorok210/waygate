@@ -45,8 +45,6 @@ func (s *Server) routeSettingsGeneral(w http.ResponseWriter, r *http.Request) {
 			"sub_base_url":             dto.SubBaseURL,
 			"sub_base_url_placeholder": dto.SubBaseURLPlaceholder,
 			"sub_prefix_configured":    dto.SubPrefix != "",
-			"default_relay_label":      dto.DefaultRelayLabel,
-			"default_exit_label":       dto.DefaultExitLabel,
 		})
 		writeJSON(w, http.StatusOK, dto)
 	default:

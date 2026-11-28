@@ -40,7 +40,7 @@ func TestUniversalNodesValidationAndChainConflicts(t *testing.T) {
 	}, sess)
 	assert.Equal(t, http.StatusBadRequest, rec.Code)
 
-	// Omitted role defaults to "node"; behind_sni_mux syncs with exit_sni_mux.
+	// behind_sni_mux syncs with exit_sni_mux.
 	rec = env.doReq(http.MethodPost, "/api/v1/nodes", map[string]any{
 		"name":           "u-entry",
 		"agent_addr":     "10.250.0.1:9223",
@@ -53,7 +53,6 @@ func TestUniversalNodesValidationAndChainConflicts(t *testing.T) {
 	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
 	var entry NodeDTO
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &entry))
-	assert.Equal(t, xray.RoleNode, entry.Role)
 	assert.True(t, entry.PublishIPv6)
 	assert.Equal(t, "10.250.0.1", entry.WGIP)
 	assert.True(t, entry.ExitSNIMux)
@@ -61,7 +60,6 @@ func TestUniversalNodesValidationAndChainConflicts(t *testing.T) {
 
 	rec = env.doReq(http.MethodPost, "/api/v1/nodes", map[string]any{
 		"name":        "u-exit",
-		"role":        "node",
 		"agent_addr":  "10.250.0.2:9223",
 		"public_ipv4": "203.0.113.20",
 		"public_ipv6": "2001:db8::20",
@@ -136,7 +134,7 @@ func TestGatewaysCRUDConflictAndSecretRedaction(t *testing.T) {
 	assert.Equal(t, "vless", gw.Protocol)
 
 	// Attach a node and a chain referencing the gateway -> delete returns 409 Conflict.
-	node := &store.Node{Name: "gw-node", Role: xray.RoleNode, AgentAddr: "10.250.0.5:9223", PublicIPv4: "198.51.100.5", Enabled: true}
+	node := &store.Node{Name: "gw-node", AgentAddr: "10.250.0.5:9223", PublicIPv4: "198.51.100.5", Enabled: true}
 	require.NoError(t, env.st.CreateNode(ctx, node))
 	gwID := gw.ID
 	ch := &store.Chain{
@@ -163,7 +161,7 @@ func TestGatewaysCRUDConflictAndSecretRedaction(t *testing.T) {
 	assert.Equal(t, http.StatusOK, rec.Code)
 }
 
-func TestSubscriptionChainBindingUUIDAllocationAndLegacyCompat(t *testing.T) {
+func TestSubscriptionChainBindingUUIDAllocation(t *testing.T) {
 	liveSyncNC := &mockLiveSyncNodeController{MockNodeController: NewMockNodeController(t)}
 	env := newTestEnv(t, func(cfg *Config) {
 		cfg.Nodes = liveSyncNC
@@ -171,33 +169,29 @@ func TestSubscriptionChainBindingUUIDAllocationAndLegacyCompat(t *testing.T) {
 	sess := env.fastLogin(t)
 	ctx := context.Background()
 
-	n1 := &store.Node{Name: "sub-n1", Role: xray.RoleRelay, AgentAddr: "10.250.0.10:9223", PublicIPv4: "198.51.100.10", Enabled: true}
-	n2 := &store.Node{Name: "sub-n2", Role: xray.RoleExit, AgentAddr: "10.250.0.11:9223", PublicIPv4: "203.0.113.11", Enabled: true}
+	n1 := &store.Node{Name: "sub-n1", AgentAddr: "10.250.0.10:9223", PublicIPv4: "198.51.100.10", Enabled: true}
+	n2 := &store.Node{Name: "sub-n2", AgentAddr: "10.250.0.11:9223", PublicIPv4: "203.0.113.11", Enabled: true}
 	require.NoError(t, env.st.CreateNode(ctx, n1))
 	require.NoError(t, env.st.CreateNode(ctx, n2))
 
-	slot0 := 0
-	slot1 := 1
 	// Two chains sharing entry node n1 on effective port 443 (0 == 443).
-	cSlot0 := &store.Chain{
-		Name:       "c-slot0",
-		Label:      "Slot 0 Route",
+	cRouteA := &store.Chain{
+		Name:       "c-route-a",
+		Label:      "Route A",
 		EntryPort:  0,
 		EgressMode: xray.ChainModeDirect,
 		Enabled:    true,
-		LegacySlot: &slot0,
 		Hops: []store.ChainHop{
 			{HopOrder: 0, NodeID: n1.ID, TransitFamily: xray.TransitFamilyIPv4},
 			{HopOrder: 1, NodeID: n2.ID, TransitFamily: xray.TransitFamilyIPv4, TransitUUID: "11111111-2222-4333-8444-555555555501"},
 		},
 	}
-	cSlot1 := &store.Chain{
-		Name:       "c-slot1",
-		Label:      "Slot 1 Route",
+	cRouteB := &store.Chain{
+		Name:       "c-route-b",
+		Label:      "Route B",
 		EntryPort:  443,
 		EgressMode: xray.ChainModeDirect,
 		Enabled:    true,
-		LegacySlot: &slot1,
 		Hops: []store.ChainHop{
 			{HopOrder: 0, NodeID: n1.ID, TransitFamily: xray.TransitFamilyIPv4},
 			{HopOrder: 1, NodeID: n2.ID, TransitFamily: xray.TransitFamilyIPv4, TransitUUID: "11111111-2222-4333-8444-555555555502"},
@@ -205,14 +199,14 @@ func TestSubscriptionChainBindingUUIDAllocationAndLegacyCompat(t *testing.T) {
 	}
 	cDirect := &store.Chain{
 		Name:       "c-direct",
-		Label:      "Direct Exit",
+		Label:      "Direct Node",
 		EntryPort:  0,
 		EgressMode: xray.ChainModeDirect,
 		Enabled:    true,
 		Hops:       []store.ChainHop{{HopOrder: 0, NodeID: n2.ID, TransitFamily: xray.TransitFamilyIPv4}},
 	}
-	require.NoError(t, env.st.CreateChain(ctx, cSlot0))
-	require.NoError(t, env.st.CreateChain(ctx, cSlot1))
+	require.NoError(t, env.st.CreateChain(ctx, cRouteA))
+	require.NoError(t, env.st.CreateChain(ctx, cRouteB))
 	require.NoError(t, env.st.CreateChain(ctx, cDirect))
 
 	// Unknown chain_ids fails closed with 400 and leaves DB clean.
@@ -230,7 +224,7 @@ func TestSubscriptionChainBindingUUIDAllocationAndLegacyCompat(t *testing.T) {
 		"username": "multi-chain-alice",
 		"initial_subscription": map[string]any{
 			"name":      "laptop",
-			"chain_ids": []int64{cSlot0.ID, cSlot1.ID, cDirect.ID},
+			"chain_ids": []int64{cRouteA.ID, cRouteB.ID, cDirect.ID},
 		},
 	}, sess)
 	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
@@ -238,44 +232,43 @@ func TestSubscriptionChainBindingUUIDAllocationAndLegacyCompat(t *testing.T) {
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &alice))
 	require.Len(t, alice.Subscriptions, 1)
 	sub1 := alice.Subscriptions[0]
-	assert.Equal(t, []int64{cSlot0.ID, cSlot1.ID, cDirect.ID}, sub1.ChainIDs)
+	assert.Equal(t, []int64{cRouteA.ID, cRouteB.ID, cDirect.ID}, sub1.ChainIDs)
 	require.Len(t, sub1.Chains, 3)
 
 	uuidByChain := make(map[int64]string, 3)
 	for _, b := range sub1.Chains {
 		uuidByChain[b.ChainID] = b.ClientUUID
 	}
-	assert.Equal(t, sub1.VLESSUUID, uuidByChain[cSlot0.ID], "first colliding chain reuses sub.VLESSUUID")
-	assert.NotEqual(t, uuidByChain[cSlot0.ID], uuidByChain[cSlot1.ID], "second chain on same (node,port) gets fresh UUID")
+	assert.Equal(t, sub1.VLESSUUID, uuidByChain[cRouteA.ID], "first colliding chain reuses sub.VLESSUUID")
+	assert.NotEqual(t, uuidByChain[cRouteA.ID], uuidByChain[cRouteB.ID], "second chain on same (node,port) gets fresh UUID")
 	assert.Equal(t, sub1.VLESSUUID, uuidByChain[cDirect.ID], "distinct entry node reuses sub.VLESSUUID")
 
-	// Legacy compat shim: creating subscription via assigned_slot + allow_direct auto-binds legacy_slot + 1-hop direct chains!
+	// Creating a second subscription via POST /api/v1/subscriptions with explicit chain_ids binds those chains.
 	rec = env.doReq(http.MethodPost, "/api/v1/subscriptions", map[string]any{
-		"user_id":       alice.ID,
-		"name":          "phone-legacy",
-		"assigned_slot": 1,
-		"allow_direct":  true,
+		"user_id":   alice.ID,
+		"name":      "phone-routes",
+		"chain_ids": []int64{cRouteB.ID, cDirect.ID},
 	}, sess)
 	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
 	var sub2 SubscriptionDTO
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &sub2))
-	assert.Equal(t, []int64{cSlot1.ID, cDirect.ID}, sub2.ChainIDs)
+	assert.Equal(t, []int64{cRouteB.ID, cDirect.ID}, sub2.ChainIDs)
 
-	// Patch allow_direct=false unbinds 1-hop direct chain while keeping legacy_slot=1 chain.
+	// Patching chain_ids unbinds removed chains while keeping retained ones.
 	rec = env.doReq(http.MethodPatch, "/api/v1/subscriptions/"+strconv.FormatInt(sub2.ID, 10), map[string]any{
-		"allow_direct": false,
+		"chain_ids": []int64{cRouteB.ID},
 	}, sess)
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &sub2))
-	assert.Equal(t, []int64{cSlot1.ID}, sub2.ChainIDs)
+	assert.Equal(t, []int64{cRouteB.ID}, sub2.ChainIDs)
 
 	// Explicit chain_ids patching preserves unchanged chain client_uuid.
 	rec = env.doReq(http.MethodPatch, "/api/v1/subscriptions/"+strconv.FormatInt(sub1.ID, 10), map[string]any{
-		"chain_ids": []int64{cSlot0.ID, cSlot1.ID},
+		"chain_ids": []int64{cRouteA.ID, cRouteB.ID},
 	}, sess)
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &sub1))
 	require.Len(t, sub1.Chains, 2)
-	assert.Equal(t, uuidByChain[cSlot1.ID], sub1.Chains[1].ClientUUID)
+	assert.Equal(t, uuidByChain[cRouteB.ID], sub1.Chains[1].ClientUUID)
 	assert.GreaterOrEqual(t, liveSyncNC.liveSyncCalls-syncCallsBefore, 3)
 }

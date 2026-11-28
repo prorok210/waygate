@@ -1,6 +1,6 @@
 {
   "listen_addr": "10.250.0.2:9223",
-  "role": "exit",
+  "role": "node",
   "ca_cert_path": "/etc/waygate-agent/pki/ca.crt",
   "server_cert_path": "/etc/waygate-agent/pki/node.crt",
   "server_key_path": "/etc/waygate-agent/pki/node.key",

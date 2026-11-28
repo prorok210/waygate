@@ -73,7 +73,6 @@ async function assertNoHorizontalOverflow(page: Page, label: string): Promise<vo
 interface CreateNodeOptions {
   name: string;
   agentAddr: string;
-  role?: "node" | "relay" | "exit";
   ipv4?: string;
   ipv6?: string;
   wgIp?: string;
@@ -87,9 +86,6 @@ async function createNodeViaUI(page: Page, opts: CreateNodeOptions): Promise<voi
   await page.locator("aside.wg-sidebar").getByRole("button", { name: "Nodes" }).click();
   await expect(page.locator("h1.wg-topbar-title")).toHaveText("Nodes");
   await page.getByRole("button", { name: "Add Node" }).click();
-  if (opts.role) {
-    await selectCustomOption(page, "#wg-node-role", { value: opts.role });
-  }
   await page.locator("#wg-node-name").fill(opts.name);
   await page.locator("#wg-node-agent").fill(opts.agentAddr);
   if (opts.ipv4 !== undefined) {
@@ -199,7 +195,6 @@ test.describe("Waygate Control Plane Chromium E2E", () => {
       "Users & Subscriptions",
       "Gateways",
       "Chains",
-      "Egress & Upstreams",
       "Nodes",
       "IP & Providers",
       "Audit Log",
@@ -338,7 +333,7 @@ test.describe("Waygate Control Plane Chromium E2E", () => {
     await expect(page.locator("h1.wg-topbar-title")).toHaveText("Audit Log");
   });
 
-  test("4. Users & Subscriptions (1:N), dropdown actions & egress slot labels", async ({
+  test("4. Users & Subscriptions (1:N), dropdown actions & chains column", async ({
     page,
     waygate
   }, testInfo) => {
@@ -350,19 +345,6 @@ test.describe("Waygate Control Plane Chromium E2E", () => {
     await page.locator("#wg-gen-url").fill("https://198.51.100.10");
     await page.getByRole("button", { name: "Save" }).click();
     await expect(page.getByText("General settings saved.")).toBeVisible();
-
-    // Rename Slot 0 label to Direct Server IP in Egress & Upstreams
-    await page
-      .locator("aside.wg-sidebar")
-      .getByRole("button", { name: "Egress & Upstreams" })
-      .click();
-    await expect(page.locator("h1.wg-topbar-title")).toHaveText("Egress & Upstreams");
-    const slot0Card = page.locator("article.wg-card").first();
-    await slot0Card.getByRole("button", { name: "Rename" }).click();
-    await slot0Card.getByLabel("Rename").fill("Direct Server IP");
-    await slot0Card.getByRole("button", { name: "Save label" }).click();
-    await expect(page.getByText("Profile label updated.")).toBeVisible();
-    await expect(slot0Card).toContainText("Direct Server IP");
 
     // Users & Subscriptions: create alice + iphone, then add laptop
     await page
@@ -389,18 +371,18 @@ test.describe("Waygate Control Plane Chromium E2E", () => {
     await page.getByRole("button", { name: "Show profiles (alice)" }).click();
     const nestedTable = page.locator("table.wg-table-nested");
     await expect(nestedTable).toBeVisible();
-    await expect(nestedTable.locator("thead")).toContainText("Egress Route");
-    await expect(nestedTable.locator("thead")).toContainText("Direct Exit");
+    await expect(nestedTable.locator("thead")).toContainText("Chains");
+    await expect(nestedTable.locator("thead")).not.toContainText("Direct Exit");
 
     const iphoneRow = nestedTable.locator("tbody tr").filter({ hasText: "iphone" }).first();
-    await expect(iphoneRow).toContainText("Direct Server IP");
+    await expect(iphoneRow).toContainText("None");
     await saveNamedScreenshot(page, testInfo, "users-1n.png");
 
-    // Switch to All Subscriptions view and verify separate Egress Route & Direct Exit columns
+    // Switch to All Subscriptions view and verify Chains & Actions columns
     await page.getByRole("button", { name: "All Subscriptions" }).click();
     const allSubsTable = page.locator("table.wg-table");
-    await expect(allSubsTable.locator("thead th").nth(4)).toHaveText("Egress Route");
-    await expect(allSubsTable.locator("thead th").nth(5)).toHaveText("Direct Exit");
+    await expect(allSubsTable.locator("thead th").nth(4)).toHaveText("Chains");
+    await expect(allSubsTable.locator("thead th").nth(5)).toHaveText("Actions");
 
     // Open dropdown menu on iphone and trigger +30d & Rotate token
     const iphoneAllRow = allSubsTable
@@ -684,138 +666,144 @@ test.describe("Waygate Control Plane Chromium E2E", () => {
     }
   });
 
-  test("8. Monitoring cluster load overview, auto-assigned egress profile & node public_domain", async ({
+  test("8. Monitoring cluster load overview, node public_domain & subscription VLESS host", async ({
     page,
     waygate
   }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await loginAsAdmin(page, waygate);
 
-    // Monitoring displays Cluster System Load overview card
-    await page.locator("aside.wg-sidebar").getByRole("button", { name: "Monitoring" }).click();
-    await expect(page.getByRole("heading", { name: "Cluster System Load" })).toBeVisible();
-    await expect(page.getByText("Cluster CPU Load")).toBeVisible();
-    await expect(page.getByText("Cluster Memory")).toBeVisible();
-    await expect(page.getByText("Total Traffic")).toBeVisible();
+    const peerDom = await startMockAgentPeer(waygate, { nodeName: "node-dom" });
 
-    // Upstreams: create a new named egress profile without manual slot numbering
-    await page
-      .locator("aside.wg-sidebar")
-      .getByRole("button", { name: "Egress & Upstreams" })
-      .click();
-    await page.getByRole("button", { name: "Add Upstream" }).click();
-    await expect(page.locator("#wg-up-profile-name")).toBeVisible();
-    await page.locator("#wg-up-profile-name").fill("NL Residential");
-    await page.locator("#wg-up-name").fill("NL Exit 1");
-    await page.locator("#wg-up-raw").fill("socks5://user:pass@198.51.100.50:1080#nl-exit");
-    await page.getByRole("button", { name: "Save Upstream" }).click();
-    await expect(page.getByText('Upstream "NL Exit 1" (socks) added.')).toBeVisible();
-    await expect(page.locator("article.wg-card", { hasText: "NL Residential" })).toBeVisible();
+    try {
+      // Monitoring displays Cluster System Load overview card
+      await page
+        .locator("aside.wg-sidebar")
+        .getByRole("button", { name: "Monitoring" })
+        .click();
+      await expect(page.getByRole("heading", { name: "Cluster System Load" })).toBeVisible();
+      await expect(page.getByText("Cluster CPU Load")).toBeVisible();
+      await expect(page.getByText("Cluster Memory")).toBeVisible();
+      await expect(page.getByText("Total Traffic")).toBeVisible();
 
-    // Nodes: configure an exit node + a relay node with public_domain,
-    // and verify Escape on open Select does not close the modal
-    await page.locator("aside.wg-sidebar").getByRole("button", { name: "Nodes" }).click();
-    await page.getByRole("button", { name: "Add Node" }).click();
-    await page.locator("#wg-node-role").click();
-    await expect(page.locator(".wg-select-popover")).toBeVisible();
-    await page.keyboard.press("Escape");
-    await expect(page.locator(".wg-select-popover")).toBeHidden();
-    await expect(page.locator(".wg-modal")).toBeVisible();
+      // Nodes: configure two universal nodes (one with public_domain backed by live peer),
+      // and verify Escape on open Select does not close the modal
+      await page.locator("aside.wg-sidebar").getByRole("button", { name: "Nodes" }).click();
+      await page.getByRole("button", { name: "Add Node" }).click();
+      await page.locator("#wg-node-transport").click();
+      await expect(page.locator(".wg-select-popover")).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(page.locator(".wg-select-popover")).toBeHidden();
+      await expect(page.locator(".wg-modal")).toBeVisible();
 
-    await selectCustomOption(page, "#wg-node-role", { value: "exit" });
-    await page.locator("#wg-node-name").fill("exit-dom");
-    await page.locator("#wg-node-agent").fill("127.0.0.1:19991");
-    await page.locator("#wg-node-ipv4").fill("203.0.113.20");
-    await page.locator("#wg-node-sni").fill("exit.example.com");
-    await page.getByRole("button", { name: "Generate Keys" }).click();
-    await expect(page.locator("#wg-node-pubkey")).not.toHaveValue("");
-    await page.getByRole("button", { name: "Save" }).click();
-    await expect(page.getByText('Node "exit-dom" created.')).toBeVisible();
+      await page.locator("#wg-node-name").fill("node-2");
+      await page.locator("#wg-node-agent").fill("127.0.0.1:19991");
+      await page.locator("#wg-node-ipv4").fill("203.0.113.20");
+      await page.locator("#wg-node-sni").fill("edge2.example.com");
+      await page.locator("#wg-node-enabled").uncheck();
+      await page.getByRole("button", { name: "Generate Keys" }).click();
+      await expect(page.locator("#wg-node-pubkey")).not.toHaveValue("");
+      await page.getByRole("button", { name: "Save" }).click();
+      await expect(page.getByText('Node "node-2" created.')).toBeVisible();
 
-    await page.getByRole("button", { name: "Add Node" }).click();
-    await selectCustomOption(page, "#wg-node-role", { value: "relay" });
-    await page.locator("#wg-node-name").fill("relay-dom");
-    await page.locator("#wg-node-agent").fill("127.0.0.1:19992");
-    await page.locator("#wg-node-ipv4").fill("198.51.100.10");
-    await page.locator("#wg-node-sni").fill("relay.example.com");
-    await page.locator("#wg-node-domain").fill("relay.example.com");
-    await page.getByRole("button", { name: "Generate Keys" }).click();
-    await expect(page.locator("#wg-node-pubkey")).not.toHaveValue("");
-    await page.getByRole("button", { name: "Save" }).click();
-    await expect(page.getByText('Node "relay-dom" created.')).toBeVisible();
-    await expect(page.locator("table.wg-table")).toContainText("relay.example.com");
+      await page.getByRole("button", { name: "Add Node" }).click();
+      await page.locator("#wg-node-name").fill("node-dom");
+      await page.locator("#wg-node-agent").fill(peerDom.addr);
+      await page.locator("#wg-node-ipv4").fill("198.51.100.10");
+      await page.locator("#wg-node-sni").fill("node.example.com");
+      await page.locator("#wg-node-domain").fill("node.example.com");
+      await page.getByRole("button", { name: "Generate Keys" }).click();
+      await expect(page.locator("#wg-node-pubkey")).not.toHaveValue("");
+      await page.getByRole("button", { name: "Save" }).click();
+      await expect(page.getByText('Node "node-dom" created.')).toBeVisible();
+      await expect(page.locator("table.wg-table")).toContainText("node.example.com");
 
-    // Revisit Monitoring with 2 nodes: verify cluster aggregate option, node load breakdown rows,
-    // and Refresh -> 6h -> 1h refetch (no stale skipSeriesEffectKeyRef)
-    await page.locator("aside.wg-sidebar").getByRole("button", { name: "Monitoring" }).click();
-    await expect(page.getByRole("heading", { name: "Cluster System Load" })).toBeVisible();
-    await expect(page.locator("tr.wg-node-load-row")).toHaveCount(2);
-    await expect(page.getByRole("combobox", { name: "Select node for charts" })).toContainText(
-      "All nodes (Cluster aggregate)"
-    );
-    const refreshBtn = page.getByRole("button", { name: "Refresh" }).first();
-    await Promise.all([
-      page.waitForResponse(
-        (res) =>
-          res.url().includes("/api/v1/metrics/timeseries") && res.url().includes("range=1h")
-      ),
-      refreshBtn.click()
-    ]);
-    await expect(refreshBtn).toBeEnabled();
-    await Promise.all([
-      page.waitForRequest(
-        (req) =>
-          req.url().includes("/api/v1/metrics/timeseries") && req.url().includes("range=6h")
-      ),
-      page.getByRole("button", { name: "6h", exact: true }).click()
-    ]);
-    await Promise.all([
-      page.waitForRequest(
-        (req) =>
-          req.url().includes("/api/v1/metrics/timeseries") && req.url().includes("range=1h")
-      ),
-      page.getByRole("button", { name: "1h", exact: true }).click()
-    ]);
+      // Revisit Monitoring with 2 nodes: verify cluster aggregate option, node load breakdown rows,
+      // and Refresh -> 6h -> 1h refetch (no stale skipSeriesEffectKeyRef)
+      await page
+        .locator("aside.wg-sidebar")
+        .getByRole("button", { name: "Monitoring" })
+        .click();
+      await expect(page.getByRole("heading", { name: "Cluster System Load" })).toBeVisible();
+      await expect(page.locator("tr.wg-node-load-row")).toHaveCount(2);
+      await expect(
+        page.getByRole("combobox", { name: "Select node for charts" })
+      ).toContainText("All nodes (Cluster aggregate)");
+      const refreshBtn = page.getByRole("button", { name: "Refresh" }).first();
+      await Promise.all([
+        page.waitForResponse(
+          (res) =>
+            res.url().includes("/api/v1/metrics/timeseries") && res.url().includes("range=1h")
+        ),
+        refreshBtn.click()
+      ]);
+      await expect(refreshBtn).toBeEnabled();
+      await Promise.all([
+        page.waitForRequest(
+          (req) =>
+            req.url().includes("/api/v1/metrics/timeseries") && req.url().includes("range=6h")
+        ),
+        page.getByRole("button", { name: "6h", exact: true }).click()
+      ]);
+      await Promise.all([
+        page.waitForRequest(
+          (req) =>
+            req.url().includes("/api/v1/metrics/timeseries") && req.url().includes("range=1h")
+        ),
+        page.getByRole("button", { name: "1h", exact: true }).click()
+      ]);
 
-    // Verify generated VLESS subscription uses node public_domain instead of raw IP
-    await page
-      .locator("aside.wg-sidebar")
-      .getByRole("button", { name: "Users & Subscriptions" })
-      .click();
-    await page.getByRole("button", { name: "Create User" }).click();
-    await page.locator("#wg-u-username").fill("domuser");
-    await page.locator("#wg-user-init-sub-name").fill("macbook");
-    await page.getByRole("button", { name: "Save" }).click();
-    await expect(page.getByText('User "domuser" created.')).toBeVisible();
-    await page.getByRole("button", { name: "Show profiles (domuser)" }).click();
-    await page
-      .locator("table.wg-table-nested tbody tr")
-      .filter({ hasText: "macbook" })
-      .first()
-      .getByRole("button", { name: "QR / Links" })
-      .click();
-    const domSubUrl = await page
-      .locator(".wg-modal input.wg-input.wg-mono")
-      .first()
-      .inputValue();
-    await page.keyboard.press("Escape");
-    const domSubPath = new URL(domSubUrl).pathname;
-    const vlessResp = await page.request.get(
-      `${waygate.subBaseUrl}${domSubPath}?format=vless`
-    );
-    expect(vlessResp.status()).toBe(200);
-    const decodedVless = Buffer.from((await vlessResp.text()).trim(), "base64").toString(
-      "utf8"
-    );
-    expect(decodedVless).toContain("@relay.example.com:");
-    expect(decodedVless).not.toContain("@198.51.100.10:");
+      // Create an enabled 1-hop chain on node-dom so subscriptions emit VLESS endpoints
+      await page.locator("aside.wg-sidebar").getByRole("button", { name: "Chains" }).click();
+      await page.locator("#wg-chain-add-btn").click();
+      await page.locator("#wg-chain-name").fill("dom-chain");
+      await selectCustomOption(page, "#wg-chain-hop-0-node", { text: /node-dom/ });
+      await page.locator(".wg-modal").getByRole("button", { name: "Save Chain" }).click();
+      await expect(page.getByText('Chain "dom-chain" created.')).toBeVisible();
 
-    // Telegram settings hides API Base URL inside collapsed Advanced settings
-    await page.locator("aside.wg-sidebar").getByRole("button", { name: "Settings" }).click();
-    await page.getByRole("tab", { name: "Telegram" }).click();
-    await expect(page.locator("#wg-tg-api")).toBeHidden();
-    await page.getByText("Advanced settings").click();
-    await expect(page.locator("#wg-tg-api")).toBeVisible();
+      // Verify generated VLESS subscription uses node public_domain instead of raw IP
+      await page
+        .locator("aside.wg-sidebar")
+        .getByRole("button", { name: "Users & Subscriptions" })
+        .click();
+      await page.getByRole("button", { name: "Create User" }).click();
+      await page.locator("#wg-u-username").fill("domuser");
+      await page.locator("#wg-user-init-sub-name").fill("macbook");
+      await page.locator('input[id^="wg-user-init-sub-chain-"]').first().check();
+      await page.getByRole("button", { name: "Save" }).click();
+      await expect(page.getByText('User "domuser" created.')).toBeVisible();
+      await page.getByRole("button", { name: "Show profiles (domuser)" }).click();
+      await page
+        .locator("table.wg-table-nested tbody tr")
+        .filter({ hasText: "macbook" })
+        .first()
+        .getByRole("button", { name: "QR / Links" })
+        .click();
+      const domSubUrl = await page
+        .locator(".wg-modal input.wg-input.wg-mono")
+        .first()
+        .inputValue();
+      await page.keyboard.press("Escape");
+      const domSubPath = new URL(domSubUrl).pathname;
+      const vlessResp = await page.request.get(
+        `${waygate.subBaseUrl}${domSubPath}?format=vless`
+      );
+      expect(vlessResp.status()).toBe(200);
+      const decodedVless = Buffer.from((await vlessResp.text()).trim(), "base64").toString(
+        "utf8"
+      );
+      expect(decodedVless).toContain("@node.example.com:");
+      expect(decodedVless).not.toContain("@198.51.100.10:");
+
+      // Telegram settings hides API Base URL inside collapsed Advanced settings
+      await page.locator("aside.wg-sidebar").getByRole("button", { name: "Settings" }).click();
+      await page.getByRole("tab", { name: "Telegram" }).click();
+      await expect(page.locator("#wg-tg-api")).toBeHidden();
+      await page.getByText("Advanced settings").click();
+      await expect(page.locator("#wg-tg-api")).toBeVisible();
+    } finally {
+      await peerDom.stop();
+    }
   });
 
   test("9. Edge-case hardening: empty sub_base_url auto-derive & preview, Telegram details, SubPage guards & Select scroll/validation", async ({
@@ -1117,7 +1105,7 @@ test.describe("Waygate Control Plane Chromium E2E", () => {
     await saveNamedScreenshot(page, testInfo, "monitoring.png");
   });
 
-  test("11. Universal Nodes: default role, wg_ip, publish_ipv6, behind_sni_mux, slot port validation & EN/RU badges", async ({
+  test("11. Universal Nodes: wg_ip, publish_ipv6, behind_sni_mux, validation & EN/RU badges", async ({
     page,
     waygate
   }) => {
@@ -1130,7 +1118,8 @@ test.describe("Waygate Control Plane Chromium E2E", () => {
 
     const modal = page.locator(".wg-modal");
     await expect(modal).toBeVisible();
-    await expect(page.locator("#wg-node-role")).toContainText("Node");
+    await expect(page.locator("#wg-node-role")).toHaveCount(0);
+    await expect(page.locator("#wg-node-slotports")).toHaveCount(0);
 
     // External REALITY mode requires #wg-node-dest
     await selectCustomOption(page, "#wg-node-rmode", { value: "external" });
@@ -1148,18 +1137,11 @@ test.describe("Waygate Control Plane Chromium E2E", () => {
     await page.getByRole("button", { name: "Generate Keys" }).click();
     await expect(page.locator("#wg-node-pubkey")).not.toHaveValue("");
 
-    // Client-side invalid relay_slot_ports key ("0") renders inline modal error
-    await page.locator("#wg-node-slotports").fill('{"0": 8445}');
-    await modal.getByRole("button", { name: "Save" }).click();
-    const modalError = modal.locator('.wg-banner.wg-banner-error[role="alert"]');
-    await expect(modalError).toBeVisible();
-    await expect(modalError).toContainText("Route key 0 must be a positive integer");
-
-    // Backend 400 on invalid wg_ip also renders inside modal
+    // Backend 400 on invalid wg_ip renders inside modal
     allowExpectedConsoleError(page, { status: 400, urlIncludes: "/api/v1/nodes" });
-    await page.locator("#wg-node-slotports").fill("{}");
     await page.locator("#wg-node-wgip").fill("198.51.100.99");
     await modal.getByRole("button", { name: "Save" }).click();
+    const modalError = modal.locator('.wg-banner.wg-banner-error[role="alert"]');
     await expect(modalError).toBeVisible();
     await expect(modalError).toContainText("wg_ip");
 
@@ -1173,13 +1155,11 @@ test.describe("Waygate Control Plane Chromium E2E", () => {
       .locator("table.wg-table tbody tr")
       .filter({ hasText: "uni-node-1" })
       .first();
-    await expect(row).toContainText("Node");
     await expect(row).toContainText("wg: 10.250.0.31");
     await expect(row).toContainText("IPv6 published");
 
-    // Verify RU localization of role & IPv6 published badge
+    // Verify RU localization of IPv6 published badge
     await page.getByRole("button", { name: "RU" }).click();
-    await expect(row).toContainText("Узел");
     await expect(row).toContainText("IPv6 в подписке");
     await page.getByRole("button", { name: "EN" }).click();
   });
@@ -1558,7 +1538,7 @@ test.describe("Waygate Control Plane Chromium E2E", () => {
       await modal.getByRole("button", { name: "Cancel" }).click();
       await expect(modal).toBeHidden();
 
-      // Verify chain badge in Egress Route column
+      // Verify chain badge in Chains column
       await page.getByRole("button", { name: "Show profiles (chainuser)" }).click();
       const nestedTable = page.locator("table.wg-table-nested");
       await expect(nestedTable.locator("tbody tr").filter({ hasText: "pixel" })).toContainText(
@@ -1620,7 +1600,7 @@ test.describe("Waygate Control Plane Chromium E2E", () => {
     }
   });
 
-  test("15. Telegram 503 EN/RU localization & inline modal errors across Upstreams/Admins", async ({
+  test("15. Telegram 503 EN/RU localization & inline modal errors in Admins", async ({
     page,
     waygate
   }) => {
@@ -1659,17 +1639,5 @@ test.describe("Waygate Control Plane Chromium E2E", () => {
     await expect(modalError).toBeVisible();
     await modal.getByRole("button", { name: "Cancel" }).click();
     await expect(modal).toBeHidden();
-
-    // Egress & Upstreams: AddUpstreamModal inline 400 error on loopback raw_config
-    await page
-      .locator("aside.wg-sidebar")
-      .getByRole("button", { name: "Egress & Upstreams" })
-      .click();
-    allowExpectedConsoleError(page, { status: 400, urlIncludes: "/upstreams" });
-    await page.getByRole("button", { name: "Add Upstream" }).click();
-    await page.locator("#wg-up-raw").fill("socks5://127.0.0.1:1080");
-    await modal.getByRole("button", { name: "Save Upstream" }).click();
-    await expect(modalError).toBeVisible();
-    await expect(modalError).toContainText("forbidden");
   });
 });

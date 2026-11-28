@@ -31,8 +31,6 @@ func TestDefaultConfigValid(t *testing.T) {
 	assert.Equal(t, "https://api.ipify.org", cfg.ProbeURL)
 	assert.Equal(t, "auto", cfg.SecureCookies)
 	assert.False(t, cfg.TrustProxyClient)
-	assert.Equal(t, "Relay", cfg.DefaultRelayLabel)
-	assert.Equal(t, "Exit", cfg.DefaultExitLabel)
 	assert.False(t, cfg.Telegram.Enabled)
 	assert.Equal(t, "https://api.telegram.org", cfg.Telegram.APIBaseURL)
 	assert.Empty(t, cfg.Telegram.BotToken())
@@ -66,9 +64,7 @@ func TestLoadStrictJSONAndUnknownFieldsRejected(t *testing.T) {
 		"probe_url": "https://probe.example.com/ip",
 		"session_ttl_hours": 48,
 		"secure_cookies": "always",
-		"trust_proxy_client": true,
-		"default_relay_label": "Entry",
-		"default_exit_label": "Egress"
+		"trust_proxy_client": true
 	}`, customDataDir)
 	require.NoError(t, os.WriteFile(validPath, []byte(validJSON), 0o600), "write config")
 
@@ -78,8 +74,6 @@ func TestLoadStrictJSONAndUnknownFieldsRejected(t *testing.T) {
 	assert.Equal(t, filepath.Join(customDataDir, "master.key"), cfg.MasterKeyPath)
 	assert.Equal(t, filepath.Join(customDataDir, "pki"), cfg.PKIDir)
 	assert.Equal(t, "https://sub.example.com", cfg.SubBaseURL)
-	assert.Equal(t, "Entry", cfg.DefaultRelayLabel)
-	assert.Equal(t, "Egress", cfg.DefaultExitLabel)
 	assert.True(t, cfg.TrustProxyClient)
 
 	// Unknown top-level field rejected.
@@ -423,8 +417,6 @@ func TestSubPrefixProbeURLAndOtherFieldValidation(t *testing.T) {
 		{"profile_update_low", func(c *Config) { c.ProfileUpdateHours = 0 }},
 		{"secure_cookies_invalid", func(c *Config) { c.SecureCookies = "lax" }},
 		{"db_equals_master_key", func(c *Config) { c.DBPath = c.MasterKeyPath }},
-		{"empty_relay_label", func(c *Config) { c.DefaultRelayLabel = "" }},
-		{"empty_exit_label", func(c *Config) { c.DefaultExitLabel = " " }},
 	}
 	for _, tc := range invalidMutators {
 		c := Default()
@@ -469,8 +461,6 @@ func TestEnvironmentVariableOverrides(t *testing.T) {
 		"WAYGATE_SESSION_TTL_HOURS":         "12",
 		"WAYGATE_SECURE_COOKIES":            "never",
 		"WAYGATE_TRUST_PROXY_CLIENT":        "true",
-		"WAYGATE_DEFAULT_RELAY_LABEL":       "RelayEnv",
-		"WAYGATE_DEFAULT_EXIT_LABEL":        "ExitEnv",
 		"WAYGATE_TELEGRAM_ENABLED":          "true",
 		"WAYGATE_TELEGRAM_BOT_TOKEN_FILE":   tokenPath,
 		"WAYGATE_TELEGRAM_ALLOWED_CHAT_IDS": "111, -222, 333",
@@ -500,8 +490,6 @@ func TestEnvironmentVariableOverrides(t *testing.T) {
 	assert.Equal(t, 12, cfg.SessionTTLHours)
 	assert.Equal(t, "never", cfg.SecureCookies)
 	assert.True(t, cfg.TrustProxyClient)
-	assert.Equal(t, "RelayEnv", cfg.DefaultRelayLabel)
-	assert.Equal(t, "ExitEnv", cfg.DefaultExitLabel)
 	assert.True(t, cfg.Telegram.Enabled)
 	require.Len(t, cfg.Telegram.AllowedChatIDs, 3)
 	assert.Equal(t, int64(-222), cfg.Telegram.AllowedChatIDs[1])

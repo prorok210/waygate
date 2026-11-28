@@ -41,7 +41,7 @@ func TestParseServeConfigPrecedenceAndStrictJSON(t *testing.T) {
 	cfgFile := filepath.Join(dir, "agent.json")
 	cfgJSON := `{
 		"listen_addr": "10.250.0.2:9223",
-		"role": "relay",
+		"role": "node",
 		"ca_cert_path": "/tmp/ca.crt",
 		"server_cert_path": "/tmp/node.crt",
 		"server_key_path": "/tmp/node.key",
@@ -52,7 +52,7 @@ func TestParseServeConfigPrecedenceAndStrictJSON(t *testing.T) {
 	env := map[string]string{
 		"WAYGATE_AGENT_CONFIG":      cfgFile,
 		"WAYGATE_AGENT_LISTEN_ADDR": "172.28.240.2:9223",
-		"WAYGATE_AGENT_ROLE":        "exit",
+		"WAYGATE_AGENT_ROLE":        "node",
 	}
 	getenv := func(k string) string { return env[k] }
 
@@ -61,7 +61,7 @@ func TestParseServeConfigPrecedenceAndStrictJSON(t *testing.T) {
 	require.NoError(t, err)
 	// CLI flag overrides env; env overrides file; file overrides defaults.
 	assert.Equal(t, "127.0.0.1:9223", cfg.ListenAddr)
-	assert.Equal(t, "exit", cfg.Role)
+	assert.Equal(t, "node", cfg.Role)
 	assert.Equal(t, "/tmp/ca.crt", cfg.CACertPath)
 	assert.Equal(t, "/tmp/xray.json", cfg.XrayConfigPath)
 
@@ -92,7 +92,7 @@ func TestParseServeConfigPrecedenceAndStrictJSON(t *testing.T) {
 	groupCfgFile := filepath.Join(dir, "agent-group.json")
 	groupCfgJSON := `{
 		"listen_addr": "127.0.0.1:9223",
-		"role": "exit",
+		"role": "node",
 		"ca_cert_path": "/tmp/ca.crt",
 		"server_cert_path": "/tmp/node.crt",
 		"server_key_path": "/tmp/node.key",
@@ -144,8 +144,10 @@ func TestParseServeConfigPrecedenceAndStrictJSON(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "node", parsedNodeRole.Role)
 
-	_, err = parseServeConfig([]string{"--config", noRoleCfgFile, "--role", "bogus"}, func(string) string { return "" }, &errBuf)
-	require.Error(t, err)
+	for _, badRole := range []string{"exit", "relay", "bogus"} {
+		_, err = parseServeConfig([]string{"--config", noRoleCfgFile, "--role", badRole}, func(string) string { return "" }, &errBuf)
+		require.Error(t, err, "expected role %q to be rejected", badRole)
+	}
 }
 
 func TestRunServeMTLSAndGracefulShutdown(t *testing.T) {
@@ -180,7 +182,7 @@ func TestRunServeMTLSAndGracefulShutdown(t *testing.T) {
 	cfgFile := filepath.Join(dir, "serve.json")
 	cfgPayload, err := json.Marshal(AgentConfig{
 		ListenAddr:      listenAddr,
-		Role:            "relay",
+		Role:            "node",
 		CACertPath:      caCertPath,
 		ServerCertPath:  nodeCertPath,
 		ServerKeyPath:   nodeKeyPath,
@@ -223,7 +225,7 @@ func TestRunServeMTLSAndGracefulShutdown(t *testing.T) {
 		time.Sleep(25 * time.Millisecond)
 	}
 	require.NotNil(t, health, "failed to reach waygate-agent serve over mTLS (stderr=%s)", errBuf.String())
-	assert.Equal(t, "relay", health.Role)
+	assert.Equal(t, "node", health.Role)
 	require.NotNil(t, health.CertExpiryDays)
 	assert.Positive(t, *health.CertExpiryDays)
 
@@ -288,7 +290,7 @@ func TestRunServeSIGHUPHotReloadAndTransitProbeWiring(t *testing.T) {
 	cfgFile := filepath.Join(dir, "serve.json")
 	cfgPayload, err := json.Marshal(AgentConfig{
 		ListenAddr:      listenAddr,
-		Role:            "relay",
+		Role:            "node",
 		CACertPath:      caCertPath,
 		ServerCertPath:  nodeCertPath,
 		ServerKeyPath:   nodeKeyPath,

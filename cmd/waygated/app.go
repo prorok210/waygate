@@ -178,7 +178,6 @@ type App struct {
 	pkiFactory         *reloadableAgentClientFactory
 	agentClientFactory clustersync.AgentClientFactory
 	syncer             *clustersync.ClusterSyncer
-	upstreamMgr        *upstream.Manager
 	settingsMgr        *server.RuntimeSettingsManager
 	telegramMgr        *reloadableTelegramManager
 	alertEngine        *metrics.AlertEngine
@@ -378,10 +377,6 @@ func (a *App) initCoreStorage() error {
 	if err != nil {
 		return fmt.Errorf("waygated: open store: %w", err)
 	}
-	if err := ensureDefaultEgressSlot(context.Background(), st, a.clock()); err != nil {
-		_ = st.Close()
-		return err
-	}
 
 	authMgr, err := auth.NewManager(auth.ManagerConfig{
 		Store:      st,
@@ -413,46 +408,18 @@ func (a *App) initSyncAndUpstreams(o *appOptions, resolveIPs func(context.Contex
 	a.agentClientFactory = clientFactory
 
 	syncer, err := clustersync.NewClusterSyncer(clustersync.SyncerConfig{
-		Store:             a.store,
-		Box:               a.box,
-		ClientFactory:     clientFactory,
-		DefaultProbeURL:   a.cfg.ProbeURL,
-		AgentTimeout:      a.cfg.AgentTimeout(),
-		Clock:             a.clock,
-		DefaultRelayLabel: a.cfg.DefaultRelayLabel,
-		DefaultExitLabel:  a.cfg.DefaultExitLabel,
-		DefaultLabelsFunc: a.settingsMgr.CurrentDefaultLabels,
-		ResolveIPs:        resolveIPs,
+		Store:           a.store,
+		Box:             a.box,
+		ClientFactory:   clientFactory,
+		DefaultProbeURL: a.cfg.ProbeURL,
+		AgentTimeout:    a.cfg.AgentTimeout(),
+		Clock:           a.clock,
+		ResolveIPs:      resolveIPs,
 	})
 	if err != nil {
 		return fmt.Errorf("waygated: init cluster syncer: %w", err)
 	}
 	a.syncer = syncer
-
-	upstreamMgr, err := upstream.NewManager(upstream.ManagerConfig{
-		Repo:       &upstreamRepoAdapter{store: a.store},
-		Cipher:     a.box,
-		Prober:     syncer,
-		Reconciler: syncer,
-		Audit:      a.authMgr.Audit(),
-		ClusterIPsFunc: func(ctx context.Context) ([]netip.Addr, error) {
-			return collectClusterIPs(ctx, a.store)
-		},
-		ResolveIPs: func(host string) ([]netip.Addr, error) {
-			rCtx, cancel := context.WithTimeout(context.Background(), defaultDNSResolveTimeout)
-			defer cancel()
-			return resolveIPs(rCtx, host)
-		},
-		DefaultProbeURL: a.cfg.ProbeURL,
-		Now:             a.clock,
-		ReconcileMu:     a.sharedReconcileMu(),
-	})
-	if err != nil {
-		syncer.Close()
-		a.syncer = nil
-		return fmt.Errorf("waygated: init upstream manager: %w", err)
-	}
-	a.upstreamMgr = upstreamMgr
 	return nil
 }
 
@@ -489,8 +456,6 @@ func (a *App) initSettingsAndTelegram(o *appOptions) error {
 			SubPrefix:          subPrefix,
 			ProfileTitle:       a.cfg.ProfileTitle,
 			ProfileUpdateHours: a.cfg.ProfileUpdateHours,
-			DefaultRelayLabel:  a.cfg.DefaultRelayLabel,
-			DefaultExitLabel:   a.cfg.DefaultExitLabel,
 		},
 		Telegram: server.TelegramRuntimeConfig{
 			Enabled:           a.cfg.Telegram.Enabled,
@@ -669,11 +634,6 @@ func (a *App) initAdminHTTPServer(o *appOptions, subPrefix string, resolveIPs fu
 		TrustProxyClient: a.cfg.TrustProxyClient,
 		SecureCookies:    a.cfg.SecureCookies,
 		Nodes:            &nodeControllerAdapter{syncer: a.syncer},
-		Upstreams: &upstreamServiceAdapter{
-			mgr:   a.upstreamMgr,
-			store: a.store,
-			audit: a.authMgr.Audit(),
-		},
 		Gateways: &gatewayServiceAdapter{
 			store:           a.store,
 			cipher:          a.box,
@@ -713,8 +673,6 @@ func (a *App) initAdminHTTPServer(o *appOptions, subPrefix string, resolveIPs fu
 		SubPrefix:          subPrefix,
 		ProfileTitle:       a.cfg.ProfileTitle,
 		ProfileUpdateHours: a.cfg.ProfileUpdateHours,
-		DefaultRelayLabel:  a.cfg.DefaultRelayLabel,
-		DefaultExitLabel:   a.cfg.DefaultExitLabel,
 		WebFS:              webFS,
 		WebEmbedded:        &webEmbedded,
 		ResolveIPs:         resolveIPs,
@@ -744,8 +702,6 @@ func (a *App) initSubHTTPServer(o *appOptions, subPrefix string) (*http.Server, 
 		SubPrefix:           subPrefix,
 		ProfileTitle:        a.cfg.ProfileTitle,
 		ProfileUpdateHours:  a.cfg.ProfileUpdateHours,
-		DefaultRelayLabel:   a.cfg.DefaultRelayLabel,
-		DefaultExitLabel:    a.cfg.DefaultExitLabel,
 		GeneralSettingsFunc: a.settingsMgr.CurrentGeneralSettings,
 		PageConfigFunc:      a.settingsMgr.CurrentPageConfig,
 		Clock:               a.clock,
@@ -1000,7 +956,7 @@ func (a *App) TelegramBot() *notify.TelegramBot { return a.telegramMgr.Bot() }
 func (a *App) IPMonitor() *ipmgmt.Monitor { return a.ipMonitor }
 
 // ReconcileDriftOnce executes a single cluster config and live-user drift
-// reconciliation pass across all enabled nodes (exits strictly before relays).
+// reconciliation pass across all enabled nodes (in reverse topological order).
 func (a *App) ReconcileDriftOnce(ctx context.Context) error {
 	if a == nil || a.syncer == nil {
 		return errors.New("waygated: cluster syncer is not initialized")

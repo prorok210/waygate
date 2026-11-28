@@ -58,7 +58,6 @@ type Rotation struct {
 type NodeRecord struct {
 	ID         int64
 	Name       string
-	Role       string
 	PublicIPv4 string
 	PublicIPv6 string
 	RealitySNI string

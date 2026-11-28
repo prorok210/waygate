@@ -20,7 +20,6 @@ import (
 	"github.com/prorok210/waygate/internal/metrics"
 	"github.com/prorok210/waygate/internal/proto"
 	"github.com/prorok210/waygate/internal/store"
-	"github.com/prorok210/waygate/internal/upstream"
 	"github.com/prorok210/waygate/internal/xray"
 )
 
@@ -31,8 +30,8 @@ var (
 	// ErrNodeDisabled indicates a requested sync operation targeted a disabled node.
 	ErrNodeDisabled = errors.New("sync: node is disabled")
 
-	// ErrNoEnabledExitNode indicates no enabled exit node is available for probing.
-	ErrNoEnabledExitNode = errors.New("sync: no enabled exit node available")
+	// ErrNoEnabledNode indicates no enabled node is available for probing.
+	ErrNoEnabledNode = errors.New("sync: no enabled node available")
 
 	// ErrProtectedInbound indicates an invariant violation attempting to live-sync a protected inbound.
 	ErrProtectedInbound = errors.New("sync: protected inbound cannot be modified via live user sync")
@@ -45,10 +44,8 @@ var (
 )
 
 var (
-	_ upstream.ClusterReconciler = (*ClusterSyncer)(nil)
-	_ upstream.ExitProber        = (*ClusterSyncer)(nil)
-	_ metrics.SnapshotFetcher    = (*ClusterSyncer)(nil)
-	_ metrics.TrafficHandler     = (*ClusterSyncer)(nil)
+	_ metrics.SnapshotFetcher = (*ClusterSyncer)(nil)
+	_ metrics.TrafficHandler  = (*ClusterSyncer)(nil)
 )
 
 const (
@@ -85,46 +82,38 @@ func NewBoundedDNSResolver(timeout time.Duration) xray.IPResolver {
 
 // SyncerConfig configures ClusterSyncer.
 type SyncerConfig struct {
-	Store             *store.Store
-	Box               *crypto.Box
-	ClientFactory     AgentClientFactory
-	DefaultProbeURL   string
-	AgentTimeout      time.Duration
-	Clock             func() time.Time
-	APIPort           int
-	XHTTPPath         string
-	XHTTPMode         string
-	XPaddingBytes     string
-	Fingerprint       string
-	DefaultRelayLabel string
-	DefaultExitLabel  string
-	// DefaultLabelsFunc optionally provides live-updated default relay and exit labels
-	// when a node's own HostLabelBase is empty.
-	DefaultLabelsFunc func() (relayLabel, exitLabel string)
+	Store           *store.Store
+	Box             *crypto.Box
+	ClientFactory   AgentClientFactory
+	DefaultProbeURL string
+	AgentTimeout    time.Duration
+	Clock           func() time.Time
+	APIPort         int
+	XHTTPPath       string
+	XHTTPMode       string
+	XPaddingBytes   string
+	Fingerprint     string
 	// ResolveIPs is an optional DNS resolver hook used for fail-closed SSRF/loop
-	// validation of active upstream hostnames and external REALITY destinations.
+	// validation of external gateway hostnames and external REALITY destinations.
 	// Left nil by default so offline unit tests never perform network I/O.
 	ResolveIPs func(ctx context.Context, host string) ([]netip.Addr, error)
 }
 
 // ClusterSyncer bridges SQLite persistence, encryption, Xray config generation,
-// upstream probing, metrics collection, traffic/quota enforcement, and mTLS agent RPCs.
+// gateway probing, metrics collection, traffic/quota enforcement, and mTLS agent RPCs.
 type ClusterSyncer struct {
-	store             *store.Store
-	box               *crypto.Box
-	clientFactory     AgentClientFactory
-	defaultProbeURL   string
-	agentTimeout      time.Duration
-	now               func() time.Time
-	apiPort           int
-	xhttpPath         string
-	xhttpMode         string
-	xPaddingBytes     string
-	fingerprint       string
-	defaultRelayLabel string
-	defaultExitLabel  string
-	defaultLabelsFunc func() (relayLabel, exitLabel string)
-	resolveIPs        func(ctx context.Context, host string) ([]netip.Addr, error)
+	store           *store.Store
+	box             *crypto.Box
+	clientFactory   AgentClientFactory
+	defaultProbeURL string
+	agentTimeout    time.Duration
+	now             func() time.Time
+	apiPort         int
+	xhttpPath       string
+	xhttpMode       string
+	xPaddingBytes   string
+	fingerprint     string
+	resolveIPs      func(ctx context.Context, host string) ([]netip.Addr, error)
 
 	beforeStatusReloadHook func(userID int64) // test-only hook for deterministic TOCTOU tests
 
@@ -136,11 +125,10 @@ type ClusterSyncer struct {
 }
 
 type nodeAppliedConfig struct {
-	agentAddr            string
-	fullHash             string
-	structuralHash       string
-	directSlotRoutingSig string
-	chainRoutingSig      string
+	agentAddr       string
+	fullHash        string
+	structuralHash  string
+	chainRoutingSig string
 }
 
 // NewClusterSyncer validates cfg fail-closed and constructs a ClusterSyncer.
@@ -163,22 +151,19 @@ func NewClusterSyncer(cfg SyncerConfig) (*ClusterSyncer, error) {
 		clock = func() time.Time { return time.Now().UTC() }
 	}
 	return &ClusterSyncer{
-		store:             cfg.Store,
-		box:               cfg.Box,
-		clientFactory:     cfg.ClientFactory,
-		defaultProbeURL:   strings.TrimSpace(cfg.DefaultProbeURL),
-		agentTimeout:      timeout,
-		now:               clock,
-		apiPort:           cfg.APIPort,
-		xhttpPath:         cfg.XHTTPPath,
-		xhttpMode:         cfg.XHTTPMode,
-		xPaddingBytes:     cfg.XPaddingBytes,
-		fingerprint:       cfg.Fingerprint,
-		defaultRelayLabel: cfg.DefaultRelayLabel,
-		defaultExitLabel:  cfg.DefaultExitLabel,
-		defaultLabelsFunc: cfg.DefaultLabelsFunc,
-		resolveIPs:        cfg.ResolveIPs,
-		appliedNodes:      make(map[int64]nodeAppliedConfig),
+		store:           cfg.Store,
+		box:             cfg.Box,
+		clientFactory:   cfg.ClientFactory,
+		defaultProbeURL: strings.TrimSpace(cfg.DefaultProbeURL),
+		agentTimeout:    timeout,
+		now:             clock,
+		apiPort:         cfg.APIPort,
+		xhttpPath:       cfg.XHTTPPath,
+		xhttpMode:       cfg.XHTTPMode,
+		xPaddingBytes:   cfg.XPaddingBytes,
+		fingerprint:     cfg.Fingerprint,
+		resolveIPs:      cfg.ResolveIPs,
+		appliedNodes:    make(map[int64]nodeAppliedConfig),
 	}, nil
 }
 
@@ -208,11 +193,7 @@ func (s *ClusterSyncer) EvictNodeClient(addr string) {
 	}
 }
 
-func (s *ClusterSyncer) recordAppliedConfig(nodeID int64, agentAddr, fullHash, structuralHash, directSlotRoutingSig string) {
-	s.recordAppliedConfigWithChains(nodeID, agentAddr, fullHash, structuralHash, directSlotRoutingSig, "")
-}
-
-func (s *ClusterSyncer) recordAppliedConfigWithChains(nodeID int64, agentAddr, fullHash, structuralHash, directSlotRoutingSig, chainRoutingSig string) {
+func (s *ClusterSyncer) recordAppliedConfigWithChains(nodeID int64, agentAddr, fullHash, structuralHash, chainRoutingSig string) {
 	if s == nil || nodeID <= 0 || fullHash == "" || structuralHash == "" {
 		return
 	}
@@ -221,11 +202,10 @@ func (s *ClusterSyncer) recordAppliedConfigWithChains(nodeID int64, agentAddr, f
 		s.appliedNodes = make(map[int64]nodeAppliedConfig)
 	}
 	s.appliedNodes[nodeID] = nodeAppliedConfig{
-		agentAddr:            strings.TrimSpace(agentAddr),
-		fullHash:             strings.ToLower(strings.TrimSpace(fullHash)),
-		structuralHash:       strings.ToLower(strings.TrimSpace(structuralHash)),
-		directSlotRoutingSig: directSlotRoutingSig,
-		chainRoutingSig:      chainRoutingSig,
+		agentAddr:       strings.TrimSpace(agentAddr),
+		fullHash:        strings.ToLower(strings.TrimSpace(fullHash)),
+		structuralHash:  strings.ToLower(strings.TrimSpace(structuralHash)),
+		chainRoutingSig: chainRoutingSig,
 	}
 	s.nodeStateMu.Unlock()
 }
@@ -277,76 +257,18 @@ func (s *ClusterSyncer) isUserOnlyDrift(nodeID int64, agentAddr, reportedHash, d
 }
 
 type renderedNodeConfig struct {
-	node                 store.Node
-	raw                  []byte
-	hash                 string
-	structuralHash       string
-	directSlotRoutingSig string
-	chainRoutingSig      string
-}
-
-// computeDirectSlotRoutingSig returns a deterministic signature of exit per-user
-// direct routing rules for active allow_direct users assigned to slot >= 1,
-// matching BuildExitConfig's routing.rules semantics. It returns "" when no active
-// direct users are assigned to slot >= 1.
-func computeDirectSlotRoutingSig(state xray.ClusterState) string {
-	slotByNum := make(map[int]xray.EgressSlot, len(state.Slots))
-	for _, sl := range state.Slots {
-		slotByNum[sl.Slot] = sl
-	}
-
-	type ruleEntry struct {
-		slot     int
-		target   string
-		username string
-	}
-	var entries []ruleEntry
-	for _, u := range state.Users {
-		if u.Status != xray.UserStatusActive || !u.AllowDirect || u.AssignedSlot < 1 {
-			continue
-		}
-		target := "block"
-		if sl, ok := slotByNum[u.AssignedSlot]; ok && (sl.Mode == xray.SlotModeDirect || sl.Mode == xray.SlotModeUpstream) {
-			target = fmt.Sprintf("egress-%d", u.AssignedSlot)
-		}
-		entries = append(entries, ruleEntry{
-			slot:     u.AssignedSlot,
-			target:   target,
-			username: u.Username,
-		})
-	}
-	if len(entries) == 0 {
-		return ""
-	}
-	sort.Slice(entries, func(i, j int) bool {
-		if entries[i].slot != entries[j].slot {
-			return entries[i].slot < entries[j].slot
-		}
-		if entries[i].username != entries[j].username {
-			return entries[i].username < entries[j].username
-		}
-		return entries[i].target < entries[j].target
-	})
-
-	var b strings.Builder
-	for _, e := range entries {
-		fmt.Fprintf(&b, "%d:%s:%d:%s;", e.slot, e.target, len(e.username), e.username)
-	}
-	return b.String()
-}
-
-func directSlotRoutingSigForNode(state xray.ClusterState, role string) string {
-	if role != xray.RoleExit {
-		return ""
-	}
-	return computeDirectSlotRoutingSig(state)
+	node            store.Node
+	raw             []byte
+	hash            string
+	structuralHash  string
+	chainRoutingSig string
 }
 
 // renderNodeConfig builds both the full canonical Xray config and its structural hash.
 // The structural hash strips ONLY live-synced client lists from non-transit client
-// inbounds (slot-*, direct-*) while preserving routing.rules (including per-slot direct
-// user routing rules on exit nodes) and static transit-* clients, so changes that cannot
-// be applied via live gRPC HandlerService trigger a real Xray restart.
+// inbounds (client, client-*) while preserving routing.rules (including multi-chain
+// user routing rules) and static transit-* clients, so changes that cannot be applied
+// via live gRPC HandlerService trigger a real Xray restart.
 func renderNodeConfig(state xray.ClusterState, nodeName string) (wireRaw []byte, wireHash string, structuralHash string, err error) {
 	cfg, err := xray.BuildNodeConfig(state, nodeName)
 	if err != nil {
@@ -396,10 +318,7 @@ func isLiveClientInboundTag(tag string) bool {
 		return false
 	}
 	lower := strings.ToLower(strings.TrimSpace(tag))
-	return lower == "client" ||
-		strings.HasPrefix(lower, "client-") ||
-		strings.HasPrefix(lower, "slot-") ||
-		strings.HasPrefix(lower, "direct-")
+	return lower == "client" || strings.HasPrefix(lower, "client-")
 }
 
 func collectEnabledTopoNodes(storeNodes []store.Node, stateNodes []xray.NodeConfig, chains []xray.ChainConfig) []store.Node {
@@ -462,70 +381,19 @@ func sortedChainHops(raw []xray.ChainHopConfig) []xray.ChainHopConfig {
 	return hops
 }
 
-func partitionEnabledNodes(nodes []store.Node) (exits, relays, universal []store.Node, err error) {
-	for _, n := range nodes {
-		if !n.Enabled {
-			continue
-		}
-		switch n.Role {
-		case xray.RoleExit:
-			exits = append(exits, n)
-		case xray.RoleRelay:
-			relays = append(relays, n)
-		case xray.RoleNode, "":
-			universal = append(universal, n)
-		default:
-			return nil, nil, nil, fmt.Errorf("sync: node %q has unsupported role %q", n.Name, n.Role)
-		}
-	}
-	sortNodesDeterministic(exits)
-	sortNodesDeterministic(relays)
-	sortNodesDeterministic(universal)
-	return exits, relays, universal, nil
-}
-
-func renderNodesForRole(state xray.ClusterState, nodes []store.Node, roleLabel, directSlotSig string) ([]renderedNodeConfig, error) {
-	rendered := make([]renderedNodeConfig, 0, len(nodes))
-	for _, n := range nodes {
-		wireRaw, wireHash, structHash, err := renderNodeConfig(state, n.Name)
-		if err != nil {
-			return nil, fmt.Errorf("sync: build %s config for %q: %w", roleLabel, n.Name, err)
-		}
-		rendered = append(rendered, renderedNodeConfig{
-			node:                 n,
-			raw:                  wireRaw,
-			hash:                 wireHash,
-			structuralHash:       structHash,
-			directSlotRoutingSig: directSlotSig,
-		})
-	}
-	return rendered, nil
-}
-
-func (s *ClusterSyncer) pushConfigBatchLocked(ctx context.Context, items []renderedNodeConfig) error {
-	var errs []error
-	for _, item := range items {
-		if err := s.pushNodeConfigWithOptions(ctx, item.node, item.raw, item.hash, item.structuralHash, item.directSlotRoutingSig, item.chainRoutingSig, false); err != nil {
-			errs = append(errs, err)
-		}
-	}
-	return errors.Join(errs...)
-}
-
 func (s *ClusterSyncer) pushTopoConfigsLocked(ctx context.Context, items []renderedNodeConfig) error {
 	for _, item := range items {
-		if err := s.pushNodeConfigWithOptions(ctx, item.node, item.raw, item.hash, item.structuralHash, item.directSlotRoutingSig, item.chainRoutingSig, false); err != nil {
+		if err := s.pushNodeConfigWithOptions(ctx, item.node, item.raw, item.hash, item.structuralHash, item.chainRoutingSig, false); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-// ReconcileCluster loads enabled nodes, users, egress slots, chains, and gateways
+// ReconcileCluster loads enabled nodes, subscriptions, chains, and gateways
 // from SQLite, decrypts secrets via crypto.Box, validates and builds all Xray JSON
 // configs fail-closed BEFORE pushing to any node, pushes in reverse topological order
-// (or exits before relays in legacy mode) via PUT /agent/v1/xray/config with SHA-256
-// ExpectedHash, and persists node status fields in SQLite.
+// via PUT /agent/v1/xray/config with SHA-256 ExpectedHash, and persists node status fields in SQLite.
 func (s *ClusterSyncer) ReconcileCluster(ctx context.Context) error {
 	s.syncMu.Lock()
 	defer s.syncMu.Unlock()
@@ -538,48 +406,15 @@ func (s *ClusterSyncer) ReconcileCluster(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if len(loaded.state.Chains) > 0 {
-		topoNodes := collectEnabledTopoNodes(loaded.storeNodes, loaded.state.Nodes, loaded.state.Chains)
-		if len(topoNodes) == 0 {
-			return nil
-		}
-		rendered, err := renderGraphNodes(loaded.state, topoNodes)
-		if err != nil {
-			return err
-		}
-		return s.pushTopoConfigsLocked(ctx, rendered)
-	}
-
-	exits, relays, universal, err := partitionEnabledNodes(loaded.storeNodes)
-	if err != nil {
-		return err
-	}
-	if len(exits) == 0 && len(relays) == 0 && len(universal) == 0 {
+	topoNodes := collectEnabledTopoNodes(loaded.storeNodes, loaded.state.Nodes, loaded.state.Chains)
+	if len(topoNodes) == 0 {
 		return nil
 	}
-
-	directSlotSig := computeDirectSlotRoutingSig(loaded.state)
-	renderedExits, err := renderNodesForRole(loaded.state, exits, "exit", directSlotSig)
+	rendered, err := renderGraphNodes(loaded.state, topoNodes)
 	if err != nil {
 		return err
 	}
-	renderedRelays, err := renderNodesForRole(loaded.state, relays, "relay", "")
-	if err != nil {
-		return err
-	}
-	renderedUniversal, err := renderNodesForRole(loaded.state, universal, "node", "")
-	if err != nil {
-		return err
-	}
-
-	// Push ALL exit nodes BEFORE any relay node, and abort cleanly before subsequent roles on error.
-	if err := s.pushConfigBatchLocked(ctx, renderedExits); err != nil {
-		return err
-	}
-	if err := s.pushConfigBatchLocked(ctx, renderedRelays); err != nil {
-		return err
-	}
-	return s.pushConfigBatchLocked(ctx, renderedUniversal)
+	return s.pushTopoConfigsLocked(ctx, rendered)
 }
 
 // SyncNode builds and pushes the Xray configuration for a single enabled node
@@ -611,24 +446,16 @@ func (s *ClusterSyncer) SyncNode(ctx context.Context, nodeID int64) (string, err
 	if err != nil {
 		return "", fmt.Errorf("sync: build config for node %q: %w", node.Name, err)
 	}
-	var directSlotSig string
-	if len(loaded.state.Chains) == 0 {
-		directSlotSig = directSlotRoutingSigForNode(loaded.state, node.Role)
-	}
 	chainSig := xray.ComputeNodeChainRoutingSig(loaded.state, node.Name)
-	if err := s.pushNodeConfigWithOptions(ctx, *node, wireRaw, wireHash, structHash, directSlotSig, chainSig, false); err != nil {
+	if err := s.pushNodeConfigWithOptions(ctx, *node, wireRaw, wireHash, structHash, chainSig, false); err != nil {
 		return "", err
 	}
 	return wireHash, nil
 }
 
-// SyncUsersLive pushes the live active user list per client inbound tag (slot-*, direct-*)
+// SyncUsersLive pushes the live active user list per client inbound tag (client, client-*)
 // to all enabled nodes via POST /agent/v1/xray/users/sync without restarting Xray and
-// strictly excluding protected transit-v4/transit-v6/api inbounds and egress-* transit accounts.
-// When an enabled exit node's per-user direct routing rules (assigned_slot >= 1) changed
-// relative to its applied baseline (or baseline is unknown while direct slot >= 1 users exist),
-// SyncUsersLive lazily loads decrypted exit state and pushes a full config update with restart
-// so direct routing rules never fall open to egress-0.
+// strictly excluding protected transit-* and api inbounds and chain-* transit accounts.
 func (s *ClusterSyncer) SyncUsersLive(ctx context.Context) error {
 	s.syncMu.Lock()
 	defer s.syncMu.Unlock()
@@ -636,52 +463,12 @@ func (s *ClusterSyncer) SyncUsersLive(ctx context.Context) error {
 	return s.syncUsersLiveLocked(ctx)
 }
 
-func roleSortRank(role string) int {
-	switch role {
-	case xray.RoleExit:
-		return 0
-	case xray.RoleRelay:
-		return 1
-	case xray.RoleNode, "":
-		return 2
-	default:
-		return 3
-	}
-}
-
-func collectSortedEnabledNodes(nodes []store.Node) []store.Node {
-	var enabled []store.Node
-	for _, n := range nodes {
-		if n.Enabled {
-			enabled = append(enabled, n)
-		}
-	}
-	// Sync exits before relays before universal nodes in deterministic name order.
-	sort.Slice(enabled, func(i, j int) bool {
-		ri, rj := roleSortRank(enabled[i].Role), roleSortRank(enabled[j].Role)
-		if ri != rj {
-			return ri < rj
-		}
-		if enabled[i].Name != enabled[j].Name {
-			return enabled[i].Name < enabled[j].Name
-		}
-		return enabled[i].ID < enabled[j].ID
-	})
-	return enabled
-}
-
-func (s *ClusterSyncer) nodeNeedsFullConfigForRouting(node store.Node, desiredDirectSlotSig, desiredChainRoutingSig string) bool {
+func (s *ClusterSyncer) nodeNeedsFullConfigForRouting(node store.Node, desiredChainRoutingSig string) bool {
 	prev, ok := s.getAppliedConfig(node.ID)
 	hasBaseline := ok && prev.agentAddr == strings.TrimSpace(node.AgentAddr)
 
-	directChanged := false
-	if node.Role == xray.RoleExit {
-		directChanged = (!hasBaseline && desiredDirectSlotSig != "") ||
-			(hasBaseline && prev.directSlotRoutingSig != desiredDirectSlotSig)
-	}
-	chainChanged := (!hasBaseline && desiredChainRoutingSig != "") ||
+	return (!hasBaseline && desiredChainRoutingSig != "") ||
 		(hasBaseline && prev.chainRoutingSig != desiredChainRoutingSig)
-	return directChanged || chainChanged
 }
 
 func (s *ClusterSyncer) syncNodeFullConfigLocked(ctx context.Context, node store.Node) error {
@@ -693,12 +480,8 @@ func (s *ClusterSyncer) syncNodeFullConfigLocked(ctx context.Context, node store
 	if err != nil {
 		return fmt.Errorf("sync: build node config for %q: %w", node.Name, err)
 	}
-	var decryptedDirectSig string
-	if len(decrypted.state.Chains) == 0 {
-		decryptedDirectSig = directSlotRoutingSigForNode(decrypted.state, node.Role)
-	}
 	decryptedChainSig := xray.ComputeNodeChainRoutingSig(decrypted.state, node.Name)
-	return s.pushNodeConfigWithOptions(ctx, node, wireRaw, wireHash, structHash, decryptedDirectSig, decryptedChainSig, false)
+	return s.pushNodeConfigWithOptions(ctx, node, wireRaw, wireHash, structHash, decryptedChainSig, false)
 }
 
 func (s *ClusterSyncer) syncUsersLiveLocked(ctx context.Context) error {
@@ -711,25 +494,12 @@ func (s *ClusterSyncer) syncUsersLiveLocked(ctx context.Context) error {
 		return err
 	}
 
-	var (
-		enabled              []store.Node
-		desiredDirectSlotSig string
-	)
-	if len(loaded.state.Chains) > 0 {
-		enabled = collectEnabledTopoNodes(loaded.storeNodes, loaded.state.Nodes, loaded.state.Chains)
-	} else {
-		enabled = collectSortedEnabledNodes(loaded.storeNodes)
-		desiredDirectSlotSig = computeDirectSlotRoutingSig(loaded.state)
-	}
+	enabled := collectEnabledTopoNodes(loaded.storeNodes, loaded.state.Nodes, loaded.state.Chains)
 
 	var errs []error
 	for _, node := range enabled {
-		nodeDirectSig := ""
-		if len(loaded.state.Chains) == 0 && node.Role == xray.RoleExit {
-			nodeDirectSig = desiredDirectSlotSig
-		}
 		nodeChainSig := xray.ComputeNodeChainRoutingSig(loaded.state, node.Name)
-		if s.nodeNeedsFullConfigForRouting(node, nodeDirectSig, nodeChainSig) {
+		if s.nodeNeedsFullConfigForRouting(node, nodeChainSig) {
 			if perr := s.syncNodeFullConfigLocked(ctx, node); perr != nil {
 				errs = append(errs, perr)
 			}
@@ -807,7 +577,7 @@ func (s *ClusterSyncer) pushNodeUsersLiveLocked(ctx context.Context, loaded *loa
 }
 
 // ReconcileDrift checks every enabled node's reported config_hash and Xray runtime state
-// against the desired cluster state (exits strictly before relays), pushing updated Xray
+// against the desired cluster state in reverse topological order, pushing updated Xray
 // configs whenever config hash drift or stopped Xray is detected, and reconciling live
 // client users via HandlerService so restarted or drifted nodes never lose active users
 // or resurrect revoked accounts.
@@ -823,45 +593,7 @@ func (s *ClusterSyncer) ReconcileDrift(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if len(loaded.state.Chains) > 0 {
-		return s.reconcileGraphDriftLocked(ctx, loaded)
-	}
-
-	exits, relays, universal, err := partitionEnabledNodes(loaded.storeNodes)
-	if err != nil {
-		return err
-	}
-	if len(exits) == 0 && len(relays) == 0 && len(universal) == 0 {
-		return nil
-	}
-
-	directSlotSig := computeDirectSlotRoutingSig(loaded.state)
-	renderedExits, err := renderNodesForRole(loaded.state, exits, "exit", directSlotSig)
-	if err != nil {
-		return err
-	}
-	renderedRelays, err := renderNodesForRole(loaded.state, relays, "relay", "")
-	if err != nil {
-		return err
-	}
-	renderedUniversal, err := renderNodesForRole(loaded.state, universal, "node", "")
-	if err != nil {
-		return err
-	}
-
-	// Reconcile ALL exit nodes strictly BEFORE any relay node.
-	if err := s.reconcileDriftBatchLocked(ctx, loaded, renderedExits); err != nil {
-		return err
-	}
-	relayErr := s.reconcileDriftBatchLocked(ctx, loaded, renderedRelays)
-	if errors.Is(relayErr, ErrProtectedInbound) {
-		return relayErr
-	}
-	nodeErr := s.reconcileDriftBatchLocked(ctx, loaded, renderedUniversal)
-	if errors.Is(nodeErr, ErrProtectedInbound) {
-		return nodeErr
-	}
-	return errors.Join(relayErr, nodeErr)
+	return s.reconcileGraphDriftLocked(ctx, loaded)
 }
 
 func (s *ClusterSyncer) reconcileGraphDriftLocked(ctx context.Context, loaded *loadedCluster) error {
@@ -886,19 +618,6 @@ func (s *ClusterSyncer) reconcileGraphDriftLocked(ctx context.Context, loaded *l
 				return err
 			}
 			failedNodes[item.node.ID] = true
-			errs = append(errs, err)
-		}
-	}
-	return errors.Join(errs...)
-}
-
-func (s *ClusterSyncer) reconcileDriftBatchLocked(ctx context.Context, loaded *loadedCluster, items []renderedNodeConfig) error {
-	var errs []error
-	for _, item := range items {
-		if err := s.reconcileNodeDriftLocked(ctx, loaded, item); err != nil {
-			if errors.Is(err, ErrProtectedInbound) {
-				return err
-			}
 			errs = append(errs, err)
 		}
 	}
@@ -932,7 +651,7 @@ func (s *ClusterSyncer) reconcileNodeDriftLocked(ctx context.Context, loaded *lo
 	if !xrayDown && !hashDrifted {
 		// Disk config matches desired config and Xray is running: seed/refresh tracked
 		// structural baseline (e.g. after waygated cold boot) and reconcile live users only.
-		s.recordAppliedConfigWithChains(item.node.ID, item.node.AgentAddr, item.hash, item.structuralHash, item.directSlotRoutingSig, item.chainRoutingSig)
+		s.recordAppliedConfigWithChains(item.node.ID, item.node.AgentAddr, item.hash, item.structuralHash, item.chainRoutingSig)
 		return s.pushNodeUsersLiveLocked(ctx, loaded, item.node, true)
 	}
 
@@ -944,11 +663,11 @@ func (s *ClusterSyncer) reconcileNodeDriftLocked(ctx context.Context, loaded *lo
 		if err := s.pushNodeUsersLiveLocked(ctx, loaded, item.node, false); err != nil {
 			return err
 		}
-		return s.pushNodeConfigWithOptions(ctx, item.node, item.raw, item.hash, item.structuralHash, item.directSlotRoutingSig, item.chainRoutingSig, true)
+		return s.pushNodeConfigWithOptions(ctx, item.node, item.raw, item.hash, item.structuralHash, item.chainRoutingSig, true)
 	}
 
 	// Xray is stopped, structural config changed, or disk baseline is unknown: push full config with restart.
-	if err := s.pushNodeConfigWithOptions(ctx, item.node, item.raw, item.hash, item.structuralHash, item.directSlotRoutingSig, item.chainRoutingSig, false); err != nil {
+	if err := s.pushNodeConfigWithOptions(ctx, item.node, item.raw, item.hash, item.structuralHash, item.chainRoutingSig, false); err != nil {
 		return err
 	}
 	// pushNodeConfigWithOptions already persisted exact last_error ("" or apply warning).
@@ -1019,7 +738,7 @@ func (s *ClusterSyncer) RestartNode(ctx context.Context, nodeID int64) (string, 
 }
 
 // ProbeUpstreamOnNode selects nodeID (if > 0, verifying it is enabled) or, when
-// nodeID == 0, picks the deterministic first enabled node preferring the "exit" role,
+// nodeID == 0, picks the deterministic first enabled node,
 // and executes POST /agent/v1/probe/upstream with outboundJSON.
 func (s *ClusterSyncer) ProbeUpstreamOnNode(
 	ctx context.Context,
@@ -1089,16 +808,9 @@ func (s *ClusterSyncer) selectProbeNode(ctx context.Context, nodeID int64) (stor
 		return store.Node{}, fmt.Errorf("sync: list enabled nodes: %w", err)
 	}
 	if len(enabled) == 0 {
-		return store.Node{}, ErrNoEnabledExitNode
+		return store.Node{}, ErrNoEnabledNode
 	}
 	sortNodesDeterministic(enabled)
-	for _, role := range []string{xray.RoleExit, xray.RoleNode, xray.RoleRelay} {
-		for _, n := range enabled {
-			if n.Role == role {
-				return n, nil
-			}
-		}
-	}
 	return enabled[0], nil
 }
 
@@ -1114,17 +826,6 @@ func clampProbeTimeoutSec(timeout time.Duration) int {
 		sec = proto.MaxProbeTimeoutSec
 	}
 	return sec
-}
-
-// ProbeUpstreamOnExit selects the primary enabled exit node (deterministic by name ASC)
-// and executes POST /agent/v1/probe/upstream with outboundJSON.
-func (s *ClusterSyncer) ProbeUpstreamOnExit(
-	ctx context.Context,
-	outboundJSON json.RawMessage,
-	probeURL string,
-	timeout time.Duration,
-) (proto.ProbeUpstreamResponse, error) {
-	return s.ProbeUpstreamOnNode(ctx, 0, outboundJSON, probeURL, timeout)
 }
 
 // ProbeTransitEdge asks fromNode's agent to probe targetIP:port with TLS SNI.
@@ -1161,26 +862,6 @@ func (s *ClusterSyncer) ProbeTransitEdge(
 	})
 }
 
-// ProbeOutbound adapts ProbeUpstreamOnExit to satisfy upstream.ExitProber.
-func (s *ClusterSyncer) ProbeOutbound(
-	ctx context.Context,
-	outboundJSON json.RawMessage,
-	probeURL string,
-	timeout time.Duration,
-) (upstream.ProbeResult, error) {
-	resp, err := s.ProbeUpstreamOnExit(ctx, outboundJSON, probeURL, timeout)
-	if err != nil {
-		return upstream.ProbeResult{}, err
-	}
-	return upstream.ProbeResult{
-		OK:       resp.OK,
-		RTTMs:    resp.RTTMs,
-		EgressIP: resp.EgressIP,
-		Error:    resp.Error,
-		ProbedAt: s.now().UTC(),
-	}, nil
-}
-
 // ListNodes returns cluster nodes as metrics.NodeTarget entries (satisfies metrics.SnapshotFetcher).
 func (s *ClusterSyncer) ListNodes(ctx context.Context) ([]metrics.NodeTarget, error) {
 	nodes, err := s.store.ListNodes(ctx, store.NodeFilter{})
@@ -1192,7 +873,6 @@ func (s *ClusterSyncer) ListNodes(ctx context.Context) ([]metrics.NodeTarget, er
 		out = append(out, metrics.NodeTarget{
 			ID:      n.ID,
 			Name:    n.Name,
-			Role:    n.Role,
 			Enabled: n.Enabled,
 		})
 	}
@@ -1323,7 +1003,7 @@ func extractUserTrafficDeltas(entries []proto.UserTrafficDelta) ([]metrics.Traff
 	return traffic, activeUsers
 }
 
-func (s *ClusterSyncer) pushNodeConfigWithOptions(ctx context.Context, node store.Node, rawCfg []byte, cfgHash, structuralHash, directSlotRoutingSig, chainRoutingSig string, noRestart bool) error {
+func (s *ClusterSyncer) pushNodeConfigWithOptions(ctx context.Context, node store.Node, rawCfg []byte, cfgHash, structuralHash, chainRoutingSig string, noRestart bool) error {
 	client, err := s.clientFactory.ClientForNode(node)
 	if err != nil {
 		_ = s.recordNodeTransportError(ctx, node, err)
@@ -1364,7 +1044,7 @@ func (s *ClusterSyncer) pushNodeConfigWithOptions(ctx context.Context, node stor
 		return fmt.Errorf("%w: node %q: %s", ErrConfigApplyFailed, node.Name, msg)
 	}
 
-	s.recordAppliedConfigWithChains(node.ID, node.AgentAddr, cfgHash, structuralHash, directSlotRoutingSig, chainRoutingSig)
+	s.recordAppliedConfigWithChains(node.ID, node.AgentAddr, cfgHash, structuralHash, chainRoutingSig)
 
 	warnErr := sanitizeSyncText(resp.Error)
 	if err := s.store.UpdateNodeStatus(ctx, node.ID, now, ver, cfgHash, warnErr); err != nil {
@@ -1396,15 +1076,6 @@ func (s *ClusterSyncer) evaluateSnapshotTransitOK(ctx context.Context, node *sto
 	chains, err := s.store.ListChains(ctx)
 	if err != nil {
 		return false, fmt.Errorf("sync: list chains for snapshot: %w", err)
-	}
-	if len(chains) == 0 {
-		transitOK := evaluateTransitOK(node.Role, health)
-		if node.Role == xray.RoleRelay && transitOK {
-			if prober, ok := client.(TransitProbeClient); ok {
-				transitOK = s.probeRelayTransit(ctx, node, prober)
-			}
-		}
-		return transitOK, nil
 	}
 	return s.evaluateGraphTransitOK(ctx, node, health, chains, client)
 }
@@ -1622,172 +1293,6 @@ func (s *ClusterSyncer) runTransitTargetProbes(ctx context.Context, prober Trans
 	}
 	wg.Wait()
 	return !failed.Load() && ctx.Err() == nil
-}
-
-func evaluateTransitOK(role string, health *proto.HealthResponse) bool {
-	if health == nil || !health.XrayRunning {
-		return false
-	}
-	switch role {
-	case xray.RoleExit:
-		return slices.Contains(health.ActiveInbounds, "transit-v4") || slices.Contains(health.ActiveInbounds, "transit-v6")
-	case xray.RoleRelay:
-		for _, tag := range health.ActiveInbounds {
-			if strings.HasPrefix(tag, "slot-") {
-				return true
-			}
-		}
-		return false
-	case xray.RoleNode, "":
-		return true
-	default:
-		return false
-	}
-}
-
-func (s *ClusterSyncer) resolveRelayTargetExit(ctx context.Context, relay *store.Node) (*store.Node, bool) {
-	if relay.TargetExitNodeID != nil && *relay.TargetExitNodeID < 0 {
-		return nil, false
-	}
-	exits, err := s.store.ListNodes(ctx, store.NodeFilter{Role: xray.RoleExit, EnabledOnly: true})
-	if err != nil || len(exits) == 0 {
-		return nil, false
-	}
-	sortNodesDeterministic(exits)
-
-	if relay.TargetExitNodeID == nil || *relay.TargetExitNodeID == 0 {
-		return &exits[0], true
-	}
-	for i := range exits {
-		if exits[i].ID == *relay.TargetExitNodeID {
-			return &exits[i], true
-		}
-	}
-	return nil, false
-}
-
-func (s *ClusterSyncer) probeRelayTransit(ctx context.Context, relay *store.Node, prober TransitProbeClient) bool {
-	if relay == nil || prober == nil || ctx.Err() != nil {
-		return false
-	}
-	exitNode, ok := s.resolveRelayTargetExit(ctx, relay)
-	if !ok {
-		return false
-	}
-
-	transitPort := exitNode.TransitPort
-	if transitPort == 0 {
-		transitPort = xray.DefaultTransitPort
-	}
-	sni := strings.TrimSpace(exitNode.RealitySNI)
-	if transitPort < 1 || transitPort > 65535 || sni == "" {
-		return false
-	}
-
-	targetIPs := selectTransitProbeTargets(relay, exitNode)
-	if len(targetIPs) == 0 {
-		return false
-	}
-
-	timeoutSec, rpcTimeout := s.transitProbeBudget(ctx)
-	if rpcTimeout <= 0 {
-		return false
-	}
-
-	probeCtx, cancel := context.WithTimeout(ctx, rpcTimeout)
-	defer cancel()
-
-	return runTransitProbes(probeCtx, cancel, prober, targetIPs, transitPort, sni, timeoutSec) && ctx.Err() == nil
-}
-
-func runTransitProbes(
-	probeCtx context.Context,
-	cancel context.CancelFunc,
-	prober TransitProbeClient,
-	targetIPs []string,
-	transitPort int,
-	sni string,
-	timeoutSec int,
-) bool {
-	if len(targetIPs) == 1 {
-		resp, err := prober.ProbeTransit(probeCtx, proto.ProbeTransitRequest{
-			TargetIP:   targetIPs[0],
-			Port:       transitPort,
-			SNI:        sni,
-			TimeoutSec: timeoutSec,
-		})
-		return err == nil && resp != nil && resp.OK
-	}
-
-	var (
-		wg     sync.WaitGroup
-		failed atomic.Bool
-	)
-	for _, targetIP := range targetIPs {
-		wg.Add(1)
-		go func(ip string) {
-			defer wg.Done()
-			resp, err := prober.ProbeTransit(probeCtx, proto.ProbeTransitRequest{
-				TargetIP:   ip,
-				Port:       transitPort,
-				SNI:        sni,
-				TimeoutSec: timeoutSec,
-			})
-			if err != nil || resp == nil || !resp.OK {
-				failed.Store(true)
-				cancel()
-			}
-		}(targetIP)
-	}
-	wg.Wait()
-	return !failed.Load()
-}
-
-func parseOptionalFamilyIP(raw string, wantV4 bool) (addr netip.Addr, present bool, valid bool) {
-	if strings.TrimSpace(raw) == "" {
-		return netip.Addr{}, false, true
-	}
-	ip, ok := parseCanonicalIP(raw)
-	if !ok || (wantV4 && !ip.Is4()) || (!wantV4 && !ip.Is6()) {
-		return netip.Addr{}, false, false
-	}
-	return ip, true, true
-}
-
-func selectTransitProbeTargets(relay, exitNode *store.Node) []string {
-	if relay == nil || exitNode == nil {
-		return nil
-	}
-	_, relayHasV4, ok1 := parseOptionalFamilyIP(relay.PublicIPv4, true)
-	_, relayHasV6, ok2 := parseOptionalFamilyIP(relay.PublicIPv6, false)
-	exitV4, exitHasV4, ok3 := parseOptionalFamilyIP(exitNode.PublicIPv4, true)
-	exitV6, exitHasV6, ok4 := parseOptionalFamilyIP(exitNode.PublicIPv6, false)
-	if !ok1 || !ok2 || !ok3 || !ok4 {
-		return nil
-	}
-
-	var targets []string
-	addTarget := func(primary netip.Addr, hasPrimary bool, fallback netip.Addr, hasFallback bool) {
-		var chosen string
-		switch {
-		case hasPrimary:
-			chosen = primary.String()
-		case hasFallback:
-			chosen = fallback.String()
-		default:
-			return
-		}
-		if !slices.Contains(targets, chosen) {
-			targets = append(targets, chosen)
-		}
-	}
-	if relayHasV4 {
-		addTarget(exitV4, exitHasV4, exitV6, exitHasV6)
-	}
-	if relayHasV6 {
-		addTarget(exitV6, exitHasV6, exitV4, exitHasV4)
-	}
-	return targets
 }
 
 // transitProbeBudget derives a single deadline-aware probe TimeoutSec (reserving

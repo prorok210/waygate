@@ -1,6 +1,5 @@
 import type {
   InitialSubscriptionInput,
-  SlotDTO,
   SubscriptionCreateInput,
   SubscriptionDTO,
   SubscriptionPatchInput,
@@ -11,7 +10,6 @@ import type {
   UserPatchInput,
   UserStatus
 } from "../api/types";
-import type { TranslateFn } from "../i18n";
 import { addDaysISO, fromDatetimeLocalValue, toDatetimeLocalValue } from "../utils/format";
 
 export const GIB = 1024 * 1024 * 1024;
@@ -31,8 +29,6 @@ export interface UserAccountFormState {
   trafficLimitGiB: string;
   trafficResetStrategy: TrafficResetStrategy;
   expireAt: string;
-  assignedSlot: string;
-  allowDirect: boolean;
   chainIds: number[];
   chainsTouched: boolean;
   subNote: string;
@@ -47,12 +43,6 @@ export interface SubscriptionFormState {
   trafficLimitGiB: string;
   trafficResetStrategy: TrafficResetStrategy;
   expireAt: string;
-  assignedSlot: string;
-  allowDirect: boolean;
-  assignedSlotTouched?: boolean;
-  allowDirectTouched?: boolean;
-  initialAssignedSlot?: string;
-  initialAllowDirect?: boolean;
   chainIds: number[];
   chainsTouched: boolean;
   note: string;
@@ -72,8 +62,6 @@ export function emptyUserAccountForm(): UserAccountFormState {
     trafficLimitGiB: "0",
     trafficResetStrategy: "month",
     expireAt: toDatetimeLocalValue(addDaysISO(null, 30)),
-    assignedSlot: "0",
-    allowDirect: true,
     chainIds: [],
     chainsTouched: false,
     subNote: ""
@@ -103,10 +91,6 @@ export function emptySubscriptionForm(userId?: number): SubscriptionFormState {
     trafficLimitGiB: "0",
     trafficResetStrategy: "month",
     expireAt: toDatetimeLocalValue(addDaysISO(null, 30)),
-    assignedSlot: "0",
-    allowDirect: true,
-    assignedSlotTouched: false,
-    allowDirectTouched: false,
     chainIds: [],
     chainsTouched: false,
     note: ""
@@ -126,12 +110,6 @@ export function subscriptionToFormState(sub: SubscriptionDTO): SubscriptionFormS
         : "0",
     trafficResetStrategy: sub.traffic_reset_strategy,
     expireAt: toDatetimeLocalValue(sub.expire_at),
-    assignedSlot: String(sub.assigned_slot),
-    allowDirect: sub.allow_direct,
-    assignedSlotTouched: false,
-    allowDirectTouched: false,
-    initialAssignedSlot: String(sub.assigned_slot),
-    initialAllowDirect: sub.allow_direct,
     chainIds: sub.chain_ids ?? sub.chains?.map((c) => c.chain_id) ?? [],
     chainsTouched: false,
     note: sub.note
@@ -154,22 +132,6 @@ export function statusBadgeClass(status: SubscriptionStatus): string {
   }
 }
 
-export function resolveEgressRouteLabel(
-  slotNum: number,
-  slots: SlotDTO[],
-  t: TranslateFn
-): string {
-  const found = slots.find((s) => s.slot === slotNum);
-  const customLabel = found?.label.trim();
-  if (customLabel) {
-    return customLabel;
-  }
-  if (slotNum === 0) {
-    return t("users.routeDirectDefault");
-  }
-  return t("users.routeUnlabeledFallback", { slot: slotNum });
-}
-
 export function buildCreateUserPayload(form: UserAccountFormState): UserCreateInput {
   const payload: UserCreateInput = {
     username: form.username.trim(),
@@ -187,8 +149,6 @@ export function buildCreateUserPayload(form: UserAccountFormState): UserCreateIn
         Number.isFinite(limitGiB) && limitGiB > 0 ? Math.round(limitGiB * GIB) : 0,
       traffic_reset_strategy: form.trafficResetStrategy,
       expire_at: fromDatetimeLocalValue(form.expireAt),
-      assigned_slot: Math.max(0, Math.round(Number(form.assignedSlot) || 0)),
-      allow_direct: form.allowDirect,
       chain_ids: form.chainsTouched || form.chainIds.length > 0 ? form.chainIds : undefined,
       note: form.subNote.trim() || undefined
     };
@@ -219,8 +179,6 @@ export function buildSubscriptionCreatePayload(
       Number.isFinite(limitGiB) && limitGiB > 0 ? Math.round(limitGiB * GIB) : 0,
     traffic_reset_strategy: form.trafficResetStrategy,
     expire_at: fromDatetimeLocalValue(form.expireAt),
-    assigned_slot: Math.max(0, Math.round(Number(form.assignedSlot) || 0)),
-    allow_direct: form.allowDirect,
     chain_ids: form.chainsTouched || form.chainIds.length > 0 ? form.chainIds : undefined,
     note: form.note.trim()
   };
@@ -230,12 +188,6 @@ export function buildSubscriptionPatchPayload(
   form: SubscriptionFormState
 ): SubscriptionPatchInput {
   const limitGiB = Number(form.trafficLimitGiB);
-  const slotEdited =
-    form.assignedSlotTouched === true ||
-    (form.initialAssignedSlot !== undefined && form.assignedSlot !== form.initialAssignedSlot);
-  const directEdited =
-    form.allowDirectTouched === true ||
-    (form.initialAllowDirect !== undefined && form.allowDirect !== form.initialAllowDirect);
   return {
     name: form.name.trim() || "default",
     status: form.status,
@@ -243,10 +195,6 @@ export function buildSubscriptionPatchPayload(
       Number.isFinite(limitGiB) && limitGiB > 0 ? Math.round(limitGiB * GIB) : 0,
     traffic_reset_strategy: form.trafficResetStrategy,
     expire_at: fromDatetimeLocalValue(form.expireAt),
-    assigned_slot: slotEdited
-      ? Math.max(0, Math.round(Number(form.assignedSlot) || 0))
-      : undefined,
-    allow_direct: directEdited ? form.allowDirect : undefined,
     chain_ids: form.chainsTouched ? form.chainIds : undefined,
     note: form.note.trim()
   };
@@ -256,15 +204,11 @@ export function filterUsersAndSubscriptions(
   users: UserDTO[],
   subscriptions: SubscriptionDTO[],
   search: string,
-  statusFilter: string,
-  slotFilter: string
+  statusFilter: string
 ) {
   const q = search.trim().toLowerCase();
   const filteredSubscriptions = subscriptions.filter((sub) => {
     if (statusFilter !== "all" && sub.status !== statusFilter) {
-      return false;
-    }
-    if (slotFilter !== "all" && String(sub.assigned_slot) !== slotFilter) {
       return false;
     }
     if (!q) {
@@ -287,9 +231,6 @@ export function filterUsersAndSubscriptions(
 
   const filteredUsers = users.filter((u) => {
     const hasMatchingSubs = (subsByUserId.get(u.id)?.length ?? 0) > 0;
-    if (slotFilter !== "all" && !hasMatchingSubs) {
-      return false;
-    }
     if (statusFilter !== "all" && u.status !== statusFilter && !hasMatchingSubs) {
       return false;
     }

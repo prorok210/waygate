@@ -38,12 +38,12 @@ func insertSubscriptionTx(ctx context.Context, exec interface {
 		INSERT INTO subscriptions(
 			user_id, name, xray_email, vless_uuid, sub_token, status,
 			traffic_limit_bytes, traffic_used_bytes, traffic_reset_strategy,
-			last_reset_at, expire_at, assigned_slot, allow_direct,
+			last_reset_at, expire_at,
 			note, created_at, updated_at
-		) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		sub.UserID, sub.Name, sub.XrayEmail, sub.VLESSUUID, sub.SubToken, sub.Status,
 		sub.TrafficLimitBytes, sub.TrafficUsedBytes, sub.TrafficResetStrategy,
-		formatNullTime(sub.LastResetAt), formatNullTime(sub.ExpireAt), sub.AssignedSlot, boolToInt(sub.AllowDirect),
+		formatNullTime(sub.LastResetAt), formatNullTime(sub.ExpireAt),
 		sub.Note, formatTime(sub.CreatedAt), formatTime(sub.UpdatedAt),
 	)
 	if err != nil {
@@ -79,7 +79,7 @@ const subscriptionSelectColumns = `
 	s.id, s.user_id, u.username, u.display_name, u.status,
 	s.name, s.xray_email, s.vless_uuid, s.sub_token, s.status,
 	s.traffic_limit_bytes, s.traffic_used_bytes, s.traffic_reset_strategy,
-	s.last_reset_at, s.expire_at, s.assigned_slot, s.allow_direct,
+	s.last_reset_at, s.expire_at,
 	s.note, s.created_at, s.updated_at`
 
 const subscriptionFromJoin = `
@@ -88,24 +88,22 @@ const subscriptionFromJoin = `
 
 func scanSubscription(scanner interface{ Scan(...any) error }) (*Subscription, error) {
 	var (
-		sub           Subscription
-		lastResetNS   sql.NullString
-		expireNS      sql.NullString
-		allowDirectIn int
-		createdRaw    string
-		updatedRaw    string
+		sub         Subscription
+		lastResetNS sql.NullString
+		expireNS    sql.NullString
+		createdRaw  string
+		updatedRaw  string
 	)
 	if err := scanner.Scan(
 		&sub.ID, &sub.UserID, &sub.Username, &sub.UserDisplayName, &sub.UserStatus,
 		&sub.Name, &sub.XrayEmail, &sub.VLESSUUID, &sub.SubToken, &sub.Status,
 		&sub.TrafficLimitBytes, &sub.TrafficUsedBytes, &sub.TrafficResetStrategy,
-		&lastResetNS, &expireNS, &sub.AssignedSlot, &allowDirectIn,
+		&lastResetNS, &expireNS,
 		&sub.Note, &createdRaw, &updatedRaw,
 	); err != nil {
 		return nil, err
 	}
 	var err error
-	sub.AllowDirect = intToBool(allowDirectIn)
 	if sub.LastResetAt, err = parseNullTime(lastResetNS); err != nil {
 		return nil, err
 	}
@@ -167,10 +165,6 @@ func (s *Store) ListSubscriptions(ctx context.Context, filter SubscriptionFilter
 		where = append(where, "s.status = ?")
 		args = append(args, filter.Status)
 	}
-	if filter.AssignedSlot != nil {
-		where = append(where, "s.assigned_slot = ?")
-		args = append(args, *filter.AssignedSlot)
-	}
 
 	query := `SELECT ` + subscriptionSelectColumns + subscriptionFromJoin
 	if len(where) > 0 {
@@ -209,12 +203,12 @@ func (s *Store) UpdateSubscription(ctx context.Context, sub *Subscription) error
 		UPDATE subscriptions SET
 			name = ?, xray_email = ?, vless_uuid = ?, sub_token = ?, status = ?,
 			traffic_limit_bytes = ?, traffic_used_bytes = ?, traffic_reset_strategy = ?,
-			last_reset_at = ?, expire_at = ?, assigned_slot = ?, allow_direct = ?,
+			last_reset_at = ?, expire_at = ?,
 			note = ?, updated_at = ?
 		WHERE id = ?`,
 		sub.Name, sub.XrayEmail, sub.VLESSUUID, sub.SubToken, sub.Status,
 		sub.TrafficLimitBytes, sub.TrafficUsedBytes, sub.TrafficResetStrategy,
-		formatNullTime(sub.LastResetAt), formatNullTime(sub.ExpireAt), sub.AssignedSlot, boolToInt(sub.AllowDirect),
+		formatNullTime(sub.LastResetAt), formatNullTime(sub.ExpireAt),
 		sub.Note, formatTime(sub.UpdatedAt), sub.ID,
 	)
 	if err != nil {

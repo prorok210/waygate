@@ -27,7 +27,6 @@ import (
 	"github.com/prorok210/waygate/internal/server"
 	"github.com/prorok210/waygate/internal/store"
 	clustersync "github.com/prorok210/waygate/internal/sync"
-	"github.com/prorok210/waygate/internal/upstream"
 	"github.com/prorok210/waygate/internal/xray"
 )
 
@@ -123,7 +122,7 @@ func (f *scriptedAgentFactory) snapshotCalls() []recordedApplyCall {
 	return out
 }
 
-func seedTestAdapterNode(t *testing.T, st *store.Store, box *crypto.Box, name, role, addr, ipv4, wgIP string) *store.Node {
+func seedTestAdapterNode(t *testing.T, st *store.Store, box *crypto.Box, name, addr, ipv4, wgIP string) *store.Node {
 	t.Helper()
 	kp, err := xray.GenerateRealityKeypair()
 	require.NoError(t, err)
@@ -132,7 +131,6 @@ func seedTestAdapterNode(t *testing.T, st *store.Store, box *crypto.Box, name, r
 
 	n := &store.Node{
 		Name:                 name,
-		Role:                 role,
 		AgentAddr:            addr,
 		PublicIPv4:           ipv4,
 		WGIP:                 wgIP,
@@ -141,7 +139,6 @@ func seedTestAdapterNode(t *testing.T, st *store.Store, box *crypto.Box, name, r
 		CoverTLSPort:         9443,
 		DirectPort:           8443,
 		TransitPort:          8444,
-		RelaySlotPortsJSON:   `{"1":8445}`,
 		RealityPrivateKeyEnc: enc,
 		RealityPublicKey:     kp.PublicKey,
 		RealityShortID:       kp.ShortID,
@@ -151,7 +148,7 @@ func seedTestAdapterNode(t *testing.T, st *store.Store, box *crypto.Box, name, r
 	return n
 }
 
-func newTestSyncerAndAdapters(t *testing.T, factory clustersync.AgentClientFactory, mu *sync.Mutex) (*store.Store, *crypto.Box, *upstream.Manager, *gatewayServiceAdapter, *chainServiceAdapter) {
+func newTestSyncerAndAdapters(t *testing.T, factory clustersync.AgentClientFactory, mu *sync.Mutex) (*store.Store, *crypto.Box, *gatewayServiceAdapter, *chainServiceAdapter) {
 	t.Helper()
 	st, err := store.Open(filepath.Join(t.TempDir(), "data", "waygate.db"))
 	require.NoError(t, err)
@@ -165,24 +162,11 @@ func newTestSyncerAndAdapters(t *testing.T, factory clustersync.AgentClientFacto
 	authMgr, err := auth.NewManager(auth.ManagerConfig{Store: st, Cipher: box})
 	require.NoError(t, err)
 
-	require.NoError(t, ensureDefaultEgressSlot(context.Background(), st, time.Now().UTC()))
-
 	syncer, err := clustersync.NewClusterSyncer(clustersync.SyncerConfig{
 		Store:           st,
 		Box:             box,
 		ClientFactory:   factory,
 		DefaultProbeURL: "http://198.51.100.99/ip",
-	})
-	require.NoError(t, err)
-
-	upMgr, err := upstream.NewManager(upstream.ManagerConfig{
-		Repo:            &upstreamRepoAdapter{store: st},
-		Cipher:          box,
-		Prober:          syncer,
-		Reconciler:      syncer,
-		Audit:           authMgr.Audit(),
-		DefaultProbeURL: "http://198.51.100.99/ip",
-		ReconcileMu:     mu,
 	})
 	require.NoError(t, err)
 
@@ -202,24 +186,24 @@ func newTestSyncerAndAdapters(t *testing.T, factory clustersync.AgentClientFacto
 		defaultProbeURL: "http://198.51.100.99/ip",
 		reconcileMu:     mu,
 	}
-	return st, box, upMgr, gwSvc, chSvc
+	return st, box, gwSvc, chSvc
 }
 
 func TestCreateChainMultiHopRollbackReconcilesEarlierHops(t *testing.T) {
 	ctx := context.Background()
 
-	t.Run("partial multi-hop failure on 0->1->0 RoleNode reverts earlier hop cleanly", func(t *testing.T) {
+	t.Run("partial multi-hop failure on 0->1->0 node reverts earlier hop cleanly", func(t *testing.T) {
 		factory := &scriptedAgentFactory{}
-		st, box, _, _, chSvc := newTestSyncerAndAdapters(t, factory, &sync.Mutex{})
+		st, box, _, chSvc := newTestSyncerAndAdapters(t, factory, &sync.Mutex{})
 
-		n1 := seedTestAdapterNode(t, st, box, "node-1", xray.RoleNode, "127.0.0.1:19101", "198.51.100.1", "10.250.0.1")
-		n2 := seedTestAdapterNode(t, st, box, "node-2", xray.RoleNode, "127.0.0.1:19102", "198.51.100.2", "10.250.0.2")
+		n1 := seedTestAdapterNode(t, st, box, "node-1", "127.0.0.1:19101", "198.51.100.1", "10.250.0.1")
+		n2 := seedTestAdapterNode(t, st, box, "node-2", "127.0.0.1:19102", "198.51.100.2", "10.250.0.2")
 
 		// Compute expected 0-chain minimal wire hash for node-2 via 1 disabled chain reference.
 		rawZero2, _, err := xray.GenerateNodeConfig(xray.ClusterState{
 			Nodes: []xray.NodeConfig{
-				{ID: n1.ID, Name: n1.Name, Role: xray.RoleNode, PublicIPv4: n1.PublicIPv4, WGIP: n1.WGIP, Enabled: true},
-				{ID: n2.ID, Name: n2.Name, Role: xray.RoleNode, PublicIPv4: n2.PublicIPv4, WGIP: n2.WGIP, Enabled: true},
+				{ID: n1.ID, Name: n1.Name, PublicIPv4: n1.PublicIPv4, WGIP: n1.WGIP, Enabled: true},
+				{ID: n2.ID, Name: n2.Name, PublicIPv4: n2.PublicIPv4, WGIP: n2.WGIP, Enabled: true},
 			},
 			Chains: []xray.ChainConfig{{
 				ID: 1, Name: "disabled-ref", EgressMode: xray.ChainModeDirect, Enabled: false,
@@ -280,10 +264,10 @@ func TestCreateChainMultiHopRollbackReconcilesEarlierHops(t *testing.T) {
 
 	t.Run("multi-hop partial failure with second chain still reverts earlier hop", func(t *testing.T) {
 		factory := &scriptedAgentFactory{}
-		st, box, _, _, chSvc := newTestSyncerAndAdapters(t, factory, &sync.Mutex{})
+		st, box, _, chSvc := newTestSyncerAndAdapters(t, factory, &sync.Mutex{})
 
-		n1 := seedTestAdapterNode(t, st, box, "node-1", xray.RoleNode, "127.0.0.1:19101", "198.51.100.1", "10.250.0.1")
-		n2 := seedTestAdapterNode(t, st, box, "node-2", xray.RoleNode, "127.0.0.1:19102", "198.51.100.2", "10.250.0.2")
+		n1 := seedTestAdapterNode(t, st, box, "node-1", "127.0.0.1:19101", "198.51.100.1", "10.250.0.1")
+		n2 := seedTestAdapterNode(t, st, box, "node-2", "127.0.0.1:19102", "198.51.100.2", "10.250.0.2")
 
 		// Seed baseline chain c1 on node-1 only.
 		_, err := chSvc.CreateChain(ctx, "admin", &store.Chain{
@@ -326,10 +310,10 @@ func TestCreateChainMultiHopRollbackReconcilesEarlierHops(t *testing.T) {
 
 	t.Run("revert reconcile failure returns ErrChainRevertFailed", func(t *testing.T) {
 		factory := &scriptedAgentFactory{}
-		st, box, _, _, chSvc := newTestSyncerAndAdapters(t, factory, &sync.Mutex{})
+		st, box, _, chSvc := newTestSyncerAndAdapters(t, factory, &sync.Mutex{})
 
-		n1 := seedTestAdapterNode(t, st, box, "node-1", xray.RoleNode, "127.0.0.1:19101", "198.51.100.1", "10.250.0.1")
-		n2 := seedTestAdapterNode(t, st, box, "node-2", xray.RoleNode, "127.0.0.1:19102", "198.51.100.2", "10.250.0.2")
+		n1 := seedTestAdapterNode(t, st, box, "node-1", "127.0.0.1:19101", "198.51.100.1", "10.250.0.1")
+		n2 := seedTestAdapterNode(t, st, box, "node-2", "127.0.0.1:19102", "198.51.100.2", "10.250.0.2")
 
 		factory.applyFn = func(_ context.Context, _ store.Node, _ *proto.ApplyConfigRequest, callNum int) error {
 			if callNum >= 2 {
@@ -357,10 +341,10 @@ func TestCreateChainMultiHopRollbackReconcilesEarlierHops(t *testing.T) {
 
 	t.Run("canceled caller context still completes DeleteChain and revert ReconcileCluster", func(t *testing.T) {
 		factory := &scriptedAgentFactory{}
-		st, box, _, _, chSvc := newTestSyncerAndAdapters(t, factory, &sync.Mutex{})
+		st, box, _, chSvc := newTestSyncerAndAdapters(t, factory, &sync.Mutex{})
 
-		n1 := seedTestAdapterNode(t, st, box, "node-1", xray.RoleNode, "127.0.0.1:19101", "198.51.100.1", "10.250.0.1")
-		n2 := seedTestAdapterNode(t, st, box, "node-2", xray.RoleNode, "127.0.0.1:19102", "198.51.100.2", "10.250.0.2")
+		n1 := seedTestAdapterNode(t, st, box, "node-1", "127.0.0.1:19101", "198.51.100.1", "10.250.0.1")
+		n2 := seedTestAdapterNode(t, st, box, "node-2", "127.0.0.1:19102", "198.51.100.2", "10.250.0.2")
 
 		reqCtx, cancel := context.WithCancel(ctx)
 		factory.applyFn = func(_ context.Context, node store.Node, _ *proto.ApplyConfigRequest, callNum int) error {
@@ -448,7 +432,7 @@ func TestAppWiringSharesSingleReconcileMu(t *testing.T) {
 	}
 	require.NotEmpty(t, csrfTok)
 
-	n1 := seedTestAdapterNode(t, app.store, app.box, "app-node-1", xray.RoleNode, "127.0.0.1:19191", "198.51.100.1", "10.250.0.1")
+	n1 := seedTestAdapterNode(t, app.store, app.box, "app-node-1", "127.0.0.1:19191", "198.51.100.1", "10.250.0.1")
 
 	doAdminReq := func(method, path string, payload any) *httptest.ResponseRecorder {
 		raw, mErr := json.Marshal(payload)
@@ -474,7 +458,7 @@ func TestAppWiringSharesSingleReconcileMu(t *testing.T) {
 	}
 	require.NoError(t, json.Unmarshal(gwResp.Body.Bytes(), &gwCreated))
 
-	// Verify holding app.reconcileMu blocks upstreamMgr.SetSlotMode AND HTTP-wired gateway/chain adapters.
+	// Verify holding app.reconcileMu blocks HTTP-wired gateway and chain adapters.
 	assertBlockedByAppMu := func(name string, fn func() error) {
 		t.Helper()
 		app.reconcileMu.Lock()
@@ -492,10 +476,6 @@ func TestAppWiringSharesSingleReconcileMu(t *testing.T) {
 		require.NoError(t, <-done, "%s failed after releasing app.reconcileMu", name)
 	}
 
-	assertBlockedByAppMu("upstreamMgr.SetSlotMode", func() error {
-		_, sErr := app.upstreamMgr.SetSlotMode(ctx, "admin", 1, xray.SlotModeDirect)
-		return sErr
-	})
 	assertBlockedByAppMu("HTTP PATCH /api/v1/gateways/{id}", func() error {
 		rec := doAdminReq(http.MethodPatch, fmt.Sprintf("/api/v1/gateways/%d", gwCreated.ID), map[string]any{
 			"name": "gw-renamed",
@@ -520,9 +500,10 @@ func TestAppWiringSharesSingleReconcileMu(t *testing.T) {
 		}
 		return nil
 	})
+	_ = ctx
 }
 
-func TestConcurrentReconcilesSerializedAcrossAdaptersAndUpstreamManager(t *testing.T) {
+func TestConcurrentReconcilesSerializedAcrossAdapters(t *testing.T) {
 	ctx := context.Background()
 	factory := &scriptedAgentFactory{
 		applyFn: func(_ context.Context, _ store.Node, _ *proto.ApplyConfigRequest, _ int) error {
@@ -531,30 +512,25 @@ func TestConcurrentReconcilesSerializedAcrossAdaptersAndUpstreamManager(t *testi
 		},
 	}
 	sharedMu := &sync.Mutex{}
-	st, box, upMgr, gwSvc, chSvc := newTestSyncerAndAdapters(t, factory, sharedMu)
+	st, box, gwSvc, chSvc := newTestSyncerAndAdapters(t, factory, sharedMu)
 
-	nExit := seedTestAdapterNode(t, st, box, "exit-1", xray.RoleExit, "127.0.0.1:19111", "198.51.100.1", "10.250.0.1")
-	nRelay := seedTestAdapterNode(t, st, box, "relay-1", xray.RoleRelay, "127.0.0.1:19112", "203.0.113.2", "10.250.0.2")
+	nExit := seedTestAdapterNode(t, st, box, "exit-1", "127.0.0.1:19111", "198.51.100.1", "10.250.0.1")
+	nRelay := seedTestAdapterNode(t, st, box, "relay-1", "127.0.0.1:19112", "203.0.113.2", "10.250.0.2")
 
 	gw, err := gwSvc.CreateGateway(ctx, "admin", "gw-race", "vless://11111111-2222-4333-8444-555555555555@203.0.113.55:443?type=tcp&security=tls&sni=up.example.com#GW")
 	require.NoError(t, err)
 
-	slot1 := 1
 	ch1, err := chSvc.CreateChain(ctx, "admin", &store.Chain{
-		Name:       "legacy-slot-1",
+		Name:       "route-race-1",
 		EntryPort:  8445,
 		EgressMode: xray.ChainModeGateway,
 		GatewayID:  &gw.ID,
 		Enabled:    true,
-		LegacySlot: &slot1,
 		Hops: []store.ChainHop{
 			{HopOrder: 0, NodeID: nRelay.ID, TransitFamily: xray.TransitFamilyIPv4},
 			{HopOrder: 1, NodeID: nExit.ID, TransitFamily: xray.TransitFamilyWG0},
 		},
 	})
-	require.NoError(t, err)
-
-	up1, err := upMgr.Create(ctx, "admin", 1, "up-race", "vless://22222222-3333-4444-8555-666666666666@203.0.113.56:443?type=tcp&security=tls&sni=up2.example.com#U1")
 	require.NoError(t, err)
 
 	var wg sync.WaitGroup
@@ -564,19 +540,15 @@ func TestConcurrentReconcilesSerializedAcrossAdaptersAndUpstreamManager(t *testi
 			defer wg.Done()
 			for step := 0; step < 3; step++ {
 				switch idx {
-				case 0:
-					_, _ = upMgr.Apply(ctx, "admin", 1, up1.ID, upstream.ApplyOptions{SkipProbeCheck: true})
-				case 1:
-					_, _ = upMgr.SetSlotMode(ctx, "admin", 1, xray.SlotModeDirect)
-				case 2:
-					lbl := fmt.Sprintf("lbl-%d", step)
+				case 0, 1:
+					lbl := fmt.Sprintf("lbl-%d-%d", idx, step)
 					cur, gErr := st.GetChainByID(ctx, ch1.ID)
 					if gErr == nil {
 						cur.Label = lbl
 						_, _ = chSvc.UpdateChain(ctx, "admin", cur)
 					}
-				case 3:
-					rawCfg := fmt.Sprintf("vless://11111111-2222-4333-8444-555555555555@203.0.113.%d:443?type=tcp&security=tls&sni=up.example.com#GW", 60+step)
+				case 2, 3:
+					rawCfg := fmt.Sprintf("vless://11111111-2222-4333-8444-555555555555@203.0.113.%d:443?type=tcp&security=tls&sni=up.example.com#GW", 60+idx*10+step)
 					_, _ = gwSvc.UpdateGateway(ctx, "admin", gw.ID, server.UpdateGatewayRequest{RawConfig: &rawCfg})
 				}
 			}
@@ -593,9 +565,9 @@ func TestUpdateGatewayAndChainPreLockTOCTOU(t *testing.T) {
 	t.Run("UpdateGateway reads prev after lock on reconcile failure", func(t *testing.T) {
 		factory := &scriptedAgentFactory{}
 		sharedMu := &sync.Mutex{}
-		st, box, _, gwSvc, chSvc := newTestSyncerAndAdapters(t, factory, sharedMu)
+		st, box, gwSvc, chSvc := newTestSyncerAndAdapters(t, factory, sharedMu)
 
-		n1 := seedTestAdapterNode(t, st, box, "node-1", xray.RoleNode, "127.0.0.1:19121", "198.51.100.1", "10.250.0.1")
+		n1 := seedTestAdapterNode(t, st, box, "node-1", "127.0.0.1:19121", "198.51.100.1", "10.250.0.1")
 		gw, err := gwSvc.CreateGateway(ctx, "admin", "gw-initial", "vless://11111111-2222-4333-8444-555555555555@203.0.113.55:443?type=tcp&security=tls&sni=init.example.com#Init")
 		require.NoError(t, err)
 
@@ -669,7 +641,7 @@ func TestUpdateGatewayAndChainPreLockTOCTOU(t *testing.T) {
 	t.Run("UpdateGateway name-only preserves concurrent ConfigEnc update", func(t *testing.T) {
 		factory := &scriptedAgentFactory{}
 		sharedMu := &sync.Mutex{}
-		st, box, _, gwSvc, _ := newTestSyncerAndAdapters(t, factory, sharedMu)
+		st, box, gwSvc, _ := newTestSyncerAndAdapters(t, factory, sharedMu)
 
 		gw, err := gwSvc.CreateGateway(ctx, "admin", "gw-orig", "vless://11111111-2222-4333-8444-555555555555@203.0.113.55:443?type=tcp&security=tls&sni=init.example.com#Init")
 		require.NoError(t, err)
@@ -701,9 +673,9 @@ func TestUpdateGatewayAndChainPreLockTOCTOU(t *testing.T) {
 	t.Run("UpdateGateway observes 0->1 enabled chain transition for needReconcile under lock", func(t *testing.T) {
 		factory := &scriptedAgentFactory{}
 		sharedMu := &sync.Mutex{}
-		st, box, _, gwSvc, chSvc := newTestSyncerAndAdapters(t, factory, sharedMu)
+		st, box, gwSvc, chSvc := newTestSyncerAndAdapters(t, factory, sharedMu)
 
-		n1 := seedTestAdapterNode(t, st, box, "node-1", xray.RoleNode, "127.0.0.1:19131", "198.51.100.1", "10.250.0.1")
+		n1 := seedTestAdapterNode(t, st, box, "node-1", "127.0.0.1:19131", "198.51.100.1", "10.250.0.1")
 		gw, err := gwSvc.CreateGateway(ctx, "admin", "gw-transition", "vless://11111111-2222-4333-8444-555555555555@203.0.113.55:443?type=tcp&security=tls&sni=init.example.com#Init")
 		require.NoError(t, err)
 
@@ -747,12 +719,12 @@ func TestUpdateGatewayAndChainPreLockTOCTOU(t *testing.T) {
 	t.Run("UpdateChain guards nil and reads prev after lock on reconcile failure", func(t *testing.T) {
 		factory := &scriptedAgentFactory{}
 		sharedMu := &sync.Mutex{}
-		st, box, _, _, chSvc := newTestSyncerAndAdapters(t, factory, sharedMu)
+		st, box, _, chSvc := newTestSyncerAndAdapters(t, factory, sharedMu)
 
 		_, err := chSvc.UpdateChain(ctx, "admin", nil)
 		require.ErrorIs(t, err, store.ErrInvalidInput)
 
-		n1 := seedTestAdapterNode(t, st, box, "node-1", xray.RoleNode, "127.0.0.1:19141", "198.51.100.1", "10.250.0.1")
+		n1 := seedTestAdapterNode(t, st, box, "node-1", "127.0.0.1:19141", "198.51.100.1", "10.250.0.1")
 		ch, err := chSvc.CreateChain(ctx, "admin", &store.Chain{
 			Name:       "chain-toctou",
 			Label:      "Initial Label",

@@ -12,7 +12,6 @@ import {
   emptyNodeForm,
   nodeToFormState,
   parseOptionalNodePort,
-  parseRelaySlotPortsInput,
   type NodeFormState
 } from "./nodesAuditHelpers";
 import { NodeFormModal, NodesTableSection } from "./NodesSections";
@@ -78,9 +77,7 @@ function useNodeModalAndActions(
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [modalOpen, setModalOpen] = useState(initialModalOpen ?? initialEditingNode !== null);
-  const [editingOriginalNode, setEditingOriginalNode] = useState<NodeDTO | null>(
-    initialEditingNode
-  );
+  const [, setEditingOriginalNode] = useState<NodeDTO | null>(initialEditingNode);
   const [nodeForm, setNodeForm] = useState<NodeFormState>(
     initialEditingNode ? nodeToFormState(initialEditingNode) : emptyNodeForm()
   );
@@ -147,15 +144,7 @@ function useNodeModalAndActions(
         return;
       }
     }
-    const parsed = parseRelaySlotPortsInput(nodeForm.relay_slot_ports, t);
-    if (parsed.error) {
-      setModalError(t("nodes.slotPortsInvalid", { detail: parsed.error }));
-      return;
-    }
-    const previousNode =
-      editingOriginalNode ??
-      (nodeForm.id !== null ? (data.nodes.find((n) => n.id === nodeForm.id) ?? null) : null);
-    const payload = buildNodePayload(nodeForm, parsed.ports, previousNode);
+    const payload = buildNodePayload(nodeForm);
     const session = modalSessionRef.current;
     setBusyKey("save-node");
     try {
@@ -258,7 +247,6 @@ export function NodesPage({
       <NodeFormModal
         open={actions.modalOpen}
         nodeForm={actions.nodeForm}
-        nodes={data.nodes}
         keygenBusy={actions.keygenBusy}
         saving={actions.busyKey === "save-node"}
         modalError={actions.modalError}

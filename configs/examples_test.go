@@ -67,8 +67,6 @@ func TestWaygatedExampleConfig(t *testing.T) {
 	assert.Equal(t, 24, cfg.SessionTTLHours)
 	assert.Equal(t, "auto", cfg.SecureCookies)
 	assert.False(t, cfg.TrustProxyClient, "TrustProxyClient safe default must be false")
-	assert.Equal(t, "Relay", cfg.DefaultRelayLabel)
-	assert.Equal(t, "Exit", cfg.DefaultExitLabel)
 	assert.False(t, cfg.Telegram.Enabled)
 	assert.Equal(t, "/etc/waygate/telegram.token", cfg.Telegram.BotTokenFile)
 	assert.Empty(t, cfg.Telegram.AllowedChatIDs)
@@ -126,7 +124,7 @@ func TestWaygateAgentExampleConfig(t *testing.T) {
 	})
 	require.NoError(t, err, "agent.NewExecXrayRunner")
 
-	assert.Contains(t, []string{"exit", "relay"}, cfg.Role, "Role must be exit or relay")
+	assert.Equal(t, "node", cfg.Role, "Role must be node")
 	assert.True(t, cfg.XrayGroupReadable, "XrayGroupReadable must be true to match waygate-agent.service Group=xray separation")
 	for name, val := range map[string]string{
 		"ca_cert_path":        cfg.CACertPath,

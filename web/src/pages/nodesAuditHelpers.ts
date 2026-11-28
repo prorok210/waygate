@@ -3,7 +3,6 @@ import type {
   ClientTransport,
   NodeCreateInput,
   NodeDTO,
-  NodeRole,
   RealityKeypairDTO,
   RealityMode
 } from "../api/types";
@@ -12,7 +11,6 @@ import { translate, type TranslateFn } from "../i18n";
 export interface NodeFormState {
   id: number | null;
   name: string;
-  role: NodeRole;
   agent_addr: string;
   public_ipv4: string;
   public_ipv6: string;
@@ -26,32 +24,18 @@ export interface NodeFormState {
   behind_sni_mux: boolean;
   direct_port: string;
   transit_port: string;
-  relay_slot_ports: string;
   reality_private_key: string;
   reality_public_key: string;
   reality_short_id: string;
   host_label_base: string;
   client_transport: ClientTransport;
-  target_exit_node_id: string;
   enabled: boolean;
-}
-
-export function formatNodeRole(role: NodeRole, t: TranslateFn): string {
-  switch (role) {
-    case "node":
-      return t("nodes.roleNode");
-    case "exit":
-      return t("nodes.roleExit");
-    case "relay":
-      return t("nodes.roleRelay");
-  }
 }
 
 export function emptyNodeForm(): NodeFormState {
   return {
     id: null,
     name: "",
-    role: "node",
     agent_addr: "10.250.0.2:9223",
     public_ipv4: "",
     public_ipv6: "",
@@ -65,13 +49,11 @@ export function emptyNodeForm(): NodeFormState {
     behind_sni_mux: false,
     direct_port: "8443",
     transit_port: "8444",
-    relay_slot_ports: "{}",
     reality_private_key: "",
     reality_public_key: "",
     reality_short_id: "",
     host_label_base: "",
     client_transport: "xhttp",
-    target_exit_node_id: "",
     enabled: true
   };
 }
@@ -80,7 +62,6 @@ export function nodeToFormState(node: NodeDTO): NodeFormState {
   return {
     id: node.id,
     name: node.name,
-    role: node.role,
     agent_addr: node.agent_addr,
     public_ipv4: node.public_ipv4,
     public_ipv6: node.public_ipv6,
@@ -94,16 +75,11 @@ export function nodeToFormState(node: NodeDTO): NodeFormState {
     behind_sni_mux: node.behind_sni_mux ?? node.exit_sni_mux,
     direct_port: String(node.direct_port),
     transit_port: String(node.transit_port),
-    relay_slot_ports: JSON.stringify(node.relay_slot_ports ?? {}),
     reality_private_key: "",
     reality_public_key: node.reality_public_key,
     reality_short_id: node.reality_short_id,
     host_label_base: node.host_label_base,
     client_transport: node.client_transport ?? "xhttp",
-    target_exit_node_id:
-      node.role === "relay" && node.target_exit_node_id != null
-        ? String(node.target_exit_node_id)
-        : "",
     enabled: node.enabled
   };
 }
@@ -182,40 +158,6 @@ function fallbackTranslate(): TranslateFn {
   return (key, vars) => translate("en", key, vars);
 }
 
-export function parseRelaySlotPortsInput(
-  rawText: string,
-  t: TranslateFn = fallbackTranslate()
-): {
-  ports?: Record<string, number>;
-  error: string | null;
-} {
-  if (!rawText.trim()) {
-    return { ports: undefined, error: null };
-  }
-  try {
-    const raw: unknown = JSON.parse(rawText);
-    if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
-      throw new Error(t("nodes.slotPortsJsonError"));
-    }
-    const parsed: Record<string, number> = {};
-    for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
-      if (!/^[1-9]\d*$/.test(k)) {
-        throw new Error(t("nodes.slotPortsKeyError", { slot: k }));
-      }
-      if (typeof v !== "number" || !Number.isInteger(v) || v <= 0 || v > 65535) {
-        throw new Error(t("nodes.slotPortRangeError", { slot: k }));
-      }
-      parsed[k] = v;
-    }
-    return { ports: parsed, error: null };
-  } catch (err) {
-    return {
-      ports: undefined,
-      error: err instanceof Error ? err.message : t("nodes.slotPortsJsonError")
-    };
-  }
-}
-
 export function parseOptionalNodePort(raw: string): number | undefined {
   const trimmed = raw.trim();
   if (trimmed === "") {
@@ -224,11 +166,7 @@ export function parseOptionalNodePort(raw: string): number | undefined {
   return /^\d+$/.test(trimmed) ? Number(trimmed) : Number.NaN;
 }
 
-export function buildNodePayload(
-  nodeForm: NodeFormState,
-  parsedRelayPorts?: Record<string, number>,
-  previousNode?: Pick<NodeDTO, "role" | "target_exit_node_id"> | null
-): NodeCreateInput {
+export function buildNodePayload(nodeForm: NodeFormState): NodeCreateInput {
   const isPatch = nodeForm.id !== null;
   const optStr = (val: string): string | undefined => {
     const trimmed = val.trim();
@@ -237,7 +175,6 @@ export function buildNodePayload(
 
   const payload: NodeCreateInput = {
     name: nodeForm.name.trim(),
-    role: nodeForm.role,
     agent_addr: nodeForm.agent_addr.trim(),
     public_ipv4: optStr(nodeForm.public_ipv4),
     public_ipv6: optStr(nodeForm.public_ipv6),
@@ -256,24 +193,12 @@ export function buildNodePayload(
     behind_sni_mux: nodeForm.behind_sni_mux,
     direct_port: parseOptionalNodePort(nodeForm.direct_port),
     transit_port: parseOptionalNodePort(nodeForm.transit_port),
-    relay_slot_ports: parsedRelayPorts ?? (isPatch ? {} : undefined),
     reality_public_key: optStr(nodeForm.reality_public_key),
     reality_short_id: optStr(nodeForm.reality_short_id),
     host_label_base: optStr(nodeForm.host_label_base),
     client_transport: nodeForm.client_transport,
     enabled: nodeForm.enabled
   };
-  if (nodeForm.role === "relay") {
-    const trimmedExitId = nodeForm.target_exit_node_id.trim();
-    const parsedExitId = trimmedExitId ? Number(trimmedExitId) : Number.NaN;
-    payload.target_exit_node_id =
-      Number.isInteger(parsedExitId) && parsedExitId > 0 ? parsedExitId : null;
-  } else if (
-    isPatch &&
-    (previousNode?.role === "relay" || (previousNode?.target_exit_node_id ?? null) !== null)
-  ) {
-    payload.target_exit_node_id = null;
-  }
   if (nodeForm.reality_private_key.trim()) {
     payload.reality_private_key = nodeForm.reality_private_key.trim();
   }

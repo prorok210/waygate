@@ -28,7 +28,6 @@ func sampleActiveProfile(now time.Time) *Profile {
 		Endpoints: []Endpoint{
 			{
 				Label:         "Relay 1",
-				Role:          "relay",
 				Host:          "198.51.100.10",
 				Port:          443,
 				SNI:           "relay.example.com",
@@ -38,12 +37,10 @@ func sampleActiveProfile(now time.Time) *Profile {
 				XHTTPPath:     "/xhttp",
 				XHTTPMode:     "stream-one",
 				XPaddingBytes: "100-1000",
-				Slot:          0,
 				Family:        "ipv4",
 			},
 			{
 				Label:         "Exit IPv6",
-				Role:          "exit",
 				Host:          "2001:db8::10",
 				Port:          443,
 				SNI:           "exit.example.com",
@@ -53,7 +50,6 @@ func sampleActiveProfile(now time.Time) *Profile {
 				XHTTPPath:     "/xhttp",
 				XHTTPMode:     "stream-one",
 				XPaddingBytes: "120-800",
-				Slot:          0,
 				Family:        "ipv6",
 			},
 		},
@@ -66,7 +62,6 @@ func TestRenderVLESS_ValidIPv4IPv6AndDefaults(t *testing.T) {
 	// Add a third endpoint with pre-bracketed IPv6 and omitted optional defaults.
 	p.Endpoints = append(p.Endpoints, Endpoint{
 		Label:     "Exit #2 / Host?",
-		Role:      "exit",
 		Host:      "[2001:db8::20]",
 		SNI:       "exit2.example.com",
 		PublicKey: "test-reality-pubkey-example-0003",
@@ -228,7 +223,6 @@ func TestRenderVLESS_VisionAndTCPTransport(t *testing.T) {
 	p.Endpoints = []Endpoint{
 		{
 			Label:       "Relay Vision",
-			Role:        "relay",
 			Host:        "198.51.100.10",
 			Port:        443,
 			SNI:         "relay.example.com",
@@ -239,7 +233,6 @@ func TestRenderVLESS_VisionAndTCPTransport(t *testing.T) {
 		},
 		{
 			Label:       "Exit TCP",
-			Role:        "exit",
 			Host:        "2001:db8::10",
 			Port:        443,
 			SNI:         "exit.example.com",
@@ -282,7 +275,6 @@ func TestPerEndpointClientUUIDAcrossFormats(t *testing.T) {
 	p.Endpoints = []Endpoint{
 		{
 			Label:       "Chain Direct",
-			Role:        "node",
 			Host:        "198.51.100.10",
 			Port:        443,
 			SNI:         "node.example.com",
@@ -293,7 +285,6 @@ func TestPerEndpointClientUUIDAcrossFormats(t *testing.T) {
 		},
 		{
 			Label:       "Chain Gateway",
-			Role:        "node",
 			Host:        "198.51.100.10",
 			Port:        443,
 			SNI:         "node.example.com",
@@ -304,7 +295,6 @@ func TestPerEndpointClientUUIDAcrossFormats(t *testing.T) {
 		},
 		{
 			Label:       "Chain Fallback",
-			Role:        "node",
 			Host:        "198.51.100.20",
 			Port:        443,
 			SNI:         "node2.example.com",

@@ -15,7 +15,6 @@ import { Modal } from "../components/Modal";
 import { Select, type SelectOption } from "../components/Select";
 import { useI18n, type TranslateFn } from "../i18n";
 import { formatDateTime, formatRtt } from "../utils/format";
-import { formatNodeRole } from "./nodesAuditHelpers";
 import {
   BUILTIN_PROVIDER_CATALOG,
   canCutoverRotation,
@@ -91,7 +90,6 @@ export function NodeIpStatusStrip({
             <div key={node.id} className="wg-ip-chip">
               <div className="wg-ip-chip-head">
                 <strong>{node.name}</strong>
-                <span className="wg-badge wg-badge-info">{formatNodeRole(node.role, t)}</span>
               </div>
               <div className="wg-ip-chip-row">
                 <span className="wg-small wg-mono">{node.public_ipv4 || "—"}</span>
@@ -168,9 +166,7 @@ export function IpHealthSection({
           {nodes.map((node) => (
             <article key={node.id} className="wg-card wg-card-compact">
               <div className="wg-card-header" style={{ marginBottom: 8 }}>
-                <strong>
-                  {node.name} ({formatNodeRole(node.role, t)})
-                </strong>
+                <strong>{node.name}</strong>
                 <button
                   type="button"
                   className="wg-btn wg-btn-sm"
@@ -302,7 +298,7 @@ export function RotationPlanForm(props: {
     ...props.nodes.map((n) => ({
       value: String(n.id),
       label: n.name,
-      badge: formatNodeRole(n.role, t)
+      badge: n.enabled ? undefined : t("common.disabled")
     }))
   ];
   const vmProviderOptions = buildProviderOptions(

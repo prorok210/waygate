@@ -161,13 +161,13 @@ func TestRotationManagerWithVMAndDNSPluginsEndToEnd(t *testing.T) {
 
 	st := newMemRotationStore()
 	nodes := &memNodeUpdater{nodes: map[int64]*NodeRecord{
-		1: {ID: 1, Name: "exit-plugin", Role: "exit", PublicIPv4: "198.51.100.10", RealitySNI: "edge.example.com", Enabled: true},
+		1: {ID: 1, Name: "node-plugin", PublicIPv4: "198.51.100.10", RealitySNI: "edge.example.com", Enabled: true},
 	}}
 	reconciler := &mockReconciler{}
 	prober := NewMockProber(t)
 	prober.EXPECT().Probe(ctx, ProbeTarget{
 		NodeID:   1,
-		NodeName: "exit-plugin",
+		NodeName: "node-plugin",
 		IP:       "203.0.113.200",
 		Family:   FamilyIPv4,
 		Port:     443,

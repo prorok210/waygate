@@ -27,7 +27,6 @@ type Server struct {
 	secureCookies    string
 
 	nodes              NodeController
-	upstreams          UpstreamService
 	gateways           GatewayService
 	chains             ChainService
 	ip                 IPService
@@ -106,7 +105,6 @@ func New(cfg Config) (*Server, error) {
 		trustProxyClient:   cfg.TrustProxyClient,
 		secureCookies:      secureCookies,
 		nodes:              cfg.Nodes,
-		upstreams:          cfg.Upstreams,
 		gateways:           cfg.Gateways,
 		chains:             cfg.Chains,
 		ip:                 cfg.IP,
@@ -140,8 +138,6 @@ func resolveServerSettingsAndPreviewer(cfg Config) (SettingsService, SubPreviewe
 				SubPrefix:          cfg.SubPrefix,
 				ProfileTitle:       cfg.ProfileTitle,
 				ProfileUpdateHours: cfg.ProfileUpdateHours,
-				DefaultRelayLabel:  cfg.DefaultRelayLabel,
-				DefaultExitLabel:   cfg.DefaultExitLabel,
 			},
 			SubPageTemplateHTML: cfg.SubPageTemplateHTML,
 		})
@@ -246,14 +242,6 @@ func (s *Server) registerClusterRoutes(m *http.ServeMux) {
 }
 
 func (s *Server) registerOpsAndSettingsRoutes(m *http.ServeMux) {
-	m.HandleFunc("/api/v1/slots", s.routeSlots)
-	m.HandleFunc("/api/v1/slots/{slot}", s.routeSlotByID)
-	m.HandleFunc("/api/v1/slots/{slot}/upstreams", s.routeSlotUpstreams)
-	m.HandleFunc("/api/v1/slots/{slot}/upstreams/{id}", s.routeSlotUpstreamByID)
-	m.HandleFunc("/api/v1/slots/{slot}/upstreams/{id}/probe", s.routeSlotUpstreamProbe)
-	m.HandleFunc("/api/v1/slots/{slot}/apply", s.routeSlotApply)
-	m.HandleFunc("/api/v1/slots/{slot}/rollback", s.routeSlotRollback)
-
 	m.HandleFunc("/api/v1/gateways", s.routeGateways)
 	m.HandleFunc("/api/v1/gateways/{id}", s.routeGatewayByID)
 	m.HandleFunc("/api/v1/gateways/{id}/probe", s.routeGatewayProbe)

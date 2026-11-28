@@ -9,12 +9,10 @@ import (
 	"net/http"
 	"net/netip"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
 
-	"github.com/prorok210/waygate/internal/auth"
 	"github.com/prorok210/waygate/internal/crypto"
 	"github.com/prorok210/waygate/internal/ipmgmt"
 	"github.com/prorok210/waygate/internal/metrics"
@@ -24,7 +22,6 @@ import (
 	"github.com/prorok210/waygate/internal/store"
 	"github.com/prorok210/waygate/internal/sub"
 	clustersync "github.com/prorok210/waygate/internal/sync"
-	"github.com/prorok210/waygate/internal/upstream"
 	"github.com/prorok210/waygate/internal/xray"
 )
 
@@ -36,17 +33,12 @@ var (
 		SyncUsersLive(context.Context) error
 		EvictNodeClient(string)
 	} = (*nodeControllerAdapter)(nil)
-	_ server.SubPreviewer    = (*subPreviewerAdapter)(nil)
-	_ server.UpstreamService = (*upstreamServiceAdapter)(nil)
-	_ interface {
-		SetSlotModeWithOptions(context.Context, string, int, string, upstream.SetModeOptions) (*store.EgressSlot, error)
-	} = (*upstreamServiceAdapter)(nil)
+	_ server.SubPreviewer            = (*subPreviewerAdapter)(nil)
 	_ server.IPService               = (*ipServiceAdapter)(nil)
 	_ server.GatewayService          = (*gatewayServiceAdapter)(nil)
 	_ server.ChainService            = (*chainServiceAdapter)(nil)
 	_ server.NotifyTester            = (*notify.TelegramBot)(nil)
 	_ clustersync.AgentClientFactory = (*reloadableAgentClientFactory)(nil)
-	_ upstream.Repository            = (*upstreamRepoAdapter)(nil)
 	_ metrics.SampleStore            = (*metricsStoreAdapter)(nil)
 	_ metrics.AlertStore             = (*metricsStoreAdapter)(nil)
 	_ notify.StatusProvider          = (*telegramStatusProvider)(nil)
@@ -218,355 +210,6 @@ func (p subPreviewerAdapter) RenderQRSVG(subURL string) (string, error) {
 	return sub.RenderQRSVG(subURL)
 }
 
-// upstreamRepoAdapter bridges internal/store.Store to internal/upstream.Repository.
-type upstreamRepoAdapter struct {
-	store *store.Store
-}
-
-func (r *upstreamRepoAdapter) GetSlot(ctx context.Context, slot int) (upstream.Slot, error) {
-	es, err := r.store.GetEgressSlot(ctx, slot)
-	if err != nil {
-		if errors.Is(err, store.ErrNotFound) {
-			return upstream.Slot{}, upstream.ErrNotFound
-		}
-		return upstream.Slot{}, err
-	}
-	return storeToUpstreamSlot(*es), nil
-}
-
-func (r *upstreamRepoAdapter) UpsertSlot(ctx context.Context, s upstream.Slot) error {
-	transitUUID := strings.TrimSpace(s.TransitUUID)
-	label := strings.TrimSpace(s.Label)
-
-	existing, gErr := r.store.GetEgressSlot(ctx, s.Slot)
-	existed := gErr == nil
-	if gErr != nil && !errors.Is(gErr, store.ErrNotFound) {
-		return gErr
-	}
-	if existed && transitUUID == "" {
-		transitUUID = existing.TransitUUID
-	}
-	if transitUUID == "" {
-		u, err := generateUUIDv4()
-		if err != nil {
-			return err
-		}
-		transitUUID = u
-	}
-	if !existed && label == "" {
-		if s.Slot == 0 {
-			label = "Direct"
-		} else {
-			label = "Slot " + strconv.Itoa(s.Slot)
-		}
-	}
-
-	if err := r.store.UpsertEgressSlot(ctx, &store.EgressSlot{
-		Slot:             s.Slot,
-		Mode:             s.Mode,
-		ActiveUpstreamID: cloneInt64Ptr(s.ActiveUpstreamID),
-		TransitUUID:      transitUUID,
-		Label:            label,
-		UpdatedAt:        s.UpdatedAt,
-	}); err != nil {
-		return err
-	}
-	return r.syncLegacyChainsForSlot(ctx, s)
-}
-
-func (r *upstreamRepoAdapter) syncLegacyChainsForSlot(ctx context.Context, s upstream.Slot) error {
-	chains, err := r.store.ListChains(ctx)
-	if err != nil {
-		return err
-	}
-	if len(chains) == 0 {
-		return nil
-	}
-
-	var exitNodeIDs map[int64]bool
-	if s.Slot == 0 {
-		nodes, err := r.store.ListNodes(ctx, store.NodeFilter{})
-		if err != nil {
-			return err
-		}
-		exitNodeIDs = make(map[int64]bool, len(nodes))
-		for _, n := range nodes {
-			if n.Role == xray.RoleExit {
-				exitNodeIDs[n.ID] = true
-			}
-		}
-	}
-
-	var targets []*store.Chain
-	for i := range chains {
-		c := chains[i]
-		if chainMatchesLegacySlot(c, s.Slot, exitNodeIDs) {
-			cp := c
-			targets = append(targets, &cp)
-		}
-	}
-	if len(targets) == 0 {
-		return nil
-	}
-
-	egressMode, gatewayID, err := r.resolveChainEgressForSlot(ctx, s)
-	if err != nil {
-		return err
-	}
-	for _, c := range targets {
-		if c.EgressMode == egressMode && equalInt64Ptr(c.GatewayID, gatewayID) {
-			continue
-		}
-		c.EgressMode = egressMode
-		c.GatewayID = cloneInt64Ptr(gatewayID)
-		if err := r.store.UpdateChain(ctx, c); err != nil {
-			return fmt.Errorf("sync legacy slot %d chain %d: %w", s.Slot, c.ID, err)
-		}
-	}
-	return nil
-}
-
-func chainMatchesLegacySlot(c store.Chain, slot int, exitNodeIDs map[int64]bool) bool {
-	if c.LegacySlot != nil {
-		return *c.LegacySlot == slot
-	}
-	return slot == 0 && len(c.Hops) == 1 && exitNodeIDs[c.Hops[0].NodeID]
-}
-
-func (r *upstreamRepoAdapter) resolveChainEgressForSlot(ctx context.Context, s upstream.Slot) (string, *int64, error) {
-	switch s.Mode {
-	case xray.SlotModeDirect:
-		return xray.ChainModeDirect, nil, nil
-	case xray.SlotModeBlackhole:
-		return xray.ChainModeBlackhole, nil, nil
-	case xray.SlotModeUpstream:
-		if s.ActiveUpstreamID == nil || *s.ActiveUpstreamID <= 0 {
-			return xray.ChainModeBlackhole, nil, nil
-		}
-		up, err := r.store.GetUpstreamByID(ctx, *s.ActiveUpstreamID)
-		if err != nil {
-			return "", nil, fmt.Errorf("sync legacy slot %d upstream %d: %w", s.Slot, *s.ActiveUpstreamID, err)
-		}
-		gwID, err := r.ensureExternalGatewayForUpstream(ctx, *up)
-		if err != nil {
-			return "", nil, err
-		}
-		return xray.ChainModeGateway, &gwID, nil
-	default:
-		return "", nil, fmt.Errorf("unsupported slot mode %q", s.Mode)
-	}
-}
-
-func (r *upstreamRepoAdapter) ensureExternalGatewayForUpstream(ctx context.Context, up store.Upstream) (int64, error) {
-	if gw, err := r.store.GetExternalGatewayByID(ctx, up.ID); err == nil {
-		if gw.ConfigEnc == up.ConfigEnc && gw.Protocol == up.Protocol {
-			return gw.ID, nil
-		}
-	} else if !errors.Is(err, store.ErrNotFound) {
-		return 0, err
-	}
-
-	compatName := fmt.Sprintf("slot-%d-upstream-%d", up.Slot, up.ID)
-	if id, found, err := r.findOrSyncCompatGateway(ctx, compatName, up, true); err != nil || found {
-		return id, err
-	}
-	if id, found, err := r.findOrSyncCompatGateway(ctx, up.Name, up, false); err != nil || found {
-		return id, err
-	}
-
-	gw := &store.ExternalGateway{
-		Name:        compatName,
-		Protocol:    up.Protocol,
-		ConfigEnc:   up.ConfigEnc,
-		SummaryJSON: up.SummaryJSON,
-	}
-	if err := r.store.CreateExternalGateway(ctx, gw); err != nil {
-		return 0, err
-	}
-	return gw.ID, nil
-}
-
-func (r *upstreamRepoAdapter) findOrSyncCompatGateway(ctx context.Context, name string, up store.Upstream, syncIfChanged bool) (int64, bool, error) {
-	gw, err := r.store.GetExternalGatewayByName(ctx, name)
-	if err != nil {
-		if errors.Is(err, store.ErrNotFound) {
-			return 0, false, nil
-		}
-		return 0, false, err
-	}
-	if !syncIfChanged {
-		if gw.ConfigEnc == up.ConfigEnc && gw.Protocol == up.Protocol {
-			return gw.ID, true, nil
-		}
-		return 0, false, nil
-	}
-	if gw.ConfigEnc != up.ConfigEnc || gw.Protocol != up.Protocol || gw.SummaryJSON != up.SummaryJSON {
-		gw.Protocol = up.Protocol
-		gw.ConfigEnc = up.ConfigEnc
-		gw.SummaryJSON = up.SummaryJSON
-		if uErr := r.store.UpdateExternalGateway(ctx, gw); uErr != nil {
-			return 0, false, uErr
-		}
-	}
-	return gw.ID, true, nil
-}
-
-func equalInt64Ptr(a, b *int64) bool {
-	if a == nil || b == nil {
-		return a == nil && b == nil
-	}
-	return *a == *b
-}
-
-func (r *upstreamRepoAdapter) GetUpstream(ctx context.Context, id int64) (upstream.Upstream, error) {
-	u, err := r.store.GetUpstreamByID(ctx, id)
-	if err != nil {
-		if errors.Is(err, store.ErrNotFound) {
-			return upstream.Upstream{}, upstream.ErrNotFound
-		}
-		return upstream.Upstream{}, err
-	}
-	return storeToUpstreamModel(*u), nil
-}
-
-func (r *upstreamRepoAdapter) CreateUpstream(ctx context.Context, u upstream.Upstream) (upstream.Upstream, error) {
-	su := &store.Upstream{
-		Slot:              u.Slot,
-		Name:              u.Name,
-		Protocol:          u.Protocol,
-		ConfigEnc:         u.ConfigEnc,
-		SummaryJSON:       u.SummaryJSON,
-		LastProbeOK:       cloneBoolPtr(u.LastProbeOK),
-		LastProbeEgressIP: u.LastProbeEgressIP,
-		LastProbeAt:       cloneTimePtr(u.LastProbeAt),
-		LastProbeError:    u.LastProbeError,
-		CreatedAt:         u.CreatedAt,
-	}
-	if u.LastProbeRTTMs != nil {
-		su.LastProbeRTTMs = *u.LastProbeRTTMs
-	}
-	if err := r.store.CreateUpstream(ctx, su); err != nil {
-		return upstream.Upstream{}, err
-	}
-	return storeToUpstreamModel(*su), nil
-}
-
-func (r *upstreamRepoAdapter) UpdateUpstreamProbe(ctx context.Context, id int64, res upstream.ProbeResult) error {
-	if err := r.store.UpdateUpstreamProbe(ctx, id, res.OK, res.RTTMs, res.EgressIP, res.ProbedAt, res.Error); err != nil {
-		if errors.Is(err, store.ErrNotFound) {
-			return upstream.ErrNotFound
-		}
-		return err
-	}
-	return nil
-}
-
-func (r *upstreamRepoAdapter) AppendHistory(ctx context.Context, entry upstream.HistoryEntry) (upstream.HistoryEntry, error) {
-	sh := &store.UpstreamHistory{
-		Slot:       entry.Slot,
-		UpstreamID: cloneInt64Ptr(entry.UpstreamID),
-		Mode:       entry.Mode,
-		AppliedBy:  entry.AppliedBy,
-		AppliedAt:  entry.AppliedAt,
-	}
-	if err := r.store.AppendUpstreamHistory(ctx, sh); err != nil {
-		return upstream.HistoryEntry{}, err
-	}
-	return storeToUpstreamHistory(*sh), nil
-}
-
-func (r *upstreamRepoAdapter) ListHistory(ctx context.Context, slot int, limit int) ([]upstream.HistoryEntry, error) {
-	rows, err := r.store.ListUpstreamHistory(ctx, slot, limit)
-	if err != nil {
-		return nil, err
-	}
-	out := make([]upstream.HistoryEntry, 0, len(rows))
-	for _, h := range rows {
-		out = append(out, storeToUpstreamHistory(h))
-	}
-	return out, nil
-}
-
-// upstreamServiceAdapter implements internal/server.UpstreamService backed by upstream.Manager.
-type upstreamServiceAdapter struct {
-	mgr   *upstream.Manager
-	store *store.Store
-	audit *auth.AuditLogger
-}
-
-func (s *upstreamServiceAdapter) CreateUpstream(ctx context.Context, actor string, slot int, name, rawInput string) (*store.Upstream, error) {
-	created, err := s.mgr.Create(ctx, actor, slot, name, rawInput)
-	if err != nil {
-		return nil, err
-	}
-	return s.store.GetUpstreamByID(ctx, created.ID)
-}
-
-func (s *upstreamServiceAdapter) DeleteUpstream(ctx context.Context, actor string, slot int, upstreamID int64) error {
-	u, err := s.store.GetUpstreamByID(ctx, upstreamID)
-	if err != nil {
-		return err
-	}
-	if u.Slot != slot {
-		return upstream.ErrSlotMismatch
-	}
-	if es, err := s.store.GetEgressSlot(ctx, slot); err == nil {
-		if es.ActiveUpstreamID != nil && *es.ActiveUpstreamID == upstreamID {
-			return fmt.Errorf("%w: cannot delete active upstream", store.ErrConflict)
-		}
-	}
-	if err := s.store.DeleteUpstream(ctx, upstreamID); err != nil {
-		return err
-	}
-	if s.audit != nil {
-		_ = s.audit.Record(ctx, actor, "upstream.delete", "upstream", strconv.FormatInt(upstreamID, 10), map[string]any{
-			"slot": slot,
-		})
-	}
-	return nil
-}
-
-func (s *upstreamServiceAdapter) ProbeUpstream(ctx context.Context, slot int, upstreamID int64, probeURL string) (upstream.ProbeResult, error) {
-	return s.mgr.Probe(ctx, slot, upstreamID, probeURL)
-}
-
-func (s *upstreamServiceAdapter) ApplyUpstream(ctx context.Context, actor string, slot int, upstreamID int64, opts upstream.ApplyOptions) (*store.EgressSlot, error) {
-	sl, err := s.mgr.Apply(ctx, actor, slot, upstreamID, opts)
-	if err != nil {
-		return nil, err
-	}
-	if stored, gErr := s.store.GetEgressSlot(ctx, slot); gErr == nil {
-		return stored, nil
-	}
-	return upstreamToStoreSlot(sl), nil
-}
-
-func (s *upstreamServiceAdapter) SetSlotMode(ctx context.Context, actor string, slot int, mode string) (*store.EgressSlot, error) {
-	return s.SetSlotModeWithOptions(ctx, actor, slot, mode, upstream.SetModeOptions{})
-}
-
-func (s *upstreamServiceAdapter) SetSlotModeWithOptions(ctx context.Context, actor string, slot int, mode string, opts upstream.SetModeOptions) (*store.EgressSlot, error) {
-	sl, err := s.mgr.SetSlotModeWithOptions(ctx, actor, slot, mode, opts)
-	if err != nil {
-		return nil, err
-	}
-	if stored, gErr := s.store.GetEgressSlot(ctx, slot); gErr == nil {
-		return stored, nil
-	}
-	return upstreamToStoreSlot(sl), nil
-}
-
-func (s *upstreamServiceAdapter) RollbackSlot(ctx context.Context, actor string, slot int) (*store.EgressSlot, error) {
-	sl, err := s.mgr.Rollback(ctx, actor, slot)
-	if err != nil {
-		return nil, err
-	}
-	if stored, gErr := s.store.GetEgressSlot(ctx, slot); gErr == nil {
-		return stored, nil
-	}
-	return upstreamToStoreSlot(sl), nil
-}
-
 // metricsStoreAdapter bridges internal/store.Store to metrics.SampleStore and metrics.AlertStore.
 type metricsStoreAdapter struct {
 	store *store.Store
@@ -727,7 +370,7 @@ func (p *telegramStatusProvider) buildNodeSummary(ctx context.Context, n store.N
 	return notify.NodeSummary{
 		NodeID:       n.ID,
 		Name:         n.Name,
-		Role:         n.Role,
+		Role:         "node",
 		Reachable:    reachable,
 		XrayUp:       xrayUp,
 		TransitOK:    reachable && xrayUp,
@@ -865,7 +508,6 @@ func (a *ipNodeUpdaterAdapter) GetNode(ctx context.Context, nodeID int64) (*ipmg
 	return &ipmgmt.NodeRecord{
 		ID:         n.ID,
 		Name:       n.Name,
-		Role:       n.Role,
 		PublicIPv4: n.PublicIPv4,
 		PublicIPv6: n.PublicIPv6,
 		RealitySNI: n.RealitySNI,
@@ -1197,28 +839,6 @@ func (s *ipServiceAdapter) RollbackRotation(ctx context.Context, actor string, r
 
 // Conversion & shared helper functions.
 
-func ensureDefaultEgressSlot(ctx context.Context, st *store.Store, now time.Time) error {
-	if _, err := st.GetEgressSlot(ctx, 0); err == nil {
-		return nil
-	} else if !errors.Is(err, store.ErrNotFound) {
-		return fmt.Errorf("waygated: check egress slot 0: %w", err)
-	}
-	tuuid, err := generateUUIDv4()
-	if err != nil {
-		return err
-	}
-	if err := st.UpsertEgressSlot(ctx, &store.EgressSlot{
-		Slot:        0,
-		Mode:        xray.SlotModeDirect,
-		TransitUUID: tuuid,
-		Label:       "Direct",
-		UpdatedAt:   now.UTC(),
-	}); err != nil {
-		return fmt.Errorf("waygated: seed default egress slot 0: %w", err)
-	}
-	return nil
-}
-
 func collectClusterIPs(ctx context.Context, st *store.Store) ([]netip.Addr, error) {
 	nodes, err := st.ListNodes(ctx, store.NodeFilter{})
 	if err != nil {
@@ -1317,66 +937,6 @@ func toMonitoredNode(n store.Node, forceEnabled bool) ipmgmt.MonitoredNode {
 	}
 }
 
-func storeToUpstreamSlot(es store.EgressSlot) upstream.Slot {
-	return upstream.Slot{
-		Slot:             es.Slot,
-		Mode:             es.Mode,
-		ActiveUpstreamID: cloneInt64Ptr(es.ActiveUpstreamID),
-		TransitUUID:      es.TransitUUID,
-		Label:            es.Label,
-		UpdatedAt:        es.UpdatedAt,
-	}
-}
-
-func upstreamToStoreSlot(s upstream.Slot) *store.EgressSlot {
-	return &store.EgressSlot{
-		Slot:             s.Slot,
-		Mode:             s.Mode,
-		ActiveUpstreamID: cloneInt64Ptr(s.ActiveUpstreamID),
-		TransitUUID:      s.TransitUUID,
-		Label:            s.Label,
-		UpdatedAt:        s.UpdatedAt,
-	}
-}
-
-func storeToUpstreamModel(u store.Upstream) upstream.Upstream {
-	var summary upstream.Summary
-	if u.SummaryJSON != "" {
-		_ = json.Unmarshal([]byte(u.SummaryJSON), &summary)
-	}
-	var rttPtr *int64
-	if u.LastProbeAt != nil {
-		v := u.LastProbeRTTMs
-		rttPtr = &v
-	}
-	return upstream.Upstream{
-		ID:                u.ID,
-		Slot:              u.Slot,
-		Name:              u.Name,
-		Protocol:          u.Protocol,
-		ConfigEnc:         u.ConfigEnc,
-		Summary:           summary,
-		SummaryJSON:       u.SummaryJSON,
-		LastProbeOK:       cloneBoolPtr(u.LastProbeOK),
-		LastProbeRTTMs:    rttPtr,
-		LastProbeEgressIP: u.LastProbeEgressIP,
-		LastProbeAt:       cloneTimePtr(u.LastProbeAt),
-		LastProbeError:    u.LastProbeError,
-		CreatedAt:         u.CreatedAt,
-	}
-}
-
-func storeToUpstreamHistory(h store.UpstreamHistory) upstream.HistoryEntry {
-	return upstream.HistoryEntry{
-		ID:         h.ID,
-		Slot:       h.Slot,
-		UpstreamID: cloneInt64Ptr(h.UpstreamID),
-		Mode:       h.Mode,
-		AppliedBy:  h.AppliedBy,
-		AppliedAt:  h.AppliedAt,
-	}
-}
-
 func ipmgmtToStoreRotation(r ipmgmt.Rotation) *store.IPRotation {
 	return &store.IPRotation{
 		ID:           r.ID,
@@ -1428,14 +988,6 @@ func clampInt64ToUint64(v int64) uint64 {
 }
 
 func cloneInt64Ptr(p *int64) *int64 {
-	if p == nil {
-		return nil
-	}
-	v := *p
-	return &v
-}
-
-func cloneBoolPtr(p *bool) *bool {
 	if p == nil {
 		return nil
 	}

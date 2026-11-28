@@ -62,9 +62,7 @@ describe("SettingsPage (all 6 tabs)", () => {
           profile_update_hours: 12,
           sub_base_url: "https://sub.example.com",
           sub_base_url_placeholder: true,
-          sub_prefix: "edge-sub",
-          default_relay_label: "Relay",
-          default_exit_label: "Exit"
+          sub_prefix: "edge-sub"
         }}
       />
     );
@@ -90,9 +88,7 @@ describe("SettingsPage (all 6 tabs)", () => {
           profile_update_hours: 12,
           sub_base_url: "",
           sub_base_url_placeholder: true,
-          sub_prefix: "edge-sub",
-          default_relay_label: "Relay",
-          default_exit_label: "Exit"
+          sub_prefix: "edge-sub"
         }}
       />
     );
@@ -365,16 +361,12 @@ describe("SettingsPage (all 6 tabs)", () => {
           profile_update_hours: 12,
           sub_base_url: "",
           sub_base_url_placeholder: false,
-          sub_prefix: "edge-sub",
-          default_relay_label: "Relay",
-          default_exit_label: "Exit"
+          sub_prefix: "edge-sub"
         }}
       />
     );
     expect(genHtml).toMatch(/id="wg-gen-title"[^>]*maxLength="128"/i);
     expect(genHtml).toMatch(/id="wg-gen-prefix"[^>]*maxLength="128"/i);
-    expect(genHtml).toMatch(/id="wg-gen-relay"[^>]*maxLength="64"/i);
-    expect(genHtml).toMatch(/id="wg-gen-exit"[^>]*maxLength="64"/i);
 
     const err503 = new ApiError(
       503,
@@ -411,9 +403,7 @@ describe("SettingsPage (all 6 tabs)", () => {
             profile_update_hours: 48,
             sub_base_url: "https://sub.example.com",
             sub_base_url_placeholder: false,
-            sub_prefix: "edge-sub",
-            default_relay_label: "Relay",
-            default_exit_label: "Exit"
+            sub_prefix: "edge-sub"
           }),
           { status: 200 }
         )
@@ -425,9 +415,7 @@ describe("SettingsPage (all 6 tabs)", () => {
       profile_update_hours: 12,
       sub_base_url: " https://sub.example.com ",
       sub_base_url_placeholder: false,
-      sub_prefix: " edge-sub ",
-      default_relay_label: " Relay ",
-      default_exit_label: " Exit "
+      sub_prefix: " edge-sub "
     };
 
     const invalidEn = await submitGeneralSettingsForm(api, baseForm, "0", (k, v) =>
@@ -459,9 +447,7 @@ describe("SettingsPage (all 6 tabs)", () => {
       profile_title: "Waygate Edge",
       profile_update_hours: 48,
       sub_base_url: "https://sub.example.com",
-      sub_prefix: "edge-sub",
-      default_relay_label: "Relay",
-      default_exit_label: "Exit"
+      sub_prefix: "edge-sub"
     });
   });
 

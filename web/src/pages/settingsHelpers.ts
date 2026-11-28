@@ -28,9 +28,7 @@ export async function submitGeneralSettingsForm(
     profile_title: form.profile_title.trim(),
     profile_update_hours: validHours,
     sub_base_url: form.sub_base_url.trim(),
-    sub_prefix: form.sub_prefix.trim(),
-    default_relay_label: form.default_relay_label.trim(),
-    default_exit_label: form.default_exit_label.trim()
+    sub_prefix: form.sub_prefix.trim()
   });
   return { ok: true, updated };
 }

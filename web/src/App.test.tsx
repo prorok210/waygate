@@ -63,7 +63,7 @@ describe("App shell & i18n", () => {
     expect(bootHtml).not.toContain("Sign in");
   });
 
-  it("renders authenticated workspace shell with all 8 navigation tabs, EN/RU switch, theme toggle, and account button", () => {
+  it("renders authenticated workspace shell with all 9 navigation tabs, EN/RU switch, theme toggle, and account button", () => {
     const enHtml = renderToStaticMarkup(
       <App
         api={noopApi}
@@ -78,7 +78,6 @@ describe("App shell & i18n", () => {
     expect(enHtml).toContain("Users &amp; Subscriptions");
     expect(enHtml).toContain("Gateways");
     expect(enHtml).toContain("Chains");
-    expect(enHtml).toContain("Egress &amp; Upstreams");
     expect(enHtml).toContain("Nodes");
     expect(enHtml).toContain("IP &amp; Providers");
     expect(enHtml).toContain("Audit Log");
@@ -149,7 +148,6 @@ describe("App shell & i18n", () => {
       "nodes",
       "gateways",
       "chains",
-      "upstreams",
       "ip",
       "audit",
       "settings"

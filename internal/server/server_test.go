@@ -583,8 +583,7 @@ func TestNodesUsersAndSubscriptionsAPI(t *testing.T) {
 	require.NoError(t, err, "GenerateRealityKeypair exit")
 	privKey := exitKP.PrivateKey
 	rec := envNil.doReq(http.MethodPost, "/api/v1/nodes", map[string]any{
-		"name":                "exit-1",
-		"role":                "exit",
+		"name":                "node-1",
 		"agent_addr":          "10.250.0.1:9223",
 		"public_ipv4":         "198.51.100.10",
 		"public_ipv6":         "2001:db8::10",
@@ -614,8 +613,7 @@ func TestNodesUsersAndSubscriptionsAPI(t *testing.T) {
 
 	// Reject external reality_dest pointing to loopback or RFC 1918.
 	badNode := env.doReq(http.MethodPost, "/api/v1/nodes", map[string]any{
-		"name":         "bad-relay",
-		"role":         "relay",
+		"name":         "bad-node",
 		"agent_addr":   "10.250.0.2:9223",
 		"public_ipv4":  "203.0.113.20",
 		"reality_mode": "external",
@@ -626,42 +624,38 @@ func TestNodesUsersAndSubscriptionsAPI(t *testing.T) {
 
 	// Reject public IP in agent_addr, numeric IPv4 obfuscation, and non-public/reserved IPs in public_ipv4/v6.
 	for _, badPayload := range []map[string]any{
-		{"name": "bad-agent-pub", "role": "relay", "agent_addr": "198.51.100.5:9223", "public_ipv4": "203.0.113.20"},
-		{"name": "bad-agent-oct", "role": "relay", "agent_addr": "0177.0.0.1:9223", "public_ipv4": "203.0.113.20"},
-		{"name": "bad-pub-ip", "role": "relay", "agent_addr": "10.250.0.2:9223", "public_ipv4": "127.0.0.1"},
-		{"name": "bad-6to4-ip", "role": "relay", "agent_addr": "10.250.0.2:9223", "public_ipv4": "192.88.99.1"},
-		{"name": "bad-sitelocal-v6", "role": "relay", "agent_addr": "10.250.0.2:9223", "public_ipv6": "fec0::1"},
+		{"name": "bad-agent-pub", "agent_addr": "198.51.100.5:9223", "public_ipv4": "203.0.113.20"},
+		{"name": "bad-agent-oct", "agent_addr": "0177.0.0.1:9223", "public_ipv4": "203.0.113.20"},
+		{"name": "bad-pub-ip", "agent_addr": "10.250.0.2:9223", "public_ipv4": "127.0.0.1"},
+		{"name": "bad-6to4-ip", "agent_addr": "10.250.0.2:9223", "public_ipv4": "192.88.99.1"},
+		{"name": "bad-sitelocal-v6", "agent_addr": "10.250.0.2:9223", "public_ipv6": "fec0::1"},
 	} {
 		r := env.doReq(http.MethodPost, "/api/v1/nodes", badPayload, sess)
 		require.Equal(t, http.StatusBadRequest, r.Code, "expected 400 for invalid node payload %v", badPayload["name"])
 	}
 
-	// Create valid relay node with relay_slot_ports and reality_private_key.
+	// Create valid node with reality_private_key.
 	relayKP, err := xray.GenerateRealityKeypair()
-	require.NoError(t, err, "GenerateRealityKeypair relay")
+	require.NoError(t, err, "GenerateRealityKeypair node")
 	rec = env.doReq(http.MethodPost, "/api/v1/nodes", map[string]any{
-		"name":                "relay-1",
-		"role":                "relay",
+		"name":                "node-2",
 		"agent_addr":          "10.250.0.2:9223",
 		"public_ipv4":         "203.0.113.20",
 		"reality_mode":        "external",
 		"reality_sni":         "cdn.example.com",
 		"reality_dest":        "cdn.example.com:443",
-		"relay_slot_ports":    map[int]int{1: 4443},
 		"reality_private_key": relayKP.PrivateKey,
 		"reality_public_key":  relayKP.PublicKey,
 		"reality_short_id":    "deadbeef",
 	}, sess)
-	require.Equal(t, http.StatusCreated, rec.Code, "create relay node failed: %s", rec.Body.String())
-	assertNoSecretLeak(t, "create relay", rec.Body.String(), relayKP.PrivateKey)
+	require.Equal(t, http.StatusCreated, rec.Code, "create node failed: %s", rec.Body.String())
+	assertNoSecretLeak(t, "create node", rec.Body.String(), relayKP.PrivateKey)
 	var relay NodeDTO
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &relay))
-	assert.Equal(t, 4443, relay.RelaySlotPorts[1])
 
 	// Create a disabled node too and verify ?enabled=true vs ?enabled=false filtering.
 	disRec := env.doReq(http.MethodPost, "/api/v1/nodes", map[string]any{
-		"name":        "relay-disabled",
-		"role":        "relay",
+		"name":        "node-disabled",
 		"agent_addr":  "10.250.0.3:9223",
 		"public_ipv4": "203.0.113.21",
 		"enabled":     false,
@@ -669,20 +663,20 @@ func TestNodesUsersAndSubscriptionsAPI(t *testing.T) {
 	require.Equal(t, http.StatusCreated, disRec.Code, "create disabled node failed: %s", disRec.Body.String())
 
 	// List, Patch, Sync, Restart, Delete node.
-	listRec := env.doReq(http.MethodGet, "/api/v1/nodes?role=relay&enabled=true", nil, sess)
+	listRec := env.doReq(http.MethodGet, "/api/v1/nodes?enabled=true", nil, sess)
 	require.Equal(t, http.StatusOK, listRec.Code)
 	assertNoSecretLeak(t, "list nodes", listRec.Body.String(), privKey)
 	var enabledNodes ListEnvelope[NodeDTO]
 	require.NoError(t, json.Unmarshal(listRec.Body.Bytes(), &enabledNodes))
 	require.Len(t, enabledNodes.Items, 1)
-	assert.Equal(t, "relay-1", enabledNodes.Items[0].Name)
+	assert.Equal(t, "node-2", enabledNodes.Items[0].Name)
 
 	disabledListRec := env.doReq(http.MethodGet, "/api/v1/nodes?enabled=false", nil, sess)
 	require.Equal(t, http.StatusOK, disabledListRec.Code)
 	var disabledNodes ListEnvelope[NodeDTO]
 	require.NoError(t, json.Unmarshal(disabledListRec.Body.Bytes(), &disabledNodes))
 	require.Len(t, disabledNodes.Items, 1)
-	assert.Equal(t, "relay-disabled", disabledNodes.Items[0].Name)
+	assert.Equal(t, "node-disabled", disabledNodes.Items[0].Name)
 
 	idStr := strconv.FormatInt(relay.ID, 10)
 	patchRec := env.doReq(http.MethodPatch, "/api/v1/nodes/"+idStr, map[string]any{
@@ -723,8 +717,6 @@ func TestNodesUsersAndSubscriptionsAPI(t *testing.T) {
 			"traffic_limit_bytes":    1073741824,
 			"traffic_reset_strategy": "month",
 			"expire_at":              exp.Format(time.RFC3339),
-			"assigned_slot":          1,
-			"allow_direct":           true,
 			"note":                   "VIP phone",
 		},
 	}, sess)
@@ -810,70 +802,6 @@ func TestNodesUsersAndSubscriptionsAPI(t *testing.T) {
 	assertNoSecretLeak(t, "cluster audit", auditRec.Body.String(), privKey, sub1.VLESSUUID, sub1.SubToken, rotated.SubToken)
 }
 
-func setupStoreBackedMockUpstream(t *testing.T, st *store.Store) *MockUpstreamService {
-	t.Helper()
-	m := NewMockUpstreamService(t)
-	m.EXPECT().DeleteUpstream(mock.Anything, mock.Anything, mock.Anything, mock.Anything).
-		RunAndReturn(func(ctx context.Context, _ string, _ int, upstreamID int64) error {
-			return st.DeleteUpstream(ctx, upstreamID)
-		}).Maybe()
-	m.EXPECT().ProbeUpstream(mock.Anything, mock.Anything, mock.Anything, mock.Anything).
-		RunAndReturn(func(ctx context.Context, _ int, upstreamID int64, _ string) (upstream.ProbeResult, error) {
-			now := time.Now().UTC()
-			_ = st.UpdateUpstreamProbe(ctx, upstreamID, true, 42, "198.51.100.77", now, "")
-			return upstream.ProbeResult{OK: true, RTTMs: 42, EgressIP: "198.51.100.77", ProbedAt: now}, nil
-		}).Maybe()
-	m.EXPECT().ApplyUpstream(mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).
-		RunAndReturn(func(ctx context.Context, actor string, slot int, upstreamID int64, opts upstream.ApplyOptions) (*store.EgressSlot, error) {
-			es, err := st.GetEgressSlot(ctx, slot)
-			if err != nil {
-				return nil, err
-			}
-			es.Mode = upstream.SlotModeUpstream
-			es.ActiveUpstreamID = &upstreamID
-			if opts.Label != nil {
-				es.Label = strings.TrimSpace(*opts.Label)
-			}
-			if err := st.UpsertEgressSlot(ctx, es); err != nil {
-				return nil, err
-			}
-			_ = st.AppendUpstreamHistory(ctx, &store.UpstreamHistory{Slot: slot, UpstreamID: &upstreamID, Mode: es.Mode, AppliedBy: actor})
-			return es, nil
-		}).Maybe()
-	m.EXPECT().SetSlotModeWithOptions(mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).
-		RunAndReturn(func(ctx context.Context, actor string, slot int, mode string, opts upstream.SetModeOptions) (*store.EgressSlot, error) {
-			es, err := st.GetEgressSlot(ctx, slot)
-			if err != nil {
-				return nil, err
-			}
-			es.Mode = mode
-			es.ActiveUpstreamID = nil
-			if opts.Label != nil {
-				es.Label = strings.TrimSpace(*opts.Label)
-			}
-			if err := st.UpsertEgressSlot(ctx, es); err != nil {
-				return nil, err
-			}
-			_ = st.AppendUpstreamHistory(ctx, &store.UpstreamHistory{Slot: slot, Mode: mode, AppliedBy: actor})
-			return es, nil
-		}).Maybe()
-	m.EXPECT().RollbackSlot(mock.Anything, mock.Anything, mock.Anything).
-		RunAndReturn(func(ctx context.Context, actor string, slot int) (*store.EgressSlot, error) {
-			es, err := st.GetEgressSlot(ctx, slot)
-			if err != nil {
-				return nil, err
-			}
-			es.Mode = upstream.SlotModeBlackhole
-			es.ActiveUpstreamID = nil
-			if err := st.UpsertEgressSlot(ctx, es); err != nil {
-				return nil, err
-			}
-			_ = st.AppendUpstreamHistory(ctx, &store.UpstreamHistory{Slot: slot, Mode: es.Mode, AppliedBy: actor})
-			return es, nil
-		}).Maybe()
-	return m
-}
-
 func setupStoreBackedMockIP(t *testing.T, st *store.Store, capturePlan *PlanRotationRequest) *MockIPService {
 	t.Helper()
 	m := NewMockIPService(t)
@@ -932,7 +860,7 @@ func setupStoreBackedMockIP(t *testing.T, st *store.Store, capturePlan *PlanRota
 	return m
 }
 
-func TestMetricsAlertsSlotsUpstreamsAndIPManagementAPI(t *testing.T) {
+func TestMetricsAlertsGatewaysAndIPManagementAPI(t *testing.T) {
 	env := newTestEnv(t)
 	sess := env.fastLogin(t)
 	ctx := context.Background()
@@ -940,7 +868,6 @@ func TestMetricsAlertsSlotsUpstreamsAndIPManagementAPI(t *testing.T) {
 	// Seed a node and metric samples.
 	node := &store.Node{
 		Name:       "exit-main",
-		Role:       "exit",
 		AgentAddr:  "10.250.0.1:9223",
 		PublicIPv4: "198.51.100.10",
 		Enabled:    true,
@@ -1005,52 +932,31 @@ func TestMetricsAlertsSlotsUpstreamsAndIPManagementAPI(t *testing.T) {
 	require.Equal(t, http.StatusOK, env.doReq(http.MethodGet, "/api/v1/alerts/rules", nil, sess).Code)
 	require.Equal(t, http.StatusOK, env.doReq(http.MethodDelete, "/api/v1/alerts/rules/"+ruleIDStr, nil, sess).Code)
 
-	// 3. Slots & Upstreams: default DB create works without UpstreamService; secret never leaked.
+	// 3. Gateways: default DB create works without GatewayService; private IP rejected; secret never leaked.
 	vlessSecretUUID, err := generateUUIDv4()
 	require.NoError(t, err)
-	rawVLESS := "vless://" + vlessSecretUUID + "@203.0.113.55:443?type=tcp&security=tls&sni=up.example.com#Upstream-EU"
-	upRec := env.doReq(http.MethodPost, "/api/v1/slots/1/upstreams", map[string]any{
-		"name":       "EU-Proxy",
+	rawVLESS := "vless://" + vlessSecretUUID + "@203.0.113.55:443?type=tcp&security=tls&sni=up.example.com#Gateway-EU"
+	gwRec := env.doReq(http.MethodPost, "/api/v1/gateways", map[string]any{
+		"name":       "EU-Gateway",
 		"raw_config": rawVLESS,
 	}, sess)
-	require.Equal(t, http.StatusCreated, upRec.Code, "create upstream failed: %s", upRec.Body.String())
-	assertNoSecretLeak(t, "POST upstream", upRec.Body.String(), vlessSecretUUID, rawVLESS)
-	var createdUp UpstreamDTO
-	require.NoError(t, json.Unmarshal(upRec.Body.Bytes(), &createdUp))
+	require.Equal(t, http.StatusCreated, gwRec.Code, "create gateway failed: %s", gwRec.Body.String())
+	assertNoSecretLeak(t, "POST gateway", gwRec.Body.String(), vlessSecretUUID, rawVLESS)
+	var createdGW GatewayDTO
+	require.NoError(t, json.Unmarshal(gwRec.Body.Bytes(), &createdGW))
 
-	// Reject slot 0 and private IP upstream.
-	require.Equal(t, http.StatusBadRequest, env.doReq(http.MethodPost, "/api/v1/slots/0/upstreams", map[string]any{"raw_config": rawVLESS}, sess).Code)
-	require.Equal(t, http.StatusBadRequest, env.doReq(http.MethodPost, "/api/v1/slots/1/upstreams", map[string]any{"raw_config": "socks5://127.0.0.1:1080"}, sess).Code)
+	// Reject private IP gateway.
+	require.Equal(t, http.StatusBadRequest, env.doReq(http.MethodPost, "/api/v1/gateways", map[string]any{"raw_config": "socks5://127.0.0.1:1080"}, sess).Code)
 
-	// Probe/apply/rollback fail closed with 503 when UpstreamService is nil.
-	upIDStr := strconv.FormatInt(createdUp.ID, 10)
-	require.Equal(t, http.StatusServiceUnavailable, env.doReq(http.MethodPost, "/api/v1/slots/1/upstreams/"+upIDStr+"/probe", nil, sess).Code)
-	require.Equal(t, http.StatusServiceUnavailable, env.doReq(http.MethodPost, "/api/v1/slots/1/apply", map[string]any{"upstream_id": createdUp.ID}, sess).Code)
-	require.Equal(t, http.StatusServiceUnavailable, env.doReq(http.MethodPost, "/api/v1/slots/1/rollback", nil, sess).Code)
+	// Probe fails closed with 503 when GatewayService is nil.
+	gwIDStr := strconv.FormatInt(createdGW.ID, 10)
+	require.Equal(t, http.StatusServiceUnavailable, env.doReq(http.MethodPost, "/api/v1/gateways/"+gwIDStr+"/probe", nil, sess).Code)
 
-	// Wire generated MockUpstreamService and test probe -> apply -> conflict on deleting active -> rollback -> delete!
-	env.srv.upstreams = setupStoreBackedMockUpstream(t, env.st)
-	probeRec := env.doReq(http.MethodPost, "/api/v1/slots/1/upstreams/"+upIDStr+"/probe", nil, sess)
-	require.Equal(t, http.StatusOK, probeRec.Code, "probe upstream failed: %s", probeRec.Body.String())
-	assert.Contains(t, probeRec.Body.String(), "198.51.100.77")
-	applyRec := env.doReq(http.MethodPost, "/api/v1/slots/1/apply", map[string]any{
-		"upstream_id": createdUp.ID,
-		"label":       "EU Exit",
-	}, sess)
-	require.Equal(t, http.StatusOK, applyRec.Code, "apply upstream failed: %s", applyRec.Body.String())
-	assert.Contains(t, applyRec.Body.String(), `"EU Exit"`)
-	// Cannot delete active upstream -> 409 Conflict.
-	require.Equal(t, http.StatusConflict, env.doReq(http.MethodDelete, "/api/v1/slots/1/upstreams/"+upIDStr, nil, sess).Code)
-	// GET /api/v1/slots must never expose config_enc or secret UUID.
-	slotsRec := env.doReq(http.MethodGet, "/api/v1/slots", nil, sess)
-	require.Equal(t, http.StatusOK, slotsRec.Code)
-	assertNoSecretLeak(t, "GET /slots", slotsRec.Body.String(), vlessSecretUUID, rawVLESS)
-
-	// Rollback switches slot to blackhole, then deleting inactive upstream succeeds.
-	rbRec := env.doReq(http.MethodPost, "/api/v1/slots/1/rollback", nil, sess)
-	require.Equal(t, http.StatusOK, rbRec.Code, "rollback slot failed: %s", rbRec.Body.String())
-	assert.Contains(t, rbRec.Body.String(), `"blackhole"`)
-	require.Equal(t, http.StatusOK, env.doReq(http.MethodDelete, "/api/v1/slots/1/upstreams/"+upIDStr, nil, sess).Code)
+	// GET /api/v1/gateways must never expose config_enc or secret UUID.
+	gwsRec := env.doReq(http.MethodGet, "/api/v1/gateways", nil, sess)
+	require.Equal(t, http.StatusOK, gwsRec.Code)
+	assertNoSecretLeak(t, "GET /gateways", gwsRec.Body.String(), vlessSecretUUID, rawVLESS)
+	require.Equal(t, http.StatusOK, env.doReq(http.MethodDelete, "/api/v1/gateways/"+gwIDStr, nil, sess).Code)
 
 	// 4. Providers: fail-closed ipmgmt validation rejects SSRF base_url, CR/LF token, traversal, and unknown keys.
 	badTokenSecret := "tok-secret\r\nX-Injected: 1"
@@ -1149,7 +1055,7 @@ func TestIPServiceErrorStatusMapping(t *testing.T) {
 	sess := env.fastLogin(t)
 	ctx := context.Background()
 
-	node := &store.Node{Name: "exit-err", Role: "exit", AgentAddr: "10.250.0.5:9223", PublicIPv4: "198.51.100.15", Enabled: true}
+	node := &store.Node{Name: "exit-err", AgentAddr: "10.250.0.5:9223", PublicIPv4: "198.51.100.15", Enabled: true}
 	require.NoError(t, env.st.CreateNode(ctx, node))
 	rot := &store.IPRotation{NodeID: node.ID, State: "planned", OldIPv4: "198.51.100.15", NewIPv4: "203.0.113.15"}
 	require.NoError(t, env.st.CreateIPRotation(ctx, rot))
@@ -1531,7 +1437,6 @@ func TestValidateAgentAddrStrictLiteralIP(t *testing.T) {
 	for i, tc := range validAddrs {
 		rec := env.doReq(http.MethodPost, "/api/v1/nodes", map[string]any{
 			"name":       "node-valid-" + strconv.Itoa(i),
-			"role":       "exit",
 			"agent_addr": tc.in,
 		}, sess)
 		require.Equal(t, http.StatusCreated, rec.Code, "expected valid agent_addr %q accepted: %s", tc.in, rec.Body.String())
@@ -1567,7 +1472,6 @@ func TestValidateAgentAddrStrictLiteralIP(t *testing.T) {
 	for i, bad := range invalidAddrs {
 		rec := env.doReq(http.MethodPost, "/api/v1/nodes", map[string]any{
 			"name":       "node-bad-" + strconv.Itoa(i),
-			"role":       "relay",
 			"agent_addr": bad,
 		}, sess)
 		require.Equal(t, http.StatusBadRequest, rec.Code, "expected 400 for invalid agent_addr %q: %s", bad, rec.Body.String())
@@ -1579,7 +1483,7 @@ func TestIPRotationPlanExtendedFieldsAndNoDuplicateAudit(t *testing.T) {
 	sess := env.fastLogin(t)
 	ctx := context.Background()
 
-	node := &store.Node{Name: "exit-rot", Role: "exit", AgentAddr: "10.250.0.10:9223", PublicIPv4: "198.51.100.10", Enabled: true}
+	node := &store.Node{Name: "exit-rot", AgentAddr: "10.250.0.10:9223", PublicIPv4: "198.51.100.10", Enabled: true}
 	require.NoError(t, env.st.CreateNode(ctx, node))
 
 	// Seed cloudflare, hetzner, and manual providers.
@@ -1666,15 +1570,26 @@ func TestUserMutationsTriggerLiveUserSync(t *testing.T) {
 	})
 	sess := env.fastLogin(t)
 
+	ctx := context.Background()
+	node := &store.Node{Name: "live-node", AgentAddr: "10.250.0.10:9223", PublicIPv4: "198.51.100.10", Enabled: true}
+	require.NoError(t, env.st.CreateNode(ctx, node))
+	chA := &store.Chain{
+		Name:       "live-chain-a",
+		Label:      "Route A",
+		EntryPort:  443,
+		EgressMode: xray.ChainModeDirect,
+		Enabled:    true,
+		Hops:       []store.ChainHop{{HopOrder: 0, NodeID: node.ID, TransitFamily: xray.TransitFamilyIPv4}},
+	}
+	require.NoError(t, env.st.CreateChain(ctx, chA))
+
 	// 1. Creating an active user with an active initial_subscription triggers SyncUsersLive.
 	r := env.doReq(http.MethodPost, "/api/v1/users", map[string]any{
 		"username": "live-alice",
 		"status":   "active",
 		"initial_subscription": map[string]any{
-			"name":          "default",
-			"status":        "active",
-			"assigned_slot": 0,
-			"allow_direct":  true,
+			"name":   "default",
+			"status": "active",
 		},
 	}, sess)
 	require.Equal(t, http.StatusCreated, r.Code)
@@ -1705,13 +1620,13 @@ func TestUserMutationsTriggerLiveUserSync(t *testing.T) {
 	require.Equal(t, http.StatusOK, r.Code)
 	assert.Equal(t, 1, nc.liveSyncCalls)
 
-	// 4. Patching assigned_slot on active subscription triggers SyncUsersLive.
-	r = env.doReq(http.MethodPatch, "/api/v1/subscriptions/"+aliceSubID, map[string]any{"assigned_slot": 1}, sess)
+	// 4. Patching chain_ids on active subscription to bind a chain triggers SyncUsersLive.
+	r = env.doReq(http.MethodPatch, "/api/v1/subscriptions/"+aliceSubID, map[string]any{"chain_ids": []int64{chA.ID}}, sess)
 	require.Equal(t, http.StatusOK, r.Code)
 	assert.Equal(t, 2, nc.liveSyncCalls)
 
-	// 5. Patching allow_direct on active subscription triggers SyncUsersLive.
-	r = env.doReq(http.MethodPatch, "/api/v1/subscriptions/"+aliceSubID, map[string]any{"allow_direct": false}, sess)
+	// 5. Patching chain_ids to unbind chains on active subscription triggers SyncUsersLive.
+	r = env.doReq(http.MethodPatch, "/api/v1/subscriptions/"+aliceSubID, map[string]any{"chain_ids": []int64{}}, sess)
 	require.Equal(t, http.StatusOK, r.Code)
 	assert.Equal(t, 3, nc.liveSyncCalls)
 
@@ -1775,7 +1690,7 @@ func TestMetricsSummaryUsesGetLatestMetricSampleFastPath(t *testing.T) {
 	sess := env.fastLogin(t)
 	ctx := context.Background()
 
-	node := &store.Node{Name: "exit-fast", Role: "exit", AgentAddr: "10.250.0.11:9223", PublicIPv4: "198.51.100.11", Enabled: true}
+	node := &store.Node{Name: "exit-fast", AgentAddr: "10.250.0.11:9223", PublicIPv4: "198.51.100.11", Enabled: true}
 	require.NoError(t, env.st.CreateNode(ctx, node))
 
 	fastMock := &mockLatestMetricStore{
@@ -1818,32 +1733,6 @@ func TestMetricsSummaryUsesGetLatestMetricSampleFastPath(t *testing.T) {
 	assert.Equal(t, 1, fallbackMock.listCalls)
 }
 
-func TestSlotApplyLabelUpsertErrorIsSurfaced(t *testing.T) {
-	env := newTestEnv(t)
-	sess := env.fastLogin(t)
-
-	mockUp := NewMockUpstreamService(t)
-	mockUp.EXPECT().SetSlotModeWithOptions(mock.Anything, "admin", 2, "direct", mock.Anything).
-		RunAndReturn(func(ctx context.Context, _ string, slot int, mode string, opts upstream.SetModeOptions) (*store.EgressSlot, error) {
-			label := ""
-			if opts.Label != nil {
-				label = strings.TrimSpace(*opts.Label)
-			}
-			es := &store.EgressSlot{Slot: slot, Mode: mode, TransitUUID: "", Label: label}
-			if err := env.st.UpsertEgressSlot(ctx, es); err != nil {
-				return nil, err
-			}
-			return es, nil
-		}).Once()
-	env.srv.upstreams = mockUp
-
-	rec := env.doReq(http.MethodPost, "/api/v1/slots/2/apply", map[string]any{
-		"mode":  "direct",
-		"label": "Broken Label",
-	}, sess)
-	require.Equal(t, http.StatusBadRequest, rec.Code, "expected 400 when UpsertEgressSlot fails for label persistence: %s", rec.Body.String())
-}
-
 func TestWriteUpstreamErrorNoRawLeak(t *testing.T) {
 	t.Parallel()
 
@@ -1865,15 +1754,7 @@ func TestWriteUpstreamErrorNoRawLeak(t *testing.T) {
 		{"invalid_creds", fmt.Errorf("%w: %s", upstream.ErrInvalidCredentials, canary), http.StatusBadRequest, "bad_request", ""},
 		{"invalid_port", fmt.Errorf("%w: %s", upstream.ErrInvalidPort, canary), http.StatusBadRequest, "bad_request", ""},
 		{"invalid_tag", fmt.Errorf("%w: %s", upstream.ErrInvalidTag, canary), http.StatusBadRequest, "bad_request", ""},
-		{"reserved_slot", fmt.Errorf("%w: %s", upstream.ErrReservedSlot, canary), http.StatusBadRequest, "bad_request", ""},
-		{"invalid_slot_mode", fmt.Errorf("%w: %s", upstream.ErrInvalidSlotMode, canary), http.StatusBadRequest, "bad_request", ""},
-		{"slot_mismatch", fmt.Errorf("%w: %s", upstream.ErrSlotMismatch, canary), http.StatusBadRequest, "bad_request", ""},
-		{"probe_required", fmt.Errorf("%w: %s", upstream.ErrProbeRequired, canary), http.StatusConflict, "conflict", ""},
 		{"probe_failed", fmt.Errorf("%w: %s", upstream.ErrProbeFailed, canary), http.StatusConflict, "conflict", ""},
-		{"probe_stale", fmt.Errorf("%w: %s", upstream.ErrProbeStale, canary), http.StatusConflict, "conflict", ""},
-		{"no_rollback", fmt.Errorf("%w: %s", upstream.ErrNoRollbackTarget, canary), http.StatusConflict, "conflict", ""},
-		{"reconcile_failed", fmt.Errorf("%w: %s", upstream.ErrReconcileFailed, canary), http.StatusBadGateway, "reconcile_failed", ""},
-		{"revert_failed", fmt.Errorf("%w: %w: %s", upstream.ErrReconcileFailed, upstream.ErrRevertFailed, canary), http.StatusBadGateway, "reconcile_failed", ""},
 		{"unknown", errors.New(canary), http.StatusInternalServerError, "internal_error", ""},
 	}
 
@@ -2058,120 +1939,61 @@ func TestTOTPSetupIncludesQRSVGAndNilSafe(t *testing.T) {
 	assert.NotContains(t, recErr.Body.String(), `"qr_svg"`)
 }
 
-func TestSlotApplyAtomicLabelAndCyrillicRuneValidation(t *testing.T) {
-	env := newTestEnv(t)
+func TestChainLabelCyrillicRuneValidation(t *testing.T) {
+	mockCh := NewMockChainService(t)
+	env := newTestEnv(t, func(cfg *Config) {
+		cfg.Chains = mockCh
+	})
 	sess := env.fastLogin(t)
 	ctx := context.Background()
 
-	// Seed slot 1 and an upstream candidate.
-	u := &store.Upstream{
-		Slot:      1,
-		Name:      "EU-Up",
-		Protocol:  upstream.ProtocolSOCKS,
-		ConfigEnc: "v1:placeholder",
-	}
-	require.NoError(t, env.st.CreateUpstream(ctx, u))
-	tuuid, err := generateUUIDv4()
-	require.NoError(t, err)
-	require.NoError(t, env.st.UpsertEgressSlot(ctx, &store.EgressSlot{
-		Slot:        1,
-		Mode:        upstream.SlotModeBlackhole,
-		TransitUUID: tuuid,
-		Label:       "Initial",
-	}))
+	n := &store.Node{Name: "label-node", AgentAddr: "10.250.0.1:9223", PublicIPv4: "198.51.100.1", Enabled: true}
+	require.NoError(t, env.st.CreateNode(ctx, n))
 
-	var (
-		lastApplyOpts   upstream.ApplyOptions
-		lastSetModeOpts upstream.SetModeOptions
-		setModeOptCalls int
-		failErr         error
-	)
-	mockUp := NewMockUpstreamService(t)
-	mockUp.EXPECT().ApplyUpstream(mock.Anything, "admin", 1, u.ID, mock.Anything).
-		RunAndReturn(func(callCtx context.Context, actor string, slot int, upstreamID int64, opts upstream.ApplyOptions) (*store.EgressSlot, error) {
-			lastApplyOpts = opts
-			if failErr != nil {
-				return nil, failErr
+	mockCh.EXPECT().CreateChain(mock.Anything, "admin", mock.Anything).
+		RunAndReturn(func(callCtx context.Context, _ string, ch *store.Chain) (*store.Chain, error) {
+			if err := env.st.CreateChain(callCtx, ch); err != nil {
+				return nil, err
 			}
-			es, getErr := env.st.GetEgressSlot(callCtx, slot)
-			if getErr != nil {
-				return nil, getErr
-			}
-			es.Mode = upstream.SlotModeUpstream
-			es.ActiveUpstreamID = &upstreamID
-			if opts.Label != nil {
-				es.Label = strings.TrimSpace(*opts.Label)
-			}
-			if upErr := env.st.UpsertEgressSlot(callCtx, es); upErr != nil {
-				return nil, upErr
-			}
-			_ = env.st.AppendUpstreamHistory(callCtx, &store.UpstreamHistory{Slot: slot, UpstreamID: &upstreamID, Mode: es.Mode, AppliedBy: actor})
-			return es, nil
+			return env.st.GetChainByID(callCtx, ch.ID)
 		}).Once()
-	mockUp.EXPECT().SetSlotModeWithOptions(mock.Anything, "admin", 1, mock.Anything, mock.Anything).
-		RunAndReturn(func(callCtx context.Context, actor string, slot int, mode string, opts upstream.SetModeOptions) (*store.EgressSlot, error) {
-			setModeOptCalls++
-			lastSetModeOpts = opts
-			if failErr != nil {
-				return nil, failErr
+	mockCh.EXPECT().GetChain(mock.Anything, mock.Anything).
+		RunAndReturn(func(callCtx context.Context, id int64) (*store.Chain, error) {
+			return env.st.GetChainByID(callCtx, id)
+		}).Times(3)
+	mockCh.EXPECT().UpdateChain(mock.Anything, "admin", mock.Anything).
+		RunAndReturn(func(callCtx context.Context, _ string, ch *store.Chain) (*store.Chain, error) {
+			if err := env.st.UpdateChain(callCtx, ch); err != nil {
+				return nil, err
 			}
-			es, getErr := env.st.GetEgressSlot(callCtx, slot)
-			if getErr != nil {
-				return nil, getErr
-			}
-			es.Mode = mode
-			es.ActiveUpstreamID = nil
-			if opts.Label != nil {
-				es.Label = strings.TrimSpace(*opts.Label)
-			}
-			if upErr := env.st.UpsertEgressSlot(callCtx, es); upErr != nil {
-				return nil, upErr
-			}
-			_ = env.st.AppendUpstreamHistory(callCtx, &store.UpstreamHistory{Slot: slot, Mode: mode, AppliedBy: actor})
-			return es, nil
-		}).Times(2)
-	env.srv.upstreams = mockUp
+			return env.st.GetChainByID(callCtx, ch.ID)
+		}).Once()
 
-	// 1. 64 Cyrillic runes (128 UTF-8 bytes) MUST succeed on upstream apply and pass Label inside ApplyOptions!
+	// 1. 64 Cyrillic runes (128 UTF-8 bytes) MUST succeed on chain create & patch!
 	cyrillic64 := strings.Repeat("Б", 64)
-	rec := env.doReq(http.MethodPost, "/api/v1/slots/1/apply", map[string]any{
-		"mode":        "upstream",
-		"upstream_id": u.ID,
+	rec := env.doReq(http.MethodPost, "/api/v1/chains", map[string]any{
+		"name":        "cyrillic-route",
 		"label":       cyrillic64,
+		"egress_mode": "direct",
+		"hops":        []map[string]any{{"node_id": n.ID, "transit_family": "ipv4"}},
 	}, sess)
-	require.Equal(t, http.StatusOK, rec.Code, "expected 64-rune Cyrillic label to succeed: %s", rec.Body.String())
-	require.NotNil(t, lastApplyOpts.Label)
-	assert.Equal(t, cyrillic64, *lastApplyOpts.Label)
-	var slotDTO SlotDTO
-	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &slotDTO))
-	assert.Equal(t, cyrillic64, slotDTO.Label)
+	require.Equal(t, http.StatusCreated, rec.Code, "expected 64-rune Cyrillic label to succeed: %s", rec.Body.String())
+	var chDTO ChainDTO
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &chDTO))
+	assert.Equal(t, cyrillic64, chDTO.Label)
 
-	// 2. 64 Cyrillic runes on mode="direct" MUST invoke SetSlotModeWithOptions with Label!
 	cyrillicMode := strings.Repeat("Я", 48)
-	recMode := env.doReq(http.MethodPost, "/api/v1/slots/1/apply", map[string]any{
-		"mode":  "direct",
+	recPatch := env.doReq(http.MethodPatch, "/api/v1/chains/"+strconv.FormatInt(chDTO.ID, 10), map[string]any{
 		"label": cyrillicMode,
 	}, sess)
-	require.Equal(t, http.StatusOK, recMode.Code, "expected mode=direct with 48 Cyrillic runes to succeed: %s", recMode.Body.String())
-	assert.Equal(t, 1, setModeOptCalls)
-	require.NotNil(t, lastSetModeOpts.Label)
-	assert.Equal(t, cyrillicMode, *lastSetModeOpts.Label)
+	require.Equal(t, http.StatusOK, recPatch.Code, "expected 48 Cyrillic runes on PATCH to succeed: %s", recPatch.Body.String())
+	require.NoError(t, json.Unmarshal(recPatch.Body.Bytes(), &chDTO))
+	assert.Equal(t, cyrillicMode, chDTO.Label)
 
-	// 3. 65 Cyrillic runes and control characters MUST be rejected 400.
+	// 2. 65 Cyrillic runes and control characters MUST be rejected 400.
 	cyrillic65 := strings.Repeat("Б", 65)
-	require.Equal(t, http.StatusBadRequest, env.doReq(http.MethodPost, "/api/v1/slots/1/apply", map[string]any{"mode": "direct", "label": cyrillic65}, sess).Code)
-	require.Equal(t, http.StatusBadRequest, env.doReq(http.MethodPost, "/api/v1/slots/1/apply", map[string]any{"mode": "direct", "label": "bad\x00label"}, sess).Code)
-
-	// 4. Reconcile failure must NOT mutate slot label in SQLite (no unlocked post-hoc upsert!).
-	failErr = upstream.ErrReconcileFailed
-	rFail := env.doReq(http.MethodPost, "/api/v1/slots/1/apply", map[string]any{
-		"mode":  "blackhole",
-		"label": "ShouldNotPersist",
-	}, sess)
-	require.Equal(t, http.StatusBadGateway, rFail.Code, "expected 502 on reconcile failure: %s", rFail.Body.String())
-	stored, err := env.st.GetEgressSlot(ctx, 1)
-	require.NoError(t, err)
-	assert.Equal(t, cyrillicMode, stored.Label)
+	require.Equal(t, http.StatusBadRequest, env.doReq(http.MethodPatch, "/api/v1/chains/"+strconv.FormatInt(chDTO.ID, 10), map[string]any{"label": cyrillic65}, sess).Code)
+	require.Equal(t, http.StatusBadRequest, env.doReq(http.MethodPatch, "/api/v1/chains/"+strconv.FormatInt(chDTO.ID, 10), map[string]any{"label": "bad\x00label"}, sess).Code)
 }
 
 func TestServerResolveIPsSSRFValidation(t *testing.T) {
@@ -2193,20 +2015,18 @@ func TestServerResolveIPsSSRFValidation(t *testing.T) {
 	})
 	sess := env.fastLogin(t)
 
-	// Seed an exit node with cluster IP 198.51.100.10.
+	// Seed a node with cluster IP 198.51.100.10.
 	recExit := env.doReq(http.MethodPost, "/api/v1/nodes", map[string]any{
-		"name":        "exit-cluster",
-		"role":        "exit",
+		"name":        "node-cluster",
 		"agent_addr":  "10.250.0.1:9223",
 		"public_ipv4": "198.51.100.10",
 	}, sess)
-	require.Equal(t, http.StatusCreated, recExit.Code, "create exit node failed: %s", recExit.Body.String())
+	require.Equal(t, http.StatusCreated, recExit.Code, "create node failed: %s", recExit.Body.String())
 
 	// External REALITY destinations resolving to loopback, IMDS, private, cluster IP, or NXDOMAIN -> 400!
 	for _, badHost := range []string{"loopback.example.com", "imds.example.com", "private.example.com", "cluster.example.com", "missing.example.com"} {
 		r := env.doReq(http.MethodPost, "/api/v1/nodes", map[string]any{
-			"name":         "relay-bad-" + strings.Split(badHost, ".")[0],
-			"role":         "relay",
+			"name":         "node-bad-" + strings.Split(badHost, ".")[0],
 			"agent_addr":   "10.250.0.2:9223",
 			"public_ipv4":  "192.0.2.20",
 			"reality_mode": "external",
@@ -2218,8 +2038,7 @@ func TestServerResolveIPsSSRFValidation(t *testing.T) {
 
 	// External REALITY destination resolving to clean RFC 5737 public IP -> 201!
 	rGoodNode := env.doReq(http.MethodPost, "/api/v1/nodes", map[string]any{
-		"name":         "relay-good",
-		"role":         "relay",
+		"name":         "node-good",
 		"agent_addr":   "10.250.0.2:9223",
 		"public_ipv4":  "192.0.2.20",
 		"reality_mode": "external",
@@ -2228,17 +2047,17 @@ func TestServerResolveIPsSSRFValidation(t *testing.T) {
 	}, sess)
 	require.Equal(t, http.StatusCreated, rGoodNode.Code, "expected 201 for public external reality_dest: %s", rGoodNode.Body.String())
 
-	// Upstream creation (fallback path when s.upstreams == nil) must invoke ResolveIPs fail-closed.
+	// Gateway creation (fallback path when s.gateways == nil) must invoke ResolveIPs fail-closed.
 	for _, badHost := range []string{"loopback.example.com", "imds.example.com", "private.example.com", "cluster.example.com", "missing.example.com"} {
-		r := env.doReq(http.MethodPost, "/api/v1/slots/1/upstreams", map[string]any{
+		r := env.doReq(http.MethodPost, "/api/v1/gateways", map[string]any{
 			"raw_config": "socks5://" + badHost + ":1080",
 		}, sess)
-		require.Equal(t, http.StatusBadRequest, r.Code, "upstream %s: %s", badHost, r.Body.String())
+		require.Equal(t, http.StatusBadRequest, r.Code, "gateway %s: %s", badHost, r.Body.String())
 	}
-	rGoodUp := env.doReq(http.MethodPost, "/api/v1/slots/1/upstreams", map[string]any{
+	rGoodGW := env.doReq(http.MethodPost, "/api/v1/gateways", map[string]any{
 		"raw_config": "socks5://public.example.com:1080",
 	}, sess)
-	require.Equal(t, http.StatusCreated, rGoodUp.Code, "expected 201 for public upstream hostname: %s", rGoodUp.Body.String())
+	require.Equal(t, http.StatusCreated, rGoodGW.Code, "expected 201 for public gateway hostname: %s", rGoodGW.Body.String())
 }
 
 func TestPatchUserReevaluatesQuotaExpiryAndTriggersLiveSync(t *testing.T) {
@@ -2341,8 +2160,7 @@ func TestNodeUpdateAndDeleteEvictCachedClient(t *testing.T) {
 	sess := env.fastLogin(t)
 
 	rec := env.doReq(http.MethodPost, "/api/v1/nodes", map[string]any{
-		"name":        "relay-evict",
-		"role":        "relay",
+		"name":        "node-evict",
 		"agent_addr":  "10.250.0.10:9223",
 		"public_ipv4": "192.0.2.10",
 	}, sess)
@@ -2373,8 +2191,8 @@ func TestRouteIPChecksMultiNodeSortedAndFiltered(t *testing.T) {
 	sess := env.fastLogin(t)
 	ctx := context.Background()
 
-	n1 := &store.Node{Name: "exit-a", Role: "exit", AgentAddr: "10.250.0.1:9223", PublicIPv4: "198.51.100.1", Enabled: true}
-	n2 := &store.Node{Name: "relay-b", Role: "relay", AgentAddr: "10.250.0.2:9223", PublicIPv4: "192.0.2.2", Enabled: true}
+	n1 := &store.Node{Name: "exit-a", AgentAddr: "10.250.0.1:9223", PublicIPv4: "198.51.100.1", Enabled: true}
+	n2 := &store.Node{Name: "relay-b", AgentAddr: "10.250.0.2:9223", PublicIPv4: "192.0.2.2", Enabled: true}
 	require.NoError(t, env.st.CreateNode(ctx, n1))
 	require.NoError(t, env.st.CreateNode(ctx, n2))
 
@@ -2424,7 +2242,6 @@ func TestNodePatchDisableAndDeleteResetMonitorTargets(t *testing.T) {
 
 	rec := env.doReq(http.MethodPost, "/api/v1/nodes", map[string]any{
 		"name":        "exit-mon",
-		"role":        "exit",
 		"agent_addr":  "10.250.0.21:9223",
 		"public_ipv4": "198.51.100.10",
 		"public_ipv6": "2001:db8::10",
@@ -3061,150 +2878,77 @@ func TestNodesRealityKeygenTransportAndTargetExit(t *testing.T) {
 		t.Fatalf("expected audit log to record public_key and short_id, got %s", auditBody)
 	}
 
-	// 2. Node CRUD with client_transport and target_exit_node_id.
-	// Create exit-1 with default client_transport (should become "xhttp").
-	exitRec := env.doReq(http.MethodPost, "/api/v1/nodes", map[string]any{
-		"name":        "exit-1",
-		"role":        "exit",
+	// 2. Node CRUD with client_transport.
+	// Create node-1 with default client_transport (should become "xhttp").
+	node1Rec := env.doReq(http.MethodPost, "/api/v1/nodes", map[string]any{
+		"name":        "node-1",
 		"agent_addr":  "10.250.0.10:9223",
 		"public_ipv4": "198.51.100.10",
 		"reality_sni": "exit.example.com",
 	}, sess)
-	if exitRec.Code != http.StatusCreated {
-		t.Fatalf("create exit-1 failed: %d %s", exitRec.Code, exitRec.Body.String())
+	if node1Rec.Code != http.StatusCreated {
+		t.Fatalf("create node-1 failed: %d %s", node1Rec.Code, node1Rec.Body.String())
 	}
-	var exit1 NodeDTO
-	_ = json.Unmarshal(exitRec.Body.Bytes(), &exit1)
-	if exit1.ClientTransport != "xhttp" || exit1.TargetExitNodeID != nil {
-		t.Fatalf("expected default xhttp and nil target_exit_node_id, got %+v", exit1)
+	var node1 NodeDTO
+	_ = json.Unmarshal(node1Rec.Body.Bytes(), &node1)
+	if node1.ClientTransport != "xhttp" {
+		t.Fatalf("expected default xhttp, got %+v", node1)
 	}
 
 	// Reject invalid client_transport.
 	if rec := env.doReq(http.MethodPost, "/api/v1/nodes", map[string]any{
-		"name":             "exit-bad-tr",
-		"role":             "exit",
+		"name":             "node-bad-tr",
 		"agent_addr":       "10.250.0.11:9223",
 		"client_transport": "grpc",
 	}, sess); rec.Code != http.StatusBadRequest {
 		t.Fatalf("expected 400 for invalid client_transport, got %d", rec.Code)
 	}
 
-	// Reject target_exit_node_id on exit node.
-	if rec := env.doReq(http.MethodPost, "/api/v1/nodes", map[string]any{
-		"name":                "exit-with-target",
-		"role":                "exit",
-		"agent_addr":          "10.250.0.12:9223",
-		"target_exit_node_id": exit1.ID,
-	}, sess); rec.Code != http.StatusBadRequest {
-		t.Fatalf("expected 400 for exit node with target_exit_node_id, got %d", rec.Code)
-	}
-
-	// Reject non-positive or missing target_exit_node_id on relay.
-	for _, badTarget := range []int64{0, -1, 99999} {
-		if rec := env.doReq(http.MethodPost, "/api/v1/nodes", map[string]any{
-			"name":                fmt.Sprintf("relay-bad-%d", badTarget),
-			"role":                "relay",
-			"agent_addr":          "10.250.0.13:9223",
-			"target_exit_node_id": badTarget,
-		}, sess); rec.Code != http.StatusBadRequest {
-			t.Fatalf("expected 400 for target_exit_node_id=%d, got %d", badTarget, rec.Code)
-		}
-	}
-
-	// Create relay-1 with vision transport and explicit target_exit_node_id = exit1.ID.
-	relayRec := env.doReq(http.MethodPost, "/api/v1/nodes", map[string]any{
-		"name":                "relay-1",
-		"role":                "relay",
-		"agent_addr":          "10.250.0.20:9223",
-		"public_ipv4":         "203.0.113.20",
-		"client_transport":    "vision",
-		"target_exit_node_id": exit1.ID,
+	// Create node-2 with vision transport.
+	node2Rec := env.doReq(http.MethodPost, "/api/v1/nodes", map[string]any{
+		"name":             "node-2",
+		"agent_addr":       "10.250.0.20:9223",
+		"public_ipv4":      "203.0.113.20",
+		"client_transport": "vision",
 	}, sess)
-	if relayRec.Code != http.StatusCreated {
-		t.Fatalf("create relay-1 failed: %d %s", relayRec.Code, relayRec.Body.String())
+	if node2Rec.Code != http.StatusCreated {
+		t.Fatalf("create node-2 failed: %d %s", node2Rec.Code, node2Rec.Body.String())
 	}
-	var relay1 NodeDTO
-	_ = json.Unmarshal(relayRec.Body.Bytes(), &relay1)
-	if relay1.ClientTransport != "vision" || relay1.TargetExitNodeID == nil || *relay1.TargetExitNodeID != exit1.ID {
-		t.Fatalf("unexpected relay1 DTO: %+v", relay1)
-	}
-
-	// Reject relay-2 targeting another relay (non-exit).
-	if rec := env.doReq(http.MethodPost, "/api/v1/nodes", map[string]any{
-		"name":                "relay-2",
-		"role":                "relay",
-		"agent_addr":          "10.250.0.21:9223",
-		"target_exit_node_id": relay1.ID,
-	}, sess); rec.Code != http.StatusBadRequest {
-		t.Fatalf("expected 400 when target_exit_node_id points to a relay, got %d", rec.Code)
+	var node2 NodeDTO
+	_ = json.Unmarshal(node2Rec.Body.Bytes(), &node2)
+	if node2.ClientTransport != "vision" {
+		t.Fatalf("unexpected node2 DTO: %+v", node2)
 	}
 
-	relay1IDStr := strconv.FormatInt(relay1.ID, 10)
-	exit1IDStr := strconv.FormatInt(exit1.ID, 10)
+	node2IDStr := strconv.FormatInt(node2.ID, 10)
+	node1IDStr := strconv.FormatInt(node1.ID, 10)
 
-	// Reject PATCH relay-1 targeting itself.
-	if rec := env.doReq(http.MethodPatch, "/api/v1/nodes/"+relay1IDStr, map[string]any{
-		"target_exit_node_id": relay1.ID,
-	}, sess); rec.Code != http.StatusBadRequest {
-		t.Fatalf("expected 400 when relay targets itself, got %d", rec.Code)
-	}
-
-	// Reject PATCH exit-1 switching to relay while enabled relay-1 pins it (409 conflict naming relay-1).
-	if rec := env.doReq(http.MethodPatch, "/api/v1/nodes/"+exit1IDStr, map[string]any{
-		"role": "relay",
-	}, sess); rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "relay-1") {
-		t.Fatalf("expected 409 naming relay-1 when switching pinned exit to relay, got %d %s", rec.Code, rec.Body.String())
-	}
-
-	// PATCH relay-1 without target_exit_node_id preserves existing binding.
-	patchKeep := env.doReq(http.MethodPatch, "/api/v1/nodes/"+relay1IDStr, map[string]any{
-		"host_label_base": "RelayA",
+	// PATCH node-2 without client_transport preserves existing transport.
+	patchKeep := env.doReq(http.MethodPatch, "/api/v1/nodes/"+node2IDStr, map[string]any{
+		"host_label_base": "EdgeA",
 	}, sess)
 	if patchKeep.Code != http.StatusOK {
-		t.Fatalf("patch relay-1 label failed: %d %s", patchKeep.Code, patchKeep.Body.String())
+		t.Fatalf("patch node-2 label failed: %d %s", patchKeep.Code, patchKeep.Body.String())
 	}
-	var relay1AfterKeep NodeDTO
-	_ = json.Unmarshal(patchKeep.Body.Bytes(), &relay1AfterKeep)
-	if relay1AfterKeep.TargetExitNodeID == nil || *relay1AfterKeep.TargetExitNodeID != exit1.ID {
-		t.Fatalf("expected target_exit_node_id preserved when omitted, got %+v", relay1AfterKeep)
-	}
-
-	// Reject switching relay-1 to role=exit without clearing target_exit_node_id to null.
-	if rec := env.doReq(http.MethodPatch, "/api/v1/nodes/"+relay1IDStr, map[string]any{
-		"role": "exit",
-	}, sess); rec.Code != http.StatusBadRequest {
-		t.Fatalf("expected 400 when switching bound relay to exit without null target, got %d", rec.Code)
+	var node2AfterKeep NodeDTO
+	_ = json.Unmarshal(patchKeep.Body.Bytes(), &node2AfterKeep)
+	if node2AfterKeep.ClientTransport != "vision" {
+		t.Fatalf("expected client_transport preserved when omitted, got %+v", node2AfterKeep)
 	}
 
-	// PATCH relay-1 with target_exit_node_id: null clears back to auto.
-	patchClear := env.doReq(http.MethodPatch, "/api/v1/nodes/"+relay1IDStr, `{"target_exit_node_id":null,"client_transport":"xhttp"}`, sess)
-	if patchClear.Code != http.StatusOK {
-		t.Fatalf("patch clear target_exit_node_id failed: %d %s", patchClear.Code, patchClear.Body.String())
+	// PATCH node-2 to xhttp succeeds.
+	patchTr := env.doReq(http.MethodPatch, "/api/v1/nodes/"+node2IDStr, `{"client_transport":"xhttp"}`, sess)
+	if patchTr.Code != http.StatusOK {
+		t.Fatalf("patch client_transport failed: %d %s", patchTr.Code, patchTr.Body.String())
 	}
-	var relay1Cleared NodeDTO
-	_ = json.Unmarshal(patchClear.Body.Bytes(), &relay1Cleared)
-	if relay1Cleared.TargetExitNodeID != nil || relay1Cleared.ClientTransport != "xhttp" {
-		t.Fatalf("expected cleared target_exit_node_id and xhttp, got %+v", relay1Cleared)
-	}
-
-	// Re-bind then switch role to exit while clearing target_exit_node_id to null atomically.
-	if rec := env.doReq(http.MethodPatch, "/api/v1/nodes/"+relay1IDStr, map[string]any{
-		"target_exit_node_id": exit1.ID,
-	}, sess); rec.Code != http.StatusOK {
-		t.Fatalf("re-bind failed: %d", rec.Code)
-	}
-	patchRole := env.doReq(http.MethodPatch, "/api/v1/nodes/"+relay1IDStr, `{"role":"exit","target_exit_node_id":null}`, sess)
-	if patchRole.Code != http.StatusOK {
-		t.Fatalf("switching role with target_exit_node_id=null failed: %d %s", patchRole.Code, patchRole.Body.String())
-	}
-	var promotedExit NodeDTO
-	_ = json.Unmarshal(patchRole.Body.Bytes(), &promotedExit)
-	if promotedExit.Role != "exit" || promotedExit.TargetExitNodeID != nil {
-		t.Fatalf("expected promoted exit with nil target, got %+v", promotedExit)
+	var node2Updated NodeDTO
+	_ = json.Unmarshal(patchTr.Body.Bytes(), &node2Updated)
+	if node2Updated.ClientTransport != "xhttp" {
+		t.Fatalf("expected xhttp after patch, got %+v", node2Updated)
 	}
 
 	// Invalid client_transport on PATCH fails closed.
-	if rec := env.doReq(http.MethodPatch, "/api/v1/nodes/"+exit1IDStr, map[string]any{
+	if rec := env.doReq(http.MethodPatch, "/api/v1/nodes/"+node1IDStr, map[string]any{
 		"client_transport": "",
 	}, sess); rec.Code != http.StatusBadRequest {
 		t.Fatalf("expected 400 for empty client_transport on PATCH, got %d", rec.Code)
@@ -3500,152 +3244,11 @@ func TestSystemBackupTCPStreamingNoLeftoverStagingFiles(t *testing.T) {
 	}
 }
 
-func TestNodeDisabledExitPinningAndRealityKeyValidation(t *testing.T) {
+func TestNodeRealityKeyValidation(t *testing.T) {
 	env := newTestEnv(t)
 	sess := env.fastLogin(t)
 
-	// 1. Setup one enabled exit, one backup enabled exit, and one disabled exit.
-	createNode := func(payload map[string]any) NodeDTO {
-		t.Helper()
-		rec := env.doReq(http.MethodPost, "/api/v1/nodes", payload, sess)
-		if rec.Code != http.StatusCreated {
-			t.Fatalf("create node %v failed: %d %s", payload["name"], rec.Code, rec.Body.String())
-		}
-		var dto NodeDTO
-		if err := json.Unmarshal(rec.Body.Bytes(), &dto); err != nil {
-			t.Fatalf("decode node %v: %v", payload["name"], err)
-		}
-		return dto
-	}
-
-	exitOn := createNode(map[string]any{
-		"name":        "exit-on",
-		"role":        "exit",
-		"agent_addr":  "10.250.0.30:9223",
-		"public_ipv4": "198.51.100.30",
-		"enabled":     true,
-	})
-	exitBackup := createNode(map[string]any{
-		"name":        "exit-backup",
-		"role":        "exit",
-		"agent_addr":  "10.250.0.31:9223",
-		"public_ipv4": "198.51.100.31",
-		"enabled":     true,
-	})
-	exitOff := createNode(map[string]any{
-		"name":        "exit-off",
-		"role":        "exit",
-		"agent_addr":  "10.250.0.32:9223",
-		"public_ipv4": "198.51.100.32",
-		"enabled":     false,
-	})
-
-	// Creating an enabled relay pinned to a disabled exit fails closed with 400.
-	rec := env.doReq(http.MethodPost, "/api/v1/nodes", map[string]any{
-		"name":                "relay-bad-disabled-exit",
-		"role":                "relay",
-		"agent_addr":          "10.250.0.40:9223",
-		"public_ipv4":         "203.0.113.40",
-		"target_exit_node_id": exitOff.ID,
-		"enabled":             true,
-	}, sess)
-	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "target_exit_node_id references a disabled exit node") {
-		t.Fatalf("expected 400 for enabled relay targeting disabled exit, got %d %s", rec.Code, rec.Body.String())
-	}
-
-	// Creating a disabled relay referencing a disabled exit succeeds, but enabling it fails with 400.
-	relayOff := createNode(map[string]any{
-		"name":                "relay-off",
-		"role":                "relay",
-		"agent_addr":          "10.250.0.41:9223",
-		"public_ipv4":         "203.0.113.41",
-		"target_exit_node_id": exitOff.ID,
-		"enabled":             false,
-	})
-	rec = env.doReq(http.MethodPatch, "/api/v1/nodes/"+strconv.FormatInt(relayOff.ID, 10), map[string]any{
-		"enabled": true,
-	}, sess)
-	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "target_exit_node_id references a disabled exit node") {
-		t.Fatalf("expected 400 when enabling relay targeting disabled exit, got %d %s", rec.Code, rec.Body.String())
-	}
-
-	// Create two enabled relays pinned to exit-on.
-	relayPinA := createNode(map[string]any{
-		"name":                "relay-pin-a",
-		"role":                "relay",
-		"agent_addr":          "10.250.0.42:9223",
-		"public_ipv4":         "203.0.113.42",
-		"target_exit_node_id": exitOn.ID,
-		"enabled":             true,
-	})
-	relayPinB := createNode(map[string]any{
-		"name":                "relay-pin-b",
-		"role":                "relay",
-		"agent_addr":          "10.250.0.43:9223",
-		"public_ipv4":         "203.0.113.43",
-		"target_exit_node_id": exitOn.ID,
-		"enabled":             true,
-	})
-
-	// Repointing an enabled relay to a disabled exit fails closed with 400.
-	rec = env.doReq(http.MethodPatch, "/api/v1/nodes/"+strconv.FormatInt(relayPinA.ID, 10), map[string]any{
-		"target_exit_node_id": exitOff.ID,
-	}, sess)
-	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "target_exit_node_id references a disabled exit node") {
-		t.Fatalf("expected 400 repointing enabled relay to disabled exit, got %d %s", rec.Code, rec.Body.String())
-	}
-
-	// Disabling exit-on while enabled relays pin it fails with 409 naming both relays.
-	exitOnIDStr := strconv.FormatInt(exitOn.ID, 10)
-	rec = env.doReq(http.MethodPatch, "/api/v1/nodes/"+exitOnIDStr, map[string]any{
-		"enabled": false,
-	}, sess)
-	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "relay-pin-a") || !strings.Contains(rec.Body.String(), "relay-pin-b") {
-		t.Fatalf("expected 409 naming relay-pin-a and relay-pin-b when disabling pinned exit, got %d %s", rec.Code, rec.Body.String())
-	}
-
-	// Switching exit-on role to relay while enabled relays pin it also fails with 409 naming them.
-	rec = env.doReq(http.MethodPatch, "/api/v1/nodes/"+exitOnIDStr, map[string]any{
-		"role": "relay",
-	}, sess)
-	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "relay-pin-a") || !strings.Contains(rec.Body.String(), "relay-pin-b") {
-		t.Fatalf("expected 409 naming pinning relays when changing pinned exit role, got %d %s", rec.Code, rec.Body.String())
-	}
-
-	// Disable relay-pin-a and repoint relay-pin-b to exit-backup; disabling exit-on must now succeed (200).
-	if r := env.doReq(http.MethodPatch, "/api/v1/nodes/"+strconv.FormatInt(relayPinA.ID, 10), map[string]any{
-		"enabled": false,
-	}, sess); r.Code != http.StatusOK {
-		t.Fatalf("disable relay-pin-a failed: %d %s", r.Code, r.Body.String())
-	}
-	if r := env.doReq(http.MethodPatch, "/api/v1/nodes/"+strconv.FormatInt(relayPinB.ID, 10), map[string]any{
-		"target_exit_node_id": exitBackup.ID,
-	}, sess); r.Code != http.StatusOK {
-		t.Fatalf("repoint relay-pin-b failed: %d %s", r.Code, r.Body.String())
-	}
-	rec = env.doReq(http.MethodPatch, "/api/v1/nodes/"+exitOnIDStr, map[string]any{
-		"enabled": false,
-	}, sess)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("expected 200 disabling exit-on after unpinning/disabling relays, got %d %s", rec.Code, rec.Body.String())
-	}
-	var disabledExit NodeDTO
-	_ = json.Unmarshal(rec.Body.Bytes(), &disabledExit)
-	if disabledExit.Enabled {
-		t.Fatalf("expected exit-on enabled=false, got %+v", disabledExit)
-	}
-
-	// Also verify clearing target_exit_node_id to null allows disabling exit-backup.
-	if r := env.doReq(http.MethodPatch, "/api/v1/nodes/"+strconv.FormatInt(relayPinB.ID, 10), `{"target_exit_node_id":null}`, sess); r.Code != http.StatusOK {
-		t.Fatalf("clear relay-pin-b target_exit_node_id failed: %d %s", r.Code, r.Body.String())
-	}
-	if r := env.doReq(http.MethodPatch, "/api/v1/nodes/"+strconv.FormatInt(exitBackup.ID, 10), map[string]any{
-		"enabled": false,
-	}, sess); r.Code != http.StatusOK {
-		t.Fatalf("expected 200 disabling exit-backup after clearing relay pin, got %d %s", r.Code, r.Body.String())
-	}
-
-	// 2. REALITY private/public key trimming, validation, mismatch rejection, and auto-derivation.
+	// REALITY private/public key trimming, validation, mismatch rejection, and auto-derivation.
 	kp1, err := xray.GenerateRealityKeypair()
 	if err != nil {
 		t.Fatalf("GenerateRealityKeypair kp1: %v", err)
@@ -3663,7 +3266,6 @@ func TestNodeDisabledExitPinningAndRealityKeyValidation(t *testing.T) {
 	for _, badKey := range []string{"not-valid-key", "AAAA====", strings.Repeat("a", 42), strings.Repeat("a", 44)} {
 		r := env.doReq(http.MethodPost, "/api/v1/nodes", map[string]any{
 			"name":                "bad-key-node",
-			"role":                "exit",
 			"agent_addr":          "10.250.0.50:9223",
 			"reality_private_key": badKey,
 		}, sess)
@@ -3673,9 +3275,8 @@ func TestNodeDisabledExitPinningAndRealityKeyValidation(t *testing.T) {
 	}
 
 	// Mismatched reality_public_key rejected on POST -> 400.
-	rec = env.doReq(http.MethodPost, "/api/v1/nodes", map[string]any{
+	rec := env.doReq(http.MethodPost, "/api/v1/nodes", map[string]any{
 		"name":                "mismatch-key-node",
-		"role":                "exit",
 		"agent_addr":          "10.250.0.51:9223",
 		"reality_private_key": kp1.PrivateKey,
 		"reality_public_key":  kp2.PublicKey,
@@ -3686,8 +3287,7 @@ func TestNodeDisabledExitPinningAndRealityKeyValidation(t *testing.T) {
 
 	// POST with whitespace-padded reality_private_key and omitted reality_public_key auto-derives pubkey & stores trimmed privkey.
 	rec = env.doReq(http.MethodPost, "/api/v1/nodes", map[string]any{
-		"name":                "autoderive-exit",
-		"role":                "exit",
+		"name":                "autoderive-node",
 		"agent_addr":          "10.250.0.52:9223",
 		"public_ipv4":         "198.51.100.52",
 		"reality_private_key": "  " + kp1.PrivateKey + "\n",
@@ -3771,13 +3371,12 @@ func TestNodeDisabledExitPinningAndRealityKeyValidation(t *testing.T) {
 	}
 }
 
-func TestWaveEThreeEntityAdminsSlotsProvidersAndSettings(t *testing.T) {
+func TestWaveEThreeEntityAdminsGatewaysProvidersAndSettings(t *testing.T) {
 	tplHTML := "<!DOCTYPE html><html><head><title>{{.Title}}</title></head><body>{{if .IsActive}}{{.SubscriptionURL}}{{else}}{{.InactiveNotice}}{{end}}</body></html>"
 	env := newTestEnv(t, func(cfg *Config) {
 		cfg.SubPageTemplateHTML = tplHTML
 	})
 	sess := env.fastLogin(t)
-	ctx := context.Background()
 
 	// 1. User + multiple subscriptions + disabled parent blocks SubscriptionPreview & summary counts.
 	uRec := env.doReq(http.MethodPost, "/api/v1/users", map[string]any{
@@ -3800,10 +3399,8 @@ func TestWaveEThreeEntityAdminsSlotsProvidersAndSettings(t *testing.T) {
 	assert.Equal(t, "multi-owner/Phone", sub1.XrayEmail)
 
 	s2Rec := env.doReq(http.MethodPost, "/api/v1/subscriptions", map[string]any{
-		"user_id":       owner.ID,
-		"name":          "Laptop",
-		"assigned_slot": 1,
-		"allow_direct":  false,
+		"user_id": owner.ID,
+		"name":    "Laptop",
 	}, sess)
 	require.Equal(t, http.StatusCreated, s2Rec.Code)
 	var sub2 SubscriptionDTO
@@ -3827,19 +3424,8 @@ func TestWaveEThreeEntityAdminsSlotsProvidersAndSettings(t *testing.T) {
 	assert.Equal(t, 2, sum.TotalSubscriptions)
 	assert.Equal(t, 2, sum.ActiveSubscriptions)
 
-	// 2. PATCH /api/v1/slots/{slot} updates slot label (including slot 0) and rejects invalid/missing slot.
-	require.NoError(t, env.st.UpsertEgressSlot(ctx, &store.EgressSlot{
-		Slot:        0,
-		Mode:        "direct",
-		TransitUUID: "11111111-2222-4333-8444-555555555555",
-		Label:       "Direct",
-	}))
-	slotRec := env.doReq(http.MethodPatch, "/api/v1/slots/0", map[string]any{"label": "Primary Direct"}, sess)
-	require.Equal(t, http.StatusOK, slotRec.Code)
-	var slotDTO SlotDTO
-	require.NoError(t, json.Unmarshal(slotRec.Body.Bytes(), &slotDTO))
-	assert.Equal(t, "Primary Direct", slotDTO.Label)
-	require.Equal(t, http.StatusNotFound, env.doReq(http.MethodPatch, "/api/v1/slots/99", map[string]any{"label": "Missing"}, sess).Code)
+	// 2. PATCH /api/v1/gateways/{id} rejects missing gateway with 404.
+	require.Equal(t, http.StatusNotFound, env.doReq(http.MethodPatch, "/api/v1/gateways/99999", map[string]any{"name": "Missing"}, sess).Code)
 
 	// 3. ProviderDTO.category and GET /api/v1/providers?category=vm|dns.
 	require.Equal(t, http.StatusCreated, env.doReq(http.MethodPost, "/api/v1/providers", map[string]any{
@@ -3947,8 +3533,6 @@ func TestWaveEThreeEntityAdminsSlotsProvidersAndSettings(t *testing.T) {
 			"profile_update_hours": 12,
 			"sub_base_url":         "https://198.51.100.10",
 			"sub_prefix":           badPrefix,
-			"default_relay_label":  "Relay",
-			"default_exit_label":   "Exit",
 		}, sess).Code, "expected 400 for sub_prefix=%q", badPrefix)
 	}
 	for _, badBaseURL := range []string{
@@ -3965,8 +3549,6 @@ func TestWaveEThreeEntityAdminsSlotsProvidersAndSettings(t *testing.T) {
 			"profile_update_hours": 12,
 			"sub_base_url":         badBaseURL,
 			"sub_prefix":           "/s",
-			"default_relay_label":  "Relay",
-			"default_exit_label":   "Exit",
 		}, sess).Code, "expected 400 for sub_base_url=%q", badBaseURL)
 	}
 
@@ -3975,8 +3557,6 @@ func TestWaveEThreeEntityAdminsSlotsProvidersAndSettings(t *testing.T) {
 		"profile_update_hours": 6,
 		"sub_base_url":         "https://198.51.100.10",
 		"sub_prefix":           "/join",
-		"default_relay_label":  "R",
-		"default_exit_label":   "E",
 	}, sess)
 	require.Equal(t, http.StatusOK, genPut.Code)
 	require.NoError(t, json.Unmarshal(genPut.Body.Bytes(), &genDTO))
@@ -4069,8 +3649,6 @@ func TestWaveEThreeEntityAdminsSlotsProvidersAndSettings(t *testing.T) {
 		"profile_update_hours": 12,
 		"sub_base_url":         "",
 		"sub_prefix":           "/join",
-		"default_relay_label":  "R",
-		"default_exit_label":   "E",
 	}, sess)
 	require.Equal(t, http.StatusOK, clearGenRec.Code)
 	require.NoError(t, json.Unmarshal(clearGenRec.Body.Bytes(), &genDTO))
@@ -4086,7 +3664,6 @@ func TestWaveEThreeEntityAdminsSlotsProvidersAndSettings(t *testing.T) {
 	for _, badDomain := range []string{"198.51.100.10", "https://relay.example.com", "relay.example.com:443", "localhost", "\r\nrelay.example.com", "relay.example.com\t"} {
 		badCreate := env.doReq(http.MethodPost, "/api/v1/nodes", map[string]any{
 			"name":          "bad-domain-node",
-			"role":          "relay",
 			"agent_addr":    "10.250.0.50:9223",
 			"public_ipv4":   "198.51.100.50",
 			"public_domain": badDomain,
@@ -4096,7 +3673,6 @@ func TestWaveEThreeEntityAdminsSlotsProvidersAndSettings(t *testing.T) {
 	}
 	goodNodeRec := env.doReq(http.MethodPost, "/api/v1/nodes", map[string]any{
 		"name":          "domain-valid-node",
-		"role":          "relay",
 		"agent_addr":    "10.250.0.51:9223",
 		"public_ipv4":   "198.51.100.51",
 		"public_domain": "Relay.Example.COM",
@@ -4118,8 +3694,6 @@ func TestWaveEThreeEntityAdminsSlotsProvidersAndSettings(t *testing.T) {
 		"profile_update_hours": 12,
 		"sub_base_url":         "https://sub.example.com:8443/",
 		"sub_prefix":           "/join",
-		"default_relay_label":  "R",
-		"default_exit_label":   "E",
 	}, sess)
 	require.Equal(t, http.StatusOK, validSubBaseRec.Code)
 	require.NoError(t, json.Unmarshal(validSubBaseRec.Body.Bytes(), &genDTO))
@@ -4233,20 +3807,6 @@ func TestUTF8RuneCountValidationBoundaries(t *testing.T) {
 	require.Equal(t, http.StatusOK, gwPatch.Code, gwPatch.Body.String())
 	require.NoError(t, json.Unmarshal(gwPatch.Body.Bytes(), &gwDTO))
 	assert.Equal(t, cjk(128), gwDTO.Name)
-
-	// 2. Upstream create (fallback): MaxNameRunes = 128.
-	assert.Equal(t, http.StatusBadRequest, env.doReq(http.MethodPost, "/api/v1/slots/1/upstreams", map[string]any{
-		"name":       cyrillic(129),
-		"raw_config": rawVLESS,
-	}, sess).Code)
-	upCreate := env.doReq(http.MethodPost, "/api/v1/slots/1/upstreams", map[string]any{
-		"name":       cyrillic(128),
-		"raw_config": rawVLESS,
-	}, sess)
-	require.Equal(t, http.StatusCreated, upCreate.Code, upCreate.Body.String())
-	var upDTO UpstreamDTO
-	require.NoError(t, json.Unmarshal(upCreate.Body.Bytes(), &upDTO))
-	assert.Equal(t, cyrillic(128), upDTO.Name)
 
 	// 3. Alert rule create & patch: 128 runes.
 	assert.Equal(t, http.StatusBadRequest, env.doReq(http.MethodPost, "/api/v1/alerts/rules", map[string]any{
@@ -4375,14 +3935,12 @@ func TestUTF8RuneCountValidationBoundaries(t *testing.T) {
 	// 5. Node create & patch: host_label_base (64 runes).
 	assert.Equal(t, http.StatusBadRequest, env.doReq(http.MethodPost, "/api/v1/nodes", map[string]any{
 		"name":            "utf8-bad-node",
-		"role":            "node",
 		"agent_addr":      "10.250.0.15:9223",
 		"public_ipv4":     "198.51.100.15",
 		"host_label_base": cyrillic(65),
 	}, sess).Code)
 	nodeCreate := env.doReq(http.MethodPost, "/api/v1/nodes", map[string]any{
 		"name":            "utf8-good-node",
-		"role":            "node",
 		"agent_addr":      "10.250.0.16:9223",
 		"public_ipv4":     "198.51.100.16",
 		"host_label_base": cyrillic(64),

@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -23,8 +22,6 @@ type createSubscriptionRequest struct {
 	TrafficLimitBytes    int64        `json:"traffic_limit_bytes"`
 	TrafficResetStrategy string       `json:"traffic_reset_strategy"`
 	ExpireAt             OptionalTime `json:"expire_at"`
-	AssignedSlot         int          `json:"assigned_slot"`
-	AllowDirect          *bool        `json:"allow_direct"`
 	ChainIDs             []int64      `json:"chain_ids"`
 	Note                 string       `json:"note"`
 }
@@ -35,8 +32,6 @@ type patchSubscriptionRequest struct {
 	TrafficLimitBytes    *int64       `json:"traffic_limit_bytes"`
 	TrafficResetStrategy *string      `json:"traffic_reset_strategy"`
 	ExpireAt             OptionalTime `json:"expire_at"`
-	AssignedSlot         *int         `json:"assigned_slot"`
-	AllowDirect          *bool        `json:"allow_direct"`
 	ChainIDs             *[]int64     `json:"chain_ids"`
 	Note                 *string      `json:"note"`
 	ResetTraffic         bool         `json:"reset_traffic"`
@@ -91,13 +86,6 @@ func parseSubscriptionListFilter(r *http.Request) (store.SubscriptionFilter, err
 		}
 		filter.Status = status
 	}
-	if rawSlot := strings.TrimSpace(r.URL.Query().Get("slot")); rawSlot != "" {
-		slot, err := parseSlotParam(rawSlot)
-		if err != nil {
-			return store.SubscriptionFilter{}, errors.New("invalid slot filter")
-		}
-		filter.AssignedSlot = &slot
-	}
 	return filter, nil
 }
 
@@ -125,8 +113,6 @@ func (s *Server) handleCreateSubscription(w http.ResponseWriter, r *http.Request
 		TrafficLimitBytes:    req.TrafficLimitBytes,
 		TrafficResetStrategy: req.TrafficResetStrategy,
 		ExpireAt:             req.ExpireAt,
-		AssignedSlot:         req.AssignedSlot,
-		AllowDirect:          req.AllowDirect,
 		Note:                 req.Note,
 	})
 	if err != nil {
@@ -160,9 +146,6 @@ func (s *Server) handleCreateSubscription(w http.ResponseWriter, r *http.Request
 			writeStoreError(w, err, "subscription not found", "")
 			return
 		}
-	} else if _, err := s.syncLegacySubscriptionChains(ctx, subSpec); err != nil {
-		writeStoreError(w, err, "subscription not found", "")
-		return
 	}
 
 	created, err := s.store.GetSubscriptionByID(ctx, subSpec.ID)
@@ -325,14 +308,6 @@ func (s *Server) updateSubscriptionBindingsOnPatch(
 		}
 		return changed, true
 	}
-	if req.AssignedSlot != nil || req.AllowDirect != nil {
-		changed, err := s.syncLegacySubscriptionChains(ctx, subRec)
-		if err != nil {
-			writeStoreError(w, err, "subscription not found", "")
-			return false, false
-		}
-		return changed, true
-	}
 	return false, true
 }
 
@@ -351,13 +326,6 @@ func applyPatchSubscriptionFields(subRec *store.Subscription, req patchSubscript
 		}
 		subRec.Status = st
 	}
-	if req.AssignedSlot != nil {
-		if *req.AssignedSlot < 0 {
-			return errors.New("assigned_slot must be >= 0")
-		}
-		subRec.AssignedSlot = *req.AssignedSlot
-	}
-	applyPtrValue(&subRec.AllowDirect, req.AllowDirect)
 	if req.Note != nil {
 		note, err := validateOptionalText(*req.Note, 512, "note")
 		if err != nil {
@@ -519,9 +487,7 @@ func subscriptionPatchAffectsLiveSync(prev store.Subscription, cur *store.Subscr
 	if wasEffective != isEffective {
 		return true
 	}
-	return isEffective && (prev.AssignedSlot != cur.AssignedSlot ||
-		prev.VLESSUUID != cur.VLESSUUID ||
-		prev.AllowDirect != cur.AllowDirect ||
+	return isEffective && (prev.VLESSUUID != cur.VLESSUUID ||
 		prev.XrayEmail != cur.XrayEmail)
 }
 
@@ -540,12 +506,10 @@ func reevaluateSubscriptionQuotaStatus(s *store.Subscription, now time.Time) str
 
 func subscriptionAuditMeta(s *store.Subscription) map[string]any {
 	return map[string]any{
-		"user_id":       s.UserID,
-		"name":          s.Name,
-		"xray_email":    s.XrayEmail,
-		"status":        s.Status,
-		"assigned_slot": s.AssignedSlot,
-		"allow_direct":  s.AllowDirect,
+		"user_id":    s.UserID,
+		"name":       s.Name,
+		"xray_email": s.XrayEmail,
+		"status":     s.Status,
 	}
 }
 
@@ -587,43 +551,6 @@ func (s *Server) applyExplicitSubscriptionChains(ctx context.Context, sub *store
 }
 
 func (s *Server) syncExplicitSubscriptionChains(ctx context.Context, sub *store.Subscription, orderedIDs []int64, chainByID map[int64]store.Chain) (bool, error) {
-	existing, err := s.store.ListSubscriptionChains(ctx, sub.ID)
-	if err != nil {
-		return false, err
-	}
-	next, err := allocateSubscriptionChainBindings(sub, orderedIDs, chainByID, existing)
-	if err != nil {
-		return false, err
-	}
-	if subscriptionBindingsEqual(existing, next) {
-		return false, nil
-	}
-	if err := s.store.SetSubscriptionChains(ctx, sub.ID, next); err != nil {
-		return false, err
-	}
-	return true, nil
-}
-
-func (s *Server) syncLegacySubscriptionChains(ctx context.Context, sub *store.Subscription) (bool, error) {
-	chains, err := s.store.ListChains(ctx)
-	if err != nil {
-		return false, err
-	}
-	if len(chains) == 0 {
-		return false, nil
-	}
-	chainByID := make(map[int64]store.Chain, len(chains))
-	var orderedIDs []int64
-	for _, c := range chains {
-		chainByID[c.ID] = c
-		matchSlot := c.LegacySlot != nil && *c.LegacySlot == sub.AssignedSlot
-		matchDirect := sub.AllowDirect && c.LegacySlot == nil && len(c.Hops) == 1
-		if matchSlot || matchDirect {
-			orderedIDs = append(orderedIDs, c.ID)
-		}
-	}
-	sort.Slice(orderedIDs, func(i, j int) bool { return orderedIDs[i] < orderedIDs[j] })
-
 	existing, err := s.store.ListSubscriptionChains(ctx, sub.ID)
 	if err != nil {
 		return false, err

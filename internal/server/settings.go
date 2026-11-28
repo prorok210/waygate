@@ -43,14 +43,12 @@ func (c TelegramRuntimeConfig) String() string {
 		c.Enabled, len(c.AllowedChatIDs), c.APIBaseURL)
 }
 
-// UpdateGeneralSettingsRequest updates runtime profile, subscription URL, and node label defaults.
+// UpdateGeneralSettingsRequest updates runtime profile and subscription URL defaults.
 type UpdateGeneralSettingsRequest struct {
 	ProfileTitle       string `json:"profile_title"`
 	ProfileUpdateHours int    `json:"profile_update_hours"`
 	SubBaseURL         string `json:"sub_base_url"`
 	SubPrefix          string `json:"sub_prefix"`
-	DefaultRelayLabel  string `json:"default_relay_label"`
-	DefaultExitLabel   string `json:"default_exit_label"`
 }
 
 // UpdateTelegramSettingsRequest updates runtime Telegram notification and bot settings.
@@ -79,8 +77,6 @@ type persistedGeneralSettings struct {
 	ProfileUpdateHours int    `json:"profile_update_hours"`
 	SubBaseURL         string `json:"sub_base_url"`
 	SubPrefix          string `json:"sub_prefix"`
-	DefaultRelayLabel  string `json:"default_relay_label"`
-	DefaultExitLabel   string `json:"default_exit_label"`
 }
 
 type persistedTelegramSettings struct {
@@ -139,12 +135,6 @@ func normalizeGeneralDefaults(in clustersync.GeneralSettings) clustersync.Genera
 	if out.ProfileUpdateHours <= 0 {
 		out.ProfileUpdateHours = config.DefaultProfileUpdateHours
 	}
-	if strings.TrimSpace(out.DefaultRelayLabel) == "" {
-		out.DefaultRelayLabel = config.DefaultRelayLabel
-	}
-	if strings.TrimSpace(out.DefaultExitLabel) == "" {
-		out.DefaultExitLabel = config.DefaultExitLabel
-	}
 	if normBase, err := clustersync.NormalizeSubBaseURL(out.SubBaseURL); err == nil {
 		out.SubBaseURL = normBase
 	}
@@ -198,8 +188,6 @@ func (m *RuntimeSettingsManager) loadPersistedGeneral(ctx context.Context) error
 		ProfileUpdateHours: saved.ProfileUpdateHours,
 		SubBaseURL:         saved.SubBaseURL,
 		SubPrefix:          subPrefix,
-		DefaultRelayLabel:  saved.DefaultRelayLabel,
-		DefaultExitLabel:   saved.DefaultExitLabel,
 	}
 	return nil
 }
@@ -271,13 +259,6 @@ func (m *RuntimeSettingsManager) CurrentGeneralSettings() clustersync.GeneralSet
 	return m.general
 }
 
-// CurrentDefaultLabels returns live relay and exit display label defaults.
-func (m *RuntimeSettingsManager) CurrentDefaultLabels() (string, string) {
-	m.mu.RLock()
-	defer m.mu.RUnlock()
-	return m.general.DefaultRelayLabel, m.general.DefaultExitLabel
-}
-
 // CurrentTelegramConfig returns a copy of the active decrypted Telegram configuration.
 func (m *RuntimeSettingsManager) CurrentTelegramConfig() TelegramRuntimeConfig {
 	m.mu.RLock()
@@ -343,8 +324,6 @@ func (m *RuntimeSettingsManager) UpdateGeneralSettings(ctx context.Context, req 
 		ProfileUpdateHours: validated.ProfileUpdateHours,
 		SubBaseURL:         validated.SubBaseURL,
 		SubPrefix:          validated.SubPrefix,
-		DefaultRelayLabel:  validated.DefaultRelayLabel,
-		DefaultExitLabel:   validated.DefaultExitLabel,
 	})
 	if err != nil {
 		return GeneralSettingsDTO{}, err
@@ -391,21 +370,11 @@ func validateGeneralSettingsRequest(req UpdateGeneralSettingsRequest) (clustersy
 	if err != nil {
 		return clustersync.GeneralSettings{}, err
 	}
-	relayLabel, err := validateSettingsText("default_relay_label", req.DefaultRelayLabel, 64)
-	if err != nil {
-		return clustersync.GeneralSettings{}, err
-	}
-	exitLabel, err := validateSettingsText("default_exit_label", req.DefaultExitLabel, 64)
-	if err != nil {
-		return clustersync.GeneralSettings{}, err
-	}
 	return clustersync.GeneralSettings{
 		ProfileTitle:       title,
 		ProfileUpdateHours: req.ProfileUpdateHours,
 		SubBaseURL:         baseURL,
 		SubPrefix:          prefix,
-		DefaultRelayLabel:  relayLabel,
-		DefaultExitLabel:   exitLabel,
 	}, nil
 }
 
@@ -433,8 +402,6 @@ func generalToDTO(gs clustersync.GeneralSettings) GeneralSettingsDTO {
 		SubBaseURL:            gs.SubBaseURL,
 		SubBaseURLPlaceholder: IsPlaceholderSubBaseURL(gs.SubBaseURL),
 		SubPrefix:             gs.SubPrefix,
-		DefaultRelayLabel:     gs.DefaultRelayLabel,
-		DefaultExitLabel:      gs.DefaultExitLabel,
 	}
 }
 

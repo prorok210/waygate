@@ -35,7 +35,7 @@ tags:
   - name: Auth
     description: Admin authentication, TOTP 2FA, session management, and password rotation.
   - name: Nodes
-    description: Cluster relay/exit node inventory, REALITY keygen, sync, and Xray restart.
+    description: Cluster node inventory, REALITY keygen, sync, and Xray restart.
   - name: Users
     description: VPN user accounts (owners) and per-user subscription summaries.
   - name: Subscriptions
@@ -44,8 +44,6 @@ tags:
     description: Node health summary and aggregated time-series metrics.
   - name: Alerts
     description: Threshold alert rules and firing/resolved alert events.
-  - name: Slots & Upstreams
-    description: Egress slots, slot labels, candidate upstreams, isolated exit probes, apply, and rollback.
   - name: Gateways
     description: Standalone external proxy gateways (`vless`, `vmess`, `trojan`, `shadowsocks`, `socks`, `http`, `wireguard`) with isolated node probing.
   - name: Chains
@@ -469,12 +467,6 @@ paths:
       security:
         - sessionCookie: []
       parameters:
-        - name: role
-          in: query
-          required: false
-          description: Filter nodes by role (`node`, `exit`, or `relay`).
-          schema:
-            $ref: "#/components/schemas/NodeRole"
         - name: enabled
           in: query
           required: false
@@ -568,10 +560,9 @@ paths:
       operationId: updateNode
       summary: Partially update a cluster node
       description: |
-        Partially updates node fields. Passing `"target_exit_node_id": null` clears an explicit relay exit binding.
-        Disabling or changing the role of an exit node pinned by enabled relays fails closed with `409 conflict`.
+        Partially updates node fields.
         Disabling a node or clearing/removing required `public_ipv4`, `public_ipv6`, or `wg_ip` addresses needed by
-        enabled chains also fails closed with `409 conflict`.
+        enabled chains fails closed with `409 conflict`.
       security:
         - sessionCookie: []
           csrfHeader: []
@@ -910,13 +901,6 @@ paths:
           description: Filter subscriptions by status (`active`, `disabled`, `expired`, `limited`).
           schema:
             $ref: "#/components/schemas/SubscriptionStatus"
-        - name: slot
-          in: query
-          required: false
-          description: Filter subscriptions by assigned egress slot (`>= 0`).
-          schema:
-            type: integer
-            minimum: 0
       responses:
         "200":
           description: VPN subscriptions list.
@@ -1001,7 +985,7 @@ paths:
       operationId: updateSubscription
       summary: Partially update a VPN subscription
       description: |
-        Updates subscription profile fields, routing slot, or quota. Setting `"expire_at": null` clears expiry.
+        Updates subscription profile fields, chain bindings, or quota. Setting `"expire_at": null` clears expiry.
         Modifying `traffic_limit_bytes`, `expire_at`, or `reset_traffic` on a non-disabled subscription
         synchronously re-evaluates effective status (`active` | `expired` | `limited`).
       security:
@@ -1344,276 +1328,6 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "500":
           $ref: "#/components/responses/InternalError"
-
-  /api/v1/slots:
-    get:
-      tags: [Slots & Upstreams]
-      operationId: listSlots
-      summary: List egress slots with candidate upstreams and history
-      security:
-        - sessionCookie: []
-      responses:
-        "200":
-          description: Egress slots list.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/SlotListResponse"
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-        "500":
-          $ref: "#/components/responses/InternalError"
-
-  /api/v1/slots/{slot}:
-    patch:
-      tags: [Slots & Upstreams]
-      operationId: updateSlotLabel
-      summary: Update an egress slot label
-      security:
-        - sessionCookie: []
-          csrfHeader: []
-      parameters:
-        - name: slot
-          in: path
-          required: true
-          description: Egress slot number (`>= 0`).
-          schema:
-            type: integer
-            minimum: 0
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/PatchSlotRequest"
-      responses:
-        "200":
-          description: Egress slot updated.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/SlotDTO"
-        "400":
-          $ref: "#/components/responses/BadRequest"
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-        "403":
-          $ref: "#/components/responses/Forbidden"
-        "404":
-          $ref: "#/components/responses/NotFound"
-        "413":
-          $ref: "#/components/responses/PayloadTooLarge"
-        "500":
-          $ref: "#/components/responses/InternalError"
-
-  /api/v1/slots/{slot}/upstreams:
-    post:
-      tags: [Slots & Upstreams]
-      operationId: createSlotUpstream
-      summary: Add an upstream candidate to an egress slot
-      description: Parses, validates fail-closed (blocking private/loopback/cluster IPs), and stores encrypted upstream config for `slot >= 1`.
-      security:
-        - sessionCookie: []
-          csrfHeader: []
-      parameters:
-        - $ref: "#/components/parameters/SlotIndex"
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/CreateUpstreamRequest"
-      responses:
-        "201":
-          description: Upstream candidate created (secret-free metadata only).
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/UpstreamDTO"
-        "400":
-          $ref: "#/components/responses/BadRequest"
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-        "403":
-          $ref: "#/components/responses/Forbidden"
-        "404":
-          $ref: "#/components/responses/NotFound"
-        "409":
-          $ref: "#/components/responses/Conflict"
-        "413":
-          $ref: "#/components/responses/PayloadTooLarge"
-        "500":
-          $ref: "#/components/responses/InternalError"
-        "502":
-          $ref: "#/components/responses/BadGateway"
-        "503":
-          $ref: "#/components/responses/ServiceUnavailable"
-
-  /api/v1/slots/{slot}/upstreams/{id}:
-    delete:
-      tags: [Slots & Upstreams]
-      operationId: deleteSlotUpstream
-      summary: Delete an inactive upstream candidate
-      description: Deletes an upstream from `slot >= 1`. Returns `409 conflict` if the upstream is currently active.
-      security:
-        - sessionCookie: []
-          csrfHeader: []
-      parameters:
-        - $ref: "#/components/parameters/SlotIndex"
-        - $ref: "#/components/parameters/UpstreamId"
-      responses:
-        "200":
-          description: Upstream deleted.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/OKResponse"
-        "400":
-          $ref: "#/components/responses/BadRequest"
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-        "403":
-          $ref: "#/components/responses/Forbidden"
-        "404":
-          $ref: "#/components/responses/NotFound"
-        "409":
-          $ref: "#/components/responses/Conflict"
-        "500":
-          $ref: "#/components/responses/InternalError"
-        "502":
-          $ref: "#/components/responses/BadGateway"
-
-  /api/v1/slots/{slot}/upstreams/{id}/probe:
-    post:
-      tags: [Slots & Upstreams]
-      operationId: probeSlotUpstream
-      summary: Run an isolated exit probe for an upstream candidate
-      description: Executes an isolated outbound connectivity probe on an exit node agent and updates cached probe metadata.
-      security:
-        - sessionCookie: []
-          csrfHeader: []
-      parameters:
-        - $ref: "#/components/parameters/SlotIndex"
-        - $ref: "#/components/parameters/UpstreamId"
-      requestBody:
-        required: false
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/ProbeUpstreamRequest"
-      responses:
-        "200":
-          description: Probe completed (check `ok` field for pass/fail outcome).
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ProbeResultDTO"
-        "400":
-          $ref: "#/components/responses/BadRequest"
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-        "403":
-          $ref: "#/components/responses/Forbidden"
-        "404":
-          $ref: "#/components/responses/NotFound"
-        "409":
-          $ref: "#/components/responses/Conflict"
-        "413":
-          $ref: "#/components/responses/PayloadTooLarge"
-        "500":
-          $ref: "#/components/responses/InternalError"
-        "502":
-          $ref: "#/components/responses/BadGateway"
-        "503":
-          $ref: "#/components/responses/ServiceUnavailable"
-
-  /api/v1/slots/{slot}/apply:
-    post:
-      tags: [Slots & Upstreams]
-      operationId: applySlot
-      summary: Apply an upstream or egress mode to a slot
-      description: |
-        Applies `mode` (`upstream`, `direct`, or `blackhole`) and optional `label` to `slot >= 1`
-        and reconciles the cluster fail-closed with automatic rollback on reconcile failure.
-        When `mode` is omitted and `upstream_id` is supplied, `mode` defaults to `upstream`.
-      security:
-        - sessionCookie: []
-          csrfHeader: []
-      parameters:
-        - $ref: "#/components/parameters/SlotIndex"
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/ApplySlotRequest"
-      responses:
-        "200":
-          description: Slot state applied and reconciled.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/SlotDTO"
-        "400":
-          $ref: "#/components/responses/BadRequest"
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-        "403":
-          $ref: "#/components/responses/Forbidden"
-        "404":
-          $ref: "#/components/responses/NotFound"
-        "409":
-          $ref: "#/components/responses/Conflict"
-        "413":
-          $ref: "#/components/responses/PayloadTooLarge"
-        "500":
-          $ref: "#/components/responses/InternalError"
-        "502":
-          $ref: "#/components/responses/BadGateway"
-        "503":
-          $ref: "#/components/responses/ServiceUnavailable"
-
-  /api/v1/slots/{slot}/rollback:
-    post:
-      tags: [Slots & Upstreams]
-      operationId: rollbackSlot
-      summary: Roll back an egress slot to its previous state
-      security:
-        - sessionCookie: []
-          csrfHeader: []
-      parameters:
-        - $ref: "#/components/parameters/SlotIndex"
-      requestBody:
-        required: false
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/EmptyObject"
-      responses:
-        "200":
-          description: Slot rolled back and reconciled.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/SlotDTO"
-        "400":
-          $ref: "#/components/responses/BadRequest"
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-        "403":
-          $ref: "#/components/responses/Forbidden"
-        "404":
-          $ref: "#/components/responses/NotFound"
-        "409":
-          $ref: "#/components/responses/Conflict"
-        "413":
-          $ref: "#/components/responses/PayloadTooLarge"
-        "500":
-          $ref: "#/components/responses/InternalError"
-        "502":
-          $ref: "#/components/responses/BadGateway"
-        "503":
-          $ref: "#/components/responses/ServiceUnavailable"
 
   /api/v1/gateways:
     get:
@@ -3001,23 +2715,6 @@ components:
         type: integer
         format: int64
         minimum: 1
-    SlotIndex:
-      name: slot
-      in: path
-      required: true
-      description: Egress slot number (`>= 1`; slot `0` is reserved for direct egress).
-      schema:
-        type: integer
-        minimum: 1
-    UpstreamId:
-      name: id
-      in: path
-      required: true
-      description: Positive numeric upstream candidate ID.
-      schema:
-        type: integer
-        format: int64
-        minimum: 1
     GatewayId:
       name: id
       in: path
@@ -3178,10 +2875,6 @@ components:
       type: string
       enum: ["1h", "6h", "24h", "7d"]
 
-    NodeRole:
-      type: string
-      enum: ["node", "exit", "relay"]
-
     TransitFamily:
       type: string
       enum: ["ipv4", "ipv6", "wg0"]
@@ -3209,10 +2902,6 @@ components:
     TrafficResetStrategy:
       type: string
       enum: ["none", "day", "week", "month"]
-
-    SlotMode:
-      type: string
-      enum: ["direct", "upstream", "blackhole"]
 
     UpstreamProtocol:
       type: string
@@ -3573,7 +3262,6 @@ components:
       required:
         - id
         - name
-        - role
         - agent_addr
         - public_ipv4
         - public_ipv6
@@ -3588,12 +3276,10 @@ components:
         - behind_sni_mux
         - direct_port
         - transit_port
-        - relay_slot_ports
         - reality_public_key
         - reality_short_id
         - host_label_base
         - client_transport
-        - target_exit_node_id
         - enabled
         - last_seen_at
         - last_xray_version
@@ -3609,8 +3295,6 @@ components:
         name:
           type: string
           example: exit-1
-        role:
-          $ref: "#/components/schemas/NodeRole"
         agent_addr:
           type: string
           description: Canonical literal loopback or RFC 1918 / ULA `ip:port` without scheme.
@@ -3665,14 +3349,6 @@ components:
           minimum: 0
           maximum: 65535
           example: 8444
-        relay_slot_ports:
-          type: object
-          description: Mapping of egress slot index (stringified integer `>= 1`) to relay TCP listen port (`1..65535`).
-          additionalProperties:
-            type: integer
-            minimum: 1
-            maximum: 65535
-          example: {}
         reality_public_key:
           type: string
           example: example-reality-public-key-placeholder
@@ -3684,12 +3360,6 @@ components:
           example: Exit
         client_transport:
           $ref: "#/components/schemas/ClientTransport"
-        target_exit_node_id:
-          type: integer
-          format: int64
-          nullable: true
-          description: Optional pinned exit node ID for relay nodes (`null` for exit nodes or automatic selection).
-          example: null
         enabled:
           type: boolean
           example: true
@@ -3735,10 +3405,6 @@ components:
           minLength: 1
           maxLength: 128
           example: exit-1
-        role:
-          allOf:
-            - $ref: "#/components/schemas/NodeRole"
-          description: Node role (defaults to `"node"` when omitted; `"exit"` and `"relay"` remain supported for legacy compat).
         agent_addr:
           type: string
           description: Canonical literal loopback (`127.0.0.0/8`, `::1`) or RFC 1918 / ULA (`fc00::/7`) `ip:port`.
@@ -3796,15 +3462,6 @@ components:
           maximum: 65535
           description: Inter-node transit listen port (defaults to `8444`).
           example: 8444
-        relay_slot_ports:
-          type: object
-          description: Mapping of egress slot index (`>= 1`) to relay TCP listen port (`1..65535`).
-          additionalProperties:
-            type: integer
-            minimum: 1
-            maximum: 65535
-          example:
-            "1": 8445
         reality_private_key:
           type: string
           description: 43-character raw base64url X25519 private key (encrypted at rest, never returned).
@@ -3822,12 +3479,6 @@ components:
           example: Exit
         client_transport:
           $ref: "#/components/schemas/ClientTransport"
-        target_exit_node_id:
-          type: integer
-          format: int64
-          nullable: true
-          description: Optional exit node ID for `relay` nodes (`null` for automatic exit selection).
-          example: null
         enabled:
           type: boolean
           example: true
@@ -3840,8 +3491,6 @@ components:
           type: string
           minLength: 1
           maxLength: 128
-        role:
-          $ref: "#/components/schemas/NodeRole"
         agent_addr:
           type: string
         public_ipv4:
@@ -3883,12 +3532,6 @@ components:
           minimum: 0
           maximum: 65535
           description: Inter-node transit listen port (default `8444`).
-        relay_slot_ports:
-          type: object
-          additionalProperties:
-            type: integer
-            minimum: 1
-            maximum: 65535
         reality_private_key:
           type: string
         reality_public_key:
@@ -3901,11 +3544,6 @@ components:
           maxLength: 64
         client_transport:
           $ref: "#/components/schemas/ClientTransport"
-        target_exit_node_id:
-          type: integer
-          format: int64
-          nullable: true
-          description: Set to a positive exit node ID on relay nodes, or explicit `null` to clear binding.
         enabled:
           type: boolean
 
@@ -4040,8 +3678,6 @@ components:
         - traffic_reset_strategy
         - last_reset_at
         - expire_at
-        - assigned_slot
-        - allow_direct
         - chain_ids
         - chains
         - note
@@ -4103,13 +3739,6 @@ components:
           format: date-time
           nullable: true
           example: "2027-01-01T00:00:00Z"
-        assigned_slot:
-          type: integer
-          minimum: 0
-          example: 0
-        allow_direct:
-          type: boolean
-          example: true
         chain_ids:
           type: array
           description: Bound routing chain IDs ordered by chain ID.
@@ -4185,13 +3814,6 @@ components:
           format: date-time
           nullable: true
           example: "2027-01-01T00:00:00Z"
-        assigned_slot:
-          type: integer
-          minimum: 0
-          example: 0
-        allow_direct:
-          type: boolean
-          example: true
         chain_ids:
           type: array
           description: Optional explicit routing chain IDs.
@@ -4282,13 +3904,6 @@ components:
           format: date-time
           nullable: true
           example: "2027-01-01T00:00:00Z"
-        assigned_slot:
-          type: integer
-          minimum: 0
-          example: 0
-        allow_direct:
-          type: boolean
-          example: true
         chain_ids:
           type: array
           description: Optional explicit routing chain IDs.
@@ -4322,11 +3937,6 @@ components:
           format: date-time
           nullable: true
           description: Explicit `null` clears expiration.
-        assigned_slot:
-          type: integer
-          minimum: 0
-        allow_direct:
-          type: boolean
         chain_ids:
           type: array
           description: Replaces explicit routing chain bindings when provided (`[]` unbinds all chains).
@@ -4382,7 +3992,6 @@ components:
       required:
         - node_id
         - name
-        - role
         - enabled
         - xray_up
         - active_users
@@ -4404,8 +4013,6 @@ components:
         name:
           type: string
           example: exit-1
-        role:
-          $ref: "#/components/schemas/NodeRole"
         enabled:
           type: boolean
           example: true
@@ -4732,7 +4339,7 @@ components:
             $ref: "#/components/schemas/AlertEventDTO"
 
     # -------------------------------------------------------------------------
-    # Slots & Upstreams
+    # Gateways & Probes Shared Schemas
     # -------------------------------------------------------------------------
     UpstreamSummaryDTO:
       type: object
@@ -4759,163 +4366,6 @@ components:
           type: string
           example: up.example.com
 
-    UpstreamDTO:
-      type: object
-      required:
-        - id
-        - slot
-        - name
-        - protocol
-        - summary
-        - last_probe_ok
-        - last_probe_rtt_ms
-        - last_probe_egress_ip
-        - last_probe_at
-        - last_probe_error
-        - created_at
-      properties:
-        id:
-          type: integer
-          format: int64
-          example: 1
-        slot:
-          type: integer
-          minimum: 1
-          example: 1
-        name:
-          type: string
-          example: EU-Proxy
-        protocol:
-          $ref: "#/components/schemas/UpstreamProtocol"
-        summary:
-          $ref: "#/components/schemas/UpstreamSummaryDTO"
-        last_probe_ok:
-          type: boolean
-          nullable: true
-          example: true
-        last_probe_rtt_ms:
-          type: integer
-          format: int64
-          example: 42
-        last_probe_egress_ip:
-          type: string
-          example: 198.51.100.77
-        last_probe_at:
-          type: string
-          format: date-time
-          nullable: true
-          example: "2026-01-01T00:05:00Z"
-        last_probe_error:
-          type: string
-          example: ""
-        created_at:
-          type: string
-          format: date-time
-          example: "2026-01-01T00:00:00Z"
-
-    UpstreamHistoryDTO:
-      type: object
-      required: [id, slot, upstream_id, mode, applied_by, applied_at]
-      properties:
-        id:
-          type: integer
-          format: int64
-          example: 1
-        slot:
-          type: integer
-          minimum: 0
-          example: 1
-        upstream_id:
-          type: integer
-          format: int64
-          nullable: true
-          example: 1
-        mode:
-          $ref: "#/components/schemas/SlotMode"
-        applied_by:
-          type: string
-          example: admin
-        applied_at:
-          type: string
-          format: date-time
-          example: "2026-01-01T00:06:00Z"
-
-    SlotDTO:
-      type: object
-      required:
-        - slot
-        - mode
-        - active_upstream_id
-        - transit_uuid
-        - label
-        - updated_at
-        - upstreams
-        - history
-      properties:
-        slot:
-          type: integer
-          minimum: 0
-          example: 1
-        mode:
-          $ref: "#/components/schemas/SlotMode"
-        active_upstream_id:
-          type: integer
-          format: int64
-          nullable: true
-          example: 1
-        transit_uuid:
-          type: string
-          example: 11111111-2222-4333-8444-555555555555
-        label:
-          type: string
-          example: EU Exit
-        updated_at:
-          type: string
-          format: date-time
-          example: "2026-01-01T00:06:00Z"
-        upstreams:
-          type: array
-          items:
-            $ref: "#/components/schemas/UpstreamDTO"
-        history:
-          type: array
-          items:
-            $ref: "#/components/schemas/UpstreamHistoryDTO"
-
-    SlotListResponse:
-      type: object
-      required: [items]
-      properties:
-        items:
-          type: array
-          items:
-            $ref: "#/components/schemas/SlotDTO"
-
-    CreateUpstreamRequest:
-      type: object
-      additionalProperties: false
-      required: [raw_config]
-      properties:
-        name:
-          type: string
-          maxLength: 128
-          description: Optional display name (derived from URI fragment or protocol/host when omitted).
-          example: EU-Proxy
-        raw_config:
-          type: string
-          minLength: 1
-          description: Proxy URI (`vless://`, `vmess://`, `trojan://`, `ss://`, `socks5://`, `socks://`, `http://`, `https://`) or WireGuard INI configuration.
-          example: "vless://11111111-2222-4333-8444-555555555555@203.0.113.55:443?type=tcp&security=tls&sni=up.example.com#EU-Proxy"
-
-    ProbeUpstreamRequest:
-      type: object
-      additionalProperties: false
-      properties:
-        probe_url:
-          type: string
-          description: Optional override URL for the isolated exit connectivity probe.
-          example: https://probe.example.com/generate_204
-
     ProbeResultDTO:
       type: object
       required: [ok, rtt_ms]
@@ -4937,33 +4387,6 @@ components:
           type: string
           format: date-time
           example: "2026-01-01T00:05:00Z"
-
-    ApplySlotRequest:
-      type: object
-      additionalProperties: false
-      properties:
-        mode:
-          $ref: "#/components/schemas/SlotMode"
-        upstream_id:
-          type: integer
-          format: int64
-          nullable: true
-          description: Required (`> 0`) when `mode` is `upstream`; defaults `mode` to `upstream` when provided without `mode`.
-          example: 1
-        run_probe:
-          type: boolean
-          description: When `true`, runs a live exit probe before applying and fails closed if probe fails.
-          example: true
-        probe_url:
-          type: string
-          description: Optional override probe URL used when `run_probe` is `true`.
-          example: https://probe.example.com/generate_204
-        label:
-          type: string
-          maxLength: 64
-          nullable: true
-          description: Optional slot display label (up to 64 Unicode runes, no control/tab/newline characters).
-          example: EU Exit
 
     # -------------------------------------------------------------------------
     # IP Health, Providers & Rotations
@@ -5341,16 +4764,6 @@ components:
           minimum: 0
           example: 1
 
-    PatchSlotRequest:
-      type: object
-      additionalProperties: false
-      required: [label]
-      properties:
-        label:
-          type: string
-          maxLength: 64
-          example: DE Residential
-
     # -------------------------------------------------------------------------
     # Admins
     # -------------------------------------------------------------------------
@@ -5430,8 +4843,6 @@ components:
         - sub_base_url
         - sub_base_url_placeholder
         - sub_prefix
-        - default_relay_label
-        - default_exit_label
       properties:
         profile_title:
           type: string
@@ -5450,12 +4861,6 @@ components:
         sub_prefix:
           type: string
           example: /sub
-        default_relay_label:
-          type: string
-          example: Relay
-        default_exit_label:
-          type: string
-          example: Exit
 
     UpdateGeneralSettingsRequest:
       type: object
@@ -5465,8 +4870,6 @@ components:
         - profile_update_hours
         - sub_base_url
         - sub_prefix
-        - default_relay_label
-        - default_exit_label
       properties:
         profile_title:
           type: string
@@ -5487,16 +4890,6 @@ components:
           minLength: 1
           maxLength: 128
           example: /sub
-        default_relay_label:
-          type: string
-          minLength: 1
-          maxLength: 64
-          example: Relay
-        default_exit_label:
-          type: string
-          minLength: 1
-          maxLength: 64
-          example: Exit
 
     TelegramSettingsDTO:
       type: object
@@ -5787,7 +5180,6 @@ components:
         - egress_mode
         - gateway_id
         - enabled
-        - legacy_slot
         - hops
         - created_at
         - updated_at
@@ -5817,10 +5209,6 @@ components:
         enabled:
           type: boolean
           example: true
-        legacy_slot:
-          type: integer
-          nullable: true
-          example: null
         hops:
           type: array
           items:

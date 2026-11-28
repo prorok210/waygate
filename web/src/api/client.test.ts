@@ -122,7 +122,7 @@ describe("WaygateApiClient", () => {
     // POST, PATCH, DELETE MUST send X-Waygate-CSRF
     await client.createUser({
       username: "alice",
-      initial_subscription: { name: "default", assigned_slot: 0 }
+      initial_subscription: { name: "default" }
     });
     expect(calls[3].headers["X-Waygate-CSRF"]).toBe("csrf-session-token");
 
@@ -158,7 +158,7 @@ describe("WaygateApiClient", () => {
     expect(client.getCsrfToken()).toBeNull();
   });
 
-  it("sends strict contract payloads for TOTP, slots/upstreams, nodes, audit, and IP rotations", async () => {
+  it("sends strict contract payloads for TOTP, nodes, audit, and IP rotations", async () => {
     const { fetchImpl, calls } = createMockFetch(() => ({
       status: 200,
       body: { ok: true, items: [] }
@@ -170,10 +170,6 @@ describe("WaygateApiClient", () => {
     await client.totpEnable("654321");
     await client.totpDisable("current-passphrase", "654321");
     await client.getMetricsTimeseries(2, "24h");
-    await client.createUpstream(1, { name: "Exit-NL", raw_config: "vless://example.com" });
-    await client.probeUpstream(1, 5);
-    await client.applySlot(1, { mode: "upstream", upstream_id: 5, run_probe: true });
-    await client.rollbackSlot(1);
     await client.syncNode(3);
     await client.restartNode(3);
     await client.listAudit({ actor: "admin", target_kind: "node", limit: 25 });
@@ -182,7 +178,7 @@ describe("WaygateApiClient", () => {
       node_id: 3,
       provider_id: 2,
       new_ipv4: "203.0.113.44",
-      domain: "relay.example.com"
+      domain: "node.example.com"
     });
     await client.gateIpRotation(7);
     await client.cutoverIpRotation(7);
@@ -200,40 +196,28 @@ describe("WaygateApiClient", () => {
       body: { password: "current-passphrase", code: "654321" }
     });
     expect(calls[2].url).toBe("/api/v1/metrics/timeseries?node_id=2&range=24h");
-    expect(calls[3]).toMatchObject({
-      method: "POST",
-      url: "/api/v1/slots/1/upstreams",
-      body: { name: "Exit-NL", raw_config: "vless://example.com" }
-    });
-    expect(calls[4].url).toBe("/api/v1/slots/1/upstreams/5/probe");
-    expect(calls[5]).toMatchObject({
-      method: "POST",
-      url: "/api/v1/slots/1/apply",
-      body: { mode: "upstream", upstream_id: 5, run_probe: true }
-    });
-    expect(calls[6].url).toBe("/api/v1/slots/1/rollback");
-    expect(calls[7].url).toBe("/api/v1/nodes/3/sync");
-    expect(calls[8].url).toBe("/api/v1/nodes/3/restart");
-    expect(calls[9].url).toBe("/api/v1/audit?actor=admin&target_kind=node&limit=25");
-    expect(calls[10]).toMatchObject({
+    expect(calls[3].url).toBe("/api/v1/nodes/3/sync");
+    expect(calls[4].url).toBe("/api/v1/nodes/3/restart");
+    expect(calls[5].url).toBe("/api/v1/audit?actor=admin&target_kind=node&limit=25");
+    expect(calls[6]).toMatchObject({
       method: "POST",
       url: "/api/v1/ip/checks/run",
       body: { node_id: 3 }
     });
-    expect(calls[11]).toMatchObject({
+    expect(calls[7]).toMatchObject({
       method: "POST",
       url: "/api/v1/ip/rotations/plan",
       body: {
         node_id: 3,
         provider_id: 2,
         new_ipv4: "203.0.113.44",
-        domain: "relay.example.com"
+        domain: "node.example.com"
       }
     });
-    expect(calls[12].url).toBe("/api/v1/ip/rotations/7/gate");
-    expect(calls[13].url).toBe("/api/v1/ip/rotations/7/cutover");
-    expect(calls[14].url).toBe("/api/v1/ip/rotations/7/verify");
-    expect(calls[15].url).toBe("/api/v1/ip/rotations/7/rollback");
+    expect(calls[8].url).toBe("/api/v1/ip/rotations/7/gate");
+    expect(calls[9].url).toBe("/api/v1/ip/rotations/7/cutover");
+    expect(calls[10].url).toBe("/api/v1/ip/rotations/7/verify");
+    expect(calls[11].url).toBe("/api/v1/ip/rotations/7/rollback");
 
     // Non-JSON error handling
     const errClient = new WaygateApiClient({
@@ -288,12 +272,6 @@ describe("WaygateApiClient", () => {
     expect(client.getCsrfToken()).toBe("csrf-rotated-after-enable");
     await client.totpDisable("example-passphrase", "654321");
     expect(client.getCsrfToken()).toBe("csrf-rotated-after-disable");
-    await client.applySlot(1, {
-      mode: "upstream",
-      upstream_id: 5,
-      run_probe: true,
-      label: "EU-Primary"
-    });
     await client.updateNode(3, {
       public_ipv4: "",
       public_ipv6: "",
@@ -317,7 +295,7 @@ describe("WaygateApiClient", () => {
       dns_provider_id: 9,
       allocate_ipv4: true,
       allocate_ipv6: false,
-      domain: "relay.example.com"
+      domain: "node.example.com"
     });
     await client.deleteNode(3);
     await client.logout();
@@ -326,7 +304,7 @@ describe("WaygateApiClient", () => {
     const jsonMutationCalls = calls.filter(
       (c) => c.method === "POST" || c.method === "PUT" || c.method === "PATCH"
     );
-    expect(jsonMutationCalls.length).toBeGreaterThanOrEqual(11);
+    expect(jsonMutationCalls.length).toBeGreaterThanOrEqual(10);
     for (const c of jsonMutationCalls) {
       expect(c.headers["Content-Type"], `${c.method} ${c.url}`).toBe("application/json");
     }
@@ -342,15 +320,6 @@ describe("WaygateApiClient", () => {
     const deleteCall = calls.find((c) => c.method === "DELETE");
     expect(deleteCall).toBeDefined();
     expect(deleteCall?.headers["Content-Type"]).toBeUndefined();
-
-    // SlotApplyInput.label forwarding
-    const applyCall = calls.find((c) => c.url === "/api/v1/slots/1/apply");
-    expect(applyCall?.body).toEqual({
-      mode: "upstream",
-      upstream_id: 5,
-      run_probe: true,
-      label: "EU-Primary"
-    });
 
     // PATCH node empty strings preserved verbatim (not omitted)
     const patchNodeCall = calls.find(
@@ -376,7 +345,7 @@ describe("WaygateApiClient", () => {
       dns_provider_id: 9,
       allocate_ipv4: true,
       allocate_ipv6: false,
-      domain: "relay.example.com"
+      domain: "node.example.com"
     });
   });
 
@@ -468,7 +437,7 @@ describe("WaygateApiClient", () => {
         return { status: 200, body: { ok: true, sent_to: 2 } };
       }
       if (call.url === "/api/v1/nodes" && call.method === "POST") {
-        return { status: 201, body: { id: 9, name: "relay-vision" } };
+        return { status: 201, body: { id: 9, name: "node-vision" } };
       }
       return { status: 404, body: { code: "not_found", error: "unknown route" } };
     });
@@ -558,19 +527,17 @@ describe("WaygateApiClient", () => {
     expect(notifyRes).toEqual({ ok: true, sent_to: 2 });
     expect(calls[6].headers["X-Waygate-CSRF"]).toBe("csrf-rotated-from-cookie");
 
-    // Node create forwards client_transport and target_exit_node_id
+    // Node create forwards client_transport
     await client.createNode({
-      name: "relay-vision",
-      role: "relay",
+      name: "node-vision",
       agent_addr: "10.250.0.3:9223",
       reality_mode: "self_steal",
-      reality_sni: "relay.example.com",
-      client_transport: "vision",
-      target_exit_node_id: 2
+      reality_sni: "node.example.com",
+      client_transport: "vision"
     });
     expect(calls[7].body).toMatchObject({
-      client_transport: "vision",
-      target_exit_node_id: 2
+      name: "node-vision",
+      client_transport: "vision"
     });
 
     // Notify test 503 when Telegram disabled
@@ -798,9 +765,8 @@ describe("WaygateApiClient", () => {
     await client.deleteChain(11);
 
     // Query filters & single-item getters
-    await client.listNodes({ role: "node", enabled: false });
+    await client.listNodes({ enabled: false });
     await client.getNode(3);
-    await client.getSlot(1);
     await client.listIpRotations({ node_id: 3, limit: 25 });
 
     // Verify gateway/chain/filter calls
@@ -831,9 +797,8 @@ describe("WaygateApiClient", () => {
       gateway_id: null
     });
 
-    expect(calls.some((c) => c.url === "/api/v1/nodes?role=node&enabled=false")).toBe(true);
+    expect(calls.some((c) => c.url === "/api/v1/nodes?enabled=false")).toBe(true);
     expect(calls.some((c) => c.url === "/api/v1/nodes/3")).toBe(true);
-    expect(calls.some((c) => c.url === "/api/v1/slots/1")).toBe(true);
     expect(calls.some((c) => c.url === "/api/v1/ip/rotations?node_id=3&limit=25")).toBe(true);
 
     // X-Waygate-Sync-Warning via constructor handler + per-call handler + pure DTO preservation
