@@ -19,32 +19,37 @@ import (
 
 // Default configuration values for waygated.
 const (
-	DefaultDataDir              = "/var/lib/waygate"
-	DefaultAdminListen          = "127.0.0.1:8090"
-	DefaultSubListen            = "127.0.0.1:8091"
-	DefaultProfileTitle         = "Waygate"
-	DefaultProfileUpdateHours   = 12
-	DefaultMetricsIntervalSec   = 15
-	DefaultMetricsRetentionDays = 14
-	DefaultIPCheckIntervalSec   = 60
-	DefaultAgentTimeoutSec      = 15
-	DefaultProbeURL             = "https://api.ipify.org"
-	DefaultSessionTTLHours      = 24
-	DefaultSecureCookies        = "auto"
-	DefaultTelegramAPIBaseURL   = "https://api.telegram.org"
+	DefaultDataDir                        = "/var/lib/waygate"
+	DefaultAdminListen                    = "127.0.0.1:8090"
+	DefaultSubListen                      = "127.0.0.1:8091"
+	DefaultProfileTitle                   = "Waygate"
+	DefaultProfileUpdateHours             = 12
+	DefaultMetricsIntervalSec             = 15
+	DefaultMetricsRetentionDays           = 14
+	DefaultIPCheckIntervalSec             = 60
+	DefaultAgentTimeoutSec                = 15
+	DefaultProbeURL                       = "https://api.ipify.org"
+	DefaultSessionTTLHours                = 24
+	DefaultSecureCookies                  = "auto"
+	DefaultTelegramAPIBaseURL             = "https://api.telegram.org"
+	DefaultSecurityWebhookRateLimitPerMin = 30
 
-	MinProfileUpdateHours   = 1
-	MaxProfileUpdateHours   = 720
-	MinMetricsIntervalSec   = 5
-	MaxMetricsIntervalSec   = 300
-	MinMetricsRetentionDays = 1
-	MaxMetricsRetentionDays = 365
-	MinIPCheckIntervalSec   = 10
-	MaxIPCheckIntervalSec   = 3600
-	MinAgentTimeoutSec      = 1
-	MaxAgentTimeoutSec      = 60
-	MinSessionTTLHours      = 1
-	MaxSessionTTLHours      = 720
+	MinProfileUpdateHours             = 1
+	MaxProfileUpdateHours             = 720
+	MinMetricsIntervalSec             = 5
+	MaxMetricsIntervalSec             = 300
+	MinMetricsRetentionDays           = 1
+	MaxMetricsRetentionDays           = 365
+	MinIPCheckIntervalSec             = 10
+	MaxIPCheckIntervalSec             = 3600
+	MinAgentTimeoutSec                = 1
+	MaxAgentTimeoutSec                = 60
+	MinSessionTTLHours                = 1
+	MaxSessionTTLHours                = 720
+	MinSecurityWebhookRateLimitPerMin = 1
+	MaxSecurityWebhookRateLimitPerMin = 600
+	MinSecurityWebhookSecretBytes     = 16
+	MaxSecurityWebhookSecretBytes     = 512
 
 	redactedValue = "[REDACTED]"
 )
@@ -113,6 +118,76 @@ func (t TelegramConfig) LogValue() slog.Value {
 	)
 }
 
+// SecurityWebhookConfig holds optional inbound security webhook settings.
+// The webhook secret is stored unexported and is strictly omitted from JSON,
+// String(), GoString(), LogValue(), and error messages.
+type SecurityWebhookConfig struct {
+	Enabled         bool   `json:"enabled"`
+	SecretFile      string `json:"secret_file"`
+	RateLimitPerMin int    `json:"rate_limit_per_min"`
+
+	secret string
+}
+
+// Secret returns the loaded or configured webhook secret (empty when disabled).
+func (w *SecurityWebhookConfig) Secret() string {
+	if w == nil {
+		return ""
+	}
+	return w.secret
+}
+
+// SetSecret sets the unexported inline webhook secret programmatically.
+func (w *SecurityWebhookConfig) SetSecret(secret string) {
+	if w == nil {
+		return
+	}
+	w.secret = secret
+}
+
+// LoadSecret reads SecretFile symlink-safely (Lstat + O_NOFOLLOW, regular file,
+// mode <= 0600, bounded read <= 4 KiB), validates the secret format without
+// leaking it in errors, caches it internally, and returns it.
+func (w *SecurityWebhookConfig) LoadSecret() (string, error) {
+	if w == nil {
+		return "", fmt.Errorf("%w: security_webhook config is nil", ErrInvalidConfig)
+	}
+	if strings.TrimSpace(w.SecretFile) == "" {
+		return "", fmt.Errorf("%w: security_webhook.secret_file is required", ErrInvalidConfig)
+	}
+	raw, err := readFileNoSymlink(w.SecretFile, MaxWebhookSecretFileBytes, true)
+	if err != nil {
+		return "", fmt.Errorf("config: load security_webhook secret file: %w", err)
+	}
+	secret := strings.TrimRight(string(raw), "\r\n")
+	if err := validateWebhookSecret(secret); err != nil {
+		return "", err
+	}
+	w.secret = secret
+	return secret, nil
+}
+
+// String formats SecurityWebhookConfig safely with the webhook secret redacted.
+func (w SecurityWebhookConfig) String() string {
+	return fmt.Sprintf("SecurityWebhookConfig{Enabled:%t, SecretFile:%q, RateLimitPerMin:%d, Secret:%s}",
+		w.Enabled, w.SecretFile, w.RateLimitPerMin, redactedValue)
+}
+
+// GoString formats SecurityWebhookConfig safely for %#v without exposing secrets.
+func (w SecurityWebhookConfig) GoString() string {
+	return w.String()
+}
+
+// LogValue implements slog.LogValuer with secret redaction.
+func (w SecurityWebhookConfig) LogValue() slog.Value {
+	return slog.GroupValue(
+		slog.Bool("enabled", w.Enabled),
+		slog.String("secret_file", w.SecretFile),
+		slog.Int("rate_limit_per_min", w.RateLimitPerMin),
+		slog.String("secret", redactedValue),
+	)
+}
+
 // Config defines all runtime configuration parameters for waygated.
 type Config struct {
 	DataDir       string `json:"data_dir"`
@@ -140,7 +215,8 @@ type Config struct {
 	SecureCookies    string `json:"secure_cookies"`
 	TrustProxyClient bool   `json:"trust_proxy_client"`
 
-	Telegram TelegramConfig `json:"telegram"`
+	Telegram        TelegramConfig        `json:"telegram"`
+	SecurityWebhook SecurityWebhookConfig `json:"security_webhook"`
 }
 
 // Default returns a valid Config populated with safe, fail-closed defaults.
@@ -164,6 +240,9 @@ func Default() Config {
 		TrustProxyClient:     false,
 		Telegram: TelegramConfig{
 			APIBaseURL: DefaultTelegramAPIBaseURL,
+		},
+		SecurityWebhook: SecurityWebhookConfig{
+			RateLimitPerMin: DefaultSecurityWebhookRateLimitPerMin,
 		},
 	}
 }
@@ -222,7 +301,10 @@ func (c *Config) Validate() error {
 	if err := c.validateAuth(); err != nil {
 		return err
 	}
-	return c.validateTelegram()
+	if err := c.validateTelegram(); err != nil {
+		return err
+	}
+	return c.validateSecurityWebhook()
 }
 
 func (c *Config) validatePaths() error {
@@ -376,6 +458,39 @@ func (c *Config) validateTelegram() error {
 	return err
 }
 
+func (c *Config) validateSecurityWebhook() error {
+	if err := validateIntRange(
+		"security_webhook.rate_limit_per_min",
+		c.SecurityWebhook.RateLimitPerMin,
+		MinSecurityWebhookRateLimitPerMin,
+		MaxSecurityWebhookRateLimitPerMin,
+	); err != nil {
+		return err
+	}
+
+	if !c.SecurityWebhook.Enabled {
+		c.SecurityWebhook.secret = ""
+		return nil
+	}
+
+	hasFile := strings.TrimSpace(c.SecurityWebhook.SecretFile) != ""
+	hasInline := c.SecurityWebhook.secret != ""
+	if hasFile && hasInline {
+		return fmt.Errorf("%w: security_webhook.secret_file and security_webhook.secret are mutually exclusive", ErrInvalidConfig)
+	}
+	if !hasFile && !hasInline {
+		return fmt.Errorf("%w: security_webhook requires secret_file or secret when enabled", ErrInvalidConfig)
+	}
+	if hasFile {
+		if err := validateConfigPathField("security_webhook.secret_file", c.SecurityWebhook.SecretFile); err != nil {
+			return err
+		}
+		_, err := c.SecurityWebhook.LoadSecret()
+		return err
+	}
+	return validateWebhookSecret(c.SecurityWebhook.secret)
+}
+
 func validateIntRange(name string, val, minVal, maxVal int) error {
 	if val < minVal || val > maxVal {
 		return fmt.Errorf("%w: %s must be between %d and %d", ErrInvalidConfig, name, minVal, maxVal)
@@ -397,14 +512,14 @@ func (c Config) String() string {
 		subPrefixDisplay = redactedValue
 	}
 	return fmt.Sprintf(
-		"Config{DataDir:%q, DBPath:%q, MasterKeyPath:%q, PKIDir:%q, ProvidersDir:%q, AdminListen:%q, SubListen:%q, SubBaseURL:%q, SubPrefix:%q, ProfileTitle:%q, ProfileUpdateHours:%d, SubPageTemplateFile:%q, MetricsIntervalSec:%d, MetricsRetentionDays:%d, IPCheckIntervalSec:%d, AgentTimeoutSec:%d, ProbeURL:%q, SessionTTLHours:%d, SecureCookies:%q, TrustProxyClient:%t, Telegram:%s}",
+		"Config{DataDir:%q, DBPath:%q, MasterKeyPath:%q, PKIDir:%q, ProvidersDir:%q, AdminListen:%q, SubListen:%q, SubBaseURL:%q, SubPrefix:%q, ProfileTitle:%q, ProfileUpdateHours:%d, SubPageTemplateFile:%q, MetricsIntervalSec:%d, MetricsRetentionDays:%d, IPCheckIntervalSec:%d, AgentTimeoutSec:%d, ProbeURL:%q, SessionTTLHours:%d, SecureCookies:%q, TrustProxyClient:%t, Telegram:%s, SecurityWebhook:%s}",
 		c.DataDir, c.DBPath, c.MasterKeyPath, c.PKIDir, c.ProvidersDir,
 		c.AdminListen, c.SubListen, c.SubBaseURL, subPrefixDisplay,
 		c.ProfileTitle, c.ProfileUpdateHours, c.SubPageTemplateFile,
 		c.MetricsIntervalSec, c.MetricsRetentionDays, c.IPCheckIntervalSec,
 		c.AgentTimeoutSec, c.ProbeURL,
 		c.SessionTTLHours, c.SecureCookies, c.TrustProxyClient,
-		c.Telegram.String(),
+		c.Telegram.String(), c.SecurityWebhook.String(),
 	)
 }
 
@@ -436,6 +551,7 @@ func (c Config) LogValue() slog.Value {
 		slog.String("secure_cookies", c.SecureCookies),
 		slog.Bool("trust_proxy_client", c.TrustProxyClient),
 		slog.Any("telegram", c.Telegram),
+		slog.Any("security_webhook", c.SecurityWebhook),
 	)
 }
 
@@ -471,28 +587,36 @@ type rawTelegramConfig struct {
 	APIBaseURL     *string  `json:"api_base_url"`
 }
 
+type rawSecurityWebhookConfig struct {
+	Enabled         *bool   `json:"enabled"`
+	SecretFile      *string `json:"secret_file"`
+	Secret          *string `json:"secret"`
+	RateLimitPerMin *int    `json:"rate_limit_per_min"`
+}
+
 type rawConfig struct {
-	DataDir              *string            `json:"data_dir"`
-	DBPath               *string            `json:"db_path"`
-	MasterKeyPath        *string            `json:"master_key_path"`
-	PKIDir               *string            `json:"pki_dir"`
-	ProvidersDir         *string            `json:"providers_dir"`
-	AdminListen          *string            `json:"admin_listen"`
-	SubListen            *string            `json:"sub_listen"`
-	SubBaseURL           *string            `json:"sub_base_url"`
-	SubPrefix            *string            `json:"sub_prefix"`
-	ProfileTitle         *string            `json:"profile_title"`
-	ProfileUpdateHours   *int               `json:"profile_update_hours"`
-	SubPageTemplateFile  *string            `json:"sub_page_template_file"`
-	MetricsIntervalSec   *int               `json:"metrics_interval_sec"`
-	MetricsRetentionDays *int               `json:"metrics_retention_days"`
-	IPCheckIntervalSec   *int               `json:"ip_check_interval_sec"`
-	AgentTimeoutSec      *int               `json:"agent_timeout_sec"`
-	ProbeURL             *string            `json:"probe_url"`
-	SessionTTLHours      *int               `json:"session_ttl_hours"`
-	SecureCookies        *string            `json:"secure_cookies"`
-	TrustProxyClient     *bool              `json:"trust_proxy_client"`
-	Telegram             *rawTelegramConfig `json:"telegram"`
+	DataDir              *string                   `json:"data_dir"`
+	DBPath               *string                   `json:"db_path"`
+	MasterKeyPath        *string                   `json:"master_key_path"`
+	PKIDir               *string                   `json:"pki_dir"`
+	ProvidersDir         *string                   `json:"providers_dir"`
+	AdminListen          *string                   `json:"admin_listen"`
+	SubListen            *string                   `json:"sub_listen"`
+	SubBaseURL           *string                   `json:"sub_base_url"`
+	SubPrefix            *string                   `json:"sub_prefix"`
+	ProfileTitle         *string                   `json:"profile_title"`
+	ProfileUpdateHours   *int                      `json:"profile_update_hours"`
+	SubPageTemplateFile  *string                   `json:"sub_page_template_file"`
+	MetricsIntervalSec   *int                      `json:"metrics_interval_sec"`
+	MetricsRetentionDays *int                      `json:"metrics_retention_days"`
+	IPCheckIntervalSec   *int                      `json:"ip_check_interval_sec"`
+	AgentTimeoutSec      *int                      `json:"agent_timeout_sec"`
+	ProbeURL             *string                   `json:"probe_url"`
+	SessionTTLHours      *int                      `json:"session_ttl_hours"`
+	SecureCookies        *string                   `json:"secure_cookies"`
+	TrustProxyClient     *bool                     `json:"trust_proxy_client"`
+	Telegram             *rawTelegramConfig        `json:"telegram"`
+	SecurityWebhook      *rawSecurityWebhookConfig `json:"security_webhook"`
 }
 
 func decodeStrictJSON(data []byte, dst *rawConfig) error {
@@ -523,7 +647,10 @@ func applyEnvOverrides(raw *rawConfig, lookup func(string) (string, bool)) error
 	if err := applyBoolEnvOverride("WAYGATE_TRUST_PROXY_CLIENT", &raw.TrustProxyClient, lookup); err != nil {
 		return err
 	}
-	return applyTelegramEnvOverrides(raw, lookup)
+	if err := applyTelegramEnvOverrides(raw, lookup); err != nil {
+		return err
+	}
+	return applySecurityWebhookEnvOverrides(raw, lookup)
 }
 
 func applyStringEnvOverrides(raw *rawConfig, lookup func(string) (string, bool)) {
@@ -624,6 +751,38 @@ func applyTelegramEnvOverrides(raw *rawConfig, lookup func(string) (string, bool
 	return nil
 }
 
+func applySecurityWebhookEnvOverrides(raw *rawConfig, lookup func(string) (string, bool)) error {
+	ensureWH := func() *rawSecurityWebhookConfig {
+		if raw.SecurityWebhook == nil {
+			raw.SecurityWebhook = &rawSecurityWebhookConfig{}
+		}
+		return raw.SecurityWebhook
+	}
+	if v, ok := lookup("WAYGATE_SECURITY_WEBHOOK_ENABLED"); ok {
+		b, err := strconv.ParseBool(strings.TrimSpace(v))
+		if err != nil {
+			return fmt.Errorf("%w: invalid boolean in WAYGATE_SECURITY_WEBHOOK_ENABLED", ErrInvalidConfig)
+		}
+		ensureWH().Enabled = &b
+	}
+	if v, ok := lookup("WAYGATE_SECURITY_WEBHOOK_SECRET_FILE"); ok {
+		val := v
+		ensureWH().SecretFile = &val
+	}
+	if v, ok := lookup("WAYGATE_SECURITY_WEBHOOK_SECRET"); ok {
+		val := v
+		ensureWH().Secret = &val
+	}
+	if v, ok := lookup("WAYGATE_SECURITY_WEBHOOK_RATE_LIMIT_PER_MIN"); ok {
+		n, err := strconv.Atoi(strings.TrimSpace(v))
+		if err != nil {
+			return fmt.Errorf("%w: invalid integer in WAYGATE_SECURITY_WEBHOOK_RATE_LIMIT_PER_MIN", ErrInvalidConfig)
+		}
+		ensureWH().RateLimitPerMin = &n
+	}
+	return nil
+}
+
 func parseChatIDList(raw string) ([]int64, error) {
 	trimmed := strings.TrimSpace(raw)
 	if trimmed == "" {
@@ -684,6 +843,9 @@ func materializeConfig(raw rawConfig) Config {
 	if raw.Telegram != nil {
 		applyTelegramRaw(&cfg.Telegram, raw.Telegram)
 	}
+	if raw.SecurityWebhook != nil {
+		applySecurityWebhookRaw(&cfg.SecurityWebhook, raw.SecurityWebhook)
+	}
 	return cfg
 }
 
@@ -694,4 +856,11 @@ func applyTelegramRaw(dst *TelegramConfig, src *rawTelegramConfig) {
 		dst.AllowedChatIDs = append([]int64(nil), (*src.AllowedChatIDs)...)
 	}
 	applyOpt(&dst.APIBaseURL, src.APIBaseURL)
+}
+
+func applySecurityWebhookRaw(dst *SecurityWebhookConfig, src *rawSecurityWebhookConfig) {
+	applyOpt(&dst.Enabled, src.Enabled)
+	applyOpt(&dst.SecretFile, src.SecretFile)
+	applyOpt(&dst.secret, src.Secret)
+	applyOpt(&dst.RateLimitPerMin, src.RateLimitPerMin)
 }

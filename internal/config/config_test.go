@@ -2,10 +2,12 @@ package config
 
 import (
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"log/slog"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -616,4 +618,152 @@ func TestProvidersDirValidationAndEnvOverride(t *testing.T) {
 		c.ProvidersDir = bad
 		require.ErrorIs(t, c.Validate(), ErrInvalidConfig, "bad providers_dir=%q", bad)
 	}
+}
+
+func TestSecurityWebhookConfigValidationAndRedaction(t *testing.T) {
+	dir := t.TempDir()
+	require.NoError(t, os.Chmod(dir, 0o700))
+
+	// 1. Default config has security_webhook disabled with rate_limit_per_min = 30.
+	def := Default()
+	assert.False(t, def.SecurityWebhook.Enabled)
+	assert.Equal(t, DefaultSecurityWebhookRateLimitPerMin, def.SecurityWebhook.RateLimitPerMin)
+	assert.Empty(t, def.SecurityWebhook.Secret())
+	require.NoError(t, def.Validate())
+
+	// Even if secret was set while disabled, Validate clears it.
+	disabledWithInline := Default()
+	disabledWithInline.SecurityWebhook.SetSecret("super-secret-value-123456")
+	require.NoError(t, disabledWithInline.Validate())
+	assert.Empty(t, disabledWithInline.SecurityWebhook.Secret())
+
+	// 2. Enabled with neither secret_file nor inline secret fails.
+	cNoSecret := Default()
+	cNoSecret.SecurityWebhook.Enabled = true
+	require.ErrorIs(t, cNoSecret.Validate(), ErrInvalidConfig)
+
+	// 3. Valid secret_file with mode 0600 passes, caches secret, and redacts everywhere.
+	const testSecret = "whsec-test-value-at-least-16-bytes!"
+	secretPath := filepath.Join(dir, "webhook.secret")
+	require.NoError(t, os.WriteFile(secretPath, []byte(testSecret+"\n"), 0o600))
+
+	jsonCfgPath := filepath.Join(dir, "waygated.json")
+	require.NoError(t, os.WriteFile(jsonCfgPath, []byte(fmt.Sprintf(`{
+		"security_webhook": {
+			"enabled": true,
+			"secret_file": %q,
+			"rate_limit_per_min": 60
+		}
+	}`, secretPath)), 0o600))
+
+	cfg, err := LoadWithEnv(jsonCfgPath, func(string) (string, bool) { return "", false })
+	require.NoError(t, err)
+	assert.True(t, cfg.SecurityWebhook.Enabled)
+	assert.Equal(t, 60, cfg.SecurityWebhook.RateLimitPerMin)
+	assert.Equal(t, testSecret, cfg.SecurityWebhook.Secret())
+
+	// JSON marshaling must never emit the secret.
+	encoded, err := json.Marshal(cfg)
+	require.NoError(t, err)
+	assert.NotContains(t, string(encoded), testSecret)
+
+	// String(), GoString(), and slog LogValue() must redact the secret.
+	assert.NotContains(t, cfg.String(), testSecret)
+	assert.NotContains(t, fmt.Sprintf("%#v", cfg), testSecret)
+	assert.Contains(t, cfg.SecurityWebhook.String(), redactedValue)
+	var logBuf bytes.Buffer
+	slog.New(slog.NewTextHandler(&logBuf, nil)).Info("cfg", "config", cfg)
+	assert.NotContains(t, logBuf.String(), testSecret)
+	assert.Contains(t, logBuf.String(), "security_webhook.secret="+redactedValue)
+
+	// 4. Reject mode > 0600 on secret_file.
+	loosePath := filepath.Join(dir, "loose.secret")
+	require.NoError(t, os.WriteFile(loosePath, []byte(testSecret), 0o644))
+	cLoose := Default()
+	cLoose.SecurityWebhook.Enabled = true
+	cLoose.SecurityWebhook.SecretFile = loosePath
+	require.ErrorIs(t, cLoose.Validate(), ErrInsecurePermissions)
+
+	// 5. Reject symlink secret_file.
+	linkPath := filepath.Join(dir, "link.secret")
+	require.NoError(t, os.Symlink(secretPath, linkPath))
+	cLink := Default()
+	cLink.SecurityWebhook.Enabled = true
+	cLink.SecurityWebhook.SecretFile = linkPath
+	require.ErrorIs(t, cLink.Validate(), ErrSymlink)
+
+	// 6. Reject mutually exclusive secret_file + inline secret.
+	cBoth := Default()
+	cBoth.SecurityWebhook.Enabled = true
+	cBoth.SecurityWebhook.SecretFile = secretPath
+	cBoth.SecurityWebhook.SetSecret(testSecret)
+	require.ErrorIs(t, cBoth.Validate(), ErrInvalidConfig)
+
+	// 7. Reject short (< 16 bytes), oversized (> 512 bytes), or whitespace/non-ASCII secret without leaking it.
+	for _, badSecret := range []string{
+		"short-secret",
+		"has space in secret value",
+		"has\ttab\tin\tsecret",
+		"non-ascii-\xc3\xa9-secret-value",
+		strings.Repeat("a", MaxSecurityWebhookSecretBytes+1),
+	} {
+		badFile := filepath.Join(dir, "bad.secret")
+		require.NoError(t, os.WriteFile(badFile, []byte(badSecret), 0o600))
+		cBad := Default()
+		cBad.SecurityWebhook.Enabled = true
+		cBad.SecurityWebhook.SecretFile = badFile
+		err := cBad.Validate()
+		require.ErrorIs(t, err, ErrInvalidConfig)
+		assert.NotContains(t, err.Error(), badSecret)
+	}
+
+	// 8. Rate limit bounds [1, 600].
+	for _, badRL := range []int{0, -1, 601} {
+		cRL := Default()
+		cRL.SecurityWebhook.RateLimitPerMin = badRL
+		require.ErrorIs(t, cRL.Validate(), ErrInvalidConfig)
+	}
+
+	// 9. Reject unknown fields inside security_webhook JSON.
+	badJSONPath := filepath.Join(dir, "bad-unknown.json")
+	require.NoError(t, os.WriteFile(badJSONPath, []byte(`{"security_webhook":{"enabled":false,"extra_field":1}}`), 0o600))
+	_, err = LoadWithEnv(badJSONPath, func(string) (string, bool) { return "", false })
+	require.ErrorIs(t, err, ErrInvalidConfig)
+
+	// 10. WAYGATE_SECURITY_WEBHOOK_* environment overrides.
+	envSecret := "env-webhook-secret-value-12345"
+	envCfg, err := LoadWithEnv("", func(k string) (string, bool) {
+		switch k {
+		case "WAYGATE_SECURITY_WEBHOOK_ENABLED":
+			return "true", true
+		case "WAYGATE_SECURITY_WEBHOOK_SECRET":
+			return envSecret, true
+		case "WAYGATE_SECURITY_WEBHOOK_RATE_LIMIT_PER_MIN":
+			return "120", true
+		default:
+			return "", false
+		}
+	})
+	require.NoError(t, err)
+	assert.True(t, envCfg.SecurityWebhook.Enabled)
+	assert.Equal(t, envSecret, envCfg.SecurityWebhook.Secret())
+	assert.Equal(t, 120, envCfg.SecurityWebhook.RateLimitPerMin)
+	assert.NotContains(t, envCfg.String(), envSecret)
+
+	// Invalid env bool / int rejected.
+	_, err = LoadWithEnv("", func(k string) (string, bool) {
+		if k == "WAYGATE_SECURITY_WEBHOOK_ENABLED" {
+			return "not-a-bool", true
+		}
+		return "", false
+	})
+	require.ErrorIs(t, err, ErrInvalidConfig)
+
+	_, err = LoadWithEnv("", func(k string) (string, bool) {
+		if k == "WAYGATE_SECURITY_WEBHOOK_RATE_LIMIT_PER_MIN" {
+			return "abc", true
+		}
+		return "", false
+	})
+	require.ErrorIs(t, err, ErrInvalidConfig)
 }

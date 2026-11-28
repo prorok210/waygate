@@ -3127,6 +3127,23 @@ func TestWaveCTransitProbeAndCertExpiryAlertsE2E(t *testing.T) {
 			"enabled":             true,
 		}, http.StatusCreated, &exitNode)
 
+		// Disable pre-seeded mTLS cert < 14d default rule so this test isolates its custom < 30d rule.
+		var existingRules struct {
+			Items []server.AlertRuleDTO `json:"items"`
+		}
+		env.api.mustJSON(http.MethodGet, "/api/v1/alerts/rules", nil, http.StatusOK, &existingRules)
+		for _, r := range existingRules.Items {
+			if r.Metric == metrics.MetricCertExpiryDays {
+				env.api.mustJSON(
+					http.MethodPatch,
+					"/api/v1/alerts/rules/"+strconv.FormatInt(r.ID, 10),
+					map[string]any{"enabled": false},
+					http.StatusOK,
+					nil,
+				)
+			}
+		}
+
 		var certRule server.AlertRuleDTO
 		env.api.mustJSON(http.MethodPost, "/api/v1/alerts/rules", map[string]any{
 			"name":         "Cert Expiring Soon",
@@ -3782,4 +3799,169 @@ func TestWaveELiveSettingsAndTelegramHotReloadE2E(t *testing.T) {
 
 	env.api.mustJSON(http.MethodPost, "/api/v1/settings/subscription-page/reset", map[string]any{}, http.StatusOK, &spDTO)
 	assert.Empty(t, spDTO.Announcement)
+}
+
+func TestWave5ADefaultRulesEnabledToggleAndFlexibleMutesE2E(t *testing.T) {
+	env := startWaveCTestEnv(t, true)
+
+	// 1. All 7 default built-in rules are seeded on startup and exposed by Admin API.
+	var rulesResp struct {
+		Items []server.AlertRuleDTO `json:"items"`
+	}
+	env.api.mustJSON(http.MethodGet, "/api/v1/alerts/rules", nil, http.StatusOK, &rulesResp)
+	require.Len(t, rulesResp.Items, 7)
+
+	byName := make(map[string]server.AlertRuleDTO, len(rulesResp.Items))
+	for _, r := range rulesResp.Items {
+		assert.True(t, r.Enabled)
+		byName[r.Name] = r
+	}
+	for _, want := range []string{
+		"Node unreachable",
+		"Xray down",
+		"CPU > 90%",
+		"RAM > 90%",
+		"Disk > 85%",
+		"mTLS cert < 14d",
+		"IP probe failed",
+	} {
+		assert.Contains(t, byName, want)
+	}
+
+	// Create a node in store so alert_events / alert_mutes foreign keys resolve to real rows.
+	node := &store.Node{
+		Name:       "edge-m1",
+		AgentAddr:  "10.250.0.88:9223",
+		PublicIPv4: "198.51.100.88",
+		Enabled:    true,
+	}
+	require.NoError(t, env.app.Store().CreateNode(env.appCtx, node))
+
+	// 2. Seeded "mTLS cert < 14d" fires immediately when cert_expiry_days < 14,
+	//    and toggling enabled=false via PATCH auto-resolves and suppresses further breaches.
+	certRule := byName["mTLS cert < 14d"]
+	certDays := 7.0
+	trans, err := env.app.AlertEngine().Evaluate(env.appCtx, []metrics.NodeSnapshot{{
+		NodeID:         node.ID,
+		NodeName:       node.Name,
+		Timestamp:      time.Now().UTC().Unix(),
+		Reachable:      true,
+		XrayUp:         true,
+		TransitOK:      true,
+		IPHealthy:      true,
+		CertExpiryDays: &certDays,
+	}})
+	require.NoError(t, err)
+	require.Len(t, trans, 1)
+	assert.Equal(t, certRule.ID, trans[0].RuleID)
+	assert.Equal(t, metrics.AlertStateFiring, trans[0].State)
+	env.mockTG.WaitForMessage(t, 5*time.Second, func(m mockTelegramMessage) bool {
+		return strings.Contains(m.Text, "[FIRING]") && strings.Contains(m.Text, "mTLS cert &lt; 14d")
+	})
+
+	env.api.mustJSON(
+		http.MethodPatch,
+		"/api/v1/alerts/rules/"+strconv.FormatInt(certRule.ID, 10),
+		map[string]any{"enabled": false},
+		http.StatusOK,
+		nil,
+	)
+
+	trans, err = env.app.AlertEngine().Evaluate(env.appCtx, []metrics.NodeSnapshot{{
+		NodeID:         node.ID,
+		NodeName:       node.Name,
+		Timestamp:      time.Now().UTC().Unix(),
+		Reachable:      true,
+		XrayUp:         true,
+		TransitOK:      true,
+		IPHealthy:      true,
+		CertExpiryDays: &certDays,
+	}})
+	require.NoError(t, err)
+	require.Len(t, trans, 1)
+	assert.Equal(t, metrics.AlertStateResolved, trans[0].State)
+
+	// Evaluating again while disabled must not re-fire.
+	trans, err = env.app.AlertEngine().Evaluate(env.appCtx, []metrics.NodeSnapshot{{
+		NodeID:         node.ID,
+		NodeName:       node.Name,
+		Timestamp:      time.Now().UTC().Unix(),
+		Reachable:      true,
+		XrayUp:         true,
+		TransitOK:      true,
+		IPHealthy:      true,
+		CertExpiryDays: &certDays,
+	}})
+	require.NoError(t, err)
+	assert.Empty(t, trans)
+
+	// 3. Flexible until_resolved node-wide mute suppresses Telegram during firing + recovery,
+	//    then auto-clears from SQLite upon recovery so the next breach notifies normally.
+	env.api.mustJSON(
+		http.MethodPatch,
+		"/api/v1/alerts/rules/"+strconv.FormatInt(certRule.ID, 10),
+		map[string]any{"enabled": true},
+		http.StatusOK,
+		nil,
+	)
+	nodeMute := &store.AlertMute{
+		NodeID:    &node.ID,
+		Mode:      store.AlertMuteModeUntilResolved,
+		Reason:    "planned cert rotation",
+		CreatedBy: "admin",
+	}
+	require.NoError(t, env.app.Store().CreateAlertMute(env.appCtx, nodeMute))
+
+	beforeCount := len(env.mockTG.SentMessages())
+	trans, err = env.app.AlertEngine().Evaluate(env.appCtx, []metrics.NodeSnapshot{{
+		NodeID:         node.ID,
+		NodeName:       node.Name,
+		Timestamp:      time.Now().UTC().Unix(),
+		Reachable:      true,
+		XrayUp:         true,
+		TransitOK:      true,
+		IPHealthy:      true,
+		CertExpiryDays: &certDays,
+	}})
+	require.NoError(t, err)
+	require.Len(t, trans, 1)
+	assert.Equal(t, metrics.AlertStateFiring, trans[0].State)
+	assert.Len(t, env.mockTG.SentMessages(), beforeCount)
+
+	healthyCertDays := 90.0
+	trans, err = env.app.AlertEngine().Evaluate(env.appCtx, []metrics.NodeSnapshot{{
+		NodeID:         node.ID,
+		NodeName:       node.Name,
+		Timestamp:      time.Now().UTC().Unix(),
+		Reachable:      true,
+		XrayUp:         true,
+		TransitOK:      true,
+		IPHealthy:      true,
+		CertExpiryDays: &healthyCertDays,
+	}})
+	require.NoError(t, err)
+	require.Len(t, trans, 1)
+	assert.Equal(t, metrics.AlertStateResolved, trans[0].State)
+	assert.Len(t, env.mockTG.SentMessages(), beforeCount)
+
+	_, err = env.app.Store().GetAlertMuteByID(env.appCtx, nodeMute.ID)
+	require.ErrorIs(t, err, store.ErrNotFound)
+
+	// Next breach after until_resolved cleared MUST notify Telegram.
+	trans, err = env.app.AlertEngine().Evaluate(env.appCtx, []metrics.NodeSnapshot{{
+		NodeID:         node.ID,
+		NodeName:       node.Name,
+		Timestamp:      time.Now().UTC().Unix(),
+		Reachable:      true,
+		XrayUp:         true,
+		TransitOK:      true,
+		IPHealthy:      true,
+		CertExpiryDays: &certDays,
+	}})
+	require.NoError(t, err)
+	require.Len(t, trans, 1)
+	require.Eventually(t, func() bool {
+		msgs := env.mockTG.SentMessages()
+		return len(msgs) > beforeCount && strings.Contains(msgs[len(msgs)-1].Text, "[FIRING]") && strings.Contains(msgs[len(msgs)-1].Text, "mTLS cert &lt; 14d")
+	}, 5*time.Second, 20*time.Millisecond)
 }

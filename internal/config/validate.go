@@ -354,6 +354,22 @@ func validateBotToken(token string) error {
 	return nil
 }
 
+func validateWebhookSecret(secret string) error {
+	if len(secret) < MinSecurityWebhookSecretBytes {
+		return fmt.Errorf("%w: security webhook secret must be at least %d bytes", ErrInvalidConfig, MinSecurityWebhookSecretBytes)
+	}
+	if len(secret) > MaxSecurityWebhookSecretBytes {
+		return fmt.Errorf("%w: security webhook secret must not exceed %d bytes", ErrInvalidConfig, MaxSecurityWebhookSecretBytes)
+	}
+	for i := 0; i < len(secret); i++ {
+		ch := secret[i]
+		if ch <= 0x20 || ch >= 0x7f {
+			return fmt.Errorf("%w: security webhook secret must contain printable non-whitespace ASCII characters", ErrInvalidConfig)
+		}
+	}
+	return nil
+}
+
 func validateConfigPathField(name, val string) error {
 	if val == "" || strings.TrimSpace(val) != val || containsControl(val) || strings.ContainsRune(val, 0) {
 		return fmt.Errorf("%w: %s must be non-empty without whitespace or control characters", ErrInvalidConfig, name)
