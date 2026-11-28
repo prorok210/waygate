@@ -6,6 +6,7 @@ import (
 	"crypto/tls"
 	"encoding/json"
 	"errors"
+	"log"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -322,6 +323,16 @@ func TestServerMTLSAllEndpointsAndSecurity(t *testing.T) {
 	assert.True(t, restartResp.Restarted)
 	assert.Equal(t, "25.1.1", restartResp.XrayVersion)
 
+	// 6b. GET /agent/v1/hostinfo over mTLS
+	hostInfoResp, err := client.GetHostInfo(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, now.Unix(), hostInfoResp.Timestamp)
+	assert.NotEmpty(t, hostInfoResp.Hostname)
+	assert.NotEmpty(t, hostInfoResp.OS)
+	assert.NotEmpty(t, hostInfoResp.Arch)
+	assert.NotNil(t, hostInfoResp.Disks)
+	assert.NotNil(t, hostInfoResp.Interfaces)
+
 	// 7. mTLS negative tests: wrong CN, untrusted CA, missing client cert, TLS 1.2 downgrade.
 	badWrongCN, err := proto.NewAgentClient(baseURL, bundle.wrongCNTLS, 3*time.Second)
 	require.NoError(t, err)
@@ -388,6 +399,23 @@ func TestServerMTLSAllEndpointsAndSecurity(t *testing.T) {
 	_ = resp405.Body.Close()
 	assert.Equal(t, http.StatusMethodNotAllowed, resp405.StatusCode)
 
+	reqHostInfoWrongMethod, err := http.NewRequestWithContext(ctx, http.MethodPost, baseURL+proto.PathHostInfo, nil)
+	require.NoError(t, err)
+	respHostInfo405, err := rawHTTP.Do(reqHostInfoWrongMethod)
+	require.NoError(t, err)
+	_ = respHostInfo405.Body.Close()
+	assert.Equal(t, http.StatusMethodNotAllowed, respHostInfo405.StatusCode)
+	assert.Equal(t, http.MethodGet, respHostInfo405.Header.Get("Allow"))
+
+	reqHostInfoHeaders, err := http.NewRequestWithContext(ctx, http.MethodGet, baseURL+proto.PathHostInfo, nil)
+	require.NoError(t, err)
+	respHostInfoOK, err := rawHTTP.Do(reqHostInfoHeaders)
+	require.NoError(t, err)
+	_ = respHostInfoOK.Body.Close()
+	assert.Equal(t, http.StatusOK, respHostInfoOK.StatusCode)
+	assert.Equal(t, "no-store", respHostInfoOK.Header.Get("Cache-Control"))
+	assert.Equal(t, "nosniff", respHostInfoOK.Header.Get("X-Content-Type-Options"))
+
 	resp404, err := rawHTTP.Get(baseURL + "/agent/v1/does-not-exist")
 	require.NoError(t, err)
 	_ = resp404.Body.Close()
@@ -404,6 +432,9 @@ func TestServerMTLSAllEndpointsAndSecurity(t *testing.T) {
 			}
 			if _, merr := client.Metrics(ctx); merr != nil {
 				t.Errorf("concurrent Metrics: %v", merr)
+			}
+			if _, hierr := client.GetHostInfo(ctx); hierr != nil {
+				t.Errorf("concurrent GetHostInfo: %v", hierr)
 			}
 		}()
 	}
@@ -766,4 +797,47 @@ func TestServerMetricsStoppedXrayAndNoRestartPreservesTrafficBaseline(t *testing
 	var errEnv proto.ErrorResponse
 	require.NoError(t, proto.DecodeStrict(rec.Body, &errEnv, 4096))
 	assert.Equal(t, "xray_grpc_error", errEnv.Code)
+}
+
+type failingHostInfoCollector struct {
+	err error
+}
+
+func (f failingHostInfoCollector) Collect(context.Context) (proto.HostInfoResponse, error) {
+	return proto.HostInfoResponse{}, f.err
+}
+
+func TestServerHostInfoSanitizedError(t *testing.T) {
+	bundle := makeTestPKIBundle(t)
+	runner := &mockXrayRunner{running: true, version: "25.2.0"}
+	xrayMgr, err := NewXrayManager(XrayManagerConfig{
+		ConfigPath:          filepath.Join(t.TempDir(), "state", "config.json"),
+		Runner:              runner,
+		HealthCheckAttempts: 1,
+		HealthCheckInterval: time.Millisecond,
+	})
+	require.NoError(t, err)
+
+	sensitiveMarker := "-----BEGIN " + "PRIVATE KEY-----"
+	var logBuf bytes.Buffer
+	srv, err := NewServer(ServerConfig{
+		ListenAddr:  "127.0.0.1:9223",
+		TLSConfig:   bundle.serverTLS,
+		XrayManager: xrayMgr,
+		HostInfo:    failingHostInfoCollector{err: errors.New("read /etc/secret " + sensitiveMarker)},
+		ErrorLog:    log.New(&logBuf, "", 0),
+	})
+	require.NoError(t, err)
+
+	rec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, proto.PathHostInfo, nil))
+	require.Equal(t, http.StatusInternalServerError, rec.Code)
+
+	var env proto.ErrorResponse
+	require.NoError(t, proto.DecodeStrict(rec.Body, &env, 4096))
+	assert.Equal(t, "hostinfo_error", env.Code)
+	assert.Equal(t, "failed to collect host info", env.Error)
+	assert.NotContains(t, rec.Body.String(), "PRIVATE KEY")
+	assert.NotContains(t, rec.Body.String(), "/etc/secret")
+	assert.NotContains(t, logBuf.String(), "PRIVATE KEY")
 }

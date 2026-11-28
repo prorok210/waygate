@@ -180,6 +180,65 @@ func TestAgentClientAllEndpointsOverMTLS(t *testing.T) {
 			},
 		})
 	})
+	mux.HandleFunc("GET "+PathHostInfo, func(w http.ResponseWriter, _ *http.Request) {
+		WriteJSON(w, http.StatusOK, HostInfoResponse{
+			Timestamp: 1764000000,
+			Hostname:  "node-1.example.com",
+			OS:        "linux",
+			Distro:    "Debian GNU/Linux 12 (bookworm)",
+			DistroID:  "debian",
+			Kernel:    "6.1.0-28-amd64",
+			Arch:      "amd64",
+			UptimeSec: 86400,
+			CPU: HostCPUInfo{
+				Model: "Example Xeon E5-2680",
+				Cores: 4,
+			},
+			Memory: HostMemoryInfo{
+				RAMTotalBytes:  4 << 30,
+				RAMUsedBytes:   1 << 30,
+				RAMAvailBytes:  3 << 30,
+				SwapTotalBytes: 1 << 30,
+				SwapAvailBytes: 768 << 20,
+				SwapUsedBytes:  256 << 20,
+			},
+			Disks: []HostDiskInfo{
+				{
+					Mountpoint: "/",
+					Device:     "/dev/vda1",
+					FSType:     "ext4",
+					TotalBytes: 40 << 30,
+					UsedBytes:  10 << 30,
+					AvailBytes: 30 << 30,
+					UsedPct:    25.0,
+				},
+			},
+			Interfaces: []HostInterfaceInfo{
+				{
+					Name:  "eth0",
+					IPv4:  []string{"198.51.100.10/24"},
+					IPv6:  []string{"2001:db8::10/64"},
+					MTU:   1500,
+					State: "up",
+					MAC:   "02:00:00:00:00:01",
+				},
+				{
+					Name:  "wg0",
+					IPv4:  []string{"10.250.0.2/24"},
+					IPv6:  []string{"fd00:db8::2/64"},
+					MTU:   1420,
+					State: "unknown",
+				},
+			},
+			TCPCongestion: "bbr",
+			Connections: HostConnectionsInfo{
+				TCP:         42,
+				UDP:         11,
+				TCPTimeWait: 5,
+				Total:       53,
+			},
+		})
+	})
 	mux.HandleFunc("PUT "+PathXrayConfig, func(w http.ResponseWriter, r *http.Request) {
 		var req ApplyConfigRequest
 		if err := DecodeStrict(r.Body, &req, DefaultMaxBodyBytes); err != nil {
@@ -259,6 +318,35 @@ func TestAgentClientAllEndpointsOverMTLS(t *testing.T) {
 	assert.Equal(t, int64(1764000000), metrics.Timestamp)
 	assert.InDelta(t, 12.5, metrics.System.CPUPct, 1e-9)
 	assert.Len(t, metrics.UserTraffic, 1)
+
+	hostInfo, err := client.GetHostInfo(ctx)
+	require.NoError(t, err, "GetHostInfo")
+	assert.Equal(t, int64(1764000000), hostInfo.Timestamp)
+	assert.Equal(t, "node-1.example.com", hostInfo.Hostname)
+	assert.Equal(t, "linux", hostInfo.OS)
+	assert.Equal(t, "Debian GNU/Linux 12 (bookworm)", hostInfo.Distro)
+	assert.Equal(t, "debian", hostInfo.DistroID)
+	assert.Equal(t, "6.1.0-28-amd64", hostInfo.Kernel)
+	assert.Equal(t, "amd64", hostInfo.Arch)
+	assert.Equal(t, uint64(86400), hostInfo.UptimeSec)
+	assert.Equal(t, "Example Xeon E5-2680", hostInfo.CPU.Model)
+	assert.Equal(t, 4, hostInfo.CPU.Cores)
+	assert.Equal(t, uint64(4<<30), hostInfo.Memory.RAMTotalBytes)
+	assert.Equal(t, uint64(256<<20), hostInfo.Memory.SwapUsedBytes)
+	require.Len(t, hostInfo.Disks, 1)
+	assert.Equal(t, "/", hostInfo.Disks[0].Mountpoint)
+	assert.InDelta(t, 25.0, hostInfo.Disks[0].UsedPct, 1e-9)
+	require.Len(t, hostInfo.Interfaces, 2)
+	assert.Equal(t, "eth0", hostInfo.Interfaces[0].Name)
+	assert.Equal(t, []string{"198.51.100.10/24"}, hostInfo.Interfaces[0].IPv4)
+	assert.Equal(t, []string{"2001:db8::10/64"}, hostInfo.Interfaces[0].IPv6)
+	assert.Equal(t, "wg0", hostInfo.Interfaces[1].Name)
+	assert.Empty(t, hostInfo.Interfaces[1].MAC)
+	assert.Equal(t, "bbr", hostInfo.TCPCongestion)
+	assert.Equal(t, 42, hostInfo.Connections.TCP)
+	assert.Equal(t, 11, hostInfo.Connections.UDP)
+	assert.Equal(t, 5, hostInfo.Connections.TCPTimeWait)
+	assert.Equal(t, 53, hostInfo.Connections.Total)
 
 	applyResp, err := client.ApplyConfig(ctx, &ApplyConfigRequest{
 		ConfigJSON:   json.RawMessage(`{"inbounds":[],"outbounds":[]}`),
@@ -354,6 +442,39 @@ func TestAgentClientAllEndpointsOverMTLS(t *testing.T) {
 	require.NoError(t, DecodeStrict(bytes.NewReader(rawNoRestart), &decodedNoRestart, DefaultMaxBodyBytes))
 	assert.True(t, decodedNoRestart.NoRestart)
 	assert.Equal(t, "sha256-norestart", decodedNoRestart.ExpectedHash)
+
+	// HostInfoResponse omitempty, empty slices ([] not null), and nested unknown field rejection.
+	rawMinimalHost, err := json.Marshal(HostInfoResponse{
+		Timestamp: 1764000000,
+		Hostname:  "node-2.example.com",
+		OS:        "darwin",
+		Distro:    "darwin",
+		Kernel:    "darwin",
+		Arch:      "arm64",
+		Disks:     []HostDiskInfo{},
+		Interfaces: []HostInterfaceInfo{
+			{Name: "en0", IPv4: []string{}, IPv6: []string{}, MTU: 1500, State: "up"},
+		},
+	})
+	require.NoError(t, err, "marshal minimal HostInfoResponse")
+	assert.NotContains(t, string(rawMinimalHost), "distro_id")
+	assert.NotContains(t, string(rawMinimalHost), `"mac"`)
+	assert.NotContains(t, string(rawMinimalHost), "tcp_time_wait")
+	assert.Contains(t, string(rawMinimalHost), `"disks":[]`)
+	assert.Contains(t, string(rawMinimalHost), `"ipv4":[]`)
+	assert.Contains(t, string(rawMinimalHost), `"ipv6":[]`)
+
+	for _, badJSON := range []string{
+		`{"timestamp":1,"extra":true}`,
+		`{"cpu":{"model":"x","cores":1,"extra":true}}`,
+		`{"memory":{"ram_total_bytes":1,"extra":true}}`,
+		`{"disks":[{"mountpoint":"/","extra":true}]}`,
+		`{"interfaces":[{"name":"eth0","ipv4":[],"ipv6":[],"mtu":1500,"state":"up","extra":true}]}`,
+		`{"connections":{"tcp":1,"udp":2,"total":3,"extra":true}}`,
+	} {
+		var dst HostInfoResponse
+		require.ErrorIs(t, DecodeStrict(strings.NewReader(badJSON), &dst, DefaultMaxBodyBytes), ErrInvalidJSON)
+	}
 }
 
 func TestAgentClientErrorSanitizationAndStrictness(t *testing.T) {
@@ -445,4 +566,107 @@ func TestAgentClientErrorSanitizationAndStrictness(t *testing.T) {
 	defer badClient.CloseIdleConnections()
 	_, err = badClient.Health(ctx)
 	require.Error(t, err, "expected mTLS server to reject wrong client CN")
+}
+
+func TestAgentClientGetHostInfoErrorsAndStrictness(t *testing.T) {
+	stopSlow := make(chan struct{})
+	defer close(stopSlow)
+
+	var mode string
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET "+PathHostInfo, func(w http.ResponseWriter, r *http.Request) {
+		switch mode {
+		case "pem_error":
+			marker := "-----BEGIN " + "PRIVATE KEY-----"
+			WriteJSON(w, http.StatusInternalServerError, ErrorResponse{
+				Code:  "hostinfo_error",
+				Error: "failed with " + marker + " secret",
+			})
+		case "non_json_502":
+			w.WriteHeader(http.StatusBadGateway)
+			_, _ = w.Write([]byte("raw upstream gateway secret body"))
+		case "unknown_field":
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(`{"timestamp":1,"unknown_field":"boom"}`))
+		case "empty_body":
+			w.WriteHeader(http.StatusOK)
+		case "null_body":
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte("null"))
+		case "oversize":
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(`{"hostname":"` + strings.Repeat("a", 512) + `"}`))
+		case "slow":
+			select {
+			case <-r.Context().Done():
+			case <-stopSlow:
+			}
+		}
+	})
+
+	srv, cliTLS, ca := setupMTLSAgentServer(t, mux)
+	client, err := NewAgentClient(srv.URL, cliTLS, 5*time.Second)
+	require.NoError(t, err)
+	defer client.CloseIdleConnections()
+
+	ctx := context.Background()
+
+	var nilClient *AgentClient
+	_, err = nilClient.GetHostInfo(ctx)
+	require.ErrorIs(t, err, ErrInvalidClientConfig)
+
+	var nilCtx context.Context
+	_, err = client.GetHostInfo(nilCtx) //nolint:staticcheck // SA1012: intentionally testing nil context fail-closed guard
+	require.ErrorIs(t, err, ErrInvalidRequest)
+
+	mode = "pem_error"
+	_, err = client.GetHostInfo(ctx)
+	var apiErr *APIError
+	require.ErrorAs(t, err, &apiErr)
+	assert.Equal(t, http.StatusInternalServerError, apiErr.StatusCode)
+	assert.NotContains(t, err.Error(), "PRIVATE KEY")
+	assert.NotContains(t, err.Error(), "secret")
+
+	mode = "non_json_502"
+	_, err = client.GetHostInfo(ctx)
+	require.ErrorAs(t, err, &apiErr)
+	assert.Equal(t, http.StatusBadGateway, apiErr.StatusCode)
+	assert.NotContains(t, err.Error(), "raw upstream gateway")
+
+	mode = "unknown_field"
+	_, err = client.GetHostInfo(ctx)
+	require.ErrorIs(t, err, ErrInvalidJSON)
+
+	mode = "empty_body"
+	_, err = client.GetHostInfo(ctx)
+	require.ErrorIs(t, err, ErrEmptyBody)
+
+	mode = "null_body"
+	_, err = client.GetHostInfo(ctx)
+	require.ErrorIs(t, err, ErrInvalidJSON)
+
+	mode = "oversize"
+	client.maxResponseBytes = 128
+	_, err = client.GetHostInfo(ctx)
+	require.ErrorIs(t, err, ErrBodyTooLarge)
+	client.maxResponseBytes = DefaultMaxBodyBytes
+
+	mode = "slow"
+	cancelCtx, cancel := context.WithTimeout(ctx, 50*time.Millisecond)
+	defer cancel()
+	_, err = client.GetHostInfo(cancelCtx)
+	require.ErrorIs(t, err, context.DeadlineExceeded)
+
+	wrongClient, err := pki.IssueClientCert(ca, pki.WithCommonName("wrong-caller"))
+	require.NoError(t, err)
+	wrongTLS, err := pki.ClientTLSConfig(ca.CertPEM, wrongClient.CertPEM, wrongClient.KeyPEM, "127.0.0.1")
+	require.NoError(t, err)
+	badClient, err := NewAgentClient(srv.URL, wrongTLS, 5*time.Second)
+	require.NoError(t, err)
+	defer badClient.CloseIdleConnections()
+	_, err = badClient.GetHostInfo(ctx)
+	require.Error(t, err)
 }

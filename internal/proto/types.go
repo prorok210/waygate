@@ -6,6 +6,7 @@ import "encoding/json"
 const (
 	PathHealth        = "/agent/v1/health"
 	PathMetrics       = "/agent/v1/metrics"
+	PathHostInfo      = "/agent/v1/hostinfo"
 	PathXrayConfig    = "/agent/v1/xray/config"
 	PathXrayUsersSync = "/agent/v1/xray/users/sync"
 	PathProbeUpstream = "/agent/v1/probe/upstream"
@@ -142,4 +143,67 @@ type RestartResponse struct {
 type ErrorResponse struct {
 	Code  string `json:"code"`
 	Error string `json:"error"`
+}
+
+// HostInfoResponse is returned by GET /agent/v1/hostinfo.
+type HostInfoResponse struct {
+	Timestamp     int64               `json:"timestamp"`
+	Hostname      string              `json:"hostname"`
+	OS            string              `json:"os"`
+	Distro        string              `json:"distro"`
+	DistroID      string              `json:"distro_id,omitempty"`
+	Kernel        string              `json:"kernel"`
+	Arch          string              `json:"arch"`
+	UptimeSec     uint64              `json:"uptime_sec"`
+	CPU           HostCPUInfo         `json:"cpu"`
+	Memory        HostMemoryInfo      `json:"memory"`
+	Disks         []HostDiskInfo      `json:"disks"`
+	Interfaces    []HostInterfaceInfo `json:"interfaces"`
+	TCPCongestion string              `json:"tcp_congestion"`
+	Connections   HostConnectionsInfo `json:"connections"`
+}
+
+// HostCPUInfo describes the host processor model and logical core count.
+type HostCPUInfo struct {
+	Model string `json:"model"`
+	Cores int    `json:"cores"`
+}
+
+// HostMemoryInfo captures host RAM and swap capacity and usage in bytes.
+type HostMemoryInfo struct {
+	RAMTotalBytes  uint64 `json:"ram_total_bytes"`
+	RAMUsedBytes   uint64 `json:"ram_used_bytes"`
+	RAMAvailBytes  uint64 `json:"ram_avail_bytes"`
+	SwapTotalBytes uint64 `json:"swap_total_bytes"`
+	SwapAvailBytes uint64 `json:"swap_avail_bytes"`
+	SwapUsedBytes  uint64 `json:"swap_used_bytes"`
+}
+
+// HostDiskInfo describes a mounted filesystem's capacity and usage in bytes.
+type HostDiskInfo struct {
+	Mountpoint string  `json:"mountpoint"`
+	Device     string  `json:"device"`
+	FSType     string  `json:"fs_type"`
+	TotalBytes uint64  `json:"total_bytes"`
+	UsedBytes  uint64  `json:"used_bytes"`
+	AvailBytes uint64  `json:"avail_bytes"`
+	UsedPct    float64 `json:"used_pct"`
+}
+
+// HostInterfaceInfo describes a host network interface, its addresses, MTU, and link state.
+type HostInterfaceInfo struct {
+	Name  string   `json:"name"`
+	IPv4  []string `json:"ipv4"`
+	IPv6  []string `json:"ipv6"`
+	MTU   int      `json:"mtu"`
+	State string   `json:"state"`
+	MAC   string   `json:"mac,omitempty"`
+}
+
+// HostConnectionsInfo reports active kernel TCP and UDP socket counts.
+type HostConnectionsInfo struct {
+	TCP         int `json:"tcp"`
+	UDP         int `json:"udp"`
+	TCPTimeWait int `json:"tcp_time_wait,omitempty"`
+	Total       int `json:"total"`
 }
