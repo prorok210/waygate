@@ -274,6 +274,7 @@ func NewApp(cfg *config.Config, opts ...AppOption) (*App, error) {
 	if err := a.initHTTPServers(&o, defaults.resolveIPs); err != nil {
 		return nil, err
 	}
+	a.wireTelegramControl()
 
 	ok = true
 	return a, nil

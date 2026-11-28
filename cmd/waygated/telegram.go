@@ -19,9 +19,10 @@ var (
 // reloadableTelegramManager safely manages a hot-reloadable notify.TelegramBot,
 // draining any previous polling goroutine before activating a new bot instance.
 type reloadableTelegramManager struct {
-	statusProvider notify.StatusProvider
-	pollTimeout    time.Duration
-	onError        func(error)
+	statusProvider  notify.StatusProvider
+	controlProvider notify.ControlProvider
+	pollTimeout     time.Duration
+	onError         func(error)
 
 	reloadMu sync.Mutex
 	mu       sync.RWMutex
@@ -40,10 +41,32 @@ func newReloadableTelegramManager(statusProvider notify.StatusProvider, pollTime
 	}
 }
 
+// SetControlProvider attaches ctrl to the active TelegramBot and preserves it across reloads.
+func (m *reloadableTelegramManager) SetControlProvider(ctrl notify.ControlProvider) {
+	if m == nil {
+		return
+	}
+	m.reloadMu.Lock()
+	defer m.reloadMu.Unlock()
+
+	m.mu.Lock()
+	m.controlProvider = ctrl
+	cur := m.current
+	m.mu.Unlock()
+
+	if cur != nil {
+		cur.SetControlProvider(ctrl)
+	}
+}
+
 func (m *reloadableTelegramManager) buildBot(cfg server.TelegramRuntimeConfig) (*notify.TelegramBot, error) {
 	if !cfg.Enabled {
 		return nil, nil
 	}
+	m.mu.RLock()
+	ctrl := m.controlProvider
+	m.mu.RUnlock()
+
 	bot, err := notify.NewTelegramBot(notify.TelegramConfig{
 		Token:             cfg.BotToken,
 		BaseURL:           cfg.APIBaseURL,
@@ -51,6 +74,7 @@ func (m *reloadableTelegramManager) buildBot(cfg server.TelegramRuntimeConfig) (
 		AllowedChatIDs:    cfg.AllowedChatIDs,
 		PollTimeout:       m.pollTimeout,
 		OnError:           m.onError,
+		Control:           ctrl,
 	}, m.statusProvider)
 	if err != nil {
 		return nil, fmt.Errorf("waygated: init telegram bot: %w", err)
