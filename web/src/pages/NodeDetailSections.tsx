@@ -22,6 +22,7 @@ import {
 } from "../utils/format";
 import { formatChainHopLabel } from "./chainsHelpers";
 import { RANGES } from "./dashboardHelpers";
+import { NodeTransportBadges } from "./NodesSections";
 import {
   buildNodeDetailChartSeries,
   calcMemoryUsagePct,
@@ -423,6 +424,16 @@ export function NodeVpnContextSection({ detail }: { detail: NodeDetailDTO }) {
           </div>
           <div className="wg-small wg-tabular">
             {t("nodes.detail.activeClientsLabel")}: <strong>{xray.active_users}</strong>
+          </div>
+          <div className="wg-detail-transport-row">
+            <span className="wg-small wg-muted">
+              {t("nodes.detail.transportProfileLabel")}:
+            </span>
+            <NodeTransportBadges
+              clientTransport={detail.node.client_transport}
+              transitTransport={detail.node.transit_transport}
+              className="wg-detail-transport-badges"
+            />
           </div>
           <div className="wg-small wg-muted">
             {t("nodes.detail.lastSeenLabel")}: {formatDateTime(xray.last_seen_at)}

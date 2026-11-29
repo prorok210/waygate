@@ -3270,6 +3270,11 @@ components:
       type: string
       enum: ["xhttp", "vision"]
 
+    TransitTransport:
+      type: string
+      enum: ["xhttp", "vision"]
+      description: Inter-node public REALITY transit transport (`xhttp` default, or `vision` for VLESS + TCP + `xtls-rprx-vision` + REALITY). WireGuard (`wg0`) transit always remains plaintext `xhttp` without `flow`.
+
     UserStatus:
       type: string
       enum: ["active", "disabled"]
@@ -3671,6 +3676,7 @@ components:
         - reality_short_id
         - host_label_base
         - client_transport
+        - transit_transport
         - ip_provider_id
         - ip_provider_meta
         - dns_provider_id
@@ -3755,6 +3761,8 @@ components:
           example: Exit
         client_transport:
           $ref: "#/components/schemas/ClientTransport"
+        transit_transport:
+          $ref: "#/components/schemas/TransitTransport"
         ip_provider_id:
           type: integer
           format: int64
@@ -3900,6 +3908,8 @@ components:
           example: Exit
         client_transport:
           $ref: "#/components/schemas/ClientTransport"
+        transit_transport:
+          $ref: "#/components/schemas/TransitTransport"
         ip_provider_id:
           type: integer
           format: int64
@@ -3991,6 +4001,8 @@ components:
           maxLength: 64
         client_transport:
           $ref: "#/components/schemas/ClientTransport"
+        transit_transport:
+          $ref: "#/components/schemas/TransitTransport"
         ip_provider_id:
           type: integer
           format: int64

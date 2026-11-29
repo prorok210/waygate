@@ -95,7 +95,7 @@ waygate-agent serve [--config <path>] [--listen <ip:port>] [--role node] \
 ## Топологии и транспорт
 
 - **Универсальные узлы и многозвенные цепочки (`1..4` хопа):** любой управляемый узел может выступать entry-, транзитным или egress-хопом одновременно в разных цепочках; на уровне цепочки настраиваются `entry_port`, `egress_mode` (`direct`, `gateway`, `blackhole`), ссылка на `external_gateways` и межузловой транспорт `transit_family` (`ipv4`, `ipv6`, `wg0`), а на уровне узла — `public_domain`, `publish_ipv6`, `wg_ip` и `behind_sni_mux` (`exit_sni_mux`). Подробнее — в [`docs/CHAINS_ARCHITECTURE.md`](docs/CHAINS_ARCHITECTURE.md).
-- **Клиентский и межузловой транспорт (`client_transport`):** на каждом узле для клиентского входа можно выбрать `xhttp` (VLESS + XHTTP + REALITY) или `vision` (VLESS + TCP + `xtls-rprx-vision` + REALITY). Межузловой транзит между хопами цепочки всегда работает по XHTTP + REALITY.
+- **Клиентский и межузловой транспорт (`client_transport`, `transit_transport`):** на каждом узле независимо выбираются `client_transport` для клиентского входа и `transit_transport` для публичного REALITY-транзита (`ipv4`/`ipv6`) — `xhttp` (VLESS + XHTTP + REALITY, по умолчанию) или `vision` (VLESS + TCP + `xtls-rprx-vision` + REALITY). Транзит поверх WireGuard (`wg0`) всегда остаётся `xhttp` без `flow`.
 
 ## Конфигурация и systemd-юниты
 

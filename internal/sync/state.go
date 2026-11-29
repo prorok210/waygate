@@ -277,6 +277,7 @@ func (s *ClusterSyncer) buildClusterNodeConfigs(allNodes []store.Node, decryptSe
 			DirectPort:        n.DirectPort,
 			TransitPort:       n.TransitPort,
 			ClientTransport:   n.ClientTransport,
+			TransitTransport:  n.TransitTransport,
 			RealityPrivateKey: privKey,
 			RealityPublicKey:  n.RealityPublicKey,
 			RealityShortID:    n.RealityShortID,
@@ -512,6 +513,10 @@ func computeNodeStructuralSig(node store.Node, state xray.ClusterState, chainRou
 	if transport == "" {
 		transport = xray.ClientTransportXHTTP
 	}
+	transitTransport := strings.ToLower(strings.TrimSpace(node.TransitTransport))
+	if transitTransport == "" {
+		transitTransport = xray.TransitTransportXHTTP
+	}
 	realityMode := strings.ToLower(strings.TrimSpace(node.RealityMode))
 	if realityMode == "" {
 		realityMode = xray.RealityModeSelfSteal
@@ -521,6 +526,7 @@ func computeNodeStructuralSig(node store.Node, state xray.ClusterState, chainRou
 	writeField("node_id", strconv.FormatInt(node.ID, 10))
 	writeField("enabled", strconv.FormatBool(node.Enabled))
 	writeField("client_transport", transport)
+	writeField("transit_transport", transitTransport)
 	writeField("reality_mode", realityMode)
 	writeField("reality_sni", strings.TrimSpace(node.RealitySNI))
 	writeField("reality_dest", strings.TrimSpace(node.RealityDest))
@@ -568,13 +574,18 @@ func writeRelevantChainTopologySig(writeField func(string, string), nodeID int64
 				hop.HopOrder, hop.Kind, hop.NodeID, hop.GatewayID, hop.TransitFamily, hop.TransitUUID))
 			if hop.NodeID > 0 && hop.NodeID != nodeID {
 				if peer, ok := nodeByID[hop.NodeID]; ok {
-					writeField("peer", fmt.Sprintf("%d:%t:%s:%s:%s:%d:%s:%s:%s",
+					peerTransitTransport := strings.ToLower(strings.TrimSpace(peer.TransitTransport))
+					if peerTransitTransport == "" {
+						peerTransitTransport = xray.TransitTransportXHTTP
+					}
+					writeField("peer", fmt.Sprintf("%d:%t:%s:%s:%s:%d:%s:%s:%s:%s",
 						peer.ID,
 						peer.Enabled,
 						strings.TrimSpace(peer.PublicIPv4),
 						strings.TrimSpace(peer.PublicIPv6),
 						strings.TrimSpace(peer.WGIP),
 						peer.TransitPort,
+						peerTransitTransport,
 						strings.TrimSpace(peer.RealitySNI),
 						strings.TrimSpace(peer.RealityPublicKey),
 						strings.TrimSpace(peer.RealityShortID),

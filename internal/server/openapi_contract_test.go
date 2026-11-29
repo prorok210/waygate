@@ -534,6 +534,7 @@ func testOpenAPINodes(t *testing.T, h *contractHarness) {
 		"reality_short_id":    kp.ShortID,
 		"host_label_base":     "Edge",
 		"client_transport":    "xhttp",
+		"transit_transport":   "xhttp",
 		"ip_provider_id":      vmProv.ID,
 		"ip_provider_meta":    map[string]any{"server_id": "srv-1", "location": "fsn1"},
 		"dns_provider_id":     dnsProv.ID,
@@ -547,14 +548,17 @@ func testOpenAPINodes(t *testing.T, h *contractHarness) {
 	assert.Equal(t, vmProv.ID, *node1.IPProviderID)
 
 	node2Rec := h.do(env, http.MethodPost, "/api/v1/nodes", map[string]any{
-		"name":             "contract-node-2",
-		"agent_addr":       "10.250.0.11:9223",
-		"public_ipv4":      "203.0.113.11",
-		"client_transport": "vision",
-		"enabled":          true,
+		"name":              "contract-node-2",
+		"agent_addr":        "10.250.0.11:9223",
+		"public_ipv4":       "203.0.113.11",
+		"client_transport":  "vision",
+		"transit_transport": "vision",
+		"enabled":           true,
 	}, sess, http.StatusCreated)
 	var node2 NodeDTO
 	require.NoError(t, json.Unmarshal(node2Rec.Body.Bytes(), &node2))
+	assert.Equal(t, "xhttp", node1.TransitTransport)
+	assert.Equal(t, "vision", node2.TransitTransport)
 
 	// GET /api/v1/nodes
 	h.do(env, http.MethodGet, "/api/v1/nodes", nil, sess, http.StatusOK)
@@ -563,10 +567,12 @@ func testOpenAPINodes(t *testing.T, h *contractHarness) {
 	// PATCH /api/v1/nodes/{id} (including setting and clearing provider bindings)
 	node1IDStr := strconv.FormatInt(node1.ID, 10)
 	node2IDStr := strconv.FormatInt(node2.ID, 10)
+	nc.EXPECT().SyncNode(mock.Anything, node2.ID).Return("sha256:contract-tt-synced", nil).Once()
 	h.do(env, http.MethodPatch, "/api/v1/nodes/"+node2IDStr, map[string]any{
-		"public_domain":   "edge2.example.com",
-		"host_label_base": "Edge-Updated",
-		"ip_provider_id":  vmProv.ID,
+		"public_domain":     "edge2.example.com",
+		"host_label_base":   "Edge-Updated",
+		"transit_transport": "xhttp",
+		"ip_provider_id":    vmProv.ID,
 	}, sess, http.StatusOK)
 	h.do(env, http.MethodPatch, "/api/v1/nodes/"+node2IDStr, map[string]any{
 		"ip_provider_id":   nil,

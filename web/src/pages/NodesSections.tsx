@@ -1,5 +1,11 @@
 import type { Dispatch, FormEvent, SetStateAction } from "react";
-import type { ClientTransport, NodeDTO, ProviderDTO, RealityMode } from "../api/types";
+import type {
+  ClientTransport,
+  NodeDTO,
+  ProviderDTO,
+  RealityMode,
+  TransitTransport
+} from "../api/types";
 import { KeyIcon, PlusIcon, RefreshIcon } from "../components/Icons";
 import { InlineActivityBadge } from "../components/InlineActivity";
 import { Modal } from "../components/Modal";
@@ -137,6 +143,38 @@ function NodeRowActionsCell({
   );
 }
 
+export function NodeTransportBadges({
+  clientTransport,
+  transitTransport,
+  className
+}: {
+  clientTransport?: ClientTransport;
+  transitTransport?: TransitTransport;
+  className?: string;
+}) {
+  const { t } = useI18n();
+  const client = clientTransport ?? "xhttp";
+  const transit = transitTransport ?? "xhttp";
+  return (
+    <div className={`wg-transport-badges ${className ?? ""}`.trim()}>
+      <span
+        className={`wg-badge wg-transport-badge ${client === "vision" ? "wg-badge-info" : ""}`.trim()}
+        title={t("nodes.fieldClientTransportHint")}
+      >
+        <span className="wg-transport-badge-key">{t("nodes.badgeClientTransportLabel")}</span>{" "}
+        <span className="wg-mono">{client}</span>
+      </span>
+      <span
+        className={`wg-badge wg-transport-badge ${transit === "vision" ? "wg-badge-purple" : ""}`.trim()}
+        title={t("nodes.fieldTransitTransportHint")}
+      >
+        <span className="wg-transport-badge-key">{t("nodes.badgeTransitTransportLabel")}</span>{" "}
+        <span className="wg-mono">{transit}</span>
+      </span>
+    </div>
+  );
+}
+
 function NodeTableRow({
   node,
   providers,
@@ -157,7 +195,6 @@ function NodeTableRow({
   onDelete: (node: NodeDTO) => void;
 }) {
   const { t } = useI18n();
-  const clientTransport = node.client_transport ?? "xhttp";
   const ipProviderName = findProviderNameById(providers, node.ip_provider_id);
   const dnsProviderName = findProviderNameById(providers, node.dns_provider_id);
   const isSyncing = busyKey === `sync-${node.id}`;
@@ -207,11 +244,12 @@ function NodeTableRow({
               ? t("nodes.realitySelfSteal")
               : t("nodes.realityExternal")}
           </span>
-          <span className={`wg-badge ${clientTransport === "vision" ? "wg-badge-info" : ""}`}>
-            {clientTransport}
-          </span>
         </div>
-        <div className="wg-mono" style={{ marginTop: 3 }}>
+        <NodeTransportBadges
+          clientTransport={node.client_transport}
+          transitTransport={node.transit_transport}
+        />
+        <div className="wg-mono" style={{ marginTop: 4 }}>
           SNI: {node.reality_sni || "—"}
         </div>
         {node.reality_mode === "external" && node.reality_dest ? (
@@ -511,29 +549,31 @@ function NodeIdentityAndNetworkFields({
   providers = []
 }: NodeFormFieldsProps) {
   const { t } = useI18n();
+  const transportOptions = [
+    { value: "xhttp", label: t("nodes.transportXhttp") },
+    { value: "vision", label: t("nodes.transportVision") }
+  ];
   return (
     <>
+      <div className="wg-field">
+        <label htmlFor="wg-node-name">{t("nodes.fieldName")}</label>
+        <input
+          id="wg-node-name"
+          className="wg-input"
+          required
+          value={nodeForm.name}
+          onChange={(e) => setNodeForm({ ...nodeForm, name: e.target.value })}
+          placeholder={t("nodes.fieldNamePlaceholder")}
+        />
+      </div>
+
       <div className="wg-form-row">
-        <div className="wg-field">
-          <label htmlFor="wg-node-name">{t("nodes.fieldName")}</label>
-          <input
-            id="wg-node-name"
-            className="wg-input"
-            required
-            value={nodeForm.name}
-            onChange={(e) => setNodeForm({ ...nodeForm, name: e.target.value })}
-            placeholder={t("nodes.fieldNamePlaceholder")}
-          />
-        </div>
         <div className="wg-field">
           <label htmlFor="wg-node-transport">{t("nodes.fieldTransport")}</label>
           <Select
             id="wg-node-transport"
             value={nodeForm.client_transport}
-            options={[
-              { value: "xhttp", label: t("nodes.transportXhttp") },
-              { value: "vision", label: t("nodes.transportVision") }
-            ]}
+            options={transportOptions}
             onChange={(val) =>
               setNodeForm({
                 ...nodeForm,
@@ -541,6 +581,22 @@ function NodeIdentityAndNetworkFields({
               })
             }
           />
+          <span className="wg-field-hint">{t("nodes.fieldClientTransportHint")}</span>
+        </div>
+        <div className="wg-field">
+          <label htmlFor="wg-node-transit-transport">{t("nodes.fieldTransitTransport")}</label>
+          <Select
+            id="wg-node-transit-transport"
+            value={nodeForm.transit_transport}
+            options={transportOptions}
+            onChange={(val) =>
+              setNodeForm({
+                ...nodeForm,
+                transit_transport: val as TransitTransport
+              })
+            }
+          />
+          <span className="wg-field-hint">{t("nodes.fieldTransitTransportHint")}</span>
         </div>
       </div>
 

@@ -5097,3 +5097,155 @@ func TestClientTransportFlipRestartNodeAndSyncUsersLiveApplyFullConfig(t *testin
 	require.NoError(t, syncer.ReconcileDrift(ctx))
 	assert.Empty(t, nodeAgent.grpc.snapshotCalls(), "ReconcileDrift full ApplyConfig must not issue redundant post-restart SyncUsers calls")
 }
+
+func TestTransitTransportFlipStructuralDriftUpdatesTargetAndSender(t *testing.T) {
+	ctx := context.Background()
+	st := openTestStore(t)
+	box := testCryptoBox(t)
+	now := time.Date(2026, 11, 29, 13, 0, 0, 0, time.UTC)
+	clock := func() time.Time { return now }
+
+	ca, err := pki.InitCA()
+	require.NoError(t, err)
+	cliCert, err := pki.IssueClientCert(ca)
+	require.NoError(t, err)
+
+	var orderMu sync.Mutex
+	var applyOrder []string
+	relayAgent := startRealMTLSAgent(t, ca, "relay-stand", &orderMu, &applyOrder, "", clock)
+	exitAgent := startRealMTLSAgent(t, ca, "exit-stand", &orderMu, &applyOrder, "", clock)
+
+	privR, pubR, sidR := testRealityKeyPair(t)
+	privREnc, err := box.EncryptString(privR)
+	require.NoError(t, err)
+	privE, pubE, sidE := testRealityKeyPair(t)
+	privEEnc, err := box.EncryptString(privE)
+	require.NoError(t, err)
+
+	relay := &store.Node{
+		Name:                 "relay-stand",
+		AgentAddr:            relayAgent.addr,
+		PublicIPv4:           "192.0.2.41",
+		RealityMode:          xray.RealityModeSelfSteal,
+		RealitySNI:           "relay.example.com",
+		CoverTLSPort:         9443,
+		ClientTransport:      xray.ClientTransportXHTTP,
+		TransitTransport:     xray.TransitTransportXHTTP,
+		RealityPrivateKeyEnc: privREnc,
+		RealityPublicKey:     pubR,
+		RealityShortID:       sidR,
+		Enabled:              true,
+	}
+	require.NoError(t, st.CreateNode(ctx, relay))
+
+	exit := &store.Node{
+		Name:                 "exit-stand",
+		AgentAddr:            exitAgent.addr,
+		PublicIPv4:           "198.51.100.42",
+		RealityMode:          xray.RealityModeSelfSteal,
+		RealitySNI:           "exit.example.com",
+		CoverTLSPort:         9443,
+		ClientTransport:      xray.ClientTransportXHTTP,
+		TransitTransport:     xray.TransitTransportXHTTP,
+		RealityPrivateKeyEnc: privEEnc,
+		RealityPublicKey:     pubE,
+		RealityShortID:       sidE,
+		Enabled:              true,
+	}
+	require.NoError(t, st.CreateNode(ctx, exit))
+
+	chain := &store.Chain{
+		Name:       "relay-to-exit",
+		EntryPort:  443,
+		EgressMode: xray.ChainModeDirect,
+		Enabled:    true,
+		Hops: []store.ChainHop{
+			{HopOrder: 0, NodeID: &relay.ID, TransitFamily: xray.TransitFamilyIPv4},
+			{HopOrder: 1, NodeID: &exit.ID, TransitFamily: xray.TransitFamilyIPv4, TransitUUID: testUUID(t)},
+		},
+	}
+	require.NoError(t, st.CreateChain(ctx, chain))
+
+	sub1 := createTestUserSub(t, st, &store.Subscription{
+		XrayEmail: "alice/default",
+		VLESSUUID: testUUID(t),
+		SubToken:  testSubToken(t),
+		Status:    "active",
+		CreatedAt: now,
+	})
+	require.NoError(t, st.SetSubscriptionChains(ctx, sub1.ID, []store.SubscriptionChain{
+		{ChainID: chain.ID, ClientUUID: sub1.VLESSUUID},
+	}))
+
+	factory, err := NewMTLSClientFactory(ca.CertPEM, cliCert.CertPEM, cliCert.KeyPEM, 5*time.Second)
+	require.NoError(t, err)
+	syncer, err := NewClusterSyncer(SyncerConfig{
+		Store:         st,
+		Box:           box,
+		ClientFactory: factory,
+		Clock:         clock,
+	})
+	require.NoError(t, err)
+	t.Cleanup(syncer.Close)
+
+	// 1. Baseline reconcile applies xhttp transit on both exit-stand and relay-stand (target first).
+	require.NoError(t, syncer.ReconcileCluster(ctx))
+	orderMu.Lock()
+	assert.Equal(t, []string{"exit-stand", "relay-stand"}, applyOrder)
+	orderMu.Unlock()
+	assert.NotContains(t, string(exitAgent.runner.lastConfig()), `"flow":"xtls-rprx-vision"`)
+	assert.NotContains(t, string(relayAgent.runner.lastConfig()), `"flow":"xtls-rprx-vision"`)
+
+	// 2. Flip target node exit-stand transit_transport xhttp -> vision and run SyncUsersLive:
+	// Structural drift MUST trigger full config apply on BOTH exit-stand AND upstream relay-stand.
+	orderMu.Lock()
+	applyOrder = nil
+	orderMu.Unlock()
+
+	exit.TransitTransport = xray.TransitTransportVision
+	require.NoError(t, st.UpdateNode(ctx, exit))
+
+	require.NoError(t, syncer.SyncUsersLive(ctx))
+	orderMu.Lock()
+	assert.ElementsMatch(t, []string{"exit-stand", "relay-stand"}, applyOrder, "SyncUsersLive must detect transit_transport drift on both target and upstream sender")
+	orderMu.Unlock()
+
+	assert.Contains(t, string(exitAgent.runner.lastConfig()), `"network":"tcp"`)
+	assert.Contains(t, string(exitAgent.runner.lastConfig()), `"flow":"xtls-rprx-vision"`)
+	// Relay client inbound stays xhttp while its outbound hop to exit-stand uses tcp + vision flow.
+	assert.Contains(t, string(relayAgent.runner.lastConfig()), `"network":"xhttp"`)
+	assert.Contains(t, string(relayAgent.runner.lastConfig()), `"network":"tcp"`)
+	assert.Contains(t, string(relayAgent.runner.lastConfig()), `"flow":"xtls-rprx-vision"`)
+
+	// 3. Flip target node exit-stand transit_transport vision -> xhttp and run ReconcileCluster:
+	// Target node must apply before upstream sender; both configs drop vision flow.
+	orderMu.Lock()
+	applyOrder = nil
+	orderMu.Unlock()
+
+	exit.TransitTransport = xray.TransitTransportXHTTP
+	require.NoError(t, st.UpdateNode(ctx, exit))
+
+	require.NoError(t, syncer.ReconcileCluster(ctx))
+	orderMu.Lock()
+	assert.Equal(t, []string{"exit-stand", "relay-stand"}, applyOrder)
+	orderMu.Unlock()
+	assert.NotContains(t, string(exitAgent.runner.lastConfig()), `"flow":"xtls-rprx-vision"`)
+	assert.NotContains(t, string(relayAgent.runner.lastConfig()), `"flow":"xtls-rprx-vision"`)
+
+	// 4. Flip exit-stand transit_transport -> vision again and call RestartNode on upstream relay-stand:
+	// RestartNode MUST detect downstream peer transit_transport drift and apply full config on relay-stand.
+	orderMu.Lock()
+	applyOrder = nil
+	orderMu.Unlock()
+
+	exit.TransitTransport = xray.TransitTransportVision
+	require.NoError(t, st.UpdateNode(ctx, exit))
+
+	_, err = syncer.RestartNode(ctx, relay.ID)
+	require.NoError(t, err)
+	orderMu.Lock()
+	assert.Equal(t, []string{"relay-stand"}, applyOrder, "RestartNode on upstream sender must apply full config on downstream transit_transport drift")
+	orderMu.Unlock()
+	assert.Contains(t, string(relayAgent.runner.lastConfig()), `"flow":"xtls-rprx-vision"`)
+}

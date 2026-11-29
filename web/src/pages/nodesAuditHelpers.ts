@@ -4,7 +4,8 @@ import type {
   NodeCreateInput,
   NodeDTO,
   RealityKeypairDTO,
-  RealityMode
+  RealityMode,
+  TransitTransport
 } from "../api/types";
 import { translate, type TranslateFn } from "../i18n";
 
@@ -29,6 +30,7 @@ export interface NodeFormState {
   reality_short_id: string;
   host_label_base: string;
   client_transport: ClientTransport;
+  transit_transport: TransitTransport;
   ip_provider_id: string;
   ip_meta_server_id: string;
   ip_meta_location: string;
@@ -84,6 +86,7 @@ export function emptyNodeForm(): NodeFormState {
     reality_short_id: "",
     host_label_base: "",
     client_transport: "xhttp",
+    transit_transport: "xhttp",
     ip_provider_id: "",
     ip_meta_server_id: "",
     ip_meta_location: "",
@@ -140,6 +143,7 @@ export function nodeToFormState(node: NodeDTO): NodeFormState {
     reality_short_id: node.reality_short_id,
     host_label_base: node.host_label_base,
     client_transport: node.client_transport ?? "xhttp",
+    transit_transport: node.transit_transport ?? "xhttp",
     ip_provider_id: optionalIdString(node.ip_provider_id),
     ...resolveNodeIpMetaFormFields(ipMeta),
     dns_provider_id: optionalIdString(node.dns_provider_id),
@@ -332,6 +336,7 @@ export function buildNodePayload(nodeForm: NodeFormState): NodeCreateInput {
     reality_short_id: optStr(nodeForm.reality_short_id),
     host_label_base: optStr(nodeForm.host_label_base),
     client_transport: nodeForm.client_transport,
+    transit_transport: nodeForm.transit_transport,
     enabled: nodeForm.enabled
   };
   if (nodeForm.reality_private_key.trim()) {
