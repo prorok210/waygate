@@ -114,6 +114,13 @@ func prepareDBPath(dbPath string) (string, error) {
 	if err := ensureSecureFile(cleanPath); err != nil {
 		return "", err
 	}
+	// Harden any pre-existing WAL/SHM sidecar files BEFORE SQLite opens the database and
+	// acquires POSIX fcntl record locks (closing any fd after sql.Open clears those locks).
+	for _, p := range []string{cleanPath + "-wal", cleanPath + "-shm"} {
+		if err := hardenExistingRegularFile(p, false); err != nil {
+			return "", err
+		}
+	}
 	return cleanPath, nil
 }
 
@@ -145,8 +152,12 @@ func Open(dbPath string) (*Store, error) {
 		_ = db.Close()
 		return nil, err
 	}
-	readDB, err := openReadPool(cleanPath)
-	if err != nil {
+	var readDB *sql.DB
+	if err := withStrictUmask(func() error {
+		var openErr error
+		readDB, openErr = openReadPool(cleanPath)
+		return openErr
+	}); err != nil {
 		_ = db.Close()
 		return nil, err
 	}
@@ -165,9 +176,12 @@ func (s *Store) initSchema(cleanPath string) error {
 	if err := s.seedDefaultAlertRules(context.Background()); err != nil {
 		return err
 	}
-	// Ensure DB and WAL/SHM sidecar files created by SQLite have 0600 permissions.
+	// Verify DB and WAL/SHM sidecars created under umask 0077 have <= 0600 permissions
+	// using lstat only. Never open/close these paths after sql.Open: on Unix/Linux,
+	// closing any fd on waygate.db-shm strips SQLite's POSIX WAL DMS lock, allowing
+	// another process closing the DB to unlink -wal/-shm and trigger SQLITE_IOERR_SHORT_READ (522).
 	for _, p := range []string{cleanPath, cleanPath + "-wal", cleanPath + "-shm"} {
-		if err := hardenExistingRegularFile(p, false); err != nil {
+		if err := verifyExistingRegularFileMode(p); err != nil {
 			return err
 		}
 	}
@@ -210,6 +224,14 @@ func openReadPool(cleanPath string) (*sql.DB, error) {
 	if busyTimeout != 5000 {
 		_ = readDB.Close()
 		return nil, fmt.Errorf("store: expected read pool busy_timeout=5000, got %d", busyTimeout)
+	}
+
+	// Verify the read pool can actually read WAL database pages at startup rather than
+	// relying solely on connection-local PRAGMAs.
+	var migrationCount int
+	if err := readDB.QueryRowContext(ctx, `SELECT COUNT(*) FROM schema_migrations`).Scan(&migrationCount); err != nil {
+		_ = readDB.Close()
+		return nil, fmt.Errorf("store: verify read pool table access: %w", err)
 	}
 	return readDB, nil
 }

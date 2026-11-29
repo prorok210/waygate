@@ -190,12 +190,41 @@ func verifyLeafDir(cleaned string) error {
 	return nil
 }
 
-// ensureSecureFile opens or creates path without following symlinks, verifies it is
-// a regular file, and sets its permissions to 0600.
-func ensureSecureFile(path string) (retErr error) {
+// lstatExistingRegularFile checks via lstat only (never open/close) that path traverses
+// no symlink ancestors and, if it exists, is a regular file (not a symlink/dir/FIFO).
+func lstatExistingRegularFile(path string) (fs.FileInfo, bool, error) {
 	if err := checkNoSymlinkAncestors(path); err != nil {
+		return nil, false, err
+	}
+	fi, err := os.Lstat(path)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil, false, nil
+		}
+		return nil, false, fmt.Errorf("store: lstat file: %w", err)
+	}
+	if fi.Mode()&os.ModeSymlink != 0 {
+		return nil, false, ErrSymlinkRejected
+	}
+	if !fi.Mode().IsRegular() {
+		return nil, false, errors.New("store: target path is not a regular file")
+	}
+	return fi, true, nil
+}
+
+// ensureSecureFile opens or creates path without following symlinks, verifies it is
+// a regular file, and sets its permissions to 0600. If path already exists as a regular
+// file with exact 0600 permissions, it returns without opening/closing the file so
+// existing POSIX record locks in the same process are never disturbed.
+func ensureSecureFile(path string) (retErr error) {
+	fi, exists, err := lstatExistingRegularFile(path)
+	if err != nil {
 		return err
 	}
+	if exists && fi.Mode().Perm() == fileMode {
+		return nil
+	}
+
 	fd, err := syscall.Open(path, syscall.O_RDWR|syscall.O_CREAT|syscall.O_NOFOLLOW|syscall.O_CLOEXEC, uint32(fileMode))
 	if err != nil {
 		if errors.Is(err, syscall.ELOOP) {
@@ -210,11 +239,11 @@ func ensureSecureFile(path string) (retErr error) {
 		}
 	}()
 
-	fi, err := f.Stat()
+	fdInfo, err := f.Stat()
 	if err != nil {
 		return fmt.Errorf("store: stat file: %w", err)
 	}
-	if !fi.Mode().IsRegular() {
+	if !fdInfo.Mode().IsRegular() {
 		return errors.New("store: target path is not a regular file")
 	}
 	if err := f.Chmod(fileMode); err != nil {
@@ -244,23 +273,16 @@ func rejectIfSymlinkOrNonRegular(path string) error {
 
 // hardenExistingRegularFile verifies no ancestor is a symlink, enforces 0600 permissions
 // on an existing regular file using O_NOFOLLOW, and optionally fsyncs it.
-// If the file does not exist, it returns nil.
+// If the file does not exist, it returns nil. When syncFile is false and the file
+// already has exact 0600 permissions, it avoids opening/closing the file so POSIX
+// record locks in the same process are not cleared.
 func hardenExistingRegularFile(path string, syncFile bool) error {
-	if err := checkNoSymlinkAncestors(path); err != nil {
+	fi, exists, err := lstatExistingRegularFile(path)
+	if err != nil || !exists {
 		return err
 	}
-	fi, err := os.Lstat(path)
-	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return nil
-		}
-		return fmt.Errorf("store: lstat file: %w", err)
-	}
-	if fi.Mode()&os.ModeSymlink != 0 {
-		return ErrSymlinkRejected
-	}
-	if !fi.Mode().IsRegular() {
-		return errors.New("store: target path is not a regular file")
+	if !syncFile && fi.Mode().Perm() == fileMode {
+		return nil
 	}
 	fd, err := syscall.Open(path, syscall.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_CLOEXEC, 0)
 	if err != nil {
@@ -290,6 +312,22 @@ func hardenExistingRegularFile(path string, syncFile bool) error {
 		if err := f.Sync(); err != nil {
 			return fmt.Errorf("store: sync file: %w", err)
 		}
+	}
+	return nil
+}
+
+// verifyExistingRegularFileMode checks via lstat only (never open/close) that if path
+// exists it traverses no symlink ancestors, is a regular file, and has permissions <= 0600.
+// Avoiding open/close is essential after SQLite opens a WAL database because closing any
+// descriptor for the database or its -shm sidecar strips all POSIX fcntl record locks
+// held by this process on that inode.
+func verifyExistingRegularFileMode(path string) error {
+	fi, exists, err := lstatExistingRegularFile(path)
+	if err != nil || !exists {
+		return err
+	}
+	if fi.Mode().Perm()&^fileMode != 0 {
+		return fmt.Errorf("%w: file permissions %04o exceed %04o", ErrInsecurePermissions, fi.Mode().Perm(), fileMode)
 	}
 	return nil
 }
