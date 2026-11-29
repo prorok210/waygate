@@ -1709,7 +1709,7 @@ test.describe("Waygate Control Plane Chromium E2E", () => {
         .filter({ hasText: "Live node sync warning:" })
         .last();
       await expect(syncWarnToast).toBeVisible();
-      await syncWarnToast.getByRole("button", { name: "Dismiss" }).click();
+      await syncWarnToast.getByRole("button", { name: "Close notification" }).click();
       await expect(syncWarnToast).toBeHidden();
     } finally {
       await peer1.stop();
