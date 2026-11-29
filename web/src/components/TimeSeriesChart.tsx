@@ -99,9 +99,8 @@ function ChartSvgAxes({
               y1={y}
               x2={CHART_WIDTH - CHART_PAD_RIGHT}
               y2={y}
-              stroke="var(--border)"
+              stroke={idx === 0 ? "var(--border)" : "var(--border-subtle)"}
               strokeDasharray={idx === 0 ? undefined : "3 4"}
-              strokeOpacity={idx === 0 ? "0.9" : "0.65"}
               strokeWidth="1"
             />
             <text
@@ -110,7 +109,7 @@ function ChartSvgAxes({
               textAnchor="end"
               fontSize="10"
               fill="var(--muted)"
-              className="wg-tabular"
+              className="wg-mono wg-tabular"
             >
               {yFormatter(val)}
             </text>
@@ -128,7 +127,7 @@ function ChartSvgAxes({
             textAnchor={isFirst ? "start" : isLast ? "end" : "middle"}
             fontSize="10"
             fill="var(--muted)"
-            className="wg-tabular"
+            className="wg-mono wg-tabular"
           >
             {formatShortTime(tickTs, range)}
           </text>

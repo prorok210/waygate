@@ -34,15 +34,35 @@ export const VALID_SETTINGS_TABS = new Set<SettingsTab>([
   "backup"
 ]);
 
-export function parseRouteHash(): { tab: NavTab | null; settingsTab: SettingsTab | null } {
+export interface ParsedRouteHash {
+  tab: NavTab | null;
+  settingsTab: SettingsTab | null;
+  subPath?: string;
+}
+
+function normalizeHashBody(rawHash?: string): string {
+  return (rawHash ?? "").replace(/^#\/?/, "").trim();
+}
+
+export function isChainsSubHash(rawHash?: string): boolean {
+  const body = normalizeHashBody(rawHash);
+  if (!body.startsWith("chains/")) {
+    return false;
+  }
+  return body.slice("chains/".length).trim().length > 0;
+}
+
+export function parseRouteHash(): ParsedRouteHash {
   if (typeof window === "undefined") {
     return { tab: null, settingsTab: null };
   }
-  const raw = (window.location?.hash ?? "").replace(/^#\/?/, "").trim();
+  const raw = normalizeHashBody(window.location?.hash);
   if (!raw) {
     return { tab: null, settingsTab: null };
   }
-  const [first, second] = raw.split("/");
+  const segments = raw.split("/");
+  const first = segments[0];
+  const second = segments[1];
   if (!VALID_NAV_TABS.has(first as NavTab)) {
     return { tab: null, settingsTab: null };
   }
@@ -51,6 +71,12 @@ export function parseRouteHash(): { tab: NavTab | null; settingsTab: SettingsTab
     tab === "settings" && VALID_SETTINGS_TABS.has(second as SettingsTab)
       ? (second as SettingsTab)
       : null;
+  if (tab === "chains") {
+    const rest = segments.slice(1).join("/").trim();
+    if (rest.length > 0) {
+      return { tab, settingsTab: null, subPath: rest };
+    }
+  }
   return { tab, settingsTab };
 }
 
@@ -58,8 +84,12 @@ export function writeRouteHash(tab: NavTab, settingsTab: SettingsTab): void {
   if (typeof window === "undefined" || typeof window.history?.replaceState !== "function") {
     return;
   }
+  const currentHash = window.location?.hash ?? "";
+  if (tab === "chains" && isChainsSubHash(currentHash)) {
+    return;
+  }
   const nextHash = tab === "settings" ? `#settings/${settingsTab}` : `#${tab}`;
-  if (window.location?.hash === nextHash) {
+  if (currentHash === nextHash) {
     return;
   }
   try {

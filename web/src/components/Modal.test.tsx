@@ -52,6 +52,24 @@ describe("Modal, ConfirmModal & delete confirmation helpers", () => {
     );
     expect(smallRuHtml).toContain("wg-modal-sm");
     expect(smallRuHtml).toContain('aria-label="Закрыть"');
+
+    const drawerHtml = renderToStaticMarkup(
+      <I18nProvider initialLang="en">
+        <Modal
+          open={true}
+          variant="drawer"
+          title="Node Inspector"
+          subtitle="eu-west-1.example.com"
+          onClose={() => undefined}
+        >
+          <p>Telemetry</p>
+        </Modal>
+      </I18nProvider>
+    );
+    expect(drawerHtml).toContain('role="dialog"');
+    expect(drawerHtml).toContain("wg-drawer-panel");
+    expect(drawerHtml).toContain("is-drawer");
+    expect(drawerHtml).toContain("eu-west-1.example.com");
   });
 
   it("computes focusable elements and Tab / Shift+Tab wrap targets correctly", () => {

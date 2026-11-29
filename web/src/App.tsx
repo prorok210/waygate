@@ -3,6 +3,7 @@ import {
   Suspense,
   useCallback,
   useEffect,
+  useMemo,
   useRef,
   useState,
   type ReactNode
@@ -12,7 +13,8 @@ import type {
   AdminDTO,
   HealthResponse,
   SSEAlertTransitionEvent,
-  SSEMetricTickEvent
+  SSEMetricTickEvent,
+  SSEStreamStatus
 } from "./api/types";
 import { LoginScreen } from "./components/AuthViews";
 import {
@@ -22,17 +24,19 @@ import {
   DashboardIcon,
   GlobeIcon,
   LinkIcon,
-  LockIcon,
   LogOutIcon,
   MenuIcon,
   MoonIcon,
   NetworkIcon,
+  SearchIcon,
   ServerIcon,
   SettingsIcon,
   ShieldIcon,
   SunIcon,
   UsersIcon
 } from "./components/Icons";
+import { LiveStatusPill } from "./components/LiveStatusPill";
+import { QuickJumpModal, type QuickJumpEntry } from "./components/QuickJumpModal";
 import { ToastProvider } from "./components/ToastProvider";
 import { useToast } from "./components/toastContext";
 import { EventStreamContext } from "./hooks/eventStreamContext";
@@ -45,7 +49,12 @@ import {
   shouldEmitAlertToast
 } from "./pages/alertsHelpers";
 import type { SettingsTab } from "./pages/SettingsPage";
-import { parseRouteHash, writeRouteHash, type NavTab } from "./appRouteHelpers";
+import {
+  isChainsSubHash,
+  parseRouteHash,
+  writeRouteHash,
+  type NavTab
+} from "./appRouteHelpers";
 import {
   applySidebarCollapsed,
   applyTheme,
@@ -99,38 +108,118 @@ export interface AppProps {
   initialAlertsCount?: number;
 }
 
+interface NavItemDef {
+  id: NavTab;
+  labelKey: I18nKey;
+  icon: ReactNode;
+  keywords: readonly string[];
+}
+
 interface NavGroup {
-  id: string;
-  items: Array<{ id: NavTab; labelKey: I18nKey; icon: ReactNode }>;
+  id: "overview" | "infrastructure" | "access" | "system";
+  labelEn: string;
+  labelRu: string;
+  items: NavItemDef[];
 }
 
 const NAV_GROUPS: NavGroup[] = [
   {
     id: "overview",
+    labelEn: "Overview",
+    labelRu: "Сводка",
     items: [
-      { id: "dashboard", labelKey: "nav.dashboard", icon: <DashboardIcon size={17} /> },
-      { id: "monitoring", labelKey: "nav.monitoring", icon: <ActivityIcon size={17} /> },
-      { id: "alerts", labelKey: "nav.alerts", icon: <AlertIcon size={17} /> }
+      {
+        id: "dashboard",
+        labelKey: "nav.dashboard",
+        icon: <DashboardIcon size={16} />,
+        keywords: ["home", "summary", "kpi", "обзор", "дашборд"]
+      },
+      {
+        id: "monitoring",
+        labelKey: "nav.monitoring",
+        icon: <ActivityIcon size={16} />,
+        keywords: ["telemetry", "metrics", "cpu", "ram", "traffic", "метрики"]
+      },
+      {
+        id: "alerts",
+        labelKey: "nav.alerts",
+        icon: <AlertIcon size={16} />,
+        keywords: ["incidents", "mutes", "rules", "webhook", "инциденты"]
+      }
     ]
   },
   {
-    id: "network",
+    id: "infrastructure",
+    labelEn: "Infrastructure",
+    labelRu: "Инфраструктура",
     items: [
-      { id: "users", labelKey: "nav.users", icon: <UsersIcon size={17} /> },
-      { id: "nodes", labelKey: "nav.nodes", icon: <ServerIcon size={17} /> },
-      { id: "gateways", labelKey: "nav.gateways", icon: <LinkIcon size={17} /> },
-      { id: "chains", labelKey: "nav.chains", icon: <NetworkIcon size={17} /> },
-      { id: "ip", labelKey: "nav.ip", icon: <GlobeIcon size={17} /> }
+      {
+        id: "nodes",
+        labelKey: "nav.nodes",
+        icon: <ServerIcon size={16} />,
+        keywords: ["servers", "hosts", "xray", "reality", "узлы", "серверы"]
+      },
+      {
+        id: "gateways",
+        labelKey: "nav.gateways",
+        icon: <LinkIcon size={16} />,
+        keywords: ["egress", "upstream", "socks", "proxy", "шлюзы"]
+      },
+      {
+        id: "chains",
+        labelKey: "nav.chains",
+        icon: <NetworkIcon size={16} />,
+        keywords: ["routes", "hops", "multi-hop", "builder", "цепочки", "маршруты"]
+      },
+      {
+        id: "ip",
+        labelKey: "nav.ip",
+        icon: <GlobeIcon size={16} />,
+        keywords: ["dns", "rotation", "providers", "hetzner", "cloudflare", "ротация"]
+      }
+    ]
+  },
+  {
+    id: "access",
+    labelEn: "Access",
+    labelRu: "Доступ",
+    items: [
+      {
+        id: "users",
+        labelKey: "nav.users",
+        icon: <UsersIcon size={16} />,
+        keywords: ["subscriptions", "clients", "vless", "qr", "подписки", "пользователи"]
+      }
     ]
   },
   {
     id: "system",
+    labelEn: "System",
+    labelRu: "Система",
     items: [
-      { id: "audit", labelKey: "nav.audit", icon: <ClipboardListIcon size={17} /> },
-      { id: "settings", labelKey: "nav.settings", icon: <SettingsIcon size={17} /> }
+      {
+        id: "audit",
+        labelKey: "nav.audit",
+        icon: <ClipboardListIcon size={16} />,
+        keywords: ["log", "history", "events", "журнал", "аудит"]
+      },
+      {
+        id: "settings",
+        labelKey: "nav.settings",
+        icon: <SettingsIcon size={16} />,
+        keywords: ["security", "2fa", "totp", "telegram", "backup", "admins", "настройки"]
+      }
     ]
   }
 ];
+
+function resolveNavGroupLabel(tab: NavTab, lang: Lang): string {
+  const group = NAV_GROUPS.find((g) => g.items.some((item) => item.id === tab));
+  if (!group) {
+    return lang === "ru" ? "Сводка" : "Overview";
+  }
+  return lang === "ru" ? group.labelRu : group.labelEn;
+}
 
 const PAGE_TITLE_KEYS: Record<NavTab, I18nKey> = {
   dashboard: "pageTitles.dashboard",
@@ -171,7 +260,9 @@ function AppSidebar({
   activeAlertsCount,
   drawerOpen,
   collapsed,
+  theme,
   onSelectTab,
+  onToggleTheme,
   onOpenAccountSecurity,
   onLogout
 }: {
@@ -181,11 +272,16 @@ function AppSidebar({
   activeAlertsCount: number;
   drawerOpen: boolean;
   collapsed: boolean;
+  theme: ThemeMode;
   onSelectTab: (tab: NavTab) => void;
+  onToggleTheme: () => void;
   onOpenAccountSecurity: () => void;
   onLogout: () => void;
 }) {
-  const { t } = useI18n();
+  const { lang, setLang, t } = useI18n();
+  const avatarInitial = (admin.username.trim().slice(0, 1) || "A").toUpperCase();
+  const themeLabel = theme === "dark" ? t("common.themeLight") : t("common.themeDark");
+
   return (
     <aside
       className={`wg-sidebar ${drawerOpen ? "is-open" : ""} ${collapsed ? "is-collapsed" : ""}`}
@@ -193,7 +289,7 @@ function AppSidebar({
     >
       <div className="wg-brand">
         <span className="wg-brand-mark">
-          <ShieldIcon size={19} />
+          <ShieldIcon size={18} />
         </span>
         <div className="wg-brand-copy">
           <div className="wg-brand-title">{t("common.brandName")}</div>
@@ -209,6 +305,9 @@ function AppSidebar({
             key={group.id}
             className={groupIndex > 0 ? "wg-nav-group" : "wg-nav-group-first"}
           >
+            <div className="wg-nav-group-heading">
+              {lang === "ru" ? group.labelRu : group.labelEn}
+            </div>
             {group.items.map((item) => {
               const label = t(item.labelKey);
               return (
@@ -236,87 +335,117 @@ function AppSidebar({
       <div className="wg-sidebar-footer">
         <button
           type="button"
-          className="wg-btn wg-btn-sm wg-sidebar-account-btn"
+          className="wg-sidebar-account-card"
           title={t("nav.accountButtonTitle")}
           onClick={onOpenAccountSecurity}
         >
-          <LockIcon size={14} />
-          <span className="wg-admin-name">{admin.username}</span>
-          <span className={`wg-badge ${admin.totp_enabled ? "wg-badge-ok" : "wg-badge-warn"}`}>
-            {admin.totp_enabled ? t("nav.twoFaOn") : t("nav.twoFaOff")}
+          <span className="wg-admin-avatar" aria-hidden="true">
+            {avatarInitial}
+          </span>
+          <span className="wg-admin-meta">
+            <span className="wg-admin-name">{admin.username}</span>
+            <span
+              className={`wg-badge ${admin.totp_enabled ? "wg-badge-ok" : "wg-badge-warn"}`}
+            >
+              {admin.totp_enabled ? t("nav.twoFaOn") : t("nav.twoFaOff")}
+            </span>
           </span>
         </button>
-        <button
-          type="button"
-          className="wg-btn wg-btn-sm wg-logout-btn"
-          aria-label={t("nav.logout")}
-          title={collapsed ? t("nav.logout") : undefined}
-          onClick={onLogout}
-        >
-          <LogOutIcon size={15} />
-          <span className="wg-nav-label">{t("nav.logout")}</span>
-        </button>
+
+        <div className="wg-sidebar-utils">
+          <div className="wg-sidebar-lang-wrap">
+            <LangSwitcher lang={lang} onChange={setLang} />
+          </div>
+          <div className="wg-sidebar-util-group">
+            <button
+              type="button"
+              className="wg-btn wg-btn-icon wg-sidebar-util-btn wg-theme-toggle"
+              onClick={onToggleTheme}
+              aria-label={
+                theme === "dark" ? t("common.switchToLight") : t("common.switchToDark")
+              }
+              title={themeLabel}
+            >
+              {theme === "dark" ? <SunIcon size={15} /> : <MoonIcon size={15} />}
+              <span className="wg-sr-only">{themeLabel}</span>
+            </button>
+            <button
+              type="button"
+              className="wg-btn wg-btn-icon wg-sidebar-util-btn wg-logout-btn"
+              aria-label={t("nav.logout")}
+              title={t("nav.logout")}
+              onClick={onLogout}
+            >
+              <LogOutIcon size={15} />
+            </button>
+          </div>
+        </div>
       </div>
     </aside>
   );
 }
 
 function AppTopbar({
-  admin,
   activeTab,
-  theme,
+  liveEnabled,
+  liveStatus,
+  liveLastUpdatedAt,
   onToggleMenu,
-  onToggleTheme,
-  onOpenAccountSecurity
+  onOpenQuickJump,
+  onToggleLive
 }: {
-  admin: AdminDTO;
   activeTab: NavTab;
-  theme: ThemeMode;
+  liveEnabled: boolean;
+  liveStatus: SSEStreamStatus;
+  liveLastUpdatedAt: number | null;
   onToggleMenu: () => void;
-  onToggleTheme: () => void;
-  onOpenAccountSecurity: () => void;
+  onOpenQuickJump: () => void;
+  onToggleLive: () => void;
 }) {
-  const { lang, setLang, t } = useI18n();
+  const { lang, t } = useI18n();
+  const sectionLabel = resolveNavGroupLabel(activeTab, lang);
+  const quickJumpAria = lang === "ru" ? "Быстрый переход" : "Quick jump";
+  const quickJumpLabel = lang === "ru" ? "Перейти…" : "Quick jump…";
+
   return (
     <header className="wg-topbar">
       <div className="wg-topbar-left">
         <button
           type="button"
-          className="wg-btn wg-btn-icon wg-menu-toggle"
+          className="wg-btn wg-btn-icon wg-btn-ghost wg-menu-toggle"
           aria-label={t("nav.toggleSidebar")}
           title={t("nav.toggleSidebar")}
           onClick={onToggleMenu}
         >
-          <MenuIcon size={18} />
+          <MenuIcon size={17} />
         </button>
-        <h1 className="wg-topbar-title">{t(PAGE_TITLE_KEYS[activeTab])}</h1>
+        <div className="wg-topbar-breadcrumb">
+          <span className="wg-topbar-section">{sectionLabel}</span>
+          <span className="wg-topbar-sep" aria-hidden="true">
+            /
+          </span>
+          <h1 className="wg-topbar-title">{t(PAGE_TITLE_KEYS[activeTab])}</h1>
+        </div>
       </div>
 
       <div className="wg-topbar-actions">
-        <LangSwitcher lang={lang} onChange={setLang} />
         <button
           type="button"
-          className="wg-btn wg-btn-sm"
-          onClick={onToggleTheme}
-          aria-label={theme === "dark" ? t("common.switchToLight") : t("common.switchToDark")}
+          className="wg-topbar-cmdk-btn"
+          aria-label={quickJumpAria}
+          title={`${quickJumpAria} (⌘K / Ctrl+K)`}
+          onClick={onOpenQuickJump}
         >
-          {theme === "dark" ? <SunIcon size={15} /> : <MoonIcon size={15} />}
-          <span className="wg-hide-xs">
-            {theme === "dark" ? t("common.themeLight") : t("common.themeDark")}
-          </span>
+          <SearchIcon size={13} />
+          <span className="wg-topbar-cmdk-label">{quickJumpLabel}</span>
+          <kbd className="wg-kbd">⌘K</kbd>
         </button>
-        <button
-          type="button"
-          className="wg-btn wg-btn-sm wg-account-btn"
-          title={t("nav.accountButtonTitle")}
-          onClick={onOpenAccountSecurity}
-        >
-          <LockIcon size={14} />
-          <span className="wg-admin-name">{admin.username}</span>
-          <span className={`wg-badge ${admin.totp_enabled ? "wg-badge-ok" : "wg-badge-warn"}`}>
-            {admin.totp_enabled ? t("nav.twoFaOn") : t("nav.twoFaOff")}
-          </span>
-        </button>
+        <LiveStatusPill
+          liveEnabled={liveEnabled}
+          status={liveStatus}
+          lastUpdatedAt={liveLastUpdatedAt}
+          onToggleLive={onToggleLive}
+        />
       </div>
     </header>
   );
@@ -590,6 +719,26 @@ function useAppEventStream(
   return eventStream;
 }
 
+function useCommandKShortcut(enabled: boolean, onToggle: () => void) {
+  useEffect(() => {
+    if (!enabled || typeof window === "undefined") {
+      return;
+    }
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (
+        (event.metaKey || event.ctrlKey) &&
+        !event.altKey &&
+        event.key.toLowerCase() === "k"
+      ) {
+        event.preventDefault();
+        onToggle();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [enabled, onToggle]);
+}
+
 function AppAuthenticatedLayout({
   api,
   admin,
@@ -599,10 +748,17 @@ function AppAuthenticatedLayout({
   activeAlertsCount,
   drawerOpen,
   sidebarCollapsed,
+  quickJumpOpen,
   theme,
+  liveEnabled,
+  liveStatus,
+  liveLastUpdatedAt,
   onCloseDrawer,
   onToggleMenu,
   onToggleTheme,
+  onOpenQuickJump,
+  onCloseQuickJump,
+  onToggleLive,
   onSelectTab,
   onOpenSettings,
   onSetAlertsCount,
@@ -617,16 +773,40 @@ function AppAuthenticatedLayout({
   activeAlertsCount: number;
   drawerOpen: boolean;
   sidebarCollapsed: boolean;
+  quickJumpOpen: boolean;
   theme: ThemeMode;
+  liveEnabled: boolean;
+  liveStatus: SSEStreamStatus;
+  liveLastUpdatedAt: number | null;
   onCloseDrawer: () => void;
   onToggleMenu: () => void;
   onToggleTheme: () => void;
+  onOpenQuickJump: () => void;
+  onCloseQuickJump: () => void;
+  onToggleLive: () => void;
   onSelectTab: (tab: NavTab) => void;
   onOpenSettings: (tab: SettingsTab) => void;
   onSetAlertsCount: (count: number) => void;
   onAdminUpdated: (admin: AdminDTO) => void;
   onLogout: () => void;
 }) {
+  const { lang, t } = useI18n();
+  const quickJumpItems = useMemo<QuickJumpEntry[]>(
+    () =>
+      NAV_GROUPS.flatMap((group) =>
+        group.items.map((item) => ({
+          id: item.id,
+          groupId: group.id,
+          groupLabel: lang === "ru" ? group.labelRu : group.labelEn,
+          label: t(item.labelKey),
+          icon: item.icon,
+          keywords: item.keywords,
+          badgeCount: item.id === "alerts" ? activeAlertsCount : undefined
+        }))
+      ),
+    [activeAlertsCount, lang, t]
+  );
+
   return (
     <div className={`wg-layout ${sidebarCollapsed ? "is-collapsed" : ""}`}>
       <div
@@ -641,19 +821,22 @@ function AppAuthenticatedLayout({
         activeAlertsCount={activeAlertsCount}
         drawerOpen={drawerOpen}
         collapsed={sidebarCollapsed}
+        theme={theme}
         onSelectTab={onSelectTab}
+        onToggleTheme={onToggleTheme}
         onOpenAccountSecurity={() => onOpenSettings("security")}
         onLogout={onLogout}
       />
 
       <div className="wg-main">
         <AppTopbar
-          admin={admin}
           activeTab={activeTab}
-          theme={theme}
+          liveEnabled={liveEnabled}
+          liveStatus={liveStatus}
+          liveLastUpdatedAt={liveLastUpdatedAt}
           onToggleMenu={onToggleMenu}
-          onToggleTheme={onToggleTheme}
-          onOpenAccountSecurity={() => onOpenSettings("security")}
+          onOpenQuickJump={onOpenQuickJump}
+          onToggleLive={onToggleLive}
         />
 
         <AppMainContent
@@ -668,8 +851,75 @@ function AppAuthenticatedLayout({
           onAdminUpdated={onAdminUpdated}
         />
       </div>
+
+      <QuickJumpModal
+        open={quickJumpOpen}
+        activeTab={activeTab}
+        items={quickJumpItems}
+        onSelect={onSelectTab}
+        onClose={onCloseQuickJump}
+      />
     </div>
   );
+}
+
+function useShellChromeState(
+  initialTheme: ThemeMode | undefined,
+  initialSidebarCollapsed: boolean | undefined,
+  isAuthenticated: boolean
+) {
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [quickJumpOpen, setQuickJumpOpen] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(
+    () => initialSidebarCollapsed ?? detectSidebarCollapsed()
+  );
+  const [theme, setTheme] = useState<ThemeMode>(() => initialTheme ?? detectInitialTheme());
+
+  const closeOverlays = useCallback(() => {
+    setDrawerOpen(false);
+    setQuickJumpOpen(false);
+  }, []);
+
+  const toggleQuickJump = useCallback(() => setQuickJumpOpen((prev) => !prev), []);
+
+  useEscapeDrawerClose(drawerOpen, closeOverlays);
+  useCommandKShortcut(isAuthenticated, toggleQuickJump);
+
+  useEffect(() => {
+    applyTheme(theme);
+  }, [theme]);
+
+  const toggleTheme = useCallback(() => {
+    setTheme((prev) => (prev === "dark" ? "light" : "dark"));
+  }, []);
+
+  const handleToggleMenu = useCallback(() => {
+    const isCompactViewport =
+      typeof window !== "undefined" &&
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(max-width: 860px)").matches;
+    if (isCompactViewport) {
+      setDrawerOpen((prev) => !prev);
+      return;
+    }
+    setSidebarCollapsed((prev) => {
+      const next = !prev;
+      applySidebarCollapsed(next);
+      return next;
+    });
+  }, []);
+
+  return {
+    drawerOpen,
+    setDrawerOpen,
+    quickJumpOpen,
+    setQuickJumpOpen,
+    sidebarCollapsed,
+    theme,
+    closeOverlays,
+    toggleTheme,
+    handleToggleMenu
+  };
 }
 
 function AppShell({
@@ -688,16 +938,23 @@ function AppShell({
   const [settingsTab, setSettingsTab] = useState<SettingsTab>(
     () => initialSettingsTab ?? parseRouteHash().settingsTab ?? "general"
   );
-  const [drawerOpen, setDrawerOpen] = useState(false);
-  const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(
-    () => initialSidebarCollapsed ?? detectSidebarCollapsed()
-  );
   const [activeAlertsCount, setActiveAlertsCount] = useState(() => initialAlertsCount ?? 0);
-  const [theme, setTheme] = useState<ThemeMode>(() => initialTheme ?? detectInitialTheme());
   const [streamSuppressed, setStreamSuppressed] = useState(false);
 
-  const handleUnauthorized = useCallback(() => setDrawerOpen(false), []);
+  const closeOverlaysRef = useRef<() => void>(() => undefined);
+  const handleUnauthorized = useCallback(() => {
+    closeOverlaysRef.current();
+  }, []);
   const session = useAppSession(api, initialAdmin, initialAuthChecked, handleUnauthorized);
+  const chrome = useShellChromeState(
+    initialTheme,
+    initialSidebarCollapsed,
+    session.admin !== null
+  );
+  useEffect(() => {
+    closeOverlaysRef.current = chrome.closeOverlays;
+  }, [chrome.closeOverlays]);
+
   useSyncWarningToast(api);
   const eventStream = useAppEventStream(
     api,
@@ -713,11 +970,6 @@ function AppShell({
     initialAlertsCount,
     setActiveAlertsCount
   );
-  useEscapeDrawerClose(drawerOpen, handleUnauthorized);
-
-  useEffect(() => {
-    applyTheme(theme);
-  }, [theme]);
 
   useHashRouteSync(
     session.admin !== null,
@@ -727,31 +979,25 @@ function AppShell({
     setSettingsTab
   );
 
-  function toggleTheme() {
-    setTheme((prev) => (prev === "dark" ? "light" : "dark"));
-  }
-
-  function handleToggleMenu() {
-    const isCompactViewport =
+  function handleSelectTab(tab: NavTab) {
+    eventStream.setManualPaused(false);
+    if (
+      tab === "chains" &&
+      activeTab === "chains" &&
       typeof window !== "undefined" &&
-      typeof window.matchMedia === "function" &&
-      window.matchMedia("(max-width: 860px)").matches;
-    if (isCompactViewport) {
-      setDrawerOpen((prev) => !prev);
-      return;
+      isChainsSubHash(window.location?.hash)
+    ) {
+      window.location.hash = "#chains";
     }
-    setSidebarCollapsed((prev) => {
-      const next = !prev;
-      applySidebarCollapsed(next);
-      return next;
-    });
+    setActiveTab(tab);
+    chrome.setDrawerOpen(false);
   }
 
   function openSettings(tab: SettingsTab) {
     eventStream.setManualPaused(false);
     setSettingsTab(tab);
     setActiveTab("settings");
-    setDrawerOpen(false);
+    chrome.setDrawerOpen(false);
   }
 
   async function handleLogout() {
@@ -763,7 +1009,7 @@ function AppShell({
       // Clear local session state even if network call fails.
     } finally {
       session.setAdmin(null);
-      setDrawerOpen(false);
+      chrome.closeOverlays();
     }
   }
 
@@ -774,8 +1020,8 @@ function AppShell({
     return (
       <LoginScreen
         api={api}
-        theme={theme}
-        onToggleTheme={toggleTheme}
+        theme={chrome.theme}
+        onToggleTheme={chrome.toggleTheme}
         initialMessage={session.authNotice}
         onAuthenticated={(loggedInAdmin) => {
           setStreamSuppressed(false);
@@ -796,17 +1042,20 @@ function AppShell({
         activeTab={activeTab}
         settingsTab={settingsTab}
         activeAlertsCount={activeAlertsCount}
-        drawerOpen={drawerOpen}
-        sidebarCollapsed={sidebarCollapsed}
-        theme={theme}
-        onCloseDrawer={() => setDrawerOpen(false)}
-        onToggleMenu={handleToggleMenu}
-        onToggleTheme={toggleTheme}
-        onSelectTab={(tab) => {
-          eventStream.setManualPaused(false);
-          setActiveTab(tab);
-          setDrawerOpen(false);
-        }}
+        drawerOpen={chrome.drawerOpen}
+        sidebarCollapsed={chrome.sidebarCollapsed}
+        quickJumpOpen={chrome.quickJumpOpen}
+        theme={chrome.theme}
+        liveEnabled={eventStream.liveEnabled}
+        liveStatus={eventStream.status}
+        liveLastUpdatedAt={eventStream.lastEventAt}
+        onCloseDrawer={() => chrome.setDrawerOpen(false)}
+        onToggleMenu={chrome.handleToggleMenu}
+        onToggleTheme={chrome.toggleTheme}
+        onOpenQuickJump={() => chrome.setQuickJumpOpen(true)}
+        onCloseQuickJump={() => chrome.setQuickJumpOpen(false)}
+        onToggleLive={eventStream.toggleLive}
+        onSelectTab={handleSelectTab}
         onOpenSettings={openSettings}
         onSetAlertsCount={setActiveAlertsCount}
         onAdminUpdated={(updated) => session.setAdmin(updated)}
