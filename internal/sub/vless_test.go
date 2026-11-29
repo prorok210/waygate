@@ -115,7 +115,7 @@ func TestRenderVLESS_ValidIPv4IPv6AndDefaults(t *testing.T) {
 	u3, err := url.Parse(lines[2])
 	require.NoError(t, err, "parse URI 3")
 	assert.Equal(t, "[2001:db8::20]:443", u3.Host)
-	assert.Equal(t, "chrome", u3.Query().Get("fp"))
+	assert.Equal(t, "firefox", u3.Query().Get("fp"))
 	assert.Equal(t, "stream-one", u3.Query().Get("mode"))
 	assert.Equal(t, "/xhttp", u3.Query().Get("path"))
 	assert.Equal(t, "Exit #2 / Host?", u3.Fragment)
@@ -255,6 +255,22 @@ func TestRenderVLESS_VisionAndTCPTransport(t *testing.T) {
 
 	want1 := "vless://00000000-0000-4000-8000-000000000001@[2001:db8::10]:443?encryption=none&flow=xtls-rprx-vision&security=reality&sni=exit.example.com&fp=firefox&pbk=test-reality-pubkey-example-0002&sid=1112131415161718&type=tcp#Exit%20TCP"
 	assert.Equal(t, want1, lines[1])
+
+	// Omitted Fingerprint on vision/tcp defaults to firefox while explicit chrome stays chrome.
+	pDefault := sampleActiveProfile(now)
+	pDefault.Endpoints = []Endpoint{{
+		Label:     "Vision Default FP",
+		Host:      "198.51.100.30",
+		SNI:       "vision-default.example.com",
+		PublicKey: "test-reality-pubkey-example-0003",
+		ShortID:   "a1b2c3d4",
+		Transport: TransportVision,
+	}}
+	defURI, err := BuildVLESSURI(pDefault.VLESSUUID, pDefault.Endpoints[0])
+	require.NoError(t, err)
+	uDef, err := url.Parse(defURI)
+	require.NoError(t, err)
+	assert.Equal(t, "firefox", uDef.Query().Get("fp"))
 
 	for i, line := range lines {
 		u, err := url.Parse(line)

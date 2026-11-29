@@ -24,11 +24,19 @@ func TestRenderClash_ValidStructureAndIPv6Quoting(t *testing.T) {
 	assert.Equal(t, "true", parsed.root["ipv6"], "expected top-level ipv6: true in Clash YAML")
 	assert.Equal(t, "true", parsed.dns["enable"], "expected dns.enable: true in Clash YAML")
 	assert.Equal(t, "true", parsed.dns["ipv6"], "expected dns.ipv6: true in Clash YAML")
+	assert.Equal(t, "fake-ip", parsed.dns["enhanced-mode"], "expected dns.enhanced-mode: fake-ip")
+	assert.NotEmpty(t, parsed.dnsLists["default-nameserver"], "expected dns.default-nameserver")
+	assert.NotEmpty(t, parsed.dnsLists["proxy-server-nameserver"], "expected dns.proxy-server-nameserver")
+	assert.NotEmpty(t, parsed.dnsLists["nameserver"], "expected dns.nameserver")
 
 	require.Len(t, parsed.proxies, 2)
 	assert.Equal(t, "Relay 1", parsed.proxies[0]["name"])
 	assert.Equal(t, "198.51.100.10", parsed.proxies[0]["server"])
+	assert.Equal(t, "chrome", parsed.proxies[0]["client-fingerprint"])
+	assert.Equal(t, "true", parsed.proxies[0]["reality-opts.support-x25519mlkem768"])
 	assert.Equal(t, "2001:db8::10", parsed.proxies[1]["server"])
+	assert.Equal(t, "firefox", parsed.proxies[1]["client-fingerprint"])
+	assert.Equal(t, "true", parsed.proxies[1]["reality-opts.support-x25519mlkem768"])
 	assert.Contains(t, yamlOut, `server: "2001:db8::10"`, "expected IPv6 server to be double-quoted in YAML")
 
 	require.Len(t, parsed.groups, 2)
@@ -132,7 +140,10 @@ func TestRenderClash_VisionAndTCPTransport(t *testing.T) {
 		assert.Equalf(t, "tcp", px["network"], "proxy[%d].network", i)
 		assert.Equalf(t, "xtls-rprx-vision", px["flow"], "proxy[%d].flow", i)
 		assert.NotContainsf(t, px, "xhttp-opts.path", "proxy[%d] unexpectedly emitted xhttp-opts.path", i)
+		assert.NotContainsf(t, px, "ws-opts.path", "proxy[%d] unexpectedly emitted ws-opts.path", i)
+		assert.NotContainsf(t, px, "grpc-opts.grpc-service-name", "proxy[%d] unexpectedly emitted grpc-opts", i)
 		assert.NotEmptyf(t, px["reality-opts.public-key"], "proxy[%d] missing reality-opts.public-key", i)
+		assert.Equalf(t, "true", px["reality-opts.support-x25519mlkem768"], "proxy[%d] missing reality-opts.support-x25519mlkem768", i)
 	}
 
 	// Flow with YAML injection characters (newline) must fail closed.
@@ -144,15 +155,273 @@ func TestRenderClash_VisionAndTCPTransport(t *testing.T) {
 	require.ErrorIs(t, err, ErrInvalidProfile, "newline in flow")
 }
 
+func TestRenderClash_DefaultAndExplicitFingerprint(t *testing.T) {
+	now := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
+	p := sampleActiveProfile(now)
+	p.Endpoints = []Endpoint{
+		{
+			Label:     "Default XHTTP",
+			Host:      "198.51.100.10",
+			SNI:       "default.example.com",
+			PublicKey: "test-reality-pubkey-example-0001",
+			ShortID:   "01020304",
+		},
+		{
+			Label:       "Explicit Chrome",
+			Host:        "198.51.100.11",
+			SNI:         "chrome.example.com",
+			PublicKey:   "test-reality-pubkey-example-0002",
+			ShortID:     "05060708",
+			Fingerprint: "chrome",
+			Transport:   TransportVision,
+		},
+		{
+			Label:       "Explicit Safari",
+			Host:        "198.51.100.12",
+			SNI:         "safari.example.com",
+			PublicKey:   "test-reality-pubkey-example-0003",
+			ShortID:     "090a0b0c",
+			Fingerprint: "safari",
+			Transport:   TransportWS,
+		},
+	}
+
+	yamlOut, err := RenderClashAt(p, now)
+	require.NoError(t, err)
+	parsed, err := parseStrictClashYAML(yamlOut)
+	require.NoErrorf(t, err, "strict Clash YAML parse failed:\n%s", yamlOut)
+	require.Len(t, parsed.proxies, 3)
+
+	assert.Equal(t, "firefox", parsed.proxies[0]["client-fingerprint"])
+	assert.Equal(t, "chrome", parsed.proxies[1]["client-fingerprint"])
+	assert.Equal(t, "safari", parsed.proxies[2]["client-fingerprint"])
+	for i, px := range parsed.proxies {
+		assert.Equalf(t, "true", px["reality-opts.support-x25519mlkem768"], "proxy[%d] support-x25519mlkem768", i)
+	}
+}
+
+func TestRenderClash_DNSResilienceAndFakeIP(t *testing.T) {
+	now := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
+	p := sampleActiveProfile(now)
+
+	yamlOut, err := RenderClashAt(p, now)
+	require.NoError(t, err)
+	parsed, err := parseStrictClashYAML(yamlOut)
+	require.NoErrorf(t, err, "strict Clash YAML parse failed:\n%s", yamlOut)
+
+	assert.Equal(t, "true", parsed.dns["enable"])
+	assert.Equal(t, "true", parsed.dns["ipv6"])
+	assert.Equal(t, "fake-ip", parsed.dns["enhanced-mode"])
+	assert.Equal(t, "198.18.0.1/16", parsed.dns["fake-ip-range"])
+	assert.Contains(t, parsed.dnsLists["fake-ip-filter"], "*.lan")
+	assert.Contains(t, parsed.dnsLists["fake-ip-filter"], "*.local")
+
+	defaultNS := parsed.dnsLists["default-nameserver"]
+	require.NotEmpty(t, defaultNS)
+	assert.Contains(t, defaultNS, "9.9.9.9")
+
+	proxyNS := parsed.dnsLists["proxy-server-nameserver"]
+	require.NotEmpty(t, proxyNS)
+	assert.Contains(t, proxyNS, "system")
+	assert.Contains(t, proxyNS, "9.9.9.9")
+
+	nameservers := parsed.dnsLists["nameserver"]
+	assert.Contains(t, nameservers, "https://1.1.1.1/dns-query")
+	assert.Contains(t, nameservers, "https://8.8.8.8/dns-query")
+	// Must include non-1.1.1.1/8.8.8.8 fallback resolvers so fake-ip still works when direct DoH is blocked.
+	var hasNonBlockedFallback bool
+	for _, ns := range nameservers {
+		if ns != "https://1.1.1.1/dns-query" && ns != "https://8.8.8.8/dns-query" {
+			hasNonBlockedFallback = true
+			break
+		}
+	}
+	assert.True(t, hasNonBlockedFallback, "dns.nameserver must include resilient fallback alongside 1.1.1.1/8.8.8.8 DoH")
+	assert.Contains(t, nameservers, "system")
+}
+
+func TestRenderClash_XHTTPOptsAndXMux(t *testing.T) {
+	now := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
+	p := sampleActiveProfile(now)
+	p.Endpoints = []Endpoint{
+		{
+			Label:     "XHTTP Defaults",
+			Host:      "198.51.100.10",
+			SNI:       "xhttp.example.com",
+			PublicKey: "test-reality-pubkey-example-0001",
+			ShortID:   "01020304",
+		},
+		{
+			Label:         "XHTTP Custom XMux",
+			Host:          "198.51.100.11",
+			PublicKey:     "test-reality-pubkey-example-0002",
+			ShortID:       "05060708",
+			XHTTPPath:     "/api/v2/stream",
+			XHTTPMode:     "packet-up",
+			XPaddingBytes: "200-600",
+			XMux: &XHTTPXMux{
+				MaxConnections:   "1-8",
+				CMaxReuseTimes:   "64-128",
+				HMaxRequestTimes: "600-900",
+				HMaxReusableSecs: "1800-3000",
+				HKeepAlivePeriod: 30,
+			},
+		},
+		{
+			Label:     "XHTTP Disabled XMux",
+			Host:      "198.51.100.12",
+			SNI:       "nomux.example.com",
+			PublicKey: "test-reality-pubkey-example-0003",
+			ShortID:   "090a0b0c",
+			XMux:      &XHTTPXMux{},
+		},
+	}
+
+	yamlOut, err := RenderClashAt(p, now)
+	require.NoError(t, err)
+	parsed, err := parseStrictClashYAML(yamlOut)
+	require.NoErrorf(t, err, "strict Clash YAML parse failed:\n%s", yamlOut)
+	require.Len(t, parsed.proxies, 3)
+
+	px0 := parsed.proxies[0]
+	assert.Equal(t, "xhttp", px0["network"])
+	assert.Equal(t, "firefox", px0["client-fingerprint"])
+	assert.Equal(t, "true", px0["reality-opts.support-x25519mlkem768"])
+	assert.Equal(t, "/xhttp", px0["xhttp-opts.path"])
+	assert.Equal(t, "stream-one", px0["xhttp-opts.mode"])
+	assert.Equal(t, "xhttp.example.com", px0["xhttp-opts.host"])
+	assert.Equal(t, "100-1000", px0["xhttp-opts.x-padding-bytes"])
+	assert.Equal(t, "16-32", px0["xhttp-opts.reuse-settings.max-concurrency"])
+	assert.Equal(t, "0", px0["xhttp-opts.reuse-settings.c-max-reuse-times"])
+	assert.Equal(t, "1800-3000", px0["xhttp-opts.reuse-settings.h-max-reusable-secs"])
+	assert.Equal(t, "0", px0["xhttp-opts.reuse-settings.h-keep-alive-period"])
+
+	px1 := parsed.proxies[1]
+	assert.Equal(t, "/api/v2/stream", px1["xhttp-opts.path"])
+	assert.Equal(t, "packet-up", px1["xhttp-opts.mode"])
+	assert.NotContains(t, px1, "xhttp-opts.host")
+	assert.Equal(t, "200-600", px1["xhttp-opts.x-padding-bytes"])
+	assert.Equal(t, "1-8", px1["xhttp-opts.reuse-settings.max-connections"])
+	assert.NotContains(t, px1, "xhttp-opts.reuse-settings.max-concurrency")
+	assert.Equal(t, "64-128", px1["xhttp-opts.reuse-settings.c-max-reuse-times"])
+	assert.Equal(t, "600-900", px1["xhttp-opts.reuse-settings.h-max-request-times"])
+	assert.Equal(t, "1800-3000", px1["xhttp-opts.reuse-settings.h-max-reusable-secs"])
+	assert.Equal(t, "30", px1["xhttp-opts.reuse-settings.h-keep-alive-period"])
+
+	px2 := parsed.proxies[2]
+	assert.NotContains(t, px2, "xhttp-opts.reuse-settings.max-concurrency")
+	assert.NotContains(t, px2, "xhttp-opts.reuse-settings.h-keep-alive-period")
+
+	// Invalid XMux parameters fail closed.
+	invalidXMuxCases := []struct {
+		name string
+		xmux XHTTPXMux
+	}{
+		{"newline_in_max_concurrency", XHTTPXMux{MaxConcurrency: "16-32\npwned: true"}},
+		{"space_in_max_connections", XHTTPXMux{MaxConnections: "1 8"}},
+		{"keepalive_below_minus_one", XHTTPXMux{HKeepAlivePeriod: -2}},
+		{"mutually_exclusive_concurrency_and_connections", XHTTPXMux{MaxConcurrency: "16-32", MaxConnections: "1-8"}},
+	}
+	for _, tc := range invalidXMuxCases {
+		t.Run(tc.name, func(t *testing.T) {
+			pBad := sampleActiveProfile(now)
+			pBad.Endpoints = pBad.Endpoints[:1]
+			pBad.Endpoints[0].XMux = &tc.xmux
+			_, err := RenderClashAt(pBad, now)
+			require.ErrorIs(t, err, ErrInvalidProfile)
+		})
+	}
+}
+
+func TestRenderClash_WSGRPCAndHTTPTransports(t *testing.T) {
+	now := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
+	p := sampleActiveProfile(now)
+	p.Endpoints = []Endpoint{
+		{
+			Label:     "WS Edge",
+			Host:      "198.51.100.12",
+			Port:      443,
+			SNI:       "ws.example.com",
+			PublicKey: "test-reality-pubkey-example-0001",
+			ShortID:   "01020304",
+			Transport: TransportWS,
+			XHTTPPath: "/ws-tunnel",
+		},
+		{
+			Label:     "gRPC Edge",
+			Host:      "198.51.100.13",
+			Port:      443,
+			SNI:       "grpc.example.com",
+			PublicKey: "test-reality-pubkey-example-0002",
+			ShortID:   "05060708",
+			Transport: TransportGRPC,
+			XHTTPPath: "/waygate-grpc",
+		},
+		{
+			Label:     "gRPC Root Path Fallback",
+			Host:      "198.51.100.14",
+			Port:      443,
+			SNI:       "grpc2.example.com",
+			PublicKey: "test-reality-pubkey-example-0003",
+			ShortID:   "090a0b0c",
+			Transport: TransportGRPC,
+			XHTTPPath: "/",
+		},
+		{
+			Label:     "HTTP Edge",
+			Host:      "198.51.100.15",
+			Port:      443,
+			SNI:       "h2.example.com",
+			PublicKey: "test-reality-pubkey-example-0004",
+			ShortID:   "0d0e0f10",
+			Transport: TransportHTTP,
+			XHTTPPath: "/h2-path",
+		},
+	}
+
+	yamlOut, err := RenderClashAt(p, now)
+	require.NoError(t, err)
+	parsed, err := parseStrictClashYAML(yamlOut)
+	require.NoErrorf(t, err, "strict Clash YAML parse failed:\n%s", yamlOut)
+	require.Len(t, parsed.proxies, 4)
+
+	assert.NotContains(t, yamlOut, "xhttp-opts:", "non-xhttp Clash YAML must omit xhttp-opts")
+	for i, px := range parsed.proxies {
+		assert.Equalf(t, "firefox", px["client-fingerprint"], "proxy[%d] default fingerprint", i)
+		assert.Equalf(t, "true", px["reality-opts.support-x25519mlkem768"], "proxy[%d] support-x25519mlkem768", i)
+		assert.NotContainsf(t, px, "flow", "proxy[%d] non-tcp must omit flow", i)
+	}
+
+	ws := parsed.proxies[0]
+	assert.Equal(t, "ws", ws["network"])
+	assert.Equal(t, "/ws-tunnel", ws["ws-opts.path"])
+	assert.Equal(t, "ws.example.com", ws["ws-opts.headers.Host"])
+
+	grpc1 := parsed.proxies[1]
+	assert.Equal(t, "grpc", grpc1["network"])
+	assert.Equal(t, "waygate-grpc", grpc1["grpc-opts.grpc-service-name"])
+
+	grpc2 := parsed.proxies[2]
+	assert.Equal(t, "grpc", grpc2["network"])
+	assert.Equal(t, "grpc", grpc2["grpc-opts.grpc-service-name"])
+
+	h2 := parsed.proxies[3]
+	assert.Equal(t, "h2", h2["network"])
+	assert.Equal(t, "/h2-path", h2["h2-opts.path"])
+	assert.Equal(t, []string{"h2.example.com"}, parsed.proxyLists[3]["h2-opts.host"])
+}
+
 // Minimal strict YAML parser for the emitted Clash document structure.
 // It validates indentation, rejects unescaped control characters/multiline splits,
 // and decodes YAML 1.2 double-quoted scalars back to exact Go strings.
 type parsedClashDoc struct {
-	root    map[string]string
-	dns     map[string]string
-	proxies []map[string]string
-	groups  []parsedClashGroup
-	rules   []string
+	root       map[string]string
+	dns        map[string]string
+	dnsLists   map[string][]string
+	proxies    []map[string]string
+	proxyLists []map[string][]string
+	groups     []parsedClashGroup
+	rules      []string
 }
 
 type parsedClashGroup struct {
@@ -163,14 +432,17 @@ type parsedClashGroup struct {
 
 func parseStrictClashYAML(src string) (*parsedClashDoc, error) {
 	doc := &parsedClashDoc{
-		root: make(map[string]string),
-		dns:  make(map[string]string),
+		root:     make(map[string]string),
+		dns:      make(map[string]string),
+		dnsLists: make(map[string][]string),
 	}
 	lines := strings.Split(strings.TrimSuffix(src, "\n"), "\n")
 
 	section := ""
 	subSection := ""
+	subSubSection := ""
 	var curProxy map[string]string
+	var curProxyLists map[string][]string
 	var curGroup *parsedClashGroup
 
 	for lineNo, line := range lines {
@@ -188,8 +460,10 @@ func parseStrictClashYAML(src string) (*parsedClashDoc, error) {
 
 		if indent == 0 {
 			curProxy = nil
+			curProxyLists = nil
 			curGroup = nil
 			subSection = ""
+			subSubSection = ""
 			key, val, ok := strings.Cut(trimmed, ":")
 			if !ok {
 				return nil, fmt.Errorf("line %d: missing colon at root", lineNo+1)
@@ -219,9 +493,11 @@ func parseStrictClashYAML(src string) (*parsedClashDoc, error) {
 				}
 				doc.dns[k] = v
 			case indent == 4 && subSection != "" && strings.HasPrefix(trimmed, "- "):
-				if _, err := parseYAMLScalar(strings.TrimSpace(strings.TrimPrefix(trimmed, "- "))); err != nil {
+				v, err := parseYAMLScalar(strings.TrimSpace(strings.TrimPrefix(trimmed, "- ")))
+				if err != nil {
 					return nil, fmt.Errorf("line %d: %w", lineNo+1, err)
 				}
+				doc.dnsLists[subSection] = append(doc.dnsLists[subSection], v)
 			default:
 				return nil, fmt.Errorf("line %d: unexpected line in dns: %q", lineNo+1, line)
 			}
@@ -230,8 +506,11 @@ func parseStrictClashYAML(src string) (*parsedClashDoc, error) {
 			switch {
 			case indent == 2 && strings.HasPrefix(trimmed, "- "):
 				subSection = ""
+				subSubSection = ""
 				curProxy = make(map[string]string)
+				curProxyLists = make(map[string][]string)
 				doc.proxies = append(doc.proxies, curProxy)
+				doc.proxyLists = append(doc.proxyLists, curProxyLists)
 				rest := strings.TrimPrefix(trimmed, "- ")
 				k, v, err := parseYAMLKV(rest)
 				if err != nil {
@@ -239,6 +518,7 @@ func parseStrictClashYAML(src string) (*parsedClashDoc, error) {
 				}
 				curProxy[k] = v
 			case indent == 4 && curProxy != nil:
+				subSubSection = ""
 				if strings.HasSuffix(trimmed, ":") {
 					subSection = strings.TrimSuffix(trimmed, ":")
 					continue
@@ -250,11 +530,31 @@ func parseStrictClashYAML(src string) (*parsedClashDoc, error) {
 				}
 				curProxy[k] = v
 			case indent == 6 && curProxy != nil && subSection != "":
+				if strings.HasSuffix(trimmed, ":") {
+					subSubSection = strings.TrimSuffix(trimmed, ":")
+					continue
+				}
+				subSubSection = ""
 				k, v, err := parseYAMLKV(trimmed)
 				if err != nil {
 					return nil, fmt.Errorf("line %d: %w", lineNo+1, err)
 				}
 				curProxy[subSection+"."+k] = v
+			case indent == 8 && curProxy != nil && subSection != "" && subSubSection != "":
+				prefix := subSection + "." + subSubSection
+				if strings.HasPrefix(trimmed, "- ") {
+					v, err := parseYAMLScalar(strings.TrimSpace(strings.TrimPrefix(trimmed, "- ")))
+					if err != nil {
+						return nil, fmt.Errorf("line %d: %w", lineNo+1, err)
+					}
+					curProxyLists[prefix] = append(curProxyLists[prefix], v)
+					continue
+				}
+				k, v, err := parseYAMLKV(trimmed)
+				if err != nil {
+					return nil, fmt.Errorf("line %d: %w", lineNo+1, err)
+				}
+				curProxy[prefix+"."+k] = v
 			default:
 				return nil, fmt.Errorf("line %d: unexpected line in proxies: %q", lineNo+1, line)
 			}

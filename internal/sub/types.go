@@ -34,7 +34,7 @@ const (
 	defaultProfileTitle        = "Waygate"
 	defaultUpdateIntervalHours = 12
 	defaultEndpointPort        = 443
-	defaultFingerprint         = "chrome"
+	defaultFingerprint         = "firefox"
 	defaultTransport           = TransportXHTTP
 	defaultVisionFlow          = "xtls-rprx-vision"
 	defaultXHTTPPath           = "/xhttp"
@@ -278,6 +278,16 @@ func effectivePageTitle(p *Profile, cfg PageConfig) string {
 	return effectiveProfileTitle(p)
 }
 
+// XHTTPXMux configures optional XMUX (Mihomo reuse-settings) connection reuse parameters.
+type XHTTPXMux struct {
+	MaxConcurrency   string
+	MaxConnections   string
+	CMaxReuseTimes   string
+	HMaxRequestTimes string
+	HMaxReusableSecs string
+	HKeepAlivePeriod int
+}
+
 // Endpoint describes a single published VLESS + REALITY proxy node.
 // Transport defaults to "xhttp" when empty and also supports "tcp" (and its alias "vision"),
 // "ws", "grpc", and "http". Flow defaults to "xtls-rprx-vision" for TCP/Vision endpoints.
@@ -294,6 +304,7 @@ type Endpoint struct {
 	XHTTPPath     string
 	XHTTPMode     string
 	XPaddingBytes string
+	XMux          *XHTTPXMux
 	Family        string
 	ClientUUID    string
 }
@@ -384,6 +395,7 @@ type normalizedEndpoint struct {
 	xhttpPath     string
 	xhttpMode     string
 	xPaddingBytes string
+	xmux          *XHTTPXMux
 	family        string
 	clientUUID    string
 }
@@ -451,6 +463,11 @@ func normalizeEndpoint(ep Endpoint, idx int) (normalizedEndpoint, error) {
 		return normalizedEndpoint{}, err
 	}
 
+	xmux, err := normalizeEndpointXMux(ep.XMux)
+	if err != nil {
+		return normalizedEndpoint{}, err
+	}
+
 	label := strings.TrimSpace(ep.Label)
 	if label == "" {
 		label = fallbackEndpointLabel(idx)
@@ -473,6 +490,7 @@ func normalizeEndpoint(ep Endpoint, idx int) (normalizedEndpoint, error) {
 		xhttpPath:     xhttpPath,
 		xhttpMode:     xhttpMode,
 		xPaddingBytes: xPadding,
+		xmux:          xmux,
 		family:        ep.Family,
 		clientUUID:    ep.ClientUUID,
 	}, nil
@@ -563,6 +581,38 @@ func normalizeEndpointXHTTP(rawPath, rawMode, rawPadding string) (string, string
 		return "", "", "", err
 	}
 	return xhttpPath, xhttpMode, xPadding, nil
+}
+
+func normalizeEndpointXMux(raw *XHTTPXMux) (*XHTTPXMux, error) {
+	if raw == nil {
+		return nil, nil
+	}
+	for _, f := range []struct {
+		val  string
+		name string
+	}{
+		{raw.MaxConcurrency, "xmux.max_concurrency"},
+		{raw.MaxConnections, "xmux.max_connections"},
+		{raw.CMaxReuseTimes, "xmux.c_max_reuse_times"},
+		{raw.HMaxRequestTimes, "xmux.h_max_request_times"},
+		{raw.HMaxReusableSecs, "xmux.h_max_reusable_secs"},
+	} {
+		if err := validateNoControlOrInlineSpace(f.val, f.name); err != nil {
+			return nil, err
+		}
+	}
+	if raw.HKeepAlivePeriod < -1 {
+		return nil, errors.New("xmux h_keep_alive_period must be >= -1")
+	}
+	if isNonZeroXMuxSetting(raw.MaxConcurrency) && isNonZeroXMuxSetting(raw.MaxConnections) {
+		return nil, errors.New("xmux max_concurrency and max_connections are mutually exclusive")
+	}
+	cp := *raw
+	return &cp, nil
+}
+
+func isNonZeroXMuxSetting(val string) bool {
+	return val != "" && val != "0"
 }
 
 func fallbackEndpointLabel(idx int) string {
