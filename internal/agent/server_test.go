@@ -841,3 +841,121 @@ func TestServerHostInfoSanitizedError(t *testing.T) {
 	assert.NotContains(t, rec.Body.String(), "/etc/secret")
 	assert.NotContains(t, logBuf.String(), "PRIVATE KEY")
 }
+
+type blockingRestartRunner struct {
+	mockXrayRunner
+	restartEntered chan struct{}
+	releaseRestart chan struct{}
+	enteredOnce    sync.Once
+}
+
+func (b *blockingRestartRunner) Restart(ctx context.Context) error {
+	b.enteredOnce.Do(func() {
+		close(b.restartEntered)
+	})
+	select {
+	case <-b.releaseRestart:
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	return b.mockXrayRunner.Restart(ctx)
+}
+
+func TestServerSyncUsersSerializesWithApplyConfig(t *testing.T) {
+	bundle := makeTestPKIBundle(t)
+	runner := &blockingRestartRunner{
+		mockXrayRunner: mockXrayRunner{running: true, version: "25.2.0"},
+		restartEntered: make(chan struct{}),
+		releaseRestart: make(chan struct{}),
+	}
+	t.Cleanup(func() {
+		select {
+		case <-runner.releaseRestart:
+		default:
+			close(runner.releaseRestart)
+		}
+	})
+
+	xrayMgr, err := NewXrayManager(XrayManagerConfig{
+		ConfigPath:          filepath.Join(t.TempDir(), "state", "config.json"),
+		Runner:              runner,
+		HealthCheckAttempts: 1,
+		HealthCheckInterval: time.Millisecond,
+	})
+	require.NoError(t, err)
+
+	mockGRPC := &mockGRPCClient{}
+	srv, err := NewServer(ServerConfig{
+		ListenAddr:  "127.0.0.1:9223",
+		TLSConfig:   bundle.serverTLS,
+		XrayManager: xrayMgr,
+		GRPCClient:  mockGRPC,
+	})
+	require.NoError(t, err)
+
+	cfg2 := sampleConfigV2()
+	applyBody, err := json.Marshal(proto.ApplyConfigRequest{
+		ConfigJSON:   json.RawMessage(cfg2),
+		ExpectedHash: sha256Hex(cfg2),
+	})
+	require.NoError(t, err)
+
+	applyDone := make(chan *httptest.ResponseRecorder, 1)
+	go func() {
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodPut, proto.PathXrayConfig, bytes.NewReader(applyBody))
+		srv.Handler().ServeHTTP(rec, req)
+		applyDone <- rec
+	}()
+
+	select {
+	case <-runner.restartEntered:
+	case <-time.After(3 * time.Second):
+		t.Fatal("timed out waiting for ApplyConfig to enter Restart")
+	}
+
+	// Send SyncUsers matching cfg2's bob while ApplyConfig is still blocked inside Restart.
+	syncBody, err := json.Marshal(proto.SyncUsersRequest{
+		Inbounds: []proto.InboundUsers{{
+			Tag: "direct-v4",
+			Users: []proto.XrayUser{
+				{UUID: "00000000-0000-4000-8000-000000000002", Email: "bob@example.com"},
+			},
+		}},
+	})
+	require.NoError(t, err)
+
+	syncDone := make(chan *httptest.ResponseRecorder, 1)
+	go func() {
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodPost, proto.PathXrayUsersSync, bytes.NewReader(syncBody))
+		srv.Handler().ServeHTTP(rec, req)
+		syncDone <- rec
+	}()
+
+	// SyncUsers MUST remain blocked on XrayManager's lifecycle lock while Restart is active.
+	select {
+	case <-syncDone:
+		t.Fatal("handleSyncUsers completed while ApplyConfig Restart was still in progress")
+	case <-time.After(40 * time.Millisecond):
+	}
+	mockGRPC.mu.Lock()
+	assert.Empty(t, mockGRPC.added, "no AddUser RPC may race during ApplyConfig Restart")
+	assert.Empty(t, mockGRPC.removed, "no RemoveUser RPC may race during ApplyConfig Restart")
+	mockGRPC.mu.Unlock()
+
+	// Release ApplyConfig: it finishes, resets UserSyncer to cfg2 ([bob]), and then SyncUsers runs as a no-op (Unchanged=1).
+	close(runner.releaseRestart)
+
+	applyRec := <-applyDone
+	require.Equal(t, http.StatusOK, applyRec.Code, applyRec.Body.String())
+
+	syncRec := <-syncDone
+	require.Equal(t, http.StatusOK, syncRec.Code, syncRec.Body.String())
+	var syncResp proto.SyncUsersResponse
+	require.NoError(t, proto.DecodeStrict(syncRec.Body, &syncResp, 4096))
+	assert.Equal(t, 1, syncResp.Unchanged, "SyncUsers must see the post-ApplyConfig user baseline")
+	assert.Equal(t, 0, syncResp.Added)
+	assert.Equal(t, 0, syncResp.Removed)
+	assert.Empty(t, syncResp.Errors)
+}

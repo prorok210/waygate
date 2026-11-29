@@ -21,11 +21,13 @@ import (
 )
 
 const (
-	defaultExecTimeout         = 15 * time.Second
-	defaultHealthCheckAttempts = 3
-	defaultHealthCheckInterval = 150 * time.Millisecond
-	defaultRollbackTimeout     = 10 * time.Second
-	maxExecOutputBytes         = 4096
+	defaultExecTimeout           = 15 * time.Second
+	defaultHealthCheckAttempts   = 3
+	defaultHealthCheckInterval   = 150 * time.Millisecond
+	defaultReadinessTimeout      = 5 * time.Second
+	defaultReadinessProbeTimeout = 1 * time.Second
+	defaultRollbackTimeout       = 10 * time.Second
+	maxExecOutputBytes           = 4096
 )
 
 var (
@@ -269,6 +271,8 @@ type XrayManagerConfig struct {
 	Runner              XrayRunner
 	HealthCheckAttempts int
 	HealthCheckInterval time.Duration
+	ReadinessCheck      func(ctx context.Context) error
+	ReadinessTimeout    time.Duration
 	RollbackTimeout     time.Duration
 	OnConfigApplied     func(inbounds map[string][]proto.XrayUser)
 }
@@ -291,11 +295,13 @@ type XrayManager struct {
 	runner               XrayRunner
 	healthCheckAttempts  int
 	healthCheckInterval  time.Duration
+	readinessCheck       func(ctx context.Context) error
+	readinessTimeout     time.Duration
 	rollbackTimeout      time.Duration
 	onConfigApplied      func(inbounds map[string][]proto.XrayUser)
 	extraOnConfigApplied []func(inbounds map[string][]proto.XrayUser)
 
-	applyMu sync.Mutex
+	applyMu sync.RWMutex
 
 	stateMu        sync.RWMutex
 	activeHash     string
@@ -371,12 +377,16 @@ func newXrayManagerInstance(
 	maxDirPerm, maxFilePerm os.FileMode,
 ) *XrayManager {
 	attempts := cfg.HealthCheckAttempts
-	if attempts <= 0 {
+	if attempts <= 0 && cfg.ReadinessCheck == nil {
 		attempts = defaultHealthCheckAttempts
 	}
 	interval := cfg.HealthCheckInterval
 	if interval <= 0 {
 		interval = defaultHealthCheckInterval
+	}
+	readinessTimeout := cfg.ReadinessTimeout
+	if readinessTimeout <= 0 {
+		readinessTimeout = defaultReadinessTimeout
 	}
 	rollbackTimeout := cfg.RollbackTimeout
 	if rollbackTimeout <= 0 {
@@ -390,6 +400,8 @@ func newXrayManagerInstance(
 		runner:              cfg.Runner,
 		healthCheckAttempts: attempts,
 		healthCheckInterval: interval,
+		readinessCheck:      cfg.ReadinessCheck,
+		readinessTimeout:    readinessTimeout,
 		rollbackTimeout:     rollbackTimeout,
 		onConfigApplied:     cfg.OnConfigApplied,
 	}
@@ -446,6 +458,16 @@ func (m *XrayManager) notifyConfigApplied(usersByTag map[string][]proto.XrayUser
 			fn(usersByTag)
 		}
 	}
+}
+
+// RLockLifecycle acquires a shared lock over Xray lifecycle operations (ApplyConfig/Restart)
+// so concurrent live user syncs wait until any in-flight config swap or restart finishes.
+func (m *XrayManager) RLockLifecycle() func() {
+	if m == nil {
+		return func() {}
+	}
+	m.applyMu.RLock()
+	return m.applyMu.RUnlock
 }
 
 // InstanceID queries the underlying XrayRunner for the active Xray instance
@@ -777,28 +799,77 @@ func (m *XrayManager) rollback(ctx context.Context, prevHash string, prevInbound
 }
 
 func (m *XrayManager) verifyRunning(ctx context.Context) error {
+	verifyCtx := ctx
+	var cancel context.CancelFunc
+	if m.readinessCheck != nil || m.healthCheckAttempts <= 0 {
+		verifyCtx, cancel = context.WithTimeout(ctx, m.readinessTimeout)
+		defer cancel()
+	}
+
 	var lastErr error
-	for attempt := 0; attempt < m.healthCheckAttempts; attempt++ {
-		running, err := m.runner.IsRunning(ctx)
-		if err == nil && running {
+	for attempt := 0; m.healthCheckAttempts <= 0 || attempt < m.healthCheckAttempts; attempt++ {
+		if verifyCtx.Err() != nil {
+			break
+		}
+		err := m.probeRunningOnce(verifyCtx)
+		if err == nil {
 			return nil
 		}
-		if err != nil {
-			lastErr = err
-		} else {
-			lastErr = errors.New("xray process is not running")
+		lastErr = err
+
+		if m.healthCheckAttempts > 0 && attempt+1 >= m.healthCheckAttempts {
+			break
 		}
-		if attempt+1 < m.healthCheckAttempts {
-			timer := time.NewTimer(m.healthCheckInterval)
-			select {
-			case <-ctx.Done():
-				timer.Stop()
-				return ctx.Err()
-			case <-timer.C:
-			}
+		if err := m.waitHealthCheckInterval(ctx, verifyCtx, lastErr); err != nil {
+			return err
 		}
 	}
-	return lastErr
+	return resolveVerifyError(ctx, verifyCtx, lastErr)
+}
+
+func (m *XrayManager) probeRunningOnce(verifyCtx context.Context) error {
+	running, err := m.runner.IsRunning(verifyCtx)
+	switch {
+	case err != nil:
+		return err
+	case !running:
+		return errors.New("xray process is not running")
+	case m.readinessCheck == nil:
+		return nil
+	default:
+		probeTimeout := defaultReadinessProbeTimeout
+		if m.readinessTimeout > 0 && m.readinessTimeout < probeTimeout {
+			probeTimeout = m.readinessTimeout
+		}
+		probeCtx, probeCancel := context.WithTimeout(verifyCtx, probeTimeout)
+		rerr := m.readinessCheck(probeCtx)
+		probeCancel()
+		if rerr != nil {
+			return fmt.Errorf("xray grpc api not ready: %w", rerr)
+		}
+		return nil
+	}
+}
+
+func (m *XrayManager) waitHealthCheckInterval(parentCtx, verifyCtx context.Context, lastErr error) error {
+	timer := time.NewTimer(m.healthCheckInterval)
+	select {
+	case <-verifyCtx.Done():
+		timer.Stop()
+		return resolveVerifyError(parentCtx, verifyCtx, lastErr)
+	case <-timer.C:
+		return nil
+	}
+}
+
+func resolveVerifyError(parentCtx, verifyCtx context.Context, lastErr error) error {
+	if parentCtx.Err() != nil {
+		return parentCtx.Err()
+	}
+	if lastErr != nil {
+		return lastErr
+	}
+	return verifyCtx.Err()
 }
 
 func (m *XrayManager) snapshotState() (string, []string) {

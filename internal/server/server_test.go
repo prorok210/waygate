@@ -4546,3 +4546,83 @@ func TestSecurityWebhookEndpointAuthSanitizationRateLimitAndMutes(t *testing.T) 
 func ptrTime(t time.Time) *time.Time {
 	return &t
 }
+
+func TestPatchNodeStructuralChangeTriggersSync(t *testing.T) {
+	nc := NewMockNodeController(t)
+	env := newTestEnv(t, func(cfg *Config) {
+		cfg.Nodes = nc
+	})
+	sess := env.fastLogin(t)
+
+	// Create two enabled nodes: entry-sync and exit-sync.
+	createNode := func(name, agentAddr, ipv4 string) NodeDTO {
+		t.Helper()
+		rec := env.doReq(http.MethodPost, "/api/v1/nodes", map[string]any{
+			"name":        name,
+			"agent_addr":  agentAddr,
+			"public_ipv4": ipv4,
+		}, sess)
+		require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
+		var dto NodeDTO
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &dto))
+		return dto
+	}
+
+	entry := createNode("entry-sync", "10.250.0.41:9223", "192.0.2.41")
+	exit := createNode("exit-sync", "10.250.0.42:9223", "198.51.100.42")
+	entryIDStr := strconv.FormatInt(entry.ID, 10)
+	exitIDStr := strconv.FormatInt(exit.ID, 10)
+
+	// 1. Non-structural PATCH (host_label_base) must NOT call SyncNode or ReconcileCluster.
+	nonStructRec := env.doReq(http.MethodPatch, "/api/v1/nodes/"+entryIDStr, map[string]any{
+		"host_label_base": "Edge-Label",
+	}, sess)
+	require.Equal(t, http.StatusOK, nonStructRec.Code, nonStructRec.Body.String())
+	assert.Empty(t, nonStructRec.Header().Get("X-Waygate-Sync-Warning"))
+
+	// 2. Structural local PATCH (client_transport xhttp -> vision) triggers SyncNode(entry.ID).
+	nc.EXPECT().SyncNode(mock.Anything, entry.ID).Return("sha256:vision-synced", nil).Once()
+	transportRec := env.doReq(http.MethodPatch, "/api/v1/nodes/"+entryIDStr, map[string]any{
+		"client_transport": "vision",
+	}, sess)
+	require.Equal(t, http.StatusOK, transportRec.Code, transportRec.Body.String())
+	assert.Empty(t, transportRec.Header().Get("X-Waygate-Sync-Warning"))
+	var updatedEntry NodeDTO
+	require.NoError(t, json.Unmarshal(transportRec.Body.Bytes(), &updatedEntry))
+	assert.Equal(t, "vision", updatedEntry.ClientTransport)
+
+	// 3. Sync failure on structural PATCH persists DB update, returns 200 OK, sets sanitized X-Waygate-Sync-Warning.
+	nc.EXPECT().SyncNode(mock.Anything, entry.ID).Return("", errors.New("Bearer leaked-agent-secret-canary")).Once()
+	failSyncRec := env.doReq(http.MethodPatch, "/api/v1/nodes/"+entryIDStr, map[string]any{
+		"cover_tls_port": 9445,
+	}, sess)
+	require.Equal(t, http.StatusOK, failSyncRec.Code, failSyncRec.Body.String())
+	assert.Equal(t, "node config sync failed", failSyncRec.Header().Get("X-Waygate-Sync-Warning"))
+	assert.NotContains(t, failSyncRec.Header().Get("X-Waygate-Sync-Warning"), "leaked-agent-secret-canary")
+	var persistedEntry NodeDTO
+	require.NoError(t, json.Unmarshal(failSyncRec.Body.Bytes(), &persistedEntry))
+	assert.Equal(t, 9445, persistedEntry.CoverTLSPort)
+
+	// 4. Seed enabled 2-hop chain (entry -> exit). Updating transit-facing public_ipv4 on downstream exit
+	// triggers ReconcileCluster so both exit and upstream entry converge cleanly.
+	require.NoError(t, env.st.CreateChain(context.Background(), &store.Chain{
+		Name:       "entry-to-exit",
+		EntryPort:  443,
+		EgressMode: xray.ChainModeDirect,
+		Enabled:    true,
+		Hops: []store.ChainHop{
+			{HopOrder: 0, NodeID: &entry.ID, TransitFamily: xray.TransitFamilyIPv4},
+			{HopOrder: 1, NodeID: &exit.ID, TransitFamily: xray.TransitFamilyIPv4, TransitUUID: "11111111-2222-4333-8444-555555555555"},
+		},
+	}))
+
+	nc.EXPECT().ReconcileCluster(mock.Anything).Return(nil).Once()
+	downstreamRec := env.doReq(http.MethodPatch, "/api/v1/nodes/"+exitIDStr, map[string]any{
+		"public_ipv4": "198.51.100.99",
+	}, sess)
+	require.Equal(t, http.StatusOK, downstreamRec.Code, downstreamRec.Body.String())
+	assert.Empty(t, downstreamRec.Header().Get("X-Waygate-Sync-Warning"))
+	var updatedExit NodeDTO
+	require.NoError(t, json.Unmarshal(downstreamRec.Body.Bytes(), &updatedExit))
+	assert.Equal(t, "198.51.100.99", updatedExit.PublicIPv4)
+}
