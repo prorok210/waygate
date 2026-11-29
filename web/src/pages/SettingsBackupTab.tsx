@@ -6,9 +6,10 @@ import { useI18n } from "../i18n";
 import { downloadAndSaveBackup } from "./nodesAuditHelpers";
 
 export function SettingsBackupTab({ api }: { api: WaygateApiClient }) {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const toast = useToast();
   const [downloading, setDownloading] = useState(false);
+  const isRu = lang === "ru";
 
   async function handleDownloadBackup() {
     setDownloading(true);
@@ -23,10 +24,10 @@ export function SettingsBackupTab({ api }: { api: WaygateApiClient }) {
   }
 
   return (
-    <div className="wg-form">
-      <section className="wg-card" aria-label={t("settings.backup.title")}>
-        <div className="wg-card-header" style={{ marginBottom: 0 }}>
-          <div>
+    <div className="wg-ops-stack">
+      <section className="wg-card wg-ops-card" aria-label={t("settings.backup.title")}>
+        <div className="wg-ops-card-header" style={{ marginBottom: 0 }}>
+          <div className="wg-ops-card-head-main">
             <h3 className="wg-card-title">{t("settings.backup.title")}</h3>
             <p className="wg-card-subtitle">{t("settings.backup.subtitle")}</p>
           </div>
@@ -41,6 +42,19 @@ export function SettingsBackupTab({ api }: { api: WaygateApiClient }) {
               ? t("settings.backup.preparingBackup")
               : t("settings.backup.downloadBackup")}
           </button>
+        </div>
+
+        <div className="wg-ops-backup-meta">
+          <span className="wg-ops-pill wg-ops-pill-healthy">
+            <span className="wg-ops-pill-dot" aria-hidden="true" />
+            SQLite WAL
+          </span>
+          <span className="wg-ops-pill wg-mono">
+            {isRu ? "Консистентный снапшот" : "Consistent Snapshot"}
+          </span>
+          <span className="wg-ops-pill">
+            {isRu ? "Без остановки сервиса" : "Zero Downtime"}
+          </span>
         </div>
       </section>
     </div>

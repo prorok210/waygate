@@ -258,6 +258,11 @@ describe("IpProvidersPage & ipProvidersHelpers (#110, #113)", () => {
       expect(html).toContain("node-1");
       expect(html).toContain("198.51.100.10");
       expect(html).toContain("203.0.113.20");
+      expect(html).toContain("wg-ops-stepper");
+      expect(html).toContain("wg-ops-ip-compare");
+      expect(html).toContain("Configured Providers");
+      expect(html).toContain("wg-ops-pill-purple");
+      expect(html).toContain("wg-ops-pill-info");
     }
 
     const providersHtml = renderToStaticMarkup(

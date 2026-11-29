@@ -41,3 +41,31 @@ export function buildGatewayPatchPayload(form: GatewayFormState): GatewayPatchIn
   }
   return payload;
 }
+
+export function formatGatewayEndpoint(gw: GatewayDTO): string {
+  if (!gw.summary?.host) {
+    return "—";
+  }
+  return `${String(gw.summary.host)}:${String(gw.summary.port ?? "")}`;
+}
+
+export function filterGateways(gateways: readonly GatewayDTO[], query: string): GatewayDTO[] {
+  const needle = query.trim().toLowerCase();
+  if (!needle) {
+    return [...gateways];
+  }
+  return gateways.filter((gw) => {
+    const haystack = [
+      gw.name,
+      gw.protocol,
+      String(gw.summary?.host ?? ""),
+      String(gw.summary?.port ?? ""),
+      String(gw.summary?.transport ?? ""),
+      String(gw.summary?.security ?? ""),
+      gw.last_probe_egress_ip ?? ""
+    ]
+      .join(" ")
+      .toLowerCase();
+    return haystack.includes(needle);
+  });
+}

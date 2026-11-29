@@ -10,7 +10,14 @@ import type {
   ProviderFieldDTO,
   ProviderKind
 } from "../api/types";
-import { PlusIcon, RefreshIcon, UndoIcon } from "../components/Icons";
+import { DropdownMenu, type DropdownMenuItem } from "../components/DropdownMenu";
+import {
+  ArrowRightIcon,
+  CheckIcon,
+  PlusIcon,
+  RefreshIcon,
+  UndoIcon
+} from "../components/Icons";
 import { InlineActivityBadge } from "../components/InlineActivity";
 import { Modal } from "../components/Modal";
 import { Select, type SelectOption } from "../components/Select";
@@ -39,10 +46,15 @@ function NodeIpBadge({ check, checking = false }: { check?: IPCheckDTO; checking
     return <InlineActivityBadge label={t("ip.checking")} compact />;
   }
   if (!check) {
-    return <span className="wg-badge">{t("ip.noCheckData")}</span>;
+    return <span className="wg-ops-pill">{t("ip.noCheckData")}</span>;
   }
   return (
-    <span className={`wg-badge ${check.ok ? "wg-badge-ok" : "wg-badge-danger"}`}>
+    <span
+      className={`wg-ops-pill wg-mono wg-tabular ${
+        check.ok ? "wg-ops-pill-healthy" : "wg-ops-pill-danger"
+      }`}
+    >
+      <span className="wg-ops-pill-dot" aria-hidden="true" />
       {check.ok ? `OK ${formatRtt(check.rtt_ms)}` : `FAIL (${check.detail})`}
     </span>
   );
@@ -65,11 +77,14 @@ export function NodeIpStatusStrip({
 }) {
   const { t } = useI18n();
   return (
-    <section className="wg-card wg-card-compact" aria-label={t("ip.nodeStatusStripTitle")}>
-      <div className="wg-card-header" style={{ marginBottom: nodes.length > 0 ? 10 : 0 }}>
-        <div className="wg-kv">
+    <section
+      className="wg-card wg-card-compact wg-ops-card"
+      aria-label={t("ip.nodeStatusStripTitle")}
+    >
+      <div className="wg-ops-card-header" style={{ marginBottom: nodes.length > 0 ? 12 : 0 }}>
+        <div className="wg-ops-card-title-row">
           <h2 className="wg-card-title">{t("ip.nodeStatusStripTitle")}</h2>
-          <span className="wg-badge">{nodes.length}</span>
+          <span className="wg-ops-count-pill">{nodes.length}</span>
         </div>
         <div className="wg-btn-group">
           <button
@@ -89,33 +104,193 @@ export function NodeIpStatusStrip({
       {nodes.length === 0 ? (
         <div className="wg-small wg-muted">{t("ip.noNodes")}</div>
       ) : (
-        <div className="wg-ip-strip">
+        <div className="wg-ops-ip-strip-grid">
           {nodes.map((node) => {
             const isChecking = busyKey === "check-all" || busyKey === `check-${node.id}`;
+            const v4Check = latestByNodeFamily.get(`${node.id}:ipv4`);
+            const v6Check = latestByNodeFamily.get(`${node.id}:ipv6`);
+            const hasFail =
+              (v4Check !== undefined && !v4Check.ok) ||
+              (Boolean(node.public_ipv6) && v6Check !== undefined && !v6Check.ok);
+            const allOk =
+              v4Check?.ok === true &&
+              (!node.public_ipv6 || v6Check === undefined || v6Check.ok);
+            const dotCls = hasFail
+              ? "wg-ops-dot wg-ops-dot-danger"
+              : allOk
+                ? "wg-ops-dot wg-ops-dot-healthy"
+                : "wg-ops-dot";
+
             return (
               <div
                 key={node.id}
-                className={`wg-ip-chip ${isChecking ? "is-row-active" : ""}`.trim()}
+                className={`wg-ops-ip-node-card ${hasFail ? "is-fail" : ""} ${
+                  isChecking ? "is-row-active" : ""
+                }`.trim()}
               >
-                <div className="wg-ip-chip-head">
-                  <strong>{node.name}</strong>
+                <div className="wg-ops-ip-node-head">
+                  <span className="wg-kv">
+                    <span className={dotCls} aria-hidden="true" />
+                    <strong className="wg-mono wg-small">{node.name}</strong>
+                  </span>
                 </div>
-                <div className="wg-ip-chip-row">
-                  <span className="wg-small wg-mono">{node.public_ipv4 || "—"}</span>
-                  <NodeIpBadge
-                    check={latestByNodeFamily.get(`${node.id}:ipv4`)}
-                    checking={isChecking}
-                  />
+                <div className="wg-ops-ip-family-row">
+                  <span className="wg-mono">
+                    <span className="wg-ops-ip-family-tag">v4</span>
+                    {node.public_ipv4 || "—"}
+                  </span>
+                  <NodeIpBadge check={v4Check} checking={isChecking} />
                 </div>
                 {node.public_ipv6 ? (
-                  <div className="wg-ip-chip-row">
-                    <span className="wg-small wg-mono">{node.public_ipv6}</span>
-                    <NodeIpBadge
-                      check={latestByNodeFamily.get(`${node.id}:ipv6`)}
-                      checking={isChecking}
-                    />
+                  <div className="wg-ops-ip-family-row">
+                    <span className="wg-mono">
+                      <span className="wg-ops-ip-family-tag">v6</span>
+                      {node.public_ipv6}
+                    </span>
+                    <NodeIpBadge check={v6Check} checking={isChecking} />
                   </div>
                 ) : null}
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </section>
+  );
+}
+
+export function ConfiguredProvidersOverviewCard({
+  vmProviders,
+  dnsProviders,
+  catalog,
+  selectedVmProviderId,
+  selectedDnsProviderId,
+  busyKey,
+  onSelectProvider,
+  onOpenProvidersTab,
+  onOpenCreate,
+  onDelete
+}: {
+  vmProviders: ProviderDTO[];
+  dnsProviders: ProviderDTO[];
+  catalog: ProviderDescriptorDTO[];
+  selectedVmProviderId: string;
+  selectedDnsProviderId: string;
+  busyKey: string | null;
+  onSelectProvider: (prov: ProviderDTO) => void;
+  onOpenProvidersTab: (category: ProviderCategory) => void;
+  onOpenCreate: (category: ProviderCategory) => void;
+  onDelete: (prov: ProviderDTO) => void;
+}) {
+  const { t, lang } = useI18n();
+  const combined = [...vmProviders, ...dnsProviders];
+  const titleLabel = lang === "ru" ? "Подключённые провайдеры" : "Configured Providers";
+  const subtitleLabel =
+    lang === "ru"
+      ? "Облачные IP-провайдеры и DNS-зоны для ротации"
+      : "Cloud IP allocators and DNS zones available for rotation";
+  const readyLabel = lang === "ru" ? "Готов" : "Ready";
+  const useInPlanLabel = lang === "ru" ? "В план" : "Use";
+  const selectedLabel = lang === "ru" ? "Выбран" : "Selected";
+  const manageLabel = lang === "ru" ? "Управление" : "Manage";
+  const emptyLabel =
+    lang === "ru"
+      ? "Провайдеры ещё не настроены. Добавьте IP или DNS-провайдер."
+      : "No providers configured yet. Add an IP or DNS provider.";
+
+  return (
+    <section className="wg-card wg-ops-card" aria-label={titleLabel}>
+      <div className="wg-ops-card-header">
+        <div className="wg-ops-card-head-main">
+          <div className="wg-ops-card-title-row">
+            <h2 className="wg-card-title">{titleLabel}</h2>
+            <span className="wg-ops-count-pill">{combined.length}</span>
+          </div>
+          <p className="wg-card-subtitle">{subtitleLabel}</p>
+        </div>
+        <div className="wg-btn-group">
+          <button
+            type="button"
+            className="wg-btn wg-btn-sm"
+            onClick={() => onOpenCreate("vm")}
+          >
+            <PlusIcon size={13} />
+            IP
+          </button>
+          <button
+            type="button"
+            className="wg-btn wg-btn-sm"
+            onClick={() => onOpenCreate("dns")}
+          >
+            <PlusIcon size={13} />
+            DNS
+          </button>
+        </div>
+      </div>
+
+      {combined.length === 0 ? (
+        <div className="wg-empty">{emptyLabel}</div>
+      ) : (
+        <div className="wg-ops-provider-list">
+          {combined.map((prov) => {
+            const isDns = prov.category === "dns";
+            const meta = resolveProviderMeta(prov.kind, catalog, t);
+            const isSelected = isDns
+              ? selectedDnsProviderId === String(prov.id)
+              : selectedVmProviderId === String(prov.id);
+            const menuItems: DropdownMenuItem[] = [
+              {
+                id: "use",
+                label: useInPlanLabel,
+                onSelect: () => onSelectProvider(prov)
+              },
+              {
+                id: "manage",
+                label: manageLabel,
+                onSelect: () => onOpenProvidersTab(isDns ? "dns" : "vm")
+              },
+              {
+                id: "delete",
+                label: t("common.delete"),
+                danger: true,
+                dividerBefore: true,
+                disabled: busyKey === `del-prov-${prov.id}`,
+                onSelect: () => onDelete(prov)
+              }
+            ];
+
+            return (
+              <div key={prov.id} className="wg-ops-provider-item">
+                <div className="wg-ops-provider-main">
+                  <div className="wg-ops-provider-title-row">
+                    <span
+                      className={`wg-ops-pill ${isDns ? "wg-ops-pill-purple" : "wg-ops-pill-info"}`}
+                    >
+                      {isDns ? "DNS" : "IP"}
+                    </span>
+                    <strong className="wg-mono wg-small">{prov.name}</strong>
+                    <span className="wg-ops-pill wg-ops-pill-healthy">
+                      <span className="wg-ops-pill-dot" aria-hidden="true" />
+                      {readyLabel}
+                    </span>
+                  </div>
+                  <div className="wg-small wg-muted">
+                    {meta.displayName} · {meta.sourceLabel}
+                  </div>
+                </div>
+                <div className="wg-ops-provider-actions">
+                  <button
+                    type="button"
+                    className={`wg-btn wg-btn-sm ${isSelected ? "is-active" : ""}`}
+                    onClick={() => onSelectProvider(prov)}
+                  >
+                    {isSelected ? selectedLabel : useInPlanLabel}
+                  </button>
+                  <DropdownMenu
+                    ariaLabel={`${t("common.moreActions")} (${prov.name})`}
+                    items={menuItems}
+                  />
+                </div>
               </div>
             );
           })}
@@ -138,9 +313,11 @@ function NodeHealthCard({
 }) {
   const { t } = useI18n();
   return (
-    <article className={`wg-card wg-card-compact ${checking ? "is-row-active" : ""}`.trim()}>
+    <article
+      className={`wg-card wg-card-compact wg-ops-card ${checking ? "is-row-active" : ""}`.trim()}
+    >
       <div className="wg-card-header" style={{ marginBottom: 8 }}>
-        <strong>{node.name}</strong>
+        <strong className="wg-mono">{node.name}</strong>
         <button
           type="button"
           className="wg-btn wg-btn-sm"
@@ -187,9 +364,9 @@ export function IpHealthSection({
 }) {
   const { t } = useI18n();
   return (
-    <section className="wg-card" aria-label={t("ip.healthTitle")}>
-      <div className="wg-card-header">
-        <div>
+    <section className="wg-card wg-ops-card" aria-label={t("ip.healthTitle")}>
+      <div className="wg-ops-card-header">
+        <div className="wg-ops-card-head-main">
           <h2 className="wg-card-title">{t("ip.healthTitle")}</h2>
           <p className="wg-card-subtitle">{t("ip.healthSubtitle")}</p>
         </div>
@@ -217,7 +394,7 @@ export function IpHealthSection({
       {nodes.length === 0 ? (
         <div className="wg-empty">{t("ip.noNodes")}</div>
       ) : (
-        <div className="wg-grid-3" style={{ marginBottom: 14 }}>
+        <div className="wg-grid-3" style={{ marginBottom: 16 }}>
           {nodes.map((node) => (
             <NodeHealthCard
               key={node.id}
@@ -261,21 +438,26 @@ export function IpHealthSection({
             <tbody>
               {filteredChecks.slice(0, IP_CHECKS_HISTORY_LIMIT).map((chk) => (
                 <tr key={chk.id}>
-                  <td>{chk.node_name || `#${chk.node_id}`}</td>
+                  <td className="wg-mono">{chk.node_name || `#${chk.node_id}`}</td>
                   <td className="wg-mono wg-small">
                     {chk.ip} ({chk.family})
                   </td>
-                  <td className="wg-mono">{chk.port}</td>
+                  <td className="wg-mono wg-tabular">{chk.port}</td>
                   <td>
-                    <span className={`wg-badge ${chk.ok ? "wg-badge-ok" : "wg-badge-danger"}`}>
+                    <span
+                      className={`wg-ops-pill ${chk.ok ? "wg-ops-pill-healthy" : "wg-ops-pill-danger"}`}
+                    >
+                      <span className="wg-ops-pill-dot" aria-hidden="true" />
                       {chk.ok ? "OK" : "FAIL"}
                     </span>{" "}
                     {chk.detail ? (
                       <span className="wg-small wg-muted">{chk.detail}</span>
                     ) : null}
                   </td>
-                  <td className="wg-mono">{formatRtt(chk.rtt_ms)}</td>
-                  <td className="wg-small wg-muted">{formatDateTime(chk.checked_at)}</td>
+                  <td className="wg-mono wg-tabular">{formatRtt(chk.rtt_ms)}</td>
+                  <td className="wg-small wg-muted wg-mono wg-tabular">
+                    {formatDateTime(chk.checked_at)}
+                  </td>
                 </tr>
               ))}
             </tbody>
@@ -355,7 +537,7 @@ export function RotationPlanForm(props: {
 
   return (
     <form className="wg-form" onSubmit={props.onSubmit} style={{ marginBottom: 16 }}>
-      <div className="wg-grid-4">
+      <div className="wg-ops-plan-grid">
         <div className="wg-field">
           <label htmlFor="wg-rot-node">{t("ip.fieldNode")}</label>
           <Select
@@ -467,30 +649,49 @@ function RotationStepper({ state }: { state: IPRotationState }) {
   const rank = rotationStepRank(state);
 
   return (
-    <div className="wg-stepper" aria-label={t("ip.wizardTitle")}>
-      {WIZARD_STEPS.map((step, idx) => {
-        let cls = "";
-        if (state === "failed") {
-          cls = idx === 0 ? "is-failed" : "";
-        } else if (rank > idx || state === "completed") {
-          cls = "is-done";
-        } else if (rank === idx) {
-          cls = "is-current";
-        }
-        return (
-          <span key={step.key} className={`wg-step ${cls}`}>
-            {stepLabelForKey(step.key, t)}
-          </span>
-        );
-      })}
-      {state === "failed" ? (
-        <span className="wg-step is-failed">{t("ip.stepFailed")}</span>
-      ) : null}
-      {state === "rolling_back" ? (
-        <span className="wg-step is-current">{t("ip.stepRollingBack")}</span>
-      ) : null}
-      {state === "rolled_back" ? (
-        <span className="wg-step is-done">{t("ip.stepRolledBack")}</span>
+    <div>
+      <div className="wg-ops-stepper" aria-label={t("ip.wizardTitle")}>
+        {WIZARD_STEPS.map((step, idx) => {
+          let cls = "";
+          if (state === "failed") {
+            cls = idx === 0 ? "is-failed" : "";
+          } else if (rank > idx || state === "completed") {
+            cls = "is-done";
+          } else if (rank === idx) {
+            cls = "is-current";
+          }
+          const isDone = cls === "is-done";
+          return (
+            <div key={step.key} className={`wg-ops-step ${cls}`.trim()}>
+              <span className="wg-ops-step-circle" aria-hidden="true">
+                {isDone ? <CheckIcon size={13} /> : idx + 1}
+              </span>
+              <span className="wg-ops-step-label">{stepLabelForKey(step.key, t)}</span>
+            </div>
+          );
+        })}
+      </div>
+      {state === "failed" || state === "rolling_back" || state === "rolled_back" ? (
+        <div className="wg-kv" style={{ marginBottom: 12 }}>
+          {state === "failed" ? (
+            <span className="wg-ops-pill wg-ops-pill-danger">
+              <span className="wg-ops-pill-dot" aria-hidden="true" />
+              {t("ip.stepFailed")}
+            </span>
+          ) : null}
+          {state === "rolling_back" ? (
+            <span className="wg-ops-pill wg-ops-pill-warn">
+              <span className="wg-ops-pill-dot" aria-hidden="true" />
+              {t("ip.stepRollingBack")}
+            </span>
+          ) : null}
+          {state === "rolled_back" ? (
+            <span className="wg-ops-pill wg-ops-pill-warn">
+              <span className="wg-ops-pill-dot" aria-hidden="true" />
+              {t("ip.stepRolledBack")}
+            </span>
+          ) : null}
+        </div>
       ) : null}
     </div>
   );
@@ -505,13 +706,15 @@ export function ActiveRotationCard({
   busyKey: string | null;
   onAction: (rot: IPRotationDTO, action: "gate" | "cutover" | "verify" | "rollback") => void;
 }) {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
+  const currentIpLabel = lang === "ru" ? "Текущий IP" : "Current IP";
+  const candidateIpLabel = lang === "ru" ? "Новый кандидат IP" : "Candidate IP";
 
   return (
-    <div className="wg-card" style={{ marginBottom: 14 }}>
-      <div className="wg-card-header">
+    <div className="wg-ops-rotation-box">
+      <div className="wg-ops-card-header" style={{ marginBottom: 6 }}>
         <div className="wg-kv">
-          <strong>
+          <strong className="wg-mono">
             {t("ip.rotationTitle", { id: rotation.id, node: rotation.node_name })}
           </strong>
           <span className={`wg-badge ${rotationBadgeClass(rotation.state)}`}>
@@ -573,22 +776,23 @@ export function ActiveRotationCard({
 
       <RotationStepper state={rotation.state} />
 
-      <div className="wg-grid-3" style={{ marginBottom: 12 }}>
-        <div className="wg-summary-tile">
-          <div className="wg-small wg-muted">{t("ip.colNode")}</div>
-          <strong>{rotation.node_name || `#${rotation.node_id}`}</strong>
+      <div className="wg-ops-ip-compare">
+        <div className="wg-ops-ip-compare-card">
+          <span className="wg-ops-webhook-label">{currentIpLabel}</span>
+          <span className="wg-mono wg-small">{rotation.old_ipv4 || "—"}</span>
+          {rotation.old_ipv6 || rotation.new_ipv6 ? (
+            <span className="wg-mono wg-small wg-muted">{rotation.old_ipv6 || "—"}</span>
+          ) : null}
         </div>
-        <div className="wg-summary-tile">
-          <div className="wg-small wg-muted">IPv4</div>
-          <div className="wg-mono wg-small">
-            {rotation.old_ipv4 || "—"} → {rotation.new_ipv4 || "—"}
-          </div>
-        </div>
-        <div className="wg-summary-tile">
-          <div className="wg-small wg-muted">IPv6</div>
-          <div className="wg-mono wg-small">
-            {rotation.old_ipv6 || "—"} → {rotation.new_ipv6 || "—"}
-          </div>
+        <span className="wg-ops-ip-compare-arrow" aria-hidden="true">
+          <ArrowRightIcon size={14} />
+        </span>
+        <div className="wg-ops-ip-compare-card is-candidate">
+          <span className="wg-ops-webhook-label">{candidateIpLabel}</span>
+          <strong className="wg-mono wg-small">{rotation.new_ipv4 || "—"}</strong>
+          {rotation.old_ipv6 || rotation.new_ipv6 ? (
+            <span className="wg-mono wg-small wg-muted">{rotation.new_ipv6 || "—"}</span>
+          ) : null}
         </div>
       </div>
 
@@ -648,7 +852,7 @@ export function RotationsHistoryTable({
           {rotations.map((rot) => (
             <tr key={rot.id}>
               <td className="wg-mono">#{rot.id}</td>
-              <td>{rot.node_name || `#${rot.node_id}`}</td>
+              <td className="wg-mono">{rot.node_name || `#${rot.node_id}`}</td>
               <td>
                 <span className={`wg-badge ${rotationBadgeClass(rot.state)}`}>
                   {t(`ip.stateLabels.${rot.state}`)}
@@ -657,7 +861,9 @@ export function RotationsHistoryTable({
               <td className="wg-mono wg-small">
                 {rot.old_ipv4 || "—"} → {rot.new_ipv4 || "—"}
               </td>
-              <td className="wg-small wg-muted">{formatDateTime(rot.updated_at)}</td>
+              <td className="wg-small wg-muted wg-mono wg-tabular">
+                {formatDateTime(rot.updated_at)}
+              </td>
               <td>
                 <button
                   type="button"
@@ -701,24 +907,34 @@ function ProviderTable({
             <th>{t("ip.colProviderKind")}</th>
             <th>{t("ip.colCredentials")}</th>
             <th>{t("ip.colCreated")}</th>
-            <th>{t("common.actions")}</th>
+            <th className="wg-col-actions-head">{t("common.actions")}</th>
           </tr>
         </thead>
         <tbody>
           {providers.map((prov) => {
             const meta = resolveProviderMeta(prov.kind, catalog, t);
             const descriptor = findProviderDescriptor(catalog, prov.kind);
+            const isDns = prov.category === "dns";
             return (
               <tr key={prov.id}>
                 <td>
-                  <strong>{prov.name}</strong>
+                  <div className="wg-kv">
+                    <span
+                      className={`wg-ops-pill ${isDns ? "wg-ops-pill-purple" : "wg-ops-pill-info"}`}
+                    >
+                      {isDns ? "DNS" : "IP"}
+                    </span>
+                    <strong className="wg-mono">{prov.name}</strong>
+                  </div>
                 </td>
                 <td>
                   <div className="wg-kv">
-                    <span className="wg-badge">{meta.displayName}</span>
+                    <span className="wg-ops-pill">{meta.displayName}</span>
                     <span
                       className={
-                        meta.source === "plugin" ? "wg-badge wg-badge-info" : "wg-badge"
+                        meta.source === "plugin"
+                          ? "wg-ops-pill wg-ops-pill-info"
+                          : "wg-ops-pill"
                       }
                     >
                       {meta.sourceLabel}
@@ -728,26 +944,35 @@ function ProviderTable({
                 <td>
                   <div className="wg-kv">
                     {prov.configured_keys.length === 0 ? (
-                      <span className="wg-badge">{t("ip.noCredentialsNeeded")}</span>
+                      <span className="wg-ops-pill">{t("ip.noCredentialsNeeded")}</span>
                     ) : (
                       prov.configured_keys.map((k) => (
-                        <span key={k} className="wg-badge wg-badge-ok">
+                        <span key={k} className="wg-ops-pill wg-ops-pill-healthy">
+                          <span className="wg-ops-pill-dot" aria-hidden="true" />
                           {resolveCredentialChipLabel(k, t, descriptor)}
                         </span>
                       ))
                     )}
                   </div>
                 </td>
-                <td className="wg-small wg-muted">{formatDateTime(prov.created_at)}</td>
-                <td>
-                  <button
-                    type="button"
-                    className="wg-btn wg-btn-danger wg-btn-sm"
-                    disabled={busyKey === `del-prov-${prov.id}`}
-                    onClick={() => onDelete(prov)}
-                  >
-                    {t("common.delete")}
-                  </button>
+                <td className="wg-small wg-muted wg-mono wg-tabular">
+                  {formatDateTime(prov.created_at)}
+                </td>
+                <td className="wg-col-actions">
+                  <div className="wg-row-actions">
+                    <DropdownMenu
+                      ariaLabel={`${t("common.moreActions")} (${prov.name})`}
+                      items={[
+                        {
+                          id: "delete",
+                          label: t("common.delete"),
+                          danger: true,
+                          disabled: busyKey === `del-prov-${prov.id}`,
+                          onSelect: () => onDelete(prov)
+                        }
+                      ]}
+                    />
+                  </div>
                 </td>
               </tr>
             );
@@ -781,9 +1006,9 @@ export function ProvidersSection({
   const isVm = activeProviderTab === "vm";
 
   return (
-    <section className="wg-card" aria-label={t("ip.providersVmTab")}>
-      <div className="wg-card-header">
-        <div>
+    <section className="wg-card wg-ops-card" aria-label={t("ip.providersVmTab")}>
+      <div className="wg-ops-card-header">
+        <div className="wg-ops-card-head-main">
           <div className="wg-segmented" role="tablist" aria-label={t("ip.providersVmTab")}>
             <button
               type="button"
@@ -976,8 +1201,8 @@ export function ProviderModal({
               <span
                 className={
                   selectedDescriptor.source === "plugin"
-                    ? "wg-badge wg-badge-info"
-                    : "wg-badge"
+                    ? "wg-ops-pill wg-ops-pill-info"
+                    : "wg-ops-pill"
                 }
               >
                 {selectedSourceLabel}

@@ -67,6 +67,14 @@ describe("SettingsPage (all 6 tabs)", () => {
       />
     );
     expect(html).toContain("General Settings");
+    expect(html).toContain('role="tablist"');
+    expect(html).toContain('aria-orientation="vertical"');
+    expect(html).toContain('role="tab"');
+    expect(html).toContain('aria-label="Backup"');
+    expect(html).toContain('role="tabpanel"');
+    expect(html).toContain("SQLite WAL");
+    expect(html).toContain("Subscription Listener");
+    expect(html).toContain("Admin Security");
     expect(html).toContain("Waygate Edge");
     expect(html).toContain('max="720"');
     expect(html).toContain("placeholder");
@@ -284,6 +292,9 @@ describe("SettingsPage (all 6 tabs)", () => {
     expect(auditHtml).toContain("Audit Log");
     expect(auditHtml).toContain("settings.general.update");
     expect(auditHtml).toContain("admin");
+    expect(auditHtml).toContain("wg-ops-actor-tag");
+    expect(auditHtml).toContain("wg-ops-pill-info");
+    expect(auditHtml).toContain("wg-ops-audit-meta");
   });
 
   it("enforces admin/security/general validation bounds, inline admin modal errors, and Telegram 503 localization", () => {

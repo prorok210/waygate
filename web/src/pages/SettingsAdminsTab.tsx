@@ -52,13 +52,17 @@ function AdminsTable({
                 ? t("settings.admins.deleteDisabledLast")
                 : undefined;
 
+            const initial = (item.username.trim()[0] ?? "A").toUpperCase();
             return (
               <tr key={item.id}>
                 <td>
                   <div className="wg-kv">
-                    <strong>{item.username}</strong>
+                    <span className="wg-ops-admin-avatar" aria-hidden="true">
+                      {initial}
+                    </span>
+                    <strong className="wg-mono">{item.username}</strong>
                     {isSelf ? (
-                      <span className="wg-badge wg-badge-info">
+                      <span className="wg-ops-pill wg-ops-pill-accent">
                         {t("settings.admins.youBadge")}
                       </span>
                     ) : null}
@@ -66,12 +70,17 @@ function AdminsTable({
                 </td>
                 <td>
                   <span
-                    className={`wg-badge ${item.totp_enabled ? "wg-badge-ok" : "wg-badge-warn"}`}
+                    className={`wg-ops-pill ${
+                      item.totp_enabled ? "wg-ops-pill-healthy" : "wg-ops-pill-warn"
+                    }`}
                   >
+                    <span className="wg-ops-pill-dot" aria-hidden="true" />
                     {item.totp_enabled ? t("nav.twoFaOn") : t("nav.twoFaOff")}
                   </span>
                 </td>
-                <td className="wg-small wg-muted">{formatDateTime(item.created_at)}</td>
+                <td className="wg-small wg-muted wg-mono wg-tabular">
+                  {formatDateTime(item.created_at)}
+                </td>
                 <td>
                   <div className="wg-btn-group">
                     <button
@@ -456,11 +465,14 @@ export function SettingsAdminsTab({
   } = useAdminActions(api, currentAdmin, loadAdmins);
 
   return (
-    <div className="wg-form">
-      <section className="wg-card" aria-label={t("settings.admins.title")}>
-        <div className="wg-card-header">
-          <div>
-            <h3 className="wg-card-title">{t("settings.admins.title")}</h3>
+    <div className="wg-ops-stack">
+      <section className="wg-card wg-ops-card" aria-label={t("settings.admins.title")}>
+        <div className="wg-ops-card-header">
+          <div className="wg-ops-card-head-main">
+            <div className="wg-ops-card-title-row">
+              <h3 className="wg-card-title">{t("settings.admins.title")}</h3>
+              <span className="wg-ops-count-pill">{admins.length}</span>
+            </div>
             <p className="wg-card-subtitle">{t("settings.admins.subtitle")}</p>
           </div>
           <button

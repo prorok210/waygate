@@ -333,8 +333,8 @@ function SubPagePreviewCard({
     return null;
   }
   return (
-    <section className="wg-card" aria-label={t("settings.subPage.previewTitle")}>
-      <div className="wg-card-header">
+    <section className="wg-card wg-ops-card" aria-label={t("settings.subPage.previewTitle")}>
+      <div className="wg-ops-card-header">
         <h3 className="wg-card-title">{t("settings.subPage.previewTitle")}</h3>
         <button type="button" className="wg-btn wg-btn-sm" onClick={onClose}>
           {t("common.close")}
@@ -365,14 +365,16 @@ function SubPageActionsRow({
 }) {
   const { t } = useI18n();
   return (
-    <div className="wg-btn-group">
-      <button type="submit" className="wg-btn wg-btn-primary" disabled={saving}>
-        {saving ? t("common.saving") : t("common.save")}
-      </button>
-      <button type="button" className="wg-btn" disabled={previewing} onClick={onPreview}>
-        <EyeIcon size={14} />
-        {previewing ? t("settings.subPage.previewing") : t("settings.subPage.previewBtn")}
-      </button>
+    <div className="wg-ops-form-footer">
+      <div className="wg-btn-group">
+        <button type="submit" className="wg-btn wg-btn-primary" disabled={saving}>
+          {saving ? t("common.saving") : t("common.save")}
+        </button>
+        <button type="button" className="wg-btn" disabled={previewing} onClick={onPreview}>
+          <EyeIcon size={14} />
+          {previewing ? t("settings.subPage.previewing") : t("settings.subPage.previewBtn")}
+        </button>
+      </div>
       <button
         type="button"
         className="wg-btn wg-btn-danger"
@@ -501,10 +503,10 @@ export function SettingsSubPageTab({
   }
 
   return (
-    <div className="wg-form">
-      <section className="wg-card" aria-label={t("settings.subPage.title")}>
-        <div className="wg-card-header">
-          <div>
+    <div className="wg-ops-stack">
+      <section className="wg-card wg-ops-card" aria-label={t("settings.subPage.title")}>
+        <div className="wg-ops-card-header">
+          <div className="wg-ops-card-head-main">
             <h3 className="wg-card-title">{t("settings.subPage.title")}</h3>
             <p className="wg-card-subtitle">{t("settings.subPage.subtitle")}</p>
           </div>

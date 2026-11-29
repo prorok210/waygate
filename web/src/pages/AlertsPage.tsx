@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import "../styles-ops.css";
 import { ApiError, type WaygateApiClient } from "../api/client";
 import type {
   AlertEventDTO,
@@ -556,7 +557,7 @@ export function AlertsPage(props: AlertsPageProps) {
   }
 
   return (
-    <>
+    <div className="wg-ops-stack">
       <ActiveIncidentsCard
         incidents={state.activeEvents}
         rules={state.rules}
@@ -578,36 +579,45 @@ export function AlertsPage(props: AlertsPageProps) {
         onUnmuteEvent={(ev, matching) => void muteActions.handleUnmuteEvent(ev, matching)}
       />
 
-      <ActiveMutesCard
-        mutes={state.mutes}
-        onUnmute={(mute) => void muteActions.handleDeleteMute(mute)}
-      />
+      <div className="wg-ops-alerts-split">
+        <AlertRulesCard
+          rules={state.rules}
+          mutes={state.mutes}
+          togglingRuleIds={ruleActions.togglingRuleIds}
+          onCreate={() => {
+            ruleActions.setRuleForm(emptyRuleForm());
+            ruleActions.setRuleModalError(null);
+            ruleActions.setRuleModalOpen(true);
+          }}
+          onEdit={(rule) => {
+            ruleActions.setRuleForm(ruleToFormState(rule));
+            ruleActions.setRuleModalError(null);
+            ruleActions.setRuleModalOpen(true);
+          }}
+          onMute={(rule) =>
+            muteActions.openMuteModal({
+              rule_id: rule.id,
+              node_id: null,
+              targetLabel: rule.name
+            })
+          }
+          onUnmute={(rule, ruleMutes) => void muteActions.handleUnmuteRule(rule, ruleMutes)}
+          onToggleEnabled={(rule) => void ruleActions.handleToggleRuleEnabled(rule)}
+          onDelete={setPendingDeleteRule}
+        />
 
-      <AlertRulesCard
-        rules={state.rules}
-        mutes={state.mutes}
-        togglingRuleIds={ruleActions.togglingRuleIds}
-        onCreate={() => {
-          ruleActions.setRuleForm(emptyRuleForm());
-          ruleActions.setRuleModalError(null);
-          ruleActions.setRuleModalOpen(true);
-        }}
-        onEdit={(rule) => {
-          ruleActions.setRuleForm(ruleToFormState(rule));
-          ruleActions.setRuleModalError(null);
-          ruleActions.setRuleModalOpen(true);
-        }}
-        onMute={(rule) =>
-          muteActions.openMuteModal({
-            rule_id: rule.id,
-            node_id: null,
-            targetLabel: rule.name
-          })
-        }
-        onUnmute={(rule, ruleMutes) => void muteActions.handleUnmuteRule(rule, ruleMutes)}
-        onToggleEnabled={(rule) => void ruleActions.handleToggleRuleEnabled(rule)}
-        onDelete={setPendingDeleteRule}
-      />
+        <div className="wg-ops-alerts-rail">
+          <ActiveMutesCard
+            mutes={state.mutes}
+            onUnmute={(mute) => void muteActions.handleDeleteMute(mute)}
+          />
+
+          <SecurityWebhookStatusCard
+            status={state.webhookStatus}
+            onCopySnippet={(snippet) => void handleCopySnippet(snippet)}
+          />
+        </div>
+      </div>
 
       <AlertHistoryCard
         events={state.historyEvents}
@@ -617,11 +627,6 @@ export function AlertsPage(props: AlertsPageProps) {
         onStateFilterChange={state.handleStateFilterChange}
         onSourceFilterChange={state.handleSourceFilterChange}
         onRefresh={() => void state.loadAlerts()}
-      />
-
-      <SecurityWebhookStatusCard
-        status={state.webhookStatus}
-        onCopySnippet={(snippet) => void handleCopySnippet(snippet)}
       />
 
       <AlertRuleModal
@@ -668,6 +673,6 @@ export function AlertsPage(props: AlertsPageProps) {
           )
         }
       />
-    </>
+    </div>
   );
 }

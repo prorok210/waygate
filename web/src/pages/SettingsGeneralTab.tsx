@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import type { WaygateApiClient } from "../api/client";
 import type { GeneralSettingsDTO, HealthResponse } from "../api/types";
-import { AlertIcon } from "../components/Icons";
+import { AlertIcon, ShieldIcon } from "../components/Icons";
 import { useToast } from "../components/toastContext";
 import { useI18n } from "../i18n";
 import { parseProfileUpdateHours, submitGeneralSettingsForm } from "./settingsHelpers";
@@ -87,7 +87,7 @@ function GeneralSettingsForm({
           <label htmlFor="wg-gen-hours">{t("settings.general.profileUpdateHours")}</label>
           <input
             id="wg-gen-hours"
-            className="wg-input"
+            className="wg-input wg-mono"
             type="number"
             min={1}
             max={720}
@@ -143,12 +143,101 @@ function GeneralSettingsForm({
         </div>
       </div>
 
-      <div>
+      <div className="wg-ops-form-footer">
         <button type="submit" className="wg-btn wg-btn-primary" disabled={saving}>
           {saving ? t("common.saving") : t("common.save")}
         </button>
       </div>
     </form>
+  );
+}
+
+function RuntimeStatusCard({ health }: { health: HealthResponse }) {
+  const { t, lang } = useI18n();
+  const isRu = lang === "ru";
+
+  return (
+    <section
+      className="wg-card wg-ops-card"
+      aria-label={t("settings.general.runtimeInfoTitle")}
+    >
+      <div className="wg-ops-card-header">
+        <div className="wg-ops-card-head-main">
+          <h3 className="wg-card-title wg-title-with-icon">
+            <ShieldIcon size={16} />
+            {t("settings.general.runtimeInfoTitle")}
+          </h3>
+          <p className="wg-card-subtitle">
+            {isRu
+              ? "Параметры рантайма control plane и изоляции контуров"
+              : "Control plane runtime build and isolation posture"}
+          </p>
+        </div>
+        <span className="wg-ops-pill wg-ops-pill-healthy">
+          <span className="wg-ops-pill-dot" aria-hidden="true" />
+          {health.status || t("common.ok")}
+        </span>
+      </div>
+
+      <div className="wg-ops-runtime-grid">
+        <div className="wg-ops-runtime-tile">
+          <div className="wg-ops-runtime-head">
+            <span className="wg-ops-runtime-label">{t("settings.general.versionLabel")}</span>
+            <span className="wg-small wg-muted wg-mono">
+              {t("settings.general.commitLabel")}
+            </span>
+          </div>
+          <div className="wg-ops-runtime-value wg-mono">
+            {health.version}{" "}
+            <span className="wg-small wg-muted">({health.commit || "—"})</span>
+          </div>
+        </div>
+
+        <div className="wg-ops-runtime-tile">
+          <div className="wg-ops-runtime-head">
+            <span className="wg-ops-runtime-label">SQLite WAL</span>
+            <span className="wg-ops-pill wg-ops-pill-healthy">
+              <span className="wg-ops-pill-dot" aria-hidden="true" />
+              {t("common.active")}
+            </span>
+          </div>
+          <div className="wg-ops-runtime-value">
+            {isRu ? "Встроенное хранилище SQLite (WAL)" : "Embedded SQLite (WAL)"}
+          </div>
+        </div>
+
+        <div className="wg-ops-runtime-tile">
+          <div className="wg-ops-runtime-head">
+            <span className="wg-ops-runtime-label">
+              {isRu ? "Листенер подписок" : "Subscription Listener"}
+            </span>
+            <span className="wg-ops-pill wg-ops-pill-info">
+              <span className="wg-ops-pill-dot" aria-hidden="true" />
+              {isRu ? "Изолирован" : "Isolated"}
+            </span>
+          </div>
+          <div className="wg-ops-runtime-value">
+            {isRu ? "Изолирован от Admin API" : "Isolated from Admin API"}
+          </div>
+        </div>
+
+        <div className="wg-ops-runtime-tile">
+          <div className="wg-ops-runtime-head">
+            <span className="wg-ops-runtime-label">
+              {isRu ? "Безопасность панели" : "Admin Security"}
+            </span>
+            <span className="wg-ops-pill wg-ops-pill-accent">
+              {health.web_embedded ? "go:embed" : "API"}
+            </span>
+          </div>
+          <div className="wg-ops-runtime-value">
+            {isRu
+              ? "Сессии HttpOnly + CSRF + TOTP 2FA"
+              : "HttpOnly Sessions + CSRF + TOTP 2FA"}
+          </div>
+        </div>
+      </div>
+    </section>
   );
 }
 
@@ -235,10 +324,10 @@ export function SettingsGeneralTab({
   }
 
   return (
-    <div className="wg-form">
-      <section className="wg-card" aria-label={t("settings.general.title")}>
-        <div className="wg-card-header">
-          <div>
+    <div className="wg-ops-stack">
+      <section className="wg-card wg-ops-card" aria-label={t("settings.general.title")}>
+        <div className="wg-ops-card-header">
+          <div className="wg-ops-card-head-main">
             <h3 className="wg-card-title">{t("settings.general.title")}</h3>
             <p className="wg-card-subtitle">{t("settings.general.subtitle")}</p>
           </div>
@@ -258,23 +347,7 @@ export function SettingsGeneralTab({
         )}
       </section>
 
-      {health ? (
-        <section className="wg-card" aria-label={t("settings.general.runtimeInfoTitle")}>
-          <h3 className="wg-card-title" style={{ marginBottom: 10 }}>
-            {t("settings.general.runtimeInfoTitle")}
-          </h3>
-          <div className="wg-kv">
-            <span className="wg-badge">
-              {t("settings.general.versionLabel")}:{" "}
-              <strong className="wg-mono">{health.version}</strong>
-            </span>
-            <span className="wg-badge">
-              {t("settings.general.commitLabel")}:{" "}
-              <strong className="wg-mono">{health.commit}</strong>
-            </span>
-          </div>
-        </section>
-      ) : null}
+      {health ? <RuntimeStatusCard health={health} /> : null}
     </div>
   );
 }

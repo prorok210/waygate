@@ -15,19 +15,40 @@ import { useI18n } from "../i18n";
 import { formatBps, formatBytes, formatDateTime, formatPercent } from "../utils/format";
 import { formatAlertSeverity, formatAlertState } from "./alertsHelpers";
 import {
+  classifyAuditActionTone,
+  classifyNodeHealthTone,
+  formatCompactRelativeTime,
   RANGES,
+  type AuditActionTone,
   type ClusterTimeseriesData,
   type MonitoringNodeSelection
 } from "./dashboardHelpers";
 
-function progressTone(pct: number): string {
+function meterTone(pct: number): string {
   if (pct >= 90) {
     return "is-danger";
   }
   if (pct >= 75) {
     return "is-warn";
   }
-  return "";
+  return "is-healthy";
+}
+
+function auditPillClass(tone: AuditActionTone): string {
+  switch (tone) {
+    case "healthy":
+      return "wg-ops-pill wg-ops-pill-healthy";
+    case "danger":
+      return "wg-ops-pill wg-ops-pill-danger";
+    case "warn":
+      return "wg-ops-pill wg-ops-pill-warn";
+    case "info":
+      return "wg-ops-pill wg-ops-pill-info";
+    case "purple":
+      return "wg-ops-pill wg-ops-pill-purple";
+    default:
+      return "wg-ops-pill";
+  }
 }
 
 export function PlaceholderUrlBanner({
@@ -57,6 +78,54 @@ export function PlaceholderUrlBanner({
   );
 }
 
+function nodesStatusDotClass(onlineNodes: number, totalNodes: number): string {
+  if (totalNodes === 0) {
+    return "wg-ops-dot";
+  }
+  if (onlineNodes === totalNodes) {
+    return "wg-ops-dot wg-ops-dot-healthy";
+  }
+  return onlineNodes > 0 ? "wg-ops-dot wg-ops-dot-warn" : "wg-ops-dot wg-ops-dot-danger";
+}
+
+function ExecutiveKpiCard({
+  dotClass,
+  label,
+  value,
+  valueClassName = "wg-ops-kpi-value wg-tabular",
+  sub,
+  subClassName = "wg-ops-kpi-sub",
+  onClick
+}: {
+  dotClass: string;
+  label: string;
+  value: string;
+  valueClassName?: string;
+  sub: string;
+  subClassName?: string;
+  onClick?: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      className="wg-kpi wg-kpi-interactive wg-ops-kpi"
+      onClick={() => onClick?.()}
+    >
+      <span className="wg-kpi-head">
+        <span className="wg-ops-kpi-label-wrap">
+          <span className={dotClass} aria-hidden="true" />
+          <span className="wg-kpi-label">{label}</span>
+        </span>
+        <span className="wg-kpi-chevron" aria-hidden="true">
+          <ChevronRightIcon size={14} />
+        </span>
+      </span>
+      <span className={valueClassName}>{value}</span>
+      <span className={subClassName}>{sub}</span>
+    </button>
+  );
+}
+
 export function ExecutiveKpiGrid({
   summary,
   onOpenNodes,
@@ -78,87 +147,49 @@ export function ExecutiveKpiGrid({
   const activeAlerts = summary?.active_alerts_count ?? 0;
 
   return (
-    <section className="wg-grid-4" aria-label={t("dashboard.kpiNodesOnline")}>
-      <button
-        type="button"
-        className="wg-kpi wg-kpi-interactive"
-        onClick={() => onOpenNodes?.()}
-      >
-        <span className="wg-kpi-head">
-          <span className="wg-kpi-label">{t("dashboard.kpiNodesOnline")}</span>
-          <span className="wg-kpi-chevron" aria-hidden="true">
-            <ChevronRightIcon size={14} />
-          </span>
-        </span>
-        <span className="wg-kpi-value">
-          {onlineNodes} / {nodes.length}
-        </span>
-        <span className="wg-kpi-sub">
-          {t("dashboard.kpiNodesOnlineSub", { active: onlineNodes, total: nodes.length })}
-        </span>
-      </button>
-      <button
-        type="button"
-        className="wg-kpi wg-kpi-interactive"
-        onClick={() => onOpenUsers?.()}
-      >
-        <span className="wg-kpi-head">
-          <span className="wg-kpi-label">{t("dashboard.kpiUsersSubs")}</span>
-          <span className="wg-kpi-chevron" aria-hidden="true">
-            <ChevronRightIcon size={14} />
-          </span>
-        </span>
-        <span className="wg-kpi-value">
-          {summary?.active_subscriptions ?? 0} / {summary?.total_subscriptions ?? 0}
-        </span>
-        <span className="wg-kpi-sub">
-          {t("dashboard.kpiUsersSubsSub", {
-            activeUsers: summary?.active_users ?? 0,
-            totalUsers: summary?.total_users ?? 0,
-            activeSubs: summary?.active_subscriptions ?? 0,
-            totalSubs: summary?.total_subscriptions ?? 0
-          })}
-        </span>
-      </button>
-      <button
-        type="button"
-        className="wg-kpi wg-kpi-interactive"
-        onClick={() => onOpenMonitoring?.()}
-      >
-        <span className="wg-kpi-head">
-          <span className="wg-kpi-label">{t("dashboard.kpiBandwidth")}</span>
-          <span className="wg-kpi-chevron" aria-hidden="true">
-            <ChevronRightIcon size={14} />
-          </span>
-        </span>
-        <span className="wg-kpi-value wg-kpi-value-compact">↓ {formatBps(totalRx)}</span>
-        <span className="wg-kpi-sub">
-          {t("dashboard.kpiBandwidthSub", { tx: formatBps(totalTx) })}
-        </span>
-      </button>
-      <button
-        type="button"
-        className="wg-kpi wg-kpi-interactive"
-        onClick={() => onOpenAlerts?.()}
-      >
-        <span className="wg-kpi-head">
-          <span className="wg-kpi-label">{t("dashboard.kpiActiveAlerts")}</span>
-          <span className="wg-kpi-chevron" aria-hidden="true">
-            <ChevronRightIcon size={14} />
-          </span>
-        </span>
-        <span
-          className="wg-kpi-value"
-          style={{ color: activeAlerts > 0 ? "var(--danger)" : "var(--accent)" }}
-        >
-          {activeAlerts}
-        </span>
-        <span className="wg-kpi-sub">
-          {activeAlerts > 0
+    <section className="wg-ops-kpi-grid" aria-label={t("dashboard.kpiNodesOnline")}>
+      <ExecutiveKpiCard
+        dotClass={nodesStatusDotClass(onlineNodes, nodes.length)}
+        label={t("dashboard.kpiNodesOnline")}
+        value={`${onlineNodes} / ${nodes.length}`}
+        sub={t("dashboard.kpiNodesOnlineSub", { active: onlineNodes, total: nodes.length })}
+        onClick={onOpenNodes}
+      />
+      <ExecutiveKpiCard
+        dotClass="wg-ops-dot wg-ops-dot-accent"
+        label={t("dashboard.kpiUsersSubs")}
+        value={`${summary?.active_subscriptions ?? 0} / ${summary?.total_subscriptions ?? 0}`}
+        sub={t("dashboard.kpiUsersSubsSub", {
+          activeUsers: summary?.active_users ?? 0,
+          totalUsers: summary?.total_users ?? 0,
+          activeSubs: summary?.active_subscriptions ?? 0,
+          totalSubs: summary?.total_subscriptions ?? 0
+        })}
+        onClick={onOpenUsers}
+      />
+      <ExecutiveKpiCard
+        dotClass="wg-ops-dot wg-ops-dot-info"
+        label={t("dashboard.kpiBandwidth")}
+        value={`↓ ${formatBps(totalRx)}`}
+        valueClassName="wg-ops-kpi-value wg-ops-kpi-value-mono wg-mono wg-tabular"
+        sub={t("dashboard.kpiBandwidthSub", { tx: formatBps(totalTx) })}
+        subClassName="wg-ops-kpi-sub wg-mono wg-tabular"
+        onClick={onOpenMonitoring}
+      />
+      <ExecutiveKpiCard
+        dotClass={`wg-ops-dot ${activeAlerts > 0 ? "wg-ops-dot-danger" : "wg-ops-dot-healthy"}`}
+        label={t("dashboard.kpiActiveAlerts")}
+        value={String(activeAlerts)}
+        valueClassName={`wg-ops-kpi-value wg-tabular ${
+          activeAlerts > 0 ? "wg-ops-kpi-value-danger" : "wg-ops-kpi-value-healthy"
+        }`}
+        sub={
+          activeAlerts > 0
             ? t("dashboard.kpiActiveAlertsSubWarn")
-            : t("dashboard.kpiActiveAlertsSub")}
-        </span>
-      </button>
+            : t("dashboard.kpiActiveAlertsSub")
+        }
+        onClick={onOpenAlerts}
+      />
     </section>
   );
 }
@@ -173,52 +204,78 @@ function CompactNodeCard({
   const { t } = useI18n();
   const ramPct =
     node.mem_total_bytes > 0 ? (node.mem_used_bytes / node.mem_total_bytes) * 100 : 0;
+  const tone = classifyNodeHealthTone(node);
+  const rowToneClass = tone === "degraded" ? "is-degraded" : tone === "down" ? "is-down" : "";
+  const dotClass =
+    tone === "healthy"
+      ? "wg-ops-dot wg-ops-dot-healthy"
+      : tone === "degraded"
+        ? "wg-ops-dot wg-ops-dot-warn"
+        : "wg-ops-dot wg-ops-dot-danger";
 
   return (
     <button
       type="button"
-      className="wg-card wg-card-compact wg-card-interactive"
+      className={`wg-card wg-card-compact wg-card-interactive wg-ops-node-row ${rowToneClass}`.trim()}
       onClick={() => onOpenNodes?.()}
     >
-      <span className="wg-card-header" style={{ marginBottom: 8 }}>
-        <span className="wg-kv">
-          <strong>{node.name}</strong>
+      <span className="wg-ops-node-top">
+        <span className="wg-ops-node-name-wrap">
+          <span className={dotClass} aria-hidden="true" />
+          <strong className="wg-ops-node-name wg-mono">{node.name}</strong>
         </span>
-        <span className={`wg-badge ${node.xray_up ? "wg-badge-ok" : "wg-badge-danger"}`}>
-          {node.xray_up ? t("dashboard.xrayUp") : t("dashboard.xrayDown")}
+        <span
+          className={`wg-ops-pill ${
+            !node.enabled
+              ? "wg-ops-pill-warn"
+              : node.xray_up
+                ? "wg-ops-pill-healthy"
+                : "wg-ops-pill-danger"
+          }`}
+        >
+          {!node.enabled
+            ? t("common.disabled")
+            : node.xray_up
+              ? t("dashboard.xrayUp")
+              : t("dashboard.xrayDown")}
         </span>
-      </span>
-      <span className="wg-small wg-muted">
-        {t("dashboard.activeDevices")}: <strong>{node.active_users}</strong> ·{" "}
-        <span className="wg-mono">↓ {formatBps(node.net_rx_bps)}</span> ·{" "}
-        <span className="wg-mono">↑ {formatBps(node.net_tx_bps)}</span>
       </span>
 
-      <span className="wg-metric-grid">
-        <span className="wg-metric-item">
-          <span className="wg-metric-head">
-            <span className="wg-metric-label">{t("dashboard.cpu")}</span>
-            <strong>{formatPercent(node.cpu_pct)}</strong>
+      <span className="wg-ops-node-meta">
+        <span>
+          {t("dashboard.activeDevices")}:{" "}
+          <strong className="wg-mono wg-tabular">{node.active_users}</strong>
+        </span>
+        <span className="wg-mono wg-tabular">
+          ↓ {formatBps(node.net_rx_bps)} · ↑ {formatBps(node.net_tx_bps)}
+        </span>
+      </span>
+
+      <span className="wg-ops-node-meters">
+        <span className="wg-ops-mini-meter">
+          <span className="wg-ops-mini-meter-head">
+            <span>{t("dashboard.cpu")}</span>
+            <strong className="wg-mono wg-tabular">{formatPercent(node.cpu_pct)}</strong>
           </span>
-          <span className="wg-progress">
+          <span className="wg-ops-kpi-meter">
             <span
-              className={`wg-progress-bar ${progressTone(node.cpu_pct)}`}
-              style={{ display: "block", width: `${Math.min(100, node.cpu_pct)}%` }}
+              className={`wg-ops-kpi-meter-fill ${meterTone(node.cpu_pct)}`}
+              style={{ width: `${Math.min(100, node.cpu_pct)}%` }}
             />
           </span>
         </span>
 
-        <span className="wg-metric-item">
-          <span className="wg-metric-head">
-            <span className="wg-metric-label">{t("dashboard.ram")}</span>
-            <strong>
+        <span className="wg-ops-mini-meter">
+          <span className="wg-ops-mini-meter-head">
+            <span>{t("dashboard.ram")}</span>
+            <strong className="wg-mono wg-tabular">
               {formatBytes(node.mem_used_bytes)} / {formatBytes(node.mem_total_bytes)}
             </strong>
           </span>
-          <span className="wg-progress">
+          <span className="wg-ops-kpi-meter">
             <span
-              className={`wg-progress-bar ${progressTone(ramPct)}`}
-              style={{ display: "block", width: `${Math.min(100, ramPct)}%` }}
+              className={`wg-ops-kpi-meter-fill ${meterTone(ramPct)}`}
+              style={{ width: `${Math.min(100, ramPct)}%` }}
             />
           </span>
         </span>
@@ -227,7 +284,7 @@ function CompactNodeCard({
       {node.last_error ? (
         <span
           className="wg-banner wg-banner-error wg-small"
-          style={{ marginTop: 10, padding: "6px 9px", width: "100%" }}
+          style={{ marginTop: 2, padding: "5px 8px", width: "100%" }}
         >
           {node.last_error}
         </span>
@@ -257,10 +314,16 @@ export function CompactNodesGrid({
 }) {
   const { t } = useI18n();
   return (
-    <section className="wg-card" aria-label={t("dashboard.clusterNodesTitle")}>
-      <div className="wg-card-header">
-        <div>
-          <h2 className="wg-card-title">{t("dashboard.clusterNodesTitle")}</h2>
+    <section
+      className="wg-card wg-ops-card wg-ops-fleet-card"
+      aria-label={t("dashboard.clusterNodesTitle")}
+    >
+      <div className="wg-ops-card-header">
+        <div className="wg-ops-card-head-main">
+          <div className="wg-ops-card-title-row">
+            <h2 className="wg-card-title">{t("dashboard.clusterNodesTitle")}</h2>
+            <span className="wg-ops-count-pill">{nodes.length}</span>
+          </div>
           <p className="wg-card-subtitle">{t("dashboard.clusterNodesSubtitle")}</p>
         </div>
         <div className="wg-btn-group">
@@ -276,10 +339,10 @@ export function CompactNodesGrid({
             type="button"
             className="wg-btn wg-btn-sm"
             disabled={loading}
+            aria-label={loading ? t("common.refreshing") : t("common.refresh")}
             onClick={onRefresh}
           >
             <RefreshIcon size={14} />
-            {loading ? t("common.refreshing") : t("common.refresh")}
           </button>
           {onOpenNodes ? (
             <button type="button" className="wg-btn wg-btn-sm" onClick={onOpenNodes}>
@@ -288,10 +351,11 @@ export function CompactNodesGrid({
           ) : null}
         </div>
       </div>
+
       {nodes.length === 0 ? (
         <div className="wg-empty">{t("dashboard.noNodes")}</div>
       ) : (
-        <div className="wg-grid-3">
+        <div className="wg-ops-fleet-list">
           {nodes.map((node) => (
             <CompactNodeCard key={node.node_id} node={node} onOpenNodes={onOpenNodes} />
           ))}
@@ -330,6 +394,8 @@ export function SummaryTrafficCard({
   const timestamps = activePoints.map((p) => p.ts);
   const rxValues = activePoints.map((p) => p.net_rx_bps);
   const txValues = activePoints.map((p) => p.net_tx_bps);
+  const latestRx = rxValues.length > 0 ? rxValues[rxValues.length - 1] : 0;
+  const latestTx = txValues.length > 0 ? txValues[txValues.length - 1] : 0;
 
   const nodeOptions: SelectOption[] = [
     ...(nodes.length > 1 ? [{ value: "all", label: t("monitoring.allNodesOption") }] : []),
@@ -341,9 +407,12 @@ export function SummaryTrafficCard({
   ];
 
   return (
-    <section className="wg-card" aria-label={t("dashboard.trafficChartTitle")}>
-      <div className="wg-card-header">
-        <div>
+    <section
+      className="wg-card wg-ops-card wg-ops-telemetry-card"
+      aria-label={t("dashboard.trafficChartTitle")}
+    >
+      <div className="wg-ops-card-header">
+        <div className="wg-ops-card-head-main">
           <h2 className="wg-card-title">{t("dashboard.trafficChartTitle")}</h2>
           <p className="wg-card-subtitle">{t("dashboard.trafficChartSubtitle")}</p>
         </div>
@@ -388,6 +457,23 @@ export function SummaryTrafficCard({
           ) : null}
         </div>
       </div>
+
+      <div className="wg-ops-throughput-legend">
+        <div className="wg-ops-legend-group">
+          <span className="wg-ops-legend-item">
+            <span className="wg-ops-dot wg-ops-dot-healthy" aria-hidden="true" />
+            <span>{isCluster ? t("monitoring.seriesTotalRx") : "RX"}</span>
+            <strong className="wg-mono wg-tabular">{formatBps(latestRx)}</strong>
+          </span>
+          <span className="wg-ops-legend-item">
+            <span className="wg-ops-dot wg-ops-dot-accent" aria-hidden="true" />
+            <span>{isCluster ? t("monitoring.seriesTotalTx") : "TX"}</span>
+            <strong className="wg-mono wg-tabular">{formatBps(latestTx)}</strong>
+          </span>
+        </div>
+        <span className="wg-small wg-muted wg-mono">{range}</span>
+      </div>
+
       <TimeSeriesChart
         title={t("monitoring.chartNet")}
         timestamps={timestamps}
@@ -398,18 +484,171 @@ export function SummaryTrafficCard({
           {
             id: "rx",
             label: isCluster ? t("monitoring.seriesTotalRx") : "Rx",
-            color: "var(--accent)",
+            color: "var(--healthy, #34d399)",
             values: rxValues
           },
           {
             id: "tx",
             label: isCluster ? t("monitoring.seriesTotalTx") : "Tx",
-            color: "var(--warn)",
+            color: "var(--accent, #5e6ad2)",
             values: txValues
           }
         ]}
       />
     </section>
+  );
+}
+
+function DashboardAlertsFeedCard({
+  events,
+  onOpenAlerts
+}: {
+  events: AlertEventDTO[];
+  onOpenAlerts: () => void;
+}) {
+  const { t, lang } = useI18n();
+  const firingEvents = events.filter((ev) => ev.state === "firing");
+  const shownEvents = (firingEvents.length > 0 ? firingEvents : events).slice(0, 5);
+  const inspectLabel = lang === "ru" ? "Открыть" : "Inspect";
+
+  return (
+    <div className="wg-card wg-ops-card wg-ops-feed-card">
+      <div className="wg-ops-card-header">
+        <div className="wg-ops-card-head-main">
+          <div className="wg-ops-card-title-row">
+            <h2 className="wg-card-title">{t("dashboard.activeAlertsTitle")}</h2>
+            <span
+              className={`wg-ops-pill ${
+                firingEvents.length > 0 ? "wg-ops-pill-danger" : "wg-ops-pill-healthy"
+              }`}
+            >
+              <span className="wg-ops-pill-dot" aria-hidden="true" />
+              {firingEvents.length > 0
+                ? `${firingEvents.length} ${t("alerts.stateFiring")}`
+                : t("common.ok")}
+            </span>
+          </div>
+          <p className="wg-card-subtitle">{t("dashboard.activeAlertsSubtitle")}</p>
+        </div>
+        <button type="button" className="wg-btn wg-btn-sm" onClick={onOpenAlerts}>
+          {t("dashboard.viewAlerts")}
+        </button>
+      </div>
+
+      {shownEvents.length === 0 ? (
+        <div className="wg-empty">{t("dashboard.noActiveAlerts")}</div>
+      ) : (
+        <ul className="wg-ops-feed-list">
+          {shownEvents.map((ev) => {
+            const dotCls =
+              ev.state !== "firing"
+                ? "wg-ops-dot wg-ops-dot-healthy"
+                : ev.severity === "critical"
+                  ? "wg-ops-dot wg-ops-dot-danger"
+                  : "wg-ops-dot wg-ops-dot-warn";
+            const badgeCls =
+              ev.state !== "firing"
+                ? "wg-ops-pill wg-ops-pill-healthy"
+                : ev.severity === "critical"
+                  ? "wg-ops-pill wg-ops-pill-danger"
+                  : "wg-ops-pill wg-ops-pill-warn";
+
+            return (
+              <li key={ev.id}>
+                <button
+                  type="button"
+                  className="wg-activity-item wg-activity-btn wg-ops-feed-item"
+                  onClick={onOpenAlerts}
+                >
+                  <span className="wg-ops-feed-lead">
+                    <span className={dotCls} aria-hidden="true" />
+                    <span className="wg-activity-main">
+                      <strong>{ev.rule_name}</strong>
+                      <span className="wg-small wg-muted">
+                        <span className="wg-mono">
+                          {ev.node_name || t("alerts.clusterTarget")}
+                        </span>
+                        {" · "}
+                        {ev.message}
+                      </span>
+                    </span>
+                  </span>
+                  <span className="wg-ops-feed-right">
+                    <span className={badgeCls}>
+                      {formatAlertState(ev.state, t)} · {formatAlertSeverity(ev.severity, t)}
+                    </span>
+                    <span className="wg-ops-inspect-cue">
+                      {inspectLabel}
+                      <ChevronRightIcon size={13} />
+                    </span>
+                  </span>
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+function DashboardAuditFeedCard({
+  audit,
+  onOpenAudit
+}: {
+  audit: AuditLogDTO[];
+  onOpenAudit: () => void;
+}) {
+  const { t, lang } = useI18n();
+  const recentAudit = audit.slice(0, 5);
+
+  return (
+    <div className="wg-card wg-ops-card wg-ops-feed-card">
+      <div className="wg-ops-card-header">
+        <div className="wg-ops-card-head-main">
+          <h2 className="wg-card-title">{t("dashboard.recentAuditTitle")}</h2>
+          <p className="wg-card-subtitle">{t("dashboard.recentAuditSubtitle")}</p>
+        </div>
+        <button type="button" className="wg-btn wg-btn-sm" onClick={onOpenAudit}>
+          {t("dashboard.viewFullAudit")}
+        </button>
+      </div>
+
+      {recentAudit.length === 0 ? (
+        <div className="wg-empty">{t("dashboard.noAuditEntries")}</div>
+      ) : (
+        <ul className="wg-ops-timeline">
+          {recentAudit.map((entry) => {
+            const actionTone = classifyAuditActionTone(entry.action);
+            return (
+              <li key={entry.id} className="wg-ops-timeline-entry">
+                <button
+                  type="button"
+                  className="wg-activity-item wg-activity-btn wg-ops-timeline-btn"
+                  onClick={onOpenAudit}
+                >
+                  <span className="wg-activity-main">
+                    <span className="wg-ops-timeline-row">
+                      <span className="wg-mono wg-ops-actor-tag">{entry.actor}</span>
+                      <span className={auditPillClass(actionTone)}>{entry.action}</span>
+                      <span className="wg-small wg-mono wg-muted">
+                        {entry.target_kind}:{entry.target_id}
+                      </span>
+                    </span>
+                  </span>
+                  <span
+                    className="wg-ops-time-rel wg-mono wg-tabular"
+                    title={formatDateTime(entry.created_at)}
+                  >
+                    {formatCompactRelativeTime(entry.created_at, lang)}
+                  </span>
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </div>
   );
 }
 
@@ -425,98 +664,10 @@ export function DashboardAlertsAndAudit({
   onOpenAudit: () => void;
 }) {
   const { t } = useI18n();
-  const firingEvents = events.filter((ev) => ev.state === "firing");
-  const shownEvents = (firingEvents.length > 0 ? firingEvents : events).slice(0, 5);
-  const recentAudit = audit.slice(0, 5);
-
   return (
-    <section className="wg-grid-2" aria-label={t("dashboard.activeAlertsTitle")}>
-      <div className="wg-card">
-        <div className="wg-card-header">
-          <div>
-            <h2 className="wg-card-title">{t("dashboard.activeAlertsTitle")}</h2>
-            <p className="wg-card-subtitle">{t("dashboard.activeAlertsSubtitle")}</p>
-          </div>
-          <button type="button" className="wg-btn wg-btn-sm" onClick={onOpenAlerts}>
-            {t("dashboard.viewAlerts")}
-          </button>
-        </div>
-        {shownEvents.length === 0 ? (
-          <div className="wg-empty">{t("dashboard.noActiveAlerts")}</div>
-        ) : (
-          <ul className="wg-activity-list">
-            {shownEvents.map((ev) => (
-              <li key={ev.id}>
-                <button
-                  type="button"
-                  className="wg-activity-item wg-activity-btn"
-                  onClick={onOpenAlerts}
-                >
-                  <span className="wg-activity-main">
-                    <strong>{ev.rule_name}</strong>
-                    <span className="wg-small wg-muted">
-                      {ev.node_name || t("alerts.clusterTarget")} · {ev.message}
-                    </span>
-                  </span>
-                  <span
-                    className={`wg-badge ${
-                      ev.state === "firing"
-                        ? ev.severity === "critical"
-                          ? "wg-badge-danger"
-                          : "wg-badge-warn"
-                        : "wg-badge-ok"
-                    }`}
-                  >
-                    {formatAlertState(ev.state, t)} · {formatAlertSeverity(ev.severity, t)}
-                  </span>
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
-      </div>
-
-      <div className="wg-card">
-        <div className="wg-card-header">
-          <div>
-            <h2 className="wg-card-title">{t("dashboard.recentAuditTitle")}</h2>
-            <p className="wg-card-subtitle">{t("dashboard.recentAuditSubtitle")}</p>
-          </div>
-          <button type="button" className="wg-btn wg-btn-sm" onClick={onOpenAudit}>
-            {t("dashboard.viewFullAudit")}
-          </button>
-        </div>
-        {recentAudit.length === 0 ? (
-          <div className="wg-empty">{t("dashboard.noAuditEntries")}</div>
-        ) : (
-          <ul className="wg-activity-list">
-            {recentAudit.map((entry) => (
-              <li key={entry.id}>
-                <button
-                  type="button"
-                  className="wg-activity-item wg-activity-btn"
-                  onClick={onOpenAudit}
-                >
-                  <span className="wg-activity-main">
-                    <span className="wg-kv">
-                      <span className="wg-badge">{entry.action}</span>
-                      <span className="wg-small wg-mono">
-                        {entry.target_kind}:{entry.target_id}
-                      </span>
-                    </span>
-                    <span className="wg-small wg-muted" style={{ marginTop: 3 }}>
-                      {entry.actor} · {formatDateTime(entry.created_at)}
-                    </span>
-                  </span>
-                  <span className="wg-kpi-chevron" aria-hidden="true">
-                    <ChevronRightIcon size={14} />
-                  </span>
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
-      </div>
+    <section className="wg-ops-feeds-grid" aria-label={t("dashboard.activeAlertsTitle")}>
+      <DashboardAlertsFeedCard events={events} onOpenAlerts={onOpenAlerts} />
+      <DashboardAuditFeedCard audit={audit} onOpenAudit={onOpenAudit} />
     </section>
   );
 }

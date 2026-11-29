@@ -157,14 +157,16 @@ function TelegramSettingsForm({
         </div>
       </details>
 
-      <div className="wg-btn-group">
-        <button type="submit" className="wg-btn wg-btn-primary" disabled={saving}>
-          {saving ? t("common.saving") : t("common.save")}
-        </button>
-        <button type="button" className="wg-btn" disabled={testing} onClick={onSendTest}>
-          <SendIcon size={14} />
-          {testing ? t("settings.telegram.sendingTest") : t("settings.telegram.sendTest")}
-        </button>
+      <div className="wg-ops-form-footer">
+        <div className="wg-btn-group">
+          <button type="submit" className="wg-btn wg-btn-primary" disabled={saving}>
+            {saving ? t("common.saving") : t("common.save")}
+          </button>
+          <button type="button" className="wg-btn" disabled={testing} onClick={onSendTest}>
+            <SendIcon size={14} />
+            {testing ? t("settings.telegram.sendingTest") : t("settings.telegram.sendTest")}
+          </button>
+        </div>
       </div>
     </form>
   );
@@ -301,14 +303,17 @@ export function SettingsTelegramTab({
   }
 
   return (
-    <div className="wg-form">
-      <section className="wg-card" aria-label={t("settings.telegram.title")}>
-        <div className="wg-card-header">
-          <div>
+    <div className="wg-ops-stack">
+      <section className="wg-card wg-ops-card" aria-label={t("settings.telegram.title")}>
+        <div className="wg-ops-card-header">
+          <div className="wg-ops-card-head-main">
             <h3 className="wg-card-title">{t("settings.telegram.title")}</h3>
             <p className="wg-card-subtitle">{t("settings.telegram.subtitle")}</p>
           </div>
-          <span className={`wg-badge ${st.tokenConfigured ? "wg-badge-ok" : "wg-badge-warn"}`}>
+          <span
+            className={`wg-ops-pill ${st.tokenConfigured ? "wg-ops-pill-healthy" : "wg-ops-pill-warn"}`}
+          >
+            <span className="wg-ops-pill-dot" aria-hidden="true" />
             {st.tokenConfigured
               ? t("settings.telegram.tokenConfigured")
               : t("settings.telegram.tokenNotConfigured")}

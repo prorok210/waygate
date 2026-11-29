@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import "../styles-ops.css";
 import type { WaygateApiClient } from "../api/client";
 import type {
   MetricsSummaryDTO,
@@ -478,7 +479,7 @@ export function MonitoringPage(props: MonitoringPageProps) {
     currentSeriesKey !== null && state.loadedSeriesKey !== currentSeriesKey;
 
   return (
-    <>
+    <div className="wg-ops-stack">
       <ClusterLoadOverviewCard
         nodes={nodes}
         selectedNodeId={state.selectedNodeId}
@@ -503,6 +504,6 @@ export function MonitoringPage(props: MonitoringPageProps) {
         onSelectNode={state.setSelectedNodeId}
         onSelectRange={state.setRange}
       />
-    </>
+    </div>
   );
 }
