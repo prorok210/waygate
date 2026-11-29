@@ -335,7 +335,7 @@ function CatalogTabsAndFilters({
         </button>
       </div>
 
-      <div className="wg-infra-search-wrap" style={{ maxWidth: "none" }}>
+      <div className="wg-infra-search-wrap">
         <SearchIcon size={13} className="wg-infra-search-icon" />
         <input
           id="wg-chain-catalog-search"

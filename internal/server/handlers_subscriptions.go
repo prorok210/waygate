@@ -734,7 +734,7 @@ func (s *Server) hydrateSubscriptionDTOs(ctx context.Context, subs []store.Subsc
 
 	for _, subRec := range subs {
 		dto := subscriptionToDTO(subRec, s.subPreviewer)
-		if len(onlineByEmail) > 0 {
+		if len(onlineByEmail) > 0 && isEffectiveActiveSubscription(&subRec) {
 			dto.ConnectedIP = onlineByEmail[subRec.XrayEmail]
 		}
 		for _, b := range bindingsBySub[subRec.ID] {

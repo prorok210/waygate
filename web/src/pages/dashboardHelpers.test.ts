@@ -32,7 +32,8 @@ import {
   mergeMetricTickIntoTimeseries,
   nodeMetricToTimeseriesPoint,
   pruneWindowPoints,
-  RANGE_SECONDS_BY_RANGE
+  RANGE_SECONDS_BY_RANGE,
+  resolveNodeStatusPill
 } from "./dashboardHelpers";
 import { DashboardPage } from "./DashboardPage";
 import { filterGateways, formatGatewayEndpoint } from "./gatewaysHelpers";
@@ -419,6 +420,27 @@ describe("dashboardHelpers & alertsHelpers SSE incremental logic", () => {
     expect(classifyNodeHealthTone(makeNode({ xray_up: false }))).toBe("down");
     expect(classifyNodeHealthTone(makeNode({ last_error: "sync timeout" }))).toBe("down");
 
+    expect(resolveNodeStatusPill(makeNode({ cpu_pct: 20 }))).toEqual({
+      pillClass: "wg-ops-pill-healthy",
+      labelKey: "dashboard.xrayUp"
+    });
+    expect(resolveNodeStatusPill(makeNode({ cpu_pct: 82 }))).toEqual({
+      pillClass: "wg-ops-pill-warn",
+      labelKey: "monitoring.loadStatusElevated"
+    });
+    expect(resolveNodeStatusPill(makeNode({ enabled: false }))).toEqual({
+      pillClass: "wg-ops-pill-warn",
+      labelKey: "common.disabled"
+    });
+    expect(resolveNodeStatusPill(makeNode({ xray_up: false }))).toEqual({
+      pillClass: "wg-ops-pill-danger",
+      labelKey: "dashboard.xrayDown"
+    });
+    expect(resolveNodeStatusPill(makeNode({ last_error: "sync timeout" }))).toEqual({
+      pillClass: "wg-ops-pill-danger",
+      labelKey: "nodes.filterDegraded"
+    });
+
     expect(classifyAuditActionTone("user.create")).toBe("healthy");
     expect(classifyAuditActionTone("node.delete")).toBe("danger");
     expect(classifyAuditActionTone("ip.rotate")).toBe("warn");
@@ -490,5 +512,7 @@ describe("dashboardHelpers & alertsHelpers SSE incremental logic", () => {
     );
     expect(degradedDash).toContain("wg-ops-telemetry-split");
     expect(degradedDash).toContain("is-degraded");
+    expect(degradedDash).toContain("wg-ops-pill-warn");
+    expect(degradedDash).toContain("Elevated");
   });
 });

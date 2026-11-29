@@ -1060,6 +1060,13 @@
   max-height: calc(100vh - 140px);
 }
 
+.wg-infra-catalog .wg-infra-search-wrap {
+  flex: 0 0 auto;
+  width: 100%;
+  max-width: none;
+  min-width: 0;
+}
+
 .wg-infra-catalog-head {
   display: flex;
   align-items: center;

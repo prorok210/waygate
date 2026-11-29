@@ -19,6 +19,7 @@ import {
   classifyNodeHealthTone,
   formatCompactRelativeTime,
   RANGES,
+  resolveNodeStatusPill,
   type AuditActionTone,
   type ClusterTimeseriesData,
   type MonitoringNodeSelection
@@ -205,6 +206,7 @@ function CompactNodeCard({
   const ramPct =
     node.mem_total_bytes > 0 ? (node.mem_used_bytes / node.mem_total_bytes) * 100 : 0;
   const tone = classifyNodeHealthTone(node);
+  const statusPill = resolveNodeStatusPill(node);
   const rowToneClass = tone === "degraded" ? "is-degraded" : tone === "down" ? "is-down" : "";
   const dotClass =
     tone === "healthy"
@@ -224,21 +226,7 @@ function CompactNodeCard({
           <span className={dotClass} aria-hidden="true" />
           <strong className="wg-ops-node-name wg-mono">{node.name}</strong>
         </span>
-        <span
-          className={`wg-ops-pill ${
-            !node.enabled
-              ? "wg-ops-pill-warn"
-              : node.xray_up
-                ? "wg-ops-pill-healthy"
-                : "wg-ops-pill-danger"
-          }`}
-        >
-          {!node.enabled
-            ? t("common.disabled")
-            : node.xray_up
-              ? t("dashboard.xrayUp")
-              : t("dashboard.xrayDown")}
-        </span>
+        <span className={`wg-ops-pill ${statusPill.pillClass}`}>{t(statusPill.labelKey)}</span>
       </span>
 
       <span className="wg-ops-node-meta">

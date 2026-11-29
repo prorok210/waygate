@@ -14,6 +14,7 @@ import {
   classifyNodeHealthTone,
   computeClusterLoadSummary,
   RANGES,
+  resolveNodeStatusPill,
   type ClusterLoadStatus,
   type ClusterLoadSummary,
   type ClusterTimeseriesData,
@@ -181,6 +182,7 @@ function NodeLoadRow({
   const ramPct =
     node.mem_total_bytes > 0 ? (node.mem_used_bytes / node.mem_total_bytes) * 100 : 0;
   const tone = classifyNodeHealthTone(node);
+  const statusPill = resolveNodeStatusPill(node);
   const dotCls =
     tone === "healthy"
       ? "wg-ops-dot wg-ops-dot-healthy"
@@ -209,15 +211,9 @@ function NodeLoadRow({
         <div className="wg-kv">
           <span className={dotCls} aria-hidden="true" />
           <strong className="wg-mono">{node.name}</strong>
-          {!node.enabled ? (
-            <span className="wg-ops-pill wg-ops-pill-warn">{t("common.disabled")}</span>
-          ) : (
-            <span
-              className={`wg-ops-pill ${node.xray_up ? "wg-ops-pill-healthy" : "wg-ops-pill-danger"}`}
-            >
-              {node.xray_up ? t("dashboard.xrayUp") : t("dashboard.xrayDown")}
-            </span>
-          )}
+          <span className={`wg-ops-pill ${statusPill.pillClass}`}>
+            {t(statusPill.labelKey)}
+          </span>
         </div>
       </td>
       <td>

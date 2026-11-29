@@ -576,18 +576,11 @@
 
 /* ── Alerts Workspace ────────────────────────────────────────────────────── */
 
-.wg-ops-alerts-split {
+.wg-ops-alerts-secondary {
   display: grid;
-  grid-template-columns: minmax(0, 1.48fr) minmax(0, 1fr);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 16px;
   align-items: start;
-}
-
-.wg-ops-alerts-rail {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-  min-width: 0;
 }
 
 .wg-ops-expr-code {
@@ -1200,7 +1193,7 @@
   }
 
   .wg-ops-telemetry-split,
-  .wg-ops-alerts-split,
+  .wg-ops-alerts-secondary,
   .wg-ops-ip-split {
     grid-template-columns: 1fr;
   }

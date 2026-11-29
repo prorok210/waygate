@@ -29,6 +29,32 @@ export function classifyNodeHealthTone(node: NodeSummaryMetric): NodeHealthTone 
   return "healthy";
 }
 
+export interface NodeStatusPillSpec {
+  pillClass: "wg-ops-pill-healthy" | "wg-ops-pill-warn" | "wg-ops-pill-danger";
+  labelKey:
+    | "common.disabled"
+    | "dashboard.xrayUp"
+    | "dashboard.xrayDown"
+    | "monitoring.loadStatusElevated"
+    | "nodes.filterDegraded";
+}
+
+export function resolveNodeStatusPill(node: NodeSummaryMetric): NodeStatusPillSpec {
+  if (!node.enabled) {
+    return { pillClass: "wg-ops-pill-warn", labelKey: "common.disabled" };
+  }
+  if (!node.xray_up) {
+    return { pillClass: "wg-ops-pill-danger", labelKey: "dashboard.xrayDown" };
+  }
+  if (node.last_error) {
+    return { pillClass: "wg-ops-pill-danger", labelKey: "nodes.filterDegraded" };
+  }
+  if (classifyNodeHealthTone(node) === "degraded") {
+    return { pillClass: "wg-ops-pill-warn", labelKey: "monitoring.loadStatusElevated" };
+  }
+  return { pillClass: "wg-ops-pill-healthy", labelKey: "dashboard.xrayUp" };
+}
+
 export type AuditActionTone = "healthy" | "danger" | "warn" | "info" | "purple" | "neutral";
 
 export function classifyAuditActionTone(action: string): AuditActionTone {

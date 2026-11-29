@@ -88,6 +88,16 @@ func TestUsersAndSubscriptionsConnectedIPAPI(t *testing.T) {
 	assert.Empty(t, createdAlice.ConnectedIP)
 	assert.Empty(t, aliceMain.ConnectedIP)
 
+	// Create a second disabled subscription for active user alice to verify disabled subscriptions omit connected_ip.
+	recAliceDisabled := env.doReq(http.MethodPost, "/api/v1/subscriptions", map[string]any{
+		"user_id": createdAlice.ID,
+		"name":    "backup",
+		"status":  "disabled",
+	}, sess)
+	require.Equal(t, http.StatusCreated, recAliceDisabled.Code, "body=%s", recAliceDisabled.Body.String())
+	var aliceBackup SubscriptionDTO
+	require.NoError(t, json.Unmarshal(recAliceDisabled.Body.Bytes(), &aliceBackup))
+
 	// Create disabled user bob with an active subscription to ensure disabled users omit connected_ip.
 	recBob := env.doReq(http.MethodPost, "/api/v1/users", map[string]any{
 		"username": "bob",
@@ -112,17 +122,31 @@ func TestUsersAndSubscriptionsConnectedIPAPI(t *testing.T) {
 			Timestamp: 1710001000,
 			UserOnlineIPs: []metrics.UserOnlineIP{
 				{Username: aliceMain.XrayEmail, IP: "198.51.100.72", LastSeen: 1710001000},
+				{Username: aliceBackup.XrayEmail, IP: "192.0.2.88", LastSeen: 1710001000},
 				{Username: bobMain.XrayEmail, IP: "203.0.113.19", LastSeen: 1710001000},
 			},
 		},
 	}, 1710001000)
 
-	// GET /api/v1/subscriptions/{id} returns connected_ip for online subscription.
+	// GET /api/v1/subscriptions/{id} returns connected_ip for active online subscription
+	// and omits connected_ip for disabled subscriptions or subscriptions owned by disabled users.
 	recSub := env.doReq(http.MethodGet, "/api/v1/subscriptions/"+itoa64(aliceMain.ID), nil, sess)
 	require.Equal(t, http.StatusOK, recSub.Code)
 	var subDTO SubscriptionDTO
 	require.NoError(t, json.Unmarshal(recSub.Body.Bytes(), &subDTO))
 	assert.Equal(t, "198.51.100.72", subDTO.ConnectedIP)
+
+	recDisabledSub := env.doReq(http.MethodGet, "/api/v1/subscriptions/"+itoa64(aliceBackup.ID), nil, sess)
+	require.Equal(t, http.StatusOK, recDisabledSub.Code)
+	var disabledSubDTO SubscriptionDTO
+	require.NoError(t, json.Unmarshal(recDisabledSub.Body.Bytes(), &disabledSubDTO))
+	assert.Empty(t, disabledSubDTO.ConnectedIP)
+
+	recBobSub := env.doReq(http.MethodGet, "/api/v1/subscriptions/"+itoa64(bobMain.ID), nil, sess)
+	require.Equal(t, http.StatusOK, recBobSub.Code)
+	var bobSubDTO SubscriptionDTO
+	require.NoError(t, json.Unmarshal(recBobSub.Body.Bytes(), &bobSubDTO))
+	assert.Empty(t, bobSubDTO.ConnectedIP)
 
 	// GET /api/v1/users aggregates connected_ip for active alice and omits it for disabled bob.
 	recUsers := env.doReq(http.MethodGet, "/api/v1/users", nil, sess)
@@ -138,14 +162,27 @@ func TestUsersAndSubscriptionsConnectedIPAPI(t *testing.T) {
 	assert.Equal(t, "198.51.100.72", byUsername["alice"].ConnectedIP)
 	assert.Empty(t, byUsername["bob"].ConnectedIP)
 
-	// GET /api/v1/users/{id} returns aggregated connected_ip on UserDetailDTO and SubscriptionDTO.
+	// GET /api/v1/users/{id} returns aggregated connected_ip on UserDetailDTO and only active SubscriptionDTOs.
 	recDetail := env.doReq(http.MethodGet, "/api/v1/users/"+itoa64(createdAlice.ID), nil, sess)
 	require.Equal(t, http.StatusOK, recDetail.Code)
 	var detail UserDetailDTO
 	require.NoError(t, json.Unmarshal(recDetail.Body.Bytes(), &detail))
 	assert.Equal(t, "198.51.100.72", detail.ConnectedIP)
-	require.Len(t, detail.Subscriptions, 1)
-	assert.Equal(t, "198.51.100.72", detail.Subscriptions[0].ConnectedIP)
+	require.Len(t, detail.Subscriptions, 2)
+	subsByName := make(map[string]SubscriptionDTO, len(detail.Subscriptions))
+	for _, s := range detail.Subscriptions {
+		subsByName[s.Name] = s
+	}
+	assert.Equal(t, "198.51.100.72", subsByName["main"].ConnectedIP)
+	assert.Empty(t, subsByName["backup"].ConnectedIP)
+
+	recBobDetail := env.doReq(http.MethodGet, "/api/v1/users/"+itoa64(createdBob.ID), nil, sess)
+	require.Equal(t, http.StatusOK, recBobDetail.Code)
+	var bobDetail UserDetailDTO
+	require.NoError(t, json.Unmarshal(recBobDetail.Body.Bytes(), &bobDetail))
+	assert.Empty(t, bobDetail.ConnectedIP)
+	require.Len(t, bobDetail.Subscriptions, 1)
+	assert.Empty(t, bobDetail.Subscriptions[0].ConnectedIP)
 
 	// Clear online IPs -> connected_ip is cleanly omitted from JSON.
 	tracker.UpdateFromSnapshots(nil, 1710002000)
