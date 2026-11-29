@@ -1,6 +1,7 @@
 import type { FormEvent } from "react";
 import type { GatewayDTO, NodeDTO, ProbeResultDTO } from "../api/types";
 import { PlusIcon, RefreshIcon } from "../components/Icons";
+import { InlineActivityBadge } from "../components/InlineActivity";
 import { Modal } from "../components/Modal";
 import { Select, type SelectOption } from "../components/Select";
 import { useI18n } from "../i18n";
@@ -9,12 +10,17 @@ import type { GatewayFormState } from "./gatewaysHelpers";
 
 function GatewayProbeCell({
   gateway,
-  liveProbe
+  liveProbe,
+  probing
 }: {
   gateway: GatewayDTO;
   liveProbe?: ProbeResultDTO;
+  probing: boolean;
 }) {
   const { t } = useI18n();
+  if (probing) {
+    return <InlineActivityBadge label={t("gateways.probingButton")} />;
+  }
   const probeOk = liveProbe ? liveProbe.ok : gateway.last_probe_ok;
   const probeRtt = liveProbe ? liveProbe.rtt_ms : gateway.last_probe_rtt_ms;
   const probeIp = liveProbe ? liveProbe.egress_ip : gateway.last_probe_egress_ip;
@@ -63,8 +69,9 @@ function GatewayRow({
   onDelete: (gw: GatewayDTO) => void;
 }) {
   const { t } = useI18n();
+  const isProbing = busyKey === `probe-${gw.id}`;
   return (
-    <tr>
+    <tr className={isProbing ? "is-row-active" : undefined}>
       <td>
         <div className="wg-kv">
           <strong>{gw.name}</strong>
@@ -86,7 +93,7 @@ function GatewayRow({
         ) : null}
       </td>
       <td className="wg-small">
-        <GatewayProbeCell gateway={gw} liveProbe={liveProbe} />
+        <GatewayProbeCell gateway={gw} liveProbe={liveProbe} probing={isProbing} />
       </td>
       <td>
         <div className="wg-btn-group">

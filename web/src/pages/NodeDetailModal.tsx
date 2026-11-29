@@ -33,7 +33,6 @@ export interface NodeDetailModalProps {
   initialHostInfo?: NodeHostInfoDTO | null;
   initialHostInfoError?: string | null;
   initialTimeseries?: MetricsTimeseriesDTO | null;
-  initialChartsError?: string | null;
   initialRotateModalOpen?: boolean;
   initialRebootModalOpen?: boolean;
 }
@@ -227,16 +226,10 @@ export function NodeDetailModal(props: NodeDetailModalProps) {
             </button>
           </div>
 
-          {data.detailError ? (
-            <div className="wg-banner wg-banner-error" role="alert">
-              <span>{data.detailError}</span>
-            </div>
-          ) : null}
-
           <NodeHostInfoSection
             hostInfo={data.hostInfo}
             loading={data.hostInfoLoading}
-            error={data.hostInfoError}
+            offlineMessage={data.hostInfoOfflineMessage}
             onRefresh={() => void data.fetchHostInfo(activeNode.id)}
           />
 
@@ -244,7 +237,6 @@ export function NodeDetailModal(props: NodeDetailModalProps) {
             range={data.range}
             timeseries={data.timeseries}
             loading={data.chartsLoading}
-            error={data.chartsError}
             onSelectRange={(nextRange) => {
               data.setRange(nextRange);
               void data.fetchTimeseries(activeNode.id, nextRange);

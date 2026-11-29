@@ -13,7 +13,7 @@ import {
   validateChainForm,
   type ChainFormState
 } from "./chainsHelpers";
-import { ChainFormModal, ChainProbeResultCard, ChainsTableSection } from "./ChainsSections";
+import { ChainFormModal, ChainsTableSection } from "./ChainsSections";
 
 interface ChainsPageProps {
   api: WaygateApiClient;
@@ -107,8 +107,9 @@ function useChainsActions(
   const { t } = useI18n();
   const toast = useToast();
   const [busyKey, setBusyKey] = useState<string | null>(null);
-  const [probeResult, setProbeResult] = useState<ChainProbeResultDTO | null>(
-    initialProbeResult
+  const [probingIds, setProbingIds] = useState<ReadonlySet<number>>(() => new Set());
+  const [probeResults, setProbeResults] = useState<Record<number, ChainProbeResultDTO>>(() =>
+    initialProbeResult ? { [initialProbeResult.chain_id]: initialProbeResult } : {}
   );
   const [modalOpen, setModalOpen] = useState(initialModalOpen || initialEditingChain !== null);
   const [editingOriginalChain, setEditingOriginalChain] = useState<ChainDTO | null>(
@@ -118,6 +119,17 @@ function useChainsActions(
     initialEditingChain ? chainToFormState(initialEditingChain) : emptyChainForm()
   );
   const [modalError, setModalError] = useState<string | null>(null);
+
+  const clearProbeResult = useCallback((chainId: number) => {
+    setProbeResults((prev) => {
+      if (!(chainId in prev)) {
+        return prev;
+      }
+      const next = { ...prev };
+      delete next[chainId];
+      return next;
+    });
+  }, []);
 
   async function handleSave(event: FormEvent) {
     event.preventDefault();
@@ -139,6 +151,7 @@ function useChainsActions(
           form.id,
           buildChainPatchPayload(form, previousChain)
         );
+        clearProbeResult(form.id);
         toast.success(t("chains.updateSuccess", { name: updated.name }));
       }
       setModalOpen(false);
@@ -151,10 +164,14 @@ function useChainsActions(
   }
 
   async function handleProbe(chain: ChainDTO) {
-    setBusyKey(`probe-${chain.id}`);
+    setProbingIds((prev) => {
+      const next = new Set(prev);
+      next.add(chain.id);
+      return next;
+    });
     try {
       const res = await api.probeChain(chain.id);
-      setProbeResult(res);
+      setProbeResults((prev) => ({ ...prev, [chain.id]: res }));
       if (res.ok) {
         toast.success(t("chains.probeSuccessNotice", { name: chain.name }));
       } else {
@@ -165,7 +182,14 @@ function useChainsActions(
     } catch (err) {
       toast.error(err instanceof Error ? err.message : t("chains.probeError"));
     } finally {
-      setBusyKey(null);
+      setProbingIds((prev) => {
+        if (!prev.has(chain.id)) {
+          return prev;
+        }
+        const next = new Set(prev);
+        next.delete(chain.id);
+        return next;
+      });
     }
   }
 
@@ -173,9 +197,7 @@ function useChainsActions(
     setBusyKey(`del-${chain.id}`);
     try {
       await api.deleteChain(chain.id);
-      if (probeResult?.chain_id === chain.id) {
-        setProbeResult(null);
-      }
+      clearProbeResult(chain.id);
       toast.success(t("chains.deleteSuccess", { name: chain.name }));
       await data.loadAll();
     } catch (err) {
@@ -187,8 +209,9 @@ function useChainsActions(
 
   return {
     busyKey,
-    probeResult,
-    setProbeResult,
+    probingIds,
+    probeResults,
+    clearProbeResult,
     modalOpen,
     setModalOpen,
     setEditingOriginalChain,
@@ -224,17 +247,13 @@ export function ChainsPage({
 
   return (
     <>
-      <ChainProbeResultCard
-        result={act.probeResult}
-        chains={data.chains}
-        onClose={() => act.setProbeResult(null)}
-      />
-
       <ChainsTableSection
         chains={data.chains}
         gateways={data.gateways}
         loading={data.loading}
         busyKey={act.busyKey}
+        probingIds={act.probingIds}
+        probeResults={act.probeResults}
         onRefresh={() => void data.loadAll()}
         onCreate={() => {
           act.setEditingOriginalChain(null);
@@ -243,6 +262,7 @@ export function ChainsPage({
           act.setModalOpen(true);
         }}
         onProbe={(chain) => void act.handleProbe(chain)}
+        onClearProbe={act.clearProbeResult}
         onEdit={(chain) => {
           act.setEditingOriginalChain(chain);
           act.setForm(chainToFormState(chain));

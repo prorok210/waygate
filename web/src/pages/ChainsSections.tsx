@@ -1,57 +1,61 @@
 import { Fragment, type FormEvent } from "react";
-import type { ChainDTO, ChainEgressMode, GatewayDTO, NodeDTO } from "../api/types";
+import type {
+  ChainDTO,
+  ChainEgressMode,
+  ChainProbeResultDTO,
+  GatewayDTO,
+  NodeDTO
+} from "../api/types";
 import { GlobeIcon, PlusIcon, RefreshIcon, ServerIcon } from "../components/Icons";
 import { Modal } from "../components/Modal";
 import { Select } from "../components/Select";
 import { useToast } from "../components/toastContext";
 import { useI18n } from "../i18n";
+import {
+  ChainInlineEdge,
+  ChainInlineEgressCell,
+  ChainRowProbeFooter
+} from "./ChainInlineProbe";
 import { ChainPuzzleBuilder } from "./ChainPuzzleBuilder";
-import { formatChainHopLabel, getUsedGatewayIds, type ChainFormState } from "./chainsHelpers";
-
-export { ChainProbeResultCard } from "./ChainProbeCard";
-
-function formatEgressSummary(
-  chain: ChainDTO,
-  gatewayById: Map<number, GatewayDTO>,
-  t: ReturnType<typeof useI18n>["t"]
-) {
-  if (chain.egress_mode === "gateway") {
-    const gwName =
-      chain.gateway_id != null
-        ? (gatewayById.get(chain.gateway_id)?.name ?? `#${chain.gateway_id}`)
-        : "—";
-    return (
-      <div className="wg-kv">
-        <span className="wg-badge wg-badge-info">{t("chains.egressGateway")}</span>
-        <span className="wg-small wg-mono">{gwName}</span>
-      </div>
-    );
-  }
-  if (chain.egress_mode === "blackhole") {
-    return <span className="wg-badge wg-badge-danger">{t("chains.egressBlackhole")}</span>;
-  }
-  return <span className="wg-badge wg-badge-ok">{t("chains.egressDirect")}</span>;
-}
+import {
+  formatChainHopLabel,
+  getHopPillProbeClass,
+  getUsedGatewayIds,
+  type ChainFormState
+} from "./chainsHelpers";
 
 function ChainRow({
   chain,
   gatewayById,
   busyKey,
+  probing,
+  probeResult,
   onProbe,
+  onClearProbe,
   onEdit,
   onDelete
 }: {
   chain: ChainDTO;
   gatewayById: Map<number, GatewayDTO>;
   busyKey: string | null;
+  probing: boolean;
+  probeResult?: ChainProbeResultDTO;
   onProbe: (chain: ChainDTO) => void;
+  onClearProbe: (chainId: number) => void;
   onEdit: (chain: ChainDTO) => void;
   onDelete: (chain: ChainDTO) => void;
 }) {
   const { t } = useI18n();
   const sortedHops = [...chain.hops].sort((a, b) => a.hop_order - b.hop_order);
+  const probeByOrder = new Map(probeResult?.hops.map((h) => [h.hop_order, h]) ?? []);
+  const rowClass = probing
+    ? "wg-chain-row is-probing is-row-active"
+    : probeResult
+      ? `wg-chain-row ${probeResult.ok ? "is-probe-ok" : "is-probe-fail"}`
+      : "wg-chain-row";
+
   return (
-    <tr>
+    <tr className={rowClass} data-chain-id={chain.id}>
       <td>
         <div className="wg-kv">
           <strong>{chain.name}</strong>
@@ -62,48 +66,55 @@ function ChainRow({
         {chain.label ? <div className="wg-small wg-muted">{chain.label}</div> : null}
       </td>
       <td className="wg-small">
-        <div className="wg-kv">
-          {sortedHops.map((hop, idx) => (
-            <Fragment key={`${chain.id}-hop-${hop.hop_order}`}>
-              {idx > 0 ? (
-                <span className="wg-muted">
-                  →{" "}
-                  <span
-                    className={`wg-badge ${hop.transit_family === "auto" ? "wg-badge-purple" : ""}`}
-                  >
-                    {hop.transit_family}
-                  </span>{" "}
-                  →
+        <div className="wg-chain-route-line">
+          {sortedHops.map((hop, idx) => {
+            const hopProbe = probeByOrder.get(hop.hop_order);
+            const pillProbeClass = getHopPillProbeClass(idx, probing, probeResult, hopProbe);
+            return (
+              <Fragment key={`${chain.id}-hop-${hop.hop_order}`}>
+                {idx > 0 ? (
+                  <ChainInlineEdge
+                    hop={hop}
+                    hopIndex={idx}
+                    probing={probing}
+                    hopProbe={hopProbe}
+                  />
+                ) : null}
+                <span
+                  className={`wg-chain-hop-pill ${hop.kind === "gateway" ? "is-gateway" : "is-node"} ${pillProbeClass}`.trim()}
+                >
+                  {hop.kind === "gateway" ? <GlobeIcon size={12} /> : <ServerIcon size={12} />}
+                  <strong className="wg-mono">{formatChainHopLabel(hop)}</strong>
                 </span>
-              ) : null}
-              <span
-                className={`wg-chain-hop-pill ${hop.kind === "gateway" ? "is-gateway" : "is-node"}`}
-              >
-                {hop.kind === "gateway" ? <GlobeIcon size={12} /> : <ServerIcon size={12} />}
-                <strong className="wg-mono">{formatChainHopLabel(hop)}</strong>
-              </span>
-            </Fragment>
-          ))}
+              </Fragment>
+            );
+          })}
         </div>
-        <div className="wg-small wg-muted" style={{ marginTop: 3 }}>
-          {chain.entry_port > 0
-            ? t("chains.entryPortBadge", { port: chain.entry_port })
-            : t("chains.entryPortDefault")}
-        </div>
+        <ChainRowProbeFooter
+          chain={chain}
+          probing={probing}
+          probeResult={probeResult}
+          onClearProbe={onClearProbe}
+        />
       </td>
-      <td>{formatEgressSummary(chain, gatewayById, t)}</td>
+      <td>
+        <ChainInlineEgressCell
+          chain={chain}
+          gatewayById={gatewayById}
+          probing={probing}
+          probeResult={probeResult}
+        />
+      </td>
       <td>
         <div className="wg-btn-group">
           <button
             type="button"
             className="wg-btn wg-btn-sm"
             aria-label={`${t("chains.probeButton")} (${chain.name})`}
-            disabled={busyKey === `probe-${chain.id}`}
+            disabled={probing}
             onClick={() => onProbe(chain)}
           >
-            {busyKey === `probe-${chain.id}`
-              ? t("chains.probingButton")
-              : t("chains.probeButton")}
+            {probing ? t("chains.probingButton") : t("chains.probeButton")}
           </button>
           <button
             type="button"
@@ -133,9 +144,12 @@ export function ChainsTableSection({
   gateways,
   loading,
   busyKey,
+  probingIds,
+  probeResults,
   onRefresh,
   onCreate,
   onProbe,
+  onClearProbe,
   onEdit,
   onDelete
 }: {
@@ -143,9 +157,12 @@ export function ChainsTableSection({
   gateways: GatewayDTO[];
   loading: boolean;
   busyKey: string | null;
+  probingIds: ReadonlySet<number>;
+  probeResults: Record<number, ChainProbeResultDTO>;
   onRefresh: () => void;
   onCreate: () => void;
   onProbe: (chain: ChainDTO) => void;
+  onClearProbe: (chainId: number) => void;
   onEdit: (chain: ChainDTO) => void;
   onDelete: (chain: ChainDTO) => void;
 }) {
@@ -201,7 +218,10 @@ export function ChainsTableSection({
                   chain={chain}
                   gatewayById={gatewayById}
                   busyKey={busyKey}
+                  probing={probingIds.has(chain.id)}
+                  probeResult={probeResults[chain.id]}
                   onProbe={onProbe}
+                  onClearProbe={onClearProbe}
                   onEdit={onEdit}
                   onDelete={onDelete}
                 />

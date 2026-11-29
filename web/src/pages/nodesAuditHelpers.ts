@@ -348,7 +348,7 @@ export interface NodeModalControllerBindings {
   setNodeForm: (updater: NodeFormState | ((prev: NodeFormState) => NodeFormState)) => void;
   setKeygenBusy: (busy: boolean) => void;
   setModalError: (msg: string | null) => void;
-  setModalNotice: (msg: string | null) => void;
+  onNotice?: (msg: string) => void;
   t?: TranslateFn;
 }
 
@@ -364,7 +364,6 @@ export function createNodeModalController(
       bindings.setEditingOriginalNode(null);
       bindings.setNodeForm(emptyNodeForm());
       bindings.setModalError(null);
-      bindings.setModalNotice(null);
       bindings.setModalOpen(true);
     },
     openEditNode(node: NodeDTO) {
@@ -373,7 +372,6 @@ export function createNodeModalController(
       bindings.setEditingOriginalNode(node);
       bindings.setNodeForm(nodeToFormState(node));
       bindings.setModalError(null);
-      bindings.setModalNotice(null);
       bindings.setModalOpen(true);
     },
     closeNodeModal() {
@@ -383,20 +381,18 @@ export function createNodeModalController(
       bindings.setEditingOriginalNode(null);
       bindings.setNodeForm(emptyNodeForm());
       bindings.setModalError(null);
-      bindings.setModalNotice(null);
     },
     async handleGenerateRealityKeys() {
       const session = bindings.sessionRef.current;
       bindings.setKeygenBusy(true);
       bindings.setModalError(null);
-      bindings.setModalNotice(null);
       try {
         const pair = await api.generateRealityKeypair();
         if (bindings.sessionRef.current !== session) {
           return;
         }
         bindings.setNodeForm((prev) => applyRealityKeypairToForm(prev, pair));
-        bindings.setModalNotice(tr("nodes.keysGenerated"));
+        bindings.onNotice?.(tr("nodes.keysGenerated"));
       } catch (err) {
         if (bindings.sessionRef.current !== session) {
           return;

@@ -347,7 +347,6 @@ export function PasswordChangeCard({
 interface ActiveSessionsCardProps {
   sessions: SessionInfoDTO[];
   sessionsLoading: boolean;
-  sessionsError: string | null;
   revokingSessionId: number | null;
   revokingOthers: boolean;
   busy: boolean;
@@ -359,7 +358,6 @@ interface ActiveSessionsCardProps {
 export function ActiveSessionsCard({
   sessions,
   sessionsLoading,
-  sessionsError,
   revokingSessionId,
   revokingOthers,
   busy,
@@ -399,12 +397,6 @@ export function ActiveSessionsCard({
           </button>
         </div>
       </div>
-
-      {sessionsError ? (
-        <div className="wg-banner wg-banner-error wg-small" role="alert">
-          <span>{sessionsError}</span>
-        </div>
-      ) : null}
 
       {sessionsLoading && sessions.length === 0 ? (
         <div className="wg-empty">{t("settings.security.sessionsLoading")}</div>

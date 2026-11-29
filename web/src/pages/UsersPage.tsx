@@ -10,7 +10,7 @@ import type {
 } from "../api/types";
 import { ConfirmModal } from "../components/ConfirmModal";
 import { executeConfirmedDelete } from "../components/confirmHelpers";
-import { AlertIcon, PlusIcon, RefreshIcon } from "../components/Icons";
+import { PlusIcon, RefreshIcon } from "../components/Icons";
 import { useToast } from "../components/toastContext";
 import { useI18n } from "../i18n";
 import { addDaysISO, copyTextToClipboard } from "../utils/format";
@@ -49,7 +49,6 @@ interface UsersPageProps {
   } | null;
   initialEditingSub?: SubscriptionDTO | null;
   initialUserModalOpen?: boolean;
-  initialSyncWarning?: string | null;
 }
 
 function useUsersData(props: UsersPageProps) {
@@ -185,7 +184,6 @@ type PendingUsersDelete =
 function useUsersActionHandlers(
   api: WaygateApiClient,
   loadAll: () => Promise<void>,
-  setSyncWarning: (msg: string | null) => void,
   onOpenUserModal: (form: UserAccountFormState) => void,
   onOpenSubModal: (form: SubscriptionFormState) => void,
   onOpenLinks: (sub: SubscriptionDTO) => Promise<void>,
@@ -196,7 +194,6 @@ function useUsersActionHandlers(
   const toast = useToast();
 
   async function runAction(action: () => Promise<unknown>, okMsg: string, errMsg: string) {
-    setSyncWarning(null);
     try {
       await action();
       toast.success(okMsg);
@@ -368,7 +365,6 @@ function UsersHeaderBar({
 function useUserAndSubForms(
   api: WaygateApiClient,
   loadAll: () => Promise<void>,
-  setSyncWarning: (msg: string | null) => void,
   initialUserModalOpen?: boolean,
   initialEditingSub?: SubscriptionDTO | null
 ) {
@@ -388,7 +384,6 @@ function useUserAndSubForms(
     event.preventDefault();
     setSaving(true);
     setUserModalError(null);
-    setSyncWarning(null);
     try {
       if (userForm.id === null) {
         const created = await api.createUser(buildCreateUserPayload(userForm));
@@ -410,7 +405,6 @@ function useUserAndSubForms(
     event.preventDefault();
     setSaving(true);
     setSubModalError(null);
-    setSyncWarning(null);
     try {
       if (subForm.id === null) {
         const created = await api.createSubscription(buildSubscriptionCreatePayload(subForm));
@@ -452,9 +446,7 @@ function useUserAndSubForms(
 
 export function UsersPage(props: UsersPageProps) {
   const { t } = useI18n();
-  const [syncWarning, setSyncWarning] = useState<string | null>(
-    props.initialSyncWarning ?? null
-  );
+  const toast = useToast();
   const [pendingDelete, setPendingDelete] = useState<PendingUsersDelete | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [viewMode, setViewMode] = useState<UsersViewMode>(props.initialViewMode ?? "by-user");
@@ -464,16 +456,19 @@ export function UsersPage(props: UsersPageProps) {
   const data = useUsersData(props);
 
   useEffect(() => {
-    props.api.setSyncWarningHandler((warning) => setSyncWarning(warning));
+    props.api.setSyncWarningHandler((warning) => {
+      toast.warning(t("users.syncWarningBanner", { detail: warning }), {
+        id: "users-sync-warning"
+      });
+    });
     return () => {
       props.api.setSyncWarningHandler(undefined);
     };
-  }, [props.api]);
+  }, [props.api, t, toast]);
 
   const forms = useUserAndSubForms(
     props.api,
     data.loadAll,
-    setSyncWarning,
     props.initialUserModalOpen,
     props.initialEditingSub
   );
@@ -481,7 +476,6 @@ export function UsersPage(props: UsersPageProps) {
   const handlers = useUsersActionHandlers(
     props.api,
     data.loadAll,
-    setSyncWarning,
     (form) => {
       forms.setUserForm(form);
       forms.setUserModalError(null);
@@ -514,14 +508,12 @@ export function UsersPage(props: UsersPageProps) {
       <UsersPageBody
         viewMode={viewMode}
         expandedUserIds={expandedUserIds}
-        syncWarning={syncWarning}
         data={data}
         forms={forms}
         linksModal={linksModal}
         handlers={handlers}
         onViewModeChange={setViewMode}
         onToggleExpand={handleToggleExpand}
-        onClearSyncWarning={() => setSyncWarning(null)}
       />
       <ConfirmModal
         open={pendingDelete !== null}
@@ -554,59 +546,29 @@ export function UsersPage(props: UsersPageProps) {
   );
 }
 
-function UsersSyncWarningBanner({
-  syncWarning,
-  onDismiss
-}: {
-  syncWarning: string | null;
-  onDismiss: () => void;
-}) {
-  const { t } = useI18n();
-  if (!syncWarning) {
-    return null;
-  }
-  return (
-    <div id="wg-users-sync-warning" className="wg-banner wg-banner-warn" role="status">
-      <div className="wg-banner-content">
-        <AlertIcon size={16} />
-        <span>{t("users.syncWarningBanner", { detail: syncWarning })}</span>
-      </div>
-      <button type="button" className="wg-btn wg-btn-sm" onClick={onDismiss}>
-        {t("common.dismiss")}
-      </button>
-    </div>
-  );
-}
-
 function UsersPageBody({
   viewMode,
   expandedUserIds,
-  syncWarning,
   data,
   forms,
   linksModal,
   handlers,
   onViewModeChange,
-  onToggleExpand,
-  onClearSyncWarning
+  onToggleExpand
 }: {
   viewMode: UsersViewMode;
   expandedUserIds: Set<number>;
-  syncWarning: string | null;
   data: ReturnType<typeof useUsersData>;
   forms: ReturnType<typeof useUserAndSubForms>;
   linksModal: ReturnType<typeof useSubscriptionLinksModal>;
   handlers: ReturnType<typeof useUsersActionHandlers>;
   onViewModeChange: (mode: UsersViewMode) => void;
   onToggleExpand: (userId: number) => void;
-  onClearSyncWarning: () => void;
 }) {
   const { t } = useI18n();
   const toast = useToast();
   return (
     <>
-      <UsersSyncWarningBanner syncWarning={syncWarning} onDismiss={onClearSyncWarning} />
-
       <section className="wg-card" aria-label={t("users.title")}>
         <UsersHeaderBar
           shownCount={

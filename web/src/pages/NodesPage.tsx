@@ -180,7 +180,6 @@ function useNodeModalAndActions(
   );
   const [keygenBusy, setKeygenBusy] = useState(false);
   const [modalError, setModalError] = useState<string | null>(null);
-  const [modalNotice, setModalNotice] = useState<string | null>(null);
   const modalSessionRef = useRef(0);
 
   useEffect(() => {
@@ -197,7 +196,7 @@ function useNodeModalAndActions(
       setNodeForm,
       setKeygenBusy,
       setModalError,
-      setModalNotice,
+      onNotice: (msg) => toast.success(msg),
       t
     });
   }
@@ -273,7 +272,6 @@ function useNodeModalAndActions(
     setNodeForm,
     keygenBusy,
     modalError,
-    modalNotice,
     getController,
     runNodeAction,
     handleSaveNode
@@ -353,7 +351,6 @@ export function NodesPage({
         keygenBusy={actions.keygenBusy}
         saving={actions.busyKey === "save-node"}
         modalError={actions.modalError}
-        modalNotice={actions.modalNotice}
         setNodeForm={actions.setNodeForm}
         onGenerateKeys={() => void actions.getController().handleGenerateRealityKeys()}
         onClose={() => actions.getController().closeNodeModal()}
