@@ -39,6 +39,8 @@ func assertSingBox112Schema(t *testing.T, raw []byte) map[string]any {
 		`"outbound": "block"`,
 		`"outbound": "any"`,
 		`"detour": "direct"`,
+		`"inet4_address"`,
+		`"inet6_address"`,
 	} {
 		assert.NotContainsf(t, rawStr, forbidden, "sing-box 1.12 JSON contains forbidden legacy directive %s", forbidden)
 	}
@@ -141,6 +143,29 @@ func assertSingBox112Schema(t *testing.T, raw []byte) map[string]any {
 	assert.True(t, hasHijackDNS, "route.rules missing protocol=\"dns\" with action=\"hijack-dns\"")
 	assert.True(t, hasReject, "route.rules missing action=\"reject\" rule")
 	assert.True(t, hasPrivateDirect, "route.rules missing ip_is_private -> direct rule")
+
+	// Verify inbounds include sing-box 1.12 dual-stack TUN (for mobile SFA/SFI and desktop GUI)
+	// alongside loopback mixed proxy inbound.
+	inbounds := requireSubSlice(t, doc["inbounds"])
+	inByTag := make(map[string]map[string]any, len(inbounds))
+	for _, item := range inbounds {
+		inb := requireSubMap(t, item)
+		tag := requireSubString(t, inb["tag"])
+		require.NotContainsf(t, inByTag, tag, "duplicate inbound tag %q", tag)
+		inByTag[tag] = inb
+	}
+	tunIn, ok := inByTag["tun-in"]
+	require.True(t, ok, "missing tun-in inbound")
+	assert.Equal(t, "tun", tunIn["type"])
+	assert.Equal(t, []any{"172.19.0.1/30", "fdfe:dcba:9876::1/126"}, tunIn["address"])
+	assert.Equal(t, true, tunIn["auto_route"])
+	assert.Equal(t, true, tunIn["strict_route"])
+
+	mixedIn, ok := inByTag["mixed-in"]
+	require.True(t, ok, "missing mixed-in inbound")
+	assert.Equal(t, "mixed", mixedIn["type"])
+	assert.Equal(t, "127.0.0.1", mixedIn["listen"])
+	assert.InDelta(t, 2080.0, mixedIn["listen_port"], 0)
 
 	return doc
 }

@@ -180,12 +180,12 @@ function HostInfoInterfacesTable({ hostInfo }: { hostInfo: NodeHostInfoDTO }) {
 export function NodeHostInfoSection({
   hostInfo,
   loading,
-  error,
+  offlineMessage,
   onRefresh
 }: {
   hostInfo: NodeHostInfoDTO | null;
   loading: boolean;
-  error: { offline: boolean; message: string } | null;
+  offlineMessage: string | null;
   onRefresh: () => void;
 }) {
   const { t } = useI18n();
@@ -214,18 +214,15 @@ export function NodeHostInfoSection({
         </button>
       </div>
 
-      {error ? (
-        <div
-          className={`wg-banner ${error.offline ? "wg-banner-warn" : "wg-banner-error"}`}
-          role={error.offline ? "status" : "alert"}
-        >
-          <span>{error.message}</span>
+      {offlineMessage ? (
+        <div className="wg-banner wg-banner-warn" role="status">
+          <span>{offlineMessage}</span>
         </div>
       ) : null}
 
       {loading && !hostInfo ? (
         <div className="wg-small wg-muted">{t("nodes.detail.hostInfoLoading")}</div>
-      ) : !hostInfo && !error ? (
+      ) : !hostInfo && !offlineMessage ? (
         <div className="wg-small wg-muted">{t("nodes.detail.hostInfoEmpty")}</div>
       ) : null}
 
@@ -300,13 +297,11 @@ export function NodeMetricsChartsSection({
   range,
   timeseries,
   loading,
-  error,
   onSelectRange
 }: {
   range: TimeseriesRange;
   timeseries: MetricsTimeseriesDTO | null;
   loading: boolean;
-  error: string | null;
   onSelectRange: (nextRange: TimeseriesRange) => void;
 }) {
   const { t } = useI18n();
@@ -334,12 +329,6 @@ export function NodeMetricsChartsSection({
           ))}
         </div>
       </div>
-
-      {error ? (
-        <div className="wg-banner wg-banner-warn" role="status">
-          <span>{t("nodes.detail.chartsError", { error })}</span>
-        </div>
-      ) : null}
 
       <div className="wg-grid-2">
         <TimeSeriesChart

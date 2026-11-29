@@ -67,6 +67,7 @@ import {
   isDropInvalidForIndex,
   isWg0ForbiddenAt,
   MAX_CHAIN_HOPS,
+  missingSenderIpv6NodeName,
   missingTransitIpField,
   tryAddPaletteBlock,
   tryMoveHop,
@@ -75,7 +76,6 @@ import {
   validateChainForm
 } from "./chainsHelpers";
 import { ChainsPage } from "./ChainsPage";
-import { ChainProbeResultCard } from "./ChainProbeCard";
 import { ChainFormModal } from "./ChainsSections";
 import { DashboardPage } from "./DashboardPage";
 import {
@@ -1635,7 +1635,7 @@ describe("NodesPage", () => {
       form: emptyNodeForm(),
       keygenBusy: false,
       modalError: null as string | null,
-      modalNotice: null as string | null
+      notices: [] as string[]
     };
     const sessionRef = { current: 1 };
     const controller = createNodeModalController(keygenApi, {
@@ -1655,12 +1655,13 @@ describe("NodesPage", () => {
       setModalError: (e) => {
         modalControllerState.modalError = e;
       },
-      setModalNotice: (n) => {
-        modalControllerState.modalNotice = n;
+      onNotice: (n) => {
+        modalControllerState.notices.push(n);
       }
     });
     await controller.handleGenerateRealityKeys();
     expect(modalControllerState.form.reality_public_key).toBe("pub-key");
+    expect(modalControllerState.notices).toHaveLength(1);
 
     const notifyApi = new WaygateApiClient({
       fetchImpl: () =>
@@ -1723,7 +1724,7 @@ describe("NodesPage", () => {
     let nodeForm: NodeFormState = emptyNodeForm();
     let keygenBusy = false;
     let modalError: string | null = null;
-    let modalNotice: string | null = null;
+    const notices: string[] = [];
 
     const controller = createNodeModalController(raceApi, {
       sessionRef,
@@ -1742,8 +1743,8 @@ describe("NodesPage", () => {
       setModalError: (next) => {
         modalError = next;
       },
-      setModalNotice: (next) => {
-        modalNotice = next;
+      onNotice: (next) => {
+        notices.push(next);
       },
       t: ruT
     });
@@ -1767,13 +1768,14 @@ describe("NodesPage", () => {
     await firstGen;
     expect(nodeForm.reality_private_key).toBe("fixture-secret-key-a");
     expect(keygenBusy).toBe(false);
+    expect(notices).toHaveLength(1);
+    expect(notices[0]).toContain("Ключи REALITY сгенерированы");
 
     controller.closeNodeModal();
     expect(modalOpen).toBe(false);
     expect(editingOriginalNode).toBeNull();
     expect(nodeForm).toEqual(emptyNodeForm());
     expect(nodeForm.reality_private_key).toBe("");
-    expect(modalNotice).toBeNull();
     expect(modalError).toBeNull();
 
     // Scenario B: In-flight keygen resolving AFTER close + reopen MUST NOT leak into the reopened modal
@@ -1806,7 +1808,7 @@ describe("NodesPage", () => {
     expect(nodeForm.reality_private_key).toBe("");
     expect(nodeForm.reality_public_key).toBe("");
     expect(nodeForm.reality_short_id).toBe("");
-    expect(modalNotice).toBeNull();
+    expect(notices).toHaveLength(1);
     expect(modalError).toBeNull();
 
     // Scenario C: Stale keygen finishing/failing while a newer modal session's keygen is in-flight
@@ -1843,7 +1845,8 @@ describe("NodesPage", () => {
     expect(nodeForm.reality_private_key).toBe("fixture-fresh-priv-c");
     expect(nodeForm.reality_public_key).toBe("fixture-fresh-pub-c");
     expect(nodeForm.reality_short_id).toBe("cafe3344");
-    expect(modalNotice).toContain("Ключи REALITY сгенерированы");
+    expect(notices).toHaveLength(2);
+    expect(notices[1]).toContain("Ключи REALITY сгенерированы");
   });
 });
 
@@ -2696,7 +2699,9 @@ describe("M2 Sync: Universal Nodes, Gateways, Chains, Users/Subs & Inline Modal 
     expect(chainHtml).toContain("eu-nl-chain");
     expect(chainHtml).toContain("EU -&gt; NL");
     expect(chainHtml).toContain("Skipped (wg0)");
-    expect(chainHtml).toContain('id="wg-chain-probe-result"');
+    expect(chainHtml).not.toContain('id="wg-chain-probe-result"');
+    expect(chainHtml).toContain("wg-route-edge is-skipped is-skipped-wg0");
+    expect(chainHtml).toContain('data-chain-probe-summary="ok"');
     expect(chainHtml).toContain('id="wg-chain-name"');
     expect(chainHtml).toContain('id="wg-chain-entry-port"');
     expect(chainHtml).toContain('id="wg-chain-egress-mode"');
@@ -2704,7 +2709,32 @@ describe("M2 Sync: Universal Nodes, Gateways, Chains, Users/Subs & Inline Modal 
     expect(chainHtml).toContain('id="wg-chain-hop-0-node"');
     expect(chainHtml).toContain('id="wg-chain-hop-1-node"');
     expect(chainHtml).toContain('id="wg-chain-hop-1-family"');
+    expect(chainHtml).toContain('aria-label="Transit Family #2"');
     expect(chainHtml).toContain("has no wg_ip configured");
+
+    // IPv6 sender validation warns when preceding managed node lacks public_ipv6, but not after a gateway
+    const nodeNoV6: NodeDTO = {
+      ...UNIVERSAL_NODE,
+      id: 11,
+      name: "v4-only-node",
+      public_ipv6: ""
+    };
+    const nodeWithV6: NodeDTO = {
+      ...SAMPLE_NODES[1],
+      id: 12,
+      name: "dual-stack-node",
+      public_ipv6: "2001:db8::12"
+    };
+    const v6Hops = [createNodeHopItem("11", "ipv4"), createNodeHopItem("12", "ipv6")];
+    expect(missingSenderIpv6NodeName(v6Hops, 1, [nodeNoV6, nodeWithV6])).toBe("v4-only-node");
+    const v6OkHops = [createNodeHopItem("12", "ipv4"), createNodeHopItem("11", "ipv6")];
+    expect(missingSenderIpv6NodeName(v6OkHops, 1, [nodeNoV6, nodeWithV6])).toBeNull();
+    const gwToV6Hops = [
+      createNodeHopItem("11", "ipv4"),
+      createGatewayHopItem("1"),
+      createNodeHopItem("12", "ipv6")
+    ];
+    expect(missingSenderIpv6NodeName(gwToV6Hops, 2, [nodeNoV6, nodeWithV6])).toBeNull();
   });
 
   it("enforces 16-hop polymorphic puzzle builder guards and renders animated probe transitions", () => {
@@ -2936,16 +2966,22 @@ describe("M2 Sync: Universal Nodes, Gateways, Chains, Users/Subs & Inline Modal 
     };
 
     const healthyProbeHtml = renderToStaticMarkup(
-      <ChainProbeResultCard
-        result={polyProbeHealthy}
-        chains={[polyChainDto]}
-        onClose={() => undefined}
+      <ChainsPage
+        api={stubApi}
+        initialChains={[polyChainDto]}
+        initialNodes={[UNIVERSAL_NODE, SAMPLE_NODES[1]]}
+        initialGateways={SAMPLE_GATEWAYS}
+        initialProbeResult={polyProbeHealthy}
       />
     );
-    expect(healthyProbeHtml).toContain("wg-probe-svg");
+    expect(healthyProbeHtml).not.toContain('id="wg-chain-probe-result"');
+    expect(healthyProbeHtml).toContain("wg-route-arrow-svg");
+    expect(healthyProbeHtml).toContain("wg-route-edge is-ok");
     expect(healthyProbeHtml).toContain("OK · 12 ms");
     expect(healthyProbeHtml).toContain("OK · 21 ms");
     expect(healthyProbeHtml).toContain("via nl-socks-gw");
+    expect(healthyProbeHtml).toContain("198.51.100.77:1080");
+    expect(healthyProbeHtml).toContain("198.51.100.20:8444");
 
     const polyProbeBroken: ChainProbeResultDTO = {
       chain_id: 22,
@@ -2995,20 +3031,23 @@ describe("M2 Sync: Universal Nodes, Gateways, Chains, Users/Subs & Inline Modal 
     };
 
     const brokenProbeHtml = renderToStaticMarkup(
-      <ChainProbeResultCard
-        result={polyProbeBroken}
-        chains={[polyChainDto]}
-        onClose={() => undefined}
+      <ChainsPage
+        api={stubApi}
+        initialChains={[polyChainDto]}
+        initialNodes={[UNIVERSAL_NODE, SAMPLE_NODES[1]]}
+        initialGateways={SAMPLE_GATEWAYS}
+        initialProbeResult={polyProbeBroken}
       />
     );
-    expect(brokenProbeHtml).toContain("is-fail");
-    expect(brokenProbeHtml).toContain("is-skipped-fail");
+    expect(brokenProbeHtml).not.toContain('id="wg-chain-probe-result"');
+    expect(brokenProbeHtml).toContain("wg-route-edge is-fail");
+    expect(brokenProbeHtml).toContain("wg-route-edge is-skipped is-skipped-fail");
     expect(brokenProbeHtml).toContain("dial tcp 198.51.100.77:1080: i/o timeout");
     expect(brokenProbeHtml).toContain("Skipped (upstream failed)");
-    expect(brokenProbeHtml).toContain("wg-probe-tooltip");
+    expect(brokenProbeHtml).toContain("wg-route-error-caption");
   });
 
-  it("fills empty Hop #1 on drop at index 0, flags invalid Hop #1->#2 gateway drags, and renders entry tile for 1-hop gateway egress probe", () => {
+  it("fills empty Hop #1 on drop at index 0, flags invalid Hop #1->#2 gateway drags, and renders inline egress arrow for 1-hop gateway probe", () => {
     const dropNodeAtZero = tryAddPaletteBlock(emptyChainForm(), "node", "2", 0);
     expect(dropNodeAtZero.ok).toBe(true);
     expect(dropNodeAtZero.form.hops).toHaveLength(1);
@@ -3062,8 +3101,12 @@ describe("M2 Sync: Universal Nodes, Gateways, Chains, Users/Subs & Inline Modal 
     };
 
     const oneHopProbeHtml = renderToStaticMarkup(
-      <ChainProbeResultCard
-        result={{
+      <ChainsPage
+        api={stubApi}
+        initialChains={[oneHopGatewayChain]}
+        initialNodes={[UNIVERSAL_NODE, SAMPLE_NODES[1]]}
+        initialGateways={SAMPLE_GATEWAYS}
+        initialProbeResult={{
           chain_id: 55,
           ok: true,
           hops: [],
@@ -3074,22 +3117,66 @@ describe("M2 Sync: Universal Nodes, Gateways, Chains, Users/Subs & Inline Modal 
             error: ""
           }
         }}
-        chains={[oneHopGatewayChain]}
-        onClose={() => undefined}
       />
     );
+    expect(oneHopProbeHtml).not.toContain('id="wg-chain-probe-result"');
     expect(oneHopProbeHtml).toContain("entry-node-1");
-    expect(oneHopProbeHtml).toContain("Egress");
+    expect(oneHopProbeHtml).toContain('data-probe-hop="egress"');
+    expect(oneHopProbeHtml).toContain("OK · 19 ms");
     expect(oneHopProbeHtml).toContain("198.51.100.55");
-    expect(oneHopProbeHtml.indexOf("entry-node-1")).toBeLessThan(
-      oneHopProbeHtml.indexOf("Egress")
-    );
     expect(oneHopProbeHtml.indexOf("entry-node-1")).toBeLessThan(
       oneHopProbeHtml.indexOf("198.51.100.55")
     );
+
+    // Failed 1-hop gateway egress probe renders the error once in the Egress cell (not duplicated in the Route footer)
+    const oneHopFailError = "dial tcp 198.51.100.91:1080: connection refused";
+    const oneHopFailedHtml = renderToStaticMarkup(
+      <ChainsPage
+        api={stubApi}
+        initialChains={[oneHopGatewayChain]}
+        initialNodes={[UNIVERSAL_NODE, SAMPLE_NODES[1]]}
+        initialGateways={SAMPLE_GATEWAYS}
+        initialProbeResult={{
+          chain_id: 55,
+          ok: false,
+          error: oneHopFailError,
+          hops: [],
+          gateway_probe: {
+            ok: false,
+            rtt_ms: 0,
+            egress_ip: "",
+            error: oneHopFailError
+          }
+        }}
+      />
+    );
+    expect(oneHopFailedHtml).toContain('data-probe-hop="egress"');
+    expect(oneHopFailedHtml).toContain('data-probe-state="fail"');
+    expect(oneHopFailedHtml).toContain('data-chain-probe-summary="fail"');
+    expect(oneHopFailedHtml.match(/class="wg-route-error-caption"/g)).toHaveLength(1);
+    expect(oneHopFailedHtml).toContain(`>${oneHopFailError}</div>`);
+    expect(oneHopFailedHtml).not.toContain(`<span>${oneHopFailError}</span>`);
+
+    // Top-level probe error still renders in footer when gateway_probe has no error
+    const topLevelOnlyHtml = renderToStaticMarkup(
+      <ChainsPage
+        api={stubApi}
+        initialChains={[oneHopGatewayChain]}
+        initialNodes={[UNIVERSAL_NODE, SAMPLE_NODES[1]]}
+        initialGateways={SAMPLE_GATEWAYS}
+        initialProbeResult={{
+          chain_id: 55,
+          ok: false,
+          error: "entry node offline",
+          hops: []
+        }}
+      />
+    );
+    expect(topLevelOnlyHtml.match(/class="wg-route-error-caption"/g)).toHaveLength(1);
+    expect(topLevelOnlyHtml).toContain("entry node offline");
   });
 
-  it("syncs UsersPage chains, X-Waygate-Sync-Warning banner, subStatus/subNote, optional #wg-sub-name, and inline modal error banners", () => {
+  it("syncs UsersPage chains, subStatus/subNote, optional #wg-sub-name, inline modal error banners, and omits static sync warning banner", () => {
     const subWithChains: SubscriptionDTO = {
       ...SAMPLE_SUBSCRIPTIONS[0],
       chain_ids: [10],
@@ -3112,12 +3199,9 @@ describe("M2 Sync: Universal Nodes, Gateways, Chains, Users/Subs & Inline Modal 
         initialViewMode="all-subscriptions"
         initialUserModalOpen={true}
         initialEditingSub={subWithChains}
-        initialSyncWarning="live user sync failed"
       />
     );
-    expect(usersHtml).toContain('id="wg-users-sync-warning"');
-    expect(usersHtml).toContain("wg-banner-warn");
-    expect(usersHtml).toContain("live user sync failed");
+    expect(usersHtml).not.toContain('id="wg-users-sync-warning"');
     expect(usersHtml).toContain("EU -&gt; NL");
     expect(usersHtml).toContain('id="wg-user-init-sub-status"');
     expect(usersHtml).toContain('id="wg-user-init-sub-note"');
@@ -3427,12 +3511,10 @@ describe("M2 Sync: Universal Nodes, Gateways, Chains, Users/Subs & Inline Modal 
           initialSubscriptions={subs}
           initialChains={[]}
           initialViewMode="all-subscriptions"
-          initialSyncWarning="node-2 offline"
         />
       </I18nProvider>
     );
-    expect(allSubsHtml).toContain("wg-users-sync-warning");
-    expect(allSubsHtml).toContain("node-2 offline");
+    expect(allSubsHtml).not.toContain("wg-users-sync-warning");
     expect(allSubsHtml).toContain("phone");
 
     const linksLoadingHtml = renderToStaticMarkup(

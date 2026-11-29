@@ -244,15 +244,15 @@ function useSecuritySessions(
   loadErrMsg: string,
   initialSessions?: SessionInfoDTO[]
 ) {
+  const toast = useToast();
   const [sessions, setSessions] = useState<SessionInfoDTO[]>(initialSessions ?? []);
   const [sessionsLoading, setSessionsLoading] = useState(initialSessions === undefined);
-  const [sessionsError, setSessionsError] = useState<string | null>(null);
   const sessionsReqRef = useRef(0);
 
   const loadSessions = useCallback(async () => {
     const reqId = ++sessionsReqRef.current;
     setSessionsLoading(true);
-    setSessionsError(null);
+    toast.dismiss("settings-sessions-load");
     try {
       const res = await api.listSessions();
       if (sessionsReqRef.current === reqId) {
@@ -260,14 +260,16 @@ function useSecuritySessions(
       }
     } catch (err) {
       if (sessionsReqRef.current === reqId) {
-        setSessionsError(err instanceof Error ? err.message : loadErrMsg);
+        toast.error(err instanceof Error ? err.message : loadErrMsg, {
+          id: "settings-sessions-load"
+        });
       }
     } finally {
       if (sessionsReqRef.current === reqId) {
         setSessionsLoading(false);
       }
     }
-  }, [api, loadErrMsg]);
+  }, [api, loadErrMsg, toast]);
 
   useEffect(() => {
     if (initialSessions !== undefined) {
@@ -279,11 +281,13 @@ function useSecuritySessions(
         const res = await api.listSessions();
         if (sessionsReqRef.current === reqId) {
           setSessions(res.items);
-          setSessionsError(null);
+          toast.dismiss("settings-sessions-load");
         }
       } catch (err) {
         if (sessionsReqRef.current === reqId) {
-          setSessionsError(err instanceof Error ? err.message : loadErrMsg);
+          toast.error(err instanceof Error ? err.message : loadErrMsg, {
+            id: "settings-sessions-load"
+          });
         }
       } finally {
         if (sessionsReqRef.current === reqId) {
@@ -294,14 +298,12 @@ function useSecuritySessions(
     return () => {
       sessionsReqRef.current += 1;
     };
-  }, [api, initialSessions, loadErrMsg]);
+  }, [api, initialSessions, loadErrMsg, toast]);
 
   return {
     sessions,
     setSessions,
     sessionsLoading,
-    sessionsError,
-    setSessionsError,
     loadSessions
   };
 }
@@ -394,8 +396,7 @@ function useTotpState(
 function usePasswordAndSessionActions(
   api: WaygateApiClient,
   admin: AdminDTO,
-  setSessions: (items: SessionInfoDTO[]) => void,
-  setSessionsError: (msg: string | null) => void
+  setSessions: (items: SessionInfoDTO[]) => void
 ) {
   const { t } = useI18n();
   const toast = useToast();
@@ -446,7 +447,6 @@ function usePasswordAndSessionActions(
 
   async function handleRevokeSession(sessionId: number) {
     setRevokingSessionId(sessionId);
-    setSessionsError(null);
     try {
       setSessions(await revokeSessionAndRefresh(api, sessionId));
       toast.success(t("settings.security.sessionRevokedNotice"));
@@ -461,7 +461,6 @@ function usePasswordAndSessionActions(
 
   async function handleRevokeOtherSessions() {
     setRevokingOthers(true);
-    setSessionsError(null);
     try {
       const result = await revokeOtherSessionsAndRefresh(api);
       setSessions(result.sessions);
@@ -518,12 +517,7 @@ export function SecuritySettingsPanel({
     initialSessions
   );
   const totp = useTotpState(api, admin, initialSetupData, onAdminUpdated, sess.loadSessions);
-  const actions = usePasswordAndSessionActions(
-    api,
-    admin,
-    sess.setSessions,
-    sess.setSessionsError
-  );
+  const actions = usePasswordAndSessionActions(api, admin, sess.setSessions);
 
   async function handleCopy(text: string, label: string) {
     const ok = await copyTextToClipboard(text);
@@ -536,7 +530,7 @@ export function SecuritySettingsPanel({
 
   return (
     <div className="wg-form">
-      <div className="wg-banner wg-banner-info">
+      <div className="wg-nested-panel wg-security-account-bar">
         <span>
           {t("settings.security.accountLabel")}: <strong>{admin.username}</strong>
         </span>
@@ -589,7 +583,6 @@ export function SecuritySettingsPanel({
       <ActiveSessionsCard
         sessions={sess.sessions}
         sessionsLoading={sess.sessionsLoading}
-        sessionsError={sess.sessionsError}
         revokingSessionId={actions.revokingSessionId}
         revokingOthers={actions.revokingOthers}
         busy={totp.busy}

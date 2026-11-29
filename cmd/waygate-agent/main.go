@@ -309,18 +309,23 @@ func buildServerFromConfig(cfg AgentConfig, errLog *log.Logger) (*agent.Server, 
 		return nil, nil, nil, err
 	}
 
+	grpcClient, err := agent.NewXrayGRPCClient(cfg.XrayGRPCAddr)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+
 	xrayMgr, err := agent.NewXrayManager(agent.XrayManagerConfig{
 		ConfigPath:     cfg.XrayConfigPath,
 		LastGoodPath:   cfg.XrayLastGoodPath,
 		AllowGroupRead: cfg.XrayGroupReadable,
 		Runner:         runner,
+		ReadinessCheck: func(ctx context.Context) error {
+			_, qerr := grpcClient.QueryUserTraffic(ctx, false)
+			return qerr
+		},
 	})
 	if err != nil {
-		return nil, nil, nil, err
-	}
-
-	grpcClient, err := agent.NewXrayGRPCClient(cfg.XrayGRPCAddr)
-	if err != nil {
+		_ = grpcClient.Close()
 		return nil, nil, nil, err
 	}
 

@@ -1474,12 +1474,11 @@ test.describe("Waygate Control Plane Chromium E2E", () => {
       await expect(chainRow).toContainText("Port 8445");
 
       await page.getByRole("button", { name: "Probe (chain-test)" }).click();
-      const probeCard = page.locator("#wg-chain-probe-result");
-      await expect(probeCard).toBeVisible();
-      await expect(probeCard).toContainText("Chain Probe Result: chain-test");
-      await expect(probeCard).toContainText("OK · 9 ms");
-      await expect(probeCard).not.toContainText("Skipped (wg0)");
-      await expect(probeCard).toContainText("10.250.0.43:8444");
+      await expect(page.locator("#wg-chain-probe-result")).toHaveCount(0);
+      await expect(chainRow.locator(".wg-route-edge.is-ok")).toHaveCount(1);
+      await expect(chainRow).toContainText("OK · 9 ms");
+      await expect(chainRow).not.toContainText("Skipped (wg0)");
+      await expect(chainRow).toContainText("10.250.0.43:8444");
       expect(
         peerA.requests.some((r) => {
           if (r.method !== "POST" || r.path !== "/agent/v1/probe/transit") {
@@ -1489,8 +1488,10 @@ test.describe("Waygate Control Plane Chromium E2E", () => {
           return body.target_ip === "10.250.0.43" && body.port === 8444 && body.mode === "tcp";
         })
       ).toBe(true);
-      await probeCard.getByRole("button", { name: "Close" }).click();
-      await expect(probeCard).toBeHidden();
+      await chainRow
+        .getByRole("button", { name: "Clear probe status for chain-test" })
+        .click();
+      await expect(chainRow.locator("[data-chain-probe-summary]")).toHaveCount(0);
 
       // Remove offline node hop-no-wg so cluster reconcile only targets live peers
       await page.locator("aside.wg-sidebar").getByRole("button", { name: "Nodes" }).click();
@@ -1524,9 +1525,10 @@ test.describe("Waygate Control Plane Chromium E2E", () => {
       ).toBe(true);
 
       await page.getByRole("button", { name: "Probe (chain-test)" }).click();
-      await expect(probeCard).toBeVisible();
-      await expect(probeCard).toContainText("OK · 9 ms");
-      await expect(probeCard).toContainText("203.0.113.43:8444");
+      await expect(page.locator("#wg-chain-probe-result")).toHaveCount(0);
+      await expect(chainRow.locator(".wg-route-edge.is-ok")).toHaveCount(1);
+      await expect(chainRow).toContainText("OK · 9 ms");
+      await expect(chainRow).toContainText("203.0.113.43:8444");
       expect(
         peerA.requests.some((r) => r.method === "POST" && r.path === "/agent/v1/probe/transit")
       ).toBe(true);
@@ -1701,13 +1703,14 @@ test.describe("Waygate Control Plane Chromium E2E", () => {
       await expect(modal).toBeHidden();
       await expect(page.getByText('User "syncwarnuser" created.')).toBeVisible();
 
-      const syncWarnBanner = page.locator("#wg-users-sync-warning");
-      await expect(syncWarnBanner).toBeVisible();
-      await expect(syncWarnBanner).toHaveClass(/wg-banner-warn/);
-      await expect(syncWarnBanner).toHaveAttribute("role", "status");
-      await expect(syncWarnBanner).toContainText("Live node sync warning:");
-      await syncWarnBanner.getByRole("button", { name: "Dismiss" }).click();
-      await expect(syncWarnBanner).toBeHidden();
+      await expect(page.locator("#wg-users-sync-warning")).toHaveCount(0);
+      const syncWarnToast = page
+        .locator(".wg-toast.wg-toast-warning")
+        .filter({ hasText: "Live node sync warning:" })
+        .last();
+      await expect(syncWarnToast).toBeVisible();
+      await syncWarnToast.getByRole("button", { name: "Close notification" }).click();
+      await expect(syncWarnToast).toBeHidden();
     } finally {
       await peer1.stop();
       await peer2.stop();
@@ -2338,7 +2341,7 @@ test.describe("Waygate Control Plane Chromium E2E", () => {
       await page.locator("#wg-chain-name").fill("poly-e2e");
       await page.locator("#wg-chain-entry-port").fill("9445");
 
-      // Instant guard: clicking Gateway before entry node triggers warning toast + inline hint
+      // Instant guard: clicking Gateway before entry node triggers warning toast (no duplicated inline banner)
       const gw1Btn = modal
         .locator(".wg-puzzle-chip.is-gateway")
         .filter({ hasText: "gw-mid-1" })
@@ -2347,7 +2350,7 @@ test.describe("Waygate Control Plane Chromium E2E", () => {
       await expect(
         page.locator(".wg-toast.wg-toast-warning").filter({ hasText: "Hop #1 (entry)" }).last()
       ).toBeVisible();
-      await expect(modal.locator("#wg-chain-builder-hint")).toContainText("Hop #1 (entry)");
+      await expect(modal.locator("#wg-chain-builder-hint")).toHaveCount(0);
 
       // Build pzl-entry -> gw-mid-1 -> gw-mid-2 -> pzl-exit via palette clicks
       const entryBtn = modal
@@ -2442,16 +2445,15 @@ test.describe("Waygate Control Plane Chromium E2E", () => {
       await expect(chainRow).toContainText("gw-mid-2");
       await expect(chainRow).toContainText("pzl-exit");
 
-      // Healthy probe: verifies animated SVG edges + dialer_chain_json sent to mock agent
+      // Healthy probe: verifies inline animated SVG edges inside chainRow + dialer_chain_json sent to mock agent
       await page.getByRole("button", { name: "Probe (poly-e2e)" }).click();
-      const probeCard = page.locator("#wg-chain-probe-result");
-      await expect(probeCard).toBeVisible();
-      await expect(probeCard.locator("svg.wg-probe-svg")).toHaveCount(3);
-      await expect(probeCard.locator(".wg-probe-edge.is-ok")).toHaveCount(3);
-      await expect(probeCard).toContainText("OK · 11 ms");
-      await expect(probeCard).toContainText("OK · 17 ms");
-      await expect(probeCard).toContainText("OK · 23 ms");
-      await expect(probeCard).toContainText("via gw-mid-2");
+      await expect(page.locator("#wg-chain-probe-result")).toHaveCount(0);
+      await expect(chainRow.locator("svg.wg-route-arrow-svg")).toHaveCount(3);
+      await expect(chainRow.locator(".wg-route-edge.is-ok")).toHaveCount(3);
+      await expect(chainRow).toContainText("OK · 11 ms");
+      await expect(chainRow).toContainText("OK · 17 ms");
+      await expect(chainRow).toContainText("OK · 23 ms");
+      await expect(chainRow).toContainText("via gw-mid-2");
 
       expect(
         peerEntry.requests.some(
@@ -2474,20 +2476,21 @@ test.describe("Waygate Control Plane Chromium E2E", () => {
         )
       ).toBe(true);
 
-      // Broken mid-chain gateway probe: red failing link + inline error + skipped downstream
+      // Broken mid-chain gateway probe: red failing link + inline error caption + skipped downstream
       failGw1 = true;
       await page.getByRole("button", { name: "Probe (poly-e2e)" }).click();
-      await expect(probeCard.locator(".wg-probe-edge.is-fail")).toHaveCount(1);
-      await expect(probeCard.locator(".wg-probe-edge.is-skipped-fail")).toHaveCount(2);
-      await expect(probeCard).toContainText("dial tcp 198.51.100.91:1080: connection refused");
-      await expect(probeCard).toContainText("Skipped (upstream failed)");
+      await expect(page.locator("#wg-chain-probe-result")).toHaveCount(0);
+      await expect(chainRow.locator(".wg-route-edge.is-fail")).toHaveCount(1);
+      await expect(chainRow.locator(".wg-route-edge.is-skipped-fail")).toHaveCount(2);
+      await expect(chainRow).toContainText("dial tcp 198.51.100.91:1080: connection refused");
+      await expect(chainRow).toContainText("Skipped (upstream failed)");
 
-      // Responsive overflow check with animated probe diagram open
-      await assertNoHorizontalOverflow(page, "Animated Probe desktop 1440x900");
+      // Responsive overflow check with inline probe status active
+      await assertNoHorizontalOverflow(page, "Inline Chain Probe desktop 1440x900");
       await page.setViewportSize({ width: 768, height: 1024 });
-      await assertNoHorizontalOverflow(page, "Animated Probe tablet 768x1024");
+      await assertNoHorizontalOverflow(page, "Inline Chain Probe tablet 768x1024");
       await page.setViewportSize({ width: 375, height: 812 });
-      await assertNoHorizontalOverflow(page, "Animated Probe mobile 375x812");
+      await assertNoHorizontalOverflow(page, "Inline Chain Probe mobile 375x812");
       await page.setViewportSize({ width: 1440, height: 900 });
 
       // Edit to single mid-chain gateway (Node -> Gw1 -> Node) and verify dialer_outbound_json
@@ -2503,7 +2506,7 @@ test.describe("Waygate Control Plane Chromium E2E", () => {
         (r) => r.method === "POST" && r.path === "/agent/v1/probe/transit"
       ).length;
       await page.getByRole("button", { name: "Probe (poly-e2e)" }).click();
-      await expect(probeCard.locator(".wg-probe-edge.is-ok")).toHaveCount(2);
+      await expect(chainRow.locator(".wg-route-edge.is-ok")).toHaveCount(2);
       const transitReqs = peerEntry.requests.filter(
         (r) => r.method === "POST" && r.path === "/agent/v1/probe/transit"
       );

@@ -7,6 +7,7 @@ import type {
   NodeHostInfoDTO,
   TimeseriesRange
 } from "../api/types";
+import { useToast } from "../components/toastContext";
 import { useI18n } from "../i18n";
 import { formatHostInfoError } from "./nodeDetailHelpers";
 
@@ -17,7 +18,6 @@ export interface UseNodeDetailDataParams {
   initialHostInfo?: NodeHostInfoDTO | null;
   initialHostInfoError?: string | null;
   initialTimeseries?: MetricsTimeseriesDTO | null;
-  initialChartsError?: string | null;
 }
 
 export function useHostInfoState(
@@ -26,18 +26,20 @@ export function useHostInfoState(
   initialHostInfoError?: string | null
 ) {
   const { t } = useI18n();
+  const toast = useToast();
   const seqRef = useRef(0);
   const [hostInfo, setHostInfo] = useState<NodeHostInfoDTO | null>(initialHostInfo ?? null);
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<{ offline: boolean; message: string } | null>(
-    initialHostInfoError ? { offline: true, message: initialHostInfoError } : null
+  const [offlineMessage, setOfflineMessage] = useState<string | null>(
+    initialHostInfoError ?? null
   );
 
   const fetchHostInfo = useCallback(
     async (nodeId: number) => {
       const seq = ++seqRef.current;
       setLoading(true);
-      setError(null);
+      setOfflineMessage(null);
+      toast.dismiss("node-detail-hostinfo");
       try {
         const res = await api.getNodeHostInfo(nodeId);
         if (seqRef.current === seq) {
@@ -45,7 +47,12 @@ export function useHostInfoState(
         }
       } catch (err) {
         if (seqRef.current === seq) {
-          setError(formatHostInfoError(err, t));
+          const formatted = formatHostInfoError(err, t);
+          if (formatted.offline) {
+            setOfflineMessage(formatted.message);
+          } else {
+            toast.error(formatted.message, { id: "node-detail-hostinfo" });
+          }
         }
       } finally {
         if (seqRef.current === seq) {
@@ -53,7 +60,7 @@ export function useHostInfoState(
         }
       }
     },
-    [api, t]
+    [api, t, toast]
   );
 
   const invalidate = useCallback(() => {
@@ -61,8 +68,8 @@ export function useHostInfoState(
   }, []);
 
   return useMemo(
-    () => ({ hostInfo, loading, error, fetchHostInfo, invalidate }),
-    [hostInfo, loading, error, fetchHostInfo, invalidate]
+    () => ({ hostInfo, loading, offlineMessage, fetchHostInfo, invalidate }),
+    [hostInfo, loading, offlineMessage, fetchHostInfo, invalidate]
   );
 }
 
@@ -71,16 +78,16 @@ export function useNodeCardDetailState(
   initialDetail?: NodeDetailDTO | null
 ) {
   const { t } = useI18n();
+  const toast = useToast();
   const seqRef = useRef(0);
   const [detail, setDetail] = useState<NodeDetailDTO | null>(initialDetail ?? null);
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
 
   const fetchDetail = useCallback(
     async (nodeId: number) => {
       const seq = ++seqRef.current;
       setLoading(true);
-      setError(null);
+      toast.dismiss("node-detail-load");
       try {
         const res = await api.getNodeDetail(nodeId);
         if (seqRef.current === seq) {
@@ -88,7 +95,9 @@ export function useNodeCardDetailState(
         }
       } catch (err) {
         if (seqRef.current === seq) {
-          setError(err instanceof Error ? err.message : t("nodes.detail.detailLoadError"));
+          toast.error(err instanceof Error ? err.message : t("nodes.detail.detailLoadError"), {
+            id: "node-detail-load"
+          });
         }
       } finally {
         if (seqRef.current === seq) {
@@ -96,7 +105,7 @@ export function useNodeCardDetailState(
         }
       }
     },
-    [api, t]
+    [api, t, toast]
   );
 
   const invalidate = useCallback(() => {
@@ -104,29 +113,29 @@ export function useNodeCardDetailState(
   }, []);
 
   return useMemo(
-    () => ({ detail, loading, error, fetchDetail, invalidate }),
-    [detail, loading, error, fetchDetail, invalidate]
+    () => ({ detail, loading, fetchDetail, invalidate }),
+    [detail, loading, fetchDetail, invalidate]
   );
 }
 
 export function useNodeChartsState(
   api: WaygateApiClient,
-  initialTimeseries?: MetricsTimeseriesDTO | null,
-  initialChartsError?: string | null
+  initialTimeseries?: MetricsTimeseriesDTO | null
 ) {
+  const { t } = useI18n();
+  const toast = useToast();
   const seqRef = useRef(0);
   const [range, setRange] = useState<TimeseriesRange>("1h");
   const [timeseries, setTimeseries] = useState<MetricsTimeseriesDTO | null>(
     initialTimeseries ?? null
   );
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(initialChartsError ?? null);
 
   const fetchTimeseries = useCallback(
     async (nodeId: number, nextRange: TimeseriesRange) => {
       const seq = ++seqRef.current;
       setLoading(true);
-      setError(null);
+      toast.dismiss("node-detail-charts");
       try {
         const res = await api.getMetricsTimeseries(nodeId, nextRange);
         if (seqRef.current === seq) {
@@ -134,7 +143,10 @@ export function useNodeChartsState(
         }
       } catch (err) {
         if (seqRef.current === seq) {
-          setError(err instanceof Error ? err.message : String(err));
+          const rawErr = err instanceof Error ? err.message : String(err);
+          toast.warning(t("nodes.detail.chartsError", { error: rawErr }), {
+            id: "node-detail-charts"
+          });
         }
       } finally {
         if (seqRef.current === seq) {
@@ -142,7 +154,7 @@ export function useNodeChartsState(
         }
       }
     },
-    [api]
+    [api, t, toast]
   );
 
   const invalidate = useCallback(() => {
@@ -150,8 +162,8 @@ export function useNodeChartsState(
   }, []);
 
   return useMemo(
-    () => ({ range, setRange, timeseries, loading, error, fetchTimeseries, invalidate }),
-    [range, timeseries, loading, error, fetchTimeseries, invalidate]
+    () => ({ range, setRange, timeseries, loading, fetchTimeseries, invalidate }),
+    [range, timeseries, loading, fetchTimeseries, invalidate]
   );
 }
 
@@ -162,12 +174,11 @@ export function useNodeDetailData(params: UseNodeDetailDataParams) {
     initialDetail,
     initialHostInfo,
     initialHostInfoError,
-    initialTimeseries,
-    initialChartsError
+    initialTimeseries
   } = params;
   const host = useHostInfoState(api, initialHostInfo, initialHostInfoError);
   const card = useNodeCardDetailState(api, initialDetail);
-  const charts = useNodeChartsState(api, initialTimeseries, initialChartsError);
+  const charts = useNodeChartsState(api, initialTimeseries);
 
   const { fetchHostInfo, invalidate: invalidateHostInfo } = host;
   const { fetchDetail, invalidate: invalidateDetail } = card;
@@ -189,8 +200,7 @@ export function useNodeDetailData(params: UseNodeDetailDataParams) {
     initialDetail !== undefined ||
     initialHostInfo !== undefined ||
     initialHostInfoError != null ||
-    initialTimeseries !== undefined ||
-    initialChartsError != null;
+    initialTimeseries !== undefined;
 
   useEffect(() => {
     if (nodeId === null || hasInjected) {
@@ -221,15 +231,13 @@ export function useNodeDetailData(params: UseNodeDetailDataParams) {
   return {
     detail: card.detail,
     detailLoading: card.loading,
-    detailError: card.error,
     hostInfo: host.hostInfo,
     hostInfoLoading: host.loading,
-    hostInfoError: host.error,
+    hostInfoOfflineMessage: host.offlineMessage,
     range: charts.range,
     setRange: charts.setRange,
     timeseries: charts.timeseries,
     chartsLoading: charts.loading,
-    chartsError: charts.error,
     fetchDetail,
     fetchHostInfo,
     fetchTimeseries,

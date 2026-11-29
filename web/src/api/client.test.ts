@@ -1124,4 +1124,61 @@ describe("WaygateApiClient", () => {
       "https://panel.example.com/api/v1/events/stream"
     );
   });
+
+  it("stacks registerSyncWarningHandler safely across unmounts and forwards updateNode sync warnings", async () => {
+    const { fetchImpl } = createMockFetch((call) => {
+      if (call.url === "/api/v1/nodes/3" && call.method === "PATCH") {
+        return {
+          status: 200,
+          body: { id: 3, name: "edge-1" },
+          headers: { "X-Waygate-Sync-Warning": "node config sync failed" }
+        };
+      }
+      return { status: 404, body: { error: "not found" } };
+    });
+
+    const fallbackWarnings: string[] = [];
+    const globalWarnings: string[] = [];
+    const pageWarnings: string[] = [];
+    const perCallWarnings: string[] = [];
+
+    const client = new WaygateApiClient({ fetchImpl });
+    client.setSyncWarningHandler((w) => fallbackWarnings.push(w));
+
+    const unregisterGlobal = client.registerSyncWarningHandler((w) => globalWarnings.push(w));
+    const unregisterPage = client.registerSyncWarningHandler((w) => pageWarnings.push(w));
+
+    // Top-most registered handler receives warning once alongside per-call callback
+    await client.updateNode(
+      3,
+      { client_transport: "vision" },
+      { onSyncWarning: (w) => perCallWarnings.push(w) }
+    );
+    expect(perCallWarnings).toEqual(["node config sync failed"]);
+    expect(pageWarnings).toEqual(["node config sync failed"]);
+    expect(globalWarnings).toEqual([]);
+    expect(fallbackWarnings).toEqual([]);
+
+    // Unmounting page restores global handler without wiping it out
+    unregisterPage();
+    await client.updateNode(3, { client_transport: "xhttp" });
+    expect(globalWarnings).toEqual(["node config sync failed"]);
+    expect(pageWarnings).toHaveLength(1);
+    expect(fallbackWarnings).toEqual([]);
+
+    // Out-of-order unregister removes only the targeted handler
+    const nextPageWarnings: string[] = [];
+    const unregisterNextPage = client.registerSyncWarningHandler((w) =>
+      nextPageWarnings.push(w)
+    );
+    unregisterGlobal();
+    await client.updateNode(3, { direct_port: 8443 });
+    expect(nextPageWarnings).toEqual(["node config sync failed"]);
+    expect(globalWarnings).toHaveLength(1);
+
+    // Unregistering all stacked handlers falls back to setSyncWarningHandler
+    unregisterNextPage();
+    await client.updateNode(3, { direct_port: 443 });
+    expect(fallbackWarnings).toEqual(["node config sync failed"]);
+  });
 });

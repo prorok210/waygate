@@ -8,6 +8,7 @@ import type {
   ChainHopProbeResultDTO,
   ChainHopTransitFamily,
   ChainPatchInput,
+  ChainProbeResultDTO,
   NodeDTO
 } from "../api/types";
 import type { I18nKey, TranslateFn } from "../i18n";
@@ -160,6 +161,50 @@ export function missingTransitIpField(
     case "wg0":
       return node.wg_ip.trim() ? null : "wg_ip";
   }
+}
+
+export function missingSenderIpv6NodeName(
+  hops: ChainHopFormItem[],
+  idx: number,
+  nodes: NodeDTO[]
+): string | null {
+  const hop = hops[idx];
+  if (idx <= 0 || !hop || hop.kind !== "node" || hop.transit_family !== "ipv6") {
+    return null;
+  }
+  const prevHop = hops[idx - 1];
+  if (!prevHop || prevHop.kind !== "node" || !prevHop.node_id.trim()) {
+    return null;
+  }
+  const prevNode = nodes.find((n) => String(n.id) === prevHop.node_id);
+  if (!prevNode || prevNode.public_ipv6.trim()) {
+    return null;
+  }
+  return prevNode.name;
+}
+
+export function getHopPillProbeClass(
+  hopIndex: number,
+  probing: boolean,
+  probeResult?: ChainProbeResultDTO,
+  hopProbe?: ChainHopProbeResultDTO
+): string {
+  if (probing) {
+    return "is-probing";
+  }
+  if (!probeResult) {
+    return "";
+  }
+  if (hopIndex === 0) {
+    return probeResult.ok ? "is-ok" : "";
+  }
+  if (!hopProbe) {
+    return "";
+  }
+  if (hopProbe.skipped) {
+    return "is-skipped";
+  }
+  return hopProbe.ok ? "is-ok" : "is-fail";
 }
 
 export function getUsedNodeIds(hops: ChainHopFormItem[]): Set<string> {

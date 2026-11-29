@@ -364,12 +364,12 @@ func validateActiveChain(c ChainConfig, nodesByID map[int64]validatedNode, requi
 
 	seenNodes := make(map[int64]struct{}, len(hops))
 	seenGateways := make(map[int64]int, len(hops))
+	var prevHop *ChainHopConfig
 	for i := range hops {
-		prevKind := ""
 		if i > 0 {
-			prevKind = hops[i-1].Kind
+			prevHop = &hops[i-1]
 		}
-		if err := validateChainHopEntry(c.ID, i, len(hops), prevKind, &hops[i], seenNodes, seenGateways, nodesByID, requireGatewayOutbound); err != nil {
+		if err := validateChainHopEntry(c.ID, i, len(hops), prevHop, &hops[i], seenNodes, seenGateways, nodesByID, requireGatewayOutbound); err != nil {
 			return validatedChain{}, err
 		}
 	}
@@ -417,7 +417,7 @@ func normalizeChainHopKind(kind string) (string, error) {
 func validateChainHopEntry(
 	chainID int64,
 	idx, totalHops int,
-	prevKind string,
+	prevHop *ChainHopConfig,
 	h *ChainHopConfig,
 	seenNodes map[int64]struct{},
 	seenGateways map[int64]int,
@@ -439,7 +439,7 @@ func validateChainHopEntry(
 	if h.Kind == ChainHopKindGateway {
 		return validateChainGatewayHop(chainID, h, seenGateways, requireGatewayOutbound)
 	}
-	return validateChainNodeHop(chainID, prevKind, h, seenNodes, nodesByID)
+	return validateChainNodeHop(chainID, prevHop, h, seenNodes, nodesByID)
 }
 
 func validateChainGatewayHop(
@@ -478,7 +478,7 @@ func validateChainGatewayHop(
 
 func validateChainNodeHop(
 	chainID int64,
-	prevKind string,
+	prevHop *ChainHopConfig,
 	h *ChainHopConfig,
 	seenNodes map[int64]struct{},
 	nodesByID map[int64]validatedNode,
@@ -520,10 +520,27 @@ func validateChainNodeHop(
 		}
 		return nil
 	}
-	if prevKind == ChainHopKindGateway && h.TransitFamily == TransitFamilyWG0 {
-		return fmt.Errorf("xray: chain %d hop %d cannot use wg0 transit immediately after a gateway hop", chainID, h.HopOrder)
+	return validateChainNodeHopTransit(chainID, prevHop, *h, vn.cfg, nodesByID)
+}
+
+func validateChainNodeHopTransit(
+	chainID int64,
+	prevHop *ChainHopConfig,
+	h ChainHopConfig,
+	hopNode NodeConfig,
+	nodesByID map[int64]validatedNode,
+) error {
+	var prevNode *NodeConfig
+	if prevHop != nil {
+		if prevHop.Kind == ChainHopKindGateway && h.TransitFamily == TransitFamilyWG0 {
+			return fmt.Errorf("xray: chain %d hop %d cannot use wg0 transit immediately after a gateway hop", chainID, h.HopOrder)
+		}
+		if prevHop.Kind == ChainHopKindNode {
+			prevCfg := nodesByID[prevHop.NodeID].cfg
+			prevNode = &prevCfg
+		}
 	}
-	return validateChainTransitHop(*h, vn.cfg, chainID)
+	return validateChainTransitHop(h, prevNode, hopNode, chainID)
 }
 
 func normalizeChainTransitFamily(family string) (string, error) {
@@ -539,7 +556,7 @@ func normalizeChainTransitFamily(family string) (string, error) {
 	}
 }
 
-func validateChainTransitHop(h ChainHopConfig, hopNode NodeConfig, chainID int64) error {
+func validateChainTransitHop(h ChainHopConfig, prevNode *NodeConfig, hopNode NodeConfig, chainID int64) error {
 	if strings.TrimSpace(h.TransitUUID) == "" || strings.TrimSpace(h.TransitUUID) != h.TransitUUID || containsAnyControl(h.TransitUUID) {
 		return fmt.Errorf("xray: chain %d hop %d missing valid transit_uuid", chainID, h.HopOrder)
 	}
@@ -551,6 +568,9 @@ func validateChainTransitHop(h ChainHopConfig, hopNode NodeConfig, chainID int64
 	case TransitFamilyIPv6:
 		if hopNode.PublicIPv6 == "" {
 			return fmt.Errorf("xray: chain %d hop %d requires public_ipv6 on node %q for ipv6 transit", chainID, h.HopOrder, hopNode.Name)
+		}
+		if prevNode != nil && strings.TrimSpace(prevNode.PublicIPv6) == "" {
+			return fmt.Errorf("xray: chain %d hop %d requires public_ipv6 on preceding node %q for ipv6 transit", chainID, h.HopOrder, prevNode.Name)
 		}
 	case TransitFamilyWG0:
 		if hopNode.WGIP == "" {
@@ -1078,36 +1098,26 @@ func (b *graphNodeBuilder) appendTransitSections(realityDest string, transitPort
 		})
 	}
 
-	var transitTags []string
-	switch {
-	case needV4 && needV6:
-		b.inbounds = append(b.inbounds, buildVLESSInbound(
-			"transit", "::", transitPort, transitClients, ClientTransportXHTTP,
-			realityDest, b.vn.cfg.RealitySNI, b.vn.cfg.RealityPrivateKey, b.vn.cfg.RealityShortID,
-			td.xhttpMode, td.xhttpPath, td.xPadding, nil,
-		))
-		transitTags = append(transitTags, "transit")
-	case needV4:
-		b.inbounds = append(b.inbounds, buildVLESSInbound(
-			"transit-v4", "0.0.0.0", transitPort, transitClients, ClientTransportXHTTP,
-			realityDest, b.vn.cfg.RealitySNI, b.vn.cfg.RealityPrivateKey, b.vn.cfg.RealityShortID,
-			td.xhttpMode, td.xhttpPath, td.xPadding, nil,
-		))
-		transitTags = append(transitTags, "transit-v4")
-	case needV6:
-		b.inbounds = append(b.inbounds, buildVLESSInbound(
-			"transit-v6", "::", transitPort, transitClients, ClientTransportXHTTP,
-			realityDest, b.vn.cfg.RealitySNI, b.vn.cfg.RealityPrivateKey, b.vn.cfg.RealityShortID,
-			td.xhttpMode, td.xhttpPath, td.xPadding, &SockoptSettings{V6Only: true},
-		))
-		transitTags = append(transitTags, "transit-v6")
+	specs, err := resolveTransitListeners(b.vn.cfg, transitPort, needV4, needV6, needWG0)
+	if err != nil {
+		return err
 	}
-	if needWG0 {
-		b.inbounds = append(b.inbounds, buildWG0TransitInbound(
-			"transit-wg", b.vn.cfg.WGIP, transitPort, transitClients,
-			td.xhttpMode, td.xhttpPath, td.xPadding,
-		))
-		transitTags = append(transitTags, "transit-wg")
+
+	transitTags := make([]string, 0, len(specs))
+	for _, spec := range specs {
+		if spec.isWG0 {
+			b.inbounds = append(b.inbounds, buildWG0TransitInbound(
+				spec.tag, spec.listen, spec.port, transitClients,
+				td.xhttpMode, td.xhttpPath, td.xPadding,
+			))
+		} else {
+			b.inbounds = append(b.inbounds, buildVLESSInbound(
+				spec.tag, spec.listen, spec.port, transitClients, ClientTransportXHTTP,
+				realityDest, b.vn.cfg.RealitySNI, b.vn.cfg.RealityPrivateKey, b.vn.cfg.RealityShortID,
+				td.xhttpMode, td.xhttpPath, td.xPadding, spec.sockopt,
+			))
+		}
+		transitTags = append(transitTags, spec.tag)
 	}
 
 	for _, edge := range b.transitEdges {
@@ -1257,6 +1267,201 @@ func inspectTransitFamilies(edges []transitEdge) (needV4, needV6, needWG0 bool) 
 		}
 	}
 	return needV4, needV6, needWG0
+}
+
+type transitListenerSpec struct {
+	tag     string
+	listen  string
+	port    int
+	sockopt *SockoptSettings
+	isWG0   bool
+}
+
+func resolveTransitListeners(node NodeConfig, transitPort int, needV4, needV6, needWG0 bool) ([]transitListenerSpec, error) {
+	if !needWG0 {
+		specs := resolvePublicOnlyTransitListeners(transitPort, needV4, needV6)
+		if err := validateTransitListenersNoCollision(node.Name, specs); err != nil {
+			return nil, err
+		}
+		return specs, nil
+	}
+
+	wgAddr, err := netip.ParseAddr(strings.TrimSpace(node.WGIP))
+	if err != nil || !wgAddr.IsValid() {
+		return nil, fmt.Errorf("xray: node %q requires valid wg_ip for wg0 transit", node.Name)
+	}
+	wgAddr = wgAddr.Unmap()
+
+	specs, err := resolveMixedTransitListeners(node, transitPort, needV4, needV6, wgAddr)
+	if err != nil {
+		return nil, err
+	}
+	if err := validateTransitListenersNoCollision(node.Name, specs); err != nil {
+		return nil, err
+	}
+	return specs, nil
+}
+
+func resolvePublicOnlyTransitListeners(transitPort int, needV4, needV6 bool) []transitListenerSpec {
+	switch {
+	case needV4 && needV6:
+		return []transitListenerSpec{{tag: "transit", listen: "::", port: transitPort}}
+	case needV4:
+		return []transitListenerSpec{{tag: "transit-v4", listen: "0.0.0.0", port: transitPort}}
+	case needV6:
+		return []transitListenerSpec{{tag: "transit-v6", listen: "::", port: transitPort, sockopt: &SockoptSettings{V6Only: true}}}
+	default:
+		return nil
+	}
+}
+
+func resolveMixedTransitListeners(node NodeConfig, transitPort int, needV4, needV6 bool, wgAddr netip.Addr) ([]transitListenerSpec, error) {
+	var specs []transitListenerSpec
+	if needV4 {
+		v4Listen := "0.0.0.0"
+		if wgAddr.Is4() {
+			v4Listen = strings.TrimSpace(node.PublicIPv4)
+			if v4Listen == "" {
+				return nil, fmt.Errorf("xray: node %q requires public_ipv4 to coexist with IPv4 wg0 transit on port %d", node.Name, transitPort)
+			}
+		}
+		specs = append(specs, transitListenerSpec{tag: "transit-v4", listen: v4Listen, port: transitPort})
+	}
+	if needV6 {
+		v6Listen := "::"
+		if wgAddr.Is6() {
+			v6Listen = strings.TrimSpace(node.PublicIPv6)
+			if v6Listen == "" {
+				return nil, fmt.Errorf("xray: node %q requires public_ipv6 to coexist with IPv6 wg0 transit on port %d", node.Name, transitPort)
+			}
+		}
+		specs = append(specs, transitListenerSpec{
+			tag:     "transit-v6",
+			listen:  v6Listen,
+			port:    transitPort,
+			sockopt: &SockoptSettings{V6Only: true},
+		})
+	}
+	var wgSockopt *SockoptSettings
+	if wgAddr.Is6() {
+		wgSockopt = &SockoptSettings{V6Only: true}
+	}
+	specs = append(specs, transitListenerSpec{
+		tag:     "transit-wg",
+		listen:  strings.TrimSpace(node.WGIP),
+		port:    transitPort,
+		sockopt: wgSockopt,
+		isWG0:   true,
+	})
+	return specs, nil
+}
+
+type transitPortBindState struct {
+	wildcardV4Tag   string
+	wildcardV6Tag   string
+	firstSpecV4Tag  string
+	firstSpecV4Addr netip.Addr
+	firstSpecV6Tag  string
+	firstSpecV6Addr netip.Addr
+	specificV4      map[netip.Addr]string
+	specificV6      map[netip.Addr]string
+}
+
+func (s *transitPortBindState) bindV4Wildcard(nodeName string, port int, tag string) error {
+	if s.wildcardV4Tag != "" {
+		return fmt.Errorf("xray: node %q transit port %d IPv4 wildcard collision between %s and %s", nodeName, port, s.wildcardV4Tag, tag)
+	}
+	if s.firstSpecV4Tag != "" {
+		return fmt.Errorf("xray: node %q transit port %d IPv4 collision between %s (%s) and wildcard %s", nodeName, port, s.firstSpecV4Tag, s.firstSpecV4Addr, tag)
+	}
+	s.wildcardV4Tag = tag
+	return nil
+}
+
+func (s *transitPortBindState) bindV4Specific(nodeName string, port int, addr netip.Addr, tag string) error {
+	if s.wildcardV4Tag != "" {
+		return fmt.Errorf("xray: node %q transit port %d IPv4 collision between wildcard %s and %s (%s)", nodeName, port, s.wildcardV4Tag, tag, addr)
+	}
+	if existingTag, dup := s.specificV4[addr]; dup {
+		return fmt.Errorf("xray: node %q transit port %d duplicate IPv4 listen address %s between %s and %s", nodeName, port, addr, existingTag, tag)
+	}
+	if s.specificV4 == nil {
+		s.specificV4 = make(map[netip.Addr]string)
+	}
+	if s.firstSpecV4Tag == "" {
+		s.firstSpecV4Tag = tag
+		s.firstSpecV4Addr = addr
+	}
+	s.specificV4[addr] = tag
+	return nil
+}
+
+func (s *transitPortBindState) bindV6Wildcard(nodeName string, port int, tag string) error {
+	if s.wildcardV6Tag != "" {
+		return fmt.Errorf("xray: node %q transit port %d IPv6 wildcard collision between %s and %s", nodeName, port, s.wildcardV6Tag, tag)
+	}
+	if s.firstSpecV6Tag != "" {
+		return fmt.Errorf("xray: node %q transit port %d IPv6 collision between %s (%s) and wildcard %s", nodeName, port, s.firstSpecV6Tag, s.firstSpecV6Addr, tag)
+	}
+	s.wildcardV6Tag = tag
+	return nil
+}
+
+func (s *transitPortBindState) bindV6Specific(nodeName string, port int, addr netip.Addr, tag string) error {
+	if s.wildcardV6Tag != "" {
+		return fmt.Errorf("xray: node %q transit port %d IPv6 collision between wildcard %s and %s (%s)", nodeName, port, s.wildcardV6Tag, tag, addr)
+	}
+	if existingTag, dup := s.specificV6[addr]; dup {
+		return fmt.Errorf("xray: node %q transit port %d duplicate IPv6 listen address %s between %s and %s", nodeName, port, addr, existingTag, tag)
+	}
+	if s.specificV6 == nil {
+		s.specificV6 = make(map[netip.Addr]string)
+	}
+	if s.firstSpecV6Tag == "" {
+		s.firstSpecV6Tag = tag
+		s.firstSpecV6Addr = addr
+	}
+	s.specificV6[addr] = tag
+	return nil
+}
+
+func validateTransitListenersNoCollision(nodeName string, specs []transitListenerSpec) error {
+	byPort := make(map[int]*transitPortBindState)
+	for _, spec := range specs {
+		addr, err := netip.ParseAddr(strings.TrimSpace(spec.listen))
+		if err != nil || !addr.IsValid() {
+			return fmt.Errorf("xray: node %q transit listener %s has invalid listen address %q", nodeName, spec.tag, spec.listen)
+		}
+		addr = addr.Unmap()
+		state := byPort[spec.port]
+		if state == nil {
+			state = &transitPortBindState{}
+			byPort[spec.port] = state
+		}
+		if err := recordTransitBind(state, nodeName, spec, addr); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func recordTransitBind(state *transitPortBindState, nodeName string, spec transitListenerSpec, addr netip.Addr) error {
+	v6Only := spec.sockopt != nil && spec.sockopt.V6Only
+	if addr.Is4() {
+		if addr.IsUnspecified() {
+			return state.bindV4Wildcard(nodeName, spec.port, spec.tag)
+		}
+		return state.bindV4Specific(nodeName, spec.port, addr, spec.tag)
+	}
+	if addr.IsUnspecified() {
+		if !v6Only {
+			if err := state.bindV4Wildcard(nodeName, spec.port, spec.tag); err != nil {
+				return err
+			}
+		}
+		return state.bindV6Wildcard(nodeName, spec.port, spec.tag)
+	}
+	return state.bindV6Specific(nodeName, spec.port, addr, spec.tag)
 }
 
 func buildWG0TransitInbound(

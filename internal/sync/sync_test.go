@@ -4292,7 +4292,7 @@ func TestClusterSyncerMock_ReconcileClusterOrderingAndFailClosed(t *testing.T) {
 			Clock:         clock,
 		})
 		require.NoError(t, err)
-		syncer.recordAppliedConfigWithChains(exitNode.ID, exitNode.AgentAddr, "prevfull", "prevstruct", "")
+		syncer.recordAppliedConfigWithChains(exitNode.ID, exitNode.AgentAddr, "prevfull", "prevstruct", "", "")
 
 		err = syncer.ReconcileCluster(ctx)
 		require.ErrorIs(t, err, ErrConfigApplyFailed)
@@ -4967,4 +4967,133 @@ func TestClusterSyncerGetNodeHostInfoDoesNotBlockOnSyncMu(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("timed out waiting for SyncNode to finish")
 	}
+}
+
+func TestClientTransportFlipRestartNodeAndSyncUsersLiveApplyFullConfig(t *testing.T) {
+	ctx := context.Background()
+	st := openTestStore(t)
+	box := testCryptoBox(t)
+	now := time.Date(2026, 11, 29, 12, 0, 0, 0, time.UTC)
+	clock := func() time.Time { return now }
+
+	ca, err := pki.InitCA()
+	require.NoError(t, err)
+	cliCert, err := pki.IssueClientCert(ca)
+	require.NoError(t, err)
+
+	var orderMu sync.Mutex
+	var applyOrder []string
+	nodeAgent := startRealMTLSAgent(t, ca, "edge-1", &orderMu, &applyOrder, "", clock)
+
+	priv, pub, sid := testRealityKeyPair(t)
+	privEnc, err := box.EncryptString(priv)
+	require.NoError(t, err)
+
+	node := &store.Node{
+		Name:                 "edge-1",
+		AgentAddr:            nodeAgent.addr,
+		PublicIPv4:           "198.51.100.40",
+		RealityMode:          xray.RealityModeSelfSteal,
+		RealitySNI:           "edge.example.com",
+		CoverTLSPort:         9443,
+		ClientTransport:      xray.ClientTransportXHTTP,
+		RealityPrivateKeyEnc: privEnc,
+		RealityPublicKey:     pub,
+		RealityShortID:       sid,
+		Enabled:              true,
+	}
+	require.NoError(t, st.CreateNode(ctx, node))
+
+	chain := &store.Chain{
+		Name:       "edge-direct",
+		EntryPort:  443,
+		EgressMode: xray.ChainModeDirect,
+		Enabled:    true,
+		Hops: []store.ChainHop{
+			{HopOrder: 0, NodeID: &node.ID, TransitFamily: xray.TransitFamilyIPv4},
+		},
+	}
+	require.NoError(t, st.CreateChain(ctx, chain))
+
+	sub1 := createTestUserSub(t, st, &store.Subscription{
+		XrayEmail: "test/default",
+		VLESSUUID: testUUID(t),
+		SubToken:  testSubToken(t),
+		Status:    "active",
+		CreatedAt: now,
+	})
+	require.NoError(t, st.SetSubscriptionChains(ctx, sub1.ID, []store.SubscriptionChain{
+		{ChainID: chain.ID, ClientUUID: sub1.VLESSUUID},
+	}))
+
+	factory, err := NewMTLSClientFactory(ca.CertPEM, cliCert.CertPEM, cliCert.KeyPEM, 5*time.Second)
+	require.NoError(t, err)
+	syncer, err := NewClusterSyncer(SyncerConfig{
+		Store:         st,
+		Box:           box,
+		ClientFactory: factory,
+		Clock:         clock,
+	})
+	require.NoError(t, err)
+	t.Cleanup(syncer.Close)
+
+	// 1. Baseline sync applies xhttp config cleanly.
+	require.NoError(t, syncer.ReconcileCluster(ctx))
+	assert.Contains(t, string(nodeAgent.runner.lastConfig()), `"network":"xhttp"`)
+	assert.NotContains(t, string(nodeAgent.runner.lastConfig()), `"flow":"xtls-rprx-vision"`)
+	assert.Empty(t, nodeAgent.grpc.snapshotCalls())
+
+	// 2. Flip client_transport xhttp -> vision and call RestartNode:
+	// MUST push full updated config via ApplyConfig (not bare RestartXray + mismatched SyncUsers).
+	orderMu.Lock()
+	applyOrder = nil
+	orderMu.Unlock()
+	restartsBefore := nodeAgent.runner.restartCount()
+
+	node.ClientTransport = xray.ClientTransportVision
+	require.NoError(t, st.UpdateNode(ctx, node))
+
+	ver, err := syncer.RestartNode(ctx, node.ID)
+	require.NoError(t, err)
+	assert.Equal(t, "25.1.1", ver)
+	assert.Equal(t, restartsBefore+1, nodeAgent.runner.restartCount())
+	orderMu.Lock()
+	assert.Equal(t, []string{"edge-1"}, applyOrder, "RestartNode must apply full config on client_transport drift")
+	orderMu.Unlock()
+	assert.Contains(t, string(nodeAgent.runner.lastConfig()), `"network":"tcp"`)
+	assert.Contains(t, string(nodeAgent.runner.lastConfig()), `"flow":"xtls-rprx-vision"`)
+	assert.Empty(t, nodeAgent.grpc.snapshotCalls(), "full config apply must not trigger live rotate-remove gRPC calls")
+
+	gotNode, err := st.GetNodeByID(ctx, node.ID)
+	require.NoError(t, err)
+	assert.Empty(t, gotNode.LastError)
+
+	// 3. Flip client_transport vision -> xhttp and call SyncUsersLive:
+	// MUST detect structural drift and apply full config instead of pushing mismatched Flow over gRPC.
+	orderMu.Lock()
+	applyOrder = nil
+	orderMu.Unlock()
+	restartsBefore = nodeAgent.runner.restartCount()
+
+	node.ClientTransport = xray.ClientTransportXHTTP
+	require.NoError(t, st.UpdateNode(ctx, node))
+
+	require.NoError(t, syncer.SyncUsersLive(ctx))
+	assert.Equal(t, restartsBefore+1, nodeAgent.runner.restartCount())
+	orderMu.Lock()
+	assert.Equal(t, []string{"edge-1"}, applyOrder, "SyncUsersLive must apply full config on client_transport drift")
+	orderMu.Unlock()
+	assert.Contains(t, string(nodeAgent.runner.lastConfig()), `"network":"xhttp"`)
+	assert.NotContains(t, string(nodeAgent.runner.lastConfig()), `"flow":"xtls-rprx-vision"`)
+	assert.Empty(t, nodeAgent.grpc.snapshotCalls())
+
+	gotNode, err = st.GetNodeByID(ctx, node.ID)
+	require.NoError(t, err)
+	assert.Empty(t, gotNode.LastError)
+
+	// 4. Structural drift via ReconcileDrift pushes full config without a redundant post-restart SyncUsers call.
+	node.CoverTLSPort = 9445
+	require.NoError(t, st.UpdateNode(ctx, node))
+	require.NoError(t, syncer.ReconcileDrift(ctx))
+	assert.Empty(t, nodeAgent.grpc.snapshotCalls(), "ReconcileDrift full ApplyConfig must not issue redundant post-restart SyncUsers calls")
 }

@@ -354,8 +354,8 @@ func TestGraphTwoThreeFourHopChainsAndTrafficIsolation(t *testing.T) {
 }
 
 func TestGraphIPv6TransitFixesAndWG0Transit(t *testing.T) {
-	// Case A: IPv4-only client -> IPv6 transit -> gateway
-	entryV4 := makeUniversalNode(t, 1, "entry-v4", "192.0.2.10", "")
+	// Case A: Dual-stack entry (IPv4 client endpoint, PublishIPv6=false) -> IPv6 transit -> gateway
+	entryV4 := makeUniversalNode(t, 1, "entry-v4", "192.0.2.10", "2001:db8::9")
 	exitV6 := makeUniversalNode(t, 2, "exit-v6", "198.51.100.10", "2001:db8::10")
 
 	stateV4ToV6 := ClusterState{
@@ -384,7 +384,7 @@ func TestGraphIPv6TransitFixesAndWG0Transit(t *testing.T) {
 	entryOuts := outboundJSONMap(t, entryCfg)
 	vnextAddr := requireString(t, requireMap(t, requireSlice(t, requireMap(t, entryOuts["hop-c1-h1"]["settings"])["vnext"])[0])["address"])
 	assert.Equal(t, "2001:db8::10", vnextAddr)
-	assert.Equal(t, []string{"client-v4"}, entryCfg.Routing.Rules[4].InboundTag)
+	assert.Equal(t, []string{"client"}, entryCfg.Routing.Rules[4].InboundTag)
 	assert.Equal(t, "hop-c1-h1", entryCfg.Routing.Rules[4].OutboundTag)
 
 	exitCfg, err := BuildNodeConfig(stateV4ToV6, "exit-v6")
@@ -704,6 +704,15 @@ func TestGraphFailClosedValidationErrors(t *testing.T) {
 		s6.Chains[0].Hops[1].TransitFamily = TransitFamilyIPv6
 		_, err = BuildNodeConfig(s6, "n1")
 		require.Error(t, err)
+		assert.Contains(t, err.Error(), "n2")
+
+		s6Sender := baseState()
+		s6Sender.Nodes[0].PublicIPv6 = ""
+		s6Sender.Chains[0].Hops[1].TransitFamily = TransitFamilyIPv6
+		_, err = BuildNodeConfig(s6Sender, "n1")
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "n1")
+		assert.Contains(t, err.Error(), "public_ipv6")
 
 		swg := baseState()
 		swg.Chains[0].Hops[1].TransitFamily = TransitFamilyWG0
@@ -1873,7 +1882,9 @@ func TestDualStackWildcardAndSingleStackListenerSeparation(t *testing.T) {
 		assert.Equal(t, []string{"transit"}, exitCfg.Routing.Rules[4].InboundTag)
 		assert.Equal(t, []string{"transit"}, exitCfg.Routing.Rules[5].InboundTag)
 
-		// Adding a wg0 edge keeps transit + transit-wg together.
+		// Adding an IPv4 wg0 edge splits public transit away from wildcard 0.0.0.0/:: so
+		// transit-v4 (PublicIPv4), transit-v6 (:: with V6Only), and transit-wg (WGIP) coexist
+		// on transit_port without EADDRINUSE.
 		state.Chains = append(state.Chains, ChainConfig{
 			ID: 3, Name: "c-wg0", EntryPort: 8445, EgressMode: ChainModeDirect, Enabled: true,
 			Hops: []ChainHopConfig{
@@ -1884,11 +1895,193 @@ func TestDualStackWildcardAndSingleStackListenerSeparation(t *testing.T) {
 		exitWGCfg, err := BuildNodeConfig(state, "exit")
 		require.NoError(t, err)
 		exitWGInbs := inboundMap(exitWGCfg)
-		assert.Contains(t, exitWGInbs, "transit")
+		assert.NotContains(t, exitWGInbs, "transit")
+		assert.Contains(t, exitWGInbs, "transit-v4")
+		assert.Contains(t, exitWGInbs, "transit-v6")
 		assert.Contains(t, exitWGInbs, "transit-wg")
-		assert.NotContains(t, exitWGInbs, "transit-v4")
-		assert.NotContains(t, exitWGInbs, "transit-v6")
-		assert.Equal(t, []string{"transit", "transit-wg"}, exitWGCfg.Routing.Rules[4].InboundTag)
+		assert.Equal(t, "198.51.100.20", exitWGInbs["transit-v4"].Listen)
+		assert.Equal(t, 8444, exitWGInbs["transit-v4"].Port)
+		assert.Nil(t, exitWGInbs["transit-v4"].StreamSettings.Sockopt)
+		assert.Equal(t, "::", exitWGInbs["transit-v6"].Listen)
+		assert.Equal(t, 8444, exitWGInbs["transit-v6"].Port)
+		require.NotNil(t, exitWGInbs["transit-v6"].StreamSettings.Sockopt)
+		assert.True(t, exitWGInbs["transit-v6"].StreamSettings.Sockopt.V6Only)
+		assert.Equal(t, "10.250.0.2", exitWGInbs["transit-wg"].Listen)
+		assert.Equal(t, 8444, exitWGInbs["transit-wg"].Port)
+		assert.Nil(t, exitWGInbs["transit-wg"].StreamSettings.Sockopt)
+		assert.Equal(t, []string{"transit-v4", "transit-v6", "transit-wg"}, exitWGCfg.Routing.Rules[4].InboundTag)
+	})
+}
+
+func TestTransitListenersPublicAndWG0Coexistence(t *testing.T) {
+	buildExitConfig := func(t *testing.T, wgIP string, families ...string) *Config {
+		t.Helper()
+		entry := makeUniversalNode(t, 1, "entry", "192.0.2.10", "2001:db8::10")
+		entry.WGIP = "10.250.0.1"
+		if strings.Contains(wgIP, ":") {
+			entry.WGIP = "fd00:db8::1"
+		}
+		exit := makeUniversalNode(t, 2, "exit", "198.51.100.20", "2001:db8::20")
+		exit.WGIP = wgIP
+
+		chains := make([]ChainConfig, 0, len(families))
+		for i, fam := range families {
+			chains = append(chains, ChainConfig{
+				ID:         int64(i + 1),
+				Name:       fmt.Sprintf("c-%d-%s", i+1, fam),
+				EntryPort:  4440 + i,
+				EgressMode: ChainModeDirect,
+				Enabled:    true,
+				Hops: []ChainHopConfig{
+					{HopOrder: 0, NodeID: 1},
+					{HopOrder: 1, NodeID: 2, TransitFamily: fam, TransitUUID: genUUID(t)},
+				},
+			})
+		}
+
+		cfg, err := BuildNodeConfig(ClusterState{Nodes: []NodeConfig{entry, exit}, Chains: chains}, "exit")
+		require.NoError(t, err)
+		return cfg
+	}
+
+	t.Run("ipv4+ipv6 without wg0 preserves unified dual-stack ::", func(t *testing.T) {
+		cfg := buildExitConfig(t, "10.250.0.2", TransitFamilyIPv4, TransitFamilyIPv6)
+		inbs := inboundMap(cfg)
+		assert.Contains(t, inbs, "transit")
+		assert.NotContains(t, inbs, "transit-v4")
+		assert.NotContains(t, inbs, "transit-v6")
+		assert.NotContains(t, inbs, "transit-wg")
+		assert.Equal(t, "::", inbs["transit"].Listen)
+		assert.Nil(t, inbs["transit"].StreamSettings.Sockopt)
+	})
+
+	t.Run("ipv4+ipv6+wg0 with IPv4 wg_ip binds explicit PublicIPv4, V6Only ::, and WGIP", func(t *testing.T) {
+		cfg := buildExitConfig(t, "10.250.0.2", TransitFamilyIPv4, TransitFamilyIPv6, TransitFamilyWG0)
+		inbs := inboundMap(cfg)
+		assert.NotContains(t, inbs, "transit")
+		assert.Equal(t, "198.51.100.20", inbs["transit-v4"].Listen)
+		assert.Nil(t, inbs["transit-v4"].StreamSettings.Sockopt)
+		assert.Equal(t, "::", inbs["transit-v6"].Listen)
+		require.NotNil(t, inbs["transit-v6"].StreamSettings.Sockopt)
+		assert.True(t, inbs["transit-v6"].StreamSettings.Sockopt.V6Only)
+		assert.Equal(t, "10.250.0.2", inbs["transit-wg"].Listen)
+		assert.Nil(t, inbs["transit-wg"].StreamSettings.Sockopt)
+	})
+
+	t.Run("ipv4+ipv6+wg0 with IPv6 ULA wg_ip binds 0.0.0.0, explicit V6Only PublicIPv6, and V6Only WGIP", func(t *testing.T) {
+		cfg := buildExitConfig(t, "fd00:db8::2", TransitFamilyIPv4, TransitFamilyIPv6, TransitFamilyWG0)
+		inbs := inboundMap(cfg)
+		assert.NotContains(t, inbs, "transit")
+		assert.Equal(t, "0.0.0.0", inbs["transit-v4"].Listen)
+		assert.Nil(t, inbs["transit-v4"].StreamSettings.Sockopt)
+		assert.Equal(t, "2001:db8::20", inbs["transit-v6"].Listen)
+		require.NotNil(t, inbs["transit-v6"].StreamSettings.Sockopt)
+		assert.True(t, inbs["transit-v6"].StreamSettings.Sockopt.V6Only)
+		assert.Equal(t, "fd00:db8::2", inbs["transit-wg"].Listen)
+		require.NotNil(t, inbs["transit-wg"].StreamSettings.Sockopt)
+		assert.True(t, inbs["transit-wg"].StreamSettings.Sockopt.V6Only)
+		assert.Equal(t, []string{"transit-v4", "transit-v6", "transit-wg"}, cfg.Routing.Rules[4].InboundTag)
+	})
+
+	t.Run("ipv4+wg0 with IPv4 wg_ip binds explicit PublicIPv4 and WGIP", func(t *testing.T) {
+		cfg := buildExitConfig(t, "10.250.0.2", TransitFamilyIPv4, TransitFamilyWG0)
+		inbs := inboundMap(cfg)
+		assert.Equal(t, "198.51.100.20", inbs["transit-v4"].Listen)
+		assert.Equal(t, "10.250.0.2", inbs["transit-wg"].Listen)
+		assert.NotContains(t, inbs, "transit")
+		assert.NotContains(t, inbs, "transit-v6")
+	})
+
+	t.Run("ipv4+wg0 with IPv6 wg_ip keeps 0.0.0.0 and V6Only WGIP", func(t *testing.T) {
+		cfg := buildExitConfig(t, "fd00:db8::2", TransitFamilyIPv4, TransitFamilyWG0)
+		inbs := inboundMap(cfg)
+		assert.Equal(t, "0.0.0.0", inbs["transit-v4"].Listen)
+		assert.Equal(t, "fd00:db8::2", inbs["transit-wg"].Listen)
+		require.NotNil(t, inbs["transit-wg"].StreamSettings.Sockopt)
+		assert.True(t, inbs["transit-wg"].StreamSettings.Sockopt.V6Only)
+	})
+
+	t.Run("ipv6+wg0 with IPv4 wg_ip keeps V6Only :: and IPv4 WGIP", func(t *testing.T) {
+		cfg := buildExitConfig(t, "10.250.0.2", TransitFamilyIPv6, TransitFamilyWG0)
+		inbs := inboundMap(cfg)
+		assert.Equal(t, "::", inbs["transit-v6"].Listen)
+		require.NotNil(t, inbs["transit-v6"].StreamSettings.Sockopt)
+		assert.True(t, inbs["transit-v6"].StreamSettings.Sockopt.V6Only)
+		assert.Equal(t, "10.250.0.2", inbs["transit-wg"].Listen)
+		assert.NotContains(t, inbs, "transit-v4")
+	})
+
+	t.Run("ipv6+wg0 with IPv6 wg_ip binds explicit V6Only PublicIPv6 and V6Only WGIP", func(t *testing.T) {
+		cfg := buildExitConfig(t, "fd00:db8::2", TransitFamilyIPv6, TransitFamilyWG0)
+		inbs := inboundMap(cfg)
+		assert.Equal(t, "2001:db8::20", inbs["transit-v6"].Listen)
+		require.NotNil(t, inbs["transit-v6"].StreamSettings.Sockopt)
+		assert.True(t, inbs["transit-v6"].StreamSettings.Sockopt.V6Only)
+		assert.Equal(t, "fd00:db8::2", inbs["transit-wg"].Listen)
+		require.NotNil(t, inbs["transit-wg"].StreamSettings.Sockopt)
+		assert.True(t, inbs["transit-wg"].StreamSettings.Sockopt.V6Only)
+		assert.NotContains(t, inbs, "transit-v4")
+	})
+
+	t.Run("validateTransitListenersNoCollision rejects colliding socket specs fail-closed", func(t *testing.T) {
+		badCases := []struct {
+			name  string
+			specs []transitListenerSpec
+		}{
+			{
+				name: "duplicate specific IPv4 (PublicIPv4 == WGIP)",
+				specs: []transitListenerSpec{
+					{tag: "transit-v4", listen: "10.250.0.2", port: 8444},
+					{tag: "transit-wg", listen: "10.250.0.2", port: 8444, isWG0: true},
+				},
+			},
+			{
+				name: "duplicate specific IPv6 (PublicIPv6 == WGIP)",
+				specs: []transitListenerSpec{
+					{tag: "transit-v6", listen: "fd00:db8::2", port: 8444, sockopt: &SockoptSettings{V6Only: true}},
+					{tag: "transit-wg", listen: "fd00:db8::2", port: 8444, sockopt: &SockoptSettings{V6Only: true}, isWG0: true},
+				},
+			},
+			{
+				name: "dual-stack wildcard :: collides with IPv4 wg_ip",
+				specs: []transitListenerSpec{
+					{tag: "transit", listen: "::", port: 8444},
+					{tag: "transit-wg", listen: "10.250.0.2", port: 8444, isWG0: true},
+				},
+			},
+			{
+				name: "IPv4 wildcard 0.0.0.0 collides with IPv4 wg_ip",
+				specs: []transitListenerSpec{
+					{tag: "transit-v4", listen: "0.0.0.0", port: 8444},
+					{tag: "transit-wg", listen: "10.250.0.2", port: 8444, isWG0: true},
+				},
+			},
+			{
+				name: "V6Only wildcard :: collides with IPv6 wg_ip",
+				specs: []transitListenerSpec{
+					{tag: "transit-v6", listen: "::", port: 8444, sockopt: &SockoptSettings{V6Only: true}},
+					{tag: "transit-wg", listen: "fd00:db8::2", port: 8444, sockopt: &SockoptSettings{V6Only: true}, isWG0: true},
+				},
+			},
+		}
+		for _, tc := range badCases {
+			t.Run(tc.name, func(t *testing.T) {
+				err := validateTransitListenersNoCollision("exit", tc.specs)
+				require.Error(t, err)
+			})
+		}
+
+		// Valid non-colliding combinations pass.
+		require.NoError(t, validateTransitListenersNoCollision("exit", []transitListenerSpec{
+			{tag: "transit-v4", listen: "198.51.100.20", port: 8444},
+			{tag: "transit-v6", listen: "::", port: 8444, sockopt: &SockoptSettings{V6Only: true}},
+			{tag: "transit-wg", listen: "10.250.0.2", port: 8444, isWG0: true},
+		}))
+		require.NoError(t, validateTransitListenersNoCollision("exit", []transitListenerSpec{
+			{tag: "transit-v4", listen: "0.0.0.0", port: 8444},
+			{tag: "transit-v6", listen: "2001:db8::20", port: 8444, sockopt: &SockoptSettings{V6Only: true}},
+			{tag: "transit-wg", listen: "fd00:db8::2", port: 8444, sockopt: &SockoptSettings{V6Only: true}, isWG0: true},
+		}))
 	})
 }
 

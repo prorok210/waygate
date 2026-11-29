@@ -1,6 +1,7 @@
 import type { Dispatch, FormEvent, SetStateAction } from "react";
 import type { ClientTransport, NodeDTO, ProviderDTO, RealityMode } from "../api/types";
 import { KeyIcon, PlusIcon, RefreshIcon } from "../components/Icons";
+import { InlineActivityBadge } from "../components/InlineActivity";
 import { Modal } from "../components/Modal";
 import { Select } from "../components/Select";
 import { useI18n } from "../i18n";
@@ -69,6 +70,73 @@ function NodeAddressesCell({ node }: { node: NodeDTO }) {
   );
 }
 
+function NodeRowActionsCell({
+  node,
+  busyKey,
+  onSync,
+  onRestart,
+  onEdit,
+  onDelete
+}: {
+  node: NodeDTO;
+  busyKey: string | null;
+  onSync: (node: NodeDTO) => void;
+  onRestart: (node: NodeDTO) => void;
+  onEdit: (node: NodeDTO) => void;
+  onDelete: (node: NodeDTO) => void;
+}) {
+  const { t } = useI18n();
+  return (
+    <td onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
+      <div className="wg-btn-group">
+        <button
+          type="button"
+          className="wg-btn wg-btn-info wg-btn-sm"
+          disabled={busyKey === `sync-${node.id}`}
+          onClick={(e) => {
+            e.stopPropagation();
+            onSync(node);
+          }}
+        >
+          {t("nodes.syncButton")}
+        </button>
+        <button
+          type="button"
+          className="wg-btn wg-btn-sm"
+          disabled={busyKey === `restart-${node.id}`}
+          onClick={(e) => {
+            e.stopPropagation();
+            onRestart(node);
+          }}
+        >
+          {t("nodes.restartButton")}
+        </button>
+        <button
+          type="button"
+          className="wg-btn wg-btn-sm"
+          onClick={(e) => {
+            e.stopPropagation();
+            onEdit(node);
+          }}
+        >
+          {t("common.edit")}
+        </button>
+        <button
+          type="button"
+          className="wg-btn wg-btn-danger wg-btn-sm"
+          disabled={busyKey === `del-${node.id}`}
+          onClick={(e) => {
+            e.stopPropagation();
+            onDelete(node);
+          }}
+        >
+          {t("common.delete")}
+        </button>
+      </div>
+    </td>
+  );
+}
+
 function NodeTableRow({
   node,
   providers,
@@ -92,11 +160,14 @@ function NodeTableRow({
   const clientTransport = node.client_transport ?? "xhttp";
   const ipProviderName = findProviderNameById(providers, node.ip_provider_id);
   const dnsProviderName = findProviderNameById(providers, node.dns_provider_id);
+  const isSyncing = busyKey === `sync-${node.id}`;
+  const isRestarting = busyKey === `restart-${node.id}`;
+  const isBusy = isSyncing || isRestarting;
 
   return (
     <tr
       tabIndex={0}
-      className="wg-node-row"
+      className={`wg-node-row ${isBusy ? "is-row-active" : ""}`.trim()}
       aria-label={t("nodes.openDetailAria", { name: node.name })}
       onClick={() => onOpenDetail(node)}
       onKeyDown={(event) => handleClickableRowKeyDown(event, () => onOpenDetail(node))}
@@ -152,58 +223,25 @@ function NodeTableRow({
         <div className="wg-muted">{shortHash(node.last_config_hash)}</div>
       </td>
       <td className="wg-small">
-        <div>{formatDateTime(node.last_seen_at)}</div>
+        {isBusy ? (
+          <InlineActivityBadge
+            label={isSyncing ? t("nodes.syncingStatus") : t("nodes.restartingStatus")}
+          />
+        ) : (
+          <div>{formatDateTime(node.last_seen_at)}</div>
+        )}
         {node.last_error ? (
           <div style={{ color: "var(--danger)" }}>{node.last_error}</div>
         ) : null}
       </td>
-      <td onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
-        <div className="wg-btn-group">
-          <button
-            type="button"
-            className="wg-btn wg-btn-info wg-btn-sm"
-            disabled={busyKey === `sync-${node.id}`}
-            onClick={(e) => {
-              e.stopPropagation();
-              onSync(node);
-            }}
-          >
-            {t("nodes.syncButton")}
-          </button>
-          <button
-            type="button"
-            className="wg-btn wg-btn-sm"
-            disabled={busyKey === `restart-${node.id}`}
-            onClick={(e) => {
-              e.stopPropagation();
-              onRestart(node);
-            }}
-          >
-            {t("nodes.restartButton")}
-          </button>
-          <button
-            type="button"
-            className="wg-btn wg-btn-sm"
-            onClick={(e) => {
-              e.stopPropagation();
-              onEdit(node);
-            }}
-          >
-            {t("common.edit")}
-          </button>
-          <button
-            type="button"
-            className="wg-btn wg-btn-danger wg-btn-sm"
-            disabled={busyKey === `del-${node.id}`}
-            onClick={(e) => {
-              e.stopPropagation();
-              onDelete(node);
-            }}
-          >
-            {t("common.delete")}
-          </button>
-        </div>
-      </td>
+      <NodeRowActionsCell
+        node={node}
+        busyKey={busyKey}
+        onSync={onSync}
+        onRestart={onRestart}
+        onEdit={onEdit}
+        onDelete={onDelete}
+      />
     </tr>
   );
 }
@@ -751,7 +789,6 @@ export function NodeFormModal({
   keygenBusy,
   saving,
   modalError,
-  modalNotice,
   setNodeForm,
   onGenerateKeys,
   onClose,
@@ -763,7 +800,6 @@ export function NodeFormModal({
   keygenBusy: boolean;
   saving: boolean;
   modalError: string | null;
-  modalNotice: string | null;
   setNodeForm: Dispatch<SetStateAction<NodeFormState>>;
   onGenerateKeys: () => void;
   onClose: () => void;
@@ -785,12 +821,6 @@ export function NodeFormModal({
         {modalError ? (
           <div className="wg-banner wg-banner-error" role="alert">
             <span>{modalError}</span>
-          </div>
-        ) : null}
-
-        {modalNotice ? (
-          <div className="wg-banner wg-banner-ok" role="status">
-            <span>{modalNotice}</span>
           </div>
         ) : null}
 

@@ -11,6 +11,7 @@ import type {
   NodeRotateIPResponse
 } from "../api/types";
 import { ToastProvider } from "../components/ToastProvider";
+import { ToastContext, type ToastApi } from "../components/toastContext";
 import { I18nProvider, translate, type TranslateFn } from "../i18n";
 import { NodeDetailModal } from "./NodeDetailModal";
 import { NodeHostInfoSection } from "./NodeDetailSections";
@@ -554,35 +555,122 @@ describe("NodeDetailModal & helpers", () => {
     expect(rebootModalHtml).toContain("server ID: 123456");
   });
 
-  it("uses role=alert for non-offline HostInfo errors and role=status for offline warnings", () => {
-    const nonOfflineHtml = renderToStaticMarkup(
+  it("renders subtle inline offline status in NodeHostInfoSection and routes transient errors to toasts", async () => {
+    const emptyHtml = renderToStaticMarkup(
       <I18nProvider initialLang="en">
         <NodeHostInfoSection
           hostInfo={null}
           loading={false}
-          error={{
-            offline: false,
-            message: "Failed to query host telemetry: 500 internal error"
-          }}
+          offlineMessage={null}
           onRefresh={() => undefined}
         />
       </I18nProvider>
     );
-    expect(nonOfflineHtml).toContain("wg-banner-error");
-    expect(nonOfflineHtml).toContain('role="alert"');
+    expect(emptyHtml).not.toContain("wg-banner-error");
+    expect(emptyHtml).toContain("Live host telemetry has not been loaded yet.");
 
     const offlineHtml = renderToStaticMarkup(
       <I18nProvider initialLang="en">
         <NodeHostInfoSection
           hostInfo={null}
           loading={false}
-          error={{ offline: true, message: "Node agent is offline or unreachable: timeout" }}
+          offlineMessage="Node agent is offline or unreachable: timeout"
           onRefresh={() => undefined}
         />
       </I18nProvider>
     );
     expect(offlineHtml).toContain("wg-banner-warn");
     expect(offlineHtml).toContain('role="status"');
+    expect(offlineHtml).toContain("Node agent is offline or unreachable: timeout");
+
+    // Live hook verification: non-offline 500 errors fire toast.error / toast.warning instead of inline banners
+    const failFetch = vi.fn(() =>
+      Promise.resolve(
+        new Response(JSON.stringify({ error: "internal failure" }), {
+          status: 500,
+          headers: { "Content-Type": "application/json" }
+        })
+      )
+    );
+    const failApi = new WaygateApiClient({ fetchImpl: failFetch });
+    const toastSpy: ToastApi = {
+      show: vi.fn(() => "t"),
+      success: vi.fn(() => "t"),
+      info: vi.fn(() => "t"),
+      warning: vi.fn(() => "t"),
+      error: vi.fn(() => "t"),
+      dismiss: vi.fn(),
+      clear: vi.fn()
+    };
+
+    const docStub = {
+      nodeType: 9,
+      documentElement: { lang: "en" },
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+      createElement: (tag: string) => ({
+        nodeType: 1,
+        tagName: tag.toUpperCase(),
+        nodeName: tag.toUpperCase(),
+        namespaceURI: "http://www.w3.org/1999/xhtml",
+        firstChild: null,
+        childNodes: [] as unknown[],
+        addEventListener: () => undefined,
+        removeEventListener: () => undefined,
+        appendChild: () => undefined,
+        insertBefore: () => undefined,
+        removeChild: () => undefined
+      })
+    };
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    vi.stubGlobal("window", {
+      HTMLIFrameElement: class {},
+      localStorage: { getItem: () => null, setItem: () => undefined }
+    });
+    vi.stubGlobal("document", docStub);
+
+    const container = {
+      ...docStub.createElement("div"),
+      ownerDocument: docStub
+    } as unknown as HTMLElement;
+    const stateRef: { current: ReturnType<typeof useNodeDetailData> | null } = {
+      current: null
+    };
+    function FailingHookProbe() {
+      stateRef.current = useNodeDetailData({ api: failApi, node: SAMPLE_NODE });
+      return null;
+    }
+
+    const root = createRoot(container);
+    await act(async () => {
+      root.render(
+        <I18nProvider initialLang="en">
+          <ToastContext.Provider value={toastSpy}>
+            <FailingHookProbe />
+          </ToastContext.Provider>
+        </I18nProvider>
+      );
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(stateRef.current?.hostInfoOfflineMessage).toBeNull();
+    expect(toastSpy.error).toHaveBeenCalledWith(
+      expect.stringContaining("internal failure"),
+      expect.objectContaining({ id: "node-detail-load" })
+    );
+    expect(toastSpy.error).toHaveBeenCalledWith(
+      expect.stringContaining("internal failure"),
+      expect.objectContaining({ id: "node-detail-hostinfo" })
+    );
+    expect(toastSpy.warning).toHaveBeenCalledWith(
+      expect.stringContaining("internal failure"),
+      expect.objectContaining({ id: "node-detail-charts" })
+    );
+
+    act(() => {
+      root.unmount();
+    });
   });
 
   it("fetches detail, hostinfo, and 1h timeseries exactly once on live mount without infinite loops or range reset", async () => {

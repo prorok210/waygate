@@ -5,7 +5,9 @@ import (
 	"errors"
 	"net"
 	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -675,4 +677,133 @@ func TestTrafficDeltaTrackerMonotonicRestartAndTwoPhaseCommit(t *testing.T) {
 		}(i)
 	}
 	wg.Wait()
+}
+
+func TestXrayGRPCClientRetriesTransientUnavailable(t *testing.T) {
+	var (
+		alterCalls atomic.Int32
+		queryCalls atomic.Int32
+		mu         sync.Mutex
+		alterErrs  []error
+		queryErrs  []error
+	)
+
+	nextErr := func(queue *[]error) error {
+		mu.Lock()
+		defer mu.Unlock()
+		if len(*queue) == 0 {
+			return nil
+		}
+		err := (*queue)[0]
+		*queue = (*queue)[1:]
+		return err
+	}
+
+	grpcSrv := grpc.NewServer(grpc.ForceServerCodecV2(rawProtoCodec{}))
+	grpcSrv.RegisterService(&grpc.ServiceDesc{
+		ServiceName: "xray.app.proxyman.command.HandlerService",
+		HandlerType: (*any)(nil),
+		Methods: []grpc.MethodDesc{
+			{
+				MethodName: "AlterInbound",
+				Handler: func(_ any, _ context.Context, dec func(any) error, _ grpc.UnaryServerInterceptor) (any, error) {
+					var req rawMessage
+					if err := dec(&req); err != nil {
+						return nil, status.Errorf(codes.InvalidArgument, "decode: %v", err)
+					}
+					alterCalls.Add(1)
+					if err := nextErr(&alterErrs); err != nil {
+						return nil, err
+					}
+					return &rawMessage{}, nil
+				},
+			},
+		},
+	}, new(struct{}))
+	grpcSrv.RegisterService(&grpc.ServiceDesc{
+		ServiceName: "xray.app.stats.command.StatsService",
+		HandlerType: (*any)(nil),
+		Methods: []grpc.MethodDesc{
+			{
+				MethodName: "QueryStats",
+				Handler: func(_ any, _ context.Context, dec func(any) error, _ grpc.UnaryServerInterceptor) (any, error) {
+					var req rawMessage
+					if err := dec(&req); err != nil {
+						return nil, status.Errorf(codes.InvalidArgument, "decode: %v", err)
+					}
+					queryCalls.Add(1)
+					if err := nextErr(&queryErrs); err != nil {
+						return nil, err
+					}
+					payload := encodeQueryStatsResponse([]xrayStat{
+						{Name: "user>>>alice@example.com>>>traffic>>>uplink", Value: 42},
+					})
+					return &rawMessage{data: payload}, nil
+				},
+			},
+		},
+	}, new(struct{}))
+
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	go func() { _ = grpcSrv.Serve(ln) }()
+	t.Cleanup(grpcSrv.Stop)
+
+	client, err := NewXrayGRPCClient(ln.Addr().String(), WithGRPCRetry(3, time.Millisecond))
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = client.Close() })
+
+	ctx := context.Background()
+	unavail := status.Error(codes.Unavailable, "xray restarting")
+
+	// 1. AddUser retries two transient Unavailable errors and succeeds on attempt 3.
+	mu.Lock()
+	alterErrs = []error{unavail, unavail}
+	mu.Unlock()
+	alterCalls.Store(0)
+	require.NoError(t, client.AddUser(ctx, "client", proto.XrayUser{
+		UUID:  "00000000-0000-4000-8000-000000000001",
+		Email: "alice@example.com",
+	}))
+	assert.Equal(t, int32(3), alterCalls.Load())
+
+	// 2. RemoveUser retries transient Unavailable and succeeds.
+	mu.Lock()
+	alterErrs = []error{unavail}
+	mu.Unlock()
+	alterCalls.Store(0)
+	require.NoError(t, client.RemoveUser(ctx, "client", "alice@example.com"))
+	assert.Equal(t, int32(2), alterCalls.Load())
+
+	// 3. QueryUserTraffic retries transient Unavailable and returns parsed stats.
+	mu.Lock()
+	queryErrs = []error{unavail, unavail}
+	mu.Unlock()
+	queryCalls.Store(0)
+	deltas, err := client.QueryUserTraffic(ctx, false)
+	require.NoError(t, err)
+	require.Len(t, deltas, 1)
+	assert.Equal(t, int64(42), deltas[0].UplinkBytes)
+	assert.Equal(t, int32(3), queryCalls.Load())
+
+	// 4. Non-Unavailable errors MUST NOT be retried.
+	mu.Lock()
+	alterErrs = []error{status.Error(codes.NotFound, "user not found")}
+	mu.Unlock()
+	alterCalls.Store(0)
+	err = client.RemoveUser(ctx, "client", "missing@example.com")
+	require.Error(t, err)
+	assert.Equal(t, int32(1), alterCalls.Load())
+
+	// 5. Persistent Unavailable exhausts bounded retry budget (3 attempts) and returns Unavailable.
+	mu.Lock()
+	alterErrs = []error{unavail, unavail, unavail, unavail}
+	mu.Unlock()
+	alterCalls.Store(0)
+	err = client.RemoveUser(ctx, "client", "alice@example.com")
+	require.Error(t, err)
+	code, ok := grpcStatusCode(err)
+	assert.True(t, ok)
+	assert.Equal(t, codes.Unavailable, code)
+	assert.Equal(t, int32(3), alterCalls.Load())
 }

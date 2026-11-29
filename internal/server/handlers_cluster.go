@@ -1,6 +1,7 @@
 package server
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"errors"
@@ -10,6 +11,7 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -467,6 +469,7 @@ func (s *Server) handlePatchNode(w http.ResponseWriter, r *http.Request, ac *aut
 		writeStoreError(w, err, "node not found", "")
 		return
 	}
+	prevNode := *node
 	prevAgentAddr := node.AgentAddr
 	prevIPv4 := canonicalMonitorIP(node.PublicIPv4)
 	prevIPv6 := canonicalMonitorIP(node.PublicIPv6)
@@ -499,9 +502,121 @@ func (s *Server) handlePatchNode(w http.ResponseWriter, r *http.Request, ac *aut
 	}
 	s.notifyNodePostUpdate(prevAgentAddr, prevIPv4, prevIPv6, node)
 
-	_ = s.auth.Audit().Record(r.Context(), ac.Admin.Username, "node.update", "node", strconv.FormatInt(node.ID, 10), nodeAuditMeta(node))
-	s.publishPatchedNodeStatus(r.Context(), *node)
+	auditMeta := nodeAuditMeta(node)
+	synced, syncErr := s.maybeSyncNodeAfterPatch(w, r, prevNode, node, auditMeta)
+	if synced {
+		if refreshed, rerr := s.store.GetNodeByID(r.Context(), node.ID); rerr == nil && refreshed != nil {
+			node = refreshed
+		}
+	}
+
+	_ = s.auth.Audit().Record(r.Context(), ac.Admin.Username, "node.update", "node", strconv.FormatInt(node.ID, 10), auditMeta)
+	if synced {
+		s.publishNodeActionStatusIfNeeded(r.Context(), node.ID, syncErr)
+	} else {
+		s.publishPatchedNodeStatus(r.Context(), *node)
+	}
 	writeJSON(w, http.StatusOK, nodeToDTO(*node))
+}
+
+func normalizeNodeTransportForDiff(raw string) string {
+	t := strings.ToLower(strings.TrimSpace(raw))
+	if t == "" {
+		return xray.ClientTransportXHTTP
+	}
+	return t
+}
+
+func normalizeRealityModeForDiff(raw string) string {
+	m := strings.ToLower(strings.TrimSpace(raw))
+	if m == "" {
+		return xray.RealityModeSelfSteal
+	}
+	return m
+}
+
+func nodeStructuralConfigChanged(prev, cur store.Node) (changed bool, transitFacingChanged bool) {
+	transitFacingChanged = nodeTransitConfigChanged(prev, cur)
+	changed = transitFacingChanged || nodeLocalConfigChanged(prev, cur)
+	return changed, transitFacingChanged
+}
+
+func nodeTransitConfigChanged(prev, cur store.Node) bool {
+	return prev.TransitPort != cur.TransitPort ||
+		canonicalMonitorIP(prev.PublicIPv4) != canonicalMonitorIP(cur.PublicIPv4) ||
+		canonicalMonitorIP(prev.PublicIPv6) != canonicalMonitorIP(cur.PublicIPv6) ||
+		canonicalMonitorIP(prev.WGIP) != canonicalMonitorIP(cur.WGIP) ||
+		strings.TrimSpace(prev.RealitySNI) != strings.TrimSpace(cur.RealitySNI) ||
+		strings.TrimSpace(prev.RealityPublicKey) != strings.TrimSpace(cur.RealityPublicKey) ||
+		strings.TrimSpace(prev.RealityShortID) != strings.TrimSpace(cur.RealityShortID)
+}
+
+func nodeLocalConfigChanged(prev, cur store.Node) bool {
+	return normalizeNodeTransportForDiff(prev.ClientTransport) != normalizeNodeTransportForDiff(cur.ClientTransport) ||
+		normalizeRealityModeForDiff(prev.RealityMode) != normalizeRealityModeForDiff(cur.RealityMode) ||
+		strings.TrimSpace(prev.RealityDest) != strings.TrimSpace(cur.RealityDest) ||
+		prev.CoverTLSPort != cur.CoverTLSPort ||
+		prev.DirectPort != cur.DirectPort ||
+		prev.ExitSNIMux != cur.ExitSNIMux ||
+		prev.RealityPrivateKeyEnc != cur.RealityPrivateKeyEnc ||
+		prev.Enabled != cur.Enabled
+}
+
+func (s *Server) nodeIsDownstreamChainHop(ctx context.Context, nodeID int64) bool {
+	chains, err := s.store.ListChainsUsingNode(ctx, nodeID, true)
+	if err != nil {
+		return false
+	}
+	for _, c := range chains {
+		for _, h := range c.Hops {
+			if h.IsNode() && h.NodeID != nil && *h.NodeID == nodeID && h.HopOrder > 0 {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// maybeSyncNodeAfterPatch pushes updated Xray configuration when structural node fields
+// change on an enabled node. Failures are logged and surfaced via X-Waygate-Sync-Warning
+// and audit metadata without rolling back the persisted node update.
+func (s *Server) maybeSyncNodeAfterPatch(
+	w http.ResponseWriter,
+	r *http.Request,
+	prevNode store.Node,
+	node *store.Node,
+	auditMeta map[string]any,
+) (bool, error) {
+	if s.nodes == nil || node == nil || !node.Enabled {
+		return false, nil
+	}
+	changed, transitFacingChanged := nodeStructuralConfigChanged(prevNode, *node)
+	if !changed {
+		return false, nil
+	}
+
+	var err error
+	if (transitFacingChanged || !prevNode.Enabled) && s.nodeIsDownstreamChainHop(r.Context(), node.ID) {
+		err = s.nodes.ReconcileCluster(r.Context())
+	} else {
+		_, err = s.nodes.SyncNode(r.Context(), node.ID)
+	}
+	if err != nil {
+		slog.WarnContext(r.Context(), "node config sync failed after node update",
+			slog.Int64("node_id", node.ID),
+			slog.String("node_name", node.Name),
+			slog.String("error", err.Error()),
+		)
+		w.Header().Set("X-Waygate-Sync-Warning", "node config sync failed")
+		if auditMeta != nil {
+			auditMeta["config_sync_ok"] = false
+		}
+		return true, err
+	}
+	if auditMeta != nil {
+		auditMeta["config_sync_ok"] = true
+	}
+	return true, nil
 }
 
 func (s *Server) ensureNodeChainsCompatible(w http.ResponseWriter, r *http.Request, node *store.Node) bool {
@@ -518,7 +633,11 @@ func (s *Server) ensureNodeChainsCompatible(w http.ResponseWriter, r *http.Reque
 		return false
 	}
 	for _, c := range chains {
-		for _, h := range c.Hops {
+		hops := append([]store.ChainHop(nil), c.Hops...)
+		slices.SortFunc(hops, func(a, b store.ChainHop) int {
+			return cmp.Compare(a.HopOrder, b.HopOrder)
+		})
+		for i, h := range hops {
 			if !h.IsNode() || h.NodeID == nil || *h.NodeID != node.ID {
 				continue
 			}
@@ -526,9 +645,27 @@ func (s *Server) ensureNodeChainsCompatible(w http.ResponseWriter, r *http.Reque
 				writeError(w, http.StatusConflict, "conflict", reason)
 				return false
 			}
+			if reason := checkNodeOutgoingHopAddressConflict(node, c.Name, hops, i); reason != "" {
+				writeError(w, http.StatusConflict, "conflict", reason)
+				return false
+			}
 		}
 	}
 	return true
+}
+
+func checkNodeOutgoingHopAddressConflict(node *store.Node, chainName string, hops []store.ChainHop, idx int) string {
+	if idx+1 >= len(hops) {
+		return ""
+	}
+	next := hops[idx+1]
+	if next.HopOrder != hops[idx].HopOrder+1 {
+		return ""
+	}
+	if next.IsNode() && next.TransitFamily == xray.TransitFamilyIPv6 && strings.TrimSpace(node.PublicIPv6) == "" {
+		return fmt.Sprintf("cannot remove public_ipv6 while enabled chain %q uses ipv6 transit from this node", chainName)
+	}
+	return ""
 }
 
 func checkNodeHopAddressConflict(node *store.Node, chainName string, h store.ChainHop) string {

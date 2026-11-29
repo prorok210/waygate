@@ -11,6 +11,7 @@ import type {
   ProviderKind
 } from "../api/types";
 import { PlusIcon, RefreshIcon, UndoIcon } from "../components/Icons";
+import { InlineActivityBadge } from "../components/InlineActivity";
 import { Modal } from "../components/Modal";
 import { Select, type SelectOption } from "../components/Select";
 import { useI18n, type TranslateFn } from "../i18n";
@@ -32,8 +33,11 @@ import {
   WIZARD_STEPS
 } from "./ipProvidersHelpers";
 
-function NodeIpBadge({ check }: { check?: IPCheckDTO }) {
+function NodeIpBadge({ check, checking = false }: { check?: IPCheckDTO; checking?: boolean }) {
   const { t } = useI18n();
+  if (checking) {
+    return <InlineActivityBadge label={t("ip.checking")} compact />;
+  }
   if (!check) {
     return <span className="wg-badge">{t("ip.noCheckData")}</span>;
   }
@@ -86,26 +90,77 @@ export function NodeIpStatusStrip({
         <div className="wg-small wg-muted">{t("ip.noNodes")}</div>
       ) : (
         <div className="wg-ip-strip">
-          {nodes.map((node) => (
-            <div key={node.id} className="wg-ip-chip">
-              <div className="wg-ip-chip-head">
-                <strong>{node.name}</strong>
-              </div>
-              <div className="wg-ip-chip-row">
-                <span className="wg-small wg-mono">{node.public_ipv4 || "—"}</span>
-                <NodeIpBadge check={latestByNodeFamily.get(`${node.id}:ipv4`)} />
-              </div>
-              {node.public_ipv6 ? (
-                <div className="wg-ip-chip-row">
-                  <span className="wg-small wg-mono">{node.public_ipv6}</span>
-                  <NodeIpBadge check={latestByNodeFamily.get(`${node.id}:ipv6`)} />
+          {nodes.map((node) => {
+            const isChecking = busyKey === "check-all" || busyKey === `check-${node.id}`;
+            return (
+              <div
+                key={node.id}
+                className={`wg-ip-chip ${isChecking ? "is-row-active" : ""}`.trim()}
+              >
+                <div className="wg-ip-chip-head">
+                  <strong>{node.name}</strong>
                 </div>
-              ) : null}
-            </div>
-          ))}
+                <div className="wg-ip-chip-row">
+                  <span className="wg-small wg-mono">{node.public_ipv4 || "—"}</span>
+                  <NodeIpBadge
+                    check={latestByNodeFamily.get(`${node.id}:ipv4`)}
+                    checking={isChecking}
+                  />
+                </div>
+                {node.public_ipv6 ? (
+                  <div className="wg-ip-chip-row">
+                    <span className="wg-small wg-mono">{node.public_ipv6}</span>
+                    <NodeIpBadge
+                      check={latestByNodeFamily.get(`${node.id}:ipv6`)}
+                      checking={isChecking}
+                    />
+                  </div>
+                ) : null}
+              </div>
+            );
+          })}
         </div>
       )}
     </section>
+  );
+}
+
+function NodeHealthCard({
+  node,
+  latestByNodeFamily,
+  checking,
+  onCheckNode
+}: {
+  node: NodeDTO;
+  latestByNodeFamily: Map<string, IPCheckDTO>;
+  checking: boolean;
+  onCheckNode: (nodeId: number) => void;
+}) {
+  const { t } = useI18n();
+  return (
+    <article className={`wg-card wg-card-compact ${checking ? "is-row-active" : ""}`.trim()}>
+      <div className="wg-card-header" style={{ marginBottom: 8 }}>
+        <strong>{node.name}</strong>
+        <button
+          type="button"
+          className="wg-btn wg-btn-sm"
+          disabled={checking}
+          onClick={() => onCheckNode(node.id)}
+        >
+          {checking ? t("ip.checking") : t("ip.checkNode")}
+        </button>
+      </div>
+      <div className="wg-form" style={{ gap: 8 }}>
+        <div className="wg-kv">
+          <span className="wg-small wg-mono">IPv4: {node.public_ipv4 || "—"}</span>
+          <NodeIpBadge check={latestByNodeFamily.get(`${node.id}:ipv4`)} checking={checking} />
+        </div>
+        <div className="wg-kv">
+          <span className="wg-small wg-mono">IPv6: {node.public_ipv6 || "—"}</span>
+          <NodeIpBadge check={latestByNodeFamily.get(`${node.id}:ipv6`)} checking={checking} />
+        </div>
+      </div>
+    </article>
   );
 }
 
@@ -164,29 +219,13 @@ export function IpHealthSection({
       ) : (
         <div className="wg-grid-3" style={{ marginBottom: 14 }}>
           {nodes.map((node) => (
-            <article key={node.id} className="wg-card wg-card-compact">
-              <div className="wg-card-header" style={{ marginBottom: 8 }}>
-                <strong>{node.name}</strong>
-                <button
-                  type="button"
-                  className="wg-btn wg-btn-sm"
-                  disabled={busyKey === `check-${node.id}`}
-                  onClick={() => onRunChecks(node.id)}
-                >
-                  {t("ip.checkNode")}
-                </button>
-              </div>
-              <div className="wg-form" style={{ gap: 8 }}>
-                <div className="wg-kv">
-                  <span className="wg-small wg-mono">IPv4: {node.public_ipv4 || "—"}</span>
-                  <NodeIpBadge check={latestByNodeFamily.get(`${node.id}:ipv4`)} />
-                </div>
-                <div className="wg-kv">
-                  <span className="wg-small wg-mono">IPv6: {node.public_ipv6 || "—"}</span>
-                  <NodeIpBadge check={latestByNodeFamily.get(`${node.id}:ipv6`)} />
-                </div>
-              </div>
-            </article>
+            <NodeHealthCard
+              key={node.id}
+              node={node}
+              latestByNodeFamily={latestByNodeFamily}
+              checking={busyKey === "check-all" || busyKey === `check-${node.id}`}
+              onCheckNode={(id) => onRunChecks(id)}
+            />
           ))}
         </div>
       )}

@@ -1,13 +1,22 @@
-import { Fragment, useRef, useState, type DragEvent, type KeyboardEvent } from "react";
+import {
+  Fragment,
+  useMemo,
+  useRef,
+  useState,
+  type DragEvent,
+  type KeyboardEvent
+} from "react";
 import type { ChainHopKind, ChainHopTransitFamily, GatewayDTO, NodeDTO } from "../api/types";
 import {
   AlertIcon,
-  ArrowLeftIcon,
-  ArrowRightIcon,
+  ArrowDownIcon,
+  ArrowUpIcon,
+  CheckIcon,
   CloseIcon,
   GlobeIcon,
   GripVerticalIcon,
   PlusIcon,
+  SearchIcon,
   ServerIcon
 } from "../components/Icons";
 import { Select } from "../components/Select";
@@ -19,6 +28,7 @@ import {
   isDropInvalidForIndex,
   isWg0ForbiddenAt,
   MAX_CHAIN_HOPS,
+  missingSenderIpv6NodeName,
   missingTransitIpField,
   tryAddEmptyNodeHop,
   tryAddPaletteBlock,
@@ -48,6 +58,167 @@ function formatEgressCapLabel(
   return t("chains.egressDirect");
 }
 
+function resolveHopDisplayName(
+  hop: ChainHopFormItem,
+  nodeMap: Map<string, NodeDTO>,
+  gatewayMap: Map<string, GatewayDTO>
+): string | null {
+  if (hop.kind === "gateway") {
+    if (!hop.gateway_id.trim()) {
+      return null;
+    }
+    return gatewayMap.get(hop.gateway_id)?.name ?? `#${hop.gateway_id}`;
+  }
+  if (!hop.node_id.trim()) {
+    return null;
+  }
+  return nodeMap.get(hop.node_id)?.name ?? `#${hop.node_id}`;
+}
+
+function PuzzleSummaryRibbon({
+  form,
+  nodes,
+  gateways
+}: {
+  form: ChainFormState;
+  nodes: NodeDTO[];
+  gateways: GatewayDTO[];
+}) {
+  const { t } = useI18n();
+  const parsedPort = Number(form.entry_port);
+  const displayPort = Number.isInteger(parsedPort) && parsedPort > 0 ? parsedPort : 443;
+  const nodeMap = useMemo(() => new Map(nodes.map((n) => [String(n.id), n])), [nodes]);
+  const gatewayMap = useMemo(
+    () => new Map(gateways.map((g) => [String(g.id), g])),
+    [gateways]
+  );
+
+  return (
+    <div className="wg-puzzle-summary" aria-label={t("chains.puzzleSummaryAria")}>
+      <span className="wg-puzzle-crumb is-terminal wg-mono">
+        {t("chains.puzzleClientLabel")} :{displayPort}
+      </span>
+      {form.hops.map((hop, idx) => {
+        const name = resolveHopDisplayName(hop, nodeMap, gatewayMap);
+        return (
+          <Fragment key={`crumb-${hop.uid ?? idx}`}>
+            <span className="wg-puzzle-crumb-sep" aria-hidden="true">
+              ▸
+            </span>
+            <span
+              className={`wg-puzzle-crumb ${hop.kind === "gateway" ? "is-gateway" : "is-node"} ${name ? "" : "is-unset"}`.trim()}
+            >
+              <span className="wg-puzzle-crumb-dot" aria-hidden="true" />
+              <span className="wg-mono">{name ?? `#${idx + 1}`}</span>
+            </span>
+          </Fragment>
+        );
+      })}
+      <span className="wg-puzzle-crumb-sep" aria-hidden="true">
+        ▸
+      </span>
+      <span className={`wg-puzzle-crumb is-egress is-egress-${form.egress_mode} wg-mono`}>
+        {formatEgressCapLabel(form, gateways, t)}
+      </span>
+    </div>
+  );
+}
+
+function PaletteNodeChip({
+  node,
+  inUse,
+  onClick,
+  onDragStart,
+  onDragEnd
+}: {
+  node: NodeDTO;
+  inUse: boolean;
+  onClick: () => void;
+  onDragStart: (e: DragEvent<HTMLButtonElement>) => void;
+  onDragEnd: () => void;
+}) {
+  const { t } = useI18n();
+  return (
+    <button
+      id={`wg-chain-palette-node-${node.id}`}
+      type="button"
+      draggable
+      data-in-use={inUse ? "true" : "false"}
+      className={`wg-puzzle-chip is-node ${inUse ? "is-in-use" : ""}`.trim()}
+      onDragStart={onDragStart}
+      onDragEnd={onDragEnd}
+      onClick={onClick}
+    >
+      <span className="wg-puzzle-chip-main">
+        <ServerIcon size={13} />
+        <span className="wg-mono wg-puzzle-chip-name">{node.name}</span>
+        {!node.enabled ? (
+          <span className="wg-badge wg-badge-warn">{t("common.disabled")}</span>
+        ) : null}
+      </span>
+      <span className="wg-puzzle-chip-state">
+        {inUse ? (
+          <>
+            <CheckIcon size={12} />
+            <span>{t("chains.badgeInChain")}</span>
+          </>
+        ) : (
+          <PlusIcon size={12} />
+        )}
+      </span>
+    </button>
+  );
+}
+
+function PaletteGatewayChip({
+  gateway,
+  inHops,
+  isEgress,
+  onClick,
+  onDragStart,
+  onDragEnd
+}: {
+  gateway: GatewayDTO;
+  inHops: boolean;
+  isEgress: boolean;
+  onClick: () => void;
+  onDragStart: (e: DragEvent<HTMLButtonElement>) => void;
+  onDragEnd: () => void;
+}) {
+  const { t } = useI18n();
+  const inUse = inHops || isEgress;
+  return (
+    <button
+      id={`wg-chain-palette-gw-${gateway.id}`}
+      type="button"
+      draggable
+      data-in-use={inUse ? "true" : "false"}
+      className={`wg-puzzle-chip is-gateway ${inUse ? "is-in-use" : ""}`.trim()}
+      onDragStart={onDragStart}
+      onDragEnd={onDragEnd}
+      onClick={onClick}
+    >
+      <span className="wg-puzzle-chip-main">
+        <GlobeIcon size={13} />
+        <span className="wg-mono wg-puzzle-chip-name">{gateway.name}</span>
+        <span className="wg-puzzle-chip-proto wg-mono">{gateway.protocol}</span>
+      </span>
+      <span className="wg-puzzle-chip-state">
+        {inHops ? (
+          <>
+            <CheckIcon size={12} />
+            <span>{t("chains.badgeInChain")}</span>
+          </>
+        ) : isEgress ? (
+          <span className="wg-badge wg-badge-warn">{t("chains.badgeEgress")}</span>
+        ) : (
+          <PlusIcon size={12} />
+        )}
+      </span>
+    </button>
+  );
+}
+
 function ChainPaletteSection({
   form,
   nodes,
@@ -64,53 +235,65 @@ function ChainPaletteSection({
   onDragEnd: () => void;
 }) {
   const { t } = useI18n();
+  const [filterText, setFilterText] = useState("");
   const usedNodes = getUsedNodeIds(form.hops);
   const usedGateways = getUsedGatewayIds(form.hops, form.egress_mode, form.gateway_id);
+  const showFilter = nodes.length + gateways.length > 8;
+  const query = filterText.trim().toLowerCase();
+
+  const visibleNodes = query
+    ? nodes.filter((n) => n.name.toLowerCase().includes(query))
+    : nodes;
+  const visibleGateways = query
+    ? gateways.filter(
+        (gw) =>
+          gw.name.toLowerCase().includes(query) || gw.protocol.toLowerCase().includes(query)
+      )
+    : gateways;
 
   return (
-    <div className="wg-puzzle-palette">
+    <aside className="wg-puzzle-palette" aria-label={t("chains.paletteTitle")}>
       <div className="wg-puzzle-palette-head">
-        <span className="wg-small" style={{ fontWeight: 600 }}>
-          {t("chains.paletteTitle")}
-        </span>
-        <span className="wg-small wg-muted">{t("chains.paletteHint")}</span>
+        <span className="wg-puzzle-palette-title">{t("chains.paletteTitle")}</span>
+        <span className="wg-badge wg-tabular">{nodes.length + gateways.length}</span>
       </div>
+
+      {showFilter ? (
+        <div className="wg-puzzle-search">
+          <SearchIcon size={13} className="wg-puzzle-search-icon" />
+          <input
+            type="search"
+            className="wg-input wg-puzzle-search-input"
+            value={filterText}
+            onChange={(e) => setFilterText(e.target.value)}
+            placeholder={t("chains.paletteFilterPlaceholder")}
+            aria-label={t("chains.paletteFilterPlaceholder")}
+          />
+        </div>
+      ) : null}
 
       <div className="wg-puzzle-palette-groups">
         <div className="wg-puzzle-group">
           <div className="wg-puzzle-group-label">
-            <ServerIcon size={13} />
+            <ServerIcon size={12} />
             <span>{t("chains.paletteNodesTitle")}</span>
+            <span className="wg-puzzle-group-count wg-tabular">{visibleNodes.length}</span>
           </div>
           <div className="wg-puzzle-chips">
-            {nodes.length === 0 ? (
+            {visibleNodes.length === 0 ? (
               <span className="wg-small wg-muted">{t("chains.paletteEmptyNodes")}</span>
             ) : (
-              nodes.map((n) => {
+              visibleNodes.map((n) => {
                 const idStr = String(n.id);
-                const inUse = usedNodes.has(idStr);
                 return (
-                  <button
+                  <PaletteNodeChip
                     key={n.id}
-                    id={`wg-chain-palette-node-${n.id}`}
-                    type="button"
-                    draggable
-                    data-in-use={inUse ? "true" : "false"}
-                    className={`wg-puzzle-chip is-node ${inUse ? "is-in-use" : ""}`}
+                    node={n}
+                    inUse={usedNodes.has(idStr)}
+                    onClick={() => onClickBlock("node", idStr)}
                     onDragStart={(e) => onDragStartBlock(e, "node", idStr)}
                     onDragEnd={onDragEnd}
-                    onClick={() => onClickBlock("node", idStr)}
-                  >
-                    <ServerIcon size={13} />
-                    <span className="wg-mono">{n.name}</span>
-                    {inUse ? (
-                      <span className="wg-badge wg-badge-info">
-                        {t("chains.badgeInChain")}
-                      </span>
-                    ) : !n.enabled ? (
-                      <span className="wg-badge wg-badge-warn">{t("common.disabled")}</span>
-                    ) : null}
-                  </button>
+                  />
                 );
               })
             )}
@@ -119,46 +302,44 @@ function ChainPaletteSection({
 
         <div className="wg-puzzle-group">
           <div className="wg-puzzle-group-label">
-            <GlobeIcon size={13} />
+            <GlobeIcon size={12} />
             <span>{t("chains.paletteGatewaysTitle")}</span>
+            <span className="wg-puzzle-group-count wg-tabular">{visibleGateways.length}</span>
           </div>
           <div className="wg-puzzle-chips">
-            {gateways.length === 0 ? (
+            {visibleGateways.length === 0 ? (
               <span className="wg-small wg-muted">{t("chains.paletteEmptyGateways")}</span>
             ) : (
-              gateways.map((gw) => {
+              visibleGateways.map((gw) => {
                 const idStr = String(gw.id);
-                const inHops = usedGateways.hopIds.has(idStr);
-                const isEgress = usedGateways.egressId === idStr;
-                const inUse = inHops || isEgress;
                 return (
-                  <button
+                  <PaletteGatewayChip
                     key={gw.id}
-                    id={`wg-chain-palette-gw-${gw.id}`}
-                    type="button"
-                    draggable
-                    data-in-use={inUse ? "true" : "false"}
-                    className={`wg-puzzle-chip is-gateway ${inUse ? "is-in-use" : ""}`}
+                    gateway={gw}
+                    inHops={usedGateways.hopIds.has(idStr)}
+                    isEgress={usedGateways.egressId === idStr}
+                    onClick={() => onClickBlock("gateway", idStr)}
                     onDragStart={(e) => onDragStartBlock(e, "gateway", idStr)}
                     onDragEnd={onDragEnd}
-                    onClick={() => onClickBlock("gateway", idStr)}
-                  >
-                    <GlobeIcon size={13} />
-                    <span className="wg-mono">{gw.name}</span>
-                    <span className="wg-badge wg-badge-purple">{gw.protocol}</span>
-                    {inHops ? (
-                      <span className="wg-badge">{t("chains.badgeInChain")}</span>
-                    ) : isEgress ? (
-                      <span className="wg-badge wg-badge-warn">{t("chains.badgeEgress")}</span>
-                    ) : null}
-                  </button>
+                  />
                 );
               })
             )}
           </div>
         </div>
       </div>
-    </div>
+
+      <p className="wg-puzzle-palette-foot">{t("chains.paletteHint")}</p>
+    </aside>
+  );
+}
+
+function VerticalSpineChevron({ tone = "neutral" }: { tone?: "neutral" | "info" | "purple" }) {
+  return (
+    <svg className={`wg-puzzle-spine-svg is-${tone}`} viewBox="0 0 12 20" aria-hidden="true">
+      <line x1="6" y1="0" x2="6" y2="14" />
+      <polyline points="2.5,10.5 6,15 9.5,10.5" />
+    </svg>
   );
 }
 
@@ -177,29 +358,28 @@ function ChainHopConnector({
   if (idx === 0) {
     return (
       <div className="wg-puzzle-connector is-entry" aria-hidden="true">
-        <span className="wg-puzzle-connector-line" />
-        <span className="wg-puzzle-connector-arrow">→</span>
+        <VerticalSpineChevron tone="info" />
       </div>
     );
   }
   if (hop.kind === "gateway") {
     return (
       <div className="wg-puzzle-connector is-gateway-link">
-        <span className="wg-puzzle-connector-line" />
+        <VerticalSpineChevron tone="purple" />
         <span className="wg-badge wg-badge-purple" data-hop-family="auto">
-          auto
+          auto · dialerProxy
         </span>
-        <span className="wg-puzzle-connector-arrow">→</span>
       </div>
     );
   }
   return (
     <div className="wg-puzzle-connector">
-      <span className="wg-puzzle-connector-line" />
+      <VerticalSpineChevron tone="neutral" />
       <div className="wg-puzzle-family-select">
         <Select
           id={`wg-chain-hop-${idx}-family`}
-          aria-label={`${t("chains.hopFieldFamily")} #${idx + 1}`}
+          ariaLabel={`${t("chains.hopFieldFamily")} #${idx + 1}`}
+          autoWidth
           value={hop.transit_family}
           options={[
             { value: "ipv4", label: t("chains.familyIpv4") },
@@ -218,12 +398,11 @@ function ChainHopConnector({
           </span>
         ) : null}
       </div>
-      <span className="wg-puzzle-connector-arrow">→</span>
     </div>
   );
 }
 
-function ChainPuzzleHopBody({
+function ChainPuzzleHopSelector({
   idx,
   hop,
   nodes,
@@ -237,74 +416,110 @@ function ChainPuzzleHopBody({
   onUpdateHop: (idx: number, next: ChainHopFormItem) => void;
 }) {
   const { t } = useI18n();
-  const selectedNode =
-    hop.kind === "node" ? nodes.find((n) => String(n.id) === hop.node_id) : undefined;
-  const missingIp =
-    idx > 0 && hop.kind === "node"
-      ? missingTransitIpField(selectedNode, hop.transit_family)
-      : null;
-
+  if (hop.kind === "gateway") {
+    return (
+      <div className="wg-puzzle-tile-select">
+        <Select
+          id={`wg-chain-hop-${idx}-gateway`}
+          ariaLabel={`${t("chains.hopFieldGateway")} #${idx + 1}`}
+          required
+          placeholder={t("chains.selectGatewayHop")}
+          value={hop.gateway_id}
+          options={[
+            { value: "", label: t("chains.selectGatewayHop") },
+            ...gateways.map((gw) => ({
+              value: String(gw.id),
+              label: gw.name,
+              badge: gw.protocol
+            }))
+          ]}
+          onChange={(val) => onUpdateHop(idx, { ...hop, gateway_id: val })}
+        />
+      </div>
+    );
+  }
   return (
-    <div className="wg-puzzle-tile-body">
-      {hop.kind === "gateway" ? (
-        <div className="wg-field">
-          <label htmlFor={`wg-chain-hop-${idx}-gateway`}>{t("chains.hopFieldGateway")}</label>
-          <Select
-            id={`wg-chain-hop-${idx}-gateway`}
-            required
-            placeholder={t("chains.selectGatewayHop")}
-            value={hop.gateway_id}
-            options={[
-              { value: "", label: t("chains.selectGatewayHop") },
-              ...gateways.map((gw) => ({
-                value: String(gw.id),
-                label: gw.name,
-                badge: gw.protocol
-              }))
-            ]}
-            onChange={(val) => onUpdateHop(idx, { ...hop, gateway_id: val })}
-          />
-        </div>
-      ) : (
-        <div className="wg-field">
-          <label htmlFor={`wg-chain-hop-${idx}-node`}>{t("chains.hopFieldNode")}</label>
-          <Select
-            id={`wg-chain-hop-${idx}-node`}
-            required
-            placeholder={t("chains.selectNode")}
-            value={hop.node_id}
-            options={[
-              { value: "", label: t("chains.selectNode") },
-              ...nodes.map((n) => ({
-                value: String(n.id),
-                label: n.name,
-                badge: n.enabled ? undefined : t("common.disabled")
-              }))
-            ]}
-            onChange={(val) =>
-              onUpdateHop(idx, {
-                ...hop,
-                node_id: val,
-                transit_uuid: val === hop.node_id ? hop.transit_uuid : ""
-              })
-            }
-          />
-        </div>
-      )}
+    <div className="wg-puzzle-tile-select">
+      <Select
+        id={`wg-chain-hop-${idx}-node`}
+        ariaLabel={`${t("chains.hopFieldNode")} #${idx + 1}`}
+        required
+        placeholder={t("chains.selectNode")}
+        value={hop.node_id}
+        options={[
+          { value: "", label: t("chains.selectNode") },
+          ...nodes.map((n) => ({
+            value: String(n.id),
+            label: n.name,
+            badge: n.enabled ? undefined : t("common.disabled")
+          }))
+        ]}
+        onChange={(val) =>
+          onUpdateHop(idx, {
+            ...hop,
+            node_id: val,
+            transit_uuid: val === hop.node_id ? hop.transit_uuid : ""
+          })
+        }
+      />
+    </div>
+  );
+}
 
-      {missingIp ? (
-        <div className="wg-banner wg-banner-warn wg-puzzle-tile-warn" role="status">
-          <span>{t("chains.missingTransitIpWarn", { field: missingIp })}</span>
-        </div>
-      ) : null}
+function HopTileActions({
+  idx,
+  totalHops,
+  onMoveHop,
+  onRemoveHop
+}: {
+  idx: number;
+  totalHops: number;
+  onMoveHop: (fromIdx: number, toIdx: number) => void;
+  onRemoveHop: (idx: number) => void;
+}) {
+  const { t } = useI18n();
+  return (
+    <div className="wg-puzzle-tile-actions">
+      <button
+        id={`wg-chain-hop-${idx}-move-left`}
+        type="button"
+        className="wg-puzzle-action-btn"
+        aria-label={t("chains.moveUp")}
+        title={t("chains.moveUp")}
+        disabled={idx === 0}
+        onClick={() => onMoveHop(idx, idx - 1)}
+      >
+        <ArrowUpIcon size={13} />
+      </button>
+      <button
+        id={`wg-chain-hop-${idx}-move-right`}
+        type="button"
+        className="wg-puzzle-action-btn"
+        aria-label={t("chains.moveDown")}
+        title={t("chains.moveDown")}
+        disabled={idx === totalHops - 1}
+        onClick={() => onMoveHop(idx, idx + 1)}
+      >
+        <ArrowDownIcon size={13} />
+      </button>
+      <button
+        id={`wg-chain-hop-${idx}-remove`}
+        type="button"
+        className="wg-puzzle-action-btn is-danger"
+        aria-label={t("chains.removeHop")}
+        title={t("chains.removeHop")}
+        disabled={totalHops <= 1}
+        onClick={() => onRemoveHop(idx)}
+      >
+        <CloseIcon size={13} />
+      </button>
     </div>
   );
 }
 
 function ChainPuzzleHopTile({
   idx,
-  totalHops,
-  hop,
+  hops,
   nodes,
   gateways,
   dropState,
@@ -317,8 +532,7 @@ function ChainPuzzleHopTile({
   onDragEnd
 }: {
   idx: number;
-  totalHops: number;
-  hop: ChainHopFormItem;
+  hops: ChainHopFormItem[];
   nodes: NodeDTO[];
   gateways: GatewayDTO[];
   dropState: "none" | "valid" | "invalid";
@@ -331,12 +545,21 @@ function ChainPuzzleHopTile({
   onDragEnd: () => void;
 }) {
   const { t } = useI18n();
+  const hop = hops[idx];
+  const totalHops = hops.length;
+  const selectedNode =
+    hop.kind === "node" ? nodes.find((n) => String(n.id) === hop.node_id) : undefined;
+  const missingIp =
+    idx > 0 && hop.kind === "node"
+      ? missingTransitIpField(selectedNode, hop.transit_family)
+      : null;
+  const missingSenderIpv6 = missingSenderIpv6NodeName(hops, idx, nodes);
 
   function handleReorderKeyDown(e: KeyboardEvent<HTMLElement>) {
-    if (e.key === "ArrowLeft" && idx > 0) {
+    if ((e.key === "ArrowUp" || e.key === "ArrowLeft") && idx > 0) {
       e.preventDefault();
       onMoveHop(idx, idx - 1);
-    } else if (e.key === "ArrowRight" && idx < totalHops - 1) {
+    } else if ((e.key === "ArrowDown" || e.key === "ArrowRight") && idx < totalHops - 1) {
       e.preventDefault();
       onMoveHop(idx, idx + 1);
     }
@@ -355,13 +578,13 @@ function ChainPuzzleHopTile({
       data-hop-index={idx}
       data-hop-kind={hop.kind}
       draggable={totalHops > 1}
-      className={`wg-puzzle-tile ${hop.kind === "gateway" ? "is-gateway" : "is-node"} ${dropClass}`}
+      className={`wg-puzzle-tile ${hop.kind === "gateway" ? "is-gateway" : "is-node"} ${dropClass}`.trim()}
       onDragStart={(e) => onDragStartTile(e, idx)}
       onDragOver={(e) => onDragOverTile(e, idx)}
       onDrop={(e) => onDropOnTile(e, idx)}
       onDragEnd={onDragEnd}
     >
-      <div className="wg-puzzle-tile-head">
+      <div className="wg-puzzle-tile-row">
         <button
           id={`wg-chain-hop-${idx}-handle`}
           type="button"
@@ -371,65 +594,55 @@ function ChainPuzzleHopTile({
           onKeyDown={handleReorderKeyDown}
         >
           <GripVerticalIcon size={13} />
-          <span>{t("chains.hopOrderLabel", { index: idx + 1 })}</span>
+          <span className="wg-puzzle-step-num wg-tabular">{idx + 1}</span>
         </button>
 
-        <div className="wg-puzzle-tile-badges">
-          {idx === 0 ? (
-            <span className="wg-badge wg-badge-info">{t("chains.hopEntryBadge")}</span>
-          ) : hop.kind === "gateway" ? (
-            <span className="wg-badge wg-badge-purple">{t("chains.hopKindGateway")}</span>
-          ) : (
-            <span className="wg-badge wg-badge-info">{t("chains.hopKindNode")}</span>
-          )}
-        </div>
-      </div>
-
-      <ChainPuzzleHopBody
-        idx={idx}
-        hop={hop}
-        nodes={nodes}
-        gateways={gateways}
-        onUpdateHop={onUpdateHop}
-      />
-
-      <div className="wg-puzzle-tile-actions">
-        <div className="wg-btn-group">
-          <button
-            id={`wg-chain-hop-${idx}-move-left`}
-            type="button"
-            className="wg-btn wg-btn-sm wg-btn-icon"
-            aria-label={t("chains.moveLeft")}
-            title={t("chains.moveLeft")}
-            disabled={idx === 0}
-            onClick={() => onMoveHop(idx, idx - 1)}
-          >
-            <ArrowLeftIcon size={13} />
-          </button>
-          <button
-            id={`wg-chain-hop-${idx}-move-right`}
-            type="button"
-            className="wg-btn wg-btn-sm wg-btn-icon"
-            aria-label={t("chains.moveRight")}
-            title={t("chains.moveRight")}
-            disabled={idx === totalHops - 1}
-            onClick={() => onMoveHop(idx, idx + 1)}
-          >
-            <ArrowRightIcon size={13} />
-          </button>
-        </div>
-
-        <button
-          id={`wg-chain-hop-${idx}-remove`}
-          type="button"
-          className="wg-btn wg-btn-danger wg-btn-sm"
-          disabled={totalHops <= 1}
-          onClick={() => onRemoveHop(idx)}
+        <span
+          className={`wg-puzzle-kind-icon ${hop.kind === "gateway" ? "is-gateway" : "is-node"}`}
+          aria-hidden="true"
         >
-          <CloseIcon size={12} />
-          {t("chains.removeHop")}
-        </button>
+          {hop.kind === "gateway" ? <GlobeIcon size={14} /> : <ServerIcon size={14} />}
+        </span>
+
+        {idx === 0 ? (
+          <span className="wg-badge wg-badge-info wg-puzzle-role-badge">
+            {t("chains.hopEntryBadge")}
+          </span>
+        ) : hop.kind === "gateway" ? (
+          <span className="wg-badge wg-badge-purple wg-puzzle-role-badge">
+            {t("chains.hopKindGateway")}
+          </span>
+        ) : null}
+
+        <ChainPuzzleHopSelector
+          idx={idx}
+          hop={hop}
+          nodes={nodes}
+          gateways={gateways}
+          onUpdateHop={onUpdateHop}
+        />
+
+        <HopTileActions
+          idx={idx}
+          totalHops={totalHops}
+          onMoveHop={onMoveHop}
+          onRemoveHop={onRemoveHop}
+        />
       </div>
+
+      {missingIp || missingSenderIpv6 ? (
+        <div className="wg-banner wg-banner-warn wg-puzzle-tile-warn" role="status">
+          <AlertIcon size={13} />
+          <div className="wg-puzzle-tile-warn-lines">
+            {missingIp ? (
+              <span>{t("chains.missingTransitIpWarn", { field: missingIp })}</span>
+            ) : null}
+            {missingSenderIpv6 ? (
+              <span>{t("chains.missingSenderIpv6Warn", { node: missingSenderIpv6 })}</span>
+            ) : null}
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -454,12 +667,15 @@ function ChainPuzzleTrack({
   nodes,
   gateways,
   dropIndicator,
+  endDropActive,
   onUpdateHop,
   onMoveHop,
   onRemoveHop,
   onDragStartTile,
   onDragOverTile,
   onDropOnTile,
+  onDragOverTrackEnd,
+  onDragLeaveTrackEnd,
   onDropOnTrackEnd,
   onDragEnd
 }: {
@@ -467,12 +683,15 @@ function ChainPuzzleTrack({
   nodes: NodeDTO[];
   gateways: GatewayDTO[];
   dropIndicator: { idx: number; state: "valid" | "invalid" } | null;
+  endDropActive: boolean;
   onUpdateHop: (idx: number, next: ChainHopFormItem) => void;
   onMoveHop: (fromIdx: number, toIdx: number) => void;
   onRemoveHop: (idx: number) => void;
   onDragStartTile: (e: DragEvent<HTMLElement>, idx: number) => void;
   onDragOverTile: (e: DragEvent<HTMLElement>, idx: number) => void;
   onDropOnTile: (e: DragEvent<HTMLElement>, idx: number) => void;
+  onDragOverTrackEnd: (e: DragEvent<HTMLElement>) => void;
+  onDragLeaveTrackEnd: () => void;
   onDropOnTrackEnd: (e: DragEvent<HTMLElement>) => void;
   onDragEnd: () => void;
 }) {
@@ -488,8 +707,9 @@ function ChainPuzzleTrack({
     >
       <div className="wg-puzzle-track">
         <div className="wg-puzzle-cap is-client">
+          <span className="wg-puzzle-cap-dot is-client" aria-hidden="true" />
           <span className="wg-puzzle-cap-title">{t("chains.puzzleClientLabel")}</span>
-          <span className="wg-small wg-mono">:{displayPort}</span>
+          <span className="wg-badge wg-mono">:{displayPort}</span>
         </div>
 
         {form.hops.map((hop, idx) => (
@@ -502,8 +722,7 @@ function ChainPuzzleTrack({
             />
             <ChainPuzzleHopTile
               idx={idx}
-              totalHops={form.hops.length}
-              hop={hop}
+              hops={form.hops}
               nodes={nodes}
               gateways={gateways}
               dropState={dropIndicator?.idx === idx ? dropIndicator.state : "none"}
@@ -520,20 +739,26 @@ function ChainPuzzleTrack({
 
         <div
           className="wg-puzzle-connector is-egress"
-          onDragOver={(e) => e.preventDefault()}
+          onDragOver={onDragOverTrackEnd}
+          onDragLeave={onDragLeaveTrackEnd}
           onDrop={onDropOnTrackEnd}
         >
-          <span className="wg-puzzle-connector-line" />
-          <span className="wg-puzzle-connector-arrow">→</span>
+          <VerticalSpineChevron tone="neutral" />
         </div>
 
         <div
-          className={`wg-puzzle-cap is-egress is-egress-${form.egress_mode}`}
-          onDragOver={(e) => e.preventDefault()}
+          className={`wg-puzzle-cap is-egress is-egress-${form.egress_mode} ${endDropActive ? "is-drop-target" : ""}`.trim()}
+          onDragOver={onDragOverTrackEnd}
+          onDragLeave={onDragLeaveTrackEnd}
           onDrop={onDropOnTrackEnd}
         >
+          <span
+            className={`wg-puzzle-cap-dot is-egress-${form.egress_mode}`}
+            aria-hidden="true"
+          />
           <span className="wg-puzzle-cap-title">{t("chains.puzzleEgressLabel")}</span>
           <span className="wg-small wg-mono">{formatEgressCapLabel(form, gateways, t)}</span>
+          <span className="wg-puzzle-drop-hint">{t("chains.dropToAppendHint")}</span>
         </div>
       </div>
     </div>
@@ -558,25 +783,16 @@ export function ChainPuzzleBuilder({
     idx: number;
     state: "valid" | "invalid";
   } | null>(null);
-  const [builderHint, setBuilderHint] = useState<{
-    tone: "warn" | "info";
-    text: string;
-  } | null>(null);
+  const [endDropActive, setEndDropActive] = useState(false);
 
   function applyMutation(res: PuzzleMutationResult) {
     if (!res.ok && res.errorKey) {
-      const msg = t(res.errorKey);
-      toast.warning(msg);
-      setBuilderHint({ tone: "warn", text: msg });
+      toast.warning(t(res.errorKey));
       return;
     }
     onChange(res.form);
     if (res.noticeKey) {
-      const notice = t(res.noticeKey);
-      toast.info(notice);
-      setBuilderHint({ tone: "info", text: notice });
-    } else {
-      setBuilderHint(null);
+      toast.info(t(res.noticeKey));
     }
   }
 
@@ -592,6 +808,7 @@ export function ChainPuzzleBuilder({
   function clearDrag() {
     activeDragRef.current = null;
     setDropIndicator(null);
+    setEndDropActive(false);
   }
 
   function handleTileDrop(e: DragEvent<HTMLElement>, targetIdx: number) {
@@ -624,62 +841,68 @@ export function ChainPuzzleBuilder({
 
   return (
     <div className="wg-puzzle-builder">
-      <div className="wg-card-header" style={{ marginBottom: 0 }}>
-        <strong>{t("chains.hopsTitle")}</strong>
-        <button
-          id="wg-chain-add-hop"
-          type="button"
-          className="wg-btn wg-btn-sm"
-          disabled={form.hops.length >= MAX_CHAIN_HOPS}
-          onClick={() => applyMutation(tryAddEmptyNodeHop(form))}
-        >
-          <PlusIcon size={14} />
-          {t("chains.addHop")}
-        </button>
+      <div className="wg-puzzle-topbar">
+        <div className="wg-puzzle-topbar-head">
+          <div className="wg-kv">
+            <strong>{t("chains.hopsTitle")}</strong>
+            <span className="wg-badge wg-tabular">
+              {t("chains.hopsCountBadge", { count: form.hops.length, max: MAX_CHAIN_HOPS })}
+            </span>
+          </div>
+          <button
+            id="wg-chain-add-hop"
+            type="button"
+            className="wg-btn wg-btn-sm"
+            disabled={form.hops.length >= MAX_CHAIN_HOPS}
+            onClick={() => applyMutation(tryAddEmptyNodeHop(form))}
+          >
+            <PlusIcon size={14} />
+            {t("chains.addHop")}
+          </button>
+        </div>
+
+        <PuzzleSummaryRibbon form={form} nodes={nodes} gateways={gateways} />
       </div>
 
-      <ChainPaletteSection
-        form={form}
-        nodes={nodes}
-        gateways={gateways}
-        onClickBlock={(kind, id) => applyMutation(tryAddPaletteBlock(form, kind, id))}
-        onDragStartBlock={(e, kind, id) => startDrag(e, { source: "palette", kind, id })}
-        onDragEnd={clearDrag}
-      />
+      <div className="wg-puzzle-workspace">
+        <ChainPuzzleTrack
+          form={form}
+          nodes={nodes}
+          gateways={gateways}
+          dropIndicator={dropIndicator}
+          endDropActive={endDropActive}
+          onUpdateHop={(targetIdx, nextHop) =>
+            applyMutation(tryUpdateHop(form, targetIdx, nextHop))
+          }
+          onMoveHop={(fromIdx, toIdx) => applyMutation(tryMoveHop(form, fromIdx, toIdx))}
+          onRemoveHop={(targetIdx) => applyMutation(tryRemoveHop(form, targetIdx))}
+          onDragStartTile={(e, dragIdx) => startDrag(e, { source: "track", index: dragIdx })}
+          onDragOverTile={(e, targetIdx) => {
+            e.preventDefault();
+            setEndDropActive(false);
+            const invalid = isDropInvalidForIndex(activeDragRef.current, targetIdx, form.hops);
+            setDropIndicator({ idx: targetIdx, state: invalid ? "invalid" : "valid" });
+          }}
+          onDropOnTile={handleTileDrop}
+          onDragOverTrackEnd={(e) => {
+            e.preventDefault();
+            setDropIndicator(null);
+            setEndDropActive(true);
+          }}
+          onDragLeaveTrackEnd={() => setEndDropActive(false)}
+          onDropOnTrackEnd={handleTrackEndDrop}
+          onDragEnd={clearDrag}
+        />
 
-      {builderHint ? (
-        <div
-          id="wg-chain-builder-hint"
-          className={`wg-banner ${builderHint.tone === "warn" ? "wg-banner-warn" : "wg-banner-info"}`}
-          role="status"
-        >
-          <span className="wg-banner-content">
-            <AlertIcon size={15} />
-            <span>{builderHint.text}</span>
-          </span>
-        </div>
-      ) : null}
-
-      <ChainPuzzleTrack
-        form={form}
-        nodes={nodes}
-        gateways={gateways}
-        dropIndicator={dropIndicator}
-        onUpdateHop={(targetIdx, nextHop) =>
-          applyMutation(tryUpdateHop(form, targetIdx, nextHop))
-        }
-        onMoveHop={(fromIdx, toIdx) => applyMutation(tryMoveHop(form, fromIdx, toIdx))}
-        onRemoveHop={(targetIdx) => applyMutation(tryRemoveHop(form, targetIdx))}
-        onDragStartTile={(e, dragIdx) => startDrag(e, { source: "track", index: dragIdx })}
-        onDragOverTile={(e, targetIdx) => {
-          e.preventDefault();
-          const invalid = isDropInvalidForIndex(activeDragRef.current, targetIdx, form.hops);
-          setDropIndicator({ idx: targetIdx, state: invalid ? "invalid" : "valid" });
-        }}
-        onDropOnTile={handleTileDrop}
-        onDropOnTrackEnd={handleTrackEndDrop}
-        onDragEnd={clearDrag}
-      />
+        <ChainPaletteSection
+          form={form}
+          nodes={nodes}
+          gateways={gateways}
+          onClickBlock={(kind, id) => applyMutation(tryAddPaletteBlock(form, kind, id))}
+          onDragStartBlock={(e, kind, id) => startDrag(e, { source: "palette", kind, id })}
+          onDragEnd={clearDrag}
+        />
+      </div>
     </div>
   );
 }

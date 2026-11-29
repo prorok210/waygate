@@ -315,13 +315,25 @@ func (c *chainServiceAdapter) UpdateChain(ctx context.Context, actor string, cha
 	if err := c.prepareAndValidateChain(ctx, chain); err != nil {
 		return nil, err
 	}
+	uuidPlan, err := c.planChainUUIDReallocations(ctx, chain)
+	if err != nil {
+		return nil, err
+	}
 
 	if err := c.store.UpdateChain(ctx, chain); err != nil {
 		return nil, err
 	}
+	appliedChanges, err := c.applyBindingChanges(ctx, uuidPlan)
+	if err != nil {
+		if rbErr := c.rollbackUpdatedChainDB(ctx, prev, appliedChanges); rbErr != nil {
+			c.notifyChainsChanged(ctx)
+			return nil, fmt.Errorf("%w: %w (%w)", server.ErrChainRevertFailed, err, rbErr)
+		}
+		return nil, err
+	}
 	if (prev.Enabled || chain.Enabled) && c.syncer != nil {
 		if err := c.syncer.ReconcileCluster(ctx); err != nil {
-			if rbErr := c.rollbackUpdatedChain(ctx, prev); rbErr != nil {
+			if rbErr := c.rollbackUpdatedChain(ctx, prev, appliedChanges); rbErr != nil {
 				c.notifyChainsChanged(ctx)
 				return nil, fmt.Errorf("%w: %w (%w)", server.ErrChainRevertFailed, err, rbErr)
 			}
@@ -333,16 +345,185 @@ func (c *chainServiceAdapter) UpdateChain(ctx context.Context, actor string, cha
 	return c.store.GetChainByID(ctx, chain.ID)
 }
 
-func (c *chainServiceAdapter) rollbackUpdatedChain(ctx context.Context, prev *store.Chain) error {
+func (c *chainServiceAdapter) rollbackUpdatedChain(ctx context.Context, prev *store.Chain, changes []subscriptionBindingChange) error {
 	revertCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), c.effectiveRevertTimeout())
 	defer cancel()
-	if err := c.store.UpdateChain(revertCtx, prev); err != nil {
-		return fmt.Errorf("restore db: %w", err)
+	if err := c.restoreUpdatedChainDB(revertCtx, prev, changes); err != nil {
+		return err
 	}
 	if err := c.syncer.ReconcileCluster(revertCtx); err != nil {
 		return fmt.Errorf("reconcile rollback: %w", err)
 	}
 	return nil
+}
+
+func (c *chainServiceAdapter) rollbackUpdatedChainDB(ctx context.Context, prev *store.Chain, changes []subscriptionBindingChange) error {
+	revertCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), c.effectiveRevertTimeout())
+	defer cancel()
+	return c.restoreUpdatedChainDB(revertCtx, prev, changes)
+}
+
+func (c *chainServiceAdapter) restoreUpdatedChainDB(ctx context.Context, prev *store.Chain, changes []subscriptionBindingChange) error {
+	if err := c.store.UpdateChain(ctx, prev); err != nil {
+		return fmt.Errorf("restore db: %w", err)
+	}
+	for _, ch := range changes {
+		if err := c.store.SetSubscriptionChains(ctx, ch.subID, ch.origBindings); err != nil {
+			return fmt.Errorf("restore subscription %d bindings: %w", ch.subID, err)
+		}
+	}
+	return nil
+}
+
+type chainEntryPortKey struct {
+	nodeID int64
+	port   int
+}
+
+type subscriptionBindingChange struct {
+	subID        int64
+	origBindings []store.SubscriptionChain
+	nextBindings []store.SubscriptionChain
+}
+
+func adapterChainEntryPortKey(c *store.Chain) (chainEntryPortKey, bool) {
+	if c == nil || len(c.Hops) == 0 || !c.Hops[0].IsNode() || c.Hops[0].NodeID == nil {
+		return chainEntryPortKey{}, false
+	}
+	port := c.EntryPort
+	if port == 0 {
+		port = xray.DefaultPublicPort
+	}
+	return chainEntryPortKey{nodeID: *c.Hops[0].NodeID, port: port}, true
+}
+
+func (c *chainServiceAdapter) planChainUUIDReallocations(ctx context.Context, updated *store.Chain) ([]subscriptionBindingChange, error) {
+	targetKey, ok := adapterChainEntryPortKey(updated)
+	if !ok {
+		return nil, nil
+	}
+
+	allChains, err := c.store.ListChains(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("list chains for client_uuid collision check: %w", err)
+	}
+	allBindings, err := c.store.ListAllSubscriptionChains(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("list subscription bindings for client_uuid collision check: %w", err)
+	}
+
+	samePortOthers := findOtherChainsOnEntryPort(allChains, updated.ID, targetKey)
+	bindingsBySub, usedUUIDs, updatedBindings := partitionBindingsForCollisionCheck(allBindings, samePortOthers, updated.ID)
+	if len(updatedBindings) == 0 {
+		return nil, nil
+	}
+	return buildUUIDReallocationPlan(updated.ID, bindingsBySub, usedUUIDs, updatedBindings)
+}
+
+func findOtherChainsOnEntryPort(allChains []store.Chain, excludeID int64, targetKey chainEntryPortKey) map[int64]bool {
+	samePortOthers := make(map[int64]bool)
+	for i := range allChains {
+		ch := &allChains[i]
+		if ch.ID == excludeID {
+			continue
+		}
+		if k, ok := adapterChainEntryPortKey(ch); ok && k == targetKey {
+			samePortOthers[ch.ID] = true
+		}
+	}
+	return samePortOthers
+}
+
+func partitionBindingsForCollisionCheck(
+	allBindings []store.SubscriptionChain,
+	samePortOthers map[int64]bool,
+	updatedChainID int64,
+) (map[int64][]store.SubscriptionChain, map[string]bool, []store.SubscriptionChain) {
+	bindingsBySub := make(map[int64][]store.SubscriptionChain)
+	usedUUIDs := make(map[string]bool)
+	var updatedBindings []store.SubscriptionChain
+	for _, b := range allBindings {
+		bindingsBySub[b.SubscriptionID] = append(bindingsBySub[b.SubscriptionID], b)
+		if samePortOthers[b.ChainID] {
+			usedUUIDs[b.ClientUUID] = true
+		}
+		if b.ChainID == updatedChainID {
+			updatedBindings = append(updatedBindings, b)
+		}
+	}
+	return bindingsBySub, usedUUIDs, updatedBindings
+}
+
+func buildUUIDReallocationPlan(
+	updatedChainID int64,
+	bindingsBySub map[int64][]store.SubscriptionChain,
+	usedUUIDs map[string]bool,
+	updatedBindings []store.SubscriptionChain,
+) ([]subscriptionBindingChange, error) {
+	var plan []subscriptionBindingChange
+	for _, b := range updatedBindings {
+		if !usedUUIDs[b.ClientUUID] {
+			usedUUIDs[b.ClientUUID] = true
+			continue
+		}
+		fresh, err := allocateUniqueBindingUUID(usedUUIDs)
+		if err != nil {
+			return nil, fmt.Errorf("reallocate client_uuid for chain %d subscription %d: %w", updatedChainID, b.SubscriptionID, err)
+		}
+		usedUUIDs[fresh] = true
+		orig := cloneSubscriptionBindings(bindingsBySub[b.SubscriptionID])
+		next := replaceChainBindingUUID(bindingsBySub[b.SubscriptionID], updatedChainID, fresh)
+		plan = append(plan, subscriptionBindingChange{
+			subID:        b.SubscriptionID,
+			origBindings: orig,
+			nextBindings: next,
+		})
+	}
+	return plan, nil
+}
+
+func replaceChainBindingUUID(in []store.SubscriptionChain, chainID int64, newUUID string) []store.SubscriptionChain {
+	next := cloneSubscriptionBindings(in)
+	for i := range next {
+		if next[i].ChainID == chainID {
+			next[i].ClientUUID = newUUID
+			break
+		}
+	}
+	return next
+}
+
+func (c *chainServiceAdapter) applyBindingChanges(ctx context.Context, plan []subscriptionBindingChange) ([]subscriptionBindingChange, error) {
+	if len(plan) == 0 {
+		return nil, nil
+	}
+	applied := make([]subscriptionBindingChange, 0, len(plan))
+	for _, ch := range plan {
+		if err := c.store.SetSubscriptionChains(ctx, ch.subID, ch.nextBindings); err != nil {
+			return applied, fmt.Errorf("reallocate subscription %d chain bindings: %w", ch.subID, err)
+		}
+		applied = append(applied, ch)
+	}
+	return applied, nil
+}
+
+func allocateUniqueBindingUUID(used map[string]bool) (string, error) {
+	for i := 0; i < 8; i++ {
+		fresh, err := generateUUIDv4()
+		if err != nil {
+			return "", err
+		}
+		if !used[fresh] {
+			return fresh, nil
+		}
+	}
+	return "", errors.New("failed to allocate unique client_uuid")
+}
+
+func cloneSubscriptionBindings(in []store.SubscriptionChain) []store.SubscriptionChain {
+	out := make([]store.SubscriptionChain, len(in))
+	copy(out, in)
+	return out
 }
 
 func (c *chainServiceAdapter) DeleteChain(ctx context.Context, actor string, id int64) error {
@@ -934,11 +1115,14 @@ func (c *chainServiceAdapter) prepareAndValidateChain(ctx context.Context, chain
 
 	seenNodes := make(map[int64]bool, len(hops))
 	seenGateways := make(map[int64]bool, len(hops))
+	var prevNode *store.Node
 	for i := range hops {
 		prevIsGateway := i > 0 && hops[i-1].IsGateway()
-		if err := c.validateAndNormalizeSingleHop(ctx, chain, i, &hops[i], prevIsGateway, seenNodes, seenGateways); err != nil {
+		curNode, err := c.validateAndNormalizeSingleHop(ctx, chain, i, &hops[i], prevIsGateway, prevNode, seenNodes, seenGateways)
+		if err != nil {
 			return err
 		}
+		prevNode = curNode
 	}
 
 	chain.Hops = hops
@@ -951,24 +1135,25 @@ func (c *chainServiceAdapter) validateAndNormalizeSingleHop(
 	idx int,
 	h *store.ChainHop,
 	prevIsGateway bool,
+	prevNode *store.Node,
 	seenNodes map[int64]bool,
 	seenGateways map[int64]bool,
-) error {
+) (*store.Node, error) {
 	if h.HopOrder != idx {
-		return fmt.Errorf("%w: hops must have contiguous hop_order 0..%d", store.ErrInvalidInput, len(chain.Hops)-1)
+		return nil, fmt.Errorf("%w: hops must have contiguous hop_order 0..%d", store.ErrInvalidInput, len(chain.Hops)-1)
 	}
 	kind, err := resolveChainHopKind(h)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if idx == 0 && kind != store.ChainHopKindNode {
-		return fmt.Errorf("%w: hop 0 must be a managed node", store.ErrInvalidInput)
+		return nil, fmt.Errorf("%w: hop 0 must be a managed node", store.ErrInvalidInput)
 	}
 	h.Kind = kind
 	if kind == store.ChainHopKindGateway {
-		return c.validateAndNormalizeGatewayHop(ctx, chain, h, seenGateways)
+		return nil, c.validateAndNormalizeGatewayHop(ctx, chain, h, seenGateways)
 	}
-	return c.validateAndNormalizeNodeHop(ctx, chain, idx, h, prevIsGateway, seenNodes)
+	return c.validateAndNormalizeNodeHop(ctx, chain, idx, h, prevIsGateway, prevNode, seenNodes)
 }
 
 func resolveChainHopKind(h *store.ChainHop) (string, error) {
@@ -1031,51 +1216,52 @@ func (c *chainServiceAdapter) validateAndNormalizeNodeHop(
 	idx int,
 	h *store.ChainHop,
 	prevIsGateway bool,
+	prevNode *store.Node,
 	seenNodes map[int64]bool,
-) error {
+) (*store.Node, error) {
 	if h.GatewayID != nil {
-		return fmt.Errorf("%w: node hop %d must not set gateway_id", store.ErrInvalidInput, h.HopOrder)
+		return nil, fmt.Errorf("%w: node hop %d must not set gateway_id", store.ErrInvalidInput, h.HopOrder)
 	}
 	if h.NodeID == nil || *h.NodeID <= 0 {
-		return fmt.Errorf("%w: node hop %d requires node_id > 0", store.ErrInvalidInput, h.HopOrder)
+		return nil, fmt.Errorf("%w: node hop %d requires node_id > 0", store.ErrInvalidInput, h.HopOrder)
 	}
 	nodeID := *h.NodeID
 	if seenNodes[nodeID] {
-		return fmt.Errorf("%w: duplicate node_id %d in chain hops", store.ErrInvalidInput, nodeID)
+		return nil, fmt.Errorf("%w: duplicate node_id %d in chain hops", store.ErrInvalidInput, nodeID)
 	}
 	seenNodes[nodeID] = true
 
 	n, err := c.store.GetNodeByID(ctx, nodeID)
 	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {
-			return fmt.Errorf("%w: hop %d references unknown node %d", store.ErrInvalidInput, h.HopOrder, nodeID)
+			return nil, fmt.Errorf("%w: hop %d references unknown node %d", store.ErrInvalidInput, h.HopOrder, nodeID)
 		}
-		return err
+		return nil, err
 	}
 	if chain.Enabled && !n.Enabled {
-		return fmt.Errorf("%w: hop %d node %q is disabled", store.ErrInvalidInput, h.HopOrder, n.Name)
+		return nil, fmt.Errorf("%w: hop %d node %q is disabled", store.ErrInvalidInput, h.HopOrder, n.Name)
 	}
 
-	tf, err := validateNodeHopTransit(*n, idx, h.TransitFamily, prevIsGateway, chain.Enabled)
+	tf, err := validateNodeHopTransit(prevNode, *n, idx, h.TransitFamily, prevIsGateway, chain.Enabled)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	h.TransitFamily = tf
 	if idx == 0 {
 		h.TransitUUID = ""
-		return nil
+		return n, nil
 	}
 	if strings.TrimSpace(h.TransitUUID) == "" {
 		tuuid, err := generateUUIDv4()
 		if err != nil {
-			return fmt.Errorf("generate hop transit_uuid: %w", err)
+			return nil, fmt.Errorf("generate hop transit_uuid: %w", err)
 		}
 		h.TransitUUID = tuuid
 	}
-	return nil
+	return n, nil
 }
 
-func validateNodeHopTransit(n store.Node, idx int, rawFamily string, prevIsGateway, requireEnabled bool) (string, error) {
+func validateNodeHopTransit(from *store.Node, to store.Node, idx int, rawFamily string, prevIsGateway, requireEnabled bool) (string, error) {
 	tf := normalizedNodeTransitFamily(rawFamily)
 	if tf != xray.TransitFamilyIPv4 && tf != xray.TransitFamilyIPv6 && tf != xray.TransitFamilyWG0 {
 		return "", fmt.Errorf("%w: unsupported transit_family %q", store.ErrInvalidInput, tf)
@@ -1084,7 +1270,7 @@ func validateNodeHopTransit(n store.Node, idx int, rawFamily string, prevIsGatew
 		return "", fmt.Errorf("%w: hop %d wg0 transit cannot immediately follow a gateway hop", store.ErrInvalidInput, idx)
 	}
 	if idx > 0 && requireEnabled {
-		if err := validateTransitFamilyNodes(n, tf); err != nil {
+		if err := validateTransitFamilyNodes(from, to, tf); err != nil {
 			return "", err
 		}
 	}
@@ -1114,7 +1300,7 @@ func (c *chainServiceAdapter) validateChainGateway(ctx context.Context, chain *s
 	}
 }
 
-func validateTransitFamilyNodes(to store.Node, tf string) error {
+func validateTransitFamilyNodes(from *store.Node, to store.Node, tf string) error {
 	switch tf {
 	case xray.TransitFamilyIPv4:
 		if strings.TrimSpace(to.PublicIPv4) == "" {
@@ -1123,6 +1309,9 @@ func validateTransitFamilyNodes(to store.Node, tf string) error {
 	case xray.TransitFamilyIPv6:
 		if strings.TrimSpace(to.PublicIPv6) == "" {
 			return fmt.Errorf("%w: hop node %q requires public_ipv6 for ipv6 transit", store.ErrInvalidInput, to.Name)
+		}
+		if from != nil && strings.TrimSpace(from.PublicIPv6) == "" {
+			return fmt.Errorf("%w: preceding node %q requires public_ipv6 for ipv6 transit to %q", store.ErrInvalidInput, from.Name, to.Name)
 		}
 	case xray.TransitFamilyWG0:
 		if strings.TrimSpace(to.WGIP) == "" {

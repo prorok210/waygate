@@ -479,6 +479,9 @@ func (s *Server) handleSyncUsers(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	unlock := s.xray.RLockLifecycle()
+	defer unlock()
+
 	resp, err := s.syncer.Sync(r.Context(), req)
 	if err != nil {
 		switch {

@@ -676,3 +676,160 @@ func TestBuildRandomTempPathPreservesExtension(t *testing.T) {
 	require.NoError(t, err)
 	assert.True(t, strings.HasPrefix(filepath.Base(pEmpty), ".file.tmp-"))
 }
+
+func TestXrayManagerReadinessGateAndRollbackOnGRPCFailure(t *testing.T) {
+	t.Run("ApplyConfig waits for ReadinessCheck before succeeding", func(t *testing.T) {
+		dir := filepath.Join(t.TempDir(), "state")
+		cfgPath := filepath.Join(dir, "config.json")
+		runner := &mockXrayRunner{running: true, version: "25.2.0"}
+
+		var mu sync.Mutex
+		readinessCalls := 0
+		mgr, err := NewXrayManager(XrayManagerConfig{
+			ConfigPath:          cfgPath,
+			Runner:              runner,
+			HealthCheckInterval: time.Millisecond,
+			ReadinessTimeout:    2 * time.Second,
+			ReadinessCheck: func(_ context.Context) error {
+				mu.Lock()
+				defer mu.Unlock()
+				readinessCalls++
+				if readinessCalls < 3 {
+					return errors.New("rpc error: code = Unavailable desc = connection refused")
+				}
+				return nil
+			},
+		})
+		require.NoError(t, err)
+
+		cfg1 := sampleConfigV1()
+		hash1 := sha256Hex(cfg1)
+		resp, err := mgr.ApplyConfig(context.Background(), proto.ApplyConfigRequest{
+			ConfigJSON:   json.RawMessage(cfg1),
+			ExpectedHash: hash1,
+		})
+		require.NoError(t, err)
+		assert.True(t, resp.Applied)
+		assert.False(t, resp.RolledBack)
+		assert.Equal(t, hash1, resp.ConfigHash)
+
+		mu.Lock()
+		gotCalls := readinessCalls
+		mu.Unlock()
+		assert.Equal(t, 3, gotCalls)
+	})
+
+	t.Run("ApplyConfig rolls back fail-closed when gRPC readiness never succeeds", func(t *testing.T) {
+		dir := filepath.Join(t.TempDir(), "state")
+		cfgPath := filepath.Join(dir, "config.json")
+		runner := &mockXrayRunner{running: true, version: "25.2.0"}
+
+		var mu sync.Mutex
+		failGRPCOnConfig := ""
+		var appliedUsers []map[string][]proto.XrayUser
+
+		mgr, err := NewXrayManager(XrayManagerConfig{
+			ConfigPath:          cfgPath,
+			Runner:              runner,
+			HealthCheckInterval: 5 * time.Millisecond,
+			ReadinessTimeout:    40 * time.Millisecond,
+			ReadinessCheck: func(_ context.Context) error {
+				data, rerr := os.ReadFile(cfgPath)
+				if rerr != nil {
+					return rerr
+				}
+				mu.Lock()
+				badHash := failGRPCOnConfig
+				mu.Unlock()
+				if badHash != "" && sha256Hex(data) == badHash {
+					return errors.New("rpc error: code = Unavailable desc = transport error")
+				}
+				return nil
+			},
+			OnConfigApplied: func(inbounds map[string][]proto.XrayUser) {
+				mu.Lock()
+				appliedUsers = append(appliedUsers, inbounds)
+				mu.Unlock()
+			},
+		})
+		require.NoError(t, err)
+
+		cfg1 := sampleConfigV1()
+		hash1 := sha256Hex(cfg1)
+		resp1, err := mgr.ApplyConfig(context.Background(), proto.ApplyConfigRequest{
+			ConfigJSON:   json.RawMessage(cfg1),
+			ExpectedHash: hash1,
+		})
+		require.NoError(t, err)
+		require.True(t, resp1.Applied)
+
+		cfg2 := sampleConfigV2()
+		hash2 := sha256Hex(cfg2)
+		mu.Lock()
+		failGRPCOnConfig = hash2
+		mu.Unlock()
+
+		resp2, err := mgr.ApplyConfig(context.Background(), proto.ApplyConfigRequest{
+			ConfigJSON:   json.RawMessage(cfg2),
+			ExpectedHash: hash2,
+		})
+		require.NoError(t, err)
+		assert.False(t, resp2.Applied)
+		assert.True(t, resp2.RolledBack)
+		assert.Equal(t, hash1, resp2.ConfigHash)
+		assert.Contains(t, resp2.Error, "xray grpc api not ready")
+
+		onDisk, err := os.ReadFile(cfgPath)
+		require.NoError(t, err)
+		assert.Equal(t, string(cfg1), string(onDisk))
+
+		mu.Lock()
+		require.Len(t, appliedUsers, 2, "rollback must restore OnConfigApplied baseline")
+		assert.Len(t, appliedUsers[1]["direct-v4"], 1)
+		assert.Equal(t, "alice@example.com", appliedUsers[1]["direct-v4"][0].Email)
+		mu.Unlock()
+	})
+
+	t.Run("Restart fails closed when gRPC readiness fails and succeeds once ready", func(t *testing.T) {
+		dir := filepath.Join(t.TempDir(), "state")
+		cfgPath := filepath.Join(dir, "config.json")
+		runner := &mockXrayRunner{running: true, version: "25.2.0"}
+
+		var mu sync.Mutex
+		failReadiness := true
+		readinessCalls := 0
+		mgr, err := NewXrayManager(XrayManagerConfig{
+			ConfigPath:          cfgPath,
+			Runner:              runner,
+			HealthCheckInterval: 5 * time.Millisecond,
+			ReadinessTimeout:    35 * time.Millisecond,
+			ReadinessCheck: func(_ context.Context) error {
+				mu.Lock()
+				defer mu.Unlock()
+				readinessCalls++
+				if failReadiness {
+					return errors.New("rpc error: code = Unavailable desc = connection refused")
+				}
+				return nil
+			},
+		})
+		require.NoError(t, err)
+
+		failResp := mgr.Restart(context.Background())
+		assert.False(t, failResp.Restarted)
+		assert.Contains(t, failResp.Error, "xray grpc api not ready")
+
+		mu.Lock()
+		failReadiness = false
+		readinessCalls = 0
+		mu.Unlock()
+
+		okResp := mgr.Restart(context.Background())
+		assert.True(t, okResp.Restarted)
+		assert.Empty(t, okResp.Error)
+
+		mu.Lock()
+		assert.Equal(t, 1, readinessCalls)
+		mu.Unlock()
+	})
+}

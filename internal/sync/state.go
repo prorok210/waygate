@@ -2,10 +2,15 @@ package sync
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/netip"
+	"sort"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -487,4 +492,104 @@ func derefInt64(p *int64) int64 {
 		return 0
 	}
 	return *p
+}
+
+// computeNodeStructuralSig computes a deterministic, secret-free fingerprint of all
+// Xray-structural fields affecting node (transport, ports, REALITY params, IPs,
+// encrypted private key digest, cluster transport defaults, and active chain topology
+// touching the node). Its output is invariant to decryptSecrets so RestartNode and
+// SyncUsersLive can reliably detect structural drift without decrypting secrets.
+func computeNodeStructuralSig(node store.Node, state xray.ClusterState, chainRoutingSig string) string {
+	h := sha256.New()
+	writeField := func(k, v string) {
+		_, _ = io.WriteString(h, k)
+		_, _ = io.WriteString(h, "=")
+		_, _ = io.WriteString(h, v)
+		_, _ = io.WriteString(h, "\n")
+	}
+
+	transport := strings.ToLower(strings.TrimSpace(node.ClientTransport))
+	if transport == "" {
+		transport = xray.ClientTransportXHTTP
+	}
+	realityMode := strings.ToLower(strings.TrimSpace(node.RealityMode))
+	if realityMode == "" {
+		realityMode = xray.RealityModeSelfSteal
+	}
+	privKeyDigest := sha256.Sum256([]byte(node.RealityPrivateKeyEnc))
+
+	writeField("node_id", strconv.FormatInt(node.ID, 10))
+	writeField("enabled", strconv.FormatBool(node.Enabled))
+	writeField("client_transport", transport)
+	writeField("reality_mode", realityMode)
+	writeField("reality_sni", strings.TrimSpace(node.RealitySNI))
+	writeField("reality_dest", strings.TrimSpace(node.RealityDest))
+	writeField("cover_tls_port", strconv.Itoa(node.CoverTLSPort))
+	writeField("exit_sni_mux", strconv.FormatBool(node.ExitSNIMux))
+	writeField("direct_port", strconv.Itoa(node.DirectPort))
+	writeField("transit_port", strconv.Itoa(node.TransitPort))
+	writeField("public_ipv4", strings.TrimSpace(node.PublicIPv4))
+	writeField("public_ipv6", strings.TrimSpace(node.PublicIPv6))
+	writeField("wg_ip", strings.TrimSpace(node.WGIP))
+	writeField("reality_pub", strings.TrimSpace(node.RealityPublicKey))
+	writeField("reality_sid", strings.TrimSpace(node.RealityShortID))
+	writeField("reality_priv_sha256", hex.EncodeToString(privKeyDigest[:]))
+	writeField("api_port", strconv.Itoa(state.APIPort))
+	writeField("xhttp_path", strings.TrimSpace(state.XHTTPPath))
+	writeField("xhttp_mode", strings.TrimSpace(state.XHTTPMode))
+	writeField("xpadding_bytes", strings.TrimSpace(state.XPaddingBytes))
+	writeField("fingerprint", strings.TrimSpace(state.Fingerprint))
+	writeField("chain_routing_sig", chainRoutingSig)
+
+	writeRelevantChainTopologySig(writeField, node.ID, state)
+	return hex.EncodeToString(h.Sum(nil))
+}
+
+func writeRelevantChainTopologySig(writeField func(string, string), nodeID int64, state xray.ClusterState) {
+	nodeByID := make(map[int64]xray.NodeConfig, len(state.Nodes))
+	for _, nc := range state.Nodes {
+		nodeByID[nc.ID] = nc
+	}
+
+	relevantChains := make([]xray.ChainConfig, 0, len(state.Chains))
+	for _, c := range state.Chains {
+		if c.Enabled && chainTouchesNode(c, nodeID) {
+			relevantChains = append(relevantChains, c)
+		}
+	}
+	sort.Slice(relevantChains, func(i, j int) bool {
+		return relevantChains[i].ID < relevantChains[j].ID
+	})
+
+	for _, c := range relevantChains {
+		writeField("chain", fmt.Sprintf("%d:%d:%s:%d", c.ID, c.EntryPort, c.EgressMode, c.GatewayID))
+		for _, hop := range sortedChainHops(c.Hops) {
+			writeField("hop", fmt.Sprintf("%d:%s:%d:%d:%s:%s",
+				hop.HopOrder, hop.Kind, hop.NodeID, hop.GatewayID, hop.TransitFamily, hop.TransitUUID))
+			if hop.NodeID > 0 && hop.NodeID != nodeID {
+				if peer, ok := nodeByID[hop.NodeID]; ok {
+					writeField("peer", fmt.Sprintf("%d:%t:%s:%s:%s:%d:%s:%s:%s",
+						peer.ID,
+						peer.Enabled,
+						strings.TrimSpace(peer.PublicIPv4),
+						strings.TrimSpace(peer.PublicIPv6),
+						strings.TrimSpace(peer.WGIP),
+						peer.TransitPort,
+						strings.TrimSpace(peer.RealitySNI),
+						strings.TrimSpace(peer.RealityPublicKey),
+						strings.TrimSpace(peer.RealityShortID),
+					))
+				}
+			}
+		}
+	}
+}
+
+func chainTouchesNode(c xray.ChainConfig, nodeID int64) bool {
+	for _, hop := range c.Hops {
+		if hop.Kind != xray.ChainHopKindGateway && hop.NodeID == nodeID {
+			return true
+		}
+	}
+	return false
 }

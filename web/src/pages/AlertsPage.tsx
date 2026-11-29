@@ -342,9 +342,7 @@ function useAlertRuleActions(
     event.preventDefault();
     const payload = buildAlertRulePayload(ruleForm);
     if (!payload) {
-      const msg = t("alerts.ruleValidationError");
-      setRuleModalError(msg);
-      toast.error(msg);
+      setRuleModalError(t("alerts.ruleValidationError"));
       return;
     }
     setSavingRule(true);
@@ -448,9 +446,7 @@ function useAlertMuteActions(
     event.preventDefault();
     const payload = buildCreateAlertMutePayload(muteForm);
     if (!payload) {
-      const msg = t("alerts.muteValidationError");
-      setMuteModalError(msg);
-      toast.error(msg);
+      setMuteModalError(t("alerts.muteValidationError"));
       return;
     }
     setSavingMute(true);

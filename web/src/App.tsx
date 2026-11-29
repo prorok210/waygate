@@ -37,6 +37,7 @@ import { ToastProvider } from "./components/ToastProvider";
 import { useToast } from "./components/toastContext";
 import { EventStreamContext } from "./hooks/eventStreamContext";
 import { useEventStream } from "./hooks/useEventStream";
+import { useSyncWarningToast } from "./hooks/useSyncWarningToast";
 import { I18nProvider, LangSwitcher, useI18n, type I18nKey, type Lang } from "./i18n";
 import {
   buildAlertTransitionKey,
@@ -697,6 +698,7 @@ function AppShell({
 
   const handleUnauthorized = useCallback(() => setDrawerOpen(false), []);
   const session = useAppSession(api, initialAdmin, initialAuthChecked, handleUnauthorized);
+  useSyncWarningToast(api);
   const eventStream = useAppEventStream(
     api,
     session.admin !== null,
