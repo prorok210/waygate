@@ -57,18 +57,22 @@ var (
 		"fec0::/10",
 		"ff00::/8",
 	}
+	defaultSniffingDestOverride = []string{"http", "tls", "quic"}
 )
 
 // baseRoutingRules returns the mandatory prefix of fail-closed routing rules shared
-// by all cluster nodes: API loopback rule followed by explicit local-domain,
-// explicit private/reserved CIDR, and BitTorrent block rules before any forwarding rule.
-func baseRoutingRules() []RoutingRule {
-	return []RoutingRule{
+// by cluster nodes: API loopback rule, local-domain block rule, optional private/reserved
+// CIDR block rule (omitted on pure relay/transit nodes in auto-mode), and BitTorrent block rule.
+func baseRoutingRules(blockPrivateIPs bool) []RoutingRule {
+	rules := []RoutingRule{
 		{Type: "field", InboundTag: []string{"api"}, OutboundTag: "api"},
 		{Type: "field", Domain: append([]string(nil), blockedPrivateDomains...), OutboundTag: "block"},
-		{Type: "field", IP: append([]string(nil), blockedPrivateCIDRs...), OutboundTag: "block"},
-		{Type: "field", Protocol: []string{"bittorrent"}, OutboundTag: "block"},
 	}
+	if blockPrivateIPs {
+		rules = append(rules, RoutingRule{Type: "field", IP: append([]string(nil), blockedPrivateCIDRs...), OutboundTag: "block"})
+	}
+	rules = append(rules, RoutingRule{Type: "field", Protocol: []string{"bittorrent"}, OutboundTag: "block"})
+	return rules
 }
 
 // ConfigHash returns the lowercase hex SHA-256 digest of a rendered Xray JSON configuration.
@@ -109,11 +113,14 @@ func BuildNodeConfig(state ClusterState, nodeName string) (*Config, error) {
 }
 
 type transportDefaults struct {
-	apiPort   int
-	xhttpPath string
-	xhttpMode string
-	xPadding  string
-	fp        string
+	apiPort          int
+	xhttpPath        string
+	xhttpMode        string
+	xPadding         string
+	fp               string
+	spiderX          string
+	transitXMux      *XHTTPXMuxSettings
+	transitKeepAlive *int
 }
 
 // BuildInboundUsers returns the expected live client users per inbound tag for nodeName
@@ -123,7 +130,10 @@ func BuildInboundUsers(state ClusterState, nodeName string) ([]InboundUserList, 
 	return buildGraphInboundUsers(state, nodeName)
 }
 
-func assembleConfig(inbounds []InboundConfig, outbounds []json.RawMessage, rules []RoutingRule) *Config {
+func assembleConfig(inbounds []InboundConfig, outbounds []json.RawMessage, rules []RoutingRule, domainStrategy string) *Config {
+	if domainStrategy == "" {
+		domainStrategy = DomainStrategyIPOnDemand
+	}
 	return &Config{
 		Log: LogConfig{LogLevel: "warning"},
 		API: APIConfig{
@@ -149,7 +159,7 @@ func assembleConfig(inbounds []InboundConfig, outbounds []json.RawMessage, rules
 		Inbounds:  inbounds,
 		Outbounds: outbounds,
 		Routing: RoutingConfig{
-			DomainStrategy: "IPOnDemand",
+			DomainStrategy: domainStrategy,
 			Rules:          rules,
 		},
 	}
@@ -172,7 +182,9 @@ func buildVLESSInbound(
 	transport string,
 	dest, sni, privateKey, shortID string,
 	xhttpMode, xhttpPath, xPadding string,
+	xmux *XHTTPXMuxSettings,
 	sockopt *SockoptSettings,
+	sniffing *SniffingConfig,
 ) InboundConfig {
 	if clients == nil {
 		clients = []VLESSClient{}
@@ -197,6 +209,7 @@ func buildVLESSInbound(
 			Mode:          xhttpMode,
 			Path:          xhttpPath,
 			XPaddingBytes: xPadding,
+			XMux:          cloneXHTTPXMux(xmux),
 		}
 	}
 	return InboundConfig{
@@ -209,10 +222,7 @@ func buildVLESSInbound(
 			Decryption: "none",
 		},
 		StreamSettings: stream,
-		Sniffing: &SniffingConfig{
-			Enabled:      true,
-			DestOverride: []string{"http", "tls", "quic"},
-		},
+		Sniffing:       cloneSniffingConfig(sniffing),
 	}
 }
 
@@ -289,17 +299,94 @@ func resolveTransportDefaults(state ClusterState) (transportDefaults, error) {
 	if padding == "" {
 		padding = DefaultXPaddingBytes
 	}
-	fp := state.Fingerprint
+	fp, err := NormalizeFingerprint(state.Fingerprint)
+	if err != nil {
+		return transportDefaults{}, err
+	}
 	if fp == "" {
 		fp = DefaultFingerprint
 	}
+	spx, err := NormalizeSpiderX(state.SpiderX)
+	if err != nil {
+		return transportDefaults{}, err
+	}
+	if spx == "" {
+		spx = DefaultSpiderX
+	}
+	xmux, err := NormalizeXHTTPXMux(state.TransitXHTTPXMux)
+	if err != nil {
+		return transportDefaults{}, err
+	}
+	if err := ValidateTransitTCPKeepAliveInterval(state.TransitTCPKeepAliveInterval); err != nil {
+		return transportDefaults{}, err
+	}
+	var kaPtr *int
+	if state.TransitTCPKeepAliveInterval != nil {
+		v := *state.TransitTCPKeepAliveInterval
+		kaPtr = &v
+	}
 	return transportDefaults{
-		apiPort:   apiPort,
-		xhttpPath: path,
-		xhttpMode: mode,
-		xPadding:  padding,
-		fp:        fp,
+		apiPort:          apiPort,
+		xhttpPath:        path,
+		xhttpMode:        mode,
+		xPadding:         padding,
+		fp:               fp,
+		spiderX:          spx,
+		transitXMux:      xmux,
+		transitKeepAlive: kaPtr,
 	}, nil
+}
+
+func cloneXHTTPXMux(xm *XHTTPXMuxSettings) *XHTTPXMuxSettings {
+	if xm == nil {
+		return nil
+	}
+	cp := *xm
+	return &cp
+}
+
+func isEmptyXHTTPXMux(xm *XHTTPXMuxSettings) bool {
+	return xm == nil || (xm.MaxConcurrency == "" &&
+		xm.MaxConnections == "" &&
+		xm.CMaxReuseTimes == "" &&
+		xm.HMaxRequestTimes == "" &&
+		xm.HMaxReusableSecs == "" &&
+		xm.HKeepAlivePeriod == 0)
+}
+
+func cloneSniffingConfig(s *SniffingConfig) *SniffingConfig {
+	if s == nil {
+		return &SniffingConfig{
+			Enabled:      true,
+			DestOverride: append([]string(nil), defaultSniffingDestOverride...),
+		}
+	}
+	dest := append([]string(nil), s.DestOverride...)
+	if len(dest) == 0 {
+		dest = append([]string(nil), defaultSniffingDestOverride...)
+	}
+	return &SniffingConfig{
+		Enabled:      s.Enabled,
+		DestOverride: dest,
+		RouteOnly:    s.RouteOnly,
+	}
+}
+
+func mergeSockoptKeepAlive(base *SockoptSettings, dialerTag string, keepAlive int) *SockoptSettings {
+	if base == nil && dialerTag == "" && keepAlive <= 0 {
+		return nil
+	}
+	var cp SockoptSettings
+	if base != nil {
+		cp = *base
+	}
+	if dialerTag != "" {
+		cp.DialerProxy = dialerTag
+	}
+	if keepAlive > 0 {
+		cp.TCPKeepAliveInterval = keepAlive
+	}
+	return &cp
 }
 
 func marshalFreedomOutbound(tag string) (json.RawMessage, error) {
@@ -343,8 +430,11 @@ func marshalBlackholeOutbound(tag string) (json.RawMessage, error) {
 func marshalTransitOutbound(
 	tag, address string,
 	port int,
-	transitUUID, transitTransport, fp, sni, publicKey, shortID string,
-	xhttpMode, xhttpPath, xPadding, dialerTag string,
+	transitUUID, transitTransport, fp, spx, sni, publicKey, shortID string,
+	xhttpMode, xhttpPath, xPadding string,
+	xmux *XHTTPXMuxSettings,
+	dialerTag string,
+	tcpKeepAlive int,
 ) (json.RawMessage, error) {
 	type vnextUser struct {
 		ID         string `json:"id"`
@@ -359,9 +449,8 @@ func marshalTransitOutbound(
 	type vlessOutboundSettings struct {
 		Vnext []vnextEntry `json:"vnext"`
 	}
-	var sockopt *SockoptSettings
-	if dialerTag != "" {
-		sockopt = &SockoptSettings{DialerProxy: dialerTag}
+	if spx == "" {
+		spx = DefaultSpiderX
 	}
 	stream := &OutboundStreamSettings{
 		Network:  "xhttp",
@@ -372,19 +461,21 @@ func marshalTransitOutbound(
 			ServerName:  sni,
 			PublicKey:   publicKey,
 			ShortID:     shortID,
-			SpiderX:     "/",
+			SpiderX:     spx,
 		},
-		Sockopt: sockopt,
 	}
 	flow := clientFlowForTransport(transitTransport)
 	if transitTransport == TransitTransportVision {
 		stream.Network = "tcp"
+		stream.Sockopt = mergeSockoptKeepAlive(nil, dialerTag, 0)
 	} else {
 		stream.XHTTPSettings = &XHTTPSettings{
 			Mode:          xhttpMode,
 			Path:          xhttpPath,
 			XPaddingBytes: xPadding,
+			XMux:          cloneXHTTPXMux(xmux),
 		}
+		stream.Sockopt = mergeSockoptKeepAlive(nil, dialerTag, tcpKeepAlive)
 	}
 	obj := struct {
 		Tag            string                  `json:"tag"`

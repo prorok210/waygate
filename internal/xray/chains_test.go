@@ -327,22 +327,30 @@ func TestGraphTwoThreeFourHopChainsAndTrafficIsolation(t *testing.T) {
 	assert.Empty(t, t2Clients[0].Flow)
 	outs2 := outboundJSONMap(t, cfg2)
 	assert.Contains(t, outs2, "hop-c9-h2")
-	assert.Equal(t, "hop-c9-h2", cfg2.Routing.Rules[4].OutboundTag)
-	assert.Equal(t, []string{"transit-c9-h1"}, cfg2.Routing.Rules[4].User)
+	assert.Equal(t, "AsIs", cfg2.Routing.DomainStrategy)
+	assert.False(t, inbs2["transit-v4"].Sniffing.Enabled)
+	require.Len(t, cfg2.Routing.Rules, 5) // 3 base (no CIDR block on relay) + transit forward + catch-all
+	assert.Equal(t, "hop-c9-h2", cfg2.Routing.Rules[3].OutboundTag)
+	assert.Equal(t, []string{"transit-c9-h1"}, cfg2.Routing.Rules[3].User)
 
 	cfg3, err := BuildNodeConfig(state, "n3")
 	require.NoError(t, err)
+	assert.Equal(t, "AsIs", cfg3.Routing.DomainStrategy)
+	require.Len(t, cfg3.Routing.Rules, 5)
 	assert.Equal(t, "transit-c9-h2", requireVLESSClients(t, inboundMap(cfg3)["transit-v4"])[0].Email)
-	assert.Equal(t, "hop-c9-h3", cfg3.Routing.Rules[4].OutboundTag)
+	assert.Equal(t, "hop-c9-h3", cfg3.Routing.Rules[3].OutboundTag)
 
 	// Final hop n4: transit-v4 -> egress-c9 (freedom).
 	cfg4, err := BuildNodeConfig(state, "n4")
 	require.NoError(t, err)
+	assert.Equal(t, "IPOnDemand", cfg4.Routing.DomainStrategy)
+	assert.True(t, inboundMap(cfg4)["transit-v4"].Sniffing.Enabled)
 	assert.Equal(t, "transit-c9-h3", requireVLESSClients(t, inboundMap(cfg4)["transit-v4"])[0].Email)
 	egressC9 := outboundJSONMap(t, cfg4)["egress-c9"]
 	assert.Equal(t, "freedom", egressC9["protocol"])
 	assert.Equal(t, map[string]any{}, egressC9["settings"])
 	assert.Equal(t, "UseIP", requireMap(t, requireMap(t, egressC9["streamSettings"])["sockopt"])["domainStrategy"])
+	require.Len(t, cfg4.Routing.Rules, 6)
 	assert.Equal(t, "egress-c9", cfg4.Routing.Rules[4].OutboundTag)
 
 	// BuildInboundUsers must return empty on transit/exit-only nodes n2, n3, n4.
@@ -384,8 +392,10 @@ func TestGraphIPv6TransitFixesAndWG0Transit(t *testing.T) {
 	entryOuts := outboundJSONMap(t, entryCfg)
 	vnextAddr := requireString(t, requireMap(t, requireSlice(t, requireMap(t, entryOuts["hop-c1-h1"]["settings"])["vnext"])[0])["address"])
 	assert.Equal(t, "2001:db8::10", vnextAddr)
-	assert.Equal(t, []string{"client"}, entryCfg.Routing.Rules[4].InboundTag)
-	assert.Equal(t, "hop-c1-h1", entryCfg.Routing.Rules[4].OutboundTag)
+	assert.Equal(t, "AsIs", entryCfg.Routing.DomainStrategy)
+	require.Len(t, entryCfg.Routing.Rules, 5)
+	assert.Equal(t, []string{"client"}, entryCfg.Routing.Rules[3].InboundTag)
+	assert.Equal(t, "hop-c1-h1", entryCfg.Routing.Rules[3].OutboundTag)
 
 	exitCfg, err := BuildNodeConfig(stateV4ToV6, "exit-v6")
 	require.NoError(t, err)
@@ -421,8 +431,10 @@ func TestGraphIPv6TransitFixesAndWG0Transit(t *testing.T) {
 	entryDualCfg, err := BuildNodeConfig(stateV6ToV4, "entry-dual")
 	require.NoError(t, err)
 	// Unified dual-stack client inbound routes to hop-c2-h1 (which dials IPv4 198.51.100.20, NEVER IPv6!).
-	assert.Equal(t, []string{"client"}, entryDualCfg.Routing.Rules[4].InboundTag)
-	assert.Equal(t, "hop-c2-h1", entryDualCfg.Routing.Rules[4].OutboundTag)
+	assert.Equal(t, "AsIs", entryDualCfg.Routing.DomainStrategy)
+	require.Len(t, entryDualCfg.Routing.Rules, 5)
+	assert.Equal(t, []string{"client"}, entryDualCfg.Routing.Rules[3].InboundTag)
+	assert.Equal(t, "hop-c2-h1", entryDualCfg.Routing.Rules[3].OutboundTag)
 	dialAddr := requireString(t, requireMap(t, requireSlice(t, requireMap(t, outboundJSONMap(t, entryDualCfg)["hop-c2-h1"]["settings"])["vnext"])[0])["address"])
 	assert.Equal(t, "198.51.100.20", dialAddr)
 
@@ -1198,7 +1210,8 @@ func TestPolymorphicGatewayChainCompilation(t *testing.T) {
 		assert.Contains(t, outsA, "hop-c1-h2")
 		assert.Equal(t, "gw-c1-h1", outboundDialerProxy(t, outsA["hop-c1-h2"]))
 		assert.NotContains(t, outsA, "egress-c1")
-		assert.Equal(t, "hop-c1-h2", cfgA.Routing.Rules[4].OutboundTag)
+		require.Len(t, cfgA.Routing.Rules, 5)
+		assert.Equal(t, "hop-c1-h2", cfgA.Routing.Rules[3].OutboundTag)
 
 		cfgB, err := BuildNodeConfig(state, "node-b")
 		require.NoError(t, err)
@@ -1233,7 +1246,8 @@ func TestPolymorphicGatewayChainCompilation(t *testing.T) {
 		assert.Contains(t, outsA, "gw-c1-h2")
 		assert.Equal(t, "gw-c1-h1", outboundDialerProxy(t, outsA["gw-c1-h2"]))
 		assert.NotContains(t, outsA, "egress-c1")
-		assert.Equal(t, "gw-c1-h2", cfgA.Routing.Rules[4].OutboundTag)
+		require.Len(t, cfgA.Routing.Rules, 5)
+		assert.Equal(t, "gw-c1-h2", cfgA.Routing.Rules[3].OutboundTag)
 	})
 
 	t.Run("Node A -> Gw1 -> Gw2 (Gateway egress Gw3)", func(t *testing.T) {
@@ -1254,7 +1268,8 @@ func TestPolymorphicGatewayChainCompilation(t *testing.T) {
 		assert.Empty(t, outboundDialerProxy(t, outsA["gw-c1-h1"]))
 		assert.Equal(t, "gw-c1-h1", outboundDialerProxy(t, outsA["gw-c1-h2"]))
 		assert.Equal(t, "gw-c1-h2", outboundDialerProxy(t, outsA["egress-c1"]))
-		assert.Equal(t, "egress-c1", cfgA.Routing.Rules[4].OutboundTag)
+		require.Len(t, cfgA.Routing.Rules, 5)
+		assert.Equal(t, "egress-c1", cfgA.Routing.Rules[3].OutboundTag)
 	})
 
 	t.Run("Node A -> Gw1 -> Gw2 -> Node B (IPv6 transit)", func(t *testing.T) {
@@ -1278,7 +1293,8 @@ func TestPolymorphicGatewayChainCompilation(t *testing.T) {
 		assert.Equal(t, "gw-c1-h2", outboundDialerProxy(t, outsA["hop-c1-h3"]))
 		vnext := requireSlice(t, requireMap(t, outsA["hop-c1-h3"]["settings"])["vnext"])
 		assert.Equal(t, "2001:db8::2", requireMap(t, vnext[0])["address"])
-		assert.Equal(t, "hop-c1-h3", cfgA.Routing.Rules[4].OutboundTag)
+		require.Len(t, cfgA.Routing.Rules, 5)
+		assert.Equal(t, "hop-c1-h3", cfgA.Routing.Rules[3].OutboundTag)
 
 		cfgB, err := BuildNodeConfig(state, "node-b")
 		require.NoError(t, err)
@@ -1304,7 +1320,8 @@ func TestPolymorphicGatewayChainCompilation(t *testing.T) {
 		outsA := outboundJSONMap(t, cfgA)
 		assert.Contains(t, outsA, "hop-c1-h1")
 		assert.Empty(t, outboundDialerProxy(t, outsA["hop-c1-h1"]))
-		assert.Equal(t, "hop-c1-h1", cfgA.Routing.Rules[4].OutboundTag)
+		require.Len(t, cfgA.Routing.Rules, 5)
+		assert.Equal(t, "hop-c1-h1", cfgA.Routing.Rules[3].OutboundTag)
 
 		cfgB, err := BuildNodeConfig(state, "node-b")
 		require.NoError(t, err)
@@ -1313,8 +1330,9 @@ func TestPolymorphicGatewayChainCompilation(t *testing.T) {
 		assert.Empty(t, outboundDialerProxy(t, outsB["gw-c1-h2"]))
 		assert.Contains(t, outsB, "hop-c1-h3")
 		assert.Equal(t, "gw-c1-h2", outboundDialerProxy(t, outsB["hop-c1-h3"]))
-		assert.Equal(t, []string{"transit-c1-h1"}, cfgB.Routing.Rules[4].User)
-		assert.Equal(t, "hop-c1-h3", cfgB.Routing.Rules[4].OutboundTag)
+		require.Len(t, cfgB.Routing.Rules, 5)
+		assert.Equal(t, []string{"transit-c1-h1"}, cfgB.Routing.Rules[3].User)
+		assert.Equal(t, "hop-c1-h3", cfgB.Routing.Rules[3].OutboundTag)
 
 		cfgC, err := BuildNodeConfig(state, "node-c")
 		require.NoError(t, err)
@@ -1339,7 +1357,8 @@ func TestPolymorphicGatewayChainCompilation(t *testing.T) {
 		outsBDirect := outboundJSONMap(t, cfgBDirect)
 		assert.NotContains(t, outsBDirect, "egress-c1")
 		assert.Equal(t, "gw-c1-h2", outboundDialerProxy(t, outsBDirect["gw-c1-h3"]))
-		assert.Equal(t, "gw-c1-h3", cfgBDirect.Routing.Rules[4].OutboundTag)
+		require.Len(t, cfgBDirect.Routing.Rules, 5)
+		assert.Equal(t, "gw-c1-h3", cfgBDirect.Routing.Rules[3].OutboundTag)
 
 		stateGW := stateDirect
 		stateGW.Chains[0].EgressMode = ChainModeGateway
@@ -1350,7 +1369,8 @@ func TestPolymorphicGatewayChainCompilation(t *testing.T) {
 		outsBGW := outboundJSONMap(t, cfgBGW)
 		assert.Contains(t, outsBGW, "egress-c1")
 		assert.Equal(t, "gw-c1-h3", outboundDialerProxy(t, outsBGW["egress-c1"]))
-		assert.Equal(t, "egress-c1", cfgBGW.Routing.Rules[4].OutboundTag)
+		require.Len(t, cfgBGW.Routing.Rules, 5)
+		assert.Equal(t, "egress-c1", cfgBGW.Routing.Rules[3].OutboundTag)
 	})
 
 	t.Run("Node A -> Gw1 -> Node B -> Node C (wg0 allowed after node hop)", func(t *testing.T) {
@@ -1878,7 +1898,10 @@ func TestDualStackWildcardAndSingleStackListenerSeparation(t *testing.T) {
 		assert.NotContains(t, exitInbs, "transit-v6")
 		assert.Equal(t, "::", exitInbs["transit"].Listen)
 		assert.Equal(t, 8444, exitInbs["transit"].Port)
-		assert.Nil(t, exitInbs["transit"].StreamSettings.Sockopt)
+		require.NotNil(t, exitInbs["transit"].StreamSettings.Sockopt)
+		assert.False(t, exitInbs["transit"].StreamSettings.Sockopt.V6Only)
+		assert.False(t, exitInbs["transit"].StreamSettings.Sockopt.AcceptProxyProtocol)
+		assert.Equal(t, DefaultTransitTCPKeepAliveInterval, exitInbs["transit"].StreamSettings.Sockopt.TCPKeepAliveInterval)
 		assert.Equal(t, []string{"transit"}, exitCfg.Routing.Rules[4].InboundTag)
 		assert.Equal(t, []string{"transit"}, exitCfg.Routing.Rules[5].InboundTag)
 
@@ -1901,14 +1924,19 @@ func TestDualStackWildcardAndSingleStackListenerSeparation(t *testing.T) {
 		assert.Contains(t, exitWGInbs, "transit-wg")
 		assert.Equal(t, "198.51.100.20", exitWGInbs["transit-v4"].Listen)
 		assert.Equal(t, 8444, exitWGInbs["transit-v4"].Port)
-		assert.Nil(t, exitWGInbs["transit-v4"].StreamSettings.Sockopt)
+		require.NotNil(t, exitWGInbs["transit-v4"].StreamSettings.Sockopt)
+		assert.False(t, exitWGInbs["transit-v4"].StreamSettings.Sockopt.V6Only)
+		assert.Equal(t, DefaultTransitTCPKeepAliveInterval, exitWGInbs["transit-v4"].StreamSettings.Sockopt.TCPKeepAliveInterval)
 		assert.Equal(t, "::", exitWGInbs["transit-v6"].Listen)
 		assert.Equal(t, 8444, exitWGInbs["transit-v6"].Port)
 		require.NotNil(t, exitWGInbs["transit-v6"].StreamSettings.Sockopt)
 		assert.True(t, exitWGInbs["transit-v6"].StreamSettings.Sockopt.V6Only)
+		assert.Equal(t, DefaultTransitTCPKeepAliveInterval, exitWGInbs["transit-v6"].StreamSettings.Sockopt.TCPKeepAliveInterval)
 		assert.Equal(t, "10.250.0.2", exitWGInbs["transit-wg"].Listen)
 		assert.Equal(t, 8444, exitWGInbs["transit-wg"].Port)
-		assert.Nil(t, exitWGInbs["transit-wg"].StreamSettings.Sockopt)
+		require.NotNil(t, exitWGInbs["transit-wg"].StreamSettings.Sockopt)
+		assert.False(t, exitWGInbs["transit-wg"].StreamSettings.Sockopt.V6Only)
+		assert.Equal(t, DefaultTransitTCPKeepAliveInterval, exitWGInbs["transit-wg"].StreamSettings.Sockopt.TCPKeepAliveInterval)
 		assert.Equal(t, []string{"transit-v4", "transit-v6", "transit-wg"}, exitWGCfg.Routing.Rules[4].InboundTag)
 	})
 }
@@ -1952,7 +1980,9 @@ func TestTransitListenersPublicAndWG0Coexistence(t *testing.T) {
 		assert.NotContains(t, inbs, "transit-v6")
 		assert.NotContains(t, inbs, "transit-wg")
 		assert.Equal(t, "::", inbs["transit"].Listen)
-		assert.Nil(t, inbs["transit"].StreamSettings.Sockopt)
+		require.NotNil(t, inbs["transit"].StreamSettings.Sockopt)
+		assert.False(t, inbs["transit"].StreamSettings.Sockopt.V6Only)
+		assert.Equal(t, DefaultTransitTCPKeepAliveInterval, inbs["transit"].StreamSettings.Sockopt.TCPKeepAliveInterval)
 	})
 
 	t.Run("ipv4+ipv6+wg0 with IPv4 wg_ip binds explicit PublicIPv4, V6Only ::, and WGIP", func(t *testing.T) {
@@ -1960,12 +1990,17 @@ func TestTransitListenersPublicAndWG0Coexistence(t *testing.T) {
 		inbs := inboundMap(cfg)
 		assert.NotContains(t, inbs, "transit")
 		assert.Equal(t, "198.51.100.20", inbs["transit-v4"].Listen)
-		assert.Nil(t, inbs["transit-v4"].StreamSettings.Sockopt)
+		require.NotNil(t, inbs["transit-v4"].StreamSettings.Sockopt)
+		assert.False(t, inbs["transit-v4"].StreamSettings.Sockopt.V6Only)
+		assert.Equal(t, DefaultTransitTCPKeepAliveInterval, inbs["transit-v4"].StreamSettings.Sockopt.TCPKeepAliveInterval)
 		assert.Equal(t, "::", inbs["transit-v6"].Listen)
 		require.NotNil(t, inbs["transit-v6"].StreamSettings.Sockopt)
 		assert.True(t, inbs["transit-v6"].StreamSettings.Sockopt.V6Only)
+		assert.Equal(t, DefaultTransitTCPKeepAliveInterval, inbs["transit-v6"].StreamSettings.Sockopt.TCPKeepAliveInterval)
 		assert.Equal(t, "10.250.0.2", inbs["transit-wg"].Listen)
-		assert.Nil(t, inbs["transit-wg"].StreamSettings.Sockopt)
+		require.NotNil(t, inbs["transit-wg"].StreamSettings.Sockopt)
+		assert.False(t, inbs["transit-wg"].StreamSettings.Sockopt.V6Only)
+		assert.Equal(t, DefaultTransitTCPKeepAliveInterval, inbs["transit-wg"].StreamSettings.Sockopt.TCPKeepAliveInterval)
 	})
 
 	t.Run("ipv4+ipv6+wg0 with IPv6 ULA wg_ip binds 0.0.0.0, explicit V6Only PublicIPv6, and V6Only WGIP", func(t *testing.T) {
@@ -1973,7 +2008,9 @@ func TestTransitListenersPublicAndWG0Coexistence(t *testing.T) {
 		inbs := inboundMap(cfg)
 		assert.NotContains(t, inbs, "transit")
 		assert.Equal(t, "0.0.0.0", inbs["transit-v4"].Listen)
-		assert.Nil(t, inbs["transit-v4"].StreamSettings.Sockopt)
+		require.NotNil(t, inbs["transit-v4"].StreamSettings.Sockopt)
+		assert.False(t, inbs["transit-v4"].StreamSettings.Sockopt.V6Only)
+		assert.Equal(t, DefaultTransitTCPKeepAliveInterval, inbs["transit-v4"].StreamSettings.Sockopt.TCPKeepAliveInterval)
 		assert.Equal(t, "2001:db8::20", inbs["transit-v6"].Listen)
 		require.NotNil(t, inbs["transit-v6"].StreamSettings.Sockopt)
 		assert.True(t, inbs["transit-v6"].StreamSettings.Sockopt.V6Only)

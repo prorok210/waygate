@@ -5,12 +5,13 @@ import (
 	"strings"
 )
 
-// SubscriptionOptions overrides default XHTTP/fingerprint metadata on generated endpoints.
+// SubscriptionOptions overrides default XHTTP/fingerprint/spiderX metadata on generated endpoints.
 type SubscriptionOptions struct {
 	XHTTPPath     string
 	XHTTPMode     string
 	XPaddingBytes string
 	Fingerprint   string
+	SpiderX       string
 }
 
 // BuildSubscriptionEndpointsFromChains generates deterministic public endpoint descriptors
@@ -32,7 +33,10 @@ func BuildSubscriptionEndpointsFromChains(
 	bindings []SubscriptionBinding,
 	opts SubscriptionOptions,
 ) []SubscriptionEndpoint {
-	resolvedOpts := resolveSubscriptionOptions(opts)
+	resolvedOpts, ok := resolveSubscriptionOptions(opts)
+	if !ok {
+		return nil
+	}
 	nodesByID := indexValidNodesForSub(nodes)
 	activeChainsByID := indexActiveChainsForSub(chains, nodesByID)
 
@@ -122,6 +126,15 @@ func buildChainNodeEndpoints(
 		port = DefaultPublicPort
 	}
 
+	fp := opts.Fingerprint
+	if entry.Fingerprint != "" {
+		fp = strings.ToLower(entry.Fingerprint)
+	}
+	spx := opts.SpiderX
+	if entry.SpiderX != "" {
+		spx = entry.SpiderX
+	}
+
 	base := SubscriptionEndpoint{
 		Label:         label,
 		NodeName:      entry.Name,
@@ -129,7 +142,8 @@ func buildChainNodeEndpoints(
 		SNI:           entry.RealitySNI,
 		PublicKey:     entry.RealityPublicKey,
 		ShortID:       entry.RealityShortID,
-		Fingerprint:   opts.Fingerprint,
+		Fingerprint:   fp,
+		SpiderX:       spx,
 		Transport:     ClientTransportXHTTP,
 		XHTTPPath:     opts.XHTTPPath,
 		XHTTPMode:     opts.XHTTPMode,
@@ -173,7 +187,7 @@ func buildChainNodeEndpoints(
 	return out
 }
 
-func resolveSubscriptionOptions(opts SubscriptionOptions) SubscriptionOptions {
+func resolveSubscriptionOptions(opts SubscriptionOptions) (SubscriptionOptions, bool) {
 	if opts.XHTTPPath == "" {
 		opts.XHTTPPath = DefaultXHTTPPath
 	}
@@ -183,8 +197,21 @@ func resolveSubscriptionOptions(opts SubscriptionOptions) SubscriptionOptions {
 	if opts.XPaddingBytes == "" {
 		opts.XPaddingBytes = DefaultXPaddingBytes
 	}
-	if opts.Fingerprint == "" {
-		opts.Fingerprint = DefaultFingerprint
+	fp, err := NormalizeFingerprint(opts.Fingerprint)
+	if err != nil {
+		return SubscriptionOptions{}, false
 	}
-	return opts
+	if fp == "" {
+		fp = DefaultFingerprint
+	}
+	opts.Fingerprint = fp
+	spx, err := NormalizeSpiderX(opts.SpiderX)
+	if err != nil {
+		return SubscriptionOptions{}, false
+	}
+	if spx == "" {
+		spx = DefaultSpiderX
+	}
+	opts.SpiderX = spx
+	return opts, true
 }
