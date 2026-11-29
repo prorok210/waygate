@@ -53,9 +53,12 @@ function NodeIpBadge({ check, checking = false }: { check?: IPCheckDTO; checking
       className={`wg-ops-pill wg-mono wg-tabular ${
         check.ok ? "wg-ops-pill-healthy" : "wg-ops-pill-danger"
       }`}
+      title={check.ok ? undefined : check.detail}
     >
       <span className="wg-ops-pill-dot" aria-hidden="true" />
-      {check.ok ? `OK ${formatRtt(check.rtt_ms)}` : `FAIL (${check.detail})`}
+      <span className="wg-ops-pill-text">
+        {check.ok ? `OK ${formatRtt(check.rtt_ms)}` : `FAIL (${check.detail})`}
+      </span>
     </span>
   );
 }
@@ -135,7 +138,7 @@ export function NodeIpStatusStrip({
                   </span>
                 </div>
                 <div className="wg-ops-ip-family-row">
-                  <span className="wg-mono">
+                  <span className="wg-mono wg-ops-ip-family-addr">
                     <span className="wg-ops-ip-family-tag">v4</span>
                     {node.public_ipv4 || "—"}
                   </span>
@@ -143,7 +146,7 @@ export function NodeIpStatusStrip({
                 </div>
                 {node.public_ipv6 ? (
                   <div className="wg-ops-ip-family-row">
-                    <span className="wg-mono">
+                    <span className="wg-mono wg-ops-ip-family-addr">
                       <span className="wg-ops-ip-family-tag">v6</span>
                       {node.public_ipv6}
                     </span>
@@ -308,7 +311,7 @@ function NodeHealthCard({
   const { t } = useI18n();
   return (
     <article
-      className={`wg-card wg-card-compact wg-ops-card ${checking ? "is-row-active" : ""}`.trim()}
+      className={`wg-card wg-card-compact wg-ops-card wg-ops-ip-health-card ${checking ? "is-row-active" : ""}`.trim()}
     >
       <div className="wg-card-header" style={{ marginBottom: 8 }}>
         <strong className="wg-mono">{node.name}</strong>
@@ -322,12 +325,16 @@ function NodeHealthCard({
         </button>
       </div>
       <div className="wg-form" style={{ gap: 8 }}>
-        <div className="wg-kv">
-          <span className="wg-small wg-mono">IPv4: {node.public_ipv4 || "—"}</span>
+        <div className="wg-ops-ip-family-row">
+          <span className="wg-small wg-mono wg-ops-ip-family-addr">
+            IPv4: {node.public_ipv4 || "—"}
+          </span>
           <NodeIpBadge check={latestByNodeFamily.get(`${node.id}:ipv4`)} checking={checking} />
         </div>
-        <div className="wg-kv">
-          <span className="wg-small wg-mono">IPv6: {node.public_ipv6 || "—"}</span>
+        <div className="wg-ops-ip-family-row">
+          <span className="wg-small wg-mono wg-ops-ip-family-addr">
+            IPv6: {node.public_ipv6 || "—"}
+          </span>
           <NodeIpBadge check={latestByNodeFamily.get(`${node.id}:ipv6`)} checking={checking} />
         </div>
       </div>
