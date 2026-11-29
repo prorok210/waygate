@@ -1,4 +1,6 @@
-import { useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
+import "../styles-infra.css";
 import type { WaygateApiClient } from "../api/client";
 import type {
   IPFamily,
@@ -7,15 +9,22 @@ import type {
   NodeDetailDTO,
   NodeHostInfoDTO
 } from "../api/types";
-import { RefreshIcon } from "../components/Icons";
-import { Modal } from "../components/Modal";
+import { CloseIcon, EditIcon, RefreshIcon } from "../components/Icons";
+import {
+  handleModalKeyDown,
+  isModalFocusable,
+  isTopmostDialog,
+  MODAL_FOCUSABLE_SELECTOR
+} from "../components/modalHelpers";
 import { useToast } from "../components/toastContext";
 import { useI18n } from "../i18n";
 import { shortHash } from "../utils/format";
 import { formatRotateIPToast } from "./nodeDetailHelpers";
+import { resolveNodeHealthState } from "./nodesAuditHelpers";
 import {
   NodeHostInfoSection,
   NodeMetricsChartsSection,
+  NodeNetworkRealityConfigSection,
   NodeProviderActionsSection,
   NodeVpnContextSection,
   RebootServerConfirmModal,
@@ -35,6 +44,106 @@ export interface NodeDetailModalProps {
   initialTimeseries?: MetricsTimeseriesDTO | null;
   initialRotateModalOpen?: boolean;
   initialRebootModalOpen?: boolean;
+}
+
+function getFocusableElements(container: HTMLElement): HTMLElement[] {
+  return Array.from(container.querySelectorAll<HTMLElement>(MODAL_FOCUSABLE_SELECTOR)).filter(
+    isModalFocusable
+  );
+}
+
+function NodeInspectorDrawerShell({
+  title,
+  onClose,
+  header,
+  actionBar,
+  children
+}: {
+  title: string;
+  onClose: () => void;
+  header: ReactNode;
+  actionBar: ReactNode;
+  children: ReactNode;
+}) {
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+  const onCloseRef = useRef(onClose);
+
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  }, [onClose]);
+
+  useEffect(() => {
+    if (typeof window === "undefined") {
+      return;
+    }
+    const previousActive =
+      typeof document !== "undefined" ? (document.activeElement as HTMLElement | null) : null;
+
+    if (
+      dialogRef.current &&
+      typeof document !== "undefined" &&
+      !dialogRef.current.contains(document.activeElement)
+    ) {
+      dialogRef.current.focus();
+    }
+
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (!dialogRef.current || typeof document === "undefined") {
+        return;
+      }
+      const topmost = isTopmostDialog(
+        document.querySelectorAll('[role="dialog"]'),
+        dialogRef.current
+      );
+      const active = document.activeElement as HTMLElement | null;
+      handleModalKeyDown({
+        event,
+        dialog: dialogRef.current,
+        topmost,
+        getFocusables: () =>
+          dialogRef.current ? getFocusableElements(dialogRef.current) : [],
+        activeElement: active,
+        dialogContainsActive: Boolean(active && dialogRef.current.contains(active)),
+        onClose: () => onCloseRef.current(),
+        focusTarget: (target) => target.focus()
+      });
+    };
+
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      previousActive?.focus?.();
+    };
+  }, []);
+
+  const content = (
+    <div
+      className="wg-drawer-backdrop"
+      role="dialog"
+      aria-modal="true"
+      aria-label={title}
+      onClick={(event) => {
+        if (event.target === event.currentTarget) {
+          onCloseRef.current();
+        }
+      }}
+    >
+      <div
+        ref={dialogRef}
+        tabIndex={-1}
+        className="wg-infra-drawer wg-drawer-panel wg-modal-xl"
+      >
+        <div className="wg-infra-drawer-header">{header}</div>
+        <div className="wg-infra-drawer-actionbar">{actionBar}</div>
+        <div className="wg-infra-drawer-body">{children}</div>
+      </div>
+    </div>
+  );
+
+  if (typeof document !== "undefined" && document.body) {
+    return createPortal(content, document.body);
+  }
+  return content;
 }
 
 function useNodeDetailActions(params: {
@@ -163,6 +272,158 @@ function useNodeDetailActions(params: {
   };
 }
 
+function NodeDrawerHeader({
+  node,
+  title,
+  refreshing,
+  onRefreshAll,
+  onClose
+}: {
+  node: NodeDTO;
+  title: string;
+  refreshing: boolean;
+  onRefreshAll: () => void;
+  onClose: () => void;
+}) {
+  const { t, lang } = useI18n();
+  const health = resolveNodeHealthState(node, null);
+  const subtitleItems = [
+    node.agent_addr,
+    node.public_domain,
+    node.public_ipv4 ? `v4: ${node.public_ipv4}` : "",
+    node.public_ipv6 ? `v6: ${node.public_ipv6}` : ""
+  ].filter(Boolean);
+  const statusPillTone =
+    health === "online" ? "is-healthy" : health === "degraded" ? "is-warn" : "";
+  const statusPillLabel =
+    health === "online"
+      ? lang === "ru"
+        ? "Онлайн"
+        : "Online"
+      : health === "degraded"
+        ? lang === "ru"
+          ? "Деградация"
+          : "Degraded"
+        : t("common.disabled");
+
+  return (
+    <>
+      <div className="wg-infra-drawer-title-group">
+        <div className="wg-infra-drawer-title-row">
+          <h2>{title}</h2>
+          <span className={`wg-infra-pill ${statusPillTone}`.trim()}>
+            <span className={`wg-infra-dot is-${health}`} aria-hidden="true" />
+            {statusPillLabel}
+          </span>
+        </div>
+        <div className="wg-infra-drawer-subtitle wg-mono">{subtitleItems.join(" · ")}</div>
+      </div>
+      <div className="wg-infra-drawer-head-actions">
+        <button
+          id="wg-node-detail-refresh-all"
+          type="button"
+          className="wg-btn wg-btn-sm"
+          disabled={refreshing}
+          onClick={onRefreshAll}
+        >
+          <RefreshIcon size={14} />
+          {t("nodes.detail.refreshAll")}
+        </button>
+        <button
+          type="button"
+          className="wg-btn wg-btn-icon wg-btn-ghost"
+          onClick={onClose}
+          aria-label={t("common.close")}
+        >
+          <CloseIcon size={16} />
+        </button>
+      </div>
+    </>
+  );
+}
+
+function NodeDrawerActionBar({
+  detail,
+  busyAction,
+  onSync,
+  onRestart,
+  onEdit,
+  onOpenRotateIp,
+  onOpenReboot
+}: {
+  detail: NodeDetailDTO | null;
+  busyAction: string | null;
+  onSync: () => void;
+  onRestart: () => void;
+  onEdit: () => void;
+  onOpenRotateIp: () => void;
+  onOpenReboot: () => void;
+}) {
+  const { t } = useI18n();
+  const canRotateIp = detail?.ip_provider?.capabilities.can_rotate_ip === true;
+  const canReboot = detail?.ip_provider?.capabilities.can_reboot_server === true;
+
+  return (
+    <>
+      <button
+        id="wg-node-detail-sync"
+        type="button"
+        className="wg-btn wg-btn-primary wg-infra-cta-primary wg-btn-sm"
+        disabled={busyAction !== null}
+        onClick={onSync}
+      >
+        <RefreshIcon size={13} />
+        {t("nodes.syncButton")}
+      </button>
+      <button
+        id="wg-node-detail-restart"
+        type="button"
+        className="wg-btn wg-btn-sm"
+        disabled={busyAction !== null}
+        onClick={onRestart}
+      >
+        {t("nodes.restartButton")}
+      </button>
+      <button
+        id="wg-node-detail-edit"
+        type="button"
+        className="wg-btn wg-btn-sm"
+        disabled={busyAction !== null}
+        onClick={onEdit}
+      >
+        <EditIcon size={13} />
+        {t("nodes.detail.editNodeBtn")}
+      </button>
+      {canRotateIp ? (
+        <button
+          id="wg-node-detail-rotate-ip"
+          type="button"
+          className="wg-btn wg-btn-sm"
+          disabled={busyAction !== null}
+          onClick={onOpenRotateIp}
+        >
+          {busyAction === "rotate-ip"
+            ? t("nodes.detail.rotatingIpBtn")
+            : t("nodes.detail.rotateIpBtn")}
+        </button>
+      ) : null}
+      {canReboot ? (
+        <button
+          id="wg-node-detail-reboot"
+          type="button"
+          className="wg-btn wg-btn-danger wg-btn-sm"
+          disabled={busyAction !== null}
+          onClick={onOpenReboot}
+        >
+          {busyAction === "reboot"
+            ? t("nodes.detail.rebootingBtn")
+            : t("nodes.detail.rebootBtn")}
+        </button>
+      ) : null}
+    </>
+  );
+}
+
 export function NodeDetailModal(props: NodeDetailModalProps) {
   const { node, onClose, onEditNode, api, onNodeMutated } = props;
   const { t } = useI18n();
@@ -184,52 +445,45 @@ export function NodeDetailModal(props: NodeDetailModalProps) {
 
   const childModalOpen = actions.rotateModalOpen || actions.rebootModalOpen;
   const safeParentClose = childModalOpen ? () => undefined : onClose;
+  const drawerTitle = t("nodes.detail.title", { name: activeNode.name });
+  const handleEdit = () => {
+    onClose();
+    onEditNode(activeNode);
+  };
 
   return (
     <>
-      <Modal
-        open={true}
-        extraWide
-        title={t("nodes.detail.title", { name: activeNode.name })}
+      <NodeInspectorDrawerShell
+        title={drawerTitle}
         onClose={safeParentClose}
+        header={
+          <NodeDrawerHeader
+            node={activeNode}
+            title={drawerTitle}
+            refreshing={data.detailLoading || data.hostInfoLoading || data.chartsLoading}
+            onRefreshAll={() => void data.refreshAll(activeNode.id, data.range)}
+            onClose={safeParentClose}
+          />
+        }
+        actionBar={
+          <NodeDrawerActionBar
+            detail={data.detail}
+            busyAction={actions.busyAction}
+            onSync={() => void actions.handleSync()}
+            onRestart={() => void actions.handleRestart()}
+            onEdit={handleEdit}
+            onOpenRotateIp={() => actions.setRotateModalOpen(true)}
+            onOpenReboot={() => actions.setRebootModalOpen(true)}
+          />
+        }
       >
         <div className="wg-node-detail-stack">
-          <div className="wg-card-header" style={{ marginBottom: 0 }}>
-            <div className="wg-kv">
-              <span
-                className={`wg-badge ${activeNode.enabled ? "wg-badge-ok" : "wg-badge-warn"}`}
-              >
-                {activeNode.enabled ? t("common.enabled") : t("common.disabled")}
-              </span>
-              <span className="wg-mono wg-small">{activeNode.agent_addr}</span>
-              {activeNode.public_ipv4 ? (
-                <span className="wg-badge wg-mono">v4: {activeNode.public_ipv4}</span>
-              ) : null}
-              {activeNode.public_ipv6 ? (
-                <span className="wg-badge wg-mono">v6: {activeNode.public_ipv6}</span>
-              ) : null}
-              {activeNode.public_domain ? (
-                <span className="wg-badge wg-badge-info wg-mono">
-                  {activeNode.public_domain}
-                </span>
-              ) : null}
-            </div>
-            <button
-              id="wg-node-detail-refresh-all"
-              type="button"
-              className="wg-btn wg-btn-sm"
-              disabled={data.detailLoading || data.hostInfoLoading || data.chartsLoading}
-              onClick={() => void data.refreshAll(activeNode.id, data.range)}
-            >
-              <RefreshIcon size={14} />
-              {t("nodes.detail.refreshAll")}
-            </button>
-          </div>
-
           <NodeHostInfoSection
             hostInfo={data.hostInfo}
             loading={data.hostInfoLoading}
             offlineMessage={data.hostInfoOfflineMessage}
+            detail={data.detail}
+            timeseries={data.timeseries}
             onRefresh={() => void data.fetchHostInfo(activeNode.id)}
           />
 
@@ -243,6 +497,8 @@ export function NodeDetailModal(props: NodeDetailModalProps) {
             }}
           />
 
+          <NodeNetworkRealityConfigSection node={activeNode} detail={data.detail} />
+
           {data.detailLoading && !data.detail ? (
             <div className="wg-small wg-muted">{t("nodes.detail.loadingDetail")}</div>
           ) : data.detail ? (
@@ -253,17 +509,15 @@ export function NodeDetailModal(props: NodeDetailModalProps) {
             node={activeNode}
             detail={data.detail}
             busyAction={actions.busyAction}
+            showQuickActions={false}
             onSync={() => void actions.handleSync()}
             onRestart={() => void actions.handleRestart()}
-            onEdit={() => {
-              onClose();
-              onEditNode(activeNode);
-            }}
+            onEdit={handleEdit}
             onOpenRotateIp={() => actions.setRotateModalOpen(true)}
             onOpenReboot={() => actions.setRebootModalOpen(true)}
           />
         </div>
-      </Modal>
+      </NodeInspectorDrawerShell>
 
       <RotateIPConfirmModal
         open={actions.rotateModalOpen}

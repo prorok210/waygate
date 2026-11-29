@@ -32,8 +32,262 @@ import {
   resolveBoundProviderMetaEntries,
   resolveCapabilityBadges,
   resolveCertBadge,
+  resolveFailClosedStatus,
+  resolveLiveTelemetrySnapshot,
   resolveProviderDomainNote
 } from "./nodeDetailHelpers";
+
+function TelemetryCpuCard({
+  cpuPct,
+  hostInfo
+}: {
+  cpuPct: number | null;
+  hostInfo: NodeHostInfoDTO | null;
+}) {
+  const { t } = useI18n();
+  return (
+    <div className="wg-infra-telem-card">
+      <div className="wg-infra-telem-head">
+        <span>{t("nodes.detail.cpuLabel")}</span>
+        {hostInfo ? (
+          <span className="wg-mono wg-tabular">
+            {t("nodes.detail.cpuCoresValue", { cores: hostInfo.cpu.cores })}
+          </span>
+        ) : null}
+      </div>
+      <strong className="wg-infra-telem-val wg-mono wg-tabular">
+        {cpuPct !== null ? formatPercent(cpuPct) : "—"}
+      </strong>
+      {cpuPct !== null ? (
+        <div className="wg-progress">
+          <div
+            className={`wg-progress-bar ${meterTone(cpuPct)}`.trim()}
+            style={{ width: `${Math.min(100, cpuPct)}%` }}
+          />
+        </div>
+      ) : null}
+      <span className="wg-infra-telem-sub">{hostInfo?.cpu.model || "—"}</span>
+    </div>
+  );
+}
+
+function TelemetryRamCard({
+  ramPct,
+  ramUsedBytes,
+  ramTotalBytes,
+  hostInfo
+}: {
+  ramPct: number | null;
+  ramUsedBytes: number | null;
+  ramTotalBytes: number | null;
+  hostInfo: NodeHostInfoDTO | null;
+}) {
+  const { t } = useI18n();
+  const hasSwap = Boolean(hostInfo && hostInfo.memory.swap_total_bytes > 0);
+  const swapPct = hostInfo
+    ? calcMemoryUsagePct(hostInfo.memory.swap_used_bytes, hostInfo.memory.swap_total_bytes)
+    : 0;
+  const usageText =
+    ramUsedBytes !== null && ramTotalBytes !== null
+      ? `${formatBytes(ramUsedBytes)} / ${formatBytes(ramTotalBytes)}`
+      : "—";
+
+  return (
+    <div className="wg-infra-telem-card">
+      <div className="wg-infra-telem-head">
+        <span>{t("nodes.detail.ramLabel")}</span>
+        <span className={hasSwap ? "wg-mono wg-tabular" : "wg-muted"}>
+          {t("nodes.detail.swapLabel")}:{" "}
+          {hasSwap ? formatPercent(swapPct) : t("nodes.detail.noSwap")}
+        </span>
+      </div>
+      <strong className="wg-infra-telem-val wg-mono wg-tabular">
+        {ramPct !== null ? formatPercent(ramPct) : "—"}
+      </strong>
+      {ramPct !== null ? (
+        <div className="wg-progress">
+          <div
+            className={`wg-progress-bar ${meterTone(ramPct)}`.trim()}
+            style={{ width: `${Math.min(100, ramPct)}%` }}
+          />
+        </div>
+      ) : null}
+      <span className="wg-infra-telem-sub wg-mono wg-tabular">{usageText}</span>
+    </div>
+  );
+}
+
+function TelemetryThroughputCard({
+  netRxBps,
+  netTxBps
+}: {
+  netRxBps: number | null;
+  netTxBps: number | null;
+}) {
+  const { lang } = useI18n();
+  const hasNet = netRxBps !== null && netTxBps !== null;
+  return (
+    <div className="wg-infra-telem-card">
+      <div className="wg-infra-telem-head">
+        <span>{lang === "ru" ? "Трафик" : "Throughput"}</span>
+        <span className="wg-mono">RX / TX</span>
+      </div>
+      <strong className="wg-infra-telem-val wg-mono wg-tabular">
+        {hasNet ? formatBps(netRxBps + netTxBps) : "—"}
+      </strong>
+      <span className="wg-infra-telem-sub wg-mono wg-tabular">
+        {hasNet ? `↓ ${formatBps(netRxBps)} · ↑ ${formatBps(netTxBps)}` : "—"}
+      </span>
+    </div>
+  );
+}
+
+function TelemetryConnectionsCard({
+  hostInfo,
+  detail
+}: {
+  hostInfo: NodeHostInfoDTO | null;
+  detail: NodeDetailDTO | null;
+}) {
+  const { t } = useI18n();
+  const connText = hostInfo
+    ? t("nodes.detail.connectionsValue", {
+        total: hostInfo.connections.total,
+        tcp: hostInfo.connections.tcp,
+        udp: hostInfo.connections.udp
+      })
+    : "—";
+  const twText =
+    hostInfo?.connections.tcp_time_wait !== undefined
+      ? ` · ${t("nodes.detail.connectionsTimeWait", {
+          count: hostInfo.connections.tcp_time_wait
+        })}`
+      : "";
+
+  return (
+    <div className="wg-infra-telem-card">
+      <div className="wg-infra-telem-head">
+        <span>{t("nodes.detail.connectionsLabel")}</span>
+        {hostInfo?.tcp_congestion ? (
+          <span className="wg-infra-pill is-info wg-mono">{hostInfo.tcp_congestion}</span>
+        ) : null}
+      </div>
+      <strong className="wg-infra-telem-val wg-mono wg-tabular">
+        {hostInfo ? hostInfo.connections.total : (detail?.xray_status.active_users ?? "—")}
+      </strong>
+      <span className="wg-infra-telem-sub wg-tabular">
+        {connText}
+        {twText}
+      </span>
+    </div>
+  );
+}
+
+function LiveTelemetryCards({
+  hostInfo,
+  detail,
+  timeseries
+}: {
+  hostInfo: NodeHostInfoDTO | null;
+  detail: NodeDetailDTO | null;
+  timeseries: MetricsTimeseriesDTO | null;
+}) {
+  const snap = resolveLiveTelemetrySnapshot(hostInfo, detail, timeseries);
+
+  return (
+    <div className="wg-infra-telem-grid">
+      <TelemetryCpuCard cpuPct={snap.cpuPct} hostInfo={hostInfo} />
+      <TelemetryRamCard
+        ramPct={snap.ramPct}
+        ramUsedBytes={snap.ramUsedBytes}
+        ramTotalBytes={snap.ramTotalBytes}
+        hostInfo={hostInfo}
+      />
+      <TelemetryThroughputCard netRxBps={snap.netRxBps} netTxBps={snap.netTxBps} />
+      <TelemetryConnectionsCard hostInfo={hostInfo} detail={detail} />
+    </div>
+  );
+}
+
+export function NodeNetworkRealityConfigSection({
+  node,
+  detail
+}: {
+  node: NodeDTO;
+  detail: NodeDetailDTO | null;
+}) {
+  const { t, lang } = useI18n();
+  const validation = resolveFailClosedStatus(node, detail, lang);
+  const clientTransport = node.client_transport ?? "xhttp";
+
+  const rows: Array<{ key: string; value: string }> = [
+    { key: t("nodes.fieldAgentAddr"), value: node.agent_addr || "—" },
+    {
+      key: t("nodes.fieldPublicDomain"),
+      value: node.public_domain || t("nodes.subEndpointFallbackIp")
+    },
+    { key: t("nodes.fieldIpv4"), value: node.public_ipv4 || "—" },
+    {
+      key: t("nodes.fieldIpv6"),
+      value: node.public_ipv6
+        ? `${node.public_ipv6}${node.publish_ipv6 ? ` (${t("nodes.publishIpv6Badge")})` : ""}`
+        : "—"
+    },
+    { key: t("nodes.fieldWgIp"), value: node.wg_ip || "—" },
+    {
+      key: t("nodes.fieldTransport"),
+      value: `${clientTransport} · :${node.direct_port} / transit :${node.transit_port}`
+    },
+    {
+      key: t("nodes.fieldRealityMode"),
+      value:
+        node.reality_mode === "self_steal"
+          ? `${t("nodes.realitySelfSteal")} (:${node.cover_tls_port})`
+          : `${t("nodes.realityExternal")} (${node.reality_dest || "—"})`
+    },
+    { key: t("nodes.fieldRealitySni"), value: node.reality_sni || "—" },
+    {
+      key: t("nodes.fieldPublicKey"),
+      value: node.reality_public_key ? shortHash(node.reality_public_key, 20) : "—"
+    },
+    {
+      key: t("nodes.fieldShortId"),
+      value: node.reality_short_id || "—"
+    }
+  ];
+
+  return (
+    <section
+      className="wg-detail-section"
+      aria-label={lang === "ru" ? "Сеть и REALITY" : "Network & REALITY Config"}
+    >
+      <div className="wg-card-header" style={{ marginBottom: 0 }}>
+        <h3 className="wg-detail-heading">
+          {lang === "ru" ? "Сеть и REALITY" : "Network & REALITY Config"}
+        </h3>
+        <span
+          className={`wg-infra-pill is-${validation.tone}`}
+          title={validation.detail}
+          data-fail-closed-status={validation.tone}
+        >
+          <span
+            className={`wg-infra-dot is-${validation.tone === "healthy" ? "ok" : validation.tone}`}
+            aria-hidden="true"
+          />
+          {validation.label}
+        </span>
+      </div>
+      <div className="wg-infra-kv-list">
+        {rows.map((row) => (
+          <div key={row.key} className="wg-infra-kv-row">
+            <span className="wg-infra-kv-key">{row.key}</span>
+            <span className="wg-infra-kv-val wg-mono">{row.value}</span>
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
 
 function HostInfoMemoryAndDisks({ hostInfo }: { hostInfo: NodeHostInfoDTO }) {
   const { t } = useI18n();
@@ -177,26 +431,66 @@ function HostInfoInterfacesTable({ hostInfo }: { hostInfo: NodeHostInfoDTO }) {
   );
 }
 
+function HostInfoSpecTiles({ hostInfo }: { hostInfo: NodeHostInfoDTO }) {
+  const { t } = useI18n();
+  const osSummary = [
+    hostInfo.distro || hostInfo.os,
+    hostInfo.os && hostInfo.distro ? `(${hostInfo.os})` : ""
+  ]
+    .filter(Boolean)
+    .join(" ");
+
+  return (
+    <div className="wg-detail-kv-grid">
+      <div className="wg-summary-tile">
+        <span className="wg-kpi-label">{t("nodes.detail.hostnameLabel")}</span>
+        <strong className="wg-mono wg-detail-kv-value">{hostInfo.hostname || "—"}</strong>
+      </div>
+      <div className="wg-summary-tile">
+        <span className="wg-kpi-label">{t("nodes.detail.osLabel")}</span>
+        <strong className="wg-detail-kv-value">{osSummary || "—"}</strong>
+      </div>
+      <div className="wg-summary-tile">
+        <span className="wg-kpi-label">{t("nodes.detail.kernelLabel")}</span>
+        <strong className="wg-mono wg-detail-kv-value">{hostInfo.kernel || "—"}</strong>
+      </div>
+      <div className="wg-summary-tile">
+        <span className="wg-kpi-label">{t("nodes.detail.archLabel")}</span>
+        <strong className="wg-mono">{hostInfo.arch || "—"}</strong>
+      </div>
+      <div className="wg-summary-tile">
+        <span className="wg-kpi-label">{t("nodes.detail.uptimeLabel")}</span>
+        <strong className="wg-tabular">{formatUptime(hostInfo.uptime_sec, t)}</strong>
+      </div>
+      <div className="wg-summary-tile">
+        <span className="wg-kpi-label">{t("nodes.detail.tcpCongestionLabel")}</span>
+        <div>
+          <span className="wg-badge wg-badge-info">{hostInfo.tcp_congestion || "—"}</span>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export function NodeHostInfoSection({
   hostInfo,
   loading,
   offlineMessage,
-  onRefresh
+  onRefresh,
+  detail = null,
+  timeseries = null
 }: {
   hostInfo: NodeHostInfoDTO | null;
   loading: boolean;
   offlineMessage: string | null;
   onRefresh: () => void;
+  detail?: NodeDetailDTO | null;
+  timeseries?: MetricsTimeseriesDTO | null;
 }) {
   const { t } = useI18n();
-  const osSummary = hostInfo
-    ? [
-        hostInfo.distro || hostInfo.os,
-        hostInfo.os && hostInfo.distro ? `(${hostInfo.os})` : ""
-      ]
-        .filter(Boolean)
-        .join(" ")
-    : "—";
+  const hasTelemetry = Boolean(
+    hostInfo || detail?.latest_metrics || (timeseries?.points.length ?? 0) > 0
+  );
 
   return (
     <section className="wg-detail-section" aria-label={t("nodes.detail.hostInfoTitle")}>
@@ -226,65 +520,13 @@ export function NodeHostInfoSection({
         <div className="wg-small wg-muted">{t("nodes.detail.hostInfoEmpty")}</div>
       ) : null}
 
+      {hasTelemetry ? (
+        <LiveTelemetryCards hostInfo={hostInfo} detail={detail} timeseries={timeseries} />
+      ) : null}
+
       {hostInfo ? (
         <>
-          <div className="wg-detail-kv-grid">
-            <div className="wg-summary-tile">
-              <span className="wg-kpi-label">{t("nodes.detail.hostnameLabel")}</span>
-              <strong className="wg-mono wg-detail-kv-value">
-                {hostInfo.hostname || "—"}
-              </strong>
-            </div>
-            <div className="wg-summary-tile">
-              <span className="wg-kpi-label">{t("nodes.detail.osLabel")}</span>
-              <strong className="wg-detail-kv-value">{osSummary}</strong>
-            </div>
-            <div className="wg-summary-tile">
-              <span className="wg-kpi-label">{t("nodes.detail.kernelLabel")}</span>
-              <strong className="wg-mono wg-detail-kv-value">{hostInfo.kernel || "—"}</strong>
-            </div>
-            <div className="wg-summary-tile">
-              <span className="wg-kpi-label">{t("nodes.detail.archLabel")}</span>
-              <strong className="wg-mono">{hostInfo.arch || "—"}</strong>
-            </div>
-            <div className="wg-summary-tile">
-              <span className="wg-kpi-label">{t("nodes.detail.uptimeLabel")}</span>
-              <strong className="wg-tabular">{formatUptime(hostInfo.uptime_sec, t)}</strong>
-            </div>
-            <div className="wg-summary-tile">
-              <span className="wg-kpi-label">{t("nodes.detail.cpuLabel")}</span>
-              <strong className="wg-detail-kv-value">{hostInfo.cpu.model || "—"}</strong>
-              <span className="wg-small wg-muted wg-tabular">
-                {t("nodes.detail.cpuCoresValue", { cores: hostInfo.cpu.cores })}
-              </span>
-            </div>
-            <div className="wg-summary-tile">
-              <span className="wg-kpi-label">{t("nodes.detail.tcpCongestionLabel")}</span>
-              <div>
-                <span className="wg-badge wg-badge-info">
-                  {hostInfo.tcp_congestion || "—"}
-                </span>
-              </div>
-            </div>
-            <div className="wg-summary-tile">
-              <span className="wg-kpi-label">{t("nodes.detail.connectionsLabel")}</span>
-              <strong className="wg-small wg-tabular">
-                {t("nodes.detail.connectionsValue", {
-                  total: hostInfo.connections.total,
-                  tcp: hostInfo.connections.tcp,
-                  udp: hostInfo.connections.udp
-                })}
-              </strong>
-              {hostInfo.connections.tcp_time_wait !== undefined ? (
-                <span className="wg-small wg-muted wg-tabular">
-                  {t("nodes.detail.connectionsTimeWait", {
-                    count: hostInfo.connections.tcp_time_wait
-                  })}
-                </span>
-              ) : null}
-            </div>
-          </div>
-
+          <HostInfoSpecTiles hostInfo={hostInfo} />
           <HostInfoMemoryAndDisks hostInfo={hostInfo} />
           <HostInfoInterfacesTable hostInfo={hostInfo} />
         </>
@@ -530,7 +772,8 @@ export function NodeProviderActionsSection({
   onRestart,
   onEdit,
   onOpenRotateIp,
-  onOpenReboot
+  onOpenReboot,
+  showQuickActions = true
 }: {
   node: NodeDTO;
   detail: NodeDetailDTO | null;
@@ -540,6 +783,7 @@ export function NodeProviderActionsSection({
   onEdit: () => void;
   onOpenRotateIp: () => void;
   onOpenReboot: () => void;
+  showQuickActions?: boolean;
 }) {
   const { t } = useI18n();
   const canRotateIp = detail?.ip_provider?.capabilities.can_rotate_ip === true;
@@ -562,63 +806,65 @@ export function NodeProviderActionsSection({
         />
       </div>
 
-      <div className="wg-btn-group">
-        <button
-          id="wg-node-detail-sync"
-          type="button"
-          className="wg-btn wg-btn-info wg-btn-sm"
-          disabled={busyAction !== null}
-          onClick={onSync}
-        >
-          {t("nodes.syncButton")}
-        </button>
-        <button
-          id="wg-node-detail-restart"
-          type="button"
-          className="wg-btn wg-btn-sm"
-          disabled={busyAction !== null}
-          onClick={onRestart}
-        >
-          {t("nodes.restartButton")}
-        </button>
-        <button
-          id="wg-node-detail-edit"
-          type="button"
-          className="wg-btn wg-btn-sm"
-          disabled={busyAction !== null}
-          onClick={onEdit}
-        >
-          {t("nodes.detail.editNodeBtn")}
-        </button>
-
-        {canRotateIp ? (
+      {showQuickActions ? (
+        <div className="wg-btn-group">
           <button
-            id="wg-node-detail-rotate-ip"
+            id="wg-node-detail-sync"
             type="button"
-            className="wg-btn wg-btn-primary wg-btn-sm"
+            className="wg-btn wg-btn-primary wg-infra-cta-primary wg-btn-sm"
             disabled={busyAction !== null}
-            onClick={onOpenRotateIp}
+            onClick={onSync}
           >
-            {busyAction === "rotate-ip"
-              ? t("nodes.detail.rotatingIpBtn")
-              : t("nodes.detail.rotateIpBtn")}
+            {t("nodes.syncButton")}
           </button>
-        ) : null}
-
-        {canReboot ? (
           <button
-            id="wg-node-detail-reboot"
+            id="wg-node-detail-restart"
             type="button"
-            className="wg-btn wg-btn-danger wg-btn-sm"
+            className="wg-btn wg-btn-sm"
             disabled={busyAction !== null}
-            onClick={onOpenReboot}
+            onClick={onRestart}
           >
-            {busyAction === "reboot"
-              ? t("nodes.detail.rebootingBtn")
-              : t("nodes.detail.rebootBtn")}
+            {t("nodes.restartButton")}
           </button>
-        ) : null}
-      </div>
+          <button
+            id="wg-node-detail-edit"
+            type="button"
+            className="wg-btn wg-btn-sm"
+            disabled={busyAction !== null}
+            onClick={onEdit}
+          >
+            {t("nodes.detail.editNodeBtn")}
+          </button>
+
+          {canRotateIp ? (
+            <button
+              id="wg-node-detail-rotate-ip"
+              type="button"
+              className="wg-btn wg-btn-sm"
+              disabled={busyAction !== null}
+              onClick={onOpenRotateIp}
+            >
+              {busyAction === "rotate-ip"
+                ? t("nodes.detail.rotatingIpBtn")
+                : t("nodes.detail.rotateIpBtn")}
+            </button>
+          ) : null}
+
+          {canReboot ? (
+            <button
+              id="wg-node-detail-reboot"
+              type="button"
+              className="wg-btn wg-btn-danger wg-btn-sm"
+              disabled={busyAction !== null}
+              onClick={onOpenReboot}
+            >
+              {busyAction === "reboot"
+                ? t("nodes.detail.rebootingBtn")
+                : t("nodes.detail.rebootBtn")}
+            </button>
+          ) : null}
+        </div>
+      ) : null}
 
       {detail === null ? <div className="wg-small wg-muted">{node.agent_addr}</div> : null}
     </section>

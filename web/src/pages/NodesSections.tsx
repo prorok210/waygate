@@ -1,6 +1,20 @@
-import type { Dispatch, FormEvent, SetStateAction } from "react";
-import type { ClientTransport, NodeDTO, ProviderDTO, RealityMode } from "../api/types";
-import { KeyIcon, PlusIcon, RefreshIcon } from "../components/Icons";
+import { useMemo, useState, type Dispatch, type FormEvent, type SetStateAction } from "react";
+import type {
+  ClientTransport,
+  NodeDTO,
+  NodeSummaryMetric,
+  ProviderDTO,
+  RealityMode
+} from "../api/types";
+import { DropdownMenu, type DropdownMenuItem } from "../components/DropdownMenu";
+import {
+  ActivityIcon,
+  EditIcon,
+  KeyIcon,
+  PlusIcon,
+  RefreshIcon,
+  SearchIcon
+} from "../components/Icons";
 import { InlineActivityBadge } from "../components/InlineActivity";
 import { Modal } from "../components/Modal";
 import { Select } from "../components/Select";
@@ -8,15 +22,25 @@ import { useI18n } from "../i18n";
 import { formatDateTime, shortHash } from "../utils/format";
 import {
   buildNodeProviderSelectOptions,
+  calcMemoryUsagePct,
   filterProvidersByCategory,
   findProviderNameById,
-  handleClickableRowKeyDown
+  handleClickableRowKeyDown,
+  meterTone
 } from "./nodeDetailHelpers";
-import type { NodeFormState } from "./nodesAuditHelpers";
+import {
+  countNodesByStatus,
+  filterNodesList,
+  resolveNodeHealthState,
+  type NodeFormState,
+  type NodeStatusFilter
+} from "./nodesAuditHelpers";
 
 interface NodesTableSectionProps {
   nodes: NodeDTO[];
   providers?: ProviderDTO[];
+  metricsById?: ReadonlyMap<number, NodeSummaryMetric>;
+  selectedNodeId?: number | null;
   loading: boolean;
   busyKey: string | null;
   onRefresh: () => void;
@@ -28,44 +52,95 @@ interface NodesTableSectionProps {
   onDelete: (node: NodeDTO) => void;
 }
 
-function NodeAddressesCell({ node }: { node: NodeDTO }) {
+const EMPTY_METRICS_MAP: ReadonlyMap<number, NodeSummaryMetric> = new Map();
+
+function NodeEndpointCell({ node }: { node: NodeDTO }) {
   const { t } = useI18n();
   const hasPublicIp = Boolean(node.public_ipv4 || node.public_ipv6);
+  const subParts: string[] = [];
+  if (node.public_ipv4) {
+    subParts.push(node.public_ipv4);
+  }
+  if (node.wg_ip) {
+    subParts.push(`wg: ${node.wg_ip}`);
+  }
+  if (node.public_ipv6) {
+    subParts.push(node.public_ipv6);
+  }
+  if (subParts.length === 0 && node.agent_addr) {
+    subParts.push(node.agent_addr);
+  }
+
   return (
-    <td className="wg-small wg-mono">
-      <div>{node.agent_addr}</div>
-      <div className="wg-sub-endpoint-row">
-        {node.public_domain ? (
-          <>
-            <span className="wg-muted">{t("nodes.subEndpointDomainLabel")}</span>
+    <td className="wg-mono" title={node.agent_addr}>
+      <div className="wg-infra-endpoint-cell">
+        <div className="wg-infra-endpoint-primary">
+          {node.public_domain ? (
+            <>
+              <span className="wg-muted">{t("nodes.subEndpointDomainLabel")}</span>
+              <span title={t("nodes.subEndpointDomainTooltip")}>{node.public_domain}</span>
+            </>
+          ) : hasPublicIp ? (
             <span
-              className="wg-badge wg-badge-info"
-              title={t("nodes.subEndpointDomainTooltip")}
+              className="wg-infra-pill is-warn"
+              title={t("nodes.subEndpointFallbackIpTooltip")}
             >
-              {node.public_domain}
+              {t("nodes.subEndpointFallbackIp")}
             </span>
-          </>
-        ) : hasPublicIp ? (
-          <span
-            className="wg-badge wg-badge-warn"
-            title={t("nodes.subEndpointFallbackIpTooltip")}
-          >
-            {t("nodes.subEndpointFallbackIp")}
-          </span>
-        ) : (
-          <span className="wg-badge">{t("nodes.subEndpointUnset")}</span>
-        )}
-      </div>
-      {node.public_ipv4 ? <div>v4: {node.public_ipv4}</div> : null}
-      {node.public_ipv6 ? (
-        <div>
-          v6: {node.public_ipv6}{" "}
-          {node.publish_ipv6 ? (
-            <span className="wg-badge wg-badge-ok">{t("nodes.publishIpv6Badge")}</span>
+          ) : (
+            <span className="wg-infra-pill">{t("nodes.subEndpointUnset")}</span>
+          )}
+        </div>
+        <div className="wg-infra-endpoint-sub">
+          {subParts.map((part) => (
+            <span key={part}>{part}</span>
+          ))}
+          {node.public_ipv6 && node.publish_ipv6 ? (
+            <span className="wg-infra-pill is-healthy">{t("nodes.publishIpv6Badge")}</span>
           ) : null}
         </div>
-      ) : null}
-      {node.wg_ip ? <div>wg: {node.wg_ip}</div> : null}
+      </div>
+    </td>
+  );
+}
+
+function NodeMetersCell({ metric }: { metric?: NodeSummaryMetric }) {
+  if (!metric) {
+    return (
+      <td className="wg-mono wg-small wg-muted" aria-label="CPU / RAM">
+        —
+      </td>
+    );
+  }
+  const cpuPct = Number.isFinite(metric.cpu_pct)
+    ? Math.min(100, Math.max(0, metric.cpu_pct))
+    : 0;
+  const ramPct = calcMemoryUsagePct(metric.mem_used_bytes, metric.mem_total_bytes);
+
+  return (
+    <td>
+      <div className="wg-infra-meters-cell wg-mono wg-tabular">
+        <div className="wg-infra-meter-row">
+          <span className="wg-infra-meter-label">CPU</span>
+          <div className="wg-infra-meter-track">
+            <div
+              className={`wg-infra-meter-fill ${meterTone(cpuPct)}`.trim()}
+              style={{ width: `${cpuPct}%` }}
+            />
+          </div>
+          <span className="wg-infra-meter-val">{Math.round(cpuPct)}%</span>
+        </div>
+        <div className="wg-infra-meter-row">
+          <span className="wg-infra-meter-label">RAM</span>
+          <div className="wg-infra-meter-track">
+            <div
+              className={`wg-infra-meter-fill is-ram ${meterTone(ramPct)}`.trim()}
+              style={{ width: `${ramPct}%` }}
+            />
+          </div>
+          <span className="wg-infra-meter-val">{Math.round(ramPct)}%</span>
+        </div>
+      </div>
     </td>
   );
 }
@@ -86,52 +161,156 @@ function NodeRowActionsCell({
   onDelete: (node: NodeDTO) => void;
 }) {
   const { t } = useI18n();
+  const items: DropdownMenuItem[] = [
+    {
+      id: `sync-${node.id}`,
+      label: t("nodes.syncButton"),
+      icon: <RefreshIcon size={13} />,
+      disabled: busyKey === `sync-${node.id}`,
+      onSelect: () => onSync(node)
+    },
+    {
+      id: `restart-${node.id}`,
+      label: t("nodes.restartButton"),
+      icon: <ActivityIcon size={13} />,
+      disabled: busyKey === `restart-${node.id}`,
+      onSelect: () => onRestart(node)
+    },
+    {
+      id: `edit-${node.id}`,
+      label: t("common.edit"),
+      icon: <EditIcon size={13} />,
+      onSelect: () => onEdit(node)
+    },
+    {
+      id: `delete-${node.id}`,
+      label: t("common.delete"),
+      danger: true,
+      dividerBefore: true,
+      disabled: busyKey === `del-${node.id}`,
+      onSelect: () => onDelete(node)
+    }
+  ];
+
+  const menuAriaLabel = `${t("common.moreActions")} (${node.name}): ${t("nodes.syncButton")}, ${t("nodes.restartButton")}, ${t("common.edit")}, ${t("common.delete")}`;
+
   return (
-    <td onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
-      <div className="wg-btn-group">
-        <button
-          type="button"
-          className="wg-btn wg-btn-info wg-btn-sm"
-          disabled={busyKey === `sync-${node.id}`}
-          onClick={(e) => {
-            e.stopPropagation();
-            onSync(node);
-          }}
-        >
-          {t("nodes.syncButton")}
-        </button>
-        <button
-          type="button"
-          className="wg-btn wg-btn-sm"
-          disabled={busyKey === `restart-${node.id}`}
-          onClick={(e) => {
-            e.stopPropagation();
-            onRestart(node);
-          }}
-        >
-          {t("nodes.restartButton")}
-        </button>
-        <button
-          type="button"
-          className="wg-btn wg-btn-sm"
-          onClick={(e) => {
-            e.stopPropagation();
-            onEdit(node);
-          }}
-        >
-          {t("common.edit")}
-        </button>
-        <button
-          type="button"
-          className="wg-btn wg-btn-danger wg-btn-sm"
-          disabled={busyKey === `del-${node.id}`}
-          onClick={(e) => {
-            e.stopPropagation();
-            onDelete(node);
-          }}
-        >
-          {t("common.delete")}
-        </button>
+    <td
+      className="wg-infra-actions-col"
+      onClick={(e) => e.stopPropagation()}
+      onKeyDown={(e) => e.stopPropagation()}
+    >
+      <DropdownMenu items={items} ariaLabel={menuAriaLabel} />
+    </td>
+  );
+}
+
+function NodeIdentityCell({
+  node,
+  providers,
+  health
+}: {
+  node: NodeDTO;
+  providers: ProviderDTO[];
+  health: ReturnType<typeof resolveNodeHealthState>;
+}) {
+  const { t, lang } = useI18n();
+  const ipProviderName = findProviderNameById(providers, node.ip_provider_id);
+  const dnsProviderName = findProviderNameById(providers, node.dns_provider_id);
+
+  return (
+    <td>
+      <div className="wg-infra-node-cell">
+        <div className="wg-infra-node-head">
+          <span className={`wg-infra-dot is-${health}`} aria-hidden="true" />
+          <strong className="wg-mono wg-infra-node-name">{node.name}</strong>
+          {!node.enabled ? (
+            <span className="wg-infra-pill is-warn">{t("common.disabled")}</span>
+          ) : health === "degraded" ? (
+            <span className="wg-infra-pill is-warn">
+              {lang === "ru" ? "Деградация" : "Degraded"}
+            </span>
+          ) : null}
+        </div>
+        {node.host_label_base || ipProviderName || dnsProviderName ? (
+          <div className="wg-infra-node-meta">
+            {node.host_label_base ? <span>{node.host_label_base}</span> : null}
+            {ipProviderName ? (
+              <span className="wg-infra-provider-chip">
+                {t("nodes.badgeIpProvider", { name: ipProviderName })}
+              </span>
+            ) : null}
+            {dnsProviderName ? (
+              <span className="wg-infra-provider-chip">
+                {t("nodes.badgeDnsProvider", { name: dnsProviderName })}
+              </span>
+            ) : null}
+          </div>
+        ) : null}
+      </div>
+    </td>
+  );
+}
+
+function NodeTransportCell({ node }: { node: NodeDTO }) {
+  const clientTransport = node.client_transport ?? "xhttp";
+  return (
+    <td>
+      <div className="wg-infra-sni-cell">
+        <div className="wg-infra-sni-tags">
+          <span
+            className={`wg-infra-proto-tag wg-mono ${clientTransport === "vision" ? "is-vision" : "is-xhttp"}`}
+          >
+            {clientTransport}
+          </span>
+          <span className="wg-infra-proto-tag">
+            {node.reality_mode === "self_steal" ? "Self-steal" : "External"}
+          </span>
+        </div>
+        <div className="wg-mono wg-infra-sni-host">{node.reality_sni || "—"}</div>
+        {node.reality_mode === "external" && node.reality_dest ? (
+          <div className="wg-mono wg-small wg-muted">{node.reality_dest}</div>
+        ) : null}
+      </div>
+    </td>
+  );
+}
+
+function NodeXrayCell({
+  node,
+  isSyncing,
+  isRestarting
+}: {
+  node: NodeDTO;
+  isSyncing: boolean;
+  isRestarting: boolean;
+}) {
+  const { t } = useI18n();
+  const isBusy = isSyncing || isRestarting;
+  return (
+    <td>
+      <div className="wg-infra-xray-cell">
+        <div className="wg-infra-xray-ver wg-mono">
+          <span>{node.last_xray_version || "—"}</span>
+          {node.last_config_hash ? (
+            <span className="wg-small wg-muted">{shortHash(node.last_config_hash, 8)}</span>
+          ) : null}
+        </div>
+        <div className="wg-infra-xray-sub">
+          {isBusy ? (
+            <InlineActivityBadge
+              label={isSyncing ? t("nodes.syncingStatus") : t("nodes.restartingStatus")}
+              compact
+            />
+          ) : (
+            formatDateTime(node.last_seen_at)
+          )}
+        </div>
+        {node.last_error ? (
+          <div className="wg-infra-xray-err" title={node.last_error}>
+            {node.last_error}
+          </div>
+        ) : null}
       </div>
     </td>
   );
@@ -140,6 +319,8 @@ function NodeRowActionsCell({
 function NodeTableRow({
   node,
   providers,
+  metric,
+  selected,
   busyKey,
   onOpenDetail,
   onSync,
@@ -149,6 +330,8 @@ function NodeTableRow({
 }: {
   node: NodeDTO;
   providers: ProviderDTO[];
+  metric?: NodeSummaryMetric;
+  selected: boolean;
   busyKey: string | null;
   onOpenDetail: (node: NodeDTO) => void;
   onSync: (node: NodeDTO) => void;
@@ -157,83 +340,31 @@ function NodeTableRow({
   onDelete: (node: NodeDTO) => void;
 }) {
   const { t } = useI18n();
-  const clientTransport = node.client_transport ?? "xhttp";
-  const ipProviderName = findProviderNameById(providers, node.ip_provider_id);
-  const dnsProviderName = findProviderNameById(providers, node.dns_provider_id);
   const isSyncing = busyKey === `sync-${node.id}`;
   const isRestarting = busyKey === `restart-${node.id}`;
   const isBusy = isSyncing || isRestarting;
+  const health = resolveNodeHealthState(node, metric);
+  const rowClasses = [
+    "wg-node-row",
+    isBusy ? "is-row-active" : "",
+    selected ? "is-selected" : ""
+  ]
+    .filter(Boolean)
+    .join(" ");
 
   return (
     <tr
       tabIndex={0}
-      className={`wg-node-row ${isBusy ? "is-row-active" : ""}`.trim()}
+      className={rowClasses}
       aria-label={t("nodes.openDetailAria", { name: node.name })}
       onClick={() => onOpenDetail(node)}
       onKeyDown={(event) => handleClickableRowKeyDown(event, () => onOpenDetail(node))}
     >
-      <td>
-        <div className="wg-kv">
-          <strong>{node.name}</strong>
-          <span className={`wg-badge ${node.enabled ? "wg-badge-ok" : "wg-badge-warn"}`}>
-            {node.enabled ? t("common.enabled") : t("common.disabled")}
-          </span>
-        </div>
-        {node.host_label_base ? (
-          <div className="wg-small wg-muted">
-            {t("nodes.hostLabelPrefix", { label: node.host_label_base })}
-          </div>
-        ) : null}
-        {ipProviderName || dnsProviderName ? (
-          <div className="wg-kv" style={{ marginTop: 4 }}>
-            {ipProviderName ? (
-              <span className="wg-badge wg-badge-info">
-                {t("nodes.badgeIpProvider", { name: ipProviderName })}
-              </span>
-            ) : null}
-            {dnsProviderName ? (
-              <span className="wg-badge">
-                {t("nodes.badgeDnsProvider", { name: dnsProviderName })}
-              </span>
-            ) : null}
-          </div>
-        ) : null}
-      </td>
-      <NodeAddressesCell node={node} />
-      <td className="wg-small">
-        <div className="wg-kv">
-          <span className="wg-badge">
-            {node.reality_mode === "self_steal"
-              ? t("nodes.realitySelfSteal")
-              : t("nodes.realityExternal")}
-          </span>
-          <span className={`wg-badge ${clientTransport === "vision" ? "wg-badge-info" : ""}`}>
-            {clientTransport}
-          </span>
-        </div>
-        <div className="wg-mono" style={{ marginTop: 3 }}>
-          SNI: {node.reality_sni || "—"}
-        </div>
-        {node.reality_mode === "external" && node.reality_dest ? (
-          <div className="wg-mono wg-muted">{node.reality_dest}</div>
-        ) : null}
-      </td>
-      <td className="wg-small wg-mono">
-        <div>{node.last_xray_version || "—"}</div>
-        <div className="wg-muted">{shortHash(node.last_config_hash)}</div>
-      </td>
-      <td className="wg-small">
-        {isBusy ? (
-          <InlineActivityBadge
-            label={isSyncing ? t("nodes.syncingStatus") : t("nodes.restartingStatus")}
-          />
-        ) : (
-          <div>{formatDateTime(node.last_seen_at)}</div>
-        )}
-        {node.last_error ? (
-          <div style={{ color: "var(--danger)" }}>{node.last_error}</div>
-        ) : null}
-      </td>
+      <NodeIdentityCell node={node} providers={providers} health={health} />
+      <NodeEndpointCell node={node} />
+      <NodeTransportCell node={node} />
+      <NodeMetersCell metric={metric} />
+      <NodeXrayCell node={node} isSyncing={isSyncing} isRestarting={isRestarting} />
       <NodeRowActionsCell
         node={node}
         busyKey={busyKey}
@@ -246,9 +377,75 @@ function NodeTableRow({
   );
 }
 
+function NodesFilterToolbar({
+  searchQuery,
+  statusFilter,
+  statusCounts,
+  onSearchChange,
+  onStatusChange
+}: {
+  searchQuery: string;
+  statusFilter: NodeStatusFilter;
+  statusCounts: Record<NodeStatusFilter, number>;
+  onSearchChange: (val: string) => void;
+  onStatusChange: (val: NodeStatusFilter) => void;
+}) {
+  const { t, lang } = useI18n();
+  const filterOptions: Array<{ value: NodeStatusFilter; label: string }> = [
+    { value: "all", label: lang === "ru" ? "Все" : "All" },
+    { value: "online", label: lang === "ru" ? "Онлайн" : "Online" },
+    { value: "degraded", label: lang === "ru" ? "Деградация" : "Degraded" },
+    { value: "disabled", label: t("common.disabled") }
+  ];
+
+  return (
+    <div className="wg-infra-toolbar">
+      <div className="wg-infra-toolbar-left">
+        <div className="wg-infra-search-wrap">
+          <SearchIcon size={13} className="wg-infra-search-icon" />
+          <input
+            id="wg-nodes-search"
+            type="search"
+            className="wg-infra-search-input"
+            value={searchQuery}
+            onChange={(e) => onSearchChange(e.target.value)}
+            placeholder={
+              lang === "ru"
+                ? "Поиск по имени, домену, IP, SNI…"
+                : "Filter by name, domain, IP, SNI…"
+            }
+            aria-label={lang === "ru" ? "Поиск узлов" : "Filter cluster nodes"}
+          />
+        </div>
+        <div
+          className="wg-infra-seg"
+          role="group"
+          aria-label={lang === "ru" ? "Фильтр статуса узлов" : "Node status filter"}
+        >
+          {filterOptions.map((opt) => (
+            <button
+              key={opt.value}
+              type="button"
+              aria-pressed={statusFilter === opt.value}
+              className={`wg-infra-seg-btn ${statusFilter === opt.value ? "is-active" : ""}`.trim()}
+              onClick={() => onStatusChange(opt.value)}
+            >
+              <span>{opt.label}</span>
+              <span className="wg-infra-seg-count wg-tabular">{statusCounts[opt.value]}</span>
+            </button>
+          ))}
+        </div>
+      </div>
+      <span className="wg-small wg-muted">{t("nodes.clickRowHint")}</span>
+    </div>
+  );
+}
+
 export function NodesTableSection({
   nodes,
   providers = [],
+  metricsById = EMPTY_METRICS_MAP,
+  selectedNodeId = null,
   loading,
   busyKey,
   onRefresh,
@@ -259,75 +456,103 @@ export function NodesTableSection({
   onEdit,
   onDelete
 }: NodesTableSectionProps) {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
+  const [searchQuery, setSearchQuery] = useState("");
+  const [statusFilter, setStatusFilter] = useState<NodeStatusFilter>("all");
+
+  const statusCounts = useMemo(
+    () => countNodesByStatus(nodes, metricsById),
+    [nodes, metricsById]
+  );
+  const filteredNodes = useMemo(
+    () => filterNodesList(nodes, providers, metricsById, searchQuery, statusFilter),
+    [nodes, providers, metricsById, searchQuery, statusFilter]
+  );
 
   return (
-    <section className="wg-card" aria-label={t("nodes.title")}>
-      <div className="wg-card-header">
-        <div>
-          <h2 className="wg-card-title">{t("nodes.title")}</h2>
-          <p className="wg-card-subtitle">{t("nodes.subtitle")}</p>
-        </div>
-        <div className="wg-btn-group">
-          <button
-            type="button"
-            className="wg-btn wg-btn-sm"
-            disabled={loading}
-            onClick={onRefresh}
-          >
-            <RefreshIcon size={14} />
-            {t("common.refresh")}
-          </button>
-          <button
-            type="button"
-            className="wg-btn wg-btn-primary wg-btn-sm"
-            onClick={onCreateNode}
-          >
-            <PlusIcon size={14} />
-            {t("nodes.addNode")}
-          </button>
-        </div>
-      </div>
-
-      {nodes.length === 0 ? (
-        <div className="wg-empty">{t("nodes.noNodes")}</div>
-      ) : (
-        <>
-          <p className="wg-small wg-muted" style={{ marginTop: 0, marginBottom: 10 }}>
-            {t("nodes.clickRowHint")}
-          </p>
-          <div className="wg-table-wrap">
-            <table className="wg-table">
-              <thead>
-                <tr>
-                  <th>{t("nodes.colNode")}</th>
-                  <th>{t("nodes.colNetwork")}</th>
-                  <th>{t("nodes.colReality")}</th>
-                  <th>{t("nodes.colEngine")}</th>
-                  <th>{t("nodes.colLastSeen")}</th>
-                  <th>{t("nodes.colActions")}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {nodes.map((node) => (
-                  <NodeTableRow
-                    key={node.id}
-                    node={node}
-                    providers={providers}
-                    busyKey={busyKey}
-                    onOpenDetail={onOpenDetail}
-                    onSync={onSync}
-                    onRestart={onRestart}
-                    onEdit={onEdit}
-                    onDelete={onDelete}
-                  />
-                ))}
-              </tbody>
-            </table>
+    <div className="wg-infra-page">
+      <section className="wg-card wg-infra-table-card" aria-label={t("nodes.title")}>
+        <div className="wg-card-header">
+          <div>
+            <h2 className="wg-card-title">{t("nodes.title")}</h2>
+            <p className="wg-card-subtitle">{t("nodes.subtitle")}</p>
           </div>
-        </>
-      )}
-    </section>
+          <div className="wg-btn-group">
+            <button
+              type="button"
+              className="wg-btn wg-btn-sm"
+              disabled={loading}
+              onClick={onRefresh}
+            >
+              <RefreshIcon size={14} />
+              {t("common.refresh")}
+            </button>
+            <button
+              type="button"
+              className="wg-btn wg-btn-primary wg-infra-cta-primary wg-btn-sm"
+              onClick={onCreateNode}
+            >
+              <PlusIcon size={14} />
+              {t("nodes.addNode")}
+            </button>
+          </div>
+        </div>
+
+        {nodes.length === 0 ? (
+          <div className="wg-empty">{t("nodes.noNodes")}</div>
+        ) : (
+          <>
+            <NodesFilterToolbar
+              searchQuery={searchQuery}
+              statusFilter={statusFilter}
+              statusCounts={statusCounts}
+              onSearchChange={setSearchQuery}
+              onStatusChange={setStatusFilter}
+            />
+
+            {filteredNodes.length === 0 ? (
+              <div className="wg-empty">
+                {lang === "ru"
+                  ? "Нет узлов, подходящих под текущий фильтр."
+                  : "No nodes match the current filter."}
+              </div>
+            ) : (
+              <div className="wg-table-wrap">
+                <table className="wg-table wg-infra-table">
+                  <thead>
+                    <tr>
+                      <th>{t("nodes.colNode")}</th>
+                      <th>{lang === "ru" ? "Эндпоинт и IP" : "Endpoint & IP"}</th>
+                      <th>{t("nodes.colReality")}</th>
+                      <th>CPU / RAM</th>
+                      <th>Xray</th>
+                      <th className="wg-infra-actions-col">{t("nodes.colActions")}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {filteredNodes.map((node) => (
+                      <NodeTableRow
+                        key={node.id}
+                        node={node}
+                        providers={providers}
+                        metric={metricsById.get(node.id)}
+                        selected={selectedNodeId === node.id}
+                        busyKey={busyKey}
+                        onOpenDetail={onOpenDetail}
+                        onSync={onSync}
+                        onRestart={onRestart}
+                        onEdit={onEdit}
+                        onDelete={onDelete}
+                      />
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </>
+        )}
+      </section>
+    </div>
   );
 }
 

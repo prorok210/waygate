@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import "../styles-infra.css";
 import type { WaygateApiClient } from "../api/client";
 import type {
   MetricsTimeseriesDTO,
@@ -6,7 +7,9 @@ import type {
   NodeDetailDTO,
   NodeHostInfoDTO,
   NodePatchInput,
-  ProviderDTO
+  NodeSummaryMetric,
+  ProviderDTO,
+  SSENodeStatusEvent
 } from "../api/types";
 import { ConfirmModal } from "../components/ConfirmModal";
 import { executeConfirmedDelete } from "../components/confirmHelpers";
@@ -30,6 +33,7 @@ interface NodesPageProps {
   api: WaygateApiClient;
   initialNodes?: NodeDTO[];
   initialProviders?: ProviderDTO[];
+  initialMetrics?: NodeSummaryMetric[];
   initialEditingNode?: NodeDTO | null;
   initialModalOpen?: boolean;
   initialDetailNode?: NodeDTO | null;
@@ -39,16 +43,36 @@ interface NodesPageProps {
   initialDetailTimeseries?: MetricsTimeseriesDTO | null;
 }
 
+function applyNodeStatusUpdate(prev: NodeDTO[], ev: SSENodeStatusEvent): NodeDTO[] {
+  if (ev.action === "deleted") {
+    return prev.filter((n) => n.id !== ev.node_id);
+  }
+  return prev.map((n) =>
+    n.id === ev.node_id
+      ? {
+          ...n,
+          name: ev.name || n.name,
+          enabled: ev.enabled,
+          last_seen_at: ev.last_seen_at,
+          last_xray_version: ev.last_xray_version,
+          last_error: ev.last_error
+        }
+      : n
+  );
+}
+
 function useNodesData(
   api: WaygateApiClient,
   initialNodes?: NodeDTO[],
-  initialProviders?: ProviderDTO[]
+  initialProviders?: ProviderDTO[],
+  initialMetrics?: NodeSummaryMetric[]
 ) {
   const { t } = useI18n();
   const toast = useToast();
   const eventStream = useEventStreamContext();
   const [nodes, setNodes] = useState<NodeDTO[]>(initialNodes ?? []);
   const [providers, setProviders] = useState<ProviderDTO[]>(initialProviders ?? []);
+  const [metrics, setMetrics] = useState<NodeSummaryMetric[]>(initialMetrics ?? []);
   const [loading, setLoading] = useState(false);
   const mountedRef = useRef(true);
 
@@ -63,9 +87,10 @@ function useNodesData(
     setLoading(true);
     toast.dismiss("nodes-load");
     try {
-      const [nodesRes, providersRes] = await Promise.allSettled([
+      const [nodesRes, providersRes, metricsRes] = await Promise.allSettled([
         api.listNodes(),
-        api.listProviders()
+        api.listProviders(),
+        api.getMetricsSummary()
       ]);
       if (nodesRes.status === "fulfilled") {
         setNodes(nodesRes.value.items);
@@ -74,6 +99,9 @@ function useNodesData(
       }
       if (providersRes.status === "fulfilled") {
         setProviders(providersRes.value.items);
+      }
+      if (metricsRes.status === "fulfilled") {
+        setMetrics(metricsRes.value.nodes);
       }
     } catch (err) {
       toast.error(err instanceof Error ? err.message : t("nodes.loadError"), {
@@ -91,9 +119,12 @@ function useNodesData(
     let cancelled = false;
     void (async () => {
       try {
-        const [nodesRes, providersRes] = await Promise.allSettled([
+        const [nodesRes, providersRes, metricsRes] = await Promise.allSettled([
           initialNodes ? Promise.resolve({ items: initialNodes }) : api.listNodes(),
-          initialProviders ? Promise.resolve({ items: initialProviders }) : api.listProviders()
+          initialProviders
+            ? Promise.resolve({ items: initialProviders })
+            : api.listProviders(),
+          initialMetrics ? Promise.resolve({ nodes: initialMetrics }) : api.getMetricsSummary()
         ]);
         if (cancelled) {
           return;
@@ -107,6 +138,9 @@ function useNodesData(
         if (providersRes.status === "fulfilled") {
           setProviders(providersRes.value.items);
         }
+        if (metricsRes.status === "fulfilled") {
+          setMetrics(metricsRes.value.nodes);
+        }
       } catch (err) {
         if (!cancelled) {
           toast.error(err instanceof Error ? err.message : t("nodes.loadError"), {
@@ -118,19 +152,20 @@ function useNodesData(
     return () => {
       cancelled = true;
     };
-  }, [api, initialNodes, initialProviders, t, toast]);
+  }, [api, initialMetrics, initialNodes, initialProviders, t, toast]);
 
   useEffect(() => {
     if (initialNodes && initialProviders) {
       return;
     }
     return eventStream.subscribe({
+      onMetricTick: (ev) => {
+        if (mountedRef.current) {
+          setMetrics(ev.nodes);
+        }
+      },
       onNodeStatus: (ev) => {
         if (!mountedRef.current) {
-          return;
-        }
-        if (ev.action === "deleted") {
-          setNodes((prev) => prev.filter((n) => n.id !== ev.node_id));
           return;
         }
         if (ev.action === "created") {
@@ -144,25 +179,17 @@ function useNodesData(
             .catch(() => undefined);
           return;
         }
-        setNodes((prev) =>
-          prev.map((n) =>
-            n.id === ev.node_id
-              ? {
-                  ...n,
-                  name: ev.name || n.name,
-                  enabled: ev.enabled,
-                  last_seen_at: ev.last_seen_at,
-                  last_xray_version: ev.last_xray_version,
-                  last_error: ev.last_error
-                }
-              : n
-          )
-        );
+        setNodes((prev) => applyNodeStatusUpdate(prev, ev));
       }
     });
   }, [api, eventStream, initialNodes, initialProviders]);
 
-  return { nodes, providers, loading, loadNodes };
+  const metricsById = useMemo(
+    () => new Map<number, NodeSummaryMetric>(metrics.map((m) => [m.node_id, m])),
+    [metrics]
+  );
+
+  return { nodes, providers, metricsById, loading, loadNodes };
 }
 
 function useNodeModalAndActions(
@@ -283,6 +310,7 @@ export function NodesPage({
   api,
   initialNodes,
   initialProviders,
+  initialMetrics,
   initialEditingNode = null,
   initialModalOpen,
   initialDetailNode = null,
@@ -293,7 +321,7 @@ export function NodesPage({
 }: NodesPageProps) {
   const { t } = useI18n();
   useSyncWarningToast(api);
-  const data = useNodesData(api, initialNodes, initialProviders);
+  const data = useNodesData(api, initialNodes, initialProviders, initialMetrics);
   const actions = useNodeModalAndActions(api, data, initialEditingNode, initialModalOpen);
   const [pendingDeleteNode, setPendingDeleteNode] = useState<NodeDTO | null>(null);
   const [detailNodeId, setDetailNodeId] = useState<number | null>(
@@ -311,6 +339,8 @@ export function NodesPage({
       <NodesTableSection
         nodes={data.nodes}
         providers={data.providers}
+        metricsById={data.metricsById}
+        selectedNodeId={activeDetailNode?.id ?? null}
         loading={data.loading}
         busyKey={actions.busyKey}
         onRefresh={() => void data.loadNodes()}

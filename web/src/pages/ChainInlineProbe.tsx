@@ -10,9 +10,10 @@ import { AlertIcon, CloseIcon } from "../components/Icons";
 import { InlineActivityBadge } from "../components/InlineActivity";
 import { useI18n } from "../i18n";
 import { formatRtt } from "../utils/format";
+import { CHAIN_HIGH_LATENCY_MS } from "./chainsHelpers";
 
 export type InlineProbeState =
-  "idle" | "probing" | "ok" | "fail" | "skipped-wg0" | "skipped-fail";
+  "idle" | "probing" | "ok" | "degraded" | "fail" | "skipped-wg0" | "skipped-fail";
 
 function resolveHopProbeState(
   probing: boolean,
@@ -27,7 +28,10 @@ function resolveHopProbeState(
   if (probe.skipped) {
     return probe.ok ? "skipped-wg0" : "skipped-fail";
   }
-  return probe.ok ? "ok" : "fail";
+  if (!probe.ok) {
+    return "fail";
+  }
+  return probe.rtt_ms >= CHAIN_HIGH_LATENCY_MS ? "degraded" : "ok";
 }
 
 function resolveEgressProbeState(
@@ -43,7 +47,10 @@ function resolveEgressProbeState(
   if (!gatewayProbe.ok && gatewayProbe.error?.startsWith("skipped:")) {
     return "skipped-fail";
   }
-  return gatewayProbe.ok ? "ok" : "fail";
+  if (!gatewayProbe.ok) {
+    return "fail";
+  }
+  return gatewayProbe.rtt_ms >= CHAIN_HIGH_LATENCY_MS ? "degraded" : "ok";
 }
 
 function stateToDataAttr(state: InlineProbeState): string {
@@ -59,6 +66,8 @@ function stateToClass(state: InlineProbeState): string {
       return "is-probing";
     case "ok":
       return "is-ok";
+    case "degraded":
+      return "is-degraded";
     case "fail":
       return "is-fail";
     case "skipped-wg0":
@@ -77,15 +86,17 @@ function InlineEdgeSvg({ state, delayMs = 0 }: { state: InlineProbeState; delayM
 
   return (
     <svg className="wg-route-arrow-svg" viewBox="0 0 72 14" aria-hidden="true">
-      <line className="wg-route-line-base" x1="2" y1="7" x2="60" y2="7" />
-      <line className="wg-route-line" x1="2" y1="7" x2="60" y2="7" style={lineStyle} />
+      <line className="wg-route-line-base" x1="4" y1="7" x2="60" y2="7" />
+      <line className="wg-route-line" x1="4" y1="7" x2="60" y2="7" style={lineStyle} />
       {isFail ? (
         <g className="wg-route-fail-mark">
           <circle cx="31" cy="7" r="5.5" />
           <line x1="28.3" y1="4.3" x2="33.7" y2="9.7" />
           <line x1="33.7" y1="4.3" x2="28.3" y2="9.7" />
         </g>
-      ) : null}
+      ) : (
+        <circle className="wg-route-dot" cx="5" cy="7" r="2.6" />
+      )}
       <polygon className="wg-route-arrow-head" points="58,3 70,7 58,11" />
     </svg>
   );
@@ -104,6 +115,13 @@ function InlineProbeResultPill({
   if (state === "ok") {
     return (
       <span className="wg-route-status-pill is-ok wg-tabular">
+        {t("chains.probeOk", { rtt: formatRtt(rttMs ?? 0) })}
+      </span>
+    );
+  }
+  if (state === "degraded") {
+    return (
+      <span className="wg-route-status-pill is-degraded wg-tabular">
         {t("chains.probeOk", { rtt: formatRtt(rttMs ?? 0) })}
       </span>
     );
@@ -132,42 +150,57 @@ function InlineProbeResultPill({
   return null;
 }
 
+function buildEdgeTitle(
+  hopProbe: ChainHopProbeResultDTO | undefined,
+  t: ReturnType<typeof useI18n>["t"]
+): string | undefined {
+  if (!hopProbe) {
+    return undefined;
+  }
+  const parts = [
+    hopProbe.target || "",
+    hopProbe.via_gateway_name
+      ? t("chains.probeViaGateway", { name: hopProbe.via_gateway_name })
+      : "",
+    hopProbe.error || ""
+  ].filter(Boolean);
+  return parts.length > 0 ? parts.join(" · ") : undefined;
+}
+
 export function ChainInlineEdge({
   hop,
   hopIndex,
   probing,
-  hopProbe
+  hopProbe,
+  compact = false
 }: {
-  hop: ChainHopDTO;
+  hop: Pick<ChainHopDTO, "hop_order" | "transit_family">;
   hopIndex: number;
   probing: boolean;
   hopProbe?: ChainHopProbeResultDTO;
+  compact?: boolean;
 }) {
   const { t } = useI18n();
   const state = resolveHopProbeState(probing, hopProbe);
   const family = hopProbe?.transit_family ?? hop.transit_family;
-  const titleParts = [
-    hopProbe?.target ? hopProbe.target : "",
-    hopProbe?.via_gateway_name
-      ? t("chains.probeViaGateway", { name: hopProbe.via_gateway_name })
-      : "",
-    hopProbe?.error ? hopProbe.error : ""
-  ].filter(Boolean);
+  const edgeClass = `wg-route-edge ${stateToClass(state)}${compact ? " is-compact" : ""}`;
+  const viaName = !probing ? hopProbe?.via_gateway_name : undefined;
+  const targetLabel = !compact && !probing ? hopProbe?.target : undefined;
 
   return (
     <span
-      className={`wg-route-edge ${stateToClass(state)}`}
+      className={edgeClass}
       data-probe-hop={hop.hop_order}
       data-probe-state={stateToDataAttr(state)}
-      title={titleParts.length > 0 ? titleParts.join(" · ") : undefined}
+      title={buildEdgeTitle(hopProbe, t)}
     >
       <span className="wg-route-edge-meta">
         <span className={`wg-route-family-chip ${family === "auto" ? "is-auto" : ""}`.trim()}>
           {family}
         </span>
-        {!probing && hopProbe?.via_gateway_name ? (
+        {viaName ? (
           <span className="wg-route-via-chip">
-            {t("chains.probeViaGateway", { name: hopProbe.via_gateway_name })}
+            {t("chains.probeViaGateway", { name: viaName })}
           </span>
         ) : null}
         <InlineProbeResultPill
@@ -177,8 +210,8 @@ export function ChainInlineEdge({
         />
       </span>
       <InlineEdgeSvg state={state} delayMs={Math.max(0, hopIndex - 1) * 120} />
-      {!probing && hopProbe?.target ? (
-        <span className="wg-route-edge-target wg-mono">{hopProbe.target}</span>
+      {targetLabel ? (
+        <span className="wg-route-edge-target wg-mono">{targetLabel}</span>
       ) : null}
     </span>
   );
@@ -246,7 +279,7 @@ function GatewayEgressProbeContent({
           />
         ) : null}
         <span className="wg-egress-target-group">
-          <span className="wg-badge wg-badge-info">{t("chains.egressGateway")}</span>
+          <span className="wg-infra-pill is-purple">{t("chains.egressGateway")}</span>
           <span className="wg-small wg-mono">{gwName}</span>
         </span>
       </div>
@@ -287,9 +320,9 @@ export function ChainInlineEgressCell({
     );
   }
   if (chain.egress_mode === "blackhole") {
-    return <span className="wg-badge wg-badge-danger">{t("chains.egressBlackhole")}</span>;
+    return <span className="wg-infra-pill is-danger">{t("chains.egressBlackhole")}</span>;
   }
-  return <span className="wg-badge wg-badge-ok">{t("chains.egressDirect")}</span>;
+  return <span className="wg-infra-pill is-healthy">{t("chains.egressDirect")}</span>;
 }
 
 function resolveTopLevelProbeError(
@@ -330,7 +363,7 @@ export function ChainRowProbeFooter({
   return (
     <div className="wg-route-meta-footer">
       <div className="wg-kv wg-small wg-muted">
-        <span>
+        <span className="wg-mono">
           {chain.entry_port > 0
             ? t("chains.entryPortBadge", { port: chain.entry_port })
             : t("chains.entryPortDefault")}
@@ -385,5 +418,58 @@ export function ChainRowProbeFooter({
         </div>
       ) : null}
     </div>
+  );
+}
+
+export function ChainLinkLegend() {
+  const { lang } = useI18n();
+  return (
+    <footer
+      className="wg-infra-legend-bar"
+      aria-label={lang === "ru" ? "Легенда статусов линков" : "Link status legend"}
+    >
+      <span className="wg-infra-legend-title">
+        {lang === "ru" ? "Статус линка" : "Link Status"}
+      </span>
+      <span className="wg-infra-legend-item">
+        <svg className="wg-infra-legend-swatch" viewBox="0 0 28 12" aria-hidden="true">
+          <circle cx="4" cy="6" r="2.4" fill="var(--infra-healthy)" />
+          <line x1="6" y1="6" x2="21" y2="6" stroke="var(--infra-healthy)" strokeWidth="2" />
+          <polygon points="20,3 27,6 20,9" fill="var(--infra-healthy)" />
+        </svg>
+        <span>{lang === "ru" ? "Рабочий линк (<120 мс)" : "Working link (<120 ms)"}</span>
+      </span>
+      <span className="wg-infra-legend-item">
+        <svg className="wg-infra-legend-swatch" viewBox="0 0 28 12" aria-hidden="true">
+          <circle cx="4" cy="6" r="2.4" fill="var(--infra-warn)" />
+          <line x1="6" y1="6" x2="21" y2="6" stroke="var(--infra-warn)" strokeWidth="2" />
+          <polygon points="20,3 27,6 20,9" fill="var(--infra-warn)" />
+        </svg>
+        <span>{lang === "ru" ? "Высокая задержка (>120 мс)" : "High latency (>120 ms)"}</span>
+      </span>
+      <span className="wg-infra-legend-item">
+        <svg className="wg-infra-legend-swatch" viewBox="0 0 28 12" aria-hidden="true">
+          <line
+            x1="2"
+            y1="6"
+            x2="21"
+            y2="6"
+            stroke="var(--infra-danger)"
+            strokeWidth="2"
+            strokeDasharray="3 3"
+          />
+          <polygon points="20,3 27,6 20,9" fill="var(--infra-danger)" />
+        </svg>
+        <span>{lang === "ru" ? "Сбой / недоступен" : "Broken / unreachable"}</span>
+      </span>
+      <span className="wg-infra-legend-item">
+        <svg className="wg-infra-legend-swatch" viewBox="0 0 28 12" aria-hidden="true">
+          <circle cx="4" cy="6" r="2.2" fill="var(--infra-muted)" />
+          <line x1="6" y1="6" x2="21" y2="6" stroke="var(--infra-muted)" strokeWidth="1.8" />
+          <polygon points="20,3 27,6 20,9" fill="var(--infra-muted)" />
+        </svg>
+        <span>{lang === "ru" ? "Не проверен" : "Unprobed"}</span>
+      </span>
+    </footer>
   );
 }

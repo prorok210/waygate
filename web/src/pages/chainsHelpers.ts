@@ -9,11 +9,290 @@ import type {
   ChainHopTransitFamily,
   ChainPatchInput,
   ChainProbeResultDTO,
+  GatewayDTO,
   NodeDTO
 } from "../api/types";
 import type { I18nKey, TranslateFn } from "../i18n";
 
 export const MAX_CHAIN_HOPS = 16;
+export const CHAIN_HIGH_LATENCY_MS = 120;
+
+export type ChainBuilderRoute =
+  { mode: "list" } | { mode: "create" } | { mode: "edit"; chainId: number };
+
+export type ChainStatusFilter = "all" | "enabled" | "disabled" | "issues";
+export type CatalogQuickFilter = "all" | "online" | "wg0";
+
+export function parseChainsSubHash(rawHash: string): ChainBuilderRoute {
+  const cleaned = rawHash.replace(/^#\/?/, "").trim();
+  if (!cleaned) {
+    return { mode: "list" };
+  }
+  const parts = cleaned.split("/");
+  if (parts[0] !== "chains") {
+    return { mode: "list" };
+  }
+  if (parts[1] === "new") {
+    return { mode: "create" };
+  }
+  if (parts[1] && /^\d+$/.test(parts[1]) && (parts[2] === "edit" || parts[2] === undefined)) {
+    const chainId = Number(parts[1]);
+    if (Number.isSafeInteger(chainId) && chainId > 0) {
+      return { mode: "edit", chainId };
+    }
+  }
+  return { mode: "list" };
+}
+
+export function formatChainsSubHash(route: ChainBuilderRoute): string {
+  if (route.mode === "create") {
+    return "#chains/new";
+  }
+  if (route.mode === "edit") {
+    return `#chains/${route.chainId}/edit`;
+  }
+  return "#chains";
+}
+
+export function writeChainsSubHash(route: ChainBuilderRoute): void {
+  if (typeof window === "undefined" || typeof window.history?.replaceState !== "function") {
+    return;
+  }
+  const current = (window.location?.hash ?? "").trim();
+  if (current && !current.startsWith("#chains") && !current.startsWith("#/chains")) {
+    return;
+  }
+  const nextHash = formatChainsSubHash(route);
+  if (current === nextHash) {
+    return;
+  }
+  try {
+    window.history.replaceState(null, "", nextHash);
+  } catch {
+    // Ignore SecurityError under restricted History API environments.
+  }
+}
+
+export interface ChainsKpiSummary {
+  totalChains: number;
+  enabledChains: number;
+  disabledChains: number;
+  probedChains: number;
+  probedLinksOk: number;
+  probedLinksDegraded: number;
+  probedLinksFailed: number;
+  probedLinksTotal: number;
+  avgProbeRttMs: number | null;
+  boundSubscriptionsCount: number | null;
+  avgHops: number;
+}
+
+export function computeChainsKpiSummary(
+  chains: ChainDTO[],
+  probeResults: Record<number, ChainProbeResultDTO>,
+  boundSubscriptionsCount: number | null = null
+): ChainsKpiSummary {
+  let enabledChains = 0;
+  let totalHops = 0;
+  for (const chain of chains) {
+    if (chain.enabled) {
+      enabledChains += 1;
+    }
+    totalHops += chain.hops.length;
+  }
+
+  let probedChains = 0;
+  let probedLinksOk = 0;
+  let probedLinksDegraded = 0;
+  let probedLinksFailed = 0;
+  let rttSum = 0;
+  let rttCount = 0;
+
+  for (const chain of chains) {
+    const res = probeResults[chain.id];
+    if (!res) {
+      continue;
+    }
+    probedChains += 1;
+    for (const hop of res.hops) {
+      if (hop.skipped) {
+        continue;
+      }
+      if (!hop.ok) {
+        probedLinksFailed += 1;
+      } else if (hop.rtt_ms >= CHAIN_HIGH_LATENCY_MS) {
+        probedLinksDegraded += 1;
+        rttSum += hop.rtt_ms;
+        rttCount += 1;
+      } else {
+        probedLinksOk += 1;
+        if (hop.rtt_ms > 0) {
+          rttSum += hop.rtt_ms;
+          rttCount += 1;
+        }
+      }
+    }
+    if (res.gateway_probe) {
+      if (!res.gateway_probe.ok) {
+        probedLinksFailed += 1;
+      } else if (res.gateway_probe.rtt_ms >= CHAIN_HIGH_LATENCY_MS) {
+        probedLinksDegraded += 1;
+        rttSum += res.gateway_probe.rtt_ms;
+        rttCount += 1;
+      } else {
+        probedLinksOk += 1;
+        if (res.gateway_probe.rtt_ms > 0) {
+          rttSum += res.gateway_probe.rtt_ms;
+          rttCount += 1;
+        }
+      }
+    }
+  }
+
+  const probedLinksTotal = probedLinksOk + probedLinksDegraded + probedLinksFailed;
+  return {
+    totalChains: chains.length,
+    enabledChains,
+    disabledChains: chains.length - enabledChains,
+    probedChains,
+    probedLinksOk,
+    probedLinksDegraded,
+    probedLinksFailed,
+    probedLinksTotal,
+    avgProbeRttMs: rttCount > 0 ? Math.round(rttSum / rttCount) : null,
+    boundSubscriptionsCount,
+    avgHops: chains.length > 0 ? Math.round((totalHops / chains.length) * 10) / 10 : 0
+  };
+}
+
+export function chainHasProbeIssue(probe?: ChainProbeResultDTO): boolean {
+  if (!probe) {
+    return false;
+  }
+  if (!probe.ok) {
+    return true;
+  }
+  if (probe.hops.some((h) => !h.skipped && h.ok && h.rtt_ms >= CHAIN_HIGH_LATENCY_MS)) {
+    return true;
+  }
+  return Boolean(
+    probe.gateway_probe &&
+    probe.gateway_probe.ok &&
+    probe.gateway_probe.rtt_ms >= CHAIN_HIGH_LATENCY_MS
+  );
+}
+
+export function countChainsByStatus(
+  chains: ChainDTO[],
+  probeResults: Record<number, ChainProbeResultDTO>
+): Record<ChainStatusFilter, number> {
+  const counts: Record<ChainStatusFilter, number> = {
+    all: chains.length,
+    enabled: 0,
+    disabled: 0,
+    issues: 0
+  };
+  for (const chain of chains) {
+    if (chain.enabled) {
+      counts.enabled += 1;
+    } else {
+      counts.disabled += 1;
+    }
+    if (chainHasProbeIssue(probeResults[chain.id])) {
+      counts.issues += 1;
+    }
+  }
+  return counts;
+}
+
+export function filterChainsList(
+  chains: ChainDTO[],
+  gateways: GatewayDTO[],
+  probeResults: Record<number, ChainProbeResultDTO>,
+  query: string,
+  status: ChainStatusFilter
+): ChainDTO[] {
+  const gwById = new Map(gateways.map((g) => [g.id, g.name.toLowerCase()]));
+  const needle = query.trim().toLowerCase();
+
+  return chains.filter((chain) => {
+    if (status === "enabled" && !chain.enabled) {
+      return false;
+    }
+    if (status === "disabled" && chain.enabled) {
+      return false;
+    }
+    if (status === "issues" && !chainHasProbeIssue(probeResults[chain.id])) {
+      return false;
+    }
+    if (!needle) {
+      return true;
+    }
+    const egressGw = chain.gateway_id ? (gwById.get(chain.gateway_id) ?? "") : "";
+    const hopNames = chain.hops
+      .map((h) => `${h.node_name} ${h.gateway_name} ${h.transit_family}`)
+      .join(" ");
+    const haystack = [chain.name, chain.label, chain.egress_mode, egressGw, hopNames]
+      .join(" ")
+      .toLowerCase();
+    return haystack.includes(needle);
+  });
+}
+
+export function filterCatalogNodes(
+  nodes: NodeDTO[],
+  query: string,
+  quickFilter: CatalogQuickFilter
+): NodeDTO[] {
+  const needle = query.trim().toLowerCase();
+  return nodes.filter((node) => {
+    if (quickFilter === "online" && (!node.enabled || Boolean(node.last_error.trim()))) {
+      return false;
+    }
+    if (quickFilter === "wg0" && !node.wg_ip.trim()) {
+      return false;
+    }
+    if (!needle) {
+      return true;
+    }
+    const haystack = [
+      node.name,
+      node.public_ipv4,
+      node.public_ipv6,
+      node.wg_ip,
+      node.public_domain,
+      node.client_transport,
+      node.host_label_base
+    ]
+      .join(" ")
+      .toLowerCase();
+    return haystack.includes(needle);
+  });
+}
+
+export function filterCatalogGateways(
+  gateways: GatewayDTO[],
+  query: string,
+  quickFilter: CatalogQuickFilter
+): GatewayDTO[] {
+  const needle = query.trim().toLowerCase();
+  return gateways.filter((gw) => {
+    if (quickFilter === "online" && gw.last_probe_ok !== true) {
+      return false;
+    }
+    if (quickFilter === "wg0" && gw.protocol !== "wireguard") {
+      return false;
+    }
+    if (!needle) {
+      return true;
+    }
+    const host = typeof gw.summary?.host === "string" ? gw.summary.host : "";
+    const haystack = [gw.name, gw.protocol, host, gw.last_probe_egress_ip]
+      .join(" ")
+      .toLowerCase();
+    return haystack.includes(needle);
+  });
+}
 
 export interface ChainHopFormItem {
   uid?: string;
@@ -204,7 +483,10 @@ export function getHopPillProbeClass(
   if (hopProbe.skipped) {
     return "is-skipped";
   }
-  return hopProbe.ok ? "is-ok" : "is-fail";
+  if (!hopProbe.ok) {
+    return "is-fail";
+  }
+  return hopProbe.rtt_ms >= CHAIN_HIGH_LATENCY_MS ? "is-degraded" : "is-ok";
 }
 
 export function getUsedNodeIds(hops: ChainHopFormItem[]): Set<string> {

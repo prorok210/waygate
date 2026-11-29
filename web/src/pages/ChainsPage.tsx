@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
+import "../styles-infra.css";
 import type { WaygateApiClient } from "../api/client";
 import type { ChainDTO, ChainProbeResultDTO, GatewayDTO, NodeDTO } from "../api/types";
 import { ConfirmModal } from "../components/ConfirmModal";
@@ -10,10 +11,13 @@ import {
   buildChainPatchPayload,
   chainToFormState,
   emptyChainForm,
+  parseChainsSubHash,
   validateChainForm,
+  writeChainsSubHash,
+  type ChainBuilderRoute,
   type ChainFormState
 } from "./chainsHelpers";
-import { ChainFormModal, ChainsTableSection } from "./ChainsSections";
+import { ChainRouteBuilderView, ChainsTableSection } from "./ChainsSections";
 
 interface ChainsPageProps {
   api: WaygateApiClient;
@@ -36,20 +40,36 @@ function useChainsData(
   const [chains, setChains] = useState<ChainDTO[]>(initialChains ?? []);
   const [nodes, setNodes] = useState<NodeDTO[]>(initialNodes ?? []);
   const [gateways, setGateways] = useState<GatewayDTO[]>(initialGateways ?? []);
+  const [boundSubscriptionsCount, setBoundSubscriptionsCount] = useState<number | null>(null);
   const [loading, setLoading] = useState(!initialChains);
 
   const loadAll = useCallback(async () => {
     setLoading(true);
     toast.dismiss("chains-load");
     try {
-      const [chainsRes, nodesRes, gwRes] = await Promise.all([
+      const [chainsRes, nodesRes, gwRes, subsRes] = await Promise.allSettled([
         api.listChains(),
         api.listNodes(),
-        api.listGateways()
+        api.listGateways(),
+        api.listSubscriptions()
       ]);
-      setChains(chainsRes.items);
-      setNodes(nodesRes.items);
-      setGateways(gwRes.items);
+      if (chainsRes.status !== "fulfilled") {
+        throw chainsRes.reason;
+      }
+      if (nodesRes.status !== "fulfilled") {
+        throw nodesRes.reason;
+      }
+      if (gwRes.status !== "fulfilled") {
+        throw gwRes.reason;
+      }
+      setChains(chainsRes.value.items);
+      setNodes(nodesRes.value.items);
+      setGateways(gwRes.value.items);
+      if (subsRes.status === "fulfilled") {
+        setBoundSubscriptionsCount(
+          subsRes.value.items.filter((sub) => sub.chain_ids.length > 0).length
+        );
+      }
     } catch (err) {
       toast.error(err instanceof Error ? err.message : t("chains.loadError"), {
         id: "chains-load"
@@ -66,17 +86,33 @@ function useChainsData(
     let cancelled = false;
     void (async () => {
       try {
-        const [chainsRes, nodesRes, gwRes] = await Promise.all([
+        const [chainsRes, nodesRes, gwRes, subsRes] = await Promise.allSettled([
           initialChains ? Promise.resolve({ items: initialChains }) : api.listChains(),
           initialNodes ? Promise.resolve({ items: initialNodes }) : api.listNodes(),
-          initialGateways ? Promise.resolve({ items: initialGateways }) : api.listGateways()
+          initialGateways ? Promise.resolve({ items: initialGateways }) : api.listGateways(),
+          api.listSubscriptions()
         ]);
-        if (!cancelled) {
-          setChains(chainsRes.items);
-          setNodes(nodesRes.items);
-          setGateways(gwRes.items);
-          toast.dismiss("chains-load");
+        if (cancelled) {
+          return;
         }
+        if (chainsRes.status !== "fulfilled") {
+          throw chainsRes.reason;
+        }
+        if (nodesRes.status !== "fulfilled") {
+          throw nodesRes.reason;
+        }
+        if (gwRes.status !== "fulfilled") {
+          throw gwRes.reason;
+        }
+        setChains(chainsRes.value.items);
+        setNodes(nodesRes.value.items);
+        setGateways(gwRes.value.items);
+        if (subsRes.status === "fulfilled") {
+          setBoundSubscriptionsCount(
+            subsRes.value.items.filter((sub) => sub.chain_ids.length > 0).length
+          );
+        }
+        toast.dismiss("chains-load");
       } catch (err) {
         if (!cancelled) {
           toast.error(err instanceof Error ? err.message : t("chains.loadError"), {
@@ -94,31 +130,37 @@ function useChainsData(
     };
   }, [api, initialChains, initialGateways, initialNodes, t, toast]);
 
-  return { chains, nodes, gateways, loading, loadAll };
+  return { chains, nodes, gateways, boundSubscriptionsCount, loading, loadAll };
 }
 
-function useChainsActions(
-  api: WaygateApiClient,
-  data: ReturnType<typeof useChainsData>,
+function resolveInitialBuilderRoute(
   initialModalOpen: boolean,
-  initialEditingChain: ChainDTO | null,
+  initialEditingChain: ChainDTO | null
+): ChainBuilderRoute {
+  if (initialEditingChain) {
+    return { mode: "edit", chainId: initialEditingChain.id };
+  }
+  if (initialModalOpen) {
+    return { mode: "create" };
+  }
+  if (typeof window !== "undefined") {
+    return parseChainsSubHash(window.location?.hash ?? "");
+  }
+  return { mode: "list" };
+}
+
+function useChainsProbeState(
+  api: WaygateApiClient,
+  chains: ChainDTO[],
   initialProbeResult: ChainProbeResultDTO | null
 ) {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const toast = useToast();
-  const [busyKey, setBusyKey] = useState<string | null>(null);
+  const [probingAll, setProbingAll] = useState(false);
   const [probingIds, setProbingIds] = useState<ReadonlySet<number>>(() => new Set());
   const [probeResults, setProbeResults] = useState<Record<number, ChainProbeResultDTO>>(() =>
     initialProbeResult ? { [initialProbeResult.chain_id]: initialProbeResult } : {}
   );
-  const [modalOpen, setModalOpen] = useState(initialModalOpen || initialEditingChain !== null);
-  const [editingOriginalChain, setEditingOriginalChain] = useState<ChainDTO | null>(
-    initialEditingChain
-  );
-  const [form, setForm] = useState<ChainFormState>(
-    initialEditingChain ? chainToFormState(initialEditingChain) : emptyChainForm()
-  );
-  const [modalError, setModalError] = useState<string | null>(null);
 
   const clearProbeResult = useCallback((chainId: number) => {
     setProbeResults((prev) => {
@@ -131,65 +173,209 @@ function useChainsActions(
     });
   }, []);
 
+  const handleProbe = useCallback(
+    async (chain: ChainDTO, silent = false): Promise<ChainProbeResultDTO | null> => {
+      setProbingIds((prev) => {
+        const next = new Set(prev);
+        next.add(chain.id);
+        return next;
+      });
+      try {
+        const res = await api.probeChain(chain.id);
+        setProbeResults((prev) => ({ ...prev, [chain.id]: res }));
+        if (!silent) {
+          if (res.ok) {
+            toast.success(t("chains.probeSuccessNotice", { name: chain.name }));
+          } else {
+            toast.warning(
+              t("chains.probeFailNotice", { name: chain.name, error: res.error || "failed" })
+            );
+          }
+        }
+        return res;
+      } catch (err) {
+        if (!silent) {
+          toast.error(err instanceof Error ? err.message : t("chains.probeError"));
+        }
+        return null;
+      } finally {
+        setProbingIds((prev) => {
+          if (!prev.has(chain.id)) {
+            return prev;
+          }
+          const next = new Set(prev);
+          next.delete(chain.id);
+          return next;
+        });
+      }
+    },
+    [api, t, toast]
+  );
+
+  const handleProbeAll = useCallback(async () => {
+    if (chains.length === 0 || probingAll) {
+      return;
+    }
+    const enabled = chains.filter((c) => c.enabled);
+    const targets = enabled.length > 0 ? enabled : chains;
+    setProbingAll(true);
+    try {
+      const results = await Promise.all(targets.map((chain) => handleProbe(chain, true)));
+      const passed = results.filter((r) => r?.ok).length;
+      if (passed === targets.length) {
+        toast.success(
+          lang === "ru"
+            ? `Проверено цепочек: ${passed}/${targets.length} без ошибок.`
+            : `Probed ${passed}/${targets.length} chains cleanly.`
+        );
+      } else {
+        toast.warning(
+          lang === "ru"
+            ? `Проба завершена: ${passed}/${targets.length} успешно.`
+            : `Probe completed: ${passed}/${targets.length} passed.`
+        );
+      }
+    } finally {
+      setProbingAll(false);
+    }
+  }, [chains, handleProbe, lang, probingAll, toast]);
+
+  return {
+    probingAll,
+    probingIds,
+    probeResults,
+    clearProbeResult,
+    handleProbe,
+    handleProbeAll
+  };
+}
+
+function useChainsBuilderRoute(
+  chains: ChainDTO[],
+  initialModalOpen: boolean,
+  initialEditingChain: ChainDTO | null
+) {
+  const [route, setRoute] = useState<ChainBuilderRoute>(() =>
+    resolveInitialBuilderRoute(initialModalOpen, initialEditingChain)
+  );
+  const [editingOriginalChain, setEditingOriginalChain] = useState<ChainDTO | null>(
+    initialEditingChain
+  );
+  const [formState, setFormState] = useState<ChainFormState>(() =>
+    initialEditingChain ? chainToFormState(initialEditingChain) : emptyChainForm()
+  );
+  const [modalError, setModalError] = useState<string | null>(null);
+
+  const openList = useCallback(() => {
+    setModalError(null);
+    setRoute({ mode: "list" });
+    writeChainsSubHash({ mode: "list" });
+  }, []);
+
+  const openCreate = useCallback(() => {
+    setEditingOriginalChain(null);
+    setFormState(emptyChainForm());
+    setModalError(null);
+    setRoute({ mode: "create" });
+    writeChainsSubHash({ mode: "create" });
+  }, []);
+
+  const openEdit = useCallback((chain: ChainDTO) => {
+    setEditingOriginalChain(chain);
+    setFormState(chainToFormState(chain));
+    setModalError(null);
+    setRoute({ mode: "edit", chainId: chain.id });
+    writeChainsSubHash({ mode: "edit", chainId: chain.id });
+  }, []);
+
+  useEffect(() => {
+    if (typeof window === "undefined") {
+      return;
+    }
+    const onHashChange = () => {
+      const next = parseChainsSubHash(window.location?.hash ?? "");
+      setModalError(null);
+      if (next.mode === "create") {
+        setEditingOriginalChain(null);
+        setFormState(emptyChainForm());
+      } else if (next.mode === "edit") {
+        const found = chains.find((c) => c.id === next.chainId) ?? null;
+        setEditingOriginalChain(found);
+        if (found) {
+          setFormState(chainToFormState(found));
+        }
+      }
+      setRoute(next);
+    };
+    window.addEventListener("hashchange", onHashChange);
+    return () => window.removeEventListener("hashchange", onHashChange);
+  }, [chains]);
+
+  // Pure derived hydration for deep-linked #chains/<id>/edit when chains finish loading.
+  const deepLinkedChain =
+    route.mode === "edit" && formState.id !== route.chainId
+      ? (chains.find((c) => c.id === route.chainId) ?? null)
+      : null;
+  const form = deepLinkedChain ? chainToFormState(deepLinkedChain) : formState;
+  const resolvedOriginalChain = deepLinkedChain ?? editingOriginalChain;
+
+  return {
+    route,
+    form,
+    setForm: setFormState,
+    editingOriginalChain: resolvedOriginalChain,
+    modalError,
+    setModalError,
+    openList,
+    openCreate,
+    openEdit
+  };
+}
+
+function useChainsActions(
+  api: WaygateApiClient,
+  data: ReturnType<typeof useChainsData>,
+  initialModalOpen: boolean,
+  initialEditingChain: ChainDTO | null,
+  initialProbeResult: ChainProbeResultDTO | null
+) {
+  const { t } = useI18n();
+  const toast = useToast();
+  const [busyKey, setBusyKey] = useState<string | null>(null);
+  const probe = useChainsProbeState(api, data.chains, initialProbeResult);
+  const builder = useChainsBuilderRoute(data.chains, initialModalOpen, initialEditingChain);
+
   async function handleSave(event: FormEvent) {
     event.preventDefault();
-    setModalError(null);
-    const validationErr = validateChainForm(form, t);
+    builder.setModalError(null);
+    const validationErr = validateChainForm(builder.form, t);
     if (validationErr) {
-      setModalError(validationErr);
+      builder.setModalError(validationErr);
       return;
     }
     setBusyKey("save-chain");
     try {
-      if (form.id === null) {
-        const created = await api.createChain(buildChainCreatePayload(form));
+      if (builder.form.id === null) {
+        const created = await api.createChain(buildChainCreatePayload(builder.form));
         toast.success(t("chains.createSuccess", { name: created.name }));
       } else {
         const previousChain =
-          editingOriginalChain ?? data.chains.find((c) => c.id === form.id) ?? null;
+          builder.editingOriginalChain ??
+          data.chains.find((c) => c.id === builder.form.id) ??
+          null;
         const updated = await api.updateChain(
-          form.id,
-          buildChainPatchPayload(form, previousChain)
+          builder.form.id,
+          buildChainPatchPayload(builder.form, previousChain)
         );
-        clearProbeResult(form.id);
+        probe.clearProbeResult(builder.form.id);
         toast.success(t("chains.updateSuccess", { name: updated.name }));
       }
-      setModalOpen(false);
+      builder.openList();
       await data.loadAll();
     } catch (err) {
-      setModalError(err instanceof Error ? err.message : t("chains.saveError"));
+      builder.setModalError(err instanceof Error ? err.message : t("chains.saveError"));
     } finally {
       setBusyKey(null);
-    }
-  }
-
-  async function handleProbe(chain: ChainDTO) {
-    setProbingIds((prev) => {
-      const next = new Set(prev);
-      next.add(chain.id);
-      return next;
-    });
-    try {
-      const res = await api.probeChain(chain.id);
-      setProbeResults((prev) => ({ ...prev, [chain.id]: res }));
-      if (res.ok) {
-        toast.success(t("chains.probeSuccessNotice", { name: chain.name }));
-      } else {
-        toast.warning(
-          t("chains.probeFailNotice", { name: chain.name, error: res.error || "failed" })
-        );
-      }
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : t("chains.probeError"));
-    } finally {
-      setProbingIds((prev) => {
-        if (!prev.has(chain.id)) {
-          return prev;
-        }
-        const next = new Set(prev);
-        next.delete(chain.id);
-        return next;
-      });
     }
   }
 
@@ -197,7 +383,7 @@ function useChainsActions(
     setBusyKey(`del-${chain.id}`);
     try {
       await api.deleteChain(chain.id);
-      clearProbeResult(chain.id);
+      probe.clearProbeResult(chain.id);
       toast.success(t("chains.deleteSuccess", { name: chain.name }));
       await data.loadAll();
     } catch (err) {
@@ -209,18 +395,9 @@ function useChainsActions(
 
   return {
     busyKey,
-    probingIds,
-    probeResults,
-    clearProbeResult,
-    modalOpen,
-    setModalOpen,
-    setEditingOriginalChain,
-    form,
-    setForm,
-    modalError,
-    setModalError,
+    ...probe,
+    ...builder,
     handleSave,
-    handleProbe,
     handleDelete
   };
 }
@@ -245,47 +422,49 @@ export function ChainsPage({
   );
   const [pendingDeleteChain, setPendingDeleteChain] = useState<ChainDTO | null>(null);
 
+  const isBuilderOpen = act.route.mode === "create" || act.route.mode === "edit";
+  const activeChainForProbe =
+    act.form.id !== null
+      ? (data.chains.find((c) => c.id === act.form.id) ?? act.editingOriginalChain)
+      : null;
+
   return (
     <>
-      <ChainsTableSection
-        chains={data.chains}
-        gateways={data.gateways}
-        loading={data.loading}
-        busyKey={act.busyKey}
-        probingIds={act.probingIds}
-        probeResults={act.probeResults}
-        onRefresh={() => void data.loadAll()}
-        onCreate={() => {
-          act.setEditingOriginalChain(null);
-          act.setForm(emptyChainForm());
-          act.setModalError(null);
-          act.setModalOpen(true);
-        }}
-        onProbe={(chain) => void act.handleProbe(chain)}
-        onClearProbe={act.clearProbeResult}
-        onEdit={(chain) => {
-          act.setEditingOriginalChain(chain);
-          act.setForm(chainToFormState(chain));
-          act.setModalError(null);
-          act.setModalOpen(true);
-        }}
-        onDelete={setPendingDeleteChain}
-      />
-
-      <ChainFormModal
-        open={act.modalOpen}
-        form={act.form}
-        nodes={data.nodes}
-        gateways={data.gateways}
-        saving={act.busyKey === "save-chain"}
-        modalError={act.modalError}
-        onChange={act.setForm}
-        onClose={() => {
-          act.setModalError(null);
-          act.setModalOpen(false);
-        }}
-        onSubmit={(event) => void act.handleSave(event)}
-      />
+      {isBuilderOpen ? (
+        <ChainRouteBuilderView
+          form={act.form}
+          nodes={data.nodes}
+          gateways={data.gateways}
+          saving={act.busyKey === "save-chain"}
+          probing={act.form.id !== null && act.probingIds.has(act.form.id)}
+          probeResult={act.form.id !== null ? act.probeResults[act.form.id] : undefined}
+          modalError={act.modalError}
+          onChange={act.setForm}
+          onRunProbe={
+            activeChainForProbe ? () => void act.handleProbe(activeChainForProbe) : undefined
+          }
+          onClose={act.openList}
+          onSubmit={(event) => void act.handleSave(event)}
+        />
+      ) : (
+        <ChainsTableSection
+          chains={data.chains}
+          gateways={data.gateways}
+          boundSubscriptionsCount={data.boundSubscriptionsCount}
+          loading={data.loading}
+          busyKey={act.busyKey}
+          probingAll={act.probingAll}
+          probingIds={act.probingIds}
+          probeResults={act.probeResults}
+          onRefresh={() => void data.loadAll()}
+          onProbeAll={() => void act.handleProbeAll()}
+          onCreate={act.openCreate}
+          onProbe={(chain) => void act.handleProbe(chain)}
+          onClearProbe={act.clearProbeResult}
+          onEdit={act.openEdit}
+          onDelete={setPendingDeleteChain}
+        />
+      )}
 
       <ConfirmModal
         open={pendingDeleteChain !== null}

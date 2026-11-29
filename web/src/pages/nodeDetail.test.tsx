@@ -4,18 +4,37 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { ApiError, WaygateApiClient } from "../api/client";
 import type {
+  ChainDTO,
+  ChainProbeResultDTO,
+  GatewayDTO,
   MetricsTimeseriesDTO,
   NodeDTO,
   NodeDetailDTO,
   NodeHostInfoDTO,
-  NodeRotateIPResponse
+  NodeRotateIPResponse,
+  NodeSummaryMetric
 } from "../api/types";
 import { ToastProvider } from "../components/ToastProvider";
 import { ToastContext, type ToastApi } from "../components/toastContext";
 import { I18nProvider, translate, type TranslateFn } from "../i18n";
+import { ChainsPage } from "./ChainsPage";
+import {
+  computeChainsKpiSummary,
+  countChainsByStatus,
+  filterCatalogGateways,
+  filterCatalogNodes,
+  filterChainsList,
+  formatChainsSubHash,
+  parseChainsSubHash
+} from "./chainsHelpers";
 import { NodeDetailModal } from "./NodeDetailModal";
 import { NodeHostInfoSection } from "./NodeDetailSections";
 import { NodesPage } from "./NodesPage";
+import {
+  countNodesByStatus,
+  filterNodesList,
+  resolveNodeHealthState
+} from "./nodesAuditHelpers";
 import { useNodeDetailData } from "./useNodeDetailData";
 import {
   buildNodeDetailChartSeries,
@@ -26,7 +45,8 @@ import {
   formatRotationStep,
   formatUptime,
   handleClickableRowKeyDown,
-  resolveCertBadge
+  resolveCertBadge,
+  resolveFailClosedStatus
 } from "./nodeDetailHelpers";
 
 const stubApi = new WaygateApiClient({
@@ -802,5 +822,260 @@ describe("NodeDetailModal & helpers", () => {
     act(() => {
       root.unmount();
     });
+  });
+
+  it("renders de-cluttered Nodes table with CPU/RAM meters, overflow menu, filters, and Right Slide-Over Inspector Drawer", () => {
+    const degradedNode: NodeDTO = {
+      ...SAMPLE_NODE,
+      id: 2,
+      name: "relay-degraded",
+      last_error: "dial tcp 10.250.0.3:9223: timeout"
+    };
+    const disabledNode: NodeDTO = {
+      ...SAMPLE_NODE,
+      id: 3,
+      name: "exit-disabled",
+      enabled: false,
+      wg_ip: ""
+    };
+    const metricOnline: NodeSummaryMetric = {
+      node_id: 1,
+      name: "edge-eu-1",
+      enabled: true,
+      xray_up: true,
+      active_users: 7,
+      cpu_pct: 28.4,
+      mem_used_bytes: 1536 * 1024 * 1024,
+      mem_total_bytes: 4096 * 1024 * 1024,
+      net_rx_bps: 204800,
+      net_tx_bps: 409600,
+      disk_used_pct: 35,
+      load1: 0.4,
+      last_seen_at: "2026-05-01T12:00:00Z",
+      last_xray_version: "25.3.6",
+      last_error: ""
+    };
+    const metricsMap = new Map<number, NodeSummaryMetric>([[1, metricOnline]]);
+
+    expect(resolveNodeHealthState(SAMPLE_NODE, metricOnline)).toBe("online");
+    expect(resolveNodeHealthState(degradedNode, null)).toBe("degraded");
+    expect(resolveNodeHealthState(disabledNode, null)).toBe("disabled");
+    expect(countNodesByStatus([SAMPLE_NODE, degradedNode, disabledNode], metricsMap)).toEqual({
+      all: 3,
+      online: 1,
+      degraded: 1,
+      disabled: 1
+    });
+    expect(
+      filterNodesList(
+        [SAMPLE_NODE, degradedNode, disabledNode],
+        [],
+        metricsMap,
+        "edge",
+        "online"
+      ).map((n) => n.id)
+    ).toEqual([1]);
+
+    expect(resolveFailClosedStatus(SAMPLE_NODE, SAMPLE_DETAIL_CAPABLE, "en").tone).toBe(
+      "healthy"
+    );
+    expect(resolveFailClosedStatus(degradedNode, null, "en").tone).toBe("danger");
+
+    const html = renderToStaticMarkup(
+      <I18nProvider initialLang="en">
+        <ToastProvider>
+          <NodesPage
+            api={stubApi}
+            initialNodes={[SAMPLE_NODE, degradedNode, disabledNode]}
+            initialMetrics={[metricOnline]}
+            initialDetailNode={SAMPLE_NODE}
+            initialDetailData={SAMPLE_DETAIL_CAPABLE}
+            initialHostInfo={SAMPLE_HOSTINFO}
+            initialDetailTimeseries={SAMPLE_TIMESERIES}
+          />
+        </ToastProvider>
+      </I18nProvider>
+    );
+
+    expect(html).toContain('id="wg-nodes-search"');
+    expect(html).toContain("Endpoint &amp; IP");
+    expect(html).toContain("CPU / RAM");
+    expect(html).toContain('aria-haspopup="menu"');
+    expect(html).toContain("28%");
+    expect(html).toContain("38%");
+    expect(html).toContain("wg-drawer-backdrop");
+    expect(html).toContain("wg-infra-drawer wg-drawer-panel wg-modal-xl");
+    expect(html).toContain("Throughput");
+    expect(html).toContain("Network &amp; REALITY Config");
+    expect(html).toContain("Fail-closed valid");
+  });
+
+  it("renders clean Chains catalog with KPIs, latency-graded arrows, legend, and dedicated full-page Route Builder", () => {
+    const sampleGw: GatewayDTO = {
+      id: 7,
+      name: "nl-socks-gw",
+      protocol: "socks",
+      summary: { host: "198.51.100.77", port: 1080 },
+      last_probe_ok: true,
+      last_probe_rtt_ms: 42,
+      last_probe_egress_ip: "198.51.100.77",
+      last_probe_at: "2026-05-01T12:00:00Z",
+      last_probe_error: "",
+      created_at: "2026-04-01T00:00:00Z",
+      updated_at: "2026-05-01T12:00:00Z"
+    };
+    const secondNode: NodeDTO = {
+      ...SAMPLE_NODE,
+      id: 2,
+      name: "exit-nl-2",
+      public_ipv4: "203.0.113.20",
+      wg_ip: ""
+    };
+    const sampleChain: ChainDTO = {
+      id: 10,
+      name: "eu-to-nl",
+      label: "EU -> NL",
+      entry_port: 10443,
+      egress_mode: "gateway",
+      gateway_id: 7,
+      enabled: true,
+      hops: [
+        {
+          id: 1,
+          hop_order: 0,
+          kind: "node",
+          node_id: 1,
+          node_name: "edge-eu-1",
+          gateway_id: null,
+          gateway_name: "",
+          transit_family: "ipv4",
+          transit_uuid: ""
+        },
+        {
+          id: 2,
+          hop_order: 1,
+          kind: "node",
+          node_id: 2,
+          node_name: "exit-nl-2",
+          gateway_id: null,
+          gateway_name: "",
+          transit_family: "ipv4",
+          transit_uuid: "11111111-2222-4333-8444-555555555555"
+        }
+      ],
+      created_at: "2026-04-01T00:00:00Z",
+      updated_at: "2026-05-01T12:00:00Z"
+    };
+
+    const slowProbe: ChainProbeResultDTO = {
+      chain_id: 10,
+      ok: true,
+      hops: [
+        {
+          hop_order: 1,
+          from_kind: "node",
+          to_kind: "node",
+          from_node_id: 1,
+          from_gateway_id: null,
+          from_node_name: "edge-eu-1",
+          from_gateway_name: null,
+          to_node_id: 2,
+          to_gateway_id: null,
+          to_node_name: "exit-nl-2",
+          to_gateway_name: null,
+          transit_family: "ipv4",
+          target: "203.0.113.20:8444",
+          ok: true,
+          rtt_ms: 165
+        }
+      ],
+      gateway_probe: {
+        ok: true,
+        rtt_ms: 35,
+        egress_ip: "198.51.100.77",
+        error: ""
+      }
+    };
+
+    // Sub-hash and catalog/list helper verification
+    expect(parseChainsSubHash("#chains/new")).toEqual({ mode: "create" });
+    expect(parseChainsSubHash("#chains/42/edit")).toEqual({ mode: "edit", chainId: 42 });
+    expect(parseChainsSubHash("#chains")).toEqual({ mode: "list" });
+    expect(formatChainsSubHash({ mode: "edit", chainId: 42 })).toBe("#chains/42/edit");
+    expect(formatChainsSubHash({ mode: "create" })).toBe("#chains/new");
+
+    const kpi = computeChainsKpiSummary([sampleChain], { 10: slowProbe }, 4);
+    expect(kpi.totalChains).toBe(1);
+    expect(kpi.probedLinksOk).toBe(1);
+    expect(kpi.probedLinksDegraded).toBe(1);
+    expect(kpi.probedLinksTotal).toBe(2);
+    expect(kpi.avgProbeRttMs).toBe(100);
+    expect(kpi.boundSubscriptionsCount).toBe(4);
+    expect(countChainsByStatus([sampleChain], { 10: slowProbe })).toEqual({
+      all: 1,
+      enabled: 1,
+      disabled: 0,
+      issues: 1
+    });
+    expect(
+      filterChainsList([sampleChain], [sampleGw], { 10: slowProbe }, "exit-nl", "issues")
+    ).toHaveLength(1);
+    expect(filterCatalogNodes([SAMPLE_NODE, secondNode], "", "wg0").map((n) => n.id)).toEqual([
+      1
+    ]);
+    expect(filterCatalogGateways([sampleGw], "socks", "online").map((g) => g.id)).toEqual([7]);
+
+    // 1. Catalog list mode MUST NOT render Route Builder inline
+    const listHtml = renderToStaticMarkup(
+      <I18nProvider initialLang="en">
+        <ToastProvider>
+          <ChainsPage
+            api={stubApi}
+            initialChains={[sampleChain]}
+            initialNodes={[SAMPLE_NODE, secondNode]}
+            initialGateways={[sampleGw]}
+            initialProbeResult={slowProbe}
+          />
+        </ToastProvider>
+      </I18nProvider>
+    );
+    expect(listHtml).toContain("Total Chains");
+    expect(listHtml).toContain("Link Health");
+    expect(listHtml).toContain("Avg Probe RTT");
+    expect(listHtml).toContain('id="wg-chains-probe-all"');
+    expect(listHtml).toContain("wg-route-edge is-degraded");
+    expect(listHtml).toContain("wg-chain-hop-pill is-node is-degraded");
+    expect(listHtml).toContain("Working link (&lt;120 ms)");
+    expect(listHtml).toContain("High latency (&gt;120 ms)");
+    expect(listHtml).toContain("Broken / unreachable");
+    expect(listHtml).not.toContain("wg-infra-builder");
+    expect(listHtml).not.toContain('id="wg-chain-catalog-search"');
+
+    // 2. Dedicated Full-Page Route Builder mode renders full-page workspace WITHOUT Chains catalog table
+    const builderHtml = renderToStaticMarkup(
+      <I18nProvider initialLang="en">
+        <ToastProvider>
+          <ChainsPage
+            api={stubApi}
+            initialChains={[sampleChain]}
+            initialNodes={[SAMPLE_NODE, secondNode]}
+            initialGateways={[sampleGw]}
+            initialEditingChain={sampleChain}
+            initialProbeResult={slowProbe}
+          />
+        </ToastProvider>
+      </I18nProvider>
+    );
+    expect(builderHtml).toContain("wg-infra-builder");
+    expect(builderHtml).toContain("Route Builder");
+    expect(builderHtml).toContain("Resource Catalog");
+    expect(builderHtml).toContain("Nodes (2)");
+    expect(builderHtml).toContain("Gateways (1)");
+    expect(builderHtml).toContain("Showing 2 of 2 · Drag or click +");
+    expect(builderHtml).toContain("Hop-by-Hop Probe Diagnostics");
+    expect(builderHtml).toContain("Exit IP: 198.51.100.77");
+    expect(builderHtml).toContain("165 ms");
+    expect(builderHtml).toContain("Save &amp; Sync");
+    expect(builderHtml).not.toContain('id="wg-chains-probe-all"');
   });
 });

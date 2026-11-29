@@ -1,5 +1,6 @@
 import { ApiError } from "../api/client";
 import type {
+  MetricsTimeseriesDTO,
   NodeBoundProviderDTO,
   NodeDTO,
   NodeDetailDTO,
@@ -12,7 +13,7 @@ import type {
 } from "../api/types";
 import type { ChartSeries } from "../components/TimeSeriesChart";
 import type { SelectOption } from "../components/Select";
-import type { I18nKey, TranslateFn } from "../i18n";
+import type { I18nKey, Lang, TranslateFn } from "../i18n";
 
 const ROTATION_STEP_KEYS: Record<string, I18nKey> = {
   poweroff: "nodes.rotationSteps.poweroff",
@@ -286,4 +287,84 @@ export function formatInterfaceAddresses(
 ): string {
   const addrs = [...(iface.ipv4 ?? []), ...(iface.ipv6 ?? [])];
   return addrs.length > 0 ? addrs.join(", ") : "—";
+}
+
+export interface LiveTelemetrySnapshot {
+  cpuPct: number | null;
+  ramPct: number | null;
+  ramUsedBytes: number | null;
+  ramTotalBytes: number | null;
+  netRxBps: number | null;
+  netTxBps: number | null;
+}
+
+export function resolveLiveTelemetrySnapshot(
+  hostInfo: NodeHostInfoDTO | null,
+  detail: NodeDetailDTO | null,
+  timeseries: MetricsTimeseriesDTO | null
+): LiveTelemetrySnapshot {
+  const points = timeseries?.points ?? [];
+  const lastPoint = points.length > 0 ? points[points.length - 1] : null;
+  const src = detail?.latest_metrics ?? lastPoint;
+
+  const ramTotalBytes = hostInfo?.memory.ram_total_bytes ?? src?.mem_total_bytes ?? null;
+  const ramUsedBytes = hostInfo?.memory.ram_used_bytes ?? src?.mem_used_bytes ?? null;
+  const ramPct =
+    ramUsedBytes !== null && ramTotalBytes !== null && ramTotalBytes > 0
+      ? calcMemoryUsagePct(ramUsedBytes, ramTotalBytes)
+      : null;
+
+  return {
+    cpuPct: src ? src.cpu_pct : null,
+    ramPct,
+    ramUsedBytes,
+    ramTotalBytes,
+    netRxBps: src ? src.net_rx_bps : null,
+    netTxBps: src ? src.net_tx_bps : null
+  };
+}
+
+export interface FailClosedStatusInfo {
+  tone: "healthy" | "warn" | "danger";
+  label: string;
+  detail: string;
+}
+
+export function resolveFailClosedStatus(
+  node: NodeDTO,
+  detail: NodeDetailDTO | null,
+  lang: Lang
+): FailClosedStatusInfo {
+  const lastError = (detail?.xray_status.last_error || node.last_error || "").trim();
+  if (lastError) {
+    return {
+      tone: "danger",
+      label: lang === "ru" ? "Ошибка fail-closed" : "Fail-closed error",
+      detail: lastError
+    };
+  }
+  const configHash = (
+    detail?.xray_status.last_config_hash ||
+    node.last_config_hash ||
+    ""
+  ).trim();
+  const isUp = detail ? detail.xray_status.xray_up : Boolean(node.last_seen_at);
+  if (node.enabled && isUp && configHash) {
+    return {
+      tone: "healthy",
+      label: lang === "ru" ? "Fail-closed валиден" : "Fail-closed valid",
+      detail: configHash
+    };
+  }
+  return {
+    tone: "warn",
+    label: lang === "ru" ? "Ожидает проверки" : "Pending validation",
+    detail: !node.enabled
+      ? lang === "ru"
+        ? "Узел отключён"
+        : "Node disabled"
+      : lang === "ru"
+        ? "Нет подтверждённого хеша конфигурации"
+        : "No validated config hash yet"
+  };
 }
