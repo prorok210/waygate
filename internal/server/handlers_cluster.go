@@ -1,6 +1,7 @@
 package server
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"errors"
@@ -10,6 +11,7 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -631,7 +633,11 @@ func (s *Server) ensureNodeChainsCompatible(w http.ResponseWriter, r *http.Reque
 		return false
 	}
 	for _, c := range chains {
-		for _, h := range c.Hops {
+		hops := append([]store.ChainHop(nil), c.Hops...)
+		slices.SortFunc(hops, func(a, b store.ChainHop) int {
+			return cmp.Compare(a.HopOrder, b.HopOrder)
+		})
+		for i, h := range hops {
 			if !h.IsNode() || h.NodeID == nil || *h.NodeID != node.ID {
 				continue
 			}
@@ -639,9 +645,27 @@ func (s *Server) ensureNodeChainsCompatible(w http.ResponseWriter, r *http.Reque
 				writeError(w, http.StatusConflict, "conflict", reason)
 				return false
 			}
+			if reason := checkNodeOutgoingHopAddressConflict(node, c.Name, hops, i); reason != "" {
+				writeError(w, http.StatusConflict, "conflict", reason)
+				return false
+			}
 		}
 	}
 	return true
+}
+
+func checkNodeOutgoingHopAddressConflict(node *store.Node, chainName string, hops []store.ChainHop, idx int) string {
+	if idx+1 >= len(hops) {
+		return ""
+	}
+	next := hops[idx+1]
+	if next.HopOrder != hops[idx].HopOrder+1 {
+		return ""
+	}
+	if next.IsNode() && next.TransitFamily == xray.TransitFamilyIPv6 && strings.TrimSpace(node.PublicIPv6) == "" {
+		return fmt.Sprintf("cannot remove public_ipv6 while enabled chain %q uses ipv6 transit from this node", chainName)
+	}
+	return ""
 }
 
 func checkNodeHopAddressConflict(node *store.Node, chainName string, h store.ChainHop) string {

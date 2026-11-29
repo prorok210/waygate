@@ -3127,6 +3127,53 @@ describe("M2 Sync: Universal Nodes, Gateways, Chains, Users/Subs & Inline Modal 
     expect(oneHopProbeHtml.indexOf("entry-node-1")).toBeLessThan(
       oneHopProbeHtml.indexOf("198.51.100.55")
     );
+
+    // Failed 1-hop gateway egress probe renders the error once in the Egress cell (not duplicated in the Route footer)
+    const oneHopFailError = "dial tcp 198.51.100.91:1080: connection refused";
+    const oneHopFailedHtml = renderToStaticMarkup(
+      <ChainsPage
+        api={stubApi}
+        initialChains={[oneHopGatewayChain]}
+        initialNodes={[UNIVERSAL_NODE, SAMPLE_NODES[1]]}
+        initialGateways={SAMPLE_GATEWAYS}
+        initialProbeResult={{
+          chain_id: 55,
+          ok: false,
+          error: oneHopFailError,
+          hops: [],
+          gateway_probe: {
+            ok: false,
+            rtt_ms: 0,
+            egress_ip: "",
+            error: oneHopFailError
+          }
+        }}
+      />
+    );
+    expect(oneHopFailedHtml).toContain('data-probe-hop="egress"');
+    expect(oneHopFailedHtml).toContain('data-probe-state="fail"');
+    expect(oneHopFailedHtml).toContain('data-chain-probe-summary="fail"');
+    expect(oneHopFailedHtml.match(/class="wg-route-error-caption"/g)).toHaveLength(1);
+    expect(oneHopFailedHtml).toContain(`>${oneHopFailError}</div>`);
+    expect(oneHopFailedHtml).not.toContain(`<span>${oneHopFailError}</span>`);
+
+    // Top-level probe error still renders in footer when gateway_probe has no error
+    const topLevelOnlyHtml = renderToStaticMarkup(
+      <ChainsPage
+        api={stubApi}
+        initialChains={[oneHopGatewayChain]}
+        initialNodes={[UNIVERSAL_NODE, SAMPLE_NODES[1]]}
+        initialGateways={SAMPLE_GATEWAYS}
+        initialProbeResult={{
+          chain_id: 55,
+          ok: false,
+          error: "entry node offline",
+          hops: []
+        }}
+      />
+    );
+    expect(topLevelOnlyHtml.match(/class="wg-route-error-caption"/g)).toHaveLength(1);
+    expect(topLevelOnlyHtml).toContain("entry node offline");
   });
 
   it("syncs UsersPage chains, subStatus/subNote, optional #wg-sub-name, inline modal error banners, and omits static sync warning banner", () => {

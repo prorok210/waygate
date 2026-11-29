@@ -292,6 +292,24 @@ export function ChainInlineEgressCell({
   return <span className="wg-badge wg-badge-ok">{t("chains.egressDirect")}</span>;
 }
 
+function resolveTopLevelProbeError(
+  chain: ChainDTO,
+  probeResult: ChainProbeResultDTO | undefined,
+  hasFailedHops: boolean
+): string | null {
+  if (!probeResult || probeResult.ok || hasFailedHops || !probeResult.error) {
+    return null;
+  }
+  const egressErrorShown =
+    chain.egress_mode === "gateway" &&
+    Boolean(
+      probeResult.gateway_probe &&
+      !probeResult.gateway_probe.ok &&
+      probeResult.gateway_probe.error
+    );
+  return egressErrorShown ? null : probeResult.error;
+}
+
 export function ChainRowProbeFooter({
   chain,
   probing,
@@ -307,10 +325,7 @@ export function ChainRowProbeFooter({
   const failedHops = probeResult
     ? probeResult.hops.filter((h) => !h.ok && !h.skipped && h.error)
     : [];
-  const topLevelError =
-    probeResult && !probeResult.ok && failedHops.length === 0 && probeResult.error
-      ? probeResult.error
-      : null;
+  const topLevelError = resolveTopLevelProbeError(chain, probeResult, failedHops.length > 0);
 
   return (
     <div className="wg-route-meta-footer">

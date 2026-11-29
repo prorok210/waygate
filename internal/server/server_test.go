@@ -4626,3 +4626,108 @@ func TestPatchNodeStructuralChangeTriggersSync(t *testing.T) {
 	require.NoError(t, json.Unmarshal(downstreamRec.Body.Bytes(), &updatedExit))
 	assert.Equal(t, "198.51.100.99", updatedExit.PublicIPv4)
 }
+
+func TestHandlePatchNodeRejectsClearingIPv6UsedAsSenderHop(t *testing.T) {
+	nc := NewMockNodeController(t)
+	env := newTestEnv(t, func(cfg *Config) {
+		cfg.Nodes = nc
+	})
+	sess := env.fastLogin(t)
+
+	createDualStackNode := func(name, agentAddr, ipv4, ipv6 string) NodeDTO {
+		t.Helper()
+		rec := env.doReq(http.MethodPost, "/api/v1/nodes", map[string]any{
+			"name":        name,
+			"agent_addr":  agentAddr,
+			"public_ipv4": ipv4,
+			"public_ipv6": ipv6,
+		}, sess)
+		require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
+		var dto NodeDTO
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &dto))
+		return dto
+	}
+
+	entry := createDualStackNode("v6-entry", "10.250.0.51:9223", "192.0.2.51", "2001:db8::51")
+	mid := createDualStackNode("v6-mid", "10.250.0.52:9223", "198.51.100.52", "2001:db8::52")
+	exit := createDualStackNode("v6-exit", "10.250.0.53:9223", "203.0.113.53", "2001:db8::53")
+	gwEntry := createDualStackNode("v6-gw-entry", "10.250.0.54:9223", "192.0.2.54", "2001:db8::54")
+
+	// 1. hop 0 (entry) -> ipv6 -> hop 1 (exit): clearing public_ipv6 on entry must fail closed (409).
+	directV6Chain := &store.Chain{
+		Name:       "entry-v6-exit",
+		EntryPort:  443,
+		EgressMode: xray.ChainModeDirect,
+		Enabled:    true,
+		Hops: []store.ChainHop{
+			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &entry.ID, TransitFamily: xray.TransitFamilyIPv4},
+			{HopOrder: 1, Kind: store.ChainHopKindNode, NodeID: &exit.ID, TransitFamily: xray.TransitFamilyIPv6, TransitUUID: "11111111-2222-4333-8444-555555555561"},
+		},
+	}
+	require.NoError(t, env.st.CreateChain(context.Background(), directV6Chain))
+
+	rec1 := env.doReq(http.MethodPatch, "/api/v1/nodes/"+strconv.FormatInt(entry.ID, 10), map[string]any{
+		"public_ipv6": "",
+	}, sess)
+	require.Equal(t, http.StatusConflict, rec1.Code, rec1.Body.String())
+	assert.Contains(t, rec1.Body.String(), "public_ipv6")
+	assert.Contains(t, rec1.Body.String(), "entry-v6-exit")
+	persistedEntry, err := env.st.GetNodeByID(context.Background(), entry.ID)
+	require.NoError(t, err)
+	assert.Equal(t, "2001:db8::51", persistedEntry.PublicIPv6)
+
+	// 2. intermediate hop 1 (mid) -> ipv6 -> hop 2 (exit): clearing public_ipv6 on mid must fail closed (409).
+	midV6Chain := &store.Chain{
+		Name:       "entry-mid-v6-exit",
+		EntryPort:  8443,
+		EgressMode: xray.ChainModeDirect,
+		Enabled:    true,
+		Hops: []store.ChainHop{
+			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &entry.ID, TransitFamily: xray.TransitFamilyIPv4},
+			{HopOrder: 1, Kind: store.ChainHopKindNode, NodeID: &mid.ID, TransitFamily: xray.TransitFamilyIPv4, TransitUUID: "11111111-2222-4333-8444-555555555562"},
+			{HopOrder: 2, Kind: store.ChainHopKindNode, NodeID: &exit.ID, TransitFamily: xray.TransitFamilyIPv6, TransitUUID: "11111111-2222-4333-8444-555555555563"},
+		},
+	}
+	require.NoError(t, env.st.CreateChain(context.Background(), midV6Chain))
+
+	rec2 := env.doReq(http.MethodPatch, "/api/v1/nodes/"+strconv.FormatInt(mid.ID, 10), map[string]any{
+		"public_ipv6": "",
+	}, sess)
+	require.Equal(t, http.StatusConflict, rec2.Code, rec2.Body.String())
+	assert.Contains(t, rec2.Body.String(), "public_ipv6")
+	assert.Contains(t, rec2.Body.String(), "entry-mid-v6-exit")
+	persistedMid, err := env.st.GetNodeByID(context.Background(), mid.ID)
+	require.NoError(t, err)
+	assert.Equal(t, "2001:db8::52", persistedMid.PublicIPv6)
+
+	// 3. node (gwEntry) -> gateway -> ipv6 node (exit): clearing public_ipv6 on gwEntry is allowed (200 OK).
+	gwRec := env.doReq(http.MethodPost, "/api/v1/gateways", map[string]any{
+		"name":       "v6-bridge-gw",
+		"raw_config": "socks5://198.51.100.91:1080",
+	}, sess)
+	require.Equal(t, http.StatusCreated, gwRec.Code, gwRec.Body.String())
+	var createdGW GatewayDTO
+	require.NoError(t, json.Unmarshal(gwRec.Body.Bytes(), &createdGW))
+
+	gwBridgeChain := &store.Chain{
+		Name:       "node-gw-v6-exit",
+		EntryPort:  8445,
+		EgressMode: xray.ChainModeDirect,
+		Enabled:    true,
+		Hops: []store.ChainHop{
+			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &gwEntry.ID, TransitFamily: xray.TransitFamilyIPv4},
+			{HopOrder: 1, Kind: store.ChainHopKindGateway, GatewayID: &createdGW.ID, TransitFamily: xray.TransitFamilyAuto},
+			{HopOrder: 2, Kind: store.ChainHopKindNode, NodeID: &exit.ID, TransitFamily: xray.TransitFamilyIPv6, TransitUUID: "11111111-2222-4333-8444-555555555564"},
+		},
+	}
+	require.NoError(t, env.st.CreateChain(context.Background(), gwBridgeChain))
+
+	nc.EXPECT().SyncNode(mock.Anything, gwEntry.ID).Return("sha256:gw-entry-synced", nil).Once()
+	rec3 := env.doReq(http.MethodPatch, "/api/v1/nodes/"+strconv.FormatInt(gwEntry.ID, 10), map[string]any{
+		"public_ipv6": "",
+	}, sess)
+	require.Equal(t, http.StatusOK, rec3.Code, rec3.Body.String())
+	var updatedGWEntry NodeDTO
+	require.NoError(t, json.Unmarshal(rec3.Body.Bytes(), &updatedGWEntry))
+	assert.Empty(t, updatedGWEntry.PublicIPv6)
+}
