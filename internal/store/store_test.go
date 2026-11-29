@@ -3,8 +3,10 @@ package store
 import (
 	"context"
 	"crypto/rand"
+	"database/sql"
 	"encoding/hex"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -182,7 +184,7 @@ func TestMigrationsSchemaAllTablesAndReopenIdempotency(t *testing.T) {
 
 	ver, err := s1.SchemaVersion(ctx)
 	require.NoError(t, err)
-	require.Equal(t, 1, ver)
+	require.Equal(t, 2, ver)
 
 	expectedTables := []string{
 		"schema_migrations",
@@ -283,7 +285,7 @@ func TestMigrationsSchemaAllTablesAndReopenIdempotency(t *testing.T) {
 	require.NoError(t, err)
 	gotVer, err := s2.SchemaVersion(ctx)
 	require.NoError(t, err)
-	require.Equal(t, 1, gotVer)
+	require.Equal(t, 2, gotVer)
 	gotAdmin, err := s2.GetAdminByUsername(ctx, "operator")
 	require.NoError(t, err)
 	require.Equal(t, admin.ID, gotAdmin.ID)
@@ -1276,6 +1278,82 @@ func (s *StoreSuite) TestNodeClientTransportCRUD() {
 	s.Require().ErrorIs(err, ErrNotFound)
 }
 
+func (s *StoreSuite) TestNodeTransitTransportCRUD() {
+	// Empty transit_transport defaults to "xhttp".
+	node1 := &Node{
+		Name:       "node-tt-default",
+		AgentAddr:  "10.250.0.20:9223",
+		PublicIPv4: "198.51.100.20",
+		Enabled:    true,
+	}
+	s.Require().NoError(s.store.CreateNode(s.ctx, node1))
+	s.Equal("xhttp", node1.TransitTransport)
+
+	// Explicit "vision" transit_transport persists independently from client_transport.
+	node2 := &Node{
+		Name:             "node-tt-vision",
+		AgentAddr:        "10.250.0.21:9223",
+		PublicIPv4:       "198.51.100.21",
+		ClientTransport:  "xhttp",
+		TransitTransport: "vision",
+		Enabled:          true,
+	}
+	s.Require().NoError(s.store.CreateNode(s.ctx, node2))
+	gotNode2, err := s.store.GetNodeByID(s.ctx, node2.ID)
+	s.Require().NoError(err)
+	s.Equal("xhttp", gotNode2.ClientTransport)
+	s.Equal("vision", gotNode2.TransitTransport)
+
+	byName, err := s.store.GetNodeByName(s.ctx, "node-tt-vision")
+	s.Require().NoError(err)
+	s.Equal("vision", byName.TransitTransport)
+
+	listed, err := s.store.ListNodes(s.ctx, NodeFilter{})
+	s.Require().NoError(err)
+	foundVision := false
+	for _, item := range listed {
+		if item.ID == node2.ID {
+			s.Equal("vision", item.TransitTransport)
+			foundVision = true
+		}
+	}
+	s.True(foundVision)
+
+	// Invalid transit_transport rejected fail-closed on CreateNode and UpdateNode.
+	for _, badTransport := range []string{"tcp", "grpc", "Vision", " xhttp "} {
+		err := s.store.CreateNode(s.ctx, &Node{
+			Name:             "bad-tt-" + badTransport,
+			AgentAddr:        "10.250.0.98:9223",
+			TransitTransport: badTransport,
+		})
+		s.Require().ErrorIs(err, ErrInvalidInput)
+	}
+	badTTCopy := *byName
+	badTTCopy.TransitTransport = "tcp"
+	s.Require().ErrorIs(s.store.UpdateNode(s.ctx, &badTTCopy), ErrInvalidInput)
+
+	// UpdateNode toggles transit_transport and defaults empty string to "xhttp".
+	toggleTT := *byName
+	toggleTT.ClientTransport = "vision"
+	toggleTT.TransitTransport = ""
+	s.Require().NoError(s.store.UpdateNode(s.ctx, &toggleTT))
+	afterReset, err := s.store.GetNodeByID(s.ctx, node2.ID)
+	s.Require().NoError(err)
+	s.Equal("vision", afterReset.ClientTransport)
+	s.Equal("xhttp", afterReset.TransitTransport)
+
+	setVision := *afterReset
+	setVision.TransitTransport = "vision"
+	s.Require().NoError(s.store.UpdateNode(s.ctx, &setVision))
+
+	// Targeted status/IP updates preserve transit_transport.
+	s.Require().NoError(s.store.UpdateNodeRuntimeStatus(s.ctx, node2.ID, time.Date(2026, 11, 2, 0, 0, 0, 0, time.UTC), "25.3.0", "h2"))
+	s.Require().NoError(s.store.UpdateNodeIPs(s.ctx, node2.ID, "192.0.2.26", "2001:db8::26"))
+	afterTargeted, err := s.store.GetNodeByID(s.ctx, node2.ID)
+	s.Require().NoError(err)
+	s.Equal("vision", afterTargeted.TransitTransport)
+}
+
 func (s *StoreSuite) TestNodeProviderBindingsCRUDAndValidation() {
 	vmProv1 := &Provider{
 		Name:      "hetzner-vm-1",
@@ -1676,6 +1754,7 @@ func TestEmbeddedSQLMigrationsDiscoveryOrderingAndValidation(t *testing.T) {
 		name    string
 	}{
 		{1, "0001_init.sql"},
+		{2, "0002_node_transit_transport.sql"},
 	}
 	require.Len(t, migs, len(wantFiles))
 	for i, want := range wantFiles {
@@ -1690,7 +1769,7 @@ func TestEmbeddedSQLMigrationsDiscoveryOrderingAndValidation(t *testing.T) {
 	require.NoError(t, err)
 	latest := migs[len(migs)-1].version
 	require.Equal(t, latest, ver)
-	require.Equal(t, 1, ver)
+	require.Equal(t, 2, ver)
 
 	// Verify deterministic sorting on synthetic FS.
 	validFS := fstest.MapFS{
@@ -1781,10 +1860,70 @@ func TestEmbeddedSQLMigrationsDiscoveryOrderingAndValidation(t *testing.T) {
 	}
 }
 
+func TestMigration0002UpgradeFromV1(t *testing.T) {
+	ctx := context.Background()
+	dbDir := filepath.Join(t.TempDir(), "v1db")
+	require.NoError(t, os.MkdirAll(dbDir, 0o700))
+	dbPath := filepath.Join(dbDir, "waygate.db")
+
+	// Bootstrap a genuine v1 database using only 0001_init.sql.
+	initSQL, err := fs.ReadFile(migrationsFS, "migrations/0001_init.sql")
+	require.NoError(t, err)
+
+	rawDB, err := sql.Open("sqlite", dbPath)
+	require.NoError(t, err)
+	_, err = rawDB.ExecContext(ctx, `CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL);`)
+	require.NoError(t, err)
+	_, err = rawDB.ExecContext(ctx, string(initSQL))
+	require.NoError(t, err)
+	now := formatTime(nowUTC())
+	_, err = rawDB.ExecContext(ctx, `INSERT INTO schema_migrations(version, applied_at) VALUES(1, ?)`, now)
+	require.NoError(t, err)
+	_, err = rawDB.ExecContext(ctx, `
+		INSERT INTO nodes(name, agent_addr, public_ipv4, client_transport, created_at, updated_at)
+		VALUES('legacy-node', '10.250.0.50:9223', '198.51.100.50', 'vision', ?, ?)`, now, now)
+	require.NoError(t, err)
+	require.NoError(t, rawDB.Close())
+	require.NoError(t, os.Chmod(dbPath, 0o600))
+
+	// Opening via store.Open must upgrade v1 -> v2 cleanly and backfill transit_transport='xhttp'.
+	st, err := Open(dbPath)
+	require.NoError(t, err)
+	defer func() { _ = st.Close() }()
+
+	ver, err := st.SchemaVersion(ctx)
+	require.NoError(t, err)
+	require.Equal(t, 2, ver)
+
+	legacy, err := st.GetNodeByName(ctx, "legacy-node")
+	require.NoError(t, err)
+	require.Equal(t, "vision", legacy.ClientTransport)
+	require.Equal(t, "xhttp", legacy.TransitTransport)
+
+	// DB-level CHECK constraint rejects invalid transit_transport even on direct SQL writes.
+	_, err = st.db.ExecContext(ctx, `UPDATE nodes SET transit_transport = 'grpc' WHERE id = ?`, legacy.ID)
+	require.Error(t, err)
+
+	// Store update to "vision" persists cleanly and survives reopen.
+	legacy.TransitTransport = "vision"
+	require.NoError(t, st.UpdateNode(ctx, legacy))
+	require.NoError(t, st.Close())
+
+	st2, err := Open(dbPath)
+	require.NoError(t, err)
+	defer func() { _ = st2.Close() }()
+	ver2, err := st2.SchemaVersion(ctx)
+	require.NoError(t, err)
+	require.Equal(t, 2, ver2)
+	reloaded, err := st2.GetNodeByName(ctx, "legacy-node")
+	require.NoError(t, err)
+	require.Equal(t, "vision", reloaded.TransitTransport)
+}
+
 func (s *StoreSuite) TestApplyMigrationTransactionAtomicity() {
 	badMig := migration{
-		version: 2,
-		name:    "0002_broken.sql",
+		version: 3,
+		name:    "0003_broken.sql",
 		sql:     "CREATE TABLE tmp_atomic_rollback (id INTEGER PRIMARY KEY);\nNOT VALID SQLITE SYNTAX;",
 	}
 	s.Require().Error(s.store.applyMigration(badMig))
@@ -1794,10 +1933,10 @@ func (s *StoreSuite) TestApplyMigrationTransactionAtomicity() {
 	s.Require().NoError(s.store.db.QueryRowContext(s.ctx, `SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'tmp_atomic_rollback'`).Scan(&tblCount))
 	s.Zero(tblCount)
 
-	// SchemaVersion must remain at 1.
+	// SchemaVersion must remain at 2.
 	ver, err := s.store.SchemaVersion(s.ctx)
 	s.Require().NoError(err)
-	s.Equal(1, ver)
+	s.Equal(2, ver)
 }
 
 func (s *StoreSuite) TestUsersSubscriptionsAggregatesSettingsAndLastAdmin() {

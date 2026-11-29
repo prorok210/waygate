@@ -564,7 +564,14 @@ export const en = {
     modalEdit: "Edit Node: {{name}}",
     fieldName: "Node Name",
     fieldNamePlaceholder: "node-1",
-    fieldTransport: "Client Transport",
+    fieldTransport: "Client Transport (Entry)",
+    fieldClientTransportHint:
+      "Used for client entry connections on the direct port and subscription links.",
+    fieldTransitTransport: "Transit Transport",
+    fieldTransitTransportHint:
+      "Controls inter-node ipv4/ipv6 REALITY transit on transit port (wg0 stays on WireGuard tunnel).",
+    badgeClientTransportLabel: "client:",
+    badgeTransitTransportLabel: "transit:",
     transportXhttp: "XHTTP (Default)",
     transportVision: "Vision TCP",
     fieldAgentAddr: "Agent Address (Overlay / Loopback)",
@@ -684,6 +691,7 @@ export const en = {
       xrayLabel: "Xray Engine",
       xrayVersionLabel: "Version",
       configHashLabel: "Config Hash",
+      transportProfileLabel: "Transports",
       activeClientsLabel: "Active Clients",
       lastSeenLabel: "Last Contact",
       certTitle: "Agent mTLS Certificate",

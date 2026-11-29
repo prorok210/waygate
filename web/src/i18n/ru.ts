@@ -537,7 +537,7 @@ export const ru: I18nMessages = {
   nodes: {
     title: "Узлы кластера",
     subtitle:
-      "Управление узлами кластера, клиентским транспортом, ключами REALITY и синхронизацией.",
+      "Управление узлами кластера, профилями транспорта, ключами REALITY и синхронизацией.",
     loadError: "Не удалось загрузить список узлов.",
     addNode: "Добавить узел",
     noNodes: "Узлы ещё не зарегистрированы.",
@@ -565,7 +565,14 @@ export const ru: I18nMessages = {
     modalEdit: "Редактировать узел: {{name}}",
     fieldName: "Имя узла",
     fieldNamePlaceholder: "node-1",
-    fieldTransport: "Транспорт клиентов",
+    fieldTransport: "Клиентский транспорт (вход)",
+    fieldClientTransportHint:
+      "Используется для клиентских подключений на порту прямого входа и в ссылках подписки.",
+    fieldTransitTransport: "Транзитный транспорт",
+    fieldTransitTransportHint:
+      "Управляет межузловым REALITY-транзитом по ipv4/ipv6 на транзитном порту (wg0 остаётся в туннеле WireGuard).",
+    badgeClientTransportLabel: "клиент:",
+    badgeTransitTransportLabel: "транзит:",
     transportXhttp: "XHTTP (по умолчанию)",
     transportVision: "Vision TCP",
     fieldAgentAddr: "Адрес агента (приватная сеть)",
@@ -685,6 +692,7 @@ export const ru: I18nMessages = {
       xrayLabel: "Движок Xray",
       xrayVersionLabel: "Версия",
       configHashLabel: "Хэш конфига",
+      transportProfileLabel: "Транспорт",
       activeClientsLabel: "Активные клиенты",
       lastSeenLabel: "Последний контакт",
       certTitle: "mTLS-сертификат агента",

@@ -229,10 +229,11 @@ func gatewayOutboundSigHash(tag string, raw json.RawMessage) string {
 }
 
 type validatedNode struct {
-	cfg             NodeConfig
-	hasV4           bool
-	hasV6           bool
-	clientTransport string
+	cfg              NodeConfig
+	hasV4            bool
+	hasV6            bool
+	clientTransport  string
+	transitTransport string
 }
 
 type validatedChain struct {
@@ -262,11 +263,16 @@ func validateNodeRecord(n NodeConfig) (validatedNode, error) {
 	if err != nil {
 		return validatedNode{}, fmt.Errorf("xray: node %q: %w", n.Name, err)
 	}
+	tt, err := NormalizeTransitTransport(n.TransitTransport)
+	if err != nil {
+		return validatedNode{}, fmt.Errorf("xray: node %q: %w", n.Name, err)
+	}
 	return validatedNode{
-		cfg:             n,
-		hasV4:           hasV4,
-		hasV6:           hasV6,
-		clientTransport: ct,
+		cfg:              n,
+		hasV4:            hasV4,
+		hasV6:            hasV6,
+		clientTransport:  ct,
+		transitTransport: tt,
 	}, nil
 }
 
@@ -1084,18 +1090,28 @@ func (b *graphNodeBuilder) appendTransitSections(realityDest string, transitPort
 	}
 	td := b.compiled.defaults
 
-	transitClients := make([]VLESSClient, 0, len(b.transitEdges))
+	publicFlow := clientFlowForTransport(b.vn.transitTransport)
+	publicTransitClients := make([]VLESSClient, 0, len(b.transitEdges))
+	wg0TransitClients := make([]VLESSClient, 0, len(b.transitEdges))
 	seenTransitUUIDs := make(map[string]struct{}, len(b.transitEdges))
 	for _, edge := range b.transitEdges {
 		if _, dup := seenTransitUUIDs[edge.hop.TransitUUID]; dup {
 			return fmt.Errorf("xray: duplicate transit_uuid on node %q", b.vn.cfg.Name)
 		}
 		seenTransitUUIDs[edge.hop.TransitUUID] = struct{}{}
-		transitClients = append(transitClients, VLESSClient{
+		client := VLESSClient{
 			ID:    edge.hop.TransitUUID,
 			Email: fmt.Sprintf("transit-c%d-h%d", edge.chain.cfg.ID, edge.hop.HopOrder),
 			Level: 0,
-		})
+		}
+		if edge.hop.TransitFamily == TransitFamilyWG0 {
+			// transit-wg uses security: "none" (plaintext over WireGuard); Xray-core
+			// rejects xtls-rprx-vision without TLS/REALITY, so flow must remain empty.
+			wg0TransitClients = append(wg0TransitClients, client)
+		} else {
+			client.Flow = publicFlow
+			publicTransitClients = append(publicTransitClients, client)
+		}
 	}
 
 	specs, err := resolveTransitListeners(b.vn.cfg, transitPort, needV4, needV6, needWG0)
@@ -1107,12 +1123,12 @@ func (b *graphNodeBuilder) appendTransitSections(realityDest string, transitPort
 	for _, spec := range specs {
 		if spec.isWG0 {
 			b.inbounds = append(b.inbounds, buildWG0TransitInbound(
-				spec.tag, spec.listen, spec.port, transitClients,
+				spec.tag, spec.listen, spec.port, wg0TransitClients,
 				td.xhttpMode, td.xhttpPath, td.xPadding,
 			))
 		} else {
 			b.inbounds = append(b.inbounds, buildVLESSInbound(
-				spec.tag, spec.listen, spec.port, transitClients, ClientTransportXHTTP,
+				spec.tag, spec.listen, spec.port, publicTransitClients, b.vn.transitTransport,
 				realityDest, b.vn.cfg.RealitySNI, b.vn.cfg.RealityPrivateKey, b.vn.cfg.RealityShortID,
 				td.xhttpMode, td.xhttpPath, td.xPadding, spec.sockopt,
 			))
@@ -1204,9 +1220,9 @@ func (b *graphNodeBuilder) appendChainTargetOutbound(c validatedChain, curHopOrd
 	}
 	if nextIdx < len(c.hops) {
 		nextHop := c.hops[nextIdx]
-		nextNode := b.compiled.nodesByID[nextHop.NodeID].cfg
+		nextVN := b.compiled.nodesByID[nextHop.NodeID]
 		tag := fmt.Sprintf("hop-c%d-h%d", c.cfg.ID, nextHop.HopOrder)
-		raw, err := b.buildNextHopOutbound(tag, nextHop, nextNode, lastGWTag)
+		raw, err := b.buildNextHopOutbound(tag, nextHop, nextVN, lastGWTag)
 		if err != nil {
 			return err
 		}
@@ -1215,7 +1231,8 @@ func (b *graphNodeBuilder) appendChainTargetOutbound(c validatedChain, curHopOrd
 	return b.appendChainEgressOutbound(c, lastGWTag)
 }
 
-func (b *graphNodeBuilder) buildNextHopOutbound(tag string, nextHop ChainHopConfig, nextNode NodeConfig, dialerTag string) (json.RawMessage, error) {
+func (b *graphNodeBuilder) buildNextHopOutbound(tag string, nextHop ChainHopConfig, nextVN validatedNode, dialerTag string) (json.RawMessage, error) {
+	nextNode := nextVN.cfg
 	nextPort, err := effectiveTransitPort(nextNode)
 	if err != nil {
 		return nil, err
@@ -1238,7 +1255,7 @@ func (b *graphNodeBuilder) buildNextHopOutbound(tag string, nextHop ChainHopConf
 			addr = nextNode.PublicIPv6
 		}
 		return marshalTransitOutbound(
-			tag, addr, nextPort, nextHop.TransitUUID,
+			tag, addr, nextPort, nextHop.TransitUUID, nextVN.transitTransport,
 			td.fp, nextNode.RealitySNI, nextNode.RealityPublicKey, nextNode.RealityShortID,
 			td.xhttpMode, td.xhttpPath, td.xPadding, dialerTag,
 		)

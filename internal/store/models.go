@@ -47,6 +47,7 @@ type Node struct {
 	DirectPort           int
 	TransitPort          int
 	ClientTransport      string // "xhttp" | "vision"
+	TransitTransport     string // "xhttp" | "vision"
 	RealityPrivateKeyEnc string
 	RealityPublicKey     string
 	RealityShortID       string

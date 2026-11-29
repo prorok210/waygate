@@ -100,6 +100,7 @@ type NodeDTO struct {
 	RealityShortID   string            `json:"reality_short_id"`
 	HostLabelBase    string            `json:"host_label_base"`
 	ClientTransport  string            `json:"client_transport"`
+	TransitTransport string            `json:"transit_transport"`
 	IPProviderID     *int64            `json:"ip_provider_id"`
 	IPProviderMeta   map[string]string `json:"ip_provider_meta"`
 	DNSProviderID    *int64            `json:"dns_provider_id"`
@@ -633,6 +634,10 @@ func NodeToDTO(n store.Node) NodeDTO {
 	if clientTransport == "" {
 		clientTransport = xray.ClientTransportXHTTP
 	}
+	transitTransport := n.TransitTransport
+	if transitTransport == "" {
+		transitTransport = xray.TransitTransportXHTTP
+	}
 	return NodeDTO{
 		ID:               n.ID,
 		Name:             n.Name,
@@ -654,6 +659,7 @@ func NodeToDTO(n store.Node) NodeDTO {
 		RealityShortID:   n.RealityShortID,
 		HostLabelBase:    n.HostLabelBase,
 		ClientTransport:  clientTransport,
+		TransitTransport: transitTransport,
 		IPProviderID:     cloneInt64Ptr(n.IPProviderID),
 		IPProviderMeta:   parseProviderMetaOrEmpty(n.IPProviderMetaJSON),
 		DNSProviderID:    cloneInt64Ptr(n.DNSProviderID),

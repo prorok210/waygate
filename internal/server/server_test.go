@@ -2959,6 +2959,91 @@ func TestNodesRealityKeygenTransportAndTargetExit(t *testing.T) {
 	}, sess); rec.Code != http.StatusBadRequest {
 		t.Fatalf("expected 400 for empty client_transport on PATCH, got %d", rec.Code)
 	}
+
+	// 3. Node CRUD with transit_transport.
+	// Default transit_transport on create (omitted) is "xhttp".
+	if node1.TransitTransport != "xhttp" {
+		t.Fatalf("expected default transit_transport xhttp on node1, got %+v", node1)
+	}
+	// Explicit empty string transit_transport on create defaults to "xhttp".
+	nodeTTDefaultRec := env.doReq(http.MethodPost, "/api/v1/nodes", map[string]any{
+		"name":              "node-tt-empty",
+		"agent_addr":        "10.250.0.21:9223",
+		"public_ipv4":       "203.0.113.21",
+		"transit_transport": "",
+	}, sess)
+	if nodeTTDefaultRec.Code != http.StatusCreated {
+		t.Fatalf("create node-tt-empty failed: %d %s", nodeTTDefaultRec.Code, nodeTTDefaultRec.Body.String())
+	}
+	var nodeTTDefault NodeDTO
+	_ = json.Unmarshal(nodeTTDefaultRec.Body.Bytes(), &nodeTTDefault)
+	if nodeTTDefault.TransitTransport != "xhttp" {
+		t.Fatalf("expected default transit_transport xhttp for empty create, got %+v", nodeTTDefault)
+	}
+
+	// Reject invalid transit_transport on create.
+	for _, bad := range []string{"grpc", "tcp", "VISION"} {
+		if rec := env.doReq(http.MethodPost, "/api/v1/nodes", map[string]any{
+			"name":              "node-bad-tt-" + bad,
+			"agent_addr":        "10.250.0.22:9223",
+			"transit_transport": bad,
+		}, sess); rec.Code != http.StatusBadRequest {
+			t.Fatalf("expected 400 for invalid transit_transport %q, got %d", bad, rec.Code)
+		}
+	}
+
+	// Create node with explicit vision transit_transport while client_transport stays xhttp.
+	nodeTTVisionRec := env.doReq(http.MethodPost, "/api/v1/nodes", map[string]any{
+		"name":              "node-tt-vision",
+		"agent_addr":        "10.250.0.23:9223",
+		"public_ipv4":       "203.0.113.23",
+		"client_transport":  "xhttp",
+		"transit_transport": "vision",
+	}, sess)
+	if nodeTTVisionRec.Code != http.StatusCreated {
+		t.Fatalf("create node-tt-vision failed: %d %s", nodeTTVisionRec.Code, nodeTTVisionRec.Body.String())
+	}
+	var nodeTTVision NodeDTO
+	_ = json.Unmarshal(nodeTTVisionRec.Body.Bytes(), &nodeTTVision)
+	if nodeTTVision.ClientTransport != "xhttp" || nodeTTVision.TransitTransport != "vision" {
+		t.Fatalf("unexpected node-tt-vision DTO: %+v", nodeTTVision)
+	}
+	nodeTTVisionIDStr := strconv.FormatInt(nodeTTVision.ID, 10)
+
+	// PATCH without transit_transport preserves existing value.
+	patchTTKeep := env.doReq(http.MethodPatch, "/api/v1/nodes/"+nodeTTVisionIDStr, map[string]any{
+		"host_label_base": "TransitKeep",
+	}, sess)
+	if patchTTKeep.Code != http.StatusOK {
+		t.Fatalf("patch node-tt-vision label failed: %d %s", patchTTKeep.Code, patchTTKeep.Body.String())
+	}
+	var nodeTTAfterKeep NodeDTO
+	_ = json.Unmarshal(patchTTKeep.Body.Bytes(), &nodeTTAfterKeep)
+	if nodeTTAfterKeep.TransitTransport != "vision" {
+		t.Fatalf("expected transit_transport preserved when omitted, got %+v", nodeTTAfterKeep)
+	}
+
+	// PATCH transit_transport vision -> xhttp succeeds.
+	patchTT := env.doReq(http.MethodPatch, "/api/v1/nodes/"+nodeTTVisionIDStr, map[string]any{
+		"transit_transport": "xhttp",
+	}, sess)
+	if patchTT.Code != http.StatusOK {
+		t.Fatalf("patch transit_transport failed: %d %s", patchTT.Code, patchTT.Body.String())
+	}
+	var nodeTTUpdated NodeDTO
+	_ = json.Unmarshal(patchTT.Body.Bytes(), &nodeTTUpdated)
+	if nodeTTUpdated.TransitTransport != "xhttp" {
+		t.Fatalf("expected transit_transport xhttp after patch, got %+v", nodeTTUpdated)
+	}
+
+	// Invalid or empty transit_transport on PATCH fails closed (400).
+	for _, bad := range []string{"", "   ", "grpc", "VISION"} {
+		if rec := env.doReq(http.MethodPatch, "/api/v1/nodes/"+nodeTTVisionIDStr, map[string]any{
+			"transit_transport": bad,
+		}, sess); rec.Code != http.StatusBadRequest {
+			t.Fatalf("expected 400 for invalid transit_transport %q on PATCH, got %d", bad, rec.Code)
+		}
+	}
 }
 
 func TestAlertRuleCertExpiryDaysMetric(t *testing.T) {
@@ -4625,6 +4710,40 @@ func TestPatchNodeStructuralChangeTriggersSync(t *testing.T) {
 	var updatedExit NodeDTO
 	require.NoError(t, json.Unmarshal(downstreamRec.Body.Bytes(), &updatedExit))
 	assert.Equal(t, "198.51.100.99", updatedExit.PublicIPv4)
+
+	// 5. Updating transit_transport on downstream chain hop (exit, hop_order > 0) MUST trigger
+	// ReconcileCluster so both exit's transit inbound and upstream entry's outbound update together.
+	nc.EXPECT().ReconcileCluster(mock.Anything).Return(nil).Once()
+	downstreamTTRec := env.doReq(http.MethodPatch, "/api/v1/nodes/"+exitIDStr, map[string]any{
+		"transit_transport": "vision",
+	}, sess)
+	require.Equal(t, http.StatusOK, downstreamTTRec.Code, downstreamTTRec.Body.String())
+	assert.Empty(t, downstreamTTRec.Header().Get("X-Waygate-Sync-Warning"))
+	var updatedExitTT NodeDTO
+	require.NoError(t, json.Unmarshal(downstreamTTRec.Body.Bytes(), &updatedExitTT))
+	assert.Equal(t, "vision", updatedExitTT.TransitTransport)
+
+	// 6. Updating transit_transport on an entry-only node (not a downstream hop) triggers SyncNode(entry.ID).
+	nc.EXPECT().SyncNode(mock.Anything, entry.ID).Return("sha256:entry-tt-synced", nil).Once()
+	entryTTRec := env.doReq(http.MethodPatch, "/api/v1/nodes/"+entryIDStr, map[string]any{
+		"transit_transport": "vision",
+	}, sess)
+	require.Equal(t, http.StatusOK, entryTTRec.Code, entryTTRec.Body.String())
+	assert.Empty(t, entryTTRec.Header().Get("X-Waygate-Sync-Warning"))
+	var updatedEntryTT NodeDTO
+	require.NoError(t, json.Unmarshal(entryTTRec.Body.Bytes(), &updatedEntryTT))
+	assert.Equal(t, "vision", updatedEntryTT.TransitTransport)
+
+	// 7. Updating local client_transport on downstream exit still triggers local SyncNode(exit.ID) only.
+	nc.EXPECT().SyncNode(mock.Anything, exit.ID).Return("sha256:exit-ct-synced", nil).Once()
+	exitCTRec := env.doReq(http.MethodPatch, "/api/v1/nodes/"+exitIDStr, map[string]any{
+		"client_transport": "vision",
+	}, sess)
+	require.Equal(t, http.StatusOK, exitCTRec.Code, exitCTRec.Body.String())
+	assert.Empty(t, exitCTRec.Header().Get("X-Waygate-Sync-Warning"))
+	var updatedExitCT NodeDTO
+	require.NoError(t, json.Unmarshal(exitCTRec.Body.Bytes(), &updatedExitCT))
+	assert.Equal(t, "vision", updatedExitCT.ClientTransport)
 }
 
 func TestHandlePatchNodeRejectsClearingIPv6UsedAsSenderHop(t *testing.T) {

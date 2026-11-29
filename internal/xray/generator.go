@@ -169,7 +169,7 @@ func buildVLESSInbound(
 	tag, listen string,
 	port int,
 	clients []VLESSClient,
-	clientTransport string,
+	transport string,
 	dest, sni, privateKey, shortID string,
 	xhttpMode, xhttpPath, xPadding string,
 	sockopt *SockoptSettings,
@@ -190,7 +190,7 @@ func buildVLESSInbound(
 		},
 		Sockopt: sockopt,
 	}
-	if clientTransport == ClientTransportVision {
+	if transport == ClientTransportVision {
 		stream.Network = "tcp"
 	} else {
 		stream.XHTTPSettings = &XHTTPSettings{
@@ -343,12 +343,13 @@ func marshalBlackholeOutbound(tag string) (json.RawMessage, error) {
 func marshalTransitOutbound(
 	tag, address string,
 	port int,
-	transitUUID, fp, sni, publicKey, shortID string,
+	transitUUID, transitTransport, fp, sni, publicKey, shortID string,
 	xhttpMode, xhttpPath, xPadding, dialerTag string,
 ) (json.RawMessage, error) {
 	type vnextUser struct {
 		ID         string `json:"id"`
 		Encryption string `json:"encryption"`
+		Flow       string `json:"flow,omitempty"`
 	}
 	type vnextEntry struct {
 		Address string      `json:"address"`
@@ -361,6 +362,29 @@ func marshalTransitOutbound(
 	var sockopt *SockoptSettings
 	if dialerTag != "" {
 		sockopt = &SockoptSettings{DialerProxy: dialerTag}
+	}
+	stream := &OutboundStreamSettings{
+		Network:  "xhttp",
+		Security: "reality",
+		RealitySettings: &RealityClientSettings{
+			Show:        false,
+			Fingerprint: fp,
+			ServerName:  sni,
+			PublicKey:   publicKey,
+			ShortID:     shortID,
+			SpiderX:     "/",
+		},
+		Sockopt: sockopt,
+	}
+	flow := clientFlowForTransport(transitTransport)
+	if transitTransport == TransitTransportVision {
+		stream.Network = "tcp"
+	} else {
+		stream.XHTTPSettings = &XHTTPSettings{
+			Mode:          xhttpMode,
+			Path:          xhttpPath,
+			XPaddingBytes: xPadding,
+		}
 	}
 	obj := struct {
 		Tag            string                  `json:"tag"`
@@ -379,29 +403,13 @@ func marshalTransitOutbound(
 						{
 							ID:         transitUUID,
 							Encryption: "none",
+							Flow:       flow,
 						},
 					},
 				},
 			},
 		},
-		StreamSettings: &OutboundStreamSettings{
-			Network:  "xhttp",
-			Security: "reality",
-			RealitySettings: &RealityClientSettings{
-				Show:        false,
-				Fingerprint: fp,
-				ServerName:  sni,
-				PublicKey:   publicKey,
-				ShortID:     shortID,
-				SpiderX:     "/",
-			},
-			XHTTPSettings: &XHTTPSettings{
-				Mode:          xhttpMode,
-				Path:          xhttpPath,
-				XPaddingBytes: xPadding,
-			},
-			Sockopt: sockopt,
-		},
+		StreamSettings: stream,
 	}
 	return json.Marshal(obj)
 }

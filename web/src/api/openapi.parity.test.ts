@@ -112,6 +112,7 @@ import type {
   TimeseriesRange,
   TrafficResetStrategy,
   TransitFamily,
+  TransitTransport,
   UpstreamProtocol,
   UpstreamSummaryDTO,
   UserCreateInput,
@@ -148,6 +149,7 @@ type ParityChecks = [
   AssertParity<TimeseriesRange, Schemas["TimeseriesRange"], "TimeseriesRange">,
   AssertParity<RealityMode, Schemas["RealityMode"], "RealityMode">,
   AssertParity<ClientTransport, Schemas["ClientTransport"], "ClientTransport">,
+  AssertParity<TransitTransport, Schemas["TransitTransport"], "TransitTransport">,
   AssertParity<UserStatus, Schemas["UserStatus"], "UserStatus">,
   AssertParity<SubscriptionStatus, Schemas["SubscriptionStatus"], "SubscriptionStatus">,
   AssertParity<TrafficResetStrategy, Schemas["TrafficResetStrategy"], "TrafficResetStrategy">,
@@ -446,6 +448,13 @@ describe("OpenAPI TypeScript schema parity", () => {
     expect(ALL_PARITY_CHECKS_VERIFIED).toBe(true);
 
     expectTypeOf<Normalize<NodeDTO>>().toEqualTypeOf<Normalize<Schemas["NodeDTO"]>>();
+    expectTypeOf<Normalize<NodeCreateInput>>().toEqualTypeOf<
+      Normalize<Schemas["CreateNodeRequest"]>
+    >();
+    expectTypeOf<Normalize<NodePatchInput>>().toEqualTypeOf<
+      Normalize<Schemas["PatchNodeRequest"]>
+    >();
+    expectTypeOf<TransitTransport>().toEqualTypeOf<Schemas["TransitTransport"]>();
     expectTypeOf<Normalize<UserDTO>>().toEqualTypeOf<Normalize<Schemas["UserDTO"]>>();
     expectTypeOf<Normalize<SessionInfoDTO>>().toEqualTypeOf<
       Normalize<Schemas["SessionInfoDTO"]>

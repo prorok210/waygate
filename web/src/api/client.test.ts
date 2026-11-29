@@ -533,17 +533,19 @@ describe("WaygateApiClient", () => {
     expect(notifyRes).toEqual({ ok: true, sent_to: 2 });
     expect(calls[6].headers["X-Waygate-CSRF"]).toBe("csrf-rotated-from-cookie");
 
-    // Node create forwards client_transport
+    // Node create forwards client_transport and transit_transport
     await client.createNode({
       name: "node-vision",
       agent_addr: "10.250.0.3:9223",
       reality_mode: "self_steal",
       reality_sni: "node.example.com",
-      client_transport: "vision"
+      client_transport: "vision",
+      transit_transport: "vision"
     });
     expect(calls[7].body).toMatchObject({
       name: "node-vision",
-      client_transport: "vision"
+      client_transport: "vision",
+      transit_transport: "vision"
     });
 
     // Notify test 503 when Telegram disabled

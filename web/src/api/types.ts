@@ -5,6 +5,7 @@ export type ChainHopTransitFamily = "ipv4" | "ipv6" | "wg0" | "auto";
 export type ChainEgressMode = "direct" | "gateway" | "blackhole";
 export type RealityMode = "self_steal" | "external";
 export type ClientTransport = "xhttp" | "vision";
+export type TransitTransport = "xhttp" | "vision";
 export type UserStatus = "active" | "disabled";
 export type SubscriptionStatus = "active" | "disabled" | "expired" | "limited";
 export type TrafficResetStrategy = "none" | "day" | "week" | "month";
@@ -160,6 +161,7 @@ export interface NodeDTO {
   reality_short_id: string;
   host_label_base: string;
   client_transport: ClientTransport;
+  transit_transport: TransitTransport;
   ip_provider_id: number | null;
   ip_provider_meta: Record<string, string>;
   dns_provider_id: number | null;
@@ -194,6 +196,7 @@ export interface NodeCreateInput {
   reality_short_id?: string;
   host_label_base?: string;
   client_transport?: ClientTransport;
+  transit_transport?: TransitTransport;
   ip_provider_id?: number | null;
   ip_provider_meta?: Record<string, string>;
   dns_provider_id?: number | null;

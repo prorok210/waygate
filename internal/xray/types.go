@@ -20,9 +20,11 @@ const (
 	RealityModeSelfSteal = "self_steal"
 	RealityModeExternal  = "external"
 
-	ClientTransportXHTTP  = "xhttp"
-	ClientTransportVision = "vision"
-	VLESSFlowVision       = "xtls-rprx-vision"
+	ClientTransportXHTTP   = "xhttp"
+	ClientTransportVision  = "vision"
+	TransitTransportXHTTP  = "xhttp"
+	TransitTransportVision = "vision"
+	VLESSFlowVision        = "xtls-rprx-vision"
 
 	UserStatusActive   = "active"
 	UserStatusDisabled = "disabled"
@@ -63,6 +65,7 @@ type NodeConfig struct {
 	RealityShortID    string
 	HostLabelBase     string
 	ClientTransport   string // "xhttp" (default) | "vision"
+	TransitTransport  string // "xhttp" (default) | "vision"
 	Enabled           bool
 }
 

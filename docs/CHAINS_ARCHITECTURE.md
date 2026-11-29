@@ -6,8 +6,8 @@ This document defines the architecture, data model invariants, Xray graph synthe
 
 ## 1. Architecture Overview (Post-Cleanup)
 
-- **Squashed Schema (`internal/store/migrations/0001_init.sql`):**
-  - Single clean initialization migration with 17 active tables (`admins`, `sessions`, `nodes`, `users`, `subscriptions`, `app_settings`, `external_gateways`, `chains`, `chain_hops`, `subscription_chains`, `metric_samples`, `alert_rules`, `alert_events`, `ip_checks`, `providers`, `ip_rotations`, `audit_log`) plus `schema_migrations`.
+- **Versioned SQLite Schema (`internal/store/migrations/0001_init.sql`, `0002_node_transit_transport.sql`):**
+  - Base initialization plus incremental migrations across 17 active tables (`admins`, `sessions`, `nodes`, `users`, `subscriptions`, `app_settings`, `external_gateways`, `chains`, `chain_hops`, `subscription_chains`, `metric_samples`, `alert_rules`, `alert_events`, `ip_checks`, `providers`, `ip_rotations`, `audit_log`) plus `schema_migrations`.
   - Universal `nodes` have no legacy role partitioning, target-exit pinning, or slot-port JSON maps.
   - Subscriptions bind explicitly to multi-hop chains via `subscription_chains` (`chain_ids`).
 - **Graph Xray Config Generation, `dialerProxy` Chaining & IPv6/wg0 Transit:**
@@ -27,6 +27,7 @@ Every managed server running `waygate-agent` is a uniform node capable of acting
 - `publish_ipv6` (`0 | 1`, default `0`): controls whether the node's `public_ipv6` is advertised as a client-facing subscription endpoint. Keeping `publish_ipv6 = 0` allows a node to use `public_ipv6` strictly for IPv6 inter-hop transit or IP health checks without exposing an IPv6 endpoint to clients.
 - `wg_ip` (`TEXT`, default `''`): optional WireGuard `wg0` overlay IPv4/IPv6 address used when a downstream hop accepts `wg0` transit.
 - `behind_sni_mux` (backed by `exit_sni_mux` column in SQLite and `exit_sni_mux` / `behind_sni_mux` aliases in the API): when `1`, client-facing entry on port `443` is fronted by `sni_mux` using `acceptProxyProtocol: true` on `direct_port` (typically `127.0.0.1:8443` / `[::1]:8443`), while subscriptions still advertise port `443`.
+- `transit_transport` (`'xhttp' | 'vision'`, default `'xhttp'`): selects the inter-hop transport for public REALITY transit (`ipv4` / `ipv6`) targeting this node — either `VLESS + XHTTP + REALITY` (`xhttp`) or `VLESS + TCP + xtls-rprx-vision + REALITY` (`vision`), automatically matched on both the target node's public transit inbound(s) and upstream sending nodes' hop outbounds (including with `sockopt.dialerProxy`). WireGuard overlay transit (`wg0` / `transit-wg`, `security: "none"`) always remains `xhttp` with empty `flow` because Xray-core rejects `xtls-rprx-vision` without TLS/REALITY.
 
 ### 2.2. External Gateways (`external_gateways`)
 External outbound proxies/tunnels managed via `/api/v1/gateways*`:

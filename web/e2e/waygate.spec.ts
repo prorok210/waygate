@@ -3159,7 +3159,132 @@ test.describe("Waygate Control Plane Chromium E2E", () => {
     }
   });
 
-  test("21. Precision UI redesign: Command-K, Chains colored arrows & scalable catalog, Users Connected IP & Extend modal, Settings vertical sub-nav & Light theme", async ({
+  test("21. Per-node transit_transport: create, edit, reload persistence, NodeDetailModal & EN/RU badges", async ({
+    page,
+    waygate
+  }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await loginAsAdmin(page, waygate);
+
+    const peer = await startMockAgentPeer(waygate, { nodeName: "transit-node-1" });
+    try {
+      await page.locator("aside.wg-sidebar").getByRole("button", { name: "Nodes" }).click();
+      await expect(page.locator("h1.wg-topbar-title")).toHaveText("Nodes");
+
+      // 1. Open Add Node modal and verify Client Transport (Entry) + Transit Transport controls & hint
+      await page.getByRole("button", { name: "Add Node" }).click();
+      const modal = page.locator(".wg-modal");
+      await expect(modal).toBeVisible();
+      await expect(modal.locator('label[for="wg-node-transport"]')).toHaveText(
+        "Client Transport (Entry)"
+      );
+      await expect(modal.locator('label[for="wg-node-transit-transport"]')).toHaveText(
+        "Transit Transport"
+      );
+      await expect(page.locator("#wg-node-transport")).toContainText("XHTTP (Default)");
+      await expect(page.locator("#wg-node-transit-transport")).toContainText(
+        "XHTTP (Default)"
+      );
+      await expect(modal).toContainText("wg0 stays on WireGuard tunnel");
+
+      // Create node with client=xhttp, transit=vision
+      await page.locator("#wg-node-name").fill("transit-node-1");
+      await selectCustomOption(page, "#wg-node-transit-transport", { value: "vision" });
+      await expect(page.locator("#wg-node-transit-transport")).toContainText("Vision TCP");
+      await page.locator("#wg-node-domain").fill("transit1.example.com");
+      await page.locator("#wg-node-agent").fill(peer.addr);
+      await page.locator("#wg-node-ipv4").fill("198.51.100.41");
+      await page.locator("#wg-node-wgip").fill("10.250.0.41");
+      await page.locator("#wg-node-sni").fill("transit1.example.com");
+      await page.getByRole("button", { name: "Generate Keys" }).click();
+      await expect(page.locator("#wg-node-pubkey")).not.toHaveValue("");
+      await modal.getByRole("button", { name: "Save" }).click();
+
+      await expect(modal).toBeHidden();
+      await expect(page.getByText('Node "transit-node-1" created.')).toBeVisible();
+
+      const row = page
+        .locator("table.wg-table tbody tr")
+        .filter({ hasText: "transit-node-1" })
+        .first();
+      await expect(row).toContainText("client: xhttp");
+      await expect(row).toContainText("transit: vision");
+      await expect(row.locator(".wg-transport-badge.wg-badge-purple")).toContainText(
+        "transit: vision"
+      );
+
+      // 2. Reload page and verify real SQLite persistence via bin/waygated
+      await page.reload();
+      await page.locator("aside.wg-sidebar").getByRole("button", { name: "Nodes" }).click();
+      await expect(row).toContainText("client: xhttp");
+      await expect(row).toContainText("transit: vision");
+      await expect(row.locator(".wg-transport-badge.wg-badge-purple")).toContainText(
+        "transit: vision"
+      );
+
+      // 3. Open NodeDetailModal drawer and verify transport badges in VPN & Security Context
+      await row.click();
+      const detailModal = page.locator(".wg-infra-drawer.wg-drawer-panel.wg-modal-xl");
+      await expect(detailModal).toBeVisible();
+      await expect(detailModal).toContainText("Node Details: transit-node-1");
+      await expect(detailModal).toContainText("Transports:");
+      await expect(detailModal).toContainText("client: xhttp");
+      await expect(detailModal.locator(".wg-transport-badge.wg-badge-purple")).toContainText(
+        "transit: vision"
+      );
+
+      // 4. Edit Node from detail card -> verify pre-populated transit=vision -> flip to client=vision, transit=xhttp
+      await page.locator("#wg-node-detail-edit").click();
+      await expect(modal).toBeVisible();
+      await expect(page.locator("#wg-node-transport")).toContainText("XHTTP (Default)");
+      await expect(page.locator("#wg-node-transit-transport")).toContainText("Vision TCP");
+
+      await selectCustomOption(page, "#wg-node-transport", { value: "vision" });
+      await selectCustomOption(page, "#wg-node-transit-transport", { value: "xhttp" });
+      await modal.getByRole("button", { name: "Save" }).click();
+
+      await expect(modal).toBeHidden();
+      await expect(page.getByText('Node "transit-node-1" updated.')).toBeVisible();
+      await expect(row.locator(".wg-transport-badge.wg-badge-info")).toContainText(
+        "client: vision"
+      );
+      await expect(row).toContainText("transit: xhttp");
+      await expect(row.locator(".wg-transport-badge.wg-badge-purple")).toHaveCount(0);
+
+      // 5. Verify PATCH persistence across reload + RU localization of labels & badges
+      await page.reload();
+      await page.locator("aside.wg-sidebar").getByRole("button", { name: "Nodes" }).click();
+      await expect(row.locator(".wg-transport-badge.wg-badge-info")).toContainText(
+        "client: vision"
+      );
+      await expect(row).toContainText("transit: xhttp");
+
+      await page.getByRole("button", { name: "RU" }).click();
+      await expect(row).toContainText("клиент: vision");
+      await expect(row).toContainText("транзит: xhttp");
+      await row
+        .getByRole("button", { name: /Дополнительные действия \(transit-node-1\)/ })
+        .click();
+      await page.getByRole("menuitem", { name: "Изменить" }).click();
+      await expect(modal).toBeVisible();
+      await expect(modal.locator('label[for="wg-node-transport"]')).toHaveText(
+        "Клиентский транспорт (вход)"
+      );
+      await expect(modal.locator('label[for="wg-node-transit-transport"]')).toHaveText(
+        "Транзитный транспорт"
+      );
+      await expect(modal).toContainText("wg0 остаётся в туннеле WireGuard");
+      await modal.getByRole("button", { name: "Отмена" }).click();
+      await page.getByRole("button", { name: "EN" }).click();
+    } finally {
+      if (!page.isClosed()) {
+        await page.goto("about:blank");
+      }
+      await peer.stop();
+    }
+  });
+
+  test("22. Precision UI redesign: Command-K, Chains colored arrows & scalable catalog, Users Connected IP & Extend modal, Settings vertical sub-nav & Light theme", async ({
     page
   }) => {
     const waygate = await startWaygatedInstance({ metricsIntervalSec: 5 });

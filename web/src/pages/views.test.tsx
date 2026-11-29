@@ -177,6 +177,7 @@ const SAMPLE_NODES: NodeDTO[] = [
     reality_short_id: "01020304",
     host_label_base: "Relay",
     client_transport: "xhttp",
+    transit_transport: "xhttp",
     ip_provider_id: null,
     ip_provider_meta: {},
     dns_provider_id: null,
@@ -210,6 +211,7 @@ const SAMPLE_NODES: NodeDTO[] = [
     reality_short_id: "aabbccdd",
     host_label_base: "Exit",
     client_transport: "xhttp",
+    transit_transport: "vision",
     ip_provider_id: null,
     ip_provider_meta: {},
     dns_provider_id: null,
@@ -1579,6 +1581,14 @@ describe("NodesPage", () => {
       html.indexOf('id="wg-node-wgip"')
     );
     expect(html).toContain("exit-1");
+    expect(html).toContain('id="wg-node-transport"');
+    expect(html).toContain('id="wg-node-transit-transport"');
+    expect(html).toContain("Client Transport (Entry)");
+    expect(html).toContain("Transit Transport");
+    expect(html).toContain("wg0 stays on WireGuard tunnel");
+    expect(html).toContain("client:");
+    expect(html).toContain("transit:");
+    expect(html).toContain("wg-badge-purple");
     expect(html).toContain("Sync");
     expect(html).toContain("Restart");
     expect(html).toContain('autoComplete="new-password"');
@@ -1599,14 +1609,31 @@ describe("NodesPage", () => {
     expect(ruNodesHtml).toContain("Рекомендуется");
     expect(ruNodesHtml).toContain("смена или ротация IP сервера не сломает ссылки клиентов");
     expect(ruNodesHtml).toContain("Подписка: Fallback IP");
+    expect(ruNodesHtml).toContain("Клиентский транспорт (вход)");
+    expect(ruNodesHtml).toContain("Транзитный транспорт");
+    expect(ruNodesHtml).toContain("клиент:");
+    expect(ruNodesHtml).toContain("транзит:");
 
     const draft = nodeToFormState(SAMPLE_NODES[0]);
     expect(draft.public_domain).toBe("relay.example.com");
+    expect(draft.client_transport).toBe("xhttp");
+    expect(draft.transit_transport).toBe("xhttp");
     draft.public_domain = "";
     draft.reality_dest = "";
+    draft.transit_transport = "vision";
     const patchPayload = buildNodePayload(draft);
     expect(patchPayload.public_domain).toBe("");
     expect(patchPayload.reality_dest).toBe("");
+    expect(patchPayload.client_transport).toBe("xhttp");
+    expect(patchPayload.transit_transport).toBe("vision");
+
+    const exitDraft = nodeToFormState(SAMPLE_NODES[1]);
+    expect(exitDraft.transit_transport).toBe("vision");
+    exitDraft.client_transport = "vision";
+    exitDraft.transit_transport = "xhttp";
+    const flippedPatchPayload = buildNodePayload(exitDraft);
+    expect(flippedPatchPayload.client_transport).toBe("vision");
+    expect(flippedPatchPayload.transit_transport).toBe("xhttp");
 
     const keygenApi = new WaygateApiClient({
       fetchImpl: () =>
@@ -2460,6 +2487,8 @@ describe("M2 Sync: Universal Nodes, Gateways, Chains, Users/Subs & Inline Modal 
     expect(fresh.publish_ipv6).toBe(false);
     expect(fresh.wg_ip).toBe("");
     expect(fresh.behind_sni_mux).toBe(false);
+    expect(fresh.client_transport).toBe("xhttp");
+    expect(fresh.transit_transport).toBe("xhttp");
 
     // Port parsing preserves explicit "0" (never silently drops to undefined via || undefined)
     expect(parseOptionalNodePort("")).toBeUndefined();
@@ -2472,10 +2501,13 @@ describe("M2 Sync: Universal Nodes, Gateways, Chains, Users/Subs & Inline Modal 
     createDraft.wg_ip = "10.250.0.9";
     createDraft.publish_ipv6 = true;
     createDraft.cover_tls_port = "0";
+    createDraft.transit_transport = "vision";
     const createPayload = buildNodePayload(createDraft);
     expect(createPayload.wg_ip).toBe("10.250.0.9");
     expect(createPayload.publish_ipv6).toBe(true);
     expect(createPayload.behind_sni_mux).toBe(false);
+    expect(createPayload.client_transport).toBe("xhttp");
+    expect(createPayload.transit_transport).toBe("vision");
     expect("exit_sni_mux" in createPayload).toBe(false);
     expect(createPayload.cover_tls_port).toBe(0);
 

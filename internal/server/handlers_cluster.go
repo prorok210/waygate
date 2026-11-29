@@ -45,6 +45,7 @@ type createNodeRequest struct {
 	RealityShortID    string            `json:"reality_short_id"`
 	HostLabelBase     string            `json:"host_label_base"`
 	ClientTransport   string            `json:"client_transport"`
+	TransitTransport  string            `json:"transit_transport"`
 	IPProviderID      *int64            `json:"ip_provider_id"`
 	IPProviderMeta    OptionalStringMap `json:"ip_provider_meta"`
 	DNSProviderID     *int64            `json:"dns_provider_id"`
@@ -73,6 +74,7 @@ type patchNodeRequest struct {
 	RealityShortID    *string           `json:"reality_short_id"`
 	HostLabelBase     *string           `json:"host_label_base"`
 	ClientTransport   *string           `json:"client_transport"`
+	TransitTransport  *string           `json:"transit_transport"`
 	IPProviderID      OptionalInt64     `json:"ip_provider_id"`
 	IPProviderMeta    OptionalStringMap `json:"ip_provider_meta"`
 	DNSProviderID     OptionalInt64     `json:"dns_provider_id"`
@@ -224,6 +226,7 @@ func buildNodeFromCreateRequest(req createNodeRequest) (*store.Node, error) {
 		DirectPort:          defaultIntPtr(req.DirectPort, xray.DefaultDirectPort),
 		TransitPort:         defaultIntPtr(req.TransitPort, xray.DefaultTransitPort),
 		ClientTransport:     defaultTrimmedString(req.ClientTransport, xray.ClientTransportXHTTP),
+		TransitTransport:    defaultTrimmedString(req.TransitTransport, xray.TransitTransportXHTTP),
 		RealityPublicKey:    strings.TrimSpace(req.RealityPublicKey),
 		RealityShortID:      strings.TrimSpace(req.RealityShortID),
 		HostLabelBase:       strings.TrimSpace(req.HostLabelBase),
@@ -237,10 +240,11 @@ func buildNodeFromCreateRequest(req createNodeRequest) (*store.Node, error) {
 
 func nodeAuditMeta(node *store.Node) map[string]any {
 	meta := map[string]any{
-		"name":             node.Name,
-		"reality_mode":     node.RealityMode,
-		"client_transport": node.ClientTransport,
-		"enabled":          node.Enabled,
+		"name":              node.Name,
+		"reality_mode":      node.RealityMode,
+		"client_transport":  node.ClientTransport,
+		"transit_transport": node.TransitTransport,
+		"enabled":           node.Enabled,
 	}
 	if node.PublicDomain != "" {
 		meta["public_domain"] = node.PublicDomain
@@ -387,6 +391,13 @@ func applyPatchNodeFields(node *store.Node, req patchNodeRequest) error {
 			return errors.New("client_transport must be 'xhttp' or 'vision'")
 		}
 		node.ClientTransport = ct
+	}
+	if req.TransitTransport != nil {
+		tt := strings.TrimSpace(*req.TransitTransport)
+		if tt == "" {
+			return errors.New("transit_transport must be 'xhttp' or 'vision'")
+		}
+		node.TransitTransport = tt
 	}
 	if req.IPProviderID.Set {
 		node.IPProviderID = cloneInt64Ptr(req.IPProviderID.Value)
@@ -543,6 +554,7 @@ func nodeStructuralConfigChanged(prev, cur store.Node) (changed bool, transitFac
 
 func nodeTransitConfigChanged(prev, cur store.Node) bool {
 	return prev.TransitPort != cur.TransitPort ||
+		normalizeNodeTransportForDiff(prev.TransitTransport) != normalizeNodeTransportForDiff(cur.TransitTransport) ||
 		canonicalMonitorIP(prev.PublicIPv4) != canonicalMonitorIP(cur.PublicIPv4) ||
 		canonicalMonitorIP(prev.PublicIPv6) != canonicalMonitorIP(cur.PublicIPv6) ||
 		canonicalMonitorIP(prev.WGIP) != canonicalMonitorIP(cur.WGIP) ||
@@ -1412,6 +1424,11 @@ func validateNodeBasics(n *store.Node) error {
 		return errors.New("client_transport must be 'xhttp' or 'vision'")
 	}
 	n.ClientTransport = clientTransport
+	transitTransport, err := xray.NormalizeTransitTransport(n.TransitTransport)
+	if err != nil {
+		return errors.New("transit_transport must be 'xhttp' or 'vision'")
+	}
+	n.TransitTransport = transitTransport
 	return nil
 }
 

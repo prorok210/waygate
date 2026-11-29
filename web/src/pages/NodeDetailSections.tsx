@@ -22,6 +22,7 @@ import {
 } from "../utils/format";
 import { formatChainHopLabel } from "./chainsHelpers";
 import { RANGES } from "./dashboardHelpers";
+import { NodeTransportBadges } from "./NodesSections";
 import {
   buildNodeDetailChartSeries,
   calcMemoryUsagePct,
@@ -219,6 +220,7 @@ export function NodeNetworkRealityConfigSection({
   const { t, lang } = useI18n();
   const validation = resolveFailClosedStatus(node, detail, lang);
   const clientTransport = node.client_transport ?? "xhttp";
+  const transitTransport = node.transit_transport ?? "xhttp";
 
   const rows: Array<{ key: string; value: string }> = [
     { key: t("nodes.fieldAgentAddr"), value: node.agent_addr || "—" },
@@ -236,7 +238,7 @@ export function NodeNetworkRealityConfigSection({
     { key: t("nodes.fieldWgIp"), value: node.wg_ip || "—" },
     {
       key: t("nodes.fieldTransport"),
-      value: `${clientTransport} · :${node.direct_port} / transit :${node.transit_port}`
+      value: `${clientTransport} :${node.direct_port} / transit ${transitTransport} :${node.transit_port}`
     },
     {
       key: t("nodes.fieldRealityMode"),
@@ -660,6 +662,16 @@ export function NodeVpnContextSection({ detail }: { detail: NodeDetailDTO }) {
           </div>
           <div className="wg-small wg-tabular">
             {t("nodes.detail.activeClientsLabel")}: <strong>{xray.active_users}</strong>
+          </div>
+          <div className="wg-detail-transport-row">
+            <span className="wg-small wg-muted">
+              {t("nodes.detail.transportProfileLabel")}:
+            </span>
+            <NodeTransportBadges
+              clientTransport={detail.node.client_transport}
+              transitTransport={detail.node.transit_transport}
+              className="wg-detail-transport-badges"
+            />
           </div>
           <div className="wg-small wg-muted">
             {t("nodes.detail.lastSeenLabel")}: {formatDateTime(xray.last_seen_at)}

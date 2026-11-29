@@ -3520,6 +3520,46 @@ func TestWaveCVisionStandaloneAndMultiExitE2E(t *testing.T) {
 		clashText := string(clashBody)
 		assert.Contains(t, clashText, `network: "tcp"`)
 		assert.Contains(t, clashText, `flow: "xtls-rprx-vision"`)
+
+		// 4. PATCH downstream exitNode transit_transport -> vision automatically reconciles
+		// both exit (transit-v4 -> tcp + vision flow) and upstream entry (hop outbound -> tcp + vision flow).
+		var patchedExit server.NodeDTO
+		env.api.mustJSON(http.MethodPatch, fmt.Sprintf("/api/v1/nodes/%d", exitNode.ID), map[string]any{
+			"transit_transport": xray.TransitTransportVision,
+		}, http.StatusOK, &patchedExit)
+		assert.Equal(t, xray.TransitTransportVision, patchedExit.TransitTransport)
+
+		var renderedExitVision xray.Config
+		require.NoError(t, json.Unmarshal(exitAgent.runner.LastConfig(), &renderedExitVision))
+		checkedTransitVision := false
+		for _, inb := range renderedExitVision.Inbounds {
+			if inb.Tag == "transit-v4" {
+				checkedTransitVision = true
+				require.NotNil(t, inb.StreamSettings)
+				assert.Equal(t, "tcp", inb.StreamSettings.Network)
+				assert.Nil(t, inb.StreamSettings.XHTTPSettings)
+				settingsRaw, mErr := json.Marshal(inb.Settings)
+				require.NoError(t, mErr)
+				assert.Contains(t, string(settingsRaw), `"flow":"xtls-rprx-vision"`)
+			}
+		}
+		assert.True(t, checkedTransitVision, "transit-v4 inbound missing after vision transit PATCH")
+
+		var renderedEntryVision xray.Config
+		require.NoError(t, json.Unmarshal(entryAgent.runner.LastConfig(), &renderedEntryVision))
+		checkedEntryHopVision := false
+		for _, rawOB := range renderedEntryVision.Outbounds {
+			var ob map[string]any
+			require.NoError(t, json.Unmarshal(rawOB, &ob))
+			if ob["protocol"] == "vless" {
+				checkedEntryHopVision = true
+				ss, _ := ob["streamSettings"].(map[string]any)
+				assert.Equal(t, "tcp", ss["network"])
+				assert.NotContains(t, ss, "xhttpSettings")
+				assert.Contains(t, string(rawOB), `"flow":"xtls-rprx-vision"`)
+			}
+		}
+		assert.True(t, checkedEntryHopVision, "entry hop outbound missing after vision transit PATCH")
 	})
 
 	t.Run("standalone_node_gateway_chain_routing", func(t *testing.T) {
