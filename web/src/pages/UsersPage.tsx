@@ -26,7 +26,6 @@ import {
   filterUsersAndSubscriptions,
   subscriptionToFormState,
   userAccountToFormState,
-  usersLabel,
   type SubFormatKey,
   type SubscriptionFormState,
   type UserAccountFormState,
@@ -199,7 +198,7 @@ type PendingUsersDelete =
   { kind: "user"; user: UserDTO } | { kind: "sub"; sub: SubscriptionDTO };
 
 function useExtendSubscriptionModal(api: WaygateApiClient, loadAll: () => Promise<void>) {
-  const { t, lang } = useI18n();
+  const { t } = useI18n();
   const toast = useToast();
   const [extendTarget, setExtendTarget] = useState<SubscriptionDTO | null>(null);
   const [extendDays, setExtendDays] = useState("30");
@@ -231,7 +230,7 @@ function useExtendSubscriptionModal(api: WaygateApiClient, loadAll: () => Promis
       toast.success(
         days === 30
           ? t("users.subExtended", { name: extendTarget.name })
-          : usersLabel(lang, "subExtendedDays", { name: extendTarget.name, days })
+          : t("users.subExtendedDays", { name: extendTarget.name, days })
       );
       setExtendTarget(null);
       await loadAll();

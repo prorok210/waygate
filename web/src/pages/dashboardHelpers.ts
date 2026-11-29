@@ -8,6 +8,7 @@ import type {
   TimeseriesPointDTO,
   TimeseriesRange
 } from "../api/types";
+import { translate } from "../i18n/translate";
 
 export const RANGES: TimeseriesRange[] = ["1h", "6h", "24h", "7d"];
 
@@ -62,21 +63,22 @@ export function formatCompactRelativeTime(
   if (!Number.isFinite(parsed)) {
     return iso;
   }
+  const resolvedLang = lang === "ru" ? "ru" : "en";
   const diffSec = Math.max(0, Math.floor((nowMs - parsed) / 1000));
   if (diffSec < 60) {
-    return lang === "ru" ? "только что" : "just now";
+    return translate(resolvedLang, "common.justNow");
   }
   const mins = Math.floor(diffSec / 60);
   if (mins < 60) {
-    return lang === "ru" ? `${mins}м назад` : `${mins}m ago`;
+    return translate(resolvedLang, "common.minutesAgo", { n: mins });
   }
   const hours = Math.floor(mins / 60);
   if (hours < 24) {
-    return lang === "ru" ? `${hours}ч назад` : `${hours}h ago`;
+    return translate(resolvedLang, "common.hoursAgo", { n: hours });
   }
   const days = Math.floor(hours / 24);
   if (days < 7) {
-    return lang === "ru" ? `${days}д назад` : `${days}d ago`;
+    return translate(resolvedLang, "common.daysAgo", { n: days });
   }
   const d = new Date(parsed);
   const mon = String(d.getUTCMonth() + 1).padStart(2, "0");

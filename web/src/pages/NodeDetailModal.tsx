@@ -118,7 +118,7 @@ function NodeInspectorDrawerShell({
 
   const content = (
     <div
-      className="wg-drawer-backdrop"
+      className="wg-drawer-backdrop wg-infra-drawer-backdrop"
       role="dialog"
       aria-modal="true"
       aria-label={title}
@@ -285,7 +285,7 @@ function NodeDrawerHeader({
   onRefreshAll: () => void;
   onClose: () => void;
 }) {
-  const { t, lang } = useI18n();
+  const { t } = useI18n();
   const health = resolveNodeHealthState(node, null);
   const subtitleItems = [
     node.agent_addr,
@@ -297,13 +297,9 @@ function NodeDrawerHeader({
     health === "online" ? "is-healthy" : health === "degraded" ? "is-warn" : "";
   const statusPillLabel =
     health === "online"
-      ? lang === "ru"
-        ? "Онлайн"
-        : "Online"
+      ? t("nodes.filterOnline")
       : health === "degraded"
-        ? lang === "ru"
-          ? "Деградация"
-          : "Degraded"
+        ? t("nodes.filterDegraded")
         : t("common.disabled");
 
   return (

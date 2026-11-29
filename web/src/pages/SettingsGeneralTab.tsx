@@ -153,8 +153,7 @@ function GeneralSettingsForm({
 }
 
 function RuntimeStatusCard({ health }: { health: HealthResponse }) {
-  const { t, lang } = useI18n();
-  const isRu = lang === "ru";
+  const { t } = useI18n();
 
   return (
     <section
@@ -167,11 +166,7 @@ function RuntimeStatusCard({ health }: { health: HealthResponse }) {
             <ShieldIcon size={16} />
             {t("settings.general.runtimeInfoTitle")}
           </h3>
-          <p className="wg-card-subtitle">
-            {isRu
-              ? "Параметры рантайма control plane и изоляции контуров"
-              : "Control plane runtime build and isolation posture"}
-          </p>
+          <p className="wg-card-subtitle">{t("settings.general.runtimeSubtitle")}</p>
         </div>
         <span className="wg-ops-pill wg-ops-pill-healthy">
           <span className="wg-ops-pill-dot" aria-hidden="true" />
@@ -202,38 +197,36 @@ function RuntimeStatusCard({ health }: { health: HealthResponse }) {
             </span>
           </div>
           <div className="wg-ops-runtime-value">
-            {isRu ? "Встроенное хранилище SQLite (WAL)" : "Embedded SQLite (WAL)"}
+            {t("settings.general.runtimeSqliteValue")}
           </div>
         </div>
 
         <div className="wg-ops-runtime-tile">
           <div className="wg-ops-runtime-head">
             <span className="wg-ops-runtime-label">
-              {isRu ? "Листенер подписок" : "Subscription Listener"}
+              {t("settings.general.runtimeSubListenerLabel")}
             </span>
             <span className="wg-ops-pill wg-ops-pill-info">
               <span className="wg-ops-pill-dot" aria-hidden="true" />
-              {isRu ? "Изолирован" : "Isolated"}
+              {t("settings.general.runtimeIsolatedBadge")}
             </span>
           </div>
           <div className="wg-ops-runtime-value">
-            {isRu ? "Изолирован от Admin API" : "Isolated from Admin API"}
+            {t("settings.general.runtimeSubListenerValue")}
           </div>
         </div>
 
         <div className="wg-ops-runtime-tile">
           <div className="wg-ops-runtime-head">
             <span className="wg-ops-runtime-label">
-              {isRu ? "Безопасность панели" : "Admin Security"}
+              {t("settings.general.runtimeAdminSecLabel")}
             </span>
             <span className="wg-ops-pill wg-ops-pill-accent">
-              {health.web_embedded ? "go:embed" : "API"}
+              {health.web_embedded ? "Web UI" : "API"}
             </span>
           </div>
           <div className="wg-ops-runtime-value">
-            {isRu
-              ? "Сессии HttpOnly + CSRF + TOTP 2FA"
-              : "HttpOnly Sessions + CSRF + TOTP 2FA"}
+            {t("settings.general.runtimeAdminSecValue")}
           </div>
         </div>
       </div>

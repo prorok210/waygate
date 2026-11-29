@@ -117,16 +117,14 @@ interface NavItemDef {
 
 interface NavGroup {
   id: "overview" | "infrastructure" | "access" | "system";
-  labelEn: string;
-  labelRu: string;
+  labelKey: I18nKey;
   items: NavItemDef[];
 }
 
 const NAV_GROUPS: NavGroup[] = [
   {
     id: "overview",
-    labelEn: "Overview",
-    labelRu: "Сводка",
+    labelKey: "nav.groupOverview",
     items: [
       {
         id: "dashboard",
@@ -150,8 +148,7 @@ const NAV_GROUPS: NavGroup[] = [
   },
   {
     id: "infrastructure",
-    labelEn: "Infrastructure",
-    labelRu: "Инфраструктура",
+    labelKey: "nav.groupInfrastructure",
     items: [
       {
         id: "nodes",
@@ -181,8 +178,7 @@ const NAV_GROUPS: NavGroup[] = [
   },
   {
     id: "access",
-    labelEn: "Access",
-    labelRu: "Доступ",
+    labelKey: "nav.groupAccess",
     items: [
       {
         id: "users",
@@ -194,8 +190,7 @@ const NAV_GROUPS: NavGroup[] = [
   },
   {
     id: "system",
-    labelEn: "System",
-    labelRu: "Система",
+    labelKey: "nav.groupSystem",
     items: [
       {
         id: "audit",
@@ -213,12 +208,9 @@ const NAV_GROUPS: NavGroup[] = [
   }
 ];
 
-function resolveNavGroupLabel(tab: NavTab, lang: Lang): string {
+function resolveNavGroupLabelKey(tab: NavTab): I18nKey {
   const group = NAV_GROUPS.find((g) => g.items.some((item) => item.id === tab));
-  if (!group) {
-    return lang === "ru" ? "Сводка" : "Overview";
-  }
-  return lang === "ru" ? group.labelRu : group.labelEn;
+  return group ? group.labelKey : "nav.groupOverview";
 }
 
 const PAGE_TITLE_KEYS: Record<NavTab, I18nKey> = {
@@ -305,9 +297,7 @@ function AppSidebar({
             key={group.id}
             className={groupIndex > 0 ? "wg-nav-group" : "wg-nav-group-first"}
           >
-            <div className="wg-nav-group-heading">
-              {lang === "ru" ? group.labelRu : group.labelEn}
-            </div>
+            <div className="wg-nav-group-heading">{t(group.labelKey)}</div>
             {group.items.map((item) => {
               const label = t(item.labelKey);
               return (
@@ -402,10 +392,10 @@ function AppTopbar({
   onOpenQuickJump: () => void;
   onToggleLive: () => void;
 }) {
-  const { lang, t } = useI18n();
-  const sectionLabel = resolveNavGroupLabel(activeTab, lang);
-  const quickJumpAria = lang === "ru" ? "Быстрый переход" : "Quick jump";
-  const quickJumpLabel = lang === "ru" ? "Перейти…" : "Quick jump…";
+  const { t } = useI18n();
+  const sectionLabel = t(resolveNavGroupLabelKey(activeTab));
+  const quickJumpAria = t("nav.quickJump");
+  const quickJumpLabel = t("nav.quickJumpTrigger");
 
   return (
     <header className="wg-topbar">
@@ -553,6 +543,7 @@ function AppMainContent({
         {activeTab === "dashboard" ? (
           <DashboardPage
             api={api}
+            hideLivePill
             onAlertCountChange={onSetAlertsCount}
             onNavigate={{
               toMonitoring: () => onSelectTab("monitoring"),
@@ -568,7 +559,7 @@ function AppMainContent({
           />
         ) : null}
         {activeTab === "monitoring" ? (
-          <MonitoringPage api={api} onAlertCountChange={onSetAlertsCount} />
+          <MonitoringPage api={api} hideLivePill onAlertCountChange={onSetAlertsCount} />
         ) : null}
         {activeTab === "alerts" ? (
           <AlertsPage api={api} onAlertCountChange={onSetAlertsCount} />
@@ -790,21 +781,21 @@ function AppAuthenticatedLayout({
   onAdminUpdated: (admin: AdminDTO) => void;
   onLogout: () => void;
 }) {
-  const { lang, t } = useI18n();
+  const { t } = useI18n();
   const quickJumpItems = useMemo<QuickJumpEntry[]>(
     () =>
       NAV_GROUPS.flatMap((group) =>
         group.items.map((item) => ({
           id: item.id,
           groupId: group.id,
-          groupLabel: lang === "ru" ? group.labelRu : group.labelEn,
+          groupLabel: t(group.labelKey),
           label: t(item.labelKey),
           icon: item.icon,
           keywords: item.keywords,
           badgeCount: item.id === "alerts" ? activeAlertsCount : undefined
         }))
       ),
-    [activeAlertsCount, lang, t]
+    [activeAlertsCount, t]
   );
 
   return (

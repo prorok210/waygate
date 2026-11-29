@@ -154,7 +154,7 @@ function useChainsProbeState(
   chains: ChainDTO[],
   initialProbeResult: ChainProbeResultDTO | null
 ) {
-  const { t, lang } = useI18n();
+  const { t } = useI18n();
   const toast = useToast();
   const [probingAll, setProbingAll] = useState(false);
   const [probingIds, setProbingIds] = useState<ReadonlySet<number>>(() => new Set());
@@ -223,22 +223,14 @@ function useChainsProbeState(
       const results = await Promise.all(targets.map((chain) => handleProbe(chain, true)));
       const passed = results.filter((r) => r?.ok).length;
       if (passed === targets.length) {
-        toast.success(
-          lang === "ru"
-            ? `Проверено цепочек: ${passed}/${targets.length} без ошибок.`
-            : `Probed ${passed}/${targets.length} chains cleanly.`
-        );
+        toast.success(t("chains.probeAllClean", { passed, total: targets.length }));
       } else {
-        toast.warning(
-          lang === "ru"
-            ? `Проба завершена: ${passed}/${targets.length} успешно.`
-            : `Probe completed: ${passed}/${targets.length} passed.`
-        );
+        toast.warning(t("chains.probeAllPartial", { passed, total: targets.length }));
       }
     } finally {
       setProbingAll(false);
     }
-  }, [chains, handleProbe, lang, probingAll, toast]);
+  }, [chains, handleProbe, probingAll, t, toast]);
 
   return {
     probingAll,

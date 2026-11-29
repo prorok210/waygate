@@ -98,7 +98,7 @@
 .wg-ops-pill-healthy {
   color: var(--healthy, #34d399);
   background: var(--healthy-soft, rgba(52, 211, 153, 0.13));
-  border-color: rgba(52, 211, 153, 0.34);
+  border-color: var(--healthy-border, rgba(52, 211, 153, 0.34));
 }
 
 .wg-ops-pill-accent {
@@ -110,25 +110,25 @@
 .wg-ops-pill-warn {
   color: var(--warn, #fbbf24);
   background: var(--warn-soft, rgba(251, 191, 36, 0.14));
-  border-color: rgba(251, 191, 36, 0.36);
+  border-color: var(--warn-border, rgba(251, 191, 36, 0.36));
 }
 
 .wg-ops-pill-danger {
   color: var(--danger, #f87171);
   background: var(--danger-soft, rgba(248, 113, 113, 0.14));
-  border-color: rgba(248, 113, 113, 0.38);
+  border-color: var(--danger-border, rgba(248, 113, 113, 0.38));
 }
 
 .wg-ops-pill-info {
   color: var(--info, #38bdf8);
   background: var(--info-soft, rgba(56, 189, 248, 0.13));
-  border-color: rgba(56, 189, 248, 0.34);
+  border-color: var(--info-border, rgba(56, 189, 248, 0.34));
 }
 
 .wg-ops-pill-purple {
   color: var(--purple, #a78bfa);
   background: var(--purple-soft, rgba(167, 139, 250, 0.14));
-  border-color: rgba(167, 139, 250, 0.36);
+  border-color: var(--purple-border, rgba(167, 139, 250, 0.36));
 }
 
 .wg-ops-pill-dot {
@@ -330,7 +330,7 @@
 }
 
 .wg-ops-node-row.is-degraded {
-  border-color: rgba(251, 191, 36, 0.55);
+  border-color: var(--warn-border, rgba(251, 191, 36, 0.55));
   background: linear-gradient(
     90deg,
     var(--warn-soft, rgba(251, 191, 36, 0.14)) 0%,
@@ -339,7 +339,7 @@
 }
 
 .wg-ops-node-row.is-down {
-  border-color: rgba(248, 113, 113, 0.55);
+  border-color: var(--danger-border, rgba(248, 113, 113, 0.55));
   background: linear-gradient(
     90deg,
     var(--danger-soft, rgba(248, 113, 113, 0.14)) 0%,
@@ -554,7 +554,7 @@
 }
 
 .wg-ops-monitor-table tbody tr.wg-node-load-row.is-selected:hover td {
-  background: rgba(94, 106, 210, 0.22);
+  background: color-mix(in srgb, var(--accent, #5e6ad2) 20%, transparent);
 }
 
 .wg-ops-monitor-hint {
@@ -753,7 +753,7 @@
 }
 
 .wg-ops-ip-node-card.is-fail {
-  border-color: rgba(248, 113, 113, 0.45);
+  border-color: var(--danger-border, rgba(248, 113, 113, 0.45));
 }
 
 .wg-ops-ip-node-head {

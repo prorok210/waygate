@@ -10,7 +10,6 @@ import type {
   UserPatchInput,
   UserStatus
 } from "../api/types";
-import type { Lang } from "../i18n";
 import { fromDatetimeLocalValue, toDatetimeLocalValue, toSafeHttpUrl } from "../utils/format";
 
 export const GIB = 1024 * 1024 * 1024;
@@ -22,64 +21,6 @@ export interface ClientDeepLink {
   name: string;
   tag: string;
   href: string | null;
-}
-
-const USERS_EXTRA_I18N = {
-  kpiTotalUsers: { en: "Total Users", ru: "Всего пользователей" },
-  kpiActiveSubs: { en: "Active Subscriptions", ru: "Активные подписки" },
-  kpiOnlineNow: { en: "Connected Now", ru: "Сейчас онлайн" },
-  kpiTotalTraffic: { en: "Total Traffic", ru: "Общий трафик" },
-  kpiUsersActiveMeta: { en: "{{active}} active", ru: "{{active}} акт." },
-  kpiSubsTotalMeta: { en: "{{total}} total profiles", ru: "{{total}} всего профилей" },
-  kpiOnlineSubMeta: { en: "Active client sessions", ru: "Активные клиентские сессии" },
-  kpiTrafficMeta: { en: "Across all subscriptions", ru: "По всем подпискам" },
-  colConnectedIp: { en: "Connected IP", ru: "IP подключения" },
-  colSubscription: { en: "Subscription", ru: "Подписка" },
-  colSubscriptionProfile: { en: "Subscription Profile", ru: "Профиль подписки" },
-  statusOffline: { en: "Offline", ru: "Офлайн" },
-  statusOnline: { en: "Online", ru: "Онлайн" },
-  searchPlaceholder: {
-    en: "Search by username, display name, subscription, IP, or note…",
-    ru: "Поиск по логину, имени, подписке, IP или заметке…"
-  },
-  actionExtend: { en: "Extend", ru: "Продлить" },
-  extendModalTitle: { en: "Extend Subscription", ru: "Продлить подписку" },
-  extendDurationLabel: { en: "Extension duration (days)", ru: "Срок продления (дней)" },
-  extendCurrentExpiry: { en: "Current expiry", ru: "Текущий срок" },
-  extendNewExpiry: { en: "New expiry", ru: "Новый срок" },
-  subExtendedDays: {
-    en: 'Extended "{{name}}" by {{days}} days.',
-    ru: "Срок действия «{{name}}» продлён на {{days}} дн."
-  },
-  drawerDeepLinksLabel: { en: "Quick Client Import", ru: "Быстрый импорт в клиенты" },
-  drawerDeepLinksDisabledHint: {
-    en: "Set a public HTTPS Subscription Base URL in Settings → General to enable one-click client links.",
-    ru: "Укажите публичный HTTPS-адрес подписок в «Настройки → Общие», чтобы включить ссылки быстрого импорта."
-  },
-  drawerOpenSubPage: { en: "Open Sub Page", ru: "Открыть страницу" },
-  drawerQrHint: {
-    en: "Scan with your VPN client camera to import this subscription.",
-    ru: "Отсканируйте камерой VPN-клиента для импорта подписки."
-  },
-  drawerXrayEmail: { en: "Xray ID", ru: "Xray ID" },
-  openInspectorAria: { en: "Inspect QR & links", ru: "Открыть QR и ссылки" }
-} as const;
-
-export type UsersExtraLabelKey = keyof typeof USERS_EXTRA_I18N;
-
-export function usersLabel(
-  lang: Lang,
-  key: UsersExtraLabelKey,
-  vars?: Record<string, string | number>
-): string {
-  const entry = USERS_EXTRA_I18N[key];
-  let out: string = lang === "ru" ? entry.ru : entry.en;
-  if (vars) {
-    for (const [k, v] of Object.entries(vars)) {
-      out = out.replaceAll(`{{${k}}}`, String(v));
-    }
-  }
-  return out;
 }
 
 export function getUserInitials(displayName: string, username: string): string {

@@ -422,22 +422,17 @@ export function ChainRowProbeFooter({
 }
 
 export function ChainLinkLegend() {
-  const { lang } = useI18n();
+  const { t } = useI18n();
   return (
-    <footer
-      className="wg-infra-legend-bar"
-      aria-label={lang === "ru" ? "Легенда статусов линков" : "Link status legend"}
-    >
-      <span className="wg-infra-legend-title">
-        {lang === "ru" ? "Статус линка" : "Link Status"}
-      </span>
+    <footer className="wg-infra-legend-bar" aria-label={t("chains.legendAria")}>
+      <span className="wg-infra-legend-title">{t("chains.legendTitle")}</span>
       <span className="wg-infra-legend-item">
         <svg className="wg-infra-legend-swatch" viewBox="0 0 28 12" aria-hidden="true">
           <circle cx="4" cy="6" r="2.4" fill="var(--infra-healthy)" />
           <line x1="6" y1="6" x2="21" y2="6" stroke="var(--infra-healthy)" strokeWidth="2" />
           <polygon points="20,3 27,6 20,9" fill="var(--infra-healthy)" />
         </svg>
-        <span>{lang === "ru" ? "Рабочий линк (<120 мс)" : "Working link (<120 ms)"}</span>
+        <span>{t("chains.legendWorking")}</span>
       </span>
       <span className="wg-infra-legend-item">
         <svg className="wg-infra-legend-swatch" viewBox="0 0 28 12" aria-hidden="true">
@@ -445,7 +440,7 @@ export function ChainLinkLegend() {
           <line x1="6" y1="6" x2="21" y2="6" stroke="var(--infra-warn)" strokeWidth="2" />
           <polygon points="20,3 27,6 20,9" fill="var(--infra-warn)" />
         </svg>
-        <span>{lang === "ru" ? "Высокая задержка (>120 мс)" : "High latency (>120 ms)"}</span>
+        <span>{t("chains.legendHighLatency")}</span>
       </span>
       <span className="wg-infra-legend-item">
         <svg className="wg-infra-legend-swatch" viewBox="0 0 28 12" aria-hidden="true">
@@ -460,7 +455,7 @@ export function ChainLinkLegend() {
           />
           <polygon points="20,3 27,6 20,9" fill="var(--infra-danger)" />
         </svg>
-        <span>{lang === "ru" ? "Сбой / недоступен" : "Broken / unreachable"}</span>
+        <span>{t("chains.legendBroken")}</span>
       </span>
       <span className="wg-infra-legend-item">
         <svg className="wg-infra-legend-swatch" viewBox="0 0 28 12" aria-hidden="true">
@@ -468,7 +463,7 @@ export function ChainLinkLegend() {
           <line x1="6" y1="6" x2="21" y2="6" stroke="var(--infra-muted)" strokeWidth="1.8" />
           <polygon points="20,3 27,6 20,9" fill="var(--infra-muted)" />
         </svg>
-        <span>{lang === "ru" ? "Не проверен" : "Unprobed"}</span>
+        <span>{t("chains.legendUnprobed")}</span>
       </span>
     </footer>
   );

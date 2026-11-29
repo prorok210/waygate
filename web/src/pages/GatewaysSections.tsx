@@ -18,7 +18,7 @@ function GatewayProbeCell({
   liveProbe?: ProbeResultDTO;
   probing: boolean;
 }) {
-  const { t, lang } = useI18n();
+  const { t } = useI18n();
   if (probing) {
     return <InlineActivityBadge label={t("gateways.probingButton")} />;
   }
@@ -38,7 +38,7 @@ function GatewayProbeCell({
           {t("gateways.probeOk", { rtt: formatRtt(probeRtt) })}
         </span>
         <div className="wg-ops-gw-exit-ip">
-          <span className="wg-muted">{lang === "ru" ? "Выход:" : "Exit:"}</span>
+          <span className="wg-muted">{t("gateways.exitLabel")}</span>
           <span className="wg-mono">{probeIp || "—"}</span>
         </div>
       </div>
@@ -76,7 +76,7 @@ function GatewayRow({
   onEdit: (gw: GatewayDTO) => void;
   onDelete: (gw: GatewayDTO) => void;
 }) {
-  const { t, lang } = useI18n();
+  const { t } = useI18n();
   const isProbing = busyKey === `probe-${gw.id}`;
   const endpoint = formatGatewayEndpoint(gw);
 
@@ -85,7 +85,7 @@ function GatewayRow({
       ? [
           {
             id: "copy-endpoint",
-            label: lang === "ru" ? "Копировать endpoint" : "Copy endpoint",
+            label: t("gateways.copyEndpoint"),
             icon: <CopyIcon size={14} />,
             onSelect: () => onCopyEndpoint(gw)
           }
@@ -189,7 +189,7 @@ function GatewaysToolbar({
   onProbeAll: () => void;
   onRefresh: () => void;
 }) {
-  const { t, lang } = useI18n();
+  const { t } = useI18n();
   const probeNodeOptions: SelectOption[] = [
     { value: "", label: t("gateways.probeNodeAuto") },
     ...nodes.map((n) => ({
@@ -198,10 +198,9 @@ function GatewaysToolbar({
       badge: n.enabled ? undefined : t("common.disabled")
     }))
   ];
-  const searchPlaceholder =
-    lang === "ru" ? "Поиск по имени, протоколу или хосту…" : "Search name, protocol, or host…";
-  const probeViaLabel = lang === "ru" ? "Проверка через" : "Probe via";
-  const probeAllLabel = lang === "ru" ? "Проверить все" : "Probe All";
+  const searchPlaceholder = t("gateways.searchPlaceholder");
+  const probeViaLabel = t("gateways.probeVia");
+  const probeAllLabel = t("gateways.probeAll");
 
   return (
     <div className="wg-ops-toolbar">
@@ -293,9 +292,8 @@ export function GatewaysTableSection({
   onEdit: (gw: GatewayDTO) => void;
   onDelete: (gw: GatewayDTO) => void;
 }) {
-  const { t, lang } = useI18n();
-  const noMatchesLabel =
-    lang === "ru" ? "Шлюзы по запросу не найдены." : "No gateways match your filter.";
+  const { t } = useI18n();
+  const noMatchesLabel = t("gateways.noMatches");
 
   return (
     <section className="wg-card wg-ops-card" aria-label={t("gateways.title")}>

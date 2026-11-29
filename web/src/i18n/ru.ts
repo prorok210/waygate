@@ -46,7 +46,11 @@ export const ru: I18nMessages = {
     switchToLight: "Включить светлую тему",
     switchToDark: "Включить тёмную тему",
     langSwitcher: "Язык интерфейса",
-    utcHint: "UTC"
+    utcHint: "UTC",
+    justNow: "только что",
+    minutesAgo: "{{n}}м назад",
+    hoursAgo: "{{n}}ч назад",
+    daysAgo: "{{n}}д назад"
   },
   toast: {
     regionLabel: "Уведомления",
@@ -77,7 +81,17 @@ export const ru: I18nMessages = {
     logout: "Выйти",
     twoFaOn: "2FA",
     twoFaOff: "без 2FA",
-    accountButtonTitle: "Открыть настройки аккаунта и безопасности"
+    accountButtonTitle: "Открыть настройки аккаунта и безопасности",
+    groupOverview: "Сводка",
+    groupInfrastructure: "Инфраструктура",
+    groupAccess: "Доступ",
+    groupSystem: "Система",
+    quickJump: "Быстрый переход",
+    quickJumpTrigger: "Перейти…",
+    quickJumpPlaceholder: "Перейти к разделу…",
+    quickJumpEmpty: "Разделы не найдены",
+    quickJumpCurrent: "Текущий",
+    quickJumpNavigate: "Выбор"
   },
   pageTitles: {
     dashboard: "Обзор кластера",
@@ -168,7 +182,8 @@ export const ru: I18nMessages = {
     recentAuditSubtitle: "Последние 5 действий операторов и системы",
     viewFullAudit: "Весь журнал",
     viewNodes: "Открыть узлы",
-    noAuditEntries: "Записей аудита пока нет."
+    noAuditEntries: "Записей аудита пока нет.",
+    inspectAlert: "Открыть"
   },
   monitoring: {
     loadError: "Не удалось загрузить данные мониторинга.",
@@ -353,6 +368,7 @@ export const ru: I18nMessages = {
     webhookPamHint:
       "Отправляйте события только на admin/internal listener (подписочные listener-ы полностью изолированы). Храните токен в файле с правами 0600.",
     webhookCopySnippet: "Копировать пример",
+    webhookCopyCurl: "Копировать cURL",
     webhookSnippetCopied: "Пример webhook скопирован в буфер обмена.",
     webhookCopyError: "Не удалось скопировать пример webhook.",
     toastFiring: "Сработал алерт: {{rule}} ({{target}})",
@@ -378,7 +394,7 @@ export const ru: I18nMessages = {
     viewModeLabel: "Режим отображения",
     viewByUser: "По пользователям",
     viewAllSubs: "Все подписки",
-    searchPlaceholder: "Поиск по логину, имени, профилю или заметке…",
+    searchPlaceholder: "Поиск по логину, имени, подписке, IP или заметке…",
     searchAria: "Поиск пользователей и подписок",
     filterStatusAria: "Фильтр по статусу",
     allStatuses: "Все статусы",
@@ -490,7 +506,33 @@ export const ru: I18nMessages = {
     subQrUnavailable: "QR-код недоступен или отклонён проверкой безопасности.",
     subRelativeUrlWarn:
       "Базовый URL подписок не задан в «Настройки → Общие». Ссылки ниже относительные, а QR-код не откроется в VPN-приложениях, пока не указан публичный HTTPS-адрес.",
-    subNoData: "Данные подписки отсутствуют."
+    subNoData: "Данные подписки отсутствуют.",
+    kpiTotalUsers: "Всего пользователей",
+    kpiActiveSubs: "Активные подписки",
+    kpiOnlineNow: "Сейчас онлайн",
+    kpiTotalTraffic: "Общий трафик",
+    kpiUsersActiveMeta: "{{active}} акт.",
+    kpiSubsTotalMeta: "{{total}} всего профилей",
+    kpiOnlineSubMeta: "Активные клиентские сессии",
+    kpiTrafficMeta: "По всем подпискам",
+    colConnectedIp: "IP подключения",
+    colSubscription: "Подписка",
+    colSubscriptionProfile: "Профиль подписки",
+    statusOffline: "Офлайн",
+    statusOnline: "Онлайн",
+    actionExtend: "Продлить",
+    extendModalTitle: "Продлить подписку",
+    extendDurationLabel: "Срок продления (дней)",
+    extendCurrentExpiry: "Текущий срок",
+    extendNewExpiry: "Новый срок",
+    subExtendedDays: "Срок действия «{{name}}» продлён на {{days}} дн.",
+    drawerDeepLinksLabel: "Быстрый импорт в клиенты",
+    drawerDeepLinksDisabledHint:
+      "Укажите публичный HTTPS-адрес подписок в «Настройки → Общие», чтобы включить ссылки быстрого импорта.",
+    drawerOpenSubPage: "Открыть страницу",
+    drawerQrHint: "Отсканируйте камерой VPN-клиента для импорта подписки.",
+    drawerXrayEmail: "Xray ID",
+    openInspectorAria: "Открыть QR и ссылки"
   },
   nodes: {
     title: "Узлы кластера",
@@ -589,6 +631,14 @@ export const ru: I18nMessages = {
     badgeDnsProvider: "DNS: {{name}}",
     syncingStatus: "Синхронизация…",
     restartingStatus: "Перезапуск…",
+    colEndpointIp: "Эндпоинт и IP",
+    searchPlaceholder: "Поиск по имени, домену, IP, SNI…",
+    searchAria: "Поиск узлов",
+    filterAll: "Все",
+    filterOnline: "Онлайн",
+    filterDegraded: "Деградация",
+    filterAria: "Фильтр статуса узлов",
+    noFilterMatches: "Нет узлов, подходящих под текущий фильтр.",
     detail: {
       title: "Карточка узла: {{name}}",
       refreshAll: "Обновить всё",
@@ -681,7 +731,14 @@ export const ru: I18nMessages = {
       rebootConfirmBtn: "Перезагрузить сервер",
       rebootSuccess: "Перезагрузка VPS запущена для «{{name}}» (статус: {{status}}).",
       rebootError: "Не удалось перезагрузить VPS.",
-      editNodeBtn: "Редактировать узел"
+      editNodeBtn: "Редактировать узел",
+      throughputLabel: "Трафик",
+      networkRealityTitle: "Сеть и REALITY",
+      failClosedValid: "Fail-closed валиден",
+      failClosedError: "Ошибка fail-closed",
+      failClosedPending: "Ожидает проверки",
+      failClosedDisabled: "Узел отключён",
+      failClosedNoHash: "Нет подтверждённого хеша конфигурации"
     },
     rotationSteps: {
       poweroff: "Выключение сервера",
@@ -733,7 +790,15 @@ export const ru: I18nMessages = {
     fieldRawConfigEditHint:
       "Оставьте пустым, чтобы сохранить текущую зашифрованную конфигурацию.",
     fieldRawPlaceholder: "socks5://... или [Interface] ...",
-    saveGateway: "Сохранить шлюз"
+    saveGateway: "Сохранить шлюз",
+    searchPlaceholder: "Поиск по имени, протоколу или хосту…",
+    probeVia: "Проверка через",
+    probeAll: "Проверить все",
+    noMatches: "Шлюзы по запросу не найдены.",
+    exitLabel: "Выход:",
+    copyEndpoint: "Копировать endpoint",
+    probeAllOk: "Проверено шлюзов: {{ok}} из {{total}} — все доступны.",
+    probeAllPartial: "Проверка завершена: доступно {{ok}}, ошибок {{failed}}."
   },
   chains: {
     title: "Многохоповые цепочки",
@@ -847,7 +912,56 @@ export const ru: I18nMessages = {
     wg0AutoNormalizedNotice: "Транзит после внешнего шлюза переключён с wg0 на IPv4.",
     errGatewayRequired: "Выберите внешний шлюз при режиме выхода «Шлюз».",
     errEntryPortRange: "Входной порт должен быть целым числом от 0 до 65535.",
-    saveChain: "Сохранить цепочку"
+    saveChain: "Сохранить цепочку",
+    kpiSummaryAria: "Сводка цепочек",
+    kpiTotalChains: "Всего цепочек",
+    kpiTotalChainsSub: "{{enabled}} активн. · средн. {{avgHops}} хоп.",
+    kpiLinkHealth: "Здоровье линков",
+    kpiLinkHealthSub: "{{slow}} медл. · {{failed}} сбоев",
+    kpiAvgRtt: "Средний RTT",
+    kpiProbedChainsSub: "Проверено цепочек: {{count}}",
+    kpiBoundSubs: "Привязано подписок",
+    kpiBoundSubsSub: "{{enabled}} из {{total}} цепочек активны",
+    kpiEnabledChains: "Активные цепочки",
+    kpiEnabledChainsSub: "{{disabled}} отключено",
+    kpiProbeAllHint: "Нажмите «Проверить все»",
+    kpiNoSamples: "Нет данных замеров",
+    probeAllButton: "Проверить все",
+    probeAllClean: "Проверено цепочек: {{passed}}/{{total}} без ошибок.",
+    probeAllPartial: "Проба завершена: {{passed}}/{{total}} успешно.",
+    searchPlaceholder: "Поиск цепочек, узлов, шлюзов…",
+    searchAria: "Поиск цепочек",
+    filterAria: "Фильтр статуса цепочек",
+    filterAll: "Все",
+    filterIssues: "Сбои / медл.",
+    noFilterMatches: "Нет цепочек, подходящих под текущий фильтр.",
+    legendAria: "Легенда статусов линков",
+    legendTitle: "Статус линка",
+    legendWorking: "Рабочий линк (<120 мс)",
+    legendHighLatency: "Высокая задержка (>120 мс)",
+    legendBroken: "Сбой / недоступен",
+    legendUnprobed: "Не проверен",
+    builderTitle: "Конструктор маршрута",
+    builderNewBadge: "Новая цепочка",
+    builderDiscard: "Отменить",
+    builderRunProbe: "Запустить пробу",
+    builderSaveSync: "Сохранить и синхронизировать",
+    catalogTitle: "Каталог ресурсов",
+    catalogResourceTypeAria: "Тип ресурса",
+    catalogNodesTab: "Узлы ({{count}})",
+    catalogGatewaysTab: "Шлюзы ({{count}})",
+    catalogQuickFilterAria: "Быстрый фильтр",
+    catalogFilterOnline: "Онлайн",
+    catalogAdded: "Добавлен",
+    catalogFooter: "Показано {{shown}} из {{total}} · Перетащите или +",
+    hopRelayBadge: "Релей",
+    probeSlow: "Медленно",
+    probeDiagnosticsTitle: "Похоповая диагностика пробы",
+    probeExitIpLabel: "Выходной IP:",
+    probeDiagnosticsPrompt:
+      "Нажмите «Запустить пробу», чтобы проверить связность каждого перехода, RTT и выходной IP.",
+    probeDiagnosticsSaveFirst:
+      "Сохраните новую цепочку, чтобы запустить похоповую диагностику."
   },
   ip: {
     tabsAria: "Разделы IP и провайдеров",
@@ -974,6 +1088,15 @@ export const ru: I18nMessages = {
       "Удалить IP/DNS-провайдер «{{name}}»? Сохранённые учётные данные будут безвозвратно удалены.",
     providerSaveError: "Не удалось добавить провайдер.",
     providerDeleteError: "Не удалось удалить провайдер.",
+    configuredProvidersTitle: "Подключённые провайдеры",
+    configuredProvidersSubtitle: "Облачные IP-провайдеры и DNS-зоны для ротации",
+    providerReady: "Готов",
+    useInPlan: "В план",
+    selectedInPlan: "Выбран",
+    manageProviders: "Управление",
+    noConfiguredProviders: "Провайдеры ещё не настроены. Добавьте IP или DNS-провайдер.",
+    currentIpLabel: "Текущий IP",
+    candidateIpLabel: "Новый кандидат IP",
     kindManual: "Ручной режим",
     kindHetzner: "Hetzner Cloud",
     kindSprintbox: "Sprintbox",
@@ -1019,6 +1142,14 @@ export const ru: I18nMessages = {
       security: "Аккаунт и безопасность",
       backup: "Бэкап"
     },
+    tabSub: {
+      general: "Подписки и рантайм",
+      telegram: "Алерты и бот",
+      subscriptionPage: "Брендинг и шаблон",
+      admins: "Учётные записи",
+      security: "2FA, пароль и сессии",
+      backup: "Снапшот SQLite"
+    },
     general: {
       title: "Общие настройки",
       subtitle: "Название профиля и публичный домен подписок",
@@ -1041,6 +1172,13 @@ export const ru: I18nMessages = {
       loadError: "Не удалось загрузить общие настройки.",
       saveError: "Не удалось сохранить общие настройки.",
       runtimeInfoTitle: "Сведения о системе",
+      runtimeSubtitle: "Параметры рантайма control plane и изоляции контуров",
+      runtimeSqliteValue: "Встроенное хранилище SQLite (WAL)",
+      runtimeSubListenerLabel: "Листенер подписок",
+      runtimeIsolatedBadge: "Изолирован",
+      runtimeSubListenerValue: "Изолирован от Admin API",
+      runtimeAdminSecLabel: "Безопасность панели",
+      runtimeAdminSecValue: "Сессии HttpOnly + CSRF + TOTP 2FA",
       versionLabel: "Версия",
       commitLabel: "Сборка"
     },
@@ -1221,7 +1359,9 @@ export const ru: I18nMessages = {
       downloadBackup: "Скачать бэкап",
       preparingBackup: "Подготовка…",
       backupSuccess: "Резервная копия сохранена ({{filename}}).",
-      backupError: "Не удалось скачать резервную копию."
+      backupError: "Не удалось скачать резервную копию.",
+      consistentSnapshot: "Консистентный снапшот",
+      zeroDowntime: "Без остановки сервиса"
     }
   }
 };

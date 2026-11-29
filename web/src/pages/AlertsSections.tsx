@@ -588,11 +588,11 @@ export function SecurityWebhookStatusCard({
   status: SecurityWebhookStatusDTO | null;
   onCopySnippet: (snippet: string) => void;
 }) {
-  const { t, lang } = useI18n();
+  const { t } = useI18n();
   const origin = typeof window !== "undefined" ? window.location.origin : "";
   const snippet = buildSecurityWebhookCurlSnippet(status, origin);
   const enabled = status?.enabled ?? false;
-  const copyCurlLabel = lang === "ru" ? "Копировать cURL" : "Copy cURL";
+  const copyCurlLabel = t("alerts.webhookCopyCurl");
 
   return (
     <section className="wg-card wg-ops-card" aria-label={t("alerts.webhookTitle")}>

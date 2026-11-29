@@ -363,7 +363,7 @@ export function ClusterLoadOverviewCard({
   liveEnabled: boolean;
   streamStatus?: SSEStreamStatus;
   lastUpdatedAt: number | null;
-  onToggleLive: () => void;
+  onToggleLive?: () => void;
   onRefresh: () => void;
   onSelectNode: (selection: MonitoringNodeSelection) => void;
 }) {
@@ -385,12 +385,14 @@ export function ClusterLoadOverviewCard({
           <p className="wg-card-subtitle">{t("monitoring.overviewSubtitle")}</p>
         </div>
         <div className="wg-btn-group">
-          <LiveStatusPill
-            liveEnabled={liveEnabled}
-            status={streamStatus}
-            lastUpdatedAt={lastUpdatedAt}
-            onToggleLive={onToggleLive}
-          />
+          {onToggleLive ? (
+            <LiveStatusPill
+              liveEnabled={liveEnabled}
+              status={streamStatus}
+              lastUpdatedAt={lastUpdatedAt}
+              onToggleLive={onToggleLive}
+            />
+          ) : null}
           <button
             type="button"
             className="wg-btn wg-btn-sm"

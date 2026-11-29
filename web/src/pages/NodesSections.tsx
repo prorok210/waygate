@@ -214,7 +214,7 @@ function NodeIdentityCell({
   providers: ProviderDTO[];
   health: ReturnType<typeof resolveNodeHealthState>;
 }) {
-  const { t, lang } = useI18n();
+  const { t } = useI18n();
   const ipProviderName = findProviderNameById(providers, node.ip_provider_id);
   const dnsProviderName = findProviderNameById(providers, node.dns_provider_id);
 
@@ -227,9 +227,7 @@ function NodeIdentityCell({
           {!node.enabled ? (
             <span className="wg-infra-pill is-warn">{t("common.disabled")}</span>
           ) : health === "degraded" ? (
-            <span className="wg-infra-pill is-warn">
-              {lang === "ru" ? "Деградация" : "Degraded"}
-            </span>
+            <span className="wg-infra-pill is-warn">{t("nodes.filterDegraded")}</span>
           ) : null}
         </div>
         {node.host_label_base || ipProviderName || dnsProviderName ? (
@@ -390,11 +388,11 @@ function NodesFilterToolbar({
   onSearchChange: (val: string) => void;
   onStatusChange: (val: NodeStatusFilter) => void;
 }) {
-  const { t, lang } = useI18n();
+  const { t } = useI18n();
   const filterOptions: Array<{ value: NodeStatusFilter; label: string }> = [
-    { value: "all", label: lang === "ru" ? "Все" : "All" },
-    { value: "online", label: lang === "ru" ? "Онлайн" : "Online" },
-    { value: "degraded", label: lang === "ru" ? "Деградация" : "Degraded" },
+    { value: "all", label: t("nodes.filterAll") },
+    { value: "online", label: t("nodes.filterOnline") },
+    { value: "degraded", label: t("nodes.filterDegraded") },
     { value: "disabled", label: t("common.disabled") }
   ];
 
@@ -409,19 +407,11 @@ function NodesFilterToolbar({
             className="wg-infra-search-input"
             value={searchQuery}
             onChange={(e) => onSearchChange(e.target.value)}
-            placeholder={
-              lang === "ru"
-                ? "Поиск по имени, домену, IP, SNI…"
-                : "Filter by name, domain, IP, SNI…"
-            }
-            aria-label={lang === "ru" ? "Поиск узлов" : "Filter cluster nodes"}
+            placeholder={t("nodes.searchPlaceholder")}
+            aria-label={t("nodes.searchAria")}
           />
         </div>
-        <div
-          className="wg-infra-seg"
-          role="group"
-          aria-label={lang === "ru" ? "Фильтр статуса узлов" : "Node status filter"}
-        >
+        <div className="wg-infra-seg" role="group" aria-label={t("nodes.filterAria")}>
           {filterOptions.map((opt) => (
             <button
               key={opt.value}
@@ -456,7 +446,7 @@ export function NodesTableSection({
   onEdit,
   onDelete
 }: NodesTableSectionProps) {
-  const { t, lang } = useI18n();
+  const { t } = useI18n();
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<NodeStatusFilter>("all");
 
@@ -511,18 +501,14 @@ export function NodesTableSection({
             />
 
             {filteredNodes.length === 0 ? (
-              <div className="wg-empty">
-                {lang === "ru"
-                  ? "Нет узлов, подходящих под текущий фильтр."
-                  : "No nodes match the current filter."}
-              </div>
+              <div className="wg-empty">{t("nodes.noFilterMatches")}</div>
             ) : (
               <div className="wg-table-wrap">
                 <table className="wg-table wg-infra-table">
                   <thead>
                     <tr>
                       <th>{t("nodes.colNode")}</th>
-                      <th>{lang === "ru" ? "Эндпоинт и IP" : "Endpoint & IP"}</th>
+                      <th>{t("nodes.colEndpointIp")}</th>
                       <th>{t("nodes.colReality")}</th>
                       <th>CPU / RAM</th>
                       <th>Xray</th>

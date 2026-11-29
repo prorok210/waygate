@@ -32,6 +32,7 @@ interface MonitoringPageProps {
   initialTimeseries?: MetricsTimeseriesDTO | null;
   initialClusterTimeseries?: ClusterTimeseriesData | null;
   onAlertCountChange?: (count: number) => void;
+  hideLivePill?: boolean;
 }
 
 interface MonitoringLatestRef {
@@ -487,7 +488,7 @@ export function MonitoringPage(props: MonitoringPageProps) {
         liveEnabled={eventStream.liveEnabled}
         streamStatus={eventStream.status}
         lastUpdatedAt={effectiveLastUpdatedAt}
-        onToggleLive={eventStream.toggleLive}
+        onToggleLive={props.hideLivePill ? undefined : eventStream.toggleLive}
         onRefresh={() => void handleRefresh()}
         onSelectNode={state.setSelectedNodeId}
       />

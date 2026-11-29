@@ -129,7 +129,7 @@ function useGatewaysActions(
   initialModalOpen: boolean,
   initialEditingGateway: GatewayDTO | null
 ) {
-  const { t, lang } = useI18n();
+  const { t } = useI18n();
   const toast = useToast();
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [probingAll, setProbingAll] = useState(false);
@@ -201,17 +201,9 @@ function useGatewaysActions(
         (gwId, res) => setProbeMap((prev) => ({ ...prev, [gwId]: res }))
       );
       if (failCount === 0) {
-        toast.success(
-          lang === "ru"
-            ? `Проверено шлюзов: ${okCount} из ${targets.length} — все доступны.`
-            : `Probed ${okCount} of ${targets.length} gateways — all reachable.`
-        );
+        toast.success(t("gateways.probeAllOk", { ok: okCount, total: targets.length }));
       } else {
-        toast.warning(
-          lang === "ru"
-            ? `Проверка завершена: доступно ${okCount}, ошибок ${failCount}.`
-            : `Probe complete: ${okCount} reachable, ${failCount} failed.`
-        );
+        toast.warning(t("gateways.probeAllPartial", { ok: okCount, failed: failCount }));
       }
       await data.loadAll();
     } finally {

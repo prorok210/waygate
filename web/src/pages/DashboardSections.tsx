@@ -506,10 +506,10 @@ function DashboardAlertsFeedCard({
   events: AlertEventDTO[];
   onOpenAlerts: () => void;
 }) {
-  const { t, lang } = useI18n();
+  const { t } = useI18n();
   const firingEvents = events.filter((ev) => ev.state === "firing");
   const shownEvents = (firingEvents.length > 0 ? firingEvents : events).slice(0, 5);
-  const inspectLabel = lang === "ru" ? "Открыть" : "Inspect";
+  const inspectLabel = t("dashboard.inspectAlert");
 
   return (
     <div className="wg-card wg-ops-card wg-ops-feed-card">

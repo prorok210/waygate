@@ -172,7 +172,7 @@ function CatalogNodeCard({
   onDragStart: (e: DragEvent<HTMLButtonElement>) => void;
   onDragEnd: () => void;
 }) {
-  const { lang } = useI18n();
+  const { t } = useI18n();
   const dotClass = !node.enabled
     ? "is-disabled"
     : node.last_error.trim()
@@ -206,7 +206,7 @@ function CatalogNodeCard({
       {inUse ? (
         <span className="wg-infra-pill is-accent">
           <CheckIcon size={11} />
-          {lang === "ru" ? "Добавлен" : "Added"}
+          {t("chains.catalogAdded")}
         </span>
       ) : (
         <span className="wg-infra-catalog-add-btn" aria-hidden="true">
@@ -232,7 +232,7 @@ function CatalogGatewayCard({
   onDragStart: (e: DragEvent<HTMLButtonElement>) => void;
   onDragEnd: () => void;
 }) {
-  const { t, lang } = useI18n();
+  const { t } = useI18n();
   const inUse = inHops || isEgress;
   const dotClass =
     gateway.last_probe_ok === true
@@ -267,7 +267,7 @@ function CatalogGatewayCard({
       {inHops ? (
         <span className="wg-infra-pill is-purple">
           <CheckIcon size={11} />
-          {lang === "ru" ? "Добавлен" : "Added"}
+          {t("chains.catalogAdded")}
         </span>
       ) : isEgress ? (
         <span className="wg-infra-pill is-warn">{t("chains.badgeEgress")}</span>
@@ -299,10 +299,10 @@ function CatalogTabsAndFilters({
   onFilterTextChange: (val: string) => void;
   onQuickFilterChange: (val: CatalogQuickFilter) => void;
 }) {
-  const { t, lang } = useI18n();
+  const { t } = useI18n();
   const quickPills: Array<{ value: CatalogQuickFilter; label: string }> = [
-    { value: "all", label: lang === "ru" ? "Все" : "All" },
-    { value: "online", label: lang === "ru" ? "Онлайн" : "Online" },
+    { value: "all", label: t("chains.filterAll") },
+    { value: "online", label: t("chains.catalogFilterOnline") },
     { value: "wg0", label: "wg0" }
   ];
 
@@ -311,7 +311,7 @@ function CatalogTabsAndFilters({
       <div
         className="wg-infra-catalog-tabs"
         role="tablist"
-        aria-label={lang === "ru" ? "Тип ресурса" : "Resource type"}
+        aria-label={t("chains.catalogResourceTypeAria")}
       >
         <button
           type="button"
@@ -321,7 +321,7 @@ function CatalogTabsAndFilters({
           onClick={() => onTabChange("nodes")}
         >
           <ServerIcon size={12} />
-          <span>{lang === "ru" ? `Узлы (${nodesCount})` : `Nodes (${nodesCount})`}</span>
+          <span>{t("chains.catalogNodesTab", { count: nodesCount })}</span>
         </button>
         <button
           type="button"
@@ -331,9 +331,7 @@ function CatalogTabsAndFilters({
           onClick={() => onTabChange("gateways")}
         >
           <GlobeIcon size={12} />
-          <span>
-            {lang === "ru" ? `Шлюзы (${gatewaysCount})` : `Gateways (${gatewaysCount})`}
-          </span>
+          <span>{t("chains.catalogGatewaysTab", { count: gatewaysCount })}</span>
         </button>
       </div>
 
@@ -353,7 +351,7 @@ function CatalogTabsAndFilters({
       <div
         className="wg-infra-catalog-filters"
         role="group"
-        aria-label={lang === "ru" ? "Быстрый фильтр" : "Quick filter"}
+        aria-label={t("chains.catalogQuickFilterAria")}
       >
         {quickPills.map((pill) => (
           <button
@@ -386,7 +384,7 @@ function ResourceCatalogPanel({
   onDragStartBlock: (e: DragEvent<HTMLButtonElement>, kind: ChainHopKind, id: string) => void;
   onDragEnd: () => void;
 }) {
-  const { t, lang } = useI18n();
+  const { t } = useI18n();
   const [activeTab, setActiveTab] = useState<"nodes" | "gateways">("nodes");
   const [filterText, setFilterText] = useState("");
   const [quickFilter, setQuickFilter] = useState<CatalogQuickFilter>("all");
@@ -408,9 +406,7 @@ function ResourceCatalogPanel({
   return (
     <aside className="wg-infra-catalog" aria-label={t("chains.paletteTitle")}>
       <div className="wg-infra-catalog-head">
-        <span className="wg-infra-catalog-title">
-          {lang === "ru" ? "Каталог ресурсов" : "Resource Catalog"}
-        </span>
+        <span className="wg-infra-catalog-title">{t("chains.catalogTitle")}</span>
         <span className="wg-infra-pill wg-tabular">{nodes.length + gateways.length}</span>
       </div>
 
@@ -481,11 +477,7 @@ function ResourceCatalogPanel({
       </div>
 
       <div className="wg-infra-catalog-foot wg-tabular">
-        <span>
-          {lang === "ru"
-            ? `Показано ${activeShown} из ${activeTotal} · Перетащите или +`
-            : `Showing ${activeShown} of ${activeTotal} · Drag or click +`}
-        </span>
+        <span>{t("chains.catalogFooter", { shown: activeShown, total: activeTotal })}</span>
       </div>
     </aside>
   );
@@ -722,7 +714,7 @@ function HopTileActions({
 }
 
 function HopTileRoleBadge({ idx, kind }: { idx: number; kind: ChainHopKind }) {
-  const { t, lang } = useI18n();
+  const { t } = useI18n();
   if (idx === 0) {
     return (
       <span className="wg-infra-pill is-info wg-puzzle-role-badge">
@@ -738,9 +730,7 @@ function HopTileRoleBadge({ idx, kind }: { idx: number; kind: ChainHopKind }) {
     );
   }
   return (
-    <span className="wg-infra-pill wg-puzzle-role-badge">
-      {lang === "ru" ? "Релей" : "Relay"}
-    </span>
+    <span className="wg-infra-pill wg-puzzle-role-badge">{t("chains.hopRelayBadge")}</span>
   );
 }
 

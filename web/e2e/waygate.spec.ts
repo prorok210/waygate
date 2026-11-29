@@ -45,7 +45,9 @@ async function waitForLazyRouteContent(page: Page): Promise<void> {
     page.locator('main.wg-content > section[role="status"][aria-label="Loading…"]')
   ).toHaveCount(0);
   await expect(
-    page.locator("main.wg-content h2, main.wg-content .wg-tabs").first()
+    page
+      .locator('main.wg-content h2, main.wg-content h3, main.wg-content [role="tablist"]')
+      .first()
   ).toBeVisible();
 }
 
@@ -189,9 +191,9 @@ test.describe("Waygate Control Plane Chromium E2E", () => {
     expect(appText).not.toContain("Embedded TypeScript SPA");
     expect(appText).not.toContain("go:embed");
 
-    // Verify theme toggle inside authenticated shell
+    // Verify theme toggle inside authenticated shell (unified sidebar footer)
     const shellThemeBefore = await page.locator("html").getAttribute("data-theme");
-    await page.locator(".wg-topbar-actions button").nth(2).click();
+    await page.locator("aside.wg-sidebar button.wg-theme-toggle").click();
     const shellThemeAfter = await page.locator("html").getAttribute("data-theme");
     expect(shellThemeAfter).not.toBe(shellThemeBefore);
   });
@@ -477,13 +479,20 @@ test.describe("Waygate Control Plane Chromium E2E", () => {
     await expect(allSubsTable.locator("thead th").nth(4)).toHaveText("Chains");
     await expect(allSubsTable.locator("thead th").nth(5)).toHaveText("Actions");
 
-    // Open dropdown menu on iphone and trigger +30d & Rotate token
+    // Open dropdown menu on iphone and trigger Extend modal (default +30d) & Rotate token
     const iphoneAllRow = allSubsTable
       .locator("tbody tr")
       .filter({ hasText: "iphone" })
       .first();
     await iphoneAllRow.getByRole("button", { name: "More actions (iphone)" }).click();
-    await page.getByRole("menuitem", { name: "+30 days" }).click();
+    await page.getByRole("menuitem", { name: "Extend" }).click();
+    const extendModal = page.locator(
+      '[role="dialog"][aria-label="Extend Subscription: iphone"]'
+    );
+    await expect(extendModal).toBeVisible();
+    await expect(extendModal.locator("#wg-extend-days")).toHaveValue("30");
+    await extendModal.getByRole("button", { name: "Extend", exact: true }).click();
+    await expect(extendModal).toBeHidden();
     await expect(page.getByText('Extended "iphone" by 30 days.')).toBeVisible();
 
     await iphoneAllRow.getByRole("button", { name: "More actions (iphone)" }).click();
@@ -755,6 +764,9 @@ test.describe("Waygate Control Plane Chromium E2E", () => {
       await expect(page.locator("#wg-rot-alloc-v4")).toBeVisible();
       await expect(page.locator("#wg-rot-alloc-v6")).toBeVisible();
     } finally {
+      if (!page.isClosed()) {
+        await page.goto("about:blank").catch(() => undefined);
+      }
       await waygate.stop();
     }
   });
@@ -849,9 +861,11 @@ test.describe("Waygate Control Plane Chromium E2E", () => {
       // Create an enabled 1-hop chain on node-dom so subscriptions emit VLESS endpoints
       await page.locator("aside.wg-sidebar").getByRole("button", { name: "Chains" }).click();
       await page.locator("#wg-chain-add-btn").click();
+      const domBuilder = page.locator("form.wg-infra-builder");
+      await expect(domBuilder).toBeVisible();
       await page.locator("#wg-chain-name").fill("dom-chain");
       await selectCustomOption(page, "#wg-chain-hop-0-node", { text: /node-dom/ });
-      await page.locator(".wg-modal").getByRole("button", { name: "Save Chain" }).click();
+      await domBuilder.locator("#wg-chain-builder-save").click();
       await expect(page.getByText('Chain "dom-chain" created.')).toBeVisible();
 
       // Verify generated VLESS subscription uses node public_domain instead of raw IP
@@ -1098,15 +1112,18 @@ test.describe("Waygate Control Plane Chromium E2E", () => {
     await expect(page.getByRole("heading", { name: "Edit User" })).toBeVisible();
     await page.keyboard.press("Escape");
 
-    // Verify inline Edit & portaled DropdownMenu on expanded nested profile row and All Subscriptions
+    // Verify crisp icon actions & portaled DropdownMenu on expanded nested profile row and All Subscriptions
     await page.getByRole("button", { name: "Show profiles (focususer)" }).click();
     const nestedRow = page
       .locator("table.wg-table-nested tbody tr")
       .filter({ hasText: "work-profile" })
       .first();
-    await expect(nestedRow.getByRole("button", { name: "Edit (work-profile)" })).toBeVisible();
+    await expect(
+      nestedRow.getByRole("button", { name: "QR / Links (work-profile)" })
+    ).toBeVisible();
     await nestedRow.getByRole("button", { name: "More actions (work-profile)" }).click();
     await expect(menu).toBeVisible();
+    await expect(menu.getByRole("menuitem", { name: "Edit" })).toBeVisible();
     await page.keyboard.press("Escape");
 
     await page.getByRole("button", { name: "All Subscriptions" }).click();
@@ -1115,8 +1132,11 @@ test.describe("Waygate Control Plane Chromium E2E", () => {
       .filter({ hasText: "work-profile" })
       .first();
     await expect(
-      allSubsRow.getByRole("button", { name: "Edit (work-profile)" })
+      allSubsRow.getByRole("button", { name: "QR / Links (work-profile)" })
     ).toBeVisible();
+    await allSubsRow.getByRole("button", { name: "More actions (work-profile)" }).click();
+    await expect(menu.getByRole("menuitem", { name: "Edit" })).toBeVisible();
+    await page.keyboard.press("Escape");
 
     // Verify long RU menu labels stay within viewport right edge
     await page.getByRole("button", { name: "RU" }).click();
@@ -1375,8 +1395,9 @@ test.describe("Waygate Control Plane Chromium E2E", () => {
       await peerLive.stop();
     }
 
-    // Delete gateway
-    await page.getByRole("button", { name: "Delete (gw-eu-2)" }).click();
+    // Delete gateway via row overflow menu
+    await gwRow2.getByRole("button", { name: "More actions (gw-eu-2)" }).click();
+    await page.getByRole("menuitem", { name: "Delete" }).click();
     await confirmDeleteModal(page, "gw-eu-2");
     await expect(page.getByText('Gateway "gw-eu-2" deleted.')).toBeVisible();
     await expect(page.getByText("No external gateways configured yet.")).toBeVisible();
@@ -1425,43 +1446,49 @@ test.describe("Waygate Control Plane Chromium E2E", () => {
       await expect(page).toHaveURL(/#chains$/);
 
       await page.locator("#wg-chain-add-btn").click();
-      const modal = page.locator(".wg-modal");
-      await expect(modal).toBeVisible();
+      const builder = page.locator("form.wg-infra-builder");
+      await expect(builder).toBeVisible();
+      await expect(page).toHaveURL(/#chains\/new$/);
 
       await page.locator("#wg-chain-name").fill("chain-test");
       await page.locator("#wg-chain-label").fill("EU -> NL");
       await page.locator("#wg-chain-entry-port").fill("8445");
-      await selectCustomOption(page, "#wg-chain-egress-mode", { value: "direct" });
+      await page
+        .locator("#wg-chain-egress-mode")
+        .getByRole("button", { name: "Direct" })
+        .click();
       await selectCustomOption(page, "#wg-chain-hop-0-node", { text: /hop-a/ });
       await page.locator("#wg-chain-add-hop").click();
 
       // Duplicate hop node client validation error
       await selectCustomOption(page, "#wg-chain-hop-1-node", { text: /hop-a/ });
-      await modal.getByRole("button", { name: "Save Chain" }).click();
-      const modalError = modal.locator('.wg-banner.wg-banner-error[role="alert"]');
-      await expect(modalError).toBeVisible();
-      await expect(modalError).toContainText("Each hop in a chain must use a distinct node.");
+      await builder.locator("#wg-chain-builder-save").click();
+      const builderError = builder.locator('.wg-banner.wg-banner-error[role="alert"]');
+      await expect(builderError).toBeVisible();
+      await expect(builderError).toContainText(
+        "Each hop in a chain must use a distinct node."
+      );
 
       // Missing wg_ip warning when selecting node without wg_ip and family=wg0
       await selectCustomOption(page, "#wg-chain-hop-1-node", { text: /hop-no-wg/ });
       await selectCustomOption(page, "#wg-chain-hop-1-family", { value: "wg0" });
-      await expect(modal.locator('.wg-banner.wg-banner-warn[role="status"]')).toContainText(
+      await expect(builder.locator('.wg-banner.wg-banner-warn[role="status"]')).toContainText(
         "Selected node has no wg_ip configured; saving an enabled chain will fail."
       );
 
       // Fail-closed 502 when enabled: true tries to reconcile an offline node
       await selectCustomOption(page, "#wg-chain-hop-1-family", { value: "ipv4" });
       allowExpectedConsoleError(page, { status: 502, urlIncludes: "/api/v1/chains" });
-      await modal.getByRole("button", { name: "Save Chain" }).click();
-      await expect(modalError).toBeVisible();
-      await expect(modalError).toContainText("cluster reconcile failed");
+      await builder.locator("#wg-chain-builder-save").click();
+      await expect(builderError).toBeVisible();
+      await expect(builderError).toContainText("cluster reconcile failed");
 
       // Create disabled chain (wg0) -> persists without reconcile, ProbeChain performs real tcp probe via peerA
       await selectCustomOption(page, "#wg-chain-hop-1-node", { text: /hop-b/ });
       await selectCustomOption(page, "#wg-chain-hop-1-family", { value: "wg0" });
       await page.locator("#wg-chain-enabled").uncheck();
-      await modal.getByRole("button", { name: "Save Chain" }).click();
-      await expect(modal).toBeHidden();
+      await builder.locator("#wg-chain-builder-save").click();
+      await expect(builder).toBeHidden();
       await expect(page.getByText('Chain "chain-test" created.')).toBeVisible();
 
       const chainRow = page
@@ -1493,25 +1520,27 @@ test.describe("Waygate Control Plane Chromium E2E", () => {
         .click();
       await expect(chainRow.locator("[data-chain-probe-summary]")).toHaveCount(0);
 
-      // Remove offline node hop-no-wg so cluster reconcile only targets live peers
+      // Remove offline node hop-no-wg via row overflow menu so cluster reconcile only targets live peers
       await page.locator("aside.wg-sidebar").getByRole("button", { name: "Nodes" }).click();
       const noWgRow = page
         .locator("table.wg-table tbody tr")
         .filter({ hasText: "hop-no-wg" })
         .first();
-      await noWgRow.getByRole("button", { name: "Delete" }).click();
+      await noWgRow.getByRole("button", { name: /More actions \(hop-no-wg\)/ }).click();
+      await page.getByRole("menuitem", { name: "Delete" }).click();
       await confirmDeleteModal(page, "hop-no-wg");
       await expect(page.getByText('Node "hop-no-wg" deleted.')).toBeVisible();
       await page.locator("aside.wg-sidebar").getByRole("button", { name: "Chains" }).click();
 
-      // Edit chain: switch to ipv4, enable chain -> reconciles both mTLS peers & probes OK
+      // Edit chain in dedicated Route Builder: switch to ipv4, enable chain -> reconciles both mTLS peers & probes OK
       await page.getByRole("button", { name: "Edit (chain-test)" }).click();
-      await expect(modal).toBeVisible();
+      await expect(builder).toBeVisible();
+      await expect(page).toHaveURL(/#chains\/\d+\/edit$/);
       await page.locator("#wg-chain-label").fill("EU -> NL Live");
       await selectCustomOption(page, "#wg-chain-hop-1-family", { value: "ipv4" });
       await page.locator("#wg-chain-enabled").check();
-      await modal.getByRole("button", { name: "Save Chain" }).click();
-      await expect(modal).toBeHidden();
+      await builder.locator("#wg-chain-builder-save").click();
+      await expect(builder).toBeHidden();
       await expect(page.getByText('Chain "chain-test" updated.')).toBeVisible();
       await expect(chainRow).toContainText("Enabled");
       await expect(chainRow).toContainText("EU -> NL Live");
@@ -1543,13 +1572,17 @@ test.describe("Waygate Control Plane Chromium E2E", () => {
 
       await page.locator("aside.wg-sidebar").getByRole("button", { name: "Chains" }).click();
       await page.locator("#wg-chain-add-btn").click();
+      await expect(builder).toBeVisible();
       await page.locator("#wg-chain-name").fill("chain-gw-disabled");
-      await selectCustomOption(page, "#wg-chain-egress-mode", { value: "gateway" });
+      await page
+        .locator("#wg-chain-egress-mode")
+        .getByRole("button", { name: "Gateway" })
+        .click();
       await expect(page.locator("#wg-chain-gateway")).toBeVisible();
       await selectCustomOption(page, "#wg-chain-gateway", { text: /chain-gw/ });
       await selectCustomOption(page, "#wg-chain-hop-0-node", { text: /hop-a/ });
       await page.locator("#wg-chain-enabled").uncheck();
-      await page.locator(".wg-modal").getByRole("button", { name: "Save Chain" }).click();
+      await builder.locator("#wg-chain-builder-save").click();
       await expect(page.getByText('Chain "chain-gw-disabled" created.')).toBeVisible();
 
       // Delete enabled chain (reconciles both mTLS peers cleanly), then delete disabled chain
@@ -1595,6 +1628,8 @@ test.describe("Waygate Control Plane Chromium E2E", () => {
       // Create enabled 2-hop chain
       await page.locator("aside.wg-sidebar").getByRole("button", { name: "Chains" }).click();
       await page.locator("#wg-chain-add-btn").click();
+      const subBuilder = page.locator("form.wg-infra-builder");
+      await expect(subBuilder).toBeVisible();
       await page.locator("#wg-chain-name").fill("sub-chain");
       await page.locator("#wg-chain-label").fill("EU -> NL");
       await page.locator("#wg-chain-entry-port").fill("8445");
@@ -1602,7 +1637,7 @@ test.describe("Waygate Control Plane Chromium E2E", () => {
       await page.locator("#wg-chain-add-hop").click();
       await selectCustomOption(page, "#wg-chain-hop-1-node", { text: /sub-n2/ });
       await selectCustomOption(page, "#wg-chain-hop-1-family", { value: "wg0" });
-      await page.locator(".wg-modal").getByRole("button", { name: "Save Chain" }).click();
+      await subBuilder.locator("#wg-chain-builder-save").click();
       await expect(page.getByText('Chain "sub-chain" created.')).toBeVisible();
 
       // Navigate to Users & Subscriptions
@@ -1828,7 +1863,7 @@ test.describe("Waygate Control Plane Chromium E2E", () => {
       .locator(".wg-modal-backdrop")
       .evaluate((el) => Number(window.getComputedStyle(el).zIndex));
     expect(toastMetrics.zIndex).toBeGreaterThan(modalZ);
-    await linksModal.getByRole("button", { name: "Close" }).click();
+    await linksModal.getByRole("button", { name: "Close" }).first().click();
 
     // Error toast persists without auto-dismiss and provides Copy error + manual close
     await page.locator("aside.wg-sidebar").getByRole("button", { name: "Settings" }).click();
@@ -1948,11 +1983,13 @@ test.describe("Waygate Control Plane Chromium E2E", () => {
       // 3. Create an enabled 1-hop chain referencing detail-live for VPN context
       await page.locator("aside.wg-sidebar").getByRole("button", { name: "Chains" }).click();
       await page.locator("#wg-chain-add-btn").click();
+      const detailChainBuilder = page.locator("form.wg-infra-builder");
+      await expect(detailChainBuilder).toBeVisible();
       await page.locator("#wg-chain-name").fill("detail-chain");
       await page.locator("#wg-chain-label").fill("Edge Route");
       await page.locator("#wg-chain-entry-port").fill("8445");
       await selectCustomOption(page, "#wg-chain-hop-0-node", { text: /detail-live/ });
-      await page.locator(".wg-modal").getByRole("button", { name: "Save Chain" }).click();
+      await detailChainBuilder.locator("#wg-chain-builder-save").click();
       await expect(page.getByText('Chain "detail-chain" created.')).toBeVisible();
 
       // Wait for metrics_interval_sec: 5 collector tick to store at least one sample for detail-live
@@ -1981,14 +2018,18 @@ test.describe("Waygate Control Plane Chromium E2E", () => {
         )
         .toBeGreaterThanOrEqual(1);
 
-      // 4. Verify inline row action buttons do NOT open NodeDetailModal (stopPropagation)
+      // 4. Verify row overflow actions menu does NOT open NodeDetailModal (stopPropagation)
       await page.locator("aside.wg-sidebar").getByRole("button", { name: "Nodes" }).click();
       await expect(detailRow).toBeVisible();
       const detailDialog = page.locator(
         '[role="dialog"][aria-label="Node Details: detail-live"]'
       );
+      const detailOverflowBtn = detailRow.getByRole("button", {
+        name: /More actions \(detail-live\)/
+      });
 
-      await detailRow.getByRole("button", { name: "Sync" }).click();
+      await detailOverflowBtn.click();
+      await page.getByRole("menuitem", { name: "Sync" }).click();
       await expect(
         page
           .locator(".wg-toast.wg-toast-success")
@@ -1996,7 +2037,8 @@ test.describe("Waygate Control Plane Chromium E2E", () => {
       ).toBeVisible();
       await expect(detailDialog).toHaveCount(0);
 
-      await detailRow.getByRole("button", { name: "Restart" }).click();
+      await detailOverflowBtn.click();
+      await page.getByRole("menuitem", { name: "Restart" }).click();
       await expect(
         page
           .locator(".wg-toast.wg-toast-success")
@@ -2004,14 +2046,16 @@ test.describe("Waygate Control Plane Chromium E2E", () => {
       ).toBeVisible();
       await expect(detailDialog).toHaveCount(0);
 
-      await detailRow.getByRole("button", { name: "Edit" }).click();
+      await detailOverflowBtn.click();
+      await page.getByRole("menuitem", { name: "Edit" }).click();
       const editDialog = page.locator('[role="dialog"][aria-label="Edit Node: detail-live"]');
       await expect(editDialog).toBeVisible();
       await expect(detailDialog).toHaveCount(0);
       await editDialog.getByRole("button", { name: "Cancel" }).click();
       await expect(editDialog).toBeHidden();
 
-      await detailRow.getByRole("button", { name: "Delete" }).click();
+      await detailOverflowBtn.click();
+      await page.getByRole("menuitem", { name: "Delete" }).click();
       const deleteDialog = page.locator('[role="dialog"][aria-label="Delete node?"]');
       await expect(deleteDialog).toBeVisible();
       await expect(detailDialog).toHaveCount(0);
@@ -2267,6 +2311,9 @@ test.describe("Waygate Control Plane Chromium E2E", () => {
       await expect(auditTable).toContainText("node.rotate_ip");
       await expect(auditTable).toContainText("node.reboot");
     } finally {
+      if (!page.isClosed()) {
+        await page.goto("about:blank").catch(() => undefined);
+      }
       await peer.stop();
       await waygate.stop();
     }
@@ -2336,13 +2383,18 @@ test.describe("Waygate Control Plane Chromium E2E", () => {
 
       await page.locator("aside.wg-sidebar").getByRole("button", { name: "Chains" }).click();
       await page.locator("#wg-chain-add-btn").click();
-      const modal = page.locator(".wg-modal");
-      await expect(modal).toBeVisible();
+      const builder = page.locator("form.wg-infra-builder");
+      await expect(builder).toBeVisible();
+      await expect(page).toHaveURL(/#chains\/new$/);
       await page.locator("#wg-chain-name").fill("poly-e2e");
       await page.locator("#wg-chain-entry-port").fill("9445");
 
+      const nodesTab = builder.getByRole("tab", { name: /^Nodes \(/ });
+      const gatewaysTab = builder.getByRole("tab", { name: /^Gateways \(/ });
+
       // Instant guard: clicking Gateway before entry node triggers warning toast (no duplicated inline banner)
-      const gw1Btn = modal
+      await gatewaysTab.click();
+      const gw1Btn = builder
         .locator(".wg-puzzle-chip.is-gateway")
         .filter({ hasText: "gw-mid-1" })
         .first();
@@ -2350,18 +2402,15 @@ test.describe("Waygate Control Plane Chromium E2E", () => {
       await expect(
         page.locator(".wg-toast.wg-toast-warning").filter({ hasText: "Hop #1 (entry)" }).last()
       ).toBeVisible();
-      await expect(modal.locator("#wg-chain-builder-hint")).toHaveCount(0);
+      await expect(builder.locator("#wg-chain-builder-hint")).toHaveCount(0);
 
-      // Build pzl-entry -> gw-mid-1 -> gw-mid-2 -> pzl-exit via palette clicks
-      const entryBtn = modal
+      // Build pzl-entry -> gw-mid-1 -> gw-mid-2 -> pzl-exit via tabbed Resource Catalog clicks
+      await nodesTab.click();
+      const entryBtn = builder
         .locator(".wg-puzzle-chip.is-node")
         .filter({ hasText: "pzl-entry" })
         .first();
-      const gw2Btn = modal
-        .locator(".wg-puzzle-chip.is-gateway")
-        .filter({ hasText: "gw-mid-2" })
-        .first();
-      const exitBtn = modal
+      const exitBtn = builder
         .locator(".wg-puzzle-chip.is-node")
         .filter({ hasText: "pzl-exit" })
         .first();
@@ -2374,9 +2423,13 @@ test.describe("Waygate Control Plane Chromium E2E", () => {
         page.locator(".wg-toast.wg-toast-warning").filter({ hasText: "distinct node" }).last()
       ).toBeVisible();
 
+      await gatewaysTab.click();
+      const gw2Btn = builder
+        .locator(".wg-puzzle-chip.is-gateway")
+        .filter({ hasText: "gw-mid-2" })
+        .first();
       await gw1Btn.click();
       await gw2Btn.click();
-      await exitBtn.click();
 
       // Duplicate gateway click triggers instant warning toast
       await gw1Btn.click();
@@ -2384,8 +2437,11 @@ test.describe("Waygate Control Plane Chromium E2E", () => {
         page.locator(".wg-toast.wg-toast-warning").filter({ hasText: "must be unique" }).last()
       ).toBeVisible();
 
+      await nodesTab.click();
+      await exitBtn.click();
+
       // wg0 is disabled right after gw-mid-2
-      await expect(modal.locator(".wg-puzzle-track")).toContainText(
+      await expect(builder.locator(".wg-puzzle-track")).toContainText(
         "wg0 transit is unavailable immediately after a gateway hop."
       );
       await page.locator("#wg-chain-hop-3-family").click();
@@ -2400,21 +2456,30 @@ test.describe("Waygate Control Plane Chromium E2E", () => {
 
       // Reorder via button + keyboard ArrowRight
       await page.locator("#wg-chain-hop-3-move-left").click();
-      await expect(modal.locator("#wg-chain-hop-2")).toHaveAttribute("data-hop-kind", "node");
-      await expect(modal.locator("#wg-chain-hop-3")).toHaveAttribute(
+      await expect(builder.locator("#wg-chain-hop-2")).toHaveAttribute(
+        "data-hop-kind",
+        "node"
+      );
+      await expect(builder.locator("#wg-chain-hop-3")).toHaveAttribute(
         "data-hop-kind",
         "gateway"
       );
       await page.locator("#wg-chain-hop-2-handle").focus();
       await page.keyboard.press("ArrowRight");
-      await expect(modal.locator("#wg-chain-hop-2")).toHaveAttribute(
+      await expect(builder.locator("#wg-chain-hop-2")).toHaveAttribute(
         "data-hop-kind",
         "gateway"
       );
-      await expect(modal.locator("#wg-chain-hop-3")).toHaveAttribute("data-hop-kind", "node");
+      await expect(builder.locator("#wg-chain-hop-3")).toHaveAttribute(
+        "data-hop-kind",
+        "node"
+      );
 
       // Egress gateway conflict guard
-      await selectCustomOption(page, "#wg-chain-egress-mode", { value: "gateway" });
+      await page
+        .locator("#wg-chain-egress-mode")
+        .getByRole("button", { name: "Gateway" })
+        .click();
       await selectCustomOption(page, "#wg-chain-gateway", { text: /gw-mid-1/ });
       await expect(
         page
@@ -2422,18 +2487,21 @@ test.describe("Waygate Control Plane Chromium E2E", () => {
           .filter({ hasText: "both as a hop and as the chain egress target" })
           .last()
       ).toBeVisible();
-      await selectCustomOption(page, "#wg-chain-egress-mode", { value: "direct" });
+      await page
+        .locator("#wg-chain-egress-mode")
+        .getByRole("button", { name: "Direct" })
+        .click();
 
-      // Responsive overflow check with Puzzle Builder modal open
-      await assertNoHorizontalOverflow(page, "Puzzle Builder modal desktop 1440x900");
+      // Responsive overflow check with dedicated full-page Route Builder open
+      await assertNoHorizontalOverflow(page, "Puzzle Builder desktop 1440x900");
       await page.setViewportSize({ width: 768, height: 1024 });
-      await assertNoHorizontalOverflow(page, "Puzzle Builder modal tablet 768x1024");
+      await assertNoHorizontalOverflow(page, "Puzzle Builder tablet 768x1024");
       await page.setViewportSize({ width: 375, height: 812 });
-      await assertNoHorizontalOverflow(page, "Puzzle Builder modal mobile 375x812");
+      await assertNoHorizontalOverflow(page, "Puzzle Builder mobile 375x812");
       await page.setViewportSize({ width: 1440, height: 900 });
 
-      await modal.getByRole("button", { name: "Save Chain" }).click();
-      await expect(modal).toBeHidden();
+      await builder.locator("#wg-chain-builder-save").click();
+      await expect(builder).toBeHidden();
       await expect(page.getByText('Chain "poly-e2e" created.')).toBeVisible();
 
       const chainRow = page
@@ -2496,10 +2564,11 @@ test.describe("Waygate Control Plane Chromium E2E", () => {
       // Edit to single mid-chain gateway (Node -> Gw1 -> Node) and verify dialer_outbound_json
       failGw1 = false;
       await page.getByRole("button", { name: "Edit (poly-e2e)" }).click();
-      await expect(modal).toBeVisible();
+      await expect(builder).toBeVisible();
+      await expect(page).toHaveURL(/#chains\/\d+\/edit$/);
       await page.locator("#wg-chain-hop-2-remove").click();
-      await modal.getByRole("button", { name: "Save Chain" }).click();
-      await expect(modal).toBeHidden();
+      await builder.locator("#wg-chain-builder-save").click();
+      await expect(builder).toBeHidden();
       await expect(page.getByText('Chain "poly-e2e" updated.')).toBeVisible();
 
       const transitBeforeSingleGw = peerEntry.requests.filter(
@@ -2788,6 +2857,9 @@ test.describe("Waygate Control Plane Chromium E2E", () => {
         page.locator('section[aria-label="Audit Log"] table.wg-table')
       ).toContainText("security.webhook.event");
     } finally {
+      if (!page.isClosed()) {
+        await page.goto("about:blank").catch(() => undefined);
+      }
       await peer.stop();
       await waygate.stop();
     }
@@ -3083,6 +3155,282 @@ test.describe("Waygate Control Plane Chromium E2E", () => {
         await page.goto("about:blank");
       }
       await peer.stop();
+      await waygate.stop();
+    }
+  });
+
+  test("21. Precision UI redesign: Command-K, Chains colored arrows & scalable catalog, Users Connected IP & Extend modal, Settings vertical sub-nav & Light theme", async ({
+    page
+  }) => {
+    const waygate = await startWaygatedInstance({ metricsIntervalSec: 5 });
+    let transitRttMs = 185;
+    let transitOk = true;
+    const peerA = await startMockAgentPeer(waygate, {
+      nodeName: "ux-entry",
+      onTransitProbe: () =>
+        transitOk
+          ? { ok: true, rtt_ms: transitRttMs }
+          : { ok: false, rtt_ms: 0, error: "dial tcp 203.0.113.72:8444: i/o timeout" }
+    });
+    const peerB = await startMockAgentPeer(waygate, {
+      nodeName: "ux-exit",
+      transitProbeResult: { ok: true, rtt_ms: 14 }
+    });
+
+    try {
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await loginAsAdmin(page, waygate);
+
+      // 1. Command-K quick jump modal: open via topbar button, filter & navigate to Settings
+      await page.locator("button.wg-topbar-cmdk-btn").click();
+      const cmdkDialog = page.locator('[role="dialog"][aria-label="Quick jump"]');
+      await expect(cmdkDialog).toBeVisible();
+      const cmdkInput = cmdkDialog.locator("input.wg-cmdk-input");
+      await cmdkInput.fill("settings");
+      await expect(cmdkDialog.locator('[role="option"]').first()).toContainText("Settings");
+      await page.keyboard.press("Enter");
+      await expect(cmdkDialog).toBeHidden();
+      await expect(page.locator("h1.wg-topbar-title")).toHaveText("Settings");
+
+      // 2. Settings vertical sub-nav + keyboard navigation + clean runtime card (zero go:embed jargon)
+      const settingsTablist = page.locator('[role="tablist"][aria-orientation="vertical"]');
+      await expect(settingsTablist).toBeVisible();
+      await expect(page.locator("main.wg-content")).toContainText("Embedded SQLite (WAL)");
+      await expect(page.locator("main.wg-content")).toContainText("Isolated from Admin API");
+      await expect(page.locator("main.wg-content")).not.toContainText("go:embed");
+
+      const generalTab = settingsTablist.getByRole("tab", { name: "General" });
+      await generalTab.focus();
+      await page.keyboard.press("ArrowDown");
+      await expect(settingsTablist.getByRole("tab", { name: "Telegram" })).toHaveAttribute(
+        "aria-selected",
+        "true"
+      );
+      await page.keyboard.press("ArrowUp");
+      await expect(generalTab).toHaveAttribute("aria-selected", "true");
+
+      // Set explicit HTTPS base URL so Users drawer Quick Client Import links become active
+      await page.locator("#wg-gen-url").fill("https://198.51.100.10");
+      await page.getByRole("button", { name: "Save" }).click();
+      await expect(page.getByText("General settings saved.")).toBeVisible();
+
+      // 3. Create 2 live nodes + 1 gateway for Chains colored link arrows & scalable catalog
+      await createNodeViaUI(page, {
+        name: "ux-entry",
+        agentAddr: peerA.addr,
+        ipv4: "198.51.100.71",
+        wgIp: "10.250.0.71",
+        sni: "ux-entry.example.com"
+      });
+      await createNodeViaUI(page, {
+        name: "ux-exit",
+        agentAddr: peerB.addr,
+        ipv4: "203.0.113.72",
+        sni: "ux-exit.example.com"
+      });
+
+      await page.locator("aside.wg-sidebar").getByRole("button", { name: "Gateways" }).click();
+      await page.locator("#wg-gw-add-btn").click();
+      await page.locator("#wg-gw-name").fill("ux-gw-1");
+      await page.locator("#wg-gw-raw").fill("socks5://203.0.113.79:1080#uxgw");
+      await page.locator(".wg-modal").getByRole("button", { name: "Save Gateway" }).click();
+      await expect(page.getByText('Gateway "ux-gw-1" created.')).toBeVisible();
+
+      // Open Chains via Command-K keyboard shortcut (Ctrl+K)
+      await page.keyboard.press("Control+k");
+      await expect(cmdkDialog).toBeVisible();
+      await cmdkInput.fill("chains");
+      await page.keyboard.press("Enter");
+      await expect(page.locator("h1.wg-topbar-title")).toHaveText("Multi-Hop Chains");
+
+      // 4. Dedicated full-page Route Builder & scalable Resource Catalog (tabs, search, quick filters, counter)
+      await expect(page.locator("form.wg-infra-builder")).toHaveCount(0);
+      await page.locator("#wg-chain-add-btn").click();
+      const builder = page.locator("form.wg-infra-builder");
+      await expect(builder).toBeVisible();
+      await expect(page).toHaveURL(/#chains\/new$/);
+
+      const catalog = builder.locator("aside.wg-infra-catalog");
+      await expect(catalog).toContainText("Resource Catalog");
+      await expect(catalog).toContainText("Showing 2 of 2");
+
+      // Quick filter wg0 narrows catalog from 2 nodes down to 1 (ux-entry)
+      await catalog.getByRole("button", { name: "wg0", exact: true }).click();
+      await expect(catalog).toContainText("Showing 1 of 2");
+      await expect(catalog.locator(".wg-puzzle-chip.is-node")).toHaveCount(1);
+      await catalog.getByRole("button", { name: "All", exact: true }).click();
+      await expect(catalog).toContainText("Showing 2 of 2");
+
+      // Search filters nodes and switches cleanly to Gateways tab
+      await catalog.locator("#wg-chain-catalog-search").fill("ux-exit");
+      await expect(catalog).toContainText("Showing 1 of 2");
+      await catalog.locator("#wg-chain-catalog-search").fill("");
+      await catalog.getByRole("tab", { name: "Gateways (1)" }).click();
+      await expect(catalog).toContainText("Showing 1 of 1");
+      await expect(catalog.locator(".wg-puzzle-chip.is-gateway")).toContainText("ux-gw-1");
+      await catalog.getByRole("tab", { name: "Nodes (2)" }).click();
+
+      // Compose ux-entry -> ux-exit (IPv4) and save
+      await page.locator("#wg-chain-name").fill("ux-colored-chain");
+      await catalog.locator(".wg-puzzle-chip.is-node", { hasText: "ux-entry" }).click();
+      await catalog.locator(".wg-puzzle-chip.is-node", { hasText: "ux-exit" }).click();
+      await selectCustomOption(page, "#wg-chain-hop-1-family", { value: "ipv4" });
+      await builder.locator("#wg-chain-builder-save").click();
+      await expect(builder).toBeHidden();
+      await expect(page.getByText('Chain "ux-colored-chain" created.')).toBeVisible();
+
+      // Verify Link Status legend bar & color-coded link arrows: high-latency amber (>=120ms), healthy emerald (<120ms), broken rose
+      await expect(page.locator("footer.wg-infra-legend-bar")).toContainText(
+        "Working link (<120 ms)"
+      );
+      await expect(page.locator("footer.wg-infra-legend-bar")).toContainText(
+        "High latency (>120 ms)"
+      );
+      const chainRow = page
+        .locator("table.wg-table tbody tr")
+        .filter({ hasText: "ux-colored-chain" })
+        .first();
+
+      // High-latency amber probe (185ms)
+      await page.getByRole("button", { name: "Probe (ux-colored-chain)" }).click();
+      await expect(chainRow.locator(".wg-route-edge.is-degraded")).toHaveCount(1);
+      await expect(chainRow).toContainText("185 ms");
+
+      // Working emerald probe (24ms)
+      transitRttMs = 24;
+      await page.getByRole("button", { name: "Probe (ux-colored-chain)" }).click();
+      await expect(chainRow.locator(".wg-route-edge.is-ok")).toHaveCount(1);
+      await expect(chainRow).toContainText("OK · 24 ms");
+
+      // Broken rose probe
+      transitOk = false;
+      await page.getByRole("button", { name: "Probe (ux-colored-chain)" }).click();
+      await expect(chainRow.locator(".wg-route-edge.is-fail")).toHaveCount(1);
+      await expect(chainRow).toContainText("i/o timeout");
+
+      // In-builder Run Probe shows Hop-by-Hop Probe Diagnostics
+      transitOk = true;
+      transitRttMs = 31;
+      await page.getByRole("button", { name: "Edit (ux-colored-chain)" }).click();
+      await expect(builder).toBeVisible();
+      await builder.locator("#wg-chain-builder-probe").click();
+      const diagSection = builder.locator(
+        'section[aria-label="Hop-by-Hop Probe Diagnostics"]'
+      );
+      await expect(diagSection).toContainText("31 ms");
+      await builder.locator("#wg-chain-builder-back").click();
+      await expect(builder).toBeHidden();
+
+      // 5. Users: Connected IP telemetry, recessed nested subscriptions well, Extend modal (+90d), no "device" wording
+      await page
+        .locator("aside.wg-sidebar")
+        .getByRole("button", { name: "Users & Subscriptions" })
+        .click();
+      await expect(page.locator("h1.wg-topbar-title")).toHaveText("Users & Subscriptions");
+      const usersPageText = (await page.locator("main.wg-content").innerText()).toLowerCase();
+      expect(usersPageText).not.toContain("device");
+
+      await page.getByRole("button", { name: "Create User" }).click();
+      await page.locator("#wg-u-username").fill("ipuser");
+      await page.locator("#wg-u-display").fill("IP User");
+      await page.locator("#wg-user-init-sub-name").fill("primary");
+      await page.locator('input[id^="wg-user-init-sub-chain-"]').first().check();
+      await page.getByRole("button", { name: "Save" }).click();
+      await expect(page.getByText('User "ipuser" created.')).toBeVisible();
+
+      // Lookup the generated subscription xray_email via API and report it online from mock agent
+      const subsResp = await page.request.get(`${waygate.adminBaseUrl}/api/v1/subscriptions`);
+      expect(subsResp.status()).toBe(200);
+      const subsData = (await subsResp.json()) as {
+        items: Array<{ id: number; name: string; xray_email: string }>;
+      };
+      const primarySub = subsData.items.find((s) => s.name === "primary");
+      expect(primarySub).toBeDefined();
+
+      peerA.setMetricsResult({
+        user_online_ips: [
+          {
+            email: primarySub?.xray_email ?? "",
+            ip: "198.51.100.77",
+            last_seen: Math.floor(Date.now() / 1000)
+          }
+        ]
+      });
+
+      // Wait for collector cycle to populate connected_ip in API, then refresh Users page
+      await expect
+        .poll(
+          async () => {
+            const resp = await page.request.get(
+              `${waygate.adminBaseUrl}/api/v1/subscriptions`
+            );
+            const body = (await resp.json()) as {
+              items: Array<{ name: string; connected_ip?: string }>;
+            };
+            return body.items.find((s) => s.name === "primary")?.connected_ip ?? "";
+          },
+          { timeout: 15_000, intervals: [500] }
+        )
+        .toBe("198.51.100.77");
+
+      await page.getByRole("button", { name: "Refresh" }).click();
+      const ipUserRow = page.locator("tbody tr.wg-user-row", { hasText: "@ipuser" }).first();
+      await expect(ipUserRow).toContainText("198.51.100.77");
+      await expect(page.locator(".wg-users-kpi-strip")).toContainText("Connected Now");
+
+      // Expand nested subscriptions well and verify recessed card + Connected IP + Extend modal (+90d)
+      await page.getByRole("button", { name: "Show profiles (ipuser)" }).click();
+      await expect(page.locator(".wg-users-nested-well .wg-users-nested-card")).toBeVisible();
+      const nestedPrimaryRow = page
+        .locator("table.wg-table-nested tbody tr")
+        .filter({ hasText: "primary" })
+        .first();
+      await expect(nestedPrimaryRow).toContainText("198.51.100.77");
+
+      // Open right-side Inspector Drawer and verify Connected IP + active Quick Client Import links
+      await nestedPrimaryRow.getByRole("button", { name: "QR / Links (primary)" }).click();
+      const subDrawer = page.locator(".wg-users-drawer");
+      await expect(subDrawer).toBeVisible();
+      await expect(subDrawer).toContainText("198.51.100.77");
+      await expect(subDrawer).toContainText("Quick Client Import");
+      await expect(subDrawer.locator("a.wg-users-deeplink-btn")).toHaveCount(4);
+
+      // Trigger Extend modal directly from Inspector Drawer footer and choose +90d
+      await subDrawer.getByRole("button", { name: "Extend", exact: true }).click();
+      const extendModal = page.locator(
+        '[role="dialog"][aria-label="Extend Subscription: primary"]'
+      );
+      await expect(extendModal).toBeVisible();
+      await extendModal.getByRole("button", { name: "+90d", exact: true }).click();
+      await expect(extendModal.locator("#wg-extend-days")).toHaveValue("90");
+      await extendModal.getByRole("button", { name: "Extend", exact: true }).click();
+      await expect(extendModal).toBeHidden();
+      await expect(page.getByText('Extended "primary" by 90 days.')).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(subDrawer).toBeHidden();
+
+      // Search by Connected IP matches ipuser
+      await page
+        .getByRole("searchbox", { name: "Search users and subscriptions" })
+        .fill("198.51.100.77");
+      await expect(page.locator("tbody tr.wg-user-row")).toHaveCount(1);
+
+      // 6. Toggle between Obsidian Dark and Crisp Paper Light themes from unified sidebar footer & verify 0 horizontal overflow in both
+      const initialShellTheme =
+        (await page.locator("html").getAttribute("data-theme")) ?? "dark";
+      const alternateTheme = initialShellTheme === "light" ? "dark" : "light";
+      await page.locator("aside.wg-sidebar button.wg-theme-toggle").click();
+      await expect(page.locator("html")).toHaveAttribute("data-theme", alternateTheme);
+      await assertNoHorizontalOverflow(page, `Users ${alternateTheme} theme 1440x900`);
+      await page.locator("aside.wg-sidebar button.wg-theme-toggle").click();
+      await expect(page.locator("html")).toHaveAttribute("data-theme", initialShellTheme);
+      await assertNoHorizontalOverflow(page, `Users ${initialShellTheme} theme 1440x900`);
+    } finally {
+      if (!page.isClosed()) {
+        await page.goto("about:blank");
+      }
+      await peerA.stop();
+      await peerB.stop();
       await waygate.stop();
     }
   });

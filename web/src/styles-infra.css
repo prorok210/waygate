@@ -592,7 +592,7 @@
 /* =========================================================
    RIGHT SLIDE-OVER NODE INSPECTOR DRAWER
    ========================================================= */
-.wg-drawer-backdrop {
+.wg-drawer-backdrop.wg-infra-drawer-backdrop {
   position: fixed;
   inset: 0;
   z-index: 60;
@@ -602,6 +602,16 @@
   justify-content: flex-end;
   align-items: stretch;
   padding: 0;
+}
+
+:root[data-theme="light"] .wg-drawer-backdrop.wg-infra-drawer-backdrop {
+  background: rgba(15, 23, 42, 0.34);
+}
+
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) .wg-drawer-backdrop.wg-infra-drawer-backdrop {
+    background: rgba(15, 23, 42, 0.34);
+  }
 }
 
 .wg-infra-drawer.wg-drawer-panel {
@@ -619,6 +629,16 @@
   outline: none;
   overflow: hidden;
   animation: wg-infra-drawer-in 0.18s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+:root[data-theme="light"] .wg-infra-drawer.wg-drawer-panel {
+  box-shadow: -16px 0 36px rgba(15, 23, 42, 0.14);
+}
+
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) .wg-infra-drawer.wg-drawer-panel {
+    box-shadow: -16px 0 36px rgba(15, 23, 42, 0.14);
+  }
 }
 
 @keyframes wg-infra-drawer-in {

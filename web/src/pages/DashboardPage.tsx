@@ -55,6 +55,7 @@ interface DashboardPageProps {
   initialGeneralSettings?: GeneralSettingsDTO | null;
   onAlertCountChange?: (count: number) => void;
   onNavigate?: Partial<DashboardNavigateActions>;
+  hideLivePill?: boolean;
 }
 
 interface OverviewLatestRef {
@@ -578,7 +579,7 @@ export function DashboardPage(props: DashboardPageProps) {
           liveEnabled={eventStream.liveEnabled}
           streamStatus={eventStream.status}
           lastUpdatedAt={effectiveLastUpdatedAt}
-          onToggleLive={eventStream.toggleLive}
+          onToggleLive={props.hideLivePill ? undefined : eventStream.toggleLive}
           onRefresh={() => void data.loadOverview()}
           onOpenNodes={() => nav?.toNodes?.()}
         />

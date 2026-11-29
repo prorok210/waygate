@@ -123,7 +123,7 @@ export function QuickJumpModal({
   onSelect,
   onClose
 }: QuickJumpModalProps) {
-  const { lang, t } = useI18n();
+  const { t } = useI18n();
   const [query, setQuery] = useState("");
   const [highlightedIndex, setHighlightedIndex] = useState(0);
   const inputRef = useRef<HTMLInputElement | null>(null);
@@ -163,11 +163,11 @@ export function QuickJumpModal({
     return null;
   }
 
-  const dialogLabel = lang === "ru" ? "Быстрый переход" : "Quick jump";
-  const placeholder = lang === "ru" ? "Перейти к разделу…" : "Jump to section…";
-  const emptyLabel = lang === "ru" ? "Разделы не найдены" : "No matching sections";
-  const currentLabel = lang === "ru" ? "Текущий" : "Current";
-  const navigateHint = lang === "ru" ? "Выбор" : "Navigate";
+  const dialogLabel = t("nav.quickJump");
+  const placeholder = t("nav.quickJumpPlaceholder");
+  const emptyLabel = t("nav.quickJumpEmpty");
+  const currentLabel = t("nav.quickJumpCurrent");
+  const navigateHint = t("nav.quickJumpNavigate");
 
   function handleSelectEntry(tab: NavTab) {
     setQuery("");

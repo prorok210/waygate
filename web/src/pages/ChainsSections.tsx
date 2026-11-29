@@ -20,7 +20,7 @@ import { InlineActivityBadge } from "../components/InlineActivity";
 import { Modal } from "../components/Modal";
 import { Select } from "../components/Select";
 import { useToast } from "../components/toastContext";
-import { useI18n } from "../i18n";
+import { useI18n, type TranslateFn } from "../i18n";
 import { formatRtt } from "../utils/format";
 import {
   ChainInlineEdge,
@@ -77,7 +77,7 @@ function resolveHealthDotClass(total: number, failed: number, degraded: number):
 
 function buildHealthKpiItem(
   kpi: ReturnType<typeof computeChainsKpiSummary>,
-  isRu: boolean
+  t: TranslateFn
 ): { dotClass: string; label: string; value: string | number; sub: string } {
   const hasLinks = kpi.probedLinksTotal > 0;
   return {
@@ -86,40 +86,40 @@ function buildHealthKpiItem(
       kpi.probedLinksFailed,
       kpi.probedLinksDegraded
     ),
-    label: isRu ? "Здоровье линков" : "Link Health",
+    label: t("chains.kpiLinkHealth"),
     value: hasLinks
       ? `${kpi.probedLinksOk} / ${kpi.probedLinksTotal}`
       : `${kpi.enabledChains} / ${kpi.totalChains}`,
     sub: hasLinks
-      ? isRu
-        ? `${kpi.probedLinksDegraded} медл. · ${kpi.probedLinksFailed} сбоев`
-        : `${kpi.probedLinksDegraded} slow · ${kpi.probedLinksFailed} failed`
-      : isRu
-        ? "Нажмите «Проверить все»"
-        : "Run Probe All to verify"
+      ? t("chains.kpiLinkHealthSub", {
+          slow: kpi.probedLinksDegraded,
+          failed: kpi.probedLinksFailed
+        })
+      : t("chains.kpiProbeAllHint")
   };
 }
 
 function buildBoundKpiItem(
   kpi: ReturnType<typeof computeChainsKpiSummary>,
-  isRu: boolean
+  t: TranslateFn
 ): { dotClass: string; label: string; value: string | number; sub: string } {
   const hasSubs = kpi.boundSubscriptionsCount !== null;
   if (hasSubs) {
     return {
       dotClass: "is-online",
-      label: isRu ? "Привязано подписок" : "Bound Subscriptions",
+      label: t("chains.kpiBoundSubs"),
       value: kpi.boundSubscriptionsCount ?? 0,
-      sub: isRu
-        ? `${kpi.enabledChains} из ${kpi.totalChains} цепочек активны`
-        : `${kpi.enabledChains} of ${kpi.totalChains} chains enabled`
+      sub: t("chains.kpiBoundSubsSub", {
+        enabled: kpi.enabledChains,
+        total: kpi.totalChains
+      })
     };
   }
   return {
     dotClass: "is-online",
-    label: isRu ? "Активные цепочки" : "Enabled Chains",
+    label: t("chains.kpiEnabledChains"),
     value: kpi.enabledChains,
-    sub: isRu ? `${kpi.disabledChains} отключено` : `${kpi.disabledChains} disabled`
+    sub: t("chains.kpiEnabledChainsSub", { disabled: kpi.disabledChains })
   };
 }
 
@@ -132,8 +132,7 @@ function ChainsKpiStrip({
   probeResults: Record<number, ChainProbeResultDTO>;
   boundSubscriptionsCount: number | null;
 }) {
-  const { lang } = useI18n();
-  const isRu = lang === "ru";
+  const { t } = useI18n();
   const kpi = useMemo(
     () => computeChainsKpiSummary(chains, probeResults, boundSubscriptionsCount),
     [chains, probeResults, boundSubscriptionsCount]
@@ -142,37 +141,31 @@ function ChainsKpiStrip({
   const items = [
     {
       dotClass: "is-info",
-      label: isRu ? "Всего цепочек" : "Total Chains",
+      label: t("chains.kpiTotalChains"),
       value: kpi.totalChains,
-      sub: isRu
-        ? `${kpi.enabledChains} активн. · средн. ${kpi.avgHops} хоп.`
-        : `${kpi.enabledChains} enabled · avg ${kpi.avgHops} hops`
+      sub: t("chains.kpiTotalChainsSub", {
+        enabled: kpi.enabledChains,
+        avgHops: kpi.avgHops
+      })
     },
-    buildHealthKpiItem(kpi, isRu),
+    buildHealthKpiItem(kpi, t),
     {
       dotClass:
         kpi.avgProbeRttMs !== null && kpi.avgProbeRttMs >= CHAIN_HIGH_LATENCY_MS
           ? "is-degraded"
           : "is-online",
-      label: isRu ? "Средний RTT" : "Avg Probe RTT",
+      label: t("chains.kpiAvgRtt"),
       value: kpi.avgProbeRttMs !== null ? formatRtt(kpi.avgProbeRttMs) : "—",
       sub:
         kpi.probedChains > 0
-          ? isRu
-            ? `Проверено цепочек: ${kpi.probedChains}`
-            : `${kpi.probedChains} chain(s) probed`
-          : isRu
-            ? "Нет данных замеров"
-            : "No probe samples yet"
+          ? t("chains.kpiProbedChainsSub", { count: kpi.probedChains })
+          : t("chains.kpiNoSamples")
     },
-    buildBoundKpiItem(kpi, isRu)
+    buildBoundKpiItem(kpi, t)
   ];
 
   return (
-    <div
-      className="wg-infra-kpi-strip"
-      aria-label={isRu ? "Сводка цепочек" : "Chains summary"}
-    >
+    <div className="wg-infra-kpi-strip" aria-label={t("chains.kpiSummaryAria")}>
       {items.map((item) => (
         <KpiCard key={item.label} {...item} />
       ))}
@@ -226,7 +219,9 @@ function ChainRow({
             <strong className="wg-mono">{chain.name}</strong>
             {!chain.enabled ? (
               <span className="wg-infra-pill is-warn">{t("common.disabled")}</span>
-            ) : null}
+            ) : (
+              <span className="wg-sr-only">{t("common.enabled")}</span>
+            )}
           </div>
           {chain.label ? (
             <div className="wg-infra-chain-meta-row">
@@ -322,12 +317,12 @@ function ChainsFilterToolbar({
   onSearchChange: (val: string) => void;
   onStatusChange: (val: ChainStatusFilter) => void;
 }) {
-  const { t, lang } = useI18n();
+  const { t } = useI18n();
   const filterOptions: Array<{ value: ChainStatusFilter; label: string }> = [
-    { value: "all", label: lang === "ru" ? "Все" : "All" },
+    { value: "all", label: t("chains.filterAll") },
     { value: "enabled", label: t("common.enabled") },
     { value: "disabled", label: t("common.disabled") },
-    { value: "issues", label: lang === "ru" ? "Сбои / медл." : "Issues" }
+    { value: "issues", label: t("chains.filterIssues") }
   ];
 
   return (
@@ -341,19 +336,11 @@ function ChainsFilterToolbar({
             className="wg-infra-search-input"
             value={searchQuery}
             onChange={(e) => onSearchChange(e.target.value)}
-            placeholder={
-              lang === "ru"
-                ? "Поиск цепочек, узлов, шлюзов…"
-                : "Filter chains, hops, gateways…"
-            }
-            aria-label={lang === "ru" ? "Поиск цепочек" : "Filter chains"}
+            placeholder={t("chains.searchPlaceholder")}
+            aria-label={t("chains.searchAria")}
           />
         </div>
-        <div
-          className="wg-infra-seg"
-          role="group"
-          aria-label={lang === "ru" ? "Фильтр статуса цепочек" : "Chain status filter"}
-        >
+        <div className="wg-infra-seg" role="group" aria-label={t("chains.filterAria")}>
           {filterOptions.map((opt) => (
             <button
               key={opt.value}
@@ -387,7 +374,7 @@ function ChainsCardHeader({
   onProbeAll?: () => void;
   onCreate: () => void;
 }) {
-  const { t, lang } = useI18n();
+  const { t } = useI18n();
   return (
     <div className="wg-card-header">
       <div>
@@ -413,11 +400,7 @@ function ChainsCardHeader({
             onClick={onProbeAll}
           >
             <ActivityIcon size={14} />
-            {probingAll
-              ? t("chains.probingButton")
-              : lang === "ru"
-                ? "Проверить все"
-                : "Probe All"}
+            {probingAll ? t("chains.probingButton") : t("chains.probeAllButton")}
           </button>
         ) : null}
         <button
@@ -467,7 +450,7 @@ export function ChainsTableSection({
   onEdit: (chain: ChainDTO) => void;
   onDelete: (chain: ChainDTO) => void;
 }) {
-  const { t, lang } = useI18n();
+  const { t } = useI18n();
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<ChainStatusFilter>("all");
   const gatewayById = useMemo(() => new Map(gateways.map((g) => [g.id, g])), [gateways]);
@@ -511,11 +494,7 @@ export function ChainsTableSection({
             />
 
             {filteredChains.length === 0 ? (
-              <div className="wg-empty">
-                {lang === "ru"
-                  ? "Нет цепочек, подходящих под текущий фильтр."
-                  : "No chains match the current filter."}
-              </div>
+              <div className="wg-empty">{t("chains.noFilterMatches")}</div>
             ) : (
               <div className="wg-table-wrap">
                 <table className="wg-table wg-infra-table">
@@ -685,8 +664,7 @@ function ChainMetadataStrip({
 
 function resolveDiagHopStyle(
   hop: ChainProbeResultDTO["hops"][number],
-  t: ReturnType<typeof useI18n>["t"],
-  lang: string
+  t: TranslateFn
 ): { cardState: string; pillClass: string; statusText: string } {
   if (hop.skipped) {
     return {
@@ -706,7 +684,7 @@ function resolveDiagHopStyle(
     return {
       cardState: "is-degraded",
       pillClass: "is-degraded",
-      statusText: lang === "ru" ? "Медленно" : "Slow"
+      statusText: t("chains.probeSlow")
     };
   }
   return {
@@ -717,8 +695,8 @@ function resolveDiagHopStyle(
 }
 
 function HopDiagnosticTile({ hop }: { hop: ChainProbeResultDTO["hops"][number] }) {
-  const { t, lang } = useI18n();
-  const { cardState, pillClass, statusText } = resolveDiagHopStyle(hop, t, lang);
+  const { t } = useI18n();
+  const { cardState, pillClass, statusText } = resolveDiagHopStyle(hop, t);
 
   return (
     <div className={`wg-infra-diag-hop ${cardState}`.trim()}>
@@ -758,7 +736,7 @@ function EgressDiagnosticTile({
 }: {
   gatewayProbe: NonNullable<ChainProbeResultDTO["gateway_probe"]>;
 }) {
-  const { t, lang } = useI18n();
+  const { t } = useI18n();
   const tone = !gatewayProbe.ok
     ? "is-fail"
     : gatewayProbe.rtt_ms >= CHAIN_HIGH_LATENCY_MS
@@ -780,7 +758,7 @@ function EgressDiagnosticTile({
       <div className="wg-infra-diag-hop-meta wg-mono">
         {gatewayProbe.egress_ip ? (
           <span>
-            {lang === "ru" ? "Выходной IP:" : "Exit IP:"} {gatewayProbe.egress_ip}
+            {t("chains.probeExitIpLabel")} {gatewayProbe.egress_ip}
           </span>
         ) : null}
       </div>
@@ -805,15 +783,13 @@ function ProbeDiagnosticsHeader({
   probeResult?: ChainProbeResultDTO;
   onRunProbe?: () => void;
 }) {
-  const { t, lang } = useI18n();
+  const { t } = useI18n();
   const exitIp = probeResult?.gateway_probe?.egress_ip;
 
   return (
     <div className="wg-infra-diag-head">
       <div className="wg-kv">
-        <strong>
-          {lang === "ru" ? "Похоповая диагностика пробы" : "Hop-by-Hop Probe Diagnostics"}
-        </strong>
+        <strong>{t("chains.probeDiagnosticsTitle")}</strong>
         {probing ? (
           <InlineActivityBadge label={t("chains.probingButton")} compact />
         ) : probeResult ? (
@@ -826,7 +802,7 @@ function ProbeDiagnosticsHeader({
         ) : null}
         {exitIp ? (
           <span className="wg-infra-pill is-healthy wg-mono">
-            {lang === "ru" ? "Выходной IP:" : "Exit IP:"} {exitIp}
+            {t("chains.probeExitIpLabel")} {exitIp}
           </span>
         ) : null}
       </div>
@@ -838,11 +814,7 @@ function ProbeDiagnosticsHeader({
           onClick={onRunProbe}
         >
           <ActivityIcon size={13} />
-          {probing
-            ? t("chains.probingButton")
-            : lang === "ru"
-              ? "Запустить пробу"
-              : "Run Probe"}
+          {probing ? t("chains.probingButton") : t("chains.builderRunProbe")}
         </button>
       ) : null}
     </div>
@@ -860,23 +832,14 @@ function ChainProbeDiagnosticsSection({
   probeResult?: ChainProbeResultDTO;
   onRunProbe?: () => void;
 }) {
-  const { lang } = useI18n();
+  const { t } = useI18n();
   const canProbe = form.id !== null && Boolean(onRunProbe);
   const emptyPrompt = canProbe
-    ? lang === "ru"
-      ? "Нажмите «Запустить пробу», чтобы проверить связность каждого перехода, RTT и выходной IP."
-      : "Click Run Probe to measure hop-by-hop RTT, transit health, and Exit IP."
-    : lang === "ru"
-      ? "Сохраните новую цепочку, чтобы запустить похоповую диагностику."
-      : "Save this new chain first to run live hop-by-hop probe diagnostics.";
+    ? t("chains.probeDiagnosticsPrompt")
+    : t("chains.probeDiagnosticsSaveFirst");
 
   return (
-    <section
-      className="wg-infra-diag-card"
-      aria-label={
-        lang === "ru" ? "Похоповая диагностика пробы" : "Hop-by-Hop Probe Diagnostics"
-      }
-    >
+    <section className="wg-infra-diag-card" aria-label={t("chains.probeDiagnosticsTitle")}>
       <ProbeDiagnosticsHeader
         canProbe={canProbe}
         probing={probing}
@@ -934,7 +897,7 @@ export function ChainRouteBuilderView({
   onClose: () => void;
   onSubmit: (event: FormEvent) => void;
 }) {
-  const { t, lang } = useI18n();
+  const { t } = useI18n();
   const isCreate = form.id === null;
 
   return (
@@ -953,21 +916,17 @@ export function ChainRouteBuilderView({
           <span className="wg-infra-builder-sep" aria-hidden="true">
             /
           </span>
-          <h2 className="wg-infra-builder-title">
-            {lang === "ru" ? "Конструктор маршрута" : "Route Builder"}
-          </h2>
+          <h2 className="wg-infra-builder-title">{t("chains.builderTitle")}</h2>
           {!isCreate && form.name ? (
             <span className="wg-infra-pill is-accent wg-mono">{form.name}</span>
           ) : (
-            <span className="wg-infra-pill">
-              {lang === "ru" ? "Новая цепочка" : "New Chain"}
-            </span>
+            <span className="wg-infra-pill">{t("chains.builderNewBadge")}</span>
           )}
         </div>
 
         <div className="wg-btn-group">
           <button type="button" className="wg-btn wg-btn-sm" onClick={onClose}>
-            {lang === "ru" ? "Отменить" : "Discard"}
+            {t("chains.builderDiscard")}
           </button>
           {!isCreate && onRunProbe ? (
             <button
@@ -978,11 +937,7 @@ export function ChainRouteBuilderView({
               onClick={onRunProbe}
             >
               <ActivityIcon size={13} />
-              {probing
-                ? t("chains.probingButton")
-                : lang === "ru"
-                  ? "Запустить пробу"
-                  : "Run Probe"}
+              {probing ? t("chains.probingButton") : t("chains.builderRunProbe")}
             </button>
           ) : null}
           <button
@@ -991,11 +946,7 @@ export function ChainRouteBuilderView({
             className="wg-btn wg-btn-primary wg-infra-cta-primary wg-btn-sm"
             disabled={saving}
           >
-            {saving
-              ? t("common.saving")
-              : lang === "ru"
-                ? "Сохранить и синхронизировать"
-                : "Save & Sync"}
+            {saving ? t("common.saving") : t("chains.builderSaveSync")}
           </button>
         </div>
       </header>

@@ -111,12 +111,18 @@ export interface MockMetricsResponse {
     uplink_bytes: number;
     downlink_bytes: number;
   }>;
+  user_online_ips?: Array<{
+    email: string;
+    ip: string;
+    last_seen: number;
+  }>;
 }
 
 export interface MockMetricsPatch {
   timestamp?: number;
   system?: Partial<MockMetricsResponse["system"]>;
   user_traffic?: MockMetricsResponse["user_traffic"];
+  user_online_ips?: MockMetricsResponse["user_online_ips"];
 }
 
 export interface MockRestartResponse {
@@ -514,6 +520,9 @@ export async function startMockAgentPeer(
   if (opts.metricsResult?.user_traffic !== undefined) {
     metricsOverride.user_traffic = opts.metricsResult.user_traffic;
   }
+  if (opts.metricsResult?.user_online_ips !== undefined) {
+    metricsOverride.user_online_ips = opts.metricsResult.user_online_ips;
+  }
   let systemOverride: Partial<MockMetricsResponse["system"]> = {
     ...opts.metricsResult?.system
   };
@@ -820,6 +829,9 @@ export async function startMockAgentPeer(
         if (patch.user_traffic !== undefined) {
           metricsOverride = { ...metricsOverride, user_traffic: patch.user_traffic };
         }
+        if (patch.user_online_ips !== undefined) {
+          metricsOverride = { ...metricsOverride, user_online_ips: patch.user_online_ips };
+        }
         if (patch.system) {
           systemOverride = { ...systemOverride, ...patch.system };
         }
@@ -873,11 +885,14 @@ function isAllowlistedConsoleError(page: Page, msg: ConsoleMessage): boolean {
 }
 
 export const test = base.extend<E2EFixtures>({
-  waygate: async ({}, use) => {
+  waygate: async ({ page }, use) => {
     const instance = await startWaygatedInstance();
     try {
       await use(instance);
     } finally {
+      if (!page.isClosed()) {
+        await page.goto("about:blank").catch(() => undefined);
+      }
       await instance.stop();
     }
   },

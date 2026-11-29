@@ -456,6 +456,16 @@
   box-shadow: inset 0 6px 12px -10px rgba(0, 0, 0, 0.65);
 }
 
+:root[data-theme="light"] .wg-users-nested-well {
+  box-shadow: inset 0 6px 12px -10px rgba(15, 23, 42, 0.14);
+}
+
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) .wg-users-nested-well {
+    box-shadow: inset 0 6px 12px -10px rgba(15, 23, 42, 0.14);
+  }
+}
+
 .wg-users-nested-card {
   position: relative;
   background: var(--bg-rail, #0e1014);
@@ -563,7 +573,7 @@
   font-weight: 550;
   color: var(--purple, #a78bfa);
   background: var(--purple-soft, rgba(167, 139, 250, 0.14));
-  border: 1px solid rgba(167, 139, 250, 0.24);
+  border: 1px solid var(--purple-border, rgba(167, 139, 250, 0.24));
   white-space: nowrap;
 }
 
@@ -637,11 +647,23 @@
 .wg-users-drawer-backdrop {
   position: fixed;
   inset: 0;
-  z-index: 120;
+  z-index: 60;
   background: rgba(5, 6, 10, 0.58);
   backdrop-filter: blur(3px);
   display: flex;
   justify-content: flex-end;
+  align-items: stretch;
+  padding: 0;
+}
+
+:root[data-theme="light"] .wg-users-drawer-backdrop {
+  background: rgba(15, 23, 42, 0.34);
+}
+
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) .wg-users-drawer-backdrop {
+    background: rgba(15, 23, 42, 0.34);
+  }
 }
 
 .wg-modal.wg-users-drawer,

@@ -53,43 +53,42 @@ interface SettingsNavItem {
   icon: ReactNode;
 }
 
-function buildSettingsNavItems(t: TranslateFn, lang: string): SettingsNavItem[] {
-  const isRu = lang === "ru";
+function buildSettingsNavItems(t: TranslateFn): SettingsNavItem[] {
   return [
     {
       id: "general",
       label: t("settings.tabs.general"),
-      subtitle: isRu ? "Подписки и рантайм" : "Subscriptions & runtime",
+      subtitle: t("settings.tabSub.general"),
       icon: <SettingsIcon size={15} />
     },
     {
       id: "telegram",
       label: t("settings.tabs.telegram"),
-      subtitle: isRu ? "Алерты и бот" : "Alert delivery & bot",
+      subtitle: t("settings.tabSub.telegram"),
       icon: <SendIcon size={15} />
     },
     {
       id: "subscription-page",
       label: t("settings.tabs.subscriptionPage"),
-      subtitle: isRu ? "Брендинг и шаблон" : "Branding & HTML template",
+      subtitle: t("settings.tabSub.subscriptionPage"),
       icon: <GlobeIcon size={15} />
     },
     {
       id: "admins",
       label: t("settings.tabs.admins"),
-      subtitle: isRu ? "Учётные записи" : "Operator accounts",
+      subtitle: t("settings.tabSub.admins"),
       icon: <UsersIcon size={15} />
     },
     {
       id: "security",
       label: t("settings.tabs.security"),
-      subtitle: isRu ? "2FA, пароль и сессии" : "2FA, password & sessions",
+      subtitle: t("settings.tabSub.security"),
       icon: <ShieldIcon size={15} />
     },
     {
       id: "backup",
       label: t("settings.tabs.backup"),
-      subtitle: isRu ? "Снапшот SQLite" : "SQLite snapshot export",
+      subtitle: t("settings.tabSub.backup"),
       icon: <DownloadIcon size={15} />
     }
   ];
@@ -147,11 +146,11 @@ function SettingsActivePanel({
 }
 
 export function SettingsPage(props: SettingsPageProps) {
-  const { t, lang } = useI18n();
+  const { t } = useI18n();
   const [internalTab, setInternalTab] = useState<SettingsTab>(props.activeSubTab ?? "general");
   const currentTab = props.activeSubTab ?? internalTab;
   const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
-  const tabs = buildSettingsNavItems(t, lang);
+  const tabs = buildSettingsNavItems(t);
 
   function selectTab(next: SettingsTab) {
     setInternalTab(next);

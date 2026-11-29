@@ -182,21 +182,15 @@ export function ConfiguredProvidersOverviewCard({
   onOpenCreate: (category: ProviderCategory) => void;
   onDelete: (prov: ProviderDTO) => void;
 }) {
-  const { t, lang } = useI18n();
+  const { t } = useI18n();
   const combined = [...vmProviders, ...dnsProviders];
-  const titleLabel = lang === "ru" ? "Подключённые провайдеры" : "Configured Providers";
-  const subtitleLabel =
-    lang === "ru"
-      ? "Облачные IP-провайдеры и DNS-зоны для ротации"
-      : "Cloud IP allocators and DNS zones available for rotation";
-  const readyLabel = lang === "ru" ? "Готов" : "Ready";
-  const useInPlanLabel = lang === "ru" ? "В план" : "Use";
-  const selectedLabel = lang === "ru" ? "Выбран" : "Selected";
-  const manageLabel = lang === "ru" ? "Управление" : "Manage";
-  const emptyLabel =
-    lang === "ru"
-      ? "Провайдеры ещё не настроены. Добавьте IP или DNS-провайдер."
-      : "No providers configured yet. Add an IP or DNS provider.";
+  const titleLabel = t("ip.configuredProvidersTitle");
+  const subtitleLabel = t("ip.configuredProvidersSubtitle");
+  const readyLabel = t("ip.providerReady");
+  const useInPlanLabel = t("ip.useInPlan");
+  const selectedLabel = t("ip.selectedInPlan");
+  const manageLabel = t("ip.manageProviders");
+  const emptyLabel = t("ip.noConfiguredProviders");
 
   return (
     <section className="wg-card wg-ops-card" aria-label={titleLabel}>
@@ -706,9 +700,9 @@ export function ActiveRotationCard({
   busyKey: string | null;
   onAction: (rot: IPRotationDTO, action: "gate" | "cutover" | "verify" | "rollback") => void;
 }) {
-  const { t, lang } = useI18n();
-  const currentIpLabel = lang === "ru" ? "Текущий IP" : "Current IP";
-  const candidateIpLabel = lang === "ru" ? "Новый кандидат IP" : "Candidate IP";
+  const { t } = useI18n();
+  const currentIpLabel = t("ip.currentIpLabel");
+  const candidateIpLabel = t("ip.candidateIpLabel");
 
   return (
     <div className="wg-ops-rotation-box">
@@ -1201,8 +1195,8 @@ export function ProviderModal({
               <span
                 className={
                   selectedDescriptor.source === "plugin"
-                    ? "wg-ops-pill wg-ops-pill-info"
-                    : "wg-ops-pill"
+                    ? "wg-badge wg-ops-pill wg-ops-pill-info"
+                    : "wg-badge wg-ops-pill"
                 }
               >
                 {selectedSourceLabel}

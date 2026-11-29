@@ -36,7 +36,6 @@ import {
 import {
   buildClientDeepLinks,
   statusBadgeClass,
-  usersLabel,
   type SubFormatKey,
   type SubscriptionFormState,
   type UserAccountFormState
@@ -661,7 +660,7 @@ export function ExtendSubscriptionModal({
   onClose: () => void;
   onSubmit: (event: FormEvent) => void;
 }) {
-  const { t, lang } = useI18n();
+  const { t } = useI18n();
   const parsedDays = Number(days);
   const validDays = Number.isInteger(parsedDays) && parsedDays > 0 && parsedDays <= 3650;
   const previewExpiry =
@@ -673,8 +672,8 @@ export function ExtendSubscriptionModal({
       small
       title={
         subscription
-          ? `${usersLabel(lang, "extendModalTitle")}: ${subscription.name}`
-          : usersLabel(lang, "extendModalTitle")
+          ? `${t("users.extendModalTitle")}: ${subscription.name}`
+          : t("users.extendModalTitle")
       }
       onClose={onClose}
     >
@@ -686,7 +685,7 @@ export function ExtendSubscriptionModal({
         ) : null}
 
         <div className="wg-field">
-          <label htmlFor="wg-extend-days">{usersLabel(lang, "extendDurationLabel")}</label>
+          <label htmlFor="wg-extend-days">{t("users.extendDurationLabel")}</label>
           <div className="wg-btn-group">
             {EXPIRY_PRESETS.map((preset) => {
               const active = parsedDays === preset.days;
@@ -720,7 +719,7 @@ export function ExtendSubscriptionModal({
           <div className="wg-users-extend-preview">
             <div>
               <div className="wg-users-drawer-stat-label">
-                {usersLabel(lang, "extendCurrentExpiry")}
+                {t("users.extendCurrentExpiry")}
               </div>
               <div className="wg-users-drawer-stat-val wg-mono">
                 {subscription.expire_at
@@ -729,9 +728,7 @@ export function ExtendSubscriptionModal({
               </div>
             </div>
             <div>
-              <div className="wg-users-drawer-stat-label">
-                {usersLabel(lang, "extendNewExpiry")}
-              </div>
+              <div className="wg-users-drawer-stat-label">{t("users.extendNewExpiry")}</div>
               <div className="wg-users-drawer-stat-val wg-mono">
                 {previewExpiry ? formatDateTime(previewExpiry) : "—"}
               </div>
@@ -748,7 +745,7 @@ export function ExtendSubscriptionModal({
             className="wg-btn wg-btn-primary"
             disabled={saving || !validDays}
           >
-            {saving ? t("common.saving") : usersLabel(lang, "actionExtend")}
+            {saving ? t("common.saving") : t("users.actionExtend")}
           </button>
         </div>
       </form>
@@ -763,13 +760,11 @@ function getDrawerFocusables(container: HTMLElement): HTMLElement[] {
 }
 
 function SubscriptionDrawerStats({ subscription }: { subscription: SubscriptionDTO }) {
-  const { t, lang } = useI18n();
+  const { t } = useI18n();
   return (
     <div className="wg-users-drawer-stats">
       <div className="wg-users-drawer-stat">
-        <span className="wg-users-drawer-stat-label">
-          {usersLabel(lang, "colConnectedIp")}
-        </span>
+        <span className="wg-users-drawer-stat-label">{t("users.colConnectedIp")}</span>
         <div className="wg-users-drawer-stat-val">
           <ConnectedIpBadge ip={subscription.connected_ip} />
         </div>
@@ -818,14 +813,12 @@ function SubscriptionDrawerDeepLinks({
   subUrl: string;
   profileLabel: string;
 }) {
-  const { lang } = useI18n();
+  const { t } = useI18n();
   const deepLinks = buildClientDeepLinks(subUrl, profileLabel);
   const enabled = deepLinks.some((d) => d.href !== null);
   return (
     <div className="wg-users-drawer-section">
-      <span className="wg-users-drawer-section-label">
-        {usersLabel(lang, "drawerDeepLinksLabel")}
-      </span>
+      <span className="wg-users-drawer-section-label">{t("users.drawerDeepLinksLabel")}</span>
       <div className="wg-users-deeplinks">
         {deepLinks.map((link) =>
           link.href ? (
@@ -846,9 +839,7 @@ function SubscriptionDrawerDeepLinks({
         )}
       </div>
       {!enabled ? (
-        <span className="wg-field-hint">
-          {usersLabel(lang, "drawerDeepLinksDisabledHint")}
-        </span>
+        <span className="wg-field-hint">{t("users.drawerDeepLinksDisabledHint")}</span>
       ) : null}
     </div>
   );
@@ -991,7 +982,7 @@ function SubscriptionDrawerBody({
   onTabChange: (tab: SubFormatKey) => void;
   onCopy: (text: string, label: string) => void;
 }) {
-  const { t, lang } = useI18n();
+  const { t } = useI18n();
   const isRelativeSubUrl = Boolean(subData?.sub_url.startsWith("/"));
   const safeSubHref = toSafeHttpUrl(subData?.sub_url);
 
@@ -1019,7 +1010,7 @@ function SubscriptionDrawerBody({
                 alt={t("users.subQrAlt", { name: titleName })}
               />
             </div>
-            <p className="wg-users-drawer-qr-hint">{usersLabel(lang, "drawerQrHint")}</p>
+            <p className="wg-users-drawer-qr-hint">{t("users.drawerQrHint")}</p>
           </div>
 
           <div className="wg-users-drawer-section">
@@ -1044,7 +1035,7 @@ function SubscriptionDrawerBody({
                   rel="noopener noreferrer"
                 >
                   <ExternalLinkIcon size={14} />
-                  {usersLabel(lang, "drawerOpenSubPage")}
+                  {t("users.drawerOpenSubPage")}
                 </a>
               </div>
             ) : null}
@@ -1087,7 +1078,7 @@ export function SubscriptionLinksModal({
   onEdit?: (sub: SubscriptionDTO) => void;
   onClose: () => void;
 }) {
-  const { t, lang } = useI18n();
+  const { t } = useI18n();
   const { drawerRef, onCloseRef } = useDrawerDialogAccessibility(
     subscription !== null,
     onClose
@@ -1102,7 +1093,7 @@ export function SubscriptionLinksModal({
 
   const drawerContent = (
     <div
-      className="wg-users-drawer-backdrop"
+      className="wg-modal-backdrop is-drawer wg-users-drawer-backdrop"
       role="dialog"
       aria-modal="true"
       aria-label={drawerTitle}
@@ -1125,7 +1116,7 @@ export function SubscriptionLinksModal({
               </span>
             </div>
             <span className="wg-users-drawer-sub">
-              {usersLabel(lang, "drawerXrayEmail")}: {subscription.xray_email}
+              {t("users.drawerXrayEmail")}: {subscription.xray_email}
             </span>
           </div>
           <button
@@ -1156,7 +1147,7 @@ export function SubscriptionLinksModal({
                 className="wg-btn wg-btn-sm"
                 onClick={() => onExtend(subscription)}
               >
-                {usersLabel(lang, "actionExtend")}
+                {t("users.actionExtend")}
               </button>
             ) : null}
             {onEdit ? (

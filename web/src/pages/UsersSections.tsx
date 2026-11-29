@@ -13,12 +13,7 @@ import {
 import { Select } from "../components/Select";
 import { useI18n } from "../i18n";
 import { calcUsagePercent, formatBytes, formatDateTime } from "../utils/format";
-import {
-  getUserInitials,
-  statusBadgeClass,
-  usersLabel,
-  userStatusBadgeClass
-} from "./usersHelpers";
+import { getUserInitials, statusBadgeClass, userStatusBadgeClass } from "./usersHelpers";
 
 export interface SubscriptionRowHandlers {
   onOpenLinks: (sub: SubscriptionDTO) => void;
@@ -39,11 +34,11 @@ export interface UserRowHandlers {
 }
 
 export function ConnectedIpBadge({ ip }: { ip?: string | null }) {
-  const { lang } = useI18n();
+  const { t } = useI18n();
   const cleanIp = ip?.trim() ?? "";
   if (cleanIp) {
     return (
-      <span className="wg-conn-ip is-online" title={usersLabel(lang, "statusOnline")}>
+      <span className="wg-conn-ip is-online" title={t("users.statusOnline")}>
         <span className="wg-conn-ip-dot" aria-hidden="true" />
         <span>{cleanIp}</span>
       </span>
@@ -52,7 +47,7 @@ export function ConnectedIpBadge({ ip }: { ip?: string | null }) {
   return (
     <span className="wg-conn-ip is-offline">
       <span className="wg-conn-ip-dot" aria-hidden="true" />
-      <span>{usersLabel(lang, "statusOffline")}</span>
+      <span>{t("users.statusOffline")}</span>
     </span>
   );
 }
@@ -64,7 +59,7 @@ export function UsersKpiStrip({
   users: UserDTO[];
   subscriptions: SubscriptionDTO[];
 }) {
-  const { lang } = useI18n();
+  const { t } = useI18n();
   const activeUsers = users.filter((u) => u.status === "active").length;
   const activeSubs = subscriptions.filter(
     (s) => s.status === "active" && s.user_status === "active"
@@ -80,38 +75,38 @@ export function UsersKpiStrip({
       <div className="wg-users-kpi">
         <span className="wg-users-kpi-label">
           <span className="wg-users-kpi-dot" aria-hidden="true" />
-          {usersLabel(lang, "kpiTotalUsers")}
+          {t("users.kpiTotalUsers")}
         </span>
         <span className="wg-users-kpi-value">{users.length}</span>
         <span className="wg-users-kpi-meta">
-          {usersLabel(lang, "kpiUsersActiveMeta", { active: activeUsers })}
+          {t("users.kpiUsersActiveMeta", { active: activeUsers })}
         </span>
       </div>
       <div className="wg-users-kpi">
         <span className="wg-users-kpi-label">
           <span className="wg-users-kpi-dot is-info" aria-hidden="true" />
-          {usersLabel(lang, "kpiActiveSubs")}
+          {t("users.kpiActiveSubs")}
         </span>
         <span className="wg-users-kpi-value">{activeSubs}</span>
         <span className="wg-users-kpi-meta">
-          {usersLabel(lang, "kpiSubsTotalMeta", { total: subscriptions.length })}
+          {t("users.kpiSubsTotalMeta", { total: subscriptions.length })}
         </span>
       </div>
       <div className="wg-users-kpi">
         <span className="wg-users-kpi-label">
           <span className="wg-users-kpi-dot is-healthy" aria-hidden="true" />
-          {usersLabel(lang, "kpiOnlineNow")}
+          {t("users.kpiOnlineNow")}
         </span>
         <span className="wg-users-kpi-value">{onlineSubs}</span>
-        <span className="wg-users-kpi-meta">{usersLabel(lang, "kpiOnlineSubMeta")}</span>
+        <span className="wg-users-kpi-meta">{t("users.kpiOnlineSubMeta")}</span>
       </div>
       <div className="wg-users-kpi">
         <span className="wg-users-kpi-label">
           <span className="wg-users-kpi-dot is-purple" aria-hidden="true" />
-          {usersLabel(lang, "kpiTotalTraffic")}
+          {t("users.kpiTotalTraffic")}
         </span>
         <span className="wg-users-kpi-value wg-mono">{formatBytes(totalTraffic)}</span>
-        <span className="wg-users-kpi-meta">{usersLabel(lang, "kpiTrafficMeta")}</span>
+        <span className="wg-users-kpi-meta">{t("users.kpiTrafficMeta")}</span>
       </div>
     </div>
   );
@@ -123,7 +118,7 @@ export function UsersFilterBar(props: {
   onSearchChange: (val: string) => void;
   onStatusChange: (val: string) => void;
 }) {
-  const { t, lang } = useI18n();
+  const { t } = useI18n();
   return (
     <div className="wg-users-toolbar">
       <div className="wg-users-search-wrap">
@@ -136,7 +131,7 @@ export function UsersFilterBar(props: {
           type="search"
           value={props.search}
           onChange={(e) => props.onSearchChange(e.target.value)}
-          placeholder={usersLabel(lang, "searchPlaceholder")}
+          placeholder={t("users.searchPlaceholder")}
         />
       </div>
       <Select
@@ -221,14 +216,14 @@ function SubscriptionRow({
   selected: boolean;
   handlers: SubscriptionRowHandlers;
 }) {
-  const { t, lang } = useI18n();
+  const { t } = useI18n();
   const cadenceLabel = t(`users.cadence_${sub.traffic_reset_strategy}`);
 
   const menuItems: DropdownMenuItem[] = [
     { id: "edit", label: t("users.actionEdit"), onSelect: () => handlers.onEditSub(sub) },
     {
       id: "extend",
-      label: usersLabel(lang, "actionExtend"),
+      label: t("users.actionExtend"),
       onSelect: () => handlers.onExtendSub(sub)
     },
     {
@@ -346,7 +341,7 @@ export function AllSubscriptionsTable({
   selectedSubscriptionId?: number | null;
   handlers: SubscriptionRowHandlers;
 }) {
-  const { t, lang } = useI18n();
+  const { t } = useI18n();
   if (subscriptions.length === 0) {
     return <div className="wg-empty">{t("users.noSubscriptions")}</div>;
   }
@@ -355,8 +350,8 @@ export function AllSubscriptionsTable({
       <table className="wg-table wg-users-table">
         <thead>
           <tr>
-            <th>{usersLabel(lang, "colSubscriptionProfile")}</th>
-            <th>{usersLabel(lang, "colConnectedIp")}</th>
+            <th>{t("users.colSubscriptionProfile")}</th>
+            <th>{t("users.colConnectedIp")}</th>
             <th>{t("users.colTraffic")}</th>
             <th>{t("users.colExpires")}</th>
             <th>{t("users.colChains")}</th>
@@ -388,7 +383,7 @@ function UserNestedSubscriptionsRow({
   selectedSubscriptionId: number | null;
   subHandlers: SubscriptionRowHandlers;
 }) {
-  const { t, lang } = useI18n();
+  const { t } = useI18n();
   return (
     <tr className="wg-nested-row wg-users-nested-row">
       <td colSpan={6}>
@@ -404,9 +399,9 @@ function UserNestedSubscriptionsRow({
                   <thead>
                     <tr>
                       <th>
-                        {usersLabel(lang, "colSubscription")} ({userSubs.length})
+                        {t("users.colSubscription")} ({userSubs.length})
                       </th>
-                      <th>{usersLabel(lang, "colConnectedIp")}</th>
+                      <th>{t("users.colConnectedIp")}</th>
                       <th>{t("users.colTraffic")}</th>
                       <th>{t("users.colExpires")}</th>
                       <th>{t("users.colChains")}</th>
@@ -606,7 +601,7 @@ export function UsersByUserTable({
   userHandlers: UserRowHandlers;
   subHandlers: SubscriptionRowHandlers;
 }) {
-  const { t, lang } = useI18n();
+  const { t } = useI18n();
   if (users.length === 0) {
     return <div className="wg-empty">{t("users.noUsers")}</div>;
   }
@@ -618,7 +613,7 @@ export function UsersByUserTable({
           <tr>
             <th>{t("users.colUser")}</th>
             <th>{t("users.colStatus")}</th>
-            <th>{usersLabel(lang, "colConnectedIp")}</th>
+            <th>{t("users.colConnectedIp")}</th>
             <th>{t("users.colTraffic")}</th>
             <th>{t("users.colSubscriptions")}</th>
             <th className="wg-col-actions-head">{t("users.colActions")}</th>

@@ -14,6 +14,7 @@ import type {
 import type { ChartSeries } from "../components/TimeSeriesChart";
 import type { SelectOption } from "../components/Select";
 import type { I18nKey, Lang, TranslateFn } from "../i18n";
+import { translate } from "../i18n/translate";
 
 const ROTATION_STEP_KEYS: Record<string, I18nKey> = {
   poweroff: "nodes.rotationSteps.poweroff",
@@ -339,7 +340,7 @@ export function resolveFailClosedStatus(
   if (lastError) {
     return {
       tone: "danger",
-      label: lang === "ru" ? "Ошибка fail-closed" : "Fail-closed error",
+      label: translate(lang, "nodes.detail.failClosedError"),
       detail: lastError
     };
   }
@@ -352,19 +353,15 @@ export function resolveFailClosedStatus(
   if (node.enabled && isUp && configHash) {
     return {
       tone: "healthy",
-      label: lang === "ru" ? "Fail-closed валиден" : "Fail-closed valid",
+      label: translate(lang, "nodes.detail.failClosedValid"),
       detail: configHash
     };
   }
   return {
     tone: "warn",
-    label: lang === "ru" ? "Ожидает проверки" : "Pending validation",
+    label: translate(lang, "nodes.detail.failClosedPending"),
     detail: !node.enabled
-      ? lang === "ru"
-        ? "Узел отключён"
-        : "Node disabled"
-      : lang === "ru"
-        ? "Нет подтверждённого хеша конфигурации"
-        : "No validated config hash yet"
+      ? translate(lang, "nodes.detail.failClosedDisabled")
+      : translate(lang, "nodes.detail.failClosedNoHash")
   };
 }

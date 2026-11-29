@@ -124,12 +124,12 @@ function TelemetryThroughputCard({
   netRxBps: number | null;
   netTxBps: number | null;
 }) {
-  const { lang } = useI18n();
+  const { t } = useI18n();
   const hasNet = netRxBps !== null && netTxBps !== null;
   return (
     <div className="wg-infra-telem-card">
       <div className="wg-infra-telem-head">
-        <span>{lang === "ru" ? "Трафик" : "Throughput"}</span>
+        <span>{t("nodes.detail.throughputLabel")}</span>
         <span className="wg-mono">RX / TX</span>
       </div>
       <strong className="wg-infra-telem-val wg-mono wg-tabular">
@@ -257,14 +257,9 @@ export function NodeNetworkRealityConfigSection({
   ];
 
   return (
-    <section
-      className="wg-detail-section"
-      aria-label={lang === "ru" ? "Сеть и REALITY" : "Network & REALITY Config"}
-    >
+    <section className="wg-detail-section" aria-label={t("nodes.detail.networkRealityTitle")}>
       <div className="wg-card-header" style={{ marginBottom: 0 }}>
-        <h3 className="wg-detail-heading">
-          {lang === "ru" ? "Сеть и REALITY" : "Network & REALITY Config"}
-        </h3>
+        <h3 className="wg-detail-heading">{t("nodes.detail.networkRealityTitle")}</h3>
         <span
           className={`wg-infra-pill is-${validation.tone}`}
           title={validation.detail}

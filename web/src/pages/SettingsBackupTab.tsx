@@ -6,10 +6,9 @@ import { useI18n } from "../i18n";
 import { downloadAndSaveBackup } from "./nodesAuditHelpers";
 
 export function SettingsBackupTab({ api }: { api: WaygateApiClient }) {
-  const { t, lang } = useI18n();
+  const { t } = useI18n();
   const toast = useToast();
   const [downloading, setDownloading] = useState(false);
-  const isRu = lang === "ru";
 
   async function handleDownloadBackup() {
     setDownloading(true);
@@ -50,11 +49,9 @@ export function SettingsBackupTab({ api }: { api: WaygateApiClient }) {
             SQLite WAL
           </span>
           <span className="wg-ops-pill wg-mono">
-            {isRu ? "Консистентный снапшот" : "Consistent Snapshot"}
+            {t("settings.backup.consistentSnapshot")}
           </span>
-          <span className="wg-ops-pill">
-            {isRu ? "Без остановки сервиса" : "Zero Downtime"}
-          </span>
+          <span className="wg-ops-pill">{t("settings.backup.zeroDowntime")}</span>
         </div>
       </section>
     </div>
