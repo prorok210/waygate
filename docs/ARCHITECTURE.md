@@ -9,7 +9,7 @@
 Монорепозиторий собирает **два статических Linux-бинарника** (`CGO_ENABLED=0`, `amd64` и `arm64`):
 
 1. **`waygated`** (Control Plane, работает на одном из узлов или выделенном `cp`-хосте; цель по RAM: 25–45 МБ):
-   - встроенная БД **SQLite WAL** (`modernc.org/sqlite`, без CGO) + единая инициализирующая SQL-миграция (`0001_init.sql`);
+   - встроенная БД **SQLite WAL** (`modernc.org/sqlite`, без CGO) + версионированные SQL-миграции (`0001_init.sql`, `0002_node_transit_transport.sql`);
    - два физически разделённых HTTP-сервера:
      - **Admin/UI HTTP (`admin_listen`, по умолчанию `127.0.0.1:8090`):** REST API `/api/v1/*` + встроенный TypeScript SPA (`web/dist` через `go:embed`);
      - **Subscription HTTP (`sub_listen`, по умолчанию `127.0.0.1:8091`):** строго read-only выдача подписок по настраиваемому префиксу `sub_prefix` (проксируется через `cp_proxy` / `sni_mux :443`);
@@ -36,7 +36,7 @@
   Xray VLESS+(XHTTP|Vision)+REALITY      ├─ SNI=sub.example.com ──► cp_proxy ──► waygated sub (127.0.0.1:8091)
   (fallback -> cover_site)               ├─ SNI=node.example.com ─► Xray direct (127.0.0.1:8443, acceptProxyProtocol)
         │                                └─ unknown/empty SNI ────► reject (ssl_reject_handshake)
-        │ 1..4 hops: VLESS+XHTTP+REALITY (ipv4 / ipv6 / wg0)
+        │ 1..4 hops: VLESS+(XHTTP|Vision)+REALITY (ipv4/ipv6) | VLESS+XHTTP (wg0)
         └──────────────────────────────► [next hop / egress node]
                                               ├─ direct (freedom)
                                               ├─ gateway (external_gateways)
