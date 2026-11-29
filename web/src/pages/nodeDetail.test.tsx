@@ -54,6 +54,7 @@ const SAMPLE_NODE: NodeDTO = {
   reality_short_id: "01020304",
   host_label_base: "EU Edge",
   client_transport: "xhttp",
+  transit_transport: "vision",
   ip_provider_id: 5,
   ip_provider_meta: { server_id: "123456", location: "fsn1-dc14" },
   dns_provider_id: 8,
@@ -427,6 +428,11 @@ describe("NodeDetailModal & helpers", () => {
     expect(enHtml).toContain("Network Rx / Tx");
     expect(enHtml).toContain("25.3.6");
     expect(enHtml).toContain("1A2B3C4D");
+    expect(enHtml).toContain("Transports");
+    expect(enHtml).toContain("client:");
+    expect(enHtml).toContain("transit:");
+    expect(enHtml).toContain("wg-badge-purple");
+    expect(enHtml).toContain("vision");
     expect(enHtml).toContain("245d left");
     expect(enHtml).toContain("EU Multi-Hop");
     expect(enHtml).toContain("2 hops · edge-eu-1 → nl-socks-gw");
@@ -457,6 +463,8 @@ describe("NodeDetailModal & helpers", () => {
     expect(ruHtml).toContain("Телеметрия хоста");
     expect(ruHtml).toContain("Смонтированные диски");
     expect(ruHtml).toContain("Сетевые интерфейсы");
+    expect(ruHtml).toContain("клиент:");
+    expect(ruHtml).toContain("транзит:");
     expect(ruHtml).toContain("Сменить IP");
     expect(ruHtml).toContain("Перезагрузить VPS");
   });

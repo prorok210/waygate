@@ -44,6 +44,7 @@ const BASE_NODE: NodeDTO = {
   reality_short_id: "01020304",
   host_label_base: "EU",
   client_transport: "xhttp",
+  transit_transport: "xhttp",
   ip_provider_id: null,
   ip_provider_meta: {},
   dns_provider_id: null,

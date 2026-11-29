@@ -1292,6 +1292,11 @@ export interface components {
         RealityMode: "self_steal" | "external";
         /** @enum {string} */
         ClientTransport: "xhttp" | "vision";
+        /**
+         * @description Inter-node public REALITY transit transport (`xhttp` default, or `vision` for VLESS + TCP + `xtls-rprx-vision` + REALITY). WireGuard (`wg0`) transit always remains plaintext `xhttp` without `flow`.
+         * @enum {string}
+         */
+        TransitTransport: "xhttp" | "vision";
         /** @enum {string} */
         UserStatus: "active" | "disabled";
         /** @enum {string} */
@@ -1603,6 +1608,7 @@ export interface components {
             /** @example Exit */
             host_label_base: string;
             client_transport: components["schemas"]["ClientTransport"];
+            transit_transport: components["schemas"]["TransitTransport"];
             /**
              * Format: int64
              * @example null
@@ -1726,6 +1732,7 @@ export interface components {
             /** @example Exit */
             host_label_base?: string;
             client_transport?: components["schemas"]["ClientTransport"];
+            transit_transport?: components["schemas"]["TransitTransport"];
             /**
              * Format: int64
              * @example null
@@ -1781,6 +1788,7 @@ export interface components {
             reality_short_id?: string;
             host_label_base?: string;
             client_transport?: components["schemas"]["ClientTransport"];
+            transit_transport?: components["schemas"]["TransitTransport"];
             /**
              * Format: int64
              * @example null

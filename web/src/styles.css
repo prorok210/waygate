@@ -756,6 +756,38 @@ textarea:focus-visible {
   border-color: rgba(167, 139, 250, 0.42);
 }
 
+.wg-transport-badges {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  margin-top: 4px;
+}
+
+.wg-transport-badge {
+  padding: 1.5px 7px;
+  font-size: 11px;
+  gap: 4px;
+  line-height: 1.45;
+}
+
+.wg-transport-badge-key {
+  font-weight: 500;
+  opacity: 0.78;
+}
+
+.wg-detail-transport-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 2px;
+}
+
+.wg-detail-transport-badges {
+  margin-top: 0;
+}
+
 /* Buttons */
 .wg-btn {
   display: inline-flex;
