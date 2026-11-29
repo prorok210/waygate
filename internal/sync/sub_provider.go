@@ -344,6 +344,7 @@ func buildSubNodeConfigs(nodes []store.Node) []xray.NodeConfig {
 			DirectPort:       n.DirectPort,
 			TransitPort:      n.TransitPort,
 			ClientTransport:  n.ClientTransport,
+			TransitTransport: n.TransitTransport,
 			RealityPublicKey: n.RealityPublicKey,
 			RealityShortID:   n.RealityShortID,
 			HostLabelBase:    n.HostLabelBase,

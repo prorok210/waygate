@@ -415,6 +415,20 @@ func NormalizeClientTransport(transport string) (string, error) {
 	}
 }
 
+// NormalizeTransitTransport validates and normalizes a node's transit_transport mode.
+// Empty string defaults to TransitTransportXHTTP ("xhttp"); only "xhttp" and "vision"
+// are accepted and any other value fails closed.
+func NormalizeTransitTransport(transport string) (string, error) {
+	switch transport {
+	case "", TransitTransportXHTTP:
+		return TransitTransportXHTTP, nil
+	case TransitTransportVision:
+		return TransitTransportVision, nil
+	default:
+		return "", fmt.Errorf("xray: unsupported transit_transport %q (allowed: %q, %q)", transport, TransitTransportXHTTP, TransitTransportVision)
+	}
+}
+
 // ValidateDialerProxyGraph verifies that every outbound in outbounds is a valid JSON object
 // with a unique non-empty tag, that every streamSettings.sockopt.dialerProxy reference is
 // well-formed and resolves to an existing outbound tag in outbounds, and that the dialerProxy

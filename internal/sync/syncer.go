@@ -753,8 +753,8 @@ func (s *ClusterSyncer) reconcileNodeDriftLocked(ctx context.Context, loaded *lo
 // RestartNode triggers POST /agent/v1/xray/restart on the specified node serialized under
 // syncMu, persists updated runtime status in SQLite, and immediately re-syncs live users
 // on enabled nodes so restarted Xray never drops active users or resurrects revoked users.
-// When an enabled node's structural config (such as client_transport, ports, REALITY params,
-// or chain routing) has drifted from the last applied baseline, RestartNode atomically pushes
+// When an enabled node's structural config (such as client_transport, transit_transport,
+// ports, REALITY params, or chain routing) has drifted from the last applied baseline, RestartNode atomically pushes
 // the full updated Xray config (which restarts Xray, waits for gRPC readiness, and resets live
 // user state) instead of restarting stale config and sending mismatched live user updates.
 func (s *ClusterSyncer) RestartNode(ctx context.Context, nodeID int64) (string, error) {

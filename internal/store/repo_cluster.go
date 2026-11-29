@@ -10,12 +10,12 @@ import (
 	"time"
 )
 
-func normalizeAndValidateClientTransport(transport string) (string, error) {
+func normalizeAndValidateNodeTransport(field, transport string) (string, error) {
 	if transport == "" {
 		return "xhttp", nil
 	}
 	if transport != "xhttp" && transport != "vision" {
-		return "", fmt.Errorf("%w: client_transport must be 'xhttp' or 'vision'", ErrInvalidInput)
+		return "", fmt.Errorf("%w: %s must be 'xhttp' or 'vision'", ErrInvalidInput, field)
 	}
 	return transport, nil
 }
@@ -33,7 +33,11 @@ func normalizeNodeProviderMetaJSON(field, raw string) (string, error) {
 }
 
 func prepareNodeMutableFields(n *Node) error {
-	clientTransport, err := normalizeAndValidateClientTransport(n.ClientTransport)
+	clientTransport, err := normalizeAndValidateNodeTransport("client_transport", n.ClientTransport)
+	if err != nil {
+		return err
+	}
+	transitTransport, err := normalizeAndValidateNodeTransport("transit_transport", n.TransitTransport)
 	if err != nil {
 		return err
 	}
@@ -46,6 +50,7 @@ func prepareNodeMutableFields(n *Node) error {
 		return err
 	}
 	n.ClientTransport = clientTransport
+	n.TransitTransport = transitTransport
 	n.IPProviderMetaJSON = ipMeta
 	n.DNSProviderMetaJSON = dnsMeta
 	return nil
@@ -114,18 +119,18 @@ func insertNodeTx(ctx context.Context, tx *sql.Tx, n *Node) (int64, error) {
 			publish_ipv6, wg_ip,
 			reality_mode, reality_sni, reality_dest, cover_tls_port,
 			exit_sni_mux, direct_port, transit_port,
-			client_transport,
+			client_transport, transit_transport,
 			reality_private_key_enc, reality_public_key, reality_short_id,
 			host_label_base, ip_provider_id, ip_provider_meta_json,
 			dns_provider_id, dns_provider_meta_json,
 			enabled, last_seen_at, last_xray_version,
 			last_config_hash, last_error, created_at, updated_at
-		) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		n.Name, n.AgentAddr, n.PublicIPv4, n.PublicIPv6, n.PublicDomain,
 		boolToInt(n.PublishIPv6), n.WGIP,
 		n.RealityMode, n.RealitySNI, n.RealityDest, n.CoverTLSPort,
 		boolToInt(n.ExitSNIMux), n.DirectPort, n.TransitPort,
-		n.ClientTransport,
+		n.ClientTransport, n.TransitTransport,
 		n.RealityPrivateKeyEnc, n.RealityPublicKey, n.RealityShortID,
 		n.HostLabelBase, nullInt64(n.IPProviderID), n.IPProviderMetaJSON,
 		nullInt64(n.DNSProviderID), n.DNSProviderMetaJSON,
@@ -180,7 +185,7 @@ const nodeSelectColumns = `
 	publish_ipv6, wg_ip,
 	reality_mode, reality_sni, reality_dest, cover_tls_port,
 	exit_sni_mux, direct_port, transit_port,
-	client_transport,
+	client_transport, transit_transport,
 	reality_private_key_enc, reality_public_key, reality_short_id,
 	host_label_base, ip_provider_id, ip_provider_meta_json,
 	dns_provider_id, dns_provider_meta_json,
@@ -204,7 +209,7 @@ func scanNode(scanner interface{ Scan(...any) error }) (*Node, error) {
 		&pubV6Int, &n.WGIP,
 		&n.RealityMode, &n.RealitySNI, &n.RealityDest, &n.CoverTLSPort,
 		&muxInt, &n.DirectPort, &n.TransitPort,
-		&n.ClientTransport,
+		&n.ClientTransport, &n.TransitTransport,
 		&n.RealityPrivateKeyEnc, &n.RealityPublicKey, &n.RealityShortID,
 		&n.HostLabelBase, &ipProviderID, &n.IPProviderMetaJSON,
 		&dnsProviderID, &n.DNSProviderMetaJSON,
@@ -317,7 +322,7 @@ func (s *Store) UpdateNode(ctx context.Context, n *Node) error {
 			publish_ipv6 = ?, wg_ip = ?,
 			reality_mode = ?, reality_sni = ?, reality_dest = ?, cover_tls_port = ?,
 			exit_sni_mux = ?, direct_port = ?, transit_port = ?,
-			client_transport = ?,
+			client_transport = ?, transit_transport = ?,
 			reality_private_key_enc = ?, reality_public_key = ?, reality_short_id = ?,
 			host_label_base = ?, ip_provider_id = ?, ip_provider_meta_json = ?,
 			dns_provider_id = ?, dns_provider_meta_json = ?,
@@ -328,7 +333,7 @@ func (s *Store) UpdateNode(ctx context.Context, n *Node) error {
 		boolToInt(n.PublishIPv6), n.WGIP,
 		n.RealityMode, n.RealitySNI, n.RealityDest, n.CoverTLSPort,
 		boolToInt(n.ExitSNIMux), n.DirectPort, n.TransitPort,
-		n.ClientTransport,
+		n.ClientTransport, n.TransitTransport,
 		n.RealityPrivateKeyEnc, n.RealityPublicKey, n.RealityShortID,
 		n.HostLabelBase, nullInt64(n.IPProviderID), n.IPProviderMetaJSON,
 		nullInt64(n.DNSProviderID), n.DNSProviderMetaJSON,

@@ -2101,3 +2101,350 @@ func TestMarshalFreedomOutboundSchema(t *testing.T) {
 	assert.Equal(t, "UseIP", sockopt["domainStrategy"])
 	assert.Len(t, sockopt, 1)
 }
+
+func TestTransitTransportVisionAndXHTTP(t *testing.T) {
+	t.Run("ipv4 vision transit sets tcp+reality+vision flow on target inbound and sender outbound", func(t *testing.T) {
+		entry := makeUniversalNode(t, 1, "entry", "192.0.2.10", "")
+		exit := makeUniversalNode(t, 2, "exit", "198.51.100.20", "")
+		exit.TransitTransport = TransitTransportVision
+
+		tUUID := genUUID(t)
+		state := ClusterState{
+			Nodes: []NodeConfig{entry, exit},
+			Chains: []ChainConfig{
+				{
+					ID: 1, Name: "c-v4-vision", EgressMode: ChainModeDirect, Enabled: true,
+					Hops: []ChainHopConfig{
+						{HopOrder: 0, NodeID: 1},
+						{HopOrder: 1, NodeID: 2, TransitFamily: TransitFamilyIPv4, TransitUUID: tUUID},
+					},
+				},
+			},
+			Bindings: []SubscriptionBinding{
+				{XrayEmail: "alice", ChainID: 1, ClientUUID: genUUID(t), Status: UserStatusActive},
+			},
+		}
+
+		// Target node inbound: transit-v4 uses tcp + reality, no xhttpSettings, client flow = xtls-rprx-vision.
+		exitCfg, err := BuildNodeConfig(state, "exit")
+		require.NoError(t, err)
+		exitInbs := inboundMap(exitCfg)
+		tv4, ok := exitInbs["transit-v4"]
+		require.True(t, ok)
+		assert.Equal(t, "tcp", tv4.StreamSettings.Network)
+		assert.Equal(t, "reality", tv4.StreamSettings.Security)
+		assert.NotNil(t, tv4.StreamSettings.RealitySettings)
+		assert.Nil(t, tv4.StreamSettings.XHTTPSettings)
+		clients := requireVLESSClients(t, tv4)
+		require.Len(t, clients, 1)
+		assert.Equal(t, tUUID, clients[0].ID)
+		assert.Equal(t, VLESSFlowVision, clients[0].Flow)
+
+		// Sending node outbound: hop-c1-h1 uses tcp + reality, no xhttpSettings, user flow = xtls-rprx-vision.
+		entryCfg, err := BuildNodeConfig(state, "entry")
+		require.NoError(t, err)
+		hopOut := outboundJSONMap(t, entryCfg)["hop-c1-h1"]
+		require.NotNil(t, hopOut)
+		ss := requireMap(t, hopOut["streamSettings"])
+		assert.Equal(t, "tcp", ss["network"])
+		assert.Equal(t, "reality", ss["security"])
+		assert.NotContains(t, ss, "xhttpSettings")
+		assert.NotNil(t, ss["realitySettings"])
+		vnext := requireSlice(t, requireMap(t, hopOut["settings"])["vnext"])
+		vnext0 := requireMap(t, vnext[0])
+		assert.Equal(t, "198.51.100.20", vnext0["address"])
+		user0 := requireMap(t, requireSlice(t, vnext0["users"])[0])
+		assert.Equal(t, tUUID, user0["id"])
+		assert.Equal(t, "none", user0["encryption"])
+		assert.Equal(t, VLESSFlowVision, user0["flow"])
+	})
+
+	t.Run("ipv6 vision transit sets tcp+reality+vision flow and preserves V6Only", func(t *testing.T) {
+		entry := makeUniversalNode(t, 1, "entry", "192.0.2.10", "2001:db8::10")
+		exit := makeUniversalNode(t, 2, "exit", "198.51.100.20", "2001:db8::20")
+		exit.TransitTransport = TransitTransportVision
+
+		tUUID := genUUID(t)
+		state := ClusterState{
+			Nodes: []NodeConfig{entry, exit},
+			Chains: []ChainConfig{
+				{
+					ID: 2, Name: "c-v6-vision", EgressMode: ChainModeDirect, Enabled: true,
+					Hops: []ChainHopConfig{
+						{HopOrder: 0, NodeID: 1},
+						{HopOrder: 1, NodeID: 2, TransitFamily: TransitFamilyIPv6, TransitUUID: tUUID},
+					},
+				},
+			},
+			Bindings: []SubscriptionBinding{
+				{XrayEmail: "alice", ChainID: 2, ClientUUID: genUUID(t), Status: UserStatusActive},
+			},
+		}
+
+		exitCfg, err := BuildNodeConfig(state, "exit")
+		require.NoError(t, err)
+		tv6, ok := inboundMap(exitCfg)["transit-v6"]
+		require.True(t, ok)
+		assert.Equal(t, "tcp", tv6.StreamSettings.Network)
+		assert.Equal(t, "reality", tv6.StreamSettings.Security)
+		assert.Nil(t, tv6.StreamSettings.XHTTPSettings)
+		require.NotNil(t, tv6.StreamSettings.Sockopt)
+		assert.True(t, tv6.StreamSettings.Sockopt.V6Only)
+		clients := requireVLESSClients(t, tv6)
+		require.Len(t, clients, 1)
+		assert.Equal(t, VLESSFlowVision, clients[0].Flow)
+
+		entryCfg, err := BuildNodeConfig(state, "entry")
+		require.NoError(t, err)
+		hopOut := outboundJSONMap(t, entryCfg)["hop-c2-h1"]
+		require.NotNil(t, hopOut)
+		ss := requireMap(t, hopOut["streamSettings"])
+		assert.Equal(t, "tcp", ss["network"])
+		assert.Equal(t, "reality", ss["security"])
+		assert.NotContains(t, ss, "xhttpSettings")
+		vnext0 := requireMap(t, requireSlice(t, requireMap(t, hopOut["settings"])["vnext"])[0])
+		assert.Equal(t, "2001:db8::20", vnext0["address"])
+		user0 := requireMap(t, requireSlice(t, vnext0["users"])[0])
+		assert.Equal(t, VLESSFlowVision, user0["flow"])
+	})
+
+	t.Run("dialerProxy with vision transit preserves sockopt.dialerProxy", func(t *testing.T) {
+		entry := makeUniversalNode(t, 1, "entry", "192.0.2.10", "")
+		exit := makeUniversalNode(t, 2, "exit", "198.51.100.20", "")
+		exit.TransitTransport = TransitTransportVision
+
+		gwOut := json.RawMessage(`{"protocol":"socks","settings":{"servers":[{"address":"203.0.113.50","port":1080}]}}`)
+		state := ClusterState{
+			Nodes: []NodeConfig{entry, exit},
+			Chains: []ChainConfig{
+				{
+					ID: 3, Name: "c-gw-vision", EgressMode: ChainModeDirect, Enabled: true,
+					Hops: []ChainHopConfig{
+						{HopOrder: 0, Kind: ChainHopKindNode, NodeID: 1},
+						{HopOrder: 1, Kind: ChainHopKindGateway, GatewayID: 10, GatewayOutbound: gwOut, TransitFamily: TransitFamilyAuto},
+						{HopOrder: 2, Kind: ChainHopKindNode, NodeID: 2, TransitFamily: TransitFamilyIPv4, TransitUUID: genUUID(t)},
+					},
+				},
+			},
+		}
+
+		entryCfg, err := BuildNodeConfig(state, "entry")
+		require.NoError(t, err)
+		hopOut := outboundJSONMap(t, entryCfg)["hop-c3-h2"]
+		require.NotNil(t, hopOut)
+		ss := requireMap(t, hopOut["streamSettings"])
+		assert.Equal(t, "tcp", ss["network"])
+		assert.Equal(t, "reality", ss["security"])
+		assert.NotContains(t, ss, "xhttpSettings")
+		sockopt := requireMap(t, ss["sockopt"])
+		assert.Equal(t, "gw-c3-h1", sockopt["dialerProxy"])
+		vnext0 := requireMap(t, requireSlice(t, requireMap(t, hopOut["settings"])["vnext"])[0])
+		user0 := requireMap(t, requireSlice(t, vnext0["users"])[0])
+		assert.Equal(t, VLESSFlowVision, user0["flow"])
+	})
+
+	t.Run("mixed ipv4+ipv6+wg0 on vision node keeps transit-wg strictly xhttp+none+empty flow", func(t *testing.T) {
+		entry := makeUniversalNode(t, 1, "entry", "192.0.2.10", "2001:db8::10")
+		entry.WGIP = "10.250.0.1"
+		exit := makeUniversalNode(t, 2, "exit", "198.51.100.20", "2001:db8::20")
+		exit.WGIP = "10.250.0.2"
+		exit.TransitTransport = TransitTransportVision
+
+		v4UUID, v6UUID, wgUUID := genUUID(t), genUUID(t), genUUID(t)
+		state := ClusterState{
+			Nodes: []NodeConfig{entry, exit},
+			Chains: []ChainConfig{
+				{
+					ID: 1, Name: "c-v4", EntryPort: 4441, EgressMode: ChainModeDirect, Enabled: true,
+					Hops: []ChainHopConfig{
+						{HopOrder: 0, NodeID: 1},
+						{HopOrder: 1, NodeID: 2, TransitFamily: TransitFamilyIPv4, TransitUUID: v4UUID},
+					},
+				},
+				{
+					ID: 2, Name: "c-v6", EntryPort: 4442, EgressMode: ChainModeDirect, Enabled: true,
+					Hops: []ChainHopConfig{
+						{HopOrder: 0, NodeID: 1},
+						{HopOrder: 1, NodeID: 2, TransitFamily: TransitFamilyIPv6, TransitUUID: v6UUID},
+					},
+				},
+				{
+					ID: 3, Name: "c-wg", EntryPort: 4443, EgressMode: ChainModeDirect, Enabled: true,
+					Hops: []ChainHopConfig{
+						{HopOrder: 0, NodeID: 1},
+						{HopOrder: 1, NodeID: 2, TransitFamily: TransitFamilyWG0, TransitUUID: wgUUID},
+					},
+				},
+			},
+		}
+
+		exitCfg, err := BuildNodeConfig(state, "exit")
+		require.NoError(t, err)
+		exitInbs := inboundMap(exitCfg)
+
+		// Public REALITY listeners use tcp + reality + vision flow and only contain public transit UUIDs.
+		for _, tag := range []string{"transit-v4", "transit-v6"} {
+			inb, ok := exitInbs[tag]
+			require.Truef(t, ok, "missing %s", tag)
+			assert.Equal(t, "tcp", inb.StreamSettings.Network)
+			assert.Equal(t, "reality", inb.StreamSettings.Security)
+			assert.Nil(t, inb.StreamSettings.XHTTPSettings)
+			clients := requireVLESSClients(t, inb)
+			require.Len(t, clients, 2)
+			for _, c := range clients {
+				assert.Equal(t, VLESSFlowVision, c.Flow)
+				assert.NotEqual(t, wgUUID, c.ID, "wg0 UUID must not be placed on public REALITY listener %s", tag)
+			}
+		}
+
+		// transit-wg MUST remain xhttp + security: "none" + empty flow, containing only wg0 UUID.
+		twg, ok := exitInbs["transit-wg"]
+		require.True(t, ok)
+		assert.Equal(t, "xhttp", twg.StreamSettings.Network)
+		assert.Equal(t, "none", twg.StreamSettings.Security)
+		assert.NotNil(t, twg.StreamSettings.XHTTPSettings)
+		assert.Nil(t, twg.StreamSettings.RealitySettings)
+		wgClients := requireVLESSClients(t, twg)
+		require.Len(t, wgClients, 1)
+		assert.Equal(t, wgUUID, wgClients[0].ID)
+		assert.Empty(t, wgClients[0].Flow, "transit-wg client flow MUST be empty because security is none")
+
+		// Sending node: public hops use tcp+vision, wg0 hop remains xhttp+none+no flow.
+		entryCfg, err := BuildNodeConfig(state, "entry")
+		require.NoError(t, err)
+		outs := outboundJSONMap(t, entryCfg)
+		for _, tag := range []string{"hop-c1-h1", "hop-c2-h1"} {
+			ss := requireMap(t, outs[tag]["streamSettings"])
+			assert.Equal(t, "tcp", ss["network"])
+			assert.Equal(t, "reality", ss["security"])
+			assert.NotContains(t, ss, "xhttpSettings")
+			vnext0 := requireMap(t, requireSlice(t, requireMap(t, outs[tag]["settings"])["vnext"])[0])
+			user0 := requireMap(t, requireSlice(t, vnext0["users"])[0])
+			assert.Equal(t, VLESSFlowVision, user0["flow"])
+		}
+		wgOut := outs["hop-c3-h1"]
+		wgSS := requireMap(t, wgOut["streamSettings"])
+		assert.Equal(t, "xhttp", wgSS["network"])
+		assert.Equal(t, "none", wgSS["security"])
+		assert.NotNil(t, wgSS["xhttpSettings"])
+		wgVnext0 := requireMap(t, requireSlice(t, requireMap(t, wgOut["settings"])["vnext"])[0])
+		wgUser0 := requireMap(t, requireSlice(t, wgVnext0["users"])[0])
+		assert.NotContains(t, wgUser0, "flow")
+	})
+
+	t.Run("asymmetric client_transport vs transit_transport are completely independent", func(t *testing.T) {
+		// Entry has ClientTransport=vision, TransitTransport=xhttp.
+		// Exit has ClientTransport=xhttp, TransitTransport=vision.
+		entry := makeUniversalNode(t, 1, "entry", "192.0.2.10", "")
+		entry.ClientTransport = ClientTransportVision
+		entry.TransitTransport = TransitTransportXHTTP
+		exit := makeUniversalNode(t, 2, "exit", "198.51.100.20", "")
+		exit.ClientTransport = ClientTransportXHTTP
+		exit.TransitTransport = TransitTransportVision
+
+		state := ClusterState{
+			Nodes: []NodeConfig{entry, exit},
+			Chains: []ChainConfig{
+				{
+					ID: 1, Name: "c-entry-to-exit", EntryPort: 4441, EgressMode: ChainModeDirect, Enabled: true,
+					Hops: []ChainHopConfig{
+						{HopOrder: 0, NodeID: 1},
+						{HopOrder: 1, NodeID: 2, TransitFamily: TransitFamilyIPv4, TransitUUID: genUUID(t)},
+					},
+				},
+				{
+					ID: 2, Name: "c-exit-to-entry", EntryPort: 4442, EgressMode: ChainModeDirect, Enabled: true,
+					Hops: []ChainHopConfig{
+						{HopOrder: 0, NodeID: 2},
+						{HopOrder: 1, NodeID: 1, TransitFamily: TransitFamilyIPv4, TransitUUID: genUUID(t)},
+					},
+				},
+			},
+			Bindings: []SubscriptionBinding{
+				{XrayEmail: "alice", ChainID: 1, ClientUUID: genUUID(t), Status: UserStatusActive},
+				{XrayEmail: "alice", ChainID: 2, ClientUUID: genUUID(t), Status: UserStatusActive},
+			},
+		}
+
+		entryCfg, err := BuildNodeConfig(state, "entry")
+		require.NoError(t, err)
+		entryInbs := inboundMap(entryCfg)
+		// Entry client inbound follows entry.ClientTransport (vision).
+		assert.Equal(t, "tcp", entryInbs["client-p4441-v4"].StreamSettings.Network)
+		assert.Equal(t, VLESSFlowVision, requireVLESSClients(t, entryInbs["client-p4441-v4"])[0].Flow)
+		// Entry transit inbound follows entry.TransitTransport (xhttp).
+		assert.Equal(t, "xhttp", entryInbs["transit-v4"].StreamSettings.Network)
+		assert.NotNil(t, entryInbs["transit-v4"].StreamSettings.XHTTPSettings)
+		assert.Empty(t, requireVLESSClients(t, entryInbs["transit-v4"])[0].Flow)
+		// Entry outbound to exit follows exit.TransitTransport (vision).
+		entryOut := outboundJSONMap(t, entryCfg)["hop-c1-h1"]
+		assert.Equal(t, "tcp", requireMap(t, entryOut["streamSettings"])["network"])
+		assert.Equal(t, VLESSFlowVision, requireMap(t, requireSlice(t, requireMap(t, requireSlice(t, requireMap(t, entryOut["settings"])["vnext"])[0])["users"])[0])["flow"])
+
+		exitCfg, err := BuildNodeConfig(state, "exit")
+		require.NoError(t, err)
+		exitInbs := inboundMap(exitCfg)
+		// Exit client inbound follows exit.ClientTransport (xhttp).
+		assert.Equal(t, "xhttp", exitInbs["client-p4442-v4"].StreamSettings.Network)
+		assert.Empty(t, requireVLESSClients(t, exitInbs["client-p4442-v4"])[0].Flow)
+		// Exit transit inbound follows exit.TransitTransport (vision).
+		assert.Equal(t, "tcp", exitInbs["transit-v4"].StreamSettings.Network)
+		assert.Equal(t, VLESSFlowVision, requireVLESSClients(t, exitInbs["transit-v4"])[0].Flow)
+		// Exit outbound to entry follows entry.TransitTransport (xhttp).
+		exitOut := outboundJSONMap(t, exitCfg)["hop-c2-h1"]
+		assert.Equal(t, "xhttp", requireMap(t, exitOut["streamSettings"])["network"])
+		assert.NotContains(t, requireMap(t, requireSlice(t, requireMap(t, requireSlice(t, requireMap(t, exitOut["settings"])["vnext"])[0])["users"])[0]), "flow")
+
+		// Subscriptions follow ClientTransport only, unaffected by TransitTransport.
+		eps := BuildSubscriptionEndpointsFromChains(state.Nodes, state.Chains, state.Bindings, SubscriptionOptions{})
+		require.Len(t, eps, 2)
+		assert.Equal(t, "tcp", eps[0].Transport)
+		assert.Equal(t, VLESSFlowVision, eps[0].Flow)
+		assert.Equal(t, ClientTransportXHTTP, eps[1].Transport)
+		assert.Empty(t, eps[1].Flow)
+	})
+
+	t.Run("invalid transit_transport fails closed everywhere", func(t *testing.T) {
+		norm, err := NormalizeTransitTransport("")
+		require.NoError(t, err)
+		assert.Equal(t, TransitTransportXHTTP, norm)
+		norm, err = NormalizeTransitTransport(TransitTransportXHTTP)
+		require.NoError(t, err)
+		assert.Equal(t, TransitTransportXHTTP, norm)
+		norm, err = NormalizeTransitTransport(TransitTransportVision)
+		require.NoError(t, err)
+		assert.Equal(t, TransitTransportVision, norm)
+
+		for _, bad := range []string{"tcp", "ws", "grpc", "VISION", " xhttp "} {
+			_, err := NormalizeTransitTransport(bad)
+			require.Errorf(t, err, "NormalizeTransitTransport(%q)", bad)
+
+			entry := makeUniversalNode(t, 1, "entry", "192.0.2.10", "")
+			exit := makeUniversalNode(t, 2, "exit", "198.51.100.20", "")
+			exit.TransitTransport = bad
+			state := ClusterState{
+				Nodes: []NodeConfig{entry, exit},
+				Chains: []ChainConfig{
+					{
+						ID: 1, Name: "c-bad", EgressMode: ChainModeDirect, Enabled: true,
+						Hops: []ChainHopConfig{
+							{HopOrder: 0, NodeID: 1},
+							{HopOrder: 1, NodeID: 2, TransitFamily: TransitFamilyIPv4, TransitUUID: genUUID(t)},
+						},
+					},
+				},
+				Bindings: []SubscriptionBinding{
+					{XrayEmail: "alice", ChainID: 1, ClientUUID: genUUID(t), Status: UserStatusActive},
+				},
+			}
+			_, err = BuildNodeConfig(state, "exit")
+			require.Errorf(t, err, "BuildNodeConfig(exit, %q)", bad)
+			_, err = BuildNodeConfig(state, "entry")
+			require.Errorf(t, err, "BuildNodeConfig(entry, %q)", bad)
+			_, err = BuildInboundUsers(state, "entry")
+			require.Errorf(t, err, "BuildInboundUsers(entry, %q)", bad)
+			eps := BuildSubscriptionEndpointsFromChains(state.Nodes, state.Chains, state.Bindings, SubscriptionOptions{})
+			assert.Empty(t, eps, "chain targeting node with invalid transit_transport (%q) must not publish endpoints", bad)
+		}
+	})
+}

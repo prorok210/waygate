@@ -74,12 +74,12 @@
 
 ## 3. Схема SQLite (WAL)
 
-Вся персистентность живёт в одном файле `waygate.db` (`PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000; PRAGMA synchronous=NORMAL;`) с разделением на single-writer RW-пул и read-only WAL-пул (`mode=ro`, `PRAGMA query_only=ON`). Схема включает **17 пользовательских таблиц** (плюс системную `schema_migrations`, управляемую единой миграцией `0001_init.sql`):
+Вся персистентность живёт в одном файле `waygate.db` (`PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000; PRAGMA synchronous=NORMAL;`) с разделением на single-writer RW-пул и read-only WAL-пул (`mode=ro`, `PRAGMA query_only=ON`). Схема включает **17 пользовательских таблиц** (плюс системную `schema_migrations`, управляемую версионированными миграциями `0001_init.sql`, `0002_node_transit_transport.sql`):
 
 - `schema_migrations(version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL)`
 - `admins(id, username UNIQUE, password_hash, totp_secret_enc, totp_enabled CHECK(0|1), totp_last_step DEFAULT -1, recovery_hashes_json, created_at, updated_at)`
 - `sessions(id, admin_id FK->admins ON DELETE CASCADE, token_hash UNIQUE, csrf_token, user_agent, expires_at, last_seen_at, created_at)` + индексы `idx_sessions_admin_id`, `idx_sessions_expires_at`
-- `nodes(id, name UNIQUE, agent_addr, public_ipv4, public_ipv6, public_domain, publish_ipv6 CHECK(0|1), wg_ip, reality_mode CHECK('self_steal'|'external'), reality_sni, reality_dest, cover_tls_port CHECK(0..65535), exit_sni_mux CHECK(0|1), direct_port CHECK(0..65535), transit_port CHECK(0..65535), client_transport CHECK('xhttp'|'vision'), reality_private_key_enc, reality_public_key, reality_short_id, host_label_base, enabled CHECK(0|1), last_seen_at, last_xray_version, last_config_hash, last_error, created_at, updated_at)`
+- `nodes(id, name UNIQUE, agent_addr, public_ipv4, public_ipv6, public_domain, publish_ipv6 CHECK(0|1), wg_ip, reality_mode CHECK('self_steal'|'external'), reality_sni, reality_dest, cover_tls_port CHECK(0..65535), exit_sni_mux CHECK(0|1), direct_port CHECK(0..65535), transit_port CHECK(0..65535), client_transport CHECK('xhttp'|'vision'), transit_transport CHECK('xhttp'|'vision'), reality_private_key_enc, reality_public_key, reality_short_id, host_label_base, enabled CHECK(0|1), last_seen_at, last_xray_version, last_config_hash, last_error, created_at, updated_at)`
 - `users(id, username UNIQUE, display_name, telegram_id, status CHECK('active'|'disabled'), note, created_at, updated_at)` + индекс `idx_users_status`
 - `subscriptions(id, user_id FK->users ON DELETE CASCADE, name, xray_email UNIQUE, vless_uuid UNIQUE, sub_token UNIQUE, status CHECK('active'|'disabled'|'expired'|'limited'), traffic_limit_bytes CHECK(>=0), traffic_used_bytes CHECK(>=0), traffic_reset_strategy CHECK('none'|'day'|'week'|'month'), last_reset_at, expire_at, note, created_at, updated_at, UNIQUE(user_id, name))` + индексы `idx_subscriptions_user_id`, `idx_subscriptions_status`
 - `app_settings(key PRIMARY KEY, value_json, secret_enc, updated_at)` — runtime-переопределения настроек (`subscription-page` и др.)
@@ -119,10 +119,10 @@
 
 Архитектура графовой компиляции универсальных узлов и цепочек описана в [`docs/CHAINS_ARCHITECTURE.md`](CHAINS_ARCHITECTURE.md); сохраняется полная совместимость с сетевой моделью `vpn-stack`:
 
-- **Клиентский и межузловой транспорт (`client_transport`):**
+- **Клиентский и межузловой транспорт (`client_transport`, `transit_transport`):**
   - `xhttp` (по умолчанию): `VLESS + XHTTP (mode: stream-one, path: /xhttp, xPaddingBytes: 100-1000) + REALITY`.
   - `vision`: `VLESS + TCP + xtls-rprx-vision + REALITY`.
-  - Межузловой транзит между хопами всегда использует `VLESS + XHTTP + REALITY` поверх `transit_family` (`ipv4`, `ipv6`, `wg0`).
+  - Публичный межузловой REALITY-транзит (`transit_family` = `ipv4` | `ipv6`) использует `transit_transport` целевого узла (`xhttp` или `vision`); транзит поверх WireGuard (`wg0`, `transit-wg` с `security: "none"`) всегда остаётся `VLESS + XHTTP` без `flow`.
 - **Многозвенные цепочки (`1..4` хопа, `internal/xray/chains.go`):**
   - На каждом транзитном/egress-хопе (`hop_order > 0`) предыдущий хоп аутентифицируется по уникальному `transit_uuid` (теги `transit-c<chainID>-h<hop_order>`), а не по пользовательским UUID; учёт трафика ведётся строго на входном хопе (`hop_order = 0`, email `<xray_email>#c<chainID>`) без двойного подсчёта.
   - Кластерный синхронизатор применяет конфиги в обратном топологическом порядке (downstream-хопы до upstream-хопов).
