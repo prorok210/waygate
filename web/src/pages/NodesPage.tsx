@@ -12,6 +12,7 @@ import { ConfirmModal } from "../components/ConfirmModal";
 import { executeConfirmedDelete } from "../components/confirmHelpers";
 import { useToast } from "../components/toastContext";
 import { useEventStreamContext } from "../hooks/eventStreamContext";
+import { useSyncWarningToast } from "../hooks/useSyncWarningToast";
 import { useI18n } from "../i18n";
 import { shortHash } from "../utils/format";
 import { NodeDetailModal } from "./NodeDetailModal";
@@ -291,6 +292,7 @@ export function NodesPage({
   initialDetailTimeseries
 }: NodesPageProps) {
   const { t } = useI18n();
+  useSyncWarningToast(api);
   const data = useNodesData(api, initialNodes, initialProviders);
   const actions = useNodeModalAndActions(api, data, initialEditingNode, initialModalOpen);
   const [pendingDeleteNode, setPendingDeleteNode] = useState<NodeDTO | null>(null);

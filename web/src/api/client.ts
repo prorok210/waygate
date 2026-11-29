@@ -234,6 +234,7 @@ export class WaygateApiClient {
   private readonly fetchImpl: typeof fetch;
   private onUnauthorized?: () => void;
   private onSyncWarning?: (warning: string) => void;
+  private syncWarningHandlers: Array<(warning: string) => void> = [];
   private csrfToken: string | null = null;
 
   constructor(options: ApiClientOptions = {}) {
@@ -249,6 +250,16 @@ export class WaygateApiClient {
 
   setSyncWarningHandler(handler?: (warning: string) => void): void {
     this.onSyncWarning = handler;
+  }
+
+  registerSyncWarningHandler(handler: (warning: string) => void): () => void {
+    this.syncWarningHandlers.push(handler);
+    return () => {
+      const idx = this.syncWarningHandlers.lastIndexOf(handler);
+      if (idx >= 0) {
+        this.syncWarningHandlers.splice(idx, 1);
+      }
+    };
   }
 
   getEventStreamUrl(): string {
@@ -303,7 +314,9 @@ export class WaygateApiClient {
     const syncWarning = rawSyncWarning || null;
     if (syncWarning) {
       opts?.onSyncWarning?.(syncWarning);
-      this.onSyncWarning?.(syncWarning);
+      const activeHandler =
+        this.syncWarningHandlers[this.syncWarningHandlers.length - 1] ?? this.onSyncWarning;
+      activeHandler?.(syncWarning);
     }
     return syncWarning;
   }
@@ -752,8 +765,12 @@ export class WaygateApiClient {
     return this.request<NodeDTO>("POST", "/api/v1/nodes", input);
   }
 
-  updateNode(id: number, input: NodePatchInput): Promise<NodeDTO> {
-    return this.request<NodeDTO>("PATCH", `/api/v1/nodes/${id}`, input);
+  updateNode(
+    id: number,
+    input: NodePatchInput,
+    opts?: { onSyncWarning?: (warning: string) => void }
+  ): Promise<NodeDTO> {
+    return this.request<NodeDTO>("PATCH", `/api/v1/nodes/${id}`, input, opts);
   }
 
   deleteNode(id: number): Promise<OkResponse> {

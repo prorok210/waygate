@@ -12,6 +12,7 @@ import { ConfirmModal } from "../components/ConfirmModal";
 import { executeConfirmedDelete } from "../components/confirmHelpers";
 import { PlusIcon, RefreshIcon } from "../components/Icons";
 import { useToast } from "../components/toastContext";
+import { useSyncWarningToast } from "../hooks/useSyncWarningToast";
 import { useI18n } from "../i18n";
 import { addDaysISO, copyTextToClipboard } from "../utils/format";
 import {
@@ -446,7 +447,6 @@ function useUserAndSubForms(
 
 export function UsersPage(props: UsersPageProps) {
   const { t } = useI18n();
-  const toast = useToast();
   const [pendingDelete, setPendingDelete] = useState<PendingUsersDelete | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [viewMode, setViewMode] = useState<UsersViewMode>(props.initialViewMode ?? "by-user");
@@ -455,16 +455,7 @@ export function UsersPage(props: UsersPageProps) {
   );
   const data = useUsersData(props);
 
-  useEffect(() => {
-    props.api.setSyncWarningHandler((warning) => {
-      toast.warning(t("users.syncWarningBanner", { detail: warning }), {
-        id: "users-sync-warning"
-      });
-    });
-    return () => {
-      props.api.setSyncWarningHandler(undefined);
-    };
-  }, [props.api, t, toast]);
+  useSyncWarningToast(props.api);
 
   const forms = useUserAndSubForms(
     props.api,
