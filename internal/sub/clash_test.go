@@ -21,6 +21,10 @@ func TestRenderClash_ValidStructureAndIPv6Quoting(t *testing.T) {
 	parsed, err := parseStrictClashYAML(yamlOut)
 	require.NoErrorf(t, err, "generated Clash YAML failed strict parse:\n%s", yamlOut)
 
+	assert.Equal(t, "true", parsed.root["ipv6"], "expected top-level ipv6: true in Clash YAML")
+	assert.Equal(t, "true", parsed.dns["enable"], "expected dns.enable: true in Clash YAML")
+	assert.Equal(t, "true", parsed.dns["ipv6"], "expected dns.ipv6: true in Clash YAML")
+
 	require.Len(t, parsed.proxies, 2)
 	assert.Equal(t, "Relay 1", parsed.proxies[0]["name"])
 	assert.Equal(t, "198.51.100.10", parsed.proxies[0]["server"])
@@ -144,6 +148,8 @@ func TestRenderClash_VisionAndTCPTransport(t *testing.T) {
 // It validates indentation, rejects unescaped control characters/multiline splits,
 // and decodes YAML 1.2 double-quoted scalars back to exact Go strings.
 type parsedClashDoc struct {
+	root    map[string]string
+	dns     map[string]string
 	proxies []map[string]string
 	groups  []parsedClashGroup
 	rules   []string
@@ -156,7 +162,10 @@ type parsedClashGroup struct {
 }
 
 func parseStrictClashYAML(src string) (*parsedClashDoc, error) {
-	doc := &parsedClashDoc{}
+	doc := &parsedClashDoc{
+		root: make(map[string]string),
+		dns:  make(map[string]string),
+	}
 	lines := strings.Split(strings.TrimSuffix(src, "\n"), "\n")
 
 	section := ""
@@ -188,14 +197,35 @@ func parseStrictClashYAML(src string) (*parsedClashDoc, error) {
 			section = key
 			val = strings.TrimSpace(val)
 			if val != "" && val != "[]" {
-				if _, err := parseYAMLScalar(val); err != nil {
+				decoded, err := parseYAMLScalar(val)
+				if err != nil {
 					return nil, fmt.Errorf("line %d: %w", lineNo+1, err)
 				}
+				doc.root[key] = decoded
 			}
 			continue
 		}
 
 		switch section {
+		case "dns":
+			switch {
+			case indent == 2 && strings.HasSuffix(trimmed, ":"):
+				subSection = strings.TrimSuffix(trimmed, ":")
+			case indent == 2:
+				subSection = ""
+				k, v, err := parseYAMLKV(trimmed)
+				if err != nil {
+					return nil, fmt.Errorf("line %d: %w", lineNo+1, err)
+				}
+				doc.dns[k] = v
+			case indent == 4 && subSection != "" && strings.HasPrefix(trimmed, "- "):
+				if _, err := parseYAMLScalar(strings.TrimSpace(strings.TrimPrefix(trimmed, "- "))); err != nil {
+					return nil, fmt.Errorf("line %d: %w", lineNo+1, err)
+				}
+			default:
+				return nil, fmt.Errorf("line %d: unexpected line in dns: %q", lineNo+1, line)
+			}
+
 		case "proxies":
 			switch {
 			case indent == 2 && strings.HasPrefix(trimmed, "- "):

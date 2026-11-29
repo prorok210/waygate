@@ -1308,3 +1308,244 @@ func TestProbeChainWG0TCPModeAndCompatibility(t *testing.T) {
 	assert.Len(t, transitReqs, reqsBefore)
 	mu.Unlock()
 }
+
+func TestIPv6TransitSenderValidation(t *testing.T) {
+	ctx := context.Background()
+	factory := &scriptedAgentFactory{}
+	st, box, gwSvc, chSvc := newTestSyncerAndAdapters(t, factory, &sync.Mutex{})
+
+	relayV4Only := seedTestAdapterNode(t, st, box, "relay-v4", "127.0.0.1:19501", "198.51.100.1", "10.250.0.1")
+	relayDual := seedTestAdapterNode(t, st, box, "relay-dual", "127.0.0.1:19502", "198.51.100.2", "10.250.0.2")
+	relayDual.PublicIPv6 = "2001:db8::1"
+	require.NoError(t, st.UpdateNode(ctx, relayDual))
+
+	exitDual := seedTestAdapterNode(t, st, box, "exit-dual", "127.0.0.1:19503", "198.51.100.3", "10.250.0.3")
+	exitDual.PublicIPv6 = "2001:db8::2"
+	require.NoError(t, st.UpdateNode(ctx, exitDual))
+
+	exitV4Only := seedTestAdapterNode(t, st, box, "exit-v4", "127.0.0.1:19504", "198.51.100.4", "10.250.0.4")
+
+	gw, err := gwSvc.CreateGateway(ctx, "admin", "gw-v6-bridge", "socks5://u:p@203.0.113.55:1080#GWV6")
+	require.NoError(t, err)
+
+	// 1. Enabled ipv6 hop from IPv4-only managed node fails closed naming the sender node.
+	_, err = chSvc.CreateChain(ctx, "admin", &store.Chain{
+		Name:       "bad-sender-v6",
+		EntryPort:  0,
+		EgressMode: xray.ChainModeDirect,
+		Enabled:    true,
+		Hops: []store.ChainHop{
+			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &relayV4Only.ID, TransitFamily: xray.TransitFamilyIPv4},
+			{HopOrder: 1, Kind: store.ChainHopKindNode, NodeID: &exitDual.ID, TransitFamily: xray.TransitFamilyIPv6},
+		},
+	})
+	require.ErrorIs(t, err, store.ErrInvalidInput)
+	assert.Contains(t, err.Error(), "relay-v4")
+	assert.Contains(t, err.Error(), "public_ipv6")
+
+	// 2. Enabled ipv6 hop to IPv4-only target node fails closed naming the target node.
+	_, err = chSvc.CreateChain(ctx, "admin", &store.Chain{
+		Name:       "bad-target-v6",
+		EntryPort:  0,
+		EgressMode: xray.ChainModeDirect,
+		Enabled:    true,
+		Hops: []store.ChainHop{
+			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &relayDual.ID, TransitFamily: xray.TransitFamilyIPv4},
+			{HopOrder: 1, Kind: store.ChainHopKindNode, NodeID: &exitV4Only.ID, TransitFamily: xray.TransitFamilyIPv6},
+		},
+	})
+	require.ErrorIs(t, err, store.ErrInvalidInput)
+	assert.Contains(t, err.Error(), "exit-v4")
+	assert.Contains(t, err.Error(), "public_ipv6")
+
+	// 3. Enabled ipv6 hop between dual-stack nodes succeeds and reconciles cleanly.
+	chOK, err := chSvc.CreateChain(ctx, "admin", &store.Chain{
+		Name:       "dual-v6-chain",
+		EntryPort:  0,
+		EgressMode: xray.ChainModeDirect,
+		Enabled:    true,
+		Hops: []store.ChainHop{
+			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &relayDual.ID, TransitFamily: xray.TransitFamilyIPv4},
+			{HopOrder: 1, Kind: store.ChainHopKindNode, NodeID: &exitDual.ID, TransitFamily: xray.TransitFamilyIPv6},
+		},
+	})
+	require.NoError(t, err)
+	assert.Equal(t, xray.TransitFamilyIPv6, chOK.Hops[1].TransitFamily)
+
+	// 4. Preceding external gateway does NOT require public_ipv6 on entry node.
+	chViaGW, err := chSvc.CreateChain(ctx, "admin", &store.Chain{
+		Name:       "v4-gw-v6-chain",
+		EntryPort:  4443,
+		EgressMode: xray.ChainModeDirect,
+		Enabled:    true,
+		Hops: []store.ChainHop{
+			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &relayV4Only.ID, TransitFamily: xray.TransitFamilyIPv4},
+			{HopOrder: 1, Kind: store.ChainHopKindGateway, GatewayID: &gw.ID, TransitFamily: xray.TransitFamilyAuto},
+			{HopOrder: 2, Kind: store.ChainHopKindNode, NodeID: &exitDual.ID, TransitFamily: xray.TransitFamilyIPv6},
+		},
+	})
+	require.NoError(t, err)
+	assert.Len(t, chViaGW.Hops, 3)
+
+	// 5. Disabled draft chain with missing sender IPv6 can be saved, but enabling it via UpdateChain fails closed.
+	draft, err := chSvc.CreateChain(ctx, "admin", &store.Chain{
+		Name:       "draft-v6",
+		EntryPort:  4444,
+		EgressMode: xray.ChainModeDirect,
+		Enabled:    false,
+		Hops: []store.ChainHop{
+			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &relayV4Only.ID, TransitFamily: xray.TransitFamilyIPv4},
+			{HopOrder: 1, Kind: store.ChainHopKindNode, NodeID: &exitDual.ID, TransitFamily: xray.TransitFamilyIPv6},
+		},
+	})
+	require.NoError(t, err)
+	draft.Enabled = true
+	_, err = chSvc.UpdateChain(ctx, "admin", draft)
+	require.ErrorIs(t, err, store.ErrInvalidInput)
+	assert.Contains(t, err.Error(), "relay-v4")
+}
+
+func TestUpdateChainReallocatesCollidingClientUUIDs(t *testing.T) {
+	ctx := context.Background()
+	factory := &scriptedAgentFactory{}
+	st, box, _, chSvc := newTestSyncerAndAdapters(t, factory, &sync.Mutex{})
+
+	n1 := seedTestAdapterNode(t, st, box, "node-1", "127.0.0.1:19601", "198.51.100.1", "10.250.0.1")
+	n2 := seedTestAdapterNode(t, st, box, "node-2", "127.0.0.1:19602", "198.51.100.2", "10.250.0.2")
+
+	ch1, err := chSvc.CreateChain(ctx, "admin", &store.Chain{
+		Name:       "chain-1",
+		EntryPort:  0,
+		EgressMode: xray.ChainModeDirect,
+		Enabled:    true,
+		Hops:       []store.ChainHop{{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &n1.ID, TransitFamily: xray.TransitFamilyIPv4}},
+	})
+	require.NoError(t, err)
+
+	ch2, err := chSvc.CreateChain(ctx, "admin", &store.Chain{
+		Name:       "chain-2",
+		EntryPort:  0,
+		EgressMode: xray.ChainModeDirect,
+		Enabled:    true,
+		Hops:       []store.ChainHop{{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &n2.ID, TransitFamily: xray.TransitFamilyIPv4}},
+	})
+	require.NoError(t, err)
+
+	ch3, err := chSvc.CreateChain(ctx, "admin", &store.Chain{
+		Name:       "chain-3",
+		EntryPort:  4443,
+		EgressMode: xray.ChainModeDirect,
+		Enabled:    true,
+		Hops:       []store.ChainHop{{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &n1.ID, TransitFamily: xray.TransitFamilyIPv4}},
+	})
+	require.NoError(t, err)
+
+	// Seed two active users/subscriptions bound to ch1, ch2, and ch3 with their shared default VLESS UUID
+	// (valid initially because ch1 is n1:443, ch2 is n2:443, and ch3 is n1:4443).
+	aliceUUID := "11111111-1111-4111-8111-111111111111"
+	bobUUID := "22222222-2222-4222-8222-222222222222"
+
+	uAlice := &store.User{Username: "alice", Status: xray.UserStatusActive}
+	require.NoError(t, st.CreateUser(ctx, uAlice))
+	subAlice := &store.Subscription{
+		UserID:    uAlice.ID,
+		Name:      "phone",
+		XrayEmail: "alice/phone",
+		VLESSUUID: aliceUUID,
+		SubToken:  "alice_collide_tok_01",
+		Status:    xray.UserStatusActive,
+	}
+	require.NoError(t, st.CreateSubscription(ctx, subAlice))
+	require.NoError(t, st.SetSubscriptionChains(ctx, subAlice.ID, []store.SubscriptionChain{
+		{ChainID: ch1.ID, ClientUUID: aliceUUID},
+		{ChainID: ch2.ID, ClientUUID: aliceUUID},
+		{ChainID: ch3.ID, ClientUUID: aliceUUID},
+	}))
+
+	uBob := &store.User{Username: "bob", Status: xray.UserStatusActive}
+	require.NoError(t, st.CreateUser(ctx, uBob))
+	subBob := &store.Subscription{
+		UserID:    uBob.ID,
+		Name:      "laptop",
+		XrayEmail: "bob/laptop",
+		VLESSUUID: bobUUID,
+		SubToken:  "bob_collide_tok_0001",
+		Status:    xray.UserStatusActive,
+	}
+	require.NoError(t, st.CreateSubscription(ctx, subBob))
+	require.NoError(t, st.SetSubscriptionChains(ctx, subBob.ID, []store.SubscriptionChain{
+		{ChainID: ch1.ID, ClientUUID: bobUUID},
+		{ChainID: ch2.ID, ClientUUID: bobUUID},
+	}))
+
+	// Converge chain-2 onto (node-1, 443) -> UpdateChain must reallocate colliding client_uuids
+	// on chain-2 before ReconcileCluster so Xray config generation succeeds without duplicate client_uuid!
+	ch2.Hops = []store.ChainHop{
+		{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &n1.ID, TransitFamily: xray.TransitFamilyIPv4},
+		{HopOrder: 1, Kind: store.ChainHopKindNode, NodeID: &n2.ID, TransitFamily: xray.TransitFamilyIPv4},
+	}
+	_, err = chSvc.UpdateChain(ctx, "admin", ch2)
+	require.NoError(t, err)
+
+	aliceBindings, err := st.ListSubscriptionChains(ctx, subAlice.ID)
+	require.NoError(t, err)
+	aliceByChain := make(map[int64]string, len(aliceBindings))
+	for _, b := range aliceBindings {
+		aliceByChain[b.ChainID] = b.ClientUUID
+	}
+	assert.Equal(t, aliceUUID, aliceByChain[ch1.ID], "existing chain-1 client_uuid must remain untouched")
+	assert.NotEqual(t, aliceUUID, aliceByChain[ch2.ID], "converging chain-2 must receive a fresh client_uuid")
+	assert.NotEmpty(t, aliceByChain[ch2.ID])
+	assert.Equal(t, aliceUUID, aliceByChain[ch3.ID], "unrelated custom-port chain-3 client_uuid must remain untouched")
+
+	bobBindings, err := st.ListSubscriptionChains(ctx, subBob.ID)
+	require.NoError(t, err)
+	bobByChain := make(map[int64]string, len(bobBindings))
+	for _, b := range bobBindings {
+		bobByChain[b.ChainID] = b.ClientUUID
+	}
+	assert.Equal(t, bobUUID, bobByChain[ch1.ID])
+	assert.NotEqual(t, bobUUID, bobByChain[ch2.ID])
+	assert.NotEqual(t, aliceByChain[ch2.ID], bobByChain[ch2.ID])
+
+	// Verify latest Xray config pushed to node-1 contains all 4 distinct UUIDs on port 443.
+	calls := factory.snapshotCalls()
+	var lastN1Cfg []byte
+	for i := len(calls) - 1; i >= 0; i-- {
+		if calls[i].nodeName == "node-1" {
+			lastN1Cfg = calls[i].cfgJSON
+			break
+		}
+	}
+	require.NotEmpty(t, lastN1Cfg)
+	for _, wantUUID := range []string{aliceUUID, aliceByChain[ch2.ID], bobUUID, bobByChain[ch2.ID]} {
+		assert.Contains(t, string(lastN1Cfg), wantUUID)
+	}
+
+	// Rollback atomicity: if ReconcileCluster fails after reallocating chain-3's colliding client_uuid,
+	// both chain-3 AND alice's subscription_chains binding must revert cleanly to pre-update state.
+	var failFirst atomic.Bool
+	failFirst.Store(true)
+	factory.applyFn = func(_ context.Context, _ store.Node, _ *proto.ApplyConfigRequest, _ int) error {
+		if failFirst.CompareAndSwap(true, false) {
+			return errors.New("reconcile fail after uuid reallocation")
+		}
+		return nil
+	}
+	ch3.EntryPort = 0
+	_, err = chSvc.UpdateChain(ctx, "admin", ch3)
+	require.ErrorIs(t, err, server.ErrChainReconcileFailed)
+	require.NotErrorIs(t, err, server.ErrChainRevertFailed)
+
+	revertedCh3, err := st.GetChainByID(ctx, ch3.ID)
+	require.NoError(t, err)
+	assert.Equal(t, 4443, revertedCh3.EntryPort)
+
+	aliceAfterRollback, err := st.ListSubscriptionChains(ctx, subAlice.ID)
+	require.NoError(t, err)
+	for _, b := range aliceAfterRollback {
+		if b.ChainID == ch3.ID {
+			assert.Equal(t, aliceUUID, b.ClientUUID, "rollback must restore pre-update client_uuid")
+		}
+	}
+}

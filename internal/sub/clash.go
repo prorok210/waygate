@@ -49,11 +49,13 @@ func RenderClashAt(p *Profile, now time.Time) (string, error) {
 func writeClashBaseConfig(y *yamlBuilder) {
 	y.kvInt(0, "mixed-port", 7890)
 	y.kvBool(0, "allow-lan", false)
+	y.kvBool(0, "ipv6", true)
 	y.kvStr(0, "mode", "rule")
 	y.kvStr(0, "log-level", "warning")
 
 	y.section(0, "dns")
 	y.kvBool(1, "enable", true)
+	y.kvBool(1, "ipv6", true)
 	y.kvStr(1, "enhanced-mode", "fake-ip")
 	y.section(1, "nameserver")
 	y.seqStr(2, "https://1.1.1.1/dns-query")
