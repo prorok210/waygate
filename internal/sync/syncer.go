@@ -1121,6 +1121,7 @@ func (s *ClusterSyncer) FetchNodeSnapshot(ctx context.Context, target metrics.No
 	_ = s.store.UpdateNodeRuntimeStatus(ctx, node.ID, now, ver, hash)
 
 	traffic, activeUsers := extractUserTrafficDeltas(mresp.UserTraffic)
+	onlineIPs := extractUserOnlineIPs(mresp.UserOnlineIPs, ts)
 
 	transitOK, err := s.evaluateSnapshotTransitOK(ctx, node, health, client)
 	if err != nil {
@@ -1145,6 +1146,7 @@ func (s *ClusterSyncer) FetchNodeSnapshot(ctx context.Context, target metrics.No
 		Load1:          mresp.System.Load1,
 		CertExpiryDays: resolveCertExpiryDays(health, s.clientFactory, now),
 		UserTraffic:    traffic,
+		UserOnlineIPs:  onlineIPs,
 	}, nil
 }
 
@@ -1203,6 +1205,66 @@ func extractUserTrafficDeltas(entries []proto.UserTrafficDelta) ([]metrics.Traff
 		})
 	}
 	return traffic, activeUsers
+}
+
+func extractUserOnlineIPs(entries []proto.UserOnlineIP, fallbackTS int64) []metrics.UserOnlineIP {
+	if len(entries) == 0 {
+		return nil
+	}
+	byEmail := make(map[string]metrics.UserOnlineIP, len(entries))
+	for _, item := range entries {
+		norm, ok := normalizeUserOnlineIP(item, fallbackTS)
+		if !ok {
+			continue
+		}
+		prev, exists := byEmail[norm.Username]
+		if !exists || norm.LastSeen > prev.LastSeen || (norm.LastSeen == prev.LastSeen && norm.IP < prev.IP) {
+			byEmail[norm.Username] = norm
+		}
+	}
+	if len(byEmail) == 0 {
+		return nil
+	}
+	emails := make([]string, 0, len(byEmail))
+	for email := range byEmail {
+		emails = append(emails, email)
+	}
+	sort.Strings(emails)
+	out := make([]metrics.UserOnlineIP, 0, len(emails))
+	for _, email := range emails {
+		out = append(out, byEmail[email])
+	}
+	return out
+}
+
+func normalizeUserOnlineIP(item proto.UserOnlineIP, fallbackTS int64) (metrics.UserOnlineIP, bool) {
+	email := strings.TrimSpace(item.Email)
+	if email == "" || isProtectedTransitUser(email) {
+		return metrics.UserOnlineIP{}, false
+	}
+	if baseEmail, _, ok := xray.ParseChainUserEmail(email); ok {
+		email = baseEmail
+	}
+	if email == "" || isProtectedTransitUser(email) {
+		return metrics.UserOnlineIP{}, false
+	}
+	addr, err := netip.ParseAddr(strings.TrimSpace(item.IP))
+	if err != nil {
+		return metrics.UserOnlineIP{}, false
+	}
+	addr = addr.Unmap()
+	if addr.IsLoopback() || addr.IsUnspecified() {
+		return metrics.UserOnlineIP{}, false
+	}
+	lastSeen := item.LastSeen
+	if lastSeen <= 0 {
+		lastSeen = fallbackTS
+	}
+	return metrics.UserOnlineIP{
+		Username: email,
+		IP:       addr.String(),
+		LastSeen: lastSeen,
+	}, true
 }
 
 func (s *ClusterSyncer) pushNodeConfigWithOptions(ctx context.Context, node store.Node, rawCfg []byte, cfgHash, structuralHash, chainRoutingSig, nodeStructSig string, noRestart bool) (string, error) {

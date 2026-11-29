@@ -176,10 +176,11 @@ type PolicyConfig struct {
 	System SystemPolicy           `json:"system"`
 }
 
-// LevelPolicy enables uplink/downlink statistics per user level.
+// LevelPolicy enables uplink/downlink and online-IP statistics per user level.
 type LevelPolicy struct {
 	StatsUserUplink   bool `json:"statsUserUplink"`
 	StatsUserDownlink bool `json:"statsUserDownlink"`
+	StatsUserOnline   bool `json:"statsUserOnline"`
 }
 
 // SystemPolicy enables inbound/outbound statistics in Xray.

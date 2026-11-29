@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"maps"
 	"math"
+	"net/netip"
 	"sort"
 	"strings"
 	"sync"
@@ -24,7 +25,14 @@ const (
 	defaultGRPCRetryAttempts = 3
 	defaultGRPCRetryBackoff  = 150 * time.Millisecond
 	userStatsPattern         = "user>>>"
+	maxOnlineIPQueryUsers    = 512
 )
+
+// OnlineIPQuerier is an optional capability interface implemented by XrayGRPCClient
+// to query active client IPs via Xray StatsService (GetAllOnlineUsers / GetStatsOnlineIpList).
+type OnlineIPQuerier interface {
+	QueryUserOnlineIPs(ctx context.Context, fallbackEmails []string) ([]proto.UserOnlineIP, error)
+}
 
 var (
 	// ErrInvalidSyncRequest indicates malformed or forbidden live user sync input.
@@ -185,6 +193,154 @@ func (c *XrayGRPCClient) QueryUserTraffic(ctx context.Context, reset bool) ([]pr
 		return nil, fmt.Errorf("agent: decode QueryStats response: %w", err)
 	}
 	return parseUserTrafficStats(stats), nil
+}
+
+// QueryUserOnlineIPs queries Xray StatsService for currently connected client IPs per user email.
+// It tries GetAllOnlineUsers first for minimal RPC fan-out and falls back to fallbackEmails on
+// older Xray-core versions without GetAllOnlineUsers. Unsupported/not-found responses degrade cleanly.
+func (c *XrayGRPCClient) QueryUserOnlineIPs(ctx context.Context, fallbackEmails []string) ([]proto.UserOnlineIP, error) {
+	if c == nil || c.conn == nil {
+		return nil, errors.New("agent: gRPC client is not initialized")
+	}
+	rpcCtx, cancel := c.withDefaultTimeout(ctx)
+	defer cancel()
+
+	emails, ok := c.queryOnlineUserEmails(rpcCtx)
+	if !ok {
+		emails = normalizeCandidateEmails(fallbackEmails)
+	}
+	if len(emails) == 0 {
+		return nil, nil
+	}
+	if len(emails) > maxOnlineIPQueryUsers {
+		emails = emails[:maxOnlineIPQueryUsers]
+	}
+
+	out := make([]proto.UserOnlineIP, 0, len(emails))
+	for _, email := range emails {
+		if rpcCtx.Err() != nil {
+			break
+		}
+		entry, supported, ok := c.queryOneUserOnlineIP(rpcCtx, email)
+		if !supported {
+			return nil, nil
+		}
+		if ok {
+			out = append(out, entry)
+		}
+	}
+	return out, nil
+}
+
+func (c *XrayGRPCClient) queryOnlineUserEmails(ctx context.Context) ([]string, bool) {
+	req := &rawMessage{}
+	resp := &rawMessage{}
+	if err := c.conn.Invoke(ctx, grpcMethodGetAllOnlineUsers, req, resp); err != nil {
+		return nil, false
+	}
+	rawUsers, err := decodeGetAllOnlineUsersResponse(resp.data)
+	if err != nil {
+		return nil, false
+	}
+	parsed := make([]string, 0, len(rawUsers))
+	for _, raw := range rawUsers {
+		if email := parseOnlineUserStatEmail(raw); email != "" {
+			parsed = append(parsed, email)
+		}
+	}
+	return normalizeCandidateEmails(parsed), true
+}
+
+func (c *XrayGRPCClient) queryOneUserOnlineIP(ctx context.Context, email string) (proto.UserOnlineIP, bool, bool) {
+	req := &rawMessage{data: encodeGetStatsRequest(xrayGetStatsRequest{
+		Name:  "user>>>" + email + ">>>online",
+		Reset: false,
+	})}
+	resp := &rawMessage{}
+	if err := c.conn.Invoke(ctx, grpcMethodGetStatsOnlineIPList, req, resp); err != nil {
+		if code, ok := grpcStatusCode(err); ok && code == codes.Unimplemented {
+			return proto.UserOnlineIP{}, false, false
+		}
+		return proto.UserOnlineIP{}, true, false
+	}
+	decoded, err := decodeGetStatsOnlineIPListResponse(resp.data)
+	if err != nil || len(decoded.IPs) == 0 {
+		return proto.UserOnlineIP{}, true, false
+	}
+	ip, lastSeen, ok := selectLatestValidOnlineIP(decoded.IPs)
+	if !ok {
+		return proto.UserOnlineIP{}, true, false
+	}
+	return proto.UserOnlineIP{
+		Email:    email,
+		IP:       ip,
+		LastSeen: lastSeen,
+	}, true, true
+}
+
+func parseOnlineUserStatEmail(raw string) string {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return ""
+	}
+	parts := strings.Split(trimmed, ">>>")
+	if len(parts) == 3 && parts[0] == "user" && parts[2] == "online" {
+		return strings.TrimSpace(parts[1])
+	}
+	if strings.Contains(trimmed, ">>>") {
+		return ""
+	}
+	return trimmed
+}
+
+func normalizeCandidateEmails(raw []string) []string {
+	if len(raw) == 0 {
+		return nil
+	}
+	seen := make(map[string]struct{}, len(raw))
+	out := make([]string, 0, len(raw))
+	for _, candidate := range raw {
+		email := strings.TrimSpace(candidate)
+		if email == "" || isProtectedUserEmail(email) || validateEmail(email) != nil {
+			continue
+		}
+		if _, dup := seen[email]; dup {
+			continue
+		}
+		seen[email] = struct{}{}
+		out = append(out, email)
+	}
+	sort.Strings(out)
+	return out
+}
+
+func selectLatestValidOnlineIP(ips map[string]int64) (string, int64, bool) {
+	var bestIP string
+	var bestTS int64
+	found := false
+	for rawIP, ts := range ips {
+		addr, err := netip.ParseAddr(strings.TrimSpace(rawIP))
+		if err != nil {
+			continue
+		}
+		addr = addr.Unmap()
+		if addr.IsLoopback() || addr.IsUnspecified() {
+			continue
+		}
+		canon := addr.String()
+		if !found || ts > bestTS || (ts == bestTS && canon < bestIP) {
+			bestIP = canon
+			bestTS = ts
+			found = true
+		}
+	}
+	if !found {
+		return "", 0, false
+	}
+	if bestTS < 0 {
+		bestTS = 0
+	}
+	return bestIP, bestTS, true
 }
 
 func (c *XrayGRPCClient) invokeWithRetry(ctx context.Context, method string, req, resp *rawMessage) error {

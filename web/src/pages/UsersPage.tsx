@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import "../styles-users.css";
 import type { WaygateApiClient } from "../api/client";
 import type {
   ChainDTO,
@@ -25,17 +26,24 @@ import {
   filterUsersAndSubscriptions,
   subscriptionToFormState,
   userAccountToFormState,
+  usersLabel,
   type SubFormatKey,
   type SubscriptionFormState,
   type UserAccountFormState,
   type UsersViewMode
 } from "./usersHelpers";
 import {
+  ExtendSubscriptionModal,
   SubscriptionFormModal,
   SubscriptionLinksModal,
   UserAccountModal
 } from "./UsersModals";
-import { AllSubscriptionsTable, UsersByUserTable, UsersFilterBar } from "./UsersSections";
+import {
+  AllSubscriptionsTable,
+  UsersByUserTable,
+  UsersFilterBar,
+  UsersKpiStrip
+} from "./UsersSections";
 
 interface UsersPageProps {
   api: WaygateApiClient;
@@ -140,6 +148,7 @@ function useUsersData(props: UsersPageProps) {
 
 function useSubscriptionLinksModal(
   api: WaygateApiClient,
+  subscriptions: SubscriptionDTO[],
   initialLinksModal?: UsersPageProps["initialLinksModal"]
 ) {
   const { t } = useI18n();
@@ -152,6 +161,13 @@ function useSubscriptionLinksModal(
   );
   const [linksLoading, setLinksLoading] = useState(false);
   const [linksTab, setLinksTab] = useState<SubFormatKey>("vless");
+
+  const activeLinksSub = useMemo(() => {
+    if (!linksModalSub) {
+      return null;
+    }
+    return subscriptions.find((s) => s.id === linksModalSub.id) ?? linksModalSub;
+  }, [linksModalSub, subscriptions]);
 
   async function handleOpenLinks(sub: SubscriptionDTO) {
     setLinksModalSub(sub);
@@ -168,7 +184,7 @@ function useSubscriptionLinksModal(
   }
 
   return {
-    linksModalSub,
+    linksModalSub: activeLinksSub,
     setLinksModalSub,
     linksData,
     setLinksData,
@@ -182,12 +198,70 @@ function useSubscriptionLinksModal(
 type PendingUsersDelete =
   { kind: "user"; user: UserDTO } | { kind: "sub"; sub: SubscriptionDTO };
 
+function useExtendSubscriptionModal(api: WaygateApiClient, loadAll: () => Promise<void>) {
+  const { t, lang } = useI18n();
+  const toast = useToast();
+  const [extendTarget, setExtendTarget] = useState<SubscriptionDTO | null>(null);
+  const [extendDays, setExtendDays] = useState("30");
+  const [extending, setExtending] = useState(false);
+  const [extendError, setExtendError] = useState<string | null>(null);
+
+  function openExtendModal(sub: SubscriptionDTO) {
+    setExtendTarget(sub);
+    setExtendDays("30");
+    setExtendError(null);
+  }
+
+  async function handleSubmitExtend(event: FormEvent) {
+    event.preventDefault();
+    if (!extendTarget) {
+      return;
+    }
+    const days = Number(extendDays);
+    if (!Number.isInteger(days) || days <= 0 || days > 3650) {
+      return;
+    }
+    setExtending(true);
+    setExtendError(null);
+    try {
+      await api.updateSubscription(extendTarget.id, {
+        expire_at: addDaysISO(extendTarget.expire_at, days),
+        status: extendTarget.status === "expired" ? "active" : extendTarget.status
+      });
+      toast.success(
+        days === 30
+          ? t("users.subExtended", { name: extendTarget.name })
+          : usersLabel(lang, "subExtendedDays", { name: extendTarget.name, days })
+      );
+      setExtendTarget(null);
+      await loadAll();
+    } catch (err) {
+      setExtendError(err instanceof Error ? err.message : t("users.extendError"));
+    } finally {
+      setExtending(false);
+    }
+  }
+
+  return {
+    extendTarget,
+    setExtendTarget,
+    extendDays,
+    setExtendDays,
+    extending,
+    extendError,
+    setExtendError,
+    openExtendModal,
+    handleSubmitExtend
+  };
+}
+
 function useUsersActionHandlers(
   api: WaygateApiClient,
   loadAll: () => Promise<void>,
   onOpenUserModal: (form: UserAccountFormState) => void,
   onOpenSubModal: (form: SubscriptionFormState) => void,
   onOpenLinks: (sub: SubscriptionDTO) => Promise<void>,
+  onOpenExtend: (sub: SubscriptionDTO) => void,
   onRequestDelete: (target: PendingUsersDelete) => void,
   setDeleting: (busy: boolean) => void
 ) {
@@ -251,16 +325,7 @@ function useUsersActionHandlers(
           : toast.warning(t("common.copyFailed"))
       ),
     onEditSub: (sub: SubscriptionDTO) => onOpenSubModal(subscriptionToFormState(sub)),
-    onExtend30d: (sub: SubscriptionDTO) =>
-      void runAction(
-        () =>
-          api.updateSubscription(sub.id, {
-            expire_at: addDaysISO(sub.expire_at, 30),
-            status: sub.status === "expired" ? "active" : sub.status
-          }),
-        t("users.subExtended", { name: sub.name }),
-        t("users.extendError")
-      ),
+    onExtendSub: (sub: SubscriptionDTO) => onOpenExtend(sub),
     onResetTraffic: (sub: SubscriptionDTO) =>
       void runAction(
         () =>
@@ -315,7 +380,7 @@ function UsersHeaderBar({
 }) {
   const { t } = useI18n();
   return (
-    <div className="wg-card-header">
+    <div className="wg-users-card-head">
       <div>
         <h2 className="wg-card-title">{t("users.title")}</h2>
         <p className="wg-card-subtitle">
@@ -463,7 +528,12 @@ export function UsersPage(props: UsersPageProps) {
     props.initialUserModalOpen,
     props.initialEditingSub
   );
-  const linksModal = useSubscriptionLinksModal(props.api, props.initialLinksModal);
+  const linksModal = useSubscriptionLinksModal(
+    props.api,
+    data.subscriptions,
+    props.initialLinksModal
+  );
+  const extendModal = useExtendSubscriptionModal(props.api, data.loadAll);
   const handlers = useUsersActionHandlers(
     props.api,
     data.loadAll,
@@ -478,6 +548,7 @@ export function UsersPage(props: UsersPageProps) {
       forms.setSubModalOpen(true);
     },
     linksModal.handleOpenLinks,
+    extendModal.openExtendModal,
     setPendingDelete,
     setDeleting
   );
@@ -502,6 +573,7 @@ export function UsersPage(props: UsersPageProps) {
         data={data}
         forms={forms}
         linksModal={linksModal}
+        extendModal={extendModal}
         handlers={handlers}
         onViewModeChange={setViewMode}
         onToggleExpand={handleToggleExpand}
@@ -543,6 +615,7 @@ function UsersPageBody({
   data,
   forms,
   linksModal,
+  extendModal,
   handlers,
   onViewModeChange,
   onToggleExpand
@@ -552,15 +625,20 @@ function UsersPageBody({
   data: ReturnType<typeof useUsersData>;
   forms: ReturnType<typeof useUserAndSubForms>;
   linksModal: ReturnType<typeof useSubscriptionLinksModal>;
+  extendModal: ReturnType<typeof useExtendSubscriptionModal>;
   handlers: ReturnType<typeof useUsersActionHandlers>;
   onViewModeChange: (mode: UsersViewMode) => void;
   onToggleExpand: (userId: number) => void;
 }) {
   const { t } = useI18n();
   const toast = useToast();
+  const selectedSubId = linksModal.linksModalSub?.id ?? null;
+
   return (
-    <>
-      <section className="wg-card" aria-label={t("users.title")}>
+    <div className="wg-users-page">
+      <UsersKpiStrip users={data.users} subscriptions={data.subscriptions} />
+
+      <section className="wg-users-card" aria-label={t("users.title")}>
         <UsersHeaderBar
           shownCount={
             viewMode === "by-user"
@@ -594,6 +672,7 @@ function UsersPageBody({
             users={data.filteredUsers}
             subsByUserId={data.subsByUserId}
             expandedUserIds={expandedUserIds}
+            selectedSubscriptionId={selectedSubId}
             onToggleExpand={onToggleExpand}
             userHandlers={handlers.userHandlers}
             subHandlers={handlers.subHandlers}
@@ -601,6 +680,7 @@ function UsersPageBody({
         ) : (
           <AllSubscriptionsTable
             subscriptions={data.filteredSubscriptions}
+            selectedSubscriptionId={selectedSubId}
             handlers={handlers.subHandlers}
           />
         )}
@@ -633,6 +713,18 @@ function UsersPageBody({
         }}
         onSubmit={(e) => void forms.handleSubmitSub(e)}
       />
+      <ExtendSubscriptionModal
+        subscription={extendModal.extendTarget}
+        days={extendModal.extendDays}
+        saving={extendModal.extending}
+        modalError={extendModal.extendError}
+        onDaysChange={extendModal.setExtendDays}
+        onClose={() => {
+          extendModal.setExtendError(null);
+          extendModal.setExtendTarget(null);
+        }}
+        onSubmit={(e) => void extendModal.handleSubmitExtend(e)}
+      />
       <SubscriptionLinksModal
         subscription={linksModal.linksModalSub}
         subData={linksModal.linksData}
@@ -646,11 +738,13 @@ function UsersPageBody({
               : toast.warning(t("common.copyFailed"))
           )
         }
+        onExtend={(sub) => extendModal.openExtendModal(sub)}
+        onEdit={(sub) => handlers.subHandlers.onEditSub(sub)}
         onClose={() => {
           linksModal.setLinksModalSub(null);
           linksModal.setLinksData(null);
         }}
       />
-    </>
+    </div>
   );
 }

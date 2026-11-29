@@ -53,7 +53,13 @@ func (a *App) handleSyncerNodeStatus(_ context.Context, u clustersync.NodeStatus
 }
 
 func (a *App) handleCollectorCycle(ctx context.Context, ts int64, snapshots []metrics.NodeSnapshot, alertTransitions []metrics.AlertEvent) {
-	if a == nil || a.sseHub == nil || a.store == nil {
+	if a == nil {
+		return
+	}
+	if a.connectedIPs != nil {
+		a.connectedIPs.UpdateFromSnapshots(snapshots, ts)
+	}
+	if a.sseHub == nil || a.store == nil {
 		return
 	}
 	nodes, err := a.store.ListNodes(ctx, store.NodeFilter{})

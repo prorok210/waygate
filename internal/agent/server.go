@@ -371,7 +371,34 @@ func (s *Server) handleMetrics(w http.ResponseWriter, r *http.Request) {
 	}
 
 	snap := s.trafficTracker.Prepare(totals)
-	s.writeCommittedMetrics(w, r, sys, snap)
+	onlineIPs := s.collectUserOnlineIPs(r.Context(), totals)
+	s.writeCommittedMetrics(w, r, sys, snap, onlineIPs)
+}
+
+func (s *Server) collectUserOnlineIPs(ctx context.Context, totals []proto.UserTrafficDelta) []proto.UserOnlineIP {
+	querier, ok := s.grpcClient.(OnlineIPQuerier)
+	if !ok {
+		return nil
+	}
+	candidates := make([]string, 0, len(totals))
+	for _, item := range totals {
+		if item.Email != "" {
+			candidates = append(candidates, item.Email)
+		}
+	}
+	if s.syncer != nil {
+		for _, users := range s.syncer.Snapshot() {
+			for email := range users {
+				candidates = append(candidates, email)
+			}
+		}
+	}
+	onlineIPs, err := querier.QueryUserOnlineIPs(ctx, candidates)
+	if err != nil {
+		s.errorLog.Printf("metrics: xray QueryUserOnlineIPs failed: %s", SanitizeError(err))
+		return nil
+	}
+	return onlineIPs
 }
 
 func (s *Server) handleHostInfo(w http.ResponseWriter, r *http.Request) {
@@ -416,11 +443,18 @@ func (s *Server) syncMetricsInstanceLocked(ctx context.Context) {
 	s.lastMetricsInstance = curID
 }
 
-func (s *Server) writeCommittedMetrics(w http.ResponseWriter, r *http.Request, sys proto.SystemMetrics, snap TrafficDeltaSnapshot) {
+func (s *Server) writeCommittedMetrics(
+	w http.ResponseWriter,
+	r *http.Request,
+	sys proto.SystemMetrics,
+	snap TrafficDeltaSnapshot,
+	onlineIPs []proto.UserOnlineIP,
+) {
 	buf, merr := json.Marshal(proto.MetricsResponse{
-		Timestamp:   s.clock().UTC().Unix(),
-		System:      sys,
-		UserTraffic: snap.Deltas,
+		Timestamp:     s.clock().UTC().Unix(),
+		System:        sys,
+		UserTraffic:   snap.Deltas,
+		UserOnlineIPs: onlineIPs,
 	})
 	if merr != nil {
 		proto.WriteError(w, http.StatusInternalServerError, "internal_error", "failed to encode response")

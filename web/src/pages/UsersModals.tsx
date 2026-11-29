@@ -1,4 +1,5 @@
-import { useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { createPortal } from "react-dom";
 import type {
   ChainDTO,
   SubscriptionDTO,
@@ -8,17 +9,39 @@ import type {
   UserStatus,
   UserSubscriptionDTO
 } from "../api/types";
-import { AlertIcon, CopyIcon, ExternalLinkIcon } from "../components/Icons";
+import {
+  AlertIcon,
+  CloseIcon,
+  CopyIcon,
+  EditIcon,
+  ExternalLinkIcon
+} from "../components/Icons";
 import { Modal } from "../components/Modal";
+import {
+  handleModalKeyDown,
+  isModalFocusable,
+  isTopmostDialog,
+  MODAL_FOCUSABLE_SELECTOR
+} from "../components/modalHelpers";
 import { SafeQrImage } from "../components/SafeQrImage";
 import { Select } from "../components/Select";
 import { useI18n } from "../i18n";
-import { addDaysISO, toDatetimeLocalValue, toSafeHttpUrl } from "../utils/format";
-import type {
-  SubFormatKey,
-  SubscriptionFormState,
-  UserAccountFormState
+import {
+  addDaysISO,
+  formatBytes,
+  formatDateTime,
+  toDatetimeLocalValue,
+  toSafeHttpUrl
+} from "../utils/format";
+import {
+  buildClientDeepLinks,
+  statusBadgeClass,
+  usersLabel,
+  type SubFormatKey,
+  type SubscriptionFormState,
+  type UserAccountFormState
 } from "./usersHelpers";
+import { ConnectedIpBadge } from "./UsersSections";
 
 const EXPIRY_PRESETS = [
   { days: 7, key: "users.preset7d" as const },
@@ -621,32 +644,230 @@ export function SubscriptionFormModal({
   );
 }
 
-export function SubscriptionLinksModal({
+export function ExtendSubscriptionModal({
   subscription,
-  subData,
-  loading,
-  subTab,
-  onTabChange,
-  onCopy,
-  onClose
+  days,
+  saving,
+  modalError = null,
+  onDaysChange,
+  onClose,
+  onSubmit
 }: {
   subscription: SubscriptionDTO | null;
-  subData: UserSubscriptionDTO | null;
-  loading: boolean;
+  days: string;
+  saving: boolean;
+  modalError?: string | null;
+  onDaysChange: (nextDays: string) => void;
+  onClose: () => void;
+  onSubmit: (event: FormEvent) => void;
+}) {
+  const { t, lang } = useI18n();
+  const parsedDays = Number(days);
+  const validDays = Number.isInteger(parsedDays) && parsedDays > 0 && parsedDays <= 3650;
+  const previewExpiry =
+    subscription && validDays ? addDaysISO(subscription.expire_at, parsedDays) : null;
+
+  return (
+    <Modal
+      open={subscription !== null}
+      small
+      title={
+        subscription
+          ? `${usersLabel(lang, "extendModalTitle")}: ${subscription.name}`
+          : usersLabel(lang, "extendModalTitle")
+      }
+      onClose={onClose}
+    >
+      <form className="wg-form" onSubmit={onSubmit}>
+        {modalError ? (
+          <div className="wg-banner wg-banner-error" role="alert">
+            <span>{modalError}</span>
+          </div>
+        ) : null}
+
+        <div className="wg-field">
+          <label htmlFor="wg-extend-days">{usersLabel(lang, "extendDurationLabel")}</label>
+          <div className="wg-btn-group">
+            {EXPIRY_PRESETS.map((preset) => {
+              const active = parsedDays === preset.days;
+              return (
+                <button
+                  key={preset.days}
+                  type="button"
+                  className={`wg-btn wg-btn-sm ${active ? "is-active" : ""}`.trim()}
+                  aria-pressed={active}
+                  onClick={() => onDaysChange(String(preset.days))}
+                >
+                  {t(preset.key)}
+                </button>
+              );
+            })}
+          </div>
+          <input
+            id="wg-extend-days"
+            className="wg-input wg-mono"
+            type="number"
+            min={1}
+            max={3650}
+            step={1}
+            required
+            value={days}
+            onChange={(e) => onDaysChange(e.target.value)}
+          />
+        </div>
+
+        {subscription ? (
+          <div className="wg-users-extend-preview">
+            <div>
+              <div className="wg-users-drawer-stat-label">
+                {usersLabel(lang, "extendCurrentExpiry")}
+              </div>
+              <div className="wg-users-drawer-stat-val wg-mono">
+                {subscription.expire_at
+                  ? formatDateTime(subscription.expire_at)
+                  : t("users.noExpiry")}
+              </div>
+            </div>
+            <div>
+              <div className="wg-users-drawer-stat-label">
+                {usersLabel(lang, "extendNewExpiry")}
+              </div>
+              <div className="wg-users-drawer-stat-val wg-mono">
+                {previewExpiry ? formatDateTime(previewExpiry) : "—"}
+              </div>
+            </div>
+          </div>
+        ) : null}
+
+        <div className="wg-modal-footer">
+          <button type="button" className="wg-btn" onClick={onClose}>
+            {t("common.cancel")}
+          </button>
+          <button
+            type="submit"
+            className="wg-btn wg-btn-primary"
+            disabled={saving || !validDays}
+          >
+            {saving ? t("common.saving") : usersLabel(lang, "actionExtend")}
+          </button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
+function getDrawerFocusables(container: HTMLElement): HTMLElement[] {
+  return Array.from(container.querySelectorAll<HTMLElement>(MODAL_FOCUSABLE_SELECTOR)).filter(
+    isModalFocusable
+  );
+}
+
+function SubscriptionDrawerStats({ subscription }: { subscription: SubscriptionDTO }) {
+  const { t, lang } = useI18n();
+  return (
+    <div className="wg-users-drawer-stats">
+      <div className="wg-users-drawer-stat">
+        <span className="wg-users-drawer-stat-label">
+          {usersLabel(lang, "colConnectedIp")}
+        </span>
+        <div className="wg-users-drawer-stat-val">
+          <ConnectedIpBadge ip={subscription.connected_ip} />
+        </div>
+      </div>
+      <div className="wg-users-drawer-stat">
+        <span className="wg-users-drawer-stat-label">{t("users.colTraffic")}</span>
+        <span className="wg-users-drawer-stat-val wg-mono">
+          {formatBytes(subscription.traffic_used_bytes)} /{" "}
+          {subscription.traffic_limit_bytes > 0
+            ? formatBytes(subscription.traffic_limit_bytes)
+            : "∞"}
+        </span>
+      </div>
+      <div className="wg-users-drawer-stat">
+        <span className="wg-users-drawer-stat-label">{t("users.colExpires")}</span>
+        <span className="wg-users-drawer-stat-val wg-mono">
+          {subscription.expire_at
+            ? formatDateTime(subscription.expire_at)
+            : t("users.noExpiry")}
+        </span>
+      </div>
+      <div className="wg-users-drawer-stat">
+        <span className="wg-users-drawer-stat-label">{t("users.colChains")}</span>
+        <div className="wg-users-drawer-stat-val">
+          {subscription.chains.length === 0 ? (
+            <span className="wg-muted">{t("users.noChainsBound")}</span>
+          ) : (
+            <div className="wg-sub-chain-list">
+              {subscription.chains.map((chain) => (
+                <span key={chain.chain_id} className="wg-sub-chain-tag">
+                  {chain.chain_label || chain.chain_name}
+                </span>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function SubscriptionDrawerDeepLinks({
+  subUrl,
+  profileLabel
+}: {
+  subUrl: string;
+  profileLabel: string;
+}) {
+  const { lang } = useI18n();
+  const deepLinks = buildClientDeepLinks(subUrl, profileLabel);
+  const enabled = deepLinks.some((d) => d.href !== null);
+  return (
+    <div className="wg-users-drawer-section">
+      <span className="wg-users-drawer-section-label">
+        {usersLabel(lang, "drawerDeepLinksLabel")}
+      </span>
+      <div className="wg-users-deeplinks">
+        {deepLinks.map((link) =>
+          link.href ? (
+            <a key={link.id} className="wg-users-deeplink-btn" href={link.href}>
+              <span>{link.name}</span>
+              <span className="wg-users-deeplink-tag">{link.tag}</span>
+            </a>
+          ) : (
+            <span
+              key={link.id}
+              className="wg-users-deeplink-btn is-disabled"
+              aria-disabled="true"
+            >
+              <span>{link.name}</span>
+              <span className="wg-users-deeplink-tag">{link.tag}</span>
+            </span>
+          )
+        )}
+      </div>
+      {!enabled ? (
+        <span className="wg-field-hint">
+          {usersLabel(lang, "drawerDeepLinksDisabledHint")}
+        </span>
+      ) : null}
+    </div>
+  );
+}
+
+function SubscriptionDrawerFormats({
+  subData,
+  subTab,
+  onTabChange,
+  onCopy
+}: {
+  subData: UserSubscriptionDTO;
   subTab: SubFormatKey;
   onTabChange: (tab: SubFormatKey) => void;
   onCopy: (text: string, label: string) => void;
-  onClose: () => void;
 }) {
   const { t } = useI18n();
-  const activeFormatUrl = subData ? subData.formats[subTab] : "";
-  const isRelativeSubUrl = Boolean(subData?.sub_url.startsWith("/"));
-  const safeSubHref = toSafeHttpUrl(subData?.sub_url);
+  const activeFormatUrl = subData.formats[subTab];
   const safeFormatHref = toSafeHttpUrl(activeFormatUrl);
-  const titleName = subscription
-    ? `${subscription.username} · ${subscription.name}`
-    : t("users.colSubscriptions");
-
   const formatTabs: Array<{ key: SubFormatKey; label: string }> = [
     { key: "vless", label: t("users.subFormatVless") },
     { key: "singbox", label: t("users.subFormatSingbox") },
@@ -656,15 +877,132 @@ export function SubscriptionLinksModal({
   ];
 
   return (
-    <Modal
-      open={subscription !== null}
-      title={t("users.subModalTitle", { name: titleName })}
-      onClose={onClose}
-    >
+    <div className="wg-users-drawer-section">
+      <span className="wg-users-drawer-section-label">{t("users.subFormatsLabel")}</span>
+      <div
+        className="wg-segmented wg-segmented-wrap"
+        role="tablist"
+        aria-label={t("users.subFormatsLabel")}
+      >
+        {formatTabs.map((tab) => (
+          <button
+            key={tab.key}
+            type="button"
+            role="tab"
+            aria-selected={subTab === tab.key}
+            className={subTab === tab.key ? "is-active" : ""}
+            onClick={() => onTabChange(tab.key)}
+          >
+            {tab.label}
+          </button>
+        ))}
+      </div>
+      <div className="wg-users-drawer-url-row">
+        <input className="wg-input wg-mono" readOnly value={activeFormatUrl} />
+        <button
+          type="button"
+          className="wg-btn wg-btn-sm"
+          onClick={() => onCopy(activeFormatUrl, subTab.toUpperCase())}
+        >
+          <CopyIcon size={14} />
+          {t("common.copy")}
+        </button>
+        {safeFormatHref ? (
+          <a
+            className="wg-btn wg-btn-sm"
+            href={safeFormatHref}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            <ExternalLinkIcon size={14} />
+            {t("common.open")}
+          </a>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
+function useDrawerDialogAccessibility(open: boolean, onClose: () => void) {
+  const drawerRef = useRef<HTMLDivElement | null>(null);
+  const onCloseRef = useRef(onClose);
+
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  }, [onClose]);
+
+  useEffect(() => {
+    if (!open || typeof window === "undefined") {
+      return;
+    }
+    const previousActive =
+      typeof document !== "undefined" ? (document.activeElement as HTMLElement | null) : null;
+    if (
+      drawerRef.current &&
+      typeof document !== "undefined" &&
+      !drawerRef.current.contains(document.activeElement)
+    ) {
+      drawerRef.current.focus();
+    }
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (!drawerRef.current || typeof document === "undefined") {
+        return;
+      }
+      const topmost = isTopmostDialog(
+        document.querySelectorAll('[role="dialog"]'),
+        drawerRef.current
+      );
+      const active = document.activeElement as HTMLElement | null;
+      handleModalKeyDown({
+        event,
+        dialog: drawerRef.current,
+        topmost,
+        getFocusables: () => (drawerRef.current ? getDrawerFocusables(drawerRef.current) : []),
+        activeElement: active,
+        dialogContainsActive: Boolean(active && drawerRef.current.contains(active)),
+        onClose: () => onCloseRef.current(),
+        focusTarget: (target) => target.focus()
+      });
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      previousActive?.focus?.();
+    };
+  }, [open]);
+
+  return { drawerRef, onCloseRef };
+}
+
+function SubscriptionDrawerBody({
+  subscription,
+  subData,
+  loading,
+  subTab,
+  titleName,
+  onTabChange,
+  onCopy
+}: {
+  subscription: SubscriptionDTO;
+  subData: UserSubscriptionDTO | null;
+  loading: boolean;
+  subTab: SubFormatKey;
+  titleName: string;
+  onTabChange: (tab: SubFormatKey) => void;
+  onCopy: (text: string, label: string) => void;
+}) {
+  const { t, lang } = useI18n();
+  const isRelativeSubUrl = Boolean(subData?.sub_url.startsWith("/"));
+  const safeSubHref = toSafeHttpUrl(subData?.sub_url);
+
+  return (
+    <div className="wg-users-drawer-body">
+      <SubscriptionDrawerStats subscription={subscription} />
+
       {loading ? (
         <div className="wg-empty">{t("common.loading")}</div>
       ) : subData ? (
-        <div className="wg-form">
+        <>
           {isRelativeSubUrl ? (
             <div className="wg-banner wg-banner-warn" role="status">
               <div className="wg-banner-content">
@@ -673,9 +1011,20 @@ export function SubscriptionLinksModal({
               </div>
             </div>
           ) : null}
-          <div className="wg-field">
-            <label>{t("users.subLinkLabel")}</label>
-            <div className="wg-btn-group">
+
+          <div className="wg-users-drawer-qr-card">
+            <div className="wg-users-drawer-qr-frame">
+              <SafeQrImage
+                qrSvg={subData.qr_svg}
+                alt={t("users.subQrAlt", { name: titleName })}
+              />
+            </div>
+            <p className="wg-users-drawer-qr-hint">{usersLabel(lang, "drawerQrHint")}</p>
+          </div>
+
+          <div className="wg-users-drawer-section">
+            <span className="wg-users-drawer-section-label">{t("users.subLinkLabel")}</span>
+            <div className="wg-users-drawer-url-row">
               <input className="wg-input wg-mono" readOnly value={subData.sub_url} />
               <button
                 type="button"
@@ -683,9 +1032,11 @@ export function SubscriptionLinksModal({
                 onClick={() => onCopy(subData.sub_url, t("users.subLinkLabel"))}
               >
                 <CopyIcon size={14} />
-                {t("common.copy")}
+                {t("users.actionCopyUrl")}
               </button>
-              {safeSubHref ? (
+            </div>
+            {safeSubHref ? (
+              <div>
                 <a
                   className="wg-btn wg-btn-sm"
                   href={safeSubHref}
@@ -693,61 +1044,146 @@ export function SubscriptionLinksModal({
                   rel="noopener noreferrer"
                 >
                   <ExternalLinkIcon size={14} />
-                  {t("common.open")}
+                  {usersLabel(lang, "drawerOpenSubPage")}
                 </a>
-              ) : null}
-            </div>
+              </div>
+            ) : null}
           </div>
 
-          <SafeQrImage qrSvg={subData.qr_svg} alt={t("users.subQrAlt", { name: titleName })} />
+          <SubscriptionDrawerDeepLinks subUrl={subData.sub_url} profileLabel={titleName} />
 
-          <div className="wg-field">
-            <label>{t("users.subFormatsLabel")}</label>
-            <div
-              className="wg-segmented wg-segmented-wrap"
-              role="tablist"
-              aria-label={t("users.subFormatsLabel")}
-            >
-              {formatTabs.map((tab) => (
-                <button
-                  key={tab.key}
-                  type="button"
-                  role="tab"
-                  aria-selected={subTab === tab.key}
-                  className={subTab === tab.key ? "is-active" : ""}
-                  onClick={() => onTabChange(tab.key)}
-                >
-                  {tab.label}
-                </button>
-              ))}
-            </div>
-            <div className="wg-btn-group" style={{ marginTop: 8 }}>
-              <input className="wg-input wg-mono" readOnly value={activeFormatUrl} />
-              <button
-                type="button"
-                className="wg-btn wg-btn-sm"
-                onClick={() => onCopy(activeFormatUrl, subTab.toUpperCase())}
-              >
-                <CopyIcon size={14} />
-                {t("common.copy")}
-              </button>
-              {safeFormatHref ? (
-                <a
-                  className="wg-btn wg-btn-sm"
-                  href={safeFormatHref}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                >
-                  <ExternalLinkIcon size={14} />
-                  {t("common.open")}
-                </a>
-              ) : null}
-            </div>
-          </div>
-        </div>
+          <SubscriptionDrawerFormats
+            subData={subData}
+            subTab={subTab}
+            onTabChange={onTabChange}
+            onCopy={onCopy}
+          />
+        </>
       ) : (
         <div className="wg-empty">{t("users.subNoData")}</div>
       )}
-    </Modal>
+    </div>
   );
+}
+
+export function SubscriptionLinksModal({
+  subscription,
+  subData,
+  loading,
+  subTab,
+  onTabChange,
+  onCopy,
+  onExtend,
+  onEdit,
+  onClose
+}: {
+  subscription: SubscriptionDTO | null;
+  subData: UserSubscriptionDTO | null;
+  loading: boolean;
+  subTab: SubFormatKey;
+  onTabChange: (tab: SubFormatKey) => void;
+  onCopy: (text: string, label: string) => void;
+  onExtend?: (sub: SubscriptionDTO) => void;
+  onEdit?: (sub: SubscriptionDTO) => void;
+  onClose: () => void;
+}) {
+  const { t, lang } = useI18n();
+  const { drawerRef, onCloseRef } = useDrawerDialogAccessibility(
+    subscription !== null,
+    onClose
+  );
+
+  if (!subscription) {
+    return null;
+  }
+
+  const titleName = `${subscription.username} · ${subscription.name}`;
+  const drawerTitle = t("users.subModalTitle", { name: titleName });
+
+  const drawerContent = (
+    <div
+      className="wg-users-drawer-backdrop"
+      role="dialog"
+      aria-modal="true"
+      aria-label={drawerTitle}
+      onClick={(event) => {
+        if (event.target === event.currentTarget) {
+          onCloseRef.current();
+        }
+      }}
+    >
+      <div ref={drawerRef} tabIndex={-1} className="wg-modal wg-users-drawer">
+        <div className="wg-users-drawer-header">
+          <div className="wg-users-drawer-title-group">
+            <div className="wg-users-drawer-title-row">
+              <h2 className="wg-users-drawer-title">{drawerTitle}</h2>
+              <span
+                className={`wg-badge wg-users-status-pill ${statusBadgeClass(subscription.status)}`}
+              >
+                <span className="wg-users-status-dot" aria-hidden="true" />
+                {t(`users.status_${subscription.status}`)}
+              </span>
+            </div>
+            <span className="wg-users-drawer-sub">
+              {usersLabel(lang, "drawerXrayEmail")}: {subscription.xray_email}
+            </span>
+          </div>
+          <button
+            type="button"
+            className="wg-btn wg-btn-icon wg-btn-ghost"
+            onClick={() => onCloseRef.current()}
+            aria-label={t("common.close")}
+          >
+            <CloseIcon size={16} />
+          </button>
+        </div>
+
+        <SubscriptionDrawerBody
+          subscription={subscription}
+          subData={subData}
+          loading={loading}
+          subTab={subTab}
+          titleName={titleName}
+          onTabChange={onTabChange}
+          onCopy={onCopy}
+        />
+
+        <div className="wg-users-drawer-footer">
+          <div className="wg-btn-group">
+            {onExtend ? (
+              <button
+                type="button"
+                className="wg-btn wg-btn-sm"
+                onClick={() => onExtend(subscription)}
+              >
+                {usersLabel(lang, "actionExtend")}
+              </button>
+            ) : null}
+            {onEdit ? (
+              <button
+                type="button"
+                className="wg-btn wg-btn-sm"
+                onClick={() => onEdit(subscription)}
+              >
+                <EditIcon size={13} />
+                {t("users.actionEdit")}
+              </button>
+            ) : null}
+          </div>
+          <button
+            type="button"
+            className="wg-btn wg-btn-sm"
+            onClick={() => onCloseRef.current()}
+          >
+            {t("common.close")}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+
+  if (typeof document !== "undefined" && document.body) {
+    return createPortal(drawerContent, document.body);
+  }
+  return drawerContent;
 }

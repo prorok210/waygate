@@ -730,9 +730,13 @@ func (s *Server) hydrateSubscriptionDTOs(ctx context.Context, subs []store.Subsc
 	for _, b := range allBindings {
 		bindingsBySub[b.SubscriptionID] = append(bindingsBySub[b.SubscriptionID], b)
 	}
+	onlineByEmail := s.snapshotConnectedIPs()
 
 	for _, subRec := range subs {
 		dto := subscriptionToDTO(subRec, s.subPreviewer)
+		if len(onlineByEmail) > 0 {
+			dto.ConnectedIP = onlineByEmail[subRec.XrayEmail]
+		}
 		for _, b := range bindingsBySub[subRec.ID] {
 			c := chainByID[b.ChainID]
 			dto.ChainIDs = append(dto.ChainIDs, b.ChainID)

@@ -188,6 +188,12 @@ type ProviderResolver interface {
 	ResolveProvider(ctx context.Context, p store.Provider) (ipmgmt.Provider, error)
 }
 
+// ConnectedIPProvider supplies the latest active client IP observed per subscription xray_email.
+type ConnectedIPProvider interface {
+	ConnectedIPByEmail(xrayEmail string) string
+	SnapshotConnectedIPs() map[string]string
+}
+
 // Config configures the Admin/UI HTTP Server.
 type Config struct {
 	Store            *store.Store
@@ -240,6 +246,10 @@ type Config struct {
 	// SSEHub is an optional Server-Sent Events hub used by GET /api/v1/events/stream.
 	// When nil, a default SSEHub is constructed automatically.
 	SSEHub *SSEHub
+
+	// ConnectedIPs is an optional live online-IP lookup provider populated by metrics polling.
+	// When nil, connected_ip is cleanly omitted on UserDTO and SubscriptionDTO responses.
+	ConnectedIPs ConnectedIPProvider
 
 	Now func() time.Time
 }

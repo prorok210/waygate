@@ -188,6 +188,7 @@ type App struct {
 	providerResolver   *ipProviderResolverAdapter
 	providerHTTPClient *http.Client
 	sseHub             *server.SSEHub
+	connectedIPs       *server.ConnectedIPTracker
 	adminSrv           *server.Server
 
 	adminServer *http.Server
@@ -234,6 +235,7 @@ func NewApp(cfg *config.Config, opts ...AppOption) (*App, error) {
 		logger:                 defaults.logger,
 		clock:                  defaults.clock,
 		sseHub:                 server.NewSSEHub(server.SSEHubConfig{Now: defaults.clock}),
+		connectedIPs:           server.NewConnectedIPTracker(),
 		reconcileMu:            &sync.Mutex{},
 		nodeStatusState:        make(map[int64]trackedNodeStatus),
 		preAdminLn:             o.adminLn,
@@ -707,6 +709,7 @@ func (a *App) buildAdminServerConfig(subPrefix string, webFS fs.FS, webEmbedded 
 		ResolveIPs:         resolveIPs,
 		ResetMonitorTarget: a.ipMonitor.ResetTarget,
 		SSEHub:             a.sseHub,
+		ConnectedIPs:       a.connectedIPs,
 		Now:                a.clock,
 	}
 }
