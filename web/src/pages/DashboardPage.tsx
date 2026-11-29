@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import "../styles-ops.css";
 import type { WaygateApiClient } from "../api/client";
 import type {
   AlertEventDTO,
@@ -54,6 +55,7 @@ interface DashboardPageProps {
   initialGeneralSettings?: GeneralSettingsDTO | null;
   onAlertCountChange?: (count: number) => void;
   onNavigate?: Partial<DashboardNavigateActions>;
+  hideLivePill?: boolean;
 }
 
 interface OverviewLatestRef {
@@ -544,7 +546,7 @@ export function DashboardPage(props: DashboardPageProps) {
     Math.max(data.lastUpdatedAt ?? 0, eventStream.lastEventAt ?? 0) || null;
 
   return (
-    <>
+    <div className="wg-ops-stack">
       {data.generalSettings?.sub_base_url_placeholder &&
       data.generalSettings.sub_base_url.trim() !== "" ? (
         <PlaceholderUrlBanner onOpenGeneralSettings={() => nav?.toSettingsGeneral?.()} />
@@ -558,28 +560,30 @@ export function DashboardPage(props: DashboardPageProps) {
         onOpenAlerts={() => nav?.toAlerts?.()}
       />
 
-      <CompactNodesGrid
-        nodes={nodes}
-        loading={data.loading}
-        liveEnabled={eventStream.liveEnabled}
-        streamStatus={eventStream.status}
-        lastUpdatedAt={effectiveLastUpdatedAt}
-        onToggleLive={eventStream.toggleLive}
-        onRefresh={() => void data.loadOverview()}
-        onOpenNodes={() => nav?.toNodes?.()}
-      />
+      <div className="wg-ops-telemetry-split">
+        <SummaryTrafficCard
+          nodes={nodes}
+          selectedNodeId={data.selectedNodeId}
+          range={data.range}
+          loading={data.loading || data.seriesLoading}
+          timeseries={typeof data.selectedNodeId === "number" ? data.timeseries : null}
+          clusterTimeseries={data.selectedNodeId === "all" ? data.clusterTimeseries : null}
+          onSelectNode={data.setSelectedNodeId}
+          onSelectRange={data.setRange}
+          onOpenMonitoring={() => nav?.toMonitoring?.()}
+        />
 
-      <SummaryTrafficCard
-        nodes={nodes}
-        selectedNodeId={data.selectedNodeId}
-        range={data.range}
-        loading={data.loading || data.seriesLoading}
-        timeseries={typeof data.selectedNodeId === "number" ? data.timeseries : null}
-        clusterTimeseries={data.selectedNodeId === "all" ? data.clusterTimeseries : null}
-        onSelectNode={data.setSelectedNodeId}
-        onSelectRange={data.setRange}
-        onOpenMonitoring={() => nav?.toMonitoring?.()}
-      />
+        <CompactNodesGrid
+          nodes={nodes}
+          loading={data.loading}
+          liveEnabled={eventStream.liveEnabled}
+          streamStatus={eventStream.status}
+          lastUpdatedAt={effectiveLastUpdatedAt}
+          onToggleLive={props.hideLivePill ? undefined : eventStream.toggleLive}
+          onRefresh={() => void data.loadOverview()}
+          onOpenNodes={() => nav?.toNodes?.()}
+        />
+      </div>
 
       <DashboardAlertsAndAudit
         events={data.events}
@@ -587,6 +591,6 @@ export function DashboardPage(props: DashboardPageProps) {
         onOpenAlerts={() => nav?.toAlerts?.()}
         onOpenAudit={() => nav?.toAudit?.()}
       />
-    </>
+    </div>
   );
 }

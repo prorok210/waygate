@@ -1,12 +1,13 @@
 import type { FormEvent } from "react";
 import type { GatewayDTO, NodeDTO, ProbeResultDTO } from "../api/types";
-import { PlusIcon, RefreshIcon } from "../components/Icons";
+import { DropdownMenu, type DropdownMenuItem } from "../components/DropdownMenu";
+import { CopyIcon, EditIcon, PlusIcon, RefreshIcon, SearchIcon } from "../components/Icons";
 import { InlineActivityBadge } from "../components/InlineActivity";
 import { Modal } from "../components/Modal";
 import { Select, type SelectOption } from "../components/Select";
 import { useI18n } from "../i18n";
 import { formatDateTime, formatRtt } from "../utils/format";
-import type { GatewayFormState } from "./gatewaysHelpers";
+import { formatGatewayEndpoint, type GatewayFormState } from "./gatewaysHelpers";
 
 function GatewayProbeCell({
   gateway,
@@ -27,25 +28,30 @@ function GatewayProbeCell({
   const probeErr = liveProbe ? liveProbe.error : gateway.last_probe_error;
 
   if (probeOk === null) {
-    return <span className="wg-badge">{t("gateways.probeUntested")}</span>;
+    return <span className="wg-ops-pill">{t("gateways.probeUntested")}</span>;
   }
   if (probeOk) {
     return (
       <div>
-        <span className="wg-badge wg-badge-ok">
+        <span className="wg-ops-pill wg-ops-pill-healthy wg-mono wg-tabular">
+          <span className="wg-ops-pill-dot" aria-hidden="true" />
           {t("gateways.probeOk", { rtt: formatRtt(probeRtt) })}
         </span>
-        <div className="wg-mono wg-muted" style={{ marginTop: 3 }}>
-          {probeIp || "—"}
+        <div className="wg-ops-gw-exit-ip">
+          <span className="wg-muted">{t("gateways.exitLabel")}</span>
+          <span className="wg-mono">{probeIp || "—"}</span>
         </div>
       </div>
     );
   }
   return (
     <div>
-      <span className="wg-badge wg-badge-danger">{t("gateways.probeFail")}</span>
+      <span className="wg-ops-pill wg-ops-pill-danger">
+        <span className="wg-ops-pill-dot" aria-hidden="true" />
+        {t("gateways.probeFail")}
+      </span>
       {probeErr ? (
-        <div className="wg-muted" style={{ marginTop: 3 }}>
+        <div className="wg-small wg-muted" style={{ marginTop: 3 }}>
           {probeErr}
         </div>
       ) : null}
@@ -58,6 +64,7 @@ function GatewayRow({
   liveProbe,
   busyKey,
   onProbe,
+  onCopyEndpoint,
   onEdit,
   onDelete
 }: {
@@ -65,26 +72,61 @@ function GatewayRow({
   liveProbe?: ProbeResultDTO;
   busyKey: string | null;
   onProbe: (gw: GatewayDTO) => void;
+  onCopyEndpoint: (gw: GatewayDTO) => void;
   onEdit: (gw: GatewayDTO) => void;
   onDelete: (gw: GatewayDTO) => void;
 }) {
   const { t } = useI18n();
   const isProbing = busyKey === `probe-${gw.id}`;
+  const endpoint = formatGatewayEndpoint(gw);
+
+  const menuItems: DropdownMenuItem[] = [
+    ...(endpoint !== "—"
+      ? [
+          {
+            id: "copy-endpoint",
+            label: t("gateways.copyEndpoint"),
+            icon: <CopyIcon size={14} />,
+            onSelect: () => onCopyEndpoint(gw)
+          }
+        ]
+      : []),
+    {
+      id: "probe",
+      label: t("gateways.probeButton"),
+      icon: <RefreshIcon size={14} />,
+      disabled: isProbing,
+      onSelect: () => onProbe(gw)
+    },
+    {
+      id: "edit",
+      label: t("common.edit"),
+      icon: <EditIcon size={14} />,
+      onSelect: () => onEdit(gw)
+    },
+    {
+      id: "delete",
+      label: t("common.delete"),
+      danger: true,
+      dividerBefore: true,
+      disabled: busyKey === `del-${gw.id}`,
+      onSelect: () => onDelete(gw)
+    }
+  ];
+
   return (
     <tr className={isProbing ? "is-row-active" : undefined}>
       <td>
         <div className="wg-kv">
-          <strong>{gw.name}</strong>
-          <span className="wg-badge wg-badge-info">{gw.protocol}</span>
+          <strong className="wg-mono">{gw.name}</strong>
+          <span className="wg-ops-pill wg-ops-pill-purple wg-mono">{gw.protocol}</span>
         </div>
-        <div className="wg-small wg-muted">
-          #{gw.id} · {formatDateTime(gw.created_at)}
+        <div className="wg-small wg-muted wg-tabular">
+          <span className="wg-mono">#{gw.id}</span> · {formatDateTime(gw.created_at)}
         </div>
       </td>
       <td className="wg-small wg-mono">
-        {gw.summary?.host
-          ? `${String(gw.summary.host)}:${String(gw.summary.port ?? "")}`
-          : "—"}
+        <div className="wg-ops-gw-endpoint">{endpoint}</div>
         {gw.summary?.transport || gw.summary?.security ? (
           <div className="wg-muted">
             {String(gw.summary.transport ?? "")}{" "}
@@ -95,18 +137,16 @@ function GatewayRow({
       <td className="wg-small">
         <GatewayProbeCell gateway={gw} liveProbe={liveProbe} probing={isProbing} />
       </td>
-      <td>
-        <div className="wg-btn-group">
+      <td className="wg-col-actions">
+        <div className="wg-row-actions">
           <button
             type="button"
             className="wg-btn wg-btn-sm"
             aria-label={`${t("gateways.probeButton")} (${gw.name})`}
-            disabled={busyKey === `probe-${gw.id}`}
+            disabled={isProbing}
             onClick={() => onProbe(gw)}
           >
-            {busyKey === `probe-${gw.id}`
-              ? t("gateways.probingButton")
-              : t("gateways.probeButton")}
+            {isProbing ? t("gateways.probingButton") : t("gateways.probeButton")}
           </button>
           <button
             type="button"
@@ -116,47 +156,38 @@ function GatewayRow({
           >
             {t("common.edit")}
           </button>
-          <button
-            type="button"
-            className="wg-btn wg-btn-danger wg-btn-sm"
-            aria-label={`${t("common.delete")} (${gw.name})`}
-            disabled={busyKey === `del-${gw.id}`}
-            onClick={() => onDelete(gw)}
-          >
-            {t("common.delete")}
-          </button>
+          <DropdownMenu
+            ariaLabel={`${t("common.moreActions")} (${gw.name})`}
+            items={menuItems}
+          />
         </div>
       </td>
     </tr>
   );
 }
 
-export function GatewaysTableSection({
-  gateways,
+function GatewaysToolbar({
   nodes,
+  searchQuery,
   probeNodeId,
-  probeMap,
   loading,
-  busyKey,
+  probingAll,
+  visibleCount,
+  onSearchChange,
   onProbeNodeChange,
-  onRefresh,
-  onCreate,
-  onProbe,
-  onEdit,
-  onDelete
+  onProbeAll,
+  onRefresh
 }: {
-  gateways: GatewayDTO[];
   nodes: NodeDTO[];
+  searchQuery: string;
   probeNodeId: string;
-  probeMap: Record<number, ProbeResultDTO>;
   loading: boolean;
-  busyKey: string | null;
+  probingAll: boolean;
+  visibleCount: number;
+  onSearchChange: (val: string) => void;
   onProbeNodeChange: (val: string) => void;
+  onProbeAll: () => void;
   onRefresh: () => void;
-  onCreate: () => void;
-  onProbe: (gw: GatewayDTO) => void;
-  onEdit: (gw: GatewayDTO) => void;
-  onDelete: (gw: GatewayDTO) => void;
 }) {
   const { t } = useI18n();
   const probeNodeOptions: SelectOption[] = [
@@ -167,15 +198,28 @@ export function GatewaysTableSection({
       badge: n.enabled ? undefined : t("common.disabled")
     }))
   ];
+  const searchPlaceholder = t("gateways.searchPlaceholder");
+  const probeViaLabel = t("gateways.probeVia");
+  const probeAllLabel = t("gateways.probeAll");
 
   return (
-    <section className="wg-card" aria-label={t("gateways.title")}>
-      <div className="wg-card-header">
-        <div>
-          <h2 className="wg-card-title">{t("gateways.title")}</h2>
-          <p className="wg-card-subtitle">{t("gateways.subtitle")}</p>
+    <div className="wg-ops-toolbar">
+      <div className="wg-ops-toolbar-left">
+        <div className="wg-ops-search-wrap">
+          <span className="wg-ops-search-icon" aria-hidden="true">
+            <SearchIcon size={14} />
+          </span>
+          <input
+            type="search"
+            aria-label={t("common.search")}
+            className="wg-input wg-ops-search-input"
+            value={searchQuery}
+            placeholder={searchPlaceholder}
+            onChange={(e) => onSearchChange(e.target.value)}
+          />
         </div>
-        <div className="wg-btn-group">
+        <div className="wg-ops-probe-via">
+          <span className="wg-ops-probe-via-label">{probeViaLabel}</span>
           <Select
             id="wg-gw-probe-node"
             ariaLabel={t("gateways.probeNodeLabel")}
@@ -184,29 +228,111 @@ export function GatewaysTableSection({
             options={probeNodeOptions}
             onChange={onProbeNodeChange}
           />
-          <button
-            type="button"
-            className="wg-btn wg-btn-sm"
-            disabled={loading}
-            onClick={onRefresh}
-          >
-            <RefreshIcon size={14} />
-            {t("common.refresh")}
-          </button>
-          <button
-            id="wg-gw-add-btn"
-            type="button"
-            className="wg-btn wg-btn-primary wg-btn-sm"
-            onClick={onCreate}
-          >
-            <PlusIcon size={14} />
-            {t("gateways.addGateway")}
-          </button>
         </div>
       </div>
+      <div className="wg-ops-toolbar-right">
+        <button
+          type="button"
+          className="wg-btn wg-btn-sm"
+          disabled={loading || probingAll || visibleCount === 0}
+          onClick={onProbeAll}
+        >
+          {probingAll ? t("gateways.probingButton") : probeAllLabel}
+        </button>
+        <button
+          type="button"
+          className="wg-btn wg-btn-sm"
+          disabled={loading || probingAll}
+          onClick={onRefresh}
+        >
+          <RefreshIcon size={14} />
+          {t("common.refresh")}
+        </button>
+      </div>
+    </div>
+  );
+}
 
-      {gateways.length === 0 ? (
+export function GatewaysTableSection({
+  gateways,
+  totalCount,
+  nodes,
+  searchQuery,
+  probeNodeId,
+  probeMap,
+  loading,
+  probingAll,
+  busyKey,
+  onSearchChange,
+  onProbeNodeChange,
+  onProbeAll,
+  onRefresh,
+  onCreate,
+  onProbe,
+  onCopyEndpoint,
+  onEdit,
+  onDelete
+}: {
+  gateways: GatewayDTO[];
+  totalCount: number;
+  nodes: NodeDTO[];
+  searchQuery: string;
+  probeNodeId: string;
+  probeMap: Record<number, ProbeResultDTO>;
+  loading: boolean;
+  probingAll: boolean;
+  busyKey: string | null;
+  onSearchChange: (val: string) => void;
+  onProbeNodeChange: (val: string) => void;
+  onProbeAll: () => void;
+  onRefresh: () => void;
+  onCreate: () => void;
+  onProbe: (gw: GatewayDTO) => void;
+  onCopyEndpoint: (gw: GatewayDTO) => void;
+  onEdit: (gw: GatewayDTO) => void;
+  onDelete: (gw: GatewayDTO) => void;
+}) {
+  const { t } = useI18n();
+  const noMatchesLabel = t("gateways.noMatches");
+
+  return (
+    <section className="wg-card wg-ops-card" aria-label={t("gateways.title")}>
+      <div className="wg-ops-card-header">
+        <div className="wg-ops-card-head-main">
+          <div className="wg-ops-card-title-row">
+            <h2 className="wg-card-title">{t("gateways.title")}</h2>
+            <span className="wg-ops-count-pill">{totalCount}</span>
+          </div>
+          <p className="wg-card-subtitle">{t("gateways.subtitle")}</p>
+        </div>
+        <button
+          id="wg-gw-add-btn"
+          type="button"
+          className="wg-btn wg-btn-primary wg-btn-sm"
+          onClick={onCreate}
+        >
+          <PlusIcon size={14} />
+          {t("gateways.addGateway")}
+        </button>
+      </div>
+
+      <GatewaysToolbar
+        nodes={nodes}
+        searchQuery={searchQuery}
+        probeNodeId={probeNodeId}
+        loading={loading}
+        probingAll={probingAll}
+        visibleCount={gateways.length}
+        onSearchChange={onSearchChange}
+        onProbeNodeChange={onProbeNodeChange}
+        onProbeAll={onProbeAll}
+        onRefresh={onRefresh}
+      />
+
+      {totalCount === 0 ? (
         <div className="wg-empty">{t("gateways.noGateways")}</div>
+      ) : gateways.length === 0 ? (
+        <div className="wg-empty">{noMatchesLabel}</div>
       ) : (
         <div className="wg-table-wrap">
           <table className="wg-table">
@@ -215,7 +341,7 @@ export function GatewaysTableSection({
                 <th>{t("gateways.colGateway")}</th>
                 <th>{t("gateways.colEndpoint")}</th>
                 <th>{t("gateways.colProbe")}</th>
-                <th>{t("gateways.colActions")}</th>
+                <th className="wg-col-actions-head">{t("gateways.colActions")}</th>
               </tr>
             </thead>
             <tbody>
@@ -226,6 +352,7 @@ export function GatewaysTableSection({
                   liveProbe={probeMap[gw.id]}
                   busyKey={busyKey}
                   onProbe={onProbe}
+                  onCopyEndpoint={onCopyEndpoint}
                   onEdit={onEdit}
                   onDelete={onDelete}
                 />

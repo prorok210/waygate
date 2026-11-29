@@ -136,6 +136,7 @@ func assembleConfig(inbounds []InboundConfig, outbounds []json.RawMessage, rules
 				"0": {
 					StatsUserUplink:   true,
 					StatsUserDownlink: true,
+					StatsUserOnline:   true,
 				},
 			},
 			System: SystemPolicy{

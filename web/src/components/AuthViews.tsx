@@ -38,7 +38,7 @@ function LoginCredentialsForm(props: {
 }) {
   const { t } = useI18n();
   return (
-    <form className="wg-form" onSubmit={props.onSubmit}>
+    <form className="wg-form wg-auth-form" onSubmit={props.onSubmit}>
       <div className="wg-field">
         <label htmlFor="wg-login-username">{t("auth.usernameLabel")}</label>
         <input
@@ -70,7 +70,7 @@ function LoginCredentialsForm(props: {
         className="wg-btn wg-btn-primary wg-btn-block"
         disabled={props.submitting}
       >
-        <LockIcon size={16} />
+        <LockIcon size={15} />
         {props.submitting ? t("auth.signingIn") : t("auth.signIn")}
       </button>
     </form>
@@ -86,26 +86,35 @@ function TotpChallengeForm(props: {
 }) {
   const { t } = useI18n();
   return (
-    <form className="wg-form" onSubmit={props.onSubmit}>
+    <form className="wg-form wg-auth-form" onSubmit={props.onSubmit}>
       <div className="wg-field">
         <label htmlFor="wg-login-totp">{t("auth.totpLabel")}</label>
         <input
           id="wg-login-totp"
-          className="wg-input wg-mono"
+          className="wg-input wg-mono wg-totp-input"
           type="text"
           inputMode="text"
           autoComplete="one-time-code"
+          spellCheck={false}
           required
           value={props.totpCode}
           onChange={(e) => props.onTotpCodeChange(e.target.value)}
           placeholder={t("auth.totpPlaceholder")}
         />
       </div>
-      <div className="wg-btn-group">
-        <button type="submit" className="wg-btn wg-btn-primary" disabled={props.submitting}>
+      <div className="wg-auth-totp-actions">
+        <button
+          type="submit"
+          className="wg-btn wg-btn-primary wg-btn-block"
+          disabled={props.submitting}
+        >
           {props.submitting ? t("auth.verifying") : t("auth.verifyTotp")}
         </button>
-        <button type="button" className="wg-btn" onClick={props.onBack}>
+        <button
+          type="button"
+          className="wg-btn wg-btn-ghost wg-btn-block"
+          onClick={props.onBack}
+        >
           {t("auth.back")}
         </button>
       </div>
@@ -531,10 +540,17 @@ export function SecuritySettingsPanel({
   return (
     <div className="wg-form">
       <div className="wg-nested-panel wg-security-account-bar">
-        <span>
-          {t("settings.security.accountLabel")}: <strong>{admin.username}</strong>
+        <span className="wg-kv">
+          <span className="wg-admin-avatar" aria-hidden="true">
+            {(admin.username.trim().slice(0, 1) || "A").toUpperCase()}
+          </span>
+          <span>
+            {t("settings.security.accountLabel")}: <strong>{admin.username}</strong>
+          </span>
         </span>
-        <span className={`wg-badge ${admin.totp_enabled ? "wg-badge-ok" : "wg-badge-warn"}`}>
+        <span
+          className={`wg-badge wg-badge-dot ${admin.totp_enabled ? "wg-badge-ok" : "wg-badge-warn"}`}
+        >
           {admin.totp_enabled
             ? t("settings.security.twoFaEnabled")
             : t("settings.security.twoFaDisabled")}

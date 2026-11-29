@@ -23,10 +23,10 @@ export function SettingsBackupTab({ api }: { api: WaygateApiClient }) {
   }
 
   return (
-    <div className="wg-form">
-      <section className="wg-card" aria-label={t("settings.backup.title")}>
-        <div className="wg-card-header" style={{ marginBottom: 0 }}>
-          <div>
+    <div className="wg-ops-stack">
+      <section className="wg-card wg-ops-card" aria-label={t("settings.backup.title")}>
+        <div className="wg-ops-card-header" style={{ marginBottom: 0 }}>
+          <div className="wg-ops-card-head-main">
             <h3 className="wg-card-title">{t("settings.backup.title")}</h3>
             <p className="wg-card-subtitle">{t("settings.backup.subtitle")}</p>
           </div>
@@ -41,6 +41,17 @@ export function SettingsBackupTab({ api }: { api: WaygateApiClient }) {
               ? t("settings.backup.preparingBackup")
               : t("settings.backup.downloadBackup")}
           </button>
+        </div>
+
+        <div className="wg-ops-backup-meta">
+          <span className="wg-ops-pill wg-ops-pill-healthy">
+            <span className="wg-ops-pill-dot" aria-hidden="true" />
+            SQLite WAL
+          </span>
+          <span className="wg-ops-pill wg-mono">
+            {t("settings.backup.consistentSnapshot")}
+          </span>
+          <span className="wg-ops-pill">{t("settings.backup.zeroDowntime")}</span>
         </div>
       </section>
     </div>

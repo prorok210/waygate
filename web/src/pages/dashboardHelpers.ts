@@ -8,8 +8,111 @@ import type {
   TimeseriesPointDTO,
   TimeseriesRange
 } from "../api/types";
+import { translate } from "../i18n/translate";
 
 export const RANGES: TimeseriesRange[] = ["1h", "6h", "24h", "7d"];
+
+export type NodeHealthTone = "healthy" | "degraded" | "down";
+
+export function classifyNodeHealthTone(node: NodeSummaryMetric): NodeHealthTone {
+  if (!node.enabled) {
+    return "degraded";
+  }
+  if (!node.xray_up || Boolean(node.last_error)) {
+    return "down";
+  }
+  const ramPct =
+    node.mem_total_bytes > 0 ? (node.mem_used_bytes / node.mem_total_bytes) * 100 : 0;
+  if (node.cpu_pct >= 75 || ramPct >= 75 || node.disk_used_pct >= 85) {
+    return "degraded";
+  }
+  return "healthy";
+}
+
+export interface NodeStatusPillSpec {
+  pillClass: "wg-ops-pill-healthy" | "wg-ops-pill-warn" | "wg-ops-pill-danger";
+  labelKey:
+    | "common.disabled"
+    | "dashboard.xrayUp"
+    | "dashboard.xrayDown"
+    | "monitoring.loadStatusElevated"
+    | "nodes.filterDegraded";
+}
+
+export function resolveNodeStatusPill(node: NodeSummaryMetric): NodeStatusPillSpec {
+  if (!node.enabled) {
+    return { pillClass: "wg-ops-pill-warn", labelKey: "common.disabled" };
+  }
+  if (!node.xray_up) {
+    return { pillClass: "wg-ops-pill-danger", labelKey: "dashboard.xrayDown" };
+  }
+  if (node.last_error) {
+    return { pillClass: "wg-ops-pill-danger", labelKey: "nodes.filterDegraded" };
+  }
+  if (classifyNodeHealthTone(node) === "degraded") {
+    return { pillClass: "wg-ops-pill-warn", labelKey: "monitoring.loadStatusElevated" };
+  }
+  return { pillClass: "wg-ops-pill-healthy", labelKey: "dashboard.xrayUp" };
+}
+
+export type AuditActionTone = "healthy" | "danger" | "warn" | "info" | "purple" | "neutral";
+
+export function classifyAuditActionTone(action: string): AuditActionTone {
+  const lower = action.toLowerCase();
+  if (/(delete|revoke|disable|rollback|fail|remove)/.test(lower)) {
+    return "danger";
+  }
+  if (/(security|webhook|totp|2fa|password)/.test(lower)) {
+    return "purple";
+  }
+  if (/(rotate|restart|mute|reset|reboot|unmute)/.test(lower)) {
+    return "warn";
+  }
+  if (/(create|enable|login|verify|complete|activate|add)/.test(lower)) {
+    return "healthy";
+  }
+  if (/(update|sync|probe|plan|gate|cutover|patch)/.test(lower)) {
+    return "info";
+  }
+  return "neutral";
+}
+
+export function formatCompactRelativeTime(
+  iso: string | null | undefined,
+  lang: string,
+  nowMs: number = Date.now()
+): string {
+  if (!iso) {
+    return "—";
+  }
+  const parsed = Date.parse(iso);
+  if (!Number.isFinite(parsed)) {
+    return iso;
+  }
+  const resolvedLang = lang === "ru" ? "ru" : "en";
+  const diffSec = Math.max(0, Math.floor((nowMs - parsed) / 1000));
+  if (diffSec < 60) {
+    return translate(resolvedLang, "common.justNow");
+  }
+  const mins = Math.floor(diffSec / 60);
+  if (mins < 60) {
+    return translate(resolvedLang, "common.minutesAgo", { n: mins });
+  }
+  const hours = Math.floor(mins / 60);
+  if (hours < 24) {
+    return translate(resolvedLang, "common.hoursAgo", { n: hours });
+  }
+  const days = Math.floor(hours / 24);
+  if (days < 7) {
+    return translate(resolvedLang, "common.daysAgo", { n: days });
+  }
+  const d = new Date(parsed);
+  const mon = String(d.getUTCMonth() + 1).padStart(2, "0");
+  const day = String(d.getUTCDate()).padStart(2, "0");
+  const hh = String(d.getUTCHours()).padStart(2, "0");
+  const mm = String(d.getUTCMinutes()).padStart(2, "0");
+  return `${mon}-${day} ${hh}:${mm}`;
+}
 
 export type MonitoringNodeSelection = number | "all" | null;
 

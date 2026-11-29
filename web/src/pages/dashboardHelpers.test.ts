@@ -4,6 +4,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import type { WaygateApiClient } from "../api/client";
 import type {
   AlertEventDTO,
+  GatewayDTO,
   MetricsSummaryDTO,
   MetricsTimeseriesDTO,
   NodeSummaryMetric,
@@ -23,14 +24,19 @@ import {
   applyNodeStatusToSummary,
   BUCKET_SECONDS_BY_RANGE,
   buildClusterBucketPoint,
+  classifyAuditActionTone,
+  classifyNodeHealthTone,
+  formatCompactRelativeTime,
   mergeMetricTickIntoClusterTimeseries,
   mergeMetricTickIntoSummary,
   mergeMetricTickIntoTimeseries,
   nodeMetricToTimeseriesPoint,
   pruneWindowPoints,
-  RANGE_SECONDS_BY_RANGE
+  RANGE_SECONDS_BY_RANGE,
+  resolveNodeStatusPill
 } from "./dashboardHelpers";
 import { DashboardPage } from "./DashboardPage";
+import { filterGateways, formatGatewayEndpoint } from "./gatewaysHelpers";
 import { MonitoringPage } from "./MonitoringPage";
 
 const stubApi = {} as WaygateApiClient;
@@ -405,5 +411,108 @@ describe("dashboardHelpers & alertsHelpers SSE incremental logic", () => {
     expect(enPausedDash).toContain('aria-label="Toggle live updates"');
     expect(enPausedDash).toContain("Paused");
     expect(enPausedDash).not.toContain("is-live");
+  });
+
+  it("classifies node health tones, audit action tones, relative times, and filters gateways cleanly", () => {
+    expect(classifyNodeHealthTone(makeNode({ cpu_pct: 20 }))).toBe("healthy");
+    expect(classifyNodeHealthTone(makeNode({ cpu_pct: 82 }))).toBe("degraded");
+    expect(classifyNodeHealthTone(makeNode({ enabled: false }))).toBe("degraded");
+    expect(classifyNodeHealthTone(makeNode({ xray_up: false }))).toBe("down");
+    expect(classifyNodeHealthTone(makeNode({ last_error: "sync timeout" }))).toBe("down");
+
+    expect(resolveNodeStatusPill(makeNode({ cpu_pct: 20 }))).toEqual({
+      pillClass: "wg-ops-pill-healthy",
+      labelKey: "dashboard.xrayUp"
+    });
+    expect(resolveNodeStatusPill(makeNode({ cpu_pct: 82 }))).toEqual({
+      pillClass: "wg-ops-pill-warn",
+      labelKey: "monitoring.loadStatusElevated"
+    });
+    expect(resolveNodeStatusPill(makeNode({ enabled: false }))).toEqual({
+      pillClass: "wg-ops-pill-warn",
+      labelKey: "common.disabled"
+    });
+    expect(resolveNodeStatusPill(makeNode({ xray_up: false }))).toEqual({
+      pillClass: "wg-ops-pill-danger",
+      labelKey: "dashboard.xrayDown"
+    });
+    expect(resolveNodeStatusPill(makeNode({ last_error: "sync timeout" }))).toEqual({
+      pillClass: "wg-ops-pill-danger",
+      labelKey: "nodes.filterDegraded"
+    });
+
+    expect(classifyAuditActionTone("user.create")).toBe("healthy");
+    expect(classifyAuditActionTone("node.delete")).toBe("danger");
+    expect(classifyAuditActionTone("ip.rotate")).toBe("warn");
+    expect(classifyAuditActionTone("security.webhook.event")).toBe("purple");
+    expect(classifyAuditActionTone("node.sync")).toBe("info");
+    expect(classifyAuditActionTone("misc.noop")).toBe("neutral");
+
+    const nowMs = Date.parse("2026-11-28T22:00:00Z");
+    expect(formatCompactRelativeTime("2026-11-28T21:59:45Z", "en", nowMs)).toBe("just now");
+    expect(formatCompactRelativeTime("2026-11-28T21:55:00Z", "en", nowMs)).toBe("5m ago");
+    expect(formatCompactRelativeTime("2026-11-28T20:00:00Z", "ru", nowMs)).toBe("2ч назад");
+    expect(formatCompactRelativeTime("2026-11-26T22:00:00Z", "en", nowMs)).toBe("2d ago");
+    expect(formatCompactRelativeTime("2026-11-01T10:15:00Z", "en", nowMs)).toBe("11-01 10:15");
+
+    const sampleGws: GatewayDTO[] = [
+      {
+        id: 1,
+        name: "nl-socks",
+        protocol: "socks",
+        summary: { host: "198.51.100.20", port: 1080, transport: "tcp" },
+        last_probe_ok: true,
+        last_probe_rtt_ms: 19,
+        last_probe_egress_ip: "203.0.113.44",
+        last_probe_error: "",
+        last_probe_at: "2026-11-28T21:00:00Z",
+        created_at: "2026-11-28T20:00:00Z",
+        updated_at: "2026-11-28T20:00:00Z"
+      },
+      {
+        id: 2,
+        name: "de-wg",
+        protocol: "wireguard",
+        summary: {},
+        last_probe_ok: null,
+        last_probe_rtt_ms: 0,
+        last_probe_egress_ip: "",
+        last_probe_error: "",
+        last_probe_at: null,
+        created_at: "2026-11-28T20:00:00Z",
+        updated_at: "2026-11-28T20:00:00Z"
+      }
+    ];
+    expect(formatGatewayEndpoint(sampleGws[0])).toBe("198.51.100.20:1080");
+    expect(formatGatewayEndpoint(sampleGws[1])).toBe("—");
+    expect(filterGateways(sampleGws, "wireguard")).toHaveLength(1);
+    expect(filterGateways(sampleGws, "203.0.113.44")).toHaveLength(1);
+    expect(filterGateways(sampleGws, "")).toHaveLength(2);
+
+    const degradedDash = renderToStaticMarkup(
+      createElement(I18nProvider, {
+        initialLang: "en",
+        children: createElement(DashboardPage, {
+          api: stubApi,
+          initialSummary: {
+            nodes: [makeNode({ cpu_pct: 84 })],
+            active_alerts_count: 0,
+            total_users: 1,
+            active_users: 1,
+            total_subscriptions: 1,
+            active_subscriptions: 1
+          },
+          initialTimeseries: {
+            node_id: 1,
+            range: "1h",
+            points: [nodeMetricToTimeseriesPoint(makeNode({ cpu_pct: 84 }), 1700000040, "1h")]
+          }
+        })
+      })
+    );
+    expect(degradedDash).toContain("wg-ops-telemetry-split");
+    expect(degradedDash).toContain("is-degraded");
+    expect(degradedDash).toContain("wg-ops-pill-warn");
+    expect(degradedDash).toContain("Elevated");
   });
 });

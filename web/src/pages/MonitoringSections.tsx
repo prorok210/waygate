@@ -11,22 +11,27 @@ import { TimeSeriesChart } from "../components/TimeSeriesChart";
 import { useI18n, type TranslateFn } from "../i18n";
 import { formatBps, formatBytes, formatPercent } from "../utils/format";
 import {
+  classifyNodeHealthTone,
   computeClusterLoadSummary,
   RANGES,
+  resolveNodeStatusPill,
   type ClusterLoadStatus,
   type ClusterLoadSummary,
   type ClusterTimeseriesData,
   type MonitoringNodeSelection
 } from "./dashboardHelpers";
 
-function meterTone(pct: number): string {
+function meterTone(
+  pct: number,
+  normalTone: "is-info" | "is-purple" | "is-healthy" = "is-info"
+): string {
   if (pct >= 90) {
     return "is-danger";
   }
   if (pct >= 75) {
     return "is-warn";
   }
-  return "";
+  return normalTone;
 }
 
 function loadStatusBadge(
@@ -34,32 +39,54 @@ function loadStatusBadge(
   t: TranslateFn
 ): {
   cls: string;
+  dotCls: string;
   label: string;
 } {
   switch (status) {
     case "healthy":
-      return { cls: "wg-badge-ok", label: t("monitoring.loadStatusHealthy") };
+      return {
+        cls: "wg-ops-pill wg-ops-pill-healthy",
+        dotCls: "wg-ops-dot wg-ops-dot-healthy",
+        label: t("monitoring.loadStatusHealthy")
+      };
     case "elevated":
-      return { cls: "wg-badge-warn", label: t("monitoring.loadStatusElevated") };
+      return {
+        cls: "wg-ops-pill wg-ops-pill-warn",
+        dotCls: "wg-ops-dot wg-ops-dot-warn",
+        label: t("monitoring.loadStatusElevated")
+      };
     case "high":
-      return { cls: "wg-badge-danger", label: t("monitoring.loadStatusHigh") };
+      return {
+        cls: "wg-ops-pill wg-ops-pill-danger",
+        dotCls: "wg-ops-dot wg-ops-dot-danger",
+        label: t("monitoring.loadStatusHigh")
+      };
     case "offline":
-      return { cls: "wg-badge-danger", label: t("monitoring.loadStatusOffline") };
+      return {
+        cls: "wg-ops-pill wg-ops-pill-danger",
+        dotCls: "wg-ops-dot wg-ops-dot-danger",
+        label: t("monitoring.loadStatusOffline")
+      };
   }
 }
 
 function ClusterLoadKpiRow({ load }: { load: ClusterLoadSummary }) {
   const { t } = useI18n();
+  const statusInfo = loadStatusBadge(load.overallStatus, t);
+  const cpuTonePct = Math.max(load.avgCpuPct, load.peakCpuPct);
   const memTonePct = Math.max(load.clusterMemPct, load.peakMemPct);
 
   return (
-    <div className="wg-grid-4" style={{ marginBottom: 14 }}>
-      <div className="wg-kpi">
-        <span className="wg-kpi-label">{t("monitoring.kpiFleetStatus")}</span>
-        <span className="wg-kpi-value wg-tabular">
+    <div className="wg-ops-kpi-grid" style={{ marginBottom: 16 }}>
+      <div className="wg-kpi wg-ops-kpi">
+        <span className="wg-ops-kpi-label-wrap">
+          <span className={statusInfo.dotCls} aria-hidden="true" />
+          <span className="wg-kpi-label">{t("monitoring.kpiFleetStatus")}</span>
+        </span>
+        <span className="wg-ops-kpi-value wg-tabular">
           {load.onlineNodes} / {load.enabledNodes}
         </span>
-        <span className="wg-kpi-sub">
+        <span className="wg-ops-kpi-sub">
           {t("monitoring.kpiFleetOnlineSub", {
             online: load.onlineNodes,
             total: load.enabledNodes,
@@ -71,16 +98,19 @@ function ClusterLoadKpiRow({ load }: { load: ClusterLoadSummary }) {
         </span>
       </div>
 
-      <div className="wg-kpi">
-        <span className="wg-kpi-label">{t("monitoring.kpiClusterCpu")}</span>
-        <span className="wg-kpi-value wg-tabular">{formatPercent(load.avgCpuPct)}</span>
-        <div className="wg-progress">
+      <div className="wg-kpi wg-ops-kpi">
+        <span className="wg-ops-kpi-label-wrap">
+          <span className="wg-ops-dot wg-ops-dot-info" aria-hidden="true" />
+          <span className="wg-kpi-label">{t("monitoring.kpiClusterCpu")}</span>
+        </span>
+        <span className="wg-ops-kpi-value wg-tabular">{formatPercent(load.avgCpuPct)}</span>
+        <div className="wg-ops-kpi-meter">
           <div
-            className={`wg-progress-bar ${meterTone(Math.max(load.avgCpuPct, load.peakCpuPct))}`}
+            className={`wg-ops-kpi-meter-fill ${meterTone(cpuTonePct, "is-info")}`}
             style={{ width: `${Math.min(100, load.avgCpuPct)}%` }}
           />
         </div>
-        <span className="wg-kpi-sub">
+        <span className="wg-ops-kpi-sub">
           {load.peakCpuNodeName
             ? t("monitoring.kpiClusterCpuSub", {
                 peak: formatPercent(load.peakCpuPct),
@@ -90,16 +120,21 @@ function ClusterLoadKpiRow({ load }: { load: ClusterLoadSummary }) {
         </span>
       </div>
 
-      <div className="wg-kpi">
-        <span className="wg-kpi-label">{t("monitoring.kpiClusterRam")}</span>
-        <span className="wg-kpi-value wg-tabular">{formatPercent(load.clusterMemPct)}</span>
-        <div className="wg-progress">
+      <div className="wg-kpi wg-ops-kpi">
+        <span className="wg-ops-kpi-label-wrap">
+          <span className="wg-ops-dot wg-ops-dot-purple" aria-hidden="true" />
+          <span className="wg-kpi-label">{t("monitoring.kpiClusterRam")}</span>
+        </span>
+        <span className="wg-ops-kpi-value wg-tabular">
+          {formatPercent(load.clusterMemPct)}
+        </span>
+        <div className="wg-ops-kpi-meter">
           <div
-            className={`wg-progress-bar ${meterTone(memTonePct)}`}
+            className={`wg-ops-kpi-meter-fill ${meterTone(memTonePct, "is-purple")}`}
             style={{ width: `${Math.min(100, load.clusterMemPct)}%` }}
           />
         </div>
-        <span className="wg-kpi-sub wg-tabular">
+        <span className="wg-ops-kpi-sub wg-tabular">
           {t("monitoring.kpiClusterRamSub", {
             used: formatBytes(load.totalMemUsedBytes),
             total: formatBytes(load.totalMemTotalBytes)
@@ -113,12 +148,15 @@ function ClusterLoadKpiRow({ load }: { load: ClusterLoadSummary }) {
         </span>
       </div>
 
-      <div className="wg-kpi">
-        <span className="wg-kpi-label">{t("monitoring.kpiClusterTraffic")}</span>
-        <span className="wg-kpi-value wg-kpi-value-compact wg-tabular">
+      <div className="wg-kpi wg-ops-kpi">
+        <span className="wg-ops-kpi-label-wrap">
+          <span className="wg-ops-dot wg-ops-dot-healthy" aria-hidden="true" />
+          <span className="wg-kpi-label">{t("monitoring.kpiClusterTraffic")}</span>
+        </span>
+        <span className="wg-ops-kpi-value wg-ops-kpi-value-mono wg-mono wg-tabular">
           {formatBps(load.totalTrafficBps)}
         </span>
-        <span className="wg-kpi-sub wg-mono wg-tabular">
+        <span className="wg-ops-kpi-sub wg-mono wg-tabular">
           {t("monitoring.kpiClusterTrafficSub", {
             rx: formatBps(load.totalRxBps),
             tx: formatBps(load.totalTxBps)
@@ -143,6 +181,14 @@ function NodeLoadRow({
   const { t } = useI18n();
   const ramPct =
     node.mem_total_bytes > 0 ? (node.mem_used_bytes / node.mem_total_bytes) * 100 : 0;
+  const tone = classifyNodeHealthTone(node);
+  const statusPill = resolveNodeStatusPill(node);
+  const dotCls =
+    tone === "healthy"
+      ? "wg-ops-dot wg-ops-dot-healthy"
+      : tone === "degraded"
+        ? "wg-ops-dot wg-ops-dot-warn"
+        : "wg-ops-dot wg-ops-dot-danger";
 
   return (
     <tr
@@ -163,25 +209,22 @@ function NodeLoadRow({
     >
       <td>
         <div className="wg-kv">
-          <strong>{node.name}</strong>
-          {!node.enabled ? (
-            <span className="wg-badge wg-badge-warn">{t("common.disabled")}</span>
-          ) : (
-            <span className={`wg-badge ${node.xray_up ? "wg-badge-ok" : "wg-badge-danger"}`}>
-              {node.xray_up ? t("dashboard.xrayUp") : t("dashboard.xrayDown")}
-            </span>
-          )}
+          <span className={dotCls} aria-hidden="true" />
+          <strong className="wg-mono">{node.name}</strong>
+          <span className={`wg-ops-pill ${statusPill.pillClass}`}>
+            {t(statusPill.labelKey)}
+          </span>
         </div>
       </td>
       <td>
         <div className="wg-load-meter">
           <div className="wg-load-meter-head wg-tabular">
-            <strong>{formatPercent(node.cpu_pct)}</strong>
-            <span className="wg-small wg-muted">L {node.load1.toFixed(2)}</span>
+            <strong className="wg-mono">{formatPercent(node.cpu_pct)}</strong>
+            <span className="wg-small wg-muted wg-mono">L {node.load1.toFixed(2)}</span>
           </div>
-          <div className="wg-progress">
+          <div className="wg-ops-kpi-meter">
             <div
-              className={`wg-progress-bar ${meterTone(node.cpu_pct)}`}
+              className={`wg-ops-kpi-meter-fill ${meterTone(node.cpu_pct, "is-info")}`}
               style={{ width: `${Math.min(100, node.cpu_pct)}%` }}
             />
           </div>
@@ -190,14 +233,14 @@ function NodeLoadRow({
       <td>
         <div className="wg-load-meter">
           <div className="wg-load-meter-head wg-tabular">
-            <strong>{formatPercent(ramPct)}</strong>
-            <span className="wg-small wg-muted">
+            <strong className="wg-mono">{formatPercent(ramPct)}</strong>
+            <span className="wg-small wg-muted wg-mono">
               {formatBytes(node.mem_used_bytes)} / {formatBytes(node.mem_total_bytes)}
             </span>
           </div>
-          <div className="wg-progress">
+          <div className="wg-ops-kpi-meter">
             <div
-              className={`wg-progress-bar ${meterTone(ramPct)}`}
+              className={`wg-ops-kpi-meter-fill ${meterTone(ramPct, "is-purple")}`}
               style={{ width: `${Math.min(100, ramPct)}%` }}
             />
           </div>
@@ -206,11 +249,11 @@ function NodeLoadRow({
       <td>
         <div className="wg-load-meter">
           <div className="wg-load-meter-head wg-tabular">
-            <strong>{formatPercent(node.disk_used_pct)}</strong>
+            <strong className="wg-mono">{formatPercent(node.disk_used_pct)}</strong>
           </div>
-          <div className="wg-progress">
+          <div className="wg-ops-kpi-meter">
             <div
-              className={`wg-progress-bar ${meterTone(node.disk_used_pct)}`}
+              className={`wg-ops-kpi-meter-fill ${meterTone(node.disk_used_pct, "is-healthy")}`}
               style={{ width: `${Math.min(100, node.disk_used_pct)}%` }}
             />
           </div>
@@ -257,7 +300,7 @@ function NodeLoadBreakdownTable({
   return (
     <>
       <div className="wg-table-wrap">
-        <table className="wg-table">
+        <table className="wg-table wg-ops-monitor-table">
           <thead>
             <tr>
               <th>{t("monitoring.colNode")}</th>
@@ -282,17 +325,7 @@ function NodeLoadBreakdownTable({
         </table>
       </div>
       {canSwitchNodes ? (
-        <div
-          className="wg-field-hint"
-          style={{
-            marginTop: 8,
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "space-between",
-            gap: 8,
-            flexWrap: "wrap"
-          }}
-        >
+        <div className="wg-field-hint wg-ops-monitor-hint">
           <span>{t("monitoring.clickNodeHint")}</span>
           {selectedNodeId !== "all" ? (
             <button
@@ -326,7 +359,7 @@ export function ClusterLoadOverviewCard({
   liveEnabled: boolean;
   streamStatus?: SSEStreamStatus;
   lastUpdatedAt: number | null;
-  onToggleLive: () => void;
+  onToggleLive?: () => void;
   onRefresh: () => void;
   onSelectNode: (selection: MonitoringNodeSelection) => void;
 }) {
@@ -335,22 +368,27 @@ export function ClusterLoadOverviewCard({
   const badge = loadStatusBadge(load.overallStatus, t);
 
   return (
-    <section className="wg-card" aria-label={t("monitoring.overviewTitle")}>
-      <div className="wg-card-header">
-        <div>
-          <div className="wg-kv">
+    <section className="wg-card wg-ops-card" aria-label={t("monitoring.overviewTitle")}>
+      <div className="wg-ops-card-header">
+        <div className="wg-ops-card-head-main">
+          <div className="wg-ops-card-title-row">
             <h2 className="wg-card-title">{t("monitoring.overviewTitle")}</h2>
-            <span className={`wg-badge ${badge.cls}`}>{badge.label}</span>
+            <span className={badge.cls}>
+              <span className="wg-ops-pill-dot" aria-hidden="true" />
+              {badge.label}
+            </span>
           </div>
           <p className="wg-card-subtitle">{t("monitoring.overviewSubtitle")}</p>
         </div>
         <div className="wg-btn-group">
-          <LiveStatusPill
-            liveEnabled={liveEnabled}
-            status={streamStatus}
-            lastUpdatedAt={lastUpdatedAt}
-            onToggleLive={onToggleLive}
-          />
+          {onToggleLive ? (
+            <LiveStatusPill
+              liveEnabled={liveEnabled}
+              status={streamStatus}
+              lastUpdatedAt={lastUpdatedAt}
+              onToggleLive={onToggleLive}
+            />
+          ) : null}
           <button
             type="button"
             className="wg-btn wg-btn-sm"
@@ -402,13 +440,13 @@ function buildMonitoringChartSeries(
         {
           id: "avg-cpu",
           label: t("monitoring.seriesAvgCpu"),
-          color: "var(--info)",
+          color: "var(--info, #38bdf8)",
           values: clusterPoints.map((p) => p.avg_cpu_pct)
         },
         {
           id: "peak-cpu",
           label: t("monitoring.seriesPeakCpu"),
-          color: "var(--warn)",
+          color: "var(--warn, #fbbf24)",
           values: clusterPoints.map((p) => p.peak_cpu_pct)
         }
       ]
@@ -416,7 +454,7 @@ function buildMonitoringChartSeries(
         {
           id: "cpu",
           label: t("dashboard.cpu"),
-          color: "var(--info)",
+          color: "var(--info, #38bdf8)",
           values: nodePoints.map((p) => p.cpu_pct)
         }
       ];
@@ -432,13 +470,13 @@ function buildMonitoringChartSeries(
         {
           id: "avg-disk",
           label: t("monitoring.seriesAvgDisk"),
-          color: "var(--danger)",
+          color: "var(--danger, #f87171)",
           values: clusterPoints.map((p) => p.avg_disk_used_pct)
         },
         {
           id: "peak-disk",
           label: t("monitoring.seriesPeakDisk"),
-          color: "var(--warn)",
+          color: "var(--warn, #fbbf24)",
           values: clusterPoints.map((p) => p.peak_disk_used_pct)
         }
       ]
@@ -446,7 +484,7 @@ function buildMonitoringChartSeries(
         {
           id: "disk",
           label: t("monitoring.chartDisk"),
-          color: "var(--danger)",
+          color: "var(--danger, #f87171)",
           values: nodePoints.map((p) => p.disk_used_pct)
         }
       ];
@@ -488,9 +526,9 @@ export function MonitoringChartsSection({
   const chartsBusy = loading || seriesLoading;
 
   return (
-    <section className="wg-card" aria-label={t("monitoring.chartsTitle")}>
-      <div className="wg-card-header">
-        <div>
+    <section className="wg-card wg-ops-card" aria-label={t("monitoring.chartsTitle")}>
+      <div className="wg-ops-card-header">
+        <div className="wg-ops-card-head-main">
           <h2 className="wg-card-title">{t("monitoring.chartsTitle")}</h2>
           <p className="wg-card-subtitle">{t("monitoring.chartsSubtitle")}</p>
         </div>
@@ -537,7 +575,7 @@ export function MonitoringChartsSection({
         </div>
       </div>
 
-      <div className="wg-grid-2">
+      <div className="wg-ops-charts-grid">
         <TimeSeriesChart
           title={t("monitoring.chartCpu")}
           timestamps={timestamps}
@@ -555,7 +593,12 @@ export function MonitoringChartsSection({
           loading={chartsBusy}
           yFormatter={formatPercent}
           series={[
-            { id: "ram", label: t("dashboard.ram"), color: "var(--purple)", values: ramValues }
+            {
+              id: "ram",
+              label: t("dashboard.ram"),
+              color: "var(--purple, #a78bfa)",
+              values: ramValues
+            }
           ]}
         />
         <TimeSeriesChart
@@ -568,13 +611,13 @@ export function MonitoringChartsSection({
             {
               id: "rx",
               label: isClusterMode ? t("monitoring.seriesTotalRx") : "Rx",
-              color: "var(--accent)",
+              color: "var(--healthy, #34d399)",
               values: rxValues
             },
             {
               id: "tx",
               label: isClusterMode ? t("monitoring.seriesTotalTx") : "Tx",
-              color: "var(--warn)",
+              color: "var(--accent, #5e6ad2)",
               values: txValues
             }
           ]}

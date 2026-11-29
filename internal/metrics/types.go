@@ -76,6 +76,13 @@ type TrafficDelta struct {
 	DownloadBytes int64  `json:"download_bytes"`
 }
 
+// UserOnlineIP represents the latest active client IP observed for an Xray user email on a node.
+type UserOnlineIP struct {
+	Username string `json:"username"`
+	IP       string `json:"ip"`
+	LastSeen int64  `json:"last_seen,omitempty"`
+}
+
 // NodeSnapshot is the point-in-time health, resource, and traffic snapshot of a single node.
 type NodeSnapshot struct {
 	NodeID         int64          `json:"node_id"`
@@ -95,6 +102,7 @@ type NodeSnapshot struct {
 	Load1          float64        `json:"load1"`
 	CertExpiryDays *float64       `json:"cert_expiry_days,omitempty"`
 	UserTraffic    []TrafficDelta `json:"user_traffic,omitempty"`
+	UserOnlineIPs  []UserOnlineIP `json:"user_online_ips,omitempty"`
 	Error          string         `json:"error,omitempty"`
 }
 

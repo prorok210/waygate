@@ -422,13 +422,13 @@ export function ActiveSessionsCard({
                         {session.user_agent || t("settings.security.sessionsUnknownClient")}
                       </span>
                       {session.current ? (
-                        <span className="wg-badge wg-badge-ok">
+                        <span className="wg-badge wg-badge-dot wg-badge-ok">
                           {t("settings.security.sessionsCurrentBadge")}
                         </span>
                       ) : null}
                     </div>
                   </td>
-                  <td className="wg-small wg-muted">
+                  <td className="wg-small wg-muted wg-mono wg-tabular">
                     <div>
                       {t("settings.security.sessionsCreated", {
                         time: formatDateTime(session.created_at)
@@ -440,7 +440,9 @@ export function ActiveSessionsCard({
                       })}
                     </div>
                   </td>
-                  <td className="wg-small wg-muted">{formatDateTime(session.expires_at)}</td>
+                  <td className="wg-small wg-muted wg-mono wg-tabular">
+                    {formatDateTime(session.expires_at)}
+                  </td>
                   <td>
                     {session.current ? (
                       <span className="wg-small wg-muted">—</span>

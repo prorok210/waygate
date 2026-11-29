@@ -2032,6 +2032,11 @@ export interface components {
              */
             total_traffic_limit_bytes: number;
             /**
+             * @description Latest active client IP observed across the user's active subscriptions, omitted when offline.
+             * @example 198.51.100.72
+             */
+            connected_ip?: string | null;
+            /**
              * Format: date-time
              * @example 2026-01-01T00:00:00Z
              */
@@ -2107,6 +2112,11 @@ export interface components {
             chain_ids: number[];
             /** @description Resolved chain bindings including per-chain `client_uuid`. */
             chains: components["schemas"]["SubscriptionChainDTO"][];
+            /**
+             * @description Latest active client IP observed for this subscription's Xray email, omitted when offline.
+             * @example 198.51.100.72
+             */
+            connected_ip?: string | null;
             /** @example  */
             note: string;
             /**

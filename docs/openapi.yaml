@@ -4492,6 +4492,11 @@ components:
           format: int64
           minimum: 0
           example: 107374182400
+        connected_ip:
+          type: string
+          nullable: true
+          description: Latest active client IP observed across the user's active subscriptions, omitted when offline.
+          example: "198.51.100.72"
         created_at:
           type: string
           format: date-time
@@ -4610,6 +4615,11 @@ components:
           description: Resolved chain bindings including per-chain `client_uuid`.
           items:
             $ref: "#/components/schemas/SubscriptionChainDTO"
+        connected_ip:
+          type: string
+          nullable: true
+          description: Latest active client IP observed for this subscription's Xray email, omitted when offline.
+          example: "198.51.100.72"
         note:
           type: string
           example: ""

@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { WaygateApiClient } from "./api/client";
 import type { AlertEventDTO } from "./api/types";
 import { App } from "./App";
-import { parseRouteHash, writeRouteHash } from "./appRouteHelpers";
+import { isChainsSubHash, parseRouteHash, writeRouteHash } from "./appRouteHelpers";
 import { applyLang, detectInitialLang, LangSwitcher, translate } from "./i18n";
 import { en } from "./i18n/en";
 import { ru } from "./i18n/ru";
@@ -313,5 +313,87 @@ describe("App shell & i18n", () => {
     expect(seen.size).toBe(2);
     expect(seen.has(fireKey)).toBe(false);
     expect(buildAlertToastId(baseAlert)).toBe("sse-alert-5-2");
+  });
+
+  it("renders 4 named sidebar groups, unified sidebar footer without duplicate topbar controls, topbar breadcrumb, Command-K, and LiveStatusPill", () => {
+    const enHtml = renderToStaticMarkup(
+      <App
+        api={noopApi}
+        initialAdmin={{ id: 1, username: "admin", totp_enabled: true }}
+        initialTab="nodes"
+        initialTheme="dark"
+        initialLang="en"
+        initialAlertsCount={2}
+      />
+    );
+    expect(enHtml).toContain("Overview");
+    expect(enHtml).toContain("Infrastructure");
+    expect(enHtml).toContain("Access");
+    expect(enHtml).toContain("System");
+    expect(enHtml).toContain("wg-sidebar-account-card");
+    expect(enHtml).toContain("wg-admin-avatar");
+    expect(enHtml).toContain("wg-sidebar-utils");
+    expect(enHtml).toContain("wg-topbar-breadcrumb");
+    expect(enHtml).toContain("wg-topbar-cmdk-btn");
+    expect(enHtml).toContain("⌘K");
+    expect(enHtml).toContain("wg-live-pill");
+
+    // Account, language switcher, and theme toggle live exclusively in sidebar footer, not duplicated in topbar.
+    const topbarMatch = enHtml.match(/<header class="wg-topbar">.*?<\/header>/);
+    expect(topbarMatch).not.toBeNull();
+    const topbarHtml = topbarMatch?.[0] ?? "";
+    expect(topbarHtml).toContain("Infrastructure");
+    expect(topbarHtml).toContain('<h1 class="wg-topbar-title">Nodes</h1>');
+    expect(topbarHtml).toContain("wg-topbar-cmdk-btn");
+    expect(topbarHtml).toContain("wg-live-pill");
+    expect(topbarHtml).not.toContain("wg-account-btn");
+    expect(topbarHtml).not.toContain("wg-sidebar-account-card");
+    expect(topbarHtml).not.toContain(">EN<");
+    expect(topbarHtml).not.toContain("Switch to light theme");
+
+    // Login screen omits internal listener footer jargon.
+    const loginHtml = renderToStaticMarkup(<App />);
+    expect(loginHtml).not.toContain("Loopback");
+    expect(loginHtml).not.toContain("wg0 listener");
+  });
+
+  it("preserves #chains/... sub-hashes in parseRouteHash and writeRouteHash for the full-page Route Builder", () => {
+    const replaceState = vi.fn();
+    vi.stubGlobal("window", {
+      location: { hash: "#chains/new" },
+      history: { replaceState }
+    });
+    expect(isChainsSubHash("#chains/new")).toBe(true);
+    expect(isChainsSubHash("#/chains/123/edit")).toBe(true);
+    expect(isChainsSubHash("#chains")).toBe(false);
+    expect(isChainsSubHash("#chains/")).toBe(false);
+    expect(isChainsSubHash("#nodes")).toBe(false);
+
+    expect(parseRouteHash()).toEqual({ tab: "chains", settingsTab: null, subPath: "new" });
+    writeRouteHash("chains", "general");
+    expect(replaceState).not.toHaveBeenCalled();
+
+    vi.stubGlobal("window", {
+      location: { hash: "#/chains/123/edit" },
+      history: { replaceState }
+    });
+    expect(parseRouteHash()).toEqual({
+      tab: "chains",
+      settingsTab: null,
+      subPath: "123/edit"
+    });
+    writeRouteHash("chains", "general");
+    expect(replaceState).not.toHaveBeenCalled();
+
+    // Leaving chains updates hash cleanly to the target tab.
+    writeRouteHash("nodes", "general");
+    expect(replaceState).toHaveBeenCalledWith(null, "", "#nodes");
+
+    // Plain #chains has no subPath key.
+    vi.stubGlobal("window", {
+      location: { hash: "#chains" },
+      history: { replaceState }
+    });
+    expect(parseRouteHash()).toEqual({ tab: "chains", settingsTab: null });
   });
 });

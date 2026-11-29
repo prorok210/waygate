@@ -51,6 +51,7 @@ type Server struct {
 	now         func() time.Time
 
 	sseHub               *SSEHub
+	connectedIPs         ConnectedIPProvider
 	latestMetricOverride any
 
 	apiMux *http.ServeMux
@@ -124,6 +125,7 @@ func New(cfg Config) (*Server, error) {
 		webEmbedded:        embedded,
 		now:                nowFn,
 		sseHub:             sseHub,
+		connectedIPs:       cfg.ConnectedIPs,
 		apiMux:             http.NewServeMux(),
 		spa:                newSPAHandler(fsys),
 	}

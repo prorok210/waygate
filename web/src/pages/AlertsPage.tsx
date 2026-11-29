@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import "../styles-ops.css";
 import { ApiError, type WaygateApiClient } from "../api/client";
 import type {
   AlertEventDTO,
@@ -556,7 +557,7 @@ export function AlertsPage(props: AlertsPageProps) {
   }
 
   return (
-    <>
+    <div className="wg-ops-stack">
       <ActiveIncidentsCard
         incidents={state.activeEvents}
         rules={state.rules}
@@ -576,11 +577,6 @@ export function AlertsPage(props: AlertsPageProps) {
           })
         }
         onUnmuteEvent={(ev, matching) => void muteActions.handleUnmuteEvent(ev, matching)}
-      />
-
-      <ActiveMutesCard
-        mutes={state.mutes}
-        onUnmute={(mute) => void muteActions.handleDeleteMute(mute)}
       />
 
       <AlertRulesCard
@@ -609,6 +605,18 @@ export function AlertsPage(props: AlertsPageProps) {
         onDelete={setPendingDeleteRule}
       />
 
+      <div className="wg-ops-alerts-secondary">
+        <ActiveMutesCard
+          mutes={state.mutes}
+          onUnmute={(mute) => void muteActions.handleDeleteMute(mute)}
+        />
+
+        <SecurityWebhookStatusCard
+          status={state.webhookStatus}
+          onCopySnippet={(snippet) => void handleCopySnippet(snippet)}
+        />
+      </div>
+
       <AlertHistoryCard
         events={state.historyEvents}
         stateFilter={state.stateFilter}
@@ -617,11 +625,6 @@ export function AlertsPage(props: AlertsPageProps) {
         onStateFilterChange={state.handleStateFilterChange}
         onSourceFilterChange={state.handleSourceFilterChange}
         onRefresh={() => void state.loadAlerts()}
-      />
-
-      <SecurityWebhookStatusCard
-        status={state.webhookStatus}
-        onCopySnippet={(snippet) => void handleCopySnippet(snippet)}
       />
 
       <AlertRuleModal
@@ -668,6 +671,6 @@ export function AlertsPage(props: AlertsPageProps) {
           )
         }
       />
-    </>
+    </div>
   );
 }

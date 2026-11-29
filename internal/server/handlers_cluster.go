@@ -909,14 +909,51 @@ func (s *Server) handleListUsers(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	userConnectedIPs := s.resolveUserConnectedIPs(r.Context())
+
 	items := make([]UserDTO, 0, len(users))
 	for _, u := range users {
 		if !matchesUserSearch(u, search) {
 			continue
 		}
-		items = append(items, userSummaryToDTO(u))
+		dto := userSummaryToDTO(u)
+		if u.Status == xray.UserStatusActive && len(userConnectedIPs) > 0 {
+			dto.ConnectedIP = userConnectedIPs[u.ID]
+		}
+		items = append(items, dto)
 	}
 	writeList(w, items)
+}
+
+func (s *Server) snapshotConnectedIPs() map[string]string {
+	if s.connectedIPs == nil {
+		return nil
+	}
+	return s.connectedIPs.SnapshotConnectedIPs()
+}
+
+func (s *Server) resolveUserConnectedIPs(ctx context.Context) map[int64]string {
+	onlineByEmail := s.snapshotConnectedIPs()
+	if len(onlineByEmail) == 0 {
+		return nil
+	}
+	subs, err := s.store.ListSubscriptions(ctx, store.SubscriptionFilter{Status: xray.UserStatusActive})
+	if err != nil {
+		return nil
+	}
+	byUser := make(map[int64]string)
+	for _, sub := range subs {
+		if sub.UserStatus != xray.UserStatusActive {
+			continue
+		}
+		if _, already := byUser[sub.UserID]; already {
+			continue
+		}
+		if ip := onlineByEmail[sub.XrayEmail]; ip != "" {
+			byUser[sub.UserID] = ip
+		}
+	}
+	return byUser
 }
 
 func matchesUserSearch(u store.UserSummary, search string) bool {
@@ -1138,9 +1175,13 @@ func (s *Server) buildUserDetailDTO(ctx context.Context, userID int64) (UserDeta
 	}
 	var activeCount int
 	var totalUsed, totalLimit int64
-	for _, subRec := range subs {
+	var connectedIP string
+	for i, subRec := range subs {
 		if u.Status == xray.UserStatusActive && subRec.Status == xray.UserStatusActive {
 			activeCount++
+			if connectedIP == "" && i < len(subDTOs) && subDTOs[i].ConnectedIP != "" {
+				connectedIP = subDTOs[i].ConnectedIP
+			}
 		}
 		totalUsed += subRec.TrafficUsedBytes
 		totalLimit += subRec.TrafficLimitBytes
@@ -1157,6 +1198,7 @@ func (s *Server) buildUserDetailDTO(ctx context.Context, userID int64) (UserDeta
 			ActiveSubscriptionsCount: activeCount,
 			TotalTrafficUsedBytes:    totalUsed,
 			TotalTrafficLimitBytes:   totalLimit,
+			ConnectedIP:              connectedIP,
 			CreatedAt:                u.CreatedAt,
 			UpdatedAt:                u.UpdatedAt,
 		},

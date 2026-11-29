@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import "../styles-ops.css";
 import type { WaygateApiClient } from "../api/client";
 import type {
   AdminAccountDTO,
@@ -11,7 +12,15 @@ import type {
   TelegramSettingsDTO
 } from "../api/types";
 import { SecuritySettingsPanel } from "../components/AuthViews";
-import { useI18n } from "../i18n";
+import {
+  DownloadIcon,
+  GlobeIcon,
+  SendIcon,
+  SettingsIcon,
+  ShieldIcon,
+  UsersIcon
+} from "../components/Icons";
+import { useI18n, type TranslateFn } from "../i18n";
 import { SettingsAdminsTab } from "./SettingsAdminsTab";
 import { SettingsBackupTab } from "./SettingsBackupTab";
 import { SettingsGeneralTab } from "./SettingsGeneralTab";
@@ -37,71 +46,92 @@ interface SettingsPageProps {
   initialSessions?: SessionInfoDTO[];
 }
 
-export function SettingsPage(props: SettingsPageProps) {
-  const { t } = useI18n();
-  const [internalTab, setInternalTab] = useState<SettingsTab>(props.activeSubTab ?? "general");
-  const currentTab = props.activeSubTab ?? internalTab;
+interface SettingsNavItem {
+  id: SettingsTab;
+  label: string;
+  subtitle: string;
+  icon: ReactNode;
+}
 
-  function selectTab(next: SettingsTab) {
-    setInternalTab(next);
-    props.onSubTabChange?.(next);
-  }
-
-  const tabs: Array<{ id: SettingsTab; label: string }> = [
-    { id: "general", label: t("settings.tabs.general") },
-    { id: "telegram", label: t("settings.tabs.telegram") },
-    { id: "subscription-page", label: t("settings.tabs.subscriptionPage") },
-    { id: "admins", label: t("settings.tabs.admins") },
-    { id: "security", label: t("settings.tabs.security") },
-    { id: "backup", label: t("settings.tabs.backup") }
+function buildSettingsNavItems(t: TranslateFn): SettingsNavItem[] {
+  return [
+    {
+      id: "general",
+      label: t("settings.tabs.general"),
+      subtitle: t("settings.tabSub.general"),
+      icon: <SettingsIcon size={15} />
+    },
+    {
+      id: "telegram",
+      label: t("settings.tabs.telegram"),
+      subtitle: t("settings.tabSub.telegram"),
+      icon: <SendIcon size={15} />
+    },
+    {
+      id: "subscription-page",
+      label: t("settings.tabs.subscriptionPage"),
+      subtitle: t("settings.tabSub.subscriptionPage"),
+      icon: <GlobeIcon size={15} />
+    },
+    {
+      id: "admins",
+      label: t("settings.tabs.admins"),
+      subtitle: t("settings.tabSub.admins"),
+      icon: <UsersIcon size={15} />
+    },
+    {
+      id: "security",
+      label: t("settings.tabs.security"),
+      subtitle: t("settings.tabSub.security"),
+      icon: <ShieldIcon size={15} />
+    },
+    {
+      id: "backup",
+      label: t("settings.tabs.backup"),
+      subtitle: t("settings.tabSub.backup"),
+      icon: <DownloadIcon size={15} />
+    }
   ];
+}
 
-  return (
-    <div className="wg-form">
-      <div className="wg-tabs" role="tablist" aria-label={t("settings.title")}>
-        {tabs.map((tab) => (
-          <button
-            key={tab.id}
-            type="button"
-            role="tab"
-            aria-selected={currentTab === tab.id}
-            className={`wg-tab-btn ${currentTab === tab.id ? "is-active" : ""}`}
-            onClick={() => selectTab(tab.id)}
-          >
-            {tab.label}
-          </button>
-        ))}
-      </div>
-
-      {currentTab === "general" ? (
+function SettingsActivePanel({
+  currentTab,
+  props
+}: {
+  currentTab: SettingsTab;
+  props: SettingsPageProps;
+}) {
+  switch (currentTab) {
+    case "general":
+      return (
         <SettingsGeneralTab
           api={props.api}
           health={props.health}
           initialSettings={props.initialGeneralSettings}
         />
-      ) : null}
-
-      {currentTab === "telegram" ? (
+      );
+    case "telegram":
+      return (
         <SettingsTelegramTab api={props.api} initialSettings={props.initialTelegramSettings} />
-      ) : null}
-
-      {currentTab === "subscription-page" ? (
+      );
+    case "subscription-page":
+      return (
         <SettingsSubPageTab
           api={props.api}
           initialSettings={props.initialSubPageSettings}
           initialPreviewHtml={props.initialPreviewHtml}
         />
-      ) : null}
-
-      {currentTab === "admins" ? (
+      );
+    case "admins":
+      return (
         <SettingsAdminsTab
           api={props.api}
           currentAdmin={props.admin}
           initialAdmins={props.initialAdmins}
         />
-      ) : null}
-
-      {currentTab === "security" ? (
+      );
+    case "security":
+      return (
         <SecuritySettingsPanel
           api={props.api}
           admin={props.admin}
@@ -109,9 +139,84 @@ export function SettingsPage(props: SettingsPageProps) {
           initialSetupData={props.initialSetupData}
           initialSessions={props.initialSessions}
         />
-      ) : null}
+      );
+    case "backup":
+      return <SettingsBackupTab api={props.api} />;
+  }
+}
 
-      {currentTab === "backup" ? <SettingsBackupTab api={props.api} /> : null}
+export function SettingsPage(props: SettingsPageProps) {
+  const { t } = useI18n();
+  const [internalTab, setInternalTab] = useState<SettingsTab>(props.activeSubTab ?? "general");
+  const currentTab = props.activeSubTab ?? internalTab;
+  const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  const tabs = buildSettingsNavItems(t);
+
+  function selectTab(next: SettingsTab) {
+    setInternalTab(next);
+    props.onSubTabChange?.(next);
+  }
+
+  function handleTabKeyDown(event: KeyboardEvent<HTMLButtonElement>, idx: number) {
+    let nextIdx: number | null = null;
+    if (event.key === "ArrowDown" || event.key === "ArrowRight") {
+      nextIdx = (idx + 1) % tabs.length;
+    } else if (event.key === "ArrowUp" || event.key === "ArrowLeft") {
+      nextIdx = (idx - 1 + tabs.length) % tabs.length;
+    } else if (event.key === "Home") {
+      nextIdx = 0;
+    } else if (event.key === "End") {
+      nextIdx = tabs.length - 1;
+    }
+    if (nextIdx !== null) {
+      event.preventDefault();
+      selectTab(tabs[nextIdx].id);
+      tabRefs.current[nextIdx]?.focus();
+    }
+  }
+
+  return (
+    <div className="wg-ops-settings-layout">
+      <div
+        className="wg-ops-settings-nav"
+        role="tablist"
+        aria-orientation="vertical"
+        aria-label={t("settings.title")}
+      >
+        {tabs.map((tab, idx) => {
+          const isActive = currentTab === tab.id;
+          return (
+            <button
+              key={tab.id}
+              ref={(el) => {
+                tabRefs.current[idx] = el;
+              }}
+              type="button"
+              role="tab"
+              aria-label={tab.label}
+              aria-selected={isActive}
+              tabIndex={isActive ? 0 : -1}
+              className={`wg-ops-settings-nav-btn ${isActive ? "is-active" : ""}`.trim()}
+              onClick={() => selectTab(tab.id)}
+              onKeyDown={(e) => handleTabKeyDown(e, idx)}
+            >
+              <span className="wg-ops-settings-nav-icon" aria-hidden="true">
+                {tab.icon}
+              </span>
+              <span className="wg-ops-settings-nav-copy">
+                <span className="wg-ops-settings-nav-title">{tab.label}</span>
+                <span className="wg-ops-settings-nav-sub" aria-hidden="true">
+                  {tab.subtitle}
+                </span>
+              </span>
+            </button>
+          );
+        })}
+      </div>
+
+      <div className="wg-ops-settings-panel" role="tabpanel">
+        <SettingsActivePanel currentTab={currentTab} props={props} />
+      </div>
     </div>
   );
 }

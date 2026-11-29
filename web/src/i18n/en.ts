@@ -44,7 +44,11 @@ export const en = {
     switchToLight: "Switch to light theme",
     switchToDark: "Switch to dark theme",
     langSwitcher: "Language",
-    utcHint: "UTC"
+    utcHint: "UTC",
+    justNow: "just now",
+    minutesAgo: "{{n}}m ago",
+    hoursAgo: "{{n}}h ago",
+    daysAgo: "{{n}}d ago"
   },
   toast: {
     regionLabel: "Notifications",
@@ -75,7 +79,17 @@ export const en = {
     logout: "Sign out",
     twoFaOn: "2FA",
     twoFaOff: "No 2FA",
-    accountButtonTitle: "Open Account & Security settings"
+    accountButtonTitle: "Open Account & Security settings",
+    groupOverview: "Overview",
+    groupInfrastructure: "Infrastructure",
+    groupAccess: "Access",
+    groupSystem: "System",
+    quickJump: "Quick jump",
+    quickJumpTrigger: "Quick jump…",
+    quickJumpPlaceholder: "Jump to section…",
+    quickJumpEmpty: "No matching sections",
+    quickJumpCurrent: "Current",
+    quickJumpNavigate: "Navigate"
   },
   pageTitles: {
     dashboard: "Dashboard",
@@ -166,7 +180,8 @@ export const en = {
     recentAuditSubtitle: "Latest 5 operator and system actions",
     viewFullAudit: "View full log",
     viewNodes: "Open Nodes",
-    noAuditEntries: "No recent audit entries."
+    noAuditEntries: "No recent audit entries.",
+    inspectAlert: "Inspect"
   },
   monitoring: {
     loadError: "Failed to load monitoring data.",
@@ -352,6 +367,7 @@ export const en = {
     webhookPamHint:
       "Send events only to the admin/internal listener (never exposed on subscription listeners). Store the bearer token in a 0600 file on the host.",
     webhookCopySnippet: "Copy example",
+    webhookCopyCurl: "Copy cURL",
     webhookSnippetCopied: "Webhook example copied to clipboard.",
     webhookCopyError: "Failed to copy webhook example.",
     toastFiring: "Alert firing: {{rule}} ({{target}})",
@@ -377,7 +393,7 @@ export const en = {
     viewModeLabel: "View mode",
     viewByUser: "By User",
     viewAllSubs: "All Subscriptions",
-    searchPlaceholder: "Search by username, display name, profile, or note…",
+    searchPlaceholder: "Search by username, display name, subscription, IP, or note…",
     searchAria: "Search users and subscriptions",
     filterStatusAria: "Filter by status",
     allStatuses: "All statuses",
@@ -489,7 +505,33 @@ export const en = {
     subQrUnavailable: "QR code unavailable or failed safety validation.",
     subRelativeUrlWarn:
       "Subscription Base URL is not set in Settings → General. Links below are relative paths and QR codes will not open in VPN apps until an explicit public HTTPS URL is configured.",
-    subNoData: "No subscription details available."
+    subNoData: "No subscription details available.",
+    kpiTotalUsers: "Total Users",
+    kpiActiveSubs: "Active Subscriptions",
+    kpiOnlineNow: "Connected Now",
+    kpiTotalTraffic: "Total Traffic",
+    kpiUsersActiveMeta: "{{active}} active",
+    kpiSubsTotalMeta: "{{total}} total profiles",
+    kpiOnlineSubMeta: "Active client sessions",
+    kpiTrafficMeta: "Across all subscriptions",
+    colConnectedIp: "Connected IP",
+    colSubscription: "Subscription",
+    colSubscriptionProfile: "Subscription Profile",
+    statusOffline: "Offline",
+    statusOnline: "Online",
+    actionExtend: "Extend",
+    extendModalTitle: "Extend Subscription",
+    extendDurationLabel: "Extension duration (days)",
+    extendCurrentExpiry: "Current expiry",
+    extendNewExpiry: "New expiry",
+    subExtendedDays: 'Extended "{{name}}" by {{days}} days.',
+    drawerDeepLinksLabel: "Quick Client Import",
+    drawerDeepLinksDisabledHint:
+      "Set a public HTTPS Subscription Base URL in Settings → General to enable one-click client links.",
+    drawerOpenSubPage: "Open Sub Page",
+    drawerQrHint: "Scan with your VPN client camera to import this subscription.",
+    drawerXrayEmail: "Xray ID",
+    openInspectorAria: "Inspect QR & links"
   },
   nodes: {
     title: "Cluster Nodes",
@@ -595,6 +637,14 @@ export const en = {
     badgeDnsProvider: "DNS: {{name}}",
     syncingStatus: "Syncing…",
     restartingStatus: "Restarting…",
+    colEndpointIp: "Endpoint & IP",
+    searchPlaceholder: "Filter by name, domain, IP, SNI…",
+    searchAria: "Filter cluster nodes",
+    filterAll: "All",
+    filterOnline: "Online",
+    filterDegraded: "Degraded",
+    filterAria: "Node status filter",
+    noFilterMatches: "No nodes match the current filter.",
     detail: {
       title: "Node Details: {{name}}",
       refreshAll: "Refresh All",
@@ -687,7 +737,14 @@ export const en = {
       rebootConfirmBtn: "Reboot Server",
       rebootSuccess: 'VPS reboot initiated for "{{name}}" (status: {{status}}).',
       rebootError: "Failed to reboot VPS.",
-      editNodeBtn: "Edit Node"
+      editNodeBtn: "Edit Node",
+      throughputLabel: "Throughput",
+      networkRealityTitle: "Network & REALITY Config",
+      failClosedValid: "Fail-closed valid",
+      failClosedError: "Fail-closed error",
+      failClosedPending: "Pending validation",
+      failClosedDisabled: "Node disabled",
+      failClosedNoHash: "No validated config hash yet"
     },
     rotationSteps: {
       poweroff: "Power off server",
@@ -738,7 +795,15 @@ export const en = {
       "Connection URI (vless://, vmess://, trojan://, ss://, socks5://, socks://, http://, https://) or WireGuard INI",
     fieldRawConfigEditHint: "Leave blank to keep the existing encrypted configuration.",
     fieldRawPlaceholder: "socks5://... or [Interface] ...",
-    saveGateway: "Save Gateway"
+    saveGateway: "Save Gateway",
+    searchPlaceholder: "Search name, protocol, or host…",
+    probeVia: "Probe via",
+    probeAll: "Probe All",
+    noMatches: "No gateways match your filter.",
+    exitLabel: "Exit:",
+    copyEndpoint: "Copy endpoint",
+    probeAllOk: "Probed {{ok}} of {{total}} gateways — all reachable.",
+    probeAllPartial: "Probe complete: {{ok}} reachable, {{failed}} failed."
   },
   chains: {
     title: "Multi-Hop Chains",
@@ -853,7 +918,56 @@ export const en = {
     wg0AutoNormalizedNotice: "Transit after a gateway hop was switched from wg0 to IPv4.",
     errGatewayRequired: "Select an external gateway when egress mode is set to gateway.",
     errEntryPortRange: "Entry port must be an integer between 0 and 65535.",
-    saveChain: "Save Chain"
+    saveChain: "Save Chain",
+    kpiSummaryAria: "Chains summary",
+    kpiTotalChains: "Total Chains",
+    kpiTotalChainsSub: "{{enabled}} enabled · avg {{avgHops}} hops",
+    kpiLinkHealth: "Link Health",
+    kpiLinkHealthSub: "{{slow}} slow · {{failed}} failed",
+    kpiAvgRtt: "Avg Probe RTT",
+    kpiProbedChainsSub: "{{count}} chain(s) probed",
+    kpiBoundSubs: "Bound Subscriptions",
+    kpiBoundSubsSub: "{{enabled}} of {{total}} chains enabled",
+    kpiEnabledChains: "Enabled Chains",
+    kpiEnabledChainsSub: "{{disabled}} disabled",
+    kpiProbeAllHint: "Run Probe All to verify",
+    kpiNoSamples: "No probe samples yet",
+    probeAllButton: "Probe All",
+    probeAllClean: "Probed {{passed}}/{{total}} chains cleanly.",
+    probeAllPartial: "Probe completed: {{passed}}/{{total}} passed.",
+    searchPlaceholder: "Filter chains, hops, gateways…",
+    searchAria: "Filter chains",
+    filterAria: "Chain status filter",
+    filterAll: "All",
+    filterIssues: "Issues",
+    noFilterMatches: "No chains match the current filter.",
+    legendAria: "Link status legend",
+    legendTitle: "Link Status",
+    legendWorking: "Working link (<120 ms)",
+    legendHighLatency: "High latency (>120 ms)",
+    legendBroken: "Broken / unreachable",
+    legendUnprobed: "Unprobed",
+    builderTitle: "Route Builder",
+    builderNewBadge: "New Chain",
+    builderDiscard: "Discard",
+    builderRunProbe: "Run Probe",
+    builderSaveSync: "Save & Sync",
+    catalogTitle: "Resource Catalog",
+    catalogResourceTypeAria: "Resource type",
+    catalogNodesTab: "Nodes ({{count}})",
+    catalogGatewaysTab: "Gateways ({{count}})",
+    catalogQuickFilterAria: "Quick filter",
+    catalogFilterOnline: "Online",
+    catalogAdded: "Added",
+    catalogFooter: "Showing {{shown}} of {{total}} · Drag or click +",
+    hopRelayBadge: "Relay",
+    probeSlow: "Slow",
+    probeDiagnosticsTitle: "Hop-by-Hop Probe Diagnostics",
+    probeExitIpLabel: "Exit IP:",
+    probeDiagnosticsPrompt:
+      "Click Run Probe to measure hop-by-hop RTT, transit health, and Exit IP.",
+    probeDiagnosticsSaveFirst:
+      "Save this new chain first to run live hop-by-hop probe diagnostics."
   },
   ip: {
     tabsAria: "IP and Providers sections",
@@ -979,6 +1093,15 @@ export const en = {
       'Delete IP/DNS provider "{{name}}"? Stored credentials for this provider will be permanently removed.',
     providerSaveError: "Failed to add provider.",
     providerDeleteError: "Failed to delete provider.",
+    configuredProvidersTitle: "Configured Providers",
+    configuredProvidersSubtitle: "Cloud IP allocators and DNS zones available for rotation",
+    providerReady: "Ready",
+    useInPlan: "Use",
+    selectedInPlan: "Selected",
+    manageProviders: "Manage",
+    noConfiguredProviders: "No providers configured yet. Add an IP or DNS provider.",
+    currentIpLabel: "Current IP",
+    candidateIpLabel: "Candidate IP",
     kindManual: "Manual",
     kindHetzner: "Hetzner Cloud",
     kindSprintbox: "Sprintbox",
@@ -1024,6 +1147,14 @@ export const en = {
       security: "Account & Security",
       backup: "Backup"
     },
+    tabSub: {
+      general: "Subscriptions & runtime",
+      telegram: "Alert delivery & bot",
+      subscriptionPage: "Branding & HTML template",
+      admins: "Operator accounts",
+      security: "2FA, password & sessions",
+      backup: "SQLite snapshot export"
+    },
     general: {
       title: "General Settings",
       subtitle: "Global subscription naming and public URL",
@@ -1046,6 +1177,13 @@ export const en = {
       loadError: "Failed to load general settings.",
       saveError: "Failed to save general settings.",
       runtimeInfoTitle: "System Information",
+      runtimeSubtitle: "Control plane runtime build and isolation posture",
+      runtimeSqliteValue: "Embedded SQLite (WAL)",
+      runtimeSubListenerLabel: "Subscription Listener",
+      runtimeIsolatedBadge: "Isolated",
+      runtimeSubListenerValue: "Isolated from Admin API",
+      runtimeAdminSecLabel: "Admin Security",
+      runtimeAdminSecValue: "HttpOnly Sessions + CSRF + TOTP 2FA",
       versionLabel: "Version",
       commitLabel: "Build Commit"
     },
@@ -1224,7 +1362,9 @@ export const en = {
       downloadBackup: "Download Backup",
       preparingBackup: "Preparing…",
       backupSuccess: "Backup downloaded ({{filename}}).",
-      backupError: "Failed to download database backup."
+      backupError: "Failed to download database backup.",
+      consistentSnapshot: "Consistent Snapshot",
+      zeroDowntime: "Zero Downtime"
     }
   }
 };

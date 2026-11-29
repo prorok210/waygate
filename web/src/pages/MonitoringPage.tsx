@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import "../styles-ops.css";
 import type { WaygateApiClient } from "../api/client";
 import type {
   MetricsSummaryDTO,
@@ -31,6 +32,7 @@ interface MonitoringPageProps {
   initialTimeseries?: MetricsTimeseriesDTO | null;
   initialClusterTimeseries?: ClusterTimeseriesData | null;
   onAlertCountChange?: (count: number) => void;
+  hideLivePill?: boolean;
 }
 
 interface MonitoringLatestRef {
@@ -478,7 +480,7 @@ export function MonitoringPage(props: MonitoringPageProps) {
     currentSeriesKey !== null && state.loadedSeriesKey !== currentSeriesKey;
 
   return (
-    <>
+    <div className="wg-ops-stack">
       <ClusterLoadOverviewCard
         nodes={nodes}
         selectedNodeId={state.selectedNodeId}
@@ -486,7 +488,7 @@ export function MonitoringPage(props: MonitoringPageProps) {
         liveEnabled={eventStream.liveEnabled}
         streamStatus={eventStream.status}
         lastUpdatedAt={effectiveLastUpdatedAt}
-        onToggleLive={eventStream.toggleLive}
+        onToggleLive={props.hideLivePill ? undefined : eventStream.toggleLive}
         onRefresh={() => void handleRefresh()}
         onSelectNode={state.setSelectedNodeId}
       />
@@ -503,6 +505,6 @@ export function MonitoringPage(props: MonitoringPageProps) {
         onSelectNode={state.setSelectedNodeId}
         onSelectRange={state.setRange}
       />
-    </>
+    </div>
   );
 }

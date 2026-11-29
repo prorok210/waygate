@@ -12,12 +12,14 @@ import {
 interface ModalProps {
   open: boolean;
   title: string;
+  subtitle?: string;
   onClose: () => void;
   children: ReactNode;
   footer?: ReactNode;
   extraWide?: boolean;
   wide?: boolean;
   small?: boolean;
+  variant?: "modal" | "drawer";
 }
 
 function getFocusableElements(container: HTMLElement): HTMLElement[] {
@@ -29,12 +31,14 @@ function getFocusableElements(container: HTMLElement): HTMLElement[] {
 export function Modal({
   open,
   title,
+  subtitle,
   onClose,
   children,
   footer,
   extraWide,
   wide,
-  small
+  small,
+  variant = "modal"
 }: ModalProps) {
   const { t } = useI18n();
   const dialogRef = useRef<HTMLDivElement | null>(null);
@@ -91,6 +95,7 @@ export function Modal({
     return null;
   }
 
+  const isDrawer = variant === "drawer";
   const sizeClass = extraWide
     ? "wg-modal-xl"
     : wide
@@ -101,7 +106,7 @@ export function Modal({
 
   const content = (
     <div
-      className="wg-modal-backdrop"
+      className={`wg-modal-backdrop ${isDrawer ? "is-drawer" : ""}`.trim()}
       role="dialog"
       aria-modal="true"
       aria-label={title}
@@ -111,9 +116,16 @@ export function Modal({
         }
       }}
     >
-      <div ref={dialogRef} tabIndex={-1} className={`wg-modal ${sizeClass}`.trim()}>
+      <div
+        ref={dialogRef}
+        tabIndex={-1}
+        className={`wg-modal ${isDrawer ? "is-drawer wg-drawer-panel" : ""} ${sizeClass}`.trim()}
+      >
         <div className="wg-modal-header">
-          <h2>{title}</h2>
+          <div>
+            <h2>{title}</h2>
+            {subtitle ? <p className="wg-modal-subtitle">{subtitle}</p> : null}
+          </div>
           <button
             type="button"
             className="wg-btn wg-btn-icon wg-btn-ghost"
@@ -123,7 +135,7 @@ export function Modal({
             <CloseIcon size={16} />
           </button>
         </div>
-        <div>{children}</div>
+        <div className="wg-modal-body">{children}</div>
         {footer ? <div className="wg-modal-footer">{footer}</div> : null}
       </div>
     </div>

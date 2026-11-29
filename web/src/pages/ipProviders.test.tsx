@@ -259,6 +259,11 @@ describe("IpProvidersPage & ipProvidersHelpers (#110, #113)", () => {
       expect(html).toContain("node-1");
       expect(html).toContain("198.51.100.10");
       expect(html).toContain("203.0.113.20");
+      expect(html).toContain("wg-ops-stepper");
+      expect(html).toContain("wg-ops-ip-compare");
+      expect(html).toContain("Configured Providers");
+      expect(html).toContain("wg-ops-pill-purple");
+      expect(html).toContain("wg-ops-pill-info");
     }
 
     const providersHtml = renderToStaticMarkup(
@@ -286,13 +291,32 @@ describe("IpProvidersPage & ipProvidersHelpers (#110, #113)", () => {
           api={stubApi}
           initialSection="health"
           initialNodes={[BASE_NODE]}
-          initialChecks={SAMPLE_CHECKS}
+          initialChecks={[
+            ...SAMPLE_CHECKS,
+            {
+              id: 102,
+              node_id: 1,
+              node_name: "node-1",
+              family: "ipv6",
+              ip: "2001:db8::10",
+              port: 443,
+              ok: false,
+              rtt_ms: 0,
+              detail: "tls handshake 2001:db8::10:443: context deadline exceeded",
+              checked_at: "2026-05-01T12:00:01Z"
+            }
+          ]}
           initialProviders={[VM_PROVIDER]}
           initialRotations={[]}
         />
       </I18nProvider>
     );
     expect(healthHtml).toContain("14 ms");
+    expect(healthHtml).toContain("wg-ops-pill-text");
+    expect(healthHtml).toContain("wg-ops-ip-family-addr");
+    expect(healthHtml).toContain(
+      'title="tls handshake 2001:db8::10:443: context deadline exceeded"'
+    );
     expect(healthHtml).toContain("198.51.100.10");
   });
 

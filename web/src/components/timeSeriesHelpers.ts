@@ -7,7 +7,7 @@ export interface ChartSeries {
 
 export const CHART_WIDTH = 560;
 export const CHART_HEIGHT = 196;
-export const CHART_PAD_LEFT = 58;
+export const CHART_PAD_LEFT = 78;
 export const CHART_PAD_RIGHT = 14;
 export const CHART_PAD_TOP = 14;
 export const CHART_PAD_BOTTOM = 28;

@@ -369,6 +369,7 @@ export interface UserDTO {
   active_subscriptions_count: number;
   total_traffic_used_bytes: number;
   total_traffic_limit_bytes: number;
+  connected_ip?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -399,6 +400,7 @@ export interface SubscriptionDTO {
   expire_at: string | null;
   chain_ids: number[];
   chains: SubscriptionChainDTO[];
+  connected_ip?: string | null;
   note: string;
   created_at: string;
   updated_at: string;

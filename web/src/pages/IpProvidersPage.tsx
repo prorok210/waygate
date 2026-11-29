@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import "../styles-ops.css";
 import type { WaygateApiClient } from "../api/client";
 import type {
   IPCheckDTO,
@@ -29,6 +30,7 @@ import {
 } from "./ipProvidersHelpers";
 import {
   ActiveRotationCard,
+  ConfiguredProvidersOverviewCard,
   IpHealthSection,
   NodeIpStatusStrip,
   ProviderModal,
@@ -494,13 +496,20 @@ function RotationWizardSection({
 }) {
   const { t } = useI18n();
   return (
-    <section className="wg-card" aria-label={t("ip.wizardTitle")}>
-      <div className="wg-card-header">
-        <div>
+    <section className="wg-card wg-ops-card" aria-label={t("ip.wizardTitle")}>
+      <div className="wg-ops-card-header">
+        <div className="wg-ops-card-head-main">
           <h2 className="wg-card-title">{t("ip.wizardTitle")}</h2>
           <p className="wg-card-subtitle">{t("ip.wizardSubtitle")}</p>
         </div>
       </div>
+      {activeRotation ? (
+        <ActiveRotationCard
+          rotation={activeRotation}
+          busyKey={busyKey}
+          onAction={onRotationAction}
+        />
+      ) : null}
       <RotationPlanForm
         nodes={state.nodes}
         ipProviders={state.vmProviders}
@@ -536,13 +545,6 @@ function RotationWizardSection({
         onPlanDomainChange={plan.setPlanDomain}
         onSubmit={(event) => void plan.handlePlanRotation(event)}
       />
-      {activeRotation ? (
-        <ActiveRotationCard
-          rotation={activeRotation}
-          busyKey={busyKey}
-          onAction={onRotationAction}
-        />
-      ) : null}
       <RotationsHistoryTable
         rotations={state.rotations}
         onSelect={state.setActiveRotationId}
@@ -649,7 +651,7 @@ function IpSectionContent({
     );
   }
   return (
-    <>
+    <div className="wg-ops-stack">
       <NodeIpStatusStrip
         nodes={state.nodes}
         latestByNodeFamily={latestByNodeFamily}
@@ -658,14 +660,37 @@ function IpSectionContent({
         onRunChecks={ops.handleRunChecks}
         onOpenHistory={() => onSelectSection("health")}
       />
-      <RotationWizardSection
-        state={state}
-        plan={plan}
-        activeRotation={activeRotation}
-        busyKey={busyKey}
-        onRotationAction={ops.handleRotationAction}
-      />
-    </>
+      <div className="wg-ops-ip-split">
+        <ConfiguredProvidersOverviewCard
+          vmProviders={state.vmProviders}
+          dnsProviders={state.dnsProviders}
+          catalog={state.catalog}
+          selectedVmProviderId={plan.planProviderId}
+          selectedDnsProviderId={plan.planDnsProviderId}
+          busyKey={busyKey}
+          onSelectProvider={(prov) => {
+            if (prov.category === "dns") {
+              plan.setPlanDnsProviderId(String(prov.id));
+            } else {
+              plan.handleSelectIpProvider(String(prov.id));
+            }
+          }}
+          onOpenProvidersTab={(category) => {
+            onSelectProviderTab(category);
+            onSelectSection("providers");
+          }}
+          onOpenCreate={provModal.openForCategory}
+          onDelete={onRequestDeleteProvider}
+        />
+        <RotationWizardSection
+          state={state}
+          plan={plan}
+          activeRotation={activeRotation}
+          busyKey={busyKey}
+          onRotationAction={ops.handleRotationAction}
+        />
+      </div>
+    </div>
   );
 }
 

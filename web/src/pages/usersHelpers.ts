@@ -10,11 +10,68 @@ import type {
   UserPatchInput,
   UserStatus
 } from "../api/types";
-import { fromDatetimeLocalValue, toDatetimeLocalValue } from "../utils/format";
+import { fromDatetimeLocalValue, toDatetimeLocalValue, toSafeHttpUrl } from "../utils/format";
 
 export const GIB = 1024 * 1024 * 1024;
 export type SubFormatKey = "vless" | "singbox" | "clash" | "html" | "json";
 export type UsersViewMode = "by-user" | "all-subscriptions";
+
+export interface ClientDeepLink {
+  id: "happ" | "hiddify" | "v2rayn" | "clash";
+  name: string;
+  tag: string;
+  href: string | null;
+}
+
+export function getUserInitials(displayName: string, username: string): string {
+  const source = (displayName || username).trim();
+  if (!source) {
+    return "?";
+  }
+  const parts = source.split(/[\s._-]+/).filter(Boolean);
+  if (parts.length >= 2) {
+    return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
+  }
+  return source.slice(0, 2).toUpperCase();
+}
+
+export function buildClientDeepLinks(
+  subUrl: string | undefined,
+  profileName: string
+): ClientDeepLink[] {
+  const safeUrl = toSafeHttpUrl(subUrl);
+  if (!safeUrl) {
+    return [
+      { id: "happ", name: "Happ", tag: "iOS / Android", href: null },
+      { id: "hiddify", name: "Hiddify", tag: "Cross-platform", href: null },
+      { id: "v2rayn", name: "v2rayN", tag: "Windows / Android", href: null },
+      { id: "clash", name: "Clash Meta", tag: "Mihomo YAML", href: null }
+    ];
+  }
+  const encodedUrl = encodeURIComponent(safeUrl);
+  const encodedName = encodeURIComponent(profileName.trim() || "Waygate");
+  return [
+    { id: "happ", name: "Happ", tag: "iOS / Android", href: `happ://add/${safeUrl}` },
+    {
+      id: "hiddify",
+      name: "Hiddify",
+      tag: "Cross-platform",
+      href: `hiddify://import/${safeUrl}`
+    },
+    {
+      id: "v2rayn",
+      name: "v2rayN",
+      tag: "Windows / Android",
+      href: `v2rayng://install-sub?url=${encodedUrl}`
+    },
+    {
+      id: "clash",
+      name: "Clash Meta",
+      tag: "Mihomo YAML",
+      href: `clash://install-config?url=${encodedUrl}&name=${encodedName}`
+    }
+  ];
+}
 
 export interface UserAccountFormState {
   id: number | null;
@@ -218,6 +275,7 @@ export function filterUsersAndSubscriptions(
       sub.name.toLowerCase().includes(q) ||
       sub.username.toLowerCase().includes(q) ||
       sub.user_display_name.toLowerCase().includes(q) ||
+      (sub.connected_ip ?? "").toLowerCase().includes(q) ||
       sub.note.toLowerCase().includes(q)
     );
   });
@@ -241,6 +299,7 @@ export function filterUsersAndSubscriptions(
       u.username.toLowerCase().includes(q) ||
       u.display_name.toLowerCase().includes(q) ||
       u.telegram_id.toLowerCase().includes(q) ||
+      (u.connected_ip ?? "").toLowerCase().includes(q) ||
       u.note.toLowerCase().includes(q) ||
       hasMatchingSubs
     );

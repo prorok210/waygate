@@ -3,11 +3,91 @@ import type {
   ClientTransport,
   NodeCreateInput,
   NodeDTO,
+  NodeSummaryMetric,
+  ProviderDTO,
   RealityKeypairDTO,
   RealityMode,
   TransitTransport
 } from "../api/types";
 import { translate, type TranslateFn } from "../i18n";
+
+export type NodeStatusFilter = "all" | "online" | "degraded" | "disabled";
+export type NodeHealthState = "online" | "degraded" | "disabled";
+
+export function resolveNodeHealthState(
+  node: NodeDTO,
+  metric?: NodeSummaryMetric | null
+): NodeHealthState {
+  if (!node.enabled) {
+    return "disabled";
+  }
+  if (
+    Boolean(node.last_error.trim()) ||
+    (metric != null && !metric.xray_up) ||
+    !node.last_seen_at
+  ) {
+    return "degraded";
+  }
+  return "online";
+}
+
+export function countNodesByStatus(
+  nodes: NodeDTO[],
+  metricsById: ReadonlyMap<number, NodeSummaryMetric>
+): Record<NodeStatusFilter, number> {
+  const counts: Record<NodeStatusFilter, number> = {
+    all: nodes.length,
+    online: 0,
+    degraded: 0,
+    disabled: 0
+  };
+  for (const node of nodes) {
+    const state = resolveNodeHealthState(node, metricsById.get(node.id));
+    counts[state] += 1;
+  }
+  return counts;
+}
+
+export function filterNodesList(
+  nodes: NodeDTO[],
+  providers: ProviderDTO[],
+  metricsById: ReadonlyMap<number, NodeSummaryMetric>,
+  query: string,
+  status: NodeStatusFilter
+): NodeDTO[] {
+  const providerById = new Map(providers.map((p) => [p.id, p.name.toLowerCase()]));
+  const needle = query.trim().toLowerCase();
+  return nodes.filter((node) => {
+    if (
+      status !== "all" &&
+      resolveNodeHealthState(node, metricsById.get(node.id)) !== status
+    ) {
+      return false;
+    }
+    if (!needle) {
+      return true;
+    }
+    const ipProv = node.ip_provider_id ? (providerById.get(node.ip_provider_id) ?? "") : "";
+    const dnsProv = node.dns_provider_id ? (providerById.get(node.dns_provider_id) ?? "") : "";
+    const haystack = [
+      node.name,
+      node.public_domain,
+      node.public_ipv4,
+      node.public_ipv6,
+      node.wg_ip,
+      node.agent_addr,
+      node.reality_sni,
+      node.reality_dest,
+      node.host_label_base,
+      node.client_transport,
+      ipProv,
+      dnsProv
+    ]
+      .join(" ")
+      .toLowerCase();
+    return haystack.includes(needle);
+  });
+}
 
 export interface NodeFormState {
   id: number | null;

@@ -35,6 +35,8 @@ import { LoginScreen, SecuritySettingsPanel } from "../components/AuthViews";
 import { DropdownMenu } from "../components/DropdownMenu";
 import { SafeQrImage } from "../components/SafeQrImage";
 import { I18nProvider, translate, type TranslateFn } from "../i18n";
+import { en } from "../i18n/en";
+import { ru } from "../i18n/ru";
 import {
   ALERT_METRIC_LABELS,
   buildAlertRulePayload,
@@ -3782,5 +3784,37 @@ describe("M2 Sync: Universal Nodes, Gateways, Chains, Users/Subs & Inline Modal 
       server_id: "123456",
       location: "nbg1-dc3"
     });
+  });
+
+  it("keeps EN and RU i18n dictionaries 100% symmetrical, non-empty, and free of device wording on Users", () => {
+    const collectLeafKeys = (obj: Record<string, unknown>, prefix = ""): string[] => {
+      const out: string[] = [];
+      for (const [k, v] of Object.entries(obj)) {
+        const path = prefix ? `${prefix}.${k}` : k;
+        if (typeof v === "string") {
+          expect(v.trim().length, `Empty i18n value for ${path}`).toBeGreaterThan(0);
+          out.push(path);
+        } else if (v && typeof v === "object") {
+          out.push(...collectLeafKeys(v as Record<string, unknown>, path));
+        }
+      }
+      return out.sort();
+    };
+
+    const enKeys = collectLeafKeys(en);
+    const ruKeys = collectLeafKeys(ru);
+    expect(ruKeys).toEqual(enKeys);
+
+    // Users namespace has zero "device" / "устройств" framing across EN & RU
+    for (const [key, val] of Object.entries(en.users)) {
+      expect(val.toLowerCase(), `en.users.${key} should not contain device`).not.toContain(
+        "device"
+      );
+    }
+    for (const [key, val] of Object.entries(ru.users)) {
+      expect(val.toLowerCase(), `ru.users.${key} should not contain устройств`).not.toContain(
+        "устройств"
+      );
+    }
   });
 });

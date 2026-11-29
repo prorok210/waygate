@@ -13,8 +13,10 @@ import (
 )
 
 const (
-	grpcMethodAlterInbound = "/xray.app.proxyman.command.HandlerService/AlterInbound"
-	grpcMethodQueryStats   = "/xray.app.stats.command.StatsService/QueryStats"
+	grpcMethodAlterInbound         = "/xray.app.proxyman.command.HandlerService/AlterInbound"
+	grpcMethodQueryStats           = "/xray.app.stats.command.StatsService/QueryStats"
+	grpcMethodGetAllOnlineUsers    = "/xray.app.stats.command.StatsService/GetAllOnlineUsers"
+	grpcMethodGetStatsOnlineIPList = "/xray.app.stats.command.StatsService/GetStatsOnlineIpList"
 
 	typeNameAddUserOperation    = "xray.app.proxyman.command.AddUserOperation"
 	typeNameRemoveUserOperation = "xray.app.proxyman.command.RemoveUserOperation"
@@ -81,6 +83,16 @@ type xrayVLESSAccount struct {
 type xrayQueryStatsRequest struct {
 	Pattern string
 	Reset   bool
+}
+
+type xrayGetStatsRequest struct {
+	Name  string
+	Reset bool
+}
+
+type xrayOnlineIPListResponse struct {
+	Name string
+	IPs  map[string]int64
 }
 
 type xrayStat struct {
@@ -597,4 +609,166 @@ func decodeStat(b []byte) (xrayStat, error) {
 		}
 	}
 	return st, nil
+}
+
+func encodeGetStatsRequest(req xrayGetStatsRequest) []byte {
+	var b []byte
+	if req.Name != "" {
+		b = protowire.AppendTag(b, 1, protowire.BytesType)
+		b = protowire.AppendString(b, req.Name)
+	}
+	if req.Reset {
+		b = protowire.AppendTag(b, 2, protowire.VarintType)
+		b = protowire.AppendVarint(b, 1)
+	}
+	return b
+}
+
+func decodeGetStatsRequest(b []byte) (xrayGetStatsRequest, error) {
+	var req xrayGetStatsRequest
+	for len(b) > 0 {
+		num, typ, n := protowire.ConsumeTag(b)
+		if n < 0 {
+			return xrayGetStatsRequest{}, protowire.ParseError(n)
+		}
+		b = b[n:]
+		var err error
+		switch num {
+		case 1:
+			req.Name, b, err = consumeWireString(b, typ, "GetStatsRequest.name")
+		case 2:
+			var v uint64
+			v, b, err = consumeWireVarint(b, typ, "GetStatsRequest.reset")
+			if err == nil {
+				req.Reset = v != 0
+			}
+		default:
+			b, err = skipWireField(b, num, typ)
+		}
+		if err != nil {
+			return xrayGetStatsRequest{}, err
+		}
+	}
+	return req, nil
+}
+
+func encodeGetAllOnlineUsersResponse(users []string) []byte {
+	var b []byte
+	for _, u := range users {
+		b = protowire.AppendTag(b, 1, protowire.BytesType)
+		b = protowire.AppendString(b, u)
+	}
+	return b
+}
+
+func decodeGetAllOnlineUsersResponse(b []byte) ([]string, error) {
+	var users []string
+	for len(b) > 0 {
+		num, typ, n := protowire.ConsumeTag(b)
+		if n < 0 {
+			return nil, protowire.ParseError(n)
+		}
+		b = b[n:]
+		var err error
+		switch num {
+		case 1:
+			var u string
+			u, b, err = consumeWireString(b, typ, "GetAllOnlineUsersResponse.users")
+			if err == nil {
+				users = append(users, u)
+			}
+		default:
+			b, err = skipWireField(b, num, typ)
+		}
+		if err != nil {
+			return nil, err
+		}
+	}
+	return users, nil
+}
+
+func encodeGetStatsOnlineIPListResponse(resp xrayOnlineIPListResponse) []byte {
+	var b []byte
+	if resp.Name != "" {
+		b = protowire.AppendTag(b, 1, protowire.BytesType)
+		b = protowire.AppendString(b, resp.Name)
+	}
+	for ip, ts := range resp.IPs {
+		var entry []byte
+		if ip != "" {
+			entry = protowire.AppendTag(entry, 1, protowire.BytesType)
+			entry = protowire.AppendString(entry, ip)
+		}
+		if ts != 0 {
+			entry = protowire.AppendTag(entry, 2, protowire.VarintType)
+			//nolint:gosec // G115: protobuf int64 wire format encodes two's-complement bit pattern as uint64 varint
+			entry = protowire.AppendVarint(entry, uint64(ts))
+		}
+		b = protowire.AppendTag(b, 2, protowire.BytesType)
+		b = protowire.AppendBytes(b, entry)
+	}
+	return b
+}
+
+func decodeGetStatsOnlineIPListResponse(b []byte) (xrayOnlineIPListResponse, error) {
+	resp := xrayOnlineIPListResponse{IPs: make(map[string]int64)}
+	for len(b) > 0 {
+		num, typ, n := protowire.ConsumeTag(b)
+		if n < 0 {
+			return xrayOnlineIPListResponse{}, protowire.ParseError(n)
+		}
+		b = b[n:]
+		var err error
+		switch num {
+		case 1:
+			resp.Name, b, err = consumeWireString(b, typ, "GetStatsOnlineIpListResponse.name")
+		case 2:
+			var raw []byte
+			raw, b, err = consumeWireBytes(b, typ, "GetStatsOnlineIpListResponse.ips")
+			if err == nil {
+				var k string
+				var v int64
+				k, v, err = decodeStringInt64MapEntry(raw)
+				if err == nil && k != "" {
+					resp.IPs[k] = v
+				}
+			}
+		default:
+			b, err = skipWireField(b, num, typ)
+		}
+		if err != nil {
+			return xrayOnlineIPListResponse{}, err
+		}
+	}
+	return resp, nil
+}
+
+func decodeStringInt64MapEntry(b []byte) (string, int64, error) {
+	var key string
+	var val int64
+	for len(b) > 0 {
+		num, typ, n := protowire.ConsumeTag(b)
+		if n < 0 {
+			return "", 0, protowire.ParseError(n)
+		}
+		b = b[n:]
+		var err error
+		switch num {
+		case 1:
+			key, b, err = consumeWireString(b, typ, "ips.key")
+		case 2:
+			var raw uint64
+			raw, b, err = consumeWireVarint(b, typ, "ips.value")
+			if err == nil {
+				//nolint:gosec // G115: protobuf int64 wire format decodes two's-complement uint64 varint back to int64
+				val = int64(raw)
+			}
+		default:
+			b, err = skipWireField(b, num, typ)
+		}
+		if err != nil {
+			return "", 0, err
+		}
+	}
+	return key, val, nil
 }

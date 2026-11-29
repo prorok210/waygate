@@ -242,6 +242,7 @@ type UserDTO struct {
 	ActiveSubscriptionsCount int       `json:"active_subscriptions_count"`
 	TotalTrafficUsedBytes    int64     `json:"total_traffic_used_bytes"`
 	TotalTrafficLimitBytes   int64     `json:"total_traffic_limit_bytes"`
+	ConnectedIP              string    `json:"connected_ip,omitempty"`
 	CreatedAt                time.Time `json:"created_at"`
 	UpdatedAt                time.Time `json:"updated_at"`
 }
@@ -280,6 +281,7 @@ type SubscriptionDTO struct {
 	ExpireAt             *time.Time             `json:"expire_at"`
 	ChainIDs             []int64                `json:"chain_ids"`
 	Chains               []SubscriptionChainDTO `json:"chains"`
+	ConnectedIP          string                 `json:"connected_ip,omitempty"`
 	Note                 string                 `json:"note"`
 	CreatedAt            time.Time              `json:"created_at"`
 	UpdatedAt            time.Time              `json:"updated_at"`

@@ -1,15 +1,18 @@
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import "../styles-ops.css";
 import type { WaygateApiClient } from "../api/client";
 import type { GatewayDTO, NodeDTO, ProbeResultDTO } from "../api/types";
 import { ConfirmModal } from "../components/ConfirmModal";
 import { executeConfirmedDelete } from "../components/confirmHelpers";
 import { useToast } from "../components/toastContext";
 import { useI18n } from "../i18n";
-import { formatRtt } from "../utils/format";
+import { copyTextToClipboard, formatRtt } from "../utils/format";
 import {
   buildGatewayCreatePayload,
   buildGatewayPatchPayload,
   emptyGatewayForm,
+  filterGateways,
+  formatGatewayEndpoint,
   gatewayToFormState,
   type GatewayFormState
 } from "./gatewaysHelpers";
@@ -86,6 +89,40 @@ function useGatewaysData(
   return { gateways, nodes, loading, loadAll };
 }
 
+function resolveProbeInput(probeNodeId: string): { node_id?: number } {
+  const nodeIdNum = Number(probeNodeId);
+  return probeNodeId && Number.isInteger(nodeIdNum) && nodeIdNum > 0
+    ? { node_id: nodeIdNum }
+    : {};
+}
+
+async function runGatewayBatchProbe(
+  api: WaygateApiClient,
+  targets: GatewayDTO[],
+  probeNodeId: string,
+  onBusy: (key: string | null) => void,
+  onResult: (gwId: number, res: ProbeResultDTO) => void
+): Promise<{ okCount: number; failCount: number }> {
+  const input = resolveProbeInput(probeNodeId);
+  let okCount = 0;
+  let failCount = 0;
+  for (const gw of targets) {
+    onBusy(`probe-${gw.id}`);
+    try {
+      const res = await api.probeGateway(gw.id, input);
+      onResult(gw.id, res);
+      if (res.ok) {
+        okCount += 1;
+      } else {
+        failCount += 1;
+      }
+    } catch {
+      failCount += 1;
+    }
+  }
+  return { okCount, failCount };
+}
+
 function useGatewaysActions(
   api: WaygateApiClient,
   data: ReturnType<typeof useGatewaysData>,
@@ -95,6 +132,7 @@ function useGatewaysActions(
   const { t } = useI18n();
   const toast = useToast();
   const [busyKey, setBusyKey] = useState<string | null>(null);
+  const [probingAll, setProbingAll] = useState(false);
   const [probeNodeId, setProbeNodeId] = useState("");
   const [probeMap, setProbeMap] = useState<Record<number, ProbeResultDTO>>({});
   const [modalOpen, setModalOpen] = useState(
@@ -129,12 +167,7 @@ function useGatewaysActions(
   async function handleProbe(gw: GatewayDTO) {
     setBusyKey(`probe-${gw.id}`);
     try {
-      const nodeIdNum = Number(probeNodeId);
-      const input =
-        probeNodeId && Number.isInteger(nodeIdNum) && nodeIdNum > 0
-          ? { node_id: nodeIdNum }
-          : {};
-      const res = await api.probeGateway(gw.id, input);
+      const res = await api.probeGateway(gw.id, resolveProbeInput(probeNodeId));
       setProbeMap((prev) => ({ ...prev, [gw.id]: res }));
       if (res.ok) {
         toast.success(
@@ -154,6 +187,44 @@ function useGatewaysActions(
     }
   }
 
+  async function handleProbeAll(targets: GatewayDTO[]) {
+    if (targets.length === 0) {
+      return;
+    }
+    setProbingAll(true);
+    try {
+      const { okCount, failCount } = await runGatewayBatchProbe(
+        api,
+        targets,
+        probeNodeId,
+        setBusyKey,
+        (gwId, res) => setProbeMap((prev) => ({ ...prev, [gwId]: res }))
+      );
+      if (failCount === 0) {
+        toast.success(t("gateways.probeAllOk", { ok: okCount, total: targets.length }));
+      } else {
+        toast.warning(t("gateways.probeAllPartial", { ok: okCount, failed: failCount }));
+      }
+      await data.loadAll();
+    } finally {
+      setBusyKey(null);
+      setProbingAll(false);
+    }
+  }
+
+  async function handleCopyEndpoint(gw: GatewayDTO) {
+    const endpoint = formatGatewayEndpoint(gw);
+    if (endpoint === "—") {
+      return;
+    }
+    const ok = await copyTextToClipboard(endpoint);
+    if (ok) {
+      toast.success(t("common.copied", { label: endpoint }));
+    } else {
+      toast.error(t("common.copyFailed"));
+    }
+  }
+
   async function handleDelete(gw: GatewayDTO) {
     setBusyKey(`del-${gw.id}`);
     try {
@@ -169,6 +240,7 @@ function useGatewaysActions(
 
   return {
     busyKey,
+    probingAll,
     probeNodeId,
     setProbeNodeId,
     probeMap,
@@ -180,6 +252,8 @@ function useGatewaysActions(
     setModalError,
     handleSave,
     handleProbe,
+    handleProbeAll,
+    handleCopyEndpoint,
     handleDelete
   };
 }
@@ -194,18 +268,29 @@ export function GatewaysPage({
   const { t } = useI18n();
   const data = useGatewaysData(api, initialGateways, initialNodes);
   const act = useGatewaysActions(api, data, initialModalOpen, initialEditingGateway);
+  const [searchQuery, setSearchQuery] = useState("");
   const [pendingDeleteGateway, setPendingDeleteGateway] = useState<GatewayDTO | null>(null);
 
+  const visibleGateways = useMemo(
+    () => filterGateways(data.gateways, searchQuery),
+    [data.gateways, searchQuery]
+  );
+
   return (
-    <>
+    <div className="wg-ops-stack">
       <GatewaysTableSection
-        gateways={data.gateways}
+        gateways={visibleGateways}
+        totalCount={data.gateways.length}
         nodes={data.nodes}
+        searchQuery={searchQuery}
         probeNodeId={act.probeNodeId}
         probeMap={act.probeMap}
         loading={data.loading}
+        probingAll={act.probingAll}
         busyKey={act.busyKey}
+        onSearchChange={setSearchQuery}
         onProbeNodeChange={act.setProbeNodeId}
+        onProbeAll={() => void act.handleProbeAll(visibleGateways)}
         onRefresh={() => void data.loadAll()}
         onCreate={() => {
           act.setForm(emptyGatewayForm());
@@ -213,6 +298,7 @@ export function GatewaysPage({
           act.setModalOpen(true);
         }}
         onProbe={(gw) => void act.handleProbe(gw)}
+        onCopyEndpoint={(gw) => void act.handleCopyEndpoint(gw)}
         onEdit={(gw) => {
           act.setForm(gatewayToFormState(gw));
           act.setModalError(null);
@@ -254,6 +340,6 @@ export function GatewaysPage({
           )
         }
       />
-    </>
+    </div>
   );
 }

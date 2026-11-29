@@ -34,11 +34,23 @@ import {
   type RuleFormState
 } from "./alertsHelpers";
 
-function eventBadgeClass(ev: Pick<AlertEventDTO, "state" | "severity">): string {
+function eventPillClass(ev: Pick<AlertEventDTO, "state" | "severity">): string {
   if (ev.state !== "firing") {
-    return "wg-badge-ok";
+    return "wg-ops-pill wg-ops-pill-healthy";
   }
-  return ev.severity === "critical" ? "wg-badge-danger" : "wg-badge-warn";
+  return ev.severity === "critical"
+    ? "wg-ops-pill wg-ops-pill-danger"
+    : "wg-ops-pill wg-ops-pill-warn";
+}
+
+function severityPillClass(severity: AlertSeverity): string {
+  if (severity === "critical") {
+    return "wg-ops-pill wg-ops-pill-danger";
+  }
+  if (severity === "warning") {
+    return "wg-ops-pill wg-ops-pill-warn";
+  }
+  return "wg-ops-pill wg-ops-pill-info";
 }
 
 export function ActiveIncidentsCard({
@@ -60,20 +72,25 @@ export function ActiveIncidentsCard({
   const ruleById = new Map<number, AlertRuleDTO>(rules.map((r) => [r.id, r]));
 
   return (
-    <section className="wg-card" aria-label={t("alerts.activeIncidentsTitle")}>
-      <div className="wg-card-header">
-        <div>
-          <h2 className="wg-card-title wg-title-with-icon">
-            <AlertIcon size={16} />
-            {t("alerts.activeIncidentsTitle")}
-          </h2>
+    <section className="wg-card wg-ops-card" aria-label={t("alerts.activeIncidentsTitle")}>
+      <div className="wg-ops-card-header">
+        <div className="wg-ops-card-head-main">
+          <div className="wg-ops-card-title-row">
+            <h2 className="wg-card-title wg-title-with-icon">
+              <AlertIcon size={16} />
+              {t("alerts.activeIncidentsTitle")}
+            </h2>
+            <span
+              className={`wg-ops-pill ${
+                incidents.length > 0 ? "wg-ops-pill-danger" : "wg-ops-pill-healthy"
+              }`}
+            >
+              <span className="wg-ops-pill-dot" aria-hidden="true" />
+              {incidents.length}
+            </span>
+          </div>
           <p className="wg-card-subtitle">{t("alerts.activeIncidentsSubtitle")}</p>
         </div>
-        <span
-          className={`wg-badge ${incidents.length > 0 ? "wg-badge-danger" : "wg-badge-ok"}`}
-        >
-          {incidents.length}
-        </span>
       </div>
 
       {incidents.length === 0 ? (
@@ -102,21 +119,26 @@ export function ActiveIncidentsCard({
                       <div className="wg-kv">
                         <strong>{ev.rule_name}</strong>
                         {muted ? (
-                          <span className="wg-badge wg-badge-info">
+                          <span className="wg-ops-pill wg-ops-pill-info">
                             {t("alerts.mutedBadge")}
                           </span>
                         ) : null}
                       </div>
                       <div className="wg-small wg-muted">{ev.message}</div>
                     </td>
-                    <td>{ev.node_name || t("alerts.clusterTarget")}</td>
+                    <td className="wg-mono wg-small">
+                      {ev.node_name || t("alerts.clusterTarget")}
+                    </td>
                     <td>
-                      <span className={`wg-badge ${eventBadgeClass(ev)}`}>
+                      <span className={eventPillClass(ev)}>
+                        <span className="wg-ops-pill-dot" aria-hidden="true" />
                         {formatAlertState(ev.state, t)} · {formatAlertSeverity(ev.severity, t)}
                       </span>
                     </td>
-                    <td className="wg-mono">{ev.value}</td>
-                    <td className="wg-small wg-muted">{formatDateTime(ev.fired_at)}</td>
+                    <td className="wg-mono wg-tabular">{ev.value}</td>
+                    <td className="wg-small wg-muted wg-mono wg-tabular">
+                      {formatDateTime(ev.fired_at)}
+                    </td>
                     <td className="wg-col-actions">
                       <div className="wg-row-actions">
                         {muted ? (
@@ -170,13 +192,15 @@ export function ActiveMutesCard({
   const activeMutes = mutes.filter((m) => isMuteActive(m));
 
   return (
-    <section className="wg-card" aria-label={t("alerts.activeMutesTitle")}>
-      <div className="wg-card-header">
-        <div>
-          <h2 className="wg-card-title">{t("alerts.activeMutesTitle")}</h2>
+    <section className="wg-card wg-ops-card" aria-label={t("alerts.activeMutesTitle")}>
+      <div className="wg-ops-card-header">
+        <div className="wg-ops-card-head-main">
+          <div className="wg-ops-card-title-row">
+            <h2 className="wg-card-title">{t("alerts.activeMutesTitle")}</h2>
+            <span className="wg-ops-count-pill">{activeMutes.length}</span>
+          </div>
           <p className="wg-card-subtitle">{t("alerts.activeMutesSubtitle")}</p>
         </div>
-        <span className="wg-badge">{activeMutes.length}</span>
       </div>
 
       {activeMutes.length === 0 ? (
@@ -188,8 +212,6 @@ export function ActiveMutesCard({
               <tr>
                 <th>{t("alerts.colScope")}</th>
                 <th>{t("alerts.colUntil")}</th>
-                <th>{t("alerts.colReason")}</th>
-                <th>{t("alerts.colCreatedBy")}</th>
                 <th className="wg-col-actions-head">{t("common.actions")}</th>
               </tr>
             </thead>
@@ -197,19 +219,30 @@ export function ActiveMutesCard({
               {activeMutes.map((mute) => (
                 <tr key={mute.id}>
                   <td>
-                    <strong>{formatMuteScope(mute, t)}</strong>
+                    <div>
+                      <strong>{formatMuteScope(mute, t)}</strong>
+                    </div>
+                    <div className="wg-small wg-muted">
+                      {mute.reason || "—"}
+                      {mute.created_by ? (
+                        <>
+                          {" · "}
+                          <span className="wg-mono">{mute.created_by}</span>
+                        </>
+                      ) : null}
+                    </div>
                   </td>
                   <td>
                     {mute.mode === "until_resolved" ? (
-                      <span className="wg-badge wg-badge-info">
+                      <span className="wg-ops-pill wg-ops-pill-info">
                         {t("alerts.untilResolved")}
                       </span>
                     ) : (
-                      <span className="wg-small wg-muted">{formatMuteSchedule(mute, t)}</span>
+                      <span className="wg-small wg-muted wg-mono wg-tabular">
+                        {formatMuteSchedule(mute, t)}
+                      </span>
                     )}
                   </td>
-                  <td className="wg-small">{mute.reason || "—"}</td>
-                  <td className="wg-small wg-muted">{mute.created_by || "—"}</td>
                   <td className="wg-col-actions">
                     <div className="wg-row-actions">
                       <button
@@ -262,25 +295,30 @@ function AlertRuleRow({
         <div className="wg-kv">
           <strong>{rule.name}</strong>
           {rule.is_builtin ? (
-            <span className="wg-badge wg-badge-info">{t("alerts.builtinBadge")}</span>
+            <span className="wg-ops-pill wg-ops-pill-accent">{t("alerts.builtinBadge")}</span>
           ) : null}
           {muted ? (
-            <span className="wg-badge wg-badge-warn">{t("alerts.mutedBadge")}</span>
+            <span className="wg-ops-pill wg-ops-pill-warn">{t("alerts.mutedBadge")}</span>
           ) : null}
         </div>
-        <div className="wg-small wg-muted">
-          {formatAlertSeverity(rule.severity, t)} · {rule.duration_sec}s
-          {ruleMutes.some((m) => m.mode === "until_resolved")
-            ? ` · ${t("alerts.untilResolved")}`
-            : muted && muteTime
-              ? ` · ${t("alerts.muteUntil", { time: formatDateTime(muteTime) })}`
-              : ""}
+        <div className="wg-kv" style={{ marginTop: 4 }}>
+          <span className={severityPillClass(rule.severity)}>
+            {formatAlertSeverity(rule.severity, t)}
+          </span>
+          <span className="wg-small wg-muted wg-mono">{rule.duration_sec}s</span>
+          {ruleMutes.some((m) => m.mode === "until_resolved") ? (
+            <span className="wg-small wg-muted">{t("alerts.untilResolved")}</span>
+          ) : muted && muteTime ? (
+            <span className="wg-small wg-muted wg-mono">
+              {t("alerts.muteUntil", { time: formatDateTime(muteTime) })}
+            </span>
+          ) : null}
         </div>
       </td>
       <td className="wg-small">
-        <div className="wg-mono">
+        <code className="wg-ops-expr-code wg-mono">
           {t(`alerts.metrics.${rule.metric}`)} {rule.operator} {rule.threshold}
-        </div>
+        </code>
       </td>
       <td>
         <div className="wg-switch-wrap">
@@ -295,7 +333,10 @@ function AlertRuleRow({
           >
             <span className="wg-switch-thumb" aria-hidden="true" />
           </button>
-          <span className={`wg-badge ${rule.enabled ? "wg-badge-ok" : "wg-badge-warn"}`}>
+          <span
+            className={`wg-ops-pill ${rule.enabled ? "wg-ops-pill-healthy" : "wg-ops-pill-warn"}`}
+          >
+            <span className="wg-ops-pill-dot" aria-hidden="true" />
             {rule.enabled ? t("common.enabled") : t("common.disabled")}
           </span>
         </div>
@@ -356,10 +397,13 @@ export function AlertRulesCard({
 }) {
   const { t } = useI18n();
   return (
-    <section className="wg-card" aria-label={t("alerts.alertRulesTitle")}>
-      <div className="wg-card-header">
-        <div>
-          <h2 className="wg-card-title">{t("alerts.alertRulesTitle")}</h2>
+    <section className="wg-card wg-ops-card" aria-label={t("alerts.alertRulesTitle")}>
+      <div className="wg-ops-card-header">
+        <div className="wg-ops-card-head-main">
+          <div className="wg-ops-card-title-row">
+            <h2 className="wg-card-title">{t("alerts.alertRulesTitle")}</h2>
+            <span className="wg-ops-count-pill">{rules.length}</span>
+          </div>
           <p className="wg-card-subtitle">{t("alerts.alertRulesSubtitle")}</p>
         </div>
         <button type="button" className="wg-btn wg-btn-primary wg-btn-sm" onClick={onCreate}>
@@ -427,10 +471,13 @@ export function AlertHistoryCard({
   });
 
   return (
-    <section className="wg-card" aria-label={t("alerts.alertEventsTitle")}>
-      <div className="wg-card-header">
-        <div>
-          <h2 className="wg-card-title">{t("alerts.alertEventsTitle")}</h2>
+    <section className="wg-card wg-ops-card" aria-label={t("alerts.alertEventsTitle")}>
+      <div className="wg-ops-card-header">
+        <div className="wg-ops-card-head-main">
+          <div className="wg-ops-card-title-row">
+            <h2 className="wg-card-title">{t("alerts.alertEventsTitle")}</h2>
+            <span className="wg-ops-count-pill">{visibleEvents.length}</span>
+          </div>
           <p className="wg-card-subtitle">{t("alerts.alertEventsSubtitle")}</p>
         </div>
         <div className="wg-filters">
@@ -503,19 +550,26 @@ export function AlertHistoryCard({
                     </td>
                     <td>
                       <span
-                        className={`wg-badge ${ev.source === "webhook" ? "wg-badge-info" : ""}`}
+                        className={`wg-ops-pill ${
+                          ev.source === "webhook" ? "wg-ops-pill-purple" : ""
+                        }`}
                       >
                         {formatAlertSource(ev.source, t)}
                       </span>
                     </td>
-                    <td>{ev.node_name || t("alerts.clusterTarget")}</td>
+                    <td className="wg-mono wg-small">
+                      {ev.node_name || t("alerts.clusterTarget")}
+                    </td>
                     <td>
-                      <span className={`wg-badge ${eventBadgeClass(ev)}`}>
+                      <span className={eventPillClass(ev)}>
+                        <span className="wg-ops-pill-dot" aria-hidden="true" />
                         {formatAlertState(ev.state, t)} · {formatAlertSeverity(ev.severity, t)}
                       </span>
                     </td>
-                    <td className="wg-mono">{ev.value}</td>
-                    <td className="wg-small wg-muted">{formatDateTime(ev.fired_at)}</td>
+                    <td className="wg-mono wg-tabular">{ev.value}</td>
+                    <td className="wg-small wg-muted wg-mono wg-tabular">
+                      {formatDateTime(ev.fired_at)}
+                    </td>
                   </tr>
                 );
               })}
@@ -538,20 +592,56 @@ export function SecurityWebhookStatusCard({
   const origin = typeof window !== "undefined" ? window.location.origin : "";
   const snippet = buildSecurityWebhookCurlSnippet(status, origin);
   const enabled = status?.enabled ?? false;
+  const copyCurlLabel = t("alerts.webhookCopyCurl");
 
   return (
-    <section className="wg-card" aria-label={t("alerts.webhookTitle")}>
-      <div className="wg-card-header">
-        <div>
-          <h2 className="wg-card-title wg-title-with-icon">
-            <ShieldIcon size={16} />
-            {t("alerts.webhookTitle")}
-          </h2>
+    <section className="wg-card wg-ops-card" aria-label={t("alerts.webhookTitle")}>
+      <div className="wg-ops-card-header">
+        <div className="wg-ops-card-head-main">
+          <div className="wg-ops-card-title-row">
+            <h2 className="wg-card-title wg-title-with-icon">
+              <ShieldIcon size={16} />
+              {t("alerts.webhookTitle")}
+            </h2>
+          </div>
           <p className="wg-card-subtitle">{t("alerts.webhookSubtitle")}</p>
         </div>
-        <span className={`wg-badge ${enabled ? "wg-badge-ok" : "wg-badge-warn"}`}>
+        <span
+          className={`wg-ops-pill ${enabled ? "wg-ops-pill-healthy" : "wg-ops-pill-warn"}`}
+        >
+          <span className="wg-ops-pill-dot" aria-hidden="true" />
           {enabled ? t("alerts.webhookEnabled") : t("alerts.webhookDisabled")}
         </span>
+      </div>
+
+      <div className="wg-ops-webhook-summary">
+        <div className="wg-ops-webhook-meta-grid">
+          <div className="wg-ops-webhook-meta-item">
+            <span className="wg-ops-webhook-label">{t("alerts.webhookEndpoint")}</span>
+            <code className="wg-mono">
+              {status?.endpoint_path || "/api/v1/alerts/webhook/security"}
+            </code>
+          </div>
+          {status ? (
+            <div className="wg-ops-webhook-meta-item">
+              <span className="wg-ops-webhook-label">{t("alerts.webhookRateLimit")}</span>
+              <strong className="wg-small wg-mono">
+                {t("alerts.webhookRateLimitValue", { count: status.rate_limit_per_min })}
+              </strong>
+            </div>
+          ) : null}
+        </div>
+        <div className="wg-ops-webhook-copy-row">
+          <p className="wg-ops-webhook-copy-text">{t("alerts.webhookPamHint")}</p>
+          <button
+            type="button"
+            className="wg-btn wg-btn-sm"
+            onClick={() => onCopySnippet(snippet)}
+          >
+            <CopyIcon size={14} />
+            {copyCurlLabel}
+          </button>
+        </div>
       </div>
 
       <details className="wg-details">
@@ -564,33 +654,18 @@ export function SecurityWebhookStatusCard({
           ) : null}
           <div className="wg-kv wg-small">
             <span>
-              {t("alerts.webhookEndpoint")}:{" "}
-              <code>{status?.endpoint_path || "/api/v1/alerts/webhook/security"}</code>
-            </span>
-            <span>
               {t("alerts.webhookAuthHeader")}:{" "}
               <code>{status?.auth_header || "Authorization: Bearer <token>"}</code>
             </span>
             {status ? (
-              <>
-                <span>
-                  {t("alerts.webhookRateLimit")}:{" "}
-                  <strong>
-                    {t("alerts.webhookRateLimitValue", { count: status.rate_limit_per_min })}
-                  </strong>
-                </span>
-                <span>
-                  {t("alerts.webhookMaxBody")}:{" "}
-                  <strong>
-                    {t("alerts.webhookMaxBodyValue", { bytes: status.max_body_bytes })}
-                  </strong>
-                </span>
-              </>
+              <span>
+                {t("alerts.webhookMaxBody")}:{" "}
+                <strong className="wg-mono">
+                  {t("alerts.webhookMaxBodyValue", { bytes: status.max_body_bytes })}
+                </strong>
+              </span>
             ) : null}
           </div>
-          <p className="wg-small wg-muted" style={{ margin: 0 }}>
-            {t("alerts.webhookPamHint")}
-          </p>
           <pre className="wg-webhook-code">
             <code>{snippet}</code>
           </pre>
@@ -660,7 +735,7 @@ function AlertRuleFormFields({
           <label htmlFor="wg-rule-threshold">{t("alerts.ruleThreshold")}</label>
           <input
             id="wg-rule-threshold"
-            className="wg-input"
+            className="wg-input wg-mono"
             type="number"
             step="any"
             required
@@ -672,7 +747,7 @@ function AlertRuleFormFields({
           <label htmlFor="wg-rule-duration">{t("alerts.ruleDuration")}</label>
           <input
             id="wg-rule-duration"
-            className="wg-input"
+            className="wg-input wg-mono"
             type="number"
             min={0}
             step={1}
@@ -848,7 +923,7 @@ export function AlertMuteModal({
                 <label htmlFor="wg-mute-duration">{t("alerts.muteDurationMinutes")}</label>
                 <input
                   id="wg-mute-duration"
-                  className="wg-input"
+                  className="wg-input wg-mono"
                   type="number"
                   min={1}
                   max={43200}

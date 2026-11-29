@@ -28,9 +28,17 @@ type HealthResponse struct {
 
 // MetricsResponse is returned by GET /agent/v1/metrics.
 type MetricsResponse struct {
-	Timestamp   int64              `json:"timestamp"`
-	System      SystemMetrics      `json:"system"`
-	UserTraffic []UserTrafficDelta `json:"user_traffic"`
+	Timestamp     int64              `json:"timestamp"`
+	System        SystemMetrics      `json:"system"`
+	UserTraffic   []UserTrafficDelta `json:"user_traffic"`
+	UserOnlineIPs []UserOnlineIP     `json:"user_online_ips,omitempty"`
+}
+
+// UserOnlineIP holds the most recently observed active client IP for an Xray user email.
+type UserOnlineIP struct {
+	Email    string `json:"email"`
+	IP       string `json:"ip"`
+	LastSeen int64  `json:"last_seen,omitempty"`
 }
 
 // SystemMetrics captures host telemetry collected from /proc and /sys.
