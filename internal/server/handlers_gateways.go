@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
 	"net/netip"
 	"strconv"
@@ -353,6 +354,9 @@ func writeGatewayError(w http.ResponseWriter, err error) {
 	case isUpstreamValidationError(err):
 		writeUpstreamError(w, err)
 	default:
+		if err != nil {
+			slog.Error("gateway operation failed", slog.String("error", err.Error()))
+		}
 		writeError(w, http.StatusInternalServerError, "internal_error", "gateway operation failed")
 	}
 }

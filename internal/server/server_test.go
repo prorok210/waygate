@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
@@ -4849,4 +4850,58 @@ func TestHandlePatchNodeRejectsClearingIPv6UsedAsSenderHop(t *testing.T) {
 	var updatedGWEntry NodeDTO
 	require.NoError(t, json.Unmarshal(rec3.Body.Bytes(), &updatedGWEntry))
 	assert.Empty(t, updatedGWEntry.PublicIPv6)
+}
+
+func TestInternalErrorWritersLogServerSideWithoutLeakingHTTPBody(t *testing.T) {
+	var logBuf bytes.Buffer
+	prevLogger := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logBuf, &slog.HandlerOptions{Level: slog.LevelError})))
+	t.Cleanup(func() { slog.SetDefault(prevLogger) })
+
+	sentinel := errors.New("store: list nodes: disk I/O error (522)")
+
+	cases := []struct {
+		name     string
+		call     func(w http.ResponseWriter)
+		wantBody string
+		wantLog  string
+	}{
+		{
+			name:     "writeStoreError",
+			call:     func(w http.ResponseWriter) { writeStoreError(w, sentinel, "", "") },
+			wantBody: "internal server error",
+			wantLog:  "store operation failed",
+		},
+		{
+			name:     "writeChainError",
+			call:     func(w http.ResponseWriter) { writeChainError(w, sentinel) },
+			wantBody: "chain operation failed",
+			wantLog:  "chain operation failed",
+		},
+		{
+			name:     "writeGatewayError",
+			call:     func(w http.ResponseWriter) { writeGatewayError(w, sentinel) },
+			wantBody: "gateway operation failed",
+			wantLog:  "gateway operation failed",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			logBuf.Reset()
+			rec := httptest.NewRecorder()
+			tc.call(rec)
+
+			require.Equal(t, http.StatusInternalServerError, rec.Code)
+			var env ErrorEnvelope
+			require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &env))
+			assert.Equal(t, "internal_error", env.Code)
+			assert.Equal(t, tc.wantBody, env.Error)
+			assert.NotContains(t, rec.Body.String(), "522")
+
+			logged := logBuf.String()
+			assert.Contains(t, logged, tc.wantLog)
+			assert.Contains(t, logged, "disk I/O error (522)")
+		})
+	}
 }

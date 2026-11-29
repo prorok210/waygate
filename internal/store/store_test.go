@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -2422,4 +2423,190 @@ func (s *StoreSuite) TestDeleteNodeClearsOrphanedRuleWideUntilResolvedMutes() {
 	s.Require().NoError(s.store.DeleteNode(s.ctx, n3.ID))
 	_, err = s.store.GetAlertMuteByID(s.ctx, r2UntilResolved.ID)
 	s.Require().ErrorIs(err, ErrNotFound)
+}
+
+const envExternalSQLiteReaderDB = "WAYGATE_TEST_EXT_SQLITE_DB"
+
+// TestHelperExternalSQLiteReader is a subprocess entrypoint invoked by
+// TestOpenPreservesWALPOSIXLocksAcrossExternalProcess to simulate an external
+// process (such as sqlite3 or `waygated backup`) opening and cleanly closing
+// the live WAL database while Store holds it open.
+func TestHelperExternalSQLiteReader(t *testing.T) {
+	dbPath := os.Getenv(envExternalSQLiteReaderDB)
+	if dbPath == "" {
+		return
+	}
+	db, err := sql.Open("sqlite", dbPath)
+	require.NoError(t, err)
+	var count int
+	require.NoError(t, db.QueryRowContext(context.Background(), `SELECT COUNT(*) FROM nodes`).Scan(&count))
+	require.NoError(t, db.Close())
+}
+
+func TestOpenPreservesWALPOSIXLocksAcrossExternalProcess(t *testing.T) {
+	ctx := context.Background()
+	dbPath := filepath.Join(t.TempDir(), "state", "waygate.db")
+
+	s, err := Open(dbPath)
+	require.NoError(t, err)
+	defer func() { _ = s.Close() }()
+
+	// Seed a node so WAL/SHM sidecars are active and warm connection #1 of readDB.
+	n1 := &Node{Name: "lock-n1", AgentAddr: "10.250.0.81:9223", PublicIPv4: "198.51.100.81", Enabled: true}
+	require.NoError(t, s.CreateNode(ctx, n1))
+	nodes, err := s.ListNodes(ctx, NodeFilter{})
+	require.NoError(t, err)
+	require.Len(t, nodes, 1)
+
+	// Verify sidecars exist with 0600 before external opener runs.
+	for _, sidecar := range []string{dbPath, dbPath + "-wal", dbPath + "-shm"} {
+		fi, statErr := os.Lstat(sidecar)
+		require.NoError(t, statErr, "expected %s to exist", filepath.Base(sidecar))
+		require.Equal(t, os.FileMode(0o600), fi.Mode().Perm(), "sidecar %s mode", filepath.Base(sidecar))
+	}
+
+	// Simulate an external process opening and cleanly closing the same WAL database.
+	// If Open() accidentally stripped its own POSIX locks on waygate.db-shm (e.g. by
+	// opening/closing the -shm file after sql.Open), the external process thinks it is
+	// the sole connection and unlinks waygate.db-wal and waygate.db-shm on close.
+	cmd := exec.Command(os.Args[0], "-test.run=^TestHelperExternalSQLiteReader$")
+	cmd.Env = append(os.Environ(), envExternalSQLiteReaderDB+"="+dbPath)
+	out, cmdErr := cmd.CombinedOutput()
+	require.NoError(t, cmdErr, "external sqlite reader failed: %s", string(out))
+
+	// Both -wal and -shm must remain intact on disk while Store is open.
+	_, walStatErr := os.Lstat(dbPath + "-wal")
+	require.NoError(t, walStatErr, "external process must not unlink live waygate.db-wal")
+	_, shmStatErr := os.Lstat(dbPath + "-shm")
+	require.NoError(t, shmStatErr, "external process must not unlink live waygate.db-shm")
+
+	// Append fresh uncheckpointed WAL frames through the writer.
+	for i := range 20 {
+		require.NoError(t, s.InsertIPCheck(ctx, &IPCheck{
+			NodeID: n1.ID,
+			IP:     "198.51.100.81",
+			Family: "ipv4",
+			Port:   443,
+			OK:     true,
+			RTTMs:  int64(10 + i),
+		}))
+	}
+
+	// Fan out concurrent reads across all readDB pool connections. If -wal/-shm were
+	// unlinked, newly opened readDB connections open a fresh 0-byte -wal while reading
+	// the deleted in-process -shm WAL index and fail with SQLITE_IOERR_SHORT_READ (522).
+	var wg sync.WaitGroup
+	errCh := make(chan error, 64)
+	for range 8 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for range 5 {
+				gotNodes, qErr := s.ListNodes(ctx, NodeFilter{})
+				if qErr != nil {
+					errCh <- qErr
+					return
+				}
+				if len(gotNodes) != 1 {
+					errCh <- fmt.Errorf("ListNodes len=%d, want 1", len(gotNodes))
+					return
+				}
+				checks, qErr := s.ListAllIPChecks(ctx, 50)
+				if qErr != nil {
+					errCh <- qErr
+					return
+				}
+				if len(checks) != 20 {
+					errCh <- fmt.Errorf("ListAllIPChecks len=%d, want 20", len(checks))
+					return
+				}
+				if _, qErr := s.ListExternalGateways(ctx); qErr != nil {
+					errCh <- qErr
+					return
+				}
+				if _, qErr := s.ListChains(ctx); qErr != nil {
+					errCh <- qErr
+					return
+				}
+				if _, qErr := s.ListSubscriptions(ctx, SubscriptionFilter{}); qErr != nil {
+					errCh <- qErr
+					return
+				}
+			}
+		}()
+	}
+	wg.Wait()
+	close(errCh)
+	for rErr := range errCh {
+		require.NoError(t, rErr)
+	}
+}
+
+func TestOpenHardensPreExistingLooseSidecarPermissions(t *testing.T) {
+	ctx := context.Background()
+	dbDir := filepath.Join(t.TempDir(), "state")
+	dbPath := filepath.Join(dbDir, "waygate.db")
+
+	s1, err := Open(dbPath)
+	require.NoError(t, err)
+	require.NoError(t, s1.Close())
+
+	// Simulate pre-existing looser sidecar permissions (e.g. from an external copy/crash).
+	require.NoError(t, os.WriteFile(dbPath+"-wal", nil, 0o600))
+	require.NoError(t, os.Chmod(dbPath+"-wal", 0o644))
+	require.NoError(t, os.WriteFile(dbPath+"-shm", nil, 0o600))
+	require.NoError(t, os.Chmod(dbPath+"-shm", 0o644))
+
+	s2, err := Open(dbPath)
+	require.NoError(t, err)
+	defer func() { _ = s2.Close() }()
+
+	n := &Node{Name: "perm-n1", AgentAddr: "10.250.0.82:9223", PublicIPv4: "198.51.100.82", Enabled: true}
+	require.NoError(t, s2.CreateNode(ctx, n))
+	for _, p := range []string{dbPath, dbPath + "-wal", dbPath + "-shm"} {
+		fi, statErr := os.Lstat(p)
+		require.NoError(t, statErr)
+		require.Equal(t, os.FileMode(0o600), fi.Mode().Perm(), "file %s must be hardened to 0600", filepath.Base(p))
+	}
+
+	// Confirm POSIX WAL locks are still intact after hardening pre-existing loose sidecars.
+	cmd := exec.Command(os.Args[0], "-test.run=^TestHelperExternalSQLiteReader$")
+	cmd.Env = append(os.Environ(), envExternalSQLiteReaderDB+"="+dbPath)
+	out, cmdErr := cmd.CombinedOutput()
+	require.NoError(t, cmdErr, "external sqlite reader failed: %s", string(out))
+	_, shmStatErr := os.Lstat(dbPath + "-shm")
+	require.NoError(t, shmStatErr, "external process must not unlink waygate.db-shm after sidecar hardening")
+}
+
+func TestVerifyExistingRegularFileMode(t *testing.T) {
+	base := t.TempDir()
+
+	// Missing file is allowed (SQLite may not have created -wal/-shm yet).
+	require.NoError(t, verifyExistingRegularFileMode(filepath.Join(base, "absent.db-wal")))
+
+	// Regular 0600 file passes.
+	okFile := filepath.Join(base, "ok.db-shm")
+	require.NoError(t, os.WriteFile(okFile, nil, 0o600))
+	require.NoError(t, verifyExistingRegularFileMode(okFile))
+
+	// Regular file looser than 0600 fails closed with ErrInsecurePermissions.
+	looseFile := filepath.Join(base, "loose.db-shm")
+	require.NoError(t, os.WriteFile(looseFile, nil, 0o600))
+	require.NoError(t, os.Chmod(looseFile, 0o644))
+	require.ErrorIs(t, verifyExistingRegularFileMode(looseFile), ErrInsecurePermissions)
+
+	// Symlink file fails closed with ErrSymlinkRejected.
+	linkFile := filepath.Join(base, "link.db-shm")
+	require.NoError(t, os.Symlink(okFile, linkFile))
+	require.ErrorIs(t, verifyExistingRegularFileMode(linkFile), ErrSymlinkRejected)
+
+	// Symlink ancestor fails closed with ErrSymlinkRejected.
+	realDir := filepath.Join(base, "realdir")
+	require.NoError(t, os.Mkdir(realDir, 0o700))
+	linkDir := filepath.Join(base, "linkdir")
+	require.NoError(t, os.Symlink(realDir, linkDir))
+	require.ErrorIs(t, verifyExistingRegularFileMode(filepath.Join(linkDir, "sidecar.db-shm")), ErrSymlinkRejected)
+
+	// Directory target fails closed.
+	require.Error(t, verifyExistingRegularFileMode(realDir))
 }

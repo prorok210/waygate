@@ -2,6 +2,7 @@ package server
 
 import (
 	"errors"
+	"log/slog"
 	"net/http"
 	"strings"
 	"unicode/utf8"
@@ -552,6 +553,9 @@ func writeChainError(w http.ResponseWriter, err error) {
 	case isUpstreamValidationError(err):
 		writeUpstreamError(w, err)
 	default:
+		if err != nil {
+			slog.Error("chain operation failed", slog.String("error", err.Error()))
+		}
 		writeError(w, http.StatusInternalServerError, "internal_error", "chain operation failed")
 	}
 }

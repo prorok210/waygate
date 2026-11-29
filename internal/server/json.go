@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"strconv"
 	"strings"
@@ -197,6 +198,9 @@ func writeStoreError(w http.ResponseWriter, err error, notFoundMsg, conflictMsg 
 	case errors.Is(err, store.ErrInvalidInput):
 		writeError(w, http.StatusBadRequest, "bad_request", "invalid input")
 	default:
+		if err != nil {
+			slog.Error("store operation failed", slog.String("error", err.Error()))
+		}
 		writeError(w, http.StatusInternalServerError, "internal_error", "internal server error")
 	}
 }
