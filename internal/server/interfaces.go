@@ -10,11 +10,13 @@ import (
 
 	"github.com/prorok210/waygate/internal/auth"
 	"github.com/prorok210/waygate/internal/config"
+	"github.com/prorok210/waygate/internal/core"
 	"github.com/prorok210/waygate/internal/ipmgmt"
 	"github.com/prorok210/waygate/internal/metrics"
 	"github.com/prorok210/waygate/internal/proto"
 	"github.com/prorok210/waygate/internal/store"
 	"github.com/prorok210/waygate/internal/sub"
+	clustersync "github.com/prorok210/waygate/internal/sync"
 	"github.com/prorok210/waygate/internal/upstream"
 )
 
@@ -34,6 +36,11 @@ type NodeController interface {
 	RestartNode(ctx context.Context, nodeID int64) (xrayVersion string, err error)
 	ReconcileCluster(ctx context.Context) error
 	GetNodeHostInfo(ctx context.Context, nodeID int64) (*proto.HostInfoResponse, error)
+	GetNodeConfig(ctx context.Context, nodeID int64, revealSecrets bool) (*clustersync.NodeConfigSnapshot, error)
+	PreviewNodeConfig(ctx context.Context, nodeID int64, candidate clustersync.NodeConfigCandidate) (*clustersync.NodeConfigPreview, error)
+	ValidateNodeConfig(ctx context.Context, nodeID int64, candidate clustersync.NodeConfigCandidate) (*clustersync.NodeConfigValidation, error)
+	UpdateNodeConfig(ctx context.Context, nodeID int64, candidate clustersync.NodeConfigCandidate) (*clustersync.NodeConfigApplyResult, error)
+	ResetNodeConfig(ctx context.Context, nodeID int64, apply bool) (*clustersync.NodeConfigApplyResult, error)
 }
 
 // UpdateGatewayRequest carries optional mutable fields for GatewayService.UpdateGateway.
@@ -163,7 +170,8 @@ func (p DefaultSubPreviewer) RenderQRSVG(subURL string) (string, error) {
 	return sub.RenderQRSVG(subURL)
 }
 
-// SettingsService abstracts live runtime general, Telegram, and subscription-page settings.
+// SettingsService abstracts live runtime general, Telegram, core/client-template, and
+// subscription-page settings.
 type SettingsService interface {
 	GetGeneralSettings(ctx context.Context) (GeneralSettingsDTO, error)
 	UpdateGeneralSettings(ctx context.Context, req UpdateGeneralSettingsRequest) (GeneralSettingsDTO, error)
@@ -173,6 +181,8 @@ type SettingsService interface {
 	UpdateSubscriptionPageSettings(ctx context.Context, req sub.PageConfig) (SubscriptionPageSettingsDTO, error)
 	PreviewSubscriptionPage(ctx context.Context, override *sub.PageConfig) (SubscriptionPagePreviewResponse, error)
 	ResetSubscriptionPageSettings(ctx context.Context) (SubscriptionPageSettingsDTO, error)
+	GetCoreSettings(ctx context.Context) (CoreSettingsDTO, error)
+	UpdateCoreSettings(ctx context.Context, req UpdateCoreSettingsRequest) (CoreSettingsDTO, error)
 }
 
 // ProviderCatalog exposes built-in and plugin provider descriptors and validates/constructs
@@ -215,6 +225,7 @@ type Config struct {
 	Settings         SettingsService
 	ProviderCatalog  ProviderCatalog
 	ProviderResolver ProviderResolver
+	CoreRegistry     *core.Registry
 
 	// PKIDir is the root directory containing node mTLS certificates (<pki_dir>/nodes/<name>.crt).
 	PKIDir string

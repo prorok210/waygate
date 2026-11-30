@@ -29,11 +29,13 @@ import (
 
 	"github.com/prorok210/waygate/internal/auth"
 	"github.com/prorok210/waygate/internal/config"
+	"github.com/prorok210/waygate/internal/core"
 	"github.com/prorok210/waygate/internal/crypto"
 	"github.com/prorok210/waygate/internal/ipmgmt"
 	"github.com/prorok210/waygate/internal/metrics"
 	"github.com/prorok210/waygate/internal/proto"
 	"github.com/prorok210/waygate/internal/store"
+	clustersync "github.com/prorok210/waygate/internal/sync"
 	"github.com/prorok210/waygate/internal/upstream"
 	"github.com/prorok210/waygate/internal/xray"
 )
@@ -560,6 +562,9 @@ func testOpenAPINodes(t *testing.T, h *contractHarness) {
 	assert.Equal(t, "xhttp", node1.TransitTransport)
 	assert.Equal(t, "vision", node2.TransitTransport)
 
+	// GET /api/v1/cores
+	h.do(env, http.MethodGet, "/api/v1/cores", nil, sess, http.StatusOK)
+
 	// GET /api/v1/nodes
 	h.do(env, http.MethodGet, "/api/v1/nodes", nil, sess, http.StatusOK)
 	h.do(env, http.MethodGet, "/api/v1/nodes?enabled=true", nil, sess, http.StatusOK)
@@ -627,6 +632,80 @@ func testOpenAPINodes(t *testing.T, h *contractHarness) {
 		Rebooted: true,
 	}, nil).Once()
 	h.do(env, http.MethodPost, "/api/v1/nodes/"+node1IDStr+"/reboot", nil, sess, http.StatusOK)
+
+	// GET/PUT /api/v1/nodes/{id}/config & preview/validate/reset
+	nc.EXPECT().GetNodeConfig(mock.Anything, node1.ID, false).Return(&clustersync.NodeConfigSnapshot{
+		NodeID:         node1.ID,
+		CoreType:       core.CoreTypeXray,
+		ConfigMode:     core.ConfigModeManaged,
+		CoreConfig:     json.RawMessage(`{}`),
+		ConfigTemplate: "",
+		RenderedConfig: `{"log":{"loglevel":"warning"}}`,
+		DeployedConfig: `{"log":{"loglevel":"warning"}}`,
+		RenderedHash:   "abc",
+		DeployedHash:   "abc",
+		InSync:         true,
+		SecretsMasked:  true,
+	}, nil).Once()
+	h.do(env, http.MethodGet, "/api/v1/nodes/"+node1IDStr+"/config", nil, sess, http.StatusOK)
+
+	nc.EXPECT().PreviewNodeConfig(mock.Anything, node1.ID, mock.AnythingOfType("sync.NodeConfigCandidate")).Return(&clustersync.NodeConfigPreview{
+		NodeID:         node1.ID,
+		CoreType:       core.CoreTypeXray,
+		ConfigMode:     core.ConfigModeTemplate,
+		CoreConfig:     json.RawMessage(`{}`),
+		RenderedConfig: `{"log":{"loglevel":"info"}}`,
+		RenderedHash:   "def",
+		StructuralHash: "ghi",
+		ConfigFormat:   core.FormatJSON,
+		SecretsMasked:  true,
+	}, nil).Once()
+	h.do(env, http.MethodPost, "/api/v1/nodes/"+node1IDStr+"/config/preview", map[string]any{
+		"config_mode":     "template",
+		"config_template": `{"log":{"loglevel":"info"}}`,
+	}, sess, http.StatusOK)
+
+	agentValid := true
+	nc.EXPECT().ValidateNodeConfig(mock.Anything, node1.ID, mock.AnythingOfType("sync.NodeConfigCandidate")).Return(&clustersync.NodeConfigValidation{
+		Valid:        true,
+		CoreType:     core.CoreTypeXray,
+		ConfigMode:   core.ConfigModeManaged,
+		AgentChecked: true,
+		AgentValid:   &agentValid,
+	}, nil).Once()
+	h.do(env, http.MethodPost, "/api/v1/nodes/"+node1IDStr+"/config/validate", map[string]any{
+		"dry_run_agent": true,
+	}, sess, http.StatusOK)
+
+	storedN1, sErr := env.st.GetNodeByID(context.Background(), node1.ID)
+	require.NoError(t, sErr)
+	nc.EXPECT().UpdateNodeConfig(mock.Anything, node1.ID, mock.AnythingOfType("sync.NodeConfigCandidate")).Return(&clustersync.NodeConfigApplyResult{
+		Node:         storedN1,
+		CoreType:     core.CoreTypeXray,
+		ConfigMode:   core.ConfigModeTemplate,
+		CoreConfig:   json.RawMessage(`{}`),
+		RenderedHash: "jkl",
+		Applied:      true,
+		AppliedHash:  "jkl",
+	}, nil).Once()
+	h.do(env, http.MethodPut, "/api/v1/nodes/"+node1IDStr+"/config", map[string]any{
+		"config_mode":     "template",
+		"config_template": `{"log":{"loglevel":"info"}}`,
+		"apply":           true,
+	}, sess, http.StatusOK)
+
+	nc.EXPECT().ResetNodeConfig(mock.Anything, node1.ID, true).Return(&clustersync.NodeConfigApplyResult{
+		Node:         storedN1,
+		CoreType:     core.CoreTypeXray,
+		ConfigMode:   core.ConfigModeManaged,
+		CoreConfig:   json.RawMessage(`{}`),
+		RenderedHash: "mno",
+		Applied:      true,
+		AppliedHash:  "mno",
+	}, nil).Once()
+	h.do(env, http.MethodPost, "/api/v1/nodes/"+node1IDStr+"/config/reset", map[string]any{
+		"apply": true,
+	}, sess, http.StatusOK)
 
 	// POST /api/v1/nodes/{id}/sync & /restart
 	nc.EXPECT().SyncNode(mock.Anything, node2.ID).Return("sha256:contract123", nil).Once()
@@ -1127,6 +1206,13 @@ func testOpenAPIAdminsAndSettings(t *testing.T, h *contractHarness) {
 
 	// DELETE /api/v1/admins/{id}
 	h.do(env, http.MethodDelete, "/api/v1/admins/"+aidStr, nil, sess, http.StatusOK)
+
+	// GET/PUT /api/v1/settings
+	h.do(env, http.MethodGet, "/api/v1/settings", nil, sess, http.StatusOK)
+	h.do(env, http.MethodPut, "/api/v1/settings", map[string]any{
+		"default_fingerprint": "chrome",
+		"xhttp_path":          "/edge",
+	}, sess, http.StatusOK)
 
 	// GET/PUT /api/v1/settings/general
 	h.do(env, http.MethodGet, "/api/v1/settings/general", nil, sess, http.StatusOK)

@@ -76,6 +76,26 @@ func (a *nodeControllerAdapter) GetNodeHostInfo(ctx context.Context, nodeID int6
 	return a.syncer.GetNodeHostInfo(ctx, nodeID)
 }
 
+func (a *nodeControllerAdapter) GetNodeConfig(ctx context.Context, nodeID int64, revealSecrets bool) (*clustersync.NodeConfigSnapshot, error) {
+	return a.syncer.GetNodeConfig(ctx, nodeID, revealSecrets)
+}
+
+func (a *nodeControllerAdapter) PreviewNodeConfig(ctx context.Context, nodeID int64, candidate clustersync.NodeConfigCandidate) (*clustersync.NodeConfigPreview, error) {
+	return a.syncer.PreviewNodeConfig(ctx, nodeID, candidate)
+}
+
+func (a *nodeControllerAdapter) ValidateNodeConfig(ctx context.Context, nodeID int64, candidate clustersync.NodeConfigCandidate) (*clustersync.NodeConfigValidation, error) {
+	return a.syncer.ValidateNodeConfig(ctx, nodeID, candidate)
+}
+
+func (a *nodeControllerAdapter) UpdateNodeConfig(ctx context.Context, nodeID int64, candidate clustersync.NodeConfigCandidate) (*clustersync.NodeConfigApplyResult, error) {
+	return a.syncer.UpdateNodeConfig(ctx, nodeID, candidate)
+}
+
+func (a *nodeControllerAdapter) ResetNodeConfig(ctx context.Context, nodeID int64, apply bool) (*clustersync.NodeConfigApplyResult, error) {
+	return a.syncer.ResetNodeConfig(ctx, nodeID, apply)
+}
+
 func (a *nodeControllerAdapter) SyncUsersLive(ctx context.Context) error {
 	return a.syncer.SyncUsersLive(ctx)
 }

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"math"
 	"net"
+	"net/http"
 	"net/netip"
 	"slices"
 	"sort"
@@ -17,6 +18,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/prorok210/waygate/internal/core"
 	"github.com/prorok210/waygate/internal/crypto"
 	"github.com/prorok210/waygate/internal/ipmgmt"
 	"github.com/prorok210/waygate/internal/metrics"
@@ -83,11 +85,20 @@ func NewBoundedDNSResolver(timeout time.Duration) xray.IPResolver {
 	}
 }
 
+// CoreDefaults holds dynamic global client/core transport defaults.
+type CoreDefaults struct {
+	Fingerprint   string
+	XHTTPPath     string
+	XHTTPMode     string
+	XPaddingBytes string
+}
+
 // SyncerConfig configures ClusterSyncer.
 type SyncerConfig struct {
 	Store           *store.Store
 	Box             *crypto.Box
 	ClientFactory   AgentClientFactory
+	Registry        *core.Registry
 	DefaultProbeURL string
 	AgentTimeout    time.Duration
 	Clock           func() time.Time
@@ -96,6 +107,9 @@ type SyncerConfig struct {
 	XHTTPMode       string
 	XPaddingBytes   string
 	Fingerprint     string
+	// CoreDefaultsFunc optionally returns live global core defaults (default_fingerprint,
+	// xhttp_path, xhttp_mode, x_padding_bytes) from runtime settings, overriding static fields.
+	CoreDefaultsFunc func() CoreDefaults
 	// ResolveIPs is an optional DNS resolver hook used for fail-closed SSRF/loop
 	// validation of external gateway hostnames and external REALITY destinations.
 	// Left nil by default so offline unit tests never perform network I/O.
@@ -116,22 +130,24 @@ type NodeStatusUpdate struct {
 	LastError       string
 }
 
-// ClusterSyncer bridges SQLite persistence, encryption, Xray config generation,
+// ClusterSyncer bridges SQLite persistence, encryption, multi-core config generation,
 // gateway probing, metrics collection, traffic/quota enforcement, and mTLS agent RPCs.
 type ClusterSyncer struct {
-	store           *store.Store
-	box             *crypto.Box
-	clientFactory   AgentClientFactory
-	defaultProbeURL string
-	agentTimeout    time.Duration
-	now             func() time.Time
-	apiPort         int
-	xhttpPath       string
-	xhttpMode       string
-	xPaddingBytes   string
-	fingerprint     string
-	resolveIPs      func(ctx context.Context, host string) ([]netip.Addr, error)
-	onNodeStatus    func(ctx context.Context, update NodeStatusUpdate)
+	store            *store.Store
+	box              *crypto.Box
+	clientFactory    AgentClientFactory
+	registry         *core.Registry
+	defaultProbeURL  string
+	agentTimeout     time.Duration
+	now              func() time.Time
+	apiPort          int
+	xhttpPath        string
+	xhttpMode        string
+	xPaddingBytes    string
+	fingerprint      string
+	coreDefaultsFunc func() CoreDefaults
+	resolveIPs       func(ctx context.Context, host string) ([]netip.Addr, error)
+	onNodeStatus     func(ctx context.Context, update NodeStatusUpdate)
 
 	beforeStatusReloadHook func(userID int64) // test-only hook for deterministic TOCTOU tests
 
@@ -161,6 +177,10 @@ func NewClusterSyncer(cfg SyncerConfig) (*ClusterSyncer, error) {
 	if cfg.ClientFactory == nil {
 		return nil, fmt.Errorf("%w: agent client factory is required", ErrInvalidConfig)
 	}
+	reg := cfg.Registry
+	if reg == nil {
+		reg = core.DefaultRegistry()
+	}
 	timeout := cfg.AgentTimeout
 	if timeout <= 0 {
 		timeout = proto.DefaultClientTimeout
@@ -170,20 +190,22 @@ func NewClusterSyncer(cfg SyncerConfig) (*ClusterSyncer, error) {
 		clock = func() time.Time { return time.Now().UTC() }
 	}
 	return &ClusterSyncer{
-		store:           cfg.Store,
-		box:             cfg.Box,
-		clientFactory:   cfg.ClientFactory,
-		defaultProbeURL: strings.TrimSpace(cfg.DefaultProbeURL),
-		agentTimeout:    timeout,
-		now:             clock,
-		apiPort:         cfg.APIPort,
-		xhttpPath:       cfg.XHTTPPath,
-		xhttpMode:       cfg.XHTTPMode,
-		xPaddingBytes:   cfg.XPaddingBytes,
-		fingerprint:     cfg.Fingerprint,
-		resolveIPs:      cfg.ResolveIPs,
-		onNodeStatus:    cfg.OnNodeStatus,
-		appliedNodes:    make(map[int64]nodeAppliedConfig),
+		store:            cfg.Store,
+		box:              cfg.Box,
+		clientFactory:    cfg.ClientFactory,
+		registry:         reg,
+		defaultProbeURL:  strings.TrimSpace(cfg.DefaultProbeURL),
+		agentTimeout:     timeout,
+		now:              clock,
+		apiPort:          cfg.APIPort,
+		xhttpPath:        cfg.XHTTPPath,
+		xhttpMode:        cfg.XHTTPMode,
+		xPaddingBytes:    cfg.XPaddingBytes,
+		fingerprint:      cfg.Fingerprint,
+		coreDefaultsFunc: cfg.CoreDefaultsFunc,
+		resolveIPs:       cfg.ResolveIPs,
+		onNodeStatus:     cfg.OnNodeStatus,
+		appliedNodes:     make(map[int64]nodeAppliedConfig),
 	}, nil
 }
 
@@ -284,11 +306,136 @@ func (s *ClusterSyncer) isUserOnlyDrift(nodeID int64, agentAddr, reportedHash, d
 
 type renderedNodeConfig struct {
 	node            store.Node
+	coreType        string
+	caps            core.CoreCapabilities
 	raw             []byte
 	hash            string
 	structuralHash  string
+	legacyRaw       []byte
+	legacyHash      string
 	chainRoutingSig string
 	nodeStructSig   string
+}
+
+func (s *ClusterSyncer) effectiveCoreDefaults() CoreDefaults {
+	d := CoreDefaults{
+		Fingerprint:   s.fingerprint,
+		XHTTPPath:     s.xhttpPath,
+		XHTTPMode:     s.xhttpMode,
+		XPaddingBytes: s.xPaddingBytes,
+	}
+	if s.coreDefaultsFunc != nil {
+		dyn := s.coreDefaultsFunc()
+		if dyn.Fingerprint != "" {
+			d.Fingerprint = dyn.Fingerprint
+		}
+		if dyn.XHTTPPath != "" {
+			d.XHTTPPath = dyn.XHTTPPath
+		}
+		if dyn.XHTTPMode != "" {
+			d.XHTTPMode = dyn.XHTTPMode
+		}
+		if dyn.XPaddingBytes != "" {
+			d.XPaddingBytes = dyn.XPaddingBytes
+		}
+	}
+	return d
+}
+
+func (s *ClusterSyncer) resolveNodeDriver(node store.Node) (core.CoreDriver, core.CoreSpec, error) {
+	reg := s.registry
+	if reg == nil {
+		reg = core.DefaultRegistry()
+	}
+	coreType := normalizeNodeCoreType(node.CoreType)
+	drv, ok := reg.Get(coreType)
+	if !ok {
+		return nil, core.CoreSpec{}, fmt.Errorf("%w: unsupported core_type %q for node %q", ErrInvalidConfig, coreType, node.Name)
+	}
+	return drv, drv.Spec(), nil
+}
+
+func (s *ClusterSyncer) renderClusterNodeConfig(loaded *loadedCluster, node store.Node) (renderedNodeConfig, error) {
+	drv, spec, err := s.resolveNodeDriver(node)
+	if err != nil {
+		return renderedNodeConfig{}, err
+	}
+	reg := s.registry
+	if reg == nil {
+		reg = core.DefaultRegistry()
+	}
+	rctx := core.RenderContext{
+		State:    loaded.state,
+		NodeName: node.Name,
+		Nodes:    loaded.nodeContexts,
+		Graph:    loaded.graph,
+		Registry: reg,
+	}
+	res, err := drv.Render(rctx)
+	if err != nil {
+		return renderedNodeConfig{}, err
+	}
+	wireRaw := res.WireConfig
+	wireHash := res.FullHash
+	var legacyRaw []byte
+	var legacyHash string
+	if spec.Type == core.CoreTypeXray {
+		if lRaw, lHash, cerr := canonicalWireConfig(res.WireConfig); cerr == nil {
+			wireRaw = lRaw
+			wireHash = lHash
+			legacyRaw = lRaw
+			legacyHash = lHash
+		}
+	}
+	chainSig := xray.ComputeNodeChainRoutingSig(loaded.state, node.Name)
+	return renderedNodeConfig{
+		node:            node,
+		coreType:        spec.Type,
+		caps:            spec.Capabilities,
+		raw:             wireRaw,
+		hash:            wireHash,
+		structuralHash:  res.StructuralHash,
+		legacyRaw:       legacyRaw,
+		legacyHash:      legacyHash,
+		chainRoutingSig: chainSig,
+		nodeStructSig:   computeNodeStructuralSig(node, loaded.state, chainSig),
+	}, nil
+}
+
+func hashMatchesItem(reportedHash string, item renderedNodeConfig) bool {
+	h := strings.TrimSpace(reportedHash)
+	if h == "" {
+		return false
+	}
+	if strings.EqualFold(h, item.hash) {
+		return true
+	}
+	return item.legacyHash != "" && strings.EqualFold(h, item.legacyHash)
+}
+
+func healthCoreRunning(health *proto.HealthResponse, coreType string) bool {
+	if health == nil {
+		return false
+	}
+	if normalizeNodeCoreType(coreType) == core.CoreTypeXray {
+		return health.CoreRunning || health.XrayRunning
+	}
+	return health.CoreRunning
+}
+
+func healthCoreVersion(health *proto.HealthResponse) string {
+	if health == nil {
+		return ""
+	}
+	return firstNonEmpty(health.CoreVersion, health.XrayVersion)
+}
+
+func isLegacyEndpointNotFoundError(err error) bool {
+	if err == nil {
+		return false
+	}
+	var apiErr *proto.APIError
+	return errors.As(err, &apiErr) && apiErr.StatusCode == http.StatusNotFound
 }
 
 // renderNodeConfig builds both the full canonical Xray config and its structural hash.
@@ -296,6 +443,8 @@ type renderedNodeConfig struct {
 // inbounds (client, client-*) while preserving routing.rules (including multi-chain
 // user routing rules) and static transit-* clients, so changes that cannot be applied
 // via live gRPC HandlerService trigger a real Xray restart.
+//
+//nolint:unparam // 4-tuple return preserved for existing test assertions
 func renderNodeConfig(state xray.ClusterState, nodeName string) (wireRaw []byte, wireHash string, structuralHash string, err error) {
 	cfg, err := xray.BuildNodeConfig(state, nodeName)
 	if err != nil {
@@ -363,22 +512,14 @@ func collectEnabledTopoNodes(storeNodes []store.Node, stateNodes []xray.NodeConf
 	return out
 }
 
-func renderGraphNodes(state xray.ClusterState, nodes []store.Node) ([]renderedNodeConfig, error) {
+func (s *ClusterSyncer) renderGraphNodes(loaded *loadedCluster, nodes []store.Node) ([]renderedNodeConfig, error) {
 	rendered := make([]renderedNodeConfig, 0, len(nodes))
 	for _, n := range nodes {
-		wireRaw, wireHash, structHash, err := renderNodeConfig(state, n.Name)
+		item, err := s.renderClusterNodeConfig(loaded, n)
 		if err != nil {
 			return nil, fmt.Errorf("sync: build graph config for %q: %w", n.Name, err)
 		}
-		chainSig := xray.ComputeNodeChainRoutingSig(state, n.Name)
-		rendered = append(rendered, renderedNodeConfig{
-			node:            n,
-			raw:             wireRaw,
-			hash:            wireHash,
-			structuralHash:  structHash,
-			chainRoutingSig: chainSig,
-			nodeStructSig:   computeNodeStructuralSig(n, state, chainSig),
-		})
+		rendered = append(rendered, item)
 	}
 	return rendered, nil
 }
@@ -440,7 +581,7 @@ func (s *ClusterSyncer) classifyTopoNodeMatch(item renderedNodeConfig) (topoMatc
 	hasBaseline := hasApplied && prev.agentAddr == strings.TrimSpace(item.node.AgentAddr)
 
 	if hasBaseline {
-		if strings.EqualFold(prev.fullHash, item.hash) {
+		if hashMatchesItem(prev.fullHash, item) {
 			return topoMatchWireBaseline, prev.fullHash
 		}
 		if strings.EqualFold(prev.structuralHash, item.structuralHash) {
@@ -449,7 +590,7 @@ func (s *ClusterSyncer) classifyTopoNodeMatch(item renderedNodeConfig) (topoMatc
 		return topoMatchChanged, ""
 	}
 	persistedHash := strings.TrimSpace(item.node.LastConfigHash)
-	if persistedHash != "" && strings.EqualFold(persistedHash, item.hash) {
+	if persistedHash != "" && hashMatchesItem(persistedHash, item) {
 		return topoMatchWirePersisted, persistedHash
 	}
 	return topoMatchChanged, ""
@@ -458,7 +599,7 @@ func (s *ClusterSyncer) classifyTopoNodeMatch(item renderedNodeConfig) (topoMatc
 func (s *ClusterSyncer) reconcileTopoNodeLocked(ctx context.Context, loaded *loadedCluster, item renderedNodeConfig) error {
 	matchKind, prevFullHash := s.classifyTopoNodeMatch(item)
 	if matchKind == topoMatchChanged {
-		_, err := s.pushNodeConfigWithOptions(ctx, item.node, item.raw, item.hash, item.structuralHash, item.chainRoutingSig, item.nodeStructSig, false)
+		_, _, err := s.pushItemWithOptions(ctx, item, false)
 		return err
 	}
 
@@ -466,8 +607,8 @@ func (s *ClusterSyncer) reconcileTopoNodeLocked(ctx context.Context, loaded *loa
 	if err != nil {
 		return err
 	}
-	if !health.XrayRunning {
-		_, err := s.pushNodeConfigWithClient(ctx, client, item.node, item.raw, item.hash, item.structuralHash, item.chainRoutingSig, item.nodeStructSig, false)
+	if !healthCoreRunning(health, item.coreType) {
+		_, _, err := s.pushItemWithClient(ctx, client, item, false)
 		return err
 	}
 	return s.reconcileHealthyTopoNodeLocked(ctx, loaded, client, item, health, matchKind, prevFullHash)
@@ -483,39 +624,40 @@ func (s *ClusterSyncer) reconcileHealthyTopoNodeLocked(
 	prevFullHash string,
 ) error {
 	healthHash := strings.TrimSpace(health.ConfigHash)
-	wireVerified := (matchKind == topoMatchWireBaseline && (healthHash == "" || strings.EqualFold(healthHash, item.hash))) ||
-		(matchKind == topoMatchWirePersisted && strings.EqualFold(healthHash, item.hash))
+	wireVerified := (matchKind == topoMatchWireBaseline && (healthHash == "" || hashMatchesItem(healthHash, item))) ||
+		(matchKind == topoMatchWirePersisted && hashMatchesItem(healthHash, item))
 	if wireVerified {
-		s.markNodeConverged(ctx, item, health)
+		s.markNodeConverged(ctx, item, health, firstNonEmpty(healthHash, prevFullHash))
 		return nil
 	}
 
-	if matchKind == topoMatchUserOnlyDrift {
-		if strings.EqualFold(healthHash, item.hash) {
+	if matchKind == topoMatchUserOnlyDrift && item.caps.SupportsLiveUserSync {
+		if hashMatchesItem(healthHash, item) {
 			if err := s.pushNodeUsersLiveLocked(ctx, loaded, item.node, true); err != nil {
 				return err
 			}
-			s.markNodeConverged(ctx, item, health)
+			s.markNodeConverged(ctx, item, health, healthHash)
 			return nil
 		}
 		if healthHash == "" || strings.EqualFold(healthHash, prevFullHash) {
 			if err := s.pushNodeUsersLiveLocked(ctx, loaded, item.node, false); err != nil {
 				return err
 			}
-			_, err := s.pushNodeConfigWithClient(ctx, client, item.node, item.raw, item.hash, item.structuralHash, item.chainRoutingSig, item.nodeStructSig, true)
+			_, _, err := s.pushItemWithClient(ctx, client, item, true)
 			return err
 		}
 	}
 
-	_, err := s.pushNodeConfigWithClient(ctx, client, item.node, item.raw, item.hash, item.structuralHash, item.chainRoutingSig, item.nodeStructSig, false)
+	_, _, err := s.pushItemWithClient(ctx, client, item, false)
 	return err
 }
 
-func (s *ClusterSyncer) markNodeConverged(ctx context.Context, item renderedNodeConfig, health *proto.HealthResponse) {
-	s.recordAppliedConfigWithChains(item.node.ID, item.node.AgentAddr, item.hash, item.structuralHash, item.chainRoutingSig, item.nodeStructSig)
+func (s *ClusterSyncer) markNodeConverged(ctx context.Context, item renderedNodeConfig, health *proto.HealthResponse, matchedHash string) {
+	effectiveHash := firstNonEmpty(matchedHash, item.hash)
+	s.recordAppliedConfigWithChains(item.node.ID, item.node.AgentAddr, effectiveHash, item.structuralHash, item.chainRoutingSig, item.nodeStructSig)
 	now := s.now().UTC()
-	ver := firstNonEmpty(health.XrayVersion, item.node.LastXrayVersion)
-	_ = s.store.UpdateNodeRuntimeStatus(ctx, item.node.ID, now, ver, item.hash)
+	ver := firstNonEmpty(healthCoreVersion(health), item.node.LastCoreVersion, item.node.LastXrayVersion)
+	_ = s.store.UpdateNodeRuntimeStatus(ctx, item.node.ID, now, ver, effectiveHash)
 }
 
 func (s *ClusterSyncer) fetchNodeHealth(ctx context.Context, node store.Node, op string) (AgentClient, *proto.HealthResponse, error) {
@@ -523,6 +665,11 @@ func (s *ClusterSyncer) fetchNodeHealth(ctx context.Context, node store.Node, op
 	if err != nil {
 		_ = s.recordNodeTransportError(ctx, node, err)
 		return nil, nil, err
+	}
+	if client == nil {
+		nerr := fmt.Errorf("sync: %s client factory returned nil client for node %q", op, node.Name)
+		_ = s.recordNodeTransportError(ctx, node, nerr)
+		return nil, nil, nerr
 	}
 	healthCtx, cancelHealth := s.withAgentTimeout(ctx)
 	health, err := client.Health(healthCtx)
@@ -535,9 +682,10 @@ func (s *ClusterSyncer) fetchNodeHealth(ctx context.Context, node store.Node, op
 }
 
 // ReconcileCluster loads enabled nodes, subscriptions, chains, and gateways
-// from SQLite, decrypts secrets via crypto.Box, validates and builds all Xray JSON
+// from SQLite, decrypts secrets via crypto.Box, validates and builds all per-core
 // configs fail-closed BEFORE pushing to any node, pushes in reverse topological order
-// via PUT /agent/v1/xray/config with SHA-256 ExpectedHash, and persists node status fields in SQLite.
+// via /agent/v1/core/config (or legacy /agent/v1/xray/config fallback), and persists
+// node status fields in SQLite.
 func (s *ClusterSyncer) ReconcileCluster(ctx context.Context) error {
 	s.syncMu.Lock()
 	defer s.syncMu.Unlock()
@@ -554,14 +702,14 @@ func (s *ClusterSyncer) ReconcileCluster(ctx context.Context) error {
 	if len(topoNodes) == 0 {
 		return nil
 	}
-	rendered, err := renderGraphNodes(loaded.state, topoNodes)
+	rendered, err := s.renderGraphNodes(loaded, topoNodes)
 	if err != nil {
 		return err
 	}
 	return s.pushTopoConfigsLocked(ctx, loaded, rendered)
 }
 
-// SyncNode builds and pushes the Xray configuration for a single enabled node
+// SyncNode builds and pushes the core configuration for a single enabled node
 // and persists its updated status fields in SQLite.
 func (s *ClusterSyncer) SyncNode(ctx context.Context, nodeID int64) (string, error) {
 	s.syncMu.Lock()
@@ -586,16 +734,15 @@ func (s *ClusterSyncer) SyncNode(ctx context.Context, nodeID int64) (string, err
 	if err != nil {
 		return "", err
 	}
-	wireRaw, wireHash, structHash, err := renderNodeConfig(loaded.state, node.Name)
+	item, err := s.renderClusterNodeConfig(loaded, *node)
 	if err != nil {
 		return "", fmt.Errorf("sync: build config for node %q: %w", node.Name, err)
 	}
-	chainSig := xray.ComputeNodeChainRoutingSig(loaded.state, node.Name)
-	nodeStructSig := computeNodeStructuralSig(*node, loaded.state, chainSig)
-	if _, err := s.pushNodeConfigWithOptions(ctx, *node, wireRaw, wireHash, structHash, chainSig, nodeStructSig, false); err != nil {
+	_, appliedHash, err := s.pushItemWithOptions(ctx, item, false)
+	if err != nil {
 		return "", err
 	}
-	return wireHash, nil
+	return appliedHash, nil
 }
 
 // SyncUsersLive pushes the live active user list per client inbound tag (client, client-*)
@@ -654,13 +801,12 @@ func (s *ClusterSyncer) syncNodeFullConfigLocked(ctx context.Context, node store
 	if err != nil {
 		return "", fmt.Errorf("sync: load decrypted node state for %q: %w", node.Name, err)
 	}
-	wireRaw, wireHash, structHash, err := renderNodeConfig(decrypted.state, node.Name)
+	item, err := s.renderClusterNodeConfig(decrypted, node)
 	if err != nil {
 		return "", fmt.Errorf("sync: build node config for %q: %w", node.Name, err)
 	}
-	decryptedChainSig := xray.ComputeNodeChainRoutingSig(decrypted.state, node.Name)
-	decryptedStructSig := computeNodeStructuralSig(node, decrypted.state, decryptedChainSig)
-	return s.pushNodeConfigWithOptions(ctx, node, wireRaw, wireHash, structHash, decryptedChainSig, decryptedStructSig, false)
+	ver, _, err := s.pushItemWithOptions(ctx, item, false)
+	return ver, err
 }
 
 func (s *ClusterSyncer) syncUsersLiveLocked(ctx context.Context) error {
@@ -677,6 +823,14 @@ func (s *ClusterSyncer) syncUsersLiveLocked(ctx context.Context) error {
 
 	var errs []error
 	for _, node := range enabled {
+		_, spec, derr := s.resolveNodeDriver(node)
+		if derr != nil {
+			errs = append(errs, derr)
+			continue
+		}
+		if !spec.Capabilities.SupportsLiveUserSync {
+			continue
+		}
 		nodeChainSig := xray.ComputeNodeChainRoutingSig(loaded.state, node.Name)
 		nodeStructSig := computeNodeStructuralSig(node, loaded.state, nodeChainSig)
 		if s.nodeNeedsFullConfigForRouting(node, nodeChainSig, nodeStructSig) {
@@ -697,6 +851,14 @@ func (s *ClusterSyncer) syncUsersLiveLocked(ctx context.Context) error {
 }
 
 func (s *ClusterSyncer) pushNodeUsersLiveLocked(ctx context.Context, loaded *loadedCluster, node store.Node, clearErrorOnSuccess bool) error {
+	_, spec, derr := s.resolveNodeDriver(node)
+	if derr != nil {
+		return derr
+	}
+	if !spec.Capabilities.SupportsLiveUserSync {
+		return nil
+	}
+
 	inboundLists, err := xray.BuildInboundUsers(loaded.state, node.Name)
 	if err != nil {
 		return fmt.Errorf("sync: build live users for node %q: %w", node.Name, err)
@@ -785,7 +947,7 @@ func (s *ClusterSyncer) reconcileGraphDriftLocked(ctx context.Context, loaded *l
 	if len(topoNodes) == 0 {
 		return nil
 	}
-	rendered, err := renderGraphNodes(loaded.state, topoNodes)
+	rendered, err := s.renderGraphNodes(loaded, topoNodes)
 	if err != nil {
 		return err
 	}
@@ -815,47 +977,44 @@ func (s *ClusterSyncer) reconcileNodeDriftLocked(ctx context.Context, loaded *lo
 	}
 
 	now := s.now().UTC()
-	ver := firstNonEmpty(health.XrayVersion, item.node.LastXrayVersion)
+	ver := firstNonEmpty(healthCoreVersion(health), item.node.LastCoreVersion, item.node.LastXrayVersion)
 	reportedHash := firstNonEmpty(health.ConfigHash, item.node.LastConfigHash)
 	_ = s.store.UpdateNodeRuntimeStatus(ctx, item.node.ID, now, ver, reportedHash)
 
 	healthHash := strings.TrimSpace(health.ConfigHash)
-	hashDrifted := !strings.EqualFold(healthHash, item.hash)
-	xrayDown := !health.XrayRunning
+	hashDrifted := !hashMatchesItem(healthHash, item)
+	coreDown := !healthCoreRunning(health, item.coreType)
 
-	if !xrayDown && !hashDrifted {
-		// Disk config matches desired config and Xray is running: seed/refresh tracked
+	if !coreDown && !hashDrifted {
+		// Disk config matches desired config and core is running: seed/refresh tracked
 		// structural baseline (e.g. after waygated cold boot) and reconcile live users only.
-		s.recordAppliedConfigWithChains(item.node.ID, item.node.AgentAddr, item.hash, item.structuralHash, item.chainRoutingSig, item.nodeStructSig)
-		return s.pushNodeUsersLiveLocked(ctx, loaded, item.node, true)
+		s.markNodeConverged(ctx, item, health, firstNonEmpty(healthHash, item.hash))
+		if item.caps.SupportsLiveUserSync {
+			return s.pushNodeUsersLiveLocked(ctx, loaded, item.node, true)
+		}
+		return nil
 	}
 
-	// When Xray is running and structural configuration is unchanged (only live-synced
+	// When core is running and structural configuration is unchanged (only live-synced
 	// client lists drifted since the last known disk hash), reconcile live users via gRPC
-	// and persist the updated config.json on disk with NoRestart: true so user CRUD and
-	// quota transitions never trigger disruptive Xray restarts.
-	if !xrayDown && hashDrifted && s.isUserOnlyDrift(item.node.ID, item.node.AgentAddr, healthHash, item.structuralHash) {
+	// and persist the updated config on disk with NoRestart: true so user CRUD and
+	// quota transitions never trigger disruptive restarts.
+	if !coreDown && hashDrifted && item.caps.SupportsLiveUserSync && s.isUserOnlyDrift(item.node.ID, item.node.AgentAddr, healthHash, item.structuralHash) {
 		if err := s.pushNodeUsersLiveLocked(ctx, loaded, item.node, false); err != nil {
 			return err
 		}
-		_, err = s.pushNodeConfigWithOptions(ctx, item.node, item.raw, item.hash, item.structuralHash, item.chainRoutingSig, item.nodeStructSig, true)
+		_, _, err = s.pushItemWithOptions(ctx, item, true)
 		return err
 	}
 
-	// Xray is stopped, structural config changed, or disk baseline is unknown: push full config with restart.
-	// ApplyConfig (NoRestart=false) already embeds all active users from loaded state, restarts Xray,
-	// verifies gRPC readiness, and resets the agent's live user baseline.
-	_, err = s.pushNodeConfigWithOptions(ctx, item.node, item.raw, item.hash, item.structuralHash, item.chainRoutingSig, item.nodeStructSig, false)
+	// Core is stopped, structural config changed, or disk baseline is unknown: push full config.
+	_, _, err = s.pushItemWithOptions(ctx, item, false)
 	return err
 }
 
-// RestartNode triggers POST /agent/v1/xray/restart on the specified node serialized under
-// syncMu, persists updated runtime status in SQLite, and immediately re-syncs live users
-// on enabled nodes so restarted Xray never drops active users or resurrects revoked users.
-// When an enabled node's structural config (such as client_transport, transit_transport,
-// ports, REALITY params, or chain routing) has drifted from the last applied baseline, RestartNode atomically pushes
-// the full updated Xray config (which restarts Xray, waits for gRPC readiness, and resets live
-// user state) instead of restarting stale config and sending mismatched live user updates.
+// RestartNode triggers POST /agent/v1/core/restart (falling back to /agent/v1/xray/restart
+// on legacy xray agents) serialized under syncMu, persists updated runtime status in SQLite,
+// and re-syncs live users on enabled nodes with SupportsLiveUserSync.
 func (s *ClusterSyncer) RestartNode(ctx context.Context, nodeID int64) (string, error) {
 	s.syncMu.Lock()
 	defer s.syncMu.Unlock()
@@ -871,6 +1030,10 @@ func (s *ClusterSyncer) RestartNode(ctx context.Context, nodeID int64) (string, 
 	if err != nil {
 		return "", fmt.Errorf("sync: load node %d: %w", nodeID, err)
 	}
+	_, spec, err := s.resolveNodeDriver(*node)
+	if err != nil {
+		return "", err
+	}
 	if applied, ver, aerr := s.maybeApplyDriftedConfigOnRestartLocked(ctx, *node); applied || aerr != nil {
 		return ver, aerr
 	}
@@ -880,24 +1043,32 @@ func (s *ClusterSyncer) RestartNode(ctx context.Context, nodeID int64) (string, 
 		return "", err
 	}
 
-	rpcCtx, cancel := s.withAgentTimeout(ctx)
-	resp, err := client.RestartXray(rpcCtx)
-	cancel()
+	ver, restarted, msg, err := s.restartCoreWithFallback(ctx, client, *node, spec)
 	if err != nil {
 		_ = s.recordNodeTransportError(ctx, *node, err)
 		return "", fmt.Errorf("sync: restart node %q: %w", node.Name, err)
 	}
+	return s.persistAndResyncAfterRestartLocked(ctx, *node, spec, ver, restarted, msg)
+}
 
+func (s *ClusterSyncer) persistAndResyncAfterRestartLocked(
+	ctx context.Context,
+	node store.Node,
+	spec core.CoreSpec,
+	ver string,
+	restarted bool,
+	msg string,
+) (string, error) {
 	now := s.now().UTC()
-	ver := firstNonEmpty(resp.XrayVersion, node.LastXrayVersion)
-	if !resp.Restarted {
-		msg := sanitizeSyncText(resp.Error)
+	ver = firstNonEmpty(ver, node.LastCoreVersion, node.LastXrayVersion)
+	if !restarted {
+		msg = sanitizeSyncText(msg)
 		if msg == "" {
-			msg = "xray restart reported failure"
+			msg = fmt.Sprintf("%s restart reported failure", spec.Type)
 		}
 		_ = s.store.UpdateNodeRuntimeStatus(ctx, node.ID, now, ver, node.LastConfigHash)
 		_ = s.store.UpdateNodeLastError(ctx, node.ID, msg)
-		s.emitNodeStatusFromModel(ctx, *node, false, &now, ver, msg)
+		s.emitNodeStatusFromModel(ctx, node, false, &now, ver, msg)
 		return ver, fmt.Errorf("%w: node %q: %s", ErrRestartFailed, node.Name, msg)
 	}
 
@@ -907,18 +1078,49 @@ func (s *ClusterSyncer) RestartNode(ctx context.Context, nodeID int64) (string, 
 	if err := s.store.UpdateNodeLastError(ctx, node.ID, ""); err != nil {
 		return ver, fmt.Errorf("sync: clear node %q error after restart: %w", node.Name, err)
 	}
-	s.emitNodeStatusFromModel(ctx, *node, true, &now, ver, "")
+	s.emitNodeStatusFromModel(ctx, node, true, &now, ver, "")
 
-	if node.Enabled {
+	if node.Enabled && spec.Capabilities.SupportsLiveUserSync {
 		loaded, lerr := s.loadClusterState(ctx, false, 0)
 		if lerr != nil {
 			return ver, fmt.Errorf("sync: load cluster state after restart on node %q: %w", node.Name, lerr)
 		}
-		if serr := s.pushNodeUsersLiveLocked(ctx, loaded, *node, true); serr != nil {
+		if serr := s.pushNodeUsersLiveLocked(ctx, loaded, node, true); serr != nil {
 			return ver, fmt.Errorf("sync: resync live users after restart on node %q: %w", node.Name, serr)
 		}
 	}
 	return ver, nil
+}
+
+func (s *ClusterSyncer) restartCoreWithFallback(
+	ctx context.Context,
+	client AgentClient,
+	node store.Node,
+	spec core.CoreSpec,
+) (ver string, restarted bool, errMsg string, err error) {
+	if coreClient, ok := client.(CoreAgentClient); ok {
+		rpcCtx, cancel := s.withAgentTimeout(ctx)
+		resp, rerr := coreClient.RestartCore(rpcCtx, &proto.RestartCoreRequest{
+			GracefulReload: spec.Capabilities.SupportsGracefulReload,
+		})
+		cancel()
+		if rerr == nil {
+			return resp.CoreVersion, resp.Restarted, resp.Error, nil
+		}
+		if !isLegacyEndpointNotFoundError(rerr) || spec.Type != core.CoreTypeXray {
+			return "", false, "", rerr
+		}
+	} else if spec.Type != core.CoreTypeXray {
+		return "", false, "", fmt.Errorf("agent client for %q node %q does not support /agent/v1/core/restart", spec.Type, node.Name)
+	}
+
+	rpcCtx, cancel := s.withAgentTimeout(ctx)
+	resp, rerr := client.RestartXray(rpcCtx)
+	cancel()
+	if rerr != nil {
+		return "", false, "", rerr
+	}
+	return resp.XrayVersion, resp.Restarted, resp.Error, nil
 }
 
 // GetNodeHostInfo queries GET /agent/v1/hostinfo on the target node's mTLS agent
@@ -1203,6 +1405,11 @@ func (s *ClusterSyncer) FetchNodeSnapshot(ctx context.Context, target metrics.No
 		return metrics.NodeSnapshot{}, err
 	}
 
+	_, spec, derr := s.resolveNodeDriver(*node)
+	if derr != nil {
+		return metrics.NodeSnapshot{}, derr
+	}
+
 	health, mresp, err := s.fetchAgentHealthAndMetrics(ctx, node, client)
 	if err != nil {
 		return metrics.NodeSnapshot{}, err
@@ -1215,12 +1422,17 @@ func (s *ClusterSyncer) FetchNodeSnapshot(ctx context.Context, target metrics.No
 	}
 
 	// Best-effort refresh of node runtime metadata without touching last_error or admin config columns.
-	ver := firstNonEmpty(health.XrayVersion, node.LastXrayVersion)
+	ver := firstNonEmpty(healthCoreVersion(health), node.LastCoreVersion, node.LastXrayVersion)
 	hash := firstNonEmpty(health.ConfigHash, node.LastConfigHash)
 	_ = s.store.UpdateNodeRuntimeStatus(ctx, node.ID, now, ver, hash)
 
-	traffic, activeUsers := extractUserTrafficDeltas(mresp.UserTraffic)
-	onlineIPs := extractUserOnlineIPs(mresp.UserOnlineIPs, ts)
+	var traffic []metrics.TrafficDelta
+	var activeUsers int
+	var onlineIPs []metrics.UserOnlineIP
+	if spec.Capabilities.SupportsTrafficStats {
+		traffic, activeUsers = extractUserTrafficDeltas(mresp.UserTraffic)
+		onlineIPs = extractUserOnlineIPs(mresp.UserOnlineIPs, ts)
+	}
 
 	transitOK, err := s.evaluateSnapshotTransitOK(ctx, node, health, client)
 	if err != nil {
@@ -1232,7 +1444,7 @@ func (s *ClusterSyncer) FetchNodeSnapshot(ctx context.Context, target metrics.No
 		NodeName:       node.Name,
 		Timestamp:      ts,
 		Reachable:      true,
-		XrayUp:         health.XrayRunning,
+		XrayUp:         healthCoreRunning(health, spec.Type),
 		TransitOK:      transitOK,
 		IPHealthy:      s.evaluateIPHealthy(ctx, node),
 		ActiveUsers:    activeUsers,
@@ -1366,62 +1578,102 @@ func normalizeUserOnlineIP(item proto.UserOnlineIP, fallbackTS int64) (metrics.U
 	}, true
 }
 
-func (s *ClusterSyncer) pushNodeConfigWithOptions(ctx context.Context, node store.Node, rawCfg []byte, cfgHash, structuralHash, chainRoutingSig, nodeStructSig string, noRestart bool) (string, error) {
-	client, err := s.clientFactory.ClientForNode(node)
+func (s *ClusterSyncer) pushItemWithOptions(ctx context.Context, item renderedNodeConfig, noRestart bool) (string, string, error) {
+	client, err := s.clientFactory.ClientForNode(item.node)
 	if err != nil {
-		_ = s.recordNodeTransportError(ctx, node, err)
-		return "", err
+		_ = s.recordNodeTransportError(ctx, item.node, err)
+		return "", "", err
 	}
-	return s.pushNodeConfigWithClient(ctx, client, node, rawCfg, cfgHash, structuralHash, chainRoutingSig, nodeStructSig, noRestart)
+	if client == nil {
+		nerr := fmt.Errorf("sync: client factory returned nil client for node %q", item.node.Name)
+		_ = s.recordNodeTransportError(ctx, item.node, nerr)
+		return "", "", nerr
+	}
+	return s.pushItemWithClient(ctx, client, item, noRestart)
 }
 
-func (s *ClusterSyncer) pushNodeConfigWithClient(ctx context.Context, client AgentClient, node store.Node, rawCfg []byte, cfgHash, structuralHash, chainRoutingSig, nodeStructSig string, noRestart bool) (string, error) {
-
-	rpcCtx, cancel := s.withAgentTimeout(ctx)
-	resp, err := client.ApplyConfig(rpcCtx, &proto.ApplyConfigRequest{
-		ConfigJSON:   json.RawMessage(rawCfg),
-		ExpectedHash: cfgHash,
-		NoRestart:    noRestart,
-	})
-	cancel()
+func (s *ClusterSyncer) pushItemWithClient(ctx context.Context, client AgentClient, item renderedNodeConfig, noRestart bool) (string, string, error) {
+	expectedHash, ver, applied, rolledBack, respHash, respErr, err := s.applyCoreConfigWithFallback(ctx, client, item, noRestart)
 	if err != nil {
-		s.clearAppliedConfig(node.ID)
-		_ = s.recordNodeTransportError(ctx, node, err)
-		return "", fmt.Errorf("sync: push config to node %q: %w", node.Name, err)
+		s.clearAppliedConfig(item.node.ID)
+		_ = s.recordNodeTransportError(ctx, item.node, err)
+		return "", "", fmt.Errorf("sync: push config to node %q: %w", item.node.Name, err)
 	}
 
 	now := s.now().UTC()
-	ver := firstNonEmpty(resp.XrayVersion, node.LastXrayVersion)
-	appliedHash := firstNonEmpty(resp.ConfigHash, node.LastConfigHash)
+	ver = firstNonEmpty(ver, item.node.LastCoreVersion, item.node.LastXrayVersion)
+	appliedHash := firstNonEmpty(respHash, item.node.LastConfigHash)
 
-	if !resp.Applied {
-		if prev, ok := s.getAppliedConfig(node.ID); ok && !strings.EqualFold(prev.fullHash, strings.TrimSpace(resp.ConfigHash)) {
-			s.clearAppliedConfig(node.ID)
+	if !applied {
+		if prev, ok := s.getAppliedConfig(item.node.ID); ok && !strings.EqualFold(prev.fullHash, strings.TrimSpace(respHash)) {
+			s.clearAppliedConfig(item.node.ID)
 		}
-		msg := sanitizeSyncText(resp.Error)
+		msg := sanitizeSyncText(respErr)
 		if msg == "" {
-			msg = "agent rejected xray config"
+			msg = fmt.Sprintf("agent rejected %s config", item.coreType)
 		}
-		_ = s.store.UpdateNodeStatus(ctx, node.ID, now, ver, appliedHash, msg)
-		s.emitNodeStatusFromModel(ctx, node, false, &now, ver, msg)
-		return ver, fmt.Errorf("%w: node %q (rolled_back=%t): %s", ErrConfigApplyFailed, node.Name, resp.RolledBack, msg)
+		_ = s.store.UpdateNodeStatus(ctx, item.node.ID, now, ver, appliedHash, msg)
+		s.emitNodeStatusFromModel(ctx, item.node, false, &now, ver, msg)
+		return ver, appliedHash, fmt.Errorf("%w: node %q (rolled_back=%t): %s", ErrConfigApplyFailed, item.node.Name, rolledBack, msg)
 	}
-	if !strings.EqualFold(resp.ConfigHash, cfgHash) {
-		s.clearAppliedConfig(node.ID)
+	if !strings.EqualFold(respHash, expectedHash) {
+		s.clearAppliedConfig(item.node.ID)
 		msg := "agent applied config hash mismatch"
-		_ = s.store.UpdateNodeStatus(ctx, node.ID, now, ver, appliedHash, msg)
-		s.emitNodeStatusFromModel(ctx, node, false, &now, ver, msg)
-		return ver, fmt.Errorf("%w: node %q: %s", ErrConfigApplyFailed, node.Name, msg)
+		_ = s.store.UpdateNodeStatus(ctx, item.node.ID, now, ver, appliedHash, msg)
+		s.emitNodeStatusFromModel(ctx, item.node, false, &now, ver, msg)
+		return ver, appliedHash, fmt.Errorf("%w: node %q: %s", ErrConfigApplyFailed, item.node.Name, msg)
 	}
 
-	s.recordAppliedConfigWithChains(node.ID, node.AgentAddr, cfgHash, structuralHash, chainRoutingSig, nodeStructSig)
+	s.recordAppliedConfigWithChains(item.node.ID, item.node.AgentAddr, expectedHash, item.structuralHash, item.chainRoutingSig, item.nodeStructSig)
 
-	warnErr := sanitizeSyncText(resp.Error)
-	if err := s.store.UpdateNodeStatus(ctx, node.ID, now, ver, cfgHash, warnErr); err != nil {
-		return ver, fmt.Errorf("sync: persist status for node %q: %w", node.Name, err)
+	warnErr := sanitizeSyncText(respErr)
+	if err := s.store.UpdateNodeStatus(ctx, item.node.ID, now, ver, expectedHash, warnErr); err != nil {
+		return ver, expectedHash, fmt.Errorf("sync: persist status for node %q: %w", item.node.Name, err)
 	}
-	s.emitNodeStatusFromModel(ctx, node, true, &now, ver, warnErr)
-	return ver, nil
+	s.emitNodeStatusFromModel(ctx, item.node, true, &now, ver, warnErr)
+	return ver, expectedHash, nil
+}
+
+func (s *ClusterSyncer) applyCoreConfigWithFallback(
+	ctx context.Context,
+	client AgentClient,
+	item renderedNodeConfig,
+	noRestart bool,
+) (expectedHash, ver string, applied, rolledBack bool, respHash, respErr string, err error) {
+	if coreClient, ok := client.(CoreAgentClient); ok {
+		rpcCtx, cancel := s.withAgentTimeout(ctx)
+		resp, aerr := coreClient.ApplyCoreConfig(rpcCtx, &proto.ApplyCoreConfigRequest{
+			CoreType:       item.coreType,
+			Config:         string(item.raw),
+			ExpectedHash:   item.hash,
+			NoRestart:      noRestart,
+			GracefulReload: item.caps.SupportsGracefulReload,
+		})
+		cancel()
+		if aerr == nil {
+			return item.hash, resp.CoreVersion, resp.Applied, resp.RolledBack, resp.ConfigHash, resp.Error, nil
+		}
+		if !isLegacyEndpointNotFoundError(aerr) || item.coreType != core.CoreTypeXray {
+			return "", "", false, false, "", "", aerr
+		}
+	} else if item.coreType != core.CoreTypeXray {
+		return "", "", false, false, "", "", fmt.Errorf("agent client for %q node %q does not support /agent/v1/core/config", item.coreType, item.node.Name)
+	}
+
+	if len(item.legacyRaw) == 0 || item.legacyHash == "" {
+		return "", "", false, false, "", "", fmt.Errorf("missing legacy xray payload for node %q", item.node.Name)
+	}
+	rpcCtx, cancel := s.withAgentTimeout(ctx)
+	resp, lerr := client.ApplyConfig(rpcCtx, &proto.ApplyConfigRequest{
+		ConfigJSON:   json.RawMessage(item.legacyRaw),
+		ExpectedHash: item.legacyHash,
+		NoRestart:    noRestart,
+	})
+	cancel()
+	if lerr != nil {
+		return "", "", false, false, "", "", lerr
+	}
+	return item.legacyHash, resp.XrayVersion, resp.Applied, resp.RolledBack, resp.ConfigHash, resp.Error, nil
 }
 
 // recordNodeTransportError records last_error on a node without fabricating a fresh
@@ -1429,7 +1681,8 @@ func (s *ClusterSyncer) pushNodeConfigWithClient(ctx context.Context, client Age
 func (s *ClusterSyncer) recordNodeTransportError(ctx context.Context, node store.Node, err error) error {
 	sanitized := sanitizeSyncError(err)
 	uErr := s.store.UpdateNodeLastError(ctx, node.ID, sanitized)
-	s.emitNodeStatusFromModel(ctx, node, false, node.LastSeenAt, node.LastXrayVersion, sanitized)
+	ver := firstNonEmpty(node.LastCoreVersion, node.LastXrayVersion)
+	s.emitNodeStatusFromModel(ctx, node, false, node.LastSeenAt, ver, sanitized)
 	return uErr
 }
 
@@ -1483,15 +1736,15 @@ func (s *ClusterSyncer) evaluateGraphTransitOK(
 	chains []store.Chain,
 	client AgentClient,
 ) (bool, error) {
-	if health == nil || !health.XrayRunning {
-		return false, nil
-	}
-	if !checkGraphNodeInbounds(node.ID, chains, health.ActiveInbounds) {
+	if health == nil || !healthCoreRunning(health, node.CoreType) {
 		return false, nil
 	}
 	allNodes, err := s.store.ListNodes(ctx, store.NodeFilter{})
 	if err != nil {
 		return false, fmt.Errorf("sync: list nodes for transit check: %w", err)
+	}
+	if !checkGraphNodeInboundsForCore(node, chains, allNodes, health.ActiveInbounds) {
+		return false, nil
 	}
 
 	var resolveDialer dialerOutboundResolver
@@ -1500,7 +1753,7 @@ func (s *ClusterSyncer) evaluateGraphTransitOK(
 		if err != nil {
 			return false, fmt.Errorf("sync: list external gateways for transit check: %w", err)
 		}
-		nodeConfigs, err := s.buildClusterNodeConfigs(allNodes, false, 0)
+		nodeConfigs, _, err := s.buildClusterNodeConfigs(allNodes, false, 0)
 		if err != nil {
 			return false, err
 		}
@@ -1530,24 +1783,125 @@ func (s *ClusterSyncer) evaluateGraphTransitOK(
 	return s.runTransitTargetProbes(ctx, prober, targets), nil
 }
 
-func checkGraphNodeInbounds(nodeID int64, chains []store.Chain, activeInbounds []string) bool {
+func checkGraphNodeInboundsForCore(node *store.Node, chains []store.Chain, allNodes []store.Node, activeInbounds []string) bool {
+	if node == nil {
+		return false
+	}
+	coreType := normalizeNodeCoreType(node.CoreType)
+	if coreType == core.CoreTypeHAProxy && normalizeNodeConfigMode(node.ConfigMode) == core.ConfigModeRaw {
+		return len(activeInbounds) > 0
+	}
+
+	nodeByID := make(map[int64]store.Node, len(allNodes)+1)
+	for _, n := range allNodes {
+		nodeByID[n.ID] = n
+	}
+	nodeByID[node.ID] = *node
+
 	for _, c := range chains {
-		if !c.Enabled || c.EgressMode == xray.ChainModeBlackhole {
-			continue
-		}
-		for _, h := range c.Hops {
-			if !h.IsNode() || h.NodeIDValue() != nodeID {
-				continue
-			}
-			if h.HopOrder == 0 && !hasEntryInboundForPort(activeInbounds, c.EntryPort) {
-				return false
-			}
-			if h.HopOrder > 0 && !hasTransitInboundForFamily(activeInbounds, h.TransitFamily) {
-				return false
-			}
+		if !checkNodeInboundsForSingleChain(node, coreType, c, nodeByID, activeInbounds) {
+			return false
 		}
 	}
 	return true
+}
+
+func checkNodeInboundsForSingleChain(
+	node *store.Node,
+	coreType string,
+	c store.Chain,
+	nodeByID map[int64]store.Node,
+	activeInbounds []string,
+) bool {
+	if !c.Enabled || c.EgressMode == xray.ChainModeBlackhole {
+		return true
+	}
+	hops := sortedStoreChainHops(c.Hops)
+	termIdx := resolveStoreChainTerminatingIdx(hops, nodeByID)
+	for i, h := range hops {
+		if !h.IsNode() || h.NodeIDValue() != node.ID {
+			continue
+		}
+		if coreType == core.CoreTypeHAProxy {
+			port := effectiveHAProxyEntryPort(c.EntryPort, *node)
+			if !slices.Contains(activeInbounds, fmt.Sprintf("ft_port_%d", port)) {
+				return false
+			}
+			continue
+		}
+		if i == termIdx && termIdx > 0 {
+			if !hasL4ClientInboundForHop(activeInbounds, *node, c.EntryPort, h.TransitFamily) {
+				return false
+			}
+			continue
+		}
+		if i <= termIdx && !hasEntryInboundForPort(activeInbounds, c.EntryPort) {
+			return false
+		}
+		if i > termIdx && !hasTransitInboundForFamily(activeInbounds, h.TransitFamily) {
+			return false
+		}
+	}
+	return true
+}
+
+func resolveStoreChainTerminatingIdx(hops []store.ChainHop, nodeByID map[int64]store.Node) int {
+	for i, h := range hops {
+		if !h.IsNode() {
+			continue
+		}
+		n, ok := nodeByID[h.NodeIDValue()]
+		if !ok || normalizeNodeCoreType(n.CoreType) != core.CoreTypeHAProxy {
+			return i
+		}
+	}
+	return 0
+}
+
+func effectiveHAProxyEntryPort(entryPort int, n store.Node) int {
+	if entryPort > 0 {
+		return entryPort
+	}
+	if strings.TrimSpace(n.CoreConfigJSON) != "" {
+		var parsed struct {
+			DefaultListenPort int `json:"default_listen_port"`
+		}
+		if err := json.Unmarshal([]byte(n.CoreConfigJSON), &parsed); err == nil && parsed.DefaultListenPort > 0 {
+			return parsed.DefaultListenPort
+		}
+	}
+	return xray.DefaultPublicPort
+}
+
+func hasL4ClientInboundForHop(activeInbounds []string, node store.Node, entryPort int, family string) bool {
+	targetPort := entryPort
+	if targetPort <= 0 {
+		if node.ExitSNIMux {
+			if node.DirectPort > 0 {
+				targetPort = node.DirectPort
+			} else {
+				targetPort = xray.DefaultDirectPort
+			}
+		} else {
+			targetPort = xray.DefaultPublicPort
+		}
+	}
+	var prefix string
+	switch family {
+	case xray.TransitFamilyWG0:
+		prefix = "client-l4-wg"
+	case xray.TransitFamilyIPv6:
+		prefix = "client-l4-v6"
+	case "", xray.TransitFamilyIPv4:
+		prefix = "client-l4-v4"
+	default:
+		return false
+	}
+	expected := prefix
+	if targetPort != xray.DefaultPublicPort {
+		expected = fmt.Sprintf("%s-p%d", prefix, targetPort)
+	}
+	return slices.Contains(activeInbounds, expected)
 }
 
 func hasEntryInboundForPort(activeInbounds []string, entryPort int) bool {
@@ -1674,7 +2028,7 @@ func collectChainOutgoingProbeTargets(
 		if !hops[i].IsNode() || hops[i].NodeIDValue() != nodeID {
 			continue
 		}
-		if !collectSingleOutgoingEdge(c.ID, hops, i, nodeByID, seenEdges, targets, resolveDialer) {
+		if !collectSingleOutgoingEdge(c.ID, c.EntryPort, hops, i, nodeByID, seenEdges, targets, resolveDialer) {
 			return false
 		}
 	}
@@ -1683,6 +2037,7 @@ func collectChainOutgoingProbeTargets(
 
 func collectSingleOutgoingEdge(
 	chainID int64,
+	entryPort int,
 	hops []store.ChainHop,
 	startIdx int,
 	nodeByID map[int64]store.Node,
@@ -1702,10 +2057,7 @@ func collectSingleOutgoingEdge(
 	if !nextHop.IsNode() || nextHop.NodeIDValue() <= 0 {
 		return false
 	}
-	fam := nextHop.TransitFamily
-	if fam == "" {
-		fam = xray.TransitFamilyIPv4
-	}
+	fam := effectiveTransitFamily(nextHop.TransitFamily)
 	if len(gwIDs) > 0 && fam == xray.TransitFamilyWG0 {
 		return false
 	}
@@ -1724,22 +2076,87 @@ func collectSingleOutgoingEdge(
 	if !exists || !nextNode.Enabled {
 		return false
 	}
-	target, needProbe, ok := buildHopProbeTarget(nextNode, fam)
+	srcNode := nodeByID[hops[startIdx].NodeIDValue()]
+	target, appendTarget, ok := resolveOutgoingEdgeTarget(chainID, entryPort, srcNode, nextNode, fam, gwHops, resolveDialer)
 	if !ok {
 		return false
 	}
-	if !needProbe {
-		return true
+	if appendTarget {
+		*targets = append(*targets, target)
+	}
+	return true
+}
+
+func effectiveTransitFamily(fam string) string {
+	if fam == "" {
+		return xray.TransitFamilyIPv4
+	}
+	return fam
+}
+
+func resolveOutgoingEdgeTarget(
+	chainID int64,
+	entryPort int,
+	srcNode store.Node,
+	nextNode store.Node,
+	fam string,
+	gwHops []store.ChainHop,
+	resolveDialer dialerOutboundResolver,
+) (transitProbeTarget, bool, bool) {
+	if normalizeNodeCoreType(srcNode.CoreType) == core.CoreTypeHAProxy {
+		if len(gwHops) > 0 {
+			return transitProbeTarget{}, false, false
+		}
+		target, ok := buildL4PassthroughProbeTarget(entryPort, nextNode, fam)
+		return target, ok, ok
+	}
+	target, needProbe, ok := buildHopProbeTarget(nextNode, fam)
+	if !ok || !needProbe {
+		return transitProbeTarget{}, false, ok
 	}
 	if len(gwHops) > 0 {
 		dialers, err := resolveHopDialerChain(chainID, gwHops, resolveDialer)
 		if err != nil {
-			return false
+			return transitProbeTarget{}, false, false
 		}
 		target.DialerChain = dialers
 	}
-	*targets = append(*targets, target)
-	return true
+	return target, true, true
+}
+
+func buildL4PassthroughProbeTarget(entryPort int, nextNode store.Node, family string) (transitProbeTarget, bool) {
+	var ip string
+	switch family {
+	case xray.TransitFamilyIPv6:
+		ip = strings.TrimSpace(nextNode.PublicIPv6)
+	case xray.TransitFamilyWG0:
+		ip = strings.TrimSpace(nextNode.WGIP)
+	default:
+		ip = strings.TrimSpace(nextNode.PublicIPv4)
+	}
+	if ip == "" {
+		return transitProbeTarget{}, false
+	}
+	port := entryPort
+	if port <= 0 {
+		switch {
+		case normalizeNodeCoreType(nextNode.CoreType) == core.CoreTypeHAProxy:
+			port = effectiveHAProxyEntryPort(0, nextNode)
+		case nextNode.ExitSNIMux:
+			if nextNode.DirectPort > 0 {
+				port = nextNode.DirectPort
+			} else {
+				port = xray.DefaultDirectPort
+			}
+		default:
+			port = xray.DefaultPublicPort
+		}
+	}
+	return transitProbeTarget{
+		IP:   ip,
+		Port: port,
+		Mode: proto.TransitProbeModeTCP,
+	}, true
 }
 
 func scanFollowingGatewayHops(hops []store.ChainHop, startIdx int) ([]int64, []store.ChainHop, int, bool) {

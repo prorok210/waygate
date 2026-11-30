@@ -11,6 +11,52 @@ import (
 	"github.com/prorok210/waygate/internal/sub"
 )
 
+func (s *Server) routeSettingsCore(w http.ResponseWriter, r *http.Request) {
+	ac, ok := s.requireAuth(w, r)
+	if !ok {
+		return
+	}
+	if r.Method != http.MethodGet && r.Method != http.MethodPut {
+		writeMethodNotAllowed(w, http.MethodGet, http.MethodPut)
+		return
+	}
+	if s.settings == nil {
+		writeServiceUnavailable(w, "runtime settings manager is not configured")
+		return
+	}
+	switch r.Method {
+	case http.MethodGet:
+		dto, err := s.settings.GetCoreSettings(r.Context())
+		if err != nil {
+			s.writeSettingsError(w, err, "failed to load core settings")
+			return
+		}
+		writeJSON(w, http.StatusOK, dto)
+	case http.MethodPut:
+		var req UpdateCoreSettingsRequest
+		if err := decodeStrictJSONWithLimit(w, r, &req, false, 1<<20); err != nil {
+			handleDecodeError(w, err)
+			return
+		}
+		dto, err := s.settings.UpdateCoreSettings(r.Context(), req)
+		if err != nil {
+			s.writeSettingsError(w, err, "failed to update core settings")
+			return
+		}
+		_ = s.auth.Audit().Record(r.Context(), ac.Admin.Username, "settings.core.update", "settings", appSettingCoreSettingsKey, map[string]any{
+			"default_fingerprint":    dto.DefaultFingerprint,
+			"xhttp_path":             dto.XHTTPPath,
+			"xhttp_mode":             dto.XHTTPMode,
+			"has_clash_template":     dto.ClashTemplate != "",
+			"has_singbox_template":   dto.SingboxTemplate != "",
+			"has_xray_json_template": dto.XrayJSONTemplate != "",
+		})
+		writeJSON(w, http.StatusOK, dto)
+	default:
+		writeMethodNotAllowed(w, http.MethodGet, http.MethodPut)
+	}
+}
+
 func (s *Server) routeSettingsGeneral(w http.ResponseWriter, r *http.Request) {
 	ac, ok := s.requireAuth(w, r)
 	if !ok {

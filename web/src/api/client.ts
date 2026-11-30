@@ -17,6 +17,9 @@ import type {
   ChainProbeResultDTO,
   ChangePasswordInput,
   ChangePasswordResponse,
+  CoreSettingsDTO,
+  CoreSettingsInput,
+  CoreSpecDTO,
   CreateAlertMuteRequest,
   ErrorEnvelope,
   GatewayCreateInput,
@@ -34,6 +37,14 @@ import type {
   MeResponse,
   MetricsSummaryDTO,
   MetricsTimeseriesDTO,
+  NodeConfigPreviewDTO,
+  NodeConfigPreviewInput,
+  NodeConfigResetInput,
+  NodeConfigSnapshotDTO,
+  NodeConfigUpdateInput,
+  NodeConfigUpdateResponse,
+  NodeConfigValidateInput,
+  NodeConfigValidationDTO,
   NodeCreateInput,
   NodeDTO,
   NodeDetailDTO,
@@ -727,7 +738,11 @@ export class WaygateApiClient {
     );
   }
 
-  // Nodes & Audit
+  // Cores & Nodes
+  listCores(): Promise<ListEnvelope<CoreSpecDTO>> {
+    return this.request<ListEnvelope<CoreSpecDTO>>("GET", "/api/v1/cores");
+  }
+
   listNodes(params?: { enabled?: boolean }): Promise<ListEnvelope<NodeDTO>> {
     return this.request<ListEnvelope<NodeDTO>>(
       "GET",
@@ -747,6 +762,66 @@ export class WaygateApiClient {
 
   getNodeDetail(id: number): Promise<NodeDetailDTO> {
     return this.request<NodeDetailDTO>("GET", `/api/v1/nodes/${id}/detail`);
+  }
+
+  getNodeConfig(
+    id: number,
+    params?: { reveal_secrets?: boolean }
+  ): Promise<NodeConfigSnapshotDTO> {
+    return this.request<NodeConfigSnapshotDTO>(
+      "GET",
+      `/api/v1/nodes/${id}/config${buildQuery({
+        reveal_secrets: params?.reveal_secrets
+      })}`
+    );
+  }
+
+  updateNodeConfig(
+    id: number,
+    input: NodeConfigUpdateInput,
+    opts?: { onSyncWarning?: (warning: string) => void }
+  ): Promise<NodeConfigUpdateResponse> {
+    return this.request<NodeConfigUpdateResponse>(
+      "PUT",
+      `/api/v1/nodes/${id}/config`,
+      input,
+      opts
+    );
+  }
+
+  previewNodeConfig(
+    id: number,
+    input?: NodeConfigPreviewInput
+  ): Promise<NodeConfigPreviewDTO> {
+    return this.request<NodeConfigPreviewDTO>(
+      "POST",
+      `/api/v1/nodes/${id}/config/preview`,
+      input ?? {}
+    );
+  }
+
+  validateNodeConfig(
+    id: number,
+    input?: NodeConfigValidateInput
+  ): Promise<NodeConfigValidationDTO> {
+    return this.request<NodeConfigValidationDTO>(
+      "POST",
+      `/api/v1/nodes/${id}/config/validate`,
+      input ?? {}
+    );
+  }
+
+  resetNodeConfig(
+    id: number,
+    input?: NodeConfigResetInput,
+    opts?: { onSyncWarning?: (warning: string) => void }
+  ): Promise<NodeConfigUpdateResponse> {
+    return this.request<NodeConfigUpdateResponse>(
+      "POST",
+      `/api/v1/nodes/${id}/config/reset`,
+      input ?? {},
+      opts
+    );
   }
 
   rotateNodeIP(id: number, input?: NodeRotateIPInput): Promise<NodeRotateIPResponse> {
@@ -936,6 +1011,14 @@ export class WaygateApiClient {
   }
 
   // Settings
+  getCoreSettings(): Promise<CoreSettingsDTO> {
+    return this.request<CoreSettingsDTO>("GET", "/api/v1/settings");
+  }
+
+  updateCoreSettings(input: CoreSettingsInput): Promise<CoreSettingsDTO> {
+    return this.request<CoreSettingsDTO>("PUT", "/api/v1/settings", input);
+  }
+
   getGeneralSettings(): Promise<GeneralSettingsDTO> {
     return this.request<GeneralSettingsDTO>("GET", "/api/v1/settings/general");
   }

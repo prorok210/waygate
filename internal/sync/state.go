@@ -9,12 +9,14 @@ import (
 	"fmt"
 	"io"
 	"net/netip"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
 
+	"github.com/prorok210/waygate/internal/core"
 	"github.com/prorok210/waygate/internal/store"
 	"github.com/prorok210/waygate/internal/upstream"
 	"github.com/prorok210/waygate/internal/xray"
@@ -23,8 +25,10 @@ import (
 const maxPersistedErrorRunes = 256
 
 type loadedCluster struct {
-	state      xray.ClusterState
-	storeNodes []store.Node
+	state        xray.ClusterState
+	storeNodes   []store.Node
+	nodeContexts map[int64]core.NodeContext
+	graph        *core.ChainGraph
 }
 
 // loadClusterState loads cluster nodes, subscriptions, and chains, and (when decryptSecrets is true)
@@ -45,7 +49,7 @@ func (s *ClusterSyncer) loadClusterState(ctx context.Context, decryptSecrets boo
 		return nil, fmt.Errorf("sync: list chains: %w", err)
 	}
 
-	nodeConfigs, err := s.buildClusterNodeConfigs(allNodes, decryptSecrets, onlyNodeID)
+	nodeConfigs, nodeContexts, err := s.buildClusterNodeConfigs(allNodes, decryptSecrets, onlyNodeID)
 	if err != nil {
 		return nil, err
 	}
@@ -69,19 +73,43 @@ func (s *ClusterSyncer) loadClusterState(ctx context.Context, decryptSecrets boo
 		}
 	}
 
+	defaults := s.effectiveCoreDefaults()
+	state := xray.ClusterState{
+		Nodes:         nodeConfigs,
+		Chains:        chainConfigs,
+		Bindings:      bindings,
+		APIPort:       s.apiPort,
+		XHTTPPath:     defaults.XHTTPPath,
+		XHTTPMode:     defaults.XHTTPMode,
+		XPaddingBytes: defaults.XPaddingBytes,
+		Fingerprint:   defaults.Fingerprint,
+	}
+	graph, err := s.resolveLoadedGraph(state, allNodes, decryptSecrets, onlyNodeID)
+	if err != nil {
+		return nil, err
+	}
+
 	return &loadedCluster{
-		state: xray.ClusterState{
-			Nodes:         nodeConfigs,
-			Chains:        chainConfigs,
-			Bindings:      bindings,
-			APIPort:       s.apiPort,
-			XHTTPPath:     s.xhttpPath,
-			XHTTPMode:     s.xhttpMode,
-			XPaddingBytes: s.xPaddingBytes,
-			Fingerprint:   s.fingerprint,
-		},
-		storeNodes: allNodes,
+		state:        state,
+		storeNodes:   allNodes,
+		nodeContexts: nodeContexts,
+		graph:        graph,
 	}, nil
+}
+
+func (s *ClusterSyncer) resolveLoadedGraph(
+	state xray.ClusterState,
+	allNodes []store.Node,
+	decryptSecrets bool,
+	onlyNodeID int64,
+) (*core.ChainGraph, error) {
+	if s.registry == nil || !decryptSecrets {
+		return nil, nil
+	}
+	if onlyNodeID <= 0 && !slices.ContainsFunc(allNodes, func(n store.Node) bool { return n.Enabled }) {
+		return nil, nil
+	}
+	return core.ResolveChainGraph(s.registry, state)
 }
 
 func (s *ClusterSyncer) loadGraphChainState(
@@ -253,17 +281,36 @@ func buildSubscriptionBindings(subs []store.Subscription, subChains []store.Subs
 	return out
 }
 
-func (s *ClusterSyncer) buildClusterNodeConfigs(allNodes []store.Node, decryptSecrets bool, onlyNodeID int64) ([]xray.NodeConfig, error) {
+func (s *ClusterSyncer) buildClusterNodeConfigs(allNodes []store.Node, decryptSecrets bool, onlyNodeID int64) ([]xray.NodeConfig, map[int64]core.NodeContext, error) {
 	nodeConfigs := make([]xray.NodeConfig, 0, len(allNodes))
+	nodeContexts := make(map[int64]core.NodeContext, len(allNodes))
 	for _, n := range allNodes {
 		privKey, err := s.maybeDecryptNodeKey(n, decryptSecrets, onlyNodeID)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
+		}
+		tmpl, tmplDecrypted, err := s.maybeDecryptNodeTemplate(n, decryptSecrets, onlyNodeID)
+		if err != nil {
+			return nil, nil, err
 		}
 
-		nodeConfigs = append(nodeConfigs, xray.NodeConfig{
+		coreType := normalizeNodeCoreType(n.CoreType)
+		configMode := normalizeNodeConfigMode(n.ConfigMode)
+		effectiveMode := configMode
+		if !tmplDecrypted && (configMode == core.ConfigModeTemplate || configMode == core.ConfigModeRaw) {
+			// Peer node's template/raw payload was intentionally not decrypted for single-node
+			// secret isolation; fall back to managed mode in graph metadata so unrelated nodes
+			// don't fail ValidateNode while computeNodeStructuralSig still hashes ConfigTemplateEnc.
+			effectiveMode = core.ConfigModeManaged
+		}
+
+		nc := xray.NodeConfig{
 			ID:                n.ID,
 			Name:              n.Name,
+			CoreType:          coreType,
+			CoreConfigJSON:    n.CoreConfigJSON,
+			ConfigMode:        effectiveMode,
+			ConfigTemplate:    tmpl,
 			PublicIPv4:        n.PublicIPv4,
 			PublicIPv6:        n.PublicIPv6,
 			PublicDomain:      n.PublicDomain,
@@ -283,9 +330,27 @@ func (s *ClusterSyncer) buildClusterNodeConfigs(allNodes []store.Node, decryptSe
 			RealityShortID:    n.RealityShortID,
 			HostLabelBase:     n.HostLabelBase,
 			Enabled:           n.Enabled,
-		})
+		}
+		nodeConfigs = append(nodeConfigs, nc)
+		nodeContexts[n.ID] = core.NodeContextFromNode(nc)
 	}
-	return nodeConfigs, nil
+	return nodeConfigs, nodeContexts, nil
+}
+
+func normalizeNodeCoreType(raw string) string {
+	ct := strings.ToLower(strings.TrimSpace(raw))
+	if ct == "" {
+		return core.CoreTypeXray
+	}
+	return ct
+}
+
+func normalizeNodeConfigMode(raw string) string {
+	cm := strings.ToLower(strings.TrimSpace(raw))
+	if cm == "" {
+		return core.ConfigModeManaged
+	}
+	return cm
 }
 
 func (s *ClusterSyncer) maybeDecryptNodeKey(n store.Node, decryptSecrets bool, onlyNodeID int64) (string, error) {
@@ -293,8 +358,13 @@ func (s *ClusterSyncer) maybeDecryptNodeKey(n store.Node, decryptSecrets bool, o
 	if !needKey {
 		return "", nil
 	}
+	coreType := normalizeNodeCoreType(n.CoreType)
+	configMode := normalizeNodeConfigMode(n.ConfigMode)
 	if n.RealityPrivateKeyEnc == "" {
-		return "", fmt.Errorf("sync: node %q missing encrypted reality private key", n.Name)
+		if coreType == core.CoreTypeXray && configMode != core.ConfigModeRaw {
+			return "", fmt.Errorf("sync: node %q missing encrypted reality private key", n.Name)
+		}
+		return "", nil
 	}
 	plainKey, err := s.box.DecryptString(n.RealityPrivateKeyEnc)
 	if err != nil {
@@ -303,8 +373,26 @@ func (s *ClusterSyncer) maybeDecryptNodeKey(n store.Node, decryptSecrets bool, o
 	return plainKey, nil
 }
 
+func (s *ClusterSyncer) maybeDecryptNodeTemplate(n store.Node, decryptSecrets bool, onlyNodeID int64) (string, bool, error) {
+	needTemplate := decryptSecrets && ((onlyNodeID > 0 && n.ID == onlyNodeID) || (onlyNodeID == 0 && n.Enabled))
+	if !needTemplate {
+		return "", false, nil
+	}
+	if strings.TrimSpace(n.ConfigTemplateEnc) == "" {
+		return "", true, nil
+	}
+	plain, err := s.box.DecryptString(n.ConfigTemplateEnc)
+	if err != nil {
+		return "", false, fmt.Errorf("sync: decrypt config template for node %q failed", n.Name)
+	}
+	return plain, true, nil
+}
+
 func (s *ClusterSyncer) validateExternalRealityDests(ctx context.Context, nodeConfigs []xray.NodeConfig, clusterIPs []netip.Addr, onlyNodeID int64) error {
 	for _, nc := range nodeConfigs {
+		if normalizeNodeCoreType(nc.CoreType) != core.CoreTypeXray {
+			continue
+		}
 		needValidate := (onlyNodeID > 0 && nc.ID == onlyNodeID) || (onlyNodeID == 0 && nc.Enabled)
 		if !needValidate || nc.RealityMode != xray.RealityModeExternal {
 			continue
@@ -481,11 +569,13 @@ func sanitizeSyncText(s string) string {
 	return cleaned
 }
 
-func firstNonEmpty(a, b string) string {
-	if strings.TrimSpace(a) != "" {
-		return a
+func firstNonEmpty(vals ...string) string {
+	for _, v := range vals {
+		if strings.TrimSpace(v) != "" {
+			return v
+		}
 	}
-	return b
+	return ""
 }
 
 func derefInt64(p *int64) int64 {
@@ -522,9 +612,14 @@ func computeNodeStructuralSig(node store.Node, state xray.ClusterState, chainRou
 		realityMode = xray.RealityModeSelfSteal
 	}
 	privKeyDigest := sha256.Sum256([]byte(node.RealityPrivateKeyEnc))
+	tmplDigest := sha256.Sum256([]byte(node.ConfigTemplateEnc))
 
 	writeField("node_id", strconv.FormatInt(node.ID, 10))
 	writeField("enabled", strconv.FormatBool(node.Enabled))
+	writeField("core_type", normalizeNodeCoreType(node.CoreType))
+	writeField("config_mode", normalizeNodeConfigMode(node.ConfigMode))
+	writeField("core_config_json", strings.TrimSpace(node.CoreConfigJSON))
+	writeField("config_template_sha256", hex.EncodeToString(tmplDigest[:]))
 	writeField("client_transport", transport)
 	writeField("transit_transport", transitTransport)
 	writeField("reality_mode", realityMode)
@@ -578,9 +673,12 @@ func writeRelevantChainTopologySig(writeField func(string, string), nodeID int64
 					if peerTransitTransport == "" {
 						peerTransitTransport = xray.TransitTransportXHTTP
 					}
-					writeField("peer", fmt.Sprintf("%d:%t:%s:%s:%s:%d:%s:%s:%s:%s",
+					writeField("peer", fmt.Sprintf("%d:%t:%s:%d:%s:%s:%s:%s:%d:%s:%s:%s:%s:%s",
 						peer.ID,
 						peer.Enabled,
+						normalizeNodeCoreType(peer.CoreType),
+						peer.DirectPort,
+						strings.TrimSpace(peer.CoreConfigJSON),
 						strings.TrimSpace(peer.PublicIPv4),
 						strings.TrimSpace(peer.PublicIPv6),
 						strings.TrimSpace(peer.WGIP),
@@ -589,6 +687,7 @@ func writeRelevantChainTopologySig(writeField func(string, string), nodeID int64
 						strings.TrimSpace(peer.RealitySNI),
 						strings.TrimSpace(peer.RealityPublicKey),
 						strings.TrimSpace(peer.RealityShortID),
+						strconv.FormatBool(peer.ExitSNIMux),
 					))
 				}
 			}

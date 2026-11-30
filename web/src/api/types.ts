@@ -4,7 +4,8 @@ export type ChainHopKind = "node" | "gateway";
 export type ChainHopTransitFamily = "ipv4" | "ipv6" | "wg0" | "auto";
 export type ChainEgressMode = "direct" | "gateway" | "blackhole";
 export type RealityMode = "self_steal" | "external";
-export type ClientTransport = "xhttp" | "vision";
+export type ClientTransport = "xhttp" | "vision" | "ws" | "grpc" | "httpupgrade";
+export type NodeConfigMode = "managed" | "template" | "raw";
 export type TransitTransport = "xhttp" | "vision";
 export type UserStatus = "active" | "disabled";
 export type SubscriptionStatus = "active" | "disabled" | "expired" | "limited";
@@ -144,6 +145,9 @@ export interface NodeDTO {
   id: number;
   name: string;
   agent_addr: string;
+  core_type?: string;
+  core_config?: Record<string, unknown>;
+  config_mode?: NodeConfigMode;
   public_ipv4: string;
   public_ipv6: string;
   public_domain: string;
@@ -169,6 +173,7 @@ export interface NodeDTO {
   enabled: boolean;
   last_seen_at: string | null;
   last_xray_version: string;
+  last_core_version?: string;
   last_config_hash: string;
   last_error: string;
   created_at: string;
@@ -178,6 +183,9 @@ export interface NodeDTO {
 export interface NodeCreateInput {
   name: string;
   agent_addr: string;
+  core_type?: string;
+  core_config?: Record<string, unknown> | null;
+  config_mode?: NodeConfigMode;
   public_ipv4?: string;
   public_ipv6?: string;
   public_domain?: string;
@@ -946,4 +954,135 @@ export interface ChainProbeResultDTO {
   hops: ChainHopProbeResultDTO[];
   gateway_probe?: ProbeResultDTO;
   error?: string;
+}
+
+export interface CoreCapabilities {
+  supports_client_termination: boolean;
+  supports_l4_passthrough: boolean;
+  supports_live_user_sync: boolean;
+  supports_traffic_stats: boolean;
+  supports_graceful_reload: boolean;
+  supports_raw_template: boolean;
+}
+
+export interface CoreFieldOptionDTO {
+  value: string;
+  label: string;
+}
+
+export interface CoreFieldMetadataDTO {
+  name: string;
+  label: string;
+  type: "string" | "integer" | "boolean" | "string_array" | "object";
+  default?: unknown;
+  description?: string;
+  options?: CoreFieldOptionDTO[];
+}
+
+export interface CoreSpecDTO {
+  type: string;
+  display_name: string;
+  config_format: string;
+  template_format: string;
+  capabilities: CoreCapabilities;
+  default_config: Record<string, unknown>;
+  fields: CoreFieldMetadataDTO[];
+}
+
+export interface NodeConfigSnapshotDTO {
+  node_id: number;
+  core_type: string;
+  config_mode: NodeConfigMode;
+  core_config: Record<string, unknown>;
+  config_template: string;
+  rendered_config: string;
+  deployed_config: string;
+  deployed_fetch_error?: string;
+  rendered_hash: string;
+  deployed_hash: string;
+  in_sync: boolean;
+  secrets_masked: boolean;
+}
+
+export interface NodeConfigPreviewInput {
+  core_type?: string;
+  core_config?: Record<string, unknown> | null;
+  config_mode?: NodeConfigMode;
+  config_template?: string;
+  reveal_secrets?: boolean;
+}
+
+export interface NodeConfigPreviewDTO {
+  node_id: number;
+  core_type: string;
+  config_mode: NodeConfigMode;
+  core_config: Record<string, unknown>;
+  rendered_config: string;
+  rendered_hash: string;
+  structural_hash: string;
+  config_format: string;
+  secrets_masked: boolean;
+}
+
+export interface NodeConfigValidateInput {
+  core_type?: string;
+  core_config?: Record<string, unknown> | null;
+  config_mode?: NodeConfigMode;
+  config_template?: string;
+  dry_run_agent?: boolean;
+}
+
+export interface NodeConfigValidationDTO {
+  valid: boolean;
+  core_type: string;
+  config_mode: NodeConfigMode;
+  errors?: string[];
+  warnings?: string[];
+  rendered_hash?: string;
+  agent_checked: boolean;
+  agent_valid?: boolean | null;
+  agent_error?: string;
+}
+
+export interface NodeConfigUpdateInput {
+  core_type?: string;
+  core_config?: Record<string, unknown> | null;
+  config_mode?: NodeConfigMode;
+  config_template?: string;
+  apply?: boolean;
+}
+
+export interface NodeConfigResetInput {
+  apply?: boolean;
+}
+
+export interface NodeConfigUpdateResponse {
+  core_type: string;
+  config_mode: NodeConfigMode;
+  core_config: Record<string, unknown>;
+  rendered_hash: string;
+  applied: boolean;
+  applied_hash?: string;
+  apply_error?: string;
+  node: NodeDTO;
+}
+
+export interface CoreSettingsDTO {
+  default_fingerprint: string;
+  xhttp_path: string;
+  xhttp_mode: string;
+  x_padding_bytes: string;
+  clash_template: string;
+  singbox_template: string;
+  xray_json_template: string;
+}
+
+export interface CoreSettingsInput {
+  default_fingerprint?: string;
+  xhttp_path?: string;
+  xhttp_mode?: string;
+  x_padding_bytes?: string;
+  clash_template?: string;
+  singbox_template?: string;
+  xray_json_template?: string;
 }

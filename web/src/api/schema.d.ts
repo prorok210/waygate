@@ -252,6 +252,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/cores": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List registered proxy and relay core drivers */
+        get: operations["listCores"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/nodes": {
         parameters: {
             query?: never;
@@ -341,6 +358,75 @@ export interface paths {
         get: operations["getNodeDetail"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/nodes/{id}/config": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Inspect node core config, rendered wire config, and deployed agent config */
+        get: operations["getNodeConfig"];
+        /** Update node core type, config mode, core config, or template/raw payload */
+        put: operations["updateNodeConfig"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/nodes/{id}/config/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Preview candidate core wire config without persisting changes */
+        post: operations["previewNodeConfig"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/nodes/{id}/config/validate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Validate candidate node config locally and optionally dry-run on the node agent */
+        post: operations["validateNodeConfig"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/nodes/{id}/config/reset": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Reset node config_mode to managed and clear stored template/raw overrides */
+        post: operations["resetNodeConfig"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1127,6 +1213,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get global core transport defaults and default client subscription templates */
+        get: operations["getCoreSettings"];
+        /** Update global core transport defaults and default client subscription templates */
+        put: operations["updateCoreSettings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/settings/general": {
         parameters: {
             query?: never;
@@ -1291,7 +1395,9 @@ export interface components {
         /** @enum {string} */
         RealityMode: "self_steal" | "external";
         /** @enum {string} */
-        ClientTransport: "xhttp" | "vision";
+        ClientTransport: "xhttp" | "vision" | "ws" | "grpc" | "httpupgrade";
+        /** @enum {string} */
+        NodeConfigMode: "managed" | "template" | "raw";
         /**
          * @description Inter-node public REALITY transit transport (`xhttp` default, or `vision` for VLESS + TCP + `xtls-rprx-vision` + REALITY). WireGuard (`wg0`) transit always remains plaintext `xhttp` without `flow`.
          * @enum {string}
@@ -1559,6 +1665,19 @@ export interface components {
              */
             agent_addr: string;
             /**
+             * @description Registered proxy/relay core driver identifier (`xray`, `haproxy`).
+             * @example xray
+             */
+            core_type?: string;
+            /**
+             * @description Structured per-core configuration object synchronized bidirectionally with legacy Xray fields on `xray` nodes.
+             * @example {}
+             */
+            core_config?: {
+                [key: string]: unknown;
+            };
+            config_mode?: components["schemas"]["NodeConfigMode"];
+            /**
              * @description Public IPv4 address or empty string when unset.
              * @example 198.51.100.10
              */
@@ -1642,6 +1761,8 @@ export interface components {
             last_seen_at: string | null;
             /** @example 25.1.1 */
             last_xray_version: string;
+            /** @example 25.1.1 */
+            last_core_version?: string;
             /** @example  */
             last_config_hash: string;
             /** @example  */
@@ -1668,6 +1789,19 @@ export interface components {
              * @example 10.250.0.1:9223
              */
             agent_addr: string;
+            /**
+             * @description Core driver type (`xray` default, or `haproxy`).
+             * @example xray
+             */
+            core_type?: string;
+            /**
+             * @description Optional per-core configuration object (`XrayCoreConfig` or `HAProxyCoreConfig`).
+             * @example {}
+             */
+            core_config?: {
+                [key: string]: unknown;
+            } | null;
+            config_mode?: components["schemas"]["NodeConfigMode"];
             /** @example 198.51.100.10 */
             public_ipv4?: string;
             /** @example 2001:db8::10 */
@@ -1763,6 +1897,13 @@ export interface components {
         PatchNodeRequest: {
             name?: string;
             agent_addr?: string;
+            /** @description Optional new core driver type (`xray`, `haproxy`). Fails with `409` if switching breaks enabled chains. */
+            core_type?: string;
+            /** @description Optional per-core configuration overrides. */
+            core_config?: {
+                [key: string]: unknown;
+            } | null;
+            config_mode?: components["schemas"]["NodeConfigMode"];
             public_ipv4?: string;
             public_ipv6?: string;
             public_domain?: string;
@@ -3289,6 +3430,154 @@ export interface components {
             gateway_probe?: components["schemas"]["ProbeResultDTO"];
             error?: string;
         };
+        CoreCapabilities: {
+            supports_client_termination: boolean;
+            supports_l4_passthrough: boolean;
+            supports_live_user_sync: boolean;
+            supports_traffic_stats: boolean;
+            supports_graceful_reload: boolean;
+            supports_raw_template: boolean;
+        };
+        CoreFieldOptionDTO: {
+            value: string;
+            label: string;
+        };
+        CoreFieldMetadataDTO: {
+            name: string;
+            label: string;
+            /** @enum {string} */
+            type: "string" | "integer" | "boolean" | "string_array" | "object";
+            default?: unknown;
+            description?: string;
+            options?: components["schemas"]["CoreFieldOptionDTO"][];
+        };
+        CoreSpecDTO: {
+            /** @example xray */
+            type: string;
+            /** @example Xray (VLESS) */
+            display_name: string;
+            /** @example json */
+            config_format: string;
+            /** @example json */
+            template_format: string;
+            capabilities: components["schemas"]["CoreCapabilities"];
+            default_config: {
+                [key: string]: unknown;
+            };
+            fields: components["schemas"]["CoreFieldMetadataDTO"][];
+        };
+        CoreSpecListResponse: {
+            items: components["schemas"]["CoreSpecDTO"][];
+        };
+        NodeConfigSnapshotDTO: {
+            /** Format: int64 */
+            node_id: number;
+            core_type: string;
+            config_mode: components["schemas"]["NodeConfigMode"];
+            core_config: {
+                [key: string]: unknown;
+            };
+            config_template: string;
+            rendered_config: string;
+            deployed_config: string;
+            deployed_fetch_error?: string;
+            rendered_hash: string;
+            deployed_hash: string;
+            in_sync: boolean;
+            secrets_masked: boolean;
+        };
+        NodeConfigPreviewRequest: {
+            core_type?: string;
+            core_config?: {
+                [key: string]: unknown;
+            } | null;
+            config_mode?: components["schemas"]["NodeConfigMode"];
+            config_template?: string;
+            reveal_secrets?: boolean;
+        };
+        NodeConfigPreviewDTO: {
+            /** Format: int64 */
+            node_id: number;
+            core_type: string;
+            config_mode: components["schemas"]["NodeConfigMode"];
+            core_config: {
+                [key: string]: unknown;
+            };
+            rendered_config: string;
+            rendered_hash: string;
+            structural_hash: string;
+            config_format: string;
+            secrets_masked: boolean;
+        };
+        NodeConfigValidateRequest: {
+            core_type?: string;
+            core_config?: {
+                [key: string]: unknown;
+            } | null;
+            config_mode?: components["schemas"]["NodeConfigMode"];
+            config_template?: string;
+            dry_run_agent?: boolean;
+        };
+        NodeConfigValidationDTO: {
+            valid: boolean;
+            core_type: string;
+            config_mode: components["schemas"]["NodeConfigMode"];
+            errors?: string[];
+            warnings?: string[];
+            rendered_hash?: string;
+            agent_checked: boolean;
+            agent_valid?: boolean | null;
+            agent_error?: string;
+        };
+        NodeConfigUpdateRequest: {
+            core_type?: string;
+            core_config?: {
+                [key: string]: unknown;
+            } | null;
+            config_mode?: components["schemas"]["NodeConfigMode"];
+            config_template?: string;
+            apply?: boolean;
+        };
+        NodeConfigResetRequest: {
+            apply?: boolean;
+        };
+        NodeConfigUpdateResponse: {
+            core_type: string;
+            config_mode: components["schemas"]["NodeConfigMode"];
+            core_config: {
+                [key: string]: unknown;
+            };
+            rendered_hash: string;
+            applied: boolean;
+            applied_hash?: string;
+            apply_error?: string;
+            node: components["schemas"]["NodeDTO"];
+        };
+        CoreSettingsDTO: {
+            /** @example firefox */
+            default_fingerprint: string;
+            /** @example /xhttp */
+            xhttp_path: string;
+            /** @example stream-one */
+            xhttp_mode: string;
+            /** @example 100-1000 */
+            x_padding_bytes: string;
+            /** @example  */
+            clash_template: string;
+            /** @example  */
+            singbox_template: string;
+            /** @example  */
+            xray_json_template: string;
+        };
+        UpdateCoreSettingsRequest: {
+            default_fingerprint?: string;
+            xhttp_path?: string;
+            xhttp_mode?: string;
+            x_padding_bytes?: string;
+            clash_template?: string;
+            singbox_template?: string;
+            xray_json_template?: string;
+        };
     };
     responses: {
         /** @description Validation error, malformed JSON, unknown field, or invalid parameter. */
@@ -3851,6 +4140,28 @@ export interface operations {
             503: components["responses"]["ServiceUnavailable"];
         };
     };
+    listCores: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Registered core drivers with capabilities, default configs, and field metadata. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CoreSpecListResponse"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            500: components["responses"]["InternalError"];
+        };
+    };
     listNodes: {
         parameters: {
             query?: {
@@ -4055,6 +4366,175 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             404: components["responses"]["NotFound"];
             500: components["responses"]["InternalError"];
+        };
+    };
+    getNodeConfig: {
+        parameters: {
+            query?: {
+                /** @description Return unredacted private keys, short IDs, and templates (always records a `node.config.reveal_secrets` audit event). */
+                reveal_secrets?: boolean;
+            };
+            header?: never;
+            path: {
+                /** @description Positive numeric cluster node ID. */
+                id: components["parameters"]["NodeId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Inspected node configuration snapshot. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NodeConfigSnapshotDTO"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    updateNodeConfig: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Positive numeric cluster node ID. */
+                id: components["parameters"]["NodeId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NodeConfigUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description Updated node config state and optional live apply status. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NodeConfigUpdateResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    previewNodeConfig: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Positive numeric cluster node ID. */
+                id: components["parameters"]["NodeId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["NodeConfigPreviewRequest"];
+            };
+        };
+        responses: {
+            /** @description Preview of rendered wire config and hashes. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NodeConfigPreviewDTO"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    validateNodeConfig: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Positive numeric cluster node ID. */
+                id: components["parameters"]["NodeId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["NodeConfigValidateRequest"];
+            };
+        };
+        responses: {
+            /** @description Validation result including optional agent dry-run status. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NodeConfigValidationDTO"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            413: components["responses"]["PayloadTooLarge"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    resetNodeConfig: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Positive numeric cluster node ID. */
+                id: components["parameters"]["NodeId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["NodeConfigResetRequest"];
+            };
+        };
+        responses: {
+            /** @description Reset node configuration state. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NodeConfigUpdateResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["ServiceUnavailable"];
         };
     };
     rotateNodeIP: {
@@ -5774,6 +6254,59 @@ export interface operations {
             413: components["responses"]["PayloadTooLarge"];
             415: components["responses"]["UnsupportedMediaType"];
             429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    getCoreSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Active global core defaults and client templates. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CoreSettingsDTO"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    updateCoreSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateCoreSettingsRequest"];
+            };
+        };
+        responses: {
+            /** @description Updated global core defaults and client templates. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CoreSettingsDTO"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            413: components["responses"]["PayloadTooLarge"];
             500: components["responses"]["InternalError"];
             503: components["responses"]["ServiceUnavailable"];
         };

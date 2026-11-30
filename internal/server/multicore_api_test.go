@@ -1,0 +1,436 @@
+package server
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"strconv"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
+	"github.com/stretchr/testify/require"
+
+	"github.com/prorok210/waygate/internal/core"
+	"github.com/prorok210/waygate/internal/store"
+	clustersync "github.com/prorok210/waygate/internal/sync"
+	"github.com/prorok210/waygate/internal/xray"
+)
+
+func TestListCoresAndMultiCoreNodeCRUDAndChainConflict(t *testing.T) {
+	nc := NewMockNodeController(t)
+	env := newTestEnv(t, func(cfg *Config) {
+		cfg.Nodes = nc
+	})
+	sess := env.fastLogin(t)
+
+	// 1. GET /api/v1/cores requires auth and returns registered drivers with schema metadata.
+	unauth := env.doReq(http.MethodGet, "/api/v1/cores", nil, nil)
+	require.Equal(t, http.StatusUnauthorized, unauth.Code)
+
+	coresRec := env.doReq(http.MethodGet, "/api/v1/cores", nil, sess)
+	require.Equal(t, http.StatusOK, coresRec.Code, coresRec.Body.String())
+	var coresResp listCoresResponse
+	require.NoError(t, json.Unmarshal(coresRec.Body.Bytes(), &coresResp))
+	require.Len(t, coresResp.Items, 2)
+
+	byType := map[string]CoreSpecDTO{}
+	for _, item := range coresResp.Items {
+		byType[item.Type] = item
+	}
+	require.Contains(t, byType, core.CoreTypeHAProxy)
+	require.Contains(t, byType, core.CoreTypeXray)
+	assert.True(t, byType[core.CoreTypeHAProxy].Capabilities.SupportsL4Passthrough)
+	assert.False(t, byType[core.CoreTypeHAProxy].Capabilities.SupportsLiveUserSync)
+	assert.True(t, byType[core.CoreTypeHAProxy].Capabilities.SupportsGracefulReload)
+	assert.NotEmpty(t, byType[core.CoreTypeHAProxy].DefaultConfig)
+	assert.NotEmpty(t, byType[core.CoreTypeHAProxy].Fields)
+
+	assert.True(t, byType[core.CoreTypeXray].Capabilities.SupportsClientTermination)
+	assert.True(t, byType[core.CoreTypeXray].Capabilities.SupportsLiveUserSync)
+	assert.NotEmpty(t, byType[core.CoreTypeXray].DefaultConfig)
+	assert.NotEmpty(t, byType[core.CoreTypeXray].Fields)
+
+	// 2. Create haproxy node without REALITY keys or REALITY SNI/dest.
+	haRec := env.doReq(http.MethodPost, "/api/v1/nodes", map[string]any{
+		"name":        "edge-ha-1",
+		"agent_addr":  "10.250.0.10:9223",
+		"core_type":   "haproxy",
+		"public_ipv4": "198.51.100.10",
+		"core_config": map[string]any{
+			"send_proxy_v2":       true,
+			"default_listen_port": 443,
+		},
+	}, sess)
+	require.Equal(t, http.StatusCreated, haRec.Code, haRec.Body.String())
+	var haDTO NodeDTO
+	require.NoError(t, json.Unmarshal(haRec.Body.Bytes(), &haDTO))
+	assert.Equal(t, core.CoreTypeHAProxy, haDTO.CoreType)
+	assert.Equal(t, core.ConfigModeManaged, haDTO.ConfigMode)
+	assert.Contains(t, string(haDTO.CoreConfig), `"send_proxy_v2":true`)
+
+	// 3. Create xray node with core_config -> syncs bidirectionally into legacy fields.
+	kp, err := xray.GenerateRealityKeypair()
+	require.NoError(t, err)
+	xrayRec := env.doReq(http.MethodPost, "/api/v1/nodes", map[string]any{
+		"name":                "exit-xray-1",
+		"agent_addr":          "10.250.0.11:9223",
+		"core_type":           "xray",
+		"public_ipv4":         "198.51.100.11",
+		"reality_sni":         "exit.example.com",
+		"reality_private_key": kp.PrivateKey,
+		"reality_public_key":  kp.PublicKey,
+		"reality_short_id":    kp.ShortID,
+		"core_config": map[string]any{
+			"client_transport":   "ws",
+			"ws_path":            "/ws-edge",
+			"exit_sni_mux":       true,
+			"direct_port":        8443,
+			"client_fingerprint": "chrome",
+		},
+	}, sess)
+	require.Equal(t, http.StatusCreated, xrayRec.Code, xrayRec.Body.String())
+	var xrayDTO NodeDTO
+	require.NoError(t, json.Unmarshal(xrayRec.Body.Bytes(), &xrayDTO))
+	assert.Equal(t, core.CoreTypeXray, xrayDTO.CoreType)
+	assert.True(t, xrayDTO.ExitSNIMux)
+	assert.Equal(t, 8443, xrayDTO.DirectPort)
+	assert.Contains(t, string(xrayDTO.CoreConfig), `"client_transport":"ws"`)
+
+	// 4. Legacy PATCH updates core_config bidirectionally and triggers SyncNode(exit.ID).
+	nc.EXPECT().SyncNode(mock.Anything, xrayDTO.ID).Return("sha256:synced-vision", nil).Once()
+	patchLegacyRec := env.doReq(http.MethodPatch, "/api/v1/nodes/"+strconv.FormatInt(xrayDTO.ID, 10), map[string]any{
+		"client_transport": "vision",
+	}, sess)
+	require.Equal(t, http.StatusOK, patchLegacyRec.Code, patchLegacyRec.Body.String())
+	var patchedXray NodeDTO
+	require.NoError(t, json.Unmarshal(patchLegacyRec.Body.Bytes(), &patchedXray))
+	assert.Equal(t, xray.ClientTransportVision, patchedXray.ClientTransport)
+	assert.Contains(t, string(patchedXray.CoreConfig), `"client_transport":"vision"`)
+
+	// 5. Create enabled direct chain on xrayDTO, then attempt core_type switch to haproxy -> 409 Conflict!
+	require.NoError(t, env.st.CreateChain(context.Background(), &store.Chain{
+		Name:       "active-xray-direct",
+		EntryPort:  443,
+		EgressMode: xray.ChainModeDirect,
+		Enabled:    true,
+		Hops: []store.ChainHop{
+			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &xrayDTO.ID, TransitFamily: xray.TransitFamilyIPv4},
+		},
+	}))
+
+	conflictRec := env.doReq(http.MethodPatch, "/api/v1/nodes/"+strconv.FormatInt(xrayDTO.ID, 10), map[string]any{
+		"core_type": "haproxy",
+	}, sess)
+	require.Equal(t, http.StatusConflict, conflictRec.Code, conflictRec.Body.String())
+}
+
+func TestNodeConfigEndpointsAndRevealSecretsAudit(t *testing.T) {
+	nc := NewMockNodeController(t)
+	env := newTestEnv(t, func(cfg *Config) {
+		cfg.Nodes = nc
+	})
+	sess := env.fastLogin(t)
+
+	kp, err := xray.GenerateRealityKeypair()
+	require.NoError(t, err)
+	createRec := env.doReq(http.MethodPost, "/api/v1/nodes", map[string]any{
+		"name":                "cfg-node-1",
+		"agent_addr":          "10.250.0.30:9223",
+		"public_ipv4":         "198.51.100.30",
+		"reality_sni":         "cfg.example.com",
+		"reality_private_key": kp.PrivateKey,
+		"reality_public_key":  kp.PublicKey,
+		"reality_short_id":    kp.ShortID,
+	}, sess)
+	require.Equal(t, http.StatusCreated, createRec.Code, createRec.Body.String())
+	var created NodeDTO
+	require.NoError(t, json.Unmarshal(createRec.Body.Bytes(), &created))
+	nodePath := "/api/v1/nodes/" + strconv.FormatInt(created.ID, 10) + "/config"
+
+	// 1. Invalid reveal_secrets query param -> 400.
+	badQuery := env.doReq(http.MethodGet, nodePath+"?reveal_secrets=maybe", nil, sess)
+	require.Equal(t, http.StatusBadRequest, badQuery.Code)
+
+	// 2. GET /config (masked) -> 200, Cache-Control: no-store, NO reveal_secrets audit log.
+	nc.EXPECT().GetNodeConfig(mock.Anything, created.ID, false).Return(&clustersync.NodeConfigSnapshot{
+		NodeID:         created.ID,
+		CoreType:       core.CoreTypeXray,
+		ConfigMode:     core.ConfigModeManaged,
+		CoreConfig:     json.RawMessage(`{"client_transport":"xhttp"}`),
+		RenderedConfig: `{"privateKey":"[REDACTED]"}`,
+		DeployedConfig: `{"privateKey":"[REDACTED]"}`,
+		RenderedHash:   "aaa",
+		DeployedHash:   "aaa",
+		InSync:         true,
+		SecretsMasked:  true,
+	}, nil).Once()
+	maskedRec := env.doReq(http.MethodGet, nodePath, nil, sess)
+	require.Equal(t, http.StatusOK, maskedRec.Code)
+	assert.Equal(t, "no-store", maskedRec.Header().Get("Cache-Control"))
+
+	// 3. GET /config?reveal_secrets=true -> 200 + mandatory node.config.reveal_secrets audit log.
+	nc.EXPECT().GetNodeConfig(mock.Anything, created.ID, true).Return(&clustersync.NodeConfigSnapshot{
+		NodeID:         created.ID,
+		CoreType:       core.CoreTypeXray,
+		ConfigMode:     core.ConfigModeManaged,
+		CoreConfig:     json.RawMessage(`{"client_transport":"xhttp"}`),
+		RenderedConfig: `{"privateKey":"revealed"}`,
+		DeployedConfig: `{"privateKey":"revealed"}`,
+		RenderedHash:   "aaa",
+		DeployedHash:   "aaa",
+		InSync:         true,
+		SecretsMasked:  false,
+	}, nil).Once()
+	revealedRec := env.doReq(http.MethodGet, nodePath+"?reveal_secrets=true", nil, sess)
+	require.Equal(t, http.StatusOK, revealedRec.Code)
+	assert.Equal(t, "no-store", revealedRec.Header().Get("Cache-Control"))
+
+	logs, err := env.st.ListAuditLogs(context.Background(), store.AuditLogFilter{Action: "node.config.reveal_secrets"})
+	require.NoError(t, err)
+	require.Len(t, logs, 1)
+
+	// 4. POST /config/preview & /config/validate & PUT /config & POST /config/reset.
+	nc.EXPECT().PreviewNodeConfig(mock.Anything, created.ID, mock.AnythingOfType("sync.NodeConfigCandidate")).Return(&clustersync.NodeConfigPreview{
+		NodeID:         created.ID,
+		CoreType:       core.CoreTypeXray,
+		ConfigMode:     core.ConfigModeTemplate,
+		CoreConfig:     json.RawMessage(`{}`),
+		RenderedConfig: `{"log":{"loglevel":"info"}}`,
+		RenderedHash:   "bbb",
+		StructuralHash: "ccc",
+		ConfigFormat:   core.FormatJSON,
+		SecretsMasked:  true,
+	}, nil).Once()
+	prevRec := env.doReq(http.MethodPost, nodePath+"/preview", map[string]any{
+		"config_mode":     "template",
+		"config_template": `{"log":{"loglevel":"info"}}`,
+	}, sess)
+	require.Equal(t, http.StatusOK, prevRec.Code)
+
+	agentValid := true
+	nc.EXPECT().ValidateNodeConfig(mock.Anything, created.ID, mock.MatchedBy(func(c clustersync.NodeConfigCandidate) bool {
+		return c.DryRunAgent
+	})).Return(&clustersync.NodeConfigValidation{
+		Valid:        true,
+		CoreType:     core.CoreTypeXray,
+		ConfigMode:   core.ConfigModeManaged,
+		RenderedHash: "bbb",
+		AgentChecked: true,
+		AgentValid:   &agentValid,
+	}, nil).Once()
+	valRec := env.doReq(http.MethodPost, nodePath+"/validate", map[string]any{
+		"dry_run_agent": true,
+	}, sess)
+	require.Equal(t, http.StatusOK, valRec.Code)
+
+	storedNode, err := env.st.GetNodeByID(context.Background(), created.ID)
+	require.NoError(t, err)
+	nc.EXPECT().UpdateNodeConfig(mock.Anything, created.ID, mock.MatchedBy(func(c clustersync.NodeConfigCandidate) bool {
+		return c.Apply && c.ConfigMode != nil && *c.ConfigMode == core.ConfigModeTemplate
+	})).Return(&clustersync.NodeConfigApplyResult{
+		Node:         storedNode,
+		CoreType:     core.CoreTypeXray,
+		ConfigMode:   core.ConfigModeTemplate,
+		CoreConfig:   json.RawMessage(`{}`),
+		RenderedHash: "ddd",
+		Applied:      true,
+		AppliedHash:  "ddd",
+	}, nil).Once()
+	updRec := env.doReq(http.MethodPut, nodePath, map[string]any{
+		"config_mode":     "template",
+		"config_template": `{"log":{"loglevel":"info"}}`,
+		"apply":           true,
+	}, sess)
+	require.Equal(t, http.StatusOK, updRec.Code, updRec.Body.String())
+
+	// Conflict error maps to 409 Conflict cleanly.
+	nc.EXPECT().UpdateNodeConfig(mock.Anything, created.ID, mock.AnythingOfType("sync.NodeConfigCandidate")).Return(nil, clustersync.ErrConfigConflict).Once()
+	confRec := env.doReq(http.MethodPut, nodePath, map[string]any{
+		"core_type": "haproxy",
+	}, sess)
+	require.Equal(t, http.StatusConflict, confRec.Code)
+
+	// Reset maps cleanly and emits node.config.reset audit entry.
+	nc.EXPECT().ResetNodeConfig(mock.Anything, created.ID, true).Return(&clustersync.NodeConfigApplyResult{
+		Node:         storedNode,
+		CoreType:     core.CoreTypeXray,
+		ConfigMode:   core.ConfigModeManaged,
+		CoreConfig:   json.RawMessage(`{}`),
+		RenderedHash: "eee",
+		Applied:      true,
+		AppliedHash:  "eee",
+	}, nil).Once()
+	resetRec := env.doReq(http.MethodPost, nodePath+"/reset", map[string]any{"apply": true}, sess)
+	require.Equal(t, http.StatusOK, resetRec.Code)
+
+	resetLogs, err := env.st.ListAuditLogs(context.Background(), store.AuditLogFilter{Action: "node.config.reset"})
+	require.NoError(t, err)
+	require.Len(t, resetLogs, 1)
+}
+
+func TestCoreSettingsGetUpdateAndValidation(t *testing.T) {
+	env := newTestEnv(t)
+	sess := env.fastLogin(t)
+
+	// 1. Default fingerprint is firefox.
+	getRec := env.doReq(http.MethodGet, "/api/v1/settings", nil, sess)
+	require.Equal(t, http.StatusOK, getRec.Code, getRec.Body.String())
+	var defDTO CoreSettingsDTO
+	require.NoError(t, json.Unmarshal(getRec.Body.Bytes(), &defDTO))
+	assert.Equal(t, xray.DefaultFingerprint, defDTO.DefaultFingerprint)
+	assert.Equal(t, xray.DefaultXHTTPPath, defDTO.XHTTPPath)
+	assert.Equal(t, xray.DefaultXHTTPMode, defDTO.XHTTPMode)
+	assert.Equal(t, xray.DefaultXPaddingBytes, defDTO.XPaddingBytes)
+
+	// 2. Fail-closed validation rejects bad fingerprint, bad xhttp_mode, and broken client templates.
+	for _, badBody := range []map[string]any{
+		{"default_fingerprint": "bad fp!"},
+		{"xhttp_mode": "invalid-mode"},
+		{"clash_template": ":\n  - [unclosed yaml"},
+		{"singbox_template": "{not valid json"},
+		{"xray_json_template": "{not valid json"},
+	} {
+		badRec := env.doReq(http.MethodPut, "/api/v1/settings", badBody, sess)
+		require.Equal(t, http.StatusBadRequest, badRec.Code, "expected 400 for %v, got %d (%s)", badBody, badRec.Code, badRec.Body.String())
+	}
+
+	// 3. Valid update persists core defaults & valid client templates cleanly.
+	putRec := env.doReq(http.MethodPut, "/api/v1/settings", map[string]any{
+		"default_fingerprint": "chrome",
+		"xhttp_path":          "/v2-edge",
+		"xhttp_mode":          "packet-up",
+		"x_padding_bytes":     "200-900",
+		"clash_template":      "mixed-port: 7890\n",
+		"singbox_template":    `{"log":{"level":"warn"}}`,
+		"xray_json_template":  `{"log":{"loglevel":"warning"}}`,
+	}, sess)
+	require.Equal(t, http.StatusOK, putRec.Code, putRec.Body.String())
+	var updated CoreSettingsDTO
+	require.NoError(t, json.Unmarshal(putRec.Body.Bytes(), &updated))
+	assert.Equal(t, "chrome", updated.DefaultFingerprint)
+	assert.Equal(t, "/v2-edge", updated.XHTTPPath)
+	assert.Equal(t, "packet-up", updated.XHTTPMode)
+	assert.Equal(t, "200-900", updated.XPaddingBytes)
+	assert.Equal(t, "mixed-port: 7890\n", updated.ClashTemplate)
+
+	// Verify persisted across GET.
+	getAfter := env.doReq(http.MethodGet, "/api/v1/settings", nil, sess)
+	require.Equal(t, http.StatusOK, getAfter.Code)
+	var afterDTO CoreSettingsDTO
+	require.NoError(t, json.Unmarshal(getAfter.Body.Bytes(), &afterDTO))
+	assert.Equal(t, updated, afterDTO)
+
+	// Verify audit event recorded.
+	logs, err := env.st.ListAuditLogs(context.Background(), store.AuditLogFilter{Action: "settings.core.update"})
+	require.NoError(t, err)
+	require.Len(t, logs, 1)
+}
+
+func TestPatchNodeSNICollisionWithPeerChainReturns409(t *testing.T) {
+	env := newTestEnv(t)
+	sess := env.fastLogin(t)
+	ctx := context.Background()
+
+	kp1, err := xray.GenerateRealityKeypair()
+	require.NoError(t, err)
+	kp2, err := xray.GenerateRealityKeypair()
+	require.NoError(t, err)
+	encPriv1, err := env.box.EncryptString(kp1.PrivateKey)
+	require.NoError(t, err)
+	encPriv2, err := env.box.EncryptString(kp2.PrivateKey)
+	require.NoError(t, err)
+	pub1, sid1 := kp1.PublicKey, "aabbcc01"
+	pub2, sid2 := kp2.PublicKey, "aabbcc02"
+
+	haNode := &store.Node{
+		Name:           "ha-entry-sni",
+		AgentAddr:      "10.250.0.40:9223",
+		CoreType:       core.CoreTypeHAProxy,
+		CoreConfigJSON: `{"default_listen_port":443,"sni_routing_mode":"auto","send_proxy_v2":false}`,
+		ConfigMode:     core.ConfigModeManaged,
+		PublicIPv4:     "198.51.100.40",
+		Enabled:        true,
+	}
+	xr1 := &store.Node{
+		Name:                 "xr-peer-1",
+		AgentAddr:            "10.250.0.41:9223",
+		CoreType:             core.CoreTypeXray,
+		CoreConfigJSON:       "{}",
+		ConfigMode:           core.ConfigModeManaged,
+		PublicIPv4:           "198.51.100.41",
+		WGIP:                 "10.250.0.41",
+		RealityMode:          xray.RealityModeSelfSteal,
+		RealitySNI:           "one.example.com",
+		CoverTLSPort:         9443,
+		ClientTransport:      xray.ClientTransportXHTTP,
+		TransitTransport:     xray.TransitTransportXHTTP,
+		RealityPrivateKeyEnc: encPriv1,
+		RealityPublicKey:     pub1,
+		RealityShortID:       sid1,
+		Enabled:              true,
+	}
+	xr2 := &store.Node{
+		Name:                 "xr-peer-2",
+		AgentAddr:            "10.250.0.42:9223",
+		CoreType:             core.CoreTypeXray,
+		CoreConfigJSON:       "{}",
+		ConfigMode:           core.ConfigModeManaged,
+		PublicIPv4:           "198.51.100.42",
+		WGIP:                 "10.250.0.42",
+		RealityMode:          xray.RealityModeSelfSteal,
+		RealitySNI:           "two.example.com",
+		CoverTLSPort:         9443,
+		ClientTransport:      xray.ClientTransportXHTTP,
+		TransitTransport:     xray.TransitTransportXHTTP,
+		RealityPrivateKeyEnc: encPriv2,
+		RealityPublicKey:     pub2,
+		RealityShortID:       sid2,
+		Enabled:              true,
+	}
+	require.NoError(t, env.st.CreateNode(ctx, haNode))
+	require.NoError(t, env.st.CreateNode(ctx, xr1))
+	require.NoError(t, env.st.CreateNode(ctx, xr2))
+
+	require.NoError(t, env.st.CreateChain(ctx, &store.Chain{
+		Name:       "ha-chain-one",
+		EntryPort:  443,
+		EgressMode: xray.ChainModeDirect,
+		Enabled:    true,
+		Hops: []store.ChainHop{
+			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &haNode.ID, TransitFamily: xray.TransitFamilyIPv4},
+			{HopOrder: 1, Kind: store.ChainHopKindNode, NodeID: &xr1.ID, TransitFamily: xray.TransitFamilyWG0, TransitUUID: "11111111-1111-4111-8111-111111111111"},
+		},
+	}))
+	require.NoError(t, env.st.CreateChain(ctx, &store.Chain{
+		Name:       "ha-chain-two",
+		EntryPort:  443,
+		EgressMode: xray.ChainModeDirect,
+		Enabled:    true,
+		Hops: []store.ChainHop{
+			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &haNode.ID, TransitFamily: xray.TransitFamilyIPv4},
+			{HopOrder: 1, Kind: store.ChainHopKindNode, NodeID: &xr2.ID, TransitFamily: xray.TransitFamilyWG0, TransitUUID: "22222222-2222-4222-8222-222222222222"},
+		},
+	}))
+
+	// Legacy reality_sni collision with peer enabled chain C2 must return 409 Conflict.
+	rec := env.doReq(http.MethodPatch, fmt.Sprintf("/api/v1/nodes/%d", xr1.ID), map[string]any{
+		"reality_sni": "two.example.com",
+	}, sess)
+	require.Equal(t, http.StatusConflict, rec.Code, rec.Body.String())
+
+	// core_config.reality_sni collision with peer enabled chain C2 must also return 409 Conflict.
+	recCore := env.doReq(http.MethodPatch, fmt.Sprintf("/api/v1/nodes/%d", xr1.ID), map[string]any{
+		"core_config": map[string]any{
+			"reality_sni": "two.example.com",
+		},
+	}, sess)
+	require.Equal(t, http.StatusConflict, recCore.Code, recCore.Body.String())
+
+	// Distinct non-colliding SNI succeeds cleanly.
+	recOK := env.doReq(http.MethodPatch, fmt.Sprintf("/api/v1/nodes/%d", xr1.ID), map[string]any{
+		"reality_sni": "unique.example.com",
+	}, sess)
+	require.Equal(t, http.StatusOK, recOK.Code, recOK.Body.String())
+}

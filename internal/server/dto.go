@@ -4,9 +4,11 @@ import (
 	"encoding/json"
 	"slices"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/prorok210/waygate/internal/auth"
+	"github.com/prorok210/waygate/internal/core"
 	"github.com/prorok210/waygate/internal/crypto"
 	"github.com/prorok210/waygate/internal/ipmgmt"
 	"github.com/prorok210/waygate/internal/pki"
@@ -83,6 +85,9 @@ type NodeDTO struct {
 	ID               int64             `json:"id"`
 	Name             string            `json:"name"`
 	AgentAddr        string            `json:"agent_addr"`
+	CoreType         string            `json:"core_type"`
+	CoreConfig       json.RawMessage   `json:"core_config"`
+	ConfigMode       string            `json:"config_mode"`
 	PublicIPv4       string            `json:"public_ipv4"`
 	PublicIPv6       string            `json:"public_ipv6"`
 	PublicDomain     string            `json:"public_domain"`
@@ -108,10 +113,49 @@ type NodeDTO struct {
 	Enabled          bool              `json:"enabled"`
 	LastSeenAt       *time.Time        `json:"last_seen_at"`
 	LastXrayVersion  string            `json:"last_xray_version"`
+	LastCoreVersion  string            `json:"last_core_version"`
 	LastConfigHash   string            `json:"last_config_hash"`
 	LastError        string            `json:"last_error"`
 	CreatedAt        time.Time         `json:"created_at"`
 	UpdatedAt        time.Time         `json:"updated_at"`
+}
+
+// CoreFieldOptionDTO describes an allowed enum option for a core config field.
+type CoreFieldOptionDTO struct {
+	Value string `json:"value"`
+	Label string `json:"label"`
+}
+
+// CoreFieldMetadataDTO describes schema/UI metadata for a single field in core_config.
+type CoreFieldMetadataDTO struct {
+	Name        string               `json:"name"`
+	Label       string               `json:"label"`
+	Type        string               `json:"type"`
+	Default     any                  `json:"default,omitempty"`
+	Description string               `json:"description,omitempty"`
+	Options     []CoreFieldOptionDTO `json:"options,omitempty"`
+}
+
+// CoreSpecDTO describes one registered proxy/relay core driver returned by GET /api/v1/cores.
+type CoreSpecDTO struct {
+	Type           string                 `json:"type"`
+	DisplayName    string                 `json:"display_name"`
+	ConfigFormat   string                 `json:"config_format"`
+	TemplateFormat string                 `json:"template_format"`
+	Capabilities   core.CoreCapabilities  `json:"capabilities"`
+	DefaultConfig  map[string]any         `json:"default_config"`
+	Fields         []CoreFieldMetadataDTO `json:"fields"`
+}
+
+// CoreSettingsDTO represents global core defaults and client subscription templates.
+type CoreSettingsDTO struct {
+	DefaultFingerprint string `json:"default_fingerprint"`
+	XHTTPPath          string `json:"xhttp_path"`
+	XHTTPMode          string `json:"xhttp_mode"`
+	XPaddingBytes      string `json:"x_padding_bytes"`
+	ClashTemplate      string `json:"clash_template"`
+	SingboxTemplate    string `json:"singbox_template"`
+	XrayJSONTemplate   string `json:"xray_json_template"`
 }
 
 // NodeHostInfoDTO is returned by GET /api/v1/nodes/{id}/hostinfo.
@@ -630,6 +674,14 @@ func nodeToDTO(n store.Node) NodeDTO {
 
 // NodeToDTO maps a store.Node into its public API NodeDTO representation.
 func NodeToDTO(n store.Node) NodeDTO {
+	coreType := strings.ToLower(strings.TrimSpace(n.CoreType))
+	if coreType == "" {
+		coreType = core.CoreTypeXray
+	}
+	configMode := strings.ToLower(strings.TrimSpace(n.ConfigMode))
+	if configMode == "" {
+		configMode = core.ConfigModeManaged
+	}
 	clientTransport := n.ClientTransport
 	if clientTransport == "" {
 		clientTransport = xray.ClientTransportXHTTP
@@ -638,10 +690,24 @@ func NodeToDTO(n store.Node) NodeDTO {
 	if transitTransport == "" {
 		transitTransport = xray.TransitTransportXHTTP
 	}
+	lastCoreVersion := strings.TrimSpace(n.LastCoreVersion)
+	if lastCoreVersion == "" {
+		lastCoreVersion = strings.TrimSpace(n.LastXrayVersion)
+	}
+	lastXrayVersion := strings.TrimSpace(n.LastXrayVersion)
+	if lastXrayVersion == "" && coreType == core.CoreTypeXray {
+		lastXrayVersion = lastCoreVersion
+	}
+
+	coreConfigRaw := normalizeNodeCoreConfigDTO(n, coreType, clientTransport, transitTransport)
+
 	return NodeDTO{
 		ID:               n.ID,
 		Name:             n.Name,
 		AgentAddr:        n.AgentAddr,
+		CoreType:         coreType,
+		CoreConfig:       coreConfigRaw,
+		ConfigMode:       configMode,
 		PublicIPv4:       n.PublicIPv4,
 		PublicIPv6:       n.PublicIPv6,
 		PublicDomain:     n.PublicDomain,
@@ -666,12 +732,53 @@ func NodeToDTO(n store.Node) NodeDTO {
 		DNSProviderMeta:  parseProviderMetaOrEmpty(n.DNSProviderMetaJSON),
 		Enabled:          n.Enabled,
 		LastSeenAt:       n.LastSeenAt,
-		LastXrayVersion:  n.LastXrayVersion,
+		LastXrayVersion:  lastXrayVersion,
+		LastCoreVersion:  lastCoreVersion,
 		LastConfigHash:   n.LastConfigHash,
 		LastError:        n.LastError,
 		CreatedAt:        n.CreatedAt,
 		UpdatedAt:        n.UpdatedAt,
 	}
+}
+
+func normalizeNodeCoreConfigDTO(n store.Node, coreType, clientTransport, transitTransport string) json.RawMessage {
+	if coreType == core.CoreTypeXray {
+		xNode := xray.NodeConfig{
+			ID:               n.ID,
+			Name:             n.Name,
+			CoreType:         coreType,
+			CoreConfigJSON:   n.CoreConfigJSON,
+			ConfigMode:       n.ConfigMode,
+			PublicIPv4:       n.PublicIPv4,
+			PublicIPv6:       n.PublicIPv6,
+			PublicDomain:     n.PublicDomain,
+			PublishIPv6:      n.PublishIPv6,
+			WGIP:             n.WGIP,
+			RealityMode:      n.RealityMode,
+			RealitySNI:       n.RealitySNI,
+			RealityDest:      n.RealityDest,
+			CoverTLSPort:     n.CoverTLSPort,
+			ExitSNIMux:       n.ExitSNIMux,
+			DirectPort:       n.DirectPort,
+			TransitPort:      n.TransitPort,
+			ClientTransport:  clientTransport,
+			TransitTransport: transitTransport,
+			RealityPublicKey: n.RealityPublicKey,
+			RealityShortID:   n.RealityShortID,
+			HostLabelBase:    n.HostLabelBase,
+			Enabled:          n.Enabled,
+		}
+		if cfg, err := core.XrayCoreConfigFromNode(xNode); err == nil {
+			if b, merr := json.Marshal(cfg); merr == nil {
+				return json.RawMessage(b)
+			}
+		}
+	}
+	trimmed := strings.TrimSpace(n.CoreConfigJSON)
+	if trimmed != "" && json.Valid([]byte(trimmed)) {
+		return json.RawMessage(trimmed)
+	}
+	return json.RawMessage("{}")
 }
 
 func hostInfoToDTO(nodeID int64, resp *proto.HostInfoResponse) NodeHostInfoDTO {

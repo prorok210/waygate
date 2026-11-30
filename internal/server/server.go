@@ -13,6 +13,7 @@ import (
 
 	"github.com/prorok210/waygate/internal/auth"
 	"github.com/prorok210/waygate/internal/config"
+	"github.com/prorok210/waygate/internal/core"
 	"github.com/prorok210/waygate/internal/crypto"
 	"github.com/prorok210/waygate/internal/ipmgmt"
 	"github.com/prorok210/waygate/internal/store"
@@ -43,6 +44,7 @@ type Server struct {
 	settings           SettingsService
 	catalog            ProviderCatalog
 	providerResolver   ProviderResolver
+	coreRegistry       *core.Registry
 	pkiDir             string
 	resolveIPs         func(ctx context.Context, host string) ([]netip.Addr, error)
 	resetMonitorTarget func(nodeID int64, ip string)
@@ -119,6 +121,7 @@ func New(cfg Config) (*Server, error) {
 		settings:           settingsSvc,
 		catalog:            catalog,
 		providerResolver:   resolveServerProviderResolver(cfg, catalog),
+		coreRegistry:       resolveCoreRegistry(cfg.CoreRegistry),
 		pkiDir:             strings.TrimSpace(cfg.PKIDir),
 		resolveIPs:         cfg.ResolveIPs,
 		resetMonitorTarget: cfg.ResetMonitorTarget,
@@ -168,6 +171,13 @@ func newSecurityWebhookLimiter(cfg config.SecurityWebhookConfig, nowFn func() ti
 		Window: time.Minute,
 		Now:    nowFn,
 	})
+}
+
+func resolveCoreRegistry(reg *core.Registry) *core.Registry {
+	if reg != nil {
+		return reg
+	}
+	return core.DefaultRegistry()
 }
 
 func resolveServerProviderResolver(cfg Config, catalog ProviderCatalog) ProviderResolver {
@@ -293,11 +303,16 @@ func (s *Server) registerAuthRoutes(m *http.ServeMux) {
 }
 
 func (s *Server) registerClusterRoutes(m *http.ServeMux) {
+	m.HandleFunc("/api/v1/cores", s.routeCores)
 	m.HandleFunc("/api/v1/nodes", s.routeNodes)
 	m.HandleFunc("/api/v1/nodes/reality-keygen", s.routeNodesRealityKeygen)
 	m.HandleFunc("/api/v1/nodes/{id}", s.routeNodeByID)
 	m.HandleFunc("/api/v1/nodes/{id}/hostinfo", s.routeNodeHostInfo)
 	m.HandleFunc("/api/v1/nodes/{id}/detail", s.routeNodeDetail)
+	m.HandleFunc("/api/v1/nodes/{id}/config", s.routeNodeConfig)
+	m.HandleFunc("/api/v1/nodes/{id}/config/preview", s.routeNodeConfigPreview)
+	m.HandleFunc("/api/v1/nodes/{id}/config/validate", s.routeNodeConfigValidate)
+	m.HandleFunc("/api/v1/nodes/{id}/config/reset", s.routeNodeConfigReset)
 	m.HandleFunc("/api/v1/nodes/{id}/rotate-ip", s.routeNodeRotateIP)
 	m.HandleFunc("/api/v1/nodes/{id}/reboot", s.routeNodeReboot)
 	m.HandleFunc("/api/v1/nodes/{id}/sync", s.routeNodeSync)
@@ -344,6 +359,7 @@ func (s *Server) registerOpsAndSettingsRoutes(m *http.ServeMux) {
 	m.HandleFunc("/api/v1/admins", s.routeAdmins)
 	m.HandleFunc("/api/v1/admins/{id}", s.routeAdminByID)
 	m.HandleFunc("/api/v1/admins/{id}/reset-password", s.routeAdminResetPassword)
+	m.HandleFunc("/api/v1/settings", s.routeSettingsCore)
 	m.HandleFunc("/api/v1/settings/general", s.routeSettingsGeneral)
 	m.HandleFunc("/api/v1/settings/telegram", s.routeSettingsTelegram)
 	m.HandleFunc("/api/v1/settings/subscription-page", s.routeSettingsSubscriptionPage)
