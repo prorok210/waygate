@@ -26,35 +26,43 @@ const maxConfigFileBytes = 256 << 10 // 256 KiB
 // AgentConfig defines the runtime configuration for `waygate-agent serve`.
 // Decoded strictly with DisallowUnknownFields when loaded from JSON.
 type AgentConfig struct {
-	ListenAddr        string `json:"listen_addr"`
-	Role              string `json:"role"`
-	CACertPath        string `json:"ca_cert_path"`
-	ServerCertPath    string `json:"server_cert_path"`
-	ServerKeyPath     string `json:"server_key_path"`
-	AllowedClientCN   string `json:"allowed_client_cn"`
-	XrayConfigPath    string `json:"xray_config_path"`
-	XrayLastGoodPath  string `json:"xray_last_good_path"`
-	XrayGroupReadable bool   `json:"xray_group_readable"`
-	XrayBin           string `json:"xray_bin"`
-	XrayService       string `json:"xray_service"`
-	XrayGRPCAddr      string `json:"xray_grpc_addr"`
-	ProcRoot          string `json:"proc_root"`
-	DiskPath          string `json:"disk_path"`
-	ProbeDefaultURL   string `json:"probe_default_url"`
+	ListenAddr         string `json:"listen_addr"`
+	Role               string `json:"role"`
+	CoreType           string `json:"core_type"`
+	CACertPath         string `json:"ca_cert_path"`
+	ServerCertPath     string `json:"server_cert_path"`
+	ServerKeyPath      string `json:"server_key_path"`
+	AllowedClientCN    string `json:"allowed_client_cn"`
+	XrayConfigPath     string `json:"xray_config_path"`
+	XrayLastGoodPath   string `json:"xray_last_good_path"`
+	XrayGroupReadable  bool   `json:"xray_group_readable"`
+	XrayBin            string `json:"xray_bin"`
+	XrayService        string `json:"xray_service"`
+	XrayGRPCAddr       string `json:"xray_grpc_addr"`
+	HAProxyBin         string `json:"haproxy_bin"`
+	HAProxyConfigPath  string `json:"haproxy_config_path"`
+	HAProxyServiceName string `json:"haproxy_service_name"`
+	ProcRoot           string `json:"proc_root"`
+	DiskPath           string `json:"disk_path"`
+	ProbeDefaultURL    string `json:"probe_default_url"`
 }
 
 func defaultConfig() AgentConfig {
 	return AgentConfig{
-		ListenAddr:      agent.DefaultListenAddr,
-		Role:            "node",
-		AllowedClientCN: pki.DefaultClientCN,
-		XrayConfigPath:  "/etc/xray/config.json",
-		XrayBin:         "xray",
-		XrayService:     "xray",
-		XrayGRPCAddr:    agent.DefaultXrayGRPCAddr,
-		ProcRoot:        "/proc",
-		DiskPath:        "/",
-		ProbeDefaultURL: agent.DefaultProbeURL,
+		ListenAddr:         agent.DefaultListenAddr,
+		Role:               "node",
+		CoreType:           agent.CoreTypeXray,
+		AllowedClientCN:    pki.DefaultClientCN,
+		XrayConfigPath:     "/etc/xray/config.json",
+		XrayBin:            "xray",
+		XrayService:        "xray",
+		XrayGRPCAddr:       agent.DefaultXrayGRPCAddr,
+		HAProxyBin:         "haproxy",
+		HAProxyConfigPath:  "/etc/haproxy/haproxy.cfg",
+		HAProxyServiceName: "haproxy",
+		ProcRoot:           "/proc",
+		DiskPath:           "/",
+		ProbeDefaultURL:    agent.DefaultProbeURL,
 	}
 }
 
@@ -115,7 +123,7 @@ func parseServeConfig(args []string, getenv func(string) string, stderr io.Write
 	// 3. Explicit CLI flags take highest precedence.
 	applyServeFlags(&cfg, flagCfg, setFlags)
 
-	if err := validateAgentConfig(cfg); err != nil {
+	if err := validateAgentConfig(&cfg); err != nil {
 		return AgentConfig{}, err
 	}
 	return cfg, nil
@@ -133,6 +141,7 @@ func parseServeFlags(args []string, stderr io.Writer) (AgentConfig, string, map[
 	fs.StringVar(&configPath, "config", "", "Path to JSON config file")
 	fs.StringVar(&vals.ListenAddr, "listen", "", "mTLS listen address (loopback or wg0 private IP)")
 	fs.StringVar(&vals.Role, "role", "", "Node role (must be node)")
+	fs.StringVar(&vals.CoreType, "core-type", "", "Managed core type (xray or haproxy)")
 	fs.StringVar(&vals.CACertPath, "ca-cert", "", "Path to internal CA certificate PEM")
 	fs.StringVar(&vals.ServerCertPath, "cert", "", "Path to agent server certificate PEM")
 	fs.StringVar(&vals.ServerKeyPath, "key", "", "Path to agent server private key PEM (0600)")
@@ -143,6 +152,9 @@ func parseServeFlags(args []string, stderr io.Writer) (AgentConfig, string, map[
 	fs.StringVar(&vals.XrayBin, "xray-bin", "", "Path to xray binary")
 	fs.StringVar(&vals.XrayService, "xray-service", "", "Systemd service name for xray")
 	fs.StringVar(&vals.XrayGRPCAddr, "xray-grpc-addr", "", "Loopback Xray gRPC API address")
+	fs.StringVar(&vals.HAProxyBin, "haproxy-bin", "", "Path to haproxy binary")
+	fs.StringVar(&vals.HAProxyConfigPath, "haproxy-config-path", "", "Path to active HAProxy config file")
+	fs.StringVar(&vals.HAProxyServiceName, "haproxy-service-name", "", "Systemd service name for haproxy")
 	fs.StringVar(&vals.ProcRoot, "proc-root", "", "Host /proc mount path")
 	fs.StringVar(&vals.DiskPath, "disk-path", "", "Filesystem path for disk usage reporting")
 	fs.StringVar(&vals.ProbeDefaultURL, "probe-default-url", "", "Default HTTP(S) target URL for upstream probes")
@@ -168,6 +180,7 @@ func applyServeEnv(cfg *AgentConfig, getenv func(string) string) error {
 	}{
 		{"WAYGATE_AGENT_LISTEN_ADDR", &cfg.ListenAddr},
 		{"WAYGATE_AGENT_ROLE", &cfg.Role},
+		{"WAYGATE_AGENT_CORE_TYPE", &cfg.CoreType},
 		{"WAYGATE_AGENT_CA_CERT", &cfg.CACertPath},
 		{"WAYGATE_AGENT_CERT", &cfg.ServerCertPath},
 		{"WAYGATE_AGENT_KEY", &cfg.ServerKeyPath},
@@ -177,6 +190,9 @@ func applyServeEnv(cfg *AgentConfig, getenv func(string) string) error {
 		{"WAYGATE_AGENT_XRAY_BIN", &cfg.XrayBin},
 		{"WAYGATE_AGENT_XRAY_SERVICE", &cfg.XrayService},
 		{"WAYGATE_AGENT_XRAY_GRPC_ADDR", &cfg.XrayGRPCAddr},
+		{"WAYGATE_AGENT_HAPROXY_BIN", &cfg.HAProxyBin},
+		{"WAYGATE_AGENT_HAPROXY_CONFIG_PATH", &cfg.HAProxyConfigPath},
+		{"WAYGATE_AGENT_HAPROXY_SERVICE_NAME", &cfg.HAProxyServiceName},
 		{"WAYGATE_AGENT_PROC_ROOT", &cfg.ProcRoot},
 		{"WAYGATE_AGENT_DISK_PATH", &cfg.DiskPath},
 		{"WAYGATE_AGENT_PROBE_DEFAULT_URL", &cfg.ProbeDefaultURL},
@@ -204,6 +220,7 @@ func applyServeFlags(cfg *AgentConfig, vals AgentConfig, setFlags map[string]boo
 	}{
 		{"listen", &cfg.ListenAddr, vals.ListenAddr},
 		{"role", &cfg.Role, vals.Role},
+		{"core-type", &cfg.CoreType, vals.CoreType},
 		{"ca-cert", &cfg.CACertPath, vals.CACertPath},
 		{"cert", &cfg.ServerCertPath, vals.ServerCertPath},
 		{"key", &cfg.ServerKeyPath, vals.ServerKeyPath},
@@ -213,6 +230,9 @@ func applyServeFlags(cfg *AgentConfig, vals AgentConfig, setFlags map[string]boo
 		{"xray-bin", &cfg.XrayBin, vals.XrayBin},
 		{"xray-service", &cfg.XrayService, vals.XrayService},
 		{"xray-grpc-addr", &cfg.XrayGRPCAddr, vals.XrayGRPCAddr},
+		{"haproxy-bin", &cfg.HAProxyBin, vals.HAProxyBin},
+		{"haproxy-config-path", &cfg.HAProxyConfigPath, vals.HAProxyConfigPath},
+		{"haproxy-service-name", &cfg.HAProxyServiceName, vals.HAProxyServiceName},
 		{"proc-root", &cfg.ProcRoot, vals.ProcRoot},
 		{"disk-path", &cfg.DiskPath, vals.DiskPath},
 		{"probe-default-url", &cfg.ProbeDefaultURL, vals.ProbeDefaultURL},
@@ -247,6 +267,7 @@ func mergeConfig(dst *AgentConfig, src AgentConfig) {
 	}{
 		{&dst.ListenAddr, src.ListenAddr},
 		{&dst.Role, src.Role},
+		{&dst.CoreType, src.CoreType},
 		{&dst.CACertPath, src.CACertPath},
 		{&dst.ServerCertPath, src.ServerCertPath},
 		{&dst.ServerKeyPath, src.ServerKeyPath},
@@ -256,6 +277,9 @@ func mergeConfig(dst *AgentConfig, src AgentConfig) {
 		{&dst.XrayBin, src.XrayBin},
 		{&dst.XrayService, src.XrayService},
 		{&dst.XrayGRPCAddr, src.XrayGRPCAddr},
+		{&dst.HAProxyBin, src.HAProxyBin},
+		{&dst.HAProxyConfigPath, src.HAProxyConfigPath},
+		{&dst.HAProxyServiceName, src.HAProxyServiceName},
 		{&dst.ProcRoot, src.ProcRoot},
 		{&dst.DiskPath, src.DiskPath},
 		{&dst.ProbeDefaultURL, src.ProbeDefaultURL},
@@ -270,24 +294,124 @@ func mergeConfig(dst *AgentConfig, src AgentConfig) {
 	}
 }
 
-func validateAgentConfig(cfg AgentConfig) error {
+func validateAgentConfig(cfg *AgentConfig) error {
 	if err := agent.ValidateListenAddr(cfg.ListenAddr); err != nil {
-		return err
-	}
-	if err := agent.ValidateLoopbackAddr(cfg.XrayGRPCAddr); err != nil {
 		return err
 	}
 	if strings.TrimSpace(cfg.CACertPath) == "" || strings.TrimSpace(cfg.ServerCertPath) == "" || strings.TrimSpace(cfg.ServerKeyPath) == "" {
 		return errors.New("ca_cert_path, server_cert_path, and server_key_path are required")
 	}
-	if strings.TrimSpace(cfg.XrayConfigPath) == "" {
-		return errors.New("xray_config_path is required")
-	}
 	role := strings.ToLower(strings.TrimSpace(cfg.Role))
 	if role != "node" {
 		return errors.New("role must be node")
 	}
+
+	coreType := strings.ToLower(strings.TrimSpace(cfg.CoreType))
+	switch coreType {
+	case agent.CoreTypeXray:
+		if err := agent.ValidateLoopbackAddr(cfg.XrayGRPCAddr); err != nil {
+			return err
+		}
+		if strings.TrimSpace(cfg.XrayConfigPath) == "" {
+			return errors.New("xray_config_path is required")
+		}
+	case agent.CoreTypeHAProxy:
+		if strings.TrimSpace(cfg.HAProxyConfigPath) == "" {
+			return errors.New("haproxy_config_path is required")
+		}
+		if _, err := agent.NewExecHAProxyRunner(agent.ExecHAProxyRunnerConfig{
+			HAProxyBin:  cfg.HAProxyBin,
+			ServiceName: cfg.HAProxyServiceName,
+		}); err != nil {
+			return err
+		}
+	default:
+		return errors.New("core_type must be xray or haproxy")
+	}
+	cfg.CoreType = coreType
 	return nil
+}
+
+type nopCloser struct{}
+
+func (nopCloser) Close() error { return nil }
+
+type coreRuntimeDeps struct {
+	coreManager   agent.CoreManager
+	grpcClient    agent.GRPCClient
+	prober        *agent.Prober
+	transitProber agent.TransitProber
+	closer        io.Closer
+}
+
+func buildXrayCoreDeps(cfg AgentConfig) (coreRuntimeDeps, error) {
+	runner, err := agent.NewExecXrayRunner(agent.ExecXrayRunnerConfig{
+		XrayBin:     cfg.XrayBin,
+		ServiceName: cfg.XrayService,
+	})
+	if err != nil {
+		return coreRuntimeDeps{}, err
+	}
+
+	grpcClient, err := agent.NewXrayGRPCClient(cfg.XrayGRPCAddr)
+	if err != nil {
+		return coreRuntimeDeps{}, err
+	}
+
+	xrayMgr, err := agent.NewXrayManager(agent.XrayManagerConfig{
+		ConfigPath:     cfg.XrayConfigPath,
+		LastGoodPath:   cfg.XrayLastGoodPath,
+		AllowGroupRead: cfg.XrayGroupReadable,
+		Runner:         runner,
+		GRPCClient:     grpcClient,
+		ReadinessCheck: func(ctx context.Context) error {
+			_, qerr := grpcClient.QueryUserTraffic(ctx, false)
+			return qerr
+		},
+	})
+	if err != nil {
+		_ = grpcClient.Close()
+		return coreRuntimeDeps{}, err
+	}
+
+	probeLauncher := &agent.ExecProbeLauncher{XrayBin: cfg.XrayBin}
+	prober, err := agent.NewProber(agent.ProberConfig{
+		Launcher:        probeLauncher,
+		DefaultProbeURL: cfg.ProbeDefaultURL,
+	})
+	if err != nil {
+		_ = grpcClient.Close()
+		return coreRuntimeDeps{}, err
+	}
+
+	return coreRuntimeDeps{
+		coreManager:   xrayMgr,
+		grpcClient:    grpcClient,
+		prober:        prober,
+		transitProber: agent.NewTransitProber(agent.TransitProberConfig{Launcher: probeLauncher}),
+		closer:        grpcClient,
+	}, nil
+}
+
+func buildHAProxyCoreDeps(cfg AgentConfig) (coreRuntimeDeps, error) {
+	runner, err := agent.NewExecHAProxyRunner(agent.ExecHAProxyRunnerConfig{
+		HAProxyBin:  cfg.HAProxyBin,
+		ServiceName: cfg.HAProxyServiceName,
+	})
+	if err != nil {
+		return coreRuntimeDeps{}, err
+	}
+	hpMgr, err := agent.NewHAProxyManager(agent.HAProxyManagerConfig{
+		ConfigPath: cfg.HAProxyConfigPath,
+		Runner:     runner,
+	})
+	if err != nil {
+		return coreRuntimeDeps{}, err
+	}
+	return coreRuntimeDeps{
+		coreManager: hpMgr,
+		closer:      nopCloser{},
+	}, nil
 }
 
 func buildServerFromConfig(cfg AgentConfig, errLog *log.Logger) (*agent.Server, *pki.ServerTLSReloader, io.Closer, error) {
@@ -301,47 +425,16 @@ func buildServerFromConfig(cfg AgentConfig, errLog *log.Logger) (*agent.Server, 
 		return nil, nil, nil, fmt.Errorf("load mTLS certificates: %w", err)
 	}
 
-	runner, err := agent.NewExecXrayRunner(agent.ExecXrayRunnerConfig{
-		XrayBin:     cfg.XrayBin,
-		ServiceName: cfg.XrayService,
-	})
+	var deps coreRuntimeDeps
+	switch cfg.CoreType {
+	case agent.CoreTypeHAProxy:
+		deps, err = buildHAProxyCoreDeps(cfg)
+	default:
+		deps, err = buildXrayCoreDeps(cfg)
+	}
 	if err != nil {
 		return nil, nil, nil, err
 	}
-
-	grpcClient, err := agent.NewXrayGRPCClient(cfg.XrayGRPCAddr)
-	if err != nil {
-		return nil, nil, nil, err
-	}
-
-	xrayMgr, err := agent.NewXrayManager(agent.XrayManagerConfig{
-		ConfigPath:     cfg.XrayConfigPath,
-		LastGoodPath:   cfg.XrayLastGoodPath,
-		AllowGroupRead: cfg.XrayGroupReadable,
-		Runner:         runner,
-		ReadinessCheck: func(ctx context.Context) error {
-			_, qerr := grpcClient.QueryUserTraffic(ctx, false)
-			return qerr
-		},
-	})
-	if err != nil {
-		_ = grpcClient.Close()
-		return nil, nil, nil, err
-	}
-
-	probeLauncher := &agent.ExecProbeLauncher{XrayBin: cfg.XrayBin}
-	prober, err := agent.NewProber(agent.ProberConfig{
-		Launcher:        probeLauncher,
-		DefaultProbeURL: cfg.ProbeDefaultURL,
-	})
-	if err != nil {
-		_ = grpcClient.Close()
-		return nil, nil, nil, err
-	}
-
-	transitProber := agent.NewTransitProber(agent.TransitProberConfig{
-		Launcher: probeLauncher,
-	})
 
 	sysMetrics := agent.NewSysMetricsCollector(agent.SysMetricsConfig{
 		ProcRoot: cfg.ProcRoot,
@@ -353,11 +446,11 @@ func buildServerFromConfig(cfg AgentConfig, errLog *log.Logger) (*agent.Server, 
 		Role:          cfg.Role,
 		AgentVersion:  version.Version,
 		TLSConfig:     reloader.TLSConfig(),
-		XrayManager:   xrayMgr,
-		GRPCClient:    grpcClient,
+		CoreManager:   deps.coreManager,
+		GRPCClient:    deps.grpcClient,
 		SysMetrics:    sysMetrics,
-		Prober:        prober,
-		TransitProber: transitProber,
+		Prober:        deps.prober,
+		TransitProber: deps.transitProber,
 		CertExpiryFn: func() *float64 {
 			days := reloader.MinExpiryDays(time.Now().UTC())
 			return &days
@@ -365,10 +458,10 @@ func buildServerFromConfig(cfg AgentConfig, errLog *log.Logger) (*agent.Server, 
 		ErrorLog: errLog,
 	})
 	if err != nil {
-		_ = grpcClient.Close()
+		_ = deps.closer.Close()
 		return nil, nil, nil, err
 	}
-	return srv, reloader, grpcClient, nil
+	return srv, reloader, deps.closer, nil
 }
 
 func runServe(ctx context.Context, args []string, getenv func(string) string, stderr io.Writer) error {

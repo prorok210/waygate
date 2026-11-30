@@ -28,21 +28,25 @@ import (
 // TestWaygateAgentExampleConfig cross-checks every field name, type, and JSON
 // tag against cmd/waygate-agent/main.go via go/ast so schema drift fails tests.
 type agentExampleConfig struct {
-	ListenAddr        string `json:"listen_addr"`
-	Role              string `json:"role"`
-	CACertPath        string `json:"ca_cert_path"`
-	ServerCertPath    string `json:"server_cert_path"`
-	ServerKeyPath     string `json:"server_key_path"`
-	AllowedClientCN   string `json:"allowed_client_cn"`
-	XrayConfigPath    string `json:"xray_config_path"`
-	XrayLastGoodPath  string `json:"xray_last_good_path"`
-	XrayGroupReadable bool   `json:"xray_group_readable"`
-	XrayBin           string `json:"xray_bin"`
-	XrayService       string `json:"xray_service"`
-	XrayGRPCAddr      string `json:"xray_grpc_addr"`
-	ProcRoot          string `json:"proc_root"`
-	DiskPath          string `json:"disk_path"`
-	ProbeDefaultURL   string `json:"probe_default_url"`
+	ListenAddr         string `json:"listen_addr"`
+	Role               string `json:"role"`
+	CoreType           string `json:"core_type"`
+	CACertPath         string `json:"ca_cert_path"`
+	ServerCertPath     string `json:"server_cert_path"`
+	ServerKeyPath      string `json:"server_key_path"`
+	AllowedClientCN    string `json:"allowed_client_cn"`
+	XrayConfigPath     string `json:"xray_config_path"`
+	XrayLastGoodPath   string `json:"xray_last_good_path"`
+	XrayGroupReadable  bool   `json:"xray_group_readable"`
+	XrayBin            string `json:"xray_bin"`
+	XrayService        string `json:"xray_service"`
+	XrayGRPCAddr       string `json:"xray_grpc_addr"`
+	HAProxyBin         string `json:"haproxy_bin"`
+	HAProxyConfigPath  string `json:"haproxy_config_path"`
+	HAProxyServiceName string `json:"haproxy_service_name"`
+	ProcRoot           string `json:"proc_root"`
+	DiskPath           string `json:"disk_path"`
+	ProbeDefaultURL    string `json:"probe_default_url"`
 }
 
 func TestWaygatedExampleConfig(t *testing.T) {
@@ -127,18 +131,27 @@ func TestWaygateAgentExampleConfig(t *testing.T) {
 		ServiceName: cfg.XrayService,
 	})
 	require.NoError(t, err, "agent.NewExecXrayRunner")
+	_, err = agent.NewExecHAProxyRunner(agent.ExecHAProxyRunnerConfig{
+		HAProxyBin:  cfg.HAProxyBin,
+		ServiceName: cfg.HAProxyServiceName,
+	})
+	require.NoError(t, err, "agent.NewExecHAProxyRunner")
 
 	assert.Equal(t, "node", cfg.Role, "Role must be node")
+	assert.Equal(t, agent.CoreTypeXray, cfg.CoreType, "CoreType must default to xray in example config")
 	assert.True(t, cfg.XrayGroupReadable, "XrayGroupReadable must be true to match waygate-agent.service Group=xray separation")
 	for name, val := range map[string]string{
-		"ca_cert_path":        cfg.CACertPath,
-		"server_cert_path":    cfg.ServerCertPath,
-		"server_key_path":     cfg.ServerKeyPath,
-		"allowed_client_cn":   cfg.AllowedClientCN,
-		"xray_config_path":    cfg.XrayConfigPath,
-		"xray_last_good_path": cfg.XrayLastGoodPath,
-		"proc_root":           cfg.ProcRoot,
-		"disk_path":           cfg.DiskPath,
+		"ca_cert_path":         cfg.CACertPath,
+		"server_cert_path":     cfg.ServerCertPath,
+		"server_key_path":      cfg.ServerKeyPath,
+		"allowed_client_cn":    cfg.AllowedClientCN,
+		"xray_config_path":     cfg.XrayConfigPath,
+		"xray_last_good_path":  cfg.XrayLastGoodPath,
+		"haproxy_bin":          cfg.HAProxyBin,
+		"haproxy_config_path":  cfg.HAProxyConfigPath,
+		"haproxy_service_name": cfg.HAProxyServiceName,
+		"proc_root":            cfg.ProcRoot,
+		"disk_path":            cfg.DiskPath,
 	} {
 		assert.NotEmpty(t, strings.TrimSpace(val), "%s must be non-empty in waygate-agent.example.json", name)
 	}

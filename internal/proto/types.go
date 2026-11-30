@@ -12,18 +12,106 @@ const (
 	PathProbeUpstream = "/agent/v1/probe/upstream"
 	PathProbeTransit  = "/agent/v1/probe/transit"
 	PathXrayRestart   = "/agent/v1/xray/restart"
+	PathCoreConfig    = "/agent/v1/core/config"
+	PathCoreValidate  = "/agent/v1/core/validate"
+	PathCoreRestart   = "/agent/v1/core/restart"
 )
+
+// CoreCapabilities describes the runtime features supported by a node's managed core.
+type CoreCapabilities struct {
+	SupportsClientTermination bool `json:"supports_client_termination"`
+	SupportsL4Passthrough     bool `json:"supports_l4_passthrough"`
+	SupportsLiveUserSync      bool `json:"supports_live_user_sync"`
+	SupportsTrafficStats      bool `json:"supports_traffic_stats"`
+	SupportsGracefulReload    bool `json:"supports_graceful_reload"`
+	SupportsRawConfig         bool `json:"supports_raw_config"`
+	SupportsTemplateMode      bool `json:"supports_template_mode"`
+}
 
 // HealthResponse is returned by GET /agent/v1/health.
 type HealthResponse struct {
-	AgentVersion   string   `json:"agent_version"`
-	XrayVersion    string   `json:"xray_version"`
-	XrayRunning    bool     `json:"xray_running"`
+	AgentVersion   string            `json:"agent_version"`
+	XrayVersion    string            `json:"xray_version"`
+	XrayRunning    bool              `json:"xray_running"`
+	CoreType       string            `json:"core_type,omitempty"`
+	CoreVersion    string            `json:"core_version,omitempty"`
+	CoreRunning    bool              `json:"core_running"`
+	Capabilities   *CoreCapabilities `json:"capabilities,omitempty"`
+	ConfigHash     string            `json:"config_hash"`
+	UptimeSec      int64             `json:"uptime_sec"`
+	ActiveInbounds []string          `json:"active_inbounds"`
+	Role           string            `json:"role"`
+	CertExpiryDays *float64          `json:"cert_expiry_days,omitempty"`
+}
+
+// CoreStatus captures a point-in-time summary of the managed core state.
+type CoreStatus struct {
+	CoreType       string            `json:"core_type"`
+	CoreVersion    string            `json:"core_version,omitempty"`
+	CoreRunning    bool              `json:"core_running"`
+	ConfigHash     string            `json:"config_hash,omitempty"`
+	ActiveInbounds []string          `json:"active_inbounds,omitempty"`
+	Capabilities   *CoreCapabilities `json:"capabilities,omitempty"`
+	InstanceID     string            `json:"instance_id,omitempty"`
+}
+
+// ApplyCoreConfigRequest is sent to PUT /agent/v1/core/config.
+type ApplyCoreConfigRequest struct {
+	CoreType       string `json:"core_type,omitempty"`
+	Config         string `json:"config"`
+	ExpectedHash   string `json:"expected_hash"`
+	NoRestart      bool   `json:"no_restart,omitempty"`
+	GracefulReload bool   `json:"graceful_reload,omitempty"`
+}
+
+// ApplyCoreConfigResponse is returned by PUT /agent/v1/core/config.
+type ApplyCoreConfigResponse struct {
+	Applied     bool   `json:"applied"`
+	CoreType    string `json:"core_type"`
+	CoreVersion string `json:"core_version,omitempty"`
+	ConfigHash  string `json:"config_hash"`
+	RolledBack  bool   `json:"rolled_back,omitempty"`
+	Error       string `json:"error,omitempty"`
+}
+
+// ValidateCoreConfigRequest is sent to POST /agent/v1/core/validate.
+type ValidateCoreConfigRequest struct {
+	CoreType string `json:"core_type,omitempty"`
+	Config   string `json:"config"`
+}
+
+// ValidateCoreConfigResponse is returned by POST /agent/v1/core/validate.
+type ValidateCoreConfigResponse struct {
+	Valid       bool   `json:"valid"`
+	CoreType    string `json:"core_type"`
+	CoreVersion string `json:"core_version,omitempty"`
+	ConfigHash  string `json:"config_hash,omitempty"`
+	Error       string `json:"error,omitempty"`
+}
+
+// GetCoreConfigResponse is returned by GET /agent/v1/core/config.
+type GetCoreConfigResponse struct {
+	CoreType       string   `json:"core_type"`
+	CoreVersion    string   `json:"core_version,omitempty"`
+	CoreRunning    bool     `json:"core_running"`
+	Config         string   `json:"config"`
 	ConfigHash     string   `json:"config_hash"`
-	UptimeSec      int64    `json:"uptime_sec"`
-	ActiveInbounds []string `json:"active_inbounds"`
-	Role           string   `json:"role"`
-	CertExpiryDays *float64 `json:"cert_expiry_days,omitempty"`
+	ActiveInbounds []string `json:"active_inbounds,omitempty"`
+	LastGoodHash   string   `json:"last_good_hash,omitempty"`
+}
+
+// RestartCoreRequest is sent to POST /agent/v1/core/restart.
+type RestartCoreRequest struct {
+	GracefulReload bool `json:"graceful_reload,omitempty"`
+}
+
+// RestartCoreResponse is returned by POST /agent/v1/core/restart.
+type RestartCoreResponse struct {
+	Restarted   bool   `json:"restarted"`
+	CoreType    string `json:"core_type"`
+	CoreVersion string `json:"core_version,omitempty"`
+	Reloaded    bool   `json:"reloaded,omitempty"`
+	Error       string `json:"error,omitempty"`
 }
 
 // MetricsResponse is returned by GET /agent/v1/metrics.

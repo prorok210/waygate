@@ -148,6 +148,50 @@ func TestParseServeConfigPrecedenceAndStrictJSON(t *testing.T) {
 		_, err = parseServeConfig([]string{"--config", noRoleCfgFile, "--role", badRole}, func(string) string { return "" }, &errBuf)
 		require.Error(t, err, "expected role %q to be rejected", badRole)
 	}
+
+	// Default core_type is "xray"; haproxy fields respect JSON < env < CLI precedence and reject invalid core_type.
+	assert.Equal(t, "xray", parsedNoRole.CoreType)
+	assert.Equal(t, "haproxy", parsedNoRole.HAProxyBin)
+	assert.Equal(t, "/etc/haproxy/haproxy.cfg", parsedNoRole.HAProxyConfigPath)
+	assert.Equal(t, "haproxy", parsedNoRole.HAProxyServiceName)
+
+	hpCfgFile := filepath.Join(dir, "agent-haproxy.json")
+	hpCfgJSON := `{
+		"listen_addr": "127.0.0.1:9223",
+		"core_type": "haproxy",
+		"ca_cert_path": "/tmp/ca.crt",
+		"server_cert_path": "/tmp/node.crt",
+		"server_key_path": "/tmp/node.key",
+		"haproxy_bin": "/usr/sbin/haproxy",
+		"haproxy_config_path": "/etc/haproxy/haproxy.cfg",
+		"haproxy_service_name": "haproxy"
+	}`
+	require.NoError(t, os.WriteFile(hpCfgFile, []byte(hpCfgJSON), 0o600))
+
+	hpEnv := map[string]string{
+		"WAYGATE_AGENT_HAPROXY_BIN":          "/usr/local/sbin/haproxy-env",
+		"WAYGATE_AGENT_HAPROXY_CONFIG_PATH":  "/etc/haproxy/env.cfg",
+		"WAYGATE_AGENT_HAPROXY_SERVICE_NAME": "haproxy-env",
+	}
+	parsedHP, err := parseServeConfig(
+		[]string{"--config", hpCfgFile, "--haproxy-service-name", "haproxy-cli"},
+		func(k string) string { return hpEnv[k] },
+		&errBuf,
+	)
+	require.NoError(t, err)
+	assert.Equal(t, "haproxy", parsedHP.CoreType)
+	assert.Equal(t, "/usr/local/sbin/haproxy-env", parsedHP.HAProxyBin)
+	assert.Equal(t, "/etc/haproxy/env.cfg", parsedHP.HAProxyConfigPath)
+	assert.Equal(t, "haproxy-cli", parsedHP.HAProxyServiceName)
+
+	_, err = parseServeConfig([]string{"--config", hpCfgFile, "--core-type", "nginx"}, func(string) string { return "" }, &errBuf)
+	require.Error(t, err, "expected invalid core_type to fail closed")
+
+	_, err = parseServeConfig([]string{"--config", hpCfgFile, "--haproxy-config-path", " "}, func(string) string { return "" }, &errBuf)
+	require.Error(t, err, "expected empty haproxy_config_path to fail closed")
+
+	_, err = parseServeConfig([]string{"--config", hpCfgFile, "--haproxy-service-name", "bad;svc"}, func(string) string { return "" }, &errBuf)
+	require.Error(t, err, "expected invalid haproxy_service_name to fail closed")
 }
 
 func TestRunServeMTLSAndGracefulShutdown(t *testing.T) {
@@ -436,4 +480,114 @@ func TestRunServeSIGHUPHotReloadAndTransitProbeWiring(t *testing.T) {
 
 	cancel()
 	require.NoError(t, <-done, "runServe graceful shutdown returned error")
+}
+
+func TestRunServeHAProxyCoreModeOverMTLS(t *testing.T) {
+	dir := t.TempDir()
+	pkiDir := filepath.Join(dir, "pki")
+
+	ca, err := pki.InitCA()
+	require.NoError(t, err)
+	nodeCert, err := pki.IssueNodeCert(
+		ca,
+		"relay-hp-1",
+		[]netip.Addr{netip.MustParseAddr("127.0.0.1")},
+		[]string{"relay-hp-1.example.com"},
+	)
+	require.NoError(t, err)
+	clientCert, err := pki.IssueClientCert(ca)
+	require.NoError(t, err)
+
+	caCertPath := filepath.Join(pkiDir, "ca.crt")
+	caKeyPath := filepath.Join(pkiDir, "ca.key")
+	nodeCertPath := filepath.Join(pkiDir, "agent.crt")
+	nodeKeyPath := filepath.Join(pkiDir, "agent.key")
+	require.NoError(t, pki.SaveCA(caCertPath, caKeyPath, ca))
+	require.NoError(t, pki.SaveCertKey(nodeCertPath, nodeKeyPath, nodeCert))
+
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	listenAddr := ln.Addr().String()
+	_ = ln.Close()
+
+	hpDir := filepath.Join(dir, "haproxy")
+	require.NoError(t, os.MkdirAll(hpDir, 0o750))
+	require.NoError(t, os.Chmod(hpDir, 0o750))
+	hpCfgPath := filepath.Join(hpDir, "haproxy.cfg")
+	require.NoError(t, os.WriteFile(hpCfgPath, []byte("frontend sni_443\n  bind 192.0.2.10:443\n"), 0o640))
+
+	fakeHAProxy := filepath.Join(dir, "fake-haproxy.sh")
+	require.NoError(t, os.WriteFile(fakeHAProxy, []byte("#!/bin/sh\nif [ \"$1\" = \"-v\" ]; then echo 'HAProxy version 2.8.10 2024/06/14'; exit 0; fi\nexit 0\n"), 0o700))
+
+	cfgFile := filepath.Join(dir, "serve-haproxy.json")
+	cfgPayload, err := json.Marshal(AgentConfig{
+		ListenAddr:         listenAddr,
+		Role:               "node",
+		CoreType:           "haproxy",
+		CACertPath:         caCertPath,
+		ServerCertPath:     nodeCertPath,
+		ServerKeyPath:      nodeKeyPath,
+		AllowedClientCN:    pki.DefaultClientCN,
+		HAProxyBin:         fakeHAProxy,
+		HAProxyConfigPath:  hpCfgPath,
+		HAProxyServiceName: "haproxy",
+		ProcRoot:           "/proc",
+		DiskPath:           "/",
+		ProbeDefaultURL:    "https://example.com/ip",
+	})
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(cfgFile, cfgPayload, 0o600))
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	var errBuf syncBuffer
+	done := make(chan error, 1)
+	go func() {
+		done <- runServe(ctx, []string{"--config", cfgFile}, func(string) string { return "" }, &errBuf)
+	}()
+
+	cliTLS, err := pki.ClientTLSConfig(ca.CertPEM, clientCert.CertPEM, clientCert.KeyPEM, "127.0.0.1")
+	require.NoError(t, err)
+	client, err := proto.NewAgentClient("https://"+listenAddr, cliTLS, 3*time.Second)
+	require.NoError(t, err)
+	defer client.CloseIdleConnections()
+
+	var health *proto.HealthResponse
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		h, herr := client.Health(ctx)
+		if herr == nil {
+			health = h
+			break
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+	require.NotNil(t, health, "failed to reach haproxy agent over mTLS (stderr=%s)", errBuf.String())
+	assert.Equal(t, "haproxy", health.CoreType)
+	assert.Equal(t, "2.8.10", health.CoreVersion)
+	assert.False(t, health.XrayRunning)
+	require.NotNil(t, health.Capabilities)
+	assert.True(t, health.Capabilities.SupportsL4Passthrough)
+
+	gotCfg, err := client.GetCoreConfig(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, "haproxy", gotCfg.CoreType)
+	assert.Equal(t, []string{"sni_443"}, gotCfg.ActiveInbounds)
+
+	valResp, err := client.ValidateCoreConfig(ctx, &proto.ValidateCoreConfigRequest{
+		CoreType: "haproxy",
+		Config:   "frontend sni_443\n  bind 192.0.2.10:443\n",
+	})
+	require.NoError(t, err)
+	assert.True(t, valResp.Valid)
+
+	_, err = client.RestartXray(ctx)
+	var apiErr *proto.APIError
+	require.ErrorAs(t, err, &apiErr)
+	assert.Equal(t, http.StatusConflict, apiErr.StatusCode)
+	assert.Equal(t, "core_type_mismatch", apiErr.Code)
+
+	cancel()
+	require.NoError(t, <-done)
 }

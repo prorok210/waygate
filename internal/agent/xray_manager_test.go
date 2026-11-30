@@ -2,7 +2,6 @@ package agent
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -96,6 +95,12 @@ func TestXrayManagerApplyValidateAndRollback(t *testing.T) {
 		},
 	})
 	require.NoError(t, err)
+	assert.Equal(t, CoreTypeXray, mgr.CoreType())
+	caps := mgr.Capabilities()
+	assert.True(t, caps.SupportsClientTermination)
+	assert.True(t, caps.SupportsLiveUserSync)
+	assert.True(t, caps.SupportsTrafficStats)
+	assert.False(t, caps.SupportsGracefulReload)
 
 	// Verify state directory was created with mode 0700.
 	dirInfo, err := os.Stat(dir)
@@ -107,15 +112,16 @@ func TestXrayManagerApplyValidateAndRollback(t *testing.T) {
 	hash1 := sha256Hex(cfg1)
 
 	// 1. Successful initial apply.
-	resp, err := mgr.ApplyConfig(ctx, proto.ApplyConfigRequest{
-		ConfigJSON:   json.RawMessage(cfg1),
+	resp, err := mgr.ApplyConfig(ctx, proto.ApplyCoreConfigRequest{
+		Config:       string(cfg1),
 		ExpectedHash: hash1,
 	})
 	require.NoError(t, err)
 	assert.True(t, resp.Applied)
 	assert.False(t, resp.RolledBack)
+	assert.Equal(t, CoreTypeXray, resp.CoreType)
 	assert.Equal(t, hash1, resp.ConfigHash)
-	assert.Equal(t, "25.1.1", resp.XrayVersion)
+	assert.Equal(t, "25.1.1", resp.CoreVersion)
 	assert.Equal(t, ".json", filepath.Ext(runner.lastTestPath))
 	assert.True(t, strings.HasPrefix(filepath.Base(runner.lastTestPath), ".config.tmp-"))
 
@@ -133,32 +139,50 @@ func TestXrayManagerApplyValidateAndRollback(t *testing.T) {
 	assert.False(t, hasTransit, "transit-v4 should not be tracked for live sync")
 
 	st := mgr.Status(ctx)
+	assert.Equal(t, CoreTypeXray, st.CoreType)
+	assert.Equal(t, "25.1.1", st.CoreVersion)
 	assert.Equal(t, hash1, st.ConfigHash)
-	assert.True(t, st.XrayRunning)
+	assert.True(t, st.CoreRunning)
 	assert.Len(t, st.ActiveInbounds, 2)
+
+	// GetConfig reads config + hash + metadata safely.
+	gotCfg, err := mgr.GetConfig(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, string(cfg1), gotCfg.Config)
+	assert.Equal(t, hash1, gotCfg.ConfigHash)
+	assert.Equal(t, hash1, gotCfg.LastGoodHash)
+	assert.Equal(t, []string{"direct-v4", "transit-v4"}, gotCfg.ActiveInbounds)
 
 	// 2. Hash mismatch & invalid JSON fail closed before running xray -test.
 	cfg2 := sampleConfigV2()
 	hash2 := sha256Hex(cfg2)
 	prevTestCalls := runner.testCalls
 
-	_, err = mgr.ApplyConfig(ctx, proto.ApplyConfigRequest{
-		ConfigJSON:   json.RawMessage(cfg2),
+	_, err = mgr.ApplyConfig(ctx, proto.ApplyCoreConfigRequest{
+		Config:       string(cfg2),
 		ExpectedHash: strings.Repeat("0", 64),
 	})
 	require.ErrorIs(t, err, ErrInvalidXrayConfig)
 
-	_, err = mgr.ApplyConfig(ctx, proto.ApplyConfigRequest{
-		ConfigJSON:   json.RawMessage(`["not-an-object"]`),
+	_, err = mgr.ApplyConfig(ctx, proto.ApplyCoreConfigRequest{
+		Config:       `["not-an-object"]`,
 		ExpectedHash: sha256Hex([]byte(`["not-an-object"]`)),
 	})
 	require.ErrorIs(t, err, ErrInvalidXrayConfig)
 	assert.Equal(t, prevTestCalls, runner.testCalls, "TestConfig must not run on invalid input")
 
+	// CoreType mismatch fails closed before running xray -test.
+	_, err = mgr.ApplyConfig(ctx, proto.ApplyCoreConfigRequest{
+		CoreType:     CoreTypeHAProxy,
+		Config:       string(cfg2),
+		ExpectedHash: hash2,
+	})
+	require.ErrorIs(t, err, ErrCoreTypeMismatch)
+
 	// 3. xray -test failure must leave active config untouched and clean temp file.
 	runner.testErr = errors.New("bad outbound syntax")
-	resp, err = mgr.ApplyConfig(ctx, proto.ApplyConfigRequest{
-		ConfigJSON:   json.RawMessage(cfg2),
+	resp, err = mgr.ApplyConfig(ctx, proto.ApplyCoreConfigRequest{
+		Config:       string(cfg2),
 		ExpectedHash: hash2,
 	})
 	require.NoError(t, err)
@@ -174,8 +198,8 @@ func TestXrayManagerApplyValidateAndRollback(t *testing.T) {
 
 	// 4. Post-swap Restart failure must auto-rollback to last-good.json and restart cleanly.
 	runner.restartErrs = []error{errors.New("systemd unit failed"), nil}
-	resp, err = mgr.ApplyConfig(ctx, proto.ApplyConfigRequest{
-		ConfigJSON:   json.RawMessage(cfg2),
+	resp, err = mgr.ApplyConfig(ctx, proto.ApplyCoreConfigRequest{
+		Config:       string(cfg2),
 		ExpectedHash: hash2,
 	})
 	require.NoError(t, err)
@@ -191,8 +215,8 @@ func TestXrayManagerApplyValidateAndRollback(t *testing.T) {
 	// 5. Post-swap IsRunning failure must auto-rollback to last-good.json.
 	// HealthCheckAttempts=2: first 2 checks return false (apply fails), 3rd returns true (rollback healthy).
 	runner.runningSeq = []bool{false, false, true}
-	resp, err = mgr.ApplyConfig(ctx, proto.ApplyConfigRequest{
-		ConfigJSON:   json.RawMessage(cfg2),
+	resp, err = mgr.ApplyConfig(ctx, proto.ApplyCoreConfigRequest{
+		Config:       string(cfg2),
 		ExpectedHash: hash2,
 	})
 	require.NoError(t, err)
@@ -206,8 +230,8 @@ func TestXrayManagerApplyValidateAndRollback(t *testing.T) {
 	// 6. Successful v2 apply updates both config.json and last-good.json.
 	runner.runningSeq = nil
 	runner.running = true
-	resp, err = mgr.ApplyConfig(ctx, proto.ApplyConfigRequest{
-		ConfigJSON:   json.RawMessage(cfg2),
+	resp, err = mgr.ApplyConfig(ctx, proto.ApplyCoreConfigRequest{
+		Config:       string(cfg2),
 		ExpectedHash: hash2,
 	})
 	require.NoError(t, err)
@@ -232,14 +256,88 @@ func TestXrayManagerApplyValidateAndRollback(t *testing.T) {
 		HealthCheckInterval: time.Millisecond,
 	})
 	require.NoError(t, err)
-	noRbResp, err := freshMgr.ApplyConfig(ctx, proto.ApplyConfigRequest{
-		ConfigJSON:   json.RawMessage(cfg1),
+	noRbResp, err := freshMgr.ApplyConfig(ctx, proto.ApplyCoreConfigRequest{
+		Config:       string(cfg1),
 		ExpectedHash: hash1,
 	})
 	require.NoError(t, err)
 	assert.False(t, noRbResp.Applied)
 	assert.False(t, noRbResp.RolledBack)
 	assert.Contains(t, noRbResp.Error, "rollback failed")
+}
+
+func TestXrayManagerValidateConfigAndReloadAndLiveInterfaces(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "state")
+	runner := &mockXrayRunner{running: true, version: "25.4.0"}
+	mockGRPC := &mockGRPCClient{
+		traffic: []proto.UserTrafficDelta{
+			{Email: "alice@example.com", UplinkBytes: 512, DownlinkBytes: 1024},
+		},
+	}
+
+	mgr, err := NewXrayManager(XrayManagerConfig{
+		ConfigPath:          filepath.Join(dir, "config.json"),
+		Runner:              runner,
+		GRPCClient:          mockGRPC,
+		HealthCheckAttempts: 1,
+		HealthCheckInterval: time.Millisecond,
+	})
+	require.NoError(t, err)
+
+	ctx := context.Background()
+	cfg1 := sampleConfigV1()
+	hash1 := sha256Hex(cfg1)
+
+	// ValidateConfig writes candidate to 0600 temp file, runs TestConfig, and always deletes temp file.
+	valResp, err := mgr.ValidateConfig(ctx, proto.ValidateCoreConfigRequest{
+		CoreType: CoreTypeXray,
+		Config:   string(cfg1),
+	})
+	require.NoError(t, err)
+	assert.True(t, valResp.Valid)
+	assert.Equal(t, CoreTypeXray, valResp.CoreType)
+	assert.Equal(t, "25.4.0", valResp.CoreVersion)
+	assert.Equal(t, hash1, valResp.ConfigHash)
+	_, statErr := os.Stat(runner.lastTestPath)
+	require.ErrorIs(t, statErr, os.ErrNotExist)
+
+	// Invalid TestConfig returns Valid=false and cleans temp file.
+	runner.testErr = errors.New("invalid xray outbound")
+	valBad, err := mgr.ValidateConfig(ctx, proto.ValidateCoreConfigRequest{Config: string(cfg1)})
+	require.NoError(t, err)
+	assert.False(t, valBad.Valid)
+	assert.Contains(t, valBad.Error, "invalid xray outbound")
+	_, statErr = os.Stat(runner.lastTestPath)
+	require.ErrorIs(t, statErr, os.ErrNotExist)
+	runner.testErr = nil
+
+	// Reload returns ErrUnsupportedCoreOperation.
+	reloadResp, err := mgr.Reload(ctx)
+	require.ErrorIs(t, err, ErrUnsupportedCoreOperation)
+	assert.False(t, reloadResp.Restarted)
+	assert.False(t, reloadResp.Reloaded)
+
+	// LiveUserSyncer & TrafficCollector interface methods work directly on XrayManager.
+	var liveSyncer LiveUserSyncer = mgr
+	syncResp, err := liveSyncer.SyncUsers(ctx, proto.SyncUsersRequest{
+		Inbounds: []proto.InboundUsers{{
+			Tag:   "direct-v4",
+			Users: []proto.XrayUser{{UUID: "00000000-0000-4000-8000-000000000001", Email: "alice@example.com"}},
+		}},
+	})
+	require.NoError(t, err)
+	assert.Equal(t, 1, syncResp.Added)
+
+	var collector TrafficCollector = mgr
+	tm, err := collector.CollectTraffic(ctx)
+	require.NoError(t, err)
+	require.Len(t, tm.UserTraffic, 1)
+	assert.Equal(t, int64(512), tm.UserTraffic[0].UplinkBytes)
+	tm.Commit()
+
+	tm2, err := collector.CollectTraffic(ctx)
+	require.NoError(t, err)
+	assert.Empty(t, tm2.UserTraffic)
 }
 
 func TestXrayManagerSymlinkRejection(t *testing.T) {
@@ -279,8 +377,8 @@ func TestXrayManagerSymlinkRejection(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, os.Symlink(realTarget, cfgPath))
 	cfg1 := sampleConfigV1()
-	_, err = mgr.ApplyConfig(context.Background(), proto.ApplyConfigRequest{
-		ConfigJSON:   json.RawMessage(cfg1),
+	_, err = mgr.ApplyConfig(context.Background(), proto.ApplyCoreConfigRequest{
+		Config:       string(cfg1),
 		ExpectedHash: sha256Hex(cfg1),
 	})
 	require.ErrorIs(t, err, ErrSymlink)
@@ -297,13 +395,15 @@ func TestXrayManagerRestartAndExecRunnerValidation(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	okResp := mgr.Restart(context.Background())
+	okResp, err := mgr.Restart(context.Background(), proto.RestartCoreRequest{})
+	require.NoError(t, err)
 	assert.True(t, okResp.Restarted)
-	assert.Equal(t, "25.2.0", okResp.XrayVersion)
+	assert.Equal(t, "25.2.0", okResp.CoreVersion)
 	assert.Empty(t, okResp.Error)
 
 	runner.restartErrs = []error{errors.New("restart failure")}
-	failResp := mgr.Restart(context.Background())
+	failResp, err := mgr.Restart(context.Background(), proto.RestartCoreRequest{})
+	require.NoError(t, err)
 	assert.False(t, failResp.Restarted)
 	assert.NotEmpty(t, failResp.Error)
 
@@ -334,8 +434,8 @@ func TestXrayManagerRestartResyncsUserSyncer(t *testing.T) {
 
 	ctx := context.Background()
 	cfg1 := sampleConfigV1() // contains alice@example.com only in direct-v4
-	applyResp, err := mgr.ApplyConfig(ctx, proto.ApplyConfigRequest{
-		ConfigJSON:   json.RawMessage(cfg1),
+	applyResp, err := mgr.ApplyConfig(ctx, proto.ApplyCoreConfigRequest{
+		Config:       string(cfg1),
 		ExpectedHash: sha256Hex(cfg1),
 	})
 	require.NoError(t, err)
@@ -365,7 +465,8 @@ func TestXrayManagerRestartResyncsUserSyncer(t *testing.T) {
 	assert.Equal(t, 0, syncResp2.Removed)
 
 	// Restart reloads config.json from disk (only alice), so UserSyncer cache must reset to disk state.
-	restartResp := mgr.Restart(ctx)
+	restartResp, err := mgr.Restart(ctx, proto.RestartCoreRequest{})
+	require.NoError(t, err)
 	assert.True(t, restartResp.Restarted)
 	assert.Empty(t, restartResp.Error)
 
@@ -385,7 +486,8 @@ func TestXrayManagerRestartResyncsUserSyncer(t *testing.T) {
 
 	// Restart fails closed if config.json permissions were broadened past 0600.
 	require.NoError(t, os.Chmod(cfgPath, 0o644))
-	badRestart := mgr.Restart(ctx)
+	badRestart, err := mgr.Restart(ctx, proto.RestartCoreRequest{})
+	require.NoError(t, err)
 	assert.False(t, badRestart.Restarted)
 	assert.NotEmpty(t, badRestart.Error)
 	_ = os.Chmod(cfgPath, 0o600)
@@ -465,8 +567,8 @@ func TestXrayManagerAllowGroupReadPermissionsAndSecurity(t *testing.T) {
 	assert.Equal(t, os.FileMode(0o750), fiDir.Mode().Perm())
 
 	cfg1 := sampleConfigV1()
-	resp, err := mgr.ApplyConfig(ctx, proto.ApplyConfigRequest{
-		ConfigJSON:   json.RawMessage(cfg1),
+	resp, err := mgr.ApplyConfig(ctx, proto.ApplyCoreConfigRequest{
+		Config:       string(cfg1),
 		ExpectedHash: sha256Hex(cfg1),
 	})
 	require.NoError(t, err)
@@ -488,13 +590,15 @@ func TestXrayManagerAllowGroupReadPermissionsAndSecurity(t *testing.T) {
 	})
 	require.NoError(t, err)
 	assert.Len(t, reloaded.InitialUsers()["direct-v4"], 1)
-	assert.True(t, reloaded.Restart(ctx).Restarted)
+	rResp, err := reloaded.Restart(ctx, proto.RestartCoreRequest{})
+	require.NoError(t, err)
+	assert.True(t, rResp.Restarted)
 
 	// Rollback preserves 0640 permissions on config.json.
 	runner.restartErrs = []error{errors.New("boom"), nil}
 	cfg2 := sampleConfigV2()
-	rbResp, err := reloaded.ApplyConfig(ctx, proto.ApplyConfigRequest{
-		ConfigJSON:   json.RawMessage(cfg2),
+	rbResp, err := reloaded.ApplyConfig(ctx, proto.ApplyCoreConfigRequest{
+		Config:       string(cfg2),
 		ExpectedHash: sha256Hex(cfg2),
 	})
 	require.NoError(t, err)
@@ -584,8 +688,8 @@ func TestXrayManagerApplyConfigNoRestart(t *testing.T) {
 	hash1 := sha256Hex(cfg1)
 
 	// 1. Initial full apply restarts once and fires OnConfigApplied.
-	resp1, err := mgr.ApplyConfig(ctx, proto.ApplyConfigRequest{
-		ConfigJSON:   json.RawMessage(cfg1),
+	resp1, err := mgr.ApplyConfig(ctx, proto.ApplyCoreConfigRequest{
+		Config:       string(cfg1),
 		ExpectedHash: hash1,
 	})
 	require.NoError(t, err)
@@ -598,8 +702,8 @@ func TestXrayManagerApplyConfigNoRestart(t *testing.T) {
 	cfg2 := sampleConfigV2()
 	hash2 := sha256Hex(cfg2)
 	prevTests := runner.testCalls
-	resp2, err := mgr.ApplyConfig(ctx, proto.ApplyConfigRequest{
-		ConfigJSON:   json.RawMessage(cfg2),
+	resp2, err := mgr.ApplyConfig(ctx, proto.ApplyCoreConfigRequest{
+		Config:       string(cfg2),
 		ExpectedHash: hash2,
 		NoRestart:    true,
 	})
@@ -625,8 +729,8 @@ func TestXrayManagerApplyConfigNoRestart(t *testing.T) {
 
 	// 3. TestConfig rejection on NoRestart leaves config.json, last-good.json, and hash untouched.
 	runner.testErr = errors.New("bad syntax")
-	respBadTest, err := mgr.ApplyConfig(ctx, proto.ApplyConfigRequest{
-		ConfigJSON:   json.RawMessage(cfg1),
+	respBadTest, err := mgr.ApplyConfig(ctx, proto.ApplyCoreConfigRequest{
+		Config:       string(cfg1),
 		ExpectedHash: hash1,
 		NoRestart:    true,
 	})
@@ -641,8 +745,8 @@ func TestXrayManagerApplyConfigNoRestart(t *testing.T) {
 	// 4. When Xray is NOT running, NoRestart fails closed without touching disk or running TestConfig.
 	runner.running = false
 	prevTests = runner.testCalls
-	respStopped, err := mgr.ApplyConfig(ctx, proto.ApplyConfigRequest{
-		ConfigJSON:   json.RawMessage(cfg1),
+	respStopped, err := mgr.ApplyConfig(ctx, proto.ApplyCoreConfigRequest{
+		Config:       string(cfg1),
 		ExpectedHash: hash1,
 		NoRestart:    true,
 	})
@@ -704,8 +808,8 @@ func TestXrayManagerReadinessGateAndRollbackOnGRPCFailure(t *testing.T) {
 
 		cfg1 := sampleConfigV1()
 		hash1 := sha256Hex(cfg1)
-		resp, err := mgr.ApplyConfig(context.Background(), proto.ApplyConfigRequest{
-			ConfigJSON:   json.RawMessage(cfg1),
+		resp, err := mgr.ApplyConfig(context.Background(), proto.ApplyCoreConfigRequest{
+			Config:       string(cfg1),
 			ExpectedHash: hash1,
 		})
 		require.NoError(t, err)
@@ -756,8 +860,8 @@ func TestXrayManagerReadinessGateAndRollbackOnGRPCFailure(t *testing.T) {
 
 		cfg1 := sampleConfigV1()
 		hash1 := sha256Hex(cfg1)
-		resp1, err := mgr.ApplyConfig(context.Background(), proto.ApplyConfigRequest{
-			ConfigJSON:   json.RawMessage(cfg1),
+		resp1, err := mgr.ApplyConfig(context.Background(), proto.ApplyCoreConfigRequest{
+			Config:       string(cfg1),
 			ExpectedHash: hash1,
 		})
 		require.NoError(t, err)
@@ -769,8 +873,8 @@ func TestXrayManagerReadinessGateAndRollbackOnGRPCFailure(t *testing.T) {
 		failGRPCOnConfig = hash2
 		mu.Unlock()
 
-		resp2, err := mgr.ApplyConfig(context.Background(), proto.ApplyConfigRequest{
-			ConfigJSON:   json.RawMessage(cfg2),
+		resp2, err := mgr.ApplyConfig(context.Background(), proto.ApplyCoreConfigRequest{
+			Config:       string(cfg2),
 			ExpectedHash: hash2,
 		})
 		require.NoError(t, err)
@@ -815,7 +919,8 @@ func TestXrayManagerReadinessGateAndRollbackOnGRPCFailure(t *testing.T) {
 		})
 		require.NoError(t, err)
 
-		failResp := mgr.Restart(context.Background())
+		failResp, err := mgr.Restart(context.Background(), proto.RestartCoreRequest{})
+		require.NoError(t, err)
 		assert.False(t, failResp.Restarted)
 		assert.Contains(t, failResp.Error, "xray grpc api not ready")
 
@@ -824,7 +929,8 @@ func TestXrayManagerReadinessGateAndRollbackOnGRPCFailure(t *testing.T) {
 		readinessCalls = 0
 		mu.Unlock()
 
-		okResp := mgr.Restart(context.Background())
+		okResp, err := mgr.Restart(context.Background(), proto.RestartCoreRequest{})
+		require.NoError(t, err)
 		assert.True(t, okResp.Restarted)
 		assert.Empty(t, okResp.Error)
 
