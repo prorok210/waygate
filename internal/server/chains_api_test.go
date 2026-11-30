@@ -495,3 +495,43 @@ func TestPolymorphicChainsAPIValidationAndGatewayConflict(t *testing.T) {
 		})
 	}
 }
+
+func TestChainWriteHandlersUseDetachedContextPostCommit(t *testing.T) {
+	mockChains := NewMockChainService(t)
+	env := newTestEnv(t, func(cfg *Config) {
+		cfg.Chains = mockChains
+	})
+	sess := env.fastLogin(t)
+
+	n1 := &store.Node{Name: "chain-entry", AgentAddr: "10.250.0.81:9223", PublicIPv4: "192.0.2.81", Enabled: true}
+	require.NoError(t, env.st.CreateNode(context.Background(), n1))
+
+	createdChain := &store.Chain{
+		ID:         42,
+		Name:       "detached-chain",
+		EntryPort:  443,
+		EgressMode: xray.ChainModeDirect,
+		Enabled:    true,
+		Hops:       []store.ChainHop{{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &n1.ID, TransitFamily: xray.TransitFamilyIPv4}},
+	}
+
+	reqCtx, cancelReq := context.WithCancel(context.Background())
+	mockChains.EXPECT().CreateChain(mock.Anything, "admin", mock.AnythingOfType("*store.Chain")).
+		RunAndReturn(func(_ context.Context, _ string, _ *store.Chain) (*store.Chain, error) {
+			// Simulate client tunnel closing before response DTO hydration.
+			cancelReq()
+			return createdChain, nil
+		}).Once()
+
+	rec := env.doReqWithContext(reqCtx, http.MethodPost, "/api/v1/chains", map[string]any{
+		"name":       "detached-chain",
+		"entry_port": 443,
+		"hops":       []map[string]any{{"node_id": n1.ID}},
+	}, sess, nil)
+	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
+
+	var dto ChainDTO
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &dto))
+	require.Len(t, dto.Hops, 1)
+	assert.Equal(t, "chain-entry", dto.Hops[0].NodeName, "post-commit nodeNameMap must still hydrate DTO when request ctx canceled")
+}

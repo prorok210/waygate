@@ -1559,10 +1559,14 @@ type mockLiveSyncNodeController struct {
 	*MockNodeController
 	liveSyncCalls int
 	liveSyncErr   error
+	liveSyncFn    func(context.Context) error
 }
 
-func (m *mockLiveSyncNodeController) SyncUsersLive(_ context.Context) error {
+func (m *mockLiveSyncNodeController) SyncUsersLive(ctx context.Context) error {
 	m.liveSyncCalls++
+	if m.liveSyncFn != nil {
+		return m.liveSyncFn(ctx)
+	}
 	return m.liveSyncErr
 }
 
@@ -4904,4 +4908,157 @@ func TestInternalErrorWritersLogServerSideWithoutLeakingHTTPBody(t *testing.T) {
 			assert.Contains(t, logged, "disk I/O error (522)")
 		})
 	}
+}
+
+func TestDetachedSyncAndAuditOnCancelledRequestContext(t *testing.T) {
+	assertDetachedBoundedCtx := func(t *testing.T, ctx context.Context, wantMaxTimeout time.Duration) {
+		t.Helper()
+		require.NoError(t, ctx.Err(), "detached context must not inherit caller cancellation")
+		dl, hasDeadline := ctx.Deadline()
+		require.True(t, hasDeadline, "detached context must have a bounded timeout")
+		rem := time.Until(dl)
+		assert.Greater(t, rem, time.Duration(0))
+		assert.LessOrEqual(t, rem, wantMaxTimeout+time.Second)
+	}
+
+	t.Run("PATCH node completes sync, audit log, and SSE publish after request ctx cancels mid-sync", func(t *testing.T) {
+		nc := NewMockNodeController(t)
+		sseHub := NewSSEHub(SSEHubConfig{})
+		t.Cleanup(sseHub.Close)
+		sub, err := sseHub.Subscribe()
+		require.NoError(t, err)
+		t.Cleanup(func() { sseHub.Unsubscribe(sub) })
+
+		env := newTestEnv(t, func(cfg *Config) {
+			cfg.Nodes = nc
+			cfg.SSEHub = sseHub
+		})
+		sess := env.fastLogin(t)
+
+		rec := env.doReq(http.MethodPost, "/api/v1/nodes", map[string]any{
+			"name":        "tunnel-node",
+			"agent_addr":  "10.250.0.71:9223",
+			"public_ipv4": "192.0.2.71",
+		}, sess)
+		require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
+		var node NodeDTO
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &node))
+		nodeIDStr := strconv.FormatInt(node.ID, 10)
+
+		reqCtx, cancelReq := context.WithCancel(context.Background())
+		nc.EXPECT().SyncNode(mock.Anything, node.ID).RunAndReturn(func(syncCtx context.Context, _ int64) (string, error) {
+			// Simulate client tunnel disconnecting mid-sync when Xray restarts.
+			cancelReq()
+			assertDetachedBoundedCtx(t, syncCtx, postCommitSyncTimeout)
+			return "sha256:detached-patch", nil
+		}).Once()
+
+		patchRec := env.doReqWithContext(reqCtx, http.MethodPatch, "/api/v1/nodes/"+nodeIDStr, map[string]any{
+			"client_transport": "vision",
+		}, sess, nil)
+		require.Equal(t, http.StatusOK, patchRec.Code, patchRec.Body.String())
+		assert.Empty(t, patchRec.Header().Get("X-Waygate-Sync-Warning"))
+
+		logs, err := env.st.ListAuditLogs(context.Background(), store.AuditLogFilter{Action: "node.update", Limit: 10})
+		require.NoError(t, err)
+		require.Len(t, logs, 1)
+		assert.Equal(t, nodeIDStr, logs[0].TargetID)
+		assert.Contains(t, logs[0].MetaJSON, `"config_sync_ok":true`)
+
+		// Verify SSE received both "created" and "updated" node_status frames despite canceled reqCtx.
+		var sawUpdated bool
+		for i := 0; i < 2; i++ {
+			select {
+			case frame := <-sub.ch:
+				if strings.Contains(string(frame), `"action":"updated"`) {
+					sawUpdated = true
+				}
+			case <-time.After(time.Second):
+				t.Fatal("timed out waiting for node_status SSE frame")
+			}
+		}
+		assert.True(t, sawUpdated, "expected updated node_status SSE event after canceled request ctx")
+	})
+
+	t.Run("node sync and restart complete audit and status publish after request ctx cancels", func(t *testing.T) {
+		nc := NewMockNodeController(t)
+		env := newTestEnv(t, func(cfg *Config) {
+			cfg.Nodes = nc
+		})
+		sess := env.fastLogin(t)
+
+		rec := env.doReq(http.MethodPost, "/api/v1/nodes", map[string]any{
+			"name":        "ops-node",
+			"agent_addr":  "10.250.0.72:9223",
+			"public_ipv4": "192.0.2.72",
+		}, sess)
+		require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
+		var node NodeDTO
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &node))
+		nodeIDStr := strconv.FormatInt(node.ID, 10)
+
+		syncReqCtx, cancelSyncReq := context.WithCancel(context.Background())
+		nc.EXPECT().SyncNode(mock.Anything, node.ID).RunAndReturn(func(syncCtx context.Context, _ int64) (string, error) {
+			cancelSyncReq()
+			assertDetachedBoundedCtx(t, syncCtx, postCommitSyncTimeout)
+			return "sha256:manual-sync", nil
+		}).Once()
+		syncRec := env.doReqWithContext(syncReqCtx, http.MethodPost, "/api/v1/nodes/"+nodeIDStr+"/sync", map[string]any{}, sess, nil)
+		require.Equal(t, http.StatusOK, syncRec.Code, syncRec.Body.String())
+
+		restartReqCtx, cancelRestartReq := context.WithCancel(context.Background())
+		nc.EXPECT().RestartNode(mock.Anything, node.ID).RunAndReturn(func(syncCtx context.Context, _ int64) (string, error) {
+			cancelRestartReq()
+			assertDetachedBoundedCtx(t, syncCtx, postCommitSyncTimeout)
+			return "25.3.6", nil
+		}).Once()
+		restartRec := env.doReqWithContext(restartReqCtx, http.MethodPost, "/api/v1/nodes/"+nodeIDStr+"/restart", map[string]any{}, sess, nil)
+		require.Equal(t, http.StatusOK, restartRec.Code, restartRec.Body.String())
+
+		syncLogs, err := env.st.ListAuditLogs(context.Background(), store.AuditLogFilter{Action: "node.sync", Limit: 10})
+		require.NoError(t, err)
+		require.Len(t, syncLogs, 1)
+		assert.Contains(t, syncLogs[0].MetaJSON, "sha256:manual-sync")
+
+		restartLogs, err := env.st.ListAuditLogs(context.Background(), store.AuditLogFilter{Action: "node.restart", Limit: 10})
+		require.NoError(t, err)
+		require.Len(t, restartLogs, 1)
+		assert.Contains(t, restartLogs[0].MetaJSON, "25.3.6")
+	})
+
+	t.Run("user create live sync and audit complete after request ctx cancels mid-sync", func(t *testing.T) {
+		reqCtx, cancelReq := context.WithCancel(context.Background())
+		nc := &mockLiveSyncNodeController{
+			MockNodeController: NewMockNodeController(t),
+			liveSyncFn: func(syncCtx context.Context) error {
+				cancelReq()
+				assertDetachedBoundedCtx(t, syncCtx, postCommitSyncTimeout)
+				return nil
+			},
+		}
+		env := newTestEnv(t, func(cfg *Config) {
+			cfg.Nodes = nc
+		})
+		sess := env.fastLogin(t)
+
+		node := &store.Node{Name: "user-sync-node", AgentAddr: "10.250.0.73:9223", PublicIPv4: "198.51.100.73", Enabled: true}
+		require.NoError(t, env.st.CreateNode(context.Background(), node))
+
+		rec := env.doReqWithContext(reqCtx, http.MethodPost, "/api/v1/users", map[string]any{
+			"username": "cancel-safe-user",
+			"status":   "active",
+			"initial_subscription": map[string]any{
+				"name":   "default",
+				"status": "active",
+			},
+		}, sess, nil)
+		require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
+		assert.Equal(t, 1, nc.liveSyncCalls)
+		assert.Empty(t, rec.Header().Get("X-Waygate-Sync-Warning"))
+
+		logs, err := env.st.ListAuditLogs(context.Background(), store.AuditLogFilter{Action: "user.create", Limit: 10})
+		require.NoError(t, err)
+		require.Len(t, logs, 1)
+		assert.Contains(t, logs[0].MetaJSON, `"live_sync_ok":true`)
+	})
 }

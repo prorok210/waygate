@@ -614,7 +614,10 @@ func TestZeroChainDeterministicOrderingAndDriftIsolation(t *testing.T) {
 		require.NoError(t, syncer.ReconcileCluster(ctx))
 		assert.Equal(t, []string{"a-node", "b-node", "c-node"}, order)
 
-		// Second run: b-node fails -> must abort before pushing c-node!
+		// Second run: simulate stopped Xray cores so ReconcileCluster pushes again;
+		// b-node fails -> must abort before touching c-node!
+		c1.EXPECT().Health(mock.Anything).Return(&proto.HealthResponse{XrayRunning: false}, nil).Once()
+		c2.EXPECT().Health(mock.Anything).Return(&proto.HealthResponse{XrayRunning: false}, nil).Once()
 		err = syncer.ReconcileCluster(ctx)
 		require.ErrorIs(t, err, ErrConfigApplyFailed)
 		assert.Equal(t, []string{"a-node", "b-node", "c-node", "a-node", "b-node"}, order)
@@ -1102,4 +1105,150 @@ func TestHasEntryAndTransitInboundHelpers(t *testing.T) {
 	assert.True(t, hasTransitInboundForFamily([]string{"transit-wg"}, xray.TransitFamilyWG0))
 	assert.False(t, hasTransitInboundForFamily([]string{"transit-wg"}, xray.TransitFamilyIPv4))
 	assert.False(t, hasTransitInboundForFamily([]string{"transit", "transit-wg"}, "unknown"))
+}
+
+func TestReconcileClusterSkipsUnchangedAndUserOnlyDrift(t *testing.T) {
+	ctx := context.Background()
+	st := openTestStore(t)
+	box := testCryptoBox(t)
+	now := time.Date(2026, 11, 29, 20, 0, 0, 0, time.UTC)
+	clock := func() time.Time { return now }
+
+	ca, factory := newTestPKIFactory(t)
+	var orderMu sync.Mutex
+	var applyOrder []string
+	resetApplyOrder := func() {
+		orderMu.Lock()
+		applyOrder = nil
+		orderMu.Unlock()
+	}
+	snapshotApplyOrder := func() []string {
+		orderMu.Lock()
+		defer orderMu.Unlock()
+		return append([]string(nil), applyOrder...)
+	}
+
+	exitAgent := startRealMTLSAgent(t, ca, "exit-e1", &orderMu, &applyOrder, "", clock)
+	relayAAgent := startRealMTLSAgent(t, ca, "relay-a", &orderMu, &applyOrder, "", clock)
+	relayBAgent := startRealMTLSAgent(t, ca, "relay-b", &orderMu, &applyOrder, "", clock)
+
+	exitNode := seedChainNode(t, st, box, "exit-e1", exitAgent.addr, "198.51.100.51", "", "10.250.0.51", false)
+	relayA := seedChainNode(t, st, box, "relay-a", relayAAgent.addr, "192.0.2.51", "", "10.250.0.52", false)
+	relayB := seedChainNode(t, st, box, "relay-b", relayBAgent.addr, "203.0.113.51", "", "10.250.0.53", false)
+
+	chainA := &store.Chain{
+		Name:       "chain-relay-a",
+		EntryPort:  443,
+		EgressMode: xray.ChainModeDirect,
+		Enabled:    true,
+		Hops: []store.ChainHop{
+			{HopOrder: 0, NodeID: &relayA.ID, TransitFamily: xray.TransitFamilyIPv4},
+			{HopOrder: 1, NodeID: &exitNode.ID, TransitFamily: xray.TransitFamilyIPv4, TransitUUID: testUUID(t)},
+		},
+	}
+	chainB := &store.Chain{
+		Name:       "chain-relay-b",
+		EntryPort:  8445,
+		EgressMode: xray.ChainModeDirect,
+		Enabled:    true,
+		Hops: []store.ChainHop{
+			{HopOrder: 0, NodeID: &relayB.ID, TransitFamily: xray.TransitFamilyIPv4},
+		},
+	}
+	require.NoError(t, st.CreateChain(ctx, chainA))
+	require.NoError(t, st.CreateChain(ctx, chainB))
+
+	alice := createTestUserSub(t, st, &store.Subscription{
+		XrayEmail: "alice/default",
+		VLESSUUID: testUUID(t),
+		SubToken:  testSubToken(t),
+		Status:    "active",
+		CreatedAt: now,
+	})
+	require.NoError(t, st.SetSubscriptionChains(ctx, alice.ID, []store.SubscriptionChain{
+		{ChainID: chainA.ID, ClientUUID: alice.VLESSUUID},
+		{ChainID: chainB.ID, ClientUUID: alice.VLESSUUID},
+	}))
+
+	syncer, err := NewClusterSyncer(SyncerConfig{
+		Store:         st,
+		Box:           box,
+		ClientFactory: factory,
+		Clock:         clock,
+	})
+	require.NoError(t, err)
+	t.Cleanup(syncer.Close)
+
+	// 1. Initial ReconcileCluster pushes all 3 nodes once.
+	require.NoError(t, syncer.ReconcileCluster(ctx))
+	assert.ElementsMatch(t, []string{"exit-e1", "relay-a", "relay-b"}, snapshotApplyOrder())
+	exitRestarts := exitAgent.runner.restartCount()
+	relayARestarts := relayAAgent.runner.restartCount()
+	relayBRestarts := relayBAgent.runner.restartCount()
+	assert.Equal(t, 1, exitRestarts)
+	assert.Equal(t, 1, relayARestarts)
+	assert.Equal(t, 1, relayBRestarts)
+
+	// 2. Editing chain-relay-b on relay-b MUST restart ONLY relay-b; relay-a and exit-e1 stay untouched!
+	resetApplyOrder()
+	chainB.EntryPort = 8446
+	require.NoError(t, st.UpdateChain(ctx, chainB))
+
+	require.NoError(t, syncer.ReconcileCluster(ctx))
+	assert.Equal(t, []string{"relay-b"}, snapshotApplyOrder(), "only relay-b should receive ApplyConfig when chain on relay-b changes")
+	assert.Equal(t, exitRestarts, exitAgent.runner.restartCount(), "exit-e1 must not restart")
+	assert.Equal(t, relayARestarts, relayAAgent.runner.restartCount(), "relay-a must not restart when relay-b chain changes")
+	assert.Equal(t, relayBRestarts+1, relayBAgent.runner.restartCount(), "relay-b must restart after entry_port edit")
+	relayBRestarts = relayBAgent.runner.restartCount()
+
+	// 3. User-only drift on relay-a (same structuralHash, different fullHash):
+	// ReconcileCluster must sync users live + push NoRestart=true with 0 Xray restarts.
+	resetApplyOrder()
+	bob := createTestUserSub(t, st, &store.Subscription{
+		XrayEmail: "bob/default",
+		VLESSUUID: testUUID(t),
+		SubToken:  testSubToken(t),
+		Status:    "active",
+		CreatedAt: now,
+	})
+	require.NoError(t, st.SetSubscriptionChains(ctx, bob.ID, []store.SubscriptionChain{
+		{ChainID: chainA.ID, ClientUUID: bob.VLESSUUID},
+	}))
+
+	require.NoError(t, syncer.ReconcileCluster(ctx))
+	assert.Equal(t, []string{"relay-a"}, snapshotApplyOrder())
+	assert.Equal(t, exitRestarts, exitAgent.runner.restartCount())
+	assert.Equal(t, relayARestarts, relayAAgent.runner.restartCount(), "user-only drift must use NoRestart=true and cause 0 restarts on relay-a")
+	assert.Equal(t, relayBRestarts, relayBAgent.runner.restartCount())
+	assert.Contains(t, string(relayAAgent.runner.lastConfig()), xray.FormatChainUserEmail("bob/default", chainA.ID))
+	assert.Contains(t, relayAAgent.syncer.Snapshot()["client-p443-v4"], xray.FormatChainUserEmail("bob/default", chainA.ID))
+
+	// 4. Cold-boot syncer (empty in-memory appliedNodes, persisted LastConfigHash in SQLite)
+	// must skip all config pushes and restarts when all running cores match LastConfigHash.
+	resetApplyOrder()
+	coldSyncer, err := NewClusterSyncer(SyncerConfig{
+		Store:         st,
+		Box:           box,
+		ClientFactory: factory,
+		Clock:         clock,
+	})
+	require.NoError(t, err)
+	t.Cleanup(coldSyncer.Close)
+
+	require.NoError(t, coldSyncer.ReconcileCluster(ctx))
+	assert.Empty(t, snapshotApplyOrder(), "cold-boot ReconcileCluster must not push to already-converged running nodes")
+	assert.Equal(t, exitRestarts, exitAgent.runner.restartCount())
+	assert.Equal(t, relayARestarts, relayAAgent.runner.restartCount())
+	assert.Equal(t, relayBRestarts, relayBAgent.runner.restartCount())
+
+	// 5. Stopped core on relay-a must trigger restart ONLY on relay-a even when wireHash matches.
+	resetApplyOrder()
+	relayAAgent.runner.setRunning(false)
+	relayAAgent.runner.recoverOnRestart = true
+
+	require.NoError(t, coldSyncer.ReconcileCluster(ctx))
+	assert.Equal(t, []string{"relay-a"}, snapshotApplyOrder())
+	assert.Equal(t, exitRestarts, exitAgent.runner.restartCount())
+	assert.Equal(t, relayARestarts+1, relayAAgent.runner.restartCount(), "stopped core on relay-a must be restarted")
+	assert.Equal(t, relayBRestarts, relayBAgent.runner.restartCount())
 }
