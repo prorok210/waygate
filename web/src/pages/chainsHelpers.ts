@@ -9,10 +9,12 @@ import type {
   ChainHopTransitFamily,
   ChainPatchInput,
   ChainProbeResultDTO,
+  CoreSpecDTO,
   GatewayDTO,
   NodeDTO
 } from "../api/types";
-import type { I18nKey, TranslateFn } from "../i18n";
+import type { I18nKey, Lang, TranslateFn } from "../i18n";
+import { translateChainsL4 } from "./chainsL4I18n";
 
 export const MAX_CHAIN_HOPS = 16;
 export const CHAIN_HIGH_LATENCY_MS = 120;
@@ -257,6 +259,7 @@ export function filterCatalogNodes(
     }
     const haystack = [
       node.name,
+      node.core_type ?? "xray",
       node.public_ipv4,
       node.public_ipv6,
       node.wg_ip,
@@ -318,7 +321,289 @@ export interface PuzzleMutationResult {
   ok: boolean;
   form: ChainFormState;
   errorKey?: I18nKey;
+  errorMessage?: string;
   noticeKey?: I18nKey;
+  noticeMessage?: string;
+}
+
+export type ChainL4ErrorCode =
+  | "no_terminating_xray"
+  | "finish_on_haproxy"
+  | "haproxy_after_terminating"
+  | "gateway_after_haproxy";
+
+export interface ChainL4ValidationError {
+  code: ChainL4ErrorCode;
+  hopIndex: number;
+  message: string;
+  tileMessage: string;
+}
+
+export interface ChainL4Analysis {
+  hasHAProxyHop: boolean;
+  terminatingHopIndex: number;
+  terminatingNode: NodeDTO | null;
+  l4HopIndices: number[];
+  l4Edges: number[];
+  error: ChainL4ValidationError | null;
+  hopErrors: Record<number, ChainL4ValidationError>;
+}
+
+export function resolveNodeCoreType(node?: Pick<NodeDTO, "core_type"> | null): string {
+  const raw = node?.core_type?.trim().toLowerCase();
+  return raw || "xray";
+}
+
+export function resolveCoreCapabilities(
+  coreType: string,
+  cores?: CoreSpecDTO[]
+): { supportsClientTermination: boolean; supportsL4Passthrough: boolean } {
+  const normalized = coreType.trim().toLowerCase() || "xray";
+  const spec = cores?.find((c) => c.type.trim().toLowerCase() === normalized);
+  if (spec) {
+    return {
+      supportsClientTermination: spec.capabilities.supports_client_termination,
+      supportsL4Passthrough: spec.capabilities.supports_l4_passthrough
+    };
+  }
+  if (normalized === "haproxy") {
+    return {
+      supportsClientTermination: false,
+      supportsL4Passthrough: true
+    };
+  }
+  return {
+    supportsClientTermination: true,
+    supportsL4Passthrough: false
+  };
+}
+
+export function formatCoreTypeBadgeLabel(
+  coreType: string,
+  lang: Lang,
+  cores?: CoreSpecDTO[]
+): string {
+  const normalized = coreType.trim().toLowerCase() || "xray";
+  if (normalized === "haproxy") {
+    return translateChainsL4(lang, "coreHaproxyBadge");
+  }
+  if (normalized === "xray") {
+    return translateChainsL4(lang, "coreXrayBadge");
+  }
+  const spec = cores?.find((c) => c.type.trim().toLowerCase() === normalized);
+  if (spec?.display_name?.trim()) {
+    return spec.display_name.trim();
+  }
+  return translateChainsL4(lang, "coreUnknownBadge", { core: coreType.trim() || "xray" });
+}
+
+export function getCoreBadgeToneClass(coreType: string): string {
+  const normalized = coreType.trim().toLowerCase() || "xray";
+  if (normalized === "haproxy") {
+    return "is-warn";
+  }
+  if (normalized === "xray") {
+    return "is-info";
+  }
+  return "is-accent";
+}
+
+export function isL4PassthroughNode(
+  node: Pick<NodeDTO, "core_type"> | undefined,
+  cores?: CoreSpecDTO[]
+): boolean {
+  if (!node) {
+    return false;
+  }
+  return resolveCoreCapabilities(resolveNodeCoreType(node), cores).supportsL4Passthrough;
+}
+
+function resolveHopNode(
+  hop: ChainHopFormItem | undefined,
+  nodes?: NodeDTO[]
+): NodeDTO | undefined {
+  if (!hop || hop.kind !== "node" || !hop.node_id.trim() || !nodes || nodes.length === 0) {
+    return undefined;
+  }
+  return nodes.find((n) => String(n.id) === hop.node_id.trim());
+}
+
+function isHopL4Passthrough(
+  hop: ChainHopFormItem | undefined,
+  nodes?: NodeDTO[],
+  cores?: CoreSpecDTO[]
+): boolean {
+  return isL4PassthroughNode(resolveHopNode(hop, nodes), cores);
+}
+
+export function isHAProxySourceHop(
+  hops: ChainHopFormItem[],
+  idx: number,
+  nodes: NodeDTO[],
+  cores?: CoreSpecDTO[]
+): boolean {
+  if (idx <= 0 || hops[idx]?.kind !== "node") {
+    return false;
+  }
+  return isHopL4Passthrough(hops[idx - 1], nodes, cores);
+}
+
+interface L4TopologyScan {
+  l4HopIndices: number[];
+  l4Edges: number[];
+  terminatingHopIndex: number;
+  terminatingNode: NodeDTO | null;
+  allNodeHopsResolved: boolean;
+}
+
+function scanL4Topology(
+  hops: ChainHopFormItem[],
+  nodeById: Map<string, NodeDTO>,
+  cores?: CoreSpecDTO[]
+): L4TopologyScan {
+  const l4HopIndices: number[] = [];
+  const l4Edges: number[] = [];
+  let terminatingHopIndex = -1;
+  let terminatingNode: NodeDTO | null = null;
+  let totalNodeHops = 0;
+  let resolvedNodeHops = 0;
+
+  for (let i = 0; i < hops.length; i += 1) {
+    const hop = hops[i];
+    if (hop.kind !== "node") {
+      continue;
+    }
+    totalNodeHops += 1;
+    const node = hop.node_id.trim() ? nodeById.get(hop.node_id.trim()) : undefined;
+    if (!node) {
+      continue;
+    }
+    resolvedNodeHops += 1;
+    const caps = resolveCoreCapabilities(resolveNodeCoreType(node), cores);
+    if (caps.supportsL4Passthrough) {
+      l4HopIndices.push(i);
+    } else if (caps.supportsClientTermination && terminatingHopIndex === -1) {
+      terminatingHopIndex = i;
+      terminatingNode = node;
+    }
+  }
+
+  for (let i = 1; i < hops.length; i += 1) {
+    if (hops[i]?.kind === "node" && l4HopIndices.includes(i - 1)) {
+      l4Edges.push(i);
+    }
+  }
+
+  return {
+    l4HopIndices,
+    l4Edges,
+    terminatingHopIndex,
+    terminatingNode,
+    allNodeHopsResolved: totalNodeHops > 0 && resolvedNodeHops === totalNodeHops
+  };
+}
+
+function evaluateL4HopErrors(
+  hops: ChainHopFormItem[],
+  nodeById: Map<string, NodeDTO>,
+  scan: L4TopologyScan,
+  lang: Lang
+): {
+  hopErrors: Record<number, ChainL4ValidationError>;
+  gatewayAfterError: ChainL4ValidationError | null;
+  finishOnHaproxyError: ChainL4ValidationError | null;
+  afterTerminatingError: ChainL4ValidationError | null;
+} {
+  const hopErrors: Record<number, ChainL4ValidationError> = {};
+  let gatewayAfterError: ChainL4ValidationError | null = null;
+  let finishOnHaproxyError: ChainL4ValidationError | null = null;
+  let afterTerminatingError: ChainL4ValidationError | null = null;
+
+  for (const idx of scan.l4HopIndices) {
+    const nodeName = nodeById.get(hops[idx].node_id.trim())?.name ?? `#${idx + 1}`;
+    if (hops[idx + 1]?.kind === "gateway") {
+      const err: ChainL4ValidationError = {
+        code: "gateway_after_haproxy",
+        hopIndex: idx + 1,
+        message: translateChainsL4(lang, "errGatewayDirectlyAfterHaproxy", {
+          node: nodeName,
+          gwIndex: idx + 2
+        }),
+        tileMessage: translateChainsL4(lang, "hopTileInvalidBeforeGateway")
+      };
+      hopErrors[idx + 1] = err;
+      gatewayAfterError ??= err;
+    }
+    if (idx === hops.length - 1) {
+      const err: ChainL4ValidationError = {
+        code: "finish_on_haproxy",
+        hopIndex: idx,
+        message: translateChainsL4(lang, "errFinishOnHaproxy", { node: nodeName }),
+        tileMessage: translateChainsL4(lang, "hopTileInvalidFinishHaproxy")
+      };
+      hopErrors[idx] = err;
+      finishOnHaproxyError ??= err;
+    } else if (scan.terminatingHopIndex !== -1 && idx > scan.terminatingHopIndex) {
+      const exitName = scan.terminatingNode?.name ?? `#${scan.terminatingHopIndex + 1}`;
+      const err: ChainL4ValidationError = {
+        code: "haproxy_after_terminating",
+        hopIndex: idx,
+        message: translateChainsL4(lang, "errHaproxyAfterTerminating", {
+          node: nodeName,
+          exit: exitName
+        }),
+        tileMessage: translateChainsL4(lang, "hopTileInvalidAfterTerminating")
+      };
+      hopErrors[idx] = err;
+      afterTerminatingError ??= err;
+    }
+  }
+
+  return { hopErrors, gatewayAfterError, finishOnHaproxyError, afterTerminatingError };
+}
+
+export function analyzeChainL4Topology(
+  hops: ChainHopFormItem[],
+  nodes: NodeDTO[],
+  cores?: CoreSpecDTO[],
+  lang: Lang = "en"
+): ChainL4Analysis {
+  const nodeById = new Map(nodes.map((n) => [String(n.id), n]));
+  const scan = scanL4Topology(hops, nodeById, cores);
+  const hasHAProxyHop = scan.l4HopIndices.length > 0;
+  const evalRes = evaluateL4HopErrors(hops, nodeById, scan, lang);
+
+  let error: ChainL4ValidationError | null = null;
+  const gatewayBeforeTerm =
+    evalRes.gatewayAfterError &&
+    (scan.terminatingHopIndex === -1 ||
+      evalRes.gatewayAfterError.hopIndex - 1 < scan.terminatingHopIndex);
+
+  if (gatewayBeforeTerm) {
+    error = evalRes.gatewayAfterError;
+  } else if (scan.terminatingHopIndex === -1 && (hasHAProxyHop || scan.allNodeHopsResolved)) {
+    error = {
+      code: "no_terminating_xray",
+      hopIndex: scan.l4HopIndices[scan.l4HopIndices.length - 1] ?? 0,
+      message: translateChainsL4(lang, "errNoTerminatingXray"),
+      tileMessage: translateChainsL4(lang, "hopTileInvalidFinishHaproxy")
+    };
+  } else {
+    error =
+      evalRes.finishOnHaproxyError ??
+      evalRes.afterTerminatingError ??
+      evalRes.gatewayAfterError;
+  }
+
+  return {
+    hasHAProxyHop,
+    terminatingHopIndex: scan.terminatingHopIndex,
+    terminatingNode: scan.terminatingNode,
+    l4HopIndices: scan.l4HopIndices,
+    l4Edges: scan.l4Edges,
+    error,
+    hopErrors: evalRes.hopErrors
+  };
 }
 
 let hopUidSeq = 1;
@@ -575,11 +860,42 @@ function canInsertPaletteBlock(
   return null;
 }
 
+function shouldFillEntrySlot(
+  form: ChainFormState,
+  kind: ChainHopKind,
+  insertIndex?: number
+): boolean {
+  return (
+    kind === "node" &&
+    (insertIndex === undefined || insertIndex === 0) &&
+    form.hops.length === 1 &&
+    form.hops[0]?.kind === "node" &&
+    !form.hops[0].node_id.trim()
+  );
+}
+
+function buildPaletteInsertNotice(
+  normalizedWg0: boolean,
+  recommendedIpv6Applied: boolean,
+  lang: Lang
+): { noticeKey?: I18nKey; noticeMessage?: string } {
+  if (normalizedWg0) {
+    return { noticeKey: "chains.wg0AutoNormalizedNotice" };
+  }
+  if (recommendedIpv6Applied) {
+    return { noticeMessage: translateChainsL4(lang, "recommendedIpv6AutoNotice") };
+  }
+  return {};
+}
+
 export function tryAddPaletteBlock(
   form: ChainFormState,
   kind: ChainHopKind,
   id: string,
-  insertIndex?: number
+  insertIndex?: number,
+  nodes?: NodeDTO[],
+  lang: Lang = "en",
+  cores?: CoreSpecDTO[]
 ): PuzzleMutationResult {
   const trimmedId = id.trim();
   const guardError = canInsertPaletteBlock(form, kind, trimmedId, insertIndex);
@@ -587,71 +903,160 @@ export function tryAddPaletteBlock(
     return { ok: false, form, errorKey: guardError };
   }
 
-  const shouldFillEntrySlot =
-    kind === "node" &&
-    (insertIndex === undefined || insertIndex === 0) &&
-    form.hops.length === 1 &&
-    form.hops[0]?.kind === "node" &&
-    !form.hops[0].node_id.trim();
-
-  if (shouldFillEntrySlot) {
+  if (shouldFillEntrySlot(form, kind, insertIndex)) {
     const filled = form.hops.map((h, i) => (i === 0 ? { ...h, node_id: trimmedId } : h));
-    const norm = normalizeHops(filled);
-    return { ok: true, form: { ...form, hops: norm.hops } };
+    return { ok: true, form: { ...form, hops: normalizeHops(filled).hops } };
   }
 
   if (form.hops.length >= MAX_CHAIN_HOPS) {
     return { ok: false, form, errorKey: "chains.errHopCount" };
   }
 
-  const newHop =
-    kind === "gateway"
-      ? createGatewayHopItem(trimmedId)
-      : createNodeHopItem(trimmedId, "ipv4");
   const targetIdx =
     insertIndex === undefined
       ? form.hops.length
       : Math.max(0, Math.min(form.hops.length, insertIndex));
+
+  const prevHop = targetIdx > 0 ? form.hops[targetIdx - 1] : undefined;
+  if (kind === "gateway" && isHopL4Passthrough(prevHop, nodes, cores)) {
+    const prevNode = resolveHopNode(prevHop, nodes);
+    return {
+      ok: false,
+      form,
+      errorMessage: translateChainsL4(lang, "errGatewayDirectlyAfterHaproxy", {
+        node: prevNode?.name ?? `#${targetIdx}`,
+        gwIndex: targetIdx + 1
+      })
+    };
+  }
+
+  const prevIsL4 = kind === "node" && isHopL4Passthrough(prevHop, nodes, cores);
+  const newHop =
+    kind === "gateway"
+      ? createGatewayHopItem(trimmedId)
+      : createNodeHopItem(trimmedId, prevIsL4 ? "ipv6" : "ipv4");
+
   const next = [...form.hops];
   next.splice(targetIdx, 0, newHop);
+
+  const promotedEntryAfterL4 =
+    kind === "node" &&
+    targetIdx === 0 &&
+    isHopL4Passthrough(newHop, nodes, cores) &&
+    next[1]?.kind === "node" &&
+    next[1].transit_family === "ipv4";
+  if (promotedEntryAfterL4) {
+    next[1] = { ...next[1], transit_family: "ipv6" };
+  }
+
   const norm = normalizeHops(next);
   return {
     ok: true,
     form: { ...form, hops: norm.hops },
-    noticeKey: norm.normalizedWg0 ? "chains.wg0AutoNormalizedNotice" : undefined
+    ...buildPaletteInsertNotice(norm.normalizedWg0, promotedEntryAfterL4, lang)
   };
 }
 
-export function tryAddEmptyNodeHop(form: ChainFormState): PuzzleMutationResult {
+export function tryAddEmptyNodeHop(
+  form: ChainFormState,
+  nodes?: NodeDTO[],
+  cores?: CoreSpecDTO[]
+): PuzzleMutationResult {
   if (form.hops.length >= MAX_CHAIN_HOPS) {
     return { ok: false, form, errorKey: "chains.errHopCount" };
   }
-  const norm = normalizeHops([...form.hops, createNodeHopItem("", "ipv4")]);
+  const prevIsL4 =
+    form.hops.length > 0 && isHopL4Passthrough(form.hops[form.hops.length - 1], nodes, cores);
+  const norm = normalizeHops([
+    ...form.hops,
+    createNodeHopItem("", prevIsL4 ? "ipv6" : "ipv4")
+  ]);
   return { ok: true, form: { ...form, hops: norm.hops } };
 }
 
 export type PuzzleDragPayload =
   { source: "palette"; kind: ChainHopKind; id: string } | { source: "track"; index: number };
 
+function isTrackDropInvalid(
+  fromIndex: number,
+  targetIdx: number,
+  hops: ChainHopFormItem[],
+  nodes?: NodeDTO[],
+  cores?: CoreSpecDTO[]
+): boolean {
+  if (fromIndex === targetIdx) {
+    return false;
+  }
+  if (fromIndex === 0 && targetIdx > 0 && hops[1]?.kind === "gateway") {
+    return true;
+  }
+  const movedHop = hops[fromIndex];
+  if (movedHop?.kind !== "gateway") {
+    return false;
+  }
+  if (targetIdx === 0) {
+    return true;
+  }
+  if (!nodes) {
+    return false;
+  }
+  const simulated = [...hops];
+  const [moved] = simulated.splice(fromIndex, 1);
+  if (moved) {
+    simulated.splice(targetIdx, 0, moved);
+    return isHopL4Passthrough(simulated[targetIdx - 1], nodes, cores);
+  }
+  return false;
+}
+
 export function isDropInvalidForIndex(
   drag: PuzzleDragPayload | null,
   targetIdx: number,
-  hops: ChainHopFormItem[]
+  hops: ChainHopFormItem[],
+  nodes?: NodeDTO[],
+  cores?: CoreSpecDTO[]
 ): boolean {
   if (!drag) {
     return false;
   }
   if (drag.source === "track") {
-    if (drag.index === targetIdx) {
-      return false;
-    }
-    if (drag.index === 0 && targetIdx > 0 && hops[1]?.kind === "gateway") {
-      return true;
-    }
-    return targetIdx === 0 && hops[drag.index]?.kind === "gateway";
+    return isTrackDropInvalid(drag.index, targetIdx, hops, nodes, cores);
   }
-  if (drag.source === "palette" && targetIdx === 0) {
+  if (targetIdx === 0) {
     return drag.kind === "gateway";
+  }
+  return drag.kind === "gateway" && isHopL4Passthrough(hops[targetIdx - 1], nodes, cores);
+}
+
+function applyMovedHopL4Ipv6Default(
+  next: ChainHopFormItem[],
+  moved: ChainHopFormItem,
+  fromIdx: number,
+  toIdx: number,
+  nodes?: NodeDTO[],
+  cores?: CoreSpecDTO[]
+): boolean {
+  if (!nodes) {
+    return false;
+  }
+  if (
+    moved.kind === "node" &&
+    fromIdx === 0 &&
+    toIdx > 0 &&
+    isHopL4Passthrough(next[toIdx - 1], nodes, cores)
+  ) {
+    next[toIdx] = { ...next[toIdx], transit_family: "ipv6" };
+    return true;
+  }
+  if (
+    fromIdx === 1 &&
+    toIdx === 0 &&
+    isHopL4Passthrough(moved, nodes, cores) &&
+    next[1]?.kind === "node" &&
+    next[1].transit_family === "ipv4"
+  ) {
+    next[1] = { ...next[1], transit_family: "ipv6" };
+    return true;
   }
   return false;
 }
@@ -659,7 +1064,10 @@ export function isDropInvalidForIndex(
 export function tryMoveHop(
   form: ChainFormState,
   fromIdx: number,
-  toIdx: number
+  toIdx: number,
+  nodes?: NodeDTO[],
+  lang: Lang = "en",
+  cores?: CoreSpecDTO[]
 ): PuzzleMutationResult {
   if (
     fromIdx < 0 ||
@@ -679,11 +1087,20 @@ export function tryMoveHop(
   if (next[0]?.kind !== "node") {
     return { ok: false, form, errorKey: "chains.errHop0Gateway" };
   }
+
+  const recommendedIpv6Applied = applyMovedHopL4Ipv6Default(
+    next,
+    moved,
+    fromIdx,
+    toIdx,
+    nodes,
+    cores
+  );
   const norm = normalizeHops(next);
   return {
     ok: true,
     form: { ...form, hops: norm.hops },
-    noticeKey: norm.normalizedWg0 ? "chains.wg0AutoNormalizedNotice" : undefined
+    ...buildPaletteInsertNotice(norm.normalizedWg0, recommendedIpv6Applied, lang)
   };
 }
 
@@ -706,7 +1123,10 @@ export function tryRemoveHop(form: ChainFormState, idx: number): PuzzleMutationR
 export function tryUpdateHop(
   form: ChainFormState,
   idx: number,
-  updated: ChainHopFormItem
+  updated: ChainHopFormItem,
+  nodes?: NodeDTO[],
+  lang: Lang = "en",
+  cores?: CoreSpecDTO[]
 ): PuzzleMutationResult {
   if (idx === 0 && updated.kind !== "node") {
     return { ok: false, form, errorKey: "chains.errHop0Gateway" };
@@ -718,12 +1138,34 @@ export function tryUpdateHop(
   ) {
     return { ok: false, form, errorKey: "chains.errWg0AfterGateway" };
   }
+  const prevHop = form.hops[idx];
   const next = form.hops.map((h, i) => (i === idx ? updated : h));
+
+  let recommendedIpv6Applied = false;
+  if (nodes) {
+    const wasL4 = isHopL4Passthrough(prevHop, nodes, cores);
+    const nowL4 = isHopL4Passthrough(updated, nodes, cores);
+    if (
+      !wasL4 &&
+      nowL4 &&
+      idx + 1 < next.length &&
+      next[idx + 1]?.kind === "node" &&
+      next[idx + 1].transit_family === "ipv4"
+    ) {
+      next[idx + 1] = { ...next[idx + 1], transit_family: "ipv6" };
+      recommendedIpv6Applied = true;
+    }
+  }
+
   const norm = normalizeHops(next);
   return {
     ok: true,
     form: { ...form, hops: norm.hops },
-    noticeKey: norm.normalizedWg0 ? "chains.wg0AutoNormalizedNotice" : undefined
+    noticeKey: norm.normalizedWg0 ? "chains.wg0AutoNormalizedNotice" : undefined,
+    noticeMessage:
+      !norm.normalizedWg0 && recommendedIpv6Applied
+        ? translateChainsL4(lang, "recommendedIpv6AutoNotice")
+        : undefined
   };
 }
 
@@ -780,7 +1222,29 @@ function validateEntryPort(rawPort: string, t: TranslateFn): string | null {
   return null;
 }
 
-export function validateChainForm(form: ChainFormState, t: TranslateFn): string | null {
+function validateChainEgress(
+  form: ChainFormState,
+  seenGateways: Set<number>,
+  t: TranslateFn
+): string | null {
+  if (form.egress_mode !== "gateway") {
+    return null;
+  }
+  const gwId = Number(form.gateway_id);
+  if (!form.gateway_id.trim() || !Number.isInteger(gwId) || gwId <= 0) {
+    return t("chains.errGatewayRequired");
+  }
+  if (seenGateways.has(gwId)) {
+    return t("chains.errGatewayConflictsEgress");
+  }
+  return null;
+}
+
+export function validateChainForm(
+  form: ChainFormState,
+  t: TranslateFn,
+  options?: { nodes?: NodeDTO[]; lang?: Lang; cores?: CoreSpecDTO[] }
+): string | null {
   if (form.hops.length < 1 || form.hops.length > MAX_CHAIN_HOPS) {
     return t("chains.errHopCount");
   }
@@ -804,14 +1268,18 @@ export function validateChainForm(form: ChainFormState, t: TranslateFn): string 
   if (portErr) {
     return portErr;
   }
-  if (form.egress_mode === "gateway") {
-    const gwId = Number(form.gateway_id);
-    if (!form.gateway_id.trim() || !Number.isInteger(gwId) || gwId <= 0) {
-      return t("chains.errGatewayRequired");
-    }
-    if (seenGateways.has(gwId)) {
-      return t("chains.errGatewayConflictsEgress");
-    }
+  const egressErr = validateChainEgress(form, seenGateways, t);
+  if (egressErr) {
+    return egressErr;
+  }
+  if (options?.nodes?.length) {
+    const l4 = analyzeChainL4Topology(
+      form.hops,
+      options.nodes,
+      options.cores,
+      options.lang ?? "en"
+    );
+    return l4.error?.message ?? null;
   }
   return null;
 }

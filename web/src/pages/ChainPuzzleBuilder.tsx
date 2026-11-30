@@ -12,6 +12,7 @@ import type {
   ChainHopProbeResultDTO,
   ChainHopTransitFamily,
   ChainProbeResultDTO,
+  CoreSpecDTO,
   GatewayDTO,
   NodeDTO
 } from "../api/types";
@@ -33,16 +34,22 @@ import { useI18n } from "../i18n";
 import { formatRtt } from "../utils/format";
 import { ChainInlineEdge } from "./ChainInlineProbe";
 import {
+  analyzeChainL4Topology,
   CHAIN_HIGH_LATENCY_MS,
   filterCatalogGateways,
   filterCatalogNodes,
+  formatCoreTypeBadgeLabel,
+  getCoreBadgeToneClass,
   getUsedGatewayIds,
   getUsedNodeIds,
   isDropInvalidForIndex,
+  isHAProxySourceHop,
+  isL4PassthroughNode,
   isWg0ForbiddenAt,
   MAX_CHAIN_HOPS,
   missingSenderIpv6NodeName,
   missingTransitIpField,
+  resolveNodeCoreType,
   tryAddEmptyNodeHop,
   tryAddPaletteBlock,
   tryMoveHop,
@@ -51,9 +58,12 @@ import {
   type CatalogQuickFilter,
   type ChainFormState,
   type ChainHopFormItem,
+  type ChainL4Analysis,
+  type ChainL4ValidationError,
   type PuzzleDragPayload,
   type PuzzleMutationResult
 } from "./chainsHelpers";
+import { useChainsL4I18n } from "./chainsL4I18n";
 
 type DragPayload = PuzzleDragPayload;
 
@@ -161,18 +171,25 @@ function PuzzleSummaryRibbon({
 
 function CatalogNodeCard({
   node,
+  cores,
   inUse,
   onClick,
   onDragStart,
   onDragEnd
 }: {
   node: NodeDTO;
+  cores?: CoreSpecDTO[];
   inUse: boolean;
   onClick: () => void;
   onDragStart: (e: DragEvent<HTMLButtonElement>) => void;
   onDragEnd: () => void;
 }) {
   const { t } = useI18n();
+  const { lang, tL4 } = useChainsL4I18n();
+  const coreType = resolveNodeCoreType(node);
+  const coreLabel = formatCoreTypeBadgeLabel(coreType, lang, cores);
+  const coreTone = getCoreBadgeToneClass(coreType);
+  const isL4 = isL4PassthroughNode(node, cores);
   const dotClass = !node.enabled
     ? "is-disabled"
     : node.last_error.trim()
@@ -182,7 +199,7 @@ function CatalogNodeCard({
     node.wg_ip
       ? `wg0 ${node.wg_ip}`
       : node.public_ipv4 || node.public_domain || node.agent_addr,
-    node.client_transport ?? "xhttp"
+    isL4 ? tL4("l4TcpSubmeta") : (node.client_transport ?? "xhttp")
   ].filter(Boolean);
 
   return (
@@ -191,6 +208,7 @@ function CatalogNodeCard({
       type="button"
       draggable={!inUse}
       data-in-use={inUse ? "true" : "false"}
+      data-core-type={coreType}
       className={`wg-puzzle-chip wg-infra-catalog-card is-node ${inUse ? "is-in-use" : ""}`.trim()}
       onDragStart={onDragStart}
       onDragEnd={onDragEnd}
@@ -200,6 +218,9 @@ function CatalogNodeCard({
         <span className="wg-infra-catalog-card-top">
           <span className={`wg-infra-dot ${dotClass}`} aria-hidden="true" />
           <span className="wg-mono wg-infra-catalog-card-name">{node.name}</span>
+          <span className={`wg-infra-pill ${coreTone}`} data-core-badge={coreType}>
+            {coreLabel}
+          </span>
         </span>
         <span className="wg-mono wg-infra-catalog-card-sub">{metaParts.join(" · ")}</span>
       </span>
@@ -373,6 +394,7 @@ function ResourceCatalogPanel({
   form,
   nodes,
   gateways,
+  cores,
   onClickBlock,
   onDragStartBlock,
   onDragEnd
@@ -380,6 +402,7 @@ function ResourceCatalogPanel({
   form: ChainFormState;
   nodes: NodeDTO[];
   gateways: GatewayDTO[];
+  cores?: CoreSpecDTO[];
   onClickBlock: (kind: ChainHopKind, id: string) => void;
   onDragStartBlock: (e: DragEvent<HTMLButtonElement>, kind: ChainHopKind, id: string) => void;
   onDragEnd: () => void;
@@ -437,6 +460,7 @@ function ResourceCatalogPanel({
                 <CatalogNodeCard
                   key={n.id}
                   node={n}
+                  cores={cores}
                   inUse={usedNodes.has(idStr)}
                   onClick={() => onClickBlock("node", idStr)}
                   onDragStart={(e) => onDragStartBlock(e, "node", idStr)}
@@ -513,6 +537,7 @@ function ChainHopConnector({
   idx,
   hop,
   wg0Blocked,
+  isHAProxyEdge,
   probing,
   hopProbe,
   onFamilyChange
@@ -520,11 +545,13 @@ function ChainHopConnector({
   idx: number;
   hop: ChainHopFormItem;
   wg0Blocked: boolean;
+  isHAProxyEdge: boolean;
   probing: boolean;
   hopProbe?: ChainHopProbeResultDTO;
   onFamilyChange: (family: ChainHopTransitFamily) => void;
 }) {
   const { t } = useI18n();
+  const { tL4 } = useChainsL4I18n();
   if (idx === 0) {
     return (
       <div className="wg-puzzle-connector is-entry" aria-hidden="true">
@@ -568,7 +595,11 @@ function ChainHopConnector({
     );
   }
   return (
-    <div className="wg-puzzle-connector">
+    <div
+      className="wg-puzzle-connector"
+      data-l4-edge={isHAProxyEdge ? "true" : undefined}
+      data-recommended-family={isHAProxyEdge ? "ipv6" : undefined}
+    >
       <VerticalSpineChevron tone={spineTone} />
       <div className="wg-puzzle-family-select">
         <Select
@@ -578,7 +609,11 @@ function ChainHopConnector({
           value={hop.transit_family}
           options={[
             { value: "ipv4", label: t("chains.familyIpv4") },
-            { value: "ipv6", label: t("chains.familyIpv6") },
+            {
+              value: "ipv6",
+              label: t("chains.familyIpv6"),
+              badge: isHAProxyEdge ? tL4("recommendedShort") : undefined
+            },
             {
               value: "wg0",
               label: wg0Blocked ? t("chains.wg0BlockedAfterGateway") : t("chains.familyWg0"),
@@ -587,6 +622,19 @@ function ChainHopConnector({
           ]}
           onChange={(val) => onFamilyChange(val as ChainHopTransitFamily)}
         />
+        {isHAProxyEdge ? (
+          <span
+            className={`wg-infra-pill ${hop.transit_family === "ipv6" ? "is-info" : "is-accent"}`}
+            data-recommended-transit="ipv6"
+          >
+            {tL4("recommendedIpv6Pill")}
+          </span>
+        ) : null}
+        {isHAProxyEdge && hop.transit_family !== "ipv6" && !wg0Blocked ? (
+          <span className="wg-small wg-muted wg-puzzle-wg0-note">
+            {tL4("recommendedIpv6Hint")}
+          </span>
+        ) : null}
         {wg0Blocked ? (
           <span className="wg-small wg-muted wg-puzzle-wg0-note">
             {t("chains.wg0BlockedHint")}
@@ -603,15 +651,18 @@ function ChainPuzzleHopSelector({
   hop,
   nodes,
   gateways,
+  cores,
   onUpdateHop
 }: {
   idx: number;
   hop: ChainHopFormItem;
   nodes: NodeDTO[];
   gateways: GatewayDTO[];
+  cores?: CoreSpecDTO[];
   onUpdateHop: (idx: number, next: ChainHopFormItem) => void;
 }) {
   const { t } = useI18n();
+  const { lang } = useChainsL4I18n();
   if (hop.kind === "gateway") {
     return (
       <div className="wg-puzzle-tile-select">
@@ -647,7 +698,9 @@ function ChainPuzzleHopSelector({
           ...nodes.map((n) => ({
             value: String(n.id),
             label: n.name,
-            badge: n.enabled ? undefined : t("common.disabled")
+            badge: n.enabled
+              ? formatCoreTypeBadgeLabel(resolveNodeCoreType(n), lang, cores)
+              : t("common.disabled")
           }))
         ]}
         onChange={(val) =>
@@ -734,19 +787,60 @@ function HopTileRoleBadge({ idx, kind }: { idx: number; kind: ChainHopKind }) {
   );
 }
 
+function HopTileCoreBadge({
+  selectedNode,
+  cores,
+  isTerminatingAfterL4
+}: {
+  selectedNode?: NodeDTO;
+  cores?: CoreSpecDTO[];
+  isTerminatingAfterL4: boolean;
+}) {
+  const { lang, tL4 } = useChainsL4I18n();
+  if (!selectedNode) {
+    return null;
+  }
+  const coreType = resolveNodeCoreType(selectedNode);
+  const coreLabel = formatCoreTypeBadgeLabel(coreType, lang, cores);
+  const coreTone = getCoreBadgeToneClass(coreType);
+  return (
+    <>
+      <span
+        className={`wg-infra-pill ${coreTone} wg-puzzle-role-badge`}
+        data-core-badge={coreType}
+      >
+        {coreLabel}
+      </span>
+      {isTerminatingAfterL4 ? (
+        <span
+          className="wg-infra-pill is-accent wg-puzzle-role-badge"
+          data-terminating-hop="true"
+        >
+          {tL4("hopExitBadge")}
+        </span>
+      ) : null}
+    </>
+  );
+}
+
 function HopTileSubmeta({
   selectedNode,
-  selectedGw
+  selectedGw,
+  cores
 }: {
   selectedNode?: NodeDTO;
   selectedGw?: GatewayDTO;
+  cores?: CoreSpecDTO[];
 }) {
+  const { tL4 } = useChainsL4I18n();
   if (selectedNode) {
+    const isL4 = isL4PassthroughNode(selectedNode, cores);
     return (
       <div className="wg-infra-hop-submeta wg-mono">
         {selectedNode.public_ipv4 ? <span>v4: {selectedNode.public_ipv4}</span> : null}
+        {isL4 && selectedNode.public_ipv6 ? <span>v6: {selectedNode.public_ipv6}</span> : null}
         {selectedNode.wg_ip ? <span>wg0: {selectedNode.wg_ip}</span> : null}
-        <span>{selectedNode.client_transport ?? "xhttp"}</span>
+        <span>{isL4 ? tL4("l4TcpSubmeta") : (selectedNode.client_transport ?? "xhttp")}</span>
       </div>
     );
   }
@@ -765,27 +859,45 @@ function HopTileSubmeta({
 
 function HopTileWarnings({
   missingIp,
-  missingSenderIpv6
+  missingSenderIpv6,
+  l4Error
 }: {
   missingIp: string | null;
   missingSenderIpv6: string | null;
+  l4Error?: ChainL4ValidationError;
 }) {
   const { t } = useI18n();
-  if (!missingIp && !missingSenderIpv6) {
+  if (!missingIp && !missingSenderIpv6 && !l4Error) {
     return null;
   }
   return (
-    <div className="wg-banner wg-banner-warn wg-puzzle-tile-warn" role="status">
-      <AlertIcon size={13} />
-      <div className="wg-puzzle-tile-warn-lines">
-        {missingIp ? (
-          <span>{t("chains.missingTransitIpWarn", { field: missingIp })}</span>
-        ) : null}
-        {missingSenderIpv6 ? (
-          <span>{t("chains.missingSenderIpv6Warn", { node: missingSenderIpv6 })}</span>
-        ) : null}
-      </div>
-    </div>
+    <>
+      {l4Error ? (
+        <div
+          className="wg-banner wg-banner-error wg-puzzle-tile-warn"
+          role="alert"
+          data-hop-l4-error={l4Error.code}
+        >
+          <AlertIcon size={13} />
+          <div className="wg-puzzle-tile-warn-lines">
+            <span>{l4Error.tileMessage}</span>
+          </div>
+        </div>
+      ) : null}
+      {missingIp || missingSenderIpv6 ? (
+        <div className="wg-banner wg-banner-warn wg-puzzle-tile-warn" role="status">
+          <AlertIcon size={13} />
+          <div className="wg-puzzle-tile-warn-lines">
+            {missingIp ? (
+              <span>{t("chains.missingTransitIpWarn", { field: missingIp })}</span>
+            ) : null}
+            {missingSenderIpv6 ? (
+              <span>{t("chains.missingSenderIpv6Warn", { node: missingSenderIpv6 })}</span>
+            ) : null}
+          </div>
+        </div>
+      ) : null}
+    </>
   );
 }
 
@@ -794,6 +906,8 @@ function ChainPuzzleHopTile({
   hops,
   nodes,
   gateways,
+  cores,
+  l4Analysis,
   dropState,
   probeClass,
   onUpdateHop,
@@ -808,6 +922,8 @@ function ChainPuzzleHopTile({
   hops: ChainHopFormItem[];
   nodes: NodeDTO[];
   gateways: GatewayDTO[];
+  cores?: CoreSpecDTO[];
+  l4Analysis: ChainL4Analysis;
   dropState: "none" | "valid" | "invalid";
   probeClass: string;
   onUpdateHop: (idx: number, next: ChainHopFormItem) => void;
@@ -830,6 +946,10 @@ function ChainPuzzleHopTile({
       ? missingTransitIpField(selectedNode, hop.transit_family)
       : null;
   const missingSenderIpv6 = missingSenderIpv6NodeName(hops, idx, nodes);
+  const hopL4Error = l4Analysis.hopErrors[idx];
+  const isTerminatingAfterL4 =
+    l4Analysis.hasHAProxyHop && idx > 0 && idx === l4Analysis.terminatingHopIndex;
+  const coreType = selectedNode ? resolveNodeCoreType(selectedNode) : undefined;
 
   function handleReorderKeyDown(e: KeyboardEvent<HTMLElement>) {
     if ((e.key === "ArrowUp" || e.key === "ArrowLeft") && idx > 0) {
@@ -853,6 +973,7 @@ function ChainPuzzleHopTile({
       id={`wg-chain-hop-${idx}`}
       data-hop-index={idx}
       data-hop-kind={hop.kind}
+      data-core-type={coreType}
       draggable={totalHops > 1}
       className={`wg-puzzle-tile ${hop.kind === "gateway" ? "is-gateway" : "is-node"} ${dropClass} ${probeClass}`.trim()}
       onDragStart={(e) => onDragStartTile(e, idx)}
@@ -881,12 +1002,18 @@ function ChainPuzzleHopTile({
         </span>
 
         <HopTileRoleBadge idx={idx} kind={hop.kind} />
+        <HopTileCoreBadge
+          selectedNode={selectedNode}
+          cores={cores}
+          isTerminatingAfterL4={isTerminatingAfterL4}
+        />
 
         <ChainPuzzleHopSelector
           idx={idx}
           hop={hop}
           nodes={nodes}
           gateways={gateways}
+          cores={cores}
           onUpdateHop={onUpdateHop}
         />
 
@@ -898,8 +1025,12 @@ function ChainPuzzleHopTile({
         />
       </div>
 
-      <HopTileSubmeta selectedNode={selectedNode} selectedGw={selectedGw} />
-      <HopTileWarnings missingIp={missingIp} missingSenderIpv6={missingSenderIpv6} />
+      <HopTileSubmeta selectedNode={selectedNode} selectedGw={selectedGw} cores={cores} />
+      <HopTileWarnings
+        missingIp={missingIp}
+        missingSenderIpv6={missingSenderIpv6}
+        l4Error={hopL4Error}
+      />
     </div>
   );
 }
@@ -923,6 +1054,8 @@ function ChainPuzzleTrack({
   form,
   nodes,
   gateways,
+  cores,
+  l4Analysis,
   probing,
   probeResult,
   dropIndicator,
@@ -941,6 +1074,8 @@ function ChainPuzzleTrack({
   form: ChainFormState;
   nodes: NodeDTO[];
   gateways: GatewayDTO[];
+  cores?: CoreSpecDTO[];
+  l4Analysis: ChainL4Analysis;
   probing: boolean;
   probeResult?: ChainProbeResultDTO;
   dropIndicator: { idx: number; state: "valid" | "invalid" } | null;
@@ -985,6 +1120,7 @@ function ChainPuzzleTrack({
                 idx={idx}
                 hop={hop}
                 wg0Blocked={isWg0ForbiddenAt(form.hops, idx)}
+                isHAProxyEdge={isHAProxySourceHop(form.hops, idx, nodes, cores)}
                 probing={probing}
                 hopProbe={hopProbe}
                 onFamilyChange={(family) =>
@@ -996,6 +1132,8 @@ function ChainPuzzleTrack({
                 hops={form.hops}
                 nodes={nodes}
                 gateways={gateways}
+                cores={cores}
+                l4Analysis={l4Analysis}
                 dropState={dropIndicator?.idx === idx ? dropIndicator.state : "none"}
                 probeClass={resolveHopTileProbeClass(idx, probing, probeResult, hopProbe)}
                 onUpdateHop={onUpdateHop}
@@ -1055,6 +1193,9 @@ function ChainPuzzleTrack({
 
 function usePuzzleDragHandlers(
   form: ChainFormState,
+  nodes: NodeDTO[],
+  lang: ReturnType<typeof useChainsL4I18n>["lang"],
+  cores: CoreSpecDTO[] | undefined,
   applyMutation: (res: PuzzleMutationResult) => void
 ) {
   const activeDragRef = useRef<DragPayload | null>(null);
@@ -1087,10 +1228,12 @@ function usePuzzleDragHandlers(
       return;
     }
     if (payload.source === "palette") {
-      applyMutation(tryAddPaletteBlock(form, payload.kind, payload.id, targetIdx));
+      applyMutation(
+        tryAddPaletteBlock(form, payload.kind, payload.id, targetIdx, nodes, lang, cores)
+      );
       return;
     }
-    applyMutation(tryMoveHop(form, payload.index, targetIdx));
+    applyMutation(tryMoveHop(form, payload.index, targetIdx, nodes, lang, cores));
   }
 
   function handleTrackEndDrop(e: DragEvent<HTMLElement>) {
@@ -1101,16 +1244,24 @@ function usePuzzleDragHandlers(
       return;
     }
     if (payload.source === "palette") {
-      applyMutation(tryAddPaletteBlock(form, payload.kind, payload.id));
+      applyMutation(
+        tryAddPaletteBlock(form, payload.kind, payload.id, undefined, nodes, lang, cores)
+      );
       return;
     }
-    applyMutation(tryMoveHop(form, payload.index, form.hops.length - 1));
+    applyMutation(tryMoveHop(form, payload.index, form.hops.length - 1, nodes, lang, cores));
   }
 
   function handleDragOverTile(e: DragEvent<HTMLElement>, targetIdx: number) {
     e.preventDefault();
     setEndDropActive(false);
-    const invalid = isDropInvalidForIndex(activeDragRef.current, targetIdx, form.hops);
+    const invalid = isDropInvalidForIndex(
+      activeDragRef.current,
+      targetIdx,
+      form.hops,
+      nodes,
+      cores
+    );
     setDropIndicator({ idx: targetIdx, state: invalid ? "invalid" : "valid" });
   }
 
@@ -1137,6 +1288,7 @@ export function ChainPuzzleBuilder({
   form,
   nodes,
   gateways,
+  cores,
   probing = false,
   probeResult,
   topSlot,
@@ -1146,6 +1298,7 @@ export function ChainPuzzleBuilder({
   form: ChainFormState;
   nodes: NodeDTO[];
   gateways: GatewayDTO[];
+  cores?: CoreSpecDTO[];
   probing?: boolean;
   probeResult?: ChainProbeResultDTO;
   topSlot?: ReactNode;
@@ -1153,20 +1306,32 @@ export function ChainPuzzleBuilder({
   onChange: (next: ChainFormState) => void;
 }) {
   const { t } = useI18n();
+  const { lang, tL4 } = useChainsL4I18n();
   const toast = useToast();
 
+  const l4Analysis = useMemo(
+    () => analyzeChainL4Topology(form.hops, nodes, cores, lang),
+    [form.hops, nodes, cores, lang]
+  );
+
   function applyMutation(res: PuzzleMutationResult) {
-    if (!res.ok && res.errorKey) {
-      toast.warning(t(res.errorKey));
+    if (!res.ok) {
+      if (res.errorMessage) {
+        toast.warning(res.errorMessage);
+      } else if (res.errorKey) {
+        toast.warning(t(res.errorKey));
+      }
       return;
     }
     onChange(res.form);
-    if (res.noticeKey) {
+    if (res.noticeMessage) {
+      toast.info(res.noticeMessage);
+    } else if (res.noticeKey) {
       toast.info(t(res.noticeKey));
     }
   }
 
-  const drag = usePuzzleDragHandlers(form, applyMutation);
+  const drag = usePuzzleDragHandlers(form, nodes, lang, cores, applyMutation);
 
   return (
     <div className="wg-infra-builder-shell">
@@ -1174,7 +1339,10 @@ export function ChainPuzzleBuilder({
         form={form}
         nodes={nodes}
         gateways={gateways}
-        onClickBlock={(kind, id) => applyMutation(tryAddPaletteBlock(form, kind, id))}
+        cores={cores}
+        onClickBlock={(kind, id) =>
+          applyMutation(tryAddPaletteBlock(form, kind, id, undefined, nodes, lang, cores))
+        }
         onDragStartBlock={(e, kind, id) => drag.startDrag(e, { source: "palette", kind, id })}
         onDragEnd={drag.clearDrag}
       />
@@ -1199,7 +1367,7 @@ export function ChainPuzzleBuilder({
                 type="button"
                 className="wg-btn wg-btn-sm"
                 disabled={form.hops.length >= MAX_CHAIN_HOPS}
-                onClick={() => applyMutation(tryAddEmptyNodeHop(form))}
+                onClick={() => applyMutation(tryAddEmptyNodeHop(form, nodes, cores))}
               >
                 <PlusIcon size={14} />
                 {t("chains.addHop")}
@@ -1208,19 +1376,40 @@ export function ChainPuzzleBuilder({
             <PuzzleSummaryRibbon form={form} nodes={nodes} gateways={gateways} />
           </div>
 
+          {l4Analysis.hasHAProxyHop && l4Analysis.terminatingNode ? (
+            <div
+              className="wg-banner wg-banner-info"
+              role="note"
+              data-l4-passthrough-notice="true"
+            >
+              <span className="wg-banner-content">
+                <span>
+                  {tL4("l4PassthroughNotice", {
+                    exit: l4Analysis.terminatingNode.name,
+                    index: l4Analysis.terminatingHopIndex + 1
+                  })}
+                </span>
+              </span>
+            </div>
+          ) : null}
+
           <div className="wg-infra-canvas-surface">
             <ChainPuzzleTrack
               form={form}
               nodes={nodes}
               gateways={gateways}
+              cores={cores}
+              l4Analysis={l4Analysis}
               probing={probing}
               probeResult={probeResult}
               dropIndicator={drag.dropIndicator}
               endDropActive={drag.endDropActive}
               onUpdateHop={(targetIdx, nextHop) =>
-                applyMutation(tryUpdateHop(form, targetIdx, nextHop))
+                applyMutation(tryUpdateHop(form, targetIdx, nextHop, nodes, lang, cores))
               }
-              onMoveHop={(fromIdx, toIdx) => applyMutation(tryMoveHop(form, fromIdx, toIdx))}
+              onMoveHop={(fromIdx, toIdx) =>
+                applyMutation(tryMoveHop(form, fromIdx, toIdx, nodes, lang, cores))
+              }
               onRemoveHop={(targetIdx) => applyMutation(tryRemoveHop(form, targetIdx))}
               onDragStartTile={(e, dragIdx) =>
                 drag.startDrag(e, { source: "track", index: dragIdx })
