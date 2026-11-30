@@ -1829,6 +1829,12 @@ func checkNodeInboundsForSingleChain(
 			}
 			continue
 		}
+		if i == termIdx && termIdx > 0 {
+			if !hasL4ClientInboundForHop(activeInbounds, *node, c.EntryPort, h.TransitFamily) {
+				return false
+			}
+			continue
+		}
 		if i <= termIdx && !hasEntryInboundForPort(activeInbounds, c.EntryPort) {
 			return false
 		}
@@ -1865,6 +1871,37 @@ func effectiveHAProxyEntryPort(entryPort int, n store.Node) int {
 		}
 	}
 	return xray.DefaultPublicPort
+}
+
+func hasL4ClientInboundForHop(activeInbounds []string, node store.Node, entryPort int, family string) bool {
+	targetPort := entryPort
+	if targetPort <= 0 {
+		if node.ExitSNIMux {
+			if node.DirectPort > 0 {
+				targetPort = node.DirectPort
+			} else {
+				targetPort = xray.DefaultDirectPort
+			}
+		} else {
+			targetPort = xray.DefaultPublicPort
+		}
+	}
+	var prefix string
+	switch family {
+	case xray.TransitFamilyWG0:
+		prefix = "client-l4-wg"
+	case xray.TransitFamilyIPv6:
+		prefix = "client-l4-v6"
+	case "", xray.TransitFamilyIPv4:
+		prefix = "client-l4-v4"
+	default:
+		return false
+	}
+	expected := prefix
+	if targetPort != xray.DefaultPublicPort {
+		expected = fmt.Sprintf("%s-p%d", prefix, targetPort)
+	}
+	return slices.Contains(activeInbounds, expected)
 }
 
 func hasEntryInboundForPort(activeInbounds []string, entryPort int) bool {

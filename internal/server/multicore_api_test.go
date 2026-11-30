@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"strconv"
 	"testing"
@@ -325,4 +326,111 @@ func TestCoreSettingsGetUpdateAndValidation(t *testing.T) {
 	logs, err := env.st.ListAuditLogs(context.Background(), store.AuditLogFilter{Action: "settings.core.update"})
 	require.NoError(t, err)
 	require.Len(t, logs, 1)
+}
+
+func TestPatchNodeSNICollisionWithPeerChainReturns409(t *testing.T) {
+	env := newTestEnv(t)
+	sess := env.fastLogin(t)
+	ctx := context.Background()
+
+	kp1, err := xray.GenerateRealityKeypair()
+	require.NoError(t, err)
+	kp2, err := xray.GenerateRealityKeypair()
+	require.NoError(t, err)
+	encPriv1, err := env.box.EncryptString(kp1.PrivateKey)
+	require.NoError(t, err)
+	encPriv2, err := env.box.EncryptString(kp2.PrivateKey)
+	require.NoError(t, err)
+	pub1, sid1 := kp1.PublicKey, "aabbcc01"
+	pub2, sid2 := kp2.PublicKey, "aabbcc02"
+
+	haNode := &store.Node{
+		Name:           "ha-entry-sni",
+		AgentAddr:      "10.250.0.40:9223",
+		CoreType:       core.CoreTypeHAProxy,
+		CoreConfigJSON: `{"default_listen_port":443,"sni_routing_mode":"auto","send_proxy_v2":false}`,
+		ConfigMode:     core.ConfigModeManaged,
+		PublicIPv4:     "198.51.100.40",
+		Enabled:        true,
+	}
+	xr1 := &store.Node{
+		Name:                 "xr-peer-1",
+		AgentAddr:            "10.250.0.41:9223",
+		CoreType:             core.CoreTypeXray,
+		CoreConfigJSON:       "{}",
+		ConfigMode:           core.ConfigModeManaged,
+		PublicIPv4:           "198.51.100.41",
+		WGIP:                 "10.250.0.41",
+		RealityMode:          xray.RealityModeSelfSteal,
+		RealitySNI:           "one.example.com",
+		CoverTLSPort:         9443,
+		ClientTransport:      xray.ClientTransportXHTTP,
+		TransitTransport:     xray.TransitTransportXHTTP,
+		RealityPrivateKeyEnc: encPriv1,
+		RealityPublicKey:     pub1,
+		RealityShortID:       sid1,
+		Enabled:              true,
+	}
+	xr2 := &store.Node{
+		Name:                 "xr-peer-2",
+		AgentAddr:            "10.250.0.42:9223",
+		CoreType:             core.CoreTypeXray,
+		CoreConfigJSON:       "{}",
+		ConfigMode:           core.ConfigModeManaged,
+		PublicIPv4:           "198.51.100.42",
+		WGIP:                 "10.250.0.42",
+		RealityMode:          xray.RealityModeSelfSteal,
+		RealitySNI:           "two.example.com",
+		CoverTLSPort:         9443,
+		ClientTransport:      xray.ClientTransportXHTTP,
+		TransitTransport:     xray.TransitTransportXHTTP,
+		RealityPrivateKeyEnc: encPriv2,
+		RealityPublicKey:     pub2,
+		RealityShortID:       sid2,
+		Enabled:              true,
+	}
+	require.NoError(t, env.st.CreateNode(ctx, haNode))
+	require.NoError(t, env.st.CreateNode(ctx, xr1))
+	require.NoError(t, env.st.CreateNode(ctx, xr2))
+
+	require.NoError(t, env.st.CreateChain(ctx, &store.Chain{
+		Name:       "ha-chain-one",
+		EntryPort:  443,
+		EgressMode: xray.ChainModeDirect,
+		Enabled:    true,
+		Hops: []store.ChainHop{
+			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &haNode.ID, TransitFamily: xray.TransitFamilyIPv4},
+			{HopOrder: 1, Kind: store.ChainHopKindNode, NodeID: &xr1.ID, TransitFamily: xray.TransitFamilyWG0, TransitUUID: "11111111-1111-4111-8111-111111111111"},
+		},
+	}))
+	require.NoError(t, env.st.CreateChain(ctx, &store.Chain{
+		Name:       "ha-chain-two",
+		EntryPort:  443,
+		EgressMode: xray.ChainModeDirect,
+		Enabled:    true,
+		Hops: []store.ChainHop{
+			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &haNode.ID, TransitFamily: xray.TransitFamilyIPv4},
+			{HopOrder: 1, Kind: store.ChainHopKindNode, NodeID: &xr2.ID, TransitFamily: xray.TransitFamilyWG0, TransitUUID: "22222222-2222-4222-8222-222222222222"},
+		},
+	}))
+
+	// Legacy reality_sni collision with peer enabled chain C2 must return 409 Conflict.
+	rec := env.doReq(http.MethodPatch, fmt.Sprintf("/api/v1/nodes/%d", xr1.ID), map[string]any{
+		"reality_sni": "two.example.com",
+	}, sess)
+	require.Equal(t, http.StatusConflict, rec.Code, rec.Body.String())
+
+	// core_config.reality_sni collision with peer enabled chain C2 must also return 409 Conflict.
+	recCore := env.doReq(http.MethodPatch, fmt.Sprintf("/api/v1/nodes/%d", xr1.ID), map[string]any{
+		"core_config": map[string]any{
+			"reality_sni": "two.example.com",
+		},
+	}, sess)
+	require.Equal(t, http.StatusConflict, recCore.Code, recCore.Body.String())
+
+	// Distinct non-colliding SNI succeeds cleanly.
+	recOK := env.doReq(http.MethodPatch, fmt.Sprintf("/api/v1/nodes/%d", xr1.ID), map[string]any{
+		"reality_sni": "unique.example.com",
+	}, sess)
+	require.Equal(t, http.StatusOK, recOK.Code, recOK.Body.String())
 }

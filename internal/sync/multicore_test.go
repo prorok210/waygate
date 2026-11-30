@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"net/http"
 	"sync"
 	"testing"
@@ -169,7 +170,20 @@ func (f *fakeCoreAgentClient) ApplyCoreConfig(_ context.Context, req *proto.Appl
 	if f.coreType == core.CoreTypeHAProxy {
 		f.activeInbounds = []string{"ft_port_443"}
 	} else {
-		f.activeInbounds = []string{"client-v4", "client-p443-v4", "client"}
+		var parsed struct {
+			Inbounds []struct {
+				Tag string `json:"tag"`
+			} `json:"inbounds"`
+		}
+		tags := make([]string, 0)
+		if err := json.Unmarshal([]byte(req.Config), &parsed); err == nil {
+			for _, in := range parsed.Inbounds {
+				if in.Tag != "" {
+					tags = append(tags, in.Tag)
+				}
+			}
+		}
+		f.activeInbounds = tags
 	}
 	return &proto.ApplyCoreConfigResponse{
 		Applied:     true,
@@ -369,6 +383,8 @@ func TestMultiCoreHAProxyToXrayLifecycleAndMetrics(t *testing.T) {
 	xraySnap, err := syncer.FetchNodeSnapshot(ctx, metrics.NodeTarget{ID: exitNode.ID, Name: exitNode.Name, Enabled: true})
 	require.NoError(t, err)
 	assert.True(t, xraySnap.XrayUp)
+	assert.True(t, xraySnap.TransitOK)
+	assert.Contains(t, xrayAgent.activeInbounds, "client-l4-wg")
 	assert.Len(t, xraySnap.UserTraffic, 1)
 	assert.Len(t, xraySnap.UserOnlineIPs, 1)
 	assert.Equal(t, 1, xraySnap.ActiveUsers)

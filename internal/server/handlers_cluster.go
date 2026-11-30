@@ -826,17 +826,21 @@ func (s *Server) ensureNodeChainsCompatible(w http.ResponseWriter, r *http.Reque
 			}
 		}
 	}
-	if err := s.validateCandidateClusterGraph(r.Context(), node, chains); err != nil {
+	if err := s.validateCandidateClusterGraph(r.Context(), node); err != nil {
 		writeError(w, http.StatusConflict, "conflict", err.Error())
 		return false
 	}
 	return true
 }
 
-func (s *Server) validateCandidateClusterGraph(ctx context.Context, candidate *store.Node, enabledChains []store.Chain) error {
+func (s *Server) validateCandidateClusterGraph(ctx context.Context, candidate *store.Node) error {
 	allNodes, err := s.store.ListNodes(ctx, store.NodeFilter{})
 	if err != nil {
 		return fmt.Errorf("failed to load cluster nodes: %w", err)
+	}
+	allChains, err := s.store.ListChains(ctx)
+	if err != nil {
+		return fmt.Errorf("failed to load cluster chains: %w", err)
 	}
 	reg := s.coreRegistry
 	if reg == nil {
@@ -856,8 +860,8 @@ func (s *Server) validateCandidateClusterGraph(ctx context.Context, candidate *s
 		nodeConfigs = append(nodeConfigs, storeNodeToGraphConfig(*candidate))
 	}
 
-	chainConfigs := make([]xray.ChainConfig, 0, len(enabledChains))
-	for _, c := range enabledChains {
+	chainConfigs := make([]xray.ChainConfig, 0, len(allChains))
+	for _, c := range allChains {
 		var gwID int64
 		if c.GatewayID != nil {
 			gwID = *c.GatewayID
