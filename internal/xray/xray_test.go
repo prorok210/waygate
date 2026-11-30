@@ -402,98 +402,146 @@ func TestRoutingIPOnDemandBlocklistsAndOrdering(t *testing.T) {
 	}
 
 	state := sampleCluster(t)
-	for _, nodeName := range []string{"node-entry-2", "node-exit-1"} {
-		t.Run(nodeName, func(t *testing.T) {
-			raw, _, err := GenerateNodeConfig(state, nodeName)
-			require.NoErrorf(t, err, "GenerateNodeConfig(%q)", nodeName)
 
-			// Round-trip through JSON to verify exact serialized routing schema.
-			var parsed struct {
-				Routing RoutingConfig `json:"routing"`
+	// node-exit-1 has freedom egress (direct-1hop), so auto-mode uses IPOnDemand, sniffing.enabled=true,
+	// and places blockedPrivateDomains + blockedPrivateCIDRs + bittorrent before forwarding rules.
+	t.Run("node-exit-1", func(t *testing.T) {
+		raw, _, err := GenerateNodeConfig(state, "node-exit-1")
+		require.NoError(t, err, "GenerateNodeConfig(node-exit-1)")
+
+		// Round-trip through JSON to verify exact serialized routing schema.
+		var parsed struct {
+			Inbounds []InboundConfig `json:"inbounds"`
+			Routing  RoutingConfig   `json:"routing"`
+		}
+		require.NoError(t, json.Unmarshal(raw, &parsed), "unmarshal generated config for node-exit-1")
+		assert.Equal(t, "IPOnDemand", parsed.Routing.DomainStrategy)
+		for _, inb := range parsed.Inbounds {
+			if inb.Tag == "api" {
+				continue
 			}
-			require.NoErrorf(t, json.Unmarshal(raw, &parsed), "unmarshal generated config for %q", nodeName)
-			assert.Equal(t, "IPOnDemand", parsed.Routing.DomainStrategy)
+			require.NotNil(t, inb.Sniffing)
+			assert.True(t, inb.Sniffing.Enabled)
+			assert.Equal(t, []string{"http", "tls", "quic"}, inb.Sniffing.DestOverride)
+		}
 
-			rules := parsed.Routing.Rules
-			apiIdx := -1
-			domainBlockIdx := -1
-			ipBlockIdx := -1
-			btBlockIdx := -1
-			firstForwardIdx := -1
-			catchAllIdx := -1
+		rules := parsed.Routing.Rules
+		apiIdx := -1
+		domainBlockIdx := -1
+		ipBlockIdx := -1
+		btBlockIdx := -1
+		firstForwardIdx := -1
+		catchAllIdx := -1
 
-			for i, r := range rules {
-				switch {
-				case reflect.DeepEqual(r.InboundTag, []string{"api"}) && r.OutboundTag == "api":
-					if apiIdx == -1 {
-						apiIdx = i
-					}
-				case len(r.Domain) > 0 && r.OutboundTag == "block":
-					if domainBlockIdx == -1 {
-						domainBlockIdx = i
-					}
-				case len(r.IP) > 0 && r.OutboundTag == "block":
-					if ipBlockIdx == -1 {
-						ipBlockIdx = i
-					}
-				case reflect.DeepEqual(r.Protocol, []string{"bittorrent"}) && r.OutboundTag == "block":
-					if btBlockIdx == -1 {
-						btBlockIdx = i
-					}
-				case len(r.InboundTag) > 0:
-					if firstForwardIdx == -1 {
-						firstForwardIdx = i
-					}
-				case r.Network == "tcp,udp" && r.OutboundTag == "block":
-					catchAllIdx = i
+		for i, r := range rules {
+			switch {
+			case reflect.DeepEqual(r.InboundTag, []string{"api"}) && r.OutboundTag == "api":
+				if apiIdx == -1 {
+					apiIdx = i
+				}
+			case len(r.Domain) > 0 && r.OutboundTag == "block":
+				if domainBlockIdx == -1 {
+					domainBlockIdx = i
+				}
+			case len(r.IP) > 0 && r.OutboundTag == "block":
+				if ipBlockIdx == -1 {
+					ipBlockIdx = i
+				}
+			case reflect.DeepEqual(r.Protocol, []string{"bittorrent"}) && r.OutboundTag == "block":
+				if btBlockIdx == -1 {
+					btBlockIdx = i
+				}
+			case len(r.InboundTag) > 0:
+				if firstForwardIdx == -1 {
+					firstForwardIdx = i
+				}
+			case r.Network == "tcp,udp" && r.OutboundTag == "block":
+				catchAllIdx = i
+			}
+		}
+
+		require.Equal(t, 0, apiIdx, "api rule index")
+		require.GreaterOrEqual(t, domainBlockIdx, 0)
+		require.GreaterOrEqual(t, ipBlockIdx, 0)
+		require.GreaterOrEqual(t, btBlockIdx, 0)
+		require.GreaterOrEqual(t, firstForwardIdx, 0)
+		require.Equal(t, len(rules)-1, catchAllIdx)
+
+		assert.Less(t, apiIdx, domainBlockIdx)
+		assert.Less(t, domainBlockIdx, ipBlockIdx)
+		assert.Less(t, ipBlockIdx, firstForwardIdx)
+		assert.Less(t, btBlockIdx, firstForwardIdx)
+		assert.Less(t, firstForwardIdx, catchAllIdx)
+
+		assert.Equal(t, wantDomains, rules[domainBlockIdx].Domain)
+		assert.Equal(t, wantCIDRs, rules[ipBlockIdx].IP)
+
+		var prefixes []netip.Prefix
+		for _, cidr := range rules[ipBlockIdx].IP {
+			assert.Falsef(t, strings.HasPrefix(cidr, "geoip:"), "node-exit-1 IP block rule must not depend on geoip.dat (found %q)", cidr)
+			pfx, err := netip.ParsePrefix(cidr)
+			require.NoErrorf(t, err, "node-exit-1 invalid CIDR %q in IP block rule", cidr)
+			assert.Falsef(t, pfx.Addr().Is4In6() && pfx.Bits() > 32, "node-exit-1 CIDR %q is IPv4-mapped with prefix > 32 (rejected by Xray-core)", cidr)
+			prefixes = append(prefixes, pfx)
+		}
+
+		for _, rawIP := range mustBlockIPs {
+			addr := netip.MustParseAddr(rawIP).Unmap()
+			matched := false
+			for _, pfx := range prefixes {
+				if pfx.Contains(addr) {
+					matched = true
+					break
 				}
 			}
+			assert.Truef(t, matched, "node-exit-1 blocked CIDR list does not cover dangerous IP %s", rawIP)
+		}
 
-			require.Equal(t, 0, apiIdx, "api rule index")
-			require.GreaterOrEqual(t, domainBlockIdx, 0)
-			require.GreaterOrEqual(t, ipBlockIdx, 0)
-			require.GreaterOrEqual(t, btBlockIdx, 0)
-			require.GreaterOrEqual(t, firstForwardIdx, 0)
-			require.Equal(t, len(rules)-1, catchAllIdx)
-
-			assert.Less(t, apiIdx, domainBlockIdx)
-			assert.Less(t, domainBlockIdx, ipBlockIdx)
-			assert.Less(t, ipBlockIdx, firstForwardIdx)
-			assert.Less(t, btBlockIdx, firstForwardIdx)
-			assert.Less(t, firstForwardIdx, catchAllIdx)
-
-			assert.Equal(t, wantDomains, rules[domainBlockIdx].Domain)
-			assert.Equal(t, wantCIDRs, rules[ipBlockIdx].IP)
-
-			var prefixes []netip.Prefix
-			for _, cidr := range rules[ipBlockIdx].IP {
-				assert.Falsef(t, strings.HasPrefix(cidr, "geoip:"), "%s IP block rule must not depend on geoip.dat (found %q)", nodeName, cidr)
-				pfx, err := netip.ParsePrefix(cidr)
-				require.NoErrorf(t, err, "%s invalid CIDR %q in IP block rule", nodeName, cidr)
-				assert.Falsef(t, pfx.Addr().Is4In6() && pfx.Bits() > 32, "%s CIDR %q is IPv4-mapped with prefix > 32 (rejected by Xray-core)", nodeName, cidr)
-				prefixes = append(prefixes, pfx)
+		for _, rawIP := range mustAllowPublicIPs {
+			addr := netip.MustParseAddr(rawIP).Unmap()
+			for _, pfx := range prefixes {
+				assert.Falsef(t, pfx.Contains(addr), "node-exit-1 blocked CIDR %s unexpectedly blocks public test IP %s", pfx, rawIP)
 			}
+		}
+	})
 
-			for _, rawIP := range mustBlockIPs {
-				addr := netip.MustParseAddr(rawIP).Unmap()
-				matched := false
-				for _, pfx := range prefixes {
-					if pfx.Contains(addr) {
-						matched = true
-						break
-					}
-				}
-				assert.Truef(t, matched, "%s blocked CIDR list does not cover dangerous IP %s", nodeName, rawIP)
-			}
+	// node-entry-2 is a pure relay (no freedom egress outbound in any enabled chain),
+	// so auto-mode sets domainStrategy="AsIs", sniffing.enabled=false, and omits IP-based blockedPrivateCIDRs.
+	t.Run("node-entry-2", func(t *testing.T) {
+		raw, _, err := GenerateNodeConfig(state, "node-entry-2")
+		require.NoError(t, err, "GenerateNodeConfig(node-entry-2)")
 
-			for _, rawIP := range mustAllowPublicIPs {
-				addr := netip.MustParseAddr(rawIP).Unmap()
-				for _, pfx := range prefixes {
-					assert.Falsef(t, pfx.Contains(addr), "%s blocked CIDR %s unexpectedly blocks public test IP %s", nodeName, pfx, rawIP)
-				}
+		var parsed struct {
+			Inbounds []InboundConfig `json:"inbounds"`
+			Routing  RoutingConfig   `json:"routing"`
+		}
+		require.NoError(t, json.Unmarshal(raw, &parsed), "unmarshal generated config for node-entry-2")
+		assert.Equal(t, "AsIs", parsed.Routing.DomainStrategy)
+		for _, inb := range parsed.Inbounds {
+			if inb.Tag == "api" {
+				continue
 			}
-		})
-	}
+			require.NotNil(t, inb.Sniffing)
+			assert.False(t, inb.Sniffing.Enabled)
+			assert.Equal(t, []string{"http", "tls", "quic"}, inb.Sniffing.DestOverride)
+		}
+
+		rules := parsed.Routing.Rules
+		require.Len(t, rules, 5) // api + domainBlock + bittorrentBlock + client->hop + catchAll
+		assert.Equal(t, []string{"api"}, rules[0].InboundTag)
+		assert.Equal(t, "api", rules[0].OutboundTag)
+		assert.Equal(t, wantDomains, rules[1].Domain)
+		assert.Equal(t, "block", rules[1].OutboundTag)
+		assert.Equal(t, []string{"bittorrent"}, rules[2].Protocol)
+		assert.Equal(t, "block", rules[2].OutboundTag)
+		assert.Equal(t, []string{"client-p4443"}, rules[3].InboundTag)
+		assert.Equal(t, "hop-c2-h1", rules[3].OutboundTag)
+		assert.Equal(t, "tcp,udp", rules[4].Network)
+		assert.Equal(t, "block", rules[4].OutboundTag)
+		for _, r := range rules {
+			assert.Empty(t, r.IP, "pure relay auto-mode must omit IP-based blockedPrivateCIDRs")
+		}
+	})
 
 	// Verify returned rules carry defensive slice copies and cannot mutate package defaults.
 	cfg1, err := BuildNodeConfig(state, "node-exit-1")
@@ -826,5 +874,349 @@ func TestClientTransportVisionAndXHTTP(t *testing.T) {
 	for _, bad := range []string{"198.51.100.10", "2001:db8::1", "https://node.example.com", "node.example.com:443", "localhost", "bad domain.example.com", "\r\nnode.example.com", "node.example.com\t"} {
 		_, err := ValidatePublicDomain(bad)
 		require.Errorf(t, err, "ValidatePublicDomain(%q)", bad)
+	}
+}
+
+func TestFingerprintAndSpiderXDefaultsAndOverrides(t *testing.T) {
+	assert.Equal(t, "firefox", DefaultFingerprint)
+	assert.Equal(t, "/", DefaultSpiderX)
+
+	// 1. Default fingerprint ("firefox") and spiderX ("/") in hop outbounds and subscription endpoints.
+	state := sampleCluster(t)
+	entryCfg, err := BuildNodeConfig(state, "node-entry-2")
+	require.NoError(t, err)
+	hopOut := outboundJSONMap(t, entryCfg)["hop-c2-h1"]
+	require.NotNil(t, hopOut)
+	rs := requireMap(t, requireMap(t, hopOut["streamSettings"])["realitySettings"])
+	assert.Equal(t, "firefox", rs["fingerprint"])
+	assert.Equal(t, "/", rs["spiderX"])
+
+	eps := BuildSubscriptionEndpointsFromChains(state.Nodes, state.Chains, state.Bindings[:2], SubscriptionOptions{})
+	require.Len(t, eps, 2)
+	for _, ep := range eps {
+		assert.Equal(t, "firefox", ep.Fingerprint)
+		assert.Equal(t, "/", ep.SpiderX)
+	}
+
+	// 2. Explicit ClusterState and SubscriptionOptions override defaults (preserving explicit "chrome").
+	clusterChrome := sampleCluster(t)
+	clusterChrome.Fingerprint = "chrome"
+	clusterChrome.SpiderX = "/cluster-spx"
+	chromeCfg, err := BuildNodeConfig(clusterChrome, "node-entry-2")
+	require.NoError(t, err)
+	chromeRS := requireMap(t, requireMap(t, outboundJSONMap(t, chromeCfg)["hop-c2-h1"]["streamSettings"])["realitySettings"])
+	assert.Equal(t, "chrome", chromeRS["fingerprint"])
+	assert.Equal(t, "/cluster-spx", chromeRS["spiderX"])
+
+	chromeEps := BuildSubscriptionEndpointsFromChains(state.Nodes, state.Chains, state.Bindings[:2], SubscriptionOptions{
+		Fingerprint: "chrome",
+		SpiderX:     "/sub-spx",
+	})
+	require.Len(t, chromeEps, 2)
+	for _, ep := range chromeEps {
+		assert.Equal(t, "chrome", ep.Fingerprint)
+		assert.Equal(t, "/sub-spx", ep.SpiderX)
+	}
+
+	// 3. NodeConfig Fingerprint and SpiderX take precedence over ClusterState and SubscriptionOptions.
+	nodeOverride := sampleCluster(t)
+	nodeOverride.Fingerprint = "chrome"
+	nodeOverride.SpiderX = "/cluster-spx"
+	nodeOverride.Nodes[1].Fingerprint = "Safari"
+	nodeOverride.Nodes[1].SpiderX = "/entry-spx"
+
+	overrideCfg, err := BuildNodeConfig(nodeOverride, "node-entry-2")
+	require.NoError(t, err)
+	overrideRS := requireMap(t, requireMap(t, outboundJSONMap(t, overrideCfg)["hop-c2-h1"]["streamSettings"])["realitySettings"])
+	assert.Equal(t, "safari", overrideRS["fingerprint"])
+	assert.Equal(t, "/entry-spx", overrideRS["spiderX"])
+
+	overrideEps := BuildSubscriptionEndpointsFromChains(nodeOverride.Nodes, nodeOverride.Chains, nodeOverride.Bindings[:2], SubscriptionOptions{
+		Fingerprint: "chrome",
+		SpiderX:     "/sub-spx",
+	})
+	require.Len(t, overrideEps, 2)
+	assert.Equal(t, "chrome", overrideEps[0].Fingerprint, "node-exit-1 inherits SubscriptionOptions")
+	assert.Equal(t, "/sub-spx", overrideEps[0].SpiderX)
+	assert.Equal(t, "safari", overrideEps[1].Fingerprint, "node-entry-2 uses NodeConfig override")
+	assert.Equal(t, "/entry-spx", overrideEps[1].SpiderX)
+
+	// 4. Fail-closed validation rejects invalid Fingerprint and SpiderX.
+	for _, badFP := range []string{"bad fp", "chrome\n", strings.Repeat("a", 33), "fp/slash"} {
+		bad := sampleCluster(t)
+		bad.Nodes[1].Fingerprint = badFP
+		_, err := BuildNodeConfig(bad, "node-entry-2")
+		require.Errorf(t, err, "BuildNodeConfig invalid node fingerprint %q", badFP)
+
+		badCluster := sampleCluster(t)
+		badCluster.Fingerprint = badFP
+		_, err = BuildNodeConfig(badCluster, "node-entry-2")
+		require.Errorf(t, err, "BuildNodeConfig invalid cluster fingerprint %q", badFP)
+
+		assert.Empty(t, BuildSubscriptionEndpointsFromChains(state.Nodes, state.Chains, state.Bindings[:2], SubscriptionOptions{Fingerprint: badFP}))
+	}
+	for _, badSpx := range []string{"no-leading-slash", " /space", "/tab\t", "/ctrl\n"} {
+		bad := sampleCluster(t)
+		bad.Nodes[1].SpiderX = badSpx
+		_, err := BuildNodeConfig(bad, "node-entry-2")
+		require.Errorf(t, err, "BuildNodeConfig invalid node spiderX %q", badSpx)
+
+		badCluster := sampleCluster(t)
+		badCluster.SpiderX = badSpx
+		_, err = BuildNodeConfig(badCluster, "node-entry-2")
+		require.Errorf(t, err, "BuildNodeConfig invalid cluster spiderX %q", badSpx)
+
+		assert.Empty(t, BuildSubscriptionEndpointsFromChains(state.Nodes, state.Chains, state.Bindings[:2], SubscriptionOptions{SpiderX: badSpx}))
+	}
+}
+
+func TestRelayVsExitRoutingAndSniffingConfig(t *testing.T) {
+	// 1. Disabled direct chain must NOT turn a pure relay node into an egress node.
+	state := sampleCluster(t)
+	state.Chains = append(state.Chains, ChainConfig{
+		ID:         3,
+		Name:       "disabled-direct-on-entry",
+		EgressMode: ChainModeDirect,
+		Enabled:    false,
+		Hops:       []ChainHopConfig{{HopOrder: 0, NodeID: state.Nodes[1].ID}},
+	})
+	relayCfg, err := BuildNodeConfig(state, "node-entry-2")
+	require.NoError(t, err)
+	assert.Equal(t, "AsIs", relayCfg.Routing.DomainStrategy)
+	for _, inb := range relayCfg.Inbounds {
+		if inb.Tag != "api" {
+			require.NotNil(t, inb.Sniffing)
+			assert.False(t, inb.Sniffing.Enabled)
+		}
+	}
+	for _, r := range relayCfg.Routing.Rules {
+		assert.Empty(t, r.IP)
+	}
+
+	// 2. Mixed node (entry/relay on chain 2 + freedom egress on enabled chain 3) is treated as egress.
+	state.Chains[2].Enabled = true
+	state.Chains[2].EntryPort = 4444
+	mixedCfg, err := BuildNodeConfig(state, "node-entry-2")
+	require.NoError(t, err)
+	assert.Equal(t, "IPOnDemand", mixedCfg.Routing.DomainStrategy)
+	for _, inb := range mixedCfg.Inbounds {
+		if inb.Tag != "api" {
+			require.NotNil(t, inb.Sniffing)
+			assert.True(t, inb.Sniffing.Enabled)
+		}
+	}
+	hasIPRule := false
+	for _, r := range mixedCfg.Routing.Rules {
+		if len(r.IP) > 0 && r.OutboundTag == "block" {
+			hasIPRule = true
+		}
+	}
+	assert.True(t, hasIPRule, "mixed node with freedom egress must include blockedPrivateCIDRs")
+
+	// 3. Explicit NodeConfig overrides on pure relay node.
+	overrideRelay := sampleCluster(t)
+	overrideRelay.Nodes[1].DomainStrategy = DomainStrategyIPIfNonMatch
+	overrideRelay.Nodes[1].SniffingMode = SniffingModeOn
+	overrideRelay.Nodes[1].SniffingDestOverride = []string{"http", "tls", "fakedns", "http"}
+	overrideRelay.Nodes[1].SniffingRouteOnly = true
+	overrideRelay.Nodes[1].BlockPrivateIPs = BlockPrivateIPsTrue
+
+	ovrRelayCfg, err := BuildNodeConfig(overrideRelay, "node-entry-2")
+	require.NoError(t, err)
+	assert.Equal(t, "IPIfNonMatch", ovrRelayCfg.Routing.DomainStrategy)
+	clientInb := inboundMap(ovrRelayCfg)["client-p4443"]
+	require.NotNil(t, clientInb.Sniffing)
+	assert.True(t, clientInb.Sniffing.Enabled)
+	assert.Equal(t, []string{"http", "tls", "fakedns"}, clientInb.Sniffing.DestOverride)
+	assert.True(t, clientInb.Sniffing.RouteOnly)
+	require.Len(t, ovrRelayCfg.Routing.Rules, 6)
+	assert.Equal(t, blockedPrivateCIDRs, ovrRelayCfg.Routing.Rules[2].IP)
+	assert.Equal(t, "hop-c2-h1", ovrRelayCfg.Routing.Rules[4].OutboundTag)
+
+	// 4. Explicit NodeConfig overrides on exit node (disable sniffing, private-IP block, and set AsIs).
+	overrideExit := sampleCluster(t)
+	overrideExit.Nodes[0].DomainStrategy = DomainStrategyAsIs
+	overrideExit.Nodes[0].SniffingMode = SniffingModeFalse
+	overrideExit.Nodes[0].BlockPrivateIPs = BlockPrivateIPsOff
+
+	ovrExitCfg, err := BuildNodeConfig(overrideExit, "node-exit-1")
+	require.NoError(t, err)
+	assert.Equal(t, "AsIs", ovrExitCfg.Routing.DomainStrategy)
+	for _, inb := range ovrExitCfg.Inbounds {
+		if inb.Tag != "api" {
+			require.NotNil(t, inb.Sniffing)
+			assert.False(t, inb.Sniffing.Enabled)
+		}
+	}
+	for _, r := range ovrExitCfg.Routing.Rules {
+		assert.Empty(t, r.IP)
+	}
+
+	// 5. Fail-closed validation on invalid DomainStrategy, SniffingMode, SniffingDestOverride, BlockPrivateIPs.
+	badCases := []struct {
+		name   string
+		mutate func(*NodeConfig)
+	}{
+		{"invalid_domain_strategy", func(n *NodeConfig) { n.DomainStrategy = "UseIP" }},
+		{"invalid_sniffing_mode", func(n *NodeConfig) { n.SniffingMode = "enabled" }},
+		{"invalid_dest_override", func(n *NodeConfig) { n.SniffingDestOverride = []string{"http", "dns"} }},
+		{"invalid_block_private_ips", func(n *NodeConfig) { n.BlockPrivateIPs = "yes" }},
+	}
+	for _, tc := range badCases {
+		t.Run(tc.name, func(t *testing.T) {
+			bad := sampleCluster(t)
+			tc.mutate(&bad.Nodes[0])
+			_, err := BuildNodeConfig(bad, "node-exit-1")
+			require.Error(t, err)
+		})
+	}
+}
+
+func TestXHTTPTransitXMuxAndTCPKeepAlive(t *testing.T) {
+	intPtr := func(v int) *int { return &v }
+
+	// 1. Default XHTTP transit sets xmux.hKeepAlivePeriod=30 and sockopt.tcpKeepAliveInterval=30
+	//    on relay->exit outbounds and transit inbounds, without altering client-facing inbounds.
+	state := sampleCluster(t)
+	entryCfg, err := BuildNodeConfig(state, "node-entry-2")
+	require.NoError(t, err)
+	entryClient := inboundMap(entryCfg)["client-p4443"]
+	assert.Nil(t, entryClient.StreamSettings.XHTTPSettings.XMux, "client inbound must not emit transit xmux")
+	assert.Nil(t, entryClient.StreamSettings.Sockopt, "client inbound must not emit transit tcpKeepAliveInterval")
+
+	hopOut := outboundJSONMap(t, entryCfg)["hop-c2-h1"]
+	hopSS := requireMap(t, hopOut["streamSettings"])
+	hopXHTTP := requireMap(t, hopSS["xhttpSettings"])
+	hopXMux := requireMap(t, hopXHTTP["xmux"])
+	assert.InDelta(t, float64(30), hopXMux["hKeepAlivePeriod"], 0)
+	hopSockopt := requireMap(t, hopSS["sockopt"])
+	assert.InDelta(t, float64(30), hopSockopt["tcpKeepAliveInterval"], 0)
+
+	exitCfg, err := BuildNodeConfig(state, "node-exit-1")
+	require.NoError(t, err)
+	exitTransit := inboundMap(exitCfg)["transit-v4"]
+	require.NotNil(t, exitTransit.StreamSettings.XHTTPSettings.XMux)
+	assert.Equal(t, int64(30), exitTransit.StreamSettings.XHTTPSettings.XMux.HKeepAlivePeriod)
+	require.NotNil(t, exitTransit.StreamSettings.Sockopt)
+	assert.Equal(t, 30, exitTransit.StreamSettings.Sockopt.TCPKeepAliveInterval)
+
+	// 2. wg0 XHTTP transit inbound & outbound also get default xmux.hKeepAlivePeriod=30 and tcpKeepAliveInterval=30.
+	wgEntry := makeUniversalNode(t, 1, "wg-entry", "192.0.2.10", "")
+	wgEntry.WGIP = "10.250.0.1"
+	wgExit := makeUniversalNode(t, 2, "wg-exit", "198.51.100.20", "")
+	wgExit.WGIP = "10.250.0.2"
+	wgState := ClusterState{
+		Nodes: []NodeConfig{wgEntry, wgExit},
+		Chains: []ChainConfig{
+			{
+				ID: 1, Name: "wg-chain", EgressMode: ChainModeDirect, Enabled: true,
+				Hops: []ChainHopConfig{
+					{HopOrder: 0, NodeID: 1},
+					{HopOrder: 1, NodeID: 2, TransitFamily: TransitFamilyWG0, TransitUUID: genUUID(t)},
+				},
+			},
+		},
+	}
+	wgEntryCfg, err := BuildNodeConfig(wgState, "wg-entry")
+	require.NoError(t, err)
+	wgHopSS := requireMap(t, outboundJSONMap(t, wgEntryCfg)["hop-c1-h1"]["streamSettings"])
+	assert.InDelta(t, float64(30), requireMap(t, requireMap(t, wgHopSS["xhttpSettings"])["xmux"])["hKeepAlivePeriod"], 0)
+	assert.InDelta(t, float64(30), requireMap(t, wgHopSS["sockopt"])["tcpKeepAliveInterval"], 0)
+
+	wgExitCfg, err := BuildNodeConfig(wgState, "wg-exit")
+	require.NoError(t, err)
+	wgTransit := inboundMap(wgExitCfg)["transit-wg"]
+	require.NotNil(t, wgTransit.StreamSettings.XHTTPSettings.XMux)
+	assert.Equal(t, int64(30), wgTransit.StreamSettings.XHTTPSettings.XMux.HKeepAlivePeriod)
+	require.NotNil(t, wgTransit.StreamSettings.Sockopt)
+	assert.Equal(t, 30, wgTransit.StreamSettings.Sockopt.TCPKeepAliveInterval)
+
+	// 3. DialerProxy + XHTTP transit preserves both dialerProxy and tcpKeepAliveInterval.
+	gwState := ClusterState{
+		Nodes: []NodeConfig{wgEntry, wgExit},
+		Chains: []ChainConfig{
+			{
+				ID: 1, Name: "gw-xhttp-chain", EgressMode: ChainModeDirect, Enabled: true,
+				Hops: []ChainHopConfig{
+					{HopOrder: 0, Kind: ChainHopKindNode, NodeID: 1},
+					{HopOrder: 1, Kind: ChainHopKindGateway, GatewayID: 10, GatewayOutbound: json.RawMessage(`{"protocol":"socks","settings":{"servers":[{"address":"203.0.113.50","port":1080}]}}`)},
+					{HopOrder: 2, Kind: ChainHopKindNode, NodeID: 2, TransitFamily: TransitFamilyIPv4, TransitUUID: genUUID(t)},
+				},
+			},
+		},
+	}
+	gwCfg, err := BuildNodeConfig(gwState, "wg-entry")
+	require.NoError(t, err)
+	gwHopSockopt := requireMap(t, requireMap(t, outboundJSONMap(t, gwCfg)["hop-c1-h2"]["streamSettings"])["sockopt"])
+	assert.Equal(t, "gw-c1-h1", gwHopSockopt["dialerProxy"])
+	assert.InDelta(t, float64(30), gwHopSockopt["tcpKeepAliveInterval"], 0)
+
+	// 4. Configurable ClusterState and NodeConfig overrides + explicit disable (&XHTTPXMuxSettings{}, ptrInt(0)).
+	customState := sampleCluster(t)
+	customState.TransitXHTTPXMux = &XHTTPXMuxSettings{MaxConcurrency: "16-32", HKeepAlivePeriod: 45}
+	customState.TransitTCPKeepAliveInterval = intPtr(45)
+	customState.Nodes[0].TransitXHTTPXMux = &XHTTPXMuxSettings{
+		MaxConcurrency:   "8-16",
+		HMaxReusableSecs: "1800-3000",
+		HKeepAlivePeriod: 60,
+	}
+	customState.Nodes[0].TransitTCPKeepAliveInterval = intPtr(60)
+
+	customEntryCfg, err := BuildNodeConfig(customState, "node-entry-2")
+	require.NoError(t, err)
+	customHopSS := requireMap(t, outboundJSONMap(t, customEntryCfg)["hop-c2-h1"]["streamSettings"])
+	customHopXMux := requireMap(t, requireMap(t, customHopSS["xhttpSettings"])["xmux"])
+	assert.Equal(t, "16-32", customHopXMux["maxConcurrency"])
+	assert.InDelta(t, float64(45), customHopXMux["hKeepAlivePeriod"], 0)
+	assert.InDelta(t, float64(45), requireMap(t, customHopSS["sockopt"])["tcpKeepAliveInterval"], 0)
+
+	customExitCfg, err := BuildNodeConfig(customState, "node-exit-1")
+	require.NoError(t, err)
+	customTransit := inboundMap(customExitCfg)["transit-v4"]
+	require.NotNil(t, customTransit.StreamSettings.XHTTPSettings.XMux)
+	assert.Equal(t, "8-16", customTransit.StreamSettings.XHTTPSettings.XMux.MaxConcurrency)
+	assert.Equal(t, "1800-3000", customTransit.StreamSettings.XHTTPSettings.XMux.HMaxReusableSecs)
+	assert.Equal(t, int64(60), customTransit.StreamSettings.XHTTPSettings.XMux.HKeepAlivePeriod)
+	require.NotNil(t, customTransit.StreamSettings.Sockopt)
+	assert.Equal(t, 60, customTransit.StreamSettings.Sockopt.TCPKeepAliveInterval)
+
+	// Explicit disable omits xmux and tcpKeepAliveInterval.
+	disabledState := sampleCluster(t)
+	disabledState.Nodes[1].TransitXHTTPXMux = &XHTTPXMuxSettings{}
+	disabledState.Nodes[1].TransitTCPKeepAliveInterval = intPtr(0)
+	disabledState.Nodes[0].TransitXHTTPXMux = &XHTTPXMuxSettings{}
+	disabledState.Nodes[0].TransitTCPKeepAliveInterval = intPtr(0)
+
+	disEntryCfg, err := BuildNodeConfig(disabledState, "node-entry-2")
+	require.NoError(t, err)
+	disHopSS := requireMap(t, outboundJSONMap(t, disEntryCfg)["hop-c2-h1"]["streamSettings"])
+	assert.NotContains(t, requireMap(t, disHopSS["xhttpSettings"]), "xmux")
+	assert.NotContains(t, disHopSS, "sockopt")
+
+	disExitCfg, err := BuildNodeConfig(disabledState, "node-exit-1")
+	require.NoError(t, err)
+	disTransit := inboundMap(disExitCfg)["transit-v4"]
+	assert.Nil(t, disTransit.StreamSettings.XHTTPSettings.XMux)
+	assert.Nil(t, disTransit.StreamSettings.Sockopt)
+
+	// 5. Fail-closed validation rejects invalid xmux and tcpKeepAliveInterval.
+	invalidXMuxCases := []*XHTTPXMuxSettings{
+		{HKeepAlivePeriod: -1},
+		{HKeepAlivePeriod: 86401},
+		{MaxConcurrency: "32-16"},
+		{MaxConnections: "abc"},
+		{CMaxReuseTimes: "-5"},
+	}
+	for i, xm := range invalidXMuxCases {
+		bad := sampleCluster(t)
+		bad.Nodes[0].TransitXHTTPXMux = xm
+		_, err := BuildNodeConfig(bad, "node-exit-1")
+		require.Errorf(t, err, "invalid xmux case %d", i)
+	}
+	for _, badKA := range []int{-1, 86401} {
+		bad := sampleCluster(t)
+		bad.Nodes[0].TransitTCPKeepAliveInterval = intPtr(badKA)
+		_, err := BuildNodeConfig(bad, "node-exit-1")
+		require.Errorf(t, err, "invalid keepalive %d", badKA)
 	}
 }

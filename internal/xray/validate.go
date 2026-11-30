@@ -429,6 +429,167 @@ func NormalizeTransitTransport(transport string) (string, error) {
 	}
 }
 
+// NormalizeFingerprint validates an optional uTLS fingerprint identifier fail-closed.
+// Empty string returns "" (callers fall back to cluster/DefaultFingerprint).
+func NormalizeFingerprint(fp string) (string, error) {
+	if fp == "" {
+		return "", nil
+	}
+	if len(fp) > 32 {
+		return "", fmt.Errorf("xray: fingerprint %q exceeds 32 characters", fp)
+	}
+	for i := 0; i < len(fp); i++ {
+		c := fp[i]
+		isValid := (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '-' || c == '.'
+		if !isValid {
+			return "", fmt.Errorf("xray: invalid fingerprint %q", fp)
+		}
+	}
+	return strings.ToLower(fp), nil
+}
+
+// NormalizeSpiderX validates an optional REALITY spiderX path fail-closed.
+// Empty string returns "" (callers fall back to cluster/DefaultSpiderX).
+func NormalizeSpiderX(spx string) (string, error) {
+	if spx == "" {
+		return "", nil
+	}
+	if len(spx) > 512 || containsAnyControl(spx) || strings.ContainsAny(spx, " \t") || !strings.HasPrefix(spx, "/") {
+		return "", fmt.Errorf("xray: invalid spiderX %q (must start with '/' without whitespace or control characters)", spx)
+	}
+	return spx, nil
+}
+
+// NormalizeDomainStrategy validates and normalizes a node's routing.domainStrategy setting.
+// Empty string and "auto" both normalize to "auto".
+func NormalizeDomainStrategy(ds string) (string, error) {
+	switch ds {
+	case "", DomainStrategyAuto:
+		return DomainStrategyAuto, nil
+	case DomainStrategyAsIs, DomainStrategyIPIfNonMatch, DomainStrategyIPOnDemand:
+		return ds, nil
+	default:
+		return "", fmt.Errorf("xray: unsupported domain_strategy %q (allowed: auto, AsIs, IPIfNonMatch, IPOnDemand)", ds)
+	}
+}
+
+func normalizeToggleMode(val, fieldName string) (string, error) {
+	switch val {
+	case "", SniffingModeAuto:
+		return SniffingModeAuto, nil
+	case SniffingModeOn, SniffingModeTrue:
+		return SniffingModeOn, nil
+	case SniffingModeOff, SniffingModeFalse:
+		return SniffingModeOff, nil
+	default:
+		return "", fmt.Errorf("xray: unsupported %s %q (allowed: auto, on, true, off, false)", fieldName, val)
+	}
+}
+
+// NormalizeSniffingMode validates and normalizes a node's sniffing mode ("auto", "on"/"true", "off"/"false").
+func NormalizeSniffingMode(mode string) (string, error) {
+	return normalizeToggleMode(mode, "sniffing_mode")
+}
+
+// NormalizeBlockPrivateIPs validates and normalizes a node's private-IP blocking mode ("auto", "on"/"true", "off"/"false").
+func NormalizeBlockPrivateIPs(mode string) (string, error) {
+	return normalizeToggleMode(mode, "block_private_ips")
+}
+
+// NormalizeSniffingDestOverride validates an optional sniffing destOverride protocol list fail-closed.
+func NormalizeSniffingDestOverride(vals []string) ([]string, error) {
+	if len(vals) == 0 {
+		return nil, nil
+	}
+	seen := make(map[string]struct{}, len(vals))
+	out := make([]string, 0, len(vals))
+	for _, v := range vals {
+		switch v {
+		case "http", "tls", "quic", "fakedns", "fakedns+others":
+			if _, dup := seen[v]; !dup {
+				seen[v] = struct{}{}
+				out = append(out, v)
+			}
+		default:
+			return nil, fmt.Errorf("xray: unsupported sniffing destOverride %q", v)
+		}
+	}
+	return out, nil
+}
+
+const (
+	maxTransitXMuxHKeepAliveSec int64 = 86_400
+	maxTransitTCPKeepAliveSec   int   = 86_400
+	maxTransitXMuxRangeVal      int64 = 1_000_000
+)
+
+// NormalizeXHTTPXMux validates an optional XHTTP xmux configuration fail-closed.
+// Returns nil when xm is nil; returns a non-nil empty struct when xm is non-nil with all zero fields
+// so callers can distinguish "unset (use default)" from "explicitly disabled".
+func NormalizeXHTTPXMux(xm *XHTTPXMuxSettings) (*XHTTPXMuxSettings, error) {
+	if xm == nil {
+		return nil, nil
+	}
+	cp := *xm
+	for _, f := range []struct {
+		name string
+		val  string
+	}{
+		{"xmux.maxConcurrency", cp.MaxConcurrency},
+		{"xmux.maxConnections", cp.MaxConnections},
+		{"xmux.cMaxReuseTimes", cp.CMaxReuseTimes},
+		{"xmux.hMaxRequestTimes", cp.HMaxRequestTimes},
+		{"xmux.hMaxReusableSecs", cp.HMaxReusableSecs},
+	} {
+		if err := validateXMuxRangeValue(f.name, f.val); err != nil {
+			return nil, err
+		}
+	}
+	if cp.HKeepAlivePeriod < 0 || cp.HKeepAlivePeriod > maxTransitXMuxHKeepAliveSec {
+		return nil, fmt.Errorf("xray: invalid xmux.hKeepAlivePeriod %d (must be 0..%d)", cp.HKeepAlivePeriod, maxTransitXMuxHKeepAliveSec)
+	}
+	return &cp, nil
+}
+
+func validateXMuxRangeValue(name, raw string) error {
+	if raw == "" {
+		return nil
+	}
+	if strings.TrimSpace(raw) != raw || containsAnyControl(raw) {
+		return fmt.Errorf("xray: invalid %s %q", name, raw)
+	}
+	parts := strings.Split(raw, "-")
+	if len(parts) > 2 {
+		return fmt.Errorf("xray: invalid %s %q", name, raw)
+	}
+	var prev int64
+	for i, p := range parts {
+		if p == "" {
+			return fmt.Errorf("xray: invalid %s %q", name, raw)
+		}
+		n, err := strconv.ParseInt(p, 10, 64)
+		if err != nil || n < 0 || n > maxTransitXMuxRangeVal {
+			return fmt.Errorf("xray: invalid %s %q", name, raw)
+		}
+		if i == 1 && n < prev {
+			return fmt.Errorf("xray: invalid %s range %q (min > max)", name, raw)
+		}
+		prev = n
+	}
+	return nil
+}
+
+// ValidateTransitTCPKeepAliveInterval validates an optional TCP keepalive interval in seconds fail-closed.
+func ValidateTransitTCPKeepAliveInterval(v *int) error {
+	if v == nil {
+		return nil
+	}
+	if *v < 0 || *v > maxTransitTCPKeepAliveSec {
+		return fmt.Errorf("xray: invalid transit_tcp_keepalive_interval %d (must be 0..%d)", *v, maxTransitTCPKeepAliveSec)
+	}
+	return nil
+}
+
 // ValidateDialerProxyGraph verifies that every outbound in outbounds is a valid JSON object
 // with a unique non-empty tag, that every streamSettings.sockopt.dialerProxy reference is
 // well-formed and resolves to an existing outbound tag in outbounds, and that the dialerProxy

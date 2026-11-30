@@ -31,14 +31,34 @@ const (
 	UserStatusExpired  = "expired"
 	UserStatusLimited  = "limited"
 
-	DefaultPublicPort    = 443
-	DefaultDirectPort    = 8443
-	DefaultTransitPort   = 8444
-	DefaultAPIPort       = 10085
-	DefaultXHTTPPath     = "/xhttp"
-	DefaultXHTTPMode     = "stream-one"
-	DefaultXPaddingBytes = "100-1000"
-	DefaultFingerprint   = "chrome"
+	DefaultPublicPort                  = 443
+	DefaultDirectPort                  = 8443
+	DefaultTransitPort                 = 8444
+	DefaultAPIPort                     = 10085
+	DefaultXHTTPPath                   = "/xhttp"
+	DefaultXHTTPMode                   = "stream-one"
+	DefaultXPaddingBytes               = "100-1000"
+	DefaultFingerprint                 = "firefox"
+	DefaultSpiderX                     = "/"
+	DefaultTransitHKeepAlivePeriod     = int64(30)
+	DefaultTransitTCPKeepAliveInterval = 30
+
+	DomainStrategyAuto         = "auto"
+	DomainStrategyAsIs         = "AsIs"
+	DomainStrategyIPIfNonMatch = "IPIfNonMatch"
+	DomainStrategyIPOnDemand   = "IPOnDemand"
+
+	SniffingModeAuto  = "auto"
+	SniffingModeOn    = "on"
+	SniffingModeTrue  = "true"
+	SniffingModeOff   = "off"
+	SniffingModeFalse = "false"
+
+	BlockPrivateIPsAuto  = "auto"
+	BlockPrivateIPsOn    = "on"
+	BlockPrivateIPsTrue  = "true"
+	BlockPrivateIPsOff   = "off"
+	BlockPrivateIPsFalse = "false"
 )
 
 // NodeConfig holds the domain configuration of a universal cluster node
@@ -46,27 +66,36 @@ const (
 // RealityPrivateKey is expected to be decrypted in memory by the caller and is
 // never included in error messages or logs.
 type NodeConfig struct {
-	ID                int64
-	Name              string
-	PublicIPv4        string
-	PublicIPv6        string
-	PublicDomain      string
-	PublishIPv6       bool
-	WGIP              string
-	RealityMode       string // "self_steal" (default) | "external"
-	RealitySNI        string
-	RealityDest       string
-	CoverTLSPort      int
-	ExitSNIMux        bool
-	DirectPort        int
-	TransitPort       int
-	RealityPrivateKey string
-	RealityPublicKey  string
-	RealityShortID    string
-	HostLabelBase     string
-	ClientTransport   string // "xhttp" (default) | "vision"
-	TransitTransport  string // "xhttp" (default) | "vision"
-	Enabled           bool
+	ID                          int64
+	Name                        string
+	PublicIPv4                  string
+	PublicIPv6                  string
+	PublicDomain                string
+	PublishIPv6                 bool
+	WGIP                        string
+	RealityMode                 string // "self_steal" (default) | "external"
+	RealitySNI                  string
+	RealityDest                 string
+	CoverTLSPort                int
+	ExitSNIMux                  bool
+	DirectPort                  int
+	TransitPort                 int
+	RealityPrivateKey           string
+	RealityPublicKey            string
+	RealityShortID              string
+	HostLabelBase               string
+	ClientTransport             string             // "xhttp" (default) | "vision"
+	TransitTransport            string             // "xhttp" (default) | "vision"
+	Fingerprint                 string             // "" (cluster/DefaultFingerprint="firefox") | uTLS fingerprint
+	SpiderX                     string             // "" (cluster/DefaultSpiderX="/") | REALITY spiderX path
+	DomainStrategy              string             // "" | "auto" | "AsIs" | "IPIfNonMatch" | "IPOnDemand"
+	SniffingMode                string             // "" | "auto" | "on" | "true" | "off" | "false"
+	SniffingDestOverride        []string           // nil/empty defaults to ["http", "tls", "quic"]
+	SniffingRouteOnly           bool               // sets sniffing.routeOnly when true
+	BlockPrivateIPs             string             // "" | "auto" | "on" | "true" | "off" | "false"
+	TransitXHTTPXMux            *XHTTPXMuxSettings // nil defaults to {HKeepAlivePeriod: 30} on XHTTP transit
+	TransitTCPKeepAliveInterval *int               // nil defaults to 30 on XHTTP transit; 0 omits tcpKeepAliveInterval
+	Enabled                     bool
 }
 
 // ChainHopConfig describes a single hop in a multi-hop chain (hop_order 0..15).
@@ -106,14 +135,17 @@ type SubscriptionBinding struct {
 // ClusterState aggregates all cluster inputs needed to deterministically render
 // any node's Xray configuration.
 type ClusterState struct {
-	Nodes         []NodeConfig
-	Chains        []ChainConfig
-	Bindings      []SubscriptionBinding
-	APIPort       int
-	XHTTPPath     string
-	XHTTPMode     string
-	XPaddingBytes string
-	Fingerprint   string
+	Nodes                       []NodeConfig
+	Chains                      []ChainConfig
+	Bindings                    []SubscriptionBinding
+	APIPort                     int
+	XHTTPPath                   string
+	XHTTPMode                   string
+	XPaddingBytes               string
+	Fingerprint                 string
+	SpiderX                     string
+	TransitXHTTPXMux            *XHTTPXMuxSettings
+	TransitTCPKeepAliveInterval *int
 }
 
 // SubscriptionEndpoint represents a single public proxy endpoint published in user subscriptions.
@@ -126,6 +158,7 @@ type SubscriptionEndpoint struct {
 	PublicKey     string `json:"public_key"`
 	ShortID       string `json:"short_id"`
 	Fingerprint   string `json:"fingerprint"`
+	SpiderX       string `json:"spider_x,omitempty"`
 	Transport     string `json:"transport,omitempty"`
 	Flow          string `json:"flow,omitempty"`
 	XHTTPPath     string `json:"xhttp_path"`
@@ -264,23 +297,36 @@ type RealityClientSettings struct {
 
 // XHTTPSettings configures Xray's XHTTP transport matching vpn-stack.
 type XHTTPSettings struct {
-	Mode          string `json:"mode"`
-	Path          string `json:"path"`
-	XPaddingBytes string `json:"xPaddingBytes"`
+	Mode          string             `json:"mode"`
+	Path          string             `json:"path"`
+	XPaddingBytes string             `json:"xPaddingBytes"`
+	XMux          *XHTTPXMuxSettings `json:"xmux,omitempty"`
 }
 
-// SockoptSettings configures low-level socket flags such as v6only, PROXY protocol, dialerProxy, and domainStrategy.
+// XHTTPXMuxSettings configures Xray XHTTP connection/stream multiplexing and keepalive.
+type XHTTPXMuxSettings struct {
+	MaxConcurrency   string `json:"maxConcurrency,omitempty"`
+	MaxConnections   string `json:"maxConnections,omitempty"`
+	CMaxReuseTimes   string `json:"cMaxReuseTimes,omitempty"`
+	HMaxRequestTimes string `json:"hMaxRequestTimes,omitempty"`
+	HMaxReusableSecs string `json:"hMaxReusableSecs,omitempty"`
+	HKeepAlivePeriod int64  `json:"hKeepAlivePeriod,omitempty"`
+}
+
+// SockoptSettings configures low-level socket flags such as v6only, PROXY protocol, dialerProxy, keepalive, and domainStrategy.
 type SockoptSettings struct {
-	V6Only              bool   `json:"v6only,omitempty"`
-	AcceptProxyProtocol bool   `json:"acceptProxyProtocol,omitempty"`
-	DialerProxy         string `json:"dialerProxy,omitempty"`
-	DomainStrategy      string `json:"domainStrategy,omitempty"`
+	V6Only               bool   `json:"v6only,omitempty"`
+	AcceptProxyProtocol  bool   `json:"acceptProxyProtocol,omitempty"`
+	DialerProxy          string `json:"dialerProxy,omitempty"`
+	DomainStrategy       string `json:"domainStrategy,omitempty"`
+	TCPKeepAliveInterval int    `json:"tcpKeepAliveInterval,omitempty"`
 }
 
 // SniffingConfig enables protocol sniffing for BitTorrent/private-IP blocking.
 type SniffingConfig struct {
 	Enabled      bool     `json:"enabled"`
 	DestOverride []string `json:"destOverride"`
+	RouteOnly    bool     `json:"routeOnly,omitempty"`
 }
 
 // RoutingConfig defines Xray's fail-closed routing table.

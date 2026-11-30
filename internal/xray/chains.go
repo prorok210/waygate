@@ -229,11 +229,19 @@ func gatewayOutboundSigHash(tag string, raw json.RawMessage) string {
 }
 
 type validatedNode struct {
-	cfg              NodeConfig
-	hasV4            bool
-	hasV6            bool
-	clientTransport  string
-	transitTransport string
+	cfg                  NodeConfig
+	hasV4                bool
+	hasV6                bool
+	clientTransport      string
+	transitTransport     string
+	fingerprint          string
+	spiderX              string
+	domainStrategy       string
+	sniffingMode         string
+	sniffingDestOverride []string
+	blockPrivateIPs      string
+	transitXMux          *XHTTPXMuxSettings
+	transitKeepAlive     *int
 }
 
 type validatedChain struct {
@@ -267,12 +275,56 @@ func validateNodeRecord(n NodeConfig) (validatedNode, error) {
 	if err != nil {
 		return validatedNode{}, fmt.Errorf("xray: node %q: %w", n.Name, err)
 	}
+	fp, err := NormalizeFingerprint(n.Fingerprint)
+	if err != nil {
+		return validatedNode{}, fmt.Errorf("xray: node %q: %w", n.Name, err)
+	}
+	spx, err := NormalizeSpiderX(n.SpiderX)
+	if err != nil {
+		return validatedNode{}, fmt.Errorf("xray: node %q: %w", n.Name, err)
+	}
+	ds, err := NormalizeDomainStrategy(n.DomainStrategy)
+	if err != nil {
+		return validatedNode{}, fmt.Errorf("xray: node %q: %w", n.Name, err)
+	}
+	sm, err := NormalizeSniffingMode(n.SniffingMode)
+	if err != nil {
+		return validatedNode{}, fmt.Errorf("xray: node %q: %w", n.Name, err)
+	}
+	sdo, err := NormalizeSniffingDestOverride(n.SniffingDestOverride)
+	if err != nil {
+		return validatedNode{}, fmt.Errorf("xray: node %q: %w", n.Name, err)
+	}
+	bpi, err := NormalizeBlockPrivateIPs(n.BlockPrivateIPs)
+	if err != nil {
+		return validatedNode{}, fmt.Errorf("xray: node %q: %w", n.Name, err)
+	}
+	xmux, err := NormalizeXHTTPXMux(n.TransitXHTTPXMux)
+	if err != nil {
+		return validatedNode{}, fmt.Errorf("xray: node %q: %w", n.Name, err)
+	}
+	if err := ValidateTransitTCPKeepAliveInterval(n.TransitTCPKeepAliveInterval); err != nil {
+		return validatedNode{}, fmt.Errorf("xray: node %q: %w", n.Name, err)
+	}
+	var kaPtr *int
+	if n.TransitTCPKeepAliveInterval != nil {
+		v := *n.TransitTCPKeepAliveInterval
+		kaPtr = &v
+	}
 	return validatedNode{
-		cfg:              n,
-		hasV4:            hasV4,
-		hasV6:            hasV6,
-		clientTransport:  ct,
-		transitTransport: tt,
+		cfg:                  n,
+		hasV4:                hasV4,
+		hasV6:                hasV6,
+		clientTransport:      ct,
+		transitTransport:     tt,
+		fingerprint:          fp,
+		spiderX:              spx,
+		domainStrategy:       ds,
+		sniffingMode:         sm,
+		sniffingDestOverride: sdo,
+		blockPrivateIPs:      bpi,
+		transitXMux:          xmux,
+		transitKeepAlive:     kaPtr,
 	}, nil
 }
 
@@ -864,6 +916,78 @@ func buildGraphInboundUsers(state ClusterState, nodeName string) ([]InboundUserL
 	return out, nil
 }
 
+func nodeHasFreedomEgress(nodeID int64, chains []validatedChain) bool {
+	for _, c := range chains {
+		if c.cfg.EgressMode != ChainModeDirect || len(c.hops) == 0 {
+			continue
+		}
+		last := c.hops[len(c.hops)-1]
+		if last.Kind == ChainHopKindNode && last.NodeID == nodeID {
+			return true
+		}
+	}
+	return false
+}
+
+func resolveNodeDomainStrategy(vn validatedNode, hasFreedomEgress bool) string {
+	switch vn.domainStrategy {
+	case "", DomainStrategyAuto:
+		if hasFreedomEgress {
+			return DomainStrategyIPOnDemand
+		}
+		return DomainStrategyAsIs
+	default:
+		return vn.domainStrategy
+	}
+}
+
+func resolveNodeToggle(mode string, autoDefault bool) bool {
+	switch mode {
+	case SniffingModeOn, SniffingModeTrue:
+		return true
+	case SniffingModeOff, SniffingModeFalse:
+		return false
+	default:
+		return autoDefault
+	}
+}
+
+func resolveNodeSniffing(vn validatedNode, hasFreedomEgress bool) *SniffingConfig {
+	dest := vn.sniffingDestOverride
+	if len(dest) == 0 {
+		dest = defaultSniffingDestOverride
+	}
+	return &SniffingConfig{
+		Enabled:      resolveNodeToggle(vn.sniffingMode, hasFreedomEgress),
+		DestOverride: append([]string(nil), dest...),
+		RouteOnly:    vn.cfg.SniffingRouteOnly,
+	}
+}
+
+func resolveTransitXMux(vn validatedNode, td transportDefaults) *XHTTPXMuxSettings {
+	xm := vn.transitXMux
+	if xm == nil {
+		xm = td.transitXMux
+	}
+	if xm != nil {
+		if isEmptyXHTTPXMux(xm) {
+			return nil
+		}
+		return cloneXHTTPXMux(xm)
+	}
+	return &XHTTPXMuxSettings{HKeepAlivePeriod: DefaultTransitHKeepAlivePeriod}
+}
+
+func resolveTransitKeepAlive(vn validatedNode, td transportDefaults) int {
+	if vn.transitKeepAlive != nil {
+		return *vn.transitKeepAlive
+	}
+	if td.transitKeepAlive != nil {
+		return *td.transitKeepAlive
+	}
+	return DefaultTransitTCPKeepAliveInterval
+}
+
 func buildGraphNodeConfig(state ClusterState, nodeName string) (*Config, error) {
 	node, err := findNode(state.Nodes, nodeName)
 	if err != nil {
@@ -880,50 +1004,62 @@ func buildGraphNodeConfig(state ClusterState, nodeName string) (*Config, error) 
 
 	// Unused node: minimal fail-closed config (api inbound + block outbound + base rules + catch-all).
 	if len(portKeys) == 0 && len(transitEdges) == 0 {
-		return buildMinimalFailClosedConfig(compiled.defaults.apiPort)
+		return buildMinimalFailClosedConfig(compiled.defaults.apiPort, resolveNodeDomainStrategy(vn, false))
 	}
 
+	hasFreedomEgress := nodeHasFreedomEgress(node.ID, compiled.chains)
+	domainStrategy := resolveNodeDomainStrategy(vn, hasFreedomEgress)
+	blockPrivateIPs := resolveNodeToggle(vn.blockPrivateIPs, hasFreedomEgress)
+
 	b := &graphNodeBuilder{
-		state:        state,
-		compiled:     compiled,
-		vn:           vn,
-		portKeys:     portKeys,
-		byPort:       byPort,
-		transitEdges: transitEdges,
-		usedPorts:    map[int]string{compiled.defaults.apiPort: "api"},
-		inbounds:     []InboundConfig{buildAPIInbound(compiled.defaults.apiPort)},
-		rules:        baseRoutingRules(),
-		seenOutTags:  make(map[string]struct{}),
+		state:            state,
+		compiled:         compiled,
+		vn:               vn,
+		portKeys:         portKeys,
+		byPort:           byPort,
+		transitEdges:     transitEdges,
+		usedPorts:        map[int]string{compiled.defaults.apiPort: "api"},
+		inbounds:         []InboundConfig{buildAPIInbound(compiled.defaults.apiPort)},
+		rules:            baseRoutingRules(blockPrivateIPs),
+		seenOutTags:      make(map[string]struct{}),
+		domainStrategy:   domainStrategy,
+		sniffing:         resolveNodeSniffing(vn, hasFreedomEgress),
+		transitXMux:      resolveTransitXMux(vn, compiled.defaults),
+		transitKeepAlive: resolveTransitKeepAlive(vn, compiled.defaults),
 	}
 	return b.build()
 }
 
-func buildMinimalFailClosedConfig(apiPort int) (*Config, error) {
+func buildMinimalFailClosedConfig(apiPort int, domainStrategy string) (*Config, error) {
 	blockRaw, err := marshalBlackholeOutbound("block")
 	if err != nil {
 		return nil, err
 	}
-	rules := baseRoutingRules()
+	rules := baseRoutingRules(true)
 	rules = append(rules, RoutingRule{
 		Type:        "field",
 		Network:     "tcp,udp",
 		OutboundTag: "block",
 	})
-	return assembleConfig([]InboundConfig{buildAPIInbound(apiPort)}, []json.RawMessage{blockRaw}, rules), nil
+	return assembleConfig([]InboundConfig{buildAPIInbound(apiPort)}, []json.RawMessage{blockRaw}, rules, domainStrategy), nil
 }
 
 type graphNodeBuilder struct {
-	state        ClusterState
-	compiled     compiledCluster
-	vn           validatedNode
-	portKeys     []int
-	byPort       map[int][]validatedChain
-	transitEdges []transitEdge
-	usedPorts    map[int]string
-	inbounds     []InboundConfig
-	outbounds    []json.RawMessage
-	rules        []RoutingRule
-	seenOutTags  map[string]struct{}
+	state            ClusterState
+	compiled         compiledCluster
+	vn               validatedNode
+	portKeys         []int
+	byPort           map[int][]validatedChain
+	transitEdges     []transitEdge
+	usedPorts        map[int]string
+	inbounds         []InboundConfig
+	outbounds        []json.RawMessage
+	rules            []RoutingRule
+	seenOutTags      map[string]struct{}
+	domainStrategy   string
+	sniffing         *SniffingConfig
+	transitXMux      *XHTTPXMuxSettings
+	transitKeepAlive int
 }
 
 func (b *graphNodeBuilder) build() (*Config, error) {
@@ -958,7 +1094,7 @@ func (b *graphNodeBuilder) build() (*Config, error) {
 		Network:     "tcp,udp",
 		OutboundTag: "block",
 	})
-	return assembleConfig(b.inbounds, b.outbounds, b.rules), nil
+	return assembleConfig(b.inbounds, b.outbounds, b.rules, b.domainStrategy), nil
 }
 
 func (b *graphNodeBuilder) prepareRealityAndTransitPorts(transitPort int, needV4Transit, needV6Transit bool) (string, error) {
@@ -1033,7 +1169,7 @@ func (b *graphNodeBuilder) appendClientSections(realityDest string, transitPort 
 			b.inbounds = append(b.inbounds, buildVLESSInbound(
 				spec.tag, spec.listen, spec.port, clients, b.vn.clientTransport,
 				realityDest, b.vn.cfg.RealitySNI, b.vn.cfg.RealityPrivateKey, b.vn.cfg.RealityShortID,
-				td.xhttpMode, td.xhttpPath, td.xPadding, spec.sockopt,
+				td.xhttpMode, td.xhttpPath, td.xPadding, nil, spec.sockopt, b.sniffing,
 			))
 			clientTags = append(clientTags, spec.tag)
 		}
@@ -1125,12 +1261,20 @@ func (b *graphNodeBuilder) appendTransitSections(realityDest string, transitPort
 			b.inbounds = append(b.inbounds, buildWG0TransitInbound(
 				spec.tag, spec.listen, spec.port, wg0TransitClients,
 				td.xhttpMode, td.xhttpPath, td.xPadding,
+				b.transitXMux, b.transitKeepAlive, b.sniffing,
 			))
 		} else {
+			var transitXMux *XHTTPXMuxSettings
+			transitSockopt := spec.sockopt
+			if b.vn.transitTransport != TransitTransportVision {
+				transitXMux = b.transitXMux
+				transitSockopt = mergeSockoptKeepAlive(spec.sockopt, "", b.transitKeepAlive)
+			}
 			b.inbounds = append(b.inbounds, buildVLESSInbound(
 				spec.tag, spec.listen, spec.port, publicTransitClients, b.vn.transitTransport,
 				realityDest, b.vn.cfg.RealitySNI, b.vn.cfg.RealityPrivateKey, b.vn.cfg.RealityShortID,
-				td.xhttpMode, td.xhttpPath, td.xPadding, spec.sockopt,
+				td.xhttpMode, td.xhttpPath, td.xPadding,
+				transitXMux, transitSockopt, b.sniffing,
 			))
 		}
 		transitTags = append(transitTags, spec.tag)
@@ -1254,10 +1398,24 @@ func (b *graphNodeBuilder) buildNextHopOutbound(tag string, nextHop ChainHopConf
 		if nextHop.TransitFamily == TransitFamilyIPv6 {
 			addr = nextNode.PublicIPv6
 		}
+		fp := b.vn.fingerprint
+		if fp == "" {
+			fp = nextVN.fingerprint
+		}
+		if fp == "" {
+			fp = td.fp
+		}
+		spx := b.vn.spiderX
+		if spx == "" {
+			spx = nextVN.spiderX
+		}
+		if spx == "" {
+			spx = td.spiderX
+		}
 		return marshalTransitOutbound(
 			tag, addr, nextPort, nextHop.TransitUUID, nextVN.transitTransport,
-			td.fp, nextNode.RealitySNI, nextNode.RealityPublicKey, nextNode.RealityShortID,
-			td.xhttpMode, td.xhttpPath, td.xPadding, dialerTag,
+			fp, spx, nextNode.RealitySNI, nextNode.RealityPublicKey, nextNode.RealityShortID,
+			td.xhttpMode, td.xhttpPath, td.xPadding, b.transitXMux, dialerTag, b.transitKeepAlive,
 		)
 	case TransitFamilyWG0:
 		if dialerTag != "" {
@@ -1265,7 +1423,7 @@ func (b *graphNodeBuilder) buildNextHopOutbound(tag string, nextHop ChainHopConf
 		}
 		return marshalWG0TransitOutbound(
 			tag, nextNode.WGIP, nextPort, nextHop.TransitUUID,
-			td.xhttpMode, td.xhttpPath, td.xPadding,
+			td.xhttpMode, td.xhttpPath, td.xPadding, b.transitXMux, b.transitKeepAlive,
 		)
 	default:
 		return nil, fmt.Errorf("xray: invalid transit_family %q", nextHop.TransitFamily)
@@ -1486,13 +1644,16 @@ func buildWG0TransitInbound(
 	port int,
 	clients []VLESSClient,
 	xhttpMode, xhttpPath, xPadding string,
+	xmux *XHTTPXMuxSettings,
+	tcpKeepAlive int,
+	sniffing *SniffingConfig,
 ) InboundConfig {
 	if clients == nil {
 		clients = []VLESSClient{}
 	}
-	var sockopt *SockoptSettings
+	var baseSockopt *SockoptSettings
 	if addr, err := netip.ParseAddr(listen); err == nil && addr.Is6() {
-		sockopt = &SockoptSettings{V6Only: true}
+		baseSockopt = &SockoptSettings{V6Only: true}
 	}
 	return InboundConfig{
 		Tag:      tag,
@@ -1510,13 +1671,11 @@ func buildWG0TransitInbound(
 				Mode:          xhttpMode,
 				Path:          xhttpPath,
 				XPaddingBytes: xPadding,
+				XMux:          cloneXHTTPXMux(xmux),
 			},
-			Sockopt: sockopt,
+			Sockopt: mergeSockoptKeepAlive(baseSockopt, "", tcpKeepAlive),
 		},
-		Sniffing: &SniffingConfig{
-			Enabled:      true,
-			DestOverride: []string{"http", "tls", "quic"},
-		},
+		Sniffing: cloneSniffingConfig(sniffing),
 	}
 }
 
@@ -1525,6 +1684,8 @@ func marshalWG0TransitOutbound(
 	port int,
 	transitUUID string,
 	xhttpMode, xhttpPath, xPadding string,
+	xmux *XHTTPXMuxSettings,
+	tcpKeepAlive int,
 ) (json.RawMessage, error) {
 	type vnextUser struct {
 		ID         string `json:"id"`
@@ -1567,7 +1728,9 @@ func marshalWG0TransitOutbound(
 				Mode:          xhttpMode,
 				Path:          xhttpPath,
 				XPaddingBytes: xPadding,
+				XMux:          cloneXHTTPXMux(xmux),
 			},
+			Sockopt: mergeSockoptKeepAlive(nil, "", tcpKeepAlive),
 		},
 	}
 	return json.Marshal(obj)
