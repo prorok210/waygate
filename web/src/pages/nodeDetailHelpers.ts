@@ -1,5 +1,7 @@
 import { ApiError } from "../api/client";
 import type {
+  ChainDTO,
+  CoreSpecDTO,
   MetricsTimeseriesDTO,
   NodeBoundProviderDTO,
   NodeDTO,
@@ -15,6 +17,12 @@ import type { ChartSeries } from "../components/TimeSeriesChart";
 import type { SelectOption } from "../components/Select";
 import type { I18nKey, Lang, TranslateFn } from "../i18n";
 import { translate } from "../i18n/translate";
+import {
+  analyzeChainL4Topology,
+  chainToFormState,
+  resolveNodeCoreType
+} from "./chainsHelpers";
+import { resolveCoreDisplayName } from "./nodeCoreHelpers";
 
 const ROTATION_STEP_KEYS: Record<string, I18nKey> = {
   poweroff: "nodes.rotationSteps.poweroff",
@@ -363,5 +371,197 @@ export function resolveFailClosedStatus(
     detail: !node.enabled
       ? translate(lang, "nodes.detail.failClosedDisabled")
       : translate(lang, "nodes.detail.failClosedNoHash")
+  };
+}
+
+export const DEFAULT_CORE_SPECS_FALLBACK: CoreSpecDTO[] = [
+  {
+    type: "xray",
+    display_name: "Xray (VLESS)",
+    config_format: "json",
+    template_format: "json",
+    capabilities: {
+      supports_client_termination: true,
+      supports_l4_passthrough: false,
+      supports_live_user_sync: true,
+      supports_traffic_stats: true,
+      supports_graceful_reload: false,
+      supports_raw_template: true
+    },
+    default_config: {},
+    fields: []
+  },
+  {
+    type: "haproxy",
+    display_name: "HAProxy (L4)",
+    config_format: "haproxy",
+    template_format: "json",
+    capabilities: {
+      supports_client_termination: false,
+      supports_l4_passthrough: true,
+      supports_live_user_sync: false,
+      supports_traffic_stats: false,
+      supports_graceful_reload: true,
+      supports_raw_template: true
+    },
+    default_config: {},
+    fields: []
+  }
+];
+
+export function resolveEffectiveCoresList(cores?: CoreSpecDTO[]): CoreSpecDTO[] {
+  return cores && cores.length > 0 ? cores : DEFAULT_CORE_SPECS_FALLBACK;
+}
+
+export function buildCoreSelectOptions(cores?: CoreSpecDTO[]): SelectOption[] {
+  return resolveEffectiveCoresList(cores).map((spec) => ({
+    value: spec.type,
+    label: spec.display_name || spec.type,
+    badge: spec.capabilities.supports_l4_passthrough ? "L4" : spec.config_format
+  }));
+}
+
+export interface NodeCoreBadgeInfo {
+  coreType: string;
+  label: string;
+  isHaproxy: boolean;
+}
+
+export function formatNodeCoreBadge(node: NodeDTO, cores?: CoreSpecDTO[]): NodeCoreBadgeInfo {
+  const coreType = resolveNodeCoreType(node);
+  if (coreType === "xray") {
+    const transport = (node.client_transport || "xhttp").trim();
+    return {
+      coreType,
+      label: `Xray · ${transport}`,
+      isHaproxy: false
+    };
+  }
+  if (coreType === "haproxy") {
+    return {
+      coreType,
+      label: "HAProxy · L4",
+      isHaproxy: true
+    };
+  }
+  return {
+    coreType,
+    label: resolveCoreDisplayName(coreType, cores),
+    isHaproxy: false
+  };
+}
+
+export type NodeSyncStatusTone = "healthy" | "warn" | "danger" | "neutral";
+
+export interface NodeSyncStatusInfo {
+  state: "syncing" | "restarting" | "error" | "disabled" | "synced" | "pending";
+  tone: NodeSyncStatusTone;
+  label: string;
+}
+
+export function resolveNodeSyncStatus(
+  node: NodeDTO,
+  t: TranslateFn,
+  isSyncing = false,
+  isRestarting = false
+): NodeSyncStatusInfo {
+  if (isSyncing) {
+    return { state: "syncing", tone: "warn", label: t("nodes.syncingStatus") };
+  }
+  if (isRestarting) {
+    return { state: "restarting", tone: "warn", label: t("nodes.restartingStatus") };
+  }
+  if (node.last_error.trim()) {
+    return { state: "error", tone: "danger", label: t("nodes.syncStatusError") };
+  }
+  if (!node.enabled) {
+    return { state: "disabled", tone: "neutral", label: t("common.disabled") };
+  }
+  if (node.last_config_hash.trim() && node.last_seen_at) {
+    return { state: "synced", tone: "healthy", label: t("nodes.syncStatusSynced") };
+  }
+  return { state: "pending", tone: "warn", label: t("nodes.syncStatusPending") };
+}
+
+export interface CoreSwitchCompatibilityResult {
+  changed: boolean;
+  fromCore: string;
+  toCore: string;
+  compatible: boolean;
+  conflictingChains: Array<{ chainId: number; chainName: string; reason: string }>;
+  affectedChains: string[];
+}
+
+export function checkCoreSwitchCompatibility(params: {
+  nodeId: number | null;
+  currentCoreType: string;
+  nextCoreType: string;
+  chains: ChainDTO[];
+  nodes: NodeDTO[];
+  cores?: CoreSpecDTO[];
+  lang: Lang;
+}): CoreSwitchCompatibilityResult {
+  const fromCore = params.currentCoreType.trim().toLowerCase() || "xray";
+  const toCore = params.nextCoreType.trim().toLowerCase() || "xray";
+  if (params.nodeId === null || fromCore === toCore) {
+    return {
+      changed: false,
+      fromCore,
+      toCore,
+      compatible: true,
+      conflictingChains: [],
+      affectedChains: []
+    };
+  }
+
+  const hasTargetNode = params.nodes.some((n) => n.id === params.nodeId);
+  const simulatedNodes = hasTargetNode
+    ? params.nodes.map((n) => (n.id === params.nodeId ? { ...n, core_type: toCore } : n))
+    : [
+        ...params.nodes,
+        {
+          id: params.nodeId,
+          name: `#${params.nodeId}`,
+          core_type: toCore
+        } as NodeDTO
+      ];
+  const conflictingChains: Array<{ chainId: number; chainName: string; reason: string }> = [];
+  const affectedChains: string[] = [];
+
+  for (const chain of params.chains) {
+    const usesNode = chain.hops.some(
+      (h) => h.kind === "node" && h.node_id !== null && h.node_id === params.nodeId
+    );
+    if (!usesNode) {
+      continue;
+    }
+    const label = chain.label || chain.name;
+    affectedChains.push(label);
+    if (!chain.enabled) {
+      continue;
+    }
+    const formState = chainToFormState(chain);
+    const analysis = analyzeChainL4Topology(
+      formState.hops,
+      simulatedNodes,
+      params.cores,
+      params.lang
+    );
+    if (analysis.error) {
+      conflictingChains.push({
+        chainId: chain.id,
+        chainName: label,
+        reason: analysis.error.message
+      });
+    }
+  }
+
+  return {
+    changed: true,
+    fromCore,
+    toCore,
+    compatible: conflictingChains.length === 0,
+    conflictingChains,
+    affectedChains
   };
 }

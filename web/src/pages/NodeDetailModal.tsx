@@ -1,13 +1,22 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type ReactNode
+} from "react";
 import { createPortal } from "react-dom";
 import "../styles-infra.css";
 import type { WaygateApiClient } from "../api/client";
 import type {
+  ChainDTO,
+  CoreSpecDTO,
   IPFamily,
   MetricsTimeseriesDTO,
   NodeDTO,
   NodeDetailDTO,
-  NodeHostInfoDTO
+  NodeHostInfoDTO,
+  ProviderDTO
 } from "../api/types";
 import { CloseIcon, EditIcon, RefreshIcon } from "../components/Icons";
 import {
@@ -19,9 +28,11 @@ import {
 import { useToast } from "../components/toastContext";
 import { useI18n } from "../i18n";
 import { shortHash } from "../utils/format";
-import { formatRotateIPToast } from "./nodeDetailHelpers";
+import { NodeCoreConfigTab } from "./NodeCoreConfigTab";
+import { formatNodeCoreBadge, formatRotateIPToast } from "./nodeDetailHelpers";
 import { resolveNodeHealthState } from "./nodesAuditHelpers";
 import {
+  NodeDetailSettingsSection,
   NodeHostInfoSection,
   NodeMetricsChartsSection,
   NodeNetworkRealityConfigSection,
@@ -32,9 +43,16 @@ import {
 } from "./NodeDetailSections";
 import { useNodeDetailData } from "./useNodeDetailData";
 
+export type NodeDetailTab = "overview" | "settings" | "core-config";
+
 export interface NodeDetailModalProps {
   api: WaygateApiClient;
   node: NodeDTO | null;
+  cores?: CoreSpecDTO[];
+  chains?: ChainDTO[];
+  nodes?: NodeDTO[];
+  providers?: ProviderDTO[];
+  initialTab?: NodeDetailTab;
   onClose: () => void;
   onNodeMutated: () => Promise<void>;
   onEditNode: (node: NodeDTO) => void;
@@ -56,13 +74,15 @@ function NodeInspectorDrawerShell({
   title,
   onClose,
   header,
+  tabsBar,
   actionBar,
   children
 }: {
   title: string;
   onClose: () => void;
   header: ReactNode;
-  actionBar: ReactNode;
+  tabsBar: ReactNode;
+  actionBar?: ReactNode;
   children: ReactNode;
 }) {
   const dialogRef = useRef<HTMLDivElement | null>(null);
@@ -134,7 +154,8 @@ function NodeInspectorDrawerShell({
         className="wg-infra-drawer wg-drawer-panel wg-modal-xl"
       >
         <div className="wg-infra-drawer-header">{header}</div>
-        <div className="wg-infra-drawer-actionbar">{actionBar}</div>
+        {tabsBar}
+        {actionBar ? <div className="wg-infra-drawer-actionbar">{actionBar}</div> : null}
         <div className="wg-infra-drawer-body">{children}</div>
       </div>
     </div>
@@ -274,12 +295,14 @@ function useNodeDetailActions(params: {
 
 function NodeDrawerHeader({
   node,
+  cores,
   title,
   refreshing,
   onRefreshAll,
   onClose
 }: {
   node: NodeDTO;
+  cores?: CoreSpecDTO[];
   title: string;
   refreshing: boolean;
   onRefreshAll: () => void;
@@ -287,6 +310,7 @@ function NodeDrawerHeader({
 }) {
   const { t } = useI18n();
   const health = resolveNodeHealthState(node, null);
+  const coreBadge = formatNodeCoreBadge(node, cores);
   const subtitleItems = [
     node.agent_addr,
     node.public_domain,
@@ -307,6 +331,12 @@ function NodeDrawerHeader({
       <div className="wg-infra-drawer-title-group">
         <div className="wg-infra-drawer-title-row">
           <h2>{title}</h2>
+          <span
+            className={`wg-core-type-badge ${coreBadge.isHaproxy ? "is-haproxy" : ""}`.trim()}
+            data-testid="wg-node-detail-core-badge"
+          >
+            {coreBadge.label}
+          </span>
           <span className={`wg-infra-pill ${statusPillTone}`.trim()}>
             <span className={`wg-infra-dot is-${health}`} aria-hidden="true" />
             {statusPillLabel}
@@ -420,11 +450,244 @@ function NodeDrawerActionBar({
   );
 }
 
+function NodeDrawerTabsBar({
+  activeTab,
+  onSelectTab
+}: {
+  activeTab: NodeDetailTab;
+  onSelectTab: (tab: NodeDetailTab) => void;
+}) {
+  const { t } = useI18n();
+  const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  const tabs: Array<{ id: NodeDetailTab; domId: string; label: string }> = [
+    {
+      id: "overview",
+      domId: "wg-node-detail-tab-overview",
+      label: t("nodes.detail.tabOverview")
+    },
+    {
+      id: "settings",
+      domId: "wg-node-detail-tab-settings",
+      label: t("nodes.detail.tabSettings")
+    },
+    {
+      id: "core-config",
+      domId: "wg-node-detail-tab-core",
+      label: t("nodes.detail.tabCoreConfig")
+    }
+  ];
+
+  function handleKeyDown(event: ReactKeyboardEvent<HTMLButtonElement>, idx: number) {
+    let nextIdx: number | null = null;
+    if (event.key === "ArrowRight") {
+      nextIdx = (idx + 1) % tabs.length;
+    } else if (event.key === "ArrowLeft") {
+      nextIdx = (idx - 1 + tabs.length) % tabs.length;
+    } else if (event.key === "Home") {
+      nextIdx = 0;
+    } else if (event.key === "End") {
+      nextIdx = tabs.length - 1;
+    }
+    if (nextIdx !== null) {
+      event.preventDefault();
+      onSelectTab(tabs[nextIdx].id);
+      tabRefs.current[nextIdx]?.focus();
+    }
+  }
+
+  return (
+    <div
+      className="wg-tabs wg-infra-drawer-tabs"
+      role="tablist"
+      aria-label={t("nodes.detail.tabsAria")}
+    >
+      {tabs.map((tab, idx) => {
+        const active = activeTab === tab.id;
+        return (
+          <button
+            key={tab.id}
+            ref={(el) => {
+              tabRefs.current[idx] = el;
+            }}
+            id={tab.domId}
+            type="button"
+            role="tab"
+            aria-selected={active}
+            tabIndex={active ? 0 : -1}
+            className={`wg-tab-btn ${active ? "is-active" : ""}`.trim()}
+            onClick={() => onSelectTab(tab.id)}
+            onKeyDown={(e) => handleKeyDown(e, idx)}
+          >
+            {tab.label}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+function useNodeDetailAuxResources(params: {
+  api: WaygateApiClient;
+  activeTab: NodeDetailTab;
+  coresProp?: CoreSpecDTO[];
+  chainsProp?: ChainDTO[];
+  nodesProp?: NodeDTO[];
+  providersProp?: ProviderDTO[];
+}) {
+  const { api, activeTab, coresProp, chainsProp, nodesProp, providersProp } = params;
+  const [fetchedCores, setFetchedCores] = useState<CoreSpecDTO[]>([]);
+  const [fetchedChains, setFetchedChains] = useState<ChainDTO[]>([]);
+  const [fetchedNodes, setFetchedNodes] = useState<NodeDTO[]>([]);
+  const [fetchedProviders, setFetchedProviders] = useState<ProviderDTO[]>([]);
+
+  useEffect(() => {
+    if (activeTab === "overview") {
+      return;
+    }
+    let cancelled = false;
+    const jobs: Array<Promise<void>> = [];
+    if (coresProp === undefined) {
+      jobs.push(
+        api
+          .listCores()
+          .then((res) => {
+            if (!cancelled) {
+              setFetchedCores(res.items ?? []);
+            }
+          })
+          .catch(() => undefined)
+      );
+    }
+    if (chainsProp === undefined) {
+      jobs.push(
+        api
+          .listChains()
+          .then((res) => {
+            if (!cancelled) {
+              setFetchedChains(res.items ?? []);
+            }
+          })
+          .catch(() => undefined)
+      );
+    }
+    if (nodesProp === undefined && activeTab === "settings") {
+      jobs.push(
+        api
+          .listNodes()
+          .then((res) => {
+            if (!cancelled) {
+              setFetchedNodes(res.items ?? []);
+            }
+          })
+          .catch(() => undefined)
+      );
+    }
+    if (providersProp === undefined && activeTab === "settings") {
+      jobs.push(
+        api
+          .listProviders()
+          .then((res) => {
+            if (!cancelled) {
+              setFetchedProviders(res.items ?? []);
+            }
+          })
+          .catch(() => undefined)
+      );
+    }
+    void Promise.allSettled(jobs);
+    return () => {
+      cancelled = true;
+    };
+  }, [activeTab, api, chainsProp, coresProp, nodesProp, providersProp]);
+
+  return {
+    effectiveCores: coresProp ?? fetchedCores,
+    effectiveChains: chainsProp ?? fetchedChains,
+    effectiveNodes: nodesProp ?? fetchedNodes,
+    effectiveProviders: providersProp ?? fetchedProviders
+  };
+}
+
+function NodeOverviewTabPanel({
+  activeNode,
+  data,
+  actions,
+  effectiveCores,
+  onEdit
+}: {
+  activeNode: NodeDTO;
+  data: ReturnType<typeof useNodeDetailData>;
+  actions: ReturnType<typeof useNodeDetailActions>;
+  effectiveCores?: CoreSpecDTO[];
+  onEdit: () => void;
+}) {
+  const { t } = useI18n();
+  return (
+    <div
+      className="wg-node-detail-stack"
+      role="tabpanel"
+      aria-label={t("nodes.detail.tabOverview")}
+    >
+      <NodeHostInfoSection
+        hostInfo={data.hostInfo}
+        loading={data.hostInfoLoading}
+        offlineMessage={data.hostInfoOfflineMessage}
+        detail={data.detail}
+        timeseries={data.timeseries}
+        onRefresh={() => void data.fetchHostInfo(activeNode.id)}
+      />
+
+      <NodeMetricsChartsSection
+        range={data.range}
+        timeseries={data.timeseries}
+        loading={data.chartsLoading}
+        onSelectRange={(nextRange) => {
+          data.setRange(nextRange);
+          void data.fetchTimeseries(activeNode.id, nextRange);
+        }}
+      />
+
+      <NodeNetworkRealityConfigSection
+        node={activeNode}
+        detail={data.detail}
+        cores={effectiveCores}
+      />
+
+      {data.detailLoading && !data.detail ? (
+        <div className="wg-small wg-muted">{t("nodes.detail.loadingDetail")}</div>
+      ) : data.detail ? (
+        <NodeVpnContextSection detail={data.detail} cores={effectiveCores} />
+      ) : null}
+
+      <NodeProviderActionsSection
+        node={activeNode}
+        detail={data.detail}
+        busyAction={actions.busyAction}
+        showQuickActions={false}
+        onSync={() => void actions.handleSync()}
+        onRestart={() => void actions.handleRestart()}
+        onEdit={onEdit}
+        onOpenRotateIp={() => actions.setRotateModalOpen(true)}
+        onOpenReboot={() => actions.setRebootModalOpen(true)}
+      />
+    </div>
+  );
+}
+
 export function NodeDetailModal(props: NodeDetailModalProps) {
   const { node, onClose, onEditNode, api, onNodeMutated } = props;
   const { t } = useI18n();
+  const [activeTab, setActiveTab] = useState<NodeDetailTab>(props.initialTab ?? "overview");
   const data = useNodeDetailData(props);
   const activeNode = data.detail?.node ?? node;
+  const aux = useNodeDetailAuxResources({
+    api,
+    activeTab,
+    coresProp: props.cores,
+    chainsProp: props.chains,
+    nodesProp: props.nodes,
+    providersProp: props.providers
+  });
   const actions = useNodeDetailActions({
     api,
     activeNode,
@@ -455,64 +718,69 @@ export function NodeDetailModal(props: NodeDetailModalProps) {
         header={
           <NodeDrawerHeader
             node={activeNode}
+            cores={aux.effectiveCores}
             title={drawerTitle}
             refreshing={data.detailLoading || data.hostInfoLoading || data.chartsLoading}
             onRefreshAll={() => void data.refreshAll(activeNode.id, data.range)}
             onClose={safeParentClose}
           />
         }
+        tabsBar={<NodeDrawerTabsBar activeTab={activeTab} onSelectTab={setActiveTab} />}
         actionBar={
-          <NodeDrawerActionBar
-            detail={data.detail}
-            busyAction={actions.busyAction}
-            onSync={() => void actions.handleSync()}
-            onRestart={() => void actions.handleRestart()}
-            onEdit={handleEdit}
-            onOpenRotateIp={() => actions.setRotateModalOpen(true)}
-            onOpenReboot={() => actions.setRebootModalOpen(true)}
-          />
+          activeTab === "overview" ? (
+            <NodeDrawerActionBar
+              detail={data.detail}
+              busyAction={actions.busyAction}
+              onSync={() => void actions.handleSync()}
+              onRestart={() => void actions.handleRestart()}
+              onEdit={handleEdit}
+              onOpenRotateIp={() => actions.setRotateModalOpen(true)}
+              onOpenReboot={() => actions.setRebootModalOpen(true)}
+            />
+          ) : undefined
         }
       >
-        <div className="wg-node-detail-stack">
-          <NodeHostInfoSection
-            hostInfo={data.hostInfo}
-            loading={data.hostInfoLoading}
-            offlineMessage={data.hostInfoOfflineMessage}
-            detail={data.detail}
-            timeseries={data.timeseries}
-            onRefresh={() => void data.fetchHostInfo(activeNode.id)}
-          />
-
-          <NodeMetricsChartsSection
-            range={data.range}
-            timeseries={data.timeseries}
-            loading={data.chartsLoading}
-            onSelectRange={(nextRange) => {
-              data.setRange(nextRange);
-              void data.fetchTimeseries(activeNode.id, nextRange);
-            }}
-          />
-
-          <NodeNetworkRealityConfigSection node={activeNode} detail={data.detail} />
-
-          {data.detailLoading && !data.detail ? (
-            <div className="wg-small wg-muted">{t("nodes.detail.loadingDetail")}</div>
-          ) : data.detail ? (
-            <NodeVpnContextSection detail={data.detail} />
-          ) : null}
-
-          <NodeProviderActionsSection
-            node={activeNode}
-            detail={data.detail}
-            busyAction={actions.busyAction}
-            showQuickActions={false}
-            onSync={() => void actions.handleSync()}
-            onRestart={() => void actions.handleRestart()}
+        {activeTab === "overview" ? (
+          <NodeOverviewTabPanel
+            activeNode={activeNode}
+            data={data}
+            actions={actions}
+            effectiveCores={aux.effectiveCores}
             onEdit={handleEdit}
-            onOpenRotateIp={() => actions.setRotateModalOpen(true)}
-            onOpenReboot={() => actions.setRebootModalOpen(true)}
           />
-        </div>
+        ) : null}
+
+        {activeTab === "settings" ? (
+          <div role="tabpanel" aria-label={t("nodes.detail.tabSettings")}>
+            <NodeDetailSettingsSection
+              key={`${activeNode.id}-${activeNode.updated_at}`}
+              api={api}
+              node={activeNode}
+              cores={aux.effectiveCores}
+              chains={aux.effectiveChains}
+              nodes={aux.effectiveNodes}
+              providers={aux.effectiveProviders}
+              onSaved={async () => {
+                await Promise.allSettled([data.fetchDetail(activeNode.id), onNodeMutated()]);
+              }}
+              onOpenCoreConfig={() => setActiveTab("core-config")}
+            />
+          </div>
+        ) : null}
+
+        {activeTab === "core-config" ? (
+          <div role="tabpanel" aria-label={t("nodes.detail.tabCoreConfig")}>
+            <NodeCoreConfigTab
+              api={api}
+              node={activeNode}
+              cores={aux.effectiveCores}
+              chains={aux.effectiveChains}
+              onApplied={() => {
+                void Promise.allSettled([data.fetchDetail(activeNode.id), onNodeMutated()]);
+              }}
+            />
+          </div>
+        ) : null}
       </NodeInspectorDrawerShell>
 
       <RotateIPConfirmModal
