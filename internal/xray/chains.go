@@ -176,25 +176,28 @@ func ComputeNodeChainRoutingSig(state ClusterState, nodeName string) string {
 	if err != nil {
 		return ""
 	}
+	vn := compiled.nodesByID[node.ID]
+	if vn.coreType == CoreTypeHAProxy {
+		return ""
+	}
 
-	portKeys, byPort := groupEntryChainsForNode(compiled.chains, node.ID)
-	if len(portKeys) == 0 {
+	groups, err := resolveNodeClientGroups(vn, compiled.chains, compiled.nodesByID)
+	if err != nil || len(groups) == 0 {
 		return ""
 	}
 
 	var b strings.Builder
-	for _, portKey := range portKeys {
-		chainsOnPort := byPort[portKey]
-		if len(chainsOnPort) <= 1 {
+	for _, g := range groups {
+		if len(g.chains) <= 1 {
 			continue
 		}
 		// Chains #2..K (index 1..) generate per-User routing rules when they have active users.
-		for _, c := range chainsOnPort[1:] {
+		for _, c := range g.chains[1:] {
 			users := compiled.usersByChain[c.cfg.ID]
 			if len(users) == 0 {
 				continue
 			}
-			appendChainRoutingSig(&b, portKey, c, users)
+			appendChainRoutingSig(&b, g.key.port, c, users)
 		}
 	}
 	return b.String()
@@ -230,6 +233,8 @@ func gatewayOutboundSigHash(tag string, raw json.RawMessage) string {
 
 type validatedNode struct {
 	cfg                  NodeConfig
+	coreType             string
+	hints                parsedNodeHints
 	hasV4                bool
 	hasV6                bool
 	clientTransport      string
@@ -245,8 +250,9 @@ type validatedNode struct {
 }
 
 type validatedChain struct {
-	cfg  ChainConfig
-	hops []ChainHopConfig // sorted by HopOrder 0..len-1
+	cfg            ChainConfig
+	hops           []ChainHopConfig // sorted by HopOrder 0..len-1
+	terminatingIdx int              // index of first hop with client termination capability
 }
 
 type compiledCluster struct {
@@ -257,8 +263,16 @@ type compiledCluster struct {
 }
 
 func validateNodeRecord(n NodeConfig) (validatedNode, error) {
+	coreType, err := NormalizeCoreType(n.CoreType)
+	if err != nil {
+		return validatedNode{}, fmt.Errorf("xray: node %q: %w", n.Name, err)
+	}
 	if !n.Enabled {
-		return validatedNode{cfg: n}, nil
+		return validatedNode{cfg: n, coreType: coreType}, nil
+	}
+	hints, err := parseNodeCoreHints(n)
+	if err != nil {
+		return validatedNode{}, err
 	}
 	hasV4, hasV6, err := validateOptionalNodeIPs(n)
 	if err != nil {
@@ -267,9 +281,28 @@ func validateNodeRecord(n NodeConfig) (validatedNode, error) {
 	if err := ValidateWGIP(n.WGIP); err != nil {
 		return validatedNode{}, fmt.Errorf("xray: node %q: %w", n.Name, err)
 	}
+	vn := validatedNode{
+		cfg:      n,
+		coreType: coreType,
+		hints:    hints,
+		hasV4:    hasV4,
+		hasV6:    hasV6,
+	}
+	if coreType == CoreTypeHAProxy {
+		return vn, nil
+	}
+	return validateXrayNodeFields(vn)
+}
+
+func validateXrayNodeFields(vn validatedNode) (validatedNode, error) {
+	n := vn.cfg
+	hints := vn.hints
 	ct, err := NormalizeClientTransport(n.ClientTransport)
 	if err != nil {
 		return validatedNode{}, fmt.Errorf("xray: node %q: %w", n.Name, err)
+	}
+	if hints.clientTransport != "" {
+		ct = hints.clientTransport
 	}
 	tt, err := NormalizeTransitTransport(n.TransitTransport)
 	if err != nil {
@@ -279,10 +312,26 @@ func validateNodeRecord(n NodeConfig) (validatedNode, error) {
 	if err != nil {
 		return validatedNode{}, fmt.Errorf("xray: node %q: %w", n.Name, err)
 	}
+	if hints.fingerprint != "" {
+		fp = hints.fingerprint
+	}
 	spx, err := NormalizeSpiderX(n.SpiderX)
 	if err != nil {
 		return validatedNode{}, fmt.Errorf("xray: node %q: %w", n.Name, err)
 	}
+	if hints.spiderX != "" {
+		spx = hints.spiderX
+	}
+	vn.clientTransport = ct
+	vn.transitTransport = tt
+	vn.fingerprint = fp
+	vn.spiderX = spx
+	return validateXrayNodePolicyFields(vn)
+}
+
+func validateXrayNodePolicyFields(vn validatedNode) (validatedNode, error) {
+	n := vn.cfg
+	hints := vn.hints
 	ds, err := NormalizeDomainStrategy(n.DomainStrategy)
 	if err != nil {
 		return validatedNode{}, fmt.Errorf("xray: node %q: %w", n.Name, err)
@@ -303,6 +352,9 @@ func validateNodeRecord(n NodeConfig) (validatedNode, error) {
 	if err != nil {
 		return validatedNode{}, fmt.Errorf("xray: node %q: %w", n.Name, err)
 	}
+	if hints.transitXMux != nil {
+		xmux = hints.transitXMux
+	}
 	if err := ValidateTransitTCPKeepAliveInterval(n.TransitTCPKeepAliveInterval); err != nil {
 		return validatedNode{}, fmt.Errorf("xray: node %q: %w", n.Name, err)
 	}
@@ -310,22 +362,17 @@ func validateNodeRecord(n NodeConfig) (validatedNode, error) {
 	if n.TransitTCPKeepAliveInterval != nil {
 		v := *n.TransitTCPKeepAliveInterval
 		kaPtr = &v
+	} else if hints.tcpKeepAlive != nil {
+		v := *hints.tcpKeepAlive
+		kaPtr = &v
 	}
-	return validatedNode{
-		cfg:                  n,
-		hasV4:                hasV4,
-		hasV6:                hasV6,
-		clientTransport:      ct,
-		transitTransport:     tt,
-		fingerprint:          fp,
-		spiderX:              spx,
-		domainStrategy:       ds,
-		sniffingMode:         sm,
-		sniffingDestOverride: sdo,
-		blockPrivateIPs:      bpi,
-		transitXMux:          xmux,
-		transitKeepAlive:     kaPtr,
-	}, nil
+	vn.domainStrategy = ds
+	vn.sniffingMode = sm
+	vn.sniffingDestOverride = sdo
+	vn.blockPrivateIPs = bpi
+	vn.transitXMux = xmux
+	vn.transitKeepAlive = kaPtr
+	return vn, nil
 }
 
 func compileClusterChains(state ClusterState, requireGatewayOutbound bool) (compiledCluster, error) {
@@ -432,11 +479,84 @@ func validateActiveChain(c ChainConfig, nodesByID map[int64]validatedNode, requi
 		}
 	}
 
+	terminatingIdx, err := resolveAndValidateL4Topology(c.ID, hops, nodesByID)
+	if err != nil {
+		return validatedChain{}, err
+	}
+
 	if err := validateChainEgressConfig(c, seenGateways, requireGatewayOutbound); err != nil {
 		return validatedChain{}, err
 	}
 
-	return validatedChain{cfg: c, hops: hops}, nil
+	return validatedChain{cfg: c, hops: hops, terminatingIdx: terminatingIdx}, nil
+}
+
+func resolveAndValidateL4Topology(chainID int64, hops []ChainHopConfig, nodesByID map[int64]validatedNode) (int, error) {
+	terminatingIdx := -1
+	for i, h := range hops {
+		if h.Kind == ChainHopKindNode && CoreSupportsClientTermination(nodesByID[h.NodeID].coreType) {
+			terminatingIdx = i
+			break
+		}
+	}
+	if terminatingIdx == -1 {
+		return -1, fmt.Errorf("xray: chain %d has no client-terminating hop", chainID)
+	}
+
+	for i, h := range hops {
+		if h.Kind != ChainHopKindNode {
+			continue
+		}
+		if err := validateL4ChainHop(chainID, i, terminatingIdx, h, hops, nodesByID); err != nil {
+			return -1, err
+		}
+	}
+	return terminatingIdx, nil
+}
+
+func validateL4ChainHop(chainID int64, idx, terminatingIdx int, h ChainHopConfig, hops []ChainHopConfig, nodesByID map[int64]validatedNode) error {
+	vn := nodesByID[h.NodeID]
+	if CoreSupportsL4Passthrough(vn.coreType) {
+		return validateHAProxyHopPlacement(chainID, idx, terminatingIdx, hops, vn)
+	}
+	if idx > terminatingIdx {
+		trimmed := strings.TrimSpace(h.TransitUUID)
+		if trimmed == "" || trimmed != h.TransitUUID || containsAnyControl(h.TransitUUID) {
+			return fmt.Errorf("xray: chain %d hop %d missing valid transit_uuid", chainID, h.HopOrder)
+		}
+		return nil
+	}
+	if idx == terminatingIdx && idx > 0 {
+		prevVN := nodesByID[hops[idx-1].NodeID]
+		return validateL4ToXrayProxyProtocol(chainID, prevVN, vn)
+	}
+	return nil
+}
+
+func validateHAProxyHopPlacement(chainID int64, idx, terminatingIdx int, hops []ChainHopConfig, vn validatedNode) error {
+	if idx == len(hops)-1 {
+		return fmt.Errorf("xray: chain %d cannot use %s node %q as egress/last hop", chainID, vn.coreType, vn.cfg.Name)
+	}
+	if idx > terminatingIdx {
+		return fmt.Errorf("xray: chain %d cannot place %s node %q after terminating hop %d", chainID, vn.coreType, vn.cfg.Name, terminatingIdx)
+	}
+	if idx+1 < len(hops) && hops[idx+1].Kind == ChainHopKindGateway {
+		return fmt.Errorf("xray: chain %d cannot place gateway hop %d directly after %s hop %d", chainID, hops[idx+1].HopOrder, vn.coreType, idx)
+	}
+	return nil
+}
+
+func validateL4ToXrayProxyProtocol(chainID int64, upstreamHA, termXray validatedNode) error {
+	if termXray.hints.acceptProxyProtocol == nil {
+		return nil
+	}
+	if upstreamHA.hints.haSendProxyV2 && !*termXray.hints.acceptProxyProtocol {
+		return fmt.Errorf("xray: chain %d upstream haproxy %q has send_proxy_v2 enabled but terminating node %q disables accept_proxy_protocol", chainID, upstreamHA.cfg.Name, termXray.cfg.Name)
+	}
+	if !upstreamHA.hints.haSendProxyV2 && *termXray.hints.acceptProxyProtocol && !termXray.cfg.ExitSNIMux {
+		return fmt.Errorf("xray: chain %d terminating node %q requires accept_proxy_protocol but upstream haproxy %q has send_proxy_v2 disabled", chainID, termXray.cfg.Name, upstreamHA.cfg.Name)
+	}
+	return nil
 }
 
 func validateChainEgressConfig(c ChainConfig, seenGateways map[int64]int, requireGatewayOutbound bool) error {
@@ -615,8 +735,13 @@ func normalizeChainTransitFamily(family string) (string, error) {
 }
 
 func validateChainTransitHop(h ChainHopConfig, prevNode *NodeConfig, hopNode NodeConfig, chainID int64) error {
-	if strings.TrimSpace(h.TransitUUID) == "" || strings.TrimSpace(h.TransitUUID) != h.TransitUUID || containsAnyControl(h.TransitUUID) {
-		return fmt.Errorf("xray: chain %d hop %d missing valid transit_uuid", chainID, h.HopOrder)
+	if h.TransitUUID != "" && (strings.TrimSpace(h.TransitUUID) != h.TransitUUID || containsAnyControl(h.TransitUUID)) {
+		return fmt.Errorf("xray: chain %d hop %d has invalid transit_uuid", chainID, h.HopOrder)
+	}
+	if prevNode != nil && CoreSupportsClientTermination(prevNode.CoreType) {
+		if strings.TrimSpace(h.TransitUUID) == "" {
+			return fmt.Errorf("xray: chain %d hop %d missing valid transit_uuid", chainID, h.HopOrder)
+		}
 	}
 	switch h.TransitFamily {
 	case TransitFamilyIPv4:
@@ -714,26 +839,6 @@ func containsAnyControl(s string) bool {
 	return false
 }
 
-func groupEntryChainsForNode(chains []validatedChain, nodeID int64) ([]int, map[int][]validatedChain) {
-	byPort := make(map[int][]validatedChain)
-	for _, c := range chains {
-		if c.hops[0].NodeID != nodeID {
-			continue
-		}
-		portKey := c.cfg.EntryPort
-		byPort[portKey] = append(byPort[portKey], c)
-	}
-	portKeys := make([]int, 0, len(byPort))
-	for k := range byPort {
-		portKeys = append(portKeys, k)
-		sort.Slice(byPort[k], func(i, j int) bool {
-			return byPort[k][i].cfg.ID < byPort[k][j].cfg.ID
-		})
-	}
-	sort.Ints(portKeys)
-	return portKeys, byPort
-}
-
 type transitEdge struct {
 	chain validatedChain
 	hop   ChainHopConfig
@@ -743,7 +848,7 @@ func collectTransitEdgesForNode(chains []validatedChain, nodeID int64) []transit
 	var edges []transitEdge
 	for _, c := range chains {
 		for _, h := range c.hops {
-			if h.HopOrder > 0 && h.Kind == ChainHopKindNode && h.NodeID == nodeID {
+			if h.HopOrder > c.terminatingIdx && h.Kind == ChainHopKindNode && h.NodeID == nodeID {
 				edges = append(edges, transitEdge{chain: c, hop: h})
 				break
 			}
@@ -759,7 +864,7 @@ func collectTransitEdgesForNode(chains []validatedChain, nodeID int64) []transit
 }
 
 func clientChainTargetTag(c validatedChain) string {
-	return chainHopTargetTag(c, 0)
+	return chainHopTargetTag(c, c.terminatingIdx)
 }
 
 func chainHopTargetTag(c validatedChain, curHopOrder int) string {
@@ -888,20 +993,22 @@ func buildGraphInboundUsers(state ClusterState, nodeName string) ([]InboundUserL
 		return nil, err
 	}
 	vn := compiled.nodesByID[node.ID]
+	if vn.coreType != CoreTypeXray {
+		return nil, fmt.Errorf("xray: node %q uses core_type %q (not xray)", vn.cfg.Name, vn.coreType)
+	}
 	flow := clientFlowForTransport(vn.clientTransport)
 
-	portKeys, byPort := groupEntryChainsForNode(compiled.chains, node.ID)
-	if len(portKeys) == 0 {
+	groups, err := resolveNodeClientGroups(vn, compiled.chains, compiled.nodesByID)
+	if err != nil {
+		return nil, err
+	}
+	if len(groups) == 0 {
 		return []InboundUserList{}, nil
 	}
 
 	var out []InboundUserList
-	for _, portKey := range portKeys {
-		specs, _, err := resolveClientPortListeners(vn, portKey)
-		if err != nil {
-			return nil, err
-		}
-		clients, err := mergePortClients(byPort[portKey], compiled.usersByChain, flow, vn.cfg.Name, portKey)
+	for _, g := range groups {
+		clients, err := mergePortClients(g.chains, compiled.usersByChain, flow, vn.cfg.Name, g.listenPort)
 		if err != nil {
 			return nil, err
 		}
@@ -909,7 +1016,7 @@ func buildGraphInboundUsers(state ClusterState, nodeName string) ([]InboundUserL
 		for i, c := range clients {
 			iu[i] = InboundUser{UUID: c.ID, Email: c.Email, Flow: c.Flow}
 		}
-		for _, spec := range specs {
+		for _, spec := range g.specs {
 			out = append(out, InboundUserList{Tag: spec.tag, Users: iu})
 		}
 	}
@@ -998,12 +1105,18 @@ func buildGraphNodeConfig(state ClusterState, nodeName string) (*Config, error) 
 		return nil, err
 	}
 	vn := compiled.nodesByID[node.ID]
+	if vn.coreType != CoreTypeXray {
+		return nil, fmt.Errorf("xray: node %q uses core_type %q (not xray)", vn.cfg.Name, vn.coreType)
+	}
 
-	portKeys, byPort := groupEntryChainsForNode(compiled.chains, node.ID)
+	clientGroups, err := resolveNodeClientGroups(vn, compiled.chains, compiled.nodesByID)
+	if err != nil {
+		return nil, err
+	}
 	transitEdges := collectTransitEdgesForNode(compiled.chains, node.ID)
 
 	// Unused node: minimal fail-closed config (api inbound + block outbound + base rules + catch-all).
-	if len(portKeys) == 0 && len(transitEdges) == 0 {
+	if len(clientGroups) == 0 && len(transitEdges) == 0 {
 		return buildMinimalFailClosedConfig(compiled.defaults.apiPort, resolveNodeDomainStrategy(vn, false))
 	}
 
@@ -1015,10 +1128,10 @@ func buildGraphNodeConfig(state ClusterState, nodeName string) (*Config, error) 
 		state:            state,
 		compiled:         compiled,
 		vn:               vn,
-		portKeys:         portKeys,
-		byPort:           byPort,
+		clientGroups:     clientGroups,
 		transitEdges:     transitEdges,
 		usedPorts:        map[int]string{compiled.defaults.apiPort: "api"},
+		bindRegistry:     map[int]*transitPortBindState{},
 		inbounds:         []InboundConfig{buildAPIInbound(compiled.defaults.apiPort)},
 		rules:            baseRoutingRules(blockPrivateIPs),
 		seenOutTags:      make(map[string]struct{}),
@@ -1026,6 +1139,9 @@ func buildGraphNodeConfig(state ClusterState, nodeName string) (*Config, error) 
 		sniffing:         resolveNodeSniffing(vn, hasFreedomEgress),
 		transitXMux:      resolveTransitXMux(vn, compiled.defaults),
 		transitKeepAlive: resolveTransitKeepAlive(vn, compiled.defaults),
+	}
+	if err := b.registerPortBind("api", "127.0.0.1", compiled.defaults.apiPort, false); err != nil {
+		return nil, err
 	}
 	return b.build()
 }
@@ -1048,10 +1164,10 @@ type graphNodeBuilder struct {
 	state            ClusterState
 	compiled         compiledCluster
 	vn               validatedNode
-	portKeys         []int
-	byPort           map[int][]validatedChain
+	clientGroups     []clientListenerGroup
 	transitEdges     []transitEdge
 	usedPorts        map[int]string
+	bindRegistry     map[int]*transitPortBindState
 	inbounds         []InboundConfig
 	outbounds        []json.RawMessage
 	rules            []RoutingRule
@@ -1060,6 +1176,25 @@ type graphNodeBuilder struct {
 	sniffing         *SniffingConfig
 	transitXMux      *XHTTPXMuxSettings
 	transitKeepAlive int
+}
+
+func (b *graphNodeBuilder) registerPortBind(tag, listen string, port int, v6Only bool) error {
+	addr, err := netip.ParseAddr(strings.TrimSpace(listen))
+	if err != nil || !addr.IsValid() {
+		return fmt.Errorf("xray: node %q listener %s has invalid listen address %q", b.vn.cfg.Name, tag, listen)
+	}
+	addr = addr.Unmap()
+	state := b.bindRegistry[port]
+	if state == nil {
+		state = &transitPortBindState{}
+		b.bindRegistry[port] = state
+	}
+	return recordTransitBind(state, b.vn.cfg.Name, transitListenerSpec{
+		tag:     tag,
+		listen:  listen,
+		port:    port,
+		sockopt: &SockoptSettings{V6Only: v6Only},
+	}, addr)
 }
 
 func (b *graphNodeBuilder) build() (*Config, error) {
@@ -1099,7 +1234,7 @@ func (b *graphNodeBuilder) build() (*Config, error) {
 
 func (b *graphNodeBuilder) prepareRealityAndTransitPorts(transitPort int, needV4Transit, needV6Transit bool) (string, error) {
 	var realityDest string
-	if len(b.portKeys) > 0 || needV4Transit || needV6Transit {
+	if len(b.clientGroups) > 0 || needV4Transit || needV6Transit {
 		var err error
 		realityDest, err = resolveRealityDest(b.vn.cfg, CollectClusterIPs(b.state.Nodes))
 		if err != nil {
@@ -1138,49 +1273,86 @@ func (b *graphNodeBuilder) checkSelfStealCoverPort(port int, label string) error
 	return nil
 }
 
+func (b *graphNodeBuilder) resolvedClientXHTTPParams() (shortIDs []string, mode, path, padding string) {
+	td := b.compiled.defaults
+	hints := b.vn.hints
+	shortIDs = []string{b.vn.cfg.RealityShortID}
+	if len(hints.shortIDs) > 0 {
+		shortIDs = hints.shortIDs
+	}
+	mode = td.xhttpMode
+	if hints.xhttpMode != "" {
+		mode = hints.xhttpMode
+	}
+	path = td.xhttpPath
+	if hints.xhttpPath != "" {
+		path = hints.xhttpPath
+	}
+	padding = td.xPadding
+	if hints.xPaddingBytes != "" {
+		padding = hints.xPaddingBytes
+	}
+	return shortIDs, mode, path, padding
+}
+
 func (b *graphNodeBuilder) appendClientSections(realityDest string, transitPort int) error {
 	flow := clientFlowForTransport(b.vn.clientTransport)
-	td := b.compiled.defaults
+	hints := b.vn.hints
+	shortIDs, xhttpMode, xhttpPath, xPadding := b.resolvedClientXHTTPParams()
 
-	for _, portKey := range b.portKeys {
-		chainsOnPort := b.byPort[portKey]
-		specs, listenPort, err := resolveClientPortListeners(b.vn, portKey)
-		if err != nil {
+	for _, g := range b.clientGroups {
+		if g.listenPort == transitPort {
+			return fmt.Errorf("xray: node %q client port %d collides with transit_port (%d)", b.vn.cfg.Name, g.listenPort, transitPort)
+		}
+		if err := b.checkSelfStealCoverPort(g.listenPort, fmt.Sprintf("client port %d", g.listenPort)); err != nil {
 			return err
 		}
-		if prev, exists := b.usedPorts[listenPort]; exists {
-			return fmt.Errorf("xray: node %q port %d collision between %s and client port %d", b.vn.cfg.Name, listenPort, prev, portKey)
-		}
-		if listenPort == transitPort {
-			return fmt.Errorf("xray: node %q client port %d collides with transit_port (%d)", b.vn.cfg.Name, listenPort, transitPort)
-		}
-		if err := b.checkSelfStealCoverPort(listenPort, fmt.Sprintf("client port %d", listenPort)); err != nil {
-			return err
-		}
-		b.usedPorts[listenPort] = fmt.Sprintf("client-%d", portKey)
-
-		clients, err := mergePortClients(chainsOnPort, b.compiled.usersByChain, flow, b.vn.cfg.Name, portKey)
-		if err != nil {
-			return err
-		}
-
-		clientTags := make([]string, 0, len(specs))
-		for _, spec := range specs {
-			b.inbounds = append(b.inbounds, buildVLESSInbound(
-				spec.tag, spec.listen, spec.port, clients, b.vn.clientTransport,
-				realityDest, b.vn.cfg.RealitySNI, b.vn.cfg.RealityPrivateKey, b.vn.cfg.RealityShortID,
-				td.xhttpMode, td.xhttpPath, td.xPadding, nil, spec.sockopt, b.sniffing,
-			))
-			clientTags = append(clientTags, spec.tag)
-		}
-
-		for _, c := range chainsOnPort {
-			if err := b.appendChainTargetOutbound(c, 0); err != nil {
+		for _, spec := range g.specs {
+			v6Only := spec.sockopt != nil && spec.sockopt.V6Only
+			if err := b.registerPortBind(spec.tag, spec.listen, spec.port, v6Only); err != nil {
 				return err
 			}
 		}
 
-		b.appendClientPortRoutingRules(chainsOnPort, clientTags)
+		clients, err := mergePortClients(g.chains, b.compiled.usersByChain, flow, b.vn.cfg.Name, g.listenPort)
+		if err != nil {
+			return err
+		}
+
+		clientTags := make([]string, 0, len(g.specs))
+		for _, spec := range g.specs {
+			b.inbounds = append(b.inbounds, buildVLESSInboundWithOptions(vlessInboundOptions{
+				tag:             spec.tag,
+				listen:          spec.listen,
+				port:            spec.port,
+				clients:         clients,
+				transport:       b.vn.clientTransport,
+				dest:            realityDest,
+				sni:             b.vn.cfg.RealitySNI,
+				privateKey:      b.vn.cfg.RealityPrivateKey,
+				shortIDs:        shortIDs,
+				xhttpMode:       xhttpMode,
+				xhttpPath:       xhttpPath,
+				xPadding:        xPadding,
+				xmux:            hints.clientXMux,
+				wsPath:          hints.wsPath,
+				wsHost:          hints.wsHost,
+				grpcServiceName: hints.grpcServiceName,
+				httpUpgradePath: hints.httpUpgradePath,
+				httpUpgradeHost: hints.httpUpgradeHost,
+				sockopt:         spec.sockopt,
+				sniffing:        b.sniffing,
+			}))
+			clientTags = append(clientTags, spec.tag)
+		}
+
+		for _, c := range g.chains {
+			if err := b.appendChainTargetOutbound(c, c.terminatingIdx); err != nil {
+				return err
+			}
+		}
+
+		b.appendClientPortRoutingRules(g.chains, clientTags)
 	}
 	return nil
 }

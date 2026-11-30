@@ -17,14 +17,24 @@ const (
 	ChainModeGateway   = "gateway"
 	ChainModeBlackhole = "blackhole"
 
+	CoreTypeXray    = "xray"
+	CoreTypeHAProxy = "haproxy"
+
+	ConfigModeManaged  = "managed"
+	ConfigModeTemplate = "template"
+	ConfigModeRaw      = "raw"
+
 	RealityModeSelfSteal = "self_steal"
 	RealityModeExternal  = "external"
 
-	ClientTransportXHTTP   = "xhttp"
-	ClientTransportVision  = "vision"
-	TransitTransportXHTTP  = "xhttp"
-	TransitTransportVision = "vision"
-	VLESSFlowVision        = "xtls-rprx-vision"
+	ClientTransportXHTTP       = "xhttp"
+	ClientTransportVision      = "vision"
+	ClientTransportWS          = "ws"
+	ClientTransportGRPC        = "grpc"
+	ClientTransportHTTPUpgrade = "httpupgrade"
+	TransitTransportXHTTP      = "xhttp"
+	TransitTransportVision     = "vision"
+	VLESSFlowVision            = "xtls-rprx-vision"
 
 	UserStatusActive   = "active"
 	UserStatusDisabled = "disabled"
@@ -95,6 +105,10 @@ type NodeConfig struct {
 	BlockPrivateIPs             string             // "" | "auto" | "on" | "true" | "off" | "false"
 	TransitXHTTPXMux            *XHTTPXMuxSettings // nil defaults to {HKeepAlivePeriod: 30} on XHTTP transit
 	TransitTCPKeepAliveInterval *int               // nil defaults to 30 on XHTTP transit; 0 omits tcpKeepAliveInterval
+	CoreType                    string             // "" or "xray" (default) | "haproxy"
+	CoreConfigJSON              string             // optional structured core JSON config
+	ConfigMode                  string             // "" or "managed" | "template" | "raw"
+	ConfigTemplate              string             // optional template or raw config payload
 	Enabled                     bool
 }
 
@@ -150,24 +164,27 @@ type ClusterState struct {
 
 // SubscriptionEndpoint represents a single public proxy endpoint published in user subscriptions.
 type SubscriptionEndpoint struct {
-	Label         string `json:"label"`
-	NodeName      string `json:"node_name"`
-	Host          string `json:"host"`
-	Port          int    `json:"port"`
-	SNI           string `json:"sni"`
-	PublicKey     string `json:"public_key"`
-	ShortID       string `json:"short_id"`
-	Fingerprint   string `json:"fingerprint"`
-	SpiderX       string `json:"spider_x,omitempty"`
-	Transport     string `json:"transport,omitempty"`
-	Flow          string `json:"flow,omitempty"`
-	XHTTPPath     string `json:"xhttp_path"`
-	XHTTPMode     string `json:"xhttp_mode"`
-	XPaddingBytes string `json:"x_padding_bytes"`
-	Family        string `json:"family"` // "ipv4" | "ipv6"
-	ClientUUID    string `json:"client_uuid,omitempty"`
-	ChainID       int64  `json:"chain_id,omitempty"`
-	ChainLabel    string `json:"chain_label,omitempty"`
+	Label          string             `json:"label"`
+	NodeName       string             `json:"node_name"`
+	Host           string             `json:"host"`
+	Port           int                `json:"port"`
+	SNI            string             `json:"sni"`
+	PublicKey      string             `json:"public_key"`
+	ShortID        string             `json:"short_id"`
+	Fingerprint    string             `json:"fingerprint"`
+	SpiderX        string             `json:"spider_x,omitempty"`
+	Transport      string             `json:"transport,omitempty"`
+	Flow           string             `json:"flow,omitempty"`
+	XHTTPPath      string             `json:"xhttp_path"`
+	XHTTPMode      string             `json:"xhttp_mode"`
+	XPaddingBytes  string             `json:"x_padding_bytes"`
+	XMux           *XHTTPXMuxSettings `json:"xmux,omitempty"`
+	Family         string             `json:"family"` // "ipv4" | "ipv6"
+	ClientUUID     string             `json:"client_uuid,omitempty"`
+	ChainID        int64              `json:"chain_id,omitempty"`
+	ChainLabel     string             `json:"chain_label,omitempty"`
+	SourceCoreType string             `json:"source_core_type,omitempty"`
+	EntryCoreType  string             `json:"entry_core_type,omitempty"`
 }
 
 // InboundUser describes a single VLESS client entry for live Xray gRPC HandlerService sync.
@@ -257,13 +274,33 @@ type VLESSClient struct {
 	Flow  string `json:"flow,omitempty"`
 }
 
-// StreamSettings configures XHTTP + REALITY transport and socket options.
+// StreamSettings configures XHTTP/WS/gRPC/HTTPUpgrade + REALITY transport and socket options.
 type StreamSettings struct {
-	Network         string                 `json:"network"`
-	Security        string                 `json:"security"`
-	RealitySettings *RealityServerSettings `json:"realitySettings,omitempty"`
-	XHTTPSettings   *XHTTPSettings         `json:"xhttpSettings,omitempty"`
-	Sockopt         *SockoptSettings       `json:"sockopt,omitempty"`
+	Network             string                 `json:"network"`
+	Security            string                 `json:"security"`
+	RealitySettings     *RealityServerSettings `json:"realitySettings,omitempty"`
+	XHTTPSettings       *XHTTPSettings         `json:"xhttpSettings,omitempty"`
+	WSSettings          *WSSettings            `json:"wsSettings,omitempty"`
+	GRPCSettings        *GRPCSettings          `json:"grpcSettings,omitempty"`
+	HTTPUpgradeSettings *HTTPUpgradeSettings   `json:"httpupgradeSettings,omitempty"`
+	Sockopt             *SockoptSettings       `json:"sockopt,omitempty"`
+}
+
+// WSSettings configures Xray WebSocket transport.
+type WSSettings struct {
+	Path string `json:"path,omitempty"`
+	Host string `json:"host,omitempty"`
+}
+
+// GRPCSettings configures Xray gRPC transport.
+type GRPCSettings struct {
+	ServiceName string `json:"serviceName,omitempty"`
+}
+
+// HTTPUpgradeSettings configures Xray HTTPUpgrade transport.
+type HTTPUpgradeSettings struct {
+	Path string `json:"path,omitempty"`
+	Host string `json:"host,omitempty"`
 }
 
 // OutboundStreamSettings configures client-side transport and socket options for transit hops.
@@ -313,13 +350,15 @@ type XHTTPXMuxSettings struct {
 	HKeepAlivePeriod int64  `json:"hKeepAlivePeriod,omitempty"`
 }
 
-// SockoptSettings configures low-level socket flags such as v6only, PROXY protocol, dialerProxy, keepalive, and domainStrategy.
+// SockoptSettings configures low-level socket flags such as v6only, PROXY protocol, dialerProxy, keepalive, fast open, and domainStrategy.
 type SockoptSettings struct {
 	V6Only               bool   `json:"v6only,omitempty"`
 	AcceptProxyProtocol  bool   `json:"acceptProxyProtocol,omitempty"`
 	DialerProxy          string `json:"dialerProxy,omitempty"`
 	DomainStrategy       string `json:"domainStrategy,omitempty"`
 	TCPKeepAliveInterval int    `json:"tcpKeepAliveInterval,omitempty"`
+	TCPKeepAliveIdle     int    `json:"tcpKeepAliveIdle,omitempty"`
+	TCPFastOpen          *bool  `json:"tcpFastOpen,omitempty"`
 }
 
 // SniffingConfig enables protocol sniffing for BitTorrent/private-IP blocking.

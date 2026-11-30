@@ -330,6 +330,11 @@ func CollectClusterIPs(nodes []NodeConfig) []netip.Addr {
 	return out
 }
 
+// ValidateShortID validates an optional REALITY short ID (empty or even-length hex up to 16 chars).
+func ValidateShortID(sid string) error {
+	return validateShortID(sid)
+}
+
 func validateShortID(sid string) error {
 	if sid == "" {
 		return nil
@@ -401,7 +406,45 @@ func ValidateWGIP(raw string) error {
 	return errors.New("xray: wg_ip must lie in private, CGNAT, or ULA range")
 }
 
-// NormalizeClientTransport validates and normalizes a node's client_transport mode.
+// NormalizeCoreType validates and normalizes a node's core_type.
+// Empty string defaults to CoreTypeXray ("xray"); only "xray" and "haproxy" are accepted.
+func NormalizeCoreType(coreType string) (string, error) {
+	switch coreType {
+	case "", CoreTypeXray:
+		return CoreTypeXray, nil
+	case CoreTypeHAProxy:
+		return CoreTypeHAProxy, nil
+	default:
+		return "", fmt.Errorf("xray: unsupported core_type %q (allowed: %q, %q)", coreType, CoreTypeXray, CoreTypeHAProxy)
+	}
+}
+
+// CoreSupportsClientTermination reports whether the given core type can terminate client proxy protocols.
+func CoreSupportsClientTermination(coreType string) bool {
+	return coreType == "" || coreType == CoreTypeXray
+}
+
+// CoreSupportsL4Passthrough reports whether the given core type acts as an L4 passthrough relay.
+func CoreSupportsL4Passthrough(coreType string) bool {
+	return coreType == CoreTypeHAProxy
+}
+
+// NormalizeConfigMode validates and normalizes a node's config_mode.
+// Empty string defaults to ConfigModeManaged ("managed").
+func NormalizeConfigMode(mode string) (string, error) {
+	switch mode {
+	case "", ConfigModeManaged:
+		return ConfigModeManaged, nil
+	case ConfigModeTemplate:
+		return ConfigModeTemplate, nil
+	case ConfigModeRaw:
+		return ConfigModeRaw, nil
+	default:
+		return "", fmt.Errorf("xray: unsupported config_mode %q (allowed: managed, template, raw)", mode)
+	}
+}
+
+// NormalizeClientTransport validates and normalizes a node's legacy client_transport mode.
 // Empty string defaults to ClientTransportXHTTP ("xhttp"); only "xhttp" and "vision"
 // are accepted and any other value fails closed.
 func NormalizeClientTransport(transport string) (string, error) {
@@ -412,6 +455,19 @@ func NormalizeClientTransport(transport string) (string, error) {
 		return ClientTransportVision, nil
 	default:
 		return "", fmt.Errorf("xray: unsupported client_transport %q (allowed: %q, %q)", transport, ClientTransportXHTTP, ClientTransportVision)
+	}
+}
+
+// NormalizeCoreClientTransport validates and normalizes an extended XrayCoreConfig client_transport.
+// Accepts "xhttp", "vision", "ws", "grpc", and "httpupgrade" (empty defaults to "xhttp").
+func NormalizeCoreClientTransport(transport string) (string, error) {
+	switch transport {
+	case "", ClientTransportXHTTP:
+		return ClientTransportXHTTP, nil
+	case ClientTransportVision, ClientTransportWS, ClientTransportGRPC, ClientTransportHTTPUpgrade:
+		return transport, nil
+	default:
+		return "", fmt.Errorf("xray: unsupported core client_transport %q (allowed: xhttp, vision, ws, grpc, httpupgrade)", transport)
 	}
 }
 

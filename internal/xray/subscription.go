@@ -61,8 +61,9 @@ func BuildSubscriptionEndpointsFromChains(
 		if !ok {
 			continue
 		}
-		entry := nodesByID[vc.hops[0].NodeID].cfg
-		endpoints = append(endpoints, buildChainNodeEndpoints(entry, vc.cfg, b.ClientUUID, resolvedOpts)...)
+		entry := nodesByID[vc.hops[0].NodeID]
+		term := nodesByID[vc.hops[vc.terminatingIdx].NodeID]
+		endpoints = append(endpoints, buildChainNodeEndpoints(entry, term, vc.cfg, b.ClientUUID, resolvedOpts)...)
 	}
 	return endpoints
 }
@@ -108,57 +109,14 @@ func indexActiveChainsForSub(chains []ChainConfig, nodesByID map[int64]validated
 }
 
 func buildChainNodeEndpoints(
-	entry NodeConfig,
+	entryVN validatedNode,
+	termVN validatedNode,
 	chain ChainConfig,
 	clientUUID string,
 	opts SubscriptionOptions,
 ) []SubscriptionEndpoint {
-	label := strings.TrimSpace(chain.Label)
-	if label == "" {
-		label = strings.TrimSpace(chain.Name)
-	}
-	if label == "" {
-		label = entry.Name
-	}
-
-	port := chain.EntryPort
-	if port == 0 {
-		port = DefaultPublicPort
-	}
-
-	fp := opts.Fingerprint
-	if entry.Fingerprint != "" {
-		fp = strings.ToLower(entry.Fingerprint)
-	}
-	spx := opts.SpiderX
-	if entry.SpiderX != "" {
-		spx = entry.SpiderX
-	}
-
-	base := SubscriptionEndpoint{
-		Label:         label,
-		NodeName:      entry.Name,
-		Port:          port,
-		SNI:           entry.RealitySNI,
-		PublicKey:     entry.RealityPublicKey,
-		ShortID:       entry.RealityShortID,
-		Fingerprint:   fp,
-		SpiderX:       spx,
-		Transport:     ClientTransportXHTTP,
-		XHTTPPath:     opts.XHTTPPath,
-		XHTTPMode:     opts.XHTTPMode,
-		XPaddingBytes: opts.XPaddingBytes,
-		ClientUUID:    clientUUID,
-		ChainID:       chain.ID,
-		ChainLabel:    chain.Label,
-	}
-	if entry.ClientTransport == ClientTransportVision {
-		base.Transport = "tcp"
-		base.Flow = VLESSFlowVision
-		base.XHTTPPath = ""
-		base.XHTTPMode = ""
-		base.XPaddingBytes = ""
-	}
+	entry := entryVN.cfg
+	base, label := buildBaseSubscriptionEndpoint(entryVN, termVN, chain, clientUUID, opts)
 
 	if domain := strings.TrimSpace(entry.PublicDomain); domain != "" {
 		ep := base
@@ -185,6 +143,72 @@ func buildChainNodeEndpoints(
 		out = append(out, ep)
 	}
 	return out
+}
+
+func buildBaseSubscriptionEndpoint(
+	entryVN validatedNode,
+	termVN validatedNode,
+	chain ChainConfig,
+	clientUUID string,
+	opts SubscriptionOptions,
+) (SubscriptionEndpoint, string) {
+	entry, term := entryVN.cfg, termVN.cfg
+	label := firstSubNonEmpty(strings.TrimSpace(chain.Label), strings.TrimSpace(chain.Name), entry.Name)
+
+	port := chain.EntryPort
+	if port == 0 {
+		if entryVN.coreType == CoreTypeHAProxy && entryVN.hints.haDefaultPort > 0 {
+			port = entryVN.hints.haDefaultPort
+		} else {
+			port = DefaultPublicPort
+		}
+	}
+
+	fp := firstSubNonEmpty(strings.ToLower(termVN.fingerprint), opts.Fingerprint)
+	spx := firstSubNonEmpty(termVN.spiderX, opts.SpiderX)
+	shortID := term.RealityShortID
+	if shortID == "" && len(termVN.hints.shortIDs) > 0 {
+		shortID = termVN.hints.shortIDs[0]
+	}
+
+	base := SubscriptionEndpoint{
+		Label:          label,
+		NodeName:       entry.Name,
+		Port:           port,
+		SNI:            term.RealitySNI,
+		PublicKey:      term.RealityPublicKey,
+		ShortID:        shortID,
+		Fingerprint:    fp,
+		SpiderX:        spx,
+		Transport:      termVN.clientTransport,
+		XHTTPPath:      firstSubNonEmpty(termVN.hints.xhttpPath, opts.XHTTPPath),
+		XHTTPMode:      firstSubNonEmpty(termVN.hints.xhttpMode, opts.XHTTPMode),
+		XPaddingBytes:  firstSubNonEmpty(termVN.hints.xPaddingBytes, opts.XPaddingBytes),
+		XMux:           cloneXHTTPXMux(termVN.hints.clientXMux),
+		ClientUUID:     clientUUID,
+		ChainID:        chain.ID,
+		ChainLabel:     chain.Label,
+		SourceCoreType: termVN.coreType,
+		EntryCoreType:  entryVN.coreType,
+	}
+	switch termVN.clientTransport {
+	case ClientTransportVision:
+		base.Transport = "tcp"
+		base.Flow = VLESSFlowVision
+		base.XHTTPPath, base.XHTTPMode, base.XPaddingBytes, base.XMux = "", "", "", nil
+	case ClientTransportWS, ClientTransportGRPC, ClientTransportHTTPUpgrade:
+		base.XHTTPPath, base.XHTTPMode, base.XPaddingBytes, base.XMux = "", "", "", nil
+	}
+	return base, label
+}
+
+func firstSubNonEmpty(vals ...string) string {
+	for _, v := range vals {
+		if v != "" {
+			return v
+		}
+	}
+	return ""
 }
 
 func resolveSubscriptionOptions(opts SubscriptionOptions) (SubscriptionOptions, bool) {

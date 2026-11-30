@@ -1,0 +1,498 @@
+package core
+
+import (
+	"fmt"
+	"sort"
+	"strings"
+
+	"github.com/prorok210/waygate/internal/xray"
+)
+
+// ResolvedHop describes a validated hop in a chain paired with its resolved node context and driver.
+type ResolvedHop struct {
+	Hop          xray.ChainHopConfig
+	Node         *NodeContext
+	Driver       CoreDriver
+	Capabilities CoreCapabilities
+}
+
+// ResolvedChain holds a validated enabled non-blackhole chain with its terminating hop resolved.
+type ResolvedChain struct {
+	Chain             xray.ChainConfig
+	Hops              []ResolvedHop
+	EntryHopIdx       int
+	TerminatingHopIdx int
+	TerminatingNode   NodeContext
+}
+
+// HAProxyEdge represents one L4 forwarding rule from an HAProxy node to its immediate downstream hop.
+type HAProxyEdge struct {
+	ChainID               int64
+	ChainName             string
+	EntryPort             int
+	TransitFamily         string
+	TargetAddr            string
+	TargetPort            int
+	DownstreamSNI         string
+	DownstreamAcceptProxy bool
+	UpstreamSendsProxyV2  bool
+	NextHopNodeID         int64
+	NextHopName           string
+	NextHopCoreType       string
+	TerminatingNodeID     int64
+	TerminatingNodeName   string
+}
+
+// ChainGraph contains the validated L4-aware topology across all enabled chains and nodes.
+type ChainGraph struct {
+	Chains               []ResolvedChain
+	NodesByID            map[int64]NodeContext
+	HAProxyEdgesByNodeID map[int64][]HAProxyEdge
+}
+
+// TopologicalNodeOrder returns nodes in reverse topological order (downstream before upstream),
+// spanning both L4 passthrough (haproxy) and Xray hops as well as intermediate gateways.
+func TopologicalNodeOrder(nodes []xray.NodeConfig, chains []xray.ChainConfig) []xray.NodeConfig {
+	return xray.TopologicalNodeOrder(nodes, chains)
+}
+
+// ResolveChainGraph validates and compiles cluster nodes and chains using reg to resolve
+// CoreDriver capabilities (e.g. SupportsClientTermination, SupportsL4Passthrough).
+func ResolveChainGraph(reg *Registry, state xray.ClusterState) (*ChainGraph, error) {
+	if reg == nil {
+		reg = DefaultRegistry()
+	}
+
+	nodesByID, driversByNodeID, err := indexGraphNodes(reg, state.Nodes)
+	if err != nil {
+		return nil, err
+	}
+
+	resolvedChains, err := resolveGraphChains(state.Chains, nodesByID, driversByNodeID)
+	if err != nil {
+		return nil, err
+	}
+
+	edgesByNode := buildHAProxyEdges(resolvedChains)
+	if err := validateHAProxyEdgesConsistency(nodesByID, edgesByNode); err != nil {
+		return nil, err
+	}
+
+	return &ChainGraph{
+		Chains:               resolvedChains,
+		NodesByID:            nodesByID,
+		HAProxyEdgesByNodeID: edgesByNode,
+	}, nil
+}
+
+func validateHAProxyEdgesConsistency(nodesByID map[int64]NodeContext, edgesByNode map[int64][]HAProxyEdge) error {
+	for nodeID, edges := range edgesByNode {
+		nc := nodesByID[nodeID]
+		if nc.EffectiveConfigMode() == ConfigModeRaw {
+			continue
+		}
+		haCfg, err := parseHAProxyCoreConfig(nc.EffectiveCoreConfigJSON())
+		if err != nil {
+			return err
+		}
+		byPort, ports := groupHAProxyEdgesByPort(edges)
+		for _, port := range ports {
+			if err := validateHAProxyNodePortEdges(nc.Node.Name, port, haCfg, byPort[port]); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func validateHAProxyNodePortEdges(nodeName string, port int, haCfg HAProxyCoreConfig, edgesOnPort []HAProxyEdge) error {
+	if _, err := checkConsistentUpstreamProxy(nodeName, port, edgesOnPort); err != nil {
+		return err
+	}
+	sniMode := haCfg.EffectiveSNIRoutingMode()
+	if len(edgesOnPort) > 1 && sniMode == SNIRoutingOff {
+		return fmt.Errorf("core: haproxy node %q port %d has %d chains with sni_routing_mode=off", nodeName, port, len(edgesOnPort))
+	}
+	if sniMode == SNIRoutingAlways || (sniMode == SNIRoutingAuto && len(edgesOnPort) > 1) {
+		if err := checkUniqueEdgeSNIs(nodeName, port, edgesOnPort); err != nil {
+			return err
+		}
+	}
+	for _, e := range edgesOnPort {
+		if err := validateProxyV2Consistency(nodeName, haCfg, e); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func checkUniqueEdgeSNIs(nodeName string, port int, edgesOnPort []HAProxyEdge) error {
+	seenSNI := make(map[string]int64, len(edgesOnPort))
+	for _, e := range edgesOnPort {
+		if err := validateHAProxySNI(nodeName, port, e.DownstreamSNI); err != nil {
+			return err
+		}
+		lower := strings.ToLower(e.DownstreamSNI)
+		if prevID, dup := seenSNI[lower]; dup {
+			return fmt.Errorf("core: duplicate SNI %q on haproxy node %q port %d (chains %d and %d)", e.DownstreamSNI, nodeName, port, prevID, e.ChainID)
+		}
+		seenSNI[lower] = e.ChainID
+	}
+	return nil
+}
+
+func indexGraphNodes(reg *Registry, nodes []xray.NodeConfig) (map[int64]NodeContext, map[int64]CoreDriver, error) {
+	nodesByID := make(map[int64]NodeContext, len(nodes))
+	driversByID := make(map[int64]CoreDriver, len(nodes))
+	for _, raw := range nodes {
+		if raw.ID <= 0 {
+			return nil, nil, fmt.Errorf("core: node %q has invalid id %d", raw.Name, raw.ID)
+		}
+		if _, dup := nodesByID[raw.ID]; dup {
+			return nil, nil, fmt.Errorf("core: duplicate node id %d", raw.ID)
+		}
+		nc := NodeContextFromNode(raw)
+		drv, err := reg.Resolve(nc.EffectiveCoreType())
+		if err != nil {
+			return nil, nil, fmt.Errorf("core: node %q: %w", raw.Name, err)
+		}
+		if raw.Enabled {
+			if err := drv.ValidateNode(nc); err != nil {
+				return nil, nil, err
+			}
+		}
+		nodesByID[raw.ID] = nc
+		driversByID[raw.ID] = drv
+	}
+	return nodesByID, driversByID, nil
+}
+
+func resolveGraphChains(
+	rawChains []xray.ChainConfig,
+	nodesByID map[int64]NodeContext,
+	driversByID map[int64]CoreDriver,
+) ([]ResolvedChain, error) {
+	seenIDs := make(map[int64]struct{}, len(rawChains))
+	out := make([]ResolvedChain, 0, len(rawChains))
+
+	for _, c := range rawChains {
+		if c.ID <= 0 {
+			return nil, fmt.Errorf("core: chain %q has invalid id %d", c.Name, c.ID)
+		}
+		if _, dup := seenIDs[c.ID]; dup {
+			return nil, fmt.Errorf("core: duplicate chain id %d", c.ID)
+		}
+		seenIDs[c.ID] = struct{}{}
+
+		if !c.Enabled || c.EgressMode == xray.ChainModeBlackhole {
+			continue
+		}
+		if c.EgressMode != xray.ChainModeDirect && c.EgressMode != xray.ChainModeGateway {
+			return nil, fmt.Errorf("core: chain %d has invalid egress_mode %q", c.ID, c.EgressMode)
+		}
+		rc, err := resolveSingleGraphChain(c, nodesByID, driversByID)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, rc)
+	}
+
+	sort.Slice(out, func(i, j int) bool {
+		return out[i].Chain.ID < out[j].Chain.ID
+	})
+	return out, nil
+}
+
+func resolveSingleGraphChain(
+	c xray.ChainConfig,
+	nodesByID map[int64]NodeContext,
+	driversByID map[int64]CoreDriver,
+) (ResolvedChain, error) {
+	if c.EntryPort < 0 || c.EntryPort > 65535 {
+		return ResolvedChain{}, fmt.Errorf("core: chain %d has invalid entry_port %d", c.ID, c.EntryPort)
+	}
+	if len(c.Hops) < 1 || len(c.Hops) > xray.MaxChainHops {
+		return ResolvedChain{}, fmt.Errorf("core: chain %d must have 1..%d hops (got %d)", c.ID, xray.MaxChainHops, len(c.Hops))
+	}
+
+	hops := make([]xray.ChainHopConfig, len(c.Hops))
+	copy(hops, c.Hops)
+	sort.Slice(hops, func(i, j int) bool {
+		return hops[i].HopOrder < hops[j].HopOrder
+	})
+
+	resolvedHops, termIdx, err := buildResolvedHops(c.ID, hops, nodesByID, driversByID)
+	if err != nil {
+		return ResolvedChain{}, err
+	}
+	if err := validateResolvedChainTopology(c.ID, resolvedHops, termIdx); err != nil {
+		return ResolvedChain{}, err
+	}
+
+	return ResolvedChain{
+		Chain:             c,
+		Hops:              resolvedHops,
+		EntryHopIdx:       0,
+		TerminatingHopIdx: termIdx,
+		TerminatingNode:   *resolvedHops[termIdx].Node,
+	}, nil
+}
+
+func buildResolvedHops(
+	chainID int64,
+	hops []xray.ChainHopConfig,
+	nodesByID map[int64]NodeContext,
+	driversByID map[int64]CoreDriver,
+) ([]ResolvedHop, int, error) {
+	resolved := make([]ResolvedHop, len(hops))
+	seenNodes := make(map[int64]struct{}, len(hops))
+	seenGateways := make(map[int64]struct{}, len(hops))
+	termIdx := -1
+
+	for i, h := range hops {
+		if h.HopOrder != i {
+			return nil, -1, fmt.Errorf("core: chain %d hops must have contiguous hop_order 0..%d", chainID, len(hops)-1)
+		}
+		rh, err := resolveSingleHop(chainID, i, h, seenNodes, seenGateways, nodesByID, driversByID)
+		if err != nil {
+			return nil, -1, err
+		}
+		if termIdx == -1 && rh.Node != nil && rh.Capabilities.SupportsClientTermination {
+			termIdx = i
+		}
+		resolved[i] = rh
+	}
+
+	if termIdx == -1 {
+		return nil, -1, fmt.Errorf("core: chain %d has no client-terminating hop", chainID)
+	}
+	return resolved, termIdx, nil
+}
+
+func resolveSingleHop(
+	chainID int64,
+	idx int,
+	h xray.ChainHopConfig,
+	seenNodes map[int64]struct{},
+	seenGateways map[int64]struct{},
+	nodesByID map[int64]NodeContext,
+	driversByID map[int64]CoreDriver,
+) (ResolvedHop, error) {
+	if h.Kind == "" {
+		h.Kind = xray.ChainHopKindNode
+	}
+	if idx == 0 && h.Kind != xray.ChainHopKindNode {
+		return ResolvedHop{}, fmt.Errorf("core: chain %d hop 0 must be a managed node", chainID)
+	}
+	if h.Kind == xray.ChainHopKindGateway {
+		if h.GatewayID <= 0 {
+			return ResolvedHop{}, fmt.Errorf("core: chain %d hop %d requires positive gateway_id", chainID, h.HopOrder)
+		}
+		if _, dup := seenGateways[h.GatewayID]; dup {
+			return ResolvedHop{}, fmt.Errorf("core: chain %d contains duplicate gateway_id %d", chainID, h.GatewayID)
+		}
+		seenGateways[h.GatewayID] = struct{}{}
+		return ResolvedHop{Hop: h}, nil
+	}
+	if h.Kind != xray.ChainHopKindNode {
+		return ResolvedHop{}, fmt.Errorf("core: chain %d hop %d invalid kind %q", chainID, h.HopOrder, h.Kind)
+	}
+	if _, dup := seenNodes[h.NodeID]; dup {
+		return ResolvedHop{}, fmt.Errorf("core: chain %d contains duplicate node_id %d", chainID, h.NodeID)
+	}
+	seenNodes[h.NodeID] = struct{}{}
+
+	nc, ok := nodesByID[h.NodeID]
+	if !ok {
+		return ResolvedHop{}, fmt.Errorf("core: chain %d hop %d references missing node_id %d", chainID, h.HopOrder, h.NodeID)
+	}
+	if !nc.Node.Enabled {
+		return ResolvedHop{}, fmt.Errorf("core: chain %d hop %d references disabled node %q", chainID, h.HopOrder, nc.Node.Name)
+	}
+	drv := driversByID[h.NodeID]
+	if h.TransitFamily == "" {
+		h.TransitFamily = xray.TransitFamilyIPv4
+	}
+	ncCopy := nc
+	return ResolvedHop{
+		Hop:          h,
+		Node:         &ncCopy,
+		Driver:       drv,
+		Capabilities: drv.Spec().Capabilities,
+	}, nil
+}
+
+func validateResolvedChainTopology(chainID int64, hops []ResolvedHop, termIdx int) error {
+	for i, rh := range hops {
+		if rh.Node == nil {
+			continue
+		}
+		if rh.Capabilities.SupportsL4Passthrough && !rh.Capabilities.SupportsClientTermination {
+			if i == len(hops)-1 {
+				return fmt.Errorf("core: chain %d cannot use %s node %q as egress/last hop", chainID, rh.Node.EffectiveCoreType(), rh.Node.Node.Name)
+			}
+			if i > termIdx {
+				return fmt.Errorf("core: chain %d cannot place %s node %q after terminating hop %d", chainID, rh.Node.EffectiveCoreType(), rh.Node.Node.Name, termIdx)
+			}
+			if i+1 < len(hops) && hops[i+1].Node == nil {
+				return fmt.Errorf("core: chain %d cannot place gateway hop directly after %s hop %d", chainID, rh.Node.EffectiveCoreType(), i)
+			}
+		}
+		if i == 0 {
+			if strings.TrimSpace(rh.Node.Node.PublicIPv4) == "" && strings.TrimSpace(rh.Node.Node.PublicIPv6) == "" {
+				return fmt.Errorf("core: chain %d hop 0 node %q requires public IPv4 or IPv6", chainID, rh.Node.Node.Name)
+			}
+			continue
+		}
+		if err := validateGraphEdge(chainID, hops[i-1], rh, i > termIdx); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func validateGraphEdge(chainID int64, prev, cur ResolvedHop, requireTransitUUID bool) error {
+	if cur.Node == nil {
+		return nil
+	}
+	if prev.Node == nil && cur.Hop.TransitFamily == xray.TransitFamilyWG0 {
+		return fmt.Errorf("core: chain %d hop %d cannot use wg0 immediately after gateway", chainID, cur.Hop.HopOrder)
+	}
+	if requireTransitUUID && strings.TrimSpace(cur.Hop.TransitUUID) == "" {
+		return fmt.Errorf("core: chain %d hop %d missing transit_uuid", chainID, cur.Hop.HopOrder)
+	}
+	switch cur.Hop.TransitFamily {
+	case xray.TransitFamilyIPv4:
+		if strings.TrimSpace(cur.Node.Node.PublicIPv4) == "" {
+			return fmt.Errorf("core: chain %d hop %d requires public_ipv4 on node %q", chainID, cur.Hop.HopOrder, cur.Node.Node.Name)
+		}
+	case xray.TransitFamilyIPv6:
+		if strings.TrimSpace(cur.Node.Node.PublicIPv6) == "" {
+			return fmt.Errorf("core: chain %d hop %d requires public_ipv6 on node %q", chainID, cur.Hop.HopOrder, cur.Node.Node.Name)
+		}
+		if prev.Node != nil && strings.TrimSpace(prev.Node.Node.PublicIPv6) == "" {
+			return fmt.Errorf("core: chain %d hop %d requires public_ipv6 on preceding node %q", chainID, cur.Hop.HopOrder, prev.Node.Node.Name)
+		}
+	case xray.TransitFamilyWG0:
+		if strings.TrimSpace(cur.Node.Node.WGIP) == "" {
+			return fmt.Errorf("core: chain %d hop %d requires wg_ip on node %q", chainID, cur.Hop.HopOrder, cur.Node.Node.Name)
+		}
+	default:
+		return fmt.Errorf("core: chain %d hop %d invalid transit_family %q", chainID, cur.Hop.HopOrder, cur.Hop.TransitFamily)
+	}
+	return nil
+}
+
+func buildHAProxyEdges(chains []ResolvedChain) map[int64][]HAProxyEdge {
+	edgesByNode := make(map[int64][]HAProxyEdge)
+	for _, rc := range chains {
+		termSNI := effectiveNodeSNI(rc.TerminatingNode)
+		for i, rh := range rc.Hops {
+			if rh.Node == nil || rh.Node.EffectiveCoreType() != CoreTypeHAProxy {
+				continue
+			}
+			edgesByNode[rh.Node.Node.ID] = append(edgesByNode[rh.Node.Node.ID], buildSingleHAProxyEdge(rc, i, termSNI))
+		}
+	}
+
+	for nodeID := range edgesByNode {
+		sort.Slice(edgesByNode[nodeID], func(i, j int) bool {
+			if edgesByNode[nodeID][i].EntryPort != edgesByNode[nodeID][j].EntryPort {
+				return edgesByNode[nodeID][i].EntryPort < edgesByNode[nodeID][j].EntryPort
+			}
+			return edgesByNode[nodeID][i].ChainID < edgesByNode[nodeID][j].ChainID
+		})
+	}
+	return edgesByNode
+}
+
+func buildSingleHAProxyEdge(rc ResolvedChain, hopIdx int, termSNI string) HAProxyEdge {
+	rh := rc.Hops[hopIdx]
+	nextHop := rc.Hops[hopIdx+1]
+	haCfg, _ := parseHAProxyCoreConfig(rh.Node.EffectiveCoreConfigJSON())
+	entryPort := rc.Chain.EntryPort
+	if entryPort == 0 {
+		entryPort = haCfg.EffectiveDefaultListenPort()
+	}
+
+	downstreamAcceptProxy := haCfg.EffectiveSendProxyV2()
+	if nextHop.Node.EffectiveCoreType() == CoreTypeXray {
+		if xCfg, err := XrayCoreConfigFromNode(nextHop.Node.NormalizedNode()); err == nil &&
+			xCfg.Sockopt != nil && xCfg.Sockopt.AcceptProxyProtocol != nil {
+			downstreamAcceptProxy = *xCfg.Sockopt.AcceptProxyProtocol
+		}
+	}
+
+	upstreamProxyV2 := false
+	if hopIdx > 0 && rc.Hops[hopIdx-1].Node != nil && rc.Hops[hopIdx-1].Node.EffectiveCoreType() == CoreTypeHAProxy {
+		prevCfg, _ := parseHAProxyCoreConfig(rc.Hops[hopIdx-1].Node.EffectiveCoreConfigJSON())
+		upstreamProxyV2 = prevCfg.EffectiveSendProxyV2()
+	}
+
+	return HAProxyEdge{
+		ChainID:               rc.Chain.ID,
+		ChainName:             rc.Chain.Name,
+		EntryPort:             entryPort,
+		TransitFamily:         nextHop.Hop.TransitFamily,
+		TargetAddr:            edgeTargetAddr(*nextHop.Node, nextHop.Hop.TransitFamily),
+		TargetPort:            edgeTargetPort(rc.Chain.EntryPort, *nextHop.Node),
+		DownstreamSNI:         termSNI,
+		DownstreamAcceptProxy: downstreamAcceptProxy,
+		UpstreamSendsProxyV2:  upstreamProxyV2,
+		NextHopNodeID:         nextHop.Node.Node.ID,
+		NextHopName:           nextHop.Node.Node.Name,
+		NextHopCoreType:       nextHop.Node.EffectiveCoreType(),
+		TerminatingNodeID:     rc.TerminatingNode.Node.ID,
+		TerminatingNodeName:   rc.TerminatingNode.Node.Name,
+	}
+}
+
+func effectiveNodeSNI(nc NodeContext) string {
+	if sni := strings.TrimSpace(nc.Node.RealitySNI); sni != "" {
+		return sni
+	}
+	if xCfg, err := XrayCoreConfigFromNode(nc.NormalizedNode()); err == nil {
+		return strings.TrimSpace(xCfg.RealitySNI)
+	}
+	return ""
+}
+
+func edgeTargetAddr(nc NodeContext, family string) string {
+	switch family {
+	case xray.TransitFamilyIPv6:
+		return strings.TrimSpace(nc.Node.PublicIPv6)
+	case xray.TransitFamilyWG0:
+		return strings.TrimSpace(nc.Node.WGIP)
+	default:
+		return strings.TrimSpace(nc.Node.PublicIPv4)
+	}
+}
+
+func edgeTargetPort(entryPort int, nextNC NodeContext) int {
+	if nextNC.EffectiveCoreType() == CoreTypeHAProxy {
+		if entryPort > 0 {
+			return entryPort
+		}
+		haCfg, _ := parseHAProxyCoreConfig(nextNC.EffectiveCoreConfigJSON())
+		return haCfg.EffectiveDefaultListenPort()
+	}
+	if entryPort > 0 {
+		return entryPort
+	}
+	n := nextNC.NormalizedNode()
+	if xCfg, err := XrayCoreConfigFromNode(n); err == nil {
+		if xCfg.ExitSNIMux != nil && *xCfg.ExitSNIMux {
+			if xCfg.DirectPort > 0 {
+				return xCfg.DirectPort
+			}
+			return xray.DefaultDirectPort
+		}
+	}
+	if n.ExitSNIMux {
+		if n.DirectPort > 0 {
+			return n.DirectPort
+		}
+		return xray.DefaultDirectPort
+	}
+	return xray.DefaultPublicPort
+}

@@ -175,6 +175,99 @@ func buildAPIInbound(apiPort int) InboundConfig {
 	}
 }
 
+type vlessInboundOptions struct {
+	tag             string
+	listen          string
+	port            int
+	clients         []VLESSClient
+	transport       string
+	dest            string
+	sni             string
+	privateKey      string
+	shortIDs        []string
+	xhttpMode       string
+	xhttpPath       string
+	xPadding        string
+	xmux            *XHTTPXMuxSettings
+	wsPath          string
+	wsHost          string
+	grpcServiceName string
+	httpUpgradePath string
+	httpUpgradeHost string
+	sockopt         *SockoptSettings
+	sniffing        *SniffingConfig
+}
+
+func buildVLESSInboundWithOptions(opts vlessInboundOptions) InboundConfig {
+	clients := opts.clients
+	if clients == nil {
+		clients = []VLESSClient{}
+	}
+	shortIDs := opts.shortIDs
+	if len(shortIDs) == 0 {
+		shortIDs = []string{""}
+	} else {
+		shortIDs = append([]string(nil), shortIDs...)
+	}
+	stream := &StreamSettings{
+		Network:  "xhttp",
+		Security: "reality",
+		RealitySettings: &RealityServerSettings{
+			Show:        false,
+			Dest:        opts.dest,
+			Xver:        0,
+			ServerNames: []string{opts.sni},
+			PrivateKey:  opts.privateKey,
+			ShortIDs:    shortIDs,
+		},
+		Sockopt: opts.sockopt,
+	}
+	switch opts.transport {
+	case ClientTransportVision:
+		stream.Network = "tcp"
+	case ClientTransportWS:
+		stream.Network = "ws"
+		wsPath := opts.wsPath
+		if wsPath == "" {
+			wsPath = DefaultWSPath
+		}
+		stream.WSSettings = &WSSettings{Path: wsPath, Host: opts.wsHost}
+	case ClientTransportGRPC:
+		stream.Network = "grpc"
+		svc := opts.grpcServiceName
+		if svc == "" {
+			svc = DefaultGRPCServiceName
+		}
+		stream.GRPCSettings = &GRPCSettings{ServiceName: svc}
+	case ClientTransportHTTPUpgrade:
+		stream.Network = "httpupgrade"
+		hp := opts.httpUpgradePath
+		if hp == "" {
+			hp = DefaultHTTPUpgradePath
+		}
+		stream.HTTPUpgradeSettings = &HTTPUpgradeSettings{Path: hp, Host: opts.httpUpgradeHost}
+	default:
+		stream.XHTTPSettings = &XHTTPSettings{
+			Mode:          opts.xhttpMode,
+			Path:          opts.xhttpPath,
+			XPaddingBytes: opts.xPadding,
+			XMux:          cloneXHTTPXMux(opts.xmux),
+		}
+	}
+	return InboundConfig{
+		Tag:      opts.tag,
+		Listen:   opts.listen,
+		Port:     opts.port,
+		Protocol: "vless",
+		Settings: VLESSInboundSettings{
+			Clients:    clients,
+			Decryption: "none",
+		},
+		StreamSettings: stream,
+		Sniffing:       cloneSniffingConfig(opts.sniffing),
+	}
+}
+
 func buildVLESSInbound(
 	tag, listen string,
 	port int,
@@ -186,44 +279,23 @@ func buildVLESSInbound(
 	sockopt *SockoptSettings,
 	sniffing *SniffingConfig,
 ) InboundConfig {
-	if clients == nil {
-		clients = []VLESSClient{}
-	}
-	stream := &StreamSettings{
-		Network:  "xhttp",
-		Security: "reality",
-		RealitySettings: &RealityServerSettings{
-			Show:        false,
-			Dest:        dest,
-			Xver:        0,
-			ServerNames: []string{sni},
-			PrivateKey:  privateKey,
-			ShortIDs:    []string{shortID},
-		},
-		Sockopt: sockopt,
-	}
-	if transport == ClientTransportVision {
-		stream.Network = "tcp"
-	} else {
-		stream.XHTTPSettings = &XHTTPSettings{
-			Mode:          xhttpMode,
-			Path:          xhttpPath,
-			XPaddingBytes: xPadding,
-			XMux:          cloneXHTTPXMux(xmux),
-		}
-	}
-	return InboundConfig{
-		Tag:      tag,
-		Listen:   listen,
-		Port:     port,
-		Protocol: "vless",
-		Settings: VLESSInboundSettings{
-			Clients:    clients,
-			Decryption: "none",
-		},
-		StreamSettings: stream,
-		Sniffing:       cloneSniffingConfig(sniffing),
-	}
+	return buildVLESSInboundWithOptions(vlessInboundOptions{
+		tag:        tag,
+		listen:     listen,
+		port:       port,
+		clients:    clients,
+		transport:  transport,
+		dest:       dest,
+		sni:        sni,
+		privateKey: privateKey,
+		shortIDs:   []string{shortID},
+		xhttpMode:  xhttpMode,
+		xhttpPath:  xhttpPath,
+		xPadding:   xPadding,
+		xmux:       xmux,
+		sockopt:    sockopt,
+		sniffing:   sniffing,
+	})
 }
 
 func resolveRealityDest(node NodeConfig, clusterIPs []netip.Addr) (string, error) {
@@ -387,6 +459,35 @@ func mergeSockoptKeepAlive(base *SockoptSettings, dialerTag string, keepAlive in
 		cp.TCPKeepAliveInterval = keepAlive
 	}
 	return &cp
+}
+
+func mergeClientSockopt(base *SockoptSettings, hints parsedNodeHints) *SockoptSettings {
+	var cp SockoptSettings
+	if base != nil {
+		cp = *base
+	}
+	if hints.tcpKeepAlive != nil && *hints.tcpKeepAlive > 0 {
+		cp.TCPKeepAliveInterval = *hints.tcpKeepAlive
+	}
+	if hints.tcpKeepAliveIdle != nil && *hints.tcpKeepAliveIdle > 0 {
+		cp.TCPKeepAliveIdle = *hints.tcpKeepAliveIdle
+	}
+	if hints.tcpFastOpen != nil {
+		v := *hints.tcpFastOpen
+		cp.TCPFastOpen = &v
+	}
+	if hints.acceptProxyProtocol != nil && !cp.AcceptProxyProtocol {
+		cp.AcceptProxyProtocol = *hints.acceptProxyProtocol
+	}
+	if isZeroSockopt(cp) {
+		return nil
+	}
+	return &cp
+}
+
+func isZeroSockopt(s SockoptSettings) bool {
+	return !s.V6Only && !s.AcceptProxyProtocol && s.DialerProxy == "" && s.DomainStrategy == "" &&
+		s.TCPKeepAliveInterval == 0 && s.TCPKeepAliveIdle == 0 && s.TCPFastOpen == nil
 }
 
 func marshalFreedomOutbound(tag string) (json.RawMessage, error) {

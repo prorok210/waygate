@@ -1,0 +1,227 @@
+package core
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/prorok210/waygate/internal/xray"
+)
+
+func TestHAProxyDriverPureL4AndAutoSNIRouting(t *testing.T) {
+	drv := NewHAProxyDriver()
+	ha := testHAProxyNode(1, "ha-ru", "192.0.2.10", "2001:db8::10", "10.250.0.1", "")
+	xr1 := testXrayNode(t, 2, "xr-nl-1", "198.51.100.20", "2001:db8::20", "10.250.0.2")
+	xr2 := testXrayNode(t, 3, "xr-de-2", "203.0.113.30", "2001:db8::30", "10.250.0.3")
+
+	// 1. Single chain + default "auto" -> pure L4 without tcp-request inspect-delay.
+	singleState := xray.ClusterState{
+		Nodes: []xray.NodeConfig{ha, xr1},
+		Chains: []xray.ChainConfig{{
+			ID: 10, Name: "ru-nl", EgressMode: xray.ChainModeDirect, Enabled: true,
+			Hops: []xray.ChainHopConfig{
+				{HopOrder: 0, NodeID: ha.ID},
+				{HopOrder: 1, NodeID: xr1.ID, TransitFamily: xray.TransitFamilyWG0},
+			},
+		}},
+	}
+	resSingle, err := drv.Render(RenderContext{State: singleState, NodeName: ha.Name})
+	require.NoError(t, err)
+	assert.Equal(t, FormatHAProxy, resSingle.Format)
+	assert.Equal(t, resSingle.FullHash, resSingle.StructuralHash)
+	cfgSingle := string(resSingle.WireConfig)
+	assert.Contains(t, cfgSingle, "maxconn 4096")
+	assert.Contains(t, cfgSingle, "bind 0.0.0.0:443")
+	assert.Contains(t, cfgSingle, "bind :::443 v6only")
+	assert.Contains(t, cfgSingle, "default_backend bk_chain_10")
+	assert.NotContains(t, cfgSingle, "tcp-request inspect-delay")
+	assert.Contains(t, cfgSingle, "server srv_xr-nl-1_c10 10.250.0.2:443")
+
+	// 2. Single chain + sni_routing_mode="always" -> emits SNI inspection.
+	haAlways := ha
+	haAlways.CoreConfigJSON = `{"sni_routing_mode":"always"}`
+	resAlways, err := drv.Render(RenderContext{
+		State:    xray.ClusterState{Nodes: []xray.NodeConfig{haAlways, xr1}, Chains: singleState.Chains},
+		NodeName: haAlways.Name,
+	})
+	require.NoError(t, err)
+	cfgAlways := string(resAlways.WireConfig)
+	assert.Contains(t, cfgAlways, "tcp-request inspect-delay 5s")
+	assert.Contains(t, cfgAlways, "tcp-request content accept if { req_ssl_hello_type 1 }")
+	assert.Contains(t, cfgAlways, "use_backend bk_chain_10 if { req.ssl_sni -i xr-nl-1.example.com }")
+
+	// 3. Multiple chains sharing (ha, port 443) + IPv6/IPv4/wg0 backends + separate port 8443.
+	multiState := xray.ClusterState{
+		Nodes: []xray.NodeConfig{ha, xr1, xr2},
+		Chains: []xray.ChainConfig{
+			{
+				ID: 1, Name: "c-v4", EntryPort: 443, EgressMode: xray.ChainModeDirect, Enabled: true,
+				Hops: []xray.ChainHopConfig{
+					{HopOrder: 0, NodeID: ha.ID},
+					{HopOrder: 1, NodeID: xr1.ID, TransitFamily: xray.TransitFamilyIPv4},
+				},
+			},
+			{
+				ID: 2, Name: "c-v6", EntryPort: 443, EgressMode: xray.ChainModeDirect, Enabled: true,
+				Hops: []xray.ChainHopConfig{
+					{HopOrder: 0, NodeID: ha.ID},
+					{HopOrder: 1, NodeID: xr2.ID, TransitFamily: xray.TransitFamilyIPv6},
+				},
+			},
+			{
+				ID: 3, Name: "c-8443", EntryPort: 8443, EgressMode: xray.ChainModeDirect, Enabled: true,
+				Hops: []xray.ChainHopConfig{
+					{HopOrder: 0, NodeID: ha.ID},
+					{HopOrder: 1, NodeID: xr1.ID, TransitFamily: xray.TransitFamilyWG0},
+				},
+			},
+		},
+	}
+	resMulti, err := drv.Render(RenderContext{State: multiState, NodeName: ha.Name})
+	require.NoError(t, err)
+	cfgMulti := string(resMulti.WireConfig)
+	assert.Contains(t, cfgMulti, "frontend ft_port_443")
+	assert.Contains(t, cfgMulti, "frontend ft_port_8443")
+	assert.Contains(t, cfgMulti, "use_backend bk_chain_1 if { req.ssl_sni -i xr-nl-1.example.com }")
+	assert.Contains(t, cfgMulti, "use_backend bk_chain_2 if { req.ssl_sni -i xr-de-2.example.com }")
+	assert.Contains(t, cfgMulti, "server srv_xr-nl-1_c1 198.51.100.20:443")
+	assert.Contains(t, cfgMulti, "server srv_xr-de-2_c2 [2001:db8::30]:443")
+	assert.Contains(t, cfgMulti, "server srv_xr-nl-1_c3 10.250.0.2:8443")
+
+	// Determinism check.
+	resMulti2, err := drv.Render(RenderContext{State: multiState, NodeName: ha.Name})
+	require.NoError(t, err)
+	assert.Equal(t, resMulti.FullHash, resMulti2.FullHash)
+
+	// Unused HAProxy emits global + defaults only.
+	resUnused, err := drv.Render(RenderContext{
+		State:    xray.ClusterState{Nodes: []xray.NodeConfig{ha}},
+		NodeName: ha.Name,
+	})
+	require.NoError(t, err)
+	assert.NotContains(t, string(resUnused.WireConfig), "frontend ")
+}
+
+func TestHAProxyDriverFailClosedConflictsAndInjection(t *testing.T) {
+	drv := NewHAProxyDriver()
+	ha := testHAProxyNode(1, "ha-1", "192.0.2.10", "2001:db8::10", "10.250.0.1", "")
+	xr1 := testXrayNode(t, 2, "xr-1", "198.51.100.20", "2001:db8::20", "10.250.0.2")
+	xr2 := testXrayNode(t, 3, "xr-2", "203.0.113.30", "2001:db8::30", "10.250.0.3")
+	// Duplicate SNI across xr1 and xr2 (case-insensitive).
+	xr2.RealitySNI = "XR-1.EXAMPLE.COM"
+
+	_, err := drv.Render(RenderContext{
+		State: xray.ClusterState{
+			Nodes: []xray.NodeConfig{ha, xr1, xr2},
+			Chains: []xray.ChainConfig{
+				{
+					ID: 1, Name: "c1", EntryPort: 443, EgressMode: xray.ChainModeDirect, Enabled: true,
+					Hops: []xray.ChainHopConfig{{HopOrder: 0, NodeID: ha.ID}, {HopOrder: 1, NodeID: xr1.ID}},
+				},
+				{
+					ID: 2, Name: "c2", EntryPort: 443, EgressMode: xray.ChainModeDirect, Enabled: true,
+					Hops: []xray.ChainHopConfig{{HopOrder: 0, NodeID: ha.ID}, {HopOrder: 1, NodeID: xr2.ID}},
+				},
+			},
+		},
+		NodeName: ha.Name,
+	})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "duplicate SNI")
+
+	// send_proxy_v2=true with downstream accept_proxy_protocol=false fails closed.
+	haProxyV2 := testHAProxyNode(1, "ha-pv2", "192.0.2.10", "", "", `{"send_proxy_v2":true}`)
+	xrNoProxy := testXrayNode(t, 2, "xr-no-pp", "198.51.100.20", "", "")
+	xrNoProxy.CoreConfigJSON = `{"sockopt":{"accept_proxy_protocol":false}}`
+	_, err = drv.Render(RenderContext{
+		State: xray.ClusterState{
+			Nodes: []xray.NodeConfig{haProxyV2, xrNoProxy},
+			Chains: []xray.ChainConfig{{
+				ID: 1, Name: "pv2-mismatch", EgressMode: xray.ChainModeDirect, Enabled: true,
+				Hops: []xray.ChainHopConfig{{HopOrder: 0, NodeID: haProxyV2.ID}, {HopOrder: 1, NodeID: xrNoProxy.ID}},
+			}},
+		},
+		NodeName: haProxyV2.Name,
+	})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "send_proxy_v2")
+
+	// send_proxy_v2=true with compatible downstream emits send-proxy-v2.
+	xrCompat := testXrayNode(t, 2, "xr-ok-pp", "198.51.100.20", "", "")
+	xrCompat.CoreConfigJSON = `{"sockopt":{"accept_proxy_protocol":true}}`
+	resPV2, err := drv.Render(RenderContext{
+		State: xray.ClusterState{
+			Nodes: []xray.NodeConfig{haProxyV2, xrCompat},
+			Chains: []xray.ChainConfig{{
+				ID: 1, Name: "pv2-ok", EgressMode: xray.ChainModeDirect, Enabled: true,
+				Hops: []xray.ChainHopConfig{{HopOrder: 0, NodeID: haProxyV2.ID}, {HopOrder: 1, NodeID: xrCompat.ID}},
+			}},
+		},
+		NodeName: haProxyV2.Name,
+	})
+	require.NoError(t, err)
+	assert.Contains(t, string(resPV2.WireConfig), "send-proxy-v2")
+
+	// Injection sanitization in host/SNI/identifiers.
+	for _, badToken := range []string{"bad\nname", "bad\rname", "bad;name", "bad#name", "bad name", "bad\tname", "bad\x00name"} {
+		require.Error(t, validateHAProxyToken("ident", badToken))
+	}
+}
+
+func TestHAProxyDriverTemplateAndRawModes(t *testing.T) {
+	drv := NewHAProxyDriver()
+	ha := testHAProxyNode(1, "ha-tmpl", "192.0.2.10", "2001:db8::10", "10.250.0.1", `{"bind_ipv4":true,"bind_ipv6":true}`)
+	xr := testXrayNode(t, 2, "xr-1", "198.51.100.20", "", "10.250.0.2")
+
+	// Template mode allowlisted overrides.
+	ha.ConfigMode = ConfigModeTemplate
+	ha.ConfigTemplate = `{"maxconn":8192,"nbthread":4,"retries":3,"balance":"leastconn","option_redispatch":true,"tcplog":true}`
+	resTmpl, err := drv.Render(RenderContext{
+		State: xray.ClusterState{
+			Nodes: []xray.NodeConfig{ha, xr},
+			Chains: []xray.ChainConfig{{
+				ID: 1, Name: "c1", EgressMode: xray.ChainModeDirect, Enabled: true,
+				Hops: []xray.ChainHopConfig{{HopOrder: 0, NodeID: ha.ID}, {HopOrder: 1, NodeID: xr.ID}},
+			}},
+		},
+		NodeName: ha.Name,
+	})
+	require.NoError(t, err)
+	cfgTmpl := string(resTmpl.WireConfig)
+	assert.Contains(t, cfgTmpl, "maxconn 8192")
+	assert.Contains(t, cfgTmpl, "nbthread 4")
+	assert.Contains(t, cfgTmpl, "option tcplog")
+	assert.Contains(t, cfgTmpl, "option redispatch")
+	assert.Contains(t, cfgTmpl, "retries 3")
+	assert.Contains(t, cfgTmpl, "balance leastconn")
+
+	// Reject unknown fields in template JSON.
+	badTmpl := ha
+	badTmpl.ConfigTemplate = `{"lua_load":"/tmp/evil.lua"}`
+	require.ErrorIs(t, drv.ValidateNode(NodeContextFromNode(badTmpl)), ErrInvalidTemplate)
+
+	// Raw mode valid and invalid checks.
+	rawNode := ha
+	rawNode.ConfigMode = ConfigModeRaw
+	rawNode.ConfigTemplate = "global\n    maxconn 2048\ndefaults\n    mode tcp\nfrontend ft_443\n    bind 0.0.0.0:443\n    default_backend bk_1\nbackend bk_1\n    server s1 198.51.100.20:443\n"
+	rawRes, err := drv.Render(RenderContext{
+		State:    xray.ClusterState{Nodes: []xray.NodeConfig{rawNode}},
+		NodeName: rawNode.Name,
+	})
+	require.NoError(t, err)
+	assert.Contains(t, string(rawRes.WireConfig), "frontend ft_443")
+
+	for _, badRaw := range []string{
+		"",
+		"global\n    maxconn 100\n",
+		"frontend ft\r\n    bind 0.0.0.0:443\n",
+		"global\n    lua-load /tmp/pwn.lua\nfrontend ft\n    bind 0.0.0.0:443\n",
+		"frontend ft\n    stats socket /run/haproxy.sock\n",
+		"frontend ft\n    bind 0.0.0.0:443 # $(id)\n",
+		strings.Repeat("a", MaxRawConfigBytes+1),
+	} {
+		require.Errorf(t, drv.ValidateWireConfig([]byte(badRaw)), "expected error for raw config %q", badRaw)
+	}
+}
