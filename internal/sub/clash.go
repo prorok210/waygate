@@ -2,6 +2,7 @@ package sub
 
 import (
 	"fmt"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -9,11 +10,12 @@ import (
 )
 
 const (
-	clashSelectorName = "Waygate"
-	clashURLTestName  = "Auto"
-	clashDirectName   = "DIRECT"
-	clashRejectName   = "REJECT"
-	clashProbeURL     = "https://www.gstatic.com/generate_204"
+	clashSelectorName      = "Waygate"
+	clashURLTestName       = "Auto"
+	clashDirectName        = "DIRECT"
+	clashRejectName        = "REJECT"
+	clashProbeURL          = "https://www.gstatic.com/generate_204"
+	clashProxyListSentinel = "__WAYGATE_PROXIES__"
 )
 
 // RenderClash renders a valid, deterministically encoded Clash / Mihomo YAML
@@ -24,9 +26,24 @@ func RenderClash(p *Profile) (string, error) {
 
 // RenderClashAt renders a Clash / Mihomo YAML configuration evaluated at time now.
 func RenderClashAt(p *Profile, now time.Time) (string, error) {
+	return RenderClashWithOptions(p, now, RenderOptions{})
+}
+
+// RenderClashWithOptions renders a Clash / Mihomo YAML configuration with optional
+// client template overrides evaluated at time now.
+func RenderClashWithOptions(p *Profile, now time.Time, opts RenderOptions) (string, error) {
 	eps, err := normalizeProfileEndpoints(p, now)
 	if err != nil {
 		return "", err
+	}
+
+	effOpts := effectiveRenderOptions(p, opts)
+	var tplMap map[string]any
+	if effOpts.ClashTemplate != "" {
+		tplMap, err = parseAndValidateYAMLTemplate(effOpts.ClashTemplate, clashAllowedTopKeys, "proxies")
+		if err != nil {
+			return "", fmt.Errorf("%w: %w", ErrInvalidProfile, err)
+		}
 	}
 
 	reserved := map[string]struct{}{
@@ -38,12 +55,143 @@ func RenderClashAt(p *Profile, now time.Time) (string, error) {
 	names := deduplicateTags(eps, reserved)
 
 	var y yamlBuilder
-	writeClashBaseConfig(&y)
-	writeClashProxies(&y, p.VLESSUUID, eps, names)
-	writeClashProxyGroups(&y, names)
-	writeClashRules(&y)
+	if tplMap == nil {
+		writeClashBaseConfig(&y)
+		writeClashProxies(&y, p.VLESSUUID, eps, names)
+		writeClashProxyGroups(&y, names)
+		writeClashRules(&y)
+		return y.String(), nil
+	}
 
+	if err := writeClashWithTemplate(&y, tplMap, p.VLESSUUID, eps, names); err != nil {
+		return "", fmt.Errorf("%w: %w", ErrInvalidProfile, err)
+	}
 	return y.String(), nil
+}
+
+func defaultClashBaseMap() map[string]any {
+	return map[string]any{
+		"mixed-port": 7890,
+		"allow-lan":  false,
+		"ipv6":       true,
+		"mode":       "rule",
+		"log-level":  "warning",
+		"dns": map[string]any{
+			"enable":        true,
+			"ipv6":          true,
+			"enhanced-mode": "fake-ip",
+			"fake-ip-range": "198.18.0.1/16",
+			"fake-ip-filter": []any{
+				"*.lan",
+				"*.local",
+				"+.local",
+				"time.*.com",
+				"ntp.*.com",
+				"+.stun.*.*",
+				"+.stun.*.*.*",
+			},
+			"default-nameserver": []any{
+				"9.9.9.9",
+				"1.1.1.1",
+				"8.8.8.8",
+			},
+			"proxy-server-nameserver": []any{
+				"system",
+				"https://dns.quad9.net/dns-query",
+				"9.9.9.9",
+				"https://1.1.1.1/dns-query",
+				"https://8.8.8.8/dns-query",
+			},
+			"nameserver": []any{
+				"https://1.1.1.1/dns-query",
+				"https://8.8.8.8/dns-query",
+				"https://dns.quad9.net/dns-query",
+				"tls://9.9.9.9",
+				"9.9.9.9",
+				"system",
+			},
+		},
+	}
+}
+
+func writeClashWithTemplate(y *yamlBuilder, tplMap map[string]any, vlessUUID string, eps []normalizedEndpoint, names []string) error {
+	override := make(map[string]any, len(tplMap))
+	for k, v := range tplMap {
+		if k == "proxies" || k == "proxy-groups" || k == "rules" {
+			continue
+		}
+		override[k] = v
+	}
+	merged := deepMergeMaps(defaultClashBaseMap(), override)
+	keys := sortedMapKeys(merged)
+	for _, k := range keys {
+		if err := y.writeMapEntry(0, k, merged[k]); err != nil {
+			return err
+		}
+	}
+
+	writeClashProxies(y, vlessUUID, eps, names)
+
+	if customGroups, ok := tplMap["proxy-groups"]; ok {
+		expanded := expandClashGroupPlaceholders(customGroups, names)
+		if err := y.writeMapEntry(0, "proxy-groups", expanded); err != nil {
+			return err
+		}
+	} else {
+		writeClashProxyGroups(y, names)
+	}
+
+	if customRules, ok := tplMap["rules"]; ok {
+		if err := y.writeMapEntry(0, "rules", customRules); err != nil {
+			return err
+		}
+	} else {
+		writeClashRules(y)
+	}
+	return nil
+}
+
+func expandClashGroupPlaceholders(raw any, names []string) any {
+	groups, ok := raw.([]any)
+	if !ok {
+		return raw
+	}
+	out := make([]any, len(groups))
+	for i, g := range groups {
+		gm, isMap := g.(map[string]any)
+		if !isMap {
+			out[i] = g
+			continue
+		}
+		cp := make(map[string]any, len(gm))
+		for k, v := range gm {
+			if k == "proxies" {
+				cp[k] = expandProxyListPlaceholder(v, names)
+			} else {
+				cp[k] = v
+			}
+		}
+		out[i] = cp
+	}
+	return out
+}
+
+func expandProxyListPlaceholder(raw any, names []string) any {
+	list, ok := raw.([]any)
+	if !ok {
+		return raw
+	}
+	out := make([]any, 0, len(list)+len(names))
+	for _, item := range list {
+		if s, isStr := item.(string); isStr && s == clashProxyListSentinel {
+			for _, name := range names {
+				out = append(out, name)
+			}
+			continue
+		}
+		out = append(out, item)
+	}
+	return out
 }
 
 func writeClashBaseConfig(y *yamlBuilder) {
@@ -102,20 +250,39 @@ func writeClashProxies(y *yamlBuilder, vlessUUID string, eps []normalizedEndpoin
 
 func writeClashProxy(y *yamlBuilder, name, vlessUUID string, ep normalizedEndpoint) {
 	y.seqMapFirstStr(1, "name", name)
-	y.kvStr(2, "type", "vless")
+	y.kvStr(2, "type", ep.protocol)
 	y.kvStr(2, "server", ep.host)
 	y.kvInt(2, "port", ep.port)
 	y.kvStr(2, "uuid", vlessUUID)
 	writeClashNetworkHeader(y, ep)
+	writeClashSecurityOpts(y, ep)
+	writeClashTransportOpts(y, ep)
+}
+
+func writeClashSecurityOpts(y *yamlBuilder, ep normalizedEndpoint) {
+	if ep.security == SecurityNone {
+		y.kvBool(2, "tls", false)
+		y.kvBool(2, "udp", true)
+		return
+	}
 	y.kvBool(2, "tls", true)
 	y.kvBool(2, "udp", true)
-	y.kvStr(2, "servername", ep.sni)
+	if ep.sni != "" || ep.security == SecurityReality {
+		y.kvStr(2, "servername", ep.sni)
+	}
 	y.kvStr(2, "client-fingerprint", ep.fingerprint)
-	y.section(2, "reality-opts")
-	y.kvStr(3, "public-key", ep.publicKey)
-	y.kvStr(3, "short-id", ep.shortID)
-	y.kvBool(3, "support-x25519mlkem768", true)
-	writeClashTransportOpts(y, ep)
+	if len(ep.alpn) > 0 {
+		y.section(2, "alpn")
+		for _, a := range ep.alpn {
+			y.seqStr(3, a)
+		}
+	}
+	if ep.security == SecurityReality {
+		y.section(2, "reality-opts")
+		y.kvStr(3, "public-key", ep.publicKey)
+		y.kvStr(3, "short-id", ep.shortID)
+		y.kvBool(3, "support-x25519mlkem768", true)
+	}
 }
 
 func writeClashNetworkHeader(y *yamlBuilder, ep normalizedEndpoint) {
@@ -125,7 +292,7 @@ func writeClashNetworkHeader(y *yamlBuilder, ep normalizedEndpoint) {
 		if ep.flow != "" {
 			y.kvStr(2, "flow", ep.flow)
 		}
-	case TransportWS:
+	case TransportWS, TransportHTTPUpgrade:
 		y.kvStr(2, "network", "ws")
 	case TransportGRPC:
 		y.kvStr(2, "network", "grpc")
@@ -141,38 +308,61 @@ func writeClashTransportOpts(y *yamlBuilder, ep normalizedEndpoint) {
 	case TransportTCP:
 		// Vision/TCP uses flow and omits transport-specific *-opts blocks.
 	case TransportWS:
-		y.section(2, "ws-opts")
-		y.kvStr(3, "path", ep.xhttpPath)
-		if ep.sni != "" {
-			y.section(3, "headers")
-			y.kvStr(4, "Host", ep.sni)
-		}
+		writeClashWSOpts(y, ep, false)
+	case TransportHTTPUpgrade:
+		writeClashWSOpts(y, ep, true)
 	case TransportGRPC:
-		serviceName := strings.TrimPrefix(ep.xhttpPath, "/")
-		if serviceName == "" {
-			serviceName = "grpc"
-		}
 		y.section(2, "grpc-opts")
-		y.kvStr(3, "grpc-service-name", serviceName)
+		y.kvStr(3, "grpc-service-name", ep.effectiveGRPCServiceName())
 	case TransportHTTP:
 		y.section(2, "h2-opts")
 		y.kvStr(3, "path", ep.xhttpPath)
-		if ep.sni != "" {
+		if host := ep.effectiveHTTPHost(); host != "" {
 			y.section(3, "host")
-			y.seqStr(4, ep.sni)
+			y.seqStr(4, host)
 		}
 	default:
-		y.section(2, "xhttp-opts")
-		y.kvStr(3, "path", ep.xhttpPath)
-		y.kvStr(3, "mode", ep.xhttpMode)
-		if ep.sni != "" {
-			y.kvStr(3, "host", ep.sni)
-		}
-		if ep.xPaddingBytes != "" {
-			y.kvStr(3, "x-padding-bytes", ep.xPaddingBytes)
-		}
-		writeClashXHTTPReuseSettings(y, ep.xmux)
+		writeClashXHTTPOpts(y, ep)
 	}
+}
+
+func writeClashWSOpts(y *yamlBuilder, ep normalizedEndpoint, httpUpgrade bool) {
+	y.section(2, "ws-opts")
+	y.kvStr(3, "path", ep.xhttpPath)
+	if host := ep.effectiveHTTPHost(); host != "" {
+		y.section(3, "headers")
+		y.kvStr(4, "Host", host)
+	}
+	if httpUpgrade {
+		y.kvBool(3, "v2ray-http-upgrade", true)
+	}
+}
+
+func writeClashXHTTPOpts(y *yamlBuilder, ep normalizedEndpoint) {
+	y.section(2, "xhttp-opts")
+	y.kvStr(3, "path", ep.xhttpPath)
+	y.kvStr(3, "mode", ep.xhttpMode)
+	if host := ep.effectiveHTTPHost(); host != "" {
+		y.kvStr(3, "host", host)
+	}
+	if padding := ep.effectiveXPaddingBytes(); padding != "" {
+		y.kvStr(3, "x-padding-bytes", padding)
+	}
+	if ep.xhttpExtra != nil {
+		if ep.xhttpExtra.NoGRPCHeader != nil {
+			y.kvBool(3, "no-grpc-header", *ep.xhttpExtra.NoGRPCHeader)
+		}
+		if ep.xhttpExtra.SCMaxEachPostBytes != nil {
+			_ = y.writeMapEntry(3, "sc-max-each-post-bytes", ep.xhttpExtra.SCMaxEachPostBytes)
+		}
+		if ep.xhttpExtra.SCMinPostsIntervalMs != nil {
+			_ = y.writeMapEntry(3, "sc-min-posts-interval-ms", ep.xhttpExtra.SCMinPostsIntervalMs)
+		}
+		if len(ep.xhttpExtra.DownloadSettings) > 0 {
+			_ = y.writeMapEntry(3, "download-settings", ep.xhttpExtra.DownloadSettings)
+		}
+	}
+	writeClashXHTTPReuseSettings(y, ep.effectiveXMux())
 }
 
 func writeClashXHTTPReuseSettings(y *yamlBuilder, xmux *XHTTPXMux) {
@@ -184,12 +374,7 @@ func writeClashXHTTPReuseSettings(y *yamlBuilder, xmux *XHTTPXMux) {
 		y.kvInt(4, "h-keep-alive-period", 0)
 		return
 	}
-	if xmux.MaxConcurrency == "" &&
-		xmux.MaxConnections == "" &&
-		xmux.CMaxReuseTimes == "" &&
-		xmux.HMaxRequestTimes == "" &&
-		xmux.HMaxReusableSecs == "" &&
-		xmux.HKeepAlivePeriod == 0 {
+	if isXMuxAllEmpty(xmux) {
 		return
 	}
 	y.section(3, "reuse-settings")
@@ -305,6 +490,205 @@ func (y *yamlBuilder) seqMapFirstStr(level int, key, val string) {
 	y.b.WriteString(": ")
 	y.b.WriteString(yamlQuote(val))
 	y.b.WriteByte('\n')
+}
+
+func (y *yamlBuilder) writeMapEntry(level int, key string, val any) error {
+	formattedKey, err := formatYAMLKey(key)
+	if err != nil {
+		return err
+	}
+	y.indent(level)
+	return y.writeMapEntryNoIndent(level+1, formattedKey, val)
+}
+
+func (y *yamlBuilder) writeSeqItem(level int, item any) error {
+	if y.writeSeqScalarItem(level, item) {
+		return nil
+	}
+	switch v := item.(type) {
+	case map[string]any:
+		return y.writeSeqMapItem(level, v)
+	case []any:
+		y.indent(level)
+		if len(v) == 0 {
+			y.b.WriteString("- []\n")
+			return nil
+		}
+		y.b.WriteString("-\n")
+		for _, sub := range v {
+			if err := y.writeSeqItem(level+1, sub); err != nil {
+				return err
+			}
+		}
+		return nil
+	default:
+		return fmt.Errorf("unsupported YAML sequence item type %T", item)
+	}
+}
+
+func (y *yamlBuilder) writeSeqScalarItem(level int, item any) bool {
+	switch v := item.(type) {
+	case nil:
+		y.indent(level)
+		y.b.WriteString("- null\n")
+	case bool:
+		y.indent(level)
+		if v {
+			y.b.WriteString("- true\n")
+		} else {
+			y.b.WriteString("- false\n")
+		}
+	case int:
+		y.indent(level)
+		y.b.WriteString("- ")
+		y.b.WriteString(strconv.Itoa(v))
+		y.b.WriteByte('\n')
+	case int64:
+		y.indent(level)
+		y.b.WriteString("- ")
+		y.b.WriteString(strconv.FormatInt(v, 10))
+		y.b.WriteByte('\n')
+	case float64:
+		y.indent(level)
+		y.b.WriteString("- ")
+		y.b.WriteString(strconv.FormatFloat(v, 'f', -1, 64))
+		y.b.WriteByte('\n')
+	case string:
+		y.seqStr(level, v)
+	default:
+		return false
+	}
+	return true
+}
+
+func (y *yamlBuilder) writeSeqMapItem(level int, m map[string]any) error {
+	if len(m) == 0 {
+		y.indent(level)
+		y.b.WriteString("- {}\n")
+		return nil
+	}
+	keys := sortedMapKeys(m)
+	// Place "name" first when present for clean Clash readability.
+	for i, k := range keys {
+		if k == "name" && i > 0 {
+			copy(keys[1:i+1], keys[:i])
+			keys[0] = "name"
+			break
+		}
+	}
+	firstKey := keys[0]
+	firstFormatted, err := formatYAMLKey(firstKey)
+	if err != nil {
+		return err
+	}
+	y.indent(level)
+	y.b.WriteString("- ")
+	if err := y.writeMapEntryNoIndent(level+1, firstFormatted, m[firstKey]); err != nil {
+		return err
+	}
+	for _, k := range keys[1:] {
+		if err := y.writeMapEntry(level+1, k, m[k]); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (y *yamlBuilder) writeMapEntryNoIndent(childLevel int, formattedKey string, val any) error {
+	if handled := y.writeMapScalarNoIndent(formattedKey, val); handled {
+		return nil
+	}
+	switch v := val.(type) {
+	case []any:
+		if len(v) == 0 {
+			y.b.WriteString(formattedKey)
+			y.b.WriteString(": []\n")
+			return nil
+		}
+		y.b.WriteString(formattedKey)
+		y.b.WriteString(":\n")
+		for _, item := range v {
+			if err := y.writeSeqItem(childLevel, item); err != nil {
+				return err
+			}
+		}
+	case map[string]any:
+		if len(v) == 0 {
+			y.b.WriteString(formattedKey)
+			y.b.WriteString(": {}\n")
+			return nil
+		}
+		y.b.WriteString(formattedKey)
+		y.b.WriteString(":\n")
+		for _, ck := range sortedMapKeys(v) {
+			if err := y.writeMapEntry(childLevel, ck, v[ck]); err != nil {
+				return err
+			}
+		}
+	default:
+		return fmt.Errorf("unsupported YAML value type %T", val)
+	}
+	return nil
+}
+
+func (y *yamlBuilder) writeMapScalarNoIndent(formattedKey string, val any) bool {
+	y.b.WriteString(formattedKey)
+	y.b.WriteString(": ")
+	switch v := val.(type) {
+	case nil:
+		y.b.WriteString("null\n")
+	case bool:
+		if v {
+			y.b.WriteString("true\n")
+		} else {
+			y.b.WriteString("false\n")
+		}
+	case int:
+		y.b.WriteString(strconv.Itoa(v))
+		y.b.WriteByte('\n')
+	case int64:
+		y.b.WriteString(strconv.FormatInt(v, 10))
+		y.b.WriteByte('\n')
+	case float64:
+		y.b.WriteString(strconv.FormatFloat(v, 'f', -1, 64))
+		y.b.WriteByte('\n')
+	case string:
+		y.b.WriteString(yamlQuote(v))
+		y.b.WriteByte('\n')
+	default:
+		// Undo the ": " suffix if val is composite.
+		s := y.b.String()
+		y.b.Reset()
+		y.b.WriteString(strings.TrimSuffix(s, formattedKey+": "))
+		return false
+	}
+	return true
+}
+
+func formatYAMLKey(key string) (string, error) {
+	if key == "" {
+		return "", fmt.Errorf("empty YAML map key")
+	}
+	if err := validateNoControl(key, "yaml.key"); err != nil {
+		return "", err
+	}
+	for i := 0; i < len(key); i++ {
+		c := key[i]
+		ok := (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '_' || c == '.'
+		if !ok {
+			return yamlQuote(key), nil
+		}
+	}
+	return key, nil
+}
+
+func sortedMapKeys(m map[string]any) []string {
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	return keys
 }
 
 func (y *yamlBuilder) String() string {

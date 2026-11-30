@@ -16,6 +16,7 @@ type HTMLFormatLinks struct {
 	Clash   string `json:"clash"`
 	HTML    string `json:"html"`
 	JSON    string `json:"json"`
+	Xray    string `json:"xray,omitempty"`
 }
 
 // HTMLDeepLink represents a client application deep-link entry.
@@ -23,6 +24,26 @@ type HTMLDeepLink struct {
 	ID   string       `json:"id"`
 	Name string       `json:"name"`
 	URL  template.URL `json:"url"`
+}
+
+// HTMLEndpointSummary describes safe, non-secret display metadata for an active endpoint.
+type HTMLEndpointSummary struct {
+	Label          string `json:"label"`
+	Family         string `json:"family,omitempty"`
+	Protocol       string `json:"protocol"`
+	Transport      string `json:"transport"`
+	Security       string `json:"security"`
+	SourceCoreType string `json:"source_core_type,omitempty"`
+	EntryCoreType  string `json:"entry_core_type,omitempty"`
+	IsL4Relayed    bool   `json:"is_l4_relayed,omitempty"`
+}
+
+// HTMLFormatQR pairs a subscription format link with its QR code SVG.
+type HTMLFormatQR struct {
+	ID    string
+	Label string
+	URL   string
+	QRSVG template.HTML
 }
 
 // HTMLTemplateData is the sanitized view model exposed to custom HTML templates.
@@ -47,6 +68,8 @@ type HTMLTemplateData struct {
 	QRSVG             template.HTML
 	DeepLinks         []HTMLDeepLink
 	EndpointLabels    []string
+	EndpointSummaries []HTMLEndpointSummary
+	FormatQRs         []HTMLFormatQR
 	HasXHTTP          bool
 	Lang              string
 	Theme             string
@@ -132,6 +155,11 @@ func sampleTemplateData(active bool) HTMLTemplateData {
 	data.QRSVG = template.HTML(svg)
 	data.DeepLinks = buildClientDeepLinks(sampleURL, data.Title, AllSupportedApps())
 	data.EndpointLabels = []string{"Relay 1", "Exit IPv6"}
+	data.EndpointSummaries = []HTMLEndpointSummary{
+		{Label: "Relay 1", Family: "ipv4", Protocol: "VLESS", Transport: "XHTTP", Security: "REALITY", SourceCoreType: "xray", EntryCoreType: "haproxy", IsL4Relayed: true},
+		{Label: "Exit IPv6", Family: "ipv6", Protocol: "VLESS", Transport: "XHTTP", Security: "REALITY", SourceCoreType: "xray", EntryCoreType: "xray"},
+	}
+	data.FormatQRs = buildFormatQRs(sampleURL)
 	data.HasXHTTP = true
 	data.Formats = defaultHTMLFormatLinks()
 	return data

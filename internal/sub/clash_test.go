@@ -530,6 +530,14 @@ func parseStrictClashYAML(src string) (*parsedClashDoc, error) {
 				}
 				curProxy[k] = v
 			case indent == 6 && curProxy != nil && subSection != "":
+				if strings.HasPrefix(trimmed, "- ") {
+					v, err := parseYAMLScalar(strings.TrimSpace(strings.TrimPrefix(trimmed, "- ")))
+					if err != nil {
+						return nil, fmt.Errorf("line %d: %w", lineNo+1, err)
+					}
+					curProxyLists[subSection] = append(curProxyLists[subSection], v)
+					continue
+				}
 				if strings.HasSuffix(trimmed, ":") {
 					subSubSection = strings.TrimSuffix(trimmed, ":")
 					continue
@@ -692,4 +700,127 @@ func parseYAMLScalar(raw string) (string, error) {
 		}
 	}
 	return out.String(), nil
+}
+
+func TestRenderClash_FullClientExtraHTTPUpgradeSecurityAndTemplates(t *testing.T) {
+	now := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
+	noGRPC := true
+	p := sampleActiveProfile(now)
+	p.Endpoints = []Endpoint{
+		{
+			Label:          "HAProxy L4 XHTTP",
+			Host:           "203.0.113.10",
+			Port:           8443,
+			Security:       SecurityReality,
+			SNI:            "l4.example.com",
+			HTTPHost:       "cdn.example.com",
+			PublicKey:      "test-reality-pubkey-example-0001",
+			ShortID:        "01020304",
+			ALPN:           []string{"h2"},
+			Transport:      TransportXHTTP,
+			XHTTPPath:      "/l4-xhttp",
+			XHTTPMode:      "packet-up",
+			SourceCoreType: "xray",
+			EntryCoreType:  "haproxy",
+			XHTTPExtra: &XHTTPExtra{
+				XPaddingBytes:        "200-500",
+				NoGRPCHeader:         &noGRPC,
+				SCMaxEachPostBytes:   1000000,
+				SCMinPostsIntervalMs: "15-30",
+				XMux: &XHTTPXMux{
+					MaxConnections:   "2-6",
+					HKeepAlivePeriod: 30,
+				},
+			},
+		},
+		{
+			Label:       "HTTPUpgrade TLS",
+			Host:        "198.51.100.25",
+			Port:        443,
+			Security:    SecurityTLS,
+			SNI:         "hu.example.com",
+			HTTPHost:    "hu-host.example.com",
+			Fingerprint: "safari",
+			ALPN:        []string{"http/1.1"},
+			Transport:   TransportHTTPUpgrade,
+			XHTTPPath:   "/hu-path",
+		},
+		{
+			Label:     "Plain TCP",
+			Host:      "10.250.0.15",
+			Port:      8080,
+			Security:  SecurityNone,
+			Transport: TransportTCP,
+		},
+	}
+
+	yamlOut, err := RenderClashAt(p, now)
+	require.NoError(t, err)
+	parsed, err := parseStrictClashYAML(yamlOut)
+	require.NoErrorf(t, err, "strict Clash YAML parse failed:\n%s", yamlOut)
+	require.Len(t, parsed.proxies, 3)
+
+	px0 := parsed.proxies[0]
+	assert.Equal(t, "xhttp", px0["network"])
+	assert.Equal(t, "true", px0["reality-opts.support-x25519mlkem768"])
+	assert.Equal(t, "cdn.example.com", px0["xhttp-opts.host"])
+	assert.Equal(t, "200-500", px0["xhttp-opts.x-padding-bytes"])
+	assert.Equal(t, "true", px0["xhttp-opts.no-grpc-header"])
+	assert.Equal(t, "1000000", px0["xhttp-opts.sc-max-each-post-bytes"])
+	assert.Equal(t, "15-30", px0["xhttp-opts.sc-min-posts-interval-ms"])
+	assert.Equal(t, "2-6", px0["xhttp-opts.reuse-settings.max-connections"])
+	assert.Equal(t, "30", px0["xhttp-opts.reuse-settings.h-keep-alive-period"])
+	assert.Equal(t, []string{"h2"}, parsed.proxyLists[0]["alpn"])
+
+	px1 := parsed.proxies[1]
+	assert.Equal(t, "ws", px1["network"])
+	assert.Equal(t, "true", px1["tls"])
+	assert.Equal(t, "safari", px1["client-fingerprint"])
+	assert.NotContains(t, px1, "reality-opts.public-key")
+	assert.Equal(t, "/hu-path", px1["ws-opts.path"])
+	assert.Equal(t, "hu-host.example.com", px1["ws-opts.headers.Host"])
+	assert.Equal(t, "true", px1["ws-opts.v2ray-http-upgrade"])
+
+	px2 := parsed.proxies[2]
+	assert.Equal(t, "false", px2["tls"])
+	assert.NotContains(t, px2, "flow")
+	assert.NotContains(t, px2, "reality-opts.public-key")
+
+	// ClashTemplate YAML override merges safely and expands __WAYGATE_PROXIES__.
+	tplYAML := `
+mixed-port: 9890
+log-level: "info"
+dns:
+  ipv6: false
+proxy-groups:
+  - name: "CustomSelect"
+    type: "select"
+    proxies:
+      - "__WAYGATE_PROXIES__"
+      - "DIRECT"
+rules:
+  - "MATCH,CustomSelect"
+`
+	customOut, err := RenderClashWithOptions(p, now, RenderOptions{ClashTemplate: tplYAML})
+	require.NoError(t, err)
+	assert.Contains(t, customOut, "mixed-port: 9890")
+	assert.Contains(t, customOut, `log-level: "info"`)
+	assert.Contains(t, customOut, `name: "CustomSelect"`)
+	assert.Contains(t, customOut, `- "HAProxy L4 XHTTP"`)
+	assert.Contains(t, customOut, `- "MATCH,CustomSelect"`)
+
+	// Invalid ClashTemplate fails closed.
+	badClashTemplates := []string{
+		"unknown-top-key: true",
+		"proxies:\n  - name: evil\n    type: socks5",
+		"dns: &anchor\n  enable: true",
+		"\tbad-indent: true",
+		"mode: \"rule\"\nmode: \"global\"",
+		"log-level: \"info\x00\"",
+	}
+	for _, bad := range badClashTemplates {
+		_, err := RenderClashWithOptions(p, now, RenderOptions{ClashTemplate: bad})
+		require.ErrorIs(t, err, ErrInvalidProfile)
+		require.ErrorIs(t, err, ErrInvalidClientTemplate)
+	}
 }

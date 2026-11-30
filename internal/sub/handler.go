@@ -683,6 +683,14 @@ func (h *subHandler) renderActiveFormat(
 		}
 		return out, "application/json; charset=utf-8", "", "", true
 
+	case FormatXray:
+		out, err := RenderXrayJSONAt(profile, now)
+		if err != nil {
+			h.writeRenderError(w, r, format)
+			return nil, "", "", "", false
+		}
+		return out, "application/json; charset=utf-8", "", "", true
+
 	default:
 		writePlainError(w, r, http.StatusBadRequest, "invalid format\n")
 		return nil, "", "", "", false

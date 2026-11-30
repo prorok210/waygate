@@ -62,14 +62,8 @@ func RenderJSONAt(p *Profile, now time.Time) ([]byte, error) {
 		expireAt = &utc
 	}
 
-	used := p.TrafficUsedBytes
-	if used < 0 {
-		used = 0
-	}
-	limit := p.TrafficLimitBytes
-	if limit < 0 {
-		limit = 0
-	}
+	used := nonNegativeInt64(p.TrafficUsedBytes)
+	limit := nonNegativeInt64(p.TrafficLimitBytes)
 
 	payload := JSONPayload{
 		Title:             title,
@@ -138,4 +132,279 @@ func populateActiveJSONPayload(payload *JSONPayload, p *Profile, title string, e
 		payload.Endpoints = labels
 	}
 	return nil
+}
+
+const (
+	xrayClientDirectTag = "direct"
+	xrayClientBlockTag  = "block"
+)
+
+var xrayClientPrivateCIDRs = []string{
+	"127.0.0.0/8",
+	"10.0.0.0/8",
+	"172.16.0.0/12",
+	"192.168.0.0/16",
+	"169.254.0.0/16",
+	"::1/128",
+	"fc00::/7",
+	"fe80::/10",
+}
+
+// RenderXrayJSON renders a complete, ready-to-import Xray-core client JSON
+// configuration evaluated at time.Now().
+func RenderXrayJSON(p *Profile) ([]byte, error) {
+	return RenderXrayJSONAt(p, time.Now())
+}
+
+// RenderXrayJSONAt renders a complete, ready-to-import Xray-core client JSON
+// configuration evaluated at time now.
+func RenderXrayJSONAt(p *Profile, now time.Time) ([]byte, error) {
+	return RenderXrayJSONWithOptions(p, now, RenderOptions{})
+}
+
+// RenderXrayJSONWithOptions renders a complete, ready-to-import Xray-core client JSON
+// configuration with optional client template overrides evaluated at time now.
+func RenderXrayJSONWithOptions(p *Profile, now time.Time, opts RenderOptions) ([]byte, error) {
+	eps, err := normalizeProfileEndpoints(p, now)
+	if err != nil {
+		return nil, err
+	}
+
+	effOpts := effectiveRenderOptions(p, opts)
+	var tplMap map[string]any
+	if effOpts.XrayJSONTemplate != "" {
+		tplMap, err = parseAndValidateJSONTemplate(effOpts.XrayJSONTemplate, xrayJSONAllowedTopKeys, "outbounds")
+		if err != nil {
+			return nil, fmt.Errorf("%w: %w", ErrInvalidProfile, err)
+		}
+	}
+
+	reserved := map[string]struct{}{
+		xrayClientDirectTag: {},
+		xrayClientBlockTag:  {},
+	}
+	tags := deduplicateTags(eps, reserved)
+	outbounds := buildXrayClientOutbounds(p.VLESSUUID, eps, tags)
+	primaryTag := xrayClientDirectTag
+	if len(tags) > 0 {
+		primaryTag = tags[0]
+	}
+	cfg := buildXrayClientConfig(outbounds, primaryTag)
+
+	if tplMap != nil {
+		override := make(map[string]any, len(tplMap))
+		for k, v := range tplMap {
+			if k == "outbounds" {
+				continue
+			}
+			override[k] = v
+		}
+		cfg = deepMergeMaps(cfg, override)
+		cfg["outbounds"] = outbounds
+	}
+
+	data, err := json.MarshalIndent(cfg, "", "  ")
+	if err != nil {
+		return nil, err
+	}
+	return append(data, '\n'), nil
+}
+
+func buildXrayClientConfig(outbounds []map[string]any, primaryTag string) map[string]any {
+	sniff := map[string]any{
+		"enabled":      true,
+		"destOverride": []string{"http", "tls", "quic"},
+		"routeOnly":    true,
+	}
+	return map[string]any{
+		"log": map[string]any{
+			"loglevel": "warning",
+		},
+		"dns": map[string]any{
+			"servers": []string{
+				"https://1.1.1.1/dns-query",
+				"https://8.8.8.8/dns-query",
+				"9.9.9.9",
+				"localhost",
+			},
+			"queryStrategy": "UseIP",
+		},
+		"inbounds": []map[string]any{
+			{
+				"tag":      "socks-in",
+				"listen":   "127.0.0.1",
+				"port":     10808,
+				"protocol": "socks",
+				"settings": map[string]any{
+					"auth": "noauth",
+					"udp":  true,
+				},
+				"sniffing": sniff,
+			},
+			{
+				"tag":      "http-in",
+				"listen":   "127.0.0.1",
+				"port":     10809,
+				"protocol": "http",
+				"sniffing": sniff,
+			},
+		},
+		"outbounds": outbounds,
+		"routing": map[string]any{
+			"domainStrategy": "IPIfNonMatch",
+			"rules": []map[string]any{
+				{
+					"type":        "field",
+					"protocol":    []string{"bittorrent"},
+					"outboundTag": xrayClientBlockTag,
+				},
+				{
+					"type":        "field",
+					"ip":          xrayClientPrivateCIDRs,
+					"outboundTag": xrayClientDirectTag,
+				},
+				{
+					"type":        "field",
+					"network":     "tcp,udp",
+					"outboundTag": primaryTag,
+				},
+			},
+		},
+	}
+}
+
+func buildXrayClientOutbounds(vlessUUID string, eps []normalizedEndpoint, tags []string) []map[string]any {
+	outbounds := make([]map[string]any, 0, len(eps)+2)
+	for i, ep := range eps {
+		uuid := ep.clientUUID
+		if uuid == "" {
+			uuid = vlessUUID
+		}
+		outbounds = append(outbounds, buildXrayClientVLESSOutbound(tags[i], uuid, ep))
+	}
+	outbounds = append(outbounds,
+		map[string]any{
+			"tag":      xrayClientDirectTag,
+			"protocol": "freedom",
+		},
+		map[string]any{
+			"tag":      xrayClientBlockTag,
+			"protocol": "blackhole",
+		},
+	)
+	return outbounds
+}
+
+func buildXrayClientVLESSOutbound(tag, vlessUUID string, ep normalizedEndpoint) map[string]any {
+	user := map[string]any{
+		"id":         vlessUUID,
+		"encryption": ep.encryption,
+	}
+	if ep.flow != "" && (ep.transport == TransportTCP || ep.security != SecurityNone) {
+		user["flow"] = ep.flow
+	}
+
+	return map[string]any{
+		"tag":      tag,
+		"protocol": ep.protocol,
+		"settings": map[string]any{
+			"vnext": []map[string]any{
+				{
+					"address": ep.host,
+					"port":    ep.port,
+					"users":   []map[string]any{user},
+				},
+			},
+		},
+		"streamSettings": buildXrayClientStreamSettings(ep),
+	}
+}
+
+func buildXrayClientStreamSettings(ep normalizedEndpoint) map[string]any {
+	stream := map[string]any{
+		"network":  ep.transport,
+		"security": ep.security,
+	}
+	switch ep.security {
+	case SecurityReality:
+		reality := map[string]any{
+			"show":        false,
+			"fingerprint": ep.fingerprint,
+			"serverName":  ep.sni,
+			"publicKey":   ep.publicKey,
+			"shortId":     ep.shortID,
+			"spiderX":     ep.effectiveSpiderX(),
+		}
+		stream["realitySettings"] = reality
+	case SecurityTLS:
+		tls := map[string]any{
+			"fingerprint": ep.fingerprint,
+		}
+		if ep.sni != "" {
+			tls["serverName"] = ep.sni
+		}
+		if len(ep.alpn) > 0 {
+			tls["alpn"] = ep.alpn
+		}
+		stream["tlsSettings"] = tls
+	}
+
+	applyXrayClientTransportSettings(stream, ep)
+	if ep.sockopt != nil {
+		stream["sockopt"] = ep.sockopt
+	}
+	return stream
+}
+
+func applyXrayClientTransportSettings(stream map[string]any, ep normalizedEndpoint) {
+	switch ep.transport {
+	case TransportTCP:
+		// Plain TCP VLESS + Vision uses flow without extra transport block.
+	case TransportWS:
+		ws := map[string]any{
+			"path": ep.xhttpPath,
+		}
+		if host := ep.effectiveHTTPHost(); host != "" {
+			ws["host"] = host
+			ws["headers"] = map[string]string{"Host": host}
+		}
+		stream["wsSettings"] = ws
+	case TransportHTTPUpgrade:
+		hu := map[string]any{
+			"path": ep.xhttpPath,
+		}
+		if host := ep.effectiveHTTPHost(); host != "" {
+			hu["host"] = host
+		}
+		stream["httpupgradeSettings"] = hu
+	case TransportHTTP:
+		hs := map[string]any{
+			"path": ep.xhttpPath,
+		}
+		if host := ep.effectiveHTTPHost(); host != "" {
+			hs["host"] = []string{host}
+		}
+		stream["httpSettings"] = hs
+	case TransportGRPC:
+		gs := map[string]any{
+			"serviceName": ep.effectiveGRPCServiceName(),
+		}
+		if ep.rawXHTTPMode == "multi" {
+			gs["multiMode"] = true
+		}
+		if ep.httpHost != "" {
+			gs["authority"] = ep.httpHost
+		}
+		stream["grpcSettings"] = gs
+	default:
+		xs := map[string]any{
+			"path":  ep.xhttpPath,
+			"mode":  ep.xhttpMode,
+			"extra": buildXHTTPExtraMap(ep),
+		}
+		if host := ep.effectiveHTTPHost(); host != "" {
+			xs["host"] = host
+		}
+		stream["xhttpSettings"] = xs
+	}
 }

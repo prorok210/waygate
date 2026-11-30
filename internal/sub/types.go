@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"net/netip"
 	"net/url"
 	"strings"
@@ -22,19 +23,30 @@ const (
 )
 
 const (
-	TransportXHTTP  = "xhttp"
-	TransportTCP    = "tcp"
-	TransportVision = "vision"
-	TransportWS     = "ws"
-	TransportGRPC   = "grpc"
-	TransportHTTP   = "http"
+	ProtocolVLESS = "vless"
+
+	SecurityReality = "reality"
+	SecurityTLS     = "tls"
+	SecurityNone    = "none"
+
+	TransportXHTTP       = "xhttp"
+	TransportTCP         = "tcp"
+	TransportVision      = "vision"
+	TransportWS          = "ws"
+	TransportGRPC        = "grpc"
+	TransportHTTP        = "http"
+	TransportHTTPUpgrade = "httpupgrade"
 )
 
 const (
 	defaultProfileTitle        = "Waygate"
 	defaultUpdateIntervalHours = 12
 	defaultEndpointPort        = 443
+	defaultProtocol            = ProtocolVLESS
+	defaultEncryption          = "none"
+	defaultSecurity            = SecurityReality
 	defaultFingerprint         = "firefox"
+	defaultSpiderX             = "/"
 	defaultTransport           = TransportXHTTP
 	defaultVisionFlow          = "xtls-rprx-vision"
 	defaultXHTTPPath           = "/xhttp"
@@ -43,6 +55,9 @@ const (
 
 	// MaxCustomTemplateBytes bounds custom subscription page HTML templates to 256 KiB.
 	MaxCustomTemplateBytes = 256 * 1024
+
+	// MaxClientTemplateBytes bounds Clash/sing-box/Xray client template overrides to 256 KiB.
+	MaxClientTemplateBytes = 256 * 1024
 
 	// Default subscription page language and theme values.
 	LangEN      = "en"
@@ -78,6 +93,7 @@ var (
 	ErrInvalidProfile        = errors.New("invalid subscription profile")
 	ErrInvalidPageConfig     = errors.New("invalid subscription page config")
 	ErrInvalidCustomTemplate = errors.New("invalid custom subscription template")
+	ErrInvalidClientTemplate = errors.New("invalid client config template")
 )
 
 // PageConfig customizes the subscription landing page and metadata output.
@@ -93,6 +109,13 @@ type PageConfig struct {
 	CustomTemplateHTML    string   `json:"custom_template_html,omitempty"`
 }
 
+// RenderOptions configures optional client configuration template overrides.
+type RenderOptions struct {
+	ClashTemplate    string `json:"clash_template,omitempty"`
+	SingboxTemplate  string `json:"singbox_template,omitempty"`
+	XrayJSONTemplate string `json:"xray_json_template,omitempty"`
+}
+
 // Profile holds all subscription metadata and proxy endpoints for a user.
 type Profile struct {
 	Username            string
@@ -106,6 +129,7 @@ type Profile struct {
 	SubscriptionName    string
 	OwnerDisplayName    string
 	PageConfig          *PageConfig
+	RenderOptions       *RenderOptions
 	UpdateIntervalHours int
 	SubscriptionURL     string
 	Endpoints           []Endpoint
@@ -280,33 +304,68 @@ func effectivePageTitle(p *Profile, cfg PageConfig) string {
 
 // XHTTPXMux configures optional XMUX (Mihomo reuse-settings) connection reuse parameters.
 type XHTTPXMux struct {
-	MaxConcurrency   string
-	MaxConnections   string
-	CMaxReuseTimes   string
-	HMaxRequestTimes string
-	HMaxReusableSecs string
-	HKeepAlivePeriod int
+	MaxConcurrency   string `json:"maxConcurrency,omitempty"`
+	MaxConnections   string `json:"maxConnections,omitempty"`
+	CMaxReuseTimes   string `json:"cMaxReuseTimes,omitempty"`
+	HMaxRequestTimes string `json:"hMaxRequestTimes,omitempty"`
+	HMaxReusableSecs string `json:"hMaxReusableSecs,omitempty"`
+	HKeepAlivePeriod int    `json:"hKeepAlivePeriod,omitempty"`
 }
 
-// Endpoint describes a single published VLESS + REALITY proxy node.
-// Transport defaults to "xhttp" when empty and also supports "tcp" (and its alias "vision"),
-// "ws", "grpc", and "http". Flow defaults to "xtls-rprx-vision" for TCP/Vision endpoints.
+// XHTTPExtra configures structured Xray XHTTP extra parameters and custom extra fields.
+type XHTTPExtra struct {
+	XPaddingBytes        string         `json:"xPaddingBytes,omitempty"`
+	XMux                 *XHTTPXMux     `json:"xmux,omitempty"`
+	NoGRPCHeader         *bool          `json:"noGRPCHeader,omitempty"`
+	SCMaxEachPostBytes   any            `json:"scMaxEachPostBytes,omitempty"`
+	SCMinPostsIntervalMs any            `json:"scMinPostsIntervalMs,omitempty"`
+	DownloadSettings     map[string]any `json:"downloadSettings,omitempty"`
+	ExtraFields          map[string]any `json:"-"`
+}
+
+// ClientSockopt configures client-side socket options (e.g. Xray streamSettings.sockopt).
+type ClientSockopt struct {
+	TCPKeepAliveInterval int    `json:"tcpKeepAliveInterval,omitempty"`
+	TCPKeepAliveIdle     int    `json:"tcpKeepAliveIdle,omitempty"`
+	TCPFastOpen          *bool  `json:"tcpFastOpen,omitempty"`
+	TCPNoDelay           *bool  `json:"tcpNoDelay,omitempty"`
+	TCPMptcp             *bool  `json:"tcpMptcp,omitempty"`
+	DomainStrategy       string `json:"domainStrategy,omitempty"`
+	DialerProxy          string `json:"dialerProxy,omitempty"`
+	Mark                 int    `json:"mark,omitempty"`
+	Interface            string `json:"interface,omitempty"`
+}
+
+// Endpoint describes a single published client proxy endpoint.
+// Protocol defaults to "vless", Security defaults to "reality", Encryption defaults to "none",
+// Fingerprint defaults to "firefox", and Transport defaults to "xhttp" (also supporting "tcp",
+// "vision", "ws", "grpc", "http", and "httpupgrade").
 type Endpoint struct {
-	Label         string
-	Host          string
-	Port          int
-	SNI           string
-	PublicKey     string
-	ShortID       string
-	Fingerprint   string
-	Transport     string
-	Flow          string
-	XHTTPPath     string
-	XHTTPMode     string
-	XPaddingBytes string
-	XMux          *XHTTPXMux
-	Family        string
-	ClientUUID    string
+	Protocol       string
+	Label          string
+	Host           string
+	Port           int
+	Family         string
+	ClientUUID     string
+	Encryption     string
+	Flow           string
+	Security       string
+	SNI            string
+	Fingerprint    string
+	PublicKey      string
+	ShortID        string
+	SpiderX        string
+	ALPN           []string
+	Transport      string
+	HTTPHost       string
+	XHTTPPath      string
+	XHTTPMode      string
+	XPaddingBytes  string
+	XMux           *XHTTPXMux
+	XHTTPExtra     *XHTTPExtra
+	Sockopt        *ClientSockopt
+	SourceCoreType string
+	EntryCoreType  string
 }
 
 // HasXHTTPEndpoints reports whether profile p contains at least one endpoint using
@@ -382,22 +441,79 @@ func effectiveUpdateIntervalHours(p *Profile) int {
 }
 
 type normalizedEndpoint struct {
-	label         string
-	host          string
-	isIPv6        bool
-	port          int
-	sni           string
-	publicKey     string
-	shortID       string
-	fingerprint   string
-	transport     string
-	flow          string
-	xhttpPath     string
-	xhttpMode     string
-	xPaddingBytes string
-	xmux          *XHTTPXMux
-	family        string
-	clientUUID    string
+	protocol       string
+	label          string
+	host           string
+	isIPv6         bool
+	port           int
+	family         string
+	clientUUID     string
+	encryption     string
+	flow           string
+	security       string
+	sni            string
+	fingerprint    string
+	publicKey      string
+	shortID        string
+	spiderX        string
+	alpn           []string
+	transport      string
+	httpHost       string
+	xhttpPath      string
+	xhttpMode      string
+	rawXHTTPMode   string
+	xPaddingBytes  string
+	xmux           *XHTTPXMux
+	xhttpExtra     *XHTTPExtra
+	sockopt        *ClientSockopt
+	sourceCoreType string
+	entryCoreType  string
+}
+
+func (ep normalizedEndpoint) effectiveHTTPHost() string {
+	if ep.httpHost != "" {
+		return ep.httpHost
+	}
+	return ep.sni
+}
+
+func (ep normalizedEndpoint) effectiveSpiderX() string {
+	if ep.spiderX != "" {
+		return ep.spiderX
+	}
+	return defaultSpiderX
+}
+
+func (ep normalizedEndpoint) effectiveXMux() *XHTTPXMux {
+	if ep.xhttpExtra != nil && ep.xhttpExtra.XMux != nil {
+		return ep.xhttpExtra.XMux
+	}
+	return ep.xmux
+}
+
+func (ep normalizedEndpoint) effectiveXPaddingBytes() string {
+	if ep.xhttpExtra != nil && ep.xhttpExtra.XPaddingBytes != "" {
+		return ep.xhttpExtra.XPaddingBytes
+	}
+	return ep.xPaddingBytes
+}
+
+func (ep normalizedEndpoint) effectiveGRPCServiceName() string {
+	svc := strings.TrimPrefix(ep.xhttpPath, "/")
+	if svc == "" {
+		return "grpc"
+	}
+	return svc
+}
+
+func (ep normalizedEndpoint) isL4Relayed() bool {
+	if ep.entryCoreType == "" {
+		return false
+	}
+	if ep.sourceCoreType != "" && ep.entryCoreType != ep.sourceCoreType {
+		return true
+	}
+	return ep.entryCoreType == "haproxy"
 }
 
 func normalizeProfileEndpoints(p *Profile, now time.Time) ([]normalizedEndpoint, error) {
@@ -432,42 +548,40 @@ func normalizeProfileEndpoints(p *Profile, now time.Time) ([]normalizedEndpoint,
 }
 
 func normalizeEndpoint(ep Endpoint, idx int) (normalizedEndpoint, error) {
+	ne, err := normalizeEndpointBase(ep, idx)
+	if err != nil {
+		return normalizedEndpoint{}, err
+	}
+	if err := populateEndpointSecurityAndTransport(&ne, ep); err != nil {
+		return normalizedEndpoint{}, err
+	}
+	if err := populateEndpointExtras(&ne, ep); err != nil {
+		return normalizedEndpoint{}, err
+	}
+	return ne, nil
+}
+
+func normalizeEndpointBase(ep Endpoint, idx int) (normalizedEndpoint, error) {
+	protocol, err := normalizeEndpointProtocol(ep.Protocol)
+	if err != nil {
+		return normalizedEndpoint{}, err
+	}
 	host, isIPv6, err := parseCleanHost(ep.Host)
 	if err != nil {
 		return normalizedEndpoint{}, err
 	}
-
-	port := ep.Port
-	if port == 0 {
-		port = defaultEndpointPort
-	}
-	if port < 1 || port > 65535 {
-		return normalizedEndpoint{}, fmt.Errorf("invalid port %d", port)
-	}
-
-	fp := ep.Fingerprint
-	if fp == "" {
-		fp = defaultFingerprint
-	}
-	if err := validateEndpointRealityFields(ep.SNI, ep.PublicKey, ep.ShortID, fp); err != nil {
-		return normalizedEndpoint{}, err
-	}
-
-	transport, flow, err := normalizeEndpointTransport(ep.Transport, ep.Flow)
+	port, err := normalizeEndpointPort(ep.Port)
 	if err != nil {
 		return normalizedEndpoint{}, err
 	}
-
-	xhttpPath, xhttpMode, xPadding, err := normalizeEndpointXHTTP(ep.XHTTPPath, ep.XHTTPMode, ep.XPaddingBytes)
+	encryption, err := normalizeEndpointEncryption(ep.Encryption)
 	if err != nil {
 		return normalizedEndpoint{}, err
 	}
-
-	xmux, err := normalizeEndpointXMux(ep.XMux)
+	family, err := normalizeEndpointFamily(ep.Family)
 	if err != nil {
 		return normalizedEndpoint{}, err
 	}
-
 	label := strings.TrimSpace(ep.Label)
 	if label == "" {
 		label = fallbackEndpointLabel(idx)
@@ -475,28 +589,185 @@ func normalizeEndpoint(ep Endpoint, idx int) (normalizedEndpoint, error) {
 	if ep.ClientUUID != "" && !isValidUUID(ep.ClientUUID) {
 		return normalizedEndpoint{}, errors.New("invalid client uuid")
 	}
-
 	return normalizedEndpoint{
-		label:         label,
-		host:          host,
-		isIPv6:        isIPv6,
-		port:          port,
-		sni:           ep.SNI,
-		publicKey:     ep.PublicKey,
-		shortID:       ep.ShortID,
-		fingerprint:   fp,
-		transport:     transport,
-		flow:          flow,
-		xhttpPath:     xhttpPath,
-		xhttpMode:     xhttpMode,
-		xPaddingBytes: xPadding,
-		xmux:          xmux,
-		family:        ep.Family,
-		clientUUID:    ep.ClientUUID,
+		protocol:   protocol,
+		label:      label,
+		host:       host,
+		isIPv6:     isIPv6,
+		port:       port,
+		family:     family,
+		clientUUID: ep.ClientUUID,
+		encryption: encryption,
 	}, nil
 }
 
-func validateEndpointRealityFields(sni, publicKey, shortID, fp string) error {
+func populateEndpointSecurityAndTransport(ne *normalizedEndpoint, ep Endpoint) error {
+	security, fp, err := normalizeEndpointSecurity(ep.Security, ep.SNI, ep.PublicKey, ep.ShortID, ep.Fingerprint, ep.SpiderX)
+	if err != nil {
+		return err
+	}
+	alpn, err := normalizeEndpointALPN(ep.ALPN)
+	if err != nil {
+		return err
+	}
+	transport, flow, err := normalizeEndpointTransport(ep.Transport, ep.Flow, security)
+	if err != nil {
+		return err
+	}
+	if err := validateNoControlOrInlineSpace(ep.HTTPHost, "http_host"); err != nil {
+		return err
+	}
+	ne.security = security
+	ne.sni = ep.SNI
+	ne.fingerprint = fp
+	ne.publicKey = ep.PublicKey
+	ne.shortID = ep.ShortID
+	ne.spiderX = ep.SpiderX
+	ne.alpn = alpn
+	ne.transport = transport
+	ne.flow = flow
+	ne.httpHost = ep.HTTPHost
+	return nil
+}
+
+func populateEndpointExtras(ne *normalizedEndpoint, ep Endpoint) error {
+	xhttpPath, xhttpMode, rawXHTTPMode, xPadding, err := normalizeEndpointXHTTP(ep.XHTTPPath, ep.XHTTPMode, ep.XPaddingBytes)
+	if err != nil {
+		return err
+	}
+	xmux, xhttpExtra, err := normalizeEndpointXMuxAndExtra(ep.XMux, ep.XHTTPExtra)
+	if err != nil {
+		return err
+	}
+	sockopt, err := normalizeEndpointSockopt(ep.Sockopt)
+	if err != nil {
+		return err
+	}
+	sourceCore, err := normalizeCoreType(ep.SourceCoreType, "source_core_type")
+	if err != nil {
+		return err
+	}
+	entryCore, err := normalizeCoreType(ep.EntryCoreType, "entry_core_type")
+	if err != nil {
+		return err
+	}
+	ne.xhttpPath = xhttpPath
+	ne.xhttpMode = xhttpMode
+	ne.rawXHTTPMode = rawXHTTPMode
+	ne.xPaddingBytes = xPadding
+	ne.xmux = xmux
+	ne.xhttpExtra = xhttpExtra
+	ne.sockopt = sockopt
+	ne.sourceCoreType = sourceCore
+	ne.entryCoreType = entryCore
+	return nil
+}
+
+func normalizeEndpointProtocol(raw string) (string, error) {
+	if err := validateNoControl(raw, "protocol"); err != nil {
+		return "", err
+	}
+	p := strings.ToLower(strings.TrimSpace(raw))
+	if p == "" {
+		return defaultProtocol, nil
+	}
+	if p != ProtocolVLESS {
+		return "", fmt.Errorf("unsupported protocol %q", raw)
+	}
+	return p, nil
+}
+
+func normalizeEndpointPort(port int) (int, error) {
+	if port == 0 {
+		return defaultEndpointPort, nil
+	}
+	if port < 1 || port > 65535 {
+		return 0, fmt.Errorf("invalid port %d", port)
+	}
+	return port, nil
+}
+
+func normalizeEndpointSecurity(rawSec, sni, publicKey, shortID, rawFP, spiderX string) (string, string, error) {
+	if err := validateNoControl(rawSec, "security"); err != nil {
+		return "", "", err
+	}
+	sec := strings.ToLower(strings.TrimSpace(rawSec))
+	if sec == "" {
+		sec = defaultSecurity
+	}
+	switch sec {
+	case SecurityReality, SecurityTLS, SecurityNone:
+	default:
+		return "", "", fmt.Errorf("unsupported security %q", rawSec)
+	}
+
+	fp := rawFP
+	if fp == "" {
+		fp = defaultFingerprint
+	}
+	if err := validateEndpointRealityFields(sni, publicKey, shortID, fp, spiderX); err != nil {
+		return "", "", err
+	}
+	return sec, fp, nil
+}
+
+func normalizeEndpointEncryption(raw string) (string, error) {
+	if err := validateNoControlOrInlineSpace(raw, "encryption"); err != nil {
+		return "", err
+	}
+	enc := strings.TrimSpace(raw)
+	if enc == "" {
+		return defaultEncryption, nil
+	}
+	return enc, nil
+}
+
+func normalizeEndpointALPN(raw []string) ([]string, error) {
+	if len(raw) == 0 {
+		return nil, nil
+	}
+	out := make([]string, 0, len(raw))
+	for _, item := range raw {
+		if err := validateNoControlOrInlineSpace(item, "alpn"); err != nil {
+			return nil, err
+		}
+		trimmed := strings.TrimSpace(item)
+		if trimmed == "" {
+			return nil, errors.New("alpn entry must not be empty")
+		}
+		out = append(out, trimmed)
+	}
+	return out, nil
+}
+
+func normalizeEndpointFamily(raw string) (string, error) {
+	if err := validateNoControlOrInlineSpace(raw, "family"); err != nil {
+		return "", err
+	}
+	fam := strings.ToLower(strings.TrimSpace(raw))
+	switch fam {
+	case "", "ipv4", "ipv6":
+		return fam, nil
+	default:
+		return "", fmt.Errorf("unsupported family %q", raw)
+	}
+}
+
+func normalizeCoreType(raw, field string) (string, error) {
+	if err := validateNoControlOrInlineSpace(raw, field); err != nil {
+		return "", err
+	}
+	val := strings.ToLower(strings.TrimSpace(raw))
+	if val == "" {
+		return "", nil
+	}
+	if len(val) > 32 || !isSafeTokenChars(val) {
+		return "", fmt.Errorf("%s contains invalid characters", field)
+	}
+	return val, nil
+}
+
+func validateEndpointRealityFields(sni, publicKey, shortID, fp, spiderX string) error {
 	for _, f := range []struct {
 		val  string
 		name string
@@ -505,6 +776,7 @@ func validateEndpointRealityFields(sni, publicKey, shortID, fp string) error {
 		{publicKey, "public_key"},
 		{shortID, "short_id"},
 		{fp, "fingerprint"},
+		{spiderX, "spider_x"},
 	} {
 		if err := validateNoControlOrInlineSpace(f.val, f.name); err != nil {
 			return err
@@ -523,7 +795,7 @@ func validateNoControlOrInlineSpace(val, field string) error {
 	return nil
 }
 
-func normalizeEndpointTransport(rawTransport, rawFlow string) (string, string, error) {
+func normalizeEndpointTransport(rawTransport, rawFlow, security string) (string, string, error) {
 	if err := validateNoControl(rawTransport, "transport"); err != nil {
 		return "", "", err
 	}
@@ -535,7 +807,7 @@ func normalizeEndpointTransport(rawTransport, rawFlow string) (string, string, e
 		transport = TransportTCP
 	}
 	switch transport {
-	case TransportXHTTP, TransportTCP, TransportWS, TransportGRPC, TransportHTTP:
+	case TransportXHTTP, TransportTCP, TransportWS, TransportGRPC, TransportHTTP, TransportHTTPUpgrade:
 	default:
 		return "", "", fmt.Errorf("unsupported transport %q", rawTransport)
 	}
@@ -547,30 +819,30 @@ func normalizeEndpointTransport(rawTransport, rawFlow string) (string, string, e
 		return "", "", errors.New("flow contains whitespace")
 	}
 	flow := rawFlow
-	if transport == TransportTCP && flow == "" {
+	if transport == TransportTCP && flow == "" && security != SecurityNone {
 		flow = defaultVisionFlow
 	}
 	return transport, flow, nil
 }
 
-func normalizeEndpointXHTTP(rawPath, rawMode, rawPadding string) (string, string, string, error) {
+func normalizeEndpointXHTTP(rawPath, rawMode, rawPadding string) (string, string, string, string, error) {
 	xhttpPath := rawPath
 	if xhttpPath == "" {
 		xhttpPath = defaultXHTTPPath
 	}
 	if err := validateNoControl(xhttpPath, "xhttp_path"); err != nil {
-		return "", "", "", err
+		return "", "", "", "", err
 	}
 	if !strings.HasPrefix(xhttpPath, "/") {
 		xhttpPath = "/" + xhttpPath
 	}
 
+	if err := validateNoControlOrInlineSpace(rawMode, "xhttp_mode"); err != nil {
+		return "", "", "", "", err
+	}
 	xhttpMode := rawMode
 	if xhttpMode == "" {
 		xhttpMode = defaultXHTTPMode
-	}
-	if err := validateNoControlOrInlineSpace(xhttpMode, "xhttp_mode"); err != nil {
-		return "", "", "", err
 	}
 
 	xPadding := rawPadding
@@ -578,9 +850,217 @@ func normalizeEndpointXHTTP(rawPath, rawMode, rawPadding string) (string, string
 		xPadding = defaultXPaddingBytes
 	}
 	if err := validateNoControl(xPadding, "x_padding_bytes"); err != nil {
-		return "", "", "", err
+		return "", "", "", "", err
 	}
-	return xhttpPath, xhttpMode, xPadding, nil
+	return xhttpPath, xhttpMode, rawMode, xPadding, nil
+}
+
+func normalizeEndpointXMuxAndExtra(rawXMux *XHTTPXMux, rawExtra *XHTTPExtra) (*XHTTPXMux, *XHTTPExtra, error) {
+	xmux, err := normalizeEndpointXMux(rawXMux)
+	if err != nil {
+		return nil, nil, err
+	}
+	extra, err := normalizeEndpointXHTTPExtra(rawExtra)
+	if err != nil {
+		return nil, nil, err
+	}
+	if xmux != nil && extra != nil && extra.XMux != nil && *xmux != *extra.XMux {
+		return nil, nil, errors.New("conflicting xmux and xhttp_extra.xmux")
+	}
+	return xmux, extra, nil
+}
+
+func normalizeEndpointXHTTPExtra(raw *XHTTPExtra) (*XHTTPExtra, error) {
+	if raw == nil {
+		return nil, nil
+	}
+	if err := validateNoControl(raw.XPaddingBytes, "xhttp_extra.x_padding_bytes"); err != nil {
+		return nil, err
+	}
+	xmux, err := normalizeEndpointXMux(raw.XMux)
+	if err != nil {
+		return nil, err
+	}
+	if err := validateExtraNumericOrRange(raw.SCMaxEachPostBytes, "xhttp_extra.sc_max_each_post_bytes"); err != nil {
+		return nil, err
+	}
+	if err := validateExtraNumericOrRange(raw.SCMinPostsIntervalMs, "xhttp_extra.sc_min_posts_interval_ms"); err != nil {
+		return nil, err
+	}
+	downloadSettings, err := cloneAndValidateAnyMap(raw.DownloadSettings, "xhttp_extra.download_settings", 0)
+	if err != nil {
+		return nil, err
+	}
+	extraFields, err := cloneAndValidateAnyMap(raw.ExtraFields, "xhttp_extra.extra_fields", 0)
+	if err != nil {
+		return nil, err
+	}
+	var noGRPCHeader *bool
+	if raw.NoGRPCHeader != nil {
+		v := *raw.NoGRPCHeader
+		noGRPCHeader = &v
+	}
+	return &XHTTPExtra{
+		XPaddingBytes:        raw.XPaddingBytes,
+		XMux:                 xmux,
+		NoGRPCHeader:         noGRPCHeader,
+		SCMaxEachPostBytes:   cloneValidatedExtraVal(raw.SCMaxEachPostBytes),
+		SCMinPostsIntervalMs: cloneValidatedExtraVal(raw.SCMinPostsIntervalMs),
+		DownloadSettings:     downloadSettings,
+		ExtraFields:          extraFields,
+	}, nil
+}
+
+func validateExtraNumericOrRange(v any, field string) error {
+	if v == nil {
+		return nil
+	}
+	switch val := v.(type) {
+	case string:
+		return validateNoControlOrInlineSpace(val, field)
+	case int:
+		if val < 0 {
+			return fmt.Errorf("%s must be >= 0", field)
+		}
+		return nil
+	case int64:
+		if val < 0 {
+			return fmt.Errorf("%s must be >= 0", field)
+		}
+		return nil
+	case float64:
+		if math.IsNaN(val) || math.IsInf(val, 0) || val < 0 {
+			return fmt.Errorf("%s must be finite and >= 0", field)
+		}
+		return nil
+	case map[string]any:
+		_, err := cloneAndValidateAnyMap(val, field, 0)
+		return err
+	default:
+		return fmt.Errorf("unsupported type for %s", field)
+	}
+}
+
+func cloneValidatedExtraVal(v any) any {
+	m, ok := v.(map[string]any)
+	if !ok {
+		return v
+	}
+	cp, err := cloneAndValidateAnyMap(m, "extra", 0)
+	if err != nil {
+		return nil
+	}
+	return cp
+}
+
+func cloneAndValidateAnyMap(m map[string]any, field string, depth int) (map[string]any, error) {
+	if m == nil {
+		return nil, nil
+	}
+	if depth > 16 {
+		return nil, fmt.Errorf("%s exceeds max nesting depth", field)
+	}
+	out := make(map[string]any, len(m))
+	for k, v := range m {
+		if k == "" {
+			return nil, fmt.Errorf("%s contains empty key", field)
+		}
+		if err := validateNoControl(k, field+".key"); err != nil {
+			return nil, err
+		}
+		cloned, err := cloneAndValidateAnyVal(v, field+"."+k, depth+1)
+		if err != nil {
+			return nil, err
+		}
+		out[k] = cloned
+	}
+	return out, nil
+}
+
+func cloneAndValidateAnyVal(v any, field string, depth int) (any, error) {
+	if depth > 16 {
+		return nil, fmt.Errorf("%s exceeds max nesting depth", field)
+	}
+	switch val := v.(type) {
+	case nil, bool, int, int64, uint64:
+		return val, nil
+	case float64:
+		if math.IsNaN(val) || math.IsInf(val, 0) {
+			return nil, fmt.Errorf("%s contains non-finite number", field)
+		}
+		return val, nil
+	case string:
+		if err := validateNoControl(val, field); err != nil {
+			return nil, err
+		}
+		return val, nil
+	case map[string]any:
+		return cloneAndValidateAnyMap(val, field, depth)
+	case []any:
+		return cloneAndValidateAnySlice(val, field, depth)
+	case []string:
+		return cloneAndValidateStringSlice(val, field)
+	default:
+		return nil, fmt.Errorf("%s contains unsupported value type %T", field, v)
+	}
+}
+
+func cloneAndValidateAnySlice(val []any, field string, depth int) ([]any, error) {
+	out := make([]any, len(val))
+	for i, item := range val {
+		c, err := cloneAndValidateAnyVal(item, field, depth+1)
+		if err != nil {
+			return nil, err
+		}
+		out[i] = c
+	}
+	return out, nil
+}
+
+func cloneAndValidateStringSlice(val []string, field string) ([]string, error) {
+	out := make([]string, len(val))
+	for i, s := range val {
+		if err := validateNoControl(s, field); err != nil {
+			return nil, err
+		}
+		out[i] = s
+	}
+	return out, nil
+}
+
+func normalizeEndpointSockopt(raw *ClientSockopt) (*ClientSockopt, error) {
+	if raw == nil {
+		return nil, nil
+	}
+	if raw.TCPKeepAliveInterval < 0 || raw.TCPKeepAliveIdle < 0 || raw.Mark < 0 {
+		return nil, errors.New("sockopt numeric values must be >= 0")
+	}
+	for _, f := range []struct {
+		val  string
+		name string
+	}{
+		{raw.DomainStrategy, "sockopt.domain_strategy"},
+		{raw.DialerProxy, "sockopt.dialer_proxy"},
+		{raw.Interface, "sockopt.interface"},
+	} {
+		if err := validateNoControlOrInlineSpace(f.val, f.name); err != nil {
+			return nil, err
+		}
+	}
+	cp := *raw
+	if raw.TCPFastOpen != nil {
+		v := *raw.TCPFastOpen
+		cp.TCPFastOpen = &v
+	}
+	if raw.TCPNoDelay != nil {
+		v := *raw.TCPNoDelay
+		cp.TCPNoDelay = &v
+	}
+	if raw.TCPMptcp != nil {
+		v := *raw.TCPMptcp
+		cp.TCPMptcp = &v
+	}
+	return &cp, nil
 }
 
 func normalizeEndpointXMux(raw *XHTTPXMux) (*XHTTPXMux, error) {

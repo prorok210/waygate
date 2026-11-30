@@ -372,3 +372,197 @@ func TestPerEndpointClientUUIDAcrossFormats(t *testing.T) {
 	_, err = RenderHTMLAt(pBad, now)
 	require.ErrorIs(t, err, ErrInvalidProfile)
 }
+
+func TestRenderVLESS_FullClientFieldsExtraAndTransports(t *testing.T) {
+	now := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
+	noGRPC := true
+	tfo := true
+	p := sampleActiveProfile(now)
+	p.Endpoints = []Endpoint{
+		{
+			Protocol:       ProtocolVLESS,
+			Label:          "HAProxy L4 XHTTP",
+			Host:           "203.0.113.50",
+			Port:           8443,
+			Family:         "ipv4",
+			Encryption:     "none",
+			Security:       SecurityReality,
+			SNI:            "edge.example.com",
+			HTTPHost:       "cdn.example.com",
+			Fingerprint:    "firefox",
+			PublicKey:      "test-reality-pubkey-example-0010",
+			ShortID:        "a1b2c3d4",
+			SpiderX:        "/spider/path",
+			ALPN:           []string{"h2", "http/1.1"},
+			Transport:      TransportXHTTP,
+			XHTTPPath:      "/custom-xhttp",
+			XHTTPMode:      "packet-up",
+			XPaddingBytes:  "150-900",
+			SourceCoreType: "xray",
+			EntryCoreType:  "haproxy",
+			XHTTPExtra: &XHTTPExtra{
+				XMux: &XHTTPXMux{
+					MaxConnections:   "2-4",
+					CMaxReuseTimes:   "32-64",
+					HMaxRequestTimes: "400-800",
+					HMaxReusableSecs: "1200-2400",
+					HKeepAlivePeriod: 45,
+				},
+				NoGRPCHeader:         &noGRPC,
+				SCMaxEachPostBytes:   1000000,
+				SCMinPostsIntervalMs: "10-30",
+				DownloadSettings: map[string]any{
+					"address": "198.51.100.99",
+					"port":    443,
+				},
+				ExtraFields: map[string]any{
+					"scMaxBufferedPosts": 30,
+				},
+			},
+			Sockopt: &ClientSockopt{
+				TCPKeepAliveInterval: 30,
+				TCPFastOpen:          &tfo,
+			},
+		},
+		{
+			Label:       "WS TLS",
+			Host:        "198.51.100.21",
+			Port:        443,
+			Security:    SecurityTLS,
+			SNI:         "ws.example.com",
+			HTTPHost:    "ws-host.example.com",
+			Fingerprint: "safari",
+			ALPN:        []string{"http/1.1"},
+			Transport:   TransportWS,
+			XHTTPPath:   "/ws-path",
+		},
+		{
+			Label:       "gRPC TLS",
+			Host:        "198.51.100.22",
+			Port:        443,
+			Security:    SecurityTLS,
+			SNI:         "grpc.example.com",
+			HTTPHost:    "grpc-auth.example.com",
+			Fingerprint: "chrome",
+			Transport:   TransportGRPC,
+			XHTTPPath:   "/my-grpc-svc",
+			XHTTPMode:   "multi",
+		},
+		{
+			Label:     "HTTPUpgrade Plain",
+			Host:      "10.250.0.10",
+			Port:      8080,
+			Security:  SecurityNone,
+			HTTPHost:  "upgrade.example.com",
+			Transport: TransportHTTPUpgrade,
+			XHTTPPath: "/up",
+		},
+	}
+
+	uris, err := BuildVLESSURIsAt(p, now)
+	require.NoError(t, err)
+	require.Len(t, uris, 4)
+
+	// 1. L4-relayed XHTTP + REALITY + full extra/xmux/spiderX/alpn/host.
+	u0, err := url.Parse(uris[0])
+	require.NoError(t, err)
+	assert.Equal(t, "203.0.113.50:8443", u0.Host)
+	q0 := u0.Query()
+	assert.Equal(t, "none", q0.Get("encryption"))
+	assert.Equal(t, "reality", q0.Get("security"))
+	assert.Equal(t, "edge.example.com", q0.Get("sni"))
+	assert.Equal(t, "cdn.example.com", q0.Get("host"))
+	assert.Equal(t, "firefox", q0.Get("fp"))
+	assert.Equal(t, "/spider/path", q0.Get("spx"))
+	assert.Equal(t, "h2,http/1.1", q0.Get("alpn"))
+	assert.Equal(t, "xhttp", q0.Get("type"))
+	assert.Equal(t, "packet-up", q0.Get("mode"))
+	assert.Equal(t, "/custom-xhttp", q0.Get("path"))
+
+	var extra0 map[string]any
+	require.NoError(t, json.Unmarshal([]byte(q0.Get("extra")), &extra0))
+	assert.Equal(t, "150-900", extra0["xPaddingBytes"])
+	assert.Equal(t, true, extra0["noGRPCHeader"])
+	assert.InDelta(t, 1000000.0, extra0["scMaxEachPostBytes"], 0)
+	assert.Equal(t, "10-30", extra0["scMinPostsIntervalMs"])
+	assert.InDelta(t, 30.0, extra0["scMaxBufferedPosts"], 0)
+	xmux0 := requireSubMap(t, extra0["xmux"])
+	assert.Equal(t, "2-4", xmux0["maxConnections"])
+	assert.Equal(t, "32-64", xmux0["cMaxReuseTimes"])
+	assert.InDelta(t, 45.0, xmux0["hKeepAlivePeriod"], 0)
+	dl0 := requireSubMap(t, extra0["downloadSettings"])
+	assert.Equal(t, "198.51.100.99", dl0["address"])
+
+	// 2. WS + TLS.
+	u1, err := url.Parse(uris[1])
+	require.NoError(t, err)
+	q1 := u1.Query()
+	assert.Equal(t, "tls", q1.Get("security"))
+	assert.Equal(t, "ws", q1.Get("type"))
+	assert.Equal(t, "ws-host.example.com", q1.Get("host"))
+	assert.Equal(t, "/ws-path", q1.Get("path"))
+	assert.Equal(t, "http/1.1", q1.Get("alpn"))
+	assert.False(t, q1.Has("pbk"))
+
+	// 3. gRPC + TLS.
+	u2, err := url.Parse(uris[2])
+	require.NoError(t, err)
+	q2 := u2.Query()
+	assert.Equal(t, "grpc", q2.Get("type"))
+	assert.Equal(t, "my-grpc-svc", q2.Get("serviceName"))
+	assert.Equal(t, "multi", q2.Get("mode"))
+	assert.Equal(t, "grpc-auth.example.com", q2.Get("authority"))
+
+	// 4. HTTPUpgrade + security=none.
+	u3, err := url.Parse(uris[3])
+	require.NoError(t, err)
+	q3 := u3.Query()
+	assert.Equal(t, "none", q3.Get("security"))
+	assert.Equal(t, "httpupgrade", q3.Get("type"))
+	assert.Equal(t, "upgrade.example.com", q3.Get("host"))
+	assert.Equal(t, "/up", q3.Get("path"))
+	assert.False(t, q3.Has("sni"))
+	assert.False(t, q3.Has("fp"))
+}
+
+func TestNormalizeEndpoint_NewFieldValidationFailClosed(t *testing.T) {
+	now := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
+
+	badCases := []struct {
+		name   string
+		mutate func(*Endpoint)
+	}{
+		{"unsupported_protocol", func(e *Endpoint) { e.Protocol = "vmess" }},
+		{"unsupported_security", func(e *Endpoint) { e.Security = "xtls" }},
+		{"unsupported_family", func(e *Endpoint) { e.Family = "ipv5" }},
+		{"spiderx_with_space", func(e *Endpoint) { e.SpiderX = "/bad path" }},
+		{"alpn_empty_item", func(e *Endpoint) { e.ALPN = []string{"h2", ""} }},
+		{"alpn_with_space", func(e *Endpoint) { e.ALPN = []string{"http 1.1"} }},
+		{"httphost_with_newline", func(e *Endpoint) { e.HTTPHost = "bad.example.com\nevil" }},
+		{"conflicting_xmux", func(e *Endpoint) {
+			e.XMux = &XHTTPXMux{MaxConcurrency: "4"}
+			e.XHTTPExtra = &XHTTPExtra{XMux: &XHTTPXMux{MaxConcurrency: "8"}}
+		}},
+		{"extra_control_char", func(e *Endpoint) {
+			e.XHTTPExtra = &XHTTPExtra{ExtraFields: map[string]any{"k": "bad\x00val"}}
+		}},
+		{"sockopt_negative_keepalive", func(e *Endpoint) {
+			e.Sockopt = &ClientSockopt{TCPKeepAliveInterval: -1}
+		}},
+		{"sockopt_space_domain_strategy", func(e *Endpoint) {
+			e.Sockopt = &ClientSockopt{DomainStrategy: "Use IP"}
+		}},
+		{"invalid_entry_core_type", func(e *Endpoint) { e.EntryCoreType = "ha proxy!" }},
+		{"invalid_source_core_type", func(e *Endpoint) { e.SourceCoreType = "xray\n" }},
+	}
+
+	for _, tc := range badCases {
+		t.Run(tc.name, func(t *testing.T) {
+			p := sampleActiveProfile(now)
+			p.Endpoints = p.Endpoints[:1]
+			tc.mutate(&p.Endpoints[0])
+			_, err := RenderVLESSAt(p, now)
+			require.ErrorIs(t, err, ErrInvalidProfile)
+		})
+	}
+}
