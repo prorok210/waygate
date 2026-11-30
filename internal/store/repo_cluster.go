@@ -10,6 +10,37 @@ import (
 	"time"
 )
 
+func normalizeAndValidateNodeCoreType(coreType string) (string, error) {
+	if coreType == "" {
+		return "xray", nil
+	}
+	if len(coreType) < 2 || len(coreType) > 32 {
+		return "", fmt.Errorf("%w: core_type must be 2-32 characters", ErrInvalidInput)
+	}
+	for i := 0; i < len(coreType); i++ {
+		c := coreType[i]
+		isLower := c >= 'a' && c <= 'z'
+		isDigit := c >= '0' && c <= '9'
+		if i == 0 && !isLower {
+			return "", fmt.Errorf("%w: core_type must start with lowercase ASCII letter", ErrInvalidInput)
+		}
+		if !isLower && !isDigit && c != '-' && c != '_' {
+			return "", fmt.Errorf("%w: core_type contains invalid character", ErrInvalidInput)
+		}
+	}
+	return coreType, nil
+}
+
+func normalizeAndValidateNodeConfigMode(mode string) (string, error) {
+	if mode == "" {
+		return "managed", nil
+	}
+	if mode != "managed" && mode != "template" && mode != "raw" {
+		return "", fmt.Errorf("%w: config_mode must be 'managed', 'template', or 'raw'", ErrInvalidInput)
+	}
+	return mode, nil
+}
+
 func normalizeAndValidateNodeTransport(field, transport string) (string, error) {
 	if transport == "" {
 		return "xhttp", nil
@@ -20,7 +51,7 @@ func normalizeAndValidateNodeTransport(field, transport string) (string, error) 
 	return transport, nil
 }
 
-func normalizeNodeProviderMetaJSON(field, raw string) (string, error) {
+func normalizeNodeJSONObject(field, raw string) (string, error) {
 	trimmed := strings.TrimSpace(raw)
 	if trimmed == "" {
 		return "{}", nil
@@ -32,7 +63,27 @@ func normalizeNodeProviderMetaJSON(field, raw string) (string, error) {
 	return trimmed, nil
 }
 
+func syncNodeCoreVersionFields(n *Node) {
+	if n.LastCoreVersion == "" && n.LastXrayVersion != "" {
+		n.LastCoreVersion = n.LastXrayVersion
+	} else if n.LastXrayVersion == "" && n.LastCoreVersion != "" {
+		n.LastXrayVersion = n.LastCoreVersion
+	}
+}
+
 func prepareNodeMutableFields(n *Node) error {
+	coreType, err := normalizeAndValidateNodeCoreType(n.CoreType)
+	if err != nil {
+		return err
+	}
+	coreConfigJSON, err := normalizeNodeJSONObject("core_config_json", n.CoreConfigJSON)
+	if err != nil {
+		return err
+	}
+	configMode, err := normalizeAndValidateNodeConfigMode(n.ConfigMode)
+	if err != nil {
+		return err
+	}
 	clientTransport, err := normalizeAndValidateNodeTransport("client_transport", n.ClientTransport)
 	if err != nil {
 		return err
@@ -41,18 +92,22 @@ func prepareNodeMutableFields(n *Node) error {
 	if err != nil {
 		return err
 	}
-	ipMeta, err := normalizeNodeProviderMetaJSON("ip_provider_meta_json", n.IPProviderMetaJSON)
+	ipMeta, err := normalizeNodeJSONObject("ip_provider_meta_json", n.IPProviderMetaJSON)
 	if err != nil {
 		return err
 	}
-	dnsMeta, err := normalizeNodeProviderMetaJSON("dns_provider_meta_json", n.DNSProviderMetaJSON)
+	dnsMeta, err := normalizeNodeJSONObject("dns_provider_meta_json", n.DNSProviderMetaJSON)
 	if err != nil {
 		return err
 	}
+	n.CoreType = coreType
+	n.CoreConfigJSON = coreConfigJSON
+	n.ConfigMode = configMode
 	n.ClientTransport = clientTransport
 	n.TransitTransport = transitTransport
 	n.IPProviderMetaJSON = ipMeta
 	n.DNSProviderMetaJSON = dnsMeta
+	syncNodeCoreVersionFields(n)
 	return nil
 }
 
@@ -117,24 +172,26 @@ func insertNodeTx(ctx context.Context, tx *sql.Tx, n *Node) (int64, error) {
 		INSERT INTO nodes(
 			name, agent_addr, public_ipv4, public_ipv6, public_domain,
 			publish_ipv6, wg_ip,
+			core_type, core_config_json, config_mode, config_template_enc,
 			reality_mode, reality_sni, reality_dest, cover_tls_port,
 			exit_sni_mux, direct_port, transit_port,
 			client_transport, transit_transport,
 			reality_private_key_enc, reality_public_key, reality_short_id,
 			host_label_base, ip_provider_id, ip_provider_meta_json,
 			dns_provider_id, dns_provider_meta_json,
-			enabled, last_seen_at, last_xray_version,
+			enabled, last_seen_at, last_xray_version, last_core_version,
 			last_config_hash, last_error, created_at, updated_at
-		) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		n.Name, n.AgentAddr, n.PublicIPv4, n.PublicIPv6, n.PublicDomain,
 		boolToInt(n.PublishIPv6), n.WGIP,
+		n.CoreType, n.CoreConfigJSON, n.ConfigMode, n.ConfigTemplateEnc,
 		n.RealityMode, n.RealitySNI, n.RealityDest, n.CoverTLSPort,
 		boolToInt(n.ExitSNIMux), n.DirectPort, n.TransitPort,
 		n.ClientTransport, n.TransitTransport,
 		n.RealityPrivateKeyEnc, n.RealityPublicKey, n.RealityShortID,
 		n.HostLabelBase, nullInt64(n.IPProviderID), n.IPProviderMetaJSON,
 		nullInt64(n.DNSProviderID), n.DNSProviderMetaJSON,
-		boolToInt(n.Enabled), formatNullTime(n.LastSeenAt), n.LastXrayVersion,
+		boolToInt(n.Enabled), formatNullTime(n.LastSeenAt), n.LastXrayVersion, n.LastCoreVersion,
 		n.LastConfigHash, n.LastError, formatTime(n.CreatedAt), formatTime(n.UpdatedAt),
 	)
 	if err != nil {
@@ -183,13 +240,14 @@ func (s *Store) CreateNode(ctx context.Context, n *Node) error {
 const nodeSelectColumns = `
 	id, name, agent_addr, public_ipv4, public_ipv6, public_domain,
 	publish_ipv6, wg_ip,
+	core_type, core_config_json, config_mode, config_template_enc,
 	reality_mode, reality_sni, reality_dest, cover_tls_port,
 	exit_sni_mux, direct_port, transit_port,
 	client_transport, transit_transport,
 	reality_private_key_enc, reality_public_key, reality_short_id,
 	host_label_base, ip_provider_id, ip_provider_meta_json,
 	dns_provider_id, dns_provider_meta_json,
-	enabled, last_seen_at, last_xray_version,
+	enabled, last_seen_at, last_xray_version, last_core_version,
 	last_config_hash, last_error, created_at, updated_at`
 
 func scanNode(scanner interface{ Scan(...any) error }) (*Node, error) {
@@ -207,13 +265,14 @@ func scanNode(scanner interface{ Scan(...any) error }) (*Node, error) {
 	if err := scanner.Scan(
 		&n.ID, &n.Name, &n.AgentAddr, &n.PublicIPv4, &n.PublicIPv6, &n.PublicDomain,
 		&pubV6Int, &n.WGIP,
+		&n.CoreType, &n.CoreConfigJSON, &n.ConfigMode, &n.ConfigTemplateEnc,
 		&n.RealityMode, &n.RealitySNI, &n.RealityDest, &n.CoverTLSPort,
 		&muxInt, &n.DirectPort, &n.TransitPort,
 		&n.ClientTransport, &n.TransitTransport,
 		&n.RealityPrivateKeyEnc, &n.RealityPublicKey, &n.RealityShortID,
 		&n.HostLabelBase, &ipProviderID, &n.IPProviderMetaJSON,
 		&dnsProviderID, &n.DNSProviderMetaJSON,
-		&enabledInt, &seenNS, &n.LastXrayVersion,
+		&enabledInt, &seenNS, &n.LastXrayVersion, &n.LastCoreVersion,
 		&n.LastConfigHash, &n.LastError, &createdRaw, &updatedRaw,
 	); err != nil {
 		return nil, err
@@ -224,6 +283,7 @@ func scanNode(scanner interface{ Scan(...any) error }) (*Node, error) {
 	n.PublishIPv6 = intToBool(pubV6Int)
 	n.ExitSNIMux = intToBool(muxInt)
 	n.Enabled = intToBool(enabledInt)
+	syncNodeCoreVersionFields(&n)
 	if n.LastSeenAt, err = parseNullTime(seenNS); err != nil {
 		return nil, err
 	}
@@ -320,24 +380,26 @@ func (s *Store) UpdateNode(ctx context.Context, n *Node) error {
 		UPDATE nodes SET
 			name = ?, agent_addr = ?, public_ipv4 = ?, public_ipv6 = ?, public_domain = ?,
 			publish_ipv6 = ?, wg_ip = ?,
+			core_type = ?, core_config_json = ?, config_mode = ?, config_template_enc = ?,
 			reality_mode = ?, reality_sni = ?, reality_dest = ?, cover_tls_port = ?,
 			exit_sni_mux = ?, direct_port = ?, transit_port = ?,
 			client_transport = ?, transit_transport = ?,
 			reality_private_key_enc = ?, reality_public_key = ?, reality_short_id = ?,
 			host_label_base = ?, ip_provider_id = ?, ip_provider_meta_json = ?,
 			dns_provider_id = ?, dns_provider_meta_json = ?,
-			enabled = ?, last_seen_at = ?, last_xray_version = ?,
+			enabled = ?, last_seen_at = ?, last_xray_version = ?, last_core_version = ?,
 			last_config_hash = ?, last_error = ?, updated_at = ?
 		WHERE id = ?`,
 		n.Name, n.AgentAddr, n.PublicIPv4, n.PublicIPv6, n.PublicDomain,
 		boolToInt(n.PublishIPv6), n.WGIP,
+		n.CoreType, n.CoreConfigJSON, n.ConfigMode, n.ConfigTemplateEnc,
 		n.RealityMode, n.RealitySNI, n.RealityDest, n.CoverTLSPort,
 		boolToInt(n.ExitSNIMux), n.DirectPort, n.TransitPort,
 		n.ClientTransport, n.TransitTransport,
 		n.RealityPrivateKeyEnc, n.RealityPublicKey, n.RealityShortID,
 		n.HostLabelBase, nullInt64(n.IPProviderID), n.IPProviderMetaJSON,
 		nullInt64(n.DNSProviderID), n.DNSProviderMetaJSON,
-		boolToInt(n.Enabled), formatNullTime(n.LastSeenAt), n.LastXrayVersion,
+		boolToInt(n.Enabled), formatNullTime(n.LastSeenAt), n.LastXrayVersion, n.LastCoreVersion,
 		n.LastConfigHash, n.LastError, formatTime(n.UpdatedAt), n.ID,
 	)
 	if err != nil {
@@ -360,9 +422,9 @@ func (s *Store) UpdateNodeStatus(ctx context.Context, id int64, seenAt time.Time
 	}
 	res, err := s.db.ExecContext(ctx, `
 		UPDATE nodes
-		SET last_seen_at = ?, last_xray_version = ?, last_config_hash = ?, last_error = ?, updated_at = ?
+		SET last_seen_at = ?, last_xray_version = ?, last_core_version = ?, last_config_hash = ?, last_error = ?, updated_at = ?
 		WHERE id = ?`,
-		formatTime(seenAt), xrayVersion, configHash, lastErr, formatTime(nowUTC()), id)
+		formatTime(seenAt), xrayVersion, xrayVersion, configHash, lastErr, formatTime(nowUTC()), id)
 	if err != nil {
 		return mapDBError("store: update node status", err)
 	}
@@ -383,17 +445,17 @@ func (s *Store) UpdateNodeLastError(ctx context.Context, id int64, lastError str
 	return requireAffected(res)
 }
 
-// UpdateNodeRuntimeStatus updates only last_seen_at, last_xray_version, last_config_hash,
-// and updated_at for a node without touching last_error or administrative configuration columns.
+// UpdateNodeRuntimeStatus updates only last_seen_at, last_xray_version, last_core_version,
+// last_config_hash, and updated_at for a node without touching last_error or administrative configuration columns.
 func (s *Store) UpdateNodeRuntimeStatus(ctx context.Context, id int64, lastSeenAt time.Time, xrayVersion, configHash string) error {
 	if lastSeenAt.IsZero() {
 		lastSeenAt = nowUTC()
 	}
 	res, err := s.db.ExecContext(ctx, `
 		UPDATE nodes
-		SET last_seen_at = ?, last_xray_version = ?, last_config_hash = ?, updated_at = ?
+		SET last_seen_at = ?, last_xray_version = ?, last_core_version = ?, last_config_hash = ?, updated_at = ?
 		WHERE id = ?`,
-		formatTime(lastSeenAt), xrayVersion, configHash, formatTime(nowUTC()), id)
+		formatTime(lastSeenAt), xrayVersion, xrayVersion, configHash, formatTime(nowUTC()), id)
 	if err != nil {
 		return mapDBError("store: update node runtime status", err)
 	}

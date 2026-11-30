@@ -29,7 +29,7 @@ type Session struct {
 }
 
 // Node represents a row in the nodes table.
-// RealityPrivateKeyEnc is stored as an opaque encrypted string ("v1:<base64>").
+// RealityPrivateKeyEnc and ConfigTemplateEnc are stored as opaque encrypted strings ("v1:<base64>").
 type Node struct {
 	ID                   int64
 	Name                 string
@@ -39,6 +39,10 @@ type Node struct {
 	PublicDomain         string
 	PublishIPv6          bool
 	WGIP                 string
+	CoreType             string // e.g. "xray", "haproxy" (default "xray")
+	CoreConfigJSON       string // core-specific JSON object (default "{}")
+	ConfigMode           string // "managed" | "template" | "raw" (default "managed")
+	ConfigTemplateEnc    string // opaque encrypted template/raw payload ("v1:<base64>")
 	RealityMode          string // "self_steal" | "external"
 	RealitySNI           string
 	RealityDest          string
@@ -59,6 +63,7 @@ type Node struct {
 	Enabled              bool
 	LastSeenAt           *time.Time
 	LastXrayVersion      string
+	LastCoreVersion      string
 	LastConfigHash       string
 	LastError            string
 	CreatedAt            time.Time

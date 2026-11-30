@@ -185,7 +185,7 @@ func TestMigrationsSchemaAllTablesAndReopenIdempotency(t *testing.T) {
 
 	ver, err := s1.SchemaVersion(ctx)
 	require.NoError(t, err)
-	require.Equal(t, 2, ver)
+	require.Equal(t, 3, ver)
 
 	expectedTables := []string{
 		"schema_migrations",
@@ -286,7 +286,7 @@ func TestMigrationsSchemaAllTablesAndReopenIdempotency(t *testing.T) {
 	require.NoError(t, err)
 	gotVer, err := s2.SchemaVersion(ctx)
 	require.NoError(t, err)
-	require.Equal(t, 2, gotVer)
+	require.Equal(t, 3, gotVer)
 	gotAdmin, err := s2.GetAdminByUsername(ctx, "operator")
 	require.NoError(t, err)
 	require.Equal(t, admin.ID, gotAdmin.ID)
@@ -1355,6 +1355,173 @@ func (s *StoreSuite) TestNodeTransitTransportCRUD() {
 	s.Equal("vision", afterTargeted.TransitTransport)
 }
 
+func (s *StoreSuite) TestNodeMulticoreCRUDAndValidation() {
+	// 1. Fresh DB defaults: core_type='xray', core_config_json='{}', config_mode='managed'.
+	defNode := &Node{
+		Name:       "node-mc-default",
+		AgentAddr:  "10.250.0.30:9223",
+		PublicIPv4: "198.51.100.30",
+		Enabled:    true,
+	}
+	s.Require().NoError(s.store.CreateNode(s.ctx, defNode))
+	s.Equal("xray", defNode.CoreType)
+	s.Equal("{}", defNode.CoreConfigJSON)
+	s.Equal("managed", defNode.ConfigMode)
+	s.Empty(defNode.ConfigTemplateEnc)
+	s.Empty(defNode.LastCoreVersion)
+	s.Empty(defNode.LastXrayVersion)
+
+	gotDef, err := s.store.GetNodeByID(s.ctx, defNode.ID)
+	s.Require().NoError(err)
+	s.Equal("xray", gotDef.CoreType)
+	s.Equal("{}", gotDef.CoreConfigJSON)
+	s.Equal("managed", gotDef.ConfigMode)
+	s.Empty(gotDef.ConfigTemplateEnc)
+
+	// 2. Explicit multicore fields (haproxy + raw + encrypted template + version sync) round-trip across GetNodeByID, GetNodeByName, ListNodes.
+	haNode := &Node{
+		Name:              "node-mc-haproxy",
+		AgentAddr:         "10.250.0.31:9223",
+		PublicIPv4:        "198.51.100.31",
+		CoreType:          "haproxy",
+		CoreConfigJSON:    `  {"bind_ipv4":true,"sni_routing_mode":"always"}  `,
+		ConfigMode:        "raw",
+		ConfigTemplateEnc: "v1:opaque-haproxy-raw-cfg",
+		LastCoreVersion:   "3.0.8",
+		Enabled:           true,
+	}
+	s.Require().NoError(s.store.CreateNode(s.ctx, haNode))
+	s.Equal("haproxy", haNode.CoreType)
+	s.JSONEq(`{"bind_ipv4":true,"sni_routing_mode":"always"}`, haNode.CoreConfigJSON)
+	s.Equal("raw", haNode.ConfigMode)
+	s.Equal("v1:opaque-haproxy-raw-cfg", haNode.ConfigTemplateEnc)
+	s.Equal("3.0.8", haNode.LastCoreVersion)
+	s.Equal("3.0.8", haNode.LastXrayVersion)
+
+	gotHA, err := s.store.GetNodeByID(s.ctx, haNode.ID)
+	s.Require().NoError(err)
+	s.Equal("haproxy", gotHA.CoreType)
+	s.JSONEq(`{"bind_ipv4":true,"sni_routing_mode":"always"}`, gotHA.CoreConfigJSON)
+	s.Equal("raw", gotHA.ConfigMode)
+	s.Equal("v1:opaque-haproxy-raw-cfg", gotHA.ConfigTemplateEnc)
+	s.Equal("3.0.8", gotHA.LastCoreVersion)
+	s.Equal("3.0.8", gotHA.LastXrayVersion)
+
+	byNameHA, err := s.store.GetNodeByName(s.ctx, "node-mc-haproxy")
+	s.Require().NoError(err)
+	s.Equal("haproxy", byNameHA.CoreType)
+	s.Equal("raw", byNameHA.ConfigMode)
+	s.Equal("v1:opaque-haproxy-raw-cfg", byNameHA.ConfigTemplateEnc)
+	s.Equal("3.0.8", byNameHA.LastCoreVersion)
+
+	listed, err := s.store.ListNodes(s.ctx, NodeFilter{})
+	s.Require().NoError(err)
+	var foundHA bool
+	for _, item := range listed {
+		if item.ID == haNode.ID {
+			foundHA = true
+			s.Equal("haproxy", item.CoreType)
+			s.Equal("raw", item.ConfigMode)
+			s.Equal("v1:opaque-haproxy-raw-cfg", item.ConfigTemplateEnc)
+			s.JSONEq(`{"bind_ipv4":true,"sni_routing_mode":"always"}`, item.CoreConfigJSON)
+			s.Equal("3.0.8", item.LastCoreVersion)
+			s.Equal("3.0.8", item.LastXrayVersion)
+		}
+	}
+	s.True(foundHA)
+
+	// 3. Backward compatibility: CreateNode with only LastXrayVersion syncs LastCoreVersion.
+	legacyVerNode := &Node{
+		Name:            "node-mc-legacy-ver",
+		AgentAddr:       "10.250.0.32:9223",
+		PublicIPv4:      "198.51.100.32",
+		LastXrayVersion: "25.4.0",
+		Enabled:         true,
+	}
+	s.Require().NoError(s.store.CreateNode(s.ctx, legacyVerNode))
+	s.Equal("25.4.0", legacyVerNode.LastCoreVersion)
+	gotLegacyVer, err := s.store.GetNodeByID(s.ctx, legacyVerNode.ID)
+	s.Require().NoError(err)
+	s.Equal("25.4.0", gotLegacyVer.LastXrayVersion)
+	s.Equal("25.4.0", gotLegacyVer.LastCoreVersion)
+
+	// 4. UpdateNodeRuntimeStatus & UpdateNodeStatus update both last_xray_version and last_core_version while preserving multicore config fields.
+	seenAt := time.Date(2026, 11, 15, 12, 0, 0, 0, time.UTC)
+	s.Require().NoError(s.store.UpdateNodeStatus(s.ctx, haNode.ID, seenAt, "3.0.9", "hash-a", "warn"))
+	afterStatus, err := s.store.GetNodeByID(s.ctx, haNode.ID)
+	s.Require().NoError(err)
+	s.Equal("3.0.9", afterStatus.LastXrayVersion)
+	s.Equal("3.0.9", afterStatus.LastCoreVersion)
+	s.Equal("haproxy", afterStatus.CoreType)
+	s.Equal("raw", afterStatus.ConfigMode)
+	s.Equal("v1:opaque-haproxy-raw-cfg", afterStatus.ConfigTemplateEnc)
+
+	s.Require().NoError(s.store.UpdateNodeRuntimeStatus(s.ctx, haNode.ID, seenAt.Add(time.Minute), "3.1.0", "hash-b"))
+	s.Require().NoError(s.store.UpdateNodeLastError(s.ctx, haNode.ID, ""))
+	s.Require().NoError(s.store.UpdateNodeIPs(s.ctx, haNode.ID, "192.0.2.31", "2001:db8::31"))
+	afterRuntime, err := s.store.GetNodeByID(s.ctx, haNode.ID)
+	s.Require().NoError(err)
+	s.Equal("3.1.0", afterRuntime.LastXrayVersion)
+	s.Equal("3.1.0", afterRuntime.LastCoreVersion)
+	s.Equal("haproxy", afterRuntime.CoreType)
+	s.Equal("raw", afterRuntime.ConfigMode)
+	s.Equal("v1:opaque-haproxy-raw-cfg", afterRuntime.ConfigTemplateEnc)
+
+	// 5. UpdateNode validation & default reset when empty.
+	badCases := []struct {
+		name string
+		mut  func(*Node)
+	}{
+		{"core_type space", func(n *Node) { n.CoreType = " xray " }},
+		{"core_type whitespace", func(n *Node) { n.CoreType = "   " }},
+		{"core_type uppercase", func(n *Node) { n.CoreType = "HAProxy" }},
+		{"core_type short", func(n *Node) { n.CoreType = "x" }},
+		{"core_type digit start", func(n *Node) { n.CoreType = "1xray" }},
+		{"core_type bad char", func(n *Node) { n.CoreType = "xray;drop" }},
+		{"config_mode invalid", func(n *Node) { n.ConfigMode = "custom" }},
+		{"config_mode case", func(n *Node) { n.ConfigMode = "Template" }},
+		{"config_mode space", func(n *Node) { n.ConfigMode = " raw " }},
+		{"core_config_json malformed", func(n *Node) { n.CoreConfigJSON = "{" }},
+		{"core_config_json array", func(n *Node) { n.CoreConfigJSON = "[]" }},
+		{"core_config_json null", func(n *Node) { n.CoreConfigJSON = "null" }},
+		{"core_config_json scalar", func(n *Node) { n.CoreConfigJSON = `"str"` }},
+	}
+	for i, tc := range badCases {
+		cand := &Node{
+			Name:      fmt.Sprintf("bad-mc-%d", i),
+			AgentAddr: "10.250.0.97:9223",
+		}
+		tc.mut(cand)
+		s.Require().ErrorIs(s.store.CreateNode(s.ctx, cand), ErrInvalidInput, "CreateNode case: %s", tc.name)
+
+		upd := *afterRuntime
+		tc.mut(&upd)
+		s.Require().ErrorIs(s.store.UpdateNode(s.ctx, &upd), ErrInvalidInput, "UpdateNode case: %s", tc.name)
+	}
+
+	// Resetting CoreType, CoreConfigJSON, ConfigMode to empty applies defaults cleanly.
+	resetCopy := *afterRuntime
+	resetCopy.CoreType = ""
+	resetCopy.CoreConfigJSON = "   "
+	resetCopy.ConfigMode = ""
+	resetCopy.ConfigTemplateEnc = ""
+	s.Require().NoError(s.store.UpdateNode(s.ctx, &resetCopy))
+	s.Equal("xray", resetCopy.CoreType)
+	s.Equal("{}", resetCopy.CoreConfigJSON)
+	s.Equal("managed", resetCopy.ConfigMode)
+
+	afterReset, err := s.store.GetNodeByID(s.ctx, haNode.ID)
+	s.Require().NoError(err)
+	s.Equal("xray", afterReset.CoreType)
+	s.Equal("{}", afterReset.CoreConfigJSON)
+	s.Equal("managed", afterReset.ConfigMode)
+	s.Empty(afterReset.ConfigTemplateEnc)
+
+	// DB CHECK constraint also rejects invalid config_mode directly.
+	_, err = s.store.db.ExecContext(s.ctx, `UPDATE nodes SET config_mode = 'yaml' WHERE id = ?`, haNode.ID)
+	s.Require().Error(err)
+}
+
 func (s *StoreSuite) TestNodeProviderBindingsCRUDAndValidation() {
 	vmProv1 := &Provider{
 		Name:      "hetzner-vm-1",
@@ -1756,6 +1923,7 @@ func TestEmbeddedSQLMigrationsDiscoveryOrderingAndValidation(t *testing.T) {
 	}{
 		{1, "0001_init.sql"},
 		{2, "0002_node_transit_transport.sql"},
+		{3, "0003_node_multicore.sql"},
 	}
 	require.Len(t, migs, len(wantFiles))
 	for i, want := range wantFiles {
@@ -1770,7 +1938,7 @@ func TestEmbeddedSQLMigrationsDiscoveryOrderingAndValidation(t *testing.T) {
 	require.NoError(t, err)
 	latest := migs[len(migs)-1].version
 	require.Equal(t, latest, ver)
-	require.Equal(t, 2, ver)
+	require.Equal(t, 3, ver)
 
 	// Verify deterministic sorting on synthetic FS.
 	validFS := fstest.MapFS{
@@ -1887,19 +2055,22 @@ func TestMigration0002UpgradeFromV1(t *testing.T) {
 	require.NoError(t, rawDB.Close())
 	require.NoError(t, os.Chmod(dbPath, 0o600))
 
-	// Opening via store.Open must upgrade v1 -> v2 cleanly and backfill transit_transport='xhttp'.
+	// Opening via store.Open must upgrade v1 -> v2 -> v3 cleanly and backfill defaults.
 	st, err := Open(dbPath)
 	require.NoError(t, err)
 	defer func() { _ = st.Close() }()
 
 	ver, err := st.SchemaVersion(ctx)
 	require.NoError(t, err)
-	require.Equal(t, 2, ver)
+	require.Equal(t, 3, ver)
 
 	legacy, err := st.GetNodeByName(ctx, "legacy-node")
 	require.NoError(t, err)
 	require.Equal(t, "vision", legacy.ClientTransport)
 	require.Equal(t, "xhttp", legacy.TransitTransport)
+	require.Equal(t, "xray", legacy.CoreType)
+	require.Equal(t, "{}", legacy.CoreConfigJSON)
+	require.Equal(t, "managed", legacy.ConfigMode)
 
 	// DB-level CHECK constraint rejects invalid transit_transport even on direct SQL writes.
 	_, err = st.db.ExecContext(ctx, `UPDATE nodes SET transit_transport = 'grpc' WHERE id = ?`, legacy.ID)
@@ -1915,16 +2086,110 @@ func TestMigration0002UpgradeFromV1(t *testing.T) {
 	defer func() { _ = st2.Close() }()
 	ver2, err := st2.SchemaVersion(ctx)
 	require.NoError(t, err)
-	require.Equal(t, 2, ver2)
+	require.Equal(t, 3, ver2)
 	reloaded, err := st2.GetNodeByName(ctx, "legacy-node")
 	require.NoError(t, err)
 	require.Equal(t, "vision", reloaded.TransitTransport)
 }
 
+func TestMigration0003UpgradeFromV2(t *testing.T) {
+	ctx := context.Background()
+	dbDir := filepath.Join(t.TempDir(), "v2db")
+	require.NoError(t, os.MkdirAll(dbDir, 0o700))
+	dbPath := filepath.Join(dbDir, "waygate.db")
+
+	// Bootstrap a genuine v2 database using only 0001_init.sql + 0002_node_transit_transport.sql.
+	initSQL, err := fs.ReadFile(migrationsFS, "migrations/0001_init.sql")
+	require.NoError(t, err)
+	mig2SQL, err := fs.ReadFile(migrationsFS, "migrations/0002_node_transit_transport.sql")
+	require.NoError(t, err)
+
+	rawDB, err := sql.Open("sqlite", dbPath)
+	require.NoError(t, err)
+	_, err = rawDB.ExecContext(ctx, `CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL);`)
+	require.NoError(t, err)
+	_, err = rawDB.ExecContext(ctx, string(initSQL))
+	require.NoError(t, err)
+	_, err = rawDB.ExecContext(ctx, string(mig2SQL))
+	require.NoError(t, err)
+	now := formatTime(nowUTC())
+	_, err = rawDB.ExecContext(ctx, `INSERT INTO schema_migrations(version, applied_at) VALUES(1, ?), (2, ?)`, now, now)
+	require.NoError(t, err)
+	_, err = rawDB.ExecContext(ctx, `
+		INSERT INTO nodes(name, agent_addr, public_ipv4, client_transport, transit_transport, last_xray_version, created_at, updated_at)
+		VALUES
+			('v2-with-ver', '10.250.0.51:9223', '198.51.100.51', 'vision', 'vision', '25.3.6', ?, ?),
+			('v2-no-ver', '10.250.0.52:9223', '198.51.100.52', 'xhttp', 'xhttp', '', ?, ?)`,
+		now, now, now, now)
+	require.NoError(t, err)
+	require.NoError(t, rawDB.Close())
+	require.NoError(t, os.Chmod(dbPath, 0o600))
+
+	// Opening via store.Open must upgrade v2 -> v3 cleanly, apply defaults, and backfill last_core_version.
+	st, err := Open(dbPath)
+	require.NoError(t, err)
+	defer func() { _ = st.Close() }()
+
+	ver, err := st.SchemaVersion(ctx)
+	require.NoError(t, err)
+	require.Equal(t, 3, ver)
+
+	withVer, err := st.GetNodeByName(ctx, "v2-with-ver")
+	require.NoError(t, err)
+	require.Equal(t, "xray", withVer.CoreType)
+	require.Equal(t, "{}", withVer.CoreConfigJSON)
+	require.Equal(t, "managed", withVer.ConfigMode)
+	require.Empty(t, withVer.ConfigTemplateEnc)
+	require.Equal(t, "25.3.6", withVer.LastXrayVersion)
+	require.Equal(t, "25.3.6", withVer.LastCoreVersion)
+	require.Equal(t, "vision", withVer.TransitTransport)
+
+	noVer, err := st.GetNodeByName(ctx, "v2-no-ver")
+	require.NoError(t, err)
+	require.Equal(t, "xray", noVer.CoreType)
+	require.Equal(t, "{}", noVer.CoreConfigJSON)
+	require.Equal(t, "managed", noVer.ConfigMode)
+	require.Empty(t, noVer.ConfigTemplateEnc)
+	require.Empty(t, noVer.LastXrayVersion)
+	require.Empty(t, noVer.LastCoreVersion)
+
+	// DB-level CHECK constraint rejects invalid config_mode even on direct SQL writes.
+	for _, badMode := range []string{"custom", "MANAGED", " managed ", ""} {
+		_, err = st.db.ExecContext(ctx, `UPDATE nodes SET config_mode = ? WHERE id = ?`, badMode, withVer.ID)
+		require.Error(t, err, "config_mode=%q should fail CHECK constraint", badMode)
+	}
+
+	// Updating to haproxy + template mode persists cleanly across reopen.
+	withVer.CoreType = "haproxy"
+	withVer.ConfigMode = "template"
+	withVer.CoreConfigJSON = `{"bind_ipv4":true,"default_listen_port":443}`
+	withVer.ConfigTemplateEnc = "v1:opaque-template-cipher"
+	withVer.LastCoreVersion = "3.0.8"
+	withVer.LastXrayVersion = "3.0.8"
+	require.NoError(t, st.UpdateNode(ctx, withVer))
+	require.NoError(t, st.Close())
+
+	st2, err := Open(dbPath)
+	require.NoError(t, err)
+	defer func() { _ = st2.Close() }()
+	ver2, err := st2.SchemaVersion(ctx)
+	require.NoError(t, err)
+	require.Equal(t, 3, ver2)
+
+	reloaded, err := st2.GetNodeByName(ctx, "v2-with-ver")
+	require.NoError(t, err)
+	require.Equal(t, "haproxy", reloaded.CoreType)
+	require.Equal(t, "template", reloaded.ConfigMode)
+	require.JSONEq(t, `{"bind_ipv4":true,"default_listen_port":443}`, reloaded.CoreConfigJSON)
+	require.Equal(t, "v1:opaque-template-cipher", reloaded.ConfigTemplateEnc)
+	require.Equal(t, "3.0.8", reloaded.LastCoreVersion)
+	require.Equal(t, "3.0.8", reloaded.LastXrayVersion)
+}
+
 func (s *StoreSuite) TestApplyMigrationTransactionAtomicity() {
 	badMig := migration{
-		version: 3,
-		name:    "0003_broken.sql",
+		version: 4,
+		name:    "0004_broken.sql",
 		sql:     "CREATE TABLE tmp_atomic_rollback (id INTEGER PRIMARY KEY);\nNOT VALID SQLITE SYNTAX;",
 	}
 	s.Require().Error(s.store.applyMigration(badMig))
@@ -1934,10 +2199,10 @@ func (s *StoreSuite) TestApplyMigrationTransactionAtomicity() {
 	s.Require().NoError(s.store.db.QueryRowContext(s.ctx, `SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'tmp_atomic_rollback'`).Scan(&tblCount))
 	s.Zero(tblCount)
 
-	// SchemaVersion must remain at 2.
+	// SchemaVersion must remain at 3.
 	ver, err := s.store.SchemaVersion(s.ctx)
 	s.Require().NoError(err)
-	s.Equal(2, ver)
+	s.Equal(3, ver)
 }
 
 func (s *StoreSuite) TestUsersSubscriptionsAggregatesSettingsAndLastAdmin() {
