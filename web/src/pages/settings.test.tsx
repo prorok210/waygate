@@ -1,13 +1,16 @@
 import { describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { ApiError, WaygateApiClient } from "../api/client";
-import type { AdminAccountDTO, AdminDTO, AuditLogDTO } from "../api/types";
+import type { AdminAccountDTO, AdminDTO, AuditLogDTO, CoreSettingsDTO } from "../api/types";
+import { ToastProvider } from "../components/ToastProvider";
 import { I18nProvider, translate } from "../i18n";
 import { AuditLogPage } from "./AuditLogPage";
 import { formatTelegramTestError } from "./nodesAuditHelpers";
 import { CreateAdminModal, ResetAdminPasswordModal } from "./SettingsAdminsTab";
+import { SettingsGeneralTab } from "./SettingsGeneralTab";
 import { parseProfileUpdateHours, submitGeneralSettingsForm } from "./settingsHelpers";
 import { SettingsPage } from "./SettingsPage";
+import { SettingsSubPageTab } from "./SettingsSubPageTab";
 
 const stubApi = new WaygateApiClient({
   fetchImpl: () => Promise.resolve(new Response("{}", { status: 200 }))
@@ -528,5 +531,129 @@ describe("SettingsPage (all 6 tabs)", () => {
       </I18nProvider>
     );
     expect(emptyAuditHtml).toContain("Журнал аудита");
+  });
+
+  it("renders Global Core Defaults (with Chrome warning) and Default Client Subscription Templates", async () => {
+    const baseCoreSettings: CoreSettingsDTO = {
+      default_fingerprint: "firefox",
+      xhttp_path: "/xhttp",
+      xhttp_mode: "stream-one",
+      x_padding_bytes: "100-1000",
+      clash_template: "proxies: []",
+      singbox_template: '{"outbounds":[]}',
+      xray_json_template: '{"inbounds":[]}'
+    };
+
+    const firefoxHtml = renderToStaticMarkup(
+      <I18nProvider initialLang="en">
+        <ToastProvider>
+          <SettingsGeneralTab
+            api={stubApi}
+            health={null}
+            initialSettings={{
+              profile_title: "Waygate",
+              profile_update_hours: 12,
+              sub_base_url: "https://sub.example.com",
+              sub_base_url_placeholder: false,
+              sub_prefix: "s"
+            }}
+            initialCoreSettings={baseCoreSettings}
+          />
+        </ToastProvider>
+      </I18nProvider>
+    );
+    expect(firefoxHtml).toContain('id="wg-core-def-fingerprint"');
+    expect(firefoxHtml).toContain('id="wg-core-def-xhttp-path"');
+    expect(firefoxHtml).toContain('id="wg-core-def-xhttp-mode"');
+    expect(firefoxHtml).toContain('id="wg-core-def-xpadding"');
+    expect(firefoxHtml).toContain('id="wg-core-defaults-save"');
+    expect(firefoxHtml).not.toContain('id="wg-core-def-chrome-warn"');
+
+    const chromeHtml = renderToStaticMarkup(
+      <I18nProvider initialLang="en">
+        <ToastProvider>
+          <SettingsGeneralTab
+            api={stubApi}
+            health={null}
+            initialSettings={{
+              profile_title: "Waygate",
+              profile_update_hours: 12,
+              sub_base_url: "https://sub.example.com",
+              sub_base_url_placeholder: false,
+              sub_prefix: "s"
+            }}
+            initialCoreSettings={{ ...baseCoreSettings, default_fingerprint: "chrome" }}
+          />
+        </ToastProvider>
+      </I18nProvider>
+    );
+    expect(chromeHtml).toContain('id="wg-core-def-chrome-warn"');
+    expect(chromeHtml).toContain("DPI / SNI Warning");
+
+    const subTemplatesHtml = renderToStaticMarkup(
+      <I18nProvider initialLang="en">
+        <ToastProvider>
+          <SettingsSubPageTab
+            api={stubApi}
+            initialSettings={{
+              title: "Waygate",
+              subtitle: "VPN",
+              support_url: "",
+              announcement: "",
+              default_lang: "en",
+              default_theme: "dark",
+              enabled_apps: ["happ"],
+              custom_template_enabled: false,
+              custom_template_html: "",
+              using_template_file: false
+            }}
+            initialCoreSettings={baseCoreSettings}
+          />
+        </ToastProvider>
+      </I18nProvider>
+    );
+    expect(subTemplatesHtml).toContain('id="wg-tpl-clash"');
+    expect(subTemplatesHtml).toContain('id="wg-tpl-singbox"');
+    expect(subTemplatesHtml).toContain('id="wg-tpl-xray"');
+    expect(subTemplatesHtml).toContain('id="wg-sub-templates-save"');
+    expect(subTemplatesHtml).toContain('id="wg-sub-templates-clear"');
+
+    const updateSpy = vi.fn((req: Record<string, unknown>) =>
+      Promise.resolve({ ...baseCoreSettings, ...req })
+    );
+    const liveApi = new WaygateApiClient({
+      fetchImpl: async (input, init) => {
+        const reqUrl =
+          typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+        if (reqUrl.endsWith("/api/v1/settings") && init?.method === "PUT") {
+          const payload =
+            typeof init.body === "string"
+              ? (JSON.parse(init.body) as Record<string, unknown>)
+              : {};
+          return new Response(JSON.stringify(await updateSpy(payload)), {
+            status: 200,
+            headers: { "Content-Type": "application/json" }
+          });
+        }
+        return new Response(JSON.stringify(baseCoreSettings), {
+          status: 200,
+          headers: { "Content-Type": "application/json" }
+        });
+      }
+    });
+
+    const updated = await liveApi.updateCoreSettings({
+      default_fingerprint: "firefox",
+      xhttp_path: "/xhttp",
+      xhttp_mode: "stream-one",
+      x_padding_bytes: "100-1000"
+    });
+    expect(updated.default_fingerprint).toBe("firefox");
+    expect(updateSpy).toHaveBeenCalledWith({
+      default_fingerprint: "firefox",
+      xhttp_path: "/xhttp",
+      xhttp_mode: "stream-one",
+      x_padding_bytes: "100-1000"
+    });
   });
 });

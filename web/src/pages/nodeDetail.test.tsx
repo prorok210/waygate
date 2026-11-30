@@ -6,6 +6,7 @@ import { ApiError, WaygateApiClient } from "../api/client";
 import type {
   ChainDTO,
   ChainProbeResultDTO,
+  CoreSettingsDTO,
   GatewayDTO,
   MetricsTimeseriesDTO,
   NodeDTO,
@@ -37,16 +38,20 @@ import {
 } from "./nodesAuditHelpers";
 import { useNodeDetailData } from "./useNodeDetailData";
 import {
+  DEFAULT_CORE_SPECS_FALLBACK,
   buildNodeDetailChartSeries,
   calcMemoryUsagePct,
+  checkCoreSwitchCompatibility,
   filterProvidersByCategory,
   formatHostInfoError,
+  formatNodeCoreBadge,
   formatRotateIPToast,
   formatRotationStep,
   formatUptime,
   handleClickableRowKeyDown,
   resolveCertBadge,
-  resolveFailClosedStatus
+  resolveFailClosedStatus,
+  resolveNodeSyncStatus
 } from "./nodeDetailHelpers";
 
 const stubApi = new WaygateApiClient({
@@ -1085,5 +1090,224 @@ describe("NodeDetailModal & helpers", () => {
     expect(builderHtml).toContain("165 ms");
     expect(builderHtml).toContain("Save &amp; Sync");
     expect(builderHtml).not.toContain('id="wg-chains-probe-all"');
+  });
+
+  it("evaluates core badges, sync pills, and core-switch chain compatibility", () => {
+    const tEn: TranslateFn = (k, v) => translate("en", k, v);
+    const haproxyNode: NodeDTO = {
+      ...SAMPLE_NODE,
+      id: 2,
+      name: "l4-edge-2",
+      core_type: "haproxy",
+      last_core_version: "3.0.8",
+      last_config_hash: "",
+      last_error: ""
+    };
+    expect(formatNodeCoreBadge(SAMPLE_NODE, DEFAULT_CORE_SPECS_FALLBACK)).toEqual({
+      coreType: "xray",
+      label: "Xray · xhttp",
+      isHaproxy: false
+    });
+    expect(formatNodeCoreBadge(haproxyNode, DEFAULT_CORE_SPECS_FALLBACK)).toEqual({
+      coreType: "haproxy",
+      label: "HAProxy · L4",
+      isHaproxy: true
+    });
+    expect(resolveNodeSyncStatus(SAMPLE_NODE, tEn)).toEqual({
+      state: "synced",
+      tone: "healthy",
+      label: "Synced"
+    });
+    expect(resolveNodeSyncStatus(haproxyNode, tEn)).toEqual({
+      state: "pending",
+      tone: "warn",
+      label: "Pending sync"
+    });
+    expect(resolveNodeSyncStatus({ ...SAMPLE_NODE, last_error: "sync failed" }, tEn)).toEqual({
+      state: "error",
+      tone: "danger",
+      label: "Sync error"
+    });
+
+    const activeChain: ChainDTO = {
+      id: 50,
+      name: "eu-via-edge",
+      label: "EU Via Edge",
+      entry_port: 0,
+      egress_mode: "direct",
+      gateway_id: null,
+      enabled: true,
+      hops: [
+        {
+          id: 1,
+          hop_order: 0,
+          kind: "node",
+          node_id: 1,
+          node_name: "edge-eu-1",
+          gateway_id: null,
+          gateway_name: "",
+          transit_family: "ipv4",
+          transit_uuid: ""
+        },
+        {
+          id: 2,
+          hop_order: 1,
+          kind: "node",
+          node_id: 2,
+          node_name: "l4-exit-2",
+          gateway_id: null,
+          gateway_name: "",
+          transit_family: "ipv4",
+          transit_uuid: "11111111-2222-4333-8444-555555555555"
+        }
+      ],
+      created_at: "2026-04-01T00:00:00Z",
+      updated_at: "2026-05-01T12:00:00Z"
+    };
+    const allNodes = [SAMPLE_NODE, { ...SAMPLE_NODE, id: 2, name: "l4-exit-2" }];
+
+    const okSwitch = checkCoreSwitchCompatibility({
+      nodeId: 1,
+      currentCoreType: "xray",
+      nextCoreType: "haproxy",
+      chains: [activeChain],
+      nodes: allNodes,
+      cores: DEFAULT_CORE_SPECS_FALLBACK,
+      lang: "en"
+    });
+    expect(okSwitch.changed).toBe(true);
+    expect(okSwitch.compatible).toBe(true);
+    expect(okSwitch.affectedChains).toEqual(["EU Via Edge"]);
+
+    const badSwitch = checkCoreSwitchCompatibility({
+      nodeId: 2,
+      currentCoreType: "xray",
+      nextCoreType: "haproxy",
+      chains: [activeChain],
+      nodes: allNodes,
+      cores: DEFAULT_CORE_SPECS_FALLBACK,
+      lang: "en"
+    });
+    expect(badSwitch.changed).toBe(true);
+    expect(badSwitch.compatible).toBe(false);
+    expect(badSwitch.conflictingChains).toHaveLength(1);
+    expect(badSwitch.conflictingChains[0]?.chainName).toBe("EU Via Edge");
+  });
+
+  it("renders NodesPage Multi-Core tabs, Cores & Templates view, and 3-tab NodeDetailModal (EN & RU)", () => {
+    const haproxyNode: NodeDTO = {
+      ...SAMPLE_NODE,
+      id: 2,
+      name: "l4-edge-2",
+      core_type: "haproxy",
+      config_mode: "template",
+      last_core_version: "3.0.8",
+      last_config_hash: "feedface",
+      last_error: ""
+    };
+    const coreSettings: CoreSettingsDTO = {
+      default_fingerprint: "firefox",
+      xhttp_path: "/xhttp",
+      xhttp_mode: "stream-one",
+      x_padding_bytes: "100-1000",
+      clash_template: "proxies: []",
+      singbox_template: "",
+      xray_json_template: ""
+    };
+
+    const nodesTabHtml = renderToStaticMarkup(
+      <I18nProvider initialLang="en">
+        <ToastProvider>
+          <NodesPage
+            api={stubApi}
+            initialNodes={[SAMPLE_NODE, haproxyNode]}
+            initialProviders={[]}
+            initialCores={DEFAULT_CORE_SPECS_FALLBACK}
+            initialCoreSettings={coreSettings}
+            initialPageTab="nodes"
+          />
+        </ToastProvider>
+      </I18nProvider>
+    );
+    expect(nodesTabHtml).toContain('id="wg-nodes-tab-nodes"');
+    expect(nodesTabHtml).toContain('id="wg-nodes-tab-cores"');
+    expect(nodesTabHtml).toContain("Xray · xhttp");
+    expect(nodesTabHtml).toContain("HAProxy · L4");
+    expect(nodesTabHtml).toContain("Engine / Config");
+    expect(nodesTabHtml).toContain('data-testid="wg-node-sync-status-1"');
+
+    const coresTabHtml = renderToStaticMarkup(
+      <I18nProvider initialLang="en">
+        <ToastProvider>
+          <NodesPage
+            api={stubApi}
+            initialNodes={[SAMPLE_NODE, haproxyNode]}
+            initialProviders={[]}
+            initialCores={DEFAULT_CORE_SPECS_FALLBACK}
+            initialCoreSettings={coreSettings}
+            initialPageTab="cores"
+          />
+        </ToastProvider>
+      </I18nProvider>
+    );
+    expect(coresTabHtml).toContain('data-testid="wg-cores-templates-section"');
+    expect(coresTabHtml).toContain("Cluster Core Drivers");
+    expect(coresTabHtml).toContain('id="wg-cores-jump-node-2"');
+    expect(coresTabHtml).toContain('id="wg-cores-goto-defaults"');
+    expect(coresTabHtml).toContain('id="wg-cores-goto-templates"');
+    expect(coresTabHtml).toContain("Custom template active");
+
+    const ruSettingsDrawerHtml = renderToStaticMarkup(
+      <I18nProvider initialLang="ru">
+        <ToastProvider>
+          <NodeDetailModal
+            api={stubApi}
+            node={haproxyNode}
+            cores={DEFAULT_CORE_SPECS_FALLBACK}
+            chains={[]}
+            nodes={[SAMPLE_NODE, haproxyNode]}
+            providers={[]}
+            initialTab="settings"
+            onClose={() => undefined}
+            onNodeMutated={() => Promise.resolve()}
+            onEditNode={() => undefined}
+            initialDetail={null}
+            initialHostInfo={null}
+            initialTimeseries={null}
+          />
+        </ToastProvider>
+      </I18nProvider>
+    );
+    expect(ruSettingsDrawerHtml).toContain('id="wg-node-detail-tab-overview"');
+    expect(ruSettingsDrawerHtml).toContain('id="wg-node-detail-tab-settings"');
+    expect(ruSettingsDrawerHtml).toContain('id="wg-node-detail-tab-core"');
+    expect(ruSettingsDrawerHtml).toContain("Обзор и телеметрия");
+    expect(ruSettingsDrawerHtml).toContain("Настройки ноды");
+    expect(ruSettingsDrawerHtml).toContain("Настройка ядра / прокси");
+    expect(ruSettingsDrawerHtml).toContain('id="wg-detail-set-core-type"');
+    expect(ruSettingsDrawerHtml).toContain('data-testid="wg-node-detail-core-badge"');
+
+    const coreConfigDrawerHtml = renderToStaticMarkup(
+      <I18nProvider initialLang="en">
+        <ToastProvider>
+          <NodeDetailModal
+            api={stubApi}
+            node={haproxyNode}
+            cores={DEFAULT_CORE_SPECS_FALLBACK}
+            chains={[]}
+            nodes={[SAMPLE_NODE, haproxyNode]}
+            providers={[]}
+            initialTab="core-config"
+            onClose={() => undefined}
+            onNodeMutated={() => Promise.resolve()}
+            onEditNode={() => undefined}
+            initialDetail={null}
+            initialHostInfo={null}
+            initialTimeseries={null}
+          />
+        </ToastProvider>
+      </I18nProvider>
+    );
+    expect(coreConfigDrawerHtml).toContain('aria-label="Core / Proxy Config"');
   });
 });

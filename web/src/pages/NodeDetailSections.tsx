@@ -1,17 +1,24 @@
+import { useState, type FormEvent } from "react";
+import type { WaygateApiClient } from "../api/client";
 import type {
   ChainDTO,
+  CoreSpecDTO,
   MetricsTimeseriesDTO,
   NodeBoundProviderDTO,
   NodeDTO,
   NodeDetailDTO,
   NodeHostInfoDTO,
+  NodePatchInput,
+  ProviderDTO,
   IPFamily,
   TimeseriesRange
 } from "../api/types";
 import { ConfirmModal } from "../components/ConfirmModal";
 import { RefreshIcon } from "../components/Icons";
 import { Modal } from "../components/Modal";
+import { Select } from "../components/Select";
 import { TimeSeriesChart } from "../components/TimeSeriesChart";
+import { useToast } from "../components/toastContext";
 import { useI18n } from "../i18n";
 import {
   formatBps,
@@ -20,13 +27,25 @@ import {
   formatPercent,
   shortHash
 } from "../utils/format";
-import { formatChainHopLabel } from "./chainsHelpers";
+import { formatChainHopLabel, resolveNodeCoreType } from "./chainsHelpers";
 import { RANGES } from "./dashboardHelpers";
-import { NodeTransportBadges } from "./NodesSections";
+import { resolveCoreDisplayName } from "./nodeCoreHelpers";
+import { CoreSwitchCompatibilityBanners, NodeTransportBadges } from "./NodesSections";
 import {
+  buildDnsProviderMeta,
+  buildIpProviderMeta,
+  nodeToFormState,
+  type NodeFormState
+} from "./nodesAuditHelpers";
+import {
+  buildCoreSelectOptions,
   buildNodeDetailChartSeries,
+  buildNodeProviderSelectOptions,
   calcMemoryUsagePct,
+  checkCoreSwitchCompatibility,
+  filterProvidersByCategory,
   formatInterfaceAddresses,
+  formatNodeCoreBadge,
   formatRotationStep,
   formatUptime,
   meterTone,
@@ -212,17 +231,22 @@ function LiveTelemetryCards({
 
 export function NodeNetworkRealityConfigSection({
   node,
-  detail
+  detail,
+  cores
 }: {
   node: NodeDTO;
   detail: NodeDetailDTO | null;
+  cores?: CoreSpecDTO[];
 }) {
   const { t, lang } = useI18n();
   const validation = resolveFailClosedStatus(node, detail, lang);
+  const coreBadge = formatNodeCoreBadge(node, cores);
+  const isHaproxy = coreBadge.coreType === "haproxy";
   const clientTransport = node.client_transport ?? "xhttp";
   const transitTransport = node.transit_transport ?? "xhttp";
 
   const rows: Array<{ key: string; value: string }> = [
+    { key: t("nodes.fieldCoreType"), value: coreBadge.label },
     { key: t("nodes.fieldAgentAddr"), value: node.agent_addr || "—" },
     {
       key: t("nodes.fieldPublicDomain"),
@@ -236,26 +260,30 @@ export function NodeNetworkRealityConfigSection({
         : "—"
     },
     { key: t("nodes.fieldWgIp"), value: node.wg_ip || "—" },
-    {
-      key: t("nodes.fieldTransport"),
-      value: `${clientTransport} :${node.direct_port} / transit ${transitTransport} :${node.transit_port}`
-    },
-    {
-      key: t("nodes.fieldRealityMode"),
-      value:
-        node.reality_mode === "self_steal"
-          ? `${t("nodes.realitySelfSteal")} (:${node.cover_tls_port})`
-          : `${t("nodes.realityExternal")} (${node.reality_dest || "—"})`
-    },
-    { key: t("nodes.fieldRealitySni"), value: node.reality_sni || "—" },
-    {
-      key: t("nodes.fieldPublicKey"),
-      value: node.reality_public_key ? shortHash(node.reality_public_key, 20) : "—"
-    },
-    {
-      key: t("nodes.fieldShortId"),
-      value: node.reality_short_id || "—"
-    }
+    ...(isHaproxy
+      ? []
+      : [
+          {
+            key: t("nodes.fieldTransport"),
+            value: `${clientTransport} :${node.direct_port} / transit ${transitTransport} :${node.transit_port}`
+          },
+          {
+            key: t("nodes.fieldRealityMode"),
+            value:
+              node.reality_mode === "self_steal"
+                ? `${t("nodes.realitySelfSteal")} (:${node.cover_tls_port})`
+                : `${t("nodes.realityExternal")} (${node.reality_dest || "—"})`
+          },
+          { key: t("nodes.fieldRealitySni"), value: node.reality_sni || "—" },
+          {
+            key: t("nodes.fieldPublicKey"),
+            value: node.reality_public_key ? shortHash(node.reality_public_key, 20) : "—"
+          },
+          {
+            key: t("nodes.fieldShortId"),
+            value: node.reality_short_id || "—"
+          }
+        ])
   ];
 
   return (
@@ -635,10 +663,22 @@ function NodeChainsList({ chains }: { chains: ChainDTO[] }) {
   );
 }
 
-export function NodeVpnContextSection({ detail }: { detail: NodeDetailDTO }) {
+export function NodeVpnContextSection({
+  detail,
+  cores
+}: {
+  detail: NodeDetailDTO;
+  cores?: CoreSpecDTO[];
+}) {
   const { t } = useI18n();
   const { xray_status: xray, mtls_cert: cert, chains } = detail;
   const certBadge = resolveCertBadge(cert, t);
+  const coreType = resolveNodeCoreType(detail.node);
+  const coreDisplayName =
+    coreType === "xray"
+      ? t("nodes.detail.xrayLabel")
+      : resolveCoreDisplayName(coreType, cores);
+  const coreVersion = detail.node.last_core_version || xray.last_xray_version || "—";
 
   return (
     <section className="wg-detail-section" aria-label={t("nodes.detail.vpnTitle")}>
@@ -647,32 +687,36 @@ export function NodeVpnContextSection({ detail }: { detail: NodeDetailDTO }) {
       <div className="wg-grid-2">
         <div className="wg-summary-tile">
           <div className="wg-kv" style={{ justifyContent: "space-between" }}>
-            <span className="wg-kpi-label">{t("nodes.detail.xrayLabel")}</span>
+            <span className="wg-kpi-label">{coreDisplayName}</span>
             <span className={`wg-badge ${xray.xray_up ? "wg-badge-ok" : "wg-badge-danger"}`}>
               {xray.xray_up ? t("dashboard.xrayUp") : t("dashboard.xrayDown")}
             </span>
           </div>
           <div className="wg-small">
             {t("nodes.detail.xrayVersionLabel")}:{" "}
-            <strong className="wg-mono">{xray.last_xray_version || "—"}</strong>
+            <strong className="wg-mono">{coreVersion}</strong>
           </div>
           <div className="wg-small">
             {t("nodes.detail.configHashLabel")}:{" "}
             <span className="wg-mono">{shortHash(xray.last_config_hash)}</span>
           </div>
-          <div className="wg-small wg-tabular">
-            {t("nodes.detail.activeClientsLabel")}: <strong>{xray.active_users}</strong>
-          </div>
-          <div className="wg-detail-transport-row">
-            <span className="wg-small wg-muted">
-              {t("nodes.detail.transportProfileLabel")}:
-            </span>
-            <NodeTransportBadges
-              clientTransport={detail.node.client_transport}
-              transitTransport={detail.node.transit_transport}
-              className="wg-detail-transport-badges"
-            />
-          </div>
+          {coreType !== "haproxy" ? (
+            <>
+              <div className="wg-small wg-tabular">
+                {t("nodes.detail.activeClientsLabel")}: <strong>{xray.active_users}</strong>
+              </div>
+              <div className="wg-detail-transport-row">
+                <span className="wg-small wg-muted">
+                  {t("nodes.detail.transportProfileLabel")}:
+                </span>
+                <NodeTransportBadges
+                  clientTransport={detail.node.client_transport}
+                  transitTransport={detail.node.transit_transport}
+                  className="wg-detail-transport-badges"
+                />
+              </div>
+            </>
+          ) : null}
           <div className="wg-small wg-muted">
             {t("nodes.detail.lastSeenLabel")}: {formatDateTime(xray.last_seen_at)}
           </div>
@@ -1005,5 +1049,422 @@ export function RebootServerConfirmModal({
       onConfirm={onConfirm}
       onClose={onClose}
     />
+  );
+}
+
+function buildDetailSettingsPatchPayload(
+  form: NodeFormState,
+  coreType: string
+): NodePatchInput {
+  const ipProviderId = form.ip_provider_id.trim() ? Number(form.ip_provider_id) : null;
+  const dnsProviderId = form.dns_provider_id.trim() ? Number(form.dns_provider_id) : null;
+  return {
+    name: form.name.trim(),
+    agent_addr: form.agent_addr.trim(),
+    core_type: coreType,
+    public_domain: form.public_domain.trim(),
+    wg_ip: form.wg_ip.trim(),
+    public_ipv4: form.public_ipv4.trim(),
+    public_ipv6: form.public_ipv6.trim(),
+    publish_ipv6: form.publish_ipv6,
+    ip_provider_id: ipProviderId,
+    ip_provider_meta: ipProviderId !== null ? buildIpProviderMeta(form) : {},
+    dns_provider_id: dnsProviderId,
+    dns_provider_meta: dnsProviderId !== null ? buildDnsProviderMeta(form) : {},
+    enabled: form.enabled
+  };
+}
+
+function NodeDetailSettingsAddressFields({
+  form,
+  onChange
+}: {
+  form: NodeFormState;
+  onChange: (next: NodeFormState) => void;
+}) {
+  const { t } = useI18n();
+  return (
+    <>
+      <div className="wg-form-row">
+        <div className="wg-field">
+          <label htmlFor="wg-detail-set-agent">{t("nodes.fieldAgentAddr")}</label>
+          <input
+            id="wg-detail-set-agent"
+            className="wg-input wg-mono"
+            required
+            value={form.agent_addr}
+            onChange={(e) => onChange({ ...form, agent_addr: e.target.value })}
+          />
+        </div>
+        <div className="wg-field">
+          <label htmlFor="wg-detail-set-domain">{t("nodes.fieldPublicDomain")}</label>
+          <input
+            id="wg-detail-set-domain"
+            className="wg-input wg-mono"
+            value={form.public_domain}
+            onChange={(e) => onChange({ ...form, public_domain: e.target.value })}
+            placeholder={t("nodes.fieldPublicDomainPlaceholder")}
+          />
+        </div>
+      </div>
+
+      <div className="wg-form-row">
+        <div className="wg-field">
+          <label htmlFor="wg-detail-set-ipv4">{t("nodes.fieldIpv4")}</label>
+          <input
+            id="wg-detail-set-ipv4"
+            className="wg-input wg-mono"
+            value={form.public_ipv4}
+            onChange={(e) => onChange({ ...form, public_ipv4: e.target.value })}
+          />
+        </div>
+        <div className="wg-field">
+          <label htmlFor="wg-detail-set-ipv6">{t("nodes.fieldIpv6")}</label>
+          <input
+            id="wg-detail-set-ipv6"
+            className="wg-input wg-mono"
+            value={form.public_ipv6}
+            onChange={(e) => onChange({ ...form, public_ipv6: e.target.value })}
+          />
+        </div>
+      </div>
+
+      <div className="wg-form-row">
+        <div className="wg-field">
+          <label htmlFor="wg-detail-set-wgip">{t("nodes.fieldWgIp")}</label>
+          <input
+            id="wg-detail-set-wgip"
+            className="wg-input wg-mono"
+            value={form.wg_ip}
+            onChange={(e) => onChange({ ...form, wg_ip: e.target.value })}
+          />
+        </div>
+        <div className="wg-field" style={{ justifyContent: "flex-end" }}>
+          <label className="wg-checkbox">
+            <input
+              id="wg-detail-set-publish-ipv6"
+              type="checkbox"
+              checked={form.publish_ipv6}
+              onChange={(e) => onChange({ ...form, publish_ipv6: e.target.checked })}
+            />
+            {t("nodes.fieldPublishIpv6")}
+          </label>
+        </div>
+      </div>
+    </>
+  );
+}
+
+function NodeDetailSettingsProviderFields({
+  form,
+  providers,
+  onChange
+}: {
+  form: NodeFormState;
+  providers: ProviderDTO[];
+  onChange: (next: NodeFormState) => void;
+}) {
+  const { t } = useI18n();
+  const vmOptions = buildNodeProviderSelectOptions(
+    filterProvidersByCategory(providers, "vm"),
+    t("nodes.noIpProvider")
+  );
+  const dnsOptions = buildNodeProviderSelectOptions(
+    filterProvidersByCategory(providers, "dns"),
+    t("nodes.noDnsProvider")
+  );
+  return (
+    <div className="wg-form-row">
+      <div className="wg-field">
+        <label htmlFor="wg-detail-set-ip-provider">{t("nodes.fieldIpProvider")}</label>
+        <Select
+          id="wg-detail-set-ip-provider"
+          value={form.ip_provider_id}
+          options={vmOptions}
+          onChange={(val) =>
+            onChange({
+              ...form,
+              ip_provider_id: val,
+              ...(val === ""
+                ? {
+                    ip_meta_server_id: "",
+                    ip_meta_location: "",
+                    ip_meta_primary_ip_id: "",
+                    ip_meta_ip_type: "",
+                    ip_meta_extra: {}
+                  }
+                : {})
+            })
+          }
+        />
+      </div>
+      <div className="wg-field">
+        <label htmlFor="wg-detail-set-dns-provider">{t("nodes.fieldDnsProvider")}</label>
+        <Select
+          id="wg-detail-set-dns-provider"
+          value={form.dns_provider_id}
+          options={dnsOptions}
+          onChange={(val) =>
+            onChange({
+              ...form,
+              dns_provider_id: val,
+              ...(val === ""
+                ? { dns_meta_zone_id: "", dns_meta_record_name: "", dns_meta_extra: {} }
+                : {})
+            })
+          }
+        />
+      </div>
+    </div>
+  );
+}
+
+function NodeDetailSettingsIdentityFields({
+  form,
+  coreType,
+  coreOptions,
+  onFormChange,
+  onCoreTypeChange
+}: {
+  form: NodeFormState;
+  coreType: string;
+  coreOptions: Array<{ value: string; label: string }>;
+  onFormChange: (next: NodeFormState) => void;
+  onCoreTypeChange: (val: string) => void;
+}) {
+  const { t } = useI18n();
+  return (
+    <div className="wg-form-row">
+      <div className="wg-field">
+        <label htmlFor="wg-detail-set-name">{t("nodes.fieldName")}</label>
+        <input
+          id="wg-detail-set-name"
+          className="wg-input"
+          required
+          value={form.name}
+          onChange={(e) => onFormChange({ ...form, name: e.target.value })}
+        />
+      </div>
+      <div className="wg-field">
+        <label htmlFor="wg-detail-set-core-type">{t("nodes.fieldCoreType")}</label>
+        <Select
+          id="wg-detail-set-core-type"
+          value={coreType}
+          options={coreOptions}
+          onChange={onCoreTypeChange}
+        />
+        <span className="wg-field-hint">{t("nodes.fieldCoreTypeHint")}</span>
+      </div>
+    </div>
+  );
+}
+
+function NodeDetailSettingsForm({
+  form,
+  coreType,
+  cores,
+  providers,
+  compat,
+  saving,
+  saveError,
+  onFormChange,
+  onCoreTypeChange,
+  onSubmit
+}: {
+  form: NodeFormState;
+  coreType: string;
+  cores?: CoreSpecDTO[];
+  providers: ProviderDTO[];
+  compat: ReturnType<typeof checkCoreSwitchCompatibility>;
+  saving: boolean;
+  saveError: string | null;
+  onFormChange: (next: NodeFormState) => void;
+  onCoreTypeChange: (val: string) => void;
+  onSubmit: (event: FormEvent) => void;
+}) {
+  const { t } = useI18n();
+  const coreOptions = buildCoreSelectOptions(cores);
+  return (
+    <form className="wg-form" onSubmit={onSubmit}>
+      {saveError ? (
+        <div className="wg-banner wg-banner-error" role="alert">
+          <span>{saveError}</span>
+        </div>
+      ) : null}
+
+      <NodeDetailSettingsIdentityFields
+        form={form}
+        coreType={coreType}
+        coreOptions={coreOptions}
+        onFormChange={onFormChange}
+        onCoreTypeChange={onCoreTypeChange}
+      />
+
+      <CoreSwitchCompatibilityBanners compat={compat} cores={cores} />
+      <NodeDetailSettingsAddressFields form={form} onChange={onFormChange} />
+      <NodeDetailSettingsProviderFields
+        form={form}
+        providers={providers}
+        onChange={onFormChange}
+      />
+
+      <label className="wg-checkbox">
+        <input
+          id="wg-detail-set-enabled"
+          type="checkbox"
+          checked={form.enabled}
+          onChange={(e) => onFormChange({ ...form, enabled: e.target.checked })}
+        />
+        {t("nodes.fieldEnabled")}
+      </label>
+
+      <div className="wg-modal-footer">
+        <button
+          id="wg-detail-set-save"
+          type="submit"
+          className="wg-btn wg-btn-primary wg-infra-cta-primary"
+          disabled={saving || !compat.compatible}
+        >
+          {saving ? t("common.saving") : t("common.save")}
+        </button>
+      </div>
+    </form>
+  );
+}
+
+function NodeDetailSettingsHeader({ onOpenCoreConfig }: { onOpenCoreConfig: () => void }) {
+  const { t } = useI18n();
+  return (
+    <div className="wg-card-header" style={{ marginBottom: 0 }}>
+      <div>
+        <h3 className="wg-detail-heading">{t("nodes.detail.settingsTabTitle")}</h3>
+        <p className="wg-small wg-muted" style={{ margin: "2px 0 0" }}>
+          {t("nodes.detail.settingsTabSubtitle")}
+        </p>
+      </div>
+      <button
+        id="wg-detail-set-go-core"
+        type="button"
+        className="wg-btn wg-btn-sm"
+        onClick={onOpenCoreConfig}
+      >
+        {t("nodes.detail.goToCoreConfigBtn")}
+      </button>
+    </div>
+  );
+}
+
+export function NodeDetailSettingsSection({
+  api,
+  node,
+  cores,
+  chains,
+  nodes,
+  providers,
+  onSaved,
+  onOpenCoreConfig
+}: {
+  api: WaygateApiClient;
+  node: NodeDTO;
+  cores?: CoreSpecDTO[];
+  chains?: ChainDTO[];
+  nodes?: NodeDTO[];
+  providers?: ProviderDTO[];
+  onSaved: () => Promise<void>;
+  onOpenCoreConfig: () => void;
+}) {
+  const { t, lang } = useI18n();
+  const toast = useToast();
+  const initialCoreType = resolveNodeCoreType(node);
+  const [form, setForm] = useState<NodeFormState>(() => nodeToFormState(node));
+  const [coreType, setCoreType] = useState<string>(initialCoreType);
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [confirmSwitchOpen, setConfirmSwitchOpen] = useState(false);
+
+  const compat = checkCoreSwitchCompatibility({
+    nodeId: node.id,
+    currentCoreType: initialCoreType,
+    nextCoreType: coreType,
+    chains: chains ?? [],
+    nodes: nodes && nodes.length > 0 ? nodes : [node],
+    cores,
+    lang
+  });
+
+  async function executeSave() {
+    setSaving(true);
+    setSaveError(null);
+    try {
+      const payload = buildDetailSettingsPatchPayload(form, coreType);
+      await api.updateNode(node.id, payload);
+      setConfirmSwitchOpen(false);
+      toast.success(t("nodes.updateSuccess", { name: payload.name || node.name }));
+      await onSaved();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : t("nodes.saveError");
+      setSaveError(msg);
+      toast.error(msg);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  function handleSubmit(event: FormEvent) {
+    event.preventDefault();
+    if (!compat.compatible) {
+      setSaveError(
+        t("nodes.coreSwitchChainConflict", {
+          to: resolveCoreDisplayName(compat.toCore, cores),
+          chains: compat.conflictingChains.map((c) => c.chainName).join(", ")
+        })
+      );
+      return;
+    }
+    if (compat.changed) {
+      setConfirmSwitchOpen(true);
+      return;
+    }
+    void executeSave();
+  }
+
+  return (
+    <section
+      className="wg-detail-section"
+      aria-label={t("nodes.detail.settingsTabTitle")}
+      data-testid="wg-node-detail-settings-tab"
+    >
+      <NodeDetailSettingsHeader onOpenCoreConfig={onOpenCoreConfig} />
+
+      <NodeDetailSettingsForm
+        form={form}
+        coreType={coreType}
+        cores={cores}
+        providers={providers ?? []}
+        compat={compat}
+        saving={saving}
+        saveError={saveError}
+        onFormChange={setForm}
+        onCoreTypeChange={(val) => {
+          setCoreType(val);
+          setSaveError(null);
+        }}
+        onSubmit={handleSubmit}
+      />
+
+      <ConfirmModal
+        open={confirmSwitchOpen}
+        title={t("nodes.coreSwitchConfirmTitle")}
+        message={t("nodes.coreSwitchConfirmMessage", {
+          name: form.name || node.name,
+          from: resolveCoreDisplayName(compat.fromCore, cores),
+          to: resolveCoreDisplayName(compat.toCore, cores)
+        })}
+        confirmLabel={saving ? t("common.saving") : t("nodes.coreSwitchConfirmBtn")}
+        busy={saving}
+        onConfirm={() => void executeSave()}
+        onClose={() => setConfirmSwitchOpen(false)}
+      />
+    </section>
   );
 }

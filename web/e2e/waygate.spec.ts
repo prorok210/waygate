@@ -555,7 +555,7 @@ test.describe("Waygate Control Plane Chromium E2E", () => {
       .locator("section", { has: page.getByRole("heading", { name: "Download Formats" }) })
       .locator(".btn-grid a.btn")
       .evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().height)));
-    expect(formatHeights).toHaveLength(4);
+    expect(formatHeights).toHaveLength(5);
     expect(new Set(formatHeights).size).toBe(1);
 
     // Verify OS setup tabs switch platforms
@@ -3556,6 +3556,225 @@ test.describe("Waygate Control Plane Chromium E2E", () => {
       }
       await peerA.stop();
       await peerB.stop();
+      await waygate.stop();
+    }
+  });
+
+  test("24. Multi-Core UI: Xray & HAProxy nodes, Cores & Templates tab, 3-tab Node Detail, Core Config Form/JSON/Diff/Apply/Reset, Settings & L4->Xray chains", async ({
+    page
+  }) => {
+    const waygate = await startWaygatedInstance();
+    const peerXray = await startMockAgentPeer(waygate, {
+      nodeName: "mc-xray-1",
+      coreType: "xray",
+      enableCoreEndpoints: true
+    });
+    const peerHa = await startMockAgentPeer(waygate, {
+      nodeName: "mc-ha-1",
+      coreType: "haproxy",
+      enableCoreEndpoints: true
+    });
+
+    try {
+      await loginAsAdmin(page, waygate);
+
+      // 1. Verify GET /api/v1/cores returns xray & haproxy drivers
+      const coresResp = await page.request.get(`${waygate.adminBaseUrl}/api/v1/cores`);
+      expect(coresResp.status()).toBe(200);
+      const coresBody = (await coresResp.json()) as { items: Array<{ type: string }> };
+      expect(coresBody.items.map((c) => c.type)).toEqual(
+        expect.arrayContaining(["xray", "haproxy"])
+      );
+
+      // 2. Navigate to Nodes & create Xray and HAProxy nodes
+      await page.locator("aside.wg-sidebar").getByRole("button", { name: "Nodes" }).click();
+      await expect(page.locator("#wg-nodes-tab-nodes")).toBeVisible();
+      await expect(page.locator("#wg-nodes-tab-cores")).toBeVisible();
+
+      await page.getByRole("button", { name: "Add Node" }).click();
+      await page.locator("#wg-node-name").fill("mc-xray-1");
+      await page.locator("#wg-node-agent").fill(peerXray.addr);
+      await page.locator("#wg-node-domain").fill("mc-xray.example.com");
+      await page.locator("#wg-node-wgip").fill("10.250.0.21");
+      await page.locator("#wg-node-ipv4").fill("198.51.100.21");
+      await page.locator("#wg-node-ipv6").fill("2001:db8::21");
+      await page.locator("#wg-node-sni").fill("mc-xray.example.com");
+      await page.getByRole("button", { name: "Generate Keys" }).click();
+      await expect(page.getByText(/New REALITY keys generated/)).toBeVisible();
+      await page.getByRole("button", { name: "Save" }).click();
+      await expect(page.getByText('Node "mc-xray-1" created.')).toBeVisible();
+
+      await page.getByRole("button", { name: "Add Node" }).click();
+      await page.locator("#wg-node-name").fill("mc-ha-1");
+      await page.locator("#wg-node-core-type").click();
+      await page.locator('.wg-select-option[data-value="haproxy"]').click();
+      await expect(page.locator('[data-testid="wg-node-modal-haproxy-hint"]')).toBeVisible();
+      await expect(page.locator("#wg-node-sni")).toBeHidden();
+      await page.locator("#wg-node-agent").fill(peerHa.addr);
+      await page.locator("#wg-node-domain").fill("mc-ha.example.com");
+      await page.locator("#wg-node-wgip").fill("10.250.0.22");
+      await page.locator("#wg-node-ipv4").fill("198.51.100.22");
+      await page.locator("#wg-node-ipv6").fill("2001:db8::22");
+      await page.getByRole("button", { name: "Save" }).click();
+      await expect(page.getByText('Node "mc-ha-1" created.')).toBeVisible();
+
+      const xrayRow = page.locator("tbody tr.wg-node-row", { hasText: "mc-xray-1" });
+      const haRow = page.locator("tbody tr.wg-node-row", { hasText: "mc-ha-1" });
+      await expect(xrayRow).toContainText("Xray · xhttp");
+      await expect(haRow).toContainText("HAProxy · L4");
+
+      const nodesListResp = await page.request.get(`${waygate.adminBaseUrl}/api/v1/nodes`);
+      const nodesList = (await nodesListResp.json()) as {
+        items: Array<{ id: number; name: string }>;
+      };
+      const xrayNodeId = nodesList.items.find((n) => n.name === "mc-xray-1")?.id;
+      const haNodeId = nodesList.items.find((n) => n.name === "mc-ha-1")?.id;
+      expect(xrayNodeId).toBeDefined();
+      expect(haNodeId).toBeDefined();
+
+      // 3. Cores & Templates tab + Quick Jump into Core / Proxy Config tab
+      await page.locator("#wg-nodes-tab-cores").click();
+      await expect(page.locator('[data-testid="wg-cores-templates-section"]')).toBeVisible();
+      await expect(page.locator('[data-core-card="xray"]')).toContainText("mc-xray-1");
+      await expect(page.locator('[data-core-card="haproxy"]')).toContainText("mc-ha-1");
+
+      await page.locator(`#wg-cores-jump-node-${xrayNodeId}`).click();
+      const drawer = page.locator('[role="dialog"]');
+      await expect(drawer).toBeVisible();
+      await expect(page.locator("#wg-node-detail-tab-core")).toHaveAttribute(
+        "aria-selected",
+        "true"
+      );
+
+      // 4. Switch tabs in Node Detail (Overview / Node Settings / Core / Proxy Config)
+      await page.locator("#wg-node-detail-tab-overview").click();
+      await expect(page.locator("#wg-node-detail-tab-overview")).toHaveAttribute(
+        "aria-selected",
+        "true"
+      );
+      await expect(drawer).toContainText("Host Telemetry");
+
+      await page.locator("#wg-node-detail-tab-settings").click();
+      await expect(page.locator('[data-testid="wg-node-detail-settings-tab"]')).toBeVisible();
+      await expect(page.locator("#wg-detail-set-core-type")).toBeVisible();
+
+      await page.locator("#wg-node-detail-tab-core").click();
+      await expect(page.locator("#wg-core-fingerprint")).toBeVisible();
+
+      // 5. Core Form Chrome DPI warning + JSON/Template edit + Validate + Diff + Save & Apply + Reset
+      await page.locator("#wg-core-fingerprint").click();
+      await page.locator('.wg-select-option[data-value="chrome"]').click();
+      await expect(page.locator("#wg-core-chrome-warning")).toBeVisible();
+      await page.locator("#wg-core-fingerprint").click();
+      await page.locator('.wg-select-option[data-value="firefox"]').click();
+      await expect(page.locator("#wg-core-chrome-warning")).toBeHidden();
+
+      await page.locator("#wg-core-xhttp-path").fill("/edge-xhttp");
+      await page.locator("#wg-core-validate-btn").click();
+      await expect(page.locator("#wg-core-validation-banner")).toBeVisible();
+
+      await page.locator("#wg-core-diff-btn").click();
+      await expect(drawer.locator(".wg-core-diff")).toBeVisible();
+
+      // Switch to JSON / Template editor, test JSON format + Template load/edit, then return to Form
+      await page.locator("#wg-core-preview-editor").click();
+      await expect(page.locator("#wg-core-json-textarea")).toBeVisible();
+      await page.locator("#wg-core-format-json").click();
+      // Switch back to Form & Save & Apply in Managed mode
+      await page.locator("#wg-core-subtab-form").click();
+      const putRequestsBefore = peerXray.requests.filter(
+        (r) => r.method === "PUT" && r.path === "/agent/v1/core/config"
+      ).length;
+      await page.locator("#wg-core-save-apply-btn").click();
+      await expect
+        .poll(
+          () =>
+            peerXray.requests.filter(
+              (r) => r.method === "PUT" && r.path === "/agent/v1/core/config"
+            ).length
+        )
+        .toBeGreaterThan(putRequestsBefore);
+
+      await expect(page.locator("#wg-core-xhttp-path")).toHaveValue("/edge-xhttp");
+
+      // Switch to Template mode, load & edit template, Save & Apply, then Reset back to Managed
+      await page.locator("#wg-core-subtab-editor").click();
+      await page.locator("#wg-core-mode-template").click();
+      if (await page.locator("#wg-core-load-rendered").isVisible()) {
+        await page.locator("#wg-core-load-rendered").click();
+      }
+      const tplText = await page.locator("#wg-core-json-textarea").inputValue();
+      expect(tplText.length).toBeGreaterThan(10);
+      await page.locator("#wg-core-json-textarea").fill(`${tplText} `);
+      await page.locator("#wg-core-save-apply-btn").click();
+      await expect(page.locator("#wg-core-mode-template")).toHaveClass(/is-active/);
+
+      await page.locator("#wg-core-reset-btn").click();
+      const resetDialog = page.getByRole("dialog", { name: "Reset to Auto-Generation" });
+      await expect(resetDialog).toBeVisible();
+      await resetDialog.getByRole("button", { name: "Reset & Apply" }).click();
+      await expect(
+        page.getByText("Node configuration reset to managed auto-generation.")
+      ).toBeVisible();
+      await expect(page.locator("#wg-core-mode-managed")).toHaveClass(/is-active/);
+
+      await page.locator("button[aria-label='Close']").first().click();
+      await expect(drawer).toBeHidden();
+
+      // 6. Settings: Global Core Defaults (with Chrome warning) + Client Subscription Templates
+      await page.locator("aside.wg-sidebar").getByRole("button", { name: "Settings" }).click();
+      await page.getByRole("tab", { name: "General" }).click();
+      await expect(page.locator("#wg-core-def-fingerprint")).toBeVisible();
+      await page.locator("#wg-core-def-fingerprint").click();
+      await page.locator('.wg-select-option[data-value="chrome"]').click();
+      await expect(page.locator("#wg-core-def-chrome-warn")).toBeVisible();
+      await page.locator("#wg-core-def-fingerprint").click();
+      await page.locator('.wg-select-option[data-value="firefox"]').click();
+      await page.locator("#wg-core-def-xhttp-path").fill("/v2-xhttp");
+      await page.locator("#wg-core-defaults-save").click();
+      await expect(page.getByText("Global core defaults saved.")).toBeVisible();
+
+      await page.getByRole("tab", { name: "Subscription Page" }).click();
+      await page.locator("#wg-tpl-clash").fill("mixed-port: 7890\n");
+      await page.locator("#wg-sub-templates-save").click();
+      await expect(page.getByText("Client subscription templates saved.")).toBeVisible();
+      await page.locator("#wg-sub-templates-clear").click();
+      await page.locator("#wg-sub-templates-save").click();
+      await expect(page.getByText("Client subscription templates saved.")).toBeVisible();
+
+      // 7. ChainPuzzleBuilder: reject HAProxy-only & HAProxy-last, build valid HAProxy L4 -> Xray with IPv6 recommended notice
+      await page.locator("aside.wg-sidebar").getByRole("button", { name: "Chains" }).click();
+      await page.locator("#wg-chain-add-btn").click();
+      await page.locator("#wg-chain-name").fill("ha-invalid");
+
+      // Placing Xray first then attempting to append HAProxy must be blocked as non-entry / last hop
+      await page.locator(`#wg-chain-palette-node-${xrayNodeId}`).click();
+      await page.locator(`#wg-chain-palette-node-${haNodeId}`).click();
+      await expect(page.getByText(/HAProxy L4/i).first()).toBeVisible();
+
+      // Reset hop list to [HAProxy] alone and verify submission is blocked (Save & Sync disabled + alert shown)
+      await page.locator("#wg-chain-builder-back").click();
+      await page.locator("#wg-chain-add-btn").click();
+      await page.locator("#wg-chain-name").fill("ha-only-invalid");
+      await page.locator(`#wg-chain-palette-node-${haNodeId}`).click();
+      await expect(page.locator("#wg-chain-builder-save")).toBeDisabled();
+      await expect(page.locator('[role="alert"]').first()).toContainText(
+        /HAProxy L4|terminate/i
+      );
+
+      // Build valid HAProxy L4 -> Xray chain and verify IPv6 recommended notice
+      await page.locator("#wg-chain-name").fill("ha-to-xray");
+      await page.locator(`#wg-chain-palette-node-${xrayNodeId}`).click();
+      await expect(page.locator('[data-l4-passthrough-notice="true"]')).toBeVisible();
+      await expect(page.locator('[data-recommended-transit="ipv6"]')).toBeVisible();
+      await page.locator("#wg-chain-builder-save").click();
+      await expect(page.getByText('Chain "ha-to-xray" created.')).toBeVisible();
+    } finally {
+      if (!page.isClosed()) {
+        await page.goto("about:blank");
+      }
+      await peerXray.stop();
+      await peerHa.stop();
       await waygate.stop();
     }
   });

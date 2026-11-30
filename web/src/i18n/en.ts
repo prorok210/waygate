@@ -645,8 +645,78 @@ export const en = {
     filterDegraded: "Degraded",
     filterAria: "Node status filter",
     noFilterMatches: "No nodes match the current filter.",
+    tabs: {
+      ariaLabel: "Nodes sections",
+      nodes: "Nodes",
+      coresTemplates: "Cores & Templates"
+    },
+    coreBadgeUnknown: "{{core}}",
+    coreL4Submeta: "L4 Passthrough",
+    syncStatusSynced: "Synced",
+    syncStatusPending: "Pending sync",
+    syncStatusError: "Sync error",
+    configModeBadge: "Mode: {{mode}}",
+    formSectionNodeSettings: "Node Settings",
+    formSectionNodeSettingsSub:
+      "Host identity, core driver, overlay & public addresses, and provider bindings.",
+    formSectionCoreProxy: "Core / Proxy Config",
+    formSectionCoreProxySub: "Transport, REALITY keys, ports, and protocol parameters.",
+    openCoreConfigTabBtn: "Open Core / Proxy Config",
+    fieldCoreType: "Core Driver",
+    fieldCoreTypeHint: "Selects the proxy or L4 passthrough engine managed on this node.",
+    haproxyCreateHint:
+      "HAProxy L4 passthrough does not use Xray REALITY keys or client transports. Fine-tune listener ports and SNI routing in Core / Proxy Config after saving.",
+    coreSwitchConfirmTitle: "Switch Node Core Driver?",
+    coreSwitchConfirmMessage:
+      'Switching core driver on "{{name}}" from {{from}} to {{to}} resets its previous core configuration to defaults and re-syncs the node. Continue?',
+    coreSwitchConfirmBtn: "Switch Core",
+    coreSwitchWarnNotice:
+      "Switching core driver ({{from}} → {{to}}) will reset core-specific parameters and re-sync active configuration.",
+    coreSwitchChainConflict:
+      "Cannot switch core to {{to}}: incompatible with active chain(s): {{chains}}.",
+    coreSwitchAffectedChains: "Referenced by chains: {{chains}}.",
+    coresTab: {
+      title: "Cluster Core Drivers",
+      subtitle:
+        "Registered core engines, capabilities, node distribution, and global defaults.",
+      nodesCount: "{{count}} node(s)",
+      configFormatLabel: "Config format",
+      templateFormatLabel: "Template format",
+      capTermination: "Client Termination",
+      capL4: "L4 Passthrough",
+      capLiveUsers: "Live User Sync",
+      capTrafficStats: "Traffic Stats",
+      capGracefulReload: "Graceful Reload",
+      capRawTemplate: "Template / Raw",
+      noNodesForCore: "No nodes assigned to this core yet.",
+      configureCoreBtn: "Core Config",
+      nodesAssignmentTitle: "Node Core & Sync Matrix",
+      nodesAssignmentSubtitle: "Jump directly to any node's Core / Proxy Config tab.",
+      colCoreDriver: "Core",
+      colConfigMode: "Config Mode",
+      colSyncStatus: "Sync Status",
+      templatesCardTitle: "Default Core & Subscription Templates",
+      templatesCardSubtitle:
+        "Cluster-wide Xray transport defaults and custom client subscription templates managed in Settings.",
+      openCoreDefaultsLink: "Configure Core Defaults",
+      openSubTemplatesLink: "Configure Client Templates",
+      customTemplateActive: "Custom template active",
+      builtinTemplateActive: "Built-in default",
+      templateClashLabel: "Clash / Mihomo",
+      templateSingboxLabel: "Sing-box",
+      templateXrayJsonLabel: "Xray JSON"
+    },
     detail: {
       title: "Node Details: {{name}}",
+      tabsAria: "Node inspector sections",
+      tabOverview: "Overview & Telemetry",
+      tabSettings: "Node Settings",
+      tabCoreConfig: "Core / Proxy Config",
+      settingsTabTitle: "Host & Node Settings",
+      settingsTabSubtitle:
+        "Update host-level addresses, core driver, provider bindings, and operational state.",
+      coreEngineLabel: "Core Engine",
+      goToCoreConfigBtn: "Open Core / Proxy Config",
       refreshAll: "Refresh All",
       refreshHostInfo: "Refresh HostInfo",
       loadingDetail: "Loading node details…",
@@ -1186,6 +1256,37 @@ export const en = {
       runtimeAdminSecValue: "HttpOnly Sessions + CSRF + TOTP 2FA",
       versionLabel: "Version",
       commitLabel: "Build Commit"
+    },
+    coreDefaults: {
+      title: "Global Core Defaults",
+      subtitle:
+        "Cluster-wide default client fingerprint and XHTTP transport settings for managed Xray nodes and subscriptions.",
+      defaultFingerprint: "Default TLS Fingerprint",
+      fingerprintHint: "Firefox is recommended by default for stable TLS/REALITY behavior.",
+      chromeWarningTitle: "DPI / SNI Warning",
+      chromeWarningBody:
+        "The Chrome fingerprint triggers stricter DPI / SNI heuristics and XTLS anomalies in some networks; prefer Firefox unless specifically required.",
+      xhttpPath: "Default XHTTP Path",
+      xhttpMode: "Default XHTTP Mode",
+      xPaddingBytes: "Default X-Padding Bytes",
+      saveBtn: "Apply Core Defaults",
+      saveSuccess: "Global core defaults saved.",
+      loadError: "Failed to load global core defaults.",
+      saveError: "Failed to save global core defaults."
+    },
+    clientTemplates: {
+      title: "Default Client Subscription Templates",
+      subtitle:
+        "Optional Go templates for Clash / Mihomo YAML, Sing-box JSON, and Xray JSON subscription exports. Leave blank to use built-in defaults.",
+      clashTemplate: "Mihomo YAML Template",
+      singboxTemplate: "Sing-box Template (JSON)",
+      xrayJsonTemplate: "Xray JSON Template",
+      templatePlaceholder: "Leave blank to use built-in default template",
+      clearAllBtn: "Reset Templates to Built-in",
+      saveBtn: "Apply Templates",
+      saveSuccess: "Client subscription templates saved.",
+      loadError: "Failed to load client subscription templates.",
+      saveError: "Failed to save client subscription templates."
     },
     telegram: {
       title: "Telegram Notifications & Bot",

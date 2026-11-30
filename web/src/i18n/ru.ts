@@ -646,8 +646,79 @@ export const ru: I18nMessages = {
     filterDegraded: "Деградация",
     filterAria: "Фильтр статуса узлов",
     noFilterMatches: "Нет узлов, подходящих под текущий фильтр.",
+    tabs: {
+      ariaLabel: "Разделы узлов",
+      nodes: "Ноды",
+      coresTemplates: "Ядра и шаблоны"
+    },
+    coreBadgeUnknown: "{{core}}",
+    coreL4Submeta: "L4 Passthrough",
+    syncStatusSynced: "Синхронизирован",
+    syncStatusPending: "Ожидает синхр.",
+    syncStatusError: "Ошибка синхр.",
+    configModeBadge: "Режим: {{mode}}",
+    formSectionNodeSettings: "Настройки ноды",
+    formSectionNodeSettingsSub:
+      "Имя хоста, драйвер ядра, overlay и публичные адреса, привязка провайдеров.",
+    formSectionCoreProxy: "Настройка ядра / прокси",
+    formSectionCoreProxySub: "Транспорт, ключи REALITY, порты и параметры протокола.",
+    openCoreConfigTabBtn: "Открыть настройку ядра / прокси",
+    fieldCoreType: "Драйвер ядра",
+    fieldCoreTypeHint: "Выбирает движок прокси или L4 passthrough на этом узле.",
+    haproxyCreateHint:
+      "HAProxy L4 passthrough не использует ключи REALITY и клиентские транспорты Xray. Порты и SNI-маршрутизация настраиваются во вкладке «Настройка ядра / прокси» после сохранения.",
+    coreSwitchConfirmTitle: "Сменить драйвер ядра ноды?",
+    coreSwitchConfirmMessage:
+      "Смена драйвера ядра на «{{name}}» с {{from}} на {{to}} сбросит предыдущие настройки ядра на значения по умолчанию и синхронизирует узел. Продолжить?",
+    coreSwitchConfirmBtn: "Сменить ядро",
+    coreSwitchWarnNotice:
+      "Смена драйвера ядра ({{from}} → {{to}}) сбросит специфичные параметры ядра и выполнит повторную синхронизацию.",
+    coreSwitchChainConflict:
+      "Нельзя сменить ядро на {{to}}: несовместимо с активными цепочками: {{chains}}.",
+    coreSwitchAffectedChains: "Используется в цепочках: {{chains}}.",
+    coresTab: {
+      title: "Драйверы ядер кластера",
+      subtitle:
+        "Зарегистрированные ядра, возможности, распределение по нодам и глобальные шаблоны.",
+      nodesCount: "Нод: {{count}}",
+      configFormatLabel: "Формат конфига",
+      templateFormatLabel: "Формат шаблона",
+      capTermination: "Терминация клиентов",
+      capL4: "L4 Passthrough",
+      capLiveUsers: "Живая синхр. пользователей",
+      capTrafficStats: "Статистика трафика",
+      capGracefulReload: "Плавная перезагрузка",
+      capRawTemplate: "Шаблон / Raw",
+      noNodesForCore: "Нет нод с этим ядром.",
+      configureCoreBtn: "Настроить ядро",
+      nodesAssignmentTitle: "Ядра и статус синхронизации нод",
+      nodesAssignmentSubtitle:
+        "Быстрый переход во вкладку «Настройка ядра / прокси» любой ноды.",
+      colCoreDriver: "Ядро",
+      colConfigMode: "Режим",
+      colSyncStatus: "Статус синхр.",
+      templatesCardTitle: "Глобальные настройки ядра и шаблоны подписок",
+      templatesCardSubtitle:
+        "Глобальные параметры транспорта Xray по умолчанию и шаблоны подписок клиентов в Настройках.",
+      openCoreDefaultsLink: "Настроить параметры ядра",
+      openSubTemplatesLink: "Настроить шаблоны клиентов",
+      customTemplateActive: "Пользовательский шаблон",
+      builtinTemplateActive: "Встроенный шаблон",
+      templateClashLabel: "Clash / Mihomo",
+      templateSingboxLabel: "Sing-box",
+      templateXrayJsonLabel: "Xray JSON"
+    },
     detail: {
       title: "Карточка узла: {{name}}",
+      tabsAria: "Вкладки карточки узла",
+      tabOverview: "Обзор и телеметрия",
+      tabSettings: "Настройки ноды",
+      tabCoreConfig: "Настройка ядра / прокси",
+      settingsTabTitle: "Настройки хоста и ноды",
+      settingsTabSubtitle:
+        "Изменение адресов хоста, драйвера ядра, провайдеров и состояния ноды.",
+      coreEngineLabel: "Движок ядра",
+      goToCoreConfigBtn: "Перейти к настройке ядра / прокси",
       refreshAll: "Обновить всё",
       refreshHostInfo: "Обновить телеметрию",
       loadingDetail: "Загрузка карточки узла…",
@@ -1189,6 +1260,37 @@ export const ru: I18nMessages = {
       runtimeAdminSecValue: "Сессии HttpOnly + CSRF + TOTP 2FA",
       versionLabel: "Версия",
       commitLabel: "Сборка"
+    },
+    coreDefaults: {
+      title: "Глобальные настройки ядра по умолчанию",
+      subtitle:
+        "Глобальные значения отпечатка TLS и транспорта XHTTP по умолчанию для управляемых Xray-узлов и подписок.",
+      defaultFingerprint: "TLS Fingerprint по умолчанию",
+      fingerprintHint: "По умолчанию рекомендуется Firefox для стабильной работы TLS/REALITY.",
+      chromeWarningTitle: "Предупреждение DPI / SNI",
+      chromeWarningBody:
+        "Отпечаток Chrome в ряде сетей вызывает повышенное внимание DPI/SNI и аномалии XTLS; используйте Firefox, если Chrome не требуется явно.",
+      xhttpPath: "Путь XHTTP по умолчанию",
+      xhttpMode: "Режим XHTTP по умолчанию",
+      xPaddingBytes: "X-Padding Bytes по умолчанию",
+      saveBtn: "Применить настройки ядра",
+      saveSuccess: "Глобальные настройки ядра сохранены.",
+      loadError: "Не удалось загрузить настройки ядра.",
+      saveError: "Не удалось сохранить настройки ядра."
+    },
+    clientTemplates: {
+      title: "Шаблоны подписок клиентов по умолчанию",
+      subtitle:
+        "Опциональные Go-шаблоны для форматов Clash / Mihomo YAML, Sing-box JSON и Xray JSON. Оставьте пустым для встроенных шаблонов.",
+      clashTemplate: "YAML-шаблон Mihomo",
+      singboxTemplate: "Шаблон Sing-box (JSON)",
+      xrayJsonTemplate: "Шаблон Xray JSON",
+      templatePlaceholder: "Оставьте пустым для встроенного шаблона",
+      clearAllBtn: "Сбросить на встроенные",
+      saveBtn: "Применить шаблоны",
+      saveSuccess: "Шаблоны подписок клиентов сохранены.",
+      loadError: "Не удалось загрузить шаблоны клиентов.",
+      saveError: "Не удалось сохранить шаблоны клиентов."
     },
     telegram: {
       title: "Уведомления и бот Telegram",

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent, type RefObject } from "react";
 import type { WaygateApiClient } from "../api/client";
-import type { SubPageAppId, SubscriptionPageSettingsDTO } from "../api/types";
+import type { CoreSettingsDTO, SubPageAppId, SubscriptionPageSettingsDTO } from "../api/types";
 import { AlertIcon, EyeIcon, UndoIcon } from "../components/Icons";
 import { Select } from "../components/Select";
 import { useToast } from "../components/toastContext";
@@ -402,13 +402,213 @@ function buildSubPagePayload(form: SubscriptionPageSettingsDTO) {
   };
 }
 
+function ClientTemplatesForm({
+  clashTemplate,
+  singboxTemplate,
+  xrayJsonTemplate,
+  saving,
+  onClashChange,
+  onSingboxChange,
+  onXrayJsonChange,
+  onClear,
+  onSubmit
+}: {
+  clashTemplate: string;
+  singboxTemplate: string;
+  xrayJsonTemplate: string;
+  saving: boolean;
+  onClashChange: (val: string) => void;
+  onSingboxChange: (val: string) => void;
+  onXrayJsonChange: (val: string) => void;
+  onClear: () => void;
+  onSubmit: (event: FormEvent) => void;
+}) {
+  const { t } = useI18n();
+  return (
+    <form className="wg-form" onSubmit={onSubmit}>
+      <div className="wg-field">
+        <label htmlFor="wg-tpl-clash">{t("settings.clientTemplates.clashTemplate")}</label>
+        <textarea
+          id="wg-tpl-clash"
+          className="wg-textarea wg-mono wg-code-editor"
+          rows={5}
+          value={clashTemplate}
+          onChange={(e) => onClashChange(e.target.value)}
+          placeholder={t("settings.clientTemplates.templatePlaceholder")}
+          spellCheck={false}
+        />
+      </div>
+
+      <div className="wg-field">
+        <label htmlFor="wg-tpl-singbox">{t("settings.clientTemplates.singboxTemplate")}</label>
+        <textarea
+          id="wg-tpl-singbox"
+          className="wg-textarea wg-mono wg-code-editor"
+          rows={5}
+          value={singboxTemplate}
+          onChange={(e) => onSingboxChange(e.target.value)}
+          placeholder={t("settings.clientTemplates.templatePlaceholder")}
+          spellCheck={false}
+        />
+      </div>
+
+      <div className="wg-field">
+        <label htmlFor="wg-tpl-xray">{t("settings.clientTemplates.xrayJsonTemplate")}</label>
+        <textarea
+          id="wg-tpl-xray"
+          className="wg-textarea wg-mono wg-code-editor"
+          rows={5}
+          value={xrayJsonTemplate}
+          onChange={(e) => onXrayJsonChange(e.target.value)}
+          placeholder={t("settings.clientTemplates.templatePlaceholder")}
+          spellCheck={false}
+        />
+      </div>
+
+      <div className="wg-form-actions wg-ops-subpage-actions">
+        <button
+          id="wg-sub-templates-clear"
+          type="button"
+          className="wg-btn"
+          disabled={saving}
+          onClick={onClear}
+        >
+          <UndoIcon size={14} />
+          {t("settings.clientTemplates.clearAllBtn")}
+        </button>
+        <button
+          id="wg-sub-templates-save"
+          type="submit"
+          className="wg-btn wg-btn-primary"
+          disabled={saving}
+        >
+          {saving ? t("common.saving") : t("settings.clientTemplates.saveBtn")}
+        </button>
+      </div>
+    </form>
+  );
+}
+
+function ClientTemplatesSection({
+  api,
+  initialCoreSettings
+}: {
+  api: WaygateApiClient;
+  initialCoreSettings?: CoreSettingsDTO | null;
+}) {
+  const { t } = useI18n();
+  const toast = useToast();
+  const canLoadCoreSettings = typeof api.getCoreSettings === "function";
+  const [clashTemplate, setClashTemplate] = useState(
+    initialCoreSettings?.clash_template ?? ""
+  );
+  const [singboxTemplate, setSingboxTemplate] = useState(
+    initialCoreSettings?.singbox_template ?? ""
+  );
+  const [xrayJsonTemplate, setXrayJsonTemplate] = useState(
+    initialCoreSettings?.xray_json_template ?? ""
+  );
+  const [loading, setLoading] = useState(!initialCoreSettings && canLoadCoreSettings);
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    if (initialCoreSettings || !canLoadCoreSettings) {
+      return;
+    }
+    let cancelled = false;
+    void (async () => {
+      try {
+        const res = await api.getCoreSettings();
+        if (!cancelled) {
+          setClashTemplate(res.clash_template ?? "");
+          setSingboxTemplate(res.singbox_template ?? "");
+          setXrayJsonTemplate(res.xray_json_template ?? "");
+          toast.dismiss("settings-client-templates-load");
+        }
+      } catch (err) {
+        if (!cancelled) {
+          toast.error(
+            err instanceof Error ? err.message : t("settings.clientTemplates.loadError"),
+            { id: "settings-client-templates-load" }
+          );
+        }
+      } finally {
+        if (!cancelled) {
+          setLoading(false);
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [api, canLoadCoreSettings, initialCoreSettings, t, toast]);
+
+  async function handleSaveTemplates(event: FormEvent) {
+    event.preventDefault();
+    if (typeof api.updateCoreSettings !== "function") {
+      return;
+    }
+    setSaving(true);
+    try {
+      const updated = await api.updateCoreSettings({
+        clash_template: clashTemplate,
+        singbox_template: singboxTemplate,
+        xray_json_template: xrayJsonTemplate
+      });
+      setClashTemplate(updated.clash_template ?? "");
+      setSingboxTemplate(updated.singbox_template ?? "");
+      setXrayJsonTemplate(updated.xray_json_template ?? "");
+      toast.success(t("settings.clientTemplates.saveSuccess"));
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : t("settings.clientTemplates.saveError")
+      );
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <section className="wg-card wg-ops-card" aria-label={t("settings.clientTemplates.title")}>
+      <div className="wg-ops-card-header">
+        <div className="wg-ops-card-head-main">
+          <h3 className="wg-card-title">{t("settings.clientTemplates.title")}</h3>
+          <p className="wg-card-subtitle">{t("settings.clientTemplates.subtitle")}</p>
+        </div>
+      </div>
+
+      {loading ? (
+        <div className="wg-empty">{t("common.loading")}</div>
+      ) : (
+        <ClientTemplatesForm
+          clashTemplate={clashTemplate}
+          singboxTemplate={singboxTemplate}
+          xrayJsonTemplate={xrayJsonTemplate}
+          saving={saving}
+          onClashChange={setClashTemplate}
+          onSingboxChange={setSingboxTemplate}
+          onXrayJsonChange={setXrayJsonTemplate}
+          onClear={() => {
+            setClashTemplate("");
+            setSingboxTemplate("");
+            setXrayJsonTemplate("");
+          }}
+          onSubmit={(e) => void handleSaveTemplates(e)}
+        />
+      )}
+    </section>
+  );
+}
+
 export function SettingsSubPageTab({
   api,
   initialSettings,
+  initialCoreSettings,
   initialPreviewHtml = null
 }: {
   api: WaygateApiClient;
   initialSettings?: SubscriptionPageSettingsDTO | null;
+  initialCoreSettings?: CoreSettingsDTO | null;
   initialPreviewHtml?: string | null;
 }) {
   const { t } = useI18n();
@@ -534,6 +734,8 @@ export function SettingsSubPageTab({
       </section>
 
       <SubPagePreviewCard previewHtml={previewHtml} onClose={() => setPreviewHtml(null)} />
+
+      <ClientTemplatesSection api={api} initialCoreSettings={initialCoreSettings} />
     </div>
   );
 }

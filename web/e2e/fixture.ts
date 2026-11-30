@@ -80,6 +80,9 @@ export interface MockHealthResponse {
   agent_version: string;
   xray_version: string;
   xray_running: boolean;
+  core_type?: string;
+  core_version?: string;
+  core_running?: boolean;
   config_hash: string;
   uptime_sec: number;
   active_inbounds: string[];
@@ -163,6 +166,12 @@ export interface MockTransitProbeResult {
 
 export interface MockAgentPeerOptions {
   nodeName: string;
+  coreType?: "xray" | "haproxy";
+  enableCoreEndpoints?: boolean;
+  onValidateCoreConfig?: (req: { core_type?: string; config: string }) => {
+    valid: boolean;
+    error?: string;
+  };
   upstreamProbeResult?: MockUpstreamProbeResult;
   transitProbeResult?: MockTransitProbeResult;
   onUpstreamProbe?: (
@@ -527,6 +536,10 @@ export async function startMockAgentPeer(
     ...opts.metricsResult?.system
   };
   let lastConfigHash = "";
+  let lastAppliedCoreConfig = "";
+  const coreEndpointsActive = opts.enableCoreEndpoints === true || opts.coreType === "haproxy";
+  const peerCoreType = opts.coreType ?? "xray";
+  const peerCoreVersion = peerCoreType === "haproxy" ? "3.0.8" : "25.3.6";
 
   try {
     runWaygatedCli(waygate.binPath, [
@@ -651,15 +664,92 @@ export async function startMockAgentPeer(
               agent_version: "0.1.0",
               xray_version: "1.8.24",
               xray_running: true,
+              ...(coreEndpointsActive
+                ? {
+                    core_type: peerCoreType,
+                    core_version: peerCoreVersion,
+                    core_running: true
+                  }
+                : {}),
               config_hash: lastConfigHash,
               uptime_sec: 3600,
-              active_inbounds: ["client"],
+              active_inbounds: peerCoreType === "haproxy" ? [] : ["client"],
               role: "node",
               ...healthOverride
             };
             res.writeHead(200);
             res.end(JSON.stringify(payload));
             return;
+          }
+          if (coreEndpointsActive && reqPath.startsWith("/agent/v1/core/")) {
+            if (method === "GET" && reqPath === "/agent/v1/core/config") {
+              res.writeHead(200);
+              res.end(
+                JSON.stringify({
+                  core_type: peerCoreType,
+                  core_version: peerCoreVersion,
+                  core_running: true,
+                  config: lastAppliedCoreConfig,
+                  config_hash: lastConfigHash,
+                  active_inbounds: peerCoreType === "haproxy" ? [] : ["client"],
+                  last_good_hash: lastConfigHash
+                })
+              );
+              return;
+            }
+            if (method === "PUT" && reqPath === "/agent/v1/core/config") {
+              const payload = (body && typeof body === "object" ? body : {}) as {
+                config?: string;
+                expected_hash?: string;
+              };
+              lastAppliedCoreConfig = typeof payload.config === "string" ? payload.config : "";
+              lastConfigHash = payload.expected_hash ?? "";
+              res.writeHead(200);
+              res.end(
+                JSON.stringify({
+                  applied: true,
+                  core_type: peerCoreType,
+                  core_version: peerCoreVersion,
+                  config_hash: lastConfigHash
+                })
+              );
+              return;
+            }
+            if (method === "POST" && reqPath === "/agent/v1/core/validate") {
+              const payload = (body && typeof body === "object" ? body : {}) as {
+                core_type?: string;
+                config?: string;
+              };
+              const validation = opts.onValidateCoreConfig
+                ? opts.onValidateCoreConfig({
+                    core_type: payload.core_type,
+                    config: typeof payload.config === "string" ? payload.config : ""
+                  })
+                : { valid: true };
+              res.writeHead(200);
+              res.end(
+                JSON.stringify({
+                  valid: validation.valid,
+                  core_type: peerCoreType,
+                  core_version: peerCoreVersion,
+                  config_hash: lastConfigHash,
+                  ...(validation.error ? { error: validation.error } : {})
+                })
+              );
+              return;
+            }
+            if (method === "POST" && reqPath === "/agent/v1/core/restart") {
+              res.writeHead(200);
+              res.end(
+                JSON.stringify({
+                  restarted: true,
+                  core_type: peerCoreType,
+                  core_version: peerCoreVersion,
+                  reloaded: peerCoreType === "haproxy"
+                })
+              );
+              return;
+            }
           }
           if (method === "GET" && reqPath === "/agent/v1/metrics") {
             const payload: MockMetricsResponse = {
