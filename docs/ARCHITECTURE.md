@@ -21,9 +21,9 @@
 
 2. **`waygate-agent`** (Node Agent, работает на каждом управляемом узле `--role node`; цель по RAM: 10–15 МБ):
    - mTLS HTTP/JSON-сервер строго на `wg0` / `127.0.0.1` (по умолчанию порт `9223`);
-   - управление нативным процессом `xray`:
-     - запись конфига во временный `0600`/`0640`-файл → валидация `xray run -test -c <tmp>` → атомарная замена + reload/restart → health-проверка → автоматический откат на `xray-last-good.json` (или `last-good.json` рядом с `config.json`, если `xray_last_good_path` не задан) при сбое;
-     - live-управление пользователями (добавление/удаление без рестарта Xray и обрыва активных соединений) и чтение счётчиков трафика через локальный **Xray gRPC API** (`127.0.0.1:10085`, `HandlerService` + `StatsService`);
+   - мультикорная абстракция `CoreManager` (`core_type`: `xray` по умолчанию или `haproxy` для L4 SNI/TCP passthrough-ретрансляторов) с опциональными интерфейсами `LiveUserSyncer` и `TrafficCollector`:
+     - **`XrayManager` (`core_type: "xray"`):** запись конфига во временный `0600`/`0640`-файл → валидация `xray run -test -c <tmp>` → атомарная замена + restart → gRPC readiness-проверка → автоматический откат на `xray-last-good.json` (или `last-good.json`, если `xray_last_good_path` не задан) при сбое; live-управление пользователями и чтение счётчиков трафика через локальный **Xray gRPC API** (`127.0.0.1:10085`, `HandlerService` + `StatsService`);
+     - **`HAProxyManager` (`core_type: "haproxy"`):** dry-run валидация кандидата в `0600` временном файле (`haproxy -c -f <tmp>`, обязательное удаление temp-файла) → отказ от symlinks → бэкап текущего конфига в `last-good.cfg` → атомарная запись `/etc/haproxy/haproxy.cfg` с правами `0640` → плавный `systemctl reload <service>` (когда `haproxy.service` активен, иначе `systemctl restart <service>`) → немедленный откат на `last-good.cfg` + reload/restart при сбое; инспекция версии (`haproxy -v`), `systemctl is-active` и `InvocationID`/`MainPID` для детекта внешних рестартов;
    - сбор системных метрик хоста напрямую из `/proc` и `/sys` (CPU %, RAM total/used/avail, Network Rx/Tx bytes & rates, Disk usage, LoadAvg, Uptime);
    - выполнение on-demand пробы внешнего outbound (`POST /agent/v1/probe/upstream`, временный изолированный `xray` процесс на локальном SOCKS-порту → HTTP probe URL → замер RTT и выходного IP) и межузлового транзита (`POST /agent/v1/probe/transit`) без мутации боевого конфига.
 
@@ -63,7 +63,8 @@
 - `waygated pki init` генерирует внутренний ECDSA P-256 CA (`0600`) и клиентский сертификат для `waygated`; `waygated pki issue-node` и `waygated pki rotate-node` выпускают/перевыпускают per-node сертификаты для каждого `waygate-agent` (SAN: IP на `wg0`/loopback и/или DNS-имя узла), а `waygated pki status` проверяет сроки и SAN.
 - По `SIGHUP` и `waygated`, и `waygate-agent` выполняют горячую перезагрузку mTLS-сертификатов и CA без остановки слушателей.
 - Агент принимает соединения строго с `tls.RequireAndVerifyClientCert`, проверяет CN/SAN клиента (`waygated`) и TLS 1.3 only.
-- Конфиги и секретные ключи хранятся с правами `0600` (либо `0640` в каталоге `0750` для Xray-конфига при `xray_group_readable: true`) в каталогах `0700`; отказ следовать symlinks при чтении/записи.
+- Конфиги и секретные ключи хранятся с правами `0600` (либо `0640` в каталоге `0750` для Xray-конфига при `xray_group_readable: true` и для `/etc/haproxy/haproxy.cfg` на HAProxy-узлах) в каталогах `0700`/`0750`; отказ следовать symlinks при чтении/записи.
+- **Systemd и узкое polkit-правило для `xray.service` и `haproxy.service` (`vpn-stack`):** при сохранении полного hardening юнита `waygate-agent.service` (`NoNewPrivileges=yes`, `RestrictSUIDSGID=yes`, без `sudo`) агенту выдаётся узкое правило Polkit на `org.freedesktop.systemd1.manage-units`, разрешающее `subject.user == "waygate-agent"` выполнять только `start`, `restart`, `reload` исключительно для юнитов `xray.service` и `haproxy.service`. Для HAProxy-узлов systemd drop-in / роль `vpn-stack` также обеспечивает запись в `/etc/haproxy` (`0750`, файл `haproxy.cfg` `0640`) через `ReadWritePaths=/etc/haproxy /var/lib/waygate-agent` и групповой доступ (`haproxy`).
 
 ### 2.3. Изоляция Subscription Listener (`127.0.0.1:8091`)
 - На этом порту зарегистрированы **только** `GET`/`HEAD /<prefix>/<sub_token>` (где `<prefix>` задаётся настройкой `sub_prefix`) и `GET`/`HEAD /healthz`.
@@ -105,13 +106,18 @@
 
 | Endpoint | Назначение |
 | --- | --- |
-| `GET /agent/v1/health` | Версия агента, версия `xray`, `xray_running`, `config_hash`, аптайм, роль, `cert_expiry_days`, список активных inbound-тегов |
-| `GET /agent/v1/metrics` | Снимок `/proc` (CPU %, RAM, Net Rx/Tx counters & rates, Disk, LoadAvg) + Xray user traffic delta (`StatsService`, с `reset=true`) |
-| `PUT /agent/v1/xray/config` | Передача полного Xray JSON + `expected_hash`. Агент запускает `xray run -test`, атомарно применяет, проверяет живость Xray и при сбое откатывается к `xray-last-good.json` (`last-good.json`, если `xray_last_good_path` не задан) |
-| `POST /agent/v1/xray/users/sync` | Live-дифф пользователей по inbound-тегам через Xray gRPC `HandlerService` (`AddUser` / `RemoveUser`) — без перезапуска Xray и обрыва соединений |
+| `GET /agent/v1/health` | Версия агента, `core_type`, `core_version`, `core_running`, `capabilities` (`CoreCapabilities`), `config_hash`, аптайм, роль, `cert_expiry_days`, активные inbound/frontend-теги; также заполняет `xray_version` и `xray_running` для совместимости при rolling-upgrade |
+| `GET /agent/v1/metrics` | Снимок `/proc` (CPU %, RAM, Net Rx/Tx counters & rates, Disk, LoadAvg) + user traffic delta (`TrafficCollector`, на Xray-узлах — `StatsService` с `reset=false`; на HAProxy-узлах возвращает пустой `user_traffic: []`) |
+| `GET /agent/v1/hostinfo` | Подробная телеметрия хоста (OS, kernel, arch, CPU, RAM/swap, disks, network interfaces, TCP congestion, socket counts) |
+| `GET /agent/v1/core/config` | Безопасное чтение активного конфига текущего ядра (без symlinks) + SHA-256, `last_good_hash`, `active_inbounds` и статуса |
+| `PUT /agent/v1/core/config` | Универсальное атомарное применение конфига активного ядра (`xray` или `haproxy`) + `expected_hash`, проверка (`xray run -test` или `haproxy -c -f <tmp>`), graceful reload (для HAProxy) или restart, верификация и автооткат |
+| `POST /agent/v1/core/validate` | Dry-run валидация кандидата конфига во временном `0600`-файле (`xray run -test` или `haproxy -c -f <tmp>`) с обязательным удалением temp-файла |
+| `POST /agent/v1/core/restart` | Контролируемый перезапуск/перезагрузка активного ядра (`{"graceful_reload": true\|false}`) |
+| `PUT /agent/v1/xray/config` | Legacy Xray-маршрут: проксирует на `CoreManager` при `core_type == "xray"`, на `haproxy`-узлах возвращает `409 Conflict` (`core_type_mismatch`) |
+| `POST /agent/v1/xray/users/sync` | Live-дифф пользователей по inbound-тегам через Xray gRPC `HandlerService` (`AddUser` / `RemoveUser`); на `haproxy`-узлах возвращает `409 Conflict` |
 | `POST /agent/v1/probe/upstream` | Запуск изолированной пробы кандидата outbound-конфига через временный Xray-процесс (таймаут ≤ 10с) → `{ok, rtt_ms, egress_ip, error}` |
 | `POST /agent/v1/probe/transit` | Проверка доступности следующего транзитного хопа (`{target_ip, port, sni, timeout_sec}`) → `{ok, rtt_ms, error}` |
-| `POST /agent/v1/xray/restart` | Принудительный контролируемый перезапуск `xray` (используется при восстановлении или ручной диагностике) |
+| `POST /agent/v1/xray/restart` | Legacy Xray-маршрут перезапуска `xray`; на `haproxy`-узлах возвращает `409 Conflict` (`core_type_mismatch`) |
 
 ---
 

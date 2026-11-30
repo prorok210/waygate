@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"bytes"
 	"context"
 	"crypto/tls"
 	"encoding/json"
@@ -39,6 +40,7 @@ type ServerConfig struct {
 	Role          string
 	AgentVersion  string
 	TLSConfig     *tls.Config
+	CoreManager   CoreManager
 	XrayManager   *XrayManager
 	GRPCClient    GRPCClient
 	UserSyncer    *UserSyncer
@@ -54,47 +56,39 @@ type ServerConfig struct {
 
 // Server serves the /agent/v1/* mTLS HTTPS API for waygated.
 type Server struct {
-	listenAddr          string
-	role                string
-	agentVersion        string
-	tlsConfig           *tls.Config
-	xray                *XrayManager
-	grpcClient          GRPCClient
-	syncer              *UserSyncer
-	sysMetrics          *SysMetricsCollector
-	hostInfo            HostInfoCollector
-	prober              *Prober
-	transitProber       TransitProber
-	certExpiryFn        func() *float64
-	clock               func() time.Time
-	startedAt           time.Time
-	maxBodyBytes        int64
-	errorLog            *log.Logger
-	handler             http.Handler
-	trafficPollMu       sync.Mutex
-	trafficTracker      *TrafficDeltaTracker
-	lastMetricsInstance string
+	listenAddr    string
+	role          string
+	agentVersion  string
+	tlsConfig     *tls.Config
+	core          CoreManager
+	sysMetrics    *SysMetricsCollector
+	hostInfo      HostInfoCollector
+	prober        *Prober
+	transitProber TransitProber
+	certExpiryFn  func() *float64
+	clock         func() time.Time
+	startedAt     time.Time
+	maxBodyBytes  int64
+	errorLog      *log.Logger
+	handler       http.Handler
+	trafficPollMu sync.Mutex
 }
 
 // NewServer validates cfg fail-closed and initializes the mTLS agent server.
 func NewServer(cfg ServerConfig) (*Server, error) {
-	listenAddr, role, err := validateServerBasics(cfg)
+	listenAddr, role, coreMgr, err := validateServerBasics(cfg)
 	if err != nil {
 		return nil, err
 	}
-	syncer, err := initServerUserSyncer(cfg)
-	if err != nil {
-		return nil, err
+	if xm, ok := coreMgr.(*XrayManager); ok {
+		if lerr := xm.ConfigureLiveTelemetry(cfg.GRPCClient, cfg.UserSyncer); lerr != nil {
+			return nil, fmt.Errorf("%w: %w", ErrInvalidServerConfig, lerr)
+		}
 	}
 	prober, err := initServerProber(cfg)
 	if err != nil {
 		return nil, err
 	}
-
-	trafficTracker := NewTrafficDeltaTracker()
-	cfg.XrayManager.AddOnConfigApplied(func(map[string][]proto.XrayUser) {
-		trafficTracker.Reset()
-	})
 
 	sysMetrics := cfg.SysMetrics
 	if sysMetrics == nil {
@@ -122,35 +116,32 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 	}
 
 	s := &Server{
-		listenAddr:     listenAddr,
-		role:           role,
-		agentVersion:   agentVer,
-		tlsConfig:      cfg.TLSConfig.Clone(),
-		xray:           cfg.XrayManager,
-		grpcClient:     cfg.GRPCClient,
-		syncer:         syncer,
-		sysMetrics:     sysMetrics,
-		hostInfo:       hostInfo,
-		prober:         prober,
-		transitProber:  cfg.TransitProber,
-		certExpiryFn:   cfg.CertExpiryFn,
-		clock:          clock,
-		startedAt:      clock(),
-		maxBodyBytes:   maxBody,
-		errorLog:       errLog,
-		trafficTracker: trafficTracker,
+		listenAddr:    listenAddr,
+		role:          role,
+		agentVersion:  agentVer,
+		tlsConfig:     cfg.TLSConfig.Clone(),
+		core:          coreMgr,
+		sysMetrics:    sysMetrics,
+		hostInfo:      hostInfo,
+		prober:        prober,
+		transitProber: cfg.TransitProber,
+		certExpiryFn:  cfg.CertExpiryFn,
+		clock:         clock,
+		startedAt:     clock(),
+		maxBodyBytes:  maxBody,
+		errorLog:      errLog,
 	}
 	s.handler = s.buildHandler()
 	return s, nil
 }
 
-func validateServerBasics(cfg ServerConfig) (string, string, error) {
+func validateServerBasics(cfg ServerConfig) (string, string, CoreManager, error) {
 	listenAddr := strings.TrimSpace(cfg.ListenAddr)
 	if listenAddr == "" {
 		listenAddr = DefaultListenAddr
 	}
 	if err := ValidateListenAddr(listenAddr); err != nil {
-		return "", "", fmt.Errorf("%w: %w", ErrInvalidServerConfig, err)
+		return "", "", nil, fmt.Errorf("%w: %w", ErrInvalidServerConfig, err)
 	}
 
 	role := strings.ToLower(strings.TrimSpace(cfg.Role))
@@ -158,38 +149,21 @@ func validateServerBasics(cfg ServerConfig) (string, string, error) {
 		role = "node"
 	}
 	if role != "node" && role != "exit" && role != "relay" {
-		return "", "", fmt.Errorf("%w: role must be node, exit, or relay", ErrInvalidServerConfig)
+		return "", "", nil, fmt.Errorf("%w: role must be node, exit, or relay", ErrInvalidServerConfig)
 	}
 
 	if err := validateServerTLSConfig(cfg.TLSConfig); err != nil {
-		return "", "", fmt.Errorf("%w: %w", ErrInvalidServerConfig, err)
+		return "", "", nil, fmt.Errorf("%w: %w", ErrInvalidServerConfig, err)
 	}
-	if cfg.XrayManager == nil {
-		return "", "", fmt.Errorf("%w: XrayManager is required", ErrInvalidServerConfig)
-	}
-	return listenAddr, role, nil
-}
 
-func initServerUserSyncer(cfg ServerConfig) (*UserSyncer, error) {
-	syncer := cfg.UserSyncer
-	if syncer == nil && cfg.GRPCClient != nil {
-		var err error
-		syncer, err = NewUserSyncer(
-			cfg.GRPCClient,
-			WithInstanceInspector(cfg.XrayManager, cfg.XrayManager.InitialUsers),
-		)
-		if err != nil {
-			return nil, fmt.Errorf("%w: %w", ErrInvalidServerConfig, err)
-		}
-		if initUsers := cfg.XrayManager.InitialUsers(); len(initUsers) > 0 {
-			syncer.ResetFromConfig(initUsers)
-		}
+	coreMgr := cfg.CoreManager
+	if coreMgr == nil && cfg.XrayManager != nil {
+		coreMgr = cfg.XrayManager
 	}
-	if syncer != nil {
-		syncer.SetInstanceInspector(cfg.XrayManager, cfg.XrayManager.InitialUsers)
-		cfg.XrayManager.SetOnConfigApplied(syncer.ResetFromConfig)
+	if coreMgr == nil {
+		return "", "", nil, fmt.Errorf("%w: CoreManager or XrayManager is required", ErrInvalidServerConfig)
 	}
-	return syncer, nil
+	return listenAddr, role, coreMgr, nil
 }
 
 func initServerProber(cfg ServerConfig) (*Prober, error) {
@@ -294,8 +268,14 @@ func (s *Server) buildHandler() http.Handler {
 			dispatchMethod(w, r, http.MethodGet, s.handleMetrics)
 		case proto.PathHostInfo:
 			dispatchMethod(w, r, http.MethodGet, s.handleHostInfo)
+		case proto.PathCoreConfig:
+			s.dispatchCoreConfig(w, r)
+		case proto.PathCoreValidate:
+			dispatchMethod(w, r, http.MethodPost, s.handleValidateCoreConfig)
+		case proto.PathCoreRestart:
+			dispatchMethod(w, r, http.MethodPost, s.handleRestartCore)
 		case proto.PathXrayConfig:
-			dispatchMethod(w, r, http.MethodPut, s.handleApplyConfig)
+			dispatchMethod(w, r, http.MethodPut, s.handleApplyXrayConfig)
 		case proto.PathXrayUsersSync:
 			dispatchMethod(w, r, http.MethodPost, s.handleSyncUsers)
 		case proto.PathProbeUpstream:
@@ -310,6 +290,17 @@ func (s *Server) buildHandler() http.Handler {
 	})
 }
 
+func (s *Server) dispatchCoreConfig(w http.ResponseWriter, r *http.Request) {
+	switch r.Method {
+	case http.MethodGet:
+		s.handleGetCoreConfig(w, r)
+	case http.MethodPut:
+		s.handleApplyCoreConfig(w, r)
+	default:
+		writeMethodNotAllowed(w, http.MethodGet+", "+http.MethodPut)
+	}
+}
+
 func dispatchMethod(w http.ResponseWriter, r *http.Request, allow string, h http.HandlerFunc) {
 	if r.Method != allow {
 		writeMethodNotAllowed(w, allow)
@@ -319,19 +310,34 @@ func dispatchMethod(w http.ResponseWriter, r *http.Request, allow string, h http
 }
 
 func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
-	status := s.xray.Status(r.Context())
+	status := s.core.Status(r.Context())
+	caps := status.Capabilities
+	if caps == nil {
+		c := s.core.Capabilities()
+		caps = &c
+	}
 	uptime := int64(s.clock().Sub(s.startedAt).Seconds())
 	if uptime < 0 {
 		uptime = 0
 	}
+	activeInbounds := status.ActiveInbounds
+	if activeInbounds == nil {
+		activeInbounds = []string{}
+	}
 	resp := proto.HealthResponse{
 		AgentVersion:   s.agentVersion,
-		XrayVersion:    status.XrayVersion,
-		XrayRunning:    status.XrayRunning,
+		CoreType:       status.CoreType,
+		CoreVersion:    status.CoreVersion,
+		CoreRunning:    status.CoreRunning,
+		Capabilities:   caps,
 		ConfigHash:     status.ConfigHash,
 		UptimeSec:      uptime,
-		ActiveInbounds: status.ActiveInbounds,
+		ActiveInbounds: activeInbounds,
 		Role:           s.role,
+	}
+	if status.CoreType == CoreTypeXray {
+		resp.XrayVersion = status.CoreVersion
+		resp.XrayRunning = status.CoreRunning
 	}
 	if s.certExpiryFn != nil {
 		if days := s.certExpiryFn(); days != nil && !math.IsNaN(*days) && !math.IsInf(*days, 0) {
@@ -349,7 +355,8 @@ func (s *Server) handleMetrics(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if s.grpcClient == nil || !s.isXrayRunning(r.Context()) {
+	collector, ok := s.core.(TrafficCollector)
+	if !ok {
 		s.writeEmptyTrafficMetrics(w, sys)
 		return
 	}
@@ -357,48 +364,13 @@ func (s *Server) handleMetrics(w http.ResponseWriter, r *http.Request) {
 	s.trafficPollMu.Lock()
 	defer s.trafficPollMu.Unlock()
 
-	s.syncMetricsInstanceLocked(r.Context())
-
-	totals, terr := s.grpcClient.QueryUserTraffic(r.Context(), false)
+	tm, terr := collector.CollectTraffic(r.Context())
 	if terr != nil {
-		if !s.isXrayRunning(r.Context()) {
-			s.writeEmptyTrafficMetrics(w, sys)
-			return
-		}
-		s.errorLog.Printf("metrics: xray QueryUserTraffic failed: %s", SanitizeError(terr))
+		s.errorLog.Printf("metrics: traffic collect failed: %s", SanitizeError(terr))
 		proto.WriteError(w, http.StatusBadGateway, "xray_grpc_error", "failed to query xray traffic stats")
 		return
 	}
-
-	snap := s.trafficTracker.Prepare(totals)
-	onlineIPs := s.collectUserOnlineIPs(r.Context(), totals)
-	s.writeCommittedMetrics(w, r, sys, snap, onlineIPs)
-}
-
-func (s *Server) collectUserOnlineIPs(ctx context.Context, totals []proto.UserTrafficDelta) []proto.UserOnlineIP {
-	querier, ok := s.grpcClient.(OnlineIPQuerier)
-	if !ok {
-		return nil
-	}
-	candidates := make([]string, 0, len(totals))
-	for _, item := range totals {
-		if item.Email != "" {
-			candidates = append(candidates, item.Email)
-		}
-	}
-	if s.syncer != nil {
-		for _, users := range s.syncer.Snapshot() {
-			for email := range users {
-				candidates = append(candidates, email)
-			}
-		}
-	}
-	onlineIPs, err := querier.QueryUserOnlineIPs(ctx, candidates)
-	if err != nil {
-		s.errorLog.Printf("metrics: xray QueryUserOnlineIPs failed: %s", SanitizeError(err))
-		return nil
-	}
-	return onlineIPs
+	s.writeCommittedMetrics(w, r, sys, tm)
 }
 
 func (s *Server) handleHostInfo(w http.ResponseWriter, r *http.Request) {
@@ -420,10 +392,6 @@ func (s *Server) handleHostInfo(w http.ResponseWriter, r *http.Request) {
 	proto.WriteJSON(w, http.StatusOK, info)
 }
 
-func (s *Server) isXrayRunning(ctx context.Context) bool {
-	return s.xray == nil || s.xray.Status(ctx).XrayRunning
-}
-
 func (s *Server) writeEmptyTrafficMetrics(w http.ResponseWriter, sys proto.SystemMetrics) {
 	proto.WriteJSON(w, http.StatusOK, proto.MetricsResponse{
 		Timestamp:   s.clock().UTC().Unix(),
@@ -432,29 +400,21 @@ func (s *Server) writeEmptyTrafficMetrics(w http.ResponseWriter, sys proto.Syste
 	})
 }
 
-func (s *Server) syncMetricsInstanceLocked(ctx context.Context) {
-	curID, ierr := s.xray.InstanceID(ctx)
-	if ierr != nil || curID == "" {
-		return
-	}
-	if s.lastMetricsInstance != "" && curID != s.lastMetricsInstance {
-		s.trafficTracker.Reset()
-	}
-	s.lastMetricsInstance = curID
-}
-
 func (s *Server) writeCommittedMetrics(
 	w http.ResponseWriter,
 	r *http.Request,
 	sys proto.SystemMetrics,
-	snap TrafficDeltaSnapshot,
-	onlineIPs []proto.UserOnlineIP,
+	tm TrafficMetrics,
 ) {
+	userTraffic := tm.UserTraffic
+	if userTraffic == nil {
+		userTraffic = []proto.UserTrafficDelta{}
+	}
 	buf, merr := json.Marshal(proto.MetricsResponse{
 		Timestamp:     s.clock().UTC().Unix(),
 		System:        sys,
-		UserTraffic:   snap.Deltas,
-		UserOnlineIPs: onlineIPs,
+		UserTraffic:   userTraffic,
+		UserOnlineIPs: tm.UserOnlineIPs,
 	})
 	if merr != nil {
 		proto.WriteError(w, http.StatusInternalServerError, "internal_error", "failed to encode response")
@@ -472,37 +432,123 @@ func (s *Server) writeCommittedMetrics(
 			werr = ferr
 		}
 	}
-	if werr == nil && written == len(buf) && r.Context().Err() == nil {
-		s.trafficTracker.Commit(snap)
+	if werr == nil && written == len(buf) && r.Context().Err() == nil && tm.Commit != nil {
+		tm.Commit()
 	}
 }
 
-func (s *Server) handleApplyConfig(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleGetCoreConfig(w http.ResponseWriter, r *http.Request) {
+	resp, err := s.core.GetConfig(r.Context())
+	if err != nil {
+		writeCoreConfigError(w, err, "config_error", "failed to read core configuration")
+		return
+	}
+	proto.WriteJSON(w, http.StatusOK, resp)
+}
+
+func (s *Server) handleApplyCoreConfig(w http.ResponseWriter, r *http.Request) {
+	var req proto.ApplyCoreConfigRequest
+	if err := proto.DecodeStrict(r.Body, &req, s.maxBodyBytes); err != nil {
+		writeDecodeError(w, err)
+		return
+	}
+	resp, err := s.core.ApplyConfig(r.Context(), req)
+	if err != nil {
+		writeCoreConfigError(w, err, "apply_error", "failed to apply core configuration")
+		return
+	}
+	proto.WriteJSON(w, http.StatusOK, resp)
+}
+
+func (s *Server) handleValidateCoreConfig(w http.ResponseWriter, r *http.Request) {
+	var req proto.ValidateCoreConfigRequest
+	if err := proto.DecodeStrict(r.Body, &req, s.maxBodyBytes); err != nil {
+		writeDecodeError(w, err)
+		return
+	}
+	resp, err := s.core.ValidateConfig(r.Context(), req)
+	if err != nil {
+		writeCoreConfigError(w, err, "validate_error", "failed to validate core configuration")
+		return
+	}
+	proto.WriteJSON(w, http.StatusOK, resp)
+}
+
+func (s *Server) handleRestartCore(w http.ResponseWriter, r *http.Request) {
+	req, err := decodeOptionalRestartCoreRequest(r.Body, s.maxBodyBytes)
+	if err != nil {
+		writeDecodeError(w, err)
+		return
+	}
+	resp, rerr := s.core.Restart(r.Context(), req)
+	if rerr != nil {
+		if errors.Is(rerr, ErrUnsupportedCoreOperation) {
+			proto.WriteError(w, http.StatusConflict, "unsupported_operation", SanitizeError(rerr))
+			return
+		}
+		proto.WriteError(w, http.StatusInternalServerError, "restart_error", "failed to restart core")
+		return
+	}
+	proto.WriteJSON(w, http.StatusOK, resp)
+}
+
+func decodeOptionalRestartCoreRequest(body io.Reader, maxBytes int64) (proto.RestartCoreRequest, error) {
+	if body == nil {
+		return proto.RestartCoreRequest{}, nil
+	}
+	lr := &io.LimitedReader{R: body, N: maxBytes + 1}
+	raw, err := io.ReadAll(lr)
+	if err != nil {
+		return proto.RestartCoreRequest{}, fmt.Errorf("proto: read body failed: %w", err)
+	}
+	if int64(len(raw)) > maxBytes {
+		return proto.RestartCoreRequest{}, proto.ErrBodyTooLarge
+	}
+	if len(bytes.TrimSpace(raw)) == 0 {
+		return proto.RestartCoreRequest{}, nil
+	}
+	var req proto.RestartCoreRequest
+	if err := proto.DecodeStrict(bytes.NewReader(raw), &req, maxBytes); err != nil {
+		return proto.RestartCoreRequest{}, err
+	}
+	return req, nil
+}
+
+func (s *Server) handleApplyXrayConfig(w http.ResponseWriter, r *http.Request) {
+	if !s.requireXrayCore(w, "use /agent/v1/core/config") {
+		return
+	}
 	var req proto.ApplyConfigRequest
 	if err := proto.DecodeStrict(r.Body, &req, s.maxBodyBytes); err != nil {
 		writeDecodeError(w, err)
 		return
 	}
 
-	resp, err := s.xray.ApplyConfig(r.Context(), req)
+	resp, err := s.core.ApplyConfig(r.Context(), proto.ApplyCoreConfigRequest{
+		CoreType:     CoreTypeXray,
+		Config:       string(req.ConfigJSON),
+		ExpectedHash: req.ExpectedHash,
+		NoRestart:    req.NoRestart,
+	})
 	if err != nil {
-		switch {
-		case errors.Is(err, ErrInvalidXrayConfig):
-			proto.WriteError(w, http.StatusBadRequest, "invalid_config", SanitizeError(err))
-		case errors.Is(err, ErrSymlink):
-			proto.WriteError(w, http.StatusInternalServerError, "fs_error", "refusing to follow symlink")
-		case errors.Is(err, ErrInsecurePermissions):
-			proto.WriteError(w, http.StatusInternalServerError, "fs_error", "insecure file or directory permissions")
-		default:
-			proto.WriteError(w, http.StatusInternalServerError, "apply_error", "failed to apply xray configuration")
-		}
+		writeCoreConfigError(w, err, "apply_error", "failed to apply xray configuration")
 		return
 	}
-	proto.WriteJSON(w, http.StatusOK, resp)
+	proto.WriteJSON(w, http.StatusOK, proto.ApplyConfigResponse{
+		Applied:     resp.Applied,
+		ConfigHash:  resp.ConfigHash,
+		XrayVersion: resp.CoreVersion,
+		RolledBack:  resp.RolledBack,
+		Error:       resp.Error,
+	})
 }
 
 func (s *Server) handleSyncUsers(w http.ResponseWriter, r *http.Request) {
-	if s.syncer == nil {
+	if !s.requireXrayCore(w, "live xray user sync is unavailable") {
+		return
+	}
+	syncer, ok := s.core.(LiveUserSyncer)
+	if !ok {
 		proto.WriteError(w, http.StatusServiceUnavailable, "grpc_unavailable", "xray user sync is not configured")
 		return
 	}
@@ -513,12 +559,11 @@ func (s *Server) handleSyncUsers(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	unlock := s.xray.RLockLifecycle()
-	defer unlock()
-
-	resp, err := s.syncer.Sync(r.Context(), req)
+	resp, err := syncer.SyncUsers(r.Context(), req)
 	if err != nil {
 		switch {
+		case errors.Is(err, ErrLiveUserSyncUnavailable):
+			proto.WriteError(w, http.StatusServiceUnavailable, "grpc_unavailable", "xray user sync is not configured")
 		case errors.Is(err, ErrProtectedInbound):
 			proto.WriteError(w, http.StatusBadRequest, "protected_inbound", SanitizeError(err))
 		case errors.Is(err, ErrInvalidSyncRequest):
@@ -575,11 +620,51 @@ func (s *Server) handleProbeTransit(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleRestartXray(w http.ResponseWriter, r *http.Request) {
+	if !s.requireXrayCore(w, "use /agent/v1/core/restart") {
+		return
+	}
 	if r.Body != nil {
 		_, _ = io.Copy(io.Discard, io.LimitReader(r.Body, 1024))
 	}
-	resp := s.xray.Restart(r.Context())
-	proto.WriteJSON(w, http.StatusOK, resp)
+	resp, err := s.core.Restart(r.Context(), proto.RestartCoreRequest{})
+	if err != nil {
+		proto.WriteError(w, http.StatusInternalServerError, "restart_error", "failed to restart xray")
+		return
+	}
+	proto.WriteJSON(w, http.StatusOK, proto.RestartResponse{
+		Restarted:   resp.Restarted,
+		XrayVersion: resp.CoreVersion,
+		Error:       resp.Error,
+	})
+}
+
+func (s *Server) requireXrayCore(w http.ResponseWriter, hint string) bool {
+	coreType := s.core.CoreType()
+	if coreType == CoreTypeXray {
+		return true
+	}
+	proto.WriteError(
+		w,
+		http.StatusConflict,
+		"core_type_mismatch",
+		fmt.Sprintf("node core_type is %q, not xray; %s", coreType, hint),
+	)
+	return false
+}
+
+func writeCoreConfigError(w http.ResponseWriter, err error, defaultCode, defaultMsg string) {
+	switch {
+	case errors.Is(err, ErrCoreTypeMismatch):
+		proto.WriteError(w, http.StatusConflict, "core_type_mismatch", SanitizeError(err))
+	case errors.Is(err, ErrInvalidCoreConfig), errors.Is(err, ErrInvalidXrayConfig), errors.Is(err, ErrInvalidHAProxyConfig):
+		proto.WriteError(w, http.StatusBadRequest, "invalid_config", SanitizeError(err))
+	case errors.Is(err, ErrSymlink):
+		proto.WriteError(w, http.StatusInternalServerError, "fs_error", "refusing to follow symlink")
+	case errors.Is(err, ErrInsecurePermissions):
+		proto.WriteError(w, http.StatusInternalServerError, "fs_error", "insecure file or directory permissions")
+	default:
+		proto.WriteError(w, http.StatusInternalServerError, defaultCode, defaultMsg)
+	}
 }
 
 func writeMethodNotAllowed(w http.ResponseWriter, allow string) {
@@ -599,20 +684,17 @@ func validateServerTLSConfig(cfg *tls.Config) error {
 	if cfg == nil {
 		return errors.New("TLS configuration is required")
 	}
-	if cfg.MinVersion < tls.VersionTLS13 {
-		return errors.New("TLS MinVersion must be TLS 1.3")
-	}
 	if cfg.ClientAuth != tls.RequireAndVerifyClientCert {
-		return errors.New("TLS ClientAuth must be RequireAndVerifyClientCert")
+		return errors.New("mTLS ClientAuth must be RequireAndVerifyClientCert")
+	}
+	if cfg.MinVersion < tls.VersionTLS13 {
+		return errors.New("TLS MinVersion must be at least TLS 1.3")
 	}
 	if cfg.ClientCAs == nil {
-		return errors.New("TLS ClientCAs pool is required")
+		return errors.New("ClientCAs must be configured")
 	}
 	if cfg.VerifyConnection == nil && cfg.VerifyPeerCertificate == nil {
-		return errors.New("TLS client identity verification hook (VerifyConnection or VerifyPeerCertificate) is required")
-	}
-	if len(cfg.Certificates) == 0 && cfg.GetCertificate == nil {
-		return errors.New("TLS server certificate is required")
+		return errors.New("client identity verification hook (VerifyConnection or VerifyPeerCertificate) is required")
 	}
 	return nil
 }

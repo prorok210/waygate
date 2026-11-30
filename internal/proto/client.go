@@ -285,6 +285,55 @@ func (c *AgentClient) RestartXray(ctx context.Context) (*RestartResponse, error)
 	return &resp, nil
 }
 
+// GetCoreConfig calls GET /agent/v1/core/config.
+func (c *AgentClient) GetCoreConfig(ctx context.Context) (*GetCoreConfigResponse, error) {
+	var resp GetCoreConfigResponse
+	if err := c.doJSON(ctx, http.MethodGet, PathCoreConfig, nil, &resp); err != nil {
+		return nil, err
+	}
+	return &resp, nil
+}
+
+// ApplyCoreConfig calls PUT /agent/v1/core/config.
+func (c *AgentClient) ApplyCoreConfig(ctx context.Context, req *ApplyCoreConfigRequest) (*ApplyCoreConfigResponse, error) {
+	if req == nil || strings.TrimSpace(req.Config) == "" {
+		return nil, fmt.Errorf("%w: non-empty config is required", ErrInvalidRequest)
+	}
+	if strings.TrimSpace(req.ExpectedHash) == "" {
+		return nil, fmt.Errorf("%w: expected_hash is required", ErrInvalidRequest)
+	}
+	var resp ApplyCoreConfigResponse
+	if err := c.doJSON(ctx, http.MethodPut, PathCoreConfig, req, &resp); err != nil {
+		return nil, err
+	}
+	return &resp, nil
+}
+
+// ValidateCoreConfig calls POST /agent/v1/core/validate.
+func (c *AgentClient) ValidateCoreConfig(ctx context.Context, req *ValidateCoreConfigRequest) (*ValidateCoreConfigResponse, error) {
+	if req == nil || strings.TrimSpace(req.Config) == "" {
+		return nil, fmt.Errorf("%w: non-empty config is required", ErrInvalidRequest)
+	}
+	var resp ValidateCoreConfigResponse
+	if err := c.doJSON(ctx, http.MethodPost, PathCoreValidate, req, &resp); err != nil {
+		return nil, err
+	}
+	return &resp, nil
+}
+
+// RestartCore calls POST /agent/v1/core/restart.
+func (c *AgentClient) RestartCore(ctx context.Context, req *RestartCoreRequest) (*RestartCoreResponse, error) {
+	payload := req
+	if payload == nil {
+		payload = &RestartCoreRequest{}
+	}
+	var resp RestartCoreResponse
+	if err := c.doJSON(ctx, http.MethodPost, PathCoreRestart, payload, &resp); err != nil {
+		return nil, err
+	}
+	return &resp, nil
+}
+
 func (c *AgentClient) doJSON(ctx context.Context, method, path string, reqBody, dst any) error {
 	if c == nil || c.httpClient == nil {
 		return ErrInvalidClientConfig

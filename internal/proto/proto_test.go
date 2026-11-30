@@ -932,3 +932,157 @@ func TestAgentClientProbeTransitModesAndValidation(t *testing.T) {
 	assert.Equal(t, http.StatusBadRequest, apiErr.StatusCode)
 	assert.Equal(t, "invalid_json", apiErr.Code)
 }
+
+func TestAgentClientMultiCoreEndpointsAndStrictDTOs(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET "+PathHealth, func(w http.ResponseWriter, _ *http.Request) {
+		WriteJSON(w, http.StatusOK, HealthResponse{
+			AgentVersion:   "0.3.0",
+			XrayVersion:    "",
+			XrayRunning:    false,
+			CoreType:       "haproxy",
+			CoreVersion:    "2.8.10",
+			CoreRunning:    true,
+			ConfigHash:     strings.Repeat("a", 64),
+			UptimeSec:      120,
+			ActiveInbounds: []string{"sni_443"},
+			Role:           "node",
+			Capabilities: &CoreCapabilities{
+				SupportsL4Passthrough:  true,
+				SupportsGracefulReload: true,
+				SupportsRawConfig:      true,
+				SupportsTemplateMode:   true,
+			},
+		})
+	})
+	mux.HandleFunc("GET "+PathCoreConfig, func(w http.ResponseWriter, _ *http.Request) {
+		WriteJSON(w, http.StatusOK, GetCoreConfigResponse{
+			CoreType:       "haproxy",
+			CoreVersion:    "2.8.10",
+			CoreRunning:    true,
+			Config:         "global\n  daemon\n",
+			ConfigHash:     strings.Repeat("b", 64),
+			ActiveInbounds: []string{"sni_443"},
+			LastGoodHash:   strings.Repeat("c", 64),
+		})
+	})
+	mux.HandleFunc("PUT "+PathCoreConfig, func(w http.ResponseWriter, r *http.Request) {
+		var req ApplyCoreConfigRequest
+		if err := DecodeStrict(r.Body, &req, DefaultMaxBodyBytes); err != nil {
+			WriteError(w, http.StatusBadRequest, "bad_request", "invalid apply core config request")
+			return
+		}
+		WriteJSON(w, http.StatusOK, ApplyCoreConfigResponse{
+			Applied:     true,
+			CoreType:    "haproxy",
+			CoreVersion: "2.8.10",
+			ConfigHash:  req.ExpectedHash,
+		})
+	})
+	mux.HandleFunc("POST "+PathCoreValidate, func(w http.ResponseWriter, r *http.Request) {
+		var req ValidateCoreConfigRequest
+		if err := DecodeStrict(r.Body, &req, DefaultMaxBodyBytes); err != nil {
+			WriteError(w, http.StatusBadRequest, "bad_request", "invalid validate core config request")
+			return
+		}
+		WriteJSON(w, http.StatusOK, ValidateCoreConfigResponse{
+			Valid:       true,
+			CoreType:    "haproxy",
+			CoreVersion: "2.8.10",
+			ConfigHash:  strings.Repeat("d", 64),
+		})
+	})
+	mux.HandleFunc("POST "+PathCoreRestart, func(w http.ResponseWriter, r *http.Request) {
+		var req RestartCoreRequest
+		if err := DecodeStrict(r.Body, &req, DefaultMaxBodyBytes); err != nil {
+			WriteError(w, http.StatusBadRequest, "bad_request", "invalid restart core request")
+			return
+		}
+		WriteJSON(w, http.StatusOK, RestartCoreResponse{
+			Restarted:   true,
+			CoreType:    "haproxy",
+			CoreVersion: "2.8.10",
+			Reloaded:    req.GracefulReload,
+		})
+	})
+
+	srv, cliTLS, _ := setupMTLSAgentServer(t, mux)
+	client, err := NewAgentClient(srv.URL, cliTLS, 5*time.Second)
+	require.NoError(t, err)
+	defer client.CloseIdleConnections()
+
+	ctx := context.Background()
+
+	health, err := client.Health(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, "haproxy", health.CoreType)
+	assert.Equal(t, "2.8.10", health.CoreVersion)
+	assert.True(t, health.CoreRunning)
+	assert.False(t, health.XrayRunning)
+	require.NotNil(t, health.Capabilities)
+	assert.True(t, health.Capabilities.SupportsL4Passthrough)
+	assert.True(t, health.Capabilities.SupportsGracefulReload)
+	assert.False(t, health.Capabilities.SupportsLiveUserSync)
+
+	getResp, err := client.GetCoreConfig(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, "haproxy", getResp.CoreType)
+	assert.Equal(t, "global\n  daemon\n", getResp.Config)
+	assert.Equal(t, strings.Repeat("b", 64), getResp.ConfigHash)
+	assert.Equal(t, strings.Repeat("c", 64), getResp.LastGoodHash)
+
+	applyResp, err := client.ApplyCoreConfig(ctx, &ApplyCoreConfigRequest{
+		CoreType:       "haproxy",
+		Config:         "global\n  daemon\n",
+		ExpectedHash:   strings.Repeat("e", 64),
+		GracefulReload: true,
+	})
+	require.NoError(t, err)
+	assert.True(t, applyResp.Applied)
+	assert.Equal(t, "haproxy", applyResp.CoreType)
+	assert.Equal(t, strings.Repeat("e", 64), applyResp.ConfigHash)
+
+	valResp, err := client.ValidateCoreConfig(ctx, &ValidateCoreConfigRequest{
+		CoreType: "haproxy",
+		Config:   "global\n  daemon\n",
+	})
+	require.NoError(t, err)
+	assert.True(t, valResp.Valid)
+	assert.Equal(t, "haproxy", valResp.CoreType)
+
+	restartResp, err := client.RestartCore(ctx, &RestartCoreRequest{GracefulReload: true})
+	require.NoError(t, err)
+	assert.True(t, restartResp.Restarted)
+	assert.True(t, restartResp.Reloaded)
+	assert.Equal(t, "haproxy", restartResp.CoreType)
+
+	// nil RestartCoreRequest sends empty RestartCoreRequest{} cleanly.
+	restartNilResp, err := client.RestartCore(ctx, nil)
+	require.NoError(t, err)
+	assert.True(t, restartNilResp.Restarted)
+	assert.False(t, restartNilResp.Reloaded)
+
+	// Fail-closed client validation.
+	_, err = client.ApplyCoreConfig(ctx, nil)
+	require.ErrorIs(t, err, ErrInvalidRequest)
+	_, err = client.ApplyCoreConfig(ctx, &ApplyCoreConfigRequest{Config: "   ", ExpectedHash: strings.Repeat("a", 64)})
+	require.ErrorIs(t, err, ErrInvalidRequest)
+	_, err = client.ApplyCoreConfig(ctx, &ApplyCoreConfigRequest{Config: "global\n", ExpectedHash: ""})
+	require.ErrorIs(t, err, ErrInvalidRequest)
+	_, err = client.ValidateCoreConfig(ctx, nil)
+	require.ErrorIs(t, err, ErrInvalidRequest)
+	_, err = client.ValidateCoreConfig(ctx, &ValidateCoreConfigRequest{Config: " \t "})
+	require.ErrorIs(t, err, ErrInvalidRequest)
+
+	// Strict JSON unknown-field checks on new DTOs.
+	var badApply ApplyCoreConfigRequest
+	require.ErrorIs(t, DecodeStrict(strings.NewReader(`{"config":"a","expected_hash":"b","extra":true}`), &badApply, DefaultMaxBodyBytes), ErrInvalidJSON)
+	var badValidate ValidateCoreConfigRequest
+	require.ErrorIs(t, DecodeStrict(strings.NewReader(`{"config":"a","extra":true}`), &badValidate, DefaultMaxBodyBytes), ErrInvalidJSON)
+	var badRestart RestartCoreRequest
+	require.ErrorIs(t, DecodeStrict(strings.NewReader(`{"graceful_reload":true,"extra":true}`), &badRestart, DefaultMaxBodyBytes), ErrInvalidJSON)
+	var badStatus CoreStatus
+	require.ErrorIs(t, DecodeStrict(strings.NewReader(`{"core_type":"haproxy","extra":true}`), &badStatus, DefaultMaxBodyBytes), ErrInvalidJSON)
+	var badGet GetCoreConfigResponse
+	require.ErrorIs(t, DecodeStrict(strings.NewReader(`{"core_type":"haproxy","config":"","config_hash":"","extra":true}`), &badGet, DefaultMaxBodyBytes), ErrInvalidJSON)
+}

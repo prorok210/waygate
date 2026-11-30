@@ -959,3 +959,249 @@ func TestServerSyncUsersSerializesWithApplyConfig(t *testing.T) {
 	assert.Equal(t, 0, syncResp.Removed)
 	assert.Empty(t, syncResp.Errors)
 }
+
+func TestServerMultiCoreXrayAndHAProxyEndpoints(t *testing.T) {
+	bundle := makeTestPKIBundle(t)
+	now := time.Date(2026, 11, 30, 1, 0, 0, 0, time.UTC)
+
+	t.Run("Xray core endpoints and HealthResponse rolling-upgrade fields", func(t *testing.T) {
+		runner := &mockXrayRunner{running: true, version: "25.4.0"}
+		xrayMgr, err := NewXrayManager(XrayManagerConfig{
+			ConfigPath:          filepath.Join(t.TempDir(), "state", "config.json"),
+			Runner:              runner,
+			HealthCheckAttempts: 1,
+			HealthCheckInterval: time.Millisecond,
+		})
+		require.NoError(t, err)
+
+		srv, err := NewServer(ServerConfig{
+			ListenAddr:  "127.0.0.1:9223",
+			Role:        "node",
+			TLSConfig:   bundle.serverTLS,
+			CoreManager: xrayMgr,
+			Clock:       func() time.Time { return now },
+		})
+		require.NoError(t, err)
+
+		ln, err := net.Listen("tcp", "127.0.0.1:0")
+		require.NoError(t, err)
+		ctx, cancel := context.WithCancel(context.Background())
+		done := make(chan error, 1)
+		go func() { done <- srv.Serve(ctx, ln) }()
+		t.Cleanup(func() {
+			cancel()
+			require.NoError(t, <-done)
+		})
+
+		client, err := proto.NewAgentClient("https://"+ln.Addr().String(), bundle.clientTLS, 5*time.Second)
+		require.NoError(t, err)
+		defer client.CloseIdleConnections()
+
+		cfg1 := sampleConfigV1()
+		hash1 := sha256Hex(cfg1)
+
+		valResp, err := client.ValidateCoreConfig(ctx, &proto.ValidateCoreConfigRequest{
+			CoreType: CoreTypeXray,
+			Config:   string(cfg1),
+		})
+		require.NoError(t, err)
+		assert.True(t, valResp.Valid)
+		assert.Equal(t, CoreTypeXray, valResp.CoreType)
+
+		applyResp, err := client.ApplyCoreConfig(ctx, &proto.ApplyCoreConfigRequest{
+			CoreType:     CoreTypeXray,
+			Config:       string(cfg1),
+			ExpectedHash: hash1,
+		})
+		require.NoError(t, err)
+		assert.True(t, applyResp.Applied)
+		assert.Equal(t, hash1, applyResp.ConfigHash)
+
+		getResp, err := client.GetCoreConfig(ctx)
+		require.NoError(t, err)
+		assert.Equal(t, CoreTypeXray, getResp.CoreType)
+		assert.Equal(t, string(cfg1), getResp.Config)
+		assert.Equal(t, hash1, getResp.ConfigHash)
+
+		health, err := client.Health(ctx)
+		require.NoError(t, err)
+		assert.Equal(t, CoreTypeXray, health.CoreType)
+		assert.Equal(t, "25.4.0", health.CoreVersion)
+		assert.True(t, health.CoreRunning)
+		assert.Equal(t, "25.4.0", health.XrayVersion)
+		assert.True(t, health.XrayRunning)
+		require.NotNil(t, health.Capabilities)
+		assert.True(t, health.Capabilities.SupportsClientTermination)
+		assert.True(t, health.Capabilities.SupportsLiveUserSync)
+
+		restartResp, err := client.RestartCore(ctx, &proto.RestartCoreRequest{})
+		require.NoError(t, err)
+		assert.True(t, restartResp.Restarted)
+		assert.False(t, restartResp.Reloaded)
+
+		// Unsupported method on /agent/v1/core/config returns 405 with Allow: GET, PUT.
+		rawHTTP := &http.Client{
+			Transport: &http.Transport{TLSClientConfig: bundle.clientTLS.Clone()},
+			Timeout:   3 * time.Second,
+		}
+		defer rawHTTP.CloseIdleConnections()
+		req405, err := http.NewRequestWithContext(ctx, http.MethodDelete, "https://"+ln.Addr().String()+proto.PathCoreConfig, nil)
+		require.NoError(t, err)
+		resp405, err := rawHTTP.Do(req405)
+		require.NoError(t, err)
+		_ = resp405.Body.Close()
+		assert.Equal(t, http.StatusMethodNotAllowed, resp405.StatusCode)
+		assert.Equal(t, "GET, PUT", resp405.Header.Get("Allow"))
+	})
+
+	t.Run("HAProxy core endpoints and 409 Conflict on legacy /agent/v1/xray/* routes", func(t *testing.T) {
+		procDir := t.TempDir()
+		writeProcFixtures(
+			t,
+			procDir,
+			"cpu  100 0 50 850 0 0 0 0\n",
+			"MemTotal: 2048000 kB\nMemAvailable: 1024000 kB\n",
+			"h1\nh2\neth0: 4096 10 0 0 0 0 0 0 8192 10 0 0 0 0 0 0\n",
+			"0.25 0.15 0.10 1/80 123\n",
+			"3600.0 7000.0\n",
+		)
+		sysMetrics := NewSysMetricsCollector(SysMetricsConfig{
+			ProcRoot: procDir,
+			Clock:    func() time.Time { return now },
+			DiskStatFunc: func(string) (uint64, uint64, error) {
+				return 10 << 30, 50 << 30, nil
+			},
+		})
+
+		base := t.TempDir()
+		hpRunner := &mockHAProxyRunner{running: true, version: "2.8.10", instanceID: "hp-1:100:1"}
+		hpMgr, err := NewHAProxyManager(HAProxyManagerConfig{
+			ConfigPath:          filepath.Join(base, "haproxy", "haproxy.cfg"),
+			TempBaseDir:         base,
+			Runner:              hpRunner,
+			HealthCheckAttempts: 1,
+			HealthCheckInterval: time.Millisecond,
+		})
+		require.NoError(t, err)
+
+		srv, err := NewServer(ServerConfig{
+			ListenAddr:  "127.0.0.1:9223",
+			Role:        "node",
+			TLSConfig:   bundle.serverTLS,
+			CoreManager: hpMgr,
+			SysMetrics:  sysMetrics,
+			Clock:       func() time.Time { return now },
+		})
+		require.NoError(t, err)
+
+		ln, err := net.Listen("tcp", "127.0.0.1:0")
+		require.NoError(t, err)
+		ctx, cancel := context.WithCancel(context.Background())
+		done := make(chan error, 1)
+		go func() { done <- srv.Serve(ctx, ln) }()
+		t.Cleanup(func() {
+			cancel()
+			require.NoError(t, <-done)
+		})
+
+		client, err := proto.NewAgentClient("https://"+ln.Addr().String(), bundle.clientTLS, 5*time.Second)
+		require.NoError(t, err)
+		defer client.CloseIdleConnections()
+
+		cfg1 := sampleHAProxyConfigV1()
+		hash1 := sha256Hex(cfg1)
+
+		valResp, err := client.ValidateCoreConfig(ctx, &proto.ValidateCoreConfigRequest{
+			CoreType: CoreTypeHAProxy,
+			Config:   string(cfg1),
+		})
+		require.NoError(t, err)
+		assert.True(t, valResp.Valid)
+		assert.Equal(t, CoreTypeHAProxy, valResp.CoreType)
+
+		applyResp, err := client.ApplyCoreConfig(ctx, &proto.ApplyCoreConfigRequest{
+			CoreType:     CoreTypeHAProxy,
+			Config:       string(cfg1),
+			ExpectedHash: hash1,
+		})
+		require.NoError(t, err)
+		assert.True(t, applyResp.Applied)
+		assert.Equal(t, hash1, applyResp.ConfigHash)
+		assert.Equal(t, 1, hpRunner.reloadCalls)
+
+		getResp, err := client.GetCoreConfig(ctx)
+		require.NoError(t, err)
+		assert.Equal(t, CoreTypeHAProxy, getResp.CoreType)
+		assert.Equal(t, string(cfg1), getResp.Config)
+		assert.Equal(t, []string{"sni_443"}, getResp.ActiveInbounds)
+
+		health, err := client.Health(ctx)
+		require.NoError(t, err)
+		assert.Equal(t, CoreTypeHAProxy, health.CoreType)
+		assert.Equal(t, "2.8.10", health.CoreVersion)
+		assert.True(t, health.CoreRunning)
+		assert.Empty(t, health.XrayVersion)
+		assert.False(t, health.XrayRunning)
+		require.NotNil(t, health.Capabilities)
+		assert.True(t, health.Capabilities.SupportsL4Passthrough)
+		assert.True(t, health.Capabilities.SupportsGracefulReload)
+		assert.False(t, health.Capabilities.SupportsLiveUserSync)
+
+		metricsResp, err := client.Metrics(ctx)
+		require.NoError(t, err)
+		assert.Empty(t, metricsResp.UserTraffic)
+		assert.Equal(t, uint64(4096), metricsResp.System.NetRxBytes)
+
+		restartResp, err := client.RestartCore(ctx, &proto.RestartCoreRequest{GracefulReload: true})
+		require.NoError(t, err)
+		assert.True(t, restartResp.Restarted)
+		assert.True(t, restartResp.Reloaded)
+
+		// Empty body on POST /agent/v1/core/restart succeeds cleanly.
+		rawHTTP := &http.Client{
+			Transport: &http.Transport{TLSClientConfig: bundle.clientTLS.Clone()},
+			Timeout:   3 * time.Second,
+		}
+		defer rawHTTP.CloseIdleConnections()
+		reqEmptyRestart, err := http.NewRequestWithContext(ctx, http.MethodPost, "https://"+ln.Addr().String()+proto.PathCoreRestart, nil)
+		require.NoError(t, err)
+		respEmptyRestart, err := rawHTTP.Do(reqEmptyRestart)
+		require.NoError(t, err)
+		var emptyRestartEnv proto.RestartCoreResponse
+		require.NoError(t, proto.DecodeStrict(respEmptyRestart.Body, &emptyRestartEnv, 4096))
+		_ = respEmptyRestart.Body.Close()
+		assert.Equal(t, http.StatusOK, respEmptyRestart.StatusCode)
+		assert.True(t, emptyRestartEnv.Restarted)
+
+		// Mismatched core_type on /agent/v1/core/* returns 409 Conflict.
+		_, err = client.ValidateCoreConfig(ctx, &proto.ValidateCoreConfigRequest{
+			CoreType: CoreTypeXray,
+			Config:   string(cfg1),
+		})
+		var apiErr *proto.APIError
+		require.ErrorAs(t, err, &apiErr)
+		assert.Equal(t, http.StatusConflict, apiErr.StatusCode)
+		assert.Equal(t, "core_type_mismatch", apiErr.Code)
+
+		// All legacy /agent/v1/xray/* routes return 409 Conflict on haproxy nodes.
+		_, err = client.ApplyConfig(ctx, &proto.ApplyConfigRequest{
+			ConfigJSON:   json.RawMessage(sampleConfigV1()),
+			ExpectedHash: sha256Hex(sampleConfigV1()),
+		})
+		require.ErrorAs(t, err, &apiErr)
+		assert.Equal(t, http.StatusConflict, apiErr.StatusCode)
+		assert.Equal(t, "core_type_mismatch", apiErr.Code)
+
+		_, err = client.SyncUsers(ctx, &proto.SyncUsersRequest{
+			Inbounds: []proto.InboundUsers{{Tag: "direct-v4", Users: []proto.XrayUser{}}},
+		})
+		require.ErrorAs(t, err, &apiErr)
+		assert.Equal(t, http.StatusConflict, apiErr.StatusCode)
+		assert.Equal(t, "core_type_mismatch", apiErr.Code)
+
+		_, err = client.RestartXray(ctx)
+		require.ErrorAs(t, err, &apiErr)
+		assert.Equal(t, http.StatusConflict, apiErr.StatusCode)
+		assert.Equal(t, "core_type_mismatch", apiErr.Code)
+	})
+}
