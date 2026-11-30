@@ -15,6 +15,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/prorok210/waygate/internal/auth"
+	"github.com/prorok210/waygate/internal/core"
 	"github.com/prorok210/waygate/internal/proto"
 	"github.com/prorok210/waygate/internal/server"
 	"github.com/prorok210/waygate/internal/store"
@@ -655,7 +656,7 @@ func (c *chainServiceAdapter) ProbeChain(ctx context.Context, actor string, id i
 		Hops:    make([]server.ChainHopProbeResult, 0, max(0, len(resolved)-1)),
 	}
 
-	anchorNode, pendingGWs, gwSegmentFailed := c.probeStepwiseTransitions(ctx, resolved, upCtx.validURL, res)
+	anchorNode, pendingGWs, gwSegmentFailed := c.probeStepwiseTransitions(ctx, ch.EntryPort, resolved, upCtx.validURL, res)
 	if ch.EgressMode == xray.ChainModeGateway && upCtx.egressGW != nil {
 		c.probeChainEgressGateway(ctx, anchorNode, upCtx.egressGW, upCtx.egressGWOutbound, pendingGWs, gwSegmentFailed, upCtx.validURL, res)
 	}
@@ -793,6 +794,7 @@ func decryptAndBuildGatewayOutbound(
 
 func (c *chainServiceAdapter) probeStepwiseTransitions(
 	ctx context.Context,
+	entryPort int,
 	resolved []resolvedProbeHop,
 	validURL string,
 	res *server.ChainProbeResult,
@@ -809,7 +811,7 @@ func (c *chainServiceAdapter) probeStepwiseTransitions(
 		switch {
 		case from.hop.IsNode() && to.hop.IsNode():
 			tf := normalizedNodeTransitFamily(to.hop.TransitFamily)
-			edge = c.probeSingleTransitEdgeWithDialers(ctx, to.hop.HopOrder, anchorNode, from, to, tf, nil)
+			edge = c.probeSingleTransitEdgeWithDialers(ctx, entryPort, to.hop.HopOrder, anchorNode, from, to, tf, nil)
 			anchorNode = to.node
 			pendingGWs = nil
 			gwSegmentFailed = false
@@ -909,7 +911,7 @@ func (c *chainServiceAdapter) probeGatewayToNodeTransition(
 		edge.Error = "skipped: previous gateway hop failed"
 		return edge
 	default:
-		edge := c.probeSingleTransitEdgeWithDialers(ctx, to.hop.HopOrder, anchorNode, from, to, tf, pendingGWs)
+		edge := c.probeSingleTransitEdgeWithDialers(ctx, 0, to.hop.HopOrder, anchorNode, from, to, tf, pendingGWs)
 		edge.ViaGatewayID = probeInt64Ptr(from.gw.ID)
 		edge.ViaGatewayName = from.gw.Name
 		return edge
@@ -918,6 +920,7 @@ func (c *chainServiceAdapter) probeGatewayToNodeTransition(
 
 func (c *chainServiceAdapter) probeSingleTransitEdgeWithDialers(
 	ctx context.Context,
+	entryPort int,
 	hopOrder int,
 	anchorNode store.Node,
 	from resolvedProbeHop,
@@ -925,48 +928,13 @@ func (c *chainServiceAdapter) probeSingleTransitEdgeWithDialers(
 	tf string,
 	dialers []json.RawMessage,
 ) server.ChainHopProbeResult {
-	port := effectiveNodeTransitPort(to.node)
 	edge := newTransitionProbeResult(hopOrder, from, to, tf)
-
-	var (
-		targetIP string
-		sni      string
-		mode     string
-	)
-	switch tf {
-	case xray.TransitFamilyWG0:
-		if len(dialers) > 0 {
-			edge.Target = net.JoinHostPort(strings.TrimSpace(to.node.WGIP), strconv.Itoa(port))
-			edge.OK = false
-			edge.Error = "wg0 transit cannot use gateway dialers"
-			return edge
-		}
-		targetIP = strings.TrimSpace(to.node.WGIP)
-		edge.Target = net.JoinHostPort(targetIP, strconv.Itoa(port))
-		if targetIP == "" {
-			edge.OK = false
-			edge.Error = fmt.Sprintf("node %q has no wg_ip for wg0 transit", to.node.Name)
-			return edge
-		}
-		mode = proto.TransitProbeModeTCP
-	case xray.TransitFamilyIPv6:
-		targetIP = strings.TrimSpace(to.node.PublicIPv6)
-		sni = strings.TrimSpace(to.node.RealitySNI)
-		edge.Target = net.JoinHostPort(targetIP, strconv.Itoa(port))
-		if targetIP == "" {
-			edge.OK = false
-			edge.Error = fmt.Sprintf("node %q has no %s address for transit", to.node.Name, tf)
-			return edge
-		}
-	default:
-		targetIP = strings.TrimSpace(to.node.PublicIPv4)
-		sni = strings.TrimSpace(to.node.RealitySNI)
-		edge.Target = net.JoinHostPort(targetIP, strconv.Itoa(port))
-		if targetIP == "" {
-			edge.OK = false
-			edge.Error = fmt.Sprintf("node %q has no %s address for transit", to.node.Name, tf)
-			return edge
-		}
+	targetIP, port, sni, mode, targetAddr, errMsg := resolveTransitProbeTarget(entryPort, anchorNode, to, tf, dialers)
+	edge.Target = targetAddr
+	if errMsg != "" {
+		edge.OK = false
+		edge.Error = errMsg
+		return edge
 	}
 
 	resp, err := c.syncer.ProbeTransitEdgeWithMode(ctx, anchorNode, targetIP, port, sni, mode, dialers)
@@ -987,6 +955,49 @@ func (c *chainServiceAdapter) probeSingleTransitEdgeWithDialers(
 		edge.Error = "probe reported failure"
 	}
 	return edge
+}
+
+func resolveTransitProbeTarget(
+	entryPort int,
+	anchorNode store.Node,
+	to resolvedProbeHop,
+	tf string,
+	dialers []json.RawMessage,
+) (targetIP string, port int, sni, mode, targetAddr, errMsg string) {
+	isL4Passthrough := strings.EqualFold(strings.TrimSpace(anchorNode.CoreType), core.CoreTypeHAProxy)
+	port = effectiveNodeTransitPort(to.node)
+	if isL4Passthrough {
+		port = effectiveL4TargetPort(entryPort, to.node)
+	}
+
+	switch tf {
+	case xray.TransitFamilyWG0:
+		targetIP = strings.TrimSpace(to.node.WGIP)
+		targetAddr = net.JoinHostPort(targetIP, strconv.Itoa(port))
+		if len(dialers) > 0 {
+			return "", port, "", "", targetAddr, "wg0 transit cannot use gateway dialers"
+		}
+		if targetIP == "" {
+			return "", port, "", "", targetAddr, fmt.Sprintf("node %q has no wg_ip for wg0 transit", to.node.Name)
+		}
+		mode = proto.TransitProbeModeTCP
+		return targetIP, port, "", mode, targetAddr, ""
+	case xray.TransitFamilyIPv6:
+		targetIP = strings.TrimSpace(to.node.PublicIPv6)
+	default:
+		targetIP = strings.TrimSpace(to.node.PublicIPv4)
+	}
+
+	targetAddr = net.JoinHostPort(targetIP, strconv.Itoa(port))
+	if targetIP == "" {
+		return "", port, "", "", targetAddr, fmt.Sprintf("node %q has no %s address for transit", to.node.Name, tf)
+	}
+	if isL4Passthrough {
+		mode = proto.TransitProbeModeTCP
+	} else {
+		sni = strings.TrimSpace(to.node.RealitySNI)
+	}
+	return targetIP, port, sni, mode, targetAddr, ""
 }
 
 func (c *chainServiceAdapter) probeGatewayOutboundWithDialers(
@@ -1158,7 +1169,7 @@ func (c *chainServiceAdapter) prepareAndValidateChain(ctx context.Context, chain
 	}
 
 	chain.Hops = hops
-	return nil
+	return c.validateCandidateChainGraph(ctx, chain)
 }
 
 func (c *chainServiceAdapter) validateAndNormalizeSingleHop(
@@ -1291,6 +1302,194 @@ func (c *chainServiceAdapter) validateAndNormalizeNodeHop(
 		h.TransitUUID = tuuid
 	}
 	return n, nil
+}
+
+func (c *chainServiceAdapter) validateCandidateChainGraph(ctx context.Context, chain *store.Chain) error {
+	if chain == nil || chain.EgressMode == xray.ChainModeBlackhole {
+		return nil
+	}
+	allNodes, err := c.store.ListNodes(ctx, store.NodeFilter{})
+	if err != nil {
+		return fmt.Errorf("load cluster nodes for chain validation: %w", err)
+	}
+	allChains, err := c.store.ListChains(ctx)
+	if err != nil {
+		return fmt.Errorf("load cluster chains for validation: %w", err)
+	}
+
+	reg := core.DefaultRegistry()
+	nodeConfigs := buildValidationNodeConfigs(allNodes, chain.Enabled)
+	candID := nextCandidateChainID(chain.ID, allChains)
+
+	var chainConfigs []xray.ChainConfig
+	if !chain.Enabled {
+		candCopy := *chain
+		candCopy.ID = candID
+		candCopy.Enabled = true
+		chainConfigs = []xray.ChainConfig{storeChainToXrayChain(candCopy)}
+	} else {
+		// For enabled chains, validate full enabled cluster graph so cross-chain HAProxy SNI/port
+		// conflicts and core capabilities are checked fail-closed before persistence.
+		chainConfigs = buildValidationChainConfigs(allChains, *chain, candID)
+	}
+
+	if _, err := core.ResolveChainGraph(reg, xray.ClusterState{
+		Nodes:  nodeConfigs,
+		Chains: chainConfigs,
+	}); err != nil {
+		return fmt.Errorf("%w: %w", store.ErrInvalidInput, err)
+	}
+	return nil
+}
+
+func buildValidationNodeConfigs(allNodes []store.Node, chainEnabled bool) []xray.NodeConfig {
+	nodeConfigs := make([]xray.NodeConfig, 0, len(allNodes))
+	for _, n := range allNodes {
+		nc := storeNodeToGraphNodeConfig(n)
+		if !chainEnabled {
+			// When validating structure/core-compatibility of a disabled chain, allow disabled
+			// nodes and fill synthetic RFC placeholder addresses so IP/key readiness is checked
+			// only upon enabling or probing.
+			nc.Enabled = true
+			if strings.TrimSpace(nc.PublicIPv4) == "" {
+				nc.PublicIPv4 = "198.51.100.1"
+			}
+			if strings.TrimSpace(nc.PublicIPv6) == "" {
+				nc.PublicIPv6 = "2001:db8::1"
+			}
+			if strings.TrimSpace(nc.WGIP) == "" {
+				nc.WGIP = "10.250.0.1"
+			}
+			if strings.TrimSpace(nc.RealitySNI) == "" {
+				nc.RealitySNI = "example.com"
+			}
+		}
+		nodeConfigs = append(nodeConfigs, nc)
+	}
+	return nodeConfigs
+}
+
+func nextCandidateChainID(id int64, allChains []store.Chain) int64 {
+	if id > 0 {
+		return id
+	}
+	var maxID int64
+	for _, ch := range allChains {
+		if ch.ID > maxID {
+			maxID = ch.ID
+		}
+	}
+	return maxID + 1
+}
+
+func buildValidationChainConfigs(allChains []store.Chain, cand store.Chain, candID int64) []xray.ChainConfig {
+	chainConfigs := make([]xray.ChainConfig, 0, len(allChains)+1)
+	replaced := false
+	cand.ID = candID
+	for _, ch := range allChains {
+		if ch.ID == candID {
+			chainConfigs = append(chainConfigs, storeChainToXrayChain(cand))
+			replaced = true
+		} else {
+			chainConfigs = append(chainConfigs, storeChainToXrayChain(ch))
+		}
+	}
+	if !replaced {
+		chainConfigs = append(chainConfigs, storeChainToXrayChain(cand))
+	}
+	return chainConfigs
+}
+
+func storeNodeToGraphNodeConfig(n store.Node) xray.NodeConfig {
+	coreType := strings.ToLower(strings.TrimSpace(n.CoreType))
+	if coreType == "" {
+		coreType = core.CoreTypeXray
+	}
+	return xray.NodeConfig{
+		ID:               n.ID,
+		Name:             n.Name,
+		CoreType:         coreType,
+		CoreConfigJSON:   n.CoreConfigJSON,
+		ConfigMode:       core.ConfigModeManaged,
+		PublicIPv4:       n.PublicIPv4,
+		PublicIPv6:       n.PublicIPv6,
+		PublicDomain:     n.PublicDomain,
+		PublishIPv6:      n.PublishIPv6,
+		WGIP:             n.WGIP,
+		RealityMode:      n.RealityMode,
+		RealitySNI:       n.RealitySNI,
+		RealityDest:      n.RealityDest,
+		CoverTLSPort:     n.CoverTLSPort,
+		ExitSNIMux:       n.ExitSNIMux,
+		DirectPort:       n.DirectPort,
+		TransitPort:      n.TransitPort,
+		ClientTransport:  n.ClientTransport,
+		TransitTransport: n.TransitTransport,
+		RealityPublicKey: n.RealityPublicKey,
+		RealityShortID:   n.RealityShortID,
+		HostLabelBase:    n.HostLabelBase,
+		Enabled:          n.Enabled,
+	}
+}
+
+func storeChainToXrayChain(c store.Chain) xray.ChainConfig {
+	var gwID int64
+	if c.GatewayID != nil {
+		gwID = *c.GatewayID
+	}
+	cc := xray.ChainConfig{
+		ID:         c.ID,
+		Name:       c.Name,
+		Label:      c.Label,
+		EntryPort:  c.EntryPort,
+		EgressMode: c.EgressMode,
+		GatewayID:  gwID,
+		Enabled:    c.Enabled,
+		Hops:       make([]xray.ChainHopConfig, len(c.Hops)),
+	}
+	for i, h := range c.Hops {
+		kind := h.Kind
+		if kind == "" {
+			if h.IsGateway() {
+				kind = xray.ChainHopKindGateway
+			} else {
+				kind = xray.ChainHopKindNode
+			}
+		}
+		cc.Hops[i] = xray.ChainHopConfig{
+			HopOrder:      h.HopOrder,
+			Kind:          kind,
+			NodeID:        h.NodeIDValue(),
+			GatewayID:     h.GatewayIDValue(),
+			TransitFamily: h.TransitFamily,
+			TransitUUID:   h.TransitUUID,
+		}
+	}
+	return cc
+}
+
+func effectiveL4TargetPort(entryPort int, to store.Node) int {
+	if entryPort > 0 {
+		return entryPort
+	}
+	if strings.EqualFold(strings.TrimSpace(to.CoreType), core.CoreTypeHAProxy) {
+		if strings.TrimSpace(to.CoreConfigJSON) != "" {
+			var parsed struct {
+				DefaultListenPort int `json:"default_listen_port"`
+			}
+			if err := json.Unmarshal([]byte(to.CoreConfigJSON), &parsed); err == nil && parsed.DefaultListenPort > 0 {
+				return parsed.DefaultListenPort
+			}
+		}
+		return xray.DefaultPublicPort
+	}
+	if to.ExitSNIMux {
+		if to.DirectPort > 0 {
+			return to.DirectPort
+		}
+		return xray.DefaultDirectPort
+	}
+	return xray.DefaultPublicPort
 }
 
 func validateNodeHopTransit(from *store.Node, to store.Node, idx int, rawFamily string, prevIsGateway, requireEnabled bool) (string, error) {

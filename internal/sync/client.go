@@ -39,6 +39,15 @@ type TransitProbeClient interface {
 	ProbeTransit(ctx context.Context, req proto.ProbeTransitRequest) (*proto.ProbeTransitResponse, error)
 }
 
+// CoreAgentClient is an optional AgentClient extension satisfied by *proto.AgentClient
+// for multi-core config management, dry-run validation, and core restart.
+type CoreAgentClient interface {
+	GetCoreConfig(ctx context.Context) (*proto.GetCoreConfigResponse, error)
+	ApplyCoreConfig(ctx context.Context, req *proto.ApplyCoreConfigRequest) (*proto.ApplyCoreConfigResponse, error)
+	ValidateCoreConfig(ctx context.Context, req *proto.ValidateCoreConfigRequest) (*proto.ValidateCoreConfigResponse, error)
+	RestartCore(ctx context.Context, req *proto.RestartCoreRequest) (*proto.RestartCoreResponse, error)
+}
+
 // AgentClientFactory constructs or retrieves an AgentClient for a cluster node.
 type AgentClientFactory interface {
 	ClientForNode(node store.Node) (AgentClient, error)
@@ -47,6 +56,7 @@ type AgentClientFactory interface {
 var (
 	_ AgentClient        = (*proto.AgentClient)(nil)
 	_ TransitProbeClient = (*proto.AgentClient)(nil)
+	_ CoreAgentClient    = (*proto.AgentClient)(nil)
 	_ AgentClientFactory = (*MTLSClientFactory)(nil)
 )
 

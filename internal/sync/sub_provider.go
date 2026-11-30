@@ -4,9 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sort"
 	"strings"
 	"time"
 
+	"github.com/prorok210/waygate/internal/core"
 	"github.com/prorok210/waygate/internal/store"
 	"github.com/prorok210/waygate/internal/sub"
 	"github.com/prorok210/waygate/internal/xray"
@@ -32,6 +34,8 @@ type SubProviderConfig struct {
 	GeneralSettingsFunc func() GeneralSettings
 	PageConfigFunc      func() *sub.PageConfig
 	XrayOptions         xray.SubscriptionOptions
+	XrayOptionsFunc     func() xray.SubscriptionOptions
+	RenderOptionsFunc   func() *sub.RenderOptions
 	Clock               func() time.Time
 }
 
@@ -47,6 +51,8 @@ type SubProvider struct {
 	generalSettingsFunc func() GeneralSettings
 	pageConfigFunc      func() *sub.PageConfig
 	xrayOpts            xray.SubscriptionOptions
+	xrayOptionsFunc     func() xray.SubscriptionOptions
+	renderOptionsFunc   func() *sub.RenderOptions
 	now                 func() time.Time
 }
 
@@ -84,6 +90,8 @@ func NewSubProvider(cfg SubProviderConfig) (*SubProvider, error) {
 		generalSettingsFunc: cfg.GeneralSettingsFunc,
 		pageConfigFunc:      cfg.PageConfigFunc,
 		xrayOpts:            cfg.XrayOptions,
+		xrayOptionsFunc:     cfg.XrayOptionsFunc,
+		renderOptionsFunc:   cfg.RenderOptionsFunc,
 		now:                 clock,
 	}, nil
 }
@@ -175,6 +183,44 @@ func (p *SubProvider) resolvePageConfig() *sub.PageConfig {
 	return &cp
 }
 
+func (p *SubProvider) resolveXrayOptions() xray.SubscriptionOptions {
+	opts := p.xrayOpts
+	if p.xrayOptionsFunc != nil {
+		dyn := p.xrayOptionsFunc()
+		if dyn.Fingerprint != "" {
+			opts.Fingerprint = dyn.Fingerprint
+		}
+		if dyn.XHTTPPath != "" {
+			opts.XHTTPPath = dyn.XHTTPPath
+		}
+		if dyn.XHTTPMode != "" {
+			opts.XHTTPMode = dyn.XHTTPMode
+		}
+		if dyn.XPaddingBytes != "" {
+			opts.XPaddingBytes = dyn.XPaddingBytes
+		}
+		if dyn.SpiderX != "" {
+			opts.SpiderX = dyn.SpiderX
+		}
+	}
+	return opts
+}
+
+func (p *SubProvider) resolveRenderOptions() *sub.RenderOptions {
+	if p == nil || p.renderOptionsFunc == nil {
+		return nil
+	}
+	ro := p.renderOptionsFunc()
+	if ro == nil {
+		return nil
+	}
+	if ro.ClashTemplate == "" && ro.SingboxTemplate == "" && ro.XrayJSONTemplate == "" {
+		return nil
+	}
+	copied := *ro
+	return &copied
+}
+
 // GetProfileByToken loads the subscription + parent user for subToken from SQLite,
 // forces StatusDisabled fail-closed if the parent user is disabled, and (when active)
 // builds deterministic public VLESS endpoints from enabled non-blackhole chains.
@@ -213,6 +259,7 @@ func (p *SubProvider) GetProfileByToken(ctx context.Context, subToken string) (*
 		ExpireAt:            s.ExpireAt,
 		ProfileTitle:        gs.ProfileTitle,
 		PageConfig:          p.resolvePageConfig(),
+		RenderOptions:       p.resolveRenderOptions(),
 		UpdateIntervalHours: gs.ProfileUpdateHours,
 		SubscriptionURL:     buildSubscriptionURL(gs.SubBaseURL, gs.SubPrefix, s.SubToken),
 	}
@@ -266,28 +313,142 @@ func (p *SubProvider) buildProfileEndpoints(ctx context.Context, s *store.Subscr
 			Enabled:    true,
 		})
 	}
-	xrayEps := xray.BuildSubscriptionEndpointsFromChains(nodeConfigs, chainConfigs, bindings, p.xrayOpts)
+	xrayOpts := p.resolveXrayOptions()
+	xrayEps := xray.BuildSubscriptionEndpointsFromChains(nodeConfigs, chainConfigs, bindings, xrayOpts)
+
+	chainByID := make(map[int64]xray.ChainConfig, len(chainConfigs))
+	for _, cc := range chainConfigs {
+		chainByID[cc.ID] = cc
+	}
+	nodeCfgByID := make(map[int64]xray.NodeConfig, len(nodeConfigs))
+	for _, nc := range nodeConfigs {
+		nodeCfgByID[nc.ID] = nc
+	}
 
 	eps := make([]sub.Endpoint, 0, len(xrayEps))
 	for _, ep := range xrayEps {
-		eps = append(eps, sub.Endpoint{
-			Label:         ep.Label,
-			Host:          ep.Host,
-			Port:          ep.Port,
-			SNI:           ep.SNI,
-			PublicKey:     ep.PublicKey,
-			ShortID:       ep.ShortID,
-			Fingerprint:   ep.Fingerprint,
-			Transport:     ep.Transport,
-			Flow:          ep.Flow,
-			XHTTPPath:     ep.XHTTPPath,
-			XHTTPMode:     ep.XHTTPMode,
-			XPaddingBytes: ep.XPaddingBytes,
-			Family:        ep.Family,
-			ClientUUID:    ep.ClientUUID,
-		})
+		subEP := sub.Endpoint{
+			Protocol:       sub.ProtocolVLESS,
+			Label:          ep.Label,
+			Host:           ep.Host,
+			Port:           ep.Port,
+			SNI:            ep.SNI,
+			PublicKey:      ep.PublicKey,
+			ShortID:        ep.ShortID,
+			Fingerprint:    ep.Fingerprint,
+			SpiderX:        ep.SpiderX,
+			Transport:      ep.Transport,
+			Encryption:     "none",
+			Flow:           ep.Flow,
+			Security:       sub.SecurityReality,
+			XHTTPPath:      ep.XHTTPPath,
+			XHTTPMode:      ep.XHTTPMode,
+			XPaddingBytes:  ep.XPaddingBytes,
+			XMux:           mapXrayXMuxToSub(ep.XMux),
+			Family:         ep.Family,
+			ClientUUID:     ep.ClientUUID,
+			SourceCoreType: ep.SourceCoreType,
+			EntryCoreType:  ep.EntryCoreType,
+		}
+		enrichEndpointFromTerminatingCore(&subEP, chainByID[ep.ChainID], nodeCfgByID, xrayOpts)
+		eps = append(eps, subEP)
 	}
 	return eps, nil
+}
+
+func enrichEndpointFromTerminatingCore(
+	subEP *sub.Endpoint,
+	chain xray.ChainConfig,
+	nodeCfgByID map[int64]xray.NodeConfig,
+	opts xray.SubscriptionOptions,
+) {
+	if subEP == nil {
+		return
+	}
+	hops := make([]xray.ChainHopConfig, len(chain.Hops))
+	copy(hops, chain.Hops)
+	sort.Slice(hops, func(i, j int) bool {
+		return hops[i].HopOrder < hops[j].HopOrder
+	})
+
+	var termNode *xray.NodeConfig
+	for _, h := range hops {
+		if h.Kind == xray.ChainHopKindGateway || h.NodeID <= 0 {
+			continue
+		}
+		nc, ok := nodeCfgByID[h.NodeID]
+		if !ok {
+			continue
+		}
+		if normalizeNodeCoreType(nc.CoreType) != core.CoreTypeHAProxy {
+			copied := nc
+			termNode = &copied
+			break
+		}
+	}
+	if termNode == nil {
+		return
+	}
+
+	xCfg, err := core.XrayCoreConfigFromNode(*termNode)
+	if err != nil {
+		return
+	}
+	if subEP.SpiderX == "" {
+		subEP.SpiderX = firstNonEmpty(xCfg.SpiderX, opts.SpiderX)
+	}
+	switch strings.ToLower(strings.TrimSpace(subEP.Transport)) {
+	case xray.ClientTransportWS:
+		subEP.XHTTPPath = firstNonEmpty(xCfg.WSPath, xray.DefaultWSPath)
+		subEP.HTTPHost = xCfg.WSHost
+	case xray.ClientTransportGRPC:
+		subEP.XHTTPPath = firstNonEmpty(xCfg.GRPCServiceName, xray.DefaultGRPCServiceName)
+	case xray.ClientTransportHTTPUpgrade:
+		subEP.XHTTPPath = firstNonEmpty(xCfg.HTTPUpgradePath, xray.DefaultHTTPUpgradePath)
+		subEP.HTTPHost = xCfg.HTTPUpgradeHost
+	}
+	if sock := mapCoreSockoptToSub(xCfg); sock != nil {
+		subEP.Sockopt = sock
+	}
+}
+
+func mapXrayXMuxToSub(src *xray.XHTTPXMuxSettings) *sub.XHTTPXMux {
+	if src == nil {
+		return nil
+	}
+	return &sub.XHTTPXMux{
+		MaxConcurrency:   src.MaxConcurrency,
+		MaxConnections:   src.MaxConnections,
+		CMaxReuseTimes:   src.CMaxReuseTimes,
+		HMaxRequestTimes: src.HMaxRequestTimes,
+		HMaxReusableSecs: src.HMaxReusableSecs,
+		HKeepAlivePeriod: int(src.HKeepAlivePeriod),
+	}
+}
+
+func mapCoreSockoptToSub(xCfg core.XrayCoreConfig) *sub.ClientSockopt {
+	if xCfg.Sockopt == nil {
+		return nil
+	}
+	var out sub.ClientSockopt
+	hasField := false
+	if xCfg.Sockopt.TCPKeepAliveInterval != nil && *xCfg.Sockopt.TCPKeepAliveInterval > 0 {
+		out.TCPKeepAliveInterval = *xCfg.Sockopt.TCPKeepAliveInterval
+		hasField = true
+	}
+	if xCfg.Sockopt.TCPKeepAliveIdle != nil && *xCfg.Sockopt.TCPKeepAliveIdle > 0 {
+		out.TCPKeepAliveIdle = *xCfg.Sockopt.TCPKeepAliveIdle
+		hasField = true
+	}
+	if xCfg.Sockopt.TCPFastOpen != nil {
+		v := *xCfg.Sockopt.TCPFastOpen
+		out.TCPFastOpen = &v
+		hasField = true
+	}
+	if !hasField {
+		return nil
+	}
+	return &out
 }
 
 func buildSubChainConfigs(chains []store.Chain) []xray.ChainConfig {
@@ -334,6 +495,9 @@ func buildSubNodeConfigs(nodes []store.Node) []xray.NodeConfig {
 		nodeConfigs = append(nodeConfigs, xray.NodeConfig{
 			ID:               n.ID,
 			Name:             n.Name,
+			CoreType:         normalizeNodeCoreType(n.CoreType),
+			CoreConfigJSON:   n.CoreConfigJSON,
+			ConfigMode:       normalizeNodeConfigMode(n.ConfigMode),
 			PublicIPv4:       n.PublicIPv4,
 			PublicIPv6:       n.PublicIPv6,
 			PublicDomain:     n.PublicDomain,

@@ -9,21 +9,27 @@ import (
 	"net/url"
 	"strings"
 	"sync"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
 	"github.com/prorok210/waygate/internal/auth"
 	"github.com/prorok210/waygate/internal/config"
+	"github.com/prorok210/waygate/internal/core"
 	"github.com/prorok210/waygate/internal/crypto"
 	"github.com/prorok210/waygate/internal/store"
 	"github.com/prorok210/waygate/internal/sub"
 	clustersync "github.com/prorok210/waygate/internal/sync"
+	"github.com/prorok210/waygate/internal/xray"
 )
 
 const (
 	appSettingGeneralKey          = "general"
 	appSettingTelegramKey         = "telegram"
 	appSettingSubscriptionPageKey = "subscription_page"
+	appSettingCoreSettingsKey     = "core_settings"
+
+	maxClientTemplateBytes = 256 * 1024
 )
 
 var errSettingsValidation = errors.New("server: invalid settings")
@@ -58,6 +64,17 @@ type UpdateTelegramSettingsRequest struct {
 	ClearToken     bool    `json:"clear_token"`
 	AllowedChatIDs []int64 `json:"allowed_chat_ids"`
 	APIBaseURL     string  `json:"api_base_url"`
+}
+
+// UpdateCoreSettingsRequest updates global core transport defaults and default client subscription templates.
+type UpdateCoreSettingsRequest struct {
+	DefaultFingerprint *string `json:"default_fingerprint"`
+	XHTTPPath          *string `json:"xhttp_path"`
+	XHTTPMode          *string `json:"xhttp_mode"`
+	XPaddingBytes      *string `json:"x_padding_bytes"`
+	ClashTemplate      *string `json:"clash_template"`
+	SingboxTemplate    *string `json:"singbox_template"`
+	XrayJSONTemplate   *string `json:"xray_json_template"`
 }
 
 // RuntimeSettingsConfig configures RuntimeSettingsManager initialization and hot-reload hooks.
@@ -95,11 +112,12 @@ type RuntimeSettingsManager struct {
 	validateTelegramFn        func(TelegramRuntimeConfig) error
 	onTelegramReloadFn        func(context.Context, TelegramRuntimeConfig) error
 
-	updateMu sync.Mutex
-	mu       sync.RWMutex
-	general  clustersync.GeneralSettings
-	telegram TelegramRuntimeConfig
-	pageCfg  sub.PageConfig
+	updateMu     sync.Mutex
+	mu           sync.RWMutex
+	general      clustersync.GeneralSettings
+	telegram     TelegramRuntimeConfig
+	pageCfg      sub.PageConfig
+	coreSettings CoreSettingsDTO
 }
 
 // NewRuntimeSettingsManager initializes runtime settings from cfg defaults overlaid with
@@ -120,6 +138,7 @@ func NewRuntimeSettingsManager(cfg RuntimeSettingsConfig) (*RuntimeSettingsManag
 		onTelegramReloadFn:        cfg.OnTelegramReload,
 		general:                   general,
 		telegram:                  tg,
+		coreSettings:              defaultCoreSettings(),
 	}
 	if err := m.loadPersisted(context.Background()); err != nil {
 		return nil, err
@@ -164,7 +183,10 @@ func (m *RuntimeSettingsManager) loadPersisted(ctx context.Context) error {
 	if err := m.loadPersistedTelegram(ctx); err != nil {
 		return err
 	}
-	return m.loadPersistedPage(ctx)
+	if err := m.loadPersistedPage(ctx); err != nil {
+		return err
+	}
+	return m.loadPersistedCoreSettings(ctx)
 }
 
 func (m *RuntimeSettingsManager) loadPersistedGeneral(ctx context.Context) error {
@@ -775,4 +797,263 @@ func pageConfigToDTO(cfg sub.PageConfig, fallbackTemplateHTML string) Subscripti
 		CustomTemplateHTML:    cfg.CustomTemplateHTML,
 		UsingTemplateFile:     usingFile,
 	}
+}
+
+func defaultCoreSettings() CoreSettingsDTO {
+	return CoreSettingsDTO{
+		DefaultFingerprint: xray.DefaultFingerprint,
+		XHTTPPath:          xray.DefaultXHTTPPath,
+		XHTTPMode:          xray.DefaultXHTTPMode,
+		XPaddingBytes:      xray.DefaultXPaddingBytes,
+	}
+}
+
+func (m *RuntimeSettingsManager) loadPersistedCoreSettings(ctx context.Context) error {
+	row, err := m.store.GetAppSetting(ctx, appSettingCoreSettingsKey)
+	if err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			return nil
+		}
+		return fmt.Errorf("load core_settings app setting: %w", err)
+	}
+	var saved CoreSettingsDTO
+	if err := json.Unmarshal([]byte(row.ValueJSON), &saved); err != nil {
+		return fmt.Errorf("decode core_settings app setting: %w", err)
+	}
+	norm, err := validateAndNormalizeCoreSettings(saved)
+	if err != nil {
+		return fmt.Errorf("invalid persisted core_settings: %w", err)
+	}
+	m.coreSettings = norm
+	return nil
+}
+
+// GetCoreSettings returns the active global core defaults and default client subscription templates.
+func (m *RuntimeSettingsManager) GetCoreSettings(_ context.Context) (CoreSettingsDTO, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return m.coreSettings, nil
+}
+
+// UpdateCoreSettings validates, persists, and live-updates global core defaults and client templates.
+func (m *RuntimeSettingsManager) UpdateCoreSettings(ctx context.Context, req UpdateCoreSettingsRequest) (CoreSettingsDTO, error) {
+	m.updateMu.Lock()
+	defer m.updateMu.Unlock()
+
+	m.mu.RLock()
+	candidate := m.coreSettings
+	m.mu.RUnlock()
+
+	if req.DefaultFingerprint != nil {
+		candidate.DefaultFingerprint = *req.DefaultFingerprint
+	}
+	if req.XHTTPPath != nil {
+		candidate.XHTTPPath = *req.XHTTPPath
+	}
+	if req.XHTTPMode != nil {
+		candidate.XHTTPMode = *req.XHTTPMode
+	}
+	if req.XPaddingBytes != nil {
+		candidate.XPaddingBytes = *req.XPaddingBytes
+	}
+	if req.ClashTemplate != nil {
+		candidate.ClashTemplate = *req.ClashTemplate
+	}
+	if req.SingboxTemplate != nil {
+		candidate.SingboxTemplate = *req.SingboxTemplate
+	}
+	if req.XrayJSONTemplate != nil {
+		candidate.XrayJSONTemplate = *req.XrayJSONTemplate
+	}
+
+	norm, err := validateAndNormalizeCoreSettings(candidate)
+	if err != nil {
+		return CoreSettingsDTO{}, err
+	}
+
+	rawJSON, err := json.Marshal(norm)
+	if err != nil {
+		return CoreSettingsDTO{}, fmt.Errorf("encode core_settings: %w", err)
+	}
+	if err := m.store.UpsertAppSetting(ctx, &store.AppSetting{
+		Key:       appSettingCoreSettingsKey,
+		ValueJSON: string(rawJSON),
+	}); err != nil {
+		return CoreSettingsDTO{}, fmt.Errorf("persist core_settings: %w", err)
+	}
+
+	m.mu.Lock()
+	m.coreSettings = norm
+	m.mu.Unlock()
+	return norm, nil
+}
+
+// CurrentCoreDefaults returns dynamic global core transport defaults for ClusterSyncer.
+func (m *RuntimeSettingsManager) CurrentCoreDefaults() clustersync.CoreDefaults {
+	if m == nil {
+		return clustersync.CoreDefaults{
+			Fingerprint:   xray.DefaultFingerprint,
+			XHTTPPath:     xray.DefaultXHTTPPath,
+			XHTTPMode:     xray.DefaultXHTTPMode,
+			XPaddingBytes: xray.DefaultXPaddingBytes,
+		}
+	}
+	m.mu.RLock()
+	cs := m.coreSettings
+	m.mu.RUnlock()
+	return clustersync.CoreDefaults{
+		Fingerprint:   cs.DefaultFingerprint,
+		XHTTPPath:     cs.XHTTPPath,
+		XHTTPMode:     cs.XHTTPMode,
+		XPaddingBytes: cs.XPaddingBytes,
+	}
+}
+
+// CurrentXraySubscriptionOptions returns dynamic subscription defaults for SubProvider.
+func (m *RuntimeSettingsManager) CurrentXraySubscriptionOptions() xray.SubscriptionOptions {
+	d := m.CurrentCoreDefaults()
+	return xray.SubscriptionOptions{
+		Fingerprint:   d.Fingerprint,
+		XHTTPPath:     d.XHTTPPath,
+		XHTTPMode:     d.XHTTPMode,
+		XPaddingBytes: d.XPaddingBytes,
+	}
+}
+
+// CurrentRenderOptions returns dynamic client subscription templates for SubProvider.
+func (m *RuntimeSettingsManager) CurrentRenderOptions() *sub.RenderOptions {
+	if m == nil {
+		return nil
+	}
+	m.mu.RLock()
+	cs := m.coreSettings
+	m.mu.RUnlock()
+	if cs.ClashTemplate == "" && cs.SingboxTemplate == "" && cs.XrayJSONTemplate == "" {
+		return nil
+	}
+	return &sub.RenderOptions{
+		ClashTemplate:    cs.ClashTemplate,
+		SingboxTemplate:  cs.SingboxTemplate,
+		XrayJSONTemplate: cs.XrayJSONTemplate,
+	}
+}
+
+func validateAndNormalizeCoreSettings(in CoreSettingsDTO) (CoreSettingsDTO, error) {
+	out := CoreSettingsDTO{
+		DefaultFingerprint: strings.TrimSpace(in.DefaultFingerprint),
+		XHTTPPath:          strings.TrimSpace(in.XHTTPPath),
+		XHTTPMode:          strings.TrimSpace(in.XHTTPMode),
+		XPaddingBytes:      strings.TrimSpace(in.XPaddingBytes),
+		ClashTemplate:      in.ClashTemplate,
+		SingboxTemplate:    in.SingboxTemplate,
+		XrayJSONTemplate:   in.XrayJSONTemplate,
+	}
+	if out.DefaultFingerprint == "" {
+		out.DefaultFingerprint = xray.DefaultFingerprint
+	}
+	fp, err := xray.NormalizeFingerprint(out.DefaultFingerprint)
+	if err != nil {
+		return CoreSettingsDTO{}, fmt.Errorf("%w: invalid default_fingerprint: %w", errSettingsValidation, err)
+	}
+	out.DefaultFingerprint = fp
+
+	if out.XHTTPPath == "" {
+		out.XHTTPPath = xray.DefaultXHTTPPath
+	}
+	if !strings.HasPrefix(out.XHTTPPath, "/") || strings.ContainsAny(out.XHTTPPath, " \t\r\n") {
+		return CoreSettingsDTO{}, fmt.Errorf("%w: xhttp_path must start with '/' and contain no whitespace", errSettingsValidation)
+	}
+	if out.XHTTPMode == "" {
+		out.XHTTPMode = xray.DefaultXHTTPMode
+	}
+	switch out.XHTTPMode {
+	case "auto", "packet-up", "stream-up", "stream-one", "multi":
+	default:
+		return CoreSettingsDTO{}, fmt.Errorf("%w: unsupported xhttp_mode %q", errSettingsValidation, out.XHTTPMode)
+	}
+	if out.XPaddingBytes == "" {
+		out.XPaddingBytes = xray.DefaultXPaddingBytes
+	}
+
+	probeCfg := core.XrayCoreConfig{
+		ClientFingerprint: out.DefaultFingerprint,
+		XHTTPPath:         out.XHTTPPath,
+		XHTTPMode:         out.XHTTPMode,
+		XPaddingBytes:     out.XPaddingBytes,
+	}
+	probeJSON, err := json.Marshal(probeCfg)
+	if err != nil {
+		return CoreSettingsDTO{}, fmt.Errorf("%w: encode core defaults: %w", errSettingsValidation, err)
+	}
+	if _, err := core.NewXrayDriver().NormalizeCoreConfig(string(probeJSON)); err != nil {
+		return CoreSettingsDTO{}, fmt.Errorf("%w: %w", errSettingsValidation, err)
+	}
+
+	if err := validateClientTemplateField("clash_template", out.ClashTemplate); err != nil {
+		return CoreSettingsDTO{}, err
+	}
+	if err := validateClientTemplateField("singbox_template", out.SingboxTemplate); err != nil {
+		return CoreSettingsDTO{}, err
+	}
+	if err := validateClientTemplateField("xray_json_template", out.XrayJSONTemplate); err != nil {
+		return CoreSettingsDTO{}, err
+	}
+	return out, nil
+}
+
+func validateClientTemplateField(kind, tmpl string) error {
+	if strings.TrimSpace(tmpl) == "" {
+		return nil
+	}
+	if len(tmpl) > maxClientTemplateBytes {
+		return fmt.Errorf("%w: %s exceeds maximum size (%d bytes)", errSettingsValidation, kind, maxClientTemplateBytes)
+	}
+	if strings.ContainsRune(tmpl, 0) {
+		return fmt.Errorf("%w: %s contains invalid null byte", errSettingsValidation, kind)
+	}
+
+	dummy := &sub.Profile{
+		Username:     "template-validator",
+		VLESSUUID:    "11111111-1111-4111-8111-111111111111",
+		Status:       sub.StatusActive,
+		ProfileTitle: "Waygate",
+		Endpoints: []sub.Endpoint{
+			{
+				Protocol:      sub.ProtocolVLESS,
+				Label:         "node-1",
+				Host:          "198.51.100.1",
+				Port:          443,
+				Family:        "ipv4",
+				ClientUUID:    "11111111-1111-4111-8111-111111111111",
+				Encryption:    "none",
+				Security:      sub.SecurityReality,
+				SNI:           "example.com",
+				Fingerprint:   xray.DefaultFingerprint,
+				PublicKey:     "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+				ShortID:       "01234567",
+				SpiderX:       "/",
+				Transport:     sub.TransportXHTTP,
+				XHTTPPath:     xray.DefaultXHTTPPath,
+				XHTTPMode:     xray.DefaultXHTTPMode,
+				XPaddingBytes: xray.DefaultXPaddingBytes,
+			},
+		},
+	}
+
+	now := time.Now().UTC()
+	switch kind {
+	case "clash_template":
+		if _, err := sub.RenderClashWithOptions(dummy, now, sub.RenderOptions{ClashTemplate: tmpl}); err != nil {
+			return fmt.Errorf("%w: invalid clash_template: %w", errSettingsValidation, err)
+		}
+	case "singbox_template":
+		if _, err := sub.RenderSingBoxWithOptions(dummy, now, sub.RenderOptions{SingboxTemplate: tmpl}); err != nil {
+			return fmt.Errorf("%w: invalid singbox_template: %w", errSettingsValidation, err)
+		}
+	case "xray_json_template":
+		if _, err := sub.RenderXrayJSONWithOptions(dummy, now, sub.RenderOptions{XrayJSONTemplate: tmpl}); err != nil {
+			return fmt.Errorf("%w: invalid xray_json_template: %w", errSettingsValidation, err)
+		}
+	}
+	return nil
 }

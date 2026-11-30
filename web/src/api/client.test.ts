@@ -1183,4 +1183,95 @@ describe("WaygateApiClient", () => {
     await client.updateNode(3, { direct_port: 443 });
     expect(fallbackWarnings).toEqual(["node config sync failed"]);
   });
+
+  it("calls multi-core endpoints (/cores, /nodes/{id}/config*, /settings)", async () => {
+    const { fetchImpl, calls } = createMockFetch((call) => {
+      if (call.url === "/api/v1/cores" && call.method === "GET") {
+        return {
+          status: 200,
+          body: { items: [{ type: "xray", display_name: "Xray (VLESS)" }] }
+        };
+      }
+      if (call.url === "/api/v1/nodes/5/config?reveal_secrets=true" && call.method === "GET") {
+        return {
+          status: 200,
+          body: {
+            node_id: 5,
+            core_type: "xray",
+            config_mode: "managed",
+            secrets_masked: false
+          }
+        };
+      }
+      if (call.url === "/api/v1/nodes/5/config" && call.method === "PUT") {
+        return {
+          status: 200,
+          body: { core_type: "xray", config_mode: "template", applied: true }
+        };
+      }
+      if (call.url === "/api/v1/nodes/5/config/preview" && call.method === "POST") {
+        return {
+          status: 200,
+          body: { node_id: 5, core_type: "xray", config_mode: "managed", secrets_masked: true }
+        };
+      }
+      if (call.url === "/api/v1/nodes/5/config/validate" && call.method === "POST") {
+        return {
+          status: 200,
+          body: { valid: true, core_type: "xray", config_mode: "managed", agent_checked: true }
+        };
+      }
+      if (call.url === "/api/v1/nodes/5/config/reset" && call.method === "POST") {
+        return {
+          status: 200,
+          body: { core_type: "xray", config_mode: "managed", applied: true }
+        };
+      }
+      if (call.url === "/api/v1/settings" && call.method === "GET") {
+        return {
+          status: 200,
+          body: {
+            default_fingerprint: "firefox",
+            xhttp_path: "/xhttp",
+            xhttp_mode: "stream-one",
+            x_padding_bytes: "100-1000",
+            clash_template: "",
+            singbox_template: "",
+            xray_json_template: ""
+          }
+        };
+      }
+      if (call.url === "/api/v1/settings" && call.method === "PUT") {
+        return { status: 200, body: { default_fingerprint: "chrome" } };
+      }
+      return { status: 404, body: { error: "not found" } };
+    });
+
+    const client = new WaygateApiClient({ fetchImpl });
+    client.setCsrfToken("csrf-core");
+    const cores = await client.listCores();
+    expect(cores.items).toHaveLength(1);
+
+    const snap = await client.getNodeConfig(5, { reveal_secrets: true });
+    expect(snap.secrets_masked).toBe(false);
+
+    const preview = await client.previewNodeConfig(5, { config_mode: "managed" });
+    expect(preview.node_id).toBe(5);
+
+    const validation = await client.validateNodeConfig(5, { dry_run_agent: true });
+    expect(validation.agent_checked).toBe(true);
+
+    const updated = await client.updateNodeConfig(5, { config_mode: "template", apply: true });
+    expect(updated.applied).toBe(true);
+
+    const reset = await client.resetNodeConfig(5, { apply: true });
+    expect(reset.config_mode).toBe("managed");
+
+    const settings = await client.getCoreSettings();
+    expect(settings.default_fingerprint).toBe("firefox");
+
+    const updatedSettings = await client.updateCoreSettings({ default_fingerprint: "chrome" });
+    expect(updatedSettings.default_fingerprint).toBe("chrome");
+    expect(calls.length).toBe(8);
+  });
 });

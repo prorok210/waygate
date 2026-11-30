@@ -424,8 +424,14 @@ func (a *App) initSyncAndUpstreams(o *appOptions, resolveIPs func(context.Contex
 		DefaultProbeURL: a.cfg.ProbeURL,
 		AgentTimeout:    a.cfg.AgentTimeout(),
 		Clock:           a.clock,
-		ResolveIPs:      resolveIPs,
-		OnNodeStatus:    a.handleSyncerNodeStatus,
+		CoreDefaultsFunc: func() clustersync.CoreDefaults {
+			if a.settingsMgr == nil {
+				return clustersync.CoreDefaults{}
+			}
+			return a.settingsMgr.CurrentCoreDefaults()
+		},
+		ResolveIPs:   resolveIPs,
+		OnNodeStatus: a.handleSyncerNodeStatus,
 	})
 	if err != nil {
 		return fmt.Errorf("waygated: init cluster syncer: %w", err)
@@ -739,6 +745,8 @@ func (a *App) initSubHTTPServer(o *appOptions, subPrefix string) (*http.Server, 
 		ProfileUpdateHours:  a.cfg.ProfileUpdateHours,
 		GeneralSettingsFunc: a.settingsMgr.CurrentGeneralSettings,
 		PageConfigFunc:      a.settingsMgr.CurrentPageConfig,
+		XrayOptionsFunc:     a.settingsMgr.CurrentXraySubscriptionOptions,
+		RenderOptionsFunc:   a.settingsMgr.CurrentRenderOptions,
 		Clock:               a.clock,
 	})
 	if err != nil {

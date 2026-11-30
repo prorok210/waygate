@@ -31,6 +31,12 @@ import type {
   ChangePasswordInput,
   ChangePasswordResponse,
   ClientTransport,
+  CoreCapabilities,
+  CoreFieldMetadataDTO,
+  CoreFieldOptionDTO,
+  CoreSettingsDTO,
+  CoreSettingsInput,
+  CoreSpecDTO,
   CreateAlertMuteRequest,
   ErrorEnvelope,
   GatewayCreateInput,
@@ -57,6 +63,15 @@ import type {
   MetricsSummaryDTO,
   MetricsTimeseriesDTO,
   NodeBoundProviderDTO,
+  NodeConfigMode,
+  NodeConfigPreviewDTO,
+  NodeConfigPreviewInput,
+  NodeConfigResetInput,
+  NodeConfigSnapshotDTO,
+  NodeConfigUpdateInput,
+  NodeConfigUpdateResponse,
+  NodeConfigValidateInput,
+  NodeConfigValidationDTO,
   NodeCreateInput,
   NodeDTO,
   NodeDetailDTO,
@@ -438,7 +453,60 @@ type ParityChecks = [
     Schemas["ChainHopProbeResultDTO"],
     "ChainHopProbeResultDTO"
   >,
-  AssertParity<ChainProbeResultDTO, Schemas["ChainProbeResultDTO"], "ChainProbeResultDTO">
+  AssertParity<ChainProbeResultDTO, Schemas["ChainProbeResultDTO"], "ChainProbeResultDTO">,
+  AssertParity<ClientTransport, Schemas["ClientTransport"], "ClientTransport">,
+  AssertParity<NodeConfigMode, Schemas["NodeConfigMode"], "NodeConfigMode">,
+  AssertParity<CoreCapabilities, Schemas["CoreCapabilities"], "CoreCapabilities">,
+  AssertParity<CoreFieldOptionDTO, Schemas["CoreFieldOptionDTO"], "CoreFieldOptionDTO">,
+  AssertParity<CoreFieldMetadataDTO, Schemas["CoreFieldMetadataDTO"], "CoreFieldMetadataDTO">,
+  AssertParity<CoreSpecDTO, Schemas["CoreSpecDTO"], "CoreSpecDTO">,
+  AssertParity<
+    ListEnvelope<CoreSpecDTO>,
+    Schemas["CoreSpecListResponse"],
+    "CoreSpecListResponse"
+  >,
+  AssertParity<
+    NodeConfigSnapshotDTO,
+    Schemas["NodeConfigSnapshotDTO"],
+    "NodeConfigSnapshotDTO"
+  >,
+  AssertParity<
+    NodeConfigPreviewInput,
+    Schemas["NodeConfigPreviewRequest"],
+    "NodeConfigPreviewRequest"
+  >,
+  AssertParity<NodeConfigPreviewDTO, Schemas["NodeConfigPreviewDTO"], "NodeConfigPreviewDTO">,
+  AssertParity<
+    NodeConfigValidateInput,
+    Schemas["NodeConfigValidateRequest"],
+    "NodeConfigValidateRequest"
+  >,
+  AssertParity<
+    NodeConfigValidationDTO,
+    Schemas["NodeConfigValidationDTO"],
+    "NodeConfigValidationDTO"
+  >,
+  AssertParity<
+    NodeConfigUpdateInput,
+    Schemas["NodeConfigUpdateRequest"],
+    "NodeConfigUpdateRequest"
+  >,
+  AssertParity<
+    NodeConfigResetInput,
+    Schemas["NodeConfigResetRequest"],
+    "NodeConfigResetRequest"
+  >,
+  AssertParity<
+    NodeConfigUpdateResponse,
+    Schemas["NodeConfigUpdateResponse"],
+    "NodeConfigUpdateResponse"
+  >,
+  AssertParity<CoreSettingsDTO, Schemas["CoreSettingsDTO"], "CoreSettingsDTO">,
+  AssertParity<
+    CoreSettingsInput,
+    Schemas["UpdateCoreSettingsRequest"],
+    "UpdateCoreSettingsRequest"
+  >
 ];
 
 const ALL_PARITY_CHECKS_VERIFIED: AssertAllTrue<ParityChecks> = true;

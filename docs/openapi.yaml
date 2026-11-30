@@ -34,8 +34,10 @@ tags:
     description: Control-plane liveness and build metadata.
   - name: Auth
     description: Admin authentication, TOTP 2FA, session management, and password rotation.
+  - name: Cores
+    description: Registered proxy/relay core drivers, capabilities, and configuration field schemas.
   - name: Nodes
-    description: Cluster node inventory, REALITY keygen, sync, and Xray restart.
+    description: Cluster node inventory, REALITY keygen, sync, and core configuration lifecycle.
   - name: Users
     description: VPN user accounts (owners) and per-user subscription summaries.
   - name: Subscriptions
@@ -459,6 +461,25 @@ paths:
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
 
+  /api/v1/cores:
+    get:
+      tags: [Cores]
+      operationId: listCores
+      summary: List registered proxy and relay core drivers
+      security:
+        - sessionCookie: []
+      responses:
+        "200":
+          description: Registered core drivers with capabilities, default configs, and field metadata.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CoreSpecListResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
   /api/v1/nodes:
     get:
       tags: [Nodes]
@@ -679,6 +700,194 @@ paths:
           $ref: "#/components/responses/NotFound"
         "500":
           $ref: "#/components/responses/InternalError"
+
+  /api/v1/nodes/{id}/config:
+    get:
+      tags: [Nodes]
+      operationId: getNodeConfig
+      summary: Inspect node core config, rendered wire config, and deployed agent config
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/NodeId"
+        - name: reveal_secrets
+          in: query
+          required: false
+          description: Return unredacted private keys, short IDs, and templates (always records a `node.config.reveal_secrets` audit event).
+          schema:
+            type: boolean
+            default: false
+      responses:
+        "200":
+          description: Inspected node configuration snapshot.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NodeConfigSnapshotDTO"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+    put:
+      tags: [Nodes]
+      operationId: updateNodeConfig
+      summary: Update node core type, config mode, core config, or template/raw payload
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      parameters:
+        - $ref: "#/components/parameters/NodeId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NodeConfigUpdateRequest"
+      responses:
+        "200":
+          description: Updated node config state and optional live apply status.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NodeConfigUpdateResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /api/v1/nodes/{id}/config/preview:
+    post:
+      tags: [Nodes]
+      operationId: previewNodeConfig
+      summary: Preview candidate core wire config without persisting changes
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      parameters:
+        - $ref: "#/components/parameters/NodeId"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NodeConfigPreviewRequest"
+      responses:
+        "200":
+          description: Preview of rendered wire config and hashes.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NodeConfigPreviewDTO"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /api/v1/nodes/{id}/config/validate:
+    post:
+      tags: [Nodes]
+      operationId: validateNodeConfig
+      summary: Validate candidate node config locally and optionally dry-run on the node agent
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      parameters:
+        - $ref: "#/components/parameters/NodeId"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NodeConfigValidateRequest"
+      responses:
+        "200":
+          description: Validation result including optional agent dry-run status.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NodeConfigValidationDTO"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /api/v1/nodes/{id}/config/reset:
+    post:
+      tags: [Nodes]
+      operationId: resetNodeConfig
+      summary: Reset node config_mode to managed and clear stored template/raw overrides
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      parameters:
+        - $ref: "#/components/parameters/NodeId"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NodeConfigResetRequest"
+      responses:
+        "200":
+          description: Reset node configuration state.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NodeConfigUpdateResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
 
   /api/v1/nodes/{id}/rotate-ip:
     post:
@@ -2626,6 +2835,59 @@ paths:
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
 
+  /api/v1/settings:
+    get:
+      tags: [Settings]
+      operationId: getCoreSettings
+      summary: Get global core transport defaults and default client subscription templates
+      security:
+        - sessionCookie: []
+      responses:
+        "200":
+          description: Active global core defaults and client templates.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CoreSettingsDTO"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+    put:
+      tags: [Settings]
+      operationId: updateCoreSettings
+      summary: Update global core transport defaults and default client subscription templates
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateCoreSettingsRequest"
+      responses:
+        "200":
+          description: Updated global core defaults and client templates.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CoreSettingsDTO"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
   /api/v1/settings/general:
     get:
       tags: [Settings]
@@ -3268,7 +3530,11 @@ components:
 
     ClientTransport:
       type: string
-      enum: ["xhttp", "vision"]
+      enum: ["xhttp", "vision", "ws", "grpc", "httpupgrade"]
+
+    NodeConfigMode:
+      type: string
+      enum: ["managed", "template", "raw"]
 
     TransitTransport:
       type: string
@@ -3700,6 +3966,17 @@ components:
           type: string
           description: Canonical literal loopback or RFC 1918 / ULA `ip:port` without scheme.
           example: 10.250.0.1:9223
+        core_type:
+          type: string
+          description: Registered proxy/relay core driver identifier (`xray`, `haproxy`).
+          example: xray
+        core_config:
+          type: object
+          additionalProperties: true
+          description: Structured per-core configuration object synchronized bidirectionally with legacy Xray fields on `xray` nodes.
+          example: {}
+        config_mode:
+          $ref: "#/components/schemas/NodeConfigMode"
         public_ipv4:
           type: string
           description: Public IPv4 address or empty string when unset.
@@ -3800,6 +4077,9 @@ components:
         last_xray_version:
           type: string
           example: "25.1.1"
+        last_core_version:
+          type: string
+          example: "25.1.1"
         last_config_hash:
           type: string
           example: ""
@@ -3838,6 +4118,18 @@ components:
           type: string
           description: Canonical literal loopback (`127.0.0.0/8`, `::1`) or RFC 1918 / ULA (`fc00::/7`) `ip:port`.
           example: 10.250.0.1:9223
+        core_type:
+          type: string
+          description: Core driver type (`xray` default, or `haproxy`).
+          example: xray
+        core_config:
+          type: object
+          additionalProperties: true
+          nullable: true
+          description: Optional per-core configuration object (`XrayCoreConfig` or `HAProxyCoreConfig`).
+          example: {}
+        config_mode:
+          $ref: "#/components/schemas/NodeConfigMode"
         public_ipv4:
           type: string
           example: 198.51.100.10
@@ -3950,6 +4242,16 @@ components:
           maxLength: 128
         agent_addr:
           type: string
+        core_type:
+          type: string
+          description: Optional new core driver type (`xray`, `haproxy`). Fails with `409` if switching breaks enabled chains.
+        core_config:
+          type: object
+          additionalProperties: true
+          nullable: true
+          description: Optional per-core configuration overrides.
+        config_mode:
+          $ref: "#/components/schemas/NodeConfigMode"
         public_ipv4:
           type: string
         public_ipv6:
@@ -6579,4 +6881,339 @@ components:
         gateway_probe:
           $ref: "#/components/schemas/ProbeResultDTO"
         error:
+          type: string
+
+    CoreCapabilities:
+      type: object
+      required:
+        - supports_client_termination
+        - supports_l4_passthrough
+        - supports_live_user_sync
+        - supports_traffic_stats
+        - supports_graceful_reload
+        - supports_raw_template
+      properties:
+        supports_client_termination:
+          type: boolean
+        supports_l4_passthrough:
+          type: boolean
+        supports_live_user_sync:
+          type: boolean
+        supports_traffic_stats:
+          type: boolean
+        supports_graceful_reload:
+          type: boolean
+        supports_raw_template:
+          type: boolean
+
+    CoreFieldOptionDTO:
+      type: object
+      required: [value, label]
+      properties:
+        value:
+          type: string
+        label:
+          type: string
+
+    CoreFieldMetadataDTO:
+      type: object
+      required: [name, label, type]
+      properties:
+        name:
+          type: string
+        label:
+          type: string
+        type:
+          type: string
+          enum: ["string", "integer", "boolean", "string_array", "object"]
+        default: {}
+        description:
+          type: string
+        options:
+          type: array
+          items:
+            $ref: "#/components/schemas/CoreFieldOptionDTO"
+
+    CoreSpecDTO:
+      type: object
+      required:
+        - type
+        - display_name
+        - config_format
+        - template_format
+        - capabilities
+        - default_config
+        - fields
+      properties:
+        type:
+          type: string
+          example: xray
+        display_name:
+          type: string
+          example: Xray (VLESS)
+        config_format:
+          type: string
+          example: json
+        template_format:
+          type: string
+          example: json
+        capabilities:
+          $ref: "#/components/schemas/CoreCapabilities"
+        default_config:
+          type: object
+          additionalProperties: true
+        fields:
+          type: array
+          items:
+            $ref: "#/components/schemas/CoreFieldMetadataDTO"
+
+    CoreSpecListResponse:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/CoreSpecDTO"
+
+    NodeConfigSnapshotDTO:
+      type: object
+      required:
+        - node_id
+        - core_type
+        - config_mode
+        - core_config
+        - config_template
+        - rendered_config
+        - deployed_config
+        - rendered_hash
+        - deployed_hash
+        - in_sync
+        - secrets_masked
+      properties:
+        node_id:
+          type: integer
+          format: int64
+        core_type:
+          type: string
+        config_mode:
+          $ref: "#/components/schemas/NodeConfigMode"
+        core_config:
+          type: object
+          additionalProperties: true
+        config_template:
+          type: string
+        rendered_config:
+          type: string
+        deployed_config:
+          type: string
+        deployed_fetch_error:
+          type: string
+        rendered_hash:
+          type: string
+        deployed_hash:
+          type: string
+        in_sync:
+          type: boolean
+        secrets_masked:
+          type: boolean
+
+    NodeConfigPreviewRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        core_type:
+          type: string
+        core_config:
+          type: object
+          additionalProperties: true
+          nullable: true
+        config_mode:
+          $ref: "#/components/schemas/NodeConfigMode"
+        config_template:
+          type: string
+        reveal_secrets:
+          type: boolean
+
+    NodeConfigPreviewDTO:
+      type: object
+      required:
+        - node_id
+        - core_type
+        - config_mode
+        - core_config
+        - rendered_config
+        - rendered_hash
+        - structural_hash
+        - config_format
+        - secrets_masked
+      properties:
+        node_id:
+          type: integer
+          format: int64
+        core_type:
+          type: string
+        config_mode:
+          $ref: "#/components/schemas/NodeConfigMode"
+        core_config:
+          type: object
+          additionalProperties: true
+        rendered_config:
+          type: string
+        rendered_hash:
+          type: string
+        structural_hash:
+          type: string
+        config_format:
+          type: string
+        secrets_masked:
+          type: boolean
+
+    NodeConfigValidateRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        core_type:
+          type: string
+        core_config:
+          type: object
+          additionalProperties: true
+          nullable: true
+        config_mode:
+          $ref: "#/components/schemas/NodeConfigMode"
+        config_template:
+          type: string
+        dry_run_agent:
+          type: boolean
+
+    NodeConfigValidationDTO:
+      type: object
+      required: [valid, core_type, config_mode, agent_checked]
+      properties:
+        valid:
+          type: boolean
+        core_type:
+          type: string
+        config_mode:
+          $ref: "#/components/schemas/NodeConfigMode"
+        errors:
+          type: array
+          items:
+            type: string
+        warnings:
+          type: array
+          items:
+            type: string
+        rendered_hash:
+          type: string
+        agent_checked:
+          type: boolean
+        agent_valid:
+          type: boolean
+          nullable: true
+        agent_error:
+          type: string
+
+    NodeConfigUpdateRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        core_type:
+          type: string
+        core_config:
+          type: object
+          additionalProperties: true
+          nullable: true
+        config_mode:
+          $ref: "#/components/schemas/NodeConfigMode"
+        config_template:
+          type: string
+        apply:
+          type: boolean
+
+    NodeConfigResetRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        apply:
+          type: boolean
+
+    NodeConfigUpdateResponse:
+      type: object
+      required:
+        - core_type
+        - config_mode
+        - core_config
+        - rendered_hash
+        - applied
+        - node
+      properties:
+        core_type:
+          type: string
+        config_mode:
+          $ref: "#/components/schemas/NodeConfigMode"
+        core_config:
+          type: object
+          additionalProperties: true
+        rendered_hash:
+          type: string
+        applied:
+          type: boolean
+        applied_hash:
+          type: string
+        apply_error:
+          type: string
+        node:
+          $ref: "#/components/schemas/NodeDTO"
+
+    CoreSettingsDTO:
+      type: object
+      required:
+        - default_fingerprint
+        - xhttp_path
+        - xhttp_mode
+        - x_padding_bytes
+        - clash_template
+        - singbox_template
+        - xray_json_template
+      properties:
+        default_fingerprint:
+          type: string
+          example: firefox
+        xhttp_path:
+          type: string
+          example: /xhttp
+        xhttp_mode:
+          type: string
+          example: stream-one
+        x_padding_bytes:
+          type: string
+          example: 100-1000
+        clash_template:
+          type: string
+          example: ""
+        singbox_template:
+          type: string
+          example: ""
+        xray_json_template:
+          type: string
+          example: ""
+
+    UpdateCoreSettingsRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        default_fingerprint:
+          type: string
+        xhttp_path:
+          type: string
+        xhttp_mode:
+          type: string
+        x_padding_bytes:
+          type: string
+        clash_template:
+          type: string
+        singbox_template:
+          type: string
+        xray_json_template:
           type: string

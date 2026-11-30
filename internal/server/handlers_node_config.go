@@ -1,0 +1,575 @@
+package server
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"strconv"
+	"strings"
+
+	"github.com/prorok210/waygate/internal/core"
+	"github.com/prorok210/waygate/internal/store"
+	clustersync "github.com/prorok210/waygate/internal/sync"
+	"github.com/prorok210/waygate/internal/xray"
+)
+
+const maxNodeConfigBodyBytes = 1 << 20
+
+type listCoresResponse struct {
+	Items []CoreSpecDTO `json:"items"`
+}
+
+type nodeConfigPreviewRequest struct {
+	CoreType       *string          `json:"core_type"`
+	CoreConfig     *json.RawMessage `json:"core_config"`
+	ConfigMode     *string          `json:"config_mode"`
+	ConfigTemplate *string          `json:"config_template"`
+	RevealSecrets  bool             `json:"reveal_secrets"`
+}
+
+type nodeConfigValidateRequest struct {
+	CoreType       *string          `json:"core_type"`
+	CoreConfig     *json.RawMessage `json:"core_config"`
+	ConfigMode     *string          `json:"config_mode"`
+	ConfigTemplate *string          `json:"config_template"`
+	DryRunAgent    bool             `json:"dry_run_agent"`
+}
+
+type nodeConfigUpdateRequest struct {
+	CoreType       *string          `json:"core_type"`
+	CoreConfig     *json.RawMessage `json:"core_config"`
+	ConfigMode     *string          `json:"config_mode"`
+	ConfigTemplate *string          `json:"config_template"`
+	Apply          bool             `json:"apply"`
+}
+
+type nodeConfigResetRequest struct {
+	Apply bool `json:"apply"`
+}
+
+type nodeConfigUpdateResponse struct {
+	CoreType     string          `json:"core_type"`
+	ConfigMode   string          `json:"config_mode"`
+	CoreConfig   json.RawMessage `json:"core_config"`
+	RenderedHash string          `json:"rendered_hash"`
+	Applied      bool            `json:"applied"`
+	AppliedHash  string          `json:"applied_hash,omitempty"`
+	ApplyError   string          `json:"apply_error,omitempty"`
+	Node         NodeDTO         `json:"node"`
+}
+
+func (s *Server) routeCores(w http.ResponseWriter, r *http.Request) {
+	if _, ok := s.requireAuth(w, r); !ok {
+		return
+	}
+	if r.Method != http.MethodGet {
+		writeMethodNotAllowed(w, http.MethodGet)
+		return
+	}
+	reg := s.coreRegistry
+	if reg == nil {
+		reg = core.DefaultRegistry()
+	}
+	specs := reg.List()
+	items := make([]CoreSpecDTO, 0, len(specs))
+	for _, spec := range specs {
+		items = append(items, buildCoreSpecDTO(spec))
+	}
+	writeJSON(w, http.StatusOK, listCoresResponse{Items: items})
+}
+
+func (s *Server) routeNodeConfig(w http.ResponseWriter, r *http.Request) {
+	ac, ok := s.requireAuth(w, r)
+	if !ok {
+		return
+	}
+	if r.Method != http.MethodGet && r.Method != http.MethodPut {
+		writeMethodNotAllowed(w, http.MethodGet, http.MethodPut)
+		return
+	}
+	id, err := parsePositiveID(r.PathValue("id"))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "bad_request", "invalid node id")
+		return
+	}
+	if s.nodes == nil {
+		writeServiceUnavailable(w, "node controller is not configured")
+		return
+	}
+
+	switch r.Method {
+	case http.MethodGet:
+		s.handleGetNodeConfig(w, r, ac.Admin.Username, id)
+	case http.MethodPut:
+		s.handlePutNodeConfig(w, r, ac.Admin.Username, id)
+	}
+}
+
+func (s *Server) handleGetNodeConfig(w http.ResponseWriter, r *http.Request, username string, id int64) {
+	revealSecrets, err := parseOptionalBoolQuery(r.URL.Query().Get("reveal_secrets"))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "bad_request", "reveal_secrets must be 'true' or 'false'")
+		return
+	}
+	snap, err := s.nodes.GetNodeConfig(r.Context(), id, revealSecrets)
+	if err != nil {
+		s.writeNodeConfigError(w, err)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	if revealSecrets {
+		auditCtx, cancel := detachedTimeoutContext(r.Context(), postCommitAuditTimeout)
+		defer cancel()
+		_ = s.auth.Audit().Record(auditCtx, username, "node.config.reveal_secrets", "node", strconv.FormatInt(id, 10), map[string]any{
+			"core_type":   snap.CoreType,
+			"config_mode": snap.ConfigMode,
+		})
+	}
+	writeJSON(w, http.StatusOK, snap)
+}
+
+func (s *Server) handlePutNodeConfig(w http.ResponseWriter, r *http.Request, username string, id int64) {
+	var req nodeConfigUpdateRequest
+	if err := decodeStrictJSONWithLimit(w, r, &req, false, maxNodeConfigBodyBytes); err != nil {
+		handleDecodeError(w, err)
+		return
+	}
+	if err := validateOptionalCoreConfigJSON(req.CoreConfig); err != nil {
+		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
+		return
+	}
+	res, err := s.nodes.UpdateNodeConfig(r.Context(), id, clustersync.NodeConfigCandidate{
+		CoreType:       req.CoreType,
+		CoreConfig:     req.CoreConfig,
+		ConfigMode:     req.ConfigMode,
+		ConfigTemplate: req.ConfigTemplate,
+		Apply:          req.Apply,
+	})
+	if err != nil {
+		s.writeNodeConfigError(w, err)
+		return
+	}
+
+	postCtx, cancel := detachedTimeoutContext(r.Context(), postCommitAuditTimeout)
+	defer cancel()
+	_ = s.auth.Audit().Record(postCtx, username, "node.config.update", "node", strconv.FormatInt(id, 10), map[string]any{
+		"core_type":            res.CoreType,
+		"config_mode":          res.ConfigMode,
+		"has_template_payload": req.ConfigTemplate != nil && strings.TrimSpace(*req.ConfigTemplate) != "",
+		"apply":                req.Apply,
+		"applied":              res.Applied,
+	})
+	s.publishNodeConfigUpdateEvents(postCtx, res, req.Apply)
+	var nodeDTO NodeDTO
+	if res.Node != nil {
+		nodeDTO = nodeToDTO(*res.Node)
+	}
+	writeJSON(w, http.StatusOK, nodeConfigUpdateResponse{
+		CoreType:     res.CoreType,
+		ConfigMode:   res.ConfigMode,
+		CoreConfig:   res.CoreConfig,
+		RenderedHash: res.RenderedHash,
+		Applied:      res.Applied,
+		AppliedHash:  res.AppliedHash,
+		ApplyError:   res.ApplyError,
+		Node:         nodeDTO,
+	})
+}
+
+func (s *Server) publishNodeConfigUpdateEvents(ctx context.Context, res *clustersync.NodeConfigApplyResult, apply bool) {
+	if res == nil || res.Node == nil {
+		return
+	}
+	if apply {
+		var applyErr error
+		if res.ApplyError != "" {
+			applyErr = errors.New(res.ApplyError)
+		}
+		s.publishNodeActionStatusIfNeeded(ctx, res.Node.ID, applyErr)
+		return
+	}
+	s.publishPatchedNodeStatus(ctx, *res.Node)
+}
+
+func (s *Server) routeNodeConfigPreview(w http.ResponseWriter, r *http.Request) {
+	ac, ok := s.requireAuth(w, r)
+	if !ok {
+		return
+	}
+	if r.Method != http.MethodPost {
+		writeMethodNotAllowed(w, http.MethodPost)
+		return
+	}
+	id, err := parsePositiveID(r.PathValue("id"))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "bad_request", "invalid node id")
+		return
+	}
+	if s.nodes == nil {
+		writeServiceUnavailable(w, "node controller is not configured")
+		return
+	}
+
+	var req nodeConfigPreviewRequest
+	if err := decodeStrictJSONWithLimit(w, r, &req, true, maxNodeConfigBodyBytes); err != nil {
+		handleDecodeError(w, err)
+		return
+	}
+	if err := validateOptionalCoreConfigJSON(req.CoreConfig); err != nil {
+		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
+		return
+	}
+	preview, err := s.nodes.PreviewNodeConfig(r.Context(), id, clustersync.NodeConfigCandidate{
+		CoreType:       req.CoreType,
+		CoreConfig:     req.CoreConfig,
+		ConfigMode:     req.ConfigMode,
+		ConfigTemplate: req.ConfigTemplate,
+		RevealSecrets:  req.RevealSecrets,
+	})
+	if err != nil {
+		s.writeNodeConfigError(w, err)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	if req.RevealSecrets {
+		auditCtx, cancel := detachedTimeoutContext(r.Context(), postCommitAuditTimeout)
+		defer cancel()
+		_ = s.auth.Audit().Record(auditCtx, ac.Admin.Username, "node.config.reveal_secrets", "node", strconv.FormatInt(id, 10), map[string]any{
+			"source":      "preview",
+			"core_type":   preview.CoreType,
+			"config_mode": preview.ConfigMode,
+		})
+	}
+	writeJSON(w, http.StatusOK, preview)
+}
+
+func (s *Server) routeNodeConfigValidate(w http.ResponseWriter, r *http.Request) {
+	if _, ok := s.requireAuth(w, r); !ok {
+		return
+	}
+	if r.Method != http.MethodPost {
+		writeMethodNotAllowed(w, http.MethodPost)
+		return
+	}
+	id, err := parsePositiveID(r.PathValue("id"))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "bad_request", "invalid node id")
+		return
+	}
+	if s.nodes == nil {
+		writeServiceUnavailable(w, "node controller is not configured")
+		return
+	}
+
+	var req nodeConfigValidateRequest
+	if err := decodeStrictJSONWithLimit(w, r, &req, true, maxNodeConfigBodyBytes); err != nil {
+		handleDecodeError(w, err)
+		return
+	}
+	if err := validateOptionalCoreConfigJSON(req.CoreConfig); err != nil {
+		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
+		return
+	}
+	res, err := s.nodes.ValidateNodeConfig(r.Context(), id, clustersync.NodeConfigCandidate{
+		CoreType:       req.CoreType,
+		CoreConfig:     req.CoreConfig,
+		ConfigMode:     req.ConfigMode,
+		ConfigTemplate: req.ConfigTemplate,
+		DryRunAgent:    req.DryRunAgent,
+	})
+	if err != nil {
+		s.writeNodeConfigError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+func (s *Server) routeNodeConfigReset(w http.ResponseWriter, r *http.Request) {
+	ac, ok := s.requireAuth(w, r)
+	if !ok {
+		return
+	}
+	if r.Method != http.MethodPost {
+		writeMethodNotAllowed(w, http.MethodPost)
+		return
+	}
+	id, err := parsePositiveID(r.PathValue("id"))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "bad_request", "invalid node id")
+		return
+	}
+	if s.nodes == nil {
+		writeServiceUnavailable(w, "node controller is not configured")
+		return
+	}
+
+	var req nodeConfigResetRequest
+	if err := decodeStrictJSON(w, r, &req, true); err != nil {
+		handleDecodeError(w, err)
+		return
+	}
+	res, err := s.nodes.ResetNodeConfig(r.Context(), id, req.Apply)
+	if err != nil {
+		s.writeNodeConfigError(w, err)
+		return
+	}
+
+	postCtx, cancel := detachedTimeoutContext(r.Context(), postCommitAuditTimeout)
+	defer cancel()
+	_ = s.auth.Audit().Record(postCtx, ac.Admin.Username, "node.config.reset", "node", strconv.FormatInt(id, 10), map[string]any{
+		"core_type":   res.CoreType,
+		"config_mode": res.ConfigMode,
+		"apply":       req.Apply,
+		"applied":     res.Applied,
+	})
+	if res.Node != nil {
+		if req.Apply {
+			var applyErr error
+			if res.ApplyError != "" {
+				applyErr = errors.New(res.ApplyError)
+			}
+			s.publishNodeActionStatusIfNeeded(postCtx, res.Node.ID, applyErr)
+		} else {
+			s.publishPatchedNodeStatus(postCtx, *res.Node)
+		}
+	}
+	var nodeDTO NodeDTO
+	if res.Node != nil {
+		nodeDTO = nodeToDTO(*res.Node)
+	}
+	writeJSON(w, http.StatusOK, nodeConfigUpdateResponse{
+		CoreType:     res.CoreType,
+		ConfigMode:   res.ConfigMode,
+		CoreConfig:   res.CoreConfig,
+		RenderedHash: res.RenderedHash,
+		Applied:      res.Applied,
+		AppliedHash:  res.AppliedHash,
+		ApplyError:   res.ApplyError,
+		Node:         nodeDTO,
+	})
+}
+
+func (s *Server) writeNodeConfigError(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		writeError(w, http.StatusNotFound, "not_found", "node not found")
+	case errors.Is(err, clustersync.ErrConfigConflict):
+		writeError(w, http.StatusConflict, "conflict", err.Error())
+	case errors.Is(err, clustersync.ErrConfigValidation),
+		errors.Is(err, clustersync.ErrInvalidConfig),
+		errors.Is(err, store.ErrInvalidInput),
+		errors.Is(err, core.ErrInvalidTemplate),
+		errors.Is(err, core.ErrInvalidRawConfig),
+		errors.Is(err, core.ErrConfigTooLarge),
+		errors.Is(err, core.ErrUnknownCoreType):
+		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
+	default:
+		writeError(w, http.StatusInternalServerError, "internal_error", "node configuration operation failed")
+	}
+}
+
+func parseOptionalBoolQuery(raw string) (bool, error) {
+	trimmed := strings.TrimSpace(strings.ToLower(raw))
+	if trimmed == "" || trimmed == "false" {
+		return false, nil
+	}
+	if trimmed == "true" {
+		return true, nil
+	}
+	return false, fmt.Errorf("invalid boolean value %q", raw)
+}
+
+func validateOptionalCoreConfigJSON(raw *json.RawMessage) error {
+	if raw == nil {
+		return nil
+	}
+	trimmed := strings.TrimSpace(string(*raw))
+	if trimmed == "" || trimmed == "null" {
+		return nil
+	}
+	var obj map[string]any
+	if err := json.Unmarshal(*raw, &obj); err != nil || obj == nil {
+		return errors.New("core_config must be a JSON object")
+	}
+	return nil
+}
+
+func buildCoreSpecDTO(spec core.CoreSpec) CoreSpecDTO {
+	dto := CoreSpecDTO{
+		Type:           spec.Type,
+		DisplayName:    spec.DisplayName,
+		ConfigFormat:   spec.ConfigFormat,
+		TemplateFormat: spec.TemplateFormat,
+		Capabilities:   spec.Capabilities,
+		DefaultConfig:  map[string]any{},
+		Fields:         []CoreFieldMetadataDTO{},
+	}
+
+	switch spec.Type {
+	case core.CoreTypeXray:
+		populateXrayCoreSpec(&dto)
+	case core.CoreTypeHAProxy:
+		populateHAProxyCoreSpec(&dto)
+	}
+	return dto
+}
+
+func populateXrayCoreSpec(dto *CoreSpecDTO) {
+	dto.DefaultConfig = xrayDefaultConfigMap()
+	dto.Fields = append(xrayCoreTransportAndRealityFields(), xrayCoreAdvancedFields()...)
+}
+
+func xrayDefaultConfigMap() map[string]any {
+	return map[string]any{
+		"client_transport":   xray.ClientTransportXHTTP,
+		"transit_transport":  xray.TransitTransportXHTTP,
+		"reality_mode":       xray.RealityModeSelfSteal,
+		"cover_tls_port":     9443,
+		"exit_sni_mux":       false,
+		"direct_port":        xray.DefaultDirectPort,
+		"transit_port":       xray.DefaultTransitPort,
+		"client_fingerprint": xray.DefaultFingerprint,
+		"spider_x":           xray.DefaultSpiderX,
+		"xhttp_path":         xray.DefaultXHTTPPath,
+		"xhttp_mode":         xray.DefaultXHTTPMode,
+		"x_padding_bytes":    xray.DefaultXPaddingBytes,
+		"domain_strategy":    xray.DomainStrategyAsIs,
+		"block_private_ips":  "auto",
+	}
+}
+
+func xrayCoreTransportAndRealityFields() []CoreFieldMetadataDTO {
+	return []CoreFieldMetadataDTO{
+		{
+			Name: "client_transport", Label: "Client Transport", Type: "string", Default: xray.ClientTransportXHTTP,
+			Options: []CoreFieldOptionDTO{
+				{Value: xray.ClientTransportXHTTP, Label: "XHTTP"},
+				{Value: xray.ClientTransportVision, Label: "VLESS Vision (TCP)"},
+				{Value: xray.ClientTransportWS, Label: "WebSocket"},
+				{Value: xray.ClientTransportGRPC, Label: "gRPC"},
+				{Value: xray.ClientTransportHTTPUpgrade, Label: "HTTPUpgrade"},
+			},
+		},
+		{
+			Name: "transit_transport", Label: "Transit Transport", Type: "string", Default: xray.TransitTransportXHTTP,
+			Options: []CoreFieldOptionDTO{
+				{Value: xray.TransitTransportXHTTP, Label: "XHTTP"},
+				{Value: xray.TransitTransportVision, Label: "VLESS Vision"},
+			},
+		},
+		{
+			Name: "reality_mode", Label: "REALITY Mode", Type: "string", Default: xray.RealityModeSelfSteal,
+			Options: []CoreFieldOptionDTO{
+				{Value: xray.RealityModeSelfSteal, Label: "Self-steal"},
+				{Value: xray.RealityModeExternal, Label: "External"},
+			},
+		},
+		{Name: "reality_sni", Label: "REALITY SNI", Type: "string"},
+		{Name: "reality_dest", Label: "REALITY Dest", Type: "string"},
+		{Name: "cover_tls_port", Label: "Cover TLS Port", Type: "integer", Default: 9443},
+		{Name: "exit_sni_mux", Label: "Behind SNI Mux", Type: "boolean", Default: false},
+		{Name: "direct_port", Label: "Direct Port", Type: "integer", Default: xray.DefaultDirectPort},
+		{Name: "transit_port", Label: "Transit Port", Type: "integer", Default: xray.DefaultTransitPort},
+		{Name: "short_ids", Label: "Additional Short IDs", Type: "string_array"},
+	}
+}
+
+func xrayCoreAdvancedFields() []CoreFieldMetadataDTO {
+	return []CoreFieldMetadataDTO{
+		{
+			Name: "client_fingerprint", Label: "uTLS Fingerprint", Type: "string", Default: xray.DefaultFingerprint,
+			Options: []CoreFieldOptionDTO{
+				{Value: "firefox", Label: "Firefox"},
+				{Value: "chrome", Label: "Chrome"},
+				{Value: "safari", Label: "Safari"},
+				{Value: "ios", Label: "iOS"},
+				{Value: "android", Label: "Android"},
+				{Value: "edge", Label: "Edge"},
+				{Value: "random", Label: "Random"},
+				{Value: "randomized", Label: "Randomized"},
+			},
+		},
+		{Name: "spider_x", Label: "SpiderX Path", Type: "string", Default: xray.DefaultSpiderX},
+		{Name: "xhttp_path", Label: "XHTTP Path", Type: "string", Default: xray.DefaultXHTTPPath},
+		{
+			Name: "xhttp_mode", Label: "XHTTP Mode", Type: "string", Default: xray.DefaultXHTTPMode,
+			Options: []CoreFieldOptionDTO{
+				{Value: "auto", Label: "auto"},
+				{Value: "packet-up", Label: "packet-up"},
+				{Value: "stream-up", Label: "stream-up"},
+				{Value: "stream-one", Label: "stream-one"},
+			},
+		},
+		{Name: "x_padding_bytes", Label: "XHTTP Padding Bytes", Type: "string", Default: xray.DefaultXPaddingBytes},
+		{
+			Name: "domain_strategy", Label: "Routing Domain Strategy", Type: "string", Default: xray.DomainStrategyAsIs,
+			Options: []CoreFieldOptionDTO{
+				{Value: xray.DomainStrategyAsIs, Label: "AsIs"},
+				{Value: xray.DomainStrategyIPIfNonMatch, Label: "IPIfNonMatch"},
+				{Value: xray.DomainStrategyIPOnDemand, Label: "IPOnDemand"},
+			},
+		},
+		{
+			Name: "block_private_ips", Label: "Block Private IPs", Type: "string", Default: "auto",
+			Options: []CoreFieldOptionDTO{
+				{Value: "auto", Label: "Auto"},
+				{Value: "true", Label: "Enabled"},
+				{Value: "false", Label: "Disabled"},
+			},
+		},
+		{Name: "ws_path", Label: "WebSocket Path", Type: "string", Default: xray.DefaultWSPath},
+		{Name: "ws_host", Label: "WebSocket Host", Type: "string"},
+		{Name: "grpc_service_name", Label: "gRPC Service Name", Type: "string", Default: xray.DefaultGRPCServiceName},
+		{Name: "httpupgrade_path", Label: "HTTPUpgrade Path", Type: "string", Default: xray.DefaultHTTPUpgradePath},
+		{Name: "httpupgrade_host", Label: "HTTPUpgrade Host", Type: "string"},
+		{Name: "xmux", Label: "Client XHTTP XMux", Type: "object"},
+		{Name: "transit_xmux", Label: "Transit XHTTP XMux", Type: "object"},
+		{Name: "sockopt", Label: "Socket Options", Type: "object"},
+		{Name: "sniffing", Label: "Inbound Sniffing", Type: "object"},
+	}
+}
+
+func populateHAProxyCoreSpec(dto *CoreSpecDTO) {
+	defCfg := core.HAProxyCoreConfig{}
+	dto.DefaultConfig = map[string]any{
+		"bind_ipv4":           defCfg.EffectiveBindIPv4(),
+		"bind_ipv6":           defCfg.EffectiveBindIPv6(),
+		"default_listen_port": defCfg.EffectiveDefaultListenPort(),
+		"sni_routing_mode":    defCfg.EffectiveSNIRoutingMode(),
+		"send_proxy_v2":       defCfg.EffectiveSendProxyV2(),
+		"tcpka":               defCfg.EffectiveTCPKA(),
+		"splice_auto":         defCfg.EffectiveSpliceAuto(),
+		"dontlognull":         defCfg.EffectiveDontLogNull(),
+		"tcplog":              defCfg.EffectiveTCPLog(),
+		"maxconn":             defCfg.EffectiveMaxConn(),
+		"timeout_connect_ms":  defCfg.EffectiveTimeoutConnectMS(),
+		"timeout_client_sec":  300,
+		"timeout_server_sec":  300,
+		"timeout_tunnel_sec":  3600,
+	}
+	dto.Fields = []CoreFieldMetadataDTO{
+		{Name: "bind_ipv4", Label: "Bind IPv4", Type: "boolean", Default: defCfg.EffectiveBindIPv4()},
+		{Name: "bind_ipv6", Label: "Bind IPv6", Type: "boolean", Default: defCfg.EffectiveBindIPv6()},
+		{Name: "default_listen_port", Label: "Default Listen Port", Type: "integer", Default: defCfg.EffectiveDefaultListenPort()},
+		{
+			Name: "sni_routing_mode", Label: "SNI Routing Mode", Type: "string", Default: defCfg.EffectiveSNIRoutingMode(),
+			Options: []CoreFieldOptionDTO{
+				{Value: core.SNIRoutingAuto, Label: "Auto"},
+				{Value: core.SNIRoutingAlways, Label: "Always"},
+				{Value: core.SNIRoutingOff, Label: "Off"},
+			},
+		},
+		{Name: "send_proxy_v2", Label: "Send PROXY Protocol v2", Type: "boolean", Default: defCfg.EffectiveSendProxyV2()},
+		{Name: "tcpka", Label: "TCP Keepalive (tcpka)", Type: "boolean", Default: defCfg.EffectiveTCPKA()},
+		{Name: "splice_auto", Label: "Kernel Splice (splice-auto)", Type: "boolean", Default: defCfg.EffectiveSpliceAuto()},
+		{Name: "dontlognull", Label: "Skip Empty Probe Logs", Type: "boolean", Default: defCfg.EffectiveDontLogNull()},
+		{Name: "tcplog", Label: "Enable TCP Logging", Type: "boolean", Default: defCfg.EffectiveTCPLog()},
+		{Name: "maxconn", Label: "Max Connections", Type: "integer", Default: defCfg.EffectiveMaxConn()},
+		{Name: "timeout_connect_ms", Label: "Connect Timeout (ms)", Type: "integer", Default: defCfg.EffectiveTimeoutConnectMS()},
+		{Name: "timeout_client_sec", Label: "Client Timeout (s)", Type: "integer", Default: 300},
+		{Name: "timeout_server_sec", Label: "Server Timeout (s)", Type: "integer", Default: 300},
+		{Name: "timeout_tunnel_sec", Label: "Tunnel Timeout (s)", Type: "integer", Default: 3600},
+	}
+}

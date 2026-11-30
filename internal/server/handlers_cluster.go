@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"crypto/rand"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -19,6 +20,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/prorok210/waygate/internal/auth"
+	"github.com/prorok210/waygate/internal/core"
 	"github.com/prorok210/waygate/internal/ipmgmt"
 	"github.com/prorok210/waygate/internal/store"
 	"github.com/prorok210/waygate/internal/xray"
@@ -39,6 +41,9 @@ func detachedTimeoutContext(ctx context.Context, timeout time.Duration) (context
 type createNodeRequest struct {
 	Name              string            `json:"name"`
 	AgentAddr         string            `json:"agent_addr"`
+	CoreType          string            `json:"core_type"`
+	CoreConfig        *json.RawMessage  `json:"core_config"`
+	ConfigMode        string            `json:"config_mode"`
 	PublicIPv4        string            `json:"public_ipv4"`
 	PublicIPv6        string            `json:"public_ipv6"`
 	PublicDomain      string            `json:"public_domain"`
@@ -68,6 +73,9 @@ type createNodeRequest struct {
 type patchNodeRequest struct {
 	Name              *string           `json:"name"`
 	AgentAddr         *string           `json:"agent_addr"`
+	CoreType          *string           `json:"core_type"`
+	CoreConfig        *json.RawMessage  `json:"core_config"`
+	ConfigMode        *string           `json:"config_mode"`
 	PublicIPv4        *string           `json:"public_ipv4"`
 	PublicIPv6        *string           `json:"public_ipv6"`
 	PublicDomain      *string           `json:"public_domain"`
@@ -207,12 +215,13 @@ func applyPtrValue[T any](dst, src *T) {
 }
 
 func buildNodeFromCreateRequest(req createNodeRequest) (*store.Node, error) {
-	if req.BehindSNIMux != nil && req.ExitSNIMux != nil && *req.BehindSNIMux != *req.ExitSNIMux {
-		return nil, errors.New("behind_sni_mux and exit_sni_mux cannot have conflicting values")
+	sniMux, err := resolveCreateNodeSNIMux(req)
+	if err != nil {
+		return nil, err
 	}
-	sniMux := defaultBoolPtr(req.ExitSNIMux, false)
-	if req.BehindSNIMux != nil {
-		sniMux = *req.BehindSNIMux
+	coreType, configMode, coreConfigJSON, err := resolveCreateNodeCoreFields(req)
+	if err != nil {
+		return nil, err
 	}
 	ipMetaJSON, err := validateAndMarshalProviderMeta(req.IPProviderMeta.Value, "ip_provider_meta")
 	if err != nil {
@@ -222,9 +231,12 @@ func buildNodeFromCreateRequest(req createNodeRequest) (*store.Node, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &store.Node{
+	n := &store.Node{
 		Name:                strings.TrimSpace(req.Name),
 		AgentAddr:           strings.TrimSpace(req.AgentAddr),
+		CoreType:            coreType,
+		CoreConfigJSON:      coreConfigJSON,
+		ConfigMode:          configMode,
 		PublicIPv4:          strings.TrimSpace(req.PublicIPv4),
 		PublicIPv6:          strings.TrimSpace(req.PublicIPv6),
 		PublicDomain:        req.PublicDomain,
@@ -247,12 +259,45 @@ func buildNodeFromCreateRequest(req createNodeRequest) (*store.Node, error) {
 		DNSProviderID:       cloneInt64Ptr(req.DNSProviderID),
 		DNSProviderMetaJSON: dnsMetaJSON,
 		Enabled:             defaultBoolPtr(req.Enabled, true),
-	}, nil
+	}
+	legacyMask := legacyNodeMaskFromCreate(req)
+	if err := syncNodeCoreAndLegacy(core.DefaultRegistry(), n, req.CoreConfig != nil, legacyMask); err != nil {
+		return nil, err
+	}
+	return n, nil
+}
+
+func resolveCreateNodeSNIMux(req createNodeRequest) (bool, error) {
+	if req.BehindSNIMux != nil && req.ExitSNIMux != nil && *req.BehindSNIMux != *req.ExitSNIMux {
+		return false, errors.New("behind_sni_mux and exit_sni_mux cannot have conflicting values")
+	}
+	if req.BehindSNIMux != nil {
+		return *req.BehindSNIMux, nil
+	}
+	return defaultBoolPtr(req.ExitSNIMux, false), nil
+}
+
+func resolveCreateNodeCoreFields(req createNodeRequest) (string, string, string, error) {
+	if err := validateOptionalCoreConfigJSON(req.CoreConfig); err != nil {
+		return "", "", "", err
+	}
+	coreType := defaultTrimmedString(strings.ToLower(strings.TrimSpace(req.CoreType)), core.CoreTypeXray)
+	configMode := defaultTrimmedString(strings.ToLower(strings.TrimSpace(req.ConfigMode)), core.ConfigModeManaged)
+	coreConfigJSON := "{}"
+	if req.CoreConfig != nil {
+		trimmed := strings.TrimSpace(string(*req.CoreConfig))
+		if trimmed != "" && trimmed != "null" {
+			coreConfigJSON = trimmed
+		}
+	}
+	return coreType, configMode, coreConfigJSON, nil
 }
 
 func nodeAuditMeta(node *store.Node) map[string]any {
 	meta := map[string]any{
 		"name":              node.Name,
+		"core_type":         node.CoreType,
+		"config_mode":       node.ConfigMode,
 		"reality_mode":      node.RealityMode,
 		"client_transport":  node.ClientTransport,
 		"transit_transport": node.TransitTransport,
@@ -379,6 +424,10 @@ func applyPatchNodeFields(node *store.Node, req patchNodeRequest) error {
 	if req.BehindSNIMux != nil && req.ExitSNIMux != nil && *req.BehindSNIMux != *req.ExitSNIMux {
 		return errors.New("behind_sni_mux and exit_sni_mux cannot have conflicting values")
 	}
+	if err := applyPatchNodeCoreFields(node, req); err != nil {
+		return err
+	}
+
 	applyTrimmedString(&node.Name, req.Name)
 	applyTrimmedString(&node.AgentAddr, req.AgentAddr)
 	applyTrimmedString(&node.PublicIPv4, req.PublicIPv4)
@@ -399,17 +448,62 @@ func applyPatchNodeFields(node *store.Node, req patchNodeRequest) error {
 	applyPtrValue(&node.TransitPort, req.TransitPort)
 	applyPtrValue(&node.Enabled, req.Enabled)
 
+	if err := applyPatchNodeTransportAndProviders(node, req); err != nil {
+		return err
+	}
+	legacyMask := legacyNodeMaskFromPatch(req)
+	return syncNodeCoreAndLegacy(core.DefaultRegistry(), node, req.CoreConfig != nil, legacyMask)
+}
+
+func applyPatchNodeCoreFields(node *store.Node, req patchNodeRequest) error {
+	if err := validateOptionalCoreConfigJSON(req.CoreConfig); err != nil {
+		return err
+	}
+	prevCoreType := normalizeCoreTypeForDiff(node.CoreType)
+	if req.CoreType != nil {
+		ct := strings.ToLower(strings.TrimSpace(*req.CoreType))
+		if ct == "" {
+			return errors.New("core_type must not be empty")
+		}
+		node.CoreType = ct
+	} else if node.CoreType == "" {
+		node.CoreType = core.CoreTypeXray
+	}
+	if req.ConfigMode != nil {
+		cm := strings.ToLower(strings.TrimSpace(*req.ConfigMode))
+		if cm == "" {
+			return errors.New("config_mode must not be empty")
+		}
+		node.ConfigMode = cm
+	} else if node.ConfigMode == "" {
+		node.ConfigMode = core.ConfigModeManaged
+	}
+
+	if req.CoreConfig != nil {
+		rawStr := strings.TrimSpace(string(*req.CoreConfig))
+		if rawStr == "" || rawStr == "null" {
+			rawStr = "{}"
+		}
+		node.CoreConfigJSON = rawStr
+	} else if node.CoreType != prevCoreType {
+		// Switching core_type cleanly resets old core-specific config JSON unless caller supplies new core_config.
+		node.CoreConfigJSON = "{}"
+	}
+	return nil
+}
+
+func applyPatchNodeTransportAndProviders(node *store.Node, req patchNodeRequest) error {
 	if req.ClientTransport != nil {
 		ct := strings.TrimSpace(*req.ClientTransport)
 		if ct == "" {
-			return errors.New("client_transport must be 'xhttp' or 'vision'")
+			return errors.New("client_transport must not be empty")
 		}
 		node.ClientTransport = ct
 	}
 	if req.TransitTransport != nil {
 		tt := strings.TrimSpace(*req.TransitTransport)
 		if tt == "" {
-			return errors.New("transit_transport must be 'xhttp' or 'vision'")
+			return errors.New("transit_transport must not be empty")
 		}
 		node.TransitTransport = tt
 	}
@@ -568,7 +662,34 @@ func nodeStructuralConfigChanged(prev, cur store.Node) (changed bool, transitFac
 	return changed, transitFacingChanged
 }
 
+func normalizeCoreTypeForDiff(raw string) string {
+	ct := strings.ToLower(strings.TrimSpace(raw))
+	if ct == "" {
+		return core.CoreTypeXray
+	}
+	return ct
+}
+
+func normalizeConfigModeForDiff(raw string) string {
+	cm := strings.ToLower(strings.TrimSpace(raw))
+	if cm == "" {
+		return core.ConfigModeManaged
+	}
+	return cm
+}
+
 func nodeTransitConfigChanged(prev, cur store.Node) bool {
+	prevCore := normalizeCoreTypeForDiff(prev.CoreType)
+	curCore := normalizeCoreTypeForDiff(cur.CoreType)
+	if prevCore != curCore {
+		return true
+	}
+	if prevCore != core.CoreTypeXray && strings.TrimSpace(prev.CoreConfigJSON) != strings.TrimSpace(cur.CoreConfigJSON) {
+		return true
+	}
+	if prevCore == core.CoreTypeXray && xrayCoreTransitFieldsChanged(prev.CoreConfigJSON, cur.CoreConfigJSON) {
+		return true
+	}
 	return prev.TransitPort != cur.TransitPort ||
 		normalizeNodeTransportForDiff(prev.TransitTransport) != normalizeNodeTransportForDiff(cur.TransitTransport) ||
 		canonicalMonitorIP(prev.PublicIPv4) != canonicalMonitorIP(cur.PublicIPv4) ||
@@ -576,11 +697,35 @@ func nodeTransitConfigChanged(prev, cur store.Node) bool {
 		canonicalMonitorIP(prev.WGIP) != canonicalMonitorIP(cur.WGIP) ||
 		strings.TrimSpace(prev.RealitySNI) != strings.TrimSpace(cur.RealitySNI) ||
 		strings.TrimSpace(prev.RealityPublicKey) != strings.TrimSpace(cur.RealityPublicKey) ||
-		strings.TrimSpace(prev.RealityShortID) != strings.TrimSpace(cur.RealityShortID)
+		strings.TrimSpace(prev.RealityShortID) != strings.TrimSpace(cur.RealityShortID) ||
+		prev.ExitSNIMux != cur.ExitSNIMux ||
+		prev.DirectPort != cur.DirectPort
+}
+
+func xrayCoreTransitFieldsChanged(prevJSON, curJSON string) bool {
+	if strings.TrimSpace(prevJSON) == strings.TrimSpace(curJSON) {
+		return false
+	}
+	var prevCfg, curCfg core.XrayCoreConfig
+	_ = json.Unmarshal([]byte(prevJSON), &prevCfg)
+	_ = json.Unmarshal([]byte(curJSON), &curCfg)
+	prevProject, _ := json.Marshal(struct {
+		ShortIDs    []string                `json:"short_ids,omitempty"`
+		TransitXMux *core.XrayXMuxConfig    `json:"transit_xmux,omitempty"`
+		Sockopt     *core.XraySockoptConfig `json:"sockopt,omitempty"`
+	}{prevCfg.ShortIDs, prevCfg.TransitXMux, prevCfg.Sockopt})
+	curProject, _ := json.Marshal(struct {
+		ShortIDs    []string                `json:"short_ids,omitempty"`
+		TransitXMux *core.XrayXMuxConfig    `json:"transit_xmux,omitempty"`
+		Sockopt     *core.XraySockoptConfig `json:"sockopt,omitempty"`
+	}{curCfg.ShortIDs, curCfg.TransitXMux, curCfg.Sockopt})
+	return string(prevProject) != string(curProject)
 }
 
 func nodeLocalConfigChanged(prev, cur store.Node) bool {
-	return normalizeNodeTransportForDiff(prev.ClientTransport) != normalizeNodeTransportForDiff(cur.ClientTransport) ||
+	return normalizeConfigModeForDiff(prev.ConfigMode) != normalizeConfigModeForDiff(cur.ConfigMode) ||
+		strings.TrimSpace(prev.CoreConfigJSON) != strings.TrimSpace(cur.CoreConfigJSON) ||
+		normalizeNodeTransportForDiff(prev.ClientTransport) != normalizeNodeTransportForDiff(cur.ClientTransport) ||
 		normalizeRealityModeForDiff(prev.RealityMode) != normalizeRealityModeForDiff(cur.RealityMode) ||
 		strings.TrimSpace(prev.RealityDest) != strings.TrimSpace(cur.RealityDest) ||
 		prev.CoverTLSPort != cur.CoverTLSPort ||
@@ -681,7 +826,108 @@ func (s *Server) ensureNodeChainsCompatible(w http.ResponseWriter, r *http.Reque
 			}
 		}
 	}
+	if err := s.validateCandidateClusterGraph(r.Context(), node, chains); err != nil {
+		writeError(w, http.StatusConflict, "conflict", err.Error())
+		return false
+	}
 	return true
+}
+
+func (s *Server) validateCandidateClusterGraph(ctx context.Context, candidate *store.Node, enabledChains []store.Chain) error {
+	allNodes, err := s.store.ListNodes(ctx, store.NodeFilter{})
+	if err != nil {
+		return fmt.Errorf("failed to load cluster nodes: %w", err)
+	}
+	reg := s.coreRegistry
+	if reg == nil {
+		reg = core.DefaultRegistry()
+	}
+	nodeConfigs := make([]xray.NodeConfig, 0, len(allNodes)+1)
+	seen := false
+	for _, n := range allNodes {
+		src := n
+		if n.ID == candidate.ID {
+			src = *candidate
+			seen = true
+		}
+		nodeConfigs = append(nodeConfigs, storeNodeToGraphConfig(src))
+	}
+	if !seen {
+		nodeConfigs = append(nodeConfigs, storeNodeToGraphConfig(*candidate))
+	}
+
+	chainConfigs := make([]xray.ChainConfig, 0, len(enabledChains))
+	for _, c := range enabledChains {
+		var gwID int64
+		if c.GatewayID != nil {
+			gwID = *c.GatewayID
+		}
+		cc := xray.ChainConfig{
+			ID:         c.ID,
+			Name:       c.Name,
+			Label:      c.Label,
+			EntryPort:  c.EntryPort,
+			EgressMode: c.EgressMode,
+			GatewayID:  gwID,
+			Enabled:    c.Enabled,
+			Hops:       make([]xray.ChainHopConfig, len(c.Hops)),
+		}
+		for i, h := range c.Hops {
+			kind := h.Kind
+			if kind == "" {
+				if h.IsGateway() {
+					kind = xray.ChainHopKindGateway
+				} else {
+					kind = xray.ChainHopKindNode
+				}
+			}
+			cc.Hops[i] = xray.ChainHopConfig{
+				HopOrder:      h.HopOrder,
+				Kind:          kind,
+				NodeID:        h.NodeIDValue(),
+				GatewayID:     h.GatewayIDValue(),
+				TransitFamily: h.TransitFamily,
+				TransitUUID:   h.TransitUUID,
+			}
+		}
+		chainConfigs = append(chainConfigs, cc)
+	}
+
+	if _, err := core.ResolveChainGraph(reg, xray.ClusterState{
+		Nodes:  nodeConfigs,
+		Chains: chainConfigs,
+	}); err != nil {
+		return fmt.Errorf("node change breaks active chain topology: %w", err)
+	}
+	return nil
+}
+
+func storeNodeToGraphConfig(n store.Node) xray.NodeConfig {
+	return xray.NodeConfig{
+		ID:               n.ID,
+		Name:             n.Name,
+		CoreType:         normalizeCoreTypeForDiff(n.CoreType),
+		CoreConfigJSON:   n.CoreConfigJSON,
+		ConfigMode:       core.ConfigModeManaged, // graph compatibility checks structure/core_config, not encrypted templates
+		PublicIPv4:       n.PublicIPv4,
+		PublicIPv6:       n.PublicIPv6,
+		PublicDomain:     n.PublicDomain,
+		PublishIPv6:      n.PublishIPv6,
+		WGIP:             n.WGIP,
+		RealityMode:      n.RealityMode,
+		RealitySNI:       n.RealitySNI,
+		RealityDest:      n.RealityDest,
+		CoverTLSPort:     n.CoverTLSPort,
+		ExitSNIMux:       n.ExitSNIMux,
+		DirectPort:       n.DirectPort,
+		TransitPort:      n.TransitPort,
+		ClientTransport:  n.ClientTransport,
+		TransitTransport: n.TransitTransport,
+		RealityPublicKey: n.RealityPublicKey,
+		RealityShortID:   n.RealityShortID,
+		HostLabelBase:    n.HostLabelBase,
+		Enabled:          n.Enabled,
+	}
 }
 
 func checkNodeOutgoingHopAddressConflict(node *store.Node, chainName string, hops []store.ChainHop, idx int) string {
@@ -1430,7 +1676,7 @@ func (s *Server) maybeSyncUsersLive(w http.ResponseWriter, r *http.Request, acti
 }
 
 func (s *Server) validateNodeModel(ctx context.Context, n *store.Node) error {
-	if err := validateNodeBasics(n); err != nil {
+	if err := s.validateNodeBasics(n); err != nil {
 		return err
 	}
 	if err := validateNodePublicIPs(n); err != nil {
@@ -1439,6 +1685,9 @@ func (s *Server) validateNodeModel(ctx context.Context, n *store.Node) error {
 	if err := s.validateNodeProviderBindings(ctx, n); err != nil {
 		return err
 	}
+	if normalizeCoreTypeForDiff(n.CoreType) != core.CoreTypeXray {
+		return nil
+	}
 	return s.validateNodeReality(ctx, n)
 }
 
@@ -1446,7 +1695,7 @@ func isValidOptionalPort(p int) bool {
 	return p >= 0 && p <= 65535
 }
 
-func validateNodeBasics(n *store.Node) error {
+func (s *Server) validateNodeBasics(n *store.Node) error {
 	if _, err := validateSafeName(n.Name, 128, "name"); err != nil {
 		return err
 	}
@@ -1455,12 +1704,60 @@ func validateNodeBasics(n *store.Node) error {
 		return err
 	}
 	n.AgentAddr = canonAddr
+
+	drv, err := s.validateNodeCoreAndMode(n)
+	if err != nil {
+		return err
+	}
 	if !isValidOptionalPort(n.CoverTLSPort) || !isValidOptionalPort(n.DirectPort) || !isValidOptionalPort(n.TransitPort) {
 		return errors.New("node ports must be within 0..65535")
 	}
 	if utf8.RuneCountInString(n.HostLabelBase) > 64 || hasControlChars(n.HostLabelBase) {
 		return errors.New("invalid host_label_base")
 	}
+	if n.CoreType == core.CoreTypeXray {
+		if err := validateNodeXrayTransports(n); err != nil {
+			return err
+		}
+	}
+	// When node is managed, also run driver ValidateNode check. (Raw/template payloads are managed via /config.)
+	if n.ConfigMode == core.ConfigModeManaged {
+		return drv.ValidateNode(core.NodeContext{
+			Node:           storeNodeToGraphConfig(*n),
+			CoreType:       n.CoreType,
+			CoreConfigJSON: n.CoreConfigJSON,
+			ConfigMode:     n.ConfigMode,
+		})
+	}
+	return nil
+}
+
+func (s *Server) validateNodeCoreAndMode(n *store.Node) (core.CoreDriver, error) {
+	coreType := normalizeCoreTypeForDiff(n.CoreType)
+	n.CoreType = coreType
+	configMode := normalizeConfigModeForDiff(n.ConfigMode)
+	n.ConfigMode = configMode
+	if configMode != core.ConfigModeManaged && configMode != core.ConfigModeTemplate && configMode != core.ConfigModeRaw {
+		return nil, errors.New("config_mode must be 'managed', 'template', or 'raw'")
+	}
+
+	reg := s.coreRegistry
+	if reg == nil {
+		reg = core.DefaultRegistry()
+	}
+	drv, ok := reg.Get(coreType)
+	if !ok {
+		return nil, fmt.Errorf("unsupported core_type %q", coreType)
+	}
+	normCoreJSON, err := drv.NormalizeCoreConfig(n.CoreConfigJSON)
+	if err != nil {
+		return nil, err
+	}
+	n.CoreConfigJSON = normCoreJSON
+	return drv, nil
+}
+
+func validateNodeXrayTransports(n *store.Node) error {
 	clientTransport, err := xray.NormalizeClientTransport(n.ClientTransport)
 	if err != nil {
 		return errors.New("client_transport must be 'xhttp' or 'vision'")
@@ -1729,4 +2026,196 @@ func generateUUIDv4() (string, error) {
 	b[8] = (b[8] & 0x3f) | 0x80 // RFC 4122 variant
 	return fmt.Sprintf("%08x-%04x-%04x-%04x-%012x",
 		b[0:4], b[4:6], b[6:8], b[8:10], b[10:16]), nil
+}
+
+type legacyNodeFieldMask struct {
+	ClientTransport  bool
+	TransitTransport bool
+	RealityMode      bool
+	RealitySNI       bool
+	RealityDest      bool
+	CoverTLSPort     bool
+	ExitSNIMux       bool
+	DirectPort       bool
+	TransitPort      bool
+	RealityShortID   bool
+}
+
+func legacyNodeMaskFromCreate(req createNodeRequest) legacyNodeFieldMask {
+	return legacyNodeFieldMask{
+		ClientTransport:  strings.TrimSpace(req.ClientTransport) != "",
+		TransitTransport: strings.TrimSpace(req.TransitTransport) != "",
+		RealityMode:      strings.TrimSpace(req.RealityMode) != "",
+		RealitySNI:       strings.TrimSpace(req.RealitySNI) != "",
+		RealityDest:      strings.TrimSpace(req.RealityDest) != "",
+		CoverTLSPort:     req.CoverTLSPort != nil,
+		ExitSNIMux:       req.ExitSNIMux != nil || req.BehindSNIMux != nil,
+		DirectPort:       req.DirectPort != nil,
+		TransitPort:      req.TransitPort != nil,
+		RealityShortID:   strings.TrimSpace(req.RealityShortID) != "",
+	}
+}
+
+func legacyNodeMaskFromPatch(req patchNodeRequest) legacyNodeFieldMask {
+	return legacyNodeFieldMask{
+		ClientTransport:  req.ClientTransport != nil,
+		TransitTransport: req.TransitTransport != nil,
+		RealityMode:      req.RealityMode != nil,
+		RealitySNI:       req.RealitySNI != nil,
+		RealityDest:      req.RealityDest != nil,
+		CoverTLSPort:     req.CoverTLSPort != nil,
+		ExitSNIMux:       req.ExitSNIMux != nil || req.BehindSNIMux != nil,
+		DirectPort:       req.DirectPort != nil,
+		TransitPort:      req.TransitPort != nil,
+		RealityShortID:   req.RealityShortID != nil,
+	}
+}
+
+func syncNodeCoreAndLegacy(reg *core.Registry, node *store.Node, coreConfigExplicit bool, mask legacyNodeFieldMask) error {
+	if node == nil {
+		return nil
+	}
+	if reg == nil {
+		reg = core.DefaultRegistry()
+	}
+	coreType := normalizeCoreTypeForDiff(node.CoreType)
+	node.CoreType = coreType
+	drv, ok := reg.Get(coreType)
+	if !ok {
+		return fmt.Errorf("unsupported core_type %q", coreType)
+	}
+	normJSON, err := drv.NormalizeCoreConfig(node.CoreConfigJSON)
+	if err != nil {
+		return err
+	}
+	node.CoreConfigJSON = normJSON
+
+	if coreType != core.CoreTypeXray {
+		return nil
+	}
+
+	var parsedCfg core.XrayCoreConfig
+	if err := json.Unmarshal([]byte(normJSON), &parsedCfg); err != nil {
+		return fmt.Errorf("decode xray core_config: %w", err)
+	}
+	if coreConfigExplicit {
+		applyCoreConfigToNodeFields(node, parsedCfg, mask)
+	}
+	if err := applyLegacyMaskToCoreConfig(node, &parsedCfg, mask); err != nil {
+		return err
+	}
+
+	updatedRaw, err := json.Marshal(parsedCfg)
+	if err != nil {
+		return err
+	}
+	tempNC := storeNodeToGraphConfig(*node)
+	tempNC.CoreConfigJSON = string(updatedRaw)
+	if _, err := core.SyncXrayNodeConfig(&tempNC); err != nil {
+		return err
+	}
+	copySyncedXrayFieldsToStoreNode(node, tempNC)
+	return nil
+}
+
+func applyCoreConfigToNodeFields(node *store.Node, parsedCfg core.XrayCoreConfig, mask legacyNodeFieldMask) {
+	applyCoreConfigTransportAndPorts(node, parsedCfg, mask)
+	applyCoreConfigRealityFields(node, parsedCfg, mask)
+}
+
+func applyCoreConfigTransportAndPorts(node *store.Node, parsedCfg core.XrayCoreConfig, mask legacyNodeFieldMask) {
+	if !mask.ClientTransport && (parsedCfg.ClientTransport == xray.ClientTransportXHTTP || parsedCfg.ClientTransport == xray.ClientTransportVision) {
+		node.ClientTransport = parsedCfg.ClientTransport
+	}
+	if !mask.TransitTransport && parsedCfg.TransitTransport != "" {
+		node.TransitTransport = parsedCfg.TransitTransport
+	}
+	if !mask.DirectPort && parsedCfg.DirectPort > 0 {
+		node.DirectPort = parsedCfg.DirectPort
+	}
+	if !mask.TransitPort && parsedCfg.TransitPort > 0 {
+		node.TransitPort = parsedCfg.TransitPort
+	}
+}
+
+func applyCoreConfigRealityFields(node *store.Node, parsedCfg core.XrayCoreConfig, mask legacyNodeFieldMask) {
+	if !mask.RealityMode && parsedCfg.RealityMode != "" {
+		node.RealityMode = parsedCfg.RealityMode
+	}
+	if !mask.RealitySNI && parsedCfg.RealitySNI != "" {
+		node.RealitySNI = parsedCfg.RealitySNI
+	}
+	if !mask.RealityDest && parsedCfg.RealityDest != "" {
+		node.RealityDest = parsedCfg.RealityDest
+	}
+	if !mask.CoverTLSPort && parsedCfg.CoverTLSPort > 0 {
+		node.CoverTLSPort = parsedCfg.CoverTLSPort
+	}
+	if !mask.ExitSNIMux && parsedCfg.ExitSNIMux != nil {
+		node.ExitSNIMux = *parsedCfg.ExitSNIMux
+	}
+	if !mask.RealityShortID && len(parsedCfg.ShortIDs) > 0 {
+		node.RealityShortID = parsedCfg.ShortIDs[0]
+	}
+}
+
+func applyLegacyMaskToCoreConfig(node *store.Node, parsedCfg *core.XrayCoreConfig, mask legacyNodeFieldMask) error {
+	if mask.ClientTransport {
+		ct, err := xray.NormalizeClientTransport(node.ClientTransport)
+		if err != nil {
+			return errors.New("client_transport must be 'xhttp' or 'vision'")
+		}
+		node.ClientTransport = ct
+		parsedCfg.ClientTransport = ct
+	}
+	if mask.TransitTransport {
+		parsedCfg.TransitTransport = node.TransitTransport
+	}
+	if mask.RealityMode {
+		parsedCfg.RealityMode = node.RealityMode
+	}
+	if mask.RealitySNI {
+		parsedCfg.RealitySNI = node.RealitySNI
+	}
+	if mask.RealityDest {
+		parsedCfg.RealityDest = node.RealityDest
+	}
+	if mask.CoverTLSPort {
+		parsedCfg.CoverTLSPort = node.CoverTLSPort
+	}
+	if mask.ExitSNIMux {
+		v := node.ExitSNIMux
+		parsedCfg.ExitSNIMux = &v
+	}
+	if mask.DirectPort {
+		parsedCfg.DirectPort = node.DirectPort
+	}
+	if mask.TransitPort {
+		parsedCfg.TransitPort = node.TransitPort
+	}
+	if mask.RealityShortID {
+		if node.RealityShortID == "" {
+			parsedCfg.ShortIDs = nil
+		} else {
+			parsedCfg.ShortIDs = []string{node.RealityShortID}
+		}
+	}
+	return nil
+}
+
+func copySyncedXrayFieldsToStoreNode(node *store.Node, tempNC xray.NodeConfig) {
+	node.CoreConfigJSON = tempNC.CoreConfigJSON
+	if tempNC.ClientTransport == xray.ClientTransportXHTTP || tempNC.ClientTransport == xray.ClientTransportVision {
+		node.ClientTransport = tempNC.ClientTransport
+	} else if node.ClientTransport == "" {
+		node.ClientTransport = xray.ClientTransportXHTTP
+	}
+	node.TransitTransport = tempNC.TransitTransport
+	node.RealityMode = tempNC.RealityMode
+	node.RealitySNI = tempNC.RealitySNI
+	node.RealityDest = tempNC.RealityDest
+	node.CoverTLSPort = tempNC.CoverTLSPort
+	node.ExitSNIMux = tempNC.ExitSNIMux
+	node.DirectPort = tempNC.DirectPort
+	node.TransitPort = tempNC.TransitPort
 }

@@ -47,6 +47,66 @@ func (_m *MockSettingsService) EXPECT() *MockSettingsService_Expecter {
 	return &MockSettingsService_Expecter{mock: &_m.Mock}
 }
 
+// GetCoreSettings provides a mock function for the type MockSettingsService
+func (_mock *MockSettingsService) GetCoreSettings(ctx context.Context) (CoreSettingsDTO, error) {
+	ret := _mock.Called(ctx)
+
+	if len(ret) == 0 {
+		panic("no return value specified for GetCoreSettings")
+	}
+
+	var r0 CoreSettingsDTO
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context) (CoreSettingsDTO, error)); ok {
+		return returnFunc(ctx)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context) CoreSettingsDTO); ok {
+		r0 = returnFunc(ctx)
+	} else {
+		r0 = ret.Get(0).(CoreSettingsDTO)
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context) error); ok {
+		r1 = returnFunc(ctx)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockSettingsService_GetCoreSettings_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'GetCoreSettings'
+type MockSettingsService_GetCoreSettings_Call struct {
+	*mock.Call
+}
+
+// GetCoreSettings is a helper method to define mock.On call
+//   - ctx context.Context
+func (_e *MockSettingsService_Expecter) GetCoreSettings(ctx any) *MockSettingsService_GetCoreSettings_Call {
+	return &MockSettingsService_GetCoreSettings_Call{Call: _e.mock.On("GetCoreSettings", ctx)}
+}
+
+func (_c *MockSettingsService_GetCoreSettings_Call) Run(run func(ctx context.Context)) *MockSettingsService_GetCoreSettings_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		run(
+			arg0,
+		)
+	})
+	return _c
+}
+
+func (_c *MockSettingsService_GetCoreSettings_Call) Return(coreSettingsDTO CoreSettingsDTO, err error) *MockSettingsService_GetCoreSettings_Call {
+	_c.Call.Return(coreSettingsDTO, err)
+	return _c
+}
+
+func (_c *MockSettingsService_GetCoreSettings_Call) RunAndReturn(run func(ctx context.Context) (CoreSettingsDTO, error)) *MockSettingsService_GetCoreSettings_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // GetGeneralSettings provides a mock function for the type MockSettingsService
 func (_mock *MockSettingsService) GetGeneralSettings(ctx context.Context) (GeneralSettingsDTO, error) {
 	ret := _mock.Called(ctx)
@@ -349,6 +409,72 @@ func (_c *MockSettingsService_ResetSubscriptionPageSettings_Call) Return(subscri
 }
 
 func (_c *MockSettingsService_ResetSubscriptionPageSettings_Call) RunAndReturn(run func(ctx context.Context) (SubscriptionPageSettingsDTO, error)) *MockSettingsService_ResetSubscriptionPageSettings_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// UpdateCoreSettings provides a mock function for the type MockSettingsService
+func (_mock *MockSettingsService) UpdateCoreSettings(ctx context.Context, req UpdateCoreSettingsRequest) (CoreSettingsDTO, error) {
+	ret := _mock.Called(ctx, req)
+
+	if len(ret) == 0 {
+		panic("no return value specified for UpdateCoreSettings")
+	}
+
+	var r0 CoreSettingsDTO
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, UpdateCoreSettingsRequest) (CoreSettingsDTO, error)); ok {
+		return returnFunc(ctx, req)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, UpdateCoreSettingsRequest) CoreSettingsDTO); ok {
+		r0 = returnFunc(ctx, req)
+	} else {
+		r0 = ret.Get(0).(CoreSettingsDTO)
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, UpdateCoreSettingsRequest) error); ok {
+		r1 = returnFunc(ctx, req)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockSettingsService_UpdateCoreSettings_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'UpdateCoreSettings'
+type MockSettingsService_UpdateCoreSettings_Call struct {
+	*mock.Call
+}
+
+// UpdateCoreSettings is a helper method to define mock.On call
+//   - ctx context.Context
+//   - req UpdateCoreSettingsRequest
+func (_e *MockSettingsService_Expecter) UpdateCoreSettings(ctx any, req any) *MockSettingsService_UpdateCoreSettings_Call {
+	return &MockSettingsService_UpdateCoreSettings_Call{Call: _e.mock.On("UpdateCoreSettings", ctx, req)}
+}
+
+func (_c *MockSettingsService_UpdateCoreSettings_Call) Run(run func(ctx context.Context, req UpdateCoreSettingsRequest)) *MockSettingsService_UpdateCoreSettings_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 UpdateCoreSettingsRequest
+		if args[1] != nil {
+			arg1 = args[1].(UpdateCoreSettingsRequest)
+		}
+		run(
+			arg0,
+			arg1,
+		)
+	})
+	return _c
+}
+
+func (_c *MockSettingsService_UpdateCoreSettings_Call) Return(coreSettingsDTO CoreSettingsDTO, err error) *MockSettingsService_UpdateCoreSettings_Call {
+	_c.Call.Return(coreSettingsDTO, err)
+	return _c
+}
+
+func (_c *MockSettingsService_UpdateCoreSettings_Call) RunAndReturn(run func(ctx context.Context, req UpdateCoreSettingsRequest) (CoreSettingsDTO, error)) *MockSettingsService_UpdateCoreSettings_Call {
 	_c.Call.Return(run)
 	return _c
 }

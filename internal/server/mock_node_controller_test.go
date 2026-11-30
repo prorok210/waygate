@@ -8,6 +8,7 @@ import (
 	"context"
 
 	"github.com/prorok210/waygate/internal/proto"
+	"github.com/prorok210/waygate/internal/sync"
 	mock "github.com/stretchr/testify/mock"
 )
 
@@ -45,6 +46,80 @@ type MockNodeController_Expecter struct {
 
 func (_m *MockNodeController) EXPECT() *MockNodeController_Expecter {
 	return &MockNodeController_Expecter{mock: &_m.Mock}
+}
+
+// GetNodeConfig provides a mock function for the type MockNodeController
+func (_mock *MockNodeController) GetNodeConfig(ctx context.Context, nodeID int64, revealSecrets bool) (*sync.NodeConfigSnapshot, error) {
+	ret := _mock.Called(ctx, nodeID, revealSecrets)
+
+	if len(ret) == 0 {
+		panic("no return value specified for GetNodeConfig")
+	}
+
+	var r0 *sync.NodeConfigSnapshot
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, int64, bool) (*sync.NodeConfigSnapshot, error)); ok {
+		return returnFunc(ctx, nodeID, revealSecrets)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, int64, bool) *sync.NodeConfigSnapshot); ok {
+		r0 = returnFunc(ctx, nodeID, revealSecrets)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(*sync.NodeConfigSnapshot)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, int64, bool) error); ok {
+		r1 = returnFunc(ctx, nodeID, revealSecrets)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockNodeController_GetNodeConfig_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'GetNodeConfig'
+type MockNodeController_GetNodeConfig_Call struct {
+	*mock.Call
+}
+
+// GetNodeConfig is a helper method to define mock.On call
+//   - ctx context.Context
+//   - nodeID int64
+//   - revealSecrets bool
+func (_e *MockNodeController_Expecter) GetNodeConfig(ctx any, nodeID any, revealSecrets any) *MockNodeController_GetNodeConfig_Call {
+	return &MockNodeController_GetNodeConfig_Call{Call: _e.mock.On("GetNodeConfig", ctx, nodeID, revealSecrets)}
+}
+
+func (_c *MockNodeController_GetNodeConfig_Call) Run(run func(ctx context.Context, nodeID int64, revealSecrets bool)) *MockNodeController_GetNodeConfig_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 int64
+		if args[1] != nil {
+			arg1 = args[1].(int64)
+		}
+		var arg2 bool
+		if args[2] != nil {
+			arg2 = args[2].(bool)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
+func (_c *MockNodeController_GetNodeConfig_Call) Return(nodeConfigSnapshot *sync.NodeConfigSnapshot, err error) *MockNodeController_GetNodeConfig_Call {
+	_c.Call.Return(nodeConfigSnapshot, err)
+	return _c
+}
+
+func (_c *MockNodeController_GetNodeConfig_Call) RunAndReturn(run func(ctx context.Context, nodeID int64, revealSecrets bool) (*sync.NodeConfigSnapshot, error)) *MockNodeController_GetNodeConfig_Call {
+	_c.Call.Return(run)
+	return _c
 }
 
 // GetNodeHostInfo provides a mock function for the type MockNodeController
@@ -115,6 +190,80 @@ func (_c *MockNodeController_GetNodeHostInfo_Call) RunAndReturn(run func(ctx con
 	return _c
 }
 
+// PreviewNodeConfig provides a mock function for the type MockNodeController
+func (_mock *MockNodeController) PreviewNodeConfig(ctx context.Context, nodeID int64, candidate sync.NodeConfigCandidate) (*sync.NodeConfigPreview, error) {
+	ret := _mock.Called(ctx, nodeID, candidate)
+
+	if len(ret) == 0 {
+		panic("no return value specified for PreviewNodeConfig")
+	}
+
+	var r0 *sync.NodeConfigPreview
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, int64, sync.NodeConfigCandidate) (*sync.NodeConfigPreview, error)); ok {
+		return returnFunc(ctx, nodeID, candidate)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, int64, sync.NodeConfigCandidate) *sync.NodeConfigPreview); ok {
+		r0 = returnFunc(ctx, nodeID, candidate)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(*sync.NodeConfigPreview)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, int64, sync.NodeConfigCandidate) error); ok {
+		r1 = returnFunc(ctx, nodeID, candidate)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockNodeController_PreviewNodeConfig_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'PreviewNodeConfig'
+type MockNodeController_PreviewNodeConfig_Call struct {
+	*mock.Call
+}
+
+// PreviewNodeConfig is a helper method to define mock.On call
+//   - ctx context.Context
+//   - nodeID int64
+//   - candidate sync.NodeConfigCandidate
+func (_e *MockNodeController_Expecter) PreviewNodeConfig(ctx any, nodeID any, candidate any) *MockNodeController_PreviewNodeConfig_Call {
+	return &MockNodeController_PreviewNodeConfig_Call{Call: _e.mock.On("PreviewNodeConfig", ctx, nodeID, candidate)}
+}
+
+func (_c *MockNodeController_PreviewNodeConfig_Call) Run(run func(ctx context.Context, nodeID int64, candidate sync.NodeConfigCandidate)) *MockNodeController_PreviewNodeConfig_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 int64
+		if args[1] != nil {
+			arg1 = args[1].(int64)
+		}
+		var arg2 sync.NodeConfigCandidate
+		if args[2] != nil {
+			arg2 = args[2].(sync.NodeConfigCandidate)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
+func (_c *MockNodeController_PreviewNodeConfig_Call) Return(nodeConfigPreview *sync.NodeConfigPreview, err error) *MockNodeController_PreviewNodeConfig_Call {
+	_c.Call.Return(nodeConfigPreview, err)
+	return _c
+}
+
+func (_c *MockNodeController_PreviewNodeConfig_Call) RunAndReturn(run func(ctx context.Context, nodeID int64, candidate sync.NodeConfigCandidate) (*sync.NodeConfigPreview, error)) *MockNodeController_PreviewNodeConfig_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // ReconcileCluster provides a mock function for the type MockNodeController
 func (_mock *MockNodeController) ReconcileCluster(ctx context.Context) error {
 	ret := _mock.Called(ctx)
@@ -162,6 +311,80 @@ func (_c *MockNodeController_ReconcileCluster_Call) Return(err error) *MockNodeC
 }
 
 func (_c *MockNodeController_ReconcileCluster_Call) RunAndReturn(run func(ctx context.Context) error) *MockNodeController_ReconcileCluster_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// ResetNodeConfig provides a mock function for the type MockNodeController
+func (_mock *MockNodeController) ResetNodeConfig(ctx context.Context, nodeID int64, apply bool) (*sync.NodeConfigApplyResult, error) {
+	ret := _mock.Called(ctx, nodeID, apply)
+
+	if len(ret) == 0 {
+		panic("no return value specified for ResetNodeConfig")
+	}
+
+	var r0 *sync.NodeConfigApplyResult
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, int64, bool) (*sync.NodeConfigApplyResult, error)); ok {
+		return returnFunc(ctx, nodeID, apply)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, int64, bool) *sync.NodeConfigApplyResult); ok {
+		r0 = returnFunc(ctx, nodeID, apply)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(*sync.NodeConfigApplyResult)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, int64, bool) error); ok {
+		r1 = returnFunc(ctx, nodeID, apply)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockNodeController_ResetNodeConfig_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'ResetNodeConfig'
+type MockNodeController_ResetNodeConfig_Call struct {
+	*mock.Call
+}
+
+// ResetNodeConfig is a helper method to define mock.On call
+//   - ctx context.Context
+//   - nodeID int64
+//   - apply bool
+func (_e *MockNodeController_Expecter) ResetNodeConfig(ctx any, nodeID any, apply any) *MockNodeController_ResetNodeConfig_Call {
+	return &MockNodeController_ResetNodeConfig_Call{Call: _e.mock.On("ResetNodeConfig", ctx, nodeID, apply)}
+}
+
+func (_c *MockNodeController_ResetNodeConfig_Call) Run(run func(ctx context.Context, nodeID int64, apply bool)) *MockNodeController_ResetNodeConfig_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 int64
+		if args[1] != nil {
+			arg1 = args[1].(int64)
+		}
+		var arg2 bool
+		if args[2] != nil {
+			arg2 = args[2].(bool)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
+func (_c *MockNodeController_ResetNodeConfig_Call) Return(nodeConfigApplyResult *sync.NodeConfigApplyResult, err error) *MockNodeController_ResetNodeConfig_Call {
+	_c.Call.Return(nodeConfigApplyResult, err)
+	return _c
+}
+
+func (_c *MockNodeController_ResetNodeConfig_Call) RunAndReturn(run func(ctx context.Context, nodeID int64, apply bool) (*sync.NodeConfigApplyResult, error)) *MockNodeController_ResetNodeConfig_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -294,6 +517,154 @@ func (_c *MockNodeController_SyncNode_Call) Return(configHash string, err error)
 }
 
 func (_c *MockNodeController_SyncNode_Call) RunAndReturn(run func(ctx context.Context, nodeID int64) (string, error)) *MockNodeController_SyncNode_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// UpdateNodeConfig provides a mock function for the type MockNodeController
+func (_mock *MockNodeController) UpdateNodeConfig(ctx context.Context, nodeID int64, candidate sync.NodeConfigCandidate) (*sync.NodeConfigApplyResult, error) {
+	ret := _mock.Called(ctx, nodeID, candidate)
+
+	if len(ret) == 0 {
+		panic("no return value specified for UpdateNodeConfig")
+	}
+
+	var r0 *sync.NodeConfigApplyResult
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, int64, sync.NodeConfigCandidate) (*sync.NodeConfigApplyResult, error)); ok {
+		return returnFunc(ctx, nodeID, candidate)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, int64, sync.NodeConfigCandidate) *sync.NodeConfigApplyResult); ok {
+		r0 = returnFunc(ctx, nodeID, candidate)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(*sync.NodeConfigApplyResult)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, int64, sync.NodeConfigCandidate) error); ok {
+		r1 = returnFunc(ctx, nodeID, candidate)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockNodeController_UpdateNodeConfig_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'UpdateNodeConfig'
+type MockNodeController_UpdateNodeConfig_Call struct {
+	*mock.Call
+}
+
+// UpdateNodeConfig is a helper method to define mock.On call
+//   - ctx context.Context
+//   - nodeID int64
+//   - candidate sync.NodeConfigCandidate
+func (_e *MockNodeController_Expecter) UpdateNodeConfig(ctx any, nodeID any, candidate any) *MockNodeController_UpdateNodeConfig_Call {
+	return &MockNodeController_UpdateNodeConfig_Call{Call: _e.mock.On("UpdateNodeConfig", ctx, nodeID, candidate)}
+}
+
+func (_c *MockNodeController_UpdateNodeConfig_Call) Run(run func(ctx context.Context, nodeID int64, candidate sync.NodeConfigCandidate)) *MockNodeController_UpdateNodeConfig_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 int64
+		if args[1] != nil {
+			arg1 = args[1].(int64)
+		}
+		var arg2 sync.NodeConfigCandidate
+		if args[2] != nil {
+			arg2 = args[2].(sync.NodeConfigCandidate)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
+func (_c *MockNodeController_UpdateNodeConfig_Call) Return(nodeConfigApplyResult *sync.NodeConfigApplyResult, err error) *MockNodeController_UpdateNodeConfig_Call {
+	_c.Call.Return(nodeConfigApplyResult, err)
+	return _c
+}
+
+func (_c *MockNodeController_UpdateNodeConfig_Call) RunAndReturn(run func(ctx context.Context, nodeID int64, candidate sync.NodeConfigCandidate) (*sync.NodeConfigApplyResult, error)) *MockNodeController_UpdateNodeConfig_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// ValidateNodeConfig provides a mock function for the type MockNodeController
+func (_mock *MockNodeController) ValidateNodeConfig(ctx context.Context, nodeID int64, candidate sync.NodeConfigCandidate) (*sync.NodeConfigValidation, error) {
+	ret := _mock.Called(ctx, nodeID, candidate)
+
+	if len(ret) == 0 {
+		panic("no return value specified for ValidateNodeConfig")
+	}
+
+	var r0 *sync.NodeConfigValidation
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, int64, sync.NodeConfigCandidate) (*sync.NodeConfigValidation, error)); ok {
+		return returnFunc(ctx, nodeID, candidate)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, int64, sync.NodeConfigCandidate) *sync.NodeConfigValidation); ok {
+		r0 = returnFunc(ctx, nodeID, candidate)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(*sync.NodeConfigValidation)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, int64, sync.NodeConfigCandidate) error); ok {
+		r1 = returnFunc(ctx, nodeID, candidate)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockNodeController_ValidateNodeConfig_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'ValidateNodeConfig'
+type MockNodeController_ValidateNodeConfig_Call struct {
+	*mock.Call
+}
+
+// ValidateNodeConfig is a helper method to define mock.On call
+//   - ctx context.Context
+//   - nodeID int64
+//   - candidate sync.NodeConfigCandidate
+func (_e *MockNodeController_Expecter) ValidateNodeConfig(ctx any, nodeID any, candidate any) *MockNodeController_ValidateNodeConfig_Call {
+	return &MockNodeController_ValidateNodeConfig_Call{Call: _e.mock.On("ValidateNodeConfig", ctx, nodeID, candidate)}
+}
+
+func (_c *MockNodeController_ValidateNodeConfig_Call) Run(run func(ctx context.Context, nodeID int64, candidate sync.NodeConfigCandidate)) *MockNodeController_ValidateNodeConfig_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 int64
+		if args[1] != nil {
+			arg1 = args[1].(int64)
+		}
+		var arg2 sync.NodeConfigCandidate
+		if args[2] != nil {
+			arg2 = args[2].(sync.NodeConfigCandidate)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
+func (_c *MockNodeController_ValidateNodeConfig_Call) Return(nodeConfigValidation *sync.NodeConfigValidation, err error) *MockNodeController_ValidateNodeConfig_Call {
+	_c.Call.Return(nodeConfigValidation, err)
+	return _c
+}
+
+func (_c *MockNodeController_ValidateNodeConfig_Call) RunAndReturn(run func(ctx context.Context, nodeID int64, candidate sync.NodeConfigCandidate) (*sync.NodeConfigValidation, error)) *MockNodeController_ValidateNodeConfig_Call {
 	_c.Call.Return(run)
 	return _c
 }
