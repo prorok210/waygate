@@ -975,3 +975,41 @@ func TestHandler_RejectsSSEStreamRoute(t *testing.T) {
 		assert.Equalf(t, http.StatusNotFound, rec.Code, "path=%s", path)
 	}
 }
+
+func TestHandler_FormatXrayClientJSON(t *testing.T) {
+	now := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
+	p := sampleActiveProfile(now)
+	pInactive := sampleActiveProfile(now)
+	pInactive.SubToken = "inactive_xray_tok_0001"
+	pInactive.Status = StatusDisabled
+
+	prov := &stubProvider{
+		profiles: map[string]*Profile{
+			p.SubToken:         p,
+			pInactive.SubToken: pInactive,
+		},
+	}
+	h, err := NewHandler("/sub", prov, WithClock(func() time.Time { return now }))
+	require.NoError(t, err)
+
+	for _, q := range []string{"?format=xray", "?format=xray-json"} {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/sub/"+p.SubToken+q, nil))
+		require.Equal(t, http.StatusOK, rec.Code)
+		assert.Equal(t, "application/json; charset=utf-8", rec.Header().Get("Content-Type"))
+
+		var doc map[string]any
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &doc))
+		assert.Contains(t, doc, "inbounds")
+		assert.Contains(t, doc, "outbounds")
+		assert.Contains(t, doc, "routing")
+		assert.Contains(t, doc, "dns")
+	}
+
+	// Inactive profile fails closed with 403 and no secrets leaked.
+	recDis := httptest.NewRecorder()
+	h.ServeHTTP(recDis, httptest.NewRequest(http.MethodGet, "/sub/"+pInactive.SubToken+"?format=xray", nil))
+	require.Equal(t, http.StatusForbidden, recDis.Code)
+	assert.NotContains(t, recDis.Body.String(), pInactive.VLESSUUID)
+	assert.NotContains(t, recDis.Body.String(), "198.51.100.10")
+}

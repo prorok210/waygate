@@ -62,6 +62,18 @@ progress{width:100%;height:10px;margin-top:10px;accent-color:var(--accent)}
 .steps{margin:12px 0 0;padding-left:20px;display:grid;gap:6px;font-size:0.9rem;color:var(--muted)}
 .compat-note{margin:12px 0 0;font-size:0.85rem;color:var(--muted)}
 .support-row{margin-top:14px;display:flex;justify-content:flex-end}
+.ep-list{display:grid;gap:10px}
+.ep-item{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;padding:12px 14px;border:1px solid var(--border);border-radius:12px;background:var(--surface)}
+.ep-name{font-weight:600;font-size:0.94rem}
+.ep-badges{display:flex;flex-wrap:wrap;gap:6px}
+.ep-badge{display:inline-flex;align-items:center;padding:3px 9px;border-radius:999px;font-size:0.75rem;font-weight:600;border:1px solid var(--border);background:var(--card);color:var(--text)}
+.ep-badge-relay{background:var(--banner-bg);color:var(--banner-fg);border-color:var(--banner-border)}
+.qr-formats{margin-top:14px;border-top:1px solid var(--border);padding-top:12px}
+.qr-formats summary{cursor:pointer;font-size:0.88rem;font-weight:600;color:var(--accent)}
+.qr-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px;margin-top:12px}
+.qr-card{display:grid;justify-items:center;gap:8px;padding:12px;border:1px solid var(--border);border-radius:12px;background:var(--surface)}
+.qr-card svg{display:block;width:132px;height:132px;background:#ffffff;padding:8px;border-radius:8px}
+.qr-card-label{font-size:0.82rem;font-weight:600;color:var(--text)}
 `
 
 const htmlPageJS = `(function(){var root=document.documentElement;var themeBtn=document.getElementById("theme-toggle-btn");var langBtn=document.getElementById("lang-toggle-btn");var copyBtn=document.getElementById("copy-sub-btn");var subInp=document.getElementById("sub-url-input");function safeGet(k){try{return localStorage.getItem(k);}catch(e){return null;}}function safeSet(k,v){try{localStorage.setItem(k,v);}catch(e){}}function currentTheme(){var t=root.getAttribute("data-theme")||"system";if(t==="dark"||t==="light"){return t;}if(window.matchMedia&&window.matchMedia("(prefers-color-scheme:dark)").matches){return "dark";}return "light";}function applyTheme(t){root.setAttribute("data-theme",t);if(!themeBtn){return;}var eff=currentTheme();var lang=root.getAttribute("lang")||"en";if(eff==="dark"){themeBtn.textContent=lang==="ru"?"Светлая тема":"Light theme";}else{themeBtn.textContent=lang==="ru"?"Тёмная тема":"Dark theme";}}function applyLang(lang){if(lang!=="ru"&&lang!=="en"){lang="en";}root.setAttribute("lang",lang);var nodes=document.querySelectorAll("[data-en][data-ru]");for(var i=0;i<nodes.length;i++){nodes[i].textContent=nodes[i].getAttribute("data-"+lang);}if(langBtn){langBtn.textContent=lang==="ru"?"EN / RU":"EN / RU";}applyTheme(root.getAttribute("data-theme")||"system");}var savedTheme=safeGet("wg_sub_theme");if(savedTheme==="dark"||savedTheme==="light"||savedTheme==="system"){applyTheme(savedTheme);}else{applyTheme(root.getAttribute("data-theme")||"system");}var savedLang=safeGet("wg_sub_lang");if(savedLang==="en"||savedLang==="ru"){applyLang(savedLang);}if(themeBtn){themeBtn.addEventListener("click",function(){var next=currentTheme()==="dark"?"light":"dark";safeSet("wg_sub_theme",next);applyTheme(next);});}if(langBtn){langBtn.addEventListener("click",function(){var cur=root.getAttribute("lang")==="ru"?"ru":"en";var next=cur==="ru"?"en":"ru";safeSet("wg_sub_lang",next);applyLang(next);});}if(copyBtn&&subInp){copyBtn.addEventListener("click",function(){var text=subInp.value;function mark(){var lang=root.getAttribute("lang")==="ru"?"ru":"en";copyBtn.textContent=lang==="ru"?"Скопировано":"Copied";setTimeout(function(){var cur=root.getAttribute("lang")==="ru"?"ru":"en";copyBtn.textContent=cur==="ru"?"Копировать":"Copy URL";},1800);}if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(text).then(mark,fallback);}else{fallback();}function fallback(){subInp.focus();subInp.select();try{document.execCommand("copy");mark();}catch(e){}}});}var tabs=document.querySelectorAll(".os-tab");var panels=document.querySelectorAll(".os-panel");if(tabs.length&&panels.length){function selectOS(os){for(var i=0;i<tabs.length;i++){var active=tabs[i].getAttribute("data-os")===os;tabs[i].classList.toggle("is-active",active);tabs[i].setAttribute("aria-selected",active?"true":"false");}for(var j=0;j<panels.length;j++){panels[j].hidden=panels[j].getAttribute("data-os-panel")!==os;}}var ua=(navigator.userAgent||"").toLowerCase();var detected="ios";if(ua.indexOf("android")>=0){detected="android";}else if(ua.indexOf("iphone")>=0||ua.indexOf("ipad")>=0||ua.indexOf("ipod")>=0){detected="ios";}else if(ua.indexOf("mac")>=0){detected="macos";}else if(ua.indexOf("win")>=0){detected="windows";}else if(ua.indexOf("linux")>=0){detected="linux";}selectOS(detected);for(var k=0;k<tabs.length;k++){tabs[k].addEventListener("click",function(){selectOS(this.getAttribute("data-os"));});}}})();`
@@ -191,14 +203,54 @@ const htmlPageTemplate = `<!DOCTYPE html>
     <h2 data-en="Download Formats" data-ru="Форматы конфигурации">{{if eq .Lang "ru"}}Форматы конфигурации{{else}}Download Formats{{end}}</h2>
     <div class="btn-grid">
       <a class="btn" href="{{.Formats.VLESS}}">VLESS (Base64)</a>
-      <a class="btn" href="{{.Formats.SingBox}}">sing-box (JSON)</a>
-      <a class="btn" href="{{.Formats.Clash}}">Clash / Mihomo (YAML)</a>
+      <a class="btn" href="{{.Formats.Xray}}" download="waygate-xray.json">Xray-core (JSON)</a>
+      <a class="btn" href="{{.Formats.SingBox}}" download="waygate-singbox.json">sing-box (JSON)</a>
+      <a class="btn" href="{{.Formats.Clash}}" download="waygate-clash.yaml">Clash / Mihomo (YAML)</a>
       <a class="btn" href="{{.Formats.JSON}}">JSON (Metadata)</a>
     </div>
+    {{- if .FormatQRs}}
+    <details class="qr-formats">
+      <summary data-en="Format QR Codes" data-ru="QR-коды форматов">{{if eq .Lang "ru"}}QR-коды форматов{{else}}Format QR Codes{{end}}</summary>
+      <div class="qr-grid">
+        {{- range .FormatQRs}}
+        <div class="qr-card" data-qr-format="{{.ID}}">
+          {{.QRSVG}}
+          <span class="qr-card-label">{{.Label}}</span>
+        </div>
+        {{- end}}
+      </div>
+    </details>
+    {{- end}}
     {{- if .HasXHTTP}}
     <p class="compat-note" data-en="Note: XHTTP profiles work best with Happ, v2rayNG, Hiddify, Streisand, and Mihomo/Clash. Upstream sing-box does not natively support Xray XHTTP." data-ru="Примечание: профили XHTTP лучше всего работают в Happ, v2rayNG, Hiddify, Streisand и Mihomo/Clash. Оригинальный sing-box не поддерживает Xray XHTTP.">{{if eq .Lang "ru"}}Примечание: профили XHTTP лучше всего работают в Happ, v2rayNG, Hiddify, Streisand и Mihomo/Clash. Оригинальный sing-box не поддерживает Xray XHTTP.{{else}}Note: XHTTP profiles work best with Happ, v2rayNG, Hiddify, Streisand, and Mihomo/Clash. Upstream sing-box does not natively support Xray XHTTP.{{end}}</p>
     {{- end}}
   </section>
+
+  {{- if .EndpointSummaries}}
+  <section class="card">
+    <h2 data-en="Routes" data-ru="Маршруты">{{if eq .Lang "ru"}}Маршруты{{else}}Routes{{end}}</h2>
+    <div class="ep-list">
+      {{- range .EndpointSummaries}}
+      <div class="ep-item">
+        <span class="ep-name">{{.Label}}</span>
+        <div class="ep-badges">
+          <span class="ep-badge">{{.Protocol}}</span>
+          <span class="ep-badge">{{.Transport}}</span>
+          <span class="ep-badge">{{.Security}}</span>
+          {{- if .Family}}
+          <span class="ep-badge">{{.Family}}</span>
+          {{- end}}
+          {{- if .IsL4Relayed}}
+          <span class="ep-badge ep-badge-relay">L4 Relay: {{.EntryCoreType}}{{if .SourceCoreType}} -> {{.SourceCoreType}}{{end}}</span>
+          {{- else if .EntryCoreType}}
+          <span class="ep-badge">{{.EntryCoreType}}</span>
+          {{- end}}
+        </div>
+      </div>
+      {{- end}}
+    </div>
+  </section>
+  {{- end}}
   {{- else}}
   <section class="card">
     <div class="notice{{if eq .Status "limited"}} notice-limited{{end}}" role="status" data-en="{{.InactiveNoticeEN}}" data-ru="{{.InactiveNoticeRU}}">{{.InactiveNotice}}</div>
@@ -404,6 +456,7 @@ func defaultHTMLFormatLinks() HTMLFormatLinks {
 		Clash:   "?format=clash",
 		HTML:    "?format=html",
 		JSON:    "?format=json",
+		Xray:    "?format=xray",
 	}
 }
 
@@ -423,6 +476,7 @@ func populateActiveHTMLData(data *HTMLTemplateData, p *Profile, title string, en
 		//nolint:gosec // G203: svg is generated strictly from QR integer module geometry with no embedded user markup.
 		data.QRSVG = template.HTML(svg)
 		data.DeepLinks = buildClientDeepLinks(cleanURL, title, enabledApps)
+		data.FormatQRs = buildFormatQRs(cleanURL)
 	}
 
 	if len(p.Endpoints) > 0 {
@@ -431,13 +485,76 @@ func populateActiveHTMLData(data *HTMLTemplateData, p *Profile, title string, en
 			return err
 		}
 		labels := make([]string, len(eps))
+		summaries := make([]HTMLEndpointSummary, len(eps))
 		for i, ep := range eps {
 			labels[i] = ep.label
+			summaries[i] = buildHTMLEndpointSummary(ep)
 		}
 		data.EndpointLabels = labels
+		data.EndpointSummaries = summaries
 		data.HasXHTTP = HasXHTTPEndpoints(p)
 	}
 	return nil
+}
+
+func buildFormatQRs(cleanURL string) []HTMLFormatQR {
+	specs := []struct {
+		id    string
+		label string
+		query string
+	}{
+		{id: "vless", label: "VLESS", query: "?format=vless"},
+		{id: "xray", label: "Xray-core JSON", query: "?format=xray"},
+		{id: "clash", label: "Clash / Mihomo", query: "?format=clash"},
+		{id: "singbox", label: "sing-box", query: "?format=singbox"},
+	}
+	out := make([]HTMLFormatQR, 0, len(specs))
+	for _, s := range specs {
+		target := cleanURL + s.query
+		svg, err := RenderQRSVG(target)
+		if err != nil {
+			continue
+		}
+		out = append(out, HTMLFormatQR{
+			ID:    s.id,
+			Label: s.label,
+			URL:   target,
+			//nolint:gosec // G203: svg is generated strictly from QR integer module geometry with no embedded user markup.
+			QRSVG: template.HTML(svg),
+		})
+	}
+	return out
+}
+
+func buildHTMLEndpointSummary(ep normalizedEndpoint) HTMLEndpointSummary {
+	fam := ""
+	switch ep.family {
+	case "ipv4":
+		fam = "IPv4"
+	case "ipv6":
+		fam = "IPv6"
+	}
+	return HTMLEndpointSummary{
+		Label:          ep.label,
+		Family:         fam,
+		Protocol:       strings.ToUpper(ep.protocol),
+		Transport:      formatTransportBadge(ep.transport),
+		Security:       strings.ToUpper(ep.security),
+		SourceCoreType: ep.sourceCoreType,
+		EntryCoreType:  ep.entryCoreType,
+		IsL4Relayed:    ep.isL4Relayed(),
+	}
+}
+
+func formatTransportBadge(tr string) string {
+	switch tr {
+	case TransportGRPC:
+		return "gRPC"
+	case TransportHTTPUpgrade:
+		return "HTTPUpgrade"
+	default:
+		return strings.ToUpper(tr)
+	}
 }
 
 func resolvePageLang(acceptLanguage, fallbackLang string) string {

@@ -449,3 +449,84 @@ func TestRenderSingBox_DefaultAndExplicitFingerprint(t *testing.T) {
 	assertUTLSFP("Exit IPv6", "firefox")
 	assertUTLSFP("Default FP", "firefox")
 }
+
+func TestRenderSingBox_HTTPUpgradeSecuritySockoptAndTemplateOverride(t *testing.T) {
+	now := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
+	tfo := true
+	mptcp := false
+	p := sampleActiveProfile(now)
+	p.Endpoints = []Endpoint{
+		{
+			Label:       "HTTPUpgrade TLS",
+			Host:        "198.51.100.40",
+			Port:        443,
+			Security:    SecurityTLS,
+			SNI:         "hu.example.com",
+			HTTPHost:    "hu-host.example.com",
+			Fingerprint: "firefox",
+			ALPN:        []string{"http/1.1"},
+			Transport:   TransportHTTPUpgrade,
+			XHTTPPath:   "/hu-sb",
+			Sockopt: &ClientSockopt{
+				TCPFastOpen: &tfo,
+				TCPMptcp:    &mptcp,
+			},
+		},
+		{
+			Label:     "Plain TCP",
+			Host:      "10.250.0.30",
+			Port:      8080,
+			Security:  SecurityNone,
+			Transport: TransportTCP,
+		},
+	}
+
+	raw, err := RenderSingBoxAt(p, now)
+	require.NoError(t, err)
+	doc := assertSingBox112Schema(t, raw)
+
+	byTag := make(map[string]map[string]any)
+	for _, item := range requireSubSlice(t, doc["outbounds"]) {
+		m := requireSubMap(t, item)
+		byTag[requireSubString(t, m["tag"])] = m
+	}
+
+	hu := byTag["HTTPUpgrade TLS"]
+	assert.Equal(t, true, hu["tcp_fast_open"])
+	assert.Equal(t, false, hu["tcp_multi_path"])
+	huTLS := requireSubMap(t, hu["tls"])
+	assert.Equal(t, true, huTLS["enabled"])
+	assert.NotContains(t, huTLS, "reality")
+	assert.Equal(t, []any{"http/1.1"}, huTLS["alpn"])
+	huTr := requireSubMap(t, hu["transport"])
+	assert.Equal(t, "httpupgrade", huTr["type"])
+	assert.Equal(t, "/hu-sb", huTr["path"])
+	assert.Equal(t, "hu-host.example.com", huTr["host"])
+
+	plain := byTag["Plain TCP"]
+	assert.NotContains(t, plain, "tls")
+	assert.NotContains(t, plain, "flow")
+
+	// SingboxTemplate merges cleanly and preserves generated outbounds.
+	tpl := `{
+		"log": {"level": "info"},
+		"dns": {"strategy": "ipv4_only"},
+		"outbounds": []
+	}`
+	customRaw, err := RenderSingBoxWithOptions(p, now, RenderOptions{SingboxTemplate: tpl})
+	require.NoError(t, err)
+	customDoc := assertSingBox112Schema(t, customRaw)
+	assert.Equal(t, "info", requireSubMap(t, customDoc["log"])["level"])
+	assert.Equal(t, "ipv4_only", requireSubMap(t, customDoc["dns"])["strategy"])
+
+	// Invalid SingboxTemplate fails closed.
+	for _, bad := range []string{
+		`{"bad_section": 1}`,
+		`{"outbounds": [{"type": "direct", "tag": "hijack"}]}`,
+		`not json`,
+	} {
+		_, err := RenderSingBoxWithOptions(p, now, RenderOptions{SingboxTemplate: bad})
+		require.ErrorIs(t, err, ErrInvalidProfile)
+		require.ErrorIs(t, err, ErrInvalidClientTemplate)
+	}
+}

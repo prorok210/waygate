@@ -18,6 +18,7 @@ const (
 	FormatClash   Format = "clash"
 	FormatHTML    Format = "html"
 	FormatJSON    Format = "json"
+	FormatXray    Format = "xray"
 
 	// HeaderFormatWarning communicates non-fatal format compatibility warnings
 	// (such as serving sing-box JSON for Xray XHTTP endpoints).
@@ -41,6 +42,8 @@ func ParseFormat(raw string) (Format, error) {
 		return FormatHTML, nil
 	case string(FormatJSON):
 		return FormatJSON, nil
+	case string(FormatXray), "xray-json":
+		return FormatXray, nil
 	default:
 		return "", ErrInvalidFormat
 	}

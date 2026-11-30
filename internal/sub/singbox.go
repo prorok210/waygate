@@ -2,7 +2,7 @@ package sub
 
 import (
 	"encoding/json"
-	"strings"
+	"fmt"
 	"time"
 )
 
@@ -71,9 +71,24 @@ func RenderSingBox(p *Profile) ([]byte, error) {
 
 // RenderSingBoxAt renders a valid sing-box 1.12+ JSON configuration evaluated at time now.
 func RenderSingBoxAt(p *Profile, now time.Time) ([]byte, error) {
+	return RenderSingBoxWithOptions(p, now, RenderOptions{})
+}
+
+// RenderSingBoxWithOptions renders a valid sing-box 1.12+ JSON configuration with
+// optional client template overrides evaluated at time now.
+func RenderSingBoxWithOptions(p *Profile, now time.Time, opts RenderOptions) ([]byte, error) {
 	eps, err := normalizeProfileEndpoints(p, now)
 	if err != nil {
 		return nil, err
+	}
+
+	effOpts := effectiveRenderOptions(p, opts)
+	var tplMap map[string]any
+	if effOpts.SingboxTemplate != "" {
+		tplMap, err = parseAndValidateJSONTemplate(effOpts.SingboxTemplate, singboxAllowedTopKeys, "outbounds")
+		if err != nil {
+			return nil, fmt.Errorf("%w: %w", ErrInvalidProfile, err)
+		}
 	}
 
 	reserved := map[string]struct{}{
@@ -86,11 +101,44 @@ func RenderSingBoxAt(p *Profile, now time.Time) ([]byte, error) {
 	outbounds := buildSingBoxOutbounds(p.VLESSUUID, eps, tags)
 	cfg := buildSingBoxConfig(outbounds)
 
-	data, err := json.MarshalIndent(cfg, "", "  ")
+	if tplMap == nil {
+		data, err := json.MarshalIndent(cfg, "", "  ")
+		if err != nil {
+			return nil, err
+		}
+		return append(data, '\n'), nil
+	}
+
+	merged, err := mergeSingBoxTemplate(cfg, outbounds, tplMap)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrInvalidProfile, err)
+	}
+	data, err := json.MarshalIndent(merged, "", "  ")
 	if err != nil {
 		return nil, err
 	}
 	return append(data, '\n'), nil
+}
+
+func mergeSingBoxTemplate(cfg singBoxConfig, outbounds []singBoxMap, tplMap map[string]any) (map[string]any, error) {
+	rawBase, err := json.Marshal(cfg)
+	if err != nil {
+		return nil, err
+	}
+	var baseMap map[string]any
+	if err := json.Unmarshal(rawBase, &baseMap); err != nil {
+		return nil, err
+	}
+	override := make(map[string]any, len(tplMap))
+	for k, v := range tplMap {
+		if k == "outbounds" {
+			continue
+		}
+		override[k] = v
+	}
+	merged := deepMergeMaps(baseMap, override)
+	merged["outbounds"] = outbounds
+	return merged, nil
 }
 
 func buildSingBoxOutbounds(vlessUUID string, eps []normalizedEndpoint, tags []string) []singBoxMap {
@@ -144,13 +192,49 @@ func buildSingBoxOutbounds(vlessUUID string, eps []normalizedEndpoint, tags []st
 
 func buildSingBoxVLESSOutbound(tag, vlessUUID string, ep normalizedEndpoint) singBoxMap {
 	ob := singBoxMap{
-		"type":            "vless",
+		"type":            ep.protocol,
 		"tag":             tag,
 		"server":          ep.host,
 		"server_port":     ep.port,
 		"uuid":            vlessUUID,
 		"packet_encoding": "xudp",
-		"tls": singBoxMap{
+	}
+	if tlsObj := buildSingBoxTLS(ep); tlsObj != nil {
+		ob["tls"] = tlsObj
+	}
+	if ep.sockopt != nil {
+		if ep.sockopt.TCPFastOpen != nil {
+			ob["tcp_fast_open"] = *ep.sockopt.TCPFastOpen
+		}
+		if ep.sockopt.TCPMptcp != nil {
+			ob["tcp_multi_path"] = *ep.sockopt.TCPMptcp
+		}
+	}
+	applySingBoxTransport(ob, ep)
+	return ob
+}
+
+func buildSingBoxTLS(ep normalizedEndpoint) singBoxMap {
+	switch ep.security {
+	case SecurityNone:
+		return nil
+	case SecurityTLS:
+		tls := singBoxMap{
+			"enabled": true,
+			"utls": singBoxMap{
+				"enabled":     true,
+				"fingerprint": ep.fingerprint,
+			},
+		}
+		if ep.sni != "" {
+			tls["server_name"] = ep.sni
+		}
+		if len(ep.alpn) > 0 {
+			tls["alpn"] = ep.alpn
+		}
+		return tls
+	default:
+		tls := singBoxMap{
 			"enabled":     true,
 			"server_name": ep.sni,
 			"utls": singBoxMap{
@@ -162,10 +246,12 @@ func buildSingBoxVLESSOutbound(tag, vlessUUID string, ep normalizedEndpoint) sin
 				"public_key": ep.publicKey,
 				"short_id":   ep.shortID,
 			},
-		},
+		}
+		if len(ep.alpn) > 0 {
+			tls["alpn"] = ep.alpn
+		}
+		return tls
 	}
-	applySingBoxTransport(ob, ep)
-	return ob
 }
 
 func buildSingBoxConfig(outbounds []singBoxMap) singBoxConfig {
@@ -236,28 +322,36 @@ func applySingBoxTransport(ob singBoxMap, ep normalizedEndpoint) {
 	switch ep.transport {
 	case TransportTCP:
 		// Plain TCP VLESS + REALITY uses XTLS Vision flow and omits transport.
-		ob["flow"] = ep.flow
+		if ep.flow != "" {
+			ob["flow"] = ep.flow
+		}
 
 	case TransportWS:
 		transport := singBoxMap{
 			"type": "ws",
 			"path": ep.xhttpPath,
 		}
-		if ep.sni != "" {
+		if host := ep.effectiveHTTPHost(); host != "" {
 			transport["headers"] = singBoxMap{
-				"Host": ep.sni,
+				"Host": host,
 			}
 		}
 		ob["transport"] = transport
 
-	case TransportGRPC:
-		serviceName := strings.TrimPrefix(ep.xhttpPath, "/")
-		if serviceName == "" {
-			serviceName = "grpc"
+	case TransportHTTPUpgrade:
+		transport := singBoxMap{
+			"type": "httpupgrade",
+			"path": ep.xhttpPath,
 		}
+		if host := ep.effectiveHTTPHost(); host != "" {
+			transport["host"] = host
+		}
+		ob["transport"] = transport
+
+	case TransportGRPC:
 		ob["transport"] = singBoxMap{
 			"type":         "grpc",
-			"service_name": serviceName,
+			"service_name": ep.effectiveGRPCServiceName(),
 		}
 
 	case TransportHTTP, TransportXHTTP:
@@ -269,8 +363,8 @@ func applySingBoxTransport(ob singBoxMap, ep normalizedEndpoint) {
 			"type": "http",
 			"path": ep.xhttpPath,
 		}
-		if ep.sni != "" {
-			transport["host"] = []string{ep.sni}
+		if host := ep.effectiveHTTPHost(); host != "" {
+			transport["host"] = []string{host}
 		}
 		ob["transport"] = transport
 	}

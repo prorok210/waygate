@@ -214,3 +214,72 @@ func TestRenderHTML_CompatNoteOnlyForActiveXHTTP(t *testing.T) {
 	assert.NotContains(t, htmlDisabled, `class="compat-note"`)
 	assert.NotContains(t, htmlDisabled, "Xray XHTTP")
 }
+
+func TestRenderHTML_BadgesDownloadsAndFormatQRs(t *testing.T) {
+	now := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
+	p := sampleActiveProfile(now)
+	p.Endpoints = []Endpoint{
+		{
+			Label:          "EU L4 Relay",
+			Host:           "203.0.113.10",
+			Port:           8443,
+			Family:         "ipv4",
+			Protocol:       ProtocolVLESS,
+			Security:       SecurityReality,
+			SNI:            "l4.example.com",
+			PublicKey:      "test-reality-pubkey-example-0999",
+			ShortID:        "01020304",
+			Transport:      TransportXHTTP,
+			SourceCoreType: "xray",
+			EntryCoreType:  "haproxy",
+		},
+		{
+			Label:         "Direct HTTPUpgrade",
+			Host:          "2001:db8::99",
+			Port:          443,
+			Family:        "ipv6",
+			Security:      SecurityTLS,
+			SNI:           "hu.example.com",
+			Transport:     TransportHTTPUpgrade,
+			XHTTPPath:     "/hu",
+			EntryCoreType: "xray",
+		},
+	}
+
+	htmlOut, err := RenderHTMLAt(p, now)
+	require.NoError(t, err)
+
+	for _, want := range []string{
+		`href="?format=vless"`,
+		`href="?format=xray" download="waygate-xray.json"`,
+		`href="?format=singbox" download="waygate-singbox.json"`,
+		`href="?format=clash" download="waygate-clash.yaml"`,
+		`href="?format=json"`,
+		`data-qr-format="vless"`,
+		`data-qr-format="xray"`,
+		`data-qr-format="clash"`,
+		`data-qr-format="singbox"`,
+		"EU L4 Relay",
+		"Direct HTTPUpgrade",
+		"VLESS",
+		"XHTTP",
+		"HTTPUpgrade",
+		"REALITY",
+		"TLS",
+		"L4 Relay: haproxy -> xray",
+	} {
+		assert.Contains(t, htmlOut, want)
+	}
+	assert.NotContains(t, htmlOut, p.VLESSUUID)
+	assert.NotContains(t, htmlOut, p.Endpoints[0].PublicKey)
+	assert.NotContains(t, htmlOut, "203.0.113.10")
+
+	// Inactive profile must not leak L4-relay badges or format QR codes.
+	p.Status = StatusDisabled
+	disabledOut, err := RenderHTMLAt(p, now)
+	require.NoError(t, err)
+	assert.NotContains(t, disabledOut, "EU L4 Relay")
+	assert.NotContains(t, disabledOut, "L4 Relay:")
+	assert.NotContains(t, disabledOut, "data-qr-format")
+	assert.NotContains(t, disabledOut, "?format=xray")
+}
