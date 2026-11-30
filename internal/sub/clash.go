@@ -57,9 +57,32 @@ func writeClashBaseConfig(y *yamlBuilder) {
 	y.kvBool(1, "enable", true)
 	y.kvBool(1, "ipv6", true)
 	y.kvStr(1, "enhanced-mode", "fake-ip")
+	y.kvStr(1, "fake-ip-range", "198.18.0.1/16")
+	y.section(1, "fake-ip-filter")
+	y.seqStr(2, "*.lan")
+	y.seqStr(2, "*.local")
+	y.seqStr(2, "+.local")
+	y.seqStr(2, "time.*.com")
+	y.seqStr(2, "ntp.*.com")
+	y.seqStr(2, "+.stun.*.*")
+	y.seqStr(2, "+.stun.*.*.*")
+	y.section(1, "default-nameserver")
+	y.seqStr(2, "9.9.9.9")
+	y.seqStr(2, "1.1.1.1")
+	y.seqStr(2, "8.8.8.8")
+	y.section(1, "proxy-server-nameserver")
+	y.seqStr(2, "system")
+	y.seqStr(2, "https://dns.quad9.net/dns-query")
+	y.seqStr(2, "9.9.9.9")
+	y.seqStr(2, "https://1.1.1.1/dns-query")
+	y.seqStr(2, "https://8.8.8.8/dns-query")
 	y.section(1, "nameserver")
 	y.seqStr(2, "https://1.1.1.1/dns-query")
 	y.seqStr(2, "https://8.8.8.8/dns-query")
+	y.seqStr(2, "https://dns.quad9.net/dns-query")
+	y.seqStr(2, "tls://9.9.9.9")
+	y.seqStr(2, "9.9.9.9")
+	y.seqStr(2, "system")
 }
 
 func writeClashProxies(y *yamlBuilder, vlessUUID string, eps []normalizedEndpoint, names []string) {
@@ -83,12 +106,7 @@ func writeClashProxy(y *yamlBuilder, name, vlessUUID string, ep normalizedEndpoi
 	y.kvStr(2, "server", ep.host)
 	y.kvInt(2, "port", ep.port)
 	y.kvStr(2, "uuid", vlessUUID)
-	if ep.transport == TransportTCP {
-		y.kvStr(2, "network", "tcp")
-		y.kvStr(2, "flow", ep.flow)
-	} else {
-		y.kvStr(2, "network", "xhttp")
-	}
+	writeClashNetworkHeader(y, ep)
 	y.kvBool(2, "tls", true)
 	y.kvBool(2, "udp", true)
 	y.kvStr(2, "servername", ep.sni)
@@ -96,14 +114,100 @@ func writeClashProxy(y *yamlBuilder, name, vlessUUID string, ep normalizedEndpoi
 	y.section(2, "reality-opts")
 	y.kvStr(3, "public-key", ep.publicKey)
 	y.kvStr(3, "short-id", ep.shortID)
-	if ep.transport != TransportTCP {
+	y.kvBool(3, "support-x25519mlkem768", true)
+	writeClashTransportOpts(y, ep)
+}
+
+func writeClashNetworkHeader(y *yamlBuilder, ep normalizedEndpoint) {
+	switch ep.transport {
+	case TransportTCP:
+		y.kvStr(2, "network", "tcp")
+		if ep.flow != "" {
+			y.kvStr(2, "flow", ep.flow)
+		}
+	case TransportWS:
+		y.kvStr(2, "network", "ws")
+	case TransportGRPC:
+		y.kvStr(2, "network", "grpc")
+	case TransportHTTP:
+		y.kvStr(2, "network", "h2")
+	default:
+		y.kvStr(2, "network", "xhttp")
+	}
+}
+
+func writeClashTransportOpts(y *yamlBuilder, ep normalizedEndpoint) {
+	switch ep.transport {
+	case TransportTCP:
+		// Vision/TCP uses flow and omits transport-specific *-opts blocks.
+	case TransportWS:
+		y.section(2, "ws-opts")
+		y.kvStr(3, "path", ep.xhttpPath)
+		if ep.sni != "" {
+			y.section(3, "headers")
+			y.kvStr(4, "Host", ep.sni)
+		}
+	case TransportGRPC:
+		serviceName := strings.TrimPrefix(ep.xhttpPath, "/")
+		if serviceName == "" {
+			serviceName = "grpc"
+		}
+		y.section(2, "grpc-opts")
+		y.kvStr(3, "grpc-service-name", serviceName)
+	case TransportHTTP:
+		y.section(2, "h2-opts")
+		y.kvStr(3, "path", ep.xhttpPath)
+		if ep.sni != "" {
+			y.section(3, "host")
+			y.seqStr(4, ep.sni)
+		}
+	default:
 		y.section(2, "xhttp-opts")
 		y.kvStr(3, "path", ep.xhttpPath)
 		y.kvStr(3, "mode", ep.xhttpMode)
 		if ep.sni != "" {
 			y.kvStr(3, "host", ep.sni)
 		}
+		if ep.xPaddingBytes != "" {
+			y.kvStr(3, "x-padding-bytes", ep.xPaddingBytes)
+		}
+		writeClashXHTTPReuseSettings(y, ep.xmux)
 	}
+}
+
+func writeClashXHTTPReuseSettings(y *yamlBuilder, xmux *XHTTPXMux) {
+	if xmux == nil {
+		y.section(3, "reuse-settings")
+		y.kvStr(4, "max-concurrency", "16-32")
+		y.kvStr(4, "c-max-reuse-times", "0")
+		y.kvStr(4, "h-max-reusable-secs", "1800-3000")
+		y.kvInt(4, "h-keep-alive-period", 0)
+		return
+	}
+	if xmux.MaxConcurrency == "" &&
+		xmux.MaxConnections == "" &&
+		xmux.CMaxReuseTimes == "" &&
+		xmux.HMaxRequestTimes == "" &&
+		xmux.HMaxReusableSecs == "" &&
+		xmux.HKeepAlivePeriod == 0 {
+		return
+	}
+	y.section(3, "reuse-settings")
+	for _, kv := range []struct {
+		key string
+		val string
+	}{
+		{"max-concurrency", xmux.MaxConcurrency},
+		{"max-connections", xmux.MaxConnections},
+		{"c-max-reuse-times", xmux.CMaxReuseTimes},
+		{"h-max-request-times", xmux.HMaxRequestTimes},
+		{"h-max-reusable-secs", xmux.HMaxReusableSecs},
+	} {
+		if kv.val != "" {
+			y.kvStr(4, kv.key, kv.val)
+		}
+	}
+	y.kvInt(4, "h-keep-alive-period", xmux.HKeepAlivePeriod)
 }
 
 func writeClashProxyGroups(y *yamlBuilder, names []string) {

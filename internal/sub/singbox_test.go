@@ -416,3 +416,36 @@ func TestRenderSingBox_EmptyEndpointsAndInactive(t *testing.T) {
 	require.ErrorIs(t, err, ErrProfileInactive)
 	assert.Empty(t, out)
 }
+
+func TestRenderSingBox_DefaultAndExplicitFingerprint(t *testing.T) {
+	now := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
+	p := sampleActiveProfile(now)
+	p.Endpoints = append(p.Endpoints, Endpoint{
+		Label:     "Default FP",
+		Host:      "198.51.100.30",
+		SNI:       "default-fp.example.com",
+		PublicKey: "test-reality-pubkey-example-0003",
+		ShortID:   "a1b2c3d4",
+	})
+
+	raw, err := RenderSingBoxAt(p, now)
+	require.NoError(t, err)
+	doc := assertSingBox112Schema(t, raw)
+
+	byTag := make(map[string]map[string]any)
+	for _, item := range requireSubSlice(t, doc["outbounds"]) {
+		m := requireSubMap(t, item)
+		byTag[requireSubString(t, m["tag"])] = m
+	}
+
+	assertUTLSFP := func(tag, wantFP string) {
+		t.Helper()
+		ob := byTag[tag]
+		tlsObj := requireSubMap(t, ob["tls"])
+		utlsObj := requireSubMap(t, tlsObj["utls"])
+		assert.Equal(t, wantFP, utlsObj["fingerprint"])
+	}
+	assertUTLSFP("Relay 1", "chrome")
+	assertUTLSFP("Exit IPv6", "firefox")
+	assertUTLSFP("Default FP", "firefox")
+}
