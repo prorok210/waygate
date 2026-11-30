@@ -3,6 +3,7 @@ import type {
   ChainDTO,
   ChainEgressMode,
   ChainProbeResultDTO,
+  CoreSpecDTO,
   GatewayDTO,
   NodeDTO
 } from "../api/types";
@@ -30,17 +31,23 @@ import {
 } from "./ChainInlineProbe";
 import { ChainPuzzleBuilder } from "./ChainPuzzleBuilder";
 import {
+  analyzeChainL4Topology,
   CHAIN_HIGH_LATENCY_MS,
+  chainToFormState,
   computeChainsKpiSummary,
   countChainsByStatus,
   filterChainsList,
   formatChainHopLabel,
+  formatCoreTypeBadgeLabel,
   formatProbeEndpointLabel,
+  getCoreBadgeToneClass,
   getHopPillProbeClass,
   getUsedGatewayIds,
+  resolveNodeCoreType,
   type ChainFormState,
   type ChainStatusFilter
 } from "./chainsHelpers";
+import { useChainsL4I18n } from "./chainsL4I18n";
 
 function KpiCard({
   dotClass,
@@ -173,8 +180,63 @@ function ChainsKpiStrip({
   );
 }
 
+function ChainRowHopPill({
+  chainId,
+  hop,
+  idx,
+  nodeById,
+  cores,
+  probing,
+  probeResult,
+  hopProbe
+}: {
+  chainId: number;
+  hop: ChainDTO["hops"][number];
+  idx: number;
+  nodeById: Map<number, NodeDTO>;
+  cores?: CoreSpecDTO[];
+  probing: boolean;
+  probeResult?: ChainProbeResultDTO;
+  hopProbe?: ChainProbeResultDTO["hops"][number];
+}) {
+  const { lang } = useChainsL4I18n();
+  const pillProbeClass = getHopPillProbeClass(idx, probing, probeResult, hopProbe);
+  const hopNode = hop.node_id != null ? nodeById.get(hop.node_id) : undefined;
+  const hopCoreType = hop.kind === "node" ? resolveNodeCoreType(hopNode) : undefined;
+  const hopCoreLabel =
+    hopCoreType !== undefined ? formatCoreTypeBadgeLabel(hopCoreType, lang, cores) : undefined;
+  const hopCoreTone =
+    hopCoreType !== undefined ? getCoreBadgeToneClass(hopCoreType) : undefined;
+
+  return (
+    <Fragment key={`${chainId}-hop-${hop.hop_order}`}>
+      {idx > 0 ? (
+        <ChainInlineEdge hop={hop} hopIndex={idx} probing={probing} hopProbe={hopProbe} />
+      ) : null}
+      <span
+        className={`wg-chain-hop-pill ${hop.kind === "gateway" ? "is-gateway" : "is-node"} ${pillProbeClass}`.trim()}
+        data-core-type={hopCoreType}
+      >
+        {hop.kind === "gateway" ? <GlobeIcon size={12} /> : <ServerIcon size={12} />}
+        <strong className="wg-mono">{formatChainHopLabel(hop)}</strong>
+        {hopCoreLabel && hopCoreType ? (
+          <span
+            className={`wg-infra-pill ${hopCoreTone ?? ""}`.trim()}
+            data-core-badge={hopCoreType}
+          >
+            {hopCoreLabel}
+          </span>
+        ) : null}
+      </span>
+    </Fragment>
+  );
+}
+
 function ChainRow({
   chain,
+  nodeById,
+  nodesList,
+  cores,
   gatewayById,
   busyKey,
   probing,
@@ -185,6 +247,9 @@ function ChainRow({
   onDelete
 }: {
   chain: ChainDTO;
+  nodeById: Map<number, NodeDTO>;
+  nodesList: NodeDTO[];
+  cores?: CoreSpecDTO[];
   gatewayById: Map<number, GatewayDTO>;
   busyKey: string | null;
   probing: boolean;
@@ -195,8 +260,13 @@ function ChainRow({
   onDelete: (chain: ChainDTO) => void;
 }) {
   const { t } = useI18n();
+  const { lang, tL4 } = useChainsL4I18n();
   const sortedHops = [...chain.hops].sort((a, b) => a.hop_order - b.hop_order);
   const probeByOrder = new Map(probeResult?.hops.map((h) => [h.hop_order, h]) ?? []);
+  const l4Meta = useMemo(
+    () => analyzeChainL4Topology(chainToFormState(chain).hops, nodesList, cores, lang),
+    [chain, nodesList, cores, lang]
+  );
   const rowClass = probing
     ? "wg-chain-row is-probing is-row-active"
     : probeResult
@@ -223,37 +293,33 @@ function ChainRow({
               <span className="wg-sr-only">{t("common.enabled")}</span>
             )}
           </div>
-          {chain.label ? (
+          {chain.label || (l4Meta.hasHAProxyHop && l4Meta.terminatingNode) ? (
             <div className="wg-infra-chain-meta-row">
-              <span>{chain.label}</span>
+              {chain.label ? <span>{chain.label}</span> : null}
+              {l4Meta.hasHAProxyHop && l4Meta.terminatingNode ? (
+                <span className="wg-infra-pill is-accent" data-l4-passthrough-summary="true">
+                  {tL4("l4PassthroughTableBadge", { exit: l4Meta.terminatingNode.name })}
+                </span>
+              ) : null}
             </div>
           ) : null}
         </div>
       </td>
       <td className="wg-small">
         <div className="wg-chain-route-line">
-          {sortedHops.map((hop, idx) => {
-            const hopProbe = probeByOrder.get(hop.hop_order);
-            const pillProbeClass = getHopPillProbeClass(idx, probing, probeResult, hopProbe);
-            return (
-              <Fragment key={`${chain.id}-hop-${hop.hop_order}`}>
-                {idx > 0 ? (
-                  <ChainInlineEdge
-                    hop={hop}
-                    hopIndex={idx}
-                    probing={probing}
-                    hopProbe={hopProbe}
-                  />
-                ) : null}
-                <span
-                  className={`wg-chain-hop-pill ${hop.kind === "gateway" ? "is-gateway" : "is-node"} ${pillProbeClass}`.trim()}
-                >
-                  {hop.kind === "gateway" ? <GlobeIcon size={12} /> : <ServerIcon size={12} />}
-                  <strong className="wg-mono">{formatChainHopLabel(hop)}</strong>
-                </span>
-              </Fragment>
-            );
-          })}
+          {sortedHops.map((hop, idx) => (
+            <ChainRowHopPill
+              key={`${chain.id}-hop-${hop.hop_order}`}
+              chainId={chain.id}
+              hop={hop}
+              idx={idx}
+              nodeById={nodeById}
+              cores={cores}
+              probing={probing}
+              probeResult={probeResult}
+              hopProbe={probeByOrder.get(hop.hop_order)}
+            />
+          ))}
         </div>
         <ChainRowProbeFooter
           chain={chain}
@@ -419,6 +485,8 @@ function ChainsCardHeader({
 
 export function ChainsTableSection({
   chains,
+  nodes = [],
+  cores,
   gateways,
   boundSubscriptionsCount = null,
   loading,
@@ -435,6 +503,8 @@ export function ChainsTableSection({
   onDelete
 }: {
   chains: ChainDTO[];
+  nodes?: NodeDTO[];
+  cores?: CoreSpecDTO[];
   gateways: GatewayDTO[];
   boundSubscriptionsCount?: number | null;
   loading: boolean;
@@ -453,6 +523,7 @@ export function ChainsTableSection({
   const { t } = useI18n();
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<ChainStatusFilter>("all");
+  const nodeById = useMemo(() => new Map(nodes.map((n) => [n.id, n])), [nodes]);
   const gatewayById = useMemo(() => new Map(gateways.map((g) => [g.id, g])), [gateways]);
   const statusCounts = useMemo(
     () => countChainsByStatus(chains, probeResults),
@@ -511,6 +582,9 @@ export function ChainsTableSection({
                       <ChainRow
                         key={chain.id}
                         chain={chain}
+                        nodeById={nodeById}
+                        nodesList={nodes}
+                        cores={cores}
                         gatewayById={gatewayById}
                         busyKey={busyKey}
                         probing={probingIds.has(chain.id)}
@@ -876,6 +950,7 @@ export function ChainRouteBuilderView({
   form,
   nodes,
   gateways,
+  cores,
   saving,
   probing = false,
   probeResult,
@@ -888,6 +963,7 @@ export function ChainRouteBuilderView({
   form: ChainFormState;
   nodes: NodeDTO[];
   gateways: GatewayDTO[];
+  cores?: CoreSpecDTO[];
   saving: boolean;
   probing?: boolean;
   probeResult?: ChainProbeResultDTO;
@@ -898,7 +974,14 @@ export function ChainRouteBuilderView({
   onSubmit: (event: FormEvent) => void;
 }) {
   const { t } = useI18n();
+  const { lang } = useChainsL4I18n();
   const isCreate = form.id === null;
+  const l4Analysis = useMemo(
+    () => analyzeChainL4Topology(form.hops, nodes, cores, lang),
+    [form.hops, nodes, cores, lang]
+  );
+  const l4ErrorMsg = l4Analysis.error?.message ?? null;
+  const saveDisabled = saving || Boolean(l4ErrorMsg);
 
   return (
     <form className="wg-infra-builder" onSubmit={onSubmit} aria-label={t("chains.hopsTitle")}>
@@ -944,7 +1027,7 @@ export function ChainRouteBuilderView({
             id="wg-chain-builder-save"
             type="submit"
             className="wg-btn wg-btn-primary wg-infra-cta-primary wg-btn-sm"
-            disabled={saving}
+            disabled={saveDisabled}
           >
             {saving ? t("common.saving") : t("chains.builderSaveSync")}
           </button>
@@ -957,10 +1040,21 @@ export function ChainRouteBuilderView({
         </div>
       ) : null}
 
+      {l4ErrorMsg && l4ErrorMsg !== modalError ? (
+        <div
+          className="wg-banner wg-banner-error"
+          role="alert"
+          data-l4-validation-error={l4Analysis.error?.code}
+        >
+          <span>{l4ErrorMsg}</span>
+        </div>
+      ) : null}
+
       <ChainPuzzleBuilder
         form={form}
         nodes={nodes}
         gateways={gateways}
+        cores={cores}
         probing={probing}
         probeResult={probeResult}
         onChange={onChange}
@@ -984,6 +1078,7 @@ export function ChainFormModal({
   form,
   nodes,
   gateways,
+  cores,
   saving,
   modalError,
   onChange,
@@ -994,6 +1089,7 @@ export function ChainFormModal({
   form: ChainFormState;
   nodes: NodeDTO[];
   gateways: GatewayDTO[];
+  cores?: CoreSpecDTO[];
   saving: boolean;
   modalError: string | null;
   onChange: (next: ChainFormState) => void;
@@ -1001,7 +1097,14 @@ export function ChainFormModal({
   onSubmit: (event: FormEvent) => void;
 }) {
   const { t } = useI18n();
+  const { lang } = useChainsL4I18n();
   const isCreate = form.id === null;
+  const l4Analysis = useMemo(
+    () => analyzeChainL4Topology(form.hops, nodes, cores, lang),
+    [form.hops, nodes, cores, lang]
+  );
+  const l4ErrorMsg = l4Analysis.error?.message ?? null;
+  const saveDisabled = saving || Boolean(l4ErrorMsg);
 
   return (
     <Modal
@@ -1017,10 +1120,21 @@ export function ChainFormModal({
           </div>
         ) : null}
 
+        {l4ErrorMsg && l4ErrorMsg !== modalError ? (
+          <div
+            className="wg-banner wg-banner-error"
+            role="alert"
+            data-l4-validation-error={l4Analysis.error?.code}
+          >
+            <span>{l4ErrorMsg}</span>
+          </div>
+        ) : null}
+
         <ChainPuzzleBuilder
           form={form}
           nodes={nodes}
           gateways={gateways}
+          cores={cores}
           onChange={onChange}
           topSlot={<ChainMetadataStrip form={form} gateways={gateways} onChange={onChange} />}
         />
@@ -1032,7 +1146,7 @@ export function ChainFormModal({
           <button
             type="submit"
             className="wg-btn wg-btn-primary wg-infra-cta-primary"
-            disabled={saving}
+            disabled={saveDisabled}
           >
             {saving ? t("common.saving") : t("chains.saveChain")}
           </button>

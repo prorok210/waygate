@@ -1,7 +1,13 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import "../styles-infra.css";
 import type { WaygateApiClient } from "../api/client";
-import type { ChainDTO, ChainProbeResultDTO, GatewayDTO, NodeDTO } from "../api/types";
+import type {
+  ChainDTO,
+  ChainProbeResultDTO,
+  CoreSpecDTO,
+  GatewayDTO,
+  NodeDTO
+} from "../api/types";
 import { ConfirmModal } from "../components/ConfirmModal";
 import { executeConfirmedDelete } from "../components/confirmHelpers";
 import { useToast } from "../components/toastContext";
@@ -24,6 +30,7 @@ interface ChainsPageProps {
   initialChains?: ChainDTO[];
   initialNodes?: NodeDTO[];
   initialGateways?: GatewayDTO[];
+  initialCores?: CoreSpecDTO[];
   initialModalOpen?: boolean;
   initialEditingChain?: ChainDTO | null;
   initialProbeResult?: ChainProbeResultDTO | null;
@@ -33,13 +40,15 @@ function useChainsData(
   api: WaygateApiClient,
   initialChains?: ChainDTO[],
   initialNodes?: NodeDTO[],
-  initialGateways?: GatewayDTO[]
+  initialGateways?: GatewayDTO[],
+  initialCores?: CoreSpecDTO[]
 ) {
   const { t } = useI18n();
   const toast = useToast();
   const [chains, setChains] = useState<ChainDTO[]>(initialChains ?? []);
   const [nodes, setNodes] = useState<NodeDTO[]>(initialNodes ?? []);
   const [gateways, setGateways] = useState<GatewayDTO[]>(initialGateways ?? []);
+  const [cores, setCores] = useState<CoreSpecDTO[]>(initialCores ?? []);
   const [boundSubscriptionsCount, setBoundSubscriptionsCount] = useState<number | null>(null);
   const [loading, setLoading] = useState(!initialChains);
 
@@ -47,11 +56,12 @@ function useChainsData(
     setLoading(true);
     toast.dismiss("chains-load");
     try {
-      const [chainsRes, nodesRes, gwRes, subsRes] = await Promise.allSettled([
+      const [chainsRes, nodesRes, gwRes, subsRes, coresRes] = await Promise.allSettled([
         api.listChains(),
         api.listNodes(),
         api.listGateways(),
-        api.listSubscriptions()
+        api.listSubscriptions(),
+        api.listCores()
       ]);
       if (chainsRes.status !== "fulfilled") {
         throw chainsRes.reason;
@@ -70,6 +80,9 @@ function useChainsData(
           subsRes.value.items.filter((sub) => sub.chain_ids.length > 0).length
         );
       }
+      if (coresRes.status === "fulfilled" && Array.isArray(coresRes.value?.items)) {
+        setCores(coresRes.value.items);
+      }
     } catch (err) {
       toast.error(err instanceof Error ? err.message : t("chains.loadError"), {
         id: "chains-load"
@@ -86,11 +99,12 @@ function useChainsData(
     let cancelled = false;
     void (async () => {
       try {
-        const [chainsRes, nodesRes, gwRes, subsRes] = await Promise.allSettled([
+        const [chainsRes, nodesRes, gwRes, subsRes, coresRes] = await Promise.allSettled([
           initialChains ? Promise.resolve({ items: initialChains }) : api.listChains(),
           initialNodes ? Promise.resolve({ items: initialNodes }) : api.listNodes(),
           initialGateways ? Promise.resolve({ items: initialGateways }) : api.listGateways(),
-          api.listSubscriptions()
+          api.listSubscriptions(),
+          initialCores ? Promise.resolve({ items: initialCores }) : api.listCores()
         ]);
         if (cancelled) {
           return;
@@ -112,6 +126,9 @@ function useChainsData(
             subsRes.value.items.filter((sub) => sub.chain_ids.length > 0).length
           );
         }
+        if (coresRes.status === "fulfilled" && Array.isArray(coresRes.value?.items)) {
+          setCores(coresRes.value.items);
+        }
         toast.dismiss("chains-load");
       } catch (err) {
         if (!cancelled) {
@@ -128,9 +145,9 @@ function useChainsData(
     return () => {
       cancelled = true;
     };
-  }, [api, initialChains, initialGateways, initialNodes, t, toast]);
+  }, [api, initialChains, initialCores, initialGateways, initialNodes, t, toast]);
 
-  return { chains, nodes, gateways, boundSubscriptionsCount, loading, loadAll };
+  return { chains, nodes, gateways, cores, boundSubscriptionsCount, loading, loadAll };
 }
 
 function resolveInitialBuilderRoute(
@@ -331,7 +348,7 @@ function useChainsActions(
   initialEditingChain: ChainDTO | null,
   initialProbeResult: ChainProbeResultDTO | null
 ) {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const toast = useToast();
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const probe = useChainsProbeState(api, data.chains, initialProbeResult);
@@ -340,7 +357,11 @@ function useChainsActions(
   async function handleSave(event: FormEvent) {
     event.preventDefault();
     builder.setModalError(null);
-    const validationErr = validateChainForm(builder.form, t);
+    const validationErr = validateChainForm(builder.form, t, {
+      nodes: data.nodes,
+      lang,
+      cores: data.cores
+    });
     if (validationErr) {
       builder.setModalError(validationErr);
       return;
@@ -399,12 +420,13 @@ export function ChainsPage({
   initialChains,
   initialNodes,
   initialGateways,
+  initialCores,
   initialModalOpen = false,
   initialEditingChain = null,
   initialProbeResult = null
 }: ChainsPageProps) {
   const { t } = useI18n();
-  const data = useChainsData(api, initialChains, initialNodes, initialGateways);
+  const data = useChainsData(api, initialChains, initialNodes, initialGateways, initialCores);
   const act = useChainsActions(
     api,
     data,
@@ -427,6 +449,7 @@ export function ChainsPage({
           form={act.form}
           nodes={data.nodes}
           gateways={data.gateways}
+          cores={data.cores}
           saving={act.busyKey === "save-chain"}
           probing={act.form.id !== null && act.probingIds.has(act.form.id)}
           probeResult={act.form.id !== null ? act.probeResults[act.form.id] : undefined}
@@ -441,6 +464,8 @@ export function ChainsPage({
       ) : (
         <ChainsTableSection
           chains={data.chains}
+          nodes={data.nodes}
+          cores={data.cores}
           gateways={data.gateways}
           boundSubscriptionsCount={data.boundSubscriptionsCount}
           loading={data.loading}
