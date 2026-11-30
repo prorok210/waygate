@@ -765,6 +765,7 @@ func TestUpdateGatewayAndChainPreLockTOCTOU(t *testing.T) {
 		staleCopy := *ch
 		staleCopy.Hops = append([]store.ChainHop(nil), ch.Hops...)
 		staleCopy.Label = "Should Rollback"
+		staleCopy.EntryPort = 8445
 
 		errCh := make(chan error, 1)
 		go func() {
@@ -1548,4 +1549,75 @@ func TestUpdateChainReallocatesCollidingClientUUIDs(t *testing.T) {
 			assert.Equal(t, aliceUUID, b.ClientUUID, "rollback must restore pre-update client_uuid")
 		}
 	}
+}
+
+func TestChainAdapterDetachedSyncAndAuditOnCanceledCallerContext(t *testing.T) {
+	ctx := context.Background()
+	factory := &scriptedAgentFactory{}
+	st, box, _, chSvc := newTestSyncerAndAdapters(t, factory, &sync.Mutex{})
+
+	n1 := seedTestAdapterNode(t, st, box, "node-1", "127.0.0.1:19301", "198.51.100.1", "10.250.0.1")
+	n2 := seedTestAdapterNode(t, st, box, "node-2", "127.0.0.1:19302", "198.51.100.2", "10.250.0.2")
+
+	var activeCancel context.CancelFunc
+	factory.applyFn = func(applyCtx context.Context, _ store.Node, _ *proto.ApplyConfigRequest, _ int) error {
+		if activeCancel != nil {
+			activeCancel()
+		}
+		require.NoError(t, applyCtx.Err(), "ReconcileCluster must run on detached non-canceled context")
+		_, hasDeadline := applyCtx.Deadline()
+		require.True(t, hasDeadline, "detached sync context must have bounded timeout")
+		return nil
+	}
+
+	// 1. CreateChain: request context canceled mid-reconcile still completes reconcile + audit (no spurious rollback).
+	createCtx, cancelCreate := context.WithCancel(ctx)
+	activeCancel = cancelCreate
+	created, err := chSvc.CreateChain(createCtx, "admin", &store.Chain{
+		Name:       "detached-create",
+		EntryPort:  443,
+		EgressMode: xray.ChainModeDirect,
+		Enabled:    true,
+		Hops: []store.ChainHop{
+			{HopOrder: 0, NodeID: &n1.ID, TransitFamily: xray.TransitFamilyIPv4},
+			{HopOrder: 1, NodeID: &n2.ID, TransitFamily: xray.TransitFamilyIPv4},
+		},
+	})
+	require.NoError(t, err)
+	require.NotNil(t, created)
+
+	gotCreated, err := st.GetChainByID(ctx, created.ID)
+	require.NoError(t, err)
+	assert.Equal(t, "detached-create", gotCreated.Name)
+
+	createAudit, err := st.ListAuditLogs(ctx, store.AuditLogFilter{Action: "chain.create", Limit: 10})
+	require.NoError(t, err)
+	require.Len(t, createAudit, 1)
+	assert.Contains(t, createAudit[0].MetaJSON, "detached-create")
+
+	// 2. UpdateChain: request context canceled mid-reconcile still completes reconcile + audit.
+	updateCtx, cancelUpdate := context.WithCancel(ctx)
+	activeCancel = cancelUpdate
+	gotCreated.EntryPort = 8445
+	updated, err := chSvc.UpdateChain(updateCtx, "admin", gotCreated)
+	require.NoError(t, err)
+	assert.Equal(t, 8445, updated.EntryPort)
+
+	updateAudit, err := st.ListAuditLogs(ctx, store.AuditLogFilter{Action: "chain.update", Limit: 10})
+	require.NoError(t, err)
+	require.Len(t, updateAudit, 1)
+	assert.Contains(t, updateAudit[0].MetaJSON, `"entry_port":8445`)
+
+	// 3. DeleteChain: request context canceled mid-reconcile still completes reconcile + audit.
+	deleteCtx, cancelDelete := context.WithCancel(ctx)
+	activeCancel = cancelDelete
+	require.NoError(t, chSvc.DeleteChain(deleteCtx, "admin", created.ID))
+
+	_, err = st.GetChainByID(ctx, created.ID)
+	require.ErrorIs(t, err, store.ErrNotFound)
+
+	deleteAudit, err := st.ListAuditLogs(ctx, store.AuditLogFilter{Action: "chain.delete", Limit: 10})
+	require.NoError(t, err)
+	require.Len(t, deleteAudit, 1)
+	assert.Contains(t, deleteAudit[0].MetaJSON, "detached-create")
 }

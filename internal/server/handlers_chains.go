@@ -106,7 +106,9 @@ func (s *Server) handleCreateChain(w http.ResponseWriter, r *http.Request, ac *a
 		writeChainError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusCreated, chainToDTO(*created, s.nodeNameMap(ctx), s.gatewayNameMap(ctx)))
+	postCtx, cancelPost := detachedTimeoutContext(ctx, postCommitAuditTimeout)
+	defer cancelPost()
+	writeJSON(w, http.StatusCreated, chainToDTO(*created, s.nodeNameMap(postCtx), s.gatewayNameMap(postCtx)))
 }
 
 func (s *Server) routeChainByID(w http.ResponseWriter, r *http.Request) {
@@ -174,7 +176,9 @@ func (s *Server) handlePatchChain(w http.ResponseWriter, r *http.Request, ac *au
 		writeChainError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, chainToDTO(*updated, s.nodeNameMap(ctx), s.gatewayNameMap(ctx)))
+	postCtx, cancelPost := detachedTimeoutContext(ctx, postCommitAuditTimeout)
+	defer cancelPost()
+	writeJSON(w, http.StatusOK, chainToDTO(*updated, s.nodeNameMap(postCtx), s.gatewayNameMap(postCtx)))
 }
 
 func (s *Server) handleDeleteChain(w http.ResponseWriter, r *http.Request, ac *auth.AuthContext, id int64) {

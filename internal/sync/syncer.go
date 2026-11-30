@@ -417,13 +417,121 @@ func sortedChainHops(raw []xray.ChainHopConfig) []xray.ChainHopConfig {
 	return hops
 }
 
-func (s *ClusterSyncer) pushTopoConfigsLocked(ctx context.Context, items []renderedNodeConfig) error {
+func (s *ClusterSyncer) pushTopoConfigsLocked(ctx context.Context, loaded *loadedCluster, items []renderedNodeConfig) error {
 	for _, item := range items {
-		if _, err := s.pushNodeConfigWithOptions(ctx, item.node, item.raw, item.hash, item.structuralHash, item.chainRoutingSig, item.nodeStructSig, false); err != nil {
+		if err := s.reconcileTopoNodeLocked(ctx, loaded, item); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+type topoMatchKind uint8
+
+const (
+	topoMatchChanged topoMatchKind = iota
+	topoMatchWireBaseline
+	topoMatchWirePersisted
+	topoMatchUserOnlyDrift
+)
+
+func (s *ClusterSyncer) classifyTopoNodeMatch(item renderedNodeConfig) (topoMatchKind, string) {
+	prev, hasApplied := s.getAppliedConfig(item.node.ID)
+	hasBaseline := hasApplied && prev.agentAddr == strings.TrimSpace(item.node.AgentAddr)
+
+	if hasBaseline {
+		if strings.EqualFold(prev.fullHash, item.hash) {
+			return topoMatchWireBaseline, prev.fullHash
+		}
+		if strings.EqualFold(prev.structuralHash, item.structuralHash) {
+			return topoMatchUserOnlyDrift, prev.fullHash
+		}
+		return topoMatchChanged, ""
+	}
+	persistedHash := strings.TrimSpace(item.node.LastConfigHash)
+	if persistedHash != "" && strings.EqualFold(persistedHash, item.hash) {
+		return topoMatchWirePersisted, persistedHash
+	}
+	return topoMatchChanged, ""
+}
+
+func (s *ClusterSyncer) reconcileTopoNodeLocked(ctx context.Context, loaded *loadedCluster, item renderedNodeConfig) error {
+	matchKind, prevFullHash := s.classifyTopoNodeMatch(item)
+	if matchKind == topoMatchChanged {
+		_, err := s.pushNodeConfigWithOptions(ctx, item.node, item.raw, item.hash, item.structuralHash, item.chainRoutingSig, item.nodeStructSig, false)
+		return err
+	}
+
+	client, health, err := s.fetchNodeHealth(ctx, item.node, "reconcile")
+	if err != nil {
+		return err
+	}
+	if !health.XrayRunning {
+		_, err := s.pushNodeConfigWithClient(ctx, client, item.node, item.raw, item.hash, item.structuralHash, item.chainRoutingSig, item.nodeStructSig, false)
+		return err
+	}
+	return s.reconcileHealthyTopoNodeLocked(ctx, loaded, client, item, health, matchKind, prevFullHash)
+}
+
+func (s *ClusterSyncer) reconcileHealthyTopoNodeLocked(
+	ctx context.Context,
+	loaded *loadedCluster,
+	client AgentClient,
+	item renderedNodeConfig,
+	health *proto.HealthResponse,
+	matchKind topoMatchKind,
+	prevFullHash string,
+) error {
+	healthHash := strings.TrimSpace(health.ConfigHash)
+	wireVerified := (matchKind == topoMatchWireBaseline && (healthHash == "" || strings.EqualFold(healthHash, item.hash))) ||
+		(matchKind == topoMatchWirePersisted && strings.EqualFold(healthHash, item.hash))
+	if wireVerified {
+		s.markNodeConverged(ctx, item, health)
+		return nil
+	}
+
+	if matchKind == topoMatchUserOnlyDrift {
+		if strings.EqualFold(healthHash, item.hash) {
+			if err := s.pushNodeUsersLiveLocked(ctx, loaded, item.node, true); err != nil {
+				return err
+			}
+			s.markNodeConverged(ctx, item, health)
+			return nil
+		}
+		if healthHash == "" || strings.EqualFold(healthHash, prevFullHash) {
+			if err := s.pushNodeUsersLiveLocked(ctx, loaded, item.node, false); err != nil {
+				return err
+			}
+			_, err := s.pushNodeConfigWithClient(ctx, client, item.node, item.raw, item.hash, item.structuralHash, item.chainRoutingSig, item.nodeStructSig, true)
+			return err
+		}
+	}
+
+	_, err := s.pushNodeConfigWithClient(ctx, client, item.node, item.raw, item.hash, item.structuralHash, item.chainRoutingSig, item.nodeStructSig, false)
+	return err
+}
+
+func (s *ClusterSyncer) markNodeConverged(ctx context.Context, item renderedNodeConfig, health *proto.HealthResponse) {
+	s.recordAppliedConfigWithChains(item.node.ID, item.node.AgentAddr, item.hash, item.structuralHash, item.chainRoutingSig, item.nodeStructSig)
+	now := s.now().UTC()
+	ver := firstNonEmpty(health.XrayVersion, item.node.LastXrayVersion)
+	_ = s.store.UpdateNodeRuntimeStatus(ctx, item.node.ID, now, ver, item.hash)
+}
+
+func (s *ClusterSyncer) fetchNodeHealth(ctx context.Context, node store.Node, op string) (AgentClient, *proto.HealthResponse, error) {
+	client, err := s.clientFactory.ClientForNode(node)
+	if err != nil {
+		_ = s.recordNodeTransportError(ctx, node, err)
+		return nil, nil, err
+	}
+	healthCtx, cancelHealth := s.withAgentTimeout(ctx)
+	health, err := client.Health(healthCtx)
+	cancelHealth()
+	if err != nil {
+		_ = s.recordNodeTransportError(ctx, node, err)
+		return nil, nil, fmt.Errorf("sync: %s health check node %q: %w", op, node.Name, err)
+	}
+	return client, health, nil
 }
 
 // ReconcileCluster loads enabled nodes, subscriptions, chains, and gateways
@@ -450,7 +558,7 @@ func (s *ClusterSyncer) ReconcileCluster(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	return s.pushTopoConfigsLocked(ctx, rendered)
+	return s.pushTopoConfigsLocked(ctx, loaded, rendered)
 }
 
 // SyncNode builds and pushes the Xray configuration for a single enabled node
@@ -701,18 +809,9 @@ func (s *ClusterSyncer) reconcileGraphDriftLocked(ctx context.Context, loaded *l
 }
 
 func (s *ClusterSyncer) reconcileNodeDriftLocked(ctx context.Context, loaded *loadedCluster, item renderedNodeConfig) error {
-	client, err := s.clientFactory.ClientForNode(item.node)
+	_, health, err := s.fetchNodeHealth(ctx, item.node, "drift")
 	if err != nil {
-		_ = s.recordNodeTransportError(ctx, item.node, err)
 		return err
-	}
-
-	healthCtx, cancelHealth := s.withAgentTimeout(ctx)
-	health, err := client.Health(healthCtx)
-	cancelHealth()
-	if err != nil {
-		_ = s.recordNodeTransportError(ctx, item.node, err)
-		return fmt.Errorf("sync: drift health check node %q: %w", item.node.Name, err)
 	}
 
 	now := s.now().UTC()
@@ -1273,6 +1372,10 @@ func (s *ClusterSyncer) pushNodeConfigWithOptions(ctx context.Context, node stor
 		_ = s.recordNodeTransportError(ctx, node, err)
 		return "", err
 	}
+	return s.pushNodeConfigWithClient(ctx, client, node, rawCfg, cfgHash, structuralHash, chainRoutingSig, nodeStructSig, noRestart)
+}
+
+func (s *ClusterSyncer) pushNodeConfigWithClient(ctx context.Context, client AgentClient, node store.Node, rawCfg []byte, cfgHash, structuralHash, chainRoutingSig, nodeStructSig string, noRestart bool) (string, error) {
 
 	rpcCtx, cancel := s.withAgentTimeout(ctx)
 	resp, err := client.ApplyConfig(rpcCtx, &proto.ApplyConfigRequest{
@@ -1282,6 +1385,7 @@ func (s *ClusterSyncer) pushNodeConfigWithOptions(ctx context.Context, node stor
 	})
 	cancel()
 	if err != nil {
+		s.clearAppliedConfig(node.ID)
 		_ = s.recordNodeTransportError(ctx, node, err)
 		return "", fmt.Errorf("sync: push config to node %q: %w", node.Name, err)
 	}

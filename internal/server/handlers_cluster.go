@@ -24,6 +24,18 @@ import (
 	"github.com/prorok210/waygate/internal/xray"
 )
 
+const (
+	postCommitSyncTimeout  = 60 * time.Second
+	postCommitAuditTimeout = 10 * time.Second
+)
+
+func detachedTimeoutContext(ctx context.Context, timeout time.Duration) (context.Context, context.CancelFunc) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	return context.WithTimeout(context.WithoutCancel(ctx), timeout)
+}
+
 type createNodeRequest struct {
 	Name              string            `json:"name"`
 	AgentAddr         string            `json:"agent_addr"`
@@ -307,7 +319,9 @@ func (s *Server) handleCreateNode(w http.ResponseWriter, r *http.Request, ac *au
 		return
 	}
 
-	_ = s.auth.Audit().Record(r.Context(), ac.Admin.Username, "node.create", "node", strconv.FormatInt(node.ID, 10), nodeAuditMeta(node))
+	auditCtx, cancelAudit := detachedTimeoutContext(r.Context(), postCommitAuditTimeout)
+	defer cancelAudit()
+	_ = s.auth.Audit().Record(auditCtx, ac.Admin.Username, "node.create", "node", strconv.FormatInt(node.ID, 10), nodeAuditMeta(node))
 	s.publishNodeStatusFromModel("created", *node, false, "")
 	writeJSON(w, http.StatusCreated, nodeToDTO(*node))
 }
@@ -515,17 +529,19 @@ func (s *Server) handlePatchNode(w http.ResponseWriter, r *http.Request, ac *aut
 
 	auditMeta := nodeAuditMeta(node)
 	synced, syncErr := s.maybeSyncNodeAfterPatch(w, r, prevNode, node, auditMeta)
+	postCtx, cancelPost := detachedTimeoutContext(r.Context(), postCommitAuditTimeout)
+	defer cancelPost()
 	if synced {
-		if refreshed, rerr := s.store.GetNodeByID(r.Context(), node.ID); rerr == nil && refreshed != nil {
+		if refreshed, rerr := s.store.GetNodeByID(postCtx, node.ID); rerr == nil && refreshed != nil {
 			node = refreshed
 		}
 	}
 
-	_ = s.auth.Audit().Record(r.Context(), ac.Admin.Username, "node.update", "node", strconv.FormatInt(node.ID, 10), auditMeta)
+	_ = s.auth.Audit().Record(postCtx, ac.Admin.Username, "node.update", "node", strconv.FormatInt(node.ID, 10), auditMeta)
 	if synced {
-		s.publishNodeActionStatusIfNeeded(r.Context(), node.ID, syncErr)
+		s.publishNodeActionStatusIfNeeded(postCtx, node.ID, syncErr)
 	} else {
-		s.publishPatchedNodeStatus(r.Context(), *node)
+		s.publishPatchedNodeStatus(postCtx, *node)
 	}
 	writeJSON(w, http.StatusOK, nodeToDTO(*node))
 }
@@ -608,13 +624,15 @@ func (s *Server) maybeSyncNodeAfterPatch(
 	}
 
 	var err error
-	if (transitFacingChanged || !prevNode.Enabled) && s.nodeIsDownstreamChainHop(r.Context(), node.ID) {
-		err = s.nodes.ReconcileCluster(r.Context())
+	syncCtx, cancelSync := detachedTimeoutContext(r.Context(), postCommitSyncTimeout)
+	defer cancelSync()
+	if (transitFacingChanged || !prevNode.Enabled) && s.nodeIsDownstreamChainHop(syncCtx, node.ID) {
+		err = s.nodes.ReconcileCluster(syncCtx)
 	} else {
-		_, err = s.nodes.SyncNode(r.Context(), node.ID)
+		_, err = s.nodes.SyncNode(syncCtx, node.ID)
 	}
 	if err != nil {
-		slog.WarnContext(r.Context(), "node config sync failed after node update",
+		slog.WarnContext(syncCtx, "node config sync failed after node update",
 			slog.Int64("node_id", node.ID),
 			slog.String("node_name", node.Name),
 			slog.String("error", err.Error()),
@@ -724,7 +742,9 @@ func (s *Server) handleDeleteNode(w http.ResponseWriter, r *http.Request, ac *au
 	s.maybeEvictNodeClient(existing.AgentAddr)
 	s.maybeResetMonitorTarget(existing.ID, existing.PublicIPv4)
 	s.maybeResetMonitorTarget(existing.ID, existing.PublicIPv6)
-	_ = s.auth.Audit().Record(r.Context(), ac.Admin.Username, "node.delete", "node", strconv.FormatInt(id, 10), nil)
+	auditCtx, cancelAudit := detachedTimeoutContext(r.Context(), postCommitAuditTimeout)
+	defer cancelAudit()
+	_ = s.auth.Audit().Record(auditCtx, ac.Admin.Username, "node.delete", "node", strconv.FormatInt(id, 10), nil)
 	deletedNode := *existing
 	deletedNode.Enabled = false
 	s.publishNodeStatusFromModel("deleted", deletedNode, false, "")
@@ -759,13 +779,18 @@ func (s *Server) routeNodeSync(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	hash, err := s.nodes.SyncNode(r.Context(), id)
-	s.publishNodeActionStatusIfNeeded(r.Context(), id, err)
+	syncCtx, cancelSync := detachedTimeoutContext(r.Context(), postCommitSyncTimeout)
+	defer cancelSync()
+	hash, err := s.nodes.SyncNode(syncCtx, id)
+
+	auditCtx, cancelAudit := detachedTimeoutContext(r.Context(), postCommitAuditTimeout)
+	defer cancelAudit()
+	s.publishNodeActionStatusIfNeeded(auditCtx, id, err)
 	if err != nil {
 		writeError(w, http.StatusBadGateway, "node_sync_failed", "failed to sync node configuration")
 		return
 	}
-	_ = s.auth.Audit().Record(r.Context(), ac.Admin.Username, "node.sync", "node", strconv.FormatInt(id, 10), map[string]any{
+	_ = s.auth.Audit().Record(auditCtx, ac.Admin.Username, "node.sync", "node", strconv.FormatInt(id, 10), map[string]any{
 		"config_hash": hash,
 	})
 	writeJSON(w, http.StatusOK, NodeSyncResponse{
@@ -803,13 +828,18 @@ func (s *Server) routeNodeRestart(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	ver, err := s.nodes.RestartNode(r.Context(), id)
-	s.publishNodeActionStatusIfNeeded(r.Context(), id, err)
+	syncCtx, cancelSync := detachedTimeoutContext(r.Context(), postCommitSyncTimeout)
+	defer cancelSync()
+	ver, err := s.nodes.RestartNode(syncCtx, id)
+
+	auditCtx, cancelAudit := detachedTimeoutContext(r.Context(), postCommitAuditTimeout)
+	defer cancelAudit()
+	s.publishNodeActionStatusIfNeeded(auditCtx, id, err)
 	if err != nil {
 		writeError(w, http.StatusBadGateway, "node_restart_failed", "failed to restart node xray")
 		return
 	}
-	_ = s.auth.Audit().Record(r.Context(), ac.Admin.Username, "node.restart", "node", strconv.FormatInt(id, 10), map[string]any{
+	_ = s.auth.Audit().Record(auditCtx, ac.Admin.Username, "node.restart", "node", strconv.FormatInt(id, 10), map[string]any{
 		"xray_version": ver,
 	})
 	writeJSON(w, http.StatusOK, NodeRestartResponse{
@@ -832,9 +862,11 @@ func (s *Server) publishPatchedNodeStatus(ctx context.Context, node store.Node) 
 	if s.sseHub == nil || s.sseHub.ClientCount() == 0 {
 		return
 	}
+	statusCtx, cancel := detachedTimeoutContext(ctx, postCommitAuditTimeout)
+	defer cancel()
 	xrayUp := false
 	if node.Enabled {
-		if latest, ok := s.latestMetricSample(ctx, node.ID, s.now()); ok {
+		if latest, ok := s.latestMetricSample(statusCtx, node.ID, s.now()); ok {
 			xrayUp = latest.XrayUp
 		}
 	}
@@ -845,7 +877,9 @@ func (s *Server) publishNodeActionStatusIfNeeded(ctx context.Context, nodeID int
 	if s.sseHub == nil || s.sseHub.ClientCount() == 0 || s.nodeControllerEmitsStatus() {
 		return
 	}
-	updated, err := s.store.GetNodeByID(ctx, nodeID)
+	statusCtx, cancel := detachedTimeoutContext(ctx, postCommitAuditTimeout)
+	defer cancel()
+	updated, err := s.store.GetNodeByID(statusCtx, nodeID)
 	if err != nil || updated == nil {
 		return
 	}
@@ -1079,7 +1113,9 @@ func (s *Server) handleCreateUser(w http.ResponseWriter, r *http.Request, ac *au
 	if subSpec != nil && user.Status == xray.UserStatusActive && subSpec.Status == xray.UserStatusActive {
 		s.maybeSyncUsersLive(w, r, "user.create", user.ID, auditMeta)
 	}
-	_ = s.auth.Audit().Record(ctx, ac.Admin.Username, "user.create", "user", strconv.FormatInt(user.ID, 10), auditMeta)
+	auditCtx, cancelAudit := detachedTimeoutContext(ctx, postCommitAuditTimeout)
+	defer cancelAudit()
+	_ = s.auth.Audit().Record(auditCtx, ac.Admin.Username, "user.create", "user", strconv.FormatInt(user.ID, 10), auditMeta)
 	writeJSON(w, http.StatusCreated, detail)
 }
 
@@ -1280,7 +1316,9 @@ func (s *Server) handlePatchUser(w http.ResponseWriter, r *http.Request, ac *aut
 	if prevStatus != user.Status && hasStatusActiveSubscription(detail.Subscriptions) {
 		s.maybeSyncUsersLive(w, r, "user.update", user.ID, auditMeta)
 	}
-	_ = s.auth.Audit().Record(ctx, ac.Admin.Username, "user.update", "user", strconv.FormatInt(user.ID, 10), auditMeta)
+	auditCtx, cancelAudit := detachedTimeoutContext(ctx, postCommitAuditTimeout)
+	defer cancelAudit()
+	_ = s.auth.Audit().Record(auditCtx, ac.Admin.Username, "user.update", "user", strconv.FormatInt(user.ID, 10), auditMeta)
 	writeJSON(w, http.StatusOK, detail)
 }
 
@@ -1316,7 +1354,9 @@ func (s *Server) handleDeleteUser(w http.ResponseWriter, r *http.Request, ac *au
 	if hadActiveSubs {
 		s.maybeSyncUsersLive(w, r, "user.delete", id, auditMeta)
 	}
-	_ = s.auth.Audit().Record(ctx, ac.Admin.Username, "user.delete", "user", strconv.FormatInt(id, 10), auditMeta)
+	auditCtx, cancelAudit := detachedTimeoutContext(ctx, postCommitAuditTimeout)
+	defer cancelAudit()
+	_ = s.auth.Audit().Record(auditCtx, ac.Admin.Username, "user.delete", "user", strconv.FormatInt(id, 10), auditMeta)
 	writeJSON(w, http.StatusOK, OKResponse{OK: true})
 }
 
@@ -1370,8 +1410,10 @@ func (s *Server) maybeSyncUsersLive(w http.ResponseWriter, r *http.Request, acti
 	if !ok {
 		return
 	}
-	if err := syncer.SyncUsersLive(r.Context()); err != nil {
-		slog.WarnContext(r.Context(), "live user sync failed after user mutation",
+	syncCtx, cancel := detachedTimeoutContext(r.Context(), postCommitSyncTimeout)
+	defer cancel()
+	if err := syncer.SyncUsersLive(syncCtx); err != nil {
+		slog.WarnContext(syncCtx, "live user sync failed after user mutation",
 			slog.String("action", action),
 			slog.Int64("user_id", userID),
 			slog.String("error", err.Error()),
