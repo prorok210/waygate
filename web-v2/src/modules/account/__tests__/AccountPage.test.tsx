@@ -4,11 +4,12 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { AdminIdentity } from '../../../api/types';
-import { AuthProvider, useAuth } from '../../../app/AuthContext';
-import { ToastProvider } from '../../../components/ui';
-import { AccountPage } from '../AccountPage';
-import { toSafeSvgDataUrl } from '../accountUtils';
+import type { AdminIdentity } from '@/api/types';
+import { ToastProvider } from '@/common/ui';
+import { I18nProvider } from '@/i18n';
+import { toSafeSvgDataUrl } from '@/modules/account';
+import { AuthProvider, useAuth } from '@/modules/auth';
+import { AccountPage } from '@/pages/AccountPage';
 
 function AuthTestHarness({
   initialAdmin,
@@ -52,22 +53,24 @@ function renderAccountPage(options?: {
   };
 
   return render(
-    <QueryClientProvider client={queryClient}>
-      <ToastProvider>
-        <AuthProvider skipInitialBoot>
-          <AuthTestHarness
-            initialAdmin={admin}
-            initialCsrf={options?.initialCsrf}
-            onAuthSnapshot={options?.onAuthSnapshot}
-          />
-          <MemoryRouter initialEntries={[options?.initialEntry ?? '/account']}>
-            <Routes>
-              <Route path="/account" element={<AccountPage />} />
-            </Routes>
-          </MemoryRouter>
-        </AuthProvider>
-      </ToastProvider>
-    </QueryClientProvider>,
+    <I18nProvider>
+      <QueryClientProvider client={queryClient}>
+        <ToastProvider>
+          <AuthProvider skipInitialBoot>
+            <AuthTestHarness
+              initialAdmin={admin}
+              initialCsrf={options?.initialCsrf}
+              onAuthSnapshot={options?.onAuthSnapshot}
+            />
+            <MemoryRouter initialEntries={[options?.initialEntry ?? '/account']}>
+              <Routes>
+                <Route path="/account" element={<AccountPage />} />
+              </Routes>
+            </MemoryRouter>
+          </AuthProvider>
+        </ToastProvider>
+      </QueryClientProvider>
+    </I18nProvider>,
   );
 }
 
@@ -90,7 +93,7 @@ describe('AccountPage (S15)', () => {
     vi.unstubAllGlobals();
   });
 
-  it('defaults to security tab and supports keyboard tab navigation to sessions', async () => {
+  it('defaults to security tab and supports keyboard tab navigation via common Tabs', async () => {
     const user = userEvent.setup();
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(
       jsonResponse({
@@ -109,10 +112,14 @@ describe('AccountPage (S15)', () => {
 
     renderAccountPage();
 
+    const tablist = screen.getByRole('tablist', { name: 'Account security sections' });
+    expect(tablist).toBeInTheDocument();
+
     const securityTab = screen.getByRole('tab', { name: 'Password & 2FA' });
     const sessionsTab = screen.getByRole('tab', { name: 'Active Sessions' });
     expect(securityTab).toHaveAttribute('aria-selected', 'true');
     expect(sessionsTab).toHaveAttribute('aria-selected', 'false');
+    expect(screen.getByRole('tabpanel')).toBeInTheDocument();
 
     securityTab.focus();
     await user.keyboard('{ArrowRight}');
@@ -121,6 +128,9 @@ describe('AccountPage (S15)', () => {
     await waitFor(() => {
       expect(screen.getAllByText('WaygateTestBrowser/1.0').length).toBeGreaterThan(0);
     });
+
+    await user.keyboard('{ArrowLeft}');
+    expect(securityTab).toHaveAttribute('aria-selected', 'true');
   });
 
   it('prompts dirty guard dialog when switching tabs with unsaved password input', async () => {
@@ -145,7 +155,11 @@ describe('AccountPage (S15)', () => {
 
   it('validates password strength, conditionally renders totp_code, and syncs CSRF on change-password', async () => {
     const user = userEvent.setup();
-    let latestSnap: { admin: AdminIdentity | null; csrfToken: string | null; status: string } | null = null;
+    let latestSnap: {
+      admin: AdminIdentity | null;
+      csrfToken: string | null;
+      status: string;
+    } | null = null;
 
     const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       const url = typeof input === 'string' ? input : input.toString();
@@ -199,9 +213,13 @@ describe('AccountPage (S15)', () => {
     rerender(<div />);
   });
 
-  it('handles TOTP setup QR safely, syncs admin.totp_enabled + CSRF, and enforces blocking 8 recovery codes modal', async () => {
+  it('handles TOTP setup QR safely, syncs admin.totp_enabled + CSRF, and enforces blocking 8 recovery codes dialog', async () => {
     const user = userEvent.setup();
-    let latestSnap: { admin: AdminIdentity | null; csrfToken: string | null; status: string } | null = null;
+    let latestSnap: {
+      admin: AdminIdentity | null;
+      csrfToken: string | null;
+      status: string;
+    } | null = null;
 
     const recoveryCodes = [
       'AAAA-1111-BBBB-2222',
@@ -266,7 +284,7 @@ describe('AccountPage (S15)', () => {
       await user.type(screen.getByLabelText(/Verification Code/i), '654321');
       await user.click(screen.getByRole('button', { name: 'Enable 2FA' }));
 
-      const dialog = await screen.findByRole('alertdialog');
+      const dialog = await screen.findByRole('alertdialog', { name: 'Save Your Recovery Codes' });
       expect(within(dialog).getByText('Save Your Recovery Codes')).toBeInTheDocument();
       for (const code of recoveryCodes) {
         expect(within(dialog).getByText(code)).toBeInTheDocument();
@@ -277,13 +295,17 @@ describe('AccountPage (S15)', () => {
         expect(latestSnap?.csrfToken).toBe('csrf-after-totp-enable');
       });
 
-      // Cannot dismiss before checking acknowledgment
+      // Cannot dismiss via Escape, Close, or Cancel before checking acknowledgment and clicking Done
       const doneButton = within(dialog).getByRole('button', { name: 'Done' });
-      const closeButton = within(dialog).getByRole('button', { name: 'Close recovery codes modal' });
       expect(doneButton).toBeDisabled();
-      expect(closeButton).toBeDisabled();
 
       await user.keyboard('{Escape}');
+      expect(screen.getByRole('alertdialog')).toBeInTheDocument();
+
+      await user.click(within(dialog).getByRole('button', { name: 'Close dialog' }));
+      expect(screen.getByRole('alertdialog')).toBeInTheDocument();
+
+      await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
       expect(screen.getByRole('alertdialog')).toBeInTheDocument();
 
       await user.click(within(dialog).getByRole('button', { name: 'Copy All' }));
@@ -309,7 +331,11 @@ describe('AccountPage (S15)', () => {
 
   it('keeps disable 2FA dialog open on 400 error and syncs AuthContext on 200', async () => {
     const user = userEvent.setup();
-    let latestSnap: { admin: AdminIdentity | null; csrfToken: string | null; status: string } | null = null;
+    let latestSnap: {
+      admin: AdminIdentity | null;
+      csrfToken: string | null;
+      status: string;
+    } | null = null;
     let attempt = 0;
 
     const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
@@ -334,7 +360,9 @@ describe('AccountPage (S15)', () => {
     expect(screen.getByLabelText(/Current TOTP or Recovery Code/i)).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'Disable 2FA' }));
-    const dialog = await screen.findByRole('alertdialog');
+    const dialog = await screen.findByRole('alertdialog', {
+      name: 'Disable Two-Factor Authentication',
+    });
 
     await user.type(within(dialog).getByLabelText(/Current Password/i), 'wrong-password');
     await user.type(within(dialog).getByLabelText(/Authenticator or Recovery Code/i), '123456');
