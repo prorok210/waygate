@@ -1,2 +1,101 @@
 export { nodesMutations } from './api/nodes.mutations';
 export { nodesApi, nodesKeys, nodesQueries } from './api/nodes.queries';
+
+export {
+  findBlockingChainsForNode,
+  getMTLSCertBadgeSpec,
+  getNodeHealthDisplay,
+  nodeNeedsAttention,
+  validateAgentAddr,
+  validateProviderMetaEntry,
+  validateSafeName,
+  validateShortId,
+} from './model/nodeValidation';
+export type {
+  MTLSCertBadgeSpec,
+  NodeBlockingChainRef,
+  NodeHealthDisplay,
+  NodeHealthStatus,
+  NodeStatusTone,
+} from './model/nodeValidation';
+
+export {
+  buildSideBySideRows,
+  computeLineDiff,
+  countDiffChanges,
+  formatByteBudget,
+  formatConfigForDisplay,
+  stableJson,
+  tokenizeConfigLine,
+  tokenizeHaproxyLine,
+  tokenizeJsonLine,
+} from './model/configSyntax';
+export type { DiffLine, SideBySideRow, SyntaxToken, SyntaxTokenKind } from './model/configSyntax';
+
+export {
+  cloneConfigObject,
+  computeActiveHAProxyRoutes,
+  formatJsonText,
+  hasRedactedSecrets,
+  isJsonEditorMode,
+  isRecord,
+  parseCoreConfigJsonText,
+  parseOptionalInt,
+  parseShortIdsInput,
+  parseSniMapFromHAProxyRendered,
+  resolveCoreSpec,
+  resolveHAProxyFormValues,
+  resolveRenderedFilename,
+  resolveXrayFormValues,
+  setNestedConfigField,
+  stringifyCoreConfig,
+  updateTopConfigField,
+} from './model/nodeCoreModel';
+export type {
+  ActiveHAProxyRoute,
+  HAProxyResolvedConfig,
+  JsonFormatResult,
+  JsonParseResult,
+  XrayResolvedConfig,
+} from './model/nodeCoreModel';
+
+export { buildNodeTelemetrySeries, classifyDiskUsage } from './model/nodeTelemetry';
+export type { DiskHealthLevel, NodeTelemetryPoint, NodeTelemetrySeriesBundle } from './model/nodeTelemetry';
+
+export { useNodesInventory } from './hooks/useNodesInventory';
+export type { NodeConflictDialogState, NodeCoreFilter, NodeEnabledFilter } from './hooks/useNodesInventory';
+export { useNodeDetail, parseNodeDetailTab } from './hooks/useNodeDetail';
+export type { NodeDetailTab } from './hooks/useNodeDetail';
+export { useAddNodeForm } from './hooks/useAddNodeForm';
+export { useNodeConfigWorkbench } from './hooks/useNodeConfigWorkbench';
+export type { WorkbenchActionAlert, WorkbenchViewTab } from './hooks/useNodeConfigWorkbench';
+
+export { NodesTable } from './ui/NodesTable';
+export type { NodesTableProps } from './ui/NodesTable';
+export { AddNodeDrawer } from './ui/AddNodeDrawer';
+export type { AddNodeDrawerProps } from './ui/AddNodeDrawer';
+export { KeyValueMetaEditor } from './ui/KeyValueMetaEditor';
+export type { KeyValueMetaEditorProps } from './ui/KeyValueMetaEditor';
+export { NodeDetailActions, NodeDetailHeader } from './ui/NodeDetailHeader';
+export type { NodeDetailActionsProps, NodeDetailHeaderProps } from './ui/NodeDetailHeader';
+export { NodeOverviewTab } from './ui/NodeOverviewTab';
+export type { NodeOverviewTabProps } from './ui/NodeOverviewTab';
+export { NodeHostDiagnosticsTab } from './ui/NodeHostDiagnosticsTab';
+export type { NodeHostDiagnosticsTabProps } from './ui/NodeHostDiagnosticsTab';
+export { NodeIPAndProvidersTab } from './ui/NodeIPAndProvidersTab';
+export type { NodeIPAndProvidersTabProps } from './ui/NodeIPAndProvidersTab';
+export { NodeChainsAndTopologyTab } from './ui/NodeChainsAndTopologyTab';
+export type { NodeChainsAndTopologyTabProps } from './ui/NodeChainsAndTopologyTab';
+export {
+  HAProxyActiveRoutesTable,
+  NodeConfigDiffView,
+  NodeConfigWorkbench,
+  NodeCoreForm,
+  NodeCoreJsonEditor,
+} from './ui/NodeConfigWorkbench';
+export type {
+  NodeConfigDiffViewProps,
+  NodeConfigWorkbenchProps,
+  NodeCoreFormProps,
+  NodeCoreJsonEditorProps,
+} from './ui/NodeConfigWorkbench';

@@ -1,30 +1,28 @@
-import { useQuery } from '@tanstack/react-query';
-import { ApiError } from '../../api/client';
-import { nodesApi, queryKeys } from '../../api/queries';
+import type { HostDiskInfoDTO, HostInterfaceInfoDTO } from '@/api/types';
+import { formatBytes, formatUptime } from '@/common/format';
 import {
+  Button,
   DataTable,
   InlineAlertBanner,
   InsetMiniTile,
   ProportionalBar,
+  Refresh,
   Skeleton,
   StatusBadge,
-} from '../../components/ui';
-import type { DataTableColumn } from '../../components/ui';
-import type { HostDiskInfoDTO, HostInterfaceInfoDTO } from '../../api/types';
-import { formatBytes, formatUptime } from './nodeValidation';
+} from '@/common/ui';
+import type { DataTableColumn } from '@/common/ui';
+import { useI18n } from '@/i18n';
+import { useNodeHostDiagnostics } from '../hooks/useNodeHostDiagnostics';
 
 export interface NodeHostDiagnosticsTabProps {
   nodeId: number;
 }
 
 export function NodeHostDiagnosticsTab({ nodeId }: NodeHostDiagnosticsTabProps) {
-  const hostQuery = useQuery({
-    queryKey: queryKeys.nodes.hostinfo(nodeId),
-    queryFn: () => nodesApi.hostinfo(nodeId),
-    retry: false,
-  });
+  const { t } = useI18n();
+  const { info, isLoading, isFetching, errorInfo, refetch } = useNodeHostDiagnostics(nodeId);
 
-  if (hostQuery.isLoading) {
+  if (isLoading) {
     return (
       <div className="flex flex-col gap-4">
         <Skeleton variant="card" />
@@ -34,39 +32,26 @@ export function NodeHostDiagnosticsTab({ nodeId }: NodeHostDiagnosticsTabProps) 
     );
   }
 
-  if (hostQuery.isError) {
-    const err = hostQuery.error;
-    const code = err instanceof ApiError ? err.code : 'hostinfo_unavailable';
-    const message =
-      err instanceof ApiError
-        ? `Agent hostinfo probe failed (${err.status}): ${err.error}`
-        : err instanceof Error
-          ? err.message
-          : 'Unable to fetch host diagnostics from node agent.';
-
+  if (errorInfo) {
     return (
       <div className="flex flex-col gap-4">
         <InlineAlertBanner
           severity="error"
-          code={code}
-          message={message}
+          code={errorInfo.code}
+          message={errorInfo.message}
           action={{
-            label: 'Retry Host Info',
-            onClick: () => void hostQuery.refetch(),
-            loading: hostQuery.isFetching,
+            label: t('nodes.host.retryHostInfo'),
+            onClick: refetch,
+            loading: isFetching,
           }}
         />
-        <div className="waygate-card rounded-[16px] border border-white/8 bg-[#111118] p-5">
-          <p className="type-body text-[#A0A4B8]">
-            Live host diagnostics require an active WireGuard mTLS connection to the node agent. Other
-            control-plane tabs (Overview, Core Config, Chains, and IP &amp; Providers) remain available.
-          </p>
+        <div className="waygate-card rounded-lg border border-line-hairline bg-surface p-5">
+          <p className="type-body text-fg-secondary">{t('nodes.host.degradedNotice')}</p>
         </div>
       </div>
     );
   }
 
-  const info = hostQuery.data;
   if (!info) return null;
 
   const ramTotal = Math.max(1, info.memory.ram_total_bytes);
@@ -77,13 +62,13 @@ export function NodeHostDiagnosticsTab({ nodeId }: NodeHostDiagnosticsTabProps) 
   const diskColumns: DataTableColumn<HostDiskInfoDTO>[] = [
     {
       key: 'mount',
-      header: 'Mountpoint',
+      header: t('nodes.host.colMountpoint'),
       renderCell: (d) => (
         <div className="flex flex-col">
-          <span translate="no" className="type-mono-sm text-[#F8FAFC]">
+          <span translate="no" className="type-mono-sm text-fg">
             {d.mountpoint}
           </span>
-          <span translate="no" className="type-mono-sm text-[#8B8FA3]">
+          <span translate="no" className="type-mono-sm text-fg-muted">
             {d.device} ({d.fs_type})
           </span>
         </div>
@@ -91,7 +76,7 @@ export function NodeHostDiagnosticsTab({ nodeId }: NodeHostDiagnosticsTabProps) 
     },
     {
       key: 'usage',
-      header: 'Usage',
+      header: t('nodes.host.colUsage'),
       renderCell: (d) => (
         <ProportionalBar
           label={`${formatBytes(d.used_bytes)} / ${formatBytes(d.total_bytes)}`}
@@ -102,19 +87,19 @@ export function NodeHostDiagnosticsTab({ nodeId }: NodeHostDiagnosticsTabProps) 
     },
     {
       key: 'avail',
-      header: 'Available',
+      header: t('nodes.host.colAvailable'),
       align: 'right',
-      renderCell: (d) => <span className="type-mono-sm text-[#A0A4B8]">{formatBytes(d.avail_bytes)}</span>,
+      renderCell: (d) => <span className="type-mono-sm text-fg-secondary">{formatBytes(d.avail_bytes)}</span>,
     },
   ];
 
   const ifaceColumns: DataTableColumn<HostInterfaceInfoDTO>[] = [
     {
       key: 'name',
-      header: 'Interface',
+      header: t('nodes.host.colInterface'),
       renderCell: (iface) => (
         <div className="flex items-center gap-2">
-          <span translate="no" className="type-mono-sm text-[#F8FAFC]">
+          <span translate="no" className="type-mono-sm text-fg">
             {iface.name}
           </span>
           <StatusBadge
@@ -127,11 +112,11 @@ export function NodeHostDiagnosticsTab({ nodeId }: NodeHostDiagnosticsTabProps) 
     },
     {
       key: 'ips',
-      header: 'Addresses',
+      header: t('nodes.host.colAddresses'),
       renderCell: (iface) => {
         const addrs = [...iface.ipv4, ...iface.ipv6];
         return (
-          <span translate="no" className="type-mono-sm text-[#A0A4B8]">
+          <span translate="no" className="type-mono-sm text-fg-secondary">
             {addrs.length > 0 ? addrs.join(', ') : '—'}
           </span>
         );
@@ -139,50 +124,68 @@ export function NodeHostDiagnosticsTab({ nodeId }: NodeHostDiagnosticsTabProps) 
     },
     {
       key: 'mtu',
-      header: 'MTU',
+      header: t('nodes.host.colMtu'),
       align: 'right',
-      renderCell: (iface) => <span className="type-mono-sm text-[#F8FAFC]">{iface.mtu}</span>,
+      renderCell: (iface) => <span className="type-mono-sm text-fg">{iface.mtu}</span>,
     },
   ];
 
   return (
     <div className="flex flex-col gap-5">
+      <div className="flex items-center justify-end">
+        <Button
+          variant="secondary"
+          size="sm"
+          leftIcon={<Refresh size={14} />}
+          loading={isFetching}
+          onClick={refetch}
+        >
+          {t('nodes.host.refreshHostInfo')}
+        </Button>
+      </div>
+
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-4">
         <InsetMiniTile
-          label="Hostname & OS"
+          label={t('nodes.host.hostnameOs')}
           value={info.hostname}
           secondary={`${info.distro || info.os} · ${info.arch}`}
         />
         <InsetMiniTile
-          label="Kernel & TCP"
+          label={t('nodes.host.kernelTcp')}
           value={info.kernel}
-          secondary={`CC: ${info.tcp_congestion || 'default'}`}
+          secondary={t('nodes.host.ccPrefix', { cc: info.tcp_congestion || 'default' })}
         />
         <InsetMiniTile
-          label="CPU & Uptime"
-          value={`${info.cpu.cores} vCPU`}
-          secondary={`Up ${formatUptime(info.uptime_sec)}`}
+          label={t('nodes.host.cpuUptime')}
+          value={t('nodes.host.vcpu', { cores: info.cpu.cores })}
+          secondary={t('nodes.host.upDuration', { uptime: formatUptime(info.uptime_sec) })}
         />
         <InsetMiniTile
-          label="Sockets"
-          value={`${info.connections.total} total`}
+          label={t('nodes.host.sockets')}
+          value={t('nodes.host.socketsTotal', { total: info.connections.total })}
           secondary={`TCP ${info.connections.tcp} · UDP ${info.connections.udp}${
             info.connections.tcp_time_wait !== undefined ? ` · TW ${info.connections.tcp_time_wait}` : ''
           }`}
         />
       </div>
 
-      <div className="waygate-card grid grid-cols-1 gap-5 rounded-[16px] border border-white/8 bg-[#111118] p-5 md:grid-cols-2">
+      <div className="waygate-card grid grid-cols-1 gap-5 rounded-lg border border-line-hairline bg-surface p-5 md:grid-cols-2">
         <ProportionalBar
-          label={`RAM (${formatBytes(info.memory.ram_used_bytes)} / ${formatBytes(info.memory.ram_total_bytes)})`}
+          label={t('nodes.host.ramLabel', {
+            used: formatBytes(info.memory.ram_used_bytes),
+            total: formatBytes(info.memory.ram_total_bytes),
+          })}
           percent={ramPct}
           color={ramPct > 75 ? 'warn' : 'violet'}
         />
         <ProportionalBar
           label={
             info.memory.swap_total_bytes > 0
-              ? `Swap (${formatBytes(info.memory.swap_used_bytes)} / ${formatBytes(info.memory.swap_total_bytes)})`
-              : 'Swap (Not Configured)'
+              ? t('nodes.host.swapLabel', {
+                  used: formatBytes(info.memory.swap_used_bytes),
+                  total: formatBytes(info.memory.swap_total_bytes),
+                })
+              : t('nodes.host.swapNotConfigured')
           }
           percent={info.memory.swap_total_bytes > 0 ? swapPct : 0}
           color="teal"
@@ -191,14 +194,14 @@ export function NodeHostDiagnosticsTab({ nodeId }: NodeHostDiagnosticsTabProps) 
 
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
         <DataTable
-          title="Filesystems"
+          title={t('nodes.host.filesystemsTitle')}
           variant="dense"
           columns={diskColumns}
           rows={info.disks}
           getRowKey={(d) => `${d.device}-${d.mountpoint}`}
         />
         <DataTable
-          title="Network Interfaces"
+          title={t('nodes.host.interfacesTitle')}
           variant="dense"
           columns={ifaceColumns}
           rows={info.interfaces}

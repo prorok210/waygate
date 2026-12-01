@@ -1,11 +1,7 @@
-export { InfraSubContext } from './InfraSubContext';
-export type { InfraSection, InfraSubContextProps } from './InfraSubContext';
-export { NodesInventoryPage } from './NodesInventoryPage';
-export { NodeDetailPage } from './NodeDetailPage';
-export type { NodeDetailTab } from './NodeDetailPage';
-export { CodeDiffWorkbench } from './CodeDiffWorkbench';
-export type { CodeDiffWorkbenchProps } from './CodeDiffWorkbench';
-export { NodeTelemetryChart } from './NodeTelemetryChart';
-export type { NodeTelemetryChartProps, TelemetrySeriesPoint } from './NodeTelemetryChart';
-export { AddNodeDrawer } from './AddNodeDrawer';
-export { KeyValueMetaEditor } from './KeyValueMetaEditor';
+// Thin compatibility shim — routes.tsx migrates directly to @/pages/* in WP6.
+export { InfraSubContext } from '@/modules/shell';
+export type { InfraSection, InfraSubContextProps } from '@/modules/shell';
+export { NodesPage as NodesInventoryPage } from '@/pages/NodesPage';
+export { NodeDetailPage } from '@/pages/NodeDetailPage';
+export { AddNodeDrawer, KeyValueMetaEditor, NodeConfigWorkbench as CodeDiffWorkbench } from '@/modules/nodes';
+export type { NodeConfigWorkbenchProps as CodeDiffWorkbenchProps, NodeDetailTab } from '@/modules/nodes';
