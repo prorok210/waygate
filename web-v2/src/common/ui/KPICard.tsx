@@ -1,0 +1,152 @@
+import type { ReactNode } from 'react';
+import { cn } from '@/common/cn';
+import { BentoDrillButton } from './BentoDrillButton';
+
+export interface KPIBreakdownRow {
+  label: string;
+  value: string;
+  tone?: 'default' | 'ok' | 'warn' | 'crit';
+}
+
+export interface KPICardProps {
+  title: string;
+  valueInteger: string | number;
+  valueSuffix?: string;
+  delta?: {
+    label: string;
+    tone?: 'ok' | 'warn' | 'crit' | 'muted';
+  };
+  breakdownRows?: KPIBreakdownRow[];
+  footerExtra?: ReactNode;
+  inChart?: boolean;
+  onSelectChart?: () => void;
+  drillTo?: string;
+  onDrill?: () => void;
+  drillLabel: string;
+  className?: string;
+}
+
+const DELTA_CLASSES: Record<'ok' | 'warn' | 'crit' | 'muted', string> = {
+  ok: 'bg-ok-tint text-ok border-ok/35',
+  warn: 'bg-warn-tint text-warn border-warn/35',
+  crit: 'bg-crit-tint text-crit border-crit/35',
+  muted: 'bg-muted-tint text-fg-secondary border-fg-secondary/30',
+};
+
+const ROW_TONE_CLASSES: Record<'default' | 'ok' | 'warn' | 'crit', string> = {
+  default: 'text-fg',
+  ok: 'text-ok',
+  warn: 'text-warn',
+  crit: 'text-crit',
+};
+
+export function KPICard({
+  title,
+  valueInteger,
+  valueSuffix,
+  delta,
+  breakdownRows = [],
+  footerExtra,
+  inChart = false,
+  onSelectChart,
+  drillTo,
+  onDrill,
+  drillLabel,
+  className,
+}: KPICardProps) {
+  const cardSurface = (
+    <div className="flex h-full flex-col justify-between gap-3 text-left">
+      <div className="flex items-start justify-between gap-2 pr-10">
+        <span
+          className={cn('text-[0.8125rem] font-medium', inChart ? 'text-fg-on-kpi' : 'text-fg-secondary')}
+        >
+          {title}
+        </span>
+        {inChart ? (
+          <span className="inline-flex h-6 shrink-0 items-center rounded-full border border-white/25 bg-badge-inchart px-2.5 text-[0.6875rem] font-semibold tracking-[0.04em] text-btn-primary-text uppercase">
+            IN CHART
+          </span>
+        ) : null}
+      </div>
+
+      <div className="flex flex-wrap items-baseline gap-2">
+        <span className="type-kpi num text-fg">{valueInteger}</span>
+        {valueSuffix ? (
+          <span className={cn('type-kpi-unit', inChart ? 'text-fg-on-kpi' : 'text-fg-muted')}>
+            {valueSuffix}
+          </span>
+        ) : null}
+        {delta ? (
+          <span
+            className={cn(
+              'inline-flex h-6 items-center rounded-full border px-2 text-[0.75rem] font-medium',
+              DELTA_CLASSES[delta.tone ?? 'ok'],
+            )}
+          >
+            {delta.label}
+          </span>
+        ) : null}
+      </div>
+
+      {breakdownRows.length > 0 || footerExtra ? (
+        <div
+          className={cn(
+            'flex flex-col gap-1.5 border-t pt-2.5',
+            inChart ? 'border-white/15' : 'border-line-divider',
+          )}
+        >
+          {breakdownRows.map((row) => (
+            <div key={row.label} className="flex items-center justify-between gap-2 text-[0.75rem]">
+              <span className={inChart ? 'text-fg-on-kpi/85' : 'text-fg-secondary'}>{row.label}</span>
+              <span
+                className={cn(
+                  'type-mono-sm',
+                  inChart && (!row.tone || row.tone === 'default')
+                    ? 'text-btn-primary-text'
+                    : ROW_TONE_CLASSES[row.tone ?? 'default'],
+                )}
+              >
+                {row.value}
+              </span>
+            </div>
+          ))}
+          {footerExtra}
+        </div>
+      ) : null}
+    </div>
+  );
+
+  return (
+    <div
+      data-active={inChart ? 'true' : undefined}
+      className={cn(
+        'waygate-card relative rounded-lg border transition-[border-color,background-color,box-shadow] duration-150 ease-out',
+        inChart
+          ? 'waygate-kpi-active border-white/25'
+          : 'border-line-hairline bg-surface hover:border-accent-signal/35',
+        className,
+      )}
+    >
+      {onSelectChart ? (
+        <button
+          type="button"
+          aria-pressed={inChart}
+          onClick={onSelectChart}
+          className="block w-full rounded-lg p-4 text-left"
+        >
+          {cardSurface}
+        </button>
+      ) : (
+        <div className="p-4">{cardSurface}</div>
+      )}
+
+      <BentoDrillButton
+        to={drillTo}
+        onClick={onDrill}
+        aria-label={drillLabel}
+        inActiveChart={inChart}
+        className="absolute top-4 right-4 z-10"
+      />
+    </div>
+  );
+}

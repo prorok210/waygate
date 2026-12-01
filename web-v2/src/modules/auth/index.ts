@@ -8,3 +8,5 @@ export type {
   TotpChallengeState,
 } from './hooks/AuthContext';
 export { isAuthPath, resolveOptionalReturnUrl, resolveSafeReturnUrl } from './model/returnUrl';
+export { BootScreen } from './ui/BootScreen';
+export type { BootScreenProps } from './ui/BootScreen';
