@@ -1,4 +1,4 @@
-export { BootScreen } from './BootScreen';
-export type { BootScreenProps } from './BootScreen';
-export { SignInPage } from './SignInPage';
-export { TotpChallengePage } from './TotpChallengePage';
+export { BootScreen } from '@/modules/auth';
+export type { BootScreenProps } from '@/modules/auth';
+export { SignInPage } from '@/pages/SignInPage';
+export { TotpChallengePage } from '@/pages/TotpChallengePage';

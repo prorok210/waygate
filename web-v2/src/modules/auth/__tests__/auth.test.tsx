@@ -2,10 +2,12 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { clearCsrfToken } from '../../../api/client';
-import { AuthProvider, useAuth } from '../../../app/AuthContext';
-import { ToastProvider } from '../../../components/ui';
-import { BootScreen, SignInPage, TotpChallengePage } from '../index';
+import { clearCsrfToken } from '@/api/client';
+import { ToastProvider } from '@/common/ui';
+import { I18nProvider, LANG_STORAGE_KEY } from '@/i18n';
+import { AuthProvider, BootScreen, useAuth } from '@/modules/auth';
+import { SignInPage } from '@/pages/SignInPage';
+import { TotpChallengePage } from '@/pages/TotpChallengePage';
 
 function jsonResponse(body: unknown, status = 200, headers: Record<string, string> = {}): Response {
   return new Response(JSON.stringify(body), {
@@ -35,26 +37,29 @@ function AuthTestHarness({
   skipInitialBoot?: boolean;
 }) {
   return (
-    <ToastProvider>
-      <AuthProvider skipInitialBoot={skipInitialBoot}>
-        <MemoryRouter initialEntries={[initialPath]}>
-          <Routes>
-            <Route path="/login" element={<SignInPage />} />
-            <Route path="/login/totp" element={<TotpChallengePage />} />
-            <Route path="/account" element={<div>Account Security Page</div>} />
-            <Route path="/nodes" element={<div>Nodes Page</div>} />
-            <Route path="/" element={<div>Overview Page</div>} />
-          </Routes>
-          <LocationProbe />
-        </MemoryRouter>
-      </AuthProvider>
-    </ToastProvider>
+    <I18nProvider initialLang="en">
+      <ToastProvider>
+        <AuthProvider skipInitialBoot={skipInitialBoot}>
+          <MemoryRouter initialEntries={[initialPath]}>
+            <Routes>
+              <Route path="/login" element={<SignInPage />} />
+              <Route path="/login/totp" element={<TotpChallengePage />} />
+              <Route path="/account" element={<div>Account Security Page</div>} />
+              <Route path="/nodes" element={<div>Nodes Page</div>} />
+              <Route path="/" element={<div>Overview Page</div>} />
+            </Routes>
+            <LocationProbe />
+          </MemoryRouter>
+        </AuthProvider>
+      </ToastProvider>
+    </I18nProvider>
   );
 }
 
 describe('Auth screens (S00, S01, S02)', () => {
   beforeEach(() => {
     clearCsrfToken();
+    window.localStorage.removeItem(LANG_STORAGE_KEY);
     window.history.replaceState({}, '', '/');
   });
 
@@ -62,6 +67,7 @@ describe('Auth screens (S00, S01, S02)', () => {
     vi.useRealTimers();
     vi.restoreAllMocks();
     clearCsrfToken();
+    window.localStorage.removeItem(LANG_STORAGE_KEY);
     window.history.replaceState({}, '', '/');
   });
 
@@ -113,7 +119,6 @@ describe('Auth screens (S00, S01, S02)', () => {
       );
     }
 
-    // Fail first health call, succeed after retry
     fetchSpy.mockImplementationOnce(async () =>
       jsonResponse({ code: 'bad_gateway', error: '503 ECONNREFUSED' }, 503),
     );
@@ -139,6 +144,22 @@ describe('Auth screens (S00, S01, S02)', () => {
     await waitFor(() => {
       expect(screen.getByTestId('boot-resolved')).toHaveTextContent('unauthenticated');
     });
+  });
+
+  it('SignInPage mounts LangSwitcher and switches copy live between EN and RU', async () => {
+    const user = userEvent.setup();
+    render(<AuthTestHarness initialPath="/login" skipInitialBoot />);
+
+    expect(screen.getByRole('button', { name: 'Sign In' })).toBeInTheDocument();
+    const ruRadio = screen.getByRole('radio', { name: /Русский|RU/i });
+    await user.click(ruRadio);
+
+    expect(screen.getByRole('button', { name: 'Войти' })).toBeInTheDocument();
+    expect(screen.getByLabelText(/Имя пользователя/i)).toBeInTheDocument();
+
+    const enRadio = screen.getByRole('radio', { name: /English|EN/i });
+    await user.click(enRadio);
+    expect(screen.getByRole('button', { name: 'Sign In' })).toBeInTheDocument();
   });
 
   it('SignInPage authenticates 1FA, omits CSRF header, renders no HealthFooter, and navigates to returnUrl', async () => {
@@ -221,14 +242,12 @@ describe('Auth screens (S00, S01, S02)', () => {
     fireEvent.change(usernameInput, { target: { value: 'ops-admin' } });
     fireEvent.change(passwordInput, { target: { value: 'wrong-pass-123' } });
 
-    // 401 error preserves username
     fireEvent.click(submitBtn);
     await waitFor(() => {
       expect(screen.getByRole('alert')).toHaveTextContent('Invalid username or password');
     });
     expect(usernameInput).toHaveValue('ops-admin');
 
-    // 503 service_busy preserves both username and password
     fireEvent.click(submitBtn);
     await waitFor(() => {
       expect(screen.getByRole('alert')).toHaveTextContent('Authentication service is busy');
@@ -236,7 +255,6 @@ describe('Auth screens (S00, S01, S02)', () => {
     expect(usernameInput).toHaveValue('ops-admin');
     expect(passwordInput).toHaveValue('wrong-pass-123');
 
-    // 429 Retry-After live 1s countdown
     vi.useFakeTimers();
     await act(async () => {
       fireEvent.click(submitBtn);
@@ -356,7 +374,6 @@ describe('Auth screens (S00, S01, S02)', () => {
       expect(screen.getByTestId('location')).toHaveTextContent('/login/totp');
     });
 
-    // Exhaust 5 attempts
     for (let i = 1; i <= 5; i += 1) {
       const input = screen.getByLabelText(/6-Digit Verification Code/i);
       await user.clear(input);
@@ -379,7 +396,6 @@ describe('Auth screens (S00, S01, S02)', () => {
     expect(screen.getByTestId('has-challenge')).toHaveTextContent('no');
     firstRender.unmount();
 
-    // Fresh sign in -> recovery code mode -> warning toast
     render(<AuthTestHarness initialPath="/login" skipInitialBoot />);
     await user.type(screen.getByLabelText(/Username/i), 'ops-admin');
     await user.type(screen.getByLabelText(/Password/i), 'secret-pass-123');
@@ -410,13 +426,11 @@ describe('Auth screens (S00, S01, S02)', () => {
 
     expect(screen.getByRole('main')).toHaveAttribute('id', 'main-content');
 
-    // Empty submit shows accessible aria-invalid + role="alert" errors
     await user.click(screen.getByRole('button', { name: 'Sign In' }));
     expect(screen.getByLabelText(/Username/i)).toHaveAttribute('aria-invalid', 'true');
     expect(screen.getByLabelText(/Password/i)).toHaveAttribute('aria-invalid', 'true');
     expect(screen.getAllByRole('alert')).toHaveLength(2);
 
-    // Paste is never blocked
     const passwordInput = screen.getByLabelText(/Password/i);
     await user.click(passwordInput);
     await user.paste('pasted-strong-passphrase-2026');
