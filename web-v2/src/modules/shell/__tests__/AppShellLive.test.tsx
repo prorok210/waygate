@@ -3,9 +3,10 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { setCsrfToken } from '../../../api/client';
-import type { AlertEventDTO, IPRotationDTO } from '../../../api/types';
-import { AppShell } from '../AppShell';
+import { setCsrfToken } from '@/api/client';
+import type { AlertEventDTO, IPRotationDTO } from '@/api/types';
+import { I18nProvider } from '@/i18n';
+import { AppShell } from '../index';
 
 const FIRING_RULE_ALERT: AlertEventDTO = {
   id: 42,
@@ -118,7 +119,6 @@ describe('AppShell live wiring', () => {
         });
       }
       if (url === '/api/v1/ip/rotations?limit=20') {
-        // Deliberately return terminal before non-terminal to verify sorting
         return jsonResponse({ items: [TERMINAL_ROTATION, ACTIVE_ROTATION] });
       }
       if (url === '/api/v1/alerts/mutes' && init?.method === 'POST') {
@@ -143,50 +143,45 @@ describe('AppShell live wiring', () => {
     const qc = makeQueryClient();
     render(
       <QueryClientProvider client={qc}>
-        <MemoryRouter initialEntries={['/nodes/42/']}>
-          <AppShell
-            admin={{ id: 1, username: 'ops-admin', totp_enabled: true }}
-            sseState="live"
-            onReconnectSSE={vi.fn()}
-            onSignOut={vi.fn()}
-            onToast={onToast}
-          >
-            <div>Node Detail Body</div>
-          </AppShell>
-        </MemoryRouter>
+        <I18nProvider initialLang="en">
+          <MemoryRouter initialEntries={['/nodes/42/']}>
+            <AppShell
+              admin={{ id: 1, username: 'ops-admin', totp_enabled: true }}
+              sseState="live"
+              onReconnectSSE={vi.fn()}
+              onSignOut={vi.fn()}
+              onToast={onToast}
+            >
+              <div>Node Detail Body</div>
+            </AppShell>
+          </MemoryRouter>
+        </I18nProvider>
       </QueryClientProvider>,
     );
 
-    // Context pill & active nav item match normalized trailing-slash nested route
     expect(screen.getByText('Infrastructure · Node Detail')).toBeInTheDocument();
     const railNav = screen.getByRole('navigation', { name: 'Primary rail navigation' });
     expect(within(railNav).getByRole('link', { name: 'Nodes' })).toHaveAttribute('aria-current', 'page');
 
-    // Bell badge & ActiveRotationChip populated from live queries
     const bellBtn = await screen.findByRole('button', { name: 'Notifications: 2 active' });
     expect(bellBtn).toBeInTheDocument();
     const rotLink = await screen.findByRole('link', { name: /Rot #14 · Verifying/ });
     expect(rotLink).toHaveAttribute('href', '/ip-lifecycle?tab=rotations&rotation=14');
 
-    // CommandPalette entity queries should NOT have fired yet
     expect(fetchSpy.mock.calls.some(([u]) => String(u) === '/api/v1/nodes')).toBe(false);
 
-    // Open NotificationsCenter
     await user.click(bellBtn);
     const dialog = screen.getByRole('dialog', { name: 'Notifications' });
     expect(dialog).toBeInTheDocument();
 
-    // Accessible tabpanel linkage
     const tabpanel = within(dialog).getByRole('tabpanel');
     expect(tabpanel).toHaveAttribute('aria-labelledby', 'notif-tab-all');
 
-    // Non-terminal rotation #14 sorted before terminal #11
     const rotHeadings = within(dialog)
       .getAllByText(/ip_rotations · #/)
       .map((el) => el.textContent);
     expect(rotHeadings).toEqual(['ip_rotations · #14', 'ip_rotations · #11']);
 
-    // Global webhook alert (rule_id=null, node_id=null) has disabled Mute 1h button
     const muteButtons = within(dialog).getAllByRole('button', { name: 'Mute 1h' });
     expect(muteButtons).toHaveLength(2);
     expect(muteButtons[0]).toBeEnabled();
@@ -196,7 +191,7 @@ describe('AppShell live wiring', () => {
       'Global webhook alerts without a rule or node cannot be muted',
     );
 
-    // Error path: Mute fails -> InlineAlertBanner inside popover (popover stays open)
+    // Error path: Mute fails -> InlineAlertBanner inside drawer
     failMute = true;
     await user.click(muteButtons[0]!);
     await waitFor(() => {
@@ -205,12 +200,13 @@ describe('AppShell live wiring', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Dismiss' }));
     expect(within(dialog).queryByText('Mute rejected by test')).not.toBeInTheDocument();
 
-    // Success path: Mute 1h sends preset: '1h' WITHOUT duration_sec or until, keeps popover open, shows Muted 1h
+    // Success path: Mute 1h sends preset: '1h' WITHOUT duration_sec or until, shows Muted 1h, decrements active count
     failMute = false;
     await user.click(within(dialog).getAllByRole('button', { name: 'Mute 1h' })[0]!);
     await waitFor(() => {
       expect(within(dialog).getByText('Muted 1h')).toBeInTheDocument();
     });
+    expect(within(dialog).getByText('1 Active')).toBeInTheDocument();
     expect(screen.getByRole('dialog', { name: 'Notifications' })).toBeInTheDocument();
     expect(onToast).toHaveBeenCalledWith(
       expect.objectContaining({ severity: 'info', title: 'Alert muted for 1 hour' }),
@@ -227,7 +223,7 @@ describe('AppShell live wiring', () => {
     expect(lastMuteBody).not.toHaveProperty('until');
   });
 
-  it('lazily loads all 6 CommandPalette entity groups on open, shows loading state, caps large lists, and closes mobile drawer on navigation', async () => {
+  it('lazily loads all 6 CommandPalette entity groups on open, shows loading state, caps large lists, and renders mobile alerts dot', async () => {
     const user = userEvent.setup();
     let resolveNodes!: (res: Response) => void;
 
@@ -371,38 +367,39 @@ describe('AppShell live wiring', () => {
     const qc = makeQueryClient();
     render(
       <QueryClientProvider client={qc}>
-        <MemoryRouter initialEntries={['/unknown-404']}>
-          <AppShell
-            admin={{ id: 1, username: 'ops-admin', totp_enabled: false }}
-            sseState="live"
-            onReconnectSSE={vi.fn()}
-            onSignOut={vi.fn()}
-          >
-            <div>404 Body</div>
-          </AppShell>
-        </MemoryRouter>
+        <I18nProvider initialLang="en">
+          <MemoryRouter initialEntries={['/unknown-404']}>
+            <AppShell
+              admin={{ id: 1, username: 'ops-admin', totp_enabled: false }}
+              sseState="live"
+              onReconnectSSE={vi.fn()}
+              onSignOut={vi.fn()}
+            >
+              <div>404 Body</div>
+            </AppShell>
+          </MemoryRouter>
+        </I18nProvider>
       </QueryClientProvider>,
     );
 
-    // Unknown route displays Page Not Found in TopPillNavBar
     expect(screen.getByText('Waygate · Page Not Found')).toBeInTheDocument();
 
-    // Open mobile drawer and verify Alerts red dot is rendered inside drawer
+    // Wait for firing alert query to resolve so alerts dot is visible in mobile drawer
+    await screen.findByRole('button', { name: 'Notifications: 1 active' });
     await user.click(screen.getByRole('button', { name: 'Open navigation menu' }));
     const mobileNav = screen.getByRole('navigation', { name: 'Mobile primary navigation' });
     const alertsLinkInDrawer = within(mobileNav).getByRole('link', { name: 'Alerts' });
-    expect(alertsLinkInDrawer.querySelector('.bg-\\[\\#F87171\\]')).not.toBeNull();
+    expect(within(alertsLinkInDrawer).getByTestId('mobile-drawer-alerts-dot')).toBeInTheDocument();
     await user.keyboard('{Escape}');
 
-    // Open CommandPalette -> shows loading indicator while nodes promise is pending, Navigation still works
     await user.keyboard('{Control>}k{/Control}');
     const listbox = screen.getByRole('listbox', { name: 'Command palette results' });
     expect(listbox).toHaveAttribute('aria-busy', 'true');
     expect(within(listbox).getByText('Loading cluster entities…')).toBeInTheDocument();
+    expect(within(listbox).getByRole('option', { name: /Cores & Templates/ })).toBeInTheDocument();
     expect(within(listbox).getByRole('option', { name: /Subscriptions & Delivery/ })).toBeInTheDocument();
     expect(within(listbox).getByRole('option', { name: /\+ Create Chain/ })).toBeInTheDocument();
 
-    // Resolve nodes -> all 6 groups present + overflow cap notice shown (>40 entities)
     resolveNodes(jsonResponse({ items: manyNodes }));
     await waitFor(() => {
       expect(listbox).not.toHaveAttribute('aria-busy', 'true');
@@ -447,25 +444,27 @@ describe('AppShell live wiring', () => {
     const qc = makeQueryClient();
     render(
       <QueryClientProvider client={qc}>
-        <MemoryRouter initialEntries={['/']}>
-          <AppShell
-            admin={{ id: 1, username: 'ops-admin', totp_enabled: true }}
-            sseState="live"
-            onReconnectSSE={vi.fn()}
-            onSignOut={vi.fn()}
-            commandEntities={[
-              {
-                id: 'gw-override',
-                group: 'Gateways',
-                title: 'override-gw',
-                subtitle: 'socks5',
-                to: '/gateways',
-              },
-            ]}
-          >
-            <div>Body</div>
-          </AppShell>
-        </MemoryRouter>
+        <I18nProvider initialLang="en">
+          <MemoryRouter initialEntries={['/']}>
+            <AppShell
+              admin={{ id: 1, username: 'ops-admin', totp_enabled: true }}
+              sseState="live"
+              onReconnectSSE={vi.fn()}
+              onSignOut={vi.fn()}
+              commandEntities={[
+                {
+                  id: 'gw-override',
+                  group: 'Gateways',
+                  title: 'override-gw',
+                  subtitle: 'socks5',
+                  to: '/gateways',
+                },
+              ]}
+            >
+              <div>Body</div>
+            </AppShell>
+          </MemoryRouter>
+        </I18nProvider>
       </QueryClientProvider>,
     );
 
@@ -514,16 +513,18 @@ describe('AppShell live wiring', () => {
     const qc = makeQueryClient();
     render(
       <QueryClientProvider client={qc}>
-        <MemoryRouter initialEntries={['/']}>
-          <AppShell
-            admin={{ id: 1, username: 'ops-admin', totp_enabled: true }}
-            sseState="live"
-            onReconnectSSE={vi.fn()}
-            onSignOut={vi.fn()}
-          >
-            <div>Overview Body</div>
-          </AppShell>
-        </MemoryRouter>
+        <I18nProvider initialLang="en">
+          <MemoryRouter initialEntries={['/']}>
+            <AppShell
+              admin={{ id: 1, username: 'ops-admin', totp_enabled: true }}
+              sseState="live"
+              onReconnectSSE={vi.fn()}
+              onSignOut={vi.fn()}
+            >
+              <div>Overview Body</div>
+            </AppShell>
+          </MemoryRouter>
+        </I18nProvider>
       </QueryClientProvider>,
     );
 
@@ -531,20 +532,17 @@ describe('AppShell live wiring', () => {
     await user.click(bellBtn);
     const dialog = screen.getByRole('dialog', { name: 'Notifications' });
 
-    // 1. Mute alert #42 -> shows Muted 1h badge
     await user.click(within(dialog).getByRole('button', { name: 'Mute 1h' }));
     await waitFor(() => {
       expect(within(dialog).getByText('Muted 1h')).toBeInTheDocument();
     });
 
-    // 2. Alert resolves -> disappears from NotificationsCenter
     currentAlerts = [];
     await qc.invalidateQueries({ queryKey: ['alerts', 'events'] });
     await waitFor(() => {
       expect(within(dialog).getByText('All clear · No active alerts')).toBeInTheDocument();
     });
 
-    // 3. Alert #42 re-fires -> Mute 1h button is restored (not stuck on Muted 1h)
     currentAlerts = [FIRING_RULE_ALERT];
     await qc.invalidateQueries({ queryKey: ['alerts', 'events'] });
     await waitFor(() => {

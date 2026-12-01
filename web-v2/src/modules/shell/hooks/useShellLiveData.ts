@@ -1,20 +1,18 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ApiError } from '../../api/client';
-import {
-  alertsApi,
-  chainsApi,
-  gatewaysApi,
-  ipApi,
-  metricsApi,
-  nodesApi,
-  queryKeys,
-  subscriptionsApi,
-  usersApi,
-} from '../../api/queries';
-import type { AlertEventDTO, IPRotationDTO, IPRotationState } from '../../api/types';
-import type { ToastInput } from '../ui/ToastProvider';
-import type { CommandPaletteEntity } from './CommandPalette';
+import { ApiError } from '@/api/client';
+import type { AlertEventDTO, AlertMuteDTO, IPRotationDTO, IPRotationState } from '@/api/types';
+import type { ToastInput } from '@/common/ui';
+import { useI18n } from '@/i18n';
+import { alertsApi, alertsKeys, alertsQueries } from '@/modules/alerts';
+import { chainsQueries } from '@/modules/chains';
+import { gatewaysQueries } from '@/modules/gateways';
+import { ipQueries } from '@/modules/ip';
+import { nodesQueries } from '@/modules/nodes';
+import { metricsKeys, metricsQueries } from '@/modules/overview';
+import { subscriptionsQueries } from '@/modules/subscriptions';
+import { usersQueries } from '@/modules/users';
+import type { CommandPaletteEntity } from '../model/shellTypes';
 
 const NON_TERMINAL_ROTATION_STATES = new Set<IPRotationState>([
   'planned',
@@ -28,15 +26,18 @@ export interface UseShellLiveDataOptions {
   notificationsOpen: boolean;
   commandOpen: boolean;
   hasFiringAlertsOverride: boolean;
+  hasActiveMutesOverride?: boolean;
   hasRotationsOverride: boolean;
   hasActiveRotationOverride: boolean;
   hasCommandEntitiesOverride: boolean;
   firingAlertsOverride?: AlertEventDTO[];
+  activeMutesOverride?: AlertMuteDTO[];
   onToast?: (input: ToastInput) => void;
 }
 
 export interface ShellLiveDataResult {
   firingAlerts: AlertEventDTO[];
+  activeMutes: AlertMuteDTO[];
   rotations: IPRotationDTO[];
   activeRotation: IPRotationDTO | null;
   commandEntities: CommandPaletteEntity[];
@@ -52,13 +53,16 @@ export function useShellLiveData({
   notificationsOpen,
   commandOpen,
   hasFiringAlertsOverride,
+  hasActiveMutesOverride = false,
   hasRotationsOverride,
   hasActiveRotationOverride,
   hasCommandEntitiesOverride,
   firingAlertsOverride,
+  activeMutesOverride,
   onToast,
 }: UseShellLiveDataOptions): ShellLiveDataResult {
   const queryClient = useQueryClient();
+  const { t } = useI18n();
   const [mutingAlertIds, setMutingAlertIds] = useState<Set<number>>(() => new Set());
   const [mutedAlertIds, setMutedAlertIds] = useState<Set<number>>(() => new Set());
   const [muteError, setMuteError] = useState<string | null>(null);
@@ -87,13 +91,19 @@ export function useShellLiveData({
   }, []);
 
   const firingAlertsQuery = useQuery({
-    queryKey: queryKeys.alerts.events({ state: 'firing', limit: 50 }),
-    queryFn: async () => {
-      const res = await alertsApi.listEvents({ state: 'firing', limit: 50 });
+    queryKey: alertsKeys.events({ state: 'firing', limit: 50 }),
+    queryFn: async ({ signal }) => {
+      const res = await alertsApi.listEvents({ state: 'firing', limit: 50 }, { signal });
       pruneMutedAlertIds(res.items);
       return res;
     },
     enabled: !hasFiringAlertsOverride,
+    staleTime: 15_000,
+  });
+
+  const mutesQuery = useQuery({
+    ...alertsQueries.mutes(),
+    enabled: !hasActiveMutesOverride && !hasFiringAlertsOverride,
     staleTime: 15_000,
   });
 
@@ -113,15 +123,13 @@ export function useShellLiveData({
   }, [hasFiringAlertsOverride, queryClient, pruneMutedAlertIds]);
 
   const summaryQuery = useQuery({
-    queryKey: queryKeys.metrics.summary(),
-    queryFn: () => metricsApi.summary(),
+    ...metricsQueries.summary(),
     enabled: !hasFiringAlertsOverride,
     staleTime: 15_000,
   });
 
   const rotationsQuery = useQuery({
-    queryKey: queryKeys.ip.rotations({ limit: 20 }),
-    queryFn: () => ipApi.listRotations({ limit: 20 }),
+    ...ipQueries.rotations({ limit: 20 }),
     enabled: !hasRotationsOverride || !hasActiveRotationOverride,
     staleTime: 15_000,
     refetchInterval: (query) => {
@@ -138,7 +146,10 @@ export function useShellLiveData({
     if (expectedCount !== firingAlertsQuery.data.items.length) {
       lastSyncedSummaryAtRef.current = summaryQuery.dataUpdatedAt;
       void queryClient.invalidateQueries({
-        queryKey: queryKeys.alerts.events({ state: 'firing', limit: 50 }),
+        queryKey: alertsKeys.events({ state: 'firing', limit: 50 }),
+      });
+      void queryClient.invalidateQueries({
+        queryKey: alertsKeys.mutes(),
       });
     }
   }, [
@@ -153,46 +164,45 @@ export function useShellLiveData({
     () => firingAlertsOverride ?? firingAlertsQuery.data?.items ?? [],
     [firingAlertsOverride, firingAlertsQuery.data],
   );
+  const activeMutes = useMemo(
+    () => activeMutesOverride ?? mutesQuery.data?.items ?? [],
+    [activeMutesOverride, mutesQuery.data],
+  );
   const rotations = useMemo(() => rotationsQuery.data?.items ?? [], [rotationsQuery.data]);
   const activeRotation = useMemo(
     () => rotations.find((rot) => NON_TERMINAL_ROTATION_STATES.has(rot.state)) ?? null,
     [rotations],
   );
 
-  // Lazy CommandPalette entity queries: fetched only when palette opens and no prop override is passed
+  // Lazy CommandPalette entity queries: fetched only when palette opens and no override is passed
   const commandQueryEnabled = commandOpen && !hasCommandEntitiesOverride;
 
   const nodesQuery = useQuery({
-    queryKey: queryKeys.nodes.list(),
-    queryFn: () => nodesApi.list(),
+    ...nodesQueries.list(),
     enabled: commandQueryEnabled,
     staleTime: 30_000,
   });
 
   const gatewaysQuery = useQuery({
-    queryKey: queryKeys.gateways.all(),
-    queryFn: () => gatewaysApi.list(),
+    ...gatewaysQueries.list(),
     enabled: commandQueryEnabled,
     staleTime: 30_000,
   });
 
   const chainsQuery = useQuery({
-    queryKey: queryKeys.chains.all(),
-    queryFn: () => chainsApi.list(),
+    ...chainsQueries.list(),
     enabled: commandQueryEnabled,
     staleTime: 30_000,
   });
 
   const usersQuery = useQuery({
-    queryKey: queryKeys.users.all(),
-    queryFn: () => usersApi.list(),
+    ...usersQueries.list(),
     enabled: commandQueryEnabled,
     staleTime: 30_000,
   });
 
   const subscriptionsQuery = useQuery({
-    queryKey: queryKeys.subscriptions.list(),
-    queryFn: () => subscriptionsApi.list(),
+    ...subscriptionsQueries.list(),
     enabled: commandQueryEnabled,
     staleTime: 30_000,
   });
@@ -317,13 +327,14 @@ export function useShellLiveData({
         return next;
       });
       void queryClient.invalidateQueries({ queryKey: ['alerts', 'events'] });
-      void queryClient.invalidateQueries({ queryKey: queryKeys.alerts.mutes() });
-      void queryClient.invalidateQueries({ queryKey: queryKeys.alerts.rules() });
-      void queryClient.invalidateQueries({ queryKey: queryKeys.metrics.summary() });
+      void queryClient.invalidateQueries({ queryKey: alertsKeys.mutes() });
+      void queryClient.invalidateQueries({ queryKey: alertsKeys.rules() });
+      void queryClient.invalidateQueries({ queryKey: metricsKeys.summary() });
+      const target = `${ev.rule_name || `Alert #${ev.id}`}${ev.node_name ? ` on ${ev.node_name}` : ''}`;
       onToast?.({
         severity: 'info',
-        title: 'Alert muted for 1 hour',
-        description: `${ev.rule_name || `Alert #${ev.id}`}${ev.node_name ? ` on ${ev.node_name}` : ''} muted.`,
+        title: t('nav.notificationsMuteToastTitle'),
+        description: t('nav.notificationsMuteToastDesc', { target }),
       });
     },
     onError: (err, ev) => {
@@ -338,7 +349,7 @@ export function useShellLiveData({
           ? `${err.code}: ${err.error}`
           : err instanceof Error
             ? err.message
-            : 'Failed to mute alert.';
+            : t('nav.notificationsMuteFailed');
       setMuteError(message);
     },
   });
@@ -358,6 +369,7 @@ export function useShellLiveData({
 
   return {
     firingAlerts,
+    activeMutes,
     rotations,
     activeRotation,
     commandEntities,

@@ -1,22 +1,28 @@
 import { useContext, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { QueryClientContext } from '@tanstack/react-query';
-import type { SSEConnectionState } from '../../api/sse';
-import type { AdminIdentity, AlertEventDTO, IPRotationDTO } from '../../api/types';
-import { cn } from '../../lib/cn';
-import type { ToastInput } from '../ui/ToastProvider';
-import type { CommandPaletteAction, CommandPaletteEntity } from './CommandPalette';
+import type { SSEConnectionState } from '@/api/sseClient';
+import type { AdminIdentity, AlertEventDTO, AlertMuteDTO, IPRotationDTO } from '@/api/types';
+import { cn } from '@/common/cn';
+import type { ToastInput } from '@/common/ui';
+import { useI18n } from '@/i18n';
+import { countUnmutedFiringAlerts } from '@/modules/alerts';
+import { SSEContext } from '@/modules/live';
+import { useShellLiveData } from '../hooks/useShellLiveData';
+import type { CommandPaletteAction, CommandPaletteEntity } from '../model/shellTypes';
 import { CommandPalette } from './CommandPalette';
 import { FloatingIconRail } from './FloatingIconRail';
-import { NotificationsCenter } from './NotificationsCenter';
+import { NotificationsDrawer } from './NotificationsDrawer';
 import { TopPillNavBar } from './TopPillNavBar';
-import { useShellLiveData } from './useShellLiveData';
 
 export interface AppShellProps {
   admin: AdminIdentity | null;
   sseState: SSEConnectionState;
+  ssePaused?: boolean;
+  onTogglePauseSSE?: () => void;
   onReconnectSSE: () => void;
   firingAlerts?: AlertEventDTO[];
+  activeMutes?: AlertMuteDTO[];
   rotations?: IPRotationDTO[];
   activeRotation?: IPRotationDTO | null;
   onMuteAlert1h?: (alertEvent: AlertEventDTO) => void;
@@ -44,8 +50,11 @@ interface AppShellInternalProps extends AppShellProps {
 function AppShellLayout({
   admin,
   sseState,
+  ssePaused,
+  onTogglePauseSSE,
   onReconnectSSE,
   firingAlerts = [],
+  activeMutes = [],
   rotations = [],
   activeRotation = null,
   onMuteAlert1h,
@@ -64,17 +73,25 @@ function AppShellLayout({
   onDismissMuteError,
   children,
 }: AppShellInternalProps) {
+  const { t } = useI18n();
+  const sseCtx = useContext(SSEContext);
   const [flyoutExpanded, setFlyoutExpanded] = useState(false);
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
   const bellButtonRef = useRef<HTMLButtonElement | null>(null);
   const mobileMenuButtonRef = useRef<HTMLButtonElement | null>(null);
 
-  const activeAlertsCount = firingAlerts.length;
+  const effectiveSseState = sseCtx ? sseCtx.state : sseState;
+  const effectivePaused = ssePaused ?? (sseCtx ? sseCtx.paused : sseState === 'paused');
+  const effectiveTogglePause = onTogglePauseSSE ?? sseCtx?.togglePaused;
+  const effectiveReconnect = onReconnectSSE ?? sseCtx?.reconnectNow;
+
+  // Bell & Rail indicator exclude muted firing alerts
+  const activeAlertsCount = countUnmutedFiringAlerts(firingAlerts, activeMutes, mutedAlertIds);
 
   return (
-    <div id="app-shell" className="min-h-screen bg-transparent text-[#F8FAFC]">
+    <div id="app-shell" className="min-h-screen bg-transparent text-fg">
       <a href="#main-content" className="skip-link">
-        Skip to main content
+        {t('nav.skipToContent')}
       </a>
 
       <FloatingIconRail
@@ -84,6 +101,10 @@ function AppShellLayout({
         onMobileDrawerOpenChange={setMobileDrawerOpen}
         mobileMenuButtonRef={mobileMenuButtonRef}
         activeAlertsCount={activeAlertsCount}
+        sseState={effectiveSseState}
+        ssePaused={effectivePaused}
+        onTogglePauseSSE={effectiveTogglePause}
+        onReconnectSSE={effectiveReconnect}
       />
 
       <div
@@ -94,8 +115,10 @@ function AppShellLayout({
       >
         <TopPillNavBar
           admin={admin}
-          sseState={sseState}
-          onReconnectSSE={onReconnectSSE}
+          sseState={effectiveSseState}
+          ssePaused={effectivePaused}
+          onTogglePauseSSE={effectiveTogglePause}
+          onReconnectSSE={effectiveReconnect}
           activeAlertsCount={activeAlertsCount}
           notificationsOpen={notificationsOpen}
           onToggleNotifications={() => onNotificationsOpenChange((prev) => !prev)}
@@ -117,12 +140,14 @@ function AppShellLayout({
         </main>
       </div>
 
-      <NotificationsCenter
+      <NotificationsDrawer
         open={notificationsOpen}
         onClose={() => onNotificationsOpenChange(false)}
         anchorRef={bellButtonRef}
-        sseState={sseState}
+        sseState={effectiveSseState}
+        ssePaused={effectivePaused}
         firingAlerts={firingAlerts}
+        activeMutes={activeMutes}
         rotations={rotations}
         onMuteAlert1h={onMuteAlert1h}
         onInspectAlert={onInspectAlert}
@@ -166,14 +191,17 @@ function LiveAppShell(props: AppShellProps) {
     notificationsOpen,
     commandOpen,
     hasFiringAlertsOverride: props.firingAlerts !== undefined,
+    hasActiveMutesOverride: props.activeMutes !== undefined,
     hasRotationsOverride: props.rotations !== undefined,
     hasActiveRotationOverride: props.activeRotation !== undefined,
     hasCommandEntitiesOverride: props.commandEntities !== undefined,
     firingAlertsOverride: props.firingAlerts,
+    activeMutesOverride: props.activeMutes,
     onToast: props.onToast,
   });
 
   const resolvedFiringAlerts = props.firingAlerts ?? live.firingAlerts;
+  const resolvedActiveMutes = props.activeMutes ?? live.activeMutes;
   const resolvedRotations = props.rotations ?? live.rotations;
   const resolvedActiveRotation =
     props.activeRotation !== undefined ? props.activeRotation : live.activeRotation;
@@ -184,6 +212,7 @@ function LiveAppShell(props: AppShellProps) {
     <AppShellLayout
       {...props}
       firingAlerts={resolvedFiringAlerts}
+      activeMutes={resolvedActiveMutes}
       rotations={resolvedRotations}
       activeRotation={resolvedActiveRotation}
       onMuteAlert1h={resolvedOnMute1h}
