@@ -3,10 +3,11 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Link, MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { auditApi } from '../../../api/queries';
-import type { AuditDTO } from '../../../api/types';
-import { ToastProvider } from '../../../components/ui';
-import { AuditPage } from '../AuditPage';
+import type { AuditDTO } from '@/api/types';
+import { ToastProvider } from '@/common/ui';
+import { I18nProvider } from '@/i18n';
+import { auditApi } from '@/modules/audit';
+import { AuditPage } from '@/pages/AuditPage';
 
 function makeAuditEntries(count: number, startId = 1): AuditDTO[] {
   return Array.from({ length: count }, (_, idx) => ({
@@ -33,13 +34,15 @@ function renderAuditPage(initialEntry = '/audit') {
 
   return render(
     <QueryClientProvider client={queryClient}>
-      <ToastProvider>
-        <MemoryRouter initialEntries={[initialEntry]}>
-          <Routes>
-            <Route path="/audit" element={<AuditPage />} />
-          </Routes>
-        </MemoryRouter>
-      </ToastProvider>
+      <I18nProvider initialLang="en">
+        <ToastProvider>
+          <MemoryRouter initialEntries={[initialEntry]}>
+            <Routes>
+              <Route path="/audit" element={<AuditPage />} />
+            </Routes>
+          </MemoryRouter>
+        </ToastProvider>
+      </I18nProvider>
     </QueryClientProvider>,
   );
 }
@@ -59,16 +62,18 @@ describe('AuditPage (S14)', () => {
     renderAuditPage('/audit');
 
     expect(await screen.findByText(/Showing entries 1–50 \(Page 1\)/)).toBeInTheDocument();
-    expect(listSpy).toHaveBeenCalledWith({
-      actor: undefined,
-      action: undefined,
-      target_kind: undefined,
-      target_id: undefined,
-      limit: 51,
-      offset: 0,
-    });
+    expect(listSpy).toHaveBeenCalledWith(
+      {
+        actor: undefined,
+        action: undefined,
+        target_kind: undefined,
+        target_id: undefined,
+        limit: 51,
+        offset: 0,
+      },
+      expect.anything(),
+    );
 
-    // Does not fabricate any total count like "of 51" or "Total:"
     expect(screen.queryByText(/of \d+/i)).not.toBeInTheDocument();
 
     const prevBtn = screen.getByRole('button', { name: 'Previous' });
@@ -79,14 +84,17 @@ describe('AuditPage (S14)', () => {
     await user.click(nextBtn);
 
     await waitFor(() => {
-      expect(listSpy).toHaveBeenLastCalledWith({
-        actor: undefined,
-        action: undefined,
-        target_kind: undefined,
-        target_id: undefined,
-        limit: 51,
-        offset: 50,
-      });
+      expect(listSpy).toHaveBeenLastCalledWith(
+        {
+          actor: undefined,
+          action: undefined,
+          target_kind: undefined,
+          target_id: undefined,
+          limit: 51,
+          offset: 50,
+        },
+        expect.anything(),
+      );
     });
 
     expect(await screen.findByText(/Showing entries 51–62 \(Page 2\)/)).toBeInTheDocument();
@@ -94,7 +102,7 @@ describe('AuditPage (S14)', () => {
     expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled();
   });
 
-  it('offers only 50/100/250 page sizes (never 500) and resets page to 0 when filters change', async () => {
+  it('offers only 50/100/250 page sizes (never 500), demotes Apply Filters to Secondary, and resets page to 0 when filters change', async () => {
     const user = userEvent.setup();
     const listSpy = vi.spyOn(auditApi, 'list').mockResolvedValue({ items: makeAuditEntries(51, 1) });
 
@@ -104,23 +112,29 @@ describe('AuditPage (S14)', () => {
     const pageSizeSelect = screen.getByLabelText('Page Size') as HTMLSelectElement;
     expect(Array.from(pageSizeSelect.options).map((o) => o.value)).toEqual(['50', '100', '250']);
 
+    const applyBtn = screen.getByRole('button', { name: 'Apply Filters' });
+    expect(applyBtn).toHaveAttribute('data-variant', 'secondary');
+
     await user.type(screen.getByLabelText('Actor'), 'ops-admin');
     await user.type(screen.getByLabelText('Target Kind'), 'alert_mute');
-    await user.click(screen.getByRole('button', { name: 'Apply Filters' }));
+    await user.click(applyBtn);
 
     await waitFor(() => {
-      expect(listSpy).toHaveBeenLastCalledWith({
-        actor: 'ops-admin',
-        action: undefined,
-        target_kind: 'alert_mute',
-        target_id: undefined,
-        limit: 51,
-        offset: 0,
-      });
+      expect(listSpy).toHaveBeenLastCalledWith(
+        {
+          actor: 'ops-admin',
+          action: undefined,
+          target_kind: 'alert_mute',
+          target_id: undefined,
+          limit: 51,
+          offset: 0,
+        },
+        expect.anything(),
+      );
     });
   });
 
-  it('opens 480px SlideOverInspector JSON meta drawer on Inspect click', async () => {
+  it('opens 480px AuditDetailDrawer JSON meta drawer on Inspect click', async () => {
     const user = userEvent.setup();
     vi.spyOn(auditApi, 'list').mockResolvedValue({ items: makeAuditEntries(1, 77) });
 
@@ -147,14 +161,17 @@ describe('AuditPage (S14)', () => {
     await user.click(screen.getByRole('button', { name: 'Clear' }));
 
     await waitFor(() => {
-      expect(listSpy).toHaveBeenLastCalledWith({
-        actor: undefined,
-        action: undefined,
-        target_kind: undefined,
-        target_id: undefined,
-        limit: 51,
-        offset: 0,
-      });
+      expect(listSpy).toHaveBeenLastCalledWith(
+        {
+          actor: undefined,
+          action: undefined,
+          target_kind: undefined,
+          target_id: undefined,
+          limit: 51,
+          offset: 0,
+        },
+        expect.anything(),
+      );
     });
   });
 
@@ -169,59 +186,68 @@ describe('AuditPage (S14)', () => {
 
     render(
       <QueryClientProvider client={queryClient}>
-        <ToastProvider>
-          <MemoryRouter initialEntries={['/audit?limit=50&offset=100']}>
-            <nav>
-              <Link to="/audit?offset=0">Audit Root Link</Link>
-            </nav>
-            <Routes>
-              <Route path="/audit" element={<AuditPage />} />
-            </Routes>
-          </MemoryRouter>
-        </ToastProvider>
+        <I18nProvider initialLang="en">
+          <ToastProvider>
+            <MemoryRouter initialEntries={['/audit?limit=50&offset=100']}>
+              <nav>
+                <Link to="/audit?offset=0">Audit Root Link</Link>
+              </nav>
+              <Routes>
+                <Route path="/audit" element={<AuditPage />} />
+              </Routes>
+            </MemoryRouter>
+          </ToastProvider>
+        </I18nProvider>
       </QueryClientProvider>,
     );
 
     expect(await screen.findByText(/Showing entries 101–150 \(Page 3\)/)).toBeInTheDocument();
     expect(listSpy).toHaveBeenCalledTimes(1);
-    expect(listSpy).toHaveBeenLastCalledWith({
-      actor: undefined,
-      action: undefined,
-      target_kind: undefined,
-      target_id: undefined,
-      limit: 51,
-      offset: 100,
-    });
+    expect(listSpy).toHaveBeenLastCalledWith(
+      {
+        actor: undefined,
+        action: undefined,
+        target_kind: undefined,
+        target_id: undefined,
+        limit: 51,
+        offset: 100,
+      },
+      expect.anything(),
+    );
 
-    // External navigation to ?offset=0 resets displayed page cleanly while AuditPage stays mounted
     await user.click(screen.getByRole('link', { name: 'Audit Root Link' }));
     expect(await screen.findByText(/Showing entries 1–50 \(Page 1\)/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Previous' })).toBeDisabled();
     expect(listSpy).toHaveBeenCalledTimes(2);
-    expect(listSpy).toHaveBeenLastCalledWith({
-      actor: undefined,
-      action: undefined,
-      target_kind: undefined,
-      target_id: undefined,
-      limit: 51,
-      offset: 0,
-    });
+    expect(listSpy).toHaveBeenLastCalledWith(
+      {
+        actor: undefined,
+        action: undefined,
+        target_kind: undefined,
+        target_id: undefined,
+        limit: 51,
+        offset: 0,
+      },
+      expect.anything(),
+    );
 
-    // Navigate to page 2 and then change pageSize -> single fetch with limit=101&offset=0 (no intermediate fetch)
     await user.click(screen.getByRole('button', { name: 'Next' }));
     expect(await screen.findByText(/Showing entries 51–100 \(Page 2\)/)).toBeInTheDocument();
     const callsBeforeResize = listSpy.mock.calls.length;
 
     await user.selectOptions(screen.getByLabelText('Page Size'), '100');
     await waitFor(() => {
-      expect(listSpy).toHaveBeenLastCalledWith({
-        actor: undefined,
-        action: undefined,
-        target_kind: undefined,
-        target_id: undefined,
-        limit: 101,
-        offset: 0,
-      });
+      expect(listSpy).toHaveBeenLastCalledWith(
+        {
+          actor: undefined,
+          action: undefined,
+          target_kind: undefined,
+          target_id: undefined,
+          limit: 101,
+          offset: 0,
+        },
+        expect.anything(),
+      );
     });
     expect(listSpy).toHaveBeenCalledTimes(callsBeforeResize + 1);
   });

@@ -29,18 +29,25 @@ export function parseAuditPageSize(raw: string | null): AuditPageSize {
   return 50;
 }
 
-export function parseInitialAuditPage(raw: string | null): number {
-  const parsed = Number.parseInt(raw ?? '0', 10);
-  return Number.isFinite(parsed) && parsed >= 0 ? parsed : 0;
+export function parseInitialAuditPage(offsetRaw: string | null, pageSize = 50): number {
+  const offset = offsetRaw ? Number.parseInt(offsetRaw, 10) : 0;
+  if (!Number.isFinite(offset) || offset <= 0) return 0;
+  return Math.floor(offset / pageSize);
 }
 
-export function summarizeAuditMeta(meta: Record<string, string> | null | undefined): string {
-  if (!meta) return '—';
-  const entries = Object.entries(meta);
-  if (entries.length === 0) return '—';
-  const preview = entries
-    .slice(0, 2)
-    .map(([k, v]) => `${k}=${v}`)
-    .join(', ');
-  return entries.length > 2 ? `${preview} (+${entries.length - 2})` : preview;
+export function summarizeAuditMeta(meta: Record<string, unknown> | null | undefined): string {
+  if (!meta) return '{}';
+  const raw = JSON.stringify(meta);
+  if (raw.length <= 72) return raw;
+  return `${raw.slice(0, 69)}…`;
+}
+
+export function extractAuditApiError(err: unknown, fallback: string): string {
+  if (typeof err === 'object' && err !== null && 'error' in err && typeof err.error === 'string') {
+    return err.error;
+  }
+  if (err instanceof Error) {
+    return err.message;
+  }
+  return fallback;
 }
