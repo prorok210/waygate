@@ -33,6 +33,7 @@ import type {
   RealityKeypairDTO,
 } from '@/api/types';
 import { createQueryKeys } from '@/common/queryKeys';
+import { coresApi, coresKeys } from '@/modules/cores';
 
 const keys = createQueryKeys('nodes');
 
@@ -45,7 +46,7 @@ export const nodesKeys = {
 };
 
 export const nodesApi = {
-  listCores: (options?: RequestOptions) => apiClient.get<CoreSpecListResponse>('/api/v1/cores', options),
+  listCores: (options?: RequestOptions): Promise<CoreSpecListResponse> => coresApi.list(options),
   realityKeygen: () => apiClient.post<RealityKeypairDTO>('/api/v1/nodes/reality-keygen'),
   list: (enabled?: boolean, options?: RequestOptions) =>
     apiClient.get<NodeListResponse>(`/api/v1/nodes${toQueryString({ enabled })}`, options),
@@ -103,6 +104,11 @@ export const nodesApi = {
 
 export const nodesQueries = {
   all: keys.all,
+  cores: () =>
+    queryOptions({
+      queryKey: coresKeys.all(),
+      queryFn: ({ signal }) => nodesApi.listCores({ signal }),
+    }),
   list: (enabled?: boolean) =>
     queryOptions({
       queryKey: nodesKeys.list(enabled),
