@@ -1,13 +1,12 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, waitFor } from '@testing-library/react';
+import type { ComponentProps } from 'react';
+import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter } from 'react-router-dom';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ApiError } from '../../../api/client';
-import { chainsApi, subscriptionsApi, usersApi } from '../../../api/queries';
-import type { ChainDTO, SubscriptionDTO, UserDTO } from '../../../api/types';
-import { ToastProvider } from '../../../components/ui';
-import { SubscriptionFormModal } from '../SubscriptionFormModal';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { ApiError } from '@/api/client';
+import type { ChainDTO, SubscriptionDTO, UserDTO } from '@/api/types';
+import { renderWithProviders } from '@/test/testUtils';
+import { subscriptionsApi } from '../api/subscriptions.queries';
+import { SubscriptionFormDrawer } from '../ui/SubscriptionFormDrawer';
 
 const sampleChains: ChainDTO[] = [
   {
@@ -87,34 +86,21 @@ function makeSub(overrides: Partial<SubscriptionDTO> = {}): SubscriptionDTO {
   };
 }
 
-function renderModal(props: Partial<React.ComponentProps<typeof SubscriptionFormModal>> = {}) {
-  const queryClient = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
-  return render(
-    <QueryClientProvider client={queryClient}>
-      <ToastProvider>
-        <MemoryRouter>
-          <SubscriptionFormModal
-            open
-            onOpenChange={vi.fn()}
-            mode="edit"
-            subscription={makeSub()}
-            users={sampleUsers}
-            {...props}
-          />
-        </MemoryRouter>
-      </ToastProvider>
-    </QueryClientProvider>,
+function renderDrawer(props: Partial<ComponentProps<typeof SubscriptionFormDrawer>> = {}) {
+  return renderWithProviders(
+    <SubscriptionFormDrawer
+      open
+      onOpenChange={vi.fn()}
+      mode="edit"
+      subscription={makeSub()}
+      users={sampleUsers}
+      chains={sampleChains}
+      {...props}
+    />,
   );
 }
 
-describe('SubscriptionFormModal', () => {
-  beforeEach(() => {
-    vi.spyOn(chainsApi, 'list').mockResolvedValue({ items: sampleChains });
-    vi.spyOn(usersApi, 'list').mockResolvedValue({ items: sampleUsers });
-  });
-
+describe('SubscriptionFormDrawer', () => {
   afterEach(() => {
     vi.restoreAllMocks();
   });
@@ -123,7 +109,7 @@ describe('SubscriptionFormModal', () => {
     const user = userEvent.setup();
     const patchSpy = vi.spyOn(subscriptionsApi, 'patch').mockResolvedValue(makeSub());
 
-    const { rerender } = renderModal({ mode: 'edit', subscription: makeSub() });
+    const { rerender } = renderDrawer({ mode: 'edit', subscription: makeSub() });
 
     const noteInput = screen.getByLabelText(/Note/);
     await user.clear(noteInput);
@@ -139,19 +125,14 @@ describe('SubscriptionFormModal', () => {
 
     patchSpy.mockClear();
     rerender(
-      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-        <ToastProvider>
-          <MemoryRouter>
-            <SubscriptionFormModal
-              open
-              onOpenChange={vi.fn()}
-              mode="edit"
-              subscription={makeSub({ id: 6 })}
-              users={sampleUsers}
-            />
-          </MemoryRouter>
-        </ToastProvider>
-      </QueryClientProvider>,
+      <SubscriptionFormDrawer
+        open
+        onOpenChange={vi.fn()}
+        mode="edit"
+        subscription={makeSub({ id: 6 })}
+        users={sampleUsers}
+        chains={sampleChains}
+      />,
     );
 
     await user.click(screen.getByRole('button', { name: 'Clear Expiry' }));
@@ -166,7 +147,7 @@ describe('SubscriptionFormModal', () => {
     const user = userEvent.setup();
     const patchSpy = vi.spyOn(subscriptionsApi, 'patch').mockResolvedValue(makeSub());
 
-    renderModal({ mode: 'edit', subscription: makeSub() });
+    renderDrawer({ mode: 'edit', subscription: makeSub() });
 
     await screen.findByText('eu-relay');
     await user.click(screen.getByRole('button', { name: 'Unlimited' }));
@@ -191,7 +172,7 @@ describe('SubscriptionFormModal', () => {
       }),
     );
 
-    renderModal({ mode: 'create', subscription: null, defaultUserId: 1 });
+    renderDrawer({ mode: 'create', subscription: null, defaultUserId: 1 });
 
     await user.click(screen.getByRole('button', { name: 'Create Subscription' }));
 
@@ -203,7 +184,7 @@ describe('SubscriptionFormModal', () => {
     const user = userEvent.setup();
     const patchSpy = vi.spyOn(subscriptionsApi, 'patch').mockResolvedValue(makeSub());
 
-    renderModal({ mode: 'edit', subscription: makeSub() });
+    renderDrawer({ mode: 'edit', subscription: makeSub() });
 
     const expireInput = screen.getByLabelText(/Expiration Date/);
     await user.clear(expireInput);
@@ -224,7 +205,7 @@ describe('SubscriptionFormModal', () => {
     const createSpy = vi.spyOn(subscriptionsApi, 'create');
     const patchSpy = vi.spyOn(subscriptionsApi, 'patch').mockResolvedValue(makeSub());
 
-    const { rerender } = renderModal({ mode: 'create', subscription: null, defaultUserId: 1 });
+    const { rerender } = renderDrawer({ mode: 'create', subscription: null, defaultUserId: 1 });
 
     const limitInput = screen.getByLabelText(/Traffic Limit/i);
     await user.clear(limitInput);
@@ -233,21 +214,15 @@ describe('SubscriptionFormModal', () => {
     expect(await screen.findByText('Enter 0 for unlimited or a positive GiB limit.')).toBeInTheDocument();
     expect(createSpy).not.toHaveBeenCalled();
 
-    // Edit mode also rejects cleared Traffic Limit
     rerender(
-      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-        <ToastProvider>
-          <MemoryRouter>
-            <SubscriptionFormModal
-              open
-              onOpenChange={vi.fn()}
-              mode="edit"
-              subscription={makeSub()}
-              users={sampleUsers}
-            />
-          </MemoryRouter>
-        </ToastProvider>
-      </QueryClientProvider>,
+      <SubscriptionFormDrawer
+        open
+        onOpenChange={vi.fn()}
+        mode="edit"
+        subscription={makeSub()}
+        users={sampleUsers}
+        chains={sampleChains}
+      />,
     );
 
     const editLimitInput = screen.getByLabelText(/Traffic Limit/i);
@@ -257,8 +232,8 @@ describe('SubscriptionFormModal', () => {
     expect(await screen.findByText('Enter 0 for unlimited or a positive GiB limit.')).toBeInTheDocument();
     expect(patchSpy).not.toHaveBeenCalled();
 
-    // Clicking Unlimited sets explicit '0' and submits cleanly
     await user.click(screen.getByRole('button', { name: 'Unlimited' }));
+    expect(editLimitInput).toHaveValue(0);
     await user.click(screen.getByRole('button', { name: 'Save Changes' }));
 
     await waitFor(() => {

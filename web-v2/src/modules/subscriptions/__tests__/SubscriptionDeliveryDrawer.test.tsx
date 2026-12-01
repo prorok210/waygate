@@ -1,12 +1,10 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, waitFor } from '@testing-library/react';
+import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter } from 'react-router-dom';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { chainsApi, nodesApi, subscriptionsApi } from '../../../api/queries';
-import type { ChainDTO, NodeDTO, SubscriptionDTO, SubscriptionPreviewDTO } from '../../../api/types';
-import { ToastProvider } from '../../../components/ui';
-import { SubscriptionDeliveryDrawer } from '../SubscriptionDeliveryDrawer';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { ChainDTO, NodeDTO, SubscriptionDTO, SubscriptionPreviewDTO } from '@/api/types';
+import { renderWithProviders } from '@/test/testUtils';
+import { subscriptionsApi } from '../api/subscriptions.queries';
+import { SubscriptionDeliveryDrawer } from '../ui/SubscriptionDeliveryDrawer';
 
 function makeSub(overrides: Partial<SubscriptionDTO> = {}): SubscriptionDTO {
   return {
@@ -124,36 +122,24 @@ const sampleNodes: NodeDTO[] = [
 ];
 
 function renderDrawer(sub: SubscriptionDTO) {
-  const queryClient = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
-  return render(
-    <QueryClientProvider client={queryClient}>
-      <ToastProvider>
-        <MemoryRouter>
-          <SubscriptionDeliveryDrawer
-            open
-            onOpenChange={vi.fn()}
-            subscriptionId={sub.id}
-            initialSubscription={sub}
-          />
-        </MemoryRouter>
-      </ToastProvider>
-    </QueryClientProvider>,
+  return renderWithProviders(
+    <SubscriptionDeliveryDrawer
+      open
+      onOpenChange={vi.fn()}
+      subscriptionId={sub.id}
+      initialSubscription={sub}
+      chains={sampleChains}
+      nodes={sampleNodes}
+    />,
   );
 }
 
 describe('SubscriptionDeliveryDrawer', () => {
-  beforeEach(() => {
-    vi.spyOn(chainsApi, 'list').mockResolvedValue({ items: sampleChains });
-    vi.spyOn(nodesApi, 'list').mockResolvedValue({ items: sampleNodes });
-  });
-
   afterEach(() => {
     vi.restoreAllMocks();
   });
 
-  it('renders #FFFFFF-backed QR safely without scripts, copies URL, and derives xray links', async () => {
+  it('renders white-backed QR safely without scripts, copies URL, and derives xray links', async () => {
     const user = userEvent.setup();
     const sub = makeSub();
     const preview = makePreview();
@@ -178,7 +164,7 @@ describe('SubscriptionDeliveryDrawer', () => {
     expect(decodedSvg).toContain('<path');
 
     const qrFrame = qrImg.parentElement;
-    expect(qrFrame?.className).toContain('bg-[#FFFFFF]');
+    expect(qrFrame?.className).toContain('bg-white');
     expect(qrFrame?.className).toContain('p-2');
 
     expect(screen.getByText('https://sub.example.com/sub/tok_example_01?format=xray')).toBeInTheDocument();
@@ -190,7 +176,7 @@ describe('SubscriptionDeliveryDrawer', () => {
     expect(writeText).toHaveBeenCalledWith('https://sub.example.com/sub/tok_example_01');
   });
 
-  it('switches across all 5 format tabs and shows Sing-Box XHTTP warning banner', async () => {
+  it('switches across all 5 format tabs (including keyboard navigation) and shows Sing-Box XHTTP warning banner', async () => {
     const user = userEvent.setup();
     const sub = makeSub();
     const preview = makePreview();
@@ -201,8 +187,10 @@ describe('SubscriptionDeliveryDrawer', () => {
 
     await screen.findByText(preview.formats.vless);
 
+    const vlessTab = screen.getByRole('tab', { name: 'VLESS' });
     const singboxTab = screen.getByRole('tab', { name: 'Sing-Box' });
-    await user.click(singboxTab);
+    vlessTab.focus();
+    await user.keyboard('{ArrowRight}');
     expect(singboxTab).toHaveAttribute('aria-selected', 'true');
     expect(screen.getByText(preview.formats.singbox)).toBeInTheDocument();
     expect(
@@ -219,6 +207,22 @@ describe('SubscriptionDeliveryDrawer', () => {
 
     await user.click(screen.getByRole('tab', { name: 'JSON' }));
     expect(screen.getByText(preview.formats.json)).toBeInTheDocument();
+  });
+
+  it('renders clean Unlimited pill instead of empty segmented quota bar when traffic_limit_bytes is 0', async () => {
+    const unlimitedSub = makeSub({
+      name: 'phone-unlimited',
+      traffic_limit_bytes: 0,
+      traffic_used_bytes: 12.1 * 1024 ** 3,
+    });
+    vi.spyOn(subscriptionsApi, 'get').mockResolvedValue(unlimitedSub);
+    vi.spyOn(subscriptionsApi, 'links').mockResolvedValue(makePreview());
+
+    renderDrawer(unlimitedSub);
+
+    expect(await screen.findByTestId('unlimited-quota-pill')).toHaveTextContent('Unlimited');
+    expect(screen.getByText('12.1 GiB used')).toBeInTheDocument();
+    expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
   });
 
   it('prompts destructive ConfirmDialog on Rotate Token and calls rotateToken', async () => {

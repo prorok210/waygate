@@ -1,12 +1,14 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { Link, MemoryRouter, Route, Routes } from 'react-router-dom';
+import { Link, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { chainsApi, nodesApi, subscriptionsApi, usersApi } from '../../../api/queries';
-import type { SubscriptionDTO, UserDTO } from '../../../api/types';
-import { ToastProvider } from '../../../components/ui';
-import { SubscriptionsPage } from '../SubscriptionsPage';
+import type { SubscriptionDTO, UserDTO } from '@/api/types';
+import { chainsApi } from '@/modules/chains';
+import { nodesApi } from '@/modules/nodes';
+import { usersApi } from '@/modules/users';
+import { SubscriptionsPage } from '@/pages/SubscriptionsPage';
+import { renderWithProviders } from '@/test/testUtils';
+import { subscriptionsApi } from '../api/subscriptions.queries';
 
 const sampleUsers: UserDTO[] = [
   {
@@ -52,19 +54,11 @@ const sampleSubs: SubscriptionDTO[] = [
 ];
 
 function renderPage(initialEntry = '/subscriptions') {
-  const queryClient = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
-  return render(
-    <QueryClientProvider client={queryClient}>
-      <ToastProvider>
-        <MemoryRouter initialEntries={[initialEntry]}>
-          <Routes>
-            <Route path="/subscriptions" element={<SubscriptionsPage />} />
-          </Routes>
-        </MemoryRouter>
-      </ToastProvider>
-    </QueryClientProvider>,
+  return renderWithProviders(
+    <Routes>
+      <Route path="/subscriptions" element={<SubscriptionsPage />} />
+    </Routes>,
+    { route: initialEntry },
   );
 }
 
@@ -101,6 +95,26 @@ describe('SubscriptionsPage', () => {
     });
 
     expect(await screen.findByText('Delivery & QR · laptop-main')).toBeInTheDocument();
+  });
+
+  it('renders Unlimited pill without empty progressbar and demotes Filters to secondary button', async () => {
+    const unlimitedSub: SubscriptionDTO = {
+      ...sampleSubs[0]!,
+      id: 12,
+      name: 'phone-unlimited',
+      traffic_limit_bytes: 0,
+      traffic_used_bytes: 5 * 1024 ** 3,
+    };
+    vi.spyOn(subscriptionsApi, 'list').mockResolvedValue({ items: [unlimitedSub] });
+
+    renderPage('/subscriptions');
+
+    const table = await screen.findByRole('table');
+    expect(within(table).getByTestId('unlimited-quota-pill')).toHaveTextContent('Unlimited');
+    expect(within(table).queryByRole('progressbar')).not.toBeInTheDocument();
+
+    const filtersBtn = screen.getByRole('button', { name: 'Filters' });
+    expect(filtersBtn).toHaveAttribute('data-variant', 'secondary');
   });
 
   it('resets traffic and confirms deletion via ConfirmDialog', async () => {
@@ -143,21 +157,15 @@ describe('SubscriptionsPage', () => {
     ];
     vi.spyOn(subscriptionsApi, 'list').mockResolvedValue({ items: multiSubs });
 
-    const queryClient = new QueryClient({
-      defaultOptions: { queries: { retry: false } },
-    });
-    render(
-      <QueryClientProvider client={queryClient}>
-        <ToastProvider>
-          <MemoryRouter initialEntries={['/subscriptions']}>
-            <Link to="/subscriptions?search=mobile">External Search Mobile</Link>
-            <Link to="/subscriptions">External Clear Search</Link>
-            <Routes>
-              <Route path="/subscriptions" element={<SubscriptionsPage />} />
-            </Routes>
-          </MemoryRouter>
-        </ToastProvider>
-      </QueryClientProvider>,
+    renderWithProviders(
+      <>
+        <Link to="/subscriptions?search=mobile">External Search Mobile</Link>
+        <Link to="/subscriptions">External Clear Search</Link>
+        <Routes>
+          <Route path="/subscriptions" element={<SubscriptionsPage />} />
+        </Routes>
+      </>,
+      { route: '/subscriptions' },
     );
 
     const searchInput = await screen.findByLabelText('Search subscriptions');
@@ -165,13 +173,11 @@ describe('SubscriptionsPage', () => {
     expect(within(table).getByText('laptop-main')).toBeInTheDocument();
     expect(within(table).getByText('mobile-edge')).toBeInTheDocument();
 
-    // Local typing including space keeps input responsive and filters rows
     await user.type(searchInput, 'laptop ');
     expect(searchInput).toHaveValue('laptop ');
     expect(within(table).getByText('laptop-main')).toBeInTheDocument();
     expect(within(table).queryByText('mobile-edge')).not.toBeInTheDocument();
 
-    // External navigation via <Link> updates search input and filtered rows
     await user.click(screen.getByRole('link', { name: 'External Search Mobile' }));
     await waitFor(() => {
       expect(searchInput).toHaveValue('mobile');
@@ -179,7 +185,6 @@ describe('SubscriptionsPage', () => {
     expect(within(table).getByText('mobile-edge')).toBeInTheDocument();
     expect(within(table).queryByText('laptop-main')).not.toBeInTheDocument();
 
-    // External clear resets search input
     await user.click(screen.getByRole('link', { name: 'External Clear Search' }));
     await waitFor(() => {
       expect(searchInput).toHaveValue('');
