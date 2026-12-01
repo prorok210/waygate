@@ -1,10 +1,11 @@
-import { describe, expect, it, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { nodesApi, providersApi } from '../../../api/queries';
-import { ProvidersPage } from '../ProvidersPage';
-import { makeNode, renderWithProviders } from '../../nodes/__tests__/testHelpers';
-import { SAMPLE_CATALOG, SAMPLE_PROVIDERS } from './fixtures';
+import { nodesApi } from '@/modules/nodes';
+import { providersApi } from '@/modules/providers';
+import { ProvidersPage } from '@/pages/ProvidersPage';
+import { renderWithProviders } from '@/test/testUtils';
+import { SAMPLE_CATALOG, SAMPLE_PROVIDERS, makeNode } from './fixtures';
 
 describe('ProvidersPage (S13)', () => {
   beforeEach(() => {
@@ -16,16 +17,16 @@ describe('ProvidersPage (S13)', () => {
     });
   });
 
-  it('renders category filter, configured_keys pills without secret values, and delete warning about unbinding nodes', async () => {
+  it('renders category filter, configured_keys pills without secret values, mobile summary cards, and delete warning about unbinding nodes', async () => {
     const user = userEvent.setup();
     const removeSpy = vi.spyOn(providersApi, 'remove').mockResolvedValue({ ok: true });
 
-    const { wrapper } = renderWithProviders(<ProvidersPage />, { initialEntries: ['/providers'] });
-    render(wrapper);
+    renderWithProviders(<ProvidersPage />, { initialEntries: ['/providers'] });
 
     expect(await screen.findByRole('link', { name: 'Providers' })).toHaveAttribute('aria-current', 'page');
     expect((await screen.findAllByText('api_token')).length).toBeGreaterThan(0);
     expect(screen.getAllByText('1 node(s)').length).toBeGreaterThan(0);
+    expect(screen.getByTestId('provider-mobile-card-1')).toBeInTheDocument();
 
     // Filter to DNS Providers
     await user.click(screen.getByRole('button', { name: /DNS \(1\)/i }));
@@ -56,8 +57,7 @@ describe('ProvidersPage (S13)', () => {
       updated_at: '2026-12-01T00:00:00Z',
     });
 
-    const { wrapper } = renderWithProviders(<ProvidersPage />, { initialEntries: ['/providers'] });
-    render(wrapper);
+    renderWithProviders(<ProvidersPage />, { initialEntries: ['/providers'] });
 
     await user.click(await screen.findByRole('button', { name: /Add Provider/i }));
 
