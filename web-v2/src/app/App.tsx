@@ -7,6 +7,7 @@ import { SSEProvider, useSSE } from '../api/sse';
 import { AppShell } from '../components/shell';
 import { ToastProvider, useToast } from '../components/ui';
 import { BootScreen } from '../features/auth';
+import { I18nProvider } from '../i18n';
 import { AuthProvider, useAuth } from './AuthContext';
 import { createDefaultQueryClient } from './queryClient';
 import { AuthenticatedRoutes, DocumentTitleSync, UnauthenticatedRoutes } from './routes';
@@ -121,9 +122,11 @@ export function AppRoot({ queryClient, skipInitialBoot = false }: AppRootProps =
 
   return (
     <QueryClientProvider client={activeQueryClient}>
-      <ToastProvider>
-        <AuthWithToast skipInitialBoot={skipInitialBoot} />
-      </ToastProvider>
+      <I18nProvider>
+        <ToastProvider>
+          <AuthWithToast skipInitialBoot={skipInitialBoot} />
+        </ToastProvider>
+      </I18nProvider>
     </QueryClientProvider>
   );
 }
