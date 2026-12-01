@@ -4,10 +4,11 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { AdminIdentity } from '../../../api/types';
-import { AuthProvider, useAuth } from '../../../app/AuthContext';
-import { ToastProvider } from '../../../components/ui';
-import { AdminsPage } from '../AdminsPage';
+import type { AdminIdentity } from '@/api/types';
+import { ToastProvider } from '@/common/ui';
+import { I18nProvider } from '@/i18n';
+import { AuthProvider, useAuth } from '@/modules/auth';
+import { AdminsPage } from '@/pages/AdminsPage';
 
 function AuthHarness({
   initialAdmin,
@@ -47,18 +48,20 @@ function renderAdminsPage(options?: {
   };
 
   return render(
-    <QueryClientProvider client={queryClient}>
-      <ToastProvider>
-        <AuthProvider skipInitialBoot>
-          <AuthHarness initialAdmin={currentAdmin} onStatusChange={options?.onStatusChange} />
-          <MemoryRouter initialEntries={['/settings/admins']}>
-            <Routes>
-              <Route path="/settings/admins" element={<AdminsPage />} />
-            </Routes>
-          </MemoryRouter>
-        </AuthProvider>
-      </ToastProvider>
-    </QueryClientProvider>,
+    <I18nProvider>
+      <QueryClientProvider client={queryClient}>
+        <ToastProvider>
+          <AuthProvider skipInitialBoot>
+            <AuthHarness initialAdmin={currentAdmin} onStatusChange={options?.onStatusChange} />
+            <MemoryRouter initialEntries={['/settings/admins']}>
+              <Routes>
+                <Route path="/settings/admins" element={<AdminsPage />} />
+              </Routes>
+            </MemoryRouter>
+          </AuthProvider>
+        </ToastProvider>
+      </QueryClientProvider>
+    </I18nProvider>,
   );
 }
 
@@ -112,7 +115,9 @@ describe('AdminsPage (S16)', () => {
     const selfDeleteButtons = screen.getAllByRole('button', { name: 'Delete admin primary-admin' });
     expect(selfDeleteButtons[0]).toBeDisabled();
 
-    const otherDeleteButtons = screen.getAllByRole('button', { name: 'Delete admin sec-ops@example.com' });
+    const otherDeleteButtons = screen.getAllByRole('button', {
+      name: 'Delete admin sec-ops@example.com',
+    });
     expect(otherDeleteButtons[0]).toBeEnabled();
   });
 
@@ -388,7 +393,7 @@ describe('AdminsPage (S16)', () => {
     });
   });
 
-  it('prevents Escape dismissal while CreateAdminModal or StepUpResetPasswordModal mutations are pending', async () => {
+  it('prevents Escape dismissal while CreateAdminDialog or StepUpResetPasswordDialog mutations are pending', async () => {
     const user = userEvent.setup();
     let resolveCreate!: (value: Response) => void;
     let resolveReset!: (value: Response) => void;
@@ -438,7 +443,7 @@ describe('AdminsPage (S16)', () => {
       expect(screen.getAllByText('peer-admin').length).toBeGreaterThan(0);
     });
 
-    // Test CreateAdminModal pending guard
+    // Test CreateAdminDialog pending guard
     await user.click(screen.getByRole('button', { name: 'Add Admin' }));
     const createDialog = await screen.findByRole('dialog');
     await user.type(within(createDialog).getByLabelText(/Username/i), 'pending-admin');
@@ -468,7 +473,7 @@ describe('AdminsPage (S16)', () => {
       expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     });
 
-    // Test StepUpResetPasswordModal pending guard
+    // Test StepUpResetPasswordDialog pending guard
     await user.click(screen.getAllByRole('button', { name: 'Reset password for peer-admin' })[0]!);
     const resetDialog = await screen.findByRole('dialog');
     await user.type(
@@ -486,6 +491,49 @@ describe('AdminsPage (S16)', () => {
     expect(screen.getByRole('dialog')).toBeInTheDocument();
 
     resolveReset(jsonResponse({ ok: true }));
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    });
+  });
+
+  it('exposes accessible Dialog semantics (aria-modal, labelled title, Escape close when idle)', async () => {
+    const user = userEvent.setup();
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      jsonResponse({
+        items: [
+          {
+            id: 1,
+            username: 'primary-admin',
+            totp_enabled: false,
+            created_at: '2026-12-01T00:00:00Z',
+            updated_at: '2026-12-01T00:00:00Z',
+          },
+        ],
+      }),
+    );
+
+    renderAdminsPage({
+      currentAdmin: { id: 1, username: 'primary-admin', totp_enabled: false },
+    });
+
+    await waitFor(() => {
+      expect(screen.getAllByText('primary-admin').length).toBeGreaterThan(0);
+    });
+
+    await user.click(screen.getByRole('button', { name: 'Add Admin' }));
+    const createDialog = await screen.findByRole('dialog', { name: 'Add Administrator' });
+    expect(createDialog).toHaveAttribute('aria-modal', 'true');
+
+    await user.keyboard('{Escape}');
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    });
+
+    await user.click(screen.getAllByRole('button', { name: 'Reset password for primary-admin' })[0]!);
+    const resetDialog = await screen.findByRole('dialog', { name: 'Step-Up Password Reset' });
+    expect(resetDialog).toHaveAttribute('aria-modal', 'true');
+
+    await user.keyboard('{Escape}');
     await waitFor(() => {
       expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     });

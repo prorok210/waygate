@@ -1,3 +1,7 @@
-export { AdminsPage } from './AdminsPage';
-export { CreateAdminModal } from './CreateAdminModal';
-export { StepUpResetPasswordModal } from './StepUpResetPasswordModal';
+export { AdminsPage } from '@/pages/AdminsPage';
+export {
+  CreateAdminDialog,
+  CreateAdminDialog as CreateAdminModal,
+  StepUpResetPasswordDialog,
+  StepUpResetPasswordDialog as StepUpResetPasswordModal,
+} from '@/modules/admins';
