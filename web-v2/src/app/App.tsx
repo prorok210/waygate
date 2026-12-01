@@ -1,5 +1,6 @@
 import { useCallback, useMemo } from 'react';
-import { QueryClient, QueryClientProvider, useQueryClient } from '@tanstack/react-query';
+import type { QueryClient } from '@tanstack/react-query';
+import { QueryClientProvider, useQueryClient } from '@tanstack/react-query';
 import { BrowserRouter, useNavigate } from 'react-router-dom';
 import { authApi } from '../api/queries';
 import { SSEProvider, useSSE } from '../api/sse';
@@ -7,19 +8,8 @@ import { AppShell } from '../components/shell';
 import { ToastProvider, useToast } from '../components/ui';
 import { BootScreen } from '../features/auth';
 import { AuthProvider, useAuth } from './AuthContext';
+import { createDefaultQueryClient } from './queryClient';
 import { AuthenticatedRoutes, DocumentTitleSync, UnauthenticatedRoutes } from './routes';
-
-function createDefaultQueryClient(): QueryClient {
-  return new QueryClient({
-    defaultOptions: {
-      queries: {
-        retry: 1,
-        refetchOnWindowFocus: false,
-        staleTime: 10_000,
-      },
-    },
-  });
-}
 
 const defaultQueryClient = createDefaultQueryClient();
 

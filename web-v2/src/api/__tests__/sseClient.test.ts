@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { SSEClient } from '../sse';
+import { SSEClient } from '../sseClient';
 import type { SSEMetricTickEvent } from '../types';
 
 class MockEventSource {
@@ -166,21 +166,18 @@ describe('SSEClient', () => {
       expect(onPollData).toHaveBeenCalledTimes(1);
     });
 
-    // Pause when hidden
     Object.defineProperty(document, 'hidden', { configurable: true, get: () => true });
     document.dispatchEvent(new Event('visibilitychange'));
     const callsBeforeHidden = fetchSpy.mock.calls.length;
     await vi.advanceTimersByTimeAsync(30_000);
     expect(fetchSpy.mock.calls.length).toBe(callsBeforeHidden);
 
-    // Resume on visible
     Object.defineProperty(document, 'hidden', { configurable: true, get: () => false });
     document.dispatchEvent(new Event('visibilitychange'));
     await vi.waitFor(() => {
       expect(onPollData).toHaveBeenCalledTimes(2);
     });
 
-    // Manual reconnect opens a fresh EventSource
     client.reconnectNow();
     expect(MockEventSource.instances.length).toBe(2);
     expect(client.getState()).toBe('connecting');
@@ -208,6 +205,38 @@ describe('SSEClient', () => {
     document.dispatchEvent(new Event('visibilitychange'));
 
     expect(MockEventSource.instances.length).toBe(1);
+    client.stop();
+  });
+
+  it('supports manual pause/resume without reconnecting on visibilitychange while paused', () => {
+    const onResume = vi.fn();
+    const client = new SSEClient({ onResume });
+    client.start();
+
+    const firstEs = MockEventSource.instances[0];
+    firstEs?.emitOpen();
+    expect(client.getState()).toBe('live');
+
+    client.pause();
+    expect(client.getState()).toBe('paused');
+    expect(client.isPaused()).toBe(true);
+    expect(firstEs?.readyState).toBe(MockEventSource.CLOSED);
+
+    // Visibility changes must not wake a manually paused stream
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => true });
+    document.dispatchEvent(new Event('visibilitychange'));
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => false });
+    document.dispatchEvent(new Event('visibilitychange'));
+    expect(MockEventSource.instances).toHaveLength(1);
+    expect(client.getState()).toBe('paused');
+
+    client.resume();
+    expect(client.isPaused()).toBe(false);
+    expect(onResume).toHaveBeenCalledTimes(1);
+    expect(MockEventSource.instances).toHaveLength(2);
+    MockEventSource.instances[1]?.emitOpen();
+    expect(client.getState()).toBe('live');
+
     client.stop();
   });
 });

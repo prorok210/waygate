@@ -25,6 +25,21 @@ const NO_API_CLIENT_IN_VIEW = {
   message: 'Use module api/ + hooks/, not apiClient directly in UI.',
 };
 
+const NO_COMMON_UI = {
+  group: ['@/common/ui', '@/common/ui/*'],
+  message: 'Do not import UI primitives into pure/non-UI layers.',
+};
+
+const NO_PAGES_OR_APP = {
+  group: ['@/pages', '@/pages/*', '@/app', '@/app/*'],
+  message: 'Modules cannot import from `pages/` or `app/`.',
+};
+
+const NO_APP = {
+  group: ['@/app', '@/app/*'],
+  message: 'Modules and pages cannot import from `app/`.',
+};
+
 export default tseslint.config(
   {
     ignores: [
@@ -78,14 +93,20 @@ export default tseslint.config(
         {
           paths: ['react', 'react-dom', 'radix-ui', '@tanstack/react-query', 'react-router-dom'],
           patterns: [
-            '@/common',
-            '@/common/*',
-            '@/i18n',
-            '@/i18n/*',
-            '@/modules/*',
-            '@/pages/*',
-            '@/app',
-            '@/app/*',
+            {
+              group: [
+                '@/common',
+                '@/common/*',
+                '@/i18n',
+                '@/i18n/*',
+                '@/modules/*',
+                '@/pages/*',
+                '@/app',
+                '@/app/*',
+              ],
+              message:
+                'Pure `src/api/` layer cannot import upward from app, pages, modules, i18n, or common.',
+            },
           ],
         },
       ],
@@ -101,16 +122,20 @@ export default tseslint.config(
         {
           paths: [NO_RADIX_OUTSIDE_UI],
           patterns: [
-            '@/common/ui',
-            '@/common/ui/*',
-            '@/api',
-            '@/api/*',
-            '@/i18n',
-            '@/i18n/*',
-            '@/modules/*',
-            '@/pages/*',
-            '@/app',
-            '@/app/*',
+            NO_COMMON_UI,
+            {
+              group: [
+                '@/api',
+                '@/api/*',
+                '@/i18n',
+                '@/i18n/*',
+                '@/modules/*',
+                '@/pages/*',
+                '@/app',
+                '@/app/*',
+              ],
+              message: '`src/common/` must remain domain-agnostic.',
+            },
           ],
         },
       ],
@@ -126,14 +151,19 @@ export default tseslint.config(
         {
           paths: [NO_EFFECTS_IN_VIEW],
           patterns: [
-            '@/api',
-            '@/api/*',
-            '@/i18n',
-            '@/i18n/*',
-            '@/modules/*',
-            '@/pages/*',
-            '@/app',
-            '@/app/*',
+            {
+              group: [
+                '@/api',
+                '@/api/*',
+                '@/i18n',
+                '@/i18n/*',
+                '@/modules/*',
+                '@/pages/*',
+                '@/app',
+                '@/app/*',
+              ],
+              message: '`src/common/ui/` must remain domain-agnostic.',
+            },
           ],
         },
       ],
@@ -149,13 +179,11 @@ export default tseslint.config(
         {
           paths: [NO_RADIX_OUTSIDE_UI],
           patterns: [
-            '@/common/ui',
-            '@/common/ui/*',
-            '@/api/*',
-            '@/modules/*',
-            '@/pages/*',
-            '@/app',
-            '@/app/*',
+            NO_COMMON_UI,
+            {
+              group: ['@/api/*', '@/modules/*', '@/pages/*', '@/app', '@/app/*'],
+              message: '`src/i18n/` cannot depend on api, modules, pages, or app.',
+            },
           ],
         },
       ],
@@ -168,7 +196,12 @@ export default tseslint.config(
         'error',
         {
           paths: [NO_RADIX_OUTSIDE_UI, NO_EFFECTS_IN_VIEW],
-          patterns: ['@/api/*', '@/modules/*', '@/pages/*', '@/app', '@/app/*'],
+          patterns: [
+            {
+              group: ['@/api/*', '@/modules/*', '@/pages/*', '@/app', '@/app/*'],
+              message: '`LangSwitcher` cannot depend on api, modules, pages, or app.',
+            },
+          ],
         },
       ],
     },
@@ -181,16 +214,8 @@ export default tseslint.config(
       'no-restricted-imports': [
         'error',
         {
-          paths: ['react', 'radix-ui', '@tanstack/react-query', 'react-router-dom'],
-          patterns: [
-            NO_DEEP_MODULE_IMPORTS,
-            '@/common/ui',
-            '@/common/ui/*',
-            '@/api/client',
-            '@/pages/*',
-            '@/app',
-            '@/app/*',
-          ],
+          paths: ['react', 'radix-ui', '@tanstack/react-query', 'react-router-dom', NO_API_CLIENT_IN_VIEW],
+          patterns: [NO_DEEP_MODULE_IMPORTS, NO_COMMON_UI, NO_PAGES_OR_APP],
         },
       ],
     },
@@ -204,15 +229,7 @@ export default tseslint.config(
         'error',
         {
           paths: ['react', 'react-dom', NO_RADIX_OUTSIDE_UI],
-          patterns: [
-            NO_DEEP_MODULE_IMPORTS,
-            '@/common/ui',
-            '@/common/ui/*',
-            {
-              group: ['@/pages', '@/pages/*', '@/app', '@/app/*'],
-              message: 'Modules cannot import from `pages/` or `app/`.',
-            },
-          ],
+          patterns: [NO_DEEP_MODULE_IMPORTS, NO_COMMON_UI, NO_PAGES_OR_APP],
         },
       ],
     },
@@ -226,13 +243,7 @@ export default tseslint.config(
         'error',
         {
           paths: [NO_RADIX_OUTSIDE_UI],
-          patterns: [
-            NO_DEEP_MODULE_IMPORTS,
-            {
-              group: ['@/pages', '@/pages/*', '@/app', '@/app/*'],
-              message: 'Modules cannot import from `pages/` or `app/`.',
-            },
-          ],
+          patterns: [NO_DEEP_MODULE_IMPORTS, NO_PAGES_OR_APP],
         },
       ],
     },
@@ -246,10 +257,7 @@ export default tseslint.config(
         'error',
         {
           paths: [NO_RADIX_OUTSIDE_UI, NO_EFFECTS_IN_VIEW, NO_API_CLIENT_IN_VIEW],
-          patterns: [
-            NO_DEEP_MODULE_IMPORTS,
-            { group: ['@/app', '@/app/*'], message: 'Modules and pages cannot import from `app/`.' },
-          ],
+          patterns: [NO_DEEP_MODULE_IMPORTS, NO_APP],
         },
       ],
     },
@@ -262,13 +270,7 @@ export default tseslint.config(
         'error',
         {
           paths: [NO_RADIX_OUTSIDE_UI],
-          patterns: [
-            NO_DEEP_MODULE_IMPORTS,
-            {
-              group: ['@/pages', '@/pages/*', '@/app', '@/app/*'],
-              message: 'Modules cannot import from `pages/` or `app/`.',
-            },
-          ],
+          patterns: [NO_DEEP_MODULE_IMPORTS, NO_PAGES_OR_APP],
         },
       ],
     },

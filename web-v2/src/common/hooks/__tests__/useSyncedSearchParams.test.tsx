@@ -56,7 +56,6 @@ describe('useSyncedSearchParams', () => {
     const clearBtn = screen.getByRole('button', { name: 'Clear Status' });
     const searchBtn = screen.getByRole('button', { name: 'Set Search Alice' });
 
-    // Fire two separate clicks synchronously before React commits the transition
     fireEvent.click(clearBtn);
     fireEvent.click(searchBtn);
 
@@ -84,13 +83,11 @@ describe('useSyncedSearchParams', () => {
     expect(screen.getByTestId('count-val')).toHaveTextContent('1');
     expect(screen.getByTestId('status-val')).toHaveTextContent('none');
 
-    // External navigation via <Link>
     await user.click(screen.getByRole('link', { name: 'External Link' }));
     await waitFor(() => {
       expect(screen.getByTestId('search-str')).toHaveTextContent('?status=active&page=2');
     });
 
-    // Subsequent updateParams composes onto the external navigation state
     await user.click(screen.getByRole('button', { name: 'Replace Tab' }));
     await waitFor(() => {
       expect(screen.getByTestId('search-str')).toHaveTextContent('?status=active&page=2&tab=rules');
