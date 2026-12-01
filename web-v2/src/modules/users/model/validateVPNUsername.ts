@@ -56,3 +56,19 @@ export function validateVPNUsername(raw: string): VPNUsernameValidationResult {
 
   return { valid: true, normalized };
 }
+
+/**
+ * Formats user secondary identity metadata cleanly, omitting empty fields so
+ * empty display_name / telegram_id never render placeholder dashes ("— · —").
+ */
+export function formatUserSubtitle(
+  displayName: string | null | undefined,
+  telegramId: string | null | undefined,
+): string {
+  const parts: string[] = [];
+  const trimmedName = displayName?.trim() ?? '';
+  const trimmedTg = telegramId?.trim() ?? '';
+  if (trimmedName) parts.push(trimmedName);
+  if (trimmedTg) parts.push(trimmedTg);
+  return parts.join(' · ');
+}

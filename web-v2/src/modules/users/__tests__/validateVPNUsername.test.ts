@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { validateVPNUsername } from '../validateVPNUsername';
+import { formatUserSubtitle, validateVPNUsername } from '../model/validateVPNUsername';
 
 describe('validateVPNUsername', () => {
   it('accepts valid handles with letters, digits, underscores, dots, hyphens, and @', () => {
@@ -34,5 +34,15 @@ describe('validateVPNUsername', () => {
     expect(validateVPNUsername('alice smith').valid).toBe(false);
     expect(validateVPNUsername('alice/1').valid).toBe(false);
     expect(validateVPNUsername('alice\u0007').valid).toBe(false);
+  });
+});
+
+describe('formatUserSubtitle', () => {
+  it('omits empty display_name and telegram_id cleanly without placeholder dashes', () => {
+    expect(formatUserSubtitle('', '')).toBe('');
+    expect(formatUserSubtitle('   ', '   ')).toBe('');
+    expect(formatUserSubtitle('Alice Vance', '')).toBe('Alice Vance');
+    expect(formatUserSubtitle('', '@100020003')).toBe('@100020003');
+    expect(formatUserSubtitle('Alice Vance', '@100020003')).toBe('Alice Vance · @100020003');
   });
 });

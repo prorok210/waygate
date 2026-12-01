@@ -1,12 +1,16 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { QueryClient } from '@tanstack/react-query';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { chainsApi, nodesApi, queryKeys, subscriptionsApi, usersApi } from '../../../api/queries';
-import type { SubscriptionDTO, UserDetailDTO } from '../../../api/types';
-import { ToastProvider } from '../../../components/ui';
-import { UserDetailPage } from '../UserDetailPage';
+import { ApiError } from '@/api/client';
+import type { SubscriptionDTO, UserDetailDTO } from '@/api/types';
+import { chainsApi } from '@/modules/chains';
+import { nodesApi } from '@/modules/nodes';
+import { subscriptionsApi } from '@/modules/subscriptions';
+import { UserDetailPage } from '@/pages/UserDetailPage';
+import { renderWithProviders } from '@/test/testUtils';
+import { usersApi, usersKeys } from '../api/users.queries';
 
 const sampleSub: SubscriptionDTO = {
   id: 21,
@@ -61,26 +65,13 @@ function makeUserDetail(overrides: Partial<UserDetailDTO> = {}): UserDetailDTO {
 }
 
 function renderDetail(initialEntry = '/users/1', queryClient?: QueryClient) {
-  const activeQueryClient =
-    queryClient ??
-    new QueryClient({
-      defaultOptions: { queries: { retry: false } },
-    });
-  return {
-    queryClient: activeQueryClient,
-    ...render(
-      <QueryClientProvider client={activeQueryClient}>
-        <ToastProvider>
-          <MemoryRouter initialEntries={[initialEntry]}>
-            <Routes>
-              <Route path="/users/:id" element={<UserDetailPage />} />
-              <Route path="/users" element={<div>Users Directory Target</div>} />
-            </Routes>
-          </MemoryRouter>
-        </ToastProvider>
-      </QueryClientProvider>,
-    ),
-  };
+  return renderWithProviders(
+    <Routes>
+      <Route path="/users/:id" element={<UserDetailPage />} />
+      <Route path="/users" element={<div>Users Directory Target</div>} />
+    </Routes>,
+    { route: initialEntry, queryClient },
+  );
 }
 
 describe('UserDetailPage', () => {
@@ -91,6 +82,22 @@ describe('UserDetailPage', () => {
 
   afterEach(() => {
     vi.restoreAllMocks();
+  });
+
+  it('omits empty display_name cleanly and renders Unlimited pill for zero-limit traffic', async () => {
+    const unlimitedDetail = makeUserDetail({
+      display_name: '',
+      total_traffic_limit_bytes: 0,
+      subscriptions: [{ ...sampleSub, traffic_limit_bytes: 0 }],
+    });
+    vi.spyOn(usersApi, 'get').mockResolvedValue(unlimitedDetail);
+
+    renderDetail('/users/1');
+
+    expect(await screen.findByRole('heading', { name: 'alice.ops' })).toBeInTheDocument();
+    expect(screen.queryByText(/No display name/i)).not.toBeInTheDocument();
+    expect(screen.getAllByTestId('unlimited-quota-pill').length).toBeGreaterThanOrEqual(2);
+    expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
   });
 
   it('shows disabled-user warning banner and allows re-enabling user', async () => {
@@ -162,7 +169,6 @@ describe('UserDetailPage', () => {
   });
 
   it('renders 404 empty state with Back to Users CTA when user does not exist', async () => {
-    const { ApiError } = await import('../../../api/client');
     vi.spyOn(usersApi, 'get').mockRejectedValue(
       new ApiError({ status: 404, code: 'not_found', error: 'user not found' }),
     );
@@ -182,8 +188,7 @@ describe('UserDetailPage', () => {
     const queryClient = new QueryClient({
       defaultOptions: { queries: { retry: 1 } },
     });
-    // Seed an active/inactive list query to verify list invalidation still works without touching detail(1).
-    queryClient.setQueryData(queryKeys.users.all(), { items: [detail] });
+    queryClient.setQueryData(usersKeys.all(), { items: [detail] });
 
     renderDetail('/users/1', queryClient);
 
@@ -198,11 +203,8 @@ describe('UserDetailPage', () => {
     });
     expect(await screen.findByText('Users Directory Target')).toBeInTheDocument();
 
-    // Detail query must be removed from cache and never refetched (no 404 console error).
-    expect(
-      queryClient.getQueryCache().find({ queryKey: queryKeys.users.detail(1), exact: true }),
-    ).toBeUndefined();
+    expect(queryClient.getQueryCache().find({ queryKey: usersKeys.detail(1), exact: true })).toBeUndefined();
     expect(getUserSpy).toHaveBeenCalledTimes(1);
-    expect(queryClient.getQueryState(queryKeys.users.all())?.isInvalidated).toBe(true);
+    expect(queryClient.getQueryState(usersKeys.all())?.isInvalidated).toBe(true);
   });
 });

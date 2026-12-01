@@ -1,13 +1,15 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter, Route, Routes, useLocation, useParams } from 'react-router-dom';
+import { Route, Routes, useLocation, useParams } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ApiError } from '../../../api/client';
-import { chainsApi, nodesApi, subscriptionsApi, usersApi } from '../../../api/queries';
-import type { SubscriptionDTO, UserDTO } from '../../../api/types';
-import { ToastProvider } from '../../../components/ui';
-import { UsersPage } from '../UsersPage';
+import { ApiError } from '@/api/client';
+import type { SubscriptionDTO, UserDTO } from '@/api/types';
+import { chainsApi } from '@/modules/chains';
+import { nodesApi } from '@/modules/nodes';
+import { subscriptionsApi } from '@/modules/subscriptions';
+import { UsersPage } from '@/pages/UsersPage';
+import { renderWithProviders } from '@/test/testUtils';
+import { usersApi } from '../api/users.queries';
 
 const sampleUsers: UserDTO[] = [
   {
@@ -80,20 +82,12 @@ function UserDetailRouteProbe() {
 }
 
 function renderUsersPage(initialEntry = '/users') {
-  const queryClient = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
-  return render(
-    <QueryClientProvider client={queryClient}>
-      <ToastProvider>
-        <MemoryRouter initialEntries={[initialEntry]}>
-          <Routes>
-            <Route path="/users" element={<UsersPage />} />
-            <Route path="/users/:id" element={<UserDetailRouteProbe />} />
-          </Routes>
-        </MemoryRouter>
-      </ToastProvider>
-    </QueryClientProvider>,
+  return renderWithProviders(
+    <Routes>
+      <Route path="/users" element={<UsersPage />} />
+      <Route path="/users/:id" element={<UserDetailRouteProbe />} />
+    </Routes>,
+    { route: initialEntry },
   );
 }
 
@@ -106,6 +100,71 @@ describe('UsersPage', () => {
 
   afterEach(() => {
     vi.restoreAllMocks();
+  });
+
+  it('omits placeholder dashes for empty display_name, shows Unlimited pill, renames + Sub, hides raw API URL, and shows low-count guidance when users <= 2', async () => {
+    const user = userEvent.setup();
+    const sparseUsers: UserDTO[] = [
+      {
+        ...sampleUsers[0]!,
+        id: 10,
+        username: 'carol.bare',
+        display_name: '',
+        telegram_id: '',
+        total_traffic_limit_bytes: 0,
+        total_traffic_used_bytes: 1.5 * 1024 ** 3,
+      },
+    ];
+    const unlimitedSub: SubscriptionDTO = {
+      ...aliceSubs[0]!,
+      id: 201,
+      user_id: 10,
+      username: 'carol.bare',
+      name: 'carol-phone',
+      traffic_limit_bytes: 0,
+      traffic_used_bytes: 1.5 * 1024 ** 3,
+    };
+    vi.spyOn(usersApi, 'list').mockResolvedValue({ items: sparseUsers });
+    vi.spyOn(subscriptionsApi, 'list').mockResolvedValue({ items: [unlimitedSub] });
+
+    renderUsersPage('/users');
+
+    const table = await screen.findByRole('table');
+    expect(within(table).getByRole('link', { name: 'carol.bare' })).toBeInTheDocument();
+    expect(within(table).queryByText(/— · —/)).not.toBeInTheDocument();
+    expect(within(table).getByTestId('unlimited-quota-pill')).toHaveTextContent('Unlimited');
+    expect(within(table).queryByRole('progressbar')).not.toBeInTheDocument();
+
+    expect(within(table).queryByRole('button', { name: '+ Sub' })).not.toBeInTheDocument();
+    expect(within(table).getByRole('button', { name: '+ Add Subscription' })).toBeInTheDocument();
+
+    const filtersBtn = screen.getByRole('button', { name: 'Filters' });
+    expect(filtersBtn).toHaveAttribute('data-variant', 'secondary');
+
+    expect(screen.getByTestId('users-low-count-guidance')).toBeInTheDocument();
+
+    const expandBtn = within(table).getByRole('button', { name: 'Expand details' });
+    await user.click(expandBtn);
+
+    expect((await screen.findAllByText('carol-phone')).length).toBeGreaterThanOrEqual(1);
+    expect(screen.queryByText(/GET \/api\/v1\/subscriptions/)).not.toBeInTheDocument();
+  });
+
+  it('hides low-count guidance card when more than 2 users exist', async () => {
+    const threeUsers: UserDTO[] = [
+      ...sampleUsers,
+      {
+        ...sampleUsers[0]!,
+        id: 3,
+        username: 'bob.dev',
+        display_name: 'Bob Chen',
+      },
+    ];
+    vi.spyOn(usersApi, 'list').mockResolvedValue({ items: threeUsers });
+
+    renderUsersPage('/users');
+    await screen.findByRole('table');
+    expect(screen.queryByTestId('users-low-count-guidance')).not.toBeInTheDocument();
   });
 
   it('lazy-fetches user subscriptions only when expanded and handles error retry without collapsing', async () => {
@@ -161,27 +220,19 @@ describe('UsersPage', () => {
       return <div data-testid="users-location-search">{location.search}</div>;
     }
 
-    const queryClient = new QueryClient({
-      defaultOptions: { queries: { retry: false } },
-    });
-    render(
-      <QueryClientProvider client={queryClient}>
-        <ToastProvider>
-          <MemoryRouter initialEntries={['/users?status=disabled']}>
-            <Routes>
-              <Route
-                path="/users"
-                element={
-                  <>
-                    <UsersPage />
-                    <LocationSearchProbe />
-                  </>
-                }
-              />
-            </Routes>
-          </MemoryRouter>
-        </ToastProvider>
-      </QueryClientProvider>,
+    renderWithProviders(
+      <Routes>
+        <Route
+          path="/users"
+          element={
+            <>
+              <UsersPage />
+              <LocationSearchProbe />
+            </>
+          }
+        />
+      </Routes>,
+      { route: '/users?status=disabled' },
     );
 
     const table = await screen.findByRole('table');
@@ -194,7 +245,6 @@ describe('UsersPage', () => {
 
     expect(disabledBtn).toHaveAttribute('aria-pressed', 'true');
 
-    // Back-to-back events before React Router transition commits
     fireEvent.click(allBtn);
     fireEvent.change(searchInput, { target: { value: 'alice' } });
 
@@ -207,7 +257,7 @@ describe('UsersPage', () => {
     expect(within(table).queryByText('dave.qa')).not.toBeInTheDocument();
   });
 
-  it('supports mobile accordion card expand toggle and Add Subscription modal', async () => {
+  it('supports mobile accordion card expand toggle and Add Subscription drawer', async () => {
     const user = userEvent.setup();
     vi.spyOn(subscriptionsApi, 'list').mockResolvedValue({ items: aliceSubs });
 
@@ -223,7 +273,7 @@ describe('UsersPage', () => {
     expect(screen.getByText('New Subscription')).toBeInTheDocument();
   });
 
-  it('validates reserved VPN username in UserFormModal', async () => {
+  it('validates reserved VPN username in UserFormDrawer', async () => {
     const user = userEvent.setup();
     renderUsersPage('/users');
 
