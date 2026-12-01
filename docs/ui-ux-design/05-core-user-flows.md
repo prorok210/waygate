@@ -1,6 +1,6 @@
 # 05 — Core End-to-End User Flows
 
-All examples use synthetic RFC 5737 (`192.0.2.0/24`, `198.51.100.0/24`, `203.0.113.0/24`), RFC 3849 (`2001:db8::/32`), ULA (`fd00:db8::/48`), RFC 1918 (`10.250.0.0/24`), and `example.com` identifiers. All UI copy, labels, and statuses are in English.
+All examples use synthetic RFC 5737 (`192.0.2.0/24`, `198.51.100.0/24`, `203.0.113.0/24`), RFC 3849 (`2001:db8::/32`), ULA (`fd00:db8::/48`), RFC 1918 (`10.250.0.0/24`), and `example.com` identifiers. UI copy supports EN and RU localization via `I18nProvider` and `LangSwitcher` (examples below are shown in English).
 
 ---
 
@@ -18,7 +18,7 @@ All examples use synthetic RFC 5737 (`192.0.2.0/24`, `198.51.100.0/24`, `203.0.1
      - If `/auth/me` returns `200`, client hydrates `admin` + in-memory `csrf_token`, opens SSE `GET /api/v1/events/stream`, and navigates directly to intended `returnUrl` or `S03 · Cluster Overview` (`/`).
      - If `/auth/me` returns `401`, client stores intended `returnUrl` and routes cleanly to `S01 · Sign In` (`/login`).
 2. **Credential Submission (`S01`)**:
-   - `S01` renders a clean, focused `420px` obsidian bento auth card (no `HealthFooter` — health/version status stays on `S00` and `S17`).
+   - `S01` renders a focused `420px` obsidian bento auth card.
    - Operator enters `username` (e.g., `ops-admin`) and `password`, then clicks **Sign In**.
    - UI calls `POST /api/v1/auth/login` with `Content-Type: application/json`.
 3. **Branch A — TOTP Disabled**:
@@ -49,18 +49,20 @@ All examples use synthetic RFC 5737 (`192.0.2.0/24`, `198.51.100.0/24`, `203.0.1
 
 ## Flow 2 — Cluster Overview, Notifications Center & Live Incident Triage (`S03` → `S05` / `S11`)
 
-- **Entry Point**: Authenticated landing on Cluster Overview `/` (`S03`), clicking the `TopPillNavBar` **Notifications** Bell (`2`) button to open the **`Notifications Center` Popover/Drawer**, or clicking `View all in Alerts ↗` (`S11`).
+- **Entry Point**: Authenticated landing on Cluster Overview `/` (`S03`), clicking the `TopPillNavBar` **Notifications** Bell button (with dynamic `<active_alerts_count>` badge when `> 0`) to open `Notifications Center`, or clicking `View all in Alerts ↗` (`S11`).
 - **Preconditions**: Valid admin session; `GET /api/v1/events/stream` open (or polling fallback active).
-- **Permissions / Confirmations**: Destructive node restart requires confirmation dialog; alert mute requires preset/reason modal.
+- **Permissions / Confirmations**: Destructive node restart requires confirmation dialog; alert mute requires preset/reason drawer.
 
 ### Step-by-Step Actions & Transitions
 1. **Initial Hydration (`S03` & `Notifications Center`)**:
-   - UI loads `GET /api/v1/metrics/summary`, `GET /api/v1/nodes`, `GET /api/v1/alerts/events?state=firing&limit=50`, and recent `GET /api/v1/ip/rotations?limit=20`.
-   - `TopPillNavBar` displays `SSEHealthPill` (`Live · 15s`) and the **Notifications** Bell button with unclipped `active_alerts_count` badge (`2`).
+   - UI loads `GET /api/v1/metrics/summary`, `GET /api/v1/nodes`, `GET /api/v1/alerts/events?limit=15` (omitting `state` so both firing and recently resolved alerts appear), `GET /api/v1/audit?limit=5` (`Recent Audit Activity`), and recent `GET /api/v1/ip/rotations?limit=20`.
+   - `TopPillNavBar` displays the interactive **`LiveStatusPill`** (`Live / Pause`), **`LangSwitcher`** (`EN | RU`), and the **Notifications** Bell button with dynamic `active_alerts_count` badge (hidden when `0`).
+   - Any enabled node with `!xray_up || last_error !== "" || apply_error` increments `Needs Attention`, suppresses `"All clear"`, and renders its verbatim `last_error` / `apply_error` banner inside `Live Fleet`.
 2. **Live Incident Arrival (SSE) & In-Place `Notifications Center` Triage**:
    - `alert_transition` arrives (`state: "firing"`, e.g., `rule_name: "node_unreachable"` or `"ip_probe_failed"` on `exit-us-03` at `203.0.113.77`) and `metric_tick` updates `xray_up: false` / `last_error` in the node health matrix without resetting scroll position.
-   - Clicking the Bell (`2`) opens the **`Notifications Center`** (`380–420px` popover on desktop/tablet; bottom sheet/drawer on mobile) with `Notifications · 2 Active · SSE Live` header, `All | Firing | System` filter tabs, backend-grounded alert & `ip_rotations`/node sync cards, quick actions (`Mute 1h` / `Inspect`), and footer actions (`View all in Alerts ↗` → `S11`, `Notification Settings` → `S17?tab=telegram`). When `0` alerts or system items exist, displays `"All clear · No active alerts"`.
-   - Active alerts strip on `S03` also updates immediately with severity pill (`CRITICAL`), node link, and quick **Mute** / **Inspect Node** actions.
+   - Clicking the Bell button opens **`Notifications Center`** (`380–420px` popover on desktop/tablet; bottom sheet/drawer on mobile) with `Notifications · <N> Active · SSE Live` header, `All | Firing | System` filter tabs, backend-grounded alert & `ip_rotations`/node sync cards, quick actions (`Mute 1h` / `Inspect`), and footer actions (`View all in Alerts ↗` → `S11`, `Notification Settings` → `S17?tab=telegram`). When `0` active alerts or system items exist, displays `"All clear · No active alerts"`.
+   - `Recent Alert Transitions` on `S03` shows firing alerts first and recently resolved alerts when `firing === 0`, alongside the `Recent Audit Activity` card (`5` latest entries + `View Audit ↗`).
+   - If any mutation response includes `X-Waygate-Sync-Warning`, `useSyncWarningToast` surfaces a persistent warning toast (`id: "sync-warning"`).
 3. **Node Drill-Down (`S03` → `S05`)**:
    - Operator clicks `edge-ams-01` → navigates to `/nodes/2?tab=overview` (`S05`).
    - UI calls `GET /api/v1/nodes/2/detail` and `GET /api/v1/metrics/timeseries?node_id=2&range=1h`.
@@ -76,7 +78,7 @@ All examples use synthetic RFC 5737 (`192.0.2.0/24`, `198.51.100.0/24`, `203.0.1
 
 ### Exact API Calls
 - `GET /api/v1/events/stream`
-- `GET /api/v1/metrics/summary`, `GET /api/v1/nodes`, `GET /api/v1/alerts/events?state=firing&limit=50`
+- `GET /api/v1/metrics/summary`, `GET /api/v1/nodes`, `GET /api/v1/alerts/events?limit=15`, `GET /api/v1/audit?limit=5`
 - `GET /api/v1/nodes/{id}/detail`, `GET /api/v1/metrics/timeseries?node_id={id}&range=1h`
 - `GET /api/v1/nodes/{id}/hostinfo`
 - `POST /api/v1/alerts/mutes`
@@ -84,7 +86,7 @@ All examples use synthetic RFC 5737 (`192.0.2.0/24`, `198.51.100.0/24`, `203.0.1
 
 ### Failure Handling
 - **`502 node_unreachable`** on `hostinfo`, `sync`, or `restart`: Display exact mTLS/agent failure message (`last_error`), distinguish agent connectivity failure from core process failure, and keep Mute action available.
-- **SSE `503`** (64-client cap) or network drop: Header transitions to `Polling Fallback` and polls `/metrics/summary` + `/alerts/events?state=firing` every 15s.
+- **SSE `503`** (64-client cap) or network drop: `LiveStatusPill` transitions to `Polling Fallback` and polls `/metrics/summary` + `/alerts/events?limit=15` every 15s (or pauses completely when operator toggles `Paused`).
 
 ---
 
@@ -101,10 +103,13 @@ All examples use synthetic RFC 5737 (`192.0.2.0/24`, `198.51.100.0/24`, `203.0.1
    - Operator picks `core_type` (`xray` or `haproxy`), enters `name` (`edge-fra-01`), `agent_addr` (`https://10.250.0.11:9223`), `public_ipv4` (`198.51.100.20`), optional `public_ipv6` (`2001:db8::20`), `public_domain` (`fra01.example.com`), `wg_ip` (`10.250.0.11`), ports (`direct_port: 8443`, `transit_port: 8444`), and optional `ip_provider_id`/`dns_provider_id` + non-secret metadata.
    - If `core_type === "xray"`: Operator clicks **Generate REALITY Keypair** → `POST /api/v1/nodes/reality-keygen` `{}` populates `reality_private_key` (write-only), `reality_public_key`, and `reality_short_id` (16 hex chars). Operator selects `reality_mode` (`self_steal` or `external`) and transport (`xhttp` or `vision`; if extended transport `ws`/`grpc`/`httpupgrade` is desired, UI notes it applies in step 3 via Core Config).
    - Operator submits **Create Node** → `POST /api/v1/nodes` (`201 Created`).
-3. **Config Workbench — Mode Selection & Editing (`S05?tab=config`)**:
-   - Operator opens `/nodes/{id}?tab=config`.
+3. **Config Workbench — Specialized Core Form, JSON Editor & Mode Editing (`S05?tab=config`)**:
+   - Operator opens `/nodes/{id}?tab=config` (or jumps directly from **Cores & Templates** `/cores` `S04b`).
    - UI fetches `GET /api/v1/nodes/{id}/config?reveal_secrets=false` showing current `config_mode` (`managed` | `template` | `raw`), `rendered_config`, `deployed_config`, `rendered_hash`, `deployed_hash`, and `in_sync` badge.
-   - To inspect secrets before copying or debugging, operator toggles **Reveal Secrets** → re-fetches `GET /api/v1/nodes/{id}/config?reveal_secrets=true`.
+   - Workbench exposes a single top-level **`Form | JSON | Diff`** switcher:
+     - **`Form` (`NodeCoreForm`)**: Specialized driver sections (plus optional read-only rendered preview pane) — for **Xray**: `Transport` (`client_transport`, `transit_transport`, `client_fingerprint`, `spider_x`, `xhttp_*`, conditional WS/gRPC/HTTPUpgrade fields), `REALITY` (inline **Generate REALITY Keypair** calling `POST /api/v1/nodes/reality-keygen` + one-click **Apply keys to node**), `Keepalive` (`xmux.*`, `sockopt.*`), and `Routing & Sniffing` (`domain_strategy`, `sniffing.enabled`, `block_private_ips`, `dest_override`, `route_only`); for **HAProxy**: `Frontends` (`bind_ipv4`/`bind_ipv6`, `default_listen_port`), `Routing` (`sni_routing_mode`, `send_proxy_v2`, `tcpka`, `splice_auto`, `dontlognull`, `tcplog`, plus **`HAProxyActiveRoutesTable`** showing live referencing chain routes), and `Limits` (`maxconn`, `timeout_*`).
+     - **`JSON` (`NodeCoreJsonEditor`)**: Full `core_config` / `template` / `raw` editor with **`Format JSON`**, live JSON syntax validity pill, `Load from Rendered`, `Copy`, and explicit **Reveal / Mask Secrets** toggle (`GET /api/v1/nodes/{id}/config?reveal_secrets=true`).
+     - **`Diff` (`CodeDiffWorkbench`)**: Side-by-side `Rendered ↔ Deployed` diff on flat `#0D0D14` panes.
    - Operator switches `config_mode` to `template` (JSON override <= 256 KiB for Xray or allowlisted `HAProxyTemplateOverrides` for HAProxy) or `raw` (full Xray JSON <= 1 MiB preserving `api` inbound + `dialerProxy` graph, or full HAProxy text), or updates extended `core_config` fields (e.g., `client_transport: "ws"`).
 4. **Preview (`POST .../config/preview`)**:
    - Operator clicks **Preview Rendered Config** → `POST /api/v1/nodes/{id}/config/preview` `{core_type, core_config, config_mode, config_template, reveal_secrets}` (no DB write).
@@ -147,18 +152,19 @@ All examples use synthetic RFC 5737 (`192.0.2.0/24`, `198.51.100.0/24`, `203.0.1
    - Operator enters `name` (`eu-relay-exit`), `label` (`EU Relay -> Exit`), `entry_port` (`0` for auto-allocate or explicit `1..65535`), `egress_mode` (`direct` | `gateway` | `blackhole`), and `enabled: true`. If `egress_mode === "gateway"`, selects `gateway_id`.
    - **Hop 0 (Entry):** Picker filters strictly to `enabled === true` nodes with `public_ipv4 || public_ipv6`. Operator selects `haproxy-entry-01` (`haproxy`) with `transit_family: "ipv4"` (`Entry Relay` role tag).
    - **Hop 1 (Client-Terminating Hop):** Operator adds hop `1`, selects `edge-fra-01` (`xray`, `SupportsClientTermination: true`) with `transit_family: "wg0"`. Live `TransitPatchbay` preview keeps uniform `1px` structural capsule borders (`#FFFFFF14`) across all hops and marks this hop with an explicit top-header **`Client Termination · Billing`** tag (with small `#4FD1C5` dot/top accent strip) and the 1-line header legend (`Entry Relay → Client Termination (Traffic Accounting) → Egress`).
-   - **Hop 2 (Optional Exit / Intermediate Gateway) & Animated Hop Reorder / Live Placement Preview:**
-     - Real-time validation preview enforces backend graph rules: `haproxy` is disabled after `TerminatingHopIdx`, as final hop, or immediately before a `gateway` hop. Already-used `node_id`/`gateway_id` values are disabled.
-     - Reordering hops (via `Move Up`/`Move Down` buttons or drag-reorder ghost card + destination drop-slot highlight) smoothly reflows curved cubic Bezier connectors (`WrappingPatchbay`) and recalculates `TerminatingHopIdx` live; during `POST /chains/{id}/probe` or active transit preview, animated pulse/packet keyframes travel along the Bezier paths (static under `prefers-reduced-motion`).
+   - **Hop 2 (Optional Exit / Intermediate Gateway) & Drag-and-Drop Hop Assembly (`ChainPuzzleBuilder`):**
+     - Side-by-side Resource Catalog (Nodes/Gateways tabs, search, `All | Online | wg0` filters) supports dragging or clicking items into the vertical hop sequence alongside accessible `Move Up`/`Move Down` buttons.
+     - Real-time validation preview enforces backend graph rules: `haproxy` is disabled after the Client Termination hop, as final hop, or immediately before a `gateway` hop. Already-used `node_id`/`gateway_id` values are disabled.
+     - Reordering hops smoothly reflows curved cubic Bezier connectors (`WrappingPatchbay`) and recalculates the Client Termination hop role tag live.
      - If an intermediate `gateway` hop is added, UI locks its `transit_family` to `"auto"`.
    - `transit_uuid` fields can be left blank for server generation.
-3. **Fail-Closed Create & Reverse-Topological Reconcile (`S06b` → `S06`)**:
+3. **Create & Reconcile with Automatic Rollback (`S06b` → `S06`)**:
    - Operator clicks **`Create & Reconcile`**.
-   - UI shows blocking status `"Validating graph & reconciling nodes (egress-first)…"`, calling `POST /api/v1/chains` (or `PATCH /api/v1/chains/{id}` when editing an existing chain).
+   - UI shows blocking status `"Validating routing graph and updating affected nodes…"` while calling `POST /api/v1/chains` (or `PATCH /api/v1/chains/{id}` when editing an existing chain).
    - Server returns `201`/`200` with assigned `entry_port` and generated `transit_uuid`s; UI closes `S06b` and selects the newly created chain on `S06`.
-4. **Hop-by-Hop Connectivity Probe (`S06` → `POST /api/v1/chains/{id}/probe`)**:
-   - Operator clicks **Probe Chain** (optionally specifying custom `probe_url`, default `https://probe.example.com/trace` or `https://1.1.1.1/cdn-cgi/trace`).
-   - UI calls `POST /api/v1/chains/{id}/probe` and updates both the `TransitPatchbay` inline ping pills (`wg0 · 4 ms ✓`, `auto · 19 ms ✓`) and the Stepwise Hop Probe table from `ChainProbeResult`: each hop displays `from → to`, `transit_family`, `target`, `rtt_ms`, `ok` / `skipped` badge (for HAProxy/gateway pass-through hops), and final `gateway_probe` egress IP (`203.0.113.77`).
+4. **Inline Hop-by-Hop Connectivity Probe (`S06` → `POST /api/v1/chains/{id}/probe`)**:
+   - Operator clicks the single **Probe Chain** button in the selected chain header (optionally specifying custom `probe_url`, default `https://probe.example.com/trace`). Selecting a chain row never triggers a probe automatically.
+   - UI calls `POST /api/v1/chains/{id}/probe` and renders animated inline edge states (`ChainInlineProbe`: `probing` / `ok` / `degraded` / `fail` / `skipped-wg0` / `skipped-fail` with RTT pills, static under `prefers-reduced-motion`) alongside the Stepwise Hop Probe table (`from → to`, `transit_family`, `target`, `rtt_ms`, `ok` / `skipped`, and optional `gateway_probe` egress IP `203.0.113.77`).
 
 ### Exact API Calls
 - `GET /api/v1/chains`, `GET /api/v1/nodes`, `GET /api/v1/gateways`
@@ -182,8 +188,8 @@ All examples use synthetic RFC 5737 (`192.0.2.0/24`, `198.51.100.0/24`, `203.0.1
    - Operator clicks **New User**, enters `username` (`alice.ops`), `display_name` (`Alice`), `telegram_id` (`100020003`), and toggles **Create initial subscription** (`name: "laptop-main"`, `traffic_limit_bytes: 100 GiB`, `traffic_reset_strategy: "month"`, `expire_at`, `chain_ids: [1, 2]`).
    - UI calls `POST /api/v1/users` (`201 Created`), automatically syncing Xray nodes.
 2. **Expand Nested Subscriptions Under User Row (`S08` / `S10`)**:
-   - On `/users`, clicking a User row (with `▸`/`▾` chevron) fetches `GET /api/v1/subscriptions?user_id={id}` and expands that user's **Nested Subscriptions** panel directly beneath the user row (on mobile `390×844`, expands the accordion user card).
-   - Each nested subscription row displays: subscription `name` (`laptop-main`), `StatusBadge` (`active` | `disabled` | `expired` | `limited`), quota readout + `SegmentedQuotaBar` (`31.4 GiB / 100.0 GiB`), `expire_at`, linked chain count/chips (`eu-relay-exit`, `us-direct`), and row actions: **`Delivery / QR`**, **`Rotate Token`**, **`Edit`**, plus **`+ Add Subscription`** in the nested header.
+   - On `/users`, clicking a User row (`▸`/`▾` chevron) loads and expands that user's **Nested Subscriptions** panel directly beneath the user row (on mobile `390×844`, expands the accordion user card).
+   - Each nested subscription row displays: subscription `name` (`laptop-main`), `StatusBadge` (`active` | `disabled` | `expired` | `limited`), quota readout + `SegmentedQuotaBar` (or explicit `"Unlimited"` pill when `traffic_limit_bytes === 0`), `expire_at`, linked chain count/chips (`eu-relay-exit`, `us-direct`), and row actions: **`Delivery / QR`**, **`Rotate Token`**, **`Edit`**, plus **`+ Add Subscription`** in the nested header.
    - Clicking **`Edit`** (or navigating to `/users/:id` `S09` / `/subscriptions` `S10`) opens the subscription editor calling `GET /api/v1/subscriptions/{id}` (live quota/expiry re-evaluation), showing `chains[]` with `chain_name`, `chain_label`, per-link `client_uuid` (noting shared `(entry_node, effective_entry_port)` UUIDs), and allowing limit/expiry/`reset_traffic: true` updates via `PATCH /api/v1/subscriptions/{id}`.
 3. **Open `480px` Subscription Delivery Drawer & QR (`S08` / `S10`)**:
    - Clicking **`Delivery / QR`** on any nested subscription row (or on `/subscriptions`) calls `GET /api/v1/subscriptions/{id}/subscription` and opens the **`480px` right Subscription Delivery Drawer** (`100vw` delivery sheet on mobile `390×844`).
@@ -200,8 +206,9 @@ All examples use synthetic RFC 5737 (`192.0.2.0/24`, `198.51.100.0/24`, `203.0.1
 - `GET /api/v1/subscriptions/{id}/subscription`
 
 ### Failure Handling
-- **`409 subscription_inactive`** on `/subscription` preview: Replace preview payload area with clear status explanation (`disabled`, `expired`, `limited`, or owner `user_status === "disabled"`) and quick action to re-enable or reset traffic.
-- **`409` duplicate name / username**: Inline field error on `username` or `name`.
+- **Inactive subscription preview (`409 subscription_inactive`):** Replace preview payload area with a plain-language status explanation (`disabled`, `expired`, `limited`, or owner disabled) and quick action to re-enable or reset traffic (do not show raw HTTP status codes as the headline).
+- **Duplicate name / username (`409`):** Inline field error on `username` or `name`.
+- **Partial live user sync (`X-Waygate-Sync-Warning`):** Persisted change succeeds while `useSyncWarningToast` alerts the operator that one or more Xray nodes need manual sync.
 
 ---
 

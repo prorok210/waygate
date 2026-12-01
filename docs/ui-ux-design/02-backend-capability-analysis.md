@@ -1,6 +1,6 @@
 # 02 — Backend Capability Analysis
 
-This analysis synthesizes the `waygate` backend implementation (`cmd/waygated`, `internal/*`, `internal/store/migrations/*.sql`, `docs/openapi.yaml`, and non-`web/` architecture docs) as the sole source of truth for UI/UX planning.
+This analysis synthesizes the `waygate` backend implementation (`cmd/waygated`, `internal/*`, `internal/store/migrations/*.sql`, and `docs/openapi.yaml`) as the ground-truth contract for the UI specification.
 
 ---
 
@@ -13,6 +13,7 @@ This analysis synthesizes the `waygate` backend implementation (`cmd/waygated`, 
   - Server timeouts: `ReadHeaderTimeout=10s`, `ReadTimeout=30s`, `WriteTimeout=60s`, `IdleTimeout=120s`, `MaxHeaderBytes=64 KiB`. (`GET /api/v1/events/stream` clears the HTTP write deadline per request via `http.NewResponseController`.)
 - **Subscription Listener (`sub_listen`, default `127.0.0.1:8091`)**:
   - Strictly isolated `http.ServeMux` exposing **only** `GET/HEAD /healthz` and `GET/HEAD /<sub_prefix>/<sub_token>`.
+  - Server-renders the HTML subscriber portal (`P01`) directly via Go `html/template` (`internal/sub/handler.go`, `internal/sub/html.go`); `P01` is outside the admin SPA (`web-v2/`).
   - Contains zero `/api/*` or administrative handlers.
   - Rate-limited per IP (`60/min`, burst `40`, max `8192` buckets).
 - **Node Agent Plane (`waygate-agent`, default `:9223`)**:
@@ -76,6 +77,7 @@ This analysis synthesizes the `waygate` backend implementation (`cmd/waygated`, 
 - `PUT /api/v1/nodes/{id}/config`: Saves core config; when `apply: true`, runs a detached apply (`30s` timeout) and returns HTTP `200` with `{applied, applied_hash?, apply_error?, node}` rather than `502`.
 - `POST /api/v1/nodes/{id}/config/reset`: Resets `core_config` to `{}`, `config_mode` to `managed`, clears template, with optional `apply: true`.
 - `POST /api/v1/nodes/{id}/sync` & `POST /api/v1/nodes/{id}/restart`: Synchronous up to `60s`; return `502` on agent failure.
+- **Node Error Semantics (`last_error` vs. `xray_up` vs. `apply_error`)**: `NodeDTO.last_error` and `NodeMetricSummaryDTO.last_error` persist the last agent/health/sync failure string. Because `xray_up` comes from `latestMetricSample`, a node can report `xray_up: true` while `last_error` is non-empty (e.g., an agent health timeout or failed sync). The `apply_error` field is returned only on `PUT /api/v1/nodes/{id}/config` and `POST /api/v1/nodes/{id}/config/reset`. UI health aggregation must treat any enabled node with `!xray_up || last_error !== "" || apply_error` as needing attention.
 - Note: `GET /api/v1/nodes/{id}` does **not** exist (`PATCH` and `DELETE` only on `/nodes/{id}`; read uses `GET /api/v1/nodes/{id}/detail` or `GET /api/v1/nodes/{id}/hostinfo`).
 
 ### 3.3 Chain Topology Constraints (`internal/core/graph.go`)
@@ -148,6 +150,7 @@ Based strictly on `backend_spec.md`, protocol support across nodes and external 
 - **Mutes**:
   - Rule-level (`alert_rules.muted_until`) or flexible `alert_mutes` targeting `rule_id`, `node_id`, or `(rule_id, node_id)` with presets `15m`, `1h`, `8h`, `24h`, `until_resolved`, `custom` (max 30 days) and optional `reason` (<= 256 runes).
   - Muting suppresses Telegram dispatch while still persisting `alert_events`.
+- **Alert Events (`GET /api/v1/alerts/events`)**: Accepts optional `state` (`firing` | `resolved`), `source` (`rule` | `webhook`), and `limit` (`1..500`, default `100`). Omitting `state` returns **both** firing and recently resolved alerts.
 - **Security Webhook**: `POST /api/v1/alerts/webhook/security` accepts pre-shared bearer/header tokens (no cookie/CSRF), max 16 KiB, rate-limited (default `30/min`), records `alert_events` (`source='webhook'`), emits `alert_transition` SSE, and notifies Telegram if unmuted. `GET /api/v1/alerts/webhook/security/status` exposes metadata (never the token).
 - **Telegram Bot**: Configurable via `PUT /api/v1/settings/telegram` (`enabled`, `bot_token` / `clear_token`, `allowed_chat_ids`, `api_base_url`) and verifiable via `POST /api/v1/notify/test`.
 
@@ -173,10 +176,12 @@ All list endpoints return `{"items": [...]}` with **no `total`, `has_more`, or c
 - **Full-list endpoints (no `limit`/`offset`)**: `/nodes` (`enabled`), `/users` (`status`, `search`), `/subscriptions` (`user_id`, `status`), `/gateways`, `/chains`, `/admins`, `/auth/sessions`, `/alerts/rules`, `/alerts/mutes` (active only), `/providers/catalog` (`category`), `/providers` (`category`).
 - **Bounded-limit endpoints (no `offset`)**: `/alerts/events` (`state`, `source`, `limit` 1..500 def 100), `/ip/checks` (`node_id`, `limit` 1..500 def 100), `/ip/rotations` (`node_id`, `limit` 1..200 def 50).
 - **Offset-paginated endpoint**: `/audit` (`actor`, `action`, `target_kind`, `target_id`, `limit` 1..500 def 100, `offset` >= 0).
-- **Bucketed timeseries**: `/metrics/timeseries` (`node_id` req, `range`: `1h` [60 pts], `6h` [72 pts], `24h` [96 pts], `7d` [168 pts]).
+- **Bucketed timeseries**: `/metrics/timeseries` requires a single `node_id` (`range`: `1h` [60 pts], `6h` [72 pts], `24h` [96 pts], `7d` [168 pts]). There is **no** cluster-wide timeseries endpoint and **no** historical prior-window (`24h`) baseline comparison field in `MetricsTimeseriesResponse` or `MetricsSummaryResponse`.
 
-### 7.4 HTTP Error Taxonomy (`{"code": string, "error": string}`)
+### 7.4 HTTP Error Taxonomy & Sync Warning Header (`{"code": string, "error": string}`)
 `400 bad_request`, `401 unauthorized`, `403 forbidden` (`csrf_failed`, `subscription_unavailable`), `404 not_found`, `405 method_not_allowed` (with `Allow`), `409 conflict` (`subscription_inactive`, chain/rule/admin/rotation conflicts), `413 payload_too_large`, `415 unsupported_media_type`, `422 unprocessable_entity`, `429 rate_limited` (with `Retry-After`), `500 internal_error`, `502 bad_gateway` (`node_unreachable`, `gateway_probe_failed`, `ip_rotation_failed`), `503 service_unavailable` (`auth_busy`, SSE cap, Telegram/webhook/subsystem disabled).
+
+- **Partial-Sync Warning Header (`X-Waygate-Sync-Warning`)**: Mutations that persist to SQLite but encounter a non-fatal downstream node/user sync failure (e.g., structural `PATCH /nodes/{id}` or user/subscription changes calling `maybeSyncUsersLive`) return HTTP `200`/`201` with `X-Waygate-Sync-Warning` (`"node config sync failed"` or `"live user sync failed"`). The API client surfaces this header globally via a persistent warning toast (`useSyncWarningToast`).
 
 ---
 

@@ -1,7 +1,6 @@
 # 13 — Unresolved Questions, Backend/Spec Gaps & Product Decisions
 
-**Status:** Phase F/G Consolidation (Greenfield UI/UX Planning)  
-**Sources:** `backend_spec.md §12.2`, `10-backend-to-ui-mapping.md §6`, `docs/openapi.yaml`, `04-information-architecture.md`, `06-art-direction.md`.
+**Sources:** `internal/server/`, `10-backend-to-ui-mapping.md §6`, `docs/openapi.yaml`, `04-information-architecture.md`, `06-art-direction.md`.
 
 Each item below documents an observed backend/spec mismatch, missing API capability, or open product decision, paired with:
 1. **Verified Evidence** (from `backend_spec.md` / Go source / `docs/openapi.yaml`)
@@ -86,7 +85,7 @@ Each item below documents an observed backend/spec mismatch, missing API capabil
 - **Observed Evidence:**
   - `metrics_interval_sec` defaults to `15s` (`5..3600s` configurable in server config `internal/config/config.go`), and `GET /api/v1/metrics/summary` / `SSEMetricTickEvent` emit `ts` and `nodes[]` without echoing the configured interval.
 - **Recommended UI Workaround:**
-  - `SSEHealthPill` displays `Live · 15s` on initial connect and dynamically computes the delta between consecutive `metric_tick` timestamps (or displays `Live · <last tick HH:MM:SS>`) if an instance runs a non-default interval.
+  - `LiveStatusPill` displays `Live` with the latest `metric_tick` timestamp (toggleable to `Paused`) and dynamically reflects non-default intervals without hardcoding `15s`.
 - **Suggested Backend / Spec Resolution:**
   - Include `metrics_interval_sec` (and optionally `ip_check_interval_sec`) in `MetricsSummaryResponse` or `GET /api/v1/health` so the UI knows the exact cadence immediately on page load.
 - **Decision Prompt for Owner:** Should `metrics_interval_sec` be exposed in `/api/v1/metrics/summary` so non-default intervals display accurately before the second `metric_tick` arrives?
@@ -95,11 +94,9 @@ Each item below documents an observed backend/spec mismatch, missing API capabil
 
 ## Part B — Open Product & UX Decisions (For Owner Sign-Off)
 
-### UQ-08 · `S03` Cluster Overview: Fleet Matrix Only vs. Finity-Style Bento Telemetry + Default-Selected Node Area Chart
-- **Context:** `GET /api/v1/metrics/timeseries` requires a single `node_id` parameter (there is no cluster-wide aggregated timeseries endpoint).
-- **Option A (Minimal Requests):** `S03` focuses solely on cluster KPIs, Live Fleet pill list, `RingGauge` core split, and Firing Alerts (`GET /metrics/summary` + `GET /nodes` + `GET /alerts/events?state=firing`), routing operators to `S05?tab=overview` for per-node timeseries charts.
-- **Option B (Adopted in v2 Direction D Bento Layout, Pending Sign-Off):** Auto-select the primary enabled node (e.g., `core-de-02`) inside an asymmetric 2-row Finity-style bento layout: top row pairs split-weight cluster KPIs + `SegmentedQuotaBar` capacity meter (`span 3`), a smooth dual-series `MetricAreaChart` (`1h` CPU & Throughput with `#8B6EFF` / `#4FD1C5` gradient fills and tooltip pill, `span 6`), and a quick Subscription/Gateway summary card (`span 3`); bottom row pairs `Live Fleet` pill rows (`span 5`), `RingGauge` Fleet Core Split (`span 3`), and `Recent Alert Transitions (SSE)` (`span 4`).
-- **Owner Decision Needed:** Confirm **Option B** (Direction D v2 asymmetric bento with auto-selected primary node `MetricAreaChart`) or switch to **Option A** (no timeseries panel on `S03`).
+### UQ-08 · `S03` Cluster Overview Telemetry & Decoupled KPI Design *(RESOLVED)*
+- **Context:** `GET /api/v1/metrics/timeseries` requires a single `node_id` parameter (there is no cluster-wide aggregated timeseries endpoint and no historical `24h` baseline field).
+- **Decision (Resolved):** `S03` renders **4 decoupled cluster-level KPIs** (`Active Nodes` with honest `Needs Attention` count for `!xray_up || last_error !== "" || apply_error`, `Cluster Throughput` RX/TX, `Active Subscriptions`, `Alerts`), a **single-node `TelemetryChart`** with an explicit node selector + metric tabs + top-right range switcher (`1h | 6h | 24h | 7d`) + honest **`Window Avg`** reference line (never a fabricated `"24h Baseline"` and never secretly triggered by clicking cluster KPI cards), a nodes-only **`RingGauge`**, **`Live Fleet`** with verbatim `last_error` banners, **`Recent Alert Transitions`** (`GET /api/v1/alerts/events?limit=15`, firing + resolved), and **`Recent Audit Activity`** (`GET /api/v1/audit?limit=5`).
 
 ### UQ-09 · `S17?tab=sub-page` Sandboxed Preview Viewport Controls
 - **Context:** `POST /api/v1/settings/subscription-page/preview` returns rendered `html` + `csp` for `P01`, which end-users primarily view on mobile phones (`390px`) as well as desktop browsers.
@@ -118,10 +115,8 @@ Each item below documents an observed backend/spec mismatch, missing API capabil
 - **Question:** When an operator previews a subscription in `S10` (`SubscriptionDeliveryCard`) whose `singbox` format fails or warns, should `S10` also highlight the specific chain/node transport causing incompatibility on the subscription detail header?
 - **Recommended Answer:** Yes — render a `Warning` `InlineAlertBanner` inside the `Sing-Box` preview tab naming the affected transport and linking to `S05?tab=config`.
 
-### UQ-12 · FigCraft v5 Visual Refinement & User Sign-Off Gate
-- **Context:** Following the v4 User Sign-Off Gate review and the 7 user FigCraft comments (`#1`–`#7`), v5 defines: **`Space Grotesk`** + **`Quicksand`** + **`JetBrains Mono`** (`tabular-nums`) typography; a minimalist **`W-Ribbon` Brand Logo Spec** (`20/32/64/128px` monochrome & Direction D gradient + lockups); global navigation deduplication removing `DomainTrack` from `TopPillNavBar` so `FloatingIconRail` is the sole primary section nav (Comment #2); **`S00 · App Boot & Session Loading`** (plus `Boot Connection Error` state) while removing `HealthFooter` from `S01` (Comment #7); **`Notifications Center`** Popover/Drawer (`All | Firing | System`, backend alert/rotation cards, empty state); non-overlapping `S05` `SubHeaderStrip` & `InfraSubContext` (Comment #1); clean `ProbeRow` without latency bar (Comment #3); strict centering on `Btn/Probe Chain` (`"Probe Selected"`, Comment #4) and `16×16` `Icon/Close` inside `32×32` `Btn/Close` (Comment #6); and smooth curved cubic Bezier connectors in `WrappingPatchbay` paired with **`S06 · Chains — Live Transit & Hop Reorder Motion`** (Comment #5).
-- **Current Status:** All planning documents (`01`–`13` + `README.md`) and live FigCraft pages (`01`–`05`) are synchronized to the v5 specification. `Space Grotesk`, `Quicksand`, and unpatched `JetBrains Mono` are installed locally in `~/Library/Fonts/` and verified live in FigCraft with `0` missing fonts (`text.missingFonts` -> `[]`). Local `.woff2` SPA bundling for runtime `go:embed` (`12-implementation-handoff-plan.md`) remains an implementation deliverable for frontend build time.
-- **Action Required:** Complete final Phase G verification (`APPROVE`) and forensic compliance audit prior to autonomous handoff to the engineering team for frontend implementation.
+### UQ-12 · Design System Redesign & Legacy Feature Parity Sync *(RESOLVED)*
+- **Decision (Resolved):** All specification documents (`01`–`13` + `README.md`) and FigCraft Doc 1 (`waygate_m1`) are aligned to Direction D (Dark Obsidian Bento) with: 4-tier `Button` hierarchy + `#9D86FF` focus ring + strict `0/8/12/16/20/9999px` radii; Tailwind v4 `@theme` + `token-lint`; shared `Tabs`, `SegmentedControl`, `Dialog`, `Drawer`, and unified `TelemetryChart` (`Window Avg`); EN/RU localization (`I18nProvider` + `LangSwitcher`); interactive `LiveStatusPill` (`Live / Pause`) + `useSyncWarningToast`; honest `S03` Overview (`Needs Attention` + `last_error`, firing+resolved alerts, `Recent Audit Activity`); `S04b · Cores & Templates` (`/cores`); specialized Xray/HAProxy `NodeCoreForm` + `NodeCoreJsonEditor` (`Format JSON`); drag-and-drop `ChainPuzzleBuilder` + `ChainInlineProbe`; placeholder-only Gateway `IngressConfigForm`; mobile `390px` compact summary cards + `>= 44×44px` hit areas; and explicit confirmation that `P01` is server-rendered (`internal/sub/html.go`) outside `web-v2/` SPA routes.
 
 ---
 

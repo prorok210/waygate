@@ -1,6 +1,6 @@
 # 10 — Backend-to-UI Traceability Mapping
 
-This document provides 100% traceability from every `waygate` backend surface (all **71 `/api/v1/*` Admin routes** / **95 HTTP method+path operations**, `/api/*` fallback, isolated **Subscription listener**, **12 `/agent/v1/*` mTLS operations**, DTOs, auth/guardrails, background workers, SSE events, and HTTP error taxonomy) to the designed IA/Screens (`S00`–`S17`, `P01`, `Global Shell`, and `Notifications Center`).
+This document maps every `waygate` backend surface (all **71 `/api/v1/*` Admin routes** / **95 HTTP method+path operations**, `/api/*` fallback, isolated **Subscription listener**, **12 `/agent/v1/*` mTLS operations**, DTOs, auth/guardrails, background workers, SSE events, sync warning headers, and HTTP error taxonomy) to the UI screens (`S00`–`S17`, including `S04b · Cores & Templates`, `Global Shell`, `Notifications Center`, and server-rendered `P01`).
 
 **Status Legend**:
 - **Confirmed**: Directly backed by Go source, SQLite migrations, or `docs/openapi.yaml`.
@@ -15,7 +15,7 @@ This document provides 100% traceability from every `waygate` backend surface (a
 
 | # | Route Pattern | Method(s) | Auth / CSRF / Guardrail | Request / Response DTOs | Screen ID / UI Surface | Status |
 |---|---|---|---|---|---|---|
-| 1 | `/api/v1/health` | `GET` | Public (`no-store`) | `HealthResponse` (`status`, `version`, `commit`, `web_embedded`) | `S00` (Boot Gate & status pill), `S17?tab=system` (removed from `S01` footer) | Confirmed |
+| 1 | `/api/v1/health` | `GET` | Public (`no-store`) | `HealthResponse` (`status`, `version`, `commit`, `web_embedded`) | `S00` (Boot Gate & dynamic version badge), `S17?tab=system` | Confirmed |
 | 2 | `/api/v1/auth/login` | `POST` | Public; RL `10/min/IP` | `loginRequest` → `LoginResponse` | `S01` Sign In | Confirmed |
 | 3 | `/api/v1/auth/totp` | `POST` | Public; RL `10/min/IP`; 5 attempts/5m | `totpVerifyRequest` → `LoginResponse` | `S02` Two-Factor Challenge | Confirmed |
 | 4 | `/api/v1/auth/logout` | `POST` | Session + CSRF | — → `OKResponse` | `Global Shell` (Account Menu) | Confirmed |
@@ -36,7 +36,7 @@ This document provides 100% traceability from every `waygate` backend surface (a
 
 | # | Route Pattern | Method(s) | Auth / CSRF / Guardrail | Request / Response DTOs | Screen ID / UI Surface | Status |
 |---|---|---|---|---|---|---|
-| 17 | `/api/v1/cores` | `GET` | Session | `ListEnvelope[CoreSpecDTO]` | `S04` (Onboarding), `S05?tab=config` (Driver schema) | Confirmed |
+| 17 | `/api/v1/cores` | `GET` | Session | `ListEnvelope[CoreSpecDTO]` | `S04b` (`Cores & Templates` `/cores`), `S04` (Onboarding), `S05?tab=config` (Driver schema) | Confirmed |
 | 18 | `/api/v1/nodes` | `GET`, `POST` | Session (+ CSRF on `POST`) | Query `enabled`; `ListEnvelope[NodeDTO]` / `createNodeRequest` → `NodeDTO` (`201`) | `S03`, `S04` Nodes Inventory, `S06` (Chain context), `S06b` (Hop picker), `S12`, `S13` | Unresolved (see §6 #2: `POST/PATCH /nodes` rejects `ws`/`grpc`/`httpupgrade`; UI chains `PUT /nodes/{id}/config`) |
 | 19 | `/api/v1/nodes/reality-keygen` | `POST` | Session + CSRF (`no-store`) | `{}` → `RealityKeypairDTO` | `S04` (Onboarding), `S05` (Edit REALITY keys) | Confirmed |
 | 20 | `/api/v1/nodes/{id}` | `PATCH`, `DELETE` | Session + CSRF (`409` if breaks/used by chain) | `patchNodeRequest` → `NodeDTO` / `OKResponse` (Note: **no `GET`** on `/nodes/{id}`) | `S04` (Quick toggle/delete), `S05` (Settings/Providers), `S13` (Rebind) | Confirmed (no `GET /nodes/{id}`; use `/detail`) |
@@ -78,10 +78,10 @@ This document provides 100% traceability from every `waygate` backend surface (a
 | # | Route Pattern | Method(s) | Auth / CSRF / Guardrail | Request / Response DTOs | Screen ID / UI Surface | Status |
 |---|---|---|---|---|---|---|
 | 43 | `/api/v1/metrics/summary` | `GET` | Session | `MetricsSummaryResponse` | `S03` Cluster Overview, `Global Shell` (Alert count + polling fallback) | Confirmed |
-| 44 | `/api/v1/metrics/timeseries` | `GET` | Session (Query `node_id` req, `range` `1h|6h|24h|7d`) | `MetricsTimeseriesResponse` | `S05?tab=overview` (Charts) | Confirmed |
+| 44 | `/api/v1/metrics/timeseries` | `GET` | Session (Query `node_id` req, `range` `1h|6h|24h|7d`) | `MetricsTimeseriesResponse` (single-node only; no historical baseline field) | `S03` (single-node `TelemetryChart` with `Window Avg`), `S05?tab=overview` (Charts) | Confirmed |
 | 45 | `/api/v1/alerts/rules` | `GET`, `POST` | Session (+ CSRF on `POST`) | `ListEnvelope[AlertRuleDTO]` / `createAlertRuleRequest` (`201`) | `S11?tab=rules` | Confirmed |
 | 46 | `/api/v1/alerts/rules/{id}` | `PATCH`, `DELETE` | Session + CSRF (`409` deleting built-in; built-in `metric`/`operator` immutable) | `patchAlertRuleRequest` → `AlertRuleDTO` / `OKResponse` | `S11?tab=rules` | Confirmed |
-| 47 | `/api/v1/alerts/events` | `GET` | Session (Query `state`, `source`, `limit` 1..500) | `ListEnvelope[AlertEventDTO]` | `Notifications Center` (`All`/`Firing`), `S03` (Firing strip), `S11?tab=events` | Inferred (`limit` window indicator; no `total`) |
+| 47 | `/api/v1/alerts/events` | `GET` | Session (Query `state`, `source`, `limit` 1..500) | `ListEnvelope[AlertEventDTO]` (omitting `state` returns firing + resolved) | `S03` (`Recent Alert Transitions`, `limit=15`, firing + resolved), `Notifications Center` (`All`/`Firing`), `S11?tab=events` | Inferred (`limit` window indicator; no `total`) |
 | 48 | `/api/v1/alerts/mutes` | `GET`, `POST` | Session (+ CSRF on `POST`; `GET` active only) | `ListEnvelope[AlertMuteDTO]` / `createAlertMuteRequest` (`201`) | `Notifications Center` (`Mute 1h`), `S11?tab=mutes`, `S03`/`S05`/`S11?tab=events` (Quick Mute Modal) | Unresolved (`GET` omits expired mutes; UI labels *Active Mutes*) |
 | 49 | `/api/v1/alerts/mutes/{id}` | `DELETE` | Session + CSRF | — → `OKResponse` | `S11?tab=mutes` | Confirmed |
 | 50 | `/api/v1/alerts/webhook/security` | `POST` | Pre-shared bearer/header token (NO session/CSRF); 16 KiB max; RL def `30/min`; `503` if disabled | `securityWebhookEventRequest` → `SecurityWebhookEventResponse` | `S11?tab=webhook` (documented external endpoint; events appear in `S11?tab=events`) | Confirmed |
@@ -107,13 +107,13 @@ This document provides 100% traceability from every `waygate` backend surface (a
 
 | # | Route Pattern | Method(s) | Auth / CSRF / Guardrail | Request / Response DTOs | Screen ID / UI Surface | Status |
 |---|---|---|---|---|---|---|
-| 63 | `/api/v1/settings` | `GET`, `PUT` | Session (+ CSRF on `PUT`) | `CoreSettingsDTO` / `UpdateCoreSettingsRequest` | `S17?tab=core` | Confirmed |
+| 63 | `/api/v1/settings` | `GET`, `PUT` | Session (+ CSRF on `PUT`) | `CoreSettingsDTO` / `UpdateCoreSettingsRequest` | `S04b` (`Cores & Templates` summary), `S17?tab=core` | Confirmed |
 | 64 | `/api/v1/settings/general` | `GET`, `PUT` | Session (+ CSRF on `PUT`) | `GeneralSettingsDTO` | `S17?tab=general` | Confirmed |
 | 65 | `/api/v1/settings/telegram` | `GET`, `PUT` | Session (+ CSRF on `PUT`) | `TelegramSettingsDTO` / `UpdateTelegramSettingsRequest` | `S17?tab=telegram` | Confirmed |
 | 66 | `/api/v1/settings/subscription-page` | `GET`, `PUT` | Session (+ CSRF on `PUT`; XSS/CSP check) | `SubscriptionPageSettingsDTO` | `S17?tab=sub-page` | Confirmed |
 | 67 | `/api/v1/settings/subscription-page/preview` | `POST` | Session + CSRF | `SubscriptionPageSettingsDTO` (candidate) → `SubscriptionPagePreviewResponse` | `S17?tab=sub-page` (Sandboxed Live Preview) | Confirmed |
 | 68 | `/api/v1/settings/subscription-page/reset` | `POST` | Session + CSRF | — → `SubscriptionPageSettingsDTO` | `S17?tab=sub-page` | Confirmed |
-| 69 | `/api/v1/audit` | `GET` | Session (Query `actor`, `action`, `target_kind`, `target_id`, `limit` 1..500, `offset` >= 0) | `ListEnvelope[AuditDTO]` | `S14` Audit Log | Inferred (`limit+1` probing for Next Page) |
+| 69 | `/api/v1/audit` | `GET` | Session (Query `actor`, `action`, `target_kind`, `target_id`, `limit` 1..500, `offset` >= 0) | `ListEnvelope[AuditDTO]` | `S03` (`Recent Audit Activity`, `limit=5`), `S14` Audit Log | Inferred (`limit+1` probing for Next Page) |
 | 70 | `/api/v1/notify/test` | `POST` | Session + CSRF (`503` if Telegram unconfigured) | — → `NotifyTestResponse` (`sent_to`) | `S17?tab=telegram` | Confirmed |
 | 71 | `/api/v1/system/backup` | `POST` | Session + CSRF | — → `application/octet-stream` (`waygate-backup.db`) | `S17?tab=system` | Confirmed |
 | — | `/api/*` (catch-all) | `*` | Public | `ErrorEnvelope` (`404 not_found`) | Non-UI API boundary (prevented from returning SPA HTML) | Confirmed |
@@ -125,7 +125,7 @@ This document provides 100% traceability from every `waygate` backend surface (a
 | Route Pattern | Method(s) | Auth / Rate Limit | Query / Payload / Formats | Screen ID / UI Surface | Status |
 |---|---|---|---|---|---|
 | `/healthz` | `GET`, `HEAD` | Public (`no-store`) | `{"ok": true}` | Public reverse-proxy / uptime check (no UI) | Confirmed |
-| `/<sub_prefix>/<sub_token>` | `GET`, `HEAD` | Token in URL; RL `60/min` (burst `40`); strict CSP + `no-referrer` | `?format=`: `html` (default for browser `Accept: text/html`), `vless` (default for CLI/clients), `singbox`, `clash`, `json` (`sub.JSONPayload`), `xray`, `xray-json`. Inactive: `200` status-only on `html`/`json`, `403 subscription_unavailable` on machine formats; `422` if `singbox` incompatible. | `P01` Public Subscription Landing Page (`?format=html`) & client app imports | Confirmed |
+| `/<sub_prefix>/<sub_token>` | `GET`, `HEAD` | Token in URL; RL `60/min` (burst `40`); strict CSP + `no-referrer` | `?format=`: `html` (default for browser `Accept: text/html`), `vless` (default for CLI/clients), `singbox`, `clash`, `json` (`sub.JSONPayload`), `xray`, `xray-json`. Inactive: `200` status-only on `html`/`json`, `403 subscription_unavailable` on machine formats; `422` if `singbox` incompatible. | `P01` Public Subscription Portal — **server-rendered by `waygated` (`internal/sub/html.go`); excluded from `web-v2/` SPA routes** | Confirmed |
 
 ---
 
@@ -181,6 +181,7 @@ Browser clients **never** connect directly to `/agent/v1/*`; every operation is 
 | `500` | `internal_error` | Unexpected server/DB/crypto error | Generic safe error toast with retry action; never fabricate details | Confirmed |
 | `502` | `bad_gateway`, `node_unreachable`, `gateway_probe_failed`, `ip_rotation_failed` | Agent mTLS unreachable/timeout, `sync`/`restart`/`hostinfo`/`probe` failure, IP rotation `verify` failure | Surface verbatim backend `error` in node/probe/rotation panel; offer Retry or Rollback | Confirmed |
 | `503` | `service_unavailable`, `auth_busy` | Argon2id semaphore saturated, SSE 64-client limit, Telegram/webhook/subsystem disabled | Auth retry prompt (`S01`), SSE polling fallback (`Global Shell`), disabled-integration callout (`S11`/`S17`) | Confirmed |
+| `200`/`201` + `X-Waygate-Sync-Warning` | Header: `"node config sync failed"` / `"live user sync failed"` | DB mutation succeeded (`PATCH /nodes/{id}`, user/subscription mutations calling `maybeSyncUsersLive`), but live agent sync warned | Global `useSyncWarningToast` surfaces a persistent deduplicated warning toast (`id: "sync-warning"`) alerting the operator to sync affected nodes | Confirmed |
 
 ---
 

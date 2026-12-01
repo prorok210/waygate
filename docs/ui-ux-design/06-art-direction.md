@@ -1,10 +1,9 @@
-# 06 · Art Direction & Visual Direction Exploration
+# 06 · Art Direction & Visual Direction Specification
 
-**Status:** Phase C Deliverable — v5 Visual Refinement (Greenfield UI/UX Planning)  
-**Product Mode:** `Operate` (High-consequence network control plane; precision, scanability, and deterministic state clarity paired with purposeful obsidian-bento atmosphere)  
-**Ground Truth:** Extracted solely from `backend_spec.md`, `figcraft_env.md`, `docs/*.md`, and `docs/openapi.yaml` (`web/` strictly ignored).  
-**Visual Reference & Validation:** Anchored on **Finity — Crypto Dashboard** (`final_step_8.png`) enriched with targeted telemetry, drill-down, and KPI patterns from **Monty — Simplifying Affiliate Management** (`final_step_37.png`) and **Modern CRM Analytics Platform** (`final_step_52.png`), and validated via `ui-ux-pro-max` (`--design-system`, `style`, `color`, `typography`, `chart`, `ux`) with mathematical WCAG 2.1 AA contrast verification across every gradient stop.  
-**Synthetic Data Policy:** All specimen IPs, domains, and identifiers in this document follow RFC 5737 (`192.0.2.0/24`, `198.51.100.0/24`, `203.0.113.0/24`), RFC 3849 (`2001:db8::/32`), ULA (`fd00:db8::/48`), RFC 1918 (`10.250.0.0/24`), and `example.com`. All UI copy is in **English**.
+**Product Mode:** `Operate` (Dark ops console for a VPN control plane; operator triage, scanability, and state clarity over decoration)  
+**Ground Truth:** Go backend contracts (`internal/server/`, `internal/metrics/`, `internal/sub/`), `docs/openapi.yaml`, and legacy `web/` feature parity requirements.  
+**Accessibility Standard:** WCAG 2.1 Level AA (`>= 4.5:1` normal text, `>= 3.0:1` UI/graphics) across all surfaces, gradient stops, and focus states.  
+**Synthetic Data & Localization Policy:** All specimen IPs, domains, and identifiers follow RFC 5737 (`192.0.2.0/24`, `198.51.100.0/24`, `203.0.113.0/24`), RFC 3849 (`2001:db8::/32`), ULA (`fd00:db8::/48`), RFC 1918 (`10.250.0.0/24`), and `example.com`. UI copy supports **EN and RU** via `I18nProvider` (examples below shown in English).
 
 ---
 
@@ -77,7 +76,7 @@ To avoid picking the first plausible dark dashboard—and to respond directly to
 - **Typography Pairing:** **Inter** (`400`, `500`, `600`) for UI labels, navigation, and headings + **JetBrains Mono** (`400`, `500`, `tabular-nums`, `zero` slashed zero) strictly for IPv4/IPv6/wg0 addresses, ports, UUIDs, SHA hashes, RTTs, byte counters, and Xray/HAProxy configs.
 - **Elevation & Border Mechanics:** Flat resting surfaces separated by **1px cool hairlines** (`rgba(148, 163, 184, 0.14)` structural; `#5E7088` `>=3:1` interactive input borders). Zero drop shadows on cards or tables; deep soft elevation shadow reserved exclusively for floating popovers, modals, and the slide-over inspector edge. Tight `4px`-grid radii (`4px` badges/inputs, `8px` panels/tables, `12px` drawers/modals).
 - **Data-Density & Telemetry Grammar:** `36px`–`40px` compact table row height, right-aligned numeric columns (`CPU`, `RAM`, `RTT`, `Traffic`), subtle inline progress tracks (not hero progress rings), and high-contrast side-by-side monospace config diff panes (`Rendered` vs `Deployed`) with clear `[REDACTED]` lock pills.
-- **Iconography & Diagram Language (Signature Move):** **Deterministic Transit Patchbay** — orthogonal 90° SVG bus diagram where nodes render as compact rectangular modules with left/right port sockets, `xray` (filled diamond socket) vs `haproxy` (hollow square passthrough socket) vs `gateway` (hex external plug), `transit_family` pills (`ipv4`/`ipv6`/`wg0`) centered on bus segments, and a dashed vertical boundary marking `TerminatingHopIdx` (the single Xray accounting boundary).
+- **Iconography & Diagram Language (Signature Move):** **Deterministic Transit Patchbay** — orthogonal 90° SVG bus diagram where nodes render as compact rectangular modules with left/right port sockets, `xray` (filled diamond socket) vs `haproxy` (hollow square passthrough socket) vs `gateway` (hex external plug), `transit_family` pills (`ipv4`/`ipv6`/`wg0`) centered on bus segments, and a dashed vertical boundary marking the Client Termination hop (the single Xray accounting boundary).
 - **Motion & Live-SSE Posture:** `150ms–200ms` exponential ease-out (`cubic-bezier(0.16, 1, 0.3, 1)`). The top pulse bar holds a quiet `15s` sync badge that ticks cleanly on `metric_tick` and highlights changed rows for `600ms` on `node_status` or `alert_transition` events without shifting layout.
 - **Pros, Cons & Risks:**
   - *Pros:* Low eye fatigue during night triage; highest contrast for JSON/config diffs and semantic alert colors; left rail scales cleanly across all ~12 Waygate operational areas; clean responsive collapse to mobile drawer.
@@ -162,45 +161,46 @@ To avoid picking the first plausible dark dashboard—and to respond directly to
 
 ---
 
-### Direction D — "Obsidian Gradient Bento" (Finity-Inspired Violet/Teal Telemetry Deck)
+### Direction D — "Dark Obsidian Bento" (Violet/Teal Telemetry Deck)
 
-- **Aesthetic Thesis:** Anchored on the **Finity — Crypto Dashboard** visual reference (`final_step_8.png`) and adapted specifically for high-consequence VPN cluster operations. Deep obsidian void surfaces (`#07070A`) frame crisp, generous rounded bento panels (`#111118`–`#171721`) with **purposeful, contrast-verified gradients**, a compact floating `64px` left icon rail capsule, and a `60px` horizontal pill-tab top bar—delivering modern telemetry polish without compromising monospace legibility on tables, config diffs, or SHA hashes.
+- **Aesthetic Thesis:** Deep obsidian void surfaces (`#07070A`) frame crisp rounded bento panels (`#111118`–`#171721`) with scoped, contrast-checked gradients, a compact floating `64px` left icon rail capsule, and a `60px` top header bar — prioritizing operator triage clarity, honest data, and monospace legibility on tables, config diffs, and SHA hashes.
 - **Surface & Color Philosophy (Obsidian Dark + Calibrated Violet/Teal):**
   - Deep obsidian luminance base (`#07070A` canvas → `#0E0E15` floating rail/bar → `#111118` primary bento cards → `#171721` elevated popovers/headers, plus `#0D0D14` calm flat input/diff wells).
-  - **Primary Accent & Gradient Family:** Electric Violet / Lavender (`#7B61FF` / `#8B6EFF` / `#9D86FF`), with deep-to-rich `#5B40DF → #6D4FF2` CTA pill gradients verified at `5.18:1–6.47:1` against `#FFFFFF`.
+  - **Primary Accent & Gradient Family:** Electric Violet / Lavender (`#7B61FF` / `#8B6EFF` / `#9D86FF`), with `#5B40DF → #6D4FF2` primary CTA pill gradients (`5.18:1–6.47:1` against `#FFFFFF`).
   - **Secondary Telemetry Accents:** Mint-Teal (`#4FD1C5`) and Soft Orchid (`#D67BE8`) for dual-series area charts, ring gauges, and multi-hop protocol differentiation, plus Emerald (`#34D399`), Amber (`#FBBF24`), Coral-Crimson (`#F87171`), and Info Blue (`#60A5FA`).
 - **Spatial Architecture & Layout Grammar:**
-  - **Floating `64px` Left Icon Rail Capsule (Sole Primary Section Navigation)** (`20px` radius, subtle `rgba(255,255,255,0.08)` rim, 6-section icon groups + violet-gradient active icon pill, hover/focus tooltips + toggleable `220px` label flyout) + **Streamlined Top Header Bar (`60px` `TopPillNavBar`)** (compact `waygate` Brand Mark + `Space Grotesk` wordmark + active section/context pill + `Search ⌘K` + `ActiveRotationChip` + `SSEHealthPill` + `Notifications` Bell triggering `Notifications Center` + `Admin` chip — zero redundant domain-navigation pills) + **Asymmetric 12-Column Bento Grid** (`16px`–`20px` gutters, `max-width: 1600px`).
+  - **Floating `64px` Left Icon Rail Capsule (Sole Primary Section Navigation)** (`20px` radius, `rgba(255,255,255,0.08)` rim, 6-section icon groups + violet-gradient active icon pill, hover/focus tooltips + toggleable `220px` label flyout) + **Top Header Bar (`60px` `TopPillNavBar`)** (`waygate` Brand Mark + `Space Grotesk` wordmark + active section/context pill + `Search ⌘K` + `ActiveRotationChip` + `LiveStatusPill` (`Live / Pause`) + `LangSwitcher` (`EN | RU`) + `Notifications` Bell triggering `Notifications Center` + `Admin` chip) + **Asymmetric 12-Column Bento Grid** (`16px`–`20px` gutters, `max-width: 1600px`).
 
 ```text
 +------+-----------------------------------------------------------------------+
 |      | [WG] waygate  (Overview · Cluster Overview)                           |
-| (Ov) |                       [Search ⌘K] [Live 15s] [Bell 2] [ops-admin]   |
+| (Ov) |            [Search ⌘K] [Live | Pause] [EN|RU] [Bell N] [ops-admin]   |
 +------+-----------------------------------------------------------------------+
-| [Nd] | Cluster Overview                                    [+ Add Node]     |
-| [Gw] | +-------------------------+-------------------------+-----------------+ |
-| [Pr] | | Active Nodes  6  [+100%]| Telemetry Timeseries    | Sub Delivery    | |
-| ---- | |  Xray: 4  HAProxy: 2    |   24.2 Mbps   [1h|24h]  |  vless / qr_svg | |
-| [Ch] | | [Sync] [Run IP Check]   |   ~~~violet/teal area~~~|  ~gradient hero~ | |
-| ---- | +-------------------------+-------------------------+-----------------+ |
-| [Us] | | Live Fleet Matrix (flat #111118 rows)   | Fleet Split Ring (<=5)    | |
-| ---- | |  edge-eu-01  192.0.2.10   In Sync  12ms |  (o) 4 Xray / 2 HAProxy   | |
-| [Al] | |  relay-nl-02 198.51.100.42 In Sync  8ms |  Recent Alert Transitions | |
+| [Nd] | Cluster Overview                   [Run IP Checks]  [+ Add Node]      |
+| [Cr] | +-------------------------+-------------------------+-----------------+ |
+| [Gw] | | Active Nodes / Attentn  | Single-Node Telemetry   | Fleet Split     | |
+| [Pr] | |  Cluster Throughput     |  [Node v] [1h|6h|24h|7d]|  Nodes Only     | |
+| ---- | |  Active Users / Subs    |  Window Avg + Area Plot |  Xray / HAProxy | |
+| [Ch] | +-------------------------+-------------------------+-----------------+ |
+| ---- | | Live Fleet (with node last_error banners) | Recent Alerts & Audit   | |
+| [Us] | |  edge-eu-01  192.0.2.10   In Sync  12ms   |  Firing + Resolved      | |
+| ---- | |  exit-us-03  203.0.113.77 Error: timeout  |  Recent Audit Activity  | |
+| [Al] | +-------------------------------------------+-------------------------+ |
 +------+-----------------------------------------------------------------------+
 ```
 
-- **Typography Pairing:** **`Space Grotesk`** (OFL, `600` / `700`) for the `waygate` logo wordmark, screen headings (`H1`/`H2`), expressive split-weight KPI/display numerals (`#F8FAFC` integer + `#8B8FA3` unit/decimal + emerald pill delta), and major section titles; **`Quicksand`** (Fontshare / Google Fonts OFL, `400`, `500`, `600`, `700`) for base UI text (body, navigation, buttons, tabs, form labels, tables, descriptions); **`JetBrains Mono`** (OFL, `400`, `500`, `tabular-nums`, `zero` slashed zero) strictly for IPv4/IPv6/wg0 addresses, ports, UUIDs, SHA-256 hashes, RTTs, byte counters, and Xray/HAProxy configs.
+- **Typography Pairing:** **`Space Grotesk`** (OFL, `600` / `700`) for the `waygate` logo wordmark, `H1` & `H2` headings, and split-weight KPI numerals (`#F8FAFC` integer + `#8B8FA3` unit/decimal); **`Quicksand`** (OFL, `400`, `500`, `600`, `700`) for body copy, page/section subtitles, navigation, buttons, tabs, form labels, and tables (never use `--font-mono` for descriptive page subtitles); **`JetBrains Mono`** (OFL, `400`, `500`, `tabular-nums`, `zero` slashed zero) strictly for IPv4/IPv6/wg0 addresses, ports, UUIDs, SHA-256 hashes, RTTs, byte counters, and Xray/HAProxy configs.
 - **Purposeful Gradient Grammar (5 Scoped Layers Only):**
   1. *Ambient Atmospheric Canvas Wash:* Soft top-left violet (`rgba(123,97,255,0.10)`) and top-right teal (`rgba(79,209,197,0.05)`) radial washes on `#07070A`.
   2. *Hairline Rim Gradients:* Subtle `rgba(255,255,255,0.12) → rgba(139,110,255,0.34)` 1px borders on hero cards and active capsules.
-  3. *Primary CTA & Active Pill Gradients:* `linear-gradient(135deg, #5B40DF 0%, #6D4FF2 100%)` with `#FFFFFF` label (`>= 5.18:1` WCAG AA) and `#1E1938 → #27204A` dark violet gradient on active context/tab pills (`>= 14.35:1` with `#F8FAFC`).
+  3. *Primary CTA & Active Pill Gradients:* `linear-gradient(135deg, #5B40DF 0%, #6D4FF2 100%)` with `#FFFFFF` label (`>= 5.18:1` WCAG AA, reserved strictly for the single primary CTA per page/form) and `#1E1938 → #27204A` dark violet gradient on active context/tab pills (`>= 14.35:1` with `#F8FAFC`).
   4. *Smooth SVG Area Chart Fills:* `#8B6EFF` (`32% → 0%`) and `#4FD1C5` (`26% → 0%`) vertical fades beneath solid/dashed strokes with glowing active data node + floating tooltip pill.
-  5. *Signature Hero Treatments:* **Subscription Delivery Hero Card** (`S10`/`P01`) and **Incident & Delivery Spotlight** (`S03`). *Tables, code diffs, UUIDs, logs, and `TransitPatchbay` containers/hop capsules remain strictly on calm flat `#0D0D14` / `#13131D` surfaces with uniform `1px` structural borders (`#FFFFFF14` / `#FFFFFF24`) and explicit top-header role tags (`Entry Relay`, `Client Termination · Billing` with `#4FD1C5` dot/top accent strip, `Egress`) — zero gradient background fills and no lone colored outline around a single hop.*
-- **Data-Density & Telemetry Grammar:** Generous `16px`/`20px` bento cards with `9999px` pill controls, `12px` inner wells, smooth SVG area charts (`MetricAreaChart`), segmented capacity bars (`SegmentedQuotaBar`), donut/ring gauges (`RingGauge`), and rounded pill-style list rows (`Live Fleet`, `Recent Alert Transitions`), plus curved cubic Bezier connectors in multi-lane `WrappingPatchbay`.
-- **Motion & Live-SSE Posture:** `150ms–200ms` `cubic-bezier(0.16, 1, 0.3, 1)` transitions on `transform`/`opacity` only; `240ms cubic-bezier(0.22, 1, 0.36, 1)` smooth Bezier connector reflow on hop reorder + `1400ms linear infinite` live transit packet/pulse keyframes; quiet `15s` SSE freshness badge (`Live · 15s`); `600ms` hairline row highlight on `node_status`/`alert_transition` disabled cleanly under `prefers-reduced-motion: reduce`.
+  5. *Signature Hero Treatments:* **Subscription Delivery Hero Card** (`S10`/`P01`). *Tables, code diffs, UUIDs, logs, and `TransitPatchbay` containers/hop capsules remain strictly on calm flat `#0D0D14` / `#13131D` surfaces with uniform `1px` structural borders (`#FFFFFF14` / `#FFFFFF24`) and explicit top-header role tags (`Entry Relay`, `Client Termination · Billing` with `#4FD1C5` dot/top accent strip, `Egress`) — zero gradient background fills and no lone colored outline around a single hop.*
+- **Data-Density & Telemetry Grammar:** `16px`/`20px` bento cards with `9999px` pill controls, `12px` inner wells, unified `TelemetryChart` (honest `Window Avg` reference line, top-right range switcher `1h | 6h | 24h | 7d`), `SegmentedQuotaBar`, `RingGauge` (counting nodes only), and rounded list rows (`Live Fleet`, `Recent Alert Transitions`, `Recent Audit Activity`), plus curved cubic Bezier connectors in multi-lane `WrappingPatchbay`.
+- **Motion & Live-SSE Posture:** `150ms–200ms` `cubic-bezier(0.16, 1, 0.3, 1)` transitions on `transform`/`opacity` only; `240ms cubic-bezier(0.22, 1, 0.36, 1)` smooth Bezier connector reflow on hop reorder + `1400ms linear infinite` live transit pulse keyframes; interactive `LiveStatusPill` (`Live / Pause`); `600ms` hairline row highlight on `node_status`/`alert_transition` disabled globally under `prefers-reduced-motion: reduce`.
 - **Pros, Cons & Risks:**
-  - *Pros:* Combines the visual polish, dark obsidian contrast, and asymmetric bento clarity of Finity with `waygate`'s full engineering rigor; `64px` floating rail (sole primary section nav) + streamlined `60px` top bar frees `~156px` more horizontal canvas width than v1's fixed `220px` rail (`~1310px` workspace at `1440px`) for `1..16`-hop chains and side-by-side diffs while eliminating redundant top-bar section pills; mathematically verified WCAG AA across every gradient stop.
-  - *Cons/Risks:* Unchecked gradients can hurt contrast or clutter dense code/table panes if over-applied; mitigated strictly by isolating flat `#0D0D14`/`#111118` wells for all tables, diffs, and logs and enforcing `>= 4.5:1` gradient stop contrast.
+  - *Pros:* Dark obsidian contrast with asymmetric bento clarity; `64px` floating rail + `60px` top bar frees `~156px` more horizontal canvas width than a fixed `220px` rail (`~1310px` workspace at `1440px`) for `1..16`-hop chains and side-by-side diffs; WCAG 2.1 AA contrast across every gradient stop.
+  - *Cons/Risks:* Unchecked gradients can hurt contrast or clutter dense code/table panes if over-applied; mitigated by isolating flat `#0D0D14`/`#111118` wells for all tables, diffs, and logs and enforcing `>= 4.5:1` gradient stop contrast.
 
 ---
 
@@ -208,43 +208,43 @@ To avoid picking the first plausible dark dashboard—and to respond directly to
 
 Scores run from **1 (Poor)** to **5 (Excellent)** against `waygate`'s concrete backend capabilities and operator constraints:
 
-| Evaluation Criterion | Weight | Dir A: Slate Patchbay | Dir B: Swiss Schematic | Dir C: Graphite Workbench | Dir D: Obsidian Gradient Bento | Key Differentiating Reason |
+| Evaluation Criterion | Weight | Dir A: Slate Patchbay | Dir B: Swiss Schematic | Dir C: Graphite Workbench | Dir D: Dark Obsidian Bento | Key Differentiating Reason |
 |---|---:|---:|---:|---:|---:|---|
 | **1. Telemetry & Dense Table Readability** (nodes, users, subscriptions, audit log) | 20% | **5** | **5** | **3** | **5** | D retains full-width scannable tables on flat `#111118` surfaces while gaining `~156px` extra horizontal width over A's fixed `220px` rail; C's 38% split pane truncates columns. |
-| **2. Multi-Hop Chain Graph Clarity** (`1..16` hops, `xray`/`haproxy`, `TerminatingHopIdx`, probes) | 20% | **5** | **5** | **4** | **5** | D's wider workspace + `#8B6EFF`/`#4FD1C5`/`#D67BE8` protocol distinction + calm flat `#0D0D14`/`#13131D` `TransitPatchbay` with uniform `1px` borders, explicit role header tags (`Entry Relay` / `Client Termination · Billing` / `Egress`), 1-line legend, and continuous directional arrows maximizes clarity for `1..16` hops. |
+| **2. Multi-Hop Chain Graph Clarity** (`1..16` hops, `xray`/`haproxy`, Client Termination hop, probes) | 20% | **5** | **5** | **4** | **5** | D's wider workspace + `#8B6EFF`/`#4FD1C5`/`#D67BE8` protocol distinction + calm flat `#0D0D14`/`#13131D` `TransitPatchbay` with uniform `1px` borders, explicit role header tags (`Entry Relay` / `Client Termination · Billing` / `Egress`), 1-line legend, and continuous directional arrows maximizes clarity for `1..16` hops. |
 | **3. Raw Config / Diff & Monospace Ergonomics** (`managed`/`template`/`raw`, JSON + HAProxy, `[REDACTED]`) | 15% | **5** | **4** | **4** | **5** | D keeps `CodeDiffWorkbench` on calm, zero-gradient `#0D0D14` wells with `18.50:1` primary contrast; B is bright for long night sessions; C squeezes panes. |
-| **4. Alert Contrast & Long-Session Ergonomics** (03:00 outage triage, CVD safety, visual polish) | 15% | **4** | **3** | **4** | **5** | D's deep `#07070A` → `#111118` obsidian contrast + WCAG-verified violet/teal telemetry + expressive split-weight KPIs delivers higher hierarchy clarity and lower fatigue than v1 A. |
+| **4. Alert Contrast & Long-Session Ergonomics** (03:00 outage triage, CVD safety, visual clarity) | 15% | **4** | **3** | **4** | **5** | D's deep `#07070A` → `#111118` obsidian contrast + WCAG-checked violet/teal telemetry + split-weight KPIs delivers clear hierarchy and low fatigue. |
 | **5. Responsive Desktop-to-Mobile Adaptability** (`1440px → 1024px → 390px`) | 15% | **5** | **4** | **2** | **5** | D's `64px` floating rail already matches tablet compactness (`1024px`) with zero shell jump, collapses cleanly to mobile drawer/bottom bar (`390px`), and stacks bento tiles cleanly. |
-| **6. Embedded Maintainability (`go:embed` / Low Bloat)** | 10% | **5** | **5** | **3** | **5** | D uses pure CSS custom properties, CSS Grid bento spans, and inline SVG charts/rings/icons (`MetricAreaChart`, `RingGauge`) with zero heavy charting libraries. |
+| **6. Embedded Maintainability (`go:embed` / Low Bloat)** | 10% | **5** | **5** | **3** | **5** | D uses CSS custom properties (`@theme`), CSS Grid bento spans, and inline SVG charts/rings/icons (`TelemetryChart`, `RingGauge`) with zero heavy charting libraries. |
 | **7. Fail-Closed Operational Safety** (5-step IP rotation, `409` delete blocks, TOTP step-up) | 5% | **4** | **4** | **5** | **4** | C's persistent bottom tray keeps rotations visible globally; D matches A with a top-bar `ActiveRotationChip` + dedicated `RotationStepper` with unmistakable Rollback guard. |
 | **Weighted Total (out of 5.00)** | **100%** | **4.80** | **4.40** | **3.45** | **4.95** | **Direction D wins on visual hierarchy, wider operational canvas, responsive continuity, and WCAG-safe craft.** |
 
 ---
 
-## 4. Selected Direction & Art Direction North Star
+## 4. Selected Direction & Art Direction Specification
 
-### 4.1 Decision: **Direction D — "Obsidian Gradient Bento"**
+### 4.1 Decision: **Direction D — Dark Obsidian Bento**
 
-Following the user's v2 redesign review of v1 ("Slate Patchbay") and independent validation against **`ui-ux-pro-max`** (`Bento Box Grid`, `Dark Mode`, `Trend Over Time`, `Part-to-Whole`, and WCAG `ux` checklists), **Direction D ("Obsidian Gradient Bento")** is selected as the cohesive visual world for the `waygate` Admin Console.
+**Direction D (Dark Obsidian Bento)** is the visual system for the `waygate` Admin Console.
 
 #### Why Direction D Wins
-1. **Wider Telemetry Canvas + Modern Bento Hierarchy:** Replacing the permanent `220px` left sidebar with a floating `64px` icon rail capsule (as the sole primary section navigation) + streamlined `60px` `TopPillNavBar` (with zero redundant domain pills) unlocks `~156px` of extra horizontal width at `1440px` for `1..16`-hop `TransitPatchbay` topologies and side-by-side `CodeDiffWorkbench` diffs, while asymmetric bento cards (`16px`/`20px` radii) organize KPIs, dual-series area charts, fleet rings, and pill-row lists with immediate visual hierarchy.
-2. **Purposeful, Mathematically Verified Gradients:** Gradients are never applied blindly. Every surface, CTA pill, border rim, and chart wash has been mathematically checked in Python for WCAG 2.1 AA (`>= 4.5:1` normal text, `>= 3.0:1` UI borders/graphics) across all gradient stops—while dense tables, monospace identifiers, and JSON/HAProxy diffs stay strictly on flat `#0D0D14`/`#111118` surfaces.
-3. **Zero-Bloat `go:embed` Craft (`ui-ux-pro-max` Validated):** **`Space Grotesk`** (logo wordmark, display headings & KPI numerals) + **`Quicksand`** (base UI text) + **`JetBrains Mono`** (`tabular-nums`, slashed zero) self-hosted local `.woff2` + pure CSS Grid bento + inline SVG `MetricAreaChart` / `SegmentedQuotaBar` / `RingGauge` preserves a minimal embedded footprint inside `waygated` with zero runtime CDN requests.
+1. **Wider Telemetry Canvas + Clear Bento Hierarchy:** A floating `64px` icon rail capsule (sole primary section navigation) + `60px` `TopPillNavBar` unlocks `~156px` of extra horizontal width at `1440px` for `1..16`-hop `TransitPatchbay` topologies and side-by-side `CodeDiffWorkbench` diffs, while asymmetric bento cards (`16px`/`20px` radii) organize KPIs, area charts, fleet rings, and operational feeds.
+2. **Scoped, Contrast-Checked Gradients:** Every surface, CTA pill, border rim, and chart wash meets WCAG 2.1 AA (`>= 4.5:1` normal text, `>= 3.0:1` UI borders/graphics) across all gradient stops, while dense tables, monospace identifiers, and JSON/HAProxy diffs stay strictly on flat `#0D0D14`/`#111118` surfaces.
+3. **Zero-Bloat `go:embed` Footprint:** **`Space Grotesk`** (wordmark, `H1`/`H2` headings, KPI numerals) + **`Quicksand`** (body copy, subtitles, controls) + **`JetBrains Mono`** (`tabular-nums`, slashed zero) self-hosted as local `.woff2` assets with pure CSS Grid bento and inline SVG charts preserves a minimal embedded binary with zero runtime CDN requests.
 
-#### What Is Intentionally Rejected or Bounded from Runners-Up
-- **From Direction A (v1 Slate Patchbay) — Evolved:** Replaces cool `#0B0F15` slate and fixed `220px` sidebar + sharp `4px/8px` corners with deeper `#07070A` obsidian, `#111118`–`#171721` bento panels (`16px`/`20px` + `9999px` pills), `#7B61FF`/`#4FD1C5`/`#D67BE8` accents, and the floating `64px` rail + streamlined top bar, while **retaining** 100% of Direction A's triple-encoded semantic status discipline, `15s` SSE truthfulness, and `CodeDiffWorkbench` clarity.
-- **From Direction C (Graphite Workbench) — Rejected:** Resizable 3-pane split windows and persistent bottom terminal tray (responsive friction on `1024px`/`390px`). *Bounded adoption:* Active `ip_rotation` state surfaces globally via `ActiveRotationChip` in the `60px` top bar.
-- **From Direction B (Swiss Schematic) — Rejected:** Light-first paper-white surfaces (glare during off-hours outage response). *Bounded adoption:* Precision orthogonal 90° bus-line topology grammar inside `TransitPatchbay`.
+#### Bounded Decisions from Other Directions
+- **From Direction A (Slate Patchbay):** Retains triple-encoded semantic status discipline, truthful `15s` SSE cadence, and flat `CodeDiffWorkbench` readability while moving to `#07070A`/`#111118` obsidian bento surfaces and the `64px` floating rail.
+- **From Direction C (Graphite Workbench):** Rejects resizable 3-pane splits and persistent bottom trays; adopts `ActiveRotationChip` in the `60px` top bar for active `ip_rotation` visibility.
+- **From Direction B (Swiss Schematic):** Rejects light-first daylight sheets for the default ops console; adopts clean bus-line topology grammar inside `TransitPatchbay`.
 
 ---
 
-### 4.2 Art Direction North Star Specification
+### 4.2 Visual Tokens & Typography Specification
 
-#### A. Palette & Gradient Tokens (Mathematically Verified WCAG 2.1 Contrast)
-All colors use `color-scheme: dark`. Every stop of every gradient over which text or interactive UI sits has been verified against WCAG 2.1 AA (`>= 4.5:1` text, `>= 3.0:1` UI boundaries/chart strokes):
+#### A. Palette & Gradient Tokens (WCAG 2.1 AA Contrast)
+All colors use `color-scheme: dark` and are exposed to Tailwind v4 via `@theme` in `web-v2/src/styles/global.css`. Every stop of every gradient over which text or interactive UI sits meets WCAG 2.1 AA (`>= 4.5:1` text, `>= 3.0:1` UI boundaries/chart strokes):
 
-| Token Role | CSS / Token Value | Usage | Verified Contrast (Exact Math) |
+| Token Role | CSS / Token Value | Usage | Contrast Ratio |
 |---|---|---|---|
 | `--bg-canvas` | `#07070A` | App viewport base canvas | Base luminance plane |
 | `--bg-canvas-glow` | `radial-gradient(ellipse 60% 45% at 15% 0%, rgba(123,97,255,0.10), transparent 70%), radial-gradient(ellipse 45% 40% at 88% 8%, rgba(79,209,197,0.05), transparent 65%)` | Subtle ambient atmospheric viewport wash | Worst-case blended stop `#131022`: `#F8FAFC` `17.84:1`, `#A0A4B8` `7.55:1`, `#8B8FA3` `5.65:1` |
@@ -252,25 +252,23 @@ All colors use `color-scheme: dark`. Every stop of every gradient over which tex
 | `--bg-surface` | `#111118` | Primary bento cards, `DataTable` body | `+3%` obsidian step |
 | `--bg-elevated` | `#171721` | Table headers, hover/pill rows, drawers, modals, tooltip pills | `+5%` obsidian step |
 | `--bg-input` | `#0D0D14` | Form inputs, `CodeDiffWorkbench` flat monospace editor wells, flat `TransitPatchbay` outer bay (`#0D0D14` / `#13131D` calm capsules) | Recessed calm well (zero gradient clutter) |
-| `--bg-hero-gradient` | `linear-gradient(135deg, rgba(123,97,255,0.18) 0%, rgba(17,17,24,0.96) 55%, rgba(79,209,197,0.10) 100%)` over `#111118` | Signature `SubscriptionDeliveryCard` (`S10`) & Incident Hero Card (`S03`) | Stops `#241F42` / `#172429`: `#F8FAFC` `14.87:1–15.20:1`, `#A0A4B8` `6.30:1–6.43:1`, `#8B8FA3` `4.86:1–4.96:1` |
-| `--bg-kpi-active-gradient` | `linear-gradient(135deg, #4730B8 0%, #5B40DF 100%)` | Active `IN CHART` KPI card on `S03` (*Monty*-inspired chart-linked highlight) | `#FFFFFF` `6.47:1–8.81:1`, `#F8FAFC` `6.19:1–8.42:1`, `#EDE9FE` breakdown rows `5.45:1–7.42:1` |
-| `--bg-badge-inchart` | `#18123A` (with `1px solid rgba(255,255,255,0.22)`) | `IN CHART` pill badge inside the active gradient KPI card | `#FFFFFF` `17.70:1`, `#E9D5FF` `13.00:1` |
-| `--bg-pill-active-gradient` | `linear-gradient(135deg, #1E1938 0%, #27204A 100%)` | Active sub-context / tab pill (`Nodes`, `Events`, `1h`) | `#F8FAFC` `14.35:1–16.89:1`, `#9D86FF` `5.21:1–6.13:1` |
+| `--bg-hero-gradient` | `linear-gradient(135deg, rgba(123,97,255,0.18) 0%, rgba(17,17,24,0.96) 55%, rgba(79,209,197,0.10) 100%)` over `#111118` | Signature `SubscriptionDeliveryCard` (`S10`) | Stops `#241F42` / `#172429`: `#F8FAFC` `14.87:1–15.20:1`, `#A0A4B8` `6.30:1–6.43:1`, `#8B8FA3` `4.86:1–4.96:1` |
+| `--bg-pill-active-gradient` | `linear-gradient(135deg, #1E1938 0%, #27204A 100%)` | Active sub-context / tab / range pill (`Nodes`, `Events`, `1h`) | `#F8FAFC` `14.35:1–16.89:1`, `#9D86FF` `5.21:1–6.13:1` |
 | `--text-primary` | `#F8FAFC` | Headings, KPI integer numerals, active identifiers | `17.97:1` on surface / `17.00:1` on elevated |
 | `--text-secondary` | `#A0A4B8` | Column headers, secondary metadata, descriptions, timestamps | `7.61:1` on surface / `7.20:1` on elevated |
-| `--text-muted` | `#8B8FA3` | KPI decimal/unit suffixes, line numbers, disabled hints | `5.87:1` on surface / `5.55:1` on elevated / `4.86:1` on hero wash |
+| `--text-muted` | `#8B8FA3` | KPI decimal/unit suffixes, line numbers, placeholders, disabled hints | `5.87:1` on surface / `5.55:1` on elevated / `4.86:1` on hero wash |
 | `--border-hairline` | `rgba(255, 255, 255, 0.08)` | Structural `1px` bento card & pill-row dividers (`~#23232C`) | Subtle low-glare bento framing |
-| `--border-hero-gradient` | `linear-gradient(135deg, rgba(255,255,255,0.12) 0%, rgba(139,110,255,0.34) 100%)` | `1px` rim on hero bento cards (`S03`, `S10`) | Highlights key delivery & spotlight anchors |
+| `--border-hero-gradient` | `linear-gradient(135deg, rgba(255,255,255,0.12) 0%, rgba(139,110,255,0.34) 100%)` | `1px` rim on hero bento cards (`S10`) | Highlights delivery card anchor |
 | `--border-control` | `#626780` | Interactive input/select/checkbox/secondary button borders | `3.38:1` on surface / `3.19:1` on elevated / `3.48:1` on input (`>=3:1` WCAG 1.4.11) |
 | `--accent-primary` | `#7B61FF` | Brand electric violet base (glows, brand mark, graphical fills) | `4.47:1` on surface (`>=3:1` non-text graphics) |
-| `--accent-series-violet` | `#8B6EFF` | Primary `MetricAreaChart` stroke, active data node, ring slice, `ProportionalBar` primary fill | `5.17:1` on surface / `4.89:1` on elevated |
-| `--hatch-pattern-violet` / `--hatch-pattern-teal` | `45°` `1px` SVG pattern (`rgba(157,134,255,0.28)` / `rgba(79,209,197,0.24)` on `6px` repeat) | CVD-safe diagonal hatch on active/divergent `MetricAreaChart` band & IP diff highlight | Provides non-color pattern differentiation (WCAG 1.4.1) |
-| `--accent-signal` | `#9D86FF` | `:focus-visible` `2px` ring, active chain bus, text links on dark | `6.52:1` on surface / `6.17:1` on elevated / `6.98:1` canvas |
-| `--accent-cta-gradient` | `linear-gradient(135deg, #5B40DF 0%, #6D4FF2 100%)` | Primary pill CTA & active rail icon pill (`#FFFFFF` label) | `#FFFFFF`: `6.47:1` at `#5B40DF` → `5.18:1` at `#6D4FF2` (100% WCAG AA!) |
+| `--accent-series-violet` | `#8B6EFF` | Primary `TelemetryChart` stroke, active data node, ring slice, `ProportionalBar` primary fill | `5.17:1` on surface / `4.89:1` on elevated |
+| `--hatch-pattern-violet` / `--hatch-pattern-teal` | `45°` `1px` SVG pattern (`rgba(157,134,255,0.28)` / `rgba(79,209,197,0.24)` on `6px` repeat) | CVD-safe diagonal hatch on active chart range / IP diff highlight | Non-color pattern differentiation (WCAG 1.4.1) |
+| `--focus-ring` / `--accent-signal` | `#9D86FF` | `:focus-visible` `2px` ring across all controls/menus, active chain bus, text links on dark | `6.52:1` on surface / `6.17:1` on elevated / `6.98:1` canvas |
+| `--accent-cta-gradient` | `linear-gradient(135deg, #5B40DF 0%, #6D4FF2 100%)` | Primary pill CTA & active rail icon pill (`#FFFFFF` label) | `#FFFFFF`: `6.47:1` at `#5B40DF` → `5.18:1` at `#6D4FF2` |
 | `--accent-cta-gradient-hover` | `linear-gradient(135deg, #6448EC 0%, #7355F5 100%)` | Primary pill CTA hover (`#FFFFFF` label) | `#FFFFFF`: `5.71:1` at `#6448EC` → `4.83:1` at `#7355F5` |
 | `--accent-series-teal` | `#4FD1C5` | Secondary chart series (`TX`/RAM), `RingGauge` segment, `xray` transit pill | `10.08:1` on surface / `10.79:1` `#07070A` ink |
 | `--accent-series-orchid` | `#D67BE8` | Tertiary `RingGauge` segment, `gateway` hop distinction | `7.03:1` on surface / `6.65:1` on elevated |
-| `--status-ok` | `#34D399` | Healthy node / `In Sync` / `active` / positive KPI pill delta (tint `#102C26`) | `9.78:1` on surface / `7.75:1` on badge tint |
+| `--status-ok` | `#34D399` | Healthy node / `In Sync` / `active` (tint `#102C26`) | `9.78:1` on surface / `7.75:1` on badge tint |
 | `--status-warn` | `#FBBF24` | `Drifted` / expiring cert / `limited` / warning alert (tint `#2D2514`) | `11.26:1` on surface / `9.07:1` on badge tint |
 | `--status-crit` | `#F87171` | `Unreachable` / `Apply Error` / `Critical` / `failed` (tint `#311B22`) | `6.80:1` on surface / `5.79:1` on badge tint |
 | `--status-info` | `#60A5FA` | In-progress rotation (`gated`/`cutting_over`/`verifying`), info alert (tint `#18263D`) | `7.39:1` on surface / `5.97:1` on badge tint |
@@ -280,46 +278,42 @@ All colors use `color-scheme: dark`. Every stop of every gradient over which tex
 | `--syntax-number` | `#FCD34D` | `CodeDiffWorkbench` numeric ports, booleans & thresholds on flat `#0D0D14` | `13.43:1` on `#0D0D14` (`11.07:1` add / `11.62:1` del) |
 | `--syntax-punct` | `#94A3B8` | `CodeDiffWorkbench` braces, colons, commas & comments on flat `#0D0D14` | `7.55:1` on `#0D0D14` (`6.22:1` add / `6.54:1` del) |
 
-> **Critical Contrast Guardrail (`ui-ux-pro-max` + Python Verified):** Raw white `#FFFFFF` text on un-darkened `#7B61FF` (`4.20:1`) or `#8B6EFF` (`3.64:1`) fails WCAG 2.1 AA normal text (`4.5:1`). Therefore, solid primary pill CTAs with `#FFFFFF` labels strictly use `--accent-cta-gradient` (`#5B40DF → #6D4FF2`, **`5.18:1–6.47:1`**), while bright `#8B6EFF` / `#9D86FF` / `#4FD1C5` are reserved for SVG strokes, focus rings, glowing nodes, dark-on-light `#07070A` highlight badges (`5.53:1–10.79:1`), and translucent area washes.
+> **Contrast Guardrail:** White `#FFFFFF` text on un-darkened `#7B61FF` (`4.20:1`) or `#8B6EFF` (`3.64:1`) fails WCAG 2.1 AA normal text (`4.5:1`). Solid primary pill CTAs with `#FFFFFF` labels therefore use `--accent-cta-gradient` (`#5B40DF → #6D4FF2`, `5.18:1–6.47:1`), while `#8B6EFF` / `#9D86FF` / `#4FD1C5` are reserved for SVG strokes, focus rings, active points, `#07070A` dark-ink badges (`5.53:1–10.79:1`), and translucent area washes.
 
-#### B. Typography Stack & Expressive Bento Telemetry Scale
-- **Display & Brand Wordmark (`--font-display`):** `'Space Grotesk', 'Quicksand', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif` (OFL `Space Grotesk`, weights `600` & `700`, bundled locally as `.woff2` inside `go:embed`). Used exclusively for the `waygate` logo wordmark, screen headings (`H1`/`H2`), expressive display/KPI numerals, and major section titles.
-- **Base UI Sans (`--font-sans`):** `'Quicksand', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif` (Fontshare / Google Fonts OFL, weights `400`, `500`, `600`, `700`, bundled locally as `.woff2` inside `go:embed`). Used across all body copy, navigation labels, pill buttons, tabs, form labels, tables, and helper descriptions.
-- **Technical Monospace (`--font-mono`):** `'JetBrains Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace` (OFL, weights `400`, `500`, bundled locally as `.woff2`) with `font-variant-numeric: tabular-nums` and OpenType `zero` (slashed zero) enabled globally for `.mono` / `.num` (IPv4/IPv6/wg0 addresses, ports, UUIDs, SHA-256 hashes, RTTs, and Xray/HAProxy configs).
-- **Expressive Split-Weight KPI Numerals (Finity Signature):** Hero KPIs render integer quantities in `28px`/`32px` `Space Grotesk` `700` (`#F8FAFC`) paired inline with muted decimal/unit suffixes (`Quicksand` `#8B8FA3`, `18px` `500`, e.g., `24``.8 Mbps` or `42.8` `GiB`) and an emerald pill delta badge (`+100%` on `#102C26`).
-- **Fixed `Operate` Scale (`11px` Strict Floor):**
-  - `KPI / 32`: `2rem` (`32px`, `Space Grotesk`, `-0.03em`) — Hero telemetry KPI integers (`S03`, `S10`)
-  - `Display / 24`: `1.5rem` (`24px`, `Space Grotesk`, `-0.02em`) — Screen `H1` titles & brand wordmark lockups
-  - `Heading / 16`: `1.0rem` (`16px`, `Space Grotesk` `600` for major section/`H2` titles; `Quicksand` `600` for compact card/drawer sub-headers, `-0.01em`)
-  - `Body / 14`: `0.875rem` (`14px`, `Quicksand` `400/500`, `1.5`) — Form labels, nav flyouts, prose (`65ch–72ch` max)
+#### B. Typography Stack & Scale
+- **Display & Headings (`--font-display`):** `'Space Grotesk', 'Quicksand', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif` (OFL, weights `600` & `700`, self-hosted `.woff2`). Used consistently for the `waygate` logo wordmark, `H1` screen titles, **`H2` section headings**, and KPI display integers.
+- **Base UI Sans (`--font-sans`):** `'Quicksand', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif` (OFL, weights `400`, `500`, `600`, `700`, self-hosted `.woff2`). Used across body copy, **page/section descriptive subtitles** (never `--font-mono`), navigation labels, buttons, tabs, form labels, tables, and helper text.
+- **Technical Monospace (`--font-mono`):** `'JetBrains Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace` (OFL, weights `400`, `500`, self-hosted `.woff2`) with `font-variant-numeric: tabular-nums` and OpenType `zero` (slashed zero) strictly for IPv4/IPv6/wg0 addresses, ports, UUIDs, SHA-256 hashes, RTTs, byte counters, and Xray/HAProxy configs.
+- **Split-Weight KPI Numerals:** Hero KPIs render integer quantities in `28px`/`32px` `Space Grotesk` `700` (`#F8FAFC`) paired inline with muted decimal/unit suffixes (`Quicksand` `#8B8FA3`, `18px` `500`).
+- **Fixed `Operate` Scale (`11px` Floor):**
+  - `KPI / 32`: `2rem` (`32px`, `Space Grotesk` `700`, `-0.03em`) — Hero telemetry KPI integers (`S03`, `S10`)
+  - `Display / 24`: `1.5rem` (`24px`, `Space Grotesk` `700`, `-0.02em`) — Screen `H1` titles & brand wordmark lockups
+  - `Heading / 16`: `1.0rem` (`16px`, `Space Grotesk` `600`, `-0.01em`) — `H2` section and card headings (consistent across all pages; do not mix `Quicksand` on `H2`)
+  - `Body / 14`: `0.875rem` (`14px`, `Quicksand` `400/500`, `1.5`) — Form labels, page subtitles, nav flyouts, prose (`65ch–72ch` max)
   - `Table / 13` & `Mono / 13`: `0.8125rem` (`13px`, `Quicksand` `400/500` / `JetBrains Mono`, `1.45`) — Table cells, monospace IPs/UUIDs/diffs
   - `Meta / 12` & `Mono / 12`: `0.75rem` (`12px`, `Quicksand` `500` / `JetBrains Mono`, `1.35`) — Pill badges, timestamps, helper text, hop ports
   - `Header / 11`: `0.6875rem` (`11px`, `Quicksand` `600`, `+0.04em`) — Table column headers, rail group micro-labels (`11px` strict floor).
 
 #### C. Spacing, Radii, Elevation & Responsive Shell (`4px` Grid)
-- **Base Unit:** `4px` (`4, 8, 12, 16, 20, 24, 32` spacing tokens — 100% `4px`-grid compliant).
-- **Radii Hierarchy (Finity Bento Geometry):**
-  - `8px` (`--radius-sm`): Compact tags, small square/code chips (`Button/sm` uses `9999px` pill or `8px` icon button).
-  - `12px` (`--radius-md`): Inner input/editor wells (`#0D0D14`), `TransitPatchbay` hop capsules, pill-list inner rows (`Live Fleet`, `Recent Alert Transitions`).
-  - `16px` (`--radius-lg`): Standard bento cards, `DataTable` containers, `SlideOverInspector`, `ConfirmDialog`, `ToastNotification`.
-  - `20px` (`--radius-xl`): Hero bento cards (`SubscriptionDeliveryCard`, `MetricAreaChart` hero) and the `64px` floating left icon rail capsule.
-  - `9999px` (`--radius-pill`): Pill buttons, top-bar domain switcher tabs, `StatusBadge` pills, circular quick-action buttons, segmented progress bars, chart value tooltip pills.
+- **Base Unit:** `4px` (`4, 8, 12, 16, 20, 24, 32` spacing tokens).
+- **Strict Radii Scale (`0 / 8 / 12 / 16 / 20 / 9999px` only — no `6px` or `10px` off-scale radii):**
+  - `8px` (`--radius-sm`): Compact tags, square/code chips, icon buttons.
+  - `12px` (`--radius-md`): Inner input/editor wells (`#0D0D14`), `TransitPatchbay` hop capsules, pill-list inner rows (`Live Fleet`, `Recent Alert Transitions`, `Recent Audit Activity`).
+  - `16px` (`--radius-lg`): Standard bento cards, `DataTable` containers, `Drawer` (`SlideOverInspector`), `Dialog`, `ToastNotification`.
+  - `20px` (`--radius-xl`): Hero bento cards (`SubscriptionDeliveryCard`, `TelemetryChart` hero) and the `64px` floating left icon rail capsule.
+  - `9999px` (`--radius-pill`): Pill buttons, tab/segmented pills, `StatusBadge` pills, circular quick-action buttons, segmented progress bars, chart tooltip pills.
 - **Shell Geometry (`>= 1280px` Desktop):**
-  - **Floating Left Icon Rail (`64px` wide — Sole Primary Section Nav):** `12px` inset from left/top/bottom (`20px` radius, `#0E0E15`, `1px solid rgba(255,255,255,0.08)`), expandable to `220px` overlay flyout on toggle/hover.
-  - **Streamlined `TopPillNavBar` (`60px` height):** Compact `waygate` mark + active section/context pill (`Overview · Cluster Overview`) + `Search ⌘K` trigger pill + `ActiveRotationChip` + `SSEHealthPill` + `Notifications` Bell circle (`2` badge opening `Notifications Center`) + `Admin` profile pill (zero duplicate domain-nav pills).
+  - **Floating Left Icon Rail (`64px` wide):** `12px` inset from left/top/bottom (`20px` radius, `#0E0E15`, `1px solid rgba(255,255,255,0.08)`), expandable to `220px` overlay flyout.
+  - **Top Header Bar (`TopPillNavBar`, `60px` height):** Compact `waygate` mark + active section/context pill + `Search ⌘K` + `ActiveRotationChip` + `LiveStatusPill` (`Live / Pause`) + `LangSwitcher` (`EN | RU`) + `Notifications` Bell (dynamic count badge when `> 0`) + `Admin` profile pill.
   - **Asymmetric 12-Col Bento Grid:** `16px`–`20px` gutters, `24px` outer workspace padding (`max-width: 1600px`).
-- **Elevation & Browser Surfaces:** Resting bento cards use surface contrast + `1px` hairline/gradient rims (`--shadow-none`); floating overlays (`SlideOverInspector`, `ConfirmDialog`, chart tooltip pill) use `0 16px 40px rgba(0, 0, 0, 0.68)` + `1px solid rgba(255,255,255,0.14)`. Custom dark scrollbars (`#23232C` thumb on `#07070A`), violet selection (`rgba(123, 97, 255, 0.28)`), `#9D86FF` caret and `2px solid #9D86FF` (`2px` offset) `:focus-visible` rings.
+- **Elevation & Focus:** Resting bento cards use surface contrast + `1px` hairline/gradient rims (`--shadow-none`); floating overlays (`Drawer`, `Dialog`, chart tooltip pill) use `0 16px 40px rgba(0, 0, 0, 0.68)` + `1px solid rgba(255,255,255,0.14)`. All interactive controls — including dropdown and radix menu items — display a visible `2px solid #9D86FF` (`2px` offset) `:focus-visible` ring.
 
 #### D. Minimalist `waygate` Brand Logo Spec, Semantic Status & Iconography Grammar
 - **Brand Logo Spec (`W-Ribbon` Monogram Mark + `Space Grotesk` Wordmark):**
-  - **Geometric Mark Concept (`W-Ribbon`):** A 4-facet interlocking geometric `W` ribbon (`W-Ribbon` monogram: four clean angled facets forming a continuous multi-hop route in negative and positive space with `#5B40DF → #7B61FF` and `#4FD1C5 → #7B61FF` gradient depth), conveying deterministic routing without literal arch metaphors.
-  - **Size & Color Verification Matrix:** Verified crisp on-grid at **`20px`**, **`32px`**, **`64px`**, and **`128px`** in both **Monochrome (`#F4F4F8`)** and **Direction D Gradient (`#7B61FF → #4FD1C5`)**.
-  - **Lockups & Clearspace:**
-    - *Horizontal Lockup:* Brand Mark + `waygate` set in **`Space Grotesk`** (`TopPillNavBar`, `S01` Sign In, `S02` Two-Factor Challenge).
-    - *Stacked Lockup:* Centered Brand Mark (`48px`/`64px` gradient) above `waygate` in **`Space Grotesk`** (`S00 · App Boot & Session Loading`, Brand Spec sheet).
-    - *Favicon / Rail Compact Mark:* `20×20` / `32×32` mark inside `#0E0E15` or transparent squircle.
-    - *Clearspace:* Minimum `0.5×` mark width on all four sides; minimum `20px` rendered size for mark-only, `24px` mark height for wordmark lockups.
-- **Icon System:** Unified `1.5px` stroke geometric SVG icons (`16×16` inline/badge, `20×20` floating rail/top-bar), never emojis. (`Icon/CoreXray` renders the official solid Project X `C4` pinwheel; `Icon/CoreHaproxy` renders a strictly centered `1→2` fork without `L4`.)
+  - **Geometric Mark Concept (`W-Ribbon`):** A 4-facet interlocking geometric `W` ribbon (`#5B40DF → #7B61FF` and `#4FD1C5 → #7B61FF`), conveying deterministic routing without literal arch metaphors.
+  - **Size & Color Matrix:** Crisp on-grid at `20px`, `32px`, `64px`, and `128px` in Monochrome (`#F4F4F8`) and Direction D Gradient (`#7B61FF → #4FD1C5`).
+  - **Lockups & Clearspace:** Horizontal lockup (`TopPillNavBar`, `S01`, `S02`), stacked lockup (`S00`), compact favicon (`20×20` / `32×32`), minimum `0.5×` clearspace on all four sides.
+- **Icon System:** Unified `1.5px` stroke geometric SVG icons (`16×16` inline/badge, `20×20` rail/top-bar), never emojis (`Icon/CoreXray` renders the Project X pinwheel; `Icon/CoreHaproxy` renders a centered `1→2` fork).
 - **Mandatory Triple Encoding (Color + SVG Glyph + Text Label):**
 
 | Domain Entity | States (Backend Enum) | Visual Encoding |
@@ -331,77 +325,46 @@ All colors use `color-scheme: dark`. Every stop of every gradient over which tex
 | **IP Rotation FSM** | `planned` → `gated` → `cutting_over` → `verifying` → `completed` / `rolling_back` / `rolled_back` / `failed` | Muted circle (`planned`) → Blue lock (`gated`) → Lavender spinner/arc (`cutting_over`/`verifying`/`rolling_back`) → Emerald check (`completed`) · Amber undo (`rolled_back`) · Crimson x (`failed`) |
 
 #### E. Theme Policy & Live-SSE Posture
-- **Admin Console (`:8090`):** Committed **Dark-First Obsidian Gradient Bento** (`color-scheme: dark`).
-- **Public Subscription Page (`:8091`):** Independent scope configured via `SubscriptionPageSettingsDTO.default_theme` (`system` | `dark` | `light`) and `custom_template_html`.
-- **SSE Truthfulness (`GET /api/v1/events/stream`):** `15s` `metric_tick` updates `tabular-nums` cells and `MetricAreaChart` smoothly in place; `node_status` / `alert_transition` triggers a `600ms` hairline violet/emerald row wash (disabled under `prefers-reduced-motion: reduce`).
+- **Admin Console (`:8090`):** Dark-first Direction D (`color-scheme: dark`).
+- **Public Subscription Page (`:8091`, `P01`):** Server-rendered by `waygated` (`internal/sub/html.go`), configured via `SubscriptionPageSettingsDTO.default_theme` (`system` | `dark` | `light`) and `custom_template_html` (outside `web-v2/` SPA routes).
+- **SSE Truthfulness (`GET /api/v1/events/stream`):** `15s` `metric_tick` updates `tabular-nums` cells and `TelemetryChart` in place; operators can pause/resume live updates via `LiveStatusPill`; `X-Waygate-Sync-Warning` triggers a persistent sync-divergence warning toast (`useSyncWarningToast`).
 
-#### F. Signature Visualizations (Finity, Monty & Modern CRM Domain Patterns)
-1. **Chart-Linked KPI Strip + Smooth Tabbed Telemetry (`KPICard`, `MetricAreaChart`, `SegmentedQuotaBar`, `ProportionalBar`, `RingGauge`):**
-   - `KPICard` (`IN CHART` Active Variant): On `S03`, the KPI card corresponding to the metric plotted in `MetricAreaChart` elevates with `--bg-kpi-active-gradient` (`#4730B8 → #5B40DF`), an `IN CHART` pill (`#18123A`), split-weight numeral, semantic delta pill (`#102C26`/`#311B22`), 2–3 row historical breakdown, and top-right `↗` `BentoDrillButton`.
-   - `MetricAreaChart`: Pill-tab metric switcher (`CPU % | Net Throughput | Active Users | RAM`), smooth cubic-bezier SVG paths (`#8B6EFF` solid with `32% → 0%` gradient fill; `#4FD1C5` dashed `4 3` with `26% → 0%` fill), subtle `45°` diagonal SVG hatch on the active/divergent comparison band (non-color CVD pattern cue), crisp horizontal dashed baseline markers, glowing active point (`#9D86FF`), and floating comparison tooltip (`#171721` + `1px` violet rim + current vs. baseline delta badge).
-   - `SegmentedQuotaBar` & `ProportionalBar`: Multi-segment horizontal pill meter (`10` discrete pill cells) for quotas, paired with labeled `ProportionalBar` distribution strips (`Xray 75%` / `HAProxy 25%`) and recessed `#0D0D14` `InsetMiniTile`s inside bento cards.
-   - `RingGauge`: Clean SVG donut/ring indicator (`<= 5` segments in `#8B6EFF`, `#4FD1C5`, `#D67BE8`, `#34D399`, `#A0A4B8` with centered split-weight numeral + accessible legend & table fallback) for Fleet Core Split (`S03`) and Quota Overview (`S10`).
+#### F. Core Data Visualizations
+1. **Unified `TelemetryChart`, `KPICard`, `SegmentedQuotaBar`, `ProportionalBar`, `RingGauge`:**
+   - **`KPICard`:** Displays cluster-level totals on `S03` (`Active Nodes` with honest `Needs Attention`, `Cluster Throughput`, `Active Users`, `Active Subscriptions`) with split-weight numerals and top-right `↗` `BentoDrillButton`. Global cluster KPI cards are **decoupled** from the single-node telemetry chart (clicking a cluster KPI never secretly switches a single node's CPU/RAM series).
+   - **`TelemetryChart`:** Single shared chart component across `S03` and `S05` with an explicit node selector (on `S03`), metric tabs (`CPU % | Net Throughput | Active Users | RAM` on `S03`; dedicated single-metric or separate-axis cards on `S05`), **top-right range switcher (`1h | 6h | 24h | 7d`)** consistently positioned across every chart card, smooth SVG area paths (`#8B6EFF` / `#4FD1C5`), an honest **`Window Avg`** horizontal dashed reference line computed strictly over the returned window points (never a fabricated `"24h Baseline"`), non-colliding X-axis timestamps (`HH:mm` for `1h`/`6h`, `MM-DD HH:mm` for `24h`/`7d`), and a floating `#171721` tooltip comparing point value vs. `Window Avg`.
+   - **`SegmentedQuotaBar` & `ProportionalBar`:** `10`-cell horizontal pill meter for finite quotas (explicit `"Unlimited"` pill when `traffic_limit_bytes === 0` — never an empty bar), paired with `ProportionalBar` ratio strips and recessed `#0D0D14` `InsetMiniTile`s.
+   - **`RingGauge`:** SVG donut (`<= 5` segments) with centered split-weight numeral + accessible legend. On `S03`, counts **managed nodes only** (`Xray + HAProxy`, excluding Gateways).
 2. **Deterministic Transit Patchbay (Multi-Hop Chain Topology):**
-   - Renders `1..16` ordered hops (`184px × 72px`, `12px` radius) inside a **flat calm engineering surface** (`#0D0D14` outer bay / `#13131D` hop capsules with **uniform `1px` structural borders** `#FFFFFF14` / `#FFFFFF24` across ALL capsules — **zero gradient background fills** and **no lone colored perimeter outline** around one node).
-   - **Header Legend & Explicit Top-Header Role Tags:** Patchbay header shows a concise 1-line legend (`Entry Relay → Client Termination (Traffic Accounting) → Egress`). Each hop capsule carries an unmistakable top-header role tag: `Entry Relay`, `Client Termination · Billing` (paired with a small `#4FD1C5` dot/top accent strip on `TerminatingHopIdx`), or `Egress`.
-   - **Continuous Directional Arrows & Smooth Cubic Bezier Curves Behind Ping Pills:** Continuous `1.5px` SVG bus lines pass **behind** opaque ping pills (`wg0 · 4 ms ✓`, `auto · 19 ms ✓`, `Skipped`, `Timeout ✗`) and terminate in explicit directional arrowheads (`▸` / `▾`) entering every next hop and the final egress terminator — horizontal on Desktop, **smooth curved cubic Bezier connectors** (replacing sharp 90° orthogonal elbows) across row-1 → row-2 lane transitions in `WrappingPatchbay` (`2-Lane Tablet Wrap` & multi-row desktop), and top-to-bottom vertical arrows on Mobile.
-   - **Animated Hop Reorder & Live Transit Motion (`S06`):** Reordering hops uses an elevated drag-reorder ghost card (`#171721`, `1px solid #9D86FF`, `--motion-drag-lift: 150ms cubic-bezier(0.16, 1, 0.3, 1)`), a dashed `#9D86FF` destination drop-slot highlight, smooth cubic Bezier curve reflow (`--motion-bezier-reflow: 240ms cubic-bezier(0.22, 1, 0.36, 1)`), and animated transit pulse/packet keyframes (`--motion-transit-pulse: 1400ms linear infinite`, `220ms` hop stagger) along the Bezier connectors (instant static fallback under `prefers-reduced-motion: reduce`).
+   - Renders `1..16` ordered hops (`184px × 72px`, `12px` radius) inside a flat `#0D0D14` outer bay / `#13131D` hop capsules with uniform `1px` structural borders (`#FFFFFF14` / `#FFFFFF24`).
+   - Header shows a 1-line legend (`Entry Relay → Client Termination (Traffic Accounting) → Egress`). Each hop capsule carries an explicit top-header role tag: `Entry Relay`, `Client Termination · Billing` (paired with a small `#4FD1C5` dot/top accent strip on the first `xray` terminating hop), or `Egress`.
+   - Continuous `1.5px` SVG bus lines pass behind opaque ping pills (`wg0 · 4 ms ✓`, `auto · 19 ms ✓`, `Skipped`, `Timeout ✗`) with directional arrowheads (`▸` / `▾`), smooth cubic Bezier connectors across multi-row wraps (`WrappingPatchbay`), drag-and-drop hop assembly + keyboard `Move Up`/`Move Down` in `S06b`, and animated inline hop probe edge feedback (`ChainInlineProbe`, static under `prefers-reduced-motion`).
 3. **Subscription Delivery Hero Card (`S10` / `P01`) & 5-Step IP Rotation Track (`S12`):**
-   - `SubscriptionDeliveryCard` mirrors Finity's signature hero card using `--bg-hero-gradient` + `--border-hero-gradient`, split-weight traffic quota readout, white-backed `160×160` QR frame (`480px` right Subscription Delivery Drawer), and pill format switcher (`VLESS | sing-box | Clash | HTML | JSON` + `?format=xray`/`xray-json` note/links).
+   - `SubscriptionDeliveryCard` uses `--bg-hero-gradient` + `--border-hero-gradient`, split-weight quota readout, white-backed `160×160` QR frame inside the `480px` Subscription Delivery Drawer, and pill format switcher (`VLESS | sing-box | Clash | HTML | JSON` + `?format=xray`/`xray-json` direct links).
    - `RotationStepper` highlights the active stage in `#5B40DF → #6D4FF2` with `old → new` `JetBrains Mono` IP diff and persistent `Rollback Rotation` guard.
 
 ---
 
-### 4.3 FigCraft v5 Blueprint (`01 · Art Direction` through `05 · Responsive & States`)
+### 4.3 FigCraft Design File Structure (`01 · Art Direction` through `05 · Responsive & States`)
 
-In FigCraft (`--control 47911`), the v5 design system tokens, Brand Logo Spec, typography (`Space Grotesk` + `Quicksand` + `JetBrains Mono`), vector icons, components, and Phase C–F screens use the updated `Waygate / Tokens` collection across five structured pages:
-
-#### FigCraft Page & Token Setup (v5)
-- **Variable Collection (`Waygate / Tokens` — `VariableCollectionId:1`):** `Dark` mode bound variables covering all obsidian surfaces (`#07070A` → `#171721`, `#0D0D14`), accessible text (`#F8FAFC`, `#A0A4B8`, `#8B8FA3`), borders (`rgba(255,255,255,0.08)`, `#626780`), electric violet / mint-teal / soft-orchid accents (`#7B61FF`, `#8B6EFF`, `#9D86FF`, `#4730B8`, `#5B40DF`, `#6D4FF2`, `#18123A`, `#4FD1C5`, `#D67BE8`), semantic status & tints, diagonal hatch strokes, diff/syntax highlights, and motion tokens.
-- **Number Variables (100% `4px`-grid compliant):** `space/1` (`4`), `space/2` (`8`), `space/3` (`12`), `space/4` (`16`), `space/5` (`20`), `space/6` (`24`), `space/8` (`32`), `radius/sm` (`8`), `radius/md` (`12`), `radius/lg` (`16`), `radius/xl` (`20`), `radius/pill` (`9999`).
-- **Text Styles:** **`Space Grotesk`** (`KPI/32`, `Display/24`, `Heading/16 Display`) + **`Quicksand`** (`Heading/16`, `Body/14`, `Body/14 Medium`, `Table/13`, `Table/13 Medium`, `Meta/12`, `Header/11`) + **`JetBrains Mono`** (`Mono/13`, `Mono/12`, `Code/13`).
-- **Brand Logo & Icons (`vector.create`):** Minimalist `W-Ribbon` **Brand Logo Spec** (`20px`, `32px`, `64px`, `128px` in `#F4F4F8` monochrome & `#7B61FF → #4FD1C5` gradient + horizontal/stacked `Space Grotesk` lockups + favicon + clearspace) alongside `37+` reusable `16×16` and `20×20` vector icon components inside `00 · Icons` (including `Icon/Nav*`, `Icon/Status*`, `Icon/CoreXray` solid Project X `C4` pinwheel, `Icon/CoreHaproxy` centered `1→2` fork without `L4`, `Icon/Probe`, `Icon/Rollback`, `Icon/ArrowUpRight`).
-
-#### Delivered Artboards (`Page 01: 01 · Art Direction` through `Page 05: 05 · Responsive & States`)
-1. **`Page 01 · 01 · Art Direction`:**
-   - **`Phase C · Visual Direction Comparison (A / B / C / D)`:** Side-by-side visual specimens for Direction A (*Slate Patchbay*), Direction B (*Swiss Schematic*), Direction C (*Graphite Workbench*), and Direction D (*Obsidian Gradient Bento*) paired with the 4-way weighted evaluation matrix (`4.80` vs `4.40` vs `3.45` vs **`4.95`**).
-   - **`Phase C · Obsidian Gradient Bento Moodboard (Direction D)`:** Surface ladder (`#07070A` → `#171721`), 5 purposeful gradient swatches + `--bg-kpi-active-gradient` (`#4730B8 → #5B40DF`) & `IN CHART` pill (`#18123A`), `45°` SVG hatch swatches, **`Space Grotesk` + `Quicksand` + `JetBrains Mono`** (`192.0.2.10`, `2001:db8:10::1`, `fd00:db8::2`), `waygate` Brand Logo Spec, and signature component specimens (`KPICard` `IN CHART`, `MetricAreaChart` with diagonal hatch/baseline/comparison tooltip, `BentoDrillButton ↗`, `InsetMiniTile`, `ProportionalBar`, curved Bezier `TransitPatchbay`, `RotationStepper`).
-2. **`Page 02 · 02 · Foundations & Icons` & `Page 03 · 03 · Components`:**
-   - `02 · Foundations & Icons`: Bound variable matrix, gradient paint styles, `Space Grotesk` + `Quicksand` + `JetBrains Mono` type scale, Brand Logo Spec (`20/32/64/128px` monochrome + gradient + lockups + clearspace), `1440 → 1024 → 390` shells, and `37` reusable vector icon components in `00 · Icons`.
-   - `03 · Components`: `component.createSet` library covering `AppShell` (`FloatingIconRail` as sole primary section nav + streamlined `TopPillNavBar` with compact `waygate` mark, active context pill, `Search ⌘K`, `SSEHealthPill`, unclipped Bell `2`, `Admin` chip — zero `DomainTrack`), `NotificationsCenter` (desktop `380–420px` popover + mobile bottom sheet + empty state), strictly centered `Button` & `32×32` `Btn/Close` (`16×16` `Icon/Close` at `(8,8)`), `StatusBadge`, `IngressProtocolBadge` & `IngressConfigForm`, `DataTable` (`TwoLineEntityCell` + inline load meter + expandable User rows), `KPICard`, `BentoDrillButton`, `InsetMiniTile`, `ProportionalBar`, non-overlapping `SubHeaderStrip`, `MetricAreaChart`, `SegmentedQuotaBar`, `RingGauge`, `CodeDiffWorkbench`, `TransitPatchbay` / `WrappingPatchbay` (smooth curved cubic Bezier connectors + `ProbeRow` without latency bar), `RotationStepper`, and `SubscriptionDeliveryCard` (`480px` drawer).
-3. **`Page 04 · 04 · Core Screens (Desktop)` & `Page 05 · 05 · Responsive & States`:**
-   - **`S00 · App Boot & Session Loading` (`1440×900` + Mobile/Error variant):** Obsidian canvas with subtle violet/teal glow, centered `waygate` Brand Mark + `Space Grotesk` wordmark, thin gradient progress bar, boot status (`Connecting to control plane…` → `Verifying session…`), `GET /api/v1/health` → `GET /api/v1/auth/me` gate, plus `Control plane unreachable · Retry` error state.
-   - **`S01 · Sign In` (`1440×900`):** Focused obsidian auth card (`W-Ribbon` mark + `Space Grotesk` wordmark, zero `HealthFooter`).
-   - **`S03 · Cluster Overview` (`1440×900`):** Streamlined `TopPillNavBar` (no `DomainTrack`), `SubHeaderStrip`, 4-card KPI strip (`IN CHART`), tabbed `MetricAreaChart`, `Live Fleet`, `RingGauge`, `Notifications Center` Popover/Drawer showcase (`All | Firing | System`).
-   - **`S05 · Node Detail & Core Config Workbench` (`1440×1040`):** Clean non-overlapping `SubHeaderStrip` & `InfraSubContext` (`Nodes | Gateways | Providers`), `InsetMiniTile` status strip, `MetricAreaChart`, and calm flat `#0D0D14` `CodeDiffWorkbench` (`[REDACTED]`).
-   - **`S06 · Chains` (`1440×900`, Tablet `1024×768`, Mobile `390×844` + `Live Transit & Hop Reorder Motion`):** Inventory `DataTable`, flat `TransitPatchbay`, `ProbeRow` RTTs without latency progress bars, strictly centered `Btn/Probe Chain` (`"Probe Selected"`), smooth curved cubic Bezier connectors in `WrappingPatchbay`, and dedicated **`S06 · Chains — Live Transit & Hop Reorder Motion`** state (drag-reorder ghost card, destination drop-slot highlight, smooth Bezier curve reflow, animated pulse/packet keyframes).
-   - **`S06b · Create Chain` (`1440×900`):** Centered `16×16` `Icon/Close` inside `32×32` `Btn/Close` + 1–16 hop composer.
-   - **`S08 / S10 · Users & Subscriptions + 480px Delivery Drawer` (`1440×900`):** Expandable `▾`/`▸` nested Subscriptions + `480px` right **Subscription Delivery Drawer** (mobile accordion + `100vw` sheet).
-   - **`S11 · Alerts & Incident Triage` (`1440×900`)** & **`S12 · IP Health & Staged Rotation` (`1440×960`)** & **`P01 · Public Subscription Portal` (`1280×800`)**.
+The FigCraft Doc 1 (`waygate_m1`) tokens, Brand Logo Spec, typography, vector icons, components, and desktop/mobile screens are organized across five pages:
+- **`Page 01 · 01 · Art Direction`:** 4-direction comparison (`A/B/C/D`) + Direction D Moodboard.
+- **`Page 02 · 02 · Foundations & Icons`:** `Waygate / Tokens` (`VariableCollectionId:1` including 4-tier button tokens and `--focus-ring`), text styles (`Space Grotesk` + `Quicksand` + `JetBrains Mono`), Brand Logo Spec, responsive shells (`1440 → 1024 → 390`), and `00 · Icons` vector library.
+- **`Page 03 · 03 · Components`:** Reusable component sets for `AppShell` (`FloatingIconRail` + `TopPillNavBar` with `LiveStatusPill`, `LangSwitcher`, dynamic Bell badge), `NotificationsCenter`, 4-tier `Button`, `Tabs`, `SegmentedControl`, `Dialog` vs `Drawer`, `StatusBadge`, placeholder-only `IngressConfigForm`, `DataTable`, `KPICard`, `BentoDrillButton`, `InsetMiniTile`, `ProportionalBar`, `SubHeaderStrip`, unified `TelemetryChart` (`Window Avg`), `SegmentedQuotaBar`, `RingGauge`, `RecentAuditCard`, `CodeDiffWorkbench`, `TransitPatchbay` / `WrappingPatchbay`, `RotationStepper`, and `SubscriptionDeliveryCard`.
+- **`Page 04 · 04 · Core Screens (Desktop)`:** Desktop artboards for `S00`, `S01`, `S02`, `S03`, `S03b`, `S04b · Cores & Templates`, `S05`, `S06`, `S06b`, `S08 / S10`, `S11`, `S12`, and `P01` (annotated as server-rendered reference).
+- **`Page 05 · 05 · Responsive & States`:** Tablet (`1024px`) frames (`S05`, `S06`), Mobile (`390×844`) compact summary-card frames (`S03`, `S04`, `S06`, `S08/S10`), and state frames (Loading/Empty, Errors/Guards, `S06` Motion, `S00` Error/Mobile, `S03` Notifications Mobile/Empty).
 
 ---
 
-## 5. References & Adopted Patterns
+## 5. Core Visual & Interaction Patterns
 
-Direction D ("Obsidian Gradient Bento") synthesizes three concrete visual benchmarks while preserving `waygate`'s strict dark-first WCAG 2.1 AA contrast ratios (`>= 4.5:1` text, `>= 3.0:1` UI/graphics) and truthful SQLite/SSE/Xray/HAProxy backend semantics:
-
-### 5.1 Reference Benchmark Matrix
-
-| Reference | Source | Primary Strengths Adopted | Conscious Exclusions / Adaptations for `waygate` |
-|---|---|---|---|
-| **1. Finity — Crypto Dashboard** | Dribbble (`final_step_8.png`) | `#07070A` obsidian canvas, `#111118`–`#171721` bento geometry (`16px`/`20px` + `9999px` pills), `64px` floating icon rail + `60px` streamlined top bar, `#7B61FF`/`#4FD1C5`/`#D67BE8` palette, split-weight KPI numerals, `SegmentedQuotaBar`, `RingGauge`, hero gradient delivery card. | Rejects decorative `Orbitron` display fonts (uses `Space Grotesk` + `Quicksand` + `JetBrains Mono`), removes duplicate top-bar domain pills in favor of `FloatingIconRail`, rejects gradients behind tables/code diffs (`#0D0D14`/`#111118` flat wells), and shifts solid white-text CTA stops to `#5B40DF → #6D4FF2` (`5.18:1–6.47:1`). |
-| **2. Monty — Simplifying Affiliate Management** | Behance (`final_step_37.png`) | Active chart-linked gradient KPI card with `IN CHART` pill and 2–3 row breakdown; tabbed `MetricAreaChart` with diagonal hatch on active comparison slice, horizontal baseline markers, and comparison tooltip with delta pill; clean sub-header with freshness timestamp and violet-gradient `Filters (N)` pill. | Adapts Monty's light-mode `#FFFFFF` shell into Direction D's dark obsidian ladder; darkens the active KPI gradient stops to `#4730B8 → #5B40DF` (`5.45:1–8.81:1`) and places `IN CHART` on `#18123A` (`17.70:1`) so breakdown rows never fail WCAG AA; binds breakdowns strictly to live `MetricsSummaryResponse` / `MetricsTimeseriesResponse` windows (never fabricated financial figures). |
-| **3. Modern CRM Analytics Platform** | Behance (`final_step_52.png`) | Uniform circular `32×32px` `↗` top-right bento drill-down buttons; breadcrumb + title sub-header; subtle diagonal SVG hatch comparison band; compact inset summary mini-tiles and proportional horizontal bars inside bento cards; two-line entity cells with inline meters. | Adapts daylight `#F4F5F7` cards + neon lime accents into Direction D's dark `#111118`/`#0D0D14` + `#8B6EFF`/`#4FD1C5` palette; wraps `32×32px` `↗` buttons in `44×44px` hit areas on `<768px` touch screens; omits ornamental 3D sphere illustrations (`Pro Version`) in favor of real cluster diagnostics. |
-
-### 5.2 Four Adopted Behance Patterns in Direction D
-
-1. **Chart-Linked Gradient KPI Card (`IN CHART` — *Monty*):**
-   - On `S03` Cluster Overview, the 4-card KPI bento strip marks whichever metric is currently plotted in `MetricAreaChart` (default: `Throughput` `64.6 Mbps`) with `--bg-kpi-active-gradient` (`linear-gradient(135deg, #4730B8 0%, #5B40DF 100%)`), a crisp top-right `IN CHART` pill (`#18123A`, `#FFFFFF` `17.70:1`), split-weight integer/unit typography, semantic delta pill (`↑ +14.2%` `#34D399` on `#102C26`), and a 3-row historical/status breakdown (`15m avg / 1h avg / 24h avg` in `#EDE9FE`, `5.45:1–7.42:1`). Clicking any KPI card or chart metric tab dynamically shifts the `IN CHART` state and rebinds the chart series.
-2. **Tabbed Telemetry Chart with Diagonal Hatch, Baseline Markers & Comparison Tooltip (*Monty* + *Modern CRM*):**
-   - `MetricAreaChart` embeds pill-tab metric selectors (`CPU % | Net Throughput | Active Users | RAM`) inside the chart header. The active or divergent comparison window (`e.g., 17:30–17:54 UTC` vs. trailing `24h` baseline) uses a subtle `45°` diagonal SVG `<pattern>` hatch (`--hatch-pattern-violet` / `--hatch-pattern-teal`) paired with horizontal dashed baseline rules (`1px dashed rgba(160,164,184,0.35)` + `Mono/12` label) and a floating `#171721` comparison tooltip displaying current vs. baseline values and a semantic delta pill (`↑ +24.0% vs baseline`). Because the hatch encodes active/divergent regions via geometry rather than hue alone, it improves WCAG 1.4.1 color-vision deficiency (CVD) safety.
-3. **Uniform Top-Right `↗` Bento Drill-Down Controls & Clean Sub-Header Strip (*Modern CRM* + *Monty*):**
-   - Every navigable bento card mounts a uniform `32×32px` circular `BentoDrillButton` (`↗`, `Icon/ArrowUpRight`, expanded to `44×44px` touch target on mobile) in its top-right header (`Nodes ↗`, `Chains ↗`, `Alerts ↗`, `IP Lifecycle ↗`, `Subscriptions ↗`) with an explicit `aria-label` describing the destination route.
-   - Above the bento grid, screens open with a quiet `SubHeaderStrip`: breadcrumb (`Overview > Cluster Overview`), `Display/24` page title, live freshness caption (`Updated 17:54:15 UTC · SSE Live 15s`), and right-aligned pill controls featuring the violet-gradient `Filters (N)` trigger (`--accent-cta-gradient` when filters are active), time-window chips (`1h | 6h | 24h | 7d`), and primary CTA (`+ Add Node`).
-4. **Inset Mini-Tiles, Proportional Horizontal Bars & Two-Line Entity Cells (*Modern CRM* + *Monty*):**
-   - Complex bento cards nest recessed `#0D0D14` `12px`-radius **`InsetMiniTile`** summaries (e.g., `In Sync: 3` | `Drifted: 1`, or `1 Critical` | `1 Warning`) and **`ProportionalBar`** horizontal ratio tracks (`Xray 75%` / `HAProxy 25%`, `Reachable 92%` / `Failed 8%`) with right-aligned `tabular-nums` percentages.
-   - `Live Fleet`, `Nodes`, `Subscriptions`, `Alerts`, and `IP Health` lists/tables use **`TwoLineEntityCell`** (line 1: primary entity name in `Table/13 Medium` `#F8FAFC`; line 2: monospace RFC 5737 IPv4/wg0 or UUID in `Mono/12` `#A0A4B8`, e.g., `edge-eu-01` / `192.0.2.10 · wg0 10.250.0.10`) alongside compact `4px` inline health/load meters—keeping dense tables calm and flat on `#111118`.
+1. **Honest `Window Avg` Telemetry (`TelemetryChart`):**
+   - Range switcher (`1h | 6h | 24h | 7d`) sits consistently in the **top-right** of every chart header.
+   - Reference line and tooltip deltas compare against **`Window Avg`** (mean of the points returned for the selected range) rather than a fabricated historical baseline.
+   - `24h` and `7d` X-axis labels include dates (`MM-DD HH:mm`) so start and end ticks never collide.
+2. **Single Primary CTA & Uniform Top-Right `↗` Drill-Down (`SubHeaderStrip`, `BentoDrillButton`):**
+   - Each page header and active form allows **at most one `Primary` gradient CTA** (`+ Add Node`, `+ Create Chain`, `Save & Apply`). `Filters`, `Run IP Checks`, `Sync`, `Restart`, `Edit`, and `Probe` use `Secondary` or `Ghost` tiers.
+   - Navigable bento cards mount a uniform `32×32px` circular `BentoDrillButton` (`↗`, `44×44px` hit target on `<768px` mobile) with an explicit destination `aria-label`.
+3. **Structured Bento Density (`InsetMiniTile`, `ProportionalBar`, `TwoLineEntityCell`):**
+   - Recessed `#0D0D14` `12px`-radius `InsetMiniTile` summaries and `ProportionalBar` ratio strips group related stats cleanly without decorative dot strips.
+   - Tables use `TwoLineEntityCell` (line 1: primary entity name in `Table/13 Medium` `#F8FAFC`; line 2: monospace RFC 5737 IPv4/wg0 or UUID in `Mono/12` `#A0A4B8`), collapsing on mobile `390×844` into compact 2–3 line summary cards (`Name + Core + Status` + IP/port) with `>= 44×44px` hit areas.

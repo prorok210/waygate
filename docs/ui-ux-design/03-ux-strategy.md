@@ -7,9 +7,9 @@ Mapping Waygate's 71 Admin API routes 1:1 into separate CRUD forms would fragmen
 Instead, the UI is structured around **four operator mental-model domains** and **outcome-oriented workbenches**:
 
 1. **Cluster & Topology** (*"What infrastructure do I run, and how does traffic flow through it?"*)
-   - **Cluster Overview (`S03`)**: Live situational command center synthesizing `/metrics/summary`, `/nodes`, `/alerts/events?state=firing`, and real-time SSE ticks.
-   - **Nodes (`S04`, `S05`)**: Combines node inventory, mTLS certificate health, host OS diagnostics (`hostinfo`), core driver selection (`xray`/`haproxy`), config workbench (`managed`/`template`/`raw` preview, dry-run validate, live deployed diff), and referencing chains into a single unified **Node Detail & Telemetry (`S05`)** workspace.
-   - **Chains & Gateways (`S06`, `S07`)**: Visualizes multi-hop traffic graphs (1–16 hops) with proactive guardrails for HAProxy L4 placement and external gateway egress, paired with live hop-by-hop probing.
+   - **Cluster Overview (`S03`)**: Live situational command center synthesizing `/metrics/summary`, `/nodes` (with explicit `Needs Attention` aggregation and node `last_error` / `apply_error` banners), `/alerts/events?limit=15` (both firing and recently resolved alerts), `/audit?limit=5` (`Recent Audit Activity`), and live SSE ticks.
+   - **Nodes & Cores (`S04`, `S04b`, `S05`)**: Combines node inventory (`S04`), the **Cores & Templates (`S04b`, `/cores`)** driver catalog and node-core matrix, mTLS certificate health, host OS diagnostics (`hostinfo`), specialized Xray/HAProxy core forms + JSON editor (`Format JSON`) + config diff workbench (`managed`/`template`/`raw`), and referencing chains inside **Node Detail & Telemetry (`S05`)**.
+   - **Chains & Gateways (`S06`, `S07`)**: Visualizes multi-hop traffic graphs (1–16 hops) with drag-and-drop hop assembly + keyboard reordering, proactive guardrails for HAProxy L4 placement and external gateway egress, and inline animated hop-by-hop probing.
 2. **Access & Subscriptions** (*"Who has access, how much capacity are they using, and how do they connect?"*)
    - **Users (`S08`, `S09`)** and **Subscriptions (`S10`)**: Links human accounts to device profiles, surfaces live `connected_ip` and quota burn, handles chain assignments (making shared `client_uuid` behavior transparent), and provides an instant **Multi-Format Delivery & QR Preview** drawer.
 3. **Operations, Health & IP Lifecycle** (*"Is anything degraded, which IPs are blocked, and who changed what?"*)
@@ -51,7 +51,7 @@ Backend `core.ResolveChainGraph` enforces strict topological invariants (`hop_or
   - If a hop uses `haproxy` (`SupportsL4Passthrough=true && !SupportsClientTermination`), the builder prevents placing it as the final egress hop, after an `xray` terminating hop, or immediately before a `gateway` hop, with inline helper tooltips explaining why.
   - Already-selected `node_id`s and `gateway_id`s are disabled in subsequent hop pickers to enforce chain-level uniqueness.
   - `transit_family` locks to `"auto"` for `gateway` hops and restricts `node` hops to `"ipv4" | "ipv6" | "wg0"`.
-- **Reconcile & Rollback Transparency**: Submitting `POST /chains` or `PATCH /chains/{id}` displays a blocking progress state ("Reconciling affected nodes in reverse topological order…") and, if `409`/`502` occurs, clearly confirms that the control plane **rolled back** both DB state and previously updated nodes.
+- **Reconcile & Rollback Transparency**: Submitting `POST /chains` or `PATCH /chains/{id}` displays a blocking progress state ("Validating routing order and updating affected nodes with automatic rollback on failure…") and, if `409`/`502` occurs, clearly confirms that the control plane **rolled back** both DB state and previously updated nodes.
 
 ### 2.4 Provider Credential Rotation Workaround (`S13`)
 Because `PATCH /api/v1/providers/{id}` does not exist in the backend:
@@ -74,12 +74,13 @@ The Admin API provides `GET /api/v1/events/stream` emitting `metric_tick` (15s),
 - **Non-Destructive Live Updating**:
   - **Telemetry & Badges**: `metric_tick`, `node_status`, and `alert_transition` silently update read-only status indicators, sparklines, fleet KPIs, active alert counters, and node table status pills without triggering full-page spinners or scroll jumps.
   - **Never Clobber Active Edits**: Open modals, drawers, or dirty form fields (e.g., editing a node's `core_config` or a chain's hops) are **strictly isolated** from live SSE state updates. If a `node_status` event arrives for a node currently open in an editor, show a non-intrusive inline notice (*"Node state updated remotely at HH:MM:SS — Refresh snapshot"*) instead of overwriting unsaved input.
-- **Connection Health & Graceful Degradation**:
-  - Global header displays a compact live stream badge (`Live · 15s` / `Reconnecting…` / `Polling Fallback`).
-  - If SSE returns `503` (64-client hub cap) or drops repeatedly, automatically fall back to periodic `GET /metrics/summary` + `GET /alerts/events?state=firing` polling with a manual **Reconnect Stream** button.
+- **Connection Health, Live/Pause Control & Sync Warnings**:
+  - Global header displays an interactive **`LiveStatusPill`** (`Live` / `Reconnecting…` / `Paused` / `Polling Fallback`) with `aria-pressed` so operators can pause and resume live SSE updates on demand.
+  - If SSE returns `503` (64-client hub cap) or drops repeatedly, automatically fall back to periodic `GET /metrics/summary` + `GET /alerts/events?limit=15` polling with a manual **Reconnect Stream** action.
+  - Whenever any mutation response carries `X-Waygate-Sync-Warning` (`"node config sync failed"` / `"live user sync failed"`), a global **`useSyncWarningToast`** displays a persistent warning toast (`id: "sync-warning"`) alerting the operator that database state diverged from one or more agents.
 - **In-Place Incident Awareness (`Notifications Center` Popover/Drawer)**:
-  - Clicking the `TopPillNavBar` **Notifications** Bell button (showing the unclipped unread `active_alerts_count` badge, e.g., `2`) opens a `380px–420px` floating popover on desktop/tablet (or bottom sheet/drawer on mobile) without forcing operators off their active workbench.
-  - Surfaces `Notifications · 2 Active · SSE Live` with `All | Firing | System` tabs, backend-grounded `alert_events` / `alert_transition` SSE cards (`node_unreachable`, `ip_probe_failed` with severity, node name, RFC 5737 IP, relative timestamp, and `Mute 1h` / `Inspect` actions) alongside `ip_rotations` / `node_status` sync cards, footer navigation (`View all in Alerts ↗` → `S11`, `Notification Settings` → `S17?tab=telegram`), and `"All clear · No active alerts"` empty state.
+  - Clicking the `TopPillNavBar` **Notifications** Bell button (showing the unclipped `<active_alerts_count>` badge only when `> 0`) opens a `380px–420px` floating popover on desktop/tablet (or bottom sheet/drawer on mobile) without forcing operators off their active workbench.
+  - Surfaces `Notifications · <N> Active · SSE Live` with `All | Firing | System` tabs, backend-grounded `alert_events` / `alert_transition` SSE cards (`node_unreachable`, `ip_probe_failed` with severity, node name, RFC 5737 IP, relative timestamp, and `Mute 1h` / `Inspect` actions) alongside `ip_rotations` / `node_status` sync cards, footer navigation (`View all in Alerts ↗` → `S11`, `Notification Settings` → `S17?tab=telegram`), and `"All clear · No active alerts"` empty state (shown only when `active_alerts_count === 0` and no nodes need attention).
 - **CSRF Token Synchronization**:
   - Store `csrf_token` in memory (bootstrapped via `GET /auth/me` or login response). Whenever `POST /auth/totp/enable`, `POST /auth/totp/disable`, or `POST /auth/change-password` succeeds, immediately replace the in-memory `csrf_token` with the rotated token from the response so subsequent mutations never fail with `403 csrf_failed`.
 
@@ -102,6 +103,7 @@ Because backend list endpoints return `{"items": [...]}` with **zero `total` or 
 
 - **Primary Target (Desktop `>= 1280px`)**: High-density operational console supporting persistent left navigation rail, multi-column KPI & fleet tables, split-pane config diff/preview (`S05`), visual hop-by-hop chain canvas (`S06`), and non-blocking right-hand inspection drawers (`S08`/`S10`/`S13`).
 - **Tablet (`768px–1279px`)**: Collapsible rail (icon-only or slide-over), 2-column summary grids, stacked config editor/diff tabs instead of split-screen, horizontally scrollable data tables with pinned primary identifier + action columns.
-- **Mobile (`< 768px`)**: Optimized for **on-call incident triage & quick subscription sharing**, not heavy raw JSON authoring:
-  - Bottom/drawer navigation, single-column node & alert cards, one-tap Copy Sub URL / QR code (`S10`), quick Sync/Restart/Mute actions (`S05`, `S11`), and explicit read-friendly notice when opening `raw` JSON/HAProxy editors on narrow screens.
-- **Public Subscription Page (`P01`)**: Mobile-first & desktop-clean (`sub_listen`), since end-users frequently open subscription links directly on iOS/Android phones to tap deep links (`Happ`, `v2rayNG`, `Hiddify`, `Streisand`, `Shadowrocket`, `Clash`).
+- **Mobile (`< 768px`, tested at `390×844`)**: Optimized for **on-call incident triage & quick subscription sharing**, not heavy raw JSON authoring:
+  - Bottom/drawer navigation, compact 2–3 line summary cards (`Name + Core + Status` and a secondary IP/port line — never 6-row `label:value` table dumps), `>= 44×44px` touch targets on all buttons and filter pills, full-width search inputs (`w-full sm:w-56`), one-tap Copy Sub URL / QR code (`S10`), quick Sync/Restart/Mute actions (`S05`, `S11`), and explicit read-friendly notice when opening `raw` JSON/HAProxy editors on narrow screens.
+- **Localization (EN / RU)**: All Admin UI labels, statuses, tooltips, and ARIA strings support English and Russian via `I18nProvider` + `LangSwitcher` (`localStorage` key `waygate.lang`, matching legacy `web/`).
+- **Public Subscription Page (`P01`)**: Server-rendered by `waygated` (`internal/sub/html.go`) on `sub_listen` (outside the admin SPA), mobile-first & desktop-clean, since end-users frequently open subscription links directly on iOS/Android phones to tap deep links (`Happ`, `v2rayNG`, `Hiddify`, `Streisand`, `Shadowrocket`, `Clash`).
