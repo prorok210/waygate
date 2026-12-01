@@ -1,43 +1,53 @@
 import { Suspense, lazy, useCallback, useEffect } from 'react';
-import { useQuery } from '@tanstack/react-query';
-import { Link, Navigate, Route, Routes, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
-import { chainsApi, gatewaysApi, nodesApi, queryKeys } from '../api/queries';
-import { normalizePath } from '../components/shell';
-import { Skeleton, StatusBadge, SubHeaderStrip } from '../components/ui';
-import { SignInPage, TotpChallengePage } from '../features/auth';
-import { useAuth } from './AuthContext';
-import type { AuthStatus } from './AuthContext';
-import { isAuthPath, resolveOptionalReturnUrl, resolveSafeReturnUrl } from './returnUrl';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { Navigate, Route, Routes, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
+import { Skeleton } from '@/common/ui';
+import { useI18n } from '@/i18n';
+import type { I18nKey } from '@/i18n';
+import {
+  isAuthPath,
+  resolveOptionalReturnUrl,
+  resolveSafeReturnUrl,
+  useAuth,
+  type AuthStatus,
+} from '@/modules/auth';
+import { CreateChainDialog, chainsQueries } from '@/modules/chains';
+import { gatewaysQueries } from '@/modules/gateways';
+import { AddNodeDrawer, nodesKeys, nodesQueries } from '@/modules/nodes';
+import { normalizePath } from '@/modules/shell';
+import { NotFoundPage } from '@/pages/NotFoundPage';
+import { SignInPage } from '@/pages/SignInPage';
+import { TotpChallengePage } from '@/pages/TotpChallengePage';
 
-const ClusterOverviewPage = lazy(() =>
-  import('../features/overview').then((m) => ({ default: m.ClusterOverviewPage })),
+const OverviewPage = lazy(() => import('@/pages/OverviewPage').then((m) => ({ default: m.OverviewPage })));
+const NodesPage = lazy(() => import('@/pages/NodesPage').then((m) => ({ default: m.NodesPage })));
+const NodeDetailPage = lazy(() =>
+  import('@/pages/NodeDetailPage').then((m) => ({ default: m.NodeDetailPage })),
 );
-const NodesInventoryPage = lazy(() =>
-  import('../features/nodes').then((m) => ({ default: m.NodesInventoryPage })),
+const CoresPage = lazy(() => import('@/pages/CoresPage').then((m) => ({ default: m.CoresPage })));
+const GatewaysPage = lazy(() => import('@/pages/GatewaysPage').then((m) => ({ default: m.GatewaysPage })));
+const ProvidersPage = lazy(() => import('@/pages/ProvidersPage').then((m) => ({ default: m.ProvidersPage })));
+const ChainsPage = lazy(() => import('@/pages/ChainsPage').then((m) => ({ default: m.ChainsPage })));
+const UsersPage = lazy(() => import('@/pages/UsersPage').then((m) => ({ default: m.UsersPage })));
+const UserDetailPage = lazy(() =>
+  import('@/pages/UserDetailPage').then((m) => ({ default: m.UserDetailPage })),
 );
-const AddNodeDrawer = lazy(() => import('../features/nodes').then((m) => ({ default: m.AddNodeDrawer })));
-const NodeDetailPage = lazy(() => import('../features/nodes').then((m) => ({ default: m.NodeDetailPage })));
-const GatewaysPage = lazy(() => import('../features/gateways').then((m) => ({ default: m.GatewaysPage })));
-const ProvidersPage = lazy(() => import('../features/providers').then((m) => ({ default: m.ProvidersPage })));
-const ChainsPage = lazy(() => import('../features/chains').then((m) => ({ default: m.ChainsPage })));
-const CreateChainModal = lazy(() =>
-  import('../features/chains').then((m) => ({ default: m.CreateChainModal })),
-);
-const UsersPage = lazy(() => import('../features/users').then((m) => ({ default: m.UsersPage })));
-const UserDetailPage = lazy(() => import('../features/users').then((m) => ({ default: m.UserDetailPage })));
 const SubscriptionsPage = lazy(() =>
-  import('../features/subscriptions').then((m) => ({ default: m.SubscriptionsPage })),
+  import('@/pages/SubscriptionsPage').then((m) => ({ default: m.SubscriptionsPage })),
 );
-const AlertsPage = lazy(() => import('../features/alerts').then((m) => ({ default: m.AlertsPage })));
-const IPLifecyclePage = lazy(() => import('../features/ip').then((m) => ({ default: m.IPLifecyclePage })));
-const AuditPage = lazy(() => import('../features/audit').then((m) => ({ default: m.AuditPage })));
-const AccountPage = lazy(() => import('../features/account').then((m) => ({ default: m.AccountPage })));
-const AdminsPage = lazy(() => import('../features/admins').then((m) => ({ default: m.AdminsPage })));
-const SettingsPage = lazy(() => import('../features/settings').then((m) => ({ default: m.SettingsPage })));
+const AlertsPage = lazy(() => import('@/pages/AlertsPage').then((m) => ({ default: m.AlertsPage })));
+const IPLifecyclePage = lazy(() =>
+  import('@/pages/IPLifecyclePage').then((m) => ({ default: m.IPLifecyclePage })),
+);
+const AuditPage = lazy(() => import('@/pages/AuditPage').then((m) => ({ default: m.AuditPage })));
+const AccountPage = lazy(() => import('@/pages/AccountPage').then((m) => ({ default: m.AccountPage })));
+const AdminsPage = lazy(() => import('@/pages/AdminsPage').then((m) => ({ default: m.AdminsPage })));
+const SettingsPage = lazy(() => import('@/pages/SettingsPage').then((m) => ({ default: m.SettingsPage })));
 
 function RouteSkeleton() {
+  const { t } = useI18n();
   return (
-    <div aria-busy="true" aria-label="Loading view" className="flex flex-col gap-6 py-2">
+    <div aria-busy="true" aria-label={t('nav.loadingView')} className="flex flex-col gap-6 py-2">
       <div className="flex flex-col gap-2">
         <Skeleton variant="text" className="w-40" />
         <Skeleton variant="text" className="h-7 w-64" />
@@ -53,46 +63,49 @@ function RouteSkeleton() {
   );
 }
 
-function resolveDocumentTitle(authStatus: AuthStatus, pathname: string): string {
-  if (authStatus === 'booting') return 'waygate · Loading…';
-  if (authStatus === 'unreachable') return 'waygate · Control Plane Unreachable';
+function resolveDocumentTitleKey(authStatus: AuthStatus, pathname: string): I18nKey {
+  if (authStatus === 'booting') return 'common.loading';
+  if (authStatus === 'unreachable') return 'nav.titleUnreachable';
 
   const norm = normalizePath(pathname);
 
   if (authStatus === 'unauthenticated' || authStatus === 'totp_required') {
     if (norm === '/login/totp' || norm === '/totp') {
-      return 'waygate · Two-Factor Verification';
+      return 'auth.totpTitle';
     }
-    return 'waygate · Sign In';
+    return 'auth.signIn';
   }
 
   if (norm === '/' || norm === '/login' || norm === '/login/totp' || norm === '/totp') {
-    return 'waygate · Cluster Overview';
+    return 'overview.title';
   }
-  if (norm === '/nodes') return 'waygate · Nodes';
-  if (norm.startsWith('/nodes/')) return 'waygate · Node Detail';
-  if (norm === '/gateways') return 'waygate · Gateways';
-  if (norm === '/providers') return 'waygate · Providers';
-  if (norm === '/chains') return 'waygate · Chains';
-  if (norm === '/chains/new') return 'waygate · Create Chain';
-  if (norm === '/users') return 'waygate · Users & Subscriptions';
-  if (norm.startsWith('/users/')) return 'waygate · User Detail';
-  if (norm === '/subscriptions') return 'waygate · Subscriptions';
-  if (norm === '/alerts') return 'waygate · Alerts';
-  if (norm === '/ip-lifecycle') return 'waygate · IP Lifecycle';
-  if (norm === '/audit') return 'waygate · Audit Log';
-  if (norm === '/account') return 'waygate · Account Security';
-  if (norm === '/settings/admins') return 'waygate · Admin Accounts';
-  if (norm === '/settings') return 'waygate · System Settings';
-  return 'waygate · Page Not Found';
+  if (norm === '/nodes') return 'nav.nodes';
+  if (norm.startsWith('/nodes/')) return 'nav.titleNodeDetail';
+  if (norm === '/cores') return 'nav.cores';
+  if (norm === '/gateways') return 'nav.gateways';
+  if (norm === '/providers') return 'nav.providers';
+  if (norm === '/chains') return 'nav.chains';
+  if (norm === '/chains/new') return 'nav.createChain';
+  if (norm === '/users') return 'nav.users';
+  if (norm.startsWith('/users/')) return 'nav.titleUserDetail';
+  if (norm === '/subscriptions') return 'nav.subscriptions';
+  if (norm === '/alerts') return 'nav.alerts';
+  if (norm === '/ip-lifecycle') return 'nav.ipLifecycle';
+  if (norm === '/audit') return 'nav.audit';
+  if (norm === '/account') return 'nav.account';
+  if (norm === '/settings/admins') return 'nav.admins';
+  if (norm === '/settings') return 'nav.settings';
+  return 'nav.notFoundTitle';
 }
 
 export function DocumentTitleSync({ authStatus }: { authStatus: AuthStatus }) {
   const { pathname } = useLocation();
+  const { t } = useI18n();
 
   useEffect(() => {
-    document.title = resolveDocumentTitle(authStatus, pathname);
-  }, [authStatus, pathname]);
+    const titleKey = resolveDocumentTitleKey(authStatus, pathname);
+    document.title = `${t('common.brandName')} · ${t(titleKey)}`;
+  }, [authStatus, pathname, t]);
 
   return null;
 }
@@ -114,7 +127,7 @@ function NodesInventoryRoute() {
 
   return (
     <>
-      <NodesInventoryPage />
+      <NodesPage />
       <AddNodeDrawer open={actionNew} onOpenChange={handleOpenChange} />
     </>
   );
@@ -123,6 +136,7 @@ function NodesInventoryRoute() {
 function ChainsRoute() {
   const location = useLocation();
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const [searchParams, setSearchParams] = useSearchParams();
 
   const isNewRoute = normalizePath(location.pathname) === '/chains/new';
@@ -130,20 +144,17 @@ function ChainsRoute() {
   const createRequested = isNewRoute || actionNew;
 
   const nodesQuery = useQuery({
-    queryKey: queryKeys.nodes.all(),
-    queryFn: () => nodesApi.list(),
+    ...nodesQueries.list(),
     enabled: createRequested,
   });
 
   const gatewaysQuery = useQuery({
-    queryKey: queryKeys.gateways.all(),
-    queryFn: () => gatewaysApi.list(),
+    ...gatewaysQueries.list(),
     enabled: createRequested,
   });
 
   const chainsQuery = useQuery({
-    queryKey: queryKeys.chains.all(),
-    queryFn: () => chainsApi.list(),
+    ...chainsQueries.list(),
     enabled: createRequested,
   });
 
@@ -173,58 +184,23 @@ function ChainsRoute() {
     [navigate],
   );
 
+  const handleClusterMutated = useCallback(() => {
+    void queryClient.invalidateQueries({ queryKey: nodesKeys.all() });
+  }, [queryClient]);
+
   return (
     <>
       <ChainsPage />
-      <CreateChainModal
+      <CreateChainDialog
         open={modalOpen}
         onOpenChange={handleOpenChange}
         nodes={nodesQuery.data?.items ?? []}
         gateways={gatewaysQuery.data?.items ?? []}
         existingChains={chainsQuery.data?.items ?? []}
         onSuccess={handleSuccess}
+        onClusterMutated={handleClusterMutated}
       />
     </>
-  );
-}
-
-function NotFoundPage() {
-  const { pathname } = useLocation();
-  return (
-    <div className="flex flex-col gap-6">
-      <SubHeaderStrip
-        breadcrumbs={[{ label: 'Overview', to: '/' }, { label: 'Not Found' }]}
-        title="Page Not Found"
-        freshness="HTTP 404"
-      />
-      <section
-        aria-labelledby="not-found-title"
-        className="waygate-card flex max-w-[560px] flex-col gap-4 rounded-[20px] border border-white/10 bg-[#111118] p-6 sm:p-8"
-      >
-        <div className="flex items-center gap-2.5">
-          <StatusBadge variant="unknown" label="404 · Unknown Route" />
-        </div>
-        <h2 id="not-found-title" className="type-display text-[#F8FAFC]">
-          Route not found
-        </h2>
-        <p className="type-body text-[#A0A4B8]">
-          No console screen is registered at{' '}
-          <code translate="no" className="mono text-[#F8FAFC]">
-            {pathname}
-          </code>
-          . Return to Cluster Overview or use <kbd className="type-mono-sm">⌘K</kbd> to jump to a valid
-          section.
-        </p>
-        <div>
-          <Link
-            to="/"
-            className="waygate-cta-primary inline-flex h-10 items-center rounded-full px-4 text-[0.8125rem] font-semibold"
-          >
-            Back to Overview
-          </Link>
-        </div>
-      </section>
-    </div>
   );
 }
 
@@ -284,9 +260,10 @@ export function AuthenticatedRoutes() {
   return (
     <Suspense fallback={<RouteSkeleton />}>
       <Routes>
-        <Route path="/" element={<ClusterOverviewPage />} />
+        <Route path="/" element={<OverviewPage />} />
         <Route path="/nodes" element={<NodesInventoryRoute />} />
         <Route path="/nodes/:id" element={<NodeDetailPage />} />
+        <Route path="/cores" element={<CoresPage />} />
         <Route path="/gateways" element={<GatewaysPage />} />
         <Route path="/providers" element={<ProvidersPage />} />
         <Route path="/chains" element={<ChainsRoute />} />

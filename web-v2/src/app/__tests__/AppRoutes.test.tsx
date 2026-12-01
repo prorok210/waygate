@@ -3,9 +3,9 @@ import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, useLocation, useNavigate } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { apiClient, setCsrfToken } from '../../api/client';
+import { apiClient, setCsrfToken } from '@/api/client';
+import { isAuthPath, resolveOptionalReturnUrl, resolveSafeReturnUrl } from '@/modules/auth';
 import { App, AppRoot } from '../App';
-import { isAuthPath, resolveOptionalReturnUrl, resolveSafeReturnUrl } from '../returnUrl';
 
 function jsonResponse(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), {
@@ -116,20 +116,32 @@ function installApiMock(options: { authenticated?: boolean } = {}) {
           {
             type: 'xray',
             display_name: 'Xray (VLESS)',
+            config_format: 'json',
+            template_format: 'json',
+            default_config: { client_transport: 'xhttp' },
             capabilities: {
-              supports_reality: true,
-              supports_transports: ['xhttp', 'vision'],
-              supports_transit: true,
+              supports_client_termination: true,
+              supports_graceful_reload: true,
+              supports_l4_passthrough: false,
+              supports_live_user_sync: true,
+              supports_raw_template: true,
+              supports_traffic_stats: true,
             },
             fields: [],
           },
           {
             type: 'haproxy',
             display_name: 'HAProxy',
+            config_format: 'haproxy',
+            template_format: 'haproxy',
+            default_config: {},
             capabilities: {
-              supports_reality: false,
-              supports_transports: [],
-              supports_transit: true,
+              supports_client_termination: false,
+              supports_graceful_reload: true,
+              supports_l4_passthrough: true,
+              supports_live_user_sync: false,
+              supports_raw_template: true,
+              supports_traffic_stats: false,
             },
             fields: [],
           },
@@ -453,13 +465,14 @@ describe('AppRoot & routes integration', () => {
     );
   });
 
-  it('renders all 16 authenticated routes, /nodes?action=new drawer, /chains/new modal, 404 inside AppShell, and /login redirect', async () => {
+  it('renders all 17 authenticated routes (including /cores), /nodes?action=new drawer, /chains/new modal, 404 inside AppShell, and /login redirect', async () => {
     installApiMock({ authenticated: true });
 
     const routeChecks: Array<{ path: string; expectedTitle: string; expectedText: RegExp }> = [
       { path: '/', expectedTitle: 'waygate · Cluster Overview', expectedText: /Cluster Overview/i },
       { path: '/nodes', expectedTitle: 'waygate · Nodes', expectedText: /Cluster Nodes/i },
       { path: '/nodes/2', expectedTitle: 'waygate · Node Detail', expectedText: /edge-eu-02/i },
+      { path: '/cores', expectedTitle: 'waygate · Cores & Templates', expectedText: /Cores & Templates/i },
       { path: '/gateways', expectedTitle: 'waygate · Gateways', expectedText: /External Gateways/i },
       { path: '/providers', expectedTitle: 'waygate · Providers', expectedText: /Cloud & DNS Providers/i },
       { path: '/chains', expectedTitle: 'waygate · Chains', expectedText: /Chains/i },
@@ -954,5 +967,37 @@ describe('AppRoot & routes integration', () => {
 
     expect(resolveSafeReturnUrl('/nodes/2?tab=config#top')).toBe('/nodes/2?tab=config#top');
     expect(resolveOptionalReturnUrl('/nodes/2?tab=config#top')).toBe('/nodes/2?tab=config#top');
+  });
+
+  it('localizes DocumentTitleSync dynamically when switching language to RU on /cores', async () => {
+    const user = userEvent.setup();
+    installApiMock({ authenticated: true });
+
+    try {
+      render(
+        <MemoryRouter initialEntries={['/cores']}>
+          <AppRoot queryClient={createTestQueryClient()} />
+        </MemoryRouter>,
+      );
+
+      expect(await screen.findByRole('heading', { name: 'Cores & Templates' })).toBeInTheDocument();
+      await waitFor(
+        () => {
+          expect(document.title).toBe('waygate · Cores & Templates');
+        },
+        { timeout: 5000 },
+      );
+
+      const ruButton = screen.getByRole('radio', { name: 'Русский' });
+      await user.click(ruButton);
+
+      await waitFor(() => {
+        expect(document.title).toBe('waygate · Ядра и шаблоны');
+      });
+      expect(await screen.findByRole('heading', { name: 'Ядра и шаблоны' })).toBeInTheDocument();
+    } finally {
+      window.localStorage.removeItem('waygate.lang');
+      document.documentElement.lang = 'en';
+    }
   });
 });
