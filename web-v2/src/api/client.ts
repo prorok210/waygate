@@ -1,4 +1,11 @@
+import {
+  notifySyncWarningHandlers,
+  registerSyncWarningHandler,
+  type SyncWarningHandler,
+} from './syncWarningBus';
 import type { ErrorEnvelope, MeResponse } from './types';
+
+export { registerSyncWarningHandler, type SyncWarningHandler };
 
 export const MAX_TEMPLATE_BYTES = 256 * 1024;
 export const MAX_JSON_BODY_BYTES = 1024 * 1024;
@@ -179,6 +186,11 @@ export interface ApiClientCallbacks {
 
 let clientCallbacks: ApiClientCallbacks = {};
 
+export function emitSyncWarning(warning: string): void {
+  clientCallbacks.onSyncWarning?.(warning);
+  notifySyncWarningHandlers(warning);
+}
+
 export function getCsrfToken(): string | null {
   return csrfTokenMemory;
 }
@@ -300,7 +312,7 @@ async function executeRequest<T>(
 
   const syncWarning = res.headers.get('X-Waygate-Sync-Warning');
   if (syncWarning) {
-    clientCallbacks.onSyncWarning?.(syncWarning);
+    emitSyncWarning(syncWarning);
   }
 
   if (!res.ok) {
@@ -430,4 +442,5 @@ export const apiClient = {
   downloadBlob(path: string, options?: DownloadBlobOptions): Promise<DownloadBlobResult> {
     return executeDownloadBlob(path, options);
   },
+  registerSyncWarningHandler,
 };

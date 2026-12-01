@@ -1,0 +1,25 @@
+export const overviewEn = {
+  title: 'Cluster Overview',
+  subtitle: 'Live fleet health, throughput telemetry, alerts, and recent audit activity',
+  addNode: 'Add Node',
+  runIpChecks: 'Run IP Checks',
+  kpiActiveNodes: 'Active Nodes',
+  kpiThroughput: 'Cluster Throughput',
+  kpiSubscriptions: 'Active Subscriptions',
+  kpiAlertsAttention: 'Alerts & Attention',
+  needsAttention: 'Needs Attention',
+  allClear: 'All monitored services operating normally',
+  fleetHealthTitle: 'Fleet Distribution',
+  liveFleetTitle: 'Live Fleet',
+  telemetryTitle: 'Node Telemetry',
+  recentAlerts: {
+    title: 'Recent Alert Transitions',
+    viewAll: 'Open Alerts',
+    empty: 'No recent alerts recorded.',
+  },
+  recentAudit: {
+    title: 'Recent Audit Activity',
+    viewAll: 'View full log',
+    empty: 'No recent audit entries.',
+  },
+} as const;

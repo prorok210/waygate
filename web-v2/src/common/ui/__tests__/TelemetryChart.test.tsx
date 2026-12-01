@@ -1,0 +1,168 @@
+import { fireEvent, render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { MemoryRouter } from 'react-router-dom';
+import { describe, expect, it, vi } from 'vitest';
+import {
+  TelemetryChart,
+  buildSmoothSvgPath,
+  computeSeriesStats,
+  formatChartAxisTimestamp,
+} from '../TelemetryChart';
+import type { TelemetrySeriesPoint } from '../TelemetryChart';
+
+const POINTS_1H: TelemetrySeriesPoint[] = [
+  { ts: 1733072400, primary: 72, secondary: 54 }, // 17:00 UTC
+  { ts: 1733073300, primary: 104, secondary: 88 }, // 17:15 UTC
+  { ts: 1733074200, primary: 162, secondary: 132 }, // 17:30 UTC
+  { ts: 1733075100, primary: 118, secondary: 98 }, // 17:45 UTC
+];
+
+const POINTS_24H: TelemetrySeriesPoint[] = [
+  { ts: 1733082300, primary: 40 }, // 2024-12-01 19:45 UTC
+  { ts: 1733111100, primary: 85 }, // 2024-12-02 03:45 UTC
+  { ts: 1733139900, primary: 60 }, // 2024-12-02 11:45 UTC
+  { ts: 1733168700, primary: 52 }, // 2024-12-02 19:45 UTC (24h later!)
+];
+
+describe('TelemetryChart & telemetryMath', () => {
+  it('renders honest Window avg reference (never 24h Baseline) and non-colliding 24h X-axis labels', () => {
+    render(
+      <MemoryRouter>
+        <TelemetryChart
+          title="Network Throughput"
+          points={POINTS_24H}
+          range="24h"
+          onRangeChange={vi.fn()}
+          primaryLabel="RX Mbps"
+          unit="Mbps"
+        />
+      </MemoryRouter>,
+    );
+
+    const avgGroup = screen.getByTestId('telemetry-chart-average');
+    expect(avgGroup).toHaveTextContent('Window avg');
+    expect(screen.queryByText(/24h Baseline/i)).not.toBeInTheDocument();
+
+    // 24h axis ticks must include MM-DD so start and end timestamps 24h apart never collide
+    const xTicks = screen.getAllByTestId('telemetry-chart-xtick').map((el) => el.textContent);
+    expect(xTicks[0]).toBe('12-01 19:45');
+    expect(xTicks[xTicks.length - 1]).toBe('12-02 19:45');
+    expect(xTicks[0]).not.toBe(xTicks[xTicks.length - 1]);
+  });
+
+  it('supports range switcher, legend toggles (never hiding both), keyboard scrub, and Table View', async () => {
+    const user = userEvent.setup();
+    const onRangeChange = vi.fn();
+
+    render(
+      <MemoryRouter>
+        <TelemetryChart
+          title="Cluster Telemetry"
+          points={POINTS_1H}
+          range="1h"
+          onRangeChange={onRangeChange}
+          primaryLabel="RX"
+          secondaryLabel="TX"
+          formatValue={(v) => `${v.toFixed(1)} Mbps`}
+        />
+      </MemoryRouter>,
+    );
+
+    // Range switcher top-right
+    await user.click(screen.getByRole('radio', { name: '24h' }));
+    expect(onRangeChange).toHaveBeenCalledWith('24h');
+
+    // Legend toggle secondary off, primary remains locked on
+    const txLegend = screen.getByRole('button', { name: 'TX' });
+    const rxLegend = screen.getByRole('button', { name: 'RX' });
+    await user.click(txLegend);
+    expect(txLegend).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.queryByTestId('telemetry-chart-secondary-line')).not.toBeInTheDocument();
+
+    await user.click(rxLegend);
+    expect(rxLegend).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByTestId('telemetry-chart-primary-line')).toBeInTheDocument();
+
+    // Keyboard scrubbing
+    const svg = screen.getByRole('img');
+    const tooltip = screen.getByTestId('telemetry-chart-tooltip');
+    expect(tooltip).toHaveTextContent('17:30 UTC · Peak');
+
+    fireEvent.keyDown(svg, { key: 'Home' });
+    expect(within(tooltip).getByText('17:00 UTC')).toBeInTheDocument();
+    expect(within(tooltip).getByText('72.0 Mbps')).toBeInTheDocument();
+
+    fireEvent.keyDown(svg, { key: 'End' });
+    expect(within(tooltip).getByText('17:45 UTC')).toBeInTheDocument();
+
+    // Table View toggle
+    await user.click(screen.getByRole('button', { name: 'Table View' }));
+    expect(screen.getByRole('table')).toBeInTheDocument();
+    expect(screen.getByRole('columnheader', { name: 'vs Window avg' })).toBeInTheDocument();
+    expect(screen.getByText('162.0 Mbps')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Chart View' }));
+    expect(screen.getByRole('img')).toBeInTheDocument();
+  });
+
+  it('handles sparse/NaN series cleanly without NaN SVG attributes and aligns secondary points by index', () => {
+    const sparse: TelemetrySeriesPoint[] = [
+      { ts: 1700000000, primary: 10 },
+      { ts: 1700000060, primary: Number.NaN, secondary: 25 },
+      { ts: 1700000120, primary: 50, secondary: 30 },
+    ];
+
+    const { container } = render(
+      <MemoryRouter>
+        <TelemetryChart
+          title="Sparse Series"
+          points={sparse}
+          range="1h"
+          primaryLabel="RX"
+          secondaryLabel="TX"
+        />
+      </MemoryRouter>,
+    );
+
+    const svg = container.querySelector('svg');
+    expect(svg).not.toBeNull();
+    expect(svg!.innerHTML).not.toContain('NaN');
+
+    const secondaryLine = screen.getByTestId('telemetry-chart-secondary-line');
+    // Index 1 of 3 points maps to PAD_LEFT (48) + 0.5 * PLOT_W (576) = 336.0
+    expect(secondaryLine.getAttribute('d')).toMatch(/^M336\.0,/);
+  });
+
+  it('computes honest stats, clamps monotone splines, and formats timestamps per range', () => {
+    expect(computeSeriesStats([])).toBeNull();
+    expect(computeSeriesStats([Number.NaN, Number.POSITIVE_INFINITY])).toBeNull();
+
+    const stats = computeSeriesStats([50, 150, 100]);
+    expect(stats?.avg).toBe(100);
+    expect(stats?.peakIndex).toBe(1);
+    expect(stats?.deltaVsAvgPct).toBe(0);
+
+    const { linePath, areaPath } = buildSmoothSvgPath(
+      [
+        { x: 50, y: 200 },
+        { x: 150, y: 200 },
+        { x: 250, y: 20 },
+        { x: 350, y: 20 },
+      ],
+      200,
+      20,
+    );
+    expect(linePath.startsWith('M50.0,200.0 C')).toBe(true);
+    expect(areaPath.endsWith('L350.0,200.0 L50.0,200.0 Z')).toBe(true);
+    for (const match of linePath.matchAll(/,(-?\d+\.\d+)/g)) {
+      const y = Number(match[1]);
+      expect(y).toBeGreaterThanOrEqual(20);
+      expect(y).toBeLessThanOrEqual(200);
+    }
+
+    expect(formatChartAxisTimestamp(1733074800, '1h')).toBe('17:40');
+    expect(formatChartAxisTimestamp(1733074800, '6h')).toBe('17:40');
+    expect(formatChartAxisTimestamp(1733074800, '24h')).toBe('12-01 17:40');
+    expect(formatChartAxisTimestamp(1733074800, '7d')).toBe('12-01 17:40');
+  });
+});

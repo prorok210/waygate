@@ -1,0 +1,73 @@
+import { mutationOptions } from '@tanstack/react-query';
+import type {
+  CreateNodeRequest,
+  NodeConfigPreviewRequest,
+  NodeConfigResetRequest,
+  NodeConfigUpdateRequest,
+  NodeConfigValidateRequest,
+  NodeRotateIPRequest,
+  PatchNodeRequest,
+} from '@/api/types';
+import { nodesApi } from './nodes.queries';
+
+export const nodesMutations = {
+  create: () =>
+    mutationOptions({
+      mutationFn: (body: CreateNodeRequest) => nodesApi.create(body),
+    }),
+  patch: () =>
+    mutationOptions({
+      mutationFn: ({ id, patch }: { id: number; patch: PatchNodeRequest }) => nodesApi.patch(id, patch),
+    }),
+  remove: () =>
+    mutationOptions({
+      mutationFn: (id: number) => nodesApi.remove(id),
+    }),
+  sync: () =>
+    mutationOptions({
+      mutationFn: (id: number) => nodesApi.sync(id),
+    }),
+  restart: () =>
+    mutationOptions({
+      mutationFn: (id: number) => nodesApi.restart(id),
+    }),
+  reboot: () =>
+    mutationOptions({
+      mutationFn: (id: number) => nodesApi.reboot(id),
+    }),
+  rotateIp: () =>
+    mutationOptions({
+      mutationFn: ({ id, body }: { id: number; body: NodeRotateIPRequest }) => nodesApi.rotateIp(id, body),
+    }),
+  realityKeygen: () =>
+    mutationOptions({
+      mutationFn: () => nodesApi.realityKeygen(),
+    }),
+  previewConfig: () =>
+    mutationOptions({
+      mutationFn: ({ id, body }: { id: number; body: NodeConfigPreviewRequest }) =>
+        nodesApi.previewConfig(id, body),
+    }),
+  validateConfig: () =>
+    mutationOptions({
+      mutationFn: ({
+        id,
+        body,
+        dryRunAgent = false,
+      }: {
+        id: number;
+        body: NodeConfigValidateRequest;
+        dryRunAgent?: boolean;
+      }) => nodesApi.validateConfig(id, body, dryRunAgent),
+    }),
+  updateConfig: () =>
+    mutationOptions({
+      mutationFn: ({ id, body }: { id: number; body: NodeConfigUpdateRequest }) =>
+        nodesApi.updateConfig(id, body),
+    }),
+  resetConfig: () =>
+    mutationOptions({
+      mutationFn: ({ id, body }: { id: number; body?: NodeConfigResetRequest }) =>
+        nodesApi.resetConfig(id, body),
+    }),
+};

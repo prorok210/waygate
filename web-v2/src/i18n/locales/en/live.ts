@@ -1,0 +1,17 @@
+export const liveEn = {
+  statusLive: 'Live',
+  statusConnecting: 'Connecting',
+  statusReconnecting: 'Reconnecting',
+  statusPaused: 'Paused',
+  statusPolling: 'Polling (15s)',
+  pauseUpdates: 'Pause live updates',
+  resumeUpdates: 'Resume live updates',
+  reconnectNow: 'Reconnect live stream',
+  toggleAria: 'Toggle live updates',
+  announceLive: 'Real-time event stream connected',
+  announcePaused: 'Real-time updates paused',
+  announceReconnecting: 'Reconnecting to event stream',
+  announcePolling: 'Real-time stream unavailable, using 15 second polling fallback',
+  syncWarningTitle: 'Node Sync Warning',
+  syncWarningBody: 'Changes were saved, but one or more nodes failed to sync: {{detail}}',
+} as const;

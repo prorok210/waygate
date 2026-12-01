@@ -1,25 +1,15 @@
 import { useCallback, useMemo } from 'react';
-import { QueryClient, QueryClientProvider, useQueryClient } from '@tanstack/react-query';
+import type { QueryClient } from '@tanstack/react-query';
+import { QueryClientProvider, useQueryClient } from '@tanstack/react-query';
 import { BrowserRouter, useNavigate } from 'react-router-dom';
+import { ToastProvider, useToast } from '@/common/ui';
+import { I18nProvider } from '@/i18n';
+import { AuthProvider, BootScreen, useAuth } from '@/modules/auth';
+import { SSEProvider, useSSE, useSyncWarningToast } from '@/modules/live';
 import { authApi } from '../api/queries';
-import { SSEProvider, useSSE } from '../api/sse';
 import { AppShell } from '../components/shell';
-import { ToastProvider, useToast } from '../components/ui';
-import { BootScreen } from '../features/auth';
-import { AuthProvider, useAuth } from './AuthContext';
+import { createDefaultQueryClient } from './queryClient';
 import { AuthenticatedRoutes, DocumentTitleSync, UnauthenticatedRoutes } from './routes';
-
-function createDefaultQueryClient(): QueryClient {
-  return new QueryClient({
-    defaultOptions: {
-      queries: {
-        retry: 1,
-        refetchOnWindowFocus: false,
-        staleTime: 10_000,
-      },
-    },
-  });
-}
 
 const defaultQueryClient = createDefaultQueryClient();
 
@@ -92,30 +82,15 @@ function AppContent() {
 }
 
 function AuthWithToast({ skipInitialBoot = false }: { skipInitialBoot?: boolean }) {
-  const { toast } = useToast();
   const queryClient = useQueryClient();
-
-  const handleSyncWarning = useCallback(
-    (warning: string) => {
-      toast({
-        severity: 'warning',
-        title: 'Node Sync Warning',
-        description: warning,
-      });
-    },
-    [toast],
-  );
+  useSyncWarningToast();
 
   const handleSessionCleared = useCallback(() => {
     queryClient.clear();
   }, [queryClient]);
 
   return (
-    <AuthProvider
-      skipInitialBoot={skipInitialBoot}
-      onSyncWarning={handleSyncWarning}
-      onSessionCleared={handleSessionCleared}
-    >
+    <AuthProvider skipInitialBoot={skipInitialBoot} onSessionCleared={handleSessionCleared}>
       <AppContent />
     </AuthProvider>
   );
@@ -131,9 +106,11 @@ export function AppRoot({ queryClient, skipInitialBoot = false }: AppRootProps =
 
   return (
     <QueryClientProvider client={activeQueryClient}>
-      <ToastProvider>
-        <AuthWithToast skipInitialBoot={skipInitialBoot} />
-      </ToastProvider>
+      <I18nProvider>
+        <ToastProvider>
+          <AuthWithToast skipInitialBoot={skipInitialBoot} />
+        </ToastProvider>
+      </I18nProvider>
     </QueryClientProvider>
   );
 }

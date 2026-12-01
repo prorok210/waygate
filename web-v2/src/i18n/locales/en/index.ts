@@ -1,0 +1,42 @@
+import type { DeepStringify } from '../../types';
+import { accountEn } from './account';
+import { adminsEn } from './admins';
+import { alertsEn } from './alerts';
+import { auditEn } from './audit';
+import { authEn } from './auth';
+import { chainsEn } from './chains';
+import { commonEn } from './common';
+import { coresEn } from './cores';
+import { gatewaysEn } from './gateways';
+import { ipEn } from './ip';
+import { liveEn } from './live';
+import { navEn } from './nav';
+import { nodesEn } from './nodes';
+import { overviewEn } from './overview';
+import { providersEn } from './providers';
+import { settingsEn } from './settings';
+import { subscriptionsEn } from './subscriptions';
+import { usersEn } from './users';
+
+export const en = {
+  common: commonEn,
+  nav: navEn,
+  live: liveEn,
+  auth: authEn,
+  overview: overviewEn,
+  nodes: nodesEn,
+  cores: coresEn,
+  gateways: gatewaysEn,
+  providers: providersEn,
+  chains: chainsEn,
+  users: usersEn,
+  subscriptions: subscriptionsEn,
+  alerts: alertsEn,
+  ip: ipEn,
+  audit: auditEn,
+  settings: settingsEn,
+  admins: adminsEn,
+  account: accountEn,
+} as const;
+
+export type I18nMessages = DeepStringify<typeof en>;
