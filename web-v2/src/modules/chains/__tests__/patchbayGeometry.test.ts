@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { computePatchbayGeometry, resolvePatchbayMode } from '../patchbayGeometry';
+import { computePatchbayGeometry, resolvePatchbayMode } from '../model/patchbayGeometry';
 
 describe('patchbayGeometry', () => {
   it('computes single-row horizontal segments and arrowheads when items <= maxPerRow', () => {
@@ -10,7 +10,7 @@ describe('patchbayGeometry', () => {
     });
 
     expect(geo.rows).toBe(1);
-    expect(geo.nodes).toHaveLength(5); // entry + 3 hops + egress
+    expect(geo.nodes).toHaveLength(5);
     expect(geo.connectors).toHaveLength(4);
     expect(geo.connectors.every((c) => c.kind === 'horizontal')).toBe(true);
     for (const conn of geo.connectors) {
@@ -32,12 +32,10 @@ describe('patchbayGeometry', () => {
     expect(geo.nodes).toHaveLength(5);
     expect(geo.connectors).toHaveLength(4);
 
-    // Edge 2 wraps from row 0 col 2 -> row 1 col 0
     const wrapEdge = geo.connectors[2];
     expect(wrapEdge?.kind).toBe('wrap');
     expect(wrapEdge?.pathD).toMatch(/^M .+ C .+ L .+ C /);
 
-    // Pill is centered vertically in the mid-lane channel between row 0 and row 1
     const row0Node = geo.nodes[0]!;
     const row1Node = geo.nodes[3]!;
     expect(wrapEdge!.pillY).toBeGreaterThan(row0Node.y + row0Node.height);
@@ -57,7 +55,6 @@ describe('patchbayGeometry', () => {
 
     const firstConn = geo.connectors[0]!;
     expect(firstConn.pillX).toBe(geo.width / 2);
-    // Downward triangle points share y for base and have tip below
     const pts = firstConn.arrowPoints.split(' ').map((p) => p.split(',').map(Number));
     expect(pts[1]![1]).toBeGreaterThan(pts[0]![1]!);
     expect(pts[1]![1]).toBeGreaterThan(pts[2]![1]!);

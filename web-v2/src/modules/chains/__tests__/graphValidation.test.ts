@@ -1,77 +1,22 @@
 import { describe, expect, it } from 'vitest';
-import type { ChainDTO, GatewayDTO, NodeDTO } from '../../../api/types';
+import type { ChainDTO } from '@/api/types';
 import {
+  type ChainDraft,
   MAX_CHAIN_HOPS,
-  analyzeChainDraft,
   buildCreateChainPayload,
   buildPatchChainPayload,
-  createEmptyDraft,
   draftFromChain,
+  filterCatalogGateways,
+  filterCatalogNodes,
+  isDropInvalidForIndex,
+} from '../model/chainDraft';
+import {
+  analyzeChainDraft,
+  createEmptyDraft,
   getHopGatewayOptions,
   getHopNodeOptions,
-  type ChainDraft,
-} from '../graphValidation';
-
-function makeNode(overrides: Partial<NodeDTO> & { id: number; name: string }): NodeDTO {
-  return {
-    agent_addr: `10.250.0.${overrides.id}:9223`,
-    behind_sni_mux: false,
-    client_transport: 'xhttp',
-    config_mode: 'managed',
-    core_config: {},
-    core_type: 'xray',
-    cover_tls_port: 9443,
-    created_at: '2026-01-01T00:00:00Z',
-    direct_port: 8443,
-    dns_provider_id: null,
-    dns_provider_meta: {},
-    enabled: true,
-    exit_sni_mux: false,
-    host_label_base: overrides.name,
-    ip_provider_id: null,
-    ip_provider_meta: {},
-    last_config_hash: 'abc123',
-    last_error: '',
-    last_seen_at: '2026-01-01T00:00:00Z',
-    last_xray_version: '25.1.1',
-    public_domain: `${overrides.name}.example.com`,
-    public_ipv4: `192.0.2.${10 + overrides.id}`,
-    public_ipv6: `2001:db8::${overrides.id}`,
-    publish_ipv6: false,
-    reality_dest: 'example.com:443',
-    reality_mode: 'self_steal',
-    reality_public_key: 'example-public-key',
-    reality_short_id: '0123456789abcdef',
-    reality_sni: `${overrides.name}.example.com`,
-    transit_port: 8444,
-    transit_transport: 'xhttp',
-    updated_at: '2026-01-01T00:00:00Z',
-    wg_ip: `10.250.0.${overrides.id}`,
-    ...overrides,
-  };
-}
-
-function makeGateway(overrides: Partial<GatewayDTO> & { id: number; name: string }): GatewayDTO {
-  return {
-    created_at: '2026-01-01T00:00:00Z',
-    last_probe_at: null,
-    last_probe_egress_ip: '',
-    last_probe_error: '',
-    last_probe_ok: null,
-    last_probe_rtt_ms: 0,
-    protocol: 'vless',
-    summary: {
-      host: `203.0.113.${50 + overrides.id}`,
-      port: 443,
-      protocol: 'vless',
-      security: 'reality',
-      sni: 'gw.example.com',
-      transport: 'tcp',
-    },
-    updated_at: '2026-01-01T00:00:00Z',
-    ...overrides,
-  };
-}
+} from '../model/graphValidation';
+import { makeGateway, makeNode } from './fixtures';
 
 describe('graphValidation', () => {
   const haproxy1 = makeNode({
@@ -101,6 +46,7 @@ describe('graphValidation', () => {
     name: 'standby-04',
     core_type: 'xray',
     enabled: false,
+    last_seen_at: null,
   });
   const ipv4OnlyNode5 = makeNode({
     id: 5,
@@ -110,13 +56,13 @@ describe('graphValidation', () => {
     wg_ip: '',
   });
 
-  const gw1 = makeGateway({ id: 10, name: 'gw-egress-01' });
-  const gw2 = makeGateway({ id: 11, name: 'gw-transit-02' });
+  const gw1 = makeGateway({ id: 10, name: 'gw-egress-01', last_probe_ok: true });
+  const gw2 = makeGateway({ id: 11, name: 'gw-transit-02', last_probe_ok: false });
 
   const allNodes = [haproxy1, xray2, xray3, disabledNode4, ipv4OnlyNode5];
   const allGateways = [gw1, gw2];
 
-  it('rejects 0 hops and >16 hops while accepting 1..16 hops', () => {
+  it('rejects 0 hops and >16 hops while accepting 1..16 hops with plain operator summary', () => {
     const emptyDraft: ChainDraft = {
       name: 'zero-hops',
       label: '',
@@ -170,6 +116,9 @@ describe('graphValidation', () => {
     });
     expect(validResult.valid).toBe(true);
     expect(validResult.terminatingHopIdx).toBe(0);
+    expect(validResult.summary).not.toMatch(
+      /FAIL-CLOSED GRAPH VERIFIED|TerminatingHopIdx|\[TERM\]|Reverse-topological|\bL4\b/i,
+    );
   });
 
   it('rejects Hop 0 with kind gateway', () => {
@@ -370,7 +319,6 @@ describe('graphValidation', () => {
       true,
     );
 
-    // Disabled chain allows disabled node and missing IPv6
     const disabledDraft: ChainDraft = {
       ...badIpv6,
       enabled: false,
@@ -388,7 +336,6 @@ describe('graphValidation', () => {
     };
     expect(analyzeChainDraft(disabledDraft, { nodes: allNodes, gateways: allGateways }).valid).toBe(true);
 
-    // Blackhole mode allows HAProxy-only chain without terminating Xray hop
     const blackholeDraft: ChainDraft = {
       name: 'sink-drop',
       label: 'Blackhole',
@@ -445,7 +392,6 @@ describe('graphValidation', () => {
     expect(validRes.terminatingHopIdx).toBe(1);
     expect(validRes.hopRoles).toEqual(['entry_relay', 'client_termination']);
 
-    // HAProxy after Xray is rejected
     const haAfterXray: ChainDraft = {
       ...validHaChain,
       hops: [validHaChain.hops[1]!, validHaChain.hops[0]!],
@@ -458,7 +404,6 @@ describe('graphValidation', () => {
     expect(afterRes.issues.some((i) => i.message.includes('cannot be the egress/last hop'))).toBe(true);
     expect(afterRes.issues.some((i) => i.message.includes('cannot follow terminating hop'))).toBe(true);
 
-    // HAProxy before gateway hop is rejected
     const haBeforeGw: ChainDraft = {
       name: 'ha-before-gw',
       label: '',
@@ -499,7 +444,6 @@ describe('graphValidation', () => {
       gwRes.issues.some((i) => i.message.includes('Gateway hop cannot immediately follow an HAProxy node')),
     ).toBe(true);
 
-    // getHopNodeOptions marks unused HAProxy disabled on last hop
     const haproxyUnused = makeNode({
       id: 6,
       name: 'edge-us-06',
@@ -510,7 +454,6 @@ describe('graphValidation', () => {
     expect(haOpt?.disabled).toBe(true);
     expect(haOpt?.reason).toContain('HAProxy cannot be last hop');
 
-    // getHopNodeOptions still marks currently selected HAProxy disabled when in an ineligible position
     const selectedLastHopOpts = getHopNodeOptions(1, haAfterXray, allNodes);
     const selectedLastHaOpt = selectedLastHopOpts.find((o) => o.item.id === haproxy1.id);
     expect(selectedLastHaOpt?.disabled).toBe(true);
@@ -593,7 +536,6 @@ describe('graphValidation', () => {
       ],
     };
 
-    // Duplicate SNI on shared HAProxy port 443
     const collidingSniDraft = draftFromChain({
       ...existingChain,
       id: 100,
@@ -608,7 +550,6 @@ describe('graphValidation', () => {
     expect(dupSniRes.valid).toBe(false);
     expect(dupSniRes.issues.some((i) => i.message.includes('Duplicate SNI'))).toBe(true);
 
-    // Distinct SNI on shared HAProxy port passes when sni_routing_mode=auto
     const distinctSniDraft: ChainDraft = {
       ...collidingSniDraft,
       hops: [collidingSniDraft.hops[0]!, { ...collidingSniDraft.hops[1]!, nodeId: xray3.id }],
@@ -622,7 +563,6 @@ describe('graphValidation', () => {
       }).valid,
     ).toBe(true);
 
-    // sni_routing_mode=off fails when sharing (nodeId, port)
     const haOffNode = makeNode({
       ...haproxy1,
       core_config: { default_listen_port: 443, sni_routing_mode: 'off' },
@@ -856,5 +796,23 @@ describe('graphValidation', () => {
     const gw1DupOpt = dupHopOpts.find((o) => o.item.id === gw1.id);
     expect(gw1DupOpt?.disabled).toBe(true);
     expect(gw1DupOpt?.reason).toBe('Already used at Hop 2');
+  });
+
+  it('filters resource catalog nodes and gateways and flags invalid drag targets', () => {
+    expect(filterCatalogNodes(allNodes, 'core', 'all').map((n) => n.id)).toEqual([xray2.id]);
+    expect(filterCatalogNodes(allNodes, '', 'online').some((n) => n.id === disabledNode4.id)).toBe(false);
+    expect(filterCatalogNodes(allNodes, '', 'wg0').some((n) => n.id === ipv4OnlyNode5.id)).toBe(false);
+
+    expect(filterCatalogGateways(allGateways, 'transit', 'all').map((g) => g.id)).toEqual([gw2.id]);
+    expect(filterCatalogGateways(allGateways, '', 'online').map((g) => g.id)).toEqual([gw1.id]);
+
+    const nodesById = new Map(allNodes.map((n) => [n.id, n]));
+    const draft = createEmptyDraft([xray2], 1);
+    expect(
+      isDropInvalidForIndex({ source: 'palette', kind: 'gateway', id: gw1.id }, 0, draft, nodesById),
+    ).toBe(true);
+    expect(
+      isDropInvalidForIndex({ source: 'palette', kind: 'node', id: haproxy1.id }, 0, draft, nodesById),
+    ).toBe(false);
   });
 });

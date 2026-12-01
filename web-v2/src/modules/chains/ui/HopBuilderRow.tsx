@@ -1,10 +1,18 @@
-import type { DragEvent } from 'react';
-import type { ChainHopKind, ChainHopTransitFamily, GatewayDTO, NodeDTO } from '../../api/types';
-import { CoreHaproxy, CoreXray, GatewayHex } from '../../components/icons';
-import { Button, Select, TextInput } from '../../components/ui';
-import { cn } from '../../lib/cn';
-import type { ChainDraft, ChainHopDraft, ChainHopRole, GraphValidationIssue } from './graphValidation';
-import { getHopGatewayOptions, getHopNodeOptions, getNodeCoreType } from './graphValidation';
+import { useMemo } from 'react';
+import type { DragEvent, KeyboardEvent } from 'react';
+import type { ChainHopKind, ChainHopTransitFamily, GatewayDTO, NodeDTO } from '@/api/types';
+import { cn } from '@/common/cn';
+import { Button, CoreHaproxy, CoreXray, GatewayHex, MoreVertical, Select, TextInput } from '@/common/ui';
+import { useI18n } from '@/i18n';
+import type {
+  ChainDraft,
+  ChainHopDraft,
+  ChainHopRole,
+  GraphValidationIssue,
+  PuzzleDragPayload,
+} from '../model/chainDraft';
+import { getNodeCoreType, isHAProxySourceHop, isWg0ForbiddenAt } from '../model/chainDraft';
+import { getHopGatewayOptions, getHopNodeOptions } from '../model/graphValidation';
 
 export interface HopBuilderRowProps {
   hop: ChainHopDraft;
@@ -16,15 +24,15 @@ export interface HopBuilderRowProps {
   gateways: GatewayDTO[];
   issues: GraphValidationIssue[];
   isDragging?: boolean;
-  isDropOver?: boolean;
+  dropState?: 'none' | 'valid' | 'invalid';
   onChange: (index: number, next: ChainHopDraft) => void;
   onMoveUp: (index: number) => void;
   onMoveDown: (index: number) => void;
   onRemove: (index: number) => void;
-  onDragStart?: (index: number, event: DragEvent<HTMLDivElement>) => void;
-  onDragOver?: (index: number, event: DragEvent<HTMLDivElement>) => void;
-  onDrop?: (index: number, event: DragEvent<HTMLDivElement>) => void;
-  onDragEnd?: () => void;
+  onStartDrag: (event: DragEvent<HTMLElement>, payload: PuzzleDragPayload) => void;
+  onDragOver: (index: number, event: DragEvent<HTMLElement>) => void;
+  onDrop: (index: number, event: DragEvent<HTMLElement>) => void;
+  onDragEnd: () => void;
 }
 
 export function HopBuilderRow({
@@ -37,22 +45,23 @@ export function HopBuilderRow({
   gateways,
   issues,
   isDragging = false,
-  isDropOver = false,
+  dropState = 'none',
   onChange,
   onMoveUp,
   onMoveDown,
   onRemove,
-  onDragStart,
+  onStartDrag,
   onDragOver,
   onDrop,
   onDragEnd,
 }: HopBuilderRowProps) {
+  const { t } = useI18n();
   const isTerminating = role === 'client_termination';
+  const nodesById = useMemo(() => new Map(nodes.map((n) => [n.id, n])), [nodes]);
   const nodeOptions = getHopNodeOptions(index, draft, nodes);
   const gatewayOptions = getHopGatewayOptions(index, draft, gateways);
 
-  const selectedNode =
-    hop.kind === 'node' && hop.nodeId !== null ? nodes.find((n) => n.id === hop.nodeId) : undefined;
+  const selectedNode = hop.kind === 'node' && hop.nodeId !== null ? nodesById.get(hop.nodeId) : undefined;
   const selectedGateway =
     hop.kind === 'gateway' && hop.gatewayId !== null
       ? gateways.find((g) => g.id === hop.gatewayId)
@@ -60,8 +69,8 @@ export function HopBuilderRow({
 
   const coreType = getNodeCoreType(selectedNode);
   const hopIssues = issues.filter((issue) => issue.hopIndex === index);
-  const prevHop = index > 0 ? draft.hops[index - 1] : undefined;
-  const wg0BlockedByGateway = prevHop?.kind === 'gateway';
+  const wg0BlockedByGateway = isWg0ForbiddenAt(draft.hops, index);
+  const recommendIpv6 = hop.kind === 'node' && isHAProxySourceHop(draft.hops, index, nodesById);
 
   const handleKindChange = (nextKind: ChainHopKind) => {
     if (index === 0 || nextKind === hop.kind) return;
@@ -88,14 +97,24 @@ export function HopBuilderRow({
     }
   };
 
+  const handleDragHandleKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
+    if (event.key === 'ArrowUp' && index > 0) {
+      event.preventDefault();
+      onMoveUp(index);
+    } else if (event.key === 'ArrowDown' && index < totalHops - 1) {
+      event.preventDefault();
+      onMoveDown(index);
+    }
+  };
+
   const roleBadgeLabel =
     role === 'client_termination'
-      ? 'Client Termination · Billing'
+      ? t('chains.clientTerminationBilling')
       : role === 'entry_relay'
-        ? 'Entry Relay'
+        ? t('chains.entryRelay')
         : draft.egressMode === 'blackhole' && index === totalHops - 1
-          ? 'Egress · Drop'
-          : 'Egress';
+          ? t('chains.egressDropRole')
+          : t('chains.egressRole');
 
   const eligibleNodes = nodeOptions.filter((o) => !o.disabled);
   const ineligibleNodes = nodeOptions.filter((o) => o.disabled);
@@ -105,59 +124,70 @@ export function HopBuilderRow({
   return (
     <div
       data-testid={`hop-builder-row-${index}`}
+      data-drop-state={dropState}
       draggable={totalHops > 1}
-      onDragStart={(e) => onDragStart?.(index, e)}
-      onDragOver={(e) => onDragOver?.(index, e)}
-      onDrop={(e) => onDrop?.(index, e)}
-      onDragEnd={() => onDragEnd?.()}
+      onDragStart={(e) => onStartDrag(e, { source: 'track', index })}
+      onDragOver={(e) => onDragOver(index, e)}
+      onDrop={(e) => onDrop(index, e)}
+      onDragEnd={onDragEnd}
       className={cn(
-        'relative flex flex-col gap-3 overflow-hidden rounded-[12px] border bg-[#13131D] p-3.5 transition-[border-color,transform,background-color] duration-150 ease-out',
+        'relative flex flex-col gap-3 overflow-hidden rounded-md border bg-capsule p-3.5 transition-[border-color,transform,background-color] duration-150 ease-out',
         isDragging
-          ? 'scale-[1.01] border-[#9D86FF] bg-[#171721] opacity-90 shadow-[0_16px_40px_rgba(0,0,0,0.68)]'
-          : isDropOver
-            ? 'border-dashed border-[#9D86FF] bg-[rgba(123,97,255,0.14)]'
-            : hopIssues.length > 0
-              ? 'border-[#F87171]/60'
-              : 'border-white/8 hover:border-white/14',
+          ? 'scale-[1.01] border-accent-signal bg-elevated opacity-90 shadow-overlay'
+          : dropState === 'invalid'
+            ? 'border-dashed border-crit bg-crit-tint/70'
+            : dropState === 'valid'
+              ? 'border-dashed border-accent-signal bg-accent-tint'
+              : hopIssues.length > 0
+                ? 'border-crit/60'
+                : 'border-line-hairline hover:border-line-rim',
       )}
     >
       {isTerminating ? (
-        <span aria-hidden="true" className="absolute inset-x-0 top-0 h-[2px] bg-[#4FD1C5]" />
+        <span aria-hidden="true" className="absolute inset-x-0 top-0 h-[2px] bg-series-teal" />
       ) : null}
 
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2">
-          <span
-            translate="no"
-            className={cn('type-mono-sm font-semibold', isTerminating ? 'text-[#9D86FF]' : 'text-[#A0A4B8]')}
+          <button
+            type="button"
+            aria-label={t('chains.dragHandleAria', { index })}
+            onKeyDown={handleDragHandleKeyDown}
+            className="waygate-touch-target inline-flex h-7 cursor-grab items-center gap-1 rounded-sm border border-line-hairline bg-elevated px-1.5 text-fg-secondary hover:border-line-rim hover:text-fg active:cursor-grabbing"
           >
-            Hop {index}
-          </span>
+            <MoreVertical size={13} />
+            <span
+              translate="no"
+              className={cn('type-mono-sm font-semibold', isTerminating ? 'text-accent-signal' : 'text-fg')}
+            >
+              Hop {index}
+            </span>
+          </button>
 
-          <span aria-hidden="true" className="inline-flex items-center text-[#A0A4B8]">
+          <span aria-hidden="true" className="inline-flex items-center text-fg-secondary">
             {hop.kind === 'gateway' ? (
-              <GatewayHex size={15} className="text-[#D67BE8]" />
+              <GatewayHex size={15} className="text-series-orchid" />
             ) : coreType === 'haproxy' ? (
-              <CoreHaproxy size={15} className="text-[#D67BE8]" />
+              <CoreHaproxy size={15} className="text-series-orchid" />
             ) : (
-              <CoreXray size={15} className="text-[#4FD1C5]" />
+              <CoreXray size={15} className="text-series-teal" />
             )}
           </span>
 
           <span
             className={cn(
               'inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[0.75rem] font-medium whitespace-nowrap',
-              isTerminating ? 'bg-[#122C2D] text-[#4FD1C5]' : 'bg-[#1B1C26] text-[#A0A4B8]',
+              isTerminating ? 'bg-teal-tint text-series-teal' : 'bg-muted-tint text-fg-secondary',
             )}
           >
             {isTerminating ? (
-              <span aria-hidden="true" className="size-1.5 rounded-full bg-[#4FD1C5]" />
+              <span aria-hidden="true" className="size-1.5 rounded-full bg-series-teal" />
             ) : null}
             {roleBadgeLabel}
           </span>
 
           {selectedNode ? (
-            <span translate="no" className="type-mono-sm text-[#8B8FA3]">
+            <span translate="no" className="type-mono-sm text-fg-muted">
               {coreType} ·{' '}
               {coreType === 'haproxy'
                 ? `:${draft.entryPort > 0 ? draft.entryPort : 443}`
@@ -165,7 +195,7 @@ export function HopBuilderRow({
               · {selectedNode.public_ipv4 || selectedNode.public_ipv6 || selectedNode.wg_ip || 'no IP'}
             </span>
           ) : selectedGateway ? (
-            <span translate="no" className="type-mono-sm text-[#8B8FA3]">
+            <span translate="no" className="type-mono-sm text-fg-muted">
               {selectedGateway.protocol} · :{selectedGateway.summary?.port ?? 443} ·{' '}
               {selectedGateway.summary?.host ?? '—'}
             </span>
@@ -177,55 +207,57 @@ export function HopBuilderRow({
             variant="secondary"
             size="sm"
             disabled={index === 0}
-            aria-label={`Move Hop ${index} up`}
+            aria-label={t('chains.moveHopUpAria', { index })}
             onClick={() => onMoveUp(index)}
           >
-            Up
+            {t('chains.moveUp')}
           </Button>
           <Button
             variant="secondary"
             size="sm"
             disabled={index === totalHops - 1}
-            aria-label={`Move Hop ${index} down`}
+            aria-label={t('chains.moveHopDownAria', { index })}
             onClick={() => onMoveDown(index)}
           >
-            Down
+            {t('chains.moveDown')}
           </Button>
           <Button
             variant="danger-outline"
             size="sm"
             disabled={totalHops <= 1}
-            aria-label={`Remove Hop ${index}`}
+            aria-label={t('chains.removeHopAria', { index })}
             onClick={() => onRemove(index)}
           >
-            Remove
+            {t('chains.removeHop')}
           </Button>
         </div>
       </div>
 
       <div className="grid grid-cols-1 gap-2.5 md:grid-cols-12">
-        {/* Kind Selector */}
         <div className="md:col-span-2">
-          <label htmlFor={`hop-kind-${index}`} className="type-meta mb-1 block text-[#A0A4B8]">
-            Kind
+          <label htmlFor={`hop-kind-${index}`} className="type-meta mb-1 block text-fg-secondary">
+            {t('chains.kindLabel')}
           </label>
           <Select
             id={`hop-kind-${index}`}
             value={hop.kind}
             disabled={index === 0}
             onChange={(e) => handleKindChange(e.target.value as ChainHopKind)}
+            className={cn(
+              'bg-elevated text-fg',
+              index === 0 ? 'disabled:opacity-85 border-line-rim' : 'border-line-control',
+            )}
           >
-            <option value="node">Node</option>
+            <option value="node">{t('chains.kindNode')}</option>
             <option value="gateway" disabled={index === 0}>
-              Gateway
+              {t('chains.kindGateway')}
             </option>
           </Select>
         </div>
 
-        {/* Target Node / Gateway Selector */}
         <div className="md:col-span-5">
-          <label htmlFor={`hop-target-${index}`} className="type-meta mb-1 block text-[#A0A4B8]">
-            {hop.kind === 'node' ? 'Managed Node' : 'External Gateway'}
+          <label htmlFor={`hop-target-${index}`} className="type-meta mb-1 block text-fg-secondary">
+            {hop.kind === 'node' ? t('chains.targetNodeLabel') : t('chains.targetGatewayLabel')}
           </label>
           {hop.kind === 'node' ? (
             <Select
@@ -240,9 +272,9 @@ export function HopBuilderRow({
                 });
               }}
             >
-              <option value="">Select a node…</option>
+              <option value="">{t('chains.selectNodePlaceholder')}</option>
               {eligibleNodes.length > 0 ? (
-                <optgroup label="Eligible Nodes">
+                <optgroup label={t('chains.eligibleNodesGroup')}>
                   {eligibleNodes.map(({ item }) => (
                     <option key={item.id} value={String(item.id)}>
                       {item.name} ({getNodeCoreType(item)})
@@ -251,7 +283,7 @@ export function HopBuilderRow({
                 </optgroup>
               ) : null}
               {ineligibleNodes.length > 0 ? (
-                <optgroup label="Unavailable for This Position">
+                <optgroup label={t('chains.unavailableNodesGroup')}>
                   {ineligibleNodes.map(({ item, reason }) => (
                     <option key={item.id} value={String(item.id)} disabled>
                       {item.name} ({getNodeCoreType(item)}) — {reason}
@@ -273,9 +305,9 @@ export function HopBuilderRow({
                 });
               }}
             >
-              <option value="">Select a gateway…</option>
+              <option value="">{t('chains.selectGatewayPlaceholder')}</option>
               {eligibleGateways.length > 0 ? (
-                <optgroup label="Eligible Gateways">
+                <optgroup label={t('chains.eligibleGatewaysGroup')}>
                   {eligibleGateways.map(({ item }) => (
                     <option key={item.id} value={String(item.id)}>
                       {item.name} ({item.protocol})
@@ -284,7 +316,7 @@ export function HopBuilderRow({
                 </optgroup>
               ) : null}
               {ineligibleGateways.length > 0 ? (
-                <optgroup label="Unavailable">
+                <optgroup label={t('chains.unavailableGatewaysGroup')}>
                   {ineligibleGateways.map(({ item, reason }) => (
                     <option key={item.id} value={String(item.id)} disabled>
                       {item.name} ({item.protocol}) — {reason}
@@ -296,13 +328,12 @@ export function HopBuilderRow({
           )}
         </div>
 
-        {/* Transit Family */}
         <div className="md:col-span-2">
-          <label htmlFor={`hop-transit-${index}`} className="type-meta mb-1 block text-[#A0A4B8]">
-            Transit
+          <label htmlFor={`hop-transit-${index}`} className="type-meta mb-1 block text-fg-secondary">
+            {t('chains.transitLabel')}
           </label>
           {hop.kind === 'gateway' ? (
-            <Select id={`hop-transit-${index}`} value="auto" disabled>
+            <Select id={`hop-transit-${index}`} value="auto" disabled className="disabled:opacity-80">
               <option value="auto">auto</option>
             </Select>
           ) : (
@@ -319,16 +350,15 @@ export function HopBuilderRow({
               <option value="ipv4">ipv4</option>
               <option value="ipv6">ipv6</option>
               <option value="wg0" disabled={wg0BlockedByGateway}>
-                {wg0BlockedByGateway ? 'wg0 (unavailable after gateway)' : 'wg0'}
+                {wg0BlockedByGateway ? t('chains.wg0UnavailableOption') : 'wg0'}
               </option>
             </Select>
           )}
         </div>
 
-        {/* Optional Transit UUID */}
         <div className="md:col-span-3">
-          <label htmlFor={`hop-uuid-${index}`} className="type-meta mb-1 block text-[#A0A4B8]">
-            Transit UUID
+          <label htmlFor={`hop-uuid-${index}`} className="type-meta mb-1 block text-fg-secondary">
+            {t('chains.transitUuidLabel')}
           </label>
           <TextInput
             id={`hop-uuid-${index}`}
@@ -337,10 +367,10 @@ export function HopBuilderRow({
             value={index === 0 || hop.kind === 'gateway' ? '' : hop.transitUuid}
             placeholder={
               index === 0
-                ? 'Entry hop (none)'
+                ? t('chains.transitUuidEntryPlaceholder')
                 : hop.kind === 'gateway'
-                  ? 'N/A for gateway'
-                  : 'Auto-generated if blank'
+                  ? t('chains.transitUuidGatewayPlaceholder')
+                  : t('chains.transitUuidAutoPlaceholder')
             }
             onChange={(e) =>
               onChange(index, {
@@ -352,10 +382,21 @@ export function HopBuilderRow({
         </div>
       </div>
 
+      {recommendIpv6 ? (
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="inline-flex items-center rounded-full border border-info/35 bg-info-tint px-2 py-0.5 text-[0.6875rem] font-medium text-info">
+            {t('chains.recommendedIpv6Badge')}
+          </span>
+          {hop.transitFamily !== 'ipv6' ? (
+            <span className="type-meta text-fg-muted">{t('chains.recommendedIpv6Hint')}</span>
+          ) : null}
+        </div>
+      ) : null}
+
       {hopIssues.length > 0 ? (
         <div className="flex flex-col gap-1" role="alert">
           {hopIssues.map((issue, idx) => (
-            <p key={idx} className="type-meta text-[#F87171]">
+            <p key={idx} className="type-meta text-crit">
               {issue.message}
             </p>
           ))}

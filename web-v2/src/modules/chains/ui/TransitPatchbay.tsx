@@ -1,11 +1,15 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import type { ChainDTO, ChainProbeResultDTO, GatewayDTO, NodeDTO } from '../../api/types';
-import { BentoDrillButton } from '../../components/ui';
-import { cn } from '../../lib/cn';
-import type { ChainDraft, GraphAnalysis } from './graphValidation';
-import { analyzeChainDraft, draftFromChain } from './graphValidation';
-import type { PatchbayMode } from './patchbayGeometry';
-import { resolvePatchbayMode } from './patchbayGeometry';
+import { useMemo, useRef } from 'react';
+import type { ReactNode } from 'react';
+import type { ChainDTO, ChainProbeResultDTO, GatewayDTO, NodeDTO } from '@/api/types';
+import { cn } from '@/common/cn';
+import { BentoDrillButton } from '@/common/ui';
+import { useI18n } from '@/i18n';
+import { useContainerWidth } from '../hooks/useContainerWidth';
+import type { ChainDraft, GraphAnalysis } from '../model/chainDraft';
+import { draftFromChain } from '../model/chainDraft';
+import { analyzeChainDraft } from '../model/graphValidation';
+import type { PatchbayMode } from '../model/patchbayGeometry';
+import { resolvePatchbayMode } from '../model/patchbayGeometry';
 import type { PatchbayHopSpec } from './WrappingPatchbay';
 import { WrappingPatchbay } from './WrappingPatchbay';
 
@@ -17,12 +21,14 @@ export interface TransitPatchbayProps {
   probeResult?: ChainProbeResultDTO | null;
   analysis?: GraphAnalysis;
   title?: string;
+  headerAction?: ReactNode;
   onInspect?: () => void;
   animatePulse?: boolean;
   modeOverride?: PatchbayMode;
   maxPerRowOverride?: number;
   draggingHopIndex?: number | null;
   dropTargetHopIndex?: number | null;
+  footerSlot?: ReactNode;
   className?: string;
 }
 
@@ -34,42 +40,19 @@ export function TransitPatchbay({
   probeResult,
   analysis: providedAnalysis,
   title,
+  headerAction,
   onInspect,
   animatePulse = false,
   modeOverride,
   maxPerRowOverride,
   draggingHopIndex = null,
   dropTargetHopIndex = null,
+  footerSlot,
   className,
 }: TransitPatchbayProps) {
+  const { t } = useI18n();
   const containerRef = useRef<HTMLDivElement | null>(null);
-  const [measuredWidth, setMeasuredWidth] = useState<number>(1080);
-
-  useEffect(() => {
-    const el = containerRef.current;
-    if (!el || modeOverride) return;
-
-    const updateWidth = () => {
-      const next = el.clientWidth;
-      if (next > 0) {
-        setMeasuredWidth(next);
-      }
-    };
-
-    updateWidth();
-    if (typeof ResizeObserver === 'function') {
-      const observer = new ResizeObserver((entries) => {
-        for (const entry of entries) {
-          if (entry.contentRect.width > 0) {
-            setMeasuredWidth(entry.contentRect.width);
-          }
-        }
-      });
-      observer.observe(el);
-      return () => observer.disconnect();
-    }
-    return undefined;
-  }, [modeOverride]);
+  const measuredWidth = useContainerWidth(containerRef, Boolean(modeOverride));
 
   const effectiveDraft = useMemo(() => {
     if (draft) return draft;
@@ -115,25 +98,26 @@ export function TransitPatchbay({
       }
     : resolvePatchbayMode(measuredWidth);
 
-  const headingTitle = title ?? (chain ? `Selected Chain Topology · ${chain.name}` : 'Live Topology Preview');
+  const headingTitle =
+    title ?? (chain ? t('chains.topologyTitle', { name: chain.name }) : t('chains.previewTitle'));
 
   const egressSummary =
     effectiveDraft.egressMode === 'blackhole'
-      ? 'Blackhole Egress'
+      ? t('chains.egressBlackholeFull')
       : effectiveDraft.egressMode === 'gateway'
-        ? `Gateway Egress${
-            effectiveDraft.gatewayId !== null && gatewaysById.has(effectiveDraft.gatewayId)
-              ? ` (${gatewaysById.get(effectiveDraft.gatewayId)?.name})`
-              : ''
-          }`
-        : 'Direct Egress';
+        ? effectiveDraft.gatewayId !== null && gatewaysById.has(effectiveDraft.gatewayId)
+          ? `${t('chains.egressGatewayFull')} (${gatewaysById.get(effectiveDraft.gatewayId)?.name})`
+          : t('chains.egressGatewayFull')
+        : t('chains.egressDirectFull');
 
   const termSummary =
     analysis.terminatingHopIdx >= 0
-      ? `Terminating Hop ${analysis.terminatingHopIdx}${
-          analysis.terminatingNode ? ` (${analysis.terminatingNode.name})` : ''
-        }`
-      : 'No Terminating Hop';
+      ? t('chains.terminationSummaryNamed', {
+          name: analysis.terminatingNode
+            ? analysis.terminatingNode.name
+            : `Hop ${analysis.terminatingHopIdx}`,
+        })
+      : t('chains.terminationSummaryNone');
 
   return (
     <section
@@ -141,23 +125,24 @@ export function TransitPatchbay({
       aria-label={headingTitle}
       data-testid="transit-patchbay"
       className={cn(
-        'waygate-card flex flex-col gap-3 rounded-[16px] border border-white/8 bg-[#0D0D14] p-4 md:p-5',
+        'waygate-card flex flex-col gap-3 rounded-lg border border-line-hairline bg-input p-4 md:p-5',
         className,
       )}
     >
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 translate="no" className="type-heading-display text-[#F8FAFC]">
-          {headingTitle}
-        </h2>
+        <div className="flex min-w-0 flex-col gap-0.5">
+          <h2 translate="no" className="type-heading-display text-fg">
+            {headingTitle}
+          </h2>
+          <span className="type-meta text-fg-secondary">{t('chains.topologyLegend')}</span>
+        </div>
 
-        <div className="flex flex-wrap items-center gap-3">
-          <span className="type-meta text-[#A0A4B8]">
-            Roles: Entry Relay → Client Termination (Traffic Accounting) → Egress
-          </span>
+        <div className="flex flex-wrap items-center gap-2">
+          {headerAction}
           {onInspect ? (
             <BentoDrillButton
               onClick={onInspect}
-              aria-label={`Inspect ${effectiveDraft.name || 'chain'} topology`}
+              aria-label={t('chains.inspectTopologyAria', { name: effectiveDraft.name || 'chain' })}
             />
           ) : null}
         </div>
@@ -178,11 +163,16 @@ export function TransitPatchbay({
         dropTargetHopIndex={dropTargetHopIndex}
       />
 
-      <p translate="no" className="type-mono-sm text-[#8B8FA3]">
-        Selected: {effectiveDraft.name || 'draft'} · Entry{' '}
-        {effectiveDraft.entryPort > 0 ? `:${effectiveDraft.entryPort}` : ':Auto'} → {termSummary} →{' '}
-        {egressSummary}
+      <p translate="no" className="type-mono-sm text-fg-muted">
+        {t('chains.topologySummarySelected', {
+          name: effectiveDraft.name || 'draft',
+          entry: effectiveDraft.entryPort > 0 ? `:${effectiveDraft.entryPort}` : ':Auto',
+          termination: termSummary,
+          egress: egressSummary,
+        })}
       </p>
+
+      {footerSlot}
     </section>
   );
 }
