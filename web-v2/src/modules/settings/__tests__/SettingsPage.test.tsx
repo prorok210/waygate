@@ -3,9 +3,10 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { AuthProvider } from '../../../app/AuthContext';
-import { ToastProvider } from '../../../components/ui';
-import { SettingsPage } from '../SettingsPage';
+import { ToastProvider } from '@/common/ui';
+import { I18nProvider } from '@/i18n';
+import { AuthProvider } from '@/modules/auth';
+import { SettingsPage } from '@/pages/SettingsPage';
 
 function renderSettingsPage(initialEntry = '/settings') {
   const queryClient = new QueryClient({
@@ -16,17 +17,19 @@ function renderSettingsPage(initialEntry = '/settings') {
   });
 
   return render(
-    <QueryClientProvider client={queryClient}>
-      <ToastProvider>
-        <AuthProvider skipInitialBoot>
-          <MemoryRouter initialEntries={[initialEntry]}>
-            <Routes>
-              <Route path="/settings" element={<SettingsPage />} />
-            </Routes>
-          </MemoryRouter>
-        </AuthProvider>
-      </ToastProvider>
-    </QueryClientProvider>,
+    <I18nProvider>
+      <QueryClientProvider client={queryClient}>
+        <ToastProvider>
+          <AuthProvider skipInitialBoot>
+            <MemoryRouter initialEntries={[initialEntry]}>
+              <Routes>
+                <Route path="/settings" element={<SettingsPage />} />
+              </Routes>
+            </MemoryRouter>
+          </AuthProvider>
+        </ToastProvider>
+      </QueryClientProvider>
+    </I18nProvider>,
   );
 }
 
@@ -44,6 +47,64 @@ describe('SettingsPage (S17)', () => {
 
   afterEach(() => {
     vi.unstubAllGlobals();
+  });
+
+  it('supports accessible Tabs keyboard navigation across all 5 settings sections', async () => {
+    const user = userEvent.setup();
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.endsWith('/api/v1/settings/general')) {
+        return jsonResponse({
+          profile_title: 'Waygate VPN',
+          profile_update_hours: 12,
+          sub_base_url: '',
+          sub_base_url_placeholder: false,
+          sub_prefix: '/sub',
+        });
+      }
+      if (url.endsWith('/api/v1/settings')) {
+        return jsonResponse({
+          default_fingerprint: 'firefox',
+          xhttp_path: '/xhttp',
+          xhttp_mode: 'stream-one',
+          x_padding_bytes: '100-1000',
+          clash_template: '',
+          singbox_template: '',
+          xray_json_template: '',
+        });
+      }
+      if (url.endsWith('/api/v1/health')) {
+        return jsonResponse({
+          status: 'ok',
+          version: 'v2.4.0',
+          commit: 'abc1234',
+          web_embedded: true,
+        });
+      }
+      return jsonResponse({});
+    });
+
+    renderSettingsPage('/settings?tab=general');
+
+    const tablist = screen.getByRole('tablist', { name: 'System settings sections' });
+    expect(tablist).toBeInTheDocument();
+
+    const generalTab = screen.getByRole('tab', { name: 'General & Routing' });
+    const coreTab = screen.getByRole('tab', { name: 'Core & Templates' });
+    const systemTab = screen.getByRole('tab', { name: 'System & Backup' });
+
+    expect(generalTab).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('tabpanel')).toBeInTheDocument();
+
+    generalTab.focus();
+    await user.keyboard('{ArrowRight}');
+    expect(coreTab).toHaveAttribute('aria-selected', 'true');
+
+    await user.keyboard('{End}');
+    expect(systemTab).toHaveAttribute('aria-selected', 'true');
+
+    await user.keyboard('{Home}');
+    expect(generalTab).toHaveAttribute('aria-selected', 'true');
   });
 
   it('displays placeholder warning on general tab, enforces dirty tab guard, and saves general settings', async () => {
