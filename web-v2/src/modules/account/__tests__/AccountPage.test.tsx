@@ -124,13 +124,17 @@ describe('AccountPage (S15)', () => {
     securityTab.focus();
     await user.keyboard('{ArrowRight}');
 
-    expect(sessionsTab).toHaveAttribute('aria-selected', 'true');
     await waitFor(() => {
+      expect(sessionsTab).toHaveAttribute('aria-selected', 'true');
+      expect(sessionsTab).toHaveFocus();
       expect(screen.getAllByText('WaygateTestBrowser/1.0').length).toBeGreaterThan(0);
     });
 
     await user.keyboard('{ArrowLeft}');
-    expect(securityTab).toHaveAttribute('aria-selected', 'true');
+    await waitFor(() => {
+      expect(securityTab).toHaveAttribute('aria-selected', 'true');
+      expect(securityTab).toHaveFocus();
+    });
   });
 
   it('prompts dirty guard dialog when switching tabs with unsaved password input', async () => {
