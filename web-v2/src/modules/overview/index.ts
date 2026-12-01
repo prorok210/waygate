@@ -1,1 +1,32 @@
 export { metricsApi, metricsKeys, metricsQueries } from './api/metrics.queries';
+export { useClusterOverview } from './hooks/useClusterOverview';
+export type { QuickFleetScope } from './hooks/useClusterOverview';
+export {
+  buildSortedFleetRows,
+  computeFleetAggregates,
+  evaluateFleetNodeStatus,
+  getNodeCoreType,
+  getNodeEffectiveError,
+  pickDefaultNodeId,
+} from './model/fleetStatus';
+export type {
+  FleetAggregates,
+  FleetNodeStatus,
+  NodeCoreType,
+  NodeHealthState,
+  NodeWithOptionalApplyError,
+} from './model/fleetStatus';
+export { extractOverviewTelemetrySeries, formatOverviewMetricValue } from './model/telemetrySeries';
+export type { OverviewChartPoint, OverviewChartSeries, TelemetryMetricKey } from './model/telemetrySeries';
+export { FleetHealthCard } from './ui/FleetHealthCard';
+export type { FleetHealthCardProps } from './ui/FleetHealthCard';
+export { LiveFleetList } from './ui/LiveFleetList';
+export type { LiveFleetListProps } from './ui/LiveFleetList';
+export { OverviewKpiGrid } from './ui/OverviewKpiGrid';
+export type { OverviewKpiGridProps } from './ui/OverviewKpiGrid';
+export { OverviewTelemetryCard } from './ui/OverviewTelemetryCard';
+export type { OverviewTelemetryCardProps } from './ui/OverviewTelemetryCard';
+export { RecentAlertsCard } from './ui/RecentAlertsCard';
+export type { RecentAlertsCardProps } from './ui/RecentAlertsCard';
+export { RecentAuditCard } from './ui/RecentAuditCard';
+export type { RecentAuditCardProps } from './ui/RecentAuditCard';

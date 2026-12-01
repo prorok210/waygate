@@ -1,7 +1,5 @@
-export { ClusterOverviewPage } from './ClusterOverviewPage';
-export type { ClusterOverviewPageProps } from './ClusterOverviewPage';
-export { MetricAreaChart } from './MetricAreaChart';
-export type { MetricAreaChartProps, MetricAreaChartTab } from './MetricAreaChart';
-export { RingGauge } from './RingGauge';
-export type { RingGaugeColor, RingGaugeProps, RingGaugeSlice } from './RingGauge';
-export type { TelemetryMetricKey } from './telemetryUtils';
+export { ClusterOverviewPage, OverviewPage } from '@/pages/OverviewPage';
+export type { ClusterOverviewPageProps, OverviewPageProps } from '@/pages/OverviewPage';
+export { RingGauge } from '@/common/ui';
+export type { RingGaugeColor, RingGaugeProps, RingGaugeSlice } from '@/common/ui';
+export type { TelemetryMetricKey } from '@/modules/overview';

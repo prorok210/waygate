@@ -1,1 +1,1 @@
-export { AuditPage } from './AuditPage';
+export { AuditPage } from '@/pages/AuditPage';
