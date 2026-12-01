@@ -1,21 +1,30 @@
 import { useState } from 'react';
 import type { FormEvent } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { alertsApi, queryKeys } from '../../api/queries';
-import type { AlertMutePreset, AlertRuleDTO, CreateAlertMuteRequest, NodeDTO } from '../../api/types';
+import type { AlertMutePreset, AlertRuleDTO, CreateAlertMuteRequest, NodeDTO } from '@/api/types';
+import { cn } from '@/common/cn';
 import {
   Button,
+  Drawer,
   FormField,
   InlineAlertBanner,
+  SegmentedControl,
   Select,
-  SlideOverInspector,
   TextInput,
   useToast,
-} from '../../components/ui';
-import { cn } from '../../lib/cn';
-import { ALERT_MUTE_PRESETS, MAX_MUTE_DURATION_SEC, extractApiError, hasControlChars } from './alertMetadata';
+} from '@/common/ui';
+import { useI18n } from '@/i18n';
+import { alertsApi, alertsKeys } from '../api/alerts.queries';
+import {
+  ALERT_MUTE_PRESETS,
+  MAX_MUTE_DURATION_SEC,
+  defaultUntilInputValue,
+  extractAlertApiError,
+  hasControlChars,
+  parseUtcUntilTimestamp,
+} from '../model/alertMetadata';
 
-export interface MuteModalProps {
+export interface MuteDrawerProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   rules: readonly AlertRuleDTO[];
@@ -24,9 +33,11 @@ export interface MuteModalProps {
   initialNodeId?: number | null;
 }
 
+export type MuteModalProps = MuteDrawerProps;
+
 type CustomMode = 'duration' | 'until';
 
-interface MuteModalFormProps {
+interface MuteDrawerFormProps {
   rules: readonly AlertRuleDTO[];
   nodes: readonly NodeDTO[];
   initialRuleId: number | null;
@@ -34,22 +45,10 @@ interface MuteModalFormProps {
   onClose: () => void;
 }
 
-function defaultUntilInputValue(): string {
-  const inTwoHours = new Date(Date.now() + 2 * 3600 * 1000);
-  return `${inTwoHours.toISOString().slice(0, 16)}:00Z`;
-}
-
-function parseUtcUntilTimestamp(rawUntil: string): number {
-  const trimmed = rawUntil.trim();
-  if (!trimmed) return Number.NaN;
-  const isoWithoutTimezone = /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?$/;
-  const normalized = isoWithoutTimezone.test(trimmed) ? `${trimmed.replace(' ', 'T')}Z` : trimmed;
-  return Date.parse(normalized);
-}
-
-function MuteModalForm({ rules, nodes, initialRuleId, initialNodeId, onClose }: MuteModalFormProps) {
+function MuteDrawerForm({ rules, nodes, initialRuleId, initialNodeId, onClose }: MuteDrawerFormProps) {
   const queryClient = useQueryClient();
   const { toast } = useToast();
+  const { t } = useI18n();
 
   const [ruleId, setRuleId] = useState<string>(initialRuleId ? String(initialRuleId) : '');
   const [nodeId, setNodeId] = useState<string>(initialNodeId ? String(initialNodeId) : '');
@@ -69,15 +68,15 @@ function MuteModalForm({ rules, nodes, initialRuleId, initialNodeId, onClose }: 
   const createMutation = useMutation({
     mutationFn: (payload: CreateAlertMuteRequest) => alertsApi.createMute(payload),
     onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.alerts.mutes() });
-      void queryClient.invalidateQueries({ queryKey: queryKeys.alerts.rules() });
+      void queryClient.invalidateQueries({ queryKey: alertsKeys.mutes() });
+      void queryClient.invalidateQueries({ queryKey: alertsKeys.rules() });
       toast({
         severity: 'success',
-        title: 'Alert mute created',
+        title: t('alerts.muteDrawer.toastTitle'),
         description:
           preset === 'until_resolved'
-            ? 'Alerts matching this target are muted until resolved.'
-            : 'Matching alerts are silenced for the configured window.',
+            ? t('alerts.muteDrawer.toastUntilResolved')
+            : t('alerts.muteDrawer.toastTimed'),
       });
       onClose();
     },
@@ -91,39 +90,33 @@ function MuteModalForm({ rules, nodes, initialRuleId, initialNodeId, onClose }: 
     const parsedNodeId = nodeId ? Number.parseInt(nodeId, 10) : null;
 
     if (!parsedRuleId && !parsedNodeId) {
-      setValidationError('Select at least one target: an alert rule, a node, or both.');
+      setValidationError(t('alerts.muteDrawer.valTargetRequired'));
       return;
     }
 
     const trimmedReason = reason.trim();
     if (trimmedReason.length > 256) {
-      setValidationError('Reason must be 256 characters or fewer.');
+      setValidationError(t('alerts.muteDrawer.valReasonLength'));
       return;
     }
     if (hasControlChars(trimmedReason)) {
-      setValidationError('Reason cannot contain control characters.');
+      setValidationError(t('alerts.muteDrawer.valReasonControl'));
       return;
     }
 
-    const payload: CreateAlertMuteRequest = {
-      preset,
-    };
-    if (parsedRuleId && parsedRuleId > 0) {
-      payload.rule_id = parsedRuleId;
-    }
-    if (parsedNodeId && parsedNodeId > 0) {
-      payload.node_id = parsedNodeId;
-    }
-    if (trimmedReason) {
-      payload.reason = trimmedReason;
-    }
+    const payload: CreateAlertMuteRequest = { preset };
+    if (parsedRuleId && parsedRuleId > 0) payload.rule_id = parsedRuleId;
+    if (parsedNodeId && parsedNodeId > 0) payload.node_id = parsedNodeId;
+    if (trimmedReason) payload.reason = trimmedReason;
 
     if (preset === 'custom') {
       if (customMode === 'duration') {
         const parsedSec = Number(durationSecInput.trim());
         if (!Number.isInteger(parsedSec) || parsedSec < 1 || parsedSec > MAX_MUTE_DURATION_SEC) {
           setValidationError(
-            `Custom duration must be an integer between 1 and ${MAX_MUTE_DURATION_SEC.toLocaleString('en-US')} seconds (30 days).`,
+            t('alerts.muteDrawer.valDurationRange', {
+              max: MAX_MUTE_DURATION_SEC.toLocaleString('en-US'),
+            }),
           );
           return;
         }
@@ -132,16 +125,16 @@ function MuteModalForm({ rules, nodes, initialRuleId, initialNodeId, onClose }: 
         const rawUntil = untilInput.trim();
         const parsedTs = parseUtcUntilTimestamp(rawUntil);
         if (!rawUntil || Number.isNaN(parsedTs)) {
-          setValidationError('Provide a valid RFC3339 or UTC date/time for "Until".');
+          setValidationError(t('alerts.muteDrawer.valUntilFormat'));
           return;
         }
         const now = Date.now();
         if (parsedTs <= now) {
-          setValidationError('Custom mute end time must be strictly in the future.');
+          setValidationError(t('alerts.muteDrawer.valUntilFuture'));
           return;
         }
         if (parsedTs - now > MAX_MUTE_DURATION_SEC * 1000) {
-          setValidationError('Custom mute end time cannot exceed 30 days from now.');
+          setValidationError(t('alerts.muteDrawer.valUntilMax'));
           return;
         }
         payload.until = new Date(parsedTs).toISOString();
@@ -151,25 +144,27 @@ function MuteModalForm({ rules, nodes, initialRuleId, initialNodeId, onClose }: 
     createMutation.mutate(payload);
   };
 
-  const apiErr = createMutation.error ? extractApiError(createMutation.error) : null;
+  const apiErr = createMutation.error ? extractAlertApiError(createMutation.error) : null;
 
   return (
-    <SlideOverInspector
+    <Drawer
       open
       onOpenChange={(next) => {
         if (!next) onClose();
       }}
+      side="right"
       width={480}
-      title="Create Alert Mute"
-      subtitle="Silence alert notifications for a rule, a node, or both"
+      title={t('alerts.muteDrawer.title')}
+      subtitle={t('alerts.muteDrawer.subtitle')}
+      closeLabel={t('alerts.muteDrawer.closeLabel')}
       dirty={isDirty && !createMutation.isPending}
       footer={
         <>
           <Button variant="secondary" onClick={onClose} disabled={createMutation.isPending}>
-            Cancel
+            {t('alerts.muteDrawer.cancel')}
           </Button>
           <Button type="submit" form="create-mute-form" variant="primary" loading={createMutation.isPending}>
-            Create Mute
+            {t('alerts.muteDrawer.submit')}
           </Button>
         </>
       }
@@ -185,19 +180,17 @@ function MuteModalForm({ rules, nodes, initialRuleId, initialNodeId, onClose }: 
           />
         ) : null}
 
-        <div className="flex flex-col gap-3 rounded-[12px] border border-white/8 bg-[#111118] p-3.5">
-          <p className="type-meta text-[#A0A4B8]">
-            Choose at least one target. Selecting both narrows the mute to that rule on that specific node.
-          </p>
+        <div className="flex flex-col gap-3 rounded-md border border-line-hairline bg-surface p-3.5">
+          <p className="type-meta text-fg-secondary">{t('alerts.muteDrawer.targetHint')}</p>
 
-          <FormField id="mute-rule-id" label="Alert Rule" optional>
+          <FormField id="mute-rule-id" label={t('alerts.muteDrawer.ruleLabel')} optional>
             <Select
               id="mute-rule-id"
               name="rule_id"
               value={ruleId}
               onChange={(e) => setRuleId(e.target.value)}
             >
-              <option value="">All rules (node-wide mute)</option>
+              <option value="">{t('alerts.muteDrawer.ruleAllOption')}</option>
               {rules.map((rule) => (
                 <option key={rule.id} value={String(rule.id)}>
                   {rule.name} ({rule.metric} {rule.operator} {rule.threshold})
@@ -206,14 +199,14 @@ function MuteModalForm({ rules, nodes, initialRuleId, initialNodeId, onClose }: 
             </Select>
           </FormField>
 
-          <FormField id="mute-node-id" label="Target Node" optional>
+          <FormField id="mute-node-id" label={t('alerts.muteDrawer.nodeLabel')} optional>
             <Select
               id="mute-node-id"
               name="node_id"
               value={nodeId}
               onChange={(e) => setNodeId(e.target.value)}
             >
-              <option value="">All nodes (rule-wide mute)</option>
+              <option value="">{t('alerts.muteDrawer.nodeAllOption')}</option>
               {nodes.map((node) => (
                 <option key={node.id} value={String(node.id)}>
                   {node.name} ({node.public_ipv4 || node.public_domain || node.agent_addr})
@@ -224,8 +217,12 @@ function MuteModalForm({ rules, nodes, initialRuleId, initialNodeId, onClose }: 
         </div>
 
         <div className="flex flex-col gap-2">
-          <span className="type-table text-[#F8FAFC]">Duration Preset</span>
-          <div role="radiogroup" aria-label="Mute duration preset" className="grid grid-cols-3 gap-2">
+          <span className="type-table text-fg">{t('alerts.muteDrawer.presetHeading')}</span>
+          <div
+            role="radiogroup"
+            aria-label={t('alerts.muteDrawer.presetGroupLabel')}
+            className="grid grid-cols-3 gap-2"
+          >
             {ALERT_MUTE_PRESETS.map((item) => {
               const selected = preset === item.value;
               return (
@@ -236,10 +233,10 @@ function MuteModalForm({ rules, nodes, initialRuleId, initialNodeId, onClose }: 
                   aria-checked={selected}
                   onClick={() => setPreset(item.value)}
                   className={cn(
-                    'waygate-touch-target h-10 rounded-full border px-3 text-[0.8125rem] font-medium transition-[background-color,border-color,color] duration-150 ease-out',
+                    'waygate-touch-target min-h-11 rounded-full border px-3 text-[0.8125rem] font-medium transition-[background-color,border-color,color] duration-150 ease-out',
                     selected
-                      ? 'waygate-pill-active border-[#9D86FF]/60 text-[#F8FAFC]'
-                      : 'border-[#626780] bg-[#0D0D14] text-[#A0A4B8] hover:border-[#8388A6] hover:text-[#F8FAFC]',
+                      ? 'waygate-pill-active border-accent-signal/60 text-fg'
+                      : 'border-line-control bg-input text-fg-secondary hover:border-line-control-hover hover:text-fg',
                   )}
                 >
                   {item.label}
@@ -250,48 +247,24 @@ function MuteModalForm({ rules, nodes, initialRuleId, initialNodeId, onClose }: 
         </div>
 
         {preset === 'custom' ? (
-          <div className="flex flex-col gap-3 rounded-[12px] border border-[#9D86FF]/30 bg-[#0D0D14] p-3.5">
-            <div
-              className="flex flex-wrap items-center gap-2"
-              role="radiogroup"
-              aria-label="Custom mute mode"
-            >
-              <button
-                type="button"
-                role="radio"
-                aria-checked={customMode === 'duration'}
-                onClick={() => setCustomMode('duration')}
-                className={cn(
-                  'h-8 rounded-full border px-3 text-[0.75rem] font-medium',
-                  customMode === 'duration'
-                    ? 'waygate-pill-active border-[#9D86FF]/60 text-[#F8FAFC]'
-                    : 'border-white/12 bg-[#171721] text-[#A0A4B8] hover:text-[#F8FAFC]',
-                )}
-              >
-                Duration (Seconds)
-              </button>
-              <button
-                type="button"
-                role="radio"
-                aria-checked={customMode === 'until'}
-                onClick={() => setCustomMode('until')}
-                className={cn(
-                  'h-8 rounded-full border px-3 text-[0.75rem] font-medium',
-                  customMode === 'until'
-                    ? 'waygate-pill-active border-[#9D86FF]/60 text-[#F8FAFC]'
-                    : 'border-white/12 bg-[#171721] text-[#A0A4B8] hover:text-[#F8FAFC]',
-                )}
-              >
-                Until Timestamp
-              </button>
-            </div>
+          <div className="flex flex-col gap-3 rounded-md border border-accent-signal/30 bg-input p-3.5">
+            <SegmentedControl
+              aria-label={t('alerts.muteDrawer.customModeLabel')}
+              value={customMode}
+              onValueChange={setCustomMode}
+              size="sm"
+              options={[
+                { value: 'duration', label: t('alerts.muteDrawer.customDurationOption') },
+                { value: 'until', label: t('alerts.muteDrawer.customUntilOption') },
+              ]}
+            />
 
             {customMode === 'duration' ? (
               <FormField
                 id="mute-duration-sec"
-                label="Duration (seconds)"
+                label={t('alerts.muteDrawer.durationLabel')}
                 required
-                helperText="1 to 2,592,000 seconds (maximum 30 days)"
+                helperText={t('alerts.muteDrawer.durationHelper')}
               >
                 <TextInput
                   id="mute-duration-sec"
@@ -309,9 +282,9 @@ function MuteModalForm({ rules, nodes, initialRuleId, initialNodeId, onClose }: 
             ) : (
               <FormField
                 id="mute-until"
-                label="Mute Until (UTC / ISO-8601)"
+                label={t('alerts.muteDrawer.untilLabel')}
                 required
-                helperText="Must be strictly in the future and within 30 days (e.g. 2026-12-05T12:00:00Z)"
+                helperText={t('alerts.muteDrawer.untilHelper')}
               >
                 <TextInput
                   id="mute-until"
@@ -331,9 +304,9 @@ function MuteModalForm({ rules, nodes, initialRuleId, initialNodeId, onClose }: 
 
         <FormField
           id="mute-reason"
-          label="Reason"
+          label={t('alerts.muteDrawer.reasonLabel')}
           optional
-          helperText="Up to 256 characters, recorded in the Audit Log"
+          helperText={t('alerts.muteDrawer.reasonHelper')}
         >
           <TextInput
             id="mute-reason"
@@ -343,25 +316,25 @@ function MuteModalForm({ rules, nodes, initialRuleId, initialNodeId, onClose }: 
             autoComplete="off"
             value={reason}
             onChange={(e) => setReason(e.target.value)}
-            placeholder="Planned kernel maintenance on edge-eu-01…"
+            placeholder={t('alerts.muteDrawer.reasonPlaceholder')}
           />
         </FormField>
       </form>
-    </SlideOverInspector>
+    </Drawer>
   );
 }
 
-export function MuteModal({
+export function MuteDrawer({
   open,
   onOpenChange,
   rules,
   nodes,
   initialRuleId = null,
   initialNodeId = null,
-}: MuteModalProps) {
+}: MuteDrawerProps) {
   if (!open) return null;
   return (
-    <MuteModalForm
+    <MuteDrawerForm
       rules={rules}
       nodes={nodes}
       initialRuleId={initialRuleId}
@@ -370,3 +343,5 @@ export function MuteModal({
     />
   );
 }
+
+export const MuteModal = MuteDrawer;

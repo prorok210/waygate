@@ -1,7 +1,6 @@
 import { useState } from 'react';
 import type { FormEvent } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { alertsApi, queryKeys } from '../../api/queries';
 import type {
   AlertMetric,
   AlertOperator,
@@ -9,31 +8,26 @@ import type {
   AlertSeverity,
   CreateAlertRuleRequest,
   PatchAlertRuleRequest,
-} from '../../api/types';
-import { Lock } from '../../components/icons';
-import {
-  Button,
-  FormField,
-  InlineAlertBanner,
-  Select,
-  SlideOverInspector,
-  TextInput,
-  useToast,
-} from '../../components/ui';
+} from '@/api/types';
+import { formatUtcTimestamp } from '@/common/format';
+import { Button, Drawer, FormField, InlineAlertBanner, Lock, Select, TextInput, useToast } from '@/common/ui';
+import { useI18n } from '@/i18n';
+import { alertsApi, alertsKeys } from '../api/alerts.queries';
 import {
   ALERT_METRIC_OPTIONS,
   ALERT_OPERATOR_OPTIONS,
   ALERT_SEVERITY_OPTIONS,
-  extractApiError,
-  formatUtcTimestamp,
+  extractAlertApiError,
   hasControlChars,
-} from './alertMetadata';
+} from '../model/alertMetadata';
 
-export interface RuleBuilderModalProps {
+export interface RuleBuilderDrawerProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   rule?: AlertRuleDTO | null;
 }
+
+export type RuleBuilderModalProps = RuleBuilderDrawerProps;
 
 interface RuleBuilderFormProps {
   rule: AlertRuleDTO | null;
@@ -43,6 +37,7 @@ interface RuleBuilderFormProps {
 function RuleBuilderForm({ rule, onClose }: RuleBuilderFormProps) {
   const queryClient = useQueryClient();
   const { toast } = useToast();
+  const { t } = useI18n();
 
   const isEdit = Boolean(rule);
   const isBuiltin = Boolean(rule?.is_builtin);
@@ -71,11 +66,11 @@ function RuleBuilderForm({ rule, onClose }: RuleBuilderFormProps) {
   const createMutation = useMutation({
     mutationFn: (payload: CreateAlertRuleRequest) => alertsApi.createRule(payload),
     onSuccess: (created) => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.alerts.rules() });
+      void queryClient.invalidateQueries({ queryKey: alertsKeys.rules() });
       toast({
         severity: 'success',
-        title: 'Custom alert rule created',
-        description: `${created.name} is now active in the rule evaluator.`,
+        title: t('alerts.ruleDrawer.toastCreatedTitle'),
+        description: t('alerts.ruleDrawer.toastCreatedDesc', { name: created.name }),
       });
       onClose();
     },
@@ -84,14 +79,14 @@ function RuleBuilderForm({ rule, onClose }: RuleBuilderFormProps) {
   const patchMutation = useMutation({
     mutationFn: (payload: PatchAlertRuleRequest) => alertsApi.patchRule(rule!.id, payload),
     onSuccess: (updated) => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.alerts.rules() });
+      void queryClient.invalidateQueries({ queryKey: alertsKeys.rules() });
       if (clearMute) {
-        void queryClient.invalidateQueries({ queryKey: queryKeys.alerts.mutes() });
+        void queryClient.invalidateQueries({ queryKey: alertsKeys.mutes() });
       }
       toast({
         severity: 'success',
-        title: 'Alert rule updated',
-        description: `Saved changes for ${updated.name}.`,
+        title: t('alerts.ruleDrawer.toastUpdatedTitle'),
+        description: t('alerts.ruleDrawer.toastUpdatedDesc', { name: updated.name }),
       });
       onClose();
     },
@@ -99,7 +94,7 @@ function RuleBuilderForm({ rule, onClose }: RuleBuilderFormProps) {
 
   const isPending = createMutation.isPending || patchMutation.isPending;
   const activeError = createMutation.error ?? patchMutation.error;
-  const apiErr = activeError ? extractApiError(activeError) : null;
+  const apiErr = activeError ? extractAlertApiError(activeError) : null;
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -107,37 +102,37 @@ function RuleBuilderForm({ rule, onClose }: RuleBuilderFormProps) {
 
     const trimmedName = name.trim();
     if (!trimmedName || trimmedName.length > 128) {
-      setValidationError('Rule name must be between 1 and 128 characters.');
+      setValidationError(t('alerts.ruleDrawer.valNameLength'));
       return;
     }
     if (hasControlChars(trimmedName)) {
-      setValidationError('Rule name cannot contain control characters.');
+      setValidationError(t('alerts.ruleDrawer.valNameControl'));
       return;
     }
 
     const trimmedThreshold = thresholdInput.trim();
     if (trimmedThreshold === '') {
-      setValidationError('Threshold is required.');
+      setValidationError(t('alerts.ruleDrawer.valThresholdRequired'));
       return;
     }
     const threshold = Number(trimmedThreshold);
     if (!Number.isFinite(threshold)) {
-      setValidationError('Threshold must be a valid finite number.');
+      setValidationError(t('alerts.ruleDrawer.valThresholdFinite'));
       return;
     }
 
     const trimmedDurationSec = durationSecInput.trim();
     if (trimmedDurationSec === '') {
-      setValidationError('Pending duration (sec) is required.');
+      setValidationError(t('alerts.ruleDrawer.valDurationRequired'));
       return;
     }
     if (!/^\d+$/.test(trimmedDurationSec)) {
-      setValidationError('Pending duration (sec) must be an integer greater than or equal to 0.');
+      setValidationError(t('alerts.ruleDrawer.valDurationInteger'));
       return;
     }
     const durationSec = Number(trimmedDurationSec);
     if (!Number.isSafeInteger(durationSec) || durationSec < 0) {
-      setValidationError('Pending duration (sec) must be an integer greater than or equal to 0.');
+      setValidationError(t('alerts.ruleDrawer.valDurationInteger'));
       return;
     }
 
@@ -174,26 +169,28 @@ function RuleBuilderForm({ rule, onClose }: RuleBuilderFormProps) {
   const selectedMetricMeta = ALERT_METRIC_OPTIONS.find((item) => item.value === metric);
 
   return (
-    <SlideOverInspector
+    <Drawer
       open
       onOpenChange={(next) => {
         if (!next) onClose();
       }}
+      side="right"
       width={480}
-      title={isEdit ? `Edit Rule · ${rule?.name ?? ''}` : 'New Custom Alert Rule'}
-      subtitle={
-        isBuiltin
-          ? 'Built-in system rule · Metric and operator are locked'
-          : 'Evaluate node or transit metrics against a threshold'
+      title={
+        isEdit
+          ? t('alerts.ruleDrawer.titleEdit', { name: rule?.name ?? '' })
+          : t('alerts.ruleDrawer.titleCreate')
       }
+      subtitle={isBuiltin ? t('alerts.ruleDrawer.subtitleBuiltin') : t('alerts.ruleDrawer.subtitleCustom')}
+      closeLabel={t('alerts.ruleDrawer.closeLabel')}
       dirty={isDirty && !isPending}
       footer={
         <>
           <Button variant="secondary" onClick={onClose} disabled={isPending}>
-            Cancel
+            {t('alerts.ruleDrawer.cancel')}
           </Button>
           <Button type="submit" form="rule-builder-form" variant="primary" loading={isPending}>
-            {isEdit ? 'Save Rule' : 'Create Rule'}
+            {isEdit ? t('alerts.ruleDrawer.save') : t('alerts.ruleDrawer.create')}
           </Button>
         </>
       }
@@ -202,8 +199,8 @@ function RuleBuilderForm({ rule, onClose }: RuleBuilderFormProps) {
         {isBuiltin ? (
           <InlineAlertBanner
             severity="info"
-            code="Built-in"
-            message="Immutable on built-in rules: metric and operator cannot be changed. You can still adjust name, threshold, duration, severity, or disable the rule."
+            code={t('alerts.ruleDrawer.builtinBannerCode')}
+            message={t('alerts.ruleDrawer.builtinBannerMessage')}
           />
         ) : null}
 
@@ -217,7 +214,7 @@ function RuleBuilderForm({ rule, onClose }: RuleBuilderFormProps) {
           />
         ) : null}
 
-        <FormField id="rule-name" label="Rule Name" required>
+        <FormField id="rule-name" label={t('alerts.ruleDrawer.nameLabel')} required>
           <TextInput
             id="rule-name"
             name="name"
@@ -226,16 +223,16 @@ function RuleBuilderForm({ rule, onClose }: RuleBuilderFormProps) {
             autoComplete="off"
             value={name}
             onChange={(e) => setName(e.target.value)}
-            placeholder="High CPU sustained > 85%…"
+            placeholder={t('alerts.ruleDrawer.namePlaceholder')}
           />
         </FormField>
 
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <FormField
             id="rule-metric"
-            label="Metric"
+            label={t('alerts.ruleDrawer.metricLabel')}
             required
-            helperText={isBuiltin ? 'Immutable on built-in rules' : selectedMetricMeta?.helper}
+            helperText={isBuiltin ? t('alerts.ruleDrawer.immutableHelper') : selectedMetricMeta?.helper}
           >
             <div className="relative">
               <Select
@@ -254,7 +251,7 @@ function RuleBuilderForm({ rule, onClose }: RuleBuilderFormProps) {
               {isBuiltin ? (
                 <span
                   aria-hidden="true"
-                  className="pointer-events-none absolute top-1/2 right-8 -translate-y-1/2 text-[#A0A4B8]"
+                  className="pointer-events-none absolute top-1/2 right-8 -translate-y-1/2 text-fg-secondary"
                 >
                   <Lock size={14} />
                 </span>
@@ -264,9 +261,9 @@ function RuleBuilderForm({ rule, onClose }: RuleBuilderFormProps) {
 
           <FormField
             id="rule-operator"
-            label="Operator"
+            label={t('alerts.ruleDrawer.operatorLabel')}
             required
-            helperText={isBuiltin ? 'Immutable on built-in rules' : undefined}
+            helperText={isBuiltin ? t('alerts.ruleDrawer.immutableHelper') : undefined}
           >
             <div className="relative">
               <Select
@@ -285,7 +282,7 @@ function RuleBuilderForm({ rule, onClose }: RuleBuilderFormProps) {
               {isBuiltin ? (
                 <span
                   aria-hidden="true"
-                  className="pointer-events-none absolute top-1/2 right-8 -translate-y-1/2 text-[#A0A4B8]"
+                  className="pointer-events-none absolute top-1/2 right-8 -translate-y-1/2 text-fg-secondary"
                 >
                   <Lock size={14} />
                 </span>
@@ -297,7 +294,7 @@ function RuleBuilderForm({ rule, onClose }: RuleBuilderFormProps) {
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <FormField
             id="rule-threshold"
-            label={`Threshold (${selectedMetricMeta?.unit ?? 'value'})`}
+            label={t('alerts.ruleDrawer.thresholdLabel', { unit: selectedMetricMeta?.unit ?? 'value' })}
             required
           >
             <TextInput
@@ -313,9 +310,9 @@ function RuleBuilderForm({ rule, onClose }: RuleBuilderFormProps) {
 
           <FormField
             id="rule-duration-sec"
-            label="Pending Duration (sec)"
+            label={t('alerts.ruleDrawer.durationLabel')}
             required
-            helperText="Seconds condition must hold before firing (0 = immediate)"
+            helperText={t('alerts.ruleDrawer.durationHelper')}
           >
             <TextInput
               id="rule-duration-sec"
@@ -330,7 +327,7 @@ function RuleBuilderForm({ rule, onClose }: RuleBuilderFormProps) {
           </FormField>
         </div>
 
-        <FormField id="rule-severity" label="Severity" required>
+        <FormField id="rule-severity" label={t('alerts.ruleDrawer.severityLabel')} required>
           <Select
             id="rule-severity"
             name="severity"
@@ -345,38 +342,40 @@ function RuleBuilderForm({ rule, onClose }: RuleBuilderFormProps) {
           </Select>
         </FormField>
 
-        <label className="flex cursor-pointer items-center gap-2.5 rounded-[12px] border border-white/8 bg-[#0D0D14] px-3 py-2.5">
+        <label className="flex min-h-11 cursor-pointer items-center gap-2.5 rounded-md border border-line-hairline bg-input px-3 py-2.5">
           <input
             type="checkbox"
             checked={enabled}
             onChange={(e) => setEnabled(e.target.checked)}
-            className="size-4 accent-[#7B61FF]"
+            className="size-4 accent-accent"
           />
-          <span className="type-table text-[#F8FAFC]">Rule enabled in evaluator</span>
+          <span className="type-table text-fg">{t('alerts.ruleDrawer.enabledLabel')}</span>
         </label>
 
         {isEdit && rule?.muted_until ? (
-          <label className="flex cursor-pointer items-start gap-2.5 rounded-[12px] border border-[#FBBF24]/30 bg-[#2D2514] px-3 py-2.5">
+          <label className="flex min-h-11 cursor-pointer items-start gap-2.5 rounded-md border border-warn/30 bg-warn-tint px-3 py-2.5">
             <input
               type="checkbox"
               checked={clearMute}
               onChange={(e) => setClearMute(e.target.checked)}
-              className="mt-0.5 size-4 accent-[#FBBF24]"
+              className="mt-0.5 size-4 accent-warn"
             />
             <span className="flex flex-col gap-0.5">
-              <span className="type-table text-[#F8FAFC]">Clear active mute deadline</span>
-              <span className="type-mono-sm text-[#FBBF24]">
-                Currently muted until {formatUtcTimestamp(rule.muted_until)}
+              <span className="type-table text-fg">{t('alerts.ruleDrawer.clearMuteLabel')}</span>
+              <span className="type-mono-sm text-warn">
+                {t('alerts.ruleDrawer.clearMuteHelper', { time: formatUtcTimestamp(rule.muted_until) })}
               </span>
             </span>
           </label>
         ) : null}
       </form>
-    </SlideOverInspector>
+    </Drawer>
   );
 }
 
-export function RuleBuilderModal({ open, onOpenChange, rule = null }: RuleBuilderModalProps) {
+export function RuleBuilderDrawer({ open, onOpenChange, rule = null }: RuleBuilderDrawerProps) {
   if (!open) return null;
   return <RuleBuilderForm rule={rule} onClose={() => onOpenChange(false)} />;
 }
+
+export const RuleBuilderModal = RuleBuilderDrawer;

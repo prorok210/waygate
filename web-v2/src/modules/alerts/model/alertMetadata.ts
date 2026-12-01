@@ -1,5 +1,13 @@
-import { ApiError } from '../../api/client';
-import type { AlertMetric, AlertMutePreset, AlertOperator, AlertSeverity } from '../../api/types';
+import type {
+  AlertEventSource,
+  AlertEventState,
+  AlertMetric,
+  AlertMutePreset,
+  AlertOperator,
+  AlertSeverity,
+} from '@/api/types';
+
+export type AlertsTab = 'events' | 'rules' | 'mutes' | 'webhook';
 
 export interface AlertMetricOption {
   value: AlertMetric;
@@ -75,7 +83,35 @@ export const ALERT_MUTE_PRESETS: readonly { value: AlertMutePreset; label: strin
   { value: 'custom', label: 'Custom' },
 ] as const;
 
+export const EVENT_LIMIT_OPTIONS = [50, 100, 250, 500] as const;
+export type AlertEventLimit = (typeof EVENT_LIMIT_OPTIONS)[number];
+
 export const MAX_MUTE_DURATION_SEC = 2_592_000; // 30 days
+
+const VALID_TABS = new Set<AlertsTab>(['events', 'rules', 'mutes', 'webhook']);
+
+export function parseAlertsTab(raw: string | null): AlertsTab {
+  if (raw && VALID_TABS.has(raw as AlertsTab)) {
+    return raw as AlertsTab;
+  }
+  return 'events';
+}
+
+export function parseEventStateFilter(raw: string | null): 'all' | AlertEventState {
+  if (raw === 'firing' || raw === 'resolved') return raw;
+  return 'all';
+}
+
+export function parseEventSourceFilter(raw: string | null): 'all' | AlertEventSource {
+  if (raw === 'rule' || raw === 'webhook') return raw;
+  return 'all';
+}
+
+export function parseEventLimit(raw: string | null): AlertEventLimit {
+  const num = raw ? Number.parseInt(raw, 10) : 100;
+  if (num === 50 || num === 100 || num === 250 || num === 500) return num;
+  return 100;
+}
 
 const METRIC_BY_KEY = new Map<AlertMetric, AlertMetricOption>(
   ALERT_METRIC_OPTIONS.map((item) => [item.value, item]),
@@ -85,42 +121,29 @@ export function getAlertMetricLabel(metric: AlertMetric): string {
   return METRIC_BY_KEY.get(metric)?.label ?? metric;
 }
 
-const UTC_FORMATTER = new Intl.DateTimeFormat('en-GB', {
-  year: 'numeric',
-  month: '2-digit',
-  day: '2-digit',
-  hour: '2-digit',
-  minute: '2-digit',
-  second: '2-digit',
-  hour12: false,
-  timeZone: 'UTC',
-});
-
-export function formatUtcTimestamp(iso: string | null | undefined): string {
-  if (!iso) return '—';
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return iso;
-  const parts = UTC_FORMATTER.formatToParts(date);
-  const byType = new Map(parts.map((p) => [p.type, p.value]));
-  const year = byType.get('year') ?? '0000';
-  const month = byType.get('month') ?? '00';
-  const day = byType.get('day') ?? '00';
-  const hour = byType.get('hour') ?? '00';
-  const minute = byType.get('minute') ?? '00';
-  const second = byType.get('second') ?? '00';
-  return `${year}-${month}-${day} ${hour}:${minute}:${second} UTC`;
-}
-
-export function extractApiError(err: unknown): {
+export interface ParsedApiError {
+  status?: number;
   code?: string;
   message: string;
   retryAfterSec?: number | null;
-} {
-  if (err instanceof ApiError) {
+}
+
+/**
+ * Pure duck-typed API error parser so `model/` stays decoupled from `@/api/client`.
+ */
+export function extractAlertApiError(err: unknown): ParsedApiError {
+  if (typeof err === 'object' && err !== null && 'error' in err && typeof err.error === 'string') {
+    const rec = err as {
+      status?: unknown;
+      code?: unknown;
+      error: string;
+      retryAfterSec?: unknown;
+    };
     return {
-      code: err.code,
-      message: err.error,
-      retryAfterSec: err.retryAfterSec,
+      status: typeof rec.status === 'number' ? rec.status : undefined,
+      code: typeof rec.code === 'string' ? rec.code : undefined,
+      message: rec.error,
+      retryAfterSec: typeof rec.retryAfterSec === 'number' ? rec.retryAfterSec : null,
     };
   }
   if (err instanceof Error) {
@@ -137,4 +160,17 @@ export function hasControlChars(value: string): boolean {
     }
   }
   return false;
+}
+
+export function defaultUntilInputValue(): string {
+  const inTwoHours = new Date(Date.now() + 2 * 3600 * 1000);
+  return `${inTwoHours.toISOString().slice(0, 16)}:00Z`;
+}
+
+export function parseUtcUntilTimestamp(rawUntil: string): number {
+  const trimmed = rawUntil.trim();
+  if (!trimmed) return Number.NaN;
+  const isoWithoutTimezone = /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?$/;
+  const normalized = isoWithoutTimezone.test(trimmed) ? `${trimmed.replace(' ', 'T')}Z` : trimmed;
+  return Date.parse(normalized);
 }
