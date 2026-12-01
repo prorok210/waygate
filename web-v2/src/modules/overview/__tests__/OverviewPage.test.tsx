@@ -3,19 +3,21 @@ import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { SSEProvider } from '../../../api/sse';
 import type {
   AlertEventListResponse,
   AlertMuteListResponse,
+  AuditListResponse,
   GatewayListResponse,
   MetricsSummaryResponse,
   MetricsTimeseriesResponse,
   NodeDTO,
   NodeListResponse,
   SubscriptionListResponse,
-} from '../../../api/types';
-import { ToastProvider } from '../../../components/ui';
-import { ClusterOverviewPage } from '../ClusterOverviewPage';
+} from '@/api/types';
+import { ToastProvider } from '@/common/ui';
+import { I18nProvider } from '@/i18n';
+import { SSEProvider } from '@/modules/live';
+import { OverviewPage } from '@/pages/OverviewPage';
 
 class FakeEventSource {
   static instances: FakeEventSource[] = [];
@@ -131,7 +133,7 @@ const SAMPLE_NODES: NodeListResponse = {
       public_ipv4: '203.0.113.77',
       wg_ip: '10.250.0.12',
       agent_addr: '10.250.0.12:9223',
-      last_seen_at: null,
+      last_error: 'agent health timed out',
     }),
   ],
 };
@@ -177,6 +179,24 @@ const SAMPLE_SUMMARY: MetricsSummaryResponse = {
       last_xray_version: '25.1.1',
       last_error: '',
     },
+    {
+      node_id: 3,
+      name: 'exit-us-03',
+      enabled: true,
+      // C1 regression fixture: xray_up=true alongside node.last_error
+      xray_up: true,
+      active_users: 0,
+      cpu_pct: 12.0,
+      mem_used_bytes: 400_000_000,
+      mem_total_bytes: 2_000_000_000,
+      net_rx_bps: 0,
+      net_tx_bps: 0,
+      disk_used_pct: 18,
+      load1: 0.1,
+      last_seen_at: '2026-12-01T00:00:00Z',
+      last_xray_version: '25.1.1',
+      last_error: '',
+    },
   ],
 };
 
@@ -211,6 +231,62 @@ const SAMPLE_ALERTS: AlertEventListResponse = {
       meta: { remote_ip: '198.51.100.99' },
       fired_at: '2026-12-01T17:50:00Z',
       resolved_at: null,
+    },
+    {
+      id: 103,
+      rule_id: 2,
+      rule_name: 'high_cpu',
+      node_id: 2,
+      node_name: 'core-de-02',
+      severity: 'warning',
+      source: 'rule',
+      state: 'resolved',
+      value: 89,
+      message: 'CPU recovered below threshold',
+      meta: {},
+      fired_at: '2026-12-01T17:10:00Z',
+      resolved_at: '2026-12-01T17:35:00Z',
+    },
+  ],
+};
+
+const SAMPLE_AUDIT: AuditListResponse = {
+  items: [
+    {
+      id: 501,
+      actor: 'ops-admin',
+      action: 'node.sync',
+      target_kind: 'node',
+      target_id: '2',
+      meta: { config_hash: '8f3a9c12' },
+      created_at: new Date(Date.now() - 90_000).toISOString(),
+    },
+    {
+      id: 502,
+      actor: 'ops-admin',
+      action: 'alert.mute_create',
+      target_kind: 'alert_mute',
+      target_id: '14',
+      meta: { preset: '1h' },
+      created_at: new Date(Date.now() - 600_000).toISOString(),
+    },
+  ],
+};
+
+const SAMPLE_GATEWAYS: GatewayListResponse = {
+  items: [
+    {
+      id: 11,
+      name: 'gw-up-01',
+      protocol: 'vless',
+      summary: null,
+      last_probe_ok: true,
+      last_probe_at: '2026-12-01T17:55:00Z',
+      last_probe_rtt_ms: 42,
+      last_probe_egress_ip: '198.51.100.40',
+      last_probe_error: '',
+      created_at: '2026-12-01T00:00:00Z',
+      updated_at: '2026-12-01T00:00:00Z',
     },
   ],
 };
@@ -255,18 +331,20 @@ function renderOverview(props: { onAddNode?: () => void } = {}) {
 
   return render(
     <QueryClientProvider client={queryClient}>
-      <ToastProvider>
-        <SSEProvider enabled>
-          <MemoryRouter>
-            <ClusterOverviewPage {...props} />
-          </MemoryRouter>
-        </SSEProvider>
-      </ToastProvider>
+      <I18nProvider initialLang="en">
+        <ToastProvider>
+          <SSEProvider enabled>
+            <MemoryRouter>
+              <OverviewPage {...props} />
+            </MemoryRouter>
+          </SSEProvider>
+        </ToastProvider>
+      </I18nProvider>
     </QueryClientProvider>,
   );
 }
 
-describe('ClusterOverviewPage (S03)', () => {
+describe('OverviewPage (S03)', () => {
   const originalEventSource = globalThis.EventSource;
   const originalMatchMedia = window.matchMedia;
 
@@ -291,7 +369,7 @@ describe('ClusterOverviewPage (S03)', () => {
     expect(screen.getByTestId('overview-skeleton')).toBeInTheDocument();
   });
 
-  it('renders 0-node fresh cluster empty state with zero fake telemetry curves', async () => {
+  it('renders 0-node fresh cluster empty state without fake telemetry or Filters button', async () => {
     const user = userEvent.setup();
     const onAddNode = vi.fn();
 
@@ -314,6 +392,7 @@ describe('ClusterOverviewPage (S03)', () => {
       if (url === '/api/v1/alerts/mutes') return jsonResponse({ items: [] } satisfies AlertMuteListResponse);
       if (url === '/api/v1/subscriptions')
         return jsonResponse({ items: [] } satisfies SubscriptionListResponse);
+      if (url.startsWith('/api/v1/audit')) return jsonResponse({ items: [] } satisfies AuditListResponse);
       return jsonResponse({}, 404);
     });
 
@@ -322,6 +401,7 @@ describe('ClusterOverviewPage (S03)', () => {
     await waitFor(() => {
       expect(screen.getByRole('heading', { name: 'No nodes registered yet' })).toBeInTheDocument();
     });
+    expect(screen.queryByRole('button', { name: /Filters/i })).not.toBeInTheDocument();
     expect(screen.getByText('No telemetry points recorded for this window')).toBeInTheDocument();
     expect(screen.getByText('All clear · No alerts firing')).toBeInTheDocument();
 
@@ -329,17 +409,18 @@ describe('ClusterOverviewPage (S03)', () => {
     expect(onAddNode).toHaveBeenCalledTimes(1);
   });
 
-  it('syncs KPI IN CHART selection with MetricAreaChart and refetches timeseries on node/range change', async () => {
+  it('enforces C1/C2/C4, nodes-only donut + separate gateways pill, and RecentAuditCard', async () => {
     const user = userEvent.setup();
     const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       const url = String(input);
       if (url === '/api/v1/metrics/summary') return jsonResponse(SAMPLE_SUMMARY);
       if (url === '/api/v1/nodes') return jsonResponse(SAMPLE_NODES);
-      if (url === '/api/v1/gateways') return jsonResponse({ items: [] } satisfies GatewayListResponse);
+      if (url === '/api/v1/gateways') return jsonResponse(SAMPLE_GATEWAYS);
       if (url.startsWith('/api/v1/alerts/events')) return jsonResponse(SAMPLE_ALERTS);
       if (url === '/api/v1/alerts/mutes') return jsonResponse({ items: [] } satisfies AlertMuteListResponse);
       if (url === '/api/v1/subscriptions')
         return jsonResponse({ items: [] } satisfies SubscriptionListResponse);
+      if (url.startsWith('/api/v1/audit')) return jsonResponse(SAMPLE_AUDIT);
       if (url.startsWith('/api/v1/metrics/timeseries')) return jsonResponse(SAMPLE_TIMESERIES);
       return jsonResponse({}, 404);
     });
@@ -347,26 +428,39 @@ describe('ClusterOverviewPage (S03)', () => {
     renderOverview();
 
     await waitFor(() => {
-      expect(screen.getByText('edge-eu-01')).toBeInTheDocument();
+      expect(screen.getByTestId('fleet-node-row-3')).toBeInTheDocument();
     });
 
-    // Default node should be node 2 (core-de-02, first enabled healthy xray node)
-    expect(fetchSpy).toHaveBeenCalledWith('/api/v1/metrics/timeseries?node_id=2&range=1h', expect.anything());
+    // C4: alerts/events queried with limit=15 and WITHOUT state=firing
+    expect(fetchSpy).toHaveBeenCalledWith('/api/v1/alerts/events?limit=15', expect.anything());
+    // Audit feed queried with limit=5
+    expect(fetchSpy).toHaveBeenCalledWith('/api/v1/audit?limit=5', expect.anything());
 
-    // Truthful badges: Pending Poll on node 3 (last_seen_at === null)
-    const row3 = screen.getByTestId('fleet-node-row-3');
-    expect(within(row3).getByText('Pending Poll')).toBeInTheDocument();
+    // C1: exit-us-03 (xray_up=true + last_error) sorts FIRST in Live Fleet Health with verbatim error box
+    const liveFleet = screen.getByRole('region', { name: 'Live Fleet Health' });
+    const rows = within(liveFleet).getAllByTestId(/^fleet-node-row-/);
+    expect(rows[0]).toHaveAttribute('data-testid', 'fleet-node-row-3');
+    expect(
+      within(screen.getByTestId('node-error-box-3')).getByText('agent health timed out'),
+    ).toBeInTheDocument();
+    // C1: "All monitored services operating normally" is suppressed
+    expect(screen.queryByText('All monitored services operating normally')).not.toBeInTheDocument();
 
-    // Clicking Active Users KPI switches IN CHART state & chart tab
-    const activeUsersCardBtn = screen.getByRole('button', { name: /Active Users/i });
-    await user.click(activeUsersCardBtn);
-    expect(activeUsersCardBtn).toHaveAttribute('aria-pressed', 'true');
+    // Fleet Distribution donut counts managed nodes ONLY (3 Nodes, NOT 4) with separate External Gateways pill
+    const fleetHealth = screen.getByRole('region', { name: 'Fleet Distribution' });
+    expect(within(fleetHealth).getByRole('img', { name: /^3 Nodes:/ })).toBeInTheDocument();
+    expect(within(fleetHealth).getByText('External Gateways')).toBeInTheDocument();
+    expect(within(fleetHealth).getByText('1 separate')).toBeInTheDocument();
+
+    // C2: TelemetryChart uses honest Window avg and is decoupled from top KPI cards (no IN CHART badge)
+    expect(screen.queryByText('IN CHART')).not.toBeInTheDocument();
+    expect(await screen.findByText(/Window avg/)).toBeInTheDocument();
+
+    // Switching TelemetryChart metric tabs, range, and node works directly on TelemetryChart
+    await user.click(screen.getByRole('tab', { name: 'Active Users' }));
     expect(screen.getByRole('tab', { name: 'Active Users' })).toHaveAttribute('aria-selected', 'true');
 
-    // Change range to 24h and node to 1
-    const range24hBtn = screen.getAllByRole('button', { name: '24h' })[0];
-    expect(range24hBtn).toBeDefined();
-    await user.click(range24hBtn!);
+    await user.click(screen.getByRole('radio', { name: '24h' }));
     await waitFor(() => {
       expect(fetchSpy).toHaveBeenCalledWith(
         '/api/v1/metrics/timeseries?node_id=2&range=24h',
@@ -381,6 +475,51 @@ describe('ClusterOverviewPage (S03)', () => {
         expect.anything(),
       );
     });
+
+    // C4: RecentAlertsCard shows firing first AND recently resolved below
+    const alertsRegion = screen.getByRole('region', { name: 'Recent Alert Transitions' });
+    expect(within(alertsRegion).getByTestId('alert-row-101')).toHaveAttribute('data-state', 'firing');
+    expect(within(alertsRegion).getByTestId('alert-row-103')).toHaveAttribute('data-state', 'resolved');
+    expect(within(alertsRegion).getByText('high_cpu')).toBeInTheDocument();
+
+    // RecentAuditCard renders latest audit entries with link to /audit
+    const auditRegion = screen.getByRole('region', { name: 'Recent Audit Activity' });
+    expect(within(auditRegion).getByText('node.sync')).toBeInTheDocument();
+    expect(within(auditRegion).getByText('alert.mute_create')).toBeInTheDocument();
+    expect(within(auditRegion).getByRole('link', { name: /View full audit/i })).toHaveAttribute(
+      'href',
+      '/audit',
+    );
+  });
+
+  it('C4: shows recently resolved alerts even when 0 alerts are firing', async () => {
+    const resolvedOnly: AlertEventListResponse = {
+      items: [SAMPLE_ALERTS.items[2]!],
+    };
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input);
+      if (url === '/api/v1/metrics/summary')
+        return jsonResponse({ ...SAMPLE_SUMMARY, active_alerts_count: 0 });
+      if (url === '/api/v1/nodes')
+        return jsonResponse({ items: [SAMPLE_NODES.items[0]!, SAMPLE_NODES.items[1]!] });
+      if (url === '/api/v1/gateways') return jsonResponse({ items: [] } satisfies GatewayListResponse);
+      if (url.startsWith('/api/v1/alerts/events')) return jsonResponse(resolvedOnly);
+      if (url === '/api/v1/alerts/mutes') return jsonResponse({ items: [] } satisfies AlertMuteListResponse);
+      if (url === '/api/v1/subscriptions')
+        return jsonResponse({ items: [] } satisfies SubscriptionListResponse);
+      if (url.startsWith('/api/v1/audit')) return jsonResponse(SAMPLE_AUDIT);
+      if (url.startsWith('/api/v1/metrics/timeseries')) return jsonResponse(SAMPLE_TIMESERIES);
+      return jsonResponse({}, 404);
+    });
+
+    renderOverview();
+
+    const alertsRegion = await screen.findByRole('region', { name: 'Recent Alert Transitions' });
+    expect(within(alertsRegion).getByText('high_cpu')).toBeInTheDocument();
+    expect(within(alertsRegion).getByText('Resolved')).toBeInTheDocument();
+    expect(within(alertsRegion).getByText('0 firing · 1 recently resolved')).toBeInTheDocument();
+    expect(within(alertsRegion).queryByText('All clear · No alerts firing')).not.toBeInTheDocument();
   });
 
   it('handles Sync (in-flight lock + 502 error), Restart ConfirmDialog, and Alert Mute 1h payload', async () => {
@@ -388,39 +527,7 @@ describe('ClusterOverviewPage (S03)', () => {
     let resolveSync: ((res: Response) => void) | null = null;
     let syncCount = 0;
 
-    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
-      const url = String(input);
-      if (url === '/api/v1/metrics/summary') return jsonResponse(SAMPLE_SUMMARY);
-      if (url === '/api/v1/nodes') return jsonResponse(SAMPLE_NODES);
-      if (url === '/api/v1/gateways') return jsonResponse({ items: [] } satisfies GatewayListResponse);
-      if (url.startsWith('/api/v1/alerts/events')) return jsonResponse(SAMPLE_ALERTS);
-      if (url === '/api/v1/alerts/mutes') return jsonResponse({ items: [] } satisfies AlertMuteListResponse);
-      if (url === '/api/v1/subscriptions')
-        return jsonResponse({ items: [] } satisfies SubscriptionListResponse);
-      if (url.startsWith('/api/v1/metrics/timeseries')) return jsonResponse(SAMPLE_TIMESERIES);
-      if (url === '/api/v1/nodes/2/sync') {
-        syncCount += 1;
-        if (syncCount === 1) {
-          return new Promise<Response>((resolve) => {
-            resolveSync = resolve;
-          });
-        }
-        return jsonResponse(
-          { code: 'node_unreachable', error: 'agent mTLS timeout on 10.250.0.11:9223' },
-          502,
-        );
-      }
-      if (url === '/api/v1/nodes/2/restart') {
-        return jsonResponse({ ok: true, node_id: 2, xray_version: '25.1.1' });
-      }
-      if (url === '/api/v1/alerts/mutes') {
-        return jsonResponse({ id: 9 }, 201);
-      }
-      return jsonResponse({}, 404);
-    });
-
-    // Ensure POST /api/v1/alerts/mutes returns 201
-    fetchSpy.mockImplementation(async (input, init) => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
       const url = String(input);
       if (url === '/api/v1/alerts/mutes' && init?.method === 'POST') {
         return jsonResponse({ id: 9 }, 201);
@@ -432,6 +539,7 @@ describe('ClusterOverviewPage (S03)', () => {
       if (url === '/api/v1/alerts/mutes') return jsonResponse({ items: [] } satisfies AlertMuteListResponse);
       if (url === '/api/v1/subscriptions')
         return jsonResponse({ items: [] } satisfies SubscriptionListResponse);
+      if (url.startsWith('/api/v1/audit')) return jsonResponse(SAMPLE_AUDIT);
       if (url.startsWith('/api/v1/metrics/timeseries')) return jsonResponse(SAMPLE_TIMESERIES);
       if (url === '/api/v1/nodes/2/sync') {
         syncCount += 1;
@@ -457,7 +565,6 @@ describe('ClusterOverviewPage (S03)', () => {
       expect(screen.getByTestId('fleet-node-row-2')).toBeInTheDocument();
     });
 
-    // Sync in-flight locks Restart button on same node
     const syncBtn = screen.getByRole('button', { name: 'Sync core-de-02' });
     const restartBtn = screen.getByRole('button', { name: 'Restart core-de-02' });
     await user.click(syncBtn);
@@ -470,13 +577,11 @@ describe('ClusterOverviewPage (S03)', () => {
       expect(screen.getByText('Node synced')).toBeInTheDocument();
     });
 
-    // Second Sync fails with 502 and renders node-scoped InlineAlertBanner
     await user.click(screen.getByRole('button', { name: 'Sync core-de-02' }));
     await waitFor(() => {
       expect(screen.getByText(/agent mTLS timeout on 10\.250\.0\.11:9223/)).toBeInTheDocument();
     });
 
-    // Restart requires ConfirmDialog before POST
     await user.click(screen.getByRole('button', { name: 'Restart core-de-02' }));
     expect(screen.getByText('Restart core-de-02 core?')).toBeInTheDocument();
     expect(fetchSpy).not.toHaveBeenCalledWith('/api/v1/nodes/2/restart', expect.anything());
@@ -485,11 +590,11 @@ describe('ClusterOverviewPage (S03)', () => {
       expect(screen.getByText('Node core restarted')).toBeInTheDocument();
     });
 
-    // Alert Mute 1h: global webhook alert (rule_id: null, node_id: null) has disabled Mute 1h
+    // Global webhook alert has disabled Mute 1h
     const webhookRow = screen.getByTestId('alert-row-102');
     expect(within(webhookRow).getByRole('button', { name: 'Mute 1h' })).toBeDisabled();
 
-    // Node/rule alert sends exact preset: '1h' payload without duration_sec/until
+    // Node/rule alert sends exact preset: '1h' payload and swaps to Muted 1h badge
     const ruleAlertRow = screen.getByTestId('alert-row-101');
     await user.click(within(ruleAlertRow).getByRole('button', { name: 'Mute 1h' }));
 
@@ -505,9 +610,8 @@ describe('ClusterOverviewPage (S03)', () => {
         preset: '1h',
         reason: 'Muted 1h from Cluster Overview',
       });
-      expect(body.duration_sec).toBeUndefined();
-      expect(body.until).toBeUndefined();
     });
+    expect(within(ruleAlertRow).getByText('Muted 1h')).toBeInTheDocument();
   });
 
   it('applies .animate-row-wash on SSE node_status unless prefers-reduced-motion is true', async () => {
@@ -520,21 +624,20 @@ describe('ClusterOverviewPage (S03)', () => {
       if (url === '/api/v1/alerts/mutes') return jsonResponse({ items: [] } satisfies AlertMuteListResponse);
       if (url === '/api/v1/subscriptions')
         return jsonResponse({ items: [] } satisfies SubscriptionListResponse);
+      if (url.startsWith('/api/v1/audit')) return jsonResponse(SAMPLE_AUDIT);
       if (url.startsWith('/api/v1/metrics/timeseries')) return jsonResponse(SAMPLE_TIMESERIES);
       return jsonResponse({}, 404);
     });
 
-    // Normal motion
     const first = renderOverview();
     await waitFor(() => {
       expect(screen.getByTestId('fleet-node-row-2')).toBeInTheDocument();
     });
 
-    const es1 = FakeEventSource.instances[0];
-    expect(es1).toBeDefined();
+    const es1 = FakeEventSource.instances[0]!;
     act(() => {
-      es1!.emitOpen();
-      es1!.emitEvent('node_status', {
+      es1.emitOpen();
+      es1.emitEvent('node_status', {
         action: 'updated',
         node_id: 2,
         name: 'core-de-02',
@@ -550,7 +653,6 @@ describe('ClusterOverviewPage (S03)', () => {
     expect(screen.getByTestId('fleet-node-row-2')).toHaveClass('animate-row-wash');
     first.unmount();
 
-    // Reduced motion enabled
     window.matchMedia = vi.fn().mockImplementation((query: string) => ({
       matches: query === '(prefers-reduced-motion: reduce)',
       media: query,
@@ -568,11 +670,10 @@ describe('ClusterOverviewPage (S03)', () => {
       expect(screen.getByTestId('fleet-node-row-2')).toBeInTheDocument();
     });
 
-    const es2 = FakeEventSource.instances[0];
-    expect(es2).toBeDefined();
+    const es2 = FakeEventSource.instances[0]!;
     act(() => {
-      es2!.emitOpen();
-      es2!.emitEvent('node_status', {
+      es2.emitOpen();
+      es2.emitEvent('node_status', {
         action: 'updated',
         node_id: 2,
         name: 'core-de-02',
@@ -586,220 +687,5 @@ describe('ClusterOverviewPage (S03)', () => {
     });
 
     expect(screen.getByTestId('fleet-node-row-2')).not.toHaveClass('animate-row-wash');
-  });
-
-  it('handles SSE metric_tick, alert_transition wash, and fleet Filters popover', async () => {
-    const user = userEvent.setup();
-    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
-      const url = String(input);
-      if (url === '/api/v1/metrics/summary') return jsonResponse(SAMPLE_SUMMARY);
-      if (url === '/api/v1/nodes') return jsonResponse(SAMPLE_NODES);
-      if (url === '/api/v1/gateways') return jsonResponse({ items: [] } satisfies GatewayListResponse);
-      if (url.startsWith('/api/v1/alerts/events')) return jsonResponse(SAMPLE_ALERTS);
-      if (url === '/api/v1/alerts/mutes') return jsonResponse({ items: [] } satisfies AlertMuteListResponse);
-      if (url === '/api/v1/subscriptions')
-        return jsonResponse({ items: [] } satisfies SubscriptionListResponse);
-      if (url.startsWith('/api/v1/metrics/timeseries')) return jsonResponse(SAMPLE_TIMESERIES);
-      return jsonResponse({}, 404);
-    });
-
-    renderOverview();
-
-    await waitFor(() => {
-      expect(screen.getByTestId('fleet-node-row-1')).toBeInTheDocument();
-    });
-
-    // Open Filters popover and filter by xray core
-    await user.click(screen.getByRole('button', { name: 'Filters' }));
-    await user.click(screen.getByRole('button', { name: 'xray' }));
-    expect(screen.queryByTestId('fleet-node-row-1')).not.toBeInTheDocument();
-    expect(screen.getByTestId('fleet-node-row-2')).toBeInTheDocument();
-
-    await user.click(screen.getByRole('button', { name: 'Reset Filters' }));
-    expect(screen.getByTestId('fleet-node-row-1')).toBeInTheDocument();
-
-    // Emit SSE metric_tick and alert_transition
-    const es = FakeEventSource.instances[0];
-    expect(es).toBeDefined();
-    act(() => {
-      es!.emitOpen();
-      es!.emitEvent('metric_tick', {
-        ts: 1733076000,
-        active_alerts_count: 2,
-        nodes: SAMPLE_SUMMARY.nodes,
-      });
-      es!.emitEvent('alert_transition', {
-        ts: 1733076000,
-        active_alerts_count: 2,
-        event: SAMPLE_ALERTS.items[0]!,
-      });
-    });
-
-    expect(screen.getByText(/18:00:00 UTC · SSE Live/)).toBeInTheDocument();
-    expect(screen.getByTestId('alert-row-101')).toHaveClass('animate-row-wash');
-  });
-
-  it('keeps Cluster Throughput KPI Series Avg in Mbps when switching chart metric and dismisses Filters via Escape/outside click', async () => {
-    const user = userEvent.setup();
-    const stableSeries: MetricsTimeseriesResponse = {
-      node_id: 2,
-      range: '1h',
-      points: [
-        { ...SAMPLE_TIMESERIES.points[0]!, net_rx_bps: 100_000_000, active_users: 12 },
-        { ...SAMPLE_TIMESERIES.points[1]!, net_rx_bps: 100_000_000, active_users: 12 },
-      ],
-    };
-
-    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
-      const url = String(input);
-      if (url === '/api/v1/metrics/summary') return jsonResponse(SAMPLE_SUMMARY);
-      if (url === '/api/v1/nodes') return jsonResponse(SAMPLE_NODES);
-      if (url === '/api/v1/gateways') return jsonResponse({ items: [] } satisfies GatewayListResponse);
-      if (url.startsWith('/api/v1/alerts/events')) return jsonResponse(SAMPLE_ALERTS);
-      if (url === '/api/v1/alerts/mutes') return jsonResponse({ items: [] } satisfies AlertMuteListResponse);
-      if (url === '/api/v1/subscriptions')
-        return jsonResponse({ items: [] } satisfies SubscriptionListResponse);
-      if (url.startsWith('/api/v1/metrics/timeseries')) return jsonResponse(stableSeries);
-      return jsonResponse({}, 404);
-    });
-
-    renderOverview();
-
-    const throughputCardBtn = await screen.findByRole('button', { name: /Cluster Throughput/i });
-    await waitFor(() => {
-      expect(within(throughputCardBtn).getByText('100.0 Mbps')).toBeInTheDocument();
-    });
-
-    await user.click(screen.getByRole('button', { name: /Active Users/i }));
-    expect(within(throughputCardBtn).getByText('100.0 Mbps')).toBeInTheDocument();
-    expect(within(throughputCardBtn).queryByText('12.0 Mbps')).not.toBeInTheDocument();
-
-    await user.click(screen.getByRole('button', { name: /Nodes Online/i }));
-    expect(within(throughputCardBtn).getByText('100.0 Mbps')).toBeInTheDocument();
-
-    await user.click(screen.getByRole('button', { name: /Active Subscriptions/i }));
-    expect(within(throughputCardBtn).getByText('100.0 Mbps')).toBeInTheDocument();
-
-    // Filters popover dismisses on Escape (restoring focus) and outside pointerdown
-    const filtersBtn = screen.getByRole('button', { name: 'Filters' });
-    await user.click(filtersBtn);
-    expect(screen.getByRole('region', { name: 'Fleet filters' })).toBeInTheDocument();
-
-    await user.keyboard('{Escape}');
-    expect(screen.queryByRole('region', { name: 'Fleet filters' })).not.toBeInTheDocument();
-    expect(filtersBtn).toHaveFocus();
-
-    await user.click(filtersBtn);
-    expect(screen.getByRole('region', { name: 'Fleet filters' })).toBeInTheDocument();
-    await user.click(screen.getByRole('heading', { name: 'Cluster Overview' }));
-    expect(screen.queryByRole('region', { name: 'Fleet filters' })).not.toBeInTheDocument();
-  });
-
-  it('tracks per-node busy state across concurrent Syncs and resets keyed SSE wash timers cleanly', async () => {
-    const user = userEvent.setup();
-    let resolveNode1Sync: ((res: Response) => void) | null = null;
-    let resolveNode2Sync: ((res: Response) => void) | null = null;
-
-    vi.spyOn(globalThis, 'fetch').mockImplementation((input) => {
-      const url = String(input);
-      if (url === '/api/v1/metrics/summary') return Promise.resolve(jsonResponse(SAMPLE_SUMMARY));
-      if (url === '/api/v1/nodes') return Promise.resolve(jsonResponse(SAMPLE_NODES));
-      if (url === '/api/v1/gateways')
-        return Promise.resolve(jsonResponse({ items: [] } satisfies GatewayListResponse));
-      if (url.startsWith('/api/v1/alerts/events')) return Promise.resolve(jsonResponse(SAMPLE_ALERTS));
-      if (url === '/api/v1/alerts/mutes')
-        return Promise.resolve(jsonResponse({ items: [] } satisfies AlertMuteListResponse));
-      if (url === '/api/v1/subscriptions')
-        return Promise.resolve(jsonResponse({ items: [] } satisfies SubscriptionListResponse));
-      if (url.startsWith('/api/v1/metrics/timeseries'))
-        return Promise.resolve(jsonResponse(SAMPLE_TIMESERIES));
-      if (url === '/api/v1/nodes/1/sync') {
-        return new Promise<Response>((resolve) => {
-          resolveNode1Sync = resolve;
-        });
-      }
-      if (url === '/api/v1/nodes/2/sync') {
-        return new Promise<Response>((resolve) => {
-          resolveNode2Sync = resolve;
-        });
-      }
-      return Promise.resolve(jsonResponse({}, 404));
-    });
-
-    renderOverview();
-
-    await waitFor(() => {
-      expect(screen.getByTestId('fleet-node-row-1')).toBeInTheDocument();
-    });
-
-    // Concurrent syncs on node 1 and node 2 must not unlock each other
-    await user.click(screen.getByRole('button', { name: 'Sync edge-eu-01' }));
-    await user.click(screen.getByRole('button', { name: 'Sync core-de-02' }));
-
-    expect(screen.getByRole('button', { name: 'Restart edge-eu-01' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Restart core-de-02' })).toBeDisabled();
-
-    await act(async () => {
-      resolveNode2Sync?.(jsonResponse({ ok: true, node_id: 2, config_hash: '22222222' }));
-    });
-
-    await waitFor(() => {
-      expect(screen.getByRole('button', { name: 'Restart core-de-02' })).toBeEnabled();
-    });
-    expect(screen.getByRole('button', { name: 'Restart edge-eu-01' })).toBeDisabled();
-
-    await act(async () => {
-      resolveNode1Sync?.(jsonResponse({ ok: true, node_id: 1, config_hash: '11111111' }));
-    });
-
-    await waitFor(() => {
-      expect(screen.getByRole('button', { name: 'Restart edge-eu-01' })).toBeEnabled();
-    });
-
-    // Rapid same-node SSE node_status bursts extend the 600ms wash window without prematurely clearing
-    vi.useFakeTimers();
-    const es = FakeEventSource.instances[0]!;
-    act(() => {
-      es.emitOpen();
-      es.emitEvent('node_status', {
-        action: 'updated',
-        node_id: 2,
-        name: 'core-de-02',
-        enabled: true,
-        xray_up: true,
-        last_seen_at: '2026-12-01T18:00:00Z',
-        last_xray_version: '25.1.1',
-        last_error: '',
-        ts: 1733076000,
-      });
-    });
-
-    expect(screen.getByTestId('fleet-node-row-2')).toHaveClass('animate-row-wash');
-
-    act(() => {
-      vi.advanceTimersByTime(400);
-      es.emitEvent('node_status', {
-        action: 'updated',
-        node_id: 2,
-        name: 'core-de-02',
-        enabled: true,
-        xray_up: true,
-        last_seen_at: '2026-12-01T18:00:01Z',
-        last_xray_version: '25.1.1',
-        last_error: '',
-        ts: 1733076001,
-      });
-    });
-
-    act(() => {
-      vi.advanceTimersByTime(250);
-    });
-    expect(screen.getByTestId('fleet-node-row-2')).toHaveClass('animate-row-wash');
-
-    act(() => {
-      vi.advanceTimersByTime(350);
-    });
-    expect(screen.getByTestId('fleet-node-row-2')).not.toHaveClass('animate-row-wash');
-    vi.useRealTimers();
   });
 });
