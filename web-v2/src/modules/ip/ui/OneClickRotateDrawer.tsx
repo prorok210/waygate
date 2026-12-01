@@ -1,35 +1,39 @@
 import { useState } from 'react';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { nodesApi, queryKeys } from '../../api/queries';
-import type { IPFamily, NodeDTO, NodeRotateIPResponse } from '../../api/types';
+import { useMutation } from '@tanstack/react-query';
+import type { IPFamily, NodeDTO, NodeRotateIPResponse } from '@/api/types';
 import {
   Button,
   ConfirmDialog,
+  Drawer,
   FormField,
   InlineAlertBanner,
   Select,
-  SlideOverInspector,
   StatusBadge,
   useToast,
-} from '../../components/ui';
-import { extractApiError } from './ipUtils';
+} from '@/common/ui';
+import { useI18n } from '@/i18n';
+import { extractIpApiError } from '../model/ipUtils';
 
-export interface OneClickRotateModalProps {
+export interface OneClickRotateDrawerProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   nodes: readonly NodeDTO[];
   initialNodeId?: number | null;
+  onRotateIp: (nodeId: number, family: IPFamily) => Promise<NodeRotateIPResponse>;
 }
+
+export type OneClickRotateModalProps = OneClickRotateDrawerProps;
 
 interface OneClickRotateFormProps {
   nodes: readonly NodeDTO[];
   initialNodeId: number | null;
+  onRotateIp: (nodeId: number, family: IPFamily) => Promise<NodeRotateIPResponse>;
   onClose: () => void;
 }
 
-function OneClickRotateForm({ nodes, initialNodeId, onClose }: OneClickRotateFormProps) {
-  const queryClient = useQueryClient();
+function OneClickRotateForm({ nodes, initialNodeId, onRotateIp, onClose }: OneClickRotateFormProps) {
   const { toast } = useToast();
+  const { t } = useI18n();
 
   const [nodeId, setNodeId] = useState<string>(initialNodeId ? String(initialNodeId) : '');
   const [family, setFamily] = useState<IPFamily>('ipv4');
@@ -39,24 +43,22 @@ function OneClickRotateForm({ nodes, initialNodeId, onClose }: OneClickRotateFor
 
   const rotateMutation = useMutation({
     mutationFn: ({ targetNodeId, targetFamily }: { targetNodeId: number; targetFamily: IPFamily }) =>
-      nodesApi.rotateIp(targetNodeId, { family: targetFamily }),
+      onRotateIp(targetNodeId, targetFamily),
     onSuccess: (res) => {
       setConfirmOpen(false);
       setResult(res);
-      void queryClient.invalidateQueries({ queryKey: queryKeys.nodes.all() });
-      void queryClient.invalidateQueries({ queryKey: ['ip', 'checks'] });
       toast({
         severity: res.dns_error || res.reconcile_error ? 'warning' : 'success',
-        title: `One-click IP rotation complete`,
+        title: t('ip.oneClickDrawer.toastCompleteTitle'),
         description: `${res.old_ip} → ${res.new_ip}`,
       });
     },
     onError: (err) => {
       setConfirmOpen(false);
-      const parsed = extractApiError(err);
+      const parsed = extractIpApiError(err);
       toast({
         severity: 'error',
-        title: 'One-click rotation failed',
+        title: t('ip.oneClickDrawer.toastFailedTitle'),
         description: parsed.message,
       });
     },
@@ -66,42 +68,41 @@ function OneClickRotateForm({ nodes, initialNodeId, onClose }: OneClickRotateFor
     setValidationError(null);
     const parsedNodeId = Number.parseInt(nodeId, 10);
     if (!Number.isFinite(parsedNodeId) || parsedNodeId <= 0) {
-      setValidationError('Select a node before executing one-click IP rotation.');
+      setValidationError(t('ip.oneClickDrawer.valNodeRequired'));
       return;
     }
     setConfirmOpen(true);
   };
 
   const selectedNode = nodes.find((n) => String(n.id) === nodeId) ?? null;
-  const apiErr = rotateMutation.error ? extractApiError(rotateMutation.error) : null;
+  const apiErr = rotateMutation.error ? extractIpApiError(rotateMutation.error) : null;
 
   return (
-    <SlideOverInspector
+    <Drawer
       open
       onOpenChange={(next) => {
         if (!next) onClose();
       }}
+      side="right"
       width={480}
-      title="One-Click Node IP Rotate"
-      subtitle="Automated provider IP rotation bypassing staged Gate & Verify"
+      title={t('ip.oneClickDrawer.title')}
+      subtitle={t('ip.oneClickDrawer.subtitle')}
+      closeLabel={t('ip.oneClickDrawer.closeLabel')}
       footer={
         <>
           <Button variant="secondary" onClick={onClose} disabled={rotateMutation.isPending}>
-            {result ? 'Done' : 'Cancel'}
+            {result ? t('ip.oneClickDrawer.done') : t('ip.oneClickDrawer.cancel')}
           </Button>
           {!result ? (
             <Button variant="danger" loading={rotateMutation.isPending} onClick={handleOpenConfirm}>
-              Rotate Node IP
+              {t('ip.oneClickDrawer.submit')}
             </Button>
           ) : null}
         </>
       }
     >
       <div className="flex flex-col gap-4">
-        <InlineAlertBanner
-          severity="warning"
-          message="One-click rotation immediately executes provider IP rotation, DNS update, and cluster reconcile in one request without staged Gate/Verify checkpoints."
-        />
+        <InlineAlertBanner severity="warning" message={t('ip.oneClickDrawer.warningBanner')} />
 
         {validationError ? <InlineAlertBanner severity="error" message={validationError} /> : null}
         {apiErr ? (
@@ -113,7 +114,7 @@ function OneClickRotateForm({ nodes, initialNodeId, onClose }: OneClickRotateFor
           />
         ) : null}
 
-        <FormField id="oneclick-node-id" label="Target Node" required>
+        <FormField id="oneclick-node-id" label={t('ip.oneClickDrawer.nodeLabel')} required>
           <Select
             id="oneclick-node-id"
             name="node_id"
@@ -121,7 +122,7 @@ function OneClickRotateForm({ nodes, initialNodeId, onClose }: OneClickRotateFor
             disabled={Boolean(result)}
             onChange={(e) => setNodeId(e.target.value)}
           >
-            <option value="">Select node…</option>
+            <option value="">{t('ip.oneClickDrawer.nodePlaceholder')}</option>
             {nodes.map((node) => (
               <option key={node.id} value={String(node.id)}>
                 {node.name} ({node.public_ipv4 || node.public_domain || node.agent_addr})
@@ -130,7 +131,7 @@ function OneClickRotateForm({ nodes, initialNodeId, onClose }: OneClickRotateFor
           </Select>
         </FormField>
 
-        <FormField id="oneclick-family" label="IP Family" required>
+        <FormField id="oneclick-family" label={t('ip.oneClickDrawer.familyLabel')} required>
           <Select
             id="oneclick-family"
             name="family"
@@ -144,16 +145,20 @@ function OneClickRotateForm({ nodes, initialNodeId, onClose }: OneClickRotateFor
         </FormField>
 
         {result ? (
-          <div className="flex flex-col gap-3 rounded-[12px] border border-[#34D399]/35 bg-[#0D0D14] p-4">
+          <div className="flex flex-col gap-3 rounded-md border border-ok/35 bg-input p-4">
             <div className="flex items-center justify-between gap-2">
-              <span className="type-heading text-[#F8FAFC]">Rotation Summary</span>
-              <StatusBadge variant="completed" label={result.ok ? 'Rotated' : 'Partial'} size="sm" />
+              <span className="type-heading text-fg">{t('ip.oneClickDrawer.summaryHeading')}</span>
+              <StatusBadge
+                variant="completed"
+                label={result.ok ? t('ip.oneClickDrawer.badgeRotated') : t('ip.oneClickDrawer.badgePartial')}
+                size="sm"
+              />
             </div>
 
-            <div className="flex items-center justify-between gap-2 rounded-[8px] border border-white/6 bg-[#111118] px-3 py-2">
-              <span className="type-meta text-[#A0A4B8]">{result.family.toUpperCase()}</span>
-              <span translate="no" className="type-mono-sm num text-[#F8FAFC]">
-                {result.old_ip} → <span className="text-[#34D399]">{result.new_ip}</span>
+            <div className="flex items-center justify-between gap-2 rounded-sm border border-line-divider bg-surface px-3 py-2">
+              <span className="type-meta text-fg-secondary">{result.family.toUpperCase()}</span>
+              <span translate="no" className="type-mono-sm num text-fg">
+                {result.old_ip} → <span className="text-ok">{result.new_ip}</span>
               </span>
             </div>
 
@@ -163,14 +168,19 @@ function OneClickRotateForm({ nodes, initialNodeId, onClose }: OneClickRotateFor
               ))}
             </div>
 
-            <div className="flex flex-col gap-1 text-[0.75rem] text-[#A0A4B8]">
+            <div className="flex flex-col gap-1 text-[0.75rem] text-fg-secondary">
               <span>
-                DNS Updated: <strong className="text-[#F8FAFC]">{result.dns_updated ? 'Yes' : 'No'}</strong>
+                {t('ip.oneClickDrawer.dnsUpdated')}{' '}
+                <strong className="text-fg">
+                  {result.dns_updated ? t('ip.oneClickDrawer.yes') : t('ip.oneClickDrawer.no')}
+                </strong>
                 {result.dns_domain ? ` (${result.dns_domain})` : ''}
               </span>
               <span>
-                Cluster Reconciled:{' '}
-                <strong className="text-[#F8FAFC]">{result.reconciled ? 'Yes' : 'No'}</strong>
+                {t('ip.oneClickDrawer.reconciled')}{' '}
+                <strong className="text-fg">
+                  {result.reconciled ? t('ip.oneClickDrawer.yes') : t('ip.oneClickDrawer.no')}
+                </strong>
               </span>
             </div>
 
@@ -188,9 +198,12 @@ function OneClickRotateForm({ nodes, initialNodeId, onClose }: OneClickRotateFor
         open={confirmOpen}
         onOpenChange={setConfirmOpen}
         variant="destructive"
-        title={`Execute One-Click ${family.toUpperCase()} Rotation?`}
-        description={`This immediately rotates ${family.toUpperCase()} on ${selectedNode?.name ?? 'the selected node'}, bypassing staged Pre-Cutover Gate and manual Verify checkpoints.`}
-        confirmLabel="Execute One-Click Rotate"
+        title={t('ip.oneClickDrawer.confirmTitle', { family: family.toUpperCase() })}
+        description={t('ip.oneClickDrawer.confirmDesc', {
+          family: family.toUpperCase(),
+          node: selectedNode?.name ?? t('ip.oneClickDrawer.confirmNodeFallback'),
+        })}
+        confirmLabel={t('ip.oneClickDrawer.confirmLabel')}
         loading={rotateMutation.isPending}
         onConfirm={() => {
           const parsedNodeId = Number.parseInt(nodeId, 10);
@@ -199,18 +212,26 @@ function OneClickRotateForm({ nodes, initialNodeId, onClose }: OneClickRotateFor
           }
         }}
       />
-    </SlideOverInspector>
+    </Drawer>
   );
 }
 
-export function OneClickRotateModal({
+export function OneClickRotateDrawer({
   open,
   onOpenChange,
   nodes,
   initialNodeId = null,
-}: OneClickRotateModalProps) {
+  onRotateIp,
+}: OneClickRotateDrawerProps) {
   if (!open) return null;
   return (
-    <OneClickRotateForm nodes={nodes} initialNodeId={initialNodeId} onClose={() => onOpenChange(false)} />
+    <OneClickRotateForm
+      nodes={nodes}
+      initialNodeId={initialNodeId}
+      onRotateIp={onRotateIp}
+      onClose={() => onOpenChange(false)}
+    />
   );
 }
+
+export const OneClickRotateModal = OneClickRotateDrawer;

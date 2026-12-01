@@ -3,8 +3,7 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ApiError } from '../../../api/client';
-import { ipApi, nodesApi, providersApi } from '../../../api/queries';
+import { ApiError } from '@/api/client';
 import type {
   IPCheckDTO,
   IPRotationDTO,
@@ -12,10 +11,13 @@ import type {
   NodeRotateIPResponse,
   ProviderDTO,
   ProviderDescriptorDTO,
-} from '../../../api/types';
-import { ToastProvider } from '../../../components/ui';
-import { IPLifecyclePage } from '../IPLifecyclePage';
-import { RotationStepper } from '../RotationStepper';
+} from '@/api/types';
+import { ToastProvider } from '@/common/ui';
+import { I18nProvider } from '@/i18n';
+import { RotationStepper, ipApi } from '@/modules/ip';
+import { nodesApi } from '@/modules/nodes';
+import { providersApi } from '@/modules/providers';
+import { IPLifecyclePage } from '@/pages/IPLifecyclePage';
 
 const MOCK_NODES: NodeDTO[] = [
   {
@@ -191,15 +193,17 @@ function renderIPLifecycle(initialEntry = '/ip-lifecycle') {
 
   return render(
     <QueryClientProvider client={queryClient}>
-      <ToastProvider>
-        <MemoryRouter initialEntries={[initialEntry]}>
-          <Routes>
-            <Route path="/ip-lifecycle" element={<IPLifecyclePage />} />
-            <Route path="/nodes" element={<div>Nodes Target</div>} />
-            <Route path="/nodes/:id" element={<div>Node Detail Target</div>} />
-          </Routes>
-        </MemoryRouter>
-      </ToastProvider>
+      <I18nProvider initialLang="en">
+        <ToastProvider>
+          <MemoryRouter initialEntries={[initialEntry]}>
+            <Routes>
+              <Route path="/ip-lifecycle" element={<IPLifecyclePage />} />
+              <Route path="/nodes" element={<div>Nodes Target</div>} />
+              <Route path="/nodes/:id" element={<div>Node Detail Target</div>} />
+            </Routes>
+          </MemoryRouter>
+        </ToastProvider>
+      </I18nProvider>
     </QueryClientProvider>,
   );
 }
@@ -276,27 +280,22 @@ describe('IPLifecyclePage & RotationStepper (S12)', () => {
 
     expect(await screen.findByText(/Rotation #14 · exit-us-03/)).toBeInTheDocument();
 
-    // Planned -> Gate
     await user.click(screen.getByRole('button', { name: 'Run Pre-Cutover Gate' }));
     await waitFor(() => expect(gateSpy).toHaveBeenCalledWith(14));
 
-    // In gated state, Rollback is disabled with explanatory helper note
     const disabledRollbackBtn = await screen.findByRole('button', { name: 'Rollback Rotation' });
     expect(disabledRollbackBtn).toBeDisabled();
     expect(
       screen.getByText(/Rollback becomes available once Cutover starts \(nothing mutated yet in Gated\)/),
     ).toBeInTheDocument();
 
-    // Gated -> Cutover (via ConfirmDialog)
     await user.click(screen.getByRole('button', { name: 'Execute Cutover' }));
     await user.click(screen.getAllByRole('button', { name: 'Execute Cutover' }).pop()!);
     await waitFor(() => expect(cutoverSpy).toHaveBeenCalledWith(14));
 
-    // In verifying state, Rollback is enabled
     const enabledRollbackBtn = await screen.findByRole('button', { name: 'Rollback Rotation' });
     expect(enabledRollbackBtn).toBeEnabled();
 
-    // Verifying -> Verify & Complete
     await user.click(screen.getByRole('button', { name: 'Verify New IP & Complete' }));
     await waitFor(() => expect(verifySpy).toHaveBeenCalledWith(14));
     expect(await screen.findByText('Rotation verified and completed.')).toBeInTheDocument();
@@ -332,12 +331,10 @@ describe('IPLifecyclePage & RotationStepper (S12)', () => {
     renderIPLifecycle('/ip-lifecycle?tab=rotations&rotation=14');
     await screen.findByText(/Rotation #14/);
 
-    // 409 on Gate triggers refetch and displays persisted error
     await user.click(screen.getByRole('button', { name: 'Run Pre-Cutover Gate' }));
     expect(await screen.findByText('pre-cutover DNS TTL exceeds threshold')).toBeInTheDocument();
     expect(listRotationsSpy.mock.calls.length).toBeGreaterThanOrEqual(2);
 
-    // Move to verifying, trigger refetch by toggling filter, then 502 on Verify -> refetches failed state & enables Rollback
     currentRot = makeRotation({ state: 'verifying', error: '' });
     await user.selectOptions(screen.getByLabelText('Rotations window size'), '100');
     await waitFor(() =>
@@ -353,31 +350,32 @@ describe('IPLifecyclePage & RotationStepper (S12)', () => {
     await waitFor(() => expect(rollbackSpy).toHaveBeenCalledWith(14));
   });
 
-  it('validates mutually exclusive IPv4/IPv6 fields and provider capability in PlanRotationModal', async () => {
+  it('validates mutually exclusive IPv4/IPv6 fields and provider capability in PlanRotationDrawer', async () => {
     const user = userEvent.setup();
     const planSpy = vi.spyOn(ipApi, 'planRotation').mockResolvedValue(makeRotation({ id: 15 }));
 
     renderIPLifecycle('/ip-lifecycle?tab=rotations');
     await user.click(screen.getByRole('button', { name: '+ Plan Staged Rotation' }));
 
-    await user.selectOptions(screen.getByLabelText(/Target Node/), '3');
+    const dialog = screen.getByRole('dialog', { name: 'Plan Staged IP Rotation' });
+    await user.selectOptions(within(dialog).getByLabelText(/Target Node/), '3');
 
-    // Checking allocate_ipv4 disables manual new_ipv4
-    const allocV4Checkbox = screen.getByLabelText('Allocate new IPv4 via provider');
-    const manualV4Input = screen.getByLabelText(/Manual New IPv4/);
+    const allocV4Checkbox = within(dialog).getByLabelText('Allocate new IPv4 via provider');
+    const manualV4Input = within(dialog).getByLabelText(/Manual New IPv4/);
     await user.click(allocV4Checkbox);
     expect(manualV4Input).toBeDisabled();
 
-    // Selecting provider without can_allocate_ip triggers validation error
-    await user.selectOptions(screen.getByLabelText(/VM \/ IP Provider/), '4');
-    await user.click(screen.getByRole('button', { name: 'Create Rotation Plan' }));
-    expect(await screen.findByText(/does not support automatic IP allocation/)).toBeInTheDocument();
+    await waitFor(() => {
+      expect(within(dialog).getByRole('option', { name: /manual-vm/ })).toBeInTheDocument();
+    });
+    await user.selectOptions(within(dialog).getByLabelText(/VM \/ IP Provider/), '4');
+    await user.click(within(dialog).getByRole('button', { name: 'Create Rotation Plan' }));
+    expect(await within(dialog).findByText(/does not support automatic IP allocation/)).toBeInTheDocument();
 
-    // Switch to manual IPv4 (auto-unchecks allocate_ipv4) and submit
     await user.click(allocV4Checkbox);
     expect(manualV4Input).toBeEnabled();
     await user.type(manualV4Input, '203.0.113.109');
-    await user.click(screen.getByRole('button', { name: 'Create Rotation Plan' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Create Rotation Plan' }));
 
     await waitFor(() => {
       expect(planSpy).toHaveBeenCalledWith({
@@ -388,7 +386,7 @@ describe('IPLifecyclePage & RotationStepper (S12)', () => {
     });
   });
 
-  it('executes One-Click Node IP Rotate shortcut with ConfirmDialog and displays summary', async () => {
+  it('executes One-Click Node IP Rotate Drawer with ConfirmDialog and displays summary', async () => {
     const user = userEvent.setup();
     const response: NodeRotateIPResponse = {
       ok: true,
@@ -407,8 +405,9 @@ describe('IPLifecyclePage & RotationStepper (S12)', () => {
     renderIPLifecycle('/ip-lifecycle?tab=rotations');
     await user.click(screen.getByRole('button', { name: 'One-Click Rotate' }));
 
-    await user.selectOptions(screen.getByLabelText(/Target Node/), '3');
-    await user.click(screen.getByRole('button', { name: 'Rotate Node IP' }));
+    const dialog = screen.getByRole('dialog', { name: 'One-Click Node IP Rotate' });
+    await user.selectOptions(within(dialog).getByLabelText(/Target Node/), '3');
+    await user.click(within(dialog).getByRole('button', { name: 'Rotate Node IP' }));
     await user.click(screen.getByRole('button', { name: 'Execute One-Click Rotate' }));
 
     await waitFor(() => {
@@ -421,7 +420,7 @@ describe('IPLifecyclePage & RotationStepper (S12)', () => {
     expect(screen.getByText('reconcile_cluster')).toBeInTheDocument();
   });
 
-  it('navigates to /nodes/:id?tab=ip when clicking node link in Rotations DataTable without onRowClick clobber and links tab ARIA', async () => {
+  it('navigates to /nodes/:id?tab=ip when clicking node link in Rotations DataTable without onRowClick clobber and links Radix Tabs ARIA', async () => {
     const user = userEvent.setup();
     renderIPLifecycle('/ip-lifecycle?tab=rotations');
 
@@ -456,7 +455,6 @@ describe('IPLifecyclePage & RotationStepper (S12)', () => {
     await user.click(within(stepper14).getByRole('button', { name: 'Run Pre-Cutover Gate' }));
     expect(await within(stepper14).findByRole('alert')).toHaveTextContent('rotation #14 gate blocked');
 
-    // Switch to rotation #15 via table Inspect button -> error banner must clear
     const table = screen.getByRole('table');
     const inspectButtons = within(table).getAllByRole('button', { name: 'Inspect' });
     await user.click(inspectButtons[0]!);
@@ -466,15 +464,16 @@ describe('IPLifecyclePage & RotationStepper (S12)', () => {
     expect(within(stepper15).queryByRole('alert')).not.toBeInTheDocument();
     unmount();
 
-    // Defense-in-depth: direct RotationStepper rerender without key also clears actionError
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const { rerender } = render(
       <QueryClientProvider client={queryClient}>
-        <ToastProvider>
-          <MemoryRouter>
-            <RotationStepper rotation={rot14} />
-          </MemoryRouter>
-        </ToastProvider>
+        <I18nProvider initialLang="en">
+          <ToastProvider>
+            <MemoryRouter>
+              <RotationStepper rotation={rot14} />
+            </MemoryRouter>
+          </ToastProvider>
+        </I18nProvider>
       </QueryClientProvider>,
     );
 
@@ -484,11 +483,13 @@ describe('IPLifecyclePage & RotationStepper (S12)', () => {
 
     rerender(
       <QueryClientProvider client={queryClient}>
-        <ToastProvider>
-          <MemoryRouter>
-            <RotationStepper rotation={rot15} />
-          </MemoryRouter>
-        </ToastProvider>
+        <I18nProvider initialLang="en">
+          <ToastProvider>
+            <MemoryRouter>
+              <RotationStepper rotation={rot15} />
+            </MemoryRouter>
+          </ToastProvider>
+        </I18nProvider>
       </QueryClientProvider>,
     );
 
